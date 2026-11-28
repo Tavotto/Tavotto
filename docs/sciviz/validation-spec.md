@@ -282,9 +282,10 @@
 - **检测所需信息**（都在 worker 里，manifest 没有）：此刻的示意（`legend_handles`）、按 matplotlib 自己的 handler 从源**此刻**派生的示意、
   绑定依据。worker 写进 manifest 只读字段 `relations`（与 V-001 / V-002 同一条事实通道），预检只折叠。
 - **两档把握**：
-  - `certain`：源就是 `get_legend_handles_labels()` 同一位置的那个 artist（`ax.legend()` 不带 handles 时 matplotlib 自己的对应），
-    或示意与源的全部可见样式在脚本原样里逐项相等（`bind_legend_entries` 的指纹判据）；
-  - `inferred`：只有标签唯一对上（代理图例）。只给改图助手，不进问题面板。
+  - `certain`：示意与源的全部可见样式在**脚本原样**里逐项相等（`bind_legend_entries` 的指纹判据，即示意确是从源派生的），
+    之后被 `handle_*` override 脱开、画得不一样了（维护者真机 Blank 那一种）；
+  - `inferred`：只有标签唯一对上——含「源正是 `get_legend_handles_labels()` 同一位置的 artist」：matplotlib 不留示意的来源，
+    「`legend()` 之后脚本改了示意」与「顺序恰好相同的代理句柄」分不开，认不准就只给改图助手，不进问题面板。
 - **检测逻辑**：逐项比（只比画得出来的）：
   - 线色、线型（含虚线节奏）：两边都有可见的线时比；一边有线一边没有算线型不同；
   - 标记形状（含 fillstyle）；两边都有标记时比标记填充色、描边色；
@@ -297,8 +298,9 @@
 - **误报风险**：低。`certain` 档只在 matplotlib 自己给出对应或指纹逐项相等时成立；脚本有意让图例与曲线不同（极少）会被报，可以忽略。
 - **测试**：
   - 正常：`ax.legend()` 自动派生（教程 Fig1_kinetics 原样：两项都是 `follow_source`，零发现）。
-  - 错误：`legend()` 之后改示意的标记色（certain）；对图例项写 `handle_color` override（certain，用户在 Tavotto 里改的）。
-  - 边界：代理句柄只靠标签对上（inferred，不进面板）；统一灰色示意；线宽不同（只作事实）；`markerscale`。
+  - 错误：对图例项写 `handle_color` override（certain，用户在 Tavotto 里改的）。
+  - 边界：`legend()` 之后改示意的标记色 / 线型、代理句柄只靠标签对上（都是 inferred，不进面板）；统一灰色示意；
+    线宽不同（只作事实）；`markerscale`；只写 `binding = follow_source` 而 `handle_*` 还在（仍脱开，仍报）。
   - 判不了：认关系出错 → `relations.status = unknown`，不出 issue。
 
 ### V-013 误差线的颜色是另一个系列的颜色

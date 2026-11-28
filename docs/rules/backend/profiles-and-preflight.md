@@ -125,9 +125,9 @@ order: 260
   `legend-series-mismatch`（warn）/ `errorbar-color-mismatch` / `condition-style-mismatch`（suggestion）的**判据只在 worker**：
   `engine/figrelations.build` 在 `manifest._measure_manifest` 末尾写 manifest 只读字段 `relations`（`status` 闭集 `ok` / `unknown`，
   `entities` / `relations` / `findings` 各有上限、按 gid 自然序、浮点 3 位、只用计数预算不用时钟——同一份渲染逐字节相同；出错只记
-  `unknown`）。两档把握：`certain` = 源就是 `get_legend_handles_labels()` 同一位置的 artist、或示意与源指纹逐项相等（绑定依据
-  `LegendEntries.bind_basis`，由 `bind_legend_entries` 记，**不改** `binding_default` 语义）、同一 `ErrorbarContainer`、系列自己的 label
-  逐字相同；`inferred` = 只靠标签 / 逐点重合对上，只进改图助手的事实块。比对用此刻的示意对「此刻从源按 handler 派生的示意」，跟随中的项、
+  `unknown`）。两档把握：`certain` = 脚本原样里示意与源指纹逐项相等（绑定依据 `LegendEntries.bind_basis`，由 `bind_legend_entries` 记，
+  **不改** `binding_default` 语义）、同一 `ErrorbarContainer`、系列自己的 label 逐字相同；`inferred` = 只靠标签（含位置恰好对上：
+  matplotlib 不留示意来源，分不开代理句柄）/ 逐点重合对上，只进改图助手的事实块。比对用此刻的示意对「此刻从源按 handler 派生的示意」，跟随中的项、
   脚本自定义 handler 画的整格、色图映射、整图统一灰色示意都不比；线宽差异与「误差线代表什么」（V-004）只作事实（`legend-series-linewidth` /
   `errorbar-meaning`），不出 issue。**两侧预检只折叠、不重算**：`preflight._check_figure_relations` ↔ `preflight.ts` `checkFigureRelations`
   只收 `RELATION_CHECKS` 里、`certain`、主语画出来的发现；面板 `stale` 或 `unapplied_overrides > 0`（显示回退借来的 manifest，ADR 0017）

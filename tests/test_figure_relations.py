@@ -169,11 +169,27 @@ def test_handle_override_on_blank_is_a_certain_legend_mismatch_with_single_fix_d
     assert _relation_issues(m, stale=True) == []
 
 
+@needs_worker
+def test_binding_override_alone_does_not_win_over_handle_overrides(tmp_path):
+    """`handle_*` 在 = 脱开（`effective_binding` 先看它）：只写 `binding = follow_source` 修不好，所以界面的单项修复
+    与事实块的修法都要连 `handle_*` 一起去掉（`legendModel.followSourcePlan`）。去掉之后回到零发现。"""
+    tmp = _copy(TUTORIAL, tmp_path)
+    handle = {"gid": "axes_0.legend.texts_1", "prop": "handle_color", "value": "#1b3a6b"}
+    follow = {"gid": "axes_0.legend.texts_1", "prop": "binding", "value": "follow_source"}
+    still = _render(tmp, "fig1_kinetics.py", "Fig1_kinetics", [handle, follow])
+    assert [f["check"] for f in _findings(still, "legend-series-mismatch")] == [
+        "legend-series-mismatch"
+    ]
+    fixed = _render(tmp, "fig1_kinetics.py", "Fig1_kinetics", [follow])
+    assert _findings(fixed) == []
+
+
 LEGEND_CASES = """\
     x = np.linspace(0, 1, 20)
     fig, axs = plt.subplots(2, 3, figsize=(9, 5))
     a, b, c, d, e, f = axs.ravel()
-    # a：legend() 之后脚本改了示意的标记填充色（certain：就是 get_legend_handles_labels 同一位置的源）
+    # a：legend() 之后脚本改了示意的标记填充色。源就是 get_legend_handles_labels 同一位置的那条，但 matplotlib
+    #    不留句柄来源，这与「顺序恰好相同的代理句柄」分不开 → inferred（只给助手）
     a.plot(x, x, "o-", color="C0", label="A")
     a.plot(x, x ** 2, "s-", color="C1", label="B")
     leg = a.legend()
@@ -192,7 +208,7 @@ LEGEND_CASES = """\
     d.plot(x, x, color="C0", lw=2.0, label="W")
     leg = d.legend()
     leg.legend_handles[0].set_linewidth(0.8)
-    # e：示意线型改成点线（certain，linestyle）
+    # e：示意线型改成点线（同 a：inferred，linestyle）
     e.plot(x, x, color="C0", label="L")
     leg = e.legend()
     leg.legend_handles[0].set_linestyle(":")
@@ -210,7 +226,7 @@ def test_legend_cases(tmp_path):
     for f in _findings(m):
         by_axes.setdefault(f["axes"], []).append(f)
     (fa,) = by_axes["axes_0"]
-    assert fa["check"] == "legend-series-mismatch" and fa["confidence"] == "certain"
+    assert fa["check"] == "legend-series-mismatch" and fa["confidence"] == "inferred"
     assert fa["props"] == ["marker_face"]
     inferred = [f for f in by_axes["axes_1"] if f["check"] == "legend-series-mismatch"]
     assert {f["confidence"] for f in inferred} == {"inferred"} and len(inferred) == 2
@@ -218,12 +234,9 @@ def test_legend_cases(tmp_path):
     (fd,) = by_axes["axes_3"]
     assert fd["check"] == "legend-series-linewidth"
     (fe,) = by_axes["axes_4"]
-    assert fe["props"] == ["linestyle"] and fe["confidence"] == "certain"
+    assert fe["props"] == ["linestyle"] and fe["confidence"] == "inferred"
     assert "axes_5" not in by_axes  # markerscale
-    issues = _relation_issues(m)
-    assert [(i["id"], sorted(i["gids"])) for i in issues] == [
-        ("legend-series-mismatch", ["axes_0.legend.texts_1", "axes_4.legend.texts_0"])
-    ]
+    assert _relation_issues(m) == []  # 只靠标签对上的一条都不进问题面板
     facts = "\n".join(figure_facts.figure_facts(m))
     assert "关系（推断）" in facts  # inferred 只进事实块
 

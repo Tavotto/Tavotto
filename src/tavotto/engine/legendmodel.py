@@ -400,9 +400,10 @@ class LegendEntries:
         self.sources: list = [None] * n
         self.source_gids: list[str | None] = [None] * n
         self.default_binding: list[str] = ["custom"] * n
-        #: 源是怎么认出来的（ADR 0219 关系层的把握档读它，不改绑定语义）：`auto_position` = 就是
-        #: `get_legend_handles_labels()` 同一位置的那个 artist；`fingerprint` = 示意与源逐项相等；
-        #: `label` = 只有标签唯一对上（代理图例）。没有源 = None
+        #: 源是怎么认出来的（ADR 0219 关系层的把握档读它，不改绑定语义）：`fingerprint` = 脚本原样里示意与源
+        #: 逐项相等；`auto_position` = 指纹不等、标签对上且正是 `get_legend_handles_labels()` 同一位置的 artist；
+        #: `label` = 只有标签唯一对上。后两种分不开「legend() 之后改了示意」与「代理句柄」（matplotlib 不留句柄
+        #: 来源），关系层一律记 inferred。没有源 = None
         self.bind_basis: list[str | None] = [None] * n
         self.binding_override: dict[int, str] = {}
         #: 画的是某个映射图元色图的定格格子（色带）：它在色图上的位置，见 `ColormapRamp`
@@ -1325,10 +1326,10 @@ def bind_legend_entries(
         model.sources[j] = pick[1]
         model.source_gids[j] = pick[0]
         model.default_binding[j] = binding
-        if j < len(auto_ids) and id(pick[1]) == auto_ids[j]:
-            model.bind_basis[j] = "auto_position"
-        elif pick in by_fp:
+        if pick in by_fp:
             model.bind_basis[j] = "fingerprint"
+        elif j < len(auto_ids) and id(pick[1]) == auto_ids[j]:
+            model.bind_basis[j] = "auto_position"
         else:
             model.bind_basis[j] = "label"
 

@@ -360,7 +360,9 @@ def _legend_relations(state, emitted: set[str], out: _Out) -> None:
         for j, gid, src, src_gid in entries:
             binding = model.effective_binding(j)
             basis = model.bind_basis[j] if j < len(model.bind_basis) else None
-            confidence = "certain" if basis in ("auto_position", "fingerprint") else "inferred"
+            # 只有脚本原样里示意与源逐项相等的才算 matplotlib 给出的对应；只靠标签（含位置恰好对上）分不开
+            # 「legend() 之后改了示意」与「代理句柄」，认不准就只给助手（ADR 0219 §一）
+            confidence = "certain" if basis == "fingerprint" else "inferred"
             out.entity(gid, "legend_entry")
             rel = {
                 "type": REL_LEGEND,

@@ -309,8 +309,8 @@ def relation_facts(manifest: object) -> list[str]:
         if check == "legend-series-mismatch":
             lines.append(
                 f"关系（{sure}）：「{nm(f.get('subject'))}」与它代表的「{nm(f.get('other'))}」画得不一样："
-                f"{_values_text(detail, props)}（前者是图例、后者是数据）——修法：把这一项的 binding 设为 follow_source"
-                "（让图例跟随曲线）"
+                f"{_values_text(detail, props)}（前者是图例、后者是数据）——修法：让图例跟随曲线"
+                "（这一项的 binding 设为 follow_source；它的示意线若被单独改过，那几项改成数据的值）"
             )
         elif check == "errorbar-color-mismatch":
             values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
