@@ -158,6 +158,33 @@ ggplot_smooth_group_strokes <- function(grob, rows, layout, panel) {
   stats::setNames(groups[identities], as.character(parts))
 }
 
+ggplot_smooth_group_bands <- function(grob, rows, layout, panel) {
+  strokes <- ggplot_smooth_group_strokes(grob, rows, layout, panel)
+  slots <- as.integer(names(strokes))
+  if (!length(slots) || !identical(slots, seq.int(2L, by = 2L, length.out = length(strokes))) ||
+      length(grob$children) != 2L * length(strokes)) return(NULL)
+  bands <- slots - 1L
+  if (!all(vapply(grob$children[bands], function(band) {
+    leaves <- ggplot_ribbon_leaves(band)
+    any(vapply(leaves, inherits, logical(1L), "polygon"))
+  }, logical(1L)))) return(NULL)
+  stats::setNames(strokes, as.character(bands))
+}
+
+ggplot_apply_local_smooth_band <- function(grob, rows, layout, panel, values) {
+  groups <- ggplot_smooth_group_bands(grob, rows, layout, panel)
+  if (is.null(groups)) stop("Tavotto could not match the grouped R confidence bands.")
+  for (child in names(groups)) {
+    opacity <- unique(values$alpha[groups[[child]]])
+    if (length(opacity) != 1L) stop("Tavotto found a mixed R confidence band category.")
+    if (!is.na(opacity)) {
+      index <- as.integer(child)
+      grob$children[[index]] <- ggplot_record_ribbon_paint(grob$children[[index]], list(alpha = opacity))
+    }
+  }
+  grob
+}
+
 ggplot_apply_local_smooth_curve <- function(grob, rows, layout, panel, values) {
   groups <- ggplot_smooth_group_strokes(grob, rows, layout, panel)
   if (is.null(groups)) stop("Tavotto could not match the grouped R smooth curves.")

@@ -402,6 +402,11 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_ribbon_geometry.R",
         "ggplot_apply_local_smooth_curve",
     ),
+    "smooth_bands": (
+        ("GeomSmooth",),
+        "ggplot_ribbon_geometry.R",
+        "ggplot_apply_local_smooth_band",
+    ),
     "fixed_ribbon": (
         ("GeomRibbon", "GeomArea"),
         "ggplot_ribbon_geometry.R",
@@ -532,10 +537,13 @@ def _native_layer_geometry(source: dict) -> dict | None:
         ):
             return recipe
         return None
-    if kind in {"ribbons", "fixed_ribbon", "fixed_smooth"}:
-        if kind == "ribbons" and ("category" not in recipe or set(values) != {"alpha"}):
+    if kind in {"ribbons", "smooth_bands", "fixed_ribbon", "fixed_smooth"}:
+        categorical = kind in {"ribbons", "smooth_bands"}
+        if categorical and ("category" not in recipe or set(values) != {"alpha"}):
             return None
-        if kind != "ribbons" and "category" in recipe:
+        if kind == "smooth_bands" and facet is None:
+            return None
+        if not categorical and "category" in recipe:
             return None
         if all(
             source["edited"].get(prop) == value
@@ -781,6 +789,7 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                 "fixed_ribbon",
                 "fixed_smooth",
                 "smooth_curves",
+                "smooth_bands",
             }:
                 sources.add("ggplot_pigment.R")
             if kind == "pointrange_centers":
@@ -804,7 +813,7 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                 )
                 geometry += f", install = {install}"
             elif "category" in recipes[0]:
-                channel = "fill" if kind in {"bars", "ribbons"} else "colour"
+                channel = "fill" if kind in {"bars", "ribbons", "smooth_bands"} else "colour"
                 geometry += f', function(data) ggplot_observed_categories(capture, {index}L, data, "{channel}")'
             if position < len(plan["geometry"]):
                 edits.append(f"  {slot} <- styled_layer({slot}, {geom}, list(){geometry})")

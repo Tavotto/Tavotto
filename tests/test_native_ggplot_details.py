@@ -1894,12 +1894,12 @@ grDevices::dev.off()
         assert rebuilt["svg"] == hot["svg"]
 
 
-def test_native_mapped_smooth_strokes_follow_categories_with_same_ink(tmp_path):
+@pytest.mark.parametrize("mapped_band", [False, True], ids=["curves", "curves-and-bands"])
+def test_native_mapped_smooth_strokes_follow_categories_with_same_ink(tmp_path, mapped_band):
     project = tmp_path / "Mapped smooth curves"
     project.mkdir()
     source = project / "smooth.R"
-    source.write_text(
-        """\
+    figure = """\
 d <- expand.grid(x = 1:9L, group = c("Control", "Treatment"), facet = c("East", "West"))
 d$y <- d$x + ifelse(d$x %% 3 == 0, 1, -2) + (d$facet == "West")
 fit <- function(formula, data, ...) {
@@ -1910,9 +1910,15 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
   ggplot2::geom_smooth(method = fit, formula = y ~ x, fill = "#AEC5E5") +
   ggplot2::facet_wrap(~facet) +
   ggplot2::scale_colour_manual(values = c(Control = "#49658B", Treatment = "#49658B"))
-""",
-        encoding="utf-8",
-    )
+"""
+    if mapped_band:
+        figure = (
+            figure.replace("colour = group", "colour = group, fill = group")
+            .replace(', fill = "#AEC5E5"', "")
+            .rstrip()
+            + ' +\n  ggplot2::scale_fill_manual(values = c(Control = "#AEC5E5", Treatment = "#AEC5E5"))\n'
+        )
+    source.write_text(figure, encoding="utf-8")
     rscript = _rscript_with_capture_packages()
     ns = "{http://www.w3.org/2000/svg}"
 
@@ -1955,6 +1961,14 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
                 "identity": treatment["identity"],
             },
         ]
+        if mapped_band:
+            band = _element(original, "layer.1.panel.2.ribbon.group.2")
+            assert band["label"].endswith("Treatment")
+            assert {field["prop"] for field in band["editable"]} == {"alpha"}
+            assert band["geometry"]["paint_order"] < treatment["geometry"]["paint_order"]
+            edits.append(
+                {"gid": band["gid"], "prop": "alpha", "value": 0.71, "identity": band["identity"]}
+            )
         changed = _render(app, asset, edits)
         assert not changed["warnings"]
         before = drawn(original["svg"], "polyline", colors)
@@ -1968,9 +1982,18 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         assert fits_before[:2] == fits_after[:2]
         assert [node["points"] for node in fits_after] == [node["points"] for node in fits_before]
         assert colors[1] in fits_after[2]["style"] and colors[2] in fits_after[3]["style"]
-        assert drawn(changed["svg"], "polygon", ("#AEC5E5",)) == drawn(
-            original["svg"], "polygon", ("#AEC5E5",)
-        )
+        bands_before = drawn(original["svg"], "polygon", ("#AEC5E5",))
+        bands_after = drawn(changed["svg"], "polygon", ("#AEC5E5",))
+        assert len(bands_before) == len(bands_after) == 4
+        assert [node["points"] for node in bands_before] == [node["points"] for node in bands_after]
+        assert bands_after[:3] == bands_before[:3]
+        if mapped_band:
+            assert "fill-opacity: 0.71" in bands_after[3]["style"]
+            assert drawn(original["svg"], "rect", ("#AEC5E5",)) == drawn(
+                changed["svg"], "rect", ("#AEC5E5",)
+            )
+        else:
+            assert bands_after[3] == bands_before[3]
         assert _render(app, asset, [])["svg"] == original["svg"]
         assert (project / "fits.txt").read_bytes() == fit_calls
         _write_native_figure_style(app, source, "/api/layouts/Mapped_smooth", asset, changed, edits)

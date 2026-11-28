@@ -43,14 +43,15 @@ ggplot_ribbon_targets <- function(built, panels, layer_grobs, maps) {
     if (is.null(mapped) || "alpha" %in% mapped) next
     groups <- NULL
     if ("fill" %in% mapped) {
-      if (kind == "GeomSmooth") next
+      if (kind == "GeomSmooth" && panels$single) next
       stat <- class(layer$stat)[[1L]]
       position <- class(layer$position)[[1L]]
       if (kind == "GeomRibbon" && (stat != "StatIdentity" || position != "PositionIdentity")) next
       if (kind == "GeomArea" && (!stat %in% c("StatAlign", "StatIdentity") ||
                                 !position %in% c("PositionStack", "PositionIdentity"))) next
       methods <- c("draw_layer", "draw_panel", "draw_group", "handle_na")
-      if (!identical(as.list(layer$geom)[methods], as.list(ggplot2::GeomRibbon)[methods])) next
+      if (kind != "GeomSmooth" &&
+          !identical(as.list(layer$geom)[methods], as.list(ggplot2::GeomRibbon)[methods])) next
       groups <- ggplot_discrete_layer_groups(built, mapped, maps, index, "fill")
       if (is.null(groups)) next
     } else if (ggplot_layer_has_legend_key(built, layer, mapped)) next
@@ -68,7 +69,17 @@ ggplot_ribbon_targets <- function(built, panels, layer_grobs, maps) {
         targets[[gid]] <- ggplot_ribbon_target(built, draw, members, index, kind)
         next
       }
-      parts <- ggplot_ribbon_members(draw, built$layout, groups)
+      parts <- if (kind == "GeomSmooth") {
+        membership <- groups$membership[[as.character(draw$panel_id)]]
+        if (length(membership) != nrow(draw$rows) || anyNA(membership)) next
+        bands <- ggplot_smooth_group_bands(draw$grob, draw$rows, built$layout, draw$panel_id)
+        keys <- vapply(bands, function(rows) {
+          distinct <- unique(membership[rows])
+          if (length(distinct) == 1L) distinct else NA_integer_
+        }, integer(1L))
+        if (anyNA(keys) || anyDuplicated(keys)) next
+        stats::setNames(as.list(as.integer(names(bands))), as.character(keys))
+      } else ggplot_ribbon_members(draw, built$layout, groups)
       for (key in as.integer(names(parts))) {
         indices <- parts[[as.character(key)]]
         group <- list(key = groups$keys[[key]], label = groups$labels[[key]], indices = indices)
@@ -102,7 +113,7 @@ ggplot_edit_ribbon <- function(table, target, edit) {
   panel <- table$grobs[[target$slot]]
   grob <- panel$children[[target$child]]
   if (!identical(grob$name, target$grob_name)) stop("The native R range fill changed.")
-  if (isTRUE(target$smooth)) {
+  if (isTRUE(target$smooth) && is.null(target$group)) {
     grob <- ggplot_record_ribbon_paint(grob, edit)
   } else {
     face <- current$facecolor %||% target$face$rgb
@@ -144,8 +155,11 @@ measure_ggplot_ribbons <- function(table, targets, frame_pt) {
       bbox <- ggplot_paths_bbox(paths)
       if (!all(is.finite(bbox)) || any(bbox[3:4] <= 0)) stop("Empty native R range geometry.")
       alpha <- ggplot_uniform_pigment(polygons[[1L]]$gp$fill)$alpha
-      geometry <- list(kind = "multi_path", paths = paths, fill = alpha > 0, stroke = FALSE,
-                       paint_order = match(grob$name, panel$childrenOrder))
+      order <- match(grob$name, panel$childrenOrder)
+      if (isTRUE(target$smooth) && !is.null(target$group)) {
+        order <- order + target$group$indices[[1L]] / (length(grob$children) + 1)
+      }
+      geometry <- list(kind = "multi_path", paths = paths, fill = alpha > 0, stroke = FALSE, paint_order = order)
       if (alpha > 0) geometry$fill_alpha <- alpha
       if (target$clip) geometry$clip <- ggplot_panel_clip(frame_pt)
       list(bbox = as.list(bbox), geometry = geometry)
@@ -160,7 +174,7 @@ ggplot_ribbon_source_plan <- function(state, target, edit) {
   kind <- if (isTRUE(target$smooth)) "fixed_smooth" else "fixed_ribbon"
   geometry <- list(kind = kind, facet = target$facet, values = edit)
   if (!is.null(target$group)) {
-    geometry$kind <- "ribbons"
+    geometry$kind <- if (isTRUE(target$smooth)) "smooth_bands" else "ribbons"
     geometry$category <- list(value = as.character(target$group$key))
   }
   ggplot_fixed_layer_source(state, target, edit, NULL, geometry)
