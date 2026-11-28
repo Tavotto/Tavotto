@@ -2376,7 +2376,7 @@ ggplot_table_for <- function(state, edits) {
     if (gid == ggplot_axes_gid || !is.null(colour_edits[[gid]]) || gid %in% names(title_edits)) next
     facet <- state$axes_targets[[gid]]
     if (!is.null(facet)) {
-      decorations <- edits[[gid]][setdiff(names(edits[[gid]]), ggplot_axis_props)]
+      decorations <- edits[[gid]][setdiff(names(edits[[gid]]), c(ggplot_axis_props, "position"))]
       if (length(decorations)) {
         table <- ggplot_edit_facet_axes(table, layout, state$built$plot$theme, facet, decorations)
       }
@@ -2437,6 +2437,12 @@ ggplot_table_for <- function(state, edits) {
       target$viewport <- c(table$vp$name, target$viewport)
       target
     })
+  }
+  for (gid in intersect(names(edits), setdiff(names(state$axes_targets), ggplot_axes_gid))) {
+    position <- edits[[gid]]$position
+    if (!is.null(position)) {
+      table <- ggplot_facet_position_layout(table, state$axes_targets[[gid]], position, layout)
+    }
   }
   for (gid in names(colour_edits)) {
     position <- colour_edits[[gid]]$position
@@ -2591,7 +2597,10 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
         any(names(edits[[gid]]) %in% c("rotation", names(ggplot_face_options)))
     }, logical(1L))) ||
     any(names(edits) %in% c(ggplot_axes_gid, legend_gids, names(state$colour_scales))) ||
-    length(facet_changes) > 0L || length(ggplot_guide_stroke_edits(state, edits)) > 0L ||
+    length(facet_changes) > 0L ||
+    any(vapply(edits[intersect(names(edits), names(state$axes_targets))],
+               function(edit) !is.null(edit$position), logical(1L))) ||
+    length(ggplot_guide_stroke_edits(state, edits)) > 0L ||
     any(vapply(ggplot_guide_point_edits(state, edits), function(edit) {
       any(c("size", "linewidth") %in% names(edit))
     }, logical(1L)))

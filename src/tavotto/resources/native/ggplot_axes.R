@@ -163,7 +163,7 @@ ggplot_position_rect <- function(raw) {
   value
 }
 
-ggplot_original_background <- function(table, slot) {
+ggplot_cell_device_rect <- function(table, slot) {
   grid::pushViewport(grid::makeContext(table)$vp)
   on.exit(grid::popViewport(), add = TRUE)
   cell <- table$layout[slot, ]
@@ -189,24 +189,25 @@ makeContext.tavottoPlotBackground <- function(x) {
 registerS3method("makeContext", "tavottoPlotBackground", makeContext.tavottoPlotBackground,
                  envir = asNamespace("grid"))
 
+ggplot_fit_position <- function(position, ratio) {
+  rect <- ggplot_position_rect(position) * rep(grDevices::dev.size("in"), 2L)
+  if (!is_positive_ggplot_number(ratio)) return(rect)
+  size <- rect[3:4]
+  fit <- min(size[[1L]], size[[2L]] / ratio) * c(1, ratio)
+  c(rect[1:2] + (size - fit) / 2, fit)
+}
+
 ggplot_axis_position_layout <- function(table, target, position, layout) {
   if (!isTRUE(target$position)) stop("The requested native R subplot position is unavailable.")
-  rect <- ggplot_position_rect(position)
-  paper <- grDevices::dev.size("in")
-  origin <- rect[1:2] * paper
-  size <- rect[3:4] * paper
-  ratio <- layout$coord$aspect(layout$panel_params[[1L]])
-  if (is_positive_ggplot_number(ratio)) {
-    fit <- min(size[[1L]], size[[2L]] / ratio) * c(1, ratio)
-    origin <- origin + (size - fit) / 2
-    size <- fit
-  }
+  rect <- ggplot_fit_position(position, layout$coord$aspect(layout$panel_params[[1L]]))
+  origin <- rect[1:2]
+  size <- rect[3:4]
   background <- which(table$layout$name == "background")
   if (length(background) && inherits(table$grobs[[background]], "rect")) {
     # Keep the plot background at the native location before this override.
     # In an aspect-locked plot that can be narrower than the entire paper.
     grob <- table$grobs[[background]]
-    grob$tavotto_background_extent <- ggplot_original_background(table, background)
+    grob$tavotto_background_extent <- ggplot_cell_device_rect(table, background)
     class(grob) <- c("tavottoPlotBackground", class(grob))
     table$grobs[[background]] <- grob
     table$layout$clip[background] <- "off"
@@ -328,7 +329,8 @@ ggplot_project_axes <- function(built, target, changes) {
 
 ggplot_axes_bbox <- function(table, slot, frame_pt) {
   on.exit(grid::upViewport(0), add = TRUE)
-  grid::downViewport(ggplot_cell_name(table$layout[slot, ]), strict = FALSE)
+  viewport <- table$grobs[[slot]]$tavotto_facet_viewport %||% ggplot_cell_name(table$layout[slot, ])
+  grid::downViewport(viewport, strict = FALSE)
   bbox <- ggplot_panel_clip(frame_pt)
   if (!all(is.finite(unlist(bbox))) || any(unlist(bbox)[3:4] <= 0)) {
     stop("The native R plotting area could not be measured.")
@@ -778,6 +780,89 @@ ggplot_source_axis_group <- function(group, total, kinds, write_scale) {
        scale = write_scale, raster = "GeomRaster" %in% kinds)
 }
 
+# Keep the original gtable tracks. Only the selected facet and the axis or
+# strip cells it actually owns move, so sibling panels keep their layout.
+ggplot_facet_position_targets <- function(built, table, targets) {
+  if (!identical(class(built$plot$facet)[[1L]], "FacetWrap") ||
+      !ggplot_stock_panel_facet(built$plot$facet) || !is.null(table$vp) ||
+      !ggplot_cartesian_axis_views(built$layout$coord)) return(targets)
+  panel_slots <- vapply(targets, `[[`, integer(1L), "slot")
+  cells <- table$layout[panel_slots, , drop = FALSE]
+  rownames(cells) <- names(panel_slots)
+  supported <- function(slot) {
+    vp <- table$grobs[[slot]]$vp
+    table$layout$clip[[slot]] == "off" && (is.null(vp) || (inherits(vp, "viewport") && vp$angle == 0))
+  }
+  for (gid in names(targets)) {
+    if (supported(panel_slots[[gid]])) {
+      targets[[gid]]$position <- TRUE
+      targets[[gid]]$facet_ratio <- built$plot$theme$aspect.ratio
+    }
+  }
+  for (side in c("top", "bottom", "left", "right")) {
+    slots <- grep(paste0("^(axis|strip)-", substring(side, 1L, 1L), "-"), table$layout$name)
+    for (slot in slots) {
+      if (inherits(table$grobs[[slot]], "zeroGrob")) next
+      gid <- ggplot_tick_facet_owner(table$layout[slot, ], cells, side)
+      if (is.null(gid) || !isTRUE(targets[[gid]]$position)) next
+      if (!supported(slot)) {
+        targets[[gid]]$position <- FALSE
+        next
+      }
+      targets[[gid]]$facet_position_cells[[as.character(slot)]] <- side
+    }
+  }
+  targets
+}
+
+makeContext.tavottoFacetPosition <- function(x) {
+  origin <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
+  rect <- x$tavotto_facet_position
+  viewport <- grid::viewport(
+    x = grid::unit(rect[[1L]] - origin$x, "in"), y = grid::unit(rect[[2L]] - origin$y, "in"),
+    width = grid::unit(rect[[3L]], "in"), height = grid::unit(rect[[4L]], "in"),
+    just = c(0, 0), name = x$tavotto_facet_viewport
+  )
+  x$vp <- if (is.null(x$vp)) viewport else grid::vpStack(viewport, x$vp)
+  NextMethod()
+}
+
+registerS3method("makeContext", "tavottoFacetPosition", makeContext.tavottoFacetPosition,
+                 envir = asNamespace("grid"))
+
+ggplot_move_facet_cell <- function(table, slot, rect) {
+  grob <- table$grobs[[slot]]
+  grob$tavotto_facet_position <- rect
+  grob$tavotto_facet_viewport <- paste0("tavotto-facet-position-", slot)
+  class(grob) <- c("tavottoFacetPosition", class(grob))
+  table$grobs[[slot]] <- grob
+  table
+}
+
+ggplot_facet_position_layout <- function(table, target, position, layout) {
+  if (!isTRUE(target$position)) stop("The requested native R facet position is unavailable.")
+  panel <- layout$panel_params[[target$panel]]
+  ratio <- target$facet_ratio %||% layout$coord$aspect(panel)
+  rect <- ggplot_fit_position(position, ratio)
+  original <- ggplot_cell_device_rect(table, target$slot)
+  shift <- rect - original
+  for (cell in names(target$facet_position_cells)) {
+    slot <- as.integer(cell)
+    side <- target$facet_position_cells[[cell]]
+    part <- ggplot_cell_device_rect(table, slot)
+    part[1:2] <- part[1:2] + shift[1:2]
+    if (side %in% c("top", "bottom")) {
+      part[[3L]] <- rect[[3L]]
+      if (side == "top") part[[2L]] <- part[[2L]] + shift[[4L]]
+    } else {
+      part[[4L]] <- rect[[4L]]
+      if (side == "right") part[[1L]] <- part[[1L]] + shift[[3L]]
+    }
+    table <- ggplot_move_facet_cell(table, slot, part)
+  }
+  ggplot_move_facet_cell(table, target$slot, rect)
+}
+
 ggplot_faceted_axes_targets <- function(built, table, panels, axis_groups) {
   if (is.null(panels) || panels$single || !identical(as.list(built$layout$coord)$render_bg,
                                                     as.list(ggplot2::CoordCartesian)$render_bg)) return(list())
@@ -844,7 +929,7 @@ ggplot_faceted_axes_targets <- function(built, table, panels, axis_groups) {
       for (gid in peers[-1L]) targets[[gid]]$links[[axis]] <- peers[[1L]]
     }
   }
-  targets
+  ggplot_facet_position_targets(built, table, targets)
 }
 
 ggplot_edit_facet_axes <- function(table, layout, theme, target, edit) {

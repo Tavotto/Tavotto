@@ -1370,3 +1370,135 @@ plot <- ggplot2::ggplot(d, ggplot2::aes({mapping})) +
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, script.name, rscript)
         assert _render(app, asset, [])["svg"] == authored["svg"]
+
+
+@pytest.mark.parametrize("locked", [False, True], ids=["free-aspect", "fixed-aspect"])
+def test_native_facet_placement_retains_its_axes_strip_and_siblings(tmp_path, locked):
+    project = tmp_path / "Reposition faceted plot"
+    project.mkdir()
+    script = project / "facets.R"
+    aspect = "+ ggplot2::theme(aspect.ratio = .60)" if locked else ""
+    script.write_text(
+        f"""\
+d <- data.frame(x = rep(c(1, 3, 5), 3), y = rep(c(2, 5, 1), 3),
+                group = rep(LETTERS[1:3], each = 3))
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() +
+  ggplot2::geom_point(size = 2.5) + ggplot2::facet_wrap(~group, ncol = 2, axes = "all") +
+  ggplot2::theme_bw() {aspect}
+""",
+        encoding="utf-8",
+    )
+    (project / "mpl_response.py").write_text(MPL_SCRIPT, encoding="utf-8")
+    rscript = _rscript_with_capture_packages()
+    route = "/api/layouts/Facet_placement"
+    requested = [0.13, 0.58, 0.25, 0.23]
+    target_gid = "axes_1"
+    ns = "{http://www.w3.org/2000/svg}"
+
+    def strips(svg):
+        return {
+            node.text: [float(node.get("x")), float(node.get("y"))]
+            for node in ElementTree.fromstring(svg).iter(ns + "text")
+            if node.text in ("A", "B", "C")
+        }
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        first = _render(app, asset, [])
+        panel = _element(first, target_gid)
+        assert panel["resizable"] is True
+        edit = {
+            "gid": target_gid,
+            "identity": panel["identity"],
+            "prop": "position",
+            "value": requested,
+        }
+        placed = _render(app, asset, [edit])
+        assert placed["warnings"] == []
+        new = _element(placed, target_gid)
+        x, y, width, height = requested
+        if locked:
+            frame_w, frame_h = R_FRAME_PT
+            fit = min(width * frame_w, height * frame_h / 0.60)
+            fitted_w, fitted_h = fit / frame_w, fit * 0.60 / frame_h
+            x += (width - fitted_w) / 2
+            y += (height - fitted_h) / 2
+            width, height = fitted_w, fitted_h
+        assert new["bbox"] == pytest.approx([x, 1 - y - height, width, height])
+        settings = {field["prop"]: field for field in new["editable"]}
+        assert settings["position"]["value"] == requested
+        assert settings["position"]["value_original"] != requested
+        for peer in (
+            "axes_2",
+            "axes_3",
+            "layer.1.panel.2.line",
+            "layer.1.panel.3.line",
+            "axis.x.bottom.ticks.axes_2",
+            "axis.y.left.ticks.axes_3",
+        ):
+            assert _element(placed, peer)["bbox"] == _element(first, peer)["bbox"]
+        lines = _element(placed, "layer.1.panel.1.line")["geometry"]
+        assert lines["clip"] == pytest.approx(new["bbox"])
+        assert lines["paths"] != _element(first, "layer.1.panel.1.line")["geometry"]["paths"]
+        before_strip, after_strip = strips(first["svg"]), strips(placed["svg"])
+        assert set(before_strip) == set(after_strip) == {"A", "B", "C"}
+        assert after_strip["A"][0] == pytest.approx((x + width / 2) * R_FRAME_PT[0], abs=0.012)
+        assert after_strip["B"] == before_strip["B"] and after_strip["C"] == before_strip["C"]
+        assert after_strip["A"][1] < (1 - y - height) * R_FRAME_PT[1]
+        tick_gid = "axis.x.bottom.ticks.axes_1"
+        ticks = _element(placed, tick_gid)["bbox"]
+        assert ticks != _element(first, tick_gid)["bbox"]
+        assert ticks[1] > 1 - y
+        assert _render(app, asset, [])["svg"] == first["svg"]
+        assert _render(app, asset, [edit])["svg"] == placed["svg"]
+
+        w, h = placed["manifest"]["size_mm"]
+        registry = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        (mpl,) = [
+            entry["asset_id"] for entry in registry["descriptors"] if entry["stem"] == "Signal"
+        ]
+        reference = _render(app, mpl, [])
+        mpl_w, mpl_h = reference["manifest"]["size_mm"]
+        edit_title = [
+            {
+                "gid": _title(reference, "text")["gid"],
+                "prop": "text",
+                "value": "Matplotlib reference",
+            }
+        ]
+        doc = {
+            "schema": 3,
+            "project": {"id": "facet-placement", "name": "Facet placement"},
+            "activeCanvasId": "main",
+            "canvases": [
+                {
+                    "id": "main",
+                    "name": "Main",
+                    "schema": 2,
+                    "page": {"w": w + mpl_w + 15, "h": max(h, mpl_h) + 10},
+                    "objects": [
+                        {**_panel("r", asset, 5, [edit], native_width=w), "h": h, "nativeH": h},
+                        {
+                            **_panel("m", mpl, 10 + w, edit_title, native_width=mpl_w),
+                            "h": mpl_h,
+                            "nativeH": mpl_h,
+                        },
+                    ],
+                    "guides": [],
+                }
+            ],
+        }
+        assert app.call(route + "?target=project", doc)[1]["ok"]
+        saved = app.call(route)[1]
+        assert _archived_previews(app, saved)["r"] == placed["svg"]
+        warm_files = _export_files(app, _canvas_export_request(saved, "Warm facets"))
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        saved = app.call(route)[1]
+        assert saved["canvases"][0]["objects"][0]["overrides"] == [edit]
+        assert _archived_previews(app, saved)["r"] == placed["svg"]
+        cold_files = _export_files(app, _canvas_export_request(saved, "Cold facets"))
+        with pymupdf.open(warm_files["pdf"]) as direct, pymupdf.open(cold_files["pdf"]) as reopened:
+            assert "Matplotlib reference" in reopened[0].get_text()
+            assert direct[0].get_pixmap().samples == reopened[0].get_pixmap().samples
+        assert cold_files["png"].read_bytes() == warm_files["png"].read_bytes()

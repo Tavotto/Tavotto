@@ -91,6 +91,7 @@
         "independent interval paint and visibility of supported geom_pointrange layers by facet and mapped category, retaining their center markers",
         "verified source writeback of viewing limits, scale and reversal for independent supported facet axes",
         "independent X and Y axis reversal for supported Cartesian layers including native raster cell and placement reversal",
+        "independent placement and resizing of supported facet_wrap panels with their own guides and strip labels",
         "per-axis major grid visibility and shared grid color, opacity, stroke width and style on supported Cartesian panels and facets",
         "independent visibility plus whole-frame and per-side stroke color and width for supported Cartesian plot borders and facets",
         "verified source writeback of visibility, stroke color and width for individual supported Cartesian panel edges",
