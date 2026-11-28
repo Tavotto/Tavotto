@@ -404,3 +404,46 @@ def test_build_failure_is_unknown(monkeypatch):
 
     monkeypatch.setattr(figrelations, "_build", boom)
     assert figrelations.build(object(), []) == {"version": 1, "status": "unknown"}
+
+
+#: 防误报：FigureBench（夹具在临时副本里执行）与仓库里带图例 / 误差棒 / 多子图的真脚本，每张图都不许进问题面板
+FIGUREBENCH = ROOT / "tests" / "fixtures" / "figurebench"
+REAL_SCRIPTS = (
+    *(
+        f"tests/fixtures/figurebench/{n}/figure.py"
+        for n in (
+            "line_two_series",
+            "errorbar_fit",
+            "multi_panel",
+            "log_decay",
+            "grouped_bars",
+            "heatmap_colorbar",
+            "cjk_labels",
+        )
+    ),
+    "examples/figures/fig2_comparison.py",
+    "tests/compat/cases/core_artists/ca_basic_series.py",
+    "tests/compat/cases/core_artists/ca_research_patterns.py",
+    "tests/acceptance/corpus/c01_lines_scatter_bars.py",
+)
+
+
+@needs_worker
+@pytest.mark.parametrize("rel", REAL_SCRIPTS)
+def test_real_scripts_in_the_repo_are_not_flagged(tmp_path, rel):
+    src = ROOT / rel
+    dst = tmp_path / src.parent.name
+    shutil.copytree(src.parent, dst)
+    w = pool.one_shot(src.name, str(dst), "main")
+    try:
+        stems = list(w.ensure_built().get("stems") or {})
+        assert stems, rel
+        for stem in stems:
+            man = w.override(stem, [])["manifest"]
+            assert man["relations"]["status"] == "ok", (rel, stem)
+            certain = [f for f in man["relations"]["findings"] if f["confidence"] == "certain"]
+            assert [f for f in certain if f["check"] in RULES] == [], (rel, stem)
+            for pid in PROFILES:
+                assert [i for i in _issues(man, pid) if i["id"] in RULES] == [], (rel, stem, pid)
+    finally:
+        pool.discard(w)
