@@ -1,9 +1,39 @@
 ggplot_curve_key_name <- function(kind) {
-  switch(kind, GeomLine = "geom_line", GeomPath = "geom_path")
+  switch(kind, GeomLine = "geom_line", GeomPath = "geom_path", GeomStep = "geom_step")
 }
 
-ggplot_curve_stroke_rows <- function(line, rows, layout, panel) {
+ggplot_step_parameters <- function(layer) {
+  params <- layer$geom_params %||% list()
+  params[intersect(c("orientation", "direction"), names(params))]
+}
+
+ggplot_step_stroke_rows <- function(line, rows, layout, panel, parameters) {
+  rows$tavotto_row <- seq_len(nrow(rows))
+  params <- ggplot2::GeomStep$setup_params(rows, parameters)
+  params$na.rm <- TRUE
+  rows <- ggplot2::GeomStep$handle_na(rows, params)
+  groups <- split(rows$tavotto_row, rows$group)
+  if (!length(groups) || anyNA(rows$group)) return(NULL)
+  # A temporary native draw with a distinct ink for each group is used only
+  # to identify its stroke. The shape and path ids must match the user's draw.
+  pigments <- sprintf("#%06X", seq_along(groups))
+  rows$colour <- pigments[match(as.character(rows$group), names(groups))]
+  args <- list(data = rows, panel_params = layout$panel_params[[panel]], coord = layout$coord,
+               flipped_aes = isTRUE(params$flipped_aes))
+  if (!is.null(params$direction)) args$direction <- params$direction
+  observed <- tryCatch(do.call(ggplot2::GeomStep$draw_panel, args), error = function(error) NULL)
+  if (!inherits(observed, "polyline") || !identical(line$id, observed$id) ||
+      !isTRUE(all.equal(as.numeric(line$x), as.numeric(observed$x), tolerance = 1e-12)) ||
+      !isTRUE(all.equal(as.numeric(line$y), as.numeric(observed$y), tolerance = 1e-12))) return(NULL)
+  found <- match(scales::alpha(observed$gp$col, 1), pigments)
+  if (length(found) == length(unique(line$id)) && !anyNA(found) && !anyDuplicated(found)) {
+    unname(groups[found])
+  }
+}
+
+ggplot_curve_stroke_rows <- function(line, rows, layout, panel, steps = NULL) {
   if (!inherits(line, "polyline") || is.null(line$id)) return(NULL)
+  if (!is.null(steps)) return(ggplot_step_stroke_rows(line, rows, layout, panel, steps))
   rows$tavotto_row <- seq_len(nrow(rows))
   rows <- ggplot2::GeomPath$handle_na(rows, list(na.rm = TRUE))
   rows <- rows[order(rows$group), , drop = FALSE]
@@ -67,8 +97,8 @@ ggplot_curve_style_strokes <- function(line, slots, patch, authored = FALSE, loc
   line
 }
 
-ggplot_apply_curve_styles <- function(line, rows, layout, panel, values, local = FALSE) {
-  runs <- ggplot_curve_stroke_rows(line, rows, layout, panel)
+ggplot_apply_curve_styles <- function(line, rows, layout, panel, values, local = FALSE, steps = NULL) {
+  runs <- ggplot_curve_stroke_rows(line, rows, layout, panel, steps)
   if (is.null(runs)) stop("Tavotto could not match the R curve geometry.")
   for (slot in seq_along(runs)) {
     patch <- lapply(values, function(value) unique(value[runs[[slot]]]))
@@ -78,6 +108,13 @@ ggplot_apply_curve_styles <- function(line, rows, layout, panel, values, local =
     if (length(patch)) line <- ggplot_curve_style_strokes(line, slot, patch, authored = TRUE, local = local)
   }
   line
+}
+
+ggplot_install_step_styles <- function(layer, recipes, apply, lookup) {
+  steps <- ggplot_step_parameters(layer)
+  ggplot_install_scoped_series_styles(layer, recipes, function(line, rows, layout, panel, values, local = FALSE) {
+    apply(line, rows, layout, panel, values, local = local, steps = steps)
+  }, lookup)
 }
 
 ggplot_curve_guide_style <- function(key, slots, patch) {

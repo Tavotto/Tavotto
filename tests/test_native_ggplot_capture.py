@@ -7242,7 +7242,16 @@ jsonlite::write_json(panels, "views.json", auto_unbox = TRUE, digits = NA)
         assert status == 200 and result["ok"] and script.read_bytes() == first_write
 
 
-def test_native_r_mapped_curve_source_matches_the_hot_scene_and_remains_editable(tmp_path):
+@pytest.mark.parametrize(
+    "geom",
+    [
+        "ggplot2::geom_line()",
+        'ggplot2::geom_step(direction = "mid")',
+        'ggplot2::geom_step(direction = "vh", orientation = "y")',
+    ],
+    ids=["line", "mid-step", "vertical-step"],
+)
+def test_native_r_mapped_curve_source_matches_the_hot_scene_and_remains_editable(tmp_path, geom):
     from test_core_v02_release_candidate import R_FRAME_PT, _render, _run_ggplot
 
     rscript = _rscript_with_capture_packages()
@@ -7253,7 +7262,7 @@ def test_native_r_mapped_curve_source_matches_the_hot_scene_and_remains_editable
 d <- expand.grid(x = 1:5, arm = c("Reference", "Test"), round = c("Start", "End"))
 d$y <- d$x * as.integer(factor(d$arm))
 plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = arm)) +
-  ggplot2::geom_line() + ggplot2::geom_point() +
+  {geom} + ggplot2::geom_point() +
   ggplot2::scale_colour_manual(values = c(Reference = "#445566", Test = "#445566"),
     labels = c(Reference = "Baseline", Test = "Target")) +
   ggplot2::facet_wrap(~round)
@@ -7302,6 +7311,10 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         hot = _render(app, asset, patches)
         assert hot["warnings"] == []
         assert target(hot, "Baseline") == target(baseline, "Baseline")
+        assert (
+            target(hot, "Target")["geometry"]["paths"]
+            == target(baseline, "Target")["geometry"]["paths"]
+        )
         assert points(hot["svg"]) == points(baseline["svg"])
         assert _render(app, asset, [])["svg"] == baseline["svg"]
         committed = _write_native_figure_style(app, script, route, asset, hot, patches)
@@ -8376,7 +8389,15 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         assert status == 200 and receipt["ok"] and script.read_bytes() == authored
 
 
-def test_native_r_mapped_curve_writes_only_one_facet_and_can_reveal_it(tmp_path):
+@pytest.mark.parametrize(
+    "geom",
+    [
+        "ggplot2::geom_line(linewidth = .65, alpha = .8)",
+        'ggplot2::geom_step(direction = "hv", linewidth = .65, alpha = .8)',
+    ],
+    ids=["line", "step"],
+)
+def test_native_r_mapped_curve_writes_only_one_facet_and_can_reveal_it(tmp_path, geom):
     from test_core_v02_release_candidate import R_FRAME_PT, _render, _run_ggplot
 
     rscript = _rscript_with_capture_packages()
@@ -8388,7 +8409,7 @@ def test_native_r_mapped_curve_writes_only_one_facet_and_can_reveal_it(tmp_path)
 d <- expand.grid(x = 1:5, series = c("Reference", "Sample"), time = c("Early", "Late"))
 d$value <- d$x ^ 1.1 + 2 * as.integer(d$series) + as.integer(d$time)
 plot <- ggplot2::ggplot(d, ggplot2::aes(x, value, colour = series)) +
-  ggplot2::geom_line(linewidth = .65, alpha = .8) +
+  {geom} +
   ggplot2::scale_colour_manual(values = c(Reference = "#534981", Sample = "#534981")) +
   ggplot2::facet_wrap(ggplot2::vars(time)) + ggplot2::theme_bw()
 svglite::svglite("standalone.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)

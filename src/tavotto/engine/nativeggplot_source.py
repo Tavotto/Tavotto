@@ -383,7 +383,7 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_apply_linerange_style",
     ),
     "curves": (
-        ("GeomLine", "GeomPath"),
+        ("GeomLine", "GeomPath", "GeomStep"),
         "ggplot_curve_style.R",
         "ggplot_apply_curve_styles",
     ),
@@ -582,6 +582,7 @@ def _native_layer_writes(
             "GeomPoint",
             "GeomLine",
             "GeomPath",
+            "GeomStep",
             "GeomCol",
             "GeomBar",
             "GeomErrorbar",
@@ -732,7 +733,12 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                         f"ggplot_{guide_type}_guide_recipe({guide_argument}, "
                         f"{_r_geometry_recipes(shared_recipes)})"
                     )
-                geometry += ", install = ggplot_install_scoped_series_styles"
+                install = (
+                    "ggplot_install_step_styles"
+                    if plan["geom"] == "GeomStep"
+                    else "ggplot_install_scoped_series_styles"
+                )
+                geometry += f", install = {install}"
             elif plan["categorical"]:
                 channel = "fill" if kind in {"bars", "ribbons"} else "colour"
                 geometry += f', function(data) ggplot_observed_categories(capture, {index}L, data, "{channel}")'

@@ -1199,9 +1199,9 @@ ggplot_line_group_slots <- function(line, group, part) {
   which(part$stroke_categories == group$category)
 }
 
-ggplot_curve_stroke_categories <- function(line, rows, categories, layout, panel) {
+ggplot_curve_stroke_categories <- function(line, rows, categories, layout, panel, steps = NULL) {
   if (length(categories) != nrow(rows) || anyNA(categories)) return(NULL)
-  runs <- ggplot_curve_stroke_rows(line, rows, layout, panel)
+  runs <- ggplot_curve_stroke_rows(line, rows, layout, panel, steps)
   if (is.null(runs)) return(NULL)
   keys <- lapply(runs, function(indices) unique(categories[indices]))
   if (all(lengths(keys) == 1L)) as.integer(unlist(keys, use.names = FALSE))
@@ -1415,7 +1415,11 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     kind <- class(layer$geom)[[1L]]
     linerange <- identical(kind, "GeomLinerange") && ggplot_stock_geom(layer$geom, kind)
     interval <- linerange || kind %in% c("GeomErrorbar", "GeomErrorbarh")
-    if (!interval && !kind %in% c("GeomLine", "GeomPath")) next
+    if (!interval && !kind %in% c("GeomLine", "GeomPath", "GeomStep")) next
+    steps <- if (kind == "GeomStep") {
+      if (!ggplot_stock_geom(layer$geom, kind)) next
+      ggplot_step_parameters(layer)
+    }
     mapping <- ggplot_styled_layer_mapping(layer)
     if (is.null(mapping)) next
     key_name <- ggplot_curve_key_name(kind)
@@ -1474,7 +1478,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       }
       context <- rlang::hash(facts)
       stroke_categories <- if (!is.null(groups)) ggplot_curve_stroke_categories(
-        line, draw$rows, groups$membership[[as.character(draw$panel_id)]], built$layout, draw$panel_id
+        line, draw$rows, groups$membership[[as.character(draw$panel_id)]], built$layout, draw$panel_id, steps
       )
       caps <- if (interval && !linerange) ggplot_errorbar_caps(line, draw$rows$flipped_aes)
       interval_count <- if (linerange) length(line$x0) else ncol(caps$points)
@@ -1657,7 +1661,7 @@ ggplot_paths_bbox <- function(paths, pad = c(0, 0)) {
 ggplot_fixed_layer_source <- function(state, target, edit, aesthetics, geometry = NULL) {
   layer <- state$built$plot$layers[[target$index]]
   kind <- class(layer$geom)[[1L]]
-  kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomCol", "GeomBar",
+  kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomCol", "GeomBar",
              "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomRibbon", "GeomArea")
   if (!kind %in% kinds) return(NULL)
   stock <- getExportedValue("ggplot2", kind)
