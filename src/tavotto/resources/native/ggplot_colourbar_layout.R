@@ -223,6 +223,74 @@ ggplot_colourbar_source_scope <- function(guide, params) {
        kind = kind)
 }
 
+ggplot_colourbar_cells <- function(guide) {
+  which(guide$layout$name == "bar" | startsWith(guide$layout$name, ggplot_colourbar_tip_prefix))
+}
+
+makeContext.tavottoColourbarPosition <- function(x) {
+  # Source recipes and canvas overrides reach the same placement on the
+  # actual output device, including the pixel-rounded height of a PNG.
+  rect <- x$tavotto_colourbar_position
+  frame <- grDevices::dev.size("in")
+  bounds <- x$layout[ggplot_colourbar_cells(x), ]
+  columns <- min(bounds$l):max(bounds$r)
+  rows <- min(bounds$t):max(bounds$b)
+  size <- rect[3:4] * frame
+  width <- grid::convertWidth(sum(x$widths[columns]), "in", valueOnly = TRUE)
+  height <- grid::convertHeight(sum(x$heights[rows]), "in", valueOnly = TRUE)
+  if (!is_positive_ggplot_number(width) || !is_positive_ggplot_number(height)) {
+    stop("The native R colourbar has no positive dimensions.")
+  }
+  x$widths[columns] <- x$widths[columns] * (size[[1L]] / width)
+  x$heights[rows] <- x$heights[rows] * (size[[2L]] / height)
+  total <- function(units, indices) {
+    if (length(indices)) sum(units[indices]) else grid::unit(0, "in")
+  }
+  origin <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
+  xy <- rect[1:2] * frame - c(origin$x, origin$y)
+  x$vp <- grid::viewport(
+    x = grid::unit(xy[[1L]], "in") - total(x$widths, which(seq_along(x$widths) < min(columns))),
+    y = grid::unit(xy[[2L]], "in") - total(x$heights, which(seq_along(x$heights) > max(rows))),
+    width = sum(x$widths), height = sum(x$heights), just = c(0, 0), name = x$vp$name
+  )
+  NextMethod()
+}
+
+registerS3method("makeContext", "tavottoColourbarPosition", makeContext.tavottoColourbarPosition,
+                 envir = asNamespace("grid"))
+
+ggplot_colourbar_at <- function(guide, rect) {
+  if (!inherits(guide$vp, "viewport") || guide$vp$angle != 0) {
+    stop("The native R colourbar layout changed during placement.")
+  }
+  guide$tavotto_colourbar_position <- rect
+  if (!inherits(guide, "tavottoColourbarPosition")) {
+    class(guide) <- c("tavottoColourbarPosition", class(guide))
+  }
+  guide
+}
+
+ggplot_place_colourbar_guides <- function(guides, positions) {
+  if (!length(positions)) return(guides)
+  force(positions)
+  ggplot_clone(guides, assemble = function(self, ...) {
+    boxes <- ggplot2::ggproto_parent(guides, self)$assemble(...)
+    for (i in seq_along(boxes)) {
+      box <- boxes[[i]]
+      if (!inherits(box, "gtable")) next
+      for (j in which(box$layout$name == "guides")) {
+        guide <- box$grobs[[j]]
+        meta <- attr(guide, "tavotto_colourbar", exact = TRUE)
+        if (!is.null(meta$index) && !is.null(positions[[meta$index]])) {
+          box$grobs[[j]] <- ggplot_colourbar_at(guide, positions[[meta$index]])
+        }
+      }
+      boxes[[i]] <- box
+    }
+    boxes
+  })
+}
+
 ggplot_with_colourbar_layout <- function(plot, recipes) {
   original <- plot$guides
   force(recipes)
@@ -230,6 +298,7 @@ ggplot_with_colourbar_layout <- function(plot, recipes) {
     built <- ggplot2::ggproto_parent(original, self)$build(scales, ...)
     params <- built$params
     extensions <- list()
+    positions <- list()
     for (recipe in recipes) {
       slots <- names(params)[vapply(seq_along(params), function(index) {
         identical(ggplot_colourbar_source_scope(built$guides[[index]], params[[index]]), recipe$scope)
@@ -238,8 +307,10 @@ ggplot_with_colourbar_layout <- function(plot, recipes) {
       slot <- slots[[1L]]
       if (!is.null(recipe$orientation)) params[[slot]]$direction <- recipe$orientation
       if (!is.null(recipe$extend)) extensions[[slot]] <- recipe$extend
+      if (!is.null(recipe$position)) positions[[slot]] <- recipe$position
     }
-    ggplot_colourbar_guides(ggplot_clone(built, params = params), scales, extensions)
+    styled <- ggplot_colourbar_guides(ggplot_clone(built, params = params), scales, extensions)
+    ggplot_place_colourbar_guides(styled, positions)
   })
   plot
 }

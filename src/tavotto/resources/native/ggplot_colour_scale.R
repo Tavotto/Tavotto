@@ -200,54 +200,15 @@ ggplot_colour_scale_targets <- function(built, table, text_targets, maps) {
   targets
 }
 
-ggplot_colourbar_cells <- function(guide) {
-  which(guide$layout$name == "bar" | startsWith(guide$layout$name, ggplot_colourbar_tip_prefix))
-}
-
-makeContext.tavottoColourbarPosition <- function(x) {
-  rect <- x$tavotto_colourbar_position
-  origin <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
-  xy <- rect[1:2] * grDevices::dev.size("in") - c(origin$x, origin$y)
-  x$vp$x <- grid::unit(xy[[1L]], "in") - x$tavotto_colourbar_margin$x
-  x$vp$y <- grid::unit(xy[[2L]], "in") - x$tavotto_colourbar_margin$y
-  NextMethod()
-}
-
-registerS3method("makeContext", "tavottoColourbarPosition", makeContext.tavottoColourbarPosition,
-                 envir = asNamespace("grid"))
-
 ggplot_position_colourbar <- function(table, target, rect) {
   i <- target$slots[[1L]]
   j <- target$slots[[2L]]
   box <- table$grobs[[i]]
   guide <- box$grobs[[j]]
-  if (!inherits(guide$vp, "viewport") || guide$vp$angle != 0 ||
-      !identical(attr(guide, "tavotto_colourbar", exact = TRUE)$index, target$index)) {
+  if (!identical(attr(guide, "tavotto_colourbar", exact = TRUE)$index, target$index)) {
     stop("The native R colourbar layout changed during placement.")
   }
-  bounds <- guide$layout[ggplot_colourbar_cells(guide), ]
-  columns <- min(bounds$l):max(bounds$r)
-  rows <- min(bounds$t):max(bounds$b)
-  size <- rect[3:4] * grDevices::dev.size("in")
-  width <- grid::convertWidth(sum(guide$widths[columns]), "in", valueOnly = TRUE)
-  height <- grid::convertHeight(sum(guide$heights[rows]), "in", valueOnly = TRUE)
-  if (!is_positive_ggplot_number(width) || !is_positive_ggplot_number(height)) {
-    stop("The native R colourbar has no positive dimensions.")
-  }
-  guide$widths[columns] <- guide$widths[columns] * (size[[1L]] / width)
-  guide$heights[rows] <- guide$heights[rows] * (size[[2L]] / height)
-  total <- function(units, indices) {
-    if (length(indices)) sum(units[indices]) else grid::unit(0, "in")
-  }
-  guide$tavotto_colourbar_position <- rect
-  guide$tavotto_colourbar_margin <- list(
-    x = total(guide$widths, which(seq_along(guide$widths) < min(columns))),
-    y = total(guide$heights, which(seq_along(guide$heights) > max(rows)))
-  )
-  guide$vp <- grid::viewport(width = sum(guide$widths), height = sum(guide$heights),
-                             just = c(0, 0), name = guide$vp$name)
-  class(guide) <- c("tavottoColourbarPosition", class(guide))
-  box$grobs[[j]] <- guide
+  box$grobs[[j]] <- ggplot_colourbar_at(guide, rect)
   table$grobs[[i]] <- box
   table
 }
@@ -528,6 +489,7 @@ ggplot_colour_scale_elements <- function(state, edits, measured, stops, anchors)
          ))
     element$colour_source_anchor <- anchors[[gid]]
     layout_edits <- edits[[gid]][intersect(names(edits[[gid]]), c("orientation", "extend"))]
+    if (!is.null(selection$position)) layout_edits$position <- as.list(selection$position)
     if (length(layout_edits) && !is.null(target$source_layout)) {
       element$source_colourbar_layout <- list(scope = target$source_layout, edited = layout_edits)
     }

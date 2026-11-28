@@ -448,9 +448,11 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = mapped)) + ggplot2::geom_ti
         props = {field["prop"]: field["value"] for field in guide["editable"]}
         assert props["orientation"] == "vertical" and props["extend"] == "neither"
         assert (props["cmap"], props["vmin"], props["vmax"]) == ("custom", 2, 8)
+        position = [0.17, 0.21, 0.44, 0.036]
+        edits = {"orientation": "horizontal", "extend": "both", "position": position}
         patches = [
             {"gid": guide["gid"], "identity": guide["identity"], "prop": k, "value": v}
-            for k, v in {"orientation": "horizontal", "extend": "both"}.items()
+            for k, v in edits.items()
         ]
         hot = _render(app, asset, patches)
         assert not hot["warnings"]
@@ -474,6 +476,8 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = mapped)) + ggplot2::geom_ti
         ]
         fields = {field["prop"]: field["value"] for field in current["editable"]}
         assert fields["orientation"] == "horizontal" and fields["extend"] == "both"
+        assert fields["position"] == position
+        assert current["bbox"] == pytest.approx([0.17, 0.754, 0.44, 0.036])
 
 
 def test_binned_palette_maps_same_native_bins_on_plot_guide_and_source(tmp_path):

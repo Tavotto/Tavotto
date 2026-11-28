@@ -1135,9 +1135,10 @@ def _native_colourbar_layout_writes(
     hot: dict | None, patches: list[dict]
 ) -> tuple[list[str], set[tuple[str, str]]]:
     valid = {"orientation": COLORBAR_ORIENTATIONS, "extend": COLORBAR_EXTENSIONS}
+    properties = (*valid, "position")
     edits = defaultdict(dict)
     for patch in patches:
-        if patch["prop"] in valid:
+        if patch["prop"] in properties:
             edits[patch["gid"]][patch["prop"]] = patch["value"]
     recipes = []
     written = set()
@@ -1157,15 +1158,30 @@ def _native_colourbar_layout_writes(
             continue
         if title is not None and (not isinstance(title, str) or _r_literal(title) is None):
             continue
-        if not edits[gid] or any(value not in valid[prop] for prop, value in edits[gid].items()):
+        layout = {prop: value for prop, value in edits[gid].items() if prop in valid}
+        if any(value not in valid[prop] for prop, value in layout.items()):
+            continue
+        placement = edits[gid].get("position")
+        if "position" in edits[gid] and (
+            not isinstance(placement, list)
+            or len(placement) != 4
+            or any(
+                type(value) not in (int, float) or not math.isfinite(value) for value in placement
+            )
+            or min(placement[2:]) <= 0
+        ):
             continue
         channels = "list(" + ", ".join(_r_literal(aesthetic) for aesthetic in aesthetics) + ")"
         target = (
             f"list(aesthetics = {channels}, position = {_r_literal(position) if position else 'NULL'}, "
             f"title = {_r_literal(title) if title is not None else 'NULL'}, kind = {_r_literal(kind)})"
         )
-        fields = ", ".join(f"{prop} = {_r_literal(value)}" for prop, value in edits[gid].items())
-        recipes.append(f"list(scope = {target}, {fields})")
+        fields = [f"{prop} = {_r_literal(value)}" for prop, value in layout.items()]
+        if placement is not None:
+            rect = ", ".join(_r_literal(value) for value in placement)
+            fields.append(f"position = c({rect})")
+        if fields:
+            recipes.append(f"list(scope = {target}, {', '.join(fields)})")
         written.update((gid, prop) for prop in edits[gid])
     return recipes, written
 

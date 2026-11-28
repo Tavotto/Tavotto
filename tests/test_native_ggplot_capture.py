@@ -6451,6 +6451,8 @@ grDevices::dev.off()
             ("Primary", "extend", "max"),
             ("Secondary", "orientation", "horizontal"),
             ("Secondary", "extend", "both"),
+            ("Primary", "position", [0.12, 0.23, 0.031, 0.38]),
+            ("Secondary", "position", [0.55, 0.78, 0.30, 0.045]),
         )
         if change_mapping:
             edits += (("Primary", "vmin", 4), ("Primary", "vmax", 11))
@@ -6518,6 +6520,7 @@ grDevices::dev.off()
     # The app groups legend vectors in SVG, so compare after reopening through
     # its normal adapter and check triangle count in the independently drawn file.
     assert len(arrow_shapes(standalone)) == len(arrow_shapes(original_vector)) + 3
+    assert arrow_shapes(standalone) == arrow_shapes(hot["svg"])
     with sidecar_app(project, tmp_path / "fresh") as app:
         fresh = _run_ggplot(app, script.name, rscript)
         rebuilt = _render(app, fresh, [])
@@ -6536,6 +6539,14 @@ grDevices::dev.off()
         drawn = _render(app, fresh, [remove_extension])
         assert drawn["warnings"] == []
         assert settings(drawn)[guide["gid"]]["extend"] == "neither"
+        assert settings(drawn)[guide["gid"]]["position"] == expected[guide["gid"]]["position"]
+        move = {**remove_extension, "prop": "position", "value": [0.19, 0.32, 0.027, 0.35]}
+        placed = _render(app, fresh, [move])
+        current = next(el for el in placed["manifest"]["elements"] if el["gid"] == guide["gid"])
+        assert current["bbox"] == pytest.approx([0.19, 0.33, 0.027, 0.35])
+        assert (
+            settings(placed)[controls["Secondary"]["gid"]] == expected[controls["Secondary"]["gid"]]
+        )
         assert _render(app, fresh, [])["svg"] == rebuilt["svg"]
         status, restored = app.call(
             "/api/script-backups/restore",
