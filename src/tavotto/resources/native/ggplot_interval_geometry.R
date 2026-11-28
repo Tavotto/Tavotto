@@ -168,12 +168,16 @@ ggplot_interval_rows_match <- function(endpoints, rows, layout, panel) {
 
 # A stock point range wraps the interval and its independent centre mark in
 # one grob. Both share the panel viewport. Only the interval is edited here.
-ggplot_linerange_segment <- function(grob) {
-  if (inherits(grob, "segments")) return(grob)
+ggplot_pointrange_parts <- function(grob) {
   if (inherits(grob, "gTree") && is.null(grob$vp) && length(grob$children) == 2L &&
       inherits(grob$children[[1L]], "segments") && inherits(grob$children[[2L]], "points")) {
-    grob$children[[1L]]
+    grob$children
   }
+}
+
+ggplot_linerange_segment <- function(grob) {
+  if (inherits(grob, "segments")) return(grob)
+  ggplot_pointrange_parts(grob)[[1L]]
 }
 
 ggplot_linerange_paths <- function(line) {

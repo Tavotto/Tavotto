@@ -125,3 +125,26 @@ ggplot_record_point_styles <- function(points, rows, values) {
 ggplot_point_guide_recipe <- function(aesthetics, recipes) {
   list(key = "geom_point", aesthetics = aesthetics, recipes = recipes, apply = ggplot_style_point_key)
 }
+
+ggplot_pointrange_center_paint <- function(grob, values, alpha) {
+  center <- ggplot_pointrange_parts(grob)[[2L]]
+  if (is.null(center)) stop("Tavotto could not match the R point range center.")
+  count <- length(center$x)
+  center <- ggplot_style_point_grob(center, count, NULL, values, values, alpha)
+  if (!is.null(values$alpha)) center$tavotto_point_alpha <- values$alpha
+  grob$children[[2L]] <- center
+  grob
+}
+
+ggplot_apply_pointrange_center_paint <- function(grob, rows, layout, panel, values) {
+  center <- ggplot_pointrange_parts(grob)[[2L]]
+  projected <- layout$coord$transform(rows[c("x", "y")], layout$panel_params[[panel]])
+  if (is.null(center) || length(center$x) != nrow(rows) ||
+      !isTRUE(all.equal(as.numeric(center$x), as.numeric(projected$x), tolerance = 1e-12)) ||
+      !isTRUE(all.equal(as.numeric(center$y), as.numeric(projected$y), tolerance = 1e-12))) {
+    stop("Tavotto could not match the R point range center.")
+  }
+  alpha <- unique(center$tavotto_point_alpha %||% rows$alpha)
+  if (length(alpha) != 1L || !is.finite(alpha)) alpha <- NULL
+  ggplot_pointrange_center_paint(grob, values, alpha)
+}

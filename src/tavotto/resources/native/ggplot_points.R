@@ -214,24 +214,26 @@ ggplot_point_targets <- function(built, panels, layer_grobs, maps) {
   targets <- list()
   for (index in seq_along(layer_grobs)) {
     layer <- built$plot$layers[[index]]
-    if (!identical(class(layer$geom)[[1L]], "GeomPoint")) next
+    kind <- class(layer$geom)[[1L]]
+    center <- kind == "GeomPointrange" && ggplot_stock_geom(layer$geom, kind)
+    if (kind != "GeomPoint" && !center) next
     mapped <- ggplot_styled_layer_mapping(layer)
     if (is.null(mapped)) next
     data <- built$data[[index]]
     drawn <- ggplot_panel_draws(panels, layer_grobs[[index]], data)
     if (ggplot_layer_has_legend_key(built, layer, mapped)) {
-      if (length(drawn) == sum(!vapply(layer_grobs[[index]], inherits, logical(1L), "zeroGrob"))) {
+      if (!center && length(drawn) == sum(!vapply(layer_grobs[[index]], inherits, logical(1L), "zeroGrob"))) {
         guide <- ggplot_point_group_guide(built, layer, mapped, maps, index)
         targets <- c(targets, ggplot_point_group_targets(built, panels, drawn, index, guide))
       }
       next
     }
     for (draw in drawn) {
-      points <- draw$grob
+      points <- if (center) ggplot_pointrange_parts(draw$grob)[[2L]] else draw$grob
       rows <- draw$rows
       fields <- ggplot_point_fields(points, rows, mapped)
       if (!length(fields)) next
-      if (!panels$single) {
+      if (!panels$single || center) {
         projected <- layout$coord$transform(rows[c("x", "y")], layout$panel_params[[draw$panel_id]])
         if (!isTRUE(all.equal(as.numeric(points$x), as.numeric(projected$x), tolerance = 1e-12)) ||
             !isTRUE(all.equal(as.numeric(points$y), as.numeric(projected$y), tolerance = 1e-12))) next
@@ -239,10 +241,10 @@ ggplot_point_targets <- function(built, panels, layer_grobs, maps) {
       gid <- if (panels$single) paste0("layer.", index, ".scatter") else {
         paste0("layer.", index, ".panel.", draw$panel_id, ".scatter")
       }
-      context <- if (panels$single) list("GeomPoint", rows) else list("GeomPoint", draw$facet, rows)
+      context <- if (panels$single) list(kind, rows) else list(kind, draw$facet, rows)
       targets[[gid]] <- list(
         slot = draw$slot, child = draw$child,
-        index = index, count = nrow(rows), facet = draw$facet, values = fields,
+        index = index, count = nrow(rows), facet = draw$facet, values = fields, center = center,
         clip = identical(layout$coord$clip, "on"), context = rlang::hash(context))
     }
   }
@@ -251,7 +253,8 @@ ggplot_point_targets <- function(built, panels, layer_grobs, maps) {
 }
 
 ggplot_point_grob <- function(panel, target) {
-  points <- panel$children[[target$child]]
+  grob <- panel$children[[target$child]]
+  points <- if (isTRUE(target$center)) ggplot_pointrange_parts(grob)[[2L]] else grob
   if (!inherits(points, "points") || length(points$x) != target$count ||
       length(points$y) != target$count) stop("The native R point series changed.")
   points
@@ -282,6 +285,13 @@ ggplot_point_values <- function(target, edit) {
 ggplot_edit_points <- function(table, target, edit) {
   values <- ggplot_point_values(target, edit)
   panel <- table$grobs[[target$slot]]
+  if (isTRUE(target$center)) {
+    panel$children[[target$child]] <- ggplot_pointrange_center_paint(
+      panel$children[[target$child]], edit, target$values$alpha
+    )
+    table$grobs[[target$slot]] <- panel
+    return(table)
+  }
   points <- ggplot_point_grob(panel, target)
   rows <- target$group$rows
   stored <- rep_len(points$tavotto_point_alpha %||% NA_real_, target$count)
@@ -350,7 +360,8 @@ measure_ggplot_points <- function(table, targets, frame_pt, retain_clipped = FAL
     target <- targets[[gid]]
     panel <- table$grobs[[target$slot]]
     points <- ggplot_point_grob(panel, target)
-    viewport <- ggplot_drawn_panel_viewport(drawn, table, target$slot, points$name)
+    layer <- panel$children[[target$child]]
+    viewport <- ggplot_drawn_panel_viewport(drawn, table, target$slot, layer$name)
     if (is.null(viewport)) next
     measured <- tryCatch({
       grid::downViewport(viewport, strict = TRUE)
@@ -374,8 +385,8 @@ measure_ggplot_points <- function(table, targets, frame_pt, retain_clipped = FAL
         geometry <- tryCatch(ggplot_marker_geometry(points, rows, frame_pt, target$clip, remaining),
                              error = function(error) NULL)
         if (!is.null(geometry)) {
-          order <- match(panel$children[[target$child]]$name, panel$childrenOrder)
-          if (!is.na(order)) geometry$paint_order <- order
+          order <- match(layer$name, panel$childrenOrder)
+          if (!is.na(order)) geometry$paint_order <- order + if (isTRUE(target$center)) .5 else 0
         }
         list(bbox = bbox, geometry = geometry)
       } else if ((retain_clipped || !is.null(target$group)) && all(is.finite(c(lower, upper)))) {
@@ -393,6 +404,12 @@ measure_ggplot_points <- function(table, targets, frame_pt, retain_clipped = FAL
 
 ggplot_point_source_plan <- function(state, target, edit) {
   if (!length(edit)) return(NULL)
+  if (isTRUE(target$center)) {
+    if (identical(edit$marker, "original")) return(NULL)
+    ggplot_point_values(target, edit)
+    geometry <- list(kind = "pointrange_centers", facet = target$facet, values = edit)
+    return(ggplot_fixed_layer_source(state, target, edit, NULL, geometry))
+  }
   if (!is.null(target$group)) {
     group <- target$group
     if (identical(edit$marker, "original")) return(NULL)

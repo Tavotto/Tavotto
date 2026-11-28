@@ -402,6 +402,11 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_ribbon_geometry.R",
         "ggplot_apply_fixed_ribbon_paint",
     ),
+    "pointrange_centers": (
+        ("GeomPointrange",),
+        "ggplot_point_style.R",
+        "ggplot_apply_pointrange_center_paint",
+    ),
     "points": (
         ("GeomPoint",),
         "ggplot_point_style.R",
@@ -499,6 +504,13 @@ def _native_layer_geometry(source: dict) -> dict | None:
             or not _r_literal(category["value"])
         ):
             return None
+    if kind == "pointrange_centers":
+        if "category" not in recipe and all(
+            source["edited"].get(prop) == value and _point_style_value(prop, value)
+            for prop, value in values.items()
+        ):
+            return recipe
+        return None
     if kind in {"curves", "points"}:
         validator = _curve_style_value if kind == "curves" else _point_style_value
         if (
@@ -659,32 +671,32 @@ def _native_layer_writes(
                     if facet is not None:
                         scoped_paint[facet] = panel["aesthetics"]
                         paint_gids.add(gid)
-        geometries = {gid: p["geometry"] for gid, p in panels.items() if p["geometry"]}
-        recipes = []
-        kind = None
-        categorical = False
-        if geometries:
-            kinds = {recipe["kind"] for recipe in geometries.values()}
-            selections = {"category" in recipe for recipe in geometries.values()}
-            if len(kinds) == 1 and len(selections) == 1:
-                kind = kinds.pop()
-                categorical = selections == {True}
-                recipes = (
-                    list(geometries.values())
-                    if categorical
-                    else _fixed_facet_geometry(geometries.values(), plan["panels"])
+        by_kind = defaultdict(dict)
+        for gid, panel in panels.items():
+            if recipe := panel["geometry"]:
+                by_kind[recipe["kind"]][gid] = recipe
+        geometry = {}
+        for kind, parts in by_kind.items():
+            selections = {"category" in recipe for recipe in parts.values()}
+            if len(selections) != 1:
+                continue
+            recipes = (
+                list(parts.values())
+                if selections == {True}
+                else _fixed_facet_geometry(parts.values(), plan["panels"])
+            )
+            if recipes:
+                geometry[kind] = recipes
+                written.update(
+                    (gid, prop) for gid, recipe in parts.items() for prop in recipe["values"]
                 )
-        if aesthetics or scoped_paint or recipes:
+        if aesthetics or scoped_paint or geometry:
             plans[index] = {
                 "geom": plan["geom"],
                 "aesthetics": aesthetics,
                 "scoped_paint": scoped_paint,
-                "kind": kind,
-                "recipes": recipes,
-                "categorical": categorical,
+                "geometry": geometry,
             }
-            if recipes:
-                written.update((gid, prop) for gid, g in geometries.items() for prop in g["values"])
             written.update(
                 (gid, prop) for gid in paint_gids for prop in edits[gid].keys() - _GEOMETRY_PROPS
             )
@@ -723,16 +735,20 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
     shared = []
     guide_styles = []
     sources = set()
-    observe = any(plan["categorical"] for plan in layers.values())
+    observe = any(
+        "category" in recipe
+        for plan in layers.values()
+        for recipes in plan["geometry"].values()
+        for recipe in recipes
+    )
     for index, plan in sorted(layers.items()):
         values = plan["aesthetics"]
         geom = json.dumps(plan["geom"])
         slot = f"plot$layers[[{index}L]]"
         params = _r_layer_aesthetics(values)
         geometry = ""
-        kind = plan["kind"]
         channels = None
-        if recipes := plan["recipes"]:
+        for position, (kind, recipes) in enumerate(plan["geometry"].items(), start=1):
             _, resource, adjust = _GEOMETRY_IMPLEMENTATIONS[kind]
             sources.add(resource)
             native_recipes = _r_geometry_recipes(recipes)
@@ -749,8 +765,10 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                     f"jsonlite::fromJSON({literal}, simplifyVector=FALSE)))"
                 )
             geometry = f", {native_recipes}, {adjust}"
-            if kind in {"points", "ribbons", "fixed_ribbon", "fixed_smooth"}:
+            if kind in {"points", "pointrange_centers", "ribbons", "fixed_ribbon", "fixed_smooth"}:
                 sources.add("ggplot_pigment.R")
+            if kind == "pointrange_centers":
+                sources.add("ggplot_interval_geometry.R")
             if kind in {"curves", "points"}:
                 aesthetics = recipes[0]["aesthetics"] if kind == "points" else ["colour"]
                 channels = "c(" + ", ".join(map(_r_literal, aesthetics)) + ")"
@@ -769,9 +787,14 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                     else "ggplot_install_scoped_series_styles"
                 )
                 geometry += f", install = {install}"
-            elif plan["categorical"]:
+            elif "category" in recipes[0]:
                 channel = "fill" if kind in {"bars", "ribbons"} else "colour"
                 geometry += f', function(data) ggplot_observed_categories(capture, {index}L, data, "{channel}")'
+            if position < len(plan["geometry"]):
+                edits.append(f"  {slot} <- styled_layer({slot}, {geom}, list(){geometry})")
+                if channels:
+                    edits.append(f"  {slot}$tavotto_series_aesthetics <- {channels}")
+                    channels = None
         if scoped_paint := plan["scoped_paint"]:
             sources.add("ggplot_layer_paint.R")
             paints = ", ".join(

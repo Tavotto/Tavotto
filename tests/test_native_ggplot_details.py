@@ -1593,3 +1593,100 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
         asset = _run_ggplot(app, script.name, rscript)
         rebuilt = _render(app, asset, [])
         assert rebuilt["svg"] == hot["svg"]
+
+
+@pytest.mark.parametrize("faceted", [False, True])
+def test_native_pointrange_center_and_interval_style_writeback(tmp_path, faceted):
+    project = tmp_path / "Editable interval centers"
+    project.mkdir()
+    source = project / "centers.R"
+    mapping = (
+        "x = reading, y = station, xmin = reading - .2, xmax = reading + .8"
+        if faceted
+        else "x = station, y = reading, ymin = reading - .2, ymax = reading + .8"
+    )
+    facet = " + ggplot2::facet_wrap(ggplot2::vars(trial))" if faceted else ""
+    source.write_text(
+        f"""\
+d <- expand.grid(station = c(1, 2, 4), trial = c("A", "B"))
+d$reading <- d$station + ifelse(d$trial == "A", .15, .6)
+plot <- ggplot2::ggplot(d, ggplot2::aes({mapping})) +
+  ggplot2::geom_pointrange(colour = "#534981", linewidth = .55, size = .9, alpha = .8){facet}
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    prefix = "layer.1.panel.2" if faceted else "layer.1"
+    interval_gid = prefix + ".errorbar"
+    center_gid = prefix + ".scatter"
+
+    def marks(result, kind, colour):
+        return [
+            node.attrib
+            for node in ElementTree.fromstring(result["svg"]).iter(
+                "{http://www.w3.org/2000/svg}" + kind
+            )
+            if colour in node.get("style", "").upper()
+        ]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        interval = _element(original, interval_gid)
+        center = _element(original, center_gid)
+        assert set(field["prop"] for field in center["editable"]) == {
+            "marker",
+            "size",
+            "alpha",
+            "facecolor",
+        }
+        assert center["geometry"]["paint_order"] > interval["geometry"]["paint_order"]
+        interval_patches = [
+            {"gid": interval_gid, "identity": interval["identity"], "prop": prop, "value": value}
+            for prop, value in {"color": "#9F6925", "linewidth": 1.4, "alpha": 0.42}.items()
+        ]
+        center_patches = [
+            {"gid": center_gid, "identity": center["identity"], "prop": prop, "value": value}
+            for prop, value in {
+                "facecolor": "#2C8057",
+                "marker": "D",
+                "size": 70,
+                "alpha": 0.64,
+            }.items()
+        ]
+        original_intervals = marks(original, "line", "#534981")
+        original_centers = marks(original, "circle", "#534981")
+        assert len(original_intervals) == len(original_centers) == 6
+        center_only = _render(app, asset, center_patches)
+        interval_only = _render(app, asset, interval_patches)
+        assert marks(center_only, "line", "#534981") == original_intervals
+        assert marks(interval_only, "circle", "#534981") == original_centers
+        hot = _render(app, asset, center_patches + interval_patches)
+        assert not hot["warnings"]
+        count = 3 if faceted else 6
+        edited_centers = marks(hot, "polygon", "#2C8057")
+        edited_intervals = marks(hot, "line", "#9F6925")
+        rest_centers = marks(hot, "circle", "#534981")
+        rest_intervals = marks(hot, "line", "#534981")
+        assert len(edited_centers) == len(edited_intervals) == count
+        assert len(rest_centers) == len(rest_intervals) == 6 - count
+        assert all(node in original_centers for node in rest_centers)
+        assert all(node in original_intervals for node in rest_intervals)
+        for node, prior in zip(edited_centers, original_centers[-count:], strict=True):
+            vertices = [tuple(map(float, v.split(","))) for v in node["points"].split()]
+            x, y = zip(*vertices, strict=True)
+            assert (min(x) + max(x)) / 2 == pytest.approx(float(prior["cx"]), abs=0.02)
+            assert (min(y) + max(y)) / 2 == pytest.approx(float(prior["cy"]), abs=0.02)
+        for node, prior in zip(edited_intervals, original_intervals[-count:], strict=True):
+            assert {key: node[key] for key in ("x1", "y1", "x2", "y2")} == {
+                key: prior[key] for key in ("x1", "y1", "x2", "y2")
+            }
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, center_patches + interval_patches)["svg"] == hot["svg"]
+        _write_native_figure_style(
+            app, source, "/api/layouts/Centers", asset, hot, center_patches + interval_patches
+        )
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        assert _render(app, asset, [])["svg"] == hot["svg"]
