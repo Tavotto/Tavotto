@@ -146,7 +146,90 @@ ggplot_aspect_target <- function(built, table, target) {
   if (!is.null(ratio) && !is_positive_ggplot_number(layout$coord$aspect(panel))) return(target)
   target <- ggplot_panel_decoration(built, target, slot)
   target$aspect <- if (is.null(ratio)) "auto" else as.character(ratio)
+  cell <- table$layout[slot, ]
+  background <- which(table$layout$name == "background")
+  if (cell$t == cell$b && cell$l == cell$r && is.null(table$vp) && length(background) <= 1L &&
+      (!length(background) || inherits(table$grobs[[background]], c("rect", "zeroGrob")))) {
+    target$position <- TRUE
+  }
   target
+}
+
+ggplot_position_rect <- function(raw) {
+  value <- unlist(raw, use.names = FALSE)
+  if (!is.numeric(value) || length(value) != 4L || any(!is.finite(value)) || any(value[3:4] <= 0)) {
+    stop("The native R subplot needs a finite position and positive dimensions.")
+  }
+  value
+}
+
+ggplot_original_background <- function(table, slot) {
+  grid::pushViewport(grid::makeContext(table)$vp)
+  on.exit(grid::popViewport(), add = TRUE)
+  cell <- table$layout[slot, ]
+  grid::pushViewport(grid::viewport(layout.pos.row = cell$t:cell$b, layout.pos.col = cell$l:cell$r))
+  on.exit(grid::popViewport(), add = TRUE)
+  lower <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
+  upper <- grid::deviceLoc(grid::unit(1, "npc"), grid::unit(1, "npc"), valueOnly = TRUE)
+  c(lower$x, lower$y, upper$x - lower$x, upper$y - lower$y)
+}
+
+makeContext.tavottoPlotBackground <- function(x) {
+  extent <- x$tavotto_background_extent
+  origin <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
+  x$vp <- grid::viewport(
+    x = grid::unit(extent[[1L]] - origin$x, "in"),
+    y = grid::unit(extent[[2L]] - origin$y, "in"),
+    width = grid::unit(extent[[3L]], "in"), height = grid::unit(extent[[4L]], "in"),
+    just = c(0, 0), clip = "off"
+  )
+  NextMethod()
+}
+
+registerS3method("makeContext", "tavottoPlotBackground", makeContext.tavottoPlotBackground,
+                 envir = asNamespace("grid"))
+
+ggplot_axis_position_layout <- function(table, target, position, layout) {
+  if (!isTRUE(target$position)) stop("The requested native R subplot position is unavailable.")
+  rect <- ggplot_position_rect(position)
+  paper <- grDevices::dev.size("in")
+  origin <- rect[1:2] * paper
+  size <- rect[3:4] * paper
+  ratio <- layout$coord$aspect(layout$panel_params[[1L]])
+  if (is_positive_ggplot_number(ratio)) {
+    fit <- min(size[[1L]], size[[2L]] / ratio) * c(1, ratio)
+    origin <- origin + (size - fit) / 2
+    size <- fit
+  }
+  background <- which(table$layout$name == "background")
+  if (length(background) && inherits(table$grobs[[background]], "rect")) {
+    # Keep the plot background at the native location before this override.
+    # In an aspect-locked plot that can be narrower than the entire paper.
+    grob <- table$grobs[[background]]
+    grob$tavotto_background_extent <- ggplot_original_background(table, background)
+    class(grob) <- c("tavottoPlotBackground", class(grob))
+    table$grobs[[background]] <- grob
+    table$layout$clip[background] <- "off"
+  }
+  cell <- table$layout[target$slot, ]
+  table$widths[cell$l] <- grid::unit(size[[1L]], "in")
+  table$heights[cell$t] <- grid::unit(size[[2L]], "in")
+  left <- which(seq_along(table$widths) < cell$l)
+  below <- which(seq_along(table$heights) > cell$b)
+  total <- function(units, indices) {
+    if (length(indices)) sum(units[indices]) else grid::unit(0, "in")
+  }
+  table$vp <- grid::viewport(
+    x = grid::unit(origin[[1L]], "in") - total(table$widths, left),
+    y = grid::unit(origin[[2L]], "in") - total(table$heights, below),
+    width = sum(table$widths), height = sum(table$heights), just = c(0, 0), clip = "off", name = "tavotto-subplot-position"
+  )
+  table
+}
+
+ggplot_plot_rect <- function(bbox) {
+  box <- unlist(bbox, use.names = FALSE)
+  as.list(c(box[[1L]], 1 - box[[2L]] - box[[4L]], box[3:4]))
 }
 
 ggplot_edit_aspect <- function(layout, target, value) {
@@ -259,7 +342,7 @@ measure_ggplot_axes <- function(table, targets, frame_pt) {
   lapply(targets, function(target) ggplot_axes_bbox(table, target$slot, frame_pt))
 }
 
-ggplot_axes_element <- function(gid, target, current, bbox, edits, changes) {
+ggplot_axes_element <- function(gid, target, current, bbox, edits, changes, original_bbox) {
   original <- lapply(names(target$axes), function(axis) {
     spec <- target$axes[[axis]]
     list(mode = spec$mode, range = as.list(spec$range), options = as.list(spec$options),
@@ -280,6 +363,10 @@ ggplot_axes_element <- function(gid, target, current, bbox, edits, changes) {
               source_panel_theme = target$source_panel_theme,
               source_anchor = target$source_anchor,
               source_theme = ggplot_axes_source_theme(target, edits),
+              position = if (isTRUE(target$position)) {
+                list(current = edits$position %||% ggplot_plot_rect(bbox),
+                     original = if (!is.null(edits$position)) ggplot_plot_rect(original_bbox))
+              },
               aspect = if (!is.null(target$aspect)) {
                 list(original = target$aspect, current = edits$aspect %||% target$aspect)
               },

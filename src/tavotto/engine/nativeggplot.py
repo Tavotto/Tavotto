@@ -13,6 +13,7 @@ from pathlib import Path
 
 from . import execspec, executionfact, figcapture, projectenv, runcodes
 from .manifest_fields import (
+    axes_position_field,
     axis_aspect_field,
     axis_facecolor_field,
     axis_frame_fields,
@@ -323,6 +324,9 @@ class GgplotTarget:
     @staticmethod
     def annotate_axes(element: dict, axes: dict) -> None:
         fields = []
+        if (position := axes.get("position")) is not None:
+            fields.append(axes_position_field(position["current"], original=position["original"]))
+            element["resizable"] = True
         for axis, original in (axes["original"] or {}).items():
             current = axes["current"][axis]
             limits = axis_limits_field(axis, current["range"])

@@ -98,6 +98,7 @@ from legendmodel import (
 )
 from manifest_fields import (
     AXIS_FRAME_SIDES,
+    axes_position_field,
     axis_aspect_field,
     axis_facecolor_field,
     axis_frame_fields,
@@ -4232,17 +4233,9 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
             []
             if flags.get("position_locked")
             else [
-                {
-                    "prop": "position",
-                    "type": "rect",
-                    # Dragging feeds this rectangle back to the setter. Rounding
-                    # to four places can change a fixed aspect ratio; retain
-                    # geometry precision while removing binary subtraction noise.
-                    "value": [
-                        round(float(v), 15)
-                        for v in pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)
-                    ],
-                }
+                axes_position_field(
+                    pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)
+                )
             ]
         ),
         *(
@@ -4355,14 +4348,7 @@ def _axes3d_fields(ax) -> list[dict]:
     注意 Axes3D.set_position 之后 matplotlib 会按三维盒比例微调实际落位——
     manifest 重建返回真实 bbox，前端以它为准。"""
     fields = [
-        {
-            "prop": "position",
-            "type": "rect",
-            "value": [
-                round(float(v), 15)
-                for v in pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)
-            ],
-        },
+        axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)),
         {"prop": "visible", "type": "bool", "value": bool(ax.get_visible())},
         {
             "prop": "elev",

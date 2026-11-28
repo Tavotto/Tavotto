@@ -297,6 +297,45 @@ ggplot_edit_points <- function(table, target, edit) {
   table
 }
 
+ggplot_marker_geometry <- function(points, rows, frame_pt, clipped, remaining) {
+  # Only describe an entire target within the budget. Keep the bounding box
+  # for large series and mixed or outline-only markers.
+  if (length(rows) * 12L > remaining) return(NULL)
+  count <- length(points$x)
+  shape <- rep_len(points$pch, count)[rows]
+  if (!is.numeric(shape) || !all(shape %in% 15:25)) return(NULL)
+  gp <- function(prop) rep_len(points$gp[[prop]], count)[rows]
+  pigment <- ifelse(shape < 21, gp("col"), gp("fill"))
+  opacity <- grDevices::col2rgb(pigment, alpha = TRUE)[4L, ] / 255
+  if (any(opacity <= 0)) return(NULL)
+  visible <- points
+  visible$x <- points$x[rows]
+  visible$y <- points$y[rows]
+  visible$pch <- shape
+  visible$size <- rep_len(points$size, count)[rows]
+  visible$gp[] <- lapply(points$gp, function(value) {
+    if (length(value) > 1L) rep_len(value, count)[rows] else value
+  })
+  contours <- grid::grobCoords(visible, closed = TRUE)
+  if (length(contours) != length(rows) || any(vapply(contours, function(c) length(c$x) < 3L, logical(1L)))) {
+    return(NULL)
+  }
+  samples <- lapply(contours, function(contour) {
+    n <- length(contour$x)
+    use <- if (n <= 12L) seq_len(n) else floor(seq(1, n + 1, length.out = 13L)[1:12])
+    list(x = contour$x[use], y = contour$y[use])
+  })
+  x <- lapply(samples, `[[`, "x")
+  y <- lapply(samples, `[[`, "y")
+  units <- function(value) grid::unit(unlist(value, use.names = FALSE), "in")
+  paths <- ggplot_device_paths(units(x), units(y), rep.int(seq_along(samples), lengths(x)), TRUE, frame_pt)
+  if (length(paths) != length(rows)) return(NULL)
+  geometry <- list(kind = "multi_path", paths = paths, fill = TRUE, stroke = FALSE,
+                   fill_alpha = min(opacity))
+  if (clipped) geometry$clip <- ggplot_panel_clip(frame_pt)
+  geometry
+}
+
 measure_ggplot_points <- function(table, targets, frame_pt, retain_clipped = FALSE) {
   if (!length(targets)) return(list())
   drawn <- tryCatch({
@@ -306,13 +345,14 @@ measure_ggplot_points <- function(table, targets, frame_pt, retain_clipped = FAL
   if (is.null(drawn)) return(list())
   result <- list()
   frame <- frame_pt / 72
+  remaining <- 6000L
   for (gid in names(targets)) {
     target <- targets[[gid]]
     panel <- table$grobs[[target$slot]]
     points <- ggplot_point_grob(panel, target)
     viewport <- ggplot_drawn_panel_viewport(drawn, table, target$slot, points$name)
     if (is.null(viewport)) next
-    bbox <- tryCatch({
+    measured <- tryCatch({
       grid::downViewport(viewport, strict = TRUE)
       # The Cartesian viewport has no rotation. Transform the extrema only,
       # so the manifest size and device queries do not scale with point count.
@@ -330,13 +370,23 @@ measure_ggplot_points <- function(table, targets, frame_pt, retain_clipped = FAL
         upper <- pmin(upper, c(hi$x, hi$y))
       }
       if (all(is.finite(c(lower, upper))) && all(upper > lower)) {
-        as.list(c(lower[[1L]] / frame[[1L]], 1 - upper[[2L]] / frame[[2L]], (upper - lower) / frame))
+        bbox <- as.list(c(lower[[1L]] / frame[[1L]], 1 - upper[[2L]] / frame[[2L]], (upper - lower) / frame))
+        geometry <- tryCatch(ggplot_marker_geometry(points, rows, frame_pt, target$clip, remaining),
+                             error = function(error) NULL)
+        if (!is.null(geometry)) {
+          order <- match(panel$children[[target$child]]$name, panel$childrenOrder)
+          if (!is.na(order)) geometry$paint_order <- order
+        }
+        list(bbox = bbox, geometry = geometry)
       } else if ((retain_clipped || !is.null(target$group)) && all(is.finite(c(lower, upper)))) {
         # The same series may carry style overrides while outside the view.
-        as.list(c(-1, -1, 0, 0))
+        list(bbox = as.list(c(-1, -1, 0, 0)))
       }
     }, error = function(error) NULL, finally = grid::upViewport(0))
-    result[[gid]] <- bbox
+    if (!is.null(measured$geometry)) {
+      remaining <- remaining - sum(vapply(measured$geometry$paths, function(path) length(path$points), integer(1L)))
+    }
+    result[[gid]] <- measured
   }
   result
 }
@@ -381,10 +431,14 @@ ggplot_shared_point_bbox <- function(boxes) {
 }
 
 ggplot_point_elements <- function(state, edits, measured) {
-  boxes <- measured %||% lapply(state$point_targets, `[[`, "bbox")
+  points <- measured %||% lapply(state$point_targets, function(target) {
+    list(bbox = target$bbox, geometry = target$geometry)
+  })
+  boxes <- lapply(points, `[[`, "bbox")
   lapply(names(state$point_targets), function(gid) {
     target <- state$point_targets[[gid]]
     bbox <- boxes[[gid]]
+    geometry <- points[[gid]]$geometry
     if (is.null(bbox)) stop("The native R point series could not be measured.")
     edit <- edits[[gid]]
     group <- target$group
@@ -394,6 +448,7 @@ ggplot_point_elements <- function(state, edits, measured) {
     owner <- group$owner
     alias <- list()
     if (length(owner) && !length(group$shared)) {
+      geometry <- NULL
       if (identical(gid, owner)) {
         label <- paste("\u6563\u70b9", target$index)
         bbox <- ggplot_shared_point_bbox(boxes[group$peers])
@@ -414,7 +469,7 @@ ggplot_point_elements <- function(state, edits, measured) {
       if (length(group$links)) alias$alias_pure <- as.list(props)
     }
     c(list(gid = gid, role = "scatter", label = label,
-         bbox = bbox, draggable = FALSE, editable = list(),
+         bbox = bbox, geometry = geometry, draggable = FALSE, editable = list(),
          point_series = list(context = target$context, current = ggplot_point_values(target, effective),
                              source = ggplot_point_source_plan(state, target, edit),
                              original = target$values, markers = as.list(names(ggplot_point_markers)),

@@ -96,6 +96,8 @@
         "unmapped RGB color of supported geom_line and geom_path layers without legend keys",
         "fixed and category-scoped stroke style of supported geom_step curves with native step geometry and verified source writeback",
         "line colour, width, style, opacity and visibility per data category across facets or within one selected facet, including source writeback, for supported curves with a single discrete colour guide",
+        "canvas placement and resize for stock single-panel Cartesian ggplot2 plots, with aspect-preserving native rendering",
+        "marker-level hit geometry for small solid geom_point series",
         "fixed size, solid marker shape and opacity of supported geom_point series, including editable discrete categories within one facet or across facets and guides with verified source writeback",
         "fill and outline colours, outline width, opacity and data-unit bar thickness for supported geom_bar and geom_col series, with per-facet category fill, width and unmapped opacity writeback",
         "shared hatch patterns, colours and stroke widths for supported bar series and per-facet categories, including source writeback",

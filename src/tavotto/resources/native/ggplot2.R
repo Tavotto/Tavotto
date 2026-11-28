@@ -1890,7 +1890,10 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
       any(vapply(point_targets, function(points) !is.null(points$group), logical(1L)))
     point_boxes <- measure_ggplot_points(table, point_targets, frame_pt)
     point_targets <- point_targets[names(point_boxes)]
-    for (gid in names(point_targets)) point_targets[[gid]]$bbox <- point_boxes[[gid]]
+    for (gid in names(point_targets)) {
+      point_targets[[gid]]$bbox <- point_boxes[[gid]]$bbox
+      point_targets[[gid]]$geometry <- point_boxes[[gid]]$geometry
+    }
     bar_targets <- ggplot_bar_targets(built, panels, captured_layers$grobs, colour_capture$maps)
     bar_geometry <- measure_ggplot_bars(table, bar_targets, frame_pt)
     bar_targets <- bar_targets[names(bar_geometry)]
@@ -2251,7 +2254,7 @@ ggplot_table_for <- function(state, edits) {
   if (length(frame_edits)) ggplot_validate_frame_edits(axes_target$frame, frame_edits)
   axis_changes <- ggplot_axis_edits(
     axes_target, axes_edits[setdiff(names(axes_edits), c(names(grid_edits), names(frame_edits),
-                                                            names(side_edits), "facecolor", "aspect"))])
+                                                            names(side_edits), "facecolor", "aspect", "position"))])
   facet_changes <- ggplot_facet_axis_edits(state$axes_targets, edits)
   layer_targets <- state[c("line_targets", "point_targets", "bar_targets", "ribbon_targets")]
   tick_edits <- Filter(length, lapply(edits, function(edit) edit[intersect(names(edit), ggplot_tick_props)]))
@@ -2423,6 +2426,13 @@ ggplot_table_for <- function(state, edits) {
   if (length(layer_order)) {
     table <- ggplot_order_panel_layers(table, layer_priorities, state$layer_order_targets, layer_order,
                                       state$authored_layer_order)
+  }
+  if (!is.null(axes_edits$position)) {
+    table <- ggplot_axis_position_layout(table, axes_target, axes_edits$position, layout)
+    legend_targets <- lapply(legend_targets, function(target) {
+      target$viewport <- c(table$vp$name, target$viewport)
+      target
+    })
   }
   c(list(table = table, layout = layout, text = text_targets, legends = legend_targets,
          stops = stops, axes = axes,
@@ -2887,7 +2897,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
   axes <- lapply(names(state$axes_targets), function(gid) {
     target <- state$axes_targets[[gid]]
     ggplot_axes_element(gid, target, measured$axes[[gid]], axes_bbox[[gid]], edits[[gid]],
-                        ggplot_facet_axis_changes(target, facet_changes))
+                        ggplot_facet_axis_changes(target, facet_changes), state$axes_bbox[[gid]])
   })
   elements <- c(axes, legends, elements, unname(measured$tick_members %||% state$tick_members), lines,
                 ggplot_point_elements(state, edits, measured$points),

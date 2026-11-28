@@ -909,3 +909,215 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
         assert values(cold)["visible"] is False
         restored = write(app, fig, cold, {"visible": True})
         assert restored["svg"] == styled["svg"]
+
+
+@pytest.mark.parametrize("locked", [False, True], ids=["automatic", "fixed"])
+def test_native_subplot_position_tracks_pixels_through_cold_export(tmp_path, locked):
+    project = tmp_path / "Native plotting area"
+    project.mkdir()
+    script = project / "position.R"
+    coord = " + ggplot2::coord_cartesian(ratio = 1)" if locked else ""
+    script.write_text(
+        f"""\
+d <- data.frame(x = c(1, 2, 5), y = c(1, 2, 5))
+plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
+  ggplot2::geom_line(colour="#104D7E", linewidth=.8) + ggplot2::geom_point(size=3) +
+  ggplot2::labs(x="Native X", y="Native Y", title="R subplot") +
+  ggplot2::theme(plot.background=ggplot2::element_rect(fill="#F7EEE9",colour=NA)){coord}
+""",
+        encoding="utf-8",
+    )
+    (project / "mpl_response.py").write_text(MPL_SCRIPT, encoding="utf-8")
+    route = "/api/layouts/Native%20plot"
+    requested = [0.18, 0.24, 0.50, 0.46]
+    rscript = _rscript_with_capture_packages()
+
+    def paper(svg):
+        (rect,) = [
+            node
+            for node in ElementTree.fromstring(svg).iter("{http://www.w3.org/2000/svg}rect")
+            if "#F7EEE9" in node.get("style", "").upper()
+        ]
+        return [float(rect.get(k, 0)) for k in ("x", "y", "width", "height")]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        fig = _run_ggplot(app, script.name, rscript)
+        before = _render(app, fig, [])
+        axes = _element(before, "axes_0")
+        assert axes["resizable"] is True
+        original_paper = paper(before["svg"])
+        if locked:
+            assert original_paper[2] < R_FRAME_PT[0]
+        else:
+            assert original_paper == pytest.approx([0, 0, *R_FRAME_PT], abs=1e-8)
+        edit = {
+            "gid": "axes_0",
+            "identity": axes["identity"],
+            "prop": "position",
+            "value": requested,
+        }
+        modified = _render(app, fig, [edit])
+        assert not modified["warnings"]
+        moved = _element(modified, "axes_0")
+        assert moved["identity"] == axes["identity"]
+        x, y, width, height = requested
+        expected = [x, 1 - y - height, width, height]
+        if locked:
+            compare = height * R_FRAME_PT[1] / R_FRAME_PT[0]
+            expected = [x + (width - compare) / 2, 1 - y - height, compare, height]
+        assert moved["bbox"] == pytest.approx(expected)
+        current = next(field for field in moved["editable"] if field["prop"] == "position")
+        assert current["value"] == requested and current["value_original"] != requested
+        assert paper(modified["svg"]) == pytest.approx(original_paper, abs=1e-8)
+        drawn = _element(modified, "layer.1.line")["geometry"]
+        assert drawn["clip"] == pytest.approx(expected)
+        dots = _element(modified, "layer.2.scatter")["geometry"]
+        circles = list(
+            ElementTree.fromstring(modified["svg"]).iter("{http://www.w3.org/2000/svg}circle")
+        )
+        assert dots["clip"] == pytest.approx(expected)
+        assert dots["paint_order"] > drawn["paint_order"]
+        assert len(dots["paths"]) == len(circles) == 3
+        for path, circle in zip(dots["paths"], circles, strict=True):
+            assert path["closed"]
+            x, y = zip(*path["points"], strict=True)
+            # Independent SVG paint positions are in physical points.
+            assert (min(x) + max(x)) / 2 == pytest.approx(
+                float(circle.get("cx")) / R_FRAME_PT[0], abs=0.0002
+            )
+            assert (min(y) + max(y)) / 2 == pytest.approx(
+                float(circle.get("cy")) / R_FRAME_PT[1], abs=0.0002
+            )
+        assert drawn != _element(before, "layer.1.line")["geometry"]
+        assert _render(app, fig, [])["svg"] == before["svg"]
+        assert _render(app, fig, [edit])["svg"] == modified["svg"]
+
+        assets = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        (mpl,) = [entry["asset_id"] for entry in assets["descriptors"] if entry["stem"] == "Signal"]
+        neighbor = _render(app, mpl, [])
+        mpl_w, mpl_h = neighbor["manifest"]["size_mm"]
+        mpl_edit = [
+            {"gid": _title(neighbor, "text")["gid"], "prop": "text", "value": "Matplotlib neighbor"}
+        ]
+        w, h = modified["manifest"]["size_mm"]
+        panels = [
+            {**_panel("r", fig, 5, [edit], native_width=w), "h": h, "nativeH": h},
+            {
+                **_panel("m", mpl, 10 + w, mpl_edit, native_width=mpl_w),
+                "h": mpl_h,
+                "nativeH": mpl_h,
+            },
+        ]
+        doc = {
+            "schema": 3,
+            "project": {"id": "native-subplot", "name": "Native plot"},
+            "activeCanvasId": "main",
+            "canvases": [
+                {
+                    "id": "main",
+                    "name": "Main",
+                    "schema": 2,
+                    "page": {"w": w + mpl_w + 15, "h": max(h, mpl_h) + 10},
+                    "objects": panels,
+                    "guides": [],
+                }
+            ],
+        }
+        if not locked:
+            title = _element(modified, "axis.x.bottom.title")
+            edits = [
+                edit,
+                {
+                    "gid": title["gid"],
+                    "identity": title["identity"],
+                    "prop": "color",
+                    "value": "#8C215A",
+                },
+            ]
+            styled = _render(app, fig, edits)
+            assert "#8C215A" in styled["svg"].upper()
+            panels[0]["overrides"] = edits
+        assert app.call(route + "?target=project", doc)[1]["ok"]
+        if not locked:
+            revision = layoutannotate.open_layout(project, "Native_plot")
+            original = script.read_bytes()
+            _, preview = app.call(
+                "/api/script-edit/figure-style/preview",
+                {
+                    "layout": revision.name,
+                    "revision": revision.revision,
+                    "canvas_id": "main",
+                    "panel_id": "r",
+                },
+                timeout=120,
+            )
+            assert preview["written"] == 1
+            assert preview["skipped"] == [
+                {"gid": "axes_0", "prop": "position", "reason": "unsupported"}
+            ]
+            assert script.read_bytes() == original
+            _, receipt = app.call(
+                "/api/script-edit/figure-style/commit",
+                {"token": preview["token"], "confirmed": True},
+                timeout=120,
+            )
+            assert receipt["ok"] and script.read_bytes() != original
+        saved = app.call(route)[1]
+        archived = _archived_previews(app, saved)
+        first = _export_files(app, _canvas_export_request(saved, "Warm plotting area"))
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        reopened = app.call(route)[1]
+        assert _archived_previews(app, reopened) == archived
+        assert reopened["canvases"][0]["objects"][0]["overrides"] == [edit]
+        cold = _export_files(app, _canvas_export_request(reopened, "Cold plotting area"))
+        with pymupdf.open(first["pdf"]) as original, pymupdf.open(cold["pdf"]) as repeated:
+            assert repeated[0].get_pixmap().samples == original[0].get_pixmap().samples
+            assert (
+                "R subplot" in repeated[0].get_text()
+                and "Matplotlib neighbor" in repeated[0].get_text()
+            )
+
+
+def test_native_subplot_layout_keeps_the_dragged_legend_in_place(tmp_path):
+    project = tmp_path / "Native subplot and legend"
+    project.mkdir()
+    script = project / "layout.R"
+    script.write_text(
+        """
+d <- data.frame(x=c(1,2,5,1,2,5), y=c(1,2,5,1.4,3.2,4.8),
+                series=rep(c("North","South"),each=3))
+plot <- ggplot2::ggplot(d, ggplot2::aes(x,y,colour=series)) +
+  ggplot2::geom_line() + ggplot2::geom_point()
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        initial = _render(app, asset, [])
+        old = _element(initial, "legend.right")
+        anchor = [0.70, 0.69]
+        move_legend = {
+            "gid": old["gid"],
+            "identity": old["identity"],
+            "prop": "loc_frac",
+            "value": anchor,
+        }
+        pinned = _render(app, asset, [move_legend])
+        legend = _element(pinned, old["gid"])
+        assert legend["anchor"] == pytest.approx(anchor)
+        assert legend["bbox"] != old["bbox"]
+        axis = _element(initial, "axes_0")
+        position = {
+            "gid": axis["gid"],
+            "identity": axis["identity"],
+            "prop": "position",
+            "value": [0.16, 0.25, 0.56, 0.46],
+        }
+        scale = {"gid": axis["gid"], "identity": axis["identity"], "prop": "xscale", "value": "log"}
+        edited = _render(app, asset, [move_legend, position, scale])
+        assert not edited["warnings"]
+        assert _element(edited, old["gid"])["bbox"] == pytest.approx(legend["bbox"])
+        assert _element(edited, axis["gid"])["bbox"] == pytest.approx([0.16, 0.29, 0.56, 0.46])
+        assert _render(app, asset, [move_legend])["svg"] == pinned["svg"]

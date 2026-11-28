@@ -89,6 +89,18 @@ def fill_color_field(color: str) -> dict:
     return {"prop": "facecolor", "type": "color", "value": color}
 
 
+def axes_position_field(position, *, original=None) -> dict:
+    # Preserve fixed aspect ratios when a manifest position is fed back to the setter.
+    field = {
+        "prop": "position",
+        "type": "rect",
+        "value": [round(float(value), 15) for value in position],
+    }
+    if original is not None:
+        field["value_original"] = [round(float(value), 15) for value in original]
+    return field
+
+
 def axis_facecolor_field(color: str) -> dict:
     return {**fill_color_field(color), "group": "网格与边框"}
 
