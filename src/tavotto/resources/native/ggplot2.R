@@ -655,7 +655,9 @@ ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_st
     style <- ggplot_line_style(target, guide_strokes[[gid]])
     for (index in target$guide_keys) {
       key <- guide_params[[index]]$decor[[target$key_name]]$data
-      if (is.null(target$group)) {
+      if (!is.null(target$smooth_guide_row)) {
+        key <- ggplot_curve_guide_style(key, target$smooth_guide_row, guide_strokes[[gid]])
+      } else if (is.null(target$group)) {
         if (!is.null(style$lwd)) key$linewidth <- style$lwd / ggplot2::.pt
         if (!is.null(style$lty)) key$linetype <- style$lty
       } else key <- ggplot_curve_guide_style(key, target$group$index, guide_strokes[[gid]])
@@ -1169,12 +1171,14 @@ ggplot_line_guide_keys <- function(built, layer, key_name, mapped) {
   same_kind <- vapply(built$plot$layers, function(other) {
     identical(class(other$geom)[[1L]], kind)
   }, logical(1L))
-  if (sum(same_kind) != 1L || !identical(as.list(layer$geom)$draw_key, ggplot2::draw_key_path)) {
-    return(NULL)
-  }
+  smooth <- identical(kind, "GeomSmooth")
+  draw_key <- if (smooth) as.list(ggplot2::GeomSmooth)$draw_key else ggplot2::draw_key_path
+  if (sum(same_kind) != 1L || !identical(as.list(layer$geom)$draw_key, draw_key)) return(NULL)
   for (index in indices) {
     params <- guides$params[[index]]
     key <- params$decor[[key_name]]
+    if (smooth && (!identical(params$aesthetic, "colour") || "colour" %in% names(params$override.aes) ||
+                   !"colour" %in% names(key$data) || !is.logical(key$data$.draw))) return(NULL)
     if (!identical(class(guides$guides[[index]])[[1L]], "GuideLegend") ||
         !is.function(key$draw_key) ||
         !is.data.frame(key$data) || !all(c("linewidth", "linetype") %in% names(key$data)) ||
@@ -1457,11 +1461,17 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     }
     mapping <- ggplot_styled_layer_mapping(layer)
     if (is.null(mapping)) next
-    scoped_smooth <- smooth && !panels$single && "colour" %in% mapping &&
+    scoped_smooth <- smooth && "colour" %in% mapping &&
       !length(intersect(mapping, c("linewidth", "size", "linetype")))
-    if (smooth && !scoped_smooth && ggplot_layer_has_legend_key(built, layer, mapping)) next
+    smooth_has_guide <- smooth && ggplot_layer_has_legend_key(built, layer, mapping)
+    if (smooth_has_guide && !scoped_smooth) next
     key_name <- ggplot_curve_key_name(kind)
     guide_keys <- integer()
+    smooth_guide <- if (scoped_smooth && panels$single && smooth_has_guide) {
+      keys <- ggplot_line_guide_keys(built, layer, key_name, mapping)
+      if (length(keys) != 1L) next
+      keys[[1L]]
+    }
     if (interval && ggplot_layer_has_legend_key(built, layer, mapping)) {
       draws <- ggplot_panel_draws(panels, layer_grobs[[index]], built$data[[index]])
       targets <- c(targets, ggplot_mapped_errorbar_targets(
@@ -1486,6 +1496,12 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       drawn <- ggplot_smooth_category_draws(drawn, mapped, built$layout)
     }
     for (draw in drawn) {
+      guide_row <- if (!is.null(smooth_guide)) {
+        params <- built$plot$guides$params[[smooth_guide]]
+        row <- match(draw$smooth_value, as.character(params$key$.value))
+        if (length(row) != 1L || is.na(row) || !isTRUE(params$decor[[key_name]]$data$.draw[[row]])) next
+        row
+      }
       final <- if (linerange) ggplot_linerange_segment(draw$grob) else if (smooth) {
         ggplot_smooth_stroke(draw$grob, draw$smooth_child)
       } else draw$grob
@@ -1549,7 +1565,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
           stored <- unique(final$tavotto_cap_style$width)
           if (is_positive_ggplot_number(stored)) stored
         },
-        guide_keys = guide_keys, key_name = key_name,
+        guide_keys = smooth_guide %||% guide_keys, key_name = key_name, smooth_guide_row = guide_row,
         clip = identical(built$layout$coord$clip, "on"),
         width = width * ggplot_lwd_pt, style = style,
         color = if (fixed_colour) grDevices::rgb(rgba[1L], rgba[2L], rgba[3L], maxColorValue = 255),
@@ -1561,7 +1577,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
         paints <- c(paints, list(ggplot_line_group_paint(line)))
       } else {
         targets[[gid]] <- target
-        if (panels$single && !interval) {
+        if (panels$single && !interval && !scoped_smooth) {
           if (!is.null(final$tavotto_curve_style)) targets[[gid]] <- NULL
           targets <- c(targets, ggplot_line_group_targets(
             built, layer, list(target), list(ggplot_line_group_paint(line)), gid, FALSE, groups, mapping
@@ -1752,6 +1768,7 @@ ggplot_line_source_plan <- function(state, target, patch, edits) {
     if (!is.null(target$smooth_value)) {
       geometry$kind <- "smooth_curves"
       geometry$category <- list(value = target$smooth_value)
+      geometry$guide <- !is.null(target$smooth_guide_row)
     }
     return(ggplot_fixed_layer_source(state, target, patch, NULL, geometry))
   }

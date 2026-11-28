@@ -1,5 +1,6 @@
 ggplot_curve_key_name <- function(kind) {
-  switch(kind, GeomLine = "geom_line", GeomPath = "geom_path", GeomStep = "geom_step")
+  switch(kind, GeomLine = "geom_line", GeomPath = "geom_path", GeomStep = "geom_step",
+         GeomSmooth = "geom_smooth")
 }
 
 ggplot_step_parameters <- function(layer) {

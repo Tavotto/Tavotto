@@ -524,7 +524,9 @@ def _native_layer_geometry(source: dict) -> dict | None:
     if kind in {"curves", "points", "smooth_curves"}:
         validator = _point_style_value if kind == "points" else _curve_style_value
         if kind == "smooth_curves" and (
-            facet is None or not values.keys() <= {"color", "linewidth", "linestyle"}
+            not values.keys() <= {"color", "linewidth", "linestyle"}
+            or type(recipe.get("guide")) is not bool
+            or (facet is not None and recipe["guide"])
         ):
             return None
         if (
@@ -815,6 +817,13 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
             elif "category" in recipes[0]:
                 channel = "fill" if kind in {"bars", "ribbons", "smooth_bands"} else "colour"
                 geometry += f', function(data) ggplot_observed_categories(capture, {index}L, data, "{channel}")'
+                if kind == "smooth_curves":
+                    linked = [recipe for recipe in recipes if recipe["guide"]]
+                    if linked:
+                        sources.add("ggplot_curve_style.R")
+                        guide_styles.append(
+                            f"ggplot_curve_guide_recipe({geom}, {_r_geometry_recipes(linked)})"
+                        )
             if position < len(plan["geometry"]):
                 edits.append(f"  {slot} <- styled_layer({slot}, {geom}, list(){geometry})")
                 if channels:

@@ -1894,8 +1894,14 @@ grDevices::dev.off()
         assert rebuilt["svg"] == hot["svg"]
 
 
-@pytest.mark.parametrize("mapped_band", [False, True], ids=["curves", "curves-and-bands"])
-def test_native_mapped_smooth_strokes_follow_categories_with_same_ink(tmp_path, mapped_band):
+@pytest.mark.parametrize(
+    ("mapped_band", "single"),
+    [(False, False), (True, False), (False, True)],
+    ids=["curves", "curves-and-bands", "single-and-guide"],
+)
+def test_native_mapped_smooth_strokes_follow_categories_with_same_ink(
+    tmp_path, mapped_band, single
+):
     project = tmp_path / "Mapped smooth curves"
     project.mkdir()
     source = project / "smooth.R"
@@ -1911,6 +1917,8 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
   ggplot2::facet_wrap(~facet) +
   ggplot2::scale_colour_manual(values = c(Control = "#49658B", Treatment = "#49658B"))
 """
+    if single:
+        figure = figure.replace("  ggplot2::facet_wrap(~facet) +\n", "")
     if mapped_band:
         figure = (
             figure.replace("colour = group", "colour = group, fill = group")
@@ -1932,14 +1940,15 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
     with sidecar_app(project, tmp_path / "warm") as app:
         asset = _run_ggplot(app, source.name, rscript)
         original = _render(app, asset, [])
-        control = _element(original, "layer.1.panel.2.line.group.1")
-        treatment = _element(original, "layer.1.panel.2.line.group.2")
+        layer = "layer.1" if single else "layer.1.panel.2"
+        control = _element(original, layer + ".line.group.1")
+        treatment = _element(original, layer + ".line.group.2")
         assert control["label"].endswith("Control") and treatment["label"].endswith("Treatment")
         assert control["identity"] != treatment["identity"]
         assert control["geometry"]["paths"] == treatment["geometry"]["paths"]
         assert control["geometry"]["paint_order"] < treatment["geometry"]["paint_order"]
         fit_calls = (project / "fits.txt").read_bytes()
-        assert fit_calls == b"fit\n" * 4
+        assert fit_calls == b"fit\n" * (2 if single else 4)
         colors = ("#49658B", "#9E4B75", "#227756")
         edits = [
             {
@@ -1977,23 +1986,31 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         fits_after = [node for node in after if len(node["points"].split()) > 2]
         keys_before = drawn(original["svg"], "line", colors)
         keys_after = drawn(changed["svg"], "line", colors)
-        assert len(fits_after) == len(fits_before) == 4 and len(keys_before) == 2
-        assert keys_before == keys_after
-        assert fits_before[:2] == fits_after[:2]
+        assert len(fits_after) == len(fits_before) == (2 if single else 4)
+        assert len(keys_before) == len(keys_after) == 2
+        if single:
+            for old, changed_key, ink in zip(keys_before, keys_after, colors[1:], strict=True):
+                assert ink in changed_key["style"]
+                assert {k: v for k, v in old.items() if k != "style"} == {
+                    k: v for k, v in changed_key.items() if k != "style"
+                }
+        else:
+            assert keys_before == keys_after
+            assert fits_before[:2] == fits_after[:2]
         assert [node["points"] for node in fits_after] == [node["points"] for node in fits_before]
-        assert colors[1] in fits_after[2]["style"] and colors[2] in fits_after[3]["style"]
+        assert colors[1] in fits_after[-2]["style"] and colors[2] in fits_after[-1]["style"]
         bands_before = drawn(original["svg"], "polygon", ("#AEC5E5",))
         bands_after = drawn(changed["svg"], "polygon", ("#AEC5E5",))
-        assert len(bands_before) == len(bands_after) == 4
+        assert len(bands_before) == len(bands_after) == (2 if single else 4)
         assert [node["points"] for node in bands_before] == [node["points"] for node in bands_after]
-        assert bands_after[:3] == bands_before[:3]
+        assert bands_after[:-1] == bands_before[:-1]
         if mapped_band:
             assert "fill-opacity: 0.71" in bands_after[3]["style"]
             assert drawn(original["svg"], "rect", ("#AEC5E5",)) == drawn(
                 changed["svg"], "rect", ("#AEC5E5",)
             )
         else:
-            assert bands_after[3] == bands_before[3]
+            assert bands_after[-1] == bands_before[-1]
         assert _render(app, asset, [])["svg"] == original["svg"]
         assert (project / "fits.txt").read_bytes() == fit_calls
         _write_native_figure_style(app, source, "/api/layouts/Mapped_smooth", asset, changed, edits)
