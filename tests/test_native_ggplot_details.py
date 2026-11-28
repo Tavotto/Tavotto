@@ -801,3 +801,111 @@ grDevices::dev.off()
         _, fields = props(broad)
         assert fields["cmap"]["cmap_current"]["boundaries"] == pytest.approx([0, 0.1, 0.5, 0.9, 1])
         assert sum(pigments(broad["svg"]).values()) == 16
+
+
+@pytest.mark.parametrize(
+    ("mapping", "horizontal"), [("fixed", False), ("category", True)], ids=["fixed-y", "category-x"]
+)
+def test_native_r_linerange_edits_keep_endpoints_and_source(tmp_path, mapping, horizontal):
+    project = tmp_path / "Line ranges"
+    project.mkdir()
+    source = project / "ranges.R"
+    rscript = _rscript_with_capture_packages()
+    position = (
+        "y = station, xmin = height - .3, xmax = height + .7"
+        if horizontal
+        else "x = station, ymin = height - .3, ymax = height + .7"
+    )
+    colour = 'colour = "#534981"' if mapping == "fixed" else "ggplot2::aes(colour = arm)"
+    guide = (
+        ""
+        if mapping == "fixed"
+        else '+ ggplot2::scale_colour_manual(values = c(Control = "#534981", Target = "#534981"))'
+    )
+    original = f"""\
+d <- expand.grid(station = c(1, 2, 3), arm = c("Control", "Target"), trial = c("Early", "Late"))
+d$station <- d$station + .16 * (d$arm == "Target")
+d$height <- d$station + 2 * (d$arm == "Target")
+plot <- ggplot2::ggplot(d, ggplot2::aes({position})) +
+  ggplot2::geom_linerange({colour}, linewidth = .55, alpha = .8) +
+  ggplot2::facet_wrap(ggplot2::vars(trial)) {guide}
+svglite::svglite("reference.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
+print(plot)
+grDevices::dev.off()
+writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
+"""
+    source.write_text(original, encoding="utf-8")
+    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    original_data = (project / "data.txt").read_bytes()
+    route = "/api/layouts/Intervals"
+    gid = "layer.1.panel.2.errorbar" + (".group.2" if mapping == "category" else "")
+
+    def values(result):
+        return {field["prop"]: field["value"] for field in _element(result, gid)["editable"]}
+
+    def marks(svg, pigment):
+        return [
+            node.attrib
+            for node in ElementTree.fromstring(svg).iter("{http://www.w3.org/2000/svg}line")
+            if pigment in node.get("style", "").upper()
+        ]
+
+    def endpoints(lines):
+        return [tuple(line[key] for key in ("x1", "y1", "x2", "y2")) for line in lines]
+
+    def write(app, fig, baseline, changes):
+        patches = [
+            {
+                "gid": gid,
+                "identity": _element(baseline, gid)["identity"],
+                "prop": prop,
+                "value": value,
+            }
+            for prop, value in changes.items()
+        ]
+        hot = _render(app, fig, patches)
+        assert not hot["warnings"]
+        assert (
+            _element(hot, gid)["geometry"]["paths"] == _element(baseline, gid)["geometry"]["paths"]
+        )
+        assert _render(app, fig, [])["svg"] == baseline["svg"]
+        _write_native_figure_style(app, source, route, fig, hot, patches)
+        subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+        assert (project / "data.txt").read_bytes() == original_data
+        raw_source_svg = (project / "reference.svg").read_text(encoding="utf-8")
+        for pigment in ("#534981", "#AC365B"):
+            assert marks(hot["svg"], pigment) == marks(raw_source_svg, pigment)
+        return hot
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        fig = _run_ggplot(app, source.name, rscript)
+        baseline = _render(app, fig, [])
+        assert set(values(baseline)) >= {"color", "linewidth", "alpha", "visible"}
+        assert "capsize" not in values(baseline)
+        before = marks(baseline["svg"], "#534981")
+        selected_count = 6 if mapping == "fixed" else 3
+        assert len(before) == 12 + (2 if mapping == "category" else 0)
+        styled = write(app, fig, baseline, {"color": "#AC365B", "linewidth": 1.4, "alpha": 0.45})
+        changed = marks(styled["svg"], "#AC365B")
+        assert len(changed) == selected_count
+        assert len(marks(styled["svg"], "#534981")) == len(before) - selected_count
+        assert Counter(endpoints(changed + marks(styled["svg"], "#534981"))) == Counter(
+            endpoints(before)
+        )
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        fig = _run_ggplot(app, source.name, rscript)
+        current = _render(app, fig, [])
+        assert current["svg"] == styled["svg"]
+        hidden = write(app, fig, current, {"visible": False})
+        assert _element(hidden, gid)["geometry"]["stroke"] is False
+        assert not marks(hidden["svg"], "#AC365B")
+        assert marks(hidden["svg"], "#534981") == marks(current["svg"], "#534981")
+
+    with sidecar_app(project, tmp_path / "restored") as app:
+        fig = _run_ggplot(app, source.name, rscript)
+        cold = _render(app, fig, [])
+        assert cold["svg"] == hidden["svg"]
+        assert values(cold)["visible"] is False
+        restored = write(app, fig, cold, {"visible": True})
+        assert restored["svg"] == styled["svg"]

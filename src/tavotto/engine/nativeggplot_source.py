@@ -377,6 +377,11 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_interval_geometry.R",
         "ggplot_apply_errorbar_caps",
     ),
+    "linerange": (
+        ("GeomLinerange",),
+        "ggplot_interval_geometry.R",
+        "ggplot_apply_linerange_style",
+    ),
     "curves": (
         ("GeomLine", "GeomPath"),
         "ggplot_curve_style.R",
@@ -523,11 +528,11 @@ def _native_layer_geometry(source: dict) -> dict | None:
             if not isinstance(value, str) or (value != "none" and _RGB.fullmatch(value) is None):
                 return None
             continue
-        if kind == "caps" and prop == "visible":
+        if kind in {"caps", "linerange"} and prop == "visible":
             if type(value) is not bool:
                 return None
             continue
-        if kind == "caps" and "category" in recipe and prop == "color":
+        if prop == "color" and (kind == "linerange" or kind == "caps" and "category" in recipe):
             if not isinstance(value, str) or _RGB.fullmatch(value) is None:
                 return None
             continue
@@ -538,6 +543,11 @@ def _native_layer_geometry(source: dict) -> dict | None:
             if prop == "alpha" and "category" in recipe and 0 <= value <= 1:
                 continue
             if prop not in size_props or len(size_props.intersection(values)) != 1 or value <= 0:
+                return None
+        elif kind == "linerange":
+            if not (
+                prop == "alpha" and 0 <= value <= 1 or prop == "linewidth" and 0.1 <= value <= 5
+            ):
                 return None
         elif not (
             prop == "capsize"
@@ -576,6 +586,7 @@ def _native_layer_writes(
             "GeomBar",
             "GeomErrorbar",
             "GeomErrorbarh",
+            "GeomLinerange",
             "GeomRibbon",
             "GeomArea",
         )

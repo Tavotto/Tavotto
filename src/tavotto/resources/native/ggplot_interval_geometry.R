@@ -104,10 +104,9 @@ ggplot_edit_errorbar_caps <- function(line, caps, length_pt, width_pt, visibilit
   line
 }
 
-ggplot_edit_errorbar_group_styles <- function(line, caps, values) {
+ggplot_interval_paint <- function(base, count, values) {
+  values <- lapply(values, rep_len, length.out = count)
   if (!is.null(values$linewidth) || !is.null(values$alpha) || !is.null(values$color)) {
-    base <- if (is.null(line$tavotto_cap_base)) line else line$tavotto_cap_base
-    count <- ncol(caps$points)
     if (!is.null(values$linewidth)) {
       width <- rep_len(base$gp$lwd, count)
       rows <- which(!is.na(values$linewidth))
@@ -126,8 +125,14 @@ ggplot_edit_errorbar_group_styles <- function(line, caps, values) {
       colours[rows] <- scales::alpha(colours[rows], values$alpha[rows])
       base$gp$col <- colours
     }
-    line$tavotto_cap_base <- base
   }
+  base
+}
+
+ggplot_edit_errorbar_group_styles <- function(line, caps, values) {
+  line$tavotto_cap_base <- ggplot_interval_paint(
+    line$tavotto_cap_base %||% line, ncol(caps$points), values
+  )
   ggplot_edit_errorbar_caps(line, caps, values$capsize, values$cap_thickness, values$visible)
 }
 
@@ -135,4 +140,70 @@ ggplot_apply_errorbar_caps <- function(line, rows, layout, panel_id, values) {
   caps <- ggplot_errorbar_caps(line, rows$flipped_aes)
   if (is.null(caps)) stop("Tavotto could not match the original R error bar geometry.")
   ggplot_edit_errorbar_group_styles(line, caps, values)
+}
+
+ggplot_linerange_endpoints <- function(line, flipped) {
+  if (!inherits(line, "segments") || !is.null(line$arrow) || !is.null(line$vp) ||
+      !length(line$x0) || length(line$x0) > 2048L ||
+      length(unique(flipped)) != 1L || !is.logical(flipped) || anyNA(flipped)) return(NULL)
+  along <- if (isTRUE(flipped[[1L]])) "y" else "x"
+  across <- if (along == "x") "y" else "x"
+  positions <- lapply(line[c(paste0(along, c(0, 1)), paste0(across, c(0, 1)))], as.numeric)
+  if (any(lengths(positions) != length(line$x0)) ||
+      !all(is.finite(unlist(positions))) || !identical(positions[[1L]], positions[[2L]])) return(NULL)
+  list(axis = along, along = positions[[1L]], start = positions[[3L]], end = positions[[4L]])
+}
+
+ggplot_interval_rows_match <- function(endpoints, rows, layout, panel) {
+  along <- endpoints$axis
+  across <- if (along == "x") "y" else "x"
+  ends <- paste0(across, c("min", "max"))
+  fields <- c(along, ends)
+  if (length(endpoints$along) != nrow(rows) || !all(fields %in% names(rows))) return(FALSE)
+  projected <- layout$coord$transform(rows[fields], layout$panel_params[[panel]])
+  isTRUE(all.equal(endpoints$along, projected[[along]])) &&
+    isTRUE(all.equal(endpoints$start, projected[[ends[[1L]]]])) &&
+    isTRUE(all.equal(endpoints$end, projected[[ends[[2L]]]]))
+}
+
+ggplot_linerange_paths <- function(line) {
+  index <- rep(seq_along(line$x0), each = 2L)
+  end <- rep(c(FALSE, TRUE), length(line$x0))
+  x <- line$x0[index]
+  y <- line$y0[index]
+  x[end] <- line$x1
+  y[end] <- line$y1
+  list(x = x, y = y, id = index)
+}
+
+# A stock capless interval is one native segment per drawn row. Keep the
+# original segment coordinates and preserve authored paint while it is hidden.
+ggplot_edit_linerange <- function(line, values) {
+  base <- line$tavotto_linerange_base %||% line
+  count <- length(base$x0)
+  if (!inherits(base, "segments") || count == 0L) stop("The native R line range changed.")
+  shown <- line$tavotto_errorbar_visible %||% rep(TRUE, count)
+  if (!is.null(values$visible)) {
+    visibility <- rep_len(as.logical(values$visible), count)
+    selected <- which(!is.na(visibility))
+    shown[selected] <- visibility[selected]
+  }
+  line <- ggplot_interval_paint(base, count, values)
+  line$tavotto_linerange_base <- line
+  line$tavotto_errorbar_visible <- shown
+  if (any(!shown)) {
+    pigments <- rep_len(line$gp$col, count)
+    pigments[!shown] <- scales::alpha(pigments[!shown], 0)
+    line$gp$col <- pigments
+  }
+  line
+}
+
+ggplot_apply_linerange_style <- function(line, rows, layout, panel_id, values) {
+  endpoints <- ggplot_linerange_endpoints(line, rows$flipped_aes)
+  if (is.null(endpoints) || (any(lengths(values) > 1L) &&
+                             !ggplot_interval_rows_match(endpoints, rows, layout, panel_id))) {
+    stop("Tavotto could not match the original R line range.")
+  }
+  ggplot_edit_linerange(line, values)
 }

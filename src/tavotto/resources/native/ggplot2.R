@@ -1295,8 +1295,9 @@ ggplot_series_edit_order <- function(gids, targets) {
   gids[order(scope)]
 }
 
-ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, mapping, layer) {
-  if (!identical(as.list(layer$geom)$draw_key, ggplot2::draw_key_path)) return(list())
+ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, mapping, layer, linerange) {
+  key_draw <- if (linerange) as.list(ggplot2::GeomLinerange)$draw_key else ggplot2::draw_key_path
+  if (!identical(as.list(layer$geom)$draw_key, key_draw)) return(list())
   guides <- built$plot$guides
   keys <- which(vapply(guides$params, function(params) {
     length(intersect(params$aesthetic, mapping)) > 0L
@@ -1310,22 +1311,26 @@ ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, ma
   result <- list()
   for (draw in draws) {
     final <- draw$grob
-    line <- final$tavotto_cap_base %||% final
+    line <- final$tavotto_linerange_base %||% final$tavotto_cap_base %||% final
     rows <- draw$rows
-    if (!inherits(line, "polyline") || !is.null(line$arrow) || !is.null(line$vp) ||
-        is.null(line$id) || length(line$id) > 4096L || anyNA(line$id)) next
-    caps <- ggplot_errorbar_caps(line, rows$flipped_aes)
+    caps <- NULL
+    if (linerange) {
+      endpoints <- ggplot_linerange_endpoints(line, rows$flipped_aes)
+      if (is.null(endpoints)) next
+    } else {
+      if (!inherits(line, "polyline") || !is.null(line$arrow) || !is.null(line$vp) ||
+          is.null(line$id) || length(line$id) > 4096L || anyNA(line$id)) next
+      caps <- ggplot_errorbar_caps(line, rows$flipped_aes)
+      if (is.null(caps)) next
+      across <- if (caps$axis == "x") "y" else "x"
+      endpoints <- list(axis = caps$axis, along = as.numeric(line[[caps$axis]][caps$points[4L, ]]),
+                        start = as.numeric(line[[across]][caps$points[5L, ]]),
+                        end = as.numeric(line[[across]][caps$points[4L, ]]))
+    }
     id <- as.character(draw$panel_id)
     membership <- groups$membership[[id]]
-    if (is.null(caps) || ncol(caps$points) != nrow(rows) || length(membership) != nrow(rows)) next
-    axes <- c("x", "y")
-    along <- caps$axis
-    across <- setdiff(axes, along)
-    ends <- paste0(across, c("max", "min"))
-    projected <- layout$coord$transform(rows[c(axes, ends)], layout$panel_params[[draw$panel_id]])
-    if (!isTRUE(all.equal(as.numeric(line[[along]][caps$points[4L, ]]), projected[[along]])) ||
-        !isTRUE(all.equal(as.numeric(line[[across]][caps$points[4L, ]]), projected[[ends[[1L]]]])) ||
-        !isTRUE(all.equal(as.numeric(line[[across]][caps$points[5L, ]]), projected[[ends[[2L]]]]))) next
+    if (length(membership) != nrow(rows) ||
+        !ggplot_interval_rows_match(endpoints, rows, layout, draw$panel_id)) next
     groups_in_panel <- split(seq_len(nrow(rows)), membership)
     suffix <- if (panels$single) "" else paste0(".panel.", id)
     for (key in as.integer(names(groups_in_panel))) {
@@ -1341,6 +1346,7 @@ ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, ma
       gid <- paste0("layer.", index, suffix, ".errorbar.group.", key)
       result[[gid]] <- list(slot = draw$slot, child = line$name, index = index, interval = TRUE,
                             facet = draw$facet, caps = caps, cap_rows = selected, width = width,
+                            linerange = linerange, interval_count = nrow(rows),
                             visibility_editable = !is.null(shown), visible = shown,
                             stroke_width_editable = !any(c("linewidth", "size") %in% mapping),
                             color = if (length(rgb) == 1L) rgb,
@@ -1358,7 +1364,8 @@ ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, ma
 }
 
 ggplot_errorbar_group_props <- function(target) {
-  c("capsize", "cap_thickness", if (isTRUE(target$stroke_width_editable)) "linewidth",
+  c(if (!is.null(target$caps)) c("capsize", "cap_thickness"),
+    if (isTRUE(target$stroke_width_editable)) "linewidth",
     if (!is.null(target$alpha)) "alpha", if (!is.null(target$color)) "color",
     if (isTRUE(target$visibility_editable)) "visible")
 }
@@ -1373,9 +1380,11 @@ ggplot_errorbar_group_edits <- function(table, targets, edits) {
     target <- targets[[group[[1L]]]]
     panel <- table$grobs[[target$slot]]
     line <- panel$children[[target$child]]
-    caps <- ggplot_errorbar_caps(line, target$caps$axis == "y")
-    if (is.null(caps) || ncol(caps$points) != ncol(target$caps$points)) {
-      stop("The native R error bar cap groups changed.")
+    count <- target$interval_count
+    caps <- if (!isTRUE(target$linerange)) ggplot_errorbar_caps(line, target$caps$axis == "y")
+    current_count <- if (isTRUE(target$linerange)) length(line$x0) else ncol(caps$points)
+    if (length(current_count) != 1L || current_count != count) {
+      stop("The native R interval groups changed.")
     }
     values <- list()
     for (gid in group) {
@@ -1386,11 +1395,13 @@ ggplot_errorbar_group_edits <- function(table, targets, edits) {
       ggplot_line_style(targets[[gid]], patch)
       rows <- targets[[gid]]$cap_rows
       for (prop in names(patch)) {
-        if (is.null(values[[prop]])) values[[prop]] <- rep(NA_real_, ncol(caps$points))
+        if (is.null(values[[prop]])) values[[prop]] <- rep(NA_real_, count)
         values[[prop]][rows] <- patch[[prop]]
       }
     }
-    panel$children[[target$child]] <- ggplot_edit_errorbar_group_styles(line, caps, values)
+    panel$children[[target$child]] <- if (isTRUE(target$linerange)) {
+      ggplot_edit_linerange(line, values)
+    } else ggplot_edit_errorbar_group_styles(line, caps, values)
     table$grobs[[target$slot]] <- panel
   }
   table
@@ -1402,7 +1413,8 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
   for (index in seq_along(layer_grobs)) {
     layer <- built$plot$layers[[index]]
     kind <- class(layer$geom)[[1L]]
-    interval <- kind %in% c("GeomErrorbar", "GeomErrorbarh")
+    linerange <- identical(kind, "GeomLinerange") && ggplot_stock_geom(layer$geom, kind)
+    interval <- linerange || kind %in% c("GeomErrorbar", "GeomErrorbarh")
     if (!interval && !kind %in% c("GeomLine", "GeomPath")) next
     mapping <- ggplot_styled_layer_mapping(layer)
     if (is.null(mapping)) next
@@ -1410,7 +1422,9 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     guide_keys <- integer()
     if (interval && ggplot_layer_has_legend_key(built, layer, mapping)) {
       draws <- ggplot_panel_draws(panels, layer_grobs[[index]], built$data[[index]])
-      targets <- c(targets, ggplot_mapped_errorbar_targets(built, panels, draws, maps, index, mapping, layer))
+      targets <- c(targets, ggplot_mapped_errorbar_targets(
+        built, panels, draws, maps, index, mapping, layer, linerange
+      ))
       next
     }
     if (!interval) {
@@ -1427,20 +1441,23 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     drawn <- ggplot_panel_draws(panels, layer_grobs[[index]], built$data[[index]])
     for (draw in drawn) {
       final <- draw$grob
-      line <- final$tavotto_cap_base %||% final$tavotto_curve_base %||% final
+      line <- final$tavotto_linerange_base %||% final$tavotto_cap_base %||% final$tavotto_curve_base %||% final
       suffix <- if (panels$single) "" else paste0(".panel.", draw$panel_id)
-      if (!inherits(line, "polyline") || !is.null(line$arrow) || !is.null(line$vp) ||
-          length(line$x) < 2L || length(line$x) > 4096L ||
-          length(line$id.lengths) > 1L) next
-      if (!is.null(line$id) && (length(line$id) != length(line$x) || anyNA(line$id))) next
-      if (interval && is.null(line$id)) next
+      if (linerange) {
+        if (is.null(ggplot_linerange_endpoints(line, draw$rows$flipped_aes))) next
+      } else {
+        if (!inherits(line, "polyline") || !is.null(line$arrow) || !is.null(line$vp) ||
+            length(line$x) < 2L || length(line$x) > 4096L || length(line$id.lengths) > 1L) next
+        if (!is.null(line$id) && (length(line$id) != length(line$x) || anyNA(line$id))) next
+        if (interval && is.null(line$id)) next
+      }
       width <- unique(line$gp$lwd)
       if (!is_positive_ggplot_number(width)) next
       rgba <- tryCatch(grDevices::col2rgb(unique(line$gp$col), alpha = TRUE), error = function(error) NULL)
       if (is.null(rgba) || !ncol(rgba)) next
       fixed_colour <- !"colour" %in% mapping && !length(guide_keys) && ncol(rgba) == 1L
       opacity_editable <- !interval && fixed_colour && !"alpha" %in% mapping
-      if (any(rgba[4L, ] == 0L) && !opacity_editable) next
+      if (any(rgba[4L, ] == 0L) && !opacity_editable && !(linerange && !"alpha" %in% mapping)) next
       lty <- unique(line$gp$lty)
       if (is.numeric(lty) && length(lty) == 1L && lty %in% 1:4) {
         lty <- unname(ggplot_line_types[[lty]])
@@ -1459,11 +1476,13 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       stroke_categories <- if (!is.null(groups)) ggplot_curve_stroke_categories(
         line, draw$rows, groups$membership[[as.character(draw$panel_id)]], built$layout, draw$panel_id
       )
-      caps <- if (interval) ggplot_errorbar_caps(line, draw$rows$flipped_aes)
-      shown <- if (!is.null(caps)) ggplot_errorbar_visible(final, seq_len(ncol(caps$points)))
+      caps <- if (interval && !linerange) ggplot_errorbar_caps(line, draw$rows$flipped_aes)
+      interval_count <- if (linerange) length(line$x0) else ncol(caps$points)
+      shown <- if (!is.null(interval_count)) ggplot_errorbar_visible(final, seq_len(interval_count))
       target <- list(
         slot = draw$slot, child = line$name, index = index, context = context, interval = interval,
         visibility_editable = !is.null(shown), visible = shown,
+        linerange = linerange, interval_count = interval_count,
         stroke_categories = stroke_categories,
         stroke_alpha = grDevices::col2rgb(line$gp$col, alpha = TRUE)[4L, ],
         stroke_rgb = if (!is.null(groups)) ggplot_line_rgb(line$gp$col),
@@ -1549,7 +1568,8 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
     line <- grid::grid.get(do.call(grid::gPath, as.list(c(path, target$child))), strict = TRUE)
     widths <- line$gp$lwd
     colours <- line$gp$col
-    points <- seq_along(line$x)
+    path_data <- if (isTRUE(target$linerange)) ggplot_linerange_paths(line) else line
+    points <- seq_along(path_data$x)
     if (!is.null(group)) {
       slots <- ggplot_line_group_slots(line, group, target)
       ids <- unique(line$id)
@@ -1559,15 +1579,17 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
       colours <- colours[slots]
     }
     if (!is.null(target$cap_rows)) {
-      rows <- line$tavotto_cap_rows %||% rep(seq_len(ncol(target$caps$points)), each = 8L)
+      rows <- if (isTRUE(target$linerange)) path_data$id else {
+        line$tavotto_cap_rows %||% rep(seq_len(target$interval_count), each = 8L)
+      }
       points <- which(rows %in% target$cap_rows)
-      ids <- unique(line$id)
-      strokes <- match(unique(line$id[points]), ids)
+      ids <- unique(path_data$id)
+      strokes <- match(unique(path_data$id[points]), ids)
       widths <- rep_len(widths, length(ids))[strokes]
       colours <- rep_len(colours, length(ids))[strokes]
     }
     width <- max(widths) * ggplot_lwd_pt
-    paths <- ggplot_device_paths(line$x[points], line$y[points], line$id[points], FALSE, frame_pt)
+    paths <- ggplot_device_paths(path_data$x[points], path_data$y[points], path_data$id[points], FALSE, frame_pt)
     if (!length(paths) || !is_positive_ggplot_number(width)) stop("Invalid native R stroke geometry.")
     visible <- any(grDevices::col2rgb(colours, alpha = TRUE)[4L, ] > 0)
     geometry <- list(kind = if (target$interval || length(paths) != 1L) "multi_path" else "polyline",
@@ -1636,7 +1658,7 @@ ggplot_fixed_layer_source <- function(state, target, edit, aesthetics, geometry 
   layer <- state$built$plot$layers[[target$index]]
   kind <- class(layer$geom)[[1L]]
   kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomCol", "GeomBar",
-             "GeomErrorbar", "GeomErrorbarh", "GeomRibbon", "GeomArea")
+             "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomRibbon", "GeomArea")
   if (!kind %in% kinds) return(NULL)
   stock <- getExportedValue("ggplot2", kind)
   if (!identical(as.list(layer$geom)$draw_panel, as.list(stock)$draw_panel)) return(NULL)
@@ -1673,6 +1695,12 @@ ggplot_line_source_plan <- function(state, target, patch, edits) {
 
 ggplot_errorbar_source_plan <- function(state, target, patch) {
   if (!length(patch)) return(NULL)
+  if (isTRUE(target$linerange)) {
+    ggplot_line_style(target, patch)
+    geometry <- list(kind = "linerange", facet = target$facet, values = patch)
+    if (!is.null(target$category)) geometry$category <- target$category
+    return(ggplot_fixed_layer_source(state, target, patch, NULL, geometry))
+  }
   if (!is.null(target$cap_rows)) {
     if (!all(names(patch) %in% ggplot_errorbar_group_props(target))) return(NULL)
     ggplot_line_style(target, patch)
@@ -1723,6 +1751,11 @@ ggplot_line_style <- function(target, patch) {
 ggplot_edit_line_part <- function(table, target, group, patch, change) {
   panel <- table$grobs[[target$slot]]
   line <- panel$children[[target$child]]
+  if (isTRUE(target$linerange)) {
+    panel$children[[target$child]] <- ggplot_edit_linerange(line, patch)
+    table$grobs[[target$slot]] <- panel
+    return(table)
+  }
   authored <- line$tavotto_cap_style
   shown <- patch$visible %||% line$tavotto_errorbar_visible
   line <- line$tavotto_cap_base %||% line
