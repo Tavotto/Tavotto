@@ -55,16 +55,46 @@ ggplot_secondary_breaks <- function(scale) {
 
 ggplot_axis_expand_sides <- function(axis) if (axis == "x") c(4L, 2L) else c(3L, 1L)
 
+# The shared plotting model uses days from the Unix epoch for time axes.
+ggplot_temporal_axis_unit <- function(scale) {
+  trans <- scale$get_transformation()
+  kind <- class(scale)[[1L]]
+  if (kind == "ScaleContinuousDate" && trans$name == "date") return(1)
+  if (kind == "ScaleContinuousDatetime" && trans$name == "time") return(86400)
+  NULL
+}
+
+ggplot_axis_read_range <- function(scale, drawn_range) {
+  unit <- ggplot_temporal_axis_unit(scale)
+  values <- if (is.null(unit)) scale$get_transformation()$inverse(drawn_range) else drawn_range / unit
+  ggplot_axis_pair(values)
+}
+
+ggplot_coordinate_limit_values <- function(scale, range) {
+  unit <- ggplot_temporal_axis_unit(scale)
+  if (is.null(unit)) return(range)
+  if (unit == 1) return(structure(range, class = "Date"))
+  scale$get_transformation()$inverse(range * unit)
+}
+
 ggplot_projection_training <- function(scale, data) {
   trans <- scale$get_transformation()
-  mode <- unname(ggplot_axis_modes[trans$name])
-  if (!identical(class(scale)[[1L]], "ScaleContinuousPosition") ||
-      length(mode) != 1L || is.na(mode)) return(NULL)
-  trained <- trans$inverse(scale$get_limits())
+  temporal <- ggplot_temporal_axis_unit(scale)
+  if (is.null(temporal)) {
+    mode <- unname(ggplot_axis_modes[trans$name])
+    if (!identical(class(scale)[[1L]], "ScaleContinuousPosition") ||
+        length(mode) != 1L || is.na(mode)) return(NULL)
+    trained <- trans$inverse(scale$get_limits())
+  } else {
+    mode <- "linear"
+    trained <- scale$get_limits() / temporal
+  }
   if (length(trained) != 2L || any(!is.finite(trained)) || !is.finite(diff(trained)) ||
       diff(trained) < 0) trained <- NULL
-  list(mode = mode, trained = trained, secondary_breaks = ggplot_secondary_breaks(scale),
-       columns = lapply(data, function(rows) intersect(names(rows), scale$aesthetics)))
+  training <- list(mode = mode, trained = trained, secondary_breaks = ggplot_secondary_breaks(scale),
+                   columns = lapply(data, function(rows) intersect(names(rows), scale$aesthetics)))
+  if (!is.null(temporal)) training$temporal <- temporal
+  training
 }
 
 ggplot_project_axis_scale <- function(scale, spec, change) {
@@ -78,7 +108,7 @@ ggplot_project_axis_scale <- function(scale, spec, change) {
   }
   convert <- NULL
   if (mode != spec$mode) {
-    if (is.null(spec$trained) || identical(spec$secondary_breaks, "custom")) {
+    if (!is.null(spec$temporal) || is.null(spec$trained) || identical(spec$secondary_breaks, "custom")) {
       stop("The native R scale cannot be reprojected.")
     }
     previous <- scale$get_transformation()
@@ -103,7 +133,7 @@ ggplot_project_axis_scale <- function(scale, spec, change) {
     breaks <- if (!is.null(convert) && identical(original, "automatic")) ggplot2::derive() else as.list(secondary)$breaks
     scale <- ggplot_clone(scale, secondary.axis = ggplot_clone_secondary(secondary, breaks))
   }
-  if (!is.null(range) && is.null(ggplot_axis_pair(scale$transform(range)))) {
+  if (!is.null(range) && is.null(ggplot_axis_pair(scale$transform(ggplot_coordinate_limit_values(scale, range))))) {
     stop("The native R axis has no finite transformed view.")
   }
   list(scale = scale, convert = convert)
@@ -127,7 +157,7 @@ ggplot_facet_view_coord <- function(original, scales, views) {
       if (length(id) != 1L) stop("The native R facet view could not find its position scale.")
       edit <- views[[axis]][[as.character(id)]]
       if (!is.null(edit$range)) {
-        limits[[axis]] <- edit$range
+        limits[[axis]] <- ggplot_coordinate_limit_values(active[[axis]], edit$range)
         params$expand[ggplot_axis_expand_sides(axis)] <- FALSE
       }
       if (!is.null(edit$inverted)) inverted[[axis]] <- edit$inverted

@@ -87,6 +87,7 @@
         "fixed major tick positions and fixed major or minor tick intervals in data units on supported linear, logarithmic, symmetric logarithmic and logit axes",
         "verified source writeback of minor tick visibility, spacing and numeric formats on supported shared and independent axes",
         "exact continuous X and Y viewing limits with linear, base-10 logarithmic, symmetric logarithmic or logit projection for supported Cartesian layers",
+        "range and reversal for supported native Date and POSIXct axes, preserving labels and time zones with verified source writeback",
         "preserved interval endpoints when changing a supported geom_linerange axis range, scale or direction",
         "independent interval paint and visibility of supported geom_pointrange layers by facet and mapped category, retaining their center markers",
         "independent scatter styling for supported geom_pointrange center markers, including protected writeback with the interval style",

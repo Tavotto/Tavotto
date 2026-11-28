@@ -54,17 +54,20 @@ ggplot_stock_axis_guides <- function(panel) {
 ggplot_axis_spec <- function(built, panel, kinds, axis, rows = vector("list", length(built$data))) {
   coord <- built$layout$coord
   scale <- panel[[axis]]$scale
-  if (!identical(class(scale)[[1L]], "ScaleContinuousPosition") ||
-      !ggplot_stock_secondary_axis(scale$secondary.axis) || !is.null(scale$limits) ||
+  if (!ggplot_stock_secondary_axis(scale$secondary.axis) || !is.null(scale$limits) ||
       !inherits(scale$labels, "waiver") || !inherits(scale$breaks, "waiver") ||
       (!is.null(scale$minor_breaks) && !inherits(scale$minor_breaks, "waiver"))) return(NULL)
   trans <- scale$get_transformation()
   projection <- ggplot_projection_training(scale, built$data)
   if (is.null(projection)) return(NULL)
   mode <- projection$mode
-  range <- ggplot_axis_pair(trans$inverse(panel[[paste0(axis, ".range")]]))
-  trained <- projection$trained
+  range <- ggplot_axis_read_range(scale, panel[[paste0(axis, ".range")]])
   if (is.null(range)) return(NULL)
+  trained <- projection$trained
+  if (!is.null(projection$temporal)) {
+    return(list(mode = mode, range = range, trained = trained, columns = projection$columns,
+                options = mode, temporal = projection$temporal))
+  }
   columns <- projection$columns
   coords <- Map(function(data, cols, indices) {
     values <- data[cols]
@@ -106,7 +109,7 @@ ggplot_axes_target <- function(built, table) {
     stats::setNames(ggplot_axis_names) |> Filter(f = Negate(is.null))
   if (!length(axes)) return(NULL)
   # Preserve the saved identities of plots captured before direction was editable.
-  identity_axes <- lapply(axes, function(axis) {
+  identity_axes <- lapply(Filter(function(axis) is.null(axis$temporal), axes), function(axis) {
     # A new option on a previously editable axis must not invalidate saved overrides.
     if (axis$mode %in% c("linear", "log")) axis$options <- setdiff(axis$options, c("symlog", "logit"))
     axis
@@ -117,14 +120,18 @@ ggplot_axes_target <- function(built, table) {
   secondary <- any(vapply(ggplot_axis_names, function(axis) {
     inherits(panel[[axis]]$scale$secondary.axis, "AxisSecondary")
   }, logical(1L)))
-  if (!is.null(coord$ratio) || secondary) context <- ggplot_decoration_context(built)
+  if (!length(identity_axes) || !is.null(coord$ratio) || secondary) context <- ggplot_decoration_context(built)
   write_scale <- ggplot_source_scale_layers(built, kinds)
   late_projection <- (length(built$plot$layout$tavotto_facet_view_recipes) > 0L || !write_scale) &&
     ggplot_source_facet_layout_supported(built$plot$layout) &&
     ggplot_source_facet_scale_supported(built$plot)
   source_groups <- lapply(axes, function(axis) {
     scope <- ggplot_source_axis_group("1", 1L, kinds, write_scale || late_projection)
-    if (late_projection) scope$late_projection <- TRUE
+    if (!is.null(axis$temporal)) {
+      if (!ggplot_source_facet_layout_supported(built$plot$layout)) return(NULL)
+      scope$scale <- FALSE
+      scope$late_projection <- TRUE
+    } else if (late_projection) scope$late_projection <- TRUE
     scope
   })
   list(slot = slot, axes = axes, reverse = panel$reverse, source_groups = source_groups,
@@ -313,7 +320,7 @@ ggplot_project_axes <- function(built, target, changes) {
       }, built$data, spec$columns)
     }
     if (!is.null(change$range)) {
-      limits[[axis]] <- change$range
+      limits[[axis]] <- ggplot_coordinate_limit_values(projected$scale, change$range)
       expand[ggplot_axis_expand_sides(axis)] <- FALSE
     }
   }
@@ -414,8 +421,8 @@ ggplot_rebind_layer_targets <- function(table, targets, before, old_grobs, new_g
 ggplot_axes_values <- function(layout, target, changes) {
   panel <- layout$panel_params[[target$panel %||% 1L]]
   lapply(names(target$axes), function(axis) {
-    trans <- panel[[axis]]$scale$get_transformation()
-    range <- ggplot_axis_pair(trans$inverse(panel[[paste0(axis, ".range")]]))
+    scale <- panel[[axis]]$scale
+    range <- ggplot_axis_read_range(scale, panel[[paste0(axis, ".range")]])
     if (is.null(range)) stop("The native R axis produced an invalid range.")
     requested <- changes[[axis]]$range
     if (!is.null(requested)) {
@@ -424,7 +431,9 @@ ggplot_axes_values <- function(layout, target, changes) {
       }
       range <- requested
     }
-    mode <- ggplot_axis_modes[[trans$name]]
+    mode <- if (!is.null(ggplot_temporal_axis_unit(scale))) "linear" else {
+      ggplot_axis_modes[[scale$get_transformation()$name]]
+    }
     inverted <- ggplot_inverted(panel$reverse, axis)
     change <- changes[[axis]]
     if ((!is.null(change$mode) && !identical(change$mode, mode)) ||
@@ -904,6 +913,10 @@ ggplot_faceted_axes_targets <- function(built, table, panels, axis_groups) {
       target$axes[[axis]] <- group$spec
       target$groups[[axis]] <- group_id
       scope <- ggplot_source_axis_group(group_id, totals[[axis]], kinds, write_scale)
+      if (!is.null(group$spec$temporal)) {
+        if (!scoped_source) next
+        scope$scale <- FALSE
+      }
       if (scoped_source) scope$facet <- facet
       target$source_groups[[axis]] <- scope
     }

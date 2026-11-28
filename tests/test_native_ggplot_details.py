@@ -1812,3 +1812,83 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() +
             assert "Mixed grid" in after[0].get_text() and "East column" in after[0].get_text()
             assert before[0].get_pixmap().samples == after[0].get_pixmap().samples
         assert warm["png"].read_bytes() == cold["png"].read_bytes()
+
+
+@pytest.mark.parametrize("temporal", ["date", "datetime"])
+def test_native_calendar_axis_range_and_reversal_keep_native_labels(tmp_path, temporal):
+    project = tmp_path / "Calendar axis"
+    project.mkdir()
+    source = project / "calendar.R"
+    start = 20511  # The following interval crosses the spring DST transition.
+    convert = (
+        'function(days) structure(days, class = "Date")'
+        if temporal == "date"
+        else 'function(days) as.POSIXct(days * 86400, origin = "1970-01-01", tz = "America/New_York")'
+    )
+    source.write_text(
+        f"""\
+calendar <- {convert}
+data <- data.frame(when = calendar({start} + c(0, 4, 8, 12, 16)), signal = c(1,2,8,16,32))
+plot <- ggplot2::ggplot(data, ggplot2::aes(when, signal)) +
+  ggplot2::geom_line(colour = "#40698E") + ggplot2::labs(x = "Calendar time", y = "Signal")
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    bounds = [start - 1.25, start + 18.5]
+    expected = project / "independent.svg"
+    r_code = f"""\
+sys.source("calendar.R", envir = .GlobalEnv)
+reference <- plot + ggplot2::scale_y_log10() +
+  ggplot2::coord_cartesian(xlim = calendar(c({bounds[0]}, {bounds[1]})),
+                          expand = c(left = FALSE, right = FALSE), reverse = "x")
+svglite::svglite("independent.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
+print(reference)
+grDevices::dev.off()
+"""
+    subprocess.run([rscript, "--vanilla", "-e", r_code], cwd=project, timeout=45, check=True)
+    ns = "{http://www.w3.org/2000/svg}"
+
+    def track(svg):
+        (line,) = [
+            node
+            for node in ElementTree.fromstring(svg).iter(ns + "polyline")
+            if "#40698E" in node.get("style", "").upper()
+        ]
+        return [tuple(map(float, position.split(","))) for position in line.get("points").split()]
+
+    def captions(svg):
+        return [node.text for node in ElementTree.fromstring(svg).iter(ns + "text")]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        axes = _element(original, "axes_0")
+        fields = {field["prop"]: field for field in axes["editable"]}
+        assert fields["xscale"]["options"] == ["linear"]
+        assert "log" in fields["yscale"]["options"]
+        assert fields["xlim"]["value"] == pytest.approx([start - 0.8, start + 16.8])
+        edits = [
+            {"gid": "axes_0", "identity": axes["identity"], "prop": prop, "value": value}
+            for prop, value in {"xlim": bounds, "invert_x": True, "yscale": "log"}.items()
+        ]
+        hot = _render(app, asset, edits)
+        assert not hot["warnings"]
+        current = {field["prop"]: field["value"] for field in _element(hot, "axes_0")["editable"]}
+        assert (
+            current["xlim"] == bounds and current["invert_x"] is True and current["yscale"] == "log"
+        )
+        actual = track(hot["svg"])
+        assert actual[0][0] > actual[-1][0] and len(actual) == 5
+        ref = expected.read_text(encoding="utf-8")
+        for observed, reference in zip(actual, track(ref), strict=True):
+            assert observed == pytest.approx(reference, abs=0.012)
+        assert captions(hot["svg"]) == captions(ref)
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, edits)["svg"] == hot["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/Calendar", asset, hot, edits)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        rebuilt = _render(app, asset, [])
+        assert rebuilt["svg"] == hot["svg"]
