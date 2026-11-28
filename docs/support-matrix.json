@@ -81,6 +81,7 @@
         "per-side font size of numeric axis tick groups on a supported single-panel plot",
         "shared palette and range of a supported linear or base-10 logarithmic colorbar and its mapped point, tile, rectangle or raster layers",
         "continuous and supported binned colorbar direction and end extensions, including source writeback",
+        "independent move and resize of supported continuous and binned colorbars, preserved in saved layouts",
         "palette synchronization for supported binned colorbars and their layers with the original bin boundaries preserved",
         "data-unit limits and source writeback for supported binned colorbars and layers, preserving the original cuts for later range edits",
         "fixed major tick positions and fixed major or minor tick intervals in data units on supported linear, logarithmic, symmetric logarithmic and logit axes",

@@ -1121,3 +1121,132 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y,colour=series)) +
         assert _element(edited, old["gid"])["bbox"] == pytest.approx(legend["bbox"])
         assert _element(edited, axis["gid"])["bbox"] == pytest.approx([0.16, 0.29, 0.56, 0.46])
         assert _render(app, asset, [move_legend])["svg"] == pinned["svg"]
+
+
+@pytest.mark.parametrize("kind", ["gradient", "steps"])
+def test_native_colourbar_position_preserves_plot_and_sibling(tmp_path, kind):
+    project = tmp_path / "Separate native guides"
+    project.mkdir()
+    script = project / "colourbars.R"
+    guide_kind = "bar" if kind == "gradient" else "steps"
+    script.write_text(
+        f"""\
+d <- expand.grid(x = 1:4, y = 1:4)
+d$dose <- d$x * d$y
+d$signal <- d$x ^ 2 - d$y
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
+  ggplot2::geom_tile(ggplot2::aes(fill = dose)) +
+  ggplot2::geom_point(ggplot2::aes(colour = signal)) +
+  ggplot2::scale_fill_{kind}(name = "Dose", guide = ggplot2::guide_colour{guide_kind}(order = 2, reverse = TRUE)) +
+  ggplot2::scale_colour_gradient(name = "Signal", guide = ggplot2::guide_colourbar(order = 1))
+""",
+        encoding="utf-8",
+    )
+    (project / "mpl_response.py").write_text(MPL_SCRIPT, encoding="utf-8")
+    ns = "{http://www.w3.org/2000/svg}"
+
+    def guide(svg, gid):
+        return next(
+            node for node in ElementTree.fromstring(svg).iter(ns + "g") if node.get("id") == gid
+        )
+
+    rscript = _rscript_with_capture_packages()
+    route = "/api/layouts/Colourbar_position"
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        original = _render(app, asset, [])
+        bars = {
+            el["label"]: el for el in original["manifest"]["elements"] if el["role"] == "colorbar"
+        }
+        selected, sibling = bars["Dose"], bars["Signal"]
+        gid = selected["gid"]
+        assert (
+            selected["resizable"] is True and _element(original, gid + ".ticks")["drag_host"] == gid
+        )
+        layout = [
+            {"gid": gid, "identity": selected["identity"], "prop": prop, "value": value}
+            for prop, value in {"orientation": "horizontal", "extend": "both"}.items()
+        ]
+        before = _render(app, asset, layout)
+        rect = [0.19, 0.40, 0.45, 0.045]
+        position = {"gid": gid, "identity": selected["identity"], "prop": "position", "value": rect}
+        patches = [*layout, position]
+        after = _render(app, asset, patches)
+        assert not after["warnings"]
+        assert _element(after, gid)["bbox"] == pytest.approx([0.19, 0.555, 0.45, 0.045])
+        field = next(f for f in _element(after, gid)["editable"] if f["prop"] == "position")
+        source = next(f for f in selected["editable"] if f["prop"] == "position")
+        assert field["value"] == rect and field["value_original"] == source["value"]
+        for unchanged in ("axes_0", "layer.2.scatter", sibling["gid"]):
+            assert _element(after, unchanged)["bbox"] == _element(before, unchanged)["bbox"]
+        assert ElementTree.tostring(guide(after["svg"], sibling["gid"])) == ElementTree.tostring(
+            guide(before["svg"], sibling["gid"])
+        )
+        assert _tile_paint(before["svg"]) == _tile_paint(after["svg"])
+        selected_paint = guide(after["svg"], gid)
+        assert "Dose" in [text.text for text in selected_paint.iter(ns + "text")]
+        tips = [
+            point.split(",")
+            for node in selected_paint.iter(ns + "polygon")
+            for point in node.get("points", "").split()
+            if "stroke: none" in node.get("style", "")
+        ]
+        xmin, xmax = 0.19 * R_FRAME_PT[0], 0.64 * R_FRAME_PT[0]
+        assert len(tips) == 6
+        assert min(float(point[0]) for point in tips) == pytest.approx(xmin, abs=0.012)
+        assert max(float(point[0]) for point in tips) == pytest.approx(xmax, abs=0.012)
+        assert _render(app, asset, layout)["svg"] == before["svg"]
+        assert _render(app, asset, patches)["svg"] == after["svg"]
+        if kind == "steps":
+            return
+
+        assets = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        (mpl,) = [entry["asset_id"] for entry in assets["descriptors"] if entry["stem"] == "Signal"]
+        neighbor = _render(app, mpl, [])
+        mpl_w, mpl_h = neighbor["manifest"]["size_mm"]
+        mpl_edit = [
+            {
+                "gid": _title(neighbor, "text")["gid"],
+                "prop": "text",
+                "value": "Matplotlib reference",
+            }
+        ]
+        w, h = after["manifest"]["size_mm"]
+        doc = {
+            "schema": 3,
+            "project": {"id": "colourbar-position", "name": "Colourbar position"},
+            "activeCanvasId": "main",
+            "canvases": [
+                {
+                    "id": "main",
+                    "name": "Main",
+                    "schema": 2,
+                    "page": {"w": w + mpl_w + 15, "h": max(h, mpl_h) + 10},
+                    "objects": [
+                        {**_panel("r", asset, 5, patches, native_width=w), "h": h, "nativeH": h},
+                        {
+                            **_panel("m", mpl, 10 + w, mpl_edit, native_width=mpl_w),
+                            "h": mpl_h,
+                            "nativeH": mpl_h,
+                        },
+                    ],
+                    "guides": [],
+                }
+            ],
+        }
+        assert app.call(route + "?target=project", doc)[1]["ok"]
+        saved = app.call(route)[1]
+        first = _export_files(app, _canvas_export_request(saved, "Warm separate guides"))
+        archived = _archived_previews(app, saved)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        saved = app.call(route)[1]
+        assert saved["canvases"][0]["objects"][0]["overrides"] == patches
+        assert _archived_previews(app, saved) == archived
+        cold = _export_files(app, _canvas_export_request(saved, "Cold separate guides"))
+        with pymupdf.open(first["pdf"]) as warm, pymupdf.open(cold["pdf"]) as reopened:
+            assert "Dose" in reopened[0].get_text() and "Signal" in reopened[0].get_text()
+            assert warm[0].get_pixmap().samples == reopened[0].get_pixmap().samples
+        with pymupdf.open(first["svg"]) as warm, pymupdf.open(cold["svg"]) as reopened:
+            assert warm[0].get_pixmap().samples == reopened[0].get_pixmap().samples
+        assert cold["png"].read_bytes() == first["png"].read_bytes()

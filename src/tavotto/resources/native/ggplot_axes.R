@@ -158,7 +158,7 @@ ggplot_aspect_target <- function(built, table, target) {
 ggplot_position_rect <- function(raw) {
   value <- unlist(raw, use.names = FALSE)
   if (!is.numeric(value) || length(value) != 4L || any(!is.finite(value)) || any(value[3:4] <= 0)) {
-    stop("The native R subplot needs a finite position and positive dimensions.")
+    stop("Native R placement needs a finite position and positive dimensions.")
   }
   value
 }

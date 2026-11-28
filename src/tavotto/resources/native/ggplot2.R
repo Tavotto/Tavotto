@@ -2434,6 +2434,12 @@ ggplot_table_for <- function(state, edits) {
       target
     })
   }
+  for (gid in names(colour_edits)) {
+    position <- colour_edits[[gid]]$position
+    if (!is.null(position)) {
+      table <- ggplot_position_colourbar(table, state$colour_scales[[gid]], ggplot_position_rect(position))
+    }
+  }
   c(list(table = table, layout = layout, text = text_targets, legends = legend_targets,
          stops = stops, axes = axes,
          layer_paint = ggplot_layer_paint_orders(table, layer_priorities, inspect_slots),
@@ -2441,7 +2447,7 @@ ggplot_table_for <- function(state, edits) {
     layer_targets)
 }
 
-ggplot_record_legend <- function(capture, marked, gid) {
+ggplot_record_guide <- function(capture, marked, gid) {
   svg <- as.character(capture())
   suffix <- substring(svg, max(1L, nchar(svg) - 768L))
   # The over-composite just emitted the device's own <use>, followed only
@@ -2457,21 +2463,31 @@ ggplot_data_fingerprint <- function(state) {
 
 render_ggplot <- function(state, edits = list(), observed = NULL) {
   marked <- new.env(parent = emptyenv())
+  bars <- Filter(function(target) isTRUE(target$positionable), state$colour_scales)
+  bars <- bars[!vapply(names(bars), function(gid) identical(edits[[gid]]$visible, FALSE), logical(1L))]
   svg <- with_svg_frame(state$frame_pt, function(capture) {
     grid::grid.newpage()
     scene <- ggplot_table_for(state, edits)
     if (!is.null(observed)) observed$layout <- scene$layout
     table <- scene$table
+    mark <- function(grob, gid) {
+      record <- grid::recordGrob(record_guide(capture, marked, gid), list(
+        record_guide = ggplot_record_guide, capture = capture, marked = marked, gid = gid
+      ))
+      grid::grobTree(grid::groupGrob(grob), record)
+    }
+    for (gid in names(bars)) {
+      i <- bars[[gid]]$slots[[1L]]
+      j <- bars[[gid]]$slots[[2L]]
+      table$grobs[[i]]$grobs[[j]] <- mark(table$grobs[[i]]$grobs[[j]], gid)
+    }
     for (gid in names(state$legend_targets)) {
       slot <- state$legend_targets[[gid]]$slot
-      record <- grid::recordGrob(record_legend(capture, marked, gid), list(
-        record_legend = ggplot_record_legend, capture = capture, marked = marked, gid = gid
-      ))
-      table$grobs[[slot]] <- grid::grobTree(grid::groupGrob(table$grobs[[slot]]), record)
+      table$grobs[[slot]] <- mark(table$grobs[[slot]], gid)
     }
     grid::grid.draw(table)
   })$svg
-  for (gid in names(state$legend_targets)) {
+  for (gid in c(names(bars), names(state$legend_targets))) {
     use <- marked[[gid]]
     if (is.null(use) || lengths(regmatches(svg, gregexpr(use, svg, fixed = TRUE))) != 1L) {
       stop(errorCondition("The native SVG legend group could not be identified.",
@@ -2626,6 +2642,13 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
   facet_ticks <- ggplot_facet_tick_edits(state, edits)
   requested_facets <- ggplot_facet_tick_edits(state, requested)
   colour_anchors <- ggplot_colour_source_anchors(state$colour_scales)
+  colour_drag_hosts <- list()
+  for (bar in names(state$colour_scales)) {
+    target <- state$colour_scales[[bar]]
+    if (isTRUE(target$positionable) && !identical(edits[[bar]]$visible, FALSE)) {
+      for (gid in c(target$title_gid, target$ticks_gid)) colour_drag_hosts[[gid]] <- bar
+    }
+  }
   elements <- lapply(names(state$text_targets), function(gid) {
     target <- state$text_targets[[gid]]
     if (isTRUE(target$data_label) && !is.null(measured$text[[gid]])) target <- measured$text[[gid]]
@@ -2800,7 +2823,11 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
     element$colour_source_anchor <- colour_anchors[[gid]]
     if (target$role == "legend_text") {
       host <- sub("^(legend\\.[^.]+)\\..*$", "\\1", gid)
-      if (host %in% legend_gids) element$drag_host <- host
+      if (!is.null(colour_drag_hosts[[gid]])) {
+        element$drag_host <- colour_drag_hosts[[gid]]
+      } else if (host %in% legend_gids) {
+        element$drag_host <- host
+      }
     }
     element
   })

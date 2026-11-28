@@ -531,6 +531,10 @@ class GgplotTarget:
                 element["alias_covers"] = {"tick_color": {"color": [ticks_gid]}}
                 element["alias_pure"] = ["tick_color"]
         element["editable"] = fields
+        if (position := scale.get("position")) is not None:
+            fields.append(axes_position_field(position["current"], original=position["original"]))
+            element["resizable"] = True
+            element["is_colorbar"] = True
         element["colorbar_reversed"] = scale["reversed"]
         element["identity"] = _COLOR_SCALE_IDENTITY_PREFIX + scale["context"]
 

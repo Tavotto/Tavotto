@@ -183,7 +183,13 @@ ggplot_colour_scale_targets <- function(built, table, text_targets, maps) {
       if (is_positive_ggplot_number(size)) appearance$tick_fontsize <- round(size, 2L)
     }
     scope <- ggplot_colourbar_source_scope(built$plot$guides$guides[[meta$index]], params)
-    targets[[gid]] <- c(mapping, list(orientation = meta$orientation, can_extend = meta$can_extend,
+    box <- table$grobs[[item$slots[[1L]]]]
+    can_position <- "over" %in% grDevices::dev.capabilities()$compositing &&
+      inherits(item$guide$vp, "viewport") && item$guide$vp$angle == 0 &&
+      table$layout$clip[[item$slots[[1L]]]] == "off" &&
+      box$layout$clip[[item$slots[[2L]]]] %in% c("off", "inherit")
+    targets[[gid]] <- c(mapping, list(positionable = can_position, orientation = meta$orientation,
+                                    can_extend = meta$can_extend,
                                     extend = meta$extend, source_layout = scope,
                                     reversed = meta$reversed, outline = meta$outline,
                                     preview = meta$preview, appearance = appearance, title_gid = title_gid, ticks_gid = ticks_gid))
@@ -192,6 +198,58 @@ ggplot_colour_scale_targets <- function(built, table, text_targets, maps) {
     targets[[gid]] <- c(mappings[[gid]], list(can_extend = FALSE))
   }
   targets
+}
+
+ggplot_colourbar_cells <- function(guide) {
+  which(guide$layout$name == "bar" | startsWith(guide$layout$name, ggplot_colourbar_tip_prefix))
+}
+
+makeContext.tavottoColourbarPosition <- function(x) {
+  rect <- x$tavotto_colourbar_position
+  origin <- grid::deviceLoc(grid::unit(0, "npc"), grid::unit(0, "npc"), valueOnly = TRUE)
+  xy <- rect[1:2] * grDevices::dev.size("in") - c(origin$x, origin$y)
+  x$vp$x <- grid::unit(xy[[1L]], "in") - x$tavotto_colourbar_margin$x
+  x$vp$y <- grid::unit(xy[[2L]], "in") - x$tavotto_colourbar_margin$y
+  NextMethod()
+}
+
+registerS3method("makeContext", "tavottoColourbarPosition", makeContext.tavottoColourbarPosition,
+                 envir = asNamespace("grid"))
+
+ggplot_position_colourbar <- function(table, target, rect) {
+  i <- target$slots[[1L]]
+  j <- target$slots[[2L]]
+  box <- table$grobs[[i]]
+  guide <- box$grobs[[j]]
+  if (!inherits(guide$vp, "viewport") || guide$vp$angle != 0 ||
+      !identical(attr(guide, "tavotto_colourbar", exact = TRUE)$index, target$index)) {
+    stop("The native R colourbar layout changed during placement.")
+  }
+  bounds <- guide$layout[ggplot_colourbar_cells(guide), ]
+  columns <- min(bounds$l):max(bounds$r)
+  rows <- min(bounds$t):max(bounds$b)
+  size <- rect[3:4] * grDevices::dev.size("in")
+  width <- grid::convertWidth(sum(guide$widths[columns]), "in", valueOnly = TRUE)
+  height <- grid::convertHeight(sum(guide$heights[rows]), "in", valueOnly = TRUE)
+  if (!is_positive_ggplot_number(width) || !is_positive_ggplot_number(height)) {
+    stop("The native R colourbar has no positive dimensions.")
+  }
+  guide$widths[columns] <- guide$widths[columns] * (size[[1L]] / width)
+  guide$heights[rows] <- guide$heights[rows] * (size[[2L]] / height)
+  total <- function(units, indices) {
+    if (length(indices)) sum(units[indices]) else grid::unit(0, "in")
+  }
+  guide$tavotto_colourbar_position <- rect
+  guide$tavotto_colourbar_margin <- list(
+    x = total(guide$widths, which(seq_along(guide$widths) < min(columns))),
+    y = total(guide$heights, which(seq_along(guide$heights) > max(rows)))
+  )
+  guide$vp <- grid::viewport(width = sum(guide$widths), height = sum(guide$heights),
+                             just = c(0, 0), name = guide$vp$name)
+  class(guide) <- c("tavottoColourbarPosition", class(guide))
+  box$grobs[[j]] <- guide
+  table$grobs[[i]] <- box
+  table
 }
 
 measure_ggplot_colour_scales <- function(table, targets, frame_pt) {
@@ -209,7 +267,7 @@ measure_ggplot_colour_scales <- function(table, targets, frame_pt) {
     meta <- attr(guide, "tavotto_colourbar", exact = TRUE)
     if ((!is.null(target$orientation) && !identical(meta$index, target$index)) ||
         sum(guide$layout$name == "bar") != 1L) next
-    cells <- which(guide$layout$name == "bar" | startsWith(guide$layout$name, ggplot_colourbar_tip_prefix))
+    cells <- ggplot_colourbar_cells(guide)
     path <- c(table$name, ggplot_cell_name(table$layout[target$slots[[1L]], ]),
               box$name, ggplot_cell_name(box$layout[target$slots[[2L]], ]),
               guide$name)
@@ -291,8 +349,12 @@ ggplot_hide_colourbars <- function(table, targets) {
 
 ggplot_colour_scale_state <- function(target, edit, catalog) {
   if (!all(names(edit) %in% c("vmin", "vmax", "cmap", "orientation", "extend", ggplot_colourbar_outline_keys,
-                           "label", "tick_fontsize", "tick_color", "visible"))) {
+                           "label", "tick_fontsize", "tick_color", "visible", "position"))) {
     stop("Invalid native R colour scale edit.")
+  }
+  position <- if (!is.null(edit$position)) {
+    if (!isTRUE(target$positionable)) stop("The requested native R colourbar position is unavailable.")
+    ggplot_position_rect(edit$position)
   }
   original_extend <- if (target$can_extend) target$extend %||% "neither"
   orientation <- if (is.null(edit$orientation)) target$orientation else edit$orientation
@@ -336,7 +398,7 @@ ggplot_colour_scale_state <- function(target, edit, catalog) {
                         !name %in% names(catalog$palettes))) stop("Unknown Tavotto palette.")
   list(limits = limits, cmap = name, range_changed = !identical(limits, target$limits),
        orientation = orientation, extend = extend, original_extend = original_extend, outline = outline,
-       appearance = ggplot_colourbar_appearance(target, edit))
+       appearance = ggplot_colourbar_appearance(target, edit), position = position)
 }
 
 ggplot_remap_colour_scales <- function(state, edits, guide_params) {
@@ -454,6 +516,10 @@ ggplot_colour_scale_elements <- function(state, edits, measured, stops, anchors)
            layout_edited = as.list(intersect(names(edits[[gid]]), c("orientation", "extend"))),
            layout_original = list(orientation = target$orientation, extend = selection$original_extend),
            appearance = list(original = target$appearance, current = appearance, ticks_gid = target$ticks_gid),
+           position = if (isTRUE(target$positionable) && !identical(appearance$visible, FALSE)) {
+             list(current = if (is.null(selection$position)) ggplot_plot_rect(bbox) else as.list(selection$position),
+                  original = if (!is.null(selection$position)) ggplot_plot_rect(target$bbox))
+           },
            outline = if (!is.null(target$outline)) {
              original <- target$outline
              original$outline_width <- round(original$outline_width, 2L)
@@ -476,7 +542,9 @@ ggplot_colour_scale_elements <- function(state, edits, measured, stops, anchors)
         edited = edits[[gid]][intersect(names(edits[[gid]]), c(writes, "cmap"))]
       )
     }
-    if (target$host %in% names(state$legend_targets)) element$drag_host <- target$host
+    if (!isTRUE(target$positionable) && target$host %in% names(state$legend_targets)) {
+      element$drag_host <- target$host
+    }
     element
   })
 }

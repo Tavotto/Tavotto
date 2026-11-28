@@ -859,9 +859,11 @@ def test_mixed_native_project_survives_portable_install(tmp_path):
         assert edited_scale["identity"] == scale["identity"]
         assert scale["bbox"][2] * R_FRAME_PT[0] < scale["bbox"][3] * R_FRAME_PT[1]
         assert edited_scale["bbox"][2] * R_FRAME_PT[0] > edited_scale["bbox"][3] * R_FRAME_PT[1]
-        assert {
-            field["prop"]: field["value"] for field in edited_scale["editable"]
-        } == R_COLOR_SCALE | {
+        fields = {field["prop"]: field["value"] for field in edited_scale["editable"]}
+        left, top, width, height = edited_scale["bbox"]
+        assert edited_scale["resizable"] is True
+        assert fields.pop("position") == pytest.approx([left, 1 - top - height, width, height])
+        assert fields == R_COLOR_SCALE | {
             "label": "City mileage",
             "tick_color": "#000000",
             "tick_fontsize": 8.8,
