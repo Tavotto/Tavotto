@@ -14,7 +14,7 @@ ggplot_axis_position <- function(panel, axis, values) {
 
 ggplot_axis_layers <- function(layers) {
   kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomSmooth", "GeomRibbon",
-             "GeomArea", "GeomErrorbar", "GeomErrorbarh", "GeomSegment", "GeomBar", "GeomCol",
+             "GeomArea", "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomPointrange", "GeomSegment", "GeomBar", "GeomCol",
              "GeomRect", "GeomTile", "GeomRaster", "GeomText", "GeomLabel", "GeomHline", "GeomVline")
   vapply(layers, function(layer) {
     kind <- class(layer$geom)[[1L]]

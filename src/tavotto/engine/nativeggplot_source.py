@@ -378,7 +378,7 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_apply_errorbar_caps",
     ),
     "linerange": (
-        ("GeomLinerange",),
+        ("GeomLinerange", "GeomPointrange"),
         "ggplot_interval_geometry.R",
         "ggplot_apply_linerange_style",
     ),
@@ -588,6 +588,7 @@ def _native_layer_writes(
             "GeomErrorbar",
             "GeomErrorbarh",
             "GeomLinerange",
+            "GeomPointrange",
             "GeomRibbon",
             "GeomArea",
         )

@@ -1296,7 +1296,9 @@ ggplot_series_edit_order <- function(gids, targets) {
 }
 
 ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, mapping, layer, linerange) {
-  key_draw <- if (linerange) as.list(ggplot2::GeomLinerange)$draw_key else ggplot2::draw_key_path
+  key_draw <- if (linerange) {
+    as.list(getExportedValue("ggplot2", class(layer$geom)[[1L]]))$draw_key
+  } else ggplot2::draw_key_path
   if (!identical(as.list(layer$geom)$draw_key, key_draw)) return(list())
   guides <- built$plot$guides
   keys <- which(vapply(guides$params, function(params) {
@@ -1310,7 +1312,7 @@ ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, ma
   layout <- built$layout
   result <- list()
   for (draw in draws) {
-    final <- draw$grob
+    final <- if (linerange) ggplot_linerange_segment(draw$grob) else draw$grob
     line <- final$tavotto_linerange_base %||% final$tavotto_cap_base %||% final
     rows <- draw$rows
     caps <- NULL
@@ -1344,7 +1346,7 @@ ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, ma
       context <- rlang::hash(list(rows, draw$facet, groups$keys[[key]], selected))
       shown <- ggplot_errorbar_visible(final, selected)
       gid <- paste0("layer.", index, suffix, ".errorbar.group.", key)
-      result[[gid]] <- list(slot = draw$slot, child = line$name, index = index, interval = TRUE,
+      result[[gid]] <- list(slot = draw$slot, child = draw$grob$name, index = index, interval = TRUE,
                             facet = draw$facet, caps = caps, cap_rows = selected, width = width,
                             linerange = linerange, interval_count = nrow(rows),
                             visibility_editable = !is.null(shown), visible = shown,
@@ -1379,7 +1381,8 @@ ggplot_errorbar_group_edits <- function(table, targets, edits) {
   for (group in members) {
     target <- targets[[group[[1L]]]]
     panel <- table$grobs[[target$slot]]
-    line <- panel$children[[target$child]]
+    grob <- panel$children[[target$child]]
+    line <- if (isTRUE(target$linerange)) ggplot_linerange_segment(grob) else grob
     count <- target$interval_count
     caps <- if (!isTRUE(target$linerange)) ggplot_errorbar_caps(line, target$caps$axis == "y")
     current_count <- if (isTRUE(target$linerange)) length(line$x0) else ncol(caps$points)
@@ -1400,7 +1403,7 @@ ggplot_errorbar_group_edits <- function(table, targets, edits) {
       }
     }
     panel$children[[target$child]] <- if (isTRUE(target$linerange)) {
-      ggplot_edit_linerange(line, values)
+      ggplot_edit_linerange_grob(grob, values)
     } else ggplot_edit_errorbar_group_styles(line, caps, values)
     table$grobs[[target$slot]] <- panel
   }
@@ -1413,7 +1416,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
   for (index in seq_along(layer_grobs)) {
     layer <- built$plot$layers[[index]]
     kind <- class(layer$geom)[[1L]]
-    linerange <- identical(kind, "GeomLinerange") && ggplot_stock_geom(layer$geom, kind)
+    linerange <- kind %in% c("GeomLinerange", "GeomPointrange") && ggplot_stock_geom(layer$geom, kind)
     interval <- linerange || kind %in% c("GeomErrorbar", "GeomErrorbarh")
     if (!interval && !kind %in% c("GeomLine", "GeomPath", "GeomStep")) next
     steps <- if (kind == "GeomStep") {
@@ -1444,7 +1447,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     paints <- list()
     drawn <- ggplot_panel_draws(panels, layer_grobs[[index]], built$data[[index]])
     for (draw in drawn) {
-      final <- draw$grob
+      final <- if (linerange) ggplot_linerange_segment(draw$grob) else draw$grob
       line <- final$tavotto_linerange_base %||% final$tavotto_cap_base %||% final$tavotto_curve_base %||% final
       suffix <- if (panels$single) "" else paste0(".panel.", draw$panel_id)
       if (linerange) {
@@ -1484,7 +1487,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       interval_count <- if (linerange) length(line$x0) else ncol(caps$points)
       shown <- if (!is.null(interval_count)) ggplot_errorbar_visible(final, seq_len(interval_count))
       target <- list(
-        slot = draw$slot, child = line$name, index = index, context = context, interval = interval,
+        slot = draw$slot, child = draw$grob$name, index = index, context = context, interval = interval,
         visibility_editable = !is.null(shown), visible = shown,
         linerange = linerange, interval_count = interval_count,
         stroke_categories = stroke_categories,
@@ -1569,7 +1572,8 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
   if (is.null(viewport)) return(NULL)
   tryCatch({
     grid::downViewport(viewport, strict = TRUE)
-    line <- grid::grid.get(do.call(grid::gPath, as.list(c(path, target$child))), strict = TRUE)
+    grob <- grid::grid.get(do.call(grid::gPath, as.list(c(path, target$child))), strict = TRUE)
+    line <- if (isTRUE(target$linerange)) ggplot_linerange_segment(grob) else grob
     widths <- line$gp$lwd
     colours <- line$gp$col
     path_data <- if (isTRUE(target$linerange)) ggplot_linerange_paths(line) else line
@@ -1598,7 +1602,7 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
     visible <- any(grDevices::col2rgb(colours, alpha = TRUE)[4L, ] > 0)
     geometry <- list(kind = if (target$interval || length(paths) != 1L) "multi_path" else "polyline",
                      paths = paths, fill = FALSE, stroke = visible, stroke_pt = width,
-                     paint_order = match(line$name, table$grobs[[target$slot]]$childrenOrder))
+                     paint_order = match(target$child, table$grobs[[target$slot]]$childrenOrder))
     if (target$clip) geometry$clip <- ggplot_panel_clip(frame_pt)
     pad <- width / (2 * frame_pt)
     bbox <- ggplot_paths_bbox(paths, pad)
@@ -1662,7 +1666,7 @@ ggplot_fixed_layer_source <- function(state, target, edit, aesthetics, geometry 
   layer <- state$built$plot$layers[[target$index]]
   kind <- class(layer$geom)[[1L]]
   kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomCol", "GeomBar",
-             "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomRibbon", "GeomArea")
+             "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomPointrange", "GeomRibbon", "GeomArea")
   if (!kind %in% kinds) return(NULL)
   stock <- getExportedValue("ggplot2", kind)
   if (!identical(as.list(layer$geom)$draw_panel, as.list(stock)$draw_panel)) return(NULL)
@@ -1756,7 +1760,7 @@ ggplot_edit_line_part <- function(table, target, group, patch, change) {
   panel <- table$grobs[[target$slot]]
   line <- panel$children[[target$child]]
   if (isTRUE(target$linerange)) {
-    panel$children[[target$child]] <- ggplot_edit_linerange(line, patch)
+    panel$children[[target$child]] <- ggplot_edit_linerange_grob(line, patch)
     table$grobs[[target$slot]] <- panel
     return(table)
   }

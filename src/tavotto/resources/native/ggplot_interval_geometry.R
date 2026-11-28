@@ -166,6 +166,16 @@ ggplot_interval_rows_match <- function(endpoints, rows, layout, panel) {
     isTRUE(all.equal(endpoints$end, projected[[ends[[2L]]]]))
 }
 
+# A stock point range wraps the interval and its independent centre mark in
+# one grob. Both share the panel viewport. Only the interval is edited here.
+ggplot_linerange_segment <- function(grob) {
+  if (inherits(grob, "segments")) return(grob)
+  if (inherits(grob, "gTree") && is.null(grob$vp) && length(grob$children) == 2L &&
+      inherits(grob$children[[1L]], "segments") && inherits(grob$children[[2L]], "points")) {
+    grob$children[[1L]]
+  }
+}
+
 ggplot_linerange_paths <- function(line) {
   index <- rep(seq_along(line$x0), each = 2L)
   end <- rep(c(FALSE, TRUE), length(line$x0))
@@ -199,11 +209,18 @@ ggplot_edit_linerange <- function(line, values) {
   line
 }
 
-ggplot_apply_linerange_style <- function(line, rows, layout, panel_id, values) {
-  endpoints <- ggplot_linerange_endpoints(line, rows$flipped_aes)
+ggplot_edit_linerange_grob <- function(grob, values) {
+  line <- ggplot_edit_linerange(ggplot_linerange_segment(grob), values)
+  if (inherits(grob, "segments")) return(line)
+  grob$children[[1L]] <- line
+  grob
+}
+
+ggplot_apply_linerange_style <- function(grob, rows, layout, panel_id, values) {
+  endpoints <- ggplot_linerange_endpoints(ggplot_linerange_segment(grob), rows$flipped_aes)
   if (is.null(endpoints) || (any(lengths(values) > 1L) &&
                              !ggplot_interval_rows_match(endpoints, rows, layout, panel_id))) {
     stop("Tavotto could not match the original R line range.")
   }
-  ggplot_edit_linerange(line, values)
+  ggplot_edit_linerange_grob(grob, values)
 }

@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import subprocess
 from collections import Counter
@@ -804,9 +805,18 @@ grDevices::dev.off()
 
 
 @pytest.mark.parametrize(
-    ("mapping", "horizontal"), [("fixed", False), ("category", True)], ids=["fixed-y", "category-x"]
+    ("mapping", "horizontal", "point_range"),
+    [
+        ("fixed", False, False),
+        ("category", True, False),
+        ("fixed", False, True),
+        ("category", True, True),
+    ],
+    ids=["fixed-y", "category-x", "pointrange-fixed-y", "pointrange-category-x"],
 )
-def test_native_r_linerange_edits_keep_endpoints_and_source(tmp_path, mapping, horizontal):
+def test_native_r_linerange_edits_keep_endpoints_and_source(
+    tmp_path, mapping, horizontal, point_range
+):
     project = tmp_path / "Line ranges"
     project.mkdir()
     source = project / "ranges.R"
@@ -822,12 +832,15 @@ def test_native_r_linerange_edits_keep_endpoints_and_source(tmp_path, mapping, h
         if mapping == "fixed"
         else '+ ggplot2::scale_colour_manual(values = c(Control = "#534981", Target = "#534981"))'
     )
+    geom = "pointrange" if point_range else "linerange"
+    if point_range:
+        position += ", x = height" if horizontal else ", y = height"
     original = f"""\
 d <- expand.grid(station = c(1, 2, 3), arm = c("Control", "Target"), trial = c("Early", "Late"))
 d$station <- d$station + .16 * (d$arm == "Target")
 d$height <- d$station + 2 * (d$arm == "Target")
 plot <- ggplot2::ggplot(d, ggplot2::aes({position})) +
-  ggplot2::geom_linerange({colour}, linewidth = .55, alpha = .8) +
+  ggplot2::geom_{geom}({colour}, linewidth = .55, alpha = .8) +
   ggplot2::facet_wrap(ggplot2::vars(trial)) {guide}
 svglite::svglite("reference.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
 print(plot)
@@ -853,6 +866,13 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
     def endpoints(lines):
         return [tuple(line[key] for key in ("x1", "y1", "x2", "y2")) for line in lines]
 
+    def centers(svg):
+        return [
+            node.attrib
+            for node in ElementTree.fromstring(svg).iter("{http://www.w3.org/2000/svg}circle")
+            if "#534981" in node.get("style", "").upper()
+        ]
+
     def write(app, fig, baseline, changes):
         patches = [
             {
@@ -869,6 +889,9 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
             _element(hot, gid)["geometry"]["paths"] == _element(baseline, gid)["geometry"]["paths"]
         )
         assert _render(app, fig, [])["svg"] == baseline["svg"]
+        if point_range:
+            assert len(centers(baseline["svg"])) >= 12
+            assert centers(hot["svg"]) == centers(baseline["svg"])
         _write_native_figure_style(app, source, route, fig, hot, patches)
         subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
         assert (project / "data.txt").read_bytes() == original_data
@@ -1250,3 +1273,96 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
         with pymupdf.open(first["svg"]) as warm, pymupdf.open(cold["svg"]) as reopened:
             assert warm[0].get_pixmap().samples == reopened[0].get_pixmap().samples
         assert cold["png"].read_bytes() == first["png"].read_bytes()
+
+
+@pytest.mark.parametrize("horizontal", [False, True], ids=["vertical", "horizontal"])
+def test_native_linerange_axis_projects_both_interval_endpoints(tmp_path, horizontal):
+    project = tmp_path / "Native interval scale"
+    project.mkdir()
+    script = project / "intervals.R"
+    mapping = (
+        "y = level, xmin = low, xmax = high" if horizontal else "x = level, ymin = low, ymax = high"
+    )
+    script.write_text(
+        f"""\
+d <- data.frame(level = c(2, 3, 4), low = c(2, 5, 20), high = c(40, 70, 95))
+plot <- ggplot2::ggplot(d, ggplot2::aes({mapping})) +
+  ggplot2::geom_linerange(colour = "#22558C", linewidth = .8)
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    axis = "x" if horizontal else "y"
+    axis_index = 0 if horizontal else 1
+    color = "#8F2A68"
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        baseline = _render(app, asset, [])
+        axes = _element(baseline, "axes_0")
+        interval = _element(baseline, "layer.1.errorbar")
+        scale = next(field for field in axes["editable"] if field["prop"] == axis + "scale")
+        assert "log" in scale["options"]
+        requested = [0.18, 0.21, 0.67, 0.60]
+        changes = [
+            {"gid": axes["gid"], "identity": axes["identity"], "prop": prop, "value": value}
+            for prop, value in {
+                axis + "scale": "log",
+                axis + "lim": [1, 100],
+                "invert_" + axis: True,
+                "position": requested,
+            }.items()
+        ]
+        changes.append(
+            {
+                "gid": interval["gid"],
+                "identity": interval["identity"],
+                "prop": "color",
+                "value": color,
+            }
+        )
+        projected = _render(app, asset, changes)
+        assert not projected["warnings"]
+        measured = _element(projected, interval["gid"])
+        assert measured["identity"] == interval["identity"]
+        left, bottom, width, height = requested
+        native = [(2, 40), (5, 70), (20, 95)]
+        fractions = [
+            tuple(
+                left + width * (1 - math.log10(value) / 2)
+                if horizontal
+                else 1 - bottom - height * (1 - math.log10(value) / 2)
+                for value in pair
+            )
+            for pair in native
+        ]
+        shape = measured["geometry"]["paths"]
+        assert len(shape) == len(native)
+        drawn = [
+            node
+            for node in ElementTree.fromstring(projected["svg"]).iter(
+                "{http://www.w3.org/2000/svg}line"
+            )
+            if color in node.get("style", "").upper()
+        ]
+        assert len(drawn) == len(native)
+        for path, segment, expected in zip(shape, drawn, fractions, strict=True):
+            assert [point[axis_index] for point in path["points"]] == pytest.approx(expected)
+            positions = [float(segment.get(axis + str(end))) for end in (1, 2)]
+            assert positions == pytest.approx(
+                [value * R_FRAME_PT[axis_index] for value in expected], abs=0.012
+            )
+        assert _render(app, asset, [])["svg"] == baseline["svg"]
+        assert _render(app, asset, changes)["svg"] == projected["svg"]
+
+        if horizontal:
+            return
+        script_changes = [change for change in changes if change["prop"] != "position"]
+        authored = _render(app, asset, script_changes)
+        _write_native_figure_style(
+            app, script, "/api/layouts/Intervals", asset, authored, script_changes
+        )
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        assert _render(app, asset, [])["svg"] == authored["svg"]
