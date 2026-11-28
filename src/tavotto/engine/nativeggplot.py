@@ -33,6 +33,7 @@ from .manifest_fields import (
     marker_field,
     opacity_field,
     point_size_field,
+    visibility_field,
 )
 
 _RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "native"
@@ -394,6 +395,8 @@ class GgplotTarget:
                 fields.extend(errorbar_cap_fields(values["capsize"], values["cap_thickness"]))
             if "alpha" in values:
                 fields.append(opacity_field(values["alpha"]))
+            if "visible" in values:
+                fields.append(visibility_field(values["visible"]))
             return fields
 
         fields = stroke(series["current"])
@@ -532,10 +535,16 @@ class GgplotTarget:
         from .colorscale import CMAPS, color_scale_fields
 
         original = {
+            **(scale.get("preview_original") or {"discrete": False}),
             "name": "custom",
             "custom": True,
-            "discrete": False,
             "stops": scale["stops"],
+        }
+        current = {
+            **original,
+            **(scale.get("preview") or {}),
+            "name": "custom",
+            "stops": scale["current_stops"],
         }
         choice = scale["cmap"]
         cmap = {
@@ -547,13 +556,12 @@ class GgplotTarget:
             "strict_options": True,
         }
         if choice is None:
-            cmap["cmap_current"] = {**original, "stops": scale["current_stops"]}
+            cmap["cmap_current"] = current
         else:
             cmap["cmap_current"] = {
+                **current,
                 "name": choice,
                 "custom": False,
-                "discrete": False,
-                "stops": scale["current_stops"],
             }
             cmap["cmap_original"] = original
             cmap["value_original"] = original["name"]

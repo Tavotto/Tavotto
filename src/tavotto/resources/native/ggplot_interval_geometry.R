@@ -25,10 +25,18 @@ ggplot_cap_span <- function(line, caps, row = 1L) {
   positions[caps$points[2L, row]] - positions[caps$points[1L, row]]
 }
 
-ggplot_edit_errorbar_caps <- function(line, caps, length_pt, width_pt) {
+ggplot_errorbar_visible <- function(line, rows) {
+  authored <- line$tavotto_errorbar_visible
+  if (is.null(authored)) return(TRUE)
+  selected <- unique(authored[rows])
+  if (length(selected) == 1L) selected
+}
+
+ggplot_edit_errorbar_caps <- function(line, caps, length_pt, width_pt, visibility = NULL) {
   points <- caps$points
   count <- ncol(points)
   authored <- line$tavotto_cap_style
+  shown <- line$tavotto_errorbar_visible
   base <- if (is.null(line$tavotto_cap_base)) line else line$tavotto_cap_base
   line <- base
   length_pt <- rep_len(if (is.null(length_pt)) NA_real_ else length_pt, count)
@@ -76,6 +84,23 @@ ggplot_edit_errorbar_caps <- function(line, caps, length_pt, width_pt) {
   }
   line$tavotto_cap_base <- base
   line$tavotto_cap_style <- list(length = length_pt, width = width_pt)
+  if (!is.null(shown) || !is.null(visibility)) {
+    shown <- shown %||% rep(TRUE, count)
+    if (!is.null(visibility)) {
+      visibility <- rep_len(as.logical(visibility), count)
+      selected <- which(!is.na(visibility))
+      shown[selected] <- visibility[selected]
+    }
+    line$tavotto_errorbar_visible <- shown
+    if (any(!shown)) {
+      rows <- line$tavotto_cap_rows %||% rep(seq_len(count), each = 8L)
+      strokes <- unique(line$id)
+      masked <- !shown[rows[match(strokes, line$id)]]
+      colour <- rep_len(line$gp$col, length(strokes))
+      colour[masked] <- scales::alpha(colour[masked], 0)
+      line$gp$col <- colour
+    }
+  }
   line
 }
 
@@ -103,7 +128,7 @@ ggplot_edit_errorbar_group_styles <- function(line, caps, values) {
     }
     line$tavotto_cap_base <- base
   }
-  ggplot_edit_errorbar_caps(line, caps, values$capsize, values$cap_thickness)
+  ggplot_edit_errorbar_caps(line, caps, values$capsize, values$cap_thickness, values$visible)
 }
 
 ggplot_apply_errorbar_caps <- function(line, rows, layout, panel_id, values) {

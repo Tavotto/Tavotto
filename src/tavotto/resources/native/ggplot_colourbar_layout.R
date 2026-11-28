@@ -23,21 +23,40 @@ ggplot_stock_colourbar_kind <- function(guide) {
   if (kind %in% c("GuideColourbar", "GuideColoursteps")) kind
 }
 
+ggplot_binned_colourbar_key_values <- function(params, scale) {
+  transform <- scale$get_transformation()
+  if (!transform$name %in% c("identity", "log-10") ||
+      !is.numeric(params$key$.value) || !length(params$key$.value)) return(NULL)
+  parsed <- attr(params$key, "parsed", exact = TRUE)
+  edges <- sort(unique(c(parsed$limits %||% scale$get_limits(),
+                         parsed$breaks %||% scale$get_breaks())))
+  decorated <- c(params$decor$min, utils::tail(params$decor$max, 1L))
+  if (!is.numeric(decorated) || length(edges) != length(decorated) ||
+      any(!is.finite(edges)) || any(!is.finite(decorated)) || anyDuplicated(decorated)) return(NULL)
+  # Unequal, equal-width and reversed guides all place ticks on actual bin
+  # boundaries. Match the trained edges before converting back to data units.
+  indices <- match(params$key$.value, decorated)
+  if (anyNA(indices)) return(NULL)
+  transform$inverse(edges[indices])
+}
+
 ggplot_binned_colourbar_edges <- function(params, scale) {
   if (!inherits(scale, "ScaleBinned")) return(NULL)
   decor <- params$decor
   centres <- (decor$min + decor$max) / 2
-  if (length(centres) < 2L || any(!is.finite(centres)) || anyDuplicated(centres) ||
+  if (!length(centres) || any(!is.finite(centres)) || anyDuplicated(centres) ||
       !is.character(decor$colour) || anyNA(decor$colour)) return(NULL)
   positions <- order(centres)
-  edge <- c(1L, length(centres))
   values <- scale$get_transformation()$inverse(sort(scale$get_limits()))
   if (length(values) != 2L || any(!is.finite(values)) || values[[1L]] == values[[2L]]) return(NULL)
   # The guide's reversed coordinates and the scale's transformed direction
   # are independent. Find the actual native colour at each displayed end.
-  values <- values[if (positions[[1L]] == 1L) c(1L, 2L) else c(2L, 1L)]
+  forward <- decor$min[[1L]] < decor$max[[1L]]
+  values <- values[if (forward) c(1L, 2L) else c(2L, 1L)]
   colours <- decor$colour[positions]
-  endpoints <- stats::setNames(edge[order(values)], c("min", "max"))
+  # The two extensions of a single band share a colour but occupy opposite ends.
+  tip_colours <- if (length(colours) == 1L) rep(colours, 2L) else colours
+  endpoints <- stats::setNames(c(1L, length(tip_colours))[order(values)], c("min", "max"))
   left <- pmin(decor$min, decor$max)[positions]
   right <- pmax(decor$min, decor$max)[positions]
   edges <- c(left, utils::tail(right, 1L))
@@ -52,20 +71,20 @@ ggplot_binned_colourbar_edges <- function(params, scale) {
       boundaries = as.list(if (reversed) 1 - rev(edges) else edges)
     )
   }
-  list(colours = colours, endpoints = endpoints, preview = preview)
+  list(colours = tip_colours, endpoints = endpoints, preview = preview)
 }
 
-ggplot_extend_colourbar <- function(table, params, extend, endpoints) {
+ggplot_extend_colourbar <- function(table, direction, extend, endpoints, colours) {
   slot <- which(table$layout$name == "bar")
   if (length(slot) != 1L || is.null(endpoints)) stop("The native R colourbar has no drawable endpoints.")
-  horizontal <- identical(params$direction, "horizontal")
+  horizontal <- identical(direction, "horizontal")
   for (side in intersect(c("min", "max"), if (extend == "both") c("min", "max") else extend)) {
     # Re-read the bar cell after inserting either end. The gtable grows around
     # the native strip, whose length and data-facing tick positions stay intact.
     bar <- table$layout[slot, ]
     endpoint <- endpoints[[side]]
     tip <- as.integer(endpoint != 1L)
-    paint <- grid::gpar(fill = params$decor$colour[[endpoint]], col = NA)
+    paint <- grid::gpar(fill = colours[[endpoint]], col = NA)
     name <- paste0(ggplot_colourbar_tip_prefix, side)
     if (horizontal) {
       index <- if (tip == 0L) bar$l else bar$r + 1L
@@ -144,14 +163,14 @@ ggplot_capture_colourbar <- function(guide, key, scale, extend, outline) {
     }
     endpoints <- if (is.null(steps)) {
       ggplot_colourbar_endpoints(params, scale$get_transformation()$inverse)
-    } else {
-      params$decor$colour <- steps$colours
-      steps$endpoints
-    }
+    } else steps$endpoints
     frame <- which(table$layout$name == "frame")
     original <- if (length(frame) == 1L) ggplot_colourbar_frame(table$grobs[[frame]])
     tips <- !is.null(extend) && extend != "neither"
-    if (tips) table <- ggplot_extend_colourbar(table, params, extend, endpoints)
+    if (tips) {
+      colours <- steps$colours %||% params$decor$colour
+      table <- ggplot_extend_colourbar(table, params$direction, extend, endpoints, colours)
+    }
     if (!is.null(original) && (length(outline) || (tips && original$outline_visible))) {
       table <- ggplot_draw_colourbar_frame(table, frame, original, outline, params$direction == "horizontal")
     }

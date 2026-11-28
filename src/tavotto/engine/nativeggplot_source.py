@@ -523,6 +523,10 @@ def _native_layer_geometry(source: dict) -> dict | None:
             if not isinstance(value, str) or (value != "none" and _RGB.fullmatch(value) is None):
                 return None
             continue
+        if kind == "caps" and prop == "visible":
+            if type(value) is not bool:
+                return None
+            continue
         if kind == "caps" and "category" in recipe and prop == "color":
             if not isinstance(value, str) or _RGB.fullmatch(value) is None:
                 return None
@@ -787,6 +791,9 @@ def _native_colour_mapping_writes(
             continue
         aesthetics = tuple(source["aesthetics"])
         limits, palette = source["limits"], source["palette"]
+        scale_class = source.get("scale_class", "ScaleContinuous")
+        if scale_class not in ("ScaleContinuous", "ScaleBinned"):
+            continue
         order = source.get("guide_order")
         if order is not None and (
             not isinstance(order, list)
@@ -804,6 +811,18 @@ def _native_colour_mapping_writes(
             or not all(type(value) in (int, float) and math.isfinite(value) for value in limits)
             or limits[0] >= limits[1]
         ):
+            continue
+        bin_breaks = source.get("bin_breaks")
+        if scale_class == "ScaleBinned" and limits is not None:
+            if (
+                not isinstance(bin_breaks, list)
+                or not all(
+                    type(value) in (int, float) and math.isfinite(value) for value in bin_breaks
+                )
+                or sorted(set(bin_breaks)) != bin_breaks
+            ):
+                continue
+        elif bin_breaks is not None:
             continue
         if palette is not None and palette not in CMAPS:
             continue
@@ -835,23 +854,28 @@ def _r_colour_mapping_block(name: str, scales: dict[tuple[str, ...], dict]) -> s
             rgb = catalog[palette]
             chunks = [json.dumps(rgb[start : start + 72]) for start in range(0, len(rgb), 72)]
             packed = "paste0(\n    " + ",\n    ".join(chunks) + "\n  )"
-        edits.append(f"  plot <- adjust_scale(plot, {channels}, {bounds}, {packed})")
+        scale_class = _r_literal(plan.get("scale_class", "ScaleContinuous"))
+        bin_breaks = plan.get("bin_breaks")
+        bin_edges = "NULL" if bin_breaks is None else "c(" + ", ".join(map(str, bin_breaks)) + ")"
+        edits.append(
+            f"  plot <- adjust_scale(plot, {channels}, {bounds}, {packed}, {scale_class}, {bin_edges})"
+        )
     return "\n".join(
         [
             f"base::assign({name}, (function(plot) {{",
             *(f"  {line}" if line else "" for line in implementation.splitlines()),
-            "  adjust_scale <- function(plot, aesthetics, limits, packed) {",
+            "  adjust_scale <- function(plot, aesthetics, limits, packed, scale_class, bin_breaks) {",
             "    channel <- aesthetics[[1L]]",
             "    scale <- plot$scales$get_scales(channel)",
             "    if (is.null(scale)) {",
             '      scale <- if (channel == "colour") ggplot2::scale_colour_continuous() else',
             "        ggplot2::scale_fill_continuous()",
             "    }",
-            '    if (!identical(class(scale)[[1L]], "ScaleContinuous") ||',
+            "    if (!identical(class(scale)[[1L]], scale_class) ||",
             "        !setequal(scale$aesthetics, aesthetics)) {",
             '      stop("Tavotto colour scale changed.")',
             "    }",
-            "    scale <- ggplot_set_colour_mapping(scale$clone(), limits, packed)",
+            "    scale <- ggplot_set_colour_mapping(scale$clone(), limits, packed, bin_breaks)",
             "    suppressMessages(plot + scale)",
             "  }",
             *edits,

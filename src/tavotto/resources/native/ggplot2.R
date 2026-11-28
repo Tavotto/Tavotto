@@ -9,7 +9,7 @@ close_ggplot_device <- function(device, previous) {
   invisible(NULL)
 }
 
-with_svg_frame <- function(frame_pt, draw) {
+with_svg_frame <- function(frame_pt, draw, capture_svg = TRUE) {
   if (!is.numeric(frame_pt) || length(frame_pt) != 2L ||
       any(!is.finite(frame_pt)) || any(frame_pt <= 0)) {
     stop("The SVG frame needs two positive dimensions in points.")
@@ -21,7 +21,9 @@ with_svg_frame <- function(frame_pt, draw) {
   on.exit(close_ggplot_device(device, previous))
   value <- draw(capture)
   close_ggplot_device(device, previous)
-  list(value = value, svg = as.character(capture()))
+  # A layout pass can allocate a metrics device without painting a page.
+  # Reading an unpainted svglite string can access an uninitialised device.
+  list(value = value, svg = if (capture_svg) as.character(capture()))
 }
 
 ggplot_title_fields <- rbind(
@@ -166,8 +168,7 @@ ggplot_legend_entries <- function(table, slots, guide, prefix, title) {
 }
 
 ggplot_colourbar_titles <- function(built) {
-  # Colour steps can draw the same cells. Confirm the built guide class and
-  # join to the rendered guide only by a unique title.
+  # Confirm the built guide class and join to the rendered guide by a unique title.
   guides <- built$plot$guides
   if (!length(guides$guides) || !identical(names(guides$guides), names(guides$params))) {
     return(character())
@@ -177,7 +178,7 @@ ggplot_colourbar_titles <- function(built) {
     if (is.character(title) && length(title) == 1L && !is.na(title)) title else ""
   }, character(1L))
   colourbars <- vapply(guides$guides, function(guide) {
-    identical(class(guide)[[1L]], "GuideColourbar")
+    !is.null(ggplot_stock_colourbar_kind(guide))
   }, logical(1L))
   titles[colourbars & nzchar(titles) & !duplicated(titles) & !duplicated(titles, fromLast = TRUE)]
 }
@@ -204,6 +205,9 @@ ggplot_numeric_key <- function(key, target, values = key$.value) {
 }
 
 ggplot_colourbar_key_values <- function(params, scale) {
+  if (identical(class(scale)[[1L]], "ScaleBinned")) {
+    return(ggplot_binned_colourbar_key_values(params, scale))
+  }
   # GuideColourbar stores tick positions in bar coordinates after training.
   # Recover scale values from the same endpoints. The caller also checks the
   # result against every actually drawn label before exposing the editor.
@@ -1333,9 +1337,11 @@ ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, ma
       rgb <- if (!is.null(rgba)) unique(scales::alpha(colours, 1))
       opacity <- if (!"alpha" %in% mapping && !is.null(rgba)) unique(rgba[4L, ])
       context <- rlang::hash(list(rows, draw$facet, groups$keys[[key]], selected))
+      shown <- ggplot_errorbar_visible(final, selected)
       gid <- paste0("layer.", index, suffix, ".errorbar.group.", key)
       result[[gid]] <- list(slot = draw$slot, child = line$name, index = index, interval = TRUE,
                             facet = draw$facet, caps = caps, cap_rows = selected, width = width,
+                            visibility_editable = !is.null(shown), visible = shown,
                             stroke_width_editable = !any(c("linewidth", "size") %in% mapping),
                             color = if (length(rgb) == 1L) rgb,
                             alpha = if (length(opacity) == 1L) opacity,
@@ -1353,7 +1359,8 @@ ggplot_mapped_errorbar_targets <- function(built, panels, draws, maps, index, ma
 
 ggplot_errorbar_group_props <- function(target) {
   c("capsize", "cap_thickness", if (isTRUE(target$stroke_width_editable)) "linewidth",
-    if (!is.null(target$alpha)) "alpha", if (!is.null(target$color)) "color")
+    if (!is.null(target$alpha)) "alpha", if (!is.null(target$color)) "color",
+    if (isTRUE(target$visibility_editable)) "visible")
 }
 
 ggplot_errorbar_group_edits <- function(table, targets, edits) {
@@ -1452,15 +1459,18 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       stroke_categories <- if (!is.null(groups)) ggplot_curve_stroke_categories(
         line, draw$rows, groups$membership[[as.character(draw$panel_id)]], built$layout, draw$panel_id
       )
+      caps <- if (interval) ggplot_errorbar_caps(line, draw$rows$flipped_aes)
+      shown <- if (!is.null(caps)) ggplot_errorbar_visible(final, seq_len(ncol(caps$points)))
       target <- list(
         slot = draw$slot, child = line$name, index = index, context = context, interval = interval,
+        visibility_editable = !is.null(shown), visible = shown,
         stroke_categories = stroke_categories,
         stroke_alpha = grDevices::col2rgb(line$gp$col, alpha = TRUE)[4L, ],
         stroke_rgb = if (!is.null(groups)) ggplot_line_rgb(line$gp$col),
         curve_style = final$tavotto_curve_style,
         curve_shared_style = final$tavotto_curve_shared %||% final$tavotto_curve_style,
         facet = draw$facet, panel = draw$panel_id,
-        caps = if (interval) ggplot_errorbar_caps(line, draw$rows$flipped_aes),
+        caps = caps,
         cap_width = if (!is.null(final$tavotto_cap_style)) {
           stored <- unique(final$tavotto_cap_style$width)
           if (is_positive_ggplot_number(stored)) stored
@@ -1673,7 +1683,7 @@ ggplot_errorbar_source_plan <- function(state, target, patch) {
   aesthetics <- patch[intersect("alpha", names(patch))]
   if (!is.null(style$lwd)) aesthetics$linewidth <- style$lwd / ggplot2::.pt
   if (!is.null(style$col)) aesthetics$colour <- style$col
-  caps <- patch[intersect(names(patch), c("capsize", "cap_thickness"))]
+  caps <- patch[intersect(names(patch), c("capsize", "cap_thickness", "visible"))]
   geometry <- if (length(caps)) list(kind = "caps", facet = target$facet, values = caps)
   ggplot_fixed_layer_source(state, target, patch, aesthetics, geometry)
 }
@@ -1714,6 +1724,7 @@ ggplot_edit_line_part <- function(table, target, group, patch, change) {
   panel <- table$grobs[[target$slot]]
   line <- panel$children[[target$child]]
   authored <- line$tavotto_cap_style
+  shown <- patch$visible %||% line$tavotto_errorbar_visible
   line <- line$tavotto_cap_base %||% line
   if (is.null(group)) {
     line$gp[names(change)] <- change
@@ -1722,16 +1733,17 @@ ggplot_edit_line_part <- function(table, target, group, patch, change) {
     if (!length(slots)) stop("The native R curve group changed.")
     line <- ggplot_curve_style_strokes(line, slots, patch, authored = TRUE, local = !is.null(group$shared))
   }
-  opacity <- if (identical(patch$visible, FALSE)) 0 else patch$alpha
+  opacity <- if (!target$interval && identical(patch$visible, FALSE)) 0 else patch$alpha
   if (!is.null(opacity) && is.null(group)) {
     line$gp$col <- scales::alpha(line$gp$col, opacity)
   }
-  if (!is.null(authored) || !is.null(patch$capsize) || !is.null(patch$cap_thickness)) {
+  if (!is.null(authored) || !is.null(patch$capsize) || !is.null(patch$cap_thickness) ||
+      (target$interval && !is.null(shown))) {
     caps <- ggplot_errorbar_caps(line, target$caps$axis == "y")
     if (is.null(caps)) stop("The native R error bar caps changed.")
     length <- patch$capsize %||% authored$length
     width <- patch$cap_thickness %||% authored$width
-    line <- ggplot_edit_errorbar_caps(line, caps, length, width)
+    line <- ggplot_edit_errorbar_caps(line, caps, length, width, shown)
   }
   panel$children[[target$child]] <- line
   table$grobs[[target$slot]] <- panel
@@ -1824,7 +1836,7 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
     colour_scales <- list()
     if (all(lengths(captured_layers$grobs) > 0L)) {
       colour_scales <- ggplot_colour_scale_targets(
-        built, table, text_targets, colourbar_titles, colour_capture$maps
+        built, table, text_targets, colour_capture$maps
       )
       bounds <- measure_ggplot_colour_scales(table, colour_scales, frame_pt)
       colour_scales <- colour_scales[names(bounds)]
@@ -2238,7 +2250,7 @@ ggplot_table_for <- function(state, edits) {
         grid_edits, theme_edits, aspect, side_edits, facet_changes, point_edits, member_edits,
         titles, capture_order = length(inspect_slots) > 0L
       )
-    })$value
+    }, capture_svg = FALSE)$value
     table <- guides$table
     layout <- guides$layout
     stops <- guides$stops
@@ -2559,7 +2571,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
            lines = if (reflow || line_edits) {
              measure_ggplot_lines(scene$table, scene$line_targets, state$frame_pt)
            })
-    })$value
+    }, capture_svg = FALSE)$value
     if (length(measured$text) != length(geometry_gids)) {
       stop("The edited native R text could not be measured.")
     }
@@ -2769,6 +2781,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       original <- if (can_edit_width) list(linewidth = target$width) else list()
       if (!is.null(target$color)) original <- c(list(color = target$color), original)
       if (!is.null(target$alpha)) original$alpha <- target$alpha / 255
+      if (isTRUE(target$visibility_editable)) original$visible <- target$visible
       current <- original
       if (!is.null(target$caps)) {
         original$capsize <- state$line_geometry[[gid]]$capsize

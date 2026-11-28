@@ -118,6 +118,7 @@ from manifest_fields import (
     marker_field as _marker_field,
     opacity_field,
     point_size_field,
+    visibility_field,
 )
 from overrides import (
     _ARROWSTYLES,
@@ -3183,7 +3184,7 @@ def _errorbar_fields(grp) -> list[dict]:
             cap0.get_markeredgewidth() if cap0 is not None else 1.0,
         ),
         opacity_field(1.0 if probe.get_alpha() is None else round(float(probe.get_alpha()), 2)),
-        {"prop": "visible", "type": "bool", "value": bool(probe.get_visible())},
+        visibility_field(bool(probe.get_visible())),
     ]
 
 

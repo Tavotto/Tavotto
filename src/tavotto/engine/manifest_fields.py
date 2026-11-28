@@ -65,6 +65,10 @@ def collection_stroke_fields(color: str | None, width: float | None) -> list[dic
     return fields
 
 
+def visibility_field(value: bool) -> dict:
+    return {"prop": "visible", "type": "bool", "value": value}
+
+
 def opacity_field(value: float) -> dict:
     return {"prop": "alpha", "type": "number", "value": value, "min": 0, "max": 1, "step": 0.05}
 

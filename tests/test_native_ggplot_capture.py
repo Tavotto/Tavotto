@@ -2111,7 +2111,7 @@ bar_ticks <- function(plot) {
 }
 stepped <- suppressWarnings(bars + ggplot2::scale_colour_steps(name = "Signal") +
   ggplot2::guides(colour = ggplot2::guide_coloursteps(position = "bottom")))
-stopifnot(identical(bar_ticks(stepped), bar_ids[[2L]]))
+stopifnot(setequal(bar_ticks(stepped), bar_ids))
 duplicate <- bars +
   ggplot2::guides(colour = ggplot2::guide_colourbar(position = "bottom", title = "Shared"),
                  fill = ggplot2::guide_colourbar(position = "right", title = "Shared"))
@@ -2286,7 +2286,7 @@ before <- probe(state$table)
 after <- adapter$with_svg_frame(frame, function(capture) {
   grid::grid.newpage()
   probe(adapter$ggplot_table_for(state, edits)$table)
-})$value
+}, capture_svg = FALSE)$value
 view <- state$built$layout$panel_params[[1L]]$x
 stopifnot(isTRUE(all.equal(after$grid_x, view$rescale(seq(0, 6, by = 1.5)))),
           length(before$grid_x) == 4L,
@@ -2389,7 +2389,7 @@ point_edit <- list(size = 64, marker = "s", alpha = .5)
 mixed <- c(edits, stats::setNames(list(point_edit), point_gid))
 scene <- adapter$with_svg_frame(state$frame_pt, function(capture) {
   adapter$ggplot_table_for(state, mixed)
-})$value
+}, capture_svg = FALSE)$value
 target <- state$point_targets[[point_gid]]
 baseline_points <- adapter$ggplot_point_grob(state$table$grobs[[target$slot]], target)
 actual_points <- adapter$ggplot_point_grob(scene$table$grobs[[target$slot]], target)
@@ -2488,7 +2488,7 @@ stopifnot(length(separate$built$plot$guides$params) == 1L,
 
 scene_for <- function(state, overrides) adapter$with_svg_frame(state$frame_pt, function(capture) {
   adapter$ggplot_table_for(state, overrides)
-})$value
+}, capture_svg = FALSE)$value
 guide_for <- function(state, table, gid) {
   slots <- state$colour_scales[[gid]]$slots
   table$grobs[[slots[[1L]]]]$grobs[[slots[[2L]]]]
@@ -2797,7 +2797,7 @@ dodged_grob <- function(patches) adapter$with_svg_frame(frame, function(capture)
   scene <- adapter$ggplot_table_for(dodged_state, patches)
   target <- scene$bar_targets[[first]]
   adapter$ggplot_bar_rect(scene$table$grobs[[target$slot]], target)
-})$value
+}, capture_svg = FALSE)$value
 xy <- dodged_grob(list())
 zoomin <- list(axes_0 = list(xlim = c(.5, 7.5), xscale = "log", invert_x = TRUE))
 zoomed_baseline <- dodged_grob(zoomin)
@@ -2826,7 +2826,7 @@ h_dodge_grob <- function(patches) adapter$with_svg_frame(frame, function(capture
   grid::grid.newpage()
   scene <- adapter$ggplot_table_for(h_dodge, patches)
   adapter$ggplot_bar_rect(scene$table$grobs[[h_dodge_target$slot]], scene$bar_targets[[first]])
-})$value
+}, capture_svg = FALSE)$value
 h_before <- h_dodge_grob(h_zoom)
 h_after <- h_dodge_grob(h_zoom_thick)
 stopifnot(isTRUE(all.equal(as.numeric(h_after$y - h_after$height), left)),
@@ -2871,7 +2871,8 @@ paths <- resized$geometry$paths
 physical_span <- function(path, axis) {
   abs(diff(vapply(path$points, `[[`, numeric(1L), axis))) * frame[[axis]]
 }
-stopifnot(identical(resized$errorbar_series$current, endpoint_style),
+stopifnot(identical(resized$errorbar_series$current[names(endpoint_style)], endpoint_style),
+          isTRUE(resized$errorbar_series$current$visible),
           identical(paths[c(2L, 5L)], original$geometry$paths[c(2L, 5L)]),
           all(abs(vapply(paths[c(1L, 3L, 4L, 6L)], physical_span, numeric(1L), 1L) - 9) < 1e-10))
 capped_rows <- strsplit(adapter$render_ggplot(state, capped), "\n", fixed = TRUE)[[1L]]
@@ -2933,7 +2934,8 @@ mapped_edited <- mapped_scene$table$grobs[[mapped_target$slot]]$children[[mapped
 mapped_element <- by_gid(adapter$ggplot_manifest(mapped_state, "mapped", mapped_size), gid)
 stopifnot(length(unique(mapped_colour)) == 2L,
           identical(mapped_edited$gp$col, rep(mapped_colour, each = 3L)),
-          identical(mapped_element$errorbar_series$current, mapped_size[[gid]]),
+          identical(mapped_element$errorbar_series$current[names(mapped_size[[gid]])], mapped_size[[gid]]),
+          isTRUE(mapped_element$errorbar_series$current$visible),
           identical(adapter$render_ggplot(mapped_state), mapped_capture$svg),
           inherits(try(adapter$render_ggplot(mapped_state, patch), silent = TRUE), "try-error"))
 for (bad in list(list(alpha = 1.01), list(linewidth = 5.01), list(capsize = -2),
@@ -3479,7 +3481,7 @@ guide_positions <- function(patches) adapter$with_svg_frame(frame, function(capt
   axis <- table$grobs[[tick$slots[[1L]]]]$children[["axis"]]
   text <- axis$grobs[[tick$slots[[3L]]]]$children[[1L]]
   list(grid = unique(as.numeric(major$x)), ticks = as.numeric(text$x), labels = unname(text$label))
-})$value
+}, capture_svg = FALSE)$value
 positions <- guide_positions(reversed)
 expected <- 1 - log10(c(250, 500, 750, 1000)) / 3
 stopifnot(isTRUE(all.equal(positions$grid, expected)),
@@ -3547,7 +3549,7 @@ device_grobs <- function(state, edits, axis) {
   adapter$with_svg_frame(frame, function(capture) {
     grid::grid.newpage()
     major_grid(grill_for(adapter$ggplot_table_for(state, edits)$table), axis)
-  })$value
+  }, capture_svg = FALSE)$value
 }
 x_grid <- device_grobs(state, grid_patch, "x")[[1L]]
 stopifnot(isTRUE(all.equal(unique(as.numeric(x_grid$x)), expected)),
@@ -3561,7 +3563,7 @@ grid_y_before <- grill_for(state$table)
 grid_y_after <- adapter$with_svg_frame(frame, function(capture) {
   grid::grid.newpage()
   grill_for(adapter$ggplot_table_for(state, grid_y_off)$table)
-})$value
+}, capture_svg = FALSE)$value
 minor_y <- function(grill) {
   groove <- grill$children[[grep("^panel.grid.minor.y", names(grill$children))]]
   groove[c("x", "y", "gp")]
@@ -3652,7 +3654,7 @@ patch <- list(axes_0 = list(spine_top = TRUE, spine_left = FALSE, spine_color = 
 scene <- adapter$with_svg_frame(frame, function(capture) {
   grid::grid.newpage()
   adapter$ggplot_table_for(state$state, patch)$table
-})$value
+}, capture_svg = FALSE)$value
 drawn <- scene$grobs[[target$slot]]
 top <- drawn$children[[grep("^panel.border", drawn$childrenOrder)]]$children[["tavotto.frame.top"]]
 bottom <- scene$grobs[[which(scene$layout$name == "axis-b")]]$children[[1L]]
@@ -3859,7 +3861,7 @@ inspect <- function(edits) adapter$with_svg_frame(frame, function(device) {
   grid::grid.newpage()
   table <- adapter$ggplot_table_for(state, edits)$table
   lapply(c(beta, alpha), function(gid) grob(table, gid))
-})$value
+}, capture_svg = FALSE)$value
 changed <- inspect(patch)
 stopifnot(identical(changed[[1L]], points[[1L]]),
           identical(changed[[2L]][c("x", "y")], points[[2L]][c("x", "y")]),
@@ -3923,7 +3925,7 @@ positions <- function(state, patch) adapter$with_svg_frame(frame, function(captu
   coords <- lapply(strokes, function(stroke) unique(as.numeric(stroke$x)))
   labels <- axis$grobs[[2L]]$children[[1L]]$label
   list(grid = unique(as.numeric(grid$x)), ticks = unname(coords), labels = labels)
-})$value
+}, capture_svg = FALSE)$value
 
 capture <- adapter$capture_ggplot(base, frame)
 state <- capture$state
@@ -4074,7 +4076,7 @@ centered <- adapter$with_svg_frame(frame, function(capture) {
     c(point(1L) - point(2L), 0.5 * (point(1L) + point(2L)) -
         grid::convertUnit(grid::unit(1, "npc"), "bigpts", valueOnly = TRUE))
   })
-})$value
+}, capture_svg = FALSE)$value
 stopifnot(length(centered) == 2L,
           isTRUE(all.equal(unname(centered[[1L]]), c(-6, 0))),
           isTRUE(all.equal(unname(centered[[2L]]), c(-4, 0))),
@@ -4127,7 +4129,7 @@ axis_parts <- function(state, edits = list()) adapter$with_svg_frame(frame, func
     list(ticks = unname(lapply(marks, function(grob) unique(as.numeric(grob[[along]])))),
          labels = unlist(lapply(labels, function(grob) grob$children[[1L]]$label), use.names = FALSE))
   })
-})$value
+}, capture_svg = FALSE)$value
 
 captured <- adapter$capture_ggplot(base, frame)
 state <- captured$state
@@ -4228,7 +4230,7 @@ rendered <- adapter$with_svg_frame(frame, function(device) {
             isTRUE(all.equal(diff(range(first[[1L]]$y)), 7)), isTRUE(all.equal(diff(range(first[[2L]]$y)), 3)),
             first[[1L]]$pg$lwd > second[[1L]]$pg$lwd, first[[2L]]$pg$lwd != second[[2L]]$pg$lwd)
   scene
-})$value
+}, capture_svg = FALSE)$value
 after <- adapter$render_ggplot(state, changes)
 stopifnot(!identical(capture$svg, after), identical(capture$svg, adapter$render_ggplot(state)))
 hidden <- changes
@@ -4323,7 +4325,7 @@ stopifnot(target$group$label == "Control", length(target$group$rows) == 2L,
           target$span$width > .22, length(target$geometry$paths) == 0L)
 group_rows <- target$group$rows
 render_scene <- function(edits) {
-  adapter$with_svg_frame(frame, function(device) adapter$ggplot_table_for(state, edits))$value
+  adapter$with_svg_frame(frame, function(device) adapter$ggplot_table_for(state, edits), capture_svg = FALSE)$value
 }
 rect <- function(table, gid) {
   host <- state$bar_targets[[gid]]
@@ -4581,7 +4583,7 @@ stopifnot(endsWith(point_local$label, "Late · Control"),
           point_local$point_series$current$alpha == .45,
           single(local_scene, gid)$point_series$current$marker == state$point_targets[[gid]]$values$marker,
           single(local_scene, paste0(peer, ".facet"))$point_series$current$alpha == 1)
-local_table <- adapter$with_svg_frame(frame, function(dev) adapter$ggplot_table_for(state, local_patch)$table)$value
+local_table <- adapter$with_svg_frame(frame, function(dev) adapter$ggplot_table_for(state, local_patch)$table, capture_svg = FALSE)$value
 positions <- function(table, id) {
   target <- state$point_targets[[id]]
   parent <- table$grobs[[target$slot]]
@@ -4729,8 +4731,8 @@ verify <- function(plot, axis, patches = list(), mapped_alpha = FALSE) {
   caps <- changed[[2L]]$geometry$paths[-c(2L, 5L, 8L)]
   lengths <- vapply(caps, function(path) abs(diff(vapply(path$points, `[[`, numeric(1L), axis))) * frame[[axis]], numeric(1L))
   stopifnot(all(abs(lengths - 8) < 1e-10))
-  base_scene <- adapter$with_svg_frame(frame, function(device) adapter$ggplot_table_for(state, patches))$value
-  scene <- adapter$with_svg_frame(frame, function(device) adapter$ggplot_table_for(state, c(patches, style)))$value
+  base_scene <- adapter$with_svg_frame(frame, function(device) adapter$ggplot_table_for(state, patches), capture_svg = FALSE)$value
+  scene <- adapter$with_svg_frame(frame, function(device) adapter$ggplot_table_for(state, c(patches, style)), capture_svg = FALSE)$value
   t0 <- base_scene$line_targets[[keys[[2L]]]]
   t <- scene$line_targets[[keys[[2L]]]]
   initial_line <- base_scene$table$grobs[[t0$slot]]$children[[t0$child]]
@@ -4746,7 +4748,7 @@ verify <- function(plot, axis, patches = list(), mapped_alpha = FALSE) {
   paint[[keys[[3L]]]] <- c(paint[[keys[[3L]]]], list(linewidth = 1.35, color = "#9C3973"))
   colour_scene <- adapter$with_svg_frame(frame, function(device) {
     adapter$ggplot_table_for(state, c(patches, paint))
-  })$value
+  }, capture_svg = FALSE)$value
   selected <- colour_scene$line_targets[[keys[[3L]]]]
   coloured <- colour_scene$table$grobs[[selected$slot]]$children[[selected$child]]
   expected <- scales::alpha(original_strokes, 1)
@@ -4769,7 +4771,7 @@ verify <- function(plot, axis, patches = list(), mapped_alpha = FALSE) {
             identical(get_element(painted, keys[[2L]]), changed[[1L]]))
   paint_scene <- adapter$with_svg_frame(frame, function(device) {
     adapter$ggplot_table_for(state, c(patches, paint))
-  })$value
+  }, capture_svg = FALSE)$value
   physical_target <- paint_scene$line_targets[[keys[[3L]]]]
   physical <- paint_scene$table$grobs[[physical_target$slot]]$children[[physical_target$child]]
   alpha <- grDevices::col2rgb(physical$gp$col, alpha = TRUE)[4L, ]
@@ -4824,8 +4826,8 @@ verify <- function(p, views=list()) {
   stopifnot(identical(before$geometry$paths,after$geometry$paths),
             identical(after$ribbon$current,list(alpha=.4)),
             isTRUE(all.equal(as.numeric(after$ribbon$original$alpha), 1)) && is.null(after$ribbon$original$facecolor))
-  scene0 <- adapter$with_svg_frame(frame,function(dev) adapter$ggplot_table_for(state,views))$value
-  scene1 <- adapter$with_svg_frame(frame,function(dev) adapter$ggplot_table_for(state,c(views,style)))$value
+  scene0 <- adapter$with_svg_frame(frame,function(dev) adapter$ggplot_table_for(state,views), capture_svg = FALSE)$value
+  scene1 <- adapter$with_svg_frame(frame,function(dev) adapter$ggplot_table_for(state,c(views,style)), capture_svg = FALSE)$value
   target <- scene1$ribbon_targets[[keys[[3L]]]]
   grob <- scene1$table$grobs[[target$slot]]$children[[target$child]]
   fills <- Filter(function(g) inherits(g,'polygon'),adapter$ggplot_ribbon_leaves(grob))
@@ -4923,7 +4925,7 @@ top <- names(Filter(function(target) target$position == "top", state$tick_target
 stopifnot(!is.null(state$tick_targets[[bottom]]$scope), is.null(state$tick_targets[[top]]$scope))
 formatted <- adapter$with_svg_frame(frame, function(device) {
   adapter$ggplot_table_for(state, setNames(list(list(format="%.1f")), bottom))
-})$value
+}, capture_svg = FALSE)$value
 original_top <- state$text_targets[[top]]
 updated_top <- formatted$text[[top]]
 stopifnot(identical(original_top$tick_labels, updated_top$tick_labels),
@@ -5151,6 +5153,22 @@ stopifnot(identical(svg_colours(adapter$render_ggplot(state, both)), svg_colours
           identical(svg_colours(adapter$render_ggplot(state, axes)), baseline))
 again <- adapter$capture_ggplot(plot, c(450, 260))$state
 stopifnot(identical(adapter$render_ggplot(again, edits), actual))
+""",
+    )
+
+
+def test_native_measurement_restores_r_device_without_reading_an_empty_svg(tmp_path):
+    _assert_r_probe(
+        tmp_path,
+        r"""
+previous <- grDevices::dev.cur()
+for (index in seq_len(64L)) {
+  measurement <- adapter$with_svg_frame(c(120, 72), function(device) {
+    as.numeric(grid::convertWidth(grid::unit(1, "inches"), "points", valueOnly = TRUE))
+  }, capture_svg = FALSE)
+  stopifnot(is.null(measurement$svg), isTRUE(all.equal(measurement$value, 72.27)),
+            identical(grDevices::dev.cur(), previous))
+}
 """,
     )
 

@@ -72,26 +72,35 @@ ggplot_colour_scale_mappings <- function(built, table, text_targets, titles, map
     params <- built$plot$guides$params[[key]]
     aesthetic <- params$aesthetic
     scale <- ggplot_colourbar_scale(built$plot$scales, aesthetic)
-    if (is.null(scale) || !identical(class(scale)[[1L]], "ScaleContinuous") ||
+    scale_class <- class(scale)[[1L]]
+    binned <- identical(scale_class, "ScaleBinned")
+    if (!scale_class %in% c("ScaleContinuous", "ScaleBinned") ||
         !scale$get_transformation()$name %in% c("identity", "log-10") ||
         !all(scale$aesthetics %in% c("colour", "fill"))) next
     limits <- scale$get_transformation()$inverse(scale$get_limits())
     if (length(limits) != 2L || !all(is.finite(limits)) || !is_positive_ggplot_number(diff(limits))) next
-    # ggplot2 names the guide decorations `colour` even for a fill scale.
-    samples <- params$decor$colour
-    if (!is.character(samples) || length(samples) < 2L || anyNA(samples)) next
-    members <- ggplot_colour_members(built, maps, scale$aesthetics)
-    if (!length(members)) next
     slots <- title$slots[1:2]
     guide <- table$grobs[[slots[[1L]]]]$grobs[[slots[[2L]]]]
     if (sum(guide$layout$name == "bar") != 1L) next
+    meta <- attr(guide, "tavotto_colourbar", exact = TRUE)
+    # Keep all native bin colours, anchored to the same measured boundaries.
+    if (binned && is.null(meta$preview)) next
+    samples <- if (binned) unlist(meta$preview$stops) else params$decor$colour
+    min_stops <- if (binned) 1L else 2L
+    if (!is.character(samples) || length(samples) < min_stops || anyNA(samples)) next
+    members <- ggplot_colour_members(built, maps, scale$aesthetics)
+    if (!length(members)) next
     target_gid <- sub("\\.title$", ".colourbar", gid)
-    stops <- samples[round(seq(1, length(samples), length.out = 9L))]
+    stops <- if (binned) samples else samples[round(seq(1, length(samples), length.out = 9L))]
+    bin_breaks <- if (binned) scale$tavotto_colour_breaks %||% scale$breaks
+    if (binned && (!is.numeric(bin_breaks) || any(!is.finite(bin_breaks)))) bin_breaks <- NULL
     targets[[target_gid]] <- list(
       index = key, title = title$label, aesthetic = aesthetic, scale = scale,
       host = sub("\\.[0-9]+\\.colourbar$", "", target_gid),
       slots = slots, limits = limits, stops = stops, members = members,
-      range_editable = inherits(scale$labels, "waiver"),
+      scale_class = scale_class, binned = binned,
+      bin_breaks = if (!is.null(bin_breaks)) sort(unique(bin_breaks)),
+      range_editable = (!binned || !is.null(bin_breaks)) && inherits(scale$labels, "waiver"),
       context = rlang::hash(list(title$label, aesthetic, limits, stops, members))
     )
   }
@@ -111,7 +120,8 @@ ggplot_colour_scale_mappings <- function(built, table, text_targets, titles, map
     for (index in names(associated)) {
       guide <- guide_set$guides[[index]]
       aesthetic <- associated[[index]]$aesthetic
-      if (!identical(class(guide)[[1L]], "GuideColourbar") ||
+      kind <- if (target$binned) "GuideColoursteps" else "GuideColourbar"
+      if (!identical(class(guide)[[1L]], kind) ||
           !identical(ggplot_colourbar_scale(built$plot$scales, aesthetic), target$scale)) break
       alias <- names(guide_keys)[match(index, guide_keys)]
       descriptors[[index]] <- list(aesthetic = aesthetic,
@@ -124,8 +134,9 @@ ggplot_colour_scale_mappings <- function(built, table, text_targets, titles, map
   result
 }
 
-ggplot_colour_scale_targets <- function(built, table, text_targets, titles, maps) {
-  mappings <- ggplot_colour_scale_mappings(built, table, text_targets, titles, maps)
+ggplot_colour_scale_targets <- function(built, table, text_targets, maps) {
+  mapping_titles <- ggplot_colourbar_titles(built)
+  mappings <- ggplot_colour_scale_mappings(built, table, text_targets, mapping_titles, maps)
   targets <- list()
   guides <- ggplot_legend_guides(table)
   for (prefix in names(guides)) {
@@ -140,11 +151,14 @@ ggplot_colour_scale_targets <- function(built, table, text_targets, titles, maps
     if (!is.character(label) || length(label) != 1L || is.na(label) || !nzchar(label)) {
       label <- "\u8272\u6761"
     }
-    if (is.null(mapping)) {
+    if (is.null(mapping) || isTRUE(mapping$binned)) {
       context <- rlang::hash(list(item$host, params$title, params$aesthetic,
                                  params$key, params$decor, meta$orientation))
-      mapping <- list(index = meta$index, title = label, host = item$host, slots = item$slots,
-                      context = context)
+      if (is.null(mapping)) {
+        mapping <- list(index = meta$index, title = label, host = item$host, slots = item$slots)
+      }
+      # Older saved layouts already used this identity for binned layout edits.
+      mapping$context <- context
     }
     appearance <- list(visible = TRUE)
     title_gid <- paste0(prefix, ".title")
@@ -356,7 +370,7 @@ ggplot_remap_colour_scales <- function(state, edits, guide_params) {
     if (!selection$range_changed && is.null(selection$cmap)) next
     packed <- if (!is.null(selection$cmap)) state$palettes$palettes[[selection$cmap]]
     scale <- ggplot_set_colour_mapping(
-      ggplot_clone(target$scale), if (selection$range_changed) selection$limits, packed
+      ggplot_clone(target$scale), if (selection$range_changed) selection$limits, packed, target$bin_breaks
     )
     for (key in names(target$guides)) {
       guide <- built$plot$guides$guides[[key]]
@@ -372,7 +386,8 @@ ggplot_remap_colour_scales <- function(state, edits, guide_params) {
       }
       if (identical(key, target$index)) {
         colours <- params$decor$colour
-        stops[[gid]] <- colours[round(seq(1, length(colours), length.out = 9L))]
+        stops[[gid]] <- if (target$binned) ggplot_binned_colourbar_edges(params, scale)$preview else
+          colours[round(seq(1, length(colours), length.out = 9L))]
       }
     }
     for (layer in names(target$members)) {
@@ -422,8 +437,9 @@ ggplot_colour_scale_elements <- function(state, edits, measured, stops, anchors)
     }
     if (is.null(bbox)) stop("The native R colour bar could not be measured.")
     source <- target$stops
-    current <- if (is.null(stops[[gid]])) source else stops[[gid]]
-    if (isTRUE(target$reversed)) {
+    preview <- if (isTRUE(target$binned)) stops[[gid]] %||% target$preview else target$preview
+    current <- if (isTRUE(target$binned)) unlist(preview$stops) else stops[[gid]] %||% source
+    if (isTRUE(target$reversed) && !isTRUE(target$binned)) {
       source <- rev(source)
       current <- rev(current)
     }
@@ -434,7 +450,7 @@ ggplot_colour_scale_elements <- function(state, edits, measured, stops, anchors)
            current_stops = as.list(current),
            cmap = selection$cmap, range_editable = target$range_editable,
            orientation = selection$orientation, extend = selection$extend,
-           preview = target$preview, reversed = isTRUE(target$reversed),
+           preview = preview, preview_original = target$preview, reversed = isTRUE(target$reversed),
            layout_edited = as.list(intersect(names(edits[[gid]]), c("orientation", "extend"))),
            layout_original = list(orientation = target$orientation, extend = selection$original_extend),
            appearance = list(original = target$appearance, current = appearance, ticks_gid = target$ticks_gid),
@@ -452,8 +468,9 @@ ggplot_colour_scale_elements <- function(state, edits, measured, stops, anchors)
     if (selection$range_changed || !is.null(selection$cmap)) {
       writes <- if (selection$range_changed) c("vmin", "vmax") else character()
       element$source_colour_mapping <- list(
-        aesthetics = as.list(target$scale$aesthetics),
+        aesthetics = as.list(target$scale$aesthetics), scale_class = target$scale_class,
         limits = if (selection$range_changed) as.list(selection$limits),
+        bin_breaks = if (selection$range_changed && isTRUE(target$binned)) as.list(target$bin_breaks),
         palette = selection$cmap,
         guide_order = if (length(guide_order) > 1L) as.list(guide_order),
         edited = edits[[gid]][intersect(names(edits[[gid]]), c(writes, "cmap"))]

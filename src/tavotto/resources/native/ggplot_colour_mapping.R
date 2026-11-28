@@ -10,13 +10,24 @@ ggplot_palette <- function(packed) {
   }
 }
 
-ggplot_set_colour_mapping <- function(scale, limits, packed) {
+ggplot_set_colour_mapping <- function(scale, limits, packed, bin_breaks = NULL) {
+  binned <- inherits(scale, "ScaleBinned")
   if (!is.null(limits)) {
     scale$limits <- scale$get_transformation()$transform(limits)
-    scale$breaks <- ggplot2::waiver()
+    if (binned) {
+      scale$tavotto_colour_breaks <- bin_breaks
+      in_range <- bin_breaks[bin_breaks >= limits[[1L]] & bin_breaks <= limits[[2L]]]
+      # Keep all surviving cuts in data units. A range inside one bin
+      # still needs its endpoints to draw a single native colour band.
+      has_cut <- any(in_range > limits[[1L]] & in_range < limits[[2L]])
+      scale$breaks <- if (has_cut) in_range else limits
+    } else {
+      scale$breaks <- ggplot2::waiver()
+    }
     # Extrema use endpoint colors, while missing values keep the source color.
     scale$oob <- scales::squish
   }
   if (!is.null(packed)) scale$palette <- ggplot_palette(packed)
+  if (binned) scale$palette.cache <- NULL
   scale
 }

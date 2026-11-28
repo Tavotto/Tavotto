@@ -1,4 +1,7 @@
+import json
+import re
 import subprocess
+from collections import Counter
 from xml.etree import ElementTree
 
 import pymupdf
@@ -6,6 +9,7 @@ import pytest
 
 from support.foundation_app import sidecar_app
 from tavotto.engine import layoutannotate
+from tavotto.engine.colorscale import PALETTE_CATALOG_PATH
 from test_core_v02_release_candidate import (
     MPL_SCRIPT,
     R_FRAME_PT,
@@ -442,7 +446,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = mapped)) + ggplot2::geom_ti
         (guide,) = [item for item in original["manifest"]["elements"] if item["role"] == "colorbar"]
         props = {field["prop"]: field["value"] for field in guide["editable"]}
         assert props["orientation"] == "vertical" and props["extend"] == "neither"
-        assert not set(props) & {"cmap", "vmin", "vmax"}
+        assert (props["cmap"], props["vmin"], props["vmax"]) == ("custom", 2, 8)
         patches = [
             {"gid": guide["gid"], "identity": guide["identity"], "prop": k, "value": v}
             for k, v in {"orientation": "horizontal", "extend": "both"}.items()
@@ -469,3 +473,331 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = mapped)) + ggplot2::geom_ti
         ]
         fields = {field["prop"]: field["value"] for field in current["editable"]}
         assert fields["orientation"] == "horizontal" and fields["extend"] == "both"
+
+
+def test_binned_palette_maps_same_native_bins_on_plot_guide_and_source(tmp_path):
+    project = tmp_path / "Binned palette"
+    project.mkdir()
+    source = project / "Tile.R"
+    rscript = _rscript_with_capture_packages()
+    source.write_text(
+        f"""\
+d <- expand.grid(x = 1:4, y = 1:4)
+d$mapped <- d$x + d$y
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = mapped)) + ggplot2::geom_tile() +
+  ggplot2::scale_fill_stepsn(colours = c("#002D54", "#E85E36", "#FFDFA1"), right = TRUE,
+    breaks = c(3, 5, 7), limits = c(2, 8), name = "Binned dose",
+    guide = ggplot2::guide_coloursteps(reverse = TRUE, even.steps = FALSE))
+svglite::svglite("standalone.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
+print(plot)
+grDevices::dev.off()
+built <- ggplot2::ggplot_build(plot)
+scale <- built$plot$scales$get_scales("fill")
+writeLines(rlang::hash(list(d, built$data[[1]][c("x", "y", "xmin", "xmax", "ymin", "ymax")],
+  scale$get_limits(), scale$get_breaks())), "data.txt")
+""",
+        encoding="utf-8",
+    )
+    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    before_data = (project / "data.txt").read_bytes()
+    route = "/api/layouts/Binned_palette"
+    packed = json.loads(PALETTE_CATALOG_PATH.read_text())["palettes"]["plasma"]
+    size = len(packed) // 6
+    breaks = [0, 1 / 6, 1 / 2, 5 / 6, 1]
+    indices = [int(size * (lower + upper) / 2) for lower, upper in zip(breaks, breaks[1:])]
+    expected = ["#" + packed[6 * i : 6 * (i + 1)].upper() for i in indices]
+
+    def colors(svg):
+        return Counter(
+            re.search(r"fill: (#[0-9A-Fa-f]{6})", style)[1].upper() for style in _tile_paint(svg)
+        )
+
+    def controls(view):
+        guide = next(e for e in view["manifest"]["elements"] if e["role"] == "colorbar")
+        return guide, {f["prop"]: f for f in guide["editable"]}
+
+    with sidecar_app(project, tmp_path / "hot") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        initial = _render(app, asset, [])
+        guide, props = controls(initial)
+        assert props["cmap"]["cmap_current"]["boundaries"] == pytest.approx(breaks)
+        assert (props["vmin"]["value"], props["vmax"]["value"]) == (2, 8)
+        assert len(colors(initial["svg"])) == 4
+        patch = [
+            {"gid": guide["gid"], "identity": guide["identity"], "prop": prop, "value": value}
+            for prop, value in {
+                "cmap": "plasma",
+                "orientation": "horizontal",
+                "extend": "both",
+            }.items()
+        ]
+        hot = _render(app, asset, patch)
+        assert not hot["warnings"]
+        _, changed = controls(hot)
+        assert changed["cmap"]["value"] == "plasma"
+        assert changed["cmap"]["cmap_current"]["boundaries"] == pytest.approx(breaks)
+        assert [pigment.upper() for pigment in changed["cmap"]["cmap_current"]["stops"]] == expected
+        assert [
+            pigment.upper() for pigment in changed["extend"]["cmap_current"]["stops"]
+        ] == expected
+        assert colors(hot["svg"]) == Counter(dict(zip(expected, (3, 7, 5, 1), strict=True)))
+        minimum, maximum = _end_tips(hot["svg"])[-2:]
+        assert expected[0] in minimum["style"].upper() and expected[-1] in maximum["style"].upper()
+        assert _render(app, asset, [])["svg"] == initial["svg"]
+        _write_native_figure_style(app, source, route, asset, hot, patch)
+
+    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    assert (project / "data.txt").read_bytes() == before_data
+    fresh = (project / "standalone.svg").read_text()
+    assert colors(fresh) == colors(hot["svg"])
+    actual_min, actual_max = _end_tips(fresh)[-2:]
+    assert actual_min == minimum and actual_max == maximum
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        assert _render(app, asset, [])["svg"] == hot["svg"]
+
+
+@pytest.mark.parametrize("mapping", ["fixed", "category"])
+def test_native_r_errorbar_visibility_roundtrips(tmp_path, mapping):
+    project = tmp_path / "Intervals"
+    project.mkdir()
+    source = project / "errorbars.R"
+    rscript = _rscript_with_capture_packages()
+    pigment = "#534981"
+    colour = 'colour = "#534981"' if mapping == "fixed" else "ggplot2::aes(colour = arm)"
+    guide = (
+        ""
+        if mapping == "fixed"
+        else ('+ ggplot2::scale_colour_manual(values = c(Control = "#534981", Target = "#534981"))')
+    )
+    original = f"""\
+d <- expand.grid(x = c(1, 2, 3), arm = c("Control", "Target"), trial = c("Early", "Late"))
+d$x <- d$x + .16 * (d$arm == "Target")
+d$height <- d$x + 2 * (d$arm == "Target")
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, height, ymin = height - .3, ymax = height + .7)) +
+  ggplot2::geom_errorbar({colour}, linewidth = .55, width = .12, alpha = .8) +
+  ggplot2::facet_wrap(ggplot2::vars(trial)) {guide}
+svglite::svglite("reference.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
+print(plot)
+grDevices::dev.off()
+writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "data.txt")
+"""
+    source.write_text(original, encoding="utf-8")
+    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    original_data = (project / "data.txt").read_bytes()
+    route = "/api/layouts/Intervals"
+    gid = "layer.1.panel.2.errorbar" + (".group.2" if mapping == "category" else "")
+
+    def target(result):
+        return next(e for e in result["manifest"]["elements"] if e["gid"] == gid)
+
+    def values(result):
+        return {f["prop"]: f["value"] for f in target(result)["editable"]}
+
+    def marks(output, tag):
+        return [
+            node.attrib
+            for node in ElementTree.fromstring(output).iter("{http://www.w3.org/2000/svg}" + tag)
+            if pigment in node.get("style", "").upper()
+        ]
+
+    def edit(app, fig, before, changes):
+        patches = [
+            {"gid": gid, "identity": target(before)["identity"], "prop": prop, "value": value}
+            for prop, value in changes.items()
+        ]
+        hot = _render(app, fig, patches)
+        assert not hot["warnings"]
+        assert _render(app, fig, [])["svg"] == before["svg"]
+        _write_native_figure_style(app, source, route, fig, hot, patches)
+        subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+        assert (project / "data.txt").read_bytes() == original_data
+        reference = (project / "reference.svg").read_text()
+        for tag in ("line", "polyline"):
+            assert marks(hot["svg"], tag) == marks(reference, tag)
+        return hot
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        fig = _run_ggplot(app, source.name, rscript)
+        before = _render(app, fig, [])
+        assert values(before)["visible"] is True
+        assert len(marks(before["svg"], "polyline")) == 36
+        hidden = edit(app, fig, before, {"visible": False, "capsize": 0, "alpha": 0.42})
+        assert values(hidden)["alpha"] == 0.42
+        assert values(hidden)["visible"] is False
+        assert target(hidden)["geometry"]["stroke"] is False
+        assert len(marks(hidden["svg"], "polyline")) == (18 if mapping == "fixed" else 27)
+        assert marks(hidden["svg"], "line") == marks(before["svg"], "line")
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        fig = _run_ggplot(app, source.name, rscript)
+        cold = _render(app, fig, [])
+        assert cold["svg"] == hidden["svg"]
+        assert values(cold)["visible"] is False and values(cold)["capsize"] == 0
+        shown = edit(app, fig, cold, {"visible": True})
+        assert values(shown)["visible"] is True and values(shown)["capsize"] == 0
+        assert target(shown)["geometry"]["stroke"] is True
+        selected = [
+            row for row in marks(shown["svg"], "polyline") if "stroke-opacity: 0.42" in row["style"]
+        ]
+        assert len(selected) == (6 if mapping == "fixed" else 3)
+        assert marks(shown["svg"], "line") == marks(before["svg"], "line")
+
+
+@pytest.mark.parametrize("even", [True, False], ids=["equal-width", "unequal-width"])
+def test_binned_colourbar_tick_format_uses_the_numeric_bin_edges(tmp_path, even):
+    project = tmp_path / "Binned tick format"
+    project.mkdir()
+    rscript = _rscript_with_capture_packages()
+    script = project / "dose.R"
+    script.write_text(
+        f"""\
+d <- expand.grid(x = 1:4, y = 1:4)
+d$dose <- d$x + d$y
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = dose)) + ggplot2::geom_tile() +
+  ggplot2::scale_fill_steps(breaks = c(3, 5, 7), limits = c(2, 8), name = "Dose",
+    guide = ggplot2::guide_coloursteps(reverse = TRUE, even.steps = {str(even).upper()},
+      show.limits = TRUE)) + ggplot2::theme(legend.text = ggplot2::element_text(colour = "#A93411"))
+""",
+        encoding="utf-8",
+    )
+
+    def labels(svg):
+        return [
+            node.text
+            for node in ElementTree.fromstring(svg).iter("{http://www.w3.org/2000/svg}text")
+            if "#A93411" in node.get("style", "")
+        ]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        original = _render(app, asset, [])
+        (bar,) = [e for e in original["manifest"]["elements"] if e["role"] == "colorbar"]
+        ticks = _element(original, bar["gid"] + ".ticks")
+        assert "format" in {field["prop"] for field in ticks["editable"]}
+        assert labels(original["svg"]) == ["2", "3", "5", "7", "8"]
+        palette = {
+            "gid": bar["gid"],
+            "identity": bar["identity"],
+            "prop": "cmap",
+            "value": "plasma",
+        }
+        number_format = {
+            "gid": ticks["gid"],
+            "identity": ticks["identity"],
+            "prop": "format",
+            "value": "%.1f",
+        }
+        changed = _render(app, asset, [palette, number_format])
+        assert changed["warnings"] == []
+        assert labels(changed["svg"]) == ["2.0", "3.0", "5.0", "7.0", "8.0"]
+        assert _tile_paint(changed["svg"]) == _tile_paint(_render(app, asset, [palette])["svg"])
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        _render(app, asset, [palette, number_format])
+        w, h = changed["manifest"]["size_mm"]
+        panel = {
+            **_panel("r", asset, 5, [palette, number_format], native_width=w),
+            "h": h,
+            "nativeH": h,
+        }
+        route = "/api/layouts/Binned_tick_format"
+        doc = {
+            "schema": 3,
+            "project": {"id": "binned-tick-format", "name": "Binned tick format"},
+            "activeCanvasId": "main",
+            "canvases": [
+                {
+                    "id": "main",
+                    "name": "Main",
+                    "page": {"w": w + 10, "h": h + 10},
+                    "objects": [panel],
+                    "guides": [],
+                }
+            ],
+        }
+        assert app.call(route + "?target=project", doc)[1]["ok"]
+    with sidecar_app(project, tmp_path / "cold") as app:
+        saved = app.call(route)[1]
+        assert _archived_previews(app, saved)["r"] == changed["svg"]
+        files = _export_files(app, _canvas_export_request(saved, "Binned ticks"))
+        with pymupdf.open(files["pdf"]) as pdf:
+            assert "7.0" in pdf[0].get_text()
+        assert files["png"].read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_binned_colourbar_range_keeps_original_cut_points_available_after_writeback(tmp_path):
+    project = tmp_path / "Binned bounds"
+    project.mkdir()
+    source = project / "bounds.R"
+    rscript = _rscript_with_capture_packages()
+    source.write_text(
+        f"""\
+d <- expand.grid(x = 1:4, y = 1:4)
+d$mapped <- d$x + d$y
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = mapped)) + ggplot2::geom_tile() +
+  ggplot2::scale_fill_steps(breaks = c(3, 5, 7), limits = c(2, 8), right = TRUE,
+    name = "Dose", guide = ggplot2::guide_coloursteps(even.steps = FALSE, reverse = TRUE))
+svglite::svglite("reference.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
+print(plot)
+grDevices::dev.off()
+""",
+        encoding="utf-8",
+    )
+
+    def props(view):
+        (bar,) = [e for e in view["manifest"]["elements"] if e["role"] == "colorbar"]
+        return bar, {field["prop"]: field for field in bar["editable"]}
+
+    def change(app, asset, before, changes):
+        target, _ = props(before)
+        patches = [
+            {"gid": target["gid"], "identity": target["identity"], "prop": prop, "value": value}
+            for prop, value in changes.items()
+        ]
+        changed = _render(app, asset, patches)
+        assert changed["warnings"] == []
+        return changed, patches
+
+    def pigments(svg):
+        return Counter(
+            re.search(r"fill: (#[0-9A-Fa-f]{6})", style)[1].upper() for style in _tile_paint(svg)
+        )
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        initial = _render(app, asset, [])
+        cropped, _ = change(app, asset, initial, {"vmin": 2.5, "vmax": 6.5})
+        _, ranges = props(cropped)
+        preview = ranges["cmap"]["cmap_current"]
+        assert preview["boundaries"] == pytest.approx([0, 1 / 8, 5 / 8, 1])
+        assert pigments(cropped["svg"]) == Counter(
+            dict(zip((colour.upper() for colour in preview["stops"]), (3, 7, 6), strict=True))
+        )
+        assert _render(app, asset, [])["svg"] == initial["svg"]
+        narrow, patches = change(
+            app, asset, initial, {"vmin": 3.2, "vmax": 4.8, "cmap": "plasma", "extend": "both"}
+        )
+        _, fields = props(narrow)
+        assert fields["cmap"]["cmap_current"]["boundaries"] == [0, 1]
+        (single,) = fields["cmap"]["cmap_current"]["stops"]
+        assert single[7:].upper() in {"", "FF"}
+        opaque = single[:7].upper()
+        assert pigments(narrow["svg"]) == Counter({opaque: 16})
+        minimum, maximum = _end_tips(narrow["svg"])[-2:]
+        assert minimum["points"] != maximum["points"]
+        assert opaque in minimum["style"].upper() and opaque in maximum["style"].upper()
+        _write_native_figure_style(
+            app, source, "/api/layouts/Binned_bounds", asset, narrow, patches
+        )
+    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    reference = (project / "reference.svg").read_text(encoding="utf-8")
+    assert _tile_paint(reference) == _tile_paint(narrow["svg"])
+    assert _end_tips(reference)[-2:] == [minimum, maximum]
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == narrow["svg"]
+        broad, _ = change(app, asset, reopened, {"vmin": 2.5, "vmax": 7.5})
+        _, fields = props(broad)
+        assert fields["cmap"]["cmap_current"]["boundaries"] == pytest.approx([0, 0.1, 0.5, 0.9, 1])
+        assert sum(pigments(broad["svg"]).values()) == 16
