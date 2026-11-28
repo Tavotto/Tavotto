@@ -12,7 +12,7 @@ import stat
 import subprocess
 import tempfile
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from contextlib import ExitStack, suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -392,6 +392,11 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_ribbon_geometry.R",
         "ggplot_apply_ribbon_styles",
     ),
+    "fixed_smooth": (
+        ("GeomSmooth",),
+        "ggplot_ribbon_geometry.R",
+        "ggplot_apply_fixed_smooth_paint",
+    ),
     "fixed_ribbon": (
         ("GeomRibbon", "GeomArea"),
         "ggplot_ribbon_geometry.R",
@@ -506,13 +511,21 @@ def _native_layer_geometry(source: dict) -> dict | None:
         ):
             return recipe
         return None
-    if kind in {"ribbons", "fixed_ribbon"}:
+    if kind in {"ribbons", "fixed_ribbon", "fixed_smooth"}:
         if kind == "ribbons" and ("category" not in recipe or set(values) != {"alpha"}):
             return None
-        if kind == "fixed_ribbon" and "category" in recipe:
+        if kind != "ribbons" and "category" in recipe:
             return None
         if all(
-            source["edited"].get(prop) == value and _ribbon_style_value(prop, value)
+            source["edited"].get(prop) == value
+            and (
+                _ribbon_style_value(prop, value)
+                or (
+                    kind == "fixed_smooth"
+                    and prop in {"color", "linewidth", "linestyle"}
+                    and _curve_style_value(prop, value)
+                )
+            )
             for prop, value in values.items()
         ):
             return recipe
@@ -561,6 +574,24 @@ def _native_layer_geometry(source: dict) -> dict | None:
     return recipe
 
 
+def _fixed_facet_geometry(parts: Iterable[dict], panel_count: int) -> list[dict]:
+    """Combine independent changes to the same native layer within each actual panel."""
+    by_facet = {}
+    for part in parts:
+        key = tuple(sorted((part["facet"] or {}).items()))
+        values = by_facet.setdefault(key, {"facet": part["facet"], "values": {}})["values"]
+        if any(prop in values and values[prop] != value for prop, value in part["values"].items()):
+            return []
+        values.update(part["values"])
+    if len(by_facet) == panel_count:
+        first = next(iter(by_facet.values()))["values"]
+        if all(recipe["values"] == first for recipe in by_facet.values()):
+            return [{"facet": None, "values": first}]
+    if all(by_facet):
+        return list(by_facet.values())
+    return []
+
+
 def _native_layer_writes(
     hot: dict | None, patches: list[dict]
 ) -> tuple[dict[int, dict], set[tuple[str, str]]]:
@@ -591,6 +622,7 @@ def _native_layer_writes(
             "GeomPointrange",
             "GeomRibbon",
             "GeomArea",
+            "GeomSmooth",
         )
         if (
             type(index) is int
@@ -632,19 +664,16 @@ def _native_layer_writes(
         kind = None
         categorical = False
         if geometries:
-            first = next(iter(geometries.values()))
-            kind = first["kind"]
+            kinds = {recipe["kind"] for recipe in geometries.values()}
             selections = {"category" in recipe for recipe in geometries.values()}
-            if selections == {True}:
-                categorical = True
-                recipes = list(geometries.values())
-            elif selections == {False}:
-                if len(geometries) == plan["panels"] and all(
-                    g["values"] == first["values"] for g in geometries.values()
-                ):
-                    recipes = [{"facet": None, "values": first["values"]}]
-                elif all(g["facet"] for g in geometries.values()):
-                    recipes = list(geometries.values())
+            if len(kinds) == 1 and len(selections) == 1:
+                kind = kinds.pop()
+                categorical = selections == {True}
+                recipes = (
+                    list(geometries.values())
+                    if categorical
+                    else _fixed_facet_geometry(geometries.values(), plan["panels"])
+                )
         if aesthetics or scoped_paint or recipes:
             plans[index] = {
                 "geom": plan["geom"],
@@ -720,7 +749,7 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                     f"jsonlite::fromJSON({literal}, simplifyVector=FALSE)))"
                 )
             geometry = f", {native_recipes}, {adjust}"
-            if kind in {"points", "ribbons", "fixed_ribbon"}:
+            if kind in {"points", "ribbons", "fixed_ribbon", "fixed_smooth"}:
                 sources.add("ggplot_pigment.R")
             if kind in {"curves", "points"}:
                 aesthetics = recipes[0]["aesthetics"] if kind == "points" else ["colour"]

@@ -108,3 +108,31 @@ ggplot_apply_ribbon_styles <- function(grob, rows, layout, panel, values) {
   }
   grob
 }
+
+ggplot_single_smooth_stroke <- function(grob) {
+  if (!inherits(grob, "gTree") || !is.null(grob$vp)) return(NULL)
+  strokes <- Filter(function(child) inherits(child, "polyline"), grob$children)
+  if (length(strokes) == 1L) strokes[[1L]]
+}
+
+ggplot_apply_smooth_stroke <- function(grob, values) {
+  line <- ggplot_single_smooth_stroke(grob)
+  if (is.null(line)) stop("Tavotto could not match the fitted R curve.")
+  if (!is.null(values$linewidth)) line$gp$lwd <- values$linewidth / ggplot_lwd_pt
+  if (!is.null(values$linestyle)) line$gp$lty <- unname(ggplot_line_types[[values$linestyle]])
+  if (!is.null(values$color)) {
+    line$gp$col <- scales::alpha(values$color, grDevices::col2rgb(line$gp$col, alpha = TRUE)[4L, ] / 255)
+  }
+  grob$children[[line$name]] <- line
+  grob
+}
+
+ggplot_apply_fixed_smooth_paint <- function(grob, rows, layout, panel, values) {
+  if (any(c("linewidth", "linestyle", "color") %in% names(values))) {
+    grob <- ggplot_apply_smooth_stroke(grob, values)
+  }
+  if (any(c("facecolor", "alpha") %in% names(values))) {
+    grob <- ggplot_record_ribbon_paint(grob, values)
+  }
+  grob
+}

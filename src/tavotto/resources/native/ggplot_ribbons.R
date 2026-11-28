@@ -26,7 +26,7 @@ ggplot_ribbon_target <- function(built, draw, members, index, kind, group = NULL
   if (length(draw$facet)) facts <- c(facts, list(draw$facet))
   if (!is.null(group)) facts <- c(facts, list(group$key, group$indices))
   list(index = index, slot = draw$slot, child = draw$child, grob_name = grob$name,
-       face = face, facet = draw$facet, group = group,
+       face = face, facet = draw$facet, group = group, smooth = kind == "GeomSmooth",
        values = list(facecolor = if (is.null(group)) face$rgb, alpha = if (!outlined) face$alpha),
        clip = identical(built$layout$coord$clip, "on"), context = rlang::hash(facts))
 }
@@ -37,11 +37,13 @@ ggplot_ribbon_targets <- function(built, panels, layer_grobs, maps) {
   for (index in seq_along(layer_grobs)) {
     layer <- built$plot$layers[[index]]
     kind <- class(layer$geom)[[1L]]
-    if (!kind %in% c("GeomRibbon", "GeomArea")) next
+    if (!kind %in% c("GeomRibbon", "GeomArea", "GeomSmooth")) next
+    if (kind == "GeomSmooth" && !ggplot_stock_geom(layer$geom, kind)) next
     mapped <- ggplot_styled_layer_mapping(layer)
     if (is.null(mapped) || "alpha" %in% mapped) next
     groups <- NULL
     if ("fill" %in% mapped) {
+      if (kind == "GeomSmooth") next
       stat <- class(layer$stat)[[1L]]
       position <- class(layer$position)[[1L]]
       if (kind == "GeomRibbon" && (stat != "StatIdentity" || position != "PositionIdentity")) next
@@ -56,7 +58,14 @@ ggplot_ribbon_targets <- function(built, panels, layer_grobs, maps) {
       suffix <- if (panels$single) "" else paste0(".panel.", draw$panel_id)
       gid <- paste0("layer.", index, suffix, ".ribbon")
       if (is.null(groups)) {
-        targets[[gid]] <- ggplot_ribbon_target(built, draw, list(draw$grob), index, kind)
+        # A stock smooth draws the fitted stroke separately from its band.
+        members <- if (kind == "GeomSmooth") {
+          children <- draw$grob$children
+          if (any(vapply(children, function(grob) is.null(ggplot_ribbon_leaves(grob)), logical(1L)))) next
+          Filter(function(grob) any(vapply(ggplot_ribbon_leaves(grob), inherits, logical(1L), "polygon")),
+                 children)
+        } else list(draw$grob)
+        targets[[gid]] <- ggplot_ribbon_target(built, draw, members, index, kind)
         next
       }
       parts <- ggplot_ribbon_members(draw, built$layout, groups)
@@ -93,12 +102,16 @@ ggplot_edit_ribbon <- function(table, target, edit) {
   panel <- table$grobs[[target$slot]]
   grob <- panel$children[[target$child]]
   if (!identical(grob$name, target$grob_name)) stop("The native R range fill changed.")
-  face <- current$facecolor %||% target$face$rgb
-  pigment <- ggplot_edit_pigment(face, target$face, edit$alpha, target$face$alpha)
-  if (is.null(target$group)) {
-    grob <- ggplot_fill_ribbon(grob, pigment)
+  if (isTRUE(target$smooth)) {
+    grob <- ggplot_record_ribbon_paint(grob, edit)
   } else {
-    for (i in target$group$indices) grob$children[[i]] <- ggplot_fill_ribbon(grob$children[[i]], pigment)
+    face <- current$facecolor %||% target$face$rgb
+    pigment <- ggplot_edit_pigment(face, target$face, edit$alpha, target$face$alpha)
+    if (is.null(target$group)) {
+      grob <- ggplot_fill_ribbon(grob, pigment)
+    } else {
+      for (i in target$group$indices) grob$children[[i]] <- ggplot_fill_ribbon(grob$children[[i]], pigment)
+    }
   }
   panel$children[[target$child]] <- grob
   table$grobs[[target$slot]] <- panel
@@ -144,7 +157,8 @@ measure_ggplot_ribbons <- function(table, targets, frame_pt) {
 ggplot_ribbon_source_plan <- function(state, target, edit) {
   if (!length(edit)) return(NULL)
   ggplot_ribbon_values(target, edit)
-  geometry <- list(kind = "fixed_ribbon", facet = target$facet, values = edit)
+  kind <- if (isTRUE(target$smooth)) "fixed_smooth" else "fixed_ribbon"
+  geometry <- list(kind = kind, facet = target$facet, values = edit)
   if (!is.null(target$group)) {
     geometry$kind <- "ribbons"
     geometry$category <- list(value = as.character(target$group$key))

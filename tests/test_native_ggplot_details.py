@@ -1502,3 +1502,94 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() +
             assert "Matplotlib reference" in reopened[0].get_text()
             assert direct[0].get_pixmap().samples == reopened[0].get_pixmap().samples
         assert cold_files["png"].read_bytes() == warm_files["png"].read_bytes()
+
+
+@pytest.mark.parametrize("faceted", [False, True])
+def test_native_smooth_stroke_and_band_edit_independently(tmp_path, faceted):
+    project = tmp_path / "Smoothed confidence ranges"
+    project.mkdir()
+    script = project / "smooth.R"
+    figure = """\
+d <- data.frame(x = rep(seq_len(6L), 2L), y = c(1,4,2,8,11,10,2,4,6,8,12,10),
+                group = rep(c("A", "B"), each = 6L))
+fit <- function(formula, data, ...) {
+  cat("fit\n", file = "fits.txt", append = TRUE)
+  stats::lm(formula, data = data)
+}
+plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
+  ggplot2::geom_smooth(method = fit, formula = y ~ x, colour = "#314C86",
+                       fill = "#78B8C9", alpha = .65, linewidth = .8) +
+  ggplot2::geom_point(colour = "#D2A217")"""
+    if faceted:
+        figure += " + ggplot2::facet_wrap(ggplot2::vars(group))"
+    script.write_text(figure + "\n", encoding="utf-8")
+    rscript = _rscript_with_capture_packages()
+    layer = "layer.1.panel.2" if faceted else "layer.1"
+    band_target = layer + ".ribbon"
+    line_target = layer + ".line"
+    fit_log = project / "fits.txt"
+
+    def paint(result, tag, pigment):
+        return [
+            node.attrib
+            for node in ElementTree.fromstring(result["svg"]).iter(
+                "{http://www.w3.org/2000/svg}" + tag
+            )
+            if pigment in node.get("style", "").upper()
+        ]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        initial = _render(app, asset, [])
+        band = _element(initial, band_target)
+        line = _element(initial, line_target)
+        assert set(field["prop"] for field in band["editable"]) == {"facecolor", "alpha"}
+        assert set(field["prop"] for field in line["editable"]) == {
+            "color",
+            "linewidth",
+            "linestyle",
+            "zorder",
+        }
+        assert line["geometry"]["paint_order"] > band["geometry"]["paint_order"]
+        fits = fit_log.read_bytes()
+        assert fits == b"fit\n" * (2 if faceted else 1)
+        band_edits = [
+            {"gid": band_target, "identity": band["identity"], "prop": prop, "value": value}
+            for prop, value in {"facecolor": "#AF5D70", "alpha": 0.38}.items()
+        ]
+        stroke_edits = [
+            {"gid": line_target, "identity": line["identity"], "prop": prop, "value": value}
+            for prop, value in {"color": "#2A7842", "linewidth": 2.1, "linestyle": "--"}.items()
+        ]
+        original_bands = paint(initial, "polygon", "#78B8C9")
+        original_curves = paint(initial, "polyline", "#314C86")
+        with_band = _render(app, asset, band_edits)
+        with_stroke = _render(app, asset, stroke_edits)
+        assert paint(with_band, "polyline", "#314C86") == original_curves
+        assert paint(with_stroke, "polygon", "#78B8C9") == original_bands
+        edits = band_edits + stroke_edits
+        hot = _render(app, asset, edits)
+        assert hot["warnings"] == []
+        assert _element(hot, band_target)["geometry"]["paths"] == band["geometry"]["paths"]
+        assert _element(hot, line_target)["geometry"]["paths"] == line["geometry"]["paths"]
+        for tag, old, new, originals in (
+            ("polygon", "#78B8C9", "#AF5D70", original_bands),
+            ("polyline", "#314C86", "#2A7842", original_curves),
+        ):
+            unchanged, changed = paint(hot, tag, old), paint(hot, tag, new)
+            assert len(originals) == (2 if faceted else 1)
+            assert len(unchanged) == int(faceted) and len(changed) == 1
+            assert all(node in originals for node in unchanged)
+            assert {node["points"] for node in originals} == {
+                node["points"] for node in unchanged + changed
+            }
+        assert "stroke-dasharray" in paint(hot, "polyline", "#2A7842")[0]["style"]
+        assert _render(app, asset, [])["svg"] == initial["svg"]
+        assert _render(app, asset, edits)["svg"] == hot["svg"]
+        assert fit_log.read_bytes() == fits
+        _write_native_figure_style(app, script, "/api/layouts/Smooth", asset, hot, edits)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        rebuilt = _render(app, asset, [])
+        assert rebuilt["svg"] == hot["svg"]
