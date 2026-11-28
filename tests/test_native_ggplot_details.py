@@ -1551,8 +1551,8 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
             "zorder",
         }
         assert line["geometry"]["paint_order"] > band["geometry"]["paint_order"]
-        fits = fit_log.read_bytes()
-        assert fits == b"fit\n" * (2 if faceted else 1)
+        fits = fit_log.read_text(encoding="utf-8")
+        assert fits == "fit\n" * (2 if faceted else 1)
         band_edits = [
             {"gid": band_target, "identity": band["identity"], "prop": prop, "value": value}
             for prop, value in {"facecolor": "#AF5D70", "alpha": 0.38}.items()
@@ -1586,7 +1586,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
         assert "stroke-dasharray" in paint(hot, "polyline", "#2A7842")[0]["style"]
         assert _render(app, asset, [])["svg"] == initial["svg"]
         assert _render(app, asset, edits)["svg"] == hot["svg"]
-        assert fit_log.read_bytes() == fits
+        assert fit_log.read_text(encoding="utf-8") == fits
         _write_native_figure_style(app, script, "/api/layouts/Smooth", asset, hot, edits)
 
     with sidecar_app(project, tmp_path / "cold") as app:
@@ -1947,8 +1947,8 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         assert control["identity"] != treatment["identity"]
         assert control["geometry"]["paths"] == treatment["geometry"]["paths"]
         assert control["geometry"]["paint_order"] < treatment["geometry"]["paint_order"]
-        fit_calls = (project / "fits.txt").read_bytes()
-        assert fit_calls == b"fit\n" * (2 if single else 4)
+        fit_calls = (project / "fits.txt").read_text(encoding="utf-8")
+        assert fit_calls == "fit\n" * (2 if single else 4)
         colors = ("#49658B", "#9E4B75", "#227756")
         edits = [
             {
@@ -2012,7 +2012,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         else:
             assert bands_after[-1] == bands_before[-1]
         assert _render(app, asset, [])["svg"] == original["svg"]
-        assert (project / "fits.txt").read_bytes() == fit_calls
+        assert (project / "fits.txt").read_text(encoding="utf-8") == fit_calls
         _write_native_figure_style(app, source, "/api/layouts/Mapped_smooth", asset, changed, edits)
 
     with sidecar_app(project, tmp_path / "cold") as app:
