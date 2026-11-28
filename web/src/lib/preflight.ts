@@ -853,6 +853,102 @@ function checkBarBaselineTruncated(
   }
 }
 
+/** ADR 0219 关系层里进问题面板的发现（与 `engine/preflight.py` 的 `RELATION_CHECKS`、`engine/figrelations.ISSUE_CHECKS` 同值） */
+export const RELATION_CHECKS = [
+  'legend-series-mismatch',
+  'errorbar-color-mismatch',
+  'condition-style-mismatch',
+] as const
+/** 每条检查认的属性闭集（也是文案 key 的后缀；与 `preflight.py` 的 `RELATION_PROPS` 同值） */
+export const RELATION_PROPS: Record<string, readonly string[]> = {
+  'legend-series-mismatch': ['color', 'linestyle', 'marker', 'marker_face', 'marker_edge', 'face'],
+  'condition-style-mismatch': ['color', 'marker'],
+}
+const RELATION_KEY_SUFFIX: Record<string, string> = {
+  color: 'Color',
+  linestyle: 'Linestyle',
+  marker: 'Marker',
+  marker_face: 'MarkerFace',
+  marker_edge: 'MarkerEdge',
+  face: 'Face',
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** 关系层 `values[prop]` 的 `[这一方, 另一方]`：两个字符串才收（与 Python `_pair` 同源） */
+function relationPair(v: unknown): [string, string] | null {
+  return Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'string'
+    ? [v[0], v[1]]
+    : null
+}
+
+/**
+ * ADR 0219：图的科研关系层的发现**只折叠、不重算**——判据在 worker（`engine/figrelations.py`），前端不移植认关系的逻辑。
+ * 只收 `relations.status === 'ok'`、`check` 在 `RELATION_CHECKS` 里、`confidence === 'certain'` 的；主语必须是这张
+ * manifest 里画出来的元素。**只认这张面板自己那份渲染**（ADR 0017）：面板过期、或文档里的 override 还没画进这份
+ * manifest（`unapplied_overrides`，显示回退借来的就是这样）时整段不判。与 `engine/preflight.py`
+ * `_check_figure_relations` 同源（golden `relation-*`）。
+ */
+function checkFigureRelations(
+  panel: PreflightPanelSpec,
+  manifest: Manifest,
+  pid: string,
+  hidden: Set<string>,
+  sink: Sink,
+): void {
+  const rel: unknown = manifest.relations
+  if (!isRecord(rel) || rel.status !== 'ok') return
+  if (panel.stale || (num(panel.unapplied_overrides) ?? 0) > 0) return
+  const findings = rel.findings
+  if (!Array.isArray(findings)) return
+  const byGid = new Map<string, ManifestElement>()
+  for (const el of manifest.elements ?? []) if (isRecord(el)) byGid.set(String(el.gid), el)
+  for (const f of findings) {
+    if (!isRecord(f) || f.confidence !== 'certain') continue
+    const check = f.check
+    if (typeof check !== 'string' || !(RELATION_CHECKS as readonly string[]).includes(check)) continue
+    const subject = f.subject
+    if (typeof subject !== 'string' || !subject) continue
+    const el = byGid.get(subject)
+    if (!el || !isDrawn(el, hidden)) continue
+    const other = typeof f.other === 'string' ? f.other : null
+    const rawDetail = isRecord(f.detail) ? f.detail : {}
+    const rawValues = isRecord(rawDetail.values) ? rawDetail.values : {}
+    if (check === 'errorbar-color-mismatch') {
+      const bar = rawValues.errorbar
+      const own = rawValues.series
+      if (typeof bar !== 'string' || typeof own !== 'string') continue
+      sink.add('errorbar-color-mismatch', pf('errorbarColorMismatch', { errorbar: bar, series: own }), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, values: { errorbar: bar, series: own } },
+        worse: 1,
+      })
+      continue
+    }
+    const allowed = RELATION_PROPS[check]
+    const rawProps = Array.isArray(f.props) ? f.props : []
+    const props = rawProps.filter(
+      (p): p is string => typeof p === 'string' && allowed.includes(p) && relationPair(rawValues[p]) != null,
+    )
+    if (!props.length) continue
+    const values: Record<string, [string, string]> = {}
+    for (const p of props) values[p] = relationPair(rawValues[p])!
+    const [thisV, otherV] = values[props[0]]
+    const detail: Record<string, unknown> = { other, props, values }
+    let message: UiMessage
+    if (check === 'legend-series-mismatch') {
+      const binding = rawDetail.binding_default
+      if (binding === 'follow_source' || binding === 'custom') detail.binding_default = binding
+      message = pf(`legendSeriesMismatch${RELATION_KEY_SUFFIX[props[0]]}`, { legend: thisV, series: otherV })
+    } else {
+      message = pf(`conditionStyleMismatch${RELATION_KEY_SUFFIX[props[0]]}`, { here: thisV, there: otherV })
+    }
+    sink.add(check, message, { objectIds: [pid], gids: [subject], detail, worse: props.length })
+  }
+}
+
 function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, sink: Sink): void {
   const manifest = panel.manifest
   if (!manifest) return
@@ -1070,6 +1166,8 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
   checkLogAxisNonpositive(manifest, pid, hidden, sink)
   // V-002 线性轴上柱的共同基线被截掉：同属这一档，同样不自动修（从 0 起还是改点图由作者定）
   checkBarBaselineTruncated(manifest, pid, hidden, sink)
+  // ADR 0219 关系层：图例 ↔ 系列（warn）、误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠
+  checkFigureRelations(panel, manifest, pid, hidden, sink)
 
   // --- 数据语义：只给建议，绝不替用户裁决 ---
   for (const ax of [...rolesByAxes.keys()].sort()) {

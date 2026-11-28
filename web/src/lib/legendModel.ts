@@ -172,12 +172,23 @@ export function hasStyleOverride(panel: PanelObject, gid: string): boolean {
 export function restoreFollowPlan(
   el: ManifestElement,
 ): { remove: { gid: string; prop: string }[]; set: PanelOverride[] } {
-  const info = el.legend_entry
-  const remove = LEGEND_ENTRY_STYLE_PROPS.map((prop) => ({ gid: el.gid, prop }))
-  if (info?.binding_default === 'custom') {
-    return { remove, set: [{ gid: el.gid, prop: 'binding', value: 'follow_source' }] }
+  return followSourcePlan(el.gid, el.legend_entry?.binding_default)
+}
+
+/**
+ * `restoreFollowPlan` 的按 gid 版本：问题面板「让图例跟随曲线」（ADR 0219）手里只有 gid 与关系层带来的
+ * `binding_default`，没有 manifest 元素。脚本原样不明（缺席）时按 custom 处理——显式写一条
+ * `binding = follow_source`，结果同样是跟随，只是不回到「没表态」。
+ */
+export function followSourcePlan(
+  gid: string,
+  bindingDefault: unknown,
+): { remove: { gid: string; prop: string }[]; set: PanelOverride[] } {
+  const remove = LEGEND_ENTRY_STYLE_PROPS.map((prop) => ({ gid, prop }))
+  if (bindingDefault !== 'follow_source') {
+    return { remove, set: [{ gid, prop: 'binding', value: 'follow_source' }] }
   }
-  return { remove: [...remove, { gid: el.gid, prop: 'binding' }], set: [] }
+  return { remove: [...remove, { gid, prop: 'binding' }], set: [] }
 }
 
 /**

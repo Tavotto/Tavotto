@@ -873,6 +873,205 @@ def cases() -> list[dict]:
         )
     )
 
+    # 9m. ADR 0219 图的科研关系层（`relation-*`）：worker 写的 `relations` 已经是结论，两侧只折叠——只收
+    #     `status == "ok"`、`check` 在 RELATION_CHECKS 里、`confidence == "certain"`、主语在这张 manifest 里画出来的；
+    #     面板过期 / override 没画进这份 manifest（ADR 0017）整段不判。props 只收闭集里、带 `[这一方, 另一方]` 两个字符串的。
+    def _finding(
+        check,
+        subject,
+        *,
+        other="axes_0.lines_0",
+        props=("color",),
+        conf="certain",
+        values=None,
+        **detail,
+    ):
+        vals = values if values is not None else {p: ["#1b3a6b", "#c0562a"] for p in props}
+        return {
+            "check": check,
+            "confidence": conf,
+            "subject": subject,
+            "other": other,
+            "axes": str(subject).split(".", 1)[0],
+            "props": list(props),
+            "detail": {"values": vals, **detail},
+        }
+
+    def _rel_case(
+        name,
+        findings,
+        *,
+        status="ok",
+        extra=(),
+        panel=None,
+        profile_id="lab-publication-v1",
+        rel=None,
+    ):
+        m = _clean_manifest()
+        m["elements"] += [dict(e) for e in extra]
+        m["relations"] = (
+            rel
+            if rel is not None
+            else {
+                "version": 1,
+                "status": status,
+                "entities": [],
+                "relations": [],
+                "findings": findings,
+            }
+        )
+        return {
+            "name": name,
+            "profile_id": profile_id,
+            "spec": _spec([_panel("p1", manifest=m, **(panel or {}))]),
+        }
+
+    LEG = "axes_0.legend.texts_0"
+    leg2 = _el("axes_0.legend.texts_1", "legend_text", fontsize=9.0)
+    errbar = _el("axes_0.errorbar_0", "errorbar")
+    ax1_line = _el("axes_1.lines_0", "line", linewidth=1.0)
+    out.append(
+        _rel_case(
+            "relation-legend-color-certain",
+            [_finding("legend-series-mismatch", LEG, binding_default="follow_source", label="A")],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-legend-inferred-and-facts-no-report",
+            [
+                _finding("legend-series-mismatch", LEG, conf="inferred"),
+                _finding(
+                    "legend-series-linewidth", LEG, props=(), values={"linewidth": [1.0, 2.0]}
+                ),
+                {
+                    "check": "errorbar-meaning",
+                    "confidence": "certain",
+                    "subject": LEG,
+                    "detail": {"stated": []},
+                },
+                _finding("made-up-check", LEG),
+                _finding("legend-series-mismatch", LEG, conf="sure"),
+            ],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-legend-worst-wins-and-props-filtered",
+            [
+                _finding("legend-series-mismatch", LEG, props=("color",), binding_default="custom"),
+                _finding(
+                    "legend-series-mismatch",
+                    "axes_0.legend.texts_1",
+                    props=("bogus", "marker", "marker_face", "linestyle"),
+                    values={
+                        "marker": ["o", "s"],
+                        "marker_face": ["#000000", "#ffffff"],
+                        "linestyle": ["-", 7],
+                        "bogus": ["a", "b"],
+                    },
+                    binding_default="nope",
+                ),
+            ],
+            extra=[leg2],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-legend-every-prop-filtered-no-report",
+            [
+                _finding("legend-series-mismatch", LEG, props=("bogus",)),
+                _finding(
+                    "legend-series-mismatch", LEG, props=("color",), values={"color": ["#000"]}
+                ),
+                _finding("legend-series-mismatch", LEG, props=(), values={}),
+            ],
+        )
+    )
+    hidden_legend_case = _rel_case(
+        "relation-hidden-or-missing-subject-no-report",
+        [
+            _finding("legend-series-mismatch", LEG),
+            _finding("legend-series-mismatch", "axes_9.legend.texts_0"),
+            _finding("legend-series-mismatch", 7),
+            _finding("legend-series-mismatch", ""),
+        ],
+    )
+    for el in hidden_legend_case["spec"]["panels"][0]["manifest"]["elements"]:
+        if el["gid"] == "axes_0.legend":
+            el["editable"].append({"prop": "visible", "type": "bool", "value": False})
+    out.append(hidden_legend_case)
+    out.append(
+        _rel_case(
+            "relation-unknown-status-no-report",
+            [_finding("legend-series-mismatch", LEG)],
+            status="unknown",
+        )
+    )
+    for label, panel in (("stale", {"stale": True}), ("unapplied", {"unapplied_overrides": 2})):
+        out.append(
+            _rel_case(
+                f"relation-{label}-panel-no-report",
+                [_finding("legend-series-mismatch", LEG)],
+                panel=panel,
+            )
+        )
+    for label, rel in (
+        ("not-a-dict", [1, 2]),
+        ("findings-not-a-list", {"version": 1, "status": "ok", "findings": {"check": "x"}}),
+        ("no-status", {"version": 1, "findings": [_finding("legend-series-mismatch", LEG)]}),
+    ):
+        out.append(_rel_case(f"relation-shape-{label}-no-report", [], rel=rel))
+    out.append(
+        _rel_case(
+            "relation-errorbar-certain",
+            [
+                _finding(
+                    "errorbar-color-mismatch",
+                    "axes_0.errorbar_0",
+                    other="axes_0.lines_1",
+                    props=(),
+                    values={"errorbar": "#ff7f0e", "series": "#1f77b4", "other": "#ff7f0e"},
+                    series="axes_0.errorbar_0",
+                ),
+                _finding(
+                    "errorbar-color-mismatch",
+                    "axes_0.errorbar_0",
+                    props=(),
+                    values={"errorbar": "#ff7f0e"},
+                ),
+            ],
+            extra=[errbar],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-condition-color-and-marker",
+            [
+                _finding(
+                    "condition-style-mismatch",
+                    "axes_1.lines_0",
+                    props=("color", "marker"),
+                    values={"color": ["#d62728", "#1f77b4"], "marker": ["none", "o"]},
+                    label="Control",
+                ),
+                _finding("condition-style-mismatch", "axes_0.lines_1", props=("face",)),
+            ],
+            extra=[_el("axes_1", "axes"), ax1_line],
+        )
+    )
+    for pid in ("free-form-v1", "journal-base-v1"):
+        out.append(
+            _rel_case(
+                f"relation-severity-{pid}",
+                [
+                    _finding("legend-series-mismatch", LEG),
+                    _finding("condition-style-mismatch", "axes_0.lines_1"),
+                ],
+                profile_id=pid,
+            )
+        )
+
     # 10. free-form profile：同一份输入，等级整体降一档（severity 表说了算）。
     #     4pt 才低于它的 6pt 下限——同样一张图在严格 profile 下是 error。
     m = _clean_manifest()
