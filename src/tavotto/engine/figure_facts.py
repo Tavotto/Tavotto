@@ -7,7 +7,10 @@
 * 每个顶层子图里图例 / 标题 / 轴标题 / 文字注释落在哪（坐标区右下角、坐标区外上方居中……）；
 * 数据把子图 3×3 九宫格占了哪几格、哪几格是空白，每条曲线经过哪几格；
 * 干涉检测（`interference.detect`）的结论，没问题时明说「图例没有压住数据」；
-* 坐标范围与数据范围的关系（数据是否全在范围内）。
+* 坐标范围与数据范围的关系（数据是否全在范围内）；
+* 元素之间的关系（ADR 0219：图例 ↔ 曲线、误差线 ↔ 系列、同一条件跨子图）对不对得上——读 worker 写的
+  manifest 只读字段 `relations`，不在这里重算；排在版面事实**之前**，独立配额 `MAX_RELATION_LINES` / `MAX_RELATION_CHARS`
+  （没用完的还给版面事实）。manifest 里没有关系（没有图例 / 误差线 / 跨子图同名系列，或逃生口关掉）时输出与从前逐字节相同。
 
 预检（`preflight.run`）要规范 spec 与 profile，这里拿不到，所以不并进来；干涉检测只要 manifest。
 只读 manifest，纯标准库；有界（`MAX_LINES` / `MAX_CHARS`）。数据坐标只对线性轴反推（对数 / 未知刻度不说范围）。
@@ -21,6 +24,9 @@ from . import interference as itf
 
 MAX_LINES = 40
 MAX_CHARS = 4000
+#: 关系发现的分段配额（ADR 0219 §三）：总预算不变，关系段最多占这么多
+MAX_RELATION_LINES = 12
+MAX_RELATION_CHARS = 1200
 MAX_ANNOTATIONS = 6
 #: 每条折线最多采样这么多点（线段按格子大小插值，防几何很大时变慢）
 _MAX_SAMPLES = 6000
@@ -238,6 +244,119 @@ def _density_note(el: dict) -> str:
     return f"；{n} 个点"
 
 
+_PROP_WORDS = {
+    "color": "线色",
+    "linestyle": "线型",
+    "marker": "标记形状",
+    "marker_face": "标记填充色",
+    "marker_edge": "标记描边色",
+    "face": "面色",
+    "linewidth": "线宽",
+}
+#: 关系类型 → 「已核对」那句里的说法（只说真核对过、且没有对不上的那几类）
+_REL_WORDS = (
+    ("legend_entry->series", "legend-series-mismatch", "图例与它代表的数据"),
+    ("errorbar->series", "errorbar-color-mismatch", "误差线与它的系列"),
+    ("same_condition", "condition-style-mismatch", "不同子图里的同名系列"),
+)
+
+
+def _values_text(detail: dict, props: list) -> str:
+    values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
+    parts = []
+    for p in props:
+        v = values.get(p)
+        if isinstance(v, list) and len(v) == 2:
+            parts.append(f"{_PROP_WORDS.get(p, p)} {v[0]} ≠ {v[1]}")
+    return "，".join(parts)
+
+
+def relation_facts(manifest: object) -> list[str]:
+    """`relations`（ADR 0219）→ 给改图助手的几行事实（不截断；配额由 `figure_facts` 管）。
+
+    没有 `relations`、`status` 不是 `ok`（认关系出错：少说，不显示「已核对」）、或一条关系都没有 → 空表。"""
+    if not isinstance(manifest, dict):
+        return []
+    rel = manifest.get("relations")
+    if not isinstance(rel, dict) or rel.get("status") != "ok":
+        return []
+    relations = [r for r in rel.get("relations") or [] if isinstance(r, dict)]
+    findings = [f for f in rel.get("findings") or [] if isinstance(f, dict)]
+    if not relations and not findings:
+        return []
+    names = {
+        str(e.get("gid")): _name(e, str(e.get("gid")))
+        for e in manifest.get("elements") or []
+        if isinstance(e, dict)
+    }
+
+    def nm(gid: object) -> str:
+        return names.get(str(gid), str(gid))
+
+    lines: list[str] = []
+    issues = [f for f in findings if f.get("check") in (c for _t, c, _w in _REL_WORDS)]
+    if issues:
+        lines.append(
+            "下面几行「关系」是 Tavotto 核对元素之间是否一致的结果（确定 = matplotlib 自己给出的对应；推断 = 只靠标签 / 位置对上）："
+            "用户问图有什么问题时要指出并说怎么修；笼统地让改好 / 按规范修改时每处不一致列一条待办并给出修正；"
+            "用户只要具体改别处时不要擅改它们"
+        )
+    for f in findings:
+        check = f.get("check")
+        detail = f.get("detail") if isinstance(f.get("detail"), dict) else {}
+        sure = "确定" if f.get("confidence") == "certain" else "推断"
+        props = [p for p in f.get("props") or [] if isinstance(p, str)]
+        if check == "legend-series-mismatch":
+            lines.append(
+                f"关系（{sure}）：「{nm(f.get('subject'))}」与它代表的「{nm(f.get('other'))}」画得不一样："
+                f"{_values_text(detail, props)}（前者是图例、后者是数据）——修法：把这一项的 binding 设为 follow_source"
+                "（让图例跟随曲线）"
+            )
+        elif check == "errorbar-color-mismatch":
+            values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
+            lines.append(
+                f"关系（{sure}）：「{nm(f.get('subject'))}」的误差线颜色 {values.get('errorbar')} 不是它自己系列的颜色"
+                f"（{values.get('series')}），却与「{nm(f.get('other'))}」同色——读者会把误差归到那个系列"
+            )
+        elif check == "condition-style-mismatch":
+            lines.append(
+                f"关系（{sure}）：同名系列「{detail.get('label') or nm(f.get('subject'))}」在不同子图里编码不一致："
+                f"{_values_text(detail, props)}（前者是「{nm(f.get('subject'))}」、后者是「{nm(f.get('other'))}」）"
+            )
+        elif check == "legend-series-linewidth":
+            lines.append(
+                f"关系（{sure}）：「{nm(f.get('subject'))}」{_values_text(detail, ['linewidth'])} pt"
+                "（图例示意线宽与曲线不同，只是事实，不算问题）"
+            )
+        elif check == "errorbar-meaning":
+            stated = [s for s in detail.get("stated") or [] if isinstance(s, str)]
+            if stated:
+                lines.append(f"误差线：图中文字写明了代表 {' / '.join(stated)}")
+            else:
+                lines.append(
+                    "误差线：图中没写误差线代表什么（SD / SEM / 置信区间）——不要猜；"
+                    "用户问起时建议在图注或图例里写明"
+                )
+    flagged = {f.get("check") for f in findings}
+    present = {r.get("type") for r in relations}
+    ok = [w for t, c, w in _REL_WORDS if t in present and c not in flagged]
+    if ok:
+        lines.append(f"已核对：{'、'.join(ok)}都对得上（不要凭空找这类问题）")
+    return [ln.replace("\n", " ") for ln in lines]
+
+
+def _capped(lines: list[str], max_lines: int, max_chars: int) -> list[str]:
+    out: list[str] = []
+    used_chars = 0
+    for line in lines[:max_lines]:
+        line = line.replace("\n", " ")
+        if used_chars + len(line) + 1 > max_chars:
+            break
+        used_chars += len(line) + 1
+        out.append(line)
+    return out
+
+
 def figure_facts(manifest: object) -> list[str]:
     """→ 一行一条的中文事实（至多 `MAX_LINES` 行、`MAX_CHARS` 字）。manifest 读不懂 / 没有子图给空表。"""
     if not isinstance(manifest, dict):
@@ -252,6 +371,11 @@ def figure_facts(manifest: object) -> list[str]:
         lines.append(
             f"图幅 {_fmt(size[0])} × {_fmt(size[1])} mm（宽 × 高；受期刊栏宽约束，用户没明说就不要改）"
         )
+    # 关系发现排在版面事实之前（今天是从头截断，排在末尾的会最先被砍）；独立配额，没用完的还给版面事实
+    try:
+        lines.extend(_capped(relation_facts(manifest), MAX_RELATION_LINES, MAX_RELATION_CHARS))
+    except Exception:  # noqa: BLE001  事实只是辅助：关系读不懂就少说
+        pass
     try:
         findings = itf.detect(manifest)
     except Exception:  # noqa: BLE001  事实只是辅助，几何读不懂就少说，不拖垮出方案
@@ -348,12 +472,4 @@ def figure_facts(manifest: object) -> list[str]:
         and axes_list
     ):
         lines.append("文字之间没有互相重叠，也没有文字压进别的子图的绘图区")
-    out: list[str] = []
-    used_chars = 0
-    for line in lines[:MAX_LINES]:
-        line = line.replace("\n", " ")
-        if used_chars + len(line) + 1 > MAX_CHARS:
-            break
-        used_chars += len(line) + 1
-        out.append(line)
-    return out
+    return _capped(lines, MAX_LINES, MAX_CHARS)

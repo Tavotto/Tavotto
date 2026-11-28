@@ -51,6 +51,7 @@ from matplotlib.text import Text
 from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
+import figrelations
 import mixedtext
 import pathgeom
 from axestraversal import axis_drawn, frame_drawn, ordered_axes
@@ -7237,6 +7238,10 @@ def _measure_manifest(
     # 加字段协议：老前端不认识它会原样忽略，元素表与几何一个字节不变。
     if groups:
         out["groups"] = groups
+    # 图的科研关系层（ADR 0219）：元素之间的关系与一致性发现，只读事实，下游（事实块、预检）只读这一份。
+    # 逃生口 `TAVOTTO_NO_FIGURE_RELATIONS=1`：整个键不写，事实块、预检与今天逐字节相同。认关系出错只记 unknown
+    if os.environ.get(figrelations.DISABLE_ENV) != "1":
+        out["relations"] = figrelations.build(state, elements)
     # 诊断字段：画在图上、却没进元素表的 artist（`census` 在 instrument 里采）。
     # 可选、只在非空时出现——旧前端不认识它会原样忽略，写回自检只比 gid 集合
     # 与几何，不看这里。有它才谈得上「知道自己漏了什么」（§35）。
