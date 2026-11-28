@@ -853,25 +853,75 @@ function checkBarBaselineTruncated(
   }
 }
 
-/** ADR 0219 关系层里进问题面板的发现（与 `engine/preflight.py` 的 `RELATION_CHECKS`、`engine/figrelations.ISSUE_CHECKS` 同值） */
-export const RELATION_CHECKS = [
-  'legend-series-mismatch',
-  'errorbar-color-mismatch',
-  'condition-style-mismatch',
-] as const
+/**
+ * `legend_style_mismatch` 的 `prop` → 问题文案 key（多于一种 → `legendStyleMismatchMany`）。
+ * 与 `engine/preflight.py` 的 `LEGEND_STYLE_MESSAGE` 严格同源（golden `legend-style-*` 看护）。
+ */
+const LEGEND_STYLE_MESSAGE: Record<string, string> = {
+  color: 'legendStyleMismatchColor',
+  linestyle: 'legendStyleMismatchLinestyle',
+  linewidth: 'legendStyleMismatchLinewidth',
+  marker: 'legendStyleMismatchMarker',
+  markerfacecolor: 'legendStyleMismatchMarkerColor',
+  markeredgecolor: 'legendStyleMismatchMarkerColor',
+  facecolor: 'legendStyleMismatchFill',
+  edgecolor: 'legendStyleMismatchFill',
+}
+
+/** 图例项此刻显示的文字（一行、至多 30 字）。与 `engine/preflight.py::legend_entry_text` 同源。 */
+function legendEntryText(el: ManifestElement): string {
+  const v = field(el, 'text')
+  const text = typeof v === 'string' && v.trim() ? v : String(el.label ?? '')
+  return [...text.split(/\s+/).filter(Boolean).join(' ')].slice(0, 30).join('')
+}
+
+/**
+ * 图例项的示意与它代表的图中对象看得见的样式不一致。事实只读图例项元素的 `legend_style_mismatch`；
+ * 画出来、有 `legend_style_source`（worker 确证的来源系列，ADR 0219）的项才判——`legend_entry.source_gid`
+ * 是 0034 的编辑绑定、可能是猜的，不当来源证据。prop 不认得的略过、同 prop 去重；`worse` = 不一致的属性种数。
+ * 与 `engine/preflight.py` 的 `_check_legend_style_mismatch` 同源。
+ */
+function checkLegendStyleMismatch(
+  manifest: Manifest,
+  pid: string,
+  hidden: Set<string>,
+  sink: Sink,
+): void {
+  for (const el of manifest.elements ?? []) {
+    if (el.role !== 'legend_text' || !isDrawn(el, hidden)) continue
+    const source: unknown = el.legend_style_source
+    if (typeof source !== 'string' || !source) continue
+    const raw: unknown = el.legend_style_mismatch
+    if (!Array.isArray(raw)) continue
+    const props: string[] = []
+    for (const d of raw as unknown[]) {
+      if (!d || typeof d !== 'object' || Array.isArray(d)) continue
+      const prop = (d as { prop?: unknown }).prop
+      if (typeof prop !== 'string' || !(prop in LEGEND_STYLE_MESSAGE) || props.includes(prop)) continue
+      props.push(prop)
+    }
+    if (!props.length) continue
+    const keys = new Set(props.map((p) => LEGEND_STYLE_MESSAGE[p]))
+    const key = keys.size === 1 ? [...keys][0] : 'legendStyleMismatchMany'
+    sink.add('legend-style-mismatch', pf(key, { label: legendEntryText(el) }), {
+      objectIds: [pid],
+      gids: [el.gid],
+      detail: { props, source_gid: source },
+      worse: props.length,
+    })
+  }
+}
+
+/**
+ * ADR 0219 关系层里进问题面板的发现（与 `engine/preflight.py` 的 `RELATION_CHECKS`、`engine/figrelations.ISSUE_CHECKS` 同值）。
+ * 图例 ↔ 系列不在这里：它只有一份，即上面的 `legend-style-mismatch`（只认 worker 确证的来源）。
+ */
+export const RELATION_CHECKS = ['errorbar-color-mismatch', 'condition-style-mismatch'] as const
 /** 每条检查认的属性闭集（也是文案 key 的后缀；与 `preflight.py` 的 `RELATION_PROPS` 同值） */
 export const RELATION_PROPS: Record<string, readonly string[]> = {
-  'legend-series-mismatch': ['color', 'linestyle', 'marker', 'marker_face', 'marker_edge', 'face'],
   'condition-style-mismatch': ['color', 'marker'],
 }
-const RELATION_KEY_SUFFIX: Record<string, string> = {
-  color: 'Color',
-  linestyle: 'Linestyle',
-  marker: 'Marker',
-  marker_face: 'MarkerFace',
-  marker_edge: 'MarkerEdge',
-  face: 'Face',
-}
+const RELATION_KEY_SUFFIX: Record<string, string> = { color: 'Color', marker: 'Marker' }
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
@@ -937,14 +987,7 @@ function checkFigureRelations(
     for (const p of props) values[p] = relationPair(rawValues[p])!
     const [thisV, otherV] = values[props[0]]
     const detail: Record<string, unknown> = { other, props, values }
-    let message: UiMessage
-    if (check === 'legend-series-mismatch') {
-      const binding = rawDetail.binding_default
-      if (binding === 'follow_source' || binding === 'custom') detail.binding_default = binding
-      message = pf(`legendSeriesMismatch${RELATION_KEY_SUFFIX[props[0]]}`, { legend: thisV, series: otherV })
-    } else {
-      message = pf(`conditionStyleMismatch${RELATION_KEY_SUFFIX[props[0]]}`, { here: thisV, there: otherV })
-    }
+    const message = pf(`conditionStyleMismatch${RELATION_KEY_SUFFIX[props[0]]}`, { here: thisV, there: otherV })
     sink.add(check, message, { objectIds: [pid], gids: [subject], detail, worse: props.length })
   }
 }
@@ -1166,7 +1209,9 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
   checkLogAxisNonpositive(manifest, pid, hidden, sink)
   // V-002 线性轴上柱的共同基线被截掉：同属这一档，同样不自动修（从 0 起还是改点图由作者定）
   checkBarBaselineTruncated(manifest, pid, hidden, sink)
-  // ADR 0219 关系层：图例 ↔ 系列（warn）、误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠
+  // 图例示意与它代表的曲线 / 柱看得见的样式对不上：同属客观不一致，进 warn；不自动修
+  checkLegendStyleMismatch(manifest, pid, hidden, sink)
+  // ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
   checkFigureRelations(panel, manifest, pid, hidden, sink)
 
   // --- 数据语义：只给建议，绝不替用户裁决 ---

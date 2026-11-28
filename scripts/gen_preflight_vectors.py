@@ -873,9 +873,171 @@ def cases() -> list[dict]:
         )
     )
 
-    # 9m. ADR 0219 图的科研关系层（`relation-*`）：worker 写的 `relations` 已经是结论，两侧只折叠——只收
+    # 9m. 图例示意与它代表的曲线 / 柱样式不一致（`legend-style-mismatch`）：事实只读图例项元素的
+    #     `legend_style_mismatch`（`engine/legendmodel.legend_style_mismatch`，来源确证、认得准、确实不一致才有）。
+    #     画出来、有 `legend_style_source`（worker 确证的来源，ADR 0219）的项才判——`legend_entry.source_gid` 是 0034
+    #     的编辑绑定、可能是猜的，只有它不判；detail 的 source_gid 取确证那条。prop 不认得的略过、同 prop 去重；一种文案 key 用它，
+    #     多于一种用 `legendStyleMismatchMany`；跨项按不一致的属性种数比最糟。label 取 `text` 字段，空白折成一格、截 30 个码位
+    def _entry_el(
+        gid: str = "axes_0.legend.texts_1",
+        *,
+        text: str | None = "Sample B",
+        source: str | None = "axes_0.lines_1",
+        diffs=None,
+        visible: bool | None = None,
+        guessed: str | None = "same",
+    ) -> dict:
+        """`source` = 确证来源（`legend_style_source`）；`guessed` = 0034 的 `legend_entry.source_gid`（缺省同 source）。"""
+        guessed = source if guessed == "same" else guessed
+        el = _el(gid, "legend_text", fontsize=9.0)
+        if text is not None:
+            el["editable"].append({"prop": "text", "type": "text", "value": text})
+        if visible is not None:
+            el["editable"].append({"prop": "visible", "type": "bool", "value": visible})
+        el["legend_entry"] = {"index": int(gid.rsplit("_", 1)[-1])}
+        if guessed is not None:
+            el["legend_entry"]["source_gid"] = guessed
+        if diffs is not None:
+            el["legend_style_mismatch"] = diffs
+            if source is not None:
+                el["legend_style_source"] = source
+        return el
+
+    def _d(prop: str, legend="#9467bd", source="#ff7f0e") -> dict:
+        return {"prop": prop, "legend": legend, "source": source}
+
+    def _legend_case(
+        name: str, entries: list[dict], *, profile_id="lab-publication-v1", hide=False
+    ):
+        m = _clean_manifest()
+        if hide:
+            m["elements"][5]["editable"].append({"prop": "visible", "type": "bool", "value": False})
+        m["elements"].extend(entries)
+        return {"name": name, "profile_id": profile_id, "spec": _spec([_panel("p1", manifest=m)])}
+
+    out.append(
+        _legend_case("legend-style-marker-color", [_entry_el(diffs=[_d("markerfacecolor")])])
+    )
+    for prop in ("color", "linestyle", "linewidth", "marker", "facecolor", "edgecolor"):
+        out.append(_legend_case(f"legend-style-{prop}", [_entry_el(diffs=[_d(prop)])]))
+    out.append(
+        _legend_case(
+            "legend-style-worst-entry-decides-the-message",
+            [
+                _entry_el("axes_0.legend.texts_1", diffs=[_d("color")]),
+                _entry_el(
+                    "axes_0.legend.texts_2",
+                    text="Sample C",
+                    source="axes_0.lines_2",
+                    diffs=[_d("color"), _d("marker", "o", "s")],
+                ),
+                _entry_el(
+                    "axes_0.legend.texts_3", text="Sample D", diffs=[_d("linestyle", "-", "--")]
+                ),
+            ],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-style-same-message-family-not-many",
+            [_entry_el(diffs=[_d("markerfacecolor"), _d("markeredgecolor")])],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-style-unknown-and-duplicate-props",
+            [
+                _entry_el(
+                    diffs=[
+                        _d("zorder"),
+                        "garbage",
+                        _d("color"),
+                        _d("color", "#000000", "#ffffff"),
+                        {"legend": "#000000"},
+                    ]
+                )
+            ],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-style-label-fallback-and-trim",
+            [
+                _entry_el("axes_0.legend.texts_1", text=None, diffs=[_d("color")]),
+                _entry_el(
+                    "axes_0.legend.texts_2",
+                    text="  𝛼 速率   常数\n(k = 0.1)  甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥",
+                    diffs=[_d("color"), _d("linewidth", 1.0, 2.5)],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-style-no-report",
+            [
+                _entry_el("axes_0.legend.texts_1", source=None, diffs=[_d("color")]),
+                _entry_el("axes_0.legend.texts_2", visible=False, diffs=[_d("color")]),
+                _entry_el("axes_0.legend.texts_3", diffs=[]),
+                _entry_el("axes_0.legend.texts_4", diffs=[_d("alpha")]),
+                _entry_el("axes_0.legend.texts_5", diffs={"prop": "color"}),
+                _entry_el("axes_0.legend.texts_6", source="", diffs=[_d("color")]),
+            ],
+        )
+    )
+    out.append(
+        _legend_case(
+            # 来源没确证（代理图例按标签 / 长相被 0034 绑上了曲线）：不报；确证的那条与 0034 猜的不同时，detail 说确证那条
+            "legend-style-unverified-source",
+            [
+                _entry_el(
+                    "axes_0.legend.texts_1",
+                    source=None,
+                    guessed="axes_0.lines_1",
+                    diffs=[_d("color")],
+                ),
+                _entry_el(
+                    "axes_0.legend.texts_2",
+                    text="Blank",
+                    source="axes_0.lines_0",
+                    guessed="axes_0.lines_2",
+                    diffs=[_d("markerfacecolor")],
+                ),
+                _entry_el(
+                    "axes_0.legend.texts_3",
+                    text="Sample D",
+                    source=None,
+                    guessed=None,
+                    diffs=[_d("color")],
+                ),
+            ],
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-style-hidden-legend-no-report",
+            [_entry_el(diffs=[_d("color")])],
+            hide=True,
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-style-free-form", [_entry_el(diffs=[_d("color")])], profile_id="free-form-v1"
+        )
+    )
+    out.append(
+        _legend_case(
+            "legend-style-journal-base",
+            [_entry_el(diffs=[_d("color")])],
+            profile_id="journal-base-v1",
+        )
+    )
+
+    # 9n. ADR 0219 图的科研关系层（`relation-*`）：worker 写的 `relations` 已经是结论，两侧只折叠——只收
     #     `status == "ok"`、`check` 在 RELATION_CHECKS 里、`confidence == "certain"`、主语在这张 manifest 里画出来的；
     #     面板过期 / override 没画进这份 manifest（ADR 0017）整段不判。props 只收闭集里、带 `[这一方, 另一方]` 两个字符串的。
+    #     图例 ↔ 系列只有一份（上面 9m 的 `legend-style-*`）：旧的 `legend-series-mismatch` 即使 certain 也不折叠。
+    #     跨子图同名系列 worker 只给 inferred（同名不等于同一条件来源）——inferred 的一律不进问题面板。
     def _finding(
         check,
         subject,
@@ -926,85 +1088,71 @@ def cases() -> list[dict]:
             "spec": _spec([_panel("p1", manifest=m, **(panel or {}))]),
         }
 
-    LEG = "axes_0.legend.texts_0"
-    leg2 = _el("axes_0.legend.texts_1", "legend_text", fontsize=9.0)
+    LINE = "axes_0.lines_1"
     errbar = _el("axes_0.errorbar_0", "errorbar")
     ax1_line = _el("axes_1.lines_0", "line", linewidth=1.0)
     out.append(
         _rel_case(
-            "relation-legend-color-certain",
-            [_finding("legend-series-mismatch", LEG, binding_default="follow_source", label="A")],
-        )
-    )
-    out.append(
-        _rel_case(
-            "relation-legend-inferred-and-facts-no-report",
+            "relation-inferred-legacy-and-facts-no-report",
             [
-                _finding("legend-series-mismatch", LEG, conf="inferred"),
-                _finding(
-                    "legend-series-linewidth", LEG, props=(), values={"linewidth": [1.0, 2.0]}
-                ),
+                _finding("condition-style-mismatch", LINE, conf="inferred"),
+                _finding("errorbar-color-mismatch", LINE, conf="inferred", props=()),
+                # 旧图例 ↔ 系列 id：图例只有 `legend-style-mismatch` 一份，这里不再折叠
+                _finding("legend-series-mismatch", "axes_0.legend.texts_0"),
                 {
                     "check": "errorbar-meaning",
-                    "confidence": "certain",
-                    "subject": LEG,
+                    "confidence": "inferred",
+                    "subject": LINE,
                     "detail": {"stated": []},
                 },
-                _finding("made-up-check", LEG),
-                _finding("legend-series-mismatch", LEG, conf="sure"),
+                _finding("made-up-check", LINE),
+                _finding("condition-style-mismatch", LINE, conf="sure"),
             ],
         )
     )
     out.append(
         _rel_case(
-            "relation-legend-worst-wins-and-props-filtered",
+            "relation-condition-worst-wins-and-props-filtered",
             [
-                _finding("legend-series-mismatch", LEG, props=("color",), binding_default="custom"),
+                _finding("condition-style-mismatch", LINE, props=("color",), label="A"),
                 _finding(
-                    "legend-series-mismatch",
-                    "axes_0.legend.texts_1",
-                    props=("bogus", "marker", "marker_face", "linestyle"),
-                    values={
-                        "marker": ["o", "s"],
-                        "marker_face": ["#000000", "#ffffff"],
-                        "linestyle": ["-", 7],
-                        "bogus": ["a", "b"],
-                    },
-                    binding_default="nope",
+                    "condition-style-mismatch",
+                    "axes_0.lines_0",
+                    props=("bogus", "marker", "face", "color"),
+                    values={"marker": ["o", "s"], "color": ["#000", 7], "bogus": ["a", "b"]},
                 ),
             ],
-            extra=[leg2],
         )
     )
     out.append(
         _rel_case(
-            "relation-legend-every-prop-filtered-no-report",
+            "relation-every-prop-filtered-no-report",
             [
-                _finding("legend-series-mismatch", LEG, props=("bogus",)),
+                _finding("condition-style-mismatch", LINE, props=("bogus",)),
                 _finding(
-                    "legend-series-mismatch", LEG, props=("color",), values={"color": ["#000"]}
+                    "condition-style-mismatch", LINE, props=("color",), values={"color": ["#000"]}
                 ),
-                _finding("legend-series-mismatch", LEG, props=(), values={}),
+                _finding("condition-style-mismatch", LINE, props=(), values={}),
             ],
         )
     )
-    hidden_legend_case = _rel_case(
+    hidden_case = _rel_case(
         "relation-hidden-or-missing-subject-no-report",
         [
-            _finding("legend-series-mismatch", LEG),
-            _finding("legend-series-mismatch", "axes_9.legend.texts_0"),
-            _finding("legend-series-mismatch", 7),
-            _finding("legend-series-mismatch", ""),
+            _finding("condition-style-mismatch", LINE),
+            _finding("condition-style-mismatch", "axes_9.lines_0"),
+            _finding("condition-style-mismatch", 7),
+            _finding("condition-style-mismatch", ""),
         ],
     )
-    for el in hidden_legend_case["spec"]["panels"][0]["manifest"]["elements"]:
-        if el["gid"] == "axes_0.legend":
+    for el in hidden_case["spec"]["panels"][0]["manifest"]["elements"]:
+        if el["gid"] == LINE:
             el["editable"].append({"prop": "visible", "type": "bool", "value": False})
-    out.append(hidden_legend_case)
+    out.append(hidden_case)
     out.append(
         _rel_case(
             "relation-unknown-status-no-report",
-            [_finding("legend-series-mismatch", LEG)],
+            [_finding("condition-style-mismatch", LINE)],
             status="unknown",
         )
     )
@@ -1012,14 +1160,14 @@ def cases() -> list[dict]:
         out.append(
             _rel_case(
                 f"relation-{label}-panel-no-report",
-                [_finding("legend-series-mismatch", LEG)],
+                [_finding("condition-style-mismatch", LINE)],
                 panel=panel,
             )
         )
     for label, rel in (
         ("not-a-dict", [1, 2]),
         ("findings-not-a-list", {"version": 1, "status": "ok", "findings": {"check": "x"}}),
-        ("no-status", {"version": 1, "findings": [_finding("legend-series-mismatch", LEG)]}),
+        ("no-status", {"version": 1, "findings": [_finding("condition-style-mismatch", LINE)]}),
     ):
         out.append(_rel_case(f"relation-shape-{label}-no-report", [], rel=rel))
     out.append(
@@ -1065,9 +1213,15 @@ def cases() -> list[dict]:
             _rel_case(
                 f"relation-severity-{pid}",
                 [
-                    _finding("legend-series-mismatch", LEG),
+                    _finding(
+                        "errorbar-color-mismatch",
+                        "axes_0.errorbar_0",
+                        props=(),
+                        values={"errorbar": "#ff7f0e", "series": "#1f77b4"},
+                    ),
                     _finding("condition-style-mismatch", "axes_0.lines_1"),
                 ],
+                extra=[errbar],
                 profile_id=pid,
             )
         )

@@ -308,6 +308,7 @@ GUI_BACKENDS = bridgeboot.install_gui_backend_neutralizer(_log_gui_backend)
 GUI_BACKENDS.patch_matplotlib(matplotlib)
 import matplotlib.backends.backend_agg as backend_agg  # noqa: E402
 import matplotlib.figure as mfigure  # noqa: E402
+import matplotlib.legend as mlegend  # noqa: E402
 
 
 def _repair_incomplete_font_registry() -> bool:
@@ -2259,6 +2260,7 @@ class Worker(wireproto.V1Handler):
         # 拦截必须发生在 import 脚本之前（多数脚本 from paper_style import save）
         mfigure.Figure.savefig = _patched_savefig
         figcapture.install_colorbar_capture(mfigure)
+        figcapture.install_legend_capture(mlegend)
         figcapture.install_agg_unhinted_glyph_fallback(backend_agg)
         _install_show_capture()
         _reset_pdf_pages()
@@ -2674,6 +2676,12 @@ class Worker(wireproto.V1Handler):
             **self.session.stems_summary(self.dropped_figures, self.pdf_pages),
             "source_sha256": self._source_sha256,
         }
+        # 写已有文件被系统拒绝（别的程序占着 / 只读）而改写进覆盖层的项目相对路径：图照常出，界面一枚胶囊说清楚
+        # 这次没写进去。加字段，没有时一个字节都不多（ADR 0003 §1）
+        if writetripwire.overlay_active():
+            locked = writetripwire.locked_writes()
+            if locked:
+                result["locked_writes"] = locked
         # The tripwire ledger records attempts before opening a path; it does
         # not prove that a file was successfully written or still exists.
         if self.write_roots and any(
@@ -2791,6 +2799,7 @@ class Worker(wireproto.V1Handler):
                         "redirected_write_attempts",
                         "sandbox_files",
                         "inputs_read",
+                        "locked_writes",
                     }
                 },
             }

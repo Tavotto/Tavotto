@@ -16,7 +16,7 @@
 | `palette-line-markers` | visual | G-024 |
 | `log-axis-nonpositive` | encoding | G-001（V-001） |
 | `bar-baseline-truncated` | encoding | G-002（V-002） |
-| `legend-series-mismatch` | encoding | —（V-012，ADR 0219） |
+| `legend-style-mismatch` | encoding | —（图例与它代表的系列样式不一致；规格全文在 `docs/rules/backend/profiles-and-preflight.md`） |
 | `errorbar-color-mismatch` | encoding | —（V-013，ADR 0219） |
 | `condition-style-mismatch` | visual | —（V-014，ADR 0219） |
 
