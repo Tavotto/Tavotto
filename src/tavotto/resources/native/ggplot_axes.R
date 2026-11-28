@@ -782,11 +782,11 @@ ggplot_source_axis_group <- function(group, total, kinds, write_scale) {
 
 # Keep the original gtable tracks. Only the selected facet and the axis or
 # strip cells it actually owns move, so sibling panels keep their layout.
-ggplot_facet_position_targets <- function(built, table, targets) {
-  if (!identical(class(built$plot$facet)[[1L]], "FacetWrap") ||
-      !ggplot_stock_panel_facet(built$plot$facet) || !is.null(table$vp) ||
+ggplot_facet_position_targets <- function(built, table, targets, panel_slots) {
+  facet <- built$plot$facet
+  if (!ggplot_stock_panel_facet(facet) || !is.null(table$vp) ||
       !ggplot_cartesian_axis_views(built$layout$coord)) return(targets)
-  panel_slots <- vapply(targets, `[[`, integer(1L), "slot")
+  group_strips <- inherits(facet, "FacetGrid")
   cells <- table$layout[panel_slots, , drop = FALSE]
   rownames(cells) <- names(panel_slots)
   supported <- function(slot) {
@@ -803,7 +803,13 @@ ggplot_facet_position_targets <- function(built, table, targets) {
     slots <- grep(paste0("^(axis|strip)-", substring(side, 1L, 1L), "-"), table$layout$name)
     for (slot in slots) {
       if (inherits(table$grobs[[slot]], "zeroGrob")) next
-      gid <- ggplot_tick_facet_owner(table$layout[slot, ], cells, side)
+      cell <- table$layout[slot, ]
+      if (group_strips && startsWith(cell$name, "strip-")) {
+        # A grid strip labels its entire row or column. Keep a shared
+        # strip in its own track when one of those facets moves.
+        if (sum(ggplot_facet_track_members(cell, cells, side)) > 1L) next
+      }
+      gid <- ggplot_tick_facet_owner(cell, cells, side)
       if (is.null(gid) || !isTRUE(targets[[gid]]$position)) next
       if (!supported(slot)) {
         targets[[gid]]$position <- FALSE
@@ -929,7 +935,7 @@ ggplot_faceted_axes_targets <- function(built, table, panels, axis_groups) {
       for (gid in peers[-1L]) targets[[gid]]$links[[axis]] <- peers[[1L]]
     }
   }
-  ggplot_facet_position_targets(built, table, targets)
+  ggplot_facet_position_targets(built, table, targets, stats::setNames(slots, paste0("axes_", ids)))
 }
 
 ggplot_edit_facet_axes <- function(table, layout, theme, target, edit) {

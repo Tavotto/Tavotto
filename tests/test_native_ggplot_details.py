@@ -1690,3 +1690,125 @@ plot <- ggplot2::ggplot(d, ggplot2::aes({mapping})) +
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, source.name, rscript)
         assert _render(app, asset, [])["svg"] == hot["svg"]
+
+
+def test_native_grid_facet_placement_preserves_shared_row_and_column_strips(tmp_path):
+    project = tmp_path / "Independent grid cell"
+    project.mkdir()
+    script = project / "grid.R"
+    script.write_text(
+        """\
+d <- expand.grid(x = c(1, 3, 6), row = c("North row", "South row"),
+                 column = c("West column", "East column"))
+d$y <- d$x * (1 + (d$row == "South row")) + (d$column == "West column") + .5
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() +
+  ggplot2::geom_point() +
+  ggplot2::facet_grid(ggplot2::vars(row), ggplot2::vars(column), axes = "all", switch = "both") +
+  ggplot2::theme_bw() + ggplot2::theme(strip.placement = "outside")
+""",
+        encoding="utf-8",
+    )
+    (project / "mpl_response.py").write_text(MPL_SCRIPT, encoding="utf-8")
+    rscript = _rscript_with_capture_packages()
+    route = "/api/layouts/Facet_grid"
+    target = "axes_1"
+    ns = "{http://www.w3.org/2000/svg}"
+    labels = {"North row", "South row", "East column", "West column"}
+
+    def strips(svg):
+        return {
+            node.text: node.attrib
+            for node in ElementTree.fromstring(svg).iter(ns + "text")
+            if node.text in labels
+        }
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        first = _render(app, asset, [])
+        previous = _element(first, target)
+        assert previous["resizable"] is True
+        original_extent = previous["bbox"]
+        request = [
+            original_extent[0] + 0.04,
+            1 - original_extent[1] - original_extent[3] + 0.03,
+            original_extent[2] * 0.8,
+            original_extent[3] * 0.75,
+        ]
+        edit = {
+            "gid": target,
+            "prop": "position",
+            "value": request,
+            "identity": previous["identity"],
+        }
+        next_render = _render(app, asset, [edit])
+        assert next_render["warnings"] == []
+        box = _element(next_render, target)["bbox"]
+        x, y, width, height = request
+        assert box == pytest.approx([x, 1 - y - height, width, height])
+        assert strips(first["svg"]).keys() == labels
+        assert strips(next_render["svg"]) == strips(first["svg"])
+        for side in ("x.bottom", "y.left"):
+            ticks = "axis." + side + ".ticks."
+            assert (
+                _element(next_render, ticks + target)["bbox"]
+                != _element(first, ticks + target)["bbox"]
+            )
+            peer = ticks + "axes_4"
+            assert _element(next_render, peer)["bbox"] == _element(first, peer)["bbox"]
+        line = "layer.1.panel.1.line"
+        assert _element(next_render, line)["geometry"]["clip"] == pytest.approx(box)
+        assert (
+            _element(next_render, line)["geometry"]["paths"]
+            != _element(first, line)["geometry"]["paths"]
+        )
+        for index in (2, 3, 4):
+            peer = "layer.1.panel." + str(index) + ".line"
+            assert _element(next_render, peer)["geometry"] == _element(first, peer)["geometry"]
+            axes = "axes_" + str(index)
+            assert _element(next_render, axes)["bbox"] == _element(first, axes)["bbox"]
+        assert _render(app, asset, [])["svg"] == first["svg"]
+        assert _render(app, asset, [edit])["svg"] == next_render["svg"]
+        w, h = next_render["manifest"]["size_mm"]
+        registry = app.call("/api/registry/probe", {"script": "mpl_response.py"}, timeout=120)[1]
+        (mpl,) = [
+            entry["asset_id"] for entry in registry["descriptors"] if entry["stem"] == "Signal"
+        ]
+        reference = _render(app, mpl, [])
+        mpl_w, mpl_h = reference["manifest"]["size_mm"]
+        mpl_edits = [
+            {"gid": _title(reference, "text")["gid"], "prop": "text", "value": "Mixed grid"}
+        ]
+        layout = {
+            "schema": 3,
+            "project": {"id": "moved-grid", "name": "Grid"},
+            "activeCanvasId": "main",
+            "canvases": [
+                {
+                    "id": "main",
+                    "name": "Grid",
+                    "schema": 2,
+                    "page": {"w": w + mpl_w + 15, "h": max(h, mpl_h) + 10},
+                    "objects": [
+                        {**_panel("r", asset, 5, [edit], native_width=w), "h": h, "nativeH": h},
+                        {
+                            **_panel("m", mpl, 10 + w, mpl_edits, native_width=mpl_w),
+                            "h": mpl_h,
+                            "nativeH": mpl_h,
+                        },
+                    ],
+                    "guides": [],
+                }
+            ],
+        }
+        assert app.call(route + "?target=project", layout)[1]["ok"]
+        warm = _export_files(app, _canvas_export_request(app.call(route)[1], "Warm grid"))
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        saved = app.call(route)[1]
+        assert _archived_previews(app, saved)["r"] == next_render["svg"]
+        assert saved["canvases"][0]["objects"][0]["overrides"] == [edit]
+        cold = _export_files(app, _canvas_export_request(saved, "Cold grid"))
+        with pymupdf.open(warm["pdf"]) as before, pymupdf.open(cold["pdf"]) as after:
+            assert "Mixed grid" in after[0].get_text() and "East column" in after[0].get_text()
+            assert before[0].get_pixmap().samples == after[0].get_pixmap().samples
+        assert warm["png"].read_bytes() == cold["png"].read_bytes()

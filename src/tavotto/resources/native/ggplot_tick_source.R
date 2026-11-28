@@ -150,10 +150,14 @@ ggplot_with_tick_labels <- function(plot, recipes) {
   ggplot_facet_adjust(plot, "tick_labels", recipes, ggplot_facet_tick_labels)
 }
 
-ggplot_tick_facet_owner <- function(cell, panels, position) {
+ggplot_facet_track_members <- function(cell, panels, position) {
   across <- if (position %in% c("top", "bottom")) c("l", "r") else c("t", "b")
-  same <- panels[[across[[1L]]]] == cell[[across[[1L]]]] &
+  panels[[across[[1L]]]] == cell[[across[[1L]]]] &
     panels[[across[[2L]]]] == cell[[across[[2L]]]]
+}
+
+ggplot_tick_facet_owner <- function(cell, panels, position) {
+  same <- ggplot_facet_track_members(cell, panels, position)
   gap <- switch(position, bottom = cell$t - panels$b, top = panels$t - cell$b,
                 left = panels$l - cell$r, right = cell$l - panels$r)
   matching <- which(same & gap > 0L)

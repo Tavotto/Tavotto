@@ -92,7 +92,7 @@
         "independent scatter styling for supported geom_pointrange center markers, including protected writeback with the interval style",
         "verified source writeback of viewing limits, scale and reversal for independent supported facet axes",
         "independent X and Y axis reversal for supported Cartesian layers including native raster cell and placement reversal",
-        "independent placement and resizing of supported facet_wrap panels with their own guides and strip labels",
+        "independent placement and resizing of supported facet_wrap and facet_grid panels with owned axes and labels, preserving shared grid strips",
         "independent fitted stroke and confidence band style for supported geom_smooth layers by facet, including verified source writeback",
         "per-axis major grid visibility and shared grid color, opacity, stroke width and style on supported Cartesian panels and facets",
         "independent visibility plus whole-frame and per-side stroke color and width for supported Cartesian plot borders and facets",
