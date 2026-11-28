@@ -95,6 +95,7 @@
         "independent X and Y axis reversal for supported Cartesian layers including native raster cell and placement reversal",
         "independent placement and resizing of supported facet_wrap and facet_grid panels with owned axes and labels, preserving shared grid strips",
         "independent fitted stroke and confidence band style for supported geom_smooth layers by facet, including verified source writeback",
+        "color, width and line style for fitted curves by actual mapped category within a facet, with verified source writeback",
         "per-axis major grid visibility and shared grid color, opacity, stroke width and style on supported Cartesian panels and facets",
         "independent visibility plus whole-frame and per-side stroke color and width for supported Cartesian plot borders and facets",
         "verified source writeback of visibility, stroke color and width for individual supported Cartesian panel edges",

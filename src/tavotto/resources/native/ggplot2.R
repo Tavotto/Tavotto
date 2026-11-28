@@ -1051,7 +1051,8 @@ ggplot_layer_priorities <- function(panels, layer_grobs) {
 
 ggplot_layer_order_targets <- function(table, priorities, targets) {
   eligible <- Filter(Negate(is.null), lapply(targets, function(target) {
-    if (length(target$parts) || !is.null(target$group) || !is.null(target$cap_rows)) return(NULL)
+    if (length(target$parts) || !is.null(target$group) || !is.null(target$cap_rows) ||
+        !is.null(target$smooth_child)) return(NULL)
     slot <- target$slot
     if (is.null(slot) || is.null(target$child)) return(NULL)
     ranks <- priorities[[as.character(slot)]]
@@ -1414,6 +1415,32 @@ ggplot_errorbar_group_edits <- function(table, targets, edits) {
   table
 }
 
+ggplot_smooth_category_draws <- function(draws, groups, layout) {
+  if (is.null(groups)) return(list())
+  result <- list()
+  for (draw in draws) {
+    membership <- groups$membership[[as.character(draw$panel_id)]]
+    if (length(membership) != nrow(draw$rows) || anyNA(membership)) next
+    paths <- ggplot_smooth_group_strokes(draw$grob, draw$rows, layout, draw$panel_id)
+    slots <- vapply(paths, function(indices) {
+      category <- unique(membership[indices])
+      if (length(category) == 1L) category else NA_integer_
+    }, integer(1L))
+    if (anyNA(slots) || anyDuplicated(slots)) next
+    for (child in names(slots)) {
+      key <- slots[[child]]
+      local <- draw
+      local$rows <- draw$rows[paths[[child]], , drop = FALSE]
+      local$smooth_child <- as.integer(child)
+      local$smooth_key <- key
+      local$smooth_value <- as.character(groups$keys[[key]])
+      local$smooth_label <- groups$labels[[key]]
+      result <- c(result, list(local))
+    }
+  }
+  result
+}
+
 ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
   if (is.null(panels)) return(list())
   targets <- list()
@@ -1429,7 +1456,10 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       ggplot_step_parameters(layer)
     }
     mapping <- ggplot_styled_layer_mapping(layer)
-    if (is.null(mapping) || (smooth && ggplot_layer_has_legend_key(built, layer, mapping))) next
+    if (is.null(mapping)) next
+    scoped_smooth <- smooth && !panels$single && "colour" %in% mapping &&
+      !length(intersect(mapping, c("linewidth", "size", "linetype")))
+    if (smooth && !scoped_smooth && ggplot_layer_has_legend_key(built, layer, mapping)) next
     key_name <- ggplot_curve_key_name(kind)
     guide_keys <- integer()
     if (interval && ggplot_layer_has_legend_key(built, layer, mapping)) {
@@ -1439,7 +1469,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       ))
       next
     }
-    if (!interval) {
+    if (!interval && !scoped_smooth) {
       guide_keys <- ggplot_line_guide_keys(built, layer, key_name, mapping)
       if (is.null(guide_keys)) next
     }
@@ -1451,9 +1481,13 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     parts <- list()
     paints <- list()
     drawn <- ggplot_panel_draws(panels, layer_grobs[[index]], built$data[[index]])
+    if (scoped_smooth) {
+      mapped <- ggplot_discrete_layer_groups(built, mapping, maps, index, "colour")
+      drawn <- ggplot_smooth_category_draws(drawn, mapped, built$layout)
+    }
     for (draw in drawn) {
       final <- if (linerange) ggplot_linerange_segment(draw$grob) else if (smooth) {
-        ggplot_single_smooth_stroke(draw$grob)
+        ggplot_smooth_stroke(draw$grob, draw$smooth_child)
       } else draw$grob
       line <- final$tavotto_linerange_base %||% final$tavotto_cap_base %||% final$tavotto_curve_base %||% final
       suffix <- if (panels$single) "" else paste0(".panel.", draw$panel_id)
@@ -1469,7 +1503,8 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       if (!is_positive_ggplot_number(width)) next
       rgba <- tryCatch(grDevices::col2rgb(unique(line$gp$col), alpha = TRUE), error = function(error) NULL)
       if (is.null(rgba) || !ncol(rgba)) next
-      fixed_colour <- !"colour" %in% mapping && !length(guide_keys) && ncol(rgba) == 1L
+      fixed_colour <- (!"colour" %in% mapping || !is.null(draw$smooth_key)) &&
+        !length(guide_keys) && ncol(rgba) == 1L
       opacity_editable <- !interval && !smooth && fixed_colour && !"alpha" %in% mapping
       if (any(rgba[4L, ] == 0L) && !opacity_editable && !(linerange && !"alpha" %in% mapping)) next
       lty <- unique(line$gp$lty)
@@ -1480,6 +1515,10 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       if (length(style) != 1L) next
       gid <- paste0("layer.", index, suffix, if (interval) ".errorbar" else ".line")
       facts <- list(kind, draw$rows, if (is.null(final$tavotto_curve_style)) line$gp else final$gp)
+      if (!is.null(draw$smooth_key)) {
+        gid <- paste0(gid, ".group.", draw$smooth_key)
+        facts <- c(facts, list(draw$smooth_value))
+      }
       if (!panels$single) facts <- c(facts, list(draw$facet))
       if (length(guide_keys)) {
         facts <- c(facts, lapply(built$plot$guides$params[guide_keys], function(params) {
@@ -1495,7 +1534,8 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       shown <- if (!is.null(interval_count)) ggplot_errorbar_visible(final, seq_len(interval_count))
       target <- list(
         slot = draw$slot, child = draw$grob$name, index = index, context = context,
-        interval = interval, smooth = smooth,
+        interval = interval, smooth = smooth, smooth_child = draw$smooth_child,
+        smooth_value = draw$smooth_value, smooth_label = draw$smooth_label,
         visibility_editable = !is.null(shown), visible = shown,
         linerange = linerange, interval_count = interval_count,
         stroke_categories = stroke_categories,
@@ -1582,7 +1622,7 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
     grid::downViewport(viewport, strict = TRUE)
     grob <- grid::grid.get(do.call(grid::gPath, as.list(c(path, target$child))), strict = TRUE)
     line <- if (isTRUE(target$linerange)) ggplot_linerange_segment(grob) else if (isTRUE(target$smooth)) {
-      ggplot_single_smooth_stroke(grob)
+      ggplot_smooth_stroke(grob, target$smooth_child)
     } else grob
     widths <- line$gp$lwd
     colours <- line$gp$col
@@ -1610,10 +1650,12 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
     paths <- ggplot_device_paths(path_data$x[points], path_data$y[points], path_data$id[points], FALSE, frame_pt)
     if (!length(paths) || !is_positive_ggplot_number(width)) stop("Invalid native R stroke geometry.")
     visible <- any(grDevices::col2rgb(colours, alpha = TRUE)[4L, ] > 0)
+    child_order <- if (isTRUE(target$smooth)) {
+      if (is.null(target$smooth_child)) .5 else target$smooth_child / (length(grob$children) + 1)
+    } else 0
     geometry <- list(kind = if (target$interval || length(paths) != 1L) "multi_path" else "polyline",
                      paths = paths, fill = FALSE, stroke = visible, stroke_pt = width,
-                     paint_order = match(target$child, table$grobs[[target$slot]]$childrenOrder) +
-                       if (isTRUE(target$smooth)) .5 else 0)
+                     paint_order = match(target$child, table$grobs[[target$slot]]$childrenOrder) + child_order)
     if (target$clip) geometry$clip <- ggplot_panel_clip(frame_pt)
     pad <- width / (2 * frame_pt)
     bbox <- ggplot_paths_bbox(paths, pad)
@@ -1707,6 +1749,10 @@ ggplot_line_source_plan <- function(state, target, patch, edits) {
   style <- ggplot_line_style(target, patch)
   if (isTRUE(target$smooth)) {
     geometry <- list(kind = "fixed_smooth", facet = target$facet, values = patch)
+    if (!is.null(target$smooth_value)) {
+      geometry$kind <- "smooth_curves"
+      geometry$category <- list(value = target$smooth_value)
+    }
     return(ggplot_fixed_layer_source(state, target, patch, NULL, geometry))
   }
   aesthetics <- patch[intersect("alpha", names(patch))]
@@ -1780,7 +1826,7 @@ ggplot_edit_line_part <- function(table, target, group, patch, change) {
     return(table)
   }
   if (isTRUE(target$smooth)) {
-    panel$children[[target$child]] <- ggplot_apply_smooth_stroke(line, patch)
+    panel$children[[target$child]] <- ggplot_apply_smooth_stroke(line, patch, target$smooth_child)
     table$grobs[[target$slot]] <- panel
     return(table)
   }
@@ -2936,6 +2982,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       editable <- c(editable, list(visible))
     }
     label <- ggplot_layer_label("\u66f2\u7ebf", target)
+    if (!is.null(target$smooth_label)) label <- paste(label, target$smooth_label, sep = " \u00b7 ")
     if (length(target$parts)) label <- paste(label, "\u5168\u90e8\u5206\u9762", sep = " \u00b7 ")
     if (!is.null(target$group)) label <- paste(label, target$group$label, sep = " \u00b7 ")
     element <- c(list(gid = gid, role = "line", label = label,

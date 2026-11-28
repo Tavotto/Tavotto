@@ -1892,3 +1892,89 @@ grDevices::dev.off()
         asset = _run_ggplot(app, source.name, rscript)
         rebuilt = _render(app, asset, [])
         assert rebuilt["svg"] == hot["svg"]
+
+
+def test_native_mapped_smooth_strokes_follow_categories_with_same_ink(tmp_path):
+    project = tmp_path / "Mapped smooth curves"
+    project.mkdir()
+    source = project / "smooth.R"
+    source.write_text(
+        """\
+d <- expand.grid(x = 1:9L, group = c("Control", "Treatment"), facet = c("East", "West"))
+d$y <- d$x + ifelse(d$x %% 3 == 0, 1, -2) + (d$facet == "West")
+fit <- function(formula, data, ...) {
+  cat("fit\n", file = "fits.txt", append = TRUE)
+  stats::lm(formula, data = data)
+}
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
+  ggplot2::geom_smooth(method = fit, formula = y ~ x, fill = "#AEC5E5") +
+  ggplot2::facet_wrap(~facet) +
+  ggplot2::scale_colour_manual(values = c(Control = "#49658B", Treatment = "#49658B"))
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    ns = "{http://www.w3.org/2000/svg}"
+
+    def drawn(svg, tag, inks):
+        return [
+            node.attrib
+            for node in ElementTree.fromstring(svg).iter(ns + tag)
+            if any(ink in node.get("style", "").upper() for ink in inks)
+        ]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        control = _element(original, "layer.1.panel.2.line.group.1")
+        treatment = _element(original, "layer.1.panel.2.line.group.2")
+        assert control["label"].endswith("Control") and treatment["label"].endswith("Treatment")
+        assert control["identity"] != treatment["identity"]
+        assert control["geometry"]["paths"] == treatment["geometry"]["paths"]
+        assert control["geometry"]["paint_order"] < treatment["geometry"]["paint_order"]
+        fit_calls = (project / "fits.txt").read_bytes()
+        assert fit_calls == b"fit\n" * 4
+        colors = ("#49658B", "#9E4B75", "#227756")
+        edits = [
+            {
+                "gid": control["gid"],
+                "prop": "color",
+                "value": colors[1],
+                "identity": control["identity"],
+            },
+            {
+                "gid": treatment["gid"],
+                "prop": "color",
+                "value": colors[2],
+                "identity": treatment["identity"],
+            },
+            {
+                "gid": treatment["gid"],
+                "prop": "linewidth",
+                "value": 2.5,
+                "identity": treatment["identity"],
+            },
+        ]
+        changed = _render(app, asset, edits)
+        assert not changed["warnings"]
+        before = drawn(original["svg"], "polyline", colors)
+        after = drawn(changed["svg"], "polyline", colors)
+        fits_before = [node for node in before if len(node["points"].split()) > 2]
+        fits_after = [node for node in after if len(node["points"].split()) > 2]
+        keys_before = drawn(original["svg"], "line", colors)
+        keys_after = drawn(changed["svg"], "line", colors)
+        assert len(fits_after) == len(fits_before) == 4 and len(keys_before) == 2
+        assert keys_before == keys_after
+        assert fits_before[:2] == fits_after[:2]
+        assert [node["points"] for node in fits_after] == [node["points"] for node in fits_before]
+        assert colors[1] in fits_after[2]["style"] and colors[2] in fits_after[3]["style"]
+        assert drawn(changed["svg"], "polygon", ("#AEC5E5",)) == drawn(
+            original["svg"], "polygon", ("#AEC5E5",)
+        )
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert (project / "fits.txt").read_bytes() == fit_calls
+        _write_native_figure_style(app, source, "/api/layouts/Mapped_smooth", asset, changed, edits)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        assert _render(app, asset, [])["svg"] == changed["svg"]

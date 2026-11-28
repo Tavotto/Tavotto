@@ -109,14 +109,15 @@ ggplot_apply_ribbon_styles <- function(grob, rows, layout, panel, values) {
   grob
 }
 
-ggplot_single_smooth_stroke <- function(grob) {
+ggplot_smooth_stroke <- function(grob, child = NULL) {
   if (!inherits(grob, "gTree") || !is.null(grob$vp)) return(NULL)
-  strokes <- Filter(function(child) inherits(child, "polyline"), grob$children)
-  if (length(strokes) == 1L) strokes[[1L]]
+  strokes <- which(vapply(grob$children, inherits, logical(1L), "polyline"))
+  if (is.null(child) && length(strokes) == 1L) child <- strokes[[1L]]
+  if (length(child) == 1L && child %in% strokes) grob$children[[child]]
 }
 
-ggplot_apply_smooth_stroke <- function(grob, values) {
-  line <- ggplot_single_smooth_stroke(grob)
+ggplot_apply_smooth_stroke <- function(grob, values, child = NULL) {
+  line <- ggplot_smooth_stroke(grob, child)
   if (is.null(line)) stop("Tavotto could not match the fitted R curve.")
   if (!is.null(values$linewidth)) line$gp$lwd <- values$linewidth / ggplot_lwd_pt
   if (!is.null(values$linestyle)) line$gp$lty <- unname(ggplot_line_types[[values$linestyle]])
@@ -124,6 +125,48 @@ ggplot_apply_smooth_stroke <- function(grob, values) {
     line$gp$col <- scales::alpha(values$color, grDevices::col2rgb(line$gp$col, alpha = TRUE)[4L, ] / 255)
   }
   grob$children[[line$name]] <- line
+  grob
+}
+
+# Redraw the already fitted rows with distinct stroke pigments to associate
+# the original children with native groups, even when their shapes coincide.
+ggplot_smooth_group_strokes <- function(grob, rows, layout, panel) {
+  if (!inherits(grob, "gTree") || !is.null(grob$vp) || anyNA(rows$group)) return(NULL)
+  parts <- which(vapply(grob$children, inherits, logical(1L), "polyline"))
+  groups <- split(seq_len(nrow(rows)), rows$group)
+  flip <- unique(rows$flipped_aes)
+  if (!length(parts) || length(parts) != length(groups) || length(groups) > 4096L ||
+      length(flip) != 1L || !is.logical(flip) || is.na(flip)) return(NULL)
+  pigment <- sprintf("#%06X", seq_along(groups))
+  rows$colour <- pigment[match(as.character(rows$group), names(groups))]
+  probe <- tryCatch(
+    ggplot2::GeomSmooth$draw_panel(rows, layout$panel_params[[panel]], layout$coord, se = FALSE, flipped_aes = flip),
+    error = function(error) NULL
+  )
+  strokes <- Filter(function(child) inherits(child, "polyline"), probe$children)
+  if (length(strokes) != length(parts)) return(NULL)
+  compatible <- Map(function(original, identified) {
+    identical(original$id, identified$id) && identical(original$id.lengths, identified$id.lengths) &&
+      isTRUE(all.equal(original$x, identified$x)) && isTRUE(all.equal(original$y, identified$y))
+  }, grob$children[parts], strokes)
+  if (!all(as.logical(compatible))) return(NULL)
+  identities <- vapply(strokes, function(stroke) {
+    ink <- ggplot_uniform_pigment(stroke$gp$col)
+    if (is.null(ink)) NA_integer_ else match(ink$rgb, pigment)
+  }, integer(1L))
+  if (anyNA(identities) || anyDuplicated(identities)) return(NULL)
+  stats::setNames(groups[identities], as.character(parts))
+}
+
+ggplot_apply_local_smooth_curve <- function(grob, rows, layout, panel, values) {
+  groups <- ggplot_smooth_group_strokes(grob, rows, layout, panel)
+  if (is.null(groups)) stop("Tavotto could not match the grouped R smooth curves.")
+  for (child in names(groups)) {
+    patch <- lapply(values, function(value) unique(value[groups[[child]]]))
+    if (any(lengths(patch) != 1L)) stop("Tavotto found a mixed R smooth category.")
+    patch <- Filter(function(value) !is.na(value), patch)
+    if (length(patch)) grob <- ggplot_apply_smooth_stroke(grob, patch, as.integer(child))
+  }
   grob
 }
 

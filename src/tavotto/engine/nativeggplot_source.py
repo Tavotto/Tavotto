@@ -397,6 +397,11 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_ribbon_geometry.R",
         "ggplot_apply_fixed_smooth_paint",
     ),
+    "smooth_curves": (
+        ("GeomSmooth",),
+        "ggplot_ribbon_geometry.R",
+        "ggplot_apply_local_smooth_curve",
+    ),
     "fixed_ribbon": (
         ("GeomRibbon", "GeomArea"),
         "ggplot_ribbon_geometry.R",
@@ -511,11 +516,15 @@ def _native_layer_geometry(source: dict) -> dict | None:
         ):
             return recipe
         return None
-    if kind in {"curves", "points"}:
-        validator = _curve_style_value if kind == "curves" else _point_style_value
+    if kind in {"curves", "points", "smooth_curves"}:
+        validator = _point_style_value if kind == "points" else _curve_style_value
+        if kind == "smooth_curves" and (
+            facet is None or not values.keys() <= {"color", "linewidth", "linestyle"}
+        ):
+            return None
         if (
             isinstance(recipe.get("category", {}).get("value"), str)
-            and (kind == "curves" or _point_recipe_aesthetics(recipe))
+            and (kind != "points" or _point_recipe_aesthetics(recipe))
             and all(
                 source["edited"].get(prop) == value and validator(prop, value)
                 for prop, value in values.items()
@@ -765,7 +774,14 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                     f"jsonlite::fromJSON({literal}, simplifyVector=FALSE)))"
                 )
             geometry = f", {native_recipes}, {adjust}"
-            if kind in {"points", "pointrange_centers", "ribbons", "fixed_ribbon", "fixed_smooth"}:
+            if kind in {
+                "points",
+                "pointrange_centers",
+                "ribbons",
+                "fixed_ribbon",
+                "fixed_smooth",
+                "smooth_curves",
+            }:
                 sources.add("ggplot_pigment.R")
             if kind == "pointrange_centers":
                 sources.add("ggplot_interval_geometry.R")
