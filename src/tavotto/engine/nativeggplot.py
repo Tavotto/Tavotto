@@ -32,6 +32,7 @@ from .manifest_fields import (
     hatch_pattern_field,
     layer_order_field,
     legend_columns_field,
+    legend_spacing_fields,
     marker_field,
     opacity_field,
     point_size_field,
@@ -292,11 +293,18 @@ class GgplotTarget:
                 continue
             legend_context = element.pop("legend_context", None)
             if legend_context is not None:
+                fields = []
                 columns = element.pop("legend_columns", None)
                 if columns is not None:
-                    element["editable"] = [
+                    fields.append(
                         legend_columns_field(columns["current"], original=columns.get("original"))
-                    ]
+                    )
+                spacing = element.pop("legend_spacing", None)
+                if spacing:
+                    fields.extend(
+                        legend_spacing_fields(spacing["current"], originals=spacing["original"])
+                    )
+                element["editable"] = fields
                 identity_context = element.pop("legend_identity_context", legend_context)
                 element["identity"] = _legend_identity(element["gid"], identity_context)
                 if identity_context != legend_context:

@@ -2393,3 +2393,129 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         legend = _element(reopened, legend["gid"])
         assert next(field["value"] for field in legend["editable"] if field["prop"] == "ncol") == 2
         assert _element(reopened, entry["gid"])["label"] == "Bay"
+
+
+def test_native_legend_spacing_uses_label_em_and_survives_two_source_writes(tmp_path):
+    project = tmp_path / "Legend spacing"
+    project.mkdir()
+    source = project / "Legend.R"
+    source.write_text(
+        """\
+d <- data.frame(x = 1:6, y = c(2, 4, 3, 7, 8, 9), category = LETTERS[1:6])
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = category)) +
+  ggplot2::geom_point() + ggplot2::labs(colour = "Landforms") +
+  ggplot2::guides(colour = ggplot2::guide_legend(ncol = 2)) +
+  ggplot2::theme(
+    legend.text = ggplot2::element_text(size = 10, margin = ggplot2::margin(l = 5, unit = "bigpts")),
+    legend.key.width = grid::unit(14, "bigpts"),
+    legend.key.spacing.x = grid::unit(3, "bigpts"),
+    legend.key.spacing.y = grid::unit(2, "bigpts"),
+    legend.margin = ggplot2::margin(4, 4, 4, 4, unit = "bigpts"),
+    legend.key = ggplot2::element_rect(fill = "#DDE6EA", colour = NA),
+    legend.background = ggplot2::element_rect(fill = "#F2E7DD", colour = NA)
+  )
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    ns = "{http://www.w3.org/2000/svg}"
+    original_values = {
+        "handlelength": 1.4,
+        "handletextpad": 0.5,
+        "labelspacing": 0.2,
+        "columnspacing": 0.3,
+        "borderpad": 0.4,
+    }
+    values = {
+        "handlelength": 2.1,
+        "handletextpad": 0.8,
+        "labelspacing": 0.7,
+        "columnspacing": 1.2,
+        "borderpad": 0.9,
+    }
+
+    def dimensions(svg):
+        tree = ElementTree.fromstring(svg)
+        labels = {
+            node.text: (float(node.get("x")), float(node.get("y")))
+            for node in tree.iter(ns + "text")
+            if node.text in set("ABCDEF")
+        }
+        assert labels.keys() == set("ABCDEF")
+        rectangles = list(tree.iter(ns + "rect"))
+
+        def rect_coordinates(color):
+            return [
+                tuple(float(node.get(key)) for key in ("x", "y", "width"))
+                for node in rectangles
+                if color in node.get("style", "")
+            ]
+
+        keys = sorted(rect_coordinates("#DDE6EA"))
+        assert len(keys) == 6
+        (frame,) = rect_coordinates("#F2E7DD")
+        return {
+            "handlelength": keys[0][2],
+            "handletextpad": labels["A"][0] - keys[0][0] - keys[0][2],
+            "labelspacing": labels["B"][1] - labels["A"][1],
+            "columnspacing": keys[3][0] - keys[0][0],
+            "borderpad": keys[0][0] - frame[0],
+        }
+
+    def legend(snapshot):
+        return _element(snapshot, "legend.right")
+
+    def props(snapshot):
+        return {field["prop"]: field["value"] for field in legend(snapshot)["editable"]}
+
+    def patch(snapshot, prop, value):
+        target = legend(snapshot)
+        return {"gid": target["gid"], "identity": target["identity"], "prop": prop, "value": value}
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        assert props(original) == {"ncol": 2, **original_values}
+        before = dimensions(original["svg"])
+        changes = [patch(original, prop, value) for prop, value in values.items()]
+        for edit in changes:
+            prop = edit["prop"]
+            single = _render(app, asset, [edit])
+            measured = dimensions(single["svg"])
+            assert measured[prop] - before[prop] == pytest.approx(
+                10 * (edit["value"] - original_values[prop]), abs=0.04
+            )
+        changed = _render(app, asset, changes)
+        assert not changed["warnings"] and props(changed) == {"ncol": 2, **values}
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, changes)["svg"] == changed["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/Spacing", asset, changed, changes)
+
+    with sidecar_app(project, tmp_path / "reopen") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == changed["svg"]
+        assert props(reopened) == {"ncol": 2, **values}
+        changes = [patch(reopened, "columnspacing", 1.7)]
+        final = _render(app, asset, changes)
+        assert props(final) == {"ncol": 2, **values, "columnspacing": 1.7}
+        _write_native_figure_style(app, source, "/api/layouts/Spacing", asset, final, changes)
+
+    with sidecar_app(project, tmp_path / "second_reopen") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        assert _render(app, asset, [])["svg"] == final["svg"]
+
+        single_source = project / "Single.R"
+        single_source.write_text(
+            """\
+plot <- ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg, colour = "Cars")) +
+  ggplot2::geom_point() + ggplot2::labs(colour = "Group")
+""",
+            encoding="utf-8",
+        )
+        single = _run_ggplot(app, single_source.name, rscript)
+        before = _render(app, single, [])
+        assert props(before).keys() == original_values.keys()
+        resized = _render(app, single, [patch(before, "handletextpad", 2)])
+        assert props(resized)["handletextpad"] == 2
+        assert resized["svg"] != before["svg"]

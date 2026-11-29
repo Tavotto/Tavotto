@@ -20,7 +20,12 @@ from pathlib import Path
 from . import config, execspec, executionfact, nativeggplot, projectenv, runtime, scriptadjust
 from .colorscale import CMAPS, COLORBAR_EXTENSIONS, COLORBAR_ORIENTATIONS, PALETTE_CATALOG_PATH
 from .fixtools import cmdsandbox, trial, winappcontainer
-from .manifest_fields import AXIS_FRAME_SIDES, HATCH_LINEWIDTH_PT, LEGEND_MAX_COLUMNS
+from .manifest_fields import (
+    AXIS_FRAME_SIDES,
+    HATCH_LINEWIDTH_PT,
+    LEGEND_MAX_COLUMNS,
+    LEGEND_SPACING_LIMITS,
+)
 
 _R_AXIS_TRANSFORMS = {
     "linear": "scales::transform_identity()",
@@ -1497,23 +1502,39 @@ def _r_legend_position_block(name: str, recipes: list[str]) -> str:
     )
 
 
-def _native_legend_column_writes(
+def _native_legend_layout_writes(
     hot: dict | None, patches: list[dict]
 ) -> tuple[list[str], set[tuple[str, str]]]:
-    columns = {patch["gid"]: patch["value"] for patch in patches if patch["prop"] == "ncol"}
+    edits = defaultdict(dict)
+    for patch in patches:
+        prop = patch["prop"]
+        if prop == "ncol" or prop in LEGEND_SPACING_LIMITS:
+            edits[patch["gid"]][prop] = patch["value"]
     recipes = []
     written = set()
     for element in (hot or {}).get("elements", ()):
         gid = element["gid"]
-        plan = element.get("source_legend_columns")
-        count = columns.get(gid)
-        if (
-            element["role"] != "legend"
-            or not plan
-            or type(count) not in (int, float)
+        plan = element.get("source_legend_layout")
+        if element["role"] != "legend" or not plan or gid not in edits:
+            continue
+        count = plan.get("ncol")
+        spacing = plan.get("spacing") or {}
+        if not isinstance(spacing, dict):
+            continue
+        planned = {**spacing, **({"ncol": count} if count is not None else {})}
+        if planned != edits[gid]:
+            continue
+        if count is not None and (
+            type(count) not in (int, float)
             or not 1 <= count <= LEGEND_MAX_COLUMNS
             or int(count) != count
-            or count != plan["ncol"]
+        ):
+            continue
+        if any(
+            prop not in LEGEND_SPACING_LIMITS
+            or type(value) not in (int, float)
+            or not 0 <= value <= LEGEND_SPACING_LIMITS[prop]
+            for prop, value in spacing.items()
         ):
             continue
         labels, cells = plan.get("labels"), plan.get("cells")
@@ -1522,7 +1543,7 @@ def _native_legend_column_writes(
             not title
             or not isinstance(labels, list)
             or not isinstance(cells, list)
-            or len(labels) < 2
+            or len(labels) < (2 if count is not None else 1)
             or len(labels) != len(cells)
             or not all(isinstance(label, str) and _r_literal(label) for label in labels)
             or not all(
@@ -1532,19 +1553,23 @@ def _native_legend_column_writes(
             continue
         r_labels = ", ".join(_r_literal(label) for label in labels)
         r_cells = ", ".join(_r_literal(cell) for cell in cells)
-        recipes.append(
-            f"list(title = {title}, labels = c({r_labels}), cells = c({r_cells}), ncol = {int(count)}L)"
-        )
-        written.add((gid, "ncol"))
+        props = [f"title = {title}", f"labels = c({r_labels})", f"cells = c({r_cells})"]
+        if count is not None:
+            props.append(f"ncol = {int(count)}L")
+        if spacing:
+            values = ", ".join(f"{prop} = {_r_literal(value)}" for prop, value in spacing.items())
+            props.append(f"spacing = list({values})")
+        recipes.append("list(" + ", ".join(props) + ")")
+        written.update((gid, prop) for prop in planned)
     return recipes, written
 
 
-def _r_legend_column_block(name: str, recipes: list[str]) -> str:
+def _r_legend_layout_block(name: str, recipes: list[str]) -> str:
     return "\n".join(
         [
             f"base::assign({name}, (function(plot) {{",
             *_r_helpers("ggplot_objects.R", "ggplot_legend_position.R"),
-            "  ggplot_with_legend_columns(plot, list(",
+            "  ggplot_with_legend_layout(plot, list(",
             ",\n".join(f"    {recipe}" for recipe in recipes),
             "  ))",
             f"}})(base::get({name}, inherits = FALSE)))",
@@ -1820,7 +1845,7 @@ def build(
     minor_locators, minor_writes = _native_tick_locator_writes(hot, patches, minor=True)
     bar_layouts, bar_writes = _native_colourbar_layout_writes(hot, patches)
     legend_positions, legend_writes = _native_legend_position_writes(hot, patches)
-    legend_columns, legend_column_writes = _native_legend_column_writes(hot, patches)
+    legend_layouts, legend_layout_writes = _native_legend_layout_writes(hot, patches)
     titles = _native_title_text_writes(hot, patches)
     title_writes = {(gid, "text") for gid in titles}
     written = (
@@ -1837,7 +1862,7 @@ def build(
         | bar_writes
         | legend_writes
     )
-    written.update(title_writes | locator_writes | minor_writes | legend_column_writes)
+    written.update(title_writes | locator_writes | minor_writes | legend_layout_writes)
     residual = []
     skipped = []
     for patch in patches:
@@ -1930,7 +1955,7 @@ def build(
         or locators
         or minor_locators
         or bar_layouts
-        or legend_columns
+        or legend_layouts
         or legend_positions
         or titles
     ):
@@ -1975,8 +2000,8 @@ def build(
         statements.append(_r_tick_labels_block(name, tick_labels))
     if bar_layouts:
         statements.append(_r_colourbar_layout_block(name, bar_layouts))
-    if legend_columns:
-        statements.append(_r_legend_column_block(name, legend_columns))
+    if legend_layouts:
+        statements.append(_r_legend_layout_block(name, legend_layouts))
     if legend_positions:
         statements.append(_r_legend_position_block(name, legend_positions))
     if titles:

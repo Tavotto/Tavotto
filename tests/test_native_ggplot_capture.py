@@ -5807,8 +5807,15 @@ plot <- ggplot2::ggplot(ggplot2::mpg, ggplot2::aes(displ, hwy, colour = drv)) +
         for element in edit["manifest"]["elements"]:
             gid = element["gid"]
             if gid == LEGEND_BOX:
-                (columns,) = element["editable"]
-                assert columns["prop"] == "ncol" and columns["value"] == 1
+                fields = {field["prop"]: field["value"] for field in element["editable"]}
+                assert fields["ncol"] == 1
+                assert {
+                    "handlelength",
+                    "handletextpad",
+                    "labelspacing",
+                    "columnspacing",
+                    "borderpad",
+                } <= fields.keys()
                 assert element["editable"] == elements[gid]["editable"]
                 continue
             assert element["editable"][0]["value"] == expected.get(

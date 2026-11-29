@@ -70,6 +70,13 @@ def visibility_field(value: bool) -> dict:
 
 
 LEGEND_MAX_COLUMNS = 6
+LEGEND_SPACING_LIMITS = {
+    "borderpad": 3,
+    "labelspacing": 3,
+    "handlelength": 5,
+    "handletextpad": 3,
+    "columnspacing": 6,
+}
 
 
 def legend_columns_field(value: int, *, original: int | None = None) -> dict:
@@ -85,6 +92,26 @@ def legend_columns_field(value: int, *, original: int | None = None) -> dict:
     if original is not None:
         field["value_original"] = original
     return field
+
+
+def legend_spacing_fields(values: dict, *, originals: dict | None = None) -> list[dict]:
+    fields = []
+    for prop, limit in LEGEND_SPACING_LIMITS.items():
+        if prop not in values:
+            continue
+        field = {
+            "prop": prop,
+            "type": "number",
+            "value": round(float(values[prop]), 2),
+            "min": 0,
+            "max": limit,
+            "step": 0.1,
+            "group": "布局",
+        }
+        if originals and prop in originals:
+            field["value_original"] = round(float(originals[prop]), 2)
+        fields.append(field)
+    return fields
 
 
 def opacity_field(value: float) -> dict:

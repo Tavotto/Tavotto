@@ -80,7 +80,7 @@ ggplot_legend_columns <- function(params, ncol) {
   params
 }
 
-ggplot_with_legend_columns <- function(plot, recipes) {
+ggplot_with_legend_layout <- function(plot, recipes) {
   original <- plot$guides
   force(recipes)
   plot$guides <- ggplot_clone(original, build = function(self, ...) {
@@ -89,20 +89,91 @@ ggplot_with_legend_columns <- function(plot, recipes) {
     guides <- trained$guides
     for (recipe in recipes) {
       index <- ggplot_legend_guide_index(trained, recipe$title, recipe$labels)
-      if (is.null(index)) stop("Tavotto could not match the R legend columns.")
-      params[[index]] <- ggplot_legend_columns(params[[index]], recipe$ncol)
-      guides[[index]] <- ggplot_legend_with_entry_cells(guides[[index]], recipe)
+      if (is.null(index)) stop("Tavotto could not match the R legend layout.")
+      params[[index]] <- ggplot_legend_layout_params(params[[index]], recipe$ncol)
+      guides[[index]] <- ggplot_layout_legend_guide(
+        guides[[index]], stats::setNames(recipe$cells, recipe$labels), recipe$spacing
+      )
     }
     ggplot_clone(trained, params = params, guides = guides)
   })
   plot
 }
 
-ggplot_legend_with_entry_cells <- function(guide, recipe) {
-  force(recipe)
-  ggplot_clone(guide, draw = function(self, ...) {
+ggplot_legend_layout_params <- function(params, ncol) {
+  if (is.null(ncol)) params else ggplot_legend_columns(params, ncol)
+}
+
+ggplot_legend_text_margin_pt <- function(elements) {
+  margin <- elements$text$margin
+  if (is.null(margin)) rep(0, 4L) else grid::convertUnit(margin, "bigpts", valueOnly = TRUE)
+}
+
+ggplot_legend_key_margin_side <- c(bottom = 1L, left = 2L, top = 3L, right = 4L)
+
+ggplot_legend_spacing_values <- function(elements) {
+  size <- elements$text$size
+  if (!is_positive_ggplot_number(size)) return(list())
+  em_cm <- size * 2.54 / 72
+  side <- ggplot_legend_key_margin_side[[elements$text_position]]
+  margin <- ggplot_legend_text_margin_pt(elements)
+  padding <- elements$padding
+  values <- list(
+    handlelength = if (!isTRUE(elements$stretch_x)) elements$width_cm / em_cm,
+    handletextpad = if (length(side) && length(margin) == 4L) margin[[side]] / size,
+    labelspacing = if (length(elements$spacing_y)) elements$spacing_y / em_cm else 0,
+    columnspacing = if (length(elements$spacing_x)) elements$spacing_x / em_cm else 0,
+    borderpad = if (length(padding) == 4L && all(is.finite(padding)) &&
+                    all(abs(padding - padding[[1L]]) < 1e-9)) padding[[1L]] / em_cm
+  )
+  Filter(function(value) is.numeric(value) && length(value) == 1L &&
+    is.finite(value) && value >= 0, values)
+}
+
+ggplot_apply_legend_spacing <- function(elements, spacing) {
+  if (!length(spacing)) return(elements)
+  available <- ggplot_legend_spacing_values(elements)
+  valid <- all(names(spacing) %in% names(available)) && all(vapply(spacing, function(value) {
+    is.numeric(value) && length(value) == 1L && is.finite(value) && value >= 0
+  }, logical(1L)))
+  if (!valid) stop("The requested native R legend spacing is unavailable.")
+
+  size <- elements$text$size
+  cm <- lapply(spacing, function(value) value * size * 2.54 / 72)
+  if (!is.null(cm$labelspacing)) elements$spacing_y <- cm$labelspacing
+  if (!is.null(cm$columnspacing)) elements$spacing_x <- cm$columnspacing
+  if (!is.null(cm$borderpad)) elements$padding <- rep(cm$borderpad, 4L)
+  if (!is.null(cm$handlelength)) elements$width_cm <- cm$handlelength
+  if (!is.null(spacing$handletextpad)) {
+    pt <- ggplot_legend_text_margin_pt(elements)
+    pt[[ggplot_legend_key_margin_side[[elements$text_position]]]] <- spacing$handletextpad * size
+    elements$text$margin <- ggplot2::margin(pt[[1L]], pt[[2L]], pt[[3L]], pt[[4L]], unit = "bigpts")
+  }
+  elements
+}
+
+ggplot_layout_legend_guide <- function(guide, cells = NULL, spacing = NULL, measure = FALSE) {
+  force(cells)
+  force(spacing)
+  measured <- NULL
+  ggplot_clone(guide, override_elements = function(self, params, elements, theme) {
+    elements <- ggplot2::ggproto_parent(guide, self)$override_elements(params, elements, theme)
+    elements <- ggplot_apply_legend_spacing(elements, spacing)
+    if (measure) measured <<- ggplot_legend_spacing_values(elements)
+    elements
+  }, draw = function(self, ...) {
     drawn <- ggplot2::ggproto_parent(guide, self)$draw(...)
-    attr(drawn, "tavotto_legend_entry_cells") <- stats::setNames(recipe$cells, recipe$labels)
+    if (length(cells)) attr(drawn, "tavotto_legend_entry_cells") <- cells
+    if (measure) attr(drawn, "tavotto_legend_spacing") <- measured
     drawn
   })
+}
+
+ggplot_measure_legend_guides <- function(guides) {
+  wrapped <- lapply(guides$guides, function(guide) {
+    if (identical(class(guide)[[1L]], "GuideLegend")) {
+      ggplot_layout_legend_guide(guide, measure = TRUE)
+    } else guide
+  })
+  ggplot_clone(guides, guides = wrapped)
 }

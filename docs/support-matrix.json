@@ -81,6 +81,7 @@
         "individual plain-text major tick labels, including on supported facet axes",
         "per-side font size of numeric axis tick groups on a supported single-panel plot",
         "shared legend column control for supported single discrete guides, preserving entry references through verified source writeback",
+        "shared legend spacing controls in label font-size units for supported single discrete guides, including verified source writeback",
         "shared palette and range of a supported linear or base-10 logarithmic colorbar and its mapped point, tile, rectangle or raster layers",
         "continuous and supported binned colorbar direction and end extensions, including source writeback",
         "independent move, resize and verified R source writeback of supported continuous and binned colorbar placement",
