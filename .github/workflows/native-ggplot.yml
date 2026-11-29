@@ -115,6 +115,8 @@ jobs:
           scoped_view="test_native_r_independent_facet_views or test_native_r_individual_frame_sides or test_native_r_hidden_grid_paint"
           detail_files=(tests/test_native_ggplot_details.py tests/test_native_ggplot_hatching.py)
           detail_writebacks="test_data_label or mapped_bar_category or test_native_bar_member_style or test_style_writeback_combines_category_bar_fill or test_binned_ or test_native_r_errorbar_visibility or test_native_r_linerange_edits_keep_endpoints_and_source"
+          # Keep statistical layer and line source replays off the canvas shard.
+          detail_writebacks+=" or test_native_boxplot_components or test_native_violin_body or test_statistical_layers_share_axis_scale or test_curve_markers or test_mapped_curve_markers or test_native_segments or test_density_fill"
           files=(tests/test_native_ggplot_capture.py tests/test_core_v02_release_candidate.py)
           case "$NATIVE_R_SUITE" in
             layers) selector="$layer_replays" ;;
