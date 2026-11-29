@@ -145,9 +145,19 @@ def _is_date_format(code: str) -> bool:
 
 
 def _is_percent_format(code: str) -> bool:
-    """全部数值段均有一个未转义的 % 才确认；引号、转义、填充及第四个文本段不算。"""
+    """只确认数值段的一致比例；无条件的零值段可只显示短横或留空。"""
     sections = _FMT_STRIP.sub("", code).split(";")[:3]
-    return all(section.count("%") == 1 and re.search(r"[0#?]", section) for section in sections)
+    matches = [
+        section.count("%") == 1 and bool(re.search(r"[0#?]", section)) for section in sections
+    ]
+    if all(matches):
+        return True
+    if matches != [True, True, False] or re.search(r"\[\s*[<>=]", code):
+        return False
+    # 无条件的第三段只适用于零；仅认留空和短横，不把别的显示形式当成百分比。
+    dash = {'"-"', r"\-"}
+    marked = _FMT_STRIP.sub(lambda m: m[0] if m[0] in dash else "x", code).split(";")
+    return marked[2].strip() in dash | {"", "-"}
 
 
 def _serial_to_text(raw: str, date1904: bool) -> str:

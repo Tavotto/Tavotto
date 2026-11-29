@@ -1019,24 +1019,27 @@ def test_paired_marks_survive_both_the_error_swap_and_a_purpose_reorder(project)
     assert len(ids) == len(set(ids)), "成对的两张身份必须分得清"
 
 
-def _excel_percent_fixture(path, styles_per_cell):
+def _excel_percent_fixture(
+    path, styles_per_cell, values=(0.125, 0.29, 0.5, 0.75), header="response"
+):
     styles = (
-        STYLES.replace('numFmts count="3"', 'numFmts count="5"')
+        STYLES.replace('numFmts count="3"', 'numFmts count="6"')
         .replace(
             "</numFmts>",
             '<numFmt numFmtId="167" formatCode="0.000%"/>'
-            '<numFmt numFmtId="168" formatCode="0.0&quot;%&quot;"/></numFmts>',
+            '<numFmt numFmtId="168" formatCode="0.0&quot;%&quot;"/>'
+            '<numFmt numFmtId="169" formatCode="0.0%;(0.0%);&quot;-&quot;"/></numFmts>',
         )
-        .replace('cellXfs count="5"', 'cellXfs count="8"')
+        .replace('cellXfs count="5"', 'cellXfs count="9"')
         .replace(
-            "</cellXfs>", '<xf numFmtId="10"/><xf numFmtId="167"/><xf numFmtId="168"/></cellXfs>'
+            "</cellXfs>",
+            '<xf numFmtId="10"/><xf numFmtId="167"/><xf numFmtId="168"/>'
+            '<xf numFmtId="169"/></cellXfs>',
         )
     )
-    rows = [["date", "response"]] + [
+    rows = [["date", header]] + [
         [f"2026-01-0{i}", C("f" if i == 2 else "n", val, style)]
-        for i, (val, style) in enumerate(
-            zip([0.125, 0.29, 0.5, 0.75], styles_per_cell, strict=True), 1
-        )
+        for i, (val, style) in enumerate(zip(values, styles_per_cell, strict=True), 1)
     ]
     return make_xlsx(path, {"Sheet1": rows}, styles=styles)
 
@@ -1112,3 +1115,58 @@ def test_excel_mixed_percent_and_general_column_fails_before_plotting(tmp_path):
     with pytest.raises(adf.DataSourceError) as e:
         adf.inspect_data_source(book, v2=True)
     assert e.value.code == "data_xlsx_percent_scale_mismatch"
+
+
+@pytest.mark.parametrize("merge_csv", [True, False])
+@needs_worker
+def test_excel_percent_format_with_dash_for_zero(project, tmp_path, merge_csv):
+    _, client, figs, _ = project
+    values = [0.125, -0.125, 0, 0.29]
+    text_values = ["12.5%", "-12.5%", "0%", "29%"]
+    expected = [12.5, -12.5, 0, 29.0]
+    header = "response" if merge_csv else "response (%)"
+    (figs / "data").mkdir(exist_ok=True)
+    book = _excel_percent_fixture(figs / "data" / "dash.xlsx", [8] * 4, values, header)
+    inputs = [book]
+    tables = [{"path": book.name}]
+    if merge_csv:
+        csv = figs / "data" / "text.csv"
+        put(
+            figs,
+            "data/text.csv",
+            [["date", header]] + [[f"2026-01-0{i}", v] for i, v in enumerate(text_values, 1)],
+        )
+        inputs.append(csv)
+        tables.append({"path": csv.name})
+    before = [p.read_bytes() for p in inputs]
+    source = {"tables": tables} if merge_csv else {"table": book.name}
+    r = propose(
+        client, **source, render="lazy", understand=False, answers={"x": "date", "y": [header]}
+    )
+    assert r.status_code == 200, r.get_json()
+    result = r.get_json()
+    rec = next(i for i in result["items"] if i.get("recommended"))
+    sess = next(s for s in P._SESSIONS.values() if s.id == result["session"])
+    script = sess.dir / "tavotto_figures" / f"{sess.items[rec['id']].stem}.py"
+    code = f"""
+import runpy
+from pathlib import Path
+import matplotlib.pyplot as plt
+runpy.run_path({str(script)!r}, run_name="__main__")
+ax = plt.gcf().axes[0]
+assert ax.get_ylabel() == "response (%)", ax.get_ylabel()
+ys = [list(line.get_ydata()) for line in ax.lines]
+assert ys == {[expected] * len(tables)!r}, ys
+assert Path({str(script.with_suffix(".pdf"))!r}).read_bytes().startswith(b"%PDF-")
+"""
+    run = subprocess.run(
+        [WORKER_PY, "-c", code],
+        cwd=script.parent,
+        env={**os.environ, "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(tmp_path / "mpl")},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=40,
+    )
+    assert run.returncode == 0, run.stderr
+    assert [p.read_bytes() for p in inputs] == before
