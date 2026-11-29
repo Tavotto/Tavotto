@@ -11330,6 +11330,7 @@ _NATIVE_STATUS = {
     engine_runcodes.NATIVE_SESSION_NOT_AT_BARRIER: 409,
     engine_runcodes.NATIVE_SESSION_OFFLINE: 409,
     engine_runcodes.NATIVE_FIGURE_INCONSISTENT: 409,
+    engine_runcodes.NATIVE_EDIT_RENDER_FAILED: 409,
     engine_runcodes.NATIVE_INPUT_NOT_PENDING: 409,
     engine_runcodes.NATIVE_INPUT_INVALID: 400,
     engine_runcodes.NATIVE_PROCESS_NOT_OWNED: 409,
@@ -11747,8 +11748,8 @@ def api_native_edit():
         return _native_error(exc)
     except engine_pool.WorkerError as exc:
         return jsonify(_worker_error_payload(exc)), 409
-    except (OSError, ValueError) as exc:
-        return jsonify(error=str(exc), code="native_edit_render_failed"), 409
+    except (OSError, ValueError):
+        return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_EDIT_RENDER_FAILED))
 
 
 def _build_native_session(session, *, register_ggplot=False):
