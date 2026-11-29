@@ -91,8 +91,8 @@ ggplot_axis_spec <- function(built, panel, kinds, axis, rows = vector("list", le
     all(vapply(native, function(v) all(v[!is.na(v)] < 1), logical(1L))) &&
     all(is.na(coord$limits[[axis]]) | coord$limits[[axis]] < 1)
   options <- if (!can_switch) mode else c(
-    if (mode == "asinh") "asinh",
-    "linear", if (mode == "log" || positive) "log", "symlog", if (mode == "logit" || probability) "logit")
+    "linear", if (mode == "log" || positive) "log", "symlog", "asinh",
+    if (mode == "logit" || probability) "logit")
   spec <- list(mode = mode, range = range, trained = trained, columns = columns, options = options)
   if (!is.null(secondary)) spec$secondary_breaks <- secondary
   if (authored) spec$authored <- TRUE
@@ -117,6 +117,7 @@ ggplot_axes_target <- function(built, table) {
     is.null(axis$temporal) && !isTRUE(axis$authored) && axis$mode != "asinh"
   }, axes), function(axis) {
     # A new option on a previously editable axis must not invalidate saved overrides.
+    axis$options <- setdiff(axis$options, "asinh")
     if (axis$mode %in% c("linear", "log")) axis$options <- setdiff(axis$options, c("symlog", "logit"))
     axis
   })

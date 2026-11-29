@@ -1571,13 +1571,17 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     linerange <- kind %in% c("GeomLinerange", "GeomPointrange") && ggplot_stock_geom(layer$geom, kind)
     interval <- linerange || kind %in% c("GeomErrorbar", "GeomErrorbarh")
     smooth <- kind == "GeomSmooth" && ggplot_stock_geom(layer$geom, kind)
-    if (!interval && !smooth && !kind %in% c("GeomLine", "GeomPath", "GeomStep")) next
+    reference <- kind %in% c("GeomHline", "GeomVline") &&
+      ggplot_stock_geom(layer$geom, kind) && ggplot_cartesian_axis_views(built$layout$coord)
+    if (!interval && !smooth && !reference && !kind %in% c("GeomLine", "GeomPath", "GeomStep")) next
     steps <- if (kind == "GeomStep") {
       if (!ggplot_stock_geom(layer$geom, kind)) next
       ggplot_step_parameters(layer)
     }
     mapping <- ggplot_styled_layer_mapping(layer)
     if (is.null(mapping)) next
+    if (reference && (ggplot_layer_has_legend_key(built, layer, mapping) ||
+                      length(intersect(mapping, c("colour", "alpha"))))) next
     scoped_smooth <- smooth && "colour" %in% mapping &&
       !length(intersect(mapping, c("linewidth", "size", "linetype")))
     smooth_has_guide <- smooth && ggplot_layer_has_legend_key(built, layer, mapping)
@@ -1595,7 +1599,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       ))
       next
     }
-    if (!interval && !scoped_smooth) {
+    if (!interval && !scoped_smooth && !reference) {
       guide_keys <- ggplot_line_guide_keys(built, layer, key_name, mapping)
       if (is.null(guide_keys)) next
     }
@@ -1625,8 +1629,9 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       } else draw$grob
       line <- final$tavotto_linerange_base %||% final$tavotto_cap_base %||% final$tavotto_curve_base %||% final
       suffix <- if (panels$single) "" else paste0(".panel.", draw$panel_id)
-      if (linerange) {
-        if (is.null(ggplot_linerange_endpoints(line, draw$rows$flipped_aes))) next
+      if (linerange || reference) {
+        flipped <- if (reference) kind == "GeomHline" else draw$rows$flipped_aes
+        if (is.null(ggplot_linerange_endpoints(line, flipped))) next
       } else {
         if (!inherits(line, "polyline") || !is.null(line$arrow) || !is.null(line$vp) ||
             length(line$x) < 2L || length(line$x) > 4096L || length(line$id.lengths) > 1L) next
@@ -1667,7 +1672,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
         interval = interval, smooth = smooth, smooth_child = draw$smooth_child,
         smooth_value = draw$smooth_value, smooth_label = draw$smooth_label, smooth_key = draw$smooth_key,
         visibility_editable = !is.null(shown), visible = shown,
-        linerange = linerange, interval_count = interval_count,
+        linerange = linerange, reference = reference, interval_count = interval_count,
         stroke_categories = stroke_categories,
         stroke_alpha = grDevices::col2rgb(line$gp$col, alpha = TRUE)[4L, ],
         stroke_rgb = if (!is.null(groups)) ggplot_line_rgb(line$gp$col),
@@ -1764,7 +1769,7 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
     } else grob
     widths <- line$gp$lwd
     colours <- line$gp$col
-    path_data <- if (isTRUE(target$linerange)) ggplot_linerange_paths(line) else line
+    path_data <- if (isTRUE(target$linerange) || isTRUE(target$reference)) ggplot_segment_paths(line) else line
     points <- seq_along(path_data$x)
     if (!is.null(group) && !isTRUE(target$smooth)) {
       slots <- ggplot_line_group_slots(line, group, target)
@@ -1856,7 +1861,7 @@ ggplot_paths_bbox <- function(paths, pad = c(0, 0)) {
 ggplot_fixed_layer_source <- function(state, target, edit, aesthetics, geometry = NULL) {
   layer <- state$built$plot$layers[[target$index]]
   kind <- class(layer$geom)[[1L]]
-  kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomCol", "GeomBar",
+  kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomHline", "GeomVline", "GeomCol", "GeomBar",
              "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomPointrange", "GeomRibbon", "GeomArea", "GeomSmooth")
   if (!kind %in% kinds) return(NULL)
   stock <- getExportedValue("ggplot2", kind)

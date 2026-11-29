@@ -180,7 +180,7 @@ ggplot_linerange_segment <- function(grob) {
   ggplot_pointrange_parts(grob)[[1L]]
 }
 
-ggplot_linerange_paths <- function(line) {
+ggplot_segment_paths <- function(line) {
   index <- rep(seq_along(line$x0), each = 2L)
   end <- rep(c(FALSE, TRUE), length(line$x0))
   x <- line$x0[index]

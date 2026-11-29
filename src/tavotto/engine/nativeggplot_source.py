@@ -673,6 +673,8 @@ def _native_layer_writes(
             "GeomLine",
             "GeomPath",
             "GeomStep",
+            "GeomHline",
+            "GeomVline",
             "GeomCol",
             "GeomBar",
             "GeomErrorbar",

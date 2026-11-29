@@ -2829,7 +2829,8 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
         assert _render(app, asset, [color])["svg"] == repeated["svg"]
 
 
-def test_native_asinh_scale_keeps_authored_ticks_range_and_source(tmp_path):
+@pytest.mark.parametrize("authored", [True, False], ids=["authored", "switch-from-linear"])
+def test_native_asinh_scale_keeps_authored_ticks_range_and_source(tmp_path, authored):
     project = tmp_path / "Authored asinh view"
     project.mkdir()
     source = project / "Signed.R"
@@ -2839,11 +2840,11 @@ d <- data.frame(x = sinh(-2:2), y = c(2, 5, 3, 4, 8))
 plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
   ggplot2::geom_point(colour = "#164982") + ggplot2::theme_bw() +
   ggplot2::scale_x_continuous(
-    transform = scales::transform_asinh(),
+    transform = AXIS_TRANSFORM,
     breaks = d$x,
     labels = c("Far negative", "Negative", "Zero", "Positive", "Far positive")
   )
-""",
+""".replace("AXIS_TRANSFORM", '"asinh"' if authored else '"identity"'),
         encoding="utf-8",
     )
     rscript = _rscript_with_capture_packages()
@@ -2851,12 +2852,17 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
 
     def deltas(snapshot):
         ns = "{http://www.w3.org/2000/svg}"
+        svg = ElementTree.fromstring(snapshot["svg"])
         positions = {
-            node.text: float(node.get("x"))
-            for node in ElementTree.fromstring(snapshot["svg"]).iter(ns + "text")
-            if node.text in labels
+            node.text: float(node.get("x")) for node in svg.iter(ns + "text") if node.text in labels
         }
         assert positions.keys() == set(labels)
+        points = [
+            float(node.get("cx"))
+            for node in svg.iter(ns + "circle")
+            if "#164982" in node.get("style", "")
+        ]
+        assert points == pytest.approx([positions[label] for label in labels], abs=0.02)
         return [positions[right] - positions[left] for left, right in zip(labels, labels[1:])]
 
     def axis_fields(snapshot):
@@ -2867,16 +2873,31 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
         original = _render(app, asset, [])
         axis = _element(original, "axes_0")
         fields = axis_fields(original)
-        assert fields["xscale"]["value"] == "asinh"
+        assert fields["xscale"]["value"] == ("asinh" if authored else "linear")
         assert "linear" in fields["xscale"]["options"]
+        assert "asinh" in fields["xscale"]["options"]
         spacing = deltas(original)
-        assert min(spacing) > 0 and max(spacing) - min(spacing) < 0.025
+        assert min(spacing) > 0
+        if authored:
+            assert max(spacing) - min(spacing) < 0.025
+        else:
+            assert max(spacing) - min(spacing) > 15
         limits = [-6, 6]
         changes = {"xlim": limits, "invert_x": True}
         edits = [
             {"gid": axis["gid"], "identity": axis["identity"], "prop": prop, "value": value}
             for prop, value in changes.items()
         ]
+        common_edits = list(edits)
+        if not authored:
+            edits.append(
+                {
+                    "gid": axis["gid"],
+                    "identity": axis["identity"],
+                    "prop": "xscale",
+                    "value": "asinh",
+                }
+            )
         edited = _render(app, asset, edits)
         assert not edited["warnings"]
         assert axis_fields(edited)["xlim"]["value"] == limits
@@ -2886,7 +2907,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
             app,
             asset,
             [
-                *edits,
+                *common_edits,
                 {
                     "gid": axis["gid"],
                     "identity": axis["identity"],
@@ -2907,3 +2928,74 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
         assert reopened["svg"] == edited["svg"]
         assert axis_fields(reopened)["xscale"]["value"] == "asinh"
         assert axis_fields(reopened)["invert_x"]["value"] is True
+
+
+@pytest.mark.parametrize("faceted", [False, True], ids=["single", "facet"])
+def test_reference_lines_share_stroke_controls_and_source(tmp_path, faceted):
+    project = tmp_path / "Reference lines"
+    project.mkdir()
+    source = project / "Threshold.R"
+    script = """\
+data <- data.frame(x = c(1, 2, 4, 2, 3, 5), y = c(1, 4, 3, 2, 5, 1),
+                   trial = rep(c("Baseline", "Repeat"), each = 3))
+plot <- ggplot2::ggplot(data, ggplot2::aes(x, y)) +
+  ggplot2::geom_point() +
+  ggplot2::geom_hline(yintercept = 3, colour = "#9A4244", linewidth = .5) +
+  ggplot2::geom_vline(xintercept = 2, colour = "#387168", linewidth = .5)
+"""
+    if faceted:
+        script += "plot <- plot + ggplot2::facet_wrap(ggplot2::vars(trial))\n"
+    source.write_text(script, encoding="utf-8")
+    rscript = _rscript_with_capture_packages()
+    horizontal = "layer.2.panel.1.line" if faceted else "layer.2.line"
+    vertical = "layer.3.panel.1.line" if faceted else "layer.3.line"
+    untouched = ["layer.2.panel.2.line", "layer.3.panel.2.line"] if faceted else []
+    paint = {
+        horizontal: {"linewidth": 2.1, "linestyle": "--", "color": "#572D83", "alpha": 0.6},
+        vertical: {"linewidth": 1.6, "linestyle": ":", "color": "#1F6142"},
+    }
+
+    def fields(snapshot, gid):
+        element = _element(snapshot, gid)
+        assert element["role"] == "line"
+        return {field["prop"]: field["value"] for field in element["editable"]}
+
+    def segment(snapshot, gid):
+        (path,) = _element(snapshot, gid)["geometry"]["paths"]
+        return path["points"]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        (xa, ya), (xb, yb) = segment(original, horizontal)
+        assert xa < xb and ya == yb
+        (xa, ya), (xb, yb) = segment(original, vertical)
+        assert xa == xb and ya != yb
+        patches = [
+            {
+                "gid": gid,
+                "identity": _element(original, gid)["identity"],
+                "prop": prop,
+                "value": value,
+            }
+            for gid, properties in paint.items()
+            for prop, value in properties.items()
+        ]
+        edited = _render(app, asset, patches)
+        assert not edited["warnings"]
+        for gid, properties in paint.items():
+            assert properties.items() <= fields(edited, gid).items()
+            assert segment(edited, gid) == segment(original, gid)
+        for gid in untouched:
+            assert fields(edited, gid) == fields(original, gid)
+            assert segment(edited, gid) == segment(original, gid)
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, patches)["svg"] == edited["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/Threshold", asset, edited, patches)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == edited["svg"]
+        for gid in paint:
+            assert segment(reopened, gid) == segment(original, gid)

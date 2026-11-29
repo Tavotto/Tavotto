@@ -3432,7 +3432,7 @@ element <- function(manifest, gid) Filter(function(e) e$gid == gid, manifest$ele
 baseline <- adapter$ggplot_manifest(state, "dose")
 regular <- element(baseline, "axes_0")
 stopifnot(regular$role == "axes",
-          identical(regular$native_axes$original$x$options, list("linear", "log", "symlog")))
+          identical(regular$native_axes$original$x$options, list("linear", "log", "symlog", "asinh")))
 edits <- list(axes_0 = list(xlim = list(1, 1000), ylim = c(2, 12), xscale = "log"),
               layer.1.line = list(color = "#695DB2", linewidth = 1.8))
 rendered <- adapter$ggplot_manifest(state, "dose", edits)
@@ -3627,8 +3627,8 @@ stopifnot(identical(raster_crop$current$x$range, list(1, 3)))
 
 with_zero <- plot + ggplot2::geom_hline(yintercept = 0)
 zero_state <- adapter$capture_ggplot(with_zero, frame)$state
-stopifnot(identical(zero_state$axes_targets$axes_0$axes$y$options, c("linear", "symlog")),
-          identical(zero_state$axes_targets$axes_0$axes$x$options, c("linear", "log", "symlog")))
+stopifnot(identical(zero_state$axes_targets$axes_0$axes$y$options, c("linear", "symlog", "asinh")),
+          identical(zero_state$axes_targets$axes_0$axes$x$options, c("linear", "log", "symlog", "asinh")))
 invalid <- list(list(xlim = c(10, 2)), list(xlim = list("1", "10")),
                 list(xscale = "log", xlim = c(0, 100)), list(yscale = "log"))
 for (change in invalid) {
@@ -3772,8 +3772,8 @@ element <- function(manifest, gid) Filter(function(el) el$gid == gid, manifest$e
 manifest <- function(state, patch = list()) adapter$ggplot_manifest(state, "probability", patch)
 axes <- function(state, patch = list()) element(manifest(state, patch), "axes_0")
 original <- axes(state)$native_axes
-stopifnot(identical(original$current$x$options, list("linear", "log", "symlog", "logit")),
-          identical(original$current$y$options, list("linear", "log", "symlog")))
+stopifnot(identical(original$current$x$options, list("linear", "log", "symlog", "asinh", "logit")),
+          identical(original$current$y$options, list("linear", "log", "symlog", "asinh")))
 patch <- list(axes_0 = list(xscale = "logit", xlim = c(.05, .95), invert_x = TRUE))
 patch$axis.x.bottom.ticks <- list(major_mode = "fixed", major_values = c(0, .1, .5, .9, 1),
                                   format = "%.2f")
@@ -3812,7 +3812,7 @@ crossing <- c(-200, -2, -.5, 0, .5, 2, 200)
 signed_chart <- chart(data.frame(probability = crossing, score = seq_along(crossing)))
 signed <- adapter$capture_ggplot(signed_chart, frame)
 signed_base <- axes(signed$state)$native_axes
-stopifnot(identical(signed_base$current$x$options, list("linear", "symlog")))
+stopifnot(identical(signed_base$current$x$options, list("linear", "symlog", "asinh")))
 symlog <- list(axes_0 = list(xscale = "symlog", xlim = c(-200, 200)))
 symlog$axis.x.bottom.ticks <- list(major_mode = "fixed", major_values = c(-20, 0, 20), format = "%.0f")
 log_canvas <- manifest(signed$state, symlog)
