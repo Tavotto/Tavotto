@@ -7396,9 +7396,13 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         asset = _run_ggplot(app, script.name, rscript)
         replayed = _render(app, asset, [])
         assert replayed["svg"] == edited["svg"]
-        assert {
+        replayed_fields = {
             field["prop"]: field["value"] for field in target(replayed, "Target")["editable"]
-        } == first
+        }
+        assert replayed_fields == {
+            field["prop"]: field["value"] for field in target(edited, "Target")["editable"]
+        }
+        assert {prop: replayed_fields[prop] for prop in first} == first
         axis = next(e for e in replayed["manifest"]["elements"] if e["role"] == "axes")
         projected = _render(
             app,
@@ -8517,6 +8521,13 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
             assert stroke_records(standalone, tag) == stroke_records(hot["svg"], tag)
         return hot, receipt
 
+    hidden_style = {
+        "linewidth": 3.6,
+        "linestyle": "--",
+        "alpha": 0.4,
+        "visible": False,
+        "color": new_pigment,
+    }
     with sidecar_app(project, tmp_path / "warm") as app:
         figure = _run_ggplot(app, script.name, rscript)
         baseline = _render(app, figure, [])
@@ -8525,18 +8536,7 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         initial_values = values(baseline, shared)
         initial_strokes = stroke_records(baseline["svg"], "polyline")
         assert len(initial_strokes) == 4
-        hidden, _ = save(
-            app,
-            figure,
-            baseline,
-            {
-                "linewidth": 3.6,
-                "linestyle": "--",
-                "alpha": 0.4,
-                "visible": False,
-                "color": new_pigment,
-            },
-        )
+        hidden, _ = save(app, figure, baseline, hidden_style)
         assert len(stroke_records(hidden["svg"], "polyline")) == 3
         assert not lines(hidden)[gid]["geometry"]["stroke"]
     authored = script.read_bytes()
@@ -8545,13 +8545,9 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         reopened = _render(app, figure, [])
         assert reopened["svg"] == hidden["svg"]
         assert values(reopened, shared) == initial_values
-        assert values(reopened, gid) == {
-            "linewidth": 3.6,
-            "linestyle": "--",
-            "alpha": 0.4,
-            "visible": False,
-            "color": new_pigment,
-        }
+        reopened_fields = values(reopened, gid)
+        assert reopened_fields == values(hidden, gid)
+        assert {prop: reopened_fields[prop] for prop in hidden_style} == hidden_style
         restored, saved = save(app, figure, reopened, {"visible": True})
         strokes = stroke_records(restored["svg"], "polyline")
         assert [stroke["points"] for stroke in strokes] == [
