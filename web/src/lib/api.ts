@@ -10478,6 +10478,12 @@ export const inviteNativeGgplot = (target: {
   body: JSON.stringify(target),
 })
 
+export const allowNativeMcpEditing = (sessionId: string) =>
+  jsonFetch<{ stem: string; expires_in: number }>(
+    `/api/native/sessions/${encodeURIComponent(sessionId)}/allow-mcp`,
+    { method: 'POST' },
+  )
+
 const nativeAction = (sessionId: string, action: string) =>
   jsonFetch<{ session: NativeSessionInfo }>(
     `/api/native/sessions/${encodeURIComponent(sessionId)}/${action}`,

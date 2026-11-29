@@ -8081,9 +8081,12 @@ export default interface Resources {
       "row": "行布局"
     },
     "nativeSession": {
+      "allowMcpEditing": "允许 MCP 编辑",
       "assetConflict": "这些图属于另一条正在运行的会话，本次运行没有接管：{{stems}}",
       "cardAria": "Tavotto Run 会话：{{target}}",
       "detach": "脱离接管",
+      "mcpEditingFailed": "未能授权 MCP。请确认 R 图仍在 Tavotto 中打开。",
+      "mcpEditingReady": "可从 MCP 打开这张 R 图。授权在一小时后或返回 R 时失效。",
       "rConsoleReady": "已连接 R 控制台中的图形，可以编辑。",
       "rConsoleResume": "返回原 R 控制台",
       "resume": "继续运行脚本",

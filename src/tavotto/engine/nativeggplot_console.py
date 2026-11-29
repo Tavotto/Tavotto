@@ -14,6 +14,7 @@ from . import (
     config,
     envlease,
     execspec,
+    executionfact,
     nativeggplot,
     nativerelay,
     nativesession,
@@ -70,6 +71,9 @@ def invite(
                 "port": relay.child_port,
                 "adapter": (bridge.parent / "ggplot2.R").as_posix(),
                 "stem": target.stem(script),
+                # An execution ID identifies the capture barrier. The console did
+                # not execute a script as part of the handoff.
+                "execution": executionfact.new_id(),
                 "frame_pt": target.frame_pt,
                 "out_dir": out_dir.as_posix(),
             },

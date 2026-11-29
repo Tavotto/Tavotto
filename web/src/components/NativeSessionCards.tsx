@@ -1,8 +1,10 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Pause, Play, TriangleAlert, Unplug, X } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import {
+  allowNativeMcpEditing,
   backendCodeMsg,
   isNativeTerminal,
   type NativeSessionInfo,
@@ -82,6 +84,16 @@ const TONE: Record<NativeSessionState, 'busy' | 'ready' | 'done' | 'bad'> = {
 
 function SessionCard({ session }: { session: NativeSessionInfo }) {
   const fmt = useFormatMessage()
+  const [mcpStatus, setMcpStatus] = useState<'idle' | 'granting' | 'ready' | 'failed'>('idle')
+  const allowMcp = async () => {
+    setMcpStatus('granting')
+    try {
+      await allowNativeMcpEditing(session.session_id)
+      setMcpStatus('ready')
+    } catch {
+      setMcpStatus('failed')
+    }
+  }
   const store = useNativeSessionStore()
   const busy = !!store.busy[session.session_id]
   const error = store.errors[session.session_id] ?? null
@@ -172,6 +184,20 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
             {fmt(backendCodeMsg(error.code, error.params, error.message) as UiMessage)}
           </span>
         </p>
+      )}
+
+      {atBarrier && session.capture_source === 'ggplot2' && !!session.descriptors?.length && (
+        <div className="mt-1.5">
+          <Button variant="secondary" size="sm" loading={mcpStatus === 'granting'} onClick={allowMcp}>
+            {ns('allowMcpEditing')}
+          </Button>
+          {mcpStatus === 'ready' && (
+            <p role="status" className="mt-1 text-xs text-ink-3">{ns('mcpEditingReady')}</p>
+          )}
+          {mcpStatus === 'failed' && (
+            <p role="alert" className="mt-1 text-xs text-danger">{ns('mcpEditingFailed')}</p>
+          )}
+        </div>
       )}
 
       {/* **三个动作都只在屏障处**。不是排版偏好——`NativeSession` 的每一条

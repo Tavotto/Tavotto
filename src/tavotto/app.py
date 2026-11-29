@@ -152,6 +152,7 @@ from .engine import (
     managedenv as engine_managedenv,
     mathtypeset as engine_mathtypeset,
     msixmigrate as engine_msixmigrate,
+    nativeedit as engine_nativeedit,
     nativeggplot as engine_nativeggplot,
     nativeggplot_source as engine_nativeggplot_source,
     nativehandoff as engine_nativehandoff,
@@ -5791,9 +5792,11 @@ def _verified_r_source(worker, stem, patches, *, check_cancelled=None, archive=N
     borrowed = worker.ggplot_console_replay is not None
     scope = {
         "expected_execution_id": worker.execution_id,
-        # The borrowed object has an authenticated one-shot capture and a
-        # barrier, without an execution fact claiming to have run the file.
-        "expected_snapshot_epoch": None if borrowed else epoch,
+        # The ID for a borrowed object identifies its capture barrier. The
+        # independent replay still has to prove that the source matches it.
+        "expected_snapshot_epoch": epoch
+        if worker.execution_id is not None or not borrowed
+        else None,
     }
     baseline = None
     if borrowed:
@@ -11643,6 +11646,109 @@ def api_native_session_build(session_id: str):
                 descriptors=session.descriptors,
             )
         return _build_native_session(session, register_ggplot=True)
+
+
+@app.post("/api/native/sessions/<session_id>/allow-mcp")
+def api_native_allow_mcp(session_id: str):
+    """Grant local MCP editing for the selected, already-built capture."""
+    state = app.config.get(security.STATE_KEY)
+    if not _page_authenticated() or state.port is None:
+        abort(403)
+    try:
+        session = engine_nativesession.REGISTRY.get(session_id)
+        ggplot = session.ggplot_target
+        if ggplot is None or engine_pool._norm_dir(session.project_root) != engine_pool._norm_dir(
+            str(require_project())
+        ):
+            abort(404)
+        script = session.target_display
+        stem = ggplot.stem(script)
+        if (
+            engine_enginesession.resolve(
+                project_root=session.project_root,
+                script=script,
+                entry="__main__",
+                stem=stem,
+                execution_profile=engine_enginesession.PROFILE_NATIVE,
+                existing_only=True,
+            )
+            is not session
+        ):
+            abort(409)
+        state.native_edit_grants.issue(session, stem, state.port)
+    except engine_runcodes.RunError as exc:
+        return _native_error(exc)
+    except engine_pool.WorkerError as exc:
+        return jsonify(_worker_error_payload(exc)), 409
+    return jsonify(ok=True, stem=stem, expires_in=engine_nativeedit.OFFER_SECONDS)
+
+
+@app.post(engine_nativeedit.PATH)
+def api_native_edit():
+    """Dispatch against the single captured object named by the local grant."""
+    state = app.config.get(security.STATE_KEY)
+    grant = state and state.native_edit_grants.get(
+        request.headers.get(engine_nativeedit.TOKEN_HEADER)
+    )
+    if grant is None:
+        abort(401)
+    body = request.get_json(silent=True)
+    identity = [engine_pool._norm_dir(grant.project), grant.script, grant.stem]
+    if (
+        not isinstance(body, dict)
+        or body.get("figure") != identity
+        or body.get("capture_execution") != grant.execution_id
+    ):
+        abort(403)
+    action = body.get("action")
+    patches = body.get("patches")
+    if not isinstance(patches, list) or action not in ("render", "preview_png", "export"):
+        abort(400)
+    patches, rejected = engine_patchspec.canonicalize_with_diagnostics(patches)
+    if rejected:
+        return jsonify(
+            error="Invalid figure overrides.", code="bad_patches", rejected=rejected
+        ), 400
+    try:
+        session = engine_nativesession.REGISTRY.get(grant.session_id)
+        worker = engine_enginesession.resolve(
+            project_root=grant.project,
+            script=grant.script,
+            entry="__main__",
+            stem=grant.stem,
+            execution_profile=engine_enginesession.PROFILE_NATIVE,
+            existing_only=True,
+        )
+        if worker is not session:
+            raise engine_nativeedit.unavailable()
+        expected = {
+            "expected_execution_id": grant.execution_id,
+            "expected_snapshot_epoch": grant.snapshot_epoch,
+        }
+        if action == "render":
+            return jsonify(engine_nativeedit.render(worker, grant, patches))
+        if action == "export":
+            return jsonify(
+                engine_nativeedit.export(
+                    worker,
+                    grant,
+                    patches,
+                    body.get("format"),
+                    body.get("dpi"),
+                    include_svg=body.get("include_svg") is True,
+                )
+            )
+        width = body.get("width")
+        if type(width) is not int or not 1 <= width <= 4096:
+            abort(400)
+        result = worker.preview_png_snapshot(grant.stem, patches, width, **expected)
+        return jsonify(png=result["png"])
+    except engine_runcodes.RunError as exc:
+        return _native_error(exc)
+    except engine_pool.WorkerError as exc:
+        return jsonify(_worker_error_payload(exc)), 409
+    except (OSError, ValueError) as exc:
+        return jsonify(error=str(exc), code="native_edit_render_failed"), 409
 
 
 def _build_native_session(session, *, register_ggplot=False):

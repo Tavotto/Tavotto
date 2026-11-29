@@ -568,6 +568,9 @@
     "row": "row layout"
   },
   "nativeSession": {
+    "allowMcpEditing": "Allow MCP editing",
+    "mcpEditingReady": "MCP can open this R figure for one hour or until you return to R.",
+    "mcpEditingFailed": "Could not enable MCP editing. Check that the R figure is still open in Tavotto.",
     "assetConflict": "These figures are bound to another running session. This run didn’t take them over: {{stems}}",
     "cardAria": "Tavotto Run session: {{target}}",
     "detach": "Detach",

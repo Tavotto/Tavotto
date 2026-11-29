@@ -159,15 +159,20 @@ def project(tmp_path):
 class Client:
     """跑一个真的 MCP server 子进程，按行收发 JSON-RPC。"""
 
-    def __init__(self, roots: str, data_dir: str):
+    def __init__(self, roots: str, data_dir: str, *, executable: Path | None = None):
         env = {
             **os.environ,
             "TAVOTTO_MCP_ROOTS": roots,
             "TAVOTTO_DATA_DIR": data_dir,
             "PYTHONPATH": str(ROOT / "src"),
         }
+        command = (
+            [str(executable), "mcp"]
+            if executable is not None
+            else [sys.executable, str(ROOT / "codex-plugin" / "mcp" / "server.py")]
+        )
         self.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "codex-plugin" / "mcp" / "server.py")],
+            command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

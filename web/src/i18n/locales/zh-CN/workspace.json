@@ -545,6 +545,9 @@
     "row": "行布局"
   },
   "nativeSession": {
+    "allowMcpEditing": "允许 MCP 编辑",
+    "mcpEditingReady": "可从 MCP 打开这张 R 图。授权在一小时后或返回 R 时失效。",
+    "mcpEditingFailed": "未能授权 MCP。请确认 R 图仍在 Tavotto 中打开。",
     "assetConflict": "这些图属于另一条正在运行的会话，本次运行没有接管：{{stems}}",
     "cardAria": "Tavotto Run 会话：{{target}}",
     "detach": "脱离接管",

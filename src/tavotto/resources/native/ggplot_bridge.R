@@ -148,7 +148,7 @@ ggplot_serve <- function(spec, token, plot_for) {
     if (request$cmd %in% c("terminate", "shutdown")) return(0L)
     envelope <- request[c("protocol_version", "request_id", "worker_generation",
                           "render_revision")]
-    if (request$cmd %in% c("preview_png_existing", "render_existing")) {
+    if (request$cmd %in% c("preview_png_existing", "render_existing", "export_existing")) {
       if (!identical(request$payload$expected_execution_id, spec$execution)) {
         answer <- list(ok = FALSE, error = list(code = "svg_source_unavailable",
                        message = "The R capture belongs to a different execution."))
@@ -234,7 +234,10 @@ tavotto_attach <- function(plot, offer_path) {
   offer <- jsonlite::fromJSON(offer_path)
   if (!isTRUE(offer$spec$console)) stop("Invalid Tavotto console invitation.")
   offer$spec$library <- NULL
-  status <- ggplot_serve(offer$spec, offer$token, function(start_execution) plot)
+  status <- ggplot_serve(offer$spec, offer$token, function(start_execution) {
+    start_execution()
+    plot
+  })
   if (status != 0L) stop("Tavotto could not capture the current ggplot object.")
   invisible(TRUE)
 }

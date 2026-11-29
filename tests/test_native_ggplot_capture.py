@@ -1140,6 +1140,26 @@ cat(Sys.getpid(), file = "console-resumed")
             assert undone["svg"] == base["svg"]
             _, replayed = app.call("/api/engine/render", {**request, "patches": [patch]})
             assert replayed["svg"] == edited["svg"]
+            from test_mcp_roundtrip import Client
+
+            _, grant = app.call(route + "/allow-mcp", {})
+            assert grant["stem"] == descriptor["stem"]
+            mcp = Client(str(project), str(tmp_path / "desktop" / "data"))
+            try:
+                mcp.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+                opened = mcp.tool("tavotto_open_figure", {"script_path": str(project / "source.R")})
+                assert opened["svg"] == base["svg"]
+                applied = mcp.tool(
+                    "tavotto_apply_overrides",
+                    {"session_id": opened["session_id"], "patches": [patch]},
+                )
+                assert applied["svg"] == edited["svg"]
+                mcp.tool("tavotto_close_session", {"session_id": opened["session_id"]})
+            finally:
+                mcp.close()
+            _, current = app.call(route)
+            assert current["session"]["process_pid"] == pid
+            assert current["session"]["state"] == "barrier"
             width, height = 320 * 25.4 / 72, 240 * 25.4 / 72
             layout = {
                 "schema": 3,

@@ -1028,3 +1028,173 @@ def test_mixed_native_project_survives_portable_install(tmp_path):
         assert sessions["sessions"] == []
         assert not (receiver / "r-builds.txt").exists()
     assert app.proc.returncode == 0
+
+
+MCP_R_SCRIPT = """\
+cat("capture\\n", file = "executions.txt", append = TRUE)
+d <- data.frame(x = c(1,2,4), y = c(1,4,3))
+plot <- ggplot2::ggplot(d, ggplot2::aes(x,y)) +
+    ggplot2::geom_point() + ggplot2::labs(title = "From R")
+"""
+
+
+def test_mcp_edits_the_existing_r_capture(tmp_path):
+    from tavotto.engine import session_client
+    from test_mcp_roundtrip import Client
+    from test_native_ggplot_capture import _rscript_with_capture_packages
+
+    rscript = _rscript_with_capture_packages()
+    executable = os.environ.get("TAVOTTO_TEST_EXE")
+    bundle = Path(executable) if executable else None
+    project = tmp_path / "Native R"
+    project.mkdir()
+    script = project / "Source.R"
+    script.write_text(MCP_R_SCRIPT, encoding="utf-8")
+    work = tmp_path / "desktop"
+
+    with sidecar_app(project, work, executable=bundle) as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        desktop = _render(app, asset, [])
+        target = _title(desktop, "color")
+        edit = [{"gid": target["gid"], "prop": "color", "value": "#D32354"}]
+        expected = _render(app, asset, edit)
+        _, sessions = app.call("/api/native/sessions")
+        (session,) = sessions["sessions"]
+        route = f"/api/native/sessions/{session['session_id']}"
+        stem = desktop["manifest"]["stem"]
+        port = urllib.parse.urlsplit(app.base).port
+        client = Client(str(project), str(work / "data"), executable=bundle)
+        try:
+            client.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+            args = {"script_path": str(script)}
+            before = client.call("tools/call", {"name": "tavotto_open_figure", "arguments": args})
+            assert (
+                before["result"]["structuredContent"]["code"] == "native_edit_connection_required"
+            )
+            from tavotto.engine import nativeedit
+
+            assert (
+                session_client.loopback_request(
+                    port,
+                    route + "/allow-mcp",
+                    payload=b"{}",
+                    timeout=5,
+                )[0]
+                == 401
+            )
+            _, allow = app.call(route + "/allow-mcp", {})
+            assert allow == {"ok": True, "stem": stem, "expires_in": nativeedit.OFFER_SECONDS}
+
+            (offer,) = (work / "data" / "session" / "native-edit").glob("*.json")
+            token = json.loads(offer.read_text(encoding="utf-8"))["token"]
+            headers = {nativeedit.TOKEN_HEADER: token, "Content-Type": "application/json"}
+            assert (
+                session_client.loopback_request(port, route, headers=headers, timeout=5)[0] == 401
+            )
+            bad_figure = json.dumps({"figure": [str(tmp_path), script.name, stem]}).encode()
+            assert (
+                session_client.loopback_request(
+                    port,
+                    nativeedit.PATH,
+                    payload=bad_figure,
+                    headers=headers,
+                    timeout=5,
+                )[0]
+                == 403
+            )
+
+            opened = client.tool("tavotto_open_figure", {**args, "include_png": True})
+            assert "preview_png_base64" in opened
+            assert opened["capture_source"] == "ggplot2"
+            outsider = tmp_path / "Another project"
+            outsider.mkdir()
+            other_client = Client(str(outsider), str(work / "data"), executable=bundle)
+            try:
+                other_client.call(
+                    "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}}
+                )
+                denied = other_client.call(
+                    "tools/call", {"name": "tavotto_open_figure", "arguments": args}
+                )
+                assert denied["result"]["structuredContent"]["code"] == "path_out_of_scope"
+            finally:
+                other_client.close()
+            sid = opened["session_id"]
+            out = client.tool("tavotto_apply_overrides", {"session_id": sid, "patches": edit})
+            assert _title(out, "color") == _title(expected, "color")
+            assert out["svg"] == expected["svg"]
+            assert token not in json.dumps(out)
+            restarted = Client(str(project), str(work / "data"), executable=bundle)
+            try:
+                restarted.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+                restored = restarted.tool("tavotto_session_state", {"session_id": sid})
+                assert restored["restored"] and restored["svg"] == expected["svg"]
+            finally:
+                restarted.close()
+            exported = client.tool(
+                "tavotto_export",
+                {
+                    "session_id": sid,
+                    "formats": ["pdf", "svg", "png", "tiff"],
+                    "dpi": 120,
+                    "explicit_confirm": True,
+                },
+            )
+            assert exported["status"] == "done", exported["files"]
+            exports = {f["format"]: Path(f["path"]) for f in exported["files"]}
+            assert set(exports) == {"pdf", "svg", "png", "tiff"}
+            assert exports["svg"].read_text(encoding="utf-8") == expected["svg"]
+            with pymupdf.open(exports["pdf"]) as pdf:
+                (page,) = pdf
+                lines = [
+                    line["spans"]
+                    for block in page.get_text("dict")["blocks"]
+                    for line in block.get("lines", [])
+                ]
+                (title,) = [
+                    spans for spans in lines if "".join(span["text"] for span in spans) == "From R"
+                ]
+                assert {span["color"] for span in title} == {0xD32354}
+            with Image.open(exports["png"]) as png, Image.open(exports["tiff"]) as tiff:
+                # PNG stores density in whole pixels per metre.
+                assert png.info["dpi"] == pytest.approx((120, 120), abs=0.013)
+                assert tiff.size == png.size
+                assert png.convert("RGB").tobytes() == tiff.convert("RGB").tobytes()
+            undone = client.tool("tavotto_apply_overrides", {"session_id": sid, "patches": []})
+            assert _title(undone, "color") == target
+            client.tool("tavotto_close_session", {"session_id": sid})
+            opened = client.tool(
+                "tavotto_open_figure", {"project_path": str(project), "stem": stem}
+            )
+            assert opened["svg"] == desktop["svg"]
+            stale_id = opened["session_id"]
+            _, still_open = app.call(route)
+            assert still_open["session"]["state"] == "barrier"
+            assert _title(_render(app, asset, edit), "color") == _title(expected, "color")
+            assert script.read_text(encoding="utf-8") == MCP_R_SCRIPT
+            assert (project / "executions.txt").read_text(encoding="utf-8").splitlines() == [
+                "capture"
+            ]
+            _, released = app.call(route + "/continue", {})
+            assert released["ok"]
+            after = client.call("tools/call", {"name": "tavotto_open_figure", "arguments": args})
+            assert after["result"]["structuredContent"]["code"] == nativeedit.RECONNECT
+            _run_ggplot(app, script.name, rscript)
+            _, sessions = app.call("/api/native/sessions")
+            (replacement,) = [item for item in sessions["sessions"] if item["state"] == "barrier"]
+            app.call(f"/api/native/sessions/{replacement['session_id']}/allow-mcp", {})
+            restarted = Client(str(project), str(work / "data"), executable=bundle)
+            try:
+                restarted.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+                stale = restarted.call(
+                    "tools/call",
+                    {"name": "tavotto_session_state", "arguments": {"session_id": stale_id}},
+                )["result"]["structuredContent"]
+                assert stale["code"] == "session_restore_failed"
+                assert stale["reason"] == "native_capture_changed"
+                assert restarted.tool("tavotto_open_figure", args)["svg"] == desktop["svg"]
+            finally:
+                restarted.close()
+
+        finally:
+            client.close()
