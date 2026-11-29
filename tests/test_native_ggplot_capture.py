@@ -5807,7 +5807,9 @@ plot <- ggplot2::ggplot(ggplot2::mpg, ggplot2::aes(displ, hwy, colour = drv)) +
         for element in edit["manifest"]["elements"]:
             gid = element["gid"]
             if gid == LEGEND_BOX:
-                assert element["editable"] == []
+                (columns,) = element["editable"]
+                assert columns["prop"] == "ncol" and columns["value"] == 1
+                assert element["editable"] == elements[gid]["editable"]
                 continue
             assert element["editable"][0]["value"] == expected.get(
                 gid, elements[gid]["editable"][0]["value"]
