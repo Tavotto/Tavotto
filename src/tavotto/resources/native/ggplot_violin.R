@@ -2,14 +2,7 @@ ggplot_violin_groups <- function(rows) {
   split(seq_len(nrow(rows)), rows$group)
 }
 
-ggplot_violin_keys <- function(rows) {
-  groups <- split(seq_len(nrow(rows)), list(rows$PANEL, rows$group), drop = TRUE)
-  keys <- character(nrow(rows))
-  fields <- intersect(c("group", "flipped_aes", "x", "y", "xmin", "xmax", "ymin", "ymax",
-                        "violinwidth", "density", "quantile"), names(rows))
-  for (indices in groups) keys[indices] <- rlang::hash(lapply(rows[indices, fields, drop = FALSE], unname))
-  keys
-}
+ggplot_violin_keys <- function(rows) ggplot_stat_member_keys(rows, "GeomViolin")
 
 ggplot_violin_layout <- function(grob, rows, layout, panel) {
   if (!inherits(grob, "gTree") || !is.null(grob$vp) || !nrow(rows) ||

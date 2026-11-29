@@ -12,7 +12,7 @@ ggplot_facet_source_changes <- function(cells, recipes) {
   changes
 }
 
-ggplot_facet_source_groups <- function(layout, data, changes) {
+ggplot_facet_source_groups <- function(layout, data, layers, changes) {
   groups <- list()
   for (axis in names(changes)) {
     scales <- layout[[paste0("panel_scales_", axis)]]
@@ -20,7 +20,7 @@ ggplot_facet_source_groups <- function(layout, data, changes) {
     for (id in names(changes[[axis]])) {
       panel_ids <- layout$layout$PANEL[ids == as.integer(id)]
       scale <- scales[[as.integer(id)]]
-      spec <- ggplot_projection_training(scale, data)
+      spec <- ggplot_projection_training(scale, data, layers, axis)
       if (is.null(spec)) stop("Tavotto could not match the R facet position scale.")
       rows <- lapply(data, function(layer) which(layer$PANEL %in% panel_ids))
       groups[[axis]][[id]] <- list(spec = spec, rows = rows)
@@ -38,6 +38,7 @@ ggplot_with_facet_views <- function(plot, recipes) {
   }
   base <- layout$tavotto_facet_view_layout %||% layout
   recipes <- c(layout$tavotto_facet_view_recipes, recipes)
+  layers <- plot$layers
   changes_scale <- any(vapply(recipes, function(recipe) !is.null(recipe$view$mode), logical(1L)))
   if (changes_scale && !ggplot_source_facet_scale_supported(plot)) {
     stop("Tavotto facet scales need position-independent final aesthetics and stats.")
@@ -51,7 +52,7 @@ ggplot_with_facet_views <- function(plot, recipes) {
     # the normal guide training and non-position mappings see the final view.
     if (!length(self$panel_params)) return(mapped)
     changes <- ggplot_facet_source_changes(self$layout, recipes)
-    groups <- ggplot_facet_source_groups(self, mapped, changes)
+    groups <- ggplot_facet_source_groups(self, mapped, layers, changes)
     ggplot_project_facet_positions(self, mapped, groups, changes)
   })
   install <- layout$tavotto_minor_install

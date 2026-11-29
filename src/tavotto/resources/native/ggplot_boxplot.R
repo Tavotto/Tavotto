@@ -1,13 +1,5 @@
 # Bind the parts of a native box to already computed boxplot statistics.
-ggplot_boxplot_keys <- function(rows) {
-  fields <- intersect(c("group", "flipped_aes", "x", "y", "xmin", "xmax", "ymin", "ymax",
-                        "lower", "middle", "upper", "xlower", "xmiddle", "xupper",
-                        "notchlower", "notchupper", "outliers"),
-                      names(rows))
-  vapply(seq_len(nrow(rows)), function(i) {
-    rlang::hash(lapply(rows[i, fields, drop = FALSE], unname))
-  }, character(1L))
-}
+ggplot_boxplot_keys <- function(rows) ggplot_stat_member_keys(rows, "GeomBoxplot")
 
 ggplot_boxplot_layout <- function(grob, rows, layout, panel) {
   if (!inherits(grob, "gTree") || !is.null(grob$vp) || !nrow(rows) ||

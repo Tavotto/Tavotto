@@ -77,7 +77,13 @@ ggplot_coordinate_limit_values <- function(scale, range) {
   scale$get_transformation()$inverse(range * unit)
 }
 
-ggplot_projection_training <- function(scale, data) {
+ggplot_stat_value_axis <- function(data, axis) {
+  orientation <- unique(data$flipped_aes)
+  length(orientation) == 1L && !is.na(orientation) &&
+    axis == (if (orientation) "x" else "y")
+}
+
+ggplot_projection_training <- function(scale, data, layers, axis) {
   trans <- scale$get_transformation()
   temporal <- ggplot_temporal_axis_unit(scale)
   if (is.null(temporal)) {
@@ -93,8 +99,19 @@ ggplot_projection_training <- function(scale, data) {
   }
   if (length(trained) != 2L || any(!is.finite(trained)) || !is.finite(diff(trained)) ||
       diff(trained) < 0) trained <- NULL
+  kinds <- vapply(layers, function(layer) class(layer$geom)[[1L]], character(1L))
+  columns <- Map(function(rows, layer, kind) {
+    fields <- scale$aesthetics
+    if (identical(kind, "GeomBoxplot") && ggplot_stat_value_axis(rows, axis)) {
+      fields <- c(fields, "outliers")
+      if (isTRUE(layer$geom_params$notch)) fields <- c(fields, "notchlower", "notchupper")
+    }
+    intersect(names(rows), fields)
+  }, data, layers, kinds)
   training <- list(mode = mode, trained = trained, secondary_breaks = ggplot_secondary_breaks(scale),
-                   columns = lapply(data, function(rows) intersect(names(rows), scale$aesthetics)))
+                   columns = columns)
+  stats <- kinds %in% ggplot_stat_geometry_kinds
+  if (any(stats)) training$stat_kinds <- ifelse(stats, kinds, NA_character_)
   if (!is.null(temporal)) training$temporal <- temporal
   training
 }
@@ -143,8 +160,16 @@ ggplot_project_axis_scale <- function(scale, spec, change) {
   list(scale = scale, convert = convert)
 }
 
-ggplot_convert_axis_data <- function(data, columns, rows, convert) {
-  for (field in columns) data[[field]][rows] <- convert(data[[field]][rows])
+ggplot_convert_axis_data <- function(data, columns, rows, convert, kind) {
+  if (!is.na(kind) && is.null(attr(data, "tavotto_stat_member_keys", exact = TRUE))) {
+    attr(data, "tavotto_stat_member_keys") <- stats::setNames(
+      ggplot_stat_member_keys(data, kind), ggplot_stat_member_labels(data)
+    )
+  }
+  for (field in columns) {
+    values <- data[[field]][rows]
+    data[[field]][rows] <- if (is.list(values)) lapply(values, convert) else convert(values)
+  }
   data
 }
 
@@ -187,9 +212,10 @@ ggplot_project_facet_positions <- function(layout, data, groups, changes) {
       layout[[field]][[index]] <- revised$scale
       views[[axis]][[id]] <- change[intersect(names(change), c("range", "inverted"))]
       if (!is.null(revised$convert)) {
-        data <- Map(function(rows, columns, indices) {
-          ggplot_convert_axis_data(rows, columns, indices, revised$convert)
-        }, data, group$spec$columns, group$rows)
+        kinds <- group$spec$stat_kinds %||% rep(NA_character_, length(data))
+        data <- Map(function(rows, columns, indices, kind) {
+          ggplot_convert_axis_data(rows, columns, indices, revised$convert, kind)
+        }, data, group$spec$columns, group$rows, kinds)
       }
     }
   }

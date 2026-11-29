@@ -3268,6 +3268,130 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "densities.txt")
         assert (project / "densities.txt").read_bytes() == stats
 
 
+@pytest.mark.parametrize(
+    ("horizontal", "faceted"),
+    [(False, False), (True, False), (True, True)],
+    ids=["vertical", "horizontal", "facet-free-x"],
+)
+def test_statistical_layers_share_axis_scale_and_keep_native_geometry(
+    tmp_path, horizontal, faceted
+):
+    project = tmp_path / "Statistical views"
+    project.mkdir()
+    source = project / "Densities.R"
+    mapping = "value, group" if horizontal else "group, value"
+    axis = "x" if horizontal else "y"
+    axis_gid = "axes_2" if faceted else "axes_0"
+    panel = ".panel.2" if faceted else ""
+    box = f"layer.2{panel}.box.2"
+    violin = f"layer.1{panel}.violin.2.body"
+    visits = 'c("Early", "Late")' if faceted else '"Early"'
+    facet = '+ ggplot2::facet_wrap(ggplot2::vars(visit), scales = "free_x")' if faceted else ""
+    selected_panel = 2 if faceted else 1
+    source.write_text(
+        f"""
+d <- expand.grid(observation = 1:21, group = c("A", "B"), visit = {visits})
+d$value <- (sin(d$observation) + as.integer(d$group)) / 2 + 2.5 + as.integer(d$visit)/2
+d$value[d$observation == 21] <- d$value[d$observation == 21] + 4
+original <- ggplot2::ggplot(d, ggplot2::aes({mapping})) +
+  ggplot2::geom_violin(fill = "#98AFC1") +
+  ggplot2::geom_boxplot(notch = TRUE, width = .3, outlier.shape = 21) {facet}
+plot <- original
+stats <- ggplot2::ggplot_build(original)$data[[2L]]
+stats <- stats[stats$PANEL == {selected_panel}, , drop = FALSE]
+jsonlite::write_json(list(median = stats[["{"xmiddle" if horizontal else "middle"}"]][[2L]],
+                         outlier = stats$outliers[[2L]][[1L]],
+                         fingerprint = rlang::hash(ggplot2::ggplot_build(original)$data)),
+                     "stats.json", auto_unbox = TRUE, digits = NA)
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    view = {
+        f"{axis}lim": [2, 10],
+        f"{axis}scale": "log",
+        f"invert_{axis}": True,
+    }
+    expected = {
+        axis_gid: view,
+        violin: {"facecolor": "#B058A2"},
+        box + ".median": {"color": "#4B8794"},
+    }
+
+    def by_gid(scene):
+        return {e["gid"]: e for e in scene["manifest"]["elements"]}
+
+    with sidecar_app(project, tmp_path / "hot") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        stats = json.loads((project / "stats.json").read_text(encoding="utf-8"))
+        original = _render(app, asset, [])
+        fields = by_gid(original)
+        assert set(view) <= {f["prop"] for f in fields[axis_gid]["editable"]}
+        patches = [
+            {"gid": gid, "identity": fields[gid]["identity"], "prop": prop, "value": value}
+            for gid, props in expected.items()
+            for prop, value in props.items()
+        ]
+        edited = _render(app, asset, patches)
+        assert not edited["warnings"]
+        result = by_gid(edited)
+        axes = result[axis_gid]
+        active = {f["prop"]: f["value"] for f in axes["editable"]}
+        assert {key: active[key] for key in view} == view
+        if faceted:
+            before = {f["prop"]: f["value"] for f in fields["axes_1"]["editable"]}
+            after = {f["prop"]: f["value"] for f in result["axes_1"]["editable"]}
+            assert {key: before[key] for key in view} == {key: after[key] for key in view}
+        assert "#B058A2" in edited["svg"] and "#4B8794" in edited["svg"]
+        left, top, width, height = axes["bbox"]
+        coordinate = 0 if horizontal else 1
+
+        def screen(value):
+            inside = math.log10(value / 2) / math.log10(10 / 2)
+            return left + width * (1 - inside) if horizontal else top + height * inside
+
+        median = result[box + ".median"]["geometry"]["paths"][0]["points"]
+        assert [p[coordinate] for p in median] == pytest.approx(
+            [screen(stats["median"])] * 2, abs=0.0001
+        )
+        scatter = result[box + ".outliers"]["bbox"]
+        assert scatter[coordinate] + scatter[coordinate + 2] / 2 == pytest.approx(
+            screen(stats["outlier"]), abs=0.001
+        )
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, patches)["svg"] == edited["svg"]
+        _write_native_figure_style(
+            app, source, "/api/layouts/Statistical_views", asset, edited, patches
+        )
+    with sidecar_app(project, tmp_path / "cold") as app:
+        fresh = _render(app, _run_ggplot(app, source.name, rscript), [])
+        assert fresh["svg"] == edited["svg"]
+        assert json.loads((project / "stats.json").read_text(encoding="utf-8")) == stats
+
+
+def test_boxplot_log_domain_uses_drawn_notches(tmp_path):
+    project = tmp_path / "Notch domain"
+    project.mkdir()
+    rscript = _rscript_with_capture_packages()
+    with sidecar_app(project, tmp_path / "hot") as app:
+        for script, notch in (("Plain.R", "FALSE"), ("Notched.R", "TRUE")):
+            (project / script).write_text(
+                f"""
+d <- data.frame(group = rep(c("Left", "Right"), each = 5L),
+                value = rep(c(.01, .02, .31, 1.1, 1.4), 2L))
+plot <- ggplot2::ggplot(d, ggplot2::aes(group, value)) +
+  ggplot2::geom_boxplot(notch = {notch})
+stopifnot(all(ggplot2::ggplot_build(plot)$data[[1L]]$notchlower < 0))
+""",
+                encoding="utf-8",
+            )
+            asset = _run_ggplot(app, script, rscript)
+            elements = _render(app, asset, [])["manifest"]["elements"]
+            axes = next(element for element in elements if element["gid"] == "axes_0")
+            modes = next(field for field in axes["editable"] if field["prop"] == "yscale")
+            assert ("log" in modes["options"]) == (notch == "FALSE")
+
+
 @pytest.mark.parametrize("faceted", [False, True], ids=["single", "facet"])
 def test_curve_markers_reuse_line_controls_and_source(tmp_path, faceted):
     from matplotlib.markers import MarkerStyle

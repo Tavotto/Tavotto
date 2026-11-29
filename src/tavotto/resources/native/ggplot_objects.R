@@ -75,3 +75,30 @@ ggplot_part_order <- function(grob, path) {
   }
   order
 }
+
+
+# The data group stays the same when its computed positions are reprojected.
+ggplot_stat_geometry_kinds <- c("GeomBoxplot", "GeomViolin")
+
+ggplot_stat_member_labels <- function(rows) {
+  paste(as.character(rows$PANEL), rows$group, sep = "/")
+}
+
+ggplot_stat_member_keys <- function(rows, kind) {
+  labels <- ggplot_stat_member_labels(rows)
+  captured <- attr(rows, "tavotto_stat_member_keys", exact = TRUE)
+  if (!is.null(captured)) return(unname(captured[labels]))
+  axes <- c("group", "flipped_aes", "x", "y", "xmin", "xmax", "ymin", "ymax")
+  if (kind == "GeomBoxplot") {
+    fields <- c(axes, "lower", "middle", "upper", "xlower", "xmiddle", "xupper",
+                "notchlower", "notchupper", "outliers")
+    groups <- as.list(seq_len(nrow(rows)))
+  } else {
+    fields <- c(axes, "violinwidth", "density", "quantile")
+    groups <- split(seq_len(nrow(rows)), list(rows$PANEL, rows$group), drop = TRUE)
+  }
+  fields <- intersect(fields, names(rows))
+  result <- character(nrow(rows))
+  for (group in groups) result[group] <- rlang::hash(lapply(rows[group, fields, drop = FALSE], unname))
+  result
+}

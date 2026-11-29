@@ -14,7 +14,7 @@ ggplot_axis_position <- function(panel, axis, values) {
 
 ggplot_axis_layers <- function(layers) {
   kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomSmooth", "GeomRibbon",
-             "GeomArea", "GeomDensity", "GeomErrorbar", "GeomErrorbarh", "GeomLinerange",
+             "GeomArea", "GeomDensity", ggplot_stat_geometry_kinds, "GeomErrorbar", "GeomErrorbarh", "GeomLinerange",
              "GeomPointrange", "GeomSegment", "GeomBar", "GeomCol",
              "GeomRect", "GeomTile", "GeomRaster", "GeomText", "GeomLabel", "GeomHline", "GeomVline")
   vapply(layers, function(layer) {
@@ -61,7 +61,7 @@ ggplot_axis_spec <- function(built, panel, kinds, axis, rows = vector("list", le
     !inherits(scale$breaks, "waiver") ||
     (!is.null(scale$minor_breaks) && !inherits(scale$minor_breaks, "waiver"))
   trans <- scale$get_transformation()
-  projection <- ggplot_projection_training(scale, built$data)
+  projection <- ggplot_projection_training(scale, built$data, built$plot$layers, axis)
   if (is.null(projection)) return(NULL)
   mode <- projection$mode
   range <- ggplot_axis_read_range(scale, panel[[paste0(axis, ".range")]])
@@ -86,8 +86,10 @@ ggplot_axis_spec <- function(built, panel, kinds, axis, rows = vector("list", le
     all(vapply(native, function(v) all(v[!is.na(v)] > 0 & is.finite(v[!is.na(v)])), logical(1L))) &&
     all(is.na(coord$limits[[axis]]) | coord$limits[[axis]] > 0)
   secondary <- projection$secondary_breaks
+  stats <- which(kinds %in% ggplot_stat_geometry_kinds)
+  value_axis <- all(vapply(built$data[stats], ggplot_stat_value_axis, logical(1L), axis = axis))
   can_switch <- !is.null(trained) && !has_infinite && !"GeomRaster" %in% kinds &&
-    !identical(secondary, "custom")
+    value_axis && !identical(secondary, "custom")
   probability <- positive && all(trained < 1) &&
     all(vapply(native, function(v) all(v[!is.na(v)] < 1), logical(1L))) &&
     all(is.na(coord$limits[[axis]]) | coord$limits[[axis]] < 1)
@@ -95,6 +97,7 @@ ggplot_axis_spec <- function(built, panel, kinds, axis, rows = vector("list", le
     "linear", if (mode == "log" || positive) "log", "symlog", "asinh",
     if (mode == "logit" || probability) "logit")
   spec <- list(mode = mode, range = range, trained = trained, columns = columns, options = options)
+  if (length(stats)) spec$stat_kinds <- projection$stat_kinds
   if (!is.null(secondary)) spec$secondary_breaks <- secondary
   if (authored) spec$authored <- TRUE
   spec
@@ -328,9 +331,10 @@ ggplot_project_axes <- function(built, target, changes) {
     projected <- ggplot_project_axis_scale(layout[[name]][[1L]], spec, change)
     layout[[name]] <- list(projected$scale)
     if (!is.null(projected$convert)) {
-      built$data <- Map(function(data, columns) {
-        ggplot_convert_axis_data(data, columns, seq_len(nrow(data)), projected$convert)
-      }, built$data, spec$columns)
+      kinds <- spec$stat_kinds %||% rep(NA_character_, length(built$data))
+      built$data <- Map(function(data, columns, kind) {
+        ggplot_convert_axis_data(data, columns, seq_len(nrow(data)), projected$convert, kind)
+      }, built$data, spec$columns, kinds)
     }
     if (!is.null(change$range)) {
       limits[[axis]] <- ggplot_coordinate_limit_values(projected$scale, change$range)
