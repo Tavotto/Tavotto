@@ -1020,7 +1020,11 @@ def test_paired_marks_survive_both_the_error_swap_and_a_purpose_reorder(project)
 
 
 def _excel_percent_fixture(
-    path, styles_per_cell, values=(0.125, 0.29, 0.5, 0.75), header="response"
+    path,
+    styles_per_cell,
+    values=(0.125, 0.29, 0.5, 0.75),
+    header="response",
+    zero_format="&quot;-&quot;",
 ):
     styles = (
         STYLES.replace('numFmts count="3"', 'numFmts count="6"')
@@ -1028,7 +1032,7 @@ def _excel_percent_fixture(
             "</numFmts>",
             '<numFmt numFmtId="167" formatCode="0.000%"/>'
             '<numFmt numFmtId="168" formatCode="0.0&quot;%&quot;"/>'
-            '<numFmt numFmtId="169" formatCode="0.0%;(0.0%);&quot;-&quot;"/></numFmts>',
+            f'<numFmt numFmtId="169" formatCode="0.0%;(0.0%);{zero_format}"/></numFmts>',
         )
         .replace('cellXfs count="5"', 'cellXfs count="9"')
         .replace(
@@ -1118,15 +1122,18 @@ def test_excel_mixed_percent_and_general_column_fails_before_plotting(tmp_path):
 
 
 @pytest.mark.parametrize("merge_csv", [True, False])
+@pytest.mark.parametrize("zero_format", ["&quot;-&quot;", "0", "0.00"])
 @needs_worker
-def test_excel_percent_format_with_dash_for_zero(project, tmp_path, merge_csv):
+def test_excel_percent_format_with_distinct_zero_section(project, tmp_path, merge_csv, zero_format):
     _, client, figs, _ = project
     values = [0.125, -0.125, 0, 0.29]
     text_values = ["12.5%", "-12.5%", "0%", "29%"]
     expected = [12.5, -12.5, 0, 29.0]
     header = "response" if merge_csv else "response (%)"
     (figs / "data").mkdir(exist_ok=True)
-    book = _excel_percent_fixture(figs / "data" / "dash.xlsx", [8] * 4, values, header)
+    book = _excel_percent_fixture(
+        figs / "data" / "percent.xlsx", [8] * 4, values, header, zero_format
+    )
     inputs = [book]
     tables = [{"path": book.name}]
     if merge_csv:

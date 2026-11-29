@@ -145,7 +145,7 @@ def _is_date_format(code: str) -> bool:
 
 
 def _is_percent_format(code: str) -> bool:
-    """只确认数值段的一致比例；无条件的零值段可只显示短横或留空。"""
+    """只确认数值段的一致比例；无条件的零值段可只显示零、短横或留空。"""
     sections = _FMT_STRIP.sub("", code).split(";")[:3]
     matches = [
         section.count("%") == 1 and bool(re.search(r"[0#?]", section)) for section in sections
@@ -154,10 +154,11 @@ def _is_percent_format(code: str) -> bool:
         return True
     if matches != [True, True, False] or re.search(r"\[\s*[<>=]", code):
         return False
-    # 无条件的第三段只适用于零；仅认留空和短横，不把别的显示形式当成百分比。
+    # 无条件的第三段只适用于零；仅认留空、短横和普通零，不把别的显示形式当成百分比。
     dash = {'"-"', r"\-"}
     marked = _FMT_STRIP.sub(lambda m: m[0] if m[0] in dash else "x", code).split(";")
-    return marked[2].strip() in dash | {"", "-"}
+    zero = marked[2].strip()
+    return zero in dash | {"", "-"} or re.fullmatch(r"0+(?:\.0+)?", zero) is not None
 
 
 def _serial_to_text(raw: str, date1904: bool) -> str:

@@ -848,7 +848,10 @@ def test_xlsx_sparse_far_column_is_refused_before_rows_are_padded(tmp_path):
         ("0.0%;(0.0%);;@", True),
         ('[>1]0.0%;[<0](0.0%);"-"', False),
         ('0.0%;(0.0%);"50%"', False),
-        ("0.0%;(0.0%);0", False),
+        ("0.0%;(0.0%);0", True),
+        ("0.0%;(0.0%);0.00", True),
+        ("0.0%;(0.0%);0.00E+0", False),
+        ("[>1]0.0%;[<0](0.0%);0", False),
         ('0.0%;0.0;"-"', False),
     ],
 )
