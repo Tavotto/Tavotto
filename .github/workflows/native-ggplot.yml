@@ -54,8 +54,10 @@ jobs:
             name: independent panel source writeback
           - id: figures
             name: figure workflow
+          - id: detail-writeback
+            name: label, bar, interval and binned guide writeback
           - id: details
-            name: label, bar and binned guide writeback
+            name: canvas, guide and hatch editing
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
@@ -111,6 +113,8 @@ jobs:
           source_replays="test_native_r_ or test_borrowed_r_source"
           source_view="test_native_r_coordinate_writeback or test_native_r_minor_locators"
           scoped_view="test_native_r_independent_facet_views or test_native_r_individual_frame_sides or test_native_r_hidden_grid_paint"
+          detail_files=(tests/test_native_ggplot_details.py tests/test_native_ggplot_hatching.py)
+          detail_writebacks="test_data_label or mapped_bar_category or test_native_bar_member_style or test_style_writeback_combines_category_bar_fill or test_binned_ or test_native_r_errorbar_visibility or test_native_r_linerange_edits_keep_endpoints_and_source"
           files=(tests/test_native_ggplot_capture.py tests/test_core_v02_release_candidate.py)
           case "$NATIVE_R_SUITE" in
             layers) selector="$layer_replays" ;;
@@ -119,7 +123,8 @@ jobs:
             source) selector="not ($layer_replays or $scoped_replays or $source_view) and ($source_replays)" ;;
             source-view) selector="not ($layer_replays or $scoped_replays) and ($source_view)" ;;
             figures) selector="not ($layer_replays or $source_replays or $scoped_replays)" ;;
-            details) selector=""; files=(tests/test_native_ggplot_details.py tests/test_native_ggplot_hatching.py) ;;
+            detail-writeback) selector="$detail_writebacks"; files=("${detail_files[@]}") ;;
+            details) selector="not ($detail_writebacks)"; files=("${detail_files[@]}") ;;
             *) exit 1 ;;
           esac
           python -m pytest -o addopts= -v -k "$selector" --durations=10 --junitxml=native-r.xml "${files[@]}"
