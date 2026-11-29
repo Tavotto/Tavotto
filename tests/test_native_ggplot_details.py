@@ -2314,3 +2314,82 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = category)) +
                 row["prop"]: row["value"] for row in _element(reopened, target["gid"])["editable"]
             }
             assert fields["color"] == ink and fields["linewidth"] == pytest.approx(2.4)
+
+
+def test_native_legend_columns_preserve_label_identity_and_source_reopen(tmp_path):
+    project = tmp_path / "Legend columns"
+    project.mkdir()
+    source = project / "Legend.R"
+    source.write_text(
+        """\
+if (file.exists("other-grid-objects")) invisible(replicate(3, grid::textGrob("Unrelated")))
+d <- data.frame(x = 1:6, y = c(2, 4, 3, 7, 8, 9),
+                group = c("Abyss", "Bay", "Cliff", "Dune", "Estuary", "Forest"))
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
+  ggplot2::geom_point() + ggplot2::labs(colour = "Landforms") +
+  ggplot2::theme(legend.position = "right")
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    names = {"Abyss", "Bay", "Cliff", "Dune", "Estuary", "Forest"}
+    ns = "{http://www.w3.org/2000/svg}"
+
+    def label_column_positions(svg):
+        labels = {
+            label.text: float(label.get("x"))
+            for label in ElementTree.fromstring(svg).iter(ns + "text")
+            if label.text in names
+        }
+        assert labels.keys() == names
+        return list(labels.values())
+
+    with sidecar_app(project, tmp_path / "first_capture") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        first_legend = _element(_render(app, asset, []), "legend.right")
+    (project / "other-grid-objects").touch()
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        legend = _element(original, "legend.right")
+        assert legend["identity"] == first_legend["identity"]
+        assert legend["legacy_legend_identity"] != first_legend["legacy_legend_identity"]
+        move = {"gid": legend["gid"], "prop": "loc_frac", "value": [0.6, 0.8]}
+        moved = _render(app, asset, [{**move, "identity": legend["identity"]}])
+        legacy = _render(app, asset, [{**move, "identity": legend["legacy_legend_identity"]}])
+        assert moved["svg"] != original["svg"] and moved["svg"] == legacy["svg"]
+        field = next(field for field in legend["editable"] if field["prop"] == "ncol")
+        assert field["value"] == 1
+        assert len(set(label_column_positions(original["svg"]))) == 1
+        entry = next(row for row in original["manifest"]["elements"] if row["label"] == "Bay")
+        edits = [
+            {"gid": legend["gid"], "identity": legend["identity"], "prop": "ncol", "value": 2},
+            {
+                "gid": entry["gid"],
+                "identity": entry["identity"],
+                "prop": "color",
+                "value": "#195076",
+            },
+        ]
+        changed = _render(app, asset, edits)
+        assert not changed["warnings"]
+        assert len(set(label_column_positions(changed["svg"]))) == 2
+        assert _element(changed, entry["gid"])["identity"] == entry["identity"]
+        assert any(
+            label.text == "Bay" and "#195076" in label.get("style", "")
+            for label in ElementTree.fromstring(changed["svg"]).iter(ns + "text")
+        )
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, edits)["svg"] == changed["svg"]
+        _write_native_figure_style(
+            app, source, "/api/layouts/Legend", asset, changed, edits, retained=edits[1:]
+        )
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, edits[1:])
+        assert reopened["svg"] == changed["svg"]
+        legend = _element(reopened, legend["gid"])
+        assert next(field["value"] for field in legend["editable"] if field["prop"] == "ncol") == 2
+        assert _element(reopened, entry["gid"])["label"] == "Bay"

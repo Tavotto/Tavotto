@@ -31,6 +31,7 @@ from .manifest_fields import (
     hatch_paint_fields,
     hatch_pattern_field,
     layer_order_field,
+    legend_columns_field,
     marker_field,
     opacity_field,
     point_size_field,
@@ -54,6 +55,11 @@ _TICK_LABEL_IDENTITY_PREFIX = "r11:"
 def _tick_label_identity(gid: str, context: str) -> str:
     digest = hashlib.sha256(f"{context}:{gid}".encode("ascii")).hexdigest()
     return _TICK_LABEL_IDENTITY_PREFIX + digest[:16]
+
+
+def _legend_identity(gid: str, context: list) -> str:
+    digest = hashlib.sha256(json.dumps([gid, context]).encode("utf-8")).hexdigest()
+    return _LEGEND_IDENTITY_PREFIX + digest[:16]
 
 
 def _clip_facet_curve(element: dict, size_mm: list[float]) -> None:
@@ -286,11 +292,17 @@ class GgplotTarget:
                 continue
             legend_context = element.pop("legend_context", None)
             if legend_context is not None:
-                context = [element["gid"], legend_context]
-                element["identity"] = (
-                    _LEGEND_IDENTITY_PREFIX
-                    + hashlib.sha256(json.dumps(context).encode("utf-8")).hexdigest()[:16]
-                )
+                columns = element.pop("legend_columns", None)
+                if columns is not None:
+                    element["editable"] = [
+                        legend_columns_field(columns["current"], original=columns.get("original"))
+                    ]
+                identity_context = element.pop("legend_identity_context", legend_context)
+                element["identity"] = _legend_identity(element["gid"], identity_context)
+                if identity_context != legend_context:
+                    element["legacy_legend_identity"] = _legend_identity(
+                        element["gid"], legend_context
+                    )
                 continue
             legend_title = element.pop("legend_title", None)
             tick_labels = element.pop("tick_labels", None)
@@ -590,6 +602,11 @@ class GgplotTarget:
 
         elements = (session.last_build or {}).get("manifest", {}).get("elements", [])
         identities = {element["gid"]: element["identity"] for element in elements}
+        legacy_legends = {
+            element["gid"]: element["legacy_legend_identity"]
+            for element in elements
+            if "legacy_legend_identity" in element
+        }
         tick_scopes = {
             prefix: e["tick_member_context"]
             for e in elements
@@ -610,7 +627,10 @@ class GgplotTarget:
                     raise pool.WorkerError("The native R tick label changed. Select it again.")
                 continue
             if expected is not None and expected.startswith(_LEGEND_IDENTITY_PREFIX):
-                if identity != expected:
+                legacy = legacy_legends.get(gid)
+                if identity != expected and not (
+                    patch.get("prop") == "loc_frac" and legacy is not None and identity == legacy
+                ):
                     raise pool.WorkerError("The native R legend changed. Select it again.")
                 continue
             if expected is not None and expected.startswith(_LINE_IDENTITY_PREFIX):

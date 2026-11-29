@@ -7104,7 +7104,7 @@ stopifnot(length(gregexpr("stroke-opacity: 0.40", svg, fixed = TRUE)[[1L]]) == 3
     )
 
 
-def _write_native_figure_style(app, script, route, asset, hot, patches):
+def _write_native_figure_style(app, script, route, asset, hot, patches, *, retained=()):
     from test_core_v02_release_candidate import _panel
 
     layout_name = route.rsplit("/", 1)[-1]
@@ -7144,9 +7144,10 @@ def _write_native_figure_style(app, script, route, asset, hot, patches):
         },
         timeout=120,
     )
-    assert status == 200 and preview["written"] == len(patches) and preview["skipped"] == [], (
-        preview
-    )
+    assert status == 200 and preview["written"] == len(patches) - len(retained), preview
+    assert [(item["gid"], item["prop"]) for item in preview["skipped"]] == [
+        (item["gid"], item["prop"]) for item in retained
+    ], preview
     assert script.read_bytes() == before
     status, committed = app.call(
         "/api/script-edit/figure-style/commit",
@@ -7154,7 +7155,7 @@ def _write_native_figure_style(app, script, route, asset, hot, patches):
         timeout=120,
     )
     assert status == 200 and committed["ok"], committed
-    assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == []
+    assert app.call(route)[1]["canvases"][0]["objects"][0]["overrides"] == list(retained)
     return committed
 
 

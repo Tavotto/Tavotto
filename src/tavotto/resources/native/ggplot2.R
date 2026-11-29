@@ -149,6 +149,7 @@ ggplot_axis_ticks <- function(table, axes_targets) {
 
 ggplot_legend_entries <- function(table, slots, guide, prefix, title) {
   cells <- guide$layout$name
+  stable_cells <- attr(guide, "tavotto_legend_entry_cells", exact = TRUE)
   labels <- which(grepl("^label-[0-9]+-[0-9]+$", cells))
   keys <- cells[grepl("^key-[0-9]+-[0-9]+-bg$", cells)]
   # A standard keyed legend has one cell per key and one per label.
@@ -158,7 +159,8 @@ ggplot_legend_entries <- function(table, slots, guide, prefix, title) {
   for (slot in labels) {
     target <- ggplot_text_target(table, c(slots, slot), "legend_text")
     if (is.null(target)) next
-    cell <- sub("^label-", "", cells[[slot]])
+    alias <- unname(stable_cells[target$label])
+    cell <- sub("^label-", "", if (length(alias) && !is.na(alias)) alias else cells[[slot]])
     gid <- paste0(prefix, ".entry.", gsub("-", ".", cell, fixed = TRUE))
     target$legend_title <- title
     targets[[gid]] <- target
@@ -596,13 +598,20 @@ ggplot_reflow_facet_guides <- function(table, layout, theme, text_targets, tick_
 
 ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_strokes, axis_changes,
                                grid_edits, theme_edits, aspect, side_edits, facet_changes, point_edits, member_edits,
-                               titles, capture_order = FALSE) {
+                               titles, legend_columns, capture_order = FALSE) {
   built <- state$built
   plot <- ggplot_relabel_titles(built$plot, titles)
   axes_target <- state$axes_targets[[ggplot_axes_gid]]
   if (length(grid_edits)) plot$theme <- ggplot_grid_theme(plot$theme, axes_target$grid, grid_edits)
   if (length(theme_edits)) plot$theme <- plot$theme + do.call(ggplot2::theme, theme_edits)
   guide_params <- plot$guides$params
+  guides <- plot$guides$guides
+  for (gid in names(legend_columns)) {
+    recipe <- state$legend_targets[[gid]]$columns
+    index <- recipe$index
+    guide_params[[index]] <- ggplot_legend_columns(guide_params[[index]], legend_columns[[gid]])
+    guides[[index]] <- ggplot_legend_with_entry_cells(guides[[index]], recipe)
+  }
   remapped <- if (length(colour_edits)) ggplot_remap_colour_scales(state, colour_edits, guide_params)
   if (!is.null(remapped)) guide_params <- remapped$guides
   guide_params <- ggplot_style_point_keys(guide_params, state$point_targets, point_edits)
@@ -719,7 +728,8 @@ ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_st
   changed_labels <- union(names(source$edits), names(member_edits))
   layout$panel_params <- relabelled$panels
   plot$guides <- ggplot_colourbar_guides(
-    ggplot_clone(plot$guides, params = guide_params), plot$scales, remapped$extensions, remapped$outlines
+    ggplot_clone(plot$guides, params = guide_params, guides = guides),
+    plot$scales, remapped$extensions, remapped$outlines
   )
   captured <- new.env(parent = emptyenv())
   capture_layers <- redraw || capture_order || length(state$data_label_ids) > 0L
@@ -848,9 +858,41 @@ ggplot_legend_boxes <- function(table) {
         lapply(grob$children, function(child) as.list(as.character(child$label)))
       }))
     })
+    # Grid assigns new child names on every pass through an existing session.
+    identity <- unname(lapply(context, function(guide) {
+      guide$labels <- unname(lapply(guide$labels, unname))
+      guide
+    }))
     targets[[paste0("legend.", side)]] <- list(
       slot = slot, viewport = c(table$name, ggplot_cell_name(cell), box$vp$name),
-      context = context, source_titles = ggplot_legend_box_titles(box)
+      context = context, identity = identity, source_titles = ggplot_legend_box_titles(box)
+    )
+  }
+  targets
+}
+
+ggplot_measure_legend_columns <- function(built, table, targets) {
+  for (gid in names(targets)) {
+    target <- targets[[gid]]
+    title <- target$source_titles
+    if (length(title) != 1L) next
+    box <- table$grobs[[target$slot]]
+    guide_slot <- which(box$layout$name == "guides")
+    if (length(guide_slot) != 1L) next
+    guide <- box$grobs[[guide_slot]]
+    entries <- ggplot_legend_entries(table, c(target$slot, guide_slot), guide, gid, title)
+    if (length(entries) < 2L) next
+    labels <- vapply(entries, `[[`, character(1L), "label", USE.NAMES = FALSE)
+    index <- ggplot_legend_guide_index(built$plot$guides, title, labels)
+    if (is.null(index)) next
+    entry_slots <- which(startsWith(guide$layout$name, "label-"))
+    if (length(entry_slots) != length(labels)) next
+    cells <- sub("^.*\\.entry\\.", "", names(entries))
+    cells <- paste0("label-", gsub(".", "-", cells, fixed = TRUE))
+    params <- built$plot$guides$params[[index]]
+    targets[[gid]]$columns <- list(
+      index = index, title = title, labels = labels, cells = cells,
+      ncol = params$ncol %||% length(unique(guide$layout$l[entry_slots]))
     )
   }
   targets
@@ -2033,6 +2075,7 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
     legend_boxes <- measure_ggplot_legends(legend_targets, frame_pt)
     legend_targets <- legend_targets[!vapply(legend_boxes, is.null, logical(1L))]
     for (gid in names(legend_targets)) legend_targets[[gid]]$bbox <- legend_boxes[[gid]]
+    legend_targets <- ggplot_measure_legend_columns(built, table, legend_targets)
     list(
       table = table,
       text_targets = text_targets,
@@ -2388,6 +2431,15 @@ ggplot_table_for <- function(state, edits) {
   colour_edits <- edits[intersect(names(edits), names(state$colour_scales))]
   guide_strokes <- ggplot_guide_stroke_edits(state, edits)
   point_edits <- ggplot_guide_point_edits(state, edits)
+  legend_columns <- list()
+  for (gid in intersect(names(edits), names(legend_targets))) {
+    edit <- edits[[gid]]
+    if (!all(names(edit) %in% c("loc_frac", "ncol")) ||
+        (!is.null(edit$ncol) && is.null(legend_targets[[gid]]$columns))) {
+      stop("The requested native R legend edit is unavailable.")
+    }
+    legend_columns[[gid]] <- edit$ncol
+  }
   titles <- list()
   for (gid in intersect(names(edits), names(ggplot_text_slots))) {
     value <- edits[[gid]]$text
@@ -2403,7 +2455,7 @@ ggplot_table_for <- function(state, edits) {
   if (!is.null(axes_edits$facecolor)) {
     theme_edits$panel.background <- ggplot_background_style(axes_target$background, axes_edits$facecolor)
   }
-  if (length(tick_edits) || length(colour_edits) || length(axis_styles) || length(guide_strokes) ||
+  if (length(tick_edits) || length(colour_edits) || length(axis_styles) || length(guide_strokes) || length(legend_columns) ||
       length(point_edits) || length(axis_changes) || length(facet_changes) || length(grid_edits) || length(theme_edits) ||
       !is.null(aspect) || length(side_edits) || length(member_edits) || length(titles) || length(state$authored_tick_recipes)) {
     # A source writeback can move typography into the plot theme while
@@ -2413,7 +2465,7 @@ ggplot_table_for <- function(state, edits) {
       ggplot_guide_table(
         state, tick_edits, colour_edits, axis_styles, guide_strokes, axis_changes,
         grid_edits, theme_edits, aspect, side_edits, facet_changes, point_edits, member_edits,
-        titles, capture_order = length(inspect_slots) > 0L
+        titles, legend_columns, capture_order = length(inspect_slots) > 0L
       )
     }, capture_svg = FALSE)$value
     table <- guides$table
@@ -2525,8 +2577,10 @@ ggplot_table_for <- function(state, edits) {
     }
     legend <- legend_targets[[gid]]
     if (!is.null(legend)) {
-      table$grobs[[legend$slot]] <- ggplot_move_legend_box(
-        table$grobs[[legend$slot]], ggplot_legend_position(edits[[gid]]))
+      if (!is.null(edits[[gid]]$loc_frac)) {
+        table$grobs[[legend$slot]] <- ggplot_move_legend_box(
+          table$grobs[[legend$slot]], ggplot_legend_position(edits[[gid]]["loc_frac"]))
+      }
       next
     }
     target <- text_targets[[gid]]
@@ -2978,11 +3032,18 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
     if (is.null(bbox)) stop("The edited native R legend could not be measured.")
     edit <- requested[[gid]]
     source <- if (length(target$source_titles) && !is.null(edit$loc_frac)) {
-      list(titles = as.list(target$source_titles), position = as.list(ggplot_legend_position(edit)))
+      list(titles = as.list(target$source_titles), position = as.list(ggplot_legend_position(edit["loc_frac"])))
     }
+    columns <- target$columns
+    column_source <- if (!is.null(edit$ncol)) list(title = columns$title, labels = as.list(columns$labels),
+                                                   cells = as.list(columns$cells), ncol = edit$ncol)
     list(gid = gid, role = "legend", label = "\u56fe\u4f8b", bbox = as.list(bbox),
          draggable = TRUE, drag_prop = "loc_frac", anchor = as.list(c(bbox[[1L]], bbox[[2L]] + bbox[[4L]])),
-         editable = list(), legend_context = target$context, source_legend_position = source)
+         editable = list(), legend_context = target$context, source_legend_position = source,
+         legend_identity_context = target$identity,
+         source_legend_columns = column_source,
+         legend_columns = if (!is.null(columns)) list(current = edit$ncol %||% columns$ncol,
+                                                       original = if (!is.null(edit$ncol)) columns$ncol))
   })
   local_groups <- Filter(length, lapply(state$line_targets, function(target) target$group$shared))
   group_members <- if (length(local_groups)) split(names(local_groups), unlist(local_groups, use.names = FALSE))

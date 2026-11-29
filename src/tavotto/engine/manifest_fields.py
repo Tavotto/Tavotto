@@ -69,6 +69,24 @@ def visibility_field(value: bool) -> dict:
     return {"prop": "visible", "type": "bool", "value": value}
 
 
+LEGEND_MAX_COLUMNS = 6
+
+
+def legend_columns_field(value: int, *, original: int | None = None) -> dict:
+    field = {
+        "prop": "ncol",
+        "type": "number",
+        "value": value,
+        "min": 1,
+        "max": LEGEND_MAX_COLUMNS,
+        "step": 1,
+        "group": "布局",
+    }
+    if original is not None:
+        field["value_original"] = original
+    return field
+
+
 def opacity_field(value: float) -> dict:
     return {"prop": "alpha", "type": "number", "value": value, "min": 0, "max": 1, "step": 0.05}
 

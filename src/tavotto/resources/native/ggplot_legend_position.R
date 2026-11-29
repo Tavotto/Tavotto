@@ -59,3 +59,50 @@ ggplot_with_legend_positions <- function(plot, recipes) {
   })
   plot
 }
+
+ggplot_legend_guide_index <- function(guides, title, labels) {
+  if (!identical(names(guides$guides), names(guides$params))) return(NULL)
+  candidates <- which(vapply(seq_along(guides$params), function(index) {
+    params <- guides$params[[index]]
+    identical(class(guides$guides[[index]])[[1L]], "GuideLegend") &&
+      identical(params$title, title) && identical(params$key$.label, labels)
+  }, logical(1L)))
+  if (length(candidates) == 1L) candidates[[1L]]
+}
+
+ggplot_legend_columns <- function(params, ncol) {
+  if (!is.numeric(ncol) || length(ncol) != 1L || !is.finite(ncol) ||
+      ncol < 1 || ncol > .Machine$integer.max || ncol != floor(ncol)) {
+    stop("The native R legend needs a positive integer column count.")
+  }
+  params$ncol <- as.integer(ncol)
+  params$nrow <- NULL
+  params
+}
+
+ggplot_with_legend_columns <- function(plot, recipes) {
+  original <- plot$guides
+  force(recipes)
+  plot$guides <- ggplot_clone(original, build = function(self, ...) {
+    trained <- ggplot2::ggproto_parent(original, self)$build(...)
+    params <- trained$params
+    guides <- trained$guides
+    for (recipe in recipes) {
+      index <- ggplot_legend_guide_index(trained, recipe$title, recipe$labels)
+      if (is.null(index)) stop("Tavotto could not match the R legend columns.")
+      params[[index]] <- ggplot_legend_columns(params[[index]], recipe$ncol)
+      guides[[index]] <- ggplot_legend_with_entry_cells(guides[[index]], recipe)
+    }
+    ggplot_clone(trained, params = params, guides = guides)
+  })
+  plot
+}
+
+ggplot_legend_with_entry_cells <- function(guide, recipe) {
+  force(recipe)
+  ggplot_clone(guide, draw = function(self, ...) {
+    drawn <- ggplot2::ggproto_parent(guide, self)$draw(...)
+    attr(drawn, "tavotto_legend_entry_cells") <- stats::setNames(recipe$cells, recipe$labels)
+    drawn
+  })
+}

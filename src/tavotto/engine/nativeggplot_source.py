@@ -20,7 +20,7 @@ from pathlib import Path
 from . import config, execspec, executionfact, nativeggplot, projectenv, runtime, scriptadjust
 from .colorscale import CMAPS, COLORBAR_EXTENSIONS, COLORBAR_ORIENTATIONS, PALETTE_CATALOG_PATH
 from .fixtools import cmdsandbox, trial, winappcontainer
-from .manifest_fields import AXIS_FRAME_SIDES, HATCH_LINEWIDTH_PT
+from .manifest_fields import AXIS_FRAME_SIDES, HATCH_LINEWIDTH_PT, LEGEND_MAX_COLUMNS
 
 _R_AXIS_TRANSFORMS = {
     "linear": "scales::transform_identity()",
@@ -1497,6 +1497,61 @@ def _r_legend_position_block(name: str, recipes: list[str]) -> str:
     )
 
 
+def _native_legend_column_writes(
+    hot: dict | None, patches: list[dict]
+) -> tuple[list[str], set[tuple[str, str]]]:
+    columns = {patch["gid"]: patch["value"] for patch in patches if patch["prop"] == "ncol"}
+    recipes = []
+    written = set()
+    for element in (hot or {}).get("elements", ()):
+        gid = element["gid"]
+        plan = element.get("source_legend_columns")
+        count = columns.get(gid)
+        if (
+            element["role"] != "legend"
+            or not plan
+            or type(count) not in (int, float)
+            or not 1 <= count <= LEGEND_MAX_COLUMNS
+            or int(count) != count
+            or count != plan["ncol"]
+        ):
+            continue
+        labels, cells = plan.get("labels"), plan.get("cells")
+        title = _r_literal(plan["title"]) if isinstance(plan.get("title"), str) else None
+        if (
+            not title
+            or not isinstance(labels, list)
+            or not isinstance(cells, list)
+            or len(labels) < 2
+            or len(labels) != len(cells)
+            or not all(isinstance(label, str) and _r_literal(label) for label in labels)
+            or not all(
+                isinstance(cell, str) and re.fullmatch(r"label-\d+-\d+", cell) for cell in cells
+            )
+        ):
+            continue
+        r_labels = ", ".join(_r_literal(label) for label in labels)
+        r_cells = ", ".join(_r_literal(cell) for cell in cells)
+        recipes.append(
+            f"list(title = {title}, labels = c({r_labels}), cells = c({r_cells}), ncol = {int(count)}L)"
+        )
+        written.add((gid, "ncol"))
+    return recipes, written
+
+
+def _r_legend_column_block(name: str, recipes: list[str]) -> str:
+    return "\n".join(
+        [
+            f"base::assign({name}, (function(plot) {{",
+            *_r_helpers("ggplot_objects.R", "ggplot_legend_position.R"),
+            "  ggplot_with_legend_columns(plot, list(",
+            ",\n".join(f"    {recipe}" for recipe in recipes),
+            "  ))",
+            f"}})(base::get({name}, inherits = FALSE)))",
+        ]
+    )
+
+
 def _r_colourbar_layout_block(name: str, recipes: list[str]) -> str:
     return "\n".join(
         [
@@ -1765,6 +1820,7 @@ def build(
     minor_locators, minor_writes = _native_tick_locator_writes(hot, patches, minor=True)
     bar_layouts, bar_writes = _native_colourbar_layout_writes(hot, patches)
     legend_positions, legend_writes = _native_legend_position_writes(hot, patches)
+    legend_columns, legend_column_writes = _native_legend_column_writes(hot, patches)
     titles = _native_title_text_writes(hot, patches)
     title_writes = {(gid, "text") for gid in titles}
     written = (
@@ -1781,7 +1837,7 @@ def build(
         | bar_writes
         | legend_writes
     )
-    written.update(title_writes | locator_writes | minor_writes)
+    written.update(title_writes | locator_writes | minor_writes | legend_column_writes)
     residual = []
     skipped = []
     for patch in patches:
@@ -1874,6 +1930,7 @@ def build(
         or locators
         or minor_locators
         or bar_layouts
+        or legend_columns
         or legend_positions
         or titles
     ):
@@ -1918,6 +1975,8 @@ def build(
         statements.append(_r_tick_labels_block(name, tick_labels))
     if bar_layouts:
         statements.append(_r_colourbar_layout_block(name, bar_layouts))
+    if legend_columns:
+        statements.append(_r_legend_column_block(name, legend_columns))
     if legend_positions:
         statements.append(_r_legend_position_block(name, legend_positions))
     if titles:
