@@ -9,7 +9,7 @@ import pymupdf
 import pytest
 
 from support.foundation_app import sidecar_app
-from tavotto.engine import layoutannotate
+from tavotto.engine import interference, layoutannotate
 from tavotto.engine.colorscale import PALETTE_CATALOG_PATH
 from test_core_v02_release_candidate import (
     MPL_SCRIPT,
@@ -2612,3 +2612,104 @@ plot <- ggplot2::ggplot(rows, ggplot2::aes(x, y)) +
         replay = _render(app, asset, [])
         assert replay["svg"] == styled["svg"]
         assert fields(replay, target) == changes
+
+
+def test_native_shared_legend_box_layout_edits_only_the_selected_guide(tmp_path):
+    project = tmp_path / "Shared legend box"
+    project.mkdir()
+    source = project / "Guides.R"
+    source.write_text(
+        """\
+d <- data.frame(x = 1:8, y = c(1,3,4,2,8,2,7,5),
+                origin = rep(c("Coast","Plateau"), each = 4),
+                site = rep(c("Field","Tower"), times = 4))
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = origin, shape = site)) +
+  ggplot2::geom_point() + ggplot2::labs(colour = "Origin", shape = "Site") +
+  ggplot2::guides(colour = ggplot2::guide_legend(order = 1), shape = ggplot2::guide_legend(order = 2))
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+
+    def fields(guide):
+        return {field["prop"]: field["value"] for field in guide["editable"]}
+
+    def assert_inside(outer, inner):
+        for start, size in zip((0, 1), (2, 3), strict=True):
+            assert inner[start] >= outer[start] - 1e-7
+            assert inner[start] + inner[size] <= outer[start] + outer[size] + 1e-7
+
+    def label_offset(snapshot, labels):
+        ns = "{http://www.w3.org/2000/svg}"
+        nodes = {
+            node.text: (float(node.get("x")), float(node.get("y")))
+            for node in ElementTree.fromstring(snapshot["svg"]).iter(ns + "text")
+            if node.text in labels
+        }
+        first, second = (nodes[label] for label in labels)
+        return second[0] - first[0], second[1] - first[1]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        box = _element(original, "legend.right")
+        origin = _element(original, "legend.right.1")
+        site = _element(original, "legend.right.2")
+        assert box["draggable"] and box["editable"] == []
+        assert origin["label"] == "Origin" and site["label"] == "Site"
+        for child in (origin, site):
+            assert child["parent_gid"] == box["gid"] and not child["draggable"]
+            assert child["drag_host"] == box["gid"]
+            assert_inside(box["bbox"], child["bbox"])
+            assert fields(child)["ncol"] == 1
+        assert origin["bbox"][1] + origin["bbox"][3] < site["bbox"][1]
+        assert label_offset(original, ("Coast", "Plateau"))[0] == 0
+        old_site_labels = label_offset(original, ("Field", "Tower"))
+        edits = [
+            {"gid": origin["gid"], "identity": origin["identity"], "prop": "ncol", "value": 2},
+            {
+                "gid": origin["gid"],
+                "identity": origin["identity"],
+                "prop": "columnspacing",
+                "value": 1.75,
+            },
+        ]
+        changed = _render(app, asset, edits)
+        assert not changed["warnings"]
+        new_origin = _element(changed, origin["gid"])
+        assert new_origin["identity"] == origin["identity"]
+        assert fields(new_origin) == {**fields(origin), "ncol": 2, "columnspacing": 1.75}
+        assert fields(_element(changed, site["gid"])) == fields(site)
+        assert new_origin["bbox"][2] > origin["bbox"][2]
+        assert _element(changed, origin["gid"] + ".title")["parent_gid"] == origin["gid"]
+        assert _element(changed, site["gid"] + ".title")["parent_gid"] == site["gid"]
+        assert not [
+            issue
+            for issue in interference.detect(changed["manifest"])
+            if issue["id"] == "text-overlap"
+            and all(gid == box["gid"] or gid.startswith(box["gid"] + ".") for gid in issue["gids"])
+        ]
+        assert label_offset(changed, ("Coast", "Plateau"))[0] > 0
+        assert label_offset(changed, ("Field", "Tower")) == pytest.approx(old_site_labels, abs=0.02)
+
+        move = {
+            "gid": box["gid"],
+            "identity": box["identity"],
+            "prop": "loc_frac",
+            "value": [0.61, 0.73],
+        }
+        moved = _render(app, asset, [*edits, move])
+        box_after_move = _element(moved, box["gid"])
+        assert box_after_move["anchor"] == pytest.approx(move["value"])
+        for child in (origin, site):
+            assert_inside(box_after_move["bbox"], _element(moved, child["gid"])["bbox"])
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, edits)["svg"] == changed["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/Guides", asset, moved, [*edits, move])
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == moved["svg"]
+        assert fields(_element(reopened, origin["gid"])) == fields(new_origin)
+        assert fields(_element(reopened, site["gid"])) == fields(site)

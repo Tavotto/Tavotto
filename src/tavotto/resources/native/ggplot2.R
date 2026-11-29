@@ -815,6 +815,11 @@ ggplot_legend_guides <- function(table) {
   result
 }
 
+ggplot_legend_title_target <- function(table, slots, guide) {
+  title_slot <- which(guide$layout$name == "title")
+  if (length(title_slot) == 1L) ggplot_text_target(table, c(slots, title_slot), "legend_text")
+}
+
 ggplot_legend_targets <- function(table, colourbar_titles) {
   titles <- list()
   guide_labels <- list()
@@ -823,17 +828,20 @@ ggplot_legend_targets <- function(table, colourbar_titles) {
     item <- guides[[prefix]]
     guide <- item$guide
     slots <- item$slots
-    title_slot <- which(guide$layout$name == "title")
-    if (length(title_slot) != 1L) next
-    target <- ggplot_text_target(table, c(slots, title_slot), "legend_text")
+    target <- ggplot_legend_title_target(table, slots, guide)
     if (is.null(target)) next
     gid <- paste0(prefix, ".title")
+    target$legend_containers <- c(prefix, item$host)
     titles[[gid]] <- target
-    guide_labels[[gid]] <- if (target$label %in% colourbar_titles) {
+    labels <- if (target$label %in% colourbar_titles) {
       ggplot_colourbar_ticks(table, slots, guide, prefix, target$label)
     } else {
       ggplot_legend_entries(table, slots, guide, prefix, target$label)
     }
+    guide_labels[[gid]] <- lapply(labels, function(label) {
+      label$legend_containers <- target$legend_containers
+      label
+    })
   }
   # An index and a label cannot distinguish same-named guides after reordering.
   labels <- vapply(titles, function(target) target$label, character(1L))
@@ -875,30 +883,57 @@ ggplot_legend_boxes <- function(table) {
   targets
 }
 
+ggplot_legend_layout_recipe <- function(built, table, gid, slots, guide, title) {
+  entries <- ggplot_legend_entries(table, slots, guide, gid, title)
+  if (!length(entries)) return(NULL)
+  labels <- vapply(entries, `[[`, character(1L), "label", USE.NAMES = FALSE)
+  index <- ggplot_legend_guide_index(built$plot$guides, title, labels)
+  if (is.null(index)) return(NULL)
+  entry_slots <- which(startsWith(guide$layout$name, "label-"))
+  if (length(entry_slots) != length(labels)) return(NULL)
+  cells <- sub("^.*\\.entry\\.", "", names(entries))
+  cells <- paste0("label-", gsub(".", "-", cells, fixed = TRUE))
+  params <- built$plot$guides$params[[index]]
+  list(index = index, title = title, labels = labels, cells = cells,
+       ncol = if (length(entries) > 1L) params$ncol %||% length(unique(guide$layout$l[entry_slots])),
+       spacing = attr(guide, "tavotto_legend_spacing", exact = TRUE))
+}
+
+ggplot_legend_viewport <- function(table, target) {
+  slot <- target$slot
+  box <- table$grobs[[slot]]
+  if (!inherits(box$vp, "viewport")) return(NULL)
+  viewport <- c(table$name, ggplot_cell_name(table$layout[slot, ]), box$vp$name)
+  guide_slot <- target$guide_slot
+  if (is.null(guide_slot)) return(viewport)
+  if (guide_slot > length(box$grobs) || box$layout$name[[guide_slot]] != "guides") return(NULL)
+  guide <- box$grobs[[guide_slot]]
+  if (!inherits(guide$vp, "viewport")) return(NULL)
+  c(viewport, box$name, ggplot_cell_name(box$layout[guide_slot, ]), guide$vp$name)
+}
+
 ggplot_measure_legend_layout <- function(built, table, targets) {
-  for (gid in names(targets)) {
-    target <- targets[[gid]]
-    title <- target$source_titles
-    if (length(title) != 1L) next
-    box <- table$grobs[[target$slot]]
-    guide_slot <- which(box$layout$name == "guides")
-    if (length(guide_slot) != 1L) next
-    guide <- box$grobs[[guide_slot]]
-    entries <- ggplot_legend_entries(table, c(target$slot, guide_slot), guide, gid, title)
-    if (!length(entries)) next
-    labels <- vapply(entries, `[[`, character(1L), "label", USE.NAMES = FALSE)
-    index <- ggplot_legend_guide_index(built$plot$guides, title, labels)
-    if (is.null(index)) next
-    entry_slots <- which(startsWith(guide$layout$name, "label-"))
-    if (length(entry_slots) != length(labels)) next
-    cells <- sub("^.*\\.entry\\.", "", names(entries))
-    cells <- paste0("label-", gsub(".", "-", cells, fixed = TRUE))
-    params <- built$plot$guides$params[[index]]
-    targets[[gid]]$layout <- list(
-      index = index, title = title, labels = labels, cells = cells,
-      ncol = if (length(entries) > 1L) params$ncol %||% length(unique(guide$layout$l[entry_slots])),
-      spacing = attr(guide, "tavotto_legend_spacing", exact = TRUE)
-    )
+  guides <- ggplot_legend_guides(table)
+  for (prefix in names(guides)) {
+    item <- guides[[prefix]]
+    host <- targets[[item$host]]
+    if (is.null(host)) next
+    if (!length(host$source_titles)) next
+    single <- length(host$source_titles) == 1L
+    title <- if (single) host$source_titles else ggplot_legend_title_target(table, item$slots, item$guide)$label
+    if (is.null(title) || !title %in% host$source_titles) next
+    gid <- if (single) item$host else prefix
+    layout <- ggplot_legend_layout_recipe(built, table, gid, item$slots, item$guide, title)
+    if (!length(layout)) next
+    if (single) {
+      targets[[gid]]$layout <- layout
+    } else if (!is.null(layout$ncol) || length(layout$spacing)) {
+      context <- list(title = title, labels = as.list(layout$labels))
+      target <- list(slot = host$slot, guide_slot = item$slots[[2L]], parent_gid = item$host,
+                     context = context, identity = context, layout = layout)
+      target$viewport <- ggplot_legend_viewport(table, target)
+      if (length(target$viewport)) targets[[gid]] <- target
+    }
   }
   targets
 }
@@ -2078,11 +2113,12 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
     layer_order_targets <- ggplot_layer_order_targets(
       table, layer_priorities, c(line_targets, point_targets, bar_targets, ribbon_targets)
     )
-    legend_targets <- ggplot_legend_boxes(table)
+    legend_targets <- ggplot_measure_legend_layout(built, table, ggplot_legend_boxes(table))
     legend_boxes <- measure_ggplot_legends(legend_targets, frame_pt)
-    legend_targets <- legend_targets[!vapply(legend_boxes, is.null, logical(1L))]
+    legend_targets <- Filter(function(target) {
+      is.null(target$parent_gid) || !is.null(legend_boxes[[target$parent_gid]])
+    }, legend_targets[!vapply(legend_boxes, is.null, logical(1L))])
     for (gid in names(legend_targets)) legend_targets[[gid]]$bbox <- legend_boxes[[gid]]
-    legend_targets <- ggplot_measure_legend_layout(built, table, legend_targets)
     rebuild_guides <- rebuild_guides || any(lengths(lapply(legend_targets, `[[`, "layout")) > 0L)
     list(
       table = table,
@@ -2442,9 +2478,11 @@ ggplot_table_for <- function(state, edits) {
   legend_layouts <- list()
   for (gid in intersect(names(edits), names(legend_targets))) {
     edit <- edits[[gid]]
-    recipe <- legend_targets[[gid]]$layout
+    target <- legend_targets[[gid]]
+    recipe <- target$layout
     properties <- c(if (!is.null(recipe$ncol)) "ncol", names(recipe$spacing))
-    if (!all(names(edit) %in% c("loc_frac", properties))) {
+    position <- if (is.null(target$parent_gid)) "loc_frac"
+    if (!all(names(edit) %in% c(position, properties))) {
       stop("The requested native R legend edit is unavailable.")
     }
     if (any(names(edit) %in% properties)) legend_layouts[[gid]] <- edit[intersect(names(edit), properties)]
@@ -2535,12 +2573,20 @@ ggplot_table_for <- function(state, edits) {
       text_targets[[gid]] <- target
     }
     for (gid in names(legend_targets)) {
-      slot <- legend_targets[[gid]]$slot
-      viewport <- table$grobs[[slot]]$vp
-      if (!inherits(viewport, "viewport")) stop("The native R legend layout changed while formatting.")
-      legend_targets[[gid]]$viewport <- c(
-        table$name, ggplot_cell_name(table$layout[slot, ]), viewport$name
-      )
+      target <- legend_targets[[gid]]
+      viewport <- ggplot_legend_viewport(table, target)
+      if (is.null(viewport)) stop("The native R legend layout changed while formatting.")
+      if (!is.null(target$guide_slot)) {
+        slots <- c(target$slot, target$guide_slot)
+        guide <- table$grobs[[target$slot]]$grobs[[target$guide_slot]]
+        title <- ggplot_legend_title_target(table, slots, guide)$label
+        entries <- ggplot_legend_entries(table, slots, guide, gid, title)
+        labels <- vapply(entries, `[[`, character(1L), "label", USE.NAMES = FALSE)
+        if (!identical(title, target$layout$title) || !identical(labels, target$layout$labels)) {
+          stop("The native R legend changed while formatting.")
+        }
+      }
+      legend_targets[[gid]]$viewport <- viewport
     }
     if (length(axis_changes) || length(facet_changes)) {
       layer_targets <- lapply(layer_targets, function(targets) {
@@ -2659,6 +2705,7 @@ render_ggplot <- function(state, edits = list(), observed = NULL) {
   marked <- new.env(parent = emptyenv())
   bars <- Filter(function(target) isTRUE(target$positionable), state$colour_scales)
   bars <- bars[!vapply(names(bars), function(gid) identical(edits[[gid]]$visible, FALSE), logical(1L))]
+  legends <- Filter(function(target) is.null(target$parent_gid), state$legend_targets)
   svg <- with_svg_frame(state$frame_pt, function(capture) {
     grid::grid.newpage()
     scene <- ggplot_table_for(state, edits)
@@ -2675,13 +2722,13 @@ render_ggplot <- function(state, edits = list(), observed = NULL) {
       j <- bars[[gid]]$slots[[2L]]
       table$grobs[[i]]$grobs[[j]] <- mark(table$grobs[[i]]$grobs[[j]], gid)
     }
-    for (gid in names(state$legend_targets)) {
-      slot <- state$legend_targets[[gid]]$slot
+    for (gid in names(legends)) {
+      slot <- legends[[gid]]$slot
       table$grobs[[slot]] <- mark(table$grobs[[slot]], gid)
     }
     grid::grid.draw(table)
   })$svg
-  for (gid in c(names(bars), names(state$legend_targets))) {
+  for (gid in c(names(bars), names(legends))) {
     use <- marked[[gid]]
     if (is.null(use) || lengths(regmatches(svg, gregexpr(use, svg, fixed = TRUE))) != 1L) {
       stop(errorCondition("The native SVG legend group could not be identified.",
@@ -3007,6 +3054,8 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       element$title_text_baseline <- target$label
       element$source_title_text <- list(slot = target$text_slot, text = current_label)
     }
+    legend_parent <- intersect(target$legend_containers, legend_gids)
+    if (length(legend_parent)) element$parent_gid <- legend_parent[[1L]]
     if (!is.null(target$legend_title)) element$legend_title <- target$legend_title
     if (!is.null(target$tick_labels)) element$tick_labels <- target$tick_labels
     if (identical(tick$kind, "axis") && tick$axes_gid %in% names(state$axes_targets) &&
@@ -3050,8 +3099,11 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       list(title = layout$title, labels = as.list(layout$labels), cells = as.list(layout$cells),
            ncol = edit$ncol, spacing = spacing)
     }
-    list(gid = gid, role = "legend", label = "\u56fe\u4f8b", bbox = as.list(bbox),
-         draggable = TRUE, drag_prop = "loc_frac", anchor = as.list(c(bbox[[1L]], bbox[[2L]] + bbox[[4L]])),
+    box <- is.null(target$parent_gid)
+    list(gid = gid, role = "legend", label = if (box) "\u56fe\u4f8b" else layout$title, bbox = as.list(bbox),
+         parent_gid = target$parent_gid, drag_host = target$parent_gid,
+         draggable = box, drag_prop = if (box) "loc_frac",
+         anchor = if (box) as.list(c(bbox[[1L]], bbox[[2L]] + bbox[[4L]])),
          editable = list(), legend_context = target$context, source_legend_position = source,
          legend_identity_context = target$identity,
          source_legend_layout = layout_source,

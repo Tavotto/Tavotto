@@ -347,6 +347,17 @@ def detect(
         return []
     elements = [e for e in manifest.get("elements") or [] if isinstance(e, dict)]
     by_gid = {e.get("gid", ""): e for e in elements}
+    # Guides share one measured legend frame, while their child boxes serve selection.
+    legend_parents = {
+        gid: parent
+        for gid, el in by_gid.items()
+        if isinstance(parent := el.get("parent_gid"), str)
+        and parent != gid
+        and by_gid.get(parent, {}).get("role") == "legend"
+    }
+    elements = [
+        el for el in elements if el.get("role") != "legend" or el.get("gid") not in legend_parents
+    ]
     found: list[_Issue] = []
 
     # ---- 文字互相重叠 ----
@@ -368,6 +379,8 @@ def detect(
     # 两两比较是文字数的平方（密集组图几百段刻度文字）：按左边界扫描只取横向相交的候选对
     # （顺序同两重循环），图例家族只为真相交的那几对判、每段文字所属的图例预先算好。都不改结论。
     fams = [legend_of(t[0]) for t in texts]
+    parents = [legend_parents.get(t[0]) for t in texts]
+    frames = [legend_parents.get(parent, parent) for parent in parents]
     partners = _overlapping_partners([t[2] for t in texts])
     for i in range(len(texts)):
         ga, ra, a = texts[i]
@@ -375,6 +388,8 @@ def detect(
             gb, rb, b = texts[j]
             hit = _intersect(a, b)
             if hit is None:
+                continue
+            if ga == frames[j] or gb == frames[i]:
                 continue
             if _same_legend_family_of(ga, fams[i], gb, fams[j]):
                 continue

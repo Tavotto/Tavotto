@@ -387,11 +387,20 @@ export function detectInterference(
     }
     return v
   }
-  const elements = (manifest.elements ?? []).filter(
+  const manifestElements = (manifest.elements ?? []).filter(
     (e) => !!e && typeof e === 'object' && !Array.isArray(e),
   )
   const byGid = new Map<string, ManifestElement>()
-  for (const e of elements) byGid.set(gidOf(e), e)
+  for (const e of manifestElements) byGid.set(gidOf(e), e)
+  // 共享图例框负责干涉检测，内部指南的框用于选中各份指南。
+  const legendParents = new Map<string, string>()
+  for (const [gid, el] of byGid) {
+    const parent = el.parent_gid
+    if (typeof parent === 'string' && parent !== gid && byGid.get(parent)?.role === 'legend') {
+      legendParents.set(gid, parent)
+    }
+  }
+  const elements = manifestElements.filter((el) => el.role !== 'legend' || !legendParents.has(gidOf(el)))
   const found: Found[] = []
 
   // ---- 文字互相重叠 ----
@@ -415,6 +424,10 @@ export function detectInterference(
   texts.push(...sorted)
   // 两两比较是文字数的平方：先做便宜的相交测试，图例家族只为真相交的那几对判（与 Python 同序，结论不变）
   const fams = texts.map((t) => legendOf(t[0]))
+  const frames = texts.map((t) => {
+    const parent = legendParents.get(t[0])
+    return parent === undefined ? undefined : legendParents.get(parent) ?? parent
+  })
   const partners = overlappingPairs(texts.map((t) => t[2]))
   // 热循环（几十段文字压成一团时每面板几百对）：不解构、不分配，判据与 Python 逐行相同
   for (let i = 0; i < texts.length; i++) {
@@ -433,6 +446,7 @@ export function detectInterference(
       const iy1 = a[3] < b[3] ? a[3] : b[3]
       if (ix1 <= ix0 || iy1 <= iy0) continue
       const gb = tj[0]
+      if (ga === frames[j] || gb === frames[i]) continue
       if ((fa || fams[j]) && sameLegendFamily(ga, fa, gb, fams[j])) continue
       const dxMm = (ix1 - ix0) * W
       const dyMm = (iy1 - iy0) * H
