@@ -5,6 +5,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import pikepdf
+import pytest
 from PIL import Image
 
 from support.foundation_app import sidecar_app
@@ -126,7 +127,8 @@ def _patterns(pdf):
     ]
 
 
-def test_hatching_mixed_r_mpl_svg_pdf_png(tmp_path):
+@pytest.mark.parametrize("single", [False, True], ids=["category", "single-bar"])
+def test_hatching_mixed_r_mpl_svg_pdf_png(tmp_path, single):
     project = tmp_path / "Hatches mixed"
     project.mkdir()
     (project / "bars.R").write_text(R_PLOT, encoding="utf-8")
@@ -136,15 +138,20 @@ def test_hatching_mixed_r_mpl_svg_pdf_png(tmp_path):
         result = app.call("/api/registry/probe", {"script": "mpl.py"}, timeout=120)[1]
         (mpl,) = [item["asset_id"] for item in result["descriptors"] if item["stem"] == "Bars"]
         baseline = _render(app, r, [])
-        owner = next(
-            element for element in baseline["manifest"]["elements"] if element["gid"] == GID
-        )
+        elements = baseline["manifest"]["elements"]
+        if single:
+            members = [el for el in elements if el["role"] == "bar" and el.get("parent_gid") == GID]
+            assert len(members) == 4
+            owner = members[1]
+        else:
+            owner = next(el for el in elements if el["gid"] == GID)
         patches = [
-            {"gid": GID, "identity": owner["identity"], "prop": k, "value": v}
+            {"gid": owner["gid"], "identity": owner["identity"], "prop": k, "value": v}
             for k, v in FIELDS.items()
         ]
         changed = _render(app, r, patches)
         assert not changed["warnings"]
+        assert len(_paint(changed["svg"])) == (1 if single else 4)
         rw, rh = baseline["manifest"]["size_mm"]
         mw, mh = _render(app, mpl, [])["manifest"]["size_mm"]
         panels = [

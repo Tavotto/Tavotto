@@ -27,9 +27,10 @@ ggplot_bar_target <- function(layout, draw, fixed) {
   edge <- ggplot_uniform_pigment(rect$gp$col)
   width <- unique(rect$gp$lwd) * ggplot_lwd_pt
   lty <- unique(rect$gp$lty)
-  if (length(width) != 1L || !is.finite(width) || width < 0 || length(lty) != 1L || is.na(lty)) return(NULL)
+  if (!length(width) || any(!is.finite(width) | width < 0) ||
+      length(lty) != 1L || is.na(lty)) return(NULL)
   outline <- !(lty %in% c("0", "blank"))
-  visible_alpha <- ggplot_bar_visible_alphas(rect, outline && width > 0)
+  visible_alpha <- ggplot_bar_visible_alphas(rect, outline && any(width > 0))
   if (is.null(visible_alpha) ||
       (all(visible_alpha == 0) && is.null(attr(rect, "tavotto_bar_alpha", exact = TRUE)))) return(NULL)
   span <- ggplot_bar_span(layout, draw$panel_id, draw$rows, rect, names(ggplot_axis_modes))
@@ -38,7 +39,7 @@ ggplot_bar_target <- function(layout, draw, fixed) {
     c(list(
       facecolor = face$rgb,
       edgecolor = if (outline) edge$rgb,
-      linewidth = if (outline) width
+      linewidth = if (outline && length(width) == 1L) width
     ), size, list(alpha = if (length(visible_alpha) == 1L) visible_alpha))
   } else if (isTRUE(span$uniform)) size
   if (fixed && !is.null(face)) {
@@ -91,6 +92,38 @@ ggplot_bar_group_targets <- function(target, groups, parent_gid, rect, allow_alp
   result
 }
 
+ggplot_bar_member_targets <- function(target, draw, rect, gid, groups, layout) {
+  if (!ggplot_bar_member_rows_match(rect, draw$rows, layout$panel_params[[draw$panel_id]],
+                                    layout$coord)) return(list())
+  keys <- ggplot_bar_member_keys(draw$rows)
+  group_parents <- rep(NA_character_, target$count)
+  for (name in names(groups)) group_parents[groups[[name]]$group$rows] <- name
+  result <- list()
+  visible <- attr(rect, "tavotto_bar_visible", exact = TRUE) %||% rep(TRUE, target$count)
+  drawn <- as.numeric(rect$width) != 0 & as.numeric(rect$height) != 0
+  for (index in which(!is.na(keys) & drawn)) {
+    member <- target
+    member$member <- list(row = index, key = keys[[index]],
+                          parents = c(gid, stats::na.omit(group_parents[[index]])))
+    member$precise <- FALSE
+    piece <- ggplot_bar_group_rect(rect, member)
+    face <- ggplot_uniform_pigment(piece$gp$fill)
+    edge <- ggplot_uniform_pigment(piece$gp$col)
+    alpha <- ggplot_bar_visible_alphas(piece, target$outline && piece$gp$lwd > 0)
+    authored_alpha <- draw$rows$alpha[[index]]
+    if (is.na(authored_alpha)) authored_alpha <- 1
+    member$values <- Filter(Negate(is.null), c(list(
+      facecolor = face$rgb, edgecolor = if (target$outline) edge$rgb,
+      linewidth = if (target$outline) piece$gp$lwd * ggplot_lwd_pt,
+      alpha = if (length(alpha) == 1L) alpha else authored_alpha, visible = visible[[index]]
+    ), ggplot_bar_hatch_fields(rect, index, target$hatch_rows)))
+    member$hatch_edge <- ggplot_bar_hatch_edge(piece)
+    member$context <- rlang::hash(list(target$context, keys[[index]]))
+    result[[paste0(gid, ".bar_", index - 1L)]] <- member
+  }
+  result
+}
+
 ggplot_bar_targets <- function(built, panels, layer_grobs, maps) {
   if (is.null(panels)) return(list())
   layout <- built$layout
@@ -126,6 +159,9 @@ ggplot_bar_targets <- function(built, panels, layer_grobs, maps) {
         if (part$precise) remaining_paths <- remaining_paths - part_count
         targets[[part_gid]] <- part
       }
+      if (target$precise && ggplot_stock_geom(layer$geom, kind)) {
+        targets <- c(targets, ggplot_bar_member_targets(target, draw, rect, gid, subgroups, layout))
+      }
     }
   }
   contexts <- vapply(targets, function(target) target$context, character(1L))
@@ -159,6 +195,7 @@ ggplot_bar_values <- function(target, edit) {
       bar_width = , bar_thickness = is_positive_ggplot_number(value),
       alpha = is.numeric(value) && length(value) == 1L && is.finite(value) &&
         value >= 0 && value <= 1,
+      visible = is.logical(value) && length(value) == 1L && !is.na(value),
       FALSE
     )
     if (!valid) stop("Invalid native R bar style.")
@@ -177,7 +214,11 @@ ggplot_edit_bars <- function(table, target, edit, layout) {
     coord <- layout$coord %||% span$coord
     rect <- ggplot_edit_bar_span(rect, span, values[[span$prop]], view, coord)
   }
-  if (is.null(target$group)) {
+  if (!is.null(target$member)) {
+    rect <- ggplot_apply_bar_member_paint(
+      rect, target$member$row, edit, target$hatch_rows, ggplot_bar_hatch_catalog
+    )
+  } else if (is.null(target$group)) {
     if (!is.null(edit$linewidth)) rect$gp$lwd <- values$linewidth / ggplot_lwd_pt
     if (!is.null(edit$facecolor) || !is.null(edit$alpha)) {
       rect$gp$fill <- ggplot_edit_pigment(values$facecolor, target$face, edit$alpha, target$values$alpha)
@@ -190,8 +231,8 @@ ggplot_edit_bars <- function(table, target, edit, layout) {
     if (!is.null(edit$facecolor)) rect <- ggplot_edit_bar_fill(rect, rows, edit$facecolor)
     if (!is.null(edit$alpha)) rect <- ggplot_edit_bar_alpha(rect, rows, edit$alpha)
   }
-  if (any(names(edit) %in% ggplot_bar_hatch_props) ||
-      (!is.null(edit$alpha) && !is.null(attr(rect, "tavotto_bar_hatching", exact = TRUE)))) {
+  if (is.null(target$member) && (any(names(edit) %in% ggplot_bar_hatch_props) ||
+      (!is.null(edit$alpha) && !is.null(attr(rect, "tavotto_bar_hatching", exact = TRUE))))) {
     rows <- target$group$rows %||% seq_len(target$count)
     rect <- ggplot_record_bar_hatch(rect, rows, edit, target$hatch_rows, ggplot_bar_hatch_catalog)
   }
@@ -201,7 +242,7 @@ ggplot_edit_bars <- function(table, target, edit, layout) {
 }
 
 ggplot_bar_group_rect <- function(rect, target) {
-  rows <- target$group$rows
+  rows <- target$member$row %||% target$group$rows
   if (is.null(rows)) return(rect)
   for (field in c("x", "y", "width", "height")) rect[[field]] <- rect[[field]][rows]
   for (field in names(rect$gp)) {
@@ -209,6 +250,8 @@ ggplot_bar_group_rect <- function(rect, target) {
       rect$gp[[field]] <- rep_len(rect$gp[[field]], target$count)[rows]
     }
   }
+  visible <- attr(rect, "tavotto_bar_visible", exact = TRUE)
+  if (!is.null(visible)) attr(rect, "tavotto_bar_visible") <- visible[rows]
   rect
 }
 
@@ -238,8 +281,15 @@ ggplot_bar_geometry <- function(rect, target, frame_pt, retain_clipped = FALSE) 
   pigments <- if (target$precise) identity else unique
   fill_alpha <- ggplot_bar_alphas(pigments(rect$gp$fill))
   stroke_alpha <- ggplot_bar_alphas(pigments(rect$gp$col))
+  widths <- rect$gp$lwd
+  visible <- attr(rect, "tavotto_bar_visible", exact = TRUE)
+  if (!is.null(visible)) {
+    fill_alpha <- rep_len(fill_alpha, length(visible)) * visible
+    stroke_alpha <- rep_len(stroke_alpha, length(visible)) * visible
+    widths <- rep_len(widths, length(visible))[stroke_alpha > 0]
+  }
   face <- max(fill_alpha)
-  stroke_pt <- if (target$outline && any(stroke_alpha > 0)) unique(rect$gp$lwd) * ggplot_lwd_pt else 0
+  stroke_pt <- if (target$outline && any(stroke_alpha > 0)) max(widths) * ggplot_lwd_pt else 0
   pad <- stroke_pt / (2 * frame_pt)
   content_lo <- c(min(left), min(top))
   content_hi <- c(max(right), max(bottom))
@@ -264,7 +314,7 @@ ggplot_bar_geometry <- function(rect, target, frame_pt, retain_clipped = FALSE) 
     count <- length(paths)
     painted <- rep_len(fill_alpha, count) > 0
     if (stroke_pt > 0) painted <- painted | rep_len(stroke_alpha, count) > 0
-    if (any(painted)) paths <- paths[painted]
+    if (any(painted)) paths <- paths[painted] else if (length(visible)) paths <- paths[visible]
     result$geometry <- list(kind = "multi_path", paths = paths, fill = face > 0,
                             stroke = stroke_pt > 0, stroke_pt = stroke_pt)
     if (face > 0) result$geometry$fill_alpha <- face
@@ -298,12 +348,18 @@ measure_ggplot_bars <- function(table, targets, frame_pt, retain_clipped = FALSE
 }
 
 ggplot_bar_source_plan <- function(state, target, edit, edits) {
+  if (!is.null(target$member)) {
+    if (!length(edit)) return(NULL)
+    geometry <- list(kind = "bar_members", facet = target$facet, values = edit,
+                      category = list(value = target$member$key))
+    return(ggplot_fixed_layer_source(state, target, edit, NULL, geometry))
+  }
   paint <- c("facecolor", "edgecolor", "alpha", "linewidth", ggplot_bar_hatch_props)
   if (!length(edit) || !all(names(edit) %in% c(paint, target$span$prop))) return(NULL)
   if (!is.null(target$group)) {
     changed <- state$bar_targets[intersect(names(state$bar_targets), names(edits))]
     if (!all(names(edit) %in% c(target$span$prop, "alpha", "facecolor", ggplot_bar_hatch_props)) || any(vapply(changed, function(other) {
-      identical(other$index, target$index) && is.null(other$group)
+      identical(other$index, target$index) && is.null(other$group) && is.null(other$member)
     }, logical(1L)))) return(NULL)
     geometry <- list(kind = "bars", facet = target$facet, values = edit,
                      category = list(value = target$group$value))
@@ -333,12 +389,22 @@ ggplot_bar_elements <- function(state, edits, measured) {
     edit <- edits[[gid]]
     label <- ggplot_layer_label("\u67f1\u5f62\u7cfb\u5217", target)
     effective <- edit
-    if (!is.null(target$group)) {
+    if (!is.null(target$member)) {
+      label <- paste(label, paste("\u67f1", target$member$row), sep = " \u00b7 ")
+      inherited <- list()
+      for (parent in target$member$parents) {
+        values <- edits[[parent]]
+        inherited <- utils::modifyList(inherited, values[intersect(names(values), names(target$values))] %||% list())
+      }
+      effective <- utils::modifyList(inherited, edit %||% list())
+    } else if (!is.null(target$group)) {
       label <- paste(label, target$group$label, sep = " \u00b7 ")
       inherited <- edits[[target$group$parent]][names(target$values)]
       effective <- utils::modifyList(Filter(Negate(is.null), inherited) %||% list(), edit %||% list())
     }
-    element <- c(list(gid = gid, role = "bar_series", label = label,
+    element <- c(list(gid = gid, role = if (is.null(target$member)) "bar_series" else "bar",
+                      label = label,
+                      parent_gid = if (!is.null(target$member)) utils::tail(target$member$parents, 1L),
                       draggable = FALSE, editable = list(), bar_series = list(
                         context = target$context, current = ggplot_bar_values(target, effective),
                         original = target$values, edited = as.list(names(edit)),

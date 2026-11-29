@@ -98,21 +98,98 @@ ggplot_edit_bar_alpha <- function(rect, rows, alpha) {
   rect
 }
 
-ggplot_edit_bar_fill <- function(rect, rows, value) {
-  colours <- rep_len(rect$gp$fill, length(rect$x))
+ggplot_edit_bar_pigment <- function(rect, rows, value, field, fallback) {
+  colours <- rep_len(rect$gp[[field]], length(rect$x))
   original <- colours[rows]
   opacity <- grDevices::col2rgb(original, alpha = TRUE)[4L, ] / 255
   missing <- is.na(original)
   if (any(missing)) {
-    borders <- rep_len(rect$gp$col, length(rect$x))[rows][missing]
+    borders <- rep_len(rect$gp[[fallback]], length(rect$x))[rows][missing]
     fallback <- grDevices::col2rgb(borders, alpha = TRUE)[4L, ] / 255
     opacity[missing] <- ifelse(fallback > 0, fallback, 1)
   }
   value[value == "none"] <- NA_character_
   colours[rows] <- scales::alpha(value, opacity)
-  rect$gp$fill <- colours
+  rect$gp[[field]] <- colours
   attr(rect, "tavotto_bar_alpha") <- TRUE
   rect
+}
+
+ggplot_edit_bar_fill <- function(rect, rows, value) {
+  ggplot_edit_bar_pigment(rect, rows, value, "fill", "col")
+}
+
+ggplot_bar_member_keys <- function(data) {
+  bounds <- c("xmin", "xmax", "ymin", "ymax")
+  if (!all(bounds %in% names(data))) return(rep(NA_character_, nrow(data)))
+  coordinates <- lapply(data[bounds], as.numeric)
+  valid <- Reduce(`&`, lapply(coordinates, is.finite))
+  keys <- do.call(paste, c(lapply(coordinates, function(values) sprintf("%.17g", values)), sep = "/"))
+  within_panel <- paste(data$PANEL, keys)
+  duplicate <- duplicated(within_panel) | duplicated(within_panel, fromLast = TRUE)
+  keys[!valid | duplicate] <- NA_character_
+  keys
+}
+
+ggplot_apply_bar_member_paint <- function(rect, rows, values, source, hatches) {
+  count <- length(rect$x)
+  if (length(values$facecolor)) {
+    chosen <- !is.na(values$facecolor)
+    rect <- ggplot_edit_bar_fill(rect, rows[chosen], values$facecolor[chosen])
+  }
+  if (length(values$edgecolor)) {
+    chosen <- !is.na(values$edgecolor)
+    rect <- ggplot_edit_bar_pigment(rect, rows[chosen], values$edgecolor[chosen], "col", "fill")
+  }
+  if (length(values$linewidth)) {
+    chosen <- !is.na(values$linewidth)
+    widths <- rep_len(rect$gp$lwd, count)
+    widths[rows[chosen]] <- values$linewidth[chosen] / ggplot_lwd_pt
+    rect$gp$lwd <- widths
+  }
+  if (length(values$alpha)) {
+    chosen <- !is.na(values$alpha)
+    rect <- ggplot_edit_bar_alpha(rect, rows[chosen], values$alpha[chosen])
+  }
+  if (length(values$visible)) {
+    chosen <- !is.na(values$visible)
+    visible <- attr(rect, "tavotto_bar_visible", exact = TRUE) %||% rep(TRUE, count)
+    visible[rows[chosen]] <- as.logical(values$visible[chosen])
+    attr(rect, "tavotto_bar_visible") <- visible
+  }
+  if (any(names(values) %in% ggplot_bar_hatch_props) ||
+      (length(values$alpha) && !is.null(attr(rect, "tavotto_bar_hatching", exact = TRUE)))) {
+    rect <- ggplot_record_bar_hatch(rect, rows, values, source, hatches)
+  }
+  rect
+}
+
+ggplot_apply_bar_members <- function(grob, data, layout, panel_id, values, hatches) {
+  rect <- ggplot_bar_native_rect(grob)
+  if (!ggplot_bar_member_rows_match(rect, data, layout$panel_params[[panel_id]], layout$coord)) {
+    stop("Tavotto could not match the R bar rectangles to their data.")
+  }
+  rect <- ggplot_apply_bar_member_paint(rect, seq_len(nrow(data)), values, data["alpha"], hatches)
+  ggplot_draw_bar_hatching(rect)
+}
+
+ggplot_bar_member_rows_match <- function(rect, rows, panel, coord) {
+  if (!inherits(rect, "rect") || length(rect$x) != nrow(rows) ||
+      !identical(as.list(coord)$transform, as.list(ggplot2::CoordCartesian)$transform)) return(FALSE)
+  bounds <- coord$transform(rows, panel)
+  expected <- list(bounds$xmin, bounds$ymax, bounds$xmax - bounds$xmin, bounds$ymax - bounds$ymin)
+  authored_width <- attr(rect, "tavotto_bar_width", exact = TRUE)
+  if (!is.null(authored_width)) {
+    # A broader written style may already have changed width, using the
+    # very same centres. The original bounds are still the row keys.
+    span <- ggplot_bar_span(list(panel_params = list(panel), coord = coord), 1L, rows, rect)
+    if (is.null(span)) return(FALSE)
+    expected[match(span$axis, c("x", "y"))] <- list(rect[[span$axis]])
+    expected[match(span$dimension, c("x", "y", "width", "height"))] <- list(rect[[span$dimension]])
+  }
+  all(mapply(function(actual, wanted) {
+    isTRUE(all.equal(as.numeric(actual), as.numeric(wanted), tolerance = 1e-12))
+  }, rect[c("x", "y", "width", "height")], expected))
 }
 
 ggplot_apply_bar_geometry <- function(rect, rows, layout, panel_id, values, hatches = NULL) {

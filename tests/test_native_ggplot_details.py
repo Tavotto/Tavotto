@@ -362,6 +362,89 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
         assert len(_bar_rows(without_fill["svg"], OLD)) == 17 - removed
 
 
+def test_native_bar_member_style_survives_facet_group_edit_and_source_reopen(tmp_path):
+    project = tmp_path / "One bar"
+    project.mkdir()
+    script = project / "Bars.R"
+    script.write_text(
+        f"""\
+d <- expand.grid(x = 1:3, arm = c("Baseline", "Target"), trial = c("Early", "Late"))
+d$y <- d$x / 2 + 2 * as.integer(d$arm) + 2 * (d$trial == "Late")
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, fill = arm)) +
+  ggplot2::geom_col(position = "dodge2", colour = "#3A2311", alpha = .7) +
+  ggplot2::scale_fill_manual(values = c(Baseline = "{OLD}", Target = "{OLD}")) +
+  ggplot2::facet_wrap(ggplot2::vars(trial))
+svglite::svglite("standalone.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
+print(plot)
+grDevices::dev.off()
+writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "built-data.txt")
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+
+    def standalone():
+        subprocess.run([rscript, "--vanilla", script.name], check=True, cwd=project, timeout=45)
+        return (project / "built-data.txt").read_bytes()
+
+    fingerprint = standalone()
+    route = "/api/layouts/Bars"
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        original = _render(app, asset, [])
+        group = _element(original, BAR_GID)
+        members = [
+            row
+            for row in original["manifest"]["elements"]
+            if row["role"] == "bar" and row.get("parent_gid") == BAR_GID
+        ]
+        assert len(members) == 3 and len({row["identity"] for row in members}) == 3
+        bar = members[1]
+        style = {"facecolor": NEW, "edgecolor": "#185B84", "linewidth": 2.4, "alpha": 0.4}
+        changes = [
+            {"gid": bar["gid"], "identity": bar["identity"], "prop": prop, "value": value}
+            for prop, value in style.items()
+        ]
+        changed = _render(app, asset, changes)
+        (rect,) = _bar_rows(changed["svg"], NEW)
+        assert "fill-opacity: 0.40" in rect["style"] and "#185B84" in rect["style"]
+        assert "stroke-width: 2.40" in rect["style"]
+        assert len(_bar_rows(changed["svg"], OLD)) == len(_bar_rows(original["svg"], OLD)) - 1
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, changes)["svg"] == changed["svg"]
+        changes.append(
+            {"gid": BAR_GID, "identity": group["identity"], "prop": "facecolor", "value": "#24654A"}
+        )
+        combined = _render(app, asset, changes)
+        assert _bar_rows(combined["svg"], NEW) == [rect]
+        assert len(_bar_rows(combined["svg"], "#24654A")) == 2
+        _write_native_figure_style(app, script, route, asset, combined, changes)
+        assert standalone() == fingerprint
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == combined["svg"]
+        bar = _element(reopened, bar["gid"])
+        hide = {"gid": bar["gid"], "identity": bar["identity"], "prop": "visible", "value": False}
+        hidden = _render(app, asset, [hide])
+        assert not _bar_rows(hidden["svg"], NEW)
+        assert _bar_rows(hidden["svg"], "#24654A") == _bar_rows(reopened["svg"], "#24654A")
+        _write_native_figure_style(app, script, route, asset, hidden, [hide])
+        assert standalone() == fingerprint
+
+    with sidecar_app(project, tmp_path / "hidden") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == hidden["svg"]
+        bar = _element(reopened, bar["gid"])
+        assert (
+            next(field["value"] for field in bar["editable"] if field["prop"] == "visible") is False
+        )
+        show = {**hide, "identity": bar["identity"], "value": True}
+        assert _render(app, asset, [show])["svg"] == combined["svg"]
+
+
 def test_style_writeback_combines_category_bar_fill_and_one_boxed_label(tmp_path):
     rscript = _rscript_with_capture_packages()
     project = tmp_path / "Combined R styles"

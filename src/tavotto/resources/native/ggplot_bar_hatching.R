@@ -70,9 +70,22 @@ ggplot_record_bar_hatch <- function(rect, rows, values, source, catalog) {
 }
 
 ggplot_draw_bar_hatching <- function(rect) {
+  original <- rect
   state <- attr(rect, "tavotto_bar_hatching", exact = TRUE)
-  if (is.null(state) || !any(nzchar(state$hatch))) return(rect)
   count <- length(rect$x)
+  hidden <- which(!(attr(rect, "tavotto_bar_visible", exact = TRUE) %||% rep(TRUE, count)))
+  if (length(hidden)) {
+    for (field in c("fill", "col")) {
+      paint <- rep_len(rect$gp[[field]], count)
+      paint[hidden] <- NA_character_
+      rect$gp[[field]] <- paint
+    }
+    if (!is.null(state)) state$hatch[hidden] <- ""
+  }
+  if (is.null(state) || !any(nzchar(state$hatch))) {
+    if (length(hidden)) attr(rect, "tavotto_hatch_rect") <- original
+    return(rect)
+  }
   fill <- rep_len(rect$gp$fill, count)
   edge <- rep_len(rect$gp$col, count)
   color <- state$hatchcolor
@@ -108,6 +121,6 @@ ggplot_draw_bar_hatching <- function(rect) {
     piece
   })
   group <- grid::grobTree(children = do.call(grid::gList, children), name = rect$name)
-  attr(group, "tavotto_hatch_rect") <- rect
+  attr(group, "tavotto_hatch_rect") <- original
   group
 }

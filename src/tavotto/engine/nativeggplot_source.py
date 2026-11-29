@@ -372,6 +372,11 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_bar_geometry.R",
         "ggplot_apply_bar_geometry",
     ),
+    "bar_members": (
+        ("GeomBar", "GeomCol"),
+        "ggplot_bar_geometry.R",
+        "ggplot_apply_bar_members",
+    ),
     "caps": (
         ("GeomErrorbar", "GeomErrorbarh"),
         "ggplot_interval_geometry.R",
@@ -517,6 +522,23 @@ def _native_layer_geometry(source: dict) -> dict | None:
     if kind == "pointrange_centers":
         if "category" not in recipe and all(
             source["edited"].get(prop) == value and _point_style_value(prop, value)
+            for prop, value in values.items()
+        ):
+            return recipe
+        return None
+    if kind == "bar_members":
+
+        def bar_member_value(prop, value):
+            if prop in _BAR_HATCH_PROPS:
+                return _bar_hatch_value(prop, value)
+            if prop in {"facecolor", "edgecolor", "alpha"}:
+                return _point_style_value(prop, value)
+            if prop == "visible":
+                return type(value) is bool
+            return prop == "linewidth" and type(value) in (int, float) and 0 <= value <= 5
+
+        if isinstance(recipe.get("category", {}).get("value"), str) and all(
+            source["edited"].get(prop) == value and bar_member_value(prop, value)
             for prop, value in values.items()
         ):
             return recipe
@@ -671,21 +693,24 @@ def _native_layer_writes(
         plan = next(iter(panels.values()))
         if any((p["geom"], p["panels"]) != (plan["geom"], plan["panels"]) for p in panels.values()):
             continue
-        aesthetics = plan["aesthetics"]
+        paint = {gid: panel for gid, panel in panels.items() if panel["aesthetics"]}
+        aesthetics = next(iter(paint.values()))["aesthetics"] if paint else {}
         scoped_paint = {}
         paint_gids = set()
         if (
-            len(panels) == plan["panels"]
-            and (len(panels) > 1 or not plan.get("facet"))
-            and not plan.get("scoped_paint")
-            and all(panel["aesthetics"] == aesthetics for panel in panels.values())
+            len(paint) == plan["panels"]
+            and (len(paint) > 1 or not next(iter(paint.values())).get("facet"))
+            and all(
+                not panel.get("scoped_paint") and panel["aesthetics"] == aesthetics
+                for panel in paint.values()
+            )
         ):
             if aesthetics:
-                paint_gids.update(panels)
+                paint_gids.update(paint)
         else:
             aesthetics = {}
-            for gid, panel in panels.items():
-                if panel.get("facet") and panel["aesthetics"]:
+            for gid, panel in paint.items():
+                if panel.get("facet"):
                     facet = _r_facet_selector(panel["facet"])
                     if facet is not None:
                         scoped_paint[facet] = panel["aesthetics"]
@@ -755,9 +780,9 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
     guide_styles = []
     sources = set()
     observe = any(
-        "category" in recipe
+        kind != "bar_members" and "category" in recipe
         for plan in layers.values()
-        for recipes in plan["geometry"].values()
+        for kind, recipes in plan["geometry"].items()
         for recipe in recipes
     )
     for index, plan in sorted(layers.items()):
@@ -767,11 +792,13 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
         params = _r_layer_aesthetics(values)
         geometry = ""
         channels = None
-        for position, (kind, recipes) in enumerate(plan["geometry"].items(), start=1):
+        ordered = sorted(plan["geometry"], key=lambda kind: kind == "bar_members")
+        for position, kind in enumerate(ordered, start=1):
+            recipes = plan["geometry"][kind]
             _, resource, adjust = _GEOMETRY_IMPLEMENTATIONS[kind]
             sources.add(resource)
             native_recipes = _r_geometry_recipes(recipes)
-            if kind == "bars":
+            if kind in {"bars", "bar_members"}:
                 sources.add("ggplot_bar_hatching.R")
                 symbols = {recipe["values"].get("hatch") for recipe in recipes} - {None, ""}
                 catalog = _bar_hatch_catalog() if symbols else {}
@@ -814,6 +841,8 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                     else "ggplot_install_scoped_series_styles"
                 )
                 geometry += f", install = {install}"
+            elif kind == "bar_members":
+                geometry += ", ggplot_bar_member_keys"
             elif "category" in recipes[0]:
                 channel = "fill" if kind in {"bars", "ribbons", "smooth_bands"} else "colour"
                 geometry += f', function(data) ggplot_observed_categories(capture, {index}L, data, "{channel}")'

@@ -435,6 +435,8 @@ class GgplotTarget:
                 fields.append(bar_width_field(values["bar_thickness"], horizontal=True))
             if "alpha" in values:
                 fields.append(opacity_field(values["alpha"]))
+            if "visible" in values:
+                fields.append(visibility_field(values["visible"]))
             return fields
 
         fields = bar_fields(series["current"])

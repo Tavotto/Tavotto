@@ -1043,7 +1043,7 @@ ggplot_layer_priorities <- function(panels, layer_grobs) {
 
 ggplot_layer_order_targets <- function(table, priorities, targets) {
   eligible <- Filter(Negate(is.null), lapply(targets, function(target) {
-    if (length(target$parts) || !is.null(target$group) || !is.null(target$cap_rows) ||
+    if (length(target$parts) || !is.null(target$group) || !is.null(target$member) || !is.null(target$cap_rows) ||
         !is.null(target$smooth_child)) return(NULL)
     slot <- target$slot
     if (is.null(slot) || is.null(target$child)) return(NULL)
@@ -1288,6 +1288,7 @@ ggplot_line_group_targets <- function(built, layer, parts, paint, parent_gid, fa
 
 ggplot_series_edit_order <- function(gids, targets) {
   scope <- vapply(gids, function(gid) {
+    if (!is.null(targets[[gid]]$member)) return(3L)
     group <- targets[[gid]]$group
     if (is.null(group)) 0L else if (is.null(group$shared)) 1L else 2L
   }, integer(1L))
