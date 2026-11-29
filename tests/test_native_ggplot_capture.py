@@ -2648,13 +2648,19 @@ captured <- adapter$capture_ggplot(plot, frame)
 state <- captured$state
 first <- "layer.1.bars"
 second <- "layer.2.bars"
-stopifnot(identical(names(state$bar_targets), c(first, second)), runs == 1L)
+series <- function(state) names(Filter(function(target) is.null(target$member), state$bar_targets))
+members <- function(manifest) {
+  bars <- Filter(function(element) element$role == "bar", manifest$elements)
+  sort(vapply(bars, `[[`, character(1L), "parent_gid", USE.NAMES = FALSE))
+}
+stopifnot(identical(series(state), c(first, second)), runs == 1L)
 stopifnot(identical(sort(state$layers[[2L]]$count), c(1, 1, 2)))
 element <- function(manifest, gid) Filter(function(e) e$gid == gid, manifest$elements)[[1L]]
 original <- adapter$ggplot_manifest(state, "bars")
 baseline <- element(original, first)
 stopifnot(baseline$role == "bar_series", length(baseline$geometry$paths) == 4L,
-          length(element(original, second)$geometry$paths) == 3L)
+          length(element(original, second)$geometry$paths) == 3L,
+          identical(members(original), rep(c(first, second), c(4L, 3L))))
 patch <- setNames(list(list(facecolor = "#E25832", edgecolor = "#663399", linewidth = 2.2,
                             alpha = .75)), first)
 scene <- adapter$ggplot_table_for(state, patch)
@@ -2744,7 +2750,8 @@ for (facet in list(
   captured_facet <- adapter$capture_ggplot(faceted_plot + facet, frame)
   facets <- captured_facet$state
   keys <- paste0("layer.1.panel.", 1:2, ".bars")
-  stopifnot(identical(names(facets$bar_targets), keys))
+  stopifnot(identical(series(facets), keys),
+            identical(members(adapter$ggplot_manifest(facets, "facets")), rep(keys, each = 2L)))
   reference <- facets$bar_targets[[keys[[1L]]]]
   treatment <- facets$bar_targets[[keys[[2L]]]]
   f_edit <- stats::setNames(list(list(bar_width = .55)), keys[[2L]])
