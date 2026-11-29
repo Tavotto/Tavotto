@@ -1837,7 +1837,9 @@ plot <- ggplot2::ggplot(data, ggplot2::aes(when, signal)) +
     rscript = _rscript_with_capture_packages()
     bounds = [start - 1.25, start + 18.5]
     expected = project / "independent.svg"
-    r_code = f"""\
+    reference_script = tmp_path / "calendar-reference.R"
+    reference_script.write_text(
+        f"""\
 sys.source("calendar.R", envir = .GlobalEnv)
 reference <- plot + ggplot2::scale_y_log10() +
   ggplot2::coord_cartesian(xlim = calendar(c({bounds[0]}, {bounds[1]})),
@@ -1845,8 +1847,13 @@ reference <- plot + ggplot2::scale_y_log10() +
 svglite::svglite("independent.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
 print(reference)
 grDevices::dev.off()
-"""
-    subprocess.run([rscript, "--vanilla", "-e", r_code], cwd=project, timeout=45, check=True)
+""",
+        encoding="utf-8",
+    )
+    subprocess.run(
+        [rscript, "--vanilla", str(reference_script)], cwd=project, timeout=45, check=True
+    )
+    ref = expected.read_text(encoding="utf-8")
     ns = "{http://www.w3.org/2000/svg}"
 
     def track(svg):
@@ -1880,7 +1887,6 @@ grDevices::dev.off()
         )
         actual = track(hot["svg"])
         assert actual[0][0] > actual[-1][0] and len(actual) == 5
-        ref = expected.read_text(encoding="utf-8")
         for observed, reference in zip(actual, track(ref), strict=True):
             assert observed == pytest.approx(reference, abs=0.012)
         assert captions(hot["svg"]) == captions(ref)
