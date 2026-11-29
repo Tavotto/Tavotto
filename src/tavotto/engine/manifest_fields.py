@@ -94,23 +94,22 @@ def legend_columns_field(value: int, *, original: int | None = None) -> dict:
     return field
 
 
-def legend_spacing_fields(values: dict, *, originals: dict | None = None) -> list[dict]:
+def legend_spacing_fields(values: dict) -> list[dict]:
     fields = []
     for prop, limit in LEGEND_SPACING_LIMITS.items():
         if prop not in values:
             continue
-        field = {
-            "prop": prop,
-            "type": "number",
-            "value": round(float(values[prop]), 2),
-            "min": 0,
-            "max": limit,
-            "step": 0.1,
-            "group": "布局",
-        }
-        if originals and prop in originals:
-            field["value_original"] = round(float(originals[prop]), 2)
-        fields.append(field)
+        fields.append(
+            {
+                "prop": prop,
+                "type": "number",
+                "value": round(float(values[prop]), 2),
+                "min": 0,
+                "max": limit,
+                "step": 0.1,
+                "group": "布局",
+            }
+        )
     return fields
 
 

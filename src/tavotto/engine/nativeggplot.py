@@ -301,9 +301,13 @@ class GgplotTarget:
                     )
                 spacing = element.pop("legend_spacing", None)
                 if spacing:
-                    fields.extend(
-                        legend_spacing_fields(spacing["current"], originals=spacing["original"])
-                    )
+                    spacing_fields = legend_spacing_fields(spacing["current"])
+                    originals = spacing["original"]
+                    for field in spacing_fields:
+                        prop = field["prop"]
+                        if prop in originals:
+                            field["value_original"] = round(float(originals[prop]), 2)
+                    fields.extend(spacing_fields)
                 element["editable"] = fields
                 identity_context = element.pop("legend_identity_context", legend_context)
                 element["identity"] = _legend_identity(element["gid"], identity_context)
