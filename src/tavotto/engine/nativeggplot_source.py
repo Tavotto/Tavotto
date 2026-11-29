@@ -795,6 +795,8 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
         ordered = sorted(plan["geometry"], key=lambda kind: kind == "bar_members")
         for position, kind in enumerate(ordered, start=1):
             recipes = plan["geometry"][kind]
+            if kind == "smooth_curves":
+                recipes = sorted(recipes, key=lambda recipe: bool(recipe["facet"]))
             _, resource, adjust = _GEOMETRY_IMPLEMENTATIONS[kind]
             sources.add(resource)
             native_recipes = _r_geometry_recipes(recipes)

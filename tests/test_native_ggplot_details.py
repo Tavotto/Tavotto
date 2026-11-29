@@ -2222,3 +2222,95 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, source.name, rscript)
         assert _render(app, asset, [])["svg"] == changed["svg"]
+
+
+def test_native_shared_smooth_connects_facets_to_its_legend_key(tmp_path):
+    project = tmp_path / "Shared smooth"
+    project.mkdir()
+    source = project / "Curves.R"
+    source.write_text(
+        """\
+d <- expand.grid(x = 1:9L, category = c("Control", "Treatment"), panel = c("East", "West"))
+d$y <- d$x + ifelse(d$x %% 3 == 0, 1, -2) + (d$panel == "West")
+fit <- function(formula, data, ...) {
+  cat("fit\n", file = "fits.txt", append = TRUE)
+  stats::lm(formula, data = data)
+}
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = category)) +
+  ggplot2::geom_point() +
+  ggplot2::geom_smooth(method = fit, formula = y ~ x, fill = "#AEC5E5") +
+  ggplot2::facet_wrap(~panel) +
+  ggplot2::scale_colour_manual(values = c(Control = "#49658B", Treatment = "#49658B"))
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    ns = "{http://www.w3.org/2000/svg}"
+    old_ink, shared_ink, local_ink = "#49658B", "#227756", "#9E4B75"
+
+    def rows(svg, tag, inks):
+        return [
+            node.attrib
+            for node in ElementTree.fromstring(svg).iter(ns + tag)
+            if any(ink in node.get("style", "").upper() for ink in inks)
+        ]
+
+    def edits_for(target, **style):
+        return [
+            {"gid": target["gid"], "identity": target["identity"], "prop": prop, "value": value}
+            for prop, value in style.items()
+        ]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        shared = _element(original, "layer.2.line.group.2")
+        east = _element(original, "layer.2.panel.1.line.group.2")
+        west = _element(original, "layer.2.panel.2.line.group.2")
+        assert shared["label"].endswith("Treatment")
+        assert shared["alias_covers"]["color"] == {"color": [east["gid"], west["gid"]]}
+        east_path, west_path = shared["geometry"]["paths"]
+        assert max(x for x, _ in east_path["points"]) < min(x for x, _ in west_path["points"])
+        fits_file = project / "fits.txt"
+        assert fits_file.read_text(encoding="utf-8") == "fit\n" * 4
+        edit_shared = edits_for(shared, color=shared_ink, linewidth=2.4)
+        edit_local = edits_for(west, color=local_ink)
+        broad = _render(app, asset, edit_shared)
+        combined = _render(app, asset, [*edit_local, *edit_shared])
+        assert not combined["warnings"]
+        assert fits_file.read_text(encoding="utf-8") == "fit\n" * 4
+
+        inks = (old_ink, shared_ink, local_ink)
+        paths = [rows(item["svg"], "polyline", inks) for item in (original, broad, combined)]
+        assert all(len(items) == 4 for items in paths)
+        assert [item["points"] for item in paths[0]] == [item["points"] for item in paths[2]]
+        assert paths[0][::2] == paths[2][::2]
+        assert all(
+            shared_ink in item["style"] and "stroke-width: 2.40" in item["style"]
+            for item in paths[1][1::2]
+        )
+        assert paths[2][1] == paths[1][1]
+        assert local_ink in paths[2][3]["style"] and "stroke-width: 2.40" in paths[2][3]["style"]
+        keys = [rows(item["svg"], "line", inks) for item in (original, broad, combined)]
+        assert len(keys[0]) == len(keys[1]) == len(keys[2]) == 2
+        assert keys[0][0] == keys[1][0] and shared_ink in keys[1][1]["style"]
+        assert "stroke-width: 2.40" in keys[1][1]["style"] and keys[2] == keys[1]
+        assert rows(combined["svg"], "circle", inks) == rows(original["svg"], "circle", inks)
+        assert rows(combined["svg"], "polygon", ("#AEC5E5",)) == rows(
+            original["svg"], "polygon", ("#AEC5E5",)
+        )
+        assert _render(app, asset, edit_shared)["svg"] == broad["svg"]
+        assert _render(app, asset, [*edit_local, *edit_shared])["svg"] == combined["svg"]
+        _write_native_figure_style(
+            app, source, "/api/layouts/Curves", asset, combined, [*edit_local, *edit_shared]
+        )
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == combined["svg"]
+        for target, ink in [(shared, shared_ink), (east, shared_ink), (west, local_ink)]:
+            fields = {
+                row["prop"]: row["value"] for row in _element(reopened, target["gid"])["editable"]
+            }
+            assert fields["color"] == ink and fields["linewidth"] == pytest.approx(2.4)

@@ -97,7 +97,7 @@
         "independent placement and resizing of supported facet_wrap and facet_grid panels with owned axes and labels, preserving shared grid strips",
         "independent fitted stroke and confidence band style for supported geom_smooth layers by facet, including verified source writeback",
         "color, width and line style for fitted curves by actual mapped category within a facet, with verified source writeback",
-        "mapped fitted curve styling in supported single-panel figures, synchronized with their standard discrete colour legend and verified source writeback",
+        "mapped fitted curve styling in supported single-panel and faceted figures, with global styles synchronized to their standard discrete colour legend and verified source writeback",
         "confidence band opacity by actual mapped fill category within a facet, with verified source writeback alongside fitted curve style",
         "per-axis major grid visibility and shared grid color, opacity, stroke width and style on supported Cartesian panels and facets",
         "independent visibility plus whole-frame and per-side stroke color and width for supported Cartesian plot borders and facets",

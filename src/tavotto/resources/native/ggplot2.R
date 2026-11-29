@@ -1436,6 +1436,47 @@ ggplot_smooth_category_draws <- function(draws, groups, layout) {
   result
 }
 
+ggplot_line_type <- function(value) {
+  if (is.numeric(value) && length(value) == 1L && value %in% 1:4) {
+    value <- unname(ggplot_line_types[[value]])
+  }
+  names(ggplot_line_types)[match(value, ggplot_line_types, nomatch = 0L)]
+}
+
+ggplot_shared_smooth_targets <- function(members, curve_count, panel_count, built, guide, key_name, base) {
+  panels <- unique(vapply(members, `[[`, integer(1L), "panel"))
+  if (length(panels) != panel_count || length(members) != curve_count) return(members)
+  params <- built$plot$guides$params[[guide]]
+  keys <- as.character(params$key$.value)
+  strokes <- params$decor[[key_name]]$data
+  if (anyNA(keys) || anyDuplicated(keys) || length(keys) != nrow(strokes)) return(members)
+  categories <- split(names(members), vapply(members, `[[`, character(1L), "smooth_value"))
+  targets <- members
+  for (value in names(categories)) {
+    row <- match(value, keys)
+    if (is.na(row) || !isTRUE(strokes$.draw[[row]])) next
+    ids <- categories[[value]]
+    parts <- members[ids]
+    target <- parts[[1L]]
+    style <- ggplot_line_type(strokes$linetype[[row]])
+    width <- strokes$linewidth[[row]] * ggplot2::.pt * ggplot_lwd_pt
+    colour <- ggplot_line_rgb(strokes$colour[[row]])
+    if (length(style) != 1L || !is_positive_ggplot_number(width) || length(colour) != 1L) next
+    gid <- paste0(base, ".group.", target$smooth_key)
+    target$context <- rlang::hash(list(lapply(parts, `[[`, "context"), params$key[row, ], strokes[row, ]))
+    target$parts <- parts
+    target$facet <- NULL
+    target$width <- width
+    target$style <- style
+    target$color <- colour
+    target$guide_keys <- guide
+    target$smooth_guide_row <- row
+    targets[[gid]] <- target
+    for (id in ids) targets[[id]]$group <- list(parent = base, shared = gid)
+  }
+  targets
+}
+
 ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
   if (is.null(panels)) return(list())
   targets <- list()
@@ -1458,10 +1499,9 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     if (smooth_has_guide && !scoped_smooth) next
     key_name <- ggplot_curve_key_name(kind)
     guide_keys <- integer()
-    smooth_guide <- if (scoped_smooth && panels$single && smooth_has_guide) {
+    smooth_guide <- if (scoped_smooth && smooth_has_guide) {
       keys <- ggplot_line_guide_keys(built, layer, key_name, mapping)
-      if (length(keys) != 1L) next
-      keys[[1L]]
+      if (length(keys) == 1L) keys[[1L]] else if (panels$single) next
     }
     if (interval && ggplot_layer_has_legend_key(built, layer, mapping)) {
       draws <- ggplot_panel_draws(panels, layer_grobs[[index]], built$data[[index]])
@@ -1481,13 +1521,15 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     )
     parts <- list()
     paints <- list()
+    smooth_members <- list()
     drawn <- ggplot_panel_draws(panels, layer_grobs[[index]], built$data[[index]])
+    panel_count <- length(drawn)
     if (scoped_smooth) {
       mapped <- ggplot_discrete_layer_groups(built, mapping, maps, index, "colour")
       drawn <- ggplot_smooth_category_draws(drawn, mapped, built$layout)
     }
     for (draw in drawn) {
-      guide_row <- if (!is.null(smooth_guide)) {
+      guide_row <- if (!is.null(smooth_guide) && panels$single) {
         params <- built$plot$guides$params[[smooth_guide]]
         row <- match(draw$smooth_value, as.character(params$key$.value))
         if (length(row) != 1L || is.na(row) || !isTRUE(params$decor[[key_name]]$data$.draw[[row]])) next
@@ -1514,11 +1556,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
         !length(guide_keys) && ncol(rgba) == 1L
       opacity_editable <- !interval && !smooth && fixed_colour && !"alpha" %in% mapping
       if (any(rgba[4L, ] == 0L) && !opacity_editable && !(linerange && !"alpha" %in% mapping)) next
-      lty <- unique(line$gp$lty)
-      if (is.numeric(lty) && length(lty) == 1L && lty %in% 1:4) {
-        lty <- unname(ggplot_line_types[[lty]])
-      }
-      style <- names(ggplot_line_types)[match(lty, ggplot_line_types, nomatch = 0L)]
+      style <- ggplot_line_type(unique(line$gp$lty))
       if (length(style) != 1L) next
       gid <- paste0("layer.", index, suffix, if (interval) ".errorbar" else ".line")
       facts <- list(kind, draw$rows, if (is.null(final$tavotto_curve_style)) line$gp else final$gp)
@@ -1542,7 +1580,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       target <- list(
         slot = draw$slot, child = draw$grob$name, index = index, context = context,
         interval = interval, smooth = smooth, smooth_child = draw$smooth_child,
-        smooth_value = draw$smooth_value, smooth_label = draw$smooth_label,
+        smooth_value = draw$smooth_value, smooth_label = draw$smooth_label, smooth_key = draw$smooth_key,
         visibility_editable = !is.null(shown), visible = shown,
         linerange = linerange, interval_count = interval_count,
         stroke_categories = stroke_categories,
@@ -1556,7 +1594,8 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
           stored <- unique(final$tavotto_cap_style$width)
           if (is_positive_ggplot_number(stored)) stored
         },
-        guide_keys = smooth_guide %||% guide_keys, key_name = key_name, smooth_guide_row = guide_row,
+        guide_keys = if (!is.null(guide_row)) smooth_guide else guide_keys,
+        key_name = key_name, smooth_guide_row = guide_row,
         clip = identical(built$layout$coord$clip, "on"),
         width = width * ggplot_lwd_pt, style = style,
         color = if (fixed_colour) grDevices::rgb(rgba[1L], rgba[2L], rgba[3L], maxColorValue = 255),
@@ -1566,6 +1605,8 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       if (shared_guide) {
         parts <- c(parts, list(target))
         paints <- c(paints, list(ggplot_line_group_paint(line)))
+      } else if (!panels$single && !is.null(smooth_guide)) {
+        smooth_members[[gid]] <- target
       } else {
         targets[[gid]] <- target
         if (panels$single && !interval && !scoped_smooth) {
@@ -1575,6 +1616,11 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
           ))
         }
       }
+    }
+    if (length(smooth_members)) {
+      targets <- c(targets, ggplot_shared_smooth_targets(
+        smooth_members, length(drawn), panel_count, built, smooth_guide, key_name, paste0("layer.", index, ".line")
+      ))
     }
     # A shared key means one edit owns the category in every rendered panel.
     # Never register it with only a subset of the native layer's drawings.
@@ -1635,7 +1681,7 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
     colours <- line$gp$col
     path_data <- if (isTRUE(target$linerange)) ggplot_linerange_paths(line) else line
     points <- seq_along(path_data$x)
-    if (!is.null(group)) {
+    if (!is.null(group) && !isTRUE(target$smooth)) {
       slots <- ggplot_line_group_slots(line, group, target)
       ids <- unique(line$id)
       if (!length(slots)) stop("The native R curve group changed.")
@@ -1700,7 +1746,7 @@ measure_ggplot_lines <- function(table, targets, frame_pt) {
         path$clip <- geometry$clip
         path
       })
-    }), recursive = FALSE)
+    }), recursive = FALSE, use.names = FALSE)
     orders <- unique(vapply(geometries, `[[`, numeric(1L), "paint_order"))
     geometry <- list(kind = "multi_path", paths = paths, fill = FALSE, stroke = visible, stroke_pt = width)
     if (length(orders) == 1L) geometry$paint_order <- orders[[1L]]
@@ -1745,6 +1791,16 @@ ggplot_layer_has_group_edits <- function(targets, index, edits) {
 
 ggplot_line_source_plan <- function(state, target, patch, edits) {
   if (!length(patch)) return(NULL)
+  if (isTRUE(target$smooth)) {
+    ggplot_line_style(target, patch)
+    geometry <- list(kind = "fixed_smooth", facet = target$facet, values = patch)
+    if (!is.null(target$smooth_value)) {
+      geometry$kind <- "smooth_curves"
+      geometry$category <- list(value = target$smooth_value)
+      geometry$guide <- !is.null(target$smooth_guide_row)
+    }
+    return(ggplot_fixed_layer_source(state, target, patch, NULL, geometry))
+  }
   if (!is.null(target$group)) {
     value <- target$group$source_value
     if (is.null(value) || is.na(value) || length(edits[[target$group$parent]])) return(NULL)
@@ -1754,15 +1810,6 @@ ggplot_line_source_plan <- function(state, target, patch, edits) {
   }
   if (ggplot_layer_has_group_edits(state$line_targets, target$index, edits)) return(NULL)
   style <- ggplot_line_style(target, patch)
-  if (isTRUE(target$smooth)) {
-    geometry <- list(kind = "fixed_smooth", facet = target$facet, values = patch)
-    if (!is.null(target$smooth_value)) {
-      geometry$kind <- "smooth_curves"
-      geometry$category <- list(value = target$smooth_value)
-      geometry$guide <- !is.null(target$smooth_guide_row)
-    }
-    return(ggplot_fixed_layer_source(state, target, patch, NULL, geometry))
-  }
   aesthetics <- patch[intersect("alpha", names(patch))]
   if (!is.null(style$lwd)) aesthetics$linewidth <- style$lwd / ggplot2::.pt
   if (!is.null(style$lty)) aesthetics$linetype <- style$lty
@@ -2997,9 +3044,9 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       editable <- c(editable, list(visible))
     }
     label <- ggplot_layer_label("\u66f2\u7ebf", target)
-    if (!is.null(target$smooth_label)) label <- paste(label, target$smooth_label, sep = " \u00b7 ")
     if (length(target$parts)) label <- paste(label, "\u5168\u90e8\u5206\u9762", sep = " \u00b7 ")
-    if (!is.null(target$group)) label <- paste(label, target$group$label, sep = " \u00b7 ")
+    category <- target$smooth_label %||% target$group$label
+    if (!is.null(category)) label <- paste(label, category, sep = " \u00b7 ")
     element <- c(list(gid = gid, role = "line", label = label,
                       draggable = FALSE, editable = editable, line_context = target$context), geometry)
     element$source_layer <- ggplot_line_source_plan(state, target, patch, edits)
