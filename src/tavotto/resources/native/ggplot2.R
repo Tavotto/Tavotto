@@ -2616,7 +2616,8 @@ ggplot_table_for <- function(state, edits) {
   }
   member_ids <- unlist(lapply(member_edits, names), use.names = FALSE)
   ordered <- ggplot_series_edit_order(setdiff(names(edits), member_ids),
-                                      c(layer_targets$line_targets, layer_targets$bar_targets))
+                                      c(layer_targets$line_targets, layer_targets$point_targets,
+                                        layer_targets$bar_targets))
   for (gid in ordered) {
     if (gid == ggplot_axes_gid || !is.null(colour_edits[[gid]]) || gid %in% names(title_edits)) next
     facet <- state$axes_targets[[gid]]

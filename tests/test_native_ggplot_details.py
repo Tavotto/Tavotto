@@ -2999,3 +2999,105 @@ plot <- ggplot2::ggplot(data, ggplot2::aes(x, y)) +
         assert reopened["svg"] == edited["svg"]
         for gid in paint:
             assert segment(reopened, gid) == segment(original, gid)
+
+
+@pytest.mark.parametrize("mapped", [False, True], ids=["fixed", "mapped-facets"])
+def test_bordered_point_markers_keep_both_paints_and_source(tmp_path, mapped):
+    project = tmp_path / "Bordered markers"
+    project.mkdir()
+    source = project / "Markers.R"
+    mapping = "ggplot2::aes(fill = series)," if mapped else 'fill = "#D8A160",'
+    facets = (
+        '+ ggplot2::scale_fill_manual(values = c(River = "#D8A160", Coast = "#D8A160")) '
+        "+ ggplot2::facet_wrap(ggplot2::vars(trial))"
+        if mapped
+        else ""
+    )
+    source.write_text(
+        f"""\
+d <- expand.grid(x = c(1, 3), series = c("River", "Coast"), trial = c("Before", "After"))
+d$y <- ifelse(d$series == "River", 1, 2) + d$x / 10
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
+  ggplot2::geom_point({mapping} shape = 22, size = 3, stroke = .7, colour = "#234D68") {facets}
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+
+    def fields(element):
+        return {field["prop"]: field for field in element["editable"]}
+
+    def polygons(result, pigment):
+        return [
+            node
+            for node in ElementTree.fromstring(result["svg"]).iter(
+                "{http://www.w3.org/2000/svg}polygon"
+            )
+            if pigment in node.get("style", "").upper()
+        ]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        if mapped:
+            (selected,) = [
+                item
+                for item in original["manifest"]["elements"]
+                if item["role"] == "scatter"
+                and "River" in item["label"]
+                and ".panel.1." in item["gid"]
+                and not item["gid"].endswith(".facet")
+            ]
+        else:
+            selected = _element(original, "layer.1.scatter")
+        options = fields(selected)
+        assert options["marker"]["marker_current"] == {"kind": "named", "name": "s"}
+        assert options["marker"]["options"] == ["original", "o", "s", "D", "^", "v"]
+        assert options["edgecolor"]["value"].upper() == "#234D68"
+        assert options["linewidth"]["value"] > 0
+        if mapped:
+            assert "facecolor" not in options
+        else:
+            assert options["facecolor"]["value"].upper() == "#D8A160"
+        patch = {
+            "gid": selected["gid"],
+            "identity": selected["identity"],
+            "prop": "marker",
+            "value": "v",
+        }
+        edited = _render(app, asset, [patch])
+        assert not edited["warnings"]
+        assert fields(_element(edited, selected["gid"]))["marker"]["marker_current"] == {
+            "kind": "named",
+            "name": "v",
+        }
+        assert not polygons(original, "#234D68")
+        # Four River points and its guide key change. The equal-coloured Coast rows keep squares.
+        triangles = polygons(edited, "#234D68")
+        assert len(triangles) == (5 if mapped else 8)
+        assert all("#D8A160" in node.get("style", "").upper() for node in triangles)
+        patches = [patch]
+        if mapped:
+            (local,) = [
+                item
+                for item in original["manifest"]["elements"]
+                if item["role"] == "scatter"
+                and item["label"].endswith("River")
+                and ".panel.2." in item["gid"]
+                and item["gid"].endswith(".facet")
+            ]
+            patches.append(
+                {**patch, "gid": local["gid"], "identity": local["identity"], "value": "D"}
+            )
+            edited = _render(app, asset, patches)
+            shapes = polygons(edited, "#234D68")
+            assert sorted(len(node.get("points").split()) for node in shapes) == [3, 3, 3, 4, 4]
+            assert all("#D8A160" in node.get("style", "").upper() for node in shapes)
+            assert _render(app, asset, patches[::-1])["svg"] == edited["svg"]
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, patches)["svg"] == edited["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/Markers", asset, edited, patches)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        assert _render(app, asset, [])["svg"] == edited["svg"]

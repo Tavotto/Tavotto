@@ -466,7 +466,7 @@ def _curve_style_value(prop: str, value) -> bool:
 
 def _point_style_value(prop: str, value) -> bool:
     if prop == "marker":
-        return isinstance(value, str) and value in {"o", "s", "^", "D"}
+        return isinstance(value, str) and value in {"o", "s", "^", "D", "v"}
     if prop in {"facecolor", "edgecolor"}:
         return isinstance(value, str) and (value == "none" or _RGB.fullmatch(value) is not None)
     if type(value) not in (int, float) or not math.isfinite(value):

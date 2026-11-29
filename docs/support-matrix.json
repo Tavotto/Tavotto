@@ -115,7 +115,7 @@
         "line colour, width, style, opacity and visibility per data category across facets or within one selected facet, including source writeback, for supported curves with a single discrete colour guide",
         "canvas placement and resize for stock single-panel Cartesian ggplot2 plots, with aspect-preserving native rendering",
         "marker-level hit geometry for small solid geom_point series",
-        "fixed size, solid marker shape and opacity of supported geom_point series, including editable discrete categories within one facet or across facets and guides with verified source writeback",
+        "fixed size, solid or independently filled and outlined marker shape, and opacity of supported geom_point series, including editable discrete categories within one facet or across facets and guides with verified source writeback",
         "fill and outline colours, outline width, opacity and data-unit bar thickness for supported geom_bar and geom_col series, with per-facet category fill, width and unmapped opacity writeback",
         "shared hatch patterns, colours and stroke widths for supported bar series and per-facet categories, including source writeback",
         "individual bar fill, outline, opacity, visibility and hatch style for supported Cartesian geom_bar and geom_col rectangles, including source writeback",

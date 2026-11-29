@@ -93,8 +93,12 @@ ggplot_point_group_guide <- function(built, layer, mapped, maps, index) {
     data <- decor$data[index, , drop = FALSE]
     ggplot_point_style_fields(ggplot2::draw_key_point(data, list(), 1), data$alpha, mapped, 1L)
   })
+  markers <- lapply(seq_len(nrow(key)), function(index) {
+    names(ggplot_point_markers(decor$data$shape[index]))
+  })
   list(index = keys[[1L]], key = key, draw = decor$data$.draw,
-       membership = membership, mapped = mapped, styles = styles, aesthetics = aesthetics)
+       membership = membership, mapped = mapped, styles = styles, aesthetics = aesthetics,
+       markers = markers)
 }
 
 ggplot_point_group_targets <- function(built, panels, draws, layer_index, guide) {
@@ -128,9 +132,10 @@ ggplot_point_group_targets <- function(built, panels, draws, layer_index, guide)
       context <- list("GeomPoint", rows, draw$facet, guide$key$.value[[key]], part)
       if (!identical(guide$aesthetics, "shape")) context <- c(context, list(guide$aesthetics))
       gid <- paste0("layer.", layer_index, suffix, ".scatter.group.", key)
+      markers <- names(ggplot_point_markers(rep_len(shared$pch, count)[part]))
       result[[gid]] <- list(
         slot = draw$slot, child = draw$child, index = layer_index, count = count, facet = draw$facet,
-        values = styles[matches],
+        values = styles[matches], markers = intersect(markers, guide$markers[[key]]),
         clip = identical(layout$coord$clip, "on"), context = rlang::hash(context),
         group = list(rows = part, guide = guide$index, key = key, label = guide$key$.label[[key]],
                      value = as.character(guide$key$.value[[key]]), aesthetics = guide$aesthetics)
@@ -139,6 +144,7 @@ ggplot_point_group_targets <- function(built, panels, draws, layer_index, guide)
       target <- result[[gid]]
       target$values <- ggplot_point_style_fields(
         points, points$tavotto_point_alpha %||% rows$alpha, guide$mapped, part)
+      target$markers <- names(ggplot_point_markers(rep_len(points$pch, count)[part]))
       target$context <- rlang::hash(list(context, "facet"))
       target$group$shared <- gid
       if (length(target$values)) locals[[paste0(gid, ".facet")]] <- target
@@ -148,7 +154,11 @@ ggplot_point_group_targets <- function(built, panels, draws, layer_index, guide)
   groups <- split(names(result), vapply(result, function(part) part$group$key, integer(1L)))
   for (peers in groups) {
     shared <- Reduce(intersect, lapply(result[peers], function(target) names(target$values)))
-    for (gid in peers) result[[gid]]$values <- result[[gid]]$values[shared]
+    markers <- Reduce(intersect, lapply(result[peers], `[[`, "markers"))
+    for (gid in peers) {
+      result[[gid]]$values <- result[[gid]]$values[shared]
+      result[[gid]]$markers <- markers
+    }
     if (length(peers) > 1L) {
       result[[peers[[1L]]]]$group$links <- peers[-1L]
       for (gid in peers[-1L]) result[[gid]]$group$links <- peers[[1L]]
@@ -245,6 +255,7 @@ ggplot_point_targets <- function(built, panels, layer_grobs, maps) {
       targets[[gid]] <- list(
         slot = draw$slot, child = draw$child,
         index = index, count = nrow(rows), facet = draw$facet, values = fields, center = center,
+        markers = names(ggplot_point_markers(points$pch)),
         clip = identical(layout$coord$clip, "on"), context = rlang::hash(context))
     }
   }
@@ -271,7 +282,7 @@ ggplot_point_values <- function(target, edit) {
       linewidth = is.numeric(value) && length(value) == 1L && is.finite(value) &&
         value >= 0 && value <= 8,
       marker = is.character(value) && length(value) == 1L &&
-        value %in% c("original", names(ggplot_point_markers)),
+        value %in% c("original", target$markers),
       alpha = is.numeric(value) && length(value) == 1L && is.finite(value) &&
         value >= 0 && value <= 1,
       FALSE
@@ -427,7 +438,7 @@ ggplot_point_source_plan <- function(state, target, edit) {
   native <- list()
   if (!is.null(edit$size)) native$size <- ggplot_point_aesthetic_size(edit$size)
   if (!is.null(edit$alpha)) native$alpha <- edit$alpha
-  if (!is.null(edit$marker)) native$shape <- ggplot_point_markers[[edit$marker]]
+  if (!is.null(edit$marker)) native$shape <- ggplot_point_markers(points$pch)[[edit$marker]]
   if (!is.null(edit$linewidth)) native$stroke <- ggplot_point_aesthetic_stroke(edit$linewidth)
   for (prop in intersect(names(edit), names(channels))) {
     channel <- channels[[prop]]
@@ -489,7 +500,7 @@ ggplot_point_elements <- function(state, edits, measured) {
          bbox = bbox, geometry = geometry, draggable = FALSE, editable = list(),
          point_series = list(context = target$context, current = ggplot_point_values(target, effective),
                              source = ggplot_point_source_plan(state, target, edit),
-                             original = target$values, markers = as.list(names(ggplot_point_markers)),
+                             original = target$values, markers = as.list(target$markers),
                              edited = as.list(names(edit)))), alias)
   })
 }

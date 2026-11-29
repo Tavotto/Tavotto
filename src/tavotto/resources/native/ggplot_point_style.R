@@ -1,4 +1,12 @@
-ggplot_point_markers <- c("o" = 19L, "s" = 15L, "^" = 17L, "D" = 18L)
+ggplot_bordered_point_markers <- c("o" = 21L, "s" = 22L, "D" = 23L, "^" = 24L, "v" = 25L)
+
+ggplot_point_markers <- function(pch) {
+  if (length(pch) && all(pch %in% ggplot_bordered_point_markers)) {
+    # Keep painted markers in the family with independent fill and stroke.
+    return(ggplot_bordered_point_markers)
+  }
+  c("o" = 19L, "s" = 15L, "^" = 17L, "D" = 18L)
+}
 
 ggplot_point_aesthetic_size <- function(area) sqrt(area) / ggplot2::.pt
 
@@ -7,12 +15,15 @@ ggplot_point_aesthetic_stroke <- function(width) width / ggplot_lwd_pt * 2 / ggp
 ggplot_point_marker <- function(pch) {
   if (length(pch) != 1L || !is.numeric(pch) || !is.finite(pch)) return(NULL)
   if (pch == 16L) pch <- 19L
-  at <- match(pch, ggplot_point_markers)
-  if (!is.na(at)) names(ggplot_point_markers)[[at]]
+  markers <- ggplot_point_markers(pch)
+  at <- match(pch, markers)
+  if (!is.na(at)) names(markers)[[at]]
 }
 
 ggplot_point_paint_channels <- function(pch) {
-  if (length(pch) && all(pch %in% 21:25)) return(c(facecolor = "fill", edgecolor = "col"))
+  if (length(pch) && all(pch %in% ggplot_bordered_point_markers)) {
+    return(c(facecolor = "fill", edgecolor = "col"))
+  }
   if (length(pch) && all(pch %in% 15:20)) return(c(facecolor = "col"))
   character()
 }
@@ -20,7 +31,7 @@ ggplot_point_paint_channels <- function(pch) {
 ggplot_style_point_key <- function(params, key, patch) {
   data <- params$decor$geom_point$data
   if (!is.null(patch$marker) && patch$marker != "original") {
-    shape <- ggplot_point_markers[[patch$marker]]
+    shape <- ggplot_point_markers(data$shape[[key]])[[patch$marker]]
     if ("shape" %in% names(params$key)) params$key$shape[[key]] <- shape
     data$shape[[key]] <- shape
   }
@@ -57,7 +68,8 @@ ggplot_style_point_grob <- function(points, count, rows, values, edit, original_
     }
     points$gp$fontsize <- patch(points$gp$fontsize, size + stroke)
   }
-  channels <- ggplot_point_paint_channels(unique(select(points$pch)))
+  shape <- select(points$pch)
+  channels <- ggplot_point_paint_channels(unique(shape))
   for (prop in intersect(names(edit), names(channels))) {
     channel <- channels[[prop]]
     value <- points$gp[[channel]]
@@ -66,7 +78,7 @@ ggplot_style_point_grob <- function(points, count, rows, values, edit, original_
     points$gp[[channel]] <- patch(value, pigment)
   }
   if (!is.null(edit$marker) && values$marker != "original") {
-    points$pch <- patch(points$pch, ggplot_point_markers[[values$marker]])
+    points$pch <- patch(points$pch, ggplot_point_markers(shape)[[values$marker]])
   }
   if (!is.null(edit$alpha)) {
     fields <- if (length(channels)) unname(channels) else c("col", "fill")
