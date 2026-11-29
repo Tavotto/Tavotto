@@ -142,15 +142,20 @@ ggplot_apply_errorbar_caps <- function(line, rows, layout, panel_id, values) {
   ggplot_edit_errorbar_group_styles(line, caps, values)
 }
 
-ggplot_linerange_endpoints <- function(line, flipped) {
+ggplot_plain_segments <- function(line) {
   if (!inherits(line, "segments") || !is.null(line$arrow) || !is.null(line$vp) ||
-      !length(line$x0) || length(line$x0) > 2048L ||
+      !length(line$x0) || length(line$x0) > 2048L) return(FALSE)
+  points <- lapply(line[c("x0", "x1", "y0", "y1")], as.numeric)
+  all(lengths(points) == length(line$x0)) && all(is.finite(unlist(points)))
+}
+
+ggplot_linerange_endpoints <- function(line, flipped) {
+  if (!ggplot_plain_segments(line) ||
       length(unique(flipped)) != 1L || !is.logical(flipped) || anyNA(flipped)) return(NULL)
   along <- if (isTRUE(flipped[[1L]])) "y" else "x"
   across <- if (along == "x") "y" else "x"
   positions <- lapply(line[c(paste0(along, c(0, 1)), paste0(across, c(0, 1)))], as.numeric)
-  if (any(lengths(positions) != length(line$x0)) ||
-      !all(is.finite(unlist(positions))) || !identical(positions[[1L]], positions[[2L]])) return(NULL)
+  if (!identical(positions[[1L]], positions[[2L]])) return(NULL)
   list(axis = along, along = positions[[1L]], start = positions[[3L]], end = positions[[4L]])
 }
 

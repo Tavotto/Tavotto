@@ -52,3 +52,26 @@ ggplot_stock_panel_facet <- function(facet) {
   if (!kind %in% c("FacetNull", "FacetWrap", "FacetGrid")) return(FALSE)
   identical(as.list(base)$draw_panels, as.list(getExportedValue("ggplot2", kind))$draw_panels)
 }
+
+ggplot_layer_part <- function(grob, path) {
+  for (i in path) grob <- grob$children[[i]]
+  grob
+}
+
+ggplot_replace_layer_part <- function(grob, path, part) {
+  if (!length(path)) return(part)
+  i <- path[[1L]]
+  grob$children[[i]] <- ggplot_replace_layer_part(grob$children[[i]], path[-1L], part)
+  grob
+}
+
+ggplot_part_order <- function(grob, path) {
+  order <- 0
+  scale <- 1
+  for (i in path) {
+    scale <- scale / (length(grob$children) + 1)
+    order <- order + i * scale
+    grob <- grob$children[[i]]
+  }
+  order
+}

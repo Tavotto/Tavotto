@@ -1199,3 +1199,174 @@ def test_mcp_edits_the_existing_r_capture(tmp_path):
 
         finally:
             client.close()
+
+
+def test_mcp_and_desktop_share_a_saved_r_panel(tmp_path):
+    from tavotto.engine import nativeedit, patchspec, pool, session_client
+    from test_mcp_roundtrip import Client
+    from test_native_ggplot_capture import _rscript_with_capture_packages
+
+    rscript = _rscript_with_capture_packages()
+    executable = os.environ.get("TAVOTTO_TEST_EXE")
+    bundle = Path(executable) if executable else None
+    project = tmp_path / "Mixed project"
+    project.mkdir()
+    script = project / "Source.R"
+    script.write_text(MCP_R_SCRIPT, encoding="utf-8")
+    (project / "mpl.py").write_text(MPL_SCRIPT, encoding="utf-8")
+    (project / "tavotto_registry.json").write_text(
+        '{"version":1,"scripts":{"mpl.py":{"entry":"main","cost":"light","stems":["Signal"]}}}',
+        encoding="utf-8",
+    )
+    name, path = "Shared", "/api/layouts/Shared"
+    work = tmp_path / "desktop"
+
+    def pixels(files):
+        with pymupdf.open(files["pdf"]) as pdf, pymupdf.open(files["svg"]) as svg:
+            (page,) = pdf
+            assert "Original signal" in page.get_text() and "From R" in page.get_text()
+            lines = [
+                line["spans"]
+                for block in page.get_text("dict")["blocks"]
+                for line in block.get("lines", [])
+            ]
+            (title,) = [
+                spans for spans in lines if "".join(span["text"] for span in spans) == "From R"
+            ]
+            assert {span["color"] for span in title} == {0xD32354}
+            with Image.open(files["png"]) as png:
+                return page.get_pixmap().samples, svg[0].get_pixmap().samples, png.tobytes()
+
+    with sidecar_app(project, work, executable=bundle) as app:
+        r_asset = _run_ggplot(app, script.name, rscript)
+        _, probe = app.call("/api/registry/probe", {"script": "mpl.py"})
+        (mpl,) = [
+            descriptor for descriptor in probe["descriptors"] if descriptor["stem"] == "Signal"
+        ]
+        original = _render(app, r_asset, [])
+        title = _title(original, "color")
+        patch = {"gid": title["gid"], "identity": title["identity"], "prop": "color"}
+        before = [{**patch, "value": "#449152"}]
+        after = [{**patch, "value": "#D32354"}]
+        old_preview = _render(app, r_asset, before)
+        new_preview = _render(app, r_asset, after)
+        doc = {
+            "schema": 3,
+            "project": {"id": "shared", "name": name},
+            "activeCanvasId": "first",
+            "canvases": [
+                {
+                    "id": "first",
+                    "name": name,
+                    "schema": 2,
+                    "page": {"w": PAGE_MM[0], "h": PAGE_MM[1]},
+                    "guides": [],
+                    "objects": [
+                        _panel("mpl", mpl["asset_id"], 5, []),
+                        _panel("r", r_asset, R_PANEL_X, before),
+                    ],
+                }
+            ],
+        }
+        _, initially_saved = app.call(path + "?target=project", doc)
+        _, old_doc = app.call(path)
+        old_panel = old_doc["canvases"][0]["objects"][1]
+        assert old_panel["figureSnapshot"]["patchHash"] == patchspec.patch_hash(before)
+        _, sessions = app.call("/api/native/sessions")
+        (session,) = sessions["sessions"]
+        route = f"/api/native/sessions/{session['session_id']}"
+        app.call(route + "/allow-mcp", {})
+
+        client = Client(str(project), str(work / "data"), executable=bundle)
+        try:
+            client.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
+            args = {"script_path": str(script), "layout": name, "panel": "r"}
+            opened = client.tool("tavotto_open_figure", args)
+            assert opened["binding"]["state"] == "bound"
+            assert opened["svg"] == old_preview["svg"]
+            sid = opened["session_id"]
+            applied = client.tool("tavotto_apply_overrides", {"session_id": sid, "patches": after})
+            assert applied["svg"] == new_preview["svg"]
+            written = applied["layout_written"]
+            assert written["layout"] == name and written["panel"] == "r"
+            _, updated = app.call(path)
+            (mpl_panel, new_panel) = updated["canvases"][0]["objects"]
+            assert mpl_panel == old_doc["canvases"][0]["objects"][0]
+            assert new_panel["overrides"] == after
+            saved = new_panel["figureSnapshot"]
+            assert saved["receiptId"] == old_panel["figureSnapshot"]["receiptId"]
+            assert saved["patchHash"] == patchspec.patch_hash(after)
+            assert saved["snapshotId"] != old_panel["figureSnapshot"]["snapshotId"]
+            _, differences = app.call(
+                path + "/agent-additions?base_revision=" + initially_saved["revision"]
+            )
+            assert differences["available"]
+            (changed_canvas,) = differences["canvases"]
+            assert changed_canvas["changed"] == [{"before": old_panel, "after": new_panel}]
+
+            (file,) = (work / "data" / "session" / "native-edit").glob("*.json")
+            offer = json.loads(file.read_text(encoding="utf-8"))
+
+            def commit_rpc(**fields):
+                payload = {
+                    "figure": [
+                        pool._norm_dir(str(project)),
+                        script.name,
+                        original["manifest"]["stem"],
+                    ],
+                    "capture_execution": offer["capture_execution"],
+                    "action": "commit_layout",
+                    "patches": before,
+                    "layout": name,
+                    "canvas": "first",
+                    "panel": "r",
+                    **fields,
+                }
+                status, raw = session_client.loopback_request(
+                    urllib.parse.urlsplit(app.base).port,
+                    nativeedit.PATH,
+                    timeout=5,
+                    payload=json.dumps(payload).encode(),
+                    headers={
+                        nativeedit.TOKEN_HEADER: offer["token"],
+                        "Content-Type": "application/json",
+                    },
+                )
+                return status, json.loads(raw)
+
+            status, stale = commit_rpc(revision=initially_saved["revision"])
+            assert status == 409 and stale["code"] == "layout_changed"
+            status, wrong = commit_rpc(revision=written["revision"], panel="mpl")
+            assert status == 409 and wrong["code"] == "svg_source_unavailable"
+            assert app.call(path)[1] == updated
+
+            hot = pixels(_export_files(app, _canvas_export_request(updated, "Warm")))
+            client.tool(
+                "tavotto_layout_annotate_undo",
+                {"project_path": str(project), "layout": name, "undo_token": written["undo_token"]},
+            )
+            assert app.call(path)[1] == old_doc
+            synced = client.tool("tavotto_session_state", {"session_id": sid})
+            assert synced["svg"] == old_preview["svg"]
+            client.tool("tavotto_apply_overrides", {"session_id": sid, "patches": after})
+            assert app.call(path)[1] == updated
+            assert (project / "executions.txt").read_text(encoding="utf-8").splitlines() == [
+                "capture"
+            ]
+            locked_doc = json.loads(json.dumps(updated))
+            locked_doc["canvases"][0]["objects"][1]["lockedGids"] = [title["gid"]]
+            _, locked_saved = app.call("/api/layouts/Locked?target=project", locked_doc)
+            status, denied = commit_rpc(layout="Locked", revision=locked_saved["revision"])
+            assert status == 409 and denied["code"] == "locked"
+            _, still_locked = app.call("/api/layouts/Locked")
+            assert still_locked["canvases"][0]["objects"][1]["overrides"] == after
+        finally:
+            client.close()
+
+    script.rename(tmp_path / "Moved.R")
+    (project / "mpl.py").rename(tmp_path / "moved.py")
+    with sidecar_app(project, tmp_path / "cold", executable=bundle) as app:
+        _, reopened = app.call(path)
+        assert reopened == updated
+        exported = _export_files(app, _canvas_export_request(reopened, "Cold"))
+        assert pixels(exported) == hot

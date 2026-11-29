@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import atomicio, config, executionfact, exportreq, pool, session_client
+from . import atomicio, config, executionfact, exportreq, patchspec, pool, session_client
 
 PATH = "/api/native/edit"
 TOKEN_HEADER = "X-Tavotto-Native-Edit"
@@ -111,6 +111,28 @@ class Grants:
 
 def unavailable() -> pool.WorkerError:
     return pool.WorkerError(_MESSAGE, code=RECONNECT)
+
+
+def matches_layout_panel(panel: dict, target: dict) -> bool:
+    """Only a normal saved panel with the granted capture's exact output may bind."""
+    from .svgstore import validate_reference
+
+    if (
+        panel.get("type") != "panel"
+        or panel.get("fileId") != target["source_id"]
+        or "figureOrigin" in panel
+        or panel.get("chart") is not None
+    ):
+        return False
+    try:
+        reference = validate_reference(panel.get("figureSnapshot"))
+    except ValueError:
+        return False
+    return (
+        reference["sourceId"] == target["source_id"]
+        and reference["receiptId"] == target["receipt_id"]
+        and reference["patchHash"] == patchspec.patch_hash(panel.get("overrides") or [])
+    )
 
 
 def render(worker, grant: Grant, patches: list) -> dict:
@@ -244,17 +266,36 @@ class Worker:
             )
             if status == 401:
                 raise unavailable()
+            if status == 400 and action == "layout_target" and not raw.startswith(b"{"):
+                return {}  # Older desktop supports capture editing without project binding.
             response = json.loads(raw)
             if not isinstance(response, dict):
                 raise ValueError
         except (http.client.HTTPException, OSError, ValueError) as exc:
             raise unavailable() from exc
         if status != 200:
-            raise pool.WorkerError(
+            error = pool.WorkerError(
                 response.get("error") or "Tavotto could not render this capture.",
                 code=response.get("code") or RECONNECT,
             )
+            if isinstance(response.get("detail"), dict):
+                error.extra = response["detail"]
+            raise error
         return response
+
+    def layout_target(self) -> dict:
+        return self._request("layout_target", [])
+
+    def write_layout(self, binding: dict, patches: list) -> tuple[str, str]:
+        result = self._request(
+            "commit_layout",
+            patches,
+            layout=binding["layout"],
+            canvas=binding["canvas_id"],
+            panel=binding["panel_id"],
+            revision=binding["revision"],
+        )
+        return result["revision"], result["undo_token"]
 
     def override(self, stem: str, patches: list, preview_dpi=None, inline_svg=False) -> dict:
         return self._request("render", patches)

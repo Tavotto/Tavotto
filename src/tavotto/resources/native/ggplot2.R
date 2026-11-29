@@ -649,7 +649,13 @@ ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_st
       } else if (is.null(target$group)) {
         if (!is.null(style$lwd)) key$linewidth <- style$lwd / ggplot2::.pt
         if (!is.null(style$lty)) key$linetype <- style$lty
-      } else key <- ggplot_curve_guide_style(key, target$group$index, guide_strokes[[gid]])
+      } else {
+        decor <- guide_params[[index]]$decor[[target$key_name]]
+        guide_params[[index]]$decor[[target$key_name]] <- ggplot_curve_guide_decor(
+          decor, target$group$index, guide_strokes[[gid]]
+        )
+        next
+      }
       guide_params[[index]]$decor[[target$key_name]]$data <- key
     }
   }
@@ -1128,7 +1134,7 @@ ggplot_layer_priorities <- function(panels, layer_grobs) {
 
 ggplot_layer_order_targets <- function(table, priorities, targets) {
   eligible <- Filter(Negate(is.null), lapply(targets, function(target) {
-    if (length(target$parts) || !is.null(target$group) || !is.null(target$member) || !is.null(target$cap_rows) ||
+    if (length(target$parts) || length(target$nested) || !is.null(target$group) || !is.null(target$member) || !is.null(target$cap_rows) ||
         !is.null(target$smooth_child)) return(NULL)
     slot <- target$slot
     if (is.null(slot) || is.null(target$child)) return(NULL)
@@ -1359,6 +1365,17 @@ ggplot_line_group_targets <- function(built, layer, parts, paint, parent_gid, fa
     if (measured_categories && (!shared || guide_colour)) {
       group$color <- ggplot_curve_group_style(parts, rows, "color", function(part) part$stroke_rgb, shared)
     }
+    group$marker_editable <- measured_categories && all(vapply(parts, function(part) {
+      isTRUE(part$marker_supported)
+    }, logical(1L)))
+    if (group$marker_editable) {
+      group$marker_pigment <- group$color %||% colours[[index]]
+      values <- lapply(ggplot_curve_marker_props, function(property) {
+        value <- ggplot_curve_group_style(parts, rows, property, function(part) NA, shared)
+        if (length(value) == 1L && !is.na(value)) value
+      })
+      group$marker_style <- Filter(Negate(is.null), stats::setNames(values, ggplot_curve_marker_props))
+    }
     context <- target$context
     if (faceted) {
       group$parts <- parts[present]
@@ -1521,13 +1538,6 @@ ggplot_smooth_category_draws <- function(draws, groups, layout) {
   result
 }
 
-ggplot_line_type <- function(value) {
-  if (is.numeric(value) && length(value) == 1L && value %in% 1:4) {
-    value <- unname(ggplot_line_types[[value]])
-  }
-  names(ggplot_line_types)[match(value, ggplot_line_types, nomatch = 0L)]
-}
-
 ggplot_shared_smooth_targets <- function(members, curve_count, panel_count, built, guide, key_name, base) {
   panels <- unique(vapply(members, `[[`, integer(1L), "panel"))
   if (length(panels) != panel_count || length(members) != curve_count) return(members)
@@ -1571,16 +1581,16 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
     linerange <- kind %in% c("GeomLinerange", "GeomPointrange") && ggplot_stock_geom(layer$geom, kind)
     interval <- linerange || kind %in% c("GeomErrorbar", "GeomErrorbarh")
     smooth <- kind == "GeomSmooth" && ggplot_stock_geom(layer$geom, kind)
-    reference <- kind %in% c("GeomHline", "GeomVline") &&
+    segments <- kind %in% c("GeomHline", "GeomVline", "GeomSegment") &&
       ggplot_stock_geom(layer$geom, kind) && ggplot_cartesian_axis_views(built$layout$coord)
-    if (!interval && !smooth && !reference && !kind %in% c("GeomLine", "GeomPath", "GeomStep")) next
+    if (!interval && !smooth && !segments && !kind %in% c("GeomLine", "GeomPath", "GeomStep")) next
     steps <- if (kind == "GeomStep") {
       if (!ggplot_stock_geom(layer$geom, kind)) next
       ggplot_step_parameters(layer)
     }
     mapping <- ggplot_styled_layer_mapping(layer)
     if (is.null(mapping)) next
-    if (reference && (ggplot_layer_has_legend_key(built, layer, mapping) ||
+    if (segments && (ggplot_layer_has_legend_key(built, layer, mapping) ||
                       length(intersect(mapping, c("colour", "alpha"))))) next
     scoped_smooth <- smooth && "colour" %in% mapping &&
       !length(intersect(mapping, c("linewidth", "size", "linetype")))
@@ -1599,7 +1609,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       ))
       next
     }
-    if (!interval && !scoped_smooth && !reference) {
+    if (!interval && !scoped_smooth && !segments) {
       guide_keys <- ggplot_line_guide_keys(built, layer, key_name, mapping)
       if (is.null(guide_keys)) next
     }
@@ -1627,11 +1637,14 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       final <- if (linerange) ggplot_linerange_segment(draw$grob) else if (smooth) {
         ggplot_smooth_stroke(draw$grob, draw$smooth_child)
       } else draw$grob
-      line <- final$tavotto_linerange_base %||% final$tavotto_cap_base %||% final$tavotto_curve_base %||% final
+      final_line <- ggplot_curve_marked_line(final)
+      line <- final_line$tavotto_linerange_base %||% final_line$tavotto_cap_base %||%
+        final_line$tavotto_curve_base %||% final_line
       suffix <- if (panels$single) "" else paste0(".panel.", draw$panel_id)
-      if (linerange || reference) {
-        flipped <- if (reference) kind == "GeomHline" else draw$rows$flipped_aes
-        if (is.null(ggplot_linerange_endpoints(line, flipped))) next
+      if (linerange) {
+        if (is.null(ggplot_linerange_endpoints(line, draw$rows$flipped_aes))) next
+      } else if (segments) {
+        if (!ggplot_plain_segments(line)) next
       } else {
         if (!inherits(line, "polyline") || !is.null(line$arrow) || !is.null(line$vp) ||
             length(line$x) < 2L || length(line$x) > 4096L || length(line$id.lengths) > 1L) next
@@ -1649,7 +1662,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       style <- ggplot_line_type(unique(line$gp$lty))
       if (length(style) != 1L) next
       gid <- paste0("layer.", index, suffix, if (interval) ".errorbar" else ".line")
-      facts <- list(kind, draw$rows, if (is.null(final$tavotto_curve_style)) line$gp else final$gp)
+      facts <- list(kind, draw$rows, if (is.null(final_line$tavotto_curve_style)) line$gp else final_line$gp)
       if (!is.null(draw$smooth_key)) {
         gid <- paste0(gid, ".group.", draw$smooth_key)
         facts <- c(facts, list(draw$smooth_value))
@@ -1667,17 +1680,21 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       caps <- if (interval && !linerange) ggplot_errorbar_caps(line, draw$rows$flipped_aes)
       interval_count <- if (linerange) length(line$x0) else ncol(caps$points)
       shown <- if (!is.null(interval_count)) ggplot_errorbar_visible(final, seq_len(interval_count))
+      marker_supported <- kind %in% c("GeomLine", "GeomPath") &&
+        ggplot_stock_geom(layer$geom, kind) && ggplot_cartesian_axis_views(built$layout$coord)
       target <- list(
         slot = draw$slot, child = draw$grob$name, index = index, context = context,
         interval = interval, smooth = smooth, smooth_child = draw$smooth_child,
         smooth_value = draw$smooth_value, smooth_label = draw$smooth_label, smooth_key = draw$smooth_key,
+        marker_supported = marker_supported, marker_editable = fixed_colour && marker_supported,
+        marker_style = final$tavotto_curve_markers,
         visibility_editable = !is.null(shown), visible = shown,
-        linerange = linerange, reference = reference, interval_count = interval_count,
+        linerange = linerange, segments = segments, interval_count = interval_count,
         stroke_categories = stroke_categories,
         stroke_alpha = grDevices::col2rgb(line$gp$col, alpha = TRUE)[4L, ],
         stroke_rgb = if (!is.null(groups)) ggplot_line_rgb(line$gp$col),
-        curve_style = final$tavotto_curve_style,
-        curve_shared_style = final$tavotto_curve_shared %||% final$tavotto_curve_style,
+        curve_style = final_line$tavotto_curve_style,
+        curve_shared_style = final_line$tavotto_curve_shared %||% final_line$tavotto_curve_style,
         facet = draw$facet, panel = draw$panel_id,
         caps = caps,
         cap_width = if (!is.null(final$tavotto_cap_style)) {
@@ -1700,7 +1717,7 @@ ggplot_line_targets <- function(built, panels, layer_grobs, maps) {
       } else {
         targets[[gid]] <- target
         if (panels$single && !interval && !scoped_smooth) {
-          if (!is.null(final$tavotto_curve_style)) targets[[gid]] <- NULL
+          if (!is.null(final_line$tavotto_curve_style)) targets[[gid]] <- NULL
           targets <- c(targets, ggplot_line_group_targets(
             built, layer, list(target), list(ggplot_line_group_paint(line)), gid, FALSE, groups, mapping
           ))
@@ -1763,13 +1780,14 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
   if (is.null(viewport)) return(NULL)
   tryCatch({
     grid::downViewport(viewport, strict = TRUE)
-    grob <- grid::grid.get(do.call(grid::gPath, as.list(c(path, target$child))), strict = TRUE)
+    layer <- grid::grid.get(do.call(grid::gPath, as.list(c(path, target$child))), strict = TRUE)
+    grob <- ggplot_layer_part(layer, target$nested)
     line <- if (isTRUE(target$linerange)) ggplot_linerange_segment(grob) else if (isTRUE(target$smooth)) {
       ggplot_smooth_stroke(grob, target$smooth_child)
-    } else grob
+    } else ggplot_curve_marked_line(grob)
     widths <- line$gp$lwd
     colours <- line$gp$col
-    path_data <- if (isTRUE(target$linerange) || isTRUE(target$reference)) ggplot_segment_paths(line) else line
+    path_data <- if (isTRUE(target$linerange) || isTRUE(target$segments)) ggplot_segment_paths(line) else line
     points <- seq_along(path_data$x)
     if (!is.null(group) && !isTRUE(target$smooth)) {
       slots <- ggplot_line_group_slots(line, group, target)
@@ -1795,12 +1813,17 @@ measure_ggplot_line <- function(table, target, group, drawn, frame_pt) {
     visible <- any(grDevices::col2rgb(colours, alpha = TRUE)[4L, ] > 0)
     child_order <- if (isTRUE(target$smooth)) {
       if (is.null(target$smooth_child)) .5 else target$smooth_child / (length(grob$children) + 1)
-    } else 0
+    } else ggplot_part_order(layer, target$nested)
     geometry <- list(kind = if (target$interval || length(paths) != 1L) "multi_path" else "polyline",
                      paths = paths, fill = FALSE, stroke = visible, stroke_pt = width,
                      paint_order = match(target$child, table$grobs[[target$slot]]$childrenOrder) + child_order)
     if (target$clip) geometry$clip <- ggplot_panel_clip(frame_pt)
     pad <- width / (2 * frame_pt)
+    if (length(grob$tavotto_curve_marker_sizes)) {
+      sizes <- grob$tavotto_curve_marker_sizes
+      if (!is.null(group)) sizes <- sizes[slots]
+      if (max(sizes) > 0) pad <- pmax(pad, (max(sizes) + 1) / (2 * frame_pt))
+    }
     bbox <- ggplot_paths_bbox(paths, pad)
     capsize <- if (!is.null(target$caps)) {
       span <- ggplot_cap_span(line, target$caps, (target$cap_rows %||% 1L)[[1L]])
@@ -1861,8 +1884,9 @@ ggplot_paths_bbox <- function(paths, pad = c(0, 0)) {
 ggplot_fixed_layer_source <- function(state, target, edit, aesthetics, geometry = NULL) {
   layer <- state$built$plot$layers[[target$index]]
   kind <- class(layer$geom)[[1L]]
-  kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomHline", "GeomVline", "GeomCol", "GeomBar",
-             "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomPointrange", "GeomRibbon", "GeomArea", "GeomSmooth")
+  kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomHline", "GeomVline", "GeomSegment", "GeomCol", "GeomBar",
+             "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomPointrange",
+             "GeomRibbon", "GeomArea", "GeomDensity", "GeomSmooth", "GeomBoxplot")
   if (!kind %in% kinds) return(NULL)
   stock <- getExportedValue("ggplot2", kind)
   if (!identical(as.list(layer$geom)$draw_panel, as.list(stock)$draw_panel)) return(NULL)
@@ -1881,6 +1905,7 @@ ggplot_layer_has_group_edits <- function(targets, index, edits) {
 
 ggplot_line_source_plan <- function(state, target, patch, edits) {
   if (!length(patch)) return(NULL)
+  if (length(target$box_member)) return(ggplot_box_source_plan(state, target, patch))
   if (isTRUE(target$smooth)) {
     ggplot_line_style(target, patch)
     geometry <- list(kind = "fixed_smooth", facet = target$facet, values = patch)
@@ -1904,7 +1929,9 @@ ggplot_line_source_plan <- function(state, target, patch, edits) {
   if (!is.null(style$lwd)) aesthetics$linewidth <- style$lwd / ggplot2::.pt
   if (!is.null(style$lty)) aesthetics$linetype <- style$lty
   if (!is.null(style$col)) aesthetics$colour <- style$col
-  ggplot_fixed_layer_source(state, target, patch, aesthetics)
+  markers <- patch[intersect(names(patch), ggplot_curve_marker_props)]
+  geometry <- if (length(markers)) list(kind = "curve_markers", facet = target$facet, values = markers)
+  ggplot_fixed_layer_source(state, target, patch, aesthetics, geometry)
 }
 
 ggplot_errorbar_source_plan <- function(state, target, patch) {
@@ -1930,41 +1957,16 @@ ggplot_errorbar_source_plan <- function(state, target, patch) {
   ggplot_fixed_layer_source(state, target, patch, aesthetics, geometry)
 }
 
-ggplot_line_style <- function(target, patch) {
-  change <- list()
-  max_width <- if (target$interval) 5 else 20
-  for (prop in names(patch)) {
-    value <- patch[[prop]]
-    if (prop == "linewidth" && is_positive_ggplot_number(value) && value >= 0.1 && value <= max_width) {
-      change$lwd <- value / ggplot_lwd_pt
-    } else if (!target$interval && prop == "linestyle" && is.character(value) && length(value) == 1L &&
-               value %in% names(ggplot_line_types)) {
-      change$lty <- unname(ggplot_line_types[[value]])
-    } else if (prop == "color" && !is.null(target$color) && is.character(value) &&
-               length(value) == 1L && !is.na(value) && grepl("^#[0-9A-Fa-f]{6}$", value)) {
-      change$col <- if (is.null(target$cap_rows)) scales::alpha(value, target$alpha / 255) else value
-    } else if ((target$interval || isTRUE(target$opacity_editable)) && !is.null(target$alpha) &&
-               prop == "alpha" && is.numeric(value) && length(value) == 1L &&
-               is.finite(value) && value >= 0 && value <= 1) {
-      next
-    } else if (isTRUE(target$visibility_editable) && prop == "visible" &&
-               is.logical(value) && length(value) == 1L && !is.na(value)) {
-      next
-    } else if (!is.null(target$caps) && is.numeric(value) && length(value) == 1L &&
-               is.finite(value) &&
-               (prop == "capsize" && value >= 0 && value <= 15 ||
-                prop == "cap_thickness" && value >= 0.1 && value <= 5)) {
-      next
-    } else {
-      stop("Invalid native R curve style.")
-    }
-  }
-  change
-}
-
 ggplot_edit_line_part <- function(table, target, group, patch, change) {
   panel <- table$grobs[[target$slot]]
-  line <- panel$children[[target$child]]
+  layer <- panel$children[[target$child]]
+  line <- ggplot_layer_part(layer, target$nested)
+  if (length(target$box_member)) {
+    line <- ggplot_box_line_paint(line, target, patch, change)
+    panel$children[[target$child]] <- ggplot_replace_layer_part(layer, target$nested, line)
+    table$grobs[[target$slot]] <- panel
+    return(table)
+  }
   if (isTRUE(target$linerange)) {
     panel$children[[target$child]] <- ggplot_edit_linerange_grob(line, patch)
     table$grobs[[target$slot]] <- panel
@@ -1975,6 +1977,10 @@ ggplot_edit_line_part <- function(table, target, group, patch, change) {
     table$grobs[[target$slot]] <- panel
     return(table)
   }
+  original_name <- line$name
+  marker_style <- line$tavotto_curve_markers %||% list()
+  marker_edits <- patch[intersect(names(patch), ggplot_curve_marker_props)]
+  line <- ggplot_curve_marked_line(line)
   authored <- line$tavotto_cap_style
   shown <- patch$visible %||% line$tavotto_errorbar_visible
   line <- line$tavotto_cap_base %||% line
@@ -1997,7 +2003,9 @@ ggplot_edit_line_part <- function(table, target, group, patch, change) {
     width <- patch$cap_thickness %||% authored$width
     line <- ggplot_edit_errorbar_caps(line, caps, length, width, shown)
   }
-  panel$children[[target$child]] <- line
+  if (is.null(group)) marker_style <- utils::modifyList(marker_style, marker_edits)
+  line <- ggplot_draw_curve_markers(line, marker_style, original_name)
+  panel$children[[target$child]] <- ggplot_replace_layer_part(layer, target$nested, line)
   table$grobs[[target$slot]] <- panel
   table
 }
@@ -2096,12 +2104,13 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
       colour_scales <- colour_scales[names(bounds)]
       for (gid in names(colour_scales)) colour_scales[[gid]]$bbox <- bounds[[gid]]
     }
-    line_targets <- ggplot_line_targets(built, panels, captured_layers$grobs, colour_capture$maps)
+    box_targets <- ggplot_box_targets(built, panels, captured_layers$grobs)
+    line_targets <- c(ggplot_line_targets(built, panels, captured_layers$grobs, colour_capture$maps), box_targets$lines)
     line_geometry <- measure_ggplot_lines(table, line_targets, frame_pt)
     line_targets <- line_targets[names(line_geometry)]
     axes_bbox <- measure_ggplot_axes(table, axes_targets, frame_pt)
     has_sized_title <- any(vapply(text_targets, function(text) !is.null(text$title_dimension), logical(1L)))
-    point_targets <- ggplot_point_targets(built, panels, captured_layers$grobs, colour_capture$maps)
+    point_targets <- c(ggplot_point_targets(built, panels, captured_layers$grobs, colour_capture$maps), box_targets$points)
     rebuild_guides <- has_sized_title || length(axes_targets) || length(tick_targets) || length(colour_scales) ||
       any(vapply(line_targets, function(line) length(line$guide_keys) > 0L, logical(1L))) ||
       any(vapply(point_targets, function(points) !is.null(points$group), logical(1L)))
@@ -2114,7 +2123,7 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
     bar_targets <- ggplot_bar_targets(built, panels, captured_layers$grobs, colour_capture$maps)
     bar_geometry <- measure_ggplot_bars(table, bar_targets, frame_pt)
     bar_targets <- bar_targets[names(bar_geometry)]
-    ribbon_targets <- ggplot_ribbon_targets(built, panels, captured_layers$grobs, colour_capture$maps)
+    ribbon_targets <- c(ggplot_ribbon_targets(built, panels, captured_layers$grobs, colour_capture$maps), box_targets$bodies)
     ribbon_geometry <- measure_ggplot_ribbons(table, ribbon_targets, frame_pt)
     ribbon_targets <- ribbon_targets[names(ribbon_geometry)]
     layer_priorities <- ggplot_layer_priorities(panels, captured_layers$grobs)
@@ -3200,7 +3209,13 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       if (!is.null(patch$visible)) visible$value_original <- target$visible
       editable <- c(editable, list(visible))
     }
-    label <- ggplot_layer_label("\u66f2\u7ebf", target)
+    if (isTRUE(target$marker_editable)) {
+      editable <- c(editable, ggplot_curve_marker_fields(
+        target, patch, effective, effective$color %||% target$marker_pigment %||% target$color,
+        target$marker_pigment %||% target$color
+      ))
+    }
+    label <- ggplot_layer_label(target$box_label %||% "\u66f2\u7ebf", target)
     if (length(target$parts)) label <- paste(label, "\u5168\u90e8\u5206\u9762", sep = " \u00b7 ")
     category <- target$smooth_label %||% target$group$label
     if (!is.null(category)) label <- paste(label, category, sep = " \u00b7 ")

@@ -37,8 +37,8 @@ ggplot_ribbon_targets <- function(built, panels, layer_grobs, maps) {
   for (index in seq_along(layer_grobs)) {
     layer <- built$plot$layers[[index]]
     kind <- class(layer$geom)[[1L]]
-    if (!kind %in% c("GeomRibbon", "GeomArea", "GeomSmooth")) next
-    if (kind == "GeomSmooth" && !ggplot_stock_geom(layer$geom, kind)) next
+    if (!kind %in% c("GeomRibbon", "GeomArea", "GeomDensity", "GeomSmooth")) next
+    if (kind %in% c("GeomDensity", "GeomSmooth") && !ggplot_stock_geom(layer$geom, kind)) next
     mapped <- ggplot_styled_layer_mapping(layer)
     if (is.null(mapped) || "alpha" %in% mapped) next
     groups <- NULL
@@ -49,6 +49,8 @@ ggplot_ribbon_targets <- function(built, panels, layer_grobs, maps) {
       if (kind == "GeomRibbon" && (stat != "StatIdentity" || position != "PositionIdentity")) next
       if (kind == "GeomArea" && (!stat %in% c("StatAlign", "StatIdentity") ||
                                 !position %in% c("PositionStack", "PositionIdentity"))) next
+      if (kind == "GeomDensity" && (stat != "StatDensity" ||
+                                   !position %in% c("PositionStack", "PositionIdentity"))) next
       methods <- c("draw_layer", "draw_panel", "draw_group", "handle_na")
       if (kind != "GeomSmooth" &&
           !identical(as.list(layer$geom)[methods], as.list(ggplot2::GeomRibbon)[methods])) next
@@ -94,6 +96,7 @@ ggplot_ribbon_targets <- function(built, panels, layer_grobs, maps) {
 
 ggplot_ribbon_values <- function(target, edit) {
   current <- Filter(Negate(is.null), target$values)
+  if (length(target$box_member)) return(ggplot_box_body_update(current, edit))
   for (prop in names(edit)) {
     value <- edit[[prop]]
     valid <- prop %in% names(current) && switch(prop,
@@ -113,7 +116,10 @@ ggplot_edit_ribbon <- function(table, target, edit) {
   panel <- table$grobs[[target$slot]]
   grob <- panel$children[[target$child]]
   if (!identical(grob$name, target$grob_name)) stop("The native R range fill changed.")
-  if (isTRUE(target$smooth) && is.null(target$group)) {
+  if (length(target$box_member)) {
+    body <- ggplot_layer_part(grob, target$nested)
+    grob <- ggplot_replace_layer_part(grob, target$nested, ggplot_box_body_style(body, edit))
+  } else if (isTRUE(target$smooth) && is.null(target$group)) {
     grob <- ggplot_record_ribbon_paint(grob, edit)
   } else {
     face <- current$facecolor %||% target$face$rgb
@@ -145,7 +151,8 @@ measure_ggplot_ribbons <- function(table, targets, frame_pt) {
     if (is.null(viewport)) next
     result[[gid]] <- tryCatch({
       grid::downViewport(viewport, strict = TRUE)
-      members <- if (is.null(target$group)) list(grob) else grob$children[target$group$indices]
+      members <- if (is.null(target$group)) list(ggplot_layer_part(grob, target$nested))
+        else grob$children[target$group$indices]
       leaves <- unlist(lapply(members, ggplot_ribbon_leaves), recursive = FALSE, use.names = FALSE)
       polygons <- Filter(function(g) inherits(g, "polygon"), leaves)
       paths <- unlist(lapply(polygons, function(g) {
@@ -155,12 +162,22 @@ measure_ggplot_ribbons <- function(table, targets, frame_pt) {
       bbox <- ggplot_paths_bbox(paths)
       if (!all(is.finite(bbox)) || any(bbox[3:4] <= 0)) stop("Empty native R range geometry.")
       alpha <- ggplot_uniform_pigment(polygons[[1L]]$gp$fill)$alpha
-      order <- match(grob$name, panel$childrenOrder)
+      order <- match(grob$name, panel$childrenOrder) + ggplot_part_order(grob, target$nested)
       if (isTRUE(target$smooth) && !is.null(target$group)) {
         order <- order + target$group$indices[[1L]] / (length(grob$children) + 1)
       }
       geometry <- list(kind = "multi_path", paths = paths, fill = alpha > 0, stroke = FALSE, paint_order = order)
       if (alpha > 0) geometry$fill_alpha <- alpha
+      if (length(target$box_member)) {
+        body <- polygons[[1L]]
+        edge <- ggplot_uniform_pigment(body$gp$col)
+        width <- body$gp$lwd * ggplot_lwd_pt
+        geometry$stroke <- edge$alpha > 0 && width > 0
+        if (geometry$stroke) {
+          geometry$stroke_pt <- width
+          bbox <- ggplot_paths_bbox(paths, width / (2 * frame_pt))
+        }
+      }
       if (target$clip) geometry$clip <- ggplot_panel_clip(frame_pt)
       list(bbox = as.list(bbox), geometry = geometry)
     }, error = function(error) NULL, finally = grid::upViewport(0))
@@ -170,6 +187,7 @@ measure_ggplot_ribbons <- function(table, targets, frame_pt) {
 
 ggplot_ribbon_source_plan <- function(state, target, edit) {
   if (!length(edit)) return(NULL)
+  if (length(target$box_member)) return(ggplot_box_source_plan(state, target, edit))
   ggplot_ribbon_values(target, edit)
   kind <- if (isTRUE(target$smooth)) "fixed_smooth" else "fixed_ribbon"
   geometry <- list(kind = kind, facet = target$facet, values = edit)
@@ -186,9 +204,10 @@ ggplot_ribbon_elements <- function(state, edits, measured) {
     geometry <- if (is.null(measured)) state$ribbon_geometry[[gid]] else measured[[gid]]
     if (is.null(geometry)) stop("The native R range fill could not be measured.")
     edit <- edits[[gid]]
-    label <- ggplot_layer_label("\u8303\u56f4\u586b\u5145", target)
+    label <- ggplot_layer_label(target$box_label %||% "\u8303\u56f4\u586b\u5145", target)
     if (!is.null(target$group)) label <- paste(label, target$group$label, sep = " \u00b7 ")
-    c(list(gid = gid, role = "fill", label = label, draggable = FALSE, editable = list(),
+    c(list(gid = gid, role = if (length(target$box_member)) "patch" else "fill",
+           label = label, draggable = FALSE, editable = list(),
            source_layer = ggplot_ribbon_source_plan(state, target, edit),
            ribbon = list(context = target$context, current = ggplot_ribbon_values(target, edit),
                          original = ggplot_ribbon_values(target, NULL), edited = as.list(names(edit)))),

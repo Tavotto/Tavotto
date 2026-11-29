@@ -206,6 +206,8 @@
     "native_session_conflict": "This project already has a Tavotto Run session in progress.",
     "native_session_disconnected": "Disconnected from the Tavotto Run session; your script keeps running on its own.",
     "native_edit_render_failed": "Tavotto could not render the edited R figure.",
+    "locked": "This element is locked in the layout. Unlock it in Tavotto to edit it.",
+    "svg_source_unavailable": "The saved figure's export snapshot is unavailable. Open the current figure and save the layout again.",
     "native_input_not_pending": "The script is not waiting for this input (it may have been answered in another window, or the script has ended).",
     "native_input_invalid": "This answer can't be handed to the script: {{reason}}",
     "native_process_not_owned": "You started this script from a terminal, so Tavotto won't stop it for you. Press Ctrl+C in that terminal.",

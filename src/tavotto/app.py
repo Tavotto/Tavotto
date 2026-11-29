@@ -11684,6 +11684,82 @@ def api_native_allow_mcp(session_id: str):
     return jsonify(ok=True, stem=stem, expires_in=engine_nativeedit.OFFER_SECONDS)
 
 
+def _native_layout_target(worker, grant) -> dict:
+    worker._existing_figure_context(grant.execution_id, grant.snapshot_epoch)
+    return {
+        "source_id": engine_figcapture.runtime_asset_id(grant.script, grant.stem),
+        "receipt_id": _execution_receipt(worker, grant.script).receipt_id,
+        "stem": grant.stem,
+    }
+
+
+def _commit_native_layout(worker, grant, body: dict, patches: list) -> dict:
+    """Publish the selected panel's overrides and export pair in one layout revision."""
+    from .engine import svgstore
+
+    la = engine_layoutannotate
+    name, canvas, panel, revision = (
+        body.get(key) for key in ("layout", "canvas", "panel", "revision")
+    )
+    if not all(isinstance(field, str) and field for field in (name, canvas, panel, revision)):
+        abort(400)
+    ctx = _svg_worker_ctx(worker)
+    if ctx is None:
+        raise engine_nativeedit.unavailable()
+    with bound_project(ctx):
+        root = ctx.path
+        opened = la.open_layout(root, name)
+        base = la.Layout(opened.project, opened.name, opened.path, revision, opened.doc)
+        remap = engine_inputremap.fingerprint(root)
+        storage = _svg_storage_root(root)
+
+        def mutate(target_canvas: dict) -> None:
+            obj = next((o for o in target_canvas.get("objects", []) if o.get("id") == panel), None)
+            if obj is None:
+                raise la.LayoutError("layout_changed")
+            with worker._figure_lock:
+                target = _native_layout_target(worker, grant)
+
+                def archived() -> dict | None:
+                    if not engine_nativeedit.matches_layout_panel(obj, target):
+                        return None
+                    return svgstore.load_document_snapshot(
+                        root,
+                        obj["figureSnapshot"],
+                        source_id=target["source_id"],
+                        patch_hash=engine_patchspec.patch_hash(obj.get("overrides") or []),
+                        remap_fingerprint=remap,
+                        storage_root=storage,
+                    )
+
+                before = archived()
+                if before is None or not _svg_snapshot_matches_current(
+                    root, target["source_id"], before, explicit=True
+                ):
+                    raise engine_pool.WorkerError(
+                        "The saved panel no longer belongs to the active R capture.",
+                        code="svg_source_unavailable",
+                    )
+                locked = set(obj.get("lockedGids") or [])
+                old = engine_patchspec.canonicalize(obj.get("overrides") or [])
+                if engine_patchspec.patch_hash([p for p in old if p["gid"] in locked]) != (
+                    engine_patchspec.patch_hash([p for p in patches if p["gid"] in locked])
+                ):
+                    raise engine_pool.WorkerError(
+                        "The panel contains a locked element in this edit.", code="locked"
+                    )
+                obj["overrides"] = patches
+                _freeze_document_svg_sources_best_effort({"schema": 2, "objects": [obj]})
+                if archived() is None:
+                    raise engine_pool.WorkerError(
+                        "Tavotto could not save the edited Figure's export snapshot.",
+                        code="svg_source_unavailable",
+                    )
+
+        saved, undo = la.write_canvas(root, name, base, canvas, mutate)
+    return {"revision": saved, "undo_token": undo}
+
+
 @app.post(engine_nativeedit.PATH)
 def api_native_edit():
     """Dispatch against the single captured object named by the local grant."""
@@ -11703,7 +11779,13 @@ def api_native_edit():
         abort(403)
     action = body.get("action")
     patches = body.get("patches")
-    if not isinstance(patches, list) or action not in ("render", "preview_png", "export"):
+    if not isinstance(patches, list) or action not in (
+        "render",
+        "preview_png",
+        "export",
+        "layout_target",
+        "commit_layout",
+    ):
         abort(400)
     patches, rejected = engine_patchspec.canonicalize_with_diagnostics(patches)
     if rejected:
@@ -11722,6 +11804,11 @@ def api_native_edit():
         )
         if worker is not session:
             raise engine_nativeedit.unavailable()
+        if action == "layout_target":
+            with worker._figure_lock:
+                return jsonify(_native_layout_target(worker, grant))
+        if action == "commit_layout":
+            return jsonify(_commit_native_layout(worker, grant, body, patches))
         expected = {
             "expected_execution_id": grant.execution_id,
             "expected_snapshot_epoch": grant.snapshot_epoch,
@@ -11746,6 +11833,8 @@ def api_native_edit():
         return jsonify(png=result["png"])
     except engine_runcodes.RunError as exc:
         return _native_error(exc)
+    except engine_layoutannotate.LayoutError as exc:
+        return jsonify(exc.as_dict()), 409
     except engine_pool.WorkerError as exc:
         return jsonify(_worker_error_payload(exc)), 409
     except (OSError, ValueError):

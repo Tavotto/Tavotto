@@ -1,54 +1,3 @@
-# Translate fixed point-series styles to the captured grid grob. A mapped
-# aesthetic belongs to the data scale, even if its current values coincide.
-ggplot_point_fields <- function(points, data, mapped) {
-  if (!inherits(points, "points") || !is.null(points$vp) || !nrow(data) ||
-      length(points$x) != nrow(data) || length(points$y) != nrow(data) ||
-      !all(grid::unitType(points$x) == "native") || !all(grid::unitType(points$y) == "native") ||
-      !all(is.finite(c(as.numeric(points$x), as.numeric(points$y))))) return(list())
-  ggplot_point_style_fields(points, points$tavotto_point_alpha %||% data$alpha, mapped, seq_len(nrow(data)))
-}
-
-ggplot_point_style_fields <- function(points, alpha, mapped, indices) {
-  select <- function(values) {
-    if (length(values) <= 1L) values else values[(indices - 1L) %% length(values) + 1L]
-  }
-  base_size <- unique(round(select(points$gp$fontsize) - select(points$gp$lwd), 9))
-  shape <- unique(select(points$pch))
-  marker <- ggplot_point_marker(shape)
-  channels <- ggplot_point_paint_channels(shape)
-  paint <- list()
-  for (prop in names(channels)) {
-    channel <- channels[[prop]]
-    aesthetic <- if (channel == "fill") "fill" else "colour"
-    if (!aesthetic %in% mapped) {
-      pigment <- ggplot_uniform_pigment(select(points$gp[[channel]]))
-      paint[[prop]] <- pigment$rgb
-    }
-  }
-  stroke <- unique(select(points$gp$lwd)) * ggplot_lwd_pt
-  if ("edgecolor" %in% names(channels) && !"stroke" %in% mapped &&
-      length(stroke) == 1L && is.finite(stroke) && stroke >= 0) paint$linewidth <- stroke
-  alpha <- unique(select(alpha))
-  used <- if (length(channels)) unname(channels) else c("col", "fill")
-  pigments <- lapply(used, function(channel) select(points$gp[[channel]]))
-  if (!all(vapply(pigments, function(values) {
-    is.null(values) || is.character(values) || (is.logical(values) && all(is.na(values)))
-  }, logical(1L)))) {
-    alpha <- NULL
-  } else if (length(alpha) == 1L && is.na(alpha)) {
-    # Inherit the opacity of the pigments actually drawn in this series.
-    pigments <- unique(unlist(pigments, use.names = FALSE))
-    pigments <- pigments[!is.na(pigments)]
-    if (length(pigments)) alpha <- unique(grDevices::col2rgb(pigments, alpha = TRUE)[4L, ]) / 255
-  }
-  c(Filter(Negate(is.null), list(
-    size = if (!"size" %in% mapped && is_positive_ggplot_number(base_size)) base_size^2,
-    marker = if (!"shape" %in% mapped) marker,
-    alpha = if (!"alpha" %in% mapped && is.numeric(alpha) && length(alpha) == 1L &&
-                is.finite(alpha) && alpha >= 0 && alpha <= 1) alpha
-  )), paint)
-}
-
 ggplot_point_group_guide <- function(built, layer, mapped, maps, index) {
   if (!identical(layer$show.legend, NA) ||
       !identical(as.list(layer$geom)$draw_key, ggplot2::draw_key_point)) return(NULL)
@@ -264,7 +213,7 @@ ggplot_point_targets <- function(built, panels, layer_grobs, maps) {
 }
 
 ggplot_point_grob <- function(panel, target) {
-  grob <- panel$children[[target$child]]
+  grob <- ggplot_layer_part(panel$children[[target$child]], target$nested)
   points <- if (isTRUE(target$center)) ggplot_pointrange_parts(grob)[[2L]] else grob
   if (!inherits(points, "points") || length(points$x) != target$count ||
       length(points$y) != target$count) stop("The native R point series changed.")
@@ -313,7 +262,8 @@ ggplot_edit_points <- function(table, target, edit) {
     if (length(rows)) stored[rows] <- edit$alpha else stored[] <- edit$alpha
     points$tavotto_point_alpha <- stored
   }
-  panel$children[[target$child]] <- points
+  layer <- panel$children[[target$child]]
+  panel$children[[target$child]] <- ggplot_replace_layer_part(layer, target$nested, points)
   table$grobs[[target$slot]] <- panel
   table
 }
@@ -397,7 +347,8 @@ measure_ggplot_points <- function(table, targets, frame_pt, retain_clipped = FAL
                              error = function(error) NULL)
         if (!is.null(geometry)) {
           order <- match(layer$name, panel$childrenOrder)
-          if (!is.na(order)) geometry$paint_order <- order + if (isTRUE(target$center)) .5 else 0
+          if (!is.na(order)) geometry$paint_order <- order +
+            if (isTRUE(target$center)) .5 else ggplot_part_order(layer, target$nested)
         }
         list(bbox = bbox, geometry = geometry)
       } else if ((retain_clipped || !is.null(target$group)) && all(is.finite(c(lower, upper)))) {
@@ -415,6 +366,7 @@ measure_ggplot_points <- function(table, targets, frame_pt, retain_clipped = FAL
 
 ggplot_point_source_plan <- function(state, target, edit) {
   if (!length(edit)) return(NULL)
+  if (length(target$box_member)) return(ggplot_box_source_plan(state, target, edit))
   if (isTRUE(target$center)) {
     if (identical(edit$marker, "original")) return(NULL)
     ggplot_point_values(target, edit)
@@ -472,7 +424,7 @@ ggplot_point_elements <- function(state, edits, measured) {
     group <- target$group
     inherited <- if (length(group$shared)) edits[[group$shared]][names(target$values)]
     effective <- utils::modifyList(Filter(Negate(is.null), inherited) %||% list(), edit %||% list())
-    label <- ggplot_layer_label("\u6563\u70b9", target)
+    label <- ggplot_layer_label(target$box_label %||% "\u6563\u70b9", target)
     owner <- group$owner
     alias <- list()
     if (length(owner) && !length(group$shared)) {

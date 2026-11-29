@@ -261,7 +261,12 @@ class GgplotTarget:
             ribbon = element.pop("ribbon", None)
             if ribbon is not None:
                 current = ribbon["current"]
-                fields = [fill_color_field(current["facecolor"])] if "facecolor" in current else []
+                if element["role"] == "patch":
+                    fields = bar_paint_fields(current)
+                else:
+                    fields = (
+                        [fill_color_field(current["facecolor"])] if "facecolor" in current else []
+                    )
                 if "alpha" in current:
                     fields.append(opacity_field(current["alpha"]))
                 for field in fields:

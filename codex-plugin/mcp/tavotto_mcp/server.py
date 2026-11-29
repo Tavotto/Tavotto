@@ -235,6 +235,7 @@ def _tools() -> list[dict]:
                 "这张图放在项目某份排版的子图里时，会话会绑定那个子图（回包 binding）：此后读到的是用户在桌面上的修改，"
                 "桌面改了会重渲染（回包 layout_sync）；在多个子图里就回 binding.state=ambiguous，问用户是哪一个，"
                 "再带 layout（排版名）+ panel（子图 id 或 tavotto_layout_scene 的短号 P1）重开。"
+                "R 图需在桌面会话卡上允许 MCP 编辑；绑定子图时须已保存这一次捕获的图。"
                 "若宿主支持 MCP elicitation 且没有传工作区根，第一次请传绝对路径；"
                 "Tavotto 会让宿主显示精确目录并请用户确认，本次连接内有效。"
             ),

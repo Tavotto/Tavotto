@@ -3101,3 +3101,430 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
     with sidecar_app(project, tmp_path / "cold") as app:
         asset = _run_ggplot(app, source.name, rscript)
         assert _render(app, asset, [])["svg"] == edited["svg"]
+
+
+@pytest.mark.parametrize("horizontal", [False, True], ids=["vertical", "horizontal"])
+def test_native_boxplot_components_use_shared_paint_and_keep_statistics(tmp_path, horizontal):
+    project = tmp_path / "Boxes"
+    project.mkdir()
+    source = project / "Boxes.R"
+    mapping = "value, group" if horizontal else "group, value"
+    notch = "TRUE" if horizontal else "FALSE"
+    source.write_text(
+        """
+d <- expand.grid(observation = 1:21, group = c("A", "B"), visit = c("Early", "Late"))
+d$value <- sin(d$observation) + as.integer(d$group) + 2 * as.integer(d$visit)
+d$value[d$observation == 21] <- d$value[d$observation == 21] + 4
+"""
+        + f"""
+plot <- ggplot2::ggplot(d, ggplot2::aes({mapping}, fill = group)) +
+  ggplot2::geom_boxplot(width = .65, staplewidth = .5, outlier.shape = 21,
+    notch = {notch}, notchwidth = .35,
+    outlier.fill = "#99653F", whisker.colour = "#58462C", staple.colour = "#A64632",
+    median.colour = "#173A72") +
+  ggplot2::facet_wrap(ggplot2::vars(visit)) +
+  ggplot2::scale_fill_manual(values = c(A = "#6078A3", B = "#6078A3"))
+writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "statistics.txt")
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    statistics = project / "statistics.txt"
+    before = statistics.read_bytes()
+    base = "layer.1.panel.2.box.2."
+    changes = {
+        "body": {"facecolor": "#B058A2", "edgecolor": "#774632", "linewidth": 1.8},
+        "median": {"color": "#498228", "linewidth": 2.0},
+        "whiskers": {"color": "#9A4E61"},
+        "staples": {"color": "#665A18"},
+        "outliers": {"facecolor": "#4B8794"},
+    }
+
+    def by_gid(scene):
+        return {e["gid"]: e for e in scene["manifest"]["elements"]}
+
+    def shapes(scene, colour):
+        doc = ElementTree.fromstring(scene["svg"])
+        return [node for node in doc.iter() if colour in node.get("style", "")]
+
+    with sidecar_app(project, tmp_path / "hot") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        initial = by_gid(original)
+        assert {base + part for part in changes} <= initial.keys()
+        patches = [
+            {
+                "gid": base + part,
+                "identity": initial[base + part]["identity"],
+                "prop": prop,
+                "value": value,
+            }
+            for part, edits in changes.items()
+            for prop, value in edits.items()
+        ]
+        edited = _render(app, asset, patches)
+        assert not edited["warnings"]
+        final = by_gid(edited)
+        expected_roles = {
+            "body": "patch",
+            "median": "line",
+            "whiskers": "line",
+            "staples": "line",
+            "outliers": "scatter",
+        }
+        for part, edits in changes.items():
+            gid = base + part
+            assert final[gid]["role"] == expected_roles[part]
+            assert (
+                edits.items()
+                <= {field["prop"]: field["value"] for field in final[gid]["editable"]}.items()
+            )
+            assert final[gid]["geometry"]["paths"] == initial[gid]["geometry"]["paths"]
+        assert len(shapes(edited, "#B058A2")) == 1
+        assert len(shapes(edited, "#498228")) == 1
+        assert len(shapes(edited, "#9A4E61")) == 2
+        assert len(shapes(edited, "#665A18")) == 2
+        assert len(shapes(edited, "#4B8794")) == 1
+        assert len(shapes(edited, "#6078A3")) == len(shapes(original, "#6078A3")) - 1
+        for gid, element in initial.items():
+            if ".box." in gid and not gid.startswith(base):
+                assert final[gid] == element
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, patches)["svg"] == edited["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/Boxes", asset, edited, patches)
+    subprocess.run([rscript, "--vanilla", source.name], check=True, cwd=project, timeout=45)
+    assert statistics.read_bytes() == before
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        assert _render(app, asset, [])["svg"] == edited["svg"]
+
+
+@pytest.mark.parametrize("faceted", [False, True], ids=["single", "facet"])
+def test_curve_markers_reuse_line_controls_and_source(tmp_path, faceted):
+    from matplotlib.markers import MarkerStyle
+
+    project = tmp_path / "Curve markers"
+    project.mkdir()
+    source = project / "Curves.R"
+    data = """\
+series <- data.frame(x = c(1, 2, 4, 8, 1, 2, 4, 8), y = c(1, 4, 3, 2, 2, 5, 2, 3),
+                     trial = rep(c("Baseline", "Repeat"), each = 4))
+plot <- ggplot2::ggplot(series, ggplot2::aes(x, y, group = trial)) +
+  ggplot2::geom_line(colour = "#234D68", linewidth = .6) +
+  ggplot2::geom_point(colour = "#387168", size = 2)
+"""
+    if faceted:
+        data += "plot <- plot + ggplot2::facet_wrap(ggplot2::vars(trial))\n"
+    source.write_text(data, encoding="utf-8")
+    rscript = _rscript_with_capture_packages()
+    gid = "layer.1.panel.1.line" if faceted else "layer.1.line"
+    untouched = "layer.1.panel.2.line" if faceted else None
+    values = {
+        "marker": "D",
+        "markersize": 9,
+        "markerfacecolor": "#D8A160",
+        "markeredgecolor": "#572D83",
+        "linewidth": 1.8,
+    }
+
+    def fields(scene, target):
+        return {field["prop"]: field["value"] for field in _element(scene, target)["editable"]}
+
+    def symbols(scene):
+        root = ElementTree.fromstring(scene["svg"])
+        return [
+            node
+            for node in root.iter("{http://www.w3.org/2000/svg}polygon")
+            if {"#D8A160", "#572D83"} <= set(re.findall(r"#[0-9A-Fa-f]{6}", node.get("style", "")))
+        ]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        target = _element(original, gid)
+        assert fields(original, gid)["marker"] == "None"
+        paths = target["geometry"]["paths"]
+        assert not symbols(original)
+        patches = [
+            {"gid": gid, "identity": target["identity"], "prop": prop, "value": value}
+            for prop, value in values.items()
+        ]
+        edited = _render(app, asset, patches)
+        assert not edited["warnings"]
+        assert values.items() <= fields(edited, gid).items()
+        assert _element(edited, gid)["geometry"]["paths"] == paths
+        marks = symbols(edited)
+        assert len(marks) == (4 if faceted else 8)
+        assert all(len(mark.get("points", "").split()) == 4 for mark in marks)
+        width_pt = edited["manifest"]["size_mm"][0] * 72 / 25.4
+        height_pt = edited["manifest"]["size_mm"][1] * 72 / 25.4
+        mpl = MarkerStyle(values["marker"])
+        mpl_vertices = mpl.get_path().transformed(mpl.get_transform()).get_extents()
+        marker_size = [
+            mpl_vertices.width * values["markersize"],
+            mpl_vertices.height * values["markersize"],
+        ]
+        centres = []
+        for mark in marks:
+            vertices = [
+                tuple(map(float, vertex.split(","))) for vertex in mark.get("points").split()
+            ]
+            assert [max(axis) - min(axis) for axis in zip(*vertices, strict=True)] == pytest.approx(
+                marker_size, abs=0.02
+            )
+            centres.append([sum(point[i] for point in vertices) / 4 for i in (0, 1)])
+        observed = sorted(centres)
+        expected = sorted(
+            [x * width_pt, y * height_pt] for path in paths for x, y in path["points"]
+        )
+        for actual, intended in zip(observed, expected, strict=True):
+            assert actual == pytest.approx(intended, abs=0.025)
+        assert "#387168" in edited["svg"]
+        if untouched:
+            assert _element(edited, untouched) == _element(original, untouched)
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, patches)["svg"] == edited["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/CurveMarkers", asset, edited, patches)
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == edited["svg"]
+        assert values.items() <= fields(reopened, gid).items()
+        assert _element(reopened, gid)["geometry"]["paths"] == paths
+
+
+def test_mapped_curve_markers_follow_category_facet_and_guide(tmp_path):
+    project = tmp_path / "Mapped markers"
+    project.mkdir()
+    source = project / "Curves.R"
+    source.write_text(
+        """\
+d <- expand.grid(x = 1:4, cohort = c("A", "B"), visit = c("Early", "Late"))
+d$y <- d$x ^ 1.1 + 1.7 * as.integer(d$cohort) + as.integer(d$visit)
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = cohort)) +
+  ggplot2::geom_line() + ggplot2::facet_wrap(ggplot2::vars(visit)) +
+  ggplot2::scale_colour_manual(values = c(A = "#283D65", B = "#283D65"))
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    shared = "layer.1.line.group.2"
+    local = "layer.1.panel.2.line.group.2"
+    other = "layer.1.line.group.1"
+    early = "layer.1.panel.1.line.group.2"
+    shared_values = {
+        "marker": "D",
+        "markersize": 7,
+        "markerfacecolor": "#D8A160",
+        "markeredgecolor": "#572D83",
+    }
+    local_values = {"markerfacecolor": "#4B8A6C", "markersize": 11}
+
+    def markers(view, fill):
+        root = ElementTree.fromstring(view["svg"])
+        return [
+            node
+            for node in root.iter("{http://www.w3.org/2000/svg}polygon")
+            if f"fill: {fill};" in node.get("style", "") and "#572D83" in node.get("style", "")
+        ]
+
+    def values(view, gid):
+        return {field["prop"]: field["value"] for field in _element(view, gid)["editable"]}
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        assert values(original, shared)["marker"] == "None"
+        patches = [
+            {
+                "gid": gid,
+                "identity": _element(original, gid)["identity"],
+                "prop": prop,
+                "value": value,
+            }
+            for gid, ed in ((shared, shared_values), (local, local_values))
+            for prop, value in ed.items()
+        ]
+        edited = _render(app, asset, patches)
+        assert shared_values.items() <= values(edited, shared).items()
+        assert (shared_values | local_values).items() <= values(edited, local).items()
+        assert len(markers(edited, "#4B8A6C")) == 4
+        assert len(markers(edited, "#D8A160")) == 5  # 4 vertices in Early and the guide key.
+        assert _element(edited, other) == _element(original, other)
+        for gid in (local, early):
+            assert (
+                _element(edited, gid)["geometry"]["paths"]
+                == _element(original, gid)["geometry"]["paths"]
+            )
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, patches)["svg"] == edited["svg"]
+        _write_native_figure_style(
+            app, source, "/api/layouts/MappedMarkers", asset, edited, patches
+        )
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == edited["svg"]
+        assert (shared_values | local_values).items() <= values(reopened, local).items()
+
+
+@pytest.mark.parametrize("faceted", [False, True], ids=["single", "facet"])
+def test_native_segments_share_stroke_controls_and_source(tmp_path, faceted):
+    project = tmp_path / "Segment strokes"
+    project.mkdir()
+    source = project / "Stroke.R"
+    script = """\
+dots <- data.frame(x = c(1, 2, 4, 2, 3, 5), y = c(1, 4, 3, 2, 5, 1),
+                   trial = rep(c("Baseline", "Repeat"), each = 3))
+plot <- ggplot2::ggplot(dots, ggplot2::aes(x, y)) +
+  ggplot2::geom_point() +
+  ggplot2::geom_segment(ggplot2::aes(xend = x + 0.3, yend = y + 0.5),
+                        colour = "#9A4244", linewidth = 0.5) +
+  ggplot2::geom_segment(ggplot2::aes(xend = x - 0.4, yend = y + 0.3),
+                        arrow = grid::arrow(length = grid::unit(2, "mm")),
+                        colour = "#387168", linewidth = 0.5)
+"""
+    if faceted:
+        script += "plot <- plot + ggplot2::facet_wrap(ggplot2::vars(trial))\n"
+    source.write_text(script, encoding="utf-8")
+    rscript = _rscript_with_capture_packages()
+    target = "layer.2.panel.1.line" if faceted else "layer.2.line"
+    sibling = "layer.2.panel.2.line" if faceted else None
+    values = {"linewidth": 2.1, "linestyle": "--", "color": "#572D83", "alpha": 0.6}
+
+    def fields(snapshot, gid):
+        element = _element(snapshot, gid)
+        assert element["role"] == "line"
+        return {field["prop"]: field["value"] for field in element["editable"]}
+
+    def segment_paths(snapshot, gid):
+        return _element(snapshot, gid)["geometry"]["paths"]
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        paths = segment_paths(original, target)
+        assert len(paths) == (3 if faceted else 6)
+        assert all(a != c and b != d for path in paths for (a, b), (c, d) in [path["points"]])
+        assert all(
+            not item["gid"].startswith("layer.3") for item in original["manifest"]["elements"]
+        )
+        patches = [
+            {
+                "gid": target,
+                "identity": _element(original, target)["identity"],
+                "prop": prop,
+                "value": value,
+            }
+            for prop, value in values.items()
+        ]
+        edited = _render(app, asset, patches)
+        assert not edited["warnings"]
+        assert values.items() <= fields(edited, target).items()
+        assert segment_paths(edited, target) == paths
+        assert "#572D83" in edited["svg"]
+        assert "#387168" in edited["svg"]
+        if sibling:
+            assert fields(edited, sibling) == fields(original, sibling)
+            assert segment_paths(edited, sibling) == segment_paths(original, sibling)
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, patches)["svg"] == edited["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/Segments", asset, edited, patches)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == edited["svg"]
+        assert segment_paths(reopened, target) == paths
+
+
+@pytest.mark.parametrize("mapped", [False, True], ids=["fixed", "same-fill-categories"])
+def test_density_fill_reuses_range_controls_and_preserves_estimate(tmp_path, mapped):
+    project = tmp_path / "Density"
+    project.mkdir()
+    script = project / "Density.R"
+    geom = 'ggplot2::geom_density(n = 64, colour = "#77488B", fill = "#184C77")'
+    if mapped:
+        geom = """\
+ggplot2::geom_density(ggplot2::aes(fill = batch), n = 64, colour = NA, alpha = .7) +
+  ggplot2::scale_fill_manual(values = c(A = "#184C77", B = "#184C77"))
+"""
+    script.write_text(
+        """
+d <- expand.grid(index = 1:21, batch = c("A", "B"), window = c("Early", "Late"))
+d$x <- cos(d$index * 0.48) + as.integer(d$batch) * 0.4 + as.integer(d$window)
+plot <- ggplot2::ggplot(d, ggplot2::aes(x)) +
+  ggplot2::facet_wrap(ggplot2::vars(window)) +
+"""
+        + geom
+        + '\nwriteLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "estimated.txt")\n',
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    subprocess.run([rscript, "--vanilla", script.name], check=True, cwd=project, timeout=45)
+    estimated = project / "estimated.txt"
+    original_estimate = estimated.read_bytes()
+    gid = "layer.1.panel.2.ribbon" + (".group.2" if mapped else "")
+    prop, value = ("alpha", 0.36) if mapped else ("facecolor", "#D65148")
+
+    def paint(view, tag, color):
+        return [
+            node.attrib
+            for node in ElementTree.fromstring(view["svg"]).iter()
+            if node.tag.endswith("}" + tag) and color in node.get("style", "")
+        ]
+
+    def field(element):
+        return next(field["value"] for field in element["editable"] if field["prop"] == prop)
+
+    with sidecar_app(project, tmp_path / "hot") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        original = _render(app, asset, [])
+        target = _element(original, gid)
+        assert target["role"] == "fill" and field(target) != value
+        paths = target["geometry"]["paths"]
+        assert all(path["closed"] and len(path["points"]) >= 64 for path in paths)
+        patch = [{"gid": gid, "identity": target["identity"], "prop": prop, "value": value}]
+        edited = _render(app, asset, patch)
+        assert field(_element(edited, gid)) == value
+        assert _element(edited, gid)["geometry"]["paths"] == paths
+        neighbors = [
+            e["gid"]
+            for e in original["manifest"]["elements"]
+            if e["role"] == "fill" and e["gid"] != gid
+        ]
+        assert neighbors
+        assert all(_element(edited, peer) == _element(original, peer) for peer in neighbors)
+        if mapped:
+            fills = paint(edited, "polygon", "#184C77")
+            assert sum("fill-opacity: 0.36" in fill["style"] for fill in fills) == 1
+        else:
+            assert len(paint(edited, "polygon", "#D65148")) == 1
+            outlines = paint(original, "polyline", "#77488B")
+            assert outlines and outlines == paint(edited, "polyline", "#77488B")
+
+        axes = _element(edited, "axes_2")
+        reverse = {
+            "gid": axes["gid"],
+            "identity": axes["identity"],
+            "prop": "invert_x",
+            "value": True,
+        }
+        reflected = _render(app, asset, [*patch, reverse])
+        assert not reflected["warnings"]
+        reflected_paths = _element(reflected, gid)["geometry"]["paths"]
+        for old, new in zip(paths, reflected_paths, strict=True):
+            old_x, old_y = zip(*old["points"], strict=True)
+            new_x, new_y = zip(*new["points"], strict=True)
+            assert new_y == pytest.approx(old_y, abs=0.0004)
+            # Reversal mirrors the same density vertices, including both ends of the filled baseline.
+            relative = [x - old_x[0] for x in old_x]
+            assert [new_x[0] - x for x in new_x] == pytest.approx(relative, abs=0.0004)
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        _write_native_figure_style(app, script, "/api/layouts/Density", asset, edited, patch)
+    subprocess.run([rscript, "--vanilla", script.name], check=True, cwd=project, timeout=45)
+    assert estimated.read_bytes() == original_estimate
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, script.name, rscript)
+        assert _render(app, asset, [])["svg"] == edited["svg"]

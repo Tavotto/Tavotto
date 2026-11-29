@@ -623,6 +623,8 @@ USER_VISIBLE_CODES = {
     "profile_store_unsupported_schema": set(),
     "bad_request": set(),
     "bad_patches": set(),
+    "locked": set(),
+    "svg_source_unavailable": set(),
     "bad_scope": {"value"},
     "bad_overwrite": {"value"},
     "bad_background": {"value"},

@@ -98,6 +98,8 @@ export interface HistoryEntry {
    * 此刻的图幅上，否则缩放比错了。没改面板尺寸的条目不带。
    */
   sizeBasis?: SizeBasis[]
+  /** This entry replaces the archived Figure together with its certified inputs. */
+  pairedFigureSnapshots?: true
 }
 
 /** 非激活画布的撤销栈存放处（切换画布时换入换出） */
@@ -154,7 +156,7 @@ export function registerOverrideStamper(fn: OverrideStamper): () => void {
  *   ——最常见的恢复——看起来和「原地改值」一模一样，推断不出来）。整次提交不抄，
  *   存的是什么就是什么，没带身份的也照旧不带（按位置，与引入身份之前一致）。
  */
-export type CommitOptions = { overrides?: 'edit' | 'restored'; undoAlso?: Recipe }
+export type CommitOptions = { overrides?: 'edit' | 'restored'; undoAlso?: Recipe; pairedFigureSnapshots?: true }
 
 /** `produceWithPatches` + 身份抄写：两段补丁按时序拼成一份（反向补丁倒序）。 */
 function produceStamped(
@@ -167,7 +169,7 @@ function produceStamped(
   const stamp = opts?.overrides === 'restored' ? null : overrideStamper
   const [stamped, more, moreInverse] = produceWithPatches(next, (d) => {
     stamp?.(d, base, next)
-    clearChangedDocumentSources(d, base)
+    clearChangedDocumentSources(d, base, opts?.pairedFigureSnapshots)
     // 路径实时圆角的记录：几何改过、对不上就删（集中在这一处，ADR 0185 M7 方案 B）
     pruneLiveCorners(d, base, next)
   })
@@ -843,7 +845,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const sizeBasis = sizeBasisOf(state.doc, next, patches)
     set({
       doc: next,
-      ...pushHistory(state, { label, patches, inverse, ...(sizeBasis.length ? { sizeBasis } : {}) }),
+      ...pushHistory(state, {
+        label, patches, inverse,
+        ...(sizeBasis.length ? { sizeBasis } : {}),
+        ...(opts?.pairedFigureSnapshots ? { pairedFigureSnapshots: true } : {}),
+      }),
     })
     noteCommit(label, state, next, patches, false)
   },
@@ -900,6 +906,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // 撤销按倒序退：后来的那条先退
       inverse: [...top].reverse().flatMap((e) => e.inverse),
       ...(top.some((e) => e.sizeBasis?.length) ? { sizeBasis: top.flatMap((e) => e.sizeBasis ?? []) } : {}),
+      ...(top.some((e) => e.pairedFigureSnapshots) ? { pairedFigureSnapshots: true } : {}),
     }
     set({ past: [...state.past.slice(0, -count), merged] })
     return true
@@ -1018,7 +1025,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     // 栈空时什么都不写：空撤销不该换掉 past / future 的引用去惊动订阅者
     // 打回来的 w/h 按条目之前的原生图幅量；图幅在历史之外变过的话换算到此刻的图幅
     const candidate = step.ok ? rebaseToCurrentNative(step.doc, step.entry?.sizeBasis, 'before') : step.doc
-    const [doc] = produceWithPatches(candidate, (d) => clearChangedDocumentSources(d, get().doc))
+    const [doc] = produceWithPatches(candidate, (d) =>
+      clearChangedDocumentSources(d, get().doc, step.ok && step.entry?.pairedFigureSnapshots))
     if (step.ok || step.entry) set({ doc, past: step.past, future: step.future })
     noteUndoRedo('undo.complete', step.ok, step.entry?.label ?? null, before, get())
     return step.ok && step.entry ? step.entry.label : null
@@ -1037,7 +1045,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const step = history.redoStep(state.doc, state.past, state.future)
     if (!step.ok && step.entry) console.error('重做补丁应用失败，该条历史已丢弃')
     const candidate = step.ok ? rebaseToCurrentNative(step.doc, step.entry?.sizeBasis, 'after') : step.doc
-    const [doc] = produceWithPatches(candidate, (d) => clearChangedDocumentSources(d, state.doc))
+    const [doc] = produceWithPatches(candidate, (d) =>
+      clearChangedDocumentSources(d, state.doc, step.ok && step.entry?.pairedFigureSnapshots))
     if (step.ok || step.entry) set({ doc, past: step.past, future: step.future })
     noteUndoRedo('redo.complete', step.ok, step.entry?.label ?? null, before, get())
     return step.ok && step.entry ? step.entry.label : null
@@ -2506,15 +2515,16 @@ const snapshotReceiptInvalidated = (ref: FigureSnapshot) => {
 }
 
 /** Clear archive references when an edit changes the input they certify. */
-function clearChangedDocumentSources(next: FigureDocument, before: FigureDocument): void {
+function clearChangedDocumentSources(next: FigureDocument, before: FigureDocument, paired = false): void {
   clearChangedChartSources(next, before)
   if (!next.objects.some((o) => o.type === 'panel' && o.figureSnapshot)) return
   const previous = new Map(before.objects.filter((o) => o.type === 'panel').map((o) => [o.id, o]))
   for (const panel of next.objects) {
     if (panel.type !== 'panel' || !panel.figureSnapshot) continue
     const old = previous.get(panel.id)
+    const pairedReplacement = paired && panel.figureSnapshot.snapshotId !== old?.figureSnapshot?.snapshotId
     if (!validFigureSnapshot(panel.figureSnapshot, panel.fileId) ||
-        (old && !sameFigureInputs(old, panel)) ||
+        (old && !sameFigureInputs(old, panel) && !pairedReplacement) ||
         snapshotReceiptInvalidated(panel.figureSnapshot)) {
       delete panel.figureSnapshot
     }

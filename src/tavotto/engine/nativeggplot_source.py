@@ -372,6 +372,10 @@ def _layer_aesthetic_value(key: str, value) -> bool:
     )
 
 
+_BOX_COMPONENTS = ("body", "median", "whiskers", "staples", "outliers")
+_BOX_GEOMETRIES = {f"box_{part}": part for part in _BOX_COMPONENTS}
+
+
 _GEOMETRY_IMPLEMENTATIONS = {
     "bars": (
         ("GeomBar", "GeomCol"),
@@ -398,8 +402,13 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_curve_style.R",
         "ggplot_apply_curve_styles",
     ),
+    "curve_markers": (
+        ("GeomLine", "GeomPath"),
+        "ggplot_curve_style.R",
+        "ggplot_apply_curve_marker_styles",
+    ),
     "ribbons": (
-        ("GeomRibbon", "GeomArea"),
+        ("GeomRibbon", "GeomArea", "GeomDensity"),
         "ggplot_ribbon_geometry.R",
         "ggplot_apply_ribbon_styles",
     ),
@@ -419,7 +428,7 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_apply_local_smooth_band",
     ),
     "fixed_ribbon": (
-        ("GeomRibbon", "GeomArea"),
+        ("GeomRibbon", "GeomArea", "GeomDensity"),
         "ggplot_ribbon_geometry.R",
         "ggplot_apply_fixed_ribbon_paint",
     ),
@@ -433,8 +442,13 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_point_style.R",
         "ggplot_apply_point_styles",
     ),
+    **{
+        kind: (("GeomBoxplot",), "ggplot_boxplot.R", "ggplot_apply_boxplot_styles")
+        for kind in _BOX_GEOMETRIES
+    },
 }
 _BAR_HATCH_PROPS = {"hatch", "hatchcolor", "hatch_linewidth"}
+_CURVE_MARKER_PROPS = {"marker", "markersize", "markerfacecolor", "markeredgecolor"}
 _GEOMETRY_PROPS = {"bar_width", "bar_thickness", "capsize", "cap_thickness"} | _BAR_HATCH_PROPS
 
 
@@ -462,6 +476,18 @@ def _curve_style_value(prop: str, value) -> bool:
     if type(value) not in (int, float) or not math.isfinite(value):
         return False
     return prop == "alpha" and 0 <= value <= 1 or prop == "linewidth" and 0.1 <= value <= 20
+
+
+def _curve_marker_value(prop: str, value) -> bool:
+    if prop == "marker":
+        return isinstance(value, str) and value in {"None", "o", "s", "D", "^", "v"}
+    if prop == "markersize":
+        return type(value) in (float, int) and math.isfinite(value) and 0 <= value <= 20
+    return (
+        prop in {"markerfacecolor", "markeredgecolor"}
+        and isinstance(value, str)
+        and (value == "none" or _RGB.fullmatch(value) is not None)
+    )
 
 
 def _point_style_value(prop: str, value) -> bool:
@@ -496,6 +522,12 @@ def _ribbon_style_value(prop: str, value) -> bool:
     )
 
 
+def _box_body_style_value(prop: str, value) -> bool:
+    if prop == "linewidth":
+        return type(value) in (int, float) and 0 <= value <= 5
+    return prop in {"facecolor", "edgecolor", "alpha"} and _point_style_value(prop, value)
+
+
 def _native_layer_geometry(source: dict) -> dict | None:
     recipe = source.get("geometry")
     if not isinstance(recipe, dict) or recipe.get("kind") not in _GEOMETRY_IMPLEMENTATIONS:
@@ -525,6 +557,28 @@ def _native_layer_geometry(source: dict) -> dict | None:
             or not _r_literal(category["value"])
         ):
             return None
+    if kind in _BOX_GEOMETRIES:
+        key = recipe.get("category", {}).get("value")
+        if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
+            return None
+        validator = _curve_style_value
+        if kind == "box_outliers":
+            validator = _point_style_value
+        elif kind == "box_body":
+            validator = _box_body_style_value
+        if all(
+            source["edited"].get(prop) == value and validator(prop, value)
+            for prop, value in values.items()
+        ):
+            return recipe
+        return None
+    if kind == "curve_markers":
+        if "category" not in recipe and all(
+            source["edited"].get(prop) == value and _curve_marker_value(prop, value)
+            for prop, value in values.items()
+        ):
+            return recipe
+        return None
     if kind == "pointrange_centers":
         if "category" not in recipe and all(
             source["edited"].get(prop) == value and _point_style_value(prop, value)
@@ -551,6 +605,9 @@ def _native_layer_geometry(source: dict) -> dict | None:
         return None
     if kind in {"curves", "points", "smooth_curves"}:
         validator = _point_style_value if kind == "points" else _curve_style_value
+        curve_markers = (
+            kind == "curves" and source["geom"] in _GEOMETRY_IMPLEMENTATIONS["curve_markers"][0]
+        )
         if kind == "smooth_curves" and (
             not values.keys() <= {"color", "linewidth", "linestyle"}
             or type(recipe.get("guide")) is not bool
@@ -561,7 +618,8 @@ def _native_layer_geometry(source: dict) -> dict | None:
             isinstance(recipe.get("category", {}).get("value"), str)
             and (kind != "points" or _point_recipe_aesthetics(recipe))
             and all(
-                source["edited"].get(prop) == value and validator(prop, value)
+                source["edited"].get(prop) == value
+                and (validator(prop, value) or (curve_markers and _curve_marker_value(prop, value)))
                 for prop, value in values.items()
             )
         ):
@@ -675,6 +733,7 @@ def _native_layer_writes(
             "GeomStep",
             "GeomHline",
             "GeomVline",
+            "GeomSegment",
             "GeomCol",
             "GeomBar",
             "GeomErrorbar",
@@ -683,7 +742,9 @@ def _native_layer_writes(
             "GeomPointrange",
             "GeomRibbon",
             "GeomArea",
+            "GeomDensity",
             "GeomSmooth",
+            "GeomBoxplot",
         )
         if (
             type(index) is int
@@ -749,8 +810,11 @@ def _native_layer_writes(
                 "scoped_paint": scoped_paint,
                 "geometry": geometry,
             }
+            draw_time = _GEOMETRY_PROPS
+            if plan["geom"] in _GEOMETRY_IMPLEMENTATIONS["curve_markers"][0]:
+                draw_time = draw_time | _CURVE_MARKER_PROPS
             written.update(
-                (gid, prop) for gid in paint_gids for prop in edits[gid].keys() - _GEOMETRY_PROPS
+                (gid, prop) for gid in paint_gids for prop in edits[gid].keys() - draw_time
             )
     return plans, written
 
@@ -788,7 +852,7 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
     guide_styles = []
     sources = set()
     observe = any(
-        kind != "bar_members" and "category" in recipe
+        kind != "bar_members" and kind not in _BOX_GEOMETRIES and "category" in recipe
         for plan in layers.values()
         for kind, recipes in plan["geometry"].items()
         for recipe in recipes
@@ -819,6 +883,19 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                     "(function(grob, rows, layout, panel, values) "
                     f"{adjust}(grob, rows, layout, panel, values, "
                     f"jsonlite::fromJSON({literal}, simplifyVector=FALSE)))"
+                )
+            if component := _BOX_GEOMETRIES.get(kind):
+                sources.update(
+                    {
+                        "ggplot_curve_style.R",
+                        "ggplot_interval_geometry.R",
+                        "ggplot_pigment.R",
+                        "ggplot_point_style.R",
+                    }
+                )
+                adjust = (
+                    "(function(grob, rows, layout, panel, values) "
+                    f"{adjust}(grob, rows, layout, panel, values, {_r_literal(component)}))"
                 )
             geometry = f", {native_recipes}, {adjust}"
             if kind in {
@@ -851,6 +928,8 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                     else "ggplot_install_scoped_series_styles"
                 )
                 geometry += f", install = {install}"
+            elif kind in _BOX_GEOMETRIES:
+                geometry += ", ggplot_boxplot_keys"
             elif kind == "bar_members":
                 geometry += ", ggplot_bar_member_keys"
             elif "category" in recipes[0]:

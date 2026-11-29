@@ -1292,12 +1292,7 @@ class Session:
         if _is_r_source(self.script):
             try:
                 if self.native is None:
-                    nativeedit = _optional_engine("nativeedit")
-                    if nativeedit is None:
-                        raise BridgeError(
-                            "Update Tavotto to connect to an R capture.", code=CAPABILITY_MISSING
-                        )
-                    self.native = nativeedit.Worker(self.project, self.script, self.stem)
+                    self.native = _capture_worker(self.project, self.script, self.stem)
                 if not self.native.alive():
                     raise _optional_engine("nativeedit").unavailable()
                 return self.native
@@ -1381,6 +1376,24 @@ def _execution_fields(session: "Session") -> dict:
         "fallback": {"from": "safe", "reason": FILE_OPERATION_BLOCKED},
         "execution_note": getattr(fallback, "NOTE", ""),
     }
+
+
+def _capture_worker(project: str, script: str, stem: str):
+    nativeedit = _optional_engine("nativeedit")
+    if nativeedit is None:
+        raise BridgeError("Update Tavotto to connect to an R capture.", code=CAPABILITY_MISSING)
+    try:
+        return nativeedit.Worker(project, script, stem)
+    except engine_pool.WorkerError as exc:
+        raise BridgeError(str(exc), code=exc.code) from exc
+
+
+def _capture_layout_target(worker) -> dict:
+    lookup = getattr(worker, "layout_target", None)
+    try:
+        return lookup() if lookup else {}
+    except engine_pool.WorkerError as exc:
+        raise BridgeError(str(exc), code=exc.code) from exc
 
 
 def _spawn_worker(session: "Session", *, one_shot: bool):
@@ -2569,7 +2582,15 @@ def open_figure(
     )
     # `bind=False`：批量打开与排版的「量子图」（`_layout_measure`）不绑——它们要的是这张图本身 / 调用方自己带的修改
     if not keep_binding and bind:
-        resolved = _resolve_binding(project, chosen, layout, panel)
+        capture_target = None
+        if from_r_capture:
+            capture = (
+                session.acquire()
+                if session is not None
+                else _capture_worker(project, info["script"], chosen)
+            )
+            capture_target = _capture_layout_target(capture)
+        resolved = _resolve_binding(project, chosen, layout, panel, capture_target=capture_target)
     bound = resolved if resolved is not None and resolved["state"] == "bound" else None
     seed = list(bound["overrides"]) if bound is not None else None
     superseded = False
@@ -3460,7 +3481,22 @@ def _mismatch(message: str, reason: str, **extra) -> BridgeError:
     return BridgeError(message, code=LAYOUT_BINDING_MISMATCH, reason=reason, **extra)
 
 
-def _resolve_binding(project: str, stem: str, layout: str | None, panel: str | None) -> dict | None:
+def _binding_panel_script(obj: dict, registry, capture_target: dict | None):
+    if capture_target is None:
+        return _panel_script(obj, registry)
+    if capture_target and _optional_engine("nativeedit").matches_layout_panel(obj, capture_target):
+        return {"stem": capture_target["stem"]}, None
+    return None, "other_capture"
+
+
+def _resolve_binding(
+    project: str,
+    stem: str,
+    layout: str | None,
+    panel: str | None,
+    *,
+    capture_target: dict | None = None,
+) -> dict | None:
     """这张图能绑到哪个子图。回 `{state, binding?, overrides?, locked?, ref?, candidates?, count?}`；
     引擎没有排版读取能力且没显式要求时回 None（回包里就没有 `binding`）。
 
@@ -3491,7 +3527,7 @@ def _resolve_binding(project: str, stem: str, layout: str | None, panel: str | N
                 obj.get("id") == panel or (ref == panel and canvas.get("id") == active)
             ):
                 continue
-            info, why = _panel_script(obj, registry)
+            info, why = _binding_panel_script(obj, registry, capture_target)
             if why is None and info["stem"] != stem:
                 why = "other_figure"
             if why is not None:
@@ -3639,20 +3675,23 @@ def _write_layout_back(session: Session, before: list) -> dict | None:
         raise la.LayoutError("layout_changed")  # 子图在这期间没了：当作排版变了，让宿主重读
 
     try:
-        lay = la.open_layout(session.project, binding["layout"])
-        base = la.Layout(lay.project, lay.name, lay.path, binding["revision"], lay.doc)
-        revision, token = la.write_canvas(
-            session.project, binding["layout"], base, binding.get("canvas_id") or None, mutate
-        )
-    except la.LayoutError as exc:
+        if _is_r_source(session.script):
+            revision, token = session.acquire().write_layout(binding, canonical)
+        else:
+            lay = la.open_layout(session.project, binding["layout"])
+            base = la.Layout(lay.project, lay.name, lay.path, binding["revision"], lay.doc)
+            revision, token = la.write_canvas(
+                session.project, binding["layout"], base, binding.get("canvas_id") or None, mutate
+            )
+    except (la.LayoutError, engine_pool.WorkerError) as exc:
         raise BridgeError(
             "排版在你上次读它之后变了（用户在桌面改过）；这次修改没有写进排版、会话也没改。"
             "重新读一次（任一工具调用都会先对齐桌面）再改。"
             if exc.code == "layout_changed"
-            else str(exc.code),
+            else str(exc),
             code=exc.code,
             layout=binding["layout"],
-            **exc.detail,
+            **(exc.detail if isinstance(exc, la.LayoutError) else exc.extra),
         ) from exc
     old = {(str(p["gid"]), str(p["prop"])): p for p in before}
     written: dict[str, str] = {}
@@ -3737,7 +3776,10 @@ def _sync_binding(session: Session) -> tuple[dict | None, dict | None]:
     if hit is None:
         return None, _unbind(session, "panel_gone")
     canvas, obj = hit
-    info, why = _panel_script(obj, _open_registry_quiet(session.project))
+    capture_target = (
+        _capture_layout_target(session.acquire()) if _is_r_source(session.script) else None
+    )
+    info, why = _binding_panel_script(obj, _open_registry_quiet(session.project), capture_target)
     if why is not None or info["stem"] != session.stem:
         return None, _unbind(session, why or "other_figure")
     new_binding, canonical, locked = _panel_state(lay, canvas, obj)

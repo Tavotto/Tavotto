@@ -160,3 +160,54 @@ ggplot_apply_pointrange_center_paint <- function(grob, rows, layout, panel, valu
   if (length(alpha) != 1L || !is.finite(alpha)) alpha <- NULL
   ggplot_pointrange_center_paint(grob, values, alpha)
 }
+
+# Translate fixed point-series styles to the captured grid grob. A mapped
+# aesthetic belongs to the data scale, even if its current values coincide.
+ggplot_point_fields <- function(points, data, mapped) {
+  if (!inherits(points, "points") || !is.null(points$vp) || !nrow(data) ||
+      length(points$x) != nrow(data) || length(points$y) != nrow(data) ||
+      !all(grid::unitType(points$x) == "native") || !all(grid::unitType(points$y) == "native") ||
+      !all(is.finite(c(as.numeric(points$x), as.numeric(points$y))))) return(list())
+  ggplot_point_style_fields(points, points$tavotto_point_alpha %||% data$alpha, mapped, seq_len(nrow(data)))
+}
+
+ggplot_point_style_fields <- function(points, alpha, mapped, indices) {
+  select <- function(values) {
+    if (length(values) <= 1L) values else values[(indices - 1L) %% length(values) + 1L]
+  }
+  base_size <- unique(round(select(points$gp$fontsize) - select(points$gp$lwd), 9))
+  shape <- unique(select(points$pch))
+  marker <- ggplot_point_marker(shape)
+  channels <- ggplot_point_paint_channels(shape)
+  paint <- list()
+  for (prop in names(channels)) {
+    channel <- channels[[prop]]
+    aesthetic <- if (channel == "fill") "fill" else "colour"
+    if (!aesthetic %in% mapped) {
+      pigment <- ggplot_uniform_pigment(select(points$gp[[channel]]))
+      paint[[prop]] <- pigment$rgb
+    }
+  }
+  stroke <- unique(select(points$gp$lwd)) * ggplot_lwd_pt
+  if ("edgecolor" %in% names(channels) && !"stroke" %in% mapped &&
+      length(stroke) == 1L && is.finite(stroke) && stroke >= 0) paint$linewidth <- stroke
+  alpha <- unique(select(alpha))
+  used <- if (length(channels)) unname(channels) else c("col", "fill")
+  pigments <- lapply(used, function(channel) select(points$gp[[channel]]))
+  if (!all(vapply(pigments, function(values) {
+    is.null(values) || is.character(values) || (is.logical(values) && all(is.na(values)))
+  }, logical(1L)))) {
+    alpha <- NULL
+  } else if (length(alpha) == 1L && is.na(alpha)) {
+    # Inherit the opacity of the pigments actually drawn in this series.
+    pigments <- unique(unlist(pigments, use.names = FALSE))
+    pigments <- pigments[!is.na(pigments)]
+    if (length(pigments)) alpha <- unique(grDevices::col2rgb(pigments, alpha = TRUE)[4L, ]) / 255
+  }
+  c(Filter(Negate(is.null), list(
+    size = if (!"size" %in% mapped && is_positive_ggplot_number(base_size)) base_size^2,
+    marker = if (!"shape" %in% mapped) marker,
+    alpha = if (!"alpha" %in% mapped && is.numeric(alpha) && length(alpha) == 1L &&
+                is.finite(alpha) && alpha >= 0 && alpha <= 1) alpha
+  )), paint)
+}
