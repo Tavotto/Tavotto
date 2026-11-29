@@ -2227,6 +2227,10 @@ def _declared_error_unit(name: str) -> str | None:
 
 def error_units_compatible(error: str, measure: str) -> bool:
     """只挡两列均有明确且不同的单位；缺一方时沿用旧判据。不将误差数值自动换算。"""
+    # 配对已去掉的中英同义统计括注，也不能挡住它前面明确写出的单位。
+    kind = next((kind for word, kind in _ERROR_CJK if word in error), None)
+    if kind is not None:
+        error = _without_redundant_error_suffix(error, kind)
     error_unit, measure_unit = _declared_error_unit(error), _declared_error_unit(measure)
     return error_unit is None or measure_unit is None or error_unit == measure_unit
 

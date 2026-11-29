@@ -203,20 +203,24 @@ def test_error_bars_with_units_in_the_headers_are_still_drawn(project, tmp_path)
 
 
 @pytest.mark.parametrize(
-    ("unit", "deltas", "draw"),
+    ("err", "deltas", "draw"),
     [
-        ("kPa", [0.2, 0.3, 0.12, 0.18], True),
-        ("Pa", [200, 300, 120, 180], False),
-        ("°C", [200, 300, 120, 180], False),
-        ("%", [0.2, 0.3, 0.12, 0.18], False),
-        ("SD", [0.2, 0.3, 0.12, 0.18], True),  # 统计缩写不是单位
+        ("标准差 (kPa)", [0.2, 0.3, 0.12, 0.18], True),
+        ("标准差 (Pa)", [200, 300, 120, 180], False),
+        ("标准差 (°C)", [200, 300, 120, 180], False),
+        ("标准差 (%)", [0.2, 0.3, 0.12, 0.18], False),
+        ("标准差 (SD)", [0.2, 0.3, 0.12, 0.18], True),  # 统计缩写不是单位
+        ("标准差 (Pa) (SD)", [200, 300, 120, 180], False),
+        ("压力标准差 (Pa) (SD)", [200, 300, 120, 180], False),
+        ("压力标准差【Pa】（sd）", [200, 300, 120, 180], False),
+        ("标准差 (kPa) (SD)", [0.2, 0.3, 0.12, 0.18], True),
     ],
 )
-def test_automatic_error_pairing_preserves_declared_units(tmp_path, unit, deltas, draw):
+def test_automatic_error_pairing_preserves_declared_units(tmp_path, err, deltas, draw):
     root = tmp_path / "proj"
     folder = root / "data"
     folder.mkdir(parents=True)
-    y, err = "压力均值 (kPa)", f"标准差 ({unit})"
+    y = "压力均值 (kPa)"
     path = folder / "pressure.csv"
     path.write_text(
         f"时间,{y},{err}\n"
@@ -293,18 +297,21 @@ else:
         ("标准差 (℃)", "温度均值 (°C)", True),
         ("压力标准差_kPa (SD)", "压力均值 (Pa)", False),
         ("标准差 (SD)", "压力均值 (kPa)", True),
+        ("标准差 (Pa) (SD)", "压力均值 (kPa)", False),
+        ("压力标准差（kPa）（sd）", "压力均值 (kPa)", True),
     ],
 )
 def test_error_unit_guard_is_case_sensitive_and_does_not_convert(error, measure, compatible):
     assert adf.error_units_compatible(error, measure) is compatible
 
 
-def test_unit_mismatch_cannot_use_single_measure_fallback(tmp_path):
+@pytest.mark.parametrize("err", ["标准差 (Pa)", "标准差 (Pa) (SD)"])
+def test_unit_mismatch_cannot_use_single_measure_fallback(tmp_path, err):
     path = tmp_path / "one.csv"
     path.write_text(
-        "时间,压力 (kPa),标准差 (Pa),n\n2026-01-01,100,200,6\n2026-01-02,101,300,6\n",
+        f"时间,压力 (kPa),{err},n\n2026-01-01,100,200,6\n2026-01-02,101,300,6\n",
         encoding="utf-8",
     )
     values = adf.inspect_data_source(path, v2=True)
-    assert not adf.error_match("标准差 (Pa)", ["压力 (kPa)"])[1]
+    assert not adf.error_match(err, ["压力 (kPa)"])[1]
     assert ar.paired_error(values, "压力 (kPa)", ("时间",)) is None
