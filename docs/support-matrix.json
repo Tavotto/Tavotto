@@ -77,6 +77,7 @@
         "generic sans-serif, serif and monospace fonts for supported plot and axis titles",
         "single-group plain-text axis tick labels RGB color per side on a single-panel plot",
         "number format for axis, continuous colorbar and binned colorbar labels that match the trained numeric values",
+        "fixed tick positions in data units on supported linear and base-10 logarithmic continuous colorbars, including verified R source writeback",
         "individual plain-text major tick labels, including on supported facet axes",
         "per-side font size of numeric axis tick groups on a supported single-panel plot",
         "shared palette and range of a supported linear or base-10 logarithmic colorbar and its mapped point, tile, rectangle or raster layers",

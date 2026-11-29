@@ -204,31 +204,6 @@ ggplot_numeric_key <- function(key, target, values = key$.value) {
   NULL
 }
 
-ggplot_colourbar_key_values <- function(params, scale) {
-  if (identical(class(scale)[[1L]], "ScaleBinned")) {
-    return(ggplot_binned_colourbar_key_values(params, scale))
-  }
-  # GuideColourbar stores tick positions in bar coordinates after training.
-  # Recover scale values from the same endpoints. The caller also checks the
-  # result against every actually drawn label before exposing the editor.
-  range <- params$decor$value
-  if (!is.numeric(range) || length(range) < 2L || !all(is.finite(range)) ||
-      !is.numeric(params$key$.value) || length(params$display) != 1L ||
-      !params$display %in% c("gradient", "raster", "rectangles")) {
-    return(NULL)
-  }
-  inset <- 0
-  if (params$display != "gradient") {
-    if (!is_positive_ggplot_number(params$nbin) || params$nbin <= 1) return(NULL)
-    inset <- 0.5 / params$nbin
-  }
-  endpoints <- range[c(1L, length(range))]
-  values <- endpoints[[1L]] + (params$key$.value - inset) / (1 - 2 * inset) * diff(endpoints)
-  if (!is.null(scale)) {
-    tryCatch(scale$get_transformation()$inverse(values), error = function(error) NULL)
-  }
-}
-
 ggplot_axis_spacing <- function(built, panel, params, values) {
   axis <- params$aesthetic
   if (!identical(class(built$layout$coord)[[1L]], "CoordCartesian") ||
@@ -345,9 +320,22 @@ ggplot_tick_targets <- function(built, targets, colourbar_titles, axes_targets, 
       key <- names(colourbar_titles)[[index]]
       params <- built$plot$guides$params[[key]]
       scale <- ggplot_colourbar_scale(built$plot$scales, params$aesthetic)
-      values <- ggplot_numeric_key(params$key, target, ggplot_colourbar_key_values(params, scale))
+      key_values <- ggplot_colourbar_key_values(params, scale)
+      values <- ggplot_numeric_key(params$key, target, key_values)
+      authored <- params$tavotto_colourbar_locator
+      if (is.null(values) && length(key_values) && all(is.finite(key_values)) &&
+          length(authored$format) == 1L && authored$format %in% ggplot_number_formats[-1L] &&
+          identical(as.list(ggplot_number_labels(authored$format, key_values)), target$tick_labels)) {
+        values <- key_values
+      }
       if (!is.null(values)) {
-        result[[gid]] <- list(kind = "colourbar", index = key, values = values)
+        guide <- built$plot$guides$guides[[key]]
+        locator <- ggplot_colourbar_locator_scale(guide, scale)
+        result[[gid]] <- list(kind = "colourbar", index = key, values = values,
+                              spacing = if (locator) list(fixed = TRUE),
+                              colour_scale = if (locator) scale,
+                              colour_scope = if (locator) ggplot_colourbar_source_scope(guide, params),
+                              authored = if (locator) authored)
       }
     }
   }
@@ -355,7 +343,7 @@ ggplot_tick_targets <- function(built, targets, colourbar_titles, axes_targets, 
   cells <- built$layout$layout
   for (gid in names(result)) {
     tick <- result[[gid]]
-    if (!is.null(tick$spacing)) {
+    if (tick$kind == "axis" && !is.null(tick$spacing)) {
       groups <- cells[[paste0("SCALE_", toupper(tick$axis))]]
       native_group <- groups[as.integer(cells$PANEL) == tick$panel]
       if (length(native_group) == 1L && !is.na(native_group) &&
@@ -414,22 +402,12 @@ ggplot_authored_locator_edits <- function(state, edits) {
     gid <- gids[[1L]]
     edits[[gid]] <- c(stored[setdiff(names(stored), supplied)], edits[[gid]])
   }
+  for (gid in names(state$tick_targets)) {
+    stored <- state$tick_targets[[gid]]$authored
+    if (length(stored)) edits[[gid]] <- utils::modifyList(stored, edits[[gid]] %||% list())
+  }
   edits
 }
-
-ggplot_format_guide <- function(params, format, values) {
-  if (!is.character(format) || length(format) != 1L || !format %in% ggplot_number_formats) {
-    stop("Invalid native R tick number format.")
-  }
-  if (format != "auto") {
-    labels <- ggplot_number_labels(format, values)
-    if (".type" %in% names(params$key)) {
-      params$key$.label[params$key$.type == "major"] <- labels
-    } else params$key$.label <- labels
-  }
-  params
-}
-
 
 ggplot_watch_layer <- function(layer, index, captured) {
   force(layer)
@@ -444,10 +422,6 @@ ggplot_watch_layer <- function(layer, index, captured) {
 ggplot_frozen_layer <- function(layer, grobs) {
   force(grobs)
   ggplot2::ggproto(NULL, layer, draw_geom = function(data, layout) grobs)
-}
-
-ggplot_major_tick_modes <- function(spacing) {
-  c("auto", if (!is.null(spacing$step)) "step", "fixed")
 }
 
 ggplot_edit_axis_guide <- function(panel, params, target, edit, coord, projected = FALSE) {
@@ -669,6 +643,7 @@ ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_st
     axis_guides <- panels[[1L]]$guides$guides
   }
   hidden_ticks <- character()
+  colour_ticks <- list()
   for (gid in names(edits)) {
     target <- state$tick_targets[[gid]]
     if (is.null(target$values)) stop("The requested native R tick formatting is unavailable.")
@@ -688,15 +663,29 @@ ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_st
         hidden_ticks <- c(hidden_ticks, gid)
       }
     } else {
-      if (!identical(names(edit), "format")) stop("The requested native R colourbar edit is unavailable.")
-      values <- remapped$ticks[[gid]]
-      if (is.null(values)) {
-        if (gid %in% remapped$guide_ticks && edit$format != "auto") {
-          stop("The native R range could not retain the requested tick number format.")
-        }
-        values <- target$values
+      if (length(setdiff(names(edit), ggplot_locator_props))) {
+        stop("The requested native R colourbar edit is unavailable.")
       }
-      guide_params[[index]] <- ggplot_format_guide(guide_params[[index]], edit$format, values)
+      params <- guide_params[[index]]
+      if (any(ggplot_major_tick_props %in% names(edit))) {
+        guide <- built$plot$guides$guides[[index]]
+        scale <- remapped$scales[[index]] %||% target$colour_scale
+        params <- ggplot_locate_colourbar(guide, params, scale, edit)
+        no_ticks <- isTRUE(params$tavotto_colourbar_no_ticks)
+        values <- if (no_ticks) numeric() else ggplot_colourbar_key_values(params, scale)
+        colour_ticks[[gid]] <- values
+        if (no_ticks) hidden_ticks <- c(hidden_ticks, gid)
+      } else {
+        values <- remapped$ticks[[gid]]
+        if (is.null(values)) {
+          if (gid %in% remapped$guide_ticks && edit$format != "auto") {
+            stop("The native R range could not retain the requested tick number format.")
+          }
+          values <- target$values
+        }
+        params <- ggplot_format_guide(params, edit$format, values)
+      }
+      guide_params[[index]] <- params
     }
   }
   single <- length(panels) == 1L
@@ -748,11 +737,12 @@ ggplot_guide_table <- function(state, edits, colour_edits, axis_styles, guide_st
     changes <- if (gid == ggplot_axes_gid) axis_changes else ggplot_facet_axis_changes(target, facet_changes)
     if (length(changes)) ggplot_axes_values(layout, target, changes)
   }) |> stats::setNames(names(state$axes_targets))
-  tick_values <- lapply(Filter(function(tick) !is.null(tick$spacing) && tick$axes_gid == ggplot_axes_gid,
+  tick_values <- lapply(Filter(function(tick) tick$kind == "axis" && !is.null(tick$spacing) &&
+                                tick$axes_gid == ggplot_axes_gid,
                               state$tick_targets), function(tick) {
     ggplot_axis_key_values(panels[[1L]], axis_params[[tick$index]])
   })
-  tick_values <- c(tick_values, facet_ticks$values)
+  tick_values <- c(tick_values, facet_ticks$values, colour_ticks)
   table <- ggplot2::ggplot_gtable(built)
   if (!single) {
     for (gid in setdiff(changed_labels, names(axis_styles))) {
@@ -2750,7 +2740,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
     if (isTRUE(target$data_label) && !is.null(measured$text[[gid]])) target <- measured$text[[gid]]
     edit <- edits[[gid]]
     tick <- state$tick_targets[[gid]]
-    authored <- state$authored_locators[[tick$locator_scope %||% ""]]
+    authored <- state$authored_locators[[tick$locator_scope %||% ""]] %||% tick$authored
     input <- requested[[gid]]
     if (!is.null(tick$scope)) {
       edit <- utils::modifyList(edit %||% list(), facet_ticks[[tick$scope]] %||% list())
@@ -2865,7 +2855,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
       editable <- c(editable, list(content))
     }
     element <- list(
-      gid = gid, role = target$role, label = current_label,
+      gid = gid, role = if (!is.null(tick$colour_scale)) "ticks" else target$role, label = current_label,
       bbox = as.list(bbox), draggable = FALSE, editable = editable
     )
     if (isTRUE(target$data_label)) {
@@ -2886,6 +2876,13 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
         style$major_step <- style$major_step %||% tick$spacing$step
       }
       element$source_tick_locator <- list(axis = tick$locator_axis, facet = tick$locator_facet, style = style)
+    }
+    if (!is.null(tick$colour_scope) && any(ggplot_major_tick_props %in% names(locator_input)) &&
+        length(measured$tick_values[[gid]])) {
+      element$source_colourbar_layout <- list(
+        scope = tick$colour_scope, edited = locator_input,
+        locator = edit[intersect(names(edit), ggplot_locator_props)]
+      )
     }
     minor_input <- input[intersect(names(input), ggplot_minor_tick_props)]
     if (!is.null(tick$locator_axis) && !is.null(tick$spacing$minor) && length(minor_input)) {

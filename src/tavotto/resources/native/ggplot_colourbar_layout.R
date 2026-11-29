@@ -223,6 +223,86 @@ ggplot_colourbar_source_scope <- function(guide, params) {
        kind = kind)
 }
 
+ggplot_train_colourbar <- function(guide, params, scale, aesthetics) {
+  trained <- guide$train(params = params, scale = scale, aesthetic = aesthetics[[1L]])
+  if (is.null(trained)) return(NULL)
+  for (channel in aesthetics[-1L]) {
+    next_params <- guide$train(params = params, scale = scale, aesthetic = channel)
+    if (is.null(next_params) || !identical(trained$hash, next_params$hash)) return(NULL)
+    merged <- guide$merge(trained, guide, next_params)
+    trained <- merged$params
+  }
+  trained
+}
+
+ggplot_colourbar_key_values <- function(params, scale) {
+  if (identical(class(scale)[[1L]], "ScaleBinned")) {
+    return(ggplot_binned_colourbar_key_values(params, scale))
+  }
+  # GuideColourbar stores tick positions in bar coordinates after training.
+  # Recover scale values from the same endpoints. The caller also checks the
+  # result against every actually drawn label before exposing the editor.
+  range <- params$decor$value
+  if (!is.numeric(range) || length(range) < 2L || !all(is.finite(range)) ||
+      !is.numeric(params$key$.value) || length(params$display) != 1L ||
+      !params$display %in% c("gradient", "raster", "rectangles")) {
+    return(NULL)
+  }
+  inset <- 0
+  if (params$display != "gradient") {
+    if (!is_positive_ggplot_number(params$nbin) || params$nbin <= 1) return(NULL)
+    inset <- 0.5 / params$nbin
+  }
+  endpoints <- range[c(1L, length(range))]
+  values <- endpoints[[1L]] + (params$key$.value - inset) / (1 - 2 * inset) * diff(endpoints)
+  if (!is.null(scale)) {
+    tryCatch(scale$get_transformation()$inverse(values), error = function(error) NULL)
+  }
+}
+
+ggplot_colourbar_locator_scale <- function(guide, scale) {
+  identical(ggplot_stock_colourbar_kind(guide), "GuideColourbar") &&
+    identical(class(scale)[[1L]], "ScaleContinuous") &&
+    scale$get_transformation()$name %in% c("identity", "log-10") &&
+    inherits(scale$labels, "waiver")
+}
+
+ggplot_locate_colourbar <- function(guide, params, scale, edit) {
+  mode <- ggplot_major_tick_mode(edit)
+  fixed <- if (!is.null(edit$major_values)) ggplot_fixed_tick_values(edit$major_values)
+  if (!is.character(mode) || length(mode) != 1L || !mode %in% ggplot_major_tick_modes(list()) ||
+      !is.null(edit$major_step) || !ggplot_colourbar_locator_scale(guide, scale)) {
+    stop("The requested native R colourbar tick positions are unavailable.")
+  }
+  fix_breaks <- mode == "fixed" && length(fixed) > 0L
+  if (fix_breaks || !is.null(params$tavotto_colourbar_locator)) {
+    located <- scale
+    if (fix_breaks) {
+      located <- ggplot_apply_tick_locator(scale, list(major_mode = mode, major_values = fixed))
+    }
+    trained <- ggplot_train_colourbar(guide, params, located, params$aesthetic)
+    if (!is.null(trained)) {
+      params <- trained
+    } else {
+      limits <- sort(located$get_limits())
+      breaks <- located$get_breaks(limits)
+      if (any(is.finite(breaks) & breaks >= limits[[1L]] & breaks <= limits[[2L]])) {
+        stop("The native R colourbar did not accept the requested tick positions.")
+      }
+      # A stock colourbar with an empty key suppresses the whole guide.
+      params$draw_label <- FALSE
+      params$theme <- (params$theme %||% ggplot2::theme()) +
+        ggplot2::theme(legend.ticks = ggplot2::element_blank())
+      params$tavotto_colourbar_no_ticks <- TRUE
+    }
+  }
+  if (!is.null(edit$format)) {
+    values <- ggplot_colourbar_key_values(params, scale)
+    params <- ggplot_format_guide(params, edit$format, values)
+  }
+  params
+}
+
 ggplot_colourbar_cells <- function(guide) {
   which(guide$layout$name == "bar" | startsWith(guide$layout$name, ggplot_colourbar_tip_prefix))
 }
@@ -305,6 +385,13 @@ ggplot_with_colourbar_layout <- function(plot, recipes) {
       }, logical(1L))]
       if (length(slots) != 1L) next
       slot <- slots[[1L]]
+      if (!is.null(recipe$locator)) {
+        scale <- ggplot_colourbar_scale(scales, params[[slot]]$aesthetic)
+        params[[slot]] <- ggplot_locate_colourbar(
+          built$guides[[slot]], params[[slot]], scale, recipe$locator
+        )
+        params[[slot]]$tavotto_colourbar_locator <- recipe$locator
+      }
       if (!is.null(recipe$orientation)) params[[slot]]$direction <- recipe$orientation
       if (!is.null(recipe$extend)) extensions[[slot]] <- recipe$extend
       if (!is.null(recipe$position)) positions[[slot]] <- recipe$position

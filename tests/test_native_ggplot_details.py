@@ -1814,6 +1814,121 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) + ggplot2::geom_line() +
         assert warm["png"].read_bytes() == cold["png"].read_bytes()
 
 
+@pytest.mark.parametrize(
+    ("transform", "direction", "reverse"),
+    [
+        ("identity", "vertical", "FALSE"),
+        ("log10", "horizontal", "TRUE"),
+    ],
+)
+def test_native_colourbar_fixed_ticks_match_the_guide_without_remapping(
+    tmp_path, transform, direction, reverse
+):
+    project = tmp_path / "Continuous guide"
+    project.mkdir()
+    source = project / "figure.R"
+    source.write_text(
+        f"""\
+d <- data.frame(x = 1:5, y = c(1, 4, 2, 3, 5), dose = c(1, 2, 4, 8, 16))
+make_plot <- function(breaks = ggplot2::waiver(), labels = ggplot2::waiver()) {{
+  ggplot2::ggplot(d, ggplot2::aes(x, y, colour = dose)) +
+    ggplot2::geom_point(size = 3) +
+    ggplot2::scale_colour_gradient(name = "Dose", transform = "{transform}",
+      low = "#244C62", high = "#B74650", breaks = breaks, labels = labels,
+      guide = ggplot2::guide_colourbar(direction = "{direction}", reverse = {reverse}))
+}}
+plot <- make_plot()
+""",
+        encoding="utf-8",
+    )
+    reference = tmp_path / "reference.R"
+    reference.write_text(
+        f"""\
+sys.source("figure.R", envir = .GlobalEnv)
+svglite::svglite("reference.svg", {R_FRAME_PT[0]}/72, {R_FRAME_PT[1]}/72)
+print(make_plot(c(2.54, 6.54, 12.54), function(x) sprintf("%.1f", x)))
+grDevices::dev.off()
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    subprocess.run([rscript, "--vanilla", str(reference)], cwd=project, check=True, timeout=45)
+    expected = ElementTree.parse(project / "reference.svg").getroot()
+    ns = "{http://www.w3.org/2000/svg}"
+    labels = {"2.5", "6.5", "12.5"}
+
+    def positions(root):
+        return {
+            text.text: tuple(float(text.get(axis)) for axis in ("x", "y"))
+            for text in root.iter(ns + "text")
+            if text.text in labels
+        }
+
+    def point_paints(svg):
+        return [point.get("style") for point in ElementTree.fromstring(svg).iter(ns + "circle")]
+
+    with sidecar_app(project, tmp_path / "hot") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        (target,) = [
+            element
+            for element in original["manifest"]["elements"]
+            if element["gid"].endswith(".colourbar.ticks")
+        ]
+        fields = {field["prop"]: field for field in target["editable"]}
+        assert target["role"] == "ticks"
+        assert fields["major_mode"]["options"] == ["auto", "fixed"]
+        assert fields["major_mode"]["value"] == "auto"
+        edits = [
+            {"gid": target["gid"], "identity": target["identity"], "prop": prop, "value": value}
+            for prop, value in {
+                "major_mode": "fixed",
+                "major_values": [2.54, 6.54, 12.54],
+                "format": "%.1f",
+            }.items()
+        ]
+        rendered = _render(app, asset, edits)
+        assert not rendered["warnings"]
+        measured = positions(ElementTree.fromstring(rendered["svg"]))
+        stock = positions(expected)
+        assert set(measured) == set(stock) == labels
+        for label in sorted(labels):
+            assert measured[label] == pytest.approx(stock[label], abs=0.02)
+        assert len(point_paints(original["svg"])) == 5
+        assert point_paints(rendered["svg"]) == point_paints(original["svg"])
+        outside = [
+            {**edit, "value": [25, 28]} if edit["prop"] == "major_values" else edit
+            for edit in edits
+        ]
+        empty = _render(app, asset, outside)
+        assert not empty["warnings"]
+        assert _element(empty, target["gid"].removesuffix(".ticks"))["role"] == "colorbar"
+        assert point_paints(empty["svg"]) == point_paints(original["svg"])
+        bar = _element(original, target["gid"].removesuffix(".ticks"))
+        bounds = [{"gid": bar["gid"], "identity": bar["identity"], "prop": "vmax", "value": 10}]
+        narrowed = _render(app, asset, bounds)
+        together = _render(app, asset, [*bounds, *edits])
+        assert set(positions(ElementTree.fromstring(together["svg"]))) == {"2.5", "6.5"}
+        assert point_paints(together["svg"]) == point_paints(narrowed["svg"])
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, edits)["svg"] == rendered["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/GuideTicks", asset, rendered, edits)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == rendered["svg"]
+        tick = _element(reopened, target["gid"])
+        fields = {field["prop"]: field["value"] for field in tick["editable"]}
+        assert fields["major_values"] == [2.54, 6.54, 12.54]
+        assert fields["major_mode"] == "fixed" and fields["format"] == "%.1f"
+        reset = [
+            {"gid": tick["gid"], "identity": tick["identity"], "prop": prop, "value": "auto"}
+            for prop in ("major_mode", "format")
+        ]
+        assert _render(app, asset, reset)["svg"] == original["svg"]
+
+
 @pytest.mark.parametrize("temporal", ["date", "datetime"])
 def test_native_calendar_axis_range_and_reversal_keep_native_labels(tmp_path, temporal):
     project = tmp_path / "Calendar axis"

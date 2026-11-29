@@ -1221,7 +1221,9 @@ def _native_colourbar_layout_writes(
     hot: dict | None, patches: list[dict]
 ) -> tuple[list[str], set[tuple[str, str]]]:
     valid = {"orientation": COLORBAR_ORIENTATIONS, "extend": COLORBAR_EXTENSIONS}
-    properties = (*valid, "position")
+    placement_props = {*valid, "position"}
+    locator_props = {"format", "major_mode", "major_values"}
+    properties = placement_props | locator_props
     edits = defaultdict(dict)
     for patch in patches:
         if patch["prop"] in properties:
@@ -1231,13 +1233,29 @@ def _native_colourbar_layout_writes(
     for element in (hot or {}).get("elements", ()):
         gid = element["gid"]
         plan = element.get("source_colourbar_layout")
-        if element["role"] != "colorbar" or not plan or edits[gid] != plan["edited"]:
+        if not plan or edits[gid] != plan["edited"]:
             continue
         scope = plan["scope"]
         aesthetics, position, title = (scope[key] for key in ("aesthetics", "position", "title"))
         kind = scope.get("kind")
         if kind not in ("GuideColourbar", "GuideColoursteps"):
             continue
+        locator = plan.get("locator")
+        if locator is None:
+            if element["role"] != "colorbar" or not edits[gid].keys() <= placement_props:
+                continue
+            locator_code = None
+        else:
+            if (
+                element["role"] != "ticks"
+                or kind != "GuideColourbar"
+                or not edits[gid].keys() <= locator_props
+                or not locator.keys() <= locator_props
+            ):
+                continue
+            locator_code = _r_tick_locator_style(locator)
+            if locator_code is None:
+                continue
         if not aesthetics or any(aesthetic not in ("colour", "fill") for aesthetic in aesthetics):
             continue
         if position not in (None, "top", "bottom", "left", "right", "inside"):
@@ -1266,6 +1284,8 @@ def _native_colourbar_layout_writes(
         if placement is not None:
             rect = ", ".join(_r_literal(value) for value in placement)
             fields.append(f"position = c({rect})")
+        if locator_code is not None:
+            fields.append(f"locator = {locator_code}")
         if fields:
             recipes.append(f"list(scope = {target}, {', '.join(fields)})")
         written.update((gid, prop) for prop in edits[gid])
@@ -1450,7 +1470,7 @@ def _r_colourbar_layout_block(name: str, recipes: list[str]) -> str:
     return "\n".join(
         [
             f"base::assign({name}, (function(plot) {{",
-            *_r_helpers("ggplot_objects.R", "ggplot_colourbar_layout.R"),
+            *_r_helpers("ggplot_objects.R", "ggplot_tick_locators.R", "ggplot_colourbar_layout.R"),
             "  ggplot_with_colourbar_layout(plot, list(",
             ",\n".join(f"    {recipe}" for recipe in recipes),
             "  ))",

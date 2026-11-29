@@ -4,6 +4,19 @@ ggplot_number_labels <- function(format, values) {
   sprintf(if (format == "sci") "%.2e" else format, values)
 }
 
+ggplot_format_guide <- function(params, format, values) {
+  if (!is.character(format) || length(format) != 1L || !format %in% ggplot_number_formats) {
+    stop("Invalid native R tick number format.")
+  }
+  if (format != "auto") {
+    labels <- ggplot_number_labels(format, values)
+    if (".type" %in% names(params$key)) {
+      params$key$.label[params$key$.type == "major"] <- labels
+    } else params$key$.label <- labels
+  }
+  params
+}
+
 ggplot_transformed_locator_step <- function(view, intervals) {
   limits <- view$scale$get_transformation()$inverse(view$continuous_range)
   if (all(is.finite(limits))) diff(range(limits)) / intervals
@@ -29,6 +42,10 @@ ggplot_major_tick_mode <- function(edit) {
   if (!is.null(edit$major_values)) return("fixed")
   if (!is.null(edit$major_step)) return("step")
   "auto"
+}
+
+ggplot_major_tick_modes <- function(spacing) {
+  c("auto", if (!is.null(spacing$step)) "step", "fixed")
 }
 
 ggplot_fixed_tick_values <- function(value) {

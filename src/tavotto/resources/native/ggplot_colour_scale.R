@@ -49,18 +49,6 @@ ggplot_colour_members <- function(built, maps, channels) {
   members
 }
 
-ggplot_train_colourbar <- function(guide, params, scale, aesthetics) {
-  trained <- guide$train(params = params, scale = scale, aesthetic = aesthetics[[1L]])
-  if (is.null(trained)) return(NULL)
-  for (channel in aesthetics[-1L]) {
-    next_params <- guide$train(params = params, scale = scale, aesthetic = channel)
-    if (is.null(next_params) || !identical(trained$hash, next_params$hash)) return(NULL)
-    merged <- guide$merge(trained, guide, next_params)
-    trained <- merged$params
-  }
-  trained
-}
-
 ggplot_colour_scale_mappings <- function(built, table, text_targets, titles, maps) {
   if (!identical(class(built$layout$coord)[[1L]], "CoordCartesian")) return(list())
   targets <- list()
@@ -367,6 +355,7 @@ ggplot_remap_colour_scales <- function(state, edits, guide_params) {
   data <- built$data
   changed <- integer()
   ticks <- list()
+  scales <- list()
   stops <- list()
   directions <- list()
   extensions <- list()
@@ -401,6 +390,7 @@ ggplot_remap_colour_scales <- function(state, edits, guide_params) {
       params <- ggplot_train_colourbar(guide, guide_params[[key]], scale, descriptor$aesthetic)
       if (is.null(params)) stop("The native R colour bar could not be drawn for this range.")
       guide_params[[key]] <- params
+      scales[[key]] <- scale
       if (!is.null(descriptor$ticks)) {
         tick_gid <- descriptor$ticks
         guide_ticks <- c(guide_ticks, tick_gid)
@@ -422,7 +412,7 @@ ggplot_remap_colour_scales <- function(state, edits, guide_params) {
   }
   for (key in names(directions)) guide_params[[key]]$direction <- directions[[key]]
   for (key in names(appearances)) guide_params[[key]] <- ggplot_style_colourbar(guide_params[[key]], appearances[[key]])
-  list(data = data, changed = unique(changed), guides = guide_params, ticks = ticks,
+  list(data = data, changed = unique(changed), guides = guide_params, ticks = ticks, scales = scales,
        guide_ticks = guide_ticks, stops = stops, extensions = extensions, outlines = outlines,
        title_changes = names_changed, hidden = hidden)
 }
