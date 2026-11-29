@@ -82,44 +82,6 @@ ggplot_boxplot_layout <- function(grob, rows, layout, panel) {
   })
 }
 
-ggplot_box_body_values <- function(body) {
-  if (!is.null(body$tavotto_box_paint)) return(body$tavotto_box_paint)
-  fill <- ggplot_uniform_pigment(body$gp$fill)
-  edge <- ggplot_uniform_pigment(body$gp$col)
-  width <- unique(body$gp$lwd) * ggplot_lwd_pt
-  if (is.null(fill) || is.null(edge) || length(width) != 1L || !is.finite(width)) return(NULL)
-  list(facecolor = fill$rgb, edgecolor = edge$rgb, linewidth = width,
-       alpha = if (fill$alpha == edge$alpha) fill$alpha)
-}
-
-ggplot_box_body_update <- function(original, edits) {
-  for (prop in names(edits)) {
-    value <- edits[[prop]]
-    valid <- prop %in% names(Filter(Negate(is.null), original)) && switch(prop,
-      facecolor = , edgecolor = is.character(value) && length(value) == 1L &&
-        !is.na(value) && (value == "none" || grepl("^#[0-9A-Fa-f]{6}$", value)),
-      linewidth = is.numeric(value) && length(value) == 1L && is.finite(value) && value >= 0 && value <= 5,
-      alpha = is.numeric(value) && length(value) == 1L && is.finite(value) && value >= 0 && value <= 1,
-      FALSE)
-    if (!valid) stop("Invalid native R box style.")
-  }
-  utils::modifyList(original, edits %||% list())
-}
-
-ggplot_box_body_style <- function(body, edits) {
-  current <- ggplot_box_body_update(ggplot_box_body_values(body), edits)
-  for (pair in list(c("facecolor", "fill"), c("edgecolor", "col"))) {
-    if (!is.null(edits[[pair[[1L]]]]) || !is.null(edits$alpha)) {
-      channel <- pair[[2L]]
-      body$gp[[channel]] <- ggplot_edit_pigment(current[[pair[[1L]]]],
-        ggplot_uniform_pigment(body$gp[[channel]]), edits$alpha, current$alpha)
-    }
-  }
-  if (!is.null(edits$linewidth)) body$gp$lwd <- current$linewidth / ggplot_lwd_pt
-  body$tavotto_box_paint <- current
-  body
-}
-
 ggplot_box_line_target <- function(target, stroke) {
   paint <- ggplot_uniform_pigment(stroke$gp$col)
   authored <- stroke$tavotto_box_stroke
@@ -163,7 +125,7 @@ ggplot_apply_boxplot_styles <- function(grob, rows, layout, panel, values, compo
     }
     part <- ggplot_layer_part(grob, path)
     part <- switch(component,
-      body = ggplot_box_body_style(part, edit),
+      body = ggplot_polygon_paint_style(part, edit),
       outliers = {
         alpha <- ggplot_box_point_values(part)$alpha
         points <- ggplot_style_point_grob(part, length(part$x), NULL, edit, edit, alpha)
@@ -206,9 +168,10 @@ ggplot_box_targets <- function(built, panels, grobs) {
           target <- list(index = index, slot = draw$slot, child = draw$child, nested = path,
             grob_name = draw$grob$name, facet = draw$facet, panel = draw$panel_id, clip = TRUE,
             context = rlang::hash(list(draw$facet, key, component)),
-            box_member = key, box_component = component, box_label = paste(labels[[component]], i))
+            box_member = key, box_component = component,
+            shape_label = paste(labels[[component]], i), polygon_paint = component == "body")
           if (component == "body") {
-            values <- Filter(Negate(is.null), ggplot_box_body_values(part))
+            values <- Filter(Negate(is.null), ggplot_polygon_paint_values(part))
             if (length(values)) targets$bodies[[gid]] <- c(target, list(values = values))
           } else if (component == "outliers") {
             count <- length(part$x)

@@ -424,7 +424,7 @@ ggplot_point_elements <- function(state, edits, measured) {
     group <- target$group
     inherited <- if (length(group$shared)) edits[[group$shared]][names(target$values)]
     effective <- utils::modifyList(Filter(Negate(is.null), inherited) %||% list(), edit %||% list())
-    label <- ggplot_layer_label(target$box_label %||% "\u6563\u70b9", target)
+    label <- ggplot_layer_label(target$shape_label %||% "\u6563\u70b9", target)
     owner <- group$owner
     alias <- list()
     if (length(owner) && !length(group$shared)) {

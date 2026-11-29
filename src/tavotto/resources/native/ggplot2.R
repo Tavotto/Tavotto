@@ -1886,7 +1886,7 @@ ggplot_fixed_layer_source <- function(state, target, edit, aesthetics, geometry 
   kind <- class(layer$geom)[[1L]]
   kinds <- c("GeomPoint", "GeomLine", "GeomPath", "GeomStep", "GeomHline", "GeomVline", "GeomSegment", "GeomCol", "GeomBar",
              "GeomErrorbar", "GeomErrorbarh", "GeomLinerange", "GeomPointrange",
-             "GeomRibbon", "GeomArea", "GeomDensity", "GeomSmooth", "GeomBoxplot")
+             "GeomRibbon", "GeomArea", "GeomDensity", "GeomSmooth", "GeomBoxplot", "GeomViolin")
   if (!kind %in% kinds) return(NULL)
   stock <- getExportedValue("ggplot2", kind)
   if (!identical(as.list(layer$geom)$draw_panel, as.list(stock)$draw_panel)) return(NULL)
@@ -2124,6 +2124,7 @@ capture_ggplot <- function(plot, frame_pt, palettes = NULL) {
     bar_geometry <- measure_ggplot_bars(table, bar_targets, frame_pt)
     bar_targets <- bar_targets[names(bar_geometry)]
     ribbon_targets <- c(ggplot_ribbon_targets(built, panels, captured_layers$grobs, colour_capture$maps), box_targets$bodies)
+    ribbon_targets <- c(ribbon_targets, ggplot_violin_targets(built, panels, captured_layers$grobs))
     ribbon_geometry <- measure_ggplot_ribbons(table, ribbon_targets, frame_pt)
     ribbon_targets <- ribbon_targets[names(ribbon_geometry)]
     layer_priorities <- ggplot_layer_priorities(panels, captured_layers$grobs)
@@ -3215,7 +3216,7 @@ ggplot_manifest <- function(state, stem, edits = list(), measured = NULL) {
         target$marker_pigment %||% target$color
       ))
     }
-    label <- ggplot_layer_label(target$box_label %||% "\u66f2\u7ebf", target)
+    label <- ggplot_layer_label(target$shape_label %||% "\u66f2\u7ebf", target)
     if (length(target$parts)) label <- paste(label, "\u5168\u90e8\u5206\u9762", sep = " \u00b7 ")
     category <- target$smooth_label %||% target$group$label
     if (!is.null(category)) label <- paste(label, category, sep = " \u00b7 ")

@@ -3200,6 +3200,74 @@ writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "statistics.txt")
         assert _render(app, asset, [])["svg"] == edited["svg"]
 
 
+@pytest.mark.parametrize("horizontal", [False, True], ids=["vertical", "horizontal"])
+def test_native_violin_body_preserves_density_and_quantiles(tmp_path, horizontal):
+    project = tmp_path / "Violins"
+    project.mkdir()
+    source = project / "Densities.R"
+    mapping = "value, group" if horizontal else "group, value"
+    source.write_text(
+        """
+d <- expand.grid(observation = 1:21, group = c("A", "B"), visit = c("Early", "Late"))
+d$value <- sin(d$observation) + as.integer(d$group) + 2 * as.integer(d$visit)
+"""
+        + f"""
+plot <- ggplot2::ggplot(d, ggplot2::aes({mapping}, fill = group)) +
+  ggplot2::geom_violin(quantiles = c(.25, .5, .75), quantile.linetype = 1,
+    quantile.colour = "#173A72", colour = "#58462C") +
+  ggplot2::facet_wrap(ggplot2::vars(visit)) +
+  ggplot2::scale_fill_manual(values = c(A = "#6078A3", B = "#6078A3"))
+writeLines(rlang::hash(ggplot2::ggplot_build(plot)$data), "densities.txt")
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    gid = "layer.1.panel.2.violin.2.body"
+    values = {"facecolor": "#B058A2", "edgecolor": "#774632", "linewidth": 1.8, "alpha": 0.6}
+
+    def paints(scene, hex_colour):
+        return [
+            ElementTree.tostring(node)
+            for node in ElementTree.fromstring(scene["svg"]).iter()
+            if hex_colour in node.get("style", "")
+        ]
+
+    with sidecar_app(project, tmp_path / "hot") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        stats = (project / "densities.txt").read_bytes()
+        original = _render(app, asset, [])
+        elements = {e["gid"]: e for e in original["manifest"]["elements"]}
+        assert gid in elements
+        body = elements[gid]
+        assert body["role"] == "patch"
+        edits = [
+            {"gid": gid, "identity": body["identity"], "prop": prop, "value": value}
+            for prop, value in values.items()
+        ]
+        edited = _render(app, asset, edits)
+        assert not edited["warnings"]
+        changed = {e["gid"]: e for e in edited["manifest"]["elements"]}
+        assert (
+            values.items()
+            <= {prop["prop"]: prop["value"] for prop in changed[gid]["editable"]}.items()
+        )
+        assert changed[gid]["geometry"]["paths"] == body["geometry"]["paths"]
+        for other, item in elements.items():
+            if other != gid and ".violin." in other:
+                assert changed[other] == item
+        assert len(paints(edited, "#B058A2")) == len(paints(edited, "#774632")) == 1
+        assert len(paints(edited, "#6078A3")) == len(paints(original, "#6078A3")) - 1
+        assert len(paints(original, "#173A72")) == 12
+        assert paints(edited, "#173A72") == paints(original, "#173A72")
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, edits)["svg"] == edited["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/Violins", asset, edited, edits)
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        assert _render(app, asset, [])["svg"] == edited["svg"]
+        assert (project / "densities.txt").read_bytes() == stats
+
+
 @pytest.mark.parametrize("faceted", [False, True], ids=["single", "facet"])
 def test_curve_markers_reuse_line_controls_and_source(tmp_path, faceted):
     from matplotlib.markers import MarkerStyle

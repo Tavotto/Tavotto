@@ -442,6 +442,7 @@ _GEOMETRY_IMPLEMENTATIONS = {
         "ggplot_point_style.R",
         "ggplot_apply_point_styles",
     ),
+    "violin_body": (("GeomViolin",), "ggplot_violin.R", "ggplot_apply_violin_styles"),
     **{
         kind: (("GeomBoxplot",), "ggplot_boxplot.R", "ggplot_apply_boxplot_styles")
         for kind in _BOX_GEOMETRIES
@@ -522,7 +523,7 @@ def _ribbon_style_value(prop: str, value) -> bool:
     )
 
 
-def _box_body_style_value(prop: str, value) -> bool:
+def _polygon_style_value(prop: str, value) -> bool:
     if prop == "linewidth":
         return type(value) in (int, float) and 0 <= value <= 5
     return prop in {"facecolor", "edgecolor", "alpha"} and _point_style_value(prop, value)
@@ -557,15 +558,15 @@ def _native_layer_geometry(source: dict) -> dict | None:
             or not _r_literal(category["value"])
         ):
             return None
-    if kind in _BOX_GEOMETRIES:
+    if kind == "violin_body" or kind in _BOX_GEOMETRIES:
         key = recipe.get("category", {}).get("value")
         if not isinstance(key, str) or not re.fullmatch(r"[0-9a-f]{32}", key):
             return None
         validator = _curve_style_value
         if kind == "box_outliers":
             validator = _point_style_value
-        elif kind == "box_body":
-            validator = _box_body_style_value
+        elif kind in {"box_body", "violin_body"}:
+            validator = _polygon_style_value
         if all(
             source["edited"].get(prop) == value and validator(prop, value)
             for prop, value in values.items()
@@ -745,6 +746,7 @@ def _native_layer_writes(
             "GeomDensity",
             "GeomSmooth",
             "GeomBoxplot",
+            "GeomViolin",
         )
         if (
             type(index) is int
@@ -852,7 +854,9 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
     guide_styles = []
     sources = set()
     observe = any(
-        kind != "bar_members" and kind not in _BOX_GEOMETRIES and "category" in recipe
+        kind not in {"bar_members", "violin_body"}
+        and kind not in _BOX_GEOMETRIES
+        and "category" in recipe
         for plan in layers.values()
         for kind, recipes in plan["geometry"].items()
         for recipe in recipes
@@ -890,6 +894,7 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                         "ggplot_curve_style.R",
                         "ggplot_interval_geometry.R",
                         "ggplot_pigment.R",
+                        "ggplot_polygon_paint.R",
                         "ggplot_point_style.R",
                     }
                 )
@@ -930,6 +935,9 @@ def _r_layer_block(name: str, layers: dict[int, dict]) -> str:
                 geometry += f", install = {install}"
             elif kind in _BOX_GEOMETRIES:
                 geometry += ", ggplot_boxplot_keys"
+            elif kind == "violin_body":
+                sources.update({"ggplot_pigment.R", "ggplot_polygon_paint.R"})
+                geometry += ", ggplot_violin_keys"
             elif kind == "bar_members":
                 geometry += ", ggplot_bar_member_keys"
             elif "category" in recipes[0]:

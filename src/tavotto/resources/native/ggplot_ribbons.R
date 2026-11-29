@@ -96,7 +96,7 @@ ggplot_ribbon_targets <- function(built, panels, layer_grobs, maps) {
 
 ggplot_ribbon_values <- function(target, edit) {
   current <- Filter(Negate(is.null), target$values)
-  if (length(target$box_member)) return(ggplot_box_body_update(current, edit))
+  if (isTRUE(target$polygon_paint)) return(ggplot_polygon_paint_update(current, edit))
   for (prop in names(edit)) {
     value <- edit[[prop]]
     valid <- prop %in% names(current) && switch(prop,
@@ -116,9 +116,9 @@ ggplot_edit_ribbon <- function(table, target, edit) {
   panel <- table$grobs[[target$slot]]
   grob <- panel$children[[target$child]]
   if (!identical(grob$name, target$grob_name)) stop("The native R range fill changed.")
-  if (length(target$box_member)) {
+  if (isTRUE(target$polygon_paint)) {
     body <- ggplot_layer_part(grob, target$nested)
-    grob <- ggplot_replace_layer_part(grob, target$nested, ggplot_box_body_style(body, edit))
+    grob <- ggplot_replace_layer_part(grob, target$nested, ggplot_polygon_paint_style(body, edit))
   } else if (isTRUE(target$smooth) && is.null(target$group)) {
     grob <- ggplot_record_ribbon_paint(grob, edit)
   } else {
@@ -168,7 +168,7 @@ measure_ggplot_ribbons <- function(table, targets, frame_pt) {
       }
       geometry <- list(kind = "multi_path", paths = paths, fill = alpha > 0, stroke = FALSE, paint_order = order)
       if (alpha > 0) geometry$fill_alpha <- alpha
-      if (length(target$box_member)) {
+      if (isTRUE(target$polygon_paint)) {
         body <- polygons[[1L]]
         edge <- ggplot_uniform_pigment(body$gp$col)
         width <- body$gp$lwd * ggplot_lwd_pt
@@ -188,6 +188,11 @@ measure_ggplot_ribbons <- function(table, targets, frame_pt) {
 ggplot_ribbon_source_plan <- function(state, target, edit) {
   if (!length(edit)) return(NULL)
   if (length(target$box_member)) return(ggplot_box_source_plan(state, target, edit))
+  if (length(target$violin_member)) {
+    geometry <- list(kind = "violin_body", facet = target$facet, values = edit,
+                     category = list(value = target$violin_member))
+    return(ggplot_fixed_layer_source(state, target, edit, NULL, geometry))
+  }
   ggplot_ribbon_values(target, edit)
   kind <- if (isTRUE(target$smooth)) "fixed_smooth" else "fixed_ribbon"
   geometry <- list(kind = kind, facet = target$facet, values = edit)
@@ -204,9 +209,9 @@ ggplot_ribbon_elements <- function(state, edits, measured) {
     geometry <- if (is.null(measured)) state$ribbon_geometry[[gid]] else measured[[gid]]
     if (is.null(geometry)) stop("The native R range fill could not be measured.")
     edit <- edits[[gid]]
-    label <- ggplot_layer_label(target$box_label %||% "\u8303\u56f4\u586b\u5145", target)
+    label <- ggplot_layer_label(target$shape_label %||% "\u8303\u56f4\u586b\u5145", target)
     if (!is.null(target$group)) label <- paste(label, target$group$label, sep = " \u00b7 ")
-    c(list(gid = gid, role = if (length(target$box_member)) "patch" else "fill",
+    c(list(gid = gid, role = if (isTRUE(target$polygon_paint)) "patch" else "fill",
            label = label, draggable = FALSE, editable = list(),
            source_layer = ggplot_ribbon_source_plan(state, target, edit),
            ribbon = list(context = target$context, current = ggplot_ribbon_values(target, edit),
