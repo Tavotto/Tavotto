@@ -118,6 +118,7 @@ from manifest_fields import (
     hatch_pattern_field,
     layer_order_field,
     legend_columns_field,
+    legend_entry_order_field,
     legend_spacing_fields,
     marker_field as _marker_field,
     opacity_field,
@@ -3551,17 +3552,8 @@ def _legend_fields(leg) -> list[dict]:
             "value": to_hex(frame.get_edgecolor()),
             "group": "样式",
         },
-        # 条目顺序：value 是按显示顺序排的原始序号；options 给当前显示的文字
-        # （前端画上下移动列表，不是普通下拉）
-        # 条目顺序：value 是显示顺序里的原始序号；options 是**原始序**的文字
-        # （options[value[k]] = 显示位 k 上的字）。前端画上下移动列表
-        {
-            "prop": "entry_order",
-            "type": "order",
-            "value": _legend_entry_order(leg),
-            "options": _legend_entry_labels(leg),
-            "group": "布局",
-        },
+        # options[value[k]] gives the original label now displayed at position k.
+        legend_entry_order_field(_legend_entry_order(leg), _legend_entry_labels(leg)),
         legend_columns_field(int(getattr(leg, "_ncols", 1))),
         *legend_spacing_fields({prop: getattr(leg, prop) for prop in LEGEND_SPACING_LIMITS}),
         {

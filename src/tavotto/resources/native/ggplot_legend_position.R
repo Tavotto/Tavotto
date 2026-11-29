@@ -65,7 +65,9 @@ ggplot_legend_guide_index <- function(guides, title, labels) {
   candidates <- which(vapply(seq_along(guides$params), function(index) {
     params <- guides$params[[index]]
     identical(class(guides$guides[[index]])[[1L]], "GuideLegend") &&
-      identical(params$title, title) && identical(params$key$.label, labels)
+      identical(params$title, title) && is.character(params$key$.label) &&
+      length(params$key$.label) == length(labels) &&
+      !anyDuplicated(params$key$.label) && setequal(params$key$.label, labels)
   }, logical(1L)))
   if (length(candidates) == 1L) candidates[[1L]]
 }
@@ -92,12 +94,55 @@ ggplot_with_legend_layout <- function(plot, recipes) {
       if (is.null(index)) stop("Tavotto could not match the R legend layout.")
       params[[index]] <- ggplot_legend_layout_params(params[[index]], recipe$ncol)
       guides[[index]] <- ggplot_layout_legend_guide(
-        guides[[index]], stats::setNames(recipe$cells, recipe$labels), recipe$spacing
+        guides[[index]], stats::setNames(recipe$cells, recipe$labels), recipe$spacing,
+        entry_labels = ggplot_requested_legend_labels(recipe$labels, recipe$entry_order)
       )
     }
     ggplot_clone(trained, params = params, guides = guides)
   })
   plot
+}
+
+ggplot_legend_orderable <- function(params) {
+  key <- params$key
+  is.data.frame(key) && nrow(key) > 1L && all(vapply(params$decor, function(decoration) {
+    is.data.frame(decoration$data) && nrow(decoration$data) == nrow(key)
+  }, logical(1L)))
+}
+
+ggplot_legend_order_rows <- function(count, order) {
+  if (is.null(order)) return(seq_len(count))
+  if (!all(vapply(order, function(value) {
+    is.numeric(value) && length(value) == 1L && is.finite(value) && value == floor(value)
+  }, logical(1L)))) stop("The native R legend order is invalid.")
+  indices <- as.integer(unlist(order, use.names = FALSE))
+  if (length(indices) != count || !setequal(indices, seq_len(count) - 1L)) {
+    stop("The native R legend needs one position for every entry.")
+  }
+  indices + 1L
+}
+
+ggplot_requested_legend_labels <- function(labels, order) {
+  if (!is.null(order)) labels[ggplot_legend_order_rows(length(labels), order)]
+}
+
+ggplot_reorder_drawn_legend <- function(params, labels) {
+  # The outermost requested layout wins when a source already has an order.
+  # Keep the original trained guide keys for the mapped data identities.
+  if (is.null(labels) || isTRUE(params$tavotto_entry_order_applied)) return(params)
+  key_labels <- params$key$.label
+  if (!ggplot_legend_orderable(params) || anyDuplicated(key_labels) ||
+      length(key_labels) != length(labels) || !setequal(key_labels, labels)) {
+    stop("The native R legend order is unavailable.")
+  }
+  rows <- match(labels, key_labels)
+  params$tavotto_entry_order_applied <- TRUE
+  params$key <- params$key[rows, , drop = FALSE]
+  params$decor <- lapply(params$decor, function(decoration) {
+    decoration$data <- decoration$data[rows, , drop = FALSE]
+    decoration
+  })
+  params
 }
 
 ggplot_legend_layout_params <- function(params, ncol) {
@@ -152,17 +197,20 @@ ggplot_apply_legend_spacing <- function(elements, spacing) {
   elements
 }
 
-ggplot_layout_legend_guide <- function(guide, cells = NULL, spacing = NULL, measure = FALSE) {
+ggplot_layout_legend_guide <- function(guide, cells = NULL, spacing = NULL,
+                                       measure = FALSE, entry_labels = NULL) {
   force(cells)
   force(spacing)
+  force(entry_labels)
   measured <- NULL
   ggplot_clone(guide, override_elements = function(self, params, elements, theme) {
     elements <- ggplot2::ggproto_parent(guide, self)$override_elements(params, elements, theme)
     elements <- ggplot_apply_legend_spacing(elements, spacing)
     if (measure) measured <<- ggplot_legend_spacing_values(elements)
     elements
-  }, draw = function(self, ...) {
-    drawn <- ggplot2::ggproto_parent(guide, self)$draw(...)
+  }, draw = function(self, theme, position = NULL, direction = NULL, params = self$params) {
+    params <- ggplot_reorder_drawn_legend(params, entry_labels)
+    drawn <- ggplot2::ggproto_parent(guide, self)$draw(theme, position, direction, params)
     if (length(cells)) attr(drawn, "tavotto_legend_entry_cells") <- cells
     if (measure) attr(drawn, "tavotto_legend_spacing") <- measured
     drawn

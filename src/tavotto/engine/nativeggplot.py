@@ -32,6 +32,7 @@ from .manifest_fields import (
     hatch_pattern_field,
     layer_order_field,
     legend_columns_field,
+    legend_entry_order_field,
     legend_spacing_fields,
     marker_field,
     opacity_field,
@@ -294,6 +295,13 @@ class GgplotTarget:
             legend_context = element.pop("legend_context", None)
             if legend_context is not None:
                 fields = []
+                order = element.pop("legend_order", None)
+                if order is not None:
+                    fields.append(
+                        legend_entry_order_field(
+                            order["current"], order["labels"], original=order.get("original")
+                        )
+                    )
                 columns = element.pop("legend_columns", None)
                 if columns is not None:
                     fields.append(

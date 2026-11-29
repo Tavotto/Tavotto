@@ -79,6 +79,21 @@ LEGEND_SPACING_LIMITS = {
 }
 
 
+def legend_entry_order_field(
+    value: list[int], labels: list[str], *, original: list[int] | None = None
+) -> dict:
+    field = {
+        "prop": "entry_order",
+        "type": "order",
+        "value": value,
+        "options": labels,
+        "group": "布局",
+    }
+    if original is not None:
+        field["value_original"] = original
+    return field
+
+
 def legend_columns_field(value: int, *, original: int | None = None) -> dict:
     field = {
         "prop": "ncol",

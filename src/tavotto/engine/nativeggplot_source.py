@@ -32,6 +32,7 @@ _R_AXIS_TRANSFORMS = {
     "log": "scales::transform_log10()",
     "symlog": "ggplot_transform_symlog()",
     "logit": "scales::transform_logit()",
+    "asinh": "scales::transform_asinh()",
 }
 _R_THEME_RECT_CELLS = frozenset({"panel.background", "panel.border"})
 _R_THEME_GRID_CELLS = frozenset(
@@ -1508,7 +1509,7 @@ def _native_legend_layout_writes(
     edits = defaultdict(dict)
     for patch in patches:
         prop = patch["prop"]
-        if prop == "ncol" or prop in LEGEND_SPACING_LIMITS:
+        if prop in {"ncol", "entry_order"} or prop in LEGEND_SPACING_LIMITS:
             edits[patch["gid"]][prop] = patch["value"]
     recipes = []
     written = set()
@@ -1518,10 +1519,15 @@ def _native_legend_layout_writes(
         if element["role"] != "legend" or not plan or gid not in edits:
             continue
         count = plan.get("ncol")
+        order = plan.get("entry_order")
         spacing = plan.get("spacing") or {}
         if not isinstance(spacing, dict):
             continue
-        planned = {**spacing, **({"ncol": count} if count is not None else {})}
+        planned = dict(spacing)
+        if count is not None:
+            planned["ncol"] = count
+        if order is not None:
+            planned["entry_order"] = order
         if planned != edits[gid]:
             continue
         if count is not None and (
@@ -1543,7 +1549,7 @@ def _native_legend_layout_writes(
             not title
             or not isinstance(labels, list)
             or not isinstance(cells, list)
-            or len(labels) < (2 if count is not None else 1)
+            or len(labels) < (2 if count is not None or order is not None else 1)
             or len(labels) != len(cells)
             or not all(isinstance(label, str) and _r_literal(label) for label in labels)
             or not all(
@@ -1556,6 +1562,14 @@ def _native_legend_layout_writes(
         props = [f"title = {title}", f"labels = c({r_labels})", f"cells = c({r_cells})"]
         if count is not None:
             props.append(f"ncol = {int(count)}L")
+        if order is not None:
+            if (
+                not isinstance(order, list)
+                or not all(type(index) is int for index in order)
+                or sorted(order) != list(range(len(labels)))
+            ):
+                continue
+            props.append("entry_order = c(" + ", ".join(f"{index}L" for index in order) + ")")
         if spacing:
             values = ", ".join(f"{prop} = {_r_literal(value)}" for prop, value in spacing.items())
             props.append(f"spacing = list({values})")

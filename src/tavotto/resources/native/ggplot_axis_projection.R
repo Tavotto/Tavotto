@@ -1,5 +1,5 @@
 ggplot_axis_modes <- c(identity = "linear", "log-10" = "log",
-                       "tavotto-symlog" = "symlog", "prob-logis" = "logit")
+                       "tavotto-symlog" = "symlog", "prob-logis" = "logit", asinh = "asinh")
 ggplot_axis_names <- c("x", "y")
 
 ggplot_inverted <- function(reverse, axis) isTRUE(grepl(axis, reverse, fixed = TRUE))
@@ -84,6 +84,8 @@ ggplot_projection_training <- function(scale, data) {
     mode <- unname(ggplot_axis_modes[trans$name])
     if (!identical(class(scale)[[1L]], "ScaleContinuousPosition") ||
         length(mode) != 1L || is.na(mode)) return(NULL)
+    if (mode == "asinh" && (!identical(trans$transform, base::asinh) ||
+                           !identical(trans$inverse, base::sinh))) return(NULL)
     trained <- trans$inverse(scale$get_limits())
   } else {
     mode <- "linear"
@@ -113,7 +115,8 @@ ggplot_project_axis_scale <- function(scale, spec, change) {
     }
     previous <- scale$get_transformation()
     trans <- switch(mode, linear = scales::transform_identity(), log = scales::transform_log10(),
-                    symlog = ggplot_transform_symlog(), logit = scales::transform_logit())
+                    symlog = ggplot_transform_symlog(), logit = scales::transform_logit(),
+                    asinh = scales::transform_asinh())
     trained <- trans$transform(spec$trained)
     if (any(!is.finite(trained))) stop("The native R scale has no finite transformed range.")
     scale <- scale$clone()

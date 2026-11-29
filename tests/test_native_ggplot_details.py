@@ -2466,7 +2466,11 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = category)) +
         return _element(snapshot, "legend.right")
 
     def props(snapshot):
-        return {field["prop"]: field["value"] for field in legend(snapshot)["editable"]}
+        return {
+            field["prop"]: field["value"]
+            for field in legend(snapshot)["editable"]
+            if field["prop"] != "entry_order"
+        }
 
     def patch(snapshot, prop, value):
         target = legend(snapshot)
@@ -2713,3 +2717,193 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = origin, shape = site)) +
         assert reopened["svg"] == moved["svg"]
         assert fields(_element(reopened, origin["gid"])) == fields(new_origin)
         assert fields(_element(reopened, site["gid"])) == fields(site)
+
+
+def test_native_legend_entry_order_moves_keys_and_retains_existing_entry_identity(tmp_path):
+    project = tmp_path / "Legend entry order"
+    project.mkdir()
+    source = project / "Entries.R"
+    source.write_text(
+        """\
+d <- data.frame(x = rep(1:3, 3), y = c(1, 3, 2, 4, 3, 6, 8, 6, 7),
+                group = rep(c("Coast", "Plateau", "Valley"), each = 3),
+                site = rep(c("Field", "Tower", "Park"), times = 3))
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y, colour = group)) +
+  ggplot2::geom_line(linewidth = 1.1) + ggplot2::geom_point(ggplot2::aes(shape = site), size = 3) +
+  ggplot2::scale_colour_manual(name = "Origin", values = c(Coast = "#97140C", Plateau = "#209240", Valley = "#1941A8"),
+                              guide = ggplot2::guide_legend(order = 1)) +
+  ggplot2::scale_shape_manual(name = "Site", values = c(Field = 15, Tower = 16, Park = 18),
+                             guide = ggplot2::guide_legend(order = 2))
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    pigments = {"Coast": "#97140C", "Plateau": "#209240", "Valley": "#1941A8"}
+
+    def drawn_order(snapshot):
+        ns = "{http://www.w3.org/2000/svg}"
+        parsed = ElementTree.fromstring(snapshot["svg"])
+        entries = [node for node in parsed.iter(ns + "text") if node.text in pigments]
+        for node in entries:
+            x, y = map(float, (node.get("x"), node.get("y")))
+            keys = [
+                key
+                for key in parsed.iter(ns + "line")
+                if 0 < x - float(key.get("x2")) < 12 and 0 < y - float(key.get("y2")) < 5
+            ]
+            (key,) = keys
+            assert pigments[node.text] in key.get("style")
+        return [node.text for node in sorted(entries, key=lambda node: float(node.get("y")))]
+
+    def named(snapshot, gid):
+        return next(f for f in _element(snapshot, gid)["editable"] if f["prop"] == "entry_order")
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        guide = _element(original, "legend.right.1")
+        gid = guide["gid"]
+        old = named(original, gid)
+        assert old["value"] == [0, 1, 2] and old["options"] == list(pigments)
+        assert drawn_order(original) == list(pigments)
+        leaf = next(item for item in original["manifest"]["elements"] if item["label"] == "Coast")
+        assert leaf["parent_gid"] == gid and leaf["legend_entry"]["index"] == 0
+        order = {
+            "gid": gid,
+            "identity": guide["identity"],
+            "prop": "entry_order",
+            "value": [2, 0, 1],
+        }
+        color = {
+            "gid": leaf["gid"],
+            "identity": leaf["identity"],
+            "prop": "color",
+            "value": "#195076",
+        }
+        edits = [order, color]
+        changed = _render(app, asset, edits)
+        assert not changed["warnings"]
+        assert drawn_order(changed) == ["Valley", "Coast", "Plateau"]
+        assert _element(changed, leaf["gid"])["identity"] == leaf["identity"]
+        assert any(b">Coast<" in item for item in _device_text(changed["svg"], "#195076"))
+        before_lines = [
+            (el["gid"], el["identity"], el["bbox"])
+            for el in original["manifest"]["elements"]
+            if el["gid"].startswith("layer.1.line.group.")
+        ]
+        assert len(before_lines) == 3
+        assert all(
+            _element(changed, gid)["identity"] == identity
+            and _element(changed, gid)["bbox"] == bbox
+            for gid, identity, bbox in before_lines
+        )
+        assert named(changed, gid)["value"] == order["value"]
+        assert named(changed, gid)["value_original"] == [0, 1, 2]
+        assert named(changed, "legend.right.2") == named(original, "legend.right.2")
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, edits)["svg"] == changed["svg"]
+        _write_native_figure_style(
+            app, source, "/api/layouts/Entries", asset, changed, edits, retained=[color]
+        )
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [color])
+        assert reopened["svg"] == changed["svg"]
+        assert named(reopened, gid)["options"] == ["Valley", "Coast", "Plateau"]
+        assert _element(reopened, leaf["gid"])["identity"] == leaf["identity"]
+        assert all(
+            _element(reopened, gid)["identity"] == identity
+            and _element(reopened, gid)["bbox"] == bbox
+            for gid, identity, bbox in before_lines
+        )
+        second = {**order, "value": [2, 1, 0]}
+        repeated = _render(app, asset, [second, color])
+        assert drawn_order(repeated) == ["Plateau", "Coast", "Valley"]
+        _write_native_figure_style(
+            app, source, "/api/layouts/Entries", asset, repeated, [second, color], retained=[color]
+        )
+
+    with sidecar_app(project, tmp_path / "second-reopen") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        assert _render(app, asset, [color])["svg"] == repeated["svg"]
+
+
+def test_native_asinh_scale_keeps_authored_ticks_range_and_source(tmp_path):
+    project = tmp_path / "Authored asinh view"
+    project.mkdir()
+    source = project / "Signed.R"
+    source.write_text(
+        """\
+d <- data.frame(x = sinh(-2:2), y = c(2, 5, 3, 4, 8))
+plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
+  ggplot2::geom_point(colour = "#164982") + ggplot2::theme_bw() +
+  ggplot2::scale_x_continuous(
+    transform = scales::transform_asinh(),
+    breaks = d$x,
+    labels = c("Far negative", "Negative", "Zero", "Positive", "Far positive")
+  )
+""",
+        encoding="utf-8",
+    )
+    rscript = _rscript_with_capture_packages()
+    labels = ("Far negative", "Negative", "Zero", "Positive", "Far positive")
+
+    def deltas(snapshot):
+        ns = "{http://www.w3.org/2000/svg}"
+        positions = {
+            node.text: float(node.get("x"))
+            for node in ElementTree.fromstring(snapshot["svg"]).iter(ns + "text")
+            if node.text in labels
+        }
+        assert positions.keys() == set(labels)
+        return [positions[right] - positions[left] for left, right in zip(labels, labels[1:])]
+
+    def axis_fields(snapshot):
+        return {field["prop"]: field for field in _element(snapshot, "axes_0")["editable"]}
+
+    with sidecar_app(project, tmp_path / "warm") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        original = _render(app, asset, [])
+        axis = _element(original, "axes_0")
+        fields = axis_fields(original)
+        assert fields["xscale"]["value"] == "asinh"
+        assert "linear" in fields["xscale"]["options"]
+        spacing = deltas(original)
+        assert min(spacing) > 0 and max(spacing) - min(spacing) < 0.025
+        limits = [-6, 6]
+        changes = {"xlim": limits, "invert_x": True}
+        edits = [
+            {"gid": axis["gid"], "identity": axis["identity"], "prop": prop, "value": value}
+            for prop, value in changes.items()
+        ]
+        edited = _render(app, asset, edits)
+        assert not edited["warnings"]
+        assert axis_fields(edited)["xlim"]["value"] == limits
+        reversed_spacing = deltas(edited)
+        assert max(reversed_spacing) < 0 and max(reversed_spacing) - min(reversed_spacing) < 0.025
+        linear = _render(
+            app,
+            asset,
+            [
+                *edits,
+                {
+                    "gid": axis["gid"],
+                    "identity": axis["identity"],
+                    "prop": "xscale",
+                    "value": "linear",
+                },
+            ],
+        )
+        assert axis_fields(linear)["xscale"]["value"] == "linear"
+        assert max(deltas(linear)) - min(deltas(linear)) > 15
+        assert _render(app, asset, [])["svg"] == original["svg"]
+        assert _render(app, asset, edits)["svg"] == edited["svg"]
+        _write_native_figure_style(app, source, "/api/layouts/SignedAsinh", asset, edited, edits)
+
+    with sidecar_app(project, tmp_path / "cold") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        reopened = _render(app, asset, [])
+        assert reopened["svg"] == edited["svg"]
+        assert axis_fields(reopened)["xscale"]["value"] == "asinh"
+        assert axis_fields(reopened)["invert_x"]["value"] is True
