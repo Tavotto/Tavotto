@@ -118,6 +118,7 @@ ggplot_project_axis_scale <- function(scale, spec, change) {
     if (any(!is.finite(trained))) stop("The native R scale has no finite transformed range.")
     scale <- scale$clone()
     scale$trans <- trans
+    if (!is.null(scale$limits)) scale$limits <- trans$transform(previous$inverse(scale$limits))
     scale$train(trained)
     convert <- function(values) {
       projected <- suppressWarnings(trans$transform(previous$inverse(values)))

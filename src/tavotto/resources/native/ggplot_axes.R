@@ -54,9 +54,11 @@ ggplot_stock_axis_guides <- function(panel) {
 ggplot_axis_spec <- function(built, panel, kinds, axis, rows = vector("list", length(built$data))) {
   coord <- built$layout$coord
   scale <- panel[[axis]]$scale
-  if (!ggplot_stock_secondary_axis(scale$secondary.axis) || !is.null(scale$limits) ||
-      !inherits(scale$labels, "waiver") || !inherits(scale$breaks, "waiver") ||
-      (!is.null(scale$minor_breaks) && !inherits(scale$minor_breaks, "waiver"))) return(NULL)
+  if (!ggplot_stock_secondary_axis(scale$secondary.axis) ||
+      (!is.null(scale$limits) && is.null(ggplot_axis_pair(scale$limits)))) return(NULL)
+  authored <- !is.null(scale$limits) || !inherits(scale$labels, "waiver") ||
+    !inherits(scale$breaks, "waiver") ||
+    (!is.null(scale$minor_breaks) && !inherits(scale$minor_breaks, "waiver"))
   trans <- scale$get_transformation()
   projection <- ggplot_projection_training(scale, built$data)
   if (is.null(projection)) return(NULL)
@@ -92,6 +94,7 @@ ggplot_axis_spec <- function(built, panel, kinds, axis, rows = vector("list", le
     "linear", if (mode == "log" || positive) "log", "symlog", if (mode == "logit" || probability) "logit")
   spec <- list(mode = mode, range = range, trained = trained, columns = columns, options = options)
   if (!is.null(secondary)) spec$secondary_breaks <- secondary
+  if (authored) spec$authored <- TRUE
   spec
 }
 
@@ -109,7 +112,7 @@ ggplot_axes_target <- function(built, table) {
     stats::setNames(ggplot_axis_names) |> Filter(f = Negate(is.null))
   if (!length(axes)) return(NULL)
   # Preserve the saved identities of plots captured before direction was editable.
-  identity_axes <- lapply(Filter(function(axis) is.null(axis$temporal), axes), function(axis) {
+  identity_axes <- lapply(Filter(function(axis) is.null(axis$temporal) && !isTRUE(axis$authored), axes), function(axis) {
     # A new option on a previously editable axis must not invalidate saved overrides.
     if (axis$mode %in% c("linear", "log")) axis$options <- setdiff(axis$options, c("symlog", "logit"))
     axis
@@ -122,16 +125,21 @@ ggplot_axes_target <- function(built, table) {
   }, logical(1L)))
   if (!length(identity_axes) || !is.null(coord$ratio) || secondary) context <- ggplot_decoration_context(built)
   write_scale <- ggplot_source_scale_layers(built, kinds)
-  late_projection <- (length(built$plot$layout$tavotto_facet_view_recipes) > 0L || !write_scale) &&
+  late_projection <- length(built$plot$layout$tavotto_facet_view_recipes) > 0L || !write_scale
+  authored_axes <- any(vapply(axes, function(axis) isTRUE(axis$authored), logical(1L)))
+  source_projection <- (late_projection || authored_axes) &&
     ggplot_source_facet_layout_supported(built$plot$layout) &&
     ggplot_source_facet_scale_supported(built$plot)
   source_groups <- lapply(axes, function(axis) {
-    scope <- ggplot_source_axis_group("1", 1L, kinds, write_scale || late_projection)
+    authored <- isTRUE(axis$authored)
+    # Replacing a scale would discard its author's breaks, labels and limits.
+    needs_late <- source_projection && (late_projection || authored)
+    scope <- ggplot_source_axis_group("1", 1L, kinds, (write_scale && !authored) || needs_late)
     if (!is.null(axis$temporal)) {
       if (!ggplot_source_facet_layout_supported(built$plot$layout)) return(NULL)
       scope$scale <- FALSE
       scope$late_projection <- TRUE
-    } else if (late_projection) scope$late_projection <- TRUE
+    } else if (needs_late) scope$late_projection <- TRUE
     scope
   })
   list(slot = slot, axes = axes, reverse = panel$reverse, source_groups = source_groups,

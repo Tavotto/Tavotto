@@ -2519,3 +2519,96 @@ plot <- ggplot2::ggplot(mtcars, ggplot2::aes(wt, mpg, colour = "Cars")) +
         resized = _render(app, single, [patch(before, "handletextpad", 2)])
         assert props(resized)["handletextpad"] == 2
         assert resized["svg"] != before["svg"]
+
+
+@pytest.mark.parametrize("faceted", [False, True], ids=["single", "independent-facet"])
+def test_native_authored_axis_settings_survive_projection_and_source_writeback(tmp_path, faceted):
+    project = tmp_path / "Native authored axes"
+    project.mkdir()
+    source = project / "Visits.R"
+    layout = (
+        """+
+  ggplot2::geom_point(data = subset(rows, place == "South"), colour = "#B87226") +
+  ggplot2::facet_wrap(ggplot2::vars(place), scales = "free_x")"""
+        if faceted
+        else ""
+    )
+    source.write_text(
+        f"""\
+rows <- expand.grid(x = c(1, 2, 4, 8, 16), place = c("North", "South"))
+rows$y <- rep(c(2, 3, 1, 4, 2), 2)
+plot <- ggplot2::ggplot(rows, ggplot2::aes(x, y)) +
+  ggplot2::geom_point(data = subset(rows, place == "North"), colour = "#367AA3") +
+  ggplot2::theme_bw() +
+  ggplot2::scale_x_continuous(limits = c(2, 14), breaks = unique(rows$x),
+    labels = c("First", "Second", "Fourth", "Eighth", "Sixteenth")) {layout}
+""",
+        encoding="utf-8",
+    )
+    labels = ["First", "Second", "Fourth", "Eighth", "Sixteenth"]
+    changes = {"xlim": [1, 16], "xscale": "log", "invert_x": True}
+    target = "axes_1" if faceted else "axes_0"
+    ns = "{http://www.w3.org/2000/svg}"
+
+    def fields(rendering, gid):
+        return {
+            field["prop"]: field["value"]
+            for field in _element(rendering, gid)["editable"]
+            if field["prop"] in changes
+        }
+
+    def marks(rendering, color):
+        return [
+            float(node.get("cx"))
+            for node in ElementTree.fromstring(rendering["svg"]).iter(ns + "circle")
+            if color in node.get("style", "").upper()
+        ]
+
+    def ticks(rendering, gid):
+        x, _, width, _ = _element(rendering, gid)["bbox"]
+        return {
+            node.text: float(node.get("x"))
+            for node in ElementTree.fromstring(rendering["svg"]).iter(ns + "text")
+            if node.text in labels
+            and x * R_FRAME_PT[0] - 0.02
+            <= float(node.get("x"))
+            <= (x + width) * R_FRAME_PT[0] + 0.02
+        }
+
+    rscript = _rscript_with_capture_packages()
+    with sidecar_app(project, tmp_path / "hot") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        baseline = _render(app, asset, [])
+        old = fields(baseline, target)
+        assert old["xscale"] == "linear" and old["invert_x"] is False
+        assert list(ticks(baseline, target)) == labels[1:4]
+        axes = _element(baseline, target)
+        patches = [
+            {"gid": target, "identity": axes["identity"], "prop": prop, "value": value}
+            for prop, value in changes.items()
+        ]
+        styled = _render(app, asset, patches)
+        assert not styled["warnings"]
+        assert fields(styled, target) == changes
+        shown = ticks(styled, target)
+        assert list(shown) == labels
+        assert shown["First"] > shown["Sixteenth"]
+        spacing = (shown["First"] - shown["Sixteenth"]) / 4
+        assert [shown[a] - shown[b] for a, b in zip(labels, labels[1:])] == pytest.approx(
+            [spacing] * 4, abs=0.02
+        )
+        assert len(marks(styled, "#367AA3")) == len(marks(baseline, "#367AA3")) == 3
+        if faceted:
+            assert fields(styled, "axes_2") == fields(baseline, "axes_2")
+            assert ticks(styled, "axes_2") == ticks(baseline, "axes_2")
+            assert marks(styled, "#B87226") == marks(baseline, "#B87226")
+        assert _render(app, asset, [])["svg"] == baseline["svg"]
+        assert _render(app, asset, patches)["svg"] == styled["svg"]
+        _write_native_figure_style(
+            app, source, "/api/layouts/Authored_axis", asset, styled, patches
+        )
+    with sidecar_app(project, tmp_path / "reopen") as app:
+        asset = _run_ggplot(app, source.name, rscript)
+        replay = _render(app, asset, [])
+        assert replay["svg"] == styled["svg"]
+        assert fields(replay, target) == changes
