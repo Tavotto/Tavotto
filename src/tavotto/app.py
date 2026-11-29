@@ -11698,16 +11698,20 @@ def _commit_native_layout(worker, grant, body: dict, patches: list) -> dict:
     from .engine import svgstore
 
     la = engine_layoutannotate
-    name, canvas, panel, revision = (
+    requested, canvas, panel, revision = (
         body.get(key) for key in ("layout", "canvas", "panel", "revision")
     )
-    if not all(isinstance(field, str) and field for field in (name, canvas, panel, revision)):
+    if not all(isinstance(field, str) and field for field in (requested, canvas, panel, revision)):
         abort(400)
     ctx = _svg_worker_ctx(worker)
     if ctx is None:
         raise engine_nativeedit.unavailable()
     with bound_project(ctx):
         root = ctx.path
+        # Select an on-disk document before obtaining its write and undo paths.
+        name = next((name for name in la.list_layouts(root) if name == requested), None)
+        if name is None:
+            raise la.LayoutError("layout_not_found")
         opened = la.open_layout(root, name)
         base = la.Layout(opened.project, opened.name, opened.path, revision, opened.doc)
         remap = engine_inputremap.fingerprint(root)

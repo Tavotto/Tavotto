@@ -1338,6 +1338,8 @@ def test_mcp_and_desktop_share_a_saved_r_panel(tmp_path):
             assert status == 409 and stale["code"] == "layout_changed"
             status, wrong = commit_rpc(revision=written["revision"], panel="mpl")
             assert status == 409 and wrong["code"] == "svg_source_unavailable"
+            status, missing = commit_rpc(revision=written["revision"], layout="Missing")
+            assert status == 409 and missing["code"] == "layout_not_found"
             assert app.call(path)[1] == updated
 
             hot = pixels(_export_files(app, _canvas_export_request(updated, "Warm")))
