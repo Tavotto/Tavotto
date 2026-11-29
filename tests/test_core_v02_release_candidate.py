@@ -1068,9 +1068,10 @@ def test_mcp_edits_the_existing_r_capture(tmp_path):
             client.call("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}})
             args = {"script_path": str(script)}
             before = client.call("tools/call", {"name": "tavotto_open_figure", "arguments": args})
-            assert (
-                before["result"]["structuredContent"]["code"] == "native_edit_connection_required"
-            )
+            denied = before["result"]["structuredContent"]
+            assert denied["code"] == "native_edit_connection_required"
+            assert denied["next"]["action"] == "ask_user"
+            assert "允许 MCP 编辑" in denied["next"]["question"]
             from tavotto.engine import nativeedit
 
             assert (
