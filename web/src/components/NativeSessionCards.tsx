@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, CircleCheck, Pause, Play, TriangleAlert, Unplug, X } from '@/components/ui/icons'
+import { Box, CircleAlert, CircleCheck, Pause, Play, TriangleAlert, Unplug, X } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import {
@@ -136,13 +136,15 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       className={cn(
         'pointer-events-auto bg-surface shadow-pop',
         collapsed ? 'rounded-full py-1 pl-2.5 pr-1' : 'rounded-lg px-3 py-2',
+        // 缺包 / 安装中 / 失败 / 装好四态同高（原型 50px）：文件名一行、一句话一行，不随状态跳动
+        missing.length > 0 && 'h-[50px]',
       )}
     >
-      <header className={cn('flex gap-1.5', collapsed ? 'items-center' : 'items-start')}>
+      <header className={cn('flex gap-1.5', collapsed || missing.length > 0 ? 'items-center' : 'items-start', missing.length > 0 && 'h-full')}>
         {missing.length ? <SetupIcon phase={setup?.phase} /> : <StateIcon state={session.state} />}
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
-          <p className="min-w-0 truncate text-sm font-medium text-ink" title={session.target_display}>
+          <p className={cn('min-w-0 truncate text-sm font-medium text-ink', missing.length > 0 && 'leading-4')} title={session.target_display}>
             {session.target_display}
           </p>
           {missing.length ? (
@@ -251,7 +253,7 @@ const copyInstallCommand = (packages: string[]) => {
 }
 
 function SetupIcon({ phase }: { phase: NativeGgplotSetup['phase'] | undefined }) {
-  if (phase === 'failed') return <IconSlot className="text-sm"><TriangleAlert size={ICON_SIZE.sm} className="shrink-0 text-danger" /></IconSlot>
+  if (phase === 'failed') return <IconSlot className="text-sm"><CircleAlert size={ICON_SIZE.sm} className="shrink-0 text-danger" /></IconSlot>
   if (phase === 'running' || phase === 'ready') {
     return <IconSlot className="text-sm"><CircleCheck size={ICON_SIZE.sm} className="shrink-0 text-ink-2" /></IconSlot>
   }
@@ -259,14 +261,18 @@ function SetupIcon({ phase }: { phase: NativeGgplotSetup['phase'] | undefined })
   return <IconSlot className="text-sm"><Box size={ICON_SIZE.sm} className="shrink-0 text-ink-3" /></IconSlot>
 }
 
-/** 缺包卡那一行小字（原型 ④–⑦）：一句话 + 行尾的小字入口 */
+/** 包名多于 2 个时只说头一个：「ggplot2 等 3 个包」；完整列表放 title */
+const shortNames = (missing: string[]) =>
+  missing.length > 2 ? setupText('more', { first: missing[0], total: missing.length }) : missing.join('、')
+
+/** 缺包卡那一行小字（原型 ④–⑦）：一句话 + 行尾的小字入口；永远单行，超长在话里截断、入口不断行 */
 function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotSetup | null }) {
   const fmt = useFormatMessage()
-  const names = missing.join('、')
+  const names = shortNames(missing)
   const command = rInstallCommand(missing)
   const link = (label: string, title: string) => (
-    <>
-      <span aria-hidden> · </span>
+    <span className="shrink-0 whitespace-nowrap">
+      <span aria-hidden className="mx-1 text-ink-faint">·</span>
       <button
         type="button"
         data-native-setup-copy
@@ -276,16 +282,19 @@ function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotS
       >
         {label}
       </button>
-    </>
+    </span>
   )
-  let line: React.ReactNode
+  let line: string
+  let tail: React.ReactNode = null
   if (!setup) {
-    line = <>{setupText('missing', { packages: names })}{link(setupText('self'), setupText('selfHint', { command }))}</>
+    line = setupText('missing', { packages: names })
+    tail = link(setupText('self'), setupText('selfHint', { command }))
   } else if (setup.phase === 'installing') {
     line = setupText('installing', { packages: names })
   } else if (setup.phase === 'failed') {
     const { code, params, message } = setup.error
-    line = <>{fmt(backendCodeMsg(code, params, message) as UiMessage)}{link(setupText('copy'), command)}</>
+    line = fmt(backendCodeMsg(code, params, message) as UiMessage)
+    tail = link(setupText('copy'), command)
   } else if (setup.phase === 'running') {
     line = setupText('running')
   } else {
@@ -293,11 +302,13 @@ function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotS
   }
   return (
     <p
-      className="text-xs leading-relaxed text-ink-3"
+      className="flex items-baseline text-xs leading-4 text-ink-3"
       data-native-setup={setup?.phase ?? 'missing'}
+      title={missing.length > 2 ? missing.join('、') : line}
       aria-live="polite"
     >
-      {line}
+      <span className="min-w-0 truncate">{line}</span>
+      {tail}
     </p>
   )
 }
@@ -307,24 +318,18 @@ function SetupAction({ session, setup }: { session: NativeSessionInfo; setup: Na
   const store = useNativeSessionStore()
   const id = session.session_id
   if (setup?.phase === 'installing' || setup?.phase === 'running') {
-    return <ProgressBar pct={null} label={setupText(setup.phase)} className="mt-1 w-16 shrink-0" data-native-setup-progress />
+    return <ProgressBar pct={null} label={setupText(setup.phase)} className="w-16 shrink-0 self-center" data-native-setup-progress />
   }
   const primary =
     setup?.phase === 'ready'
-      ? <Button variant="primary" size="sm" data-native-setup-rerun onClick={() => void store.rerunGgplot(id)}>{setupText('rerun')}</Button>
+      ? <Button variant="primary" size="sm" className="shrink-0 whitespace-nowrap" data-native-setup-rerun onClick={() => void store.rerunGgplot(id)}>{setupText('rerun')}</Button>
       : (
-        <Button variant="primary" size="sm" data-native-setup-install onClick={() => void store.installGgplotPackages(id)}>
+        <Button variant="primary" size="sm" className="shrink-0 whitespace-nowrap" data-native-setup-install onClick={() => void store.installGgplotPackages(id)}>
           {setupText(setup?.phase === 'failed' ? 'retry' : 'install')}
         </Button>
       )
-  return (
-    <>
-      {primary}
-      <Button variant="ghost" size="icon-sm" aria-label={translate('actions.close')} onClick={() => store.dismiss(id)}>
-        <X size={ICON_SIZE.sm} />
-      </Button>
-    </>
-  )
+  // 关闭 × 只有一个：由卡片头部的终态那一颗负责（缺包卡一定是终态）
+  return primary
 }
 
 function StateIcon({ state }: { state: NativeSessionState }) {

@@ -10,6 +10,7 @@ import {
   fetchNativeSessions,
   fetchPanels,
   fetchRuntimeAssets,
+  startNativeGgplot,
   terminateNativeSession,
   type CapturedFigureDescriptor,
   type FigureSnapshotInvalidation,
@@ -37,6 +38,7 @@ vi.mock('@/lib/api', async (orig) => {
     continueNativeSession: vi.fn(),
     detachNativeSession: vi.fn(),
     terminateNativeSession: vi.fn(),
+    startNativeGgplot: vi.fn(),
     // 相邻 store 的副作用：本文件只量状态机，让它们安静成功
     fetchPanels: vi.fn().mockResolvedValue({ figures_dir: '', panels: [] }),
     fetchRuntimeAssets: vi.fn().mockResolvedValue({ assets: [] }),
@@ -1033,5 +1035,43 @@ describe('面板与会话的关系（角标判据）', () => {
     // 以 editable 为准，那是对端报上来的事实
     const s = bound({ state: 'barrier', editable: false })
     expect(nativePanelState(s, 'runtime:fig.py#Fig1', 'native')).toBe('running')
+  })
+})
+
+describe('ggplot 卡片的堆叠与残留', () => {
+  const ggplot = (id: string, target: string, state: string, extra: object = {}) =>
+    ({ session_id: id, sequence: 1, state, owner: 'desktop', capture_source: 'ggplot2', target_display: target, descriptors: [], stems: [], ...extra }) as never
+  const missing = (packages: string) => ({ script_error: { message: 'x', code: 'r_packages_missing', params: { packages } } })
+
+  beforeEach(() => {
+    useNativeSessionStore.getState().clear()
+    vi.mocked(startNativeGgplot).mockReset()
+  })
+
+  it('同一脚本新起一次 ggplot 会话：自动收掉该脚本之前已结束的 ggplot 卡片，别的脚本的与还活着的不动', async () => {
+    useNativeSessionStore.setState({
+      sessions: {
+        old1: ggplot('old1', 'fig.R', 'failed', missing('ggplot2')),
+        old2: ggplot('old2', 'fig.R', 'ended'),
+        other: ggplot('other', 'other.R', 'ended'),
+        live: ggplot('live', 'fig.R', 'running_script'),
+      },
+    })
+    vi.mocked(startNativeGgplot).mockResolvedValue({ session: ggplot('fresh', 'fig.R', 'running_script', { sequence: 2 }) })
+    await useNativeSessionStore.getState().startGgplot({ script: 'fig.R', object: 'p', frame_pt: [1, 1] })
+    const ids = Object.keys(useNativeSessionStore.getState().sessions).sort()
+    expect(ids).toEqual(['fresh', 'live', 'other'])
+  })
+
+  it('任一处装包成功：收掉缺的包都已装上的已结束卡片；还缺别的包的留着', () => {
+    useNativeSessionStore.setState({
+      sessions: {
+        a: ggplot('a', 'a.R', 'failed', missing('ggplot2, svglite')),
+        b: ggplot('b', 'b.R', 'failed', missing('ggplot2, jsonlite')),
+        c: ggplot('c', 'c.R', 'ended'),
+      },
+    })
+    useNativeSessionStore.getState().settleInstalledPackages(['ggplot2', 'svglite'])
+    expect(Object.keys(useNativeSessionStore.getState().sessions).sort()).toEqual(['b', 'c'])
   })
 })

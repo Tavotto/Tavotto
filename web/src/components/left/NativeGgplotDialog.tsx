@@ -11,11 +11,12 @@ import {
 } from '@/lib/api'
 import { pickAnyFile, pickDirectory } from '@/lib/desktop'
 import { t as translate } from '@/i18n'
-import { useNativeSessionStore } from '@/store/nativeSessionStore'
+import { rInstallCommand, useNativeSessionStore } from '@/store/nativeSessionStore'
 import { cn } from '@/lib/utils'
 import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { TextArea, TextInput } from '../ui/Input'
+import { ProgressBar } from '../ui/ProgressBar'
 import { Segmented } from '../ui/Segmented'
 import { CopyAction } from '../ai/CopyAction'
 
@@ -45,6 +46,9 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
   const [invitation, setInvitation] = useState<{ command: string; expires_in: number } | null>(null)
   /** 找图这一步就发现缺包（新机器常连 jsonlite 都没有）：就地给「安装这些包」，不让人卡在一句话上 */
   const [missing, setMissing] = useState<string[]>([])
+  /** 就地安装的进展：安装中保留缺包提示并显示进度；失败后主按钮改「重试」 */
+  const [installing, setInstalling] = useState(false)
+  const [installFailed, setInstallFailed] = useState(false)
   const [owner] = useState(() => captureProjectEpoch())
   const objectInput = useRef<HTMLInputElement>(null)
   const dimensions = [Number(width) * 72 / 25.4, Number(height) * 72 / 25.4] as [number, number]
@@ -96,9 +100,12 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       setView('none')
     } catch (e) {
       if (owner.still()) {
-        setMissing(missingFrom(e))
-        // 后端带稳定 code 的失败按当前语言说（如 Rscript 不能执行）；没 code 才退回原文
-        setError(e instanceof Error ? backendErrorText(e) : sc(mode === 'run' ? 'nativeGgplot.failed' : 'nativeGgplot.inviteFailed'))
+        const lacking = missingFrom(e)
+        setMissing(lacking)
+        setInstallFailed(false)
+        // 缺包不是报错：只留下面那行 ink-2 的「这个 R 还缺这些包」，有「安装这些包」按钮接着办
+        // 别的后端失败带稳定 code 的按当前语言说（如 Rscript 不能执行）；没 code 才退回原文
+        setError(lacking.length ? '' : e instanceof Error ? backendErrorText(e) : sc(mode === 'run' ? 'nativeGgplot.failed' : 'nativeGgplot.inviteFailed'))
       }
     } finally {
       if (owner.still()) setBusy(false)
@@ -120,6 +127,8 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
   const install = async () => {
     if (!missing.length || busy || !owner.still()) return
     setBusy(true)
+    setInstalling(true)
+    setInstallFailed(false)
     setError('')
     try {
       await installNativeGgplotPackages({
@@ -128,12 +137,20 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
         ...(library.trim() ? { library: library.trim() } : {}),
       })
       if (!owner.still()) return
+      // 别处（别的脚本的缺包卡）缺的正是这些包的，一并收掉
+      useNativeSessionStore.getState().settleInstalledPackages(missing)
       setMissing([])
     } catch (e) {
-      if (owner.still()) setError(e instanceof Error ? backendErrorText(e) : sc('nativeGgplot.failed'))
+      if (owner.still()) {
+        setInstallFailed(true)
+        setError(e instanceof Error ? backendErrorText(e) : sc('nativeGgplot.failed'))
+      }
       return
     } finally {
-      if (owner.still()) setBusy(false)
+      if (owner.still()) {
+        setBusy(false)
+        setInstalling(false)
+      }
     }
     // 装好了就接着跑原来那一下（与会话卡片「装好后自动重跑」一致）
     await run()
@@ -145,6 +162,7 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
     setTimeout(() => objectInput.current?.focus(), 0)
   }
   const label = (key: string, values?: Record<string, unknown>) => sc(`nativeGgplot.${key}`, values)
+  const packageNames = missing.join('、')
 
   const description =
     view === 'pick'
@@ -158,20 +176,20 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
     view === 'pick'
       ? {
           secondary: <Button variant="secondary" disabled={busy} onClick={backToForm}>{label('back')}</Button>,
-          primary: <Button disabled={!picked || busy} onClick={() => void useChoice()}>{label('useThis')}</Button>,
+          primary: <Button variant="primary" disabled={!picked || busy} onClick={() => void useChoice()}>{label('useThis')}</Button>,
         }
       : view === 'none'
         ? {
             secondary: <Button variant="secondary" onClick={onClose}>{translate('actions.cancel')}</Button>,
-            primary: <Button onClick={backToForm}>{label('backToForm')}</Button>,
+            primary: <Button variant="primary" onClick={backToForm}>{label('backToForm')}</Button>,
           }
         : {
             secondary: invitation ? undefined : <Button variant="secondary" disabled={busy} onClick={onClose}>{translate('actions.cancel')}</Button>,
             primary: invitation
-              ? <Button onClick={onClose}>{label('done')}</Button>
+              ? <Button variant="primary" onClick={onClose}>{label('done')}</Button>
               : missing.length
-                ? <Button data-native-ggplot-install disabled={busy} onClick={() => void install()}>{translate('nativeSession.setup.install', { ns: 'workspace' })}</Button>
-                : <Button disabled={!ready || busy} onClick={() => void run()}>{label(mode === 'run' ? 'run' : 'generateCommand')}</Button>,
+                ? <Button variant="primary" data-native-ggplot-install disabled={busy} onClick={() => void install()}>{translate(installFailed ? 'nativeSession.setup.retry' : 'nativeSession.setup.install', { ns: 'workspace' })}</Button>
+                : <Button variant="primary" disabled={!ready || busy} onClick={() => void run()}>{label(mode === 'run' ? 'run' : 'generateCommand')}</Button>,
           }
 
   return (
@@ -280,7 +298,40 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
               </div>
             </>
           )}
-          {error && <p role="alert" className="text-xs text-danger">{error}</p>}
+          {missing.length > 0 && (
+            <div className="flex flex-col gap-1.5" data-native-ggplot-missing>
+              <p className="text-xs text-ink-2">
+                {translate('backend.r_packages_missing', { ns: 'errors', packages: packageNames })}
+              </p>
+              {installing && (
+                <div className="flex items-center gap-2" data-native-ggplot-installing>
+                  <p className="min-w-0 truncate text-xs text-ink-3">
+                    {translate('nativeSession.setup.installing', { ns: 'workspace', packages: packageNames })}
+                  </p>
+                  <ProgressBar pct={null} label={translate('nativeSession.setup.installing', { ns: 'workspace', packages: packageNames })} className="w-16 shrink-0" />
+                </div>
+              )}
+            </div>
+          )}
+          {error && !installing && (
+            <p role="alert" className="text-xs text-danger">
+              {error}
+              {installFailed && missing.length > 0 && (
+                <>
+                  <span aria-hidden className="mx-1 text-ink-faint">·</span>
+                  <button
+                    type="button"
+                    data-native-ggplot-copy
+                    title={rInstallCommand(missing)}
+                    className="whitespace-nowrap text-ink-3 underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink"
+                    onClick={() => void navigator.clipboard?.writeText(rInstallCommand(missing)).catch(() => {})}
+                  >
+                    {translate('nativeSession.setup.copy', { ns: 'workspace' })}
+                  </button>
+                </>
+              )}
+            </p>
+          )}
         </div>
       )}
     </Dialog>

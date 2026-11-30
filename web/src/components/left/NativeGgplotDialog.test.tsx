@@ -131,12 +131,88 @@ describe('NativeGgplotDialog 找图这一步就缺包', () => {
       .mockResolvedValueOnce({ objects: [{ name: 'p', line: 2 }], printed: false })
     await click('运行并捕获')
     expect(button('安装这些包')).toBeTruthy()
-    expect(document.body.textContent).toContain('ggplot2, jsonlite')
+    expect(document.body.textContent).toContain('这个 R 还缺这些包：ggplot2、jsonlite')
     await act(async () => {
       button('安装这些包').click()
       for (let i = 0; i < 5; i++) await Promise.resolve()
     })
     expect(vi.mocked(installNativeGgplotPackages).mock.calls[0]![0]).toMatchObject({ packages: ['ggplot2', 'jsonlite'] })
     expect(vi.mocked(startNativeGgplot).mock.calls[0]![0]).toMatchObject({ object: 'p' })
+  })
+})
+
+describe('NativeGgplotDialog 缺包态与按钮', () => {
+  const lack = () =>
+    vi.mocked(findNativeGgplotObjects).mockImplementation(() =>
+      Promise.reject(new ApiError('missing', 422, { code: 'r_packages_missing', params: { packages: 'ggplot2,jsonlite' } })),
+    )
+  beforeEach(() => { vi.mocked(installNativeGgplotPackages).mockReset() })
+
+  it('页脚主按钮是 primary、次按钮是 secondary（不再是纯文字）', async () => {
+    expect(button('运行并捕获').dataset.variant).toBe('primary')
+    expect(button('取消').dataset.variant).toBe('secondary')
+    finds([{ name: 'p1', line: 1 }, { name: 'p2', line: 2 }])
+    await click('运行并捕获')
+    expect(button('用这张图').dataset.variant).toBe('primary')
+    expect(button('返回').dataset.variant).toBe('secondary')
+    await click('返回')
+    finds([], false)
+    await click('运行并捕获')
+    expect(button('返回填写').dataset.variant).toBe('primary')
+  })
+
+  it('缺包提示是普通 ink-2 一行，不是红色错误，也不再叫人去 R 里 install.packages()', async () => {
+    lack()
+    await click('运行并捕获')
+    const hint = document.body.querySelector('[data-native-ggplot-missing] p') as HTMLElement
+    expect(hint.textContent).toBe('这个 R 还缺这些包：ggplot2、jsonlite')
+    expect(hint.className).toContain('text-ink-2')
+    expect(document.body.querySelector('[role="alert"]')).toBeNull()
+    expect(document.body.textContent).not.toContain('install.packages()')
+    expect(button('安装这些包').dataset.variant).toBe('primary')
+  })
+
+  it('安装中：提示行还在，旁边是「正在安装 …」加点阵，按钮置灰', async () => {
+    lack()
+    await click('运行并捕获')
+    vi.mocked(installNativeGgplotPackages).mockReturnValue(new Promise(() => {}))
+    await act(async () => { button('安装这些包').click() })
+    const box = document.body.querySelector('[data-native-ggplot-missing]') as HTMLElement
+    expect(box.textContent).toContain('这个 R 还缺这些包')
+    expect(box.querySelector('[data-native-ggplot-installing]')!.textContent).toContain('正在安装 ggplot2、jsonlite…')
+    expect(box.querySelector('[role="progressbar"]')).not.toBeNull()
+    expect(button('安装这些包').disabled).toBe(true)
+  })
+
+  it('安装失败：主按钮改「重试」，小字「复制安装命令」复制 install.packages(c(...))，原因按码说', async () => {
+    lack()
+    await click('运行并捕获')
+    vi.mocked(installNativeGgplotPackages).mockImplementation(() =>
+      Promise.reject(new ApiError('x', 502, { code: 'r_package_unavailable', params: { packages: 'jsonlite' } })),
+    )
+    await click('安装这些包')
+    expect(button('安装这些包')).toBeUndefined()
+    expect(button('重试').dataset.variant).toBe('primary')
+    expect(document.body.querySelector('[role="alert"]')!.textContent).toContain('CRAN 上没有这些包：jsonlite，检查包名是否写对。')
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+    await act(async () => { (document.body.querySelector('[data-native-ggplot-copy]') as HTMLElement).click() })
+    expect(writeText).toHaveBeenCalledWith('install.packages(c("ggplot2", "jsonlite"))')
+  })
+
+  it('装好后收掉缺这些包的已结束卡片（别的脚本的也一并）', async () => {
+    useNativeSessionStore.setState({
+      sessions: {
+        a: { session_id: 'a', sequence: 1, state: 'failed', owner: 'desktop', capture_source: 'ggplot2', target_display: 'other.R',
+          script_error: { message: 'x', code: 'r_packages_missing', params: { packages: 'ggplot2,jsonlite' } } },
+      } as never,
+    })
+    lack()
+    await click('运行并捕获')
+    vi.mocked(installNativeGgplotPackages).mockResolvedValue({ installed: ['ggplot2', 'jsonlite'], failed: [] })
+    vi.mocked(findNativeGgplotObjects).mockReset()
+    vi.mocked(findNativeGgplotObjects).mockResolvedValue({ objects: [], printed: false })
+    await click('安装这些包')
+    expect(useNativeSessionStore.getState().sessions.a).toBeUndefined()
   })
 })

@@ -184,7 +184,9 @@ interface NativeSessionStore {
   refresh: (projectRoot?: string) => Promise<void>
   /** 收起一条终态会话的卡片 */
   dismiss: (sessionId: string) => void
-  /** 起一条 ggplot2 会话并记住启动参数；失败原样抛给调用方（对话框自己显示） */
+  /** 任一处装好了这些包：收掉缺的包都已装上的、已结束的 ggplot 卡片（它们的「缺包」已经不成立） */
+  settleInstalledPackages: (installed: string[], keep?: string) => void
+  /** 起一条 ggplot2 会话并记住启动参数；同一脚本之前已结束的 ggplot 卡片自动收掉；失败原样抛给调用方（对话框自己显示） */
   startGgplot: (launch: NativeGgplotLaunch) => Promise<void>
   /** 缺包卡上点「安装这些包」：点击即同意，装完用同一组参数重新运行 */
   installGgplotPackages: (sessionId: string) => Promise<void>
@@ -550,6 +552,23 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     if (!owner.still()) return
     set((s) => ({ ggplotLaunches: { ...s.ggplotLaunches, [result.session.session_id]: launch } }))
     get().applyEvent(result.session)
+    // 同一脚本再起一次：之前已结束的那些 ggplot 卡片（缺包 / 失败 / 跑完）不再堆着，只留这一次的
+    for (const old of Object.values(get().sessions)) {
+      if (
+        old.session_id !== result.session.session_id &&
+        old.capture_source === 'ggplot2' &&
+        old.target_display === result.session.target_display
+      ) get().dismiss(old.session_id)
+    }
+  },
+
+  settleInstalledPackages: (installed, keep) => {
+    if (!installed.length) return
+    for (const one of Object.values(get().sessions)) {
+      if (one.session_id === keep) continue
+      const needs = missingRPackages(one)
+      if (needs.length && needs.every((name) => installed.includes(name))) get().dismiss(one.session_id)
+    }
   },
 
   installGgplotPackages: async (sessionId) => {
@@ -573,6 +592,8 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
       return
     }
     if (!owner.still()) return
+    // 这些包装好了：别的脚本里同样缺它们的已结束卡片一并收掉；本卡留着，接着跑或给「重新运行」
+    get().settleInstalledPackages(packages, sessionId)
     if (!launch) return setup({ phase: 'ready', packages })
     setup({ phase: 'running', packages })
     await get().rerunGgplot(sessionId)
