@@ -930,6 +930,93 @@ def _check_legend_style_mismatch(
         )
 
 
+#: ADR 0219 关系层里进问题面板的发现（与 `engine/figrelations.ISSUE_CHECKS`、`preflight.ts` 的 `RELATION_CHECKS` 同值）。
+#: 图例 ↔ 系列不在这里：它只有一份，即上面的 `legend-style-mismatch`（只认 worker 确证的来源）
+RELATION_CHECKS = ("errorbar-color-mismatch", "condition-style-mismatch")
+#: 每条检查认的属性闭集（也是文案 key 的后缀；顺序 = 关系层报告的先后）
+RELATION_PROPS = {"condition-style-mismatch": ("color", "marker")}
+_RELATION_KEY_SUFFIX = {"color": "Color", "marker": "Marker"}
+
+
+def _pair(value: object) -> list[str] | None:
+    """关系层 `values[prop]` 的 `[这一方, 另一方]`：两个字符串才收（文案参数只放字符串）。"""
+    if isinstance(value, list) and len(value) == 2 and all(isinstance(v, str) for v in value):
+        return [value[0], value[1]]
+    return None
+
+
+def _check_figure_relations(
+    panel: dict, manifest: dict, pid: str, hidden_legends: set[str], sink: _Sink
+) -> None:
+    """ADR 0219：图的科研关系层的发现**只折叠、不重算**——判据在 worker（`engine/figrelations.py`）。
+
+    只收 `relations.status == "ok"`、`check` 在 `RELATION_CHECKS` 里、`confidence == "certain"` 的；`inferred` 只给改图助手。
+    主语（`subject`）必须是这张 manifest 里画出来的元素。**只认这张面板自己那份渲染**（ADR 0017）：面板过期、或文档里的
+    override 还没画进这份 manifest（`unapplied_overrides`）时整段不判——显示回退借来的 manifest 不产生发现。
+    与 `preflight.ts` 的 `checkFigureRelations` 同源（golden `relation-*`）。"""
+    rel = manifest.get("relations")
+    if not isinstance(rel, dict) or rel.get("status") != "ok":
+        return
+    if panel.get("stale") or (_num(panel.get("unapplied_overrides")) or 0) > 0:
+        return
+    findings = rel.get("findings")
+    if not isinstance(findings, list):
+        return
+    by_gid = {
+        str(el.get("gid")): el for el in manifest.get("elements") or [] if isinstance(el, dict)
+    }
+    for f in findings:
+        if not isinstance(f, dict) or f.get("confidence") != "certain":
+            continue
+        check = f.get("check")
+        if check not in RELATION_CHECKS:
+            continue
+        subject = f.get("subject")
+        if not isinstance(subject, str) or not subject:
+            continue
+        el = by_gid.get(subject)
+        if el is None or not _is_drawn(el, hidden_legends):
+            continue
+        other = f.get("other") if isinstance(f.get("other"), str) else None
+        raw_detail = f.get("detail") if isinstance(f.get("detail"), dict) else {}
+        raw_values = raw_detail.get("values") if isinstance(raw_detail.get("values"), dict) else {}
+        if check == "errorbar-color-mismatch":
+            bar = raw_values.get("errorbar")
+            own = raw_values.get("series")
+            if not isinstance(bar, str) or not isinstance(own, str):
+                continue
+            sink.add(
+                check,
+                f"误差线是 {bar}，与另一个系列同色，但它自己的系列是 {own}——读者会把误差归到那个系列",
+                message=("errorbarColorMismatch", {"errorbar": bar, "series": own}),
+                object_ids=[pid],
+                gids=[subject],
+                detail={"other": other, "values": {"errorbar": bar, "series": own}},
+                worse=1,
+            )
+            continue
+        allowed = RELATION_PROPS[check]
+        props = [p for p in f.get("props") or [] if p in allowed and _pair(raw_values.get(p))]
+        if not props:
+            continue
+        values = {p: _pair(raw_values.get(p)) for p in props}
+        first = props[0]
+        this_v, other_v = values[first]
+        detail: dict = {"other": other, "props": props, "values": values}
+        text = f"同一条件在这个子图里是 {this_v}，在另一个子图里是 {other_v}（{'、'.join(props)}）"
+        key = "conditionStyleMismatch" + _RELATION_KEY_SUFFIX[first]
+        params = {"here": this_v, "there": other_v}
+        sink.add(
+            check,
+            text,
+            message=(key, params),
+            object_ids=[pid],
+            gids=[subject],
+            detail=detail,
+            worse=len(props),
+        )
+
+
 def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
     manifest = panel.get("manifest")
     if not isinstance(manifest, dict):
@@ -1201,6 +1288,8 @@ def _check_panel_axes(panel: dict, profile: dict, sink: _Sink) -> None:
     _check_bar_baseline_truncated(manifest, pid, hidden_legends, sink)
     # 图例示意与它代表的曲线 / 柱看得见的样式对不上：同属客观不一致，进 warn；不自动修（见 `legend_style_diffs`）
     _check_legend_style_mismatch(manifest, pid, hidden_legends, sink)
+    # ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
+    _check_figure_relations(panel, manifest, pid, hidden_legends, sink)
 
     # --- 数据语义：只给建议，绝不替用户裁决 ---
     for ax, roles in sorted(roles_by_axes.items()):
