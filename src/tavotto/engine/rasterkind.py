@@ -82,7 +82,8 @@ def _extract(path: str) -> dict | None:
         return None
 
 
-CACHE_MAX = 512
+#: 缓存要装得下一个项目的全部位图（每条只是四个整数），否则超过上限的项目每次扫描都会把旧结论挤掉重算
+CACHE_MAX = 4096
 QUEUE_MAX = 2048
 
 _LOCK = threading.Lock()
