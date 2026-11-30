@@ -118,4 +118,17 @@ describe('dotField：主页拖放区的点阵聚拢', () => {
     }
     expect(frames).toBeLessThan(600)
   })
+
+  it('上一次的波纹还没播完又拖进来：波纹收掉，但这次拖动的状态保留（不回到静止）', () => {
+    let s = run(IDLE, true, { x: 100, y: 60 }, 60)
+    s = landField(s, { x: 100, y: 60 }, SIZE)
+    // 松手后 200ms 又拖进来，光标在别处
+    for (let i = 0; i < 12; i++) s = stepField(s, false, null, SIZE, 1000 / 60).state
+    for (let i = 0; i < 60; i++) s = stepField(s, true, { x: 500, y: 100 }, SIZE, 1000 / 60).state
+    expect(s.wave).toBe(-1)
+    expect(isIdle(s)).toBe(false)
+    expect(s.on).toBeGreaterThan(0.9)
+    expect(s.c!.x).toBeGreaterThan(400)
+    expect(densityAt(s, 500, 100, false)).toBeGreaterThan(0.5)
+  })
 })

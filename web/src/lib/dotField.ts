@@ -113,7 +113,11 @@ export function stepField(
   if (n.wave >= 0) {
     n.wave = Math.min(1, n.wave + Math.min(48, dtMs) / WAVE_MS)
     if (n.wave > WAVE_FADE_FROM) n.fade = Math.max(0, 1 - (n.wave - WAVE_FADE_FROM) / (1 - WAVE_FADE_FROM))
-    if (n.wave >= 1) return { state: { ...IDLE }, moving: false }
+    if (n.wave >= 1) {
+      // 波纹播完时如果又有文件在拖（上一次松手后半秒内再拖进来），只收掉波纹，保留这次拖动的状态
+      if (dragging) return { state: { ...n, wave: -1, waveMax: 0, fade: 1 }, moving: true }
+      return { state: { ...IDLE }, moving: false }
+    }
     moving = true
   }
   return { state: n, moving }

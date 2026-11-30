@@ -92,4 +92,22 @@ describe('主页拖放区的点阵聚拢层', () => {
     fire('drop', 100, 50)
     expect(field()).toBeNull()
   })
+
+  it('松手后波纹没播完又拖进来：画布不会被卸掉、这次拖动照样看得见', () => {
+    const rerender = render(<Host dragging />)
+    fire('dragover', 100, 50)
+    fire('drop', 100, 50)
+    rerender(<Host dragging={false} />)
+    act(() => {
+      vi.advanceTimersByTime(150)
+    })
+    rerender(<Host dragging />)
+    for (let i = 0; i < 40; i++) {
+      fire('dragover', 300, 50)
+      act(() => {
+        vi.advanceTimersByTime(50)
+      })
+    }
+    expect(field()).not.toBeNull()
+  })
 })

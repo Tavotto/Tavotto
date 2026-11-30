@@ -114,6 +114,8 @@ export function DotDropField({ hostRef, dragging }: { hostRef: RefObject<HTMLEle
       if (!host || !draggingRef.current) return
       const r = host.getBoundingClientRect()
       cursor.current = { x: e.clientX - r.left, y: e.clientY - r.top }
+      // 画布万一已经卸了（例如上一次的波纹刚播完），拖动中就重新挂上
+      if (!prefersReducedMotion()) setActive(true)
       kick()
     }
     const onDrop = (e: DragEvent) => {
