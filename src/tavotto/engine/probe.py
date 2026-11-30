@@ -1180,7 +1180,7 @@ def inventory_entry(path: Path, figures_dir: Path, registered: set[str], seen: d
             candidates.append(e)
     if rel in registered:
         reason = REASON_REGISTERED
-    elif discover.is_infrastructure_name(path.name):
+    elif discover.is_infrastructure_name(path.name) or discover.is_prepare_script(path):
         reason = REASON_INFRASTRUCTURE
     elif problem is not None:
         # 读不动 / 解码不了 / 两边都判语法错误：`problem` 说清是哪一种（U03）。
