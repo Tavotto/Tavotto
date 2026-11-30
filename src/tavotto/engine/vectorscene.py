@@ -245,17 +245,24 @@ class _Ctx:
         self.items: dict[str, tuple[float, float, float, float]] = {}  # 已解出的本批元素的外接框
         #: 画布上已落地对象的可引用名（对象显示名 / 组名）→ 外接框或 `vectorgeom.AMBIGUOUS`；本批优先，找不到才查它
         self.canvas_items: dict = {}
+        #: 条目名 → 它的 `item` 锚点实际解析到的 `[(目标名, "batch" | "canvas")]`（`solve` 回给调用方算依赖）
+        self.resolved: dict[str, list[tuple[str, str]]] = {}
 
 
 def _item_box(ctx: _Ctx, name: object, item: str) -> tuple[float, float, float, float]:
-    """`item` 锚点的目标外接框：**同批优先**（含机理图条目），再找画布上已有对象（显示名 / 组名）；找不到 `unknown_ref`、重名 `ambiguous_ref`。"""
+    """`item` 锚点的目标外接框：**同批优先**（含机理图条目；按声明顺序——还没声明的同名条目不算），再找画布上已有对象（显示名 / 组名）；
+    找不到 `unknown_ref`、重名 `ambiguous_ref`。每次解析记进 `ctx.resolved[条目名]`：`(目标名, "batch" | "canvas")`——
+    依赖（方案的 `depends_on`、持久锚点的 id）按**实际解析到的**算，不凭名字集合推断。"""
     box = ctx.items.get(name)  # type: ignore[arg-type]
+    source = "batch"
     if box is None and isinstance(name, str):
         box = ctx.canvas_items.get(name)
+        source = "canvas"
         if box == AMBIGUOUS:
             raise SceneError("ambiguous_ref", item, name)
     if box is None:
         raise SceneError("unknown_ref", item, "item")
+    ctx.resolved.setdefault(item, []).append((str(name), source))
     return box  # type: ignore[return-value]
 
 
@@ -775,6 +782,7 @@ def solve(
         "anchors": anchors,
         "fits": fits,
         "statistical": statistical,
+        "resolutions": ctx.resolved,
         "errors": [],
     }
 

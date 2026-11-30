@@ -183,12 +183,22 @@ def canvas_name_ids(objects: list[dict]) -> dict:
 
 
 def stamp_canvas_refs(solved: dict, items: list[dict], live: list[dict]) -> None:
-    """指向画布已有对象的 `item` 锚点（名字不在本批里）：持久锚点里补上目标的稳定 id / 组 id（显示名会被用户改，id 不会）。"""
-    batch = {str(it.get("name")) for it in items if isinstance(it, dict)}
+    """指向画布已有对象的 `item` 锚点：持久锚点里补上目标的稳定 id / 组 id（显示名会被用户改，id 不会）。
+    **按求解时实际解析到的目标**（`solved["resolutions"]`）判断是画布还是同批，不凭名字集合——先锚画布对象、后声明同名条目时，前者仍是画布的。"""
+    canvas_pairs = {
+        (item, nm)
+        for item, lst in (solved.get("resolutions") or {}).items()
+        for nm, src in lst
+        if src == "canvas"
+    }
     ids = canvas_name_ids(live)
     for rec in solved.get("anchors") or []:
         spec = (rec.get("anchor") or {}).get("item")
-        if isinstance(spec, dict) and spec.get("name") not in batch and spec.get("name") in ids:
+        if (
+            isinstance(spec, dict)
+            and (rec.get("item"), spec.get("name")) in canvas_pairs
+            and spec.get("name") in ids
+        ):
             spec.update(ids[spec["name"]])
 
 

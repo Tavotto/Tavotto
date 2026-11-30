@@ -1592,23 +1592,22 @@ def _stat_gate(s: _State, i: int, it: dict) -> None:
     raise EditError("needs_confirmation", i, name)
 
 
-def _canvas_deps(items: list[dict], live: list[dict]) -> dict[str, set[str]]:
-    """每个条目的位置所依据的**画布对象 id**（`item` 锚点指向画布上已有对象的显示名 / 组名；组 = 所有成员 id；经本批条目传递的也算）。
+def _canvas_deps(
+    items: list[dict], live: list[dict], resolutions: dict[str, list[tuple[str, str]]]
+) -> dict[str, set[str]]:
+    """每个条目的位置所依据的**画布对象 id**，按 `vectorscene.solve` 解析 `item` 锚点时**实际解析到的目标**算（`resolutions`：
+    条目名 → `[(目标名, "batch" | "canvas")]`，按声明顺序、同批优先），不凭名字集合推断：
+    指向画布对象的显示名 / 组名 → 该对象 id（组 = 所有成员 id）；指向本批条目 → 沿着那个条目的依赖传递（A 锚 B、B 锚画布对象 C，A 也依赖 C）。
     进方案的 `depends_on`：出方案后这些对象被挪 / 被删 = 新对象会落到旧位置，前端按基线核对把方案作废（同子图的做法）。"""
     ids = vectorgeom.canvas_name_ids(live)
-    batch = {str(it.get("name")) for it in items if isinstance(it, dict)}
     direct: dict[str, set[str]] = {}
     via: dict[str, set[str]] = {}
     for it in items:
         if not isinstance(it, dict):
             continue
         name = str(it.get("name"))
-        anchors = list(vectorscene._anchors_of(it))  # noqa: SLF001
-        anchors += [t for t in (it.get("fit") or []) if isinstance(t, dict)]
-        for a in anchors:
-            spec = a.get("item") if isinstance(a, dict) else None
-            nm = spec.get("name") if isinstance(spec, dict) else None
-            if nm in batch:
+        for nm, src in resolutions.get(name, []):
+            if src == "batch":
                 via.setdefault(name, set()).add(nm)
             elif nm in ids:
                 ref = ids[nm]
@@ -1622,7 +1621,8 @@ def _canvas_deps(items: list[dict], live: list[dict]) -> dict[str, set[str]]:
                         }:
                             direct.setdefault(name, set()).add(o["id"])
     out: dict[str, set[str]] = {}
-    for name in batch:  # 经本批条目传递：A 锚在 B 上、B 锚在画布对象 C 上，A 也依赖 C
+    for it in items:
+        name = str(it.get("name")) if isinstance(it, dict) else ""
         seen, stack, acc = set(), [name], set()
         while stack:
             cur = stack.pop()
@@ -1727,7 +1727,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             prep, solved["objects"], (s.context or {}).get("locale") or "zh"
         ),
     ]
-    canvas_deps = _canvas_deps(items, s.live())
+    canvas_deps = _canvas_deps(items, s.live(), solved.get("resolutions") or {})
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
     for o in s.out:
         if isinstance(o, dict):

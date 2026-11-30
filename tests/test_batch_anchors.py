@@ -383,3 +383,73 @@ def test_the_annotate_plan_path_resolves_canvas_names_like_the_vector_edit_add()
         lay, canvas, [_text("t", "x", A("没有这个", "e"))], lambda *_a, **_k: {}, None, None
     )  # noqa: SLF001
     assert bad["ok"] is False and bad["errors"][0]["code"] == "unknown_ref"
+
+
+# ------------------------------------------------------------------ Codex #2434 复核：依赖按解析时实际指向的目标算，不凭名字集合推断
+
+
+def _scene_with_target():
+    res = ve.propose_memory(
+        _canvas(),
+        [_add(_frame(), _shape("tgt", A("frm", "nw", (20, 20))))],
+        context={"locale": "zh"},
+    )
+    assert res["ok"], res.get("errors")
+    return res["objects"]
+
+
+def _dep_of(res, name_text):
+    t = next(o for o in res["objects"] if o.get("text") == name_text or o.get("name") == name_text)
+    ch = next(c for c in res["changes"] if c["id"] == t["id"])
+    return set(ch.get("depends_on") or [])
+
+
+def test_a_later_batch_item_with_the_same_name_does_not_hide_the_canvas_dependency():
+    """Codex 的复现：画布有 `target`；本批先声明 `a` 锚在它上，后声明同名条目 `target`（再锚在 `a` 上）。
+    `solve` 按声明顺序解析——`a` 实际指向的是**画布对象**，所以 `a` 依赖它；后声明的 `target` 经 `a` 传递依赖它。"""
+    objs = _scene_with_target()
+    canvas_target = _obj(objs, "形状 · tgt")
+    res = _plan(
+        objs,
+        _add(
+            _text(
+                "a", "先声明", A("形状 · tgt", "e", (2, 0))
+            ),  # 此刻本批里还没有 `形状 · tgt`：解析到画布对象
+            _shape(
+                "形状 · tgt", A("a", "e", (3, 0)), (3, 3), frame=None
+            ),  # 同名，后声明，锚在 a 上
+        ),
+    )
+    assert res["ok"], res.get("errors")
+    assert _dep_of(res, "先声明") == {canvas_target["id"]}
+    later = next(
+        o
+        for o in res["objects"]
+        if o.get("type") == "shape" and o["id"] not in {x["id"] for x in objs}
+    )
+    assert {canvas_target["id"]} == set(
+        next(c for c in res["changes"] if c["id"] == later["id"]).get("depends_on") or []
+    )
+    # 持久锚点的稳定 id 也按实际解析来：a 的锚点指向画布对象，要带 id
+    a = next(o for o in res["objects"] if o.get("text") == "先声明")
+    assert (
+        next(e for e in a["anchor"]["anchors"] if "item" in e)["item"]["id"] == canvas_target["id"]
+    )
+
+
+def test_a_batch_item_declared_first_wins_and_creates_no_canvas_dependency():
+    objs = _scene_with_target()
+    res = _plan(
+        objs,
+        _add(
+            _frame("二"),
+            _shape(
+                "形状 · tgt", A("frm", "nw", (60, 20)), (4, 4)
+            ),  # 同批先声明（与画布显示名同名）
+            _text("a", "后锚", A("形状 · tgt", "e", (1, 0)), frame="frm"),  # 解析到同批的那个
+        ),
+    )
+    assert res["ok"], res.get("errors")
+    assert _dep_of(res, "后锚") == set()  # 只依赖同批，没有画布依赖
+    a = next(o for o in res["objects"] if o.get("text") == "后锚")
+    assert not any("id" in e.get("item", {}) for e in a["anchor"]["anchors"])
