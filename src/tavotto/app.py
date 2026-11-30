@@ -173,6 +173,7 @@ from .engine import (
     projscan as engine_projscan,
     quicklayout as engine_quicklayout,
     rasterhint as engine_rasterhint,
+    rasterkind as engine_rasterkind,
     readiness as engine_readiness,
     receipt as engine_receipt,
     registry as engine_registry,
@@ -771,6 +772,10 @@ def scan_panels(unsupported: list[dict] | None = None) -> list[dict]:
             )
             if spec["px_w"] is not None:
                 entry.update(px_w=spec["px_w"], px_h=spec["px_h"])
+            if kind == "raster":
+                # 只读事实：这张位图「看起来」是哪类图（ADR 0227）。判据还没接；
+                # 永不抛异常、按 (路径, mtime, size) 缓存，矢量 / PDF 不带这个键。
+                entry["raster_kind"] = engine_rasterkind.classify(p)
             panel_stem, info = _disk_panel_rel(rel.replace("\\", "/"))
             # 注册表认的「这个文件是哪张图」（#1251）：前端按它匹配交接的 `?open=<stem>`，不再自己猜文件名 stem。
             # 只在与文件名 stem 不同时才发（没有 `artifacts` 映射的项目响应逐字节不变）

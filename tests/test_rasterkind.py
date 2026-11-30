@@ -1,0 +1,192 @@
+"""位图图类识别（ADR 0227 第 2 期）：只产出事实，结论只是「看起来」。
+
+夹具全部在测试里用 Pillow 现场生成（固定随机种子），不提交二进制。断言只比 status；
+每个样本离阈值足够远——再把每个阈值上下各挪 20%，结论不变。
+"""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+
+pytest.importorskip("PIL")
+from PIL import Image, ImageDraw  # noqa: E402
+
+from tavotto.engine import rasterkind as rk  # noqa: E402
+
+
+def _line_chart() -> Image.Image:
+    im = Image.new("RGB", (800, 600), "white")
+    d = ImageDraw.Draw(im)
+    d.line([(80, 50), (80, 520), (750, 520)], fill="black", width=2)
+    pts = [(80 + i * 60, 500 - (i * 37 % 11) * 30 - i * 10) for i in range(11)]
+    d.line(pts, fill="black", width=2)
+    for x, y in pts:
+        d.ellipse([x - 4, y - 4, x + 4, y + 4], outline="black")
+    for k in range(6):  # 文字块
+        d.rectangle([100 + k * 100, 540, 160 + k * 100, 552], fill="black")
+    return im
+
+
+def _bar_chart() -> Image.Image:
+    im = Image.new("RGB", (800, 600), "white")
+    d = ImageDraw.Draw(im)
+    cols = [(31, 119, 180), (255, 127, 14), (44, 160, 44), (214, 39, 40)]
+    for i in range(8):
+        top = 500 - (i * 53 % 300) - 60
+        d.rectangle([80 + i * 80, top, 130 + i * 80, 500], fill=cols[i % 4], outline=(0, 0, 0))
+    d.line([(60, 500), (750, 500)], fill="black", width=2)
+    d.line([(60, 50), (60, 500)], fill="black", width=2)
+    return im
+
+
+def _photo(w=600, h=450, seed=1) -> Image.Image:
+    rnd = random.Random(seed)
+    im = Image.new("RGB", (w, h))
+    px = im.load()
+    for y in range(h):
+        for x in range(w):
+            n = rnd.randint(-2, 2)
+            px[x, y] = (
+                max(0, min(255, 60 + x * 150 // w + y * 30 // h + n)),
+                max(0, min(255, 40 + y * 170 // h + n)),
+                max(0, min(255, 120 + (x + y) * 60 // (w + h) + n)),
+            )
+    return im
+
+
+def _combination() -> Image.Image:
+    im = Image.new("RGB", (900, 700), "white")
+    d = ImageDraw.Draw(im)
+    im.paste(_photo(360, 300, 2), (500, 30))
+    d.line([(60, 40), (60, 600), (850, 600)], fill="black", width=2)
+    d.line([(60, 500), (200, 300), (350, 420), (450, 200)], fill="black", width=2)
+    for i in range(8):
+        d.rectangle([80 + i * 90, 640, 150 + i * 90, 652], fill="black")
+    return im
+
+
+def _save(tmp_path, name, im, **kw):
+    p = tmp_path / name
+    im.save(p, **kw)
+    return p
+
+
+@pytest.fixture
+def samples(tmp_path):
+    return {
+        "line_png": (_save(tmp_path, "line.png", _line_chart()), "line_art"),
+        "line_jpg": (_save(tmp_path, "line.jpg", _line_chart(), quality=75), "line_art"),
+        "bar_png": (_save(tmp_path, "bar.png", _bar_chart()), "line_art"),
+        "bar_jpg": (_save(tmp_path, "bar.jpg", _bar_chart(), quality=75), "line_art"),
+        "photo": (_save(tmp_path, "photo.png", _photo()), "photo"),
+        "photo_jpg": (_save(tmp_path, "photo.jpg", _photo(), quality=90), "photo"),
+        "combo": (_save(tmp_path, "combo.png", _combination()), "combination"),
+        "white": (_save(tmp_path, "white.png", Image.new("RGB", (300, 300), "white")), "unknown"),
+        "one": (_save(tmp_path, "one.png", Image.new("RGB", (1, 1), "red")), "unknown"),
+    }
+
+
+def test_classify_conclusions(samples):
+    for name, (path, want) in samples.items():
+        got = rk.classify(path)
+        assert got == {"status": want, "basis": "auto", "version": 1}, name
+
+
+def test_transparent_png_is_composited_on_white(tmp_path):
+    im = Image.new("RGBA", (800, 600), (0, 0, 0, 0))
+    ImageDraw.Draw(im).line([(50, 50), (700, 500)], fill=(0, 0, 0, 255), width=3)
+    assert rk.classify(_save(tmp_path, "t.png", im))["status"] == "line_art"
+
+
+def test_thresholds_have_margin(samples):
+    """每个阈值上下各挪 20%，样本结论不变。"""
+    feats = {n: rk._extract(str(p)) for n, (p, _) in samples.items()}
+    for key in rk.THRESHOLDS:
+        for factor in (0.8, 1.2):
+            t = dict(rk.THRESHOLDS)
+            t[key] = t[key] * factor
+            for name, (_, want) in samples.items():
+                assert rk._decide(feats[name], t) == want, (key, factor, name)
+
+
+def test_unreadable_inputs_are_unknown_and_never_raise(tmp_path):
+    bad = tmp_path / "broken.png"
+    bad.write_bytes(b"\x89PNG\r\n\x1a\n not really")
+    trunc = tmp_path / "trunc.png"
+    trunc.write_bytes(b"")
+    for p in (bad, trunc, tmp_path / "missing.png", tmp_path):
+        assert rk.classify(p)["status"] == "unknown"
+
+
+def test_oversized_header_is_not_decoded(tmp_path, monkeypatch):
+    p = _save(tmp_path, "a.png", Image.new("RGB", (40, 40), "white"))
+    monkeypatch.setattr(rk, "MAX_PIXELS", 100)  # 40×40 = 1600 > 100：头里就拒
+    decoded = []
+    real = Image.Image.load
+    monkeypatch.setattr(Image.Image, "load", lambda self: decoded.append(1) or real(self))
+    assert rk.classify(p)["status"] == "unknown"
+    assert decoded == []
+
+
+def test_cache_hits_then_invalidates_on_change(tmp_path, monkeypatch):
+    rk._features_cached.cache_clear()
+    p = _save(tmp_path, "c.png", _line_chart())
+    calls = []
+    real = rk._extract
+    monkeypatch.setattr(rk, "_extract", lambda path: calls.append(path) or real(path))
+    assert rk.classify(p)["status"] == "line_art"
+    assert rk.classify(p)["status"] == "line_art"
+    assert len(calls) == 1  # 第二次不解码
+    import os
+
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    rk.classify(p)
+    assert len(calls) == 2  # mtime 变了：重新算
+
+
+def test_returned_dict_is_a_fresh_copy(tmp_path):
+    p = _save(tmp_path, "d.png", _line_chart())
+    a = rk.classify(p)
+    a["status"] = "photo"
+    assert rk.classify(p)["status"] == "line_art"
+
+
+def _project(tmp_path):
+    from tavotto import app as m
+
+    figs = tmp_path / "proj"
+    figs.mkdir()
+    m.reset_projects()
+    m.open_project(str(figs))
+    return m, figs
+
+
+def test_scan_panels_attaches_raster_kind_only_to_bitmaps(tmp_path):
+    m, figs = _project(tmp_path)
+    try:
+        _save(figs, "chart.png", _line_chart())
+        (figs / "vec.svg").write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30" '
+            'viewBox="0 0 40 30"><rect width="40" height="30" fill="#c00"/></svg>',
+            encoding="utf-8",
+        )
+        pymupdf = pytest.importorskip("pymupdf")
+        doc = pymupdf.open()
+        doc.new_page(width=100, height=50)
+        doc.save(figs / "doc.pdf")
+        doc.close()
+        m.app.config["TESTING"] = True
+        panels = {p["id"]: p for p in m.app.test_client().get("/api/panels").get_json()["panels"]}
+        assert panels["chart.png"]["raster_kind"] == {
+            "status": "line_art",
+            "basis": "auto",
+            "version": 1,
+        }
+        assert "raster_kind" not in panels["doc.pdf"]
+        if "vec.svg" in panels:
+            assert "raster_kind" not in panels["vec.svg"]
+    finally:
+        m.reset_projects()
