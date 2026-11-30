@@ -431,6 +431,7 @@
     "seedBaked": "载入文件中的基线",
     "setOpacity": "修改不透明度",
     "setPageSize": "修改画布尺寸",
+    "setRasterKind": "修改图的种类",
     "setProp": "修改{{prop}}",
     "setPublicationProfile": "设置出版规范",
     "clearJournal": "取消按期刊检查",

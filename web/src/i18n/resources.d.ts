@@ -6627,6 +6627,19 @@ export default interface Resources {
       "overrideCount_other": "{{count}} 项图内修改",
       "ptHint": "原图 {{base}} pt × 缩放 {{scale}}%",
       "ptHintBad": "原图 {{base}} pt × 缩放 {{scale}}%，有效字号低于 6 pt，不满足出版可读性",
+      "rasterKind": "图的种类",
+      "rasterKindAuto": "自动",
+      "rasterKindLooks": {
+        "combination": "看起来是组合图",
+        "line_art": "看起来是线条图",
+        "photo": "看起来是照片"
+      },
+      "rasterKindName": {
+        "combination": "组合图",
+        "line_art": "线条图",
+        "photo": "照片"
+      },
+      "rasterKindTip": "自动判断的，不对可以在这里改",
       "replace": "替换素材",
       "replaceAction": "选择…",
       "replaceDescription": "图内修改无法带到新素材，清空前会先征求你的同意。",
@@ -8108,6 +8121,7 @@ export default interface Resources {
       "setPageSize": "修改画布尺寸",
       "setProp": "修改{{prop}}",
       "setPublicationProfile": "设置出版规范",
+      "setRasterKind": "修改图的种类",
       "shapeBuilder": "形状生成器",
       "showObject": "显示对象",
       "showObjects": "显示 {{count}} 个对象",

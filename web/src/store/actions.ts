@@ -1,3 +1,4 @@
+import type { RasterKind } from '@/lib/rasterKind'
 import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
 import { pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
 import { currentProjectId } from '@/lib/session'
@@ -2828,6 +2829,7 @@ function swapToVectorPrimary(panel: PanelObject): boolean {
     o.nativeH = primary.native_h_mm
     delete o.pxW
     delete o.pxH
+    delete o.rasterKind // 换了图，用户的图类确认不再适用（ADR 0227）
     if (primary.px_w) o.pxW = primary.px_w
     if (primary.px_h) o.pxH = primary.px_h
     o.script = primary.script ?? o.script ?? null
@@ -4045,6 +4047,20 @@ export function cancelCrop() {
   })
 }
 
+/**
+ * 位图面板的图类确认（ADR 0227）：`null` = 回到「自动」（字段删掉，不存默认值）。
+ * 一次修改一步撤销；这一期没有任何判据读它。
+ */
+export function setPanelRasterKind(id: string, kind: RasterKind | null) {
+  const panel = findObject(id)
+  if (panel?.type !== 'panel' || (panel.rasterKind ?? null) === kind) return
+  finishActiveGesture()
+  updateObject<PanelObject>(id, hist('setRasterKind'), (o) => {
+    if (kind) o.rasterKind = kind
+    else delete o.rasterKind
+  })
+}
+
 export function resetPanelCrop(ids: string[]) {
   updatePanels(ids, hist('resetCrop'), (o) => {
     if (o.crop) applyCropDraft(o, undefined)
@@ -4159,6 +4175,7 @@ export function replaceRuntimeFigure(panelId: string, desc: CapturedFigureDescri
     o.nativeH = h
     delete o.pxW
     delete o.pxH
+    delete o.rasterKind // 换了图，用户的图类确认不再适用（ADR 0227）
     o.script = desc.script
     o.source = {
       script: desc.script,
@@ -4219,6 +4236,7 @@ export async function replacePanelAsset(panelId: string, info: PanelInfo): Promi
     o.nativeH = info.native_h_mm
     o.pxW = info.px_w
     o.pxH = info.px_h
+    delete o.rasterKind // 同上
     o.script = info.script ?? null
     o.cost = info.cost
     o.name = info.name

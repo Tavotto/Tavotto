@@ -6,6 +6,7 @@ import type {
   ProjectDocument,
   TextObject,
 } from '@/types/document'
+import { isRasterKind, sanitizeRasterKinds } from '@/lib/rasterKind'
 import { SCHEMA_CURRENT, SCHEMA_PROJECT, emptyDocument, migrateToProject } from '@/types/document'
 
 type Unknown = Record<string, unknown>
@@ -36,6 +37,7 @@ function migrateObject(raw: Unknown): CanvasObject | null {
       nativeH: num(raw.nativeH, base.h),
       pxW: num(raw.pxW, 0) || undefined,
       pxH: num(raw.pxH, 0) || undefined,
+      ...(isRasterKind(raw.rasterKind) ? { rasterKind: raw.rasterKind } : {}),
       script: typeof raw.script === 'string' ? raw.script : null,
       overrides: Array.isArray(raw.overrides) ? (raw.overrides as PanelObject['overrides']) : [],
       name: typeof raw.name === 'string' ? raw.name : undefined,
@@ -100,8 +102,8 @@ export function normalizeLayout(
   }
 
   if (raw.schema === 2 && Array.isArray(raw.objects)) {
-    doc.objects = (raw.objects as CanvasObject[]).filter(
-      (o) => o && typeof o === 'object' && typeof o.type === 'string',
+    doc.objects = sanitizeRasterKinds(
+      (raw.objects as CanvasObject[]).filter((o) => o && typeof o === 'object' && typeof o.type === 'string'),
     )
     doc.guides = Array.isArray(raw.guides) ? (raw.guides as FigureDocument['guides']) : []
     doc.name = typeof raw.name === 'string' && raw.name ? raw.name : name
