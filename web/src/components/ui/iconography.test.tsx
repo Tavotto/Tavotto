@@ -74,6 +74,7 @@ const SVG_ALLOWLIST: Record<string, number> = {
   '/src/components/license/FoundingPlate.tsx': 1, // 创始会员铭牌上蚀刻的镜面银标志（品牌标的实物画法，正反面共用这一个组件，官网同款；不是图标）
   '/src/components/ui/Sketch.tsx': 1, // 空状态手帐线稿（54×42 的插图，不是图标；一个 <svg> 出 11 幅）
   '/src/components/ui/EdgeProgress.tsx': 1, // 沿对话框外框走的进度描边（画的是卡片外框本身，ADR 0187 §八）
+  '/src/components/ai/ElasticComposerEdge.tsx': 1, // 改图助手输入框拖文件时会变形的外框（画的是输入框本身，ADR 0175 修订 2026-11-30）
   '/src/components/ui/Spinner.tsx': 1, // 全产品唯一的加载图形（底环 + 短弧，描边下限属于它，不走图标集的比例缩放）
   '/src/components/ui/BrandMark.tsx': 1, // 品牌标（唯一出处 lib/brand.ts 的图形侧）
   '/src/components/settings/BrandLogo.tsx': 2, // 厂商标志（多色 / 渐变，图形数据在 brandLogoData.ts）+ 没有彩色版的厂商的单色图形

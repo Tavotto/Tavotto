@@ -119,3 +119,35 @@ describe('通知轨的顶边：窗口尺寸变了要重量（读它的浮动胶�
     }
   })
 })
+
+describe('NotificationRail 让开覆盖层的属性栏', () => {
+  const railRight = (besideInspector: boolean) => {
+    container = document.createElement('div')
+    document.body.appendChild(container)
+    root = createRoot(container)
+    act(() => root.render(<TooltipProvider><NotificationRail besideInspector={besideInspector} /></TooltipProvider>))
+    const rail = container.querySelector<HTMLElement>('[data-notification-rail]')!
+    const v = rail.style.right
+    act(() => root.unmount())
+    container.remove()
+    return v
+  }
+
+  afterEach(() => {
+    act(() => useUiStore.setState({ layout: 'wide', rightOpen: true, rightPinned: null }))
+  })
+
+  it('窄窗口、属性栏覆盖着画布：画布列里的通知轨右边让出属性栏的宽度（QA-WIN-22：通知卡的按钮钻到属性栏底下）', () => {
+    act(() => useUiStore.setState({ layout: 'narrow', rightOpen: true, rightPinned: null, rightWidth: 340 }))
+    expect(railRight(true)).toBe('340px')
+    // 选择页那一条（没有属性栏）不让
+    expect(railRight(false)).toBe('')
+  })
+
+  it('属性栏停靠（宽窗口）或关着：不让，画布本来就跟着让位', () => {
+    act(() => useUiStore.setState({ layout: 'wide', rightOpen: true, rightPinned: null, rightWidth: 340 }))
+    expect(railRight(true)).toBe('')
+    act(() => useUiStore.setState({ layout: 'narrow', rightOpen: false }))
+    expect(railRight(true)).toBe('')
+  })
+})

@@ -340,7 +340,7 @@ function Workspace() {
                 </div>
                 )}
                 {!dataDraftActive && <CanvasHud />}
-                <NotificationRail />
+                <NotificationRail besideInspector />
                 {/* 准备引导卡（T13b）：所有「准备并打开」入口共用的一张浮动卡，画布右下、浮动工具条上方；
                     不占布局（页面不下移），缩成角标 / 收起只改呈现 */}
                 <PreparationCard />

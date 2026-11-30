@@ -47,13 +47,13 @@ const render = () =>
     )
   })
 
-it('入口关着：关于页没有配色致谢', async () => {
+it('入口默认开着：不设开发键，关于页就有配色致谢', async () => {
   await render()
-  expect(host.querySelector('[data-about-palette-credits]')).toBeNull()
+  expect(localStorage.getItem(PALETTE_UI_DEV_KEY)).toBeNull()
+  expect(host.querySelector('[data-about-palette-credits]')).not.toBeNull()
 })
 
-it('入口打开：一句来源说明 + Crameri 的引用与 doi', async () => {
-  localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+it('配色致谢：一句来源说明 + Crameri 的引用与 doi', async () => {
   await render()
   const credits = host.querySelector('[data-about-palette-credits]')
   expect(credits).not.toBeNull()
