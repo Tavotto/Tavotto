@@ -22,7 +22,7 @@ import math
 from typing import Any
 
 from ..rendercore import geometry
-from . import interference, preflight, vectorscene
+from . import interference, labelavoid, preflight, vectorscene
 
 #: 锚点残差上限：0.1 pt（0199 §六 的口径）
 RESIDUAL_MM = 0.1 * 25.4 / 72.0
@@ -303,9 +303,12 @@ def check(
     profile: dict | None = None,
     existing_texts: list[dict] | None = None,
     anchored_to: list[tuple[str, str]] | None = None,
+    anchor_boxes: dict[str, tuple[float, float, float, float]] | None = None,
 ) -> dict:
     """`anchored_to`：`[(对象 id, 它的 `item` 锚点指向的对象 id)]`——桌面 / 插件的编辑路径没有求解记录（`solved["anchors"]` 为空），
     标签锚在谁身上靠对象上持久的锚点（`anchor.anchors[].item.id`）补进来；和求解记录里的 `item` 锚点同一个用处（锚定目标互相不算压字；容器标签）。
+    `anchor_boxes`：`{对象 id: (x0, y0, x1, y1)}`——`anchored_to` 里指向**这次没改动**的对象（不在 `objects` 里）的外接框；
+    后续编辑只挪容器 / 改填充时，没动的标签（`existing_texts`，名字 `canvas:<id>`）和它的锚定目标靠这个继续被认作容器标签。
     `existing_texts`：画布上**已有**的文字对象（文档对象，`x/y/w/h` 毫米），新元素不许压它们（Codex #2204）。
 
     `solved` 是 `vectorscene.solve` 的结果，`objects` 是同一批对象**校验过**的样子（`agentobjects` 换过 id，
@@ -513,33 +516,34 @@ def check(
         }
 
     def in_shape_interior(e: dict, pts: list[tuple[float, float]]) -> bool:
-        """点都在这个（没旋转的）椭圆 / 矩形形状的内部，离轮廓 ≥ 半个线宽 + 0.1 mm。别的形状一律 False。"""
+        """点都在这个（没旋转的）椭圆 / 矩形形状的内部，离轮廓 ≥ 半个线宽 + 0.1 mm。别的形状一律 False。
+        判据在 `labelavoid.in_interior` / `check_inset`：让位放置与这里共用同一份（单一出处）。"""
         x0, y0, x1, y1 = _box(e)
-        inset = max(float(e.get("stroke_pt", 0.0)) * _MM / 2, 0.05) + 0.1
-        if e.get("shape") == "rect":
-            return all(
-                x0 + inset <= x <= x1 - inset and y0 + inset <= y <= y1 - inset for x, y in pts
-            )
-        if e.get("shape") == "ellipse":
-            a, b = (x1 - x0) / 2 - inset, (y1 - y0) / 2 - inset
-            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-            return (
-                a > 0
-                and b > 0
-                and all(((x - cx) / a) ** 2 + ((y - cy) / b) ** 2 <= 1 for x, y in pts)
-            )
-        return False
+        return labelavoid.in_interior(
+            pts,
+            (x0, y0, x1 - x0, y1 - y0),
+            e.get("shape"),
+            labelavoid.check_inset(e.get("stroke_pt", 0.0)),
+        )
+
+    def target_box(tid: str) -> tuple[float, float, float, float] | None:
+        if tid in by_name:
+            return _box(by_name[tid])
+        return (anchor_boxes or {}).get(tid)
 
     def container_label(shape_name: str, text_name: str, r: tuple) -> bool:
         """锚在对象上的标签整个落在一个**包着它的锚定目标**的填充形状（椭圆 / 矩形）里面——这个形状本身不算压字：
         「细胞核」写在核里、写在包着核的细胞质里，是画机理图的本意。只放行这一种：文字得是锚在某个对象上的（没锚的文字放在形状里照旧判压），
-        形状得把锚定目标整个包住，文字不能压形状的轮廓（离轮廓 ≥ 半个线宽）；形状里别的零件自己的占位照旧核，不受影响。"""
+        形状得把锚定目标整个包住，文字不能压形状的轮廓（离轮廓 ≥ 半个线宽）；形状里别的零件自己的占位照旧核，不受影响。
+        文字可以是这次改动的（`by_name` 里的文字对象），也可以是没动的（`existing_texts`，名字 `canvas:<id>`）；锚定目标可以是没动的（`anchor_boxes`）。"""
         e = by_name.get(shape_name)
         t = by_name.get(text_name)
+        is_text = (t is not None and t["type"] == "text") or (
+            t is None and text_name.startswith("canvas:")
+        )
         if (
             e is None
-            or t is None
-            or t["type"] != "text"
+            or not is_text
             or e["type"] != "shape"
             or not e.get("fill")
             or e.get("rotation_deg")
@@ -556,9 +560,10 @@ def check(
                 target == shape_name
             ):  # 标签写在自己的锚定目标里面（整个在内部、离轮廓有余量，上面已核）
                 return True
-            if target not in by_name:
+            tb = target_box(target)
+            if tb is None:
                 continue
-            tx0, ty0, tx1, ty1 = _box(by_name[target])
+            tx0, ty0, tx1, ty1 = tb
             if in_shape_interior(e, [(tx0, ty0), (tx1, ty0), (tx0, ty1), (tx1, ty1)]):
                 return True
         return False

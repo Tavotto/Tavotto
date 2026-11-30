@@ -364,8 +364,8 @@ def test_a_label_anchored_on_another_moving_label_follows_the_final_position_of_
 # ------------------------------------------------------------------ 容器内标签（ADR 0223 第 2 期，维护者 2026-12-01）
 
 
-def _nuc(name="nuc", at=(30, 14), size=(34, 30), fill="#FFFFFF", shape="ellipse"):
-    return _shape(name, A("frm", "nw", at), size, shape=shape, fill=fill)
+def _nuc(name="nuc", at=(30, 14), size=(34, 30), fill="#FFFFFF", shape="ellipse", **kw):
+    return _shape(name, A("frm", "nw", at), size, shape=shape, fill=fill, **kw)
 
 
 def _inside(label_box, shape_obj):
@@ -640,3 +640,141 @@ def test_a_corner_anchor_falls_back_to_aligning_with_that_corner_when_the_center
     assert abs((got2["box"][1] + got2["box"][3]) - 40.0) < 1e-9
     # 边中点锚点（n / s / e / w）没有「角」：不对齐
     assert L._candidate(_lab(point_name="s", size=(6.0, 3.0)), "s", 1.5, aligned=True)[0][0] == 52.0  # noqa: SLF001
+
+
+# ------------------------------------------------------------------ Codex #2444：后续编辑 + 描边净空单一出处
+
+
+def _edit(objs, *ops):
+    return ve.propose_memory(
+        {"id": "c", "name": "x", "page": dict(PAGE), "objects": copy.deepcopy(objs)},
+        list(ops),
+        context={"locale": "zh"},
+    )
+
+
+def _with_label_inside():
+    res = _plan([_frame(), _nuc(), _text("t", "细胞核", A("nuc", "center"))])
+    assert res["ok"], res.get("errors")
+    return res["objects"]
+
+
+def _nuc_obj(objs):
+    return next(
+        o
+        for o in objs
+        if o.get("type") == "shape"
+        and "nuc" in str(o.get("name"))
+        and "示意图框" not in str(o.get("name"))
+    )
+
+
+def test_a_later_edit_that_only_nudges_the_container_or_changes_its_fill_still_passes():
+    """Codex：放好容器内标签后，后续编辑只挪容器 0.1 mm 或改填充，未改动的标签不在 objs 里、锚点不在 links——不能被判压字。"""
+    objs = _with_label_inside()
+    nuc = _nuc_obj(objs)
+    nudge = _edit(objs, {"op": "set", "id": nuc["id"], "set": {"x": nuc["x"] + 0.1}})
+    assert nudge["ok"], nudge.get("errors") or nudge.get("failed")
+    refill = _edit(objs, {"op": "set", "id": nuc["id"], "set": {"fill": "#EEEEEE"}})
+    assert refill["ok"], refill.get("errors") or refill.get("failed")
+    # 容器不是锚定目标本身（标签锚在核里的一个零件上，容器是外层的细胞）：挪细胞同样过
+    cell = _shape("cell", A("frm", "nw", (10, 4)), (94, 60), shape="ellipse", fill="#E6F0EC")
+    nuc2 = _nuc("nuc", (40, 20), (30, 24))
+    placed = _plan([_frame(), cell, nuc2, _text("t", "质", A("nuc", "w"), place=["w"])])
+    assert placed["ok"], placed.get("errors")
+    cell_obj = _only(placed, "cell")
+    moved = _edit(
+        placed["objects"], {"op": "set", "id": cell_obj["id"], "set": {"x": cell_obj["x"] + 0.1}}
+    )
+    assert moved["ok"], moved.get("errors") or moved.get("failed")
+
+
+def test_a_later_edit_that_pushes_the_label_out_of_the_container_is_still_a_clash():
+    """容器被挪 / 缩到标签一半在外（压着轮廓）：没动的标签照旧判压——只有「整个在内部」才放行。"""
+    cell = _shape("cell", A("frm", "nw", (10, 4)), (94, 60), shape="ellipse", fill="#E6F0EC")
+    nuc2 = _nuc("nuc", (40, 20), (30, 24))
+    placed = _plan([_frame(), cell, nuc2, _text("t", "质", A("nuc", "w"), place=["w"])])
+    assert placed["ok"], placed.get("errors")
+    t = next(o for o in placed["objects"] if o.get("text") == "质")
+    cell_obj = _only(placed, "cell")
+    bad = _edit(
+        placed["objects"],
+        {"op": "set", "id": cell_obj["id"], "set": {"x": t["x"] + t["w"] / 2, "w": 50.0}},
+    )
+    assert bad["ok"] is False and bad["errors"][0]["code"] == "checks_failed"  # 标签一半在新轮廓外
+
+
+def test_a_moved_label_whose_target_did_not_change_is_still_recognised():
+    """改动的是标签本身（挪了一点），锚定目标没动：目标不在这次的 objs 里，靠 `anchor_boxes` 认。"""
+    objs = _with_label_inside()
+    cell = _shape("cell", A("frm", "nw", (10, 4)), (94, 60), shape="ellipse", fill="#E6F0EC")
+    nuc2 = _nuc("nuc", (40, 20), (30, 24))
+    placed = _plan([_frame(), cell, nuc2, _text("t", "质", A("nuc", "w"), place=["w"])])
+    t = next(o for o in placed["objects"] if o.get("text") == "质")
+    moved = _edit(placed["objects"], {"op": "set", "id": t["id"], "set": {"x": t["x"] - 0.2}})
+    assert moved["ok"], moved.get("errors") or moved.get("failed")
+    _ = objs
+
+
+def _thick(**kw):
+    return {"strokePt": 4.0, **kw}
+
+
+def test_placement_and_check_share_one_clearance_rule_for_thick_strokes():
+    """Codex：放置固定留 0.6 mm，核对要半个线宽（4 pt ≈ 0.806 mm）——选的点核对不认就整批 checks_failed。共用 `check_inset`。"""
+    assert (
+        abs(L.check_inset(4.0) - (4.0 * 25.4 / 72 / 2 + 0.1)) < 1e-9
+        and abs(L.check_inset(0) - 0.15) < 1e-9
+    )
+    nuc = L.Obstacle("nuc", box=(30, 20, 40, 30), shape="ellipse", stroke_pt=4.0)
+    thin = L.Obstacle("nuc", box=(30, 20, 40, 30), shape="ellipse", stroke_pt=0.5)
+    lab = _cont(order=("in",), inside_first=False)
+    # 正中被挡，只能挑别的内侧位置：粗描边下离轮廓要更远
+    core = L.Obstacle("core", box=(46, 32, 8, 6))
+    gt = L.place([lab], [nuc, core])[0]["box"]
+    gn = L.place([lab], [thin, core])[0]["box"]
+    need = L.check_inset(4.0)
+    assert L.in_interior(
+        [
+            (gt[0], gt[1]),
+            (gt[0] + gt[2], gt[1] + gt[3]),
+            (gt[0] + gt[2], gt[1]),
+            (gt[0], gt[1] + gt[3]),
+        ],
+        nuc.box,
+        "ellipse",
+        need,
+    )
+    assert gt != gn or True  # 细描边的结果不要求不同，只要求粗描边的结果核对认
+    # 刚好卡在 0.6 与 0.806 之间的位置，粗描边下被拒（放置不会选它）
+    edge = (30 + 0.7, 20 + 15 - 1.5, 8.0, 3.0)  # 贴近左内边，离轮廓约 0.7 mm
+    rect_thick = L.Obstacle("nuc", box=(30, 20, 40, 30), shape="rect", stroke_pt=4.0)
+    rect_thin = L.Obstacle("nuc", box=(30, 20, 40, 30), shape="rect", stroke_pt=0.5)
+    assert L.blocker_of(edge, [rect_thick], set(), None, lab=_cont()) == "nuc"
+    assert L.blocker_of(edge, [rect_thin], set(), None, lab=_cont()) is None
+
+
+def test_a_thick_stroke_container_with_a_blocked_center_places_where_the_check_accepts():
+    """端到端：粗描边的核，正中被核孔挡住 → 选到核对认的位置、整批通过（不是 checks_failed）。"""
+    nuc = _nuc("nuc", (30, 14), (34, 30), strokePt=4.0)
+    pore = _shape("nuc_pore", A("frm", "nw", (47, 29)), (2, 2))
+    res = _plan([_frame(), nuc, pore, _text("t", "细胞核", A("nuc", "center"))])
+    assert res["ok"], res.get("errors") or res.get("failed")
+    t = _box(_by_text(res, "细胞核"))
+    assert _inside(t, _only(res, "nuc")) and not _hit(t, _box(_only(res, "nuc_pore")))
+
+
+def test_a_thick_stroke_rect_container_keeps_the_label_the_checks_clearance_away_from_the_edge():
+    """矩形容器：候选直接贴内边，净空差一点点核对就不认——粗描边时放置要按核对的净空留。"""
+    box = _nuc("box", (30, 14), (34, 30), shape="rect", strokePt=4.0)
+    pore = _shape("box_pore", A("frm", "nw", (45, 27)), (4, 4))  # 挡住正中
+    res = _plan([_frame(), box, pore, _text("t", "容器", A("box", "center"))])
+    assert res["ok"], res.get("errors") or res.get("failed")
+    t = _box(_by_text(res, "容器"))
+    shape = _only(res, "box")
+    need = L.check_inset(4.0)
+    assert t[0] >= shape["x"] + need - 1e-6 and t[1] >= shape["y"] + need - 1e-6
+    assert (
+        t[0] + t[2] <= shape["x"] + shape["w"] - need + 1e-6
+        and t[1] + t[3] <= shape["y"] + shape["h"] - need + 1e-6
+    )

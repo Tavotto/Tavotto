@@ -1631,6 +1631,7 @@ def _label_obstacles(
                         if o.get("type") == "shape" and not o.get("rotationDeg")
                         else None
                     ),
+                    stroke_pt=float(o.get("strokePt") or 0.0),
                 )
             )
 
@@ -1778,6 +1779,17 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
         if bad is not None:
             raise EditError("label_no_room", i, f"{lab.name}>{bad}")
     return out, solved2
+
+
+def _anchor_links(objs: list[dict]) -> list[tuple[str, str]]:
+    """`[(对象 id, 它的 item 锚点指向的对象 id)]`：取对象上持久锚点里记的目标 id（同批锚点铸 id 后补记；画布目标由 `stamp_canvas_refs` 补记）。"""
+    return [
+        (o["id"], e["item"]["id"])
+        for o in objs
+        if isinstance(o, dict) and o.get("id")
+        for e in ((o.get("anchor") or {}).get("anchors") or [])
+        if isinstance(e.get("item"), dict) and isinstance(e["item"].get("id"), str)
+    ]
 
 
 def _op_add(s: _State, i: int, op: dict) -> None:
@@ -2360,12 +2372,17 @@ def _plan(canvas: dict, ops: object, measure, profile, context: dict | None = No
             def run(objs: list[dict]) -> list[dict]:
                 # 持久锚点里带着目标对象 id 的 `item` 锚点：核对据此知道「这个标签锚在谁身上」（标签与它自己的锚定目标不算互相压字；
                 # 锚在目标上、整个落在包着目标的填充形状里的标签不算压那个形状，见 `vectorcheck`）
-                links = [
-                    (o["id"], e["item"]["id"])
-                    for o in objs
-                    for e in ((o.get("anchor") or {}).get("anchors") or [])
-                    if isinstance(e.get("item"), dict) and isinstance(e["item"].get("id"), str)
-                ]
+                links = _anchor_links(objs)
+                # 没动的标签（`existing`，核对里叫 `canvas:<id>`）和它们的锚定目标也带进来：后续编辑只挪容器 / 改填充时，
+                # 放好的容器内标签不能因为「它不在这次改动里」就被判成压字（按持久锚点里的目标对象 id 解析，不按名字）
+                links += [(f"canvas:{k}", t) for k, t in _anchor_links(existing)]
+                here = {o["id"] for o in objs}
+                by_id = {o.get("id"): o for o in res["objects"] if isinstance(o, dict)}
+                boxes = {}
+                for _a, t in links:
+                    if t not in here and isinstance(by_id.get(t), dict):
+                        bx, by_, bw, bh = vectorgeom.rotated_box(by_id[t])
+                        boxes[t] = (bx, by_, bx + bw, by_ + bh)
                 solved = {"objects": [{"id": o["id"]} for o in objs], "anchors": []}
                 return vectorcheck.check(
                     solved,
@@ -2376,6 +2393,7 @@ def _plan(canvas: dict, ops: object, measure, profile, context: dict | None = No
                     profile=profile,
                     existing_texts=existing,
                     anchored_to=links,
+                    anchor_boxes=boxes,
                 )["facts"]
 
             got = run(visible)

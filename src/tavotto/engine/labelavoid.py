@@ -68,6 +68,7 @@ class Obstacle:
     box: Box | None = None
     seg: tuple[tuple[float, float], tuple[float, float]] | None = None
     refs: frozenset = frozenset()  # 这个障碍物锚在哪些条目上（标签 `skip` 里有它们就放过）
+    stroke_pt: float = 0.0  # 描边线宽（pt）：容器标签离轮廓的净空要算进它（`check_inset`）
     shape: str | None = (
         None  # 形状对象的形状（`ellipse` / `rect`）：只有这两种能当「容器」，别的（路径 / 图元）一律当实心障碍
     )
@@ -145,27 +146,40 @@ def _inside(box: Box, bounds: Box | None) -> bool:
     )
 
 
-def _in_interior(box: Box, outer: Box, shape: str | None, inset: float = INSET) -> bool:
-    """文字框整个落在容器（椭圆 / 矩形）内部，离轮廓至少 `inset`。别的形状一律 False。"""
+_MM_PER_PT = 25.4 / 72.0
+
+
+def check_inset(stroke_pt: float | None) -> float:
+    """核对（`vectorcheck`）要求容器标签离轮廓的最小净空：半个线宽 + 0.1 mm（线宽至少按 0.05 mm 的一半起算）。
+    **放置和核对共用这一个函数**（单一出处）：放置选的点核对一定认，不会出现「放好了、核对却不过」。"""
+    return max(float(stroke_pt or 0.0) * _MM_PER_PT / 2, 0.05) + 0.1
+
+
+def in_interior(
+    pts: list[tuple[float, float]], outer: Box, shape: str | None, inset: float
+) -> bool:
+    """点都在容器（没旋转的椭圆 / 矩形，`outer` = 外接框 x, y, w, h）的内部，离轮廓至少 `inset`。别的形状一律 False。
+    `vectorcheck` 的容器标签核对与本模块的放置共用它。"""
     X, Y, W, H = outer
-    x, y, w, h = box
     if shape == "rect":
-        return (
-            x >= X + inset - 1e-9
-            and y >= Y + inset - 1e-9
-            and x + w <= X + W - inset + 1e-9
-            and y + h <= Y + H - inset + 1e-9
+        return all(
+            X + inset - 1e-9 <= x <= X + W - inset + 1e-9
+            and Y + inset - 1e-9 <= y <= Y + H - inset + 1e-9
+            for x, y in pts
         )
     if shape == "ellipse":
         a, b = W / 2 - inset, H / 2 - inset
         if a <= 0 or b <= 0:
             return False
         cx, cy = X + W / 2, Y + H / 2
-        return all(
-            ((px - cx) / a) ** 2 + ((py - cy) / b) ** 2 <= 1 + 1e-9
-            for px, py in ((x, y), (x + w, y), (x, y + h), (x + w, y + h))
-        )
+        return all(((x - cx) / a) ** 2 + ((y - cy) / b) ** 2 <= 1 + 1e-9 for x, y in pts)
     return False
+
+
+def _in_interior(box: Box, outer: Box, shape: str | None, inset: float = INSET) -> bool:
+    """文字框整个落在容器内部，离轮廓至少 `inset`（四个角都在内部）。"""
+    x, y, w, h = box
+    return in_interior([(x, y), (x + w, y), (x, y + h), (x + w, y + h)], outer, shape, inset)
 
 
 def _encloses(ob: Obstacle, target: Box) -> bool:
@@ -199,7 +213,7 @@ def blocker_of(
                 lab is not None
                 and ob.shape in ("ellipse", "rect")
                 and (ob.name == lab.target_name or _encloses(ob, lab.target))
-                and _in_interior(box, ob.box, ob.shape)
+                and _in_interior(box, ob.box, ob.shape, max(INSET, check_inset(ob.stroke_pt)))
             ):
                 continue
             return ob.name
@@ -239,7 +253,7 @@ def _inside_candidates(lab: Label, tob: Obstacle) -> list[Box]:
     X, Y, W, H = tob.box
     w, h = lab.size
     cx, cy = X + W / 2, Y + H / 2
-    m = INSET
+    m = max(INSET, check_inset(tob.stroke_pt))  # 净空：至少 0.6 mm，粗描边按核对要求的再大一点
     anchors = {
         "c": (cx - w / 2, cy - h / 2),
         "n": (cx - w / 2, Y + m),
@@ -255,7 +269,7 @@ def _inside_candidates(lab: Label, tob: Obstacle) -> list[Box]:
     for x, y in anchors.values():
         for _ in range(60):  # 沿到中心的方向每次推 0.5 mm，直到整个落进容器内部
             box = (x, y, w, h)
-            if _in_interior(box, tob.box, tob.shape):
+            if _in_interior(box, tob.box, tob.shape, m):
                 out.append(box)
                 break
             dx, dy = (cx - w / 2) - x, (cy - h / 2) - y
