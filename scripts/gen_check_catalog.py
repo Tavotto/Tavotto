@@ -328,7 +328,18 @@ def outputs(m: dict) -> dict[Path, str]:
     return {PY_OUT: render_py(m), TS_OUT: render_ts(m)}
 
 
+def _force_utf8() -> None:
+    """报文是中文：Windows 上流被重定向时会退回系统区域编码，钉成 UTF-8（同 gen_canvas_coverage.py）。"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _force_utf8()
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--write", action="store_true")
     ap.add_argument("--accept-breaking", action="store_true")
