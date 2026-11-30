@@ -273,6 +273,22 @@ describe('逐条一键改', () => {
     expect(openConfirm(st.requirements, st.done)).toEqual([])
   })
 
+  it('只在一块画布上改成了：不记已改，仍在「需要你确认」里', async () => {
+    const ids = await seedTwo()
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    const max = req({ id: 'v2:max', check: 'font_size_max', relation: 'lte', value: 7, unit: 'pt', source_state: 'confirm', conditions: {} })
+    submissionCheckPlan.mockResolvedValueOnce({
+      ...widened(ids),
+      requirements: [{ ...max, state: 'confirm', per_canvas: [{ canvas: ids.a, state: 'fixed' }, { canvas: ids.b, state: 'confirm' }] }],
+    })
+    useSubmitStore.setState({ phase: 'result' })
+    await runSubmitCheck(['v2:max'], 'v2:max')
+    const st = useSubmitStore.getState()
+    expect(st.done['v2:max']).toBeUndefined()
+    expect(openConfirm(st.requirements, st.done).map((r) => r.id)).toEqual(['v2:max'])
+  })
+
   it('某块画布上要选栏宽：两档按宽度排好，带栏名', () => {
     const reqs = [
       req({ id: 'v1:page_columns#double', value: 183, conditions: { column: 'double' }, per_canvas: [{ canvas: 'c3', state: 'choose', target: { op: 'canvas.width', width_mm: 183 } }] }),

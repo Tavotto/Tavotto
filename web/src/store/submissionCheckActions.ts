@@ -281,12 +281,19 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
   }
 }
 
-/** 用户点过、这次改成了的那几条记 fixed（之后再算一次它变成「已满足、没按钮」时仍显示「已改」） */
+/**
+ * 用户点过、这次**每块画布都**改成了的那几条记 fixed（之后再算一次它变成「已满足、没按钮」时仍显示「已改」）。
+ * 只改成了一部分（另一块画布上有改不了的画布级文字之类，后端回 confirm）不记：那条留在「需要你确认」，按图点名哪几张还没成。
+ */
 function settleDone(prev: SubmitDone, accept: string[], reqs: SubmissionCheckRequirement[]): SubmitDone {
   const next = { ...prev }
   const clicked = new Set(accept.map((a) => a.split('@')[0]))
   for (const r of reqs) {
-    if (clicked.has(r.id) && r.per_canvas.some((pc) => pc.state === 'fixed')) next[r.id] = 'fixed'
+    if (!clicked.has(r.id)) continue
+    const per = r.per_canvas.filter((pc) => pc.state !== 'not_applicable')
+    if (per.some((pc) => pc.state === 'fixed') && per.every((pc) => pc.state === 'fixed' || pc.state === 'pass')) {
+      next[r.id] = 'fixed'
+    }
   }
   return next
 }
