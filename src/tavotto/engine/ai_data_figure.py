@@ -798,6 +798,63 @@ def tag_columns(header, rows, delimiter):
     return [apply_tags(r, tags) for r in rows] if tags else rows
 
 
+def _percent_tagged_columns(rows) -> set[int]:
+    return {
+        j
+        for row in rows
+        for j, cell in enumerate(row)
+        if isinstance(cell, NumberCell) and cell.rstrip().endswith("%")
+    }
+
+
+def percent_mixed_columns(rows, *, percent_cols=None) -> list[int]:
+    """同一列里既有明确的百分数点、又有普通数的列下标。空、缺失与文字不充当数值证据。运行时函数。"""
+    if percent_cols is None:
+        percent_cols = _percent_tagged_columns(rows)
+    return sorted(
+        j
+        for j in percent_cols
+        if any(
+            j < len(row)
+            and parse_cell(row[j])[0] == "numeric"
+            and not (isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"))
+            for row in rows
+        )
+    )
+
+
+def percent_scale_mismatch(rows) -> bool:
+    """合画用：拼好的表里有没有「百分数点与普通数混在同一列」。运行时函数。"""
+    return bool(percent_mixed_columns(rows))
+
+
+def settle_percent_scale(rows):
+    """同一张表的百分比列允许普通零（两种尺度下都为零）；还有普通非零数则整列退回存储原值。
+    没有真正百分比格子的列不猜比例。就地改并返回 `rows`，父进程与导出脚本共用。"""
+    from decimal import Decimal, DecimalException
+
+    percent_cols = _percent_tagged_columns(rows)
+    for row in rows:
+        for j in percent_cols:
+            if j >= len(row) or isinstance(row[j], NumberCell):
+                continue
+            cell = row[j]
+            if parse_cell(cell) != ("numeric", 0):
+                continue
+            try:
+                if Decimal(str(cell).strip()).is_zero():  # 浮点下溢不等于原始数值为零
+                    row[j] = NumberCell(f"{cell.strip()}%", float(cell))
+                    row[j].raw = cell
+            except (DecimalException, ValueError):
+                continue
+
+    for j in percent_mixed_columns(rows, percent_cols=percent_cols):
+        for row in rows:
+            if j < len(row) and isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"):
+                row[j] = getattr(row[j], "raw", row[j])
+    return rows
+
+
 def table_from_text(text, delimiter, header_row=None, units_row=False, no_header=False):
     """`(表头, 数据行, 数据行的物理行号)`：`iter_table` 的整份文本版（同一份读法，见它的文档），多一步整列判定 `tag_columns`（整列带 `%` / 整列小数逗号）。**运行时函数**。"""
     header, body = iter_table(
@@ -2157,11 +2214,13 @@ def _summarize_book(
     读不成表头（`data_header_invalid`）就用 `xlsx_header_guess` 找标题行后面的列名行（与文本表猜表头行同一套判据）；读不成就仍报原来的错。
     **真的跳过了行**才把行号记进摘要（`header_row` / `header_line`），其余（常态）两者都是 None，生成的脚本与此前逐字相同。v1（`parse` 没给）逐字不变。"""
     info = book.resolve(sheet)
-    table = book.read(info.index)
-    numbers = list(getattr(book, "row_numbers", []))
     v2 = parse is not None
+    table = book.read(info.index, percent_cell=NumberCell if v2 else None)
+    numbers = list(getattr(book, "row_numbers", []))
 
     def one(rows, nums, hrow):
+        if v2:
+            rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
         return replace(
             _summarize(
                 rows,

@@ -1,0 +1,17 @@
+{
+ "id": "s04-vesicle",
+ "file": "s04-vesicle.png",
+ "sha256": "0c40f8d925d10460478d11abb2ac050dd9f48d0ebaa5f9b2dc81f3e8356f1a34",
+ "style": "native",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（用内置图元组合渲染）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_build_refs.py",
+ "generator_inputs": {
+  "items_sha256": "5a1d39889ba5759d382227c7f91d1f5bd347eb9e681941bfe66fdba3ddffb09c",
+  "pro_commit": "feb4dec88049",
+  "renderer": "hx_render.py（matplotlib Agg，Noto Sans SC Regular，长边 1000 px）"
+ },
+ "notes": "PNG 只是渲染产物，入库的是它和条目批；几何由高级版组件现场重新生成。字节不保证跨机器逐位一致（字体 / freetype），评测比的是同一次运行里重画的参考。"
+}

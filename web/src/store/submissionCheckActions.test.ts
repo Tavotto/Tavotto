@@ -26,7 +26,9 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 }))
 
 import { useDocumentStore } from './documentStore'
+import { useUiStore } from './uiStore'
 import {
+  closeSubmitDialog,
   columnChoices,
   fixTarget,
   layoutCanvasToWidth,
@@ -119,6 +121,25 @@ beforeEach(() => {
   useSubmitStore.setState({ open: false, seq: 0, phase: 'setup', journal: null, busy: false, pendingId: null, canvases: [], requirements: [], done: {}, failure: null })
 })
 
+describe('关掉', () => {
+  it('从导出对话框进来的：关闭 / ✕ / 取消回到导出对话框；存好后点「完成」才整个收起；从命令面板进来的直接关', () => {
+    useUiStore.getState().setExportOpen(false)
+    openSubmitDialog('export')
+    closeSubmitDialog()
+    expect(useSubmitStore.getState().open).toBe(false)
+    expect(useUiStore.getState().exportOpen).toBe(true)
+
+    useUiStore.getState().setExportOpen(false)
+    openSubmitDialog('export')
+    closeSubmitDialog({ toParent: false })
+    expect(useUiStore.getState().exportOpen).toBe(false)
+
+    openSubmitDialog()
+    closeSubmitDialog()
+    expect(useUiStore.getState().exportOpen).toBe(false)
+  })
+})
+
 describe('收集', () => {
   it('每块画布一项：图的全量覆盖与整图框、画布上的文字只量不改、只有一张图才说 only_figure', async () => {
     const ids = await seedTwo()
@@ -156,6 +177,17 @@ describe('收集', () => {
 })
 
 describe('落地', () => {
+  it('当前打开的画布改了图宽也直接落成最终框（重画回来之前保存，导出也不越出页面；Codex #2438 P1）', async () => {
+    const ids = await seedTwo()
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    submissionCheckPlan.mockResolvedValue(widened(ids))
+    await runSubmitCheck()
+    const pa = s().doc.objects.find((o) => o.id === 'pa') as PanelObject
+    expect([pa.w, pa.h]).toEqual([89, 65.7])
+    expect([pa.nativeW, pa.nativeH]).toEqual([89, 65.7])
+  })
+
   it('不在当前打开的画布改了图宽：框直接是新的整图框（不留等重画的过渡框，导出照它摆不会越出页面）', async () => {
     const ids = await seedTwo()
     openSubmitDialog()

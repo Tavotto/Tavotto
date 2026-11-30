@@ -1,0 +1,17 @@
+{
+ "id": "f10-dark-line-cascade",
+ "file": "f10-dark-line-cascade.png",
+ "sha256": "81ee502368a78b1f6e448e9f0adde92902846fd4485bdaa7dc4645dfecbeb786",
+ "style": "foreign",
+ "style_note": "深色粗线条风，空心圆代表激酶，膜是双线带",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（手写 SVG，不用内置图元）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_foreign_svgs.py + hx_build_refs.py",
+ "generator_inputs": {
+  "svg_sha256": "fdcd4c8db54ebc91538e0d71eb9c645a8ea91dce8c8a5808c6fa87836d2580cf",
+  "renderer": "rsvg-convert -w 1000（开发机工具；字体用系统中文字体，字节不保证跨机器一致）"
+ },
+ "notes": "PNG 是 foreign/<id>.svg 的光栅化；SVG 入库。"
+}

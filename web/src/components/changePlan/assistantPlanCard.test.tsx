@@ -218,58 +218,11 @@ it('空方案（不全是要改脚本）：助手来源的那句话不提「意�
   expect(card.textContent).toContain('把线条加粗')
 })
 
-const layoutEntry = (over: Partial<PlanEntry> = {}): PlanEntry => {
-  const apply = vi.fn(() => 'applied' as const)
-  return entry('L', {
-    from: 'quick_layout',
-    kind: 'layout',
-    panelId: '',
-    fileId: '',
-    source: { fileId: '', script: null },
-    plan: { ...PLAN, source: 'quick_layout', base: { target: '', fingerprint: '' }, base_patches: [], candidate_patches: [], groups: [{ key: 'layout', label: '排版', atomic: true, changes: [], boxes: { before: [{ gid: 'p1', box: [0, 0, 0.5, 0.5] }], after: [{ gid: 'p1', box: [0.1, 0.1, 0.5, 0.5] }] } }], unhandled: [] },
-    request: {},
-    comments: [],
-    commentCount: 0,
-    layout: { apply, regenerate: vi.fn(), count: 2 },
-    ...over,
-  })
-}
-
-it('一键排版的卡：没选图（没有面板）也在助手里；一句话、「查看」「直接应用」；没有用户气泡 / 审阅意见卡', async () => {
-  await put(layoutEntry())
-  await render(<ChangePlanTranscript panelId="" />)
-  const card = q('[data-change-plan-card="ready"]')!
-  expect(card.textContent).toContain('2 张图重新排了版')
-  expect(q('[data-change-plan-view]')).toBeTruthy()
-  expect(q('[data-change-plan-apply]')).toBeTruthy()
-  expect(q('[data-change-plan-user]')).toBeNull()
-  expect(q('[data-change-plan-note-card]')).toBeNull()
-})
-
-it('一键排版的卡：不属于当前画布时不出现；弹窗里「应用」走 layout.apply，成功后转「已应用」', async () => {
-  const e = layoutEntry()
-  await put(e)
-  await render(<><ChangePlanTranscript panelId="" /><ChangePlanDialog /></>)
-  await act(async () => useChangePlanStore.getState().openDialog('L'))
-  expect(q('[data-change-plan-dialog]')).toBeTruthy()
-  expect(q('[data-change-group="layout"]')?.textContent).toContain('排版')
-  await act(async () => q('[data-change-plan-confirm]')!.click())
-  expect(e.layout!.apply).toHaveBeenCalledOnce()
-  expect(useChangePlanStore.getState().entries.L.status).toBe('applied')
-  expect(q('[data-change-plan-dialog]')).toBeNull()
-  expect(q('[data-change-plan-card="applied"]')?.textContent).toContain('已应用 · 2 张图重新排了版')
-  // 换一份文档：上一份的排版卡不跟过来
-  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_other')
-  await render(<ChangePlanTranscript panelId="" />)
-  expect(q('[data-change-plan-card]')).toBeNull()
-})
-
-it('不牵连审阅页签：助手 / 一键排版的卡应用后不会去标「已处理」意见（没有分享记录 id）', () => {
+it('不牵连审阅页签：助手的卡应用后不会去标「已处理」意见（没有分享记录 id）', () => {
   const detail = { share_id: 's1', comments: COMMENTS.map((c) => ({ ...c, resolved: false })) } as never
   const overrides = [...BASE, { gid: 'ax.title', prop: 'fontsize', value: 14 }]
   const applied = assistant('a', { status: 'applied', appliedPatches: overrides })
   expect(pendingSync(applied, overrides, detail, null)).toBeNull()
-  expect(pendingSync(layoutEntry({ status: 'applied' }), overrides, detail, null)).toBeNull()
 })
 
 it('弹窗清单：图内方案每组下面逐行列出改了什么（属性 前 → 后）；「顺带留出边距」整份只说一次，留边距那一处悬停不画整块框', async () => {

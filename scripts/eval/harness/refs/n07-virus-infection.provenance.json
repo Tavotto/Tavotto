@@ -1,0 +1,17 @@
+{
+ "id": "n07-virus-infection",
+ "file": "n07-virus-infection.png",
+ "sha256": "5a2a2a30cd86f30c8ac762b9545b7b0e273e4c947c897b1e0ac6c8b2f6072328",
+ "style": "native",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（用内置图元组合渲染）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_build_refs.py",
+ "generator_inputs": {
+  "items_sha256": "a1d61a9c6b667db42c07e184b02622925d6d2ef9d386da781967229f94da2553",
+  "pro_commit": "feb4dec88049",
+  "renderer": "hx_render.py（matplotlib Agg，Noto Sans SC Regular，长边 1000 px）"
+ },
+ "notes": "PNG 只是渲染产物，入库的是它和条目批；几何由高级版组件现场重新生成。字节不保证跨机器逐位一致（字体 / freetype），评测比的是同一次运行里重画的参考。"
+}

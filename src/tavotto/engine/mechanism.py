@@ -18,7 +18,15 @@ import math
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import agentobjects, brand, license as engine_license, mechcheck, mechgroup, prohost
+from . import (
+    agentobjects,
+    brand,
+    license as engine_license,
+    mechcheck,
+    mechgroup,
+    prohost,
+    vectorgeom,
+)
 
 FEATURE = "mechanism-diagram"
 KINDS = ("frame", "glyph", "graph")
@@ -73,7 +81,7 @@ ITEMS_DOC = (
     "常用的有 membrane（双层膜，length_mm 弦长 20–60、curvature −0.35–0.35）、receptor_rtk、gpcr、ion_channel（这几个能嵌膜）、nucleus、dna_helix、antibody。"
     "params 里没写的取缺省，超范围回 bad_item 并点名参数与范围。"
     "同一个 add 里的箭头 / 文字 / 形状可以用 `item` 锚点贴到示意图框或图元上（{anchor: {item: {name: 框或图元的 name, point: nw|n|ne|w|center|e|sw|s|se}}, offset_mm?}）；"
-    "文字不能压在别的对象上，要贴着放；含机理图条目的 add 最多 24 条（其余 12 条）。"
+    "文字不能压在别的对象上，要贴着放；含示意图框 / 机理图条目的 add 最多 80 条（其余 12 条）。"
     "graph（通路图，尚未开放）。免费条目（箭头 / 文字 / 括号 / 外框…）也可带 frame / block 进同一个示意图框。"
     "名字由引擎按「角色 + 身份」生成并固化，同批重名自动加序号；落地后过可编辑性核对，不过整批不落地（not_editable）。"
 )
@@ -1201,17 +1209,7 @@ def anchor_boxes(prep: Prepared) -> dict:
         o = by_id.get(oid)
         if o is None:
             continue
-        x, y, w, h = (float(o.get(k) or 0.0) for k in ("x", "y", "w", "h"))
-        rot = math.radians(float(o.get("rotationDeg") or 0.0))
-        if rot:
-            c, s_ = math.cos(rot), math.sin(rot)
-            cx, cy = x + w / 2, y + h / 2
-            pts = [
-                (cx + (px - cx) * c - (py - cy) * s_, cy + (px - cx) * s_ + (py - cy) * c)
-                for px, py in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))
-            ]
-            xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-            x, y, w, h = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+        x, y, w, h = vectorgeom.rotated_box(o)
         out[name] = (x, y, w, h)
     return out
 

@@ -10,9 +10,8 @@ import type { PlotStage } from './PlotSketch'
 import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 
 import { effectiveStatus as effectiveStatusOf, type PlanSource } from '@/lib/changePlanApply'
-import { useDocumentStore } from '@/store/documentStore'
 
-/** 卡片此刻的状态（`lib/changePlanApply.effectiveStatus`）；整版 / 矢量编辑卡另按文档历史派生，矢量编辑卡待确认时点名的对象变了 = 图已改过 */
+/** 卡片此刻的状态（`lib/changePlanApply.effectiveStatus`）；矢量编辑卡待确认时点名的对象变了 = 图已改过 */
 export function effectiveStatus(e: Parameters<typeof effectiveStatusOf>[0] & { vector?: { holds: () => boolean; landed: () => boolean; result?: unknown } }, current: readonly unknown[] | null, source?: PlanSource | null) {
   // 矢量编辑卡按**对象状态**派生：点名的对象还是出发时那样 = 待确认（含撤回之后）；方案写进去的样子还在 = 已应用；都不是 = 图改过了。
   // 不认历史条目：应用之后文字量好尺寸的回写会把那一条历史换成合并后的新条目
@@ -20,8 +19,7 @@ export function effectiveStatus(e: Parameters<typeof effectiveStatusOf>[0] & { v
     if (e.vector.holds()) return 'ready'
     return e.status === 'applied' && e.vector.landed() ? 'applied' : 'stale'
   }
-  const h = useDocumentStore.getState()
-  return effectiveStatusOf(e, current, source, e.kind === 'layout' ? { past: h.past, future: h.future } : undefined)
+  return effectiveStatusOf(e, current, source)
 }
 
 /** 修改方案的文案助手：命名空间 + 前缀固定在这一处，调用点只写最后一段 */
@@ -32,7 +30,7 @@ export type PlanBox = [number, number, number, number]
 
 /** 一个改动组在界面上的样子（清单一行 + 舞台上的细框） */
 export interface GroupView {
-  /** 清单行第二行的整句（一键排版的组说「N 张图」）；缺省按「谁 · N 处」；空串 = 不要第二行 */
+  /** 清单行第二行的整句；缺省按「谁 · N 处」；空串 = 不要第二行 */
   metaText?: string
   /** 整批要或不要的一行（矢量编辑方案里每条复述）：不画勾选框，应用 / 放弃是整份的 */
   fixed?: boolean
@@ -89,7 +87,7 @@ export function groupViews(e: PlanEntry, labelOf?: LabelOf): GroupView[] {
   return plan.groups.flatMap((g: ChangePlanGroup, i) => {
     if (e.answers?.[g.key] === 'no') return []
     const v = groupView(e, g, i)
-    const inFigure = e.kind !== 'vector' && e.kind !== 'layout' && g.kind !== 'script'
+    const inFigure = e.kind !== 'vector' && g.kind !== 'script'
     const lines = inFigure && labelOf ? changeLines(g.changes, labelOf) : undefined
     return [{ ...v, room: g.changes.some((c) => c.auto === 'room'), ...(inFigure ? { boxes: v.boxes.map((b) => ({ ...b, room: !!b.gid && roomOnly(g, b.gid) })) } : {}), ...(lines?.length ? { lines } : {}) }]
   })
@@ -222,17 +220,6 @@ function groupView(e: PlanEntry, g: ChangePlanGroup, i: number): GroupView {
   {
     // 矢量编辑方案：一条复述一行（后端的话原样，不画勾选与画面框），补丁的操作有先后、不能只要其中几条
     if (e.kind === 'vector') return { key: g.key, summary: g.label, reviewers: [], commentNumbers: [], fromNote: false, fixed: !e.vector?.ops, metaText: '', boxes: [], note: e.vector?.blocked?.[g.key] ? cp('vector.blocked') : undefined, lines: e.vector?.groups?.find((x) => x.key === g.key)?.lines, detail: e.vector?.result?.echo?.join('\n') }
-    if (e.kind === 'layout') {
-      return {
-        key: g.key,
-        summary: g.label,
-        reviewers: [],
-        commentNumbers: [],
-        fromNote: false,
-        metaText: cp('dialog.layoutGroupMeta', { count: e.layout?.count ?? g.boxes.after.length }),
-        boxes: g.boxes.after.map((b) => ({ after: b.box as PlanBox, before: (g.boxes.before ?? []).find((x) => x.gid === b.gid)?.box as PlanBox | undefined })),
-      }
-    }
     // 脚本修改组：没有画面框（改动在脚本里，看 diff）；标题就是用户的原话
     if (g.kind === 'script') return { key: g.key, summary: clip(e.instruction ?? g.label) || cp('dialog.groupN', { n: i + 1 }), reviewers: [], commentNumbers: [], fromNote: false, boxes: [] }
     const fromNote = g.origin === 'note'
@@ -329,7 +316,7 @@ export function noteResults(e: PlanEntry): { notes: PlanNote[]; rows: NoteResult
 }
 
 /** 后端 `vectoredit.ERROR_CODES` 的闭集：每个码一句人话（后端那句是写给模型 / Agent 看的，不上界面） */
-const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'needs_measurement', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point'] as const
+const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point'] as const
 
 /** 矢量编辑方案里没能照做的几条：带码的按码翻成人话，没码的是模型自己写的一句原因，照显示 */
 function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
@@ -393,7 +380,6 @@ export function summaryLine(e: PlanEntry): string {
   const places = placesPhrase(t.places)
   // 续改出的版本：先说这版按批注又改了几处，再说按意见改的
   if (t.notes > 0) return cp('card.summaryNotes', { notes: cp('card.notesN', { count: t.notes }), places: placesPhrase(t.notePlaces) })
-  if (e.kind === 'layout') return cp('card.summaryLayout', { count: e.layout?.count ?? 0 })
   if (e.kind === 'vector' && e.vector?.result) {
     const count = touchedCount(e.vector.result)
     if (e.vector.failed) return cp('dialog.vectorRecomputeFailed')
@@ -523,13 +509,13 @@ export const markNoteHintSeen = (): void => {
 /**
  * 这张卡能不能「批注重改」：审阅 / 助手来源的图内方案与**脚本方案**（`ChangePlanDialog` 据此显示批注切换、「写批注」与悬停写批注）。
  * 脚本方案（含审阅意见转出的脚本卡）重改 = 改脚本 Agent 以上一版候选为起点接着改，基线仍是原脚本（ADR 0206 修订 2026-11-28）。
- * 一键排版的整版方案（`quick_layout`）与矢量编辑方案没有逐元素的改动可批注，不能重改。
+ * 矢量编辑方案没有逐元素的改动可批注，不能重改。
  */
 export function canRevise(e: Pick<PlanEntry, 'kind' | 'from' | 'plan' | 'agent'>): boolean {
   // Agent 来源的建议是插件那边的方案：窗口里不续改（续改会换成另一份方案，Agent 那边读不到）；脚本方案可以批注重改（ADR 0206 修订 2026-11-28）
-  if (e.agent || e.kind === 'layout' || e.kind === 'vector') return false
+  if (e.agent || e.kind === 'vector') return false
   const from = e.from ?? 'review'
-  return (from === 'review' || from === 'assistant') && e.plan?.source !== 'quick_layout'
+  return (from === 'review' || from === 'assistant')
 }
 
 /**

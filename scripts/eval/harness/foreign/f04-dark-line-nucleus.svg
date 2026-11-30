@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" width="800" height="560"><rect width="400" height="280" fill="#ffffff"/>
+<g fill="none" stroke="#111" stroke-width="3.2">
+<circle cx="200" cy="140" r="90"/><circle cx="200" cy="140" r="78" stroke-width="2"/>
+<path d="M150 150 C170 110 190 190 210 140 S240 120 252 150" stroke-width="2.4"/><circle cx="215" cy="125" r="14" stroke-width="2.4"/></g>
+<g fill="#111"><circle cx="200" cy="50" r="5"/><circle cx="264" cy="76" r="5"/><circle cx="290" cy="140" r="5"/><circle cx="264" cy="204" r="5"/><circle cx="200" cy="230" r="5"/><circle cx="136" cy="204" r="5"/><circle cx="110" cy="140" r="5"/><circle cx="136" cy="76" r="5"/></g>
+<text x="330" y="60" font-size="14" fill="#111" text-anchor="start" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >核孔</text><path d="M326 56 L270 74" stroke="#111" stroke-width="1.6"/>
+<text x="200" y="268" font-size="16" fill="#111" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >细胞核</text></svg>

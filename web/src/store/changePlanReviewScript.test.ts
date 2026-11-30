@@ -91,9 +91,9 @@ describe('reviewScriptIds', () => {
     expect(reviewScriptIds({ plan: plan({ comments: stored(['c1']) }) })).toEqual([])
     expect(reviewScriptIds({ plan: plan({ comments: undefined }) })).toEqual([])
   })
-  it('助手来源 / 一键排版 / 脚本方案卡不走这条路', () => {
+  it('助手来源 / 矢量编辑 / 脚本方案卡不走这条路', () => {
     expect(reviewScriptIds({ from: 'assistant', plan: plan() })).toEqual([])
-    expect(reviewScriptIds({ kind: 'layout', plan: plan() })).toEqual([])
+    expect(reviewScriptIds({ kind: 'vector', plan: plan() })).toEqual([])
     expect(reviewScriptIds({ plan: { ...plan(), kind: 'script' } })).toEqual([])
   })
 })

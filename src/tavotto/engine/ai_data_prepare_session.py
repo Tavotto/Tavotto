@@ -210,6 +210,9 @@ class PrepareJob:
     live_t0: float | None = None
     cancel_requested: bool = False
     adopting: bool = False
+    #: 采用之后（进程内、会话还在时）记下的「已落在项目里的那张表」：`{table, sha256, size, script, source_rel, roles, meta}`；
+    #: 之后出备选直接读它（`ai_data_prepare_figure.resolve`），不必再跑一次 AI 整理。进程重启后没有（会话不在 = `prepare_not_found`）
+    adopted_table: dict | None = None
     task_id: str | None = None
     seen_rids: set = field(default_factory=set)
     created: float = field(default_factory=time.time)
@@ -578,9 +581,9 @@ class PrepareSessions:
             self._drop_locked(job.sid)
         return {"discarded": True}
 
-    def adopt(self, sid: object, scope: str, project_root: Path) -> dict:
-        """采用 = 调 `ai_data_prepare.adopt`（只新建、已存在就失败、写进 `<数据文件夹>/tavotto_figures/`）；与出图提交合并留给下一个 PR。
-        同一会话只采用一次（`adopting` 门 + 终态 `adopted`）：重复点击不会再得到 `_2` 号的副本。"""
+    def begin_use(self, sid: object, scope: str, project_root: Path) -> tuple[PrepareJob, str]:
+        """拿到「采用」门（`adopting`）：只有 `ready` 且没有别的采用在进行才给；回 `(job, 候选 sid)`。必须成对调 `end_use`。
+        与出图合并的采用（`ai_data_prepare_figure`）和单独采用共用这一道门：重复点击 / 并发提交只有一个能进。"""
         if not prepare_enabled():
             raise SessionError("prepare_disabled", 404)
         job = self._find(sid, scope)
@@ -590,14 +593,45 @@ class PrepareSessions:
             if Path(project_root).resolve() != job.project_root.resolve():
                 raise SessionError("prepare_not_found", 404)
             job.adopting = True
-            cand_sid = job.cand.sid
-        try:
-            out = dp.adopt(cand_sid, job.project_root)
-        except BaseException:
-            with self._lock:
+            return job, job.cand.sid
+
+    def end_use(self, job: PrepareJob, adopted: bool, record: dict | None = None) -> None:
+        """放下 `begin_use` 的门。`adopted` 真 = 文件已落盘：会话进终态 `adopted`、候选目录收掉；假 = 原样回到 `ready`（可重试）。"""
+        with self._lock:
+            cand = job.cand
+            if adopted:
+                if record is not None and cand is not None:
+                    job.adopted_table = {**record, "roles": dp.candidate_roles(cand.sid)}
+                job.adopting, job.cand, job.state = False, None, STATE_ADOPTED
+                if job.sid in self._by_id:
+                    self._by_id.move_to_end(job.sid)
+            else:
                 job.adopting = False
+        if adopted and cand is not None:
+            dp.remove_dir(cand.dir)
+
+    def adopt(self, sid: object, scope: str, project_root: Path) -> dict:
+        """采用 = 调 `ai_data_prepare.adopt`（只新建、已存在就失败、写进 `<数据文件夹>/tavotto_figures/`）；与出图提交合并的版本见 `ai_data_prepare_figure`。
+        同一会话只采用一次（`adopting` 门 + 终态 `adopted`）：重复点击不会再得到 `_2` 号的副本。"""
+        job, cand_sid = self.begin_use(sid, scope, project_root)
+        info: dict = {}
+        roles = dp.candidate_roles(cand_sid)  # 采用会收掉候选目录：模型建议的画法要在这之前读
+        try:
+            out = dp.adopt(cand_sid, job.project_root, info=info)
+        except BaseException:
+            self.end_use(job, False)
             raise
         with self._lock:
+            if job.cand is not None:
+                job.adopted_table = {
+                    "table": out["table"],
+                    "sha256": info["table_sha256"],
+                    "size": info["table_size"],
+                    "script": out["script"],
+                    "source_rel": info["meta"]["source"]["label"],
+                    "roles": roles,
+                    "meta": info["meta"],
+                }
             job.adopting, job.cand, job.state = False, None, STATE_ADOPTED
             if job.sid in self._by_id:
                 self._by_id.move_to_end(job.sid)
@@ -609,6 +643,20 @@ class PrepareSessions:
         if job.state != STATE_READY or job.adopting or job.cand is None:
             return None
         return dp.candidate_table(job.cand.sid)
+
+    def ready_info(self, sid: object, scope: str) -> tuple[str, Path] | None:
+        """`ready` 且没人在采用时的 `(候选 sid, 项目根)`；别的状态 None；不在 / 别的项目抛 `prepare_not_found`。"""
+        job = self._find(sid, scope)
+        if job.state != STATE_READY or job.adopting or job.cand is None:
+            return None
+        return job.cand.sid, job.project_root
+
+    def adopted_record(self, sid: object, scope: str) -> dict | None:
+        """已采用的会话记下的「落在项目里的表」（副本）；没采用 / 没记（进程里没有）= None；不在 / 别的项目抛 `prepare_not_found`。"""
+        job = self._find(sid, scope)
+        if job.state != STATE_ADOPTED or job.adopted_table is None:
+            return None
+        return dict(job.adopted_table)
 
     def roles(self, sid: object, scope: str) -> dict:
         job = self._find(sid, scope)

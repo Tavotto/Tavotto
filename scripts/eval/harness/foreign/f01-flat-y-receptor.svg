@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" width="800" height="560"><rect width="400" height="280" fill="#ffffff"/>
+<rect x="30" y="150" width="340" height="14" fill="#ffd166"/><rect x="30" y="178" width="340" height="14" fill="#ffd166"/>
+<rect x="30" y="164" width="340" height="14" fill="#fff3cf"/>
+<g fill="#118ab2"><rect x="195" y="100" width="10" height="100" rx="4"/><path d="M200 100 L170 55 L184 47 L204 85 L216 47 L230 55 Z"/></g>
+<circle cx="200" cy="212" r="12" fill="#06d6a0"/>
+<text x="262" y="70" font-size="15" fill="#118ab2" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >受体</text><text x="60" y="222" font-size="15" fill="#b8860b" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >细胞膜</text></svg>
