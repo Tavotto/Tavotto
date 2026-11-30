@@ -71,7 +71,15 @@ _UNIT_TOKENS_EXTRA = frozenset(
 _UNIT_POWER = re.compile(r"[A-Za-z]{1,3}[23]")  # `m2`、`cm3`
 
 
+#: 单个字母的单位记号里，可以当「复合单位的前一节」的那几个。别的单字母（`A` / `B` / `C` / `D` / `K` / `M` / `d`）更常是系列的名字
+#: （`conc_A_mM`、`conc_B_mM`、`conc_C_mM` 是三条同单位的线，不是「安培·毫摩尔」），不算
+_UNIT_SINGLE_LETTERS = frozenset({"S", "N", "T", "F", "V", "W", "J", "L", "m", "s", "g", "h"})
+
+
 def _unit_like(token: str) -> bool:
+    """这一节像不像单位（判「复合单位」用）：两个字符以上的单位记号、`m2` / `cm3` 这类幂次写法，或 `_UNIT_SINGLE_LETTERS` 里的单字母。"""
+    if len(token) == 1:
+        return token in _UNIT_SINGLE_LETTERS
     return token in UNITS or token in _UNIT_TOKENS_EXTRA or bool(_UNIT_POWER.fullmatch(token))
 
 
@@ -92,12 +100,15 @@ def unit_key(column: str) -> str | None:
     """「这两列是不是同一个单位」用的键：单一单位 = 它的显示写法（`mV`、`°C`）；复合单位 = 末尾那几节原样连起来（`mg_kg`、`m2_g`），
     只和一模一样的写法相等——所以 `dose_mg_kg` 既不等于 `mass_kg` 也不等于 `voltage_mV`，同单位的判定照样拦得住；认不出 = None。"""
     parts = column.split("_")
-    tail: list[str] = []
+    last = parts[-1]
+    if len(parts) < 2 or not (last in UNITS or _UNIT_POWER.fullmatch(last)):
+        return None
+    tail = [parts.pop()]
     while len(parts) > 1 and _unit_like(parts[-1]):  # 至少留一节当名字
         tail.insert(0, parts.pop())
     if len(tail) >= 2:
         return "_".join(tail)  # 复合单位（含末尾是幂次的 `g_cm3`）
-    return UNITS.get(tail[0]) if tail else None
+    return UNITS.get(tail[0])
 
 
 _STEM_SAFE = re.compile(r"[^A-Za-z0-9_-]+")

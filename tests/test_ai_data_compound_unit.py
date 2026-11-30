@@ -27,6 +27,8 @@ def test_a_compound_unit_is_not_split_into_a_wrong_single_unit(col):
         ("voltage_mV", "voltage (mV)"),
         ("比表面积_g", "比表面积 (g)"),
         ("stress_sd_kPa", "stress_sd (kPa)"),  # 前一节不是单位：照旧
+        ("conc_A_mM", "conc_A (mM)"),  # 单字母 A / B / C 是系列的名字，不是安培 / 摄氏度
+        ("temp_C_K", "temp_C (K)"),
         ("my_value", "my_value"),
         ("m2_g", "m2_g"),  # 整个列名就是「单位_单位」：不拆
         ("_g", "_g"),
@@ -54,3 +56,19 @@ def test_a_compound_unit_is_its_own_unit_in_compatibility_checks(tmp_path):
     assert not R.multi_y_ok(s, ["dose_mg_kg", "voltage_mV"])
     assert R.multi_y_ok(s, ["dose_mg_kg", "intake_mg_kg"])
     assert not R.stack_ok(s, ["dose_mg_kg", "voltage_mV"])
+
+
+def test_series_letters_do_not_make_a_compound_unit(tmp_path):
+    """`conc_A_mM` / `conc_B_mM` / `conc_C_mM`：三条同单位的线，仍然能画在一根轴上（考卷 DF-10 的形状）。"""
+    cols = ["conc_A_mM", "conc_B_mM", "conc_C_mM"]
+    assert [R._unit_of(c) for c in cols] == ["mM"] * 3
+    import csv
+
+    folder = tmp_path / "d"
+    folder.mkdir()
+    with open(folder / "t.csv", "w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows(
+            [["time_h", *cols]] + [[i, 1.0 + i, 2.0 + i, 3.0 + i] for i in range(6)]
+        )
+    s = adf.profile_folder(folder).tables[0].summary
+    assert R.multi_y_ok(s, cols)
