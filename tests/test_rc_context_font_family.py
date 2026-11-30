@@ -18,6 +18,7 @@ rcParams 不一致的通用族钉成当时解析到的具体字体（`figcapture
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import textwrap
 from pathlib import Path
@@ -56,6 +57,8 @@ def _run(body: str, *args: str) -> dict:
         text=True,
         encoding="utf-8",
         errors="replace",
+        # PDF 的 /ID 默认按当前时间生成，连存两次字节就不同；固定后逐字节比较才有意义
+        env={**os.environ, "SOURCE_DATE_EPOCH": "0"},
     )
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout.strip().splitlines()[-1])
