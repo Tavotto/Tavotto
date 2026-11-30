@@ -8,6 +8,7 @@
  *   3. `confirmEntries`：把清单行变成出处卡认得的条目。
  * 叠加是幂等的：同一份 v2 再叠一次得到同一个绑定（打开项目自动更新时靠它判「有没有变」）。
  */
+import { V1_STAGES } from './checkCatalog'
 import {
   JOURNAL_BASE_PROFILE_ID,
   SCHEMA,
@@ -339,7 +340,7 @@ export function confirmEntries(row: V2ConfirmRow): [string, JournalFieldSource] 
     value_alt: null,
     qualifier,
     ...(row.strength ? { strength: row.strength as JournalFieldSource['strength'] } : {}),
-    stage: (['submission', 'production', 'any'].includes(row.stage) ? row.stage : 'any') as JournalFieldSource['stage'],
+    stage: ((V1_STAGES as readonly string[]).includes(row.stage) ? row.stage : 'any') as JournalFieldSource['stage'],
     mark: row.mark ?? '',
     derivation: row.derivation ?? '',
     snapshot: row.snapshot ?? null,

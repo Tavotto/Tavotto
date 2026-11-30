@@ -510,7 +510,8 @@
     "applyPalette": "配色：{{name}}",
     "paletteNeutralOn": "配色：设为中性灰",
     "paletteNeutralOff": "配色：取消中性灰",
-    "paletteMerge": "配色：合并同名组"
+    "paletteMerge": "配色：合并同名组",
+    "submissionCheck": "投稿核对"
   },
   "layerTree": {
     "collapseGroup": "折叠组",
@@ -1780,6 +1781,7 @@
         "thePackages": "需要的包",
         "read_run_report": "正在查看运行报告",
         "read_environment_checks": "正在查看环境自检记录",
+        "run_environment_selftest": "正在重做环境自检",
         "read_file": "正在查看文件",
         "list_dir": "正在查看文件夹",
         "find_files": "正在查找文件",
@@ -1789,6 +1791,8 @@
         "read_logs": "正在查看日志",
         "lookup_package": "正在查询包名",
         "check_package_availability": "正在查询这个包能装哪个版本",
+        "search_fix_references": "正在查这个报错有没有人遇到过",
+        "read_reference": "正在读一篇参考资料",
         "try_import": "正在尝试导入",
         "try_run": "正在试运行脚本",
         "install_packages": "正在安装 {{detail}}",
@@ -1798,6 +1802,7 @@
         "convert_script": "正在生成可编辑版本",
         "link_data_file": "正在接入数据文件",
         "set_run_arguments": "正在填写运行参数",
+        "set_run_environment": "正在设置运行环境变量",
         "ignore_import_folder": "正在跳过这个文件夹",
         "run_command": "正在运行命令…",
         "rollback": "正在撤销刚才的改动",

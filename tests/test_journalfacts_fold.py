@@ -56,7 +56,6 @@ def test_unconditional_minimum_line_width_folds_into_a_v1_shaped_rule():
         "line-width-eq-is-not-a-minimum",
         "line-width-unspecified-listed-not-folded",
         "width-in-with-text-condition-confirms",
-        "stage-revision-does-not-fold",
         "unspecified-strength-is-listed-not-folded",
     ],
 )
@@ -322,3 +321,12 @@ def test_preferred_font_list_is_listed_not_folded():
     assert out["rules"] == {}
     assert [(c["subject"], c["strength"]) for c in out["confirm"]] == [("font_family", "preferred")]
     assert _case("font-family-recommended-folds")["rules"]["font_family.latin_accepted"]
+
+
+@pytest.mark.parametrize("stage", ["revision", "accepted"])
+def test_revision_and_accepted_fold_as_production(stage):
+    """ADR 0218 §三：accepted 并入 production（维护者 2026-11-28），revision 也进预检、归 production
+    （维护者 2026-11-30「进预检」）。v1 的阶段只是标签，规则照常折、照常判。"""
+    out = _case(f"stage-{stage}-folds-as-production")
+    rule = out["rules"]["min_raster_dpi"]
+    assert rule["stage"] == "production" and rule["value"] == 300 and out["confirm"] == []
