@@ -27,11 +27,13 @@ import io
 import itertools
 import json
 import math
+import os
 import re
+import stat
 import struct
 import threading
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import ai_data_progress as progress, xlsxread
@@ -334,6 +336,9 @@ class DataSummary:
     units_row: bool = False
     #: 读法的一部分：这张表没有表头行，列名是 `col1`…、第一行是数据（嗅探认出来的；`header_line` 是第一条数据行的物理行号）。脚本照抄；False = 读法不变
     no_header: bool = False
+    #: 这张表是按哪种读法读出来的：`"xlsx"` = 工作簿（含「后缀不是 .xlsx、内容是工作簿」的文件）；文本表是 None。生成的脚本据它挑读表那一句
+    #: （后缀不再是唯一依据）；不进 `to_dict`（对外响应逐字不变）。
+    kind: str | None = None
     #: 大表读法的一部分：整列判定（`ColumnTagger.tags()`：`{列下标: 真 = 整列带 % / 假 = 小数逗号}`）。小表是读完整份再判（`tag_columns`），大表先预扫一遍定下它、
     #: 再按它逐行读；脚本照抄。空 = 没有这样的列（读法不变）
     col_tags: dict = field(default_factory=dict)
@@ -1251,7 +1256,7 @@ def _read_small_text_table(
     上限沿用 `MAX_BYTES` / `MAX_ROWS` / `MAX_COLUMNS`。只读：数据文件不被改写。后缀是 `.csv` / `.tsv` / `.tab` 而嗅探不出读法时，
     退回老读法（第一行是表头、按后缀分隔），错误码与 v1 逐字相同。"""
     p = Path(path)
-    suffix = p.suffix.lower()
+    suffix = _effective_suffix(p)
     try:
         size = p.stat().st_size
         if size > SMALL_BYTES:
@@ -1271,7 +1276,7 @@ def _read_small_text_table(
 
     if "\x00" in text:
         return _unreadable("data_binary")
-    if sum(1 for ch in text if ch < " " and ch not in "\t\r\n\f") > max(8, len(text) // 50):
+    if _ctrl_heavy(text):
         return _unreadable("data_binary")  # 控制字符占 2% 以上：不是文本
     if not text.strip():
         return _unreadable("data_empty")
@@ -1702,7 +1707,7 @@ def _read_large_text_table(p: Path, *, header_row: int | None, size: int) -> Tex
     """大表（超过 `SMALL_BYTES` / `SMALL_ROWS`）的 `read_text_table`：判定与小表同一套（同一个 `_detect`、同一组错误码与「认得准 / 猜的」口径），
     只是流式读。`.xvg` 要整份改写文本，大表不支持（`data_too_large`）。嗅探 / 预览 / 说明行只看开头 `LARGE_HEAD_BYTES`；
     读法里的 `header_row` 在大表里总是显式的行号（不去判断「整份没有 `#` 行」）。"""
-    suffix = p.suffix.lower()
+    suffix = _effective_suffix(p)
     if suffix in XVG_SUFFIXES + JSONL_SUFFIXES:
         return _unreadable("data_too_large")  # 要整份改写文本，大表不支持
     try:
@@ -1846,6 +1851,287 @@ def read_text_table(
     return out
 
 
+# --------------------------------------------------------------------------- 按内容认数据文件（ADR 0178 修订 2026-11-30）
+# 「这份文件按哪种读法读」只有一个出处：`table_kind`。后缀在名单里：与以前逐字相同（不嗅探、不读文件）；后缀不在名单里（含没有后缀）：
+# 读文件开头一小段按内容判——只认「工作簿」与「通用文本表」两种，其余一律不是数据文件（不列、不报错）。
+#: 后缀 → 读法。`legacy` = `.xls` / `.xlsb`（明确拒绝，`data_excel_unsupported`）
+_SUFFIX_KIND: dict[str, str] = {
+    **dict.fromkeys(CSV_SUFFIXES, "csv"),
+    **dict.fromkeys(TSV_SUFFIXES, "tsv"),
+    **dict.fromkeys(TEXT_SUFFIXES, "text"),
+    **dict.fromkeys(XVG_SUFFIXES, "xvg"),
+    **dict.fromkeys(JSONL_SUFFIXES, "jsonl"),
+    **dict.fromkeys(XLSX_SUFFIXES, "xlsx"),
+    **dict.fromkeys(LEGACY_EXCEL_SUFFIXES, "legacy"),
+}
+#: 明显不是数据的后缀：**不读内容**（闭集；省嗅探名额，也省得把它们的内容误当成表）。分五类，各给理由：
+#: 源码 / 脚本（内容是代码，行宽碰巧整齐也不是数据）、文档 / 标记 / 配置（散文、键值、标记语言）、图片 / 音视频 / 字体（二进制）、
+#: 压缩包 / 可执行 / 库 / 编译产物 / 磁盘镜像（二进制；压缩包里的工作簿不按名字外的东西认）、二进制数据容器（本链路不读）与
+#: Tavotto 自己 / 编辑器 / 系统产生的东西（图、临时文件）。**不含** `.log` / `.out` / `.res` / `.dat` 之类——那些恰是要靠内容认的。
+NEVER_DATA_SUFFIXES = (
+    # 源码 / 脚本
+    ".py", ".pyi", ".pyw", ".ipynb", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".c", ".h",
+    ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".cs", ".java", ".kt", ".scala", ".go", ".rs", ".rb",
+    ".php", ".pl", ".pm", ".lua", ".swift", ".r", ".jl", ".m", ".f", ".f90", ".for", ".sh",
+    ".bash", ".zsh", ".fish", ".bat", ".cmd", ".ps1", ".sql", ".cu", ".vue", ".svelte",
+    # 文档 / 标记 / 配置
+    ".md", ".markdown", ".rst", ".tex", ".bib", ".html", ".htm", ".xhtml", ".xml", ".json",
+    ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".css", ".scss", ".less", ".lock",
+    ".rtf", ".doc", ".docx", ".dotx", ".odt", ".ods", ".odp", ".ppt", ".pptx", ".pdf", ".epub",
+    # 图片 / 音视频 / 字体
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".ico", ".icns", ".svg",
+    ".eps", ".ps", ".ai", ".emf", ".wmf", ".psd", ".heic", ".raw", ".mp3", ".wav", ".flac",
+    ".ogg", ".aac", ".m4a", ".mp4", ".mov", ".avi", ".mkv", ".webm", ".ttf", ".otf", ".woff",
+    ".woff2", ".ttc",
+    # 压缩包 / 可执行 / 库 / 编译产物 / 磁盘镜像
+    ".zip", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".rar", ".tar", ".exe", ".dll", ".so",
+    ".dylib", ".bin", ".o", ".a", ".obj", ".lib", ".pyc", ".pyo", ".pyd", ".whl", ".jar",
+    ".class", ".app", ".msi", ".dmg", ".iso", ".img", ".apk", ".deb", ".rpm",
+    # 二进制数据容器
+    ".db", ".sqlite", ".sqlite3", ".parquet", ".feather", ".npy", ".npz", ".h5", ".hdf5",
+    ".mat", ".pkl", ".pickle", ".sav", ".rds", ".rdata", ".fits",
+    # 编辑器 / 系统产生的
+    ".tmp", ".temp", ".swp", ".swo", ".lnk", ".url",
+)  # fmt: skip
+#: 嗅探的上限：每个文件只读开头 `SNIFF_HEAD_BYTES`；一次发现最多嗅探 `SNIFF_MAX_FILES` 个未知后缀文件（超过的不看，发现结果标 `truncated`）；
+#: 超过 `MAX_BYTES` 的文件（读表本来就拒）与空文件不看
+SNIFF_HEAD_BYTES = 64 * 1024
+SNIFF_MAX_FILES = 200
+#: 文本判据（以结构一致性为主，细则见 `_sniff_text`）：只有空白分隔的才要求数值格占比 `SNIFF_MIN_NUMERIC_SHARE`；数据块要占非注释行的
+#: `SNIFF_MIN_BLOCK_SHARE` 以上（前面最多是说明行）
+SNIFF_MIN_RECORDS = 5
+SNIFF_MIN_RECORDS_EXPLICIT = (
+    4  # 逗号 / 制表符 / 分号分隔：表头 + 至少 3 行数据（`percent_strings` 这类小表有 6 行）
+)
+SNIFF_MIN_BLOCK_SHARE = 0.5
+SNIFF_MIN_NUMERIC_SHARE = 0.5
+#: 文件头的魔数：认得就是二进制 / 别的格式（不用再解码）。**只收带不可打印字节的、或不可能是表头的**：纯可打印的短前缀
+#: （BMP 的 `BM`、可执行文件的 `MZ`、`ID3`、`RIFF`、`GIF8`、`OggS`、`fLaC`、`BZh`、`PAR1`、`Rar!`）会撞上真实的列名
+#: （`BMI,age`、质谱的 `MZ,intensity`、`ID3,score`），不放在这里——那些格式的真文件开头几十字节里必有 NUL / 控制字符，由随后的
+#: NUL 与控制字符判据（`_ctrl_heavy`）拒掉
+_BINARY_MAGIC = (
+    b"\x89PNG", b"\xff\xd8\xff", b"%PDF", b"\x1f\x8b", b"II*\x00", b"MM\x00*",
+    b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe",
+    b"SQLite format 3\x00", b"\xd0\xcf\x11\xe0", b"7z\xbc\xaf", b"\xfd7zXZ",
+    b"\x89HDF", b"\x93NUMPY",
+)  # fmt: skip
+#: 按内容认出来的文件（后缀不在名单里）整份读下来是这些码 = 其实不是数据文件：发现 / 概览不列它（不当成「读不了的数据」）
+NOT_DATA_CODES = ("data_not_table", "data_binary", "data_empty")
+_SNIFF_CACHE: dict = {}
+_SNIFF_CACHE_MAX = 4096
+_SNIFF_LOCK = threading.Lock()
+
+
+#: 内容认出来的文件按它的种类对应的后缀规则读（与同内容的该后缀文件逐项相同）
+_KIND_SUFFIX = {"csv": ".csv", "tsv": ".tsv", "text": ".txt"}
+
+
+def _effective_suffix(p: Path) -> str:
+    """读文本表时用的「后缀」：后缀本身（小写）；不在名单里的文件取 `table_kind` 种类对应的后缀（`csv` → `.csv` 等），这样内容相同就读出相同的表。"""
+    suffix = p.suffix.lower()
+    if suffix in _SUFFIX_KIND:
+        return suffix
+    return _KIND_SUFFIX.get(table_kind(p) or "", suffix)
+
+
+def may_be_data_name(name: str) -> bool:
+    """纯字符串、不碰文件系统：这个文件名**可能**是数据文件（后缀在名单里，或不在闭集里）。给「脚本来源注释里的数据路径」这类只有名字的场合；
+    是不是真的数据文件仍由发现遍历（`walk_data_files`）+ `table_kind` 说了算。"""
+    base = name.rsplit("/", 1)[-1].lower()
+    if not base or base.startswith((".", "~$")):
+        return False
+    return base.endswith(TABLE_SUFFIXES) or not base.endswith(NEVER_DATA_SUFFIXES)
+
+
+def table_kind(path: str | Path) -> str | None:
+    """这份文件按哪种读法读：`csv` / `tsv` / `text` / `xvg` / `jsonl` / `xlsx` / `legacy`（`.xls` / `.xlsb`，拒绝读），不是数据文件 = `None`。
+
+    **后缀在名单里**（`TABLE_SUFFIXES` + 旧 Excel）：只看后缀，不碰文件系统，与以前逐字相同。**不在名单里**（含没有后缀）：后缀不在
+    `NEVER_DATA_SUFFIXES` 才读文件开头一小段按内容判（`sniff_kind`），只会得到 `xlsx` / `csv` / `tsv` / `text` / `None`。父进程读表、生成脚本挑读表那一句、
+    概览、发现，全部经这一个函数。**不抛异常**、只读。"""
+    p = Path(path)
+    kind = _SUFFIX_KIND.get(p.suffix.lower())
+    if kind is not None:
+        return kind
+    if p.name.lower().endswith(NEVER_DATA_SUFFIXES):
+        return None
+    return sniff_kind(p)
+
+
+def _ctrl_heavy(text: str) -> bool:
+    """控制字符占 2% 以上（`\\t` `\\r` `\\n` `\\f` 不算）：不是文本。`_read_small_text_table` 与嗅探共用这一条。"""
+    return sum(1 for ch in text if ch < " " and ch not in "\t\r\n\f") > max(8, len(text) // 50)
+
+
+def sniff_kind(path: Path) -> str | None:
+    """按内容判后缀不在名单里的文件：`xlsx`（zip 且 `xlsxread.XlsxBook` 打得开、至少一张表）/ `text`（通用文本表，判据见 `_sniff_text`）/ `None`。
+    只认普通文件（不跟随链接、不读隐藏文件与 Excel 锁文件、FIFO / 设备不碰）；只读开头 `SNIFF_HEAD_BYTES`（xlsx 另由 `XlsxBook` 按它自己的防护
+    与上限打开）；任何意外 = `None`。结果按（路径、字节数、mtime、inode）缓存。"""
+    if path.name.startswith((".", "~$")):
+        return None
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or not 0 < st.st_size <= MAX_BYTES:
+        return None
+    key = (str(path), st.st_size, st.st_mtime_ns, st.st_ino)
+    with _SNIFF_LOCK:
+        if key in _SNIFF_CACHE:
+            return _SNIFF_CACHE[key]
+    try:
+        out = _sniff_uncached(path, st.st_size)
+    except Exception:  # noqa: BLE001 - 一份文件的任何意外只是「不是数据文件」，不拖垮发现
+        out = None
+    with _SNIFF_LOCK:
+        if len(_SNIFF_CACHE) >= _SNIFF_CACHE_MAX:
+            _SNIFF_CACHE.clear()
+        _SNIFF_CACHE[key] = out
+    return out
+
+
+def _sniff_uncached(path: Path, size: int) -> str | None:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        head = fh.read(SNIFF_HEAD_BYTES)
+    if head.startswith(b"PK\x03\x04"):
+        if size > xlsxread.MAX_BYTES:
+            return None
+        try:
+            with xlsxread.XlsxBook(
+                path
+            ) as book:  # 成员数 / 解压大小 / 实体 / 路径穿越等防护一条不少，不绕过
+                return "xlsx" if book.sheets else None
+        except xlsxread.XlsxError:
+            return None
+    if head.startswith(_BINARY_MAGIC):
+        return None
+    return _sniff_text(head, truncated=size > len(head))
+
+
+_PERCENT = re.compile(r"[-+]?\d+(?:\.\d+)?\s*%")
+#: 空白分隔时「整列都是它」的记号：`key = 1`、`| 1 | 2 |`、`a : 1`——配置 / 标记的形状，不是测量
+_PUNCT_ONLY = re.compile(r"[^\w\s]+")
+
+
+def _sniff_num(cell: str) -> bool:
+    """嗅探用的「像数」：`_numlike` 加上单个百分数（`52.3%`；整列带 % 读表时才按数，嗅探只要认得它是数）。"""
+    return _numlike(cell) or bool(_PERCENT.fullmatch(cell.strip()))
+
+
+def _sniff_text(head: bytes, *, truncated: bool) -> str | None:
+    """开头一段是不是文本表，是则给读法 `csv` / `tsv` / `text`（后缀不在名单里的文件，之后就按这个种类对应的后缀规则读，与同内容的 `.csv` / `.tsv` / `.txt`
+    逐项相同：见 `_effective_suffix`），不是则 `None`。同一套嗅探（`decode_text` / `_detect`），判据以**结构一致性**为主：
+
+    * 有明确分隔符（逗号 / 分号 → `csv`，制表符 → `tsv`）：数据块里各记录列数一致、≥ 2 列、≥ `SNIFF_MIN_RECORDS_EXPLICIT` 条记录（表头 + 至少 3 行数据），
+      且**至少一列是数值列**（`_numeric_columns`：该列多数格是数，百分数算数）。文字分类列多、数值列少是常态，不因此拒收；同值整列（单位 / 批次）也常见，不拒收。
+    * 只有空白分隔（`text`，散文风险高所以更严）：≥ `SNIFF_MIN_RECORDS` 条记录、块里数值格占 `SNIFF_MIN_NUMERIC_SHARE` 以上、没有整列是同一个纯标点记号的列
+      （`=` / `|` / `:`）、不是 `key: value` 清单。
+    * 都要：数据块占非注释行的 `SNIFF_MIN_BLOCK_SHARE` 以上（前面可以有说明行）、不超过 `MAX_COLUMNS` 列；`RaggedLayout`（列数对不上）不收；
+      散文 / 源码 / 标记 / 没有数值列的日志与清单 / 空文件都不是。"""
+    utf16 = head.startswith((b"\xff\xfe", b"\xfe\xff"))
+    if truncated:
+        head = (
+            head[: len(head) // 2 * 2] if utf16 else head[: head.rfind(b"\n") + 1]
+        )  # 只留整行（也避开半个多字节字符）
+    if not head or (b"\x00" in head and not utf16):
+        return None
+    decoded = decode_text(head)
+    if decoded is None:
+        return None
+    text = decoded[0]
+    if truncated:
+        text = text[: text.rfind("\n") + 1]
+    if "\x00" in text or _ctrl_heavy(text) or not text.strip():
+        return None
+    if text.lstrip().startswith(("<", "{", "#!", "%PDF")):
+        return None  # 标记语言 / JSON / 脚本 / PDF；`#` 开头的注释头是仪器导出的常态，不拦
+    try:
+        # 按种类逐个试：`.csv` 规则找到逗号 / 分号分隔 → csv；`.tsv` 规则找到制表符 → tsv；否则 `.txt` 的通用嗅探（只收空白分隔）。
+        # 读它之后用的就是同一套后缀规则（`_effective_suffix`），所以这里判的和之后读的是同一个布局
+        layout = kind = None
+        for suffix, delims in ((".csv", (",", ";")), (".tsv", ("\t",)), (".txt", ("ws",))):
+            got = _detect(text, suffix)
+            if isinstance(got, TextLayout) and got.delimiter in delims:
+                layout, kind = got, {",": "csv", ";": "csv", "\t": "tsv"}.get(got.delimiter, "text")
+                break
+        if layout is None or kind is None:
+            return None
+        explicit = layout.delimiter != "ws"
+        recs = delimited_records(text, layout.delimiter)
+        plain = [r for r in recs if not _is_hash(r[1])]
+        blk = _block(recs)
+    except csv.Error:
+        return None
+    if blk is None:
+        return None
+    width, block, _count = blk
+    body = [r for r in block if not _is_hash(r[1])]
+    need = SNIFF_MIN_RECORDS_EXPLICIT if explicit else SNIFF_MIN_RECORDS
+    if width > MAX_COLUMNS or len(body) < need:
+        return None
+    if len(body) < SNIFF_MIN_BLOCK_SHARE * len(plain):
+        return None
+    data = body[1:]  # 第一条可能是表头：数值判据只看它之后的行
+    if explicit:
+        tail = data[-50:]
+        has_numeric = any(
+            (vals := [r[1][j].strip() for r in tail if r[1][j].strip()])
+            and sum(_sniff_num(v) for v in vals) >= 0.5 * len(vals)
+            for j in range(width)
+        )
+        return kind if has_numeric else None
+    cells = [c.strip() for _, r in data for c in r if c.strip()]
+    if not cells or sum(_sniff_num(c) for c in cells) < SNIFF_MIN_NUMERIC_SHARE * len(cells):
+        return None
+    for j in range(width):
+        col = {r[1][j].strip() for r in data}
+        if len(col) == 1 and _PUNCT_ONLY.fullmatch(next(iter(col)) or "x") is not None:
+            return None
+    firsts = [r[1][0].strip() for r in data]
+    if width <= 3 and sum(f.endswith((":", "=")) for f in firsts) >= 0.9 * len(firsts):
+        return None  # `name: 5` 一类的键值清单
+    return kind
+
+
+def walk_data_files(
+    root: str | Path,
+    *,
+    legacy: bool = True,
+    scan_max: int | None = None,
+    want: str | None = None,
+) -> tuple[list[tuple[str, int]], bool]:
+    """数据文件清单 `([(root 相对 POSIX 路径, 字节数)], truncated)`，**不排序**：后缀在名单里的（`TABLE_SUFFIXES`，`legacy` 时再加旧 Excel；**与以前
+    `discover.walk_files` 逐字相同**）加上「后缀不在名单也不在 `NEVER_DATA_SUFFIXES`、但内容是表 / 工作簿」的（`sniff_kind`）。遍历规则就是
+    `discover.walk_files` 那一份（隐藏 / `PRUNE_DIRS` 剪枝、不跟随链接、非普通文件不列）。
+
+    成本上限：未知后缀的候选按相对路径排序后**只嗅探前 `SNIFF_MAX_FILES` 个**（顺序确定，两次发现看到同一批），其余不看并把 `truncated` 置真
+    （如实说「没看完」）；每个文件只读开头 `SNIFF_HEAD_BYTES`。`want`（相对路径）给了 = **指名查找**：只嗅探这一个候选、不受个数上限限制
+    （路径只认遍历实际列出的项，不拿字符串拼路径；不同根目录下的查找因此不会因名额不同而互相矛盾）。"""
+    from . import discover
+
+    base = Path(root)
+    scan_max = PROFILE_SCAN_MAX if scan_max is None else scan_max
+    suffixes = TABLE_SUFFIXES + (LEGACY_EXCEL_SUFFIXES if legacy else ())
+    others: list[tuple[str, int]] = []
+    found, truncated = discover.walk_files(
+        base, suffixes, scan_max=scan_max, others=others, skip_suffixes=NEVER_DATA_SUFFIXES
+    )
+    cands = sorted(o for o in others if 0 < o[1] <= MAX_BYTES)
+    if want is not None:
+        cands = [o for o in cands if o[0] == want]
+    elif len(cands) > SNIFF_MAX_FILES:
+        cands, truncated = cands[:SNIFF_MAX_FILES], True
+    for rel, size in cands:
+        if sniff_kind(base / rel) is not None:
+            found.append((rel, size))
+    return found, truncated
+
+
 def _read_delimited(p: Path, delimiter: str) -> tuple[list[list[str]], str, int]:
     """`(表, 原始字节的 sha256, 字节数)`：UTF-8 / UTF-8 BOM；上限与错误码是 CSV / TSV 共用的一份。"""
     try:
@@ -1886,7 +2172,8 @@ def inspect_data_source(
     suffix = p.suffix.lower()
     if suffix in LEGACY_EXCEL_SUFFIXES:
         raise DataSourceError("data_excel_unsupported", suffix)
-    if suffix in XLSX_SUFFIXES:
+    # 读法的唯一出处是 `table_kind`：后缀在名单里时与以前逐字相同；后缀不在名单里（v2 才认）按内容，工作簿走 xlsx、其余文本表走 `.txt` 那条路
+    if suffix in XLSX_SUFFIXES or (v2 and suffix not in _SUFFIX_KIND and table_kind(p) == "xlsx"):
         try:
             with xlsxread.XlsxBook(p) as book:
                 return _summarize_book(
@@ -1934,17 +2221,20 @@ def _summarize_book(
     def one(rows, nums, hrow):
         if v2:
             rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
-        return _summarize(
-            rows,
-            row_numbers=nums,
-            path_name=book.name,
-            sha256=book.raw_sha256,
-            size=book.size,
-            sheet=info.name,
-            keep_rows=keep_rows,
-            parse=parse,
-            header_row=hrow,
-            header_line=hrow,
+        return replace(
+            _summarize(
+                rows,
+                row_numbers=nums,
+                path_name=book.name,
+                sha256=book.raw_sha256,
+                size=book.size,
+                sheet=info.name,
+                keep_rows=keep_rows,
+                parse=parse,
+                header_row=hrow,
+                header_line=hrow,
+            ),
+            kind="xlsx",
         )
 
     def skip(first: int):
@@ -2581,18 +2871,17 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
     `header_rows`：`{相对路径: 表头物理行号}`，调用方按文件指定「每列名字在第几行」；键只和遍历结果逐字比对（不拼路径）。
     文本格式（含 `.txt` / `.dat` / `.asc`）一律经 `read_text_table`；单元格规则认千分位。
 
+    后缀不在名单里、但内容是表 / 工作簿的文件也列（`walk_data_files`，有嗅探个数上限，超了 `truncated_reason == "scan"`；按内容认出来的文件整份读下来
+    其实不是表 / 是二进制 / 是空的，直接不列）；读法一律取自 `table_kind`。
+
     遍历规则就是 `discover.walk_files`（与 `/api/ai/data-files` 同一份：隐藏 / `PRUNE_DIRS` 剪枝、不跟随链接）；按相对
     POSIX 路径排序，XLSX 内按工作簿里的表顺序（隐藏表也列，`hidden=True`）。`.xls` / `.xlsb` 进 `skipped`
     （`data_excel_unsupported`）；Excel 的锁文件 `~$*` 不是数据，不列。单个文件 / 工作表读不了只进 `skipped`
     （相对路径 + 稳定码），不让整个文件夹失败。不执行、不写任何东西；`root` 不是目录 → `data_not_found`。"""
-    from . import discover
-
     base = Path(root)
     if not base.is_dir():
         raise DataSourceError("data_not_found")
-    found, scan_truncated = discover.walk_files(
-        base, TABLE_SUFFIXES + LEGACY_EXCEL_SUFFIXES, scan_max=PROFILE_SCAN_MAX
-    )
+    found, scan_truncated = walk_data_files(base, scan_max=PROFILE_SCAN_MAX)
     found = sorted(f for f in found if not Path(f[0]).name.startswith("~$"))
     tables: list[TableEntry] = []
     skipped: list[SkippedEntry] = []
@@ -2614,17 +2903,20 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
             break
         p = base / rel
         suffix = p.suffix.lower()
-        if suffix not in XLSX_SUFFIXES + LEGACY_EXCEL_SUFFIXES and _size > SMALL_BYTES:
+        kind = table_kind(
+            p
+        )  # 后缀在名单里就是后缀说了算；不在名单里的是按内容认出来的（见 `walk_data_files`）
+        if kind not in ("xlsx", "legacy") and _size > SMALL_BYTES:
             large_read += _size
             if large_read > PROFILE_LARGE_BYTES:
                 if not skip(rel, None, "data_too_large"):
                     break
                 continue
-        if suffix in LEGACY_EXCEL_SUFFIXES:
+        if kind == "legacy":
             if not skip(rel, None, "data_excel_unsupported"):
                 break
             continue
-        if suffix in XLSX_SUFFIXES:
+        if kind == "xlsx":
             try:
                 book = xlsxread.XlsxBook(p)
             except xlsxread.XlsxError as exc:
@@ -2663,6 +2955,8 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
         if info.summary is None:
             if info.code == "data_not_table":
                 continue  # README / 清单这类散文不是数据，不当成「读不了的数据」占名额
+            if suffix not in _SUFFIX_KIND and info.code in NOT_DATA_CODES:
+                continue  # 按内容认出来的文件，整份读下来其实是二进制 / 空的：不是数据文件，不列、不报错
             if not skip(rel, None, info.code or "data_header_invalid"):
                 break
             continue

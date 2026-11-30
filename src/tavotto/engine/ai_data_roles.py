@@ -1239,10 +1239,7 @@ def _judge(
 
     header_row: int | None = None
     dropped = 0
-    if (
-        data_path is not None
-        and data_path.suffix.lower() in adf.TEXT_SUFFIXES + adf.CSV_SUFFIXES + adf.TSV_SUFFIXES
-    ):
+    if data_path is not None and adf.table_kind(data_path) in ("text", "csv", "tsv"):
         tt = adf.read_text_table(data_path)
         preview = make_preview(tt)
         if preview is not None and total - (time.monotonic() - t0) > 3:

@@ -1781,8 +1781,14 @@ def _merge_of(entry):
     return getattr(entry, "merge", None)
 
 
+def _entry_is_xlsx(entry) -> bool:
+    """这份数据是工作簿吗：后缀在 `XLSX_SUFFIXES` 里，或父进程读它时认出它是工作簿（`DataSummary.kind == "xlsx"`，后缀不是 `.xlsx` 而内容是
+    工作簿的文件）。**脚本里不嗅探**：读法由父进程读表时定下，这里只照抄；父进程读到的和脚本读到的因此是同一种读法。"""
+    return entry.path.lower().endswith(adf.XLSX_SUFFIXES) or entry.summary.kind == "xlsx"
+
+
 def _is_xlsx(entry) -> bool:
-    return _merge_of(entry) is None and entry.path.lower().endswith(adf.XLSX_SUFFIXES)
+    return _merge_of(entry) is None and _entry_is_xlsx(entry)
 
 
 def _data_lines(entry, data_rel) -> list[str]:
@@ -2367,9 +2373,7 @@ def _merged_reader_expr(merge) -> str:
     """合画：每一份各按自己的读法（分隔符 / 表头行 / 单位行 / 编码 / 工作表）读，再经公共模块的 `merge_tables` 拼成一张表。"""
     parts = [
         "            "
-        + _reader_expr(
-            s.entry, s.entry.path.lower().endswith(adf.XLSX_SUFFIXES), f"DATAS[{i}]", f"SHEETS[{i}]"
-        )
+        + _reader_expr(s.entry, _entry_is_xlsx(s.entry), f"DATAS[{i}]", f"SHEETS[{i}]")
         + ","
         for i, s in enumerate(merge.sources)
     ]
