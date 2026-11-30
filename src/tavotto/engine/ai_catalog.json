@@ -278,6 +278,20 @@
       "source": "2026-11-21 本机实测（46 条用例重复跑，OpenAI 官方端点、Responses 协议，读懂数据一问一答）：gpt-6-luna/none 230 次完成率 99.6%、改坏规则本来对的 0、每张表约 0.00005 美元；gpt-6-luna/low 97.4%；gpt-6.1-terra/none 138 次 98.6%、约 0.0004 美元；gpt-6.2-sol/low 100%、约 0.0034 美元。API 回的 gpt-6-luna 支持档位 none/low/medium/high/xhigh/max（见 effort_origins 的 source）。这里只登记官方 OpenAI；其它厂商、第三方 / 自定义端点、订阅登录不登记 = 用用户连接里选的型号与原有强度逻辑"
     }
   ],
+  "server_tools": [
+    {
+      "origin": "https://api.anthropic.com",
+      "wire": "anthropic",
+      "tools": ["web_search"],
+      "source": "Anthropic API 文档「Tools → Web search tool」（platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool，2026-11-30 核对：Messages API 的 tools 里加 web_search_20250305；组织在 Console 关闭时请求 400）。只登记官方端点；中转站 / 兼容网关无法确认是否转发该工具，不登记"
+    },
+    {
+      "origin": "https://api.openai.com",
+      "wire": "openai-responses",
+      "tools": ["web_search"],
+      "source": "OpenAI API 文档「Tools → Web search」（developers.openai.com/api/docs/guides/tools-web-search，2026-11-30 核对：Responses API 的 tools 里加 {type: web_search}）。只登记官方端点；Chat Completions 只有专用搜索型号、不是服务端工具，不登记；中转站不登记"
+    }
+  ],
   "vendors": [
     {
       "id": "deepseek",

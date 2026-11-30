@@ -108,6 +108,10 @@ DONE_REPORT_FIELDS = ("wire_used", "wire_switched_from", "dropped_fields", "toke
 STDERR_CODES = frozenset({"log", "bad_prompt", "internal"})
 
 
+#: 服务端工具循环被暂停后连续续接几次（超过 = 失败 `pause_turn_limit`）。Anthropic 文档要求给续接设上限
+MAX_PAUSE_CONTINUATIONS = 5
+
+
 # --------------------------------------------------------------------------- 账本
 @dataclass
 class Ledger:
@@ -118,8 +122,11 @@ class Ledger:
     total_out: int = 0
     total_ms: int = 0
     cached_in: int = 0
+    #: 服务端工具（联网搜索）被用的总次数（只有次数）
+    server_searches: int = 0
 
     def add(self, usage: Usage, ms: int) -> None:
+        self.server_searches += usage.server_searches
         self.turns.append((usage.input_tokens, usage.output_tokens, ms))
         self.total_in += usage.input_tokens
         self.total_out += usage.output_tokens
@@ -181,6 +188,19 @@ class HttpModel:
         self._switched = False
         self._succeeded_wire = ""
         self._token_field = ""
+        #: 服务端工具（联网搜索）的**当前路由**解析器 `(base_url, wire 名) -> 能力名元组`（= `ai_catalog.server_tools`）。默认 None = 永远不附带——改图 / 结构化调用
+        #: 都是这个默认，请求体与以前逐字相同。只有修复会话在用户点头**之后**才设（`fixsession.FixSessions._offer_server_search`）。
+        #: 每次构造请求时按当前路由解析，所以换协议 / 换地址后不会把工具带到不支持的路由上。
+        self.server_tools_resolver: Callable[[str, str], tuple[str, ...]] | None = None
+        self._server_tools_dropped = (
+            False  # 提供方拒了带工具的第一个请求：本会话不再附带（只在内存，不进连接记录）
+        )
+        self._server_tools_accepted = False  # 带着工具的请求成功过一次
+
+    def _server_tools(self) -> tuple[str, ...]:
+        if self.server_tools_resolver is None or self._server_tools_dropped:
+            return ()
+        return tuple(self.server_tools_resolver(self.base_url, self.wire.name))
 
     def report(self) -> dict:
         """父进程要的回报：只有闭集名字 / 空串 / 名字列表。"""
@@ -257,7 +277,14 @@ class HttpModel:
         cancel: threading.Event,
         deadline: float,
     ) -> Turn:
+        attached = False
+
         def build() -> Request:
+            nonlocal attached
+            server_tools = self._server_tools()
+            attached = bool(server_tools)
+            # 只有真有服务端工具时才多传这个参数：三条原协议的调用形状逐字不变，chat / siwc 也不需要认识它
+            extra_kw = {"server_tools": server_tools} if server_tools else {}
             req = self.wire.build(
                 base_url=self.base_url,
                 api_key=self._key,
@@ -268,6 +295,7 @@ class HttpModel:
                 effort=self.effort,
                 thinking=self.thinking,
                 max_output_tokens=max_output_tokens,
+                **extra_kw,
             )
             self._adjuster().apply(req.body)
             return req
@@ -309,6 +337,12 @@ class HttpModel:
                         turn = self.wire.parse(body)
                         self._succeeded_wire = self.wire.name
                         return turn
+                elif attached and not self._server_tools_accepted and status in (400, 422):
+                    # 带着服务端工具的请求被 400 / 422 拒了（账号没开通联网搜索、型号不支持……）：用户点了允许反而修不了。
+                    # 本会话一次性降级——去掉服务端工具重发；之后仍失败就按原样归类。不看响应体、不写连接记录
+                    self._server_tools_dropped = True
+                    req = build()
+                    continue
                 elif 200 <= status < 300:
                     try:
                         body = json.loads(data.decode("utf-8"))
@@ -320,6 +354,7 @@ class HttpModel:
                         raise RunnerFailure("network", "bad_response")
                     turn = self.wire.parse(body)
                     self._succeeded_wire = self.wire.name
+                    self._server_tools_accepted = self._server_tools_accepted or attached
                     self._token_field = self._adjuster().token_field(req.body)
                     return turn
                 elif (classify := getattr(self.wire, "classify", None)) is not None:
@@ -520,6 +555,11 @@ def estimate_tokens(system: str, tools: list[ToolSpec], history: list[Msg]) -> i
     return n
 
 
+def _searches_key(usage: Usage) -> dict:
+    """usage 事件的 `server_searches`：只有大于 0 才带（关着服务端工具时事件形状与以前逐字相同）。"""
+    return {"server_searches": usage.server_searches} if usage.server_searches else {}
+
+
 def _accountable(usage: Usage, request_tokens: int, turn: Turn | None) -> Usage:
     """服务端没报 / 报了非法计数时，按字符数保守估算（偏高估）记账——缺 usage 不许让预算失效。"""
     if usage.reported:
@@ -536,6 +576,7 @@ def _accountable(usage: Usage, request_tokens: int, turn: Turn | None) -> Usage:
         input_tokens=max(usage.input_tokens, request_tokens),
         output_tokens=max(usage.output_tokens, out),
         cached_input_tokens=0,
+        server_searches=usage.server_searches,
         reported=False,
     )
 
@@ -635,6 +676,7 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
     budget_notice_level = 0
     truncated_streak = 0
     invalid_identity_streak = 0
+    pause_streak = 0
 
     while True:
         if cancel.is_set():
@@ -699,6 +741,7 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
                         "ms": turn_ms,
                         "reported": exc.usage.reported,
                         "ok": False,
+                        **_searches_key(exc.usage),
                     }
                 )
             return _finish(res, False, exc.reason, exc.detail)
@@ -717,6 +760,7 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
                 # 执行追踪（ADR 0151）：这一轮请求的时长与用量是否服务端报的（否 = 字符数保守估算）
                 "ms": turn_ms,
                 "reported": turn.usage.reported,
+                **_searches_key(turn.usage),
             }
         )
         # 每轮记账后立刻复查：超额的回复不接受、其工具不执行。终止答复（end 且无工具调用）恰好用满上限
@@ -781,6 +825,14 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             continue
         invalid_identity_streak = 0
         history.append(Msg("assistant", turn=turn))
+        if not turn.tool_calls and turn.stop == "pause":
+            # 服务端工具的循环被暂停：assistant 块已原样入历史，不追加 user 消息直接再请求一次（文档「pause_turn」）。
+            # 轮数 / 预算照常记；连续暂停有上限，免得一直暂停烧额度
+            pause_streak += 1
+            if pause_streak > MAX_PAUSE_CONTINUATIONS:
+                return _finish(res, False, "network", "pause_turn_limit")
+            continue
+        pause_streak = 0
         if not turn.tool_calls:
             if turn.stop != "end":  # 未知停止原因 / 声称要调工具却没有可用调用：不是完成
                 return _finish(res, False, "network", f"bad_stop_{turn.stop_value or turn.stop}")

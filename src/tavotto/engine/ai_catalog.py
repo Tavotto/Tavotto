@@ -198,6 +198,38 @@ def structured_small(base_url: str, wire: str) -> dict | None:
     return None
 
 
+#: `server_tools` 行里允许出现的能力名（与 `agent_runner.wires.SERVER_TOOL_WEB_SEARCH` 同值；本模块不 import agent_runner，
+#: 由 `tests/test_ai_catalog.py` 核对两边一致）
+SERVER_TOOL_NAMES = ("web_search",)
+
+
+def server_tools(base_url: str, wire: str) -> tuple[str, ...]:
+    """这个官方端点 + 协议上，提供方**自己在服务端执行**的工具（目前只有联网搜索 `web_search`）；没登记 = `()`。
+
+    这是「谁支持服务端工具」的唯一出处：只认 `server_tools` 里 origin（scheme + host + 端口）与协议都对上的行。中转站 / 自填接口
+    无法确认是否转发服务端工具，一律不登记。行里写了不认识的能力名 / 缺 `source` = 目录坏了 = `CatalogError`。"""
+    want = origin_of(base_url)
+    if want is None:
+        return ()
+    try:
+        raw = json.loads(CATALOG_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ()
+    for row in (raw.get("server_tools") if isinstance(raw, dict) else None) or []:
+        if row.get("wire") != wire or origin_of(row.get("origin", "")) != want:
+            continue
+        names = row.get("tools")
+        if (
+            not isinstance(names, list)
+            or not names
+            or any(n not in SERVER_TOOL_NAMES for n in names)
+            or not str(row.get("source") or "").strip()
+        ):
+            raise CatalogError(f"server_tools 行不合法: {row.get('origin')!r}")
+        return tuple(names)
+    return ()
+
+
 def efforts_for(agent: str, base_url: str, model: str | None = None) -> list[str]:
     """内置执行器在这个地址、这个型号上**确认支持**的思考强度档位；不确定 = `[]`（宁可不显示，也不发对方不认的字段）。
     细节见 `effort_support`。"""

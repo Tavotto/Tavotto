@@ -8226,6 +8226,8 @@ export default interface Resources {
         "repairFolder": "脚本用到的项目外文件夹读不了，需要修复它的权限",
         "round": "第 {{n}} 轮",
         "running": "AI 正在查找原因…",
+        "searchConfirm": "允许",
+        "searchTitle": "AI 可能会把报错内容发去联网搜索，要允许吗？",
         "sendNo": "不发送",
         "sendNote": "AI 写的说明",
         "sendReview": "查看并发送",
