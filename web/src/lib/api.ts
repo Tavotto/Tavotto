@@ -5490,6 +5490,15 @@ export interface AiFixCard {
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
+  /** 系统组件的卡（ADR 0221 §九-3，`install_system_component` / `ask_user_to_install`）：清单里的 id 与按界面语言选好的名称 / 理由 /
+   *  来源（地址或说明）；请你来装的卡另有官方链接 `link` 与一条命令或一句说明 `how`（都来自随版本内置的清单，模型写不进去） */
+  component?: string
+  title?: string
+  why?: string
+  source?: string
+  link?: string
+  how?: string
+  manual?: boolean
 }
 
 export interface AiFixState {

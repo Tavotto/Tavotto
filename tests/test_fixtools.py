@@ -771,6 +771,9 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "ignore_import_folder",
         # #1374：任意命令，两档（细节见 tests/test_fixtools_command.py）
         "run_command",
+        # ADR 0221 §九-3：清单内系统组件（细节见 tests/test_system_components.py）
+        "install_system_component",
+        "ask_user_to_install",
         # D2b 的「问与报」组（细节见 tests/test_fixasks.py）
         "propose_fix",
         "ask_user",
@@ -810,6 +813,9 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "link_data_file",
         "ignore_import_folder",
         "run_command",
+        # ADR 0221 §九-3：每次都问（弹卡，user_env 的醒目卡 / 请你来装卡）
+        "install_system_component",
+        "ask_user_to_install",
         # ADR 0221 §三：每会话第一次问用户
         "check_package_availability",
     }

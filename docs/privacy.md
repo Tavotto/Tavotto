@@ -190,6 +190,15 @@ names, private index URLs and package-manager logs are not telemetry properties.
 The installed desktop rendering runtime is bundled; describing package downloads
 does not mean that every desktop startup downloads that runtime.
 
+When "Fix it with your AI" finds that a Windows system component is missing (the
+Microsoft Visual C++ runtime), it can download Microsoft's official installer, but
+only from a fixed address built into Tavotto and only after you approve a card that
+names the component and its source. The request carries no project content; the
+installer's digital signature is checked before it is started, and the operating
+system, not Tavotto, asks you to authorize it. On macOS it opens the system's own
+Command Line Tools installer, and for other components it only shows you the
+official link or command to run yourself.
+
 ## Optional AI assistant
 
 The optional assistant is invoked only by the user, and only with an AI the user

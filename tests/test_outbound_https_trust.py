@@ -284,6 +284,7 @@ OUTBOUND = {
     "engine/packageindex.py": "_opener",
     "engine/privatepython.py": "_fetch",
     "engine/siwc_login.py": "_opener",
+    "engine/syscomponents.py": "_opener",
     "engine/telemetry.py": "_post",
     "engine/updater.py": "_fetch_latest_release",
 }

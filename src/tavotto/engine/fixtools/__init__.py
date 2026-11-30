@@ -28,6 +28,7 @@ from .link import LINK_TOOLS
 from .observe import OBSERVE_TOOLS
 from .packagecheck import PACKAGE_CHECK_TOOLS
 from .readscope import scrub
+from .syscomponents import SYSTEM_COMPONENT_TOOLS
 from .trial import TRIAL_TOOLS
 
 REGISTRY: dict[str, FixTool] = {
@@ -40,6 +41,7 @@ REGISTRY: dict[str, FixTool] = {
         *LINK_TOOLS,
         *IMPORT_PATH_TOOLS,
         *COMMAND_TOOLS,
+        *SYSTEM_COMPONENT_TOOLS,
         *ASK_TOOLS,
     )
 }
@@ -51,7 +53,16 @@ REGISTRY: dict[str, FixTool] = {
 FIX_STAGES: tuple[str, ...] = ("diagnose", "fix", "verify", "finish")
 STAGE_OF_TOOL: dict[str, str] = {
     **{t.name: "diagnose" for t in (*OBSERVE_TOOLS, *PACKAGE_CHECK_TOOLS)},
-    **{t.name: "fix" for t in (*CHANGE_TOOLS, *LINK_TOOLS, *IMPORT_PATH_TOOLS, *COMMAND_TOOLS)},
+    **{
+        t.name: "fix"
+        for t in (
+            *CHANGE_TOOLS,
+            *LINK_TOOLS,
+            *IMPORT_PATH_TOOLS,
+            *COMMAND_TOOLS,
+            *SYSTEM_COMPONENT_TOOLS,
+        )
+    },
     **{t.name: "verify" for t in TRIAL_TOOLS},
     "propose_fix": "fix",
     "finish": "finish",

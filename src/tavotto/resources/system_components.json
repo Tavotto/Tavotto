@@ -1,0 +1,174 @@
+{
+  "schema": 1,
+  "_comment": "ADR 0221 §九-3：修复 Agent 能请用户装的系统组件，随版本内置的闭集；install_system_component / ask_user_to_install 只认这里的 id。mode=auto 才会下载 + 提权；mode=manual 只给「请你来装」卡。id 与 engine/sourcebuild.py 的 needs_system_component 闭集对齐。官方地址 / 签名者 / 根证书名由维护者逐项核对（见 PR 说明），变更须过评审。",
+  "components": [
+    {
+      "id": "vcredist_x64",
+      "platforms": [
+        "windows"
+      ],
+      "mode": "auto",
+      "title_zh": "Microsoft Visual C++ 运行库（x64）",
+      "title_en": "Microsoft Visual C++ Redistributable (x64)",
+      "why_zh": "有些 Python 包需要它才能加载，缺了会报 VCRUNTIME / MSVCP 的 DLL 错误。",
+      "why_en": "Some Python packages need it to load; without it they fail with a VCRUNTIME / MSVCP DLL error.",
+      "source": {
+        "url": "https://aka.ms/vs/17/release/vc_redist.x64.exe",
+        "filename": "vc_redist.x64.exe",
+        "redirect_hosts": [
+          "aka.ms",
+          "download.visualstudio.microsoft.com"
+        ],
+        "min_bytes": 5242880,
+        "max_bytes": 104857600,
+        "signer": {
+          "subject_cn": "Microsoft Corporation",
+          "subject_o": "Microsoft Corporation",
+          "root_cn": [
+            "Microsoft Root Certificate Authority 2011",
+            "Microsoft Root Certificate Authority 2010"
+          ],
+          "root_sha1": []
+        }
+      },
+      "elevation": {
+        "kind": "shell_runas",
+        "args": [
+          "/install",
+          "/quiet",
+          "/norestart"
+        ],
+        "wait_s": 300
+      },
+      "verify": {
+        "kind": "registry_dword",
+        "key": "SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Runtimes\\x64",
+        "value": "Installed",
+        "equals": 1
+      },
+      "manual": {
+        "url": "https://aka.ms/vs/17/release/vc_redist.x64.exe"
+      }
+    },
+    {
+      "id": "xcode_clt",
+      "platforms": [
+        "macos"
+      ],
+      "mode": "auto",
+      "title_zh": "Xcode 命令行工具（苹果的编译器）",
+      "title_en": "Xcode Command Line Tools (Apple's compiler)",
+      "why_zh": "从源码编译 Python 包需要它里面的 C 编译器。",
+      "why_en": "Building a Python package from source needs the C compiler inside it.",
+      "source": {
+        "label_zh": "macOS 自带的 xcode-select --install（由系统弹窗确认并下载）",
+        "label_en": "macOS's own xcode-select --install (the system asks you and downloads it)"
+      },
+      "elevation": {
+        "kind": "system_prompt",
+        "argv": [
+          "/usr/bin/xcode-select",
+          "--install"
+        ],
+        "wait_s": 300,
+        "poll_s": 3
+      },
+      "verify": {
+        "kind": "command",
+        "argv": [
+          "/usr/bin/xcode-select",
+          "-p"
+        ]
+      },
+      "manual": {
+        "commands": {
+          "macos": "xcode-select --install"
+        },
+        "generic_zh": "在「终端」里运行 xcode-select --install，按系统弹窗装完",
+        "generic_en": "Run xcode-select --install in Terminal and finish the system dialog"
+      }
+    },
+    {
+      "id": "msvc_build_tools",
+      "platforms": [
+        "windows"
+      ],
+      "mode": "manual",
+      "title_zh": "Microsoft C++ 生成工具",
+      "title_en": "Microsoft C++ Build Tools",
+      "why_zh": "缺 C/C++ 编译器，从源码编译 Python 包需要它。",
+      "why_en": "There is no C/C++ compiler, which building a Python package from source needs.",
+      "source": {
+        "label_zh": "微软官方下载页 visualstudio.microsoft.com",
+        "label_en": "Microsoft's official download page, visualstudio.microsoft.com"
+      },
+      "verify": {
+        "kind": "vswhere"
+      },
+      "manual": {
+        "url": "https://visualstudio.microsoft.com/visual-cpp-build-tools/"
+      }
+    },
+    {
+      "id": "c_compiler",
+      "platforms": [
+        "linux"
+      ],
+      "mode": "manual",
+      "title_zh": "C 编译器和构建工具",
+      "title_en": "A C compiler and build tools",
+      "why_zh": "缺 C 编译器，从源码编译 Python 包需要它。",
+      "why_en": "There is no C compiler, which building a Python package from source needs.",
+      "source": {
+        "label_zh": "你的发行版自带的软件源",
+        "label_en": "your distribution's own package repository"
+      },
+      "verify": {
+        "kind": "which_any",
+        "names": [
+          "cc",
+          "gcc",
+          "clang"
+        ]
+      },
+      "manual": {
+        "commands": {
+          "debian": "sudo apt install build-essential python3-dev",
+          "fedora": "sudo dnf install gcc gcc-c++ make python3-devel",
+          "arch": "sudo pacman -S --needed base-devel python",
+          "suse": "sudo zypper install gcc gcc-c++ make python3-devel"
+        },
+        "generic_zh": "用你的发行版的包管理器装 C 编译器、make 和 Python 开发头文件（常见包名：gcc、make、python3-dev 或 python3-devel）",
+        "generic_en": "Use your distribution's package manager to install a C compiler, make and the Python development headers (usual package names: gcc, make, python3-dev or python3-devel)"
+      }
+    },
+    {
+      "id": "python_headers",
+      "platforms": [
+        "linux"
+      ],
+      "mode": "manual",
+      "title_zh": "Python 开发头文件",
+      "title_en": "Python development headers",
+      "why_zh": "缺 Python.h，从源码编译 Python 包需要它。",
+      "why_en": "Python.h is missing, which building a Python package from source needs.",
+      "source": {
+        "label_zh": "你的发行版自带的软件源",
+        "label_en": "your distribution's own package repository"
+      },
+      "verify": {
+        "kind": "python_h"
+      },
+      "manual": {
+        "commands": {
+          "debian": "sudo apt install python3-dev",
+          "fedora": "sudo dnf install python3-devel",
+          "arch": "sudo pacman -S --needed python",
+          "suse": "sudo zypper install python3-devel"
+        },
+        "generic_zh": "用你的发行版的包管理器装 Python 开发头文件（常见包名：python3-dev 或 python3-devel）",
+        "generic_en": "Use your distribution's package manager to install the Python development headers (usual package names: python3-dev or python3-devel)"
+      }
+    }
+  ]
+}

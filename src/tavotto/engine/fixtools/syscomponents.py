@@ -1,0 +1,195 @@
+"""系统组件两个工具（ADR 0221 §九-3，第 12 期）：`install_system_component`（清单内、可自动、提权）与 `ask_user_to_install`（请你来装）。
+
+壳只做：参数校验（唯一参数是清单 id；模型没有任何自由文本进得了卡片或命令）→ 平台 / 模式检查 → 已装好直接回（不弹卡）→
+弹卡 → 调 `engine/syscomponents` 的流程 → 闭集结果。清单、下载、签名校验、提权、verify 的全部细节与不变式在 `engine/syscomponents.py`。
+
+* `install_system_component`（`user_env` 档、`waits_for_user`）：**每次**弹醒目卡（沿用 `run_command` 第②档的 `danger` 卡样式：组件名、来源、
+  为什么要装、「接下来系统会弹授权框」）；不点头什么都不做。不打快照：它不改项目设置也不改环境里的包，系统组件 Tavotto 也回滚不了
+  （结果里不写「用 rollback 撤销」）。
+* `ask_user_to_install`（默认档，同 `ask_user`；`waits_for_user`）：清单里没法 / 不该自动装的项，弹一张「请你来装」卡：一句为什么 +
+  官方链接或一条命令 + 两个按钮（答 `yes` = 装好了，`no` = 先不装）。「装好了」之后 Tavotto 自己跑清单里的 verify，把结果给模型；
+  用户说装好了而 verify 不通过，如实报 `not_verified`，不采信。
+* 两个工具都不碰 `run_command`，硬拦表（sudo / runas / pkexec …）不变。
+"""
+
+from __future__ import annotations
+
+from .. import syscomponents as sc
+from ..agent_runner.wires import ToolResult
+from .ask import _NO_ANSWER, _ask, _needs_approval, _no_answer
+from .base import FixContext, FixTool, err, obj, ok
+from .change import approve
+
+
+def _zh(ctx: FixContext) -> bool:
+    return str(ctx.locale or "").lower().startswith("zh")
+
+
+def _hooks(ctx: FixContext) -> sc.SystemComponentHooks | None:
+    h = ctx.system_components
+    return h if isinstance(h, sc.SystemComponentHooks) else None
+
+
+def _python(ctx: FixContext) -> str | None:
+    cur = ctx.current_environment
+    py = cur.get("python") if isinstance(cur, dict) else None
+    return py if isinstance(py, str) and py else None
+
+
+def _lookup(ctx: FixContext, args: dict, tool: str) -> sc.Component | ToolResult:
+    """参数 → 清单里的一项；不认的 id / 平台不符都在这里挡掉（还没弹卡、没下载）。"""
+    if set(args) - {"id"} or not isinstance(args.get("id"), str):
+        return err(
+            "bad_arguments",
+            "`id` (a string from the system component list) is required; nothing else is accepted.",
+        )
+    try:
+        manifest = sc.load_manifest()
+    except ValueError:
+        return err(sc.CODE_UNKNOWN, "No system components are available in this version.")
+    comp = manifest.get(args["id"])
+    if comp is None:
+        return err(
+            sc.CODE_UNKNOWN,
+            f"`{tool}` only accepts an id from the built-in list: {', '.join(sorted(manifest))}.",
+        )
+    if sc.platform_of(_hooks(ctx)) not in comp.platforms:
+        return err(
+            sc.CODE_WRONG_PLATFORM, f"`{comp.id}` is not for this computer's operating system."
+        )
+    return comp
+
+
+# --------------------------------------------------------------------------- install_system_component
+def install_system_component(ctx: FixContext, args: dict) -> ToolResult:
+    found = _lookup(ctx, args, "install_system_component")
+    if isinstance(found, ToolResult):
+        return found
+    comp = found
+    if comp.mode != sc.MODE_AUTO:
+        return err(
+            sc.CODE_NOT_AUTO,
+            f"`{comp.id}` is not installed by Tavotto; call ask_user_to_install with the same id.",
+        )
+    hooks, python = _hooks(ctx), _python(ctx)
+    if sc.is_installed(comp, hooks, python):
+        return ok(f"component: {comp.id}\nstatus: already_installed", "already installed")
+    zh = _zh(ctx)
+    denied = approve(
+        ctx,
+        "install_system_component",
+        comp.title(zh),
+        danger=True,
+        component=comp.id,
+        title=comp.title(zh),
+        why=comp.why(zh),
+        source=comp.source_label(zh),
+        elevation=comp.elevation["kind"] if comp.elevation else "",
+    )
+    if denied is not None:
+        return denied
+    out = sc.install(comp, hooks, ctx.cancel, python)
+    if not out.ok:
+        res = err(out.code, out.message)
+        if out.exit_code is not None:
+            res.content += f"\nexit_code: {out.exit_code}"
+        return res
+    text = f"component: {comp.id}\nstatus: installed"
+    if out.reboot:
+        text += "\nrestart_needed: true (tell the user the computer may need a restart before it takes effect)"
+    text += "\nNext: run try_run to check the script now."
+    res = ok(text, "installed")
+    res.mutated = True
+    return res
+
+
+# --------------------------------------------------------------------------- ask_user_to_install
+def ask_user_to_install(ctx: FixContext, args: dict) -> ToolResult:
+    found = _lookup(ctx, args, "ask_user_to_install")
+    if isinstance(found, ToolResult):
+        return found
+    comp = found
+    if comp.manual is None:
+        return err(sc.CODE_NOT_MANUAL, f"`{comp.id}` has no steps the user can follow.")
+    hooks, python = _hooks(ctx), _python(ctx)
+    if sc.is_installed(comp, hooks, python):
+        return ok(f"component: {comp.id}\nstatus: already_installed", "already installed")
+    zh = _zh(ctx)
+    steps = sc.manual_steps(comp, hooks, zh)
+    res = _ask(
+        ctx,
+        {
+            "kind": "approve",
+            "tool": "ask_user_to_install",
+            "summary": comp.title(zh),
+            "component": comp.id,
+            "title": comp.title(zh),
+            "why": comp.why(zh),
+            "link": steps["link"],
+            "how": steps["how"],
+            "manual": True,
+        },
+    )
+    if res is None:
+        return _needs_approval("ask_user_to_install")
+    answer = res["answer"]
+    if answer in _NO_ANSWER:
+        return _no_answer(res)
+    if answer != "yes":
+        return ok(
+            f"component: {comp.id}\nstatus: user_declined\n"
+            "The user chose not to install it now. Do not ask again; tell them in one plain sentence what will not work, or finish.",
+            "declined",
+        )
+    ctx.call_meta["approved_by"] = "user"
+    if sc.is_installed(comp, hooks, python):
+        done = ok(
+            f"component: {comp.id}\nstatus: installed\nNext: run try_run to check the script now.",
+            "installed",
+        )
+        done.mutated = True
+        return done
+    return err(
+        "not_verified",
+        f"The user says `{comp.id}` is installed, but the check does not find it yet "
+        "(a new terminal or a restart is sometimes needed). Do not assume it works; say so in one plain sentence.",
+    )
+
+
+_IDS = sc.component_ids()
+_ID_SCHEMA: dict = {"type": "string", "description": "A component id from the built-in list."}
+if _IDS:
+    _ID_SCHEMA["enum"] = list(_IDS)
+
+SYSTEM_COMPONENT_TOOLS: tuple[FixTool, ...] = (
+    FixTool(
+        "install_system_component",
+        "Install ONE system component from Tavotto's built-in, fixed list (never anything else): the Microsoft Visual C++ "
+        "runtime on Windows (`vcredist_x64`) or Apple's Command Line Tools on macOS (`xcode_clt`). Use it when a build or "
+        "an import fails because such a component is missing (a result with `needs_system_component`, `DLL load failed` "
+        "naming VCRUNTIME140 / MSVCP140, a missing C compiler on macOS) - NEVER try to install system components with "
+        "run_command. The only argument is the `id`. The user is asked EVERY time in a prominent card (what, from where, "
+        "why, and that the system will show its own authorization dialog); the operating system does the authorization, "
+        "Tavotto never sees a password. On Windows the installer is downloaded from Microsoft, its digital signature is "
+        "checked, and only then is it started with administrator rights; if the check fails it is deleted and not run. "
+        "Returns `installed` (verified) or a closed error code. Components that are not offered here (`msvc_build_tools`, "
+        "`c_compiler`, `python_headers`) go to ask_user_to_install.",
+        obj({"id": _ID_SCHEMA}, ["id"]),
+        install_system_component,
+        tier="user_env",
+        waits_for_user=True,
+    ),
+    FixTool(
+        "ask_user_to_install",
+        "Ask the user to install ONE system component themselves, from Tavotto's built-in list: `msvc_build_tools` "
+        "(Windows C++ compiler), `c_compiler` and `python_headers` (Linux), or any listed component when "
+        "install_system_component could not do it. The only argument is the `id`; the card text, the official link or "
+        "the one command to run all come from the list - you cannot add words to it. Shows a card with why it is needed, the "
+        "link or command, and two buttons (installed / not now). After 'installed' Tavotto checks for the component "
+        "itself and returns `installed` or `not_verified`. Use it for a missing C/C++ compiler or Python headers "
+        "(for example when a result says `needs_system_component`); never try to install them with run_command.",
+        obj({"id": _ID_SCHEMA}, ["id"]),
+        ask_user_to_install,
+        waits_for_user=True,
+    ),
+)
