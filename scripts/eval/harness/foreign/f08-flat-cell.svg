@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" width="800" height="560"><rect width="400" height="280" fill="#ffffff"/>
+<ellipse cx="200" cy="140" rx="165" ry="115" fill="#e8f1fb" stroke="#4a90d9" stroke-width="5"/>
+<circle cx="170" cy="135" r="48" fill="#8e7cc3"/><circle cx="170" cy="135" r="20" fill="#5b4a9c"/>
+<ellipse cx="270" cy="105" rx="30" ry="14" fill="#f6a05a"/><ellipse cx="290" cy="190" rx="26" ry="12" fill="#f6a05a"/>
+<path d="M230 150 C250 135 270 165 285 150" stroke="#2fa37a" stroke-width="9" fill="none" stroke-linecap="round"/><path d="M225 165 C245 150 265 180 280 165" stroke="#2fa37a" stroke-width="9" fill="none" stroke-linecap="round"/>
+<text x="170" y="205" font-size="14" fill="#5b4a9c" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >细胞核</text><text x="272" y="84" font-size="14" fill="#c76d1a" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >线粒体</text><text x="262" y="205" font-size="14" fill="#2fa37a" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >内质网</text><text x="110" y="70" font-size="13" fill="#4a90d9" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >细胞质</text></svg>
