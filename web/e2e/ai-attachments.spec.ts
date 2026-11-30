@@ -41,7 +41,7 @@ test(
     await page.goto(a.baseURL)
     await page.locator('[data-asset-list]').getByText('Fig1_kinetics.pdf').dblclick({ timeout: 30_000 })
     await waitForFigureEdit(page)
-    await page.getByRole('tab', { name: /助手|Assistant/i }).first().click()
+    await page.locator('[data-inspector-tab="assistant"]').click()
     await expect(page.locator('[data-ai-composer]')).toBeVisible({ timeout: 30_000 })
 
     // 没有附件：没有预览行
@@ -122,7 +122,7 @@ test(
     await page.goto(a.baseURL)
     await page.locator('[data-asset-list]').getByText('Fig1_kinetics.pdf').dblclick({ timeout: 30_000 })
     await waitForFigureEdit(page)
-    await page.getByRole('tab', { name: /助手|Assistant/i }).first().click()
+    await page.locator('[data-inspector-tab="assistant"]').click()
     const composer = page.locator('[data-ai-composer]')
     await expect(composer).toBeVisible({ timeout: 30_000 })
     const before = (await composer.boundingBox())!
