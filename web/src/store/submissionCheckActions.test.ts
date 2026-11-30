@@ -156,6 +156,27 @@ describe('收集', () => {
 })
 
 describe('落地', () => {
+  it('不在当前打开的画布改了图宽：框直接是新的整图框（不留等重画的过渡框，导出照它摆不会越出页面）', async () => {
+    const ids = await seedTwo()
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    submissionCheckPlan.mockResolvedValue({
+      ok: true,
+      canvases: [
+        { key: ids.a, page: { w: 81.3, h: 60 }, figures: [{ key: 'pa', box: [0, 0, 81.3, 60], patches: [] }] },
+        { key: ids.b, page: { w: 89, h: 65.7 }, figures: [{ key: 'pb', box: [0, 0, 89, 65.7], patches: [{ gid: 'figure', prop: 'size_mm', value: [89, 65.7] }] }] },
+      ],
+      requirements: [],
+      skipped: [],
+    })
+    await runSubmitCheck()
+    const b = s().canvases.find((c) => c.id === ids.b)!
+    expect(b.page).toMatchObject({ w: 89, h: 65.7 })
+    const pb = b.objects.find((o) => o.id === 'pb') as PanelObject
+    expect([pb.x, pb.y, pb.w, pb.h]).toEqual([0, 0, 89, 65.7])
+    expect([pb.nativeW, pb.nativeH]).toEqual([89, 65.7])
+  })
+
   it('改到的每块画布各记一条「投稿核对」：激活画布进当前栈，非激活画布进它自己的栈，切过去能撤销', async () => {
     const ids = await seedTwo()
     openSubmitDialog()

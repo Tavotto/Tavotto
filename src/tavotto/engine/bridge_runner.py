@@ -122,6 +122,7 @@ _PHASE2 = (
     "manifest_fields",
     "mixedtext",
     "overrides",
+    "figrelations",
     "manifest",
     "previewbudget",
     "preview_complexity",

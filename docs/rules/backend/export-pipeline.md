@@ -19,7 +19,7 @@ order: 210
   EPS 与修改后的 Python 脚本逐项报告不可用。看护 `tests/test_chart_native_api.py`。
 - **导出（ADR 0031，2026-08-31 定版）**：`POST /api/export`（同步）/
   `/api/export/start`（后台作业，进度经 SSE `export.progress`）/ `/state` /
-  `/cancel` / `/validate` —— **五个端点、一个服务**。「要什么」只有
+  `/cancel` / `/validate` —— **五个端点、一个服务**。投稿核对的 `POST /api/pro/submission-check/export/start`（ADR 0216 §八.5）不是第六个服务：判权益后调同一个 `_start_export_job(spec, out_dir)`，只把目标目录换成用户选的投稿文件夹，进度照旧走 `/state`。「要什么」只有
   `engine/exportreq.py` 的 `ExportRequest`（缺省值一处），「怎么落盘」只有
   `engine/exportjob.py`（临时目录 → 全部产出完成 → `atomicio.publish_file()`
   逐个原子 replace）。

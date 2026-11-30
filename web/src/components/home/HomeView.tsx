@@ -62,6 +62,7 @@ import { useRowMenu } from '../ui/useRowMenu'
 import { AppMenuButton } from '../AppMenuButton'
 import { DirBrowser, TailPath } from '../DirBrowser'
 import { ProjectPackageImportButton } from '../ProjectPackageImportButton'
+import { DotDropField } from './DotDropField'
 
 /**
  * 主页：还没有打开项目时的整屏（`App` 在 `phase === 'none'` 时显示 `ProjectPicker`，
@@ -516,9 +517,12 @@ function SampleFailure({ failure }: { failure: ReturnType<typeof useSampleAvaila
 function DropZone({ importer, dragging }: { importer: Importer; dragging: boolean }) {
   const { t } = useTranslation('project')
   const switching = useProjectStore((s) => s.switching)
+  // 拖着文件时的点阵聚拢层（ADR 0168 修订）：只在拖动与松手波纹那半秒挂上；静止时这里的 DOM 与改版前逐字相同
+  const buttonRef = useRef<HTMLButtonElement>(null)
   return (
     <Card interactive={!switching} padding="none" className="mx-auto w-full max-w-[720px]">
       <button
+        ref={buttonRef}
         type="button"
         data-home-dropzone
         data-dragging={dragging || undefined}
@@ -531,6 +535,7 @@ function DropZone({ importer, dragging }: { importer: Importer; dragging: boolea
           dropZoneClass(dragging),
         )}
       >
+        <DotDropField hostRef={buttonRef} dragging={dragging} />
         {/* 手帐线稿（96×72）：文件卡落进托盘；拖入时由 ink-faint 提到 ink-3，卡下落 4px、落点虚线变 accent（index.css 按 data-dragging） */}
         <span aria-hidden className={cn('flex', dragging ? 'text-ink-3' : 'text-ink-faint')}>
           <Sketch name="drop" className="block" />

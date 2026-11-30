@@ -122,6 +122,12 @@
     },
     {
       "from": "tavotto/engine/bridge_runner.py",
+      "to": "tavotto/engine/figrelations.py",
+      "scope": "function",
+      "via": "bridgeboot.load_engine_modules(_HERE, _PHASE2)"
+    },
+    {
+      "from": "tavotto/engine/bridge_runner.py",
       "to": "tavotto/engine/manifest.py",
       "scope": "function",
       "via": "bridgeboot.load_engine_modules(_HERE, _PHASE2)"

@@ -60,6 +60,7 @@ ENGINE_FILES = [
     "colorbarmodel.py",
     "colorscale.py",
     "figcapture.py",
+    "figrelations.py",
     "legendmodel.py",
     "manifest.py",
     "manifest_fields.py",
