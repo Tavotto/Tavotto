@@ -30,21 +30,30 @@ def _hooks(ctx: FixContext) -> sc.SystemComponentHooks | None:
     return h if isinstance(h, sc.SystemComponentHooks) else None
 
 
-def _python(ctx: FixContext) -> str | None:
+CODE_PYTHON_UNRESOLVED = "python_unresolved"
+
+
+def _python(ctx: FixContext, comp: sc.Component) -> str | None | ToolResult:
     """**此刻**这个项目会用的解释器：`pool.resolve_worker_python`（项目级解释器唯一出处，不 discover、不起子进程）。
-    `ctx.current_environment` 是会话创建时的快照，`select_environment` / `change_python` 之后就过期了，只在解析不出来时兜底。"""
+
+    只有核对要看解释器的组件（`python_h`）才需要它；解析失败（如失效的显式选择、确认模式里选中了用不了的环境）
+    就**明确报错**，不退回会话开始时的快照——拿旧环境核对会误报「已经装好」（#2420 Codex 复核）。"""
+    if (comp.verify or {}).get("kind") != "python_h":
+        return None
     from .. import pool
 
     script = _script_rel(ctx) or None
     try:
         py = pool.resolve_worker_python(str(ctx.project_root), script=script, discover=False)[0]
-    except Exception:  # noqa: BLE001 - 失效的显式选择等：退回会话快照，别让核对本身报错
+    except Exception:  # noqa: BLE001 - 失效的显式选择等：如实说解析不出来，交给模型先选好环境
         py = None
     if isinstance(py, str) and py:
         return py
-    cur = ctx.current_environment
-    py = cur.get("python") if isinstance(cur, dict) else None
-    return py if isinstance(py, str) and py else None
+    return err(
+        CODE_PYTHON_UNRESOLVED,
+        "Tavotto cannot tell which Python this project uses right now, so it cannot check the Python headers. "
+        "Fix or choose the project's environment first (list_environments / select_environment), then try again.",
+    )
 
 
 def _lookup(ctx: FixContext, args: dict, tool: str) -> sc.Component | ToolResult:
@@ -82,7 +91,9 @@ def install_system_component(ctx: FixContext, args: dict) -> ToolResult:
             sc.CODE_NOT_AUTO,
             f"`{comp.id}` is not installed by Tavotto; call ask_user_to_install with the same id.",
         )
-    hooks, python = _hooks(ctx), _python(ctx)
+    hooks, python = _hooks(ctx), _python(ctx, comp)
+    if isinstance(python, ToolResult):
+        return python
     if sc.is_installed(comp, hooks, python):
         return ok(f"component: {comp.id}\nstatus: already_installed", "already installed")
     zh = _zh(ctx)
@@ -122,7 +133,9 @@ def ask_user_to_install(ctx: FixContext, args: dict) -> ToolResult:
     comp = found
     if comp.manual is None:
         return err(sc.CODE_NOT_MANUAL, f"`{comp.id}` has no steps the user can follow.")
-    hooks, python = _hooks(ctx), _python(ctx)
+    hooks, python = _hooks(ctx), _python(ctx, comp)
+    if isinstance(python, ToolResult):
+        return python
     if sc.is_installed(comp, hooks, python):
         return ok(f"component: {comp.id}\nstatus: already_installed", "already installed")
     zh = _zh(ctx)

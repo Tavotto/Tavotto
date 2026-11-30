@@ -609,7 +609,12 @@ def test_the_install_it_yourself_card_carries_link_or_command_from_the_manifest(
         ),
     ],
 )
-def test_linux_commands_follow_the_distribution(box, tmp_path, release, cid, expect):
+def test_linux_commands_follow_the_distribution(box, tmp_path, monkeypatch, release, cid, expect):
+    from tavotto.engine import pool
+
+    monkeypatch.setattr(
+        pool, "resolve_worker_python", lambda *a, **k: ("/envs/p/bin/python", "project")
+    )
     fake = Fake(tmp_path, platform="linux", installed=(False,))
     fake.release = release
     ctx, cards = ctx_with(box, fake)
@@ -1011,11 +1016,21 @@ def test_python_headers_verify_follows_the_environment_selected_mid_session(
     assert "/envs/snapshot/bin/python" not in seen
 
 
-def test_python_falls_back_to_the_session_snapshot_when_unresolvable(box, tmp_path):
+def test_unresolvable_python_is_an_error_not_the_stale_session_snapshot(box, tmp_path):
+    """#2420 Codex 复核：解析不出此刻的解释器时如实报错，绝不拿会话开始时的快照去核对（会误报已装好）。"""
     fake = Fake(tmp_path, platform="linux")
     seen: list[str | None] = []
-    fake.hooks.verify = lambda comp, python: seen.append(python) or False
-    ctx, _ = ctx_with(box, fake)
+    fake.hooks.verify = lambda comp, python: seen.append(python) or True
+    ctx, cards = ctx_with(box, fake)
     ctx.current_environment = {"python": "/envs/snapshot/bin/python"}
-    call(ctx, "ask_user_to_install", {"id": "python_headers"})
-    assert seen[0] == "/envs/snapshot/bin/python"
+    r = call(ctx, "ask_user_to_install", {"id": "python_headers"})
+    assert r.is_error and "cannot tell which Python" in r.content
+    assert seen == [] and cards == []
+
+
+def test_components_that_do_not_check_python_never_need_it(box, tmp_path):
+    fake = Fake(tmp_path, platform="linux")
+    fake.hooks.verify = lambda comp, python: python is None
+    ctx, _ = ctx_with(box, fake)
+    r = call(ctx, "ask_user_to_install", {"id": "c_compiler"})
+    assert not r.is_error and "already_installed" in r.content
