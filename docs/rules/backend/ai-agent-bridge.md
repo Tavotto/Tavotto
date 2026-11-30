@@ -968,6 +968,22 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 - **看护**：`tests/test_convert_unsandboxed.py`（四种组合 argv、关时与方案 A 逐字一致、配置默认值与读写、诊断事实、API）、`tests/test_windows_regressions.py::test_codex_windows_convert_switch_picks_danger_full_access_or_unelevated`、`web/src/components/settings/ConvertSandboxRow.test.tsx`。
   **待 Windows Lab 用官方模型验证**：真 Codex 0.164 在 unelevated 沙盒里能否拉起 MCP 子进程（`tavotto-cli.exe`）并调用该工具（修复会话的 MCP 在 Windows 上同样依赖这一点）。
 
+### 模型自带的服务端联网搜索（ADR 0221 §十-2，第 11 期，`ai_catalog.server_tools` + `wires` 的 `server_tools` + `fixsession._offer_server_search`）
+
+只有**修复会话**（`fix_environment`）、**内置循环**、提供方在**官方端点 + 协议**上支持时才有；其余路径（改图、`ai_structured`、CLI 连接）请求体逐字不变。
+
+- **能力登记的唯一出处**：`ai_catalog.json` 顶层 `server_tools`（origin + wire + 能力名 + 必填 `source` 出处）；`ai_catalog.server_tools(base_url, wire)` 是唯一的读取点（坏行 = `CatalogError`）。目前两行：`https://api.anthropic.com` × `anthropic`、`https://api.openai.com` × `openai-responses`，能力名只有 `web_search`。**中转站 / 自填接口 / 兼容网关 / Chat Completions / siwc / 账号登录（Bearer）一律不登记也不开**——无法确认它们转发该工具，也没有依据。加一家 = 加一行 + 官方文档出处 + 该 wire 能翻译这个能力名。
+- **`verified`**：每行必填布尔 `verified` + `verified_note`；`ai_catalog.server_tools` **只返回 `verified: true` 的行**（真服务冒烟过才开放，note 写日期与结论），缺字段 = `CatalogError`。2026-11-30：OpenAI 行 `true`（gpt-6-luna、Responses、`store=false`，两轮通过含原样回放 `web_search_call`）；Anthropic 行 `false`（没有 key 未测，待冒烟后再开）。
+- **wire 层**：`AnthropicWire` / `OpenAIResponsesWire` 的 `build(..., server_tools=())`。能力名由 wire 翻成自己协议的工具定义，标识是 `wires.py` 里的常量（`ANTHROPIC_WEB_SEARCH_TYPE`、`ANTHROPIC_WEB_SEARCH_MAX_USES`、`RESPONSES_WEB_SEARCH_TYPE`，出处写在常量旁）。`HttpModel` 只在**非空**时才传这个参数（照 `reader` 的写法），所以 chat / siwc 的调用形状不变、关时请求体与以前**逐字节**相同。服务端工具排在本地工具之后，缓存断点仍在最后一个本地工具上。
+- **回复块不是本地调用**：Anthropic 的 `server_tool_use` / `web_search_tool_result`、Responses 的 `web_search_call` 不进 `Turn.tool_calls`（不会被执行、不要求回 `tool_result`），但**必须随 `Turn.native` 原样回放**（Anthropic 文档：少了 `encrypted_content` 会 400）。次数记在 `Usage.server_searches`（Anthropic 取 `usage.server_tool_use.web_search_requests`，缺则数块；Responses 数 `web_search_call` 条目）。`stop_reason: pause_turn` → `Turn.stop == "pause"`，loop 把这一轮原样入历史后**不追加 user 消息**直接续接，连续超过 `MAX_PAUSE_CONTINUATIONS` = 失败 `pause_turn_limit`。Responses 的截断续接遇到含 `web_search_call` 的轮不留 `reasoning`（缺配对项会被拒）。
+- **查询原文只存在于内存的 `Turn.native`**：它不是 `ToolResult`，所以不会进 `ctx.transcript`（诊断包「修复经过」）；审计 / usage 事件只有次数；不请求 `include: web_search_call.action.sources`。**别把 `Turn.native` 序列化到任何地方。**
+- **同意**：`FixSessions._work` 在 `loop.run` 之前（工作线程里，不在会话锁内）先问 `change.approve(ctx, "server_web_search", …)`，每会话一次。同意才设 `HttpModel.server_tools_resolver`（默认 None = 永远不附带）并给系统提示加一句「查询里不要放路径、用户名、项目名、数据内容」（`FixToolset.web_search_rule`，没同意时系统提示逐字不变）；拒绝 / 超时 / 取消 = 本会话不附带。解析器**每次构造请求时按当前路由**（`base_url` + 协议）解析，所以第一轮换协议后不会把工具带到不支持的路由上。卡片文案在前端按 `card.tool === 'server_web_search'` 走 i18n（`workspace.json` 的 `aiFix` 下 `searchTitle` / `searchConfirm`）。
+- **提供方拒绝该工具**（账号没开通 / 型号不支持，通常是 400）：带工具的请求在**从未成功过**时被 400 / 422 拒了，`HttpModel` 去掉服务端工具重发一次，本会话不再附带；**不看响应体、不写 `dropped_fields`、不写连接记录**。带工具成功过之后的 400 不再归咎于它。
+- **混合回合**（同一轮既有未执行的服务端搜索、又有本地工具调用）：下一条 user 消息只能含 `tool_result`，所以 loop 在这种回合后**不追加预算提醒等 user 文本**（`_server_call_pending`），提醒级别不记，顺延到下一轮补发。
+- **降级重发前清历史**：去掉服务端工具重发前，`_strip_server_blocks` 剔除历史里的 `server_tool_use` / `*_tool_result` / `web_search_call` 与文本块的 `citations`，剔空的 assistant 轮整条删掉；否则残留块在没有工具定义的请求里会让重发也 400。
+- **审计**（ADR 0149 §五）：会话收尾写一行 `tool=server_web_search, tier=outward, args={"uses": N}`，同意是 `approved_by=user`、拒绝是 `blocked`（N=0）。只有次数，不记查询。
+- **看护**：`tests/test_fix_provider_web_search.py`（金样请求体、块解析与回放、目录登记、拒绝降级、pause 续接、会话级同意 / 拒绝 / 不支持 / Bearer、哨兵查询串不出现在审计 / 转录 / 诊断 / 公开状态）、`web/src/components/AiFixFlow.test.tsx`。**没有真服务验证**：两个工具标识与 OpenAI `store=false` 下回放 `web_search_call` 条目是否被接受，都只按文档核对。
+
 ### D3：CLI 经 MCP 修复模式（`engine/fixmcp.py`、`fixsession.py` 的 CLI 分支、`ai_agents` 的 `build_fix_command`）
 
 只连了 Codex / Claude Code 时，同一个修复会话起那个 CLI；CLI 经 `tavotto fix-mcp`（`engine/cli.py` 的子命令，冻结产物里用同目录 console 版 `tavotto-cli`，`fixsession.mcp_launcher`）调同一张 `REGISTRY`。看护 `tests/test_fixcli.py`、`tests/test_fixmcp.py`、`tests/test_ai_fix_endpoint.py`。

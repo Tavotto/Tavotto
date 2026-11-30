@@ -1651,6 +1651,10 @@
         {
           "spec": "ai-attachments.spec.ts",
           "title": "改图助手附文件：回形针 / 预览卡重叠且悬停那张在最上层可点 × / 发送只带暂存 id / 对话里两个气泡可展开"
+        },
+        {
+          "spec": "ai-attachments.spec.ts",
+          "title": "改图助手拖文件：靠近时输入框外框朝光标鼓（不推开布局、不提前给接收态），拖进去松手收下、这层卸掉回到原样"
         }
       ]
     },
@@ -1875,6 +1879,22 @@
         {
           "spec": "agent-merge.spec.ts",
           "title": "Agent 改 / 删了已有对象：回到前台按字段并进画布、一步撤销；桌面也改过别处时 ⌘S 直接并进来再保存，不弹对话框"
+        }
+      ]
+    },
+    {
+      "id": "style.recommended-palette",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "样式面板画布档里的「配色」一节：选一套推荐方案（Okabe–Ito、Paul Tol、ColorBrewer、Crameri 等），同名的组在所有图里同色，一次撤销全部回去；关于页有配色来源致谢",
+        "en-US": "The Palette section in the style panel's canvas scope: pick a recommended scheme (Okabe–Ito, Paul Tol, ColorBrewer, Crameri and more) and series with the same name get the same colour in every figure; one undo reverts it all; the About page credits the palette sources"
+      },
+      "entry": "样式面板 › 画布 › 配色",
+      "e2e": [
+        {
+          "spec": "recommended-palette.spec.ts",
+          "title": "推荐配色：画布档里有「配色」一节，选一套方案后图里的线换成方案的颜色，一次撤销回去"
         }
       ]
     }

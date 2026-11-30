@@ -1831,6 +1831,8 @@
       "confirm": "Fix",
       "decline": "Cancel",
       "commandTitle": "Allow the AI to run this command?",
+      "searchTitle": "Allow the AI to send details of the error to a web search?",
+      "searchConfirm": "Allow",
       "outsideTitle": "This command needs to change files outside your project",
       "confirmOutside": "Allow",
       "commandAria": "Command to run",
