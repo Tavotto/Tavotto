@@ -40,7 +40,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     # Protected source replay launches fresh R interpreters. Run scoped style
     # replays beside the other source, layer and figure suites.
-    timeout-minutes: 50
+    # 75: macos-26-intel 上最慢的两组常态 34–43 分钟，波动时实测到 50+ 分钟被掐在 97%（2026-11-30）。
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:

@@ -72,23 +72,36 @@ test('packages only the active canvas and reopens it in a fresh project', {
     const panel = page.locator('[data-canvas-stage] [data-object-id="shared-panel"]')
     await panel.click({ button: 'right' })
     await page.locator('[data-quick-item="bind-chart"]').click()
+    // 绑定对话框（#1884）：先贴数据，再选原图里的线与 X / Y 列；绘图区与坐标轴元素收在「更多设置」里
     const binding = page.locator('[data-chart-bind-dialog]')
+    await binding.locator('[data-chart-data]').fill('x,y\n0,25\n10,25\n')
+    const pick = async (scope: ReturnType<Page['locator']>, label: string, value: string) => {
+      await scope.getByRole('combobox', { name: label, exact: true }).click()
+      await page.locator(`[data-select-option="${value}"]`).click()
+    }
+    const series = binding.locator('[data-chart-series="0"]')
+    await pick(series, '原图里的线', 'curve')
+    await pick(series, 'X 列', 'x')
+    await pick(series, 'Y 列', 'y')
+    await binding.getByText('更多设置', { exact: true }).click()
     for (const [index, value] of [10, 10, 80, 80].entries()) {
       await binding.locator(`[data-chart-rect="${index}"]`).fill(String(value))
     }
     await binding.locator('[data-chart-axes-nodes]').fill('old_axis')
-    await binding.locator('[data-chart-series-field="node"]').fill('curve')
-    await binding.locator('[data-chart-series-field="x"]').fill('x')
-    await binding.locator('[data-chart-series-field="y"]').fill('y')
-    await binding.locator('[data-chart-data]').fill('x,y\n0,25\n10,25\n')
     await page.locator('[data-chart-bind-action="preview"]').click()
-    await expect(binding.locator('[data-chart-comparison] img')).toHaveCount(2, { timeout: 60_000 })
-    await page.locator('[data-chart-bind-action="confirm"]').click()
-    const chart = panel.locator('[data-display="exact"] [data-element-svg] > svg')
-    await expect(chart.getByText('Source keep')).toHaveCount(1, { timeout: 60_000 })
-    const expectedSvg = await chart.innerHTML()
+    const confirmBinding = page.locator('[data-chart-bind-action="confirm"]')
+    await expect(confirmBinding).toBeEnabled({ timeout: 60_000 })
+    await confirmBinding.click()
+    // 画布上是内联 SVG 还是位图取决于选中与渲染时机；这里只认「是这一版自己的精确图」
+    const exact = panel.locator('[data-display="exact"]')
+    await expect(exact).toHaveCount(1, { timeout: 60_000 })
     await flushProjectLayout(page)
     const before = await (await page.request.get(layoutURL)).text()
+    type Saved = { canvases: { id: string; objects: { id: string; chart?: unknown; chartSource?: unknown }[] }[] }
+    const boundPanel = (doc: Saved) => doc.canvases.find((item) => item.id === c2)?.objects.find((o) => o.id === 'shared-panel')
+    const sentPanel = boundPanel(JSON.parse(before) as Saved)
+    expect(sentPanel?.chart).toBeTruthy()
+    expect(sentPanel?.chartSource).toBeTruthy()
 
     await documentMenu.click()
     const packaging = page.waitForResponse(response => new URL(response.url()).pathname === '/api/package')
@@ -128,8 +141,10 @@ test('packages only the active canvas and reopens it in a fresh project', {
     await continueEditing.click({ timeout: 80_000 })
     await expect(continueEditing).toBeHidden()
     await waitForDocumentReady(page)
-    await expect(chart.getByText('Source keep')).toHaveCount(1, { timeout: 60_000 })
-    expect(await chart.innerHTML()).toBe(expectedSvg)
+    // 绑定随包走：图表模型原样到达新项目，重开后仍是精确图
+    expect(boundPanel(received as Saved)?.chart).toEqual(sentPanel?.chart)
+    expect(boundPanel(received as Saved)?.chartSource).toBeTruthy()
+    await expect(exact).toHaveCount(1, { timeout: 60_000 })
     await expect(page.locator('[data-canvas-tab="private"]')).toHaveCount(0)
 
     await page.locator('[data-onboarding-anchor="export"]').click()
