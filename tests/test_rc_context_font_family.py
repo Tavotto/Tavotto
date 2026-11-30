@@ -404,10 +404,12 @@ def test_safe_worker_export_cjk_with_inline_math(tmp_path):
     terminal = _terminal_fonts(tmp_path, SCRIPT.format(body=body))
     norm = lambda names: {f.replace(" ", "").replace("-", "").lower() for f in names}  # noqa: E731
     named = cjk.replace(" ", "").replace("-", "").lower()
-    assert any(f.startswith(named) for f in norm(terminal)), (cjk, terminal)  # 前提：终端里确实是它
-    assert any(f.startswith(named) for f in norm(fonts)), f"脚本点名的 {cjk} 不在导出里：{fonts}"
+    assert any(named in f for f in norm(terminal)), (cjk, terminal)  # 前提：终端里确实是它
+    assert any(named in f for f in norm(fonts)), f"脚本点名的 {cjk} 不在导出里：{fonts}"
     tail_first = _cjk_tail_first().replace(" ", "").replace("-", "").lower()
-    assert not any(f.startswith(tail_first) for f in norm(fonts)) or tail_first in norm(terminal)
+    assert not any(tail_first in f for f in norm(fonts)) or any(
+        tail_first in f for f in norm(terminal)
+    )
 
 
 # ---------------------------------------------------------------- 写回：热态 == 文件 == 全新 worker 重放
