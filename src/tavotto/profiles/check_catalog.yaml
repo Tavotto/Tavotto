@@ -86,7 +86,7 @@ enums:
         annotations: {tier: A, unit: pt, input_units: "pt", relations: "lte", dimensions: "text_role"}
       raster_dpi_min:
         description: 位图的最低分辨率。
-        annotations: {tier: A, unit: dpi, input_units: "dpi", relations: "gte", dimensions: "image_kind image_origin"}
+        annotations: {tier: A, unit: dpi, input_units: "dpi", relations: "gte", dimensions: "image_kind image_origin image_representation"}
       line_width_min:
         description: 数据线的最小线宽。
         annotations: {tier: A, unit: pt, input_units: "pt", relations: "gte"}
@@ -98,10 +98,10 @@ enums:
         annotations: {tier: B, unit: mm, input_units: "mm cm in pt", relations: "lte", dimensions: "column"}
       width_min:
         description: 图文件画布的最小宽度（文件下限，不是印刷栏宽）；px 是像素宽。
-        annotations: {tier: B, unit: mm, input_units: "mm cm in px", relations: "gte", dimensions: "image_kind"}
+        annotations: {tier: B, unit: mm, input_units: "mm cm in px", relations: "gte", dimensions: "image_kind image_representation"}
       file_format:
         description: 允许的文件格式。
-        annotations: {tier: B, unit: none, relations: "in", dimensions: "image_kind"}
+        annotations: {tier: B, unit: none, relations: "in", dimensions: "image_kind image_representation"}
       color_mode:
         description: 色彩模式（RGB / CMYK / 灰度）。
         annotations: {tier: B, unit: none, relations: "in eq", dimensions: "image_kind"}
@@ -110,7 +110,7 @@ enums:
         annotations: {tier: B, unit: MB, input_units: "KB MB GB", relations: "lte"}
       font_embedding:
         description: 矢量文件里的字体必须嵌入。
-        annotations: {tier: B, unit: none, relations: "eq"}
+        annotations: {tier: B, unit: none, relations: "eq", dimensions: "image_representation"}
       panel_label_style:
         description: 分图标签的写法（大小写、字体、括号）。
         annotations: {tier: B, unit: none, relations: "eq in text"}
@@ -164,8 +164,14 @@ enums:
     permissible_values:
       scanned: {description: 扫描所得}
       digital: {description: 数字原生}
+  ImageRepresentation:
+    description: 图的表示方式（矢量 / 位图）。维护者 2026-11-30 裁决加这个维度（「加这个维度」）。
+    annotations: {binding: required}
+    permissible_values:
+      vector: {description: 矢量图（EPS、PDF、SVG 等矢量文件）}
+      bitmap: {description: 位图（像素图）}
   Stage:
-    description: 投稿阶段（引擎三档）。v2 的 unknown 等同 any；accepted 第 2 期并入 production（ADR 0218 §三）。
+    description: 投稿阶段（引擎三档）。v2 的 unknown 等同 any；accepted 第 2 期并入 production，revision 第 2 期也进预检（ADR 0218 §三）。
     annotations: {binding: required}
     permissible_values:
       any: {description: 不分阶段}

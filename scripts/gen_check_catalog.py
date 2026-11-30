@@ -37,6 +37,7 @@ VALUE_SET_ENUMS = {
     "text_role": "TextRole",
     "image_kind": "ImageKind",
     "image_origin": "ImageOrigin",
+    "image_representation": "ImageRepresentation",
     "stage": "Stage",
     "article_type": "ArticleType",
 }

@@ -37,7 +37,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "unit": "dpi",
         "input_units": ("dpi",),
         "relations": ("gte",),
-        "dimensions": ("image_kind", "image_origin"),
+        "dimensions": ("image_kind", "image_origin", "image_representation"),
     },
     "line_width_min": {
         "tier": "A",
@@ -65,14 +65,14 @@ CHECK_ITEMS: dict[str, dict] = {
         "unit": "mm",
         "input_units": ("mm", "cm", "in", "px"),
         "relations": ("gte",),
-        "dimensions": ("image_kind",),
+        "dimensions": ("image_kind", "image_representation"),
     },
     "file_format": {
         "tier": "B",
         "unit": "none",
         "input_units": (),
         "relations": ("in",),
-        "dimensions": ("image_kind",),
+        "dimensions": ("image_kind", "image_representation"),
     },
     "color_mode": {
         "tier": "B",
@@ -93,7 +93,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "unit": "none",
         "input_units": (),
         "relations": ("eq",),
-        "dimensions": (),
+        "dimensions": ("image_representation",),
     },
     "panel_label_style": {
         "tier": "B",
@@ -152,6 +152,7 @@ VALUE_SETS: dict[str, tuple[str, ...]] = {
     "text_role": ("panel_label", "other_text", "script"),
     "image_kind": ("photo", "line_art", "combination"),
     "image_origin": ("scanned", "digital"),
+    "image_representation": ("vector", "bitmap"),
     "stage": ("any", "submission", "production"),
     "article_type": ("research_review", "brief_communication", "other_content"),
 }
@@ -160,6 +161,7 @@ VALUE_SET_BINDING: dict[str, str] = {
     "text_role": "required",
     "image_kind": "required",
     "image_origin": "required",
+    "image_representation": "required",
     "stage": "required",
     "article_type": "extensible",
 }

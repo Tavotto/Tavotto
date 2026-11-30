@@ -40,7 +40,7 @@ v2 期刊目录到 rev26（2026-11-28）已有 1,024 本刊、22,807 条带原�
 
 借 FHIR binding strength 的两档：
 
-- **required**（取值只能来自值集）：`column`（single / one_half / double）、`text_role`（panel_label / other_text / script，script 对齐 v1 的 `min_script_font_size_pt`）、`image_kind`（photo / line_art / combination …，由现有 `artifact_type` 的 32 种写法归并）、`image_origin`（scanned / digital）、`stage`。
+- **required**（取值只能来自值集）：`column`（single / one_half / double）、`text_role`（panel_label / other_text / script，script 对齐 v1 的 `min_script_font_size_pt`）、`image_kind`（photo / line_art / combination …，由现有 `artifact_type` 的 32 种写法归并）、`image_origin`（scanned / digital）、`image_representation`（vector / bitmap，维护者 2026-11-30 13:02 裁决「加这个维度」：来源里按矢量 / 位图分写的要求不再只进 condition_text）、`stage`。
 - **extensible**（值集能覆盖就必须用，覆盖不了才照原文写）：`article_type`。
 
 值集之外的说法不新增键，写进 `condition_text`，由引擎当作「带条件、判不了」处理。这条沿用现行纪律。
@@ -48,6 +48,8 @@ v2 期刊目录到 rev26（2026-11-28）已有 1,024 本刊、22,807 条带原�
 ### 三、阶段
 
 引擎侧把 v2 的 `accepted` 并入现有 `production` 档（维护者 2026-11-28）。v2 数据里的 `accepted` 不改。
+
+v2 的 `revision`（返修）也进预检（维护者 2026-11-30 13:02 裁决「进预检」），和 accepted 一样在第 2 期做，属于判据改动、那个 PR 仍要维护者当面点头；归哪一档在那个 PR 里定。v2 数据里的 `revision` 不改。
 
 ### 四、一份定义，两边生成
 

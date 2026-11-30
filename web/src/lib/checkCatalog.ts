@@ -41,7 +41,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "unit": "dpi",
     "input_units": ["dpi"],
     "relations": ["gte"],
-    "dimensions": ["image_kind", "image_origin"],
+    "dimensions": ["image_kind", "image_origin", "image_representation"],
   },
   "line_width_min": {
     "tier": "A",
@@ -69,14 +69,14 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "unit": "mm",
     "input_units": ["mm", "cm", "in", "px"],
     "relations": ["gte"],
-    "dimensions": ["image_kind"],
+    "dimensions": ["image_kind", "image_representation"],
   },
   "file_format": {
     "tier": "B",
     "unit": "none",
     "input_units": [],
     "relations": ["in"],
-    "dimensions": ["image_kind"],
+    "dimensions": ["image_kind", "image_representation"],
   },
   "color_mode": {
     "tier": "B",
@@ -97,7 +97,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "unit": "none",
     "input_units": [],
     "relations": ["eq"],
-    "dimensions": [],
+    "dimensions": ["image_representation"],
   },
   "panel_label_style": {
     "tier": "B",
@@ -156,6 +156,7 @@ export const VALUE_SETS = {
   "text_role": ["panel_label", "other_text", "script"],
   "image_kind": ["photo", "line_art", "combination"],
   "image_origin": ["scanned", "digital"],
+  "image_representation": ["vector", "bitmap"],
   "stage": ["any", "submission", "production"],
   "article_type": ["research_review", "brief_communication", "other_content"],
 } as const
@@ -164,6 +165,7 @@ export const VALUE_SET_BINDING = {
   "text_role": "required",
   "image_kind": "required",
   "image_origin": "required",
+  "image_representation": "required",
   "stage": "required",
   "article_type": "extensible",
 } as const
