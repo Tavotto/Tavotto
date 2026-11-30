@@ -211,8 +211,8 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
                 key={one.name}
                 data-native-ggplot-candidate={one.name}
                 className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm text-ink',
-                  picked === one.name && 'bg-surface shadow-sm ring-1 ring-border-strong',
+                  'flex items-center gap-2 rounded-md px-2.5 py-2 text-sm text-ink',
+                  picked === one.name && 'bg-surface ring-1 ring-border-strong',
                 )}
               >
                 <input

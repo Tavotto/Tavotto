@@ -7,6 +7,7 @@ import { artifactValidationIssue, isUnadoptedPngSource, artifactEntryPending, ar
  */
 import { useEffect } from 'react'
 import { isJustBakedBaselineOf, type BakedBaselineFacts } from '@/lib/bakedBaseline'
+import { engineTransport } from '@/lib/engineTransport'
 import { useAssetStore } from '@/store/assetStore'
 import {
   registerOverrideStamper,
@@ -71,7 +72,8 @@ export function renderTargets(
   for (const o of objects) {
     if (o.type !== 'panel' || (!o.script && !o.chart && figureOriginFor(o) === undefined)) continue
     // Saved pixels and explicit entry into editing have separate lifetimes.
-    if (hasFigureSnapshotPreview(o) && o.id !== editingId) continue
+    // 内嵌画布（transport）没有存档预览的 HTTP 路，照旧经 transport 出图
+    if (!engineTransport() && hasFigureSnapshotPreview(o) && o.id !== editingId) continue
     // runtime 面板（ADR 0013 lazy rehydrate）：**重开文档绝不自动执行脚本**。
     // 正在编辑、前端已有渲染，或样式绑定要读取已停在屏障的 native Figure，才进同步。
     // 带着 overrides 重开的文档先显示 cache 占位，进入编辑 / 显式重跑那一刻
