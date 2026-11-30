@@ -28,7 +28,9 @@ FIX_SESSION_TIERS: frozenset[str] = frozenset(
 )
 
 #: `outward` 档里**只读**的工具：只问外面、不改环境，所以不像别的会改变执行的档那样作废「验证过」的结论 / 重置环境缓存
-READ_ONLY_OUTWARD: frozenset[str] = frozenset({"search_fix_references", "read_reference"})
+READ_ONLY_OUTWARD: frozenset[str] = frozenset(
+    {"check_package_availability", "search_fix_references", "read_reference"}
+)
 
 #: 这些错误码 = 「被拦」：审计里记 approved_by=blocked
 BLOCKED_CODES = frozenset(
@@ -114,6 +116,10 @@ class FixContext:
     allowed_tiers: frozenset[str] = frozenset({"observe"})
     #: Reviewed (canonical name, exact version constraint) -> approval step.
     approved_installs: dict = field(default_factory=dict)
+    #: `check_package_availability`（outward）：用户本会话已同意过出站查包，之后同会话不再问（ADR 0221 §三）
+    package_check_approved: bool = False
+    #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
+    package_check: object | None = None
     #: `search_fix_references` / `read_reference`（outward）：用户本会话已同意过出站查资料，之后同会话不再问（ADR 0221 修订 §十-1）
     reference_lookup_approved: bool = False
     #: 已同意发出过的 (包名, 查询行)：要发的那一行变了就再问（维护者 11-30）；`read_reference` 只看上面那个总同意

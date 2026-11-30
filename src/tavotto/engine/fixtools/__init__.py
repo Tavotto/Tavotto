@@ -26,6 +26,7 @@ from .command import COMMAND_TOOLS
 from .importpath import IMPORT_PATH_TOOLS
 from .link import LINK_TOOLS
 from .observe import OBSERVE_TOOLS
+from .packagecheck import PACKAGE_CHECK_TOOLS
 from .readscope import scrub
 from .reference import REFERENCE_TOOLS
 from .trial import TRIAL_TOOLS
@@ -34,6 +35,7 @@ REGISTRY: dict[str, FixTool] = {
     t.name: t
     for t in (
         *OBSERVE_TOOLS,
+        *PACKAGE_CHECK_TOOLS,
         *REFERENCE_TOOLS,
         *TRIAL_TOOLS,
         *CHANGE_TOOLS,
@@ -50,7 +52,7 @@ REGISTRY: dict[str, FixTool] = {
 #: `prepare_diagnostics` 不推进（不在表里）。新加工具进了哪一组就自动归哪一步；`test_fix_stage_of_tool_covers_registry` 守着全覆盖。
 FIX_STAGES: tuple[str, ...] = ("diagnose", "fix", "verify", "finish")
 STAGE_OF_TOOL: dict[str, str] = {
-    **{t.name: "diagnose" for t in (*OBSERVE_TOOLS, *REFERENCE_TOOLS)},
+    **{t.name: "diagnose" for t in (*OBSERVE_TOOLS, *PACKAGE_CHECK_TOOLS, *REFERENCE_TOOLS)},
     **{t.name: "fix" for t in (*CHANGE_TOOLS, *LINK_TOOLS, *IMPORT_PATH_TOOLS, *COMMAND_TOOLS)},
     **{t.name: "verify" for t in TRIAL_TOOLS},
     "propose_fix": "fix",
