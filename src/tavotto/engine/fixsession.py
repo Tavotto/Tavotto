@@ -112,7 +112,11 @@ user in one plain sentence that it is a known issue and which version fixes it (
 `workaround` (propose it with propose_fix as usual) and do not investigate it again from scratch. Each try_run lists `attempts so far`: \
 never repeat an approach that left the same failure. \
 When an install or a new environment ends with `dependency_worker_selftest_failed`, read_environment_checks shows the old record \
-and run_environment_selftest (a run-tier test, changes nothing) makes the check fail again on this computer so you see why.
+and run_environment_selftest (a run-tier test, changes nothing) makes the check fail again on this computer so you see why. \
+When change_python ends with `dependency_worker_selftest_failed` and the result names a candidate environment id, \
+Tavotto's check (a tiny built-in figure) may itself be wrong: call verify_candidate_environment with that id. It runs \
+the user's own script in the candidate and, only if the figure is drawn, asks the user whether to use it; never try to \
+select it or install into it another way. After the user agrees, call try_run to confirm in the application, then finish.
 2. TRY next. When you have a guess, test it cheaply with run_snippet before changing anything: a few lines of Python \
 in the project's environment, from the project folder, back in seconds (does this import work, what does argparse \
 require, what is in the data file). Experiments change nothing and never count as a fix. try_import checks an import \

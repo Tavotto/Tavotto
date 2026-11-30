@@ -26,6 +26,7 @@ from .. import rasterhint, sourcebuild
 from ..agent_runner.wires import ToolResult
 from . import executors, snapshots
 from .base import FixContext, FixTool, err, obj, ok
+from .envchecks import candidate_note
 from .knownissue import known_issue_text
 from .readscope import scrub
 
@@ -119,6 +120,12 @@ _INSTALL_HINTS = {
 
 
 SELFTEST_FAILED = "dependency_worker_selftest_failed"
+
+#: 候选代（自检没过、会话里留着的那一代，ADR 0221 §四）不能经别的工具绕过「用用户的脚本验证 + 用户点头」
+_CANDIDATE_REFUSED = (
+    "That environment is a candidate that failed Tavotto's own check. It cannot be selected or installed into "
+    "directly: use verify_candidate_environment, which runs the user's script in it and asks the user."
+)
 
 
 def selftest_note(ctx: FixContext) -> str:
@@ -238,7 +245,7 @@ def _source_build_gate(
 
 
 def install_packages(ctx: FixContext, args: dict) -> ToolResult:
-    from .. import convertdeps, depresolve
+    from .. import convertdeps, depresolve, envcandidate
 
     python = ctx.python_of(args.get("env"))
     if python is None:
@@ -271,6 +278,8 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
         reqs.append(f"{parsed[0]}{parsed[1]}")
         names.append(parsed[0])
         requirements.append((canonical_name(parsed[0]), parsed[1]))
+    if envcandidate.is_candidate_python(python):
+        return err("candidate_environment", _CANDIDATE_REFUSED)
     kind = convertdeps.describe_env(python, "")["kind"]
     if kind in (convertdeps.KIND_SYSTEM, convertdeps.KIND_BUILTIN):
         return err(
@@ -696,6 +705,7 @@ def change_python(ctx: FixContext, args: dict) -> ToolResult:
         fail_text = str(res.get("message") or "The new environment could not be created.")
         if fail_code == SELFTEST_FAILED:
             fail_text += selftest_note(ctx)
+            fail_text += candidate_note(ctx)
         fail_text += known_issue_text(ctx, fail_code, res.get("selftest"))
         return err(fail_code, _with_snapshot(ctx, fail_text))
     shown = version or str(res.get("to") or "")
@@ -726,6 +736,10 @@ def select_environment(ctx: FixContext, args: dict) -> ToolResult:
         )
     if not os.path.isfile(python):
         return err("env_missing", "That environment's Python is no longer there.")
+    from .. import envcandidate
+
+    if envcandidate.is_candidate_python(python):
+        return err("candidate_environment", _CANDIDATE_REFUSED)
     denied = approve(
         ctx,
         "select_environment",
