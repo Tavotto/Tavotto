@@ -8,7 +8,7 @@
  * - 手改过的颜色不覆盖（`planPalette` 跳过）；画布样式写的颜色（`styleOwned` 登记、值仍是样式写的那个）
  *   归配色接手，并从样式的登记里注销，之后样式再改不会把它改回去。
  *
- * 界面入口在 `components/left/CanvasPaletteSection.tsx`，默认关（`lib/paletteUi.ts`）。
+ * 界面入口在 `components/left/CanvasPaletteSection.tsx`，由 `lib/paletteUi.ts` 的总开关控制（1.0 起打开）。
  */
 import { msg, type UiMessage } from '@/i18n'
 import { aliasCovered } from '@/lib/aliasOverrides'

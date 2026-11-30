@@ -45,6 +45,7 @@ import {
 import { useTranslation } from "react-i18next";
 import {
   Check,
+  BookOpen,
   Download,
   FileExclamationPoint,
   ImageOff,
@@ -173,6 +174,10 @@ import {
 import { useProfileStore } from "@/store/profileStore";
 import { useProjectStore } from "@/store/projectStore";
 import { useDocumentStore } from "@/store/documentStore";
+import { PRO_NAME } from "@/lib/brand";
+import { licenseVisible, useLicenseStore } from "@/store/licenseStore";
+import { openSubmitDialog } from "@/store/submissionCheckActions";
+import { PremiumLock } from "./license/PremiumLock";
 import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
 import { isRuntimePanel, objectLabel, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
@@ -1859,6 +1864,8 @@ export function ExportDialog() {
           ),
         }
       : {
+          // 投稿核对（ADR 0216 §一）：坐在空着的左槽里，不撑大对话框；没授权照 PremiumLock 置灰，授权入口不出现时不画
+          start: busy ? undefined : <SubmitCheckEntry onOpen={close} />,
           secondary: (
             <Button variant="secondary" size="lg" onClick={close}>
               {translate("actions.close")}
@@ -3809,5 +3816,32 @@ function FormatCheck({
         </span>
       </label>
     </Tip>
+  );
+}
+
+/** 导出对话框左下的「投稿核对…」（高级功能 `submission-pack`，ADR 0216 §一）。授权入口不出现（没有可买的东西）时不画 */
+function SubmitCheckEntry({ onOpen }: { onOpen: () => void }) {
+  const status = useLicenseStore((s) => s.status);
+  if (!licenseVisible(status)) return null;
+  return (
+    <PremiumLock
+      feature="submission-pack"
+      side="top"
+      align="start"
+      tip={translate("submissionCheck.lockTip", { ns: "dialogs", pro: PRO_NAME })}
+    >
+      <Button
+        variant="ghost"
+        size="lg"
+        data-submit-entry
+        onClick={() => {
+          onOpen();
+          openSubmitDialog();
+        }}
+      >
+        <BookOpen size={ICON_SIZE.sm} />
+        {translate("submissionCheck.entry", { ns: "dialogs" })}
+      </Button>
+    </PremiumLock>
   );
 }

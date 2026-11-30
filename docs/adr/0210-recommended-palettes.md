@@ -97,8 +97,8 @@ colorKeys: {
 
 - 配色只写 override（`line.color`、单色 `scatter.facecolor`、`bar_series.facecolor`），与手动改色同一条链路：
   plan → overrides → `documentStore.commit`，一次撤销；回到脚本仍走 prepare → verify → commit。
-- 入口常量 `RECOMMENDED_PALETTE_UI`（`web/src/lib/paletteUi.ts`）默认 `false`；单测 / e2e 用开发键 `tavotto.dev.paletteUi = '1'`。
-  关着时不渲染「配色」一节，界面上写不出 `colorKeys`；没有 `colorKeys` 的文档 `planStyle` 照旧按样式的 `palette` 循环上色（有了才让位）。打开它是单独一个 PR（需要维护者点头）。
+- 入口常量 `RECOMMENDED_PALETTE_UI`（`web/src/lib/paletteUi.ts`）2026-11-30 起为 `true`（维护者同意随 1.0 打开）；开发键 `tavotto.dev.paletteUi = '1'` 保留。
+  常量为 `false`（撤回入口）时不渲染「配色」一节，界面上写不出 `colorKeys`；没有 `colorKeys` 的文档 `planStyle` 照旧按样式的 `palette` 循环上色（有了才让位）。
 
 ### 八、默认可改的点（实现照设计建议，维护者可以改）
 

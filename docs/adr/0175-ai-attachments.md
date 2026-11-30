@@ -70,3 +70,17 @@
 ## 看护
 
 `tests/test_ai_attachments.py`（暂存 / 候选与旧路径各一条 / 不附文件逐字节不变 / `_attachments` 排除 / 清理 / 文件名安全 / 合计上限 / Claude `--add-dir` 只在附文件时出现 / 内置 `read_image` 读得到 / 诊断包 / 模型判据）、`web/src/lib/aiAttachments.test.ts`、`web/src/components/ai/assistantAttachments.test.tsx`、`web/src/lib/aiVision.test.ts`、图标集门禁 `iconography.test.tsx`。
+
+## 修订 2026-11-30：拖入时的弹性边与附件卡落位
+
+用户 2026-11-30 看过原型（参考一段「上传按钮像软糖一样朝文件鼓起来」的外部动效）后拍板：「可以，就这样，提交PR吧」。
+
+- **弹性边**（`components/ai/ElasticComposerEdge.tsx` + 纯几何 `elasticEdge.ts`）：拖着文件靠近输入框时，离光标最近的那段边朝它鼓起一个圆润的小包（≤ 6px，画在输入框外 12px 的留白里，不碰布局）；
+  在框外只鼓、不变色（框外松手不收文件，不提前给接收态）；进框后收拢成一点张力，接收态照旧是 `ui/dropZone` 那套（accent 底 + 1px accent 虚线 + 外圈），只是画在会变形的这层上；
+  松手在落点轻轻一陷再回来。只读坐标：window 捕获阶段监听 dragover / dragleave / drop，不 preventDefault、不设 dropEffect，收不收文件仍只由输入框自己的 onDragOver / onDrop 决定；
+  系统文件拖拽没有 dragend，靠 dragover 断流 600ms（HTML 拖放模型只保证每 350±200ms 一次 dragover）、拖出窗口（relatedTarget 为 null）、drop 三条收尾。桌面壳关掉了 Tauri 的拖放处理器（`native_drop*.rs`），所以 dragover 坐标在桌面里也有。
+- **静止时 DOM 不变**：这层只在拖拽与回弹那一两秒挂上，那时输入框自己的玻璃底 / 投影 / 模糊 / 接收态 outline 让给它画，停下就卸掉、回到原来的 CSS。减少动态效果时整套不启动。
+- **附件卡落位**：刚加进来的卡用对话块已有的 `settle-in`（4px 上浮 + 弹簧、token 时长），切页签回来的已传完的卡不播。
+- **不做上传进度**：原型里有沿外框描一圈的真进度，实测本机后端收 25 MiB（单个上限）总共约 38ms、浏览器只报一次 100%，进度永远到不了「超过 300ms 才露出」那条线，故不做。
+
+看护：`web/src/components/ai/elasticEdge.test.ts`、`ElasticComposerEdge.test.tsx`；内联 svg 豁免表（`iconography.test.tsx`）登记 1 个。

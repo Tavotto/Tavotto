@@ -36,7 +36,7 @@ def test_runtime_module_is_plain_literals_without_yaml_or_linkml():
     assert [getattr(n, "module", None) for n in imports] == ["__future__"]
 
 
-#: 第 1 期之前 `journalfacts_fold.py` 里手写的值（逐字抄下）。改这里 = 改判据，要维护者对那个 PR 当面点头。
+#: 折叠常量的现行值（第 1 期从手写值逐字搬来，之后每改一处都是判据改动、要维护者对那个 PR 当面点头）。
 BEFORE = {
     "PRESCRIPTIVE": ("required", "recommended", "preferred"),
     "LISTABLE": ("required", "recommended", "preferred", "unspecified"),
@@ -61,6 +61,9 @@ BEFORE = {
         "unknown": "any",
         "any": "any",
         "submission": "submission",
+        # 第 2 期第一个判据改动（维护者 2026-11-30）：revision / accepted 并入 production
+        "revision": "production",
+        "accepted": "production",
         "production": "production",
     },
 }
@@ -97,9 +100,9 @@ def test_catalog_shape_matches_adr_0218():
     assert all(
         b == "required" for k, b in check_catalog.VALUE_SET_BINDING.items() if k != "article_type"
     )
-    # 阶段：v1 三档；accepted 并入 production 是第 2 期，现在 v2→v1 的映射里还没有它
+    # 阶段：v1 三档；v2 的六种阶段都有归处（revision / accepted 并入 production，ADR 0218 §三）
     assert check_catalog.VALUE_SETS["stage"] == ("any", "submission", "production")
-    assert "accepted" not in check_catalog.V2_STAGE
+    assert check_catalog.V2_STAGE["accepted"] == check_catalog.V2_STAGE["revision"] == "production"
     for path, item in check_catalog.V2_FOLDABLE_CHECK_ITEM.items():
         assert item in items and path in {p for p, _ in check_catalog.V2_FOLDABLE.values()}
 

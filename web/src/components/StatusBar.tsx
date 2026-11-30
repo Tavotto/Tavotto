@@ -23,7 +23,7 @@ import {
   useScriptInputStore,
   type AutofillNotice,
 } from '@/store/scriptInputStore'
-import { statusDismissTimer, useUiStore, type StatusTone } from '@/store/uiStore'
+import { isRightOverlay, statusDismissTimer, useUiStore, type StatusTone } from '@/store/uiStore'
 import { userEnvironmentName } from '@/lib/userEnvironmentText'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useWorkspaceStore } from '@/store/workspace'
@@ -327,7 +327,14 @@ function useArrivalOrder() {
  * 上次没正常退出的卡片不能等打开项目才看得见），那里传 `null`：只留 `aria-live="assertive"`（读屏照样立刻播报），
  * 不再算作 alert——选择页自己的报错是页面上唯一的 alert（e2e 与读屏的「当前错误」都按它认）。
  */
-export function NotificationRail({ announceRole = 'alert' }: { announceRole?: 'alert' | null } = {}) {
+export function NotificationRail({
+  announceRole = 'alert',
+  besideInspector = false,
+}: {
+  announceRole?: 'alert' | null
+  /** 挂在工作面板的画布列里（属性栏就在右边）：属性栏以覆盖层开着时让开它盖住的那段 */
+  besideInspector?: boolean
+} = {}) {
   const railRef = useRef<HTMLDivElement>(null)
   // 每次渲染后量一次在场通知（退场中的不算）最上面那条的顶边，浮动胶囊据此避让（见 `noticeRailStore`）
   // 有模态对话框开着：通知移进 body 的 toast 层压在对话框上面（见 `dialogLayerStore`），不再是画布列里的那一条轨。
@@ -392,6 +399,12 @@ export function NotificationRail({ announceRole = 'alert' }: { announceRole?: 'a
   const hintText = hint ? t(`hints.${hint}`) : ''
   const liveHintText = current ? t(`hints.${current}`, { alt: ALT, mod: MOD }) : ''
   const toolbarUp = useCanvasToolbarVisible()
+  // 属性栏以覆盖层开着（窄窗口 / 中等宽度没固定）时盖住画布右边一段：通知轨与浮动工具条同一个做法
+  // （`CanvasToolbar` 的 `coveredRight`），只在看得见的那段里居中。否则 1024 宽的窗口里通知卡右半截
+  // 连同「重建」之类的按钮钻到属性栏底下，点不着（nightly QA-WIN-22 实测）
+  const coveredRight = useUiStore((s) =>
+    besideInspector && s.rightOpen && isRightOverlay(s) ? s.rightWidth : 0,
+  )
 
   // 「编辑原图」这一次把图加进了文档（此前不在）：说出口，并给撤销；回排版 / 撤销即消失
   // 刚用「数据」画出来的图：说明与「撤销」都并进画布上的那枚「换个画法」胶囊（`RedrawPill`），这里不再弹
@@ -670,6 +683,7 @@ export function NotificationRail({ announceRole = 'alert' }: { announceRole?: 'a
         // 刚用「数据」画出图时工具条上方多一枚「换个画法」胶囊：通知再往上让一格，不压在它上面
         toolbarUp ? (fromData ? 'bottom-24' : 'bottom-16') : 'bottom-3',
       )}
+      style={coveredRight ? { right: coveredRight } : undefined}
     >
       {/* aria-live 常驻在 DOM 里，读屏器才能捕捉内容变化。
           `data-status-live` 是这块播报区的**稳定机器标识**：`role="status"` 全产品有十几个

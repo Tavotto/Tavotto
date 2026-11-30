@@ -48,7 +48,7 @@ CONFIRM_UNITS = V2_CONFIRM_UNITS
 CONFIRM_RELATIONS = V2_CONFIRM_RELATIONS
 #: 名单型要求（色彩模式、文件格式、字体）：预检没有对应判据，只列出来给人看。
 CONFIRM_LISTS = V2_CONFIRM_LISTS
-#: v1 只有三档阶段；v2 的 unknown 等同 any，revision / accepted 没有对应档，不折叠。
+#: v1 只有三档阶段：v2 的 unknown 等同 any，revision / accepted 并入 production（ADR 0218 §三）。
 _STAGE = V2_STAGE
 
 

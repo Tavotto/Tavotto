@@ -3,43 +3,7 @@ import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { create } from 'zustand'
 import { msg, t as translate } from '@/i18n'
-import {
-  AlignHorizontalDistributeCenter,
-  AlignVerticalDistributeCenter,
-  Bookmark,
-  CircleQuestionMark,
-  ClipboardList,
-  Download,
-  FolderOpen,
-  FolderPlus,
-  Fullscreen,
-  Group,
-  Images,
-  Layers,
-  Layers2,
-  LayoutGrid,
-  LayoutList,
-  Lightbulb,
-  ListChecks,
-  Paintbrush,
-  Play,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  RotateCcwClock,
-  Ruler,
-  Scaling,
-  Search,
-  SlidersHorizontal,
-  SquareMousePointer,
-  Tags,
-  Type,
-  Spline,
-  ArrowLeftRight,
-  Ban,
-  Pipette,
-  Ungroup,
-} from '@/components/ui/icons'
+import { AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Bookmark, CircleQuestionMark, ClipboardList, Download, FolderOpen, FolderPlus, Fullscreen, Group, Images, Layers, Layers2, LayoutGrid, LayoutList, Lightbulb, ListChecks, Paintbrush, Play, Plus, RefreshCw, RotateCcw, RotateCcwClock, Ruler, Scaling, Search, SlidersHorizontal, SquareMousePointer, Tags, Type, Spline, ArrowLeftRight, Ban, Pipette, Ungroup, BookOpen } from '@/components/ui/icons'
 import type { ComponentType } from 'react'
 import { ShortcutText } from '@/components/ui/Kbd'
 import { Dialog } from '@/components/ui/Dialog'
@@ -76,6 +40,7 @@ import {
 } from '@/store/actions'
 import { licenseHas, useLicenseStore } from '@/store/licenseStore'
 import { runQuickLayout } from '@/store/quickLayoutActions'
+import { openSubmitDialog } from '@/store/submissionCheckActions'
 import { readQuickLayoutPrefs } from '@/lib/quickLayoutPrefs'
 import { canCycleOverlapSelection, cycleOverlapSelection } from '@/canvas/interactions'
 import {
@@ -204,6 +169,12 @@ const COMMANDS: Command[] = [
       void runQuickLayout(target, gapMm)
     },
   },
+  // 投稿核对（ADR 0216 §一）：同上，没解锁不列
+  {
+    id: 'submission-check',
+    available: () => licenseHas(useLicenseStore.getState().status, 'submission-pack'),
+    run: openSubmitDialog,
+  },
   { id: 'select-all', shortcut: keyOf('selectAll'), run: selectAll },
   // 成组 / 取消成组 / 剪切蒙版（ADR 0191）：表在 `GROUP_COMMANDS`，右键菜单与快捷键读同一份
   // 再次变换 / 镜像（ADR 0185 M4 第二批）：表在 `TRANSFORM_COMMANDS`
@@ -324,6 +295,7 @@ const COMMAND_ICONS: Record<string, ComponentType<{ size?: number; className?: s
   'add-text': Type,
   'sub-labels': Tags,
   'quick-layout': LayoutGrid,
+  'submission-check': BookOpen,
   'select-all': ListChecks,
   group: Group,
   ungroup: Ungroup,
