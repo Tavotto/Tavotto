@@ -1104,6 +1104,7 @@
         "bad_value": "给出的值不可用，这次没动",
         "out_of_range": "值超出范围，这次没动",
         "duplicate_target": "同一个对象被改了两次，这次没动",
+        "label_no_room": "有个标签放不下，找不到不压住别的对象的位置，这次没动",
         "needs_measurement": "这条标注要锚在图里的数据点或元素上，这张图没量到，这次没动",
         "needs_confirmation": "这条统计标注不在你说的话里，这次没动",
         "provenance_data": "这条统计标注要有数据才能核，这里没有，这次没动",

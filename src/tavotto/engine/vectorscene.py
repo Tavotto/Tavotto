@@ -74,13 +74,15 @@ def is_stat_text(text: object) -> bool:
 
 #: 条目词汇的一份说明（给模型 / Agent 看的，**只此一处**）：`vectoredit.OPS_DOC` 的 `add` 从这里取。位置一律写锚点、不写毫米。
 ITEMS_DOC = (
-    "条目 {kind, name, …}：kind ∈ arrow {from, to, head?} / text {text, at, attach?, sizePt?} / "
+    "条目 {kind, name, …}：kind ∈ arrow {from, to, head?} / text {text, at, attach?, sizePt?, place?} / "
     "bracket {between: [位置, 位置], side?: above|below} / box {fit: [目标…], padding_mm?}（框住子图）/ "
     "connector {from, to, route?} / shape {shape, at, size_mm}；name 是本批内的局部名字。"
     "位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、"
     "item = {item: {name, point}}（本批里先声明的条目）；"
     "data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、"
     "element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。"
+    "标签让位：文字锚在对象上（at 是 item 锚点）、没写 offset_mm / attach 的，引擎自动把它放在目标旁边不压叠的位置（上下左右各试几档间距，再不行加一根引线外移），"
+    '放不下整批回 label_no_room 并点名「标签>被压的对象」；place: "fixed" 关掉让位（位置原样），place: ["e","n","s","w"] 的子集 = 指定方向优先序（右 / 上 / 下 / 左）；写了 offset_mm / attach 的位置不动。'
     "box 的 fit 是目标列表，每个目标是单键对象，如 [{panel: {id: P1}}]。"
     "显著性星号 / n.s. / p 值 / n 的文字必须写 provenance: user，且这段文字必须原样出现在用户的话里，否则不收。"
     "例：外框 {kind: box, name: frame, fit: [{panel: {id: P1}}]}；"
@@ -627,6 +629,7 @@ ITEM_KEYS = {
         "color",
         "provenance",
         "over_data",
+        "place",  # 标签让位（ADR 0223 第 2 期先决 ②）：`fixed` / `auto` / [方向…]；这里不看它，`vectoredit._op_add` 先按它把位置算好再交给求解
     },
     "shape": {"kind", "name", "shape", "at", "size_mm", "attach", "fill", "over_data"} | _STYLE,
     "bracket": {"kind", "name", "between", "side", "gap_mm", "tick_mm", "over_data"} | _STYLE,
