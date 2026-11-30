@@ -303,7 +303,14 @@ def _terminal_fonts(tmp_path: Path, script: str, entry: str | None = "main") -> 
     work.mkdir()
     src = work / "fig.py"
     src.write_text(script + (f"\n{entry}()\n" if entry else ""), encoding="utf-8")
-    out = subprocess.run([WORKER_PY, str(src)], cwd=work, capture_output=True, text=True)
+    out = subprocess.run(
+        [WORKER_PY, str(src)],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     assert out.returncode == 0, out.stderr
     return _pdf_fonts(work / "Fig1.pdf")
 
@@ -559,7 +566,14 @@ def test_tight_frame_is_measured_with_the_script_font(tmp_path):
     work = tmp_path / "terminal"
     work.mkdir()
     (work / "fig.py").write_text(SCRIPT.format(body=TIGHT_BODY) + "\nmain()\n", encoding="utf-8")
-    out = subprocess.run([WORKER_PY, "fig.py"], cwd=work, capture_output=True, text=True)
+    out = subprocess.run(
+        [WORKER_PY, "fig.py"],
+        cwd=work,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     assert out.returncode == 0, out.stderr
     assert _page_mm(pdf) == pytest.approx(_page_mm(work / "Fig1.pdf"), abs=0.05)
 
