@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import threading
 import urllib.error
 from contextlib import contextmanager
@@ -885,10 +886,19 @@ def test_the_registry_verify_reads_the_manifests_key_and_value(monkeypatch):
     assert sc.is_installed(_verify_comp("vcredist_x64"), _hooks_with()) is False
 
 
+@pytest.mark.skipif(
+    os.name == "nt", reason="测的是「不在 Windows 上」的分支；Windows 上的真实读法见下一条"
+)
 def test_the_registry_and_vswhere_checks_say_no_off_windows():
-    # 不是 Windows（本机测试环境）：不 import winreg、不起任何进程，直接「没装」
+    # 不是 Windows：不 import winreg、不起任何进程，直接「没装」
     assert sc._registry_dword("SOFTWARE\\x", "Installed", 1) is False
     assert sc._vswhere(_hooks_with()) is False
+
+
+@pytest.mark.skipif(os.name != "nt", reason="真读 Windows 注册表")
+def test_a_missing_registry_key_reads_as_not_installed_on_windows():
+    """Windows 上真读注册表（只读、不起进程）：不存在的键 = 没装，不抛。"""
+    assert sc._registry_dword("SOFTWARE\\Tavotto-test-no-such-key-9f3a", "Installed", 1) is False
 
 
 # =========================================================================== 提权启动前的最后两道
