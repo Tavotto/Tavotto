@@ -129,6 +129,11 @@ describe('输入框出不出现', () => {
     expect(q('[data-prepare-input]')).not.toBeNull()
     expect(q<HTMLInputElement>('[data-prepare-input]')!.placeholder).toBe('说说想分析什么，不写也行')
   })
+  it('订阅与 Key 并存、在用的是 Key：出现（「读懂数据」auto 先挑 Key，与整理同一口径）', async () => {
+    seed({ ...key('k1'), options: [{ ...key().options[0]!, id: 'sub:x', kind: 'subscription' }, key('k1').options[0]!] })
+    await mount()
+    expect(q('[data-data-prepare]')).not.toBeNull()
+  })
   it.each([
     ['没连 AI（none）', () => seed({ state: 'none', mode: 'auto', connection: null, options: [] })],
     ['用户关了（off）', () => seed({ ...key(), state: 'off' })],
@@ -267,6 +272,38 @@ describe('接着说', () => {
     await flush()
     expect(discard).toHaveBeenCalledWith('aaaaaaaaaaaa', 'pa')
     expect(q<HTMLInputElement>('[data-prepare-input]')!.disabled).toBe(false)
+  })
+})
+
+describe('会话收场', () => {
+  const ready = async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    poll.mockResolvedValue(READY)
+    propose.mockResolvedValue(candidatesResponse())
+    await mount()
+    await submit()
+    await tick()
+  }
+  it('采用（提交落盘）之后本地会话收掉：不再显示「接着说」，下一次提交是重新起', async () => {
+    await ready()
+    expect(q<HTMLInputElement>('[data-prepare-input]')!.placeholder).toBe('接着说…')
+    await act(async () => useDataFigureStore.setState({ preparedEnded: { sid: 'aaaaaaaaaaaa', why: 'adopted' } }))
+    expect(q<HTMLInputElement>('[data-prepare-input]')!.placeholder).toBe('说说想分析什么，不写也行')
+    expect(usePrepareStore.getState().sessions).toEqual({})
+  })
+  it('出备选时整理好的表已经没了（prepare_not_found）：放下它，回到读原文件，不反复撞同一个错', async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    poll.mockResolvedValue(READY)
+    propose.mockRejectedValue(new ApiError('prepare_not_found', 404, { code: 'prepare_not_found' }))
+    await mount()
+    await submit()
+    await tick()
+    await flush()
+    expect(useDataFigureStore.getState().prepared).toBeNull()
+    expect(usePrepareStore.getState().sessions).toEqual({})
+    expect(propose).toHaveBeenCalledTimes(1)
   })
 })
 

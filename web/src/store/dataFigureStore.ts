@@ -247,6 +247,8 @@ interface DataFigureStore {
   preparedKey: string | null
   /** 响应顶层的 `prepared`（B 档：来源证明的数）；候选来自原始文件时是 null */
   preparedInfo: AiDataPreparedInfo | null
+  /** 整理好的那张表不再能用了：已采用（提交落了盘，会话在后端是 `adopted`）/ 丢了（会话过期、表被动过）。`dataPrepareStore` 据此把本地会话收掉 */
+  preparedEnded: { sid: string; why: 'adopted' | 'lost' } | null
   /** 用整理好的表出备选（出图中 / 没选文件时什么都不做，回 false） */
   applyPrepared: (sid: string, round: number) => boolean
   /** 放下整理好的表，回到读原始文件 */
@@ -307,6 +309,9 @@ export const overviewKeyOf = (ref: TableRef, headerRows: Record<string, number>)
  * 失败的原因只说后端明确说过的（`ApiError` 带稳定码 / 后端那句话）；网络断了、浏览器自己的 `Failed to fetch` 之类的原文不显示——
  * 不猜原因、也不把英文报错摆给用户（错题本 L-143）：没有原因就只有标题那一句。
  */
+/** 出备选读整理好的表时，这些码 = 那张表已经没了 / 被动过（后端 `prepare_*` / `data_changed`） */
+const PREPARED_LOST_CODES = ['prepare_not_found', 'prepare_not_ready', 'prepare_candidate_changed', 'data_changed']
+
 const reasonOf = (e: unknown): UiMessage | null => (e instanceof ApiError ? backendErrorMsg(e) : null)
 
 function codeOf(e: unknown): string {
@@ -360,6 +365,7 @@ const initial = {
   prepared: null as string | null,
   preparedKey: null as string | null,
   preparedInfo: null as AiDataPreparedInfo | null,
+  preparedEnded: null as { sid: string; why: 'adopted' | 'lost' } | null,
 }
 /** 换一份数据 / 回到起点时清掉的那些（文件清单、概览、表头行、画好的那张不在内） */
 const idleDraft = {
@@ -790,6 +796,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       }
       // 合画失败的稳定码（`MERGE_FAILURE_CODES`）各有出路：临时标签里显示后端那一句 + 「分别作图」，不当成「再试一次就行」的失败
       const code = e instanceof ApiError && typeof e.body?.code === 'string' ? e.body.code : ''
+      // 整理好的表已经读不了（会话过期 / 被改动）：放下它，「再试一次」回到读原文件，不会反复撞同一个错
+      if (prepared && PREPARED_LOST_CODES.includes(code)) set({ prepared: null, preparedKey: null, preparedInfo: null, preparedEnded: { sid: prepared, why: 'lost' } })
       if (group && MERGE_FAILURE_CODES.includes(code)) set({ phase: 'mergeFailed', error: reasonOf(e) })
       else set({ phase: 'failed', error: reasonOf(e) })
       return
@@ -1051,6 +1059,9 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (notes.check === 'unverifiable') host.notify(msg('dataFigureV2.result.unverifiable', undefined, 'ai'))
       else if (notes.check) host.notify(msg('dataFigureV2.result.unknown', undefined, 'ai'))
       noteOrigin(res.script, sessionId, itemId)
+      // 读的是 AI 整理好的表：准备脚本、整理好的表、画图脚本这一刻一起落了盘（后端会话进 `adopted`），本地会话不再能「接着说」
+      const used = get().prepared
+      if (used) set({ preparedEnded: { sid: used, why: 'adopted' } })
       await goEditor(res.script)
     } catch (e) {
       if (!still()) return

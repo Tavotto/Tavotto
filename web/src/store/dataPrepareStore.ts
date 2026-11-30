@@ -99,6 +99,8 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
   }
 
   const tick = async () => {
+    // 换过项目的会话不再轮询：丢掉（后端那头按 24 小时清）
+    for (const [key, cur] of Object.entries(get().sessions)) if (cur.epoch !== dataFigureEpoch()) patch(key, () => null)
     const running = Object.entries(get().sessions).filter(([, s]) => s.state === 'running')
     if (running.length === 0) return
     await Promise.all(
@@ -108,7 +110,9 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
           if (cur.epoch !== dataFigureEpoch()) return
           patch(key, (c) => fromServer(c, s))
           const next = get().sessions[key]
-          if (next) applyIfShown(next)
+          // 第一轮被取消 / 已经采用：本地不留（接着说的那一轮被取消会回到 ready，不在这里）
+          if (next && (next.state === 'cancelled' || next.state === 'adopted')) patch(key, () => null)
+          else if (next) applyIfShown(next)
         } catch (e) {
           if (cur.epoch !== dataFigureEpoch()) return
           // 会话没了（过期 / 后端重启）：当没有过；别的失败下一拍再问
@@ -238,3 +242,11 @@ export function usesKeyConnection(choice: AiDataUnderstandingChoice | null): boo
   return choice.options.find((o) => o.id === choice.connection)?.kind === 'key'
 }
 
+
+// 整理好的表被采用（提交落了盘）/ 读不了了：本地会话收掉——否则输入框还以为能「接着说」（后端会回「还没好」，那句话是错的）
+useDataFigureStore.subscribe((st, prev) => {
+  const e = st.preparedEnded
+  if (!e || e === prev.preparedEnded) return
+  const sessions = Object.fromEntries(Object.entries(usePrepareStore.getState().sessions).filter(([, s]) => s.sid !== e.sid))
+  usePrepareStore.setState({ sessions })
+})
