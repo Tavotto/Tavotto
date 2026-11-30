@@ -143,7 +143,7 @@ def test_query_line_is_built_from_the_report_and_every_local_fact_is_scrubbed(bo
     res = call(ctx, "search_fix_references", {"package": "widget"})
     assert not res.is_error, res.content
     assert net.requests, "判据的前提：确实出过站"
-    gh = [u for u in net.requests if "api.github.com" in u]
+    gh = [u for u in net.requests if urllib.parse.urlsplit(u).hostname == "api.github.com"]
     assert gh and all("DLL" in urllib.parse.unquote_plus(u) for u in gh)
     seen = "\n".join(sent_bytes(net) + [c["summary"] for c in ctx.ask.cards] + [res.content])
     for canary in (
