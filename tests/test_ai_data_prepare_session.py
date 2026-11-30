@@ -31,6 +31,7 @@ from tavotto.engine.agent_runner.tools import Limits
 from test_ai_data_prepare import END, GOOD, NOTE, RAW, Spy, call, tree, turn
 
 SCOPE = "proj-A"
+_REAL_DEFAULT_PYTHON, _REAL_MAKE_MODEL = ps.default_python, ps.make_model
 MARK_INSTRUCTION = "ZQXINSTRUCTIONMARK explain the thing"
 MARK_FILE = "zqxfilemark.log"
 
@@ -178,7 +179,7 @@ def test_a_script_that_never_passes_the_check_fails_with_check_not_passed(root):
     ]
     job = start(root, Counting(turns))
     assert pub(job)["state"] == "failed"
-    assert pub(job)["reason"] in ps.REASONS
+    assert pub(job)["reason"] == "check_not_passed"
     assert not list(dp.PREPARE_DIR.iterdir())
 
 
@@ -329,6 +330,7 @@ def test_check_run_and_raw_reading_counters_carry_into_the_next_round(root, monk
     ]
     job = start(root, Counting(r1))
     assert job.used["runs_used"] == 1 and job.used["checks_run"] == 1
+    assert job.used["run_chars"] > 0 and job.used["tokens"] == 4 * 15, "每次请求记 10 + 5"
     assert 0 < job.used["source_bytes"] <= 700
     carried = job.used["source_bytes"]
     r2 = [
@@ -437,6 +439,140 @@ def test_continue_needs_a_ready_session_and_dedups_by_request_id(root):
     again = Counting(swap(""))
     ps.SESSIONS.continue_(job2.sid, SCOPE, "x", client_request_id="cont-aaaaaaaa", model=again)
     assert again.requests == 0 and pub(job2)["round"] == 2 and n > 0
+
+
+def big(*calls, tokens=4000) -> dict:
+    return {"tool_calls": list(calls), "text": "", "usage": {"input": tokens, "output": 0}}
+
+
+def test_tokens_accumulate_across_rounds_and_the_wall_clock_remainder_is_what_the_round_gets(
+    root, monkeypatch
+):
+    monkeypatch.setattr(
+        ps, "LIMITS", Limits(max_turns=32, max_total_tokens=40_000, max_seconds=600)
+    )
+    job = start(
+        root,
+        Counting([big(call("create_file", content=GOOD)), big(call("finish", summary="done"))]),
+    )
+    assert job.used["tokens"] == 8000
+    spin = Counting([big(call("list_dir")) for _ in range(20)])
+    ps.SESSIONS.continue_(job.sid, SCOPE, "more", model=spin)
+    # 第二轮的 token 上限 = 40 000 - 8 000 = 32 000：恰好 8 次请求（每次 4 000）后撞上限；不归零的话会是 10 次
+    assert spin.requests == 8
+    assert pub(job)["last_round"] == {"ok": False, "reason": "budget"}
+    assert job.used["tokens"] == 40_000 and pub(job)["budget"]["tokens"] == [40_000, 40_000]
+    never = Counting([])
+    with pytest.raises(ps.SessionError) as e:
+        ps.SESSIONS.continue_(job.sid, SCOPE, "again", model=never)
+    assert e.value.code == "prepare_budget_exhausted" and never.requests == 0
+
+    # 墙钟：已用的各轮时间之和从总量里扣；这一轮拿到的是剩下的（给 Task Core 的 `max_wall_s` 与循环的 `max_seconds` 同一个数）
+    monkeypatch.setattr(ps, "LIMITS", Limits(max_turns=32, max_total_tokens=10**7, max_seconds=600))
+    job2 = start(root, Counting(finish_turns()), instruction="second")
+    job2.used["wall_s"] = dp.WALL_S - 100.0
+    seen = {}
+    real_env = dp.envelope_for
+
+    def spy_env(cand, instruction, **kw):
+        seen["wall_s"] = kw.get("wall_s")
+        return real_env(cand, instruction, **kw)
+
+    monkeypatch.setattr(dp, "envelope_for", spy_env)
+    ps.SESSIONS.continue_(job2.sid, SCOPE, "x", model=Counting(swap("")))
+    assert 90 < seen["wall_s"] <= 100
+    job2.used["wall_s"] = dp.WALL_S - (ps.MIN_ROUND_SECONDS - 1)
+    never = Counting([])
+    with pytest.raises(ps.SessionError) as e:
+        ps.SESSIONS.continue_(job2.sid, SCOPE, "y", model=never)
+    assert e.value.code == "prepare_budget_exhausted" and never.requests == 0
+
+
+def test_script_output_budget_carries_into_the_next_round(root, monkeypatch):
+    r1 = [
+        turn(call("create_file", content=GOOD)),
+        turn(call("run_python", source="data/run1.log")),
+        turn(call("finish", summary="ok")),
+    ]
+    job = start(root, Counting(r1))
+    used = job.used["run_chars"]
+    assert used > 0
+    monkeypatch.setattr(prepare_tools, "RUN_OUTPUT_TOTAL_MAX", used + 5)
+    spy = Counting([turn(call("run_python", source="data/run1.log")), END])
+    ps.SESSIONS.continue_(job.sid, SCOPE, "more", model=spy)
+    got = next(r for step in spy.seen for r in step if r.name == "run_python")
+    assert len(got.content) <= 5, "只剩 5 个字符的脚本输出额度"
+
+
+def test_a_failed_round_is_not_listed_as_an_answered_request_in_the_next_one(root):
+    job = start(root, Counting(finish_turns()), instruction="FIRST-REQUEST")
+    broken = [turn(call("create_file", content="this is not python (")), END]
+    ps.SESSIONS.continue_(job.sid, SCOPE, "FAILED-REQUEST", model=Counting(broken))
+    assert pub(job)["last_round"]["ok"] is False
+    seen = {}
+
+    class Peek(Counting):
+        def complete(self, *, history, **kw):
+            seen.setdefault("first", history[0].text)
+            return super().complete(history=history, **kw)
+
+    ps.SESSIONS.continue_(job.sid, SCOPE, "THIRD-REQUEST", model=Peek(swap("")))
+    assert "FIRST-REQUEST" in seen["first"] and "THIRD-REQUEST" in seen["first"]
+    assert "FAILED-REQUEST" not in seen["first"]
+
+
+def test_a_concurrent_resend_of_the_same_request_id_gets_the_existing_session(root, monkeypatch):
+    real = ps._source_label
+    box = {}
+
+    def label_then_race(r, rel):
+        out = real(r, rel)
+        if "inner" not in box:  # 项目遍历期间，同请求号的另一次请求先插进来了
+            box["inner"] = None
+            box["inner"] = start(root, Counting(finish_turns()), client_request_id="req-race-0001")
+        return out
+
+    monkeypatch.setattr(ps, "_source_label", label_then_race)
+    late = Counting(finish_turns())
+    outer = start(root, late, client_request_id="req-race-0001")
+    assert outer is box["inner"] and late.requests == 0
+
+
+def test_adopting_the_oldest_session_does_not_make_it_vanish_from_the_table(root):
+    oldest = start(root, Counting(finish_turns()), instruction="oldest")
+    for i in range(ps.KEEP_TERMINAL):
+        start(root, Counting([END]), instruction=f"failed {i}")
+    out = ps.SESSIONS.adopt(oldest.sid, SCOPE, root)
+    assert out["state"] == "adopted" and out["script"] and out["table"]
+    assert pub(ps.SESSIONS._find(oldest.sid, SCOPE))["state"] == "adopted", "采用完马上还能查到"
+    assert (root / out["script"]).is_file()
+
+
+def test_the_real_python_and_model_seams_fail_with_stable_codes(root, monkeypatch):
+    from tavotto.engine.agent_runner.wires import RunnerFailure
+
+    def unusable(*_a, **_k):
+        raise RuntimeError("explicit_python_unusable")
+
+    monkeypatch.setattr(ps.pool, "resolve_worker_python", unusable)
+    monkeypatch.setattr(ps, "default_python", _REAL_DEFAULT_PYTHON)
+    with pytest.raises(ps.SessionError) as e:
+        ps.SESSIONS.start(
+            scope=SCOPE, project_root=root, data_rel="data/run1.log", model=Counting([])
+        )
+    assert e.value.code == "prepare_python_unavailable" and e.value.status == 409
+    assert not dp.PREPARE_DIR.exists() or not list(dp.PREPARE_DIR.iterdir())
+    monkeypatch.setattr(ps.pool, "resolve_worker_python", lambda *_a, **_k: (sys.executable, "x"))
+    assert _REAL_DEFAULT_PYTHON(root) == sys.executable
+    # 真的 `make_model`：没有连接 = `auth`（不是异常漏出去）
+    monkeypatch.setattr(ps, "resolve_connection", lambda refresh: None)
+    with pytest.raises(RunnerFailure) as f:
+        _REAL_MAKE_MODEL()
+    assert f.value.reason == "auth"
+    # 有连接：建模型走 `fixsession.build_model`（这里换成桩，不建真模型），并把它的 Redactor 带回来
+    monkeypatch.setattr(ps, "resolve_connection", lambda refresh: {"k": 1})
+    monkeypatch.setattr(ps.fixsession, "build_model", lambda conn: ("MODEL", "REDACTOR"))
+    assert _REAL_MAKE_MODEL() == ("MODEL", "REDACTOR")
 
 
 # --------------------------------------------------------------------------- 开关 / 连接

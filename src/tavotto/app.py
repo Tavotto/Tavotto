@@ -21039,7 +21039,9 @@ def _data_prepare_gate():
     if not engine_ai_figure_edit.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     if not engine_ai_data_prepare_session.prepare_enabled():
-        return jsonify({"error": "prepare_disabled", "code": "prepare_disabled"}), 404
+        return _data_prepare_error(
+            engine_ai_data_prepare_session.SessionError("prepare_disabled", 404)
+        )
     return None
 
 
@@ -21144,14 +21146,13 @@ def api_ai_data_prepare_adopt(sid):
         return gate
     ctx = current_ctx()
     try:
-        made = engine_ai_data_prepare_session.SESSIONS.adopt(sid, ctx.id, ctx.path)
-        state = engine_ai_data_prepare_session.SESSIONS.get(sid, ctx.id)
+        out = engine_ai_data_prepare_session.SESSIONS.adopt(sid, ctx.id, ctx.path)
     except (
         engine_ai_data_prepare_session.SessionError,
         engine_ai_data_prepare.PrepareError,
     ) as exc:
         return _data_prepare_error(exc)
-    return _data_prepare_reply({**state, **made})
+    return _data_prepare_reply(out)
 
 
 @app.post("/api/ai/data-prepare/<sid>/discard")

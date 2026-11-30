@@ -379,6 +379,10 @@ class PrepareSessions:
         )
         with self._lock:
             self._sweep_locked()
+            if rid is not None:  # 项目遍历期间可能有同请求号的并发重发先插进来了：回既有会话
+                for known in self._by_id.values():
+                    if known.scope == scope and known.rid == rid:
+                        return known
             live = [j for j in self._by_id.values() if j.state in (STATE_RUNNING, STATE_READY)]
             running = [j for j in live if j.state == STATE_RUNNING]
             if len(running) >= MAX_RUNNING or len(live) >= MAX_LIVE:
@@ -529,9 +533,15 @@ class PrepareSessions:
                 if first:
                     job.state = STATE_CANCELLED if reason == "cancelled" else STATE_FAILED
                     job.reason = reason or "internal"
+                    self._by_id.move_to_end(
+                        job.sid
+                    )  # 终态的会话按「结束先后」排队：清扫先摘最早结束的
                 else:
                     job.state = STATE_READY  # 上一轮的可用结果原样保留
                     job.last_round = {"ok": False, "reason": reason or "internal"}
+                    # 这一轮没成：脚本并没有回答这句话，下一轮不把它列成「已回答的请求」
+                    if len(job.instructions) > 1:
+                        job.instructions.pop()
             self._sweep_locked()
         for c in drop:
             dp.remove_dir(c.dir)
@@ -588,7 +598,9 @@ class PrepareSessions:
             raise
         with self._lock:
             job.adopting, job.cand, job.state = False, None, STATE_ADOPTED
-        return out
+            if job.sid in self._by_id:
+                self._by_id.move_to_end(job.sid)
+        return {**self.public(job), **out}
 
     # ---- 给后面接线的只读入口（仅 `ready`；续跑期间 / 采用中不对外）-----------------
     def table_path(self, sid: object, scope: str) -> Path | None:

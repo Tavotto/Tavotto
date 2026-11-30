@@ -26,6 +26,13 @@ from test_ai_data_prepare_session import Counting, finish_turns
 MARK = "ZQXAPIMARK"
 
 
+@pytest.fixture(autouse=True)
+def _adapter_registration_is_cleaned():
+    """`ensure_registered` 往进程里登记 `data_prepare` 适配器：每个用例收场都撤掉，免得污染别的测试文件。"""
+    yield
+    ai_tasks.unregister(dp.TASK_TYPE)
+
+
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     from tavotto import app as m
