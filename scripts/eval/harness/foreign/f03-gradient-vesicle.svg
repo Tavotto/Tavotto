@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" width="800" height="560"><rect width="400" height="280" fill="#ffffff"/>
+<defs><radialGradient id="g" cx="35%" cy="30%" r="75%"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#9fd3f0"/><stop offset="1" stop-color="#2a7fb8"/></radialGradient>
+<linearGradient id="m" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f4b183"/><stop offset="1" stop-color="#c55a11"/></linearGradient></defs>
+<rect x="20" y="200" width="360" height="26" rx="13" fill="url(#m)"/>
+<circle cx="200" cy="90" r="42" fill="url(#g)"/><g fill="#fff" opacity=".9"><circle cx="185" cy="88" r="7"/><circle cx="208" cy="80" r="6"/><circle cx="205" cy="104" r="7"/></g>
+<path d="M200 140 L200 190" stroke="#555" stroke-width="3"/><path d="M190 182 L200 196 L210 182 Z" fill="#555"/>
+<text x="262" y="86" font-size="15" fill="#1f5f8b" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >囊泡</text><text x="200" y="252" font-size="14" fill="#8a4b0f" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >细胞膜</text><text x="150" y="60" font-size="12" fill="#444" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >货物</text></svg>

@@ -133,6 +133,8 @@ def _project(record: dict, *, keep_detail: bool = False) -> dict:
         ),
         "render": _render(record.get("render")),
         "selftest": _selftest(record.get("selftest")),
+        # 自检没过、但修复会话里用户看过「用他的脚本在里面跑出了图」点头采用了（ADR 0221 §四，bundle schema 19）：只有真假
+        "adopted_over_selftest": record.get("adopted_over_selftest") is True,
     }
     if keep_detail:
         detail = _detail(record.get("selftest_detail"))

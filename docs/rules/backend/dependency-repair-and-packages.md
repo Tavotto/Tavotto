@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「受控依赖修复（ADR 0019，2026-08-27）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_dependency_repair.py`、`tests/test_pypi_mirror_fallback.py`、`tests/test_pypi_slow_fallback.py`、`test_dependency_repair_e2e.py`、`test_package_management.py`、`test_package_lookup.py`、`test_environment_health_parity.py`、`test_dependency_plan.py`、`test_dependency_declared_roots.py`、`test_import_origin_static.py`、`test_import_origin_safety.py`、`test_import_origin_metadata.py`、`test_environment_coverage.py`、`test_user_environments.py`、`test_root_env_overlay.py`、`test_env_project_attribution.py`、`test_environment_adoption.py`、`test_environment_session.py`、`test_environment_autodetect.py`、`test_dependency_impact.py`、`test_dependency_scope.py`、`test_import_origin_user_specified.py`、`test_import_origin_cross_platform.py`、`test_import_origin_perf.py`、`test_import_origin_diagnostics_privacy.py`、`test_configured_interpreter_target.py`
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_dependency_repair.py`、`tests/test_pypi_mirror_fallback.py`、`tests/test_pypi_slow_fallback.py`、`test_dependency_repair_e2e.py`、`test_package_management.py`、`test_package_lookup.py`、`test_environment_health_parity.py`、`test_dependency_plan.py`、`test_dependency_declared_roots.py`、`test_import_origin_static.py`、`test_import_origin_safety.py`、`test_import_origin_metadata.py`、`test_environment_coverage.py`、`test_user_environments.py`、`test_root_env_overlay.py`、`test_env_project_attribution.py`、`test_environment_adoption.py`、`test_environment_session.py`、`test_environment_autodetect.py`、`test_dependency_impact.py`、`test_dependency_scope.py`、`test_import_origin_user_specified.py`、`test_import_origin_cross_platform.py`、`test_import_origin_perf.py`、`test_import_origin_diagnostics_privacy.py`、`test_configured_interpreter_target.py`、`test_fixtools_candidate_environment.py`
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-23，与正文同等有效）：内置 runtime 永不是安装目标；pip exit 0 ≠ 修好；用户显式决定过的环境不碰；环境建议纯读；环境覆盖度只有 `userenvs._probe_cache` 一份，授权检查会执行用户包、不宣称无副作用；来源解析默认零执行、来源事实不进诊断内容；默认准备/运行时自动检测、能跑就用，确认模式可选（ADR 0114 §六）；镜像回退见细则
 > `src/tavotto/AGENTS.md`「主题」压缩前原文（2026-10-24，与正文同等有效）：受控依赖修复与包管理、联合依赖准备（ADR 0061）、Import 来源解析（ADR 0119）、PyPI 镜像回退（ADR 0111 / 0112 §二） → `dependency-repair-and-packages.md`
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：内置 runtime 永不是安装目标；pip exit 0 ≠ 修好；用户显式决定过的环境不碰；来源解析默认零执行；镜像回退见细则
@@ -228,6 +228,19 @@ order: 160
   build 请求多带 `selftest_probe: true`（worker 才在**成功与失败**的回复里多回 `selftest_zones` / `selftest_fidelity`，
   见 `worker.selftest_probe_facts`），并把 `reply` 与 stderr 尾部（自检临时根已换成 `<selftest>`）写回这个 dict；
   不传 = 请求与返回逐字节同旧（看护 `tests/test_fixtools_environment_selftest.py`）。
+- **自检没过的候选代（ADR 0221 §四，2026-11-29）**：只在**修复会话发起的**换代（`change_python` → `pyversionfix.apply_python_change(keep_candidate=…)` →
+  `deprepair.prepare(keep_candidate=…)` → `_GenerationJob.keep_candidate`，值 = 租约 owner `fix:<会话 id>`）里，`_run_generation_locked`
+  自检失败（阶段 `error_reply` / `no_reply`，`envcandidate.APPLICABLE_STAGES`；`spawn_failed` / `launcher_unavailable` / `timeout` 没有东西可验，照旧不留）
+  时**在换代租约里**就 `_keep_candidate`：加 `envlease` 保留租约（`_generation_in_use` 认它，所以事务开始与提交后的 `retire_unused` 不删它）、
+  manifest 代记录多 `candidate_after_selftest` / `candidate_at`（`state` 仍 `incomplete`、`incomplete_reason` 仍 `REASON_SELFTEST_FAILED`，
+  `managed_selftest_failed` 照读）、进 `envcandidate` 登记簿（内存）。不切 active、不进池、别的项目选不到（代目录按项目分）；
+  界面 / 其余路径 `keep_candidate` 为空，行为逐字节不变（照旧在下一次 `retire_unused` 时删）。**收尾**：`FixContext.release_leases()`（会话任何一种收尾）
+  → `deprepair.discard_candidates(owner)`：放租约、摘登记簿，再在 `pool.mutating_environment(受管 key)` 里调 `managedenv.retire_unused`
+  （**必须在换代租约里**：租约外的 `retire_unused` 会把别人正在建的一代也删了；拿不到租约就留给那次事务自己的清理）。超过 2 小时
+  （`envcandidate.TTL_S`）`_generation_in_use` 不再认它的保留租约，`verify` / `adopt` 拒绝（`candidate_expired`）。**采用**：
+  `deprepair.adopt_candidate` 在换代租约里复查（还在册、active 没变过，否则 `candidate_stale`）后调 `_commit_generation`——
+  自检过了之后的那段提交（`managedenv.activate` + 记账 + 记住环境 + 作废 worker + 清缓存 + 清旧代）已抽成这一个函数，两处共用、没有第二份——
+  再在诊断记录里写一行 `adopted_over_selftest: true`（bundle schema 19）。看护 `tests/test_fixtools_candidate_environment.py`。
 - **安装期间那个环境上不许有 worker**：`pool.mutating_environment()` 先把该
   解释器上的会话全停、并让 `pool.get()` 拒起新会话（`environment_mutating`）。
   锁的粒度是**一个环境**，不是全局。装完 `pool.invalidate()` 点名作废——

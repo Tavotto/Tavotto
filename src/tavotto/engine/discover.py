@@ -1173,6 +1173,17 @@ def _toplevel_mentions(tree: ast.Module, name: str) -> bool:
     return False
 
 
+#: 「让 AI 整理数据」采用后落在 `<数据文件夹>/tavotto_figures/` 里的准备脚本（`ai_data_prepare._free_names`：`<stem>_prepare.py` / `<stem>_prepare_<n>.py`，
+#: ADR 0215）。它是**模型写的代码**、不是图：只在用户明确运行时才执行，所以静态起草（`iter_scripts`）一律不收、清单里标 infrastructure。
+#: 只认 `tavotto_figures/` 之下——用户自己别处叫 `*_prepare.py` 的画图脚本不受影响。目录名 ↔ `ai_data_task.FIGURES_DIR`
+_PREPARE_DIR = "tavotto_figures"
+_PREPARE_NAME = re.compile(r"[A-Za-z0-9_-]+_prepare(?:_[0-9]+)?\.py")
+
+
+def is_prepare_script(path: Path) -> bool:
+    return path.parent.name == _PREPARE_DIR and _PREPARE_NAME.fullmatch(path.name) is not None
+
+
 def is_infrastructure_name(name: str) -> bool:
     """按文件名判「基础设施脚本」（测试/工具/样式模块）——SKIP 两张表的
     唯一消费口。静态起草直接跳过它们；脚本清单列出但标注 infrastructure。"""
@@ -1277,7 +1288,9 @@ def _iter_py(
                 continue
             if child.suffix not in suffixes:
                 continue
-            if not include_infrastructure and is_infrastructure_name(child.name):
+            if not include_infrastructure and (
+                is_infrastructure_name(child.name) or is_prepare_script(child)
+            ):
                 continue
             if budget is not None:
                 if len(out) >= budget.limits.max_scripts:

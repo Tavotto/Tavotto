@@ -448,6 +448,7 @@
     "seedBaked": "Load baked-in baseline",
     "setOpacity": "Change opacity",
     "setPageSize": "Change canvas size",
+    "setRasterKind": "Change image type",
     "setProp": "Change {{prop}}",
     "setPublicationProfile": "Set publication profile",
     "clearJournal": "Clear journal",
@@ -1147,8 +1148,7 @@
     "outlineFailed_other": "{{count}} texts could not be converted to outlines (font unavailable)",
     "svgCopied": "Copied as SVG — paste into Illustrator, Inkscape or Figma",
     "svgCopyFailed": "Could not copy as SVG",
-    "arrayTooMany": "At most {{max}} copies at once",
-    "quickLayoutNoPreview": "Couldn't make the comparison preview, so it was applied directly"
+    "arrayTooMany": "At most {{max}} copies at once"
   },
   "tabs": {
     "allCanvases": "All canvases",
@@ -1846,6 +1846,7 @@
       "sysManualSkip": "Not now",
       "skip": "Skip",
       "useIt": "Use it",
+      "adoptCandidate": "Your script draws its figure in the new environment. Use it?",
       "other": "Type your own…",
       "sourceBuildTitle": "This package has no ready-made installer, so it has to be built on your computer, which can take a few minutes and may fail.",
       "willInstall": "Will install: {{packages}}",
@@ -1886,6 +1887,7 @@
         "change_python": "Creating a Python environment",
         "switch_execution": "Changing how the script runs",
         "select_environment": "Switching environment",
+        "verify_candidate_environment": "Checking the new environment with your script",
         "convert_script": "Making an editable version",
         "link_data_file": "Connecting the data file",
         "set_run_arguments": "Filling in the run arguments",

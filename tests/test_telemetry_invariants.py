@@ -233,8 +233,10 @@ def test_export_is_captured_after_the_files_are_written():
     sync = inspect.getsource(m.api_export)
     assert sync.index("engine_exportjob.run(") < _at(sync, r"_export_telemetry\(job\)")
 
-    # 后台入口：埋点挂在进度推送里，且只在终局状态上放行
-    started = inspect.getsource(m.api_export_start)
+    # 后台入口：埋点挂在进度推送里，且只在终局状态上放行。`/api/export/start` 的本体是 `_start_export_job`
+    # （投稿核对的导出也走它，ADR 0216 §八.5）：入口必须交给它，闸在它里面
+    assert "_start_export_job(" in inspect.getsource(m.api_export_start)
+    started = inspect.getsource(m._start_export_job)
     at_status = _at(started, r'payload\.get\("status"\) in \(')
     assert at_status < _at(started, r"_export_telemetry\(job\)")
 

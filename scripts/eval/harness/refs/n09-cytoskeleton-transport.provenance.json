@@ -1,0 +1,17 @@
+{
+ "id": "n09-cytoskeleton-transport",
+ "file": "n09-cytoskeleton-transport.png",
+ "sha256": "d8336130f1e3e46671ef80a706e0e61704938f68dc186a3800338fcd979d971b",
+ "style": "native",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（用内置图元组合渲染）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_build_refs.py",
+ "generator_inputs": {
+  "items_sha256": "d55a56c25cf52f91564166864ffd2181529e7de2c3040b090074320892e619ed",
+  "pro_commit": "feb4dec88049",
+  "renderer": "hx_render.py（matplotlib Agg，Noto Sans SC Regular，长边 1000 px）"
+ },
+ "notes": "PNG 只是渲染产物，入库的是它和条目批；几何由高级版组件现场重新生成。字节不保证跨机器逐位一致（字体 / freetype），评测比的是同一次运行里重画的参考。"
+}

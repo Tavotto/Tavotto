@@ -4,7 +4,6 @@ export default interface Resources {
     "changePlan": {
       "card": {
         "appliedAssistant": "已应用 · 改了 {{places}}",
-        "appliedLayout_other": "已应用 · {{count}} 张图重新排了版",
         "appliedScript": "已应用 · 脚本已修改",
         "appliedVector_other": "已应用 · 改了 {{count}} 个对象",
         "applied_other": "已应用 · {{count}} 条意见已处理",
@@ -68,7 +67,6 @@ export default interface Resources {
         "summaryAssistant": "改了 {{places}}",
         "summaryAssistantOther": "改了 {{places}}，剩下的没法直接改",
         "summaryAssistantScript": "改了 {{places}}，剩下的要改脚本，这次没动",
-        "summaryLayout_other": "{{count}} 张图重新排了版",
         "summaryNotes": "按 {{notes}}又改了 {{places}}",
         "summaryOther": "按 {{done}}改了 {{places}}，{{rest}} 条没法直接改",
         "summaryScript": "改了脚本：+{{added}} −{{removed}}，应用前不会动你的脚本",
@@ -107,8 +105,6 @@ export default interface Resources {
         "hold": "按住",
         "holdBefore": "看修改前",
         "holdSee": "看{{label}}",
-        "layoutGroupMeta_other": "{{count}} 张图",
-        "layoutHeading_other": "排版 · {{count}} 张图",
         "lineCount_other": "{{count}} 处",
         "lockLearn": "了解高级版 ›",
         "lockTip": "在改好的图上点元素写批注，再改一版",
@@ -192,7 +188,6 @@ export default interface Resources {
         "thisOne": "这一处",
         "unbold": "已取消{{el}}的加粗"
       },
-      "layoutGroup": "排版",
       "reviewNote": {
         "open": "看意见 ›",
         "title_other": "审阅意见 · {{count}} 条"
@@ -265,6 +260,7 @@ export default interface Resources {
         "unclearAssistant": "指令不够具体，这次没动",
         "unknown_element": "找不到对应的元素，这次没动",
         "vector": {
+          "ambiguous_ref": "标注指向的名字在画布上不止一个对象，这次没动",
           "anchor_unresolvable": "标注要放的位置算不出来，这次没动",
           "bad_field": "这类对象没有这一项，这次没动",
           "bad_item": "这条标注的写法不对，这次没动",
@@ -274,6 +270,7 @@ export default interface Resources {
           "duplicate_name": "同一批标注里有两个同名的，这次没动",
           "duplicate_target": "同一个对象被改了两次，这次没动",
           "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
+          "label_no_room": "有个标签放不下，找不到不压住别的对象的位置，这次没动",
           "needs_confirmation": "这条统计标注不在你说的话里，这次没动",
           "needs_measurement": "这条标注要锚在图里的数据点或元素上，这张图没量到，这次没动",
           "not_vector": "这个不是能直接改的对象，这次没动",
@@ -4229,8 +4226,10 @@ export default interface Resources {
       "ackAll": "都看过了",
       "ackAllTip": "记为看过了",
       "again": "重新核对",
+      "back": "返回",
       "cancel": "取消",
       "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+      "close": "关闭",
       "column": {
         "double": "双栏",
         "one_half": "1.5 栏",
@@ -4254,6 +4253,7 @@ export default interface Resources {
       },
       "field": {
         "figures": "图",
+        "files": "文件",
         "journal": "期刊"
       },
       "fig": {
@@ -4266,6 +4266,16 @@ export default interface Resources {
       "figSep": "、",
       "figure": "图 {{n}}",
       "figuresTitle": "{{count}} 张图",
+      "files": {
+        "canvasName": "画布名",
+        "format": "格式",
+        "naming": "命名",
+        "pdf": "PDF（矢量）",
+        "png": "PNG {{ppi}} ppi",
+        "ppi": "{{ppi}} ppi",
+        "tiff": "TIFF {{ppi}} ppi",
+        "vector": "矢量"
+      },
       "fix": {
         "family": "换成 {{family}}",
         "line": "加粗到 {{value}} pt",
@@ -4287,6 +4297,28 @@ export default interface Resources {
         "raster_dpi_min": "照片分辨率",
         "width_final": "图宽"
       },
+      "report": {
+        "acked": "作者看过了",
+        "colFile": "文件",
+        "colSize": "尺寸",
+        "colVerify": "核验",
+        "desc": "保存时和图一起放进文件夹。",
+        "exportFailed": "导出出错",
+        "fileName": "投稿核对报告",
+        "folio": "{page} / {pages}",
+        "footer": "这份报告只说明 {{product}} 量了什么、改了什么；以期刊最新的作者指南为准。",
+        "kicker": "投稿核对报告",
+        "measureOnSave": "保存时量",
+        "meta": "{{date}} · {{count}} 张图",
+        "needsConfirm": "需要你确认",
+        "notExported": "没导出：{{reason}}",
+        "notVerified": "没核到",
+        "open": "看核对报告",
+        "partlyVerified": "{{head}}；其余没核到",
+        "sizeVerified": "尺寸已核验",
+        "verified": "已核验",
+        "verifyFailed": "没通过：{{items}}"
+      },
       "reqTitle": "对照 {{journal}} 作者指南里关于图的要求",
       "result": {
         "acked": "看过了",
@@ -4300,6 +4332,43 @@ export default interface Resources {
         "pass": "符合"
       },
       "running": "核对中",
+      "save": {
+        "button": "保存到文件夹…",
+        "checklistTitle": "保存投稿文件",
+        "conflictTitle": "文件夹里已经有同名文件",
+        "conflict_other": "{{names}} 已经在这个文件夹里了，替换还是换个文件夹？",
+        "desc": "图和核对报告写进你选的文件夹。",
+        "doneDesc": "核对报告单独一份，和图放在一起。",
+        "doneDescPartial": "没导出的图在核对报告里写明了原因。",
+        "doneTitle": "投稿文件都在这个文件夹里了",
+        "failure": {
+          "failed": "这次没保存成，再试一次。",
+          "folder_unwritable": "这个文件夹写不进去，换一个。",
+          "invalid_folder": "这个文件夹用不了，换一个。",
+          "not_licensed": "投稿核对是{{pro}}功能。"
+        },
+        "namesMore": "{{names}} 等另外 {{rest}} 个文件",
+        "of": "{{n}} / {{total}}",
+        "otherFolder": "换个文件夹…",
+        "pendingTip": "先给图 {{n}} 选栏宽",
+        "pickTitle": "把投稿文件放到哪个文件夹",
+        "replace": "替换",
+        "reportFailed": "核对报告没写成",
+        "reveal": {
+          "explorer": "在文件资源管理器中显示",
+          "files": "在文件管理器中显示",
+          "finder": "在访达中显示"
+        },
+        "running": "保存中",
+        "someFailed_other": "{{count}} 张图没导出",
+        "step": {
+          "export": "导出 {{count}} 个文件",
+          "measure": "量一遍导出的文件",
+          "report": "写核对报告"
+        },
+        "tip": "选一个文件夹，图和核对报告都放进去",
+        "title": "保存中"
+      },
       "skipped": {
         "duplicate": "同一张图摆在了别的画布上，这次先不带",
         "empty": "画布上没有图",
@@ -5019,6 +5088,7 @@ export default interface Resources {
       "tables_columns_differ": "列名不一致，无法合并作图。",
       "tables_labels_collide": "这几个文件的名字分不开，没法合并作图。",
       "tables_limit_exceeded": "一次最多合并 {{max}} 个文件。",
+      "tables_percent_scale_mismatch": "同名列同时含百分数和普通数，无法安全合画。请先统一单位或分别作图。",
       "taf_disabled": "这个实验功能还没有开启。",
       "tex_command_missing": "这张图用了 LaTeX 排版（text.usetex），但当前渲染环境的 PATH 上找不到 {{command}}。这是系统里的 TeX 工具，不是 Python 包；装好 TeX 发行版后，如果刚装完，请重启 Tavotto 让它拿到新的 PATH，再重试。",
       "tex_compile_failed": "LaTeX 编译这张图里的文字时出错：{{line}}。这是 TeX 自己报的错，请检查文字或导言区（text.latex.preamble）。",
@@ -6627,6 +6697,19 @@ export default interface Resources {
       "overrideCount_other": "{{count}} 项图内修改",
       "ptHint": "原图 {{base}} pt × 缩放 {{scale}}%",
       "ptHintBad": "原图 {{base}} pt × 缩放 {{scale}}%，有效字号低于 6 pt，不满足出版可读性",
+      "rasterKind": "图的种类",
+      "rasterKindAuto": "自动",
+      "rasterKindLooks": {
+        "combination": "看起来是组合图",
+        "line_art": "看起来是线条图",
+        "photo": "看起来是照片"
+      },
+      "rasterKindName": {
+        "combination": "组合图",
+        "line_art": "线条图",
+        "photo": "照片"
+      },
+      "rasterKindTip": "自动判断的，不对可以在这里改",
       "replace": "替换素材",
       "replaceAction": "选择…",
       "replaceDescription": "图内修改无法带到新素材，清空前会先征求你的同意。",
@@ -8108,6 +8191,7 @@ export default interface Resources {
       "setPageSize": "修改画布尺寸",
       "setProp": "修改{{prop}}",
       "setPublicationProfile": "设置出版规范",
+      "setRasterKind": "修改图的种类",
       "shapeBuilder": "形状生成器",
       "showObject": "显示对象",
       "showObjects": "显示 {{count}} 个对象",
@@ -8333,8 +8417,10 @@ export default interface Resources {
           "switch_execution": "正在调整运行方式",
           "thePackages": "需要的包",
           "try_import": "正在尝试导入",
-          "try_run": "正在试运行脚本"
+          "try_run": "正在试运行脚本",
+          "verify_candidate_environment": "正在用你的脚本验证新环境"
         },
+        "adoptCandidate": "你的脚本在新环境里能画出图了。要改用这个环境吗？",
         "busy": "已经有一个修复在进行",
         "cancel": "取消",
         "commandAria": "将要运行的命令",
@@ -9370,7 +9456,6 @@ export default interface Resources {
       "quickLayoutDone": "已排好",
       "quickLayoutFailed": "这次没排好，再试一次",
       "quickLayoutFigureObstacle": "有元素放不下，这次没排",
-      "quickLayoutNoPreview": "没能生成对比预览，已直接排好",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
       "quickLayoutNoteInFigure": "这次排的是图内子图",
       "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",

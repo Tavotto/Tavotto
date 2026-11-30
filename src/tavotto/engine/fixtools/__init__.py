@@ -21,6 +21,7 @@ from .base import (
     FixContext,
     FixTool,
 )
+from .candidate import CANDIDATE_TOOLS
 from .change import CHANGE_TOOLS
 from .command import COMMAND_TOOLS
 from .importpath import IMPORT_PATH_TOOLS
@@ -40,6 +41,7 @@ REGISTRY: dict[str, FixTool] = {
         *REFERENCE_TOOLS,
         *TRIAL_TOOLS,
         *CHANGE_TOOLS,
+        *CANDIDATE_TOOLS,
         *LINK_TOOLS,
         *IMPORT_PATH_TOOLS,
         *COMMAND_TOOLS,
@@ -59,6 +61,7 @@ STAGE_OF_TOOL: dict[str, str] = {
         t.name: "fix"
         for t in (
             *CHANGE_TOOLS,
+            *CANDIDATE_TOOLS,
             *LINK_TOOLS,
             *IMPORT_PATH_TOOLS,
             *COMMAND_TOOLS,
@@ -121,6 +124,12 @@ REFUSED_BEFORE_ACTING = frozenset(
         "snapshot_failed",
         "no_script",
         "run_arguments_sensitive",
+        # verify_candidate_environment 动手之前的拒绝（不是候选 / 过期 / 过时 / 不适用 / 绕过它的别的工具）：什么都没试
+        "not_a_candidate",
+        "candidate_expired",
+        "candidate_not_applicable",
+        "candidate_stale",
+        "candidate_environment",
         # set_run_environment 写之前的校验（ADR 0221 修订 §九-2）：被拒就什么都没写
         "run_env_bad_key",
         "run_env_denied_key",

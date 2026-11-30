@@ -1393,9 +1393,32 @@ def _free_names(figures_dir: Path, stem: str) -> tuple[str, str, str] | None:
     return None
 
 
-def adopt(sid: str, project: str | Path) -> dict:
-    """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`。只新建、永不覆盖；
-    任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里。"""
+@dataclass
+class AdoptPlan:
+    """采用的「准备」一半（纯读，不写任何东西）：候选没变、数据没变、名字选好、要新建的两件的字节算好。"""
+
+    cdir: Path
+    meta: dict
+    root: Path
+    figures_dir: Path
+    script_name: str
+    table_name: str
+    script_bytes: bytes
+    table_bytes: bytes  # 已带来源 `#` 行（≥ 2 列时）
+    src_path: Path
+
+    @property
+    def script_path(self) -> Path:
+        return self.figures_dir / self.script_name
+
+    @property
+    def table_path(self) -> Path:
+        return self.figures_dir / self.table_name
+
+
+def plan_adopt(sid: str, project: str | Path) -> AdoptPlan:
+    """采用的「准备」一半：核候选字节（`prepare_candidate_changed`）、核原始数据没变（`data_changed`）、选空闲的名字、算出要写的字节。
+    只读；与出图提交合并时由 `ai_data_prepare_figure` 调用，名字每次提交尝试时重新选（赛跑失败后再试不会撞同一个名字）。"""
     cdir, meta = _load_meta(sid)
     root = Path(project)
     if os.path.realpath(root) != meta.get("project"):
@@ -1431,6 +1454,25 @@ def adopt(sid: str, project: str | Path) -> dict:
     if len(meta["columns"]) >= 2:  # 单列表的 `#` 行会被读表当数据（列数相同），所以只在 ≥2 列时写
         head = "\n".join(provenance_lines(meta, script_name, table_name, src_path.name)) + "\n"
         table_bytes = head.encode("utf-8") + table_bytes
+    return AdoptPlan(
+        cdir, meta, root, figures_dir, script_name, table_name, script_bytes, table_bytes, src_path
+    )
+
+
+def adopt(sid: str, project: str | Path, *, info: dict | None = None) -> dict:
+    """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`。只新建、永不覆盖；
+    任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里（与出图合并的采用见 `ai_data_prepare_figure`）。
+    `info`（可选）：给了就往里填 `{table_sha256, table_size, facts}`（落盘的那张表的字节身份与来源证明事实），供会话记下「已采用的表」。"""
+    plan = plan_adopt(sid, project)
+    if info is not None:
+        info.update(
+            table_sha256=_sha256_bytes(plan.table_bytes),
+            table_size=len(plan.table_bytes),
+            meta=plan.meta,
+        )
+    cdir, root, figures_dir = plan.cdir, plan.root, plan.figures_dir
+    script_name, table_name = plan.script_name, plan.table_name
+    script_bytes, table_bytes = plan.script_bytes, plan.table_bytes
     script_path, table_path = figures_dir / script_name, figures_dir / table_name
     created: list[tuple[Path, bytes]] = []
     with inputremap.project_mutex(root):

@@ -30,6 +30,7 @@ import { useLicenseStore } from './licenseStore'
 import { useProfileStore } from './profileStore'
 import { fullBoxOf, landPanelResult, resizable, runQuickLayoutToWidth } from './quickLayoutActions'
 import { useSelectionStore } from './selectionStore'
+import { useUiStore } from './uiStore'
 import { requestRender } from './renderScheduler'
 
 export type SubmitPhase = 'setup' | 'running' | 'result'
@@ -59,6 +60,8 @@ export type SubmitFailure = 'stale' | 'failed' | 'not_licensed' | 'unavailable' 
 
 interface SubmitState {
   open: boolean
+  /** 从哪里打开的：从导出对话框进来的，关掉（「关闭」/ ✕ / Esc / 「取消」）回到导出对话框 */
+  from: 'export' | null
   phase: SubmitPhase
   journal: SubmitJournal | null
   /** 请求在路上（第一次核对或某一条的按钮） */
@@ -73,7 +76,7 @@ interface SubmitState {
   seq: number
 }
 
-const INITIAL: Omit<SubmitState, 'open' | 'seq'> = {
+const INITIAL: Omit<SubmitState, 'open' | 'from' | 'seq'> = {
   phase: 'setup',
   journal: null,
   busy: false,
@@ -84,25 +87,32 @@ const INITIAL: Omit<SubmitState, 'open' | 'seq'> = {
   failure: null,
 }
 
-export const useSubmitStore = create<SubmitState>(() => ({ ...INITIAL, open: false, seq: 0 }))
+export const useSubmitStore = create<SubmitState>(() => ({ ...INITIAL, open: false, from: null, seq: 0 }))
 
 const hist = (): UiMessage => msg('history.submissionCheck', undefined, 'workspace')
 const same = (v: unknown): string => JSON.stringify(v ?? null)
 
 /** 打开对话框：期刊默认取当前画布绑定的那本（没绑定 = 只突出「选一本期刊」） */
-export function openSubmitDialog(): void {
+export function openSubmitDialog(from: 'export' | null = null): void {
   const doc = useDocumentStore.getState().doc
   const ref = doc.profile?.journalRef
   useSubmitStore.setState({
     open: true,
+    from,
     ...INITIAL,
     journal: ref && doc.profile ? { id: ref.id, label: ref.label, binding: structuredClone(doc.profile) } : null,
   })
 }
 
-export function closeSubmitDialog(): void {
-  if (useSubmitStore.getState().busy) return
-  useSubmitStore.setState({ open: false, ...INITIAL })
+/**
+ * 关掉对话框。从导出对话框进来的，默认回到导出对话框（上一级）；只有存好之后点「完成」（`toParent: false`）才整个收起。
+ */
+export function closeSubmitDialog(opts: { toParent?: boolean } = {}): void {
+  const s = useSubmitStore.getState()
+  if (s.busy) return
+  const back = s.from === 'export' && opts.toParent !== false
+  useSubmitStore.setState({ open: false, from: null, ...INITIAL })
+  if (back) useUiStore.getState().setExportOpen(true)
 }
 
 /** 「停止」：还在路上的那一次回来后丢弃（worker 照样重放），回到起步页；已写进项目的改动留着，可撤销 */
@@ -245,10 +255,9 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
     }
     const store = useDocumentStore.getState()
     for (const c of res.canvases) {
-      // 不在当前打开的画布这会儿不重画：landPanelResult 写的是「等新图回来再按 native 换算」的过渡框
-      // （w = 整图框 × 旧 native / 新尺寸），导出会照它摆、把新图放大到越出页面。这里直接把 native 记成
-      // 新尺寸，框就是最终的整图框；切过去重画时 native 若有出入，照常按比例同步。
-      const settle = c.key !== store.activeCanvasId
+      // landPanelResult 写的是「等新图回来再按 native 换算」的过渡框（w = 整图框 × 旧 native / 新尺寸）：
+      // 不在当前打开的画布这会儿不重画，打开着的也要等重画回来；这期间保存，导出会照过渡框摆、新图越出页面。
+      // 所以每块画布都直接把 native 记成新尺寸，框就是最终的整图框；重画回来 native 若有出入，照常按比例同步。
       store.commitCanvas(c.key, hist(), (d) => {
         for (const f of c.figures) {
           const obj = d.objects.find((o) => o.id === f.key)
@@ -256,7 +265,7 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
           // 这张图没被改（覆盖与整图框都和出发时一样）就不碰：换一个等值的新数组也算一次改动，会多出一条空历史
           const box = fullBoxOf(obj)
           if (same(obj.overrides) === same(f.patches) && box.every((v, i) => Math.abs(v - f.box[i]) < 1e-6)) continue
-          if (settle) {
+          {
             const size = effectiveOverride(f.patches as PanelObject['overrides'], 'figure', 'size_mm')?.value
             if (Array.isArray(size) && typeof size[0] === 'number' && typeof size[1] === 'number' && size[0] > 0 && size[1] > 0) {
               obj.nativeW = size[0]
