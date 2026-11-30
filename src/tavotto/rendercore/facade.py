@@ -294,6 +294,13 @@ def probe_asset(path: Path, kind: str, *, include_pages: bool = False) -> dict:
     return dict(_PROBES.get_or_compute(path, measure, key=(kind, include_pages)))
 
 
+def raster_kind_stats(path) -> dict | None:
+    """位图图类的四个统计量（像素读取在 `rasterstats`，Pillow 只在那里）；读不了回 None。"""
+    from . import rasterstats
+
+    return rasterstats.raster_kind_stats(path)
+
+
 def _strip_subset(base: str) -> str:
     if "+" in base and len(base.split("+", 1)[0]) == 6:
         return base.split("+", 1)[1]
