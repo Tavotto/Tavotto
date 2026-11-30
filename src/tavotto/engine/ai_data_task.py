@@ -817,11 +817,14 @@ class DataFigureV2Adapter:
             else _check("project.target", st, "integrity", FAILED, "target_exists")
         )
         try:
-            if (
-                prep.recheck is not None
-            ):  # 让 AI 整理数据、表已在项目里：不跟随链接 + 身份 + sha256 的核验
-                prep.recheck()
-                same = True
+            if prep.recheck is not None:
+                # 让 AI 整理数据、表已在项目里：不跟随链接 + 身份 + sha256 的核验。它抛的 `PrepareError` 与 `OSError` 一样是「数据变了」
+                # （这里不 import 那个模块，所以只对这一个调用放宽成 `Exception`；普通表 / 合画的分支仍只认 `OSError`）
+                try:
+                    prep.recheck()
+                    same = True
+                except Exception:  # noqa: BLE001
+                    same = False
             elif prep.source_refs:  # 合画：每一份都还是出备选时那一份
                 same = all(
                     _sha256(p.read_bytes()) == r["sha256"]
@@ -829,7 +832,7 @@ class DataFigureV2Adapter:
                 )
             else:
                 same = _sha256(pl.data_path.read_bytes()) == prep.selection.data_sha256
-        except Exception:  # noqa: BLE001 —— `recheck` 抛的 `PrepareError` 与 `OSError` 一样是「数据变了」
+        except OSError:
             same = False
         out.append(
             _check("project.data", st, "integrity", VERIFIED)
