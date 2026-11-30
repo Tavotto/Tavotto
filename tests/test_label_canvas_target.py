@@ -162,7 +162,7 @@ def test_a_rotated_canvas_target_is_measured_by_its_rotated_extent():
     objs = _first()
     tgt = _obj(objs, "形状 · tgt")
     tgt["w"], tgt["h"], tgt["rotationDeg"] = 20.0, 4.0, 90.0  # 横条转 90° 变成竖条
-    cx, cy = tgt["x"] + 10, tgt["y"] + 2
+    cx = tgt["x"] + 10
     res = _plan(objs, [_text("t", "转", A("形状 · tgt", "e"))])
     assert res["ok"], res.get("errors") or res.get("failed")
     t = _box(_label(res, "转"))
