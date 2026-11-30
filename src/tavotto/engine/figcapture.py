@@ -5553,6 +5553,48 @@ class BlockedFileOps:
             "unobserved": list(INPUT_OBSERVER_UNOBSERVED),
         }
 
+    #: `zones()` 的位置类别闭集（只回类别，不回路径）：输出目录 / 会话沙盒 / 项目（图库根）/ 临时目录 / 其他。
+    ZONES = ("out", "sandbox", "project", "temp", "other")
+
+    def zones(self, roots) -> list[dict]:
+        """被拦下的操作落在**哪一类位置**：`[{op, kind, zone, count}]`，`zone` 取 `ZONES`。
+
+        `roots` 是 `[(zone, 目录)]`，**先到先得**（所以要把更具体的放前面：out / sandbox / project 都可能在 temp 下）；
+        路径与根用同一个 `_norm`（realpath + normcase）归一，macOS 的 `/private`、Windows 短名才不会全落进 `other`。
+        一条事件按它**第一条路径**（改名 / 移动 = 源）归类；溢出账逐路径归类，被粗化 / 丢失的并进 `other`。
+        只给修复会话的自检探针（ADR 0221 §五）用；路径只在进程内比对，出去的只有类别与次数。永不抛。"""
+        try:
+            normed = [(z, n) for z, d in roots if z in self.ZONES and (n := self._norm(str(d)))]
+
+            def zone_of(path: str) -> str:
+                for zone, root in normed:
+                    if self._covers(root, path):
+                        return zone
+                return "other"
+
+            counts: dict[tuple[str, str, str], int] = {}
+
+            def bump(op: str, kind: str, zone: str, n: int = 1) -> None:
+                key = (op, kind, zone)
+                counts[key] = min(counts.get(key, 0) + n, self.MAX_COUNT)
+
+            for ev in self._events:
+                paths = ev["paths"]
+                bump(ev["op"], ev["kind"], zone_of(paths[0]) if paths else "other")
+            for ev in self._spill.values():
+                if ev["lost"] or not ev["paths"]:
+                    bump(ev["op"], ev["kind"], "other")
+                    continue
+                for path in ev["paths"]:
+                    bump(ev["op"], ev["kind"], "other" if ev["coarse"] else zone_of(path))
+            return [
+                {"op": op, "kind": kind, "zone": zone, "count": n}
+                for (op, kind, zone), n in sorted(counts.items())
+                if op in self.OPS
+            ]
+        except Exception:  # noqa: BLE001 —— 归类失败就少一份诊断，不影响运行
+            return []
+
     def stop(self) -> None:
         """脚本跑完：之后一切观察都不算（引擎自己的读写不是脚本的）。"""
         self._active = False

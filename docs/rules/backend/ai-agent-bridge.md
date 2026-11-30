@@ -722,8 +722,9 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   （`tests/test_fixtools.py::test_tier_is_never_sent_to_the_model` 钉三种 wire 的请求体）。`FixContext.allowed_tiers` 之外的工具 `run_tool` 拒绝（`tier_not_allowed`）；裸构造默认只放行 `observe`，修复会话创建方用 `FixContext.for_fix_session(...)`（放行 `observe` + `run`）。
   D1 有两档：`observe` 看（`read_run_report` / `read_file` / `list_dir` / `find_files` / `grep_files` / `list_environments` / `read_logs` / `lookup_package` / `read_environment_checks`）；
   `outward` 档里只读的 `check_package_availability`（ADR 0221 §三，见下条）；
-  `run` 试（`try_import` / `try_run` / `inspect_environment` / `run_snippet`）——**运行用户代码，不承诺「什么都不改」**，保护范围与盲区见下条。
+  `run` 试（`try_import` / `try_run` / `inspect_environment` / `run_snippet` / `run_environment_selftest`）——**运行用户代码，不承诺「什么都不改」**，保护范围与盲区见下条。
 - **`read_environment_checks`（ADR 0221 第 1 期，observe 档）**：回答「Tavotto 自己对这个环境查过什么、哪一道没过」。数据源是 `envdiag.recent_checks(项目)`——与诊断包 `managed_environment_jobs` **同一份记录，不另建**；最近 ≤5 代，每代 `requested` / `outcome` / `error_code` / `selftest`（`envdiag._selftest` 投影出的闭集形状**原样透传**，`observe.closed_value` 只拦「值不像闭集」的，不按键名白名单，所以 #2370 加的 `operations` / `fidelity` 无需改这里）+ `detail_tail`（自检原文尾部 ≤4 KiB，`readscope.scrub`）。原文来源：`deprepair.worker_self_test` 失败时多回 `tail`，`_observe_generation` 路径上 `_sanitize` 后存进 `job.diagnostic["selftest_detail"]`；`envdiag._project(keep_detail=True)` 才保留（进程缓存与本机缓存文件），`recent()` 与诊断包导出走默认**键根本不出现**——诊断包里不许有原文（看护 `tests/test_fixtools_environment_checks.py`）。`install_packages` / `change_python` 失败码为 `dependency_worker_selftest_failed` 时结果带同一份 `selftest` 形状（不含原文）+「Use read_environment_checks to see the full self-test record.」。
+- **`run_environment_selftest(env)`（ADR 0221 第 5 期，run 档，归 diagnose 步）**：在用户机器上把产品的环境自检**现场复现**一次，回答「这道检查此刻为什么没过」。跑的就是 `deprepair.worker_self_test`（同 argv / env / safe 守卫，**不**走 `trial.run_python`——那条换 argv / env / 沙盒，复现的就不是产品那一道了；环境 id 经 `ctx.python_of`，未知回 `env_unknown`，档位 / 审计 / 超时照 ADR 0149 §三）。**观察模式**：守卫照常拦，探针只多回东西——`worker_self_test(probe=...)` 让 build 请求带 `selftest_probe: true`，worker 在成功与失败的回复里多带 `selftest_zones`（`BlockedFileOps.zones`：每个被拦操作按 `out / sandbox / project / temp / other` 归类，先到先得，路径与根同一个 `_norm`；路径只在进程内比对）与 `selftest_fidelity`（账本 `summary()`）；不带开关的真实运行一字不变。返回 JSON：`outcome` / `figures` 或 `failure`（`envdiag._selftest` 的阶段、退出码、worker 错误码、异常结构、引擎帧）/ `ledger`（`operations`、`fidelity`，形状同 #2370 的 `selftest.operations` / `.fidelity`，另有 `zones`）/ `stderr_tail`（≤4 KiB，自检临时根在 `deprepair` 里换成 `<selftest>`，再 `readscope.scrub`）/ `path_facts`（`envprobe.path_facts`：`short_name_8dot3`——Windows 且含 `~` 且 `GetLongPathNameW` 展开后不同；`non_ascii`；`synced_or_redirected` ∈ `none / onedrive / cloud_drive / network`，规则写在 `envprobe` 模块头；`length_ge_200`——只回布尔 / 枚举，不回路径原文）。账本行一律按 `figcapture.BlockedFileOps` 的闭集（`OPS` / `KIND_*` / `LEVELS` / `SIGNAL_VIAS` / `ZONES`）逐行重投影，开放字符串整行丢。只读：不装包、不切代、不写项目、不进 `envdiag` 记录与诊断包（不升 bundle schema）。测试执行器注入点 `FixContext.selftest_runner`。看护 `tests/test_fixtools_environment_selftest.py`。
 - **查包事实 `check_package_availability`（ADR 0221 §三，`outward`，`fixtools/packagecheck.py` + `engine/packagecheck.py` / `packageindex.py`）**：
   「在这个环境里装 X 会得到哪一版、为什么不是最新版」。**会装哪一版 = 安装器自己的回答**：`deprepair.pip_install_argv(..., dry_run_report=True)`
   （同一份参数构造，只多 `--dry-run --report <临时文件>`：报告写到 `data_dir()/cache/` 下的临时文件、用完即删，不带 `--quiet`，进度行照常给 `_PipWatch`）经 `_run_pip_install(budget_s=)`（同一套用户自配源判据与镜像回退，总预算 180 s）在**目标环境**里跑，
@@ -788,7 +789,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 
 ### D2a：「改」组（`change.py` / `snapshots.py` / `executors.py`，ADR 0149 §七）
 
-工具：`install_packages`（`listed`）、`switch_execution` / `switch_workdir` / `fix_entry`（登记的入口已不在脚本里：同 `entryfresh.reconcile`，只改注册表一个字段，不弹卡不打快照、幂等，TVD-CHR5）/ `change_python` / `convert_script` / `rollback`（`tavotto`）、`select_environment`（`user_env`）。`run_command` 见下面专节。
+工具：`install_packages`（`listed`）、`switch_execution` / `switch_workdir` / `set_run_environment`（见下专节）/ `fix_entry`（登记的入口已不在脚本里：同 `entryfresh.reconcile`，只改注册表一个字段，不弹卡不打快照、幂等，TVD-CHR5）/ `change_python` / `convert_script` / `rollback`（`tavotto`）、`select_environment`（`user_env`）。`run_command` 见下面专节。
 看护 `tests/test_fixtools_change.py`。`FIX_SESSION_TIERS` 放行 observe / run / tavotto / listed / user_env / outward，**放行 ≠ 不问**：要不要问用户由各工具自己经 `FixContext.ask` 把关
 （`change.approve`：没有 `ask`、回答不是 `yes`、`ask` 抛了、超时，一律 `needs_approval` 且审计记 `blocked`；通过则审计记 `approved_by=user`）。
 
@@ -882,6 +883,13 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   修复会话持有的是 `{"sess": …}` 盒子，`try_run`、`read_run_report` 都跟着盒子走。快照记下当时的参数，`rollback` 换回去。
 - 修好（`fixed`）且本会话改过参数：状态带 `run_argv`，前端（`aiFixStore`）把它写进这个脚本的「运行参数」草稿再按它重跑验证——用户看得见、改得了。
 - 看护：`tests/test_fixtools_run_args.py`（工具 / 回滚 / 真准备会话登记表里 build 拿到参数且报告换到新会话 / 只有 fixed 且改过才带 `run_argv`）、`web/src/store/aiFixStore.test.ts`。
+### `set_run_environment`：AI 设项目的运行环境变量（`fixtools/change.py`、`engine/runenv.py`，ADR 0221 修订 §九-2，2026-11-30）
+
+- `tavotto` 档、`waits_for_user`：每次经 `change.approve` 弹卡，`details` 逐条列出要设的变量 / PATH 前置目录 / DLL 目录（**不脱敏**：用户批的就是这些原文），`PYTHONPATH` 另有一句提示（卡片字段 `note_pythonpath`）；批准后才打快照、才写、才通知 `ctx.on_run_environment_changed`（应用侧接 `cwd_changed` = 收掉这个项目的会话）。给出的字段整个替换该字段，没给的不动，`clear: true` 全清。
+- 存项目设置 `run_environment`（`config.project_settings`，不是 `runconfig`：那是按脚本 + argv 的不可变登记；也不是 `environment`：那是项目用哪个解释器）。`snapshots.settings_keys()` 含它，`rollback` 精确恢复（含「原来没有」），前后不同同样通知。
+- 拒绝只有一个出处 `runenv.check_key`（大小写折叠）：`PYTHONHOME` / `PYTHONSTARTUP` / `PYTHONINSPECT` / `PYTHONIOENCODING` / `PYTHONWARNINGS` / `LD_PRELOAD` / `LD_AUDIT` / `DYLD_*` / `TAVOTTO_*` / `PATH`（走 `path_prepend`）、凭据形状键名（`readscope.is_credential_name`，与 `scrub` 同一张表）；上限 16 个变量 / 值 512 字符 / 各 8 个目录；目录写入时必须是已存在的绝对目录。拒绝码都在 `REFUSED_BEFORE_ACTING`，不算「尝试过修复」。
+- 审计行只记 `<dict>` / `<list>`，值不落盘。看护：`tests/test_run_environment.py`。
+
 ### 两道护栏：用户侧失败不当缺陷报、预算过半要动手（ADR 0149 修订，2026-11-19，兼容性评测的发现）
 
 - `prepare_diagnostics` 带产品缺陷草稿（`issue`）时：本会话**一个改动都没试过**（`FixContext.changes_attempted == 0`，由 `run_tool` 计数：

@@ -28,6 +28,21 @@ SHAPE = {
 EXPECTED = envdiag._selftest(SHAPE)
 
 
+def test_expected_shape_pins_the_ledger_keys():
+    """EXPECTED 是拿实现算的；这里写死关键键，免得投影本身写错时测试跟着一起错（#2376 合并队列评审建议）。"""
+    assert set(EXPECTED) >= {
+        "stage",
+        "exit_code",
+        "worker_code",
+        "structure",
+        "engine_frame",
+        "operations",
+        "fidelity",
+    }
+    assert EXPECTED["stage"] == "error_reply"
+    assert EXPECTED["worker_code"] == "safe_file_operation_blocked"
+
+
 def _job(**kw) -> dict:
     now = time.time()
     row = {

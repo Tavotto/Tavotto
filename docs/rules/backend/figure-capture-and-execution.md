@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「渲染引擎核心机制」（2026-09-17 指导文档治理时按主题拆出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_compat_capture_parity.py`、`test_missing_input.py`、`test_run_argv.py`、`test_run_argv_e2e.py`、`test_script_args.py`、`test_execspec.py`、`test_workdir_mode.py`、`test_databinding.py`；其余看护用例见细则
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_compat_capture_parity.py`、`test_missing_input.py`、`test_run_argv.py`、`test_run_argv_e2e.py`、`test_script_args.py`、`test_execspec.py`、`test_workdir_mode.py`、`test_databinding.py`、`test_run_environment.py`；其余看护用例见细则
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-23，与正文同等有效）：捕获与显式 cax 宿主三条入口同源；selected 队列替换不退役共享 worker；`safe_spec()` / `worker_argv()` 唯一出处；argv 非空只经 `safe_spec(argv,run_config)`、缺引用显式拒绝（T03）；argparse 表单 schema 只读源码、是建议不是门槛（T07）；首开问不问由 `workdir.resolve_mode` 定；数据改指见 ADR 0106
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：捕获三条入口同源；`safe_spec()` / `worker_argv()` 唯一出处、argv 只经 `safe_spec`；表单 schema 是建议不是门槛；数据改指见 ADR 0106
 
@@ -623,6 +623,12 @@ MCP 来源的 safe 运行在 worker 里多装一道**运行期**写入检查（`
 - 窗口 = 脚本 build；窗口外（导出、override、预览）是引擎自己的写，不拦。脚本留下的线程 / `atexit` 在窗口外，是盲区。
 - 影子脚本（ADR 0143 修订）：转换校验的候选字节留在候选目录，`shadowscript` → `ExecutionSpec.script_source` → `worker_argv` 的 `--script-source`（缺省 argv 逐字节不变）；`__file__` / `sys.argv[0]` 是项目里将来的位置，项目里不写任何文件。读脚本字节的新代码路径要同时认 `script_source`；用例 `tests/test_convert_shadow_validation.py`。
 - 盲区清单与白名单见 `docs/rules/backend/execution-entries.md`「写入根绊线」与 ADR 0141；用例 `tests/test_mcp_write_tripwire.py` 同时钉「挡得住的」和「挡不住的」。
+
+## 按项目的运行环境变量（`engine/runenv.py`，ADR 0221 修订 §九-2，2026-11-30）
+
+- 项目设置 `run_environment` = `{set, path_prepend, dll_dirs}`；子进程 env **只在 `runenv.apply` 一处叠**：safe worker 的 Python 池 spawn（`pool.launch_env`，Conda 激活与 ROOT 叠加层之后）与桌面拥有的 native 会话（`desktopproc.start`，Conda 激活之后、token 层之前）同用它。**不进 `ExecutionSpec.env`**（spec 进回执）；terminal 档（`tavotto run`）是用户自己的 shell，不叠；workerd 没有它的位置，有运行环境时 `WorkerdWorker` 抛 `WorkerdUnavailable` 退回 Python 池；固定图表任务 worker 不叠。
+- `dll_dirs`（Windows）经私有变量 `TAVOTTO_RUN_DLL_DIRS` 交给 `bridgeboot.install_run_dll_directories`（worker 启动段与 `bridge_runner` 各调一次，同一个装配点）做 `os.add_dll_directory`；变量名两侧镜像，`tests/test_run_environment.py` 对拍。
+- 池键 / 缓存目录多一段 `runenv.key(figures_dir)`（空配置没有，键逐字节不变；原文不进键）。校验写入严格、读取宽松（手改的 config.json 里不合格条目丢掉）。已知边界：体检 / `try_import` 探针不带这份环境；Windows 内置 runtime 的 `._pth` 隔离可能让 `PYTHONPATH` 不生效。
 
 ## 速查表原要点（#815 精简时迁入，原文照搬）
 

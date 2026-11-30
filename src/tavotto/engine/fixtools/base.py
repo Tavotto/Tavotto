@@ -84,6 +84,9 @@ class FixContext:
     uninstaller: Callable[[str, list[str]], dict] | None = None
     #: `pip freeze` 文本 `(python) -> str | None`：成功回文本（全新空环境成功是 `""`），问不出来（退出码非 0 / 起不来）回 `None`
     freezer: Callable[[str], str | None] | None = None
+    #: 环境自检的现场复现执行器 `(python, *, probe: dict) -> dict`（`run_environment_selftest`）：返回 `worker_self_test` 的形状，
+    #: 并把账本 / stderr 写进 `probe`。None = 产品同一条 `deprepair.worker_self_test`；测试注入假的，绝不起真 worker
+    selftest_runner: Callable[..., dict] | None = None
     #: 另建合适版本的 Tavotto 私有环境 `({"version", "project"}) -> {"ok", "code", "message", "python"?}`；None = 缺省走 `pyversionfix`（`executors._default_python_changer`）；请求另带 `script`（项目相对，可缺）
     python_changer: Callable[[dict], dict] | None = None
     #: `convert_script` 的交接记录 `{"kind": "convert", "script": 项目相对 posix 路径, "library": 位图库}`：工具只记这一笔、不写任何文件，
@@ -95,6 +98,8 @@ class FixContext:
     #: 「跳过这个文件夹」的名单被 AI 修复改了 / 回滚了 `() -> None`（ADR 0154）：应用侧据此收掉这个项目的会话
     #: （`--ignore-paths` 是 spawn 时交给 worker 的）。None = 没有应用（测试 / 无界面），名单照写
     on_ignored_paths_changed: Callable[[], None] | None = None
+    #: 项目的运行环境变量变了（`set_run_environment` / 回滚）：env 是 spawn 时交给 worker 的，旧会话要收掉（ADR 0221 修订 §九-2）。
+    on_run_environment_changed: Callable[[], None] | None = None
     #: 登记的入口被 `fix_entry` 纠正后 `(脚本项目相对路径) -> None`：应用侧据此刷新项目（重载注册表、作废旧 worker）。None = 没有应用
     on_registry_changed: Callable[[str], None] | None = None
     #: 换运行参数 `(argv 元组) -> None`（`set_run_arguments`）：应用侧把这次修复的验证运行换到带这组参数的准备会话上。
