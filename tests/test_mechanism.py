@@ -1740,3 +1740,47 @@ def test_insertion_window_uses_the_regenerated_protein_measures(lic):
     mem_asks = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "membrane"]
     ins = mem_asks[-1]["params"]["inserts"]
     assert len(ins) == 1 and abs(ins[0]["width_mm"] - 12.0 / 4) < 1e-6  # 新跨膜宽 3，不是旧的 1
+
+
+def test_tm_length_and_placement_iterate_together_on_a_stretched_arc(lic):
+    """Codex #2410 P1（第二条）：圆弧膜（半径 20、±60°）从 40×20 拉到 40×60，蛋白宽 30、跨膜中点 x 随 membrane_mm 移动——
+    重新要几何后自动排布的插入点会移，长度要按**最终**插入点处画出的膜厚定（交替迭代到稳定）。"""
+    import math as _m
+
+    log = []
+    R, half = 20.0, _m.radians(60)
+    pts = []
+    for k in range(41):
+        a = -half + 2 * half * k / 40
+        x, y = 20 + R * _m.sin(a), 20 - R * _m.cos(a) + R * _m.cos(half)
+        pts.append([x, y, _m.sin(a), -_m.cos(a)])
+    base = _thick_ask(log, thick=4.0)
+
+    def ask(cmd, payload):
+        if cmd != "mechanism.catalog" and payload["kind"] == "membrane":
+            r = base(cmd, payload)
+            r["info"]["natural_size_mm"] = [40, 20]
+            r["info"]["midline"] = pts
+            return r
+        r = base(cmd, payload)
+        if cmd != "mechanism.catalog" and payload["kind"] == "receptor_rtk":
+            mm = payload["params"].get("membrane_mm", 4.0)
+            r["info"]["natural_size_mm"] = [30, 8 + mm]
+            r["info"]["tm_mid_mm"] = [min(29.0, 15 + (mm - 4) * 2), 4 + mm / 2]
+        return r
+
+    _thick_scene([40, 60], ask=ask)
+    mm = _last_mm(log)
+    mem = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "membrane"][-1]
+    at = mem["params"]["inserts"][0]["at"]  # 自然弧长占比（最终插入点）
+    acc = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        acc.append(acc[-1] + _m.hypot(b[0] - a[0], b[1] - a[1]))
+    target = at * acc[-1]
+    i = max(j for j in range(len(acc) - 1) if acc[j] <= target + 1e-9)
+    t = (target - acc[i]) / ((acc[i + 1] - acc[i]) or 1)
+    nx = pts[i][2] + (pts[i + 1][2] - pts[i][2]) * t
+    ny = pts[i][3] + (pts[i + 1][3] - pts[i][3]) * t
+    n = _m.hypot(nx, ny)
+    shown = 4.0 / _m.hypot(nx / n / 1.0, ny / n / 3.0)
+    assert abs(mm - shown) <= 0.02 * shown

@@ -721,10 +721,20 @@ def _embed_layout(m: _G, prots: list[_G], ask: Ask | None) -> None:
                 raise MechanismError("bad_item", b[2].name)  # 两个蛋白重叠
         return wins
 
+    # 定位与跨膜长度互相依赖（Codex #2410 两条 P1）：长度按插入点处画出的膜厚定，重新要几何后宽度 / 跨膜中点会变、
+    # 自动排布的插入点随之移动，弯膜非等比拉伸时新位置的膜厚又不同——交替迭代到长度不再变（首轮整步、之后半步阻尼，最多 24 轮），仍不收敛就 bad_item。
     wins = place()
-    if _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask):
-        # 跨膜长度改了、蛋白几何重新要过：宽度 / 跨膜中点 / 跨膜宽都可能跟着变（Codex #2410 P1），按新回包重新定位与核对
+    for k in range(24):
+        relax = 1.0 if k == 0 else 0.5
+        if not _match_tm_length(
+            m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask, relax
+        ):
+            break
         wins = place()
+    else:
+        raise MechanismError(
+            "bad_item", wins[-1][2].name if wins else m.name
+        )  # 定位与跨膜长度不收敛
     given = list(m.params.get("inserts") or [])
     # 让位窗口 = 跨膜部分的总宽；贴着杆的净空由膜自己定（头部半径 + 1/4 间距），窗口之间的每一段它重新均匀排布
     # 给组件的 `at` 与窗口宽度都按**自然尺寸**的弧长：位置换成自然弧长占比，宽度除以插入点处的局部拉伸倍数
@@ -763,7 +773,9 @@ def _embed_layout(m: _G, prots: list[_G], ask: Ask | None) -> None:
                 raise MechanismError("bad_item", b)
 
 
-def _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask) -> bool:
+def _match_tm_length(
+    m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask, relax=1.0
+) -> bool:
     """跨膜段长度 = 插入点处**画出来的**膜厚（Codex #2409 P1）。
 
     膜被 `size_mm` 拉伸后，画布上的膜厚 = 自然膜厚 / |S⁻ᵀ·n|（n 为插入点处自然尺寸下的单位法线；横直膜即 × 纵向倍数）；
@@ -781,14 +793,16 @@ def _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale,
         fn = _remap(acc, accn, at * total) / totaln
         _x, _y, nx, ny = _frame_at(samples, accn, fn)
         shown = thick / (math.hypot(nx / sx, ny / sy) or 1.0)
-        for _ in range(
-            12
-        ):  # 蛋白给了 size_mm 时，自然高度随 membrane_mm 变，psy 跟着变：不动点迭代到稳定
+        # 蛋白给了 size_mm 时，自然高度随 membrane_mm 变，psy 跟着变：不动点迭代到稳定
+        for _ in range(12):
             want = shown / pscale(g)[1]
-            val = round(min(pm["max"], max(pm["min"], want)), 6)
-            if abs(val - want) > 0.15 * want:
+            clamped = min(pm["max"], max(pm["min"], want))
+            if abs(clamped - want) > 0.15 * want:
                 raise MechanismError("bad_item", g.name)  # 夹进范围后仍跨不了画出的膜厚
-            if abs(val - g.params.get("membrane_mm", val + 1)) <= 1e-4:
+            cur = g.params.get("membrane_mm")
+            # 与定位交替迭代时加阻尼（relax < 1）：插入点随长度来回摆时取一半步长，避免振荡
+            val = round(clamped if cur is None else cur + relax * (clamped - cur), 6)
+            if cur is not None and abs(val - cur) <= 1e-3:
                 break
             g.params["membrane_mm"] = val
             g.reply = _request(g, ask)
