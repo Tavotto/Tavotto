@@ -69,6 +69,7 @@ ERROR_CODES = (
     "kernel_unavailable",
     # 第 ③ 期（`add`）：求解器的错误码照搬（`vectorscene.ERROR_CODES`），另加三条本期特有的
     "needs_measurement",
+    "ambiguous_ref",
     "needs_confirmation",
     "provenance_data",
     "bad_item",
@@ -98,7 +99,8 @@ ERROR_WORDS = {
     "provenance_data": "统计标注的来源写成了「数据」，这里没有数据上下文，不收：需要你确认",
     "bad_item": "这条标注的写法不对（kind 不认识 / 缺键 / 多了不认识的键 / 值不合法）",
     "duplicate_name": "同一批标注里有两个同名元素",
-    "unknown_ref": "标注指向的子图 / 本批元素不存在（子图短号取场景的 panels_by_ref，本批元素要先声明再引用）",
+    "unknown_ref": "标注指向的子图 / 本批元素 / 画布对象不存在（子图短号取场景的 panels_by_ref；本批元素要先声明再引用；画布上已有的对象用场景里给的名字）",
+    "ambiguous_ref": "`item` 锚点的名字在画布上指到了不止一个对象（显示名或组名重名）：改用场景里不重名的名字，或先给其中一个改名",
     "anchor_unresolvable": "这个锚点解不出位置",
     "panel_transformed": "这张子图旋转或翻转过：这一版只给它的外框",
     "bad_point": "方位点的名字不认识（nw n ne w center e sw s se）",
@@ -119,8 +121,8 @@ OPS_DOC = (
     "trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；"
     "convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。"
     "rename_group {group, name}（改组名，写同组全部成员；name 空串 = 去掉名字；组 id 取场景 vector_objects 的 group）；"
-    "add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步，"
-    "彼此用 item 锚点引用的条目必须写在同一个 add 里）。"
+    "add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步；"
+    "item 锚点可以引用本批里先声明的条目，也可以引用画布上已落地的对象——用场景里给的名字（对象显示名或组名），不要求同批声明）。"
     + vectorscene.ITEMS_DOC
     + mechanism.ITEMS_DOC
     + "路径锚点（只收 path，锚点地址 {sp, i} 取场景 vector_objects[].anchors，含义是这条操作执行时的状态）："
@@ -313,6 +315,19 @@ def scene_objects(canvas: dict, refs: dict, query: dict) -> dict:
         else:
             omitted = True
     out = {"vector_objects": shown, "vector_objects_total": len(picked)}
+    # 可引用名（ADR 0223 第 2 期先决 ①）：`add` 的 `item` 锚点可以指画布上已有的对象——用这里的 `name`（对象显示名）或 `groups[].name`（组名）；
+    # `referable: false` = 名字重了，会回 `ambiguous_ref`
+    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict)]
+    table = vectorgeom.canvas_name_table(objs)
+    for b in shown:
+        if b.get("name"):
+            b["referable"] = table.get(b["name"]) not in (None, vectorscene.AMBIGUOUS)
+    group_names = {n for o in objs for n in (o.get("groupNames") or {}).values() if n}
+    if group_names:
+        out["groups"] = [
+            {"name": n, "referable": table.get(n) not in (None, vectorscene.AMBIGUOUS)}
+            for n in sorted(group_names)
+        ]
     if omitted:
         out["anchors_note"] = (
             f"锚点清单只给不超过 {cap} 个锚点的路径、整次最多 {ANCHORS_PER_SCENE} 个；没列的路径只有 subpaths 里的计数，"
@@ -1542,9 +1557,10 @@ def _op_release_compound(s: _State, i: int, op: dict) -> None:
 
 #: 一个 `add` 最多多少个条目（体积；0208 的一批描述同量级）
 MAX_ADD_ITEMS = 12
-#: 含机理图条目（frame / glyph / graph）的 `add`：一幅最小机理图（框 + 膜 + 两个受体 + 配体 / 箭头 / 文字标签）常有十几个条目，
-#: 而互相引用的条目必须写在同一个 `add` 里，所以这种批放宽到 24
-MAX_MECH_ADD_ITEMS = 24
+#: 含示意图框 / 机理图条目的 `add`（有 frame / glyph / graph 条目，或任一条目带 `frame` 字段）：一幅机理图（框 + 零件 + 箭头 + 文字标签）
+#: 用原生形状一个受体就要 3 条，复杂图过百；同一批里的条目互相锚定最稳，所以这种批放宽到 80（ADR 0223 第 2 期先决 ①，评测数据定）。
+#: 跨批引用靠 `item` 锚点指向画布上已落地的对象（按显示名 / 组名），不必挤在一批里
+MAX_MECH_ADD_ITEMS = 80
 _TYPE_PREFIX = {"text": "t", "arrow": "a", "shape": "s", "path": "p"}
 
 
@@ -1576,6 +1592,16 @@ def _stat_gate(s: _State, i: int, it: dict) -> None:
     raise EditError("needs_confirmation", i, name)
 
 
+def _stamp_canvas_refs(solved: dict, items: list[dict], live: list[dict]) -> None:
+    """指向画布已有对象的 `item` 锚点（名字不在本批里）：持久锚点里补上目标的稳定 id / 组 id（显示名会被用户改，id 不会）。"""
+    batch = {str(it.get("name")) for it in items if isinstance(it, dict)}
+    ids = vectorgeom.canvas_name_ids(live)
+    for rec in solved.get("anchors") or []:
+        spec = (rec.get("anchor") or {}).get("item")
+        if isinstance(spec, dict) and spec.get("name") not in batch and spec.get("name") in ids:
+            spec.update(ids[spec["name"]])
+
+
 def _op_add(s: _State, i: int, op: dict) -> None:
     """`add`：场景描述（0208 `_LAYOUT_ITEMS` 闭集）→ `vectorscene.solve` → 对象校验 → 追加在最上层。
 
@@ -1588,7 +1614,8 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     if not isinstance(items, list) or not items:
         raise EditError("bad_op", i, "items")
     has_mech = any(
-        isinstance(it, dict) and it.get("kind") in ("frame", "glyph", "graph") for it in items
+        isinstance(it, dict) and (it.get("kind") in ("frame", "glyph", "graph") or it.get("frame"))
+        for it in items
     )
     cap = MAX_MECH_ADD_ITEMS if has_mech else MAX_ADD_ITEMS
     if len(items) > cap:
@@ -1641,9 +1668,15 @@ def _op_add(s: _State, i: int, op: dict) -> None:
                 raise EditError("needs_measurement", i, name)
         _stat_gate(s, i, it)
     if items:
+        live = s.live()
         solved = vectorscene.solve(
-            items, s.panels, page=s.page, known_items=mechanism.anchor_boxes(prep)
+            items,
+            s.panels,
+            page=s.page,
+            known_items=mechanism.anchor_boxes(prep),
+            canvas_items=vectorgeom.canvas_name_table(live),
         )
+        _stamp_canvas_refs(solved, items, live)
     else:  # 这一步只有机理图条目
         solved = {"ok": True, "objects": [], "statistical": []}
     if not solved["ok"]:

@@ -15,7 +15,7 @@
 
 ## 描述怎么写
 
-每个元素 `{kind, name, …}`，`name` 在这一批里唯一（别的元素用 `item` 锚点引用它）。位置一律写锚点：
+每个元素 `{kind, name, …}`，`name` 在这一批里唯一（别的元素用 `item` 锚点引用它；本批里没有这个名字时，`item` 锚点也可以指画布上已有对象——用场景里给的 `name` / `groups[].name`，重名的 `referable: false` 会回 `ambiguous_ref`）。位置一律写锚点：
 
 ```json
 {"anchor": {"data":    {"panel": "P1", "axes": "axes_0", "x": 8, "y": 0.6}}, "offset_mm": [0, -2]}

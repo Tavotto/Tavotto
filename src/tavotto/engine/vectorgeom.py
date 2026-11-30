@@ -23,6 +23,7 @@ from typing import Callable
 
 from ..rendercore import geometry
 from ..rendercore.svgimport import fit_box
+from .vectorscene import AMBIGUOUS
 
 MM_PER_PT = 25.4 / 72
 #: 内核的 mm → pt（与前端 `PT_PER_MM = 1 / MM_PER_PT` 逐位同一个算式）
@@ -111,6 +112,73 @@ def path_to_mm(o: dict) -> list[dict]:
                 }
             )
         out.append({"closed": sp.get("closed") is True, "nodes": nodes})
+    return out
+
+
+def rotated_box(o: dict) -> tuple[float, float, float, float]:
+    """对象旋转后四角的外接框 `(x, y, w, h)`（画布毫米）。方位点的近似，不是真轮廓。"""
+    x, y, w, h = (float(o.get(k) or 0.0) for k in ("x", "y", "w", "h"))
+    deg = rotation_of(o)
+    if not deg:
+        return (x, y, w, h)
+    c = (x + w / 2, y + h / 2)
+    pts = [rotate_about(q, c, deg) for q in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
+def canvas_name_table(objects: list[dict]) -> dict:
+    """画布上已有对象的**可引用名**表 `{名字: (x, y, w, h) | AMBIGUOUS}`：对象的 `name`（显示名）→ 旋转后外接框；
+    组名（`groupNames` 的值）→ 成员（`groupId` 或 `groupPath` 里带这个组）外接框的并集。
+    两个空间里的重名、同一空间里的重名一律 `AMBIGUOUS`（不猜是哪个）。`scene` 读出里给的名字就是这张表的键（`layoutannotate.referable_names`）。"""
+    table: dict = {}
+
+    def put(name: object, box: tuple) -> None:
+        if not isinstance(name, str) or not name:
+            return
+        table[name] = AMBIGUOUS if name in table else box
+
+    group_names: dict[str, str] = {}
+    members: dict[str, list[tuple]] = {}
+    for o in objects:
+        if not isinstance(o, dict):
+            continue
+        box = rotated_box(o) if all(k in o for k in ("x", "y", "w", "h")) else None
+        if box is None:
+            continue
+        put(o.get("name"), box)
+        for gid, gname in (o.get("groupNames") or {}).items():
+            group_names.setdefault(gid, gname)
+        for gid in {g for g in [o.get("groupId"), *(o.get("groupPath") or [])] if g}:
+            members.setdefault(gid, []).append(box)
+    by_name: dict[str, list[str]] = {}
+    for gid, gname in group_names.items():
+        by_name.setdefault(gname, []).append(gid)
+    for gname, gids in by_name.items():
+        if len(gids) > 1:  # 两个组同名
+            table[gname] = AMBIGUOUS
+            continue
+        boxes = members.get(gids[0]) or []
+        if not boxes:
+            continue
+        x0 = min(b[0] for b in boxes)
+        y0 = min(b[1] for b in boxes)
+        x1 = max(b[0] + b[2] for b in boxes)
+        y1 = max(b[1] + b[3] for b in boxes)
+        put(gname, (x0, y0, x1 - x0, y1 - y0))
+    return table
+
+
+def canvas_name_ids(objects: list[dict]) -> dict:
+    """`canvas_name_table` 里每个名字对应的稳定 id：`{名字: {"id": 对象 id} | {"group": 组 id}}`（持久锚点记它，不记会被用户改的显示名）。"""
+    out: dict = {}
+    for o in objects:
+        if isinstance(o, dict) and isinstance(o.get("name"), str) and o.get("id"):
+            out.setdefault(o["name"], {"id": o["id"]})
+        for gid, gname in (
+            ((o or {}).get("groupNames") or {}).items() if isinstance(o, dict) else ()
+        ):
+            out.setdefault(gname, {"group": gid})
     return out
 
 

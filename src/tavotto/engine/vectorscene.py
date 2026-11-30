@@ -11,7 +11,7 @@
 
 这一版支持的描述（闭集，随第 1 期的真实任务夹具扩）：
 - 锚点 `anchor`：`{"data": {"panel", "axes", "x", "y"}}`（数据点）、`{"element": {"panel", "gid", "point"}}`
-  （元素框的 9 个方位点）、`{"panel": {"id", "point"}}`（子图框的方位点）、`{"item": {"name", "point"}}`（本批里先声明的元素）；
+  （元素框的 9 个方位点）、`{"panel": {"id", "point"}}`（子图框的方位点）、`{"item": {"name", "point"}}`（本批里先声明的元素；本批里没有这个名字时，找画布上已有对象的显示名 / 组名——用场景 `annotations[].name` / `groups[].name` 给的名字，`referable: false` 的重名回 `ambiguous_ref`）；
 - 元素：`{"kind": "arrow", "name", "from": 位置, "to": 位置, ...样式}`、`{"kind": "text", "name", "text", "at": 位置,
   "attach": 方位, ...样式}`、`{"kind": "shape", "name", "shape", "at": 位置, "size_mm": [w, h], "attach": 方位, ...样式}`
   （圈出一个点、框一块区域）、`{"kind": "bracket", "name", "between": [位置, 位置], "side": "above"|"below", "gap_mm",
@@ -30,6 +30,9 @@ from typing import Any
 
 PT_TO_MM = 25.4 / 72.0
 
+#: 画布对象名表里「这个名字指到了不止一个对象」的标记（`canvas_items`；锚点解析回 `ambiguous_ref`）
+AMBIGUOUS = "ambiguous"
+
 #: 方位点 → 框内比例（x 向右、y 向下）
 POINTS = {
     "nw": (0.0, 0.0),
@@ -47,7 +50,8 @@ POINTS = {
 ERROR_CODES = (
     "bad_item",  # 元素描述的形状不对 / kind 不认识
     "duplicate_name",  # 两个元素同名
-    "unknown_ref",  # 锚点指向不存在的子图 / 元素 / 本批元素（或引用了后面才声明的）
+    "unknown_ref",  # 锚点指向不存在的子图 / 元素 / 本批元素（或引用了后面才声明的）/ 画布上不存在的对象名
+    "ambiguous_ref",  # `item` 锚点的名字在画布上指到了不止一个对象（对象显示名 / 组名重名）：不猜，点名
     "anchor_unresolvable",  # 数据点换算不了（worker 回 unresolvable / 没回）
     "panel_transformed",  # 子图旋转或翻转过：这一版不给子元素锚点
     "bad_point",  # 方位名不认识
@@ -78,7 +82,7 @@ ITEMS_DOC = (
     "bracket {between: [位置, 位置], side?: above|below} / box {fit: [目标…], padding_mm?}（框住子图）/ "
     "connector {from, to, route?} / shape {shape, at, size_mm}；name 是本批内的局部名字。"
     "位置 = {anchor: …, offset_mm?}；anchor 只认 panel = {panel: {id: P1, point: nw|n|ne|w|center|e|sw|s|se}}、"
-    "item = {item: {name, point}}（本批里先声明的条目）；"
+    "item = {item: {name, point}}（本批里先声明的条目；本批没有这个名字就找画布上已有对象的显示名或组名，用场景 annotations[].name / groups[].name 给的名字，重名的回 ambiguous_ref）；"
     "data = {data: {panel: P1, axes: 坐标轴的 gid, x, y}}（数据坐标上的点，如曲线的峰）、"
     "element = {element: {panel: P1, gid: 元素的 gid, point}}（图内元素的方位点）——这两种只在场景里 `measured: true` 的子图上能用（gid 取场景 `scene`），没量过的会被拒。"
     "box 的 fit 是目标列表，每个目标是单键对象，如 [{panel: {id: P1}}]。"
@@ -239,6 +243,20 @@ class _Ctx:
         self.family = _figure_family(panels)
         self.panels = panels  # id -> {"panel": PanelObject, "draw_manifest": …, "data_points": […], "requests": […]}
         self.items: dict[str, tuple[float, float, float, float]] = {}  # 已解出的本批元素的外接框
+        #: 画布上已落地对象的可引用名（对象显示名 / 组名）→ 外接框或 `vectorgeom.AMBIGUOUS`；本批优先，找不到才查它
+        self.canvas_items: dict = {}
+
+
+def _item_box(ctx: _Ctx, name: object, item: str) -> tuple[float, float, float, float]:
+    """`item` 锚点的目标外接框：**同批优先**（含机理图条目），再找画布上已有对象（显示名 / 组名）；找不到 `unknown_ref`、重名 `ambiguous_ref`。"""
+    box = ctx.items.get(name)  # type: ignore[arg-type]
+    if box is None and isinstance(name, str):
+        box = ctx.canvas_items.get(name)
+        if box == AMBIGUOUS:
+            raise SceneError("ambiguous_ref", item, name)
+    if box is None:
+        raise SceneError("unknown_ref", item, "item")
+    return box  # type: ignore[return-value]
 
 
 def _panel_of(ctx: _Ctx, pid: object, item: str) -> dict:
@@ -320,10 +338,7 @@ def resolve_anchor(anchor: dict, ctx: _Ctx, item: str) -> tuple[float, float]:
         pn = p["panel"]
         return _box_point((pn["x"], pn["y"], pn["w"], pn["h"]), spec.get("point", "center"), item)
     if kind == "item":
-        box = ctx.items.get(spec.get("name"))  # type: ignore[arg-type]
-        if box is None:
-            raise SceneError("unknown_ref", item, "item")
-        return _box_point(box, spec.get("point", "center"), item)
+        return _box_point(_item_box(ctx, spec.get("name"), item), spec.get("point", "center"), item)
     raise SceneError("bad_item", item, "anchor")
 
 
@@ -576,9 +591,7 @@ def _target_box(target: object, ctx: _Ctx, name: str) -> tuple[float, float, flo
         x, y, w, h = panel_rect_to_page(p["panel"], element_ink_box(p, spec.get("gid"), name))
         return (x, y, x + w, y + h)
     if kind == "item":
-        box = ctx.items.get(spec.get("name"))  # type: ignore[arg-type]
-        if box is None:
-            raise SceneError("unknown_ref", name, "item")
+        box = _item_box(ctx, spec.get("name"), name)
         return (box[0], box[1], box[0] + box[2], box[1] + box[3])
     raise SceneError("bad_item", name, FIT_FORM)
 
@@ -643,10 +656,13 @@ def solve(
     fingerprint: str | None = None,
     page: dict | None = None,
     known_items: dict | None = None,
+    canvas_items: dict | None = None,
 ) -> dict:
     """场景描述 → 文档对象（局部 id = 元素名）+ 锚点记录。整批要么全解出、要么全拒（`ok` 为假时 `objects` 为空）。
     `known_items`：同一批里**别处**（机理图的框 / 图元）已经落位的条目 `{名字: (x, y, w, h)}`，免费条目可以用 `item` 锚点贴上去；
     名字不许与本批免费条目重名。
+    `canvas_items`：画布上**已落地**对象的可引用名 `{显示名 | 组名: (x, y, w, h) | AMBIGUOUS}`（`vectorgeom.canvas_name_table`）：
+    `item` 锚点在本批里找不到名字时查它（同批优先；本批条目名可以与画布对象显示名相同，两个命名空间）。
 
     `panels`：子图 id → `{"panel": PanelObject, "draw_manifest": …, "requests": [...], "data_points": [...]}`
     （`requests` 与 `data_points` 一一对应，来自同一次 `export(..., data_points=requests)`）。
@@ -669,6 +685,7 @@ def solve(
             "errors": [SceneError("bad_item").as_dict()],
         }
     ctx.items.update({k: tuple(v) for k, v in (known_items or {}).items()})
+    ctx.canvas_items = dict(canvas_items or {})
     objects: list[dict] = []
     anchors: list[dict] = []
     fits: list[dict] = []
@@ -807,7 +824,8 @@ def build_scene(panels: dict, *, page: dict | None = None, objects: list | None 
     - `panels[].elements[]`：带 gid 的数据 / 文字 / 图例元素（短号、角色、标签、墨迹框，没有墨迹几何的标 `ink: false`）；
     - `panels[].free[]`：每根坐标轴里的空白矩形（没有数据墨迹、没有文字），按面积排序，每块至少 2 × 2 mm；
     - `style`：图里的字体族、刻度 / 轴标题字号、轴线线宽（都已乘子图缩放，是画布上的实际值）、系列配色；
-    - `annotations[]`：画布上已有的标注对象（id、类型、毫米框）；
+    - `annotations[]`：画布上已有的标注对象（id、类型、毫米框、显示名 `name`、所属组名 `group`、能不能拿来当 `item` 锚点 `referable`）；
+    - `groups[]`：画布上已有的组（组名、并集毫米框、`referable`）。**引用画布上已有的对象就用这里给的名字**（`item` 锚点，同批条目优先；`referable: false` = 名字重了，会回 `ambiguous_ref`）；
     - `fingerprint`：`scene_fingerprint`。翻转 / 旋转过的子图只给外框（`transformed: true`）。"""
     from . import interference
 
@@ -905,6 +923,31 @@ def build_scene(panels: dict, *, page: dict | None = None, objects: list | None 
     def typical(vals):
         return round(sorted(vals)[len(vals) // 2], 2) if vals else None
 
+    from . import vectorgeom
+
+    table = vectorgeom.canvas_name_table([o for o in (objects or []) if isinstance(o, dict)])
+
+    def referable(name: object) -> bool:
+        return isinstance(name, str) and name in table and table[name] != AMBIGUOUS
+
+    def group_of(o: dict) -> str | None:
+        names = o.get("groupNames") or {}
+        for gid in reversed([*(o.get("groupPath") or []), o.get("groupId")]):  # 最内层的组优先
+            if gid in names:
+                return names[gid]
+        return None
+
+    groups: dict[str, dict] = {}
+    for o in objects or []:
+        if isinstance(o, dict):
+            for gname in (o.get("groupNames") or {}).values():
+                if gname in table and gname not in groups:
+                    box = table[gname]
+                    groups[gname] = {
+                        "name": gname,
+                        "box_mm": None if box == AMBIGUOUS else [round(v, 3) for v in box],
+                        "referable": referable(gname),
+                    }
     return {
         "page": page,
         "panels": out_panels,
@@ -913,10 +956,13 @@ def build_scene(panels: dict, *, page: dict | None = None, objects: list | None 
                 "id": o.get("id"),
                 "type": o.get("type"),
                 "box_mm": [o.get("x"), o.get("y"), o.get("w"), o.get("h")],
+                **({"name": o["name"], "referable": referable(o["name"])} if o.get("name") else {}),
+                **({"group": g} if (g := group_of(o)) else {}),
             }
             for o in (objects or [])
             if isinstance(o, dict) and o.get("type") != "panel" and not o.get("hidden")
         ],
+        "groups": list(groups.values()),
         "style": {
             "font_family": max(fonts, key=fonts.get) if fonts else None,
             "size_pt": {k: typical(v) for k, v in sizes.items()},

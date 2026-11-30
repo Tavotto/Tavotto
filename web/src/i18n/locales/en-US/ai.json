@@ -1152,6 +1152,7 @@
         "bad_item": "This mark wasn’t written correctly, so nothing changed",
         "duplicate_name": "Two marks in the same batch share a name, so nothing changed",
         "unknown_ref": "The figure or element the mark points to doesn’t exist, so nothing changed",
+        "ambiguous_ref": "The name the mark points to matches more than one object on the canvas, so nothing changed",
         "anchor_unresolvable": "Couldn’t work out where this mark goes, so nothing changed",
         "panel_transformed": "This figure is rotated or flipped, so marks can only go by its outline, and nothing changed",
         "bad_point": "The position of this mark isn’t valid, so nothing changed",

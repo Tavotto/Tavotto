@@ -13,7 +13,8 @@
 
 ## 一个 `add` 里写什么
 
-同一个 `add` 最多 24 条（含机理图条目时）。互相引用的条目必须写在**同一个** `add` 里。顺序：框 → 膜 → 受体 → 免费条目。
+同一个 `add` 最多 80 条（含示意图框 / 机理图条目时；纯标注批 12 条）。条目互相锚定最稳，同一批里的先声明、后引用。顺序：框 → 膜 → 受体 → 免费条目。
+**分区域画**：一批放不下，就按区域分批；后一批的 `item` 锚点可以指向**画布上已落地的对象**——用 `tavotto_layout_scene` 读出里给的名字（`vector_objects[].name` 对象显示名，或 `groups[].name` 组名），同批里的条目优先，名字不在这一批里才找画布。`referable: false` 的名字重了（回 `ambiguous_ref`）。每个新区域各带自己的示意图框（一个 `add` 最多一个框）。
 
 ```json
 [{"op": "add", "items": [
@@ -58,8 +59,9 @@
 | `pro_required` | 没有高级版：照实说、给链接，不要手画替代 |
 | `bad_item`：`param X range a..b` / `param X unknown (allowed: …)` / `glyph unknown (known: …)` | 参数越界 / 不认 / 图元种类不对：按提示改 |
 | `bad_item`：`no room on the membrane` / `overlaps …` / `outside the membrane` | 膜太短放不下：加长 `length_mm`（≤ 60）或少放一个受体；弯膜上两个受体交叠时也会回它 |
-| `bad_op`：`items: at most N per add` | 一次写太多：删掉不必要的标签，或拆成两次（拆开后后一次不能再引用前一次的名字，改用位置锚点） |
-| `unknown_ref` | `item` 锚点指到的名字不在这个 `add` 里 |
+| `bad_op`：`items: at most N per add` | 一次写太多：删掉不必要的标签，或按区域拆成两批（后一批用 scene 里给的名字锚在前一批落下的对象上） |
+| `unknown_ref` | `item` 锚点指到的名字既不在这个 `add` 里，画布上也没有这个显示名 / 组名（用 scene 里给的名字） |
+| `ambiguous_ref` | 画布上有两个对象（或一个对象与一个组）叫这个名字：改锚在不重名的对象上，或先给其中一个改名 |
 | `duplicate_name` | 条目重名 |
 | `not_editable` | 落地后不够好改（一个东西被拆成几条、分组 / 命名不合规矩）：按 `field` 里的核对项改 |
 | `checks_failed` | 免费条目的核对没过（文字压到别的对象、箭头悬空……）：看 `failed` 里的 `check` 与 `with` 挪开 |
