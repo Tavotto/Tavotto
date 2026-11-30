@@ -45,7 +45,15 @@ MAX_DIR_LEN = 512
 _KEY_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 #: 精确拒绝（折成大写比较：Windows 的环境变量名不分大小写）
 _DENIED_EXACT = frozenset(
-    {"PYTHONHOME", "PYTHONSTARTUP", "PYTHONINSPECT", "LD_PRELOAD", "LD_AUDIT"}
+    {
+        "PYTHONHOME",
+        "PYTHONSTARTUP",
+        "PYTHONINSPECT",
+        "PYTHONIOENCODING",  # worker 协议按 UTF-8 读写，改了编码会读坏信封
+        "PYTHONWARNINGS",  # `error` 会把 warning 变成异常；worker 一条 warning 即阻断（写回事务）
+        "LD_PRELOAD",
+        "LD_AUDIT",
+    }
 )
 #: 前缀拒绝：`DYLD_*`（macOS 的动态库注入）与 Tavotto 自己的 `TAVOTTO_*`
 _DENIED_PREFIX = ("DYLD_", "TAVOTTO_")

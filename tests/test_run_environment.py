@@ -53,6 +53,8 @@ def _dirs(tmp_path: Path, *names: str) -> list[str]:
         "pythonhome",
         "PYTHONSTARTUP",
         "PythonInspect",
+        "PYTHONIOENCODING",
+        "pythonwarnings",
         "LD_PRELOAD",
         "ld_audit",
         "DYLD_INSERT_LIBRARIES",
@@ -569,3 +571,15 @@ def test_pairs_are_accepted_and_duplicates_or_malformed_items_are_refused(box): 
         r = call(ctx, "set_run_environment", {"set": bad})
         assert r.is_error and r.code == code, (bad, r.content)
     assert cards == [] and runenv.for_project(box.proj)["set"] == {"OMP_NUM_THREADS": "2"}
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["TOKENIZERS_PARALLELISM", "MAX_TOKENS", "NUMEXPR_MAX_THREADS", "OMP_NUM_THREADS", "HF_HOME"],
+)
+def test_common_non_credential_names_are_not_refused_and_scrub_keeps_them(key):
+    from tavotto.engine.fixtools import readscope
+
+    assert runenv.clean(set_vars={key: "false"})["set"] == {key: "false"}
+    assert readscope.scrub(f"{key}=false") == f"{key}=false"
+    assert readscope.is_credential_name("HF_TOKENS_SECRET") is True  # 豁免只认整键

@@ -872,7 +872,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 
 - `tavotto` 档、`waits_for_user`：每次经 `change.approve` 弹卡，`details` 逐条列出要设的变量 / PATH 前置目录 / DLL 目录（**不脱敏**：用户批的就是这些原文），`PYTHONPATH` 另有一句提示（卡片字段 `note_pythonpath`）；批准后才打快照、才写、才通知 `ctx.on_run_environment_changed`（应用侧接 `cwd_changed` = 收掉这个项目的会话）。给出的字段整个替换该字段，没给的不动，`clear: true` 全清。
 - 存项目设置 `run_environment`（`config.project_settings`，不是 `runconfig`：那是按脚本 + argv 的不可变登记；也不是 `environment`：那是项目用哪个解释器）。`snapshots.settings_keys()` 含它，`rollback` 精确恢复（含「原来没有」），前后不同同样通知。
-- 拒绝只有一个出处 `runenv.check_key`（大小写折叠）：`PYTHONHOME` / `PYTHONSTARTUP` / `PYTHONINSPECT` / `LD_PRELOAD` / `LD_AUDIT` / `DYLD_*` / `TAVOTTO_*` / `PATH`（走 `path_prepend`）、凭据形状键名（`readscope.is_credential_name`，与 `scrub` 同一张表）；上限 16 个变量 / 值 512 字符 / 各 8 个目录；目录写入时必须是已存在的绝对目录。拒绝码都在 `REFUSED_BEFORE_ACTING`，不算「尝试过修复」。
+- 拒绝只有一个出处 `runenv.check_key`（大小写折叠）：`PYTHONHOME` / `PYTHONSTARTUP` / `PYTHONINSPECT` / `PYTHONIOENCODING` / `PYTHONWARNINGS` / `LD_PRELOAD` / `LD_AUDIT` / `DYLD_*` / `TAVOTTO_*` / `PATH`（走 `path_prepend`）、凭据形状键名（`readscope.is_credential_name`，与 `scrub` 同一张表）；上限 16 个变量 / 值 512 字符 / 各 8 个目录；目录写入时必须是已存在的绝对目录。拒绝码都在 `REFUSED_BEFORE_ACTING`，不算「尝试过修复」。
 - 审计行只记 `<dict>` / `<list>`，值不落盘。看护：`tests/test_run_environment.py`。
 
 ### 两道护栏：用户侧失败不当缺陷报、预算过半要动手（ADR 0149 修订，2026-11-19，兼容性评测的发现）

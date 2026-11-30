@@ -851,7 +851,7 @@ CHANGE_TOOLS: tuple[FixTool, ...] = (
         "count, a data folder, MPLBACKEND, a license path) or a tool/DLL that is installed but not found. Each field "
         "you pass replaces that field; leave a field out to keep it; `clear: true` removes everything. It applies to "
         "both the safe and the native run of this project. Refused: PATH (use path_prepend), PYTHONHOME, "
-        "PYTHONSTARTUP, PYTHONINSPECT, LD_PRELOAD, LD_AUDIT, DYLD_*, TAVOTTO_*, and any name that looks like a "
+        "PYTHONSTARTUP, PYTHONINSPECT, PYTHONIOENCODING, PYTHONWARNINGS, LD_PRELOAD, LD_AUDIT, DYLD_*, TAVOTTO_*, and any name that looks like a "
         "credential (never put secrets here). PYTHONPATH is allowed but the user is told it changes import order. "
         "Always asks the user (the card lists every value) and takes a snapshot; rollback undoes it. Then call try_run. "
         "The script is never edited.",

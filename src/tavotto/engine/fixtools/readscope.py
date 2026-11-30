@@ -274,7 +274,7 @@ _BENIGN_KEY = re.compile(
     r"(?i)(?:[\w-]+\.)*(?:"
     r"(?:max|min|num|n|total|count|limit|budget|used|prompt|completion|input|output)[_-]?tokens?"
     r"|tokens?[_-](?:count|limit|budget|used|usage)"
-    r"|tokeni[sz]er(?:[_-](?:name|path|type))?"
+    r"|tokeni[sz]ers?(?:[_-](?:name|path|type|parallelism))?"
     # 以 key 结尾但不是凭据：数据库 / 缓存 / 排序用的键，和几个碰巧以 key 结尾的英文词（整键匹配）
     r"|(?:primary|foreign|sort|cache|partition|hot|unique|group|join|lookup|index|row|map|dict|shortcut|"
     r"composite|natural|surrogate|order|range|hash|shard|s3[_-]?object)[_-]?keys?"
