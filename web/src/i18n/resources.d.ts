@@ -4258,6 +4258,8 @@ export default interface Resources {
       },
       "fig": {
         "chooseColumn": "宽 {{w}} mm，选一档栏宽",
+        "layoutHint": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？",
+        "layoutTo": "排到 {{value}} mm",
         "width": "宽 {{w}} mm，不用改",
         "widthChanged": "宽 {{from}} → {{to}} mm"
       },
@@ -4266,6 +4268,7 @@ export default interface Resources {
       "figuresTitle": "{{count}} 张图",
       "fix": {
         "family": "换成 {{family}}",
+        "line": "加粗到 {{value}} pt",
         "size": "改成 {{value}} pt",
         "width": "改到 {{value}} mm"
       },

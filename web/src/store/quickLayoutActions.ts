@@ -338,6 +338,41 @@ export async function runQuickLayout(target: QuickLayoutTarget, gapMm: number): 
 }
 
 /**
+ * 把**当前画布**上的图排到给定页宽（投稿核对，ADR 0216：一块画布上有几张图时改宽度是一键排版的事）。
+ * 与工具条一键排版同一条链路（同一个后端、同一次 commit、⌘Z 一步撤回），区别只在：页宽是给定的、不按画布规范修字（期刊可能不是画布绑的那本）、
+ * 不出修改方案卡也不说话（调用方自己的对话框里有结果）。排的是画布上全部的图（不看选区）。
+ */
+export async function runQuickLayoutToWidth(widthMm: number): Promise<QuickLayoutOutcome> {
+  if (useQuickLayoutStore.getState().busy) return 'busy'
+  finishActiveGesture()
+  const ctx = contextNow()
+  useQuickLayoutStore.setState({ busy: true })
+  let settled = false
+  try {
+    settled = await settleNewFigures(ctx)
+  } finally {
+    useQuickLayoutStore.setState({ busy: false })
+  }
+  if (!settled) return 'stale'
+  const prefs = readQuickLayoutPrefs()
+  const doc = useDocumentStore.getState().doc
+  return runPlan({
+    involved: doc.objects.filter((o): o is PanelObject => o.type === 'panel'),
+    target: 'page',
+    gapMm: prefs.gapMm,
+    columns: prefs.columns,
+    canvas: 'fit',
+    fixSpec: false,
+    memoFixSpec: false,
+    label: 'quickLayout',
+    checkpoint: true,
+    announce: false,
+    ctx,
+    pageW: widthMm,
+  })
+}
+
+/**
  * 拖分隔线松手：用记着的网格（`doc.quickLayout`）与新的行 / 列比例重排一次——**不再按规范修**（`fix_spec: false`，
  * 约 0.4 s），一次 commit、一条历史「调整排版比例」。记忆已失效 / 有别的一轮在跑 = 什么都不做。
  * 失败只是一句话，图一个字没动（调用方负责收掉预览轮廓——这里的 finally 已经清了）。
@@ -399,6 +434,8 @@ interface PlanRun {
   observer?: QuickLayoutCommitObserver
   /** 出发时的文档 / 画布基线（没给 = 进 runPlan 这一刻取） */
   ctx?: OpContext
+  /** 排到这个页宽（mm，配 `target: 'page'` + `canvas: 'fit'`）：投稿核对「排到 121 mm」用；没给 = 当前页宽 */
+  pageW?: number
 }
 
 /** 发请求、回来核对、一次 commit：一键排版与拖分隔线重排共用这一处 */
@@ -433,7 +470,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   const body: QuickLayoutRequest = {
     panels: solvable.map((p) => ({ key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p) })),
     fixed: fixed.map((p) => ({ key: p.id, box: boxOf(p) })),
-    page: { w: docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
+    page: { w: run.pageW ?? docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
     target,
     gap_mm: gapMm,
     profile,

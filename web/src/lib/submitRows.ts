@@ -116,6 +116,7 @@ export function rowStrength(r: SubmissionCheckRequirement): string | null {
 export function fixLabel(target: SubmissionCheckTarget): string {
   if (target.op === 'canvas.width') return st('fix.width', { value: fmt(target.width_mm) })
   if (target.op === 'text.size') return st('fix.size', { value: fmt(target.size_pt) })
+  if (target.op === 'line.width') return st('fix.line', { value: fmt(target.width_pt) })
   return st('fix.family', { family: target.family })
 }
 

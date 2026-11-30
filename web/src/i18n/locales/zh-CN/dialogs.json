@@ -3101,7 +3101,7 @@
     "titlePartial": "核对好了 {{count}} 张",
     "titleThin": "核对好了",
     "descDone": "改动都在项目里，可以撤销。",
-    "descPending": "图 {{figs}} 放单栏还是双栏？",
+    "descPending": "图 {{figs}} 选一档栏宽。",
     "descSkipped": "图 {{figs}} 这次先不带，其余照常。",
     "descThin": "这本期刊的要求还没法自动判断，对着原文看一遍。",
     "figSep": "、",
@@ -3134,7 +3134,9 @@
     "fig": {
       "width": "宽 {{w}} mm，不用改",
       "widthChanged": "宽 {{from}} → {{to}} mm",
-      "chooseColumn": "宽 {{w}} mm，选一档栏宽"
+      "chooseColumn": "宽 {{w}} mm，选一档栏宽",
+      "layoutTo": "排到 {{value}} mm",
+      "layoutHint": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？"
     },
     "skipped": {
       "empty": "画布上没有图",
@@ -3166,7 +3168,8 @@
     "fix": {
       "width": "改到 {{value}} mm",
       "size": "改成 {{value}} pt",
-      "family": "换成 {{family}}"
+      "family": "换成 {{family}}",
+      "line": "加粗到 {{value}} pt"
     },
     "result": {
       "pass": "符合",

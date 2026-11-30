@@ -34,6 +34,8 @@ import {
   closeSubmitDialog,
   columnChoices,
   fixTarget,
+  layoutCanvasToWidth,
+  layoutChoices,
   isJudged,
   openConfirm,
   runSubmitCheck,
@@ -134,11 +136,16 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
   if (!canvas) return null
   const choices = c.skipped ? [] : columnChoices(reqs, c.id)
   const w = canvas.page.w
+  const panels = canvas.objects.filter((o) => o.type === 'panel' && !o.hidden).length
+  // 几张图拼在一块画布上、宽度不是任何一档：按钮交给一键排版排到那一档
+  const layouts = c.skipped || choices.length ? [] : layoutChoices(reqs, w, panels)
   const changed = Math.abs(w - c.fromW) > 0.05
   const line = c.skipped
     ? st(`skipped.${c.skipped}`)
     : choices.length
       ? st('fig.chooseColumn', { w: fmt(w) })
+      : layouts.length
+        ? st('fig.layoutHint', { w: fmt(w), count: panels })
       : changed
         ? st('fig.widthChanged', { from: fmt(c.fromW), to: fmt(w) })
         : st('fig.width', { w: fmt(w) })
@@ -153,12 +160,32 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
           </div>
           <span className="truncate text-xs tabular-nums text-ink-3">{line}</span>
         </div>
-        {!c.skipped && !choices.length && (
+        {!c.skipped && !choices.length && !layouts.length && (
           <CircleCheck size={ICON_SIZE.sm} className="shrink-0 text-ink-2" aria-label={st('state.ok')} />
         )}
       </div>
+      {layouts.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1 pl-[76px]">
+          {layouts.map((l) => {
+            const id = `layout@${c.id}@${l.widthMm}`
+            return (
+              <Button
+                key={l.widthMm}
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                data-submit-layout={l.widthMm}
+                onClick={() => void layoutCanvasToWidth(c.id, l.widthMm)}
+              >
+                {pendingId === id && <Spinner size={ICON_SIZE.sm} />}
+                {st('fig.layoutTo', { value: fmt(l.widthMm) })}
+              </Button>
+            )
+          })}
+        </div>
+      )}
       {choices.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 pl-[76px]">
+        <div className="flex flex-wrap items-center gap-1 pl-[76px]">
           {choices.map((ch) => (
             <Button
               key={ch.id}
@@ -203,7 +230,8 @@ function ReqRow({
   const busy = useSubmitStore((s) => s.busy)
   const pendingId = useSubmitStore((s) => s.pendingId)
   const entry = rowEntry(r, sources)
-  const target = !done && !isJudged(r) ? fixTarget(r) : null
+  // 栏宽的按钮在左列那张图下面（只改那一张），这里不再给
+  const target = !done && !isJudged(r) && r.check !== 'width_final' ? fixTarget(r) : null
   const strength = rowStrength(r)
   return (
     <li className="flex items-start gap-3 py-2.5" data-submit-req={r.id}>
@@ -278,7 +306,7 @@ function Result() {
     })
   }
   return (
-    <div className="grid grid-cols-[280px_1fr] gap-6">
+    <div className="grid grid-cols-[300px_1fr] gap-6">
       <section className="flex min-w-0 flex-col gap-1">
         <h3 className="px-2 pb-1 text-xs font-medium text-ink-3">{st('figuresTitle', { count: canvases.length })}</h3>
         <ol className="flex flex-col gap-0.5">
@@ -347,7 +375,7 @@ export function SubmitDialog() {
 
   const pendingFigs = canvases
     .map((c, i) => ({ c, n: i + 1 }))
-    .filter(({ c }) => !c.skipped && columnChoices(reqs, c.id).length > 0)
+    .filter(({ c }) => !c.skipped && columnChoices(reqs, c.id).some((ch) => ch.judged))
   const skippedFigs = canvases.map((c, i) => ({ c, n: i + 1 })).filter(({ c }) => c.skipped)
   const nothingJudged = phase === 'result' && !reqs.some(isJudged)
   const join = (xs: { n: number }[]) => xs.map((x) => x.n).join(st('figSep'))

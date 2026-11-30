@@ -15,6 +15,11 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   submissionCheckPlan: (...a: unknown[]) => submissionCheckPlan(...a),
 }))
+const runQuickLayoutToWidth = vi.fn()
+vi.mock('./quickLayoutActions', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./quickLayoutActions')>()),
+  runQuickLayoutToWidth: (...a: unknown[]) => runQuickLayoutToWidth(...a),
+}))
 vi.mock('@/store/renderScheduler', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/store/renderScheduler')>()),
   requestRender: (...a: unknown[]) => requestRender(...a),
@@ -24,6 +29,8 @@ import { useDocumentStore } from './documentStore'
 import {
   columnChoices,
   fixTarget,
+  layoutCanvasToWidth,
+  layoutChoices,
   openConfirm,
   openSubmitDialog,
   runSubmitCheck,
@@ -272,9 +279,39 @@ describe('逐条一键改', () => {
       req({ id: 'v1:page_columns#single', per_canvas: [{ canvas: 'c3', state: 'choose', target: { op: 'canvas.width', width_mm: 89 } }, { canvas: 'c1', state: 'fixed' }] }),
     ]
     expect(columnChoices(reqs, 'c3')).toEqual([
-      { id: 'v1:page_columns#single', widthMm: 89, column: 'single' },
-      { id: 'v1:page_columns#double', widthMm: 183, column: 'double' },
+      { id: 'v1:page_columns#single', widthMm: 89, column: 'single', judged: true },
+      { id: 'v1:page_columns#double', widthMm: 183, column: 'double', judged: true },
     ])
     expect(columnChoices(reqs, 'c1')).toEqual([])
+  })
+})
+
+describe('多图画布排到一档栏宽', () => {
+  const widths = [
+    req({ id: 'v1:page_columns#single', value: 57, conditions: { column: 'single' }, source_state: 'confirm' }),
+    req({ id: 'v1:page_columns#double', value: 121, conditions: { column: 'double' }, source_state: 'confirm' }),
+    req({ id: 'v2:w184', value: 184, conditions: {}, source_state: 'confirm' }),
+    req({ id: 'v2:w184b', value: 184, conditions: {}, source_state: 'confirm' }),
+  ]
+  it('几张图、宽度不是任何一档：每档一颗按钮（同宽合一）；一张图或已是某一档就没有', () => {
+    expect(layoutChoices(widths, 150, 4).map((l) => l.widthMm)).toEqual([57, 121, 184])
+    expect(layoutChoices(widths, 150, 1)).toEqual([])
+    expect(layoutChoices(widths, 121.2, 4)).toEqual([])
+  })
+
+  it('点了：切到那块画布、排到那个宽、再核对一次；排版没成就不再核对', async () => {
+    const ids = await seedTwo()
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    useSubmitStore.setState({ phase: 'result' })
+    runQuickLayoutToWidth.mockResolvedValueOnce('applied')
+    submissionCheckPlan.mockResolvedValue(widened(ids))
+    expect(await layoutCanvasToWidth(ids.b, 121)).toBeNull()
+    expect(s().activeCanvasId).toBe(ids.b)
+    expect(runQuickLayoutToWidth).toHaveBeenCalledWith(121)
+    expect(submissionCheckPlan).toHaveBeenCalledTimes(1)
+    runQuickLayoutToWidth.mockResolvedValueOnce('failed')
+    expect(await layoutCanvasToWidth(ids.a, 121)).toBe('failed')
+    expect(submissionCheckPlan).toHaveBeenCalledTimes(1)
   })
 })

@@ -70,5 +70,6 @@ describe('投稿核对的一行', () => {
     expect(fixLabel({ op: 'canvas.width', width_mm: 89 })).toBe('改到 89 mm')
     expect(fixLabel({ op: 'text.size', size_pt: 7 })).toBe('改成 7 pt')
     expect(fixLabel({ op: 'text.family', family: 'Arial' })).toBe('换成 Arial')
+    expect(fixLabel({ op: 'line.width', width_pt: 0.5 })).toBe('加粗到 0.5 pt')
   })
 })

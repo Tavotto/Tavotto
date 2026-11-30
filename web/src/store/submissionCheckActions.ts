@@ -27,7 +27,8 @@ import { docToCanvas, type CanvasData, type PanelObject, type TextObject } from 
 import { useDocumentStore } from './documentStore'
 import { useLicenseStore } from './licenseStore'
 import { useProfileStore } from './profileStore'
-import { fullBoxOf, landPanelResult, resizable } from './quickLayoutActions'
+import { fullBoxOf, landPanelResult, resizable, runQuickLayoutToWidth } from './quickLayoutActions'
+import { useSelectionStore } from './selectionStore'
 import { requestRender } from './renderScheduler'
 
 export type SubmitPhase = 'setup' | 'running' | 'result'
@@ -309,6 +310,7 @@ export const isJudged = (r: SubmissionCheckRequirement): boolean => r.source_sta
 
 /** 这一条此刻能一键改（「需要你确认」里那颗按钮）：有一块画布是 fixable / choose 并带了目标值 */
 export function fixTarget(r: SubmissionCheckRequirement) {
+  if (r.check === 'width_final') return null // 栏宽按图选（左列），不算这一条的一键改
   return r.per_canvas.find((pc) => (pc.state === 'fixable' || pc.state === 'choose') && pc.target)?.target ?? null
 }
 
@@ -317,16 +319,59 @@ export function openConfirm(reqs: SubmissionCheckRequirement[], done: SubmitDone
   return reqs.filter((r) => !isJudged(r) && r.state !== 'not_applicable' && r.state !== 'fixed' && !done[r.id])
 }
 
-/** 某块画布上要用户选栏宽的那几档（判过的栏宽行，状态 choose） */
+/**
+ * 某块画布上能选的栏宽（按钮放在左列那张图下面，只改这一张）：状态 choose / fixable、带改宽度目标值的栏宽行。
+ * `judged` = 判过的行（这时没选完不算核对好，标题说「还差一步」）；没判过的（如 Science 的 typical 栏宽）只是给个按钮。
+ */
 export function columnChoices(reqs: SubmissionCheckRequirement[], canvasId: string) {
-  const out: { id: string; widthMm: number; column: string | null }[] = []
+  const out: { id: string; widthMm: number; column: string | null; judged: boolean }[] = []
+  const seen = new Set<number>()
   for (const r of reqs) {
-    if (r.check !== 'width_final' || !isJudged(r)) continue
+    if (r.check !== 'width_final') continue
     const pc = r.per_canvas.find((p) => p.canvas === canvasId)
-    if (pc?.state === 'choose' && pc.target?.op === 'canvas.width') {
+    if ((pc?.state === 'choose' || pc?.state === 'fixable') && pc.target?.op === 'canvas.width') {
+      if (seen.has(pc.target.width_mm)) continue // 同宽的两条（两个刊库各记一条）只给一颗按钮
+      seen.add(pc.target.width_mm)
       const column = typeof r.conditions.column === 'string' ? r.conditions.column : null
-      out.push({ id: r.id, widthMm: pc.target.width_mm, column })
+      out.push({ id: r.id, widthMm: pc.target.width_mm, column, judged: isJudged(r) })
     }
   }
   return out.sort((a, b) => a.widthMm - b.widthMm)
+}
+
+/**
+ * 一块画布上有几张图、宽度不是期刊的任何一档时，「排到 121 mm」这类按钮的几档（ADR 0216 §九：多图画布改宽度是一键排版的事）。
+ * 取这本刊所有「等于某个宽度」的栏宽行（判没判过都算，点了才排），同宽的合成一档。
+ */
+export function layoutChoices(reqs: SubmissionCheckRequirement[], pageW: number, panelCount: number) {
+  if (panelCount < 2) return []
+  const rows = reqs.filter((r) => r.check === 'width_final' && r.relation === 'eq' && typeof r.value === 'number')
+  if (rows.some((r) => Math.abs((r.value as number) - pageW) <= 0.5)) return []
+  const out = new Map<number, { widthMm: number; column: string | null }>()
+  for (const r of rows) {
+    const w = r.value as number
+    if (!out.has(w)) out.set(w, { widthMm: w, column: typeof r.conditions.column === 'string' ? r.conditions.column : null })
+  }
+  return [...out.values()].sort((a, b) => a.widthMm - b.widthMm)
+}
+
+/**
+ * 「排到 W mm」：切到那块画布、用一键排版把画布上全部的图排到这个页宽（一条「一键排版」历史），再核对一次。
+ * 排版没成（图在等待期间被改、后端没排出来）就照实说一句，文档不动。
+ */
+export async function layoutCanvasToWidth(canvasId: string, widthMm: number): Promise<SubmitFailure | null> {
+  const st = useSubmitStore.getState()
+  if (st.busy) return 'failed'
+  useSubmitStore.setState({ busy: true, pendingId: `layout@${canvasId}@${widthMm}`, failure: null })
+  let outcome: string
+  try {
+    const doc = useDocumentStore.getState()
+    if (doc.activeCanvasId !== canvasId) doc.switchCanvas(canvasId)
+    useSelectionStore.getState().clear()
+    outcome = await runQuickLayoutToWidth(widthMm)
+  } finally {
+    useSubmitStore.setState({ busy: false, pendingId: null })
+  }
+  if (outcome !== 'applied') return fail('failed')
+  return runSubmitCheck([], null)
 }

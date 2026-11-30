@@ -3138,7 +3138,7 @@
     "titlePartial": "{{count}} figures checked",
     "titleThin": "Checked",
     "descDone": "Changes are in the project and can be undone.",
-    "descPending": "Single or double column for figure {{figs}}?",
+    "descPending": "Pick a column width for figure {{figs}}.",
     "descSkipped": "Figure {{figs}} is left out this time; the rest go ahead.",
     "descThin": "This journal's requirements can't be checked automatically yet. Go through them against the guide.",
     "figSep": ", ",
@@ -3171,7 +3171,9 @@
     "fig": {
       "width": "{{w}} mm wide, no change",
       "widthChanged": "{{from}} → {{to}} mm wide",
-      "chooseColumn": "{{w}} mm wide, pick a column width"
+      "chooseColumn": "{{w}} mm wide, pick a column width",
+      "layoutTo": "Lay out at {{value}} mm",
+      "layoutHint": "{{w}} mm wide, {{count}} figures: lay them out at which width?"
     },
     "skipped": {
       "empty": "No figure on this canvas",
@@ -3203,7 +3205,8 @@
     "fix": {
       "width": "Set to {{value}} mm",
       "size": "Set to {{value}} pt",
-      "family": "Use {{family}}"
+      "family": "Use {{family}}",
+      "line": "Thicken to {{value}} pt"
     },
     "result": {
       "pass": "meets it",

@@ -4308,6 +4308,7 @@ export type SubmissionCheckTarget =
   | { op: 'canvas.width'; width_mm: number }
   | { op: 'text.size'; size_pt: number }
   | { op: 'text.family'; family: string }
+  | { op: 'line.width'; width_pt: number }
 
 export interface SubmissionCheckRequirement {
   /** 稳定 id（`v2:<fact_id>` / `v1:<路径>[#<栏>]`）：「逐条一键改」就是把它放进 `accept` 再算一次 */
@@ -4356,6 +4357,7 @@ function isSubmissionTarget(t: unknown): boolean {
   if (t.op === 'canvas.width') return isNum(t.width_mm) && t.width_mm > 0
   if (t.op === 'text.size') return isNum(t.size_pt) && t.size_pt > 0
   if (t.op === 'text.family') return isStr(t.family) && t.family.length > 0
+  if (t.op === 'line.width') return isNum(t.width_pt) && t.width_pt > 0
   return false
 }
 

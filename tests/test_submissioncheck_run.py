@@ -663,3 +663,120 @@ def test_a_scoped_accept_for_an_unknown_canvas_changes_nothing():
         solver=_solver_with(_choose_everywhere),
     )
     assert {c["page"]["w"] for c in out["canvases"]} == {81.3}
+
+
+def _with_lines(*widths):
+    m = _manifest()
+    for i, w in enumerate(widths):
+        m["elements"].append(
+            {
+                "gid": f"axes_0.line_{i}",
+                "role": "line",
+                "bbox": [0.2, 0.2, 0.2, 0.2],
+                "editable": [
+                    {"prop": "linewidth", "value": w},
+                    {"prop": "linestyle", "value": "-"},
+                ],
+            }
+        )
+    return m
+
+
+def test_the_thinnest_data_line_is_measured_and_a_clicked_thicken_lands_only_on_thin_lines():
+    """数据线宽：组件拿到画布上最细数据线的页面 pt；点了「加粗到 0.5 pt」只改细的那根，粗的不动，改完重新量。"""
+    from test_submissioncheck import _bundle, _fact
+
+    bundle = _bundle(_fact("lw", "min_line_width", "gte", 0.5, "pt"))
+    c = _canvas(_with_lines(0.3, 1.0))
+
+    def make(payload):
+        (canvas,) = payload["canvases"]
+        assert canvas["line_width_min_pt"] == pytest.approx(0.3)
+        ref = next(r["ref"] for r in payload["requirements"] if r["check"] == "line_width_min")
+        return {
+            "requirements": [
+                {
+                    "ref": ref,
+                    "state": "fixable",
+                    "per_canvas": [{"canvas": "c1", "state": "fixable", "ops": ["o1"]}],
+                }
+            ],
+            "ops": [{"ref": "o1", "op": "line.width", "canvas": "c1", "width_pt": 0.5}],
+        }
+
+    out = sc.run(
+        [c],
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v2:lw"],
+        solver=_solver_with(make),
+        bundle=bundle,
+    )
+    patches = out["canvases"][0]["figures"][0]["patches"]
+    assert {"gid": "axes_0.line_0", "prop": "linewidth", "value": 0.5} in patches
+    assert not any(p["gid"] == "axes_0.line_1" for p in patches)
+    assert {r["id"]: r["state"] for r in out["requirements"]}["v2:lw"] == "fixed"
+
+
+def test_a_line_op_below_the_requirement_is_rejected():
+    from test_submissioncheck import _bundle, _fact
+
+    bundle = _bundle(_fact("lw", "min_line_width", "gte", 0.5, "pt"))
+
+    def make(payload):
+        ref = next(r["ref"] for r in payload["requirements"] if r["check"] == "line_width_min")
+        return {
+            "requirements": [
+                {
+                    "ref": ref,
+                    "state": "fixable",
+                    "per_canvas": [{"canvas": "c1", "state": "fixable", "ops": ["o1"]}],
+                }
+            ],
+            "ops": [{"ref": "o1", "op": "line.width", "canvas": "c1", "width_pt": 0.2}],
+        }
+
+    with pytest.raises(sc.SubmissionCheckError, match="invalid_plan"):
+        sc.run(
+            [_canvas(_with_lines(0.3))],
+            journal_id="nature",
+            profile=PROFILE,
+            solver=_solver_with(make),
+            bundle=bundle,
+        )
+
+
+def test_the_same_figure_on_two_canvases_is_checked_on_both_with_its_own_overrides():
+    """同一张图摆在两块画布上：共用一个渲染（同一个 worker），各处按各自的覆盖量、各自改、各自回。"""
+    m = _manifest()
+    m["size_mm"] = [81.3, 54.8]
+    shared = _fake_render(m)
+    canvases = []
+    for key, box in (("L1", [0, 0, 81.3, 54.8]), ("L2", [0, 0, 162.6, 109.6])):
+        fig = sc.Figure(key=f"p-{key}", rel_id="fig_a.py", base=[], box=box, render=shared)
+        canvases.append(
+            sc.Canvas(key=key, page={"w": box[2], "h": box[3]}, figures=[fig], only_figure=True)
+        )
+
+    def make(payload):
+        assert [c["width_adjustable"] for c in payload["canvases"]] == [
+            True,
+            False,
+        ]  # L2 按 2 倍显示
+        width = _row_ref(payload, "width_final", 89)
+        return {
+            "requirements": [
+                {
+                    "ref": width,
+                    "state": "fixable",
+                    "per_canvas": [{"canvas": "c1", "state": "fixable", "ops": ["o1"]}],
+                }
+            ],
+            "ops": [{"ref": "o1", "op": "canvas.width", "canvas": "c1", "width_mm": 89}],
+        }
+
+    out = sc.run(canvases, journal_id="nature", profile=PROFILE, solver=_solver_with(make))
+    by_key = {c["key"]: c for c in out["canvases"]}
+    assert by_key["L1"]["page"]["w"] == 89
+    assert by_key["L2"]["page"]["w"] == 162.6
+    assert not by_key["L2"]["figures"][0]["patches"]  # 另一处的覆盖没被串改

@@ -137,6 +137,9 @@ def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
                     "conditions": {"column": column} if column else {},
                     **base,
                 }
+                # 栏位 id 不在 `V1_COLUMNS` 里（Science 的 1-column / 2-columns / 3-columns）：条件里不写，
+                # 稳定 id 仍要分得开，否则三档同 id，点一档等于点三档
+                row["origin"] = {**base["origin"], "column_id": str(col.get("id") or width)}
                 row["source_state"] = (
                     "preflight" if judged else "confirm"
                 )  # 按这一栏的 qualifier，不按整条规则
@@ -378,7 +381,7 @@ def stable_id(origin: dict, conditions: dict) -> str:
     if origin.get("catalog") == "v2":
         return f"v2:{origin.get('fact_id')}"
     sid = f"v1:{origin.get('path')}"
-    column = (conditions or {}).get("column")
+    column = (conditions or {}).get("column") or origin.get("column_id")
     if origin.get("path") == "page_columns" and column:
         sid += f"#{column}"
     return sid
@@ -414,7 +417,8 @@ class SubmissionCheckError(Exception):
 
 
 STATES = ("pass", "choose", "fixable", "confirm", "not_applicable")
-OPS = ("canvas.width", "text.size", "text.family")
+OPS = ("canvas.width", "text.size", "text.family", "line.width")
+MAX_LINE_PT = 20.0
 MIN_PT, MAX_PT = 1.0, 200.0
 MAX_WIDTH_MM = 2000.0
 
@@ -528,6 +532,10 @@ def _validate_result(result: object, payload: dict) -> dict:
             w = op.get("width_mm")
             if not canvas.get("width_adjustable") or not _number(w) or not 0 < w <= MAX_WIDTH_MM:
                 raise SubmissionCheckError("invalid_plan", "canvas.width")
+        elif op["op"] == "line.width":
+            w = op.get("width_pt")
+            if not _number(w) or not 0 < w <= MAX_LINE_PT:
+                raise SubmissionCheckError("invalid_plan", "line.width")
         else:
             refs = _strs(op.get("texts"))
             if not refs:
@@ -602,6 +610,12 @@ def _check_op_against_row(op: dict, row: dict, texts: dict) -> None:
                 raise SubmissionCheckError("invalid_plan", "panel label in a body-text op")
     if op["op"] == "canvas.width" and row["check"] != "width_final":
         raise SubmissionCheckError("invalid_plan", "canvas.width on a non-width row")
+    if op["op"] == "line.width" and (
+        row["check"] != "line_width_min" or op["width_pt"] < row["value"] - 0.05
+    ):
+        raise SubmissionCheckError(
+            "invalid_plan", "line.width on a non-line row / below the minimum"
+        )
 
 
 def chosen_ops(
@@ -645,7 +659,7 @@ def chosen_ops(
         for k, o in picked.items()
         if o["op"] != "canvas.width" or len(widths[o["canvas"]]) == 1
     }
-    order = {"canvas.width": 0, "text.size": 1, "text.family": 2}
+    order = {"canvas.width": 0, "text.size": 1, "text.family": 2, "line.width": 3}
     return sorted(picked.values(), key=lambda o: (order[o["op"]], o["ref"]))
 
 
@@ -808,6 +822,8 @@ def _measure(ci: int, c: Canvas) -> tuple[dict, dict[str, tuple[Figure, str]]]:
         "texts": texts,
         "panel_labels_known": known,
         "preflight": sorted({i["id"] for f in c.figures for i in _issues(f, c.profile)}),
+        # 页面上最细的那根数据线（pt；与预检「数据线宽下限」同一个求值器量）；没有数据线 = None
+        "line_width_min_pt": _min_line_pt(c),
     }
     return payload, where
 
@@ -878,11 +894,67 @@ def _applicable(row: dict, t: dict) -> bool:
     return True
 
 
+def _thin_lines(fig: Figure, profile: dict | None, below: float) -> list[tuple[str, float]]:
+    """这张图上页面有效线宽低于 `below` 的数据线 `(gid, 有效 pt)`：照预检「数据线宽下限」同一个求值器
+    （`line-width-below-min`），把下限临时设成 `below` 来量。"""
+    from . import specfix
+
+    if fig.manifest is None:
+        return []
+    prof = copy.deepcopy(profile or {})
+    prof["min_line_width_pt"] = below
+    sev = dict(prof.get("severity") or {})
+    sev["line-width-below-min"] = "warn"
+    prof["severity"] = sev
+    out = []
+    for i in specfix.profile_issues(fig.manifest, prof, fig.scale):
+        eff = (i.get("detail") or {}).get("effective_pt")
+        if i.get("id") == "line-width-below-min" and i.get("gids") and _number(eff):
+            out.append((str(i["gids"][0]), float(eff)))
+    return out
+
+
+#: 量最细数据线时的「下限」：比任何期刊的要求都大，所有数据线都会被报出来
+_LINE_PROBE_PT = 1000.0
+
+
+def _min_line_pt(c: Canvas) -> float | None:
+    vals = [eff for f in c.figures for _, eff in _thin_lines(f, c.profile, _LINE_PROBE_PT)]
+    return round(min(vals), 3) if vals else None
+
+
+def _apply_lines(c: Canvas, op: dict) -> bool:
+    """线宽：把这块画布上低于目标的数据线加粗到目标（页面有效值），直接写 `linewidth` 覆盖再渲染。
+    免费的 specfix 没有「数据线宽下限」这条修法（它只把线宽吸到档位），所以这一步在这里做；改完由调用方重新量。"""
+    from .specfix import _field, _has
+
+    want = float(op["width_pt"])
+    done = True
+    for fig in c.figures:
+        thin = dict(_thin_lines(fig, c.profile, want - 1e-9))
+        if not thin:
+            continue
+        by_gid = {str(e.get("gid")): e for e in (fig.manifest or {}).get("elements") or []}
+        patches = list(fig.patches)
+        for gid in thin:
+            el = by_gid.get(gid)
+            if el is None or not _has(el, "linewidth") or not _number(_field(el, "linewidth")):
+                done = False  # 这根线没有可改的线宽：改不了，留在「需要你确认」
+                continue
+            patches = _upsert(patches, gid, "linewidth", round(want / fig.scale, 3))
+        if patches != fig.patches:
+            _render(fig, patches)
+    return done
+
+
 def _remeasure_ok(op: dict, row: dict, c: Canvas) -> bool:
     """落完之后对真实渲染重新量：**这块画布上这条要求管的全部文字**都满足才算（不只看改过的那几处，
     也算上改不了的画布级文字）。改了的照样保留；还有不满足的，这条在这块画布上留在「需要你确认」。"""
     if op["op"] == "canvas.width":
         return satisfied(row, float(c.page["w"]))
+    if op["op"] == "line.width":
+        low = _min_line_pt(c)
+        return low is not None and satisfied(row, low)
     key = "family" if op["op"] == "text.family" else "size_pt"
     texts: list[dict] = []
     for fig in c.figures:
@@ -923,7 +995,12 @@ def _fits_a_column(rows: list[dict], c: Canvas) -> bool:
 
 
 #: 还没落的操作给前端的目标值（按钮上的字：「加宽到 89 mm」「改成 7 pt」「换成 Arial」）；不给文字短号
-TARGET_KEYS = {"canvas.width": "width_mm", "text.size": "size_pt", "text.family": "family"}
+TARGET_KEYS = {
+    "canvas.width": "width_mm",
+    "text.size": "size_pt",
+    "text.family": "family",
+    "line.width": "width_pt",
+}
 
 
 def _pending_target(pc: dict, ops: dict[str, dict]) -> dict | None:
@@ -1050,6 +1127,8 @@ def run(
             continue
         if op["op"] == "canvas.width":
             ok = _apply_width(c, op)
+        elif op["op"] == "line.width":
+            ok = _apply_lines(c, op)
         else:
             ok = _apply_text(c, op, row, profile, gids)
         results[op["ref"]] = ok and _remeasure_ok(op, row, c)
