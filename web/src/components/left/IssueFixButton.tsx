@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { fixOptions, SINGLE_ACTION_RULES } from '@/lib/issueFix'
+import { fixOptions } from '@/lib/issueFix'
 import { resolveDocumentSpec } from '@/lib/specBinding'
 import { cn } from '@/lib/utils'
 import type { ValidationIssue } from '@/lib/validation'
@@ -85,22 +85,6 @@ export function FixButton({
     )
   }
   const options = fixOptions(issue, profile)
-  if (options.length === 1 && SINGLE_ACTION_RULES.includes(issue.ruleCode)) {
-    // 只有一个动作的单项修复（图例跟随曲线，ADR 0219）：直接一颗按钮写明动作，不出「选择修复」菜单
-    const only = options[0]
-    return (
-      <Button
-        size="sm"
-        variant={variant}
-        data-issue-fix="single"
-        className={cn('shrink-0', className)}
-        disabled={fixing}
-        onClick={() => void runFix(issue, only.choice)}
-      >
-        {pr(`fixOption.${only.labelKey}`, only.params)}
-      </Button>
-    )
-  }
   return (
     <Menu
       width={180}

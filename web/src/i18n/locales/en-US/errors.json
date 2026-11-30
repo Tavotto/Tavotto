@@ -1071,12 +1071,6 @@
     "tickDirection": "Tick direction is {{got}}; the profile requires {{want}}",
     "tickLabelCount": "{{axis}} has {{count}} tick labels; the profile suggests keeping it under {{max}}",
     "unappliedOverride": "{{count}} figure edits on this one haven’t been applied to the render, so the output won’t match the canvas.",
-    "legendSeriesMismatchColor": "This legend entry is {{legend}}, but the data it stands for is {{series}}: readers may match the wrong data",
-    "legendSeriesMismatchLinestyle": "This legend entry uses line style {{legend}}, but the data it stands for uses {{series}}: readers may match the wrong data",
-    "legendSeriesMismatchMarker": "This legend entry uses marker {{legend}}, but the data it stands for uses {{series}}: readers may match the wrong data",
-    "legendSeriesMismatchMarkerFace": "This legend entry's marker fill is {{legend}}, but the data it stands for is {{series}}: readers may match the wrong data",
-    "legendSeriesMismatchMarkerEdge": "This legend entry's marker edge is {{legend}}, but the data it stands for is {{series}}: readers may match the wrong data",
-    "legendSeriesMismatchFace": "This legend entry's fill is {{legend}}, but the data it stands for is {{series}}: readers may match the wrong data",
     "errorbarColorMismatch": "These error bars are {{errorbar}}, the color of another series, while their own data is {{series}}: readers may assign the error to that series",
     "conditionStyleMismatchColor": "The same condition is {{here}} here but {{there}} in another panel: readers have to re-match it in every panel",
     "conditionStyleMismatchMarker": "The same condition uses marker {{here}} here but {{there}} in another panel: readers have to re-match it in every panel"
@@ -1125,7 +1119,6 @@
       "column": "Set to {{name}} width {{mm}} mm",
       "columnMax": "Set to {{name}} (max {{mm}} mm)",
       "double": "Set to double-column width {{mm}} mm",
-      "legendFollowSource": "Make the legend follow the data",
       "single": "Set to single-column width {{mm}} mm"
     },
     "fixing": "Fixing…",

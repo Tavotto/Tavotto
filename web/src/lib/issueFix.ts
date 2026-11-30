@@ -61,16 +61,6 @@ export interface FixBound {
 export type FixPlan =
   | { kind: 'textSize'; objectId: string; sizePt: number; bound?: FixBound }
   | { kind: 'pageWidth'; widthMm: number }
-  /** 图例项「让图例跟随曲线」（ADR 0219 / 0034）：删 handle_*、写 / 清 `binding`，一次 commit */
-  | { kind: 'legendFollow'; objectId: string; gid: string; bindingDefault: unknown }
-
-/** 图例 ↔ 系列不一致（ADR 0219）的单项修复：用户逐条点，**不进「全部修复」**（`batchable` 只收 safe_auto） */
-export const LEGEND_FOLLOW_RULE = 'legend-series-mismatch'
-export const LEGEND_FOLLOW_CHOICE = 'follow_source'
-/** 只有一个选项、界面直接给一颗按钮（不出「选择修复」菜单）的 user_choice 规则 → 按钮文案（`problems.fixOption.*`） */
-const SINGLE_ACTIONS: Record<string, string> = { [LEGEND_FOLLOW_RULE]: 'legendFollowSource' }
-export const SINGLE_ACTION_RULES: readonly string[] = Object.keys(SINGLE_ACTIONS)
-export const singleActionLabelKey = (ruleCode: string): string | null => SINGLE_ACTIONS[ruleCode] ?? null
 
 /**
  * 这条问题归哪一路修：`canvas` = 本文件的计划、`engine` = 后端事务、`null` = 修不了。
@@ -101,10 +91,6 @@ export function fixRoute(issue: ValidationIssue, doc: FigureDocument): FixRoute 
     ? doc.objects.find((o) => o.id === issue.objectRef.objectId)
     : undefined
   if (obj?.type === 'text') return 'canvas'
-  // 图例跟随曲线只是写面板 override（与检查器「恢复跟随」同一件事），不走后端修图事务
-  if (issue.ruleCode === LEGEND_FOLLOW_RULE && obj?.type === 'panel' && issue.objectRef.gid) {
-    return 'canvas'
-  }
   if (obj?.type === 'panel' && obj.script && issue.objectRef.gid && ENGINE_FIX_RULES.includes(issue.ruleCode)) {
     return 'engine'
   }
@@ -127,11 +113,6 @@ export interface FixOption {
  * 期刊自有的栏用它自己的栏名。
  */
 export function fixOptions(issue: ValidationIssue, profile: PublicationProfile): FixOption[] {
-  if (issue.ruleCode === LEGEND_FOLLOW_RULE) {
-    return issue.objectRef.gid
-      ? [{ choice: LEGEND_FOLLOW_CHOICE, labelKey: SINGLE_ACTIONS[LEGEND_FOLLOW_RULE] }]
-      : []
-  }
   if (issue.ruleCode !== 'page-width') return []
   return judgedPageColumns(profile).map((c) =>
     (c.qualifier ?? 'exact') === 'max'
@@ -164,16 +145,6 @@ export function planFix(
   const obj = issue.objectRef.objectId
     ? doc.objects.find((o) => o.id === issue.objectRef.objectId)
     : undefined
-  if (issue.ruleCode === LEGEND_FOLLOW_RULE) {
-    const gid = issue.objectRef.gid
-    if (choice !== LEGEND_FOLLOW_CHOICE || obj?.type !== 'panel' || !gid) return null
-    return {
-      kind: 'legendFollow',
-      objectId: obj.id,
-      gid,
-      bindingDefault: issue.technicalDetails.binding_default,
-    }
-  }
   if (obj?.type !== 'text') return null
   switch (issue.ruleCode) {
     case 'font-too-small':

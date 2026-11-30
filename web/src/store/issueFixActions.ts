@@ -15,7 +15,6 @@ import { refuseArtifactOperation, ArtifactValidationError } from '@/lib/artifact
  * * **只走 documentStore**：dirty、undo、autosave 全部照常，与用户手改一模一样。
  */
 import { effectiveOverride } from '@/lib/effectiveOverride'
-import { followSourcePlan } from '@/lib/legendModel'
 import { releaseOwned } from '@/lib/styleOwned'
 import { msg, type UiMessage } from '@/i18n'
 import { EngineError, engineSpecfix, type SpecFixResponse } from '@/lib/api'
@@ -525,19 +524,6 @@ function commitFixes(
         continue
       }
       const obj = d.objects.find((o) => o.id === plan.objectId)
-      if (plan.kind === 'legendFollow') {
-        // 与检查器「恢复跟随图中对象」同一份计划（`legendModel.followSourcePlan`）：删 handle_*，写 / 清 binding
-        if (obj?.type !== 'panel') continue
-        const follow = followSourcePlan(plan.gid, plan.bindingDefault)
-        obj.overrides = obj.overrides.filter(
-          (p) => !follow.remove.some((t) => t.gid === p.gid && t.prop === p.prop),
-        )
-        for (const set of follow.set) {
-          obj.overrides = obj.overrides.filter((p) => !(p.gid === set.gid && p.prop === set.prop))
-          obj.overrides.push({ ...set })
-        }
-        continue
-      }
       if (obj?.type === 'text') obj.sizePt = plan.sizePt
     }
     for (const [id, overrides] of panels) {
@@ -555,11 +541,7 @@ function commitFixes(
       releaseOwned(d, obj, written)
     }
   })
-  const rerender = new Set([
-    ...panels.keys(),
-    ...plans.flatMap((p) => (p.kind === 'legendFollow' ? [p.objectId] : [])),
-  ])
-  for (const id of rerender) {
+  for (const id of panels.keys()) {
     const next = useDocumentStore.getState().doc.objects.find((o) => o.id === id)
     if (next?.type === 'panel') requestRender(next, true)
   }
