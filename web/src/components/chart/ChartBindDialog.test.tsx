@@ -94,7 +94,7 @@ it('recovered SVG data remains a visible draft until preview and one explicit un
   await act(async () => useChartBindStore.getState().openFor(panel))
   const notice = document.querySelector('[data-chart-restored]')
   expect(notice).not.toBeNull()
-  expect(notice?.textContent).toContain('SVG')
+  expect(notice?.textContent).toContain('上次的数据')
   expect(document.querySelector<HTMLTextAreaElement>('[data-chart-data]')?.value).toBe('x\ty\n1\t2\n3\t8')
   expect(currentPanel().chart).toBeUndefined()
   expect(useDocumentStore.getState().past.length).toBe(history)

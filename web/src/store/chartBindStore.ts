@@ -8,6 +8,7 @@ import type { ChartSourceRef, PanelChartState, PanelObject } from '@/types/docum
 import { useDocumentStore } from '@/store/documentStore'
 import { renderRequestIdentity } from '@/store/renderStore'
 import { validComputedFrame, type PairedFrameAuthority } from '@/lib/chartFrame'
+import { graphicRank } from '@/lib/chartSceneNodes'
 import type { FigureOrigin } from '@/types/document'
 
 export type ChartBindStep = 'scene' | 'data' | 'confirm' | 'error'
@@ -260,9 +261,11 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       try {
         const scene = await (s.chartSource !== undefined ? chartInspect(s.file!, structuredClone(s.chartSource)) : chartInspect(s.file!))
         if (!ownsRequest(s)) return
-        const graphic = scene.nodes.find(n =>
-          ['path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'image', 'use', 'g'].includes(n.tag)
-          && !['figure_1', 'patch_1'].includes(n.id))
+        // 默认挑最像数据的图元：有颜色的线 / 点 / 柱优先，坐标轴与刻度其次，容器 <g> 最后
+        const graphic = scene.nodes
+          .filter(n => ['path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'image', 'use', 'g'].includes(n.tag)
+            && !['figure_1', 'patch_1'].includes(n.id))
+          .sort((a, b) => graphicRank(a) - graphicRank(b))[0]
         const restored = s.draftSource === 'new' && s.formRev === 0 ? scene.restored_chart : undefined
         const render = restored && !s.draftRender ? scene.restored_render : s.draftRender
         const form = restored ? formFor(restored) : s.form

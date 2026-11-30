@@ -5,11 +5,13 @@ import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
 import { TextArea, TextInput } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
-import { Notice } from '@/components/ui/Notice'
+import { Details, Summary } from '@/components/ui/Details'
+import { Segmented } from '@/components/ui/Segmented'
 import { msg } from '@/i18n/message'
 import { formatTime } from '@/i18n/format'
 import { fileUrl } from '@/lib/api'
 import { applyComputedFrameDraft } from '@/lib/chartFrame'
+import { graphicRank, inkOf } from '@/lib/chartSceneNodes'
 import { takeProjectCheckpoint } from '@/lib/timelineCheckpoint'
 import { finishActiveGesture } from '@/store/gestureCoordinator'
 import { chartBindConfirmReady, chartBindPanelUnchanged, useChartBindStore } from '@/store/chartBindStore'
@@ -76,159 +78,241 @@ export function ChartBindDialog() {
     { value: 'errorbar', label: t('chartBind.kind.errorbar') },
     { value: 'image', label: t('chartBind.kind.image') },
   ]
-  const scaleOptions = [
+  const scaleItems = [
     { value: 'linear' as const, label: t('chartBind.scaleLinear') },
     { value: 'log' as const, label: t('chartBind.scaleLog') },
   ]
+  // 粘贴的表格第一行就是列名：给列名输入当候选，免得用户自己对照着敲
+  const columns = dataColumns(s.form.datasetText)
+  // 能当「曲线」的图元：容器 <g> 放最后，真正画出来的线 / 点 / 柱排前面
+  const graphics = (s.scene?.nodes ?? [])
+    .filter(n => GRAPHIC_TAGS.includes(n.tag) && !['figure_1', 'patch_1'].includes(n.id))
+    .sort((a, b) => graphicRank(a) - graphicRank(b))
+  // 下拉里给每个图元一个人话名字（「线 1」「点 2」）和它自己的颜色小块；内部 id 只做小字提示
+  const counters: Record<string, number> = {}
+  const graphicOptions = graphics.map(n => {
+    const kind = tagLabel(n, t)
+    counters[kind] = (counters[kind] ?? 0) + 1
+    const color = inkOf(n)
+    return {
+      value: n.id, group: graphicRank(n) >= 2 ? t('chartBind.otherMarks') : undefined,
+      label: `${kind} ${counters[kind]}`,
+      icon: <span aria-hidden className="inline-block size-2.5 rounded-full border border-border"
+        style={color ? { background: color, borderColor: color } : undefined} />,
+    }
+  })
+  const columnOptions = (current: string) => [...new Set([...columns, ...(current ? [current] : [])])]
+    .map(c => ({ value: c, label: c }))
+  const rows = dataRows(s.form.datasetText)
+  const seriesDone = s.form.series.every(sr => sr.node && (sr.kind === 'image' || (sr.xCol && sr.yCol)))
+  const step = (n: number, title: string, done = false) => (
+    <div className="flex items-baseline gap-2">
+      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-surface-2 text-xs font-medium tabular-nums text-ink-2">{done ? '✓' : n}</span>
+      <h3 className="type-title">{title}</h3>
+    </div>
+  )
+  const numberCell = (label: string, value: number, onChange: (v: number) => void, attrs: Record<string, string>) => (
+    <TextInput aria-label={label} type="number" value={value} className="w-full tabular-nums"
+      onChange={e => onChange(Number(e.target.value))} {...attrs} />
+  )
   return (
     <Dialog open={s.open} onOpenChange={o => { if (!o) s.close() }}
       title={t('chartBind.title')} size="xl"
       footer={{
         secondary: <Button onClick={s.close}>{t('chartBind.cancel')}</Button>,
-        primary: <Button data-chart-bind-action={ready ? 'confirm' : 'preview'}
+        primary: <Button variant="primary" data-chart-bind-action={ready ? 'confirm' : 'preview'}
           disabled={s.busy || !s.scene}
           onClick={ready ? () => { void confirm() } : () => { void s.confirmBinding() }}>
           {s.busy ? t('chartBind.generating') : ready ? t('chartBind.confirm') : t('chartBind.preview')}
         </Button>,
       }}>
-      <div data-chart-bind-dialog className="space-y-4">
-        <p className="text-sm text-ink-2">{t('chartBind.fileLabel')}: {s.file}</p>
-        {!s.scene && s.error && <Button onClick={() => { void s.loadScene() }}>{t('chartBind.retryScene')}</Button>}
-        <fieldset disabled={!s.scene} className="space-y-4">
-          <fieldset>
-            <legend className="type-title mb-2">{t('chartBind.rect')}</legend>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {[t('chartBind.rectX'), t('chartBind.rectY'), t('chartBind.rectWidth'), t('chartBind.rectHeight')].map((label, i) => (
-                <label key={i} className="grid gap-1 text-xs text-ink-2">{label}
-                  <TextInput aria-label={label} data-chart-rect={i} type="number" value={s.form.rect[i]}
-                    onChange={e => { const rect = [...s.form.rect] as [number, number, number, number]; rect[i] = Number(e.target.value); s.patchForm({ rect }) }} />
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <label className="grid gap-1 text-xs text-ink-2">{t('chartBind.axesNodes')}
-            <TextArea aria-label={t('chartBind.axesNodes')} data-chart-axes-nodes
-              value={s.form.axesNodes.join('\n')} rows={2}
-              onChange={e => s.patchForm({ axesNodes: e.target.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean) })} />
-          </label>
-          <p className="text-xs text-ink-3">{t('chartBind.axesNodesHelp')}</p>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {(['x', 'y'] as const).filter(axis => axis !== 'x' || s.form.xKind === 'numeric').map(axis => (
-              <fieldset key={axis} data-chart-axis={axis} className="space-y-2">
-                <legend className="type-title">{axis === 'x' ? t('chartBind.axis.x') : t('chartBind.axis.y')}</legend>
-                <Select ariaLabel={t('chartBind.scale')} value={s.form[axis].scale} options={scaleOptions}
-                  onChange={scale => s.patchForm({ [axis]: { ...s.form[axis], scale } })} />
-                <div className="grid grid-cols-2 gap-2">
-                  {(['p1_user', 'p1_value', 'p2_user', 'p2_value'] as const).map(key => {
-                    const labels = { p1_user: t('chartBind.firstPosition'), p1_value: t('chartBind.firstValue'), p2_user: t('chartBind.secondPosition'), p2_value: t('chartBind.secondValue') }
-                    return <label key={key} className="grid gap-1 text-xs text-ink-2">{labels[key]}
-                      <TextInput aria-label={labels[key]} data-chart-axis-field={key} type="number" value={s.form[axis][key]}
-                        onChange={e => s.patchForm({ [axis]: { ...s.form[axis], [key]: Number(e.target.value) } })} />
-                    </label>
-                  })}
-                </div>
-              </fieldset>
-            ))}
-          </div>
-          <Select ariaLabel={t('chartBind.xKind')} value={s.form.xKind}
-            options={[{ value: 'numeric', label: t('chartBind.numeric') }, { value: 'categorical', label: t('chartBind.categorical') }]}
-            onChange={xKind => s.patchForm({ xKind })} />
-          {s.form.xKind === 'categorical' && <TextInput aria-label={t('chartBind.categoriesCol')} placeholder={t('chartBind.categoriesCol')}
-            value={s.form.categoriesCol} onChange={e => s.patchForm({ categoriesCol: e.target.value })} />}
-          <fieldset className="space-y-3">
-            <legend className="type-title mb-2">{t('chartBind.series')}</legend>
-            {s.form.series.map((sr, i) => (
-              <div key={i} data-chart-series={i} className="space-y-2 border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                  <Select ariaLabel={t('chartBind.seriesType')} value={sr.kind} options={kinds}
-                    onChange={kind => s.patchSeries(i, { kind })} />
-                  <Button disabled={s.form.series.length === 1} data-chart-series-remove={i} onClick={() => s.removeSeries(i)}>{t('chartBind.removeSeries')}</Button>
-                </div>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  <TextInput aria-label={t('chartBind.seriesNode')} data-chart-series-field="node" list="chart-bind-nodes"
-                    value={sr.node} placeholder={t('chartBind.seriesNode')} onChange={e => s.patchSeries(i, { node: e.target.value })} />
+      <div data-chart-bind-dialog className="grid gap-6 md:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+        {/* 左：看图。没预览时只放原图；有预览时原图与新图并排，一眼对照 */}
+        <section className="min-w-0 space-y-3 md:sticky md:top-0 md:self-start">
+          <figure className="min-w-0 space-y-1">
+            <figcaption className="flex min-w-0 gap-1.5 text-xs text-ink-2">{t('chartBind.original')}
+              <span className="truncate text-ink-3" title={s.file ?? undefined}>{s.file}</span></figcaption>
+            {s.file && <img alt={t('chartBind.original')} src={fileUrl(s.file)}
+              className="h-56 w-full rounded-lg border border-border bg-paper object-contain p-2" />}
+          </figure>
+          {s.previewSvg && <figure data-chart-comparison className="min-w-0 space-y-1">
+            <figcaption className="text-xs text-ink-2">{t('chartBind.computed')}</figcaption>
+            <img alt={t('chartBind.computed')} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(s.previewSvg)}`}
+              className="h-56 w-full rounded-lg border border-border bg-paper object-contain p-2" />
+          </figure>}
+          {s.draftSource === 'svg' && <p data-chart-restored className="text-xs text-ink-2" title={t('chartBind.restoredHelp')}>
+            {t('chartBind.restoredTitle')}
+          </p>}
+        </section>
+
+        {/* 右：三步。常用的只露这三件事，其余收进「更多设置」 */}
+        <div className="min-w-0 space-y-6">
+          {!s.scene && s.error && <Button onClick={() => { void s.loadScene() }}>{t('chartBind.retryScene')}</Button>}
+          <fieldset disabled={!s.scene} className="space-y-6">
+            <section className="space-y-2">
+              {step(1, t('chartBind.stepData'), columns.length > 0 && rows > 0)}
+              <TextArea aria-label={t('chartBind.data')} data-chart-data rows={5} maxRows={10}
+                className="font-mono text-xs" value={s.form.datasetText} placeholder={t('chartBind.dataPlaceholder')}
+                onChange={e => s.patchForm({ datasetText: e.target.value })} />
+              {columns.length > 0 && <p className="truncate text-xs text-ink-3">{t('chartBind.columnsFound', { count: rows, columns: columns.join('、') })}</p>}
+              {s.form.series.some(sr => sr.kind === 'image') && <TextArea aria-label={t('chartBind.gridData')} data-chart-grid rows={4}
+                className="font-mono text-xs" placeholder={t('chartBind.gridData')}
+                value={s.form.gridText} onChange={e => s.patchForm({ gridText: e.target.value })} />}
+            </section>
+
+            <section className="space-y-2">
+              {step(2, t('chartBind.stepSeries'), seriesDone)}
+              {s.form.series.map((sr, i) => (
+                <div key={i} data-chart-series={i} className="space-y-2 rounded-lg border border-border p-2.5">
+                  <div className="grid grid-cols-[minmax(0,1fr)_7rem_auto] items-center gap-2">
+                    <Select ariaLabel={t('chartBind.seriesNode')} value={sr.node} placeholder={t('chartBind.seriesNode')}
+                      options={graphicOptions} onChange={node => s.patchSeries(i, { node })} />
+                    <Select ariaLabel={t('chartBind.seriesType')} value={sr.kind} options={kinds}
+                      onChange={kind => s.patchSeries(i, { kind })} />
+                    {s.form.series.length > 1 ? <Button variant="ghost" size="sm" data-chart-series-remove={i}
+                      aria-label={t('chartBind.removeSeries')} title={t('chartBind.removeSeries')} onClick={() => s.removeSeries(i)}>×</Button>
+                      : <span className="w-7" aria-hidden />}
+                  </div>
                   {sr.kind === 'image' ? <TextInput aria-label={t('chartBind.colorbarNode')} data-chart-series-field="colorbar"
                     list="chart-bind-nodes" value={sr.cbarNode ?? ''} placeholder={t('chartBind.colorbarNode')}
-                    onChange={e => s.patchSeries(i, { cbarNode: e.target.value })} /> : <>
-                    <TextInput aria-label={t('chartBind.xColumn')} data-chart-series-field="x" value={sr.xCol}
-                      placeholder={t('chartBind.xColumn')} onChange={e => s.patchSeries(i, { xCol: e.target.value })} />
-                    <TextInput aria-label={t('chartBind.yColumn')} data-chart-series-field="y" value={sr.yCol}
-                      placeholder={t('chartBind.yColumn')} onChange={e => s.patchSeries(i, { yCol: e.target.value })} />
-                    {(sr.kind === 'bar' || sr.kind === 'errorbar') && <TextInput aria-label={t('chartBind.errorColumn')}
-                      value={sr.yerrCol ?? ''} placeholder={t('chartBind.errorColumn')} onChange={e => s.patchSeries(i, { yerrCol: e.target.value })} />}
-                  </>}
+                    onChange={e => s.patchSeries(i, { cbarNode: e.target.value })} />
+                    : <div className="grid grid-cols-2 gap-2">
+                      <Select ariaLabel={t('chartBind.xColumn')} value={sr.xCol} options={columnOptions(sr.xCol)}
+                        prefix="X" placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')} disabled={columns.length === 0 && !sr.xCol}
+                        onChange={xCol => s.patchSeries(i, { xCol })} />
+                      <Select ariaLabel={t('chartBind.yColumn')} value={sr.yCol} options={columnOptions(sr.yCol)}
+                        prefix="Y" placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')} disabled={columns.length === 0 && !sr.yCol}
+                        onChange={yCol => s.patchSeries(i, { yCol })} />
+                      {(sr.kind === 'bar' || sr.kind === 'errorbar') && <Select ariaLabel={t('chartBind.errorColumn')}
+                        className="col-span-2" value={sr.yerrCol ?? ''} options={columnOptions(sr.yerrCol ?? '')}
+                        prefix={t('chartBind.errorColumn')} placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')}
+                        onChange={yerrCol => s.patchSeries(i, { yerrCol })} />}
+                    </div>}
                 </div>
-              </div>
-            ))}
-            <Button data-chart-series-add onClick={s.addSeries}>{t('chartBind.addSeries')}</Button>
-          </fieldset>
-          <fieldset className="space-y-3">
-            <legend className="type-title mb-2">{t('chartBind.legend.title')}</legend>
-            {s.form.legend.map((lg, li) => (
-              <div key={li} data-chart-legend={li} className="space-y-2 border-b border-border pb-3">
-                <div className="flex items-center gap-2">
-                  <TextInput aria-label={t('chartBind.legend.region')} data-chart-legend-node
-                    list="chart-bind-nodes" value={lg.node} placeholder={t('chartBind.legend.region')}
-                    onChange={e => s.patchLegend(li, { node: e.target.value })} />
-                  <Button data-chart-legend-remove={li} onClick={() => s.removeLegend(li)}>{t('chartBind.legend.remove')}</Button>
+              ))}
+              <Button variant="ghost" size="sm" className="-ml-2" data-chart-series-add onClick={s.addSeries}>+ {t('chartBind.addSeries')}</Button>
+            </section>
+
+            <section className="space-y-2">
+              {step(3, t('chartBind.stepAxes'))}
+              <p className="text-xs text-ink-3">{t('chartBind.axesHint')}</p>
+              {(['x', 'y'] as const).filter(axis => axis !== 'x' || s.form.xKind === 'numeric').map(axis => (
+                <div key={axis} data-chart-axis={axis} className="grid grid-cols-[1.5rem_minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2">
+                  <span className="text-sm font-medium text-ink-2">{axis.toUpperCase()}</span>
+                  {numberCell(t('chartBind.firstValue'), s.form[axis].p1_value, v => s.patchForm({ [axis]: { ...s.form[axis], p1_value: v } }), { 'data-chart-axis-field': 'p1_value' })}
+                  <span className="text-xs text-ink-3">{t('chartBind.to')}</span>
+                  {numberCell(t('chartBind.secondValue'), s.form[axis].p2_value, v => s.patchForm({ [axis]: { ...s.form[axis], p2_value: v } }), { 'data-chart-axis-field': 'p2_value' })}
+                  <Segmented compact ariaLabel={t('chartBind.scale')} value={s.form[axis].scale} items={scaleItems}
+                    onChange={scale => s.patchForm({ [axis]: { ...s.form[axis], scale } })} />
                 </div>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {[t('chartBind.legend.rectX'), t('chartBind.legend.rectY'), t('chartBind.legend.rectWidth'), t('chartBind.legend.rectHeight')].map((label, i) => (
-                    <label key={i} className="grid gap-1 text-xs text-ink-2">{label}
-                      <TextInput aria-label={label} data-chart-legend-rect={i} type="number" value={lg.rect[i]}
-                        onChange={e => { const rect = [...lg.rect] as [number, number, number, number]; rect[i] = Number(e.target.value); s.patchLegend(li, { rect }) }} />
-                    </label>
-                  ))}
-                </div>
-                <p className="text-xs text-ink-3">{t('chartBind.legend.entries')}</p>
-                {lg.entries.map((entry, k) => (
-                  <div key={k} data-chart-legend-entry={k} className="grid gap-2 sm:grid-cols-[5rem_1fr_1fr_auto]">
-                    <TextInput aria-label={t('chartBind.legend.entryIndex')} data-chart-legend-entry-index type="number"
-                      value={entry.index} onChange={e => s.patchLegendEntry(li, k, { index: Number(e.target.value) })} />
-                    <TextInput aria-label={t('chartBind.legend.entryLabel')} data-chart-legend-entry-label
-                      list="chart-bind-legend-texts" value={entry.label} placeholder={t('chartBind.legend.entryLabel')}
-                      onChange={e => s.patchLegendEntry(li, k, { label: e.target.value })} />
-                    <Select ariaLabel={t('chartBind.legend.follow')} value={entry.seriesNode}
-                      options={[{ value: '', label: t('chartBind.legend.custom') },
-                        ...s.form.series.filter(sr => sr.node).map(sr => ({ value: sr.node, label: sr.node }))]}
-                      onChange={v => s.patchLegendEntry(li, k, { seriesNode: v })} />
-                    <Button disabled={lg.entries.length === 1} data-chart-legend-entry-remove={k}
-                      onClick={() => s.removeLegendEntry(li, k)}>{t('chartBind.legend.removeEntry')}</Button>
+              ))}
+              {s.form.xKind === 'categorical' && <TextInput aria-label={t('chartBind.categoriesCol')} placeholder={t('chartBind.categoriesCol')}
+                list="chart-bind-columns" value={s.form.categoriesCol} onChange={e => s.patchForm({ categoriesCol: e.target.value })} />}
+            </section>
+
+            <Details className="space-y-4 border-t border-border pt-3">
+              <Summary className="cursor-default text-sm text-ink-2">{t('chartBind.more')}</Summary>
+              <div className="space-y-4 pt-2">
+                <Select ariaLabel={t('chartBind.xKind')} value={s.form.xKind}
+                  options={[{ value: 'numeric', label: t('chartBind.numeric') }, { value: 'categorical', label: t('chartBind.categorical') }]}
+                  onChange={xKind => s.patchForm({ xKind })} />
+                <fieldset className="space-y-1.5">
+                  <legend className="text-xs text-ink-2">{t('chartBind.rect')}</legend>
+                  <div className="grid grid-cols-4 gap-2">
+                    {[t('chartBind.rectX'), t('chartBind.rectY'), t('chartBind.rectWidth'), t('chartBind.rectHeight')].map((label, i) => (
+                      <TextInput key={i} aria-label={label} title={label} data-chart-rect={i} type="number" value={s.form.rect[i]}
+                        onChange={e => { const rect = [...s.form.rect] as [number, number, number, number]; rect[i] = Number(e.target.value); s.patchForm({ rect }) }} />
+                    ))}
                   </div>
+                </fieldset>
+                <label className="grid gap-1.5 text-xs text-ink-2" title={t('chartBind.axesNodesHelp')}>{t('chartBind.axesNodes')}
+                  <TextArea aria-label={t('chartBind.axesNodes')} data-chart-axes-nodes className="font-mono text-xs"
+                    value={s.form.axesNodes.join('\n')} rows={2}
+                    onChange={e => s.patchForm({ axesNodes: e.target.value.split(/\r?\n/).map(v => v.trim()).filter(Boolean) })} />
+                </label>
+                {(['x', 'y'] as const).filter(axis => axis !== 'x' || s.form.xKind === 'numeric').map(axis => (
+                  <fieldset key={axis} className="space-y-1.5">
+                    <legend className="text-xs text-ink-2">{axis === 'x' ? t('chartBind.axis.x') : t('chartBind.axis.y')}</legend>
+                    <div className="grid grid-cols-2 gap-2">
+                      {numberCell(t('chartBind.firstPosition'), s.form[axis].p1_user, v => s.patchForm({ [axis]: { ...s.form[axis], p1_user: v } }), { 'data-chart-axis-field': 'p1_user', title: t('chartBind.firstPosition') })}
+                      {numberCell(t('chartBind.secondPosition'), s.form[axis].p2_user, v => s.patchForm({ [axis]: { ...s.form[axis], p2_user: v } }), { 'data-chart-axis-field': 'p2_user', title: t('chartBind.secondPosition') })}
+                    </div>
+                  </fieldset>
                 ))}
-                <Button data-chart-legend-entry-add onClick={() => s.addLegendEntry(li)}>{t('chartBind.legend.addEntry')}</Button>
+                <fieldset className="space-y-2">
+                  <legend className="text-xs text-ink-2">{t('chartBind.legend.title')}</legend>
+                  {s.form.legend.map((lg, li) => (
+                    <div key={li} data-chart-legend={li} className="space-y-2 rounded-lg border border-border p-2.5">
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
+                        <TextInput aria-label={t('chartBind.legend.region')} data-chart-legend-node
+                          list="chart-bind-nodes" value={lg.node} placeholder={t('chartBind.legend.region')}
+                          onChange={e => s.patchLegend(li, { node: e.target.value })} />
+                        <Button variant="ghost" size="sm" data-chart-legend-remove={li} onClick={() => s.removeLegend(li)}>{t('chartBind.legend.remove')}</Button>
+                      </div>
+                      <div className="grid grid-cols-4 gap-2">
+                        {[t('chartBind.legend.rectX'), t('chartBind.legend.rectY'), t('chartBind.legend.rectWidth'), t('chartBind.legend.rectHeight')].map((label, i) => (
+                          <TextInput key={i} aria-label={label} title={label} data-chart-legend-rect={i} type="number" value={lg.rect[i]}
+                            onChange={e => { const rect = [...lg.rect] as [number, number, number, number]; rect[i] = Number(e.target.value); s.patchLegend(li, { rect }) }} />
+                        ))}
+                      </div>
+                      <p className="text-xs text-ink-3" title={t('chartBind.legend.entries')}>{t('chartBind.legend.entriesShort')}</p>
+                      {lg.entries.map((entry, k) => (
+                        <div key={k} data-chart-legend-entry={k} className="grid grid-cols-[3.5rem_minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2">
+                          <TextInput aria-label={t('chartBind.legend.entryIndex')} data-chart-legend-entry-index type="number"
+                            value={entry.index} onChange={e => s.patchLegendEntry(li, k, { index: Number(e.target.value) })} />
+                          <TextInput aria-label={t('chartBind.legend.entryLabel')} data-chart-legend-entry-label
+                            list="chart-bind-legend-texts" value={entry.label} placeholder={t('chartBind.legend.entryLabel')}
+                            onChange={e => s.patchLegendEntry(li, k, { label: e.target.value })} />
+                          <Select ariaLabel={t('chartBind.legend.follow')} value={entry.seriesNode}
+                            options={[{ value: '', label: t('chartBind.legend.custom') },
+                              ...s.form.series.filter(sr => sr.node).map(sr => ({ value: sr.node, label: sr.node }))]}
+                            onChange={v => s.patchLegendEntry(li, k, { seriesNode: v })} />
+                          <Button variant="ghost" size="sm" disabled={lg.entries.length === 1} data-chart-legend-entry-remove={k}
+                            aria-label={t('chartBind.legend.removeEntry')} title={t('chartBind.legend.removeEntry')}
+                            onClick={() => s.removeLegendEntry(li, k)}>×</Button>
+                        </div>
+                      ))}
+                      <Button variant="ghost" size="sm" data-chart-legend-entry-add onClick={() => s.addLegendEntry(li)}>{t('chartBind.legend.addEntry')}</Button>
+                    </div>
+                  ))}
+                  {s.form.legend.length === 0 && <Button variant="ghost" size="sm" data-chart-legend-add onClick={s.addLegend}>{t('chartBind.legend.add')}</Button>}
+                </fieldset>
               </div>
-            ))}
-            {s.form.legend.length === 0 && <Button data-chart-legend-add onClick={s.addLegend}>{t('chartBind.legend.add')}</Button>}
+            </Details>
             <datalist id="chart-bind-legend-texts">
               {s.scene?.nodes.filter(n => n.text).map(n => <option key={n.id} value={n.text!}>{n.id}</option>)}
             </datalist>
+            <datalist id="chart-bind-nodes">{s.scene?.nodes.map(n => <option key={n.id} value={n.id}>{n.text ?? n.tag}</option>)}</datalist>
+            <datalist id="chart-bind-columns">{columns.map(c => <option key={c} value={c} />)}</datalist>
           </fieldset>
-          <datalist id="chart-bind-nodes">{s.scene?.nodes.map(n => <option key={n.id} value={n.id}>{n.text ?? n.tag}</option>)}</datalist>
-          <label className="grid gap-1 text-xs text-ink-2">{t('chartBind.data')}
-            <TextArea aria-label={t('chartBind.data')} data-chart-data rows={5} maxRows={12}
-              className="font-mono" value={s.form.datasetText} placeholder={t('chartBind.dataPlaceholder')}
-              onChange={e => s.patchForm({ datasetText: e.target.value })} />
-          </label>
-          {s.form.series.some(sr => sr.kind === 'image') && <label className="grid gap-1 text-xs text-ink-2">{t('chartBind.gridData')}
-            <TextArea aria-label={t('chartBind.gridData')} data-chart-grid rows={4} className="font-mono"
-              value={s.form.gridText} onChange={e => s.patchForm({ gridText: e.target.value })} />
-          </label>}
-        </fieldset>
-        {s.draftSource === 'svg' && <Notice data-chart-restored title={t('chartBind.restoredTitle')}>
-          {t('chartBind.restoredHelp')}
-        </Notice>}
-        {s.error && <p className="text-sm text-danger-content">{s.error.code ? `[${s.error.code}] ` : ''}{s.error.message}</p>}
-        {confirmError && <p className="text-sm text-danger-content" data-chart-confirm-error>{confirmError}</p>}
-        {s.previewSvg && <div data-chart-comparison className="grid gap-3 sm:grid-cols-2">
-          <figure className="min-w-0"><figcaption className="text-xs text-ink-2">{t('chartBind.original')}</figcaption>
-            <img alt={t('chartBind.original')} src={fileUrl(s.file!)} className="max-h-72 w-full bg-paper" />
-          </figure>
-          <figure className="min-w-0"><figcaption className="text-xs text-ink-2">{t('chartBind.computed')}</figcaption>
-            <img alt={t('chartBind.computed')} src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(s.previewSvg)}`} className="max-h-72 w-full bg-paper" />
-          </figure>
-        </div>}
+          {s.error && <p className="text-sm text-danger-content">{s.error.message}</p>}
+          {confirmError && <p className="text-sm text-danger-content" data-chart-confirm-error>{confirmError}</p>}
+        </div>
       </div>
     </Dialog>
   )
+}
+
+const GRAPHIC_TAGS = ['path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'image', 'use', 'g']
+
+/** 列名下面有几行数据（空行不算）。 */
+function dataRows(text: string): number {
+  return Math.max(0, text.split(/\r?\n/).filter(line => line.trim()).length - 1)
+}
+
+/** 表格第一行（逗号 / 制表符分隔）当列名。 */
+function dataColumns(text: string): string[] {
+  const first = text.split(/\r?\n/).find(line => line.trim()) ?? ''
+  const sep = first.includes('\t') ? '\t' : ','
+  return first.split(sep).map(c => c.trim().replace(/^"|"$/g, '')).filter(Boolean)
+}
+
+function tagLabel(n: { id: string, tag: string }, t: (key: string) => string): string {
+  const tag = n.tag
+  if (graphicRank(n) === 2) return t('chartBind.tag.axis')
+  if (tag === 'g') return t('chartBind.tag.group')
+  if (tag === 'image') return t('chartBind.tag.image')
+  if (tag === 'rect') return t('chartBind.tag.rect')
+  if (tag === 'circle' || tag === 'ellipse' || tag === 'use') return t('chartBind.tag.marker')
+  return t('chartBind.tag.line')
 }
