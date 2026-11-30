@@ -2817,7 +2817,24 @@ def _selftest_failure(
     return out
 
 
-def worker_self_test(python: str) -> dict:
+def _mask_selftest_root(text: str, tmp: str) -> str:
+    """自检临时根（原样与 realpath 两种写法，正反斜杠都算）在文本里换成 `<selftest>`：
+    守卫的 `[guard]` 行与 traceback 都会带它，Windows 上里面有用户名（ADR 0221 §五）。"""
+    roots = {tmp}
+    try:
+        roots.add(os.path.realpath(tmp))
+    except OSError:
+        pass
+    for root in sorted(roots, key=len, reverse=True):
+        for variant in sorted(
+            {root, root.replace("\\", "/"), root.replace("/", "\\")}, key=len, reverse=True
+        ):
+            if variant:
+                text = text.replace(variant, "<selftest>")
+    return text
+
+
+def worker_self_test(python: str, *, probe: dict | None = None) -> dict:
     """真起一次 worker 跑通一次 build——验证的第三层。
 
     前两层（import 缺的那个包、import matplotlib）由 `probe_environment` 完成。
@@ -2826,6 +2843,10 @@ def worker_self_test(python: str) -> dict:
     子进程里才崩，都只有真跑一次才看得见）。
 
     argv 走 `execspec.worker_argv`——worker 命令行的唯一出处，这里不另拼一份。
+
+    `probe`（仅关键字，默认 None = 与以前逐字节相同）：修复会话的现场复现（ADR 0221 §五）传一个空 dict 进来，
+    同一条自检跑完后里面多出 `reply`（worker 回复里的账本位置类别与摘要，闭集）、`stderr_tail`（worker 标准错误尾部，
+    临时根已换成占位符）；build 请求多带 `selftest_probe: true`，worker 才回账本。返回值形状不变。
     """
     if devfault.active(devfault.FAULT_SELFTEST_BLOCKED):
         # 仅开发（ADR 0221 §六，`TAVOTTO_DEV=1` 才进来）：模拟自检被写入守卫拦了自己的输出（TVD-FTH9 形）
@@ -2859,7 +2880,9 @@ def worker_self_test(python: str) -> dict:
                 bundled=pool.same_python(python, runtime.bundled_python())
             ),
         )
-        env_build = pool.build_envelope({"cmd": "build"})
+        env_build = pool.build_envelope(
+            {"cmd": "build", **({"selftest_probe": True} if probe is not None else {})}
+        )
         env_stop = pool.build_envelope({"cmd": "shutdown"})
         # Conda 环境：自检也用激活后的环境（与 worker 同一个启动决策：解释器路径的纯函数）；激活与自检共用一个预算
         child_env, remaining = launcher.activate_within(
@@ -2892,6 +2915,8 @@ def worker_self_test(python: str) -> dict:
                 "detail": f"worker 自检超时（{SELFTEST_TIMEOUT_S}s）",
                 "failure": _selftest_failure(SELFTEST_STAGE_TIMEOUT),
             }
+        if probe is not None:
+            probe["stderr_tail"] = _mask_selftest_root(stderr or "", tmp)[-4096:]
         for line in (stdout or "").splitlines():
             try:
                 resp = json.loads(line)
@@ -2903,6 +2928,8 @@ def worker_self_test(python: str) -> dict:
                 and resp.get("request_id") == env_build["request_id"]
                 and "ok" in resp
             ):
+                if probe is not None:
+                    probe["reply"] = resp
                 if resp.get("ok"):
                     # `stems` 才是「捕获到几张图」——调用方据此断言 worker
                     # 是真跑通了，而不是「函数返回了 True」。

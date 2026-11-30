@@ -737,6 +737,8 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
     assert {
         "read_run_report",
         "read_environment_checks",
+        # ADR 0221 第 5 期：现场复现环境自检（细节见 tests/test_fixtools_environment_selftest.py）
+        "run_environment_selftest",
         "read_file",
         "list_dir",
         "find_files",
@@ -778,6 +780,7 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
     } == set(REGISTRY)
     assert {n for n, t in REGISTRY.items() if t.tier == "run"} == {
         "inspect_environment",
+        "run_environment_selftest",
         "try_import",
         "try_run",
         "run_snippet",
