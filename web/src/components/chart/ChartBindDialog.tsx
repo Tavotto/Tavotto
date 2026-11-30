@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 
 import { Dialog } from '@/components/ui/Dialog'
 import { Button } from '@/components/ui/Button'
+import { ICON_SIZE } from '@/components/ui/Icon'
+import { Check, Plus, X } from '@/components/ui/icons'
 import { TextArea, TextInput } from '@/components/ui/Input'
 import { Select } from '@/components/ui/Select'
 import { Details, Summary } from '@/components/ui/Details'
@@ -113,7 +115,7 @@ export function ChartBindDialog() {
   const canPreview = !!s.scene && (ready || (rows > 0 && columns.length > 0 && seriesDone))
   const step = (n: number, title: string, done = false) => (
     <div className="flex items-baseline gap-2">
-      <span className={cn('grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums', done ? 'bg-ink text-surface' : 'bg-surface-2 text-ink-2')}>{done ? '✓' : n}</span>
+      <span className={cn('grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums', done ? 'bg-ink text-surface' : 'bg-surface-2 text-ink-2')}>{done ? <Check size={ICON_SIZE.xs} aria-hidden /> : n}</span>
       <h3 className="type-title">{title}</h3>
     </div>
   )
@@ -183,7 +185,7 @@ export function ChartBindDialog() {
                     <Select ariaLabel={t('chartBind.seriesType')} value={sr.kind} options={kinds}
                       onChange={kind => s.patchSeries(i, { kind })} />
                     {s.form.series.length > 1 ? <Button variant="ghost" size="sm" data-chart-series-remove={i}
-                      aria-label={t('chartBind.removeSeries')} title={t('chartBind.removeSeries')} onClick={() => s.removeSeries(i)}>×</Button>
+                      aria-label={t('chartBind.removeSeries')} title={t('chartBind.removeSeries')} onClick={() => s.removeSeries(i)}><X size={ICON_SIZE.xs} aria-hidden /></Button>
                       : null}
                   </div>
                   {sr.kind === 'image' ? <TextInput aria-label={t('chartBind.colorbarNode')} data-chart-series-field="colorbar"
@@ -203,7 +205,7 @@ export function ChartBindDialog() {
                     </div>}
                 </div>
               ))}
-              <Button variant="ghost" size="sm" className="-ml-2" data-chart-series-add onClick={s.addSeries}>+ {t('chartBind.addSeries')}</Button>
+              <Button variant="ghost" size="sm" className="-ml-2" data-chart-series-add onClick={s.addSeries}><Plus size={ICON_SIZE.xs} aria-hidden />{t('chartBind.addSeries')}</Button>
             </section>
 
             <section className="space-y-2">
@@ -282,7 +284,7 @@ export function ChartBindDialog() {
                             onChange={v => s.patchLegendEntry(li, k, { seriesNode: v })} />
                           <Button variant="ghost" size="sm" disabled={lg.entries.length === 1} data-chart-legend-entry-remove={k}
                             aria-label={t('chartBind.legend.removeEntry')} title={t('chartBind.legend.removeEntry')}
-                            onClick={() => s.removeLegendEntry(li, k)}>×</Button>
+                            onClick={() => s.removeLegendEntry(li, k)}><X size={ICON_SIZE.xs} aria-hidden /></Button>
                         </div>
                       ))}
                       <Button variant="ghost" size="sm" data-chart-legend-entry-add onClick={() => s.addLegendEntry(li)}>{t('chartBind.legend.addEntry')}</Button>
