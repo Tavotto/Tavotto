@@ -37,6 +37,7 @@ import {
   rotatePanels,
   setPanelAspectLocked,
   setPanelOpacity,
+  setPanelRasterKind,
   updateObjects,
 } from '@/store/actions'
 import { reasonText, statusLabel } from '@/lib/readinessText'
@@ -54,7 +55,9 @@ import {
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Row, Section } from '../ui/Field'
+import { Select, type SelectOption } from '../ui/Select'
 import { SummaryRow } from '../ui/SummaryRow'
+import { isRasterKind, RASTER_KINDS, type RasterKind } from '@/lib/rasterKind'
 import { NumberField, TextInput } from '../ui/Input'
 import { Notice, NoticeReveal } from '../ui/Notice'
 import { Tip } from '../ui/Tooltip'
@@ -537,6 +540,8 @@ interface Quality {
   value: string
   hint: string
   bad: boolean
+  /** 位图面板：值右侧放「图的种类」下拉（ADR 0227）；矢量面板没有 */
+  raster?: PanelObject
 }
 
 export function qualityOf(o: PanelObject): Quality {
@@ -563,7 +568,39 @@ export function qualityOf(o: PanelObject): Quality {
     label: pn('effectiveDpi'),
     value: dpi ? `${dpi} dpi` : pn('unknown'),
     hint: pn(bad ? 'dpiHintBad' : 'dpiHint'),
+    raster: o,
   }
+}
+
+/**
+ * 位图面板的「图的种类」：未确认 = 自动（后端 `raster_kind` 的结果，只读素材条目，前端不算像素），
+ * 写「看起来是…」；用户确认后去掉「看起来」。缺席（还没算完）与 `unknown`（判不出）都显示「图的种类」。
+ * 这一期只记录用户的选择，预检 / 导出都不读它。
+ */
+export function RasterKindSelect({ panel }: { panel: PanelObject }) {
+  useTranslation('inspector')
+  const seen = useAssetStore((s) => s.byId[panel.fileId]?.raster_kind?.status)
+  const auto = isRasterKind(seen) ? seen : null
+  const confirmed = isRasterKind(panel.rasterKind) ? panel.rasterKind : null
+  const looks = auto ? pn(`rasterKindLooks.${auto}`) : null
+  const options: SelectOption<'auto' | RasterKind>[] = [
+    {
+      value: 'auto',
+      label: looks ? pn('rasterKindAutoLooks', { looks }) : pn('rasterKindAuto'),
+    },
+    ...RASTER_KINDS.map((k) => ({ value: k, label: pn(`rasterKindName.${k}`) })),
+  ]
+  return (
+    <Select
+      value={confirmed ?? 'auto'}
+      onChange={(v) => setPanelRasterKind(panel.id, v === 'auto' ? null : v)}
+      options={options}
+      triggerLabel={confirmed ? pn(`rasterKindName.${confirmed}`) : (looks ?? pn('rasterKind'))}
+      ariaLabel={pn('rasterKind')}
+      title={pn('rasterKindTip')}
+      className="w-auto min-w-0 max-w-full"
+    />
+  )
 }
 
 function PanelQuality({ objs }: { objs: PanelObject[] }) {
@@ -580,9 +617,18 @@ function PanelQuality({ objs }: { objs: PanelObject[] }) {
         <Tip key={q.id} label={q.hint} side="left">
           <div>
             <Row label={q.label} labelWidth={INSPECTOR_LABEL_W}>
-              <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>
-                {q.value}
-              </span>
+              {q.raster ? (
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>
+                    {q.value}
+                  </span>
+                  <RasterKindSelect panel={q.raster} />
+                </div>
+              ) : (
+                <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>
+                  {q.value}
+                </span>
+              )}
             </Row>
           </div>
         </Tip>

@@ -789,7 +789,21 @@
     "frameLegacyTitle": "Differs from the figure the script saved",
     "frameLegacyBody": "This figure is still shown at its figsize; the script saved it cropped to {{w}} × {{h}} mm. Switching keeps its position; only the outer box changes.",
     "frameLegacyAdopt": "Use the saved figure size",
-    "frameLegacyAdoptBlocked": "The cropped part of this figure lies entirely outside the saved figure size, so nothing would be left after switching. Adjust or reset the crop first."
+    "frameLegacyAdoptBlocked": "The cropped part of this figure lies entirely outside the saved figure size, so nothing would be left after switching. Adjust or reset the crop first.",
+    "rasterKind": "Image type",
+    "rasterKindTip": "Detected automatically — change it here if it’s wrong",
+    "rasterKindAuto": "Auto",
+    "rasterKindAutoLooks": "Auto ({{looks}})",
+    "rasterKindLooks": {
+      "photo": "Looks like a photo",
+      "line_art": "Looks like line art",
+      "combination": "Looks like a combination"
+    },
+    "rasterKindName": {
+      "photo": "Photo",
+      "line_art": "Line art",
+      "combination": "Combination"
+    }
   },
   "panelLabel": "Right panel",
   "pinnedAria": "Right panel is pinned; click to auto-hide it",

@@ -768,7 +768,21 @@
     "frameLegacyTitle": "与脚本保存的原图大小不同",
     "frameLegacyBody": "这张图在排版上仍按 figsize 显示；脚本保存时裁成了 {{w}} × {{h}} mm。改用后位置不变，只是外框变化。",
     "frameLegacyAdopt": "改用原图的图幅",
-    "frameLegacyAdoptBlocked": "这张图裁剪后留下的部分完全在原图的图幅之外，改用后什么都不剩，所以不能切换。先调整或重置裁剪再试。"
+    "frameLegacyAdoptBlocked": "这张图裁剪后留下的部分完全在原图的图幅之外，改用后什么都不剩，所以不能切换。先调整或重置裁剪再试。",
+    "rasterKind": "图的种类",
+    "rasterKindTip": "自动判断的，不对可以在这里改",
+    "rasterKindAuto": "自动",
+    "rasterKindAutoLooks": "自动（{{looks}}）",
+    "rasterKindLooks": {
+      "photo": "看起来是照片",
+      "line_art": "看起来是线条图",
+      "combination": "看起来是组合图"
+    },
+    "rasterKindName": {
+      "photo": "照片",
+      "line_art": "线条图",
+      "combination": "组合图"
+    }
   },
   "panelLabel": "右侧面板",
   "pinnedAria": "右栏常驻，点击改为自动收起",

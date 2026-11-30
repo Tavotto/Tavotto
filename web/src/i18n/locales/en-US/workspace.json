@@ -448,6 +448,7 @@
     "seedBaked": "Load baked-in baseline",
     "setOpacity": "Change opacity",
     "setPageSize": "Change canvas size",
+    "setRasterKind": "Change image type",
     "setProp": "Change {{prop}}",
     "setPublicationProfile": "Set publication profile",
     "clearJournal": "Clear journal",

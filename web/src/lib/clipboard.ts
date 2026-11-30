@@ -472,6 +472,7 @@ export function materializeRelink(resolved: MissingAsset[], { keepEdits = false 
       o.nativeH = info.native_h_mm
       o.pxW = info.px_w
       o.pxH = info.px_h
+      delete o.rasterKind // 同上：换了图，确认不再适用（ADR 0227）
       o.script = info.script ?? null
       o.cost = info.cost
       o.name = info.name
@@ -673,6 +674,7 @@ export function materializePaste(payload: ClipPayload, resolved: MissingAsset[])
           copy.nativeH = info.native_h_mm
           copy.pxW = info.px_w
           copy.pxH = info.px_h
+          delete copy.rasterKind // 换了链接的图，用户的图类确认不再适用（ADR 0227）
           copy.script = info.script ?? null
           copy.cost = info.cost
           copy.name = info.name
