@@ -92,6 +92,7 @@ v2 期刊目录到 rev26（2026-11-28）已有 1,024 本刊、22,807 条带原�
 ### 九、分期
 
 1. **定义与生成，不改判据。** 写 `check_catalog.yaml` 和生成物；`FOLDABLE` / `CONFIRM_UNITS` / `CONFIRM_RELATIONS` / `_STAGE` / 折叠语气集改为读生成物，取值与现在逐字相同，golden 向量（含 `font-family-preferred-is-listed-not-folded`）不变；加上 CI 守卫。数据侧同时定稿挂靠表，出覆盖度报告。
+   - 实施记录（2026-11-30）：yaml 里「一串取值」写成空格分隔的字符串、嵌套写成对象（LinkML 的注解值只收标量或对象，已用 `linkml-lint --validate` 校验通过）；生成器 `scripts/gen_check_catalog.py` 自己写、输出纯字面量（不用 LinkML 自带的 gen-python，它的产物运行时要 linkml_runtime）；读 yaml 用 PyYAML，只进 `dev` extra；yaml 与锁文件随 `profiles/` 进 wheel，但运行时不读，只当出处。签发工具按版本号校验不在本期。
 2. **A 档接数据（判据改动，逐 PR 当面点头）。**
    - 带 `column` 的 `width` 折进栏宽判定；
    - 带 `text_role=other_text` 的 `font_size` 折进字号上下限，**沿用 v1 的 `QUALIFIER_DIRECTION` 与 advice 规则**：只有 required 是硬判据；recommended / typical 只进 advice 或确认，不因换成 v2 数据就从「不判」变成报警（例：Nature「should be 7 pt」）；
