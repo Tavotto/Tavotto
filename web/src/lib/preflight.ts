@@ -921,7 +921,11 @@ export const RELATION_CHECKS = ['errorbar-color-mismatch', 'condition-style-mism
 export const RELATION_PROPS: Record<string, readonly string[]> = {
   'condition-style-mismatch': ['color', 'marker'],
 }
-const RELATION_KEY_SUFFIX: Record<string, string> = { color: 'Color', marker: 'Marker' }
+// 跨子图同一条件的文案键写成字面量（不拼接）：i18n 死键检查要能看到发射点
+const CONDITION_MISMATCH_KEY: Record<string, 'conditionStyleMismatchColor' | 'conditionStyleMismatchMarker'> = {
+  color: 'conditionStyleMismatchColor',
+  marker: 'conditionStyleMismatchMarker',
+}
 
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   !!v && typeof v === 'object' && !Array.isArray(v)
@@ -987,7 +991,7 @@ function checkFigureRelations(
     for (const p of props) values[p] = relationPair(rawValues[p])!
     const [thisV, otherV] = values[props[0]]
     const detail: Record<string, unknown> = { other, props, values }
-    const message = pf(`conditionStyleMismatch${RELATION_KEY_SUFFIX[props[0]]}`, { here: thisV, there: otherV })
+    const message = pf(CONDITION_MISMATCH_KEY[props[0]], { here: thisV, there: otherV })
     sink.add(check, message, { objectIds: [pid], gids: [subject], detail, worse: props.length })
   }
 }
