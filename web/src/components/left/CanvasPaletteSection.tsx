@@ -129,7 +129,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  * - 选用 = 一次 commit、一步撤销（`store/paletteActions`）。手改过颜色的系列不动，结果在下面说出来。
  * - 名字像对照组的只**建议**中性灰，点了才生效；同名不同身份的组只**建议**并入，点了才合。
  *
- * 入口默认关（`lib/paletteUi.ts`），挂在 `CanvasStyleLayer` 里。
+ * 入口由 `lib/paletteUi.ts` 的总开关控制（1.0 起打开），挂在 `CanvasStyleLayer` 里。
  */
 export function CanvasPaletteSection() {
   useTranslation('workspace')
@@ -209,6 +209,8 @@ export function CanvasPaletteSection() {
   return (
     <Section title={pp('title')} data-palette-section>
       <Row label={pp('scheme')}>
+        {/* `data-palette-scheme`：方案下拉的稳定锚点（e2e 认它，不认可达名 / 译文） */}
+        <div data-palette-scheme className="flex min-w-0 flex-1">
         <SearchSelect
           className="min-w-0 flex-1"
           ariaLabel={pp('scheme')}
@@ -229,6 +231,7 @@ export function CanvasPaletteSection() {
           footer={footer}
           onChange={(id) => void pick(id)}
         />
+        </div>
       </Row>
       {!state.stored && <p className="type-caption mt-1">{pp('intro')}</p>}
       {state.groups.length > 0 && (

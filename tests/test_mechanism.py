@@ -1422,7 +1422,9 @@ def test_core_band_follows_a_stretched_membrane_not_the_natural_size(lic):
 
 def test_embedded_protein_measures_follow_its_own_size_mm(lic):
     """Codex #2384 P1：蛋白给了 `size_mm`（6×12 拉到 12×24）时，跨膜中点按缩放后的 (6, 14) 对准中线 y = 34，间距宽度也按 12。"""
-    prep = _prep(MEM, _prot("a", size_mm=[12, 24]))
+    prep = _prep(
+        MEM, _prot("a", size_mm=[12, 24], params={"membrane_mm": 4.0})
+    )  # 跨膜长度由用户给定：本例只测定位
     a = _by(prep)["a"]
     assert abs((a["y"] + 14.0) - 34.0) < 1e-6
     assert abs((a["x"] + 6.0) - 30.0) < 1e-6  # 单个蛋白居中（膜 x = 10..50 的中点）
@@ -1464,7 +1466,10 @@ def _stretched_scene(curv, size, at=None, log=None):
             "name": "r0",
             "glyph": "receptor_rtk",
             "embed": {"membrane": "mem", **({"at": at} if at is not None else {})},
-            "params": {"dimer": False},
+            "params": {
+                "dimer": False,
+                "membrane_mm": 4.0,
+            },  # 用户亲手给的跨膜长度：本组用例只测沿膜方向的换算
         },
     ]
     return mechanism.prepare(items, ask=_real_ask(log=log, curv=curv, length=40.0))
@@ -1586,7 +1591,10 @@ def test_local_stretch_near_45_degrees_uses_the_tangent_at_the_insertion_point(l
             "name": "r0",
             "glyph": "receptor_rtk",
             "embed": {"membrane": "mem", "at": 0.78},
-            "params": {"dimer": False},
+            "params": {
+                "dimer": False,
+                "membrane_mm": 4.0,
+            },  # 用户给定跨膜长度：本例只测沿膜方向的局部换算
         },
     ]
     mechanism.prepare(items, ask=logged)
@@ -1603,23 +1611,286 @@ def test_local_stretch_near_45_degrees_uses_the_tangent_at_the_insertion_point(l
     assert abs(ins["width_mm"] * k_avg - tm_w) > 0.05 * tm_w
 
 
+# ---- Codex #2409 P1：膜按 size_mm 纵向拉伸后，嵌入蛋白的跨膜长度要等于画出来的膜厚 ----
+def _thick_ask(log, thick=4.0, rng=(2.0, 20.0), tm_w=lambda mm: 1.0):
+    """膜：横直、自然 40×8、膜厚 `thick`；蛋白：跨膜长度随 membrane_mm 变（自然高 = 8 + membrane_mm，跨膜中点 y = 4 + mm/2）。"""
+
+    def ask(cmd, payload):
+        log.append((cmd, copy.deepcopy(payload)))
+        if cmd == "mechanism.catalog":
+            return {
+                "kinds": [
+                    {
+                        "kind": "membrane",
+                        "versions": [1],
+                        "default_size_mm": [40, 8],
+                        "params": [{"name": "inserts", "type": "inserts", "default": []}],
+                    },
+                    {
+                        "kind": "receptor_rtk",
+                        "versions": [1],
+                        "default_size_mm": [6, 12],
+                        "params": [
+                            {
+                                "name": "membrane_mm",
+                                "type": "number",
+                                "min": rng[0],
+                                "max": rng[1],
+                                "default": 4.0,
+                            }
+                        ],
+                    },
+                ]
+            }
+        if payload["kind"] == "receptor_rtk":
+            mm = payload["params"].get("membrane_mm", 4.0)
+            h = 8 + mm
+            return {
+                "version": 1,
+                "subpaths": [
+                    {
+                        "closed": True,
+                        "nodes": [{"p": [0, 0]}, {"p": [1, 0]}, {"p": [1, 1]}, {"p": [0, 1]}],
+                    }
+                ],
+                "ports": {"membrane": [0.5, (4 + mm / 2) / h]},
+                "info": {
+                    "natural_size_mm": [6, h],
+                    "tm_mid_mm": [3, 4 + mm / 2],
+                    "tm_width_mm": tm_w(mm),
+                    "tm_length_mm": mm,
+                },
+            }
+        pts = [[40 * k / 20, 4, 0, -1] for k in range(21)]
+        return {
+            "version": 1,
+            "array": True,
+            "subpaths": [{"closed": False, "nodes": [{"p": [0, 0.5]}, {"p": [1, 0.5]}]}],
+            "ports": {"center": [0.5, 0.5]},
+            "info": {
+                "natural_size_mm": [40, 8],
+                "thickness_mm": thick,
+                "pitch_mm": 1.0,
+                "midline": pts,
+                "core_half_width_mm": 0.4,
+            },
+        }
+
+    return ask
+
+
+def _thick_scene(mem_size, prot_size=None, ask=None):
+    prot = {"kind": "glyph", "name": "r", "glyph": "receptor_rtk", "embed": {"membrane": "mem"}}
+    if prot_size:
+        prot["size_mm"] = prot_size
+    items = [
+        {
+            "kind": "glyph",
+            "name": "mem",
+            "glyph": "membrane",
+            "at_mm": [0, 20],
+            "size_mm": mem_size,
+        },
+        prot,
+    ]
+    return mechanism.prepare(items, ask=ask)
+
+
+def _last_mm(log):
+    return [
+        p["params"]["membrane_mm"]
+        for c, p in log
+        if c != "mechanism.catalog" and p["kind"] == "receptor_rtk"
+    ][-1]
+
+
+def test_embedded_protein_spans_a_vertically_stretched_membrane(lic):
+    """膜 40×8 拉到 40×24（纵向 ×3）：画出的膜厚 4 × 3 = 12，蛋白（未拉伸）要按 membrane_mm = 12 重新生成。"""
+    log = []
+    _thick_scene([40, 24], ask=_thick_ask(log))
+    assert abs(_last_mm(log) - 12.0) < 1e-6
+
+
+def test_embedded_protein_with_its_own_stretch_divides_by_its_vertical_scale(lic):
+    """蛋白自己纵向 ×2（size_mm 高 = 2 × 自然高）：组件要的自然跨膜长度 = 画出的膜厚 / 2。"""
+    log = []
+    _thick_scene([40, 24], prot_size=[6, 2 * (8 + 6.0)], ask=_thick_ask(log))
+    mm = _last_mm(log)
+    assert abs(mm * (2 * (8 + 6.0)) / (8 + mm) - 12.0) < 0.05  # 画出的跨膜长度 ≈ 12
+
+
+def test_unstretched_membrane_does_not_re_request_the_protein(lic):
+    log = []
+    _thick_scene([40, 8], ask=_thick_ask(log))
+    asks = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "receptor_rtk"]
+    assert len(asks) == 1 and abs(asks[0]["params"]["membrane_mm"] - 4.0) < 1e-6
+
+
+def test_a_membrane_far_thicker_than_the_glyph_allows_is_refused_not_drawn_short(lic):
+    """Codex 的例子：40×8 拉到 40×80（膜厚 4 → 40），而该图元跨膜长度最多 5.5：跨不了 → bad_item，不静默画不跨膜的蛋白。"""
+    with pytest.raises(mechanism.MechanismError) as e:
+        _thick_scene([40, 80], ask=_thick_ask([], rng=(3.5, 5.5)))
+    assert e.value.code == "bad_item"
+
+
+def test_insertion_window_uses_the_regenerated_protein_measures(lic):
+    """Codex #2410 P1：跨膜宽度随 membrane_mm 变（这里 = mm / 4）时，重新要几何之后让位窗口要按**新的**跨膜宽算。"""
+    log = []
+    _thick_scene([40, 24], ask=_thick_ask(log, tm_w=lambda mm: mm / 4))
+    mem_asks = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "membrane"]
+    ins = mem_asks[-1]["params"]["inserts"]
+    assert len(ins) == 1 and abs(ins[0]["width_mm"] - 12.0 / 4) < 1e-6  # 新跨膜宽 3，不是旧的 1
+
+
+def test_tm_length_and_placement_iterate_together_on_a_stretched_arc(lic):
+    """Codex #2410 P1（第二条）：圆弧膜（半径 20、±60°）从 40×20 拉到 40×60，蛋白宽 30、跨膜中点 x 随 membrane_mm 移动——
+    重新要几何后自动排布的插入点会移，长度要按**最终**插入点处画出的膜厚定（交替迭代到稳定）。"""
+    import math as _m
+
+    log = []
+    R, half = 20.0, _m.radians(60)
+    pts = []
+    for k in range(41):
+        a = -half + 2 * half * k / 40
+        x, y = 20 + R * _m.sin(a), 20 - R * _m.cos(a) + R * _m.cos(half)
+        pts.append([x, y, _m.sin(a), -_m.cos(a)])
+    base = _thick_ask(log, thick=4.0)
+
+    def ask(cmd, payload):
+        if cmd != "mechanism.catalog" and payload["kind"] == "membrane":
+            r = base(cmd, payload)
+            r["info"]["natural_size_mm"] = [40, 20]
+            r["info"]["midline"] = pts
+            return r
+        r = base(cmd, payload)
+        if cmd != "mechanism.catalog" and payload["kind"] == "receptor_rtk":
+            mm = payload["params"].get("membrane_mm", 4.0)
+            r["info"]["natural_size_mm"] = [30, 8 + mm]
+            r["info"]["tm_mid_mm"] = [min(29.0, 15 + (mm - 4) * 2), 4 + mm / 2]
+        return r
+
+    _thick_scene([40, 60], ask=ask)
+    mm = _last_mm(log)
+    mem = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "membrane"][-1]
+    at = mem["params"]["inserts"][0]["at"]  # 自然弧长占比（最终插入点）
+    acc = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        acc.append(acc[-1] + _m.hypot(b[0] - a[0], b[1] - a[1]))
+    target = at * acc[-1]
+    i = max(j for j in range(len(acc) - 1) if acc[j] <= target + 1e-9)
+    t = (target - acc[i]) / ((acc[i + 1] - acc[i]) or 1)
+    nx = pts[i][2] + (pts[i + 1][2] - pts[i][2]) * t
+    ny = pts[i][3] + (pts[i + 1][3] - pts[i][3]) * t
+    n = _m.hypot(nx, ny)
+    shown = 4.0 / _m.hypot(nx / n / 1.0, ny / n / 3.0)
+    assert abs(mm - shown) <= 0.02 * shown
+
+
 # ---- 6.D：Agent 端到端——工具说明里认得的图元与参数，必须与真组件的 catalog 一致 ----
-def test_items_doc_names_every_kind_and_param_of_the_real_catalog():
-    cat = json.loads((Path(__file__).parent / "fixtures" / "pro_catalog.json").read_text("utf-8"))[
+def _real_catalog():
+    return json.loads((Path(__file__).parent / "fixtures" / "pro_catalog.json").read_text("utf-8"))[
         "catalog"
     ]
+
+
+def test_items_doc_points_at_the_catalog_tool_and_every_example_and_family_exists():
+    """ITEMS_DOC 不再手抄全部图元：只列家族与几个示例，并指向只读清单工具；示例与家族必须真在组件的 catalog 里。"""
+    cat = _real_catalog()
+    kinds = {k["kind"] for k in cat["kinds"]}
+    families = {k["family"] for k in cat["kinds"]}
     doc = mechanism.ITEMS_DOC
-    for kind in cat["kinds"]:
-        assert kind["kind"] in doc, kind["kind"]
-        for p in kind["params"]:
-            assert p["name"] in doc, (kind["kind"], p["name"])
-            if p["type"] == "number":
-                lo, hi = p["min"], p["max"]
-                assert (f"{lo:g}" in doc.replace("−", "-")) and (f"{hi:g}" in doc), (
-                    p["name"],
-                    lo,
-                    hi,
-                )
+    assert "tavotto_mechanism_catalog" in doc
+    doc_families = {
+        "membrane", "membrane_protein", "soluble_molecule", "molecular_machine", "nucleic_acid",
+        "organelle", "cytoskeleton", "cell_structure",
+    }  # fmt: skip
+    assert doc_families == families  # 家族清单与真组件一致
+    for fam in doc_families:
+        assert fam in doc, fam
+    examples = [
+        "membrane",
+        "receptor_rtk",
+        "gpcr",
+        "ion_channel",
+        "nucleus",
+        "dna_helix",
+        "antibody",
+    ]
+    for k in examples:
+        assert k in doc and k in kinds, k
+    spec = next(k for k in cat["kinds"] if k["kind"] == "membrane")
+    p = {q["name"]: q for q in spec["params"]}
+    assert (p["length_mm"]["min"], p["length_mm"]["max"]) == (20.0, 60.0)
+    assert (p["curvature"]["min"], p["curvature"]["max"]) == (
+        -0.35,
+        0.35,
+    )  # 文档里写的两个范围与真组件一致
+
+
+def test_catalog_view_lists_every_kind_with_names_family_ports_and_embeddable(lic):
+    cat = _real_catalog()
+
+    def ask(cmd, payload):
+        assert cmd == "mechanism.catalog"
+        return cat
+
+    out = mechanism.catalog_view(ask=ask)
+    assert out["ok"] and out["count"] == len(cat["kinds"]) == len(out["kinds"])
+    assert out["families"] == sorted({k["family"] for k in cat["kinds"]})
+    by = {k["kind"]: k for k in out["kinds"]}
+    assert set(by) == {k["kind"] for k in cat["kinds"]}
+    for k in out["kinds"]:
+        assert k["name"]["zh"] and k["name"]["en"] and k["family"] and k["ports"] and k["params"]
+        assert set(k["name"]) == {"zh", "en"} and isinstance(k["embeddable"], bool)
+        assert all(set(p) <= set(mechanism._PARAM_VIEW_KEYS) for p in k["params"])  # noqa: SLF001
+        assert not k["name"]["zh"].isascii() or k["name"]["zh"] in (
+            "mRNA",
+            "DNA",
+        )  # 中文名走词表，没退回 kind 本身
+    assert by["membrane"]["name"] == {"zh": "双层膜", "en": "Lipid bilayer"}
+    assert by["gpcr"]["embeddable"] and not by["ligand"]["embeddable"]
+    assert "ligand_site" in by["gpcr"]["ports"]
+
+
+def test_catalog_view_filters_by_family_and_names_the_valid_ones_on_a_bad_family(lic):
+    cat = _real_catalog()
+    ask = lambda cmd, payload: cat  # noqa: E731
+    only = mechanism.catalog_view("membrane_protein", ask=ask)
+    assert only["ok"] and {k["family"] for k in only["kinds"]} == {"membrane_protein"}
+    assert {"gpcr", "integrin"} <= {k["kind"] for k in only["kinds"]}
+    bad = mechanism.catalog_view("nope", ask=ask)
+    assert bad["ok"] is False and bad["code"] == "bad_family" and "organelle" in bad["families"]
+
+
+def test_catalog_view_is_free_and_degrades_to_pro_unavailable_without_a_component(monkeypatch):
+    """清单是免费命令：没授权也能读；组件不在 / 太旧 = 结构化 `pro_unavailable`（不是错误）。"""
+    monkeypatch.setattr(engine_license, "has", lambda feature: False)
+    cat = _real_catalog()
+    assert mechanism.catalog_view(ask=lambda c, p: cat)["ok"] is True
+
+    def missing(cmd, payload):
+        raise prohost.ProUnavailable("missing")
+
+    out = mechanism.catalog_view(ask=missing)
+    assert out["ok"] is False and out["code"] == "pro_unavailable" and out["message"]
+
+    def old(cmd, payload):
+        raise prohost.ProUnavailable("unsupported")
+
+    assert mechanism.catalog_view(ask=old)["code"] == "pro_unavailable"
+
+
+def test_load_catalog_keeps_the_optional_family_ports_and_embeddable_fields_and_drops_bad_ones():
+    good = {"kind": "k", "versions": [1], "default_size_mm": [3, 3], "params": [], "family": "organelle",
+            "ports": ["a", "b"], "embeddable": True}  # fmt: skip
+    bad = {**good, "kind": "k2", "family": 3, "ports": ["a", 5], "embeddable": "yes"}
+    out = mechanism.load_catalog(lambda c, p: {"kinds": [good, bad]})
+    assert (out["k"]["family"], out["k"]["ports"], out["k"]["embeddable"]) == (
+        "organelle",
+        ["a", "b"],
+        True,
+    )
+    assert not {"family", "ports", "embeddable"} & set(out["k2"])
 
 
 def test_bad_item_says_which_param_and_what_range_is_allowed(lic):
@@ -1825,3 +2096,149 @@ def test_every_mechanism_item_is_anchorable_by_its_own_name(lic):
         ]
     )
     assert _plan_real(items)["ok"]
+
+
+def test_the_naming_table_has_a_word_for_every_first_batch_kind_in_both_languages():
+    """第一批配方图元（pro 仓库 `recipes_batch1.py`）的显示名：缺了就退回 kind 本身（英文字母的名字出现在图层树里）。"""
+    table = json.loads(
+        (
+            Path(__file__).resolve().parent.parent / "src/tavotto/profiles/mechanism_names.json"
+        ).read_text("utf-8")
+    )["glyphs"]
+    kinds = (
+        "gpcr ion_channel transporter receptor_single integrin ligand kinase g_protein antibody enzyme phosphate "
+        "dna_helix mrna nucleus mitochondrion vesicle er cell membrane receptor_rtk "
+        "microtubule actin_filament ribosome proteasome ubiquitin virus capsid bacterium lysosome golgi centrosome nucleosome "
+        "chromosome transcription_factor small_molecule ion lipid_droplet synapse tight_junction complex"
+    ).split()
+    for k in kinds:
+        assert table[k]["zh"] and table[k]["en"], k
+
+
+def test_first_batch_kinds_have_a_family_style_preset_and_the_user_style_still_wins():
+    fam = mechanism.DEFAULT_STYLE
+    for k in ("gpcr", "ion_channel", "transporter", "receptor_single", "integrin"):
+        assert fam[k]["fill"] == "#d4dde6"
+    for k in ("ligand", "kinase", "g_protein", "antibody", "enzyme", "phosphate"):
+        assert fam[k]["fill"] == "#f2d8c2"
+    for k in ("nucleus", "mitochondrion", "vesicle", "er", "cell"):
+        assert fam[k]["fill"] == "#f6e7d4"
+    assert fam["dna_helix"]["fill"] is None and fam["mrna"]["fill"] is None
+    assert all(v["strokePt"] == 0.85 for k, v in fam.items() if k != "membrane")
+    for k in (
+        "microtubule",
+        "actin_filament",
+        "ribosome",
+        "proteasome",
+        "tight_junction",
+        "complex",
+        "transcription_factor",
+    ):
+        assert fam[k]["fill"] == "#d4dde6"
+    for k in ("ubiquitin", "small_molecule", "ion"):
+        assert fam[k]["fill"] == "#f2d8c2"
+    for k in (
+        "virus",
+        "capsid",
+        "bacterium",
+        "lysosome",
+        "golgi",
+        "centrosome",
+        "lipid_droplet",
+        "synapse",
+    ):
+        assert fam[k]["fill"] == "#f6e7d4"
+    assert fam["nucleosome"]["fill"] is None and fam["chromosome"]["fill"] is None
+
+
+def test_the_plugin_catalog_tool_is_free_filters_by_family_and_reports_a_missing_component(
+    monkeypatch,
+):
+    from tavotto_mcp import server
+
+    cat = _real_catalog()
+    monkeypatch.setattr(engine_license, "has", lambda feature: False)  # 没有授权也能读
+    monkeypatch.setattr(prohost, "call", lambda cmd, payload, feature=None: cat)
+    out = server.call_tool("tavotto_mechanism_catalog", {})
+    sc = out["structuredContent"]
+    assert sc["ok"] and sc["count"] == len(cat["kinds"]) and "isError" not in out
+    assert "gpcr" in out["content"][0]["text"] and "能嵌膜" in out["content"][0]["text"]
+    only = server.call_tool("tavotto_mechanism_catalog", {"family": "cytoskeleton"})[
+        "structuredContent"
+    ]
+    assert {k["kind"] for k in only["kinds"]} == {"microtubule", "actin_filament"}
+    bad = server.call_tool("tavotto_mechanism_catalog", {"family": "zzz"})
+    assert (
+        bad["structuredContent"]["code"] == "bad_family"
+        and "organelle" in bad["content"][0]["text"]
+    )
+
+    def gone(cmd, payload, feature=None):
+        raise prohost.ProUnavailable("missing")
+
+    monkeypatch.setattr(prohost, "call", gone)
+    miss = server.call_tool("tavotto_mechanism_catalog", {})
+    assert miss["structuredContent"]["code"] == "pro_unavailable" and "isError" not in miss
+    assert "免费" in miss["content"][0]["text"]
+
+
+def test_the_plugin_reference_tells_the_agent_to_read_the_catalog_first():
+    md = (
+        Path(__file__).resolve().parent.parent
+        / "codex-plugin/skills/tavotto-figure/references/mechanism-diagram.md"
+    ).read_text("utf-8")
+    assert "tavotto_mechanism_catalog" in md
+
+
+def test_catalog_view_passes_the_keywords_through_and_searches_by_them(lic):
+    cat = _real_catalog()
+    ask = lambda cmd, payload: cat  # noqa: E731
+    out = mechanism.catalog_view(ask=ask)
+    by = {k["kind"]: k for k in out["kinds"]}
+    assert all(
+        set(k["keywords"]) == {"zh", "en"} and k["keywords"]["zh"] and k["keywords"]["en"]
+        for k in out["kinds"]
+    )
+    assert "EGFR" in by["receptor_rtk"]["keywords"]["zh"]
+    # 用户的说法 → 图元：中文、英文、缩写、kind 本身、不分大小写
+    for term, kind in (
+        ("EGFR", "receptor_rtk"), ("钙离子", "ion"), ("Na+/K+ pump", "transporter"), ("tlr", "receptor_single"),
+        ("线粒体", "mitochondrion"), ("rough er", "er"), ("microtubule", "microtubule"),
+    ):  # fmt: skip
+        got = [k["kind"] for k in mechanism.catalog_view(ask=ask, search=term)["kinds"]]
+        assert kind in got, (term, got)
+    assert mechanism.catalog_view(ask=ask, search="zzzz-not-a-thing")["kinds"] == []
+    both = mechanism.catalog_view("organelle", ask=ask, search="体")  # 家族与搜索可叠加
+    assert both["kinds"] and {k["family"] for k in both["kinds"]} == {"organelle"}
+
+
+def test_the_plugin_reference_has_a_cheat_sheet_row_for_every_kind_with_its_terms():
+    cat = _real_catalog()
+    md = (
+        Path(__file__).resolve().parent.parent
+        / "codex-plugin/skills/tavotto-figure/references/mechanism-diagram.md"
+    ).read_text("utf-8")
+    rows = {
+        m.group(2): m.group(1)
+        for m in __import__("re").finditer(
+            r"^\| ([^|]+) \| `([a-z_]+)` \| ", md, __import__("re").M
+        )
+    }
+    assert set(rows) == {k["kind"] for k in cat["kinds"]}  # 一个图元一行
+    for k in cat["kinds"]:
+        terms = [t for t in rows[k["kind"]].split("、") if t]
+        assert 2 <= len(terms) <= 4, (k["kind"], terms)
+        assert set(terms) <= set(k["keywords"]["zh"]), k[
+            "kind"
+        ]  # 速查表的名词都是 catalog 关键词（同一份出处）
+
+
+def test_the_plugin_catalog_tool_searches_and_says_so_when_nothing_matches(monkeypatch):
+    from tavotto_mcp import server
+
+    cat = _real_catalog()
+    monkeypatch.setattr(prohost, "call", lambda cmd, payload, feature=None: cat)
+    hit = server.call_tool("tavotto_mechanism_catalog", {"search": "钙离子"})
+    assert [k["kind"] for k in hit["structuredContent"]["kinds"]] == ["ion"]
+    none = server.call_tool("tavotto_mechanism_catalog", {"search": "qqq"})
+    assert none["structuredContent"]["kinds"] == [] and "没有对得上" in none["content"][0]["text"]

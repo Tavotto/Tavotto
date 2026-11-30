@@ -33,6 +33,8 @@ interface SelectProps<T extends string> {
   triggerLabel?: ReactNode
   /** 触发器里值前面的灰色小标记（与数字框的单位后缀同一套：ink-3、同字号）；装饰性，读屏跳过 */
   prefix?: ReactNode
+  /** 菜单相对触发器的对齐（不给 = Radix 默认居中）；行尾的小下拉用 `end` 让菜单右缘对齐触发器 */
+  contentAlign?: 'start' | 'center' | 'end'
 }
 
 /** 收起时的触发器外观：`Select` 与 `SearchSelect` 同一副 */
@@ -80,6 +82,7 @@ export function Select<T extends string>({
   title,
   triggerLabel,
   prefix,
+  contentAlign,
 }: SelectProps<T>) {
   return (
     <RS.Root value={value} onValueChange={(v) => onChange(v as T)} disabled={disabled}>
@@ -115,6 +118,7 @@ export function Select<T extends string>({
         <RS.Content
           position="popper"
           sideOffset={6}
+          align={contentAlign}
           className={cn(
             'z-popover min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-lg',
             'bg-surface p-1 shadow-pop',

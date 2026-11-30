@@ -135,7 +135,7 @@ def test_claude_mcp_config_names_the_launcher_and_forwards_the_token_by_name_onl
     assert server["env"] == {"TAVOTTO_FIX_TOKEN": "${TAVOTTO_FIX_TOKEN}"}
     # 值只在子进程环境里
     assert spec.env["TAVOTTO_FIX_TOKEN"] == TOKEN
-    assert spec.env["MCP_TOOL_TIMEOUT"] == str((int(fixsession.ASK_TIMEOUT) + 120) * 1000)
+    assert spec.env["MCP_TOOL_TIMEOUT"] == str(fixsession.CLI_TOOL_TIMEOUT_S * 1000)
 
 
 # =========================================================================== Codex
@@ -149,9 +149,7 @@ def test_codex_runs_read_only_with_the_mcp_server_given_only_on_this_command_lin
     args_line = next(o for o in overrides if o.startswith("mcp_servers.tavotto_fix.args="))
     assert "fix-mcp" in args_line and FIX_ID in args_line
     assert 'mcp_servers.tavotto_fix.env_vars=["TAVOTTO_FIX_TOKEN"]' in overrides
-    assert (
-        f"mcp_servers.tavotto_fix.tool_timeout_sec={int(fixsession.ASK_TIMEOUT) + 120}" in overrides
-    )
+    assert f"mcp_servers.tavotto_fix.tool_timeout_sec={fixsession.CLI_TOOL_TIMEOUT_S}" in overrides
     # 10-24 真机：不放行的话 exec 模式里 Codex 自己的 MCP 审批没人点，工具调用一直挂着、根本不发给服务
     assert 'mcp_servers.tavotto_fix.default_tools_approval_mode="approve"' in overrides
     assert argv[-1] == "PROMPT"

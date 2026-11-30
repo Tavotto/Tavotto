@@ -762,3 +762,13 @@ PR1–PR6 的规则分散在上面各节（PR1 / PR2 在「联合依赖准备」
 「这个缺包怎么认」修过 #1418 / #1426 / #1494 / #1507 / #1564 / #1582 六轮，每轮冒新边界。这些形态现在收在一张闭集表
 `tests/golden/missing_package_shapes.json`（真实最小夹具 → 现有判定入口 → 期望结论），由 `tests/test_missing_package_shapes.py` 逐条驱动。
 **新的缺包工单必须先在这张表里加一条向量**（形态不在 `SHAPES` 里就先加形态），再改产品代码；修的是已有形态的新写法，也加一条同形态的向量。
+
+## 受管环境的源码构建（ADR 0221 修订 §九-1，第 9 期）
+
+`--only-binary=:all:` 是一键路径的底线（理由见 `pip_install_argv` docstring：sdist 会调本机编译器，失败原因在 Tavotto 控制面之外），**默认 argv 一个字节不变**。唯一的口子是修复会话的 `install_packages(allow_source_build=[包名])`（细则与守门在 `ai-agent-bridge.md`「源码包」条）：
+
+- `pip_install_argv(source_build=…)` 只对点名的包追加 `--no-binary <名>`，**位置在 `--only-binary=:all:` 之后**（反序会被 pip 清空）；其余依赖、构建依赖仍只许 wheel。
+- 只在 Tavotto 受管环境里（`managedenv.is_managed_python`）；内置 runtime 永不是安装目标、用户显式选过的环境一个都不碰——这两条对源码构建同样成立，且更严（Conda / 用户 venv 也拒）。
+- 总预算 `SOURCE_BUILD_TIMEOUT_S`（1200 s，装包默认 `INSTALL_TIMEOUT_S` 900 s）；`_PipWatch(building=True)` 进构建阶段后不判卡住、不判第一次预算（见到 `Collecting` / `Downloading` 才回联网判定）。普通装包的 `_PipWatch` 行为不变。
+- 失败闭集在 `engine/sourcebuild.py`：`source_build_no_compiler`（带 `needs_system_component`，第 12 期接）/ `source_build_failed` / `source_build_timeout`；放行前的 `source_build_not_needed` / `source_build_unavailable` / `source_build_check_first` / `source_build_env_not_allowed`。放行判据 = 索引事实（最新版无 wheel 有 sdist）+ 默认 argv dry-run（这条需求 wheel 装不上），缺一不可。
+- 看护：`tests/test_fixtools_source_build.py`。

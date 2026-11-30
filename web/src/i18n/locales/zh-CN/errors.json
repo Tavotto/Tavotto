@@ -1067,7 +1067,10 @@
     "textWeightPolicy": "规范建议 {{role}} 的字重为 {{want}}，当前 {{got}}。",
     "tickDirection": "刻度朝向为 {{got}}，规范要求 {{want}}",
     "tickLabelCount": "{{axis}} 有 {{count}} 个刻度标签，规范建议不超过 {{max}} 个。",
-    "unappliedOverride": "这张图有 {{count}} 条图内修改还没应用到渲染，成图会与画布不一致。"
+    "unappliedOverride": "这张图有 {{count}} 条图内修改还没应用到渲染，成图会与画布不一致。",
+    "errorbarColorMismatch": "误差线为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
+    "conditionStyleMismatchColor": "同一个条件在这里是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
+    "conditionStyleMismatchMarker": "同一个条件在这里的标记是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照"
   },
   "problems": {
     "dpiJournalSourceUnverified": "此阈值的期刊出处未在当前快照中核实",
@@ -1170,8 +1173,10 @@
       "bar-baseline-truncated": "柱子的起点被截掉",
       "bar-without-errorbar": "柱状图没有误差棒",
       "cjk-fallback-missing": "缺中文字体回退",
+      "condition-style-mismatch": "同一条件在各子图里画法不同",
       "discouraged-colormap": "不推荐的色谱",
       "element-outside-figure": "元素超出图幅",
+      "errorbar-color-mismatch": "误差线颜色与所属数据不一致",
       "fit-without-ci": "拟合曲线没有置信区间",
       "font-below-absolute-floor": "字号低于绝对下限",
       "font-family-substituted": "字体被替换",

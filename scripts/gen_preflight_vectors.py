@@ -1033,6 +1033,199 @@ def cases() -> list[dict]:
         )
     )
 
+    # 9n. ADR 0219 图的科研关系层（`relation-*`）：worker 写的 `relations` 已经是结论，两侧只折叠——只收
+    #     `status == "ok"`、`check` 在 RELATION_CHECKS 里、`confidence == "certain"`、主语在这张 manifest 里画出来的；
+    #     面板过期 / override 没画进这份 manifest（ADR 0017）整段不判。props 只收闭集里、带 `[这一方, 另一方]` 两个字符串的。
+    #     图例 ↔ 系列只有一份（上面 9m 的 `legend-style-*`）：旧的 `legend-series-mismatch` 即使 certain 也不折叠。
+    #     跨子图同名系列 worker 只给 inferred（同名不等于同一条件来源）——inferred 的一律不进问题面板。
+    def _finding(
+        check,
+        subject,
+        *,
+        other="axes_0.lines_0",
+        props=("color",),
+        conf="certain",
+        values=None,
+        **detail,
+    ):
+        vals = values if values is not None else {p: ["#1b3a6b", "#c0562a"] for p in props}
+        return {
+            "check": check,
+            "confidence": conf,
+            "subject": subject,
+            "other": other,
+            "axes": str(subject).split(".", 1)[0],
+            "props": list(props),
+            "detail": {"values": vals, **detail},
+        }
+
+    def _rel_case(
+        name,
+        findings,
+        *,
+        status="ok",
+        extra=(),
+        panel=None,
+        profile_id="lab-publication-v1",
+        rel=None,
+    ):
+        m = _clean_manifest()
+        m["elements"] += [dict(e) for e in extra]
+        m["relations"] = (
+            rel
+            if rel is not None
+            else {
+                "version": 1,
+                "status": status,
+                "entities": [],
+                "relations": [],
+                "findings": findings,
+            }
+        )
+        return {
+            "name": name,
+            "profile_id": profile_id,
+            "spec": _spec([_panel("p1", manifest=m, **(panel or {}))]),
+        }
+
+    LINE = "axes_0.lines_1"
+    errbar = _el("axes_0.errorbar_0", "errorbar")
+    ax1_line = _el("axes_1.lines_0", "line", linewidth=1.0)
+    out.append(
+        _rel_case(
+            "relation-inferred-legacy-and-facts-no-report",
+            [
+                _finding("condition-style-mismatch", LINE, conf="inferred"),
+                _finding("errorbar-color-mismatch", LINE, conf="inferred", props=()),
+                # 旧图例 ↔ 系列 id：图例只有 `legend-style-mismatch` 一份，这里不再折叠
+                _finding("legend-series-mismatch", "axes_0.legend.texts_0"),
+                {
+                    "check": "errorbar-meaning",
+                    "confidence": "inferred",
+                    "subject": LINE,
+                    "detail": {"stated": []},
+                },
+                _finding("made-up-check", LINE),
+                _finding("condition-style-mismatch", LINE, conf="sure"),
+            ],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-condition-worst-wins-and-props-filtered",
+            [
+                _finding("condition-style-mismatch", LINE, props=("color",), label="A"),
+                _finding(
+                    "condition-style-mismatch",
+                    "axes_0.lines_0",
+                    props=("bogus", "marker", "face", "color"),
+                    values={"marker": ["o", "s"], "color": ["#000", 7], "bogus": ["a", "b"]},
+                ),
+            ],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-every-prop-filtered-no-report",
+            [
+                _finding("condition-style-mismatch", LINE, props=("bogus",)),
+                _finding(
+                    "condition-style-mismatch", LINE, props=("color",), values={"color": ["#000"]}
+                ),
+                _finding("condition-style-mismatch", LINE, props=(), values={}),
+            ],
+        )
+    )
+    hidden_case = _rel_case(
+        "relation-hidden-or-missing-subject-no-report",
+        [
+            _finding("condition-style-mismatch", LINE),
+            _finding("condition-style-mismatch", "axes_9.lines_0"),
+            _finding("condition-style-mismatch", 7),
+            _finding("condition-style-mismatch", ""),
+        ],
+    )
+    for el in hidden_case["spec"]["panels"][0]["manifest"]["elements"]:
+        if el["gid"] == LINE:
+            el["editable"].append({"prop": "visible", "type": "bool", "value": False})
+    out.append(hidden_case)
+    out.append(
+        _rel_case(
+            "relation-unknown-status-no-report",
+            [_finding("condition-style-mismatch", LINE)],
+            status="unknown",
+        )
+    )
+    for label, panel in (("stale", {"stale": True}), ("unapplied", {"unapplied_overrides": 2})):
+        out.append(
+            _rel_case(
+                f"relation-{label}-panel-no-report",
+                [_finding("condition-style-mismatch", LINE)],
+                panel=panel,
+            )
+        )
+    for label, rel in (
+        ("not-a-dict", [1, 2]),
+        ("findings-not-a-list", {"version": 1, "status": "ok", "findings": {"check": "x"}}),
+        ("no-status", {"version": 1, "findings": [_finding("condition-style-mismatch", LINE)]}),
+    ):
+        out.append(_rel_case(f"relation-shape-{label}-no-report", [], rel=rel))
+    out.append(
+        _rel_case(
+            "relation-errorbar-certain",
+            [
+                _finding(
+                    "errorbar-color-mismatch",
+                    "axes_0.errorbar_0",
+                    other="axes_0.lines_1",
+                    props=(),
+                    values={"errorbar": "#ff7f0e", "series": "#1f77b4", "other": "#ff7f0e"},
+                    series="axes_0.errorbar_0",
+                ),
+                _finding(
+                    "errorbar-color-mismatch",
+                    "axes_0.errorbar_0",
+                    props=(),
+                    values={"errorbar": "#ff7f0e"},
+                ),
+            ],
+            extra=[errbar],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-condition-color-and-marker",
+            [
+                _finding(
+                    "condition-style-mismatch",
+                    "axes_1.lines_0",
+                    props=("color", "marker"),
+                    values={"color": ["#d62728", "#1f77b4"], "marker": ["none", "o"]},
+                    label="Control",
+                ),
+                _finding("condition-style-mismatch", "axes_0.lines_1", props=("face",)),
+            ],
+            extra=[_el("axes_1", "axes"), ax1_line],
+        )
+    )
+    for pid in ("free-form-v1", "journal-base-v1"):
+        out.append(
+            _rel_case(
+                f"relation-severity-{pid}",
+                [
+                    _finding(
+                        "errorbar-color-mismatch",
+                        "axes_0.errorbar_0",
+                        props=(),
+                        values={"errorbar": "#ff7f0e", "series": "#1f77b4"},
+                    ),
+                    _finding("condition-style-mismatch", "axes_0.lines_1"),
+                ],
+                extra=[errbar],
+                profile_id=pid,
+            )
+        )
+
     # 10. free-form profile：同一份输入，等级整体降一档（severity 表说了算）。
     #     4pt 才低于它的 6pt 下限——同样一张图在严格 profile 下是 error。
     m = _clean_manifest()

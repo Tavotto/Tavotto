@@ -269,8 +269,18 @@ function buildAiFixFlow(
   switch (card.kind) {
     case 'approve': {
       const isCommand = card.tool === 'run_command' && !!card.command
+      // 模型自带的联网搜索：整张卡只有一句话（文案走 i18n，不用后端的英文兜底句）
+      const isSearch = card.tool === 'server_web_search'
       return {
-        title: isCommand ? (card.danger ? ft('outsideTitle') : ft('commandTitle')) : card.summary,
+        title: isSearch
+          ? ft('searchTitle')
+          : isCommand
+            ? card.danger
+              ? ft('outsideTitle')
+              : ft('commandTitle')
+            : card.source_build
+              ? ft('sourceBuildTitle')
+              : card.summary,
         slot: isCommand ? <CommandBlock card={card} /> : undefined,
         details: (
           <>
@@ -307,7 +317,7 @@ function buildAiFixFlow(
             disabled={busy}
             onClick={() => void store.answer(fixKey, 'yes')}
           >
-            {card.danger ? ft('confirmOutside') : ft('confirm')}
+            {isSearch ? ft('searchConfirm') : card.danger ? ft('confirmOutside') : ft('confirm')}
           </Button>
         ),
         ghost: skip(ft('decline'), 'no'),

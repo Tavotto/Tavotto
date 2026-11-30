@@ -655,6 +655,45 @@
     transition: none;
   }
 }
+/* 改图助手输入框的弹性边（`ai/ElasticComposerEdge`，用户 2026-11-30，ADR 0175 修订）：只在拖拽 / 回弹期间挂上，
+   这时输入框自己的玻璃底、投影与接收态 outline 让给这层画（形状会变）。外观与静止态同一套：底 = glass、1px 发丝环、
+   投影近似 shadow-composer；接收态 = ui/dropZone 的 accent 底 + 1px accent 虚线 + accent 14% 外圈。 */
+[data-ai-composer-elastic] path {
+  fill: none;
+  transition:
+    stroke var(--duration-base) var(--ease-standard),
+    fill var(--duration-base) var(--ease-standard);
+}
+[data-ai-composer-elastic] [data-part='body'] {
+  fill: var(--color-glass);
+  filter: drop-shadow(0 2px 8px color-mix(in srgb, var(--color-shadow) 4%, transparent))
+    drop-shadow(0 4px 24px color-mix(in srgb, var(--color-shadow) 3%, transparent));
+}
+[data-ai-composer-elastic] [data-part='edge'] {
+  stroke: color-mix(in srgb, var(--color-shadow-edge) 4%, transparent);
+  stroke-width: 1px;
+}
+[data-ai-composer-elastic] [data-part='ring'] {
+  stroke: transparent;
+  stroke-width: 1px;
+  stroke-dasharray: 4 3;
+}
+[data-ai-composer-elastic] [data-part='glow'] {
+  stroke: transparent;
+  stroke-width: 8px;
+}
+[data-ai-composer-elastic][data-accepting] [data-part='body'] {
+  fill: var(--color-accent-subtle);
+}
+[data-ai-composer-elastic][data-accepting] [data-part='edge'] {
+  stroke: transparent;
+}
+[data-ai-composer-elastic][data-accepting] [data-part='ring'] {
+  stroke: var(--color-accent);
+}
+[data-ai-composer-elastic][data-accepting] [data-part='glow'] {
+  stroke: color-mix(in srgb, var(--color-accent) 14%, transparent);
+}
 @keyframes sweep {
   0% {
     transform: translateX(-100%);
