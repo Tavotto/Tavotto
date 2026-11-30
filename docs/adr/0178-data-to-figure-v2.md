@@ -784,3 +784,13 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 3. 规则自己把宽表的几列一起当纵轴的上限另起一个名字 `DEFAULT_MULTI_Y = 3`（原来是写死的 3），不变：没人点名就不往一张图上堆线，超过 3 个数值列照旧先问。
 4. 「读懂数据」提示词里那句「有横轴时最多 3 个」**没改**：这次只放宽「点名能画几条」，不改变连 AI 时模型默认建议几条。
 5. 超过 8 个的点名仍是请求形状错误（`propose_input_invalid`），不截断。其余条件（都是数值列、同单位、没有编号列）一条没动。
+
+## 修订（2026-11-30）：数据出图有自己的开关 `ai.data_figure.enabled`（本次行为不变；缺省跟随 `ai.taf.enabled`）
+
+原先「全部在 `ai.taf.enabled` 后面」其实管着三件事，现在拆开，三件事各归一个开关：
+
+1. **「从数据到图」v2 的入口与接口** → `ai.data_figure.enabled`（读法唯一出处 `engine/ai_data_gate.py`）：`/api/ai/data-files`、`data-understanding`（GET / POST）、`data-overview`、`data-figure/data-digest`、`data-progress/<rid>`（含 `cancel`）、`data-figure/propose`、`data-figure/understanding/<id>`、`data-figure/thumbnail/…`、`data-figure/discard`、`data-figure/commit`，脚本清单（`/api/registry`）里的 `generated_from`，以及前端首页左卡、工作台「数据」页、数据页画出的图换误差种类（能力接口新字段 `data_figure_enabled`，`tafFlagStore` 读它；字段缺失 = 关）。关着时仍是 404 + `taf_disabled`（码不改名）。
+2. **助手面板旧的「从数据出图」表单**（`POST /api/ai/data-figure`，v1；前端 `AiPanel` 的 `tafEnabled` 读 `taf_enabled`）→ 仍是 `ai.taf.enabled`。
+3. **改图助手用外部命令行时走候选副本**（`ai_bridge._taf_enabled`）→ 仍是 `ai.taf.enabled`。
+
+**语义**：`ai.data_figure.enabled` 是显式布尔值时以它为准；键不存在或不是布尔值（"true"、1 都不算）时取 `ai_data_gate.default()`——本次它就是 `ai.taf.enabled`，所以所有用户的行为逐字不变（没开实验开关的仍是关，开了的仍是开）。缺省值从哪里来只在 `default()` 这一处，将来改默认只改它。本机缓存键 `tavotto.taf-enabled` 不改名（缺省期两个开关同值，升级用户不会多闪一次）。
