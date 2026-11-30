@@ -332,6 +332,21 @@ def set_run_environment(ctx: FixContext, args: dict) -> ToolResult:
     if clear is not None and not isinstance(clear, bool):
         return err("bad_arguments", "`clear` must be true or false.")
     given = {f: args.get(f) for f in ("set", "path_prepend", "dll_dirs") if args.get(f) is not None}
+    if isinstance(given.get("set"), list):
+        # 工具 schema 里 `set` 是 name/value 数组（各家 wire 都带得动，不依赖「值为对象的 additionalProperties」）；
+        # 重名 / 畸形条目不静默合并，原样交给 `runenv.clean` 报
+        pairs = given["set"]
+        if not all(
+            isinstance(p, dict) and set(p) == {"name", "value"} and isinstance(p["name"], str)
+            for p in pairs
+        ):
+            return err(
+                "bad_arguments", "Each `set` item must be an object with `name` and `value`."
+            )
+        names = [p["name"] for p in pairs]
+        if len(set(names)) != len(names):
+            return err("run_env_bad_key", "A variable name is listed twice.")
+        given["set"] = {p["name"]: p["value"] for p in pairs}
     if clear and given:
         return err(
             "bad_arguments", "`clear` cannot be combined with `set`, `path_prepend` or `dll_dirs`."
@@ -829,8 +844,8 @@ CHANGE_TOOLS: tuple[FixTool, ...] = (
     ),
     FixTool(
         "set_run_environment",
-        "Set environment variables for this project's scripts using Tavotto's own project setting: `set` (names and "
-        "string values, at most 16), `path_prepend` (existing absolute folders put in front of PATH, so a command or "
+        "Set environment variables for this project's scripts using Tavotto's own project setting: `set` (a list of name/value "
+        "string pairs, at most 16), `path_prepend` (existing absolute folders put in front of PATH, so a command or "
         "library the script starts is found) and, on Windows, `dll_dirs` (existing absolute folders registered as DLL "
         "search folders). Use when the report shows the script needs a variable it does not set itself (a thread "
         "count, a data folder, MPLBACKEND, a license path) or a tool/DLL that is installed but not found. Each field "
@@ -843,9 +858,11 @@ CHANGE_TOOLS: tuple[FixTool, ...] = (
         obj(
             {
                 "set": {
-                    "type": "object",
-                    "additionalProperties": {"type": "string"},
-                    "description": 'For example {"OMP_NUM_THREADS": "1"}.',
+                    "type": "array",
+                    "items": obj(
+                        {"name": {"type": "string"}, "value": {"type": "string"}}, ["name", "value"]
+                    ),
+                    "description": 'For example [{"name": "OMP_NUM_THREADS", "value": "1"}].',
                 },
                 "path_prepend": {
                     "type": "array",

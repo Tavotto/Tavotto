@@ -533,3 +533,39 @@ def test_workerd_yields_to_the_python_pool_when_the_project_has_a_run_environmen
     runenv.write(tmp_path, {"set": {"A": "1"}, "path_prepend": [], "dll_dirs": []})
     with pytest.raises(engine_pool.WorkerdUnavailable):
         engine_pool.WorkerdWorker("fig.py", str(tmp_path), "main", client=_FakeClient([]))
+
+
+def test_the_tool_schema_takes_set_as_name_value_pairs_every_provider_can_carry():
+    """`set` 不用「值为对象的 additionalProperties」：各家 wire 的 strict / 兼容层对它的支持不一，数组 + 固定属性处处能带。"""
+    schema = REGISTRY["set_run_environment"].schema
+    set_schema = schema["properties"]["set"]
+    assert set_schema["type"] == "array"
+    assert set_schema["items"]["required"] == ["name", "value"]
+
+    def walk(node):
+        if isinstance(node, dict):
+            assert node.get("additionalProperties", False) is False
+            for v in node.values():
+                walk(v)
+        elif isinstance(node, list):
+            for v in node:
+                walk(v)
+
+    walk(schema)
+
+
+def test_pairs_are_accepted_and_duplicates_or_malformed_items_are_refused(box):  # noqa: F811
+    cards: list[dict] = []
+    ctx = _ctx(box, cards)
+    ok = call(ctx, "set_run_environment", {"set": [{"name": "OMP_NUM_THREADS", "value": "2"}]})
+    assert not ok.is_error and runenv.for_project(box.proj)["set"] == {"OMP_NUM_THREADS": "2"}
+    cards.clear()
+    for bad, code in (
+        ([{"name": "A", "value": "1"}, {"name": "A", "value": "2"}], "run_env_bad_key"),
+        ([{"name": "A"}], "bad_arguments"),
+        ([{"name": ["x"], "value": "1"}], "bad_arguments"),
+        (["A=1"], "bad_arguments"),
+    ):
+        r = call(ctx, "set_run_environment", {"set": bad})
+        assert r.is_error and r.code == code, (bad, r.content)
+    assert cards == [] and runenv.for_project(box.proj)["set"] == {"OMP_NUM_THREADS": "2"}
