@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from support import linkkit
 from tavotto.engine.agent_runner import tools as runner_tools, wires
 from tavotto.engine.fixtools import (
     FIX_SESSION_TIERS,
@@ -161,15 +162,15 @@ def test_dotdot_cannot_walk_around_the_deny_list(box):
 
 def test_symlink_into_a_denied_area_is_denied(box):
     secret = put(box.home / ".ssh" / "id_rsa", "S")
-    (box.proj / "notes.txt").symlink_to(secret)
-    (box.proj / "dirlink").symlink_to(box.home / ".ssh", target_is_directory=True)
+    linkkit.symlink_or_skip(secret, box.proj / "notes.txt")
+    linkkit.symlink_or_skip(box.home / ".ssh", box.proj / "dirlink", is_dir=True)
     ctx = make_ctx(box)
     for p in ("notes.txt", "dirlink/id_rsa", "dirlink/config"):
         r = call(ctx, "read_file", {"path": p})
         assert r.is_error and r.code == "denied", p
     # 名字是 .env 的链接，词法上就拦
     ok_target = put(box.proj / "harmless.txt", "fine")
-    (box.proj / ".env").symlink_to(ok_target)
+    linkkit.symlink_or_skip(ok_target, box.proj / ".env")
     assert call(ctx, "read_file", {"path": ".env"}).code == "denied"
 
 
@@ -355,7 +356,7 @@ def test_find_files_globs_and_skips_big_dirs_and_protected(box):
 
 def test_find_does_not_follow_a_directory_symlink_into_a_denied_area(box):
     put(box.home / ".ssh" / "leak.txt", "S")
-    (box.proj / "dl").symlink_to(box.home / ".ssh", target_is_directory=True)
+    linkkit.symlink_or_skip(box.home / ".ssh", box.proj / "dl", is_dir=True)
     r = call(make_ctx(box), "find_files", {"root": ".", "glob": "*"})
     assert "leak.txt" not in r.content
 
@@ -1006,8 +1007,8 @@ def test_grep_is_a_literal_search_and_never_backtracks(box):
 def test_followed_file_symlink_is_judged_and_recorded_by_its_target(box):
     outside = put(box.home / "other" / "t.txt", "needle outside")
     inside = put(box.proj / "real.txt", "needle inside")
-    (box.proj / "ln_out.txt").symlink_to(outside)
-    (box.proj / "ln_in.txt").symlink_to(inside)
+    linkkit.symlink_or_skip(outside, box.proj / "ln_out.txt")
+    linkkit.symlink_or_skip(inside, box.proj / "ln_in.txt")
     ctx = make_ctx(box)
     r = call(ctx, "grep_files", {"root": ".", "pattern": "needle"})
     assert "needle outside" in r.content and "needle inside" in r.content
@@ -1019,7 +1020,7 @@ def test_followed_file_symlink_is_judged_and_recorded_by_its_target(box):
     assert [x["path"] for x in ctx2.reads] == [os.path.realpath(outside)]
     # 指向拦截区 / 范围外的链接不被跟随
     put(box.home / ".ssh" / "k.txt", "needle secret")
-    (box.proj / "ln_ssh.txt").symlink_to(box.home / ".ssh" / "k.txt")
+    linkkit.symlink_or_skip(box.home / ".ssh" / "k.txt", box.proj / "ln_ssh.txt")
     ctx3 = make_ctx(box)
     assert "secret" not in call(ctx3, "grep_files", {"root": ".", "pattern": "needle"}).content
 
@@ -1618,7 +1619,7 @@ def _copy(box, scope=None):
 def test_readable_file_symlink_is_copied_as_a_regular_file(box):
     put(box.proj / "s.py", "print(1)\n")
     put(box.home / "shared" / "data.csv", "1,2\n")
-    (box.proj / "data.csv").symlink_to(Path("..") / "shared" / "data.csv")
+    linkkit.symlink_or_skip(Path("..") / "shared" / "data.csv", box.proj / "data.csv")
     dest, _, whole, skipped = _copy(box)
     assert whole and (dest / "data.csv").read_text() == "1,2\n"
     assert not (dest / "data.csv").is_symlink()
@@ -1628,10 +1629,10 @@ def test_readable_file_symlink_is_copied_as_a_regular_file(box):
 def test_blocked_dangling_and_folder_links_are_not_copied_and_are_reported(box):
     put(box.proj / "s.py", "print(1)\n")
     put(box.home / ".ssh" / "x", "PRIVATE")
-    (box.proj / "k.txt").symlink_to(box.home / ".ssh" / "x")
-    (box.proj / "gone.csv").symlink_to(box.home / "nowhere.csv")
+    linkkit.symlink_or_skip(box.home / ".ssh" / "x", box.proj / "k.txt")
+    linkkit.symlink_or_skip(box.home / "nowhere.csv", box.proj / "gone.csv")
     put(box.home / "shared" / "d" / "f.txt", "x")
-    (box.proj / "linked_dir").symlink_to(box.home / "shared" / "d", target_is_directory=True)
+    linkkit.symlink_or_skip(box.home / "shared" / "d", box.proj / "linked_dir", is_dir=True)
     dest, _, _, skipped = _copy(box)
     assert sorted(p.name for p in dest.iterdir()) == ["s.py"]
     assert sorted(skipped["files"]) == ["gone.csv", "k.txt"] and skipped["dirs"] == ["linked_dir"]
@@ -1642,9 +1643,9 @@ def test_blocked_dangling_and_folder_links_are_not_copied_and_are_reported(box):
 
 def test_try_run_reads_through_a_file_link_and_reports_blocked_ones(box):
     put(box.home / "shared" / "data.csv", "1,2\n")
-    (box.proj / "data.csv").symlink_to(Path("..") / "shared" / "data.csv")
+    linkkit.symlink_or_skip(Path("..") / "shared" / "data.csv", box.proj / "data.csv")
     put(box.home / ".ssh" / "x", "PRIVATE")
-    (box.proj / "k.txt").symlink_to(box.home / ".ssh" / "x")
+    linkkit.symlink_or_skip(box.home / ".ssh" / "x", box.proj / "k.txt")
     script = (
         "import os, sys\n"
         "d = os.path.dirname(os.path.abspath(__file__))\n"
