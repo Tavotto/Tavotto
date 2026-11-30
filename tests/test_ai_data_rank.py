@@ -135,6 +135,30 @@ def test_values_spanning_three_decades_get_a_log_axis_and_no_bars(tmp_path):
     assert candidates(tmp_path / "e", neg).items[0].recipe.scale == "linear"
 
 
+def test_the_scale_is_chosen_from_the_values_that_will_be_drawn(tmp_path):
+    """用户给夹着文字的格子定了规则（`ND` → 0）：量程按套了规则之后的值判——出现 0 就不是对数轴，点和柱都还在。"""
+    rows = [["name", "value"]] + [
+        [f"s{i}", v] for i, v in enumerate([0.001, 100, 200, 300, 400, 500, 600, 700, 800, "ND"])
+    ]
+    rule = R.CellRule("value", "map", (("ND", 0.0),), "skip")
+    res = candidates(tmp_path, rows, cells={"value": rule})
+    assert isinstance(res, R.Candidates)
+    by = {c.code: c.recipe for c in res.items}
+    assert by["ranking_points"].scale == "linear" and "ranking_bar" in by
+    assert not [d for d in res.dropped if d.code in RANK]
+
+
+def test_the_label_column_is_reported_as_the_group_role(tmp_path):
+    """类别列是「每行一个名字」的文字列时，响应里的列角色如实说它是分组、并放进可选项（右栏才显示得出、换得了）。"""
+    res = candidates(tmp_path / "a", SURVEY)
+    assert res.items[0].code == "ranking_points"
+    assert res.roles["group"] == "选项" and res.roles["options"]["group"][0] == "选项"
+    # 不是排序形状的表（同一类别两行）不受影响
+    twice = [["k", "v"], ["a", 1], ["a", 2], ["b", 3], ["b", 4]]
+    other = candidates(tmp_path / "b", twice)
+    assert not RANK & set(codes(other))
+
+
 def test_a_category_that_appears_twice_is_not_a_ranking(tmp_path):
     rows = [["选项", "人数"], ["甲", 3], ["乙", 5], ["甲", 4], ["丙", 9]]
     assert not RANK & set(codes(candidates(tmp_path, rows)))

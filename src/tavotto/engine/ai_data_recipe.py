@@ -2635,7 +2635,11 @@ def _label_columns(
 
 
 def _ranking_shape(
-    entry: adf.TableEntry, values: adf.DataSummary | None, roles: _Roles, unit: str | None
+    entry: adf.TableEntry,
+    values: adf.DataSummary | None,
+    roles: _Roles,
+    unit: str | None,
+    cells: dict[str, CellRule] | None = None,
 ) -> dict | None:
     """表是不是「一个类别一个值」的排序形状（`ranking_points` / `ranking_bar`）：调用方保证这张表**没有**配上对的现成误差列（`_summarised_shape` 为 None）。
     **全部满足才是**：①要有行数据的小表、不是大表、不是「把列当分组」、没有个体编号；②恰好一个画的数值列、没有有序横轴；③类别列恰好一个——`cats` 只有一列就是它，
@@ -2661,6 +2665,12 @@ def _ranking_shape(
         if len(labels) != 1:
             return None
         x = labels[0]
+    # 量程与「能不能给柱」按**真会画的值**判：用户给夹着文字的格子定了处理规则（`ND` → 0）时先套上，否则会按原始格子选了对数轴、
+    # 套规则后又因为出现 0 被判掉，两张排序图都没了
+    rule = (cells or {}).get(y)
+    if rule is not None:
+        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, [rule.args()])
+        values = replace(values, rows=rows)
     if not _one_row_per_cell(values, [x], y):
         return None
     v = _Values(values)
@@ -2951,9 +2961,17 @@ def default_candidates(
                 )
     # 每个类别一个值、没有现成误差列（问卷计数、成分占比、各城市人口）：排序点图 / 排序条形排最前，下面的分布类仍留着当备选
     rank = (
-        _ranking_shape(entry, values, roles, unit) if summ is None and view_entry is entry else None
+        _ranking_shape(entry, values, roles, unit, cells)
+        if summ is None and view_entry is entry
+        else None
     )
     if rank is not None:
+        if not roles.cats:
+            # 类别列是「每行一个名字」的文字列（不在分组列里）：响应里的列角色也要说它是分组、并放进可选项——用户才看得到、换得了
+            # 推荐图用的类别轴（与已汇总的表 `summ` 同一个做法）
+            opts = role_info["options"]
+            role_info["group"] = rank["x"]
+            opts["group"] = [rank["x"], *(c for c in opts.get("group", []) if c != rank["x"])]
         grp(
             (
                 "ranking_points",
