@@ -69,7 +69,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "unit": "mm",
     "input_units": ["mm", "cm", "in", "px"],
     "relations": ["gte"],
-    "dimensions": ["image_kind", "image_representation"],
+    "dimensions": ["column", "image_kind", "image_representation"],
   },
   "file_format": {
     "tier": "B",
@@ -89,7 +89,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "tier": "B",
     "unit": "MB",
     "input_units": ["KB", "MB", "GB"],
-    "relations": ["lte"],
+    "relations": ["lt", "lte"],
     "dimensions": [],
   },
   "font_embedding": {
@@ -138,7 +138,7 @@ export const CHECK_ITEMS: Readonly<Record<string, CheckItemSpec>> = {
     "tier": "C",
     "unit": "MB",
     "input_units": ["KB", "MB", "GB"],
-    "relations": ["lte"],
+    "relations": ["lt", "lte"],
     "dimensions": [],
   },
   "text_only": {

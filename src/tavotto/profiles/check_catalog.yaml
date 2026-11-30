@@ -98,7 +98,7 @@ enums:
         annotations: {tier: B, unit: mm, input_units: "mm cm in pt", relations: "lte", dimensions: "column"}
       width_min:
         description: 图文件画布的最小宽度（文件下限，不是印刷栏宽）；px 是像素宽。
-        annotations: {tier: B, unit: mm, input_units: "mm cm in px", relations: "gte", dimensions: "image_kind image_representation"}
+        annotations: {tier: B, unit: mm, input_units: "mm cm in px", relations: "gte", dimensions: "column image_kind image_representation"}
       file_format:
         description: 允许的文件格式。
         annotations: {tier: B, unit: none, relations: "in", dimensions: "image_kind image_representation"}
@@ -107,7 +107,7 @@ enums:
         annotations: {tier: B, unit: none, relations: "in eq", dimensions: "image_kind"}
       file_size_max:
         description: 单个图文件的大小上限。
-        annotations: {tier: B, unit: MB, input_units: "KB MB GB", relations: "lte"}
+        annotations: {tier: B, unit: MB, input_units: "KB MB GB", relations: "lt lte"}
       font_embedding:
         description: 矢量文件里的字体必须嵌入。
         annotations: {tier: B, unit: none, relations: "eq", dimensions: "image_representation"}
@@ -128,7 +128,7 @@ enums:
         annotations: {tier: C, unit: count, input_units: "count", relations: "lte", dimensions: "article_type"}
       package_size_max:
         description: 整篇稿件所有文件合计的大小上限（不同于单个文件的 file_size_max）。
-        annotations: {tier: C, unit: MB, input_units: "KB MB GB", relations: "lte"}
+        annotations: {tier: C, unit: MB, input_units: "KB MB GB", relations: "lt lte"}
       text_only:
         description: 只能写成文字、程序判不了的其它要求（可读性、图像处理伦理等）。
         annotations: {tier: C, unit: none, relations: "text"}

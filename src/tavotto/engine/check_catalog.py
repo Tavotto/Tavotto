@@ -65,7 +65,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "unit": "mm",
         "input_units": ("mm", "cm", "in", "px"),
         "relations": ("gte",),
-        "dimensions": ("image_kind", "image_representation"),
+        "dimensions": ("column", "image_kind", "image_representation"),
     },
     "file_format": {
         "tier": "B",
@@ -85,7 +85,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "tier": "B",
         "unit": "MB",
         "input_units": ("KB", "MB", "GB"),
-        "relations": ("lte",),
+        "relations": ("lt", "lte"),
         "dimensions": (),
     },
     "font_embedding": {
@@ -134,7 +134,7 @@ CHECK_ITEMS: dict[str, dict] = {
         "tier": "C",
         "unit": "MB",
         "input_units": ("KB", "MB", "GB"),
-        "relations": ("lte",),
+        "relations": ("lt", "lte"),
         "dimensions": (),
     },
     "text_only": {
