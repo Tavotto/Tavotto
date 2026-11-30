@@ -1173,7 +1173,9 @@ jobs:
   # ────────────────────────────────────────────────────────────────
   foundation-observing:
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    # 钉 24.04：ubuntu-latest 换成 26.04 后 setup-python 没有 3.9 的构建（FO16 要的支持矩阵外解释器），
+    # 这个 job 从 2026-11 中起每晚在装 3.9 那步就红、一条用例都没跑到。
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       # 顺序有讲究：setup-python 会把**最后装的那个**放到 PATH 最前，应用的 3.13 必须最后。
