@@ -206,7 +206,9 @@ def test_error_bars_with_units_in_the_headers_are_still_drawn(project, tmp_path)
     ("err", "deltas", "draw"),
     [
         ("标准差 (kPa)", [0.2, 0.3, 0.12, 0.18], True),
+        ("压力标准差 (kPa)", [0.2, 0.3, 0.12, 0.18], True),
         ("标准差 (Pa)", [200, 300, 120, 180], False),
+        ("压力标准差 (Pa)", [200, 300, 120, 180], False),
         ("标准差 (°C)", [200, 300, 120, 180], False),
         ("标准差 (%)", [0.2, 0.3, 0.12, 0.18], False),
         ("标准差 (SD)", [0.2, 0.3, 0.12, 0.18], True),  # 统计缩写不是单位
@@ -216,11 +218,11 @@ def test_error_bars_with_units_in_the_headers_are_still_drawn(project, tmp_path)
         ("标准差 (kPa) (SD)", [0.2, 0.3, 0.12, 0.18], True),
     ],
 )
-def test_automatic_error_pairing_preserves_declared_units(tmp_path, err, deltas, draw):
+@pytest.mark.parametrize("y", ["压力均值 (kPa)", "压力均值 (kPa) (Mean)"])
+def test_automatic_error_pairing_preserves_declared_units(tmp_path, err, deltas, draw, y):
     root = tmp_path / "proj"
     folder = root / "data"
     folder.mkdir(parents=True)
-    y = "压力均值 (kPa)"
     path = folder / "pressure.csv"
     path.write_text(
         f"时间,{y},{err}\n"
@@ -297,6 +299,10 @@ else:
         ("标准差 (℃)", "温度均值 (°C)", True),
         ("压力标准差_kPa (SD)", "压力均值 (Pa)", False),
         ("标准差 (SD)", "压力均值 (kPa)", True),
+        ("标准差 (Pa)", "压力均值[kPa]（aVg）", False),
+        ("标准差 (kPa)", "压力均值 (kPa) (average)", True),
+        ("标准差 (Pa)", "压力均值 (kPa) (Imported)", True),  # 任意括注不算同义均值缩写
+        ("标准差 (Pa)", "压力 (kPa) (Mean)", True),  # 不扩展既有英文写法
         ("标准差 (Pa) (SD)", "压力均值 (kPa)", False),
         ("压力标准差（kPa）（sd）", "压力均值 (kPa)", True),
     ],

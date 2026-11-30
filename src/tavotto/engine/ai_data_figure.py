@@ -2146,7 +2146,7 @@ _MEAN_WORDS = frozenset({"mean", "avg", "average"})
 _MEAN_CJK = ("平均值", "均值", "平均数", "均数", "平均")
 #: 中文列名里词与词之间常见的连接符 / 括号：比对「去掉误差词之后剩下什么」时不算数
 _CJK_GLUE = re.compile(r"[\s_\-—·、，,：:()（）\[\]【】的]+")
-_CJK_ERROR_SUFFIX = re.compile(r"\s*(?:\(\s*([a-z0-9]+)\s*\)|（\s*([a-z0-9]+)\s*）)\s*$", re.I)
+_CJK_STAT_SUFFIX = re.compile(r"\s*(?:\(\s*([a-z0-9]+)\s*\)|（\s*([a-z0-9]+)\s*）)\s*$", re.I)
 
 
 def _name_tokens(name: str) -> list[str]:
@@ -2231,7 +2231,8 @@ def error_units_compatible(error: str, measure: str) -> bool:
     kind = next((kind for word, kind in _ERROR_CJK if word in error), None)
     if kind is not None:
         error = _without_redundant_error_suffix(error, kind)
-    error_unit, measure_unit = _declared_error_unit(error), _declared_error_unit(measure)
+    error_unit = _declared_error_unit(error)
+    measure_unit = _declared_error_unit(_without_redundant_mean_suffix(measure))
     return error_unit is None or measure_unit is None or error_unit == measure_unit
 
 
@@ -2244,9 +2245,19 @@ def _cjk_core(name: str, words: tuple[str, ...]) -> str | None:
 
 
 def _without_redundant_error_suffix(name: str, kind: str) -> str:
-    m = _CJK_ERROR_SUFFIX.search(name)
+    m = _CJK_STAT_SUFFIX.search(name)
     if m and _ERROR_WORDS.get((m[1] or m[2]).lower()) == kind:
         return name[: m.start()]
+    return name
+
+
+def _without_redundant_mean_suffix(name: str) -> str:
+    """有中文均值词时，末尾的同义英语括注不算单位或测量名。"""
+    m = _CJK_STAT_SUFFIX.search(name)
+    if m and (m[1] or m[2]).lower() in _MEAN_WORDS:
+        stem = name[: m.start()]
+        if any(word in stem for word in _MEAN_CJK):
+            return stem
     return name
 
 
@@ -2269,7 +2280,7 @@ def _cjk_partners(name: str, others: list[str]) -> list[str]:
     for other in others:
         if other == name or _cjk_core(other, tuple(w for w, _ in _ERROR_CJK)) is not None:
             continue
-        mean_core = _cjk_core(other, _MEAN_CJK)
+        mean_core = _cjk_core(_without_redundant_mean_suffix(other), _MEAN_CJK)
         if rest:
             plain = _CJK_GLUE.sub("", _drop_unit_suffix(other)).casefold()
             ok = (mean_core is not None and mean_core == rest) or plain == rest
