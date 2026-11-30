@@ -388,8 +388,16 @@ export function armNoProjectRecovery(): void {
  * `stale_write`（自动保存的乐观并发）与 `file_locked`（写回撞上独占锁）各有
  * 各的处理，误伤它们等于把用户的改动扔了。
  */
-function noteProjectGone(status: number, body: Record<string, unknown>): void {
+function noteProjectGone(
+  status: number,
+  body: Record<string, unknown>,
+  /** 发出请求时的项目；缺省 = 当前项目。 */
+  pj: string | null = currentProjectId(),
+): void {
   if (status !== 409 || body?.code !== 'no_project') return
+  // 只有**当前项目**失效才把用户送回选择器：离开时的缩略图 / 别的项目的归档预览
+  // 迟到回来报 no_project，不该把已经切过去、活得好好的项目一起甩出画布。
+  if (pj !== currentProjectId()) return
   if (noProjectFired || !noProjectHandler) return
   noProjectFired = true
   try {
@@ -442,7 +450,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null)
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
@@ -1019,7 +1027,7 @@ export async function fetchLayout(name: string, pj?: string | null): Promise<Fet
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new ApiError(typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`, res.status, body)
   }
   const file = res.headers.get('X-Tavotto-Layout-File')
@@ -1311,7 +1319,7 @@ export async function fetchAutosave(
       : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (res.status === 404) return null
   if (!res.ok) {
-    noteProjectGone(res.status, await errorBody(res))
+    noteProjectGone(res.status, await errorBody(res), pj)
     throw new Error(`HTTP ${res.status}`)
   }
   return { doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
@@ -1348,7 +1356,7 @@ export async function probeAutosave(docId: string, pj?: string | null): Promise<
   if (res.status === 404) return { kind: 'missing' }
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     if (res.status === 400 || res.status === 422) {
       return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
     }
@@ -3612,12 +3620,56 @@ export interface ManifestGroup {
   resizable: boolean
 }
 
+/**
+ * 图的科研关系层的一条发现（ADR 0219；产生者只有 `engine/figrelations.py`，worker 建 manifest 时写）。
+ * 前端**只折叠、不重算**（`preflight.ts` `checkFigureRelations`）：只收 `certain` 且 `check` 在 `RELATION_CHECKS` 里的。
+ */
+export interface FigureRelationFinding {
+  check: string
+  confidence: 'certain' | 'inferred'
+  /** 主语 = 不一致的那一方（如图例项）的 gid */
+  subject: string
+  /** 另一方（如它代表的曲线）的 gid */
+  other?: string
+  axes?: string
+  props?: string[]
+  detail?: Record<string, unknown>
+}
+
+/** manifest 只读字段 `relations`（ADR 0219）。`status` 不是 `ok` = 认关系出错：不报、不显示「已通过」。 */
+export interface FigureRelations {
+  version: number
+  status: 'ok' | 'unknown'
+  entities?: { gid: string; kind: string }[]
+  /**
+   * 关系本身（只给改图助手的事实块；预检不读）。图例项 ↔ 系列只在 worker 确证来源时出现（`basis: 'captured'`），
+   * `check` 是 `legend_style_mismatch` 的核对结果；误差线 `checked` = 颜色真比过。
+   */
+  relations?: {
+    type: string
+    from: string
+    to: string
+    confidence: 'certain' | 'inferred'
+    basis?: string
+    check?: 'consistent' | 'mismatch' | 'unchecked'
+    checked?: boolean
+    label?: string
+  }[]
+  findings?: FigureRelationFinding[]
+  truncated?: string[]
+}
+
 export interface Manifest {
   stem: string
   size_mm: [number, number]
   elements: ManifestElement[]
   /** 真实的组（见 `ManifestGroup`）。可选：没有组时不发，老引擎也不发 */
   groups?: ManifestGroup[]
+  /**
+   * 元素之间的关系与一致性发现（ADR 0219）。加字段协议：老引擎不发、逃生口
+   * `TAVOTTO_NO_FIGURE_RELATIONS=1` 下也不发——缺席 = 不判。
+   */
+  relations?: FigureRelations
   /**
    * 这台机器上 matplotlib 认得的全部字体族（引擎 `installed_font_families()`），
    * 排好序、每一个都画得出来。**整份 manifest 只发一次**——逐条塞进每个文字
@@ -4069,7 +4121,7 @@ export async function engineSpecfix(
   }, pj))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4989,7 +5041,7 @@ export async function fetchFigureSnapshotPreview(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
       body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
@@ -5043,7 +5095,7 @@ async function previewPngResponse(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError(
       (body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -5378,6 +5430,8 @@ export interface AiCapabilities {
   checked_at_ms: number
   /** TAF 实验开关（`ai.taf.enabled`）是否开着；老后端没有，缺省 = 关。助手面板的「从数据出图」只在它为真时出现 */
   taf_enabled?: boolean
+  /** 「从数据到图」v2 的开关（`ai.data_figure.enabled`，缺省跟随 `ai.taf.enabled`）；首页 / 工作台的数据入口只认它。老后端没有，缺省 = 关 */
+  data_figure_enabled?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean
   /**
@@ -5652,6 +5706,8 @@ export interface AiFixCard {
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
+  /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */
+  source_build?: boolean
 }
 
 export interface AiFixState {

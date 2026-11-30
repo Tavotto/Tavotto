@@ -74,6 +74,7 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   autoStopped: { phase: 'done', outcome: 'failed', reason: 'cli_waiting_approval' },
   approve: { card: { id: 'c1', kind: 'approve', summary: '把 numpy 降到 1.26。', details: '因为 ABI', reads: ['~/Desktop/data.csv'], not_read: 'x' } },
   approvePkgs: { card: { id: 'c1', kind: 'approve', summary: '建一个环境并装上 colorcet。', packages: ['colorcet'] } },
+  sourceBuild: { card: { id: 'c1', kind: 'approve', tool: 'install_packages', summary: 'built on your computer', packages: ['foo==1.0'], source_build: true } },
   command: { card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'Run this command', command: 'python -m pip install colorcet', cwd: 'scratch' } },
   commandOutside: {
     card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'x', command: 'make install', danger: true, reason: 'It writes to /opt/tools.', cwd: 'project', scripts: 3 },
@@ -81,6 +82,7 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   commandNoSandbox: {
     card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'x', command: 'conda install poppler', danger: true, cwd: 'scratch', scripts: 3 },
   },
+  serverSearch: { card: { id: 'c1', kind: 'approve', tool: 'server_web_search', summary: 'Allow the AI to send details of the error to a web search?' } },
   choice: { card: { id: 'c1', kind: 'choice', summary: 'data.csv 在哪个文件夹？', options: [{ id: 'a', label: '桌面' }, { id: 'b', label: '文档' }], allow_other: true } },
   pick: { card: { id: 'c1', kind: 'pick', summary: '请选一下数据文件。', pick: 'file' } },
   send: { card: { id: 'c1', kind: 'send', summary: 'AI 写的说明', wants_source: true } },
@@ -102,6 +104,24 @@ describe.each(['zh-CN', 'en-US'] as const)('一句话读懂（%s）', (lang) => 
 })
 
 describe('回答', () => {
+  it.each([
+    ['zh-CN', 'AI 可能会把报错内容发去联网搜索，要允许吗？', '允许', '取消'],
+    ['en-US', 'Allow the AI to send details of the error to a web search?', 'Allow', 'Cancel'],
+  ] as const)('联网搜索卡（%s）：文案走 i18n 不用后端兜底句；允许 / 不允许回 yes / no', async (lang, title, allow, decline) => {
+    await setLocale(lang)
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.serverSearch))
+    expect(card.querySelector('[data-title]')?.textContent).toBe(title)
+    const confirm = card.querySelector('[data-ai-fix-confirm]') as HTMLElement
+    expect(confirm.textContent).toBe(allow)
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'yes')
+    const ghost = Array.from(card.querySelectorAll('button')).find((b) => b.textContent === decline) as HTMLElement
+    await act(async () => ghost.click())
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
   it('修复 / 取消：回 yes / no；详情里有查看过哪些文件，没有「没读」固定行', async () => {
     const answer = vi.fn(async () => {})
     useAiFixStore.setState({ answer } as never)
