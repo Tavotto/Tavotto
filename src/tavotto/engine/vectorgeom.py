@@ -114,6 +114,18 @@ def path_to_mm(o: dict) -> list[dict]:
     return out
 
 
+def rotated_box(o: dict) -> tuple[float, float, float, float]:
+    """对象旋转后四角的外接框 `(x, y, w, h)`（画布毫米）。方位点的近似，不是真轮廓。"""
+    x, y, w, h = (float(o.get(k) or 0.0) for k in ("x", "y", "w", "h"))
+    deg = rotation_of(o)
+    if not deg:
+        return (x, y, w, h)
+    c = (x + w / 2, y + h / 2)
+    pts = [rotate_about(q, c, deg) for q in ((x, y), (x + w, y), (x + w, y + h), (x, y + h))]
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    return (min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys))
+
+
 def world_subpaths(o: dict) -> list[dict]:
     """`pathfinder.worldSubpaths`：旋转已算进去"""
     c, deg = _center(o), rotation_of(o)

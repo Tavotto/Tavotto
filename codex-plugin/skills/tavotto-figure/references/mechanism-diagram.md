@@ -117,6 +117,7 @@
 | `bad_op`：`items: at most N per add` | 一次写太多：删掉不必要的标签，或拆成两次（拆开后后一次不能再引用前一次的名字，改用位置锚点） |
 | `unknown_ref` | `item` 锚点指到的名字不在这个 `add` 里 |
 | `duplicate_name` | 条目重名 |
+| `label_no_room` | 锚在对象上的标签放不下（`field` = `标签名>被压的对象`）：换个目标、缩短文字、挪开相邻对象，或给标签写明 `offset_mm` / `attach` 自己定位置 |
 | `not_editable` | 落地后不够好改（一个东西被拆成几条、分组 / 命名不合规矩）：按 `field` 里的核对项改 |
 | `checks_failed` | 免费条目的核对没过（文字压到别的对象、箭头悬空……）：看 `failed` 里的 `check` 与 `with` 挪开 |
 

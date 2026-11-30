@@ -1146,6 +1146,7 @@
         "bad_value": "The value can’t be used, so nothing changed",
         "out_of_range": "The value is out of range, so nothing changed",
         "duplicate_target": "The same object was changed twice, so nothing changed",
+        "label_no_room": "A label has no room without covering something else, so nothing changed",
         "needs_measurement": "This mark has to be anchored to a data point or element, and this figure wasn’t measured, so nothing changed",
         "needs_confirmation": "This statistical mark isn’t in what you said, so nothing changed",
         "provenance_data": "This statistical mark needs data to check, and there is none here, so nothing changed",
