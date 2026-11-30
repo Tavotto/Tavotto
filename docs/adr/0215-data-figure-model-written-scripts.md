@@ -253,3 +253,8 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 走的是「显式指名」的口子，不放开数据发现对 `tavotto_figures/` 的剪枝。响应的 `prepared` 多 `reused_table: true`，档位仍是 B、来源证明照带。随后的 `commit` 只新建画图脚本（+ 公共模块），不再新建准备脚本和表，不改会话状态；
 提交时再核一遍表（`data_changed`）。**现状**：进程重启后会话表没了，sid 不存在 → `prepare_not_found`；怎么从项目里找回已采用的表由界面那一期定，本期不实现。
 
+**Codex 定向评审三条的修法（2026-11-30）**：① 提交的撤销在这些文件的 `script_guard` **还握着**时做（`TemplateExecutorV2.commit` 里 `ExitStack` 内的 `except`）；退出 guards 之后只剩删本次新建的空目录。（本 PR 之前的单文件提交里，公共模块的撤销也是在退出 guard 之后做的，这次一并进了锁内；脚本自己的登记失败回删原本就在锁内。）
+② 已采用的表的读取**不跟随链接并绑定文件身份**（`_read_regular_nofollow`：`lstat` → `O_NOFOLLOW` 打开 → 对 fd `fstat` 核普通文件 / 字节数 / 同一身份 → 从 fd 读 → 读完再 `lstat`；Windows 没有该标志，靠身份比对，写法照 `prepare_tools._read_raw`），上级目录的链接照 `contained_path` 的 realpath 比较；
+出备选只用那份读到的字节（写进 `CANDIDATE_ROOT` 下的临时目录，用完即删），不再按项目路径读；提交时（项目锁内、新建任何文件之前）与提交前检查各再核一遍（`PreparedV2.recheck`），不符 `data_changed`、一个字节都不写。
+③ 采用门按**文件实际有没有落盘**（`executor.candidate.committed`）收尾，不看 `run_task()` 是否正常返回：终态登记（`record_end`）抛错时文件与注册表已提交，会话仍进 `adopted` 并记下已采用的表；HTTP 响应与普通表的提交一致（未处理异常 → 500，不新造码）。
+

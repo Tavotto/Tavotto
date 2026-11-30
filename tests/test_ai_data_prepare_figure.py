@@ -634,3 +634,134 @@ def test_after_a_restart_the_session_is_gone_so_the_adopted_table_cannot_be_foun
     ps.SESSIONS.reset_for_tests()  # 进程重启：会话表在内存里
     r = propose(client, sid)
     assert r.status_code == 404 and r.get_json()["code"] == "prepare_not_found"
+
+
+# --------------------------------------------------------------------------- Codex 评审三条（撤销在锁内 / 不跟随链接的读 / 采用门按落盘收尾）
+@needs_worker
+def test_undo_runs_while_the_target_locks_are_still_held_and_never_deletes_a_newer_write(
+    api, monkeypatch
+):
+    """P1：新建失败进入撤销时，准备脚本 / 表 / 公共模块的 `script_guard` 还握着；另一个遵守同一锁协议的写入者的新内容不会被撤销删掉。"""
+    import threading
+
+    _m, client, figs, _s = api
+    sid, session, item = _proposed(client, monkeypatch)
+    figures = figs / "data" / "tavotto_figures"
+    real_create = scriptlock.create_script
+    n = {"n": 0}
+
+    def fail_last(path, data, *a, **kw):
+        n["n"] += 1
+        if n["n"] == 4:  # 前三件（准备脚本、表、公共模块）已建好，画图脚本失败
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_create(path, data, *a, **kw)
+
+    monkeypatch.setattr(scriptlock, "create_script", fail_last)
+    real_undo = ai_data_task.TemplateExecutorV2._undo
+    seen = {}
+    table = figures / "run1_prepared.csv"
+    started, done = threading.Event(), threading.Event()
+
+    def writer():  # 另一个遵守锁协议的写入者：要写这张表，得先拿它的 guard
+        started.set()
+        with scriptlock.script_guard(table):
+            table.parent.mkdir(
+                exist_ok=True
+            )  # 撤销随后会删本次新建的空目录：写入者自己负责它的父目录
+            table.write_bytes(b"newer content\n")
+        done.set()
+
+    def spy(pl, prep, module_created, made_dir, made_extras=()):
+        paths = [p for p, _b in made_extras] + ([pl.module_path] if module_created else [])
+        if not paths:  # 外层那次只剩删目录，没有文件要撤
+            return real_undo(pl, prep, module_created, made_dir, made_extras)
+        seen["held"] = [scriptlock.held(p) for p in paths]
+        (table.parent / "keep.txt").write_text(
+            "别人的文件\n"
+        )  # 目录非空：撤销不会删它，写入者的父目录不会在中途消失
+        t = threading.Thread(target=writer)
+        t.start()
+        started.wait(10)
+        real_undo(pl, prep, module_created, made_dir, made_extras)
+        seen["t"] = t
+
+    monkeypatch.setattr(ai_data_task.TemplateExecutorV2, "_undo", staticmethod(spy))
+    out = commit(client, session, item).get_json()
+    assert out["task"]["outcome"] == "failed", out
+    assert seen["held"] and all(seen["held"]), "撤销时目标文件的 script_guard 必须还握着"
+    assert done.wait(10)
+    seen["t"].join(10)
+    assert table.read_bytes() == b"newer content\n", "别人刚写的内容不能被撤销删掉"
+    assert state_of(client, sid) == "ready"
+
+
+def test_the_nofollow_reader_refuses_links_and_non_regular_files(tmp_path):
+    good = tmp_path / "t.csv"
+    good.write_bytes(b"a,b\n1,2\n")
+    assert pf._read_regular_nofollow(str(good), 8) == b"a,b\n1,2\n"
+    with pytest.raises(OSError):
+        pf._read_regular_nofollow(str(good), 9)  # 字节数不符
+    link = tmp_path / "l.csv"
+    linkkit.symlink_or_skip(good, link)
+    with pytest.raises(OSError):
+        pf._read_regular_nofollow(str(link))  # 链接（字节同样）也不读
+    with pytest.raises(OSError):
+        pf._read_regular_nofollow(str(tmp_path))  # 目录
+
+
+@needs_worker
+def test_a_table_swapped_for_a_same_bytes_link_after_verification_is_refused_at_commit(
+    api, monkeypatch, tmp_path
+):
+    """P2-a：核验之后、提交之前把表换成指向同字节副本的链接 → 提交（项目锁内再核）拒绝，零新文件。"""
+    _m, client, figs, _s = api
+    sid, _first = _adopted_first_figure(client, monkeypatch, figs)
+    body = propose(client, sid).get_json()
+    assert client.get(body["items"][0]["thumbnail_url"]).status_code == 200
+    table = figs / "data" / "tavotto_figures" / "run1_prepared.csv"
+    real_pre = ai_data_task.DataFigureV2Adapter._precommit
+
+    def swap_after_precommit(self, cand):
+        out = real_pre(self, cand)  # 提交前检查都过了
+        copy = tmp_path / "copy.csv"
+        copy.write_bytes(table.read_bytes())
+        table.unlink()
+        linkkit.symlink_or_skip(copy, table)  # 同字节的链接
+        return out
+
+    monkeypatch.setattr(ai_data_task.DataFigureV2Adapter, "_precommit", swap_after_precommit)
+    names_before = sorted(p.name for p in (figs / "data" / "tavotto_figures").iterdir())
+    registry_before = (figs / "tavotto_registry.json").read_bytes()
+    out = commit(client, body["session"], body["items"][0]["id"]).get_json()
+    assert out["task"]["outcome"] == "failed" and out["reason_code"] == "data_changed", out
+    assert sorted(p.name for p in (figs / "data" / "tavotto_figures").iterdir()) == names_before
+    assert (figs / "tavotto_registry.json").read_bytes() == registry_before
+
+
+@needs_worker
+def test_a_failed_final_record_after_the_files_landed_still_marks_the_session_adopted(
+    api, monkeypatch
+):
+    """P2-b：文件与注册表已提交、终态登记抛错 → 会话是 `adopted`，再出备选走「复用已采用的表」，不生成第二套。"""
+    _m, client, figs, _s = api
+    sid = ready(client, monkeypatch, plot=PLOT)
+    body = propose(client, sid).get_json()
+    assert client.get(body["items"][0]["thumbnail_url"]).status_code == 200
+    real_end = ai_history.record_end
+
+    def boom(*a, **kw):
+        raise OSError(errno.ENOSPC, "database or disk is full")
+
+    monkeypatch.setattr(ai_history, "record_end", boom)
+    r = commit(client, body["session"], body["items"][0]["id"])
+    assert r.status_code == 500  # 与普通表的提交同样：登记失败就是一次未处理异常，不新造码
+    monkeypatch.setattr(ai_history, "record_end", real_end)
+    figures = figs / "data" / "tavotto_figures"
+    assert (figures / "run1_prepare.py").is_file() and (figures / "run1_prepared.csv").is_file()
+    assert state_of(client, sid) == "adopted"
+    body2 = propose(client, sid).get_json()
+    assert body2["prepared"]["reused_table"] is True
+    out = commit(client, body2["session"], body2["items"][0]["id"]).get_json()
+    assert out["task"]["outcome"] == "completed", out
+    names = sorted(p.name for p in figures.iterdir())
+    assert "run1_prepare_2.py" not in names and "run1_prepared_2.csv" not in names

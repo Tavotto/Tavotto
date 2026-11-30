@@ -198,6 +198,8 @@ class PreparedSource:
     #: 已采用之后再出备选：表是**已经落在项目里**的那一张（项目相对路径与采用时的 sha256；`table_path` 指向它）；还没采用 = None
     adopted_table: str | None = None
     adopted_sha256: str | None = None
+    #: 已采用的表：app 层核验时读到的那份字节；出备选只用它（不再按路径读，核验之后被换成链接也读不到别的东西）
+    table_bytes: bytes | None = None
 
 
 @dataclass(frozen=True)
@@ -1537,7 +1539,23 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     }
 
 
-def propose(
+def propose(*args, **kwargs) -> dict:
+    """出备选（说明见 `_propose`）。读**已采用的表**（`prepared.table_bytes`）时，先把核验过的那份字节写进一个临时目录（`CANDIDATE_ROOT` 下、用完即删），
+    出备选只读 / 复制这份，不再按项目里的路径读（路径可能在核验之后被换成链接）。"""
+    prepared = kwargs.get("prepared")
+    if prepared is None or prepared.table_bytes is None:
+        return _propose(*args, **kwargs)
+    tmp = CANDIDATE_ROOT / f"_table_{secrets.token_hex(8)}"
+    tmp.mkdir(parents=True, exist_ok=False)
+    try:
+        path = tmp / "table.csv"
+        path.write_bytes(prepared.table_bytes)
+        return _propose(*args, **{**kwargs, "prepared": replace(prepared, table_path=path)})
+    finally:
+        _rmtree(tmp)
+
+
+def _propose(
     root: Path,
     *,
     project: str,

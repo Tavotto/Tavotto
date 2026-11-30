@@ -87,6 +87,28 @@ def resolve(sid: object, scope: str, root: Path) -> P.PreparedSource:
     )
 
 
+def _identity(st) -> tuple:
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def _read_regular_nofollow(path: str, size: int | None = None) -> bytes:
+    """读一个**普通文件本身**（不跟随链接）：`lstat` 核不是链接 → `O_NOFOLLOW` 打开（Windows 没有这个标志，靠身份比对）→ 对 **fd** `fstat` 核普通文件 /
+    字节数 / 与 `lstat` 同一个身份 → 从这个 fd 读 → 读完再 `lstat` 一次身份没变。任何一步不符抛 `OSError`（调用方转 `data_changed`）。
+    写法照 `prepare_tools._read_raw`（开前后核身份）。"""
+    before = os.lstat(path)
+    if not stat.S_ISREG(before.st_mode) or (size is not None and before.st_size != size):
+        raise OSError("not a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as fh:
+        opened = os.fstat(fh.fileno())
+        if not stat.S_ISREG(opened.st_mode) or _identity(opened) != _identity(before):
+            raise OSError("file changed while opening")
+        data = fh.read()
+    if _identity(os.lstat(path)) != _identity(before):
+        raise OSError("file changed while reading")
+    return data
+
+
 def _verified_adopted_table(root: Path, rec: dict) -> tuple[Path, bytes]:
     """已采用的表（项目里那一张）：只认会话记下的那条项目相对路径；读之前核它仍是普通文件、不是链接（含上级目录不是链接）、字节与采用时一致。
     不一致 `data_changed`（409）。返回 `(真实路径, 字节)`。"""
@@ -96,10 +118,7 @@ def _verified_adopted_table(root: Path, rec: dict) -> tuple[Path, bytes]:
     try:
         if real is None or os.path.normpath(real) != joined:  # 路径上有链接（含上级目录）
             raise dp.PrepareError("data_changed", 409)
-        st = os.lstat(joined)
-        if not stat.S_ISREG(st.st_mode) or st.st_size != rec.get("size", st.st_size):
-            raise dp.PrepareError("data_changed", 409)
-        data = Path(joined).read_bytes()
+        data = _read_regular_nofollow(joined, rec.get("size"))
     except OSError:
         raise dp.PrepareError("data_changed", 409) from None
     if hashlib.sha256(data).hexdigest() != rec["sha256"]:
@@ -108,7 +127,7 @@ def _verified_adopted_table(root: Path, rec: dict) -> tuple[Path, bytes]:
 
 
 def _resolve_adopted(rec: dict, root: Path, sid: object) -> P.PreparedSource:
-    path, _data = _verified_adopted_table(root, rec)
+    path, _data = _verified_adopted_table(root, rec)  # 之后 propose 只用这份字节（不再按路径读）
     label = rec["source_rel"]
     return P.PreparedSource(
         session=str(sid),
@@ -120,6 +139,7 @@ def _resolve_adopted(rec: dict, root: Path, sid: object) -> P.PreparedSource:
         facts=facts_of(rec["meta"]),
         adopted_table=rec["table"],
         adopted_sha256=rec["sha256"],
+        table_bytes=_data,
     )
 
 
@@ -242,6 +262,13 @@ def _build(
         }
         extra, record = [], None
         info = {"tier": TIER, "table": rel(src_path), "reused_table": True, **ref.facts}
+        adopted = {"table": ref.adopted_table, "sha256": ref.adopted_sha256}
+
+        def recheck() -> (
+            None
+        ):  # 提交那一刻（项目锁内）再做一遍同样的核验：核验之后被换成同字节链接 / 改了 → 不落盘
+            _verified_adopted_table(root, adopted)
+
     sel2 = replace(sel, recipe=recipe, table=table_rel, data_sha256=values.sha256)
     return task.PreparedV2(
         selection=sel2,
@@ -259,6 +286,7 @@ def _build(
         extra_files=extra,
         prepared_info=info,
         adopt_record=record,
+        recheck=recheck if plan is None else None,
     )
 
 

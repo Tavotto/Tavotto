@@ -597,6 +597,8 @@ class PreparedV2:
     prepared_info: dict | None = None
     #: 让 AI 整理数据的出图提交：新建了「表」时，会话要记下的已采用记录（`{table, sha256, size, script, source_rel, meta}`）；复用已采用的表 = None
     adopt_record: dict | None = None
+    #: 提交那一刻（项目锁内、新建任何文件之前）再核一遍输入没被换掉（已采用的表：普通文件 / 无链接 / 身份 / sha256）；抛 `PrepareError` 即不落盘
+    recheck: object | None = None
 
 
 #: 让 AI 整理数据的出图提交的「准备」实现：由 `ai_data_prepare_figure` 在 import 时登记（依赖方向是它 → 本模块）
@@ -815,14 +817,19 @@ class DataFigureV2Adapter:
             else _check("project.target", st, "integrity", FAILED, "target_exists")
         )
         try:
-            if prep.source_refs:  # 合画：每一份都还是出备选时那一份
+            if (
+                prep.recheck is not None
+            ):  # 让 AI 整理数据、表已在项目里：不跟随链接 + 身份 + sha256 的核验
+                prep.recheck()
+                same = True
+            elif prep.source_refs:  # 合画：每一份都还是出备选时那一份
                 same = all(
                     _sha256(p.read_bytes()) == r["sha256"]
                     for p, r in zip(prep.source_paths, prep.source_refs, strict=True)
                 )
             else:
                 same = _sha256(pl.data_path.read_bytes()) == prep.selection.data_sha256
-        except OSError:
+        except Exception:  # noqa: BLE001 —— `recheck` 抛的 `PrepareError` 与 `OSError` 一样是「数据变了」
             same = False
         out.append(
             _check("project.data", st, "integrity", VERIFIED)
@@ -992,6 +999,12 @@ class TemplateExecutorV2:
         prep = cand.prepared
         pl = prep.placement
         with inputremap.project_mutex(self.root):
+            if prep.recheck is not None:
+                # 输入（已采用的表）在核验之后、新建之前可能被换掉（如换成指向同字节副本的链接）：锁内再核一遍，不符就一个字节都不写
+                try:
+                    prep.recheck()
+                except Exception as exc:
+                    raise TaskError("data_changed", type(exc).__name__) from None
             if not _stem_free_v2(pl.figures_dir, pl.stem, _registered_stems(self.root)):
                 raise TaskError("stem_taken", pl.stem)
             if pl.figures_dir.is_symlink():
@@ -1011,43 +1024,52 @@ class TemplateExecutorV2:
             made_extras: list[tuple[Path, bytes]] = []
             try:
                 with contextlib.ExitStack() as guards:
-                    # 与画图脚本一起新建的文件（让 AI 整理数据：准备脚本 + 整理好的表）：先于公共模块与脚本；已存在 = 失败，全部撤回
-                    for path, data in prep.extra_files:
-                        guards.enter_context(scriptlock.script_guard(path))
-                        try:
-                            scriptlock.create_script(path, data)
-                        except FileExistsError:
-                            raise TaskError("prepare_target_exists", path.name) from None
-                        made_extras.append((path, data))
-                    guards.enter_context(scriptlock.script_guard(pl.module_path))
-                    state = common_module_state(pl.module_path, prep.module)
-                    if state == "conflict":
-                        raise TaskError("common_module_conflict", pl.module_name)
-                    if state == "absent":
-                        try:
-                            scriptlock.create_script(pl.module_path, prep.module)
-                        except FileExistsError:
-                            raise TaskError("common_module_conflict", pl.module_name) from None
-                        module_created = True
-                    with scriptlock.script_guard(pl.script_path):
-                        try:
-                            scriptlock.create_script(pl.script_path, cand.data)
-                        except FileExistsError:
-                            raise TaskError("target_exists", pl.script_rel) from None
-                        cand.committed = True
-                        try:
-                            discover.register(
-                                self.root, pl.script_rel, [pl.stem], entry="main", cost="light"
-                            )
-                        except Exception as exc:
-                            # 登记不上：脚本是刚由我们新建的，内容没被别人动过才删（动过就留着，宁可多一个文件也不删用户的）
+                    try:
+                        # 与画图脚本一起新建的文件（让 AI 整理数据：准备脚本 + 整理好的表）：先于公共模块与脚本；已存在 = 失败，全部撤回
+                        for path, data in prep.extra_files:
+                            guards.enter_context(scriptlock.script_guard(path))
                             try:
-                                if pl.script_path.read_bytes() == cand.data:
-                                    pl.script_path.unlink()
-                                    cand.committed = False
-                            except OSError:
-                                pass
-                            raise TaskError("register_failed", type(exc).__name__) from None
+                                scriptlock.create_script(path, data)
+                            except FileExistsError:
+                                raise TaskError("prepare_target_exists", path.name) from None
+                            made_extras.append((path, data))
+                        guards.enter_context(scriptlock.script_guard(pl.module_path))
+                        state = common_module_state(pl.module_path, prep.module)
+                        if state == "conflict":
+                            raise TaskError("common_module_conflict", pl.module_name)
+                        if state == "absent":
+                            try:
+                                scriptlock.create_script(pl.module_path, prep.module)
+                            except FileExistsError:
+                                raise TaskError("common_module_conflict", pl.module_name) from None
+                            module_created = True
+                        with scriptlock.script_guard(pl.script_path):
+                            try:
+                                scriptlock.create_script(pl.script_path, cand.data)
+                            except FileExistsError:
+                                raise TaskError("target_exists", pl.script_rel) from None
+                            cand.committed = True
+                            try:
+                                discover.register(
+                                    self.root, pl.script_rel, [pl.stem], entry="main", cost="light"
+                                )
+                            except Exception as exc:
+                                # 登记不上：脚本是刚由我们新建的，内容没被别人动过才删（动过就留着，宁可多一个文件也不删用户的）
+                                try:
+                                    if pl.script_path.read_bytes() == cand.data:
+                                        pl.script_path.unlink()
+                                        cand.committed = False
+                                except OSError:
+                                    pass
+                                raise TaskError("register_failed", type(exc).__name__) from None
+                    except BaseException:
+                        # 撤销要在这些文件的 `script_guard` 还握着的时候做：「字节仍是我写的」的判断与删除之间，别的遵守同一锁协议的写入者
+                        # 不能把文件改掉（退出 guards 之后再撤销会按旧字节删掉人家刚写好的内容）
+                        if not cand.committed:
+                            self._undo(pl, prep, module_created, False, made_extras)
+                            module_created = False
+                            made_extras.clear()
+                        raise
             except BaseException as exc:
                 if not cand.committed:
                     # 公共模块与脚本要么都在要么都不在：脚本半截写失败时 `create_script` 已删掉它，这里再撤回本次新建的公共模块、

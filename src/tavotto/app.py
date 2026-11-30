@@ -21274,11 +21274,22 @@ def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
     ) as exc:
         return _data_prepare_error(exc)
     finally:
-        job = held.get("job")
-        if job is not None:
-            engine_ai_data_prepare_session.SESSIONS.end_use(
-                job, bool(held.get("adopted")), held.get("record")
-            )
+        _release_prepared_hold(held)
+
+
+def _release_prepared_hold(held: dict) -> None:
+    """放下采用门（正常返回与抛异常的出口都走这里）：**按文件实际有没有落盘**收尾，不看 `run_task()` 有没有正常返回——
+    文件与注册表已提交、而终态登记（`record_end`）抛错时，会话也必须进 `adopted`（并记下已采用的表），否则退回 `ready` 会让再提交生成第二套。"""
+    job = held.get("job")
+    if job is None:
+        return
+    executor = held.get("executor")
+    cand = getattr(executor, "candidate", None)
+    committed = bool(cand is not None and cand.committed)
+    prep = getattr(cand, "prepared", None)
+    engine_ai_data_prepare_session.SESSIONS.end_use(
+        job, committed, getattr(prep, "adopt_record", None) if committed else None
+    )
 
 
 def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, rid, held: dict):
@@ -21354,6 +21365,9 @@ def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, ri
         ),
         render=lambda sha: _ai_task_hooks(ctx, pl.script_rel, "main")["after"](sha),
     )
+    held["executor"] = (
+        executor  # 采用门按它的 `candidate.committed` 收尾（见 `_release_prepared_hold`）
+    )
     if prepared.values.large is not None:
         engine_ai_data_progress.enter(
             "render"
@@ -21362,9 +21376,6 @@ def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, ri
     cand = executor.candidate
     out = {"task": res}
     committed = bool(cand is not None and cand.committed)
-    if committed and held.get("job") is not None:
-        held["adopted"] = True  # 文件已在项目里：会话进 `adopted`（失败的出口不会走到这里）
-        held["record"] = prepared.adopt_record
     if res.get("deduped"):
         recorded = _deduped_data_script(ctx.path, res.get("task_id"))
         if recorded is not None:
