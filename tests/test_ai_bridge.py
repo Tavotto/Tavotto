@@ -53,6 +53,7 @@ def test_capabilities_shape(client, monkeypatch):
         "oauth",
         "checked_at_ms",
         "taf_enabled",
+        "data_figure_enabled",
         "ai_fix_available",
         # 「改图前先给我看修改方案」开关（ADR 0206 PR 4，只在 app 层并入；默认开）
         "change_plan_enabled",
@@ -61,6 +62,7 @@ def test_capabilities_shape(client, monkeypatch):
     }
     assert body["ai_fix_available"] is True  # 上面装了（假的）Codex / Claude Code：D3 起 CLI 也能修
     assert body["taf_enabled"] is False
+    assert body["data_figure_enabled"] is False
     assert body["change_plan_enabled"] is True
     assert isinstance(body["checked_at_ms"], int) and body["checked_at_ms"] > 0
     codex = _agent(body, "codex")

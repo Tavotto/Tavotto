@@ -1,7 +1,7 @@
 import type { Rect4 } from '@/lib/axesLayout'
 import { round4 } from '@/lib/axesLayout'
 import { fixedCornerOf, type LegendCorner } from '@/lib/legendScale'
-import { amendOverrides } from '@/store/actions'
+import { amendOverrides, chartFrameBaseline, chartFrameWrite } from '@/store/actions'
 import { useDocumentStore, type HistoryEntry } from '@/store/documentStore'
 import { exactPanelManifest, renderKeyOf, useRenderStore } from '@/store/renderStore'
 import { useMountedPngStore } from '@/store/mountedPngStore'
@@ -81,7 +81,12 @@ export function settleLegendCorner(opts: {
     // 先确认补得进同一条历史，再改挂预览：补不进去却改挂了，画面会停在一个文档里没有的位置
     const doc = useDocumentStore.getState()
     if (doc.txn || doc.past.at(-1) !== entry) return
-    const next = [round4((loc as number[])[0] + dx), round4((loc as number[])[1] + dy)]
+    // 存的是 S、量出来的是 F：先把锚点换到 F 再加 δ，最后换回 S 一次再落盘。
+    // 缺精确配对帧（chartFrameWrite 返回 null）就不补，等下一版——绝不把 F 的 δ 直接加在 S 上。
+    const locF = chartFrameBaseline(panel, 'loc_frac', loc) as number[]
+    const nextF = [round4(locF[0] + dx), round4(locF[1] + dy)]
+    const next = chartFrameWrite(panel, 'loc_frac', nextF)
+    if (next === null) return
     const nextPanel = {
       ...panel,
       overrides: panel.overrides.map((o) =>

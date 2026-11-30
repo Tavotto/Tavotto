@@ -394,11 +394,12 @@ def run_python(
     read_allow: dict | None = None,
     tamper: str = "full",
     render_check: bool = False,
+    cancel: threading.Event | None = None,
 ) -> dict:
     """fixtools 唯一的起 Python 子进程的入口：目标（`code` 源码，或 `trial_dir/work` 里的 `script`）一律在写入根绊线下执行。
 
     写入根 = 本次专用目录 `trial_dir`（调用方给，如 `try_run` 把副本放在里面并自己清理；不给就在缓存目录里新建、结束时清理，
-    清不掉如实回 `cleanup_pending`）。回 `{"status": ok|timeout|spawn_failed|env_unavailable|trial_unguarded|scratch_failed,
+    清不掉如实回 `cleanup_pending`）。回 `{"status": ok|timeout|cancelled|spawn_failed|env_unavailable|trial_unguarded|scratch_failed,
     returncode, stdout, stderr, output_truncated, figures, blocked_writes, cleanup_pending}`，不抛。stdout / stderr 只是**尾部**
     （各 `OUTPUT_TAIL_BYTES`）；总输出超 `OUTPUT_LIMIT_BYTES` 即结束子进程。"""
     empty = {
@@ -462,7 +463,7 @@ def run_python(
     try:
         res = _run_guarded(
             python, trial_dir, timeout, code, script, argv, extra_env, empty,
-            strict_deny=strict_deny, cwd=cwd,
+            strict_deny=strict_deny, cwd=cwd, cancel=cancel,
         )  # fmt: skip
     finally:
         pending = not _remove_tree(trial_dir) if own else False
@@ -603,7 +604,18 @@ def _os_sandbox_prefix(trial_dir: Path, deny: list[str] | None = None) -> tuple[
 
 
 def _run_guarded(
-    python, trial_dir, timeout, code, script, argv, extra_env, empty, *, strict_deny=None, cwd=None
+    python,
+    trial_dir,
+    timeout,
+    code,
+    script,
+    argv,
+    extra_env,
+    empty,
+    *,
+    strict_deny=None,
+    cwd=None,
+    cancel=None,
 ) -> dict:
     from .. import launcher, runtime
 
@@ -679,8 +691,25 @@ def _run_guarded(
     out = _Capture(proc.stdout, shared, lock, stop)
     err_ = _Capture(proc.stderr, shared, lock, stop)
     timed_out = False
+    cancelled = False
     try:
-        proc.wait(timeout=timeout)
+        if cancel is None:
+            proc.wait(timeout=timeout)
+        else:
+            # 可取消的等待：每 ≤ 0.1 s 看一眼 Event（不是忙等：`wait` 自己阻塞）；取消与超时走**同一条**收场路径（下面的 except）
+            deadline = time.monotonic() + timeout
+            while True:
+                if cancel.is_set():
+                    cancelled = True
+                    raise subprocess.TimeoutExpired(proc.args, timeout)
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(proc.args, timeout)
+                try:
+                    proc.wait(timeout=min(0.1, left))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
     except subprocess.TimeoutExpired:
         timed_out = True
         _kill_own(proc)
@@ -696,7 +725,7 @@ def _run_guarded(
         except OSError:
             pass
     if timed_out and not overflow.is_set():
-        return {"status": "timeout", **empty}
+        return {"status": "cancelled" if cancelled else "timeout", **empty}
     info: dict = {}
     try:
         with open(out_file, encoding="utf-8") as f:
