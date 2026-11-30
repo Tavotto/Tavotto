@@ -737,6 +737,16 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   索引事实（与环境无关）按（主机 + 路径、包名）缓存 1 小时于 `data_dir()/cache/package_availability/`，会装哪一版随环境变、不缓存。
   **每会话第一次**经 `change.approve` 弹卡（`FixContext.package_check_approved` 记住），参数 / 环境 id 校验在弹卡之前；只读，不作废验证结论（`base.READ_ONLY_OUTWARD`）。
   出站 HTTPS 第十三处：`packageindex._opener`（`test_outbound_https_trust.OUTBOUND` 与 `tlstrust` 模块头同步）。看护 `tests/test_fixtools_package_availability.py`。
+- **源码包 `install_packages(allow_source_build=[…])`（ADR 0221 修订 §九-1，第 9 期；`fixtools/change.py::_source_build_gate` + `engine/sourcebuild.py`）**：
+  只对**确实没有适合当前环境 wheel** 的包放行源码构建。守门顺序（任何一关不过都**不弹卡、不打快照、不装**，返闭集错误）：形状（1–3 个纯名字、必须也在 `packages` 里，否则 `bad_arguments`）→ 内置 runtime / 系统 Python（原有 `env_not_installable`）→
+  **只许 Tavotto 受管环境**（`managedenv.is_managed_python(项目, 解释器)`，否则 `source_build_env_not_allowed`；用户自己的 venv / Conda / 显式选过的环境一律拒）→ 对每个点名的包跑一次**默认 argv**（`--only-binary=:all:`）的 dry-run（与 `check_package_availability` 同一执行器 `packagecheck.default_dry_run` / 同一 `PackageCheckHooks.dry_run` 注入点），
+  `sourcebuild.no_wheel_verdict`：只有 `ERROR_REQUIRES_BUILD`（索引有版本而无可装 wheel，即 `no_wheel_for_python` / `no_wheel_for_platform` 在安装器口里的形状）**且点名的是这个包本身**才放行；有 wheel / 已装 → `source_build_not_needed`；其余（没这个名字 / 网络不通 / 是依赖没 wheel / 认不出）→ `source_build_unavailable`，**拿不准就不放行**。
+  判因用安装器自己的 dry-run 而不是 simple 页 + 标签：不依赖索引可读、不另写一套 wheel 判断；代价是放行前多一次 dry-run（只发包名，与随后真装同一出站）。
+  过了才经 `change.approve` 弹**单独一张卡**（`source_build: true`、`packages` 列包名；每次装都问，**不沿用** `approved_installs` / `package_check_approved` 等任何会话同意；该包不再另弹「名单外」卡）；界面原文是 `workspace.json` 的 `…fix.sourceBuildTitle`（「这个包没有现成的安装包，要在你电脑上编译，可能要几分钟，也可能失败。」），后端 `summary` 只是英文兜底。
+  **argv（唯一出处 `deprepair.pip_install_argv(source_build=…)`）**：`--only-binary=:all:` **之后**对每个点名的包追加 `--no-binary <规范名>`（名字过 `argv_package_name` 重拼）；pip 的 `FormatControl.get_allowed_formats` 里点名压过 `:all:`，所以只有点名的包只许 sdist、其余依赖与构建依赖仍只许 wheel。**顺序不能反**（`--only-binary=:all:` 在后会清空先前点名的）。不传时 argv 逐字节不变（`tests/test_fixtools_source_build.py` 钉；并让真 pip 解析一遍确认）。
+  **预算**：`deprepair.SOURCE_BUILD_TIMEOUT_S = 1200`（装包默认 900）；`_pip_install(source_build=…)` 传 `budget_s` 与 `building=True`。`_PipWatch(building=True)`：见到 `Preparing metadata` / `Building wheel for` / `Running setup.py` 等构建阶段的行之后，**不再按「联网阶段 90 s 没动静」判卡住、也不再用「第一次尝试预算」切走去镜像**（编译常常很久不出一行，杀掉再去镜像重编更慢）；总期限仍由 `_run_pip` 的 deadline 管；再见到 `Collecting` / `Downloading` 又回到联网判定。构建前的下载照旧判慢 / 卡住。
+  **失败分类**（`sourcebuild.classify_build_failure`，输出子串匹配）：超时 → `source_build_timeout`；缺编译器 / 头文件 → `source_build_no_compiler` + 结果里一行 `needs_system_component: msvc_build_tools | xcode_clt | c_compiler | python_headers`（闭集，**第 12 期 `install_system_component` 接这个字段；本期不装任何系统组件**，提示词也禁止用 `run_command` 去装）；其余构建失败 → `source_build_failed`；网络 / 取消沿用原码。
+  装完照常：执行器仍是 `executors._default_installer`（环境独占锁、镜像回退、取消），`run_installer` 之后作废验证结论、重置环境缓存，自检 / 候选代流程不变。看护 `tests/test_fixtools_source_build.py`（含本地假 sdist 真装一次、依赖没点名仍装不上的反证）。
 - **小实验 `run_snippet`**（ADR 0197）：模型写的一小段 Python 经 `run_python(strict_deny=ctx.scope.deny_roots(), cwd=项目根)` 跑——
   在试跑的守卫之上**断网、凭据位置与凭据形状的文件名不可读**（进程内第二个 audit hook + 操作系统沙盒同一份位置清单；名字规则 `DENY_NAME_PATTERNS` 只在进程内那层；实验口径的沙盒单独探测），当前目录是项目根、项目根在 `sys.path` 上（经守卫前导，不改模型代码）。
   不弹卡（维护者 11-19 裁决）；≤ 30 s、≤ 20 000 字符、先 `compile`；输出各路尾部 6 000 字符过 `scrub`；结果带 `blocked_network` / `blocked_reads`。

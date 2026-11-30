@@ -270,7 +270,7 @@ function buildAiFixFlow(
     case 'approve': {
       const isCommand = card.tool === 'run_command' && !!card.command
       return {
-        title: isCommand ? (card.danger ? ft('outsideTitle') : ft('commandTitle')) : card.summary,
+        title: isCommand ? (card.danger ? ft('outsideTitle') : ft('commandTitle')) : card.source_build ? ft('sourceBuildTitle') : card.summary,
         slot: isCommand ? <CommandBlock card={card} /> : undefined,
         details: (
           <>

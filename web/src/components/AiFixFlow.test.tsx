@@ -74,6 +74,7 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   autoStopped: { phase: 'done', outcome: 'failed', reason: 'cli_waiting_approval' },
   approve: { card: { id: 'c1', kind: 'approve', summary: '把 numpy 降到 1.26。', details: '因为 ABI', reads: ['~/Desktop/data.csv'], not_read: 'x' } },
   approvePkgs: { card: { id: 'c1', kind: 'approve', summary: '建一个环境并装上 colorcet。', packages: ['colorcet'] } },
+  sourceBuild: { card: { id: 'c1', kind: 'approve', tool: 'install_packages', summary: 'built on your computer', packages: ['foo==1.0'], source_build: true } },
   command: { card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'Run this command', command: 'python -m pip install colorcet', cwd: 'scratch' } },
   commandOutside: {
     card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'x', command: 'make install', danger: true, reason: 'It writes to /opt/tools.', cwd: 'project', scripts: 3 },
