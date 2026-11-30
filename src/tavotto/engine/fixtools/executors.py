@@ -77,10 +77,12 @@ def _default_uninstaller(
     return {"ok": True, "code": "", "done": done}
 
 
-def _default_python_changer(req: dict, cancel: threading.Event | None = None) -> dict:
+def _default_python_changer(
+    req: dict, cancel: threading.Event | None = None, keep_candidate: str = ""
+) -> dict:
     """`change_python` 的缺省执行器（D3 补）：走 `pyversionfix` 的计划 + 执行（只在 Tavotto 受管环境里另建一代，
     基础解释器只有 `managedenv.base_pick` 一个挑选处；用户的环境一个字节不碰），建好后按现有联合计划补脚本要的依赖。
-    `req = {"version": 可省, "project", "script"}`。`version` 省略 = 取脚本 / 项目声明的 `requires-python` 与 Tavotto 支持区间的交集；
+    `req = {"version": 可省, "project", "script"}`。`keep_candidate`（修复会话租约 owner，ADR 0221 §四）：新一代自检没过时留成候选代，不立即丢弃。`version` 省略 = 取脚本 / 项目声明的 `requires-python` 与 Tavotto 支持区间的交集；
     指定了就把范围钉成这个小版本。推不出 / 没有可供应的基础解释器 → `python_change_unavailable`。返回里 `python` 是新环境的解释器。"""
     from .. import deprepair, managedenv, pyversionfix
 
@@ -110,7 +112,7 @@ def _default_python_changer(req: dict, cancel: threading.Event | None = None) ->
             "code": "cancelled",
             "message": "The fix was cancelled; nothing was changed.",
         }
-    res = pyversionfix.apply_python_change(plan, None, cancel)
+    res = pyversionfix.apply_python_change(plan, None, cancel, keep_candidate=keep_candidate)
     if not res.get("ok"):
         code = str(res.get("code") or pyversionfix.ERROR_FAILED)[:60]
         if code == deprepair.ERROR_BUSY:
@@ -145,7 +147,8 @@ def call_executor(fn, *a) -> dict:
 def run_python_changer(ctx: FixContext, req: dict) -> dict:
     if ctx.python_changer is not None:
         return call_executor(ctx.python_changer, req)
-    return call_executor(_default_python_changer, req, ctx.cancel)
+    # 修复会话发起的换代：自检没过的那一代留成候选（`verify_candidate_environment` 用用户的脚本验过、用户点头才采用）
+    return call_executor(_default_python_changer, req, ctx.cancel, f"fix:{ctx.session_id}")
 
 
 def run_installer(ctx: FixContext, python: str, requirements: list[str]) -> dict:

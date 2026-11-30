@@ -767,6 +767,8 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "select_environment",
         "convert_script",
         "rollback",
+        # ADR 0221 第 6 期：自检没过的候选环境，用用户的脚本验证后采用（细节见 tests/test_fixtools_candidate_environment.py）
+        "verify_candidate_environment",
         # 数据找不到时把 AI 找到的文件接上（细节见 tests/test_fixtools_link.py）
         "link_data_file",
         # 脚本自带的私有依赖文件夹为别的 Python 版本装的：跳过它（ADR 0154，细节见 tests/test_fixtools_importpath.py）
@@ -810,6 +812,7 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "switch_execution",
         "switch_workdir",
         "select_environment",
+        "verify_candidate_environment",
         "link_data_file",
         "ignore_import_folder",
         "run_command",

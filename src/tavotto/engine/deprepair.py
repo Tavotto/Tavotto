@@ -53,6 +53,7 @@ from . import (
     depplan,
     depresolve,
     devfault,
+    envcandidate,
     envdiag,
     envlease,
     execspec,
@@ -5327,7 +5328,12 @@ def _prepare_guarded(
 
 
 def prepare(
-    plan_id: str, on_event=None, *, claimed: bool = False, confirmed_impact: str | None
+    plan_id: str,
+    on_event=None,
+    *,
+    claimed: bool = False,
+    confirmed_impact: str | None,
+    keep_candidate: str = "",
 ) -> dict:
     """执行一份联合计划。执行端只认 `plan_id`；执行前重算环境指纹与事实（`repair_plan_stale`）。
 
@@ -5335,6 +5341,9 @@ def prepare(
     调用方拿到 `dependency_install_not_allowed`。取消句柄从第一行起就在表里（`prepare_async`
     已登记的复用）：重算事实那几秒里来的取消，在拿锁之前就生效，一个字节不写（ADR 0061 §六 ①）；
     不论怎么退出，认领、句柄与计划都在 finally 里清掉。
+
+    `keep_candidate`：修复会话发起的换代才传（值 = 会话租约 owner，ADR 0221 §四）——自检没过的那一代留成候选代；
+    缺省 = 界面路径，行为不变。
     """
     pid = str(plan_id or "")
     if not claimed:
@@ -5420,6 +5429,7 @@ def prepare(
                 refuse_pinned=True,
                 user_specified=plan.user_specified,
                 extra_imports=plan.extra_imports,
+                keep_candidate=keep_candidate,
             )
             return _run_generation(job, cancel_ev)
         key = _env_key(TARGET_PROJECT_VENV, plan.python, plan.project)
@@ -5572,6 +5582,9 @@ class _GenerationJob:
     user_specified: tuple[dict, ...] = ()
     #: 运行时观察到缺了的顶层模块名（`JointRepairPlan.extra_imports`）：替身重算时再交给 `depplan.plan`。
     extra_imports: tuple[str, ...] = ()
+    #: 修复会话发起的换代（ADR 0221 §四）：自检没过时这一代不立即丢弃，留成候选代（`_keep_candidate`），值 = 会话租约 owner
+    #: （`fix:<会话 id>`）。空串 = 界面 / 其余路径，行为与以前逐字节相同。
+    keep_candidate: str = ""
     #: Diagnostic observations only; never consulted by the environment transaction.
     diagnostic: dict = dataclasses.field(default_factory=dict, compare=False, repr=False)
 
@@ -5865,6 +5878,8 @@ def _run_generation_locked(job: _GenerationJob, cancel_ev: threading.Event, key:
         managedenv.mark_generation(
             project, generation, managedenv.GEN_STATE_INCOMPLETE, managedenv.REASON_SELFTEST_FAILED
         )
+        if job.keep_candidate:
+            _keep_candidate(job, generation, python, selftest, base_runtime)
         raise _selftest_error(selftest)
     # ---- 提交点：切 active。之后拒绝取消 ----
     # 自检期间接受的取消要算数（Codex #461 P2）：「看事件 + 定提交」与 `cancel_status`「看提交 +
@@ -5884,90 +5899,19 @@ def _run_generation_locked(job: _GenerationJob, cancel_ev: threading.Event, key:
             code=ERROR_CANCELLED,
             result={"generation": generation, "activated": False},
         )
-    inv = inventory(python)
-    installed = {
-        name: str(inv[name].get("version") or "")
-        for rec in job.record
-        if inv
-        and (name := depresolve.normalize_distribution(str(rec["distribution"]))) in inv
-        and inv[name]
-    }
-    if inv is not None:
-        job.diagnostic["installed"] = [
-            {"name": name, "version": str(info.get("version") or "")}
-            for name, info in inv.items()
-            if isinstance(info, dict)
-        ]
-    scope = scope_of(job.script) if job.script else ""
-
-    def ledger_fields(rec: dict) -> dict:
-        return {
-            "import_name": str(rec.get("import_name") or ""),
-            "distribution": str(rec["distribution"]),
-            "requested_specifier": str(rec.get("specifier") or ""),
-            "resolved_version": installed.get(
-                depresolve.normalize_distribution(str(rec["distribution"])), ""
-            ),
-            "reason": job.reason,
-            # 这笔是为哪个作用域（脚本所在目录）装的：之后别的作用域的声明与它互斥时能认出来（D04）
-            "scope": scope,
-        }
-
-    try:
-        managedenv.activate(
-            project,
-            generation,
-            python_version=managedenv.python_version_of(python),
-            # 「换成本作用域」：新账（只含本作用域这一笔集合）与 active 同一次 manifest 提交落盘
-            ledger=[managedenv.ledger_entry(**ledger_fields(r)) for r in job.record]
-            if job.replace_ledger
-            else None,
-        )
-        job.diagnostic.update(
-            committed=True,
-            activated_at=time.time(),
-            generation=projectenv.environment_generation(python),
-        )
-    except OSError as exc:
-        # 清单没落盘 = 没切：撤回「已提交」，这一代按 incomplete 记（尽力而为），如实报失败
-        with _lock:
-            _committed.pop(job.progress_id, None)
-        managedenv.mark_generation(
-            project, generation, managedenv.GEN_STATE_INCOMPLETE, "激活清单写入失败"
-        )
-        raise RepairError(ERROR_MANAGED_WRITE_FAILED, f"环境清单写入失败: {exc}") from exc
-    # 这一代装完之后的 freeze 快照：修复时的对照（不是回滚，ADR 0038）
-    managedenv.record_snapshot(project, f"after-{job.label}", _freeze(python))
-    if not job.replace_ledger:
-        for rec in job.record:
-            # 新记的 provider 替掉了账上互斥的那个（`cv2`）：旧的划掉，否则之后按账重建会两个一起装回来
-            for peer in depresolve.provider_peers(str(rec["distribution"])):
-                managedenv.forget_install(project, peer)
-            managedenv.record_install(project, **ledger_fields(rec))
-    health = projectenv.probe_environment(python)
-    projectenv.remember(
+    installed, retired = _commit_generation(
         project,
+        generation,
         python,
-        automatic=False,
-        trigger=TRIGGER_DEPENDENCY_REPAIR,
-        health=health if health.get("ok") else None,
+        record=job.record,
+        replace_ledger=job.replace_ledger,
+        reason=job.reason,
+        label=job.label,
+        script=job.script,
+        diagnostic=job.diagnostic,
+        base_runtime=base_runtime,
+        progress_id=job.progress_id,
     )
-    job.diagnostic["adopted_at"] = time.time()
-    pool.note_project_python_ok(python)
-    pool.reset_worker_python()
-    if job.script:
-        pool.invalidate(job.script, project)
-        _note_round(project, job.script)
-        with _lock:
-            _gate_skipped.discard((managedenv.project_fingerprint(project), job.script))
-    else:
-        pool.invalidate_project(project)
-    depplan.reset_cache(python)
-    projectenv.reset_cache(project)
-    retired = managedenv.retire_unused(project, in_use=_generation_in_use)
-    if base_runtime:
-        privatepython.touch(privatepython.source_for())
-    privatepython.retire_unused(in_use=_private_runtime_in_use)
     result = {
         "ok": True,
         "python": python,
@@ -5982,6 +5926,239 @@ def _run_generation_locked(job: _GenerationJob, cancel_ev: threading.Event, key:
     job.emit(STATE_DONE, result=result)
     LOG.info("受管环境换代: %s → %s（装 %d 条）", project, generation, len(requirements))
     return result
+
+
+# --------------------------------------------------------------- 候选代（ADR 0221 §四）
+def _keep_candidate(
+    job: _GenerationJob, generation: str, python: str, selftest: dict, base_runtime: str
+) -> None:
+    """自检没过的这一代留成候选：在换代租约里（调用方还持着）就加保留租约、在 manifest 标记、进登记簿。
+
+    只留 `envcandidate.APPLICABLE_STAGES` 里的失败（解释器起不来 / 超时没有东西可验）。留不下（清单写失败）就不留——
+    候选是锦上添花，绝不改变这次换代「自检没过」的结局。"""
+    failure = selftest.get("failure")
+    stage = failure.get("stage") if isinstance(failure, dict) else None
+    if stage not in envcandidate.APPLICABLE_STAGES:
+        return
+    try:
+        managedenv.mark_candidate(job.project, generation)
+    except OSError:
+        return
+    envlease.acquire_retain(python, job.keep_candidate)
+    envcandidate.add(
+        envcandidate.Candidate(
+            project=job.project,
+            generation=generation,
+            python=python,
+            owner=job.keep_candidate,
+            active_at_creation=managedenv.active_generation(job.project),
+            failure=envdiag._selftest(failure),
+            record=tuple(dict(r) for r in job.record),
+            replace_ledger=job.replace_ledger,
+            reason=job.reason,
+            label=job.label,
+            script=job.script,
+            base_runtime=base_runtime,
+            requested=tuple(job.diagnostic.get("requested") or ()),
+        )
+    )
+
+
+def discard_candidates(owner: str) -> list[str]:
+    """这个修复会话收尾（结束 / 取消 / 失败）：摘掉它的全部候选、放保留租约，再用现有的旧代清理删目录。
+
+    清理必须在换代租约里：租约外的 `retire_unused` 会把别人正在建的那一代（已登记、非 active、没人用）也删了。
+    拿不到租约（有换代在跑）就留给那次事务自己的 `retire_unused`——租约已放，它收尾时会清掉。回被摘掉的代号。"""
+    gone = envcandidate.release_owner(owner)
+    for cand in gone:
+        envlease.release_retain(cand.python, owner)
+    for project in dict.fromkeys(c.project for c in gone):
+        _retire_under_lease(project)
+    return [c.generation for c in gone]
+
+
+def _retire_under_lease(project: str) -> list[str]:
+    key = _env_key(TARGET_MANAGED, "", project)
+    try:
+        with pool.mutating_environment(key, managedenv.python_of(project) or "", shutdown=False):
+            return managedenv.retire_unused(project, in_use=_generation_in_use)
+    except pool.EnvironmentBusy:
+        return []
+
+
+def candidate_of(project: str, python: str, owner: str) -> envcandidate.Candidate:
+    """这个会话在这个项目里留下的、解释器为 `python` 的候选；不是 / 过期 / 过时就抛 `RepairError`（码是 `envcandidate` 的闭集）。"""
+    cand = envcandidate.find_by_python(python, owner)
+    if cand is None or cand.project != str(project):
+        raise RepairError(envcandidate.NOT_A_CANDIDATE, "这不是本次修复留下的候选环境")
+    if cand.expired():
+        raise RepairError(envcandidate.CANDIDATE_EXPIRED, "候选环境保留已超过 2 小时")
+    if cand.failure is None or cand.failure.get("stage") not in envcandidate.APPLICABLE_STAGES:
+        raise RepairError(envcandidate.CANDIDATE_NOT_APPLICABLE, "这种自检失败没有可验证的东西")
+    return cand
+
+
+def adopt_candidate(project: str, python: str, owner: str) -> dict:
+    """用户看过验证、点了头：把候选代切成 active——走的就是自检过了之后的那一段提交（`_commit_generation`），没有第二份。
+
+    在换代租约里做；候选建立之后 active 变过（界面又装了包 / 又换了代）= 过时，不采用。诊断记录多一行
+    `adopted_over_selftest: true`（只有布尔与闭集，诊断包 `managed_environment_jobs[]` 同一份记录）。"""
+    cand = candidate_of(project, python, owner)
+    key = _env_key(TARGET_MANAGED, "", project)
+    try:
+        with pool.mutating_environment(key, managedenv.python_of(project) or "", shutdown=False):
+            gens = managedenv.generations(project)
+            entry = gens.get(cand.generation)
+            if entry is None or not entry.get(envcandidate.MANIFEST_MARK):
+                raise RepairError(envcandidate.NOT_A_CANDIDATE, "候选环境已经不在了")
+            if managedenv.active_generation(project) != cand.active_at_creation:
+                raise RepairError(
+                    envcandidate.CANDIDATE_STALE, "候选建好之后项目的环境又变过，不采用它"
+                )
+            diagnostic: dict = {}
+            installed, retired = _commit_generation(
+                project,
+                cand.generation,
+                python,
+                record=cand.record,
+                replace_ledger=cand.replace_ledger,
+                reason=cand.reason,
+                label=cand.label,
+                script=cand.script,
+                diagnostic=diagnostic,
+                base_runtime=cand.base_runtime,
+            )
+    except pool.EnvironmentBusy as exc:
+        raise _busy_error(exc) from exc
+    envcandidate.remove(project, cand.generation)
+    envlease.release_retain(python, owner)
+    now = time.time()
+    envdiag.record_job(
+        project,
+        {
+            "requested": list(cand.requested),
+            "installed": diagnostic.get("installed"),
+            "outcome": "done",
+            "source": "unknown",
+            "started_at": now,
+            "finished_at": now,
+            "activated_at": diagnostic.get("activated_at"),
+            "adopted_at": diagnostic.get("adopted_at"),
+            "committed": True,
+            "generation": diagnostic.get("generation"),
+            "selftest": cand.failure,
+            "adopted_over_selftest": True,
+        },
+    )
+    _note_unreadable_installs(project, cand.record, python)
+    LOG.info("采用自检没过的候选代: %s → %s", project, cand.generation)
+    return {"generation": cand.generation, "installed": installed, "retired": retired}
+
+
+def _commit_generation(
+    project: str,
+    generation: str,
+    python: str,
+    *,
+    record,
+    replace_ledger: bool,
+    reason: str,
+    label: str,
+    script: str,
+    diagnostic: dict,
+    base_runtime: str,
+    progress_id: str = "",
+) -> tuple[dict, list]:
+    """**提交点**及之后：把 `active` 指向这一代并做完记账 / 作废 worker / 清缓存 / 清旧代（代事务的收尾）。
+
+    两处共用、没有第二份：`_run_generation_locked` 自检过了之后，与修复会话里用户点头采用候选代（`adopt_candidate`，
+    ADR 0221 §四）。清单写失败抛 `RepairError(managed_env_write_failed)`（这一代按 incomplete 记、撤回 `_committed`）。
+    回 `(installed, retired)`。"""
+    inv = inventory(python)
+    installed = {
+        name: str(inv[name].get("version") or "")
+        for rec in record
+        if inv
+        and (name := depresolve.normalize_distribution(str(rec["distribution"]))) in inv
+        and inv[name]
+    }
+    if inv is not None:
+        diagnostic["installed"] = [
+            {"name": name, "version": str(info.get("version") or "")}
+            for name, info in inv.items()
+            if isinstance(info, dict)
+        ]
+    scope = scope_of(script) if script else ""
+
+    def ledger_fields(rec: dict) -> dict:
+        return {
+            "import_name": str(rec.get("import_name") or ""),
+            "distribution": str(rec["distribution"]),
+            "requested_specifier": str(rec.get("specifier") or ""),
+            "resolved_version": installed.get(
+                depresolve.normalize_distribution(str(rec["distribution"])), ""
+            ),
+            "reason": reason,
+            # 这笔是为哪个作用域（脚本所在目录）装的：之后别的作用域的声明与它互斥时能认出来（D04）
+            "scope": scope,
+        }
+
+    try:
+        managedenv.activate(
+            project,
+            generation,
+            python_version=managedenv.python_version_of(python),
+            # 「换成本作用域」：新账（只含本作用域这一笔集合）与 active 同一次 manifest 提交落盘
+            ledger=[managedenv.ledger_entry(**ledger_fields(r)) for r in record]
+            if replace_ledger
+            else None,
+        )
+        diagnostic.update(
+            committed=True,
+            activated_at=time.time(),
+            generation=projectenv.environment_generation(python),
+        )
+    except OSError as exc:
+        # 清单没落盘 = 没切：撤回「已提交」，这一代按 incomplete 记（尽力而为），如实报失败
+        with _lock:
+            _committed.pop(progress_id, None)
+        managedenv.mark_generation(
+            project, generation, managedenv.GEN_STATE_INCOMPLETE, "激活清单写入失败"
+        )
+        raise RepairError(ERROR_MANAGED_WRITE_FAILED, f"环境清单写入失败: {exc}") from exc
+    # 这一代装完之后的 freeze 快照：修复时的对照（不是回滚，ADR 0038）
+    managedenv.record_snapshot(project, f"after-{label}", _freeze(python))
+    if not replace_ledger:
+        for rec in record:
+            # 新记的 provider 替掉了账上互斥的那个（`cv2`）：旧的划掉，否则之后按账重建会两个一起装回来
+            for peer in depresolve.provider_peers(str(rec["distribution"])):
+                managedenv.forget_install(project, peer)
+            managedenv.record_install(project, **ledger_fields(rec))
+    health = projectenv.probe_environment(python)
+    projectenv.remember(
+        project,
+        python,
+        automatic=False,
+        trigger=TRIGGER_DEPENDENCY_REPAIR,
+        health=health if health.get("ok") else None,
+    )
+    diagnostic["adopted_at"] = time.time()
+    pool.note_project_python_ok(python)
+    pool.reset_worker_python()
+    if script:
+        pool.invalidate(script, project)
+        _note_round(project, script)
+        with _lock:
+            _gate_skipped.discard((managedenv.project_fingerprint(project), script))
+    else:
+        pool.invalidate_project(project)
+    depplan.reset_cache(python)
+    projectenv.reset_cache(project)
+    retired = managedenv.retire_unused(project, in_use=_generation_in_use)
+    if base_runtime:
+        privatepython.touch(privatepython.source_for())
+    privatepython.retire_unused(in_use=_private_runtime_in_use)
+    return installed, retired
 
 
 def _provider_receipt(
@@ -6020,9 +6197,11 @@ def _generation_in_use(python: str) -> bool:
     return (
         pool.safe_workers_using(python) > 0
         or bool(envlease.native_sessions_on(python))
-        or bool(
-            envlease.retained_on(python)
-        )  # AI 修复会话保留的旧代（change_python 之后还要能回滚）
+        or (
+            # AI 修复会话保留的旧代（change_python 之后还要能回滚）与候选代（ADR 0221 §四）；
+            # 候选超过 2 小时就不再受保留（会话悬着不收尾也不会一直占磁盘）
+            bool(envlease.retained_on(python)) and not envcandidate.is_expired_python(python)
+        )
     )
 
 

@@ -55,6 +55,7 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 - 采用记 `adopted_over_selftest: true`（项目状态 + 诊断包 `managed_environment_jobs[]` 新字段，升 bundle schema）+ 已知问题 id（若命中），便于统计这条路被走了多少次。
 - 不适用：自检 `spawn_failed` / `launcher_unavailable`（解释器根本起不来）、`timeout`；内置 runtime 与用户显式选过的环境（照 0019 不碰）。
 - ADR 0019「pip exit 0 ≠ 修好」「自检不过不切 active」不变：切 active 仍以一次真实运行为前提，只是换成了用户的脚本。
+- **实现时与上文的三处出入（维护者 2026-11-30 同意写回）**：①只有 `change_python` 会产生候选代——修复会话的 `install_packages` 是原地装包、不换代也不跑 worker 自检；②验证走 `try_run` 的诊断副本路径（应用真实运行路径只认当前选中的环境，要验候选就得先切），判据映射为退出码 0、≥1 张图、无输出截断、无被拦的写入 / 起进程；采用后系统提示要求再跑一次应用 `try_run` 作为第二道真实运行；③采用记录暂不带已知问题 id，留作后续。确认卡原文（维护者 2026-11-30 认可）：「你的脚本在新环境里能画出图了。要改用这个环境吗？」/ "Your script draws its figure in the new environment. Use it?"
 
 ### 五、现场复现：`run_environment_selftest(env)`（run 档）
 

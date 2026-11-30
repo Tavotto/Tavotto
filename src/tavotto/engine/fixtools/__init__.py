@@ -21,6 +21,7 @@ from .base import (
     FixContext,
     FixTool,
 )
+from .candidate import CANDIDATE_TOOLS
 from .change import CHANGE_TOOLS
 from .command import COMMAND_TOOLS
 from .importpath import IMPORT_PATH_TOOLS
@@ -37,6 +38,7 @@ REGISTRY: dict[str, FixTool] = {
         *PACKAGE_CHECK_TOOLS,
         *TRIAL_TOOLS,
         *CHANGE_TOOLS,
+        *CANDIDATE_TOOLS,
         *LINK_TOOLS,
         *IMPORT_PATH_TOOLS,
         *COMMAND_TOOLS,
@@ -51,7 +53,10 @@ REGISTRY: dict[str, FixTool] = {
 FIX_STAGES: tuple[str, ...] = ("diagnose", "fix", "verify", "finish")
 STAGE_OF_TOOL: dict[str, str] = {
     **{t.name: "diagnose" for t in (*OBSERVE_TOOLS, *PACKAGE_CHECK_TOOLS)},
-    **{t.name: "fix" for t in (*CHANGE_TOOLS, *LINK_TOOLS, *IMPORT_PATH_TOOLS, *COMMAND_TOOLS)},
+    **{
+        t.name: "fix"
+        for t in (*CHANGE_TOOLS, *CANDIDATE_TOOLS, *LINK_TOOLS, *IMPORT_PATH_TOOLS, *COMMAND_TOOLS)
+    },
     **{t.name: "verify" for t in TRIAL_TOOLS},
     "propose_fix": "fix",
     "finish": "finish",
@@ -108,6 +113,12 @@ REFUSED_BEFORE_ACTING = frozenset(
         "snapshot_failed",
         "no_script",
         "run_arguments_sensitive",
+        # verify_candidate_environment 动手之前的拒绝（不是候选 / 过期 / 过时 / 不适用 / 绕过它的别的工具）：什么都没试
+        "not_a_candidate",
+        "candidate_expired",
+        "candidate_not_applicable",
+        "candidate_stale",
+        "candidate_environment",
         # write_launcher 写之前的校验（ADR 0194）：启动脚本不合格就什么都没写
         "launcher_syntax_error",
         "launcher_too_large",

@@ -30,6 +30,7 @@ import tempfile
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..agent_runner.wires import ToolResult
@@ -1209,6 +1210,58 @@ def trial_remap_rules(rules: list[dict], src_dirs: list[Path], work: Path) -> li
     return out
 
 
+@dataclass
+class DiagnosticTrial:
+    """一次受守卫的副本试跑（`try_run` 的诊断路径）的原始结局；`verify_candidate_environment` 与它共用同一条路。"""
+
+    res: dict = field(default_factory=dict)
+    whole: bool = True
+    pending: bool = False
+    copy_failed: bool = False
+    scratch_failed: bool = False
+    link_skipped: dict = field(default_factory=dict)
+    src_dir: Path | None = None
+
+
+def diagnostic_trial(ctx: FixContext, python: str, mode: str, timeout: float) -> DiagnosticTrial:
+    """把被诊断的脚本（所在目录）复制进一次性试跑目录、在写入根绊线下用 `python` 跑一遍，随后清掉试跑目录。
+    `ctx.script_path` 已由调用方核过存在。不抛（复制失败 / 清不掉都记在返回里）。"""
+    script = Path(ctx.script_path).resolve()
+    src_dir = script.parent
+    try:
+        sweep_stale_trials()
+        trial_dir = _make_trial_dir(ctx.session_id)
+    except OSError:
+        return DiagnosticTrial(scratch_failed=True)
+    out = DiagnosticTrial(src_dir=src_dir)
+    link_reads: list[Resolved] = []
+    try:
+        try:
+            name, out.whole = _copy_project(
+                src_dir, script, trial_dir / "work", ctx.scope, out.link_skipped, link_reads
+            )
+        except OSError:
+            out.copy_failed = True
+        else:
+            from .. import inputremap
+
+            rules = inputremap.rules_for(ctx.project_root)
+            if rules:
+                rules = trial_remap_rules(
+                    rules, [src_dir, Path(ctx.script_path).parent], trial_dir / "work"
+                )
+            runner = ctx.runner or _default_runner
+            # 注入的执行器沿用原来的五个参数；有规则时才多带 `input_remap`（缺省执行器永远收得到）
+            extra = {"input_remap": rules} if rules or ctx.runner is None else {}
+            out.res = runner(python, str(trial_dir / "work"), name, mode, timeout, **extra)
+    finally:
+        for target in link_reads:  # 副本跟随链接读了的项目外文件：记进读取清单（#1361）
+            ctx.note_read(target, "try_run")
+        # 副本里的一切（含脚本写出的文件）随它去；用户目录从未被写。删不掉（Windows 文件占用）就如实报 cleanup_pending
+        out.pending = not _remove_tree(trial_dir)
+    return out
+
+
 def try_run(ctx: FixContext, args: dict) -> ToolResult:
     python = ctx.python_of(args.get("env"))
     if python is None:
@@ -1266,42 +1319,11 @@ def try_run(ctx: FixContext, args: dict) -> ToolResult:
             "Application verification (not a diagnostic copy):\n" + rendered,
             "application execution finished",
         )
-    script = Path(script).resolve()
-    src_dir = script.parent
-    try:
-        sweep_stale_trials()
-        trial_dir = _make_trial_dir(ctx.session_id)
-    except OSError:
+    trial = diagnostic_trial(ctx, python, mode, timeout)
+    if trial.scratch_failed:
         return err("copy_failed", "Could not make a scratch copy of the script.")
-    pending = False
-    copy_failed = False
-    link_skipped: dict[str, list[str]] = {}
-    link_reads: list[Resolved] = []
-    res: dict = {}
-    try:
-        try:
-            name, whole = _copy_project(
-                src_dir, script, trial_dir / "work", ctx.scope, link_skipped, link_reads
-            )
-        except OSError:
-            copy_failed = True
-        else:
-            from .. import inputremap
-
-            rules = inputremap.rules_for(ctx.project_root)
-            if rules:
-                rules = trial_remap_rules(
-                    rules, [src_dir, Path(ctx.script_path).parent], trial_dir / "work"
-                )
-            runner = ctx.runner or _default_runner
-            # 注入的执行器沿用原来的五个参数；有规则时才多带 `input_remap`（缺省执行器永远收得到）
-            extra = {"input_remap": rules} if rules or ctx.runner is None else {}
-            res = runner(python, str(trial_dir / "work"), name, mode, timeout, **extra)
-    finally:
-        for target in link_reads:  # 副本跟随链接读了的项目外文件：记进读取清单（#1361）
-            ctx.note_read(target, "try_run")
-        # 副本里的一切（含脚本写出的文件）随它去；用户目录从未被写。删不掉（Windows 文件占用）就如实报 cleanup_pending
-        pending = not _remove_tree(trial_dir)
+    res, whole, pending = trial.res, trial.whole, trial.pending
+    copy_failed, link_skipped, src_dir = trial.copy_failed, trial.link_skipped, trial.src_dir
     if copy_failed:
         # 结果在清理之后才组装：复制到一半失败、又删不掉时也要报 cleanup_pending
         return err(

@@ -1,0 +1,583 @@
+"""ADR 0221 第 6 期（§四）：自检没过的受管环境换代，在修复会话里留成候选代；`verify_candidate_environment` 用用户的脚本验过、
+用户点头才切 active；bundle schema 升 19。
+
+判据的主语（谁的、哪个时刻）：
+* 候选**保留与否**——量的是「下一次 `managedenv.retire_unused`（事务开始 / 提交后都会调）之后那一代的目录还在不在」，
+  而不是「失败那一刻它在不在」（失败只是 `mark_generation(incomplete)`，目录本来就还在）；
+* **active**——量 manifest 的 `active` 指针（`managedenv.active_generation`），不量 `python_of` 的缓存；
+* 用户点头——量 `ctx.ask` 收到的卡与 `deprepair.adopt_candidate` 是否被调到。
+真事务用例（`needs_worker`）真建 venv、真跑 pip（离线 wheelhouse）；自检的失败用 `worker_self_test` 替身造（与 `test_dependency_transaction`
+同一做法），其余全是真的。
+"""
+
+# ruff: noqa: F811 — 夹具从兄弟文件导入复用
+from __future__ import annotations
+
+import json
+import re
+import time
+from pathlib import Path
+
+import pytest
+
+from support.dependency_repair import needs_worker
+from tavotto.engine import (
+    depplan,
+    deprepair,
+    diagnostics,
+    envcandidate,
+    envdiag,
+    envlease,
+    managedenv,
+    projectenv,
+)
+from tavotto.engine.fixtools import REGISTRY, STAGE_OF_TOOL, FixContext, candidate, run_tool
+from tests.test_dependency_transaction import (
+    ALPHA,
+    BETA,
+    _prepare,
+    _project,
+    house,  # noqa: F401 - 夹具
+)
+
+pytest_plugins = ("support.dependency_repair",)
+
+REPO = Path(__file__).resolve().parents[1]
+OWNER = "fix:s1"
+
+
+@pytest.fixture(autouse=True)
+def _clean(clean_state):
+    envlease.reset_for_tests()
+    envcandidate.reset_for_tests()
+    depplan.reset_cache()
+    yield
+    envlease.reset_for_tests()
+    envcandidate.reset_for_tests()
+    depplan.reset_cache()
+
+
+# --------------------------------------------------------------------------- 替身与帮手
+def _failure(stage: str = "error_reply") -> dict:
+    return deprepair._selftest_failure(
+        stage, exit_code=1, worker_code="safe_file_operation_blocked"
+    )
+
+
+def _selftest_fails(monkeypatch, stage: str = "error_reply") -> None:
+    failure = _failure(stage)
+    monkeypatch.setattr(
+        deprepair,
+        "worker_self_test",
+        lambda python, probe=None: {"ok": False, "detail": "boom", "tail": "x", "failure": failure},
+    )
+
+
+def _passing_run(seen: list | None = None):
+    """`try_run` 副本执行器的替身：跑完、退出码 0、一张图、守卫没拦任何东西。"""
+
+    def run(python, work, name, mode, timeout, **kw):
+        if seen is not None:
+            seen.append(python)
+        return {
+            "status": "ok",
+            "returncode": 0,
+            "stdout": "",
+            "stderr": "",
+            "output_truncated": False,
+            "figures": 1,
+            "blocked_writes": [],
+            "blocked_spawns": [],
+            "os_sandbox": "none",
+        }
+
+    return run
+
+
+def _ctx(project: Path, tmp_path: Path, *, python: str | None = None, ask="yes", runner=None):
+    cards: list[dict] = []
+
+    def asker(card):
+        cards.append(card)
+        return {"answer": ask}
+
+    ctx = FixContext.for_fix_session(
+        "s1",
+        project,
+        home=tmp_path / "home",
+        environments={"cand": python} if python else {},
+        script_path=project / "figure.py",
+        runner=runner or _passing_run(),
+        ask=asker,
+        case_insensitive=False,
+    )
+    ctx.cards = cards  # type: ignore[attr-defined]
+    return ctx
+
+
+def _two_projects_state(tmp_path, house, offline_managed_env):
+    """基线：一代已 active（有旧代可退）；再改依赖，让下一次换代必须建新一代。"""
+    project = _project(tmp_path, requirements=f"{ALPHA[0]}\n", script=f"import {ALPHA[1]}\n")
+    assert _prepare(project)["state"] == deprepair.STATE_DONE
+    old = managedenv.active_generation(project)
+    (project / "figure.py").write_text(f"import {ALPHA[1]}\nimport {BETA[1]}\n", encoding="utf-8")
+    (project / "requirements.txt").write_text(f"{ALPHA[0]}\n{BETA[0]}\n", encoding="utf-8")
+    return project, old
+
+
+def _build_failing_generation(project: Path, *, keep: str):
+    plan = deprepair.create_joint_plan(project, "figure.py")
+    with pytest.raises(deprepair.RepairError) as err:
+        deprepair.prepare(plan.plan_id, confirmed_impact=plan.impact_digest, keep_candidate=keep)
+    assert err.value.code == deprepair.ERROR_SELFTEST_FAILED
+    gens = managedenv.generations(project)
+    return gens
+
+
+def _retire(project: Path) -> list[str]:
+    """与换代事务开始 / 提交后同一个清理（`deprepair._generation_in_use` 当判据）。"""
+    return managedenv.retire_unused(project, in_use=deprepair._generation_in_use)
+
+
+def _candidate_gen(project: Path, old: str) -> str:
+    (gen,) = [g for g in managedenv.generations(project) if g != old]
+    return gen
+
+
+# =========================================================================== 判据（纯函数）
+def _trial(**res):
+    base = {
+        "status": "ok",
+        "returncode": 0,
+        "stderr": "",
+        "output_truncated": False,
+        "figures": 2,
+        "blocked_writes": [],
+        "blocked_spawns": [],
+    }
+    return candidate.DiagnosticTrial(res={**base, **res})
+
+
+@pytest.mark.parametrize(
+    ("res", "reason"),
+    [
+        ({}, "ok"),
+        ({"status": "timeout"}, "run_not_finished"),
+        ({"status": "trial_unguarded"}, "run_not_finished"),
+        ({"returncode": 1}, "script_failed"),
+        ({"output_truncated": True}, "output_truncated"),
+        ({"blocked_writes": [{"event": "os.remove", "path": "x"}]}, "guard_blocked"),
+        ({"blocked_spawns": ["subprocess.Popen"]}, "guard_blocked"),
+        ({"stderr": "worker said safe_file_operation_blocked"}, "guard_blocked"),
+        ({"figures": 0}, "no_figure"),
+        ({"figures": None}, "no_figure"),
+    ],
+)
+def test_judge_passes_only_a_finished_run_with_a_figure_and_no_guard_block(res, reason):
+    passed, why, _ = candidate.judge(_trial(**res))
+    assert (passed, why) == (reason == "ok", reason)
+
+
+def test_judge_fails_closed_when_the_copy_never_ran():
+    assert candidate.judge(candidate.DiagnosticTrial(copy_failed=True))[:2] == (
+        False,
+        "copy_failed",
+    )
+    assert candidate.judge(candidate.DiagnosticTrial(scratch_failed=True))[:2] == (
+        False,
+        "copy_failed",
+    )
+    assert candidate.judge(candidate.DiagnosticTrial())[:2] == (False, "run_not_finished")
+
+
+# =========================================================================== 登记
+def test_registered_in_the_tavotto_tier_and_the_fix_stage():
+    tool = REGISTRY["verify_candidate_environment"]
+    assert tool.tier == "tavotto" and tool.waits_for_user is True
+    assert STAGE_OF_TOOL["verify_candidate_environment"] == "fix"
+    assert "Your script" not in tool.description and "candidate" in tool.description
+
+
+# =========================================================================== 工具（假候选，不起真环境）
+def _fake_candidate(project: Path, tmp_path: Path, *, stage="error_reply", age=0.0, name="cand"):
+    py = tmp_path / "venv" / name / "bin" / "python"
+    py.parent.mkdir(parents=True, exist_ok=True)
+    py.write_text("", encoding="utf-8")
+    cand = envcandidate.Candidate(
+        project=str(project),
+        generation=f"g{name}",
+        python=str(py),
+        owner=OWNER,
+        active_at_creation=None,
+        failure=envdiag._selftest(_failure(stage)),
+        created_at=time.time() - age,
+    )
+    envcandidate.add(cand)
+    return cand
+
+
+@pytest.fixture
+def proj(tmp_path):
+    p = tmp_path / "proj"
+    p.mkdir()
+    (p / "figure.py").write_text("import matplotlib\n", encoding="utf-8")
+    return p
+
+
+def _call(ctx, name, args):
+    return run_tool(REGISTRY[name], ctx, args)
+
+
+def test_an_environment_that_is_not_a_candidate_is_refused(proj, tmp_path, monkeypatch):
+    other = tmp_path / "venv" / "other" / "bin" / "python"
+    other.parent.mkdir(parents=True)
+    other.write_text("", encoding="utf-8")
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    ctx = _ctx(proj, tmp_path, python=str(other))
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.is_error and r.code == envcandidate.NOT_A_CANDIDATE and ctx.cards == []
+    assert _call(ctx, "verify_candidate_environment", {"env": "nope"}).code == "env_unknown"
+
+
+def test_a_candidate_of_another_session_is_not_this_sessions(proj, tmp_path):
+    cand = _fake_candidate(proj, tmp_path)
+    cand.owner = "fix:someone-else"
+    r = _call(
+        _ctx(proj, tmp_path, python=cand.python), "verify_candidate_environment", {"env": "cand"}
+    )
+    assert r.code == envcandidate.NOT_A_CANDIDATE
+
+
+@pytest.mark.parametrize("stage", ["spawn_failed", "launcher_unavailable", "timeout"])
+def test_stages_that_say_nothing_about_the_users_script_are_not_applicable(
+    proj, tmp_path, monkeypatch, stage
+):
+    cand = _fake_candidate(proj, tmp_path, stage=stage)
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    ctx = _ctx(proj, tmp_path, python=cand.python)
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == envcandidate.CANDIDATE_NOT_APPLICABLE and ctx.cards == []
+
+
+def test_an_expired_candidate_is_refused_and_dropped(proj, tmp_path):
+    cand = _fake_candidate(proj, tmp_path, age=envcandidate.TTL_S + 60)
+    ctx = _ctx(proj, tmp_path, python=cand.python)
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == envcandidate.CANDIDATE_EXPIRED and ctx.cards == []
+    assert envcandidate.for_owner(OWNER) == []
+    assert deprepair._generation_in_use(cand.python) is False
+
+
+@pytest.mark.parametrize(
+    "res",
+    [
+        {"status": "ok", "returncode": 1, "figures": 1, "stderr": "Traceback boom"},
+        {"status": "ok", "returncode": 0, "figures": 0},
+        {"status": "ok", "returncode": 0, "figures": 1, "blocked_writes": [{"event": "x"}]},
+        {"status": "timeout"},
+    ],
+)
+def test_a_script_that_does_not_pass_never_reaches_the_user_or_the_switch(
+    proj, tmp_path, monkeypatch, res
+):
+    cand = _fake_candidate(proj, tmp_path)
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    ctx = _ctx(proj, tmp_path, python=cand.python, runner=lambda *a, **k: res)
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.is_error and r.code == "candidate_not_verified" and "reason:" in r.content
+    assert ctx.cards == []  # 没过就不问用户
+    assert not r.mutated
+
+
+def test_the_user_saying_no_means_no_switch(proj, tmp_path, monkeypatch):
+    cand = _fake_candidate(proj, tmp_path)
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    seen: list = []
+    ctx = _ctx(proj, tmp_path, python=cand.python, ask="no", runner=_passing_run(seen))
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.is_error and r.code == "needs_approval"
+    assert seen == [cand.python]  # 验证真的在候选的解释器里跑了
+    (card,) = ctx.cards
+    assert card["kind"] == "approve" and card["template"] == "adopt_candidate"
+    assert card["tool"] == "verify_candidate_environment"
+
+
+def test_no_ui_means_no_consent_means_no_switch(proj, tmp_path, monkeypatch):
+    cand = _fake_candidate(proj, tmp_path)
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    ctx = _ctx(proj, tmp_path, python=cand.python)
+    ctx.ask = None
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == "needs_approval"
+
+
+def test_other_tools_cannot_bypass_verification_with_a_candidate_id(proj, tmp_path, monkeypatch):
+    cand = _fake_candidate(proj, tmp_path)
+    monkeypatch.setattr(projectenv, "remember", lambda *a, **k: pytest.fail("selected"))
+    ctx = _ctx(proj, tmp_path, python=cand.python)
+    ctx.environments["cand"] = cand.python
+    sel = _call(ctx, "select_environment", {"env": "cand"})
+    assert sel.code == "candidate_environment" and ctx.cards == []
+    ins = _call(ctx, "install_packages", {"env": "cand", "packages": ["six"]})
+    assert ins.code == "candidate_environment"
+
+
+def test_change_python_failure_result_names_the_candidate(proj, tmp_path):
+    cand = _fake_candidate(proj, tmp_path)
+    ctx = _ctx(proj, tmp_path)
+    from tavotto.engine.fixtools import envchecks
+
+    note = envchecks.candidate_note(ctx)
+    assert "verify_candidate_environment" in note
+    (eid,) = [k for k, v in ctx.environments.items() if v == cand.python]
+    assert eid in note
+
+
+# =========================================================================== 真事务：保留 / 隔离 / 清理
+@needs_worker
+def test_a_repair_session_generation_that_fails_its_selftest_is_kept_as_a_candidate(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    _selftest_fails(monkeypatch)
+    gens = _build_failing_generation(project, keep=OWNER)
+    gen = _candidate_gen(project, old)
+    entry = gens[gen]
+    # 不切 active；代仍是自检失败的 incomplete（`managed_selftest_failed` 照读），只多了标记
+    assert managedenv.active_generation(project) == old
+    assert entry["state"] == managedenv.GEN_STATE_INCOMPLETE
+    assert entry["incomplete_reason"] == managedenv.REASON_SELFTEST_FAILED
+    assert entry[envcandidate.MANIFEST_MARK] is True
+    assert deprepair.managed_selftest_failed(project) is True
+    python = str(managedenv.generation_python(project, gen))
+    # 判据：下一次旧代清理之后它还在（这条与「界面路径照旧丢弃」是同一把尺）
+    assert _retire(project) == []
+    assert Path(python).is_file()
+    assert envlease.retained_on(python) == [OWNER]
+    # 隔离：项目用的解释器不是它；它不在池里被占用
+    assert managedenv.python_of(project) != python
+    (cand,) = envcandidate.for_owner(OWNER)
+    assert cand.generation == gen and cand.active_at_creation == old
+
+
+@needs_worker
+def test_the_ui_path_still_discards_the_generation_that_failed_its_selftest(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    _selftest_fails(monkeypatch)
+    _build_failing_generation(project, keep="")
+    gen = _candidate_gen(project, old)
+    python = managedenv.generation_python(project, gen)
+    assert envcandidate.for_owner(OWNER) == [] and envlease.retained_on(str(python)) == []
+    assert _retire(project) == [gen]
+    assert not python.exists()
+    assert managedenv.active_generation(project) == old
+
+
+@needs_worker
+def test_a_stage_with_nothing_to_verify_is_not_kept_even_in_a_repair_session(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    _selftest_fails(monkeypatch, stage="timeout")
+    _build_failing_generation(project, keep=OWNER)
+    gen = _candidate_gen(project, old)
+    assert envcandidate.for_owner(OWNER) == []
+    assert _retire(project) == [gen]
+
+
+@needs_worker
+def test_the_session_ending_clears_the_candidate_with_the_ordinary_old_generation_cleanup(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    _selftest_fails(monkeypatch)
+    _build_failing_generation(project, keep=OWNER)
+    gen = _candidate_gen(project, old)
+    python = managedenv.generation_python(project, gen)
+    ctx = FixContext.for_fix_session("s1", project, home=tmp_path / "home")
+    ctx.release_leases()  # 会话任何一种收尾（`fixsession._settle`）都调它
+    assert not python.exists()
+    assert gen not in managedenv.generations(project)
+    assert envcandidate.for_owner(OWNER) == [] and envlease.retained_on(str(python)) == []
+    assert managedenv.active_generation(project) == old
+    # 只放自己新加的租约（`change_python` 失败时的 `release_leases(added)`）不会清候选
+    _selftest_fails(monkeypatch)
+    _build_failing_generation(project, keep=OWNER)
+    ctx.release_leases([])
+    assert envcandidate.for_owner(OWNER) != []
+
+
+@needs_worker
+def test_a_candidate_older_than_two_hours_is_no_longer_protected(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    _selftest_fails(monkeypatch)
+    _build_failing_generation(project, keep=OWNER)
+    gen = _candidate_gen(project, old)
+    (cand,) = envcandidate.for_owner(OWNER)
+    assert _retire(project) == []
+    cand.created_at = time.time() - envcandidate.TTL_S - 1
+    assert _retire(project) == [gen]  # 租约还在，但超时了：同一个旧代清理删它
+    assert not managedenv.generation_python(project, gen).exists()
+
+
+@needs_worker
+def test_an_ui_transaction_in_between_does_not_delete_the_candidate_and_makes_it_stale(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    with monkeypatch.context() as mp:
+        _selftest_fails(mp)
+        _build_failing_generation(project, keep=OWNER)
+    gen = _candidate_gen(project, old)
+    python = str(managedenv.generation_python(project, gen))
+    # 界面又装了包：一次成功的换代（它开头与结尾各调一次旧代清理）
+    assert _prepare(project)["state"] == deprepair.STATE_DONE
+    newer = managedenv.active_generation(project)
+    assert newer not in (old, gen)
+    assert Path(python).is_file() and envcandidate.for_owner(OWNER)
+    with pytest.raises(deprepair.RepairError) as err:
+        deprepair.adopt_candidate(str(project), python, OWNER)
+    assert err.value.code == envcandidate.CANDIDATE_STALE
+    assert managedenv.active_generation(project) == newer
+
+
+# =========================================================================== 真事务：验证 + 点头 → 采用
+@needs_worker
+def test_verified_and_approved_candidate_becomes_active_and_is_recorded(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    _selftest_fails(monkeypatch)
+    _build_failing_generation(project, keep=OWNER)
+    gen = _candidate_gen(project, old)
+    python = str(managedenv.generation_python(project, gen))
+    monkeypatch.undo()  # 采用之后 worker 自检不该再被替身挡着
+    seen: list = []
+    ctx = _ctx(project, tmp_path, python=python, runner=_passing_run(seen))
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert not r.is_error, r.content
+    assert seen == [python]
+    (card,) = ctx.cards
+    assert card["template"] == "adopt_candidate"
+    # 切 active 走的是现有的提交（`managedenv.activate`），记账 / 记住环境一并做了
+    assert managedenv.active_generation(project) == gen
+    entry = managedenv.generations(project)[gen]
+    assert entry["state"] == managedenv.GEN_STATE_READY
+    assert envcandidate.MANIFEST_MARK not in entry and envcandidate.MANIFEST_MARK_AT not in entry
+    assert managedenv.installed_entry(project, BETA[0]) is not None
+    assert envcandidate.for_owner(OWNER) == []
+    # 旧 active 留到会话结束（`rollback` 有地方回去），之后才可能被清
+    assert old in managedenv.generations(project)
+    assert ctx.verification is None and r.mutated
+    # 诊断：这一代记了 adopted_over_selftest（闭集布尔），诊断包导出同一份
+    rows = envdiag.recent(project)
+    adopted = [row for row in rows if row["adopted_over_selftest"]]
+    assert len(adopted) == 1 and adopted[0]["selftest"]["stage"] == "error_reply"
+    assert adopted[0]["outcome"] == "done" and adopted[0]["committed"] is True
+    assert all(not row["adopted_over_selftest"] for row in rows if row is not adopted[0])
+    json.dumps(adopted[0])  # 全是闭集 / 布尔 / 数字，没有路径与原文
+    assert str(tmp_path) not in json.dumps(rows)
+    # 会话收尾后旧代照旧被清
+    ctx.release_leases()
+    assert _retire(project) in ([], [old])
+
+
+@needs_worker
+def test_declined_candidate_is_removed_when_the_session_ends_and_nothing_switches(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    _selftest_fails(monkeypatch)
+    _build_failing_generation(project, keep=OWNER)
+    gen = _candidate_gen(project, old)
+    python = str(managedenv.generation_python(project, gen))
+    ctx = _ctx(project, tmp_path, python=python, ask="no")
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == "needs_approval"
+    assert managedenv.active_generation(project) == old
+    assert all(not row["adopted_over_selftest"] for row in envdiag.recent(project))
+    ctx.release_leases()
+    assert not Path(python).exists() and gen not in managedenv.generations(project)
+
+
+@needs_worker
+def test_a_script_that_fails_in_the_candidate_is_cleared_at_session_end(
+    tmp_path, house, offline_managed_env, monkeypatch
+):
+    project, old = _two_projects_state(tmp_path, house, offline_managed_env)
+    _selftest_fails(monkeypatch)
+    _build_failing_generation(project, keep=OWNER)
+    gen = _candidate_gen(project, old)
+    python = str(managedenv.generation_python(project, gen))
+    ctx = _ctx(
+        project,
+        tmp_path,
+        python=python,
+        runner=lambda *a, **k: {"status": "ok", "returncode": 0, "figures": 0},
+    )
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == "candidate_not_verified" and ctx.cards == []
+    assert managedenv.active_generation(project) == old
+    ctx.release_leases()
+    assert not Path(python).exists()
+
+
+# =========================================================================== 诊断包：字段与四处同源
+def test_the_job_row_projects_adopted_over_selftest_as_a_closed_boolean():
+    base = {"outcome": "done", "finished_at": time.time()}
+    assert (
+        envdiag._project({**base, "adopted_over_selftest": True})["adopted_over_selftest"] is True
+    )
+    for junk in (False, None, "yes", 1, {"x": 1}):
+        assert (
+            envdiag._project({**base, "adopted_over_selftest": junk})["adopted_over_selftest"]
+            is False
+        )
+    assert envdiag._project(base)["adopted_over_selftest"] is False
+
+
+def test_the_bundle_export_keeps_the_field_and_drops_everything_else_unknown():
+    row = {
+        "outcome": "done",
+        "finished_at": time.time(),
+        "adopted_over_selftest": True,
+        "path": "/Users/alice/x",
+    }
+    out = diagnostics._project_section({"open": True, "managed_environment_jobs": [row]}, [])
+    (job,) = out["managed_environment_jobs"]
+    assert job["adopted_over_selftest"] is True and "path" not in job
+
+
+def test_bundle_schema_is_the_same_number_on_all_four_sides():
+    py = diagnostics.BUNDLE_SCHEMA_VERSION
+    ts = int(
+        re.search(
+            r"export const BUNDLE_SCHEMA_VERSION = (\d+)",
+            (REPO / "web/src/diagnostics/types.ts").read_text(encoding="utf-8"),
+        ).group(1)
+    )
+    rs = int(
+        re.search(
+            r"pub const BUNDLE_SCHEMA: u32 = (\d+);",
+            (REPO / "src-tauri/src/shell_report.rs").read_text(encoding="utf-8"),
+        ).group(1)
+    )
+    golden = json.loads((REPO / "tests/golden/diag_shell_report.json").read_text(encoding="utf-8"))
+    assert py == ts == rs == golden["schema_version"] == golden["manifest"]["schema_version"] == 19
+
+
+def test_the_golden_zip_manifest_carries_the_same_schema_and_a_valid_crc():
+    import base64
+    import io
+    import zipfile
+
+    golden = json.loads((REPO / "tests/golden/diag_shell_report.json").read_text(encoding="utf-8"))
+    z = zipfile.ZipFile(io.BytesIO(base64.b64decode(golden["zip_base64"])))
+    assert z.testzip() is None  # 每个条目的 CRC 都对得上
+    assert (
+        json.loads(z.read("manifest.json"))["schema_version"] == diagnostics.BUNDLE_SCHEMA_VERSION
+    )

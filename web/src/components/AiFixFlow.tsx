@@ -270,7 +270,11 @@ function buildAiFixFlow(
     case 'approve': {
       const isCommand = card.tool === 'run_command' && !!card.command
       return {
-        title: isCommand ? (card.danger ? ft('outsideTitle') : ft('commandTitle')) : card.summary,
+        title: isCommand
+          ? (card.danger ? ft('outsideTitle') : ft('commandTitle'))
+          : card.template === 'adopt_candidate'
+            ? ft('adoptCandidate')
+            : card.summary,
         slot: isCommand ? <CommandBlock card={card} /> : undefined,
         details: (
           <>
@@ -307,7 +311,7 @@ function buildAiFixFlow(
             disabled={busy}
             onClick={() => void store.answer(fixKey, 'yes')}
           >
-            {card.danger ? ft('confirmOutside') : ft('confirm')}
+            {card.danger ? ft('confirmOutside') : card.template === 'adopt_candidate' ? ft('useIt') : ft('confirm')}
           </Button>
         ),
         ghost: skip(ft('decline'), 'no'),

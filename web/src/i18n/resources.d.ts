@@ -8191,8 +8191,10 @@ export default interface Resources {
           "switch_execution": "正在调整运行方式",
           "thePackages": "需要的包",
           "try_import": "正在尝试导入",
-          "try_run": "正在试运行脚本"
+          "try_run": "正在试运行脚本",
+          "verify_candidate_environment": "正在用你的脚本验证新环境"
         },
+        "adoptCandidate": "你的脚本在新环境里能画出图了。要改用这个环境吗？",
         "busy": "已经有一个修复在进行",
         "cancel": "取消",
         "commandAria": "将要运行的命令",
