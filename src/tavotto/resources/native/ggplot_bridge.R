@@ -44,6 +44,15 @@ ggplot_source_plot <- function(path, object_name, before_run = function() NULL) 
   program <- parse(file = path, keep.source = TRUE, encoding = "UTF-8")
   before_run()
   eval(program, envir = user)
+  if (identical(object_name, "last_plot()")) {
+    # No variable holds the plot: the script only printed or saved it.
+    plot <- ggplot2::last_plot()
+    if (is.null(plot)) {
+      stop(ggplot_user_error("r_object_absent", "The named ggplot object is absent.",
+                             list(object = object_name)))
+    }
+    return(plot)
+  }
   if (!exists(object_name, envir = user, inherits = FALSE)) {
     stop(ggplot_user_error("r_object_absent", "The named ggplot object is absent.",
                            list(object = object_name)))

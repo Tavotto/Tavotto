@@ -566,6 +566,8 @@
     "r_packages_missing": "这个 R 还缺这些包：{{packages}}。在 R 里用 install.packages() 装好后再试。",
     "r_package_missing": "脚本要用的 R 包 {{package}} 还没装。在 R 里运行 install.packages(\"{{package}}\") 后再试。",
     "r_library_unavailable": "选的 R 包库目录打不开。换一个目录，或留空用默认库。",
+    "r_install_failed": "这些 R 包没装上：{{packages}}。多半是没连上网，连上后点「重试」。",
+    "r_script_unparsable": "脚本读不出来，可能有语法错误。先在 R 里把它跑通，再来捕获。",
     "interpreter_not_executable": "{{interpreter}} 运行不了。请在「Rscript 路径」里选已安装的 R 里的 Rscript，或先安装 R。"
   },
   "engine": {

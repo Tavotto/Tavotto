@@ -5735,6 +5735,7 @@ def _edited_r_script_offer(original) -> dict | None:
         original.figure_origin is None
         and worker is not None
         and worker.ggplot_source_spec is not None
+        and worker.ggplot_target.object_name != engine_nativeggplot.LAST_PLOT
         and engine_nativeggplot_source.available()
     )
     return {
@@ -5756,6 +5757,7 @@ def _produce_edited_r_script(job, worker, stem, patches, tmp_dir: Path):
         return engine_exportjob.Produced(format=key, error_code="script_export_native")
     if (
         worker.ggplot_source_spec is None
+        or worker.ggplot_target.object_name == engine_nativeggplot.LAST_PLOT
         or job.script_suffix != engine_exportjob.R_SCRIPT_SUFFIX
         or not job.script_name
         or job.request.original.figure_origin is not None
@@ -11430,6 +11432,24 @@ def _native_session_event(session, entry: dict) -> None:
 engine_nativesession.REGISTRY.on_change = _native_session_event
 
 
+def _ggplot_project_script(root: str, relative: object) -> str | None:
+    """The project R script a request names, or None (shared by start / objects)."""
+    script = engine_projectenv.contained_path(root, relative) if isinstance(relative, str) else None
+    if script is None or Path(script).suffix.lower() != ".r" or not Path(script).is_file():
+        return None
+    return script
+
+
+def _ggplot_setup_gate(allowed: set[str]):
+    """The one door for every desktop-only ggplot2 endpoint: (error response, body)."""
+    if not _desktop_initiated() or not _page_authenticated():
+        return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED)), None
+    body = request.get_json(silent=True)
+    if not isinstance(body, dict) or set(body) - allowed:
+        return (jsonify({"code": "bad_request", "error": "Invalid ggplot2 request."}), 400), None
+    return None, body
+
+
 @app.post("/api/native/ggplot2")
 def api_native_ggplot2_start():
     """Start a project R script only on explicit request from the desktop page."""
@@ -11448,24 +11468,13 @@ def api_native_ggplot2_start():
         return jsonify({"code": "bad_request", "error": "Invalid ggplot2 capture request."}), 400
     root = str(require_project())
     epoch = engine_nativesession.REGISTRY.project_epoch(root)
-    relative = body.get("script")
-    script = engine_projectenv.contained_path(root, relative) if isinstance(relative, str) else None
-    if script is None or Path(script).suffix.lower() != ".r" or not Path(script).is_file():
+    script = _ggplot_project_script(root, body.get("script"))
+    if script is None:
         return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
-    interpreter = body.get("rscript")
-    if interpreter is None:
-        interpreter = shutil.which("Rscript")
-    if (
-        not isinstance(interpreter, str)
-        or not os.path.isabs(interpreter)
-        or Path(interpreter).name.lower() not in {"rscript", "rscript.exe"}
-        or not Path(interpreter).is_file()
-    ):
-        return _native_error(
-            engine_runcodes.RunError(
-                engine_runcodes.INTERPRETER_NOT_EXECUTABLE, interpreter="Rscript"
-            )
-        )
+    try:
+        interpreter = nativeggplot.resolve_rscript(body.get("rscript"))
+    except engine_runcodes.RunError as exc:
+        return _native_error(exc)
     try:
         target = nativeggplot.GgplotTarget(
             body.get("object"), tuple(body.get("frame_pt") or ()), body.get("library")
@@ -11489,6 +11498,55 @@ def api_native_ggplot2_start():
     except engine_scriptstyle.Pending as exc:
         return _style_change_error(exc)
     return jsonify({"ok": True, "session": session.public_state()}), 202
+
+
+@app.post("/api/native/ggplot2/objects")
+def api_native_ggplot2_objects():
+    """List the ggplot objects a project R script creates. Parses only; never runs the script."""
+    from .engine import nativeggplot, nativeggplot_setup
+
+    refused, body = _ggplot_setup_gate({"script", "rscript", "library"})
+    if refused is not None:
+        return refused
+    root = str(require_project())
+    script = _ggplot_project_script(root, body.get("script"))
+    if script is None:
+        return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
+    try:
+        nativeggplot.check_library(body.get("library"))
+        interpreter = nativeggplot.resolve_rscript(body.get("rscript"))
+    except ValueError as exc:
+        return jsonify({"code": "bad_request", "error": str(exc)}), 400
+    except engine_runcodes.RunError as exc:
+        return _native_error(exc)
+    try:
+        found = nativeggplot_setup.find_objects(interpreter, Path(script), body.get("library"))
+    except nativeggplot_setup.SetupError as exc:
+        return jsonify(exc.payload()), 422
+    return jsonify({"ok": True, **found})
+
+
+@app.post("/api/native/ggplot2/install")
+def api_native_ggplot2_install():
+    """Install missing CRAN packages into the user's own R library. The click is the consent."""
+    from .engine import nativeggplot, nativeggplot_setup
+
+    refused, body = _ggplot_setup_gate({"packages", "rscript", "library"})
+    if refused is not None:
+        return refused
+    try:
+        packages = nativeggplot_setup.validate_packages(body.get("packages"))
+        nativeggplot.check_library(body.get("library"))
+        interpreter = nativeggplot.resolve_rscript(body.get("rscript"))
+    except ValueError as exc:
+        return jsonify({"code": "bad_request", "error": str(exc)}), 400
+    except engine_runcodes.RunError as exc:
+        return _native_error(exc)
+    try:
+        done = nativeggplot_setup.install_packages(interpreter, packages, body.get("library"))
+    except nativeggplot_setup.SetupError as exc:
+        return jsonify(exc.payload()), 502
+    return jsonify({"ok": True, **done})
 
 
 @app.post("/api/native/ggplot2/invitation")
@@ -18467,6 +18525,7 @@ def _r_style_target(ctx, selection):
     if (
         not engine_enginesession.is_native(worker)
         or spec is None
+        or worker.ggplot_target.object_name == engine_nativeggplot.LAST_PLOT
         or not engine_nativeggplot_source.available()
     ):
         raise engine_scriptstyle.Conflict("Protected replay requires an active project R script.")

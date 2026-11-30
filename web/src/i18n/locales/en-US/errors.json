@@ -566,6 +566,8 @@
     "r_packages_missing": "This R is missing these packages: {{packages}}. Install them in R with install.packages() and try again.",
     "r_package_missing": "The script needs the R package {{package}}, which is not installed. Run install.packages(\"{{package}}\") in R and try again.",
     "r_library_unavailable": "The selected R package library cannot be opened. Choose another folder, or leave it empty to use the default library.",
+    "r_install_failed": "These R packages could not be installed: {{packages}}. You may be offline; reconnect and retry.",
+    "r_script_unparsable": "The script could not be read and may have a syntax error. Make it run in R first, then capture it.",
     "interpreter_not_executable": "{{interpreter}} cannot run. Choose Rscript from an installed R in Rscript path, or install R first."
   },
   "engine": {

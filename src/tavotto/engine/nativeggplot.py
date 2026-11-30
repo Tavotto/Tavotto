@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
+import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
@@ -42,6 +44,9 @@ from .manifest_fields import (
 
 _RESOURCES = Path(__file__).resolve().parents[1] / "resources" / "native"
 GGPLOT_BRIDGE = _RESOURCES / "ggplot_bridge.R"
+#: 对象名的哨兵：脚本没有把图存进变量、只 print / ggsave 过时，取 `ggplot2::last_plot()`。
+#: 它不是合法的 R 变量名（带括号），不会和用户变量撞；写回源码要这个对象的名字，所以这种图不能写回。
+LAST_PLOT = "last_plot()"
 _CONTEXTUAL_TEXT_IDENTITY_PREFIX = "r2:"
 _LEGEND_IDENTITY_PREFIX = "r3:"
 _LINE_IDENTITY_PREFIX = "r4:"
@@ -145,6 +150,33 @@ def _write_ggplot_svg(path: Path, raw: str) -> bytes:
     return data
 
 
+def resolve_rscript(value: object) -> str:
+    """用户给的（或 PATH 上的）Rscript：必须是绝对路径、文件名是 Rscript、真的存在。
+
+    「运行」「识别对象」「安装包」三处共用这一份校验，不各抄一遍。
+    """
+    interpreter = shutil.which("Rscript") if value is None else value
+    if (
+        not isinstance(interpreter, str)
+        or not os.path.isabs(interpreter)
+        or Path(interpreter).name.lower() not in {"rscript", "rscript.exe"}
+        or not Path(interpreter).is_file()
+    ):
+        raise runcodes.RunError(runcodes.INTERPRETER_NOT_EXECUTABLE, interpreter="Rscript")
+    return interpreter
+
+
+def check_library(library: object) -> None:
+    """R 包库目录：None 是「没选」；选了就得是已存在的绝对目录。"""
+    if library is not None and (
+        not isinstance(library, str)
+        or "\0" in library
+        or not Path(library).is_absolute()
+        or not Path(library).is_dir()
+    ):
+        raise ValueError("Select an existing R package library folder.")
+
+
 @dataclass(frozen=True)
 class GgplotTarget:
     object_name: str
@@ -163,13 +195,7 @@ class GgplotTarget:
             for value in self.frame_pt
         ):
             raise ValueError("The SVG frame needs two positive dimensions in points.")
-        if self.library is not None and (
-            not isinstance(self.library, str)
-            or "\0" in self.library
-            or not Path(self.library).is_absolute()
-            or not Path(self.library).is_dir()
-        ):
-            raise ValueError("Select an existing R package library folder.")
+        check_library(self.library)
 
     def stem(self, script: str) -> str:
         identity = json.dumps([script, self.object_name], ensure_ascii=False).encode("utf-8")

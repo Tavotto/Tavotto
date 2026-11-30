@@ -88,6 +88,8 @@ _CODE_REGISTRIES = (
     "tavotto.engine.notebookscript",
     # 修改方案（ADR 0206）：码由 `changeplan.ERROR_CODES` 报，app 的 `_change_plan_error` 漏斗转成 JSON
     "tavotto.engine.changeplan",
+    # 「用 R 运行」的识别对象 / 安装包：`SetupError(code)` 由 app 的 ggplot2 端点转成 JSON
+    "tavotto.engine.nativeggplot_setup",
 )
 
 
@@ -622,6 +624,9 @@ USER_VISIBLE_CODES = {
     "profile_revision_conflict": set(),
     "profile_store_unsupported_schema": set(),
     "bad_request": set(),
+    # 「用 R 运行」装缺的包 / 读脚本里的图（`engine/nativeggplot_setup.py`）
+    "r_install_failed": {"packages"},
+    "r_script_unparsable": set(),
     "bad_patches": set(),
     "locked": set(),
     "svg_source_unavailable": set(),

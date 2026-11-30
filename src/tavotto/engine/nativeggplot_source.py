@@ -2309,6 +2309,11 @@ def replay(
     include_data_fingerprint: bool = False,
 ) -> ReplayedRSource:
     """Run the candidate in a protected copy using the recorded native interpreter."""
+    if target.object_name == nativeggplot.LAST_PLOT:
+        # `last_plot()` names no binding in the script, so there is nowhere to write edits back.
+        raise scriptadjust.ScriptAdjustError(
+            "script_export_r_source_unavailable", "This plot has no named object in the R source."
+        )
     try:
         return _replay(
             spec,
