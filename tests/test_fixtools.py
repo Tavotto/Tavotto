@@ -178,7 +178,9 @@ def test_paths_outside_home_project_and_env_are_refused(box):
     ctx = make_ctx(box)
     r = call(ctx, "read_file", {"path": str(sysdir)})
     assert r.is_error and r.code == "outside_scope"
-    assert call(ctx, "read_file", {"path": "/etc/passwd"}).code == "outside_scope"
+    # `/etc/passwd` 现在按文件名就是 `denied`（更严）；这里要证明的是「范围之外」，换一个不带凭据名的系统文件
+    assert call(ctx, "read_file", {"path": "/etc/hosts"}).code == "outside_scope"
+    assert call(ctx, "read_file", {"path": "/etc/passwd"}).is_error
 
 
 def test_environment_prefix_outside_home_is_readable_but_its_neighbour_is_not(box):

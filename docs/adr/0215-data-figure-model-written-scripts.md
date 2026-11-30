@@ -187,10 +187,10 @@ C 档不在第一期。
 模型写的代码只经 `trial.run_python` 的受限子进程（循环线程里没有 `exec` / `import` 它）；密钥只在内存（`HttpModel` 与会话的 `Redactor`，写进 `prepare.py` 的内容含密钥就拒写）；`agent_runner` 与新模块保持纯标准库（Flask 父进程 import 链）。
 没有 IPC，`ai_data_prepare.inprocess_agent` 只剩测试用。
 
-**开关**：两个都显式 `true` 才可用，缺一个一律 404。总开关（现在读 `ai_figure_edit.enabled()`，`app._data_prepare_gate` 里一处；`taf_disabled`）与本功能自己的子开关 `ai.taf.data_prepare`（`prepare_disabled`，默认关）。
+**开关**：两个都显式 `true` 才可用（子开关 `ai.data_figure.prepare`，读 `config.ai_settings()["data_figure"]["prepare"] is True`；与在途 #2422 把数据出图总开关挪进去的 `ai.data_figure` 同一命名空间），缺一个一律 404。总开关（现在读 `ai_figure_edit.enabled()`，`app._data_prepare_gate` 里一处；`taf_disabled`）与本功能自己的子开关 `ai.data_figure.prepare`（`prepare_disabled`，默认关）。
 
 **状态机**：`running`（`phase` ∈ reading / writing / running / checking）→ `ready` / `failed`（`reason`）/ `cancelled`；`ready` →（接着说）`running` → `ready`；`ready` →（采用）`adopted`。
-`reason` 闭集：`max_turns budget tool_error_loop auth quota refused network internal cancelled timeout check_not_passed`。
+`phase` 闭集：`reading writing running checking cancelling`。`reason` 闭集：`max_turns budget tool_error_loop auth quota refused network internal cancelled timeout check_not_passed`。
 
 **接口**（会话鉴权照常，sid = 12 位小写十六进制、按项目隔离）：`POST /api/ai/data-prepare/start`（`{data, instruction?, client_request_id?}`）、`GET /api/ai/data-prepare/<sid>`（轮询）、
 `POST …/<sid>/cancel`、`…/continue`（`{instruction, client_request_id?}`）、`…/adopt`、`…/discard`。轮询只有闭集码与整数：`{sid, state, round, phase, reason, last_round, has_result, budget: {turns, tokens, seconds, checks: [已用, 上限]}, result?: {rows_in, rows_out, dropped_rows, columns, numeric_columns, accounting, determinism}}`；
@@ -204,7 +204,7 @@ C 档不在第一期。
 这一轮失败 / 取消 / 超限：只删新目录，会话回到 `ready`，上一轮的可用结果原样保留（轮询的 `last_round` 记这一轮的结局）；成功才换过去并删旧目录。续跑期间 `ready` 的结果不对外（不能采用、不能再接着说、不能弃用，`table_path()` 回 None）。
 首条消息改为说明 `prepare.py` 已存在，并带上本任务里之前**成功轮次**的用户请求（已发给过同一个 AI，不是新增外发内容；失败 / 取消的那一轮的话不列，因为脚本没有回答它）。
 
-**取消**：经 `ai_tasks.cancel`（与「进入提交」互斥的那道门，不另置旁路 Event）。第一轮 = 会话 `cancelled`、候选清掉；「接着说」那一轮 = 只放弃这一轮，会话回到 `ready`。循环在两次模型请求之间停，试跑在两次运行之间停——**一次运行最长跑到它自己的超时**（`trial.run_python` 不接取消，内核已写明，本期不改）。
+**取消**：经 `ai_tasks.cancel`（与「进入提交」互斥的那道门，不另置旁路 Event）。第一轮 = 会话 `cancelled`、候选清掉；「接着说」那一轮 = 只放弃这一轮，会话回到 `ready`。循环在两次模型请求之间停，试跑在两次运行之间停——**一次运行最长跑到它自己的超时**（`trial.run_python` 不接取消，内核已写明，本期不改）。事实数字：`run_python` 单次 ≤ 300 s（`RUN_TIMEOUT_MAX_S`）；`check` 的全量第一遍用任务剩余墙钟（≤ 900 − 20 = 880 s），第二遍至多同量级，所以**取消后最坏要等到那次运行的超时**，最坏约 880 s（一轮的剩余墙钟越少越短）。这期间轮询是 `state: running`、`phase: cancelling`（闭集值，不再显示成「正在跑」）；循环 / 试跑一停，会话变 `cancelled`（第一轮）或回到 `ready`（接着说的那一轮）。
 
 **清理**：候选目录超龄（24 小时）由 `prune_expired` 删（建新候选时与启动时各一次，只按年龄，不清「不是我的」——两个 Tavotto 进程可能共用数据目录）；会话表里待采用超龄 / 候选目录没了的会话下次访问时摘掉；失败 / 取消 / 超限即时删；进程退出没有额外动作（线程是 daemon，残留靠超龄清理，同修复会话）。
 采用只一次（`adopting` 门 + 终态 `adopted`，重复点击不会得到 `_2` 号副本），失败（目标已存在 / 目录不可用 / 写失败）会话仍是 `ready`、结果还在、项目里不留半套。
@@ -214,3 +214,8 @@ C 档不在第一期。
 
 **下一个 PR（采用与出图提交合并）需要的接口**：`SESSIONS.table_path(sid, scope)`（`ready` 才有）、`SESSIONS.roles(sid, scope)`（模型建议的画法，列名）、`SESSIONS.adopt` 里的 `dp.adopt`（现在只采用「脚本 + 表」；要与画图脚本同一事务，需要把 `adopt` 拆成「准备」与「新建」两步，或让 `ai_data_task` 的提交接收一组要一起新建的文件）、
 `SESSIONS.public()`；`ai_data_propose` 要能接受「表在候选目录而不在项目里」的输入（现状只认项目内的表）。
+
+**凭据文件名（2026-11-30，只收紧）**：`fixtools/readscope.DENY_NAME_PATTERNS` 补了精确文件名（`kubeconfig aws_credentials known_hosts authorized_keys passwd shadow wallet.dat auth.json oauth.json`，`credentials` 本已有）与「主干恰好是 `secret secrets token tokens apikey api_key api-key access_token refresh_token password passwords`、扩展名是 txt csv tsv json yaml yml toml ini cfg conf xml xls xlsx dat log md properties（或没有扩展名）」。**不是「任意扩展名」**：第一版写成 `token.*` 时，严格试跑的进程内守卫（共用这张表）把标准库的 `token.py` / `secrets.py` 与 `.pyc` 也拦了，`import tokenize` / `import secrets` 直接失败（`test_ai_data_prepare.py` 与 `test_fixtools.py` 里 5 个用例变红），所以排除代码类扩展名；
+文件名一律不分大小写比；**不做子串匹配**（`tokens_per_layer.csv`、`secretion_rate.csv` 仍可读）。`ReadScope` 被修复会话、转换上下文、`trial` 的 `strict_deny`、CLI 权限规则（`deny_spec`）共用，收紧对它们同样适用。看护 `tests/test_readscope_name_rules.py`。
+
+**AI 历史列表（现状，未改）**：列表端点是 `GET /api/ai/history`（`ai_history.list_sessions`）。现有的排除只有行上的 `plan_only` 标记（修改方案的候选会话，由 `ai_bridge` 起会话时写），**没有按 `task_type` 过滤**；数据出图 v2、转换成可编辑脚本的任务行现在都在列表里，前端按 `task.task_type` 渲染（数据出图有专门的状态文字，其余走通用）。`data_prepare` 的行（`prompt` 为占位 `data_prepare`、`script` 为空）同样会出现，前端对未知 `task_type` 怎么显示未验证。要排除需要给 `run_task` 的登记加 `plan_only` 一类的标记（动 Task Core），或给列表加按类型过滤（动 `ai_history`），都不在本期。

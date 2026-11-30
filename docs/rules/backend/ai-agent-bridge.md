@@ -1129,7 +1129,7 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
 - **盲区**：读白名单与断网的进程内钩子靠防篡改三条守着（`stdlib` 收窄版），C 层 / ctypes（导入不拦）绕得过、Windows 只有这一层且未验证；取消只在两次运行之间生效；输入的 sha256 只在第一次 `check` 算一次，之后比文件身份。
 - **会话层与接口（接线第 1 期，`engine/ai_data_prepare_session.py`、`app.py` 的 `/api/ai/data-prepare/*`；ADR 0215「接线第 1 期」一节有全文）**：
   **两个开关都要显式 true**：总开关（现读 `engine_ai_figure_edit.enabled()`，只在 `app._data_prepare_gate` 一处；#2422 合入后与 `/api/ai/data-*` 一起改成 `ai_data_gate.enabled()`）
-  与子开关 `ai.taf.data_prepare`（`prepare_enabled()`，默认关；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，
+  与子开关 `ai.data_figure.prepare`（`prepare_enabled()`，默认关；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，
   会话鉴权照常、sid 校验格式并按项目隔离（别的项目 = 404 `prepare_not_found`）。轮询只给闭集码与整数（状态、阶段、轮次、预算 `[已用, 上限]`、结果行数 / 列数），**不含文件内容、列名、路径、用户的话、模型的话、脚本输出**；
   列名与表路径只经 `roles()` / `table_path()` 给后面的接线代码。数据文件只认**发现遍历实际列出的项**（`discover.walk_files`，后缀不限：认不得的格式正是用处），凭据形状仍由 `create_candidate` 的 `ReadScope` 拒绝。
   连接只用内置循环能用的 Key / 账号登录连接，尊重「读懂数据」选的 AI（关了 / 指定了用不了 = 没有，绝不换别家；订阅 CLI 连接本期当不可用）。用户的话不进任务历史库（`user_intent` 是占位）、日志、遥测。

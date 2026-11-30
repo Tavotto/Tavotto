@@ -6,7 +6,7 @@
 和候选目录的账（输入 sha256、输出 sha256、同一输入两次字节相同），这些本来就只能在父进程里做；循环本身只是调模型与调工具。**模型写的代码**
 一行也不在本进程里执行：它只经 `trial.run_python` 在受限子进程里跑。密钥只在内存（`HttpModel` 对象与 `Redactor`），不进事件 / 状态 / 日志。
 
-**状态机**（`state`，闭集）：`running`（本轮在跑；`phase` ∈ reading / writing / running / checking）→ `ready`（有一份通过检查的整理结果，可出图 / 可采用）
+**状态机**（`state`，闭集）：`running`（本轮在跑；`phase` ∈ reading / writing / running / checking / cancelling）→ `ready`（有一份通过检查的整理结果，可出图 / 可采用）
 / `failed`（`reason` 是稳定码）/ `cancelled`；`ready` →（接着说）`running` → `ready`；`ready` →（采用）`adopted`。
 **接着说**：同一个会话 id、同一个任务。上限（轮数 / token / 墙钟 / check 次数；试跑次数、数据原文累计量、脚本输出累计量也一并带进去）按**整个任务**累计、
 不重置：第 N 轮的上限 = 总上限 − 前面各轮已用。墙钟 = 各轮实际运行时间之和（用户看结果的空闲不算）。不够再跑一轮 = `prepare_budget_exhausted`（在任何模型请求之前）。
@@ -47,8 +47,9 @@ from .agent_runner.wires import RunnerFailure
 
 LOG = logging.getLogger(__name__)
 
-#: 子开关（`ai.taf.data_prepare`，只认显式 True、默认关）：模型写的代码能不能执行必须有独立的闸，与总开关 `ai.taf.enabled` 同时开才可用
-SWITCH_KEY = "data_prepare"
+#: 子开关（`ai.data_figure.prepare`，只认显式 True、默认关）：模型写的代码能不能执行必须有独立的闸，与数据出图总开关同时开才可用
+#: （与在途 #2422 把总开关挪进去的 `ai.data_figure` 同一个命名空间）
+SWITCH_SECTION, SWITCH_KEY = "data_figure", "prepare"
 
 STATE_RUNNING = "running"
 STATE_READY = "ready"
@@ -58,7 +59,8 @@ STATE_ADOPTED = "adopted"
 STATES = (STATE_RUNNING, STATE_READY, STATE_FAILED, STATE_CANCELLED, STATE_ADOPTED)
 _TERMINAL = (STATE_FAILED, STATE_CANCELLED, STATE_ADOPTED)
 
-#: `phase` 的闭集（按工具名归类；不带任何内容）
+#: `phase` 的闭集（按工具名归类；不带任何内容）。另有一个值 `cancelling`：用户已请求取消、本轮还没停下（循环在两次模型请求之间停，试跑在两次运行之间停，
+#: 一次运行最长跑到它自己的超时，见 `cancel()`）——轮询据此不再显示成「正在跑」
 PHASE_OF = {
     "list_dir": "reading",
     "read_file": "reading",
@@ -124,9 +126,9 @@ class SessionError(Exception):
 
 # --------------------------------------------------------------------------- 开关与连接
 def prepare_enabled() -> bool:
-    """子开关：只认显式的 `True`，默认关（与 `ai_figure_edit.enabled()` 同一口径，读 `ai.taf.data_prepare`）。"""
-    taf = config.ai_settings().get("taf")
-    return isinstance(taf, dict) and taf.get(SWITCH_KEY) is True
+    """子开关：只认显式的 `True`，默认关（与 `ai_figure_edit.enabled()` 同一口径，读 `ai.data_figure.prepare`）。"""
+    section = config.ai_settings().get(SWITCH_SECTION)
+    return isinstance(section, dict) and section.get(SWITCH_KEY) is True
 
 
 def resolve_connection(*, refresh: bool) -> dict | None:
@@ -624,7 +626,7 @@ class PrepareSessions:
             "sid": job.sid,
             "state": job.state,
             "round": job.round,
-            "phase": job.phase if running else None,
+            "phase": ("cancelling" if job.cancel_requested else job.phase) if running else None,
             "reason": job.reason,
             "last_round": dict(job.last_round) if job.last_round else None,
             "has_result": job.cand is not None,

@@ -57,9 +57,10 @@ def api(tmp_path, monkeypatch):
         taf = {}
         if state["taf"]:
             taf["enabled"] = True
+        out = {"taf": taf} if taf else {}
         if state["prepare"]:
-            taf["data_prepare"] = True
-        return {"taf": taf} if taf else {}
+            out["data_figure"] = {"prepare": True}
+        return out
 
     monkeypatch.setattr(config, "ai_settings", settings)
     monkeypatch.setattr(ps, "make_model", lambda: (_ for _ in ()).throw(AssertionError("no model")))

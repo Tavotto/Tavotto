@@ -25,7 +25,7 @@ Codex / Claude 配置；提示词、图中文字、列名等隐私内容；Tavot
 推论：**TAF 不执行模型写的代码去「试一试」**。路径 B 里 Agent 改的是用户自己的脚本，提交后由刷新触发的渲染与
 今天完全一样（用户发起的 AI 改写 → 刷新），没有新增执行；数据出图 v1 的脚本由 Tavotto 模板生成（ADR 0138 §四）。
 
-**唯一的例外（ADR 0215，`ai.taf.enabled` 与 `ai.taf.data_prepare` 都显式打开才可达，默认关）**：数据出图的**准备脚本**由模型写、由 Tavotto 试跑——
+**唯一的例外（ADR 0215，`ai.taf.enabled` 与 `ai.data_figure.prepare` 都显式打开才可达，默认关）**：数据出图的**准备脚本**由模型写、由 Tavotto 试跑——
 不经 safe worker，而是 `fixtools.trial.run_python` 的受限子进程（候选 / 试跑目录、写入绊线、禁起进程、读白名单、断网、有就套 `sandbox-exec` / `bwrap`）。
 这不是沙盒：C 层 / `ctypes` 绕得过，Windows 只有进程内那一层且未验证（0215「已知盲区」）。画图脚本仍出自模板。
 

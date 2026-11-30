@@ -75,7 +75,7 @@ def _isolated(tmp_path, monkeypatch):
     monkeypatch.setitem(dp._PROBE_CACHE, sys.executable, NOTE)
     monkeypatch.setattr(ai_history, "DB_PATH", tmp_path / "hist.sqlite3")
     monkeypatch.setattr(
-        config, "ai_settings", lambda: {"taf": {"enabled": True, "data_prepare": True}}
+        config, "ai_settings", lambda: {"taf": {"enabled": True}, "data_figure": {"prepare": True}}
     )
 
     def no_real_model(*_a, **_k):
@@ -217,6 +217,7 @@ def test_cancel_between_the_two_runs_of_a_check_stops_the_check(root, monkeypatc
         state["status"].append(out.status)
         if state["n"] == 1:  # check 的第一遍刚跑完（试跑中途）
             ps.SESSIONS.cancel(next(iter(ps.SESSIONS._by_id)), SCOPE)
+            state["phase_after_cancel"] = pub(next(iter(ps.SESSIONS._by_id.values())))["phase"]
         return out
 
     monkeypatch.setattr(dp, "run_trial", run_then_cancel)
@@ -224,6 +225,7 @@ def test_cancel_between_the_two_runs_of_a_check_stops_the_check(root, monkeypatc
     job = start(root, Counting(finish_turns()))
     assert pub(job)["state"] == "cancelled"
     assert state["status"] == ["ok", "cancelled"], "取消之后第二遍没有真的起子进程"
+    assert state["phase_after_cancel"] == "cancelling"
     assert not list(dp.PREPARE_DIR.iterdir()) and tree(root) == before
 
 
@@ -577,13 +579,18 @@ def test_the_real_python_and_model_seams_fail_with_stable_codes(root, monkeypatc
 
 # --------------------------------------------------------------------------- 开关 / 连接
 def test_the_sub_switch_and_the_master_switch_must_both_be_on(root, monkeypatch):
-    for cfg in ({"taf": {"enabled": True}}, {"taf": {"enabled": True, "data_prepare": "true"}}):
+    for cfg in (
+        {"taf": {"enabled": True}},
+        {"taf": {"enabled": True}, "data_figure": {"prepare": "true"}},
+        {"taf": {"enabled": True, "prepare": True}},
+        {"taf": {"enabled": True}, "data_figure": {"prepare": 1}},
+    ):
         monkeypatch.setattr(config, "ai_settings", lambda cfg=cfg: cfg)
         with pytest.raises(ps.SessionError) as e:
             start(root, Counting(finish_turns()))
         assert e.value.code == "prepare_disabled" and e.value.status == 404
     monkeypatch.setattr(
-        config, "ai_settings", lambda: {"taf": {"enabled": True, "data_prepare": True}}
+        config, "ai_settings", lambda: {"taf": {"enabled": True}, "data_figure": {"prepare": True}}
     )
     assert start(root, Counting(finish_turns())).state == "ready"
 
@@ -768,9 +775,14 @@ def test_cancelling_a_gated_session_from_another_thread_ends_it_cancelled(root):
     job = start(root, gate, background=True)
     assert gate.entered.wait(30)
     assert ps.SESSIONS.cancel(job.sid, SCOPE)["state"] == "running"
+    p = pub(job)
+    assert p["state"] == "running" and p["phase"] == "cancelling", (
+        "已请求取消、还没停下：不再显示成在跑"
+    )
     gate.release.set()
     job.thread.join(60)
     assert pub(job)["state"] == "cancelled" and not list(dp.PREPARE_DIR.iterdir())
+    assert pub(job)["phase"] is None
 
 
 # --------------------------------------------------------------------------- 弃用 / 过期 / 采用的边界
