@@ -1071,7 +1071,7 @@
     "tickDirection": "Tick direction is {{got}}; the profile requires {{want}}",
     "tickLabelCount": "{{axis}} has {{count}} tick labels; the profile suggests keeping it under {{max}}",
     "unappliedOverride": "{{count}} figure edits on this one haven’t been applied to the render, so the output won’t match the canvas.",
-    "errorbarColorMismatch": "These error bars are {{errorbar}}, the color of another series, while their own data is {{series}}: readers may assign the error to that series",
+    "errorbarColorMismatch": "These error bars are {{errorbar}}, the same as another series, while their own data is {{series}}; readers may attribute them to the other series.",
     "conditionStyleMismatchColor": "The same condition is {{here}} here but {{there}} in another panel: readers have to re-match it in every panel",
     "conditionStyleMismatchMarker": "The same condition uses marker {{here}} here but {{there}} in another panel: readers have to re-match it in every panel"
   },
@@ -1186,7 +1186,7 @@
       "condition-style-mismatch": "Same condition drawn differently across panels",
       "discouraged-colormap": "Discouraged colormap",
       "element-outside-figure": "Element outside the figure",
-      "errorbar-color-mismatch": "Error bars in another series' color",
+      "errorbar-color-mismatch": "Error bar color doesn't match its data",
       "fit-without-ci": "Fit without a CI band",
       "font-below-absolute-floor": "Font below hard floor",
       "font-family-substituted": "Font substituted",
