@@ -337,6 +337,19 @@ def test_bad_crc_and_broken_zip_leave_the_project_unchanged(tmp_path, monkeypatc
     assert list(tmp_path.iterdir()) == [marker] and marker.read_bytes() == b"old document"
 
 
+def test_corrupt_deflate_stream_is_a_package_error_not_a_bare_zlib_error(budget):
+    """截断 / 损坏的压缩流（下载中断、网盘损坏）要落到 invalid_member，不能以裸 zlib.error 冒成 500。"""
+    payload = bytes(range(256)) * 64
+    raw = bytearray(_zip(extra=[("assets/a", payload)]))
+    info = zipfile.ZipFile(io.BytesIO(bytes(raw))).getinfo("assets/a")
+    start = info.header_offset + 30 + len(info.filename.encode()) + len(info.extra)
+    raw[start : start + 4] = b"\xff\xff\xff\xff"  # 0b11 块类型是 deflate 的保留值 → zlib.error
+    with packages.open_package(bytes(raw), budget=budget) as package:
+        with pytest.raises(packages.PackageError) as caught:
+            list(package.read_required({"assets/a": len(payload)}))
+    assert caught.value.reason == "invalid_member"
+
+
 def test_writer_preserves_legacy_metadata_bytes_and_regular_source_contents(tmp_path, budget):
     members = _members()
     members["layout.json"] = b'{"schema":2,"objects":[]}\r\n'

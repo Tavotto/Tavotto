@@ -13,6 +13,7 @@ import os
 import stat
 import tempfile
 import zipfile
+import zlib
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, fields
@@ -193,7 +194,7 @@ class _Archive:
                             "expanded_budget", "Actual ZIP expansion exceeds its budget"
                         )
                     yield data
-        except (OSError, RuntimeError, ValueError, EOFError, zipfile.BadZipFile) as exc:
+        except (OSError, RuntimeError, ValueError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
             if isinstance(exc, PackageError):
                 raise
             raise PackageError("invalid_member", f"Invalid package member: {name}") from exc
@@ -352,7 +353,7 @@ def open_package(source: BinaryIO | bytes, *, budget: PackageBudget) -> Iterator
         try:
             archive = _Archive(owned if owned is not None else source, budget)
             package = DocumentPackage(archive)
-        except (OSError, RuntimeError, ValueError, EOFError, zipfile.BadZipFile) as exc:
+        except (OSError, RuntimeError, ValueError, EOFError, zipfile.BadZipFile, zlib.error) as exc:
             if isinstance(exc, PackageError):
                 raise
             raise PackageError("invalid_archive", "Invalid project package ZIP") from exc
