@@ -201,6 +201,7 @@ from .engine import (
     specfix as engine_specfix,
     startupphase as engine_startupphase,
     submissioncheck as engine_submissioncheck,
+    submissionreport as engine_submissionreport,
     svgexecution as engine_svgexecution,
     taskdiag as engine_taskdiag,
     telemetry as engine_telemetry,
@@ -5685,15 +5686,17 @@ def _export_commit_guard(root, artifact_sources=None):
     return guard if root or sources else None
 
 
-def _prepare_export_job(spec: dict):
-    """请求 → 作业。请求不合法时回 (None, 响应)。
+def _prepare_export_job(spec: dict, out_dir: Path | None = None):
+    """请求 → 作业。请求不合法时回 (None, 响应)。`out_dir` 缺省 = 项目的导出目录；投稿核对（ADR 0216 §八.5）
+    传用户选的投稿文件夹——同一个服务、同一套落盘纪律，只是目标目录不同。
 
     后端选择在**进作业之前**问：退役 / 写错的 `TAVOTTO_RENDER_BACKEND` 当场抛 `BackendSelectionError`，由
     Flask 的漏斗回 500 + `backend_retired` / `backend_unknown`——放进作业里的话会被作业的兜底收成
     `export_failed`，用户只看到「导出失败」（Codex #539）。
     """
     pdfbackend.selected()
-    out_dir = project_export_dir()
+    if out_dir is None:
+        out_dir = project_export_dir()
     try:
         job = engine_exportjob.prepare(
             spec, out_dir, project_id=getattr(_request_ctx(), "id", None)
@@ -5760,8 +5763,12 @@ def api_export_start():
     进度经 SSE `export.progress` 推送；断线之后用 `/api/export/state` 补拉。
     **关掉导出对话框不取消它**——用户要取消得点「取消」（§九）。
     """
-    spec = request.get_json(force=True)
-    job, err = _prepare_export_job(spec)
+    return _start_export_job(request.get_json(force=True))
+
+
+def _start_export_job(spec: dict, out_dir: Path | None = None):
+    """`/api/export/start` 的本体：开后台作业、回 `job_id`。投稿核对的导出（`out_dir` = 投稿文件夹）也走这里。"""
+    job, err = _prepare_export_job(spec, out_dir)
     if job is None:
         return err
     artifact_sources = _export_artifact_sources(job.request)
@@ -12144,6 +12151,95 @@ def api_pro_quick_layout_plan():
             retired = _retire_hot_worker(st["worker"]) or retired
     out["replay_required"] = retired
     return jsonify(out)
+
+
+@app.post("/api/pro/submission-check/export/start")
+def api_pro_submission_check_export_start():
+    """投稿核对的「保存到文件夹」（ADR 0216 §八.5，高级功能 `submission-pack`）：一块画布 = 一张 Figure。
+
+    请求：`{folder, request}`。`request` 是一份普通的 `ExportRequest`（`scope=canvas`），由**同一个导出服务**
+    （`_start_export_job`）出图、核验、原子落盘，只是目标目录换成用户选的投稿文件夹；进度照旧经
+    `/api/export/state` / SSE 拿。回执与 `/api/export/start` 同形，另带 `folder`（实际写进的绝对路径）。
+    没授权回 `{ok: false, code: "not_licensed"}`，什么都不写。
+    """
+    body = request.get_json(force=True) or {}
+    spec = body.get("request")
+    if not isinstance(spec, dict) or spec.get("scope") != "canvas":
+        return jsonify(
+            {"error": "request 必须是 scope=canvas 的导出请求", "code": "invalid_request"}
+        ), 400
+    if not engine_submissioncheck.licensed():
+        return jsonify({"ok": False, "code": "not_licensed"})
+    try:
+        folder = engine_submissionreport.target_folder(body.get("folder"))
+    except engine_submissionreport.ReportError as exc:
+        return jsonify({"ok": False, "code": exc.code, "error": str(exc)})
+    resp = _start_export_job(spec, folder)
+    if isinstance(resp, tuple):
+        return resp
+    payload = resp.get_json()
+    payload["folder"] = str(folder)
+    return jsonify(payload)
+
+
+@app.post("/api/pro/submission-check/folder")
+def api_pro_submission_check_folder():
+    """保存前先问一次投稿文件夹（ADR 0216 §八.5）：`{folder, names: [文件名…]}` → 这几个名字里哪些已经在文件夹里了。
+
+    前端据此**在写第一个文件之前**把撞名的全部列出来问「替换 / 换个文件夹」，而不是写到一半才停。
+    名字照导出的文件名规则校验（不许带路径）；不存在的文件夹照选的建好。回 `{ok: true, folder, existing}`。
+    """
+    body = request.get_json(force=True) or {}
+    if not engine_submissioncheck.licensed():
+        return jsonify({"ok": False, "code": "not_licensed"})
+    names = body.get("names")
+    if (
+        not isinstance(names, list)
+        or len(names) > 500
+        or not all(isinstance(n, str) and engine_exportreq.check_filename(n) is None for n in names)
+    ):
+        return jsonify({"ok": False, "code": "bad_filename", "error": "文件名不合规"}), 400
+    try:
+        folder = engine_submissionreport.target_folder(body.get("folder"))
+    except engine_submissionreport.ReportError as exc:
+        return jsonify({"ok": False, "code": exc.code, "error": str(exc)})
+    existing = [n for n in names if (folder / n).exists()]
+    return jsonify({"ok": True, "folder": str(folder), "existing": existing})
+
+
+@app.post("/api/pro/submission-check/report")
+def api_pro_submission_check_report():
+    """把投稿核对报告写成 PDF 放进投稿文件夹（ADR 0216 §二.4 / §八.5）。
+
+    请求：`{folder, filename, overwrite: "ask"|"replace", report}`。`report` 的每一格文字由前端按界面语言写好
+    （`engine/submissionreport.normalize` 的形状），这里只排版、不判断。`filename` 是不带扩展名的基名，
+    与导出同一份文件名规则（`exportreq.check_filename`）。
+    回 `{ok: true, name, folder, pages}`；`{ok: false, code}`：`not_licensed` / `conflict`（`ask` 且已有同名）/
+    `folder_unwritable` / `invalid_report` / `invalid_snapshot` / `report_failed`。
+    """
+    body = request.get_json(force=True) or {}
+    if not engine_submissioncheck.licensed():
+        return jsonify({"ok": False, "code": "not_licensed"})
+    overwrite = body.get("overwrite", "ask")
+    if overwrite not in ("ask", "replace"):
+        return jsonify(
+            {"ok": False, "code": "invalid_request", "error": "overwrite 只能是 ask / replace"}
+        ), 400
+    base = body.get("filename")
+    if not isinstance(base, str) or engine_exportreq.check_filename(base) is not None:
+        return jsonify({"ok": False, "code": "bad_filename", "error": "报告文件名不合规"}), 400
+    try:
+        report = engine_submissionreport.normalize(body.get("report"))
+        folder = engine_submissionreport.target_folder(body.get("folder"))
+        dest, pages = engine_submissionreport.write(
+            report, folder, base, replace=overwrite == "replace"
+        )
+    except engine_submissionreport.ReportError as exc:
+        return jsonify({"ok": False, "code": exc.code, "error": str(exc)})
+    except Exception:  # noqa: BLE001 —— 排版 / 写盘失败：一句话回前端，细节进日志
+        LOG.exception("投稿核对报告写不出来")
+        return jsonify({"ok": False, "code": "report_failed", "error": "报告写不出来"})
+    return jsonify({"ok": True, "name": dest.name, "folder": str(folder), "pages": pages})
 
 
 @app.post("/api/pro/submission-check/plan")
