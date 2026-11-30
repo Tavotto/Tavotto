@@ -71,6 +71,7 @@ from . import (
     taskdiag,
     userenvs,
     workdir,
+    writetripwire,
 )
 
 LOG = logging.getLogger("tavotto.deprepair")
@@ -2869,20 +2870,32 @@ class _WorkerExchange:
 
 
 def _worker_exchange(
-    python: str, argv: list, build_obj: dict, *, timeout: float, run_env: dict | None = None
+    python: str,
+    argv: list,
+    build_obj: dict,
+    *,
+    timeout: float,
+    run_env: dict | None = None,
+    sandbox_prefix: tuple[str, ...] = (),
+    env_extra: dict | None = None,
 ) -> _WorkerExchange:
     """起一次 safe worker、发一条 build 与一条 shutdown、读到 EOF——自检与「候选环境用用户脚本验证」共用的唯一出处。
 
     信封走 `pool.build_envelope`（调用侧唯一出处；`build_obj` 里可带 `pool._run_payload` 的运行参数载荷）。Conda 激活取环境
     与 worker 同一个启动决策，激活与运行共用一个预算；`run_env`（项目的运行环境变量）最后叠，与 `pool.launch_env` 同一个函数
-    `runenv.apply`。`launcher.LauncherUnavailable` / `OSError` 原样抛给调用方各自归类。"""
+    `runenv.apply`。`launcher.LauncherUnavailable` / `OSError` 原样抛给调用方各自归类。
+
+    `sandbox_prefix`（默认空 = 与以前逐字节相同）：操作系统沙盒的命令前缀（macOS sandbox-exec / Linux bwrap），由调用方按
+    `fixtools.trial._os_sandbox_prefix` 算好——本层不 import fixtools。`env_extra`：最后叠的环境（试跑目录里的 TMPDIR / mpl 等）。"""
     env_build = pool.build_envelope(build_obj)
     env_stop = pool.build_envelope({"cmd": "shutdown"})
     child_env, remaining = launcher.activate_within(python, runtime.owned_env(python), timeout)
     if run_env and not runenv.is_empty(run_env):
         child_env = runenv.apply(child_env, run_env)
+    if env_extra:
+        child_env = {**(child_env if child_env is not None else os.environ), **env_extra}
     proc = subprocess.Popen(
-        argv,
+        [*sandbox_prefix, *argv],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -2928,6 +2941,9 @@ def worker_build_script(
     input_remap=(),
     cwd_mode: str = execspec.CWD_SANDBOX,
     run_env: dict | None = None,
+    trial_guard: bool = False,
+    sandbox_prefix: tuple[str, ...] = (),
+    env_extra: dict | None = None,
 ) -> dict:
     """用产品自己的 safe worker 对一份**副本**里的用户脚本做一次 build：回「脚本是否真的产出了被捕获且渲染成功的图」。
 
@@ -2935,6 +2951,10 @@ def worker_build_script(
     不是脚本退出时还开着几张图（保存后 `plt.close()` 的图会丢，开着但延迟渲染才报错的图又会混过去）。
     `project_dir` 必须是一次性副本；`trial_dir` 是它的试跑目录（输出目录与沙盒都落在里面，随它清理），用户项目一字节不碰。
     `argv`（非空）经 `RunSelection` + `pool._run_payload` 走私有请求管道，与真实运行同一构造。
+    `trial_guard=True`（候选环境验证的捕获遍）：这是在用户的**不受信脚本**上跑的，隔离不得弱于守卫那一遍——worker 装写入根绊线
+    （`write_roots = (trial_dir,)`：写只许落在这份一次性副本及其专用目录）、收窄基础设施白名单并装「不许起进程」钩子
+    （环境变量 `writetripwire.TRIAL_GUARD_ENV`），`sandbox_prefix` / `env_extra` 由调用方按试跑同一份沙盒与专用 TMPDIR 给。
+    默认 False = 与以前逐字节相同。
     回 `{"status": ok|timeout|env_unavailable|spawn_failed, "ok": bool, "figures": int|None, "failed_figures": int,
     "worker_code": str|None, "stderr": 尾部}`；不抛。"""
     trial = Path(trial_dir)
@@ -2963,6 +2983,7 @@ def worker_build_script(
             input_remap=input_remap,
             argv=run.argv if run else (),
             run_config=run.config_id if run else "",
+            write_roots=(str(trial),) if trial_guard else None,
         )
         cmd = execspec.worker_argv(
             spec,
@@ -2978,6 +2999,11 @@ def worker_build_script(
             {"cmd": "build", **pool._run_payload(run)},
             timeout=timeout,
             run_env=run_env,
+            sandbox_prefix=tuple(sandbox_prefix),
+            env_extra={
+                **(env_extra or {}),
+                **({writetripwire.TRIAL_GUARD_ENV: "1"} if trial_guard else {}),
+            },
         )
     except launcher.LauncherUnavailable:
         return {"status": "env_unavailable", **shape}

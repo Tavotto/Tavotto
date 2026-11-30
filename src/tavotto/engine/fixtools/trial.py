@@ -144,32 +144,7 @@ try:
     wt.arm(True)
     # 写入绊线只管本解释器；子进程不在它的视野里（writetripwire 头注的盲区）。试跑不许再起进程——
     # subprocess / os.system / exec* / spawn* / posix_spawn / fork 一律拦，记进 blocked_spawns
-    _spawns = []
-    _SPAWN_EVENTS = ("subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "os.forkpty", "pty.spawn", "os.startfile")
-    def _font_probe(event, args, _getframe=sys._getframe, _basename=os.path.basename):
-        # matplotlib 在**空的字体缓存**（每次试跑的 MPLCONFIGDIR 都是新的）上建字体表时会起 `fc-list` / `system_profiler`
-        # 探系统字体；起不来它自己处理（回退内置字体）。这类调用照样被拦，只是不记进 blocked_spawns——否则在 macOS / Linux 上
-        # 每次试跑都会因为「起了别的进程」被判守卫拦截。判据：命令名是这两个之一，且调用栈里有 matplotlib 的 font_manager
-        try:
-            argv = args[1] if event == "subprocess.Popen" and len(args) > 1 else None
-            first = argv[0] if isinstance(argv, (list, tuple)) and argv else argv
-            if _basename(os.fsdecode(first)) not in ("fc-list", "system_profiler"):
-                return False
-            frame = _getframe(2)
-            while frame is not None:
-                name = frame.f_code.co_filename.replace("\\", "/")
-                if name.endswith("/matplotlib/font_manager.py"):
-                    return True
-                frame = frame.f_back
-        except Exception:
-            pass
-        return False
-    def _no_spawn(event, args):
-        if event in _SPAWN_EVENTS:
-            if not _font_probe(event, args):
-                _spawns.append(event)
-            raise PermissionError("Tavotto trial: starting other processes is not allowed")
-    sys.addaudithook(_no_spawn)
+    _spawns = wt.install_spawn_block()  # 钩子与字体探测豁免的唯一出处在 writetripwire（试跑里的 worker 共用）
     # 实验（run_snippet，ADR 0197）多两道：不许联网、不许读凭据位置（与 AI 读取范围的硬拦表同一份清单，父进程给出）。
     # 有操作系统沙盒时它在外层同样拦；没有（Windows）时只有这一层，C 扩展可绕过——如实写在 ADR 里
     _blocked_net, _blocked_reads = [], []
@@ -1242,8 +1217,52 @@ class DiagnosticTrial:
     scratch_failed: bool = False
     link_skipped: dict = field(default_factory=dict)
     src_dir: Path | None = None
-    #: `after` 钩子的返回（跑完守卫那一遍、清理副本之前，对同一份副本再做的事）；没给钩子 / 守卫那一遍没跑完 = None
+    #: `after` 钩子的返回（守卫那一遍**干净通过**之后，在**另一份全新副本**上再做的事）；没给钩子 / 守卫那一遍没过 = None
     after: dict | None = None
+
+
+def guard_pass_clean(res: dict) -> bool:
+    """守卫那一遍是否「脚本真跑完、退出码 0、输出没截断、守卫没拦任何写 / 起进程」——候选环境验证的第一道判据，也是
+    「要不要再对用户的脚本做第二遍」的闸门（`diagnostic_trial` 与 `candidate.judge` 共用这一个谓词）。"""
+    return (
+        isinstance(res, dict)
+        and res.get("status") == "ok"
+        and res.get("returncode") == 0
+        and not res.get("output_truncated")
+        and not res.get("blocked_writes")
+        and not res.get("blocked_spawns")
+        and "safe_file_operation_blocked" not in str(res.get("stderr") or "")
+    )
+
+
+def _after_on_fresh_copy(
+    ctx: FixContext, src_dir: Path, script: Path, after, out: DiagnosticTrial
+) -> dict:
+    """对**全新**的一份副本（另一个试跑目录、同一复制逻辑与同一改指规则，初始文件状态与守卫那一遍一致）调 `after`；
+    副本随后清理（清不掉记进 `out.pending`）。副本做不出来 / 复制失败如实回 `{"error": ...}`，不抛、不回落到第一遍的副本。"""
+    try:
+        trial_dir = _make_trial_dir(ctx.session_id)
+    except OSError:
+        return {"error": "scratch_failed"}
+    try:
+        try:
+            name, _whole = _copy_project(src_dir, script, trial_dir / "work", ctx.scope, {}, [])
+        except OSError:
+            return {"error": "copy_failed"}
+        from .. import inputremap
+
+        rules = inputremap.rules_for(ctx.project_root)
+        if rules:
+            rules = trial_remap_rules(
+                rules, [src_dir, Path(ctx.script_path).parent], trial_dir / "work"
+            )
+        try:
+            return after(trial_dir, trial_dir / "work", name, rules)
+        except Exception as exc:  # noqa: BLE001 - 钩子的失败是判据的一部分，不是副本清理的借口
+            return {"error": type(exc).__name__}
+    finally:
+        if not _remove_tree(trial_dir):
+            out.pending = True
 
 
 def diagnostic_trial(
@@ -1259,8 +1278,9 @@ def diagnostic_trial(
     `ctx.script_path` 已由调用方核过存在。不抛（复制失败 / 清不掉都记在返回里）。
 
     `argv`：脚本的命令行参数（空 = 不带；给了才传给执行器，注入的旧五参执行器照旧收得到）。
-    `after(trial_dir, work, script_name, rules) -> dict`：守卫那一遍之后、副本清理之前对**同一份副本**再做一件事（候选环境验证用它
-    在副本上起产品的 worker 判「出了图」）；它的异常不外抛，记成 `{"error": 类型名}`。"""
+    `after(trial_dir, work, script_name, rules) -> dict`：**只有守卫那一遍 `guard_pass_clean` 才调用**（没过 = 绝不再跑用户代码），
+    且对一份**全新的副本**（另一个试跑目录，与第一遍相同的初始文件状态；第一遍留下的文件、对副本的改动都不带过去）做一件事
+    （候选环境验证用它在副本上起产品的 worker 判「出了图」）；那份副本也随后清理。它的异常不外抛，记成 `{"error": 类型名}`。"""
     script = Path(ctx.script_path).resolve()
     src_dir = script.parent
     try:
@@ -1291,16 +1311,13 @@ def diagnostic_trial(
             if argv:
                 extra["argv"] = tuple(argv)
             out.res = runner(python, str(trial_dir / "work"), name, mode, timeout, **extra)
-            if after is not None:
-                try:
-                    out.after = after(trial_dir, trial_dir / "work", name, rules)
-                except Exception as exc:  # noqa: BLE001 - 钩子的失败是判据的一部分，不是副本清理的借口
-                    out.after = {"error": type(exc).__name__}
+            if after is not None and guard_pass_clean(out.res):
+                out.after = _after_on_fresh_copy(ctx, src_dir, script, after, out)
     finally:
         for target in link_reads:  # 副本跟随链接读了的项目外文件：记进读取清单（#1361）
             ctx.note_read(target, "try_run")
         # 副本里的一切（含脚本写出的文件）随它去；用户目录从未被写。删不掉（Windows 文件占用）就如实报 cleanup_pending
-        out.pending = not _remove_tree(trial_dir)
+        out.pending = (not _remove_tree(trial_dir)) or out.pending
     return out
 
 

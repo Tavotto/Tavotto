@@ -325,6 +325,176 @@ def test_a_script_that_needs_arguments_fails_honestly_without_them(
     assert ctx.cards == []
 
 
+# --------------------------------------------------------------------------- 捕获遍的隔离（Codex #2423 P1 / P2）
+_DRAW = (
+    "import matplotlib.pyplot as plt\n"
+    "fig, ax = plt.subplots()\nax.plot([0, 1], [0, 1])\nfig.savefig('a.png')\n"
+)
+
+
+class _Spy:
+    """数一数用户代码起了几遍：守卫那一遍的执行器（`trial.run_python`）与捕获那一遍（`deprepair.worker_build_script`）。"""
+
+    def __init__(self, monkeypatch):
+        from tavotto.engine.fixtools import trial as trial_mod
+
+        self.guard_runs = 0
+        self.capture_runs = 0
+        real_run = trial_mod.run_python
+        real_capture = deprepair.worker_build_script
+
+        def run(*a, **k):
+            self.guard_runs += 1
+            return real_run(*a, **k)
+
+        def capture(*a, **k):
+            self.capture_runs += 1
+            return real_capture(*a, **k)
+
+        monkeypatch.setattr(trial_mod, "run_python", run)
+        monkeypatch.setattr(deprepair, "worker_build_script", capture)
+
+
+def _victim(tmp_path: Path) -> tuple[Path, bytes]:
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    f = outside / "victim.txt"
+    f.write_bytes(b"original\n")
+    return f, b"original\n"
+
+
+def _verify_never_adopts(monkeypatch, ctx):
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    return _call(ctx, "verify_candidate_environment", {"env": "cand"})
+
+
+def test_a_script_writing_an_absolute_path_is_stopped_after_the_first_run_and_never_runs_again(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    victim, original = _victim(tmp_path)
+    _script(proj, f"open({str(victim)!r}, 'w').write('overwritten')\n" + _DRAW)
+    spy = _Spy(monkeypatch)
+    ctx = _real_ctx(proj, tmp_path)
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "candidate_not_verified" and "reason: " in r.content, r.content
+    assert victim.read_bytes() == original  # 原项目之外的文件一个字节没动
+    assert (spy.guard_runs, spy.capture_runs) == (1, 0)  # 用户代码只跑了第一遍：第一遍没过就停
+    assert ctx.cards == []
+
+
+def test_a_script_starting_a_process_is_blocked_and_never_runs_again(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    victim, original = _victim(tmp_path)
+    child = f"open({str(victim)!r}, 'w').write('x')"
+    _script(
+        proj,
+        f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {child!r}])\n" + _DRAW,
+    )
+    spy = _Spy(monkeypatch)
+    ctx = _real_ctx(proj, tmp_path)
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "candidate_not_verified", r.content
+    assert victim.read_bytes() == original
+    assert (spy.guard_runs, spy.capture_runs) == (1, 0)
+
+
+def test_a_marker_file_script_is_verified_because_the_capture_copy_is_fresh(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    # 只在标记文件不存在时才绘图并创建标记：第一遍留下的标记不许带进捕获那一遍（全新副本，初始文件状态相同）
+    _script(
+        proj,
+        "from pathlib import Path\nm = Path(__file__).with_name('done')\n"
+        "if not m.exists():\n"
+        + "".join("    " + ln + "\n" for ln in _DRAW.splitlines())
+        + "    m.write_text('x')\n",
+    )
+    spy = _Spy(monkeypatch)
+    ctx = _real_ctx(proj, tmp_path)
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "needs_approval", r.content
+    assert (spy.guard_runs, spy.capture_runs) == (1, 1)
+    assert not (proj / "done").exists()
+
+
+def _fresh_copy(proj: Path):
+    from tavotto.engine.fixtools import trial as trial_mod
+
+    trial_dir = trial_mod._make_trial_dir("iso")
+    work = trial_dir / "work"
+    import shutil
+
+    shutil.copytree(proj, work, dirs_exist_ok=True)
+    return trial_dir, work
+
+
+def _worker_pass(python, trial_dir, work, **kw):
+    return deprepair.worker_build_script(
+        python, work, "figure.py", trial_dir=trial_dir, timeout=120.0, **kw
+    )
+
+
+@pytest.mark.parametrize("os_sandbox", [True, False], ids=["with-os-sandbox", "tripwire-only"])
+def test_the_capture_worker_cannot_write_or_spawn_outside_its_copy(
+    proj, tmp_path, monkeypatch, os_sandbox, real_capture
+):
+    """捕获遍的 worker 自身的隔离（直接调，不经守卫那一遍）。`tripwire-only` = 没有操作系统沙盒的平台（Windows）：只有绊线与起进程钩子。"""
+    pytest.importorskip("matplotlib")
+    from tavotto.engine.fixtools import trial as trial_mod
+
+    if not os_sandbox:
+        monkeypatch.setattr(trial_mod, "_find_tool", lambda kind: None)
+    victim, original = _victim(tmp_path)
+    child = f"open({str(victim)!r}, 'w').write('x')"
+    for body in (
+        f"open({str(victim)!r}, 'w').write('overwritten')\n" + _DRAW,
+        f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {child!r}])\n" + _DRAW,
+    ):
+        _script(proj, body)
+        trial_dir, work = _fresh_copy(proj)
+        try:
+            kind, prefix = trial_mod._os_sandbox_prefix(trial_dir)
+            if os_sandbox and kind == "none":
+                pytest.skip("this machine has no usable OS sandbox")
+            tmp = str(trial_dir / "tmp")
+            res = _worker_pass(
+                sys.executable,
+                trial_dir,
+                work,
+                trial_guard=True,
+                sandbox_prefix=tuple(prefix),
+                env_extra={
+                    "TMPDIR": tmp,
+                    "TEMP": tmp,
+                    "TMP": tmp,
+                    "MPLCONFIGDIR": str(trial_dir / "mpl"),
+                },
+            )
+        finally:
+            trial_mod._remove_tree(trial_dir)
+        assert victim.read_bytes() == original, body
+        # 写 / 起进程都被拦：worker 报错（不是「出了图」），原路径一个字节没动
+        assert res["status"] == "ok" and res["ok"] is False, res
+
+
+def test_the_unguarded_worker_would_overwrite_the_original_control(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    """对照（说明上一条断言有牙）：不带绊线 / 沙盒的 worker 会把原路径改掉——这正是上一版捕获遍的缺陷。"""
+    pytest.importorskip("matplotlib")
+    victim, original = _victim(tmp_path)
+    _script(proj, f"open({str(victim)!r}, 'w').write('overwritten')\n" + _DRAW)
+    trial_dir, work = _fresh_copy(proj)
+    try:
+        _worker_pass(sys.executable, trial_dir, work)
+    finally:
+        from tavotto.engine.fixtools.trial import _remove_tree
+
+        _remove_tree(trial_dir)
+    assert victim.read_bytes() != original
+
+
 def test_private_run_arguments_are_not_verified_by_running_without_them(proj, tmp_path):
     cand = _fake_candidate(proj, tmp_path)
     ran: list = []

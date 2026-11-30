@@ -4,9 +4,10 @@
 不是「极简图能跑」。自检是它的代理；代理本身出错（#2370 的根因）时，用**更强**的判据换掉它——不放松判据。
 
 * 候选在哪留、怎么隔离、怎么清：`deprepair._keep_candidate` / `discard_candidates`（`envcandidate` 是登记簿）。
-* 验证分两步，都在同一份一次性副本上（`trial.diagnostic_trial`，`try_run` 诊断路径同一条副本 + 写入根绊线 + 操作系统沙盒）：
+* 验证分两步，**各用自己的一份一次性副本**（`trial.diagnostic_trial`，`try_run` 诊断路径同一条副本 + 写入根绊线 + 操作系统沙盒；
+  第二遍只在第一遍 `trial.guard_pass_clean` 之后才跑，副本是全新的、与第一遍初始文件状态相同；第一遍没过绝不再跑用户代码）：
   ① 守卫那一遍：脚本真跑完（退出码 0）、守卫没拦任何东西（写 / 起进程；`safe_file_operation_blocked` 字样也算）；
-  ② 捕获那一遍（`after` 钩子，`deprepair.worker_build_script`）：在副本上起**产品自己的 safe worker** 做一次 build，
+  ② 捕获那一遍（`after` 钩子，`deprepair.worker_build_script`）：在新副本上起**产品自己的 safe worker**（`trial_guard`：写入根绊线限在这份副本、同一份操作系统沙盒前缀、不许起进程）做一次 build，
   「出了图」= worker 回 ok 且 `stems` ≥ 1（savefig 拦截 / pyplot 捕获，且预览渲染成功）。**不用**诊断路径的 `figures`
   （脚本退出时还开着几张图）：保存后 `plt.close()` 的图它数不到，开着但延迟渲染才报错的图它又放过去。
   应用路径（`application_runner`）只认会话选中的环境，要先切后验，所以不用。任何一条不满足都不过。
@@ -30,7 +31,7 @@ from .change import (
     approve,
 )
 from .readscope import scrub
-from .trial import DiagnosticTrial, _tail, diagnostic_trial
+from .trial import DiagnosticTrial, _os_sandbox_prefix, _tail, diagnostic_trial
 
 VERIFY_TIMEOUT_S = 120.0
 
@@ -90,11 +91,17 @@ def judge(trial: DiagnosticTrial) -> tuple[bool, str, int | None]:
 
 
 def _capture_in_copy(python: str, ctx: FixContext, argv: tuple[str, ...]):
-    """`diagnostic_trial` 的 `after` 钩子：在同一份副本上起产品 worker 判「出了图」（`deprepair.worker_build_script`）。"""
+    """`diagnostic_trial` 的 `after` 钩子：在**全新的一份副本**上起产品 worker 判「出了图」（`deprepair.worker_build_script`）。
+
+    隔离与守卫那一遍同一套、不弱于它：worker 装写入根绊线（写只许落在这份一次性副本的试跑目录）、操作系统沙盒用 `trial` 同一份
+    前缀包住 worker 进程（`_os_sandbox_prefix`，macOS sandbox-exec / Linux bwrap；没有的平台——Windows——如实只有绊线）、
+    TMPDIR / MPLCONFIGDIR 指进试跑目录、worker 里装同一份「不许起进程」钩子（`writetripwire.install_spawn_block`）。"""
     from .. import deprepair, runenv, workdir
 
     def hook(trial_dir, work, name, rules) -> dict:
         mode = workdir.mode_for(ctx.project_root)
+        _kind, prefix = _os_sandbox_prefix(trial_dir)
+        tmp = str(trial_dir / "tmp")
         return deprepair.worker_build_script(
             python,
             work,
@@ -105,6 +112,15 @@ def _capture_in_copy(python: str, ctx: FixContext, argv: tuple[str, ...]):
             input_remap=rules,
             cwd_mode=mode,
             run_env=runenv.for_project(ctx.project_root),
+            trial_guard=True,
+            sandbox_prefix=tuple(prefix),
+            env_extra={
+                "TMPDIR": tmp,
+                "TEMP": tmp,
+                "TMP": tmp,
+                "MPLCONFIGDIR": str(trial_dir / "mpl"),
+                "MPLBACKEND": "Agg",
+            },
         )
 
     return hook
