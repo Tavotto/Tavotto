@@ -115,7 +115,8 @@ def score(corpus: dict, task: dict, items: list[dict], *, perturb: bool = True) 
     rec["audit"] = S.audit(objs, canvas["page"])
     rec["glyph_share"] = S.glyph_share(objs)  # 中性记录，不是加分项
     if perturb:
-        cat = C.catalog()
+        # 没有图元的批不去取图元清单：原生评测不依赖闭源组件（没装高级版也能跑）
+        cat = C.catalog() if any(it.get("kind") == "glyph" for it in items) else {}
         rec["perturbation"] = S.perturbation(
             items, cat, lambda it: (lambda g: (g["ok"], g.get("why", "")))(_gate(canvas, it)[0])
         )

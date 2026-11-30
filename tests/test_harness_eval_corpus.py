@@ -194,6 +194,71 @@ def test_param_equals_and_count_delta_and_stroke_min():
     assert _ev(stroke, thick)["ok"] and not _ev(stroke, START)["ok"]
 
 
+def test_style_predicates_only_exempt_their_own_items_and_fields():
+    """Codex #2427：一个 `fill_equals` / `stroke_min` 不许让所有未改动条目的所有样式字段都不比较。"""
+    A = hx_common.A
+    st = [
+        {
+            "kind": "shape",
+            "name": "mem",
+            "shape": "rect",
+            "size_mm": [60, 5],
+            "fill": "#F6D5A6",
+            "color": "#935F21",
+            "strokePt": 0.6,
+            "at": A("frm", "nw"),
+        },
+        {
+            "kind": "shape",
+            "name": "ion",
+            "shape": "ellipse",
+            "size_mm": [4, 4],
+            "fill": "#FFEBF4",
+            "color": "#94426B",
+            "strokePt": 0.95,
+            "at": A("mem", "n"),
+        },
+        {
+            "kind": "glyph",
+            "name": "g",
+            "glyph": "kinase",
+            "style": {"color": "#1B654C", "fill": "#A2C9BB", "strokePt": 0.95},
+        },
+    ]
+    fill = {"predicates": [{"t": "fill_equals", "name": "ion", "to": "#DA7452"}]}
+
+    def ev(task, fn):
+        g = copy.deepcopy(st)
+        fn(g)
+        return P.evaluate(task, st, g)
+
+    assert ev(fill, lambda g: g[1].update(fill="#DA7452"))["ok"]
+    black = ev(
+        fill, lambda g: (g[1].update(fill="#DA7452"), g[0].update(color="#000000"))
+    )  # 顺手把膜描边改黑
+    assert (
+        not black["ok"]
+        and not next(c for c in black["checks"] if c["t"] == "others_unchanged")["ok"]
+    )
+    other_field = ev(
+        fill, lambda g: g[1].update(fill="#DA7452", color="#000000")
+    )  # 授权改填充，没授权改它自己的描边色
+    assert not other_field["ok"]
+    thick = {"predicates": [{"t": "stroke_min", "min_pt": 1.5}]}
+
+    def thicken(g):
+        for it in g:
+            if it["kind"] in ("shape", "arrow"):
+                it["strokePt"] = 1.5
+            if it["kind"] == "glyph":
+                it["style"]["strokePt"] = 1.5
+
+    assert ev(thick, thicken)["ok"]
+    assert not ev(thick, lambda g: (thicken(g), g[0].update(fill="#000000")))[
+        "ok"
+    ]  # 线宽之外的样式照比
+
+
 def test_implicit_checks_catch_collateral_damage():
     spec = [{"t": "param_scaled", "name": "mem", "param": "length_mm", "factor": 0.5}]
     base = _edit(lambda g: g[0]["params"].update(length_mm=30))
@@ -556,6 +621,57 @@ needs_pro = pytest.mark.skipif(
     not Path(_PRO, "tavotto_pro").is_dir() or not os.environ.get("TAVOTTO_FONTS_DIR"),
     reason="要本地高级版源码（EVAL_PRO_SRC）与批准字体目录（TAVOTTO_FONTS_DIR）",
 )
+
+
+def test_render_draws_triangles_diamonds_and_stars_not_rectangles():
+    """Codex #2427：`triangle` 曾被画成矩形，三角受体的参考图失真，图像指标分不出三角和同外框矩形。"""
+    pytest.importorskip("matplotlib")
+    np = pytest.importorskip("numpy")
+    import hx_render
+
+    def px(shape):
+        o = {
+            "id": "s",
+            "type": "shape",
+            "shape": shape,
+            "x": 5,
+            "y": 5,
+            "w": 20,
+            "h": 20,
+            "strokePt": 0.5,
+            "color": "#000000",
+            "fill": "#FF0000",
+        }
+        a = hx_render.render_png([o], {"w": 30, "h": 30}, long_edge_px=300)
+        return a.astype(int)
+
+    def red(a, x, y):  # 画布毫米 → 像素（300 px / 30 mm = 10 px/mm）
+        r, g, b = a[int(y * 10), int(x * 10)]
+        return r > 200 and g < 80 and b < 80
+
+    rect, tri, dia, star = px("rect"), px("triangle"), px("diamond"), px("star")
+    assert red(rect, 6.5, 6.5) and not red(tri, 6.5, 6.5)  # 矩形的角被填满，三角的角是空的
+    assert red(tri, 15, 22) and red(tri, 15, 8)  # 三角底边中点与顶点附近有填充
+    assert not red(dia, 6.5, 6.5) and red(dia, 15, 15)
+    assert not red(star, 6.5, 6.5) and red(star, 15, 15)
+    assert (tri != rect).any() and (dia != tri).any() and (star != dia).any()
+    _ = np
+
+
+@needs_fonts
+def test_native_scoring_does_not_need_the_closed_source_component(monkeypatch):
+    """Codex #2427：没装本地高级版组件时，纯原生题的默认扰动也不许去导入 tavotto_pro。"""
+    pytest.importorskip("matplotlib")
+    _, S, hx_run = _numpy_mods()
+    _ = S
+
+    def boom():
+        raise SystemExit("找不到本地高级版组件")
+
+    monkeypatch.setattr(hx_common, "pro_module", boom)
+    t = next(t for t in CORPUS["tasks"] if t["id"] == "A-s01-single-receptor")
+    rec = hx_run.score(CORPUS, t, hx_run.truth_items(CORPUS, t), perturb=True)
+    assert rec["gate"]["ok"] and rec["perturbation"]["n"] > 0
 
 
 @needs_fonts

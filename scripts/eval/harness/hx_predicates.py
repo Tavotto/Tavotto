@@ -159,33 +159,41 @@ def _named(spec: dict) -> set[str]:
 
 
 _SIG_KEYS = (
-    "kind",
-    "glyph",
-    "params",
-    "shape",
-    "size_mm",
-    "at",
-    "from",
-    "to",
-    "embed",
-    "at_mm",
-    "text",
-    "head",
-)
-_STYLE_KEYS = ("fill", "color", "strokePt", "style")
+    "kind", "glyph", "params", "shape", "size_mm", "at", "from", "to", "embed", "at_mm", "text",
+    "head", "fill", "color", "strokePt", "style",
+)  # fmt: skip
+#: 谓词点名的条目：整条豁免比较（它本来就要改）。样式类谓词不在此列——它们只豁免自己授权的字段（见 `_exempt`）
+_STYLE_PREDICATES = ("fill_equals", "stroke_min")
 
 
-def _sig(it: dict, with_style: bool) -> dict:
-    keys = _SIG_KEYS + (_STYLE_KEYS if with_style else ())
-    return {k: it.get(k) for k in keys}
+def _sig(it: dict, exempt: frozenset = frozenset()) -> dict:
+    """条目的比较签名：所有字段，除去 `exempt` 里的（`style.strokePt` 表示 `style` 字典里的线宽）。"""
+    out = {k: it.get(k) for k in _SIG_KEYS if k not in exempt}
+    if "style.strokePt" in exempt:
+        st = out.get("style")
+        out["style"] = (
+            {k: v for k, v in st.items() if k != "strokePt"} if isinstance(st, dict) else {}
+        )
+    return out
+
+
+def _exempt(task: dict, it: dict) -> frozenset:
+    """只豁免题目授权的那几个条目的那几个字段：`fill_equals` → 该条目的 `fill`；`stroke_min` → 形状 / 箭头 / 图元条目的线宽。其余照比。"""
+    out: set = set()
+    for p in task["predicates"]:
+        if p["t"] == "fill_equals" and p["name"] == it.get("name"):
+            out.add("fill")
+        if p["t"] == "stroke_min" and it.get("kind") in ("shape", "arrow", "glyph"):
+            out |= {"strokePt", "style.strokePt"}
+    return frozenset(out)
 
 
 def implicit(task: dict, start: list[dict], got: list[dict]) -> list[dict]:
-    """每题隐含的三条。`touch` = 题目允许改的条目名（谓词点名的 + 题目另列的 `may_touch`）。"""
+    """每题隐含的三条。`touch` = 题目允许整条改的条目名（点名的非样式谓词 + 题目另列的 `may_touch`）；样式谓词只豁免自己授权的字段。"""
     touch = set(task.get("may_touch") or [])
     for spec in task["predicates"]:
-        touch |= _named(spec)
-    allow_style = any(p["t"] in ("stroke_min", "fill_equals") for p in task["predicates"])
+        if spec["t"] not in _STYLE_PREDICATES:
+            touch |= _named(spec)
     allow_add = {
         (p.get("glyph") or p.get("kind"))
         for p in task["predicates"]
@@ -196,7 +204,9 @@ def implicit(task: dict, start: list[dict], got: list[dict]) -> list[dict]:
     changed = [
         n
         for n, it in s.items()
-        if n not in touch and n in g and _sig(it, not allow_style) != _sig(g[n], not allow_style)
+        if n not in touch
+        and n in g
+        and _sig(it, _exempt(task, it)) != _sig(g[n], _exempt(task, it))
     ]
     extra = [
         n for n in g if n not in s and (g[n].get("glyph") or g[n].get("kind")) not in allow_add

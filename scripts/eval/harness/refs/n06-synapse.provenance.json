@@ -1,7 +1,7 @@
 {
  "id": "n06-synapse",
  "file": "n06-synapse.png",
- "sha256": "1575eadddf870e08f17b1f8b6055f7c0e29cddb131571b88db983fb721a44a99",
+ "sha256": "e9f79d67639363cd6da59c50e63e7c7b8cce669aa812ccd06c85e01b82ac9d1a",
  "style": "native",
  "source": "self-drawn",
  "author": "Tavotto 项目自绘（用内置图元组合渲染）",
