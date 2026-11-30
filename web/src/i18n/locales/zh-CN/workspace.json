@@ -1750,6 +1750,8 @@
       "confirm": "修复",
       "decline": "取消",
       "commandTitle": "允许 AI 运行这条命令？",
+      "searchTitle": "AI 可能会把报错内容发去联网搜索，要允许吗？",
+      "searchConfirm": "允许",
       "outsideTitle": "这条命令需要修改项目以外的文件",
       "confirmOutside": "允许运行",
       "commandAria": "将要运行的命令",

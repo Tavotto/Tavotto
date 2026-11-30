@@ -47,6 +47,18 @@ FIX_LIMITS = Limits(
 KEEP_SESSIONS = 8
 CARD_KINDS = ("approve", "choice", "pick", "send")
 
+#: 模型自带的服务端联网搜索（ADR 0221 §十-2）：卡片 / 审计里的工具名。查询由模型自拟，Tavotto 无法逐字把关，
+#: 所以**每会话第一次、模型能用它之前**问用户；拒绝（含超时 / 取消）= 本会话请求里不附带服务端工具
+SERVER_SEARCH_TOOL = "server_web_search"
+#: 卡片原文（界面按 `card.tool` 走 i18n，这句英文只是后端兜底）。**待维护者确认后才能定稿**
+SERVER_SEARCH_CARD = "Allow the AI to send details of the error to a web search?"
+#: 同意之后才加进系统提示的一句（没同意时系统提示逐字不变）
+SERVER_SEARCH_RULE = (
+    "\n\nYou may search the web through your provider's search tool. Never put file paths, user names, "
+    "project names or any of the user's data in a search query; search only for the error type and the "
+    "public package or library name."
+)
+
 #: 卡住检测（秒；测试里改小）。ADR 0149 D3：任何一种模式都不许静默挂着
 DELIVER_WAIT = 20.0  # CLI 报「MCP 工具调用开始」后应用这边这么久没收到回调 = 工具没送达（多半在等 CLI 自己的审批）
 STALL_IDLE = 120.0  # 没有工具在跑、没有 CLI 输出 / 模型事件这么久 = 卡住
@@ -325,6 +337,8 @@ class FixToolset:
         self.ctx, self.script, self.audit = ctx, script, audit
         self.on_activity = on_activity
         self.language = language
+        #: 用户同意服务端搜索后才非空（`FixSessions._offer_server_search`）
+        self.web_search_rule = ""
 
     def tools(self, envelope: RunEnvelope) -> list[Tool]:
         tools = fixtools.build_agent_tools(self.ctx, self.audit)
@@ -349,7 +363,7 @@ class FixToolset:
         return _first_message(self.ctx, self.script)
 
     def system_prompt(self, envelope: RunEnvelope) -> str:
-        return SYSTEM_PROMPT + self.language
+        return SYSTEM_PROMPT + self.language + self.web_search_rule
 
     def budget(self, envelope: RunEnvelope) -> Limits:
         return envelope.limits
@@ -805,8 +819,10 @@ class FixSessions:
 
     def _work(self, s: FixSession, model, toolset: FixToolset, envelope: RunEnvelope) -> None:
         done: dict = {}
+        searches = 0
 
         def emit(event: dict) -> None:
+            nonlocal searches
             s.last_progress = time.monotonic()  # 模型有任何事件 = 活着
             kind = event.get("type")
             if kind == "tool":
@@ -814,17 +830,65 @@ class FixSessions:
                 self._notify(s)
             elif kind == "usage":
                 _trace_model_turn(s, event)
+                n = event.get("server_searches")
+                searches += n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
             elif kind == "done":
                 done.update(event)
 
+        # 第一次请求之前：提供方支持服务端搜索的，先问用户（在工作线程里，不在请求线程 / 会话锁内）
+        offer = self._offer_server_search(s, getattr(model, "inner", model), toolset)
         try:
             loop.run(model, toolset, envelope, emit, s.cancel)
         except Exception:  # noqa: BLE001 - loop.run 不抛；兜底
             LOG.exception("fix session crashed")
             done.setdefault("ok", False)
             done.setdefault("reason", "internal")
+        self._audit_server_search(s, offer, searches)
         self._persist_runtime_report(s, done)
         self._settle(s, str(done.get("reason") or "internal"))
+
+    def _offer_server_search(self, s: FixSession, model, toolset: FixToolset) -> bool | None:
+        """该提供方支持服务端联网搜索时，每会话问一次。→ None = 没提供（不支持 / 不是内置循环的连接）；True = 用户同意并已开启；
+        False = 用户没同意（拒绝 / 超时 / 取消），本会话请求里不附带服务端工具。
+
+        能力只认 `ai_catalog.server_tools`（官方端点 + 协议）；账号登录（Bearer）的连接不开（没有它支持该工具的依据）。"""
+        if not isinstance(model, loop.HttpModel) or s.ctx is None:
+            return None
+        if getattr(model.wire, "bearer_only", False):
+            return None
+        try:
+            from . import ai_catalog
+
+            if not ai_catalog.server_tools(model.base_url, model.wire.name):
+                return None
+        except Exception:  # noqa: BLE001 - 目录读不了 = 当作不支持
+            return None
+        from .fixtools.change import approve
+
+        denied = approve(s.ctx, SERVER_SEARCH_TOOL, SERVER_SEARCH_CARD)
+        if denied is not None:
+            return False
+        from . import ai_catalog
+
+        model.server_tools_resolver = ai_catalog.server_tools
+        toolset.web_search_rule = SERVER_SEARCH_RULE
+        return True
+
+    @staticmethod
+    def _audit_server_search(s: FixSession, offer: bool | None, uses: int) -> None:
+        """本地审计一行：只有「用了几次」，不记查询原文（ADR 0149 §五；查询原文只在内存的回放块里）。"""
+        if offer is None or s.audit is None:
+            return
+        summary = f"server search used {uses} times" if offer else "server search not allowed"
+        s.audit.record(
+            session=s.id,
+            step=s.ctx.step if s.ctx is not None else 0,
+            tool=SERVER_SEARCH_TOOL,
+            tier="outward",
+            args={"uses": uses},
+            approved_by="user" if offer else "blocked",
+            result={"ok": True, "code": "", "summary": summary},
+        )
 
     @staticmethod
     def _persist_runtime_report(s: FixSession, done: dict) -> None:

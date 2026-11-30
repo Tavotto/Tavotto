@@ -403,8 +403,15 @@ def list_environments(ctx: FixContext, args: dict) -> ToolResult:
 
 
 _INSPECT_SRC = r"""
-import json, platform, sys
-out = {"python_version": platform.python_version(), "platform": "-".join((platform.system(), platform.release(), platform.machine())),
+import json, os, platform, sys
+# Windows 上 platform.system() / release() / machine() 走 uname() -> win32_ver()：WMI 查不到时会起 `cmd /c ver` 子进程，
+# 试跑守卫（不许起进程）拦下它，结果后面多出一段 blocked_spawns 附注、整份 JSON 读不回。Windows 一律用 sys.getwindowsversion()。
+if sys.platform == "win32":
+    _v = sys.getwindowsversion()
+    _plat = "Windows-%d.%d.%d-%s" % (_v.major, _v.minor, _v.build, os.environ.get("PROCESSOR_ARCHITECTURE", "unknown"))
+else:
+    _plat = "-".join((platform.system(), platform.release(), platform.machine()))
+out = {"python_version": platform.python_version(), "platform": _plat,
        "implementation": platform.python_implementation()}
 try:
     from importlib import metadata
@@ -417,7 +424,6 @@ try:
 except Exception as exc:
     out["packages_error"] = type(exc).__name__
 try:
-    import os
     os.environ.setdefault("MPLBACKEND", "Agg")
     import matplotlib
     out["matplotlib_version"] = matplotlib.__version__
