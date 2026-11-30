@@ -572,8 +572,8 @@ export default interface Resources {
           "why": "每个点都画出来，再标出各组均值，能同时看到差别和离散程度。"
         },
         "ranking_bar": {
-          "title": "排序条形",
-          "why": "每个类别一个值，用条的长短比较；从 0 起画。"
+          "title": "排序柱图",
+          "why": "每个类别一个值，从 0 起画，用柱的高低比较。"
         },
         "ranking_points": {
           "title": "排序点图",

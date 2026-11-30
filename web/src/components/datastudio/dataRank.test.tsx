@@ -39,7 +39,7 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-describe('排序点图 / 排序条形', () => {
+describe('排序点图 / 排序柱图', () => {
   it('ranking_points：维护者批准的标题与说明，依据句是「每行一个点」且没有误差线半句', async () => {
     await show('ranking_points')
     expect(q('[data-candidate-title]')!.textContent).toBe('排序点图')
@@ -49,8 +49,8 @@ describe('排序点图 / 排序条形', () => {
 
   it('ranking_bar：标题与说明，依据句是「每行一根柱」', async () => {
     await show('ranking_bar')
-    expect(q('[data-candidate-title]')!.textContent).toBe('排序条形')
-    expect(q('[data-candidate-why]')!.textContent).toBe('每个类别一个值，用条的长短比较；从 0 起画。')
+    expect(q('[data-candidate-title]')!.textContent).toBe('排序柱图')
+    expect(q('[data-candidate-why]')!.textContent).toBe('每个类别一个值，从 0 起画，用柱的高低比较。')
     expect(q('[data-candidate-basis]')!.textContent).toBe('依据：按 6 行绘制，每行一根柱。')
   })
 

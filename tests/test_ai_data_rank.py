@@ -1,5 +1,5 @@
 # ruff: noqa: F811 - `project` 是从 test_ai_data_propose 导入的 fixture，用例参数同名
-"""每个类别恰好一行、只有一个数值：排序点图 / 排序条形（`ranking_points` / `ranking_bar`，ADR 0178 修订 2026-11-28）。
+"""每个类别恰好一行、只有一个数值：排序点图 / 排序柱图（`ranking_points` / `ranking_bar`，ADR 0178 修订 2026-11-28）。
 
 判据的主语：
 

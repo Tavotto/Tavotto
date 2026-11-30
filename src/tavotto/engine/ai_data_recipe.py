@@ -2959,7 +2959,7 @@ def default_candidates(
                         ),
                     )
                 )
-    # 每个类别一个值、没有现成误差列（问卷计数、成分占比、各城市人口）：排序点图 / 排序条形排最前，下面的分布类仍留着当备选
+    # 每个类别一个值、没有现成误差列（问卷计数、成分占比、各城市人口）：排序点图 / 排序柱图排最前，下面的分布类仍留着当备选
     rank = (
         _ranking_shape(entry, values, roles, unit, cells)
         if summ is None and view_entry is entry

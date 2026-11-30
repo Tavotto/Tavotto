@@ -799,17 +799,19 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 均值列末尾重复的英语统计括注（例如「压力均值 (kPa) (Mean)」）只在中文配对和单位判定时忽略，显示的列名不变。
 这样「压力标准差 (kPa)」仍能找到它；任何明确标为 Pa 的误差列都不会作为 kPa 误差线自动绘制。
 
-## 修订（2026-11-28，维护者批准）：每个类别一个值——排序点图与排序条形（`ai_data_recipe._ranking_shape`、`ranking_points` / `ranking_bar`）
+## 修订（2026-11-28，维护者批准）：每个类别一个值——排序点图与排序柱图（`ai_data_recipe._ranking_shape`、`ranking_points` / `ranking_bar`）
 
 **起因**：`类别, 数值` 一行一个类别、没有现成误差列的表（问卷计数、成分占比、各城市人口）只能得到分布图（`ecdf` / `box_points_single` / `hist`），那是错的图——一个类别一个值，没有「分布」可看。ADR 里的 `ranking` 族没有模板（`RENDERABLE` 不动、`FamilySpec("ranking")` 的规格不碰），所以这一步在 **comparison 族**里加两个备选码，复用它已有的 `recipe.order`（`value_desc` 按类别均值排）。
 
 **触发**（`_ranking_shape`，规则路，没人点名时；只在 `_summarised_shape` 为 None 即没有配上对的现成误差列时才问）：全部满足——① 带行数据的小表、不是大表 / 把列当分组 / 个体编号；② 恰好一个画的数值列、没有有序横轴；③ 类别列恰好一个：`cats` 只有一列就是它，没有分组列时是表里恰好一个「每行一个名字」的文字列（`_label_columns`，从 `_summarised_shape` 原样抽出共用，判据不变）；④ 每个类别恰好一行（`_one_row_per_cell`，与已汇总的表同一份判据）、画出来的类别 2–`MAX_RANKING_ITEMS`（30）个。有误差列（配得上的仍走 `points_err` / `bar_err`，一个字节不变）、同一类别两行、有有序横轴、31 个及以上类别都不触发，结果与从前相同。
 
-**备选**：`ranking_points` = `[points, none, main]`、`order=value_desc`；`ranking_bar` = `[bar, none, main]`、`order=value_desc`，**只在画的每个值 ≥ 0 时给**（线性轴、柱从 0 起才诚实；有负数只给点图）。界面名字与那一句是维护者批准的原文：「排序点图」「每个类别一个值，从高到低排好，看谁高谁低。」、「排序条形」「每个类别一个值，用条的长短比较；从 0 起画。」。默认从高到低；「保持表里的顺序」的切换这次不做。
+**备选**：`ranking_points` = `[points, none, main]`、`order=value_desc`；`ranking_bar` = `[bar, none, main]`、`order=value_desc`，**只在画的每个值 ≥ 0 时给**（线性轴、柱从 0 起才诚实；有负数只给点图）。界面名字与那一句是维护者批准的原文：「排序点图」「每个类别一个值，从高到低排好，看谁高谁低。」、「排序柱图」「每个类别一个值，从 0 起画，用柱的高低比较。」。默认从高到低；「保持表里的顺序」的切换这次不做。
 
 **实际顺序与原因**：`ranking_points` 是推荐；`ranking_bar` 排在**所有含原始点的备选之后**，即 `ranking_points` → 原来的分布类备选（`ecdf` 等，留着当备选）→ `ranking_bar`。原因：`enforce_order` 的 `bar_before_raw_points`（含原始点的画法先于只有柱的画法）是有意的原则，按「只有柱」分区、对整张列表生效；`ranking_bar` 是 bar-only，所以被挪到最后。没有为这两张卡改它的落点；「条形第二」与它冲突，交维护者决定以后要不要动。
 
 **护栏**：`validate_recipe` 里 comparison 的横轴类别列原本只认 `s.groups`（有重复取值的文字列），一个名字一行的标签列一律 `column_type_mismatch`。现在**只对「comparison 族 + `order` 为 `value_desc` / `value_asc` + `err` 为空」这一种配方形状**多认 `label`（`_is_ranked`；已汇总表的 `err` 先例同理），同时收紧：这种形状下类别列若不是分组列，取值规则 `_rank_problems` 要求画的行里每个名字恰好一行（`_one_row_per_cell`）、2–30 个。拒绝码只用现成的：不是每个名字一行 = `column_type_mismatch`（`x`，detail `one_row_per_label`）；超过 30 个 = `ranking_too_many_items`。**没有新增拒绝码、没有新增界面文案**；规则路自己生成时本来就满足这两条，用户看不到它们，它们是给模型 / 手写配方兜底的。`as_given` 与别的族的行为不变（用例锁住：同一份「每类多行 + 标签列」配方在 `as_given` 下仍是 `column_type_mismatch`）。
+
+**叫法**（2026-11-30 维护者同意）：`ranking_bar` 的卡片原先叫「排序条形」、说明写「用条的长短比较」，而图画的是竖着的柱、依据那一行也写「每行一根柱」；改叫「排序柱图」，说明是「每个类别一个值，从 0 起画，用柱的高低比较。」。英文「Ranked bars」不变。
 
 **两处出图细节**（真页面上看出来的）：① 画的值全是正数、最大 / 最小 ≥ `RANKING_LOG_RATIO`（1000，三个数量级）时，`ranking_points` 用对数纵轴（`scale=log_y`），这种表不给 `ranking_bar`（柱从 0 起，配不了对数轴）；有 0 或负数的仍是线性轴。② 类别名横着摆会相碰时才转：≤ 12 个斜放 45°，更多的竖放并把刻度字号收到「一个类别的宽度放得下一行字」（不小于 5 pt）；不相碰的图与此前逐字节相同的画法。③ 排序图的类别轴不画短刻度线（不带信息，朝内时扎进柱子里）；点图纵向上下各留一成，最高 / 最低的点不贴边框（柱从 0 起，不加）。这段只写在排序配方（`_is_ranked`）的脚本里，别的比较图不变。
 
