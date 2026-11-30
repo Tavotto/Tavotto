@@ -331,7 +331,7 @@ describe('v2 full edit recovery', () => {
       source_viewport_pt: [100, 100] as [number, number], rect_pt: [-8, -6, 116, 112] as [number, number, number, number], edit_basis: 'source-viewport-pt' as const }
     vi.mocked(chartInspect).mockResolvedValue({ ...SCENE, restored_chart: restored,
       restored_render: { render_profile: 'native-manifest/2' as const, overrides: structuredClone(edits) } })
-    vi.mocked(chartCompute).mockResolvedValue({ ...computed(), render_revision: 'rev-2', render_frame: frame })
+    vi.mocked(chartCompute).mockResolvedValue({ ...computed(), render_revision: 'rev-2', manifest: { render_frame: frame } as never })
     useChartBindStore.getState().openFor(panel())
     await vi.waitFor(() => expect(useChartBindStore.getState().scene).not.toBeNull())
     await useChartBindStore.getState().confirmBinding()
@@ -700,6 +700,55 @@ describe('N4 legend contract draft', () => {
         ],
       }],
     })
+  })
+
+  it('a first-time legend preview explicitly requests native-manifest/2', async () => {
+    vi.mocked(chartBind).mockResolvedValue(CHART)
+    vi.mocked(chartCompute).mockResolvedValue(computed())
+    useChartBindStore.setState({
+      file: 'chart.svg',
+      scene: SCENE,
+      form: {
+        ...DEFAULT_FORM,
+        series: [{ ...DEFAULT_SERIES, node: 'curve', xCol: 'x', yCol: 'y' }],
+        datasetText: 'x,y\n1,2',
+        legend: [{
+          id: 'leg1', node: 'legendbox', rect: [0, 0, 10, 10],
+          entries: [{ index: 0, label: 'A', seriesNode: '' }],
+        }],
+      },
+    })
+    await useChartBindStore.getState().confirmBinding()
+    // 缺省 profile 会落 legacy 脚手架，组合端按 N4 合同拒掉图例归属；首次绑图例也得显式要 /2
+    expect(chartCompute).toHaveBeenCalledWith('chart.svg', expect.anything(),
+      expect.objectContaining({ render_profile: 'native-manifest/2' }))
+  })
+
+  it('a source change discards the old calibration before re-inspecting', async () => {
+    vi.mocked(chartBind).mockRejectedValueOnce(Object.assign(new Error('source changed'), { code: 'chart_source_changed' }))
+    vi.mocked(chartInspect).mockResolvedValue({ ...SCENE, scene_digest: 'n'.repeat(64) })
+    useChartBindStore.setState({
+      open: true,
+      file: 'chart.svg',
+      scene: SCENE,
+      formRev: 3,
+      form: {
+        ...DEFAULT_FORM,
+        rect: [10, 20, 30, 40],
+        axesNodes: ['axis-1'],
+        datasetText: 'x,y\n1,2',
+        series: [{ ...DEFAULT_SERIES, node: 'old-node', xCol: 'x', yCol: 'y' }],
+      },
+    })
+    await useChartBindStore.getState().confirmBinding()
+    await vi.waitFor(() => expect(useChartBindStore.getState().error?.code).toBe('chart_source_changed'))
+    const s = useChartBindStore.getState()
+    // 旧校准属于旧场景：新 digest 不能配旧 rect / 轴节点 / 选中系列再点一次预览
+    expect(s.form.rect).toEqual(SCENE.view_box)
+    expect(s.form.axesNodes).toEqual([])
+    expect(s.form.series[0]?.node).not.toBe('old-node')
+    expect(s.form.datasetText).toBe('x,y\n1,2')
+    expect(s.scene?.scene_digest).toBe('n'.repeat(64))
   })
 
   it('legend editing actions keep at least one entry and one region', () => {

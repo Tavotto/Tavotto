@@ -325,8 +325,16 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       } catch (err) {
         fail(s, err)
         // ADR 0182 §1：源字节已变（409 chart_source_changed）就重新盘点场景，让用户对着新场景重新校准；
-        // 失败原因不静默吞掉——重查落定后把码回填到界面上
+        // 失败原因不静默吞掉——重查落定后把码回填到界面上。
+        // 旧校准（rect / 轴证据 / 选中节点 / 由旧来源恢复的图表）只对旧场景成立：新 digest 配旧值
+        // 再点一次预览，等于把旧轴刻度绑到替换后的图上。这里连同草稿一起作废，只保留用户敲的数据。
         if ((err as { code?: string }).code === 'chart_source_changed') {
+          const data = { datasetText: get().form.datasetText, gridText: get().form.gridText }
+          set({
+            form: { ...structuredClone(DEFAULT_FORM), ...data },
+            formRev: 0, draftSource: 'new', draftChart: null, draftRender: null,
+            ...invalidPreview,
+          })
           void get().loadScene().then(() => {
             const cur = get()
             if (cur.open && cur.openSeq === s.openSeq) {
@@ -342,16 +350,22 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       const s = startRequest()
       set({ previewSvg: null, previewOk: false })
       try {
-        const opts = s.resultRender ? structuredClone(s.resultRender)
-          : s.chartSource !== undefined ? { render_profile: 'native-manifest/1' as const, overrides: [] } : null
+        const opts: ChartComputeOptions | null = s.resultRender ? structuredClone(s.resultRender)
+          : s.chartSource !== undefined || s.form.legend.length > 0
+            ? { render_profile: 'native-manifest/1', overrides: [] }
+            : null
         if (opts && s.chartSource !== undefined) Object.assign(opts, chartSourceFields(s.chartSource))
+        // N4 图例合同只在 /2 脚手架里有归属角色：缺省 profile 会落到 legacy 脚手架，
+        // 组合端按合同拒掉（compose_fragment_invalid）——首次绑图例也必须显式要 /2。
+        if (opts && s.form.legend.length > 0) opts.render_profile = 'native-manifest/2'
         const preview = opts ? await chartCompute(file, result, opts) : await chartCompute(file, result)
         if (!ownsRequest(s)) return
         // /2 完整显示框：这次 draw 的 render_frame 就是配对帧权威，确认时随同一事务采纳。
+        // 它在响应的 `manifest.render_frame`（ADR 0182 §2 第 3 点：产物顶层不另发一份）。
         // inputIdentity 按「确认后面板」的形状取（overrides/chart/chartSource/figureOrigin/profile；
         // chart 只取落盘的 model+binding，不带草稿的 formRev 临时键），与 exactFrameAuthority
         // 事后重算的是同一串；/1 预览没有 render_frame，保持 null。
-        const frame = preview.render_frame
+        const frame = opts?.render_profile === 'native-manifest/2' ? preview.manifest?.render_frame : undefined
         const resultFrame = frame && validComputedFrame(frame)
           ? { frame, renderRevision: preview.render_revision,
               inputIdentity: renderRequestIdentity(opts?.overrides ?? [],

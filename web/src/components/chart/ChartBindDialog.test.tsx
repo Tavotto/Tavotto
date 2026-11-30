@@ -306,7 +306,8 @@ it('confirms a /2 preview by adopting the full frame in the same undoable transa
     w_pt: 100, h_pt: 100, view_box: [0, 0, 100, 100], nodes: [{ id: 'curve-a', tag: 'path' }],
     truncated: false, restored_chart: restoredChart,
     restored_render: { render_profile: 'native-manifest/2' as const, overrides: [] } })
-  vi.mocked(chartCompute).mockResolvedValue({ ...preview, render_frame: frame })
+  // 真实响应把外框放在 manifest 里（ADR 0182 §2 第 3 点），顶层没有 render_frame
+  vi.mocked(chartCompute).mockResolvedValue({ ...preview, manifest: { render_frame: frame } as never })
   const history = useDocumentStore.getState().past.length
   await act(async () => useChartBindStore.getState().openFor(panel))
   await act(async () => button('preview').click())
@@ -328,6 +329,21 @@ it('confirms a /2 preview by adopting the full frame in the same undoable transa
   expect(before.chart).toBeUndefined()
   expect(before.chartFrame).toBeUndefined()
   expect(before.nativeW).toBeCloseTo(100 * MM, 6)
+})
+
+it('cancelling while the pre-upgrade checkpoint is pending never commits the chart', async () => {
+  let settle!: () => void
+  vi.mocked(takeProjectCheckpoint).mockImplementationOnce(() => new Promise((resolve) => {
+    settle = () => resolve({ version: { id: 'v-late' } })
+  }) as never)
+  const history = useDocumentStore.getState().past.length
+  await act(async () => button('preview').click())
+  await act(async () => { button('confirm').click() })
+  // 备份还在路上：用户取消（取消是对话框的唯一出口，close 会把 openSeq 推走）
+  await act(async () => { useChartBindStore.getState().close() })
+  await act(async () => { settle(); await Promise.resolve(); await Promise.resolve() })
+  expect(currentPanel().chart).toBeUndefined()
+  expect(useDocumentStore.getState().past.length).toBe(history)
 })
 
 it('aborts the confirmation with zero document writes when the pre-upgrade backup fails', async () => {
