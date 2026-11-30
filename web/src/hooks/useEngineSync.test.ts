@@ -143,6 +143,18 @@ describe('renderTargets：按变体去重，不再裁一个赢家', () => {
     }
   })
 
+  it('a saved native R Figure whose live session is at the barrier still reaches style sync', () => {
+    const saved: PanelObject = {
+      ...panel('native', 'plot.R#1', 0),
+      fileKind: 'runtime',
+      figureSnapshot: {
+        version: 1, sourceId: 'plot.R#1', patchHash: 'patch', receiptId: 'receipt', snapshotId: 'native',
+      },
+    }
+    expect(renderTargets([saved], null, {}, {}, {}, true)).toEqual([])
+    expect(renderTargets([saved], null, {}, {}, {}, true, new Set(), new Set(['plot.R#1']))).toEqual([saved])
+  })
+
   it('没有脚本的面板永远不进队列', () => {
     const raster = { ...panel('a', 'photo.png', 3), script: undefined } as PanelObject
     expect(renderTargets([raster], 'a', {})).toEqual([])

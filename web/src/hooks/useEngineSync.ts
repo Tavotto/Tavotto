@@ -73,7 +73,8 @@ export function renderTargets(
     if (o.type !== 'panel' || (!o.script && !o.chart && figureOriginFor(o) === undefined)) continue
     // Saved pixels and explicit entry into editing have separate lifetimes.
     // 内嵌画布（transport）没有存档预览的 HTTP 路，照旧经 transport 出图
-    if (!engineTransport() && hasFigureSnapshotPreview(o) && o.id !== editingId) continue
+    // 已停在屏障、可编辑的原生 R 会话正握着这张图：样式绑定要读它的当前 manifest，不让存档挡住
+    if (!engineTransport() && hasFigureSnapshotPreview(o) && o.id !== editingId && !liveNativeAssets.has(o.fileId)) continue
     // runtime 面板（ADR 0013 lazy rehydrate）：**重开文档绝不自动执行脚本**。
     // 正在编辑、前端已有渲染，或样式绑定要读取已停在屏障的 native Figure，才进同步。
     // 带着 overrides 重开的文档先显示 cache 占位，进入编辑 / 显式重跑那一刻
