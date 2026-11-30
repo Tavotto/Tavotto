@@ -597,6 +597,18 @@
     "terminateConfirm": {
       "body": "This ends {{target}}. The rest of the script won’t run. Figures on the canvas stay, but they’re no longer attached to a running process.",
       "title": "Stop this script?"
+    },
+    "setup": {
+      "missing": "This R is missing {{packages}}",
+      "self": "Install them myself",
+      "selfHint": "Run this in R yourself: {{command}} (click to copy)",
+      "install": "Install these packages",
+      "installing": "Installing {{packages}}…",
+      "retry": "Retry",
+      "copy": "Copy install command",
+      "running": "Installed. Running…",
+      "ready": "{{packages}} installed",
+      "rerun": "Run again"
     }
   },
   "pageEdge": {
@@ -864,7 +876,7 @@
     "nativeGgplot": {
       "open": "Run in R",
       "title": "Capture a ggplot2 figure",
-      "description": "Run {{script}} in your local R with your account’s permissions. The script must create the named ggplot object.",
+      "description": "Runs {{script}} in your local R with your account's permissions.",
       "mode": "Capture method",
       "startMode": "Run the script",
       "consoleMode": "Connect to an R session",
@@ -883,7 +895,16 @@
       "library": "R package library folder (optional)",
       "browse": "Browse",
       "run": "Run and capture",
-      "failed": "The R script could not start."
+      "failed": "The R script could not start.",
+      "objectPlaceholder": "Leave empty to find it",
+      "pickDescription": "The script has {{count}} plots. Which one?",
+      "pickAria": "Plots in the script",
+      "line": "Line {{line}}",
+      "useThis": "Use this plot",
+      "back": "Back",
+      "noneBefore": "No ggplot found in the script. Store the plot in a variable (for example ",
+      "noneAfter": "), or go back and type a name.",
+      "backToForm": "Back to form"
     },
     "copyPath": "Copy path",
     "pathCopied": "Copied: {{path}}",

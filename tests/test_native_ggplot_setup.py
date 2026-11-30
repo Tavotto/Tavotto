@@ -66,7 +66,13 @@ def desktop(tmp_path, monkeypatch):
         pass
 
     env = Env()
-    env.client, env.root, env.rscript, env.log, env.service = client, root, str(rscript), log, service
+    env.client, env.root, env.rscript, env.log, env.service = (
+        client,
+        root,
+        str(rscript),
+        log,
+        service,
+    )
 
     def calls():
         if not log.exists():

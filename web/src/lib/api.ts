@@ -10457,13 +10457,35 @@ export const buildNativeSession = (sessionId: string) =>
     { method: 'POST' },
   )
 
-export const startNativeGgplot = (target: {
+/** 「用 R 运行」的启动参数——后端 `POST /api/native/ggplot2` 的请求体；缺包装好后用同一组重新运行。 */
+export interface NativeGgplotLaunch {
   script: string
   object: string
   frame_pt: [number, number]
   rscript?: string
   library?: string
-}) => jsonFetch<{ session: NativeSessionInfo }>('/api/native/ggplot2', {
+}
+
+/** 对象名的哨兵：脚本没把图存进变量、只 print / ggsave 过时取 `last_plot()`（后端 `nativeggplot.LAST_PLOT`，同源）。 */
+export const NATIVE_GGPLOT_LAST_PLOT = 'last_plot()'
+
+/** 只解析、不执行脚本，列出它里面的 ggplot 对象（名字 + 行号）；`printed` = 脚本画过 / 存过图。 */
+export const findNativeGgplotObjects = (req: { script: string; rscript?: string; library?: string }) =>
+  jsonFetch<{ objects: { name: string; line: number }[]; printed: boolean }>('/api/native/ggplot2/objects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  })
+
+/** 把缺的 R 包装进用户自己的库；点「安装这些包」即同意（联网只发生在这一刻）。失败带 `r_install_failed`。 */
+export const installNativeGgplotPackages = (req: { packages: string[]; rscript?: string; library?: string }) =>
+  jsonFetch<{ installed: string[]; failed: string[] }>('/api/native/ggplot2/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  })
+
+export const startNativeGgplot = (target: NativeGgplotLaunch) => jsonFetch<{ session: NativeSessionInfo }>('/api/native/ggplot2', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(target),

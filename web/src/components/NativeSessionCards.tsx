@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Pause, Play, TriangleAlert, Unplug, X } from '@/components/ui/icons'
+import { Box, CircleCheck, Pause, Play, TriangleAlert, Unplug, X } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import {
@@ -13,11 +13,12 @@ import {
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { useFormatMessage } from '@/i18n/react'
 import { askConfirm } from '@/store/uiStore'
-import { sortSessions, useNativeSessionStore } from '@/store/nativeSessionStore'
+import { missingRPackages, type NativeGgplotSetup, rInstallCommand, sortSessions, useNativeSessionStore } from '@/store/nativeSessionStore'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { InlineWarning } from './settings/SettingRow'
 import { Button } from './ui/Button'
+import { ProgressBar } from './ui/ProgressBar'
 import { cn } from '@/lib/utils'
 
 const ns = (key: string, values?: Record<string, unknown>) =>
@@ -102,7 +103,10 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
   const atBarrier = session.state === 'barrier'
   // 正常结束 / 已放手的会话收成一行（2026-10-07 设计审计 §10.1）：它们只剩「发生过」这一件事，不该与一条
   // 还停在屏障上、等人点「继续」的会话占同样大的地方。失败的照旧整张：那是要读的错误
-  const collapsed = terminal && TONE[session.state] === 'done' && !error && conflicts.length === 0
+  // 缺 R 包的 ggplot2 会话（桌面拥有）：卡片上就地「安装这些包」，不收成一行（ADR 0224 修订）
+  const missing = terminal && session.owner === 'desktop' ? missingRPackages(session) : []
+  const setup = missing.length ? (store.ggplotSetup[session.session_id] ?? null) : null
+  const collapsed = terminal && TONE[session.state] === 'done' && !error && conflicts.length === 0 && !missing.length
 
   const act = (fn: (id: string) => Promise<void>) => () => fn(session.session_id)
 
@@ -135,16 +139,21 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       )}
     >
       <header className={cn('flex gap-1.5', collapsed ? 'items-center' : 'items-start')}>
-        <StateIcon state={session.state} />
+        {missing.length ? <SetupIcon phase={setup?.phase} /> : <StateIcon state={session.state} />}
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
           <p className="min-w-0 truncate text-sm font-medium text-ink" title={session.target_display}>
             {session.target_display}
           </p>
-          <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
-            {stateLine(session)}
-          </p>
+          {missing.length ? (
+            <SetupLine missing={missing} setup={setup} />
+          ) : (
+            <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
+              {stateLine(session)}
+            </p>
+          )}
         </div>
+        {missing.length > 0 && <SetupAction session={session} setup={setup} />}
         {!terminal && session.owner === 'desktop' && (
           <Button variant="ghost" size="sm" data-native-stop-owned disabled={busy} onClick={act(store.cancelOwned)}>
             {translate('prep.btn.stop', { ns: 'workspace' })}
@@ -231,6 +240,90 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
         </div>
       )}
     </section>
+  )
+}
+
+const setupText = (key: string, values?: Record<string, unknown>) => ns(`setup.${key}`, values)
+
+/** 「我自己装」「复制安装命令」：复制这句 R 命令（失败静默——命令本来就写在悬停里） */
+const copyInstallCommand = (packages: string[]) => {
+  void navigator.clipboard?.writeText(rInstallCommand(packages)).catch(() => {})
+}
+
+function SetupIcon({ phase }: { phase: NativeGgplotSetup['phase'] | undefined }) {
+  if (phase === 'failed') return <IconSlot className="text-sm"><TriangleAlert size={ICON_SIZE.sm} className="shrink-0 text-danger" /></IconSlot>
+  if (phase === 'running' || phase === 'ready') {
+    return <IconSlot className="text-sm"><CircleCheck size={ICON_SIZE.sm} className="shrink-0 text-ink-2" /></IconSlot>
+  }
+  // 安装中图标保持静态，只有右侧点阵在动
+  return <IconSlot className="text-sm"><Box size={ICON_SIZE.sm} className="shrink-0 text-ink-3" /></IconSlot>
+}
+
+/** 缺包卡那一行小字（原型 ④–⑦）：一句话 + 行尾的小字入口 */
+function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotSetup | null }) {
+  const fmt = useFormatMessage()
+  const names = missing.join('、')
+  const command = rInstallCommand(missing)
+  const link = (label: string, title: string) => (
+    <>
+      <span aria-hidden> · </span>
+      <button
+        type="button"
+        data-native-setup-copy
+        title={title}
+        className="underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink"
+        onClick={() => copyInstallCommand(missing)}
+      >
+        {label}
+      </button>
+    </>
+  )
+  let line: React.ReactNode
+  if (!setup) {
+    line = <>{setupText('missing', { packages: names })}{link(setupText('self'), setupText('selfHint', { command }))}</>
+  } else if (setup.phase === 'installing') {
+    line = setupText('installing', { packages: names })
+  } else if (setup.phase === 'failed') {
+    const { code, params, message } = setup.error
+    line = <>{fmt(backendCodeMsg(code, params, message) as UiMessage)}{link(setupText('copy'), command)}</>
+  } else if (setup.phase === 'running') {
+    line = setupText('running')
+  } else {
+    line = setupText('ready', { packages: names })
+  }
+  return (
+    <p
+      className="text-xs leading-relaxed text-ink-3"
+      data-native-setup={setup?.phase ?? 'missing'}
+      aria-live="polite"
+    >
+      {line}
+    </p>
+  )
+}
+
+/** 卡片右侧的那一个主按钮 / 进度（卡片不变高） */
+function SetupAction({ session, setup }: { session: NativeSessionInfo; setup: NativeGgplotSetup | null }) {
+  const store = useNativeSessionStore()
+  const id = session.session_id
+  if (setup?.phase === 'installing' || setup?.phase === 'running') {
+    return <ProgressBar pct={null} label={setupText(setup.phase)} className="mt-1 w-16 shrink-0" data-native-setup-progress />
+  }
+  const primary =
+    setup?.phase === 'ready'
+      ? <Button variant="primary" size="sm" data-native-setup-rerun onClick={() => void store.rerunGgplot(id)}>{setupText('rerun')}</Button>
+      : (
+        <Button variant="primary" size="sm" data-native-setup-install onClick={() => void store.installGgplotPackages(id)}>
+          {setupText(setup?.phase === 'failed' ? 'retry' : 'install')}
+        </Button>
+      )
+  return (
+    <>
+      {primary}
+      <Button variant="ghost" size="icon-sm" aria-label={translate('actions.close')} onClick={() => store.dismiss(id)}>
+        <X size={ICON_SIZE.sm} />
+      </Button>
+    </>
   )
 }
 

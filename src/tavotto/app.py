@@ -11443,7 +11443,9 @@ def _ggplot_project_script(root: str, relative: object) -> str | None:
 def _ggplot_setup_gate(allowed: set[str]):
     """The one door for every desktop-only ggplot2 endpoint: (error response, body)."""
     if not _desktop_initiated() or not _page_authenticated():
-        return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED)), None
+        return _native_error(
+            engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED)
+        ), None
     body = request.get_json(silent=True)
     if not isinstance(body, dict) or set(body) - allowed:
         return (jsonify({"code": "bad_request", "error": "Invalid ggplot2 request."}), 400), None

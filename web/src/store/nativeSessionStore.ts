@@ -9,9 +9,12 @@ import {
   detachNativeSession,
   fetchNativePending,
   fetchNativeSessions,
+  installNativeGgplotPackages,
   isNativeTerminal,
+  startNativeGgplot,
   terminateNativeSession,
   type CapturedFigureDescriptor,
+  type NativeGgplotLaunch,
   type NativePending,
   type NativeSessionInfo,
 } from '@/lib/api'
@@ -89,6 +92,30 @@ function observeNativeExecution(session: NativeSessionInfo, previous: NativeSess
   if (!baselineExecutions.has(key)) observeFigureExecution(fact, pj)
 }
 
+/**
+ * ggplot2 会话缺包时的安装进展（「用 R 运行」，ADR 0224 修订）。按会话存：卡片是同一张，
+ * 阶段只描述这张卡此刻在做什么。`failed` 存 code + params，不存成品文案（切语言要换得回来）。
+ */
+export type NativeGgplotSetup =
+  | { phase: 'installing'; packages: string[] }
+  | { phase: 'failed'; packages: string[]; error: NativeError }
+  /** 装好了：有启动参数就紧接着重新运行（`running`），接不上才落到 `ready` 给「重新运行」 */
+  | { phase: 'running'; packages: string[] }
+  | { phase: 'ready'; packages: string[] }
+
+/** 缺的包（`r_packages_missing` 一次列全 / `r_package_missing` 单个）；没有就是空数组 */
+export function missingRPackages(session: NativeSessionInfo): string[] {
+  const error = session.script_error
+  if (session.capture_source !== 'ggplot2' || !error) return []
+  const raw = error.code === 'r_packages_missing' ? error.params?.packages
+    : error.code === 'r_package_missing' ? error.params?.package : undefined
+  return typeof raw === 'string' ? raw.split(',').map((name) => name.trim()).filter(Boolean) : []
+}
+
+/** 「我自己装」「复制安装命令」给的那一句 R 命令 */
+export const rInstallCommand = (packages: string[]): string =>
+  `install.packages(${packages.length === 1 ? `"${packages[0]}"` : `c(${packages.map((p) => `"${p}"`).join(', ')})`})`
+
 export interface NativePendingState {
   native_id: string
   info: NativePending | null
@@ -110,6 +137,11 @@ interface NativeSessionStore {
   errors: Record<string, NativeError | null>
   /** 已被另一条活会话占着的 stem（**报出来，不静默抢过来**，ADR 0021 §9.2） */
   conflicts: Record<string, string[]>
+  /** 每个 ggplot2 会话的启动参数：缺包装好后用同一组参数重新运行（重启后拿不到就退回「重新运行」） */
+  ggplotLaunches: Record<string, NativeGgplotLaunch>
+  ggplotSetup: Record<string, NativeGgplotSetup>
+  /** 要求脚本库打开某个 R 脚本的「用 R 运行」对话框（卡片上「重新运行」走这里；脚本库消费后清掉） */
+  ggplotDialogRequest: string | null
   /** 已经为哪个 `sequence` build 过——同一个屏障不重复 build */
   builtSeq: Record<string, number>
   /** A witnessed execution reached this barrier; initial/replayed barrier snapshots never enter here. */
@@ -152,6 +184,13 @@ interface NativeSessionStore {
   refresh: (projectRoot?: string) => Promise<void>
   /** 收起一条终态会话的卡片 */
   dismiss: (sessionId: string) => void
+  /** 起一条 ggplot2 会话并记住启动参数；失败原样抛给调用方（对话框自己显示） */
+  startGgplot: (launch: NativeGgplotLaunch) => Promise<void>
+  /** 缺包卡上点「安装这些包」：点击即同意，装完用同一组参数重新运行 */
+  installGgplotPackages: (sessionId: string) => Promise<void>
+  /** 用记住的参数重新运行；没记住就请脚本库打开对话框 */
+  rerunGgplot: (sessionId: string) => Promise<void>
+  requestGgplotDialog: (script: string | null) => void
   clear: () => void
 }
 
@@ -246,6 +285,9 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
   busy: {},
   errors: {},
   conflicts: {},
+  ggplotLaunches: {},
+  ggplotSetup: {},
+  ggplotDialogRequest: null,
   builtSeq: {},
   executedBarrierSeq: {},
 
@@ -497,8 +539,63 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
       delete errors[sessionId]
       const conflicts = { ...s.conflicts }
       delete conflicts[sessionId]
-      return { sessions, errors, conflicts }
+      const ggplotSetup = { ...s.ggplotSetup }
+      delete ggplotSetup[sessionId]
+      return { sessions, errors, conflicts, ggplotSetup }
     }),
+
+  startGgplot: async (launch) => {
+    const owner = captureProjectEpoch(() => get().epoch)
+    const result = await startNativeGgplot(launch)
+    if (!owner.still()) return
+    set((s) => ({ ggplotLaunches: { ...s.ggplotLaunches, [result.session.session_id]: launch } }))
+    get().applyEvent(result.session)
+  },
+
+  installGgplotPackages: async (sessionId) => {
+    const session = get().sessions[sessionId]
+    const packages = session ? missingRPackages(session) : []
+    const phase = get().ggplotSetup[sessionId]?.phase
+    if (!session || !packages.length || phase === 'installing' || phase === 'running') return
+    const launch = get().ggplotLaunches[sessionId]
+    const owner = captureProjectEpoch(() => get().epoch)
+    const setup = (next: NativeGgplotSetup) =>
+      set((s) => ({ ggplotSetup: { ...s.ggplotSetup, [sessionId]: next } }))
+    setup({ phase: 'installing', packages })
+    try {
+      await installNativeGgplotPackages({
+        packages,
+        ...(launch?.rscript ? { rscript: launch.rscript } : {}),
+        ...(launch?.library ? { library: launch.library } : {}),
+      })
+    } catch (e) {
+      if (owner.still()) setup({ phase: 'failed', packages, error: toNativeError(e) })
+      return
+    }
+    if (!owner.still()) return
+    if (!launch) return setup({ phase: 'ready', packages })
+    setup({ phase: 'running', packages })
+    await get().rerunGgplot(sessionId)
+  },
+
+  rerunGgplot: async (sessionId) => {
+    const launch = get().ggplotLaunches[sessionId]
+    const packages = get().ggplotSetup[sessionId]?.packages ?? []
+    if (!launch) return get().requestGgplotDialog(get().sessions[sessionId]?.target_display ?? null)
+    const owner = captureProjectEpoch(() => get().epoch)
+    try {
+      await get().startGgplot(launch)
+    } catch {
+      // 装好了但没能接着跑：留在卡上，给「重新运行」由用户自己点（对话框里会如实报原因）
+      if (owner.still()) {
+        set((s) => ({ ggplotSetup: { ...s.ggplotSetup, [sessionId]: { phase: 'ready', packages } } }))
+      }
+      return
+    }
+    if (owner.still()) get().dismiss(sessionId)
+  },
+
+  requestGgplotDialog: (script) => set({ ggplotDialogRequest: script }),
 
   clear: () => {
     baselineExecutions.clear()
@@ -518,6 +615,9 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
       busy: {},
       errors: {},
       conflicts: {},
+      ggplotLaunches: {},
+      ggplotSetup: {},
+      ggplotDialogRequest: null,
       builtSeq: {},
       executedBarrierSeq: {},
     }))

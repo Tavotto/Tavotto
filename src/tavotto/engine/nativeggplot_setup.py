@@ -36,7 +36,12 @@ MAX_PACKAGES = 10
 #: CRAN 包名：字母开头、字母数字和点、不以点结尾、至少两个字符。
 PACKAGE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]$")
 
-ERROR_CODES = ("r_install_failed", "r_script_unparsable", "r_packages_missing", "r_library_unavailable")
+ERROR_CODES = (
+    "r_install_failed",
+    "r_script_unparsable",
+    "r_packages_missing",
+    "r_library_unavailable",
+)
 
 
 class SetupError(Exception):

@@ -573,6 +573,18 @@
     "terminateConfirm": {
       "body": "会结束 {{target}}，脚本其余部分不再运行。画布上的图会留下，但不再与运行中的进程相连。",
       "title": "终止脚本？"
+    },
+    "setup": {
+      "missing": "这个 R 还缺 {{packages}}",
+      "self": "我自己装",
+      "selfHint": "自己在 R 里运行：{{command}}（点一下复制）",
+      "install": "安装这些包",
+      "installing": "正在安装 {{packages}}…",
+      "retry": "重试",
+      "copy": "复制安装命令",
+      "running": "装好了，正在运行…",
+      "ready": "{{packages}} 装好了",
+      "rerun": "重新运行"
     }
   },
   "pageEdge": {
@@ -828,7 +840,7 @@
     "nativeGgplot": {
       "open": "用 R 运行",
       "title": "捕获 ggplot2 图形",
-      "description": "在本机 R 中以你的账户权限执行 {{script}}。脚本需要创建指定名称的 ggplot 对象。",
+      "description": "在本机 R 中以你的账户权限执行 {{script}}。",
       "mode": "捕获方式",
       "startMode": "运行脚本",
       "consoleMode": "连接已有 R 会话",
@@ -847,7 +859,16 @@
       "library": "R 包库目录（可选）",
       "browse": "浏览",
       "run": "运行并捕获",
-      "failed": "R 脚本未能启动。"
+      "failed": "R 脚本未能启动。",
+      "objectPlaceholder": "留空自动找",
+      "pickDescription": "脚本里有 {{count}} 张图，用哪一张？",
+      "pickAria": "脚本里的 ggplot 图",
+      "line": "第 {{line}} 行",
+      "useThis": "用这张图",
+      "back": "返回",
+      "noneBefore": "脚本里没找到 ggplot 图。把图存进变量（如 ",
+      "noneAfter": "），或返回手动填名字。",
+      "backToForm": "返回填写"
     },
     "copyPath": "复制路径",
     "pathCopied": "已复制：{{path}}",
