@@ -65,6 +65,17 @@ def _text(value: object, *, allow_empty: bool = True) -> str:
     return value.replace("^{", "^ {").replace("_{", "_ {")
 
 
+#: 短字段（名字、要求、结果、出处、文件表一格、抬头）最多排这么多字，多了截成「…」：
+#: 这些框窄，不截的话一格就可能比一页还高（原话 `quote` 不截，按行跨页续排，见 `layout`）
+SHORT_TEXT = 240
+FOOTER_TEXT = 800
+
+
+def _short(value: object, limit: int = SHORT_TEXT, *, allow_empty: bool = True) -> str:
+    text = _text(value, allow_empty=allow_empty)
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def png_size(data: bytes) -> tuple[int, int]:
     """PNG 的像素宽高（IHDR）。不是 PNG / 尺寸不合理 → `ReportError`。"""
     if len(data) < 24 or not data.startswith(PNG_SIG) or data[12:16] != b"IHDR":
@@ -108,7 +119,7 @@ def normalize(raw: object) -> dict:
     for r in rows:
         if not isinstance(r, list) or len(r) != 3:
             raise ReportError("invalid_report", "文件表每行三格")
-        out_rows.append([_text(c) for c in r])
+        out_rows.append([_short(c) for c in r])
     items = raw.get("items") or []
     if not isinstance(items, list) or len(items) > MAX_ITEMS:
         raise ReportError("invalid_report", "items 形状不对")
@@ -118,23 +129,23 @@ def normalize(raw: object) -> dict:
             raise ReportError("invalid_report", "item 必须是对象")
         out_items.append(
             {
-                "name": _text(it.get("name"), allow_empty=False),
-                "want": _text(it.get("want")),
-                "result": _text(it.get("result")),
+                "name": _short(it.get("name"), allow_empty=False),
+                "want": _short(it.get("want")),
+                "result": _short(it.get("result")),
                 "quote": _text(it.get("quote")),
-                "source": _text(it.get("source")),
+                "source": _short(it.get("source")),
                 "snapshot": _snapshot(it.get("snapshot")),
             }
         )
     return {
-        "kicker": _text(raw.get("kicker")),
-        "title": _text(raw.get("title"), allow_empty=False),
-        "meta": _text(raw.get("meta")),
-        "head": [_text(c) for c in head],
+        "kicker": _short(raw.get("kicker")),
+        "title": _short(raw.get("title"), allow_empty=False),
+        "meta": _short(raw.get("meta")),
+        "head": [_short(c) for c in head],
         "rows": out_rows,
         "items": out_items,
-        "footer": _text(raw.get("footer")),
-        "folio": _text(raw.get("folio")) or "{page} / {pages}",
+        "footer": _short(raw.get("footer"), FOOTER_TEXT),
+        "folio": _short(raw.get("folio")) or "{page} / {pages}",
     }
 
 
@@ -164,6 +175,27 @@ class _Measure:
         line_h = float(t.get("line_height") or 1.25)
         bottom = block.lines[-1].baseline + size * (line_h - 1.0 + 0.25)
         return max((bottom - top) * 25.4 / 72.0, 0.0)
+
+    def split(self, t: dict, avail_mm: float) -> tuple[str, str]:
+        """按排好的行把文字切成「这页放得下的」与「剩下的」（都按行拼回，同一框宽重排出同样的行）。"""
+        from ..rendercore import typography
+
+        fs = self._facade._faces(
+            t.get("font_family", "sans-serif"), bool(t.get("bold")), bool(t.get("italic"))
+        )
+        block = typography.layout_text({**t, "y_mm": 0.0, "h_mm": 1000.0}, fs, None)
+        if block is None or not block.lines:
+            return "", ""
+        size = float(t["size_pt"])
+        line_h = float(t.get("line_height") or 1.25)
+        tail = size * (line_h - 1.0 + 0.25)
+        fit = 0
+        for k, line in enumerate(block.lines):
+            if (line.baseline + tail) * 25.4 / 72.0 > avail_mm:
+                break
+            fit = k + 1
+        lines = [ln.logical for ln in block.lines]
+        return "\n".join(lines[:fit]), "\n".join(lines[fit:])
 
 
 def _txt(
@@ -228,6 +260,11 @@ class _Pages:
 
     def room(self) -> float:
         return FOLIO_Y - 6.0 - self.y
+
+    def new_page(self) -> None:
+        if self.pages[-1]:
+            self.pages.append([])
+        self.y = MARGIN_TOP
 
     def block(self, height: float, build) -> None:
         if height > self.room() and self.pages[-1]:
@@ -344,58 +381,55 @@ def layout(
                 italic=True,
                 family="serif",
             )
-        quote_h = p.h(quote) if quote else 0.0
         source = (
             _txt(p.oid(), it["source"], body_x, 0.0, body_w, 7.5, color=FAINT)
             if it["source"]
             else None
         )
         source_h = p.h(source) if source else 0.0
-        total = (
-            line_h
-            + 1.5
-            + (img_h + 1.5 if snap else 0.0)
-            + (quote_h + 1.0 if quote else 0.0)
-            + source_h
-            + 6.0
-        )
-
-        def build(
-            top: float,
-            n=n,
-            name=name,
-            result=result,
-            snap=snap,
-            quote=quote,
-            source=source,
-            line_h=line_h,
-            img_w=img_w,
-            img_h=img_h,
-            i=i,
-        ):
-            out = [{**n, "y_mm": top + 0.4}, {**name, "y_mm": top}, {**result, "y_mm": top + 0.4}]
+        head_h = line_h + 1.5 + (img_h + 1.5 if snap else 0.0)
+        # 抬头（名字 / 结果 / 截图）不拆：连同原话的第一行（或出处）一起放不下就换页
+        first = min(p.h(quote), 6.0) if quote else source_h
+        if head_h + first > p.room():
+            p.new_page()
+        top = p.y
+        objs = [{**n, "y_mm": top + 0.4}, {**name, "y_mm": top}, {**result, "y_mm": top + 0.4}]
+        if snap is not None:
             y2 = top + line_h + 1.5
-            if snap is not None:
-                out.append(
-                    {
-                        "id": f"snap{i}",
-                        "type": "panel",
-                        "x_mm": body_x,
-                        "y_mm": y2,
-                        "w_mm": img_w,
-                        "h_mm": img_h,
-                    }
-                )
-                out.append(_frame(p.oid(), body_x, y2, img_w, img_h))
-                y2 += img_h + 1.5
-            if quote is not None:
-                out.append({**quote, "y_mm": y2})
-                y2 += p.h(quote) + 1.0
-            if source is not None:
-                out.append({**source, "y_mm": y2})
-            return out
-
-        p.block(total, build)
+            objs.append(
+                {
+                    "id": f"snap{i}",
+                    "type": "panel",
+                    "x_mm": body_x,
+                    "y_mm": y2,
+                    "w_mm": img_w,
+                    "h_mm": img_h,
+                }
+            )
+            objs.append(_frame(p.oid(), body_x, y2, img_w, img_h))
+        p.pages[-1].extend(objs)
+        p.y = top + head_h
+        # 原话按行往下排，一页放不下就接着排到下一页（再长也不会越出页面、悄悄丢字）
+        rest = quote["text"] if quote else ""
+        while rest:
+            piece = {**quote, "text": rest, "id": p.oid()}
+            fit, rest = p.measure.split(piece, p.room())
+            if not fit:
+                if not p.pages[-1] or p.y == MARGIN_TOP:
+                    # 空白页上一行都放不下：不可能（行高远小于一页），防御性地整段放下去
+                    fit, rest = piece["text"], ""
+                else:
+                    p.new_page()
+                    continue
+            placed = {**piece, "text": fit, "y_mm": p.y}
+            p.pages[-1].append(placed)
+            p.y += p.h(placed) + 1.0
+        if source is not None:
+            if source_h > p.room():
+                p.new_page()
+            p.pages[-1].append({**source, "y_mm": p.y})
+            p.y += source_h
+        p.y += 6.0
 
     if report["footer"]:
         p.y += 2.0
@@ -512,7 +546,14 @@ def write(report: dict, folder: Path, base: str, *, replace: bool) -> tuple[Path
         # mkstemp 建的是 0600：报告要和旁边导出的图一样能被别人读（发给合作者、拖进投稿系统）
         with contextlib.suppress(OSError):
             os.chmod(tmp, 0o644)
-        atomicio.publish_file(tmp, dest)
+        if replace:
+            atomicio.publish_file(tmp, dest)
+        else:
+            # 没让替换：原子「不存在才建」。开头查过不存在，排版途中有人建了同名文件（另一次保存）也不盖掉它
+            try:
+                atomicio.publish_file_if_absent(tmp, dest)
+            except FileExistsError as exc:
+                raise ReportError("conflict", dest.name) from exc
     finally:
         if tmp.exists():
             tmp.unlink(missing_ok=True)

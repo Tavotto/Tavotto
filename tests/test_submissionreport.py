@@ -384,3 +384,56 @@ def test_folder_precheck_needs_a_license(env, monkeypatch):
     ).get_json()
     assert body["ok"] is False and body["code"] == "not_licensed"
     assert not (tmp / "p").exists()
+
+
+def test_a_quote_longer_than_a_page_flows_on_without_losing_lines():
+    # Codex #2437 P1：100 多行的原话比整页还高——不能整块放到新页后越出页面
+    quote = "\n".join(f"line {k:03d}" for k in range(150))
+    rep = submissionreport.normalize(
+        {
+            "title": "J",
+            "items": [{"name": "要求", "quote": quote, "source": "example.org · 2026-10-31"}],
+        }
+    )
+    pages = submissionreport.layout(rep, {})
+    assert len(pages) >= 2
+    measure = submissionreport._Measure()
+    texts = []
+    for objs in pages:
+        for o in objs:
+            if o.get("type") == "text" and not str(o["id"]).startswith("folio"):
+                # 下沿也在页内（只看起点的话，整块挪到新页后越出页面照样过）
+                assert o["y_mm"] + measure.height(o) <= submissionreport.FOLIO_Y
+                texts.append(o["text"])
+    placed = [ln for t in texts for ln in t.split("\n") if ln.startswith("line ")]
+    assert placed == [f"line {k:03d}" for k in range(150)]
+    # 出处跟在原话最后一段后面
+    assert texts[-1] == "example.org · 2026-10-31"
+
+
+def test_short_fields_are_truncated_not_refused():
+    rep = submissionreport.normalize(
+        {"title": "J", "items": [{"name": "名" * 1000, "result": "r" * 900}]}
+    )
+    item = rep["items"][0]
+    assert len(item["name"]) == submissionreport.SHORT_TEXT and item["name"].endswith("…")
+    assert len(item["result"]) == submissionreport.SHORT_TEXT
+
+
+def test_report_written_meanwhile_by_someone_else_is_not_clobbered(tmp_path, monkeypatch):
+    # Codex #2437 P2：开头查过不存在、排版途中别人建了同名文件——ask 下不盖掉它
+    dest = tmp_path / "r.pdf"
+    real = submissionreport.render
+
+    def racing(report, out):
+        dest.write_bytes(b"theirs")
+        return real(report, out)
+
+    monkeypatch.setattr(submissionreport, "render", racing)
+    with pytest.raises(submissionreport.ReportError) as exc:
+        submissionreport.write(
+            submissionreport.normalize(_report(1, snapshot=False)), tmp_path, "r", replace=False
+        )
+    assert exc.value.code == "conflict"
+    assert dest.read_bytes() == b"theirs"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["r.pdf"]
