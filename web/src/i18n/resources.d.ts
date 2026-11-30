@@ -7593,6 +7593,9 @@ export default interface Resources {
       "pasteFirst": "先粘贴数据",
       "pickColumn": "选一列",
       "preview": "预览效果",
+      "previewHere": "填好右边，点「预览效果」在这里对照",
+      "previewNeeds": "先粘贴数据并选好 X、Y 列",
+      "previewReady": "点「预览效果」在这里对照",
       "rect": "绘图区（x y 宽 高）",
       "rectHeight": "绘图区高度",
       "rectWidth": "绘图区宽度",
@@ -7615,7 +7618,7 @@ export default interface Resources {
       "stepSeries": "选要重算的线",
       "tag": {
         "axis": "坐标轴",
-        "group": "一组",
+        "group": "组合",
         "image": "图片",
         "line": "线",
         "marker": "点",

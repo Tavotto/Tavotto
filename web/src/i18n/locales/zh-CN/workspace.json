@@ -2020,7 +2020,7 @@
     "to": "到",
     "more": "更多设置",
     "tag": {
-      "group": "一组",
+      "group": "组合",
       "image": "图片",
       "rect": "色块 / 柱",
       "marker": "点",
@@ -2030,7 +2030,10 @@
     "pickColumn": "选一列",
     "axesHint": "填原图坐标轴两端的刻度值",
     "otherMarks": "其他图元",
-    "pasteFirst": "先粘贴数据"
+    "pasteFirst": "先粘贴数据",
+    "previewNeeds": "先粘贴数据并选好 X、Y 列",
+    "previewHere": "填好右边，点「预览效果」在这里对照",
+    "previewReady": "点「预览效果」在这里对照"
   },
   "pathfinder": {
     "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",

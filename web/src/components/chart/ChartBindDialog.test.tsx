@@ -28,6 +28,8 @@ const restoredChart: PanelChartState = {
   binding: { ...chart.binding, entries: [{ object: 'series:s1', node: 'curve-a' }] },
 }
 const button = (value: string) => document.querySelector<HTMLButtonElement>(`[data-chart-bind-action="${value}"]`)!
+const fillMinimal = () => act(async () => useChartBindStore.getState().patchForm({
+  datasetText: 'x,a\n0,1', series: [{ node: 'curve-a', kind: 'line', xCol: 'x', yCol: 'a' }] }))
 const currentPanel = () => useDocumentStore.getState().doc.objects.find(o => o.id === panel.id) as PanelObject
 const fullEdits: PanelOverride[] = [
   { gid: 'axes_0.lines_0', prop: 'color', value: '#ff0000', identity: 'line-owner' },
@@ -54,13 +56,15 @@ afterEach(() => { act(() => root.unmount()); host.remove() })
 
 it('first-time preview builds the binding and only explicit confirmation writes one undoable edit', async () => {
   const history = useDocumentStore.getState().past.length
-  expect(button('preview').disabled).toBe(false)
+  // 没贴数据、没选列时不让预览；填好后才能点
+  expect(button('preview').disabled).toBe(true)
   await act(async () => document.querySelector<HTMLButtonElement>('[data-chart-series-add]')!.click())
   expect(document.querySelectorAll('[data-chart-series]')).toHaveLength(2)
   await act(async () => useChartBindStore.getState().patchForm({ datasetText: 'x,a,b\n0,1,2', axesNodes: ['axis-labels'], series: [
     { node: 'curve-a', kind: 'line', xCol: 'x', yCol: 'a' },
     { node: 'curve-b', kind: 'errorbar', xCol: 'x', yCol: 'b', yerrCol: 'err' },
   ] }))
+  expect(button('preview').disabled).toBe(false)
   await act(async () => button('preview').click())
   expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({ axes_id: 'ax1', axes_nodes: ['axis-labels'], series: [expect.objectContaining({ node: 'curve-a' }), expect.objectContaining({ node: 'curve-b', kind: 'errorbar', yerr_col: 'err' })] }))
   expect(chartCompute).toHaveBeenCalledTimes(1)
@@ -337,6 +341,7 @@ it('cancelling while the pre-upgrade checkpoint is pending never commits the cha
     settle = () => resolve({ version: { id: 'v-late' } })
   }) as never)
   const history = useDocumentStore.getState().past.length
+  await fillMinimal()
   await act(async () => button('preview').click())
   await act(async () => { button('confirm').click() })
   // 备份还在路上：用户取消（取消是对话框的唯一出口，close 会把 openSeq 推走）
@@ -349,6 +354,7 @@ it('cancelling while the pre-upgrade checkpoint is pending never commits the cha
 it('aborts the confirmation with zero document writes when the pre-upgrade backup fails', async () => {
   vi.mocked(takeProjectCheckpoint).mockRejectedValueOnce(new Error('timeline offline'))
   const history = useDocumentStore.getState().past.length
+  await fillMinimal()
   await act(async () => button('preview').click())
   await act(async () => button('confirm').click())
   expect(currentPanel().chart).toBeUndefined()

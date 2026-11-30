@@ -2111,7 +2111,10 @@
     "pickColumn": "Pick a column",
     "axesHint": "Enter the tick values at both ends of each axis in the original",
     "otherMarks": "Other marks",
-    "pasteFirst": "Paste data first"
+    "pasteFirst": "Paste data first",
+    "previewNeeds": "Paste data and pick the X and Y columns first",
+    "previewHere": "Fill in the right side, then Preview to compare here",
+    "previewReady": "Click Preview to compare here"
   },
   "pathfinder": {
     "blockedEmbedded": "Not available here. Open this in the Tavotto app or a browser",

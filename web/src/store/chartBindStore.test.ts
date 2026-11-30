@@ -129,6 +129,28 @@ it('changing projects closes the wizard and discards an in-flight bind', async (
   expect(chartCompute).not.toHaveBeenCalled()
 })
 
+it('a result dropped because the document changed still releases the busy state', async () => {
+  const job = deferred<PanelChartState>()
+  vi.mocked(chartBind).mockReturnValue(job.promise)
+  useChartBindStore.setState({ open: true, file: 'chart.svg', scene: SCENE, projectId: null,
+    documentContext: { documentId: 'doc-a', loadSeq: 1 } })
+  const running = useChartBindStore.getState().confirmBinding()
+  expect(useChartBindStore.getState().busy).toBe(true)
+  // 期间换了文档：这次结果作废，但没有新请求来接管 busy
+  useChartBindStore.setState({ documentContext: { documentId: 'doc-b', loadSeq: 99 } })
+  job.resolve(CHART)
+  await running
+  expect(useChartBindStore.getState().result).toBeNull()
+  expect(useChartBindStore.getState().busy).toBe(false)
+})
+
+it('shows backend failures as a readable sentence instead of a raw Error string', async () => {
+  vi.mocked(chartBind).mockRejectedValue(Object.assign(new Error('boom'), { code: 'chart_model_invalid' }))
+  useChartBindStore.setState({ open: true, file: 'chart.svg', scene: SCENE, projectId: null, documentContext: null })
+  await useChartBindStore.getState().confirmBinding()
+  expect(useChartBindStore.getState().error?.message).not.toMatch(/^Error: /)
+})
+
 describe('chartBindStore', () => {
   it('openFor loads the scene and lands on the data step', async () => {
     vi.mocked(chartInspect).mockResolvedValue(SCENE)

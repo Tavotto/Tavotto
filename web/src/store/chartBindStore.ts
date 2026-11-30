@@ -1,6 +1,7 @@
 // 绑定草稿与文档分离；只有当前请求的成功预览才允许一次文档事务确认。
 import { create } from 'zustand'
 import { chartSourceFields } from '@/lib/chartSource'
+import { backendErrorText } from '@/lib/api'
 import { chartBind, chartCompute, chartInspect } from '@/lib/chartApi'
 import type { ChartComputeOptions, SceneInventory } from '@/lib/chartApi'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
@@ -181,9 +182,14 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       && cur.file === s.file && cur.formRev === s.formRev
       && currentProjectId() === s.projectId && ownsDocument(s)
   }
+  // 结果作废但这仍是最近一次请求（例如期间切了文档）：没有新请求来接管 busy，得在这里放掉，
+  // 否则按钮会一直置灰
+  const drop = (s: ChartBindState) => {
+    if (get().requestSeq === s.requestSeq && get().busy) set({ busy: false })
+  }
   const fail = (s: ChartBindState, err: unknown) => {
-    if (!ownsRequest(s)) return
-    set({ ...invalidPreview, error: { code: (err as { code?: string }).code, message: String(err) } })
+    if (!ownsRequest(s)) return drop(s)
+    set({ ...invalidPreview, error: { code: (err as { code?: string }).code, message: backendErrorText(err) } })
   }
   return {
     open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, projectId: currentProjectId(),
@@ -260,7 +266,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       const s = startRequest()
       try {
         const scene = await (s.chartSource !== undefined ? chartInspect(s.file!, structuredClone(s.chartSource)) : chartInspect(s.file!))
-        if (!ownsRequest(s)) return
+        if (!ownsRequest(s)) return drop(s)
         // 默认挑最像数据的图元：有颜色的线 / 点 / 柱优先，坐标轴与刻度其次，容器 <g> 最后
         const graphic = scene.nodes
           .filter(n => ['path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'image', 'use', 'g'].includes(n.tag)
@@ -284,7 +290,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       set({ result: null, previewSvg: null, previewOk: false })
       try {
         if (s.draftChart && s.formRev === 0) {
-          if (!ownsRequest(s)) return
+          if (!ownsRequest(s)) return drop(s)
           set({ result: { ...structuredClone(s.draftChart), formRev: s.formRev },
             resultRender: s.draftRender ? structuredClone(s.draftRender) : null, busy: false, step: 'confirm' })
           await get().runPreview()
@@ -320,7 +326,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
             : {}),
           completeness: 'self-contained',
         })
-        if (!ownsRequest(s)) return
+        if (!ownsRequest(s)) return drop(s)
         const render = s.draftRender ? structuredClone(s.draftRender) : null
         if (render?.overrides.length) render.previous_chart = s.draftChart ? structuredClone(s.draftChart) : null
         set({ result: { ...result, formRev: s.formRev }, resultRender: render, busy: false, step: 'confirm' })
@@ -341,7 +347,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
           void get().loadScene().then(() => {
             const cur = get()
             if (cur.open && cur.openSeq === s.openSeq) {
-              set({ error: { code: 'chart_source_changed', message: String(err) } })
+              set({ error: { code: 'chart_source_changed', message: backendErrorText(err) } })
             }
           })
         }
@@ -362,7 +368,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         // 组合端按合同拒掉（compose_fragment_invalid）——首次绑图例也必须显式要 /2。
         if (opts && s.form.legend.length > 0) opts.render_profile = 'native-manifest/2'
         const preview = opts ? await chartCompute(file, result, opts) : await chartCompute(file, result)
-        if (!ownsRequest(s)) return
+        if (!ownsRequest(s)) return drop(s)
         // /2 完整显示框：这次 draw 的 render_frame 就是配对帧权威，确认时随同一事务采纳。
         // 它在响应的 `manifest.render_frame`（ADR 0182 §2 第 3 点：产物顶层不另发一份）。
         // inputIdentity 按「确认后面板」的形状取（overrides/chart/chartSource/figureOrigin/profile；
