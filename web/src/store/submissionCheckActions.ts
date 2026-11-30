@@ -255,10 +255,9 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
     }
     const store = useDocumentStore.getState()
     for (const c of res.canvases) {
-      // 不在当前打开的画布这会儿不重画：landPanelResult 写的是「等新图回来再按 native 换算」的过渡框
-      // （w = 整图框 × 旧 native / 新尺寸），导出会照它摆、把新图放大到越出页面。这里直接把 native 记成
-      // 新尺寸，框就是最终的整图框；切过去重画时 native 若有出入，照常按比例同步。
-      const settle = c.key !== store.activeCanvasId
+      // landPanelResult 写的是「等新图回来再按 native 换算」的过渡框（w = 整图框 × 旧 native / 新尺寸）：
+      // 不在当前打开的画布这会儿不重画，打开着的也要等重画回来；这期间保存，导出会照过渡框摆、新图越出页面。
+      // 所以每块画布都直接把 native 记成新尺寸，框就是最终的整图框；重画回来 native 若有出入，照常按比例同步。
       store.commitCanvas(c.key, hist(), (d) => {
         for (const f of c.figures) {
           const obj = d.objects.find((o) => o.id === f.key)
@@ -266,7 +265,7 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
           // 这张图没被改（覆盖与整图框都和出发时一样）就不碰：换一个等值的新数组也算一次改动，会多出一条空历史
           const box = fullBoxOf(obj)
           if (same(obj.overrides) === same(f.patches) && box.every((v, i) => Math.abs(v - f.box[i]) < 1e-6)) continue
-          if (settle) {
+          {
             const size = effectiveOverride(f.patches as PanelObject['overrides'], 'figure', 'size_mm')?.value
             if (Array.isArray(size) && typeof size[0] === 'number' && typeof size[1] === 'number' && size[0] > 0 && size[1] > 0) {
               obj.nativeW = size[0]

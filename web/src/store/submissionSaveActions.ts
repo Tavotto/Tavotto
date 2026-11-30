@@ -143,7 +143,7 @@ export function currentReport(saved?: ReadonlyMap<string, SubmitSavedFile>): Sub
     journal: { id: s.journal.id, label: s.journal.label },
     date: reportDate(),
     canvases,
-    bases: submitFileBases(canvases.map((c) => c.name), v.naming),
+    bases: submitFileBases(canvases.map((c) => c.name), v.naming, [st('report.fileName')]),
     format: v.format,
     requirements: s.requirements,
     done: s.done,
@@ -159,22 +159,29 @@ const knownFailure = (code: string): SubmitSaveFailure =>
 
 const TERMINAL = new Set(['done', 'partial', 'failed', 'conflict', 'cancelled', 'unknown'])
 const POLL_MS = 250
+/** 状态请求连续失败多少次算「问不到了」（每次隔 POLL_RETRY_MS，约 20 秒） */
+const POLL_MAX_MISSES = 40
+const POLL_RETRY_MS = 500
 
 /** 一个作业跑到终局；被停止 / 被新一轮取代时取消它、回 null */
-async function waitJob(jobId: string, seq: number): Promise<ExportJob | null> {
+async function waitJob(jobId: string, seq: number): Promise<ExportJob | null | 'lost'> {
+  let misses = 0
   for (;;) {
     if (useSubmitSaveStore.getState().seq !== seq) {
       void cancelExport(jobId).catch(() => undefined)
       return null
     }
-    let job: ExportJob
+    let job: ExportJob | null = null
     try {
       job = await exportState(jobId)
+      misses = 0
     } catch {
-      job = { status: 'unknown' } as ExportJob
+      // 一次状态请求失败不是导出的结论：作业还在服务器上跑，接着问；一直问不到才放弃（`lost`）
+      misses += 1
+      if (misses >= POLL_MAX_MISSES) return 'lost'
     }
-    if (TERMINAL.has(job.status)) return job
-    await new Promise((r) => setTimeout(r, POLL_MS))
+    if (job && TERMINAL.has(job.status)) return job
+    await new Promise((r) => setTimeout(r, misses ? POLL_RETRY_MS : POLL_MS))
   }
 }
 
@@ -243,8 +250,8 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
     failure: null,
   })
   const live = () => useSubmitSaveStore.getState().seq === seq
-  const bases = submitFileBases(s.canvases.map((c) => c.name), v.naming)
   const reportBase = st('report.fileName')
+  const bases = submitFileBases(s.canvases.map((c) => c.name), v.naming, [reportBase])
   if (overwrite === 'ask') {
     const pre = await submissionCheckFolder(folder, submitTargetNames(s.canvases, bases, v.format, reportBase)).catch(
       () => ({ ok: false as const, code: 'failed' }),
@@ -293,7 +300,13 @@ export async function saveSubmission(folder: string, overwrite: 'ask' | 'replace
         useSubmitSaveStore.setState({ view: null, failure: knownFailure(started.code) })
         return
       }
-      job = await waitJob((started as ExportJob).job_id, seq)
+      const waited = await waitJob((started as ExportJob).job_id, seq)
+      if (waited === 'lost') {
+        // 问不到作业状态：文件可能照样写成了，这时写一份「没导出」的报告就是说错话。停下说一句，让用户再保存一次
+        if (live()) useSubmitSaveStore.setState({ view: null, failure: 'failed' })
+        return
+      }
+      job = waited
     } catch {
       job = null
       if (!live()) return

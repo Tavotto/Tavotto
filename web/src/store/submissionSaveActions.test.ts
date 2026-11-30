@@ -130,6 +130,8 @@ describe('文件名与格式', () => {
     expect(submitFileBases(['结果', 'a/b', '结果', ' '], 'name')).toEqual(['结果', 'Figure 2', '结果 (2)', 'Figure 4'])
     // 照导出的文件名规则：先去扩展名再查重；首尾空白不 trim、判不合规退回 Figure N
     expect(submitFileBases(['A', 'A.pdf', ' B'], 'name')).toEqual(['A', 'A (2)', 'Figure 3'])
+    // 画布恰好叫「投稿核对报告」：让开报告的名字（Codex #2438 P1）
+    expect(submitFileBases(['投稿核对报告', 'x'], 'name', ['投稿核对报告'])).toEqual(['投稿核对报告 (2)', 'x'])
   })
 
   it('格式默认 PDF；期刊只收位图时换成它列的位图，ppi 只往上抬', () => {
@@ -328,6 +330,32 @@ describe('保存', () => {
     })
     await saveSubmission('/tmp/out')
     expect(submissionCheckExportStart).not.toHaveBeenCalled()
+  })
+
+  it('查状态的请求偶尔失败不当结论：接着问，作业照样算导出了（Codex #2438 P2）', async () => {
+    await seedResult()
+    submissionCheckExportStart.mockResolvedValue({ ...job('running', 'F'), folder: '/tmp/out' })
+    exportState.mockRejectedValueOnce(new Error('net')).mockResolvedValue(job('done', 'Figure 1.pdf'))
+    await saveSubmission('/tmp/out')
+    const v = useSubmitSaveStore.getState()
+    expect(v.view).toBe('saved')
+    expect(v.files.every((f) => f.status === 'done')).toBe(true)
+  })
+
+  it('一直问不到作业状态：停下说一句，不写「没导出」的报告', async () => {
+    vi.useFakeTimers()
+    try {
+      await seedResult()
+      submissionCheckExportStart.mockResolvedValue({ ...job('running', 'F'), folder: '/tmp/out' })
+      exportState.mockRejectedValue(new Error('net'))
+      const done = saveSubmission('/tmp/out')
+      await vi.runAllTimersAsync()
+      await done
+      expect(useSubmitSaveStore.getState()).toMatchObject({ view: null, failure: 'failed' })
+      expect(submissionCheckReport).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('导出失败的图记失败、照样写报告', async () => {

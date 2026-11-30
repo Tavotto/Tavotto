@@ -30,8 +30,9 @@ export const SUBMIT_PPI_DEFAULT = 600
  * 投稿文件的基名（不带扩展名）：Figure 1 / Fig1 / 画布名。画布名照导出的文件名规则（`exportName`，与后端严格同源）：
  * 先去掉认得的扩展名，不合规就退回 Figure N（不 trim——首尾空白由规则判掉）；去扩展名之后再查重，同名加「 (2)」。
  */
-export function submitFileBases(names: readonly string[], naming: SubmitNaming): string[] {
-  const taken = new Set<string>()
+export function submitFileBases(names: readonly string[], naming: SubmitNaming, reserved: readonly string[] = []): string[] {
+  // `reserved`：同一文件夹里别的文件占着的基名（核对报告）。画布恰好叫这个名字时让开，不然替换时报告会盖掉这张图
+  const taken = new Set<string>(reserved.map((r) => r.toLowerCase()))
   return names.map((name, i) => {
     const n = i + 1
     let base = naming === 'figure' ? `Figure ${n}` : naming === 'fig' ? `Fig${n}` : stripOutputExtension(name, SUBMIT_FORMATS)

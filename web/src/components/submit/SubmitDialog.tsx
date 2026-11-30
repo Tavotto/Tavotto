@@ -160,7 +160,7 @@ function FilesRow() {
   const format = useSubmitSaveStore((s) => s.format)
   const ppi = useSubmitSaveStore((s) => s.ppi)
   const [open, setOpen] = useState(false)
-  const bases = submitFileBases(canvases.map((c) => c.name), naming)
+  const bases = submitFileBases(canvases.map((c) => c.name), naming, [st('report.fileName')])
   if (!bases.length) return null
   const first = outputName(bases[0], format)
   const label = bases.length > 1 ? `${first} … ${outputName(bases[bases.length - 1], format)}` : first

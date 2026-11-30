@@ -177,6 +177,17 @@ describe('收集', () => {
 })
 
 describe('落地', () => {
+  it('当前打开的画布改了图宽也直接落成最终框（重画回来之前保存，导出也不越出页面；Codex #2438 P1）', async () => {
+    const ids = await seedTwo()
+    openSubmitDialog()
+    setSubmitJournal(JOURNAL)
+    submissionCheckPlan.mockResolvedValue(widened(ids))
+    await runSubmitCheck()
+    const pa = s().doc.objects.find((o) => o.id === 'pa') as PanelObject
+    expect([pa.w, pa.h]).toEqual([89, 65.7])
+    expect([pa.nativeW, pa.nativeH]).toEqual([89, 65.7])
+  })
+
   it('不在当前打开的画布改了图宽：框直接是新的整图框（不留等重画的过渡框，导出照它摆不会越出页面）', async () => {
     const ids = await seedTwo()
     openSubmitDialog()
