@@ -975,6 +975,7 @@
   },
   "status": {
     "dragSyncCancelled": "The figure could not sync, so the later drag was not applied. Try again.",
+    "chartFrameStale": "The paired render for this computational chart is not ready yet, so the last edit was not applied. Try again after the render finishes.",
     "alignAllLocked": "All selected objects are locked; unlock them to arrange",
     "alignLockedSkipped_one": "Skipped {{count}} locked object",
     "alignLockedSkipped_other": "Skipped {{count}} locked objects",
@@ -2026,7 +2027,7 @@
     "count": "{{count}} data files"
   },
   "chartBind": {
-    "title": "Bind data as computational chart",
+    "title": "Recompute this chart from data",
     "fileLabel": "Source file",
     "nodesLabel": "nodes",
     "rect": "Plot area (x y w h)",
@@ -2035,19 +2036,21 @@
       "y": "Y axis calibration (two reference values)"
     },
     "series": "Series (node / x column / y column)",
-    "seriesNode": "Scene node id",
+    "seriesNode": "Line in the original",
     "data": "Data (CSV / TSV)",
-    "restoredTitle": "Computational chart read from SVG",
+    "restoredTitle": "Loaded the data saved in this chart. Check it, then apply.",
     "restoredHelp": "Data, axes and series are filled in. Review the comparison preview and confirm to apply them to this figure.",
-    "preview": "Generate comparison preview",
-    "confirm": "Confirm binding",
+    "preview": "Preview",
+    "confirm": "Apply to chart",
     "cancel": "Cancel",
     "apply": "Bind computational chart",
-    "menu": "Bind data as computational chart",
+    "menu": "Recompute from data",
+    "beforeUpgrade": "Before chart upgrade ({{time}})",
+    "confirmFailed": "No chart was written this time: {{error}}",
     "scaleLinear": "linear",
     "scaleLog": "log",
-    "dataPlaceholder": "x,y\n0,1.0\n1,2.0",
-    "generating": "Computing preview…",
+    "dataPlaceholder": "Paste from Excel or CSV, column names on the first row",
+    "generating": "Computing…",
     "retryScene": "Reload source",
     "rectX": "Plot X",
     "rectY": "Plot Y",
@@ -2066,14 +2069,14 @@
     "categoriesCol": "Category column",
     "seriesType": "Series type",
     "removeSeries": "Remove series",
-    "addSeries": "Add series",
+    "addSeries": "Add another",
     "colorbarNode": "Colorbar region",
     "xColumn": "X column",
     "yColumn": "Y column",
-    "errorColumn": "Y error column",
+    "errorColumn": "Error column",
     "gridData": "Grid data (one numeric row per line)",
     "original": "Original",
-    "computed": "Computed preview",
+    "computed": "Recomputed",
     "legend": {
       "title": "Legend region (recomputed entries follow their series)",
       "add": "Add legend region",
@@ -2089,7 +2092,8 @@
       "follow": "Follows",
       "custom": "Keep as drawn (custom)",
       "addEntry": "Add entry",
-      "removeEntry": "Remove entry"
+      "removeEntry": "Remove entry",
+      "entriesShort": "Entries in the old legend (top to bottom)"
     },
     "kind": {
       "line": "Line",
@@ -2097,7 +2101,28 @@
       "bar": "Bar",
       "errorbar": "Error bars",
       "image": "Heatmap / grid"
-    }
+    },
+    "stepData": "Paste your data",
+    "stepSeries": "Pick the lines to recompute",
+    "stepAxes": "Match the original axes",
+    "columnsFound": "{{count}} rows · {{columns}}",
+    "to": "to",
+    "more": "More settings",
+    "tag": {
+      "group": "Group",
+      "image": "Image",
+      "rect": "Block / bar",
+      "marker": "Marker",
+      "line": "Line",
+      "axis": "Axis"
+    },
+    "pickColumn": "Pick a column",
+    "axesHint": "Enter the tick values at both ends of each axis in the original",
+    "otherMarks": "Other marks",
+    "pasteFirst": "Paste data first",
+    "previewNeeds": "Paste data and pick the X and Y columns first",
+    "previewHere": "Fill in the right side, then Preview to compare here",
+    "previewReady": "Click Preview to compare here"
   },
   "pathfinder": {
     "blockedEmbedded": "Not available here. Open this in the Tavotto app or a browser",

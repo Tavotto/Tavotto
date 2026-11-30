@@ -8,6 +8,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { EngineRenderOptions, Manifest } from '@/lib/api'
 import {
+  captureThumbSources,
   exactPanelManifest,
   panelDisplayView,
   panelRender,
@@ -24,11 +25,13 @@ import { EDITOR_SVG_HARD_LIMIT_BYTES } from '@/lib/previewBudget'
 import type { PanelObject } from '@/types/document'
 
 const engineRender = vi.fn()
+const enginePreviewPngSnapshotMock = vi.fn()
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   engineRender: (id: string, patches: unknown[], opts?: EngineRenderOptions) =>
     engineRender(id, patches, opts),
+  enginePreviewPngSnapshot: (...args: unknown[]) => enginePreviewPngSnapshotMock(...args),
 }))
 
 const manifest = (stem: string): Manifest =>
@@ -435,6 +438,20 @@ describe('项目代际（STATE-06）：clear() 之前发出的渲染，回包不
   // 两个项目里都有一张叫 fig1.pdf 的图、面板都没有 override：变体键完全相同
   const b = panel('pB', 'fig1.pdf')
 
+  it('同键的异项目渲染不喂给正文归属项目的显示（SVG 与退路同口径）', () => {
+    const p = panel('pA', 'fig1.pdf')
+    useRenderStore.getState().patch(renderKeyOf(p), {
+      fileId: 'fig1.pdf', rev: 3, status: 'ready', manifest: manifest('B-fig1'), svg: '<svg>B</svg>',
+      lastPatches: JSON.stringify(p.overrides), projectId: 'proj-b',
+    })
+    const st = useRenderStore.getState()
+    // 不按项目筛：同键的 B 渲染就是它（这正是要挡的那一格）
+    expect(panelRender(st, p)?.svg).toContain('B')
+    // 正文属于 A：只收 A 的渲染，B 的同名文件不能冒充
+    expect(panelRender(st, p, 'proj-a')).toBeUndefined()
+    expect(panelDisplayView(st, p, 'proj-a').kind).toBe('empty')
+  })
+
   it('A 的成功回包在切到 B 之后才到：B 的 byKey / latest / 几何权威里都没有它', async () => {
     const a = holdNextRender()
     const pendingA = useRenderStore.getState().render('fig1.pdf', [])
@@ -604,5 +621,24 @@ describe('后台（neighbour）补渲染的意图与暂缓（会话池自适应�
     engineRender.mockResolvedValueOnce({ rev: 1, manifest: manifest('Fig1'), svg: '<svg/>' })
     await useRenderStore.getState().render('Fig1.pdf', [])
     expect(useRenderStore.getState().get(renderKeyOf(p)).deferredPatches).toBeNull()
+  })
+})
+
+describe('/2 计算图表的缩略图图源', () => {
+  it('带来源附件时请求显式带 render_profile，不让后端默认 /1 出图', async () => {
+    const p = {
+      ...panel('thumb', 'fig1.svg'),
+      fileKind: 'svg',
+      chart: { model: {}, binding: {} },
+      chartSource: { schema: 1, sourceId: 'fig1.svg', bytesSha256: 'a'.repeat(64), sizeBytes: 1, sceneDigest: 'd'.repeat(64) },
+      chartFrame: { version: 1, renderProfile: 'native-manifest/2', originPt: [0, 0] },
+    } as unknown as PanelObject
+    enginePreviewPngSnapshotMock.mockResolvedValue({
+      url: 'data:image/png;base64,AA==', manifest: manifest('Fig1'), chartRevision: 'rev-1',
+    })
+    const sources = captureThumbSources({ page: { w: 100, h: 100 }, objects: [p], guides: [] } as never, 'proj')
+    await sources!.get('thumb')!.png
+    expect(enginePreviewPngSnapshotMock).toHaveBeenCalledTimes(1)
+    expect(enginePreviewPngSnapshotMock.mock.calls[0]?.[4]).toMatchObject({ render_profile: 'native-manifest/2' })
   })
 })

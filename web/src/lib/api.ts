@@ -388,8 +388,16 @@ export function armNoProjectRecovery(): void {
  * `stale_write`（自动保存的乐观并发）与 `file_locked`（写回撞上独占锁）各有
  * 各的处理，误伤它们等于把用户的改动扔了。
  */
-function noteProjectGone(status: number, body: Record<string, unknown>): void {
+function noteProjectGone(
+  status: number,
+  body: Record<string, unknown>,
+  /** 发出请求时的项目；缺省 = 当前项目。 */
+  pj: string | null = currentProjectId(),
+): void {
   if (status !== 409 || body?.code !== 'no_project') return
+  // 只有**当前项目**失效才把用户送回选择器：离开时的缩略图 / 别的项目的归档预览
+  // 迟到回来报 no_project，不该把已经切过去、活得好好的项目一起甩出画布。
+  if (pj !== currentProjectId()) return
   if (noProjectFired || !noProjectHandler) return
   noProjectFired = true
   try {
@@ -442,7 +450,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null)
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
@@ -1019,7 +1027,7 @@ export async function fetchLayout(name: string, pj?: string | null): Promise<Fet
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new ApiError(typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`, res.status, body)
   }
   const file = res.headers.get('X-Tavotto-Layout-File')
@@ -1311,7 +1319,7 @@ export async function fetchAutosave(
       : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (res.status === 404) return null
   if (!res.ok) {
-    noteProjectGone(res.status, await errorBody(res))
+    noteProjectGone(res.status, await errorBody(res), pj)
     throw new Error(`HTTP ${res.status}`)
   }
   return { doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
@@ -1348,7 +1356,7 @@ export async function probeAutosave(docId: string, pj?: string | null): Promise<
   if (res.status === 404) return { kind: 'missing' }
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     if (res.status === 400 || res.status === 422) {
       return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
     }
@@ -4069,7 +4077,7 @@ export async function engineSpecfix(
   }, pj))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4989,7 +4997,7 @@ export async function fetchFigureSnapshotPreview(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
       body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
@@ -5043,7 +5051,7 @@ async function previewPngResponse(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError(
       (body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
