@@ -81,6 +81,15 @@ Tavotto 的图内编辑原来只认 Matplotlib。用 R／ggplot2 的人只能把
 已写进排版的 R 图是 Figure 归档加 override，这些数据不依赖 R 在线。
 若发现严重问题，回退办法是撤掉脚本库里的入口，后端端点没有入口就不会被触发（需要另开 PR）。
 
+## 准备步骤：找图与装包（2026-11-30 修订）
+
+「用 R 运行」对话框的图形对象名可以留空。两个新端点和现有 `POST /api/native/ggplot2` 走**同一道门**（桌面发起 + 页面认证，请求体闭集）：
+
+- `POST /api/native/ggplot2/objects`（script / rscript / library）：用随应用发行的 `ggplot_find_objects.R` **只 `parse()`、绝不 `eval` 用户代码**，返回顶层 `x <- ggplot(...)`（含 `->`、`=`、右侧调用链里有 `ggplot(` / `ggplot2::ggplot(` 或已知 ggplot 变量）的 `{name, line}`，以及脚本是否 print / `ggsave` 过图（`printed`）。cwd 为脚本目录，20 秒超时。只有 1 个就直接用；多个让用户选；0 个且 `printed` 时对象名取哨兵 `last_plot()`（`nativeggplot.LAST_PLOT`，R 侧取 `ggplot2::last_plot()`，为空报 `r_object_absent`）；都没有显示「一张都没找到」。**哨兵图不能写回源码**：它在脚本里没有绑定，`replay` 与导出 .R 一律报已有的 `script_export_r_source_unavailable`。
+- `POST /api/native/ggplot2/install`（packages / rscript / library）：缺包卡片上点「安装这些包」即同意，不再另弹确认。包名逐个过 CRAN 名正则 `^[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]$`（1 到 10 个），以 argv 数据交给随应用发行的 `ggplot_install_packages.R`，不拼进 R 代码。装到用户自己的库：用户选了「R 包库目录」就装那里，否则 R 自己的 `R_LIBS_USER`（不存在就建），**不碰系统库**；装完用 `requireNamespace(lib.loc =)` 逐个核实。镜像按 `netregion.region_is_cn`（唯一判据）选：国内 `https://mirrors.tuna.tsinghua.edu.cn/CRAN/`，其余 `https://cloud.r-project.org`。600 秒超时；没装上的回 `r_install_failed`（params.packages）。**联网只发生在用户点安装的那一刻。**
+
+装好后前端用同一组启动参数（store 里按会话记着）自动重新运行；重启后拿不到参数就给「重新运行」打开对话框。
+
 ## 与已有 ADR 的关系
 
 - **0008**：不另起认证；MCP 授权是它的增补，已写进 0008。
@@ -97,6 +106,6 @@ Tavotto 的图内编辑原来只认 Matplotlib。用 R／ggplot2 的人只能把
 - Windows 重放每次整份复制 R 运行库到一次性工作区，再对整个工作区跑 `icacls /T`；运行库大时 60 秒超时会触发（`winappcontainer.offline` 里 `timeout=60`）。需要缓存或硬链接式的只读共享。
 - 重放 120 秒上限（`execute(..., timeout=120)`）且**不可由用户取消**。需要接入取消。
 - `.github/workflows/native-ggplot.yml` 只在 PR 上跑（另有手动触发），没有定时跑；它装的 ggplot2／svglite／jsonlite 取 CRAN 最新二进制，**版本未钉**，与支持矩阵里的实测版本可能漂移。
-- 「用 R 运行」需要用户手填 ggplot 对象名和图幅，还不会从脚本里推断。
+- 「用 R 运行」的图幅仍要用户填；对象名已可留空自动找（见下「准备步骤」）。
 - 编辑项仍是逐项加的；支持矩阵是唯一的事实来源，新增项必须带真实 R 验收和反证。
 - 真实 R 验收只在 Apple Silicon、Intel macOS、Windows x64 的成品上做过，Linux 上没有验过。

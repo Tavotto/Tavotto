@@ -280,6 +280,16 @@ def test_last_plot_figures_refuse_source_writeback_with_the_known_code():
     assert caught.value.code == "script_export_r_source_unavailable"
 
 
+def test_last_plot_sentinel_is_the_same_string_on_all_three_sides():
+    api = Path(__file__).resolve().parent.parent / "web" / "src" / "lib" / "api.ts"
+    if not api.is_file():
+        pytest.skip("没有 web/")
+    found = re.search(r"NATIVE_GGPLOT_LAST_PLOT = '([^']+)'", api.read_text(encoding="utf-8"))
+    assert found and found.group(1) == nativeggplot.LAST_PLOT
+    bridge = (NATIVE / "ggplot_bridge.R").read_text(encoding="utf-8")
+    assert f'identical(object_name, "{nativeggplot.LAST_PLOT}")' in bridge
+
+
 def test_bridge_reads_last_plot_only_for_the_sentinel():
     text = (NATIVE / "ggplot_bridge.R").read_text(encoding="utf-8")
     assert nativeggplot.LAST_PLOT in text and "ggplot2::last_plot()" in text
