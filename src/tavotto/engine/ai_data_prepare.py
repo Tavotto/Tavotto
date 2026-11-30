@@ -1459,10 +1459,17 @@ def plan_adopt(sid: str, project: str | Path) -> AdoptPlan:
     )
 
 
-def adopt(sid: str, project: str | Path) -> dict:
+def adopt(sid: str, project: str | Path, *, info: dict | None = None) -> dict:
     """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`。只新建、永不覆盖；
-    任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里（与出图合并的采用见 `ai_data_prepare_figure`）。"""
+    任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里（与出图合并的采用见 `ai_data_prepare_figure`）。
+    `info`（可选）：给了就往里填 `{table_sha256, table_size, facts}`（落盘的那张表的字节身份与来源证明事实），供会话记下「已采用的表」。"""
     plan = plan_adopt(sid, project)
+    if info is not None:
+        info.update(
+            table_sha256=_sha256_bytes(plan.table_bytes),
+            table_size=len(plan.table_bytes),
+            meta=plan.meta,
+        )
     cdir, root, figures_dir = plan.cdir, plan.root, plan.figures_dir
     script_name, table_name = plan.script_name, plan.table_name
     script_bytes, table_bytes = plan.script_bytes, plan.table_bytes

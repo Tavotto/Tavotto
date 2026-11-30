@@ -21276,7 +21276,9 @@ def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
     finally:
         job = held.get("job")
         if job is not None:
-            engine_ai_data_prepare_session.SESSIONS.end_use(job, bool(held.get("adopted")))
+            engine_ai_data_prepare_session.SESSIONS.end_use(
+                job, bool(held.get("adopted")), held.get("record")
+            )
 
 
 def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, rid, held: dict):
@@ -21299,14 +21301,16 @@ def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, ri
             gate = _data_prepare_gate()  # 两道开关都开
             if gate is not None:
                 return gate
-            job, cand_now = engine_ai_data_prepare_session.SESSIONS.begin_use(
-                sess.prepared.session, ctx.id, ctx.path
-            )
-            held["job"] = job
-            if (
-                cand_now != sess.prepared.cand_sid
-            ):  # 出备选之后又「接着说」换了候选：这批备选读的表已不是它了
-                raise engine_ai_data_prepare.PrepareError("prepare_candidate_changed", 409)
+            if sess.prepared.adopted_table is None:
+                job, cand_now = engine_ai_data_prepare_session.SESSIONS.begin_use(
+                    sess.prepared.session, ctx.id, ctx.path
+                )
+                held["job"] = job
+                if (
+                    cand_now != sess.prepared.cand_sid
+                ):  # 出备选之后又「接着说」换了候选：这批备选读的表已不是它了
+                    raise engine_ai_data_prepare.PrepareError("prepare_candidate_changed", 409)
+            # 已采用之后出的备选（`adopted_table`）：表已在项目里，提交只新建画图脚本；不碰会话的状态
         if item.state == "pending":
             # 懒渲染里还没画的备选：提交前先同步走一遍取图同一条路径（`ensure_thumbnail`：同一个渲染 + 指纹核对、同一把单项锁与并发上限），
             # 不能绕过它——否则指纹对不上的备选会先落盘（脚本 + 注册表条目）、随后缩略图才 422
@@ -21360,6 +21364,7 @@ def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, ri
     committed = bool(cand is not None and cand.committed)
     if committed and held.get("job") is not None:
         held["adopted"] = True  # 文件已在项目里：会话进 `adopted`（失败的出口不会走到这里）
+        held["record"] = prepared.adopt_record
     if res.get("deduped"):
         recorded = _deduped_data_script(ctx.path, res.get("task_id"))
         if recorded is not None:

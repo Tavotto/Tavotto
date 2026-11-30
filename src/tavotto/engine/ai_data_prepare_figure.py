@@ -15,9 +15,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import posixpath
 import shutil
+import stat
 from dataclasses import replace
 from pathlib import Path
 
@@ -58,7 +60,12 @@ def resolve(sid: object, scope: str, root: Path) -> P.PreparedSource:
     候选或原始数据此刻已变 `prepare_candidate_changed` / `data_changed`（409）。"""
     info = ps.SESSIONS.ready_info(sid, scope)
     if info is None:
-        raise ps.SessionError("prepare_not_ready", 409)
+        rec = ps.SESSIONS.adopted_record(
+            sid, scope
+        )  # 不在 / 别的项目已在这里抛 `prepare_not_found`
+        if rec is None:
+            raise ps.SessionError("prepare_not_ready", 409)
+        return _resolve_adopted(rec, root, sid)
     cand_sid, proot = info
     if Path(root).resolve() != Path(proot).resolve():
         raise ps.SessionError("prepare_not_found", 404)
@@ -80,6 +87,42 @@ def resolve(sid: object, scope: str, root: Path) -> P.PreparedSource:
     )
 
 
+def _verified_adopted_table(root: Path, rec: dict) -> tuple[Path, bytes]:
+    """已采用的表（项目里那一张）：只认会话记下的那条项目相对路径；读之前核它仍是普通文件、不是链接（含上级目录不是链接）、字节与采用时一致。
+    不一致 `data_changed`（409）。返回 `(真实路径, 字节)`。"""
+    root_real = os.path.realpath(root)
+    joined = os.path.normpath(os.path.join(root_real, *str(rec["table"]).split("/")))
+    real = projectenv.contained_path(root, rec["table"])
+    try:
+        if real is None or os.path.normpath(real) != joined:  # 路径上有链接（含上级目录）
+            raise dp.PrepareError("data_changed", 409)
+        st = os.lstat(joined)
+        if not stat.S_ISREG(st.st_mode) or st.st_size != rec.get("size", st.st_size):
+            raise dp.PrepareError("data_changed", 409)
+        data = Path(joined).read_bytes()
+    except OSError:
+        raise dp.PrepareError("data_changed", 409) from None
+    if hashlib.sha256(data).hexdigest() != rec["sha256"]:
+        raise dp.PrepareError("data_changed", 409)
+    return Path(joined), data
+
+
+def _resolve_adopted(rec: dict, root: Path, sid: object) -> P.PreparedSource:
+    path, _data = _verified_adopted_table(root, rec)
+    label = rec["source_rel"]
+    return P.PreparedSource(
+        session=str(sid),
+        cand_sid="",
+        table_path=path,
+        roles=dict(rec.get("roles") or {}),
+        folder_rel=posixpath.dirname(label),
+        source_rel=label,
+        facts=facts_of(rec["meta"]),
+        adopted_table=rec["table"],
+        adopted_sha256=rec["sha256"],
+    )
+
+
 def _same_table(a: adf.DataSummary, b: adf.DataSummary) -> bool:
     if list(a.columns) != list(b.columns):
         return False
@@ -91,37 +134,61 @@ def _same_table(a: adf.DataSummary, b: adf.DataSummary) -> bool:
 
 
 def prepare(root: Path, sel: task.Selection) -> task.PreparedV2:
-    """`ai_data_task.prepare_v2` 的整理好的表版本：纯读（见模块说明）。失败抛 `PrepareError`（稳定码）/ `TaskError`，什么都没写。"""
+    """`ai_data_task.prepare_v2` 的整理好的表版本：纯读（见模块说明）。失败抛 `PrepareError`（稳定码）/ `TaskError`，什么都没写。
+    会话还没采用：核候选与原始数据、选名字、把准备脚本与表交给执行器一起新建；已采用（`ref.adopted_table`）：表就是项目里那一张，只新建画图脚本。"""
     ref = sel.prepared
     assert ref is not None
+    if ref.adopted_table is not None:
+        _path, table_bytes = _verified_adopted_table(
+            root, {"table": ref.adopted_table, "sha256": ref.adopted_sha256}
+        )
+        folder = sel.folder_rel
+        table_rel = posixpath.relpath(ref.adopted_table, folder or ".")
+        if not table_rel.startswith(f"{dp.FIGURES_DIR}/"):
+            raise dp.PrepareError("data_changed", 409)
+        return _build(root, sel, table_rel, table_bytes, Path(_path).name, None)
     plan = dp.plan_adopt(ref.cand_sid, root)
     if plan.meta["out"]["sha256"] != ref.out_sha256:
         raise dp.PrepareError("prepare_candidate_changed", 409)
     table_rel = f"{dp.FIGURES_DIR}/{plan.table_name}"
-    # 按最终要写的字节（带来源 `#` 行）读一遍：脚本的读表参数、来源注释里的 sha256、期望指纹都从这份字节来
+    return _build(root, sel, table_rel, plan.table_bytes, plan.table_name, plan)
+
+
+def _build(
+    root: Path,
+    sel: task.Selection,
+    table_rel: str,
+    table_bytes: bytes,
+    table_name: str,
+    plan: dp.AdoptPlan | None,
+) -> task.PreparedV2:
+    ref = sel.prepared
+    # 按最终要写 / 已经在项目里的那份字节读一遍：脚本的读表参数、来源注释里的 sha256、期望指纹都从它来
     probe_dir = ref.work_dir / "final_probe"
     probe_dir.mkdir(parents=True, exist_ok=True)
-    probe = probe_dir / plan.table_name
+    probe = probe_dir / table_name
     try:
-        probe.write_bytes(plan.table_bytes)
+        probe.write_bytes(table_bytes)
         values = adf.inspect_data_source(probe, None, v2=True, allow_large=True)
-        base = adf.inspect_data_source(plan.cdir / dp.OUT_NAME, None, v2=True, allow_large=True)
+        if plan is not None:
+            base = adf.inspect_data_source(plan.cdir / dp.OUT_NAME, None, v2=True, allow_large=True)
     except adf.DataSourceError:
         raise dp.PrepareError("prepare_candidate_changed", 409) from None
     finally:
         if probe_dir.exists():
             shutil.rmtree(probe_dir)
-    if not _same_table(values, base):  # 加了 `#` 行之后读出来的不是同一张表：不落盘
+    if plan is not None and not _same_table(
+        values, base
+    ):  # 加了 `#` 行之后读出来的不是同一张表：不落盘
         raise TaskError("recipe_invalid", "prepared_table_differs")
     module_name, module_bytes = tpl.runtime_module()
     recipe = replace(sel.recipe, table=table_rel)
-    summary = values
-    entry = adf.TableEntry(table_rel, None, False, summary)
+    entry = adf.TableEntry(table_rel, None, False, values)
     profile = adf.FolderProfile((entry,), (), False, None)
     problems = recipe_mod.validate_recipe(profile, recipe, confirmed=sel.confirmed, values=values)
     if problems:
         raise TaskError("recipe_invalid", problems[0].code)
-    pl = task.place_v2(root, sel.folder_rel, table_rel, module_name, data_exists=False)
+    pl = task.place_v2(root, sel.folder_rel, table_rel, module_name, data_exists=plan is None)
     rendered = tpl.render_recipe_script(
         entry,
         recipe,
@@ -134,18 +201,48 @@ def prepare(root: Path, sel: task.Selection) -> task.PreparedV2:
         expected = tpl.expected_fingerprints(values, recipe)
     except tpl.LargeRuleError as exc:
         raise TaskError("recipe_invalid", exc.code) from None
-    src_real = projectenv.contained_path(root, ref.source_rel)
-    if src_real is None:
-        raise dp.PrepareError("data_changed", 409)
     root_real = Path(os.path.realpath(root))
-    src_ref = {
-        "kind": "data_file",
-        "path_rel": Path(src_real).relative_to(root_real).as_posix(),
-        "sha256": plan.meta["source"]["sha256"],
-        "size": int(plan.meta["source"]["size"]),
-    }
+
+    def rel(p: Path) -> str:
+        return p.relative_to(root_real).as_posix()
+
+    if plan is not None:
+        src_real = projectenv.contained_path(root, ref.source_rel)
+        if src_real is None:
+            raise dp.PrepareError("data_changed", 409)
+        src_ref = {
+            "kind": "data_file",
+            "path_rel": rel(Path(src_real)),
+            "sha256": plan.meta["source"]["sha256"],
+            "size": int(plan.meta["source"]["size"]),
+        }
+        src_path = Path(src_real)
+        extra = [(plan.script_path, plan.script_bytes), (plan.table_path, plan.table_bytes)]
+        info = {
+            "tier": TIER,
+            "prepare_script": rel(plan.script_path),
+            "table": rel(plan.table_path),
+            **facts_of(plan.meta),
+        }
+        record = {
+            "table": rel(plan.table_path),
+            "sha256": hashlib.sha256(plan.table_bytes).hexdigest(),
+            "size": len(plan.table_bytes),
+            "script": rel(plan.script_path),
+            "source_rel": ref.source_rel,
+            "meta": plan.meta,
+        }
+    else:  # 表已在项目里：数据文件引用就是它（采用时的 sha256），不新建别的
+        src_path = pl.data_path
+        src_ref = {
+            "kind": "data_file",
+            "path_rel": rel(src_path),
+            "sha256": ref.adopted_sha256,
+            "size": len(table_bytes),
+        }
+        extra, record = [], None
+        info = {"tier": TIER, "table": rel(src_path), "reused_table": True, **ref.facts}
     sel2 = replace(sel, recipe=recipe, table=table_rel, data_sha256=values.sha256)
-    rel = lambda p: p.relative_to(root_real).as_posix()  # noqa: E731
     return task.PreparedV2(
         selection=sel2,
         values=values,
@@ -158,12 +255,11 @@ def prepare(root: Path, sel: task.Selection) -> task.PreparedV2:
         not_plotted=task.unplotted_rows(values, recipe),
         cell_stats=P.cell_stats(values, recipe),
         source_refs=[src_ref],
-        source_paths=[Path(src_real)],
-        extra_files=[(plan.script_path, plan.script_bytes), (plan.table_path, plan.table_bytes)],
-        prepared_info={
-            "tier": TIER,
-            "prepare_script": rel(plan.script_path),
-            "table": rel(plan.table_path),
-            **facts_of(plan.meta),
-        },
+        source_paths=[src_path],
+        extra_files=extra,
+        prepared_info=info,
+        adopt_record=record,
     )
+
+
+task.register_prepared_preparer(prepare)

@@ -230,13 +230,13 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **不起「读懂数据」**（`understanding` 键没有，零次模型请求）；本期**没有新增发给模型的内容**。
 
 **建议画法的换算**（`ai_data_propose.suggested_answers`，纯函数）：`finish(plot=…)` 的 `{y, x, group}` →默认 `answers`：`y` 只收表里的数值列、去重、至多 8 个（`SUGGEST_MAX_Y` = `MULTI_Y_MAX`）；数值 / 日期的 `x` → `x`；
-**文字的 `x` → `x: "none"` + `group: <列>`**（同时另给了合格的 `group` 时分组留着、`x` 记 `none`）；`group` 只收文字分组列 / 整数编码类别列；与纵轴相撞的 `x` / `group` 丢掉；纵轴一个都不合法 = 整份忽略走规则，不报错。用户请求里显式给的 `answers` 逐键优先。
+**文字的 `x` → `x: "none"` + `group: <列>`**（同时另给了合格的 `group` 时分组留着、`x` 记 `none`）；`group` 只收文字分组列 / 整数编码类别列；与纵轴相撞的 `x` / `group` 丢掉；纵轴一个都不合法 = 整份忽略走规则，不报错。用户请求里显式给的 `answers` 逐键优先。**规则（维护者 2026-11-30 认可）：文字 `x` 与另给的合格 `group` 并存时，留 `group`、`x` 记 `none`（不静默改写用户或模型点名的分组）。**
 
 **提交事务**：会话记着「读的是整理好的表」（`Session.prepared`）；提交时 `begin_use` 拿**采用门**（`adopting`，跨整个任务；失败 / 去重 / 抛异常一律放回 `ready`，文件落盘了才进 `adopted` 并收候选目录），
 `ai_data_prepare.adopt` 拆成 `plan_adopt`（纯读：核候选字节 `prepare_candidate_changed`、核原始数据 `data_changed`、**每次提交尝试时重新选空闲的名字**、算出带来源 `#` 行的字节）与原来的新建。
 `ai_data_prepare_figure.prepare` 按**最终要写的那份字节**重读表（读表行号、`sha256`、期望指纹都从它来；与候选里的表逐行对不上就在写任何文件之前失败），把配方里的 `table` 改写成真名，再交给 `TemplateExecutorV2`：
 项目锁内 **准备脚本 → 整理好的表 → 公共模块 → 画图脚本**，全部经 `scriptlock.create_script`（只新建、已存在即失败），任一步失败（重名赛跑 `prepare_target_exists`、`disk_full`、`data_folder_not_writable`、登记失败 `register_failed`…）撤回本次已建的（字节仍是自己的才删）、目录若是本次建的也撤，
-会话仍是 `ready`。任务类型仍是 `data_to_figure_v2`（`allowed_writes` 上限由 2 改成 4）；`input_refs` 指向**原始文件**（`data_changed` 照旧）。提交成功后同一批里别的备选不能再提交（409 `prepare_not_ready`；表已在项目里，重新出备选即可）。
+会话仍是 `ready`。任务类型仍是 `data_to_figure_v2`（`allowed_writes` 上限由 2 改成 4）；`input_refs` 指向**原始文件**（`data_changed` 照旧）。提交成功后**同一批**里别的备选不能再提交（409 `prepare_not_ready`），但重新出备选**不必再跑一次 AI 整理**，见下一段。
 
 **来源注释与核对档位**：画图脚本的来源注释仍是 `SOURCE_GENERATOR`，`data` 指向 `tavotto_figures/` 里那张表、`sha256` 是那张表（含 `#` 行）的字节——「这张图来自哪份数据」链路（`parse_source_comment` / `annotate_generated_from` / `figureOrigin`）对数据所在目录没有假设，
 前端读这个字段的地方不用改；追溯到原始文件与准备脚本靠那张表开头的 `#` 行（原文件名 / 字节数 / sha256 / 脚本名 / 脚本 sha256 / 行数）。响应里 `prepared: {tier: "B", session, source_bytes, source_sha256, script_sha256, out_sha256, rows_read, rows_written, rows_dropped, accounting, determinism, suggested_roles}`
@@ -247,4 +247,9 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **AI 历史**：`ai_history.HIDDEN_TASK_TYPES = ("data_prepare",)`，`list_sessions` 与 `changes_since` 的 SQL 都不返回这类行（行照常写库）；不动 Task Core 的结构。
 
 **新增稳定码**：无新码（复用 `prepare_not_found` `prepare_not_ready` `prepare_disabled` `prepare_candidate_changed` `prepare_target_exists` `data_changed` `figures_dir_unusable` `prepare_names_exhausted` `disk_full` `data_folder_not_writable` `propose_input_invalid`）。
+
+**采用之后再出备选（同一张整理好的表再画第二张图）**：会话进 `adopted` 时记下已落盘的表（项目相对路径、字节数、sha256、准备脚本路径、原始文件标签、来源证明事实、模型建议的画法；只在进程内、会话还在时有；单独采用与出图合并的采用都记）。
+此后 `propose(prepared=<同一个 sid>)` 仍可用：表取自**会话记下的那一条路径**（不拿请求字符串拼），读之前核它仍是普通文件、路径上没有链接（含上级目录）、字节与采用时一致，不一致 409 `data_changed`、什么都不写；
+走的是「显式指名」的口子，不放开数据发现对 `tavotto_figures/` 的剪枝。响应的 `prepared` 多 `reused_table: true`，档位仍是 B、来源证明照带。随后的 `commit` 只新建画图脚本（+ 公共模块），不再新建准备脚本和表，不改会话状态；
+提交时再核一遍表（`data_changed`）。**现状**：进程重启后会话表没了，sid 不存在 → `prepare_not_found`；怎么从项目里找回已采用的表由界面那一期定，本期不实现。
 

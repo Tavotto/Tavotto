@@ -505,3 +505,90 @@ def test_the_adopted_prepare_script_is_not_registered_or_run_by_the_commit(api, 
     assert "run1_prepare.py" not in json.dumps(
         json.loads((figs / "tavotto_registry.json").read_text())
     )
+
+
+# --------------------------------------------------------------------------- 采用之后再出备选：表取自已落在项目里的那张
+def _adopted_first_figure(client, monkeypatch, figs):
+    sid = ready(client, monkeypatch, plot=PLOT)
+    body = propose(client, sid).get_json()
+    assert client.get(body["items"][0]["thumbnail_url"]).status_code == 200
+    out = commit(client, body["session"], body["items"][0]["id"]).get_json()
+    assert out["task"]["outcome"] == "completed", out
+    assert state_of(client, sid) == "adopted"
+    return sid, out
+
+
+@needs_worker
+def test_after_adoption_a_second_figure_reuses_the_table_without_another_prepare(api, monkeypatch):
+    _m, client, figs, _s = api
+    sid, first = _adopted_first_figure(client, monkeypatch, figs)
+    figures = figs / "data" / "tavotto_figures"
+    table = figures / "run1_prepared.csv"
+    table_bytes = table.read_bytes()
+    r = propose(client, sid)
+    assert r.status_code == 200, r.get_json()
+    body = r.get_json()
+    assert body["kind"] == "candidates" and body["prepared"]["tier"] == "B"
+    assert body["prepared"]["reused_table"] is True and "understanding" not in body
+    assert body["prepared"]["rows_written"] == 30  # 来源证明照带
+    before = tree(figs)
+    assert client.get(body["items"][0]["thumbnail_url"]).status_code == 200
+    assert tree(figs) == before, "出备选与缩略图不写项目"
+    out = commit(client, body["session"], body["items"][0]["id"]).get_json()
+    assert out["task"]["outcome"] == "completed" and out["data_check"] == "verified", out
+    assert out["script"] != first["script"] and out["prepared"]["reused_table"] is True
+    names = sorted(p.name for p in figures.iterdir())
+    assert names.count("run1_prepare.py") == 1 and "run1_prepare_2.py" not in names
+    assert [n for n in names if n.endswith(".csv")] == ["run1_prepared.csv"]
+    assert (figs / first["script"]).is_file() and (figs / out["script"]).is_file()
+    assert table.read_bytes() == table_bytes
+    assert state_of(client, sid) == "adopted"
+
+
+@needs_worker
+def test_standalone_adopt_also_lets_a_later_propose_reuse_the_table(api, monkeypatch):
+    _m, client, figs, _s = api
+    sid = ready(client, monkeypatch, plot=PLOT)
+    assert client.post(f"/api/ai/data-prepare/{sid}/adopt").status_code == 200
+    body = propose(client, sid).get_json()
+    assert body["kind"] == "candidates" and body["prepared"]["reused_table"] is True
+    out = commit(client, body["session"], body["items"][0]["id"]).get_json()
+    assert out["task"]["outcome"] == "completed" and out["data_check"] == "verified", out
+    assert sorted(p.name for p in (figs / "data" / "tavotto_figures").glob("*.csv")) == [
+        "run1_prepared.csv"
+    ]
+
+
+@needs_worker
+@pytest.mark.parametrize("how", ["edited", "symlink", "deleted"])
+def test_a_changed_adopted_table_is_refused_with_zero_writes(api, monkeypatch, how, tmp_path):
+    _m, client, figs, _s = api
+    sid, _first = _adopted_first_figure(client, monkeypatch, figs)
+    body = propose(client, sid).get_json()  # 趁表还好，先出一批
+    table = figs / "data" / "tavotto_figures" / "run1_prepared.csv"
+    good = table.read_bytes()
+    if how == "edited":
+        table.write_bytes(good + b"9,9\n")
+    elif how == "symlink":
+        other = tmp_path / "same.csv"
+        other.write_bytes(good)  # 字节一模一样，但是链接：不认
+        table.unlink()
+        table.symlink_to(other)
+    else:
+        table.unlink()
+    before = tree(figs)
+    r = propose(client, sid)
+    assert r.status_code == 409 and r.get_json()["code"] == "data_changed", r.get_json()
+    c = commit(client, body["session"], body["items"][0]["id"])
+    assert c.status_code == 409 and c.get_json()["code"] == "data_changed"
+    assert tree(figs) == before
+    assert state_of(client, sid) == "adopted"
+
+
+def test_after_a_restart_the_session_is_gone_so_the_adopted_table_cannot_be_found(api, monkeypatch):
+    _m, client, figs, _s = api
+    sid = ready(client, monkeypatch, plot=PLOT)
+    assert client.post(f"/api/ai/data-prepare/{sid}/adopt").status_code == 200
+    ps.SESSIONS.reset_for_tests()  # 进程重启：会话表在内存里
+    r = propose(client, sid)
+    assert r.status_code == 404 and r.get_json()["code"] == "prepare_not_found"

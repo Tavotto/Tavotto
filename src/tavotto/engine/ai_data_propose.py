@@ -195,6 +195,9 @@ class PreparedSource:
     folder_rel: str
     source_rel: str
     facts: dict
+    #: 已采用之后再出备选：表是**已经落在项目里**的那一张（项目相对路径与采用时的 sha256；`table_path` 指向它）；还没采用 = None
+    adopted_table: str | None = None
+    adopted_sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -209,6 +212,9 @@ class PreparedRef:
         Path  # 候选会话目录：提交时的临时读表文件放这里（在 `data_dir()/cache/` 下，随会话删）
     )
     facts: dict
+    #: 已采用之后出的备选：提交只新建画图脚本（+ 公共模块），表就是项目里这一张（路径 + 采用时的 sha256）；否则 None
+    adopted_table: str | None = None
+    adopted_sha256: str | None = None
 
 
 #: 整理好的表在候选目录里的占位路径（预览用；落盘时的真名在提交那一刻才选，配方里的 `table` 随之改写）
@@ -1650,6 +1656,11 @@ def propose(
         prepared_values = adf.inspect_data_source(
             prepared.table_path, None, v2=True, allow_large=True
         )
+        if (
+            prepared.adopted_sha256 is not None
+            and prepared_values.sha256 != prepared.adopted_sha256
+        ):
+            raise ProposeError("propose_data_changed")  # 采用后这张表被改了：不读
         summary = replace(
             prepared_values,
             rows=[],
@@ -1826,6 +1837,7 @@ def propose(
                 "session": prepared.session,
                 **prepared.facts,
                 "suggested_roles": bool(prepared.roles),
+                **({"reused_table": True} if prepared.adopted_table is not None else {}),
             }
         }
 
@@ -1978,6 +1990,8 @@ def propose(
                 prepared.facts["out_sha256"],
                 sdir,
                 dict(prepared.facts),
+                prepared.adopted_table,
+                prepared.adopted_sha256,
             )
             if prepared is not None
             else None

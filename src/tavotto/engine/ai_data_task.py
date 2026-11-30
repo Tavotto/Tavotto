@@ -595,15 +595,28 @@ class PreparedV2:
     extra_files: list[tuple[Path, bytes]] = field(default_factory=list)
     #: 让 AI 整理数据的出图提交：核对档位 / 来源证明的事实（响应用）与整理好的表的项目相对路径
     prepared_info: dict | None = None
+    #: 让 AI 整理数据的出图提交：新建了「表」时，会话要记下的已采用记录（`{table, sha256, size, script, source_rel, meta}`）；复用已采用的表 = None
+    adopt_record: dict | None = None
+
+
+#: 让 AI 整理数据的出图提交的「准备」实现：由 `ai_data_prepare_figure` 在 import 时登记（依赖方向是它 → 本模块）
+_PREPARED_PREPARER = None
+
+
+def register_prepared_preparer(fn) -> None:
+    global _PREPARED_PREPARER
+    _PREPARED_PREPARER = fn
 
 
 def prepare_v2(root: Path, sel: Selection) -> PreparedV2:
     """重读数据（sha256 必须还是出备选时那一份，否则 `propose_data_changed`）→ 重新校验配方 → 选落点 → 模板出脚本与公共模块 →
     期望数据指纹与覆盖情况。纯读，不写任何东西。"""
     if sel.prepared is not None:
-        from . import ai_data_prepare_figure  # 延迟：它 import 本模块
-
-        return ai_data_prepare_figure.prepare(root, sel)
+        if (
+            _PREPARED_PREPARER is None
+        ):  # `ai_data_prepare_figure` 没被加载（它在 import 时登记自己；这里不反向 import，免得成环）
+            raise TaskError("recipe_invalid", "prepared_unavailable")
+        return _PREPARED_PREPARER(root, sel)
     if sel.merge is not None:
         return _prepare_merged(root, sel)
     module_name, module_bytes = ai_data_template.runtime_module()
