@@ -228,9 +228,23 @@ def run_environment_selftest(ctx, args: dict) -> ToolResult:
         report = selftest_report(res, probe, facts)
         report["outcome"] = "error"
         report["error_type"] = type(exc).__name__
-        return err("selftest_crashed", json.dumps(report, ensure_ascii=False, indent=1))
+        return _without_tail_in_transcript(
+            err("selftest_crashed", json.dumps(report, ensure_ascii=False, indent=1)), report
+        )
     report = selftest_report(res if isinstance(res, dict) else {}, probe, facts)
-    return ok(
-        json.dumps(report, ensure_ascii=False, indent=1),
-        "environment self-test " + report["outcome"],
+    return _without_tail_in_transcript(
+        ok(
+            json.dumps(report, ensure_ascii=False, indent=1),
+            "environment self-test " + report["outcome"],
+        ),
+        report,
     )
+
+
+def _without_tail_in_transcript(result: ToolResult, report: dict) -> ToolResult:
+    """`stderr_tail` 只给本机模型（ADR 0221 §五，同 `read_environment_checks` 的 `detail_tail`）：进「修复经过」转录
+    （→ 诊断包 detail-runs.json）的是去掉它的结构化投影。"""
+    result.transcript_content = json.dumps(
+        {k: v for k, v in report.items() if k != "stderr_tail"}, ensure_ascii=False, indent=1
+    )
+    return result

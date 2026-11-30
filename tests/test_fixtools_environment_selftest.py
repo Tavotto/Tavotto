@@ -493,3 +493,30 @@ def test_probe_leaves_the_environment_alone(box, monkeypatch):
 
 def test_worker_subprocess_is_still_a_separate_process():
     assert subprocess.Popen is not None  # 防止上面的 monkeypatch 漏到别的用例（夹具已还原）
+
+
+def test_stderr_tail_stays_out_of_the_repair_transcript(box):
+    """`stderr_tail` 只给本机模型：转录（→ 诊断包 detail-runs.json 的 fix_sessions）里有结论与账本、没有自检原文（#2397 Codex）。"""
+    sentinel = "LOCAL-ONLY-SELFTEST-STDERR-4417"
+    ctx = _ctx(box, _runner(_blocked_res(), {"stderr_tail": "Traceback...\n" + sentinel}))
+    out = _result(ctx)
+    assert sentinel in out["stderr_tail"]  # 模型这一侧仍拿得到
+    dumped = json.dumps(ctx.transcript, ensure_ascii=False)
+    assert "run_environment_selftest" in dumped
+    assert sentinel not in dumped and "stderr_tail" not in dumped
+    (entry,) = ctx.transcript
+    kept = json.loads(entry["text"])
+    assert kept["outcome"] == out["outcome"] and kept["path_facts"] == out["path_facts"]
+
+
+def test_crashed_selftest_keeps_stderr_out_of_the_transcript(box):
+    sentinel = "LOCAL-ONLY-CRASH-STDERR-9902"
+
+    def boom(python, *, probe):
+        probe["stderr_tail"] = sentinel
+        raise RuntimeError("no")
+
+    ctx = _ctx(box, boom)
+    r = call(ctx, "run_environment_selftest", {"env": "e"})
+    assert r.is_error and sentinel in r.content
+    assert sentinel not in json.dumps(ctx.transcript, ensure_ascii=False)
