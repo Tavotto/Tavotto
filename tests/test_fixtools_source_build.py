@@ -17,6 +17,7 @@ from contextlib import nullcontext
 
 import pytest
 
+from support import procprobe
 from tavotto.engine import deprepair, managedenv, pool, sourcebuild
 from tavotto.engine.fixtools import AuditLog, executors
 from tests import test_fixtools_change as _tc, test_fixtools_package_availability as _pa
@@ -702,16 +703,8 @@ def make_hanging_sdist(root, name="tvhang"):
 
 
 def _pid_gone(pid, wait=5.0):
-    import time
-
-    end = time.time() + wait
-    while time.time() < end:
-        try:
-            os.kill(pid, 0)
-        except ProcessLookupError:
-            return True
-        time.sleep(0.05)
-    return False
+    # 不直接 `os.kill(pid, 0)`：Windows 上那会终止进程（#523）；走 tests/support/procprobe（也认僵尸为「不在」）
+    return procprobe.wait_gone(pid, timeout=wait)
 
 
 def _hang_env(tmp_path, monkeypatch):
