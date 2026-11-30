@@ -333,9 +333,18 @@ def _repair_incomplete_font_registry() -> bool:
 
         if usable(manager.ttflist):
             return False
-        fresh = font_manager.FontManager()
-        if not usable(fresh.ttflist):
-            return False
+        # Fast path: the default family ships inside Matplotlib itself
+        # (mpl-data/fonts/ttf). Read only those files first. A full
+        # FontManager() also enumerates every system font (on macOS through
+        # `system_profiler`, ~20 s), and since the user's cache is never
+        # rewritten, every new worker would pay that again on each build.
+        fresh_ttf = _bundled_ttf_entries(font_manager)
+        fresh_afm = []
+        if not usable(fresh_ttf):
+            fresh = font_manager.FontManager()
+            if not usable(fresh.ttflist):
+                return False
+            fresh_ttf, fresh_afm = fresh.ttflist, fresh.afmlist
 
         def key(entry):
             return tuple(
@@ -364,8 +373,8 @@ def _repair_incomplete_font_registry() -> bool:
             return keep + [entry for entry in discovered if key(entry) not in known]
 
         clear_cached = manager._findfont_cached.cache_clear
-        ttf = merged(manager.ttflist, fresh.ttflist)
-        afm = merged(manager.afmlist, fresh.afmlist)
+        ttf = merged(manager.ttflist, fresh_ttf)
+        afm = merged(manager.afmlist, fresh_afm)
         manager.ttflist[:] = ttf
         manager.afmlist[:] = afm
         clear_cached()
@@ -376,6 +385,22 @@ def _repair_incomplete_font_registry() -> bool:
             file=sys.stderr,
         )
         return False
+
+
+def _bundled_ttf_entries(font_manager) -> list:
+    """FontEntry list for the TrueType faces shipped in Matplotlib's own data dir.
+
+    Unreadable files are skipped, as Matplotlib's own scan does; an empty list
+    sends the caller to the full system rescan.
+    """
+    ttf_dir = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
+    out = []
+    for path in sorted(font_manager.findSystemFonts(fontpaths=[ttf_dir], fontext="ttf")):
+        try:
+            out.append(font_manager.ttfFontProperty(font_manager.get_font(path)))
+        except Exception:  # noqa: BLE001 — same tolerance as FontManager's own scan
+            continue
+    return out
 
 
 #: safe worker 要装进私有包的引擎模块——**整条平铺 import 闭包**，一次装完
