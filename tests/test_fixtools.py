@@ -745,6 +745,9 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "list_environments",
         "read_logs",
         "lookup_package",
+        # ADR 0221 修订 §十-1：出站查资料（outward，只读；细节见 tests/test_fixtools_reference_lookup.py）
+        "search_fix_references",
+        "read_reference",
         "try_import",
         "try_run",
         # ADR 0197：小实验（细节见 tests/test_fixtools_snippet.py）
@@ -808,6 +811,9 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "link_data_file",
         "ignore_import_folder",
         "run_command",
+        # ADR 0221 修订 §十-1：每会话第一次问用户
+        "search_fix_references",
+        "read_reference",
     }
 
 

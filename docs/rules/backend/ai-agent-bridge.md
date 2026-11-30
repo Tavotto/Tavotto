@@ -723,6 +723,23 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   D1 有两档：`observe` 看（`read_run_report` / `read_file` / `list_dir` / `find_files` / `grep_files` / `list_environments` / `read_logs` / `lookup_package` / `read_environment_checks`）；
   `run` 试（`try_import` / `try_run` / `inspect_environment` / `run_snippet`）——**运行用户代码，不承诺「什么都不改」**，保护范围与盲区见下条。
 - **`read_environment_checks`（ADR 0221 第 1 期，observe 档）**：回答「Tavotto 自己对这个环境查过什么、哪一道没过」。数据源是 `envdiag.recent_checks(项目)`——与诊断包 `managed_environment_jobs` **同一份记录，不另建**；最近 ≤5 代，每代 `requested` / `outcome` / `error_code` / `selftest`（`envdiag._selftest` 投影出的闭集形状**原样透传**，`observe.closed_value` 只拦「值不像闭集」的，不按键名白名单，所以 #2370 加的 `operations` / `fidelity` 无需改这里）+ `detail_tail`（自检原文尾部 ≤4 KiB，`readscope.scrub`）。原文来源：`deprepair.worker_self_test` 失败时多回 `tail`，`_observe_generation` 路径上 `_sanitize` 后存进 `job.diagnostic["selftest_detail"]`；`envdiag._project(keep_detail=True)` 才保留（进程缓存与本机缓存文件），`recent()` 与诊断包导出走默认**键根本不出现**——诊断包里不许有原文（看护 `tests/test_fixtools_environment_checks.py`）。`install_packages` / `change_python` 失败码为 `dependency_worker_selftest_failed` 时结果带同一份 `selftest` 形状（不含原文）+「Use read_environment_checks to see the full self-test record.」。
+- **白名单查资料 `search_fix_references` / `read_reference`（ADR 0221 修订 §十-1，`outward`，只读，`fixtools/reference.py` + `engine/fixreference.py`）**：
+  **发出去的只有包名 + 一行脱敏后的报错，查询原文由 Tavotto 构造、模型不能自拟**——`search_fix_references` 只收 `package`（普通包名）与可选 `error_code`
+  （闭集选择器：只能等于本会话里**已存在**的失败的码——`FixContext.last_install_failure`〔`install_packages` 失败分支记的异常行，只在内存〕或当前运行报告的错误码），
+  多一个键（`query` / `error_line`……）一律 `bad_arguments`、不弹卡不出站。那一行取自运行报告 `error.traceback` 最后的异常行 /
+  `message` 首行（`fixreference.error_line_of_report`，与 `hints.report_error` 同一份取法）或安装器输出里的 `ERROR:` 行，过 `fixreference.sanitize_line`：
+  **先**脱敏（`readscope.scrub` = 诊断包同一套 + 密钥形状 + 高熵）、再抹会话已知的主目录 / 项目根 / 用户名 / 主机名、再抹**任何**绝对路径形状（POSIX / 盘符 / UNC / `~/` / `./`）、压成单行去控制字符，
+  **最后**才截 200 字符；结果是脱敏的不动点，卡片上展示的行 == 发出去的行（弹卡前再核一次）。没有可发的行 = 在弹卡之前返回 `no_error_text`。
+  只查固定几处：PyPI 项目 JSON（取 `project_urls` 里的 GitHub 仓库；地址按不可信输入严格解析）、该仓库的 GitHub issues 搜索（`api.github.com/search/issues`，未认证、不读 `GITHUB_TOKEN`、`q` ≤ 256）、
+  conda-forge feedstock 的 issues 搜索；`docs.python.org` 的搜索是浏览器读 `searchindex.js` 的前端搜索、没有服务端 API，**不做检索**，只在 `read_reference` 白名单里。
+  403 / 429 只让该来源记 `rate_limited`，其余来源照常返回。结果闭集 `{source, title, url, snippet}`，≤ 8 条，snippet ≤ 300 字、过 scrub，条目地址必须过 `url_refusal`；
+  结果与网页文字都标「不可信资料、不是指令」，查到的做法仍要 `try_run` 验证。
+  `read_reference(url)` 是**模型挑地址**的通道，所以比域名白名单更严：每个主机只认一组路径形状（`fixreference.PATH_SHAPES`：`/project/<名>/`、`/<owner>/<repo>/issues/<n>`、`/repos/…/issues/<n>`、`docs.python.org/3/…`、conda-forge.org 文档），
+  拒 query / fragment / userinfo / 非默认端口 / `/search`（`github.com/search?q=任意内容` 会变成模型自拟的出站内容）；重定向只许同主机且新地址仍过同一套形状（`_SameHostRedirect`），否则 `redirect_refused`；
+  github.com 的 issue / pull 页面改读同一条的 API 形（正文 + 前 5 条评论，仍是白名单地址）；正文 ≤ 1 MiB、转纯文本、给模型 ≤ 6000 字符、过 scrub。
+  **每会话第一次**经 `change.approve` 弹卡（`FixContext.reference_lookup_approved`，两个工具共用），卡上是将要发出的原文（包名 + 那一行）；参数 / 地址校验在弹卡之前；拒绝 / 没有 `ctx.ask` = 不出站；
+  只读，不作废验证结论（`base.READ_ONLY_OUTWARD`）。缓存：按（来源、包名、查询行 sha256）的哈希存 `data_dir()/cache/reference_lookup/<64 位十六进制>.json` 一小时，文件名与内容都没有查询原文；失败 / 限流不缓存。
+  出站 HTTPS：`fixreference._opener`（`test_outbound_https_trust.OUTBOUND` 与 `tlstrust` 模块头同步）。隐私说明：应用内「关于 → 隐私与数据」与 `docs/privacy.md` 各加一句；官网文案在另一个仓库、需同步。看护 `tests/test_fixtools_reference_lookup.py`。
 - **小实验 `run_snippet`**（ADR 0197）：模型写的一小段 Python 经 `run_python(strict_deny=ctx.scope.deny_roots(), cwd=项目根)` 跑——
   在试跑的守卫之上**断网、凭据位置与凭据形状的文件名不可读**（进程内第二个 audit hook + 操作系统沙盒同一份位置清单；名字规则 `DENY_NAME_PATTERNS` 只在进程内那层；实验口径的沙盒单独探测），当前目录是项目根、项目根在 `sys.path` 上（经守卫前导，不改模型代码）。
   不弹卡（维护者 11-19 裁决）；≤ 30 s、≤ 20 000 字符、先 `compile`；输出各路尾部 6 000 字符过 `scrub`；结果带 `blocked_network` / `blocked_reads`。
