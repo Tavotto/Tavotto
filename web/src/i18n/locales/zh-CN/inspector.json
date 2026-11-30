@@ -772,7 +772,6 @@
     "rasterKind": "图的种类",
     "rasterKindTip": "自动判断的，不对可以在这里改",
     "rasterKindAuto": "自动",
-    "rasterKindAutoLooks": "自动（{{looks}}）",
     "rasterKindLooks": {
       "photo": "看起来是照片",
       "line_art": "看起来是线条图",

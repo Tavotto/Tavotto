@@ -582,23 +582,43 @@ export function RasterKindSelect({ panel }: { panel: PanelObject }) {
   const seen = useAssetStore((s) => s.byId[panel.fileId]?.raster_kind?.status)
   const auto = isRasterKind(seen) ? seen : null
   const confirmed = isRasterKind(panel.rasterKind) ? panel.rasterKind : null
-  const looks = auto ? pn(`rasterKindLooks.${auto}`) : null
+  const autoName = auto ? pn(`rasterKindName.${auto}`) : null
   const options: SelectOption<'auto' | RasterKind>[] = [
     {
       value: 'auto',
-      label: looks ? pn('rasterKindAutoLooks', { looks }) : pn('rasterKindAuto'),
+      // 「自动」后面跟次级浅色的识别结果；没有结果只写「自动」
+      label: autoName ? (
+        <>
+          {pn('rasterKindAuto')}
+          <span className="text-ink-3"> · {autoName}</span>
+        </>
+      ) : (
+        pn('rasterKindAuto')
+      ),
     },
-    ...RASTER_KINDS.map((k) => ({ value: k, label: pn(`rasterKindName.${k}`) })),
+    // 「自动」与具体图类之间一条 1px 淡线，不加小标题
+    ...RASTER_KINDS.map((k, i) => ({
+      value: k,
+      label: pn(`rasterKindName.${k}`),
+      rowClass: i === 0 ? 'mt-1.5 before:absolute before:inset-x-1 before:-top-1 before:h-px before:bg-border/50' : undefined,
+    })),
   ]
   return (
     <Select
       value={confirmed ?? 'auto'}
       onChange={(v) => setPanelRasterKind(panel.id, v === 'auto' ? null : v)}
       options={options}
-      triggerLabel={confirmed ? pn(`rasterKindName.${confirmed}`) : (looks ?? pn('rasterKind'))}
+      triggerLabel={confirmed ? pn(`rasterKindName.${confirmed}`) : auto ? pn(`rasterKindLooks.${auto}`) : pn('rasterKind')}
       ariaLabel={pn('rasterKind')}
       title={pn('rasterKindTip')}
-      className="w-auto min-w-0 max-w-full"
+      contentAlign="end"
+      // 行内轻触发器：默认无底无框，悬停 / 打开才浮一层暖灰底（打开时不画 accent 边，键盘聚焦环仍在）；
+      // 自动识别的结果用次级字色，用户确认后提深一档
+      className={cn(
+        'h-6 w-auto min-w-0 max-w-full shrink-0 gap-1 border-transparent bg-transparent px-1.5 hover:border-transparent hover:bg-surface-hover',
+        'data-[state=open]:border-transparent data-[state=open]:bg-surface-hover',
+        confirmed ? 'text-ink' : 'text-ink-2',
+      )}
     />
   )
 }
@@ -613,26 +633,36 @@ function PanelQuality({ objs }: { objs: PanelObject[] }) {
        type-number 的值，`bad` 只换字色，不铺 surface-2 / danger-surface（打磨 O1） */
     <div className="mt-4 flex flex-col gap-1.5">
       <p className="-mb-0.5 flex h-4 items-center type-section">{pn('diagnostics')}</p>
-      {items.map((q) => (
-        <Tip key={q.id} label={q.hint} side="left">
-          <div>
-            <Row label={q.label} labelWidth={INSPECTOR_LABEL_W}>
-              {q.raster ? (
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                  <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>
-                    {q.value}
-                  </span>
-                  <RasterKindSelect panel={q.raster} />
-                </div>
-              ) : (
-                <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>
-                  {q.value}
-                </span>
-              )}
-            </Row>
-          </div>
-        </Tip>
-      ))}
+      {items.map((q) =>
+        q.raster ? (
+          /* 位图行：提示只包标签和数值；下拉在行尾右对齐，菜单打开时不出提示（它不在 Tip 里） */
+          <Row
+            key={q.id}
+            labelWidth={INSPECTOR_LABEL_W}
+            label={
+              <Tip label={q.hint} side="left">
+                <span>{q.label}</span>
+              </Tip>
+            }
+          >
+            {/* 右缘越过状态槽（w-5 + gap），与「层级 >」那几行的箭头对齐 */}
+            <div className="flex w-[calc(100%+1.5rem)] shrink-0 items-center justify-between gap-2">
+              <Tip label={q.hint} side="left">
+                <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>{q.value}</span>
+              </Tip>
+              <RasterKindSelect panel={q.raster} />
+            </div>
+          </Row>
+        ) : (
+          <Tip key={q.id} label={q.hint} side="left">
+            <div>
+              <Row label={q.label} labelWidth={INSPECTOR_LABEL_W}>
+                <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>{q.value}</span>
+              </Row>
+            </div>
+          </Tip>
+        ),
+      )}
       {objs.length > 4 && (
         <p className="text-xs text-ink-3">{pn('morePanels', { count: objs.length - 4 })}</p>
       )}

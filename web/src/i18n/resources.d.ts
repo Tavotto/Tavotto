@@ -6624,7 +6624,6 @@ export default interface Resources {
       "ptHintBad": "原图 {{base}} pt × 缩放 {{scale}}%，有效字号低于 6 pt，不满足出版可读性",
       "rasterKind": "图的种类",
       "rasterKindAuto": "自动",
-      "rasterKindAutoLooks": "自动（{{looks}}）",
       "rasterKindLooks": {
         "combination": "看起来是组合图",
         "line_art": "看起来是线条图",

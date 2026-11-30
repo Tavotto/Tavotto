@@ -793,7 +793,6 @@
     "rasterKind": "Image type",
     "rasterKindTip": "Detected automatically — change it here if it’s wrong",
     "rasterKindAuto": "Auto",
-    "rasterKindAutoLooks": "Auto · {{looks}}",
     "rasterKindLooks": {
       "photo": "Looks like a photo",
       "line_art": "Looks like line art",
