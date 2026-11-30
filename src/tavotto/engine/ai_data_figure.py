@@ -1198,7 +1198,7 @@ def _read_small_text_table(
     上限沿用 `MAX_BYTES` / `MAX_ROWS` / `MAX_COLUMNS`。只读：数据文件不被改写。后缀是 `.csv` / `.tsv` / `.tab` 而嗅探不出读法时，
     退回老读法（第一行是表头、按后缀分隔），错误码与 v1 逐字相同。"""
     p = Path(path)
-    suffix = p.suffix.lower()
+    suffix = _effective_suffix(p)
     try:
         size = p.stat().st_size
         if size > SMALL_BYTES:
@@ -1647,7 +1647,7 @@ def _read_large_text_table(p: Path, *, header_row: int | None, size: int) -> Tex
     """大表（超过 `SMALL_BYTES` / `SMALL_ROWS`）的 `read_text_table`：判定与小表同一套（同一个 `_detect`、同一组错误码与「认得准 / 猜的」口径），
     只是流式读。`.xvg` 要整份改写文本，大表不支持（`data_too_large`）。嗅探 / 预览 / 说明行只看开头 `LARGE_HEAD_BYTES`；
     读法里的 `header_row` 在大表里总是显式的行号（不去判断「整份没有 `#` 行」）。"""
-    suffix = p.suffix.lower()
+    suffix = _effective_suffix(p)
     if suffix in XVG_SUFFIXES + JSONL_SUFFIXES:
         return _unreadable("data_too_large")  # 要整份改写文本，大表不支持
     try:
@@ -1837,9 +1837,12 @@ NEVER_DATA_SUFFIXES = (
 #: 超过 `MAX_BYTES` 的文件（读表本来就拒）与空文件不看
 SNIFF_HEAD_BYTES = 64 * 1024
 SNIFF_MAX_FILES = 200
-#: 文本判据（保守：宁可不列）：表头之后至少 `SNIFF_MIN_RECORDS - 1` 行数据；数据块要占非注释行的 `SNIFF_MIN_BLOCK_SHARE` 以上
-#: （前面最多是说明行）；块里数值格的占比不低于 `SNIFF_MIN_NUMERIC_SHARE`
+#: 文本判据（以结构一致性为主，细则见 `_sniff_text`）：只有空白分隔的才要求数值格占比 `SNIFF_MIN_NUMERIC_SHARE`；数据块要占非注释行的
+#: `SNIFF_MIN_BLOCK_SHARE` 以上（前面最多是说明行）
 SNIFF_MIN_RECORDS = 5
+SNIFF_MIN_RECORDS_EXPLICIT = (
+    4  # 逗号 / 制表符 / 分号分隔：表头 + 至少 3 行数据（`percent_strings` 这类小表有 6 行）
+)
 SNIFF_MIN_BLOCK_SHARE = 0.5
 SNIFF_MIN_NUMERIC_SHARE = 0.5
 #: 文件头的魔数：认得就是二进制 / 别的格式（不用再解码）
@@ -1856,6 +1859,18 @@ _SNIFF_CACHE_MAX = 4096
 _SNIFF_LOCK = threading.Lock()
 
 
+#: 内容认出来的文件按它的种类对应的后缀规则读（与同内容的该后缀文件逐项相同）
+_KIND_SUFFIX = {"csv": ".csv", "tsv": ".tsv", "text": ".txt"}
+
+
+def _effective_suffix(p: Path) -> str:
+    """读文本表时用的「后缀」：后缀本身（小写）；不在名单里的文件取 `table_kind` 种类对应的后缀（`csv` → `.csv` 等），这样内容相同就读出相同的表。"""
+    suffix = p.suffix.lower()
+    if suffix in _SUFFIX_KIND:
+        return suffix
+    return _KIND_SUFFIX.get(table_kind(p) or "", suffix)
+
+
 def may_be_data_name(name: str) -> bool:
     """纯字符串、不碰文件系统：这个文件名**可能**是数据文件（后缀在名单里，或不在闭集里）。给「脚本来源注释里的数据路径」这类只有名字的场合；
     是不是真的数据文件仍由发现遍历（`walk_data_files`）+ `table_kind` 说了算。"""
@@ -1869,7 +1884,7 @@ def table_kind(path: str | Path) -> str | None:
     """这份文件按哪种读法读：`csv` / `tsv` / `text` / `xvg` / `jsonl` / `xlsx` / `legacy`（`.xls` / `.xlsb`，拒绝读），不是数据文件 = `None`。
 
     **后缀在名单里**（`TABLE_SUFFIXES` + 旧 Excel）：只看后缀，不碰文件系统，与以前逐字相同。**不在名单里**（含没有后缀）：后缀不在
-    `NEVER_DATA_SUFFIXES` 才读文件开头一小段按内容判（`sniff_kind`），只会得到 `xlsx` / `text` / `None`。父进程读表、生成脚本挑读表那一句、
+    `NEVER_DATA_SUFFIXES` 才读文件开头一小段按内容判（`sniff_kind`），只会得到 `xlsx` / `csv` / `tsv` / `text` / `None`。父进程读表、生成脚本挑读表那一句、
     概览、发现，全部经这一个函数。**不抛异常**、只读。"""
     p = Path(path)
     kind = _SUFFIX_KIND.get(p.suffix.lower())
@@ -1932,61 +1947,92 @@ def _sniff_uncached(path: Path, size: int) -> str | None:
             return None
     if head.startswith(_BINARY_MAGIC):
         return None
-    return "text" if _sniff_text(head, truncated=size > len(head)) else None
+    return _sniff_text(head, truncated=size > len(head))
 
 
-def _sniff_text(head: bytes, *, truncated: bool) -> bool:
-    """开头一段是不是「通用文本表」（与 `.txt` / `.dat` 同一条读法）。同一套嗅探（`decode_text` / `_detect`），再叠一层更严的保守判据：
-    有至少 `SNIFF_MIN_RECORDS` 条等宽记录（表头 + 数据）、至少两列、有数值列、数据块占非注释行的一半以上、块里数值格不少于一半、
-    没有「整列同一个文字」（`key = 1` / 竖线表格的分隔符列）、不是 `key: value` 清单；`RaggedLayout`（列数对不上）不收；散文 / 源码 / 标记 / 空文件都不是。"""
+_PERCENT = re.compile(r"[-+]?\d+(?:\.\d+)?\s*%")
+#: 空白分隔时「整列都是它」的记号：`key = 1`、`| 1 | 2 |`、`a : 1`——配置 / 标记的形状，不是测量
+_PUNCT_ONLY = re.compile(r"[^\w\s]+")
+
+
+def _sniff_num(cell: str) -> bool:
+    """嗅探用的「像数」：`_numlike` 加上单个百分数（`52.3%`；整列带 % 读表时才按数，嗅探只要认得它是数）。"""
+    return _numlike(cell) or bool(_PERCENT.fullmatch(cell.strip()))
+
+
+def _sniff_text(head: bytes, *, truncated: bool) -> str | None:
+    """开头一段是不是文本表，是则给读法 `csv` / `tsv` / `text`（后缀不在名单里的文件，之后就按这个种类对应的后缀规则读，与同内容的 `.csv` / `.tsv` / `.txt`
+    逐项相同：见 `_effective_suffix`），不是则 `None`。同一套嗅探（`decode_text` / `_detect`），判据以**结构一致性**为主：
+
+    * 有明确分隔符（逗号 / 分号 → `csv`，制表符 → `tsv`）：数据块里各记录列数一致、≥ 2 列、≥ `SNIFF_MIN_RECORDS_EXPLICIT` 条记录（表头 + 至少 3 行数据），
+      且**至少一列是数值列**（`_numeric_columns`：该列多数格是数，百分数算数）。文字分类列多、数值列少是常态，不因此拒收；同值整列（单位 / 批次）也常见，不拒收。
+    * 只有空白分隔（`text`，散文风险高所以更严）：≥ `SNIFF_MIN_RECORDS` 条记录、块里数值格占 `SNIFF_MIN_NUMERIC_SHARE` 以上、没有整列是同一个纯标点记号的列
+      （`=` / `|` / `:`）、不是 `key: value` 清单。
+    * 都要：数据块占非注释行的 `SNIFF_MIN_BLOCK_SHARE` 以上（前面可以有说明行）、不超过 `MAX_COLUMNS` 列；`RaggedLayout`（列数对不上）不收；
+      散文 / 源码 / 标记 / 没有数值列的日志与清单 / 空文件都不是。"""
     utf16 = head.startswith((b"\xff\xfe", b"\xfe\xff"))
     if truncated:
         head = (
             head[: len(head) // 2 * 2] if utf16 else head[: head.rfind(b"\n") + 1]
         )  # 只留整行（也避开半个多字节字符）
     if not head or (b"\x00" in head and not utf16):
-        return False
+        return None
     decoded = decode_text(head)
     if decoded is None:
-        return False
+        return None
     text = decoded[0]
     if truncated:
         text = text[: text.rfind("\n") + 1]
     if "\x00" in text or _ctrl_heavy(text) or not text.strip():
-        return False
+        return None
     if text.lstrip().startswith(("<", "{", "#!", "%PDF")):
-        return False  # 标记语言 / JSON / 脚本 / PDF；`#` 开头的注释头是仪器导出的常态，不拦
+        return None  # 标记语言 / JSON / 脚本 / PDF；`#` 开头的注释头是仪器导出的常态，不拦
     try:
-        layout = _detect(text, ".txt")
-        if not isinstance(layout, TextLayout):
-            return False
+        # 按种类逐个试：`.csv` 规则找到逗号 / 分号分隔 → csv；`.tsv` 规则找到制表符 → tsv；否则 `.txt` 的通用嗅探（只收空白分隔）。
+        # 读它之后用的就是同一套后缀规则（`_effective_suffix`），所以这里判的和之后读的是同一个布局
+        layout = kind = None
+        for suffix, delims in ((".csv", (",", ";")), (".tsv", ("\t",)), (".txt", ("ws",))):
+            got = _detect(text, suffix)
+            if isinstance(got, TextLayout) and got.delimiter in delims:
+                layout, kind = got, {",": "csv", ";": "csv", "\t": "tsv"}.get(got.delimiter, "text")
+                break
+        if layout is None or kind is None:
+            return None
+        explicit = layout.delimiter != "ws"
         recs = delimited_records(text, layout.delimiter)
         plain = [r for r in recs if not _is_hash(r[1])]
         blk = _block(recs)
     except csv.Error:
-        return False
+        return None
     if blk is None:
-        return False
+        return None
     width, block, _count = blk
     body = [r for r in block if not _is_hash(r[1])]
-    if width > MAX_COLUMNS or len(body) < SNIFF_MIN_RECORDS:
-        return False
+    need = SNIFF_MIN_RECORDS_EXPLICIT if explicit else SNIFF_MIN_RECORDS
+    if width > MAX_COLUMNS or len(body) < need:
+        return None
     if len(body) < SNIFF_MIN_BLOCK_SHARE * len(plain):
-        return False
+        return None
     data = body[1:]  # 第一条可能是表头：数值判据只看它之后的行
+    if explicit:
+        tail = data[-50:]
+        has_numeric = any(
+            (vals := [r[1][j].strip() for r in tail if r[1][j].strip()])
+            and sum(_sniff_num(v) for v in vals) >= 0.5 * len(vals)
+            for j in range(width)
+        )
+        return kind if has_numeric else None
     cells = [c.strip() for _, r in data for c in r if c.strip()]
-    if not cells or sum(_numlike(c) for c in cells) < SNIFF_MIN_NUMERIC_SHARE * len(cells):
-        return False
-    for j in range(
-        width
-    ):  # 整列是同一个文字（不是数）：`key = 1`、`| 1 | 2 |` 的竖线列——配置 / 标记，不是测量
+    if not cells or sum(_sniff_num(c) for c in cells) < SNIFF_MIN_NUMERIC_SHARE * len(cells):
+        return None
+    for j in range(width):
         col = {r[1][j].strip() for r in data}
-        if len(col) == 1 and not _numlike(next(iter(col))):
-            return False
+        if len(col) == 1 and _PUNCT_ONLY.fullmatch(next(iter(col)) or "x") is not None:
+            return None
     firsts = [r[1][0].strip() for r in data]
     if width <= 3 and sum(f.endswith((":", "=")) for f in firsts) >= 0.9 * len(firsts):
-        return False  # `name: 5` 一类的键值清单
-    return True
+        return None  # `name: 5` 一类的键值清单
+    return kind
 
 
 def walk_data_files(

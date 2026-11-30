@@ -791,10 +791,14 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 1. **读法只有一个出处：`table_kind(path)`**，结果 `csv` / `tsv` / `text` / `xvg` / `jsonl` / `xlsx` / `legacy`（`.xls` / `.xlsb`，拒绝读）/ `None`（不是数据文件）。
    * 后缀在 `TABLE_SUFFIXES` 或旧 Excel 名单里：只看后缀、不碰文件系统，**与以前逐字相同**（`.csv` 里装着别的东西也仍按 `.csv` 读，不被内容「纠正」）。`TABLE_SUFFIXES` 本身一个字没动。
-   * 后缀不在名单里（含没有后缀）且不在下面的闭集里：只读开头 `SNIFF_HEAD_BYTES`（64 KiB）按内容判，**只会得到 `xlsx` / `text` / `None`**——不认内容是 `.xvg` / JSON Lines 的未知后缀文件（它们要整份改写文本，靠后缀才不误伤）。
+   * 后缀不在名单里（含没有后缀）且不在下面的闭集里：只读开头 `SNIFF_HEAD_BYTES`（64 KiB）按内容判，**只会得到 `xlsx` / `csv` / `tsv` / `text` / `None`**——不认内容是 `.xvg` / JSON Lines 的未知后缀文件（它们要整份改写文本，靠后缀才不误伤）。
 2. **判据（保守：宁可不列）**。
    * `xlsx`：文件头是 zip（`PK\x03\x04`）且 `xlsxread.XlsxBook` 打得开、至少一张表；成员数 / 声明与实际解压大小 / 重名 / 加密 / 路径穿越 / DOCTYPE 的防护全在 `XlsxBook` 里，这里不另写一份、也不绕过；任何 `XlsxError` = 不是数据文件（不报错）。不是工作簿的 zip 不是数据文件。
-   * `text`：开头按整行截断（避开半个多字节字符与截断的末行）→ 魔数（PNG / PDF / ELF / SQLite / gzip 等）与 NUL / 控制字符占比（与 `read_text_table` 共用 `_ctrl_heavy`）→ 编码（`decode_text`，UTF-8 / BOM / UTF-16 / GB18030）→ 以 `<` `{` `#!` `%PDF` 开头的（标记语言 / JSON / 脚本 / PDF）不收 → **同一套** `_detect`（与 `.txt` / `.dat` 同一条读法，未知后缀本来就走这一条）→ 再叠 `_sniff_text` 的更严判据：`RaggedLayout` 不收；至少 `SNIFF_MIN_RECORDS = 5` 条等宽记录（表头 + 4 行数据）且至少两列、不超过 `MAX_COLUMNS`；数据块占非注释行的 `SNIFF_MIN_BLOCK_SHARE = 0.5` 以上（前面可以有仪器的说明行，但散文夹着几行数字不算）；块里数值格占 `SNIFF_MIN_NUMERIC_SHARE = 0.5` 以上；没有「整列同一个文字」的列（`key = 1` 的等号列、`| 1 | 2 |` 的竖线列）；不是 `name: 5` 一类的键值清单。
+   * 文本表：开头按整行截断（避开半个多字节字符与截断的末行）→ 魔数（PNG / PDF / ELF / SQLite / gzip 等）与 NUL / 控制字符占比（与 `read_text_table` 共用 `_ctrl_heavy`）→ 编码（`decode_text`，UTF-8 / BOM / UTF-16 / GB18030）→ 以 `<` `{` `#!` `%PDF` 开头的不收 → 再按种类逐个用**同一套** `_detect`：`.csv` 规则找到逗号 / 分号分隔 → `csv`；`.tsv` 规则找到制表符 → `tsv`；`.txt` 的通用嗅探找到空白分隔 → `text`。判据以**结构一致性**为主（2026-11-30 用 91 份真实表实测后从「数值格过半」改成这样：原判据漏了 `fmri` / `tips` / `Titanic` 这类文字分类列多的表和只有几行的小表）：
+     * 有明确分隔符（`csv` / `tsv`）：数据块里各记录列数一致、≥ 2 列、≤ `MAX_COLUMNS`、记录数 ≥ `SNIFF_MIN_RECORDS_EXPLICIT = 4`（表头 + 3 行数据；实测最小的真表 `percent_strings` 是表头 + 6 行），且**至少一列是数值列**（该列非空格多数是数，单个百分数 `52.3%` 算数）。不再要求全表数值格过半，也不拒收「整列同值」（单位列、批次列、尾部多出的空列都常见）。没有数值列的 CSV 形状日志（时间戳, 级别, 消息）、英文散文、清单一律不收。
+     * 只有空白分隔（`text`，散文风险高，更严）：记录数 ≥ `SNIFF_MIN_RECORDS = 5`；块里数值格占 `SNIFF_MIN_NUMERIC_SHARE = 0.5` 以上；没有「整列都是同一个纯标点记号」的列（`key = 1` 的 `=`、竖线表格的 `|`，判的是记号的形状而不是「同值」）；不是 `name: 5` 一类的键值清单。
+     * 都要：数据块占非注释行的 `SNIFF_MIN_BLOCK_SHARE = 0.5` 以上（前面可以有仪器的说明行，散文夹着几行数字不算）；`RaggedLayout`（列数对不上）不收。
+   * **同内容读出同表**：内容认出的文件按它的种类读——`table_kind` 给 `csv` / `tsv` / `text`，`_effective_suffix` 把它换算成 `.csv` / `.tsv` / `.txt` 交给 `read_text_table`，所以同一份内容无论叫 `t.csv` 还是 `t.rawdata`，读出的状态、错误码、表头行、列、行都逐项相同（含「没认准、要点表头行」的 `two_row_header`：两种名字都是 `unsure` / `data_header_invalid`）。
    * 取舍：**只有一列的数字清单不收**（没有横轴也没有分组，没法画，而这类文件更常是别的东西；`.txt` 本来也不认）；数据块之后还有别的尾行（页脚）的不收（与 `.txt` 的 `data_ragged` 同一类，用户把它改成 `.txt` 就能走「指定表头行」）。
    * 整份读下来才发现是 `data_not_table` / `data_binary` / `data_empty` 的，文件夹摘要与 `/api/ai/data-files` 直接**不列**（`NOT_DATA_CODES`，只对后缀不在名单里的文件；名单内后缀照旧报出来）。
 3. **明显不是数据的后缀不看内容**（闭集 `NEVER_DATA_SUFFIXES`，小写带点，与 `TABLE_SUFFIXES` 不相交）：源码 / 脚本（内容是代码，行宽碰巧整齐也不是数据）、文档 / 标记 / 配置（含 `.json` / `.xml` / `.md` / `.yaml`，散文或键值）、图片 / 音视频 / 字体（二进制）、压缩包 / 可执行 / 库 / 编译产物 / 镜像（二进制）、二进制数据容器（`.npy` / `.h5` / `.parquet` 等本链路不读）、编辑器与系统的临时文件。**不含** `.log` / `.out` / `.res` / `.dat`。隐藏文件、Excel 锁文件 `~$*`、`PRUNE_DIRS` 与 Tavotto 自己的输出目录（`tavottofile` 等）、链接、FIFO / 设备照旧不进。

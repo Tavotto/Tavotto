@@ -75,27 +75,31 @@ def put_text(folder: Path, name: str, text: str, encoding="utf-8") -> Path:
 
 # =========================================================================== 1. 正例：认出来、读对
 @pytest.mark.parametrize(
-    "name,body,delim,cols",
+    "name,body,delim,cols,kind",
     [
-        ("run.out", "time signal\n" + WS_BODY, "ws", ["time", "signal"]),
-        ("run.log", CSV_BODY, ",", ["time", "signal"]),
-        ("run.res", TAB_BODY, "\t", ["time", "signal"]),
-        ("noext", "time signal\n" + WS_BODY, "ws", ["time", "signal"]),
-        ("scan.data1", CSV_BODY, ",", ["time", "signal"]),
-        ("hash.out", HASH_BODY, "ws", ["time", "signal"]),
-        ("UPPER.OUT", "time signal\n" + WS_BODY, "ws", ["time", "signal"]),
+        ("run.out", "time signal\n" + WS_BODY, "ws", ["time", "signal"], "text"),
+        ("run.log", CSV_BODY, ",", ["time", "signal"], "csv"),
+        ("run.res", TAB_BODY, "\t", ["time", "signal"], "tsv"),
+        ("noext", "time signal\n" + WS_BODY, "ws", ["time", "signal"], "text"),
+        ("scan.data1", CSV_BODY, ",", ["time", "signal"], "csv"),
+        ("hash.out", HASH_BODY, "ws", ["time", "signal"], "text"),
+        ("UPPER.OUT", "time signal\n" + WS_BODY, "ws", ["time", "signal"], "text"),
     ],
 )
-def test_a_regular_numeric_table_is_recognised_whatever_its_name(tmp_path, name, body, delim, cols):
+def test_a_regular_numeric_table_is_recognised_whatever_its_name(
+    tmp_path, name, body, delim, cols, kind
+):
     p = put_text(tmp_path, name, body)
-    assert adf.table_kind(p) == "text"
+    assert adf.table_kind(p) == kind
     found, truncated = adf.walk_data_files(tmp_path)
     assert [f[0] for f in found] == [name] and not truncated
     summ = adf.inspect_data_source(p, None, v2=True)
     assert summ.columns == cols and summ.delimiter == delim and summ.row_count is None
     assert len(summ.rows) == len(TS) and summ.kind is None
-    # 与同内容的 `.txt` 读出来逐格相同：未知后缀走的就是 `.txt` 那一条读法
-    twin = put_text(tmp_path / "twin", "same.txt", body)
+    # 与同内容的该种类后缀（`.csv` / `.tsv` / `.txt`）读出来逐格相同：未知后缀走的就是那一条读法
+    twin = put_text(
+        tmp_path / "twin", "same" + {"csv": ".csv", "tsv": ".tsv", "text": ".txt"}[kind], body
+    )
     t2 = adf.inspect_data_source(twin, None, v2=True)
     assert (t2.columns, t2.rows, t2.delimiter, t2.header_row) == (
         summ.columns,
@@ -137,6 +141,93 @@ def test_the_folder_summary_lists_content_recognised_files_next_to_the_known_one
     assert not prof.skipped and not prof.truncated
 
 
+def _shapes() -> dict[str, str]:
+    """真实数据里常见、曾被「数值格过半」误拒的形状（合成）。"""
+    rng = [(i * 37) % 11 for i in range(40)]
+    fmri = "subject,timepoint,event,region,signal\n" + "".join(
+        f"s{i % 14},{i % 19},{'stim' if i % 2 else 'cue'},{'parietal' if i % 3 else 'frontal'},{(r - 5) / 31:.6f}\n"
+        for i, r in enumerate(rng)
+    )
+    tips = '"total_bill","tip","sex","smoker","day","time","size"\n' + "".join(
+        f'{10 + i * 0.37:.2f},{1 + i * 0.11:.2f},"{"Female" if i % 2 else "Male"}","No","Sun","Dinner",{2 + i % 3}\n'
+        for i in range(30)
+    )
+    likert = "subject,group,pain_score\n" + "".join(
+        f"P{i:02d},{'ctrl' if i < 15 else 'drug'},{1 + (i * 3) % 5}\n" for i in range(30)
+    )
+    bom = "\ufeffdepth_m,temp_C,salinity,,\r\n" + "".join(
+        f"{i * 50},{18.16 - i * 0.5:.2f},{34 + i * 0.05:.3f},,\r\n" for i in range(20)
+    )
+    pct = "成分,占比\nSiO2,52.3%\nAl2O3,18.1%\nFe2O3,9.4%\nCaO,8.8%\nMgO,6.2%\n其它,5.2%\n"
+    titanic = "rownames,Class,Sex,Age,Survived,Freq\n" + "".join(
+        f"{i + 1},{c},{s},{a},{v},{(i * 7) % 40}\n"
+        for i, (c, s, a, v) in enumerate(
+            (c, s, a, v)
+            for c in ("1st", "2nd", "3rd", "Crew")
+            for s in ("Male", "Female")
+            for a in ("Child", "Adult")
+            for v in ("No", "Yes")
+        )
+    )
+    oats = "rownames,B,V,N,Y\n" + "".join(
+        f"{i + 1},{'I' if i < 12 else 'II'},Victory,{0.2 * (i % 4):.1f}cwt,{110 + i * 3}\n"
+        for i in range(24)
+    )
+    two_row = ",Control,Control,Treated,Treated\nTime,rep1,rep2,rep1,rep2\n" + "".join(
+        f"{2 * i},{1 + i * 0.2:.2f},{1.05 + i * 0.2:.2f},{1 + i * 0.5:.2f},{0.95 + i * 0.5:.2f}\n"
+        for i in range(12)
+    )
+    unit_col = "batch,unit,value\n" + "".join(f"B1,mV,{i * 1.5:.1f}\n" for i in range(8))
+    return {
+        "mostly_text_columns": fmri,
+        "quoted_headers_and_categories": tips,
+        "few_columns_integers": likert,
+        "bom_crlf_trailing_delimiters": bom,
+        "percent_strings_few_rows": pct,
+        "row_names_and_factors": titanic,
+        "numbers_with_unit_suffix": oats,
+        "two_row_header": two_row,
+        "constant_unit_column": unit_col,
+    }
+
+
+@pytest.mark.parametrize("shape", sorted(_shapes()))
+def test_real_world_table_shapes_are_recognised_and_read_exactly_like_their_csv_twin(
+    tmp_path, shape
+):
+    body = _shapes()[shape]
+    a = put_text(tmp_path / "a", "t.csv", body)
+    b = put_text(tmp_path / "b", "t.rawdata", body)
+    assert adf.table_kind(a) == "csv" and adf.table_kind(b) == "csv"
+    assert adf.walk_data_files(tmp_path / "b")[0] == [("t.rawdata", len(body.encode()))]
+
+    def outcome(p):
+        t = adf.read_text_table(p)
+        s = t.summary
+        return (
+            t.status,
+            t.code,
+            t.header_line,
+            t.delimiter,
+            s and (s.columns, s.rows, s.units_row, s.no_header),
+        )
+
+    assert outcome(a) == outcome(b)
+
+
+def test_a_two_row_header_asks_for_the_header_row_the_same_way_under_any_name(tmp_path):
+    # 与 `.csv` 一样「没认准、要用户点表头行」（`inspect_data_source` 同码），不是内容识别造成的差异
+    a = put_text(tmp_path / "a", "t.csv", _shapes()["two_row_header"])
+    b = put_text(tmp_path / "b", "t.rawdata", _shapes()["two_row_header"])
+    codes = []
+    for p in (a, b):
+        with pytest.raises(adf.DataSourceError) as e:
+            adf.inspect_data_source(p, None, v2=True)
+        codes.append(e.value.code)
+    assert codes == ["data_header_invalid"] * 2
+    assert adf.read_text_table(b).status == "unsure"
+
+
 # =========================================================================== 2. 反例：不列、不报错
 def _bad_cases() -> dict[str, bytes]:
     py = "import os\n\n\ndef f(x):\n    return x * 2\n\n\nprint(f(3))\nfor i in range(3):\n    print(i)\n"
@@ -160,6 +251,22 @@ def _bad_cases() -> dict[str, bytes]:
         "json.out": json.dumps({"a": list(range(30))}, indent=1).encode(),
         "sh.out": ("#!/bin/sh\n" + "echo 1 2\n" * 12).encode(),
         "short.out": b"a b\n1 2\n3 4\n",
+        "comma_prose.log": (
+            "Well, first, we mixed it, then, as noted, we waited, and, finally, we measured.\n"
+            "Then, after a while, the sample, which was cold, warmed up, slowly, to room temperature.\n"
+            "In short, nothing, really, happened, apart from the usual, expected, drift.\n"
+            "However, later, in the afternoon, the readings, again, looked fine, and stable.\n"
+            "So, to conclude, the run, as planned, ended, without, any, surprises.\n"
+        ).encode(),
+        "csv_log.out": "".join(
+            f"2024-01-01 12:00:{i:02d},{'INFO' if i % 2 else 'WARN'},started job worker\n"
+            for i in range(30)
+        ).encode(),
+        "requirements.out": (
+            "numpy==1.26.4\nmatplotlib>=3.8\nflask>=3.0,<4\npandas==2.2.1\nscipy\nrequests~=2.31\n"
+        ).encode(),
+        "gitignore.out": b"__pycache__/\n*.pyc\n.venv/\nbuild/\ndist/\n*.egg-info/\n.DS_Store\n",
+        "pipe_table.out": ("| a | b |\n|---|---|\n" + "| 1 | 2 |\n" * 8).encode(),
     }
 
 
