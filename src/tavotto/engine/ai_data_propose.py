@@ -182,6 +182,39 @@ def path_key(p: str, *, windows: bool | None = None) -> str:
 
 
 # =========================================================================== 会话
+@dataclass(frozen=True)
+class PreparedSource:
+    """「让 AI 整理数据」整理好的表（ADR 0215 接线第 2 期）作为出备选的输入：由 app 层按会话取出（`ai_data_prepare_figure.resolve`），
+    本模块不认识会话表。`table_path` 是候选目录里的 `out.csv`（只读；调用方不得写）；`roles` 是模型建议的画法（列名）；
+    `facts` 是给响应用的来源证明事实（字节数 / sha256 / 行数，不含文件名与列名）。"""
+
+    session: str
+    cand_sid: str
+    table_path: Path
+    roles: dict
+    folder_rel: str
+    source_rel: str
+    facts: dict
+
+
+@dataclass(frozen=True)
+class PreparedRef:
+    """候选会话记下的「这批备选读的是哪份整理好的表」：提交时凭它重新核对并把三样东西一起新建（`ai_data_prepare_figure`）。"""
+
+    session: str
+    cand_sid: str
+    source_rel: str
+    out_sha256: str
+    work_dir: (
+        Path  # 候选会话目录：提交时的临时读表文件放这里（在 `data_dir()/cache/` 下，随会话删）
+    )
+    facts: dict
+
+
+#: 整理好的表在候选目录里的占位路径（预览用；落盘时的真名在提交那一刻才选，配方里的 `table` 随之改写）
+PREVIEW_TABLE = "tavotto_figures/prepared_table.csv"
+
+
 @dataclass
 class Item:
     id: str
@@ -246,6 +279,8 @@ class Session:
     merge: merge_mod.MergeSpec | None = None
     #: 出备选时用的样式（请求带了出版规范才有；None = 默认规范）。提交按同一份出脚本，预览与落盘的图同宽同字号
     style: dict | None = None
+    #: 读的是「让 AI 整理数据」整理好的表（而不是项目里的某个文件）：`table` 是占位路径，提交时三样东西一起新建
+    prepared: PreparedRef | None = None
 
     def item(self, item_id: str) -> Item | None:
         return self.items.get(item_id)
@@ -1512,6 +1547,7 @@ def propose(
     spec=None,
     font_range=None,
     understand=None,
+    prepared: PreparedSource | None = None,
 ) -> dict:
     """出备选。返回三选一：`{"kind": "ask", question_code, options, unsure}` / `{"kind": "candidates", session, items, dropped}` /
     `{"kind": "nothing", reasons}`。数据读不了（文件夹不存在 / 不在项目内）抛 `DataSourceError`（app 转 400 + 稳定码）。
@@ -1535,7 +1571,12 @@ def propose(
 
     `understand`（可选，布尔）：给 `False` = **不起「读懂数据」的后台任务**（响应里没有 `understanding` 键，不会有一次模型出站）；候选逐字不变。
     不给 / `True` = 与从前逐字相同。给「点选误差线换类型」这类**不是用户在看数据**的重出用：那一次没人在等模型的判断，不该悄悄多发一次。
-    非布尔 = `propose_input_invalid`。进幂等键（有无 `understanding` 键是响应的一部分）。"""
+    非布尔 = `propose_input_invalid`。进幂等键（有无 `understanding` 键是响应的一部分）。
+
+    `prepared`（ADR 0215 接线第 2 期，由 app 层按会话取出）：读「让 AI 整理数据」整理好的表，与 `table` / `tables` / `sheet` / `header_rows` 互斥
+    （给了 = `propose_input_invalid`）；`folder` 取原始数据所在的文件夹（请求里的 `folder` 忽略）。表是候选目录里的只读文件，**不起「读懂数据」**
+    （不发任何模型请求）；模型在 `finish(plot=…)` 里建议的画法换算成默认 `answers`（用户显式给的优先）。响应多一块 `prepared`（核对档位 B 与来源证明事实）。
+    提交（`ai_data_prepare_figure`）把准备脚本、整理好的表、画图脚本三样一起新建。"""
     sweep()
     progress.check()
     if render is not None and render not in RENDER_MODES:
@@ -1556,6 +1597,11 @@ def propose(
     style, spec_digest, spec_bad = parse_spec(spec, font_range)
     if tabs is not None and table is not None:  # `table` 与 `tables` 只能给一个
         raise ProposeError("propose_input_invalid", "tables")
+    if prepared is not None:
+        # 整理好的表只有一张、没有工作表、表头由整理脚本定：与 `table` / `tables` / `sheet` / `header_rows` 互斥；文件夹取原始数据所在的那个
+        if table is not None or tabs is not None or sheet is not None or header_rows:
+            raise ProposeError("propose_input_invalid", "prepared")
+        folder = prepared.folder_rel
     # 幂等键 = (项目, 请求号, 请求内容的摘要)：同一请求号带了不同的回答（换了处理方式）必须重新出图，不回旧的
     digest_parts = [folder, table, sheet, hint, _answers_digest(ans), hrows]
     if auto:
@@ -1564,6 +1610,8 @@ def propose(
         digest_parts.append(["tables", tabs])
     if understand is False:
         digest_parts.append("no_understanding")
+    if prepared is not None:
+        digest_parts.append(["prepared", prepared.session, prepared.cand_sid])
     if spec_digest is not None:
         digest_parts.append(["spec", spec_digest])
     digest = hashlib.sha256(
@@ -1578,7 +1626,9 @@ def propose(
     def remember(response: dict, session_id: str | None = None) -> dict:
         return _remember(project, client_request_id, response, session_id, digest)
 
-    if tabs is None:
+    if prepared is not None:
+        table, sheet = PREVIEW_TABLE, None  # 请求里 `answers` 的 table / sheet 在这里没有意义
+    elif tabs is None:
         table = table or ans.get("table")
         sheet = sheet or ans.get("sheet")
     try:
@@ -1595,7 +1645,34 @@ def propose(
     folder_rel = folder_path.relative_to(root_real).as_posix() if folder_path != root_real else ""
     merged: merge_mod.MergedEntry | None = None
     merged_values: adf.DataSummary | None = None
-    if tabs is not None:
+    prepared_values: adf.DataSummary | None = None
+    if prepared is not None:
+        prepared_values = adf.inspect_data_source(
+            prepared.table_path, None, v2=True, allow_large=True
+        )
+        summary = replace(
+            prepared_values,
+            rows=[],
+            row_numbers=[],
+            row_count=prepared_values.row_count
+            if prepared_values.large is not None
+            else len(prepared_values.rows),
+        )
+        profile = adf.FolderProfile(
+            (adf.TableEntry(PREVIEW_TABLE, prepared_values.sheet, False, summary),),
+            (),
+            False,
+            None,
+        )
+        for key, val in suggested_answers(prepared_values, prepared.roles).items():
+            if key not in ans:  # 用户在请求里显式给的优先
+                ans[key] = val
+        # 建议里的一个列不能同时又是用户指定的纵轴 / 另一个角色：撞了就丢建议里的那一项
+        taken = set(ans["y"] if isinstance(ans.get("y"), list) else [ans.get("y")])
+        for key in ("x", "group"):
+            if key in ans and ans[key] in taken and ans[key] != "none":
+                ans.pop(key)
+    elif tabs is not None:
         got = _read_merged(root, folder_path, folder_rel, tabs, hrows)
         if isinstance(got, str):
             return remember({"kind": "nothing", "reasons": [got], "dropped": []})
@@ -1644,7 +1721,13 @@ def propose(
         if isinstance(chosen, str):
             return remember({"kind": "nothing", "reasons": [chosen], "dropped": []})
         if values_key != (chosen.path, chosen.sheet):
-            values = merged_values if merged is not None else _table_for_values(folder_path, chosen)
+            values = (
+                merged_values
+                if merged is not None
+                else prepared_values
+                if prepared_values is not None
+                else _table_for_values(folder_path, chosen)
+            )
             values_key = (chosen.path, chosen.sheet)
         if rules:
             bad = recipe_mod.check_cell_rules(list(rules.values()), chosen.summary, values)
@@ -1733,18 +1816,32 @@ def propose(
             "group_column": merged.merge.column,
         }
 
+    def prepared_info() -> dict:
+        """整理好的表：核对档位与来源证明事实（闭集字段；不含文件名 / 列名 / 脚本内容）。"""
+        if prepared is None:
+            return {}
+        return {
+            "prepared": {
+                "tier": PREPARED_TIER,
+                "session": prepared.session,
+                **prepared.facts,
+                "suggested_roles": bool(prepared.roles),
+            }
+        }
+
     def basics() -> dict:
         """懒模式响应里**说清这次用了什么**：表 / 表头行 / 列角色与可换的列 / 默认决定 / 自动跳过的文字格。"""
         if not auto:
-            return merged_info()
+            return {**merged_info(), **prepared_info()}
         return {
             **merged_info(),
+            **prepared_info(),
             "render": "lazy",
             "table": merged.merge.sources[0].path if merged is not None else chosen.path,
             "sheet": chosen.sheet,
             "header_row": values.header_line,
             # 这次读的那份数据文件的原始字节 sha256（单份；合画没有）：前端把它记进图的来历，之后「数据变了没有」只看它（`data_digest` 同一口径）
-            **({"data_sha256": values.sha256} if merged is None else {}),
+            **({"data_sha256": values.sha256} if merged is None and prepared is None else {}),
             "units_row": values.units_row,  # 表头后紧跟的单位行已被切掉（它是 `header_row + 1` 行）；没有 = False
             "roles": res.roles,
             "defaults": defaults,
@@ -1775,6 +1872,10 @@ def propose(
         if merged is not None:
             for src in merged.merge.sources:
                 _stage_table(sdir, folder_path / PurePosixPath(src.rel), src.rel)
+        elif prepared is not None:
+            progress.check()
+            make_room(prepared_values.size)
+            _stage_table(sdir, prepared.table_path, PREVIEW_TABLE)
         else:
             progress.check()
             make_room(values.size)
@@ -1869,6 +1970,18 @@ def propose(
         lazy=auto,
         large=values.large is not None,
         style=style,
+        prepared=(
+            PreparedRef(
+                prepared.session,
+                prepared.cand_sid,
+                prepared.source_rel,
+                prepared.facts["out_sha256"],
+                sdir,
+                dict(prepared.facts),
+            )
+            if prepared is not None
+            else None
+        ),
     )
     with _LOCK:
         _SESSIONS[sid] = sess
@@ -1896,7 +2009,7 @@ def propose(
         **({"figure_style": figure_style(style)} if style is not None else {}),
         **basics(),
     }
-    if auto and understand is not False and not hrows and not user_took_over:
+    if auto and understand is not False and not hrows and not user_took_over and prepared is None:
         # 第 1 步「读懂数据」：有可用的 Key 连接才起后台任务、响应里才多这一个键；没有时响应与从前逐字相同
         und = roles_mod.start(
             project=project,
@@ -1908,6 +2021,44 @@ def propose(
         if und is not None:
             out["understanding"] = und
     return remember(out, sid)
+
+
+#: 整理好的表的核对档位（ADR 0215 第一节）：B = 画图这一段同 A（对象是准备好的表），准备这一段只有来源证明
+PREPARED_TIER = "B"
+
+
+def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
+    """模型在 `finish(plot=…)` 里建议的画法 `{y: [列], x?, group?}` → 默认 `answers`（ADR 0215 修订 2026-11-28 的换算）：
+    纵轴只收表里的数值列（去重，至多 `SUGGEST_MAX_Y` = `MULTI_Y_MAX` 个）；数值 / 日期的 x → `x`；**文字的 x → `x: "none"` + `group: <列>`**
+    （规则里文字列当横轴是主分组而不是 x；同时另给了分组列时分组列留着、x 记 `none`）；`group` 只收文字分组列 / 整数编码的类别列。
+    列不存在 / 不合法逐项忽略；纵轴一个都不合法 = 整份忽略（回 `{}` 走规则），不报错。纯函数，不碰文件系统。"""
+    if not isinstance(roles, dict):
+        return {}
+    cols = values.per_column
+    ys: list[str] = []
+    for c in roles.get("y") or []:
+        if isinstance(c, str) and c in cols and c not in ys and recipe_mod.numeric_like(cols[c]):
+            ys.append(c)
+    ys = ys[: recipe_mod.MULTI_Y_MAX]
+    if not ys:
+        return {}
+    out: dict = {"y": ys[0] if len(ys) == 1 else ys}
+    x, group = roles.get("x"), roles.get("group")
+    if not (isinstance(group, str) and group in cols and group not in ys):
+        group = None
+    elif not (group in values.groups or recipe_mod.numcat_pick_ok(values, group)):
+        group = None
+    if isinstance(x, str) and x in cols and x not in ys:
+        c = cols[x]
+        if c.kind == "date" or recipe_mod.numeric_like(c):
+            out["x"] = x
+        elif x in values.groups:  # 文字列当横轴
+            out["x"] = "none"
+            if group is None:
+                group = x
+    if group is not None:
+        out["group"] = group
+    return out
 
 
 def _user_took_over(ans: dict) -> bool:

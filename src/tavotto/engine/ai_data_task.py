@@ -19,6 +19,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import hashlib
 import json
@@ -481,10 +482,17 @@ class PlacementV2:
 
 
 def place_v2(
-    root: Path, folder_rel: str, table_rel: str, module_name: str, stem_base: str | None = None
+    root: Path,
+    folder_rel: str,
+    table_rel: str,
+    module_name: str,
+    stem_base: str | None = None,
+    *,
+    data_exists: bool = True,
 ) -> PlacementV2:
     """把数据文件夹与数据文件钉在项目内（`contained_path`，realpath 之后判；不跟随指到项目外的链接）并选一个空闲的 stem。
     stem 规则沿用 v1（避开已登记的、同名脚本、同名产物，casefold 比较），只是在 `tavotto_figures/` 里找。
+    `data_exists=False`（让 AI 整理数据的出图提交用）：数据文件是这次提交要一起新建的整理好的表，此刻还不在磁盘上——不核「文件存在」，其余（钉在项目内）不变。
     `stem_base`（合画用）：stem 的主干**原样**取它（不加 `_figure`；名字见 `ai_data_merge.merged_stem`）而不是数据文件名；`folder_rel` 在合画时是落点目录。"""
     try:
         folder_norm = ai_data_propose.normalize_rel(folder_rel)
@@ -502,7 +510,7 @@ def place_v2(
     if data_real is None:
         raise ai_data_figure.DataSourceError("data_path_outside_project")
     data_path = Path(data_real)
-    if not data_path.is_file():
+    if data_exists and not data_path.is_file():
         raise ai_data_figure.DataSourceError("data_not_found")
     figures_dir = folder / FIGURES_DIR
     base = stem_base or ai_data_figure.stem_for(Path(table_norm).name)
@@ -562,6 +570,8 @@ class Selection:
     merge: ai_data_merge.MergeSpec | None = None
     #: 出备选时用的样式（`Session.style`）：落盘的脚本与选中的预览图同一份；None = 默认规范
     style: dict | None = None
+    #: 读的是「让 AI 整理数据」整理好的表：提交时准备脚本、整理好的表、画图脚本三样一起新建（`table` 是占位路径，真名在提交时选）
+    prepared: ai_data_propose.PreparedRef | None = None
 
 
 @dataclass
@@ -581,11 +591,19 @@ class PreparedV2:
     source_paths: list[Path] = field(
         default_factory=list
     )  # 与 `source_refs` 逐项对应的项目内真实路径（提交前再核一遍 sha256 用）
+    #: 与画图脚本**一起新建**的文件 `(路径, 字节)`（让 AI 整理数据：准备脚本 + 整理好的表）；提交时先于公共模块与画图脚本新建，任一步失败全部撤回
+    extra_files: list[tuple[Path, bytes]] = field(default_factory=list)
+    #: 让 AI 整理数据的出图提交：核对档位 / 来源证明的事实（响应用）与整理好的表的项目相对路径
+    prepared_info: dict | None = None
 
 
 def prepare_v2(root: Path, sel: Selection) -> PreparedV2:
     """重读数据（sha256 必须还是出备选时那一份，否则 `propose_data_changed`）→ 重新校验配方 → 选落点 → 模板出脚本与公共模块 →
     期望数据指纹与覆盖情况。纯读，不写任何东西。"""
+    if sel.prepared is not None:
+        from . import ai_data_prepare_figure  # 延迟：它 import 本模块
+
+        return ai_data_prepare_figure.prepare(root, sel)
     if sel.merge is not None:
         return _prepare_merged(root, sel)
     module_name, module_bytes = ai_data_template.runtime_module()
@@ -734,7 +752,7 @@ class DataFigureV2Adapter:
         problems = []
         if envelope.executor != ai_tasks.DETERMINISTIC:
             problems.append("executor_must_be_deterministic")
-        if not envelope.new_figures or not 1 <= len(envelope.allowed_writes) <= 2:
+        if not envelope.new_figures or not 1 <= len(envelope.allowed_writes) <= MAX_V2_WRITES:
             problems.append("one_script_and_optional_module")
         kinds = [r.get("kind") for r in envelope.input_refs]
         if not kinds or any(k != "data_file" for k in kinds):
@@ -977,8 +995,18 @@ class TemplateExecutorV2:
             elif not pl.figures_dir.is_dir():
                 raise TaskError("figures_dir_unusable", pl.figures_dir.name)
             module_created = False
+            made_extras: list[tuple[Path, bytes]] = []
             try:
-                with scriptlock.script_guard(pl.module_path):
+                with contextlib.ExitStack() as guards:
+                    # 与画图脚本一起新建的文件（让 AI 整理数据：准备脚本 + 整理好的表）：先于公共模块与脚本；已存在 = 失败，全部撤回
+                    for path, data in prep.extra_files:
+                        guards.enter_context(scriptlock.script_guard(path))
+                        try:
+                            scriptlock.create_script(path, data)
+                        except FileExistsError:
+                            raise TaskError("prepare_target_exists", path.name) from None
+                        made_extras.append((path, data))
+                    guards.enter_context(scriptlock.script_guard(pl.module_path))
                     state = common_module_state(pl.module_path, prep.module)
                     if state == "conflict":
                         raise TaskError("common_module_conflict", pl.module_name)
@@ -1009,8 +1037,9 @@ class TemplateExecutorV2:
                             raise TaskError("register_failed", type(exc).__name__) from None
             except BaseException as exc:
                 if not cand.committed:
-                    # 公共模块与脚本要么都在要么都不在：脚本半截写失败时 `create_script` 已删掉它，这里再撤回本次新建的公共模块与目录
-                    self._undo(pl, prep, module_created, made_dir)
+                    # 公共模块与脚本要么都在要么都不在：脚本半截写失败时 `create_script` 已删掉它，这里再撤回本次新建的公共模块、
+                    # 一起新建的文件与目录
+                    self._undo(pl, prep, module_created, made_dir, made_extras)
                 mapped = None if cand.committed else write_failure(exc)
                 if mapped is not None:
                     raise mapped from None
@@ -1021,12 +1050,24 @@ class TemplateExecutorV2:
             cand.refresh = self._refresh(pl.script_rel)
 
     @staticmethod
-    def _undo(pl: PlacementV2, prep: PreparedV2, module_created: bool, made_dir: bool) -> None:
+    def _undo(
+        pl: PlacementV2,
+        prep: PreparedV2,
+        module_created: bool,
+        made_dir: bool,
+        made_extras: list[tuple[Path, bytes]] = (),  # type: ignore[assignment]
+    ) -> None:
         """没提交成功时撤回本次新建的东西：只删**本次新建**且字节仍是我们写的那一份（复用的公共模块、别人的文件一律不碰）。"""
         if module_created:
             try:
                 if pl.module_path.read_bytes() == prep.module:
                     pl.module_path.unlink()
+            except OSError:
+                pass
+        for path, data in reversed(list(made_extras)):
+            try:
+                if path.read_bytes() == data:
+                    path.unlink()
             except OSError:
                 pass
         if made_dir:
@@ -1046,6 +1087,8 @@ def envelope_for_v2(
     writes = [pl.script_rel]
     if common_module_state(pl.module_path, prepared.module) == "absent":
         writes.append(pl.module_rel)
+    root_real = Path(os.path.realpath(project_key))
+    writes += [p.relative_to(root_real).as_posix() for p, _b in prepared.extra_files]
     return ai_tasks.TaskEnvelope.from_dict(
         {
             "schema_version": ai_tasks.SCHEMA_VERSION,
@@ -1068,6 +1111,9 @@ def envelope_for_v2(
         }
     )
 
+
+#: 一次落盘最多新建几个文件：画图脚本 + 公共模块；让 AI 整理数据时再加准备脚本与整理好的表
+MAX_V2_WRITES = 4
 
 ADAPTER_V2 = DataFigureV2Adapter()
 

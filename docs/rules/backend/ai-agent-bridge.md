@@ -1144,6 +1144,9 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
 - **写入面**：任务契约 `allowed_writes=[]`、`writes_user_files=False`，`run_task` 的放行条件不动；失败 / 取消 / 超限候选与试跑目录都删；`adopt` 之前项目文件夹逐字节不变。
 - **发给模型的内容**：见 `prepare_tools` 模块说明的逐项清单（改它要同步 ADR 0215 与隐私文字）。
 - **盲区**：读白名单与断网的进程内钩子靠防篡改三条守着（`stdlib` 收窄版），C 层 / ctypes（导入不拦）绕得过、Windows 只有这一层且未验证；取消经 `trial.run_python(cancel=…)` 杀在跑的试跑（与超时同一条收场路径，`status: cancelled`）；输入的 sha256 只在第一次 `check` 算一次，之后比文件身份。
+- **出备选读候选表 + 采用与出图提交合成一步（接线第 2 期，`engine/ai_data_prepare_figure.py`；ADR 0215「接线第 2 期」一节有全文）**：`propose(prepared=<sid>)` 与 `table/tables/sheet/header_rows` 互斥、不起「读懂数据」、候选目录里放 `out.csv` 副本；
+  提交 = `SESSIONS.begin_use`（采用门）→ `ai_data_prepare.plan_adopt`（纯读、每次重新选名字）→ `TemplateExecutorV2` 在项目锁内新建 准备脚本 → 表 → 公共模块 → 画图脚本（`PreparedV2.extra_files`，任一步失败全撤）。
+  `*_prepare.py`（`tavotto_figures/` 之下）不进静态起草（`discover.is_prepare_script`）；`ai_history.HIDDEN_TASK_TYPES` 让 `data_prepare` 行不进历史列表 / 变更流。看护 `tests/test_ai_data_prepare_figure.py`。
 - **会话层与接口（接线第 1 期，`engine/ai_data_prepare_session.py`、`app.py` 的 `/api/ai/data-prepare/*`；ADR 0215「接线第 1 期」一节有全文）**：
   **两个开关都要显式 true**：总开关（现读 `engine_ai_figure_edit.enabled()`，只在 `app._data_prepare_gate` 一处；#2422 合入后与 `/api/ai/data-*` 一起改成 `ai_data_gate.enabled()`）
   与子开关 `ai.data_figure.prepare`（`prepare_enabled()`，默认关；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，

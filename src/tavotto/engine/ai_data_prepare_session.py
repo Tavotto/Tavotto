@@ -578,9 +578,9 @@ class PrepareSessions:
             self._drop_locked(job.sid)
         return {"discarded": True}
 
-    def adopt(self, sid: object, scope: str, project_root: Path) -> dict:
-        """采用 = 调 `ai_data_prepare.adopt`（只新建、已存在就失败、写进 `<数据文件夹>/tavotto_figures/`）；与出图提交合并留给下一个 PR。
-        同一会话只采用一次（`adopting` 门 + 终态 `adopted`）：重复点击不会再得到 `_2` 号的副本。"""
+    def begin_use(self, sid: object, scope: str, project_root: Path) -> tuple[PrepareJob, str]:
+        """拿到「采用」门（`adopting`）：只有 `ready` 且没有别的采用在进行才给；回 `(job, 候选 sid)`。必须成对调 `end_use`。
+        与出图合并的采用（`ai_data_prepare_figure`）和单独采用共用这一道门：重复点击 / 并发提交只有一个能进。"""
         if not prepare_enabled():
             raise SessionError("prepare_disabled", 404)
         job = self._find(sid, scope)
@@ -590,12 +590,29 @@ class PrepareSessions:
             if Path(project_root).resolve() != job.project_root.resolve():
                 raise SessionError("prepare_not_found", 404)
             job.adopting = True
-            cand_sid = job.cand.sid
+            return job, job.cand.sid
+
+    def end_use(self, job: PrepareJob, adopted: bool) -> None:
+        """放下 `begin_use` 的门。`adopted` 真 = 文件已落盘：会话进终态 `adopted`、候选目录收掉；假 = 原样回到 `ready`（可重试）。"""
+        with self._lock:
+            cand = job.cand
+            if adopted:
+                job.adopting, job.cand, job.state = False, None, STATE_ADOPTED
+                if job.sid in self._by_id:
+                    self._by_id.move_to_end(job.sid)
+            else:
+                job.adopting = False
+        if adopted and cand is not None:
+            dp.remove_dir(cand.dir)
+
+    def adopt(self, sid: object, scope: str, project_root: Path) -> dict:
+        """采用 = 调 `ai_data_prepare.adopt`（只新建、已存在就失败、写进 `<数据文件夹>/tavotto_figures/`）；与出图提交合并的版本见 `ai_data_prepare_figure`。
+        同一会话只采用一次（`adopting` 门 + 终态 `adopted`）：重复点击不会再得到 `_2` 号的副本。"""
+        job, cand_sid = self.begin_use(sid, scope, project_root)
         try:
             out = dp.adopt(cand_sid, job.project_root)
         except BaseException:
-            with self._lock:
-                job.adopting = False
+            self.end_use(job, False)
             raise
         with self._lock:
             job.adopting, job.cand, job.state = False, None, STATE_ADOPTED
@@ -609,6 +626,13 @@ class PrepareSessions:
         if job.state != STATE_READY or job.adopting or job.cand is None:
             return None
         return dp.candidate_table(job.cand.sid)
+
+    def ready_info(self, sid: object, scope: str) -> tuple[str, Path] | None:
+        """`ready` 且没人在采用时的 `(候选 sid, 项目根)`；别的状态 None；不在 / 别的项目抛 `prepare_not_found`。"""
+        job = self._find(sid, scope)
+        if job.state != STATE_READY or job.adopting or job.cand is None:
+            return None
+        return job.cand.sid, job.project_root
 
     def roles(self, sid: object, scope: str) -> dict:
         job = self._find(sid, scope)
