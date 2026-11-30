@@ -4523,3 +4523,31 @@ def test_script_plan_diff_counts_only_real_changes_when_the_agent_rewrites_newli
     _diff, added, removed = changeplan.script_diff("fig.py", base, fixed)
     assert (added, removed) == (1, 1)
     assert fixed.count(base_eol) == len(lines) and (base_eol == b"\r\n" or b"\r" not in fixed)
+
+
+# --- inspect_environment：探测代码不许起子进程（Lab：platform.release() 在 Windows 上会 `cmd /c ver`，被试跑守卫拦出附注、JSON 读不回）
+def test_inspect_environment_probe_never_goes_through_platform_uname_on_windows():
+    from tavotto.engine.fixtools import observe
+
+    src = observe._INSPECT_SRC
+    assert 'sys.platform == "win32"' in src and "sys.getwindowsversion()" in src
+    # Windows 分支之外才允许走 platform.system / release / machine（它们经 uname() -> win32_ver() 可能起 `ver` 子进程）
+    _, _, after_if = src.partition('if sys.platform == "win32":')
+    win_branch, _, rest = after_if.partition("else:")
+    assert "platform.system" not in win_branch and "platform.release" not in win_branch
+    assert "platform.uname" not in src and "platform.platform(" not in src
+    assert "platform.system" in rest  # 非 Windows 的展示保持原样
+
+
+def test_inspect_environment_answer_is_one_clean_json_document_without_guard_notes(tmp_path):
+    from tavotto.engine.fixtools import REGISTRY, FixContext, run_tool
+
+    ctx = FixContext.for_fix_session(
+        "s1", tmp_path, home=tmp_path, case_insensitive=False, environments={"e": sys.executable}
+    )
+    r = run_tool(REGISTRY["inspect_environment"], ctx, {"env": "e"}, None)
+    assert not r.is_error
+    info = json.loads(
+        r.content
+    )  # 整份内容就是一个 JSON 文档：后面不许多出 blocked_spawns / blocked_writes 附注
+    assert info["platform"] and info["os_sandbox"]
