@@ -114,3 +114,6 @@ tests/compat/research-environments/research_steel_dilatometry.txt text eol=lf
 # 看护：tests/test_codex_plugin.py 的 test_the_launcher_pair_keeps_its_platform_contract。
 codex-plugin/mcp/launch text eol=lf
 codex-plugin/mcp/launch.cmd text eol=lf
+
+# 评测集外来风格参考图：provenance 里记了 svg 原始字节的 sha256，Windows 检出转 CRLF 会让哈希对不上（#2427 合并组 windows-latest 14）
+scripts/eval/harness/foreign/*.svg -text
