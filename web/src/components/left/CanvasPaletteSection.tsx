@@ -129,7 +129,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  * - 选用 = 一次 commit、一步撤销（`store/paletteActions`）。手改过颜色的系列不动，结果在下面说出来。
  * - 名字像对照组的只**建议**中性灰，点了才生效；同名不同身份的组只**建议**并入，点了才合。
  *
- * 入口默认关（`lib/paletteUi.ts`），挂在 `CanvasStyleLayer` 里。
+ * 入口由 `lib/paletteUi.ts` 的总开关控制（1.0 起打开），挂在 `CanvasStyleLayer` 里。
  */
 export function CanvasPaletteSection() {
   useTranslation('workspace')
