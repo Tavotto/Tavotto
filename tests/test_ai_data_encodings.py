@@ -231,9 +231,10 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-11-27 没有表头行（第一行整行都是数值）：`iter_table` / `table_from_text` / `read_delimited` / `reduce_file` / `read_reduced` 多一个可选的 `no_header` 参数 → `tavotto_plot_64a121df.py`；
 #: 2026-11-27 日期写法（中文年月日、`YYYY/M/D`、带时刻的 ISO）：公共模块多了 `parse_when`，`date_number` 认带时刻的日期 → `tavotto_plot_e464e904.py`；
 #: 2026-11-27 整列带 % / 分号·制表符文件里整列一致的小数逗号：公共模块多了 `NumberCell` / `ColumnTagger` / `apply_tags` / `tag_columns`（`table_from_text` 与大表的 `iter_table(tags=)` 调用，`parse_cell` 认 `NumberCell`） → `tavotto_plot_0a46f382.py`；
-#: 2026-11-28 JSON Lines（`.jsonl` / `.ndjson`）：公共模块多了 `JsonlError` / `jsonl_text` 与 `import json`（生成脚本读这类文件时先经它改写成带表头行的 CSV 文本） → 这一个）
-#: 2026-11-29 工作簿自定义百分比格式的零值段可显示普通零或短横，不改变底层的零。
-PINNED_RUNTIME_NAME = "tavotto_plot_486fd6c3.py"
+#: 2026-11-28 JSON Lines（`.jsonl` / `.ndjson`）：公共模块多了 `JsonlError` / `jsonl_text` 与 `import json`（生成脚本读这类文件时先经它改写成带表头行的 CSV 文本） → `tavotto_plot_8a8dce6b.py`；
+#: 2026-11-28 `.xlsm` 按 `.xlsx` 读：公共模块内嵌的 `xlsxread` 里 `LEGACY_SUFFIXES` 去掉 `.xlsm`（读表函数本身没变，变的是内嵌源码的字节） → `tavotto_plot_8255cb1b.py`；
+#: 2026-11-29 Excel 百分比格式：内嵌的 `xlsxread` 认真正的百分比数字格式（`read(percent_cell=)`，零值段可显示普通零或短横），公共模块多了 `percent_mixed_columns` / `percent_scale_mismatch` / `settle_percent_scale`（合画时同名列混有百分数与普通数就停；一张表里只有部分格子是百分比格式的列退回存储原值） → 这一个）
+PINNED_RUNTIME_NAME = "tavotto_plot_3f6c0d73.py"
 
 
 # =========================================================================== 接口
