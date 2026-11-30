@@ -1127,10 +1127,32 @@ def test_excel_column_with_only_some_percent_cells_reads_as_stored(tmp_path):
     assert adf.axis_label("response", summary) == "response"
 
 
+@pytest.mark.parametrize("plain_nonzero", ["0.25", "1e-999"])
+def test_plain_zero_cannot_hide_nonzero_mixed_scale(tmp_path, plain_nonzero):
+    values = [0.125, plain_nonzero, 0, 0.29]
+    book = _excel_percent_fixture(tmp_path / "mixed.xlsx", [5, 0, 0, 5], values)
+    control = _excel_percent_fixture(tmp_path / "general.xlsx", [0] * 4, values)
+    summary = adf.inspect_data_source(book, v2=True)
+    ordinary = adf.inspect_data_source(control, v2=True)
+    assert [str(r[1]) for r in summary.rows] == [str(r[1]) for r in ordinary.rows]
+    assert not any(isinstance(r[1], adf.NumberCell) for r in [*summary.rows, *ordinary.rows])
+    assert adf.axis_label("response", summary) == adf.axis_label("response", ordinary) == "response"
+
+
 @pytest.mark.parametrize("merge_csv", [True, False])
-@pytest.mark.parametrize("zero_format", ["&quot;-&quot;", "0", "0.00"])
+@pytest.mark.parametrize(
+    ("zero_format", "styles"),
+    [
+        ("&quot;-&quot;", [8] * 4),
+        ("0", [8] * 4),
+        ("0.00", [8] * 4),
+        ("0", [5, 5, 0, 5]),  # 不带百分比格式的精确零，不能改变其余格子的比例
+    ],
+)
 @needs_worker
-def test_excel_percent_format_with_distinct_zero_section(project, tmp_path, merge_csv, zero_format):
+def test_excel_percent_zero_preserves_neighboring_scale(
+    project, tmp_path, merge_csv, zero_format, styles
+):
     _, client, figs, _ = project
     values = [0.125, -0.125, 0, 0.29]
     text_values = ["12.5%", "-12.5%", "0%", "29%"]
@@ -1138,7 +1160,7 @@ def test_excel_percent_format_with_distinct_zero_section(project, tmp_path, merg
     header = "response" if merge_csv else "response (%)"
     (figs / "data").mkdir(exist_ok=True)
     book = _excel_percent_fixture(
-        figs / "data" / "percent.xlsx", [8] * 4, values, header, zero_format
+        figs / "data" / "percent.xlsx", styles, values, header, zero_format
     )
     inputs = [book]
     tables = [{"path": book.name}]

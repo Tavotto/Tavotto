@@ -793,17 +793,22 @@ def tag_columns(header, rows, delimiter):
     return [apply_tags(r, tags) for r in rows] if tags else rows
 
 
-def percent_mixed_columns(rows) -> list:
-    """同一列里既有明确的百分数点、又有普通数的列下标。空、缺失与文字不充当数值证据。运行时函数。"""
-    pct_cols = {
+def _percent_tagged_columns(rows) -> set[int]:
+    return {
         j
         for row in rows
         for j, cell in enumerate(row)
         if isinstance(cell, NumberCell) and cell.rstrip().endswith("%")
     }
+
+
+def percent_mixed_columns(rows, *, percent_cols=None) -> list[int]:
+    """同一列里既有明确的百分数点、又有普通数的列下标。空、缺失与文字不充当数值证据。运行时函数。"""
+    if percent_cols is None:
+        percent_cols = _percent_tagged_columns(rows)
     return sorted(
         j
-        for j in pct_cols
+        for j in percent_cols
         if any(
             j < len(row)
             and parse_cell(row[j])[0] == "numeric"
@@ -819,9 +824,26 @@ def percent_scale_mismatch(rows) -> bool:
 
 
 def settle_percent_scale(rows):
-    """一张 Excel 表里某列只有一部分格子设了百分比格式（合计行没设、粘贴进来的格子没带格式）：这些格子的**存储值**本来是同一个尺度，
-    整列退回存储原值——不换算、不带 `%`，与不认百分比格式时逐字相同；别的列不受影响。就地改并返回 `rows`。运行时函数。"""
-    for j in percent_mixed_columns(rows):
+    """同一张表的百分比列允许普通零（两种尺度下都为零）；还有普通非零数则整列退回存储原值。
+    没有真正百分比格子的列不猜比例。就地改并返回 `rows`，父进程与导出脚本共用。"""
+    from decimal import Decimal, DecimalException
+
+    percent_cols = _percent_tagged_columns(rows)
+    for row in rows:
+        for j in percent_cols:
+            if j >= len(row) or isinstance(row[j], NumberCell):
+                continue
+            cell = row[j]
+            if parse_cell(cell) != ("numeric", 0):
+                continue
+            try:
+                if Decimal(str(cell).strip()).is_zero():  # 浮点下溢不等于原始数值为零
+                    row[j] = NumberCell(f"{cell.strip()}%", float(cell))
+                    row[j].raw = cell
+            except (DecimalException, ValueError):
+                continue
+
+    for j in percent_mixed_columns(rows, percent_cols=percent_cols):
         for row in rows:
             if j < len(row) and isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"):
                 row[j] = getattr(row[j], "raw", row[j])

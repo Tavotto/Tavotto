@@ -234,7 +234,7 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-11-28 JSON Lines（`.jsonl` / `.ndjson`）：公共模块多了 `JsonlError` / `jsonl_text` 与 `import json`（生成脚本读这类文件时先经它改写成带表头行的 CSV 文本） → `tavotto_plot_8a8dce6b.py`；
 #: 2026-11-28 `.xlsm` 按 `.xlsx` 读：公共模块内嵌的 `xlsxread` 里 `LEGACY_SUFFIXES` 去掉 `.xlsm`（读表函数本身没变，变的是内嵌源码的字节） → `tavotto_plot_8255cb1b.py`；
 #: 2026-11-29 Excel 百分比格式：内嵌的 `xlsxread` 认真正的百分比数字格式（`read(percent_cell=)`，零值段可显示普通零或短横），公共模块多了 `percent_mixed_columns` / `percent_scale_mismatch` / `settle_percent_scale`（合画时同名列混有百分数与普通数就停；一张表里只有部分格子是百分比格式的列退回存储原值） → 这一个）
-PINNED_RUNTIME_NAME = "tavotto_plot_3f6c0d73.py"
+PINNED_RUNTIME_NAME = "tavotto_plot_c0687bc4.py"
 
 
 # =========================================================================== 接口
