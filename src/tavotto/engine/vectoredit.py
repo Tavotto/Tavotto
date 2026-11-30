@@ -1721,13 +1721,25 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
         if it.get("kind") == "text" and "place" in it:
             if not labelavoid.valid_place(it["place"]) or not labelavoid.anchored_on_item(it):
                 raise EditError("bad_item", i, str(it.get("name")))
+    batch_names = {*mechanism.anchor_boxes(prep), *(str(o.get("id")) for o in solved["objects"])}
+    table = vectorgeom.canvas_name_table(s.live())  # 画布上已落地对象的可引用名 → 外接框（#2434）
+    resolved = solved.get("resolutions") or {}
+
+    def canvas_target(it: dict) -> bool:
+        """这个标签的 `item` 锚点**实际解析到的**是画布对象（求解时记录的，不按名字集合猜；同批后声明的同名条目不会误收）。"""
+        tname = it["at"]["anchor"]["item"].get("name")
+        return (
+            (tname, "canvas") in resolved.get(str(it["name"]), [])
+            and tname in table
+            and table[tname] != vectorscene.AMBIGUOUS
+        )
+
     movers = [
         it
         for it in items
         if labelavoid.participates(it)
-        and it["at"]["anchor"]["item"].get("name")
-        in {*mechanism.anchor_boxes(prep), *(str(o.get("id")) for o in solved["objects"])}
-    ]  # 目标不在本批里（画布上已有的对象）的标签这一版不动位置
+        and (it["at"]["anchor"]["item"].get("name") in batch_names or canvas_target(it))
+    ]
     moving = {str(it["name"]) for it in movers}
     obj_box = {str(o.get("id")): vectorgeom.rotated_box(o) for o in solved["objects"]}
     boxes = {**mechanism.anchor_boxes(prep), **obj_box}
@@ -1752,7 +1764,10 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
     ] = {}  # 已放好的标签的最终框：锚在它上面的标签按这个算目标（条目本来就是先声明后引用，顺序即拓扑序）
     for it in movers:
         spec = it["at"]["anchor"]["item"]
-        target = final_box.get(spec.get("name")) or boxes[spec.get("name")]
+        if canvas_target(it):  # 目标是画布上已有的对象：按名字表里的框（画布没有「最终框」的变化）
+            target = table[spec.get("name")]
+        else:
+            target = final_box.get(spec.get("name")) or boxes[spec.get("name")]
         me = obj_box[str(it["name"])]
         px, py = vectorscene._box_point(target, spec.get("point", "center"), str(it["name"]))  # noqa: SLF001
         refs = {
