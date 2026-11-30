@@ -2937,7 +2937,7 @@ def worker_build_script(
     *,
     trial_dir: str | Path,
     timeout: float,
-    argv: tuple[str, ...] = (),
+    run: execspec.RunSelection | None = None,
     input_remap=(),
     cwd_mode: str = execspec.CWD_SANDBOX,
     run_env: dict | None = None,
@@ -2950,7 +2950,7 @@ def worker_build_script(
     这是产品判定「出了图」的唯一事实（worker 的 `stems`：`savefig` 拦截 / pyplot 捕获，且每个 stem 首次预览渲染成功才算 ok），
     不是脚本退出时还开着几张图（保存后 `plt.close()` 的图会丢，开着但延迟渲染才报错的图又会混过去）。
     `project_dir` 必须是一次性副本；`trial_dir` 是它的试跑目录（输出目录与沙盒都落在里面，随它清理），用户项目一字节不碰。
-    `argv`（非空）经 `RunSelection` + `pool._run_payload` 走私有请求管道，与真实运行同一构造。
+    `run`（`runconfig.selection_for` 登记过的运行配置，调用方给）经 `execspec.run_kwargs` 进 `safe_spec`、经 `pool._run_payload` 走私有请求管道，与真实运行同一构造。
     `trial_guard=True`（候选环境验证的捕获遍）：这是在用户的**不受信脚本**上跑的，隔离不得弱于守卫那一遍——worker 装写入根绊线
     （`write_roots = (trial_dir,)`：写只许落在这份一次性副本及其专用目录）、收窄基础设施白名单并装「不许起进程」钩子
     （环境变量 `writetripwire.TRIAL_GUARD_ENV`），`sandbox_prefix` / `env_extra` 由调用方按试跑同一份沙盒与专用 TMPDIR 给。
@@ -2969,10 +2969,6 @@ def worker_build_script(
     try:
         out_dir.mkdir(exist_ok=True)
         sandbox.mkdir(exist_ok=True)
-        run = None
-        if argv:
-            digest = hashlib.sha256(json.dumps(list(argv)).encode("utf-8")).hexdigest()[:16]
-            run = execspec.RunSelection(config_id=f"verify-{digest}", argv=tuple(argv))
         spec = execspec.safe_spec(
             script,
             str(project_dir),
@@ -2981,8 +2977,7 @@ def worker_build_script(
             sandbox=str(sandbox),
             cwd_mode=cwd_mode,
             input_remap=input_remap,
-            argv=run.argv if run else (),
-            run_config=run.config_id if run else "",
+            **execspec.run_kwargs(run),
             write_roots=(str(trial),) if trial_guard else None,
         )
         cmd = execspec.worker_argv(

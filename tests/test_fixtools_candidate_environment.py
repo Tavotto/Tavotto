@@ -513,7 +513,9 @@ def test_the_session_arguments_reach_both_runs_unchanged(proj, tmp_path):
         return _passing_run()(python, work, name, mode, timeout)
 
     def capture(python, work, name, **kw):
-        seen.append(kw["argv"])
+        run = kw["run"]  # 登记过的运行配置（`runconfig.selection_for`），不是现拼的 argv
+        seen.append(run.argv)
+        assert run.config_id and not run.config_id.startswith("verify-")
         return dict(_CAPTURED)
 
     ctx = _ctx(proj, tmp_path, python=cand.python, ask="no", runner=runner)

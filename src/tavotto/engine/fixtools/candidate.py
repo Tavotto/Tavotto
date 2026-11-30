@@ -90,6 +90,20 @@ def judge(trial: DiagnosticTrial) -> tuple[bool, str, int | None]:
     return True, "ok", count
 
 
+def _run_selection(ctx: FixContext, argv: tuple[str, ...]):
+    """本会话的运行参数 → 登记过的运行配置（`runconfig.selection_for`，唯一出处；同一 (脚本, argv) 复用已有引用，
+    `set_run_arguments` / 准备会话早已登记过同一份）。没有参数 = None（旧行为）。"""
+    if not argv:
+        return None
+    from .. import runconfig
+    from .snapshots import script_rel
+
+    rel = script_rel(ctx)
+    if rel is None:
+        return None
+    return runconfig.selection_for(ctx.project_root, rel, list(argv))
+
+
 def _capture_in_copy(python: str, ctx: FixContext, argv: tuple[str, ...]):
     """`diagnostic_trial` 的 `after` 钩子：在**全新的一份副本**上起产品 worker 判「出了图」（`deprepair.worker_build_script`）。
 
@@ -97,6 +111,8 @@ def _capture_in_copy(python: str, ctx: FixContext, argv: tuple[str, ...]):
     前缀包住 worker 进程（`_os_sandbox_prefix`，macOS sandbox-exec / Linux bwrap；没有的平台——Windows——如实只有绊线）、
     TMPDIR / MPLCONFIGDIR 指进试跑目录、worker 里装同一份「不许起进程」钩子（`writetripwire.install_spawn_block`）。"""
     from .. import deprepair, runenv, workdir
+
+    run = _run_selection(ctx, argv)
 
     def hook(trial_dir, work, name, rules) -> dict:
         mode = workdir.mode_for(ctx.project_root)
@@ -108,7 +124,7 @@ def _capture_in_copy(python: str, ctx: FixContext, argv: tuple[str, ...]):
             name,
             trial_dir=trial_dir,
             timeout=VERIFY_TIMEOUT_S,
-            argv=argv,
+            run=run,
             input_remap=rules,
             cwd_mode=mode,
             run_env=runenv.for_project(ctx.project_root),
