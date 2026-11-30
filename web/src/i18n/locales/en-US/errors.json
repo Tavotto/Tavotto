@@ -569,7 +569,8 @@
     "r_install_failed": "These R packages could not be installed: {{packages}}. You may be offline; reconnect and retry.",
     "r_script_unparsable": "The script could not be read and may have a syntax error. Make it run in R first, then capture it.",
     "interpreter_not_executable": "{{interpreter}} cannot run. Choose Rscript from an installed R in Rscript path, or install R first.",
-    "r_setup_timeout": "R took too long to read the script. Try again in a moment, or enter the plot object name directly."
+    "r_setup_timeout": "R took too long to read the script. Try again in a moment, or enter the plot object name directly.",
+    "r_no_plot_drawn": "The script finished without drawing a ggplot. Store the plot in a variable, for example p <- ggplot(...), and try again."
   },
   "engine": {
     "apply": "Apply",

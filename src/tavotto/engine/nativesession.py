@@ -89,6 +89,7 @@ from .runcodes import RunError
 #: `tests/test_native_ggplot_script_errors.py` 钉着。
 R_SCRIPT_ERROR_PARAMS: dict[str, tuple[str, ...]] = {
     "r_object_absent": ("object",),
+    "r_no_plot_drawn": (),
     "r_packages_missing": ("packages",),
     "r_package_missing": ("package",),
     "r_library_unavailable": (),

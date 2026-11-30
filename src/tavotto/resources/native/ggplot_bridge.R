@@ -48,8 +48,7 @@ ggplot_source_plot <- function(path, object_name, before_run = function() NULL) 
     # No variable holds the plot: the script only printed or saved it.
     plot <- ggplot2::last_plot()
     if (is.null(plot)) {
-      stop(ggplot_user_error("r_object_absent", "The named ggplot object is absent.",
-                             list(object = object_name)))
+      stop(ggplot_user_error("r_no_plot_drawn", "The script did not draw a ggplot."))
     }
     return(plot)
   }

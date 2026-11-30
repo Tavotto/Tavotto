@@ -4832,6 +4832,7 @@ export default interface Resources {
       "python_missing": "本机没有可用的 Python。请安装 Python 3.10 或更高版本后重试。",
       "r_install_failed": "这些 R 包没装上：{{packages}}。多半是没连上网，连上后点「重试」。",
       "r_library_unavailable": "选的 R 包库目录打不开。换一个目录，或留空用默认库。",
+      "r_no_plot_drawn": "脚本跑完了，但没画出 ggplot 图。把图存进变量（如 p <- ggplot(...)）再试。",
       "r_object_absent": "脚本里没有叫「{{object}}」的图。请把图存进一个变量，例如 {{object}} <- ggplot(...)，再在「图形对象名」里填它。",
       "r_package_missing": "脚本要用的 R 包 {{package}} 还没装。在 R 里运行 install.packages(\"{{package}}\") 后再试。",
       "r_packages_missing": "这个 R 还缺这些包：{{packages}}。在 R 里用 install.packages() 装好后再试。",
