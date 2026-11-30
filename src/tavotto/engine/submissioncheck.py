@@ -78,14 +78,9 @@ V1_WIDTH_PATHS = {"widths_mm.single": "single", "widths_mm.double": "double"}
 V1_COLUMNS = {"single-column": "single", "double-column": "double"}
 #: v1 `affects` → `source_state`
 V1_STATES = {"preflight": "preflight", "advice": "advice", "info": "confirm"}
-#: v2 的阶段：`accepted` 并入 production（ADR 0218 §三），`unknown` 当作 any
-V2_STAGES = {
-    "any": "any",
-    "unknown": "any",
-    "submission": "submission",
-    "production": "production",
-    "accepted": "production",
-}
+#: v2 的阶段 → v1 三档：与预检折叠同一份（`profiles/check_catalog.yaml` 生成的 `V2_STAGE`，ADR 0218 §三），
+#: 不在这里另写一份——另写的那份曾把 revision 落成 any，而预检把它归 production。
+V2_STAGES = journalfacts_fold._STAGE
 
 
 def licensed() -> bool:
