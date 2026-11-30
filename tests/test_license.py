@@ -366,7 +366,8 @@ def test_hard_off_and_not_live_mean_zero_network_and_disabled(server, monkeypatc
 
     monkeypatch.delenv(lic.ENV_HARD_OFF)
     monkeypatch.delenv(lic.ENV_ENDPOINT)
-    assert lic.PRODUCTION_LIVE is False
+    # 上线开关关着（关回去的那条路）：没设端点 = 入口不出现、零网络
+    monkeypatch.setattr(lic, "PRODUCTION_LIVE", False)
     assert lic.enabled() is False and lic.status() == {"enabled": False}
     assert lic.has("review-plus") is False
     with pytest.raises(lic.LicenseError):
@@ -398,7 +399,8 @@ def test_noncompliant_endpoint_disables_without_falling_back(server, monkeypatch
 def test_live_flag_with_builtin_endpoint(monkeypatch):
     monkeypatch.delenv(lic.ENV_ENDPOINT, raising=False)
     monkeypatch.delenv(lic.ENV_HARD_OFF, raising=False)
-    assert lic.resolve_target() is None  # PRODUCTION_LIVE = False
+    monkeypatch.setattr(lic, "PRODUCTION_LIVE", False)
+    assert lic.resolve_target() is None
     monkeypatch.setattr(lic, "PRODUCTION_LIVE", True)
     t = lic.resolve_target()
     assert t is not None and t.host == "license.tavotto.cn" and t.base == ENDPOINT
@@ -1357,3 +1359,8 @@ def test_review_pass_failures_are_silent(server, reply):
     activated(server)
     server.script = [(reply, None) if isinstance(reply, Exception) else reply]
     assert lic.review_pass(RPUB) is None
+
+
+def test_production_live_is_on_for_1_0():
+    """维护者 2026-11-30 同意随 1.0 打开（ADR 0193 §七 第 5 步）：正式安装用内置端点。关回去要单独一个 PR 改这条。"""
+    assert lic.PRODUCTION_LIVE is True

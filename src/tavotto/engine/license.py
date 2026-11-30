@@ -51,8 +51,9 @@ ENV_TEST_PUBKEY = "TAVOTTO_LICENSE_TEST_PUBKEY"
 LICENSE_HOSTS: frozenset[str] = frozenset({"license.tavotto.cn"})
 PRODUCTION_ENDPOINT = "https://license.tavotto.cn"
 #: 线上服务是否已在正式模式部署并验通（ADR 0193 §七）。False 时只有显式设了 `TAVOTTO_LICENSE_ENDPOINT`
-#: （开发 / 验收）才可用，正式安装里入口不出现、零网络。改成 True 要另开 PR、维护者本人点头。
-PRODUCTION_LIVE = False
+#: （开发 / 验收）才可用，正式安装里入口不出现、零网络。维护者 2026-11-30 同意、2026-12-05 当面确认随 1.0 打开（§七 第 5 步）；
+#: 关回去 = 改回 False，单独一个 PR。`TAVOTTO_NO_LICENSE=1` 仍是用户侧的硬关。
+PRODUCTION_LIVE = True
 
 #: 功能键闭集（ADR 0193 §一）；加键要同步改 ADR §一。
 FEATURES: frozenset[str] = frozenset(

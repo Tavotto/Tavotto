@@ -80,7 +80,7 @@ os.environ["TAVOTTO_NO_CONTACT"] = "1"
 # 开关并指向回环模拟端，生产主机由下面的会话级探针兜底。
 os.environ["TAVOTTO_NO_REVIEW_SHARE"] = "1"
 
-# 「高级版授权」（ADR 0193）同理：内置端点是生产主机 license.tavotto.cn（且 `PRODUCTION_LIVE = False`），测试进程里硬关；
+# 「高级版授权」（ADR 0193）同理：内置端点是生产主机 license.tavotto.cn（1.0 起 `PRODUCTION_LIVE = True`），测试进程里硬关；
 # 它的用例（tests/test_license*.py）自己摘掉开关并打桩 `diagsend._send`，生产主机由下面的会话级探针兜底。
 os.environ["TAVOTTO_NO_LICENSE"] = "1"
 
