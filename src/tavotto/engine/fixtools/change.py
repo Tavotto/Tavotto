@@ -291,6 +291,118 @@ def switch_workdir(ctx: FixContext, args: dict) -> ToolResult:
     )
 
 
+# --------------------------------------------------------------------------- set_run_environment
+_RUN_ENV_FIELDS = (("set", "set"), ("path_prepend", "path_prepend"), ("dll_dirs", "dll_dirs"))
+
+
+def _run_env_details(root: str, fields: dict, clear: bool, note_pythonpath: bool) -> str:
+    """卡片上逐条列出要设的值（人读得懂：每个变量一行、每个目录一行）。"""
+    lines = [f"Project: {root}"]
+    if clear:
+        lines.append(
+            "Remove all environment variables, PATH folders and DLL folders set for this project."
+        )
+    for field, title in (
+        ("set", "Environment variables (set for every run of this project's scripts):"),
+        ("path_prepend", "Folders added to the front of PATH:"),
+        ("dll_dirs", "DLL search folders (Windows only):"),
+    ):
+        if field not in fields:
+            continue
+        lines.append(title)
+        value = fields[field]
+        if field == "set":
+            lines += [f"  {k}={v}" for k, v in value.items()] or ["  (none: remove them all)"]
+        else:
+            lines += [f"  {d}" for d in value] or ["  (none: remove them all)"]
+    if note_pythonpath:
+        lines.append(
+            "Note: PYTHONPATH makes the scripts look in these folders before the installed packages; "
+            "a module with the same name as an installed package will win."
+        )
+    return "\n".join(lines)
+
+
+def set_run_environment(ctx: FixContext, args: dict) -> ToolResult:
+    """给项目的脚本多设环境变量 / PATH 前置目录 / Windows DLL 目录（ADR 0221 修订 §九-2）。存项目设置 `run_environment`，
+    safe worker 与桌面 native 两条入口同源生效（`runenv.apply`）。每个给出的字段整个替换该字段；没给的字段不动。"""
+    from .. import runenv
+
+    clear = args.get("clear")
+    if clear is not None and not isinstance(clear, bool):
+        return err("bad_arguments", "`clear` must be true or false.")
+    given = {f: args.get(f) for f in ("set", "path_prepend", "dll_dirs") if args.get(f) is not None}
+    if isinstance(given.get("set"), list):
+        # 工具 schema 里 `set` 是 name/value 数组（各家 wire 都带得动，不依赖「值为对象的 additionalProperties」）；
+        # 重名 / 畸形条目不静默合并，原样交给 `runenv.clean` 报
+        pairs = given["set"]
+        if not all(
+            isinstance(p, dict) and set(p) == {"name", "value"} and isinstance(p["name"], str)
+            for p in pairs
+        ):
+            return err(
+                "bad_arguments", "Each `set` item must be an object with `name` and `value`."
+            )
+        names = [p["name"] for p in pairs]
+        if len(set(names)) != len(names):
+            return err("run_env_bad_key", "A variable name is listed twice.")
+        given["set"] = {p["name"]: p["value"] for p in pairs}
+    if clear and given:
+        return err(
+            "bad_arguments", "`clear` cannot be combined with `set`, `path_prepend` or `dll_dirs`."
+        )
+    if not clear and not given:
+        return err("bad_arguments", "Give `set`, `path_prepend`, `dll_dirs`, or `clear: true`.")
+    root = str(ctx.project_root)
+    current = runenv.for_project(root)
+    try:
+        wanted = runenv.clean(
+            set_vars=given.get("set"),
+            path_prepend=given.get("path_prepend"),
+            dll_dirs=given.get("dll_dirs"),
+        )
+    except runenv.RunEnvError as exc:
+        return err(exc.code, str(exc))
+    new = {"set": {}, "path_prepend": [], "dll_dirs": []} if clear else {**current, **wanted}
+    if new == current:
+        return ok(
+            "Those run environment settings are already in place. Nothing changed.", "no change"
+        )
+    shown = {"set": {}, "path_prepend": [], "dll_dirs": []} if clear else wanted
+    note_pythonpath = any(k.upper() == runenv.PYTHONPATH_NAME for k in shown.get("set", {}))
+    denied = approve(
+        ctx,
+        "set_run_environment",
+        "Set environment variables for this project's scripts? They apply every time Tavotto runs the "
+        "project's scripts, and you can undo them by rolling back.",
+        # 不脱敏：用户批准的就是这些原文（凭据形状的键名在 `runenv.check_key` 已拒绝）
+        details=_run_env_details(root, shown, bool(clear), note_pythonpath),
+        note_pythonpath=note_pythonpath,
+    )
+    if denied is not None:
+        return denied
+    if ctx.cancel is not None and ctx.cancel.is_set():
+        return err("cancelled", "The repair was cancelled; the run environment was not changed.")
+    bad = _snapshot_or_error(ctx, "set_run_environment")
+    if bad is not None:
+        return bad
+    try:
+        runenv.write(root, new)
+    except (OSError, ValueError):
+        return err("settings_not_saved", "The run environment setting could not be saved.")
+    ctx.verification = None
+    if ctx.on_run_environment_changed is not None:
+        ctx.on_run_environment_changed()
+    count = len(new["set"])
+    return _done(
+        ctx,
+        "The project's run environment was updated"
+        + (f" ({count} variable(s))" if count else "")
+        + ". It applies to new runs of this project's scripts in both the safe and the native mode; verify it with try_run.",
+        "run environment set" if not clear else "run environment cleared",
+    )
+
+
 # --------------------------------------------------------------------------- fix_entry
 def fix_entry(ctx: FixContext, args: dict) -> ToolResult:
     """脚本被改写、注册表里登记的入口函数已经不在：按现有入口候选重判，只改注册表里这一条的 `entry`（TVD-CHR5）。
@@ -727,6 +839,48 @@ CHANGE_TOOLS: tuple[FixTool, ...] = (
         "reads and writes and takes a rollback snapshot. Does not relax safe-mode guards or edit scripts.",
         obj({"mode": {"type": "string", "enum": ["sandbox", "project", "project_root"]}}, ["mode"]),
         switch_workdir,
+        tier="tavotto",
+        waits_for_user=True,
+    ),
+    FixTool(
+        "set_run_environment",
+        "Set environment variables for this project's scripts using Tavotto's own project setting: `set` (a list of name/value "
+        "string pairs, at most 16), `path_prepend` (existing absolute folders put in front of PATH, so a command or "
+        "library the script starts is found) and, on Windows, `dll_dirs` (existing absolute folders registered as DLL "
+        "search folders). Use when the report shows the script needs a variable it does not set itself (a thread "
+        "count, a data folder, MPLBACKEND, a license path) or a tool/DLL that is installed but not found. Each field "
+        "you pass replaces that field; leave a field out to keep it; `clear: true` removes everything. It applies to "
+        "both the safe and the native run of this project. Refused: PATH (use path_prepend), PYTHONHOME, "
+        "PYTHONSTARTUP, PYTHONINSPECT, PYTHONIOENCODING, PYTHONWARNINGS, LD_PRELOAD, LD_AUDIT, DYLD_*, TAVOTTO_*, and any name that looks like a "
+        "credential (never put secrets here). PYTHONPATH is allowed but the user is told it changes import order. "
+        "Always asks the user (the card lists every value) and takes a snapshot; rollback undoes it. Then call try_run. "
+        "The script is never edited.",
+        obj(
+            {
+                "set": {
+                    "type": "array",
+                    "items": obj(
+                        {"name": {"type": "string"}, "value": {"type": "string"}}, ["name", "value"]
+                    ),
+                    "description": 'For example [{"name": "OMP_NUM_THREADS", "value": "1"}].',
+                },
+                "path_prepend": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Absolute folders that exist.",
+                },
+                "dll_dirs": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Absolute folders that exist (used on Windows only).",
+                },
+                "clear": {
+                    "type": "boolean",
+                    "description": "Remove every run environment setting.",
+                },
+            }
+        ),
+        set_run_environment,
         tier="tavotto",
         waits_for_user=True,
     ),

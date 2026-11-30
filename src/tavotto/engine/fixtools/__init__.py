@@ -108,6 +108,13 @@ REFUSED_BEFORE_ACTING = frozenset(
         "snapshot_failed",
         "no_script",
         "run_arguments_sensitive",
+        # set_run_environment 写之前的校验（ADR 0221 修订 §九-2）：被拒就什么都没写
+        "run_env_bad_key",
+        "run_env_denied_key",
+        "run_env_credential_key",
+        "run_env_bad_value",
+        "run_env_bad_dir",
+        "run_env_too_many",
         # write_launcher 写之前的校验（ADR 0194）：启动脚本不合格就什么都没写
         "launcher_syntax_error",
         "launcher_too_large",
