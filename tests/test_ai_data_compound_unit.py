@@ -72,3 +72,22 @@ def test_series_letters_do_not_make_a_compound_unit(tmp_path):
         )
     s = adf.profile_folder(folder).tables[0].summary
     assert R.multi_y_ok(s, cols)
+
+
+def test_a_column_named_only_by_a_compound_unit_keeps_the_whole_key(tmp_path):
+    """列名只有 `m2_g`（没有名字那一节）：键是完整的 `m2_g`——不能和 `mass_g` 共轴 / 并成一个值列，可以和 `surface_area_m2_g` 一起画。"""
+    assert R._unit_of("m2_g") == "m2_g" == R._unit_of("surface_area_m2_g")
+    assert R._unit_of("mass_g") == "g"
+    import csv
+
+    folder = tmp_path / "d"
+    folder.mkdir()
+    with open(folder / "t.csv", "w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows(
+            [["t", "m2_g", "mass_g", "surface_area_m2_g"]]
+            + [[i, 1.0 + i, 2.0 + i, 3.0 + i] for i in range(6)]
+        )
+    s = adf.profile_folder(folder).tables[0].summary
+    assert not R.multi_y_ok(s, ["m2_g", "mass_g"]) and not R.stack_ok(s, ["m2_g", "mass_g"])
+    assert R.multi_y_ok(s, ["m2_g", "surface_area_m2_g"])
+    assert R.stack_ok(s, ["m2_g", "surface_area_m2_g"])

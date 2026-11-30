@@ -104,7 +104,9 @@ def unit_key(column: str) -> str | None:
     if len(parts) < 2 or not (last in UNITS or _UNIT_POWER.fullmatch(last)):
         return None
     tail = [parts.pop()]
-    while len(parts) > 1 and _unit_like(parts[-1]):  # 至少留一节当名字
+    # 整个列名都由单位节组成（`m2_g`，没有名字那一节）时，键也取完整写法——与 `unit_suffix` 对这种名字「不拆」一致；
+    # 否则只收到 `g`，`m2_g` 就和 `mass_g` 成了同单位、反而和 `surface_area_m2_g` 不同
+    while parts and _unit_like(parts[-1]):
         tail.insert(0, parts.pop())
     if len(tail) >= 2:
         return "_".join(tail)  # 复合单位（含末尾是幂次的 `g_cm3`）
