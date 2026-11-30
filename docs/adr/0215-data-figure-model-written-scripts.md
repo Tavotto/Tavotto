@@ -176,3 +176,41 @@ C 档不在第一期。
 - Windows 没有系统沙盒；`run_python` 在 Windows 上只靠进程内守卫（0197 已接受的同一条风险）。
 - 外部 CLI 的沙盒与写入行为是 CLI 的行为，不是 Tavotto 的保证；只在 macOS 实测过一次（风险登记 R-03）。
 - 模型写的准备脚本「算得对不对」没有任何自动核对；用户能做的是打开脚本看，以及看「读进 / 写出 / 丢掉」的行数。
+
+## 接线第 1 期：会话层与接口（2026-11-30，只有后端）
+
+范围：把已合入的内核（`ai_data_prepare`）接成**会话 + HTTP 接口**。**没有界面入口**，默认关；前端、文案、隐私说明放哪里与长什么样、与出图提交的原子合并、`ai_data_propose` 的接线都在后面的 PR。
+
+**进程边界（核实结论）**：循环在 Flask 进程的工作线程里直接 `loop.run`，与修复会话同形（[0149](0149-fix-toolbox.md) D2b「内置执行器的循环在本进程线程里跑」）。
+0147 §一说的「独立子进程」是改图 / 转换那两套工具集的跑法，不是对所有任务的要求；0215 第二节（候选目录 + 绊线 + 系统沙盒）与第四节都没有要求循环在子进程。
+本任务的理由是**两个父进程回调**：`run_script` / `check` 要用 `fixtools.trial.run_python` 与候选目录的账（输入 / 输出 sha256、两次字节相同），这本来就只能在父进程里做；循环本身只调模型、调工具。三条必须成立且有用例看护：
+模型写的代码只经 `trial.run_python` 的受限子进程（循环线程里没有 `exec` / `import` 它）；密钥只在内存（`HttpModel` 与会话的 `Redactor`，写进 `prepare.py` 的内容含密钥就拒写）；`agent_runner` 与新模块保持纯标准库（Flask 父进程 import 链）。
+没有 IPC，`ai_data_prepare.inprocess_agent` 只剩测试用。
+
+**开关**：两个都显式 `true` 才可用，缺一个一律 404。总开关（现在读 `ai_figure_edit.enabled()`，`app._data_prepare_gate` 里一处；`taf_disabled`）与本功能自己的子开关 `ai.taf.data_prepare`（`prepare_disabled`，默认关）。
+
+**状态机**：`running`（`phase` ∈ reading / writing / running / checking）→ `ready` / `failed`（`reason`）/ `cancelled`；`ready` →（接着说）`running` → `ready`；`ready` →（采用）`adopted`。
+`reason` 闭集：`max_turns budget tool_error_loop auth quota refused network internal cancelled timeout check_not_passed`。
+
+**接口**（会话鉴权照常，sid = 12 位小写十六进制、按项目隔离）：`POST /api/ai/data-prepare/start`（`{data, instruction?, client_request_id?}`）、`GET /api/ai/data-prepare/<sid>`（轮询）、
+`POST …/<sid>/cancel`、`…/continue`（`{instruction, client_request_id?}`）、`…/adopt`、`…/discard`。轮询只有闭集码与整数：`{sid, state, round, phase, reason, last_round, has_result, budget: {turns, tokens, seconds, checks: [已用, 上限]}, result?: {rows_in, rows_out, dropped_rows, columns, numeric_columns, accounting, determinism}}`；
+不含文件内容、列名、路径、用户的话、模型的话、脚本输出。稳定码：`prepare_disabled prepare_no_connection prepare_source_invalid prepare_input_invalid prepare_busy prepare_not_found prepare_not_ready prepare_budget_exhausted prepare_python_unavailable`，
+加内核已有的 `prepare_exists prepare_candidate_changed prepare_target_exists data_changed figures_dir_unusable prepare_names_exhausted data_folder_not_writable disk_full`。
+
+**上限与累计**：总量取第五节（32 轮 / 80 万 token / 900 s、试跑 ≤ 6、check+finish ≤ 3；数据原文累计 ≤ 384 KiB、脚本输出累计 ≤ 120 000 字符）。**同时运行 ≤ 2 个会话，运行中 + 待采用 ≤ 8 个，同一份数据已有一个在跑再起 = `prepare_busy`**；终态的只留最近 8 个。
+**接着说**（本 ADR 2026-11-28 修订第 3 条）= 同一个会话 id、新的候选目录（放上一个 `ready` 候选 `prepare.py` 的原字节）、新的一轮 `run_task`；第 N 轮的上限 = 总上限 − 前面各轮已用，
+**七项都累计不重置**：轮数、token、墙钟（各轮实际运行时间之和，用户看结果的空闲不算）、check 次数、试跑次数、数据原文累计量、脚本输出累计量（后四项经 `PrepareHooks.resume` 带进 `PrepareSession`）。
+再跑一轮前先算剩余：轮数 < 2、token < 20 000、墙钟 < 50 s（`Checker.check` 全量那一遍的最短要求）或 check 次数已满 = `prepare_budget_exhausted`，**一次模型请求都不发**。
+这一轮失败 / 取消 / 超限：只删新目录，会话回到 `ready`，上一轮的可用结果原样保留（轮询的 `last_round` 记这一轮的结局）；成功才换过去并删旧目录。续跑期间 `ready` 的结果不对外（不能采用、不能再接着说、不能弃用，`table_path()` 回 None）。
+首条消息改为说明 `prepare.py` 已存在，并带上本任务里之前的用户请求（已发给过同一个 AI，不是新增外发内容）。
+
+**取消**：经 `ai_tasks.cancel`（与「进入提交」互斥的那道门，不另置旁路 Event）。第一轮 = 会话 `cancelled`、候选清掉；「接着说」那一轮 = 只放弃这一轮，会话回到 `ready`。循环在两次模型请求之间停，试跑在两次运行之间停——**一次运行最长跑到它自己的超时**（`trial.run_python` 不接取消，内核已写明，本期不改）。
+
+**清理**：候选目录超龄（24 小时）由 `prune_expired` 删（建新候选时与启动时各一次，只按年龄，不清「不是我的」——两个 Tavotto 进程可能共用数据目录）；会话表里待采用超龄 / 候选目录没了的会话下次访问时摘掉；失败 / 取消 / 超限即时删；进程退出没有额外动作（线程是 daemon，残留靠超龄清理，同修复会话）。
+采用只一次（`adopting` 门 + 终态 `adopted`，重复点击不会得到 `_2` 号副本），失败（目标已存在 / 目录不可用 / 写失败）会话仍是 `ready`、结果还在、项目里不留半套。
+
+**隐私与记录**：日志只记会话号、状态与闭集码、轮数，不记指令、文件名、路径、列名、脚本、模型输出；异常只记类型名（不带 traceback，路径会出现在消息里）。不发遥测事件。任务历史库里的 `user_intent` 是占位 `data_prepare`（用户的话只在内存里）；
+但任务契约的 `input_refs` 带数据文件的项目相对路径，与别的数据任务一样落在本机的任务历史库里（不进日志与遥测）。解释器 = `pool.resolve_worker_python(项目, discover=False)`，失败 = `prepare_python_unavailable`。
+
+**下一个 PR（采用与出图提交合并）需要的接口**：`SESSIONS.table_path(sid, scope)`（`ready` 才有）、`SESSIONS.roles(sid, scope)`（模型建议的画法，列名）、`SESSIONS.adopt` 里的 `dp.adopt`（现在只采用「脚本 + 表」；要与画图脚本同一事务，需要把 `adopt` 拆成「准备」与「新建」两步，或让 `ai_data_task` 的提交接收一组要一起新建的文件）、
+`SESSIONS.public()`；`ai_data_propose` 要能接受「表在候选目录而不在项目里」的输入（现状只认项目内的表）。

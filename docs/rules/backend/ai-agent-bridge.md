@@ -1111,15 +1111,23 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
   另一侧出页也被放过（#2201、#2220、#2254，六条 P1）；2026-11-28 「框住子图的外框」只比外框就豁免子图文字遮挡，评审报 P1（#2336）。
   看护 `tests/test_vectorcheck.py`、`tests/test_vector_edit_style_check.py`。
 
-## 数据准备（`data_prepare`，ADR 0215 第一期·后端内核，2026-11-27，无调用点）
+## 数据准备（`data_prepare`，ADR 0215 第一期·后端内核 + 接线第 1 期会话层 / 接口，默认关、无界面入口）
 
 - **文件**：`engine/ai_data_prepare.py`（候选、`PrepareAdapter` / `PrepareExecutor`、契约核对 `Checker`、`candidate_table`、`adopt`）、`engine/agent_runner/prepare_tools.py`（工具集，导入即登记进 `TOOLSETS`）。
   `trial.run_python` 多两个参数：`read_allow`（进程内读白名单）与 `tamper`（闭集 `full` 默认 = 实验现状 / `stdlib` 数据准备用：只收窄 `namedtuple` 的 `__defaults__` 赋值与试跑目录内的文件夹打开，gc 与 `__code__` 照拦；没有全关，见模块说明「防篡改的收窄」）；`trial.scratch_dir` 是公开的专用试跑目录。
 - **工具**：`list_dir` / `read_file` / `sample_file`（`source/<标签>` 只读窗口，单次 ≤32 KiB、累计 ≤384 KiB）、`create_file` / `append_file` / `edit_file`（只写 `prepare.py`，复用 `ConvertSession`）、
-  `run_python`（≤6 次，`sample_bytes` 只给输入前缀）、`check` / `finish`（共享 ≤3 次）。`run_python` / `check` 是父进程回调（`RunEnvelope.hooks`，`PrepareHooks`）；**没有 hooks 的运行启动即 `internal/no_hooks`、零模型请求**。第一期不动 IPC，接桥那一期把两个回调映射到泛化的 IPC。
+  `run_python`（≤6 次，`sample_bytes` 只给输入前缀）、`check` / `finish`（共享 ≤3 次）。`run_python` / `check` 是父进程回调（`RunEnvelope.hooks`，`PrepareHooks`）；**没有 hooks 的运行启动即 `internal/no_hooks`、零模型请求**。循环在 Flask 进程的工作线程里直接 `loop.run`（同修复会话，ADR 0149；理由是两个回调要在父进程里用 `trial.run_python` 与候选目录的账），没有 IPC、没有 `agent_runner` 子进程这一条跑法；模型写的代码仍只经 `trial.run_python` 的子进程执行。
 - **写入面**：任务契约 `allowed_writes=[]`、`writes_user_files=False`，`run_task` 的放行条件不动；失败 / 取消 / 超限候选与试跑目录都删；`adopt` 之前项目文件夹逐字节不变。
 - **发给模型的内容**：见 `prepare_tools` 模块说明的逐项清单（改它要同步 ADR 0215 与隐私文字）。
 - **盲区**：读白名单与断网的进程内钩子靠防篡改三条守着（`stdlib` 收窄版），C 层 / ctypes（导入不拦）绕得过、Windows 只有这一层且未验证；取消只在两次运行之间生效；输入的 sha256 只在第一次 `check` 算一次，之后比文件身份。
+- **会话层与接口（接线第 1 期，`engine/ai_data_prepare_session.py`、`app.py` 的 `/api/ai/data-prepare/*`；ADR 0215「接线第 1 期」一节有全文）**：
+  **两个开关都要显式 true**：总开关（现读 `engine_ai_figure_edit.enabled()`，只在 `app._data_prepare_gate` 一处；#2422 合入后与 `/api/ai/data-*` 一起改成 `ai_data_gate.enabled()`）
+  与子开关 `ai.taf.data_prepare`（`prepare_enabled()`，默认关；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，
+  会话鉴权照常、sid 校验格式并按项目隔离（别的项目 = 404 `prepare_not_found`）。轮询只给闭集码与整数（状态、阶段、轮次、预算 `[已用, 上限]`、结果行数 / 列数），**不含文件内容、列名、路径、用户的话、模型的话、脚本输出**；
+  列名与表路径只经 `roles()` / `table_path()` 给后面的接线代码。数据文件只认**发现遍历实际列出的项**（`discover.walk_files`，后缀不限：认不得的格式正是用处），凭据形状仍由 `create_candidate` 的 `ReadScope` 拒绝。
+  连接只用内置循环能用的 Key / 账号登录连接，尊重「读懂数据」选的 AI（关了 / 指定了用不了 = 没有，绝不换别家；订阅 CLI 连接本期当不可用）。用户的话不进任务历史库（`user_intent` 是占位）、日志、遥测。
+  **接着说**：同一会话、新的候选目录（放上一个候选 `prepare.py` 的原字节），上限（轮数 / token / 墙钟 / check 次数，加上试跑次数、数据原文累计量、脚本输出累计量）按整个任务累计、不重置（`PrepareHooks.resume`）；失败 / 取消只删新目录，上一轮的 `ready` 结果原样保留。
+  看护 `tests/test_ai_data_prepare_session.py`、`tests/test_ai_data_prepare_api.py`。
 - **`finish(plot=…)`（2026-11-28）**：可选，模型建议的默认画法（输出表的列名：`y` / `x` / `group`）。经 `PrepareHooks.suggest` 交给父进程，`Checker.suggest` 按通过检查的那张表核、不合法的逐项丢；
   留在 `meta.json` 的 `suggested`，只读入口 `candidate_roles(sid)`。**不进 `cand.checked`、不进任务历史**；收不收都不改变任务结论；重新 `check` 后作废。只是出图的默认值，用户的选择优先。
 

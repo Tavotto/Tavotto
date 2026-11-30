@@ -4,9 +4,9 @@ Tavotto 在候选目录里试跑、核契约、报错喂回去改；用户**采�
 
 形态（与 `ai_convert` 同一套：候选 + 采用，**不改 `run_task` 的写入放行**）：
 
-* 执行器 `PrepareExecutor`：`kind="agent"`、`writes_user_files=False`、契约 `allowed_writes=[]`。`execute` 驱动注入的 `agent` 回调（生产里将是
-  `agent_runner` 子进程，本期不接桥；测试用 `inprocess_agent(model)` 在进程内跑同一个工具集），`commit` = 把通过检查的候选留存成 `ready`
-  （`meta.json`，不碰用户文件）。失败 / 取消 / 超限：候选目录与试跑目录都删，项目文件夹逐字节不变。
+* 执行器 `PrepareExecutor`：`kind="agent"`、`writes_user_files=False`、契约 `allowed_writes=[]`。`execute` 驱动注入的 `agent` 回调（生产里是
+  `ai_data_prepare_session` 里进程内跑同一个工具集的那个，带连接的密钥过滤器；测试可用 `inprocess_agent(model)`），`commit` = 把通过检查的候选留存成 `ready`
+  （`meta.json`，不碰用户文件）。`resume`（「接着说」）= `PrepareHooks.resume`，见 `continue_candidate`。失败 / 取消 / 超限：候选目录与试跑目录都删，项目文件夹逐字节不变。
 * 候选目录 `data_dir()/cache/ai_prepare/<sid>/`：`prepare.py`（模型写的）、`out.csv`（最近一次通过检查的输出，ready 之后只读且不再变）、`meta.json`。
   原始数据**不拷贝**（可能几个 GB）：脚本以绝对路径作 argv 直接读原文件。
 * `candidate_table(sid)`：只在 ready 时回 `out.csv` 的路径，给之后接 `ai_data_propose` 在**采用之前**出备选图用；只读入口。
@@ -326,6 +326,37 @@ def create_candidate(
         raise PrepareError("prepare_exists", 409) from None
     src = Source(label, real, st.st_size, identity_of(real))
     return PrepareCandidate(sid, cdir, root, src, label, python)
+
+
+def continue_candidate(prev: PrepareCandidate) -> PrepareCandidate:
+    """「接着说」的新候选（ADR 0215 修订 2026-11-28 第 3 条）：新目录里放一份上一个 `ready` 候选 `prepare.py` 的**原字节**
+    （可写；上一个候选原样不动、仍是 `ready`），登记同一份数据（同一个 `Source`、同一个输入 sha256）。这一轮失败 / 取消只删新目录，
+    上一轮的可用结果完好；成功后由调用方换过去并删旧目录。`prev` 必须是通过检查并已 `stage` 的候选（`prev.ready` 且事实在）。"""
+    facts = prev.checked
+    if not prev.ready or facts is None:
+        raise PrepareError("prepare_not_found", 404)
+    try:
+        script = prev.script.read_bytes() if not prev.script.is_symlink() else None
+    except OSError:
+        script = None
+    if script is None or _sha256_bytes(script) != facts["script_sha256"]:
+        raise PrepareError("prepare_candidate_changed", 409)
+    cdir = PREPARE_DIR / _check_sid(uuid.uuid4().hex[:12])
+    try:
+        cdir.mkdir(exist_ok=False)
+    except OSError:
+        raise PrepareError("prepare_exists", 409) from None
+    try:
+        (cdir / SCRIPT_NAME).write_bytes(script)
+    except OSError:
+        remove_dir(cdir)
+        raise PrepareError("prepare_candidate_changed", 409) from None
+    cand = PrepareCandidate(
+        cdir.name, cdir, prev.project_root, prev.source, prev.source_rel, prev.python
+    )
+    if "source_sha256" in prev.extras:
+        cand.extras["source_sha256"] = prev.extras["source_sha256"]
+    return cand
 
 
 # --------------------------------------------------------------------------- 解释器与可用包
@@ -988,7 +1019,9 @@ def make_hooks(
     *,
     remaining: Callable[[], float],
     cancel: threading.Event | None = None,
+    resume: dict | None = None,
 ) -> PrepareHooks:
+    """`resume`：「接着说」的第二轮及以后（`PrepareHooks.resume`）；没有 = 第一轮。"""
     checker = Checker(cand, remaining=remaining, cancel=cancel)
     return PrepareHooks(
         sources={cand.source.label: cand.source},
@@ -997,6 +1030,7 @@ def make_hooks(
         suggest=checker.suggest,
         environment_note=probe_environment(cand.python, cand.project_root),
         extras={"checker": checker},
+        resume=resume,
     )
 
 
@@ -1153,8 +1187,8 @@ AgentFn = Callable[[PrepareCandidate, PrepareHooks, str, threading.Event], dict]
 
 
 def inprocess_agent(model, *, limits=None) -> AgentFn:
-    """进程内驱动 `data_prepare` 工具集的 `agent` 回调（测试与将来的调试用）：回最后那条 `done` 事件。
-    生产里 agent 是 `agent_runner` 子进程（接桥那一期把 hooks 映射到 IPC）。"""
+    """进程内驱动 `data_prepare` 工具集的 `agent` 回调（测试用；`NO_REDACTION`）：回最后那条 `done` 事件。
+    生产里的回调在 `ai_data_prepare_session`（同样进程内、同一个工具集，但带连接的密钥过滤器与进度事件）。"""
 
     def run(cand: PrepareCandidate, hooks: PrepareHooks, instruction: str, cancel) -> dict:
         events: list[dict] = []
@@ -1180,15 +1214,25 @@ class PrepareExecutor:
     kind = "agent"
     writes_user_files = False
 
-    def __init__(self, cand: PrepareCandidate, agent: AgentFn, instruction: str):
+    def __init__(
+        self,
+        cand: PrepareCandidate,
+        agent: AgentFn,
+        instruction: str,
+        *,
+        resume: dict | None = None,
+    ):
         self.cand = cand
         self._agent = agent
         self._instruction = instruction
+        self._resume = resume
 
     def execute(self, run) -> PrepareCandidate:
         cand = self.cand
         try:
-            hooks = make_hooks(cand, remaining=run.remaining, cancel=run.cancel_event)
+            hooks = make_hooks(
+                cand, remaining=run.remaining, cancel=run.cancel_event, resume=self._resume
+            )
             done = self._agent(cand, hooks, self._instruction, run.cancel_event)
         except BaseException:
             remove_dir(cand.dir)
