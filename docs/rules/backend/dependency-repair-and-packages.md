@@ -766,5 +766,5 @@ PR1–PR6 的规则分散在上面各节（PR1 / PR2 在「联合依赖准备」
 - `pip_install_argv(source_build=…)` 只对点名的包追加 `--no-binary <名>`，**位置在 `--only-binary=:all:` 之后**（反序会被 pip 清空）；其余依赖、构建依赖仍只许 wheel。
 - 只在 Tavotto 受管环境里（`managedenv.is_managed_python`）；内置 runtime 永不是安装目标、用户显式选过的环境一个都不碰——这两条对源码构建同样成立，且更严（Conda / 用户 venv 也拒）。
 - 总预算 `SOURCE_BUILD_TIMEOUT_S`（1200 s，装包默认 `INSTALL_TIMEOUT_S` 900 s）；`_PipWatch(building=True)` 进构建阶段后不判卡住、不判第一次预算（见到 `Collecting` / `Downloading` 才回联网判定）。普通装包的 `_PipWatch` 行为不变。
-- 失败闭集在 `engine/sourcebuild.py`：`source_build_no_compiler`（带 `needs_system_component`，第 12 期接）/ `source_build_failed` / `source_build_timeout`；放行前的 `source_build_not_needed` / `source_build_unavailable` / `source_build_env_not_allowed`。
+- 失败闭集在 `engine/sourcebuild.py`：`source_build_no_compiler`（带 `needs_system_component`，第 12 期接）/ `source_build_failed` / `source_build_timeout`；放行前的 `source_build_not_needed` / `source_build_unavailable` / `source_build_check_first` / `source_build_env_not_allowed`。放行判据 = 索引事实（最新版无 wheel 有 sdist）+ 默认 argv dry-run（这条需求 wheel 装不上），缺一不可。
 - 看护：`tests/test_fixtools_source_build.py`。

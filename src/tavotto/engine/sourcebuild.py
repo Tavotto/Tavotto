@@ -13,15 +13,19 @@
 
 from __future__ import annotations
 
+import sys
+
 from . import deprepair, depresolve
 
-#: 一次调用最多放行几个包的源码构建（每个包独占一个 `SOURCE_BUILD_TIMEOUT_S` 上限；会话本身还有总时限）
-SOURCE_BUILD_MAX = 3
+#: 一次调用最多放行几个包的源码构建：每个包独占一个 `deprepair.SOURCE_BUILD_TIMEOUT_S`（1200 s）上限，而修复会话总共才 1800 s，
+#: 放两个包就可能把会话吃光——一次一个，要装第二个让模型再调一次（再问一次用户）
+SOURCE_BUILD_MAX = 1
 
 CODE_NOT_NEEDED = "source_build_not_needed"  # 有 wheel：不放行，按原样装就行
-CODE_UNAVAILABLE = (
-    "source_build_unavailable"  # 查不清有没有 wheel / 索引上根本没有 / 是依赖没 wheel：不放行
-)
+#: 查不清有没有 wheel / 索引上没有 / 没有源码包 / 是依赖没 wheel：不放行
+CODE_UNAVAILABLE = "source_build_unavailable"
+#: 本会话还没经用户同意查过包事实：先调 check_package_availability
+CODE_CHECK_FIRST = "source_build_check_first"
 CODE_ENV_NOT_ALLOWED = "source_build_env_not_allowed"  # 不是 Tavotto 受管环境
 CODE_NO_COMPILER = "source_build_no_compiler"
 CODE_FAILED = "source_build_failed"
@@ -29,6 +33,7 @@ CODE_TIMEOUT = "source_build_timeout"
 CODES = (
     CODE_NOT_NEEDED,
     CODE_UNAVAILABLE,
+    CODE_CHECK_FIRST,
     CODE_ENV_NOT_ALLOWED,
     CODE_NO_COMPILER,
     CODE_FAILED,
@@ -47,6 +52,13 @@ HAS_WHEEL = "has_wheel"
 UNKNOWN = "unknown"
 
 #: 判「没有编译器 / 缺头文件」的输出特征（小写后子串匹配）。顺序 = 判定顺序：先看哪个平台特有的、再看 Linux 的。
+#: 构建系统自己报「找不到编译器」的写法（meson / CMake）：不带平台，归哪个组件按当前平台定（`_platform_component`）
+_GENERIC_COMPILER_MARKERS = (
+    "unknown compiler(s)",
+    "no cmake_c_compiler could be found",
+    "no cmake_cxx_compiler could be found",
+)
+
 _COMPONENT_MARKERS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         COMPONENT_MSVC,
@@ -103,23 +115,35 @@ def failing_requirement(out: str) -> str:
 
 
 def no_wheel_verdict(dry: object, canonical: str) -> str:
-    """一次默认 argv dry-run 的结果（`packagecheck.default_dry_run` 的形状 `{"code","out",…}`）→ `NO_WHEEL` / `HAS_WHEEL` / `UNKNOWN`。
+    """一次**默认 argv**（`--only-binary=:all:`）、**完整需求串**的 dry-run 结果（`packagecheck.default_dry_run` 的形状 `{"code","out",…}`）
+    → `NO_WHEEL` / `HAS_WHEEL` / `UNKNOWN`。它回答的是「安装器能不能用 wheel 满足**这条需求**」，与「索引上最新版有没有 wheel」
+    （`check_package_availability` 的判因）合起来才放行——后者单独不够（旧版有 wheel 时安装器会装旧版），前者单独也不够（`--only-binary`
+    下纯 sdist 的包 pip 只说 `from versions: none`，与「根本没这个名字」一个形状，分不出，要靠索引事实分）。
 
     * `code == ""`：安装器拿得出能装的东西（有 wheel，或已装且满足）→ `HAS_WHEEL`；
-    * `ERROR_REQUIRES_BUILD` 且点名的是这个包本身 → `NO_WHEEL`；
-    * 其余（索引上没有这个名字、网络不通、依赖没 wheel、认不出名字、取消……）一律 `UNKNOWN`：**拿不准就不放行**。"""
+    * `ERROR_REQUIRES_BUILD` / `ERROR_NOT_FOUND` 且点名的是这个包本身 → `NO_WHEEL`；
+    * 其余（网络不通、依赖没 wheel、认不出名字、取消……）一律 `UNKNOWN`：**拿不准就不放行**。"""
     if not isinstance(dry, dict):
         return UNKNOWN
     code = str(dry.get("code") or "")
     if code == "":
         return HAS_WHEEL
-    if code != deprepair.ERROR_REQUIRES_BUILD:
+    if code not in (deprepair.ERROR_REQUIRES_BUILD, deprepair.ERROR_NOT_FOUND):
         return UNKNOWN
     named = failing_requirement(str(dry.get("out") or ""))
     return NO_WHEEL if named and named == depresolve.normalize_distribution(canonical) else UNKNOWN
 
 
-def classify_build_failure(pip_code: str, out: str) -> tuple[str, str]:
+def _platform_component(platform: str | None = None) -> str:
+    plat = platform if platform is not None else sys.platform
+    if plat.startswith("win"):
+        return COMPONENT_MSVC
+    if plat == "darwin":
+        return COMPONENT_XCODE_CLT
+    return COMPONENT_C_COMPILER
+
+
+def classify_build_failure(pip_code: str, out: str, platform: str | None = None) -> tuple[str, str]:
     """源码构建那次 pip 的失败 → `(闭集错误码, needs_system_component 或 "")`。
 
     * 超时 → `CODE_TIMEOUT`；取消 → `("", "")`（不是构建失败，调用方沿用 pip_code）；
@@ -134,6 +158,8 @@ def classify_build_failure(pip_code: str, out: str) -> tuple[str, str]:
     for component, markers in _COMPONENT_MARKERS:
         if any(m in low for m in markers):
             return CODE_NO_COMPILER, component
+    if any(m in low for m in _GENERIC_COMPILER_MARKERS):
+        return CODE_NO_COMPILER, _platform_component(platform)
     if pip_code == deprepair.ERROR_FAILED:
         return CODE_FAILED, ""
     return "", ""

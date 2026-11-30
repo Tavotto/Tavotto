@@ -150,10 +150,11 @@ def _source_build_gate(
     ):
         return set(), err(
             "bad_arguments",
-            f"`allow_source_build` must be a list of 1 to {sourcebuild.SOURCE_BUILD_MAX} plain package names "
+            f"`allow_source_build` must be a list of {sourcebuild.SOURCE_BUILD_MAX} plain package name "
             "that also appear in `packages`.",
         )
     from .. import depresolve, managedenv, packagecheck as pc
+    from .availability import availability
 
     listed = {canonical_name(n) for n in names}
     wanted: list[str] = []
@@ -177,10 +178,38 @@ def _source_build_gate(
             "Packages are only built from source inside the environment Tavotto made for this project, never in "
             "an environment the user chose. Use change_python to get a Tavotto environment, or tell the user.",
         )
+    if not ctx.package_check_approved:
+        # 放行前要查包事实（出站、只发包名）：不绕过 `check_package_availability` 那张「每会话第一次问」的卡
+        return set(), err(
+            sourcebuild.CODE_CHECK_FIRST,
+            "Before building from source, call check_package_availability for this package (the user is asked once "
+            "per session), then call install_packages again.",
+        )
     hooks = ctx.package_check or pc.PackageCheckHooks()
     cancel = ctx.cancel or threading.Event()
     for name in wanted:
         req = next(r for r, n in zip(reqs, names) if canonical_name(n) == name)
+        info: dict = {}
+        facts = availability(ctx, python, name, info)  # 索引事实：最新版有没有 wheel（不弹卡）
+        reason = facts.get("reason") if isinstance(facts, dict) else None
+        if reason == pc.REASON_UP_TO_DATE:
+            return set(), err(
+                sourcebuild.CODE_NOT_NEEDED,
+                f"{name} already has a ready-made wheel for this environment, so it is not built from source. "
+                "Install it normally, without allow_source_build.",
+            )
+        if reason not in (pc.REASON_NO_WHEEL_PYTHON, pc.REASON_NO_WHEEL_PLATFORM):
+            return set(), err(
+                sourcebuild.CODE_UNAVAILABLE,
+                f"Tavotto could not confirm that {name} has no ready-made wheel for this environment (check_package_"
+                "availability says it is not that case, or the index could not be read), so nothing was built.",
+            )
+        if not info.get("has_sdist"):
+            return set(), err(
+                sourcebuild.CODE_UNAVAILABLE,
+                f"The newest {name} has no source package either, so there is nothing to build. Nothing was built.",
+            )
+        # 再问安装器：这一条**完整需求**用 wheel 装得上吗？装得上（含装旧版）就没有放行的理由
         try:
             dry = (hooks.dry_run or pc.default_dry_run)(python, req, cancel)
         except Exception:  # noqa: BLE001 - 查不清 = 不放行
@@ -189,15 +218,15 @@ def _source_build_gate(
         if verdict == sourcebuild.HAS_WHEEL:
             return set(), err(
                 sourcebuild.CODE_NOT_NEEDED,
-                f"{name} has a ready-made wheel for this environment (or is already installed), so it is not "
-                "built from source. Install it normally, without allow_source_build.",
+                f"The installer can already satisfy `{req}` with a ready-made wheel (possibly an older version), so "
+                "nothing is built from source. If the script needs a newer version, ask for it explicitly, "
+                f"for example `{name}>=<that version>`, together with allow_source_build.",
             )
         if verdict != sourcebuild.NO_WHEEL:
             return set(), err(
                 sourcebuild.CODE_UNAVAILABLE,
-                f"Tavotto could not confirm that {name} has no ready-made wheel for this environment (the index "
-                "was unreachable, the name or version is unknown, or one of its dependencies is the one without "
-                "a wheel), so nothing was built. Use check_package_availability to see why.",
+                f"Tavotto could not confirm that `{req}` has no ready-made wheel (the index was unreachable, or one "
+                "of its dependencies is the one without a wheel), so nothing was built.",
             )
     return set(wanted), None
 
@@ -814,8 +843,8 @@ CHANGE_TOOLS: tuple[FixTool, ...] = (
                 "allow_source_build": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional, 1 to 3 plain names that are also in `packages`. Only for a package that "
-                    "check_package_availability shows has no ready-made wheel for this environment and that another "
+                    "description": "Optional, ONE plain name that is also in `packages` (give it a version bound there, such as `name>=2.0`). Only for a package that "
+                    "check_package_availability (call it first) shows has no ready-made wheel for this environment and that another "
                     "Python version cannot fix: it is then built on the user's computer (slow, may fail). Tavotto "
                     "verifies there really is no wheel, asks the user every time, and only does this in the "
                     "environment Tavotto made for the project. Everything else is still wheels only.",

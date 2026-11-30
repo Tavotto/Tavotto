@@ -17,30 +17,34 @@ from contextlib import nullcontext
 
 import pytest
 
-from tavotto.engine import deprepair, managedenv, packagecheck as pc, pool, sourcebuild
+from tavotto.engine import deprepair, managedenv, pool, sourcebuild
 from tavotto.engine.fixtools import AuditLog, executors
-from tests import test_fixtools_change as _tc
+from tests import test_fixtools_change as _tc, test_fixtools_package_availability as _pa
 from tests.test_fixtools import call
 
 box = _tc.box  # 同一个假主目录 / 数据目录夹具
 FakeEnv, audit_lines, change_ctx = _tc.FakeEnv, _tc.audit_lines, _tc.change_ctx
 
+NAME = "foo"
+REQ = "foo>=2.0"
+ARGS = {"env": "e", "packages": [REQ], "allow_source_build": [NAME]}
+#: 索引：最新版 2.0 只有 cp312 的 wheel（环境是 3.13 / win_amd64）+ 源码包；旧版 1.0 有纯 Python wheel
+FILES_NO_WHEEL = [
+    ("foo-2.0-cp312-cp312-win_amd64.whl", ">=3.12", False),
+    ("foo-2.0.tar.gz", "", False),
+    ("foo-1.0-py3-none-any.whl", "", False),
+]
 NO_WHEEL_OUT = (
-    "ERROR: Could not find a version that satisfies the requirement foo==1.0 (from versions: 1.0)\n"
-    "ERROR: No matching distribution found for foo==1.0\n"
+    f"ERROR: Could not find a version that satisfies the requirement {REQ} (from versions: 1.0)\n"
+    f"ERROR: No matching distribution found for {REQ}\n"
 )
 
 
-def dry_no_wheel(python, req, cancel):
-    return {
-        "code": deprepair.ERROR_REQUIRES_BUILD,
-        "out": NO_WHEEL_OUT,
-        "source": "pypi",
-        "index_url": None,
-    }
+def req_no_wheel(out=NO_WHEEL_OUT, code=deprepair.ERROR_REQUIRES_BUILD):
+    return {"code": code, "out": out, "source": "pypi", "index_url": None}
 
 
-class SrcEnv(FakeEnv):
+class SrcEnv(_tc.FakeEnv):
     """记录 `source_build` 关键字的假安装器（默认路径的两参调用也能接）。"""
 
     def __init__(self, **pkgs):
@@ -52,123 +56,187 @@ class SrcEnv(FakeEnv):
         return super().installer(python, reqs)
 
 
-def managed_ctx(box, monkeypatch, *, dry=dry_no_wheel, ask="yes", env=None):
+def managed_ctx(
+    box,
+    monkeypatch,
+    idx,
+    *,
+    files=FILES_NO_WHEEL,
+    req_dry=req_no_wheel,
+    ask="yes",
+    env=None,
+    approved=True,
+    would="1.0",
+):
+    """假索引 + 假环境探测（3.13 / win_amd64）+ 两种 dry-run：按**包名**问（`check_package_availability` 的判因）回报告，
+    按**完整需求**问（守门的第二问）回 `req_dry(...)`。受管环境判断打桩成「这个假 python 就是受管环境」。"""
+    _pa.write_index(idx, NAME, files)
+    st = _pa.Stubs(_pa.Net(idx), minor=13, plat="win_amd64", would=would)
+    st.out = _pa.report(would, NAME)  # 报告里的包名是这里的 foo，不是 Stubs 默认的
+    hooks = st.hooks()
+    by_name = hooks.dry_run
+    asked: list[str] = []
+
+    def dry(python, arg, cancel):
+        asked.append(arg)
+        if arg == NAME:
+            return by_name(python, arg, cancel)
+        return req_dry()
+
+    hooks.dry_run = dry
     env = env or SrcEnv()
     ctx = change_ctx(box, env, ask=ask)
-    ctx.package_check = pc.PackageCheckHooks(dry_run=dry)
+    ctx.package_check = hooks
+    ctx.package_check_approved = approved
+    ctx.dry_asked = asked  # type: ignore[attr-defined]
     py = ctx.environments["e"]
     monkeypatch.setattr(managedenv, "is_managed_python", lambda project, python: python == py)
     return ctx
 
 
-ARGS = {"env": "e", "packages": ["foo==1.0"], "allow_source_build": ["foo"]}
+@pytest.fixture
+def idx(tmp_path):
+    root = tmp_path / "fake-index"
+    root.mkdir()
+    return root
 
 
 # --------------------------------------------------------------------------- 放行条件
-def test_no_wheel_asks_a_dedicated_card_and_then_builds_only_the_named_package(box, monkeypatch):
-    ctx = managed_ctx(box, monkeypatch)
-    r = call(ctx, "install_packages", {**ARGS, "packages": ["seaborn", "foo==1.0"]}, AuditLog())
+def test_no_wheel_asks_a_dedicated_card_and_then_builds_only_the_named_package(
+    box, monkeypatch, idx
+):
+    ctx = managed_ctx(box, monkeypatch, idx)
+    r = call(ctx, "install_packages", {**ARGS, "packages": ["seaborn", REQ]}, AuditLog())
     assert not r.is_error, r.content
     (card,) = ctx.asker.cards
     assert card["kind"] == "approve" and card["tool"] == "install_packages"
-    assert card["source_build"] is True and card["packages"] == ["foo==1.0"]
+    assert card["source_build"] is True and card["packages"] == [REQ]
     assert "built on your computer" in card["summary"] and "may fail" in card["summary"]
     assert ctx.fake_env.source_calls == [["foo"]]  # 只点名的那个
-    assert ctx.fake_env.installs == [["seaborn", "foo==1.0"]]
+    assert ctx.fake_env.installs == [["seaborn", REQ]]
     assert audit_lines(box)[-1]["approved_by"] == "user"
+    assert ctx.dry_asked == ["foo", REQ]  # 先按包名问判因，再按完整需求问安装器
 
 
-def test_a_package_with_a_wheel_is_refused_without_a_card(box, monkeypatch):
-    ctx = managed_ctx(
-        box, monkeypatch, dry=lambda p, r, c: {"code": "", "out": "{}", "source": "pypi"}
-    )
+def test_it_will_not_look_anything_up_before_the_user_has_agreed_to_a_lookup(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx, approved=False)
+    r = call(ctx, "install_packages", ARGS)
+    assert r.is_error and r.code == sourcebuild.CODE_CHECK_FIRST
+    assert ctx.dry_asked == [] and ctx.asker.cards == [] and ctx.fake_env.installs == []
+
+
+def test_a_package_whose_newest_version_has_a_wheel_is_refused_without_a_card(
+    box, monkeypatch, idx
+):
+    files = [("foo-2.0-py3-none-any.whl", "", False), ("foo-2.0.tar.gz", "", False)]
+    ctx = managed_ctx(box, monkeypatch, idx, files=files, would="2.0")
     r = call(ctx, "install_packages", ARGS)
     assert r.is_error and r.code == sourcebuild.CODE_NOT_NEEDED
     assert ctx.asker.cards == [] and ctx.fake_env.installs == []
 
 
+def test_when_the_installer_can_still_use_an_older_wheel_nothing_is_built(box, monkeypatch, idx):
+    # 没钉版本：安装器会装 1.0 的 wheel——这不是「没有 wheel」，不放行；提示怎么明说要新版
+    ctx = managed_ctx(
+        box, monkeypatch, idx, req_dry=lambda: {"code": "", "out": "{}", "source": "pypi"}
+    )
+    r = call(ctx, "install_packages", {**ARGS, "packages": ["foo"]})
+    assert r.is_error and r.code == sourcebuild.CODE_NOT_NEEDED and "older version" in r.content
+    assert ctx.asker.cards == [] and ctx.fake_env.installs == []
+
+
+def test_a_newest_version_without_a_source_package_is_not_buildable(box, monkeypatch, idx):
+    files = [("foo-2.0-cp312-cp312-win_amd64.whl", ">=3.12", False)]
+    ctx = managed_ctx(box, monkeypatch, idx, files=files)
+    r = call(ctx, "install_packages", ARGS)
+    assert r.code == sourcebuild.CODE_UNAVAILABLE and "no source package" in r.content
+    assert ctx.asker.cards == [] and ctx.fake_env.installs == []
+
+
 @pytest.mark.parametrize(
-    "dry",
+    "req_dry",
     [
-        # 索引上没有这个名字
-        {
-            "code": deprepair.ERROR_NOT_FOUND,
-            "out": "No matching distribution found for foo\n(from versions: none)",
-        },
         # 网络不通
-        {"code": deprepair.ERROR_NETWORK, "out": ""},
+        lambda: req_no_wheel("", deprepair.ERROR_NETWORK),
         # 是依赖没 wheel，不是点名的那个包
-        {
-            "code": deprepair.ERROR_REQUIRES_BUILD,
-            "out": "ERROR: No matching distribution found for bar>=2\n",
-        },
+        lambda: req_no_wheel("ERROR: No matching distribution found for bar>=2\n"),
         # 认不出点名的是谁
-        {"code": deprepair.ERROR_REQUIRES_BUILD, "out": "something odd"},
-        None,
+        lambda: req_no_wheel("something odd"),
+        lambda: None,
     ],
 )
-def test_when_it_cannot_be_confirmed_nothing_is_asked_or_built(box, monkeypatch, dry):
-    ctx = managed_ctx(box, monkeypatch, dry=lambda p, r, c: dry)
+def test_when_the_installer_answer_is_unclear_nothing_is_asked_or_built(
+    box, monkeypatch, idx, req_dry
+):
+    ctx = managed_ctx(box, monkeypatch, idx, req_dry=req_dry)
     r = call(ctx, "install_packages", ARGS)
     assert r.is_error and r.code == sourcebuild.CODE_UNAVAILABLE
     assert ctx.asker.cards == [] and ctx.fake_env.installs == []
 
 
-def test_a_raising_dry_run_does_not_unlock_a_source_build(box, monkeypatch):
-    def boom(p, r, c):
+def test_a_name_the_index_does_not_have_is_not_buildable(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx)
+    r = call(
+        ctx,
+        "install_packages",
+        {**ARGS, "packages": ["nosuch>=1"], "allow_source_build": ["nosuch"]},
+    )
+    assert r.code == sourcebuild.CODE_UNAVAILABLE and ctx.fake_env.installs == []
+
+
+def test_a_raising_dry_run_does_not_unlock_a_source_build(box, monkeypatch, idx):
+    def boom():
         raise OSError("x")
 
-    ctx = managed_ctx(box, monkeypatch, dry=boom)
+    ctx = managed_ctx(box, monkeypatch, idx, req_dry=boom)
     r = call(ctx, "install_packages", ARGS)
     assert r.code == sourcebuild.CODE_UNAVAILABLE and ctx.fake_env.installs == []
 
 
-def test_declining_the_card_installs_nothing_and_takes_no_snapshot(box, monkeypatch):
-    ctx = managed_ctx(box, monkeypatch, ask="no")
+def test_declining_the_card_installs_nothing_and_takes_no_snapshot(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx, ask="no")
     r = call(ctx, "install_packages", ARGS)
     assert r.is_error and r.code == "needs_approval"
     assert ctx.fake_env.installs == [] and "snapshot" not in ctx.call_meta
 
 
-def test_no_ui_means_no_consent(box, monkeypatch):
-    ctx = managed_ctx(box, monkeypatch, ask=None)
+def test_no_ui_means_no_consent(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx, ask=None)
     r = call(ctx, "install_packages", ARGS)
     assert r.code == "needs_approval" and ctx.fake_env.installs == []
 
 
-def test_it_asks_every_time_and_session_consent_does_not_carry_over(box, monkeypatch):
-    ctx = managed_ctx(box, monkeypatch)
-    ctx.approved_installs[("foo", "==1.0")] = 1  # propose_fix 已确认过这个名字：不能顶替编译卡
-    ctx.package_check_approved = True
+def test_it_asks_every_time_and_session_consent_does_not_carry_over(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx)
+    ctx.approved_installs[("foo", ">=2.0")] = 1  # propose_fix 已确认过这个名字：不能顶替编译卡
     assert not call(ctx, "install_packages", ARGS).is_error
     assert not call(ctx, "install_packages", ARGS).is_error
     assert len(ctx.asker.cards) == 2 and all(c["source_build"] for c in ctx.asker.cards)
 
 
-def test_a_named_package_outside_the_common_list_gets_only_the_build_card(box, monkeypatch):
-    ctx = managed_ctx(box, monkeypatch)
-    r = call(ctx, "install_packages", {**ARGS, "packages": ["zzz-rare-one", "foo==1.0"]})
+def test_a_named_package_outside_the_common_list_gets_only_the_build_card(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx)
+    r = call(ctx, "install_packages", {**ARGS, "packages": ["zzz-rare-one", REQ]})
     assert not r.is_error
     assert len(ctx.asker.cards) == 2
     plain, build = ctx.asker.cards
     assert plain["outside_list"] == ["zzz-rare-one"] and not plain.get("source_build")
-    assert build["source_build"] is True and build["packages"] == ["foo==1.0"]
+    assert build["source_build"] is True and build["packages"] == [REQ]
 
 
 # --------------------------------------------------------------------------- 环境
 def test_only_tavottos_managed_environment_may_build_from_source(box):
     # 不打桩：假 python 路径不是任何项目的受管环境（用户显式选过的 venv / Conda 同形）
     ctx = change_ctx(box, SrcEnv())
-    ctx.package_check = pc.PackageCheckHooks(dry_run=dry_no_wheel)
     r = call(ctx, "install_packages", ARGS)
     assert r.is_error and r.code == sourcebuild.CODE_ENV_NOT_ALLOWED
     assert ctx.asker.cards == [] and ctx.fake_env.installs == []
 
 
-def test_builtin_runtime_and_system_python_stay_refused_first(box, monkeypatch):
+def test_builtin_runtime_and_system_python_stay_refused_first(box, monkeypatch, idx):
     from tavotto.engine import convertdeps
 
-    ctx = managed_ctx(box, monkeypatch)
+    ctx = managed_ctx(box, monkeypatch, idx)
     py = ctx.environments["e"]
     monkeypatch.setattr(convertdeps, "_is_os_python", lambda python: python == py)
     r = call(ctx, "install_packages", ARGS)
@@ -181,17 +249,19 @@ def test_builtin_runtime_and_system_python_stay_refused_first(box, monkeypatch):
     [
         "foo",  # 不是列表
         [],
-        ["foo", "bar", "baz", "qux"],  # 超过上限
+        ["foo", "seaborn"],  # 超过上限（一次一个）
         ["foo==1.0"],  # 带版本
         ["bar"],  # 不在 packages 里
         [3],
         ["-r evil.txt"],
     ],
 )
-def test_bad_allow_source_build_shapes_are_bad_arguments(box, monkeypatch, bad):
-    ctx = managed_ctx(box, monkeypatch)
-    r = call(ctx, "install_packages", {**ARGS, "allow_source_build": bad})
-    assert r.is_error and r.code in ("bad_arguments",), r.content
+def test_bad_allow_source_build_shapes_are_bad_arguments(box, monkeypatch, bad, idx):
+    ctx = managed_ctx(box, monkeypatch, idx)
+    r = call(
+        ctx, "install_packages", {**ARGS, "packages": [REQ, "seaborn"], "allow_source_build": bad}
+    )
+    assert r.is_error and r.code == "bad_arguments", r.content
     assert ctx.asker.cards == [] and ctx.fake_env.installs == []
 
 
@@ -390,9 +460,9 @@ def test_default_installer_reports_the_build_failure_with_a_component_hint(monke
     assert calls[1] == ("foo==1.0", {"source_build": ["foo"]})
 
 
-def test_tool_result_names_the_component_and_the_closed_hint(box, monkeypatch):
+def test_tool_result_names_the_component_and_the_closed_hint(box, monkeypatch, idx):
     env = SrcEnv()
-    ctx = managed_ctx(box, monkeypatch, env=env)
+    ctx = managed_ctx(box, monkeypatch, idx, env=env)
     ctx.installer = lambda python, reqs, *, source_build=None: {
         "ok": False,
         "code": "source_build_no_compiler",
@@ -408,8 +478,8 @@ def test_tool_result_names_the_component_and_the_closed_hint(box, monkeypatch):
     )
 
 
-def test_an_unknown_component_value_is_never_echoed(box, monkeypatch):
-    ctx = managed_ctx(box, monkeypatch)
+def test_an_unknown_component_value_is_never_echoed(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx)
     ctx.installer = lambda python, reqs, *, source_build=None: {
         "ok": False,
         "code": "source_build_no_compiler",
@@ -420,8 +490,8 @@ def test_an_unknown_component_value_is_never_echoed(box, monkeypatch):
     assert "needs_system_component:" not in r.content and "rm -rf" not in r.content
 
 
-def test_a_timeout_during_the_build_has_its_own_code_and_hint(box, monkeypatch):
-    ctx = managed_ctx(box, monkeypatch)
+def test_a_timeout_during_the_build_has_its_own_code_and_hint(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx)
     ctx.installer = lambda python, reqs, *, source_build=None: {
         "ok": False,
         "code": "source_build_timeout",
@@ -429,6 +499,44 @@ def test_a_timeout_during_the_build_has_its_own_code_and_hint(box, monkeypatch):
     }
     r = call(ctx, "install_packages", ARGS)
     assert r.code == "source_build_timeout" and "too long" in r.content
+
+
+@pytest.mark.parametrize(
+    "out,platform,component",
+    [
+        (
+            "meson.build:1:0: ERROR: Unknown compiler(s): [['icl'], ['cl'], ['cc'], ['gcc']]",
+            "win32",
+            "msvc_build_tools",
+        ),
+        ("ERROR: Unknown compiler(s): [['cc'], ['gcc'], ['clang']]", "darwin", "xcode_clt"),
+        ("ERROR: Unknown compiler(s): [['cc'], ['gcc']]", "linux", "c_compiler"),
+        ("CMake Error: No CMAKE_C_COMPILER could be found.", "linux", "c_compiler"),
+        ("CMake Error: No CMAKE_CXX_COMPILER could be found.", "win32", "msvc_build_tools"),
+    ],
+)
+def test_build_systems_that_report_a_missing_compiler_get_the_platforms_component(
+    out, platform, component
+):
+    assert sourcebuild.classify_build_failure(deprepair.ERROR_FAILED, out, platform) == (
+        sourcebuild.CODE_NO_COMPILER,
+        component,
+    )
+
+
+def test_the_cli_bridge_waits_long_enough_for_the_longest_build():
+    from tavotto.engine import fixmcp, fixsession
+
+    build = deprepair.SOURCE_BUILD_TIMEOUT_S
+    assert fixmcp.CALL_TIMEOUT >= fixsession.ASK_TIMEOUT + build  # 卡片等待 + 编译都装得下
+    assert fixsession.CLI_TOOL_TIMEOUT_S > fixmcp.CALL_TIMEOUT  # 桥先于 CLI 报错
+    assert fixsession.TOOL_TIMEOUT > build  # 内置执行器路径：编译不会被「工具超时」误判卡住
+
+
+def test_the_system_prompt_says_when_to_try_it():
+    from tavotto.engine import fixsession
+
+    assert "allow_source_build" in fixsession.SYSTEM_PROMPT
 
 
 # --------------------------------------------------------------------------- 真装一次纯 Python 假 sdist
@@ -527,11 +635,23 @@ def test_a_local_pure_python_sdist_really_installs_only_for_named_packages(
     assert code and not _imports(target_python, "tvsrcinner")
 
     # 点名放行：装得上，链路通
+    lines: list[str] = []
     code, out = deprepair._pip_install(
-        target_python, "tvsrcinner", cancel, None, source_build=["tvsrcinner"]
+        target_python, "tvsrcinner", cancel, lines.append, source_build=["tvsrcinner"]
     )
     assert code == "", out
     assert _imports(target_python, "tvsrcinner")
+    # pip 真实的构建阶段输出喂给放宽的看门狗：确实进了构建阶段，之后 10 分钟没动静也不判卡住
+    w = deprepair._PipWatch(0.0, 1e9, building=True)
+    for i, line in enumerate(lines):
+        w.feed(line, float(i))
+    assert w.in_build or any("Installing collected packages" in x for x in lines), lines
+    assert any(
+        x.lower()
+        .lstrip()
+        .startswith(("preparing metadata", "building wheel", "getting requirements"))
+        for x in lines
+    ), lines
 
     # 反证「只有点名的包能走源码」：外层点名、它的依赖没点名（环境里换成没有 inner 的新环境不现实，
     # 这里用 --ignore-installed 不可得，所以先卸掉 inner 再装 outer）

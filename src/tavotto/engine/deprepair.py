@@ -165,7 +165,7 @@ PLAN_TTL_S = 600.0
 #: pip 的超时。装一个带 wheel 的科研包通常几十秒；网络慢时给足。
 INSTALL_TIMEOUT_S = 900
 #: 点名放行源码构建时的总预算（ADR 0221 修订 §九-1）：编译一个科学包常要十几分钟，装包的 15 分钟不够；
-#: 仍有上限（失败原因在 Tavotto 控制面之外，不能无限等）。镜像保底沿用 `PIP_MIRROR_RESERVE_S`。
+#: 仍有上限（失败原因在 Tavotto 控制面之外，不能无限等）。传了 `budget_s`，镜像保底按比例缩（总预算 / 3 = 400 s）。
 SOURCE_BUILD_TIMEOUT_S = 1200
 PIP_PROBE_TIMEOUT_S = 60
 SELFTEST_TIMEOUT_S = 180
