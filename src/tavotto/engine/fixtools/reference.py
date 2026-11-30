@@ -130,7 +130,7 @@ def search_fix_references(ctx: FixContext, args: dict) -> ToolResult:
     summary = (
         "Look this problem up on public websites (PyPI, GitHub, conda-forge). "
         f"What is sent: package `{package}` and this error line: `{line}`. "
-        "If you allow it, later lookups in this repair work the same way without asking again."
+        "If the error text changes, I will ask you again."
     )
     from .readscope import scrub
 
@@ -138,9 +138,12 @@ def search_fix_references(ctx: FixContext, args: dict) -> ToolResult:
         return err(
             "no_error_text", "The error line could not be shown safely, so nothing was sent."
         )
-    denied = _approved(ctx, "search_fix_references", summary)
-    if denied is not None:
-        return denied
+    if (package, line) not in ctx.reference_lines_approved:
+        denied = approve(ctx, "search_fix_references", summary)
+        if denied is not None:
+            return denied
+        ctx.reference_lines_approved.add((package, line))
+        ctx.reference_lookup_approved = True
     hooks = ctx.reference_lookup if isinstance(ctx.reference_lookup, fr.LookupHooks) else None
     results, sources = fr.search(package, line, hooks=hooks)
     body = {
@@ -174,8 +177,7 @@ def read_reference(ctx: FixContext, args: dict) -> ToolResult:
     denied = _approved(
         ctx,
         "read_reference",
-        f"Open this public page to read it: {url} "
-        "If you allow it, later lookups of public pages in this repair work the same way without asking again.",
+        f"Open this public page to read it: {url}",
     )
     if denied is not None:
         return denied

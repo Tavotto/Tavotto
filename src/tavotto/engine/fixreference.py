@@ -156,6 +156,34 @@ def _local_facts(extra: tuple[str, ...]) -> list[str]:
     return sorted(out, key=len, reverse=True)
 
 
+_MODULE_MISSING = re.compile(
+    r"^\s*(?:ModuleNotFoundError|ImportError)\b[^'\"`]*No module named (['\"`])([A-Za-z_][\w.]{0,80})\1"
+)
+_QUOTED = re.compile(r"(?<![\w])(['\"`])(.*?)(?<!\\)\1(?![\w])")
+_QUOTE_CHARS = re.compile(r"(?<![\w])['\"`]")
+QUOTED_PLACEHOLDER = "<…>"
+
+
+def mask_quoted(s: str) -> str:
+    """引号（单 / 双 / 反引号）内的值一律换成占位符：列名、字符串、私有名字都可能藏在里面。
+
+    唯一例外：`ModuleNotFoundError` / `ImportError` 的 `No module named 'x'`——模块名是查资料要用的公开信息，照发。
+    配不上对的引号（落单）从它起整段换掉，免得「没闭合的引号」把值漏出去。"""
+    m = _MODULE_MISSING.match(s)
+    keep = (m.group(2), m.start(2)) if m else None
+
+    def sub(q: re.Match) -> str:
+        if keep and q.start(2) == keep[1] and q.group(2) == keep[0]:
+            return "\x01" + q.group(2) + "\x02"  # 暂时换掉引号，免得下面把它当成落单的
+        return QUOTED_PLACEHOLDER
+
+    out = _QUOTED.sub(sub, s)
+    stray = _QUOTE_CHARS.search(out)
+    if stray:
+        out = out[: stray.start()] + QUOTED_PLACEHOLDER
+    return out.replace("\x01", m.group(1) if m else "").replace("\x02", m.group(1) if m else "")
+
+
 def sanitize_line(text: object, *, paths: tuple[str, ...] = (), words: tuple[str, ...] = ()) -> str:
     """一行报错 → 可以出站的一行（≤ `QUERY_MAX_CHARS`）。空串 = 没有可发的内容。
 
@@ -165,6 +193,7 @@ def sanitize_line(text: object, *, paths: tuple[str, ...] = (), words: tuple[str
     s = _ANSI.sub("", s)
     s = " ".join(s.splitlines()[:1]) if "\n" in s.strip() else s
     s = _CONTROL.sub(" ", s)
+    s = mask_quoted(s)
     for raw in _local_facts(paths):
         s = s.replace(raw, "<path>")
     for w in {
@@ -186,7 +215,7 @@ def sanitize_line(text: object, *, paths: tuple[str, ...] = (), words: tuple[str
         s = s2
     s = s[:QUERY_MAX_CHARS].rstrip()
     # 截断只会删字符，但「截成半个占位符」不要留着
-    s = re.sub(r"<[a-z]{0,5}$", "", s).rstrip()
+    s = re.sub(r"<[a-z…]{0,5}$", "", s).rstrip()
     return _scrub(s)
 
 

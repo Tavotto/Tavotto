@@ -116,6 +116,8 @@ class FixContext:
     approved_installs: dict = field(default_factory=dict)
     #: `search_fix_references` / `read_reference`（outward）：用户本会话已同意过出站查资料，之后同会话不再问（ADR 0221 修订 §十-1）
     reference_lookup_approved: bool = False
+    #: 已同意发出过的 (包名, 查询行)：要发的那一行变了就再问（维护者 11-30）；`read_reference` 只看上面那个总同意
+    reference_lines_approved: set = field(default_factory=set)
     #: 同一组工具的可注入执行器（`engine.fixreference.LookupHooks`）；None = 真实出站。测试一律注入假的
     reference_lookup: object | None = None
     #: 本会话最近一次装包失败 `{"code", "line"}`（`line` 是安装器输出里的异常行，**未脱敏**，只在内存；出站前由

@@ -535,3 +535,82 @@ def test_both_tools_belong_to_the_diagnose_step():
     from tavotto.engine.fixtools import STAGE_OF_TOOL
 
     assert STAGE_OF_TOOL["search_fix_references"] == "diagnose" == STAGE_OF_TOOL["read_reference"]
+
+
+# =========================================================================== 引号内的值（维护者 11-30）
+COLUMN = "patient_blood_pressure_2026"
+PRIVATE = "Dr. Zhao's cohort"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        f"KeyError: '{COLUMN}'",
+        f'KeyError: "{COLUMN}"',
+        f"KeyError: `{COLUMN}`",
+        f"ValueError: could not convert string to float: '{PRIVATE}'",
+        f"KeyError: '{COLUMN}",  # 引号没闭合
+        f"ModuleNotFoundError: No module named 'x' while reading '{COLUMN}'",
+    ],
+)
+def test_quoted_values_never_leave(box, line):
+    assert COLUMN in line or "Zhao" in line
+    out = fr.sanitize_line(line)
+    assert COLUMN not in out and "Zhao" not in out and "cohort" not in out, out
+    net = Net()
+    trace = 'Traceback (most recent call last):\n  File "a.py", line 1\n' + line + "\n"
+    ctx = make_ctx(box, report=report_with(trace), net=net)
+    res = call(ctx, "search_fix_references", {"package": "widget"})
+    assert not res.is_error, res.content
+    seen = "\n".join(sent_bytes(net) + [c["summary"] for c in ctx.ask.cards] + [res.content])
+    assert COLUMN not in seen and "Zhao" not in seen and "cohort" not in seen
+
+
+def test_apostrophes_inside_words_do_not_hide_a_quoted_value():
+    out = fr.sanitize_line(f"OSError: can't open '{COLUMN}'")
+    assert COLUMN not in out and "can't open" in out
+
+
+@pytest.mark.parametrize("quote", ["'", '"', "`"])
+def test_missing_module_name_is_the_one_exception(box, quote):
+    line = f"ModuleNotFoundError: No module named {quote}scipy.special._ufuncs{quote}"
+    assert fr.sanitize_line(line) == line
+    net = Net()
+    trace = line + "\n"
+    ctx = make_ctx(box, report=report_with(trace), net=net)
+    call(ctx, "search_fix_references", {"package": "scipy"})
+    assert any("scipy.special._ufuncs" in urllib.parse.unquote_plus(u) for u in net.requests)
+    other = f"KeyError: No module named {quote}scipy{quote}"
+    assert "scipy" not in fr.sanitize_line(other)
+
+
+# =========================================================================== 同意粒度：行变了就再问
+def test_a_new_line_asks_again_and_the_card_shows_the_new_text(box):
+    state = {"trace": "ImportError: DLL load failed while importing _widget\n"}
+    net = Net()
+    ctx = make_ctx(box, report=report_with(state["trace"]), net=net)
+    report = {"v": report_with(state["trace"])}
+    ctx.report = lambda: report["v"]
+    call(ctx, "search_fix_references", {"package": "widget"})
+    call(ctx, "search_fix_references", {"package": "widget"})
+    assert len(ctx.ask.cards) == 1
+    report["v"] = report_with("RuntimeError: numpy.core.multiarray failed to import\n")
+    call(ctx, "search_fix_references", {"package": "widget"})
+    assert len(ctx.ask.cards) == 2
+    assert "numpy.core.multiarray failed to import" in ctx.ask.cards[1]["summary"]
+    assert "without asking again" not in ctx.ask.cards[1]["summary"]
+    call(ctx, "search_fix_references", {"package": "other"})  # 同一行、另一个包也是新组合
+    assert len(ctx.ask.cards) == 3
+
+
+def test_declining_a_new_line_sends_nothing_new(box):
+    net = Net()
+    report = {"v": report_with("ImportError: first problem here\n")}
+    ctx = make_ctx(box, report=report["v"], net=net)
+    ctx.report = lambda: report["v"]
+    call(ctx, "search_fix_references", {"package": "widget"})
+    sent = len(net.requests)
+    report["v"] = report_with("ImportError: second problem here\n")
+    ctx.ask.answer = "no"
+    r = call(ctx, "search_fix_references", {"package": "widget"})
+    assert r.code == "needs_approval" and len(net.requests) == sent

@@ -737,7 +737,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   `read_reference(url)` 是**模型挑地址**的通道，所以比域名白名单更严：每个主机只认一组路径形状（`fixreference.PATH_SHAPES`：`/project/<名>/`、`/<owner>/<repo>/issues/<n>`、`/repos/…/issues/<n>`、`docs.python.org/3/…`、conda-forge.org 文档），
   拒 query / fragment / userinfo / 非默认端口 / `/search`（`github.com/search?q=任意内容` 会变成模型自拟的出站内容）；重定向只许同主机且新地址仍过同一套形状（`_SameHostRedirect`），否则 `redirect_refused`；
   github.com 的 issue / pull 页面改读同一条的 API 形（正文 + 前 5 条评论，仍是白名单地址）；正文 ≤ 1 MiB、转纯文本、给模型 ≤ 6000 字符、过 scrub。
-  **每会话第一次**经 `change.approve` 弹卡（`FixContext.reference_lookup_approved`，两个工具共用），卡上是将要发出的原文（包名 + 那一行）；参数 / 地址校验在弹卡之前；拒绝 / 没有 `ctx.ask` = 不出站；
+  **要发的那一行变了就再问**（维护者 11-30）：`search_fix_references` 记住已同意过的（包名, 查询行）集合（`FixContext.reference_lines_approved`），新组合经 `change.approve` 重新弹卡，卡上是新的原文；`read_reference` 沿用本会话的首次同意（`reference_lookup_approved`）。**引号内的值一律换成 `<…>`**（`fixreference.mask_quoted`：单 / 双 / 反引号，落单的引号从它起整段换掉），唯一例外是 `ModuleNotFoundError` / `ImportError` 的 `No module named 'x'` 里的模块名；参数 / 地址校验在弹卡之前；拒绝 / 没有 `ctx.ask` = 不出站；
   只读，不作废验证结论（`base.READ_ONLY_OUTWARD`）。缓存：按（来源、包名、查询行 sha256）的哈希存 `data_dir()/cache/reference_lookup/<64 位十六进制>.json` 一小时，文件名与内容都没有查询原文；失败 / 限流不缓存。
   出站 HTTPS：`fixreference._opener`（`test_outbound_https_trust.OUTBOUND` 与 `tlstrust` 模块头同步）。隐私说明：应用内「关于 → 隐私与数据」与 `docs/privacy.md` 各加一句；官网文案在另一个仓库、需同步。看护 `tests/test_fixtools_reference_lookup.py`。
 - **小实验 `run_snippet`**（ADR 0197）：模型写的一小段 Python 经 `run_python(strict_deny=ctx.scope.deny_roots(), cwd=项目根)` 跑——
