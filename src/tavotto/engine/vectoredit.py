@@ -1681,7 +1681,19 @@ def _label_obstacles(
             p1 = vectorgeom.rotate_about((x + b["rx"] * w, y + b["ry"] * h), c, deg)
             obs.append(labelavoid.Obstacle(name, seg=(p0, p1), refs=refs))
         elif all(k in o for k in ("x", "y", "w", "h")):
-            obs.append(labelavoid.Obstacle(name, box=vectorgeom.rotated_box(o), refs=refs))
+            obs.append(
+                labelavoid.Obstacle(
+                    name,
+                    box=vectorgeom.rotated_box(o),
+                    refs=refs,
+                    shape=(
+                        o.get("shape")
+                        if o.get("type") == "shape" and not o.get("rotationDeg")
+                        else None
+                    ),
+                    stroke_pt=float(o.get("strokePt") or 0.0),
+                )
+            )
 
     for o in s.live():
         if o.get("type") == "panel" or o.get("hidden"):
@@ -1754,9 +1766,13 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
             target=target,
             target_name=str(spec.get("name")),
             point=(px, py),
+            point_name=str(spec.get("point", "center")),
             order=labelavoid.order_for(it.get("place"), str(spec.get("point", "center"))),
             bounds=frame_bounds if str(it["name"]) in prep.free_groups else page_box,
             skip={str(it["name"]), *refs},
+            # 容器目标缺省先试内侧；但标签被箭头 / 连线引用着（作者已经用引线把它连到目标上）、或 `place` 明写了列表时，按作者的意思放外面
+            inside_first=not isinstance(it.get("place"), list) and not refs,
+            gaps=(5.0, 8.0, 12.0) if refs else None,  # 被箭头引用的标签：和目标之间留出画箭头的地方
         )
         labels.append(lab)
         added: list[labelavoid.Obstacle] = []
@@ -1824,11 +1840,28 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
     boxes2 = {str(o.get("id")): vectorgeom.rotated_box(o) for o in solved2["objects"]}
     for lab in labels:
         bad = labelavoid.blocker_of(
-            boxes2[lab.name], obstacles2, lab.skip, lab.bounds, own=lab.name
+            boxes2[lab.name], obstacles2, lab.skip, lab.bounds, own=lab.name, lab=lab
         )
         if bad is not None:
             raise EditError("label_no_room", i, f"{lab.name}>{bad}")
     return out, solved2
+
+
+def _anchor_links(objs: list[dict]) -> list[tuple[str, str]]:
+    """`[(对象 id, 它的 item 锚点指向的对象 id)]`：取对象上持久锚点里记的目标 id——画布目标的 `id`（`stamp_canvas_refs` 补记，#2434）
+    或同批目标的 `local_id`（铸 id 后补记）；两种都认，来源分开记。"""
+    out = []
+    for o in objs:
+        if not (isinstance(o, dict) and o.get("id")):
+            continue
+        for e in (o.get("anchor") or {}).get("anchors") or []:
+            spec = e.get("item")
+            if not isinstance(spec, dict):
+                continue
+            tid = spec.get("id") if isinstance(spec.get("id"), str) else spec.get("local_id")
+            if isinstance(tid, str):
+                out.append((o["id"], tid))
+    return out
 
 
 def _op_add(s: _State, i: int, op: dict) -> None:
@@ -1950,6 +1983,16 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         nid = _mint(s, 0, "add", [local], 0, _TYPE_PREFIX.get(obj.get("type"), "o"))
         new_ids[local] = nid
         anchor = la._persisted_anchor(local, solved, refs) if local in free_locals else None  # noqa: SLF001
+        if anchor:
+            # 同批 `item` 锚点：补记目标落成的对象 id 到 **`local_id`**（核对的「锚在谁身上」要靠它——核对看到的是铸好的 id，不是条目名）。
+            # 目标条目先声明，id 已经铸好。持久锚点里的 `id` 只给**画布目标**（#2434 的口径：`stamp_canvas_refs` 补记画布对象 / 组的稳定 id），
+            # 同批目标不写 `id`，两种来源不混在一个字段里。
+            for entry in anchor["anchors"]:
+                spec = entry.get("item")
+                if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
+                    tid = new_ids.get(prep.anchor_ids.get(spec.get("name"), spec.get("name")))
+                    if tid:
+                        spec["local_id"] = tid
         minted.append(
             (local, {**final.get(local, obj), "id": nid, **({"anchor": anchor} if anchor else {})})
         )
@@ -2415,9 +2458,30 @@ def _plan(canvas: dict, ops: object, measure, profile, context: dict | None = No
             items = _check_items(visible, ops, panels)
 
             def run(objs: list[dict]) -> list[dict]:
+                # 持久锚点里带着目标对象 id 的 `item` 锚点：核对据此知道「这个标签锚在谁身上」（标签与它自己的锚定目标不算互相压字；
+                # 锚在目标上、整个落在包着目标的填充形状里的标签不算压那个形状，见 `vectorcheck`）
+                links = _anchor_links(objs)
+                # 没动的标签（`existing`，核对里叫 `canvas:<id>`）和它们的锚定目标也带进来：后续编辑只挪容器 / 改填充时，
+                # 放好的容器内标签不能因为「它不在这次改动里」就被判成压字（按持久锚点里的目标对象 id 解析，不按名字）
+                links += [(f"canvas:{k}", t) for k, t in _anchor_links(existing)]
+                here = {o["id"] for o in objs}
+                by_id = {o.get("id"): o for o in res["objects"] if isinstance(o, dict)}
+                boxes = {}
+                for _a, t in links:
+                    if t not in here and isinstance(by_id.get(t), dict):
+                        bx, by_, bw, bh = vectorgeom.rotated_box(by_id[t])
+                        boxes[t] = (bx, by_, bx + bw, by_ + bh)
                 solved = {"objects": [{"id": o["id"]} for o in objs], "anchors": []}
                 return vectorcheck.check(
-                    solved, objs, panels, items, page=page, profile=profile, existing_texts=existing
+                    solved,
+                    objs,
+                    panels,
+                    items,
+                    page=page,
+                    profile=profile,
+                    existing_texts=existing,
+                    anchored_to=links,
+                    anchor_boxes=boxes,
                 )["facts"]
 
             got = run(visible)
