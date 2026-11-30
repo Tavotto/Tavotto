@@ -547,7 +547,7 @@
   "nativeSession": {
     "allowMcpEditing": "允许 MCP 编辑",
     "mcpEditingReady": "可从 MCP 打开这张 R 图。授权在一小时后或返回 R 时失效。",
-    "mcpEditingFailed": "未能授权 MCP。请确认 R 图仍在 Tavotto 中打开。",
+    "mcpEditingFailed": "未能授权 MCP。请确认 R 图仍在 {{product}} 中打开。",
     "assetConflict": "这些图属于另一条正在运行的会话，本次运行没有接管：{{stems}}",
     "cardAria": "Tavotto Run 会话：{{target}}",
     "detach": "脱离接管",
@@ -837,7 +837,7 @@
       "command": "R 连接命令",
       "copyCommand": "复制 R 命令",
       "copiedCommand": "已复制 R 命令",
-      "consoleInstructions": "请在 {{seconds}} 秒内把命令粘贴到已有的 R 控制台运行。编辑完成后，在 Tavotto 中点「返回原 R 控制台」。",
+      "consoleInstructions": "请在 {{seconds}} 秒内把命令粘贴到已有的 R 控制台运行。编辑完成后，在 {{product}} 中点「返回原 R 控制台」。",
       "done": "关闭",
       "inviteFailed": "未能生成 R 连接命令。",
       "object": "图形对象名",
