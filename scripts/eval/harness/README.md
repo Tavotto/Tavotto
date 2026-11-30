@@ -55,6 +55,7 @@ export EVAL_RESULTS=$PWD/scripts/eval/harness/results/<日期-标签>
 python scripts/eval/harness/hx_run.py list
 python scripts/eval/harness/hx_run.py run Aref          # 约 15 分钟（含 1500 次扰动重铺）；--no-perturb 约 1 分钟
 python scripts/eval/harness/hx_run.py run Mut
+python scripts/eval/harness/hx_run.py run Loop         # 闭环的工具层接线自检（不叫模型）：plan → apply → render + 额度，另有「额度用完」演练
 python scripts/eval/harness/hx_run.py judge <模型产出.jsonl>   # 每行 {"task": 题号, "items": [...]}
 python scripts/eval/harness/hx_foreign_svgs.py && python scripts/eval/harness/hx_build_refs.py [--sheet 合图.png]   # 重画参考图（要 rsvg-convert）
 python scripts/eval/harness/hx_build_corpus.py [--check]
@@ -82,3 +83,9 @@ python scripts/eval/harness/hx_build_corpus.py [--check]
 - 本目录叠在 #2388（`feat/mechanism-e2e`：含机理图条目的 `add` 放宽到 24 条、免费条目 `item` 锚点贴图元）之上：主线现在一个 `add` 最多 12 条、没有 `item` 锚点，原生画法铺不出来。#2388 squash 合入后，只含本目录与一个测试文件的提交可以直接摘到新 main 上。
 - 渲染器只认 `path` / `shape` / `arrow` / `text` 四种对象，填充规则不分奇偶；已目检 30 张，够评测用，不够当产品渲染。外来风格的 PNG 由 `rsvg-convert`（开发机工具）从手写 SVG 转出，文字用系统中文字体，字节不保证跨机器一致，所以单测核对的是入库文件的 sha256，不是重画后逐字节比。
 - 「人认得出」「统一风格」「模型评审与盲评流程」「基线框架」是第 1 期验收里还没做的部分，要等真模型 / 样式变量。
+
+## 闭环接线自检（`run Loop`，ADR 0223 第 2 期）
+
+每张参考图的标准答案经插件的**真工具层**走 `tavotto_layout_scene → edit_plan → edit_apply → tavotto_layout_render`，核对额度随回包减少（方案 −1、写入 −1、截图 −1）、截图是一张真 PNG、`facts` 里有对象；
+再对一张图做「额度用完」演练：第 7 轮方案、第 13 张截图被结构化拒绝（`drawing_budget_exhausted`），回包里给出下一步。**不叫任何模型、不起 Chrome**，结果记 `simulated: true`（`results/2026-12-01-loop/Loop.jsonl`：30 张全过 + 演练过）。
+
