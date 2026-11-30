@@ -322,7 +322,12 @@ def _allowed(target_python, argv):
     import json
 
     r = subprocess.run(
-        [target_python, "-c", PARSE, *argv[4:]], capture_output=True, text=True, check=True
+        [target_python, "-c", PARSE, *argv[4:]],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=True,
     )
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -615,7 +620,11 @@ def target_python(tmp_path_factory):
 
 def _imports(python, mod):
     r = subprocess.run(
-        [python, "-c", f"import {mod}; print({mod}.VALUE)"], capture_output=True, text=True
+        [python, "-c", f"import {mod}; print({mod}.VALUE)"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
     )
     return r.returncode == 0
 
@@ -923,6 +932,8 @@ def test_really_rolling_back_a_source_built_version(
             [target_python, "-c", "import importlib.metadata as m; print(m.version('tvrb'))"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         return r.stdout.strip() if r.returncode == 0 else None
 
