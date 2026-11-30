@@ -42,6 +42,8 @@ from . import (
     agentobjects,
     doclock,
     layoutannotate as la,
+    mechanism,
+    mechcheck,
     pathedit as pedit,
     vecops,
     vectorcheck,
@@ -75,6 +77,9 @@ ERROR_CODES = (
     "anchor_unresolvable",
     "panel_transformed",
     "bad_point",
+    # 机理图（ADR 0220）：组件不可用 / 条目落地后过不了可编辑性核对。未授权不是错误码——整批折成结构化 `pro_required`（`_plan`）
+    "pro_unavailable",
+    "not_editable",
 )
 
 _KIND_WORD = {"text": "文字", "arrow": "箭头", "shape": "形状", "path": "路径"}
@@ -97,6 +102,8 @@ ERROR_WORDS = {
     "anchor_unresolvable": "这个锚点解不出位置",
     "panel_transformed": "这张子图旋转或翻转过：这一版只给它的外框",
     "bad_point": "方位点的名字不认识（nw n ne w center e sw s se）",
+    "pro_unavailable": "机理图要用高级版组件，这台机器上的组件不在、太旧或回包不合规矩：需要用户更新高级版组件",
+    "not_editable": "这批机理图对象落地后不够好改（一个东西被拆成几条、该用原生形状却画成路径、分组或命名不合规矩）：按 field 里的核对项修改后重来",
     "kernel_unavailable": "这台机器上的几何内核没装上：布尔 / 偏移 / 轮廓化 / 简化用不了，其余操作照常；告诉用户可在桌面里做这一步",
 }
 
@@ -111,9 +118,11 @@ OPS_DOC = (
     "ungroup {group}；rotate {id, deg}；pathfinder {ids, mode: unite/minus_front/minus_back/intersect/exclude/divide/"
     "trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；"
     "convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。"
+    "rename_group {group, name}（改组名，写同组全部成员；name 空串 = 去掉名字；组 id 取场景 vector_objects 的 group）；"
     "add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步，"
     "彼此用 item 锚点引用的条目必须写在同一个 add 里）。"
     + vectorscene.ITEMS_DOC
+    + mechanism.ITEMS_DOC
     + "路径锚点（只收 path，锚点地址 {sp, i} 取场景 vector_objects[].anchors，含义是这条操作执行时的状态）："
     "move_anchors {id, anchors, by_mm}；move_handle {id, anchor, which: in/out, to_mm, break_smooth?}；"
     "add_anchors {id, anchors?} 或 {id, at: {sp, seg, t}}；delete_anchors / average_anchors {id, anchors}；"
@@ -158,7 +167,7 @@ def _style(o: dict) -> dict:
     }
 
 
-def _brief(o: dict) -> dict:
+def _brief(o: dict, objects: list[dict] | None = None) -> dict:
     out = {
         "id": o.get("id"),
         "type": o.get("type"),
@@ -171,6 +180,11 @@ def _brief(o: dict) -> dict:
         "group": (o.get("groupPath") or ([o["groupId"]] if o.get("groupId") else None)),
         "style": _style(o),
     }
+    if objects is not None:
+        # 组名（ADR 0208 前置 6.0）：这个对象组链上有名字的组 {组 id: 名字}（读法 `agentobjects.group_name_of`）；都没名字不加键
+        names = {g: n for g in _gpath(o) if (n := agentobjects.group_name_of(objects, g))}
+        if names:
+            out["group_names"] = names
     if o.get("type") == "path":
         # 路径：每条子路径的闭合与锚点数（锚点地址 `{sp, i}` 的范围）；逐点清单由 `read_scene` 在预算内另附
         subs = vectorgeom.path_to_mm(o)
@@ -240,6 +254,7 @@ def select(canvas: dict, query: dict | None = None) -> list[dict]:
     回每个对象的简述（id、类型、名字、文字、毫米框、是不是 Agent 加的、锁定 / 隐藏、所在组）。"""
     q = query or {}
     out = []
+    all_objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict)]
     for o in canvas.get("objects") or []:
         if not isinstance(o, dict) or o.get("type") not in EDITABLE_TYPES:
             continue
@@ -268,7 +283,7 @@ def select(canvas: dict, query: dict | None = None) -> list[dict]:
             }
             if q["anchored_to"] not in refs:
                 continue
-        out.append(_brief(o))
+        out.append(_brief(o, all_objs))
     return out
 
 
@@ -524,6 +539,12 @@ class _State:
         """照 `groupTree.setGroupPath`：空 = 不在组里；一层只写 groupId，两层及以上才写 groupPath。"""
         self.set_field(o, "groupId", path[-1] if path else None)
         self.set_field(o, "groupPath", list(path) if len(path) >= 2 else None)
+        # 名字只留在自己组链上的键里（同前端 `setGroupPath`）：拆掉的组、摘出去的层，名字一起走
+        names = o.get("groupNames")
+        if isinstance(names, dict):
+            kept = {g: n for g, n in names.items() if g in path}
+            if kept != names:
+                self.set_field(o, "groupNames", kept or None)
 
     def shift(self, o: dict, dx: float, dy: float, i: int) -> None:
         for k, d in (("x", dx), ("y", dy)):
@@ -735,10 +756,11 @@ def _op_group(s: _State, i: int, op: dict) -> None:
     if set(op) - {"op", "ids", "name"}:
         raise EditError("bad_op", i)
     name = op.get("name")
-    if name is not None and (
-        not isinstance(name, str) or not name or len(name) > s.budgets["max_name_chars"]
-    ):
-        raise EditError("bad_value", i, "name")
+    if name is not None:
+        # 与 `rename_group` / 前端 `renameGroup` 同一条：去首尾空白，空 = 不合法（不存只有空白的名字）
+        name = name.strip() if isinstance(name, str) else name
+        if not isinstance(name, str) or not name or len(name) > s.budgets["max_name_chars"]:
+            raise EditError("bad_value", i, "name")
     members = _pick(s, i, op.get("ids"), "ids", strict=True)
     if len({_unit(o) for o in members}) < 2:
         raise EditError("bad_op", i, "ids")
@@ -749,6 +771,8 @@ def _op_group(s: _State, i: int, op: dict) -> None:
         raise EditError("out_of_range", i, "groupPath")
     for m in members:
         s.set_path(m, new_paths[m["id"]])
+        if name:  # 名字真存下来（此前只进复述）：新组的每个成员都带，同前端 `renameGroup`
+            s.set_field(m, "groupNames", {**(m.get("groupNames") or {}), gid: name})
     live = s.live()
     pos = [n for n, m in enumerate(live) if m["id"] in ids]
     if pos[-1] - pos[0] != len(pos) - 1:  # 不连续：挪成一段，落在最上面那个的位置
@@ -758,6 +782,33 @@ def _op_group(s: _State, i: int, op: dict) -> None:
         s.set_order(live)
     tail = f"：组名 {name}" if name else ""
     s.echo.append(f"编组 {len(members)} 个对象{tail}")
+
+
+def _op_rename_group(s: _State, i: int, op: dict) -> None:
+    """`actions.renameGroup`：同组全部成员的 `groupNames[gid]` 一起写成同一个名字（一次、统一旧文档里不一致的名字）；空串 = 去掉。"""
+    if set(op) - {"op", "group", "name"}:
+        raise EditError("bad_op", i)
+    gid = op.get("group")
+    if not isinstance(gid, str) or not gid:
+        raise EditError("bad_op", i, "group")
+    name = op.get("name")
+    if not isinstance(name, str) or len(name) > s.budgets["max_name_chars"]:
+        raise EditError("bad_value", i, "name")
+    name = name.strip()
+    members = [o for o in s.live() if gid in _gpath(o)]
+    if not members:
+        raise EditError("unknown_object", i, "group")
+    before = agentobjects.group_name_of(s.live(), gid)
+    for o in members:
+        names = dict(o.get("groupNames") or {})
+        if name:
+            names[gid] = name
+        else:
+            names.pop(gid, None)
+        s.set_field(o, "groupNames", names or None)
+    s.echo.append(
+        f"组 {gid}：{before or '（无名）'} → {name or '（无名）'}（{len(members)} 个对象）"
+    )
 
 
 def _release_mask(s: _State, o: dict) -> None:
@@ -1536,6 +1587,20 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     for it in items:
         if not isinstance(it, dict):
             raise EditError("bad_item", i, "items")
+    # 机理图（ADR 0220）：frame / glyph / graph 三种条目在这里拆出来由 `mechanism` 处理（权益在那里判，整批拒），其余照旧
+    try:
+        prep = mechanism.prepare(
+            items,
+            locale=(s.context or {}).get("locale") or "zh",
+            ask=(s.context or {}).get("mechanism_ask"),
+        )
+    except mechanism.MechanismError as exc:
+        if exc.code == "not_licensed":
+            raise  # 工具层（`_plan`）折成结构化 pro_required
+        if exc.code in ("unavailable", "pro_outdated", "unsupported_version", "bad_reply"):
+            raise EditError("pro_unavailable", i, exc.field) from None
+        raise EditError("bad_item", i, exc.field) from None
+    items = prep.free_items
     #: 每个条目依赖的子图（短号，P1…）：新对象的位置是按这些子图此刻的位置算出来的，方案里要回给前端核「出方案后子图没被挪过」
     dep_panels: dict[str, set[str]] = {}
     for it in items:
@@ -1566,35 +1631,68 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             ):
                 raise EditError("needs_measurement", i, name)
         _stat_gate(s, i, it)
-    solved = vectorscene.solve(items, s.panels, page=s.page)
+    if items:
+        solved = vectorscene.solve(items, s.panels, page=s.page)
+    else:  # 这一步只有机理图条目
+        solved = {"ok": True, "objects": [], "statistical": []}
     if not solved["ok"]:
         err = solved["errors"][0]
         code = err.get("code")
         raise EditError(
             code if code in ERROR_CODES else "bad_item", i, err.get("item") or err.get("detail")
         )
+    free_locals = {o.get("id") for o in solved["objects"]}
+    # 机理图对象在前（框 = 背景、图元 = 结构），免费条目的对象（箭头、文字）在后：叠放顺序 背景 → 结构 → 箭头 → 文字
+    to_check = [
+        *prep.objects,
+        *mechanism.place_free_groups(
+            prep, solved["objects"], (s.context or {}).get("locale") or "zh"
+        ),
+    ]
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
     for o in s.out:
         if isinstance(o, dict):
             taken |= {g for g in [o.get("groupId"), *(o.get("groupPath") or [])] if g}
-    checked = agentobjects.validate_new_objects(solved["objects"], taken_ids=taken)
+    checked = agentobjects.validate_new_objects(to_check, taken_ids=taken)
     if not checked["ok"]:
         e = checked["errors"][0]
         raise EditError("bad_value", i, e.get("field"))
     local_of = {real: local for local, real in checked["id_map"].items()}
+    final = mechanism.finish(prep, checked)
     refs = {
         pid: (e.get("panel") or {}).get("id") for pid, e in s.panels.items() if isinstance(e, dict)
     }
     new_ids: dict[str, str] = {}
+    minted: list[tuple[str, dict]] = []
     for obj in checked["objects"]:
         local = local_of.get(obj["id"], obj["id"])
         # 下标固定 0：取消勾选前面的步骤、剩下的 ops 重算时，新对象的 id 不变
         nid = _mint(s, 0, "add", [local], 0, _TYPE_PREFIX.get(obj.get("type"), "o"))
         new_ids[local] = nid
-        anchor = la._persisted_anchor(local, solved, refs)  # noqa: SLF001
-        new = {**obj, "id": nid, **({"anchor": anchor} if anchor else {})}
+        anchor = la._persisted_anchor(local, solved, refs) if local in free_locals else None  # noqa: SLF001
+        minted.append(
+            (local, {**final.get(local, obj), "id": nid, **({"anchor": anchor} if anchor else {})})
+        )
+    if prep.active:
+        # 可编辑性核对（ADR 0208 §七之二 / ADR 0220 §六）：fail 不落地，warn / unknown 如实写进复述。
+        # **只核机理图成员**：框、图元、被放进框里的免费条目；不在框里的普通标注照 0208 原规则走（它们没有「角色 + 身份」名字，不归这里管）
+        members = [n for local, n in minted if local in prep.member_locals]
+        verdict = mechcheck.check(
+            members,
+            [*s.live(), *[n for _l, n in minted]],
+            catalog=prep.catalog,
+        )
+        if verdict["failed"]:
+            f = verdict["failed"][0]
+            raise EditError("not_editable", i, f"{f['check']}:{f.get('item')}")
+        for line in prep.echo:
+            s.echo.append(f"新增 {line}")
+        for w in verdict["warned"] + verdict["unknown"]:
+            s.echo.append(f"提示 {w['check']}：{w['detail'].get('reason')}")
+    for local, new in minted:
         s.out.append(new)
         s.reindex()
+        nid = new["id"]
         s.touched.add(nid)
         deps = sorted(
             {
@@ -1640,6 +1738,7 @@ _OPS = (
     "order",
     "group",
     "ungroup",
+    "rename_group",
     "rotate",
     "pathfinder",
     "offset",
@@ -1699,13 +1798,22 @@ def apply_ops(
         if op["op"] == "add":
             _op_add(s, i, op)
             continue
-        if op["op"] in ("align", "distribute", "group", "ungroup", "pathfinder", "convert_to_path"):
+        if op["op"] in (
+            "align",
+            "distribute",
+            "group",
+            "ungroup",
+            "rename_group",
+            "pathfinder",
+            "convert_to_path",
+        ):
             {
                 "convert_to_path": _op_convert_to_path,
                 "align": _op_align,
                 "distribute": _op_distribute,
                 "group": _op_group,
                 "ungroup": _op_ungroup,
+                "rename_group": _op_rename_group,
                 "pathfinder": _op_pathfinder,
             }[op["op"]](s, i, op)
             continue
@@ -1879,6 +1987,7 @@ def _fact_key(f: dict) -> str:
 PAINT_ONLY = frozenset(
     {
         "name",
+        "groupNames",  # 组名：不改占地（Codex #2367）；groupId / groupPath 不在此列——进出剪切组会改可见区域
         "locked",
         "color",
         "strokeOpacity",
@@ -1983,6 +2092,15 @@ def _plan(canvas: dict, ops: object, measure, profile, context: dict | None = No
         )
     except EditError as exc:
         return {"ok": False, "errors": [exc.as_dict()], "unmeasured": unmeasured}
+    except mechanism.MechanismError as exc:
+        if exc.code != "not_licensed":
+            raise
+        # 机理图条目未授权：整批不写，回结构化 pro_required（不是错误，工具层原样转给 Agent / 桌面）
+        return {
+            **mechanism.pro_required_result((context or {}).get("locale") or "zh"),
+            "errors": [],
+            "unmeasured": unmeasured,
+        }
     changed = res["changed"]
     facts: list[dict] = []
     if changed:
