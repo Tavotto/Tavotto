@@ -5088,6 +5088,7 @@ export default interface Resources {
       "tables_columns_differ": "列名不一致，无法合并作图。",
       "tables_labels_collide": "这几个文件的名字分不开，没法合并作图。",
       "tables_limit_exceeded": "一次最多合并 {{max}} 个文件。",
+      "tables_percent_scale_mismatch": "同名列同时含百分数和普通数，无法安全合画。请先统一单位或分别作图。",
       "taf_disabled": "这个实验功能还没有开启。",
       "tex_command_missing": "这张图用了 LaTeX 排版（text.usetex），但当前渲染环境的 PATH 上找不到 {{command}}。这是系统里的 TeX 工具，不是 Python 包；装好 TeX 发行版后，如果刚装完，请重启 Tavotto 让它拿到新的 PATH，再重试。",
       "tex_compile_failed": "LaTeX 编译这张图里的文字时出错：{{line}}。这是 TeX 自己报的错，请检查文字或导言区（text.latex.preamble）。",
