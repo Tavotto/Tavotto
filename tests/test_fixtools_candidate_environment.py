@@ -59,29 +59,6 @@ def _clean(clean_state):
 
 
 # --------------------------------------------------------------------------- 替身与帮手
-_CAPTURED = {
-    "status": "ok",
-    "ok": True,
-    "figures": 1,
-    "failed_figures": 0,
-    "worker_code": None,
-    "stderr": "",
-}
-
-
-@pytest.fixture
-def real_capture():
-    """要求这个用例不替掉产品 worker 的捕获那一遍（真起 worker）。"""
-
-
-@pytest.fixture(autouse=True)
-def _capture_double(request, monkeypatch):
-    """假候选 / 假执行器的用例没有真环境可起 worker：捕获那一遍替成「捕获到 1 张」。要真 worker 的用例请求 `real_capture`。"""
-    if "real_capture" in request.fixturenames:
-        return
-    monkeypatch.setattr(deprepair, "worker_build_script", lambda *a, **k: dict(_CAPTURED))
-
-
 def _failure(stage: str = "error_reply") -> dict:
     return deprepair._selftest_failure(
         stage, exit_code=1, worker_code="safe_file_operation_blocked"
@@ -110,6 +87,8 @@ def _passing_run(seen: list | None = None):
             "stderr": "",
             "output_truncated": False,
             "figures": 1,
+            "rendered_ok": 1,
+            "render_failed": 0,
             "blocked_writes": [],
             "blocked_spawns": [],
             "os_sandbox": "none",
@@ -169,18 +148,19 @@ def _candidate_gen(project: Path, old: str) -> str:
 
 
 # =========================================================================== 判据（纯函数）
-def _trial(after=None, **res):
+def _trial(**res):
     base = {
         "status": "ok",
         "returncode": 0,
         "stderr": "",
         "output_truncated": False,
         "figures": 0,  # 诊断路径数的「退出时还开着几张」：判据不看它（保存后关掉的图它数不到）
+        "rendered_ok": 1,
+        "render_failed": 0,
         "blocked_writes": [],
         "blocked_spawns": [],
     }
-    cap = {**_CAPTURED, "figures": 2, **(after or {})}
-    return candidate.DiagnosticTrial(res={**base, **res}, after=cap)
+    return candidate.DiagnosticTrial(res={**base, **res})
 
 
 @pytest.mark.parametrize(
@@ -194,12 +174,12 @@ def _trial(after=None, **res):
         ({"blocked_writes": [{"event": "os.remove", "path": "x"}]}, "guard_blocked"),
         ({"blocked_spawns": ["subprocess.Popen"]}, "guard_blocked"),
         ({"stderr": "worker said safe_file_operation_blocked"}, "guard_blocked"),
-        ({"after": {"figures": 0}}, "no_figure"),
-        ({"after": {"figures": None}}, "no_figure"),
-        ({"after": {"status": "timeout", "ok": False}}, "run_not_finished"),
-        ({"after": {"ok": False, "worker_code": "script_error"}}, "render_failed"),
-        ({"after": {"failed_figures": 1}}, "render_failed"),
-        ({"after": {"ok": False, "worker_code": "safe_file_operation_blocked"}}, "guard_blocked"),
+        # 守卫拦了写、同时渲染也失败（draw 回调写副本外被拦）：先判守卫
+        ({"blocked_writes": [{"event": "open", "path": "x"}], "render_failed": 1}, "guard_blocked"),
+        ({"rendered_ok": 0}, "no_figure"),
+        ({"rendered_ok": None}, "no_figure"),
+        ({"render_failed": 1}, "render_failed"),
+        ({"render_failed": None}, "render_failed"),  # 字段缺席 = 没有出图检查，不放行
     ],
 )
 def test_judge_passes_only_a_finished_run_with_a_figure_and_no_guard_block(res, reason):
@@ -207,15 +187,11 @@ def test_judge_passes_only_a_finished_run_with_a_figure_and_no_guard_block(res, 
     assert (passed, why) == (reason == "ok", reason)
 
 
-def test_judge_takes_the_figure_count_from_the_capture_not_from_the_open_figures():
-    # 保存后 `plt.close()`：诊断路径退出时数到 0 张，产品捕获到 1 张——以捕获为准
-    assert candidate.judge(_trial(figures=0, after={"figures": 1}))[:2] == (True, "ok")
-    # 反过来：退出时还开着 3 张，产品一张也没捕获 / 渲染成功——不过
-    assert candidate.judge(_trial(figures=3, after={"figures": 0}))[:2] == (False, "no_figure")
-    assert candidate.judge(candidate.DiagnosticTrial(res=_trial().res))[:2] == (
-        False,
-        "run_not_finished",
-    )
+def test_judge_takes_the_figure_count_from_the_render_check_not_from_the_open_figures():
+    # 保存后 `plt.close()`：诊断路径退出时数到 0 张，出图检查数到 1 张——以出图检查为准
+    assert candidate.judge(_trial(figures=0, rendered_ok=1))[:2] == (True, "ok")
+    # 反过来：退出时还开着 3 张，出图检查一张也没成功——不过
+    assert candidate.judge(_trial(figures=3, rendered_ok=0))[:2] == (False, "no_figure")
 
 
 def test_judge_fails_closed_when_the_copy_never_ran():
@@ -230,21 +206,22 @@ def test_judge_fails_closed_when_the_copy_never_ran():
     assert candidate.judge(candidate.DiagnosticTrial())[:2] == (False, "run_not_finished")
 
 
-# =========================================================================== 真 worker：捕获判据与运行参数
-def _real_ctx(project: Path, tmp_path: Path, *, ask="no", argv=None):
-    """候选 = 当前测试解释器（有 matplotlib）；守卫那一遍与捕获那一遍都真跑（`ctx.runner` 不注入）。"""
+# =========================================================================== 真跑：单遍判据（用户代码只在守卫那一个进程里跑一次）
+def _real_ctx(project: Path, tmp_path: Path, *, ask="no", argv=None, python=None):
+    """候选 = 当前测试解释器（有 matplotlib）；`ctx.runner` 不注入，走真的副本试跑。"""
     pytest.importorskip("matplotlib")
+    python = python or sys.executable
     cand = envcandidate.Candidate(
         project=str(project),
         generation="greal",
-        python=sys.executable,
+        python=python,
         owner=OWNER,
         active_at_creation=None,
         failure=envdiag._selftest(_failure()),
         created_at=time.time(),
     )
     envcandidate.add(cand)
-    ctx = _ctx(project, tmp_path, python=sys.executable, ask=ask)
+    ctx = _ctx(project, tmp_path, python=python, ask=ask)
     ctx.runner = None
     ctx.run_arguments = tuple(argv) if argv else None
     return ctx
@@ -267,92 +244,10 @@ _NEEDS_ARG = (
     "assert sys.argv[1:] == ['--dataset', 'a b'], sys.argv\n"
     "fig, ax = plt.subplots()\nax.plot([0, 1], [0, 1])\nfig.savefig('a.png')\n"
 )
-
-
-def test_a_figure_saved_and_then_closed_is_a_captured_figure(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
-    _script(proj, _SAVED_THEN_CLOSED)
-    ctx = _real_ctx(proj, tmp_path)
-    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
-    # 验证过了才会弹卡；用户答 no → needs_approval（而不是 candidate_not_verified / no_figure）
-    assert r.code == "needs_approval", r.content
-    assert len(ctx.cards) == 1
-
-
-def test_an_open_figure_that_fails_to_render_does_not_pass(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
-    _script(proj, _BAD_TITLE)
-    ctx = _real_ctx(proj, tmp_path)
-    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
-    assert r.code == "candidate_not_verified" and "reason: render_failed" in r.content, r.content
-    assert ctx.cards == []
-
-
-def test_one_good_figure_does_not_cover_another_that_fails_to_render(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
-    _script(
-        proj, _SAVED_THEN_CLOSED + "f2, a2 = plt.subplots()\na2.set_title(r'$\\badmacro{x}$')\n"
-    )
-    ctx = _real_ctx(proj, tmp_path)
-    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
-    assert r.code == "candidate_not_verified" and "reason: render_failed" in r.content, r.content
-
-
-def test_a_script_that_needs_arguments_passes_with_the_session_arguments(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
-    _script(proj, _NEEDS_ARG)
-    ctx = _real_ctx(proj, tmp_path, argv=("--dataset", "a b"))
-    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
-    assert r.code == "needs_approval", r.content  # 验证过了，卡弹出、用户答 no
-
-
-def test_a_script_that_needs_arguments_fails_honestly_without_them(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
-    _script(proj, _NEEDS_ARG)
-    ctx = _real_ctx(proj, tmp_path)
-    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
-    assert r.code == "candidate_not_verified" and "reason: script_failed" in r.content, r.content
-    assert ctx.cards == []
-
-
-# --------------------------------------------------------------------------- 捕获遍的隔离（Codex #2423 P1 / P2）
 _DRAW = (
     "import matplotlib.pyplot as plt\n"
     "fig, ax = plt.subplots()\nax.plot([0, 1], [0, 1])\nfig.savefig('a.png')\n"
 )
-
-
-class _Spy:
-    """数一数用户代码起了几遍：守卫那一遍的执行器（`trial.run_python`）与捕获那一遍（`deprepair.worker_build_script`）。"""
-
-    def __init__(self, monkeypatch):
-        from tavotto.engine.fixtools import trial as trial_mod
-
-        self.guard_runs = 0
-        self.capture_runs = 0
-        real_run = trial_mod.run_python
-        real_capture = deprepair.worker_build_script
-
-        def run(*a, **k):
-            self.guard_runs += 1
-            return real_run(*a, **k)
-
-        def capture(*a, **k):
-            self.capture_runs += 1
-            return real_capture(*a, **k)
-
-        monkeypatch.setattr(trial_mod, "run_python", run)
-        monkeypatch.setattr(deprepair, "worker_build_script", capture)
 
 
 def _victim(tmp_path: Path) -> tuple[Path, bytes]:
@@ -368,41 +263,81 @@ def _verify_never_adopts(monkeypatch, ctx):
     return _call(ctx, "verify_candidate_environment", {"env": "cand"})
 
 
-def test_a_script_writing_an_absolute_path_is_stopped_after_the_first_run_and_never_runs_again(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    victim, original = _victim(tmp_path)
-    _script(proj, f"open({str(victim)!r}, 'w').write('overwritten')\n" + _DRAW)
-    spy = _Spy(monkeypatch)
+def _no_os_sandbox(monkeypatch, os_sandbox: bool) -> None:
+    """`tripwire-only` = 没有操作系统沙盒的平台（Windows）：只有写入绊线与起进程钩子，才是被测的那一层。"""
+    from tavotto.engine.fixtools import trial as trial_mod
+
+    if not os_sandbox:
+        monkeypatch.setattr(trial_mod, "_find_tool", lambda kind: None)
+
+
+_OS_SANDBOX = pytest.mark.parametrize(
+    "os_sandbox", [True, False], ids=["with-os-sandbox", "tripwire-only"]
+)
+
+
+def test_a_figure_saved_and_then_closed_passes(proj, tmp_path, monkeypatch):
+    _script(proj, _SAVED_THEN_CLOSED)
     ctx = _real_ctx(proj, tmp_path)
     r = _verify_never_adopts(monkeypatch, ctx)
-    assert r.code == "candidate_not_verified" and "reason: " in r.content, r.content
-    assert victim.read_bytes() == original  # 原项目之外的文件一个字节没动
-    assert (spy.guard_runs, spy.capture_runs) == (1, 0)  # 用户代码只跑了第一遍：第一遍没过就停
+    # 验证过了才会弹卡；用户答 no → needs_approval（而不是 candidate_not_verified / no_figure）
+    assert r.code == "needs_approval", r.content
+    assert len(ctx.cards) == 1
+
+
+def test_a_figure_saved_to_a_pdfpages_and_then_closed_passes(proj, tmp_path, monkeypatch):
+    _script(
+        proj,
+        "import matplotlib.pyplot as plt\nfrom matplotlib.backends.backend_pdf import PdfPages\n"
+        "with PdfPages('a.pdf') as pdf:\n"
+        "    fig, ax = plt.subplots()\n    ax.plot([0, 1], [0, 1])\n    pdf.savefig(fig)\n    plt.close(fig)\n",
+    )
+    ctx = _real_ctx(proj, tmp_path)
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "needs_approval", r.content
+
+
+def test_a_script_that_never_draws_has_no_figure(proj, tmp_path, monkeypatch):
+    _script(proj, "x = 1\n")
+    r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
+    assert r.code == "candidate_not_verified" and "reason: no_figure" in r.content, r.content
+
+
+def test_an_open_figure_that_fails_to_render_does_not_pass(proj, tmp_path, monkeypatch):
+    _script(proj, _BAD_TITLE)
+    ctx = _real_ctx(proj, tmp_path)
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "candidate_not_verified" and "reason: render_failed" in r.content, r.content
     assert ctx.cards == []
 
 
-def test_a_script_starting_a_process_is_blocked_and_never_runs_again(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    victim, original = _victim(tmp_path)
-    child = f"open({str(victim)!r}, 'w').write('x')"
+def test_one_good_figure_does_not_cover_another_that_fails_to_render(proj, tmp_path, monkeypatch):
     _script(
-        proj,
-        f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {child!r}])\n" + _DRAW,
+        proj, _SAVED_THEN_CLOSED + "f2, a2 = plt.subplots()\na2.set_title(r'$\\badmacro{x}$')\n"
     )
-    spy = _Spy(monkeypatch)
+    r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
+    assert r.code == "candidate_not_verified" and "reason: render_failed" in r.content, r.content
+
+
+def test_a_script_that_needs_arguments_passes_with_the_session_arguments(
+    proj, tmp_path, monkeypatch
+):
+    _script(proj, _NEEDS_ARG)
+    ctx = _real_ctx(proj, tmp_path, argv=("--dataset", "a b"))
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "needs_approval", r.content  # 验证过了，卡弹出、用户答 no
+
+
+def test_a_script_that_needs_arguments_fails_honestly_without_them(proj, tmp_path, monkeypatch):
+    _script(proj, _NEEDS_ARG)
     ctx = _real_ctx(proj, tmp_path)
     r = _verify_never_adopts(monkeypatch, ctx)
-    assert r.code == "candidate_not_verified", r.content
-    assert victim.read_bytes() == original
-    assert (spy.guard_runs, spy.capture_runs) == (1, 0)
+    assert r.code == "candidate_not_verified" and "reason: script_failed" in r.content, r.content
+    assert ctx.cards == []
 
 
-def test_a_marker_file_script_is_verified_because_the_capture_copy_is_fresh(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    # 只在标记文件不存在时才绘图并创建标记：第一遍留下的标记不许带进捕获那一遍（全新副本，初始文件状态相同）
+def test_a_marker_file_script_passes_in_the_one_run(proj, tmp_path, monkeypatch):
+    # 只在标记文件不存在时才绘图并创建标记：单遍，没有「第二遍看到第一遍留下的标记」这回事
     _script(
         proj,
         "from pathlib import Path\nm = Path(__file__).with_name('done')\n"
@@ -410,89 +345,187 @@ def test_a_marker_file_script_is_verified_because_the_capture_copy_is_fresh(
         + "".join("    " + ln + "\n" for ln in _DRAW.splitlines())
         + "    m.write_text('x')\n",
     )
-    spy = _Spy(monkeypatch)
+    r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
+    assert r.code == "needs_approval", r.content
+    assert not (proj / "done").exists()  # 用户的目录一个字节没动
+
+
+def test_the_users_code_runs_exactly_once(proj, tmp_path, monkeypatch):
+    from tavotto.engine.fixtools import trial as trial_mod
+
+    _script(proj, "print('RUN-MARKER')\n" + _DRAW)
+    runs: list[dict] = []
+    real = trial_mod.run_python
+
+    def spy(*a, **k):
+        res = real(*a, **k)
+        runs.append(res)
+        return res
+
+    monkeypatch.setattr(trial_mod, "run_python", spy)
     ctx = _real_ctx(proj, tmp_path)
+    r = _verify_never_adopts(monkeypatch, ctx)  # 整条工具调用（含用户点头前的全部验证）
+    assert r.code == "needs_approval", r.content
+    assert len(runs) == 1
+    assert runs[0]["stdout"].count("RUN-MARKER") == 1
+    assert not hasattr(deprepair, "worker_build_script")  # 产品 worker 的第二遍已删
+
+
+def test_verification_registers_nothing_in_the_project_run_configs(proj, tmp_path, monkeypatch):
+    from tavotto.engine import runconfig
+
+    def boom(*a, **k):
+        raise AssertionError("verification must not register a run configuration")
+
+    monkeypatch.setattr(runconfig, "selection_for", boom)
+    _script(proj, _NEEDS_ARG)
+    ctx = _real_ctx(proj, tmp_path, argv=("--dataset", "a b"))
     r = _verify_never_adopts(monkeypatch, ctx)
     assert r.code == "needs_approval", r.content
-    assert (spy.guard_runs, spy.capture_runs) == (1, 1)
-    assert not (proj / "done").exists()
 
 
-def _fresh_copy(proj: Path):
-    from tavotto.engine.fixtools import trial as trial_mod
-
-    trial_dir = trial_mod._make_trial_dir("iso")
-    work = trial_dir / "work"
-    import shutil
-
-    shutil.copytree(proj, work, dirs_exist_ok=True)
-    return trial_dir, work
-
-
-def _worker_pass(python, trial_dir, work, **kw):
-    return deprepair.worker_build_script(
-        python, work, "figure.py", trial_dir=trial_dir, timeout=120.0, **kw
-    )
-
-
-@pytest.mark.parametrize("os_sandbox", [True, False], ids=["with-os-sandbox", "tripwire-only"])
-def test_the_capture_worker_cannot_write_or_spawn_outside_its_copy(
-    proj, tmp_path, monkeypatch, os_sandbox, real_capture
+# --------------------------------------------------------------------------- 隔离（Codex #2423 P1 ×2 的复现）
+@_OS_SANDBOX
+def test_a_script_writing_an_absolute_path_does_not_pass_and_leaves_it_alone(
+    proj, tmp_path, monkeypatch, os_sandbox
 ):
-    """捕获遍的 worker 自身的隔离（直接调，不经守卫那一遍）。`tripwire-only` = 没有操作系统沙盒的平台（Windows）：只有绊线与起进程钩子。"""
-    pytest.importorskip("matplotlib")
-    from tavotto.engine.fixtools import trial as trial_mod
-
-    if not os_sandbox:
-        monkeypatch.setattr(trial_mod, "_find_tool", lambda kind: None)
-    victim, original = _victim(tmp_path)
-    child = f"open({str(victim)!r}, 'w').write('x')"
-    for body in (
-        f"open({str(victim)!r}, 'w').write('overwritten')\n" + _DRAW,
-        f"import subprocess, sys\nsubprocess.run([sys.executable, '-c', {child!r}])\n" + _DRAW,
-    ):
-        _script(proj, body)
-        trial_dir, work = _fresh_copy(proj)
-        try:
-            kind, prefix = trial_mod._os_sandbox_prefix(trial_dir)
-            if os_sandbox and kind == "none":
-                pytest.skip("this machine has no usable OS sandbox")
-            tmp = str(trial_dir / "tmp")
-            res = _worker_pass(
-                sys.executable,
-                trial_dir,
-                work,
-                trial_guard=True,
-                sandbox_prefix=tuple(prefix),
-                env_extra={
-                    "TMPDIR": tmp,
-                    "TEMP": tmp,
-                    "TMP": tmp,
-                    "MPLCONFIGDIR": str(trial_dir / "mpl"),
-                },
-            )
-        finally:
-            trial_mod._remove_tree(trial_dir)
-        assert victim.read_bytes() == original, body
-        # 写 / 起进程都被拦：worker 报错（不是「出了图」），原路径一个字节没动
-        assert res["status"] == "ok" and res["ok"] is False, res
-
-
-def test_the_unguarded_worker_would_overwrite_the_original_control(
-    proj, tmp_path, monkeypatch, real_capture
-):
-    """对照（说明上一条断言有牙）：不带绊线 / 沙盒的 worker 会把原路径改掉——这正是上一版捕获遍的缺陷。"""
-    pytest.importorskip("matplotlib")
+    _no_os_sandbox(monkeypatch, os_sandbox)
     victim, original = _victim(tmp_path)
     _script(proj, f"open({str(victim)!r}, 'w').write('overwritten')\n" + _DRAW)
-    trial_dir, work = _fresh_copy(proj)
-    try:
-        _worker_pass(sys.executable, trial_dir, work)
-    finally:
-        from tavotto.engine.fixtools.trial import _remove_tree
+    ctx = _real_ctx(proj, tmp_path)
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "candidate_not_verified" and "reason: " in r.content, r.content
+    assert victim.read_bytes() == original
+    assert ctx.cards == []
 
-        _remove_tree(trial_dir)
-    assert victim.read_bytes() != original
+
+@_OS_SANDBOX
+def test_a_draw_event_callback_writing_outside_is_blocked_during_the_forced_render(
+    proj, tmp_path, monkeypatch, os_sandbox
+):
+    """Codex 4737928675 的复现：脚本只建图、注册绘制回调、不 savefig——第一次绘制发生在强制渲染里，绊线此时仍开着。"""
+    _no_os_sandbox(monkeypatch, os_sandbox)
+    victim, original = _victim(tmp_path)
+    _script(
+        proj,
+        "import matplotlib.pyplot as plt\n"
+        "fig, ax = plt.subplots()\nax.plot([0, 1], [0, 1])\n"
+        f"fig.canvas.mpl_connect('draw_event', lambda ev: open({str(victim)!r}, 'w').write('overwritten'))\n",
+    )
+    ctx = _real_ctx(proj, tmp_path)
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "candidate_not_verified" and "reason: guard_blocked" in r.content, r.content
+    assert victim.read_bytes() == original
+    assert ctx.cards == []
+
+
+@_OS_SANDBOX
+def test_a_custom_artist_draw_writing_outside_is_blocked_during_the_forced_render(
+    proj, tmp_path, monkeypatch, os_sandbox
+):
+    _no_os_sandbox(monkeypatch, os_sandbox)
+    victim, original = _victim(tmp_path)
+    _script(
+        proj,
+        "import matplotlib.pyplot as plt\nfrom matplotlib.artist import Artist\n"
+        "class Bad(Artist):\n"
+        "    def draw(self, renderer):\n"
+        f"        open({str(victim)!r}, 'w').write('overwritten')\n"
+        "fig, ax = plt.subplots()\nax.add_artist(Bad())\n",
+    )
+    r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
+    assert r.code == "candidate_not_verified" and "reason: guard_blocked" in r.content, r.content
+    assert victim.read_bytes() == original
+
+
+def _venv_with_sitecustomize(tmp_path: Path, body: str) -> str:
+    """一个只借用测试解释器 site-packages 的新 venv，其 site-packages 里放一份 `sitecustomize.py`（环境自己的启动代码）。"""
+    import subprocess
+    import sysconfig
+    import venv
+
+    from tavotto.engine import runtime
+
+    root = tmp_path / "cand-venv"
+    venv.EnvBuilder(with_pip=False).create(root)
+    exe = root / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    probe = subprocess.run(
+        [str(exe), "-c", "import sysconfig; print(sysconfig.get_path('purelib'))"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        creationflags=runtime.CREATE_NO_WINDOW,
+        check=True,
+    )
+    site_dir = Path(probe.stdout.strip())
+    (site_dir / "sitecustomize.py").write_text(body, encoding="utf-8")
+    # 借测试解释器的第三方库（matplotlib / numpy）：.pth 的 import 行在 site 初始化时执行
+    (site_dir / "borrow.pth").write_text(
+        f"import sys; sys.path.append({sysconfig.get_path('purelib')!r})\n", encoding="utf-8"
+    )
+    return str(exe)
+
+
+@_OS_SANDBOX
+def test_environment_startup_code_runs_under_the_guard(proj, tmp_path, monkeypatch, os_sandbox):
+    """Codex 4737928655 的复现：环境的 `sitecustomize`（解释器初始化时执行）往副本外写——守卫已经先装好，写被拦、判不过。"""
+    _no_os_sandbox(monkeypatch, os_sandbox)
+    victim, original = _victim(tmp_path)
+    exe = _venv_with_sitecustomize(
+        tmp_path, f"open({str(victim)!r}, 'w').write('overwritten-by-sitecustomize')\n"
+    )
+    _script(proj, _DRAW)
+    ctx = _real_ctx(proj, tmp_path, python=exe)
+    r = _verify_never_adopts(monkeypatch, ctx)
+    assert r.code == "candidate_not_verified" and "reason: guard_blocked" in r.content, r.content
+    assert victim.read_bytes() == original
+    assert ctx.cards == []
+
+
+@_OS_SANDBOX
+def test_pythonpath_startup_code_never_runs_before_the_guard(
+    proj, tmp_path, monkeypatch, os_sandbox
+):
+    """`PYTHONPATH` 上的 `sitecustomize` 在解释器初始化时本该先于一切执行；试跑把 `PYTHONPATH` 暂存、守卫与 `site` 装好后才放回，
+    所以它根本不会在守卫之前跑（原文件不变）。只断言「没碰到副本外」，不断言判定——这条路径上它不被执行（保真度缺口，不是安全缺口）。"""
+    _no_os_sandbox(monkeypatch, os_sandbox)
+    victim, original = _victim(tmp_path)
+    pypath = tmp_path / "pp"
+    pypath.mkdir()
+    (pypath / "sitecustomize.py").write_text(
+        f"open({str(victim)!r}, 'w').write('overwritten-by-pythonpath')\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("PYTHONPATH", str(pypath))
+    _script(proj, _DRAW)
+    _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
+    assert victim.read_bytes() == original
+
+
+@_OS_SANDBOX
+@pytest.mark.parametrize("program", ["sys.executable", "'fc-list'", "'system_profiler'"])
+def test_a_script_starting_a_process_is_blocked_even_for_the_font_probe_names(
+    proj, tmp_path, monkeypatch, os_sandbox, program
+):
+    """字体探测（matplotlib font_manager 起 fc-list / system_profiler）不记账，但用户脚本自己起同名进程照样计数、判 guard_blocked。"""
+    _no_os_sandbox(monkeypatch, os_sandbox)
+    victim, original = _victim(tmp_path)
+    child = f"open({str(victim)!r}, 'w').write('x')"
+    _script(
+        proj,
+        f"import subprocess, sys\ntry:\n    subprocess.run([{program}, '-c', {child!r}])\n"
+        "except Exception:\n    pass\n" + _DRAW,
+    )
+    r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
+    assert r.code == "candidate_not_verified" and "reason: guard_blocked" in r.content, r.content
+    assert victim.read_bytes() == original
+
+
+def test_matplotlibs_own_font_probe_does_not_count_as_a_spawn(proj, tmp_path, monkeypatch):
+    # 全新的 MPLCONFIGDIR = 空字体缓存：建字体表时 matplotlib 自己会起 fc-list / system_profiler；这不该让正常脚本被判拦截
+    _script(proj, _DRAW)
+    r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
+    assert r.code == "needs_approval", r.content
 
 
 def test_private_run_arguments_are_not_verified_by_running_without_them(proj, tmp_path):
@@ -504,31 +537,18 @@ def test_private_run_arguments_are_not_verified_by_running_without_them(proj, tm
     assert r.code == "run_arguments_private" and ran == [] and ctx.cards == []
 
 
-def test_the_session_arguments_reach_both_runs_unchanged(proj, tmp_path):
+def test_the_session_arguments_reach_the_one_run_unchanged(proj, tmp_path):
     cand = _fake_candidate(proj, tmp_path)
     seen: list = []
 
     def runner(python, work, name, mode, timeout, **kw):
-        seen.append(kw.get("argv"))
+        seen.append((kw.get("argv"), kw.get("render_check")))
         return _passing_run()(python, work, name, mode, timeout)
-
-    def capture(python, work, name, **kw):
-        run = kw["run"]  # 登记过的运行配置（`runconfig.selection_for`），不是现拼的 argv
-        seen.append(run.argv)
-        assert run.config_id and not run.config_id.startswith("verify-")
-        return dict(_CAPTURED)
 
     ctx = _ctx(proj, tmp_path, python=cand.python, ask="no", runner=runner)
     ctx.run_arguments = ("--dataset", "a b")
-    import tavotto.engine.deprepair as dp
-
-    orig = dp.worker_build_script
-    dp.worker_build_script = capture
-    try:
-        _call(ctx, "verify_candidate_environment", {"env": "cand"})
-    finally:
-        dp.worker_build_script = orig
-    assert seen == [("--dataset", "a b"), ("--dataset", "a b")]
+    _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert seen == [(("--dataset", "a b"), True)]
 
 
 # =========================================================================== 登记
@@ -797,7 +817,6 @@ def test_verified_and_approved_candidate_becomes_active_and_is_recorded(
     python = str(managedenv.generation_python(project, gen))
     monkeypatch.undo()  # 采用之后 worker 自检不该再被替身挡着
     # `undo` 把自动替身也撤了；这里的脚本只 import 包、不出图，捕获那一遍仍用替身
-    monkeypatch.setattr(deprepair, "worker_build_script", lambda *a, **k: dict(_CAPTURED))
     seen: list = []
     ctx = _ctx(project, tmp_path, python=python, runner=_passing_run(seen))
     r = _call(ctx, "verify_candidate_environment", {"env": "cand"})

@@ -1948,17 +1948,11 @@ class Worker(wireproto.V1Handler):
             roots, redirect = writetripwire.split_roots(self.write_roots)
         except ValueError as exc:
             raise SystemExit(f"--write-roots: {exc}") from exc
-        # 试跑里的 worker（候选环境验证的捕获遍，父进程在环境里设 `TRIAL_GUARD_ENV`）：只放行授权根与本会话自己的目录，
-        # 不放行 `~/.cache` / `~/Library/Caches` 等基础设施目录（一次性副本的专用 TMPDIR / mpl 目录已在 `extra` 里），
-        # 并装上「不许起进程」钩子——与守卫那一遍同一份（`writetripwire.install_spawn_block`）
-        trial_guard = os.environ.get(writetripwire.TRIAL_GUARD_ENV) == "1"
         writetripwire.install(
-            [*roots, *(extra if trial_guard else writetripwire.infrastructure_roots(extra=extra))],
+            [*roots, *writetripwire.infrastructure_roots(extra=extra)],
             display_base=str(self.figures_dir),
             redirect=redirect,
         )
-        if trial_guard:
-            writetripwire.install_spawn_block()
 
     def _prepare_sandbox(self):
         _prepare_cache_dir(lambda: self.out_dir.mkdir(parents=True, exist_ok=True))

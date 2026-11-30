@@ -375,11 +375,6 @@ def install(roots, *, display_base: str = "", redirect: tuple[str, str] | None =
         _state["installed"] = True
 
 
-#: 「试跑里的 worker」开关：值为 `1` 时 worker 的写入根绊线收窄到「授权根 + 本次会话目录 + matplotlib 缓存 / 配置目录」
-#: （不放行 `~/.cache` 一类基础设施目录与系统临时目录之外的位置），并装上「不许起进程」钩子。只有父进程在 build 之前设进
-#: 子进程环境才生效（候选环境验证的捕获遍，`deprepair.worker_build_script(trial_guard=True)`）；真实运行从不设它。
-TRIAL_GUARD_ENV = "TAVOTTO_WORKER_TRIAL_GUARD"
-
 SPAWN_EVENTS = (
     "subprocess.Popen",
     "os.system",
@@ -394,7 +389,7 @@ SPAWN_EVENTS = (
 
 
 def install_spawn_block() -> list:
-    """试跑「不许再起进程」的审计钩子的**唯一出处**（`fixtools.trial` 的守卫前导与试跑里的 worker 共用）：
+    """试跑「不许再起进程」的审计钩子的**唯一出处**（`fixtools.trial` 的守卫前导）：
     写入绊线只管本解释器，子进程不在它的视野里，所以试跑里 subprocess / os.system / exec* / spawn* / posix_spawn / fork 一律拦。
     回一个列表，被拦的事件名追加进去（调用方记账）。
 

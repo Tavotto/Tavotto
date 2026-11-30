@@ -66,12 +66,10 @@ from . import (
     projectenv,
     rootenv,
     runcodes,
-    runenv,
     runtime,
     taskdiag,
     userenvs,
     workdir,
-    writetripwire,
 )
 
 LOG = logging.getLogger("tavotto.deprepair")
@@ -2857,178 +2855,6 @@ def _mask_selftest_root(text: str, tmp: str) -> str:
     return text
 
 
-@dataclasses.dataclass
-class _WorkerExchange:
-    """一次性 worker 子进程（一条 build、一条 shutdown）的原始结局。`reply` 只认带 `protocol_version` 且 `request_id`
-    回显对得上的信封——别的 JSON 一律当日志，不能冒充 worker 的回复。"""
-
-    timed_out: bool = False
-    reply: dict | None = None
-    stdout: str = ""
-    stderr: str = ""
-    returncode: int | None = None
-
-
-def _worker_exchange(
-    python: str,
-    argv: list,
-    build_obj: dict,
-    *,
-    timeout: float,
-    run_env: dict | None = None,
-    sandbox_prefix: tuple[str, ...] = (),
-    env_extra: dict | None = None,
-) -> _WorkerExchange:
-    """起一次 safe worker、发一条 build 与一条 shutdown、读到 EOF——自检与「候选环境用用户脚本验证」共用的唯一出处。
-
-    信封走 `pool.build_envelope`（调用侧唯一出处；`build_obj` 里可带 `pool._run_payload` 的运行参数载荷）。Conda 激活取环境
-    与 worker 同一个启动决策，激活与运行共用一个预算；`run_env`（项目的运行环境变量）最后叠，与 `pool.launch_env` 同一个函数
-    `runenv.apply`。`launcher.LauncherUnavailable` / `OSError` 原样抛给调用方各自归类。
-
-    `sandbox_prefix`（默认空 = 与以前逐字节相同）：操作系统沙盒的命令前缀（macOS sandbox-exec / Linux bwrap），由调用方按
-    `fixtools.trial._os_sandbox_prefix` 算好——本层不 import fixtools。`env_extra`：最后叠的环境（试跑目录里的 TMPDIR / mpl 等）。"""
-    env_build = pool.build_envelope(build_obj)
-    env_stop = pool.build_envelope({"cmd": "shutdown"})
-    child_env, remaining = launcher.activate_within(python, runtime.owned_env(python), timeout)
-    if run_env and not runenv.is_empty(run_env):
-        child_env = runenv.apply(child_env, run_env)
-    if env_extra:
-        child_env = {**(child_env if child_env is not None else os.environ), **env_extra}
-    proc = subprocess.Popen(
-        [*sandbox_prefix, *argv],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        # 与池里起 worker 同一份 env 判据（受管环境的 matplotlib 缓存落回数据目录）
-        env=child_env,
-        creationflags=runtime.CREATE_NO_WINDOW,
-    )
-    try:
-        stdout, stderr = proc.communicate(
-            json.dumps(env_build) + "\n" + json.dumps(env_stop) + "\n", timeout=remaining
-        )
-    except subprocess.TimeoutExpired:
-        _kill(proc)
-        return _WorkerExchange(timed_out=True)
-    out = _WorkerExchange(stdout=stdout or "", stderr=stderr or "", returncode=proc.returncode)
-    for line in out.stdout.splitlines():
-        try:
-            resp = json.loads(line)
-        except ValueError:
-            continue
-        if (
-            isinstance(resp, dict)
-            and resp.get("protocol_version") == pool.PROTOCOL_VERSION
-            and resp.get("request_id") == env_build["request_id"]
-            and "ok" in resp
-        ):
-            out.reply = resp
-            break
-    return out
-
-
-def worker_build_script(
-    python: str,
-    project_dir: str | Path,
-    script: str,
-    *,
-    trial_dir: str | Path,
-    timeout: float,
-    run: execspec.RunSelection | None = None,
-    input_remap=(),
-    cwd_mode: str = execspec.CWD_SANDBOX,
-    run_env: dict | None = None,
-    trial_guard: bool = False,
-    sandbox_prefix: tuple[str, ...] = (),
-    env_extra: dict | None = None,
-) -> dict:
-    """用产品自己的 safe worker 对一份**副本**里的用户脚本做一次 build：回「脚本是否真的产出了被捕获且渲染成功的图」。
-
-    这是产品判定「出了图」的唯一事实（worker 的 `stems`：`savefig` 拦截 / pyplot 捕获，且每个 stem 首次预览渲染成功才算 ok），
-    不是脚本退出时还开着几张图（保存后 `plt.close()` 的图会丢，开着但延迟渲染才报错的图又会混过去）。
-    `project_dir` 必须是一次性副本；`trial_dir` 是它的试跑目录（输出目录与沙盒都落在里面，随它清理），用户项目一字节不碰。
-    `run`（`runconfig.selection_for` 登记过的运行配置，调用方给）经 `execspec.run_kwargs` 进 `safe_spec`、经 `pool._run_payload` 走私有请求管道，与真实运行同一构造。
-    `trial_guard=True`（候选环境验证的捕获遍）：这是在用户的**不受信脚本**上跑的，隔离不得弱于守卫那一遍——worker 装写入根绊线
-    （`write_roots = (trial_dir,)`：写只许落在这份一次性副本及其专用目录）、收窄基础设施白名单并装「不许起进程」钩子
-    （环境变量 `writetripwire.TRIAL_GUARD_ENV`），`sandbox_prefix` / `env_extra` 由调用方按试跑同一份沙盒与专用 TMPDIR 给。
-    默认 False = 与以前逐字节相同。
-    回 `{"status": ok|timeout|env_unavailable|spawn_failed, "ok": bool, "figures": int|None, "failed_figures": int,
-    "worker_code": str|None, "stderr": 尾部}`；不抛。"""
-    trial = Path(trial_dir)
-    out_dir, sandbox = trial / "wout", trial / "wsandbox"
-    shape: dict = {
-        "ok": False,
-        "figures": None,
-        "failed_figures": 0,
-        "worker_code": None,
-        "stderr": "",
-    }
-    try:
-        out_dir.mkdir(exist_ok=True)
-        sandbox.mkdir(exist_ok=True)
-        spec = execspec.safe_spec(
-            script,
-            str(project_dir),
-            "__main__",
-            interpreter=str(python),
-            sandbox=str(sandbox),
-            cwd_mode=cwd_mode,
-            input_remap=input_remap,
-            **execspec.run_kwargs(run),
-            write_roots=(str(trial),) if trial_guard else None,
-        )
-        cmd = execspec.worker_argv(
-            spec,
-            worker_py=pool.WORKER_PY,
-            out_dir=out_dir,
-            runtime_args=runtime.worker_args(
-                bundled=pool.same_python(python, runtime.bundled_python())
-            ),
-        )
-        ex = _worker_exchange(
-            python,
-            cmd,
-            {"cmd": "build", **pool._run_payload(run)},
-            timeout=timeout,
-            run_env=run_env,
-            sandbox_prefix=tuple(sandbox_prefix),
-            env_extra={
-                **(env_extra or {}),
-                **({writetripwire.TRIAL_GUARD_ENV: "1"} if trial_guard else {}),
-            },
-        )
-    except launcher.LauncherUnavailable:
-        return {"status": "env_unavailable", **shape}
-    except (OSError, ValueError):
-        return {"status": "spawn_failed", **shape}
-    if ex.timed_out:
-        return {"status": "timeout", **shape}
-    shape["stderr"] = ex.stderr[-4096:]
-    resp = ex.reply
-    if resp is None:
-        return {"status": "spawn_failed", **shape}
-    if resp.get("ok"):
-        # `failed_figures`：产品把渲染 / 进会话失败的那张图隔离了、其它图照出（build 仍 ok）——对「用户的图都跑得出来」来说那张是丢了的
-        return {
-            "status": "ok",
-            **shape,
-            "ok": True,
-            "figures": len(resp.get("stems") or {}),
-            "failed_figures": len(resp.get("failed_figures") or []),
-        }
-    err = resp.get("error")
-    code = err.get("code") if isinstance(err, dict) else None
-    return {
-        "status": "ok",
-        **shape,
-        "worker_code": code if isinstance(code, str) else "error",
-        "stderr": (_reply_traceback(resp) or ex.stderr)[-4096:],
-    }
-
-
 def worker_self_test(python: str, *, probe: dict | None = None) -> dict:
     """真起一次 worker 跑通一次 build——验证的第三层。
 
@@ -3075,49 +2901,79 @@ def worker_self_test(python: str, *, probe: dict | None = None) -> dict:
                 bundled=pool.same_python(python, runtime.bundled_python())
             ),
         )
-        ex = _worker_exchange(
-            python,
-            argv,
-            {"cmd": "build", **({"selftest_probe": True} if probe is not None else {})},
-            timeout=SELFTEST_TIMEOUT_S,
+        env_build = pool.build_envelope(
+            {"cmd": "build", **({"selftest_probe": True} if probe is not None else {})}
         )
-        if ex.timed_out:
+        env_stop = pool.build_envelope({"cmd": "shutdown"})
+        # Conda 环境：自检也用激活后的环境（与 worker 同一个启动决策：解释器路径的纯函数）；激活与自检共用一个预算
+        child_env, remaining = launcher.activate_within(
+            python, runtime.owned_env(python), SELFTEST_TIMEOUT_S
+        )
+        proc = subprocess.Popen(
+            argv,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            # 与池里起 worker 同一份 env 判据（受管环境的 matplotlib 缓存落回数据目录）
+            env=child_env,
+            creationflags=runtime.CREATE_NO_WINDOW,
+        )
+        try:
+            # v1 信封（`pool.build_envelope`，调用侧的唯一出处）：一条 build 一条 shutdown，读到 EOF 即结束，
+            # 不必在这里重建一套超时读线程。回复只认带 `protocol_version` 且 `request_id` 回显对得上的信封——
+            # 别的 JSON（`{"ok": true}` 之类）一律当日志，不能冒充 worker 的回复。
+            stdout, stderr = proc.communicate(
+                json.dumps(env_build) + "\n" + json.dumps(env_stop) + "\n",
+                timeout=remaining,
+            )
+        except subprocess.TimeoutExpired:
+            _kill(proc)
             return {
                 "ok": False,
                 "detail": f"worker 自检超时（{SELFTEST_TIMEOUT_S}s）",
                 "failure": _selftest_failure(SELFTEST_STAGE_TIMEOUT),
             }
-        stdout, stderr = ex.stdout, ex.stderr
-        proc_returncode = ex.returncode
         if probe is not None:
             probe["stderr_tail"] = _mask_selftest_root(stderr or "", tmp)[-4096:]
-        resp = ex.reply
-        if resp is not None:
-            if probe is not None:
-                probe["reply"] = resp
-            if resp.get("ok"):
-                # `stems` 才是「捕获到几张图」——调用方据此断言 worker
-                # 是真跑通了，而不是「函数返回了 True」。
-                return {"ok": True, "figures": len(resp.get("stems") or {})}
-            err = resp.get("error")
-            return {
-                "ok": False,
-                "detail": str(err or "")[:800],
-                "tail": (_reply_traceback(resp) or stderr or str(err or ""))[-4096:],
-                "failure": _selftest_failure(
-                    SELFTEST_STAGE_ERROR_REPLY,
-                    exit_code=proc_returncode,
-                    worker_code=err.get("code") if isinstance(err, dict) else None,
-                    text=_reply_traceback(resp) or stderr,
-                    blocked=err if isinstance(err, dict) else None,
-                ),
-            }
+        for line in (stdout or "").splitlines():
+            try:
+                resp = json.loads(line)
+            except ValueError:
+                continue
+            if (
+                isinstance(resp, dict)
+                and resp.get("protocol_version") == pool.PROTOCOL_VERSION
+                and resp.get("request_id") == env_build["request_id"]
+                and "ok" in resp
+            ):
+                if probe is not None:
+                    probe["reply"] = resp
+                if resp.get("ok"):
+                    # `stems` 才是「捕获到几张图」——调用方据此断言 worker
+                    # 是真跑通了，而不是「函数返回了 True」。
+                    return {"ok": True, "figures": len(resp.get("stems") or {})}
+                err = resp.get("error")
+                return {
+                    "ok": False,
+                    "detail": str(err or "")[:800],
+                    "tail": (_reply_traceback(resp) or stderr or str(err or ""))[-4096:],
+                    "failure": _selftest_failure(
+                        SELFTEST_STAGE_ERROR_REPLY,
+                        exit_code=proc.returncode,
+                        worker_code=err.get("code") if isinstance(err, dict) else None,
+                        text=_reply_traceback(resp) or stderr,
+                        blocked=err if isinstance(err, dict) else None,
+                    ),
+                }
         return {
             "ok": False,
             "detail": (stderr or stdout or "")[-800:],
             "tail": (stderr or stdout or "")[-4096:],
             "failure": _selftest_failure(
-                SELFTEST_STAGE_NO_REPLY, exit_code=proc_returncode, text=stderr
+                SELFTEST_STAGE_NO_REPLY, exit_code=proc.returncode, text=stderr
             ),
         }
     except launcher.LauncherUnavailable as exc:
