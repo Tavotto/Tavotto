@@ -4239,7 +4239,7 @@ export default interface Resources {
       "confirmAllDone": "需要你确认的都处理了",
       "confirmGroup": "需要你确认（{{count}}）",
       "descDone": "改动都在项目里，可以撤销。",
-      "descPending": "图 {{figs}} 放单栏还是双栏？",
+      "descPending": "图 {{figs}} 选一档栏宽。",
       "descSkipped": "图 {{figs}} 这次先不带，其余照常。",
       "descThin": "这本期刊的要求还没法自动判断，对着原文看一遍。",
       "done": "完成",
