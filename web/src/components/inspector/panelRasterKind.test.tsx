@@ -73,7 +73,13 @@ async function mount() {
 }
 let panel0Id = 'p1'
 
-const trigger = () => host.querySelector('[data-select-trigger]') as HTMLElement | null
+/** 「图的种类」触发器：断言恰好一个再读（web/AGENTS.md：单例控件不许取第一个匹配） */
+const triggers = () => Array.from(host.querySelectorAll<HTMLElement>('[data-select-trigger]'))
+const trigger = () => {
+  const all = triggers()
+  expect(all).toHaveLength(1)
+  return all[0]
+}
 
 const setAsset = (rk?: PanelInfo['raster_kind']) =>
   useAssetStore.setState({
@@ -101,28 +107,28 @@ describe('检查器里的显示', () => {
     await seed(rasterPanel())
     setAsset()
     await mount()
-    expect(trigger()?.textContent).toBe('图的种类')
+    expect(trigger().textContent).toBe('图的种类')
   })
 
   it('unknown（算过了判不出）：同样显示「图的种类」', async () => {
     await seed(rasterPanel())
     setAsset({ status: 'unknown', basis: 'auto', version: 1 })
     await mount()
-    expect(trigger()?.textContent).toBe('图的种类')
+    expect(trigger().textContent).toBe('图的种类')
   })
 
   it('自动认成线条图：未确认时写「看起来是线条图」', async () => {
     await seed(rasterPanel())
     setAsset({ status: 'line_art', basis: 'auto', version: 1 })
     await mount()
-    expect(trigger()?.textContent).toBe('看起来是线条图')
+    expect(trigger().textContent).toBe('看起来是线条图')
   })
 
   it('用户确认了照片：直接写「照片」，不带「看起来」，且压过自动结果', async () => {
     await seed(rasterPanel({ rasterKind: 'photo' }))
     setAsset({ status: 'line_art', basis: 'auto', version: 1 })
     await mount()
-    expect(trigger()?.textContent).toBe('照片')
+    expect(trigger().textContent).toBe('照片')
   })
 
   it('英文文案', async () => {
@@ -130,14 +136,14 @@ describe('检查器里的显示', () => {
     await seed(rasterPanel())
     setAsset({ status: 'line_art', basis: 'auto', version: 1 })
     await mount()
-    expect(trigger()?.textContent).toBe('Looks like line art')
+    expect(trigger().textContent).toBe('Looks like line art')
   })
 
   it('矢量面板没有这个下拉', async () => {
     await seed(vectorPanel())
     panel0Id = 'v1'
     await mount()
-    expect(trigger()).toBeNull()
+    expect(triggers()).toHaveLength(0)
   })
 })
 
