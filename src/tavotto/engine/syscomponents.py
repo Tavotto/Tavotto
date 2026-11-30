@@ -780,13 +780,15 @@ def _powershell_exe() -> str:
     return str(Path(root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe")
 
 
-def default_check_signature(path: Path, _spec: dict) -> dict:
-    """PowerShell `Get-AuthenticodeSignature` 的原始事实；判定在 `judge_signature`（纯函数、可测）。仅 Windows。"""
+def default_check_signature(path: Path, _spec: dict, cancel: threading.Event | None = None) -> dict:
+    """PowerShell `Get-AuthenticodeSignature` 的原始事实；判定在 `judge_signature`（纯函数、可测）。仅 Windows。
+
+    `cancel` 置位就结束**自己起的**这个 PowerShell 子进程并抛 `OSError`（调用方在边界上再查一次取消）。"""
     if os.name != "nt":
         raise OSError("Authenticode 校验只在 Windows")
     env = dict(os.environ)
     env["TAVOTTO_SC_FILE"] = str(path)
-    proc = subprocess.run(  # noqa: S603 - 绝对路径、固定脚本、文件路径走环境变量
+    with subprocess.Popen(  # noqa: S603 - 绝对路径、固定脚本、文件路径走环境变量
         [
             _powershell_exe(),
             "-NoProfile",
@@ -794,17 +796,28 @@ def default_check_signature(path: Path, _spec: dict) -> dict:
             "-Command",
             _PS_SCRIPT,
         ],
-        capture_output=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
         text=True,
-        timeout=SIGNATURE_TIMEOUT_S,
+        encoding="utf-8",
+        errors="replace",
         stdin=subprocess.DEVNULL,
         env=env,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-        check=False,
-    )
+    ) as proc:
+        deadline = time.monotonic() + SIGNATURE_TIMEOUT_S
+        while True:
+            try:
+                stdout, _ = proc.communicate(timeout=0.2)
+                break
+            except subprocess.TimeoutExpired:
+                if (cancel is not None and cancel.is_set()) or time.monotonic() >= deadline:
+                    proc.kill()
+                    proc.communicate()
+                    raise OSError("signature check stopped") from None
     if proc.returncode != 0:
         raise OSError("powershell failed")
-    data = json.loads(proc.stdout.strip().splitlines()[-1])
+    data = json.loads(stdout.strip().splitlines()[-1])
     if not isinstance(data, dict):
         raise ValueError("unexpected output")
     return data
@@ -969,6 +982,16 @@ def install(
     return _install_system_prompt(comp, hooks, cancel, python)
 
 
+def _cancelled(cancel: threading.Event | None) -> bool:
+    return cancel is not None and cancel.is_set()
+
+
+def _cancel_outcome() -> Outcome:
+    return Outcome(
+        False, CODE_CANCELLED, "Cancelled before the installer was started; nothing was installed."
+    )
+
+
 def _install_runas(
     comp: Component, hooks: SystemComponentHooks, cancel: threading.Event | None, python: str | None
 ) -> Outcome:
@@ -988,17 +1011,26 @@ def _install_runas(
             return Outcome(False, exc.code, "The installer could not be downloaded.")
         except Exception:  # noqa: BLE001
             return Outcome(False, CODE_DOWNLOAD_FAILED, "The installer could not be downloaded.")
+        if _cancelled(cancel):
+            return _cancel_outcome()
+        check = hooks.check_signature or (lambda p, spec: default_check_signature(p, spec, cancel))
         try:
             with (hooks.lock_file or default_lock_file)(path):
+                if _cancelled(cancel):
+                    return _cancel_outcome()
                 digest = _sha256(path)
                 try:
-                    info = (hooks.check_signature or default_check_signature)(path, src["signer"])
+                    info = check(path, src["signer"])
                 except Exception:  # noqa: BLE001 - 校验起不来 = 没通过
+                    if _cancelled(cancel):
+                        return _cancel_outcome()
                     return Outcome(
                         False,
                         CODE_SIGNATURE_CHECK_FAILED,
                         "The installer's signature could not be checked, so it was not run.",
                     )
+                if _cancelled(cancel):
+                    return _cancel_outcome()
                 bad = judge_signature(info, src["signer"])
                 if bad is not None:
                     return Outcome(
@@ -1017,6 +1049,8 @@ def _install_runas(
                         CODE_WORKDIR_CHANGED,
                         "Something else appeared next to the installer, so it was not run.",
                     )
+                if _cancelled(cancel):  # 弹 UAC 前的最后一刻
+                    return _cancel_outcome()
                 res = (hooks.launch_elevated or default_launch_elevated)(
                     path, list(comp.elevation["args"]), float(comp.elevation["wait_s"])
                 )

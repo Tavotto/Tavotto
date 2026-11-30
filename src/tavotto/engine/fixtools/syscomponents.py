@@ -18,7 +18,7 @@ from .. import syscomponents as sc
 from ..agent_runner.wires import ToolResult
 from .ask import _NO_ANSWER, _ask, _needs_approval, _no_answer
 from .base import FixContext, FixTool, err, obj, ok
-from .change import approve
+from .change import _script_rel, approve
 
 
 def _zh(ctx: FixContext) -> bool:
@@ -31,6 +31,17 @@ def _hooks(ctx: FixContext) -> sc.SystemComponentHooks | None:
 
 
 def _python(ctx: FixContext) -> str | None:
+    """**此刻**这个项目会用的解释器：`pool.resolve_worker_python`（项目级解释器唯一出处，不 discover、不起子进程）。
+    `ctx.current_environment` 是会话创建时的快照，`select_environment` / `change_python` 之后就过期了，只在解析不出来时兜底。"""
+    from .. import pool
+
+    script = _script_rel(ctx) or None
+    try:
+        py = pool.resolve_worker_python(str(ctx.project_root), script=script, discover=False)[0]
+    except Exception:  # noqa: BLE001 - 失效的显式选择等：退回会话快照，别让核对本身报错
+        py = None
+    if isinstance(py, str) and py:
+        return py
     cur = ctx.current_environment
     py = cur.get("python") if isinstance(cur, dict) else None
     return py if isinstance(py, str) and py else None

@@ -60,6 +60,18 @@ def _nothing_real_runs(monkeypatch):
     assert reached == [], f"a real path was reached: {reached}"
 
 
+@pytest.fixture(autouse=True)
+def _no_real_interpreter_resolution(monkeypatch):
+    """`ask_user_to_install` / `install_system_component` 取「此刻项目用的解释器」走 `pool.resolve_worker_python`：
+    默认桩成「解析不出来」（回退会话快照），绝不读用户真实设置、不探测真实解释器。"""
+    from tavotto.engine import pool
+
+    def unresolved(*_a, **_k):
+        raise pool.WorkerError("stubbed")
+
+    monkeypatch.setattr(pool, "resolve_worker_python", unresolved)
+
+
 class Fake:
     """一整套桩 + 调用顺序记录。`installed` 是一个队列：每次 verify 弹一个（最后一个重复）。"""
 
@@ -900,3 +912,110 @@ def test_a_slow_system_installer_tells_the_model_not_to_ask_again(box, tmp_path)
     ctx, _ = ctx_with(box, running)
     r = call(ctx, "install_system_component", {"id": "vcredist_x64"})
     assert r.code == sc.CODE_STILL_RUNNING and "ask_user_to_install" in r.content
+
+
+# =========================================================================== 取消：每个阶段边界都查，绝不启动
+def _cancel_scenario(box, tmp_path, arm):
+    fake = Fake(tmp_path)
+    cancel = threading.Event()
+    arm(fake, cancel)
+    ctx, _ = ctx_with(box, fake)
+    ctx.cancel = cancel
+    r = call(ctx, "install_system_component", {"id": "vcredist_x64"})
+    assert r.is_error and r.code == sc.CODE_CANCELLED
+    assert "launch" not in fake.names()
+    assert fake.last_path is not None and not fake.last_path.parent.exists()
+    return fake
+
+
+def test_cancel_during_the_signature_check_never_starts_the_installer(box, tmp_path):
+    def arm(fake, cancel):
+        real = fake._check
+
+        def check(path, spec):
+            cancel.set()
+            return real(path, spec)
+
+        fake.hooks.check_signature = check
+
+    _cancel_scenario(box, tmp_path, arm)
+
+
+def test_cancel_during_the_sha_recheck_never_starts_the_installer(box, tmp_path, monkeypatch):
+    def arm(fake, cancel):
+        real, n = sc._sha256, []
+
+        def sha(path):
+            n.append(1)
+            if len(n) == 2:  # 启动前复核那一次
+                cancel.set()
+            return real(path)
+
+        monkeypatch.setattr(sc, "_sha256", sha)
+
+    _cancel_scenario(box, tmp_path, arm)
+
+
+def test_cancel_while_taking_the_lock_never_starts_the_installer(box, tmp_path):
+    def arm(fake, cancel):
+        real = fake._lock
+
+        @contextmanager
+        def lock(path):
+            cancel.set()
+            with real(path):
+                yield
+
+        fake.hooks.lock_file = lock
+
+    fake = _cancel_scenario(box, tmp_path, arm)
+    assert "check_signature" not in fake.names()
+
+
+def test_cancel_after_download_stops_before_the_lock(box, tmp_path):
+    def arm(fake, cancel):
+        real = fake._download
+
+        def download(source, dest, c):
+            real(source, dest, c)
+            cancel.set()
+
+        fake.hooks.download = download
+
+    fake = _cancel_scenario(box, tmp_path, arm)
+    assert "lock" not in fake.names()
+
+
+# =========================================================================== 解释器取此刻的，不取会话快照
+def test_python_headers_verify_follows_the_environment_selected_mid_session(
+    box, tmp_path, monkeypatch
+):
+    from tavotto.engine import pool
+
+    chosen = {"py": "/envs/old/bin/python"}
+    monkeypatch.setattr(pool, "resolve_worker_python", lambda *a, **k: (chosen["py"], "project"))
+    fake = Fake(tmp_path, platform="linux")
+    seen: list[str | None] = []
+
+    def verify(comp, python):
+        seen.append(python)
+        return False
+
+    fake.hooks.verify = verify
+    ctx, _ = ctx_with(box, fake)
+    ctx.current_environment = {"python": "/envs/snapshot/bin/python"}
+    call(ctx, "ask_user_to_install", {"id": "python_headers"})
+    chosen["py"] = "/envs/new/bin/python"  # 会话中途 select_environment / change_python
+    call(ctx, "ask_user_to_install", {"id": "python_headers"})
+    assert seen[0] == "/envs/old/bin/python" and seen[-1] == "/envs/new/bin/python"
+    assert "/envs/snapshot/bin/python" not in seen
+
+
+def test_python_falls_back_to_the_session_snapshot_when_unresolvable(box, tmp_path):
+    fake = Fake(tmp_path, platform="linux")
+    seen: list[str | None] = []
+    fake.hooks.verify = lambda comp, python: seen.append(python) or False
+    ctx, _ = ctx_with(box, fake)
+    ctx.current_environment = {"python": "/envs/snapshot/bin/python"}
+    call(ctx, "ask_user_to_install", {"id": "python_headers"})
+    assert seen[0] == "/envs/snapshot/bin/python"
