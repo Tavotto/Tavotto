@@ -94,6 +94,8 @@ finally:
 #: 换下一个位置继续找。native 的契约本来是「与 `python fig.py` 一致」，这是有意偏离，只在读不了时生效；
 #: 不写 stderr（那是用户的终端），记录随回执的 `runtime.import_skips` 回去。
 bridgeboot.install_unreadable_import_skipper()
+#: 项目的运行环境里的 DLL 目录（ADR 0221 修订 §九-2）：与 safe worker 同一个装配点，在用户脚本之前
+bridgeboot.install_run_dll_directories()
 _PATH_BASELINE = list(sys.path)
 
 #: 第一阶段只装纯标准库（捕获策略 + patch 规范化 + 执行事实）。**绝不在这里装

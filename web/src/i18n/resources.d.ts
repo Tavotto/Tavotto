@@ -8186,6 +8186,7 @@ export default interface Resources {
           "run_command": "正在运行命令…",
           "select_environment": "正在切换环境",
           "set_run_arguments": "正在填写运行参数",
+          "set_run_environment": "正在设置运行环境变量",
           "switch_execution": "正在调整运行方式",
           "thePackages": "需要的包",
           "try_import": "正在尝试导入",

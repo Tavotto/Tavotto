@@ -69,6 +69,7 @@ from . import (
     nativerelay,
     nativesession,
     runcodes,
+    runenv,
     runtime,
 )
 from .runcodes import RunError
@@ -769,7 +770,13 @@ def start(
             control_host=relay.host,
             control_port=relay.child_port,
         )
-        env = merged_env(base_env, spec.env or {}, {bridge.TOKEN_ENV: relay.child_token})
+        # 项目的运行环境变量（ADR 0221 修订 §九-2）：与 safe worker 同一个 `runenv.apply`，叠在 Conda 激活之后、token 之前
+        # （`path_prepend` 对着激活后的 PATH 算）；token 这一层最后，设置盖不掉它
+        env = merged_env(
+            runenv.apply(base_env, runenv.for_project(spec.project_root)),
+            spec.env or {},
+            {bridge.TOKEN_ENV: relay.child_token},
+        )
         registry.check_start(ticket)  # Popen 之前的最后检查点：关停已开始就不再 spawn
         try:
             proc = subprocess.Popen(  # noqa: S603 — argv 是列表，shell=False

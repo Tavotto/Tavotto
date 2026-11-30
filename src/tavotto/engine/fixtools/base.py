@@ -92,6 +92,8 @@ class FixContext:
     #: 「跳过这个文件夹」的名单被 AI 修复改了 / 回滚了 `() -> None`（ADR 0154）：应用侧据此收掉这个项目的会话
     #: （`--ignore-paths` 是 spawn 时交给 worker 的）。None = 没有应用（测试 / 无界面），名单照写
     on_ignored_paths_changed: Callable[[], None] | None = None
+    #: 项目的运行环境变量变了（`set_run_environment` / 回滚）：env 是 spawn 时交给 worker 的，旧会话要收掉（ADR 0221 修订 §九-2）。
+    on_run_environment_changed: Callable[[], None] | None = None
     #: 登记的入口被 `fix_entry` 纠正后 `(脚本项目相对路径) -> None`：应用侧据此刷新项目（重载注册表、作废旧 worker）。None = 没有应用
     on_registry_changed: Callable[[str], None] | None = None
     #: 换运行参数 `(argv 元组) -> None`（`set_run_arguments`）：应用侧把这次修复的验证运行换到带这组参数的准备会话上。

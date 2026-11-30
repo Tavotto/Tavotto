@@ -283,6 +283,16 @@ _BENIGN_KEY = re.compile(
 )
 
 
+_CREDENTIAL_NAME = re.compile(rf"(?i)[\w.-]{{0,400}}?(?:{_KEY}|{_SUFFIX_KEY})")
+
+
+def is_credential_name(name: str) -> bool:
+    """这个键名（环境变量名 / 配置键）长得像凭据吗？与 `scrub` 的「键 + 值」规则同一张表（`_KEY` / 后缀族 / `_BENIGN_KEY`），
+    不另写判据（ADR 0149 §三；ADR 0221 修订 §九-2 的 `set_run_environment` 拒绝键用它）。"""
+    name = str(name or "")
+    return bool(_CREDENTIAL_NAME.fullmatch(name)) and not _BENIGN_KEY.fullmatch(name)
+
+
 _LITERAL_NON_SECRETS = frozenset({"null", "none", "true", "false", "nil", "undefined"})
 
 

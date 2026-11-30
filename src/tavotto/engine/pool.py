@@ -49,6 +49,7 @@ from . import (
     projectenv,
     registry,
     rootenv,
+    runenv,
     runtime,
     scanbudget,
     sysmem,
@@ -635,6 +636,9 @@ def _worker_key(
     **绊线段（#898）**：MCP 来源的 safe 运行在 worker 里装写入根绊线，它是 worker 的身份——同一脚本，
     MCP 与 GUI 取到的永远是两条会话（`execspec.write_roots_key`，没装绊线时没有这一段，键逐字节不变）。
 
+    **运行环境段（ADR 0221 修订 §九-2）**：项目设了 `run_environment`（环境变量 / PATH 前置 / DLL 目录）时多一段 `runenv.key`——
+    变了就是另一条会话；没设就没有这一段，键逐字节不变。
+
     **运行配置段（T03）**：同一脚本不同 argv 是不同的执行，永不共用一条热会话（否则 A 配置的图会被当成
     B 配置的结果）。段内容是 `RunSelection.key`（带进程随机密钥的摘要），不是 argv 原文或裸 hash。
     `invalidate()` 等按 `k[:2]` 取前缀，所以"这个脚本变了"会把它的全部配置变体一起作废。"""
@@ -652,6 +656,7 @@ def _worker_key(
     identity = figcapture.selected_artifact_key(artifact_source)
     key = (*key, identity) if identity else key
     key = (*key, f"run:{run.key}") if run is not None else key
+    key = (*key, run_env) if (run_env := runenv.key(figures_dir)) else key
     return (*key, execspec.write_roots_key(write_roots)) if write_roots is not None else key
 
 
@@ -671,6 +676,7 @@ def _worker_base(
     identity = figcapture.selected_artifact_key(artifact_source)
     slug = f"{slug}-artifact-{identity}" if identity else slug
     slug = f"{slug}-run-{run.key}" if run is not None else slug
+    slug = f"{slug}-{run_env}" if not task and (run_env := runenv.key(figures_dir)) else slug
     return ENGINE_CACHE / (
         f"{slug}-{execspec.write_roots_key(write_roots)}" if write_roots is not None else slug
     )
@@ -3457,7 +3463,13 @@ class EngineWorker:
         try:
             with _seg("spawn_ms"):
                 popen_env = launch_env(
-                    self.launcher, python, env, self.env_overlay, bundled=bundled
+                    self.launcher,
+                    python,
+                    env,
+                    self.env_overlay,
+                    bundled=bundled,
+                    # 固定的图表任务 worker 不叠（它不跑用户脚本）
+                    run_env=None if task else runenv.for_project(figures_dir),
                 )
         except launcher_mod.CaptureDeferred:
             raise  # 持锁起会话时缓存没命中：交回 `acquire` 出锁预热再来
@@ -4578,6 +4590,9 @@ class WorkerdWorker:
         if _overlay_for(figures_dir, python, pinned):
             # 同理：叠加环境（ROOT）不进 workerd 的 spawn 规格（规格进回执与哈希，不带安装路径），只走 Python 池
             raise WorkerdUnavailable("该解释器需要叠加 ROOT 环境启动，workerd 不接")
+        if not task and runenv.key(figures_dir):
+            # 项目的运行环境变量（ADR 0221 修订 §九-2）同理不进 workerd 的 spawn 规格：只走 Python 池（调用方回退）
+            raise WorkerdUnavailable("该项目设了运行环境变量，workerd 不接")
         with _seg("env_probe_ms"):
             self.python_generation = projectenv.environment_generation(python)
             self.env_state = launcher_mod.env_state_of(python)
@@ -5344,7 +5359,13 @@ def _launcher_error(exc: "launcher_mod.LauncherUnavailable") -> "WorkerError":
 
 
 def launch_env(
-    lau, python: str, env: dict | None, overlay: dict | None, *, bundled: bool
+    lau,
+    python: str,
+    env: dict | None,
+    overlay: dict | None,
+    *,
+    bundled: bool,
+    run_env: dict | None = None,
 ) -> dict | None:
     """起 worker 子进程的完整 env：`worker_env` 的结果 + Conda 激活增量，再叠上 ROOT 之类的叠加环境（`rootenv`）。
 
@@ -5353,6 +5374,10 @@ def launch_env(
     popen_env = launcher_mod.merge_env(lau, python, env)
     if overlay:
         popen_env = rootenv.apply_overlay(popen_env, overlay, replace_pythonpath=bundled)
+    if run_env and not runenv.is_empty(run_env):
+        # 项目的运行环境变量（ADR 0221 修订 §九-2）：最后叠（用户明说要设的，盖过 Conda 激活与 ROOT 叠加层）；
+        # 与桌面 native 同一个函数 `runenv.apply`
+        popen_env = runenv.apply(popen_env, run_env)
     return popen_env
 
 
