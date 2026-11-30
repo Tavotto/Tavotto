@@ -622,6 +622,17 @@ def chosen_ops(checked: dict, rows: list[dict], accept: list[str]) -> list[dict]
                 continue
             for oref in pc.get("ops") or []:
                 picked.setdefault(oref, {**checked["ops"][oref], "row": ref})
+    # 一块画布只能是一档宽度：同一块画布挑中了不止一个改宽度（如组头「全部处理」把单栏、双栏都点了）就一个都不落，
+    # 那几条留在「要你选」
+    widths: dict[str, set] = {}
+    for o in picked.values():
+        if o["op"] == "canvas.width":
+            widths.setdefault(o["canvas"], set()).add(float(o["width_mm"]))
+    picked = {
+        k: o
+        for k, o in picked.items()
+        if o["op"] != "canvas.width" or len(widths[o["canvas"]]) == 1
+    }
     order = {"canvas.width": 0, "text.size": 1, "text.family": 2}
     return sorted(picked.values(), key=lambda o: (order[o["op"]], o["ref"]))
 
@@ -888,10 +899,30 @@ def _rejudge(row: dict, c: Canvas) -> bool | None:
     return not any(i["id"] == rule for f in c.figures for i in _issues(f, c.profile))
 
 
-def _final_state(row: dict, item: dict | None, results: dict, canvases: dict) -> dict:
+def _column_choice(row: dict) -> bool:
+    """栏宽的几档（等于某个宽度、或 1.5 栏那种区间）互为备选：图只要是其中一档就行。上限（lte）不算备选。"""
+    return row["check"] == "width_final" and row["relation"] in ("eq", "interval")
+
+
+def _fits_a_column(rows: list[dict], c: Canvas) -> bool:
+    """最终页宽是不是这本刊的某一档栏宽。"""
+    width = float(c.page["w"])
+    return any(_column_choice(r) and satisfied(r, width) for r in rows)
+
+
+def _final_state(
+    row: dict,
+    item: dict | None,
+    results: dict,
+    canvases: dict,
+    fits: dict[str, bool] | None = None,
+) -> dict:
     """每条要求最后怎么说（开源侧判，ADR 0216 §九）：
     落了操作的按重新量到的值记 `fixed`，没成退回 `confirm`；没落操作的判过的行在**最终画布**上重新判，
-    `pass` 只给重新判过还符合的；改宽度后不再符合的退回 `confirm`。"""
+    `pass` 只给重新判过还符合的；改宽度后不再符合的退回 `confirm`。
+
+    栏宽几档互为备选（`fits`：画布最终页宽是不是某一档）：图已经是单栏宽，双栏那条在这块画布上就是
+    `not_applicable`，不退回 confirm、也不再给「加宽到双栏」的按钮；一档都不是，判过的那几档照旧退回 confirm。"""
     per = []
     for pc in (item or {}).get("per_canvas") or []:
         c = canvases[pc["canvas"]]
@@ -899,6 +930,15 @@ def _final_state(row: dict, item: dict | None, results: dict, canvases: dict) ->
         st = pc["state"]
         if ran:
             st = "fixed" if all(ran) else "confirm"
+            if st == "fixed" and row["check"] == "width_final":
+                # 后面的操作可能又改了页宽：按最终页宽再核一次
+                st = "fixed" if satisfied(row, float(c.page["w"])) else "confirm"
+        elif (
+            _column_choice(row)
+            and (fits or {}).get(pc["canvas"])
+            and not satisfied(row, float(c.page["w"]))
+        ):
+            st = "not_applicable"
         else:
             ok = _rejudge(row, c)
             if st == "pass" and ok is not True:
@@ -963,16 +1003,21 @@ def run(
         for ref in op.get("texts") or []:
             fig, gid = where[ref]
             gids.setdefault(fig, set()).add(gid)
+        if _remeasure_ok(op, row, c):
+            # 前面的操作已经让这条成立了（同一句原文在两个刊库各记一条、或两档同宽）：不再改，算改成了
+            results[op["ref"]] = True
+            continue
         if op["op"] == "canvas.width":
             ok = _apply_width(c, op)
         else:
             ok = _apply_text(c, op, row, profile, gids)
         results[op["ref"]] = ok and _remeasure_ok(op, row, c)
+    fits = {ref: _fits_a_column(rows, c) for ref, c in by_canvas.items()}
     reqs = []
     for row in rows:
         item = checked["requirements"].get(row["ref"])
         if row["check"] in CHECKS:
-            final = _final_state(row, item, results, by_canvas)
+            final = _final_state(row, item, results, by_canvas, fits)
         else:
             final = {"state": "confirm", "per_canvas": []}
         reqs.append(
