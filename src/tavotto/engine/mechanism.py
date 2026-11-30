@@ -717,6 +717,7 @@ def _embed_layout(m: _G, prots: list[_G], ask: Ask | None) -> None:
     for a, b in zip(ordered, ordered[1:]):
         if b[0] < a[1] - 1e-6:
             raise MechanismError("bad_item", b[2].name)  # 两个蛋白重叠
+    _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask)
     given = list(m.params.get("inserts") or [])
     # 让位窗口 = 跨膜部分的总宽；贴着杆的净空由膜自己定（头部半径 + 1/4 间距），窗口之间的每一段它重新均匀排布
     # 给组件的 `at` 与窗口宽度都按**自然尺寸**的弧长：位置换成自然弧长占比，宽度除以插入点处的局部拉伸倍数
@@ -753,6 +754,39 @@ def _embed_layout(m: _G, prots: list[_G], ask: Ask | None) -> None:
         for b in names[i + 1 :]:
             if any(mechcheck._touch(pa, ca, pb, cb) for pa, ca in polys[a] for pb, cb in polys[b]):  # noqa: SLF001
                 raise MechanismError("bad_item", b)
+
+
+def _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask) -> None:
+    """跨膜段长度 = 插入点处**画出来的**膜厚（Codex #2409 P1）。
+
+    膜被 `size_mm` 拉伸后，画布上的膜厚 = 自然膜厚 / |S⁻ᵀ·n|（n 为插入点处自然尺寸下的单位法线；横直膜即 × 纵向倍数）；
+    蛋白自己也可能被 `size_mm` 拉伸（纵向倍数 psy），所以组件要的 `membrane_mm`（蛋白自然尺寸下的跨膜长度）= 画出的膜厚 / psy。
+    用户亲手给了 `membrane_mm` 的不动；夹进图元允许的范围后仍差 15% 以上 = 这个蛋白跨不了这么厚 / 这么薄的膜 → `bad_item`
+    （把膜或蛋白的尺寸改一改），不静默画出明显不跨膜的蛋白；15% 以内（例如膜厚略超图元上限）照旧夹进范围、肉眼仍是跨膜的。"""
+    thick = m.reply["info"].get("thickness_mm")
+    if thick is None:
+        return
+    for _l, _r, g, at, _w in wins:
+        pm = g.spec["params"].get("membrane_mm")
+        if pm is None or "membrane_mm" in g.user_params:
+            continue
+        fn = _remap(acc, accn, at * total) / totaln
+        _x, _y, nx, ny = _frame_at(samples, accn, fn)
+        shown = thick / (math.hypot(nx / sx, ny / sy) or 1.0)
+        for _ in range(
+            12
+        ):  # 蛋白给了 size_mm 时，自然高度随 membrane_mm 变，psy 跟着变：不动点迭代到稳定
+            want = shown / pscale(g)[1]
+            val = round(min(pm["max"], max(pm["min"], want)), 6)
+            if abs(val - want) > 0.15 * want:
+                raise MechanismError("bad_item", g.name)  # 夹进范围后仍跨不了画出的膜厚
+            if abs(val - g.params.get("membrane_mm", val + 1)) <= 1e-4:
+                break
+            g.params["membrane_mm"] = val
+            g.reply = _request(g, ask)
+            pi = g.reply.get("info") or {}
+            if "tm_mid_mm" not in pi or "tm_width_mm" not in pi or "natural_size_mm" not in pi:
+                raise MechanismError("bad_reply", g.name)
 
 
 def _glyphs(
