@@ -322,9 +322,19 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
         else executors.run_installer(ctx, python, reqs)
     )
     _forget_env_caches(ctx)
-    if source_names and res.get("ok"):
-        # 用户为这些包同意过源码构建：记在本会话里，之后的快照抄一份，`rollback` 撤回到这个版本时凭它放行源码构建
-        ctx.source_built.setdefault(str(args.get("env")), set()).update(source_names)
+    if source_names:
+        # 用户为这些包同意过源码构建：记在本会话里，之后的快照抄一份，`rollback` 撤回到这个版本时凭它放行源码构建。
+        # 按逐项结果记（#2414 Codex）：整批失败时，`done` 里已经装上的源码包也算——它们此刻就在环境里
+        if res.get("ok"):
+            landed = set(source_names)
+        else:
+            landed = {
+                canonical_name(n)
+                for r, n in zip(reqs, names)
+                if r in (res.get("done") or []) and canonical_name(n) in source_names
+            }
+        if landed:
+            ctx.source_built.setdefault(str(args.get("env")), set()).update(landed)
     if not res.get("ok"):
         done = [d for d in (res.get("done") or []) if isinstance(d, str)]
         code = str(res.get("code") or "install_failed")[:60]

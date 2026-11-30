@@ -840,6 +840,35 @@ def test_a_successful_source_install_is_remembered_for_this_session_only(box, mo
     assert ctx.source_built == {"e": {"foo"}}  # 只有点名的那个，且是规范名
 
 
+class _HalfDoneEnv(SrcEnv):
+    """源码包先装上，后面的普通包失败：执行器回 ok=False、done=[源码包]。"""
+
+    def installer(self, python, reqs, *, source_build=None):
+        self.source_calls.append(source_build)
+        return {"ok": False, "code": "dependency_install_failed", "done": [reqs[0]], "detail": ""}
+
+
+def test_a_source_package_that_landed_before_a_later_failure_is_still_remembered(
+    box, monkeypatch, idx
+):
+    """#2414 Codex：整批失败时，`done` 里已经装上的源码包也要记下授权，否则之后升级再回滚就装不回它。"""
+    ctx = managed_ctx(box, monkeypatch, idx, env=_HalfDoneEnv())
+    r = call(ctx, "install_packages", {**ARGS, "packages": [REQ, "seaborn"]}, AuditLog())
+    assert r.is_error  # 整批没装完
+    assert ctx.source_built == {"e": {"foo"}}
+
+
+def test_a_source_package_that_never_landed_is_not_remembered(box, monkeypatch, idx):
+    class Nothing(SrcEnv):
+        def installer(self, python, reqs, *, source_build=None):
+            return {"ok": False, "code": "dependency_install_failed", "done": [], "detail": ""}
+
+    ctx = managed_ctx(box, monkeypatch, idx, env=Nothing())
+    r = call(ctx, "install_packages", {**ARGS, "packages": [REQ, "seaborn"]}, AuditLog())
+    assert r.is_error
+    assert ctx.source_built == {}
+
+
 def test_the_snapshot_records_it_and_rollback_reinstalls_with_the_same_authorisation(
     box, monkeypatch, idx
 ):
