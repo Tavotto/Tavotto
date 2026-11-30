@@ -763,6 +763,8 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "write_launcher",
         # 填运行参数（与「运行参数」框同一份运行配置，T03；细节见 tests/test_fixtools_run_args.py）
         "set_run_arguments",
+        # ADR 0221 修订 §九-2：按项目的运行环境变量（细节见 tests/test_run_environment.py）
+        "set_run_environment",
         "change_python",
         "select_environment",
         "convert_script",
@@ -809,6 +811,7 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "install_packages",
         "switch_execution",
         "switch_workdir",
+        "set_run_environment",
         "select_environment",
         "link_data_file",
         "ignore_import_folder",

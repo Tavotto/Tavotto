@@ -16147,6 +16147,8 @@ def _fix_application_verification(ctx: "ProjectCtx", box: dict, *, desktop: bool
         "on_workdir_changed": cwd_changed,
         # 「跳过这个文件夹」的名单变了（`ignore_import_folder` / 回滚）：同样要收掉这个项目的会话（ADR 0154）
         "on_ignored_paths_changed": cwd_changed,
+        # 项目的运行环境变量变了（`set_run_environment` / 回滚）：环境是 spawn 时叠的，同样要收掉这个项目的会话（ADR 0221 修订 §九-2）
+        "on_run_environment_changed": cwd_changed,
         "on_registry_changed": registry_changed,
     }
 

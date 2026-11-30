@@ -789,7 +789,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 
 ### D2a：「改」组（`change.py` / `snapshots.py` / `executors.py`，ADR 0149 §七）
 
-工具：`install_packages`（`listed`）、`switch_execution` / `switch_workdir` / `fix_entry`（登记的入口已不在脚本里：同 `entryfresh.reconcile`，只改注册表一个字段，不弹卡不打快照、幂等，TVD-CHR5）/ `change_python` / `convert_script` / `rollback`（`tavotto`）、`select_environment`（`user_env`）。`run_command` 见下面专节。
+工具：`install_packages`（`listed`）、`switch_execution` / `switch_workdir` / `set_run_environment`（见下专节）/ `fix_entry`（登记的入口已不在脚本里：同 `entryfresh.reconcile`，只改注册表一个字段，不弹卡不打快照、幂等，TVD-CHR5）/ `change_python` / `convert_script` / `rollback`（`tavotto`）、`select_environment`（`user_env`）。`run_command` 见下面专节。
 看护 `tests/test_fixtools_change.py`。`FIX_SESSION_TIERS` 放行 observe / run / tavotto / listed / user_env / outward，**放行 ≠ 不问**：要不要问用户由各工具自己经 `FixContext.ask` 把关
 （`change.approve`：没有 `ask`、回答不是 `yes`、`ask` 抛了、超时，一律 `needs_approval` 且审计记 `blocked`；通过则审计记 `approved_by=user`）。
 
@@ -883,6 +883,13 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   修复会话持有的是 `{"sess": …}` 盒子，`try_run`、`read_run_report` 都跟着盒子走。快照记下当时的参数，`rollback` 换回去。
 - 修好（`fixed`）且本会话改过参数：状态带 `run_argv`，前端（`aiFixStore`）把它写进这个脚本的「运行参数」草稿再按它重跑验证——用户看得见、改得了。
 - 看护：`tests/test_fixtools_run_args.py`（工具 / 回滚 / 真准备会话登记表里 build 拿到参数且报告换到新会话 / 只有 fixed 且改过才带 `run_argv`）、`web/src/store/aiFixStore.test.ts`。
+### `set_run_environment`：AI 设项目的运行环境变量（`fixtools/change.py`、`engine/runenv.py`，ADR 0221 修订 §九-2，2026-11-30）
+
+- `tavotto` 档、`waits_for_user`：每次经 `change.approve` 弹卡，`details` 逐条列出要设的变量 / PATH 前置目录 / DLL 目录（**不脱敏**：用户批的就是这些原文），`PYTHONPATH` 另有一句提示（卡片字段 `note_pythonpath`）；批准后才打快照、才写、才通知 `ctx.on_run_environment_changed`（应用侧接 `cwd_changed` = 收掉这个项目的会话）。给出的字段整个替换该字段，没给的不动，`clear: true` 全清。
+- 存项目设置 `run_environment`（`config.project_settings`，不是 `runconfig`：那是按脚本 + argv 的不可变登记；也不是 `environment`：那是项目用哪个解释器）。`snapshots.settings_keys()` 含它，`rollback` 精确恢复（含「原来没有」），前后不同同样通知。
+- 拒绝只有一个出处 `runenv.check_key`（大小写折叠）：`PYTHONHOME` / `PYTHONSTARTUP` / `PYTHONINSPECT` / `PYTHONIOENCODING` / `PYTHONWARNINGS` / `LD_PRELOAD` / `LD_AUDIT` / `DYLD_*` / `TAVOTTO_*` / `PATH`（走 `path_prepend`）、凭据形状键名（`readscope.is_credential_name`，与 `scrub` 同一张表）；上限 16 个变量 / 值 512 字符 / 各 8 个目录；目录写入时必须是已存在的绝对目录。拒绝码都在 `REFUSED_BEFORE_ACTING`，不算「尝试过修复」。
+- 审计行只记 `<dict>` / `<list>`，值不落盘。看护：`tests/test_run_environment.py`。
+
 ### 两道护栏：用户侧失败不当缺陷报、预算过半要动手（ADR 0149 修订，2026-11-19，兼容性评测的发现）
 
 - `prepare_diagnostics` 带产品缺陷草稿（`issue`）时：本会话**一个改动都没试过**（`FixContext.changes_attempted == 0`，由 `run_tool` 计数：
