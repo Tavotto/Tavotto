@@ -308,6 +308,8 @@ class V1Handler:
         #: 出现**，出参形态传下去，legacy 的 `{ok, manifest, warnings}` 一字不动。
         preview: dict = {}
         self.configure_run(payload)
+        if cmd == "build":
+            getattr(self, "configure_selftest_probe", lambda _payload: None)(payload)
         self.select_artifact(payload.get("artifact_source"))
         context = getattr(self.session, "artifact_source", None)
         if context is not None and cmd in PATCH_COMMANDS:
@@ -331,6 +333,9 @@ class V1Handler:
             except ProtocolError as exc:
                 # 脚本失败时它从项目外加载过的本地模块也带回去（诊断包「脚本源码」用；已有的键不覆盖）
                 for key, value in getattr(self, "external_module_facts", lambda: {})().items():
+                    exc.extra.setdefault(key, value)
+                # 自检探针（ADR 0221 §五）：失败的回复也带账本的位置类别；没开探针就是空表
+                for key, value in getattr(self, "selftest_probe_facts", lambda: {})().items():
                     exc.extra.setdefault(key, value)
                 raise
         if cmd == "build":

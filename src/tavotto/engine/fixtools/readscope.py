@@ -274,13 +274,23 @@ _BENIGN_KEY = re.compile(
     r"(?i)(?:[\w-]+\.)*(?:"
     r"(?:max|min|num|n|total|count|limit|budget|used|prompt|completion|input|output)[_-]?tokens?"
     r"|tokens?[_-](?:count|limit|budget|used|usage)"
-    r"|tokeni[sz]er(?:[_-](?:name|path|type))?"
+    r"|tokeni[sz]ers?(?:[_-](?:name|path|type|parallelism))?"
     # 以 key 结尾但不是凭据：数据库 / 缓存 / 排序用的键，和几个碰巧以 key 结尾的英文词（整键匹配）
     r"|(?:primary|foreign|sort|cache|partition|hot|unique|group|join|lookup|index|row|map|dict|shortcut|"
     r"composite|natural|surrogate|order|range|hash|shard|s3[_-]?object)[_-]?keys?"
     r"|monkey|turkey|hockey|donkey|whiskey|jockey|lackey|keyboard\w*"
     r")"
 )
+
+
+_CREDENTIAL_NAME = re.compile(rf"(?i)[\w.-]{{0,400}}?(?:{_KEY}|{_SUFFIX_KEY})")
+
+
+def is_credential_name(name: str) -> bool:
+    """这个键名（环境变量名 / 配置键）长得像凭据吗？与 `scrub` 的「键 + 值」规则同一张表（`_KEY` / 后缀族 / `_BENIGN_KEY`），
+    不另写判据（ADR 0149 §三；ADR 0221 修订 §九-2 的 `set_run_environment` 拒绝键用它）。"""
+    name = str(name or "")
+    return bool(_CREDENTIAL_NAME.fullmatch(name)) and not _BENIGN_KEY.fullmatch(name)
 
 
 _LITERAL_NON_SECRETS = frozenset({"null", "none", "true", "false", "nil", "undefined"})
