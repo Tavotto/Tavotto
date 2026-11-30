@@ -47,7 +47,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import brand, config, tlstrust
+from . import brand, config, runtime, tlstrust
 
 LOG = logging.getLogger("tavotto.syscomponents")
 
@@ -494,14 +494,15 @@ def _run(hooks: SystemComponentHooks, argv: list[str], timeout_s: float) -> tupl
 
 
 def _run_real(argv: list[str], timeout_s: float) -> tuple[int, str]:
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
     proc = subprocess.run(  # noqa: S603 - argv 来自内置清单 / 固定常量，不经 shell
         argv,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=timeout_s,
         stdin=subprocess.DEVNULL,
-        creationflags=flags,
+        creationflags=runtime.CREATE_NO_WINDOW,
         check=False,
     )
     return proc.returncode, (proc.stdout or "")[-4000:]
@@ -803,7 +804,7 @@ def default_check_signature(path: Path, _spec: dict, cancel: threading.Event | N
         errors="replace",
         stdin=subprocess.DEVNULL,
         env=env,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        creationflags=runtime.CREATE_NO_WINDOW,
     ) as proc:
         deadline = time.monotonic() + SIGNATURE_TIMEOUT_S
         while True:
