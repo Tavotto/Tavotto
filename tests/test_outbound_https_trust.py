@@ -278,6 +278,7 @@ OUTBOUND = {
     "engine/ai_oauth.py": "_opener",
     "engine/codexinstall.py": "_fetch",
     "engine/diagsend.py": "_opener",
+    "engine/fixreference.py": "_opener",
     "engine/journalremote.py": "_http",
     "engine/journalfacts_remote.py": "_http",
     "engine/managedcli.py": "_fetch",

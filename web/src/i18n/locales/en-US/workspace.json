@@ -528,7 +528,8 @@
     "applyPalette": "Colours: {{name}}",
     "paletteNeutralOn": "Colours: set neutral grey",
     "paletteNeutralOff": "Colours: clear neutral grey",
-    "paletteMerge": "Colours: merge same-name groups"
+    "paletteMerge": "Colours: merge same-name groups",
+    "submissionCheck": "Submission check"
   },
   "layerTree": {
     "collapseGroup": "Collapse group",
@@ -1869,6 +1870,8 @@
         "read_logs": "Reading logs",
         "lookup_package": "Looking up a package",
         "check_package_availability": "Checking which version of a package can be installed",
+        "search_fix_references": "Checking whether others hit this error",
+        "read_reference": "Reading a reference page",
         "try_import": "Trying an import",
         "try_run": "Test-running the script",
         "install_packages": "Installing {{detail}}",
