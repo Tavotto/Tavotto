@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from support import linkkit
 from tavotto.engine import (
     ai_data_figure as adf,
     ai_data_prepare as dp,
@@ -573,7 +574,7 @@ def test_a_changed_adopted_table_is_refused_with_zero_writes(api, monkeypatch, h
         other = tmp_path / "same.csv"
         other.write_bytes(good)  # 字节一模一样，但是链接：不认
         table.unlink()
-        table.symlink_to(other)
+        linkkit.symlink_or_skip(other, table)  # 非管理员 Windows 建不了符号链接：只这一格跳过
     else:
         table.unlink()
     before = tree(figs)
