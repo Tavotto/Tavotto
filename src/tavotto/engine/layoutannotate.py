@@ -40,6 +40,7 @@ from . import (
     layoutdir,
     layoutsession,
     vectorcheck,
+    vectorgeom,
     vectorscene,
 )
 
@@ -429,9 +430,14 @@ def _plan(lay: Layout, canvas: dict, items: list, measure: Measure, fingerprint,
     if fingerprint is not None:
         if fingerprint != vectorscene.scene_fingerprint(panels, page):
             return {"ok": False, "errors": [{"code": "scene_stale"}], "unmeasured": unmeasured}
-    solved = vectorscene.solve(items, panels, page=page)
+    # `item` 锚点：本批里没有这个名字时，找画布上已落地的对象（显示名 / 组名，与矢量编辑的 `add` 同一套解析，ADR 0223 第 2 期先决 ①）
+    live = [o for o in canvas.get("objects") or [] if isinstance(o, dict)]
+    solved = vectorscene.solve(
+        items, panels, page=page, canvas_items=vectorgeom.canvas_name_table(live)
+    )
     if not solved["ok"]:
         return {"ok": False, "errors": solved["errors"], "unmeasured": unmeasured}
+    vectorgeom.stamp_canvas_refs(solved, items, live)
     checked = agentobjects.validate_new_objects(solved["objects"], taken_ids=_taken_ids(lay.doc))
     if not checked["ok"]:
         return {"ok": False, "errors": checked["errors"], "unmeasured": unmeasured}

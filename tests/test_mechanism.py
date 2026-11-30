@@ -1988,7 +1988,7 @@ def test_anchoring_on_an_unknown_item_is_still_unknown_ref(lic):
     assert _plan_real(items)["errors"][0]["code"] == "unknown_ref"
 
 
-def test_add_size_caps_are_12_for_free_only_and_24_with_mechanism_items(lic):
+def test_add_size_caps_are_12_for_free_only_and_80_with_a_frame_or_mechanism_items(lic):
     free = [
         {
             "kind": "text",
@@ -2014,17 +2014,17 @@ def test_add_size_caps_are_12_for_free_only_and_24_with_mechanism_items(lic):
                 "attach": "nw",
                 "frame": "frm",
             }
-            for i in range(21)
+            for i in range(77)
         ]
     )
-    assert len(many) == 24 and "at most" not in str(_plan_real(many).get("errors"))
+    assert len(many) == 80 and "at most" not in str(_plan_real(many).get("errors"))
     res = _plan_real(
         [
             *many,
             {"kind": "text", "name": "t_x", "text": "x", "at": _anc("frm", "nw"), "frame": "frm"},
         ]
     )
-    assert res["errors"][0]["field"] == "items: at most 24 per add"
+    assert res["errors"][0]["field"] == "items: at most 80 per add"
 
 
 def test_anchor_boxes_use_the_rotated_extent_and_the_explicit_name_map():

@@ -260,6 +260,7 @@ export default interface Resources {
         "unclearAssistant": "指令不够具体，这次没动",
         "unknown_element": "找不到对应的元素，这次没动",
         "vector": {
+          "ambiguous_ref": "标注指向的名字在画布上不止一个对象，这次没动",
           "anchor_unresolvable": "标注要放的位置算不出来，这次没动",
           "bad_field": "这类对象没有这一项，这次没动",
           "bad_item": "这条标注的写法不对，这次没动",
