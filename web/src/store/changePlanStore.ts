@@ -110,17 +110,17 @@ export interface PlanVersionRec {
   fromNotes?: PlanNote[]
 }
 
-/** 一键排版方案卡的两个动作：应用 = 现有的那一次 commit（一步撤销不变）；重来 = 按同样的选项再排一次 */
+/** 画布类方案卡（矢量编辑）的两个动作：应用 = 现有的那一次 commit（一步撤销不变）；重来 = 按同样的选项再算一次 */
 export interface LayoutHandle {
   apply: () => ApplyResult
   regenerate: () => void
-  /** 参与排版的图的张数（卡片一句话用） */
+  /** 方案涉及的对象数（卡片一句话用） */
   count: number
 }
 
 /**
  * 改图助手改画布矢量对象的方案（ADR 0212 第 6 期，`kind: 'vector'`）：后端算好的方案原样存着（前端不重算），
- * 「应用」与「重新生成」由 `vectorPlanActions` 交进来（同一键排版的 `LayoutHandle`，store 不 import 它免得成环）。
+ * 「应用」与「重新生成」由 `vectorPlanActions` 交进来（`LayoutHandle`，store 不 import 它免得成环）。
  */
 export interface VectorHandle extends LayoutHandle {
   /** 后端回的方案（复述 / 对象 / 核对 / 没能照做的）；生成中 / 失败时还没有 */
@@ -195,15 +195,12 @@ export const ASSISTANT_FALLTHROUGH_CODES: ReadonlySet<string> = new Set([
 export interface PlanEntry {
   /** 本地键 = `client_request_id`（同一请求去重，也是卡片的 React key） */
   key: string
-  /** 方案从哪来：审阅意见（默认）/ 改图助手里的一条指令 / 一键排版 */
-  from?: 'review' | 'assistant' | 'quick_layout'
+  /** 方案从哪来：审阅意见（默认）/ 改图助手里的一条指令（一键排版不出卡，ADR 0206 修订 2026-11-30） */
+  from?: 'review' | 'assistant'
   /**
-   * `layout` = 一键排版的整版方案（不挂在某张图上，`panelId` 为空）；`vector` = 改图助手改画布矢量对象的方案（同样不挂在某张图上，
-   * 一张卡只含一类，ADR 0206）；缺省 = 一张图的方案
+   * `vector` = 改图助手改画布矢量对象的方案（不挂在某张图上，`panelId` 为空，ADR 0206）；缺省 = 一张图的方案
    */
-  kind?: 'figure' | 'layout' | 'vector'
-  /** 一键排版方案的落地与重来（由 `quickLayoutActions` 交进来；store 不 import 它，免得成环） */
-  layout?: LayoutHandle
+  kind?: 'figure' | 'vector'
   /** 矢量编辑方案（`kind: 'vector'`）的内容与落地 / 重来 */
   vector?: VectorHandle
   /** 助手来源：用户的原话（对话里的用户气泡；改动清单里这一组的标题） */
@@ -329,7 +326,7 @@ export interface TodoRun {
 export const todosOf = (e: Pick<PlanEntry, 'plan'>): ChangePlanTodo[] => e.plan?.todos ?? []
 
 /** 助手来源的建议待办卡：有待办的图内方案 */
-export const isTodoPlan = (e: Pick<PlanEntry, 'from' | 'kind' | 'plan'>): boolean => e.from === 'assistant' && e.kind !== 'layout' && e.plan?.kind !== 'script' && todosOf(e).length > 0
+export const isTodoPlan = (e: Pick<PlanEntry, 'from' | 'kind' | 'plan'>): boolean => e.from === 'assistant' && e.plan?.kind !== 'script' && todosOf(e).length > 0
 
 /** 这条待办现在是不是勾着（图内待办 = 它那一组没被取消勾选；脚本待办看 `todoOff`） */
 export function todoChecked(e: Pick<PlanEntry, 'unchecked' | 'todoOff'>, t: ChangePlanTodo): boolean {
@@ -457,7 +454,7 @@ interface ChangePlanState {
   runScript: (key: string, opts?: { legacyOnly?: boolean }) => Promise<boolean>
   /** 失败后「重试」/ 图改过后「重新生成」：用同一份请求再来一份，旧卡换成新卡 */
   regenerate: (key: string) => Promise<string | null>
-  /** 一键排版出的整版方案（`quickLayoutActions` 调）：条目已带方案与两张预览图的 blob 地址，直接是待确认 */
+  /** 画布级方案（矢量编辑，`vectorPlanActions` 调）：条目已带方案与两张预览图的 blob 地址，直接是待确认 */
   addLayoutEntry: (e: PlanEntry) => void
   openDialog: (key: string, opts?: { view?: 'compare' | 'annotate' }) => void
   closeDialog: () => void
@@ -535,11 +532,11 @@ export function setChangePlanLabeler(fn: (raw: string) => string): void {
   labeler = fn
 }
 
-/** 整版 / 画布级的方案（不挂在某张图上）：一键排版与矢量编辑；它们的落地与重来由各自的 handle 管 */
-export const isCanvasPlan = (e: Pick<PlanEntry, 'kind'> | undefined): boolean => e?.kind === 'layout' || e?.kind === 'vector'
+/** 画布级的方案（不挂在某张图上）：矢量编辑；它的落地与重来由各自的 handle 管 */
+export const isCanvasPlan = (e: Pick<PlanEntry, 'kind'> | undefined): boolean => e?.kind === 'vector'
 
 /** 整版 / 画布级方案的落地与重来 */
-export const canvasHandleOf = (e: Pick<PlanEntry, 'kind' | 'layout' | 'vector'>): LayoutHandle | undefined => (e.kind === 'vector' ? e.vector : e.layout)
+export const canvasHandleOf = (e: Pick<PlanEntry, 'vector'>): LayoutHandle | undefined => e.vector
 
 /** 整版方案的两张预览图是 blob 地址（本机内存里的 PNG）：条目没了就放掉 */
 function revokeLayoutImages(e: PlanEntry | undefined): void {
@@ -549,7 +546,7 @@ function revokeLayoutImages(e: PlanEntry | undefined): void {
 
 /**
  * 审阅来源的卡上可以「改脚本做剩下的」的意见 id：没处理列表里原因是「要改脚本」、且后端方案里存着原文的那几条。
- * 助手来源 / 一键排版 / 脚本方案卡没有（它们各有自己的路）。
+ * 助手来源 / 矢量编辑 / 脚本方案卡没有（它们各有自己的路）。
  */
 export function reviewScriptIds(e: Pick<PlanEntry, 'from' | 'kind' | 'plan'>): string[] {
   const plan = e.plan
@@ -1316,11 +1313,10 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         void get().applyScript(key)
         return 'nothing'
       }
-      // 一键排版：落地就是现有的那一次 commit（核对「图还是出发时那样」也在里面）；对不上 = 「图已改过」，不写
+      // 画布级方案（矢量编辑）：落地就是现有的那一次 commit（核对「对象还是出发时那样」也在里面）；对不上 = 「图已改过」，不写
       if (isCanvasPlan(e)) {
-        const h = useDocumentStore.getState()
-        // ⌘Z 撤回过的「已应用」又是待确认：可以再应用（派生状态见 `effectiveStatus`；矢量编辑按对象状态判，不按历史条目）
-        const st = e.kind === 'vector' ? (e.vector?.holds() ? 'ready' : 'stale') : effectiveStatus(e, null, null, { past: h.past, future: h.future })
+        // ⌘Z 撤回过的「已应用」又是待确认：可以再应用（矢量编辑按对象状态判，不按历史条目）
+        const st = e.vector?.holds() ? 'ready' : 'stale'
         if (st === 'stale') {
           patch(key, { status: 'stale', notice: undefined })
           return 'stale'
@@ -1465,7 +1461,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
       const e = get().entries[key]
       if (!e) return
       if (e.agent) return get().dismiss(key)
-      // 一键排版的方案没有后端那一份，也没有「已放弃」的卡可留：直接收掉（再排一次只要几秒）
+      // 画布级方案没有后端那一份，也没有「已放弃」的卡可留：直接收掉
       if (isCanvasPlan(e)) return drop(key)
       patch(key, { status: 'discarded' })
       set((s) => (s.dialogKey === key ? { dialogKey: null } : {}))

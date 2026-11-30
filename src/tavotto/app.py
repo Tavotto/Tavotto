@@ -13553,7 +13553,7 @@ def api_change_plans_agent_applied(plan_id: str):
 
 @app.post("/api/change-plans/layout-preview")
 def api_change_plans_layout_preview():
-    """一键排版方案卡的整版预览（ADR 0206 §一 `source: quick_layout`，前端算好方案、后端只出图）：`{canvas: {page_w_mm, page_h_mm, objects}, long_edge?}`
+    """方案卡的整版预览（矢量编辑方案卡出前后两张图用；一键排版 2026-11-30 起不出卡，ADR 0206 修订；前端算好方案、后端只出图）：`{canvas: {page_w_mm, page_h_mm, objects}, long_edge?}`
     → 一张 PNG。走导出管线（与外部审阅出排版图同一处 `_export_png_bytes`），**不写项目导出目录、不登记、不提交**；
     前端把「修改前」「修改后」两份画布各发一次。失败回稳定码 `change_plan_render_failed`，图一个字没动。"""
     body = request.get_json(force=True, silent=True)
@@ -15962,7 +15962,7 @@ def api_ai_convert_unsandboxed():
 
 @app.put("/api/ai/change-plan")
 def api_ai_change_plan_switch():
-    """设置里的开关「改图前先给我看修改方案」（`ai.change_plan.enabled`，默认开；ADR 0206）：关了 = 改图助手与一键排版回到旧行为。"""
+    """设置里的开关「改图前先给我看修改方案」（`ai.change_plan.enabled`，默认开；ADR 0206）：关了 = 改图助手回到旧行为（一键排版不看这个开关，ADR 0206 修订 2026-11-30）。"""
     body = request.get_json(silent=True)
     if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
         abort(400)
