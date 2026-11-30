@@ -8109,6 +8109,12 @@ export default interface Resources {
       "resumeHint": "先将图恢复为脚本原始状态再继续运行；你的编辑会在下次停下时重放。",
       "setup": {
         "copy": "复制安装命令",
+        "failed": {
+          "failed": "{{packages}} 没装上",
+          "offline": "没连上 R 包镜像",
+          "timeout": "{{packages}} 还没装完",
+          "unavailable": "CRAN 上没有 {{packages}}"
+        },
         "install": "安装这些包",
         "installing": "正在安装 {{packages}}…",
         "missing": "这个 R 还缺 {{packages}}",

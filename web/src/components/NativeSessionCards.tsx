@@ -266,6 +266,14 @@ const shortNames = (missing: string[]) =>
   missing.length > 2 ? setupText('more', { first: missing[0], total: missing.length }) : missing.join('、')
 
 /** 缺包卡那一行小字（原型 ④–⑦）：一句话 + 行尾的小字入口；永远单行，超长在话里截断、入口不断行 */
+/** 装包失败码 → 卡片里那一句短话的键（`nativeSession.setup.failed.*`）；完整原因在 title */
+const SHORT_FAILURE: Record<string, string> = {
+  r_package_unavailable: 'unavailable',
+  r_install_offline: 'offline',
+  r_install_timeout: 'timeout',
+  r_install_failed: 'failed',
+}
+
 function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotSetup | null }) {
   const fmt = useFormatMessage()
   const names = shortNames(missing)
@@ -285,6 +293,7 @@ function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotS
     </span>
   )
   let line: string
+  let full: string | null = null
   let tail: React.ReactNode = null
   if (!setup) {
     line = setupText('missing', { packages: names })
@@ -293,7 +302,10 @@ function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotS
     line = setupText('installing', { packages: names })
   } else if (setup.phase === 'failed') {
     const { code, params, message } = setup.error
-    line = fmt(backendCodeMsg(code, params, message) as UiMessage)
+    // 卡片只有一行：已知失败用卡片专用的短句（完整原因放 title），不认识的码退回完整文案
+    const short = SHORT_FAILURE[code ?? '']
+    full = fmt(backendCodeMsg(code, params, message) as UiMessage)
+    line = short ? setupText(`failed.${short}`, { packages: names }) : full
     tail = link(setupText('copy'), command)
   } else if (setup.phase === 'running') {
     line = setupText('running')
@@ -304,7 +316,7 @@ function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotS
     <p
       className="flex items-baseline text-xs leading-4 text-ink-3"
       data-native-setup={setup?.phase ?? 'missing'}
-      title={missing.length > 2 ? missing.join('、') : line}
+      title={full ?? (missing.length > 2 ? missing.join('、') : line)}
       aria-live="polite"
     >
       <span className="min-w-0 truncate">{line}</span>

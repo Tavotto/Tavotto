@@ -609,7 +609,13 @@
       "copy": "Copy install command",
       "running": "Installed. Running…",
       "ready": "{{packages}} installed",
-      "rerun": "Run again"
+      "rerun": "Run again",
+      "failed": {
+        "unavailable": "{{packages}} is not on CRAN",
+        "offline": "Couldn’t reach the R package mirror",
+        "timeout": "{{packages}} not finished yet",
+        "failed": "{{packages}} didn’t install"
+      }
     }
   },
   "pageEdge": {

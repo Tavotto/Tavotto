@@ -348,7 +348,10 @@ describe('NativeSessionCards 缺 R 包', () => {
     )
     render()
     await click('安装这些包')
-    expect(document.body.textContent).toContain('这些 R 包没装上：ggplot2, svglite')
+    // 卡片一行放短句，完整原因在 title
+    expect(document.body.textContent).toContain('ggplot2、svglite 没装上')
+    const failedLine = document.body.querySelector('[data-native-setup="failed"]') as HTMLElement
+    expect(failedLine.title).toContain('这些 R 包没装上：ggplot2, svglite')
     expect(has('重试')).toBe(true)
     expect((document.body.querySelector('[data-native-setup-copy]') as HTMLElement).textContent).toBe('复制安装命令')
     expect(startNativeGgplot).not.toHaveBeenCalled()
@@ -394,7 +397,8 @@ describe('NativeSessionCards 缺 R 包', () => {
     await click('安装这些包')
     const card = document.body.querySelector('[data-native-session-cards] section') as HTMLElement
     expect(card.className).toContain('h-[50px]')
-    expect(card.textContent).toContain('没连上 R 包镜像，检查网络后点「重试」。')
+    expect(card.textContent).toContain('没连上 R 包镜像')
+    expect((card.querySelector('[data-native-setup="failed"]') as HTMLElement).title).toContain('检查网络后点「重试」')
     expect(card.querySelectorAll('button[aria-label="关闭"]')).toHaveLength(1)
     expect(Array.from(card.querySelectorAll('button')).find((b) => b.textContent === '重试')!.className).toContain('whitespace-nowrap')
     expect(card.querySelector('[data-native-setup-copy]')!.closest('span')!.className).toContain('whitespace-nowrap')

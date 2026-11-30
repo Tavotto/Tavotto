@@ -585,7 +585,13 @@
       "copy": "复制安装命令",
       "running": "装好了，正在运行…",
       "ready": "{{packages}} 装好了",
-      "rerun": "重新运行"
+      "rerun": "重新运行",
+      "failed": {
+        "unavailable": "CRAN 上没有 {{packages}}",
+        "offline": "没连上 R 包镜像",
+        "timeout": "{{packages}} 还没装完",
+        "failed": "{{packages}} 没装上"
+      }
     }
   },
   "pageEdge": {
