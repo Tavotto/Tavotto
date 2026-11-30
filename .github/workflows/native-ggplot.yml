@@ -2,6 +2,10 @@ name: Native ggplot2
 
 on:
   workflow_dispatch:
+  # 每晚在 main 上用 CRAN 当时的 ggplot2 / svglite / jsonlite 跑一遍：合入后仍有人验，
+  # 也最早发现上游版本漂移（支持矩阵登记的是实测版本，见 docs/support-matrix.json）。
+  schedule:
+    - cron: "30 20 * * *"     # UTC 20:30 = 北京时间次日 04:30，错开 nightly / performance-agent
   pull_request:
     branches: [main]
     paths:
