@@ -120,19 +120,19 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 
 「用 R 运行」（ADR 0224，原生 ggplot2）真机实测里，新手最常卡在 R 环境而不是脚本本身：缺 ggplot2 / svglite / jsonlite、Homebrew 版 R 只能从源码编译（一次可达十分钟）、装包中断留下 `00LOCK`、Rscript 找不到或包库不可写。ADR 0224 已在「用 R 运行」的卡片与对话框上给了一键装包；本节让修复 Agent 也会处理这些情况，口径与本 ADR 和 ADR 0149 一致。**1.0 纪律：扩大修复能力，维护者 2026-11-30 裁决沿用本 ADR 的豁免（「豁免」），已登记 §1.8。**
 
-### 十二、R 环境（§5）
+### 十二、R 环境（缺口 5）
 
 1. **入口与路由**：「用 R 运行」失败（会话卡片 / 对话框）的次按钮「让 AI 修复」开一次修复会话，上下文带 R 的稳定失败码（`r_packages_missing` / `r_package_missing` / `r_install_*` / `interpreter_not_executable` 等）、Rscript 路径、包库目录与 R 的报错原文（过 ADR 0149 §三 脱敏）。ADR 0148 的路由加一条：**原生 R 的环境类失败 → R 环境修复**；「转成 Matplotlib」仍是 R 脚本无法原生运行时的出口，两者不互相替代。
 2. **工具**（叶子模块 `fixtools/rtools.py`，只导出 `R_TOOLS`，只依赖 `base` / `readscope`）：
-   - `read_r_environment`（`observe` 档）：Rscript 路径与版本、`pkgType`、`.libPaths()`、必需包缺哪些、目标包库能否写、目标包库里有无我们中断留下的 `00LOCK` 标记、Cairo PDF 设备能否打开。只读，不执行用户脚本。
-   - `install_r_packages(packages)`（`user_env` 档）：复用 ADR 0224 的安装路径——包名过 CRAN 名白名单正则、以参数而非代码传给 R、装进用户自己的 R 包库（或「用 R 运行」选定的库目录），镜像按 `netregion.region_is_cn` 选（国内清华 CRAN，其余 cloud.r-project.org）。**每个修复会话第一次装时弹卡**（维护者 2026-11-30「可以」），卡上写清两件事：会改动你的 R 包库、会把包名发给 CRAN 镜像；同一会话之后不再问。装前记快照（装了哪些包），可按快照卸回。超时上限与源码编译同 ADR 0224（30 分钟），超时后逐包核实而不是全算失败。
-   - `clear_r_install_lock(library)`（`tavotto` 档，弹卡）：**只清 Tavotto 自己中断安装时记下标记的那个库**里的 `00LOCK` / `00LOCK-*`；没有标记、库不一致一律拒绝——用户可能正在 RStudio 里装包。
+   - `read_r_environment`（`observe` 档）：Rscript 路径与版本、`pkgType`、`.libPaths()`、必需包缺哪些、目标包库能否写、目标包库里有无我们中断留下的 `00LOCK` 标记、Cairo PDF 设备能否打开。只读；跑的是随版本发行的固定探测片段，不执行用户脚本。
+   - `install_r_packages(packages)`（`user_env` 档）：复用 ADR 0224 的安装路径——包名过 CRAN 名白名单正则、以参数而非代码传给 R、装进用户自己的 R 包库（或「用 R 运行」选定的库目录），镜像按 `netregion.region_is_cn` 选（国内清华 CRAN，其余 cloud.r-project.org）。**每个修复会话第一次装时弹卡**（维护者 2026-11-30「可以」）——这是对 ADR 0149 `user_env` 档「每次问」的**维护者裁决的例外**，只适用于本工具：同意记在会话上下文里（与 `FixContext.package_check_approved` 同一做法，会话结束即失效），`run_tool` 的档位判断按这条例外放行同一会话里的后续安装。卡上写清两件事：会改动你的 R 包库、会把包名发给 CRAN 镜像；卡片外发文案按惯例由维护者当面确认原文。装前记快照：**只记本次新增的包**，回滚 = 卸掉这些；本次被升级的已有包不保证能回到旧版本（CRAN 默认装不到旧版），卡上和结果里如实说。超时上限与源码编译同 ADR 0224（30 分钟），超时后逐包核实而不是全算失败。连 CRAN 镜像是 R 进程自己出站，不经 Python 的 `tlstrust`；隐私说明（`docs/privacy.md`）要列出 CRAN 镜像与外发内容（只有包名），ADR 0224 已写的以它为准。
+   - `clear_r_install_lock(library)`（`tavotto` 档，弹卡）：**只清 Tavotto 自己中断安装时记下标记的那个库**里的 `00LOCK` / `00LOCK-*`。标记存在 Tavotto 自己的数据目录（`config.data_dir()`），带库路径与时间；清之前再核对锁目录的修改时间已超过 10 分钟（没有正在进行的安装在写它）。没有标记、库不一致、锁还新一律拒绝——用户可能正在 RStudio 里装包。
    - `set_r_runtime(rscript, library)`（`tavotto` 档，弹卡，快照可回滚）：记住这个脚本用哪个 Rscript、哪个包库；改的是 Tavotto 自己的设置，不动用户环境。
    - `run_r_selftest`（`run` 档）：用当前设置实测加载必需包并打开 Cairo PDF 设备，结果形状同 `run_environment_selftest`。
 3. **没装 R**：不提权安装 R。在 `resources/system_components.json` 加一个手动项（CRAN 官方下载页 + 一句为什么），走 §九-3 的「请你来装」卡；用户点「装好了」后 Agent 用 `read_r_environment` 复验（维护者 2026-11-30 选推荐）。
 4. **已知问题表加 R 条目**（按稳定 `error_code` 匹配，随版本发）：Homebrew R 源码编译慢、macOS 缺 XQuartz 时 Cairo 打不开、系统包库不可写、安装中断后的 `00LOCK`、Windows 非 ASCII 用户名下的用户库路径。
 5. **评测**：`scripts/eval/fix_compat` 的 environment 家族加 R 题（缺包 / 残留锁 / Rscript 无效），只用开发期故障注入。
-6. **不变的边界**：除用户自己的脚本外不执行任意 R 代码；不写系统库；不提权；包名只认白名单正则；出站只有包名到 CRAN 镜像。
+6. **不变的边界**：不执行模型拟的 R 代码——Tavotto 只跑随版本发行的固定探测 / 自检 / 安装片段（参数以数据传入），用户脚本只在用户发起的运行里跑；不写系统库；不提权；包名只认白名单正则；出站只有包名到 CRAN 镜像。
 
 ### 修订分期
 
