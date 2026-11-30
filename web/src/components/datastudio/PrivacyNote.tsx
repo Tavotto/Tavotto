@@ -15,17 +15,17 @@ export function PrivacyNote({ kind, used }: { kind: 'send'; used: boolean }) {
     // 常显的一行：第一次提交之前看得到，之后收起（入口方案则一直在）
     if (used) return null
     return (
-      <p data-prepare-privacy={kind} data-privacy-style="line" className="text-xs text-ink-3">
+      <p data-prepare-privacy={kind} data-privacy-style="line" className="text-xs leading-[1.5] text-ink-3">
         {text}
       </p>
     )
   }
   return (
     <Details data-prepare-privacy={kind} data-privacy-style="entry">
-      <Summary data-prepare-privacy-entry className="w-fit cursor-pointer text-xs text-ink-3 hover:text-ink-2">
+      <Summary data-prepare-privacy-entry className="-ml-1 w-fit cursor-pointer text-xs text-ink-3/80 hover:text-ink-2">
         {t('dataFigureV2.privacy.entry')}
       </Summary>
-      <p className="mt-1 text-xs text-ink-3">{text}</p>
+      <p className="mt-1 text-xs leading-[1.5] text-ink-3">{text}</p>
     </Details>
   )
 }

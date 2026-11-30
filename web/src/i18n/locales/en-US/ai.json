@@ -842,6 +842,7 @@
       "againTip": "Revise the prepared table with what you just said",
       "phase": {
         "reading": "Looking at the file…",
+        "readingMore": "Revising as you said…",
         "writing": "Writing the script…",
         "running": "Trying it out…",
         "checking": "Checking the result…",

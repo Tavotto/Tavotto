@@ -4,7 +4,7 @@ import { logoFor } from '@/components/ai/ModelPicker'
 import { BrandLogo, hasBrandLogo } from '@/components/settings/BrandLogo'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { IconButton } from '@/components/ui/Button'
-import { Plus, Sparkles, SparklesOff, Unplug } from '@/components/ui/icons'
+import { ChevronDown, ChevronRight, Plus, Sparkles, SparklesOff, Unplug } from '@/components/ui/icons'
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '@/components/ui/Menu'
 import { backendErrorMsg, ApiError, type AiDataUnderstandingChoice } from '@/lib/api'
 import { msg } from '@/i18n'
@@ -140,11 +140,12 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
         </MenuItem>
         {/* 「读懂数据」发给 AI 什么：两个放置方案（`prepareVariant`，评审用）——常显一行小字 / 收在小入口里点开才见 */}
         {privacyStyle() === 'line' ? (
-          <p data-data-ai-privacy data-privacy-style="line" className="w-0 min-w-full border-t border-border px-3 py-2 text-xs text-ink-3">
+          <p data-data-ai-privacy data-privacy-style="line" className="mt-1 w-0 min-w-full border-t border-border px-3 py-2 text-xs leading-[1.5] text-ink-3">
             {t('dataFigureV2.privacy.read')}
           </p>
         ) : (
           <>
+            <MenuSeparator />
             <MenuItem
               data-data-ai-privacy-entry
               aria-expanded={privacyOpen}
@@ -153,10 +154,13 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
                 setPrivacyOpen((v) => !v)
               }}
             >
-              {t('dataFigureV2.privacy.entry')}
+              <span className="flex items-center gap-1 text-xs text-ink-3">
+                {privacyOpen ? <ChevronDown size={ICON_SIZE.xs} aria-hidden /> : <ChevronRight size={ICON_SIZE.xs} aria-hidden />}
+                {t('dataFigureV2.privacy.entry')}
+              </span>
             </MenuItem>
             {privacyOpen && (
-              <p data-data-ai-privacy data-privacy-style="entry" className="w-0 min-w-full px-3 pb-2 text-xs text-ink-3">
+              <p data-data-ai-privacy data-privacy-style="entry" className="w-0 min-w-full px-3 pb-2 text-xs leading-[1.5] text-ink-3">
                 {t('dataFigureV2.privacy.read')}
               </p>
             )}

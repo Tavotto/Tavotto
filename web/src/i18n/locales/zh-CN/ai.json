@@ -829,6 +829,7 @@
       "againTip": "按你新说的这句，接着改整理好的表",
       "phase": {
         "reading": "正在看这份文件…",
+        "readingMore": "正在按你说的改…",
         "writing": "正在写整理脚本…",
         "running": "正在试跑…",
         "checking": "正在检查结果…",

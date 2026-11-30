@@ -275,6 +275,54 @@ describe('接着说', () => {
   })
 })
 
+describe('这一轮的打字与按钮', () => {
+  const readyFlow = async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    poll.mockResolvedValue(READY)
+    propose.mockResolvedValue(candidatesResponse())
+    await mount()
+    await type('第一句')
+    await submit()
+    await tick()
+  }
+  it('「再改」输入框为空时禁用、有字才可点；首次「整理」留空可点', async () => {
+    seed()
+    await mount()
+    expect(q<HTMLButtonElement>('[data-prepare-go]')!.disabled).toBe(false)
+    await act(async () => root.unmount())
+    host.remove()
+    usePrepareStore.getState().clear()
+    await readyFlow()
+    expect(q<HTMLButtonElement>('[data-prepare-go]')!.disabled).toBe(true)
+    await type('第二句')
+    expect(q<HTMLButtonElement>('[data-prepare-go]')!.disabled).toBe(false)
+  })
+  it('「接着说」那一轮的第一阶段是「正在按你说的改…」，首次仍是「正在看这份文件…」', async () => {
+    await readyFlow()
+    cont.mockResolvedValue(sess({ round: 2, phase: 'reading' }))
+    await type('第二句')
+    await submit()
+    expect(q('[data-prepare-status]')!.textContent).toContain('正在按你说的改…')
+    expect(q('[data-prepare-status]')!.textContent).not.toContain('正在看这份文件')
+  })
+  it('失败后输入框里还留着刚打的那句话；成功才清', async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    poll.mockResolvedValue(sess({ state: 'failed', phase: null, reason: 'quota' }))
+    await mount()
+    await type('保留这句')
+    await submit()
+    await tick()
+    expect(q<HTMLInputElement>('[data-prepare-input]')!.value).toBe('保留这句')
+    poll.mockResolvedValue(READY)
+    propose.mockResolvedValue(candidatesResponse())
+    await submit()
+    await tick()
+    expect(q<HTMLInputElement>('[data-prepare-input]')!.value).toBe('')
+  })
+})
+
 describe('会话收场', () => {
   const ready = async () => {
     seed()

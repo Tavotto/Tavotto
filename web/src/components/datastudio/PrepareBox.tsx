@@ -8,9 +8,9 @@ import { PREPARE_REASON_KNOWN, prepareKey, usePrepareStore, usesKeyConnection } 
 import { PrivacyNote } from './PrivacyNote'
 
 /** 与「试试建议」同一副小胶囊 */
-const CAPSULE = 'h-6 shrink-0 rounded-full border border-border bg-surface-hover px-2.5 text-xs font-medium text-ink outline-none hover:bg-border focus-visible:focus-ring disabled:opacity-40 disabled:hover:bg-surface-hover'
+const CAPSULE = 'h-7 shrink-0 rounded-full border border-border bg-surface-hover px-2.5 text-xs font-medium text-ink outline-none hover:bg-border focus-visible:focus-ring disabled:opacity-40 disabled:hover:bg-surface-hover'
 /** 行内「取消」「重新开始」：与大文件读取行的「取消」同一副（无框，悬停才有底） */
-const INLINE = 'h-6 shrink-0 rounded-full px-2.5 text-xs text-ink-2 outline-none hover:bg-surface-hover hover:text-ink focus-visible:focus-ring'
+const INLINE = 'h-6 shrink-0 rounded-full px-2.5 text-xs text-ink-3 outline-none hover:bg-surface-hover hover:text-ink focus-visible:focus-ring'
 
 /**
  * 数据页右栏的「让 AI 整理数据」：一个单行输入框 + 一枚小胶囊（Enter 也能交），夹在文件名与列角色之间；留空交 = 用默认要求。
@@ -40,6 +40,11 @@ export function PrepareBox() {
     void usePrepareStore.getState().probe()
   }, [])
   const ready = sess?.state === 'ready'
+  // 打的话留到这一轮成功才清：失败 / 取消 / 被拒都还在输入框里，不用重打
+  const okRound = ready && sess != null && (sess.round === 1 || sess.lastRound?.ok === true)
+  useEffect(() => {
+    if (okRound) setText('')
+  }, [okRound, sess?.round, sess?.sid])
   // 回到一份已经整理好的文件 / 读原文件把整理好的表挤掉了：补出备选（出图中等它结束）
   useEffect(() => {
     if (ready && sess && !group) useDataFigureStore.getState().applyPrepared(sess.sid, sess.round)
@@ -53,7 +58,8 @@ export function PrepareBox() {
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (running || drawing) return
-    if (await usePrepareStore.getState().submit(path, text)) setText('')
+    if (ready && text.trim() === '') return
+    await usePrepareStore.getState().submit(path, text)
   }
 
   const reasonText = (r: string) => (PREPARE_REASON_KNOWN.includes(r) ? t(`dataFigureV2.prepare.reason.${r}`) : '')
@@ -77,12 +83,12 @@ export function PrepareBox() {
   }
   const budgetOut = refused?.code === 'prepare_budget_exhausted'
   const cancelling = sess?.phase === 'cancelling'
-  const phaseText = sess?.phase ? t(`dataFigureV2.prepare.phase.${sess.phase}`) : t('dataFigureV2.prepare.phase.reading')
+  const phaseText = sess?.phase ? t(sess.phase === 'reading' && sess.round > 1 ? 'dataFigureV2.prepare.phase.readingMore' : `dataFigureV2.prepare.phase.${sess.phase}`) : t('dataFigureV2.prepare.phase.reading')
 
   return (
     <div data-data-prepare data-prepare-state={running ? 'running' : (sess?.state ?? 'idle')} className="mb-3 flex flex-col gap-1">
       {running ? (
-        <p data-prepare-status role="status" className="flex h-7 items-center gap-2 text-sm text-ink-2">
+        <p data-prepare-status role="status" className="flex h-7 items-center justify-between gap-2 text-sm text-ink-3">
           <span className="min-w-0 truncate">{phaseText}</span>
           {!cancelling && (
             <button type="button" data-prepare-cancel title={t('dataFigureV2.prepare.cancelTip')} onClick={() => void usePrepareStore.getState().cancel(path)} className={INLINE}>
@@ -102,14 +108,14 @@ export function PrepareBox() {
             disabled={drawing || budgetOut}
             className="min-w-0 flex-1"
           />
-          <button type="submit" data-prepare-go title={ready ? t('dataFigureV2.prepare.againTip') : t('dataFigureV2.prepare.goTip')} disabled={drawing || budgetOut} className={CAPSULE}>
+          <button type="submit" data-prepare-go title={ready ? t('dataFigureV2.prepare.againTip') : t('dataFigureV2.prepare.goTip')} disabled={drawing || budgetOut || (ready && text.trim() === '')} className={CAPSULE}>
             {ready ? t('dataFigureV2.prepare.again') : t('dataFigureV2.prepare.go')}
           </button>
         </form>
       )}
       {line && (
-        <p data-prepare-line className="flex items-baseline gap-2 text-xs text-ink-3">
-          <span className={budgetOut || refused ? 'min-w-0' : 'min-w-0 truncate'} title={lineTitle}>
+        <p data-prepare-line className="mt-0.5 flex items-baseline gap-2 text-xs text-ink-2">
+          <span className="min-w-0 truncate" title={lineTitle ?? line}>
             {line}
           </span>
           {budgetOut && (
@@ -119,7 +125,7 @@ export function PrepareBox() {
           )}
         </p>
       )}
-      <PrivacyNote kind="send" used={sess != null} />
+      <div className="mt-1.5"><PrivacyNote kind="send" used={sess != null} /></div>
     </div>
   )
 }

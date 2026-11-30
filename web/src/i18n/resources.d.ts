@@ -674,6 +674,7 @@ export default interface Resources {
           "cancelling": "正在取消…",
           "checking": "正在检查结果…",
           "reading": "正在看这份文件…",
+          "readingMore": "正在按你说的改…",
           "running": "正在试跑…",
           "writing": "正在写整理脚本…"
         },
