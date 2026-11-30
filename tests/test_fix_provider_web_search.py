@@ -727,3 +727,124 @@ def test_official_openai_responses_session_is_offered_too(box, tmp_path, monkeyp
     line = [x for x in _audit_lines(audit_path) if x["tool"] == "server_web_search"][0]
     assert line["args"] == {"uses": 1}
     assert QUERY not in audit_path.read_text(encoding="utf-8")
+
+
+# --------------------------------------------------------------------------- 混合回合与降级重发
+MIXED_NATIVE = [
+    SERVER_USE,  # 没有结果块：API 等本地 tool_result 到了才跑它
+    {"type": "tool_use", "id": "toolu_1", "name": "read_file", "input": {"path": "a"}},
+]
+
+
+def test_mixed_turn_gets_no_extra_user_text_after_tool_results(tmp_path):
+    """预算提醒（本来在工具结果后追加一条 user 文本）在混合回合里推迟到下一轮。"""
+    from tavotto.engine.agent_runner.tools import Limits, RunEnvelope, Tool
+
+    limits = Limits(max_turns=2, max_total_tokens=100000, max_seconds=60.0, max_output_tokens=100)
+    seen: list[list[wires.Msg]] = []
+
+    class Model:
+        def __init__(self):
+            self.n = 0
+
+        def complete(self, *, history, **_):
+            seen.append(
+                [wires.Msg(m.role, text=m.text, turn=m.turn, results=m.results) for m in history]
+            )
+            self.n += 1
+            if self.n == 1:
+                return wires.Turn(
+                    stop="tool_use",
+                    native=MIXED_NATIVE,
+                    tool_calls=[wires.ToolCall("toolu_1", "read_file", {"path": "a"})],
+                    usage=wires.Usage(input_tokens=1, output_tokens=1),
+                )
+            return wires.Turn(stop="end", usage=wires.Usage(input_tokens=1, output_tokens=1))
+
+    class TS:
+        task_type = "t"
+        default_limits = limits
+        budget_hint = "HINT"
+
+        def tools(self, env):
+            return [
+                Tool(
+                    "read_file",
+                    "d",
+                    {"type": "object"},
+                    lambda a: wires.ToolResult("", "read_file", "ok"),
+                )
+            ]
+
+        def first_message(self, env):
+            return "go"
+
+        def system_prompt(self, env):
+            return "s"
+
+        def budget(self, env):
+            return limits
+
+    env = RunEnvelope(
+        task_type="t",
+        cwd=tmp_path,
+        target="x",
+        instruction="",
+        limits=limits,
+        redactor=NO_REDACTION,
+    )
+    model = Model()
+    # 第二次请求前已用 1/2 轮 = 过半，必然触发提醒
+    events: list[dict] = []
+    loop.run(model, TS(), env, events.append, threading.Event())
+    second = seen[1]
+    assert [m.role for m in second] == ["user", "assistant", "tool"]  # 没有夹带 user 提醒
+    assert _server_pending(second)
+    # 对照：同样的预算、没有悬空的服务端调用时，提醒照常追加（证明上面的「没有」不是因为提醒根本没触发）
+    assert loop._server_call_pending(second) and not loop._server_call_pending(second[:1])
+
+
+def _server_pending(history):
+    return loop._server_call_pending(history)
+
+
+def test_pending_detection_only_for_unanswered_server_calls():
+    answered = wires.Turn(native=[SERVER_USE, SERVER_RESULT])
+    assert not loop._server_call_pending([wires.Msg("assistant", turn=answered)])
+    pending = wires.Turn(native=MIXED_NATIVE)
+    assert loop._server_call_pending([wires.Msg("assistant", turn=pending)])
+    assert not loop._server_call_pending([wires.Msg("user", text="x")])
+
+
+def test_degraded_resend_strips_leftover_server_blocks_from_the_request():
+    paused = wires.Turn(native=[SERVER_USE, SERVER_RESULT, CITED], stop="pause")
+    only_server = wires.Turn(native=[SERVER_USE, SERVER_RESULT], stop="pause")
+    history = [
+        wires.Msg("user", text="hi"),
+        wires.Msg("assistant", turn=paused),
+        wires.Msg("assistant", turn=only_server),
+    ]
+    post = _Post((400, {}, b"{}"), _ok_anthropic())
+    m = _model(post)
+    m.server_tools_resolver = ai_catalog.server_tools
+    m.complete(
+        system="S",
+        tools=[SPEC],
+        history=history,
+        max_output_tokens=100,
+        cancel=threading.Event(),
+        deadline=time.monotonic() + 30,
+    )
+    first, second = post.bodies
+    assert "server_tool_use" in json.dumps(first)
+    text = json.dumps(second)
+    for needle in (
+        "server_tool_use",
+        "web_search_tool_result",
+        "citations",
+        "encrypted",
+        "web_search",
+    ):
+        assert needle not in text, needle
+    assert second["messages"][-1]["content"] == [{"type": "text", "text": "answer"}]
+    assert len(second["messages"]) == 2  # 变空的那一轮整条删掉

@@ -341,6 +341,7 @@ class HttpModel:
                     # 带着服务端工具的请求被 400 / 422 拒了（账号没开通联网搜索、型号不支持……）：用户点了允许反而修不了。
                     # 本会话一次性降级——去掉服务端工具重发；之后仍失败就按原样归类。不看响应体、不写连接记录
                     self._server_tools_dropped = True
+                    _strip_server_blocks(history)  # 残留的服务端块没有工具定义会让重发也 400
                     req = build()
                     continue
                 elif 200 <= status < 300:
@@ -555,6 +556,50 @@ def estimate_tokens(system: str, tools: list[ToolSpec], history: list[Msg]) -> i
     return n
 
 
+def _server_call_pending(history: list[Msg]) -> bool:
+    """最后一条 assistant 轮里有没有「还没有结果块的服务端工具调用」（Anthropic 混合回合：API 在收到本地 tool_result 后才执行它）。
+    有 = 紧接着的 user 消息只能放 tool_result，别的 user 文本一律推迟。只看 Anthropic 形状的块。"""
+    last = next((m for m in reversed(history) if m.role == "assistant"), None)
+    native = last.turn.native if last is not None and last.turn is not None else None
+    if not isinstance(native, list):
+        return False
+    called = {
+        b.get("id") for b in native if isinstance(b, dict) and b.get("type") == "server_tool_use"
+    }
+    answered = {
+        b.get("tool_use_id")
+        for b in native
+        if isinstance(b, dict)
+        and isinstance(b.get("type"), str)
+        and b["type"].endswith("_tool_result")
+        and b["type"] != "tool_result"
+    }
+    return bool(called - answered)
+
+
+def _strip_server_blocks(history: list[Msg]) -> None:
+    """去掉历史里所有服务端工具块（Anthropic 的 `server_tool_use` / `*_tool_result` / 文本块的 `citations`，Responses 的
+    `web_search_call`）。降级重发用：请求里不再有服务端工具定义，留着它们会被拒。变空的 assistant 轮整条删掉。"""
+    for msg in list(history):
+        turn = msg.turn
+        if msg.role != "assistant" or turn is None or not isinstance(turn.native, list):
+            continue
+        kept = []
+        for b in turn.native:
+            if isinstance(b, dict):
+                t = b.get("type")
+                if t in ("server_tool_use", "web_search_call") or (
+                    isinstance(t, str) and t.endswith("_tool_result") and t != "tool_result"
+                ):
+                    continue
+                if t == "text" and "citations" in b:
+                    b = {k: v for k, v in b.items() if k != "citations"}
+            kept.append(b)
+        turn.native = kept
+        if not kept and not turn.tool_calls:
+            history.remove(msg)
+
+
 def _searches_key(usage: Usage) -> dict:
     """usage 事件的 `server_searches`：只有大于 0 才带（关着服务端工具时事件形状与以前逐字相同）。"""
     return {"server_searches": usage.server_searches} if usage.server_searches else {}
@@ -696,7 +741,8 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
                 (time.monotonic() - t0) / limits.max_seconds,
             )
             level = 2 if spent >= 0.75 else 1 if spent >= 0.5 else 0
-            if level > budget_notice_level:
+            # 上一轮同时调了服务端搜索（还没跑）和本地工具：下一条 user 消息只能含 tool_result，提醒挪到下一轮
+            if level > budget_notice_level and not _server_call_pending(history):
                 budget_notice_level = level
                 history.append(
                     Msg(
