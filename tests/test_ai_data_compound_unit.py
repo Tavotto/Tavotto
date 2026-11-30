@@ -18,7 +18,7 @@ from tavotto.engine import ai_data_figure as adf, ai_data_recipe as R
 def test_a_compound_unit_is_not_split_into_a_wrong_single_unit(col):
     assert adf.unit_suffix(col) is None
     assert adf.axis_label(col) == col
-    assert R._unit_of(col) is None
+    assert R._unit_of(col) == col.split("_", 1)[1]  # 单位比较用它自己的写法当键，不是 None
 
 
 @pytest.mark.parametrize(
@@ -36,6 +36,21 @@ def test_single_units_are_labelled_as_before(col, label):
     assert adf.axis_label(col) == label
 
 
-def test_a_compound_unit_does_not_count_as_the_same_unit_as_its_last_part():
-    """`a_m2_g` 与 `b_g` 不是同一个单位：以前都被认成 g。"""
-    assert R._unit_of("b_g") == "g" and R._unit_of("a_m2_g") is None
+def test_a_compound_unit_is_its_own_unit_in_compatibility_checks(tmp_path):
+    """`a_m2_g` 与 `b_g` 不是同一个单位（以前都被认成 g）；也不能因为「认不出」就绕过同单位的判定：`dose_mg_kg` 与 `voltage_mV`
+    不能画在一根轴上、不能并成一个值列（Codex P1）；同一个复合单位的两列可以。"""
+    assert R._unit_of("b_g") == "g" and R._unit_of("a_m2_g") == "m2_g"
+    assert R._unit_of("dose_mg_kg") == "mg_kg" != R._unit_of("mass_kg") == "kg"
+    import csv
+
+    folder = tmp_path / "d"
+    folder.mkdir()
+    with open(folder / "t.csv", "w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows(
+            [["t", "dose_mg_kg", "intake_mg_kg", "voltage_mV"]]
+            + [[i, 1.0 + i, 2.0 + i, 3.0 + i] for i in range(6)]
+        )
+    s = adf.profile_folder(folder).tables[0].summary
+    assert not R.multi_y_ok(s, ["dose_mg_kg", "voltage_mV"])
+    assert R.multi_y_ok(s, ["dose_mg_kg", "intake_mg_kg"])
+    assert not R.stack_ok(s, ["dose_mg_kg", "voltage_mV"])

@@ -71,19 +71,33 @@ _UNIT_TOKENS_EXTRA = frozenset(
 _UNIT_POWER = re.compile(r"[A-Za-z]{1,3}[23]")  # `m2`、`cm3`
 
 
+def _unit_like(token: str) -> bool:
+    return token in UNITS or token in _UNIT_TOKENS_EXTRA or bool(_UNIT_POWER.fullmatch(token))
+
+
 def unit_suffix(column: str):
     """列名末尾的闭集单位（`voltage_mV` → 匹配，`name` / `unit` 两组）；认不出 = None。
     **复合单位不拆**：单位前面那一节本身也像单位（`比表面积_m2_g`、`电导率_S_m`、`dose_mg_kg`）时，只取最后一节会把 m²/g 说成 g——
-    哪个是分子哪个是分母、是乘是除，列名里没有，所以整个不认（轴标题原样显示列名，单位比较也当作没有单位）。"""
+    哪个是分子哪个是分母、是乘是除，列名里没有，所以轴标题不拆（原样显示列名）。单位比较另用 `unit_key`：复合单位有自己的键，不当成没有单位。"""
     m = _UNIT_SUFFIX.match(column)
     if not m or m.group("unit") not in UNITS:
         return None
-    prev = m.group("name").rpartition("_")[
-        2
-    ]  # 单位前面那一节（名字里没有下划线时就是整个名字：`m2_g`）
-    if prev in UNITS or prev in _UNIT_TOKENS_EXTRA or _UNIT_POWER.fullmatch(prev):
+    # 单位前面那一节（名字里没有下划线时就是整个名字：`m2_g`）
+    if _unit_like(m.group("name").rpartition("_")[2]):
         return None
     return m
+
+
+def unit_key(column: str) -> str | None:
+    """「这两列是不是同一个单位」用的键：单一单位 = 它的显示写法（`mV`、`°C`）；复合单位 = 末尾那几节原样连起来（`mg_kg`、`m2_g`），
+    只和一模一样的写法相等——所以 `dose_mg_kg` 既不等于 `mass_kg` 也不等于 `voltage_mV`，同单位的判定照样拦得住；认不出 = None。"""
+    parts = column.split("_")
+    tail: list[str] = []
+    while len(parts) > 1 and _unit_like(parts[-1]):  # 至少留一节当名字
+        tail.insert(0, parts.pop())
+    if len(tail) >= 2:
+        return "_".join(tail)  # 复合单位（含末尾是幂次的 `g_cm3`）
+    return UNITS.get(tail[0]) if tail else None
 
 
 _STEM_SAFE = re.compile(r"[^A-Za-z0-9_-]+")

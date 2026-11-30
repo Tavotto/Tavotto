@@ -896,9 +896,8 @@ def _fits(tokens: tuple[str, ...], s: adf.DataSummary, col: str, mixed_ok: bool 
 
 
 def _unit_of(col: str) -> str | None:
-    """列名后缀里的单位（只认 `ai_data_figure.UNITS` 闭集）；认不出 → None。"""
-    m = adf.unit_suffix(col)
-    return adf.UNITS[m.group("unit")] if m else None
+    """列名后缀里的单位，供「是不是同一个单位」的判定用（`ai_data_figure.unit_key`：单一单位是闭集里的显示写法，复合单位是它自己的写法）；认不出 → None。"""
+    return adf.unit_key(col)
 
 
 def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
@@ -936,8 +935,8 @@ def stack_names(cols) -> tuple[str, str]:
     """转成长表之后的 `(值列名, 类别列名)`：值列名 = `STACK_VALUE`，各列名后缀里的单位认得出且都一样就接在后面（`value_mM`，轴标题 `value (mM)`）。"""
     keys = []
     for c in cols:
-        m = adf.unit_suffix(c)
-        keys.append(m.group("unit") if m else None)
+        m = adf.unit_suffix(c)  # 值列名接单一单位；各列是同一个复合单位写法时接它的原样写法
+        keys.append(m.group("unit") if m else adf.unit_key(c))
     unit = keys[0] if keys and keys[0] and len(set(keys)) == 1 else None
     return (f"{STACK_VALUE}_{unit}" if unit else STACK_VALUE), STACK_CAT
 
