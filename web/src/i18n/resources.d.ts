@@ -8193,6 +8193,7 @@ export default interface Resources {
           "read_run_report": "正在查看运行报告",
           "rollback": "正在撤销刚才的改动",
           "run_command": "正在运行命令…",
+          "run_environment_selftest": "正在重做环境自检",
           "select_environment": "正在切换环境",
           "set_run_arguments": "正在填写运行参数",
           "switch_execution": "正在调整运行方式",

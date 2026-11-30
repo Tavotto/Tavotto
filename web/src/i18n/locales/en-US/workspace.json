@@ -1859,6 +1859,7 @@
         "thePackages": "the packages it needs",
         "read_run_report": "Reading the run report",
         "read_environment_checks": "Reading environment checks",
+        "run_environment_selftest": "Re-running the environment check",
         "read_file": "Reading a file",
         "list_dir": "Reading a folder",
         "find_files": "Finding files",

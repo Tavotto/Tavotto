@@ -42,7 +42,7 @@ LOG = logging.getLogger(__name__)
 ASK_TIMEOUT = 600.0
 #: 一次会话的预算。墙钟含用户读卡片、点按钮的时间，所以给得宽
 FIX_LIMITS = Limits(
-    max_turns=40, max_total_tokens=600_000, max_seconds=1800.0, max_output_tokens=4096
+    max_turns=80, max_total_tokens=1_200_000, max_seconds=3600.0, max_output_tokens=4096
 )
 KEEP_SESSIONS = 8
 CARD_KINDS = ("approve", "choice", "pick", "send")
@@ -89,7 +89,9 @@ When the report or a try_run result has a `hint`, start from it. \
 When any tool result has a `known_issue`, it is a defect already known in Tavotto, not a new problem: first tell the \
 user in one plain sentence that it is a known issue and which version fixes it (`fixed_in`), then follow its \
 `workaround` (propose it with propose_fix as usual) and do not investigate it again from scratch. Each try_run lists `attempts so far`: \
-never repeat an approach that left the same failure.
+never repeat an approach that left the same failure. \
+When an install or a new environment ends with `dependency_worker_selftest_failed`, read_environment_checks shows the old record \
+and run_environment_selftest (a run-tier test, changes nothing) makes the check fail again on this computer so you see why.
 2. TRY next. When you have a guess, test it cheaply with run_snippet before changing anything: a few lines of Python \
 in the project's environment, from the project folder, back in seconds (does this import work, what does argparse \
 require, what is in the data file). Experiments change nothing and never count as a fix. try_import checks an import \

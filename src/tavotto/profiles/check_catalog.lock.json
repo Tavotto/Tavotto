@@ -1,0 +1,171 @@
+{
+ "_doc": "上一次接受的检查项清单形状（scripts/gen_check_catalog.py --write --accept-breaking 写）。勿手改。",
+ "adr_revision": "0218",
+ "items": {
+  "width_final": {
+   "unit": "mm",
+   "input_units": [
+    "mm",
+    "cm",
+    "in",
+    "pt"
+   ]
+  },
+  "font_size_min": {
+   "unit": "pt",
+   "input_units": [
+    "pt"
+   ]
+  },
+  "font_size_max": {
+   "unit": "pt",
+   "input_units": [
+    "pt"
+   ]
+  },
+  "raster_dpi_min": {
+   "unit": "dpi",
+   "input_units": [
+    "dpi"
+   ]
+  },
+  "line_width_min": {
+   "unit": "pt",
+   "input_units": [
+    "pt"
+   ]
+  },
+  "font_family": {
+   "unit": "none",
+   "input_units": []
+  },
+  "height_max": {
+   "unit": "mm",
+   "input_units": [
+    "mm",
+    "cm",
+    "in",
+    "pt"
+   ]
+  },
+  "width_min": {
+   "unit": "mm",
+   "input_units": [
+    "mm",
+    "cm",
+    "in",
+    "px"
+   ]
+  },
+  "file_format": {
+   "unit": "none",
+   "input_units": []
+  },
+  "color_mode": {
+   "unit": "none",
+   "input_units": []
+  },
+  "file_size_max": {
+   "unit": "MB",
+   "input_units": [
+    "KB",
+    "MB",
+    "GB"
+   ]
+  },
+  "font_embedding": {
+   "unit": "none",
+   "input_units": []
+  },
+  "panel_label_style": {
+   "unit": "none",
+   "input_units": []
+  },
+  "packaging": {
+   "unit": "none",
+   "input_units": []
+  },
+  "file_naming": {
+   "unit": "none",
+   "input_units": []
+  },
+  "caption_rules": {
+   "unit": "none",
+   "input_units": []
+  },
+  "figure_count_max": {
+   "unit": "count",
+   "input_units": [
+    "count"
+   ]
+  },
+  "package_size_max": {
+   "unit": "MB",
+   "input_units": [
+    "KB",
+    "MB",
+    "GB"
+   ]
+  },
+  "text_only": {
+   "unit": "none",
+   "input_units": []
+  }
+ },
+ "value_sets": {
+  "column": {
+   "binding": "required",
+   "values": [
+    "single",
+    "one_half",
+    "double"
+   ]
+  },
+  "text_role": {
+   "binding": "required",
+   "values": [
+    "panel_label",
+    "other_text",
+    "script"
+   ]
+  },
+  "image_kind": {
+   "binding": "required",
+   "values": [
+    "photo",
+    "line_art",
+    "combination"
+   ]
+  },
+  "image_origin": {
+   "binding": "required",
+   "values": [
+    "scanned",
+    "digital"
+   ]
+  },
+  "image_representation": {
+   "binding": "required",
+   "values": [
+    "vector",
+    "bitmap"
+   ]
+  },
+  "stage": {
+   "binding": "required",
+   "values": [
+    "any",
+    "submission",
+    "production"
+   ]
+  },
+  "article_type": {
+   "binding": "extensible",
+   "values": [
+    "research_review",
+    "brief_communication",
+    "other_content"
+   ]
+  }
+ }
+}
