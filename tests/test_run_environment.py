@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import types
 from pathlib import Path
 
@@ -184,7 +185,9 @@ def test_apply_sets_prepends_and_does_not_mutate(tmp_path):
     out = runenv.apply(base, cfg, nt=False)
     assert base == {"PATH": "/usr/bin", "KEEP": "k"}
     assert out["X"] == "1" and out["KEEP"] == "k"
-    assert out["PATH"].split(":")[:3] == [a, b, "/usr/bin"]
+    assert (
+        out["PATH"] == f"{a}:{b}:/usr/bin"
+    )  # nt=False 固定用「:」连接；不按「:」拆（Windows 临时目录带盘符）
     assert runenv.DLL_DIRS_ENV not in out  # 非 Windows 不设
 
 
@@ -367,13 +370,16 @@ def test_terminal_native_spec_still_inherits_the_callers_environment(tmp_path):
     proj = tmp_path / "p"
     proj.mkdir()
     (proj / "f.py").write_text("x=1\n")
+    py = (
+        sys.executable
+    )  # 绝对路径（Windows 上 "/py" 不算绝对，会被 desktop_native_spec 的校验拒掉）
     spec = execspec.native_spec(
-        str(proj / "f.py"), interpreter="/py", cwd=str(proj), project_root=str(proj)
+        str(proj / "f.py"), interpreter=py, cwd=str(proj), project_root=str(proj)
     )
     assert spec.env is None
     assert (
         execspec.desktop_native_spec(
-            str(proj / "f.py"), interpreter="/py", cwd=str(proj), project_root=str(proj)
+            str(proj / "f.py"), interpreter=py, cwd=str(proj), project_root=str(proj)
         ).env
         is None
     )
