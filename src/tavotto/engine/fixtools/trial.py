@@ -965,6 +965,8 @@ def _copy_project(
                                 == stat.IO_REPARSE_TAG_MOUNT_POINT
                             )
                         except OSError:
+                            # 读不到重解析标记：记成没复制，不让副本悄悄缺文件还报完整
+                            skipped["files"].append(str(Path(e.path).relative_to(src_dir)))
                             continue
                     if e.is_symlink() or junction:
                         rel = Path(e.path).relative_to(src_dir)
