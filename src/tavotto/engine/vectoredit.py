@@ -1592,14 +1592,48 @@ def _stat_gate(s: _State, i: int, it: dict) -> None:
     raise EditError("needs_confirmation", i, name)
 
 
-def _stamp_canvas_refs(solved: dict, items: list[dict], live: list[dict]) -> None:
-    """指向画布已有对象的 `item` 锚点（名字不在本批里）：持久锚点里补上目标的稳定 id / 组 id（显示名会被用户改，id 不会）。"""
-    batch = {str(it.get("name")) for it in items if isinstance(it, dict)}
+def _canvas_deps(items: list[dict], live: list[dict]) -> dict[str, set[str]]:
+    """每个条目的位置所依据的**画布对象 id**（`item` 锚点指向画布上已有对象的显示名 / 组名；组 = 所有成员 id；经本批条目传递的也算）。
+    进方案的 `depends_on`：出方案后这些对象被挪 / 被删 = 新对象会落到旧位置，前端按基线核对把方案作废（同子图的做法）。"""
     ids = vectorgeom.canvas_name_ids(live)
-    for rec in solved.get("anchors") or []:
-        spec = (rec.get("anchor") or {}).get("item")
-        if isinstance(spec, dict) and spec.get("name") not in batch and spec.get("name") in ids:
-            spec.update(ids[spec["name"]])
+    batch = {str(it.get("name")) for it in items if isinstance(it, dict)}
+    direct: dict[str, set[str]] = {}
+    via: dict[str, set[str]] = {}
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name"))
+        anchors = list(vectorscene._anchors_of(it))  # noqa: SLF001
+        anchors += [t for t in (it.get("fit") or []) if isinstance(t, dict)]
+        for a in anchors:
+            spec = a.get("item") if isinstance(a, dict) else None
+            nm = spec.get("name") if isinstance(spec, dict) else None
+            if nm in batch:
+                via.setdefault(name, set()).add(nm)
+            elif nm in ids:
+                ref = ids[nm]
+                if "id" in ref:
+                    direct.setdefault(name, set()).add(ref["id"])
+                else:
+                    gid = ref["group"]
+                    for o in live:
+                        if isinstance(o, dict) and gid in {
+                            g for g in [o.get("groupId"), *(o.get("groupPath") or [])] if g
+                        }:
+                            direct.setdefault(name, set()).add(o["id"])
+    out: dict[str, set[str]] = {}
+    for name in batch:  # 经本批条目传递：A 锚在 B 上、B 锚在画布对象 C 上，A 也依赖 C
+        seen, stack, acc = set(), [name], set()
+        while stack:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            acc |= direct.get(cur, set())
+            stack.extend(via.get(cur, set()))
+        if acc:
+            out[name] = acc
+    return out
 
 
 def _op_add(s: _State, i: int, op: dict) -> None:
@@ -1676,7 +1710,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             known_items=mechanism.anchor_boxes(prep),
             canvas_items=vectorgeom.canvas_name_table(live),
         )
-        _stamp_canvas_refs(solved, items, live)
+        vectorgeom.stamp_canvas_refs(solved, items, live)
     else:  # 这一步只有机理图条目
         solved = {"ok": True, "objects": [], "statistical": []}
     if not solved["ok"]:
@@ -1693,6 +1727,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             prep, solved["objects"], (s.context or {}).get("locale") or "zh"
         ),
     ]
+    canvas_deps = _canvas_deps(items, s.live())
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
     for o in s.out:
         if isinstance(o, dict):
@@ -1746,10 +1781,13 @@ def _op_add(s: _State, i: int, op: dict) -> None:
                 )
                 if (real := refs.get(pid))
             }
+            | canvas_deps.get(local, set())
         )
         change: dict = {"id": nid, "added": True}
         if deps:
-            change["depends_on"] = deps  # 新对象依赖的子图对象 id：它们被动过 = 这份方案对不上了
+            change["depends_on"] = (
+                deps  # 新对象依赖的子图 / 画布对象 id：它们被动过或被删 = 这份方案对不上了
+            )
         s.changes.append(change)
     for line in la.describe(items, solved, s.panels):
         s.echo.append(f"新增 {line['text']}")

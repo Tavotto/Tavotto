@@ -307,3 +307,79 @@ def test_the_same_drawing_can_be_split_across_two_batches_by_anchoring_on_landed
     ]
     res2 = ve.propose_memory(_canvas(res1["objects"]), [_add(*second)], context={"locale": "zh"})
     assert res2["ok"], res2.get("errors")
+
+
+# ------------------------------------------------------------------ Codex #2434：方案基线依赖 + 标注规划路径同一套解析
+
+
+def _dep(res, text):
+    t = next(o for o in res["objects"] if o.get("text") == text)
+    ch = next(c for c in res["changes"] if c["id"] == t["id"])
+    return set(ch.get("depends_on") or [])
+
+
+def test_the_plan_depends_on_the_canvas_objects_it_was_anchored_to():
+    """出方案后目标被挪 / 被删，前端按基线核对把方案作废——所以被引用的画布对象 id 要进 `depends_on`。"""
+    objs = _first_scene()
+    a = _obj(objs, "形状 · a")
+    res = _plan(objs, _add(_text("t", "依赖", A("形状 · a", "e", (2, 0)))))
+    assert res["ok"], res.get("errors")
+    assert _dep(res, "依赖") == {a["id"]}
+    # 同批锚点不产生依赖
+    local = _plan(
+        objs,
+        _add(
+            _frame("二"),
+            _shape("b", A("frm", "nw", (50, 20))),
+            _text("t", "本批", A("b", "e", (1, 0)), frame="frm"),
+        ),
+    )
+    assert local["ok"], local.get("errors")
+    assert _dep(local, "本批") == set()
+
+
+def test_a_group_anchor_depends_on_every_member_of_the_group():
+    objs = _first_scene()
+    gid = _obj(objs, "形状 · a")["groupId"]
+    members = {o["id"] for o in objs if o.get("groupId") == gid}
+    group = next(iter(_obj(objs, "形状 · a")["groupNames"].values()))
+    res = _plan(objs, _add(_text("t", "组依赖", A(group, "nw", (0, -2)), "sw")))
+    assert res["ok"], res.get("errors")
+    assert _dep(res, "组依赖") == members and len(members) >= 2
+
+
+def test_the_dependency_is_transitive_through_a_batch_item():
+    objs = _first_scene()
+    a = _obj(objs, "形状 · a")
+    res = _plan(
+        objs,
+        _add(
+            _shape("hop", A("形状 · a", "e", (4, 0)), (3, 3), frame=None),
+            _text("t", "传递", A("hop", "e", (1, 0))),  # 锚在本批的 hop 上，hop 锚在画布对象 a 上
+        ),
+    )
+    assert res["ok"], res.get("errors")
+    assert _dep(res, "传递") == {a["id"]}
+
+
+def test_the_annotate_plan_path_resolves_canvas_names_like_the_vector_edit_add():
+    """插件 `tavotto_layout_annotate_plan` 走 `layoutannotate._plan`：文档说可以引用画布名字，这条路径也得认。"""
+    from types import SimpleNamespace
+
+    from tavotto.engine import layoutannotate as la
+
+    objs = _first_scene()
+    a = _obj(objs, "形状 · a")
+    canvas = _canvas(objs)
+    lay = SimpleNamespace(doc={"canvases": [canvas]})
+    items = [_text("t", "规划", A("形状 · a", "e", (2, 0)))]
+    res = la._plan(lay, canvas, items, lambda *_a, **_k: {}, None, None)  # noqa: SLF001
+    assert res["ok"], res.get("errors")
+    t = next(o for o in res["objects"] if o.get("text") == "规划")
+    assert abs(t["x"] - (a["x"] + a["w"] + 2)) < 1e-6
+    spec = next(e for e in t["anchor"]["anchors"] if "item" in e)["item"]
+    assert spec["id"] == a["id"]
+    bad = la._plan(
+        lay, canvas, [_text("t", "x", A("没有这个", "e"))], lambda *_a, **_k: {}, None, None
+    )  # noqa: SLF001
+    assert bad["ok"] is False and bad["errors"][0]["code"] == "unknown_ref"

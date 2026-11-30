@@ -182,6 +182,16 @@ def canvas_name_ids(objects: list[dict]) -> dict:
     return out
 
 
+def stamp_canvas_refs(solved: dict, items: list[dict], live: list[dict]) -> None:
+    """指向画布已有对象的 `item` 锚点（名字不在本批里）：持久锚点里补上目标的稳定 id / 组 id（显示名会被用户改，id 不会）。"""
+    batch = {str(it.get("name")) for it in items if isinstance(it, dict)}
+    ids = canvas_name_ids(live)
+    for rec in solved.get("anchors") or []:
+        spec = (rec.get("anchor") or {}).get("item")
+        if isinstance(spec, dict) and spec.get("name") not in batch and spec.get("name") in ids:
+            spec.update(ids[spec["name"]])
+
+
 def world_subpaths(o: dict) -> list[dict]:
     """`pathfinder.worldSubpaths`：旋转已算进去"""
     c, deg = _center(o), rotation_of(o)
