@@ -80,6 +80,44 @@ pub fn clamp_restored_window(win: &tauri::WebviewWindow, min: Size) {
     if let Some((w, h)) = clamp_restored(cur, min, avail) {
         let _ = win.set_size(tauri::LogicalSize::new(w, h));
     }
+    // 尺寸装得下还不够：位置也得在工作区里。没有保存状态时 Windows 按系统默认（层叠）位置摆窗口，
+    // 1024×768 的屏上实测落在 y = 71，窗口高 697，下缘压进任务栏 48 像素——底部按钮照样被挡（QA-WIN-10）。
+    // 尺寸已经夹过，这里只平移（物理像素，外框）；读不到就不动。
+    let (Ok(pos), Ok(outer)) = (win.outer_position(), win.outer_size()) else {
+        return;
+    };
+    let wa_pos = mon.work_area().position;
+    if let Some((x, y)) = nudge_into(
+        (pos.x, pos.y),
+        (outer.width as i32, outer.height as i32),
+        (wa_pos.x, wa_pos.y),
+        (wa.width as i32, wa.height as i32),
+    ) {
+        let _ = win.set_position(tauri::PhysicalPosition::new(x, y));
+    }
+}
+
+/// 把外框 `(pos, size)` 平移进工作区 `(wa_pos, wa_size)`（物理像素）。已经在里面返回 None。
+/// 窗口比工作区还大的那一维贴左 / 上缘（尺寸由 `fit` 管，这里不改尺寸）。
+pub fn nudge_into(
+    pos: (i32, i32),
+    size: (i32, i32),
+    wa_pos: (i32, i32),
+    wa_size: (i32, i32),
+) -> Option<(i32, i32)> {
+    let axis = |p: i32, s: i32, wp: i32, ws: i32| -> i32 {
+        let hi = wp + ws - s; // 右 / 下缘贴齐时的位置
+        if hi < wp {
+            wp
+        } else {
+            p.clamp(wp, hi)
+        }
+    };
+    let next = (
+        axis(pos.0, size.0, wa_pos.0, wa_size.0),
+        axis(pos.1, size.1, wa_pos.1, wa_size.1),
+    );
+    (next != pos).then_some(next)
 }
 
 #[cfg(test)]
@@ -171,6 +209,32 @@ mod tests {
         assert_eq!(
             clamp_restored((1600.0, 1000.0), MIN, (2400.0, 1300.0)),
             None
+        );
+    }
+
+    #[test]
+    fn default_cascade_position_is_moved_back_into_the_work_area() {
+        // nightly「Windows · 无 Python」实测：工作区 1024×720，窗口外框 1040×697（含两侧各 8 像素的不可见边框）
+        // 落在 (0, 71)，下缘 768 压进任务栏
+        assert_eq!(
+            nudge_into((0, 71), (1040, 697), (0, 0), (1024, 720)),
+            Some((0, 23))
+        );
+        // 宽于工作区的那一维贴左缘（这里是不可见边框多出的 16 像素）
+        assert_eq!(
+            nudge_into((-8, 10), (1040, 600), (0, 0), (1024, 720)),
+            Some((0, 10))
+        );
+        // 已经在里面：不动
+        assert_eq!(nudge_into((100, 50), (800, 600), (0, 0), (1024, 720)), None);
+        // 副屏 / 任务栏在左上：工作区原点不是 0
+        assert_eq!(
+            nudge_into((1900, 1000), (800, 600), (1920, 40), (1920, 1040)),
+            Some((1920, 480))
+        );
+        assert_eq!(
+            nudge_into((3500, 50), (800, 600), (1920, 40), (1920, 1040)),
+            Some((3040, 50))
         );
     }
 }
