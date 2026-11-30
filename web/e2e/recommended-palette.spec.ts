@@ -39,7 +39,7 @@ test(
     // 不设 tavotto.dev.paletteUi：入口默认就开着
     expect(await page.evaluate(() => localStorage.getItem('tavotto.dev.paletteUi'))).toBeNull()
     await page.locator('[data-rail="style"]').click()
-    await page.locator('[data-style-scope-switch] [role="radio"][data-value="canvas"]').click()
+    await page.locator('[data-style-scope-switch] [data-value="canvas"]').click()
     const section = page.locator('[data-palette-section]')
     await expect(section).toBeVisible({ timeout: 30_000 })
     await expect(section).toContainText('配色')
@@ -49,7 +49,9 @@ test(
     const before = await lineStroke(page)
     expect(before?.toLowerCase()).not.toBe('#e69f00')
 
-    await section.getByRole('combobox', { name: '方案', exact: true }).click()
+    const picker = section.locator('[data-palette-scheme] [data-select-trigger]')
+    await expect(picker).toHaveCount(1)
+    await picker.click()
     await page.locator('[data-select-option="okabe-ito"]').click()
     await expect.poll(() => lineStroke(page), { timeout: 90_000, message: '线的描边没有换成方案的第一个颜色' }).toBe('#e69f00')
 

@@ -209,6 +209,8 @@ export function CanvasPaletteSection() {
   return (
     <Section title={pp('title')} data-palette-section>
       <Row label={pp('scheme')}>
+        {/* `data-palette-scheme`：方案下拉的稳定锚点（e2e 认它，不认可达名 / 译文） */}
+        <div data-palette-scheme className="flex min-w-0 flex-1">
         <SearchSelect
           className="min-w-0 flex-1"
           ariaLabel={pp('scheme')}
@@ -229,6 +231,7 @@ export function CanvasPaletteSection() {
           footer={footer}
           onChange={(id) => void pick(id)}
         />
+        </div>
       </Row>
       {!state.stored && <p className="type-caption mt-1">{pp('intro')}</p>}
       {state.groups.length > 0 && (
