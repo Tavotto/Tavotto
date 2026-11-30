@@ -45,6 +45,9 @@ export function AttachPreviewCard({
   useTranslation('ai')
   // 悬停 / 聚焦的那张提到最上层：行内 zIndex 比 class 优先，所以层级也走行内（用 --z-sticky token，高于按序号叠放的 0..5）
   const [raised, setRaised] = useState(false)
+  // 刚加进来的那张（挂上时还在上传）从输入框里浮上来：沿用对话块落位的 settle-in（4px + 弹簧，token 时长，ADR 0175 修订）；
+  // 切页签回来时已经传完的卡不再播。减少动态效果由 index.css 全局兜底直接到位
+  const [fresh] = useState(!!uploading)
   return (
     <span
       onPointerEnter={() => setRaised(true)}
@@ -58,6 +61,7 @@ export function AttachPreviewCard({
         // 相邻卡片微微遮挡（后一张压住前一张约 20% 卡宽）；悬停 / 聚焦的那张提到最上层，× 才够得着
         'group/card relative block shrink-0 rotate-[var(--tilt)] rounded-md shadow-thumb',
         index > 0 && (view.kind === 'image' ? '-ml-2.5' : '-ml-3.5'),
+        fresh && 'animate-settle-in',
         'transition-[transform,box-shadow] duration-base ease-out motion-reduce:transition-none',
         'hover:-translate-y-0.5 hover:rotate-0 hover:shadow-lift focus-within:-translate-y-0.5 focus-within:rotate-0 focus-within:shadow-lift',
         'motion-reduce:hover:translate-y-0 motion-reduce:focus-within:translate-y-0',
