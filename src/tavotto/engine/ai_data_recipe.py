@@ -2966,12 +2966,6 @@ def default_candidates(
         else None
     )
     if rank is not None:
-        if not roles.cats:
-            # 类别列是「每行一个名字」的文字列（不在分组列里）：响应里的列角色也要说它是分组、并放进可选项——用户才看得到、换得了
-            # 推荐图用的类别轴（与已汇总的表 `summ` 同一个做法）
-            opts = role_info["options"]
-            role_info["group"] = rank["x"]
-            opts["group"] = [rank["x"], *(c for c in opts.get("group", []) if c != rank["x"])]
         grp(
             (
                 "ranking_points",

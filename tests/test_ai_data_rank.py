@@ -148,15 +148,13 @@ def test_the_scale_is_chosen_from_the_values_that_will_be_drawn(tmp_path):
     assert not [d for d in res.dropped if d.code in RANK]
 
 
-def test_the_label_column_is_reported_as_the_group_role(tmp_path):
-    """类别列是「每行一个名字」的文字列时，响应里的列角色如实说它是分组、并放进可选项（右栏才显示得出、换得了）。"""
-    res = candidates(tmp_path / "a", SURVEY)
-    assert res.items[0].code == "ranking_points"
-    assert res.roles["group"] == "选项" and res.roles["options"]["group"][0] == "选项"
-    # 不是排序形状的表（同一类别两行）不受影响
-    twice = [["k", "v"], ["a", 1], ["a", 2], ["b", 3], ["b", 4]]
-    other = candidates(tmp_path / "b", twice)
-    assert not RANK & set(codes(other))
+def test_the_label_column_is_not_reported_as_a_group_role(tmp_path):
+    """类别列是「每行一个名字」的文字列时，排序图把它当类别轴，但响应里的列角色**不**把它报成分组：同一批备选里还有不分组的分布图
+    （`ecdf` / `hist`），报成分组就等于说它们也按这一列分了组（每组一个值，画不出来）。"""
+    res = candidates(tmp_path, SURVEY)
+    assert res.items[0].code == "ranking_points" and res.items[0].recipe.x == "选项"
+    assert res.roles["group"] is None
+    assert {"ecdf", "box_points_single"} & set(codes(res))
 
 
 def test_a_category_that_appears_twice_is_not_a_ranking(tmp_path):
