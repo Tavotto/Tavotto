@@ -346,8 +346,11 @@ def continue_candidate(prev: PrepareCandidate) -> PrepareCandidate:
         cdir.mkdir(exist_ok=False)
     except OSError:
         raise PrepareError("prepare_exists", 409) from None
+    # 候选目录（Tavotto 自己的缓存）里的那份副本，不是用户项目里的脚本：用户脚本只经 `scriptlock.write_script`（采用时的 `create_script`）；
+    # 与 `_run_in` 往试跑目录放副本（`copy_to`）同一类写法
+    seed = cdir / SCRIPT_NAME
     try:
-        (cdir / SCRIPT_NAME).write_bytes(script)
+        seed.write_bytes(script)
     except OSError:
         remove_dir(cdir)
         raise PrepareError("prepare_candidate_changed", 409) from None
