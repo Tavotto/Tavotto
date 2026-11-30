@@ -214,7 +214,9 @@ def test_multi_y_validation(tmp_path):
     assert ("roles_invalid", "err") in problems(y=["a_mean"])  # 个数与 y 对不上
     assert ("summary_missing", "err_kind") in problems(err_kind="sd")  # 写法与 err 不一致
     assert ("roles_invalid", "err") in problems(family="comparison", x="time")  # 多个 y 只有趋势类
-    for bad in ({"err": ["a_sd"]}, {"err": ["a", "b", "c", "d"]}, {"err_kind": ["sd"]}):
+    # 个数上限 = 点名的多列纵轴上限（`MULTI_Y_MAX`，2026-11-28 起是 8）：超过一个就不是合法写法
+    too_many = [f"c{i}" for i in range(R.MULTI_Y_MAX + 1)]
+    for bad in ({"err": ["a_sd"]}, {"err": too_many}, {"err_kind": ["sd"]}):
         with pytest.raises(R.RecipeError):
             R.FigureRecipe.from_dict(
                 {
@@ -241,7 +243,7 @@ def test_multi_y_script_draws_one_errorbar_call_per_series(tmp_path):
     ]
 
 
-def test_multi_y_response_shape_and_override(project):
+def test_multi_y_response_preserves_declared_kinds(project):
     _, client, figs, _ = project
     put(figs, "data/m.csv", MULTI)
     out = propose(client, render="lazy").get_json()
@@ -255,9 +257,9 @@ def test_multi_y_response_shape_and_override(project):
     assert "error_column" not in top and "error_stated" not in top
     out = propose(client, render="lazy", answers={"error": "sem"}).get_json()
     top = out["items"][0]
-    assert [e["kind"] for e in top["error_columns"]] == ["sem", "sem"]
-    assert [e["stated"] for e in top["error_columns"]] == [False, False]
-    assert top["error"] == "sem" and out["error_confirmed"] is True
+    assert [e["kind"] for e in top["error_columns"]] == ["sd", "sd"]
+    assert [e["stated"] for e in top["error_columns"]] == [True, True]
+    assert top["error"] == "sd"
 
 
 def test_multi_y_with_different_kinds_has_no_top_level_error(project):
@@ -417,3 +419,18 @@ def test_merged_summarised_trend_commits_and_verifies(project):
     done = commit(client, out["session"], top["id"]).get_json()
     assert done["task"]["outcome"] == "completed" and done["data_check"] == "verified", done
     assert "ERR = 'sd'" in (figs / done["script"]).read_text(encoding="utf-8")
+
+
+def test_mixed_columns_only_confirm_the_unnamed_error(project):
+    _, client, figs, _ = project
+    rows = [["time", "a_mean", "a_sd", "b_mean", "b_err"]] + [
+        [t, float(t), 0.1, 2.0 * t, 0.2] for t in range(1, 6)
+    ]
+    put(figs, "data/m.csv", rows)
+    out = propose(client, render="lazy", answers={"error": "sem"}).get_json()
+    top = out["items"][0]
+    assert "error" not in top and out["error_confirmed"] is True
+    assert [(e["column"], e["kind"], e["stated"]) for e in top["error_columns"]] == [
+        ("a_sd", "sd", True),
+        ("b_err", "sem", False),
+    ]

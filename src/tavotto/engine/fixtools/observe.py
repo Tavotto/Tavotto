@@ -403,8 +403,15 @@ def list_environments(ctx: FixContext, args: dict) -> ToolResult:
 
 
 _INSPECT_SRC = r"""
-import json, platform, sys
-out = {"python_version": platform.python_version(), "platform": "-".join((platform.system(), platform.release(), platform.machine())),
+import json, os, platform, sys
+# Windows 上 platform.system() / release() / machine() 走 uname() -> win32_ver()：WMI 查不到时会起 `cmd /c ver` 子进程，
+# 试跑守卫（不许起进程）拦下它，结果后面多出一段 blocked_spawns 附注、整份 JSON 读不回。Windows 一律用 sys.getwindowsversion()。
+if sys.platform == "win32":
+    _v = sys.getwindowsversion()
+    _plat = "Windows-%d.%d.%d-%s" % (_v.major, _v.minor, _v.build, os.environ.get("PROCESSOR_ARCHITECTURE", "unknown"))
+else:
+    _plat = "-".join((platform.system(), platform.release(), platform.machine()))
+out = {"python_version": platform.python_version(), "platform": _plat,
        "implementation": platform.python_implementation()}
 try:
     from importlib import metadata
@@ -417,7 +424,6 @@ try:
 except Exception as exc:
     out["packages_error"] = type(exc).__name__
 try:
-    import os
     os.environ.setdefault("MPLBACKEND", "Agg")
     import matplotlib
     out["matplotlib_version"] = matplotlib.__version__
@@ -552,6 +558,12 @@ def lookup_package(ctx: FixContext, args: dict) -> ToolResult:
 
 
 # --------------------------------------------------------------------------- read_environment_checks
+def run_environment_selftest(ctx: FixContext, args: dict) -> ToolResult:
+    from . import envprobe
+
+    return envprobe.run_environment_selftest(ctx, args)
+
+
 def read_environment_checks(ctx: FixContext, args: dict) -> ToolResult:
     rows = environment_check_rows(ctx.project_root, with_detail=True)
     if not rows:
@@ -671,6 +683,25 @@ OBSERVE_TOOLS: tuple[FixTool, ...] = (
             ["env"],
         ),
         inspect_environment,
+        tier="run",
+    ),
+    FixTool(
+        "run_environment_selftest",
+        "Run Tavotto's own post-install check once more on this computer, for one environment: the same tiny built-in "
+        "figure through the same worker and the same safe-mode guard (it is not the user's script). The guard still "
+        "blocks what it blocks; this only reports. You get: whether it passed, the failure (stage, exit code, worker "
+        "error code, exception structure), a `ledger` of the file operations the guard blocked (operation names and "
+        "counts, plus where they were: out / sandbox / project / temp / other, never a path), the end of the worker's "
+        "stderr (secrets masked, at most 4 KiB), and `path_facts` about this computer's temp folder (8.3 short name, "
+        "non-ASCII characters, synced or network folder, path length 200 or more; yes/no answers only). "
+        "It changes nothing: no packages, no environment switch, no project files. "
+        "`env` must be an id returned by list_environments. Use it after read_environment_checks to see the failure "
+        "happen now instead of reading an old record.",
+        obj(
+            {"env": {"type": "string", "description": "Environment id from list_environments."}},
+            ["env"],
+        ),
+        run_environment_selftest,
         tier="run",
     ),
     FixTool(

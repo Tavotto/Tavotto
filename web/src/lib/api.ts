@@ -14,7 +14,8 @@ import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
 import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
-import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, ProjectDocument, SourceFont } from '@/types/document'
+import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelOverride, ProjectDocument, SourceFont } from '@/types/document'
+import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
 import type { ComputedRenderFrame } from '@/lib/chartFrame'
 import type { IdentityRename } from '@/lib/overrideIdentity'
@@ -37,6 +38,8 @@ export interface PanelInfo {
   native_h_mm: number
   px_w?: number
   px_h?: number
+  /** 位图「看起来」是哪类图（后端自动识别，只读事实，ADR 0227；判据未接，前端其余处不读）。矢量 / PDF 没有；位图缺席 = 后端还没算完，不是 unknown */
+  raster_kind?: { status: 'line_art' | 'photo' | 'combination' | 'unknown'; basis: 'auto'; version: number }
   mtime: number
   /** 有值 = 由 matplotlib 脚本产出，可参数化编辑 */
   script?: string
@@ -4279,6 +4282,165 @@ export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLa
   }
   if (out.ok === true && out.grid === undefined) out.grid = null
   return out as unknown as QuickLayoutResponse
+}
+
+// --- 投稿核对（ADR 0216，高级功能 `submission-pack`）：后端只算不写，前端逐块画布 commit ---
+
+export interface SubmissionCheckCanvasText {
+  /** 页面上的字号（pt） */
+  size_pt: number
+  /** 字体名；只有泛称（serif / sans-serif）时不给，后端按「没量到」处理 */
+  family: string | null
+  panel_label: boolean
+}
+
+export interface SubmissionCheckRequest {
+  journal_id: string
+  /** 这本期刊的完整规范（与问题面板同一份），免费预检与 specfix 都按它 */
+  profile: PublicationProfile
+  /** 用户点过的要求：稳定 id = 所有画布；`<稳定 id>@<画布 id>` = 只在那块画布上 */
+  accept: string[]
+  canvases: {
+    key: string
+    page: { w: number; h: number }
+    canvas_texts: SubmissionCheckCanvasText[]
+    /** 画布上每个像子图标签的字都认得出（`isSubLabel`）；拿不准 = false */
+    canvas_labels_known: boolean
+    /** 画布上除了这张图没有别的对象（改图宽的前提） */
+    only_figure: boolean
+    panels: { key: string; id: string; patches: PanelOverride[]; box: [number, number, number, number] }[]
+  }[]
+}
+
+export type SubmissionCheckState = 'pass' | 'choose' | 'fixable' | 'confirm' | 'not_applicable' | 'fixed'
+
+export type SubmissionCheckTarget =
+  | { op: 'canvas.width'; width_mm: number }
+  | { op: 'text.size'; size_pt: number }
+  | { op: 'text.family'; family: string }
+  | { op: 'line.width'; width_pt: number }
+
+export interface SubmissionCheckRequirement {
+  /** 稳定 id（`v2:<fact_id>` / `v1:<路径>[#<栏>]`）：「逐条一键改」就是把它放进 `accept` 再算一次 */
+  id: string
+  aliases: string[]
+  /** 闭集检查项；null = 只是展示项（色彩模式、文件格式……），只进「需要你确认」 */
+  check: string | null
+  relation: string | null
+  value: unknown
+  unit: string | null
+  strength: string
+  stage: string
+  /** 只有 preflight 的行能说「判过」 */
+  source_state: 'preflight' | 'advice' | 'confirm'
+  conditions: Record<string, unknown>
+  /** 出处：v1 带 `path`，v2 带 `fact_id`；原文、截图、链接只在本机 */
+  origin: Record<string, unknown>
+  state: SubmissionCheckState
+  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget }[]
+}
+
+export type SubmissionCheckFailure =
+  | 'not_licensed'
+  | 'unavailable'
+  | 'invalid_plan'
+  | 'render_failed'
+  | 'journal_unknown'
+
+export type SubmissionCheckResponse =
+  | {
+      ok: true
+      canvases: { key: string; page: { w: number; h: number }; figures: { key: string; patches: PanelOverride[]; box: [number, number, number, number] }[] }[]
+      requirements: SubmissionCheckRequirement[]
+      skipped: { key: string; reason: string }[]
+      replay_required?: boolean
+    }
+  | { ok: false; code: SubmissionCheckFailure; replay_required?: boolean }
+
+const SUBMISSION_STATES: ReadonlySet<string> = new Set(['pass', 'choose', 'fixable', 'confirm', 'not_applicable', 'fixed'])
+const SUBMISSION_FAILURES: ReadonlySet<string> = new Set(['not_licensed', 'unavailable', 'invalid_plan', 'render_failed', 'journal_unknown'])
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function isSubmissionTarget(t: unknown): boolean {
+  if (t === undefined) return true
+  if (!isRec(t)) return false
+  if (t.op === 'canvas.width') return isNum(t.width_mm) && t.width_mm > 0
+  if (t.op === 'text.size') return isNum(t.size_pt) && t.size_pt > 0
+  if (t.op === 'text.family') return isStr(t.family) && t.family.length > 0
+  if (t.op === 'line.width') return isNum(t.width_pt) && t.width_pt > 0
+  return false
+}
+
+/** 成功体 / 失败体的形状核对：形状不对 = 没拿到，按「不知道」处理（重放、文档不动） */
+function isSubmissionCheckResponse(body: Record<string, unknown>): boolean {
+  if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
+  if (body.ok === false) return isStr(body.code) && SUBMISSION_FAILURES.has(body.code)
+  return (
+    body.ok === true &&
+    Array.isArray(body.canvases) &&
+    body.canvases.every(
+      (c) =>
+        isRec(c) &&
+        isStr(c.key) &&
+        isRec(c.page) &&
+        isNum(c.page.w) && c.page.w > 0 &&
+        isNum(c.page.h) && c.page.h > 0 &&
+        Array.isArray(c.figures) &&
+        c.figures.every(
+          (f) =>
+            isRec(f) &&
+            isStr(f.key) &&
+            isBox(f.box) &&
+            Array.isArray(f.patches) &&
+            f.patches.every((x) => isRec(x) && isStr(x.gid) && isStr(x.prop) && 'value' in x),
+        ),
+    ) &&
+    Array.isArray(body.requirements) &&
+    body.requirements.every(
+      (r) =>
+        isRec(r) &&
+        isStr(r.id) &&
+        Array.isArray(r.aliases) &&
+        r.aliases.every(isStr) &&
+        (r.check === null || isStr(r.check)) &&
+        isStr(r.state) && SUBMISSION_STATES.has(r.state) &&
+        isStr(r.source_state) &&
+        isRec(r.origin) &&
+        isRec(r.conditions) &&
+        Array.isArray(r.per_canvas) &&
+        r.per_canvas.every(
+          (pc) => isRec(pc) && isStr(pc.canvas) && isStr(pc.state) && SUBMISSION_STATES.has(pc.state) && isSubmissionTarget(pc.target),
+        ),
+    ) &&
+    Array.isArray(body.skipped) &&
+    body.skipped.every((x) => isRec(x) && isStr(x.key) && isStr(x.reason))
+  )
+}
+
+/**
+ * 投稿核对的一次计算（ADR 0216 §八.2）：**只算不写**，回每块画布每张图的最终全量覆盖与逐条要求的状态，
+ * 由前端逐块画布 commit。失败体（`ok: false`）是正常返回；传输 / 形状不对才抛（调用方当「不知道」处理并重放）。
+ */
+export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise<SubmissionCheckResponse> {
+  const res = await fetch(apiUrl('/api/pro/submission-check/plan'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }))
+  const out = await res.json().catch(() => ({}) as Record<string, unknown>)
+  if (!res.ok) {
+    noteProjectGone(res.status, out)
+    throw new EngineError(
+      (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
+      (out.traceback as string) || '',
+      (out.code as string) || '',
+      (out.module as string) || '',
+    )
+  }
+  if (!isSubmissionCheckResponse(out)) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: res.status }), '', 'bad_shape', '')
+  }
+  return out as unknown as SubmissionCheckResponse
 }
 
 // --- 修改方案（ADR 0206 §一）：后端只算不写；这里只有类型与薄封装，界面在后续 PR ---

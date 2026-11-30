@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 
 import pytest
@@ -525,13 +526,25 @@ def test_group_tree_and_naming_rules():
     )
 
 
-def test_path_quality_is_listed_unknown_until_it_is_wired():
-    """6.A 的 `engine/pathquality` 没合入时 = `pathquality_missing`；合入（本分支合并了 main）但还没逐个路径接上时 = `not_wired`。两种都如实列 unknown。"""
-    out = mechcheck.check([_path("p", [RING_OUT])], require_names=False)
-    assert [u["detail"]["reason"] for u in out["unknown"]] in (
-        ["pathquality_missing"],
-        ["not_wired"],
-    )
+def test_path_quality_is_wired_to_the_free_path_checker():
+    """自由路径（不带 `glyph`）过 6.A 的 `pathquality`：干净的不报，重合锚点 fail、锚点爆炸 fail。"""
+    clean = mechcheck.check([_path("p", [RING_OUT])], require_names=False)
+    assert not [f for f in clean["failed"] if f["check"] == "path_quality"] and not clean["unknown"]
+    dup = {
+        "closed": True,
+        "nodes": [*RING_OUT["nodes"], dict(RING_OUT["nodes"][0])],
+    }  # 最后一个锚点是第一个的复本
+    bad = mechcheck.check([_path("q", [dup])], require_names=False)
+    pq = [f for f in bad["failed"] if f["check"] == "path_quality"]
+    assert pq and pq[0]["item"] == "q"  # 点名对象
+    assert pq[0]["detail"]["issues"] and "simplify" in pq[0]["detail"]["next"]
+    # 带 glyph 的图元路径不核（由参数重生成）
+    g = {"kind": "k", "version": 1, "params": {}, "hash": mechcheck.glyph_hash([dup])}
+    assert not [
+        f
+        for f in mechcheck.check([_path("r", [dup], glyph=g)], require_names=False)["failed"]
+        if f["check"] == "path_quality"
+    ]
 
 
 def test_a_blob_that_looks_like_a_rect_is_refused_at_add_time(licensed):
@@ -676,3 +689,1322 @@ def test_reply_subpath_limit_is_256():
     assert mechanism._check_reply(ok, "x")["subpaths"]  # noqa: SLF001
     with pytest.raises(mechanism.MechanismError):
         mechanism._check_reply({**ok, "subpaths": ok["subpaths"] + [ok["subpaths"][0]]}, "x")  # noqa: SLF001
+
+
+# ---------------------------------------------------------------- 嵌入膜（ADR 0220 §五之二）
+def _embed_ask(log, curv=0.0, protein_w=6.0):
+    """替身 sidecar：膜给 `info`（自然尺寸、厚度、间距、中线采样与朝外法线），蛋白给 `info`（自然尺寸、跨膜段中点 / 宽）。"""
+
+    def midline():
+        pts = []
+        for k in range(21):
+            x = 40 * k / 20
+            y = 4 + 10 * curv * ((x - 20) / 20) ** 2
+            m = 20 * curv * (x - 20) / 400  # dy/dx
+            n = (m**2 + 1) ** 0.5
+            pts.append([x, y, m / n, -1 / n])
+        return pts
+
+    def ask(cmd, payload):
+        log.append((cmd, copy.deepcopy(payload)))
+        if cmd == "mechanism.catalog":
+            return {
+                "kinds": [
+                    {
+                        "kind": "membrane",
+                        "versions": [1],
+                        "default_size_mm": [40, 8],
+                        "params": [{"name": "inserts", "type": "inserts", "default": []}],
+                    },
+                    {
+                        "kind": "prot",
+                        "versions": [1],
+                        "default_size_mm": [protein_w, 12],
+                        "params": [
+                            {
+                                "name": "membrane_mm",
+                                "type": "number",
+                                "min": 3.5,
+                                "max": 5.5,
+                                "default": 4.0,
+                            }
+                        ],
+                    },
+                ]
+            }
+        tri = [
+            {"p": [0.1, 0.0]},
+            {"p": [0.9, 0.1]},
+            {"p": [1.0, 0.6]},
+            {"p": [0.5, 1.0]},
+            {"p": [0.0, 0.5]},
+        ]
+        if payload["kind"] == "membrane":
+            return {
+                "version": 1,
+                "array": True,
+                "subpaths": [
+                    {"closed": False, "nodes": [{"p": [0, 0.2]}, {"p": [1, 0.3]}]},
+                    {"closed": False, "nodes": [{"p": [0, 0.8]}, {"p": [1, 0.7]}]},
+                ],
+                "ports": {"center": [0.5, 0.5]},
+                "info": {
+                    "natural_size_mm": [40, 8],
+                    "thickness_mm": 6.0,
+                    "pitch_mm": 1.7,
+                    "midline": midline(),
+                },
+            }
+        return {
+            "version": 1,
+            "subpaths": [{"closed": True, "nodes": tri}],
+            "ports": {"membrane": [0.5, 0.58]},
+            "info": {
+                "natural_size_mm": [protein_w, 12],
+                "tm_mid_mm": [protein_w / 2, 7.0],
+                "tm_width_mm": 2.0,
+                "tm_length_mm": payload["params"]["membrane_mm"],
+            },
+        }
+
+    return ask
+
+
+MEM = {"kind": "glyph", "name": "mem", "glyph": "membrane", "at_mm": [10, 30]}
+
+
+def _prot(name, **kw):
+    return {
+        "kind": "glyph",
+        "name": name,
+        "glyph": "prot",
+        "embed": {"membrane": "mem", **kw.pop("embed", {})},
+        **kw,
+    }
+
+
+def _prep(*items, log=None, curv=0.0, **kw):
+    return mechanism.prepare(
+        list(items), ask=_embed_ask(log if log is not None else [], curv, **kw)
+    )
+
+
+@pytest.fixture
+def lic(monkeypatch):
+    monkeypatch.setattr(engine_license, "has", lambda feature: True)
+
+
+def _by(prep):
+    return {o["id"]: o for o in prep.objects}
+
+
+def test_embedded_proteins_without_at_get_equal_gaps_by_their_actual_widths(lic):
+    prep = _prep(MEM, _prot("a"), _prot("b"), _prot("c"))
+    o = _by(prep)
+    # 膜 x = 10..50（长 40），蛋白宽 6（跨膜段中点在框内 x = 3）；空隙 = (40 − 3·6) / 4 = 5.5 ≥ 2 个脂质间距 3.4
+    lefts = [o[n]["x"] for n in ("a", "b", "c")]
+    assert [round(v, 6) for v in lefts] == [10 + 5.5, 10 + 5.5 + 6 + 5.5, 10 + 5.5 + 2 * (6 + 5.5)]
+    rights = [o[n]["x"] + o[n]["w"] for n in ("a", "b", "c")]
+    gaps = [lefts[0] - 10, lefts[1] - rights[0], lefts[2] - rights[1], 50 - rights[2]]
+    assert all(abs(g - 5.5) < 1e-9 for g in gaps)  # 首尾与蛋白之间的空隙都相等
+    for n in ("a", "b", "c"):
+        assert abs((o[n]["y"] + 7.0) - 34.0) < 1e-6  # 跨膜段中点落在膜中线 y = 30 + 4
+        assert "rotationDeg" not in o[n]
+    assert prep.free_items == []
+
+
+def test_unequal_protein_widths_still_get_equal_gaps(lic):
+    """宽度不同的蛋白：空隙 = (膜长 − 蛋白总宽) / (n + 1)，各蛋白按**自己**的实际宽度排。"""
+    base = _embed_ask([])
+    widths = iter([4.0, 10.0])
+
+    def varied(cmd, payload):
+        if cmd == "mechanism.glyph" and payload["kind"] == "prot":
+            return _embed_ask([], protein_w=next(widths))(cmd, payload)
+        return base(cmd, payload)
+
+    o = _by(mechanism.prepare([MEM, _prot("a"), _prot("b")], ask=varied))
+    gap = (40 - 14) / 3
+    assert abs((o["a"]["x"] - 10) - gap) < 1e-6
+    assert abs(o["b"]["x"] - (o["a"]["x"] + o["a"]["w"] + gap)) < 1e-6
+    assert abs((50 - (o["b"]["x"] + o["b"]["w"])) - gap) < 1e-6
+
+
+def test_membrane_keeps_at_least_two_lipids_free_at_both_ends(lic):
+    for at in (0.1, 0.9):  # 蛋白框离膜端不到 2 个脂质间距（3.4 mm）
+        with pytest.raises(mechanism.MechanismError):
+            _prep(MEM, _prot("a", embed={"at": at}))
+    with pytest.raises(mechanism.MechanismError):  # 空隙放不下：8 个蛋白
+        _prep(MEM, *[_prot(f"p{i}") for i in range(8)])
+    with pytest.raises(
+        mechanism.MechanismError
+    ):  # 空隙不到 2 个脂质间距：5 × 6 = 30，(40 − 30) / 6 = 1.67 < 3.4
+        _prep(MEM, *[_prot(f"q{i}") for i in range(5)])
+
+
+def test_given_at_is_respected_and_the_membrane_is_asked_again_with_the_cutouts(lic):
+    log = []
+    prep = _prep(MEM, _prot("a", embed={"at": 0.25}), _prot("b", embed={"at": 0.7}), log=log)
+    glyph_calls = [p for c, p in log if c == "mechanism.glyph" and p["kind"] == "membrane"]
+    assert len(glyph_calls) == 2  # 第一次不带让位（量厚度 / 中线），第二次带
+    assert glyph_calls[0]["params"]["inserts"] == []
+    # 让位窗口 = 跨膜部分的总宽 2.0（贴杆的净空与窗口之间的重新排布由膜自己做）
+    assert glyph_calls[1]["params"]["inserts"] == [
+        {"at": 0.25, "width_mm": 2.0},
+        {"at": 0.7, "width_mm": 2.0},
+    ]
+    assert prep.glyph_meta["mem"]["params"]["inserts"] == glyph_calls[1]["params"]["inserts"]
+    o = _by(prep)
+    assert (
+        abs(o["a"]["x"] + 3.0 - (10 + 40 * 0.25)) < 1e-6
+        and abs(o["b"]["x"] + 3.0 - (10 + 40 * 0.7)) < 1e-6
+    )
+
+
+def test_transmembrane_length_follows_the_membrane_thickness_clamped_to_the_spec(lic):
+    log = []
+    _prep(MEM, _prot("a"), log=log)
+    prot_call = next(p for c, p in log if c == "mechanism.glyph" and p["kind"] == "prot")
+    assert prot_call["params"]["membrane_mm"] == 5.5  # 膜厚 6.0 夹进 [3.5, 5.5]
+    log2 = []
+    _prep(MEM, _prot("a", params={"membrane_mm": 4.2}), log=log2)  # 用户自己给了就用用户的
+    assert (
+        next(p for c, p in log2 if c == "mechanism.glyph" and p["kind"] == "prot")["params"][
+            "membrane_mm"
+        ]
+        == 4.2
+    )
+
+
+def test_overlap_out_of_range_and_bad_embeds_are_refused(lic):
+    for items in (
+        (MEM, _prot("a", embed={"at": 0.5}), _prot("b", embed={"at": 0.52})),  # 两个蛋白重叠
+        (MEM, _prot("a", embed={"at": 0.0})),  # 一半在膜外
+        (MEM, _prot("a", embed={"at": 1.0})),
+        (MEM, _prot("a", embed={"at": 0.05})),  # 离膜端不到 2 个脂质
+        (MEM, _prot("a", embed={"membrane": "nope"})),  # 没有这条膜
+        (MEM, {**_prot("a"), "at_mm": [1, 1]}),  # 嵌入的位置由宿主算，不许再给
+        (MEM, _prot("a", embed={"at": 2})),
+        (
+            MEM,
+            {"kind": "glyph", "name": "p0", "glyph": "prot", "at_mm": [0, 0]},
+            _prot("a", embed={"membrane": "p0"}),
+        ),  # 目标不是膜
+    ):
+        with pytest.raises(mechanism.MechanismError) as e:
+            _prep(*items)
+        assert e.value.code == "bad_item", items
+
+
+def test_on_a_curved_membrane_proteins_are_rotated_along_the_surface_normal(lic):
+    prep = _prep(
+        MEM,
+        _prot("a", embed={"at": 0.2}),
+        _prot("b", embed={"at": 0.5}),
+        _prot("c", embed={"at": 0.8}),
+        curv=0.3,
+    )
+    o = _by(prep)
+    assert "rotationDeg" not in o["b"]  # 弧顶：法线朝正上方
+    assert (
+        o["a"]["rotationDeg"] < -1 < 1 < o["c"]["rotationDeg"]
+    )  # 左边向左倾、右边向右倾（顺时针为正）
+    assert abs(o["a"]["rotationDeg"] + o["c"]["rotationDeg"]) < 1e-6  # 对称
+    # 跨膜段中点仍然落在中线上：把中点旋转回画布坐标，应在 y = 30 + 4 + 10·curv·((x−20)/20)²
+    import math
+
+    for n, at in (("a", 0.2), ("c", 0.8)):
+        g = o[n]
+        th = math.radians(g["rotationDeg"])
+        cx, cy = g["x"] + g["w"] / 2, g["y"] + g["h"] / 2
+        dx, dy = 3.0 - g["w"] / 2, 7.0 - g["h"] / 2
+        mx, my = (
+            cx + dx * math.cos(th) - dy * math.sin(th),
+            cy + dx * math.sin(th) + dy * math.cos(th),
+        )
+        xm = mx - 10  # 膜框内 x
+        assert abs(my - (30 + 4 + 10 * 0.3 * ((xm - 20) / 20) ** 2)) < 0.15
+
+
+def test_embedded_objects_keep_membrane_first_and_pass_the_editability_checks(lic):
+    prep = _prep(MEM, _prot("a"), _prot("b"))
+    assert [o["id"] for o in prep.objects] == ["mem", "a", "b"]
+    objs = [
+        {**o, "glyph": prep.glyph_meta[o["id"]]} for o in prep.objects
+    ]  # `glyph` 字段在校验之后才写（保留字段）
+    assert not mechcheck.check(objs, catalog=prep.catalog, require_names=False)["failed"]
+    assert any("嵌在膜" in e for e in prep.echo)
+
+
+def test_membrane_inserts_param_is_validated(lic):
+    ok = _prep({**MEM, "params": {"inserts": [{"at": 0.5, "width_mm": 3}]}})
+    assert ok.glyph_meta["mem"]["params"]["inserts"] == [{"at": 0.5, "width_mm": 3.0}]
+    for bad in (
+        [{"at": 2, "width_mm": 3}],
+        [{"at": 0.5}],
+        [{"at": 0.5, "width_mm": 0}],
+        "x",
+        [{"at": 0.5, "width_mm": 3, "z": 1}],
+        [{"at": 0.1, "width_mm": 1}] * 17,
+    ):
+        with pytest.raises(mechanism.MechanismError):
+            _prep({**MEM, "params": {"inserts": bad}})
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        {"midline": [[0, 0, 0]]},
+        {"midline": "x"},
+        {"natural_size_mm": [0, 3]},
+        {"zzz": 1},
+        {"thickness_mm": -1},
+        {"tm_mid_mm": [float("nan"), 1]},
+        {"midline": [[0, 0, 0, -1]] * 66},
+    ],
+)
+def test_reply_info_is_a_closed_set(info):
+    with pytest.raises(mechanism.MechanismError):
+        mechanism._check_info(info, "x")  # noqa: SLF001
+
+
+# ---------------------------------------------------------------- Agent 现写的配方（随条目发，替代 kind）
+AGENT_RECIPE = {
+    "recipe_format": 1,
+    "kind": "bulb",
+    "versions": [1],
+    "params": [
+        {"name": "radius", "type": "number", "min": 1.0, "max": 4.0, "default": 2.0},
+        {"name": "flag", "type": "bool", "default": True},
+    ],
+    "steps": [{"let": {"r": "params.radius"}}],
+    "emit": ["a"],
+}
+
+
+def _recipe_ask(log, bad=None):
+    tri = [
+        {"p": [0.1, 0.0]},
+        {"p": [0.9, 0.1]},
+        {"p": [1.0, 0.6]},
+        {"p": [0.5, 1.0]},
+        {"p": [0.0, 0.5]},
+    ]
+
+    def ask(cmd, payload):
+        log.append((cmd, copy.deepcopy(payload)))
+        if cmd == "mechanism.catalog":
+            return {"kinds": []}
+        if bad:
+            raise mechanism.prohost.ProUnavailable("bad_request", bad)
+        return {
+            "version": payload["version"],
+            "subpaths": [{"closed": True, "nodes": tri}],
+            "ports": {},
+            "info": {"natural_size_mm": [5, 6]},
+        }
+
+    return ask
+
+
+def _rit(**kw):
+    return {
+        "kind": "glyph",
+        "name": "bulb1",
+        "recipe": copy.deepcopy(AGENT_RECIPE),
+        "at_mm": [1, 2],
+        **kw,
+    }
+
+
+def test_a_recipe_item_sends_the_recipe_instead_of_a_kind_and_records_it_with_a_hash(lic):
+    log = []
+    prep = mechanism.prepare([_rit(params={"radius": 3.0})], ask=_recipe_ask(log))
+    call = next(p for c, p in log if c == "mechanism.glyph")
+    assert "kind" not in call and call["recipe"] == AGENT_RECIPE
+    assert (
+        call["params"] == {"radius": 3.0, "flag": True} and call["version"] == 1
+    )  # 参数按配方自己的规格补默认值
+    meta = prep.glyph_meta["bulb1"]
+    assert meta["recipe"] == AGENT_RECIPE and meta["recipe_format"] == 1 and meta["kind"] == "bulb"
+    assert (
+        meta["recipe_hash"] == mechcheck.recipe_hash(AGENT_RECIPE)
+        and len(meta["recipe_hash"]) == 16
+    )
+    (obj,) = prep.objects
+    assert (obj["w"], obj["h"]) == (5, 6)  # 外框取回包里的自然尺寸
+    # 元数据过可编辑性核对；配方全文被改了（hash 对不上）= 不过
+    ok = {**obj, "glyph": meta}
+    assert not mechcheck.check([ok], catalog={}, require_names=False)["failed"]
+    tampered = {**ok, "glyph": {**meta, "recipe": {**AGENT_RECIPE, "steps": []}}}
+    assert ("glyph_meta", "recipe_hash_mismatch") in {
+        (f["check"], f["detail"]["reason"])
+        for f in mechcheck.check([tampered], catalog={}, require_names=False)["failed"]
+    }
+
+
+def test_recipe_hash_covers_the_whole_text_and_ignores_key_order():
+    a = mechcheck.recipe_hash(AGENT_RECIPE)
+    assert a == mechcheck.recipe_hash(dict(reversed(list(AGENT_RECIPE.items()))))
+    assert a != mechcheck.recipe_hash({**AGENT_RECIPE, "emit": ["b"]})
+
+
+def test_bad_recipe_items_are_refused_by_the_host_before_asking(lic):
+    big = {**AGENT_RECIPE, "style_hint": {"zh": "x" * 17000}}
+    for item in (
+        {**_rit(), "glyph": "membrane"},  # 二选一
+        {k: v for k, v in _rit().items() if k != "recipe"},  # 两个都没有
+        _rit(recipe={**AGENT_RECIPE, "recipe_format": 2}),
+        _rit(recipe={k: v for k, v in AGENT_RECIPE.items() if k != "recipe_format"}),
+        _rit(recipe=big),
+        _rit(recipe="x"),
+        _rit(recipe={**AGENT_RECIPE, "versions": []}),
+        _rit(recipe={**AGENT_RECIPE, "params": "x"}),
+        _rit(params={"radius": 9}),  # 超出配方自己规格里的范围
+        _rit(params={"nope": 1}),
+        _rit(version=2),
+    ):
+        log = []
+        with pytest.raises(mechanism.MechanismError) as e:
+            mechanism.prepare([item], ask=_recipe_ask(log))
+        assert e.value.code in ("bad_item", "unsupported_version"), item
+        assert not [c for c, _p in log if c == "mechanism.glyph"]  # 没问组件
+
+
+def test_a_component_bad_request_becomes_a_named_bad_item_not_a_missing_component(lic):
+    with pytest.raises(mechanism.MechanismError) as e:
+        mechanism.prepare([_rit()], ask=_recipe_ask([], bad="constraint ecd_icd_height_ratio"))
+    assert (
+        e.value.code == "bad_item"
+        and "bulb1" in e.value.field
+        and "constraint ecd_icd_height_ratio" in e.value.field
+    )
+
+    # 内置图元的参数 / 约束不合格也一样点名（`membrane` 的请求被组件回了 bad_request）
+    base = _embed_ask([])
+
+    def refuse(cmd, payload):
+        if cmd == "mechanism.glyph":
+            raise mechanism.prohost.ProUnavailable("bad_request", "param curvature")
+        return base(cmd, payload)
+
+    with pytest.raises(mechanism.MechanismError) as e2:
+        mechanism.prepare([MEM], ask=refuse)
+    assert e2.value.code == "bad_item" and "mem: param curvature" == e2.value.field
+
+
+# ---------------------------------------------------------------- 真几何（pro 回包的拷贝）过本仓库的核对
+FIXTURE = json.loads(
+    (Path(__file__).parent / "fixtures" / "pro_glyph_replies.json").read_text(encoding="utf-8")
+)
+
+
+def _as_object(case, with_glyph):
+    r = case["reply"]
+    w, h = r["info"]["natural_size_mm"]
+    o = {
+        "id": "g1",
+        "type": "path",
+        "x": 0,
+        "y": 0,
+        "w": w,
+        "h": h,
+        "subpaths": r["subpaths"],
+        "strokePt": 1,
+        "color": "#000000",
+        "fill": None,
+        "name": "图元",
+    }
+    if with_glyph:
+        meta = {
+            "kind": case["kind"],
+            "version": 1,
+            "params": case["params"],
+            "hash": mechcheck.glyph_hash(r["subpaths"]),
+        }
+        if r.get("array"):
+            meta["array"] = True
+        o["glyph"] = meta
+    return o
+
+
+@pytest.mark.parametrize("case", FIXTURE["cases"], ids=lambda c: c["name"])
+def test_the_real_pro_geometry_passes_path_quality_and_the_editability_checks(case):
+    """`tests/fixtures/pro_glyph_replies.json` 是 pro 仓库真图元的回包（来源提交写在文件的 `_source`）：
+    把它当自由路径交给 6.A 的 `pathquality`，不许有 fail；带 `glyph` 元数据过 `mechcheck`，不许有 failed。"""
+    from tavotto.engine import pathquality
+
+    free = pathquality.check_path(_as_object(case, with_glyph=False))
+    assert free["verdict"] in (pathquality.CLEAN, pathquality.ACCEPTABLE), free["issues"]
+    obj = _as_object(case, with_glyph=True)
+    verdict = mechcheck.check([obj], catalog={case["kind"]: {"versions": [1]}}, require_names=False)
+    assert verdict["failed"] == [], verdict["failed"]
+    assert FIXTURE["_source"].startswith("Tavotto/pro ")
+
+
+def _real_ask(log=None, curv=0.0, length=40.0):
+    """用 pro 的真回包当替身：蛋白取固定的二聚体 / 单体真几何，膜用解析中线（弧长 = length）。"""
+    by = {c["name"]: c["reply"] for c in FIXTURE["cases"]}
+    dimer, mono = by["rtk/default"], by["rtk/monomer"]
+
+    def ask(cmd, payload):
+        if log is not None:
+            log.append((cmd, copy.deepcopy(payload)))
+        if cmd == "mechanism.catalog":
+            return {
+                "kinds": [
+                    {
+                        "kind": "membrane",
+                        "versions": [1],
+                        "default_size_mm": [length, 8],
+                        "params": [
+                            {"name": "inserts", "type": "inserts", "default": []},
+                            {
+                                "name": "curvature",
+                                "type": "number",
+                                "min": -0.35,
+                                "max": 0.35,
+                                "default": 0.0,
+                            },
+                            {
+                                "name": "thickness_r",
+                                "type": "number",
+                                "min": 4.0,
+                                "max": 6.0,
+                                "default": 6.0,
+                            },
+                            {
+                                "name": "head_radius_mm",
+                                "type": "number",
+                                "min": 0.4,
+                                "max": 1.5,
+                                "default": 0.8,
+                            },
+                        ],
+                    },
+                    {
+                        "kind": "receptor_rtk",
+                        "versions": [1],
+                        "default_size_mm": [10, 20],
+                        "params": [
+                            {"name": "dimer", "type": "bool", "default": True},
+                            {
+                                "name": "membrane_mm",
+                                "type": "number",
+                                "min": 3.5,
+                                "max": 5.5,
+                                "default": 4.0,
+                            },
+                        ],
+                    },
+                ]
+            }
+        if payload["kind"] == "receptor_rtk":
+            return copy.deepcopy(dimer if payload["params"].get("dimer", True) else mono)
+        pts = []
+        for k in range(21):
+            x = length * k / 20
+            m = 20 * curv * (x - length / 2) / (length / 2) ** 2 * 1.0
+            n = (m * m + 1) ** 0.5
+            pts.append([x, 4 + 10 * curv * ((x - length / 2) / (length / 2)) ** 2, m / n, -1 / n])
+        return {
+            "version": 1,
+            "array": True,
+            "subpaths": [
+                {"closed": False, "nodes": [{"p": [0, 0.2]}, {"p": [1, 0.3]}]},
+                {"closed": False, "nodes": [{"p": [0, 0.8]}, {"p": [1, 0.7]}]},
+            ],
+            "ports": {"center": [0.5, 0.5]},
+            "info": {
+                "natural_size_mm": [length, 8],
+                "thickness_mm": 6.0,
+                "pitch_mm": 1.7,
+                "midline": pts,
+                "core_half_width_mm": 0.48,
+            },
+        }
+
+    return ask
+
+
+def _scene(curv, length, n=3):
+    items = [
+        {
+            "kind": "glyph",
+            "name": "mem",
+            "glyph": "membrane",
+            "at_mm": [0, 20],
+            "params": {"curvature": curv},
+        }
+    ]
+    items += [
+        {
+            "kind": "glyph",
+            "name": f"r{i}",
+            "glyph": "receptor_rtk",
+            "embed": {"membrane": "mem"},
+            "params": {"dimer": i != n - 1},
+        }
+        for i in range(n)
+    ]
+    return mechanism.prepare(items, ask=_real_ask(curv=curv, length=length))
+
+
+def _two_dimers(curv, length, distance):
+    a1, a2 = 0.5 - distance / 2 / length, 0.5 + distance / 2 / length
+    items = [
+        {
+            "kind": "glyph",
+            "name": "mem",
+            "glyph": "membrane",
+            "at_mm": [0, 20],
+            "params": {"curvature": curv},
+        },
+        {
+            "kind": "glyph",
+            "name": "r0",
+            "glyph": "receptor_rtk",
+            "embed": {"membrane": "mem", "at": a1},
+        },
+        {
+            "kind": "glyph",
+            "name": "r1",
+            "glyph": "receptor_rtk",
+            "embed": {"membrane": "mem", "at": a2},
+        },
+    ]
+    return mechanism.prepare(items, ask=_real_ask(curv=curv, length=length))
+
+
+def test_converging_proteins_on_a_downward_curved_membrane_are_refused_when_their_real_outlines_overlap(
+    lic,
+):
+    """两个真二聚体（自然宽约 12.6 mm）相距 13.5 mm：外框盒不交叠，但向下凸（法线在外侧会聚）时旋转后的真实外廓交叠 → bad_item（点名后一个）；
+    同样的距离在直膜与向上凸（发散）上没有问题。"""
+    with pytest.raises(mechanism.MechanismError) as e:
+        _two_dimers(-0.35, 40.0, 13.5)
+    assert e.value.code == "bad_item" and e.value.field.startswith("r1: overlaps")
+    assert len(_two_dimers(0.35, 40.0, 13.5).objects) >= 3
+    assert len(_two_dimers(0.0, 40.0, 13.5).objects) >= 3
+    assert len(_two_dimers(-0.35, 40.0, 15.0).objects) >= 3  # 拉开一点就放得下（或把膜拉长）
+
+
+def test_three_real_dimers_fit_on_a_long_enough_membrane_whichever_way_it_bends(lic):
+    for curv in (-0.2, 0.0, 0.25):
+        prep = _scene(curv, 56.0)
+        assert [o["id"] for o in prep.objects if o["id"].startswith("r")] == ["r0", "r1", "r2"]
+
+
+def test_straight_membrane_with_real_dimers_never_trips_the_overlap_check(lic):
+    assert len([o for o in _scene(0.0, 50.0).objects if o["id"].startswith("r")]) == 3
+
+
+# ---------------------------------------------------------------- 疏水核心底带与样式预设
+def _core(prep):
+    return next(o for o in prep.objects if o["id"] == "mem__core")
+
+
+def test_a_membrane_lands_with_a_separate_hydrophobic_core_band_under_the_lipids(lic):
+    prep = _scene(0.0, 50.0)
+    ids = [o["id"] for o in prep.objects]
+    assert ids.index("mem__core") < ids.index("mem")  # 叠在磷脂下面：先放
+    core, mem = _core(prep), next(o for o in prep.objects if o["id"] == "mem")
+    assert core["name"] == "疏水核心" and (core["x"], core["y"], core["w"], core["h"]) == (
+        mem["x"],
+        mem["y"],
+        mem["w"],
+        mem["h"],
+    )
+    assert (
+        core["stroke"] is False
+        and core["fill"] != mem["fill"]
+        and core["fill"] == mechanism._lighten(mem["fill"])
+    )  # noqa: SLF001
+    assert (
+        prep.glyph_meta["mem__core"]["host_made"] is True
+        and prep.glyph_meta["mem__core"]["array"] is True
+    )
+    # 宽 = 上下两排头基圆心之间（层厚 6 r × 头半径 0.8 = 4.8 mm）：每段多边形的上下边相距 4.8 mm，衬在尾巴后面
+    seg = core["subpaths"][0]["nodes"]
+    half = len(seg) // 2
+    assert abs(abs(seg[half - 1]["p"][1] - seg[half]["p"][1]) * core["h"] - 4.8) < 1e-3
+    # 两端收在最外侧磷脂头的圆心处（半个脂质间距 1.7 / 2 = 0.85 mm 内），不探出膜端
+    xs = [n["p"][0] * core["w"] for sp in core["subpaths"] for n in sp["nodes"]]
+    assert min(xs) == pytest.approx(0.85, abs=1e-3) and max(xs) == pytest.approx(
+        50.0 - 0.85, abs=1e-3
+    )
+    # 让位处同样断开：三个蛋白 = 四段
+    assert len(core["subpaths"]) == 4
+    objs = [{**o, "glyph": prep.glyph_meta[o["id"]]} for o in prep.objects]
+    assert not mechcheck.check(objs, catalog=prep.catalog, require_names=False)["failed"]
+
+
+def test_core_band_is_one_unbroken_segment_without_embedded_proteins_and_can_be_turned_off(lic):
+    one = mechanism.prepare(
+        [{"kind": "glyph", "name": "mem", "glyph": "membrane", "at_mm": [0, 0]}], ask=_real_ask()
+    )
+    assert len(_core(one)["subpaths"]) == 1
+    off = mechanism.prepare(
+        [{"kind": "glyph", "name": "mem", "glyph": "membrane", "at_mm": [0, 0], "core": False}],
+        ask=_real_ask(),
+    )
+    assert "mem__core" not in [o["id"] for o in off.objects]
+    with pytest.raises(mechanism.MechanismError):
+        mechanism.prepare(
+            [{"kind": "glyph", "name": "mem", "glyph": "membrane", "at_mm": [0, 0], "core": 1}],
+            ask=_real_ask(),
+        )
+
+
+def test_old_components_without_a_midline_just_get_no_band(lic):
+    base = _real_ask()
+
+    def old(cmd, payload):
+        r = base(cmd, payload)
+        if cmd == "mechanism.glyph" and payload["kind"] == "membrane":
+            r["info"].pop("midline")
+        return r
+
+    prep = mechanism.prepare(
+        [{"kind": "glyph", "name": "mem", "glyph": "membrane", "at_mm": [0, 0]}], ask=old
+    )
+    assert [o["id"] for o in prep.objects] == ["mem"]
+
+
+def test_style_presets_are_defaults_the_user_can_override(lic):
+    prep = _scene(0.0, 50.0)
+    mem, rec = (
+        next(o for o in prep.objects if o["id"] == "mem"),
+        next(o for o in prep.objects if o["id"] == "r0"),
+    )
+    assert (mem["strokePt"], mem["fill"]) == (0.6, "#f3dcc0") and (
+        rec["strokePt"],
+        rec["fill"],
+    ) == (0.85, "#d4dde6")
+    assert mem["strokePt"] < rec["strokePt"]  # 膜描边比蛋白细，退到蛋白后面
+    own = mechanism.prepare(
+        [
+            {
+                "kind": "glyph",
+                "name": "mem",
+                "glyph": "membrane",
+                "at_mm": [0, 0],
+                "style": {"strokePt": 2.0, "fill": "#ffffff"},
+            }
+        ],
+        ask=_real_ask(),
+    )
+    m2 = next(o for o in own.objects if o["id"] == "mem")
+    assert (m2["strokePt"], m2["fill"]) == (2.0, "#ffffff")
+    assert _core(own)["fill"] == "#ffffff"[:0] + mechanism._lighten("#ffffff")  # noqa: SLF001
+
+
+def test_core_band_follows_a_stretched_membrane_not_the_natural_size(lic):
+    """Codex #2384 P1：膜给了 `size_mm` 拉伸后，底带的中线要跟着缩放（40×8 拉到 80×16：底带约 80 mm 长、居中在 y = 8）。"""
+    prep = mechanism.prepare(
+        [
+            {
+                "kind": "glyph",
+                "name": "mem",
+                "glyph": "membrane",
+                "at_mm": [0, 0],
+                "size_mm": [80, 16],
+            }
+        ],
+        ask=_real_ask(),
+    )
+    core = _core(prep)
+    xs = [p["p"][0] * core["w"] for sp in core["subpaths"] for p in sp["nodes"]]
+    ys = [p["p"][1] * core["h"] for sp in core["subpaths"] for p in sp["nodes"]]
+    assert max(xs) - min(xs) > 80 * 0.9  # 不是只有 40 mm
+    assert abs((max(ys) + min(ys)) / 2 - 8.0) < 0.5  # 中线在拉伸后的 y = 8，不是 4
+
+
+def test_embedded_protein_measures_follow_its_own_size_mm(lic):
+    """Codex #2384 P1：蛋白给了 `size_mm`（6×12 拉到 12×24）时，跨膜中点按缩放后的 (6, 14) 对准中线 y = 34，间距宽度也按 12。"""
+    prep = _prep(
+        MEM, _prot("a", size_mm=[12, 24], params={"membrane_mm": 4.0})
+    )  # 跨膜长度由用户给定：本例只测定位
+    a = _by(prep)["a"]
+    assert abs((a["y"] + 14.0) - 34.0) < 1e-6
+    assert abs((a["x"] + 6.0) - 30.0) < 1e-6  # 单个蛋白居中（膜 x = 10..50 的中点）
+
+
+def test_ellipse_check_looks_at_the_handles_not_just_the_anchors():
+    """Codex #2384 P2：四个中点锚点 + 手柄不对（短手柄的圆角菱形 / 手柄贴锚点的正菱形）不是椭圆，不该被 native_shape 拦。"""
+    k = 0.5522847498
+
+    def quad(f):
+        return {
+            "closed": True,
+            "nodes": [
+                {"p": [0.5, 0], "in": [0.5 - f / 2, 0], "out": [0.5 + f / 2, 0]},
+                {"p": [1, 0.5], "in": [1, 0.5 - f / 2], "out": [1, 0.5 + f / 2]},
+                {"p": [0.5, 1], "in": [0.5 + f / 2, 1], "out": [0.5 - f / 2, 1]},
+                {"p": [0, 0.5], "in": [0, 0.5 + f / 2], "out": [0, 0.5 - f / 2]},
+            ],
+        }
+
+    assert mechcheck._fits_native(_path("p", [quad(k)])) == "ellipse"  # noqa: SLF001
+    assert mechcheck._fits_native(_path("p", [quad(0.15)])) is None  # noqa: SLF001
+    assert mechcheck._fits_native(_path("p", [quad(0.0)])) is None  # noqa: SLF001
+
+
+# ---- Codex #2384 P1（局部拉伸）：弯膜非等比拉伸时，让位窗口宽度按插入点处的局部弧长映射换算 ----
+def _stretched_scene(curv, size, at=None, log=None):
+    items = [
+        {
+            "kind": "glyph",
+            "name": "mem",
+            "glyph": "membrane",
+            "at_mm": [0, 20],
+            "size_mm": size,
+            "params": {"curvature": curv},
+        },
+        {
+            "kind": "glyph",
+            "name": "r0",
+            "glyph": "receptor_rtk",
+            "embed": {"membrane": "mem", **({"at": at} if at is not None else {})},
+            "params": {
+                "dimer": False,
+                "membrane_mm": 4.0,
+            },  # 用户亲手给的跨膜长度：本组用例只测沿膜方向的换算
+        },
+    ]
+    return mechanism.prepare(items, ask=_real_ask(log=log, curv=curv, length=40.0))
+
+
+def _last_inserts(log):
+    mem = [p for cmd, p in log if cmd == "mechanism.glyph" and p["kind"] == "membrane"]
+    return mem[-1]["params"]["inserts"]
+
+
+def test_local_stretch_at_a_near_horizontal_midpoint_keeps_the_full_opening(lic):
+    """曲率 0.3、膜 size_mm=[40,80]（自然 40×8，纵向 ×10）、蛋白在 0.5：该处切线近水平，局部拉伸 ≈ 1，
+    画布上的开口（= 跨膜宽）应 ≈ 原宽，而不是被平均拉伸倍数压到约一半。"""
+    log: list = []
+    prep = _stretched_scene(0.3, [40, 80], at=0.5, log=log)
+    ins = _last_inserts(log)[0]
+    ref = _real_ask()
+    tm_w = ref("mechanism.glyph", {"kind": "receptor_rtk", "params": {"dimer": False}})["info"][
+        "tm_width_mm"
+    ]
+    assert ins["at"] == pytest.approx(0.5, abs=1e-3)
+    assert ins["width_mm"] == pytest.approx(tm_w, rel=0.02)  # 自然宽 = 画布宽 / ≈1
+    core = _core(prep)
+    xs = sorted({round(p["p"][0] * core["w"], 6) for sp in core["subpaths"] for p in sp["nodes"]})
+    ends = []
+    for sp in core["subpaths"]:
+        px = [p["p"][0] * core["w"] for p in sp["nodes"]]
+        ends.append((min(px), max(px)))
+    ends.sort()
+    assert len(ends) == 2
+    assert ends[1][0] - ends[0][1] == pytest.approx(tm_w, rel=0.05)  # 底带开口 ≈ 跨膜宽
+    assert xs  # 有几何
+
+
+def test_uniform_stretch_local_equals_average(lic):
+    """等比拉伸（40×8 → 80×16）：局部 = 平均 = 2，自然宽 = 画布宽 / 2。"""
+    log: list = []
+    _stretched_scene(0.3, [80, 16], at=0.5, log=log)
+    tm_w = _real_ask()("mechanism.glyph", {"kind": "receptor_rtk", "params": {"dimer": False}})[
+        "info"
+    ]["tm_width_mm"]
+    assert _last_inserts(log)[0]["width_mm"] == pytest.approx(tm_w / 2, rel=0.02)
+
+
+def test_local_k_follows_the_tangent_direction_and_remap_is_monotone():
+    import math as _m
+
+    # 圆弧中线：自然尺寸下 θ 从 −45° 到 +45°，半径 10；法线 = (sin θ, −cos θ) 朝外（上）
+    n = 21
+    samples = []
+    for i in range(n):
+        th = _m.radians(-45 + 90 * i / (n - 1))
+        samples.append([10 * _m.sin(th), 10 - 10 * _m.cos(th), _m.sin(th), -_m.cos(th)])
+    accn = mechanism._midline_len(samples, 1.0, 1.0)  # noqa: SLF001
+    sx, sy = 1.0, 3.0
+    # 中点：切线水平 → k = sx；两端（θ = ±45°）：切线 45° → k = hypot(sx, sy) / √2
+    assert mechanism._local_k(samples, accn, 0.5, sx, sy) == pytest.approx(sx, abs=1e-6)  # noqa: SLF001
+    assert mechanism._local_k(samples, accn, 1.0, sx, sy) == pytest.approx(  # noqa: SLF001
+        _m.hypot(sx, sy) / _m.sqrt(2), abs=1e-6
+    )
+    assert mechanism._local_k(samples, accn, 0.0, sx, sy) == pytest.approx(  # noqa: SLF001
+        _m.hypot(sx, sy) / _m.sqrt(2), abs=1e-6
+    )
+    acc = mechanism._midline_len(samples, sx, sy)  # noqa: SLF001
+    vals = [mechanism._remap(accn, acc, accn[-1] * f / 10) for f in range(11)]  # noqa: SLF001
+    assert (
+        vals == sorted(vals)
+        and vals[0] == pytest.approx(0.0)
+        and vals[-1] == pytest.approx(acc[-1])
+    )
+    # 回来
+    assert mechanism._remap(acc, accn, vals[4]) == pytest.approx(accn[-1] * 0.4, abs=1e-9)  # noqa: SLF001
+
+
+def test_local_stretch_near_45_degrees_uses_the_tangent_at_the_insertion_point(lic):
+    """陡弧（圆弧 ±40°）上、非等比拉伸（纵向 ×3）：插入点接近 45° 处，局部拉伸 = √(sx²cos²θ + sy²sin²θ)，
+    给组件的自然宽度 × 局部倍数 = 画布上的跨膜宽；用平均倍数换算会明显偏离。"""
+    import math as _m
+
+    base = _real_ask()
+    R, TH = 28.0, _m.radians(40)
+
+    def ask(cmd, payload):
+        r = base(cmd, payload)
+        if cmd == "mechanism.glyph" and payload["kind"] == "membrane":
+            n = 41
+            pts = []
+            for i in range(n):
+                th = -TH + 2 * TH * i / (n - 1)
+                pts.append(
+                    [
+                        20 + R * _m.sin(th),
+                        12 + R * (1 - _m.cos(th)),
+                        _m.sin(th),
+                        -_m.cos(th),
+                    ]
+                )
+            r["info"]["midline"] = pts
+            r["info"]["natural_size_mm"] = [40, 20]
+        return r
+
+    log: list = []
+
+    def logged(cmd, payload):
+        log.append((cmd, copy.deepcopy(payload)))
+        return ask(cmd, payload)
+
+    items = [
+        {
+            "kind": "glyph",
+            "name": "mem",
+            "glyph": "membrane",
+            "at_mm": [0, 0],
+            "size_mm": [40, 60],
+            "params": {"curvature": 0.3},
+        },
+        {
+            "kind": "glyph",
+            "name": "r0",
+            "glyph": "receptor_rtk",
+            "embed": {"membrane": "mem", "at": 0.78},
+            "params": {
+                "dimer": False,
+                "membrane_mm": 4.0,
+            },  # 用户给定跨膜长度：本例只测沿膜方向的局部换算
+        },
+    ]
+    mechanism.prepare(items, ask=logged)
+    ins = _last_inserts(log)[0]
+    tm_w = base("mechanism.glyph", {"kind": "receptor_rtk", "params": {"dimer": False}})["info"][
+        "tm_width_mm"
+    ]
+    th = -TH + 2 * TH * ins["at"]  # 圆弧按弧长均匀：自然占比 → 角度
+    sx, sy = 1.0, 3.0
+    k_local = _m.sqrt((sx * _m.cos(th)) ** 2 + (sy * _m.sin(th)) ** 2)
+    assert abs(_m.degrees(th)) > 25  # 确实在陡处
+    assert ins["width_mm"] * k_local == pytest.approx(tm_w, rel=0.03)
+    k_avg = _m.sqrt((sx) ** 2 + (sy) ** 2) / 1.0  # 粗略的平均量级，仅用来说明两者不同
+    assert abs(ins["width_mm"] * k_avg - tm_w) > 0.05 * tm_w
+
+
+# ---- Codex #2409 P1：膜按 size_mm 纵向拉伸后，嵌入蛋白的跨膜长度要等于画出来的膜厚 ----
+def _thick_ask(log, thick=4.0, rng=(2.0, 20.0), tm_w=lambda mm: 1.0):
+    """膜：横直、自然 40×8、膜厚 `thick`；蛋白：跨膜长度随 membrane_mm 变（自然高 = 8 + membrane_mm，跨膜中点 y = 4 + mm/2）。"""
+
+    def ask(cmd, payload):
+        log.append((cmd, copy.deepcopy(payload)))
+        if cmd == "mechanism.catalog":
+            return {
+                "kinds": [
+                    {
+                        "kind": "membrane",
+                        "versions": [1],
+                        "default_size_mm": [40, 8],
+                        "params": [{"name": "inserts", "type": "inserts", "default": []}],
+                    },
+                    {
+                        "kind": "receptor_rtk",
+                        "versions": [1],
+                        "default_size_mm": [6, 12],
+                        "params": [
+                            {
+                                "name": "membrane_mm",
+                                "type": "number",
+                                "min": rng[0],
+                                "max": rng[1],
+                                "default": 4.0,
+                            }
+                        ],
+                    },
+                ]
+            }
+        if payload["kind"] == "receptor_rtk":
+            mm = payload["params"].get("membrane_mm", 4.0)
+            h = 8 + mm
+            return {
+                "version": 1,
+                "subpaths": [
+                    {
+                        "closed": True,
+                        "nodes": [{"p": [0, 0]}, {"p": [1, 0]}, {"p": [1, 1]}, {"p": [0, 1]}],
+                    }
+                ],
+                "ports": {"membrane": [0.5, (4 + mm / 2) / h]},
+                "info": {
+                    "natural_size_mm": [6, h],
+                    "tm_mid_mm": [3, 4 + mm / 2],
+                    "tm_width_mm": tm_w(mm),
+                    "tm_length_mm": mm,
+                },
+            }
+        pts = [[40 * k / 20, 4, 0, -1] for k in range(21)]
+        return {
+            "version": 1,
+            "array": True,
+            "subpaths": [{"closed": False, "nodes": [{"p": [0, 0.5]}, {"p": [1, 0.5]}]}],
+            "ports": {"center": [0.5, 0.5]},
+            "info": {
+                "natural_size_mm": [40, 8],
+                "thickness_mm": thick,
+                "pitch_mm": 1.0,
+                "midline": pts,
+                "core_half_width_mm": 0.4,
+            },
+        }
+
+    return ask
+
+
+def _thick_scene(mem_size, prot_size=None, ask=None):
+    prot = {"kind": "glyph", "name": "r", "glyph": "receptor_rtk", "embed": {"membrane": "mem"}}
+    if prot_size:
+        prot["size_mm"] = prot_size
+    items = [
+        {
+            "kind": "glyph",
+            "name": "mem",
+            "glyph": "membrane",
+            "at_mm": [0, 20],
+            "size_mm": mem_size,
+        },
+        prot,
+    ]
+    return mechanism.prepare(items, ask=ask)
+
+
+def _last_mm(log):
+    return [
+        p["params"]["membrane_mm"]
+        for c, p in log
+        if c != "mechanism.catalog" and p["kind"] == "receptor_rtk"
+    ][-1]
+
+
+def test_embedded_protein_spans_a_vertically_stretched_membrane(lic):
+    """膜 40×8 拉到 40×24（纵向 ×3）：画出的膜厚 4 × 3 = 12，蛋白（未拉伸）要按 membrane_mm = 12 重新生成。"""
+    log = []
+    _thick_scene([40, 24], ask=_thick_ask(log))
+    assert abs(_last_mm(log) - 12.0) < 1e-6
+
+
+def test_embedded_protein_with_its_own_stretch_divides_by_its_vertical_scale(lic):
+    """蛋白自己纵向 ×2（size_mm 高 = 2 × 自然高）：组件要的自然跨膜长度 = 画出的膜厚 / 2。"""
+    log = []
+    _thick_scene([40, 24], prot_size=[6, 2 * (8 + 6.0)], ask=_thick_ask(log))
+    mm = _last_mm(log)
+    assert abs(mm * (2 * (8 + 6.0)) / (8 + mm) - 12.0) < 0.05  # 画出的跨膜长度 ≈ 12
+
+
+def test_unstretched_membrane_does_not_re_request_the_protein(lic):
+    log = []
+    _thick_scene([40, 8], ask=_thick_ask(log))
+    asks = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "receptor_rtk"]
+    assert len(asks) == 1 and abs(asks[0]["params"]["membrane_mm"] - 4.0) < 1e-6
+
+
+def test_a_membrane_far_thicker_than_the_glyph_allows_is_refused_not_drawn_short(lic):
+    """Codex 的例子：40×8 拉到 40×80（膜厚 4 → 40），而该图元跨膜长度最多 5.5：跨不了 → bad_item，不静默画不跨膜的蛋白。"""
+    with pytest.raises(mechanism.MechanismError) as e:
+        _thick_scene([40, 80], ask=_thick_ask([], rng=(3.5, 5.5)))
+    assert e.value.code == "bad_item"
+
+
+def test_insertion_window_uses_the_regenerated_protein_measures(lic):
+    """Codex #2410 P1：跨膜宽度随 membrane_mm 变（这里 = mm / 4）时，重新要几何之后让位窗口要按**新的**跨膜宽算。"""
+    log = []
+    _thick_scene([40, 24], ask=_thick_ask(log, tm_w=lambda mm: mm / 4))
+    mem_asks = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "membrane"]
+    ins = mem_asks[-1]["params"]["inserts"]
+    assert len(ins) == 1 and abs(ins[0]["width_mm"] - 12.0 / 4) < 1e-6  # 新跨膜宽 3，不是旧的 1
+
+
+def test_tm_length_and_placement_iterate_together_on_a_stretched_arc(lic):
+    """Codex #2410 P1（第二条）：圆弧膜（半径 20、±60°）从 40×20 拉到 40×60，蛋白宽 30、跨膜中点 x 随 membrane_mm 移动——
+    重新要几何后自动排布的插入点会移，长度要按**最终**插入点处画出的膜厚定（交替迭代到稳定）。"""
+    import math as _m
+
+    log = []
+    R, half = 20.0, _m.radians(60)
+    pts = []
+    for k in range(41):
+        a = -half + 2 * half * k / 40
+        x, y = 20 + R * _m.sin(a), 20 - R * _m.cos(a) + R * _m.cos(half)
+        pts.append([x, y, _m.sin(a), -_m.cos(a)])
+    base = _thick_ask(log, thick=4.0)
+
+    def ask(cmd, payload):
+        if cmd != "mechanism.catalog" and payload["kind"] == "membrane":
+            r = base(cmd, payload)
+            r["info"]["natural_size_mm"] = [40, 20]
+            r["info"]["midline"] = pts
+            return r
+        r = base(cmd, payload)
+        if cmd != "mechanism.catalog" and payload["kind"] == "receptor_rtk":
+            mm = payload["params"].get("membrane_mm", 4.0)
+            r["info"]["natural_size_mm"] = [30, 8 + mm]
+            r["info"]["tm_mid_mm"] = [min(29.0, 15 + (mm - 4) * 2), 4 + mm / 2]
+        return r
+
+    _thick_scene([40, 60], ask=ask)
+    mm = _last_mm(log)
+    mem = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "membrane"][-1]
+    at = mem["params"]["inserts"][0]["at"]  # 自然弧长占比（最终插入点）
+    acc = [0.0]
+    for a, b in zip(pts, pts[1:]):
+        acc.append(acc[-1] + _m.hypot(b[0] - a[0], b[1] - a[1]))
+    target = at * acc[-1]
+    i = max(j for j in range(len(acc) - 1) if acc[j] <= target + 1e-9)
+    t = (target - acc[i]) / ((acc[i + 1] - acc[i]) or 1)
+    nx = pts[i][2] + (pts[i + 1][2] - pts[i][2]) * t
+    ny = pts[i][3] + (pts[i + 1][3] - pts[i][3]) * t
+    n = _m.hypot(nx, ny)
+    shown = 4.0 / _m.hypot(nx / n / 1.0, ny / n / 3.0)
+    assert abs(mm - shown) <= 0.02 * shown
+
+
+# ---- 6.D：Agent 端到端——工具说明里认得的图元与参数，必须与真组件的 catalog 一致 ----
+def test_items_doc_names_every_kind_and_param_of_the_real_catalog():
+    cat = json.loads((Path(__file__).parent / "fixtures" / "pro_catalog.json").read_text("utf-8"))[
+        "catalog"
+    ]
+    doc = mechanism.ITEMS_DOC
+    for kind in cat["kinds"]:
+        assert kind["kind"] in doc, kind["kind"]
+        for p in kind["params"]:
+            assert p["name"] in doc, (kind["kind"], p["name"])
+            if p["type"] == "number":
+                lo, hi = p["min"], p["max"]
+                assert (f"{lo:g}" in doc.replace("−", "-")) and (f"{hi:g}" in doc), (
+                    p["name"],
+                    lo,
+                    hi,
+                )
+
+
+def test_bad_item_says_which_param_and_what_range_is_allowed(lic):
+    mem = {
+        "kind": "glyph",
+        "name": "mem",
+        "glyph": "membrane",
+        "at_mm": [10, 30],
+        "params": {"curvature": 0.9},
+    }
+    with pytest.raises(mechanism.MechanismError) as e:
+        mechanism.prepare([mem], ask=_real_ask())
+    assert e.value.field == "mem: param curvature range -0.35..0.35"
+    bad_kind = {**mem, "glyph": "nope", "params": {}}
+    with pytest.raises(mechanism.MechanismError) as e2:
+        mechanism.prepare([bad_kind], ask=_real_ask())
+    assert "glyph unknown" in e2.value.field and "membrane" in e2.value.field
+    unknown = {**mem, "params": {"colour": 1}}
+    with pytest.raises(mechanism.MechanismError) as e3:
+        mechanism.prepare([unknown], ask=_real_ask())
+    assert "param colour unknown (allowed:" in e3.value.field and "curvature" in e3.value.field
+
+
+# ---- 6.D：免费条目贴着机理图条目放（item 锚点）、含机理图条目的 add 上限 ----
+def _anc(name, point, off=(0, 0)):
+    return {"anchor": {"item": {"name": name, "point": point}}, "offset_mm": list(off)}
+
+
+def _mech_batch(extra=()):
+    return [
+        {"kind": "frame", "name": "frm", "title": "t", "at_mm": [2, 2], "size_mm": [70, 60]},
+        {**MEMBRANE, "name": "mem", "frame": "frm", "at_mm": [10, 30], "block": "细胞膜"},
+        {
+            "kind": "glyph",
+            "name": "r1",
+            "glyph": "receptor_rtk",
+            "frame": "frm",
+            "block": "细胞膜",
+            "embed": {"membrane": "mem"},
+            "params": {"dimer": False},
+        },
+        *extra,
+    ]
+
+
+def _plan_real(items):
+    return ve.propose_memory(
+        _canvas(), [_add(*items)], context={"mechanism_ask": _real_ask(), "locale": "zh"}
+    )
+
+
+def test_free_items_can_anchor_on_a_glyph_and_on_the_frame(lic):
+    items = _mech_batch(
+        [
+            {"kind": "shape", "name": "lig", "shape": "ellipse", "at": _anc("r1", "n", (0, -6)),
+             "size_mm": [4, 4], "attach": "center", "frame": "frm"},
+            {"kind": "arrow", "name": "bind", "from": _anc("lig", "s"), "to": _anc("r1", "n"),
+             "frame": "frm"},
+            {"kind": "text", "name": "t_f", "text": "框", "at": _anc("frm", "nw", (1, 1)),
+             "attach": "nw", "frame": "frm"},
+        ]
+    )  # fmt: skip
+    res = _plan_real(items)
+    assert res["ok"], res
+    by = {o.get("name"): o for o in res["objects"]}
+    rec = next(o for o in res["objects"] if str(o.get("name", "")).startswith("受体"))
+    lig = next(o for o in res["objects"] if o.get("name") == "形状 · lig")
+    # 配体中心在受体顶边上方 6 mm、水平对齐受体中心
+    assert abs((lig["x"] + lig["w"] / 2) - (rec["x"] + rec["w"] / 2)) < 0.05
+    assert abs((lig["y"] + lig["h"] / 2) - (rec["y"] - 6)) < 0.05
+    assert by  # 有对象
+
+
+def test_a_free_item_may_not_reuse_a_glyph_name(lic):
+    items = _mech_batch(
+        [
+            {
+                "kind": "shape",
+                "name": "r1",
+                "shape": "ellipse",
+                "at": _anc("r1", "n"),
+                "size_mm": [2, 2],
+                "frame": "frm",
+            }
+        ]
+    )
+    res = _plan_real(items)
+    assert res["ok"] is False and res["errors"][0]["code"] == "duplicate_name"
+
+
+def test_anchoring_on_an_unknown_item_is_still_unknown_ref(lic):
+    items = _mech_batch(
+        [{"kind": "text", "name": "t", "text": "x", "at": _anc("zzz", "n"), "frame": "frm"}]
+    )
+    assert _plan_real(items)["errors"][0]["code"] == "unknown_ref"
+
+
+def test_add_size_caps_are_12_for_free_only_and_24_with_mechanism_items(lic):
+    free = [
+        {
+            "kind": "text",
+            "name": f"t{i}",
+            "text": "x",
+            "at": {"anchor": {"panel": {"id": "P1", "point": "nw"}}, "offset_mm": [i, 0]},
+        }
+        for i in range(13)
+    ]
+    res = ve.propose_memory(_canvas(), [_add(*free)])
+    assert res["ok"] is False and res["errors"][0] == {
+        "code": "bad_op",
+        "index": 0,
+        "field": "items: at most 12 per add",
+    }
+    many = _mech_batch(
+        [
+            {
+                "kind": "text",
+                "name": f"t{i}",
+                "text": "x",
+                "at": _anc("frm", "nw", (1 + 3 * i, 1)),
+                "attach": "nw",
+                "frame": "frm",
+            }
+            for i in range(21)
+        ]
+    )
+    assert len(many) == 24 and "at most" not in str(_plan_real(many).get("errors"))
+    res = _plan_real(
+        [
+            *many,
+            {"kind": "text", "name": "t_x", "text": "x", "at": _anc("frm", "nw"), "frame": "frm"},
+        ]
+    )
+    assert res["errors"][0]["field"] == "items: at most 24 per add"
+
+
+def test_anchor_boxes_use_the_rotated_extent_and_the_explicit_name_map():
+    from types import SimpleNamespace
+
+    objs = [
+        {"id": "r", "x": 10.0, "y": 0.0, "w": 4.0, "h": 20.0, "rotationDeg": 90.0},
+        {"id": "m__core", "x": 0, "y": 0, "w": 5, "h": 5},
+        {"id": "frm__box", "x": 1.0, "y": 2.0, "w": 30.0, "h": 40.0},
+    ]
+    prep = SimpleNamespace(objects=objs, anchor_ids={"r": "r", "frm": "frm__box", "m": "m"})
+    boxes = mechanism.anchor_boxes(prep)
+    assert set(boxes) == {"r", "frm"}  # 底带没有条目名；`m` 的对象不在表里就不出
+    x, y, w, h = boxes["r"]  # 竖条绕中心转 90° → 横条（中心 (12, 10) 不变）
+    assert (round(x, 6), round(y, 6), round(w, 6), round(h, 6)) == (2.0, 8.0, 20.0, 4.0)
+    assert boxes["frm"] == (1.0, 2.0, 30.0, 40.0)
+
+
+def test_item_names_may_not_collide_with_host_made_object_ids(lic):
+    """Codex #2388 P1：真图元名叫 `r` 与 `r__box`、或以 `__core` 结尾时，不许悄悄覆盖 / 漏掉锚点——条目名直接拒收这两个后缀。"""
+    for bad in ("r__box", "x__core"):
+        items = _mech_batch(
+            [
+                {
+                    "kind": "glyph",
+                    "name": bad,
+                    "glyph": "receptor_rtk",
+                    "frame": "frm",
+                    "block": "细胞膜",
+                    "embed": {"membrane": "mem"},
+                }
+            ]
+        )
+        res = _plan_real(items)
+        assert res["ok"] is False and res["errors"][0]["code"] == "bad_item", bad
+        assert "__box or __core" in res["errors"][0]["field"]
+    frame_named = _mech_batch()
+    frame_named[0] = {**frame_named[0], "name": "f__box"}
+    assert _plan_real(frame_named)["errors"][0]["code"] == "bad_item"
+
+
+def test_every_mechanism_item_is_anchorable_by_its_own_name(lic):
+    items = _mech_batch(
+        [
+            {
+                "kind": "text",
+                "name": "t_f",
+                "text": "框",
+                "at": _anc("frm", "nw", (1, 1)),
+                "attach": "nw",
+                "frame": "frm",
+            },
+            {
+                "kind": "text",
+                "name": "t_r",
+                "text": "受",
+                "at": _anc("r1", "ne", (1, 0)),
+                "attach": "w",
+                "frame": "frm",
+            },
+            {
+                "kind": "text",
+                "name": "t_m",
+                "text": "膜",
+                "at": _anc("mem", "sw", (0, 2)),
+                "attach": "nw",
+                "frame": "frm",
+            },
+        ]
+    )
+    assert _plan_real(items)["ok"]

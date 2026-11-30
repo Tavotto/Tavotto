@@ -665,6 +665,12 @@ interface DocumentState {
    * （ADR 0081 §十二）。只用于独立的一条历史：事务开着时先收尾
    */
   commit: (label: UiMessage, recipe: Recipe, opts?: CommitOptions) => void
+  /**
+   * 写**指定画布**并记进那块画布自己的撤销栈（ADR 0216 §三：投稿核对一次改好几块画布）。
+   * 激活画布 = `commit`；非激活画布改它的快照、把这一条压进 `canvasSessions[id].past`，
+   * 切过去之后 ⌘Z 撤回的就是它。画布不存在 / 补丁为空 / 写入被挡时什么都不做，返回 false。
+   */
+  commitCanvas: (id: string, label: UiMessage, recipe: Recipe, opts?: CommitOptions) => boolean
   /** 不进历史的即时修改（仅在事务中使用） */
   beginTxn: (label: UiMessage) => void
   txnUpdate: (recipe: Recipe) => void
@@ -873,6 +879,37 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       ...pushHistory(state, { label, patches, inverse, ...(sizeBasis.length ? { sizeBasis } : {}) }),
     })
     noteCommit(label, state, next, patches, false)
+  },
+
+  commitCanvas: (id, label, recipe, opts) => {
+    if (writesBlocked()) return false
+    const state = get()
+    if (id === state.activeCanvasId) {
+      const before = state.doc
+      get().commit(label, recipe, opts)
+      return get().doc !== before
+    }
+    const canvas = state.canvases.find((c) => c.id === id)
+    if (!canvas) return false
+    const base = canvasToDoc(canvas)
+    const [next, patches, inverse] = produceStamped(base, recipe, opts)
+    if (!patches.length) return false
+    const session = state.canvasSessions[id] ?? { past: [], future: [] }
+    let entry: HistoryEntry
+    if (opts?.undoAlso) {
+      // 与 commit 同一写法：撤销落在「操作之前 + undoAlso」上，重做先撤掉 extra 再重放
+      const [, extra, extraInverse] = produceWithPatches(base, opts.undoAlso)
+      entry = { label, patches: [...extraInverse, ...patches], inverse: [...inverse, ...extra] }
+    } else {
+      const sizeBasis = sizeBasisOf(base, next, patches)
+      entry = { label, patches, inverse, ...(sizeBasis.length ? { sizeBasis } : {}) }
+    }
+    set({
+      canvases: state.canvases.map((c) => (c.id === id ? docToCanvas(next, id) : c)),
+      // 走 pushHistory：编辑埋点 / 活动信号与激活画布的 commit 一样（栈是那块画布的）
+      canvasSessions: { ...state.canvasSessions, [id]: pushHistory({ ...state, past: session.past }, entry) as CanvasSession },
+    })
+    return true
   },
 
   amendLast: (entry, recipe) => {

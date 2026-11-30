@@ -298,6 +298,8 @@ def _log_gui_backend(event: dict) -> None:
 #: 与 native bridge 同一个装配点（`bridgeboot.install_unreadable_import_skipper`）：用户脚本往 `sys.path` 里塞了
 #: 当前账户读不了的项目外目录时，换下一个位置继续找，而不是让整次 import 挂在 `PermissionError` 上。
 bridgeboot.install_unreadable_import_skipper(_log_import_skip)
+#: 项目的运行环境里的 DLL 目录（ADR 0221 修订 §九-2）：与 native bridge 同一个装配点，在用户脚本之前
+bridgeboot.install_run_dll_directories()
 
 import matplotlib  # noqa: E402 —— safe 档由 Tavotto 挑解释器，backend 在装引擎之前钉死
 
@@ -333,9 +335,18 @@ def _repair_incomplete_font_registry() -> bool:
 
         if usable(manager.ttflist):
             return False
-        fresh = font_manager.FontManager()
-        if not usable(fresh.ttflist):
-            return False
+        # Fast path: the default family ships inside Matplotlib itself
+        # (mpl-data/fonts/ttf). Read only those files first. A full
+        # FontManager() also enumerates every system font (on macOS through
+        # `system_profiler`, ~20 s), and since the user's cache is never
+        # rewritten, every new worker would pay that again on each build.
+        fresh_ttf = _bundled_ttf_entries(font_manager)
+        fresh_afm = []
+        if not usable(fresh_ttf):
+            fresh = font_manager.FontManager()
+            if not usable(fresh.ttflist):
+                return False
+            fresh_ttf, fresh_afm = fresh.ttflist, fresh.afmlist
 
         def key(entry):
             return tuple(
@@ -364,8 +375,8 @@ def _repair_incomplete_font_registry() -> bool:
             return keep + [entry for entry in discovered if key(entry) not in known]
 
         clear_cached = manager._findfont_cached.cache_clear
-        ttf = merged(manager.ttflist, fresh.ttflist)
-        afm = merged(manager.afmlist, fresh.afmlist)
+        ttf = merged(manager.ttflist, fresh_ttf)
+        afm = merged(manager.afmlist, fresh_afm)
         manager.ttflist[:] = ttf
         manager.afmlist[:] = afm
         clear_cached()
@@ -376,6 +387,22 @@ def _repair_incomplete_font_registry() -> bool:
             file=sys.stderr,
         )
         return False
+
+
+def _bundled_ttf_entries(font_manager) -> list:
+    """FontEntry list for the TrueType faces shipped in Matplotlib's own data dir.
+
+    Unreadable files are skipped, as Matplotlib's own scan does; an empty list
+    sends the caller to the full system rescan.
+    """
+    ttf_dir = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
+    out = []
+    for path in sorted(font_manager.findSystemFonts(fontpaths=[ttf_dir], fontext="ttf")):
+        try:
+            out.append(font_manager.ttfFontProperty(font_manager.get_font(path)))
+        except Exception:  # noqa: BLE001 — same tolerance as FontManager's own scan
+            continue
+    return out
 
 
 #: safe worker 要装进私有包的引擎模块——**整条平铺 import 闭包**，一次装完
@@ -777,6 +804,9 @@ def _patched_savefig(self, fname, *args, **kwargs):
     """
     if not _intercept:
         return _REAL_SAVEFIG(self, fname, *args, **kwargs)
+    figcapture.snapshot_font_rc(
+        self
+    )  # 存盘这一刻的 font.<通用族>（#2396）；之后在 instrument 前钉进 Text
     to_path = figcapture.savefig_targets_path(fname)
     if to_path and BLOCKED_OPS is not None:
         # 拦截不落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）
@@ -1728,6 +1758,9 @@ class Worker(wireproto.V1Handler):
         self._probe_misses = figcapture.ProbeMisses()
         #: 守卫拦下的关键文件操作账本（P01a）：`build()` 里换成这一轮的那本，模块级 `BLOCKED_OPS` 指向同一本。
         self._blocked_ops: "figcapture.BlockedFileOps | None" = None
+        #: build 载荷带 `selftest_probe: true`（只有修复会话的环境自检探针会发，ADR 0221 §五）才为真：
+        #: 之后成功与失败的回复都带账本的位置类别与摘要。不带就一字不变。
+        self._selftest_probe = False
         SESSION = SafeSession(self.out_dir, self.preview_dpi)
         SESSION.frame_project_root = str(self.figures_dir)
         SESSION.savefig_observations = figcapture.SavefigObservations(
@@ -2982,6 +3015,28 @@ class Worker(wireproto.V1Handler):
         except Exception:  # noqa: BLE001
             return []
 
+    def configure_selftest_probe(self, payload: dict) -> None:
+        """协议层钩子：build 载荷里的 `selftest_probe`（布尔）。别的值一律当没给。"""
+        self._selftest_probe = payload.get("selftest_probe") is True
+
+    def selftest_probe_facts(self) -> dict:
+        """协议层钩子：探针开关打开时，回复（成功与失败都）带账本的**位置类别**与摘要；没开就 `{}`。
+
+        `selftest_zones` = `BlockedFileOps.zones`（`[{op, kind, zone, count}]`，路径不出进程）；
+        `selftest_fidelity` = 账本 `summary()`（闭集枚举 + 计数）。位置的根：输出目录、会话沙盒、项目（图库根）、系统临时目录。"""
+        ledger = self._blocked_ops
+        if not self._selftest_probe or ledger is None:
+            return {}
+        import tempfile
+
+        roots = [
+            ("out", self.out_dir),
+            ("sandbox", self.sandbox),
+            ("project", self.figures_dir),
+            ("temp", tempfile.gettempdir()),
+        ]
+        return {"selftest_zones": ledger.zones(roots), "selftest_fidelity": ledger.summary()}
+
     def external_module_facts(self) -> dict:
         """协议层（`wireproto`）的钩子：build 失败的错误也带上同一份事实（成功路径在 `build_result`）。
         没有就回 `{}`——响应形状与没装这层观察时逐字节相同（加字段，不升协议版本）。"""
@@ -3142,6 +3197,7 @@ class Worker(wireproto.V1Handler):
             **self._probe_miss_facts(),
             # 脚本自己加进 sys.path 的项目外目录里加载过的本地模块（诊断包「脚本源码」用）：同样只在有时才有
             **self.external_module_facts(),
+            **self.selftest_probe_facts(),
             # 本次 build 实际用到的每一问（ADR 0099 §二）：写回的一次性重放按它严格重放；T08 起带上下文摘要，
             # 口令那一问只有 `secret: true`、没有答案（记账里本来就没有）
             "script_inputs": [

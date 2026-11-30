@@ -78,14 +78,9 @@ V1_WIDTH_PATHS = {"widths_mm.single": "single", "widths_mm.double": "double"}
 V1_COLUMNS = {"single-column": "single", "double-column": "double"}
 #: v1 `affects` → `source_state`
 V1_STATES = {"preflight": "preflight", "advice": "advice", "info": "confirm"}
-#: v2 的阶段：`accepted` 并入 production（ADR 0218 §三），`unknown` 当作 any
-V2_STAGES = {
-    "any": "any",
-    "unknown": "any",
-    "submission": "submission",
-    "production": "production",
-    "accepted": "production",
-}
+#: v2 的阶段 → v1 三档：与预检折叠同一份（`profiles/check_catalog.yaml` 生成的 `V2_STAGE`，ADR 0218 §三），
+#: 不在这里另写一份——另写的那份曾把 revision 落成 any，而预检把它归 production。
+V2_STAGES = journalfacts_fold._STAGE
 
 
 def licensed() -> bool:
@@ -137,6 +132,9 @@ def _v1_rows(journal_id: str, catalog: dict | None) -> list[dict]:
                     "conditions": {"column": column} if column else {},
                     **base,
                 }
+                # 栏位 id 不在 `V1_COLUMNS` 里（Science 的 1-column / 2-columns / 3-columns）：条件里不写，
+                # 稳定 id 仍要分得开，否则三档同 id，点一档等于点三档
+                row["origin"] = {**base["origin"], "column_id": str(col.get("id") or width)}
                 row["source_state"] = (
                     "preflight" if judged else "confirm"
                 )  # 按这一栏的 qualifier，不按整条规则
@@ -378,7 +376,7 @@ def stable_id(origin: dict, conditions: dict) -> str:
     if origin.get("catalog") == "v2":
         return f"v2:{origin.get('fact_id')}"
     sid = f"v1:{origin.get('path')}"
-    column = (conditions or {}).get("column")
+    column = (conditions or {}).get("column") or origin.get("column_id")
     if origin.get("path") == "page_columns" and column:
         sid += f"#{column}"
     return sid
@@ -414,7 +412,8 @@ class SubmissionCheckError(Exception):
 
 
 STATES = ("pass", "choose", "fixable", "confirm", "not_applicable")
-OPS = ("canvas.width", "text.size", "text.family")
+OPS = ("canvas.width", "text.size", "text.family", "line.width")
+MAX_LINE_PT = 20.0
 MIN_PT, MAX_PT = 1.0, 200.0
 MAX_WIDTH_MM = 2000.0
 
@@ -528,6 +527,10 @@ def _validate_result(result: object, payload: dict) -> dict:
             w = op.get("width_mm")
             if not canvas.get("width_adjustable") or not _number(w) or not 0 < w <= MAX_WIDTH_MM:
                 raise SubmissionCheckError("invalid_plan", "canvas.width")
+        elif op["op"] == "line.width":
+            w = op.get("width_pt")
+            if not _number(w) or not 0 < w <= MAX_LINE_PT:
+                raise SubmissionCheckError("invalid_plan", "line.width")
         else:
             refs = _strs(op.get("texts"))
             if not refs:
@@ -602,27 +605,56 @@ def _check_op_against_row(op: dict, row: dict, texts: dict) -> None:
                 raise SubmissionCheckError("invalid_plan", "panel label in a body-text op")
     if op["op"] == "canvas.width" and row["check"] != "width_final":
         raise SubmissionCheckError("invalid_plan", "canvas.width on a non-width row")
+    if op["op"] == "line.width" and (
+        row["check"] != "line_width_min" or op["width_pt"] < row["value"] - 0.05
+    ):
+        raise SubmissionCheckError(
+            "invalid_plan", "line.width on a non-line row / below the minimum"
+        )
 
 
-def chosen_ops(checked: dict, rows: list[dict], accept: list[str]) -> list[dict]:
+def chosen_ops(
+    checked: dict,
+    rows: list[dict],
+    accept: list[str],
+    scoped: dict[str, set[str]] | None = None,
+) -> list[dict]:
     """这次要落的操作：判过（preflight）的行自动落；别的行只有用户点过（`accept` 里有它的稳定 id 或别名）才落。
+    `scoped`：只在某几块画布上点过的（稳定 id → 画布短号；如「图 3 放单栏」只给图 3，不连带别的也要选栏的图）。
     同一个操作被几条要求引用只落一次。图宽先落（字号要按新的缩放算）。"""
     wanted = set(accept)
+    scoped = scoped or {}
     by_ref = {r["ref"]: r for r in rows}
     picked: dict[str, dict] = {}
     for ref, item in checked["requirements"].items():
         row = by_ref[ref]
-        if row["source_state"] != "preflight" and not ({row["id"], *row["aliases"]} & wanted):
+        names = {row["id"], *row["aliases"]}
+        everywhere = bool(names & wanted)
+        here = set().union(*(scoped.get(n, set()) for n in names))
+        if row["source_state"] != "preflight" and not everywhere and not here:
             continue
-        accepted = bool({row["id"], *row["aliases"]} & wanted)
         for pc in item.get("per_canvas") or []:
+            accepted = everywhere or pc.get("canvas") in here
+            if row["source_state"] != "preflight" and not accepted:
+                continue
             # 判过的行只自动落「能改」的；「要你选」（如栏宽二选一）只在用户点了那一条之后才落（ADR 0216 §五）
             ok_states = ("fixable", "choose") if accepted else ("fixable",)
             if pc.get("state") not in ok_states:
                 continue
             for oref in pc.get("ops") or []:
                 picked.setdefault(oref, {**checked["ops"][oref], "row": ref})
-    order = {"canvas.width": 0, "text.size": 1, "text.family": 2}
+    # 一块画布只能是一档宽度：同一块画布挑中了不止一个改宽度（如组头「全部处理」把单栏、双栏都点了）就一个都不落，
+    # 那几条留在「要你选」
+    widths: dict[str, set] = {}
+    for o in picked.values():
+        if o["op"] == "canvas.width":
+            widths.setdefault(o["canvas"], set()).add(float(o["width_mm"]))
+    picked = {
+        k: o
+        for k, o in picked.items()
+        if o["op"] != "canvas.width" or len(widths[o["canvas"]]) == 1
+    }
+    order = {"canvas.width": 0, "text.size": 1, "text.family": 2, "line.width": 3}
     return sorted(picked.values(), key=lambda o: (order[o["op"]], o["ref"]))
 
 
@@ -785,6 +817,8 @@ def _measure(ci: int, c: Canvas) -> tuple[dict, dict[str, tuple[Figure, str]]]:
         "texts": texts,
         "panel_labels_known": known,
         "preflight": sorted({i["id"] for f in c.figures for i in _issues(f, c.profile)}),
+        # 页面上最细的那根数据线（pt；与预检「数据线宽下限」同一个求值器量）；没有数据线 = None
+        "line_width_min_pt": _min_line_pt(c),
     }
     return payload, where
 
@@ -855,11 +889,67 @@ def _applicable(row: dict, t: dict) -> bool:
     return True
 
 
+def _thin_lines(fig: Figure, profile: dict | None, below: float) -> list[tuple[str, float]]:
+    """这张图上页面有效线宽低于 `below` 的数据线 `(gid, 有效 pt)`：照预检「数据线宽下限」同一个求值器
+    （`line-width-below-min`），把下限临时设成 `below` 来量。"""
+    from . import specfix
+
+    if fig.manifest is None:
+        return []
+    prof = copy.deepcopy(profile or {})
+    prof["min_line_width_pt"] = below
+    sev = dict(prof.get("severity") or {})
+    sev["line-width-below-min"] = "warn"
+    prof["severity"] = sev
+    out = []
+    for i in specfix.profile_issues(fig.manifest, prof, fig.scale):
+        eff = (i.get("detail") or {}).get("effective_pt")
+        if i.get("id") == "line-width-below-min" and i.get("gids") and _number(eff):
+            out.append((str(i["gids"][0]), float(eff)))
+    return out
+
+
+#: 量最细数据线时的「下限」：比任何期刊的要求都大，所有数据线都会被报出来
+_LINE_PROBE_PT = 1000.0
+
+
+def _min_line_pt(c: Canvas) -> float | None:
+    vals = [eff for f in c.figures for _, eff in _thin_lines(f, c.profile, _LINE_PROBE_PT)]
+    return round(min(vals), 3) if vals else None
+
+
+def _apply_lines(c: Canvas, op: dict) -> bool:
+    """线宽：把这块画布上低于目标的数据线加粗到目标（页面有效值），直接写 `linewidth` 覆盖再渲染。
+    免费的 specfix 没有「数据线宽下限」这条修法（它只把线宽吸到档位），所以这一步在这里做；改完由调用方重新量。"""
+    from .specfix import _field, _has
+
+    want = float(op["width_pt"])
+    done = True
+    for fig in c.figures:
+        thin = dict(_thin_lines(fig, c.profile, want - 1e-9))
+        if not thin:
+            continue
+        by_gid = {str(e.get("gid")): e for e in (fig.manifest or {}).get("elements") or []}
+        patches = list(fig.patches)
+        for gid in thin:
+            el = by_gid.get(gid)
+            if el is None or not _has(el, "linewidth") or not _number(_field(el, "linewidth")):
+                done = False  # 这根线没有可改的线宽：改不了，留在「需要你确认」
+                continue
+            patches = _upsert(patches, gid, "linewidth", round(want / fig.scale, 3))
+        if patches != fig.patches:
+            _render(fig, patches)
+    return done
+
+
 def _remeasure_ok(op: dict, row: dict, c: Canvas) -> bool:
     """落完之后对真实渲染重新量：**这块画布上这条要求管的全部文字**都满足才算（不只看改过的那几处，
     也算上改不了的画布级文字）。改了的照样保留；还有不满足的，这条在这块画布上留在「需要你确认」。"""
     if op["op"] == "canvas.width":
         return satisfied(row, float(c.page["w"]))
+    if op["op"] == "line.width":
+        low = _min_line_pt(c)
+        return low is not None and satisfied(row, low)
     key = "family" if op["op"] == "text.family" else "size_pt"
     texts: list[dict] = []
     for fig in c.figures:
@@ -888,10 +978,49 @@ def _rejudge(row: dict, c: Canvas) -> bool | None:
     return not any(i["id"] == rule for f in c.figures for i in _issues(f, c.profile))
 
 
-def _final_state(row: dict, item: dict | None, results: dict, canvases: dict) -> dict:
+def _column_choice(row: dict) -> bool:
+    """栏宽的几档（等于某个宽度、或 1.5 栏那种区间）互为备选：图只要是其中一档就行。上限（lte）不算备选。"""
+    return row["check"] == "width_final" and row["relation"] in ("eq", "interval")
+
+
+def _fits_a_column(rows: list[dict], c: Canvas) -> bool:
+    """最终页宽是不是这本刊的某一档栏宽。"""
+    width = float(c.page["w"])
+    return any(_column_choice(r) and satisfied(r, width) for r in rows)
+
+
+#: 还没落的操作给前端的目标值（按钮上的字：「加宽到 89 mm」「改成 7 pt」「换成 Arial」）；不给文字短号
+TARGET_KEYS = {
+    "canvas.width": "width_mm",
+    "text.size": "size_pt",
+    "text.family": "family",
+    "line.width": "width_pt",
+}
+
+
+def _pending_target(pc: dict, ops: dict[str, dict]) -> dict | None:
+    for oref in pc.get("ops") or []:
+        op = ops.get(oref)
+        if op is not None:
+            key = TARGET_KEYS[op["op"]]
+            return {"op": op["op"], key: op[key]}
+    return None
+
+
+def _final_state(
+    row: dict,
+    item: dict | None,
+    results: dict,
+    canvases: dict,
+    fits: dict[str, bool] | None = None,
+    ops: dict[str, dict] | None = None,
+) -> dict:
     """每条要求最后怎么说（开源侧判，ADR 0216 §九）：
     落了操作的按重新量到的值记 `fixed`，没成退回 `confirm`；没落操作的判过的行在**最终画布**上重新判，
-    `pass` 只给重新判过还符合的；改宽度后不再符合的退回 `confirm`。"""
+    `pass` 只给重新判过还符合的；改宽度后不再符合的退回 `confirm`。
+
+    栏宽几档互为备选（`fits`：画布最终页宽是不是某一档）：图已经是单栏宽，双栏那条在这块画布上就是
+    `not_applicable`，不退回 confirm、也不再给「加宽到双栏」的按钮；一档都不是，判过的那几档照旧退回 confirm。"""
     per = []
     for pc in (item or {}).get("per_canvas") or []:
         c = canvases[pc["canvas"]]
@@ -899,13 +1028,27 @@ def _final_state(row: dict, item: dict | None, results: dict, canvases: dict) ->
         st = pc["state"]
         if ran:
             st = "fixed" if all(ran) else "confirm"
+            if st == "fixed" and row["check"] == "width_final":
+                # 后面的操作可能又改了页宽：按最终页宽再核一次
+                st = "fixed" if satisfied(row, float(c.page["w"])) else "confirm"
+        elif (
+            _column_choice(row)
+            and (fits or {}).get(pc["canvas"])
+            and not satisfied(row, float(c.page["w"]))
+        ):
+            st = "not_applicable"
         else:
             ok = _rejudge(row, c)
             if st == "pass" and ok is not True:
                 st = "confirm"
             elif ok is False and st in ("not_applicable",):
                 st = "confirm"
-        per.append({"canvas": pc["canvas"], "state": st})
+        item_out = {"canvas": pc["canvas"], "state": st}
+        if st in ("fixable", "choose"):
+            target = _pending_target(pc, ops or {})
+            if target:
+                item_out["target"] = target
+        per.append(item_out)
     if not per:
         state = (item or {}).get("state", "confirm")
         if state in ("pass", "fixed"):
@@ -956,23 +1099,40 @@ def run(
     by_ref = {r["ref"]: r for r in rows}
     by_canvas = {f"c{i}": c for i, c in enumerate(ready, 1)}
     results: dict[str, bool] = {}
-    for op in chosen_ops(checked, rows, list(accept or [])):
+    # 「<稳定 id>@<画布 key>」= 只在那块画布上点了它
+    key_ref = {c.key: ref for ref, c in by_canvas.items()}
+    plain: list[str] = []
+    scoped: dict[str, set[str]] = {}
+    for a in accept or []:
+        rid, sep, ckey = a.rpartition("@")
+        if sep and rid and ckey in key_ref:
+            scoped.setdefault(rid, set()).add(key_ref[ckey])
+        elif not sep:
+            plain.append(a)
+    for op in chosen_ops(checked, rows, plain, scoped):
         c = by_canvas[op["canvas"]]
         row = by_ref[op["row"]]
         gids: dict[Figure, set[str]] = {}
         for ref in op.get("texts") or []:
             fig, gid = where[ref]
             gids.setdefault(fig, set()).add(gid)
+        if _remeasure_ok(op, row, c):
+            # 前面的操作已经让这条成立了（同一句原文在两个刊库各记一条、或两档同宽）：不再改，算改成了
+            results[op["ref"]] = True
+            continue
         if op["op"] == "canvas.width":
             ok = _apply_width(c, op)
+        elif op["op"] == "line.width":
+            ok = _apply_lines(c, op)
         else:
             ok = _apply_text(c, op, row, profile, gids)
         results[op["ref"]] = ok and _remeasure_ok(op, row, c)
+    fits = {ref: _fits_a_column(rows, c) for ref, c in by_canvas.items()}
     reqs = []
     for row in rows:
         item = checked["requirements"].get(row["ref"])
         if row["check"] in CHECKS:
-            final = _final_state(row, item, results, by_canvas)
+            final = _final_state(row, item, results, by_canvas, fits, checked["ops"])
         else:
             final = {"state": "confirm", "per_canvas": []}
         reqs.append(

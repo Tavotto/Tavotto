@@ -96,6 +96,7 @@ import { hydrateExportDefaults } from '@/lib/exportDefaults'
 import { initExitNotices } from '@/lib/exitNotices'
 import { cancelStartupProbe } from '@/lib/startupProbe'
 import { SourceBackedReviewDialog } from '@/components/SourceBackedReviewDialog'
+import { SubmitDialog } from '@/components/submit/SubmitDialog'
 import { fitStageNow } from '@/store/zoomToSelection'
 
 export function App() {
@@ -339,7 +340,7 @@ function Workspace() {
                 </div>
                 )}
                 {!dataDraftActive && <CanvasHud />}
-                <NotificationRail />
+                <NotificationRail besideInspector />
                 {/* 准备引导卡（T13b）：所有「准备并打开」入口共用的一张浮动卡，画布右下、浮动工具条上方；
                     不占布局（页面不下移），缩成角标 / 收起只改呈现 */}
                 <PreparationCard />
@@ -384,6 +385,8 @@ function Workspace() {
         <NativeConfirmDialog />
         {/* 来源驱动采用的对照确认（ADR 0139）：左原图右重画，确认才以重画为编辑基础 */}
         <SourceBackedReviewDialog />
+        {/* 投稿核对（ADR 0216，高级功能 submission-pack）：入口在导出对话框左下与命令面板 */}
+        <SubmitDialog />
         {/* 脚本里的 input()（ADR 0099）：等作答的问 + 记住的答案 */}
         <ScriptInputDialog />
         <ScriptAnswersDialog />
