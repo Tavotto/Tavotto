@@ -89,3 +89,38 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 
 - FTH9 / C7RT 这类会话：第一步就能看到「自检被守卫拦、命中已知问题」，直接给出绕过办法，或用用户脚本验证后采用，不再白跑四分钟。
 - 代价：多一个出站工具（§三，只发包名、首次问）；候选代占磁盘到会话结束；已知问题表要随版本维护（发版清单加一项：核对 `fixed_in`）。
+
+## 修订：动手面、查资料、预算（2026-11-30）
+
+维护者 2026-11-30 问「做完六期能否与 Claude Code / Codex 相当」后决定补三处缺口，三项选择均为维护者亲选：动手面「允许 Agent 提权安装」、查资料「白名单 + 模型自带搜索」、预算「默认预算翻倍」。**1.0 纪律：扩大修复能力，沿用本 ADR 的豁免（维护者 2026-11-28「全部都豁免」，2026-11-30「这些都按推荐」确认覆盖修订节），已登记 §1.8。**
+
+### 九、动手面（§1）
+
+现状：`run_command` 已能跑任意命令（ADR 0149 §七：macOS / Linux 沙盒内、每条弹卡；第②档沙盒外要单独点头；Windows 没有操作系统沙盒，直接弹第②档卡），`sudo` / `runas` / shell 在硬拦表。补三样：
+
+1. **受管环境的源码包**：`install_packages` 遇到「没有适合这个 Python 的 wheel」（`check_package_availability` 的 `no_wheel_for_python`，或安装器 `--only-binary` 失败）时，可以**经一次卡片同意**改为允许该包的源码构建（`--no-binary <该包>` 只放这一个包，依赖仍只装 wheel）。只装进受管环境；超时上限另设（编译慢）；装完照常走自检 / 候选代流程。卡片写明「需要在你电脑上编译，可能要几分钟，可能失败」。
+2. **按项目的运行环境变量**：项目设置新增 `run_environment`（`config.project_settings` 里与 `workdir` 同级；不叫 `environment`——那个键已表示「项目用哪个解释器环境」；`set` 键值 + `path_prepend` 目录列表；Windows 另有 `dll_dirs`，worker 启动时 `os.add_dll_directory`）。是 Tavotto 自己的设置（`tavotto` 档、弹卡、快照可回滚），对 safe worker 与 native 两条入口同源生效；**拒绝键**：`PYTHONHOME`、`PYTHONSTARTUP`、`PYTHONINSPECT`、`PYTHONIOENCODING`、`PYTHONWARNINGS`（后两个会干扰 worker 协议）、`LD_PRELOAD`、`LD_AUDIT`、`DYLD_*`、Tavotto 自己的 `TAVOTTO_*`、凭据形状的键名（同 ADR 0149 §三 键名后缀族）；`PYTHONPATH` 允许但卡片单独提示。新工具 `set_run_environment`。
+3. **提权安装系统组件（维护者选「允许 Agent 提权安装」）**：**只认一份随版本内置的系统组件清单**（`resources/system_components.json`），不放开「管理员身份跑任意命令」——根 `AGENTS.md` 的安全底线不放松。每项写死：平台、官方来源（固定 HTTPS 地址 + 预期签名者 / SHA-256，或系统自带命令如 `xcode-select --install`、点名的 `brew` / `apt` 包）、提权方式（Windows UAC 经 `ShellExecuteEx runas` 启动**校验过签名的官方安装器**；macOS 走系统授权框；Linux 走 `pkexec` + 点名包）、装完怎么验（注册表键 / 文件 / 命令）。新工具 `install_system_component(id)`：`user_env` 档，**每次**弹醒目卡（组件名、来源、为什么要装、会弹系统授权框）；授权由操作系统弹窗完成，Tavotto 不接触密码、不存凭据；下载校验不过 / 签名者不符即拒绝。首批清单：Windows VC++ 2015–2022 运行库（x64）、macOS Xcode 命令行工具；其余按来信加。**清单外的系统组件**不提权，弹「请你来装」卡（官方链接或一条命令 + 为什么），用户点「装好了」后 Agent 复验。`run_command` 的硬拦表不变。
+
+### 十、查资料（§2）
+
+（2026-11-30 维护者「这些都按推荐」补定三条：①查询行里引号内的值一律换占位符，只有「找不到模块」类报错的模块名照发；②同意粒度是「要发的那一行变了就再问」，不是每会话只问一次；③应用内隐私句原文：「修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。」/ "During repair, if you agree, an error summary (without paths or user names) is sent to public websites to look things up."，逐字不改。）
+
+1. **白名单检索 `search_fix_references(package, error_line)`**（`outward` 档）：只查固定几处——PyPI 项目页、该包在 PyPI 元数据里登记的 GitHub 仓库 issues 搜索、conda-forge feedstock、docs.python.org。**发出去的只有包名 + 一行报错摘要**：摘要由 Tavotto 从报错里抽（异常类型 + 消息），过诊断包同一套脱敏（路径、用户名、主机名、邮箱、密钥形状），再截到 200 字符；**模型不能自拟查询原文**。每会话第一次弹卡，卡上是将要发出的原文；结果只回标题、链接、摘要片段（有界）。配套只读 `read_reference(url)`：只许白名单域名、不跟随跨域重定向、HTTPS 经 `tlstrust`、正文有界并按 ADR 0149 §三 脱敏。
+2. **模型自带搜索**：用户接入的提供方若支持服务端联网搜索（如 Claude 的 web_search、OpenAI 的 web_search），修复会话把它作为该提供方的服务端工具开放。`agent_runner` 各 wire 目前不认服务端工具，需按提供方逐个接入（能力表登记在 `AGENT_REGISTRY` / 提供方目录，不在调用点手写）。查询由模型自拟，Tavotto 无法逐字把关：每会话第一次弹卡说明「AI 可能把报错内容发去搜索」；修复会话的提示要求查询里不放路径与用户名。不支持的提供方只有白名单检索。
+3. 隐私说明（应用内与官网）同步加一句：修复时若你同意，报错摘要会被发去公开网站或模型提供方的搜索查询。
+
+### 十一、预算（§4）
+
+修复会话默认预算翻倍：`max_turns` 40 → 80、`max_total_tokens` 600 000 → 1 200 000、`max_seconds` 1800 → 3600（`fixsession.FIX_LIMITS`；工具超时跟随）。到点仍照旧收尾、不追问。token 花的是用户自己的模型额度：连接 AI 卡片 / 设置里关于花费的说明若写了具体上限，同步改。
+
+### 修订分期
+
+| 期 | 内容 | 风险档 |
+|---|---|---|
+| 7 | §十一 预算翻倍 | normal |
+| 8 | §九-2 按项目运行环境变量 | high |
+| 9 | §九-1 源码包 | high |
+| 10 | §十-1 白名单检索 + `read_reference` + 隐私说明 | high（出站） |
+| 11 | §十-2 模型自带搜索（逐提供方） | high |
+| 12 | §九-3 系统组件清单 + `install_system_component` + 「请你来装」卡 | high（提权；Windows Lab 真机验） |

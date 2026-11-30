@@ -737,6 +737,8 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
     assert {
         "read_run_report",
         "read_environment_checks",
+        # ADR 0221 第 5 期：现场复现环境自检（细节见 tests/test_fixtools_environment_selftest.py）
+        "run_environment_selftest",
         "read_file",
         "list_dir",
         "find_files",
@@ -747,6 +749,9 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "lookup_package",
         # ADR 0221 §三：出站查包事实（outward，细节见 tests/test_fixtools_package_availability.py）
         "check_package_availability",
+        # ADR 0221 修订 §十-1：出站查资料（outward，只读；细节见 tests/test_fixtools_reference_lookup.py）
+        "search_fix_references",
+        "read_reference",
         "try_import",
         "try_run",
         # ADR 0197：小实验（细节见 tests/test_fixtools_snippet.py）
@@ -761,6 +766,8 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "write_launcher",
         # 填运行参数（与「运行参数」框同一份运行配置，T03；细节见 tests/test_fixtools_run_args.py）
         "set_run_arguments",
+        # ADR 0221 修订 §九-2：按项目的运行环境变量（细节见 tests/test_run_environment.py）
+        "set_run_environment",
         "change_python",
         "select_environment",
         "convert_script",
@@ -783,6 +790,7 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
     } == set(REGISTRY)
     assert {n for n, t in REGISTRY.items() if t.tier == "run"} == {
         "inspect_environment",
+        "run_environment_selftest",
         "try_import",
         "try_run",
         "run_snippet",
@@ -809,6 +817,7 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "install_packages",
         "switch_execution",
         "switch_workdir",
+        "set_run_environment",
         "select_environment",
         "link_data_file",
         "ignore_import_folder",
@@ -818,6 +827,9 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "ask_user_to_install",
         # ADR 0221 §三：每会话第一次问用户
         "check_package_availability",
+        # ADR 0221 修订 §十-1：每会话第一次问用户
+        "search_fix_references",
+        "read_reference",
     }
 
 

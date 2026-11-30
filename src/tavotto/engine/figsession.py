@@ -1508,6 +1508,10 @@ class LiveFigureSession:
             if stem not in self.states and (retry or stem not in self.failures)
         ]
         first_error: BaseException | None = None
+        # 通用族名先钉成存盘那一刻的具体字体（#2396），早于一切要真渲染的步骤（tight 稳定、图幅、预览）：
+        # 量出来的框必须是脚本存盘时那套字体画的；回退尾巴之后再接在钉好的名字后面。永不抛
+        for _stem, fig in fresh:
+            figcapture.pin_generic_font_families(fig)
         if suppressed_savefig:
             # 公式与中文混排的分段排（`mixedtext`）不参与：这里重放的是脚本 savefig 那一刻的布局
             with mixedtext.suspended():

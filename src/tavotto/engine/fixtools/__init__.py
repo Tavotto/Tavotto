@@ -28,6 +28,7 @@ from .link import LINK_TOOLS
 from .observe import OBSERVE_TOOLS
 from .packagecheck import PACKAGE_CHECK_TOOLS
 from .readscope import scrub
+from .reference import REFERENCE_TOOLS
 from .syscomponents import SYSTEM_COMPONENT_TOOLS
 from .trial import TRIAL_TOOLS
 
@@ -36,6 +37,7 @@ REGISTRY: dict[str, FixTool] = {
     for t in (
         *OBSERVE_TOOLS,
         *PACKAGE_CHECK_TOOLS,
+        *REFERENCE_TOOLS,
         *TRIAL_TOOLS,
         *CHANGE_TOOLS,
         *LINK_TOOLS,
@@ -52,7 +54,7 @@ REGISTRY: dict[str, FixTool] = {
 #: `prepare_diagnostics` 不推进（不在表里）。新加工具进了哪一组就自动归哪一步；`test_fix_stage_of_tool_covers_registry` 守着全覆盖。
 FIX_STAGES: tuple[str, ...] = ("diagnose", "fix", "verify", "finish")
 STAGE_OF_TOOL: dict[str, str] = {
-    **{t.name: "diagnose" for t in (*OBSERVE_TOOLS, *PACKAGE_CHECK_TOOLS)},
+    **{t.name: "diagnose" for t in (*OBSERVE_TOOLS, *PACKAGE_CHECK_TOOLS, *REFERENCE_TOOLS)},
     **{
         t.name: "fix"
         for t in (
@@ -119,6 +121,13 @@ REFUSED_BEFORE_ACTING = frozenset(
         "snapshot_failed",
         "no_script",
         "run_arguments_sensitive",
+        # set_run_environment 写之前的校验（ADR 0221 修订 §九-2）：被拒就什么都没写
+        "run_env_bad_key",
+        "run_env_denied_key",
+        "run_env_credential_key",
+        "run_env_bad_value",
+        "run_env_bad_dir",
+        "run_env_too_many",
         # write_launcher 写之前的校验（ADR 0194）：启动脚本不合格就什么都没写
         "launcher_syntax_error",
         "launcher_too_large",
