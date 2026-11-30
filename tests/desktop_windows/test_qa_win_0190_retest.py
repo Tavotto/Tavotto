@@ -673,8 +673,9 @@ def test_qa_win_22_png_rebuild_stays_on_the_current_canvas(desktop_app, png_rebu
         timeout=60,
         what="画布 1 上恰好一个运行时面板",
     )
-    # 画布 2：从左抽屉的「画布」页新建（单图编辑时页签条不画），把同 stem 的 PNG 加进来
-    _click_rail(d, "canvases")
+    # 画布 2：从左抽屉的「大纲」页新建（单图编辑时页签条不画），把同 stem 的 PNG 加进来。
+    # 「画布」页 11-01 并进了「大纲」（#1554），新建键 `[data-canvas-new]` 在大纲顶上
+    _click_rail(d, "outline")
     d.click(d.find("[data-canvas-new]"))
     c2 = d.wait_js(
         "const t = [...document.querySelectorAll('[data-canvas-tab]')];"
@@ -792,7 +793,7 @@ def _poll_async(d, script: str, *args, timeout: float, what: str):
 
 
 def _legend_undo_save_restart(desktop_app, project: Path) -> dict:
-    """脚本运行 → 选中图例、方向键右移 → 撤销 → 退出图内编辑 → 存进项目 → 关窗 → 重开。
+    """脚本运行 → 选中图例、方向键右移 → 撤销 → 退出图内编辑 → Ctrl+S 给这一版起名字 → 关窗 → 重开。
 
     回 {"base": 撤销后（= 移动前）图例在编辑图里的相对位置, "moved": 移动后的位置}；重开后的 `d` 在 desktop_app.driver。
     """
@@ -847,15 +848,21 @@ def _legend_undo_save_restart(desktop_app, project: Path) -> dict:
     d.chord(KEY_ESCAPE)
     d.chord(KEY_ESCAPE)
     time.sleep(0.5)
+    # ADR 0211「始终保存」：工作副本本来就写进项目，Ctrl+S 先把没写完的冲刷进项目、再弹「给这一版起名字」小框。
+    # 小框出现 = 冲刷已写完（没写成不开小框）；起个名字存下，与用户的操作一致。
     d.chord(KEY_CONTROL, "s")
     d.wait_js(
-        "return !!document.querySelector('[data-layout-save]')", timeout=60, what="存进项目对话框"
-    )
-    d.click(d.find("[data-layout-save]"))
-    d.wait_js(
-        "return !document.querySelector('[data-layout-save]')",
+        "return !!document.querySelector('[data-timeline-quick-name-input]')",
         timeout=60,
-        what="存进项目对话框关闭",
+        what="Ctrl+S 的「给这一版起名字」小框",
+    )
+    d.click(d.find("[data-timeline-quick-name-input]"))
+    type_text(d, "qa-win-21")
+    d.click(d.find("[data-timeline-quick-name-save]"))
+    d.wait_js(
+        "return !document.querySelector('[data-timeline-quick-name]')",
+        timeout=60,
+        what="命名小框存好后关闭",
     )
     time.sleep(2.0)
 
