@@ -110,7 +110,7 @@ function Setup({ running }: { running: boolean }) {
                   <CanvasThumb page={live.page} objects={live.objects} className={cn('aspect-[4/3] h-auto w-full', running && 'opacity-60')} />
                 </div>
                 <div className="flex min-w-0 items-baseline gap-1.5 px-0.5">
-                  <span className="text-sm font-semibold text-ink">{st('figure', { n: i + 1 })}</span>
+                  <span className="text-sm font-medium text-ink">{st('figure', { n: i + 1 })}</span>
                   <span className="min-w-0 truncate text-xs text-ink-3">{c.name}</span>
                 </div>
               </li>
@@ -155,7 +155,7 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
         <CanvasThumb page={canvas.page} objects={canvas.objects} className={cn('h-12 w-16 shrink-0', c.skipped && 'opacity-40 grayscale')} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <div className="flex min-w-0 items-baseline gap-1.5">
-            <span className="shrink-0 text-sm font-semibold text-ink">{st('figure', { n })}</span>
+            <span className="shrink-0 text-sm font-medium text-ink">{st('figure', { n })}</span>
             <span className="min-w-0 truncate text-xs text-ink-3">{c.name}</span>
           </div>
           <span className="truncate text-xs tabular-nums text-ink-3">{line}</span>
