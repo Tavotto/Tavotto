@@ -246,7 +246,9 @@ def _install_savefig_hook(mfigure) -> None:
     def _savefig_bookkeeping(self, fname, kwargs, stem, call, observation) -> None:
         _SAVEFIG_OBSERVATIONS.complete(observation, "saved")
         if _CAPTURING:
-            figcapture.snapshot_font_rc(self)  # 最后一次成功存盘那一刻的 font.<通用族>（#2396）
+            figcapture.snapshot_font_rc(
+                self
+            )  # 第一次成功存盘那一刻的 font.<通用族>（#2396，同图幅口径）
         # 写入者 / 调用记账只在这次真写盘成功之后：失败的保存磁盘上没动，不能让它顶掉别人
         if _CAPTURING and stem:
             # 簿记尽力而为：失败只是不记账，不改变用户 savefig 的结果（同 #1126 r4305538684）
