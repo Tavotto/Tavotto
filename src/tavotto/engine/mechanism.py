@@ -690,34 +690,41 @@ def _embed_layout(m: _G, prots: list[_G], ask: Ask | None) -> None:
         w, h = g.size or n
         return w / n[0], h / n[1]
 
-    widths = {g.name: g.reply["info"]["natural_size_mm"][0] * pscale(g)[0] for g in prots}
-    tmx = {g.name: g.reply["info"]["tm_mid_mm"][0] * pscale(g)[0] for g in prots}
-    auto: dict[str, float] = {}
-    if free and len(free) == len(prots):
-        gap = (total - sum(widths.values())) / (len(prots) + 1)
-        if gap < margin - 1e-6:
-            raise MechanismError("bad_item", free[-1].name)  # 放不下：空隙不到 2 个脂质间距
-        cursor = gap
+    def place() -> list:
+        """按蛋白**当前**回包里的测量（自然宽、跨膜中点、跨膜宽，换到各自的 size_mm）定位、核范围与两两不重叠。"""
+        widths = {g.name: g.reply["info"]["natural_size_mm"][0] * pscale(g)[0] for g in prots}
+        tmx = {g.name: g.reply["info"]["tm_mid_mm"][0] * pscale(g)[0] for g in prots}
+        auto: dict[str, float] = {}
+        if free and len(free) == len(prots):
+            gap = (total - sum(widths.values())) / (len(prots) + 1)
+            if gap < margin - 1e-6:
+                raise MechanismError("bad_item", free[-1].name)  # 放不下：空隙不到 2 个脂质间距
+            cursor = gap
+            for g in prots:
+                auto[g.name] = (cursor + tmx[g.name]) / total
+                cursor += widths[g.name] + gap
+        elif free:
+            for g, f in zip(free, [(i + 0.5) / len(free) for i in range(len(free))]):
+                auto[g.name] = f
+        wins = []
         for g in prots:
-            auto[g.name] = (cursor + tmx[g.name]) / total
-            cursor += widths[g.name] + gap
-    elif free:
-        for g, f in zip(free, [(i + 0.5) / len(free) for i in range(len(free))]):
-            auto[g.name] = f
-    wins = []
-    for g in prots:
-        at = g.embed["at"] if "at" in g.embed else auto[g.name]
-        s = at * total
-        left = s - tmx[g.name]
-        right = left + widths[g.name]
-        if left < margin_lo - 1e-6 or right > total - margin_hi + 1e-6:
-            raise MechanismError("bad_item", g.name)  # 超出膜的长度（或太靠近膜端）
-        wins.append((left, right, g, at, g.reply["info"]["tm_width_mm"] * pscale(g)[0]))
-    ordered = sorted(wins, key=lambda w: w[0])
-    for a, b in zip(ordered, ordered[1:]):
-        if b[0] < a[1] - 1e-6:
-            raise MechanismError("bad_item", b[2].name)  # 两个蛋白重叠
-    _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask)
+            at = g.embed["at"] if "at" in g.embed else auto[g.name]
+            s = at * total
+            left = s - tmx[g.name]
+            right = left + widths[g.name]
+            if left < margin_lo - 1e-6 or right > total - margin_hi + 1e-6:
+                raise MechanismError("bad_item", g.name)  # 超出膜的长度（或太靠近膜端）
+            wins.append((left, right, g, at, g.reply["info"]["tm_width_mm"] * pscale(g)[0]))
+        ordered = sorted(wins, key=lambda w: w[0])
+        for a, b in zip(ordered, ordered[1:]):
+            if b[0] < a[1] - 1e-6:
+                raise MechanismError("bad_item", b[2].name)  # 两个蛋白重叠
+        return wins
+
+    wins = place()
+    if _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask):
+        # 跨膜长度改了、蛋白几何重新要过：宽度 / 跨膜中点 / 跨膜宽都可能跟着变（Codex #2410 P1），按新回包重新定位与核对
+        wins = place()
     given = list(m.params.get("inserts") or [])
     # 让位窗口 = 跨膜部分的总宽；贴着杆的净空由膜自己定（头部半径 + 1/4 间距），窗口之间的每一段它重新均匀排布
     # 给组件的 `at` 与窗口宽度都按**自然尺寸**的弧长：位置换成自然弧长占比，宽度除以插入点处的局部拉伸倍数
@@ -756,7 +763,7 @@ def _embed_layout(m: _G, prots: list[_G], ask: Ask | None) -> None:
                 raise MechanismError("bad_item", b)
 
 
-def _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask) -> None:
+def _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale, ask) -> bool:
     """跨膜段长度 = 插入点处**画出来的**膜厚（Codex #2409 P1）。
 
     膜被 `size_mm` 拉伸后，画布上的膜厚 = 自然膜厚 / |S⁻ᵀ·n|（n 为插入点处自然尺寸下的单位法线；横直膜即 × 纵向倍数）；
@@ -765,7 +772,8 @@ def _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale,
     （把膜或蛋白的尺寸改一改），不静默画出明显不跨膜的蛋白；15% 以内（例如膜厚略超图元上限）照旧夹进范围、肉眼仍是跨膜的。"""
     thick = m.reply["info"].get("thickness_mm")
     if thick is None:
-        return
+        return False
+    changed = False
     for _l, _r, g, at, _w in wins:
         pm = g.spec["params"].get("membrane_mm")
         if pm is None or "membrane_mm" in g.user_params:
@@ -784,9 +792,11 @@ def _match_tm_length(m, wins, samples, accn, totaln, acc, total, sx, sy, pscale,
                 break
             g.params["membrane_mm"] = val
             g.reply = _request(g, ask)
+            changed = True
             pi = g.reply.get("info") or {}
             if "tm_mid_mm" not in pi or "tm_width_mm" not in pi or "natural_size_mm" not in pi:
                 raise MechanismError("bad_reply", g.name)
+    return changed
 
 
 def _glyphs(

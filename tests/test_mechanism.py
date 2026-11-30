@@ -1612,7 +1612,7 @@ def test_local_stretch_near_45_degrees_uses_the_tangent_at_the_insertion_point(l
 
 
 # ---- Codex #2409 P1：膜按 size_mm 纵向拉伸后，嵌入蛋白的跨膜长度要等于画出来的膜厚 ----
-def _thick_ask(log, thick=4.0, rng=(2.0, 20.0)):
+def _thick_ask(log, thick=4.0, rng=(2.0, 20.0), tm_w=lambda mm: 1.0):
     """膜：横直、自然 40×8、膜厚 `thick`；蛋白：跨膜长度随 membrane_mm 变（自然高 = 8 + membrane_mm，跨膜中点 y = 4 + mm/2）。"""
 
     def ask(cmd, payload):
@@ -1657,7 +1657,7 @@ def _thick_ask(log, thick=4.0, rng=(2.0, 20.0)):
                 "info": {
                     "natural_size_mm": [6, h],
                     "tm_mid_mm": [3, 4 + mm / 2],
-                    "tm_width_mm": 1.0,
+                    "tm_width_mm": tm_w(mm),
                     "tm_length_mm": mm,
                 },
             }
@@ -1731,3 +1731,12 @@ def test_a_membrane_far_thicker_than_the_glyph_allows_is_refused_not_drawn_short
     with pytest.raises(mechanism.MechanismError) as e:
         _thick_scene([40, 80], ask=_thick_ask([], rng=(3.5, 5.5)))
     assert e.value.code == "bad_item"
+
+
+def test_insertion_window_uses_the_regenerated_protein_measures(lic):
+    """Codex #2410 P1：跨膜宽度随 membrane_mm 变（这里 = mm / 4）时，重新要几何之后让位窗口要按**新的**跨膜宽算。"""
+    log = []
+    _thick_scene([40, 24], ask=_thick_ask(log, tm_w=lambda mm: mm / 4))
+    mem_asks = [p for c, p in log if c != "mechanism.catalog" and p["kind"] == "membrane"]
+    ins = mem_asks[-1]["params"]["inserts"]
+    assert len(ins) == 1 and abs(ins[0]["width_mm"] - 12.0 / 4) < 1e-6  # 新跨膜宽 3，不是旧的 1
