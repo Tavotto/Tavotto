@@ -1621,7 +1621,18 @@ def _label_obstacles(
             p1 = vectorgeom.rotate_about((x + b["rx"] * w, y + b["ry"] * h), c, deg)
             obs.append(labelavoid.Obstacle(name, seg=(p0, p1), refs=refs))
         elif all(k in o for k in ("x", "y", "w", "h")):
-            obs.append(labelavoid.Obstacle(name, box=vectorgeom.rotated_box(o), refs=refs))
+            obs.append(
+                labelavoid.Obstacle(
+                    name,
+                    box=vectorgeom.rotated_box(o),
+                    refs=refs,
+                    shape=(
+                        o.get("shape")
+                        if o.get("type") == "shape" and not o.get("rotationDeg")
+                        else None
+                    ),
+                )
+            )
 
     for o in s.live():
         if o.get("type") == "panel" or o.get("hidden"):
@@ -1694,9 +1705,13 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
             target=target,
             target_name=str(spec.get("name")),
             point=(px, py),
+            point_name=str(spec.get("point", "center")),
             order=labelavoid.order_for(it.get("place"), str(spec.get("point", "center"))),
             bounds=frame_bounds if str(it["name"]) in prep.free_groups else page_box,
             skip={str(it["name"]), *refs},
+            # 容器目标缺省先试内侧；但标签被箭头 / 连线引用着（作者已经用引线把它连到目标上）、或 `place` 明写了列表时，按作者的意思放外面
+            inside_first=not isinstance(it.get("place"), list) and not refs,
+            gaps=(5.0, 8.0, 12.0) if refs else None,  # 被箭头引用的标签：和目标之间留出画箭头的地方
         )
         labels.append(lab)
         added: list[labelavoid.Obstacle] = []
@@ -1758,7 +1773,7 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
     boxes2 = {str(o.get("id")): vectorgeom.rotated_box(o) for o in solved2["objects"]}
     for lab in labels:
         bad = labelavoid.blocker_of(
-            boxes2[lab.name], obstacles2, lab.skip, lab.bounds, own=lab.name
+            boxes2[lab.name], obstacles2, lab.skip, lab.bounds, own=lab.name, lab=lab
         )
         if bad is not None:
             raise EditError("label_no_room", i, f"{lab.name}>{bad}")
@@ -1873,6 +1888,14 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         nid = _mint(s, 0, "add", [local], 0, _TYPE_PREFIX.get(obj.get("type"), "o"))
         new_ids[local] = nid
         anchor = la._persisted_anchor(local, solved, refs) if local in free_locals else None  # noqa: SLF001
+        if anchor:
+            # 同批 `item` 锚点：补记目标落成的对象 id（核对的「锚在谁身上」要靠它——核对看到的是铸好的 id，不是条目名）。目标条目先声明，id 已经铸好
+            for entry in anchor["anchors"]:
+                spec = entry.get("item")
+                if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
+                    tid = new_ids.get(prep.anchor_ids.get(spec.get("name"), spec.get("name")))
+                    if tid:
+                        spec["id"] = tid
         minted.append(
             (local, {**final.get(local, obj), "id": nid, **({"anchor": anchor} if anchor else {})})
         )
@@ -2335,9 +2358,24 @@ def _plan(canvas: dict, ops: object, measure, profile, context: dict | None = No
             items = _check_items(visible, ops, panels)
 
             def run(objs: list[dict]) -> list[dict]:
+                # 持久锚点里带着目标对象 id 的 `item` 锚点：核对据此知道「这个标签锚在谁身上」（标签与它自己的锚定目标不算互相压字；
+                # 锚在目标上、整个落在包着目标的填充形状里的标签不算压那个形状，见 `vectorcheck`）
+                links = [
+                    (o["id"], e["item"]["id"])
+                    for o in objs
+                    for e in ((o.get("anchor") or {}).get("anchors") or [])
+                    if isinstance(e.get("item"), dict) and isinstance(e["item"].get("id"), str)
+                ]
                 solved = {"objects": [{"id": o["id"]} for o in objs], "anchors": []}
                 return vectorcheck.check(
-                    solved, objs, panels, items, page=page, profile=profile, existing_texts=existing
+                    solved,
+                    objs,
+                    panels,
+                    items,
+                    page=page,
+                    profile=profile,
+                    existing_texts=existing,
+                    anchored_to=links,
                 )["facts"]
 
             got = run(visible)
