@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EngineError, enginePreviewPng, enginePreviewPngSnapshot, fetchFigureSnapshotPreview } from './api'
+import { EngineError, armNoProjectRecovery, enginePreviewPng, enginePreviewPngSnapshot, fetchFigureSnapshotPreview, setNoProjectHandler } from './api'
 import { setCurrentProjectId } from './session'
 import type { FigureSnapshot } from '@/types/document'
 
@@ -112,5 +112,25 @@ describe('归档SVG显示响应不冒充编辑manifest', () => {
       : fetchFigureSnapshotPreview('History.pdf', [], ref())
     await expect(result).rejects.toMatchObject({ code: 'figure_snapshot_unavailable' })
     expect(requests).toHaveLength(1)
+  })
+})
+
+describe('409 no_project 的全局恢复只认当前项目', () => {
+  it('别的项目迟到的 409 不甩当前项目；当前项目的才恢复', async () => {
+    const handler = vi.fn()
+    setNoProjectHandler(handler)
+    armNoProjectRecovery()
+    response = async () => Response.json({ code: 'no_project', error: 'gone' }, { status: 409 })
+    // 归档预览 / 离开时的缩略图按归属项目 A 发，当前是 B：A 关掉了也不许动 B
+    await expect(fetchFigureSnapshotPreview('History.pdf', [], ref(), undefined, 'owner-A'))
+      .rejects.toMatchObject({ code: 'no_project' })
+    await expect(enginePreviewPng('History.pdf', [], 200, undefined, { figure_snapshot: ref() }, 'owner-A'))
+      .rejects.toMatchObject({ code: 'no_project' })
+    expect(handler).not.toHaveBeenCalled()
+    // 当前项目自己的 409 照旧恢复
+    await expect(fetchFigureSnapshotPreview('History.pdf', [], ref(), undefined, 'current-B'))
+      .rejects.toMatchObject({ code: 'no_project' })
+    expect(handler).toHaveBeenCalledTimes(1)
+    setNoProjectHandler(null)
   })
 })

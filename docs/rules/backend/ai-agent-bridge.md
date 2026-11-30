@@ -311,7 +311,7 @@ order: 240
   规则 `canonical_digest`（形状 + 小端 float64、掩码 = NaN）与基准探针 / 标准库镜像逐字同一份；每张图 `FINGERPRINT_BUDGET`
   个数值，超出的元素记 `over_budget`（不截断、不扣配额）。指纹不进 `editable`、不参与 gid / identity（ADR 0083）、不进文档。
   L3 新版式问题只复用 `interference.detect` + `preflight.run`，只算改后新出现的。看护 `tests/test_figure_verifier.py`。
-- **数据出图 v2 的画法配方（`engine/ai_data_recipe.py`，ADR 0178，实验开关 `ai.taf.enabled` 后面）**：被执行的脚本出自 Tavotto 模板，模型只交一份
+- **数据出图 v2 的画法配方（`engine/ai_data_recipe.py`，ADR 0178，在 `ai.data_figure.enabled` 后面——`engine/ai_data_gate.py`，缺省跟随旧实验开关 `ai.taf.enabled`；旧表单 `POST /api/ai/data-figure` 与候选副本 `ai_bridge._taf_enabled` 仍只认 `ai.taf.enabled`）**：被执行的脚本出自 Tavotto 模板，模型只交一份
   **闭集配方**（`FigureRecipe.from_dict` 严格：未知键 / 未知取值 / 层数 / `why` 不合格一律拒收，码是 `RecipeError.code`）；纯标准库、不执行、不写文件、
   不渲染（模板是后续 PR）。**唯一权威是三张表**：`MARK_RULES`（图元、汇总要求、是否露原始点、一句含义）、`REJECTIONS`（每个拒绝条件一个稳定码 + 一句话，
   `ERROR_CODES` 就是它的键，前端中英文文案与 `test_error_codes.py` 同步）、`FAMILIES`（十二类科学问题：列角色与类型、允许的图元、批次、专属拒绝码、「何时用 / 何时不用」）。
@@ -755,6 +755,23 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   **要发的那一行变了就再问**（维护者 11-30）：`search_fix_references` 记住已同意过的（包名, 查询行）集合（`FixContext.reference_lines_approved`），新组合经 `change.approve` 重新弹卡，卡上是新的原文；`read_reference` 沿用本会话的首次同意（`reference_lookup_approved`）。**引号内的值一律换成 `<…>`**（`fixreference.mask_quoted`：单 / 双 / 反引号，落单的引号从它起整段换掉），唯一例外是 `ModuleNotFoundError` / `ImportError` 的 `No module named 'x'` 里的模块名；参数 / 地址校验在弹卡之前；拒绝 / 没有 `ctx.ask` = 不出站；
   只读，不作废验证结论（`base.READ_ONLY_OUTWARD`）。缓存：按（来源、包名、查询行 sha256）的哈希存 `data_dir()/cache/reference_lookup/<64 位十六进制>.json` 一小时，文件名与内容都没有查询原文；失败 / 限流不缓存。
   出站 HTTPS 第十四处：`fixreference._opener`（`test_outbound_https_trust.OUTBOUND` 与 `tlstrust` 模块头同步）。隐私说明：应用内「关于 → 隐私与数据」与 `docs/privacy.md` 各加一句；官网文案在另一个仓库、需同步。看护 `tests/test_fixtools_reference_lookup.py`。
+- **源码包 `install_packages(allow_source_build=[…])`（ADR 0221 修订 §九-1，第 9 期；`fixtools/change.py::_source_build_gate` + `engine/sourcebuild.py`）**：
+  只对**确实没有适合当前环境 wheel** 的包放行源码构建，一次最多一个包（`SOURCE_BUILD_MAX = 1`：每个包占 1200 s 上限，会话才 1800 s）。守门顺序（任何一关不过都**不弹卡、不打快照、不装**，返闭集错误）：
+  形状（纯名字、必须也在 `packages` 里，否则 `bad_arguments`）→ 内置 runtime / 系统 Python（原有 `env_not_installable`）→
+  **只许 Tavotto 受管环境**（`managedenv.is_managed_python(项目, 解释器)`，否则 `source_build_env_not_allowed`；用户自己的 venv / Conda / 显式选过的环境一律拒）→
+  本会话必须已经过 `check_package_availability` 那张「每会话第一次问」的卡（`ctx.package_check_approved`），否则 `source_build_check_first`（守门要出站查包，不能绕过那次同意）→
+  **判因复用 `fixtools/availability.py::availability`（从工具壳 `packagecheck.py` 拆出，免得 `change` ↔ 壳成环）（与工具同一份核心，不弹卡）**：`reason` 必须是 `no_wheel_for_python` / `no_wheel_for_platform`（`up_to_date` → `source_build_not_needed`；其余 → `source_build_unavailable`），且最新版有源码包（`info["has_sdist"]`，没有 = nothing to build）→
+  再对**完整需求串**跑一次默认 argv（`--only-binary=:all:`）的 dry-run（`PackageCheckHooks.dry_run` 注入点）：`sourcebuild.no_wheel_verdict`——安装器装得上（含装旧版 wheel）→ `source_build_not_needed`（提示模型明说 `name>=新版本`）；
+  `ERROR_REQUIRES_BUILD` / `ERROR_NOT_FOUND` **且点名的是这个包本身**才放行；其余（网络、是依赖没 wheel、认不出）→ `source_build_unavailable`。**拿不准就不放行。**
+  为什么两问都要：`--only-binary` 下纯 sdist 的包 pip 只说 `from versions: none`（与「没这个名字」同形，实测），单靠 dry-run 分不出；单靠索引事实则「旧版有 wheel、安装器会装旧版」也会被误放行。
+  过了才经 `change.approve` 弹**单独一张卡**（`source_build: true`、`packages` 列包名；每次装都问，**不沿用** `approved_installs` / `package_check_approved` 等任何会话同意；该包不再另弹「名单外」卡）；界面原文是 `workspace.json` 的 `…fix.sourceBuildTitle`，后端 `summary` 只是英文兜底。
+  **argv（唯一出处 `deprepair.pip_install_argv(source_build=…)`）**：`--only-binary=:all:` **之后**对每个点名的包追加 `--no-binary <规范名>`（名字过 `argv_package_name` 重拼）；pip 的 `FormatControl.get_allowed_formats` 里点名压过 `:all:`，所以只有点名的包只许 sdist、其余依赖与构建依赖仍只许 wheel。**顺序不能反**（`--only-binary=:all:` 在后会清空先前点名的）。不传时 argv 逐字节不变（`tests/test_fixtools_source_build.py` 钉；并让真 pip 解析一遍确认）。
+  **预算**：`deprepair.SOURCE_BUILD_TIMEOUT_S = 1200`（装包默认 900）；`_pip_install(source_build=…)` 传 `budget_s` 与 `building=True`（镜像保底按比例缩 = 总预算 / 3）。`_PipWatch(building=True)`：见到 `Preparing metadata` / `Building wheel for` / `Running setup.py` 等构建阶段的行之后，**不再按「联网阶段 90 s 没动静」判卡住、也不再用「第一次尝试预算」切走去镜像**（编译常常很久不出一行，杀掉再去镜像重编更慢）；总期限仍由 `_run_pip` 的 deadline 管；再见到 `Collecting` / `Downloading` 又回到联网判定。构建前的下载照旧判慢 / 卡住。
+  **会话侧超时**：CLI / MCP 接法的一次工具调用上限从 `ASK_TIMEOUT + 120` 抬到 `fixsession.CLI_TOOL_TIMEOUT_S = ASK_TIMEOUT + SOURCE_BUILD_TIMEOUT_S + 120`（Codex `tool_timeout_sec` / Claude Code `MCP_TOOL_TIMEOUT` 同源），`fixmcp.CALL_TIMEOUT = 1860`（桥先于 CLI 报错；`fixmcp` 不 import 引擎，数值关系由测试钉）。内置执行器路径的 `TOOL_TIMEOUT`（1800 s，等用户点卡的时间本来不计）本就够。
+  **失败分类**（`sourcebuild.classify_build_failure`，输出子串匹配）：超时 → `source_build_timeout`；缺编译器 / 头文件（MSVC / Xcode CLT / gcc / Python.h，以及 meson `Unknown compiler(s)` 与 CMake `No CMAKE_*_COMPILER could be found`——后两者按平台归组件）→ `source_build_no_compiler` + 结果里一行 `needs_system_component: msvc_build_tools | xcode_clt | c_compiler | python_headers`（闭集，**第 12 期 `install_system_component` 接这个字段；本期不装任何系统组件**，提示词也禁止用 `run_command` 去装）；其余构建失败 → `source_build_failed`；网络 / 取消沿用原码。
+  **取消 / 超时结束整棵构建树（Codex #2414 P2）**：`deprepair._run_pip`（所有 pip 安装 / 卸载共用的唯一执行器）起 pip 时 POSIX 带 `start_new_session=True`，并用 `desktopproc._scope_for`（桌面进程所有者的进程组 / Windows Job Object，唯一出处）配纳管范围；取消 / 超时 / 判慢时 `_kill` 先让范围结束整棵树（PEP 517 后端、编译器），再 reap pip、等组确认空，之后才返回——安装器返回、环境锁放掉时不会还有构建进程在写环境。只动**自己起的**组 / Job，不按名字或 PPID 找；桩 `Popen` 不配范围。对所有 pip 安装生效（非构建路径行为只多一个进程组，不改结果）。看护 `tests/test_fixtools_source_build.py`（POSIX 真跑假 sdist 后端的长睡孙进程；Windows 分支断言调用形状）。
+  **回滚撤回到「用户同意过源码构建」的版本（Codex #2414 P2）**：`install_packages` 源码构建**成功**后把规范包名记进 `FixContext.source_built[env_id]`（闭集、只在本会话内存）；`snapshots.take` 把它按环境抄进快照的 `source_built`；`_restore_packages` 装回旧版本时，**只对名单里的包**用同一套 `source_build=` 授权，其余照旧只装 wheel。这里不再弹卡：用户已为这个包同意过源码构建，回滚是撤回到他同意过的状态，不是新开口子（名单外的包、没经过源码构建的会话都不会因回滚而编译）。看护同上。
+  **「装完照常走自检 / 候选代」的实际情况**：`install_packages` 在生产里**没有**注入 `FixContext.installer`，走 `executors._default_installer`：环境独占锁内逐条 `deprepair._pip_install` 原地装进该环境（不经 `_run_generation` / `pip_install_joint_argv`，没有候选代——候选代只在 `change_python` 建新代时有）。**源码构建装完后另跑一次产品的 `deprepair.worker_self_test`**（ADR 0221 §九-1「装完照常走自检」）：不过就回 `source_build_selftest_failed`，并提示用快照回滚（源码授权已记在 `FixContext.source_built`，回滚装得回）；普通 wheel 装包不加这一步。`run_installer` 之后作废验证结论、重置环境缓存；装得对不对再由随后的 `try_run` 验证。看护 `tests/test_fixtools_source_build.py`（含本地假 sdist 真装一次、依赖没点名仍装不上的反证）。
 - **小实验 `run_snippet`**（ADR 0197）：模型写的一小段 Python 经 `run_python(strict_deny=ctx.scope.deny_roots(), cwd=项目根)` 跑——
   在试跑的守卫之上**断网、凭据位置与凭据形状的文件名不可读**（进程内第二个 audit hook + 操作系统沙盒同一份位置清单；名字规则 `DENY_NAME_PATTERNS` 只在进程内那层；实验口径的沙盒单独探测），当前目录是项目根、项目根在 `sys.path` 上（经守卫前导，不改模型代码）。
   不弹卡（维护者 11-19 裁决）；≤ 30 s、≤ 20 000 字符、先 `compile`；输出各路尾部 6 000 字符过 `scrub`；结果带 `blocked_network` / `blocked_reads`。
@@ -1003,7 +1020,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 - **选谁**：`POST /api/ai/fix` 先看 `fixsession.connection()`（API 连接，走内置循环，不变）；没有才取 `ai_bridge.fix_cli_agent()`（第一个 `usable` 且适配器覆写了 `build_fix_command` 的 Agent；通用层没有 `if agent == …`）。`ai_fix_available = connection() or cli_agent()`。
   命令由 `ai_bridge.fix_cli_command` 构造（与 `_cmd` 同一套：`resolve` 出的启动 argv、`spawn_overrides` 的第三方接口注入、`spawn_env` 的 PATH），再起进程用 `ai_bridge._popen`（自成进程组、stdin DEVNULL、UTF-8）。
 - **启动参数契约**（令牌**不在**任何一个 argv 里，只在子进程环境 `TAVOTTO_FIX_TOKEN`）：
-  - Codex：`codex exec -C <项目> --sandbox read-only --skip-git-repo-check -c mcp_servers.tavotto_fix.command=… -c …args=[…,"fix-mcp","--url",…,"--fix-id",…] -c …env_vars=["TAVOTTO_FIX_TOKEN"] -c …tool_timeout_sec=<卡片超时+120> -c …startup_timeout_sec=60 -c approval_policy="never" <提示词>`（`-c` 的值是 TOML；`env_vars` 只列变量名，由 Codex 从它自己的环境转给 MCP 子进程）。
+  - Codex：`codex exec -C <项目> --sandbox read-only --skip-git-repo-check -c mcp_servers.tavotto_fix.command=… -c …args=[…,"fix-mcp","--url",…,"--fix-id",…] -c …env_vars=["TAVOTTO_FIX_TOKEN"] -c …tool_timeout_sec=<`fixsession.CLI_TOOL_TIMEOUT_S`> -c …startup_timeout_sec=60 -c approval_policy="never" <提示词>`（`-c` 的值是 TOML；`env_vars` 只列变量名，由 Codex 从它自己的环境转给 MCP 子进程）。
   - Claude Code：`claude -p <提示词> --permission-mode dontAsk --allowedTools=mcp__tavotto_fix__* --settings <JSON> --mcp-config <JSON> --strict-mcp-config`；环境多一个 `MCP_TOOL_TIMEOUT`（毫秒，长于卡片超时）。MCP 配置里的 `env` 是 `{"TAVOTTO_FIX_TOKEN": "${TAVOTTO_FIX_TOKEN}"}`，由 Claude 从它自己的环境展开。
   - 提示词 = 内置循环**同一份** `SYSTEM_PROMPT` + 一段 CLI 补充（工具叫什么、结论只能经 `finish`）+ 首条消息，超 12000 字符截断（命令行长度）。
 - **只读口径与已接受的风险（维护者裁决）**：两边的自带命令行都只许只读，所有改动只能经 MCP 工具。**Claude**：`--settings` 的 `permissions.deny` 里 `Read(~/<DENY_HOME_RELATIVE 每项>)` / `Read(~/<项>/**)`、`Read(**/<DENY_NAME_PATTERNS 每项>)` / `Read(//**/<项>)`、Tavotto 自己的 `config.json`
@@ -1164,15 +1181,23 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
   另一侧出页也被放过（#2201、#2220、#2254，六条 P1）；2026-11-28 「框住子图的外框」只比外框就豁免子图文字遮挡，评审报 P1（#2336）。
   看护 `tests/test_vectorcheck.py`、`tests/test_vector_edit_style_check.py`。
 
-## 数据准备（`data_prepare`，ADR 0215 第一期·后端内核，2026-11-27，无调用点）
+## 数据准备（`data_prepare`，ADR 0215 第一期·后端内核 + 接线第 1 期会话层 / 接口，默认关、无界面入口）
 
 - **文件**：`engine/ai_data_prepare.py`（候选、`PrepareAdapter` / `PrepareExecutor`、契约核对 `Checker`、`candidate_table`、`adopt`）、`engine/agent_runner/prepare_tools.py`（工具集，导入即登记进 `TOOLSETS`）。
   `trial.run_python` 多两个参数：`read_allow`（进程内读白名单）与 `tamper`（闭集 `full` 默认 = 实验现状 / `stdlib` 数据准备用：只收窄 `namedtuple` 的 `__defaults__` 赋值与试跑目录内的文件夹打开，gc 与 `__code__` 照拦；没有全关，见模块说明「防篡改的收窄」）；`trial.scratch_dir` 是公开的专用试跑目录。
 - **工具**：`list_dir` / `read_file` / `sample_file`（`source/<标签>` 只读窗口，单次 ≤32 KiB、累计 ≤384 KiB）、`create_file` / `append_file` / `edit_file`（只写 `prepare.py`，复用 `ConvertSession`）、
-  `run_python`（≤6 次，`sample_bytes` 只给输入前缀）、`check` / `finish`（共享 ≤3 次）。`run_python` / `check` 是父进程回调（`RunEnvelope.hooks`，`PrepareHooks`）；**没有 hooks 的运行启动即 `internal/no_hooks`、零模型请求**。第一期不动 IPC，接桥那一期把两个回调映射到泛化的 IPC。
+  `run_python`（≤6 次，`sample_bytes` 只给输入前缀）、`check` / `finish`（共享 ≤3 次）。`run_python` / `check` 是父进程回调（`RunEnvelope.hooks`，`PrepareHooks`）；**没有 hooks 的运行启动即 `internal/no_hooks`、零模型请求**。循环在 Flask 进程的工作线程里直接 `loop.run`（同修复会话，ADR 0149；理由是两个回调要在父进程里用 `trial.run_python` 与候选目录的账），没有 IPC、没有 `agent_runner` 子进程这一条跑法；模型写的代码仍只经 `trial.run_python` 的子进程执行。
 - **写入面**：任务契约 `allowed_writes=[]`、`writes_user_files=False`，`run_task` 的放行条件不动；失败 / 取消 / 超限候选与试跑目录都删；`adopt` 之前项目文件夹逐字节不变。
 - **发给模型的内容**：见 `prepare_tools` 模块说明的逐项清单（改它要同步 ADR 0215 与隐私文字）。
-- **盲区**：读白名单与断网的进程内钩子靠防篡改三条守着（`stdlib` 收窄版），C 层 / ctypes（导入不拦）绕得过、Windows 只有这一层且未验证；取消只在两次运行之间生效；输入的 sha256 只在第一次 `check` 算一次，之后比文件身份。
+- **盲区**：读白名单与断网的进程内钩子靠防篡改三条守着（`stdlib` 收窄版），C 层 / ctypes（导入不拦）绕得过、Windows 只有这一层且未验证；取消经 `trial.run_python(cancel=…)` 杀在跑的试跑（与超时同一条收场路径，`status: cancelled`）；输入的 sha256 只在第一次 `check` 算一次，之后比文件身份。
+- **会话层与接口（接线第 1 期，`engine/ai_data_prepare_session.py`、`app.py` 的 `/api/ai/data-prepare/*`；ADR 0215「接线第 1 期」一节有全文）**：
+  **两个开关都要显式 true**：总开关（现读 `engine_ai_figure_edit.enabled()`，只在 `app._data_prepare_gate` 一处；#2422 合入后与 `/api/ai/data-*` 一起改成 `ai_data_gate.enabled()`）
+  与子开关 `ai.data_figure.prepare`（`prepare_enabled()`，默认关；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，
+  会话鉴权照常、sid 校验格式并按项目隔离（别的项目 = 404 `prepare_not_found`）。轮询只给闭集码与整数（状态、阶段、轮次、预算 `[已用, 上限]`、结果行数 / 列数），**不含文件内容、列名、路径、用户的话、模型的话、脚本输出**；
+  列名与表路径只经 `roles()` / `table_path()` 给后面的接线代码。数据文件只认**发现遍历实际列出的项**（`discover.walk_files`，后缀不限：认不得的格式正是用处），凭据形状仍由 `create_candidate` 的 `ReadScope` 拒绝。
+  连接只用内置循环能用的 Key / 账号登录连接，尊重「读懂数据」选的 AI（关了 / 指定了用不了 = 没有，绝不换别家；订阅 CLI 连接本期当不可用）。用户的话不进任务历史库（`user_intent` 是占位）、日志、遥测。
+  **接着说**：同一会话、新的候选目录（放上一个候选 `prepare.py` 的原字节），上限（轮数 / token / 墙钟 / check 次数，加上试跑次数、数据原文累计量、脚本输出累计量）按整个任务累计、不重置（`PrepareHooks.resume`）；失败 / 取消只删新目录，上一轮的 `ready` 结果原样保留。
+  看护 `tests/test_ai_data_prepare_session.py`、`tests/test_ai_data_prepare_api.py`。
 - **`finish(plot=…)`（2026-11-28）**：可选，模型建议的默认画法（输出表的列名：`y` / `x` / `group`）。经 `PrepareHooks.suggest` 交给父进程，`Checker.suggest` 按通过检查的那张表核、不合法的逐项丢；
   留在 `meta.json` 的 `suggested`，只读入口 `candidate_roles(sid)`。**不进 `cand.checked`、不进任务历史**；收不收都不改变任务结论；重新 `check` 后作废。只是出图的默认值，用户的选择优先。
 

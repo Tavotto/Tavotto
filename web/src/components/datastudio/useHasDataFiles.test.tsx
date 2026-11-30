@@ -38,7 +38,7 @@ describe('useHasDataFiles：不经过首页也刷新开关', () => {
   })
 
   it('直接以工作区启动（没挂过首页）：缓存是关、后端说开 → 挂上后换成开', async () => {
-    vi.mocked(fetchAiCapabilities).mockResolvedValue({ taf_enabled: true } as Awaited<ReturnType<typeof fetchAiCapabilities>>)
+    vi.mocked(fetchAiCapabilities).mockResolvedValue({ data_figure_enabled: true } as Awaited<ReturnType<typeof fetchAiCapabilities>>)
     const host = document.createElement('div')
     document.body.appendChild(host)
     const root = createRoot(host)
