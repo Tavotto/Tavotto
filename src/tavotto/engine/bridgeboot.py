@@ -136,6 +136,7 @@ _TOPLEVEL_TO_RESTORE = (
     "preview_hybrid",
     "teedraw",
     "mixedtext",
+    "figrelations",
 )
 
 

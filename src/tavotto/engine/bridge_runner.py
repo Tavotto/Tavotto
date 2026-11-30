@@ -118,6 +118,7 @@ _PHASE2 = (
     "legendmodel",
     "mixedtext",
     "overrides",
+    "figrelations",
     "manifest",
     "previewbudget",
     "preview_complexity",
