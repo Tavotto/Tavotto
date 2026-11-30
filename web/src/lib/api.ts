@@ -5759,6 +5759,8 @@ export interface AiFixCard {
    *  `cwd` 命令的工作目录；`scripts` 第②档会备份的脚本个数 */
   command?: string
   danger?: boolean
+  /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
+  template?: 'adopt_candidate'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
