@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from tavotto.engine import journals, submissioncheck as sc
+from tavotto.engine import journalfacts_fold, journals, submissioncheck as sc
 
 
 def _fact(fid, subject, relation, value, unit=None, strength="recommended", **extra):
@@ -139,17 +139,21 @@ def test_folded_v2_fact_is_preflight_and_preferred_font_list_is_confirm():
     assert fam["value"] == ["Helvetica", "Arial"]
 
 
-def test_accepted_stage_fact_is_not_claimed_as_judged():
-    """`accepted` 今天不折进预检（`fold._STAGE` 没有这一档）：哪怕是 required 也只能是 confirm，不能说「判过」。"""
+@pytest.mark.parametrize("stage", ["accepted", "revision"])
+def test_accepted_and_revision_stage_facts_are_judged_as_production(stage):
+    """ADR 0218 §三：accepted / revision 并入 production 档进预检（维护者 2026-11-28 / 11-30）。
+    折进去了就是「判过」，阶段标签与预检那一份同源（`V2_STAGES is fold._STAGE`），v2 的值覆盖 v1 的 300。"""
     rows = sc.requirements(
-        "nature", bundle=_bundle(_fact("dpi", "raster_dpi", "gte", 600, "dpi", strength="required"))
+        "nature",
+        bundle=_bundle(
+            _fact("dpi", "raster_dpi", "gte", 600, "dpi", strength="required", stage=stage)
+        ),
     )
-    (dpi,) = [r for r in _by(rows, "raster_dpi_min") if r["origin"]["catalog"] == "v2"]
-    assert dpi["source_state"] == "confirm" and dpi["stage"] == "production"
-    # 它没折进预检，所以 v1 判过的 300 dpi 照旧在
-    assert [r["value"] for r in _by(rows, "raster_dpi_min") if r["origin"]["catalog"] == "v1"] == [
-        300
-    ]
+    assert [
+        (r["origin"]["catalog"], r["value"], r["source_state"], r["stage"])
+        for r in _by(rows, "raster_dpi_min")
+    ] == [("v2", 600, "preflight", "production")]
+    assert sc.V2_STAGES is journalfacts_fold._STAGE
 
 
 def test_sidecar_rows_carry_no_quotes_links_or_unknown_conditions():
