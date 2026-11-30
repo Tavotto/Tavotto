@@ -1405,9 +1405,6 @@ export function exactPanelRender(
 }
 
 function exactOf(own: PanelRender | undefined, panel: PanelObject): PanelRender | null {
-  // 几何权威也只认正文归属项目发出的那一份：同 fileId / 同 overrides 的 B 渲染
-  // 在 A 的排版里同样不能当权威（否则拖动会照 B 的 manifest 写 A 的文档）。
-  if (!previewRenderForProject(own, documentOwnerProject())) return null
   if ((figureOriginFor(panel) === undefined && artifactValidationIssue(panel)) || !own?.manifest || own.stale) return null
   if (!matchesRequestIdentity(panel, own.lastPatches)) return null
   if (!sameFigureOrigin(own.figureOrigin, figureOriginFor(panel))) return null
@@ -1693,17 +1690,6 @@ export function useExactPanelManifest(panel: PanelObject | null | undefined): Ma
 export function previewRenderForProject(render: PanelRender | null | undefined, pj: string | null): PanelRender | undefined {
   return render && (render.projectId === pj || (render.projectId === undefined && pj === currentProjectId()))
     ? render : undefined
-}
-
-/**
- * 正文**归属**项目的读取（不是「此刻认领的项目」）。由 `useEngineSync` 注入——
- * documentStore 不能反向 import 渲染态（会扩大 import 环）。未注入时退当前项目，
- * 与旧行为一致；注入后几何权威也按归属项目筛。
- */
-let documentOwnerProject: () => string | null = () => currentProjectId()
-
-export function installDocumentOwnerProjectSource(read: () => string | null): void {
-  documentOwnerProject = read
 }
 
 /** Freeze real renderer sources synchronously; the compositor consumes the same references. */

@@ -1413,13 +1413,6 @@ let docProject: { id: string | null; name: string | null } | null = null
 const projectOfDoc = () => docProject ?? { id: currentProjectId(), name: currentProjectLabel() }
 
 /**
- * 当前正文**归属**的项目（不是「此刻认领的项目」）：在 B 里打开 A 的排版时是 A。
- * 渲染态按这个维度判「这份 SVG 是不是这张面板的」——A 的排版不能消费 B 的同名渲染。
- * 供 `renderStore` 读取；归属的写入仍只在本模块。
- */
-export const documentOwnerProjectId = (): string | null => projectOfDoc().id
-
-/**
  * 从「最近文档」显式打开的**别的项目**的排版：打开时归属**不变**，用户在这个项目里真改了一笔
  * 才转到这里（#715 验收 P1 / #773 Codex P2）。`null` = 没有待转的归属。
  *

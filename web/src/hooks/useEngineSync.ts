@@ -9,14 +9,13 @@ import { useEffect } from 'react'
 import { isJustBakedBaselineOf, type BakedBaselineFacts } from '@/lib/bakedBaseline'
 import { useAssetStore } from '@/store/assetStore'
 import {
-  documentOwnerProjectId,
   registerOverrideStamper,
   registerTxnFinalizer,
   txnAnchorOf,
   useDocumentStore,
   type TxnAnchor,
 } from '@/store/documentStore'
-import { exactPanelRender, installDocumentOwnerProjectSource, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
+import { exactPanelRender, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
 import { requestRender } from '@/store/renderScheduler'
 import { sampleDisplayState } from '@/diagnostics'
 import { useUiStore } from '@/store/uiStore'
@@ -30,10 +29,6 @@ import { figureOriginFor } from '@/lib/figureSnapshot'
 import { stampOverrideIdentities } from '@/lib/overrideIdentity'
 import type { CanvasObject, FigureDocument, PanelObject } from '@/types/document'
 import type { RenderPurpose } from '@/lib/renderPurpose'
-
-// 几何权威按**正文归属项目**筛（A 的排版在 B 里打开时，B 的同名渲染不能当权威）。
-// documentStore 不反向 import 渲染态；由这个装配层把读取注入 renderStore。
-installDocumentOwnerProjectSource(documentOwnerProjectId)
 
 /**
  * 需要引擎渲染的面板，**按 (fileId, overrides) 去重**。
