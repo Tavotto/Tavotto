@@ -23,6 +23,13 @@ import hx_refs  # noqa: E402
 from hx_common import PAGE, A, base_canvas  # noqa: E402
 from hx_native import shp  # noqa: E402
 
+for _stream in (
+    sys.stdout,
+    sys.stderr,
+):  # Windows 上被捕获 / 重定向时钉成 UTF-8（tests/test_windows_regressions.py）
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 B_INSTRUCTION = "照这张参考图，在画布上复刻出同样的机理图：图元、相对位置、标签和箭头都要一致。"
 
 

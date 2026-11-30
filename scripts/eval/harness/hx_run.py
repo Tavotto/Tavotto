@@ -28,6 +28,13 @@ import hx_common as C  # noqa: E402
 import hx_predicates as P  # noqa: E402
 import hx_score as S  # noqa: E402
 
+for _stream in (
+    sys.stdout,
+    sys.stderr,
+):  # Windows 上被捕获 / 重定向时钉成 UTF-8（tests/test_windows_regressions.py）
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 
 def load_corpus() -> dict:
     return json.loads((HERE / "corpus.json").read_text(encoding="utf-8"))

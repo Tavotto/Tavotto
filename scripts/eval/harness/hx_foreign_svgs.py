@@ -6,7 +6,15 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
+
+for _stream in (
+    sys.stdout,
+    sys.stderr,
+):  # Windows 上被捕获 / 重定向时钉成 UTF-8（tests/test_windows_regressions.py）
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
 
 OUT = Path(__file__).resolve().parent / "foreign"
 F = 'font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif"'

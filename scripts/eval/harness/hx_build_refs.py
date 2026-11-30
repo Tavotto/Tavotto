@@ -19,6 +19,13 @@ import hx_common as C  # noqa: E402
 import hx_refs  # noqa: E402
 import hx_render  # noqa: E402
 
+for _stream in (
+    sys.stdout,
+    sys.stderr,
+):  # Windows 上被捕获 / 重定向时钉成 UTF-8（tests/test_windows_regressions.py）
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 FRAME_PREFIX = ("示意图框",)
 
 
