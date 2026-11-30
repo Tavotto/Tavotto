@@ -1126,7 +1126,7 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
   `run_python`（≤6 次，`sample_bytes` 只给输入前缀）、`check` / `finish`（共享 ≤3 次）。`run_python` / `check` 是父进程回调（`RunEnvelope.hooks`，`PrepareHooks`）；**没有 hooks 的运行启动即 `internal/no_hooks`、零模型请求**。循环在 Flask 进程的工作线程里直接 `loop.run`（同修复会话，ADR 0149；理由是两个回调要在父进程里用 `trial.run_python` 与候选目录的账），没有 IPC、没有 `agent_runner` 子进程这一条跑法；模型写的代码仍只经 `trial.run_python` 的子进程执行。
 - **写入面**：任务契约 `allowed_writes=[]`、`writes_user_files=False`，`run_task` 的放行条件不动；失败 / 取消 / 超限候选与试跑目录都删；`adopt` 之前项目文件夹逐字节不变。
 - **发给模型的内容**：见 `prepare_tools` 模块说明的逐项清单（改它要同步 ADR 0215 与隐私文字）。
-- **盲区**：读白名单与断网的进程内钩子靠防篡改三条守着（`stdlib` 收窄版），C 层 / ctypes（导入不拦）绕得过、Windows 只有这一层且未验证；取消只在两次运行之间生效；输入的 sha256 只在第一次 `check` 算一次，之后比文件身份。
+- **盲区**：读白名单与断网的进程内钩子靠防篡改三条守着（`stdlib` 收窄版），C 层 / ctypes（导入不拦）绕得过、Windows 只有这一层且未验证；取消经 `trial.run_python(cancel=…)` 杀在跑的试跑（与超时同一条收场路径，`status: cancelled`）；输入的 sha256 只在第一次 `check` 算一次，之后比文件身份。
 - **会话层与接口（接线第 1 期，`engine/ai_data_prepare_session.py`、`app.py` 的 `/api/ai/data-prepare/*`；ADR 0215「接线第 1 期」一节有全文）**：
   **两个开关都要显式 true**：总开关（现读 `engine_ai_figure_edit.enabled()`，只在 `app._data_prepare_gate` 一处；#2422 合入后与 `/api/ai/data-*` 一起改成 `ai_data_gate.enabled()`）
   与子开关 `ai.data_figure.prepare`（`prepare_enabled()`，默认关；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，

@@ -19,7 +19,7 @@ Tavotto 在候选目录里试跑、核契约、报错喂回去改；用户**采�
 记账 `rows_in == rows_out + Σdropped` 只做**软检查**（聚合 / 汇总天然不满足），不符记 `accounting: not_reconciled`；`rows_in` 本身核不了，一律标「脚本自报」。
 输入文件的 sha256 在第一次 `check` 时算一次，之后只比文件身份（size / mtime_ns / inode / ctime）；**局限**：保留 mtime 的原地改写测不出。
 确定性复跑耗时：第一遍 ≤ `DETERMINISM_FULL_S` 才全量跑第二遍，否则在输入前 `SAMPLE_CHECK_BYTES` 上跑两次比对并记 `determinism: sample_only`。
-`check` 的全量那一遍不受 300 s 单次试跑上限限制，用任务剩余的墙钟预算（`remaining()`）。**取消只在两次运行之间生效**（一次运行最长 = 它的超时）。
+`check` 的全量那一遍不受 300 s 单次试跑上限限制，用任务剩余的墙钟预算（`remaining()`）。**取消**：会话的取消 Event 一路传给 `trial.run_python(cancel=…)`，在跑的试跑以超时同一条路径被杀、返回 `status: cancelled`（`judge_basic` 判 `cancelled`，不当脚本失败）。
 
 **读白名单**（`run_python(read_allow=…)`，进程内审计钩子，C 层 / ctypes 绕得过，Windows 只有这一层且未验证）：本次登记的 source 文件、试跑目录、解释器前缀
 （含 venv 根）与系统只读位置（`system_read_roots`，按平台列）；白名单外的 open 记 `blocked_reads` 并判失败。OS 沙盒的凭据拒读与断网照旧叠着（`strict_deny`）。
@@ -605,6 +605,7 @@ def _run_in(
         strict_deny=strict_roots(cand.project_root),
         tamper="stdlib",
         read_allow=read_allow_for(cand.python, [cand.source.path]),
+        cancel=cancel,
     )
     run = TrialRun(
         res.get("status", "spawn_failed"),

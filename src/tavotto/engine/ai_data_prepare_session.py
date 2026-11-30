@@ -59,8 +59,8 @@ STATE_ADOPTED = "adopted"
 STATES = (STATE_RUNNING, STATE_READY, STATE_FAILED, STATE_CANCELLED, STATE_ADOPTED)
 _TERMINAL = (STATE_FAILED, STATE_CANCELLED, STATE_ADOPTED)
 
-#: `phase` 的闭集（按工具名归类；不带任何内容）。另有一个值 `cancelling`：用户已请求取消、本轮还没停下（循环在两次模型请求之间停，试跑在两次运行之间停，
-#: 一次运行最长跑到它自己的超时，见 `cancel()`）——轮询据此不再显示成「正在跑」
+#: `phase` 的闭集（按工具名归类；不带任何内容）。另有一个值 `cancelling`：用户已请求取消、本轮还没停下（取消 Event 已传给试跑，`trial.run_python(cancel=…)` 以超时同一条路径杀掉子进程；
+#: 置位到线程收尾之间仍有一小段，见 `cancel()`）——轮询据此不再显示成「正在跑」
 PHASE_OF = {
     "list_dir": "reading",
     "read_file": "reading",
@@ -559,8 +559,7 @@ class PrepareSessions:
     # ---- 取消 / 弃用 / 采用 ---------------------------------------------------
     def cancel(self, sid: object, scope: str) -> dict:
         """请求取消本轮。第一轮 = 整个会话 `cancelled`、候选清掉；「接着说」的那一轮 = 只放弃这一轮，会话回到 `ready` 并保留上一轮的结果。
-        不在跑的会话原样返回（要丢结果用 `discard`）。取消经 `ai_tasks.cancel`：循环在两轮模型请求之间停，试跑在两次运行之间停
-        （**一次运行最长跑到它自己的超时**，见 `ai_data_prepare` 模块说明）。"""
+        不在跑的会话原样返回（要丢结果用 `discard`）。取消经 `ai_tasks.cancel`：循环在两轮模型请求之间停，在跑的试跑由 `trial.run_python(cancel=…)` 以超时同一条路径杀掉（`status: cancelled`，不当脚本失败喂回模型）。"""
         job = self._find(sid, scope)
         with job.lock:
             if job.state != STATE_RUNNING:
