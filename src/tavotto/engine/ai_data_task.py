@@ -1069,9 +1069,12 @@ class TemplateExecutorV2:
                         # 撤销要在这些文件的 `script_guard` 还握着的时候做：「字节仍是我写的」的判断与删除之间，别的遵守同一锁协议的写入者
                         # 不能把文件改掉（退出 guards 之后再撤销会按旧字节删掉人家刚写好的内容）
                         if not cand.committed:
-                            self._undo(pl, prep, module_created, False, made_extras)
-                            module_created = False
-                            made_extras.clear()
+                            try:
+                                self._undo(pl, prep, module_created, False, made_extras)
+                            finally:
+                                # 撤销自己抛了意外也要清掉这两样：外层的收尾在锁已经放掉之后，绝不能再拿同一批文件重做一遍撤销
+                                module_created = False
+                                made_extras.clear()
                         raise
             except BaseException as exc:
                 if not cand.committed:
