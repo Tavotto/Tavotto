@@ -340,3 +340,65 @@ for (const count of [1, 3, 6]) {
     }
   })
 }
+
+test(
+  '拖着文件时拖放区铺上点阵、光标附近更密（画布在内容之下、不推开布局）；松手波纹后画布卸掉',
+  { tag: ['@feature:assets.script-is-figure'] },
+  async ({ app, page }) => {
+    await asReturningUser(page)
+    const a = await app({ noProject: true })
+    await page.goto(a.baseURL)
+    const zone = page.locator('[data-home-dropzone]')
+    await expect(zone).toBeVisible()
+    await expect(page.locator('[data-home-dot-field]')).toHaveCount(0) // 静止时不挂
+    const before = (await zone.boundingBox())!
+    const at = { x: before.x + 120, y: before.y + before.height / 2 }
+
+    // 真浏览器里的文件拖拽：带 File 的 DataTransfer，发在光标下的元素上；浏览器拖动中会持续发 dragover，这里每 50ms 一次
+    const fire = (type: string, x: number, y: number) =>
+      page.evaluate(
+        ({ type, x, y }) => {
+          const w = window as unknown as { __dt?: DataTransfer }
+          if (!w.__dt) {
+            w.__dt = new DataTransfer()
+            w.__dt.items.add(new File(['%PDF'], 'fig.pdf', { type: 'application/pdf' }))
+          }
+          const target = document.elementFromPoint(x, y) ?? document.body
+          target.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: w.__dt }))
+        },
+        { type, x, y },
+      )
+    await fire('dragenter', at.x, at.y)
+    for (let i = 0; i < 16; i++) {
+      await fire('dragover', at.x, at.y)
+      await page.waitForTimeout(50)
+    }
+    const field = page.locator('[data-home-dot-field]')
+    await expect(field).toHaveCount(1)
+    // 光标附近的着色像素明显多于远处（同一张画布、同样大小的两块）
+    const ink = await field.evaluate((cv, { nx, fx, y }) => {
+      const c = cv as HTMLCanvasElement
+      const ctx = c.getContext('2d')!
+      const dpr = c.width / c.clientWidth
+      const count = (cx: number) => {
+        const d = ctx.getImageData(Math.round((cx - 30) * dpr), Math.round((y - 30) * dpr), Math.round(60 * dpr), Math.round(60 * dpr)).data
+        let n = 0
+        for (let k = 3; k < d.length; k += 4) if (d[k] > 0) n++
+        return n
+      }
+      return { near: count(nx), far: count(fx) }
+    }, { nx: 120, fx: before.width - 80, y: before.height / 2 })
+    expect(ink.far).toBeGreaterThan(0) // 稀点铺满整张卡
+    expect(ink.near).toBeGreaterThan(ink.far * 2) // 光标附近更密
+    expect(await zone.boundingBox()).toEqual(before) // 不推开布局
+    // 画布不接事件、叠在内容上用混合模式（浅色 multiply：点落在深字上不显色）；按钮只在挂着时临时成为定位容器
+    expect(await field.evaluate((c) => [getComputedStyle(c).pointerEvents, getComputedStyle(c).mixBlendMode])).toEqual(['none', 'multiply'])
+    expect(await zone.evaluate((z) => (z as HTMLElement).style.position)).toBe('relative')
+
+    // 松手：波纹播完画布卸掉（这里拖的是 PDF，主页照旧报错，不开窗口）
+    await fire('drop', at.x, at.y)
+    await expect(page.getByRole('alert')).toContainText('fig.pdf')
+    await expect(field).toHaveCount(0, { timeout: 3_000 })
+    expect(await zone.evaluate((z) => (z as HTMLElement).getAttribute('style'))).toBeFalsy() // 卸掉后行内样式还原
+  },
+)

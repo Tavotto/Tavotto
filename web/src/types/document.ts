@@ -5,6 +5,7 @@ import { newId } from '@/lib/id'
 import type { JournalFieldSource } from '@/lib/journals'
 import { displayText, type TextFormat } from '@/lib/richText'
 import { migrateFigureFrames } from '@/lib/figureFrameMigration'
+import { sanitizeRasterKinds, type RasterKind } from '@/lib/rasterKind'
 
 export interface ObjectBase {
   id: string
@@ -286,6 +287,12 @@ export interface PanelObject extends ObjectBase {
    * 那一维未知，不许补默认值）。
    */
   pxH?: number
+  /**
+   * 用户确认的图类（ADR 0227）：照片 / 线条图 / 组合图。**缺席 = 「自动」**（用后端识别结果，只当提示），
+   * 老文档没有它，不许补默认值。换素材时清掉（确认只对那张图成立）；复制粘贴原样带走。
+   * 旧前端读到它会忽略。取值集 = `checkCatalog.VALUE_SETS.image_kind`，读档时不认识的值丢掉。
+   */
+  rasterKind?: RasterKind
   script?: string | null
   cost?: string
   /** 仅 fileKind === 'runtime'：捕获来源的持久化描述（见 RuntimePanelSource） */
@@ -1060,7 +1067,7 @@ export function docToCanvas(doc: FigureDocument, id: string): CanvasData {
 function withFigureFrames(pd: ProjectDocument): ProjectDocument {
   let changed = false
   const canvases = pd.canvases.map((c) => {
-    const objects = Array.isArray(c.objects) ? migrateFigureFrames(c.objects) : c.objects
+    const objects = Array.isArray(c.objects) ? sanitizeRasterKinds(migrateFigureFrames(c.objects)) : c.objects
     if (objects === c.objects) return c
     changed = true
     return { ...c, objects }
@@ -1082,7 +1089,7 @@ export function migrateToProject(raw: unknown): ProjectDocument | null {
   }
   if (d.schema === 2 && Array.isArray(d.objects)) {
     const legacy = d as unknown as FigureDocument
-    const canvas = docToCanvas({ ...legacy, objects: migrateFigureFrames(legacy.objects) }, newId('c'))
+    const canvas = docToCanvas({ ...legacy, objects: sanitizeRasterKinds(migrateFigureFrames(legacy.objects)) }, newId('c'))
     return {
       schema: SCHEMA_PROJECT,
       project: { id: newId('p'), name: canvas.name },

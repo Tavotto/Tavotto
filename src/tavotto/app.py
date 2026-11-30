@@ -69,7 +69,10 @@ from .engine import (
     ai_convert as engine_ai_convert,
     ai_data_aichoice as engine_ai_data_aichoice,
     ai_data_figure as engine_ai_data_figure,
+    ai_data_gate as engine_ai_data_gate,
     ai_data_overview as engine_ai_data_overview,
+    ai_data_prepare as engine_ai_data_prepare,
+    ai_data_prepare_session as engine_ai_data_prepare_session,
     ai_data_progress as engine_ai_data_progress,
     ai_data_propose as engine_ai_data_propose,
     ai_data_roles as engine_ai_data_roles,
@@ -9383,7 +9386,7 @@ def api_registry():
     )
     for item in inventory:
         item["linked"] = item["script"] in linked
-    if engine_ai_figure_edit.enabled():
+    if engine_ai_data_gate.enabled():
         # 实验开关后面才加（关着时响应逐字不变）：v2 从数据生成的脚本带 `generated_from: {data, sheet}`（只给认出来源的条目加）
         engine_ai_data_overview.annotate_generated_from(ctx.path, inventory)
     return jsonify(
@@ -15963,6 +15966,8 @@ def api_ai_capabilities():
         {
             **engine_ai.capabilities(refresh=refresh),
             "taf_enabled": engine_ai_figure_edit.enabled(),
+            # 「从数据到图」v2 自己的开关（`ai.data_figure.enabled`，缺省跟随 `taf_enabled`；见 engine/ai_data_gate.py）
+            "data_figure_enabled": engine_ai_data_gate.enabled(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),
             # 「使用你的 AI 来修复」的 AI 环境修复任务能不能真的跑（ADR 0148 / 0149）：有内置执行器能直接用的 API 连接，
@@ -20821,7 +20826,7 @@ def api_ai_data_files():
     数据但哪一行是每列的名字拿不准（`header_row` 是猜的物理行号，`preview` 是文件前若干行原文 `[{line, text}]`，行数与每行长度有上界，
     前端让用户点一行，再把 `{路径: 行号}` 放进 `/api/ai/data-figure/propose` 的 `header_rows`）；`unreadable` 读不了（`code` 是稳定错误码）。
     只有 `unsure` 带 `preview`。最多读 `_DATA_FILES_TABLE_MAX` 个文件、合计 `_DATA_FILES_TABLE_BYTES` 字节，超出的 `table` 是 null。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     root = require_project()
     # walk 规则（剪枝 / 隐藏 / 不跟随链接 / 扫描预算）与数据文件夹摘要共用 `discover.walk_files` 那一份
@@ -20893,7 +20898,7 @@ _UNDERSTANDING_KEYS = frozenset({"mode", "connection"})
 def api_ai_data_understanding_get():
     """「读懂数据」用哪个 AI（**实验开关后面**、会话认证、只读）：回 `{understanding: {state, mode, connection, options}}`，见
     `ai_data_roles.understanding_state`。只读本地配置与能力缓存——不联网、不刷新令牌、不探测，前端可以随连接状态变化反复调。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     resp = jsonify({"understanding": engine_ai_data_roles.understanding_state()})
     resp.headers["Cache-Control"] = "no-store"
@@ -20905,7 +20910,7 @@ def api_ai_data_understanding_set():
     """设置「读懂数据」用哪个 AI（**实验开关后面**、会话认证）。body 只认 `{mode: "auto" | "off" | "connection", connection?: <连接 id>}`：
     多余的键 / 类型不对 / `auto`、`off` 带了 `connection` = 400 `propose_input_invalid`；`connection` 的 id 不在**此刻**的可选清单里 = 400
     `understanding_connection_unavailable`（什么都不写）。应用级设置（不是按项目）。回 `{understanding}`，不回显任何密钥 / 地址。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     body = request.get_json(force=True, silent=True)
     mode = body.get("mode") if isinstance(body, dict) else None
@@ -20943,7 +20948,7 @@ def api_ai_data_overview():
     读表就是 propose 读表的那一份（预览看到的就是之后出图读到的那张表）。读不了不是 HTTP 错误：200 + `status: "unreadable"` + 稳定 `code`；
     路径出界 / 文件不在 / 工作表不存在 / 参数不对才是 400 + 稳定码。路径经 `normalize_rel` + `contained_path` + 与遍历结果逐字比对才打开。
     返回里的文字（列名、单元格、说明行）是不可信输入，有长度 / 条数上界、控制字符已换成空格。用户文件只读不改；不发遥测。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     raw_row = request.args.get("header_row")
@@ -20973,7 +20978,7 @@ def api_ai_data_overview():
 def api_ai_data_figure_data_digest():
     """一份数据文件原始字节的 sha256（**实验开关后面**、会话认证、只读）：query `table`（项目相对路径）。回 `{sha256: 十六进制 | null}`，
     null = 文件不在 / 不是普通文件 / 路径出界 / 太大 / 读不了（不是错误）。给图的来历核对「数据变没变」（与 propose 响应的 `data_sha256` 同一口径）。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     resp = jsonify(
@@ -21015,7 +21020,7 @@ def api_ai_data_progress(rid):
     出备选 / 提交的 body `client_request_id`）。回 `{state, kind, phase, phase_done, phase_total, pass, passes, fraction, indeterminate,
     cancellable, elapsed_s}`；`state` 是 `none`（没有这个请求 / 小表请求 / 别的项目）/ `running` / `done` / `cancelled` / `failed`；
     `fraction` 是 0–1 单调不减的总进度（`indeterminate` 为真时为 null：缩略图与提交的 worker 阶段没有字节进度）。只有数字与阶段名。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     if engine_ai_data_progress.RID.fullmatch(rid) is None:
@@ -21030,7 +21035,7 @@ def api_ai_data_progress_cancel(rid):
     """取消一个进行中的读表类请求（概览 / 出备选）：后端在读表循环的下一个检查点停下，原请求回 409 `propose_cancelled`，候选目录 / 大表副本 /
     半截缓存都不留。**幂等**：重复取消、取消已完成 / 不认识 / 别的项目的请求都是 200（`cancelled` 为真 = 这次真的标记了一个进行中的请求）。
     缩略图与提交不可取消（`cancellable: false`）。取消与完成赛跑时以原请求的响应为准。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     if engine_ai_data_progress.RID.fullmatch(rid) is None:
@@ -21057,7 +21062,7 @@ def api_ai_data_figure_propose():
     `answers`）/ `{kind: "candidates", session, items: [{id, title_code, why_code, values, recommended, coverage, thumbnail_url}],
     dropped}` / `{kind: "nothing", reasons, dropped}`。**用户文件夹里不写任何东西**（候选在 `data_dir()/cache/`）；数据问题 400 + 稳定码。
     提示与回答里的文字不进日志、不发遥测。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     body = request.get_json(force=True, silent=True)
@@ -21100,7 +21105,7 @@ def api_ai_data_figure_understanding(understanding_id):
     """第 1 步「读懂数据」的轮询：`propose(render="lazy")` 响应里的 `understanding.id`。回 `{id, state: "pending" | "ready" | "failed" | "off"}`；
     `ready` 带 `answers`（可原样并进下一次 propose 的 `answers`）、`header_rows`、`roles`（每列的角色标注）、`dropped`（因不合格被丢弃的字段个数）；
     `failed` 带闭集 `reason`（前端什么也不用做）；不存在 / 过期 / 别的项目的 = `off`（不是错误）。只读：不起任务、不联网。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     view = engine_ai_data_roles.get(str(ctx.path.resolve()), understanding_id)
@@ -21113,7 +21118,7 @@ def api_ai_data_figure_understanding(understanding_id):
 def api_ai_data_figure_thumbnail(session, item):
     """候选缩略图（只读缓存里我们自己写的那份 PNG；懒渲染的备选在这里画并等它画完，画不出 → 422 `propose_thumbnail_failed`，
     `params.reason` 是 `DROP_REASONS` 里的码）。`session` / `item` 是服务端登记的不透明 id，路径不由请求拼出来。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     rid = _progress_rid(request.args.get("request_id"))
@@ -21130,7 +21135,7 @@ def api_ai_data_figure_thumbnail(session, item):
 @app.post("/api/ai/data-figure/discard")
 def api_ai_data_figure_discard():
     """放弃一个候选会话（删候选目录）。幂等：会话已不在也回 200。body：`{session}`。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     body = request.get_json(force=True, silent=True)
@@ -21138,6 +21143,145 @@ def api_ai_data_figure_discard():
         abort(400)
     engine_ai_data_propose.discard(str(ctx.path.resolve()), body["session"])
     return jsonify({"ok": True})
+
+
+# ---- 让 AI 整理数据（ADR 0215 接线第 1 期：会话层与接口；没有界面入口）--------------------------------------------
+# 两个开关都开才可用：总开关（现在读 `engine_ai_figure_edit.enabled()`；#2422 合入后与 `/api/ai/data-*` 一起改成 `engine_ai_data_gate.enabled()`）
+# 与本功能自己的子开关 `ai.data_figure.prepare`（只认显式 True、默认关）——模型写的代码能不能执行有独立的闸。
+# 所有错误都是稳定码 `{error: <码>, code: <码>}`；用户的话 / 文件名 / 路径 / 列名不进日志与遥测。
+def _data_prepare_gate():
+    if not engine_ai_figure_edit.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    if not engine_ai_data_prepare_session.prepare_enabled():
+        return _data_prepare_error(
+            engine_ai_data_prepare_session.SessionError("prepare_disabled", 404)
+        )
+    return None
+
+
+def _data_prepare_error(exc):
+    return jsonify({"error": exc.code, "code": exc.code}), exc.status
+
+
+def _data_prepare_reply(payload: dict):
+    resp = jsonify(payload)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/ai/data-prepare/start")
+def api_ai_data_prepare_start():
+    """起一次「让 AI 整理这份数据」。body：`{data: 项目相对路径, instruction?: 用户的话（≤ 2000 字，缺省用默认那句）, client_request_id?}`。
+    回会话的当前样子（`state` 通常是 `running`，之后轮询 `GET /api/ai/data-prepare/<sid>`）。同一 `client_request_id` 重发回既有会话。
+    没有可用的 AI 连接 = 409 `prepare_no_connection`；数据文件不在项目内 / 不是发现遍历列得出的普通文件 / 凭据形状 = 400 `prepare_source_invalid`。"""
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    ctx = current_ctx()
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        abort(400)
+    try:
+        job = engine_ai_data_prepare_session.SESSIONS.start(
+            scope=ctx.id,
+            project_root=ctx.path,
+            data_rel=body.get("data"),
+            instruction=body.get("instruction"),
+            client_request_id=body.get("client_request_id"),
+        )
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_prepare_session.SESSIONS.public(job))
+
+
+@app.get("/api/ai/data-prepare/<sid>")
+def api_ai_data_prepare_state(sid):
+    """轮询：`{sid, state: running|ready|failed|cancelled|adopted, round, phase, reason, last_round, has_result, budget, result?}`。
+    只有闭集码与整数（不含文件内容、列名、路径、用户的话、脚本输出）；别的项目 / 不存在的会话一律 404 `prepare_not_found`。"""
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    try:
+        out = engine_ai_data_prepare_session.SESSIONS.get(sid, current_ctx().id)
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(out)
+
+
+@app.post("/api/ai/data-prepare/<sid>/cancel")
+def api_ai_data_prepare_cancel(sid):
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    try:
+        out = engine_ai_data_prepare_session.SESSIONS.cancel(sid, current_ctx().id)
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(out)
+
+
+@app.post("/api/ai/data-prepare/<sid>/continue")
+def api_ai_data_prepare_continue(sid):
+    """「接着说」：body `{instruction, client_request_id?}`。只有 `ready` 的会话能接着说；上限按整个任务累计、不重置，不够 = 409 `prepare_budget_exhausted`。"""
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict) or not isinstance(body.get("instruction"), str):
+        abort(400)
+    ctx = current_ctx()
+    try:
+        job = engine_ai_data_prepare_session.SESSIONS.continue_(
+            sid, ctx.id, body["instruction"], body.get("client_request_id")
+        )
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(engine_ai_data_prepare_session.SESSIONS.public(job))
+
+
+@app.post("/api/ai/data-prepare/<sid>/adopt")
+def api_ai_data_prepare_adopt(sid):
+    """采用：把准备脚本与整理好的表**新建**进 `<数据文件夹>/tavotto_figures/`（已存在就失败、永不覆盖）。回 `{script, table}`（项目相对路径）与会话样子。
+    本期只采用「准备脚本 + 表」；与出图提交的原子合并在下一个 PR。"""
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    ctx = current_ctx()
+    try:
+        out = engine_ai_data_prepare_session.SESSIONS.adopt(sid, ctx.id, ctx.path)
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(out)
+
+
+@app.post("/api/ai/data-prepare/<sid>/discard")
+def api_ai_data_prepare_discard(sid):
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    try:
+        out = engine_ai_data_prepare_session.SESSIONS.discard(sid, current_ctx().id)
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(out)
 
 
 @app.post("/api/ai/data-figure/commit")
@@ -21148,7 +21292,7 @@ def api_ai_data_figure_commit():
     统一刷新 → safe 渲染 → 数据指纹核对。回 `{task, script?, stem?, module?, data_check, reason_code?, can_delete_script?}`：
     `data_check` 是 `verified` / `unverifiable`（这张图没有任何一层能核，不写成 verified）/ `mismatch`（画出来的数据与文件对不上，
     可删这份新脚本）/ `unknown`。会话过期 404、数据在出备选后变了 409（前端据此重新出备选）。候选会话留到 TTL（可再提交同一批里的别的备选），`discard` 放弃。"""
-    if not engine_ai_figure_edit.enabled():
+    if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     body = request.get_json(force=True, silent=True)
@@ -25355,6 +25499,10 @@ def main():
         engine_ai_convert.prune_expired()
     except Exception:  # noqa: BLE001 —— 清扫失败不挡启动
         LOG.warning("清理转换候选目录失败", exc_info=True)
+    try:  # 数据整理候选目录（ADR 0215）：只清超龄的（两个 Tavotto 进程可能共用数据目录，别的进程的新候选不动）
+        engine_ai_data_prepare.prune_expired()
+    except Exception:  # noqa: BLE001 —— 清扫失败不挡启动
+        LOG.warning("清理数据整理候选目录失败", exc_info=True)
     # 执行追踪（ADR 0151）：属主已不在的运行中记录收成 interrupted、过期的清掉；永不抛、不挡启动
     engine_exectrace.recover_on_startup()
     # 选中的 PDF 后端在起服务前装载好（契约层是惰性装载的）：第一次 probe 不再多付一次

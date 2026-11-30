@@ -8,7 +8,8 @@
   （O_EXCL 新建、sha256 接力追加、`secret_in_content`、200 KB），这里只换掉「谁是目标」的判据，不改 `ConvertSession`。
 * `run_python` / `check` 不在本进程里做：它们是父进程的回调（`PrepareHooks.run_script` / `check`，经 `RunEnvelope.hooks` 注入）。
   父进程用 `fixtools.trial.run_python`（写入绊线 + 禁起进程 + 有就套系统沙盒 + 断网 + 读白名单）跑脚本。
-  第一期不动内置循环的 IPC：测试里 `loop.run` 进程内直接带 hooks；接桥那一期把同两个回调映射到泛化的 IPC 即可。
+  循环在父进程的工作线程里直接 `loop.run` 并带 hooks（`ai_data_prepare_session`，与修复会话同形，ADR 0149 / 0215）；没有把这两个回调映射成 IPC，
+  也没有 `agent_runner` 子进程这一条跑法。
 * 没有 hooks 的运行（例如命令行直接 `--task data_prepare`）：`tools()` 抛 `BadEnvelope("no_hooks")`，循环按闭集 `internal` 收场、**零次模型请求**。
 
 **发给模型的内容**（与维护者批准的隐私说明逐项对应；单一清单，改这里要同步 ADR 0215 与隐私文字）：
@@ -19,6 +20,8 @@
 4. 模型自己写的 `prepare.py` 的内容（它自己 `read_file` 读回时）。
 5. `run_python` / `check` 的结果：退出码、stdout / stderr 的尾部（路径换成标签、主目录换成 `~`，再过全套 `readscope.scrub`）、输出表的表头与前几行、行数与报告、检查的短码。单次与累计都有上限。
 6. 候选里 `out.csv`（脚本输出，由 `read_file` 窗口读）。
+7. 「接着说」（第二轮及以后，同一任务）：首条消息改为说明 `prepare.py` 已存在，并带上本任务里**之前的用户请求原文**（它们在之前的轮次里已发给同一个 AI，
+   不是新增外发内容）；累计上限（试跑次数、check 次数、数据原文总量、脚本输出总量）接着上一轮的用量算，不归零。
 
 不发：绝对路径、主目录名、白名单之外的任何文件内容（脚本进程读不到）、密钥。
 """
@@ -27,6 +30,7 @@ from __future__ import annotations
 
 import codecs
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -195,9 +199,40 @@ class PrepareHooks:
     #: `finish` 通过之后把模型建议的画法（`{"x", "y", "group"}`，都是**输出表**的列名）交给父进程；父进程自己按输出表核、不合法的丢掉。
     #: 没有 = 不收建议。不抛、没有返回值：建议收不收都不影响这次任务的结果
     suggest: Callable[[dict], None] | None = None
+    #: 「接着说」（ADR 0215 修订 2026-11-28 第 3 条）：同一任务的第二轮及以后。`{"script_sha256", "runs_used", "checks_run", "source_bytes",
+    #: "run_chars", "earlier"}`——候选里已有的 `prepare.py`（凭父进程给的 sha256 才放行）、已用掉的四个累计量（**不归零**：上限按整个任务算，
+    #: 数据原文累计上限就是外发范围）、本任务里之前的用户请求（已经发给过同一个 AI）。没有 = 第一轮，行为与之前逐字相同
+    resume: dict | None = None
 
 
 # --------------------------------------------------------------------------- 会话
+def _resume_script_ok(path: str, resume: object) -> bool:
+    """「接着说」放行已有的 `prepare.py` 的条件：普通文件（不是链接）、字节的 sha256 恰为父进程给的那一份、累计量是不越上限的非负整数。"""
+    if not isinstance(resume, dict):
+        return False
+    caps = {
+        "runs_used": MAX_RUNS,
+        "checks_run": MAX_CHECKS,
+        "source_bytes": SOURCE_TOTAL_MAX,
+        "run_chars": RUN_OUTPUT_TOTAL_MAX,
+    }
+    for key, cap in caps.items():
+        v = resume.get(key)
+        if type(v) is not int or not 0 <= v <= cap:
+            return False
+    expected = resume.get("script_sha256")
+    if not isinstance(expected, str):
+        return False
+    try:
+        st = os.lstat(path)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > READ_LIMIT_BYTES:
+            return False
+        with open(path, "rb") as fh:
+            return hashlib.sha256(fh.read()).hexdigest() == expected
+    except OSError:
+        return False
+
+
 class PrepareSession(ConvertSession):
     """一次 data_prepare 运行里工具共享的状态。继承 `ConvertSession` 的写入面（唯一可写文件 = `prepare.py`），
     但不走它的构造函数（那里要求一份原脚本）：没有原脚本，`target_path` 恒为 None，`_is_target` 永远为假。"""
@@ -219,18 +254,34 @@ class PrepareSession(ConvertSession):
         self.target_path = None
         self.output_rel = SCRIPT_NAME
         self.output_path = self._resolve(SCRIPT_NAME)
+        resume = hooks.resume
         if (
             self.output_path is None
             or os.path.dirname(self.output_path) != self.root
-            or os.path.lexists(self.output_path)
+            # 第一轮：候选里不许已有任何东西叫 prepare.py；「接着说」：只放行父进程点名的那一份字节
+            or (resume is None and os.path.lexists(self.output_path))
+            or (
+                resume is not None
+                and not _resume_script_ok(os.path.join(self.root, SCRIPT_NAME), resume)
+            )
         ):
             raise BadEnvelope("bad_output")
-        self.created = False
-        self.checks_run = 0
-        self.runs_used = 0
-        self.source_bytes = 0
-        self.run_chars = 0
+        self.created = resume is not None
+        self.checks_run = resume["checks_run"] if resume else 0
+        self.runs_used = resume["runs_used"] if resume else 0
+        self.source_bytes = resume["source_bytes"] if resume else 0
+        self.run_chars = resume["run_chars"] if resume else 0
         self._by_fold = {label.casefold(): label for label in hooks.sources}
+        # 父进程要把本轮用掉的累计量带进下一轮：经 hooks 交出（只有四个整数）
+        hooks.extras["usage"] = self.usage
+
+    def usage(self) -> dict:
+        return {
+            "runs_used": self.runs_used,
+            "checks_run": self.checks_run,
+            "source_bytes": self.source_bytes,
+            "run_chars": self.run_chars,
+        }
 
     # ---- source/ 解析 -----------------------------------------------------
     def _split(self, path: object) -> tuple[str, str] | None:
@@ -588,6 +639,22 @@ class DataPrepareToolset:
     def first_message(self, envelope: RunEnvelope) -> str:
         hooks = envelope.hooks
         files = "\n".join(f"- source/{s.label} ({s.size} bytes)" for s in hooks.sources.values())
+        resume = hooks.resume
+        if resume:
+            earlier = "\n".join(
+                f"{i}. {text}" for i, text in enumerate(resume.get("earlier") or (), 1)
+            )
+            return (
+                f"Raw data files (read-only):\n{files}\n\n"
+                f"{SCRIPT_NAME} already exists in the candidate directory: it is your script from earlier in this task "
+                "and its last check passed. Read it first, then change it with edit_file (create_file replaces the "
+                "whole file). Your earlier output table is not kept: run the script or check to see the new one.\n"
+                "The limits of this task do not start again: the runs, checks and raw-data reading you used before "
+                "still count.\n"
+                f"Environment: {hooks.environment_note or 'standard library only'}\n\n"
+                f"Earlier requests in this task (already answered by that script):\n{earlier or '(none)'}\n\n"
+                f"New request from the user:\n{envelope.instruction}"
+            )
         return (
             f"Raw data files (read-only):\n{files}\n\n"
             f"Script to create: {SCRIPT_NAME}\n"
