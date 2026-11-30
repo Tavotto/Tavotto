@@ -1675,14 +1675,7 @@ def propose(
             False,
             None,
         )
-        for key, val in suggested_answers(prepared_values, prepared.roles).items():
-            if key not in ans:  # 用户在请求里显式给的优先
-                ans[key] = val
-        # 建议里的一个列不能同时又是用户指定的纵轴 / 另一个角色：撞了就丢建议里的那一项
-        taken = set(ans["y"] if isinstance(ans.get("y"), list) else [ans.get("y")])
-        for key in ("x", "group"):
-            if key in ans and ans[key] in taken and ans[key] != "none":
-                ans.pop(key)
+        ans.update(merge_suggested(ans, suggested_answers(prepared_values, prepared.roles)))
     elif tabs is not None:
         got = _read_merged(root, folder_path, folder_rel, tabs, hrows)
         if isinstance(got, str):
@@ -2072,6 +2065,32 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
                 group = x
     if group is not None:
         out["group"] = group
+    return out
+
+
+def merge_suggested(explicit: dict, suggested: dict) -> dict:
+    """把模型建议的默认角色并进用户显式给的 `answers`，返回**要补上的那几项**（不含用户已给的键）。
+    用户给的逐键优先；一列不能同时担两个角色——撞了**丢建议里的那一项，绝不丢用户的**：用户说 `x = temp_c` 而建议的纵轴正是 `temp_c`，
+    就把它从建议的纵轴里拿掉（一个都不剩 = 不补纵轴，交给规则选），而不是悄悄画回建议的那张图。纯函数。"""
+
+    def cols(v) -> list[str]:
+        return [
+            c for c in (v if isinstance(v, list) else [v]) if isinstance(c, str) and c != "none"
+        ]
+
+    user_axes = {c for k in ("x", "group") if k in explicit for c in cols(explicit[k])}
+    out: dict = {}
+    if "y" in suggested and "y" not in explicit:
+        ys = [c for c in cols(suggested["y"]) if c not in user_axes]
+        if ys:
+            out["y"] = ys[0] if len(ys) == 1 else ys
+    taken = set(cols(explicit["y"] if "y" in explicit else out.get("y"))) | user_axes
+    for key in ("x", "group"):
+        if key in suggested and key not in explicit:
+            val = suggested[key]
+            if val == "none" or val not in taken:
+                out[key] = val
+                taken.update(cols(val))
     return out
 
 

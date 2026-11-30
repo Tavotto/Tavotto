@@ -615,6 +615,7 @@ class PrepareSessions:
         同一会话只采用一次（`adopting` 门 + 终态 `adopted`）：重复点击不会再得到 `_2` 号的副本。"""
         job, cand_sid = self.begin_use(sid, scope, project_root)
         info: dict = {}
+        roles = dp.candidate_roles(cand_sid)  # 采用会收掉候选目录：模型建议的画法要在这之前读
         try:
             out = dp.adopt(cand_sid, job.project_root, info=info)
         except BaseException:
@@ -628,7 +629,7 @@ class PrepareSessions:
                     "size": info["table_size"],
                     "script": out["script"],
                     "source_rel": info["meta"]["source"]["label"],
-                    "roles": dp.candidate_roles(job.cand.sid),
+                    "roles": roles,
                     "meta": info["meta"],
                 }
             job.adopting, job.cand, job.state = False, None, STATE_ADOPTED

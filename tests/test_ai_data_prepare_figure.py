@@ -246,6 +246,45 @@ def test_the_users_explicit_answers_win_over_the_suggestion(api, monkeypatch):
     assert it.recipe.x is None
 
 
+def test_a_conflict_drops_the_suggestion_never_the_users_choice():
+    """一列不能同时担两个角色：撞了丢建议里的那一项，绝不丢用户的（Codex P1：以前把用户的 `x` 删了、画回建议的那张图）。"""
+    sug = {"y": "temp_c", "x": "time_s"}
+    assert (
+        P.merge_suggested({"x": "temp_c"}, sug) == {}
+    )  # 建议的纵轴被用户拿去当横轴：纵轴交给规则选，建议的横轴也不再硬补
+    assert P.merge_suggested({"x": "temp_c"}, {"y": ["temp_c", "p_kpa"], "x": "time_s"}) == {
+        "y": "p_kpa",
+    }
+    assert P.merge_suggested({"y": "time_s"}, sug) == {}  # 用户的纵轴正是建议的横轴：建议的横轴丢掉
+    assert P.merge_suggested({"group": "temp_c"}, sug) == {"x": "time_s"}
+    assert P.merge_suggested({}, sug) == sug
+    assert P.merge_suggested({"x": "none"}, sug) == {"y": "temp_c"}
+    assert P.merge_suggested({"y": ["a", "b"]}, {"y": "c", "x": "none", "group": "a"}) == {
+        "x": "none"
+    }
+
+
+@needs_worker
+def test_with_a_conflicting_explicit_x_the_suggestion_no_longer_decides_the_figure(
+    api, monkeypatch
+):
+    """用户的 `x` 正是建议的纵轴时，建议整份让路：出来的备选与「模型没给任何建议」时逐项相同（之后怎么选列是规则的事，与普通的表一样）。"""
+    _m, client, figs, _s = api
+    with_sug = propose(
+        client, ready(client, monkeypatch, plot=PLOT), answers={"x": "temp_c"}
+    ).get_json()
+    without = propose(client, ready(client, monkeypatch), answers={"x": "temp_c"}).get_json()
+    assert with_sug["kind"] == without["kind"] == "candidates"
+
+    def shape(body):
+        return [
+            (i["title_code"], i["values"]["x"], i["values"]["y"], i["values"]["group"])
+            for i in body["items"]
+        ]
+
+    assert shape(with_sug) == shape(without)
+
+
 # --------------------------------------------------------------------------- 读候选表不发模型请求
 def test_propose_on_a_prepared_table_never_starts_the_understanding_task(api, monkeypatch):
     _m, client, figs, _s = api
@@ -553,6 +592,8 @@ def test_standalone_adopt_also_lets_a_later_propose_reuse_the_table(api, monkeyp
     assert client.post(f"/api/ai/data-prepare/{sid}/adopt").status_code == 200
     body = propose(client, sid).get_json()
     assert body["kind"] == "candidates" and body["prepared"]["reused_table"] is True
+    # 单独采用会收掉候选目录：模型建议的画法要在那之前记下，之后出备选照样用得上（Codex P2）
+    assert body["prepared"]["suggested_roles"] is True
     out = commit(client, body["session"], body["items"][0]["id"]).get_json()
     assert out["task"]["outcome"] == "completed" and out["data_check"] == "verified", out
     assert sorted(p.name for p in (figs / "data" / "tavotto_figures").glob("*.csv")) == [
