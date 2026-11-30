@@ -11,8 +11,9 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   findNativeGgplotObjects: vi.fn(),
   startNativeGgplot: vi.fn(),
   inviteNativeGgplot: vi.fn(),
+  installNativeGgplotPackages: vi.fn(),
 }))
-import { findNativeGgplotObjects, startNativeGgplot } from '@/lib/api'
+import { ApiError, findNativeGgplotObjects, installNativeGgplotPackages, startNativeGgplot } from '@/lib/api'
 import { NativeGgplotDialog } from '@/components/left/NativeGgplotDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
@@ -118,5 +119,24 @@ describe('NativeGgplotDialog 图形对象名留空自动找', () => {
     finds([{ name: 'p', line: 1 }])
     await click('运行并捕获')
     expect(useNativeSessionStore.getState().ggplotLaunches['native-new']).toMatchObject({ script: 'plot.R', object: 'p' })
+  })
+})
+
+describe('NativeGgplotDialog 找图这一步就缺包', () => {
+  it('给「安装这些包」，装好后接着找图并运行', async () => {
+    vi.mocked(installNativeGgplotPackages).mockReset()
+    vi.mocked(installNativeGgplotPackages).mockResolvedValue({ installed: ['ggplot2', 'jsonlite'], failed: [] } as never)
+    vi.mocked(findNativeGgplotObjects)
+      .mockRejectedValueOnce(new ApiError('missing', 422, { code: 'r_packages_missing', params: { packages: 'ggplot2, jsonlite' } }))
+      .mockResolvedValueOnce({ objects: [{ name: 'p', line: 2 }], printed: false })
+    await click('运行并捕获')
+    expect(button('安装这些包')).toBeTruthy()
+    expect(document.body.textContent).toContain('ggplot2, jsonlite')
+    await act(async () => {
+      button('安装这些包').click()
+      for (let i = 0; i < 5; i++) await Promise.resolve()
+    })
+    expect(vi.mocked(installNativeGgplotPackages).mock.calls[0]![0]).toMatchObject({ packages: ['ggplot2', 'jsonlite'] })
+    expect(vi.mocked(startNativeGgplot).mock.calls[0]![0]).toMatchObject({ object: 'p' })
   })
 })

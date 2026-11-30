@@ -627,6 +627,7 @@ USER_VISIBLE_CODES = {
     # 「用 R 运行」装缺的包 / 读脚本里的图（`engine/nativeggplot_setup.py`）
     "r_install_failed": {"packages"},
     "r_script_unparsable": set(),
+    "r_setup_timeout": set(),
     "bad_patches": set(),
     "locked": set(),
     "svg_source_unavailable": set(),

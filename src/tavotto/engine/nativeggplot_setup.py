@@ -39,6 +39,7 @@ PACKAGE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]$")
 ERROR_CODES = (
     "r_install_failed",
     "r_script_unparsable",
+    "r_setup_timeout",
     "r_packages_missing",
     "r_library_unavailable",
 )
@@ -113,7 +114,8 @@ def find_objects(rscript: str, script: Path, library: str | None) -> dict:
         command.append(library)
     text = _run(command, script.parent, FIND_TIMEOUT_SECONDS)
     if text is None:
-        raise SetupError("r_script_unparsable", "Reading the R script took too long.")
+        # 超时 ≠ 语法错误：R 冷启动慢、杀毒扫描都会拖过上限，别让人去改一份没毛病的脚本
+        raise SetupError("r_setup_timeout", "R took too long to read the script.")
     for _, code, *detail in _lines(text, "TAVOTTO_ERROR"):
         packages = detail[0] if detail else ""
         if code == "r_packages_missing":

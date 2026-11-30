@@ -316,3 +316,11 @@ def test_install_script_takes_data_from_argv_and_runs_no_shell():
     code = _code("ggplot_install_packages.R")
     assert "commandArgs(trailingOnly = TRUE)" in code
     assert not re.search(r"\b(eval|evalq|parse|source|system2?|shell)\s*\(", code)
+
+
+def test_objects_timeout_is_not_reported_as_a_syntax_error(desktop, monkeypatch):
+    from tavotto.engine import nativeggplot_setup
+
+    monkeypatch.setattr(nativeggplot_setup, "_run", lambda *a, **k: None)
+    response = _objects(desktop)
+    assert response.get_json()["code"] == "r_setup_timeout"

@@ -2,9 +2,11 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import {
+  ApiError,
   NATIVE_GGPLOT_LAST_PLOT,
   backendErrorText,
   findNativeGgplotObjects,
+  installNativeGgplotPackages,
   inviteNativeGgplot,
 } from '@/lib/api'
 import { pickAnyFile, pickDirectory } from '@/lib/desktop'
@@ -41,6 +43,8 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
   const [candidates, setCandidates] = useState<{ name: string; line: number }[]>([])
   const [picked, setPicked] = useState('')
   const [invitation, setInvitation] = useState<{ command: string; expires_in: number } | null>(null)
+  /** 找图这一步就发现缺包（新机器常连 jsonlite 都没有）：就地给「安装这些包」，不让人卡在一句话上 */
+  const [missing, setMissing] = useState<string[]>([])
   const [owner] = useState(() => captureProjectEpoch())
   const objectInput = useRef<HTMLInputElement>(null)
   const dimensions = [Number(width) * 72 / 25.4, Number(height) * 72 / 25.4] as [number, number]
@@ -63,6 +67,7 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
     if (!ready || busy || !owner.still()) return
     setBusy(true)
     setError('')
+    setMissing([])
     try {
       if (mode === 'connect') {
         const offer = await inviteNativeGgplot({ script, object: object.trim(), frame_pt: dimensions })
@@ -91,6 +96,7 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       setView('none')
     } catch (e) {
       if (owner.still()) {
+        setMissing(missingFrom(e))
         // 后端带稳定 code 的失败按当前语言说（如 Rscript 不能执行）；没 code 才退回原文
         setError(e instanceof Error ? backendErrorText(e) : sc(mode === 'run' ? 'nativeGgplot.failed' : 'nativeGgplot.inviteFailed'))
       }
@@ -110,6 +116,27 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
     } finally {
       if (owner.still()) setBusy(false)
     }
+  }
+  const install = async () => {
+    if (!missing.length || busy || !owner.still()) return
+    setBusy(true)
+    setError('')
+    try {
+      await installNativeGgplotPackages({
+        packages: missing,
+        ...(rscript.trim() ? { rscript: rscript.trim() } : {}),
+        ...(library.trim() ? { library: library.trim() } : {}),
+      })
+      if (!owner.still()) return
+      setMissing([])
+    } catch (e) {
+      if (owner.still()) setError(e instanceof Error ? backendErrorText(e) : sc('nativeGgplot.failed'))
+      return
+    } finally {
+      if (owner.still()) setBusy(false)
+    }
+    // 装好了就接着跑原来那一下（与会话卡片「装好后自动重跑」一致）
+    await run()
   }
   const backToForm = () => {
     setView('form')
@@ -142,7 +169,9 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
             secondary: invitation ? undefined : <Button variant="secondary" disabled={busy} onClick={onClose}>{translate('actions.cancel')}</Button>,
             primary: invitation
               ? <Button onClick={onClose}>{label('done')}</Button>
-              : <Button disabled={!ready || busy} onClick={() => void run()}>{label(mode === 'run' ? 'run' : 'generateCommand')}</Button>,
+              : missing.length
+                ? <Button data-native-ggplot-install disabled={busy} onClick={() => void install()}>{translate('nativeSession.setup.install', { ns: 'workspace' })}</Button>
+                : <Button disabled={!ready || busy} onClick={() => void run()}>{label(mode === 'run' ? 'run' : 'generateCommand')}</Button>,
           }
 
   return (
@@ -256,4 +285,13 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       )}
     </Dialog>
   )
+}
+
+/** 后端说缺哪些 R 包（`r_packages_missing`，params.packages 是逗号分隔的包名）；别的失败 → 空 */
+function missingFrom(e: unknown): string[] {
+  if (!(e instanceof ApiError) || e.body.code !== 'r_packages_missing') return []
+  const params = e.body.params as { packages?: unknown } | undefined
+  return typeof params?.packages === 'string'
+    ? params.packages.split(',').map((one) => one.trim()).filter(Boolean)
+    : []
 }

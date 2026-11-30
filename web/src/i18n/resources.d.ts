@@ -4836,6 +4836,7 @@ export default interface Resources {
       "r_package_missing": "脚本要用的 R 包 {{package}} 还没装。在 R 里运行 install.packages(\"{{package}}\") 后再试。",
       "r_packages_missing": "这个 R 还缺这些包：{{packages}}。在 R 里用 install.packages() 装好后再试。",
       "r_script_unparsable": "脚本读不出来，可能有语法错误。先在 R 里把它跑通，再来捕获。",
+      "r_setup_timeout": "R 读这份脚本太久没有回应。稍等一下再试，或在「图形对象名」里直接填名字。",
       "ranking_needs_order": "排名图要按数值从大到小或从小到大排。",
       "ranking_too_many_items": "排名的条目太多了（最多 30 个）。",
       "read_failed": "无法读取：{{reason}}",
