@@ -20715,11 +20715,15 @@ def api_ai_data_files():
     root = require_project()
     # walk 规则（剪枝 / 隐藏 / 不跟随链接 / 扫描预算）与数据文件夹摘要共用 `discover.walk_files` 那一份
     every = request.args.get("formats") == "all"
-    found, truncated = engine_discover.walk_files(
-        root,
-        engine_ai_data_figure.TABLE_SUFFIXES if every else engine_ai_data_figure.CSV_SUFFIXES,
-        scan_max=_DATA_FILES_SCAN_MAX,
-    )
+    if every:
+        # v2：后缀在名单里的 + 后缀不在名单、但内容是表 / 工作簿的（按内容认，有嗅探个数上限，超了 `truncated`）；不含旧 Excel
+        found, truncated = engine_ai_data_figure.walk_data_files(
+            root, legacy=False, scan_max=_DATA_FILES_SCAN_MAX
+        )
+    else:
+        found, truncated = engine_discover.walk_files(
+            root, engine_ai_data_figure.CSV_SUFFIXES, scan_max=_DATA_FILES_SCAN_MAX
+        )
     found = sorted(f for f in found if not Path(f[0]).name.startswith("~$"))
     if len(found) > _DATA_FILES_MAX:
         found, truncated = found[:_DATA_FILES_MAX], True
@@ -20731,7 +20735,9 @@ def api_ai_data_files():
     counted_bytes = 0
     for rel, size in found:
         row = {"path": rel, "size": size}
-        if every and not rel.lower().endswith(engine_ai_data_figure.XLSX_SUFFIXES):
+        # 工作簿与否由 `table_kind` 说了算（后缀在名单里看后缀；不在名单里是按内容认出来的）；默认只列 CSV 的分支一律是文本
+        is_book = every and engine_ai_data_figure.table_kind(root / rel) == "xlsx"
+        if every and not is_book:
             if (
                 tables_read < _DATA_FILES_TABLE_MAX
                 and table_bytes + size <= _DATA_FILES_TABLE_BYTES
@@ -20744,9 +20750,14 @@ def api_ai_data_files():
                     ).to_dict()
                 except Exception:  # noqa: BLE001 —— 单个文件的任何意外只是这一个读不了，不拖垮列表
                     row["table"] = {"status": "unreadable", "code": "data_unreadable"}
+                if (
+                    Path(rel).suffix.lower() not in engine_ai_data_figure.TABLE_SUFFIXES
+                    and row["table"].get("code") in engine_ai_data_figure.NOT_DATA_CODES
+                ):
+                    continue  # 按内容认出来的文件，整份读下来其实不是表 / 是二进制 / 是空的：不是数据文件，不列、不报错
             else:
                 row["table"] = None
-        if rel.lower().endswith(engine_ai_data_figure.XLSX_SUFFIXES):
+        if is_book:
             if sheets_read < _DATA_FILES_SHEETS_MAX:
                 sheets_read += 1
                 counted = (

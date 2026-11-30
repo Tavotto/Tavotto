@@ -19,6 +19,12 @@ export const sameTable = (a: TableRef | null, b: TableRef | null): boolean =>
 export const isWorkbook = (path: string): boolean => /\.xls[xm]$/i.test(path)
 
 /**
+ * 清单里这一项是不是工作簿：后缀在名单里（`isWorkbook`）**或**后端按内容认出来的（响应里带 `sheets` 键——数组或 null；文本表没有这个键）。
+ * 后端 `ai_data_figure.table_kind` 是「按哪种读法读」的唯一出处，前端只照响应的形状翻译，不自己嗅探。
+ */
+export const entryIsWorkbook = (e: Pick<AiDataFileEntry, 'path' | 'sheets'>): boolean => isWorkbook(e.path) || e.sheets !== undefined
+
+/**
  * 「大文件」的界线：文本表超过它，后端走流式读 + 缩减（`ai_data_figure.SMALL_BYTES`，严格同源对，看护 `tests/test_ai_data_large.py`）。
  * 只用来决定读的时候要不要说「正在读一个大文件」并给「取消」；行数超限（10 万行）要读完才知道，前端不猜。
  */
@@ -28,6 +34,7 @@ export const LARGE_FILE_BYTES = 5 * 1024 * 1024
 export function isLargeFile(entries: AiDataFileEntry[] | null | undefined, ref: TableRef | null): boolean {
   if (!ref || isWorkbook(ref.path)) return false
   const e = entries?.find((x) => x.path === ref.path)
+  if (e && entryIsWorkbook(e)) return false
   // 大小界线之外还认后端读过之后的大表标记（不到 5 MiB 但超过 10 万行的表）
   return e != null && (e.size > LARGE_FILE_BYTES || e.table?.large === true)
 }
@@ -69,7 +76,7 @@ export interface DataFileRow {
 /** 后端 `/api/ai/data-files?formats=all` → 清单行。读不出形状的项当「没读」，不当成空 */
 export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
   return entries.map((e) => {
-    if (isWorkbook(e.path)) {
+    if (entryIsWorkbook(e)) {
       const sheets = Array.isArray(e.sheets) ? e.sheets : null
       return {
         path: e.path,

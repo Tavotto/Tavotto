@@ -784,3 +784,23 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 3. 规则自己把宽表的几列一起当纵轴的上限另起一个名字 `DEFAULT_MULTI_Y = 3`（原来是写死的 3），不变：没人点名就不往一张图上堆线，超过 3 个数值列照旧先问。
 4. 「读懂数据」提示词里那句「有横轴时最多 3 个」**没改**：这次只放宽「点名能画几条」，不改变连 AI 时模型默认建议几条。
 5. 超过 8 个的点名仍是请求形状错误（`propose_input_invalid`），不截断。其余条件（都是数值列、同单位、没有编号列）一条没动。
+
+## 修订（2026-11-30）：按文件**内容**认数据文件，不只看后缀（`ai_data_figure.table_kind` / `walk_data_files`）
+
+来源：维护者要求「以数据格式为判定依据」。此前总闸是后缀名单 `TABLE_SUFFIXES`，`.out` / `.log` / `.res`、没有后缀、后缀写错的文件，内容再规整也不出现在数据页里（2026-11-28 那一节把 `.out` 留着不收，理由是项目里常有同名的二进制，进了白名单只会多出一堆「读不了」——本节的做法正是让它们**不列**，而不是列成读不了）。
+
+1. **读法只有一个出处：`table_kind(path)`**，结果 `csv` / `tsv` / `text` / `xvg` / `jsonl` / `xlsx` / `legacy`（`.xls` / `.xlsb`，拒绝读）/ `None`（不是数据文件）。
+   * 后缀在 `TABLE_SUFFIXES` 或旧 Excel 名单里：只看后缀、不碰文件系统，**与以前逐字相同**（`.csv` 里装着别的东西也仍按 `.csv` 读，不被内容「纠正」）。`TABLE_SUFFIXES` 本身一个字没动。
+   * 后缀不在名单里（含没有后缀）且不在下面的闭集里：只读开头 `SNIFF_HEAD_BYTES`（64 KiB）按内容判，**只会得到 `xlsx` / `text` / `None`**——不认内容是 `.xvg` / JSON Lines 的未知后缀文件（它们要整份改写文本，靠后缀才不误伤）。
+2. **判据（保守：宁可不列）**。
+   * `xlsx`：文件头是 zip（`PK\x03\x04`）且 `xlsxread.XlsxBook` 打得开、至少一张表；成员数 / 声明与实际解压大小 / 重名 / 加密 / 路径穿越 / DOCTYPE 的防护全在 `XlsxBook` 里，这里不另写一份、也不绕过；任何 `XlsxError` = 不是数据文件（不报错）。不是工作簿的 zip 不是数据文件。
+   * `text`：开头按整行截断（避开半个多字节字符与截断的末行）→ 魔数（PNG / PDF / ELF / SQLite / gzip 等）与 NUL / 控制字符占比（与 `read_text_table` 共用 `_ctrl_heavy`）→ 编码（`decode_text`，UTF-8 / BOM / UTF-16 / GB18030）→ 以 `<` `{` `#!` `%PDF` 开头的（标记语言 / JSON / 脚本 / PDF）不收 → **同一套** `_detect`（与 `.txt` / `.dat` 同一条读法，未知后缀本来就走这一条）→ 再叠 `_sniff_text` 的更严判据：`RaggedLayout` 不收；至少 `SNIFF_MIN_RECORDS = 5` 条等宽记录（表头 + 4 行数据）且至少两列、不超过 `MAX_COLUMNS`；数据块占非注释行的 `SNIFF_MIN_BLOCK_SHARE = 0.5` 以上（前面可以有仪器的说明行，但散文夹着几行数字不算）；块里数值格占 `SNIFF_MIN_NUMERIC_SHARE = 0.5` 以上；没有「整列同一个文字」的列（`key = 1` 的等号列、`| 1 | 2 |` 的竖线列）；不是 `name: 5` 一类的键值清单。
+   * 取舍：**只有一列的数字清单不收**（没有横轴也没有分组，没法画，而这类文件更常是别的东西；`.txt` 本来也不认）；数据块之后还有别的尾行（页脚）的不收（与 `.txt` 的 `data_ragged` 同一类，用户把它改成 `.txt` 就能走「指定表头行」）。
+   * 整份读下来才发现是 `data_not_table` / `data_binary` / `data_empty` 的，文件夹摘要与 `/api/ai/data-files` 直接**不列**（`NOT_DATA_CODES`，只对后缀不在名单里的文件；名单内后缀照旧报出来）。
+3. **明显不是数据的后缀不看内容**（闭集 `NEVER_DATA_SUFFIXES`，小写带点，与 `TABLE_SUFFIXES` 不相交）：源码 / 脚本（内容是代码，行宽碰巧整齐也不是数据）、文档 / 标记 / 配置（含 `.json` / `.xml` / `.md` / `.yaml`，散文或键值）、图片 / 音视频 / 字体（二进制）、压缩包 / 可执行 / 库 / 编译产物 / 镜像（二进制）、二进制数据容器（`.npy` / `.h5` / `.parquet` 等本链路不读）、编辑器与系统的临时文件。**不含** `.log` / `.out` / `.res` / `.dat`。隐藏文件、Excel 锁文件 `~$*`、`PRUNE_DIRS` 与 Tavotto 自己的输出目录（`tavottofile` 等）、链接、FIFO / 设备照旧不进。
+4. **发现**：`walk_data_files(root, legacy=, scan_max=, want=)` 在 `discover.walk_files`（遍历规则仍只有那一份，新增可选参数 `others` / `skip_suffixes` 只回传候选、不读）之上，把候选按相对路径排序后只嗅探前 `SNIFF_MAX_FILES = 200` 个（顺序确定，两次发现看到同一批），其余不看、`truncated` 置真（文件夹摘要的 `truncated_reason` 是 `scan`）；超过 `MAX_BYTES` 的与空文件不看；结果按（路径、字节数、mtime、inode）缓存（≤ 4096 项）。`want`（相对路径）= 指名查找：只嗅探那一个、不受个数上限限制，所以 `resolve_file` / `with_explicit_table` 这类按路径查的地方不会因为根目录不同（项目根 vs 所选文件夹）名额不同而互相矛盾；路径仍只认遍历实际列出的项，不拿请求里的字符串拼路径。
+5. **大文件**：未知后缀的文本表超过 `SMALL_BYTES` 也自然走现有的大表流式路径（`read_text_table` 本来就不看这类后缀），嗅探只看开头 64 KiB；内容认出来的大表同样受 `PROFILE_LARGE_BYTES` 预算。工作簿仍只认小表（`xlsxread.MAX_BYTES`）。
+6. **分派点**（全部改走 `table_kind` / `walk_data_files`，不留按后缀分叉的旁路）：`inspect_data_source`（v2 才按内容；v1 逐字不变）、`profile_folder`、`ai_data_overview.resolve_file` / `overview` / `_data_path`（脚本来源注释里的数据路径只有名字，用纯字符串的 `may_be_data_name`）、`ai_data_propose.with_explicit_table` / `_read_merged`、`ai_data_roles` 的表头预览闸、`ai_data_template._is_xlsx` / `_merged_reader_expr`、`app.py` 的 `/api/ai/data-files?formats=all`（默认只列 CSV 的分支不变）、前端 `fileRows` / `isLargeFile`（按响应里有没有 `sheets` 键判工作簿，`isWorkbook(path)` 保留作后缀名单的镜像）。
+7. **父进程读到的表与生成脚本读到的表同一口径**：选「种类写进摘要、脚本只照抄」，不在脚本里再嗅探。文本表：未知后缀走的就是 `.txt` 那条读法，摘要里的 `delimiter` / `header_row` / 编码本来就以字面量写进脚本（`_reader_expr`），脚本不看后缀。工作簿：`_summarize_book` 把 `DataSummary.kind = "xlsx"` 记进摘要（不进 `to_dict`，对外响应不变），`_is_xlsx` 读它，于是脚本用 `read_xlsx`。公共运行时模块**没有变**（没有任何经 `inspect.getsource` 内嵌的函数被改），`PINNED_RUNTIME_NAME` 不动；`tests/test_ai_data_recognize.py` 看护「公共模块里读出来的 == 父进程读出来的」与端到端 `data_check == "verified"`。
+8. **安全与隐私**：只读，不写数据目录；不执行任何文件；嗅探用 `O_NOFOLLOW` + `lstat` 只认普通文件；遥测 / 日志不记文件名、列名、内容（本节没有新增任何遥测）；不放松任何现有上限，`xlsxread` 防护一条不少。无新增错误码、无新增界面元素或文案。
+9. **没做**：未知后缀的 `.xvg` / JSON Lines / 旧 Excel 内容识别；内容认出来的文件的「改后缀」引导；嗅探个数上限与头长度不进设置。
