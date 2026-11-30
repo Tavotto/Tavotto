@@ -5706,6 +5706,8 @@ export interface AiFixCard {
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
+  /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */
+  source_build?: boolean
 }
 
 export interface AiFixState {

@@ -278,7 +278,9 @@ function buildAiFixFlow(
             ? card.danger
               ? ft('outsideTitle')
               : ft('commandTitle')
-            : card.summary,
+            : card.source_build
+              ? ft('sourceBuildTitle')
+              : card.summary,
         slot: isCommand ? <CommandBlock card={card} /> : undefined,
         details: (
           <>

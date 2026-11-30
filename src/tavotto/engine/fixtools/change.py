@@ -19,9 +19,10 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 from pathlib import Path
 
-from .. import rasterhint
+from .. import rasterhint, sourcebuild
 from ..agent_runner.wires import ToolResult
 from . import executors, snapshots
 from .base import FixContext, FixTool, err, obj, ok
@@ -106,6 +107,14 @@ _INSTALL_HINTS = {
     "lookup_package first; if the name is right, try another Python version or environment, or tell the user.",
     "dependency_network_unavailable": "The package index could not be reached; this is a network problem, not a "
     "problem with the package. Do not change the package name.",
+    "source_build_no_compiler": "Building this package on the user's computer needs a C compiler (or Python "
+    "headers) that is not installed. Tavotto cannot install system tools yet: tell the user in one plain sentence "
+    "what is missing (see needs_system_component) and that they can install it themselves, or use another Python "
+    "version or package version that has a ready-made wheel. Do not retry the build.",
+    "source_build_failed": "Building the package on the user's computer failed. Do not retry the same build: try a "
+    "different package version or Python version that has a ready-made wheel, or tell the user.",
+    "source_build_timeout": "Building the package took too long and was stopped. Do not retry the same build: try a "
+    "different package version or Python version that has a ready-made wheel, or tell the user.",
 }
 
 
@@ -126,6 +135,106 @@ def selftest_note(ctx: FixContext) -> str:
     if shape is None:
         return "\n" + hint
     return "\nSelf-test record: " + json.dumps(shape, ensure_ascii=False) + "\n" + hint
+
+
+def _source_build_gate(
+    ctx: FixContext, args: dict, python: str, reqs: list[str], names: list[str]
+) -> tuple[set[str], ToolResult | None]:
+    """`allow_source_build`（ADR 0221 修订 §九-1）的守门：回 `(放行源码构建的规范化包名集合, None)`，或 `(空集, 闭集错误)`。
+
+    没传 = 空集（默认路径一个字节不变）。传了就要依次过：形状 → 必须是本次 `packages` 里点名的包 → 只许 Tavotto 受管环境
+    （内置 runtime / 系统 Python 在调用前已拒；用户自己的 venv / Conda / 显式选过的环境一律拒）→ **默认 argv 的 dry-run 证明这个包确实没有
+    适合当前环境的 wheel**（`sourcebuild.no_wheel_verdict`）。任何一关不过都不弹卡、不打快照、不装。"""
+    raw = args.get("allow_source_build")
+    if raw is None:
+        return set(), None
+    if (
+        not isinstance(raw, list)
+        or not raw
+        or len(raw) > sourcebuild.SOURCE_BUILD_MAX
+        or not all(isinstance(x, str) for x in raw)
+    ):
+        return set(), err(
+            "bad_arguments",
+            f"`allow_source_build` must be a list of {sourcebuild.SOURCE_BUILD_MAX} plain package name "
+            "that also appear in `packages`.",
+        )
+    from .. import depresolve, managedenv, packagecheck as pc
+    from .availability import availability
+
+    listed = {canonical_name(n) for n in names}
+    wanted: list[str] = []
+    for item in raw:
+        parsed = depresolve.parse_requirement(item.strip())
+        if parsed is None or parsed[1]:
+            return set(), err(
+                "bad_arguments",
+                "`allow_source_build` takes plain package names (no version, extras or URL).",
+            )
+        name = canonical_name(parsed[0])
+        if name not in listed:
+            return set(), err(
+                "bad_arguments", "Every name in `allow_source_build` must also be in `packages`."
+            )
+        if name not in wanted:
+            wanted.append(name)
+    if not managedenv.is_managed_python(ctx.project_root, python):
+        return set(), err(
+            sourcebuild.CODE_ENV_NOT_ALLOWED,
+            "Packages are only built from source inside the environment Tavotto made for this project, never in "
+            "an environment the user chose. Use change_python to get a Tavotto environment, or tell the user.",
+        )
+    if not ctx.package_check_approved:
+        # 放行前要查包事实（出站、只发包名）：不绕过 `check_package_availability` 那张「每会话第一次问」的卡
+        return set(), err(
+            sourcebuild.CODE_CHECK_FIRST,
+            "Before building from source, call check_package_availability for this package (the user is asked once "
+            "per session), then call install_packages again.",
+        )
+    hooks = ctx.package_check or pc.PackageCheckHooks()
+    cancel = ctx.cancel or threading.Event()
+    for name in wanted:
+        req = next(r for r, n in zip(reqs, names) if canonical_name(n) == name)
+        info: dict = {}
+        facts = availability(ctx, python, name, info)  # 索引事实：最新版有没有 wheel（不弹卡）
+        reason = facts.get("reason") if isinstance(facts, dict) else None
+        if reason == pc.REASON_UP_TO_DATE:
+            return set(), err(
+                sourcebuild.CODE_NOT_NEEDED,
+                f"{name} already has a ready-made wheel for this environment, so it is not built from source. "
+                "Install it normally, without allow_source_build.",
+            )
+        if reason not in (pc.REASON_NO_WHEEL_PYTHON, pc.REASON_NO_WHEEL_PLATFORM):
+            return set(), err(
+                sourcebuild.CODE_UNAVAILABLE,
+                f"Tavotto could not confirm that {name} has no ready-made wheel for this environment (check_package_"
+                "availability says it is not that case, or the index could not be read), so nothing was built.",
+            )
+        if not info.get("has_sdist"):
+            return set(), err(
+                sourcebuild.CODE_UNAVAILABLE,
+                f"The newest {name} has no source package either, so there is nothing to build. Nothing was built.",
+            )
+        # 再问安装器：这一条**完整需求**用 wheel 装得上吗？装得上（含装旧版）就没有放行的理由
+        try:
+            dry = (hooks.dry_run or pc.default_dry_run)(python, req, cancel)
+        except Exception:  # noqa: BLE001 - 查不清 = 不放行
+            dry = None
+        verdict = sourcebuild.no_wheel_verdict(dry, name)
+        if verdict == sourcebuild.HAS_WHEEL:
+            return set(), err(
+                sourcebuild.CODE_NOT_NEEDED,
+                f"The installer can already satisfy `{req}` with a ready-made wheel (possibly an older version), so "
+                "nothing is built from source. If the script needs a newer version, ask for it explicitly, "
+                f"for example `{name}>=<that version>`, together with allow_source_build.",
+            )
+        if verdict != sourcebuild.NO_WHEEL:
+            return set(), err(
+                sourcebuild.CODE_UNAVAILABLE,
+                f"Tavotto could not confirm that `{req}` has no ready-made wheel (the index was unreachable, or one "
+                "of its dependencies is the one without a wheel), so nothing was built.",
+            )
+    return set(wanted), None
 
 
 def install_packages(ctx: FixContext, args: dict) -> ToolResult:
@@ -169,7 +278,16 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
             "Packages are never installed into the operating system's Python or Tavotto's built-in runtime. "
             "Choose another environment (list_environments) or create one with change_python.",
         )
-    outside = sorted({n for n in names if not convertdeps.in_allowlist(n)})
+    source_names, source_denied = _source_build_gate(ctx, args, python, reqs, names)
+    if source_denied is not None:
+        return source_denied
+    outside = sorted(
+        {
+            n
+            for n in names
+            if not convertdeps.in_allowlist(n) and canonical_name(n) not in source_names
+        }
+    )
     outside_names = {canonical_name(n) for n in outside}
     agreed = [ctx.approved_installs.get(req) for req in requirements if req[0] in outside_names]
     if outside and all(a is not None for a in agreed):
@@ -188,11 +306,41 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
         )
         if denied is not None:
             return denied
+    if source_names:
+        # 每次装都问：不沿用 `approved_installs`、也不沿用会话里别处的同意（编译慢、可能失败，是另一种风险）
+        built = [r for r, n in zip(reqs, names) if canonical_name(n) in source_names]
+        denied = approve(
+            ctx,
+            "install_packages",
+            f"No ready-made package exists for {', '.join(built)}, so it has to be built on your computer. "
+            "This can take a few minutes and may fail.",
+            packages=built,
+            source_build=True,
+        )
+        if denied is not None:
+            return denied
     bad = _snapshot_or_error(ctx, "install_packages", [str(args.get("env"))])
     if bad is not None:
         return bad
-    res = executors.run_installer(ctx, python, reqs)
+    res = (
+        executors.run_installer(ctx, python, reqs, sorted(source_names))
+        if source_names
+        else executors.run_installer(ctx, python, reqs)
+    )
     _forget_env_caches(ctx)
+    if source_names:
+        # 用户为这些包同意过源码构建：记在本会话里，之后的快照抄一份，`rollback` 撤回到这个版本时凭它放行源码构建。
+        # 按逐项结果记（#2414 Codex）：整批失败时，`done` 里已经装上的源码包也算——它们此刻就在环境里
+        if res.get("ok"):
+            landed = set(source_names)
+        else:
+            landed = {
+                canonical_name(n)
+                for r, n in zip(reqs, names)
+                if r in (res.get("done") or []) and canonical_name(n) in source_names
+            }
+        if landed:
+            ctx.source_built.setdefault(str(args.get("env")), set()).update(landed)
     if not res.get("ok"):
         done = [d for d in (res.get("done") or []) if isinstance(d, str)]
         code = str(res.get("code") or "install_failed")[:60]
@@ -207,10 +355,31 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
         if isinstance(detail, str) and detail.strip():
             ctx.last_install_failure = {"code": code, "line": _failure_line(detail)}
             text += "\nInstaller said: " + scrub(detail.strip())[:500]
+        component = res.get("needs_system_component")
+        if code == sourcebuild.CODE_NO_COMPILER and component in sourcebuild.COMPONENTS:
+            text += f"\nneeds_system_component: {component}"
         if code == SELFTEST_FAILED:
             text += selftest_note(ctx)
         text += known_issue_text(ctx, code, res.get("selftest"))
         return err(code, _with_snapshot(ctx, text))
+    if source_names:
+        # 源码包装进了原环境（原地装，没有候选代）：装完照 ADR 0221 §九-1 再跑一次产品的 worker 自检，
+        # 不过就如实报、建议回滚——编译出来的扩展可能让这个环境连一张图都画不出来
+        from .. import deprepair
+
+        try:
+            st = deprepair.worker_self_test(python)
+        except Exception as exc:  # noqa: BLE001 - 自检本身起不来也算没过，不吞成「装好了」
+            st = {"ok": False, "detail": type(exc).__name__}
+        if not st.get("ok"):
+            text = (
+                f"Installed {', '.join(reqs)} from source, but Tavotto's environment check failed afterwards, "
+                "so this environment may no longer draw figures. Use rollback to undo this installation."
+            )
+            detail = st.get("detail")
+            if isinstance(detail, str) and detail.strip():
+                text += "\nCheck said: " + scrub(detail.strip())[-500:]
+            return err(sourcebuild.CODE_SELFTEST_AFTER_BUILD, _with_snapshot(ctx, text))
     return _done(ctx, f"Installed: {', '.join(reqs)}.", "packages installed")
 
 
@@ -809,7 +978,7 @@ CHANGE_TOOLS: tuple[FixTool, ...] = (
     ),
     FixTool(
         "install_packages",
-        "Install packages into one environment (wheels only, through Tavotto's own installer). Packages on "
+        "Install packages into one environment (wheels only, through Tavotto's own installer, unless `allow_source_build` names a package). Packages on "
         "Tavotto's list of common packages are installed without asking; any other package asks the user first. "
         "Never installs into the operating system's Python or Tavotto's built-in runtime. A snapshot is taken "
         "first; the result names it so rollback can undo this. `env` must be an id returned by list_environments.",
@@ -820,6 +989,15 @@ CHANGE_TOOLS: tuple[FixTool, ...] = (
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "Requirements such as `seaborn` or `numpy==1.26.4` (no options, URLs or paths).",
+                },
+                "allow_source_build": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional, ONE plain name that is also in `packages` (give it a version bound there, such as `name>=2.0`). Only for a package that "
+                    "check_package_availability (call it first) shows has no ready-made wheel for this environment and that another "
+                    "Python version cannot fix: it is then built on the user's computer (slow, may fail). Tavotto "
+                    "verifies there really is no wheel, asks the user every time, and only does this in the "
+                    "environment Tavotto made for the project. Everything else is still wheels only.",
                 },
             },
             ["env", "packages"],

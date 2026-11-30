@@ -1843,6 +1843,7 @@
       "skip": "Skip",
       "useIt": "Use it",
       "other": "Type your own…",
+      "sourceBuildTitle": "This package has no ready-made installer, so it has to be built on your computer, which can take a few minutes and may fail.",
       "willInstall": "Will install: {{packages}}",
       "readTitle": "What the AI looked at",
       "pickFile": "Choose a file…",

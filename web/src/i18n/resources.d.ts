@@ -8375,6 +8375,7 @@ export default interface Resources {
         "sendSource": "需要附上脚本时，可在下一步勾选。",
         "sendTitle": "没修好，把情况发给我们？",
         "skip": "跳过",
+        "sourceBuildTitle": "这个包没有现成的安装包，要在你电脑上编译，可能要几分钟，也可能失败。",
         "stalled": {
           "cli_tool_not_delivered": "AI 的请求没有送达",
           "cli_waiting_approval": "AI 在等待批准",
