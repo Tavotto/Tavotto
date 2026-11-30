@@ -169,8 +169,11 @@ def _edge_point(box: Box, side: str) -> tuple[float, float]:
     }[side]
 
 
-def place(labels: list[Label], obstacles: list[Obstacle]) -> list[dict]:
+def place(
+    labels: list[Label], obstacles: list[Obstacle], added: list[Obstacle] | None = None
+) -> list[dict]:
     """按顺序给每个标签找位置；放好的标签（和它的引线）立刻成为后面标签的障碍物。
+    `added`（给了就往里放）：这次新加进障碍物表的东西（放好的标签与引线），调用方一个一个放标签时用它接力。
     回 `[{name, side, gap, box, point, attach, offset_mm, leader}]`；放不下抛 `NoRoom`。"""
     obs = list(obstacles)
     out = []
@@ -225,9 +228,12 @@ def place(labels: list[Label], obstacles: list[Obstacle]) -> list[dict]:
         if found is None:
             raise NoRoom(lab.name, first_blocker or "框外")
         side, gap, box, p, seg = found
-        obs.append(Obstacle(lab.name, box=box))
+        new = [Obstacle(lab.name, box=box)]
         if seg is not None:
-            obs.append(Obstacle(f"{lab.name}_leader", seg=seg, refs=frozenset({lab.name})))
+            new.append(Obstacle(f"{lab.name}_leader", seg=seg, refs=frozenset({lab.name})))
+        obs.extend(new)
+        if added is not None:
+            added.extend(new)
         out.append(
             {
                 "name": lab.name,

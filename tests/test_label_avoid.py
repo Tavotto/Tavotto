@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import copy
+
 from tavotto.engine import labelavoid as L, vectoredit as ve
 
 PAGE = {"w": 120, "h": 80}
@@ -280,3 +282,72 @@ def test_an_arrow_anchored_on_a_moved_label_follows_it_and_the_checks_still_pass
     assert (
         abs(sx - (t["x"] + t["w"] / 2)) < 1e-6
     )  # 箭头起点仍在标签下边的中点（标签挪到哪，箭头跟到哪）
+
+
+# ------------------------------------------------------------------ Codex #2435
+
+
+def _plan_on(objects, items):
+    return ve.propose_memory(
+        {"id": "c", "name": "x", "page": dict(PAGE), "objects": copy.deepcopy(objects)},
+        [{"op": "add", "items": items}],
+        context={"locale": "zh"},
+    )
+
+
+def _arrow_obj(oid, x, y, w, h, deg=0.0):
+    o = {"id": oid, "type": "arrow", "name": oid, "x": x, "y": y, "w": w, "h": h, "start": {"rx": 0.0, "ry": 0.0}, "end": {"rx": 1.0, "ry": 1.0}, "strokePt": 0.75, "color": "#000000", "head": "end"}  # fmt: skip
+    if deg:
+        o["rotationDeg"] = deg
+    return o
+
+
+def _seg_hits_box(p, q, b, n=400):
+    for k in range(n + 1):
+        t = k / n
+        x, y = p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
+        if b[0] <= x <= b[0] + b[2] and b[1] <= y <= b[1] + b[3]:
+            return True
+    return False
+
+
+def test_a_rotated_existing_arrow_is_an_obstacle_at_its_visible_position():
+    """画布已有箭头带 rotationDeg：障碍线段要用渲染几何（端点绕中心旋转后），否则标签会横穿看得见的箭头。"""
+    # 竖直箭头（w=0, h=12）立在目标右边很远处；转 90° 后变成横在目标右侧的水平线（x 69..81, y 43），正好挡住 e 方向的近处位置
+    cx, cy = 75.0, 43.0
+    rot = _arrow_obj("a_rot", cx, cy - 6, 0.0, 12.0, deg=90.0)
+    unrot = _arrow_obj("a_flat", cx, cy - 6, 0.0, 12.0)
+    items = [_frame(), _root(), _text("t", "标签", A("tgt", "e"))]
+    res_rot = _plan_on([rot], items)
+    res_flat = _plan_on([unrot], items)
+    assert res_rot["ok"] and res_flat["ok"], (res_rot.get("errors"), res_flat.get("errors"))
+    t_rot, t_flat = _box(_by_text(res_rot, "标签")), _box(_by_text(res_flat, "标签"))
+    seg = ((cx - 6, cy), (cx + 6, cy))  # 旋转后看得见的那条线
+    assert not _seg_hits_box(seg[0], seg[1], t_rot)  # 标签没有横穿它
+    assert (
+        _seg_hits_box(seg[0], seg[1], t_flat) is False or t_flat[0] < 69
+    )  # 对照：没转的箭头不挡这个位置，标签仍贴在 e 边
+
+
+def test_a_label_anchored_on_another_moving_label_follows_the_final_position_of_its_target():
+    items = [
+        _frame(),
+        _root(),
+        _shape("nb", A("frm", "nw", (61.5, 29)), (14, 12)),  # 挡住目标右边：t1 要让到别处
+        _text("t1", "第一", A("tgt", "e")),
+        _text("t2", "第二", A("t1", "e")),  # 锚在另一个会移动的标签上
+    ]
+    res = _plan(items)
+    assert res["ok"], res.get("errors")
+    t1, t2 = _box(_by_text(res, "第一")), _box(_by_text(res, "第二"))
+    assert not _hit(t1, t2)  # 不挤进彼此的位置
+    shapes = [
+        _box(o)
+        for o in res["objects"]
+        if o.get("type") == "shape" and "示意图框" not in str(o.get("name"))
+    ]
+    assert not any(_hit(t2, b) for b in shapes)
+    dx = max(t1[0] - (t2[0] + t2[2]), t2[0] - (t1[0] + t1[2]), 0)
+    dy = max(t1[1] - (t2[1] + t2[3]), t2[1] - (t1[1] + t1[3]), 0)
+    # 目标标签挪走后，依赖它的标签贴着目标的**最终**框放（第一档间距 1.5 mm），不是贴着它出发时的位置
+    assert abs((dx**2 + dy**2) ** 0.5 - 1.5) < 0.05
