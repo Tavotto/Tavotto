@@ -37,7 +37,10 @@ FAMILY_PURPOSE = {
 
 _LINES = frozenset({"line_units", "line_points", "line_band", "line_err"})
 _SCATTERS = frozenset({"scatter_fit", "scatter"})
-_RAW_COMPARE = frozenset({"points_mean", "box_points", "violin_points", "points_err"})
+# `ranking_points`：每个类别一个值的排序点图（没有重复测量，不是「原始点 + 汇总」），与 `points_err` 同属比较各组里排前的点类画法
+_RAW_COMPARE = frozenset(
+    {"points_mean", "box_points", "violin_points", "points_err", "ranking_points"}
+)
 _SHAPE = frozenset({"box_points", "violin_points"})
 
 #: 目的 → 重排时排到前面的码（稳定分区；`distribution` 另有「箱线 / 小提琴在场才上提」的条件，见 `_front`）
@@ -51,7 +54,8 @@ _FRONT = {
 #: 「这个目的也回答」的码（不属于它们、又是用户点的目的 → `answers_other_purpose`）
 _ANSWERS = {
     # `bar_err`：已汇总表上的均值柱 + 表里现成的误差线——回答「比较各组」，但不上提（与 `bar_error` 同理，排在点之后）
-    "compare_groups": _RAW_COMPARE | {"bar_error", "bar_err"},
+    # `ranking_bar`：每类一个值的排序条形，同理回答「比较各组」、不上提
+    "compare_groups": _RAW_COMPARE | {"bar_error", "bar_err", "ranking_bar"},
     "trend": _LINES,
     "relationship": _SCATTERS,
     "distribution": _SHAPE

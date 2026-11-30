@@ -1979,6 +1979,20 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             "        ax.set_xticks(range(len(cats)))",
             f"        ax.set_xticklabels(category_labels(d, p, uneven and {with_n!r}))",
         ]
+        if recipe_mod._is_ranked(recipe):
+            # 一个类别一个值的排序图：类别可以到 30 个、名字可以很长。相邻的名字横着摆会相碰（留三分之一个字高的空）时才转：少的斜放；
+            # 多的竖放，并把刻度字号收到「一个类别的宽度放得下一行字」为止（不小于 5 pt）。不碰就什么都不动
+            L += [
+                "        fig.draw_without_rendering()",
+                "        ticks = ax.get_xticklabels()",
+                "        boxes = [t.get_window_extent() for t in ticks]",
+                "        if any(a.x1 + a.height / 3 > b.x0 for a, b in zip(boxes, boxes[1:])):",
+                "            many = len(cats) > 12",
+                "            plt.setp(ticks, rotation=90 if many else 45, ha='right', va='center', rotation_mode='anchor')",
+                "            if many:",
+                "                room = ax.get_window_extent().width / len(cats) * 72 / fig.dpi",
+                "                plt.setp(ticks, fontsize=min(ticks[0].get_fontsize(), max(5.0, 0.8 * room)))",
+            ]
     L += [
         "        ax.set_xlim(-0.6, len(cats) - 0.4)",
         "        ax.set_xlabel(XLABEL)",
