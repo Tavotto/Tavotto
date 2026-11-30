@@ -208,5 +208,7 @@ V2_STAGE: dict[str, str] = {
     "unknown": "any",
     "any": "any",
     "submission": "submission",
+    "revision": "production",
+    "accepted": "production",
     "production": "production",
 }

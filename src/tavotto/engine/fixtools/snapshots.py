@@ -40,8 +40,8 @@ _SESSION_SAFE = re.compile(r"[^A-Za-z0-9_.-]")
 
 
 def settings_keys() -> tuple[str, ...]:
-    """快照覆盖运行方式、环境选择、数据改指、工作目录与「跳过的导入文件夹」五个项目设置。"""
-    from .. import execpolicy, inputremap, pathignore, projectenv, workdir
+    """快照覆盖运行方式、环境选择、数据改指、工作目录、「跳过的导入文件夹」与运行环境变量六个项目设置。"""
+    from .. import execpolicy, inputremap, pathignore, projectenv, runenv, workdir
 
     return (
         execpolicy.SETTINGS_KEY,
@@ -49,6 +49,7 @@ def settings_keys() -> tuple[str, ...]:
         inputremap.SETTINGS_KEY,
         workdir.SETTINGS_KEY,
         pathignore.SETTINGS_KEY,
+        runenv.SETTINGS_KEY,
     )
 
 
@@ -246,7 +247,7 @@ def list_ids(ctx: FixContext) -> list[str]:
 
 # --------------------------------------------------------------------------- 回滚
 def _restore_settings(ctx: FixContext, saved: dict) -> bool:
-    from .. import config, inputremap, pathignore, projectenv, workdir
+    from .. import config, inputremap, pathignore, projectenv, runenv, workdir
 
     # None = 清掉这个键；快照里没有的键（旧格式）不动
     patch = {
@@ -256,6 +257,7 @@ def _restore_settings(ctx: FixContext, saved: dict) -> bool:
     }
     previous_workdir = workdir.mode_for(str(ctx.project_root))
     previous_ignored = pathignore.paths_for(ctx.project_root)
+    previous_run_env = runenv.for_project(ctx.project_root)
     try:
         config.set_project_settings(str(ctx.project_root), patch)
     except OSError:
@@ -266,6 +268,14 @@ def _restore_settings(ctx: FixContext, saved: dict) -> bool:
     ):
         try:
             ctx.on_ignored_paths_changed()  # 名单是 spawn 时交给 worker 的：回滚了，旧会话要收掉
+        except Exception:  # noqa: BLE001 - 通知失败不影响已恢复的设置
+            pass
+    if (
+        runenv.for_project(ctx.project_root) != previous_run_env
+        and ctx.on_run_environment_changed is not None
+    ):
+        try:
+            ctx.on_run_environment_changed()  # 运行环境是 spawn 时叠的：回滚了，旧会话要收掉
         except Exception:  # noqa: BLE001 - 通知失败不影响已恢复的设置
             pass
     projectenv.reset_cache(ctx.project_root)  # 进程内缓存的「项目用哪个环境」也要跟着回去
