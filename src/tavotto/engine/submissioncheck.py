@@ -604,18 +604,30 @@ def _check_op_against_row(op: dict, row: dict, texts: dict) -> None:
         raise SubmissionCheckError("invalid_plan", "canvas.width on a non-width row")
 
 
-def chosen_ops(checked: dict, rows: list[dict], accept: list[str]) -> list[dict]:
+def chosen_ops(
+    checked: dict,
+    rows: list[dict],
+    accept: list[str],
+    scoped: dict[str, set[str]] | None = None,
+) -> list[dict]:
     """这次要落的操作：判过（preflight）的行自动落；别的行只有用户点过（`accept` 里有它的稳定 id 或别名）才落。
+    `scoped`：只在某几块画布上点过的（稳定 id → 画布短号；如「图 3 放单栏」只给图 3，不连带别的也要选栏的图）。
     同一个操作被几条要求引用只落一次。图宽先落（字号要按新的缩放算）。"""
     wanted = set(accept)
+    scoped = scoped or {}
     by_ref = {r["ref"]: r for r in rows}
     picked: dict[str, dict] = {}
     for ref, item in checked["requirements"].items():
         row = by_ref[ref]
-        if row["source_state"] != "preflight" and not ({row["id"], *row["aliases"]} & wanted):
+        names = {row["id"], *row["aliases"]}
+        everywhere = bool(names & wanted)
+        here = set().union(*(scoped.get(n, set()) for n in names))
+        if row["source_state"] != "preflight" and not everywhere and not here:
             continue
-        accepted = bool({row["id"], *row["aliases"]} & wanted)
         for pc in item.get("per_canvas") or []:
+            accepted = everywhere or pc.get("canvas") in here
+            if row["source_state"] != "preflight" and not accepted:
+                continue
             # 判过的行只自动落「能改」的；「要你选」（如栏宽二选一）只在用户点了那一条之后才落（ADR 0216 §五）
             ok_states = ("fixable", "choose") if accepted else ("fixable",)
             if pc.get("state") not in ok_states:
@@ -910,12 +922,26 @@ def _fits_a_column(rows: list[dict], c: Canvas) -> bool:
     return any(_column_choice(r) and satisfied(r, width) for r in rows)
 
 
+#: 还没落的操作给前端的目标值（按钮上的字：「加宽到 89 mm」「改成 7 pt」「换成 Arial」）；不给文字短号
+TARGET_KEYS = {"canvas.width": "width_mm", "text.size": "size_pt", "text.family": "family"}
+
+
+def _pending_target(pc: dict, ops: dict[str, dict]) -> dict | None:
+    for oref in pc.get("ops") or []:
+        op = ops.get(oref)
+        if op is not None:
+            key = TARGET_KEYS[op["op"]]
+            return {"op": op["op"], key: op[key]}
+    return None
+
+
 def _final_state(
     row: dict,
     item: dict | None,
     results: dict,
     canvases: dict,
     fits: dict[str, bool] | None = None,
+    ops: dict[str, dict] | None = None,
 ) -> dict:
     """每条要求最后怎么说（开源侧判，ADR 0216 §九）：
     落了操作的按重新量到的值记 `fixed`，没成退回 `confirm`；没落操作的判过的行在**最终画布**上重新判，
@@ -945,7 +971,12 @@ def _final_state(
                 st = "confirm"
             elif ok is False and st in ("not_applicable",):
                 st = "confirm"
-        per.append({"canvas": pc["canvas"], "state": st})
+        item_out = {"canvas": pc["canvas"], "state": st}
+        if st in ("fixable", "choose"):
+            target = _pending_target(pc, ops or {})
+            if target:
+                item_out["target"] = target
+        per.append(item_out)
     if not per:
         state = (item or {}).get("state", "confirm")
         if state in ("pass", "fixed"):
@@ -996,7 +1027,17 @@ def run(
     by_ref = {r["ref"]: r for r in rows}
     by_canvas = {f"c{i}": c for i, c in enumerate(ready, 1)}
     results: dict[str, bool] = {}
-    for op in chosen_ops(checked, rows, list(accept or [])):
+    # 「<稳定 id>@<画布 key>」= 只在那块画布上点了它
+    key_ref = {c.key: ref for ref, c in by_canvas.items()}
+    plain: list[str] = []
+    scoped: dict[str, set[str]] = {}
+    for a in accept or []:
+        rid, sep, ckey = a.rpartition("@")
+        if sep and rid and ckey in key_ref:
+            scoped.setdefault(rid, set()).add(key_ref[ckey])
+        elif not sep:
+            plain.append(a)
+    for op in chosen_ops(checked, rows, plain, scoped):
         c = by_canvas[op["canvas"]]
         row = by_ref[op["row"]]
         gids: dict[Figure, set[str]] = {}
@@ -1017,7 +1058,7 @@ def run(
     for row in rows:
         item = checked["requirements"].get(row["ref"])
         if row["check"] in CHECKS:
-            final = _final_state(row, item, results, by_canvas, fits)
+            final = _final_state(row, item, results, by_canvas, fits, checked["ops"])
         else:
             final = {"state": "confirm", "per_canvas": []}
         reqs.append(

@@ -510,7 +510,8 @@
     "applyPalette": "配色：{{name}}",
     "paletteNeutralOn": "配色：设为中性灰",
     "paletteNeutralOff": "配色：取消中性灰",
-    "paletteMerge": "配色：合并同名组"
+    "paletteMerge": "配色：合并同名组",
+    "submissionCheck": "投稿核对"
   },
   "layerTree": {
     "collapseGroup": "折叠组",

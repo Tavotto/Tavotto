@@ -2356,6 +2356,10 @@ export default interface Resources {
           "keywords": "label abc xhbq xuhao",
           "label": "添加序号 (a)(b)(c)"
         },
+        "submission-check": {
+          "keywords": "投稿核对 tghd tougaohedui submission check journal 期刊 投稿",
+          "label": "投稿核对…"
+        },
         "swap-fill-stroke": {
           "keywords": "swap fill stroke hhtsms 互换",
           "label": "互换填色和描边"
@@ -4220,6 +4224,105 @@ export default interface Resources {
       "unmappableEntry": "{{label}}：无「{{prop}}」",
       "unsaved": "未保存的修改",
       "willAffect": "将影响"
+    },
+    "submissionCheck": {
+      "ackAll": "都看过了",
+      "ackAllTip": "记为看过了",
+      "again": "重新核对",
+      "cancel": "取消",
+      "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+      "column": {
+        "double": "双栏",
+        "one_half": "1.5 栏",
+        "single": "单栏"
+      },
+      "confirmAllDone": "需要你确认的都处理了",
+      "confirmGroup": "需要你确认（{{count}}）",
+      "descDone": "改动都在项目里，可以撤销。",
+      "descPending": "图 {{figs}} 放单栏还是双栏？",
+      "descSkipped": "图 {{figs}} 这次先不带，其余照常。",
+      "descThin": "这本期刊的要求还没法自动判断，对着原文看一遍。",
+      "done": "完成",
+      "entry": "投稿核对…",
+      "failure": {
+        "failed": "这次没核对成，图一个字没动。",
+        "journal_unknown": "期刊库里没有这本期刊。",
+        "not_licensed": "投稿核对是{{pro}}功能。",
+        "nothing": "没有能核对的图。",
+        "stale": "核对途中画布被改过，这次的结果没写进去。",
+        "unavailable": "{{pro}}组件不在或版本旧，这次没法核对。"
+      },
+      "field": {
+        "figures": "图",
+        "journal": "期刊"
+      },
+      "fig": {
+        "chooseColumn": "宽 {{w}} mm，选一档栏宽",
+        "width": "宽 {{w}} mm，不用改",
+        "widthChanged": "宽 {{from}} → {{to}} mm"
+      },
+      "figSep": "、",
+      "figure": "图 {{n}}",
+      "figuresTitle": "{{count}} 张图",
+      "fix": {
+        "family": "换成 {{family}}",
+        "size": "改成 {{value}} pt",
+        "width": "改到 {{value}} mm"
+      },
+      "handleAll": "全部处理",
+      "handleAllTip": "能改的 {{count}} 条照原文改，其余记为看过了",
+      "journalHint": "选一本期刊，按它的作者指南检查",
+      "journalHintPicked": "按 {{journal}} 的作者指南检查",
+      "lockTip": "投稿核对是{{pro}}功能。\n了解{{pro}} ›",
+      "name": {
+        "font_family": "字体",
+        "font_size_max": "最大字号",
+        "font_size_min": "最小字号",
+        "line_width_min": "线宽",
+        "panelLabelSize": "子图标签字号",
+        "raster_dpi_min": "照片分辨率",
+        "width_final": "图宽"
+      },
+      "reqTitle": "对照 {{journal}} 作者指南里关于图的要求",
+      "result": {
+        "acked": "看过了",
+        "choose": "等你选",
+        "confirm": "对着原文看一眼",
+        "figs": "图 {{figs}} {{state}}",
+        "fixable": "可以照原文改",
+        "fixed": "已改",
+        "not_applicable": "用不上",
+        "partSep": "，",
+        "pass": "符合"
+      },
+      "running": "核对中",
+      "skipped": {
+        "duplicate": "同一张图摆在了别的画布上，这次先不带",
+        "empty": "画布上没有图",
+        "native": "这张图要用本机 Python 运行，这次先不带",
+        "not_editable": "画布上有改不了的图，这次先不带",
+        "render_failed": "脚本运行出错，这次先不带"
+      },
+      "start": "开始",
+      "state": {
+        "ok": "好了"
+      },
+      "step": {
+        "check": "对照 {{journal}} 的作者指南",
+        "checkPlain": "对照作者指南",
+        "fix": "调整图宽和字号"
+      },
+      "stop": "停止",
+      "title": "投稿核对",
+      "titleDone": "按 {{journal}} 核对好了",
+      "titlePartial": "核对好了 {{count}} 张",
+      "titlePending": "还差一步",
+      "titleThin": "核对好了",
+      "want": {
+        "atLeast": "不小于 {{value}}",
+        "atMost": "不大于 {{value}}",
+        "listSep": "、"
+      }
     },
     "taskDiagnostic": {
       "busy": "正在生成…",
@@ -7978,6 +8081,7 @@ export default interface Resources {
       "simplifyPath": "简化路径",
       "spacingX": "设置水平间距",
       "spacingY": "设置垂直间距",
+      "submissionCheck": "投稿核对",
       "swapFillStroke": "互换填色和描边",
       "switchKind": "改为{{name}}",
       "switchKindCount": "把 {{count}} 个对象改为{{name}}",

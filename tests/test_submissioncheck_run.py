@@ -604,3 +604,62 @@ def test_two_rows_for_the_same_limit_are_both_fixed_by_one_change():
     )
     states = {r["id"]: r["state"] for r in out["requirements"]}
     assert states["v2:a"] == "fixed" and states["v2:b"] == "fixed"
+
+
+def _two_choosing_canvases():
+    out = []
+    for key in ("L1", "L2"):
+        m = _manifest()
+        m["size_mm"] = [81.3, 54.8]
+        c = _canvas(m)
+        c.key = key
+        c.figures[0].key = f"p-{key}"
+        c.figures[0].rel_id = f"fig_{key}.py"
+        out.append(c)
+    return out
+
+
+def _choose_everywhere(payload):
+    reqs, ops = [], []
+    for value in (89, 183):
+        ref = _row_ref(payload, "width_final", value)
+        per = []
+        for c in payload["canvases"]:
+            oref = f"o{value}{c['ref']}"
+            ops.append({"ref": oref, "op": "canvas.width", "canvas": c["ref"], "width_mm": value})
+            per.append({"canvas": c["ref"], "state": "choose", "ops": [oref]})
+        reqs.append({"ref": ref, "state": "choose", "per_canvas": per})
+    return {"requirements": reqs, "ops": ops}
+
+
+def test_choosing_a_column_for_one_figure_leaves_the_other_figure_to_choose():
+    """「图 1 放单栏」只改图 1：`<稳定 id>@<画布 key>`，不连带别的也要选栏的图。"""
+    out = sc.run(
+        _two_choosing_canvases(),
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v1:page_columns#single@L1"],
+        solver=_solver_with(_choose_everywhere),
+    )
+    widths = {c["key"]: c["page"]["w"] for c in out["canvases"]}
+    assert widths == {"L1": 89, "L2": 81.3}
+    single = next(r for r in out["requirements"] if r["id"] == "v1:page_columns#single")
+    per = {pc["canvas"]: pc for pc in single["per_canvas"]}
+    assert per["L1"]["state"] == "fixed" and "target" not in per["L1"]
+    # 还没选的那张图带着按钮上要的目标值
+    assert per["L2"] == {
+        "canvas": "L2",
+        "state": "choose",
+        "target": {"op": "canvas.width", "width_mm": 89},
+    }
+
+
+def test_a_scoped_accept_for_an_unknown_canvas_changes_nothing():
+    out = sc.run(
+        _two_choosing_canvases(),
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v1:page_columns#single@L9"],
+        solver=_solver_with(_choose_everywhere),
+    )
+    assert {c["page"]["w"] for c in out["canvases"]} == {81.3}

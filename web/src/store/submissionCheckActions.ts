@@ -1,0 +1,332 @@
+/**
+ * 投稿核对的**落地**（ADR 0216，高级功能 `submission-pack`）。计算都在后端（`/api/pro/submission-check/plan`，**只算不写**）；
+ * 这里只做四件事：收集每块画布、发请求、回来核对「画布还是出发时那样」、逐块画布 commit。
+ *
+ * 纪律照一键排版（`quickLayoutActions`）：
+ *
+ * * **一块画布一条历史**：撤销历史本来就是每块画布各一份（ADR 0216 §三）。改到的每块画布各记一条「投稿核对」，
+ *   不在当前打开的画布走 `commitCanvas`，切过去 ⌘Z 照常撤回。
+ * * **等待期间文档被改过就丢弃**：发请求前记下每块画布的对象与页面，回来对不上就不写，并把共享 worker 按此刻的覆盖重放
+ *   （后端通过时 worker 停在候选上）。
+ * * **失败什么都不改**：一句话，不弹窗、不报红；请求抛了 / 形状不对是「不知道」，同样重放。
+ * * **这里没有任何权益判断**：置灰只是画法，权威在后端（`engine/submissioncheck.licensed`）。
+ * * 「逐条一键改」= 把那一条的稳定 id 放进 `accept` 再算一次（只给某块画布：`<id>@<画布 id>`）；每点一次多一条历史。
+ */
+import { create } from 'zustand'
+import { msg, type UiMessage } from '@/i18n'
+import {
+  submissionCheckPlan,
+  type SubmissionCheckRequest,
+  type SubmissionCheckRequirement,
+  type SubmissionCheckResponse,
+} from '@/lib/api'
+import { engineTransport } from '@/lib/engineTransport'
+import { resolveDocumentSpec, type SpecBinding } from '@/lib/specBinding'
+import { isSubLabel } from '@/lib/stylePresets'
+import { docToCanvas, type CanvasData, type PanelObject, type TextObject } from '@/types/document'
+import { useDocumentStore } from './documentStore'
+import { useLicenseStore } from './licenseStore'
+import { useProfileStore } from './profileStore'
+import { fullBoxOf, landPanelResult, resizable } from './quickLayoutActions'
+import { requestRender } from './renderScheduler'
+
+export type SubmitPhase = 'setup' | 'running' | 'result'
+
+/** 这次按哪本期刊核对：选择器给的绑定（v1 规则 + 叠上的 v2 事实），规范由它解析 */
+export interface SubmitJournal {
+  id: string
+  label: string
+  binding: SpecBinding
+}
+
+/** 每块画布这次怎么样：准备不了的（`reason`）不发给后端或被后端跳过 */
+export interface SubmitCanvas {
+  id: string
+  name: string
+  /** 出发时的页宽（mm）：结果里「宽 81.3 → 89 mm」的左边 */
+  fromW: number
+  skipped?: SubmitSkipReason
+}
+
+export type SubmitSkipReason = 'empty' | 'not_editable' | 'native' | 'duplicate' | 'render_failed'
+
+/** 「需要你确认」每条的处理：fixed = 点了一键改并改成了，acked = 看过了不改 */
+export type SubmitDone = Record<string, 'fixed' | 'acked'>
+
+export type SubmitFailure = 'stale' | 'failed' | 'not_licensed' | 'unavailable' | 'journal_unknown' | 'nothing'
+
+interface SubmitState {
+  open: boolean
+  phase: SubmitPhase
+  journal: SubmitJournal | null
+  /** 请求在路上（第一次核对或某一条的按钮） */
+  busy: boolean
+  /** 正在算的那一条（按钮转圈）；第一次核对是 null */
+  pendingId: string | null
+  canvases: SubmitCanvas[]
+  requirements: SubmissionCheckRequirement[]
+  done: SubmitDone
+  failure: SubmitFailure | null
+  /** 每次发请求 / 停止 +1：回来时对不上 = 被停止或被新一轮取代，结果丢弃 */
+  seq: number
+}
+
+const INITIAL: Omit<SubmitState, 'open' | 'seq'> = {
+  phase: 'setup',
+  journal: null,
+  busy: false,
+  pendingId: null,
+  canvases: [],
+  requirements: [],
+  done: {},
+  failure: null,
+}
+
+export const useSubmitStore = create<SubmitState>(() => ({ ...INITIAL, open: false, seq: 0 }))
+
+const hist = (): UiMessage => msg('history.submissionCheck', undefined, 'workspace')
+const same = (v: unknown): string => JSON.stringify(v ?? null)
+
+/** 打开对话框：期刊默认取当前画布绑定的那本（没绑定 = 只突出「选一本期刊」） */
+export function openSubmitDialog(): void {
+  const doc = useDocumentStore.getState().doc
+  const ref = doc.profile?.journalRef
+  useSubmitStore.setState({
+    open: true,
+    ...INITIAL,
+    journal: ref && doc.profile ? { id: ref.id, label: ref.label, binding: structuredClone(doc.profile) } : null,
+  })
+}
+
+export function closeSubmitDialog(): void {
+  if (useSubmitStore.getState().busy) return
+  useSubmitStore.setState({ open: false, ...INITIAL })
+}
+
+/** 「停止」：还在路上的那一次回来后丢弃（worker 照样重放），回到起步页；已写进项目的改动留着，可撤销 */
+export function stopSubmitCheck(): void {
+  const s = useSubmitStore.getState()
+  useSubmitStore.setState({ seq: s.seq + 1, busy: false, pendingId: null, phase: s.phase === 'running' ? 'setup' : s.phase })
+}
+
+export function setSubmitJournal(journal: SubmitJournal | null): void {
+  if (useSubmitStore.getState().busy) return
+  useSubmitStore.setState({ journal, phase: 'setup', canvases: [], requirements: [], done: {}, failure: null })
+}
+
+/** 回到起步页（「停止」/「换一本期刊」）：已写进项目的改动留着，可撤销 */
+export function backToSetup(): void {
+  if (useSubmitStore.getState().busy) return
+  useSubmitStore.setState({ phase: 'setup', canvases: [], requirements: [], done: {}, failure: null })
+}
+
+/** 看着像子图标签的一个字母（`a` / `(a)` / `A.`）：`isSubLabel` 只认 `(a)`，其余认不出归属 */
+const LABEL_LIKE = /^\(?[a-z]\)?\.?$/i
+
+/** 当前全部画布（激活画布取 `doc`：`canvases` 里那份只是最后同步的快照） */
+function allCanvases(): CanvasData[] {
+  const s = useDocumentStore.getState()
+  return s.canvases.map((c) => (c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c))
+}
+
+interface Prepared {
+  body: SubmissionCheckRequest['canvases'][number]
+  /** 出发时的对象与页面：回来按它比 */
+  b0: string
+}
+
+function prepare(c: CanvasData): Prepared | SubmitSkipReason {
+  const shown = c.objects.filter((o) => !o.hidden)
+  const panels = shown.filter((o): o is PanelObject => o.type === 'panel')
+  if (!panels.length) return 'empty'
+  // 画布上每张图都得能改（脚本出图、没旋转 / 翻转、不是位图 / native、没锁）：有一张不行，这块画布这次先不带
+  if (!panels.every((p) => resizable(p) && !p.locked)) return 'not_editable'
+  const texts = shown.filter((o): o is TextObject => o.type === 'text')
+  return {
+    b0: same({ objects: c.objects, page: c.page }),
+    body: {
+      key: c.id,
+      page: { w: c.page.w, h: c.page.h },
+      canvas_texts: texts.map((t) => ({
+        size_pt: t.sizePt,
+        family: t.sourceFont?.family ?? null,
+        panel_label: isSubLabel(t),
+      })),
+      canvas_labels_known: texts.every((t) => isSubLabel(t) || !LABEL_LIKE.test(t.text.trim())),
+      only_figure: shown.length === 1,
+      panels: panels.map((p) => ({ key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p) })),
+    },
+  }
+}
+
+/** 共享 worker 按这些画布上的图**此刻**的覆盖重放（后端通过 / 不知道时 worker 停在候选上） */
+function replay(ids: Iterable<string>): void {
+  const want = new Set(ids)
+  for (const c of allCanvases()) {
+    if (!want.has(c.id)) continue
+    for (const o of c.objects) if (o.type === 'panel') requestRender(o, true)
+  }
+}
+
+/**
+ * 算一次并落地。`accept` = 这次用户点了哪几条（第一次核对为空：只落判过的那些）。
+ * 返回 null = 写好了；否则是为什么没写（文档一个字没动）。
+ */
+export async function runSubmitCheck(accept: string[] = [], pendingId: string | null = null): Promise<SubmitFailure | null> {
+  const st = useSubmitStore.getState()
+  if (st.busy || !st.journal) return 'failed'
+  const journal = st.journal
+  if (engineTransport()) return fail('failed')
+  const doc0 = useDocumentStore.getState()
+  const ctx = { documentId: doc0.documentId, loadSeq: doc0.loadSeq }
+  const all = allCanvases()
+  const prepared = new Map<string, Prepared>()
+  const skipped = new Map<string, SubmitSkipReason>()
+  for (const c of all) {
+    const p = prepare(c)
+    if (typeof p === 'string') skipped.set(c.id, p)
+    else prepared.set(c.id, p)
+  }
+  if (!prepared.size) return fail('nothing')
+  const profile = resolveDocumentSpec(journal.binding, useProfileStore.getState().catalog()).profile
+  const body: SubmissionCheckRequest = {
+    journal_id: journal.id,
+    profile,
+    accept,
+    canvases: [...prepared.values()].map((p) => p.body),
+  }
+  const first = st.phase !== 'result'
+  const seq = st.seq + 1
+  useSubmitStore.setState({ seq, busy: true, pendingId, failure: null, ...(first ? { phase: 'running' as const } : {}) })
+  const stopped = () => useSubmitStore.getState().seq !== seq
+  const sent = [...prepared.keys()]
+  let res: SubmissionCheckResponse | null = null
+  try {
+    try {
+      res = await submissionCheckPlan(body)
+    } catch {
+      res = null // 不知道：服务端可能已通过、worker 停在候选上，下面一律重放
+    }
+    const now = useDocumentStore.getState()
+    const sameLoad = now.loadSeq === ctx.loadSeq && now.documentId === ctx.documentId
+    if (stopped()) {
+      if (sameLoad) replay(sent)
+      return 'stale'
+    }
+    if (!res) {
+      if (sameLoad) replay(sent)
+      return fail('failed', first)
+    }
+    if (!res.ok) {
+      if (res.replay_required && sameLoad) replay(sent)
+      if (res.code === 'not_licensed') void useLicenseStore.getState().load()
+      return fail(
+        res.code === 'not_licensed' ? 'not_licensed' : res.code === 'unavailable' ? 'unavailable' : res.code === 'journal_unknown' ? 'journal_unknown' : 'failed',
+        first,
+      )
+    }
+    // 返回里出现没发过的画布 / 图 = 不合规，整份作废
+    const sentPanels = new Map([...prepared].map(([id, p]) => [id, new Set(p.body.panels.map((x) => x.key))]))
+    if (res.canvases.some((c) => !sentPanels.get(c.key) || c.figures.some((f) => !sentPanels.get(c.key)!.has(f.key)))) {
+      if (sameLoad) replay(sent)
+      return fail('failed', first)
+    }
+    // ---- 回来之后：这次用到的每一块画布都还是出发时那一份，才写 ----
+    const moved =
+      !sameLoad ||
+      now.txn != null ||
+      allCanvases().some((c) => prepared.has(c.id) && same({ objects: c.objects, page: c.page }) !== prepared.get(c.id)!.b0) ||
+      useSubmitStore.getState().journal !== journal
+    if (moved) {
+      if (sameLoad) replay(sent)
+      return fail('stale', first)
+    }
+    const store = useDocumentStore.getState()
+    for (const c of res.canvases) {
+      store.commitCanvas(c.key, hist(), (d) => {
+        for (const f of c.figures) {
+          const obj = d.objects.find((o) => o.id === f.key)
+          if (obj?.type !== 'panel') continue
+          // 这张图没被改（覆盖与整图框都和出发时一样）就不碰：换一个等值的新数组也算一次改动，会多出一条空历史
+          const box = fullBoxOf(obj)
+          if (same(obj.overrides) === same(f.patches) && box.every((v, i) => Math.abs(v - f.box[i]) < 1e-6)) continue
+          landPanelResult(d, obj, f.patches, f.box)
+        }
+        if (d.page.w !== c.page.w) d.page.w = c.page.w
+        if (d.page.h !== c.page.h) d.page.h = c.page.h
+      })
+    }
+    // worker 停在候选上：按落地后的覆盖重放（改过的出新图，没改的回到出发时）
+    replay(sent)
+    for (const s of res.skipped) skipped.set(s.key, (s.reason as SubmitSkipReason) || 'render_failed')
+    const names = new Map(all.map((c, i) => [c.id, c.name || String(i + 1)]))
+    const prev = useSubmitStore.getState()
+    const fromW = new Map(prev.canvases.map((c) => [c.id, c.fromW]))
+    useSubmitStore.setState({
+      phase: 'result',
+      canvases: all.map((c) => ({
+        id: c.id,
+        name: names.get(c.id) ?? '',
+        // 第一次核对时的页宽留着：后面再点按钮，左列仍说「81.3 → 89 mm」
+        fromW: fromW.get(c.id) ?? c.page.w,
+        ...(skipped.has(c.id) ? { skipped: skipped.get(c.id) } : {}),
+      })),
+      requirements: res.requirements,
+      done: settleDone(prev.done, accept, res.requirements),
+    })
+    return null
+  } finally {
+    if (!stopped()) useSubmitStore.setState({ busy: false, pendingId: null })
+  }
+}
+
+/** 用户点过、这次改成了的那几条记 fixed（之后再算一次它变成「已满足、没按钮」时仍显示「已改」） */
+function settleDone(prev: SubmitDone, accept: string[], reqs: SubmissionCheckRequirement[]): SubmitDone {
+  const next = { ...prev }
+  const clicked = new Set(accept.map((a) => a.split('@')[0]))
+  for (const r of reqs) {
+    if (clicked.has(r.id) && r.per_canvas.some((pc) => pc.state === 'fixed')) next[r.id] = 'fixed'
+  }
+  return next
+}
+
+function fail(code: SubmitFailure, backToStart = false): SubmitFailure {
+  useSubmitStore.setState({ failure: code, ...(backToStart ? { phase: 'setup' as const } : {}) })
+  return code
+}
+
+/** 「看过了」：不改，只记一笔（写进核对报告） */
+export function ackRequirements(ids: string[]): void {
+  const done = { ...useSubmitStore.getState().done }
+  for (const id of ids) if (!done[id]) done[id] = 'acked'
+  useSubmitStore.setState({ done })
+}
+
+// ---------------------------------------------------------------- 结果的读法（界面用；纯函数，便于测试）
+
+/** 判过的行在上面（打勾 / 等你选），其余在「需要你确认」 */
+export const isJudged = (r: SubmissionCheckRequirement): boolean => r.source_state === 'preflight'
+
+/** 这一条此刻能一键改（「需要你确认」里那颗按钮）：有一块画布是 fixable / choose 并带了目标值 */
+export function fixTarget(r: SubmissionCheckRequirement) {
+  return r.per_canvas.find((pc) => (pc.state === 'fixable' || pc.state === 'choose') && pc.target)?.target ?? null
+}
+
+/** 「需要你确认」里还没处理的：没被判过、不是不适用、没点过 / 看过 */
+export function openConfirm(reqs: SubmissionCheckRequirement[], done: SubmitDone): SubmissionCheckRequirement[] {
+  return reqs.filter((r) => !isJudged(r) && r.state !== 'not_applicable' && r.state !== 'fixed' && !done[r.id])
+}
+
+/** 某块画布上要用户选栏宽的那几档（判过的栏宽行，状态 choose） */
+export function columnChoices(reqs: SubmissionCheckRequirement[], canvasId: string) {
+  const out: { id: string; widthMm: number; column: string | null }[] = []
+  for (const r of reqs) {
+    if (r.check !== 'width_final' || !isJudged(r)) continue
+    const pc = r.per_canvas.find((p) => p.canvas === canvasId)
+    if (pc?.state === 'choose' && pc.target?.op === 'canvas.width') {
+      const column = typeof r.conditions.column === 'string' ? r.conditions.column : null
+      out.push({ id: r.id, widthMm: pc.target.width_mm, column })
+    }
+  }
+  return out.sort((a, b) => a.widthMm - b.widthMm)
+}
