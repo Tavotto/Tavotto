@@ -1,0 +1,17 @@
+{
+ "id": "f01-flat-y-receptor",
+ "file": "f01-flat-y-receptor.png",
+ "sha256": "69624f39801fc01c9633233809289290acf48c0f7386cd0878e96ec87dcba6e7",
+ "style": "foreign",
+ "style_note": "扁平图标风，膜是双线色带，受体画成 Y 形",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（手写 SVG，不用内置图元）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_foreign_svgs.py + hx_build_refs.py",
+ "generator_inputs": {
+  "svg_sha256": "e4bb4578b02a82b565277220d9079e2b00f2352457f976749f165f8cf62f26d0",
+  "renderer": "rsvg-convert -w 1000（开发机工具；字体用系统中文字体，字节不保证跨机器一致）"
+ },
+ "notes": "PNG 是 foreign/<id>.svg 的光栅化；SVG 入库。"
+}

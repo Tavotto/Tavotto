@@ -1,0 +1,180 @@
+{"ref": "s01-single-receptor", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9231, "edge_iou": 0.9429, "ssim": 0.9943, "status": "caught"}
+{"ref": "s01-single-receptor", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.6, "edge_iou": 0.1632, "ssim": 0.7922, "status": "caught"}
+{"ref": "s01-single-receptor", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8571, "edge_iou": 0.9872, "ssim": 0.9953, "status": "caught"}
+{"ref": "s01-single-receptor", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.3454, "ssim": 0.8205, "status": "caught"}
+{"ref": "s01-single-receptor", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "s01-single-receptor", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "s02-ion-channel", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9412, "edge_iou": 0.9668, "ssim": 0.9957, "status": "caught"}
+{"ref": "s02-ion-channel", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.0, "edge_iou": 0.0, "ssim": 0.8552, "status": "caught"}
+{"ref": "s02-ion-channel", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8889, "edge_iou": 0.7946, "ssim": 0.9431, "status": "caught"}
+{"ref": "s02-ion-channel", "mutant": "shift-part", "expect": "shape", "gate_ok": false, "simulated": true, "status": "unlanded"}
+{"ref": "s02-ion-channel", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "s02-ion-channel", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "s03-transporter", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9333, "edge_iou": 0.9524, "ssim": 0.9943, "status": "caught"}
+{"ref": "s03-transporter", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.7692, "edge_iou": 0.0599, "ssim": 0.7668, "status": "caught"}
+{"ref": "s03-transporter", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.875, "edge_iou": 0.8147, "ssim": 0.9636, "status": "caught"}
+{"ref": "s03-transporter", "mutant": "shift-part", "expect": "shape", "gate_ok": false, "simulated": true, "status": "unlanded"}
+{"ref": "s03-transporter", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "s03-transporter", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "s04-vesicle", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9231, "edge_iou": 0.964, "ssim": 0.9941, "status": "caught"}
+{"ref": "s04-vesicle", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9231, "edge_iou": 0.9599, "ssim": 0.9934, "status": "caught"}
+{"ref": "s04-vesicle", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8571, "edge_iou": 0.9881, "ssim": 0.9947, "status": "caught"}
+{"ref": "s04-vesicle", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.2309, "ssim": 0.7757, "status": "caught"}
+{"ref": "s04-vesicle", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "s04-vesicle", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n01-ligand-receptor", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9474, "edge_iou": 0.9509, "ssim": 0.9943, "status": "caught"}
+{"ref": "n01-ligand-receptor", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8235, "edge_iou": 0.1073, "ssim": 0.7527, "status": "caught"}
+{"ref": "n01-ligand-receptor", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9, "edge_iou": 0.8502, "ssim": 0.9751, "status": "caught"}
+{"ref": "n01-ligand-receptor", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.2467, "ssim": 0.7738, "status": "caught"}
+{"ref": "n01-ligand-receptor", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n01-ligand-receptor", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n02-antibody-antigen", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9412, "edge_iou": 0.292, "ssim": 0.8572, "status": "caught"}
+{"ref": "n02-antibody-antigen", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.875, "edge_iou": 0.1446, "ssim": 0.8565, "status": "caught"}
+{"ref": "n02-antibody-antigen", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8889, "edge_iou": 0.9098, "ssim": 0.981, "status": "caught"}
+{"ref": "n02-antibody-antigen", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.1364, "ssim": 0.8409, "status": "caught"}
+{"ref": "n02-antibody-antigen", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n02-antibody-antigen", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "m01-egfr-three-step", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9756, "edge_iou": 0.98, "ssim": 0.9959, "status": "caught"}
+{"ref": "m01-egfr-three-step", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.95, "edge_iou": 0.9725, "ssim": 0.9942, "status": "caught"}
+{"ref": "m01-egfr-three-step", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9524, "edge_iou": 0.9966, "ssim": 0.9978, "status": "caught"}
+{"ref": "m01-egfr-three-step", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.3082, "ssim": 0.7103, "status": "caught"}
+{"ref": "m01-egfr-three-step", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "m01-egfr-three-step", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "m02-gpcr-cascade", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.973, "edge_iou": 0.9707, "ssim": 0.9937, "status": "caught"}
+{"ref": "m02-gpcr-cascade", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9143, "edge_iou": 0.5182, "ssim": 0.7481, "status": "caught"}
+{"ref": "m02-gpcr-cascade", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9474, "edge_iou": 0.9406, "ssim": 0.965, "status": "caught"}
+{"ref": "m02-gpcr-cascade", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.3055, "ssim": 0.6716, "status": "caught"}
+{"ref": "m02-gpcr-cascade", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "m02-gpcr-cascade", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "m03-ion-gradient", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9655, "edge_iou": 0.6451, "ssim": 0.8669, "status": "caught"}
+{"ref": "m03-ion-gradient", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9286, "edge_iou": 0.9312, "ssim": 0.9899, "status": "caught"}
+{"ref": "m03-ion-gradient", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9333, "edge_iou": 0.9946, "ssim": 0.9976, "status": "caught"}
+{"ref": "m03-ion-gradient", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.3734, "ssim": 0.8368, "status": "caught"}
+{"ref": "m03-ion-gradient", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "m03-ion-gradient", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n03-integrin-actin", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9767, "edge_iou": 0.9628, "ssim": 0.9926, "status": "caught"}
+{"ref": "n03-integrin-actin", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9767, "edge_iou": 0.9781, "ssim": 0.9946, "status": "caught"}
+{"ref": "n03-integrin-actin", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9545, "edge_iou": 0.9948, "ssim": 0.9957, "status": "caught"}
+{"ref": "n03-integrin-actin", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.3805, "ssim": 0.7594, "status": "caught"}
+{"ref": "n03-integrin-actin", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n03-integrin-actin", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n04-transcription", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9756, "edge_iou": 0.3742, "ssim": 0.791, "status": "caught"}
+{"ref": "n04-transcription", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8947, "edge_iou": 0.0603, "ssim": 0.7499, "status": "caught"}
+{"ref": "n04-transcription", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9524, "edge_iou": 0.9663, "ssim": 0.9891, "status": "caught"}
+{"ref": "n04-transcription", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.1718, "ssim": 0.7577, "status": "caught"}
+{"ref": "n04-transcription", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n04-transcription", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n05-ubiquitin-proteasome", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.963, "edge_iou": 0.9523, "ssim": 0.9956, "status": "caught"}
+{"ref": "n05-ubiquitin-proteasome", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9231, "edge_iou": 0.6102, "ssim": 0.8892, "status": "caught"}
+{"ref": "n05-ubiquitin-proteasome", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9286, "edge_iou": 0.9853, "ssim": 0.9943, "status": "caught"}
+{"ref": "n05-ubiquitin-proteasome", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.9523, "ssim": 0.9945, "status": "caught"}
+{"ref": "n05-ubiquitin-proteasome", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n05-ubiquitin-proteasome", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n06-synapse", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.963, "edge_iou": 0.9539, "ssim": 0.9919, "status": "caught"}
+{"ref": "n06-synapse", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.963, "edge_iou": 0.9838, "ssim": 0.997, "status": "caught"}
+{"ref": "n06-synapse", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9286, "edge_iou": 0.9969, "ssim": 0.9984, "status": "caught"}
+{"ref": "n06-synapse", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.9257, "ssim": 0.9855, "status": "caught"}
+{"ref": "n06-synapse", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n06-synapse", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "c01-cell-organelles", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.95, "edge_iou": 0.2204, "ssim": 0.7163, "status": "caught"}
+{"ref": "c01-cell-organelles", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9756, "edge_iou": 0.9702, "ssim": 0.9953, "status": "caught"}
+{"ref": "c01-cell-organelles", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9524, "edge_iou": 0.9934, "ssim": 0.9964, "status": "caught"}
+{"ref": "c01-cell-organelles", "mutant": "shift-part", "expect": "shape", "gate_ok": false, "simulated": true, "status": "unlanded"}
+{"ref": "c01-cell-organelles", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "c01-cell-organelles", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "c02-rtk-to-nucleus", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9756, "edge_iou": 0.9752, "ssim": 0.9967, "status": "caught"}
+{"ref": "c02-rtk-to-nucleus", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.95, "edge_iou": 0.9429, "ssim": 0.9903, "status": "caught"}
+{"ref": "c02-rtk-to-nucleus", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9524, "edge_iou": 0.9921, "ssim": 0.9954, "status": "caught"}
+{"ref": "c02-rtk-to-nucleus", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.9868, "ssim": 0.9837, "status": "caught"}
+{"ref": "c02-rtk-to-nucleus", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "c02-rtk-to-nucleus", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "c03-secretory-pathway", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9697, "edge_iou": 0.9742, "ssim": 0.9948, "status": "caught"}
+{"ref": "c03-secretory-pathway", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8667, "edge_iou": 0.0116, "ssim": 0.6914, "status": "caught"}
+{"ref": "c03-secretory-pathway", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9412, "edge_iou": 0.9216, "ssim": 0.9647, "status": "caught"}
+{"ref": "c03-secretory-pathway", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.7559, "ssim": 0.9386, "status": "caught"}
+{"ref": "c03-secretory-pathway", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "c03-secretory-pathway", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n07-virus-infection", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9756, "edge_iou": 0.9742, "ssim": 0.9967, "status": "caught"}
+{"ref": "n07-virus-infection", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.95, "edge_iou": 0.9347, "ssim": 0.9911, "status": "caught"}
+{"ref": "n07-virus-infection", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9524, "edge_iou": 0.9926, "ssim": 0.9971, "status": "caught"}
+{"ref": "n07-virus-infection", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.7151, "ssim": 0.9514, "status": "caught"}
+{"ref": "n07-virus-infection", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n07-virus-infection", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n08-nucleus-to-ribosome", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9714, "edge_iou": 0.338, "ssim": 0.781, "status": "caught"}
+{"ref": "n08-nucleus-to-ribosome", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9091, "edge_iou": 0.813, "ssim": 0.9624, "status": "caught"}
+{"ref": "n08-nucleus-to-ribosome", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9444, "edge_iou": 0.9767, "ssim": 0.9923, "status": "caught"}
+{"ref": "n08-nucleus-to-ribosome", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.2328, "ssim": 0.7813, "status": "caught"}
+{"ref": "n08-nucleus-to-ribosome", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n08-nucleus-to-ribosome", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n09-cytoskeleton-transport", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9756, "edge_iou": 0.9547, "ssim": 0.9933, "status": "caught"}
+{"ref": "n09-cytoskeleton-transport", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9756, "edge_iou": 0.4416, "ssim": 0.8162, "status": "caught"}
+{"ref": "n09-cytoskeleton-transport", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9524, "edge_iou": 0.9846, "ssim": 0.9941, "status": "caught"}
+{"ref": "n09-cytoskeleton-transport", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.81, "ssim": 0.9659, "status": "caught"}
+{"ref": "n09-cytoskeleton-transport", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n09-cytoskeleton-transport", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n10-membrane-proteins", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9714, "edge_iou": 0.9681, "ssim": 0.9955, "status": "caught"}
+{"ref": "n10-membrane-proteins", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.875, "edge_iou": 0.6463, "ssim": 0.8988, "status": "caught"}
+{"ref": "n10-membrane-proteins", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9444, "edge_iou": 0.9983, "ssim": 0.9978, "status": "caught"}
+{"ref": "n10-membrane-proteins", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.4753, "ssim": 0.8045, "status": "caught"}
+{"ref": "n10-membrane-proteins", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "n10-membrane-proteins", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f01-flat-y-receptor", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9231, "edge_iou": 0.9429, "ssim": 0.9943, "status": "caught"}
+{"ref": "f01-flat-y-receptor", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.6, "edge_iou": 0.1632, "ssim": 0.7922, "status": "caught"}
+{"ref": "f01-flat-y-receptor", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8571, "edge_iou": 0.9872, "ssim": 0.9953, "status": "caught"}
+{"ref": "f01-flat-y-receptor", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.3454, "ssim": 0.8205, "status": "caught"}
+{"ref": "f01-flat-y-receptor", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f01-flat-y-receptor", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f02-sketch-channel", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9524, "edge_iou": 0.9655, "ssim": 0.9957, "status": "caught"}
+{"ref": "f02-sketch-channel", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.0, "edge_iou": 0.0, "ssim": 0.8671, "status": "caught"}
+{"ref": "f02-sketch-channel", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9091, "edge_iou": 0.8171, "ssim": 0.9524, "status": "caught"}
+{"ref": "f02-sketch-channel", "mutant": "shift-part", "expect": "shape", "gate_ok": false, "simulated": true, "status": "unlanded"}
+{"ref": "f02-sketch-channel", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f02-sketch-channel", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f03-gradient-vesicle", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9333, "edge_iou": 0.9652, "ssim": 0.9941, "status": "caught"}
+{"ref": "f03-gradient-vesicle", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9333, "edge_iou": 0.9613, "ssim": 0.9934, "status": "caught"}
+{"ref": "f03-gradient-vesicle", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.875, "edge_iou": 0.9885, "ssim": 0.9947, "status": "caught"}
+{"ref": "f03-gradient-vesicle", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.2353, "ssim": 0.7679, "status": "caught"}
+{"ref": "f03-gradient-vesicle", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f03-gradient-vesicle", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f04-dark-line-nucleus", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9231, "edge_iou": 0.2334, "ssim": 0.8355, "status": "caught"}
+{"ref": "f04-dark-line-nucleus", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.0, "edge_iou": 0.0, "ssim": 0.8924, "status": "caught"}
+{"ref": "f04-dark-line-nucleus", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8571, "edge_iou": 0.3178, "ssim": 0.8638, "status": "caught"}
+{"ref": "f04-dark-line-nucleus", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.6603, "ssim": 0.8935, "status": "caught"}
+{"ref": "f04-dark-line-nucleus", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f04-dark-line-nucleus", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f05-flat-signalling", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.96, "edge_iou": 0.9622, "ssim": 0.9946, "status": "caught"}
+{"ref": "f05-flat-signalling", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.96, "edge_iou": 0.9751, "ssim": 0.9962, "status": "caught"}
+{"ref": "f05-flat-signalling", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9231, "edge_iou": 0.9963, "ssim": 0.9982, "status": "caught"}
+{"ref": "f05-flat-signalling", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.2857, "ssim": 0.7855, "status": "caught"}
+{"ref": "f05-flat-signalling", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f05-flat-signalling", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f06-sketch-gpcr", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.973, "edge_iou": 0.9723, "ssim": 0.9937, "status": "caught"}
+{"ref": "f06-sketch-gpcr", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9143, "edge_iou": 0.5462, "ssim": 0.7406, "status": "caught"}
+{"ref": "f06-sketch-gpcr", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9474, "edge_iou": 0.967, "ssim": 0.9851, "status": "caught"}
+{"ref": "f06-sketch-gpcr", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.3119, "ssim": 0.6504, "status": "caught"}
+{"ref": "f06-sketch-gpcr", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f06-sketch-gpcr", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f07-gradient-mito", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9474, "edge_iou": 0.3261, "ssim": 0.8055, "status": "caught"}
+{"ref": "f07-gradient-mito", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.8235, "edge_iou": 0.1574, "ssim": 0.6383, "status": "caught"}
+{"ref": "f07-gradient-mito", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9, "edge_iou": 0.9665, "ssim": 0.9842, "status": "caught"}
+{"ref": "f07-gradient-mito", "mutant": "shift-part", "expect": "shape", "gate_ok": false, "simulated": true, "status": "unlanded"}
+{"ref": "f07-gradient-mito", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f07-gradient-mito", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f08-flat-cell", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9524, "edge_iou": 0.2253, "ssim": 0.7089, "status": "caught"}
+{"ref": "f08-flat-cell", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9767, "edge_iou": 0.971, "ssim": 0.9953, "status": "caught"}
+{"ref": "f08-flat-cell", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9545, "edge_iou": 0.9936, "ssim": 0.9964, "status": "caught"}
+{"ref": "f08-flat-cell", "mutant": "shift-part", "expect": "shape", "gate_ok": false, "simulated": true, "status": "unlanded"}
+{"ref": "f08-flat-cell", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f08-flat-cell", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f09-textbook-synapse", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.963, "edge_iou": 0.9557, "ssim": 0.9922, "status": "caught"}
+{"ref": "f09-textbook-synapse", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.963, "edge_iou": 0.9842, "ssim": 0.9972, "status": "caught"}
+{"ref": "f09-textbook-synapse", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9286, "edge_iou": 0.9966, "ssim": 0.9983, "status": "caught"}
+{"ref": "f09-textbook-synapse", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.9273, "ssim": 0.9859, "status": "caught"}
+{"ref": "f09-textbook-synapse", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f09-textbook-synapse", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f10-dark-line-cascade", "mutant": "drop-label", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9744, "edge_iou": 0.9731, "ssim": 0.9966, "status": "caught"}
+{"ref": "f10-dark-line-cascade", "mutant": "drop-part", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.9189, "edge_iou": 0.1346, "ssim": 0.7102, "status": "caught"}
+{"ref": "f10-dark-line-cascade", "mutant": "swap-shape", "expect": "composition", "gate_ok": true, "simulated": true, "f1": 0.95, "edge_iou": 0.824, "ssim": 0.965, "status": "caught"}
+{"ref": "f10-dark-line-cascade", "mutant": "shift-part", "expect": "shape", "gate_ok": true, "simulated": true, "f1": 1.0, "edge_iou": 0.9848, "ssim": 0.9811, "status": "caught"}
+{"ref": "f10-dark-line-cascade", "mutant": "label-on-part", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}
+{"ref": "f10-dark-line-cascade", "mutant": "arrow-through-label", "expect": "gate", "gate_ok": false, "simulated": true, "status": "caught"}

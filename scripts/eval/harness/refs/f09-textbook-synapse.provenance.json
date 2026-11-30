@@ -1,0 +1,17 @@
+{
+ "id": "f09-textbook-synapse",
+ "file": "f09-textbook-synapse.png",
+ "sha256": "92e50ede9aafd0a8f6617adab689f0895f402a6ea4f3d55ab0027e9dfce47371",
+ "style": "foreign",
+ "style_note": "教科书 / BioRender 式渐变块面风，囊泡是高光粉球",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（手写 SVG，不用内置图元）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_foreign_svgs.py + hx_build_refs.py",
+ "generator_inputs": {
+  "svg_sha256": "b0dfaf717f858645c6402366d0aaae072547a00333cbec2aeb173769b3b1f601",
+  "renderer": "rsvg-convert -w 1000（开发机工具；字体用系统中文字体，字节不保证跨机器一致）"
+ },
+ "notes": "PNG 是 foreign/<id>.svg 的光栅化；SVG 入库。"
+}
