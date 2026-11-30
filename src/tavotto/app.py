@@ -11339,6 +11339,8 @@ _NATIVE_STATUS = {
     engine_runcodes.NATIVE_AUTH_FAILED: 403,
     engine_runcodes.NATIVE_ATTACH_FAILED: 502,
     engine_runcodes.NATIVE_RELAY_FAILED: 502,
+    # 「用 R 运行」选的 Rscript 不存在 / 不能执行：界面按码说人话，不漏后端中文原文
+    engine_runcodes.INTERPRETER_NOT_EXECUTABLE: 400,
 }
 
 

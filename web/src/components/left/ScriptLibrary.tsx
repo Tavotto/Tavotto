@@ -9,6 +9,7 @@ import { Details, Summary } from '@/components/ui/Details'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import {
   backendCodeMsg,
+  backendErrorText,
   inviteNativeGgplot,
   runtimePreviewUrl,
   startNativeGgplot,
@@ -372,7 +373,8 @@ function NativeGgplotDialog({ script, onClose }: { script: string; onClose: () =
       onClose()
     } catch (e) {
       if (owner.still()) {
-        setError(e instanceof Error ? e.message : sc(mode === 'run' ? 'nativeGgplot.failed' : 'nativeGgplot.inviteFailed'))
+        // 后端带稳定 code 的失败按当前语言说（如 Rscript 不能执行）；没 code 才退回原文
+        setError(e instanceof Error ? backendErrorText(e) : sc(mode === 'run' ? 'nativeGgplot.failed' : 'nativeGgplot.inviteFailed'))
       }
     } finally {
       if (owner.still()) setBusy(false)

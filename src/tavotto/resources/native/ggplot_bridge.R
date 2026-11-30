@@ -1,9 +1,24 @@
 # Both an owned Rscript launch and a caller's current R console share the
 # same captured figure and authenticated command loop.
+# A failure the desktop can explain in the user's language: a stable code plus
+# params, with the English message kept as the fallback for older front ends.
+ggplot_user_error <- function(code, message, params = list()) {
+  structure(class = c("tavotto_r_error", "error", "condition"),
+            list(message = message, call = NULL, code = code, params = params))
+}
+
+# Report every missing runtime package at once, so a new machine needs one
+# install round instead of one per package.
+ggplot_missing_packages <- function(packages = c("ggplot2", "svglite", "jsonlite")) {
+  packages[!vapply(packages, requireNamespace, logical(1L), quietly = TRUE)]
+}
+
 ggplot_adapter <- function(path) {
-  if (!requireNamespace("ggplot2", quietly = TRUE) ||
-      !requireNamespace("svglite", quietly = TRUE)) {
-    stop("The selected R needs ggplot2 and svglite.")
+  missing <- ggplot_missing_packages()
+  if (length(missing)) {
+    stop(ggplot_user_error("r_packages_missing",
+                           paste("The selected R needs these packages:", paste(missing, collapse = ", ")),
+                           list(packages = paste(missing, collapse = ", "))))
   }
   adapter <- new.env(parent = baseenv())
   sys.source(path, envir = adapter)
@@ -29,7 +44,10 @@ ggplot_source_plot <- function(path, object_name, before_run = function() NULL) 
   program <- parse(file = path, keep.source = TRUE, encoding = "UTF-8")
   before_run()
   eval(program, envir = user)
-  if (!exists(object_name, envir = user, inherits = FALSE)) stop("The named ggplot object is absent.")
+  if (!exists(object_name, envir = user, inherits = FALSE)) {
+    stop(ggplot_user_error("r_object_absent", "The named ggplot object is absent.",
+                           list(object = object_name)))
+  }
   get(object_name, envir = user, inherits = FALSE)
 }
 
@@ -58,12 +76,15 @@ ggplot_serve <- function(spec, token, plot_for) {
     send_raw(sprintf('{"bridge_hello":1,"protocol_version":1,"token":"%s","pid":%d}', token, Sys.getpid()))
   }
   rm(token)
-  fail_before_json <- function(message) {
-    # Only fixed messages call this path, before jsonlite is available.
+  fail_before_json <- function(message, code, packages = NULL) {
+    # Only fixed messages and CRAN package names call this path, before
+    # jsonlite is available, so none of them needs JSON escaping.
     ack <- readLines(control, n = 1L, warn = FALSE)
     if (length(ack)) {
+      params <- if (is.null(packages)) "{}" else sprintf('{"packages":"%s"}', packages)
       send_raw(sprintf(paste0('{"bridge_event":"exit","code":1,"figures":0,',
-                              '"script_error":{"message":"%s"}}'), message))
+                              '"script_error":{"message":"%s","code":"%s","params":%s}}'),
+                       message, code, params))
     }
     1L
   }
@@ -75,11 +96,13 @@ ggplot_serve <- function(spec, token, plot_for) {
                     error = function(error) NULL)
     if (!is.null(lib)) .libPaths(c(lib, .libPaths()))
     if (!identical(.libPaths()[[1L]], lib)) {
-      return(fail_before_json("The selected R package library is unavailable."))
+      return(fail_before_json("The selected R package library is unavailable.", "r_library_unavailable"))
     }
   }
   if (!requireNamespace("jsonlite", quietly = TRUE)) {
-    return(fail_before_json("The selected R needs the jsonlite package."))
+    missing <- paste(ggplot_missing_packages(), collapse = ", ")
+    return(fail_before_json(paste("The selected R needs these packages:", missing),
+                            "r_packages_missing", missing))
   }
   send <- function(frame) {
     send_raw(jsonlite::toJSON(frame, auto_unbox = TRUE, null = "null", digits = NA))
@@ -109,8 +132,16 @@ ggplot_serve <- function(spec, token, plot_for) {
     }
     adapter$capture_ggplot(plot_for(start_execution), spec$frame_pt, palettes)
   }, error = function(error) {
-    send(list(bridge_event = "exit", code = 1L, figures = 0L,
-              script_error = list(message = substr(conditionMessage(error), 1L, 2000L))))
+    script_error <- list(message = substr(conditionMessage(error), 1L, 2000L))
+    if (inherits(error, "tavotto_r_error")) {
+      script_error$code <- error$code
+      script_error$params <- error$params
+    } else if (inherits(error, "packageNotFoundError") && is.character(error$package)) {
+      # library(missing) in the user's script: name the package to install.
+      script_error$code <- "r_package_missing"
+      script_error$params <- list(package = error$package[[1L]])
+    }
+    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error))
     NULL
   })
   if (is.null(captured)) return(1L)

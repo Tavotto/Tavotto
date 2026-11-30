@@ -256,7 +256,13 @@ function stateGlyph(tone: (typeof TONE)[NativeSessionState]) {
  * `detached` 说清楚脚本还在自己跑。
  */
 function stateLine(s: NativeSessionInfo): string {
-  if (s.capture_source === 'ggplot2' && s.script_error?.message) return s.script_error.message
+  if (s.capture_source === 'ggplot2' && s.script_error?.message) {
+    // 已知失败（缺包、找不到对象……）按码说人话；不认识的码与 R 自己的报错退回原文
+    const { code, params, message } = s.script_error
+    return code
+      ? translate(`backend.${code}`, { ns: 'errors', ...params, defaultValue: message })
+      : message
+  }
   switch (s.state) {
     case 'barrier':
       if (s.capture_source === 'ggplot2' && s.owner === 'terminal') return ns('rConsoleReady')

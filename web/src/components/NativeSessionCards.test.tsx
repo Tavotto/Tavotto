@@ -223,3 +223,34 @@ describe('桌面拥有的会话不出「tavotto run」式卡（V2 PR4 第二轮�
     expect(document.body.querySelectorAll('[data-native-session-cards] > *')).toHaveLength(2)
   })
 })
+
+describe('ggplot2 的已知失败按码说人话', () => {
+  it('带码的失败显示本地化文案并代入参数，不漏英文原文', () => {
+    put(session({
+      capture_source: 'ggplot2',
+      state: 'ended',
+      exit_code: 1,
+      target_display: 'fig.R',
+      script_error: {
+        message: 'The named ggplot object is absent.',
+        code: 'r_object_absent',
+        params: { object: 'p' },
+      },
+    }))
+    render()
+    expect(document.body.textContent).toContain('脚本里没有叫「p」的图')
+    expect(document.body.textContent).not.toContain('The named ggplot object is absent.')
+  })
+
+  it('不认识的码与 R 自己的报错照旧显示原文', () => {
+    put(session({
+      capture_source: 'ggplot2',
+      state: 'ended',
+      exit_code: 1,
+      target_display: 'fig.R',
+      script_error: { message: 'object of type closure is not subsettable', code: 'r_new_unknown' },
+    }))
+    render()
+    expect(document.body.textContent).toContain('object of type closure is not subsettable')
+  })
+})

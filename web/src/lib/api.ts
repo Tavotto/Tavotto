@@ -10358,7 +10358,8 @@ export interface NativeSessionInfo {
   process_pid: number
   stems: string[]
   descriptors: CapturedFigureDescriptor[]
-  script_error: { type?: string; message?: string } | null
+  /** ggplot2 来源的已知失败另带稳定 `code` + `params`（R 适配器发出），文案走 `errors:backend.*`。 */
+  script_error: { type?: string; message?: string; code?: string; params?: Record<string, string> } | null
   terminal_error: { code?: string; message?: string } | null
   exit_code: number | null
   figures_captured: number

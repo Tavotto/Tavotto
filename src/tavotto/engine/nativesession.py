@@ -83,6 +83,34 @@ from . import (
 )
 from .runcodes import RunError
 
+#: ggplot2 适配器（`resources/native/ggplot_bridge.R`）会随 exit 发出的已知失败码 →
+#: 允许带的参数名。闭集：别的码与参数不透给界面，界面按码走 `errors:backend.*` 说人话，
+#: 没有码的失败（R 自己的报错）照旧显示原文。R 侧真的发出每一个码由
+#: `tests/test_native_ggplot_script_errors.py` 钉着。
+R_SCRIPT_ERROR_PARAMS: dict[str, tuple[str, ...]] = {
+    "r_object_absent": ("object",),
+    "r_packages_missing": ("packages",),
+    "r_package_missing": ("package",),
+    "r_library_unavailable": (),
+}
+
+
+def ggplot_script_error(raw: object) -> dict | None:
+    """R 传回的 script_error → 公开形状：只留原文与已知码的已知参数（短字符串）。"""
+    if not isinstance(raw, dict):
+        return None
+    out = {k: v for k, v in raw.items() if k not in {"code", "params"}}
+    code = raw.get("code")
+    allowed = R_SCRIPT_ERROR_PARAMS.get(code) if isinstance(code, str) else None
+    if allowed is not None:
+        params = raw.get("params") if isinstance(raw.get("params"), dict) else {}
+        out["code"] = code
+        out["params"] = {
+            name: params[name][:200] for name in allowed if isinstance(params.get(name), str)
+        }
+    return out
+
+
 LOG = logging.getLogger(__name__)
 
 #: 带外事件的键——**与 `bridge_runner.EVENT_KEY` 严格同源**。
@@ -640,7 +668,7 @@ class NativeSession:
             with self._lock:
                 self._barrier_snapshot_epoch = None
                 if self.ggplot_target is not None and isinstance(frame.get("script_error"), dict):
-                    self.script_error = frame["script_error"]
+                    self.script_error = ggplot_script_error(frame["script_error"])
             self._release_lease()
             self._set_state(
                 ENDED,

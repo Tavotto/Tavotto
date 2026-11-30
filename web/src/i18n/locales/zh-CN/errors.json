@@ -561,7 +561,12 @@
     "change_plan_script_apply_failed": "写入脚本失败，脚本没有被修改。",
     "change_plan_script_undo_conflict": "脚本在应用之后又被改过，没有撤销。",
     "change_plan_script_not_applied": "这份脚本修改还没有应用。",
-    "change_plan_script_restore_conflict": "脚本又被改过了，没有恢复。"
+    "change_plan_script_restore_conflict": "脚本又被改过了，没有恢复。",
+    "r_object_absent": "脚本里没有叫「{{object}}」的图。请把图存进一个变量，例如 {{object}} <- ggplot(...)，再在「图形对象名」里填它。",
+    "r_packages_missing": "这个 R 还缺这些包：{{packages}}。在 R 里用 install.packages() 装好后再试。",
+    "r_package_missing": "脚本要用的 R 包 {{package}} 还没装。在 R 里运行 install.packages(\"{{package}}\") 后再试。",
+    "r_library_unavailable": "选的 R 包库目录打不开。换一个目录，或留空用默认库。",
+    "interpreter_not_executable": "{{interpreter}} 运行不了。请在「Rscript 路径」里选已安装的 R 里的 Rscript，或先安装 R。"
   },
   "engine": {
     "apply": "应用",
