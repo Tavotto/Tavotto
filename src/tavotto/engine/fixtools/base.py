@@ -22,9 +22,14 @@ Tier = Literal["observe", "run", "tavotto", "listed", "user_env", "outward"]
 TIERS: tuple[str, ...] = ("observe", "run", "tavotto", "listed", "user_env", "outward")
 
 #: 修复会话（D2 创建方）默认放行的档。`tavotto` / `listed` / `user_env` / `outward` 放行 ≠ 不问：
-#: 要不要问用户由各工具自己的 `ctx.ask` 把关（listed 名单内不问、user_env 一律问、outward 永远问）；没有 `ask` 一律按未获同意处理
+#: 要不要问用户由各工具自己的 `ctx.ask` 把关（listed 名单内不问、user_env 一律问、outward 问：每次，或每会话第一次，由工具定）；没有 `ask` 一律按未获同意处理
 FIX_SESSION_TIERS: frozenset[str] = frozenset(
     {"observe", "run", "tavotto", "listed", "user_env", "outward"}
+)
+
+#: `outward` 档里**只读**的工具：只问外面、不改环境，所以不像别的会改变执行的档那样作废「验证过」的结论 / 重置环境缓存
+READ_ONLY_OUTWARD: frozenset[str] = frozenset(
+    {"check_package_availability", "search_fix_references", "read_reference"}
 )
 
 #: 这些错误码 = 「被拦」：审计里记 approved_by=blocked
@@ -81,6 +86,9 @@ class FixContext:
     uninstaller: Callable[[str, list[str]], dict] | None = None
     #: `pip freeze` 文本 `(python) -> str | None`：成功回文本（全新空环境成功是 `""`），问不出来（退出码非 0 / 起不来）回 `None`
     freezer: Callable[[str], str | None] | None = None
+    #: 环境自检的现场复现执行器 `(python, *, probe: dict) -> dict`（`run_environment_selftest`）：返回 `worker_self_test` 的形状，
+    #: 并把账本 / stderr 写进 `probe`。None = 产品同一条 `deprepair.worker_self_test`；测试注入假的，绝不起真 worker
+    selftest_runner: Callable[..., dict] | None = None
     #: 另建合适版本的 Tavotto 私有环境 `({"version", "project"}) -> {"ok", "code", "message", "python"?}`；None = 缺省走 `pyversionfix`（`executors._default_python_changer`）；请求另带 `script`（项目相对，可缺）
     python_changer: Callable[[dict], dict] | None = None
     #: `convert_script` 的交接记录 `{"kind": "convert", "script": 项目相对 posix 路径, "library": 位图库}`：工具只记这一笔、不写任何文件，
@@ -92,6 +100,8 @@ class FixContext:
     #: 「跳过这个文件夹」的名单被 AI 修复改了 / 回滚了 `() -> None`（ADR 0154）：应用侧据此收掉这个项目的会话
     #: （`--ignore-paths` 是 spawn 时交给 worker 的）。None = 没有应用（测试 / 无界面），名单照写
     on_ignored_paths_changed: Callable[[], None] | None = None
+    #: 项目的运行环境变量变了（`set_run_environment` / 回滚）：env 是 spawn 时交给 worker 的，旧会话要收掉（ADR 0221 修订 §九-2）。
+    on_run_environment_changed: Callable[[], None] | None = None
     #: 登记的入口被 `fix_entry` 纠正后 `(脚本项目相对路径) -> None`：应用侧据此刷新项目（重载注册表、作废旧 worker）。None = 没有应用
     on_registry_changed: Callable[[str], None] | None = None
     #: 换运行参数 `(argv 元组) -> None`（`set_run_arguments`）：应用侧把这次修复的验证运行换到带这组参数的准备会话上。
@@ -111,6 +121,19 @@ class FixContext:
     allowed_tiers: frozenset[str] = frozenset({"observe"})
     #: Reviewed (canonical name, exact version constraint) -> approval step.
     approved_installs: dict = field(default_factory=dict)
+    #: `check_package_availability`（outward）：用户本会话已同意过出站查包，之后同会话不再问（ADR 0221 §三）
+    package_check_approved: bool = False
+    #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
+    package_check: object | None = None
+    #: `search_fix_references` / `read_reference`（outward）：用户本会话已同意过出站查资料，之后同会话不再问（ADR 0221 修订 §十-1）
+    reference_lookup_approved: bool = False
+    #: 已同意发出过的 (包名, 查询行)：要发的那一行变了就再问（维护者 11-30）；`read_reference` 只看上面那个总同意
+    reference_lines_approved: set = field(default_factory=set)
+    #: 同一组工具的可注入执行器（`engine.fixreference.LookupHooks`）；None = 真实出站。测试一律注入假的
+    reference_lookup: object | None = None
+    #: 本会话最近一次装包失败 `{"code", "line"}`（`line` 是安装器输出里的异常行，**未脱敏**，只在内存；出站前由
+    #: `fixreference.sanitize_line` 处理）。`search_fix_references` 的 `error_code` 等于这里的 code 时取它
+    last_install_failure: dict | None = None
     #: 用户亲手选过的路径：真实路径 -> 选它的那一步（`pick_file` 的回答、`ask_user` 选中的选项里写着的存在的路径）。
     #: `link_data_file` 的文件模式 `chosen` 在这里就不再弹第二张卡；前缀模式影响整条规则，仍要确认
     user_chosen_paths: dict = field(default_factory=dict)

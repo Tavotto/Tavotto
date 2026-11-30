@@ -475,3 +475,308 @@ def test_read_only_canvas_text_over_the_limit_keeps_the_row_in_confirm():
     )
     by_id = {r["id"]: r for r in out["requirements"]}
     assert by_id["v1:max_font_size_pt"]["state"] == "confirm"
+
+
+def _columns_solver(state):
+    """单栏 89 / 双栏 183 两档：已经对上的那档 pass、另一档 not_applicable；都没对上就两档都 choose。"""
+
+    def make(payload):
+        canvas = payload["canvases"][0]
+        reqs, ops = [], []
+        for value in (89, 183):
+            ref = _row_ref(payload, "width_final", value)
+            if state == "matched":
+                st = "pass" if abs(canvas["width_mm"] - value) <= 0.5 else "not_applicable"
+                reqs.append(
+                    {"ref": ref, "state": st, "per_canvas": [{"canvas": "c1", "state": st}]}
+                )
+                continue
+            oref = f"o{value}"
+            ops.append({"ref": oref, "op": "canvas.width", "canvas": "c1", "width_mm": value})
+            reqs.append(
+                {
+                    "ref": ref,
+                    "state": "choose",
+                    "per_canvas": [{"canvas": "c1", "state": "choose", "ops": [oref]}],
+                }
+            )
+        return {"requirements": reqs, "ops": ops}
+
+    return _solver_with(make)
+
+
+def test_a_figure_already_at_single_column_does_not_ask_about_double():
+    """栏宽几档互为备选：图已经是 89 mm，183 那条是「不适用」，不进「需要你确认」。"""
+    m = _manifest()
+    m["size_mm"] = [89.0, 60.0]
+    out = sc.run(
+        [_canvas(m)], journal_id="nature", profile=PROFILE, solver=_columns_solver("matched")
+    )
+    by_id = {r["id"]: r for r in out["requirements"]}
+    assert by_id["v1:page_columns#single"]["state"] == "pass"
+    assert by_id["v1:page_columns#double"]["state"] == "not_applicable"
+
+
+def test_choosing_single_column_settles_the_double_column_row():
+    """81.3 mm 两档都要选；点了单栏，落成 89 mm 后双栏那条不再给按钮。"""
+    m = _manifest()
+    m["size_mm"] = [81.3, 54.8]
+    out = sc.run(
+        [_canvas(m)],
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v1:page_columns#single"],
+        solver=_columns_solver("choose"),
+    )
+    assert out["canvases"][0]["page"]["w"] == 89
+    by_id = {r["id"]: r for r in out["requirements"]}
+    assert by_id["v1:page_columns#single"]["state"] == "fixed"
+    assert by_id["v1:page_columns#double"]["state"] == "not_applicable"
+
+
+def test_without_a_choice_both_columns_stay_to_choose():
+    m = _manifest()
+    m["size_mm"] = [81.3, 54.8]
+    out = sc.run(
+        [_canvas(m)], journal_id="nature", profile=PROFILE, solver=_columns_solver("choose")
+    )
+    assert out["canvases"][0]["page"]["w"] == 81.3
+    by_id = {r["id"]: r for r in out["requirements"]}
+    assert by_id["v1:page_columns#single"]["state"] == "choose"
+    assert by_id["v1:page_columns#double"]["state"] == "choose"
+
+
+def test_accepting_both_columns_at_once_changes_neither():
+    """组头「全部处理」把单栏、双栏都点了：一块画布只能是一档宽度，两条都留在「要你选」，图幅不动。"""
+    m = _manifest()
+    m["size_mm"] = [81.3, 54.8]
+    out = sc.run(
+        [_canvas(m)],
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v1:page_columns#single", "v1:page_columns#double"],
+        solver=_columns_solver("choose"),
+    )
+    assert out["canvases"][0]["page"]["w"] == 81.3
+    assert not out["canvases"][0]["figures"][0]["patches"]
+    by_id = {r["id"]: r for r in out["requirements"]}
+    assert by_id["v1:page_columns#single"]["state"] == "choose"
+    assert by_id["v1:page_columns#double"]["state"] == "choose"
+
+
+def test_two_rows_for_the_same_limit_are_both_fixed_by_one_change():
+    """同一个 7 pt 上限在原文里记了两条（「all other text」与「Maximum text size」）：第一条改完，第二条已经成立，
+    算改成了，不因为 specfix 这次没东西可改就退回 confirm。"""
+    from test_submissioncheck import _bundle, _fact
+
+    bundle = _bundle(
+        _fact("a", "font_size", "lte", 7, "pt", conditions={"text_role": "other_text"}),
+        _fact("b", "font_size", "lte", 7, "pt", condition_text="Maximum text size"),
+    )
+    m = _manifest()
+    c = _canvas(m)
+
+    def make(payload):
+        texts = payload["canvases"][0]["texts"]
+        body = [t["ref"] for t in texts if t["size_pt"] > 7 and not t["panel_label"]]
+        reqs, ops = [], []
+        for i, r in enumerate(x for x in payload["requirements"] if x["check"] == "font_size_max"):
+            ops.append(
+                {"ref": f"o{i}", "op": "text.size", "canvas": "c1", "texts": body, "size_pt": 7}
+            )
+            reqs.append(
+                {
+                    "ref": r["ref"],
+                    "state": "fixable",
+                    "per_canvas": [{"canvas": "c1", "state": "fixable", "ops": [f"o{i}"]}],
+                }
+            )
+        assert len(reqs) == 2 and body
+        return {"requirements": reqs, "ops": ops}
+
+    out = sc.run(
+        [c],
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v2:a", "v2:b"],
+        solver=_solver_with(make),
+        bundle=bundle,
+    )
+    states = {r["id"]: r["state"] for r in out["requirements"]}
+    assert states["v2:a"] == "fixed" and states["v2:b"] == "fixed"
+
+
+def _two_choosing_canvases():
+    out = []
+    for key in ("L1", "L2"):
+        m = _manifest()
+        m["size_mm"] = [81.3, 54.8]
+        c = _canvas(m)
+        c.key = key
+        c.figures[0].key = f"p-{key}"
+        c.figures[0].rel_id = f"fig_{key}.py"
+        out.append(c)
+    return out
+
+
+def _choose_everywhere(payload):
+    reqs, ops = [], []
+    for value in (89, 183):
+        ref = _row_ref(payload, "width_final", value)
+        per = []
+        for c in payload["canvases"]:
+            oref = f"o{value}{c['ref']}"
+            ops.append({"ref": oref, "op": "canvas.width", "canvas": c["ref"], "width_mm": value})
+            per.append({"canvas": c["ref"], "state": "choose", "ops": [oref]})
+        reqs.append({"ref": ref, "state": "choose", "per_canvas": per})
+    return {"requirements": reqs, "ops": ops}
+
+
+def test_choosing_a_column_for_one_figure_leaves_the_other_figure_to_choose():
+    """「图 1 放单栏」只改图 1：`<稳定 id>@<画布 key>`，不连带别的也要选栏的图。"""
+    out = sc.run(
+        _two_choosing_canvases(),
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v1:page_columns#single@L1"],
+        solver=_solver_with(_choose_everywhere),
+    )
+    widths = {c["key"]: c["page"]["w"] for c in out["canvases"]}
+    assert widths == {"L1": 89, "L2": 81.3}
+    single = next(r for r in out["requirements"] if r["id"] == "v1:page_columns#single")
+    per = {pc["canvas"]: pc for pc in single["per_canvas"]}
+    assert per["L1"]["state"] == "fixed" and "target" not in per["L1"]
+    # 还没选的那张图带着按钮上要的目标值
+    assert per["L2"] == {
+        "canvas": "L2",
+        "state": "choose",
+        "target": {"op": "canvas.width", "width_mm": 89},
+    }
+
+
+def test_a_scoped_accept_for_an_unknown_canvas_changes_nothing():
+    out = sc.run(
+        _two_choosing_canvases(),
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v1:page_columns#single@L9"],
+        solver=_solver_with(_choose_everywhere),
+    )
+    assert {c["page"]["w"] for c in out["canvases"]} == {81.3}
+
+
+def _with_lines(*widths):
+    m = _manifest()
+    for i, w in enumerate(widths):
+        m["elements"].append(
+            {
+                "gid": f"axes_0.line_{i}",
+                "role": "line",
+                "bbox": [0.2, 0.2, 0.2, 0.2],
+                "editable": [
+                    {"prop": "linewidth", "value": w},
+                    {"prop": "linestyle", "value": "-"},
+                ],
+            }
+        )
+    return m
+
+
+def test_the_thinnest_data_line_is_measured_and_a_clicked_thicken_lands_only_on_thin_lines():
+    """数据线宽：组件拿到画布上最细数据线的页面 pt；点了「加粗到 0.5 pt」只改细的那根，粗的不动，改完重新量。"""
+    from test_submissioncheck import _bundle, _fact
+
+    bundle = _bundle(_fact("lw", "min_line_width", "gte", 0.5, "pt"))
+    c = _canvas(_with_lines(0.3, 1.0))
+
+    def make(payload):
+        (canvas,) = payload["canvases"]
+        assert canvas["line_width_min_pt"] == pytest.approx(0.3)
+        ref = next(r["ref"] for r in payload["requirements"] if r["check"] == "line_width_min")
+        return {
+            "requirements": [
+                {
+                    "ref": ref,
+                    "state": "fixable",
+                    "per_canvas": [{"canvas": "c1", "state": "fixable", "ops": ["o1"]}],
+                }
+            ],
+            "ops": [{"ref": "o1", "op": "line.width", "canvas": "c1", "width_pt": 0.5}],
+        }
+
+    out = sc.run(
+        [c],
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v2:lw"],
+        solver=_solver_with(make),
+        bundle=bundle,
+    )
+    patches = out["canvases"][0]["figures"][0]["patches"]
+    assert {"gid": "axes_0.line_0", "prop": "linewidth", "value": 0.5} in patches
+    assert not any(p["gid"] == "axes_0.line_1" for p in patches)
+    assert {r["id"]: r["state"] for r in out["requirements"]}["v2:lw"] == "fixed"
+
+
+def test_a_line_op_below_the_requirement_is_rejected():
+    from test_submissioncheck import _bundle, _fact
+
+    bundle = _bundle(_fact("lw", "min_line_width", "gte", 0.5, "pt"))
+
+    def make(payload):
+        ref = next(r["ref"] for r in payload["requirements"] if r["check"] == "line_width_min")
+        return {
+            "requirements": [
+                {
+                    "ref": ref,
+                    "state": "fixable",
+                    "per_canvas": [{"canvas": "c1", "state": "fixable", "ops": ["o1"]}],
+                }
+            ],
+            "ops": [{"ref": "o1", "op": "line.width", "canvas": "c1", "width_pt": 0.2}],
+        }
+
+    with pytest.raises(sc.SubmissionCheckError, match="invalid_plan"):
+        sc.run(
+            [_canvas(_with_lines(0.3))],
+            journal_id="nature",
+            profile=PROFILE,
+            solver=_solver_with(make),
+            bundle=bundle,
+        )
+
+
+def test_the_same_figure_on_two_canvases_is_checked_on_both_with_its_own_overrides():
+    """同一张图摆在两块画布上：共用一个渲染（同一个 worker），各处按各自的覆盖量、各自改、各自回。"""
+    m = _manifest()
+    m["size_mm"] = [81.3, 54.8]
+    shared = _fake_render(m)
+    canvases = []
+    for key, box in (("L1", [0, 0, 81.3, 54.8]), ("L2", [0, 0, 162.6, 109.6])):
+        fig = sc.Figure(key=f"p-{key}", rel_id="fig_a.py", base=[], box=box, render=shared)
+        canvases.append(
+            sc.Canvas(key=key, page={"w": box[2], "h": box[3]}, figures=[fig], only_figure=True)
+        )
+
+    def make(payload):
+        assert [c["width_adjustable"] for c in payload["canvases"]] == [
+            True,
+            False,
+        ]  # L2 按 2 倍显示
+        width = _row_ref(payload, "width_final", 89)
+        return {
+            "requirements": [
+                {
+                    "ref": width,
+                    "state": "fixable",
+                    "per_canvas": [{"canvas": "c1", "state": "fixable", "ops": ["o1"]}],
+                }
+            ],
+            "ops": [{"ref": "o1", "op": "canvas.width", "canvas": "c1", "width_mm": 89}],
+        }
+
+    out = sc.run(canvases, journal_id="nature", profile=PROFILE, solver=_solver_with(make))
+    by_key = {c["key"]: c for c in out["canvases"]}
+    assert by_key["L1"]["page"]["w"] == 89
+    assert by_key["L2"]["page"]["w"] == 162.6
+    assert not by_key["L2"]["figures"][0]["patches"]  # 另一处的覆盖没被串改

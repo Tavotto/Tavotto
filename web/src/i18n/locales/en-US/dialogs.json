@@ -783,6 +783,10 @@
       "copy-as-svg": {
         "keywords": "copy svg clipboard illustrator",
         "label": "Copy as SVG"
+      },
+      "submission-check": {
+        "keywords": "submission check journal submit guidelines",
+        "label": "Submission check…"
       }
     },
     "listLabel": "Commands",
@@ -1271,7 +1275,7 @@
       "exporting": "Building…",
       "licenseAfter": ".",
       "licenseBefore": "Free software, released under AGPL-3.0-only —",
-      "privacy": "Rendering and editing use the machine running the engine: your computer by default, or the server when you connect to a remote instance. Network activity includes update checks, downloads when you choose to update, and usage statistics only after you opt in. Package lookups, environment preparation and dependency installation can contact package indexes and download packages. The Codex / Claude tools you invoke may contact their own services under their own privacy settings. In browser mode, “Check daily” controls automatic update checks; the desktop app checks at startup and has no in-app switch to disable those checks.",
+      "privacy": "Rendering and editing use the machine running the engine: your computer by default, or the server when you connect to a remote instance. Network activity includes update checks, downloads when you choose to update, and usage statistics only after you opt in. Package lookups, environment preparation and dependency installation can contact package indexes and download packages. During repair, if you agree, an error summary (without paths or user names) is sent to public websites to look things up. The Codex / Claude tools you invoke may contact their own services under their own privacy settings. In browser mode, “Check daily” controls automatic update checks; the desktop app checks at startup and has no in-app switch to disable those checks.",
       "privacyTitle": "Privacy and data",
       "source": "get the source",
       "support": "Support {{product}}",
@@ -3146,5 +3150,108 @@
       "line": "{{pro}} includes built-in AI and more external review links",
       "link": "Learn about {{pro}}"
     }
+  },
+  "submissionCheck": {
+    "entry": "Submission check…",
+    "lockTip": "Submission check is a {{pro}} feature.\nLearn about {{pro}} ›",
+    "title": "Submission check",
+    "titleDone": "Checked against {{journal}}",
+    "titlePending": "One more step",
+    "titlePartial": "{{count}} figures checked",
+    "titleThin": "Checked",
+    "descDone": "Changes are in the project and can be undone.",
+    "descPending": "Pick a column width for figure {{figs}}.",
+    "descSkipped": "Figure {{figs}} is left out this time; the rest go ahead.",
+    "descThin": "This journal's requirements can't be checked automatically yet. Go through them against the guide.",
+    "figSep": ", ",
+    "field": {
+      "journal": "Journal",
+      "figures": "Figures"
+    },
+    "journalHint": "Pick a journal to check against its author guidelines",
+    "figure": "Figure {{n}}",
+    "figuresTitle": "{{count}} figures",
+    "reqTitle": "Figure requirements in the {{journal}} author guidelines",
+    "checklistTitle": "Checking {{count}} figures against {{journal}}",
+    "step": {
+      "check": "Compare with the {{journal}} author guidelines",
+      "checkPlain": "Compare with the author guidelines",
+      "fix": "Adjust figure widths and font sizes"
+    },
+    "start": "Start",
+    "cancel": "Cancel",
+    "stop": "Stop",
+    "running": "Checking",
+    "done": "Done",
+    "again": "Check again",
+    "confirmGroup": "Needs your review ({{count}})",
+    "confirmAllDone": "All reviewed",
+    "handleAll": "Handle all",
+    "ackAll": "Mark all reviewed",
+    "handleAllTip": "Apply the {{count}} that can be fixed as the guide says; mark the rest reviewed",
+    "ackAllTip": "Mark as reviewed",
+    "fig": {
+      "width": "{{w}} mm wide, no change",
+      "widthChanged": "{{from}} → {{to}} mm wide",
+      "chooseColumn": "{{w}} mm wide, pick a column width",
+      "layoutTo": "Lay out at {{value}} mm",
+      "layoutHint": "{{w}} mm wide, {{count}} figures: lay them out at which width?"
+    },
+    "skipped": {
+      "empty": "No figure on this canvas",
+      "not_editable": "A figure on this canvas can't be changed; left out this time",
+      "native": "This figure runs in your own Python; left out this time",
+      "duplicate": "The same figure is on another canvas; left out this time",
+      "render_failed": "The script failed; left out this time"
+    },
+    "column": {
+      "single": "Single column",
+      "double": "Double column",
+      "one_half": "1.5 column"
+    },
+    "name": {
+      "width_final": "Width",
+      "font_size_min": "Minimum font size",
+      "font_size_max": "Maximum font size",
+      "panelLabelSize": "Panel label size",
+      "font_family": "Typeface",
+      "raster_dpi_min": "Image resolution",
+      "line_width_min": "Line width",
+      "other": "Guideline"
+    },
+    "want": {
+      "atMost": "at most {{value}}",
+      "atLeast": "at least {{value}}",
+      "listSep": ", "
+    },
+    "fix": {
+      "width": "Set to {{value}} mm",
+      "size": "Set to {{value}} pt",
+      "family": "Use {{family}}",
+      "line": "Thicken to {{value}} pt"
+    },
+    "result": {
+      "pass": "meets it",
+      "fixed": "fixed",
+      "acked": "Reviewed",
+      "choose": "Your pick",
+      "fixable": "Can be fixed as the guide says",
+      "confirm": "Check against the guide",
+      "not_applicable": "Doesn't apply",
+      "figs": "Figure {{figs}}: {{state}}",
+      "partSep": "; "
+    },
+    "state": {
+      "ok": "Ready"
+    },
+    "failure": {
+      "failed": "The check didn't finish. Nothing was changed.",
+      "stale": "A canvas changed during the check, so the result wasn't applied.",
+      "not_licensed": "Submission check is a {{pro}} feature.",
+      "unavailable": "The {{pro}} component is missing or out of date, so the check can't run.",
+      "journal_unknown": "This journal isn't in the journal library.",
+      "nothing": "There are no figures to check."
+    },
+    "journalHintPicked": "Checked against the {{journal}} author guidelines"
   }
 }

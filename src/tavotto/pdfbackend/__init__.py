@@ -184,6 +184,14 @@ def probe_asset(path, kind, *, include_pages=False):
     return _impl().probe_asset(path, kind)
 
 
+def raster_kind_stats(path):
+    """位图图类识别的四个千分数统计量（`other / ink / flat / smooth`），读不了回 None。
+
+    只读事实，**不在 `__all__`**（那是 20 项 PDF 库迁移契约，对应 U00 清单；与 `warm` 同属契约之外的
+    工具）：只给 `engine/rasterkind` 用（ADR 0227），换 PDF 库不影响它。"""
+    return _impl().raster_kind_stats(path)
+
+
 def pdf_fonts(path):
     return _impl().pdf_fonts(path)
 

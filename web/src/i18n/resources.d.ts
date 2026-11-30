@@ -2378,6 +2378,10 @@ export default interface Resources {
           "keywords": "label abc xhbq xuhao",
           "label": "添加序号 (a)(b)(c)"
         },
+        "submission-check": {
+          "keywords": "投稿核对 tghd tougaohedui submission check journal 期刊 投稿",
+          "label": "投稿核对…"
+        },
         "swap-fill-stroke": {
           "keywords": "swap fill stroke hhtsms 互换",
           "label": "互换填色和描边"
@@ -3069,7 +3073,7 @@ export default interface Resources {
         "licenseAfter": "。",
         "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
         "paletteCredits": "推荐配色收录了 Okabe–Ito、Paul Tol、ColorBrewer、Fabio Crameri 的科学色图与 ggsci 的期刊风格方案，许可见 THIRD_PARTY_NOTICES.md。Crameri 色图的引用：",
-        "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
+        "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
         "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
         "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
         "privacyTitle": "隐私与数据",
@@ -4242,6 +4246,109 @@ export default interface Resources {
       "unmappableEntry": "{{label}}：无「{{prop}}」",
       "unsaved": "未保存的修改",
       "willAffect": "将影响"
+    },
+    "submissionCheck": {
+      "ackAll": "都看过了",
+      "ackAllTip": "记为看过了",
+      "again": "重新核对",
+      "cancel": "取消",
+      "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+      "column": {
+        "double": "双栏",
+        "one_half": "1.5 栏",
+        "single": "单栏"
+      },
+      "confirmAllDone": "需要你确认的都处理了",
+      "confirmGroup": "需要你确认（{{count}}）",
+      "descDone": "改动都在项目里，可以撤销。",
+      "descPending": "图 {{figs}} 选一档栏宽。",
+      "descSkipped": "图 {{figs}} 这次先不带，其余照常。",
+      "descThin": "这本期刊的要求还没法自动判断，对着原文看一遍。",
+      "done": "完成",
+      "entry": "投稿核对…",
+      "failure": {
+        "failed": "这次没核对成，图一个字没动。",
+        "journal_unknown": "期刊库里没有这本期刊。",
+        "not_licensed": "投稿核对是{{pro}}功能。",
+        "nothing": "没有能核对的图。",
+        "stale": "核对途中画布被改过，这次的结果没写进去。",
+        "unavailable": "{{pro}}组件不在或版本旧，这次没法核对。"
+      },
+      "field": {
+        "figures": "图",
+        "journal": "期刊"
+      },
+      "fig": {
+        "chooseColumn": "宽 {{w}} mm，选一档栏宽",
+        "layoutHint": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？",
+        "layoutTo": "排到 {{value}} mm",
+        "width": "宽 {{w}} mm，不用改",
+        "widthChanged": "宽 {{from}} → {{to}} mm"
+      },
+      "figSep": "、",
+      "figure": "图 {{n}}",
+      "figuresTitle": "{{count}} 张图",
+      "fix": {
+        "family": "换成 {{family}}",
+        "line": "加粗到 {{value}} pt",
+        "size": "改成 {{value}} pt",
+        "width": "改到 {{value}} mm"
+      },
+      "handleAll": "全部处理",
+      "handleAllTip": "能改的 {{count}} 条照原文改，其余记为看过了",
+      "journalHint": "选一本期刊，按它的作者指南检查",
+      "journalHintPicked": "按 {{journal}} 的作者指南检查",
+      "lockTip": "投稿核对是{{pro}}功能。\n了解{{pro}} ›",
+      "name": {
+        "font_family": "字体",
+        "font_size_max": "最大字号",
+        "font_size_min": "最小字号",
+        "line_width_min": "线宽",
+        "other": "原文要求",
+        "panelLabelSize": "子图标签字号",
+        "raster_dpi_min": "照片分辨率",
+        "width_final": "图宽"
+      },
+      "reqTitle": "对照 {{journal}} 作者指南里关于图的要求",
+      "result": {
+        "acked": "看过了",
+        "choose": "等你选",
+        "confirm": "对着原文看一眼",
+        "figs": "图 {{figs}} {{state}}",
+        "fixable": "可以照原文改",
+        "fixed": "已改",
+        "not_applicable": "用不上",
+        "partSep": "，",
+        "pass": "符合"
+      },
+      "running": "核对中",
+      "skipped": {
+        "duplicate": "同一张图摆在了别的画布上，这次先不带",
+        "empty": "画布上没有图",
+        "native": "这张图要用本机 Python 运行，这次先不带",
+        "not_editable": "画布上有改不了的图，这次先不带",
+        "render_failed": "脚本运行出错，这次先不带"
+      },
+      "start": "开始",
+      "state": {
+        "ok": "好了"
+      },
+      "step": {
+        "check": "对照 {{journal}} 的作者指南",
+        "checkPlain": "对照作者指南",
+        "fix": "调整图宽和字号"
+      },
+      "stop": "停止",
+      "title": "投稿核对",
+      "titleDone": "按 {{journal}} 核对好了",
+      "titlePartial": "核对好了 {{count}} 张",
+      "titlePending": "还差一步",
+      "titleThin": "核对好了",
+      "want": {
+        "atLeast": "不小于 {{value}}",
+        "atMost": "不大于 {{value}}",
+        "listSep": "、"
+      }
     },
     "taskDiagnostic": {
       "busy": "正在生成…",
@@ -8030,6 +8137,7 @@ export default interface Resources {
       "simplifyPath": "简化路径",
       "spacingX": "设置水平间距",
       "spacingY": "设置垂直间距",
+      "submissionCheck": "投稿核对",
       "swapFillStroke": "互换填色和描边",
       "switchKind": "改为{{name}}",
       "switchKindCount": "把 {{count}} 个对象改为{{name}}",
@@ -8238,6 +8346,7 @@ export default interface Resources {
         "activity": {
           "ask_user": "正在向你提问",
           "change_python": "正在新建 Python 环境",
+          "check_package_availability": "正在查询这个包能装哪个版本",
           "convert_script": "正在生成可编辑版本",
           "denied": "AI 换了一种方法继续",
           "find_files": "正在查找文件",
@@ -8257,11 +8366,15 @@ export default interface Resources {
           "read_environment_checks": "正在查看环境自检记录",
           "read_file": "正在查看文件",
           "read_logs": "正在查看日志",
+          "read_reference": "正在读一篇参考资料",
           "read_run_report": "正在查看运行报告",
           "rollback": "正在撤销刚才的改动",
           "run_command": "正在运行命令…",
+          "run_environment_selftest": "正在重做环境自检",
+          "search_fix_references": "正在查这个报错有没有人遇到过",
           "select_environment": "正在切换环境",
           "set_run_arguments": "正在填写运行参数",
+          "set_run_environment": "正在设置运行环境变量",
           "switch_execution": "正在调整运行方式",
           "thePackages": "需要的包",
           "try_import": "正在尝试导入",

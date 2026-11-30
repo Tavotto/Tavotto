@@ -1,0 +1,189 @@
+# 期刊规范检查项清单（ADR 0218）——唯一出处。
+#
+# 这是一份 LinkML schema（https://linkml.io），只在开发时用 LinkML 校验；运行时谁也不读这份 yaml：
+# 生成器 scripts/gen_check_catalog.py 把它写成两份纯字面量的生成物，提交进仓库——
+#   src/tavotto/engine/check_catalog.py   （后端：v2 折叠 journalfacts_fold.py 的常量都从这里来）
+#   web/src/lib/checkCatalog.ts           （前端）
+# 改这里之后跑 `python scripts/gen_check_catalog.py --write`；不一致时 tests/test_check_catalog.py 判红。
+# 删检查项、改单位、收窄值集属于破坏性改动：要改 ADR、把 annotations.adr_revision 改成新的修订号，
+# 再 `--write --accept-breaking` 更新 check_catalog.lock.json（见 tests/test_check_catalog.py）。
+#
+# LinkML 的注解值只收标量或对象，所以「一串取值」一律写成空格分隔的字符串。
+#
+# 本文件不含任何期刊数据（刊名、原文、条数都在期刊数据仓库的挂靠表与覆盖度报告里）。
+#
+# 两段内容，别混：
+#   * enums.CheckItem 与各值集 = 清单本身（ADR 0218 §一 §二，维护者 2026-11-28「都按建议」）；
+#   * annotations.engine_v2_binding = 引擎**现在**怎样用 v2 事实（ADR 0155 §14 与 2026-11-17 / 11-28 的裁决）。
+#     第 1 期只是把手写常量搬到这里，取值逐字不变；第 2 期起每改一处都是判据改动，要维护者对那个 PR 当面点头。
+id: https://tavotto.com/ns/check-catalog
+name: tavotto_check_catalog
+title: Tavotto 期刊规范检查项清单
+version: "1"
+license: Apache-2.0
+prefixes:
+  linkml: https://w3id.org/linkml/
+  tck: https://tavotto.com/ns/check-item/
+default_prefix: tck
+default_range: string
+imports:
+  - linkml:types
+annotations:
+  adr: "0218"
+  # 破坏性改动（删项、改单位、收窄值集）必须带新的 ADR 修订号；锁文件记着上一次的。
+  adr_revision: "0218"
+  engine_v2_binding:
+    # 只有这几种语气是「对作者的要求」，才可能折叠；示例 / 允许 / 通常既不折叠也不进确认。
+    prescriptive: "required recommended preferred"
+    # 「需要你确认」另收原文没说清语气的（unspecified）：仍是写在指南里的数值要求，只是不拿它报警。
+    listable_extra: "unspecified"
+    # 字体 / 字号的「举例」「约」也列出来（用户 2026-11-17 裁决：进「需要你确认」，不进预检报警）。
+    extra_listable:
+      font_family: "example typical"
+      font_size: "example typical"
+    # 字体名单只折必须 / 建议；「最好用 X 或 Y」（preferred）只进「需要你确认」（维护者 2026-11-28 当面同意，#2357）。
+    font_family_fold_strengths: "required recommended"
+    # v1 规则路径 → (v2 主语, 比较, 单位, v1 qualifier, 检查项)。方向相符才折叠（同 QUALIFIER_DIRECTION）。
+    foldable:
+      min_raster_dpi: {subject: raster_dpi, relation: gte, unit: dpi, qualifier: min, check_item: raster_dpi_min}
+      min_line_width_pt: {subject: min_line_width, relation: gte, unit: pt, qualifier: min, check_item: line_width_min}
+      font_family.latin_accepted: {subject: font_family, relation: in, unit: null, qualifier: exact, check_item: font_family}
+    # 进「需要你确认」的数值要求的（v2 主语 × 单位）闭集；界面词表 journal.field.v2_<主语>_<单位> 必须逐个有。
+    confirm_units:
+      raster_dpi: dpi
+      min_line_width: pt
+      width: mm in
+      figure_piece_width: mm in
+      figure_size_max: mm in
+      font_size: pt
+    confirm_relations: "gte lte eq"
+    # 名单型要求：预检没有对应判据，只列出来给人看（用户 2026-11-17 批准）；词表 journal.field.v2_<主语>。
+    confirm_lists: "color_mode file_format font_family"
+    # v2 阶段 → v1 三档。unknown 等同 any（用户 2026-11-17）；accepted 并入 production（维护者 2026-11-28）；
+    # revision 也进预检、归 production（维护者 2026-11-30「进预检」，ADR 0218 §三；第 2 期第一个 PR）。
+    # v1 的阶段只是出处卡上的标签，不参与判定；v2 数据里的阶段原样保留。
+    stage:
+      unknown: any
+      any: any
+      submission: submission
+      revision: production
+      accepted: production
+      production: production
+
+enums:
+  CheckItem:
+    description: >-
+      检查项 = 软件侧的能力单位，由 Tavotto 能测什么定义，不由来源文本定义。只能经 ADR 修订增删或改单位。
+      annotations：tier = A（已有求值器，只差接数据）/ B（数据已有，要新加检查）/ C（只给人看）；
+      unit = 规范单位（无单位写 none）；input_units = 来源事实可以用的单位；relations = 允许的比较；
+      dimensions = 对象维度（值集见同名枚举）。
+    permissible_values:
+      width_final:
+        description: 成图（印刷）宽度，按栏。1.5 栏可以是区间。
+        annotations: {tier: A, unit: mm, input_units: "mm cm in pt", relations: "eq lte interval", dimensions: "column"}
+      font_size_min:
+        description: 图中文字的最小字号。
+        annotations: {tier: A, unit: pt, input_units: "pt", relations: "gte", dimensions: "text_role"}
+      font_size_max:
+        description: 图中文字的最大字号。
+        annotations: {tier: A, unit: pt, input_units: "pt", relations: "lte", dimensions: "text_role"}
+      raster_dpi_min:
+        description: 位图的最低分辨率。
+        annotations: {tier: A, unit: dpi, input_units: "dpi", relations: "gte", dimensions: "image_kind image_origin image_representation"}
+      line_width_min:
+        description: 数据线的最小线宽。
+        annotations: {tier: A, unit: pt, input_units: "pt", relations: "gte"}
+      font_family:
+        description: 允许的字体名单。
+        annotations: {tier: A, unit: none, relations: "in"}
+      height_max:
+        description: 成图的最大高度。
+        annotations: {tier: B, unit: mm, input_units: "mm cm in pt", relations: "lte", dimensions: "column"}
+      width_min:
+        description: 图文件画布的最小宽度（文件下限，不是印刷栏宽）；px 是像素宽。
+        annotations: {tier: B, unit: mm, input_units: "mm cm in px", relations: "gte", dimensions: "column image_kind image_representation"}
+      file_format:
+        description: 允许的文件格式。
+        annotations: {tier: B, unit: none, relations: "in", dimensions: "image_kind image_representation"}
+      color_mode:
+        description: 色彩模式（RGB / CMYK / 灰度）。
+        annotations: {tier: B, unit: none, relations: "in eq", dimensions: "image_kind"}
+      file_size_max:
+        description: 单个图文件的大小上限。
+        annotations: {tier: B, unit: MB, input_units: "KB MB GB", relations: "lt lte"}
+      font_embedding:
+        description: 矢量文件里的字体必须嵌入。
+        annotations: {tier: B, unit: none, relations: "eq", dimensions: "image_representation"}
+      panel_label_style:
+        description: 分图标签的写法（大小写、字体、括号）。
+        annotations: {tier: B, unit: none, relations: "eq in text"}
+      packaging:
+        description: 文件怎样打包、分开或合并上传。
+        annotations: {tier: C, unit: none, relations: "text"}
+      file_naming:
+        description: 图文件的命名规则。
+        annotations: {tier: C, unit: none, relations: "text"}
+      caption_rules:
+        description: 图注、方案注、表题的写法。
+        annotations: {tier: C, unit: none, relations: "text"}
+      figure_count_max:
+        description: 图的数量上限。
+        annotations: {tier: C, unit: count, input_units: "count", relations: "lte", dimensions: "article_type"}
+      package_size_max:
+        description: 整篇稿件所有文件合计的大小上限（不同于单个文件的 file_size_max）。
+        annotations: {tier: C, unit: MB, input_units: "KB MB GB", relations: "lt lte"}
+      text_only:
+        description: 只能写成文字、程序判不了的其它要求（可读性、图像处理伦理等）。
+        annotations: {tier: C, unit: none, relations: "text"}
+
+  # 条件值集（ADR 0218 §二）。binding = required：取值只能来自值集，值集外的说法写进 condition_text，
+  # 引擎当作「带条件、判不了」；extensible：值集能覆盖就必须用，覆盖不了才照原文写。
+  Column:
+    description: 栏位。
+    annotations: {binding: required}
+    permissible_values:
+      single: {description: 单栏}
+      one_half: {description: 1.5 栏}
+      double: {description: 双栏 / 通栏}
+  TextRole:
+    description: 图中文字的角色。
+    annotations: {binding: required}
+    permissible_values:
+      panel_label:
+        description: 分图标签（a、b、c…）。求值器先要能认出分图标签（B 档）。
+        annotations: {tier: B}
+      other_text: {description: 分图标签以外的文字（坐标轴、图例、注释）}
+      script: {description: 上下标，对齐 v1 的 min_script_font_size_pt}
+  ImageKind:
+    description: 图的种类（由来源事实里 artifact_type 等写法归并而来，归并表在期刊数据仓库）。
+    annotations: {binding: required}
+    permissible_values:
+      photo: {description: 照片 / 半色调}
+      line_art: {description: 线条图}
+      combination: {description: 线条与照片的组合图}
+  ImageOrigin:
+    description: 图的来源。只有原文本句说扫描时才记 scanned（用户 2026-11-28 裁决）。
+    annotations: {binding: required}
+    permissible_values:
+      scanned: {description: 扫描所得}
+      digital: {description: 数字原生}
+  ImageRepresentation:
+    description: 图的表示方式（矢量 / 位图）。维护者 2026-11-30 裁决加这个维度（「加这个维度」）。
+    annotations: {binding: required}
+    permissible_values:
+      vector: {description: 矢量图（EPS、PDF、SVG 等矢量文件）}
+      bitmap: {description: 位图（像素图）}
+  Stage:
+    description: 投稿阶段（引擎三档）。v2 的 unknown 等同 any；revision、accepted 并入 production（ADR 0218 §三）。
+    annotations: {binding: required}
+    permissible_values:
+      any: {description: 不分阶段}
+      submission: {description: 投稿时}
+      production: {description: 录用后 / 终稿}
+  ArticleType:
+    description: 文章类型。值集覆盖不了的照原文写。
+    annotations: {binding: extensible}
+    permissible_values:
+      research_review: {description: 原创研究与综述}
+      brief_communication: {description: 短文 / 快报}
+      other_content: {description: 其它所有内容}

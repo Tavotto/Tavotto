@@ -2159,7 +2159,12 @@ def _not_found_extra(code: str, out: str, record, project, script) -> dict:
 
 
 def pip_install_argv(
-    python: str, requirement: str, *, upgrade: bool = False, index_url: str | None = None
+    python: str,
+    requirement: str,
+    *,
+    upgrade: bool = False,
+    index_url: str | None = None,
+    dry_run_report: str | None = None,
 ) -> list[str]:
     """安装命令——**唯一出处**，测试逐字节钉住。
 
@@ -2173,6 +2178,11 @@ def pip_install_argv(
       环境里装一个包，不该顺手把 NumPy/SciPy 栈整体升级掉。只有用户在
       包管理里**明确点「升级」**（`upgrade=True`，目标只会是受管环境）才带上，
       而且升级策略仍是 pip 默认的 only-if-needed——升级它，不顺手升级它的依赖。
+    * `dry_run_report`（ADR 0221 §三 `check_package_availability`）：同一份参数只多 `--dry-run --report <文件>`
+      （值是报告文件路径，不是 bool）——pip 不装任何东西、把「它会装什么」的 JSON 报告写到那个文件。报告走文件而不是 stdout，
+      所以**不加 `--quiet`**：stdout / stderr 的进度行照常给 `_PipWatch` 看（它靠这些行分清「有进展」与「卡住」，
+      与真实安装同一口径；`--quiet` 会把慢但健康的解析误判成卡死、白白转镜像）。
+      「这个环境里装 X 会得到哪一版」以安装器自己的回答为准，不另写一套 wheel 标签判断；默认 argv 一个字节不变。
 
     * `index_url` 只有一个合法值：`PYPI_MIRROR_URL`（网络类失败、且用户没有自配源时的那一次重试，
       ADR 0111；`_run_pip_install` 是唯一传它的地方）。默认不带——先用官方 / 用户自己的配置。
@@ -2193,6 +2203,8 @@ def pip_install_argv(
         argv += ["--index-url", index_url]
     if upgrade:
         argv.append("--upgrade")
+    if dry_run_report:
+        argv += ["--dry-run", "--report", str(dry_run_report)]
     argv.append(requirement)
     return argv
 
@@ -2468,7 +2480,14 @@ def mirror_retry_warranted(code: str, user_source: bool | None) -> bool:
 
 
 def _run_pip_install(
-    build_argv, python: str, cancel_ev: threading.Event, on_log, *, on_mirror=None, on_source=None
+    build_argv,
+    python: str,
+    cancel_ev: threading.Event,
+    on_log,
+    *,
+    on_mirror=None,
+    on_source=None,
+    budget_s: float | None = None,
 ) -> tuple[str, str]:
     """装包的执行器：先按 `build_argv(None)`（官方 / 用户配置）跑；网络类失败、或（没有自配源时）官方源
     太慢 / 用完第一次的预算，按 `build_argv(PYPI_MIRROR_URL)` **再跑一次**，日志里写明用了镜像、
@@ -2484,7 +2503,10 @@ def _run_pip_install(
     才写换源日志、记 `pypi_mirror` / 包源、写那句说明。起之前取消 / 起不来（`OSError`）都不记，如实回
     cancelled / failed；起来之后被取消照记——那次请求确实发往了镜像（Codex #743 两轮 P2）。"""
     started = time.time()
-    deadline = started + INSTALL_TIMEOUT_S
+    # `budget_s`：只读探测（`check_package_availability` 的 dry-run）用更短的总预算，镜像保底按比例缩；装包路径不传
+    total = INSTALL_TIMEOUT_S if budget_s is None else float(budget_s)
+    reserve = PIP_MIRROR_RESERVE_S if budget_s is None else total / 3
+    deadline = started + total
     user_source = user_package_source(python)
     if user_source is False:
         source = PIP_SOURCE_PYPI
@@ -2495,9 +2517,7 @@ def _run_pip_install(
     LOG.info("pip install：包源 %s", logsafe.known(source, PIP_SOURCES))
     if on_source is not None:
         on_source(source)
-    watch = (
-        _PipWatch(started, deadline - PIP_MIRROR_RESERVE_S) if source == PIP_SOURCE_PYPI else None
-    )
+    watch = _PipWatch(started, deadline - reserve) if source == PIP_SOURCE_PYPI else None
     code, out = _run_pip(build_argv(None), cancel_ev, on_log, deadline=deadline, watch=watch)
     # 第一次的结局**先**进 app.log，再决定换不换源：换源的话两次尝试各一条结局（#745 Codex P2）
     _log_pip_outcome(code, source)
@@ -2817,7 +2837,24 @@ def _selftest_failure(
     return out
 
 
-def worker_self_test(python: str) -> dict:
+def _mask_selftest_root(text: str, tmp: str) -> str:
+    """自检临时根（原样与 realpath 两种写法，正反斜杠都算）在文本里换成 `<selftest>`：
+    守卫的 `[guard]` 行与 traceback 都会带它，Windows 上里面有用户名（ADR 0221 §五）。"""
+    roots = {tmp}
+    try:
+        roots.add(os.path.realpath(tmp))
+    except OSError:
+        pass
+    for root in sorted(roots, key=len, reverse=True):
+        for variant in sorted(
+            {root, root.replace("\\", "/"), root.replace("/", "\\")}, key=len, reverse=True
+        ):
+            if variant:
+                text = text.replace(variant, "<selftest>")
+    return text
+
+
+def worker_self_test(python: str, *, probe: dict | None = None) -> dict:
     """真起一次 worker 跑通一次 build——验证的第三层。
 
     前两层（import 缺的那个包、import matplotlib）由 `probe_environment` 完成。
@@ -2826,6 +2863,10 @@ def worker_self_test(python: str) -> dict:
     子进程里才崩，都只有真跑一次才看得见）。
 
     argv 走 `execspec.worker_argv`——worker 命令行的唯一出处，这里不另拼一份。
+
+    `probe`（仅关键字，默认 None = 与以前逐字节相同）：修复会话的现场复现（ADR 0221 §五）传一个空 dict 进来，
+    同一条自检跑完后里面多出 `reply`（worker 回复里的账本位置类别与摘要，闭集）、`stderr_tail`（worker 标准错误尾部，
+    临时根已换成占位符）；build 请求多带 `selftest_probe: true`，worker 才回账本。返回值形状不变。
     """
     if devfault.active(devfault.FAULT_SELFTEST_BLOCKED):
         # 仅开发（ADR 0221 §六，`TAVOTTO_DEV=1` 才进来）：模拟自检被写入守卫拦了自己的输出（TVD-FTH9 形）
@@ -2859,7 +2900,9 @@ def worker_self_test(python: str) -> dict:
                 bundled=pool.same_python(python, runtime.bundled_python())
             ),
         )
-        env_build = pool.build_envelope({"cmd": "build"})
+        env_build = pool.build_envelope(
+            {"cmd": "build", **({"selftest_probe": True} if probe is not None else {})}
+        )
         env_stop = pool.build_envelope({"cmd": "shutdown"})
         # Conda 环境：自检也用激活后的环境（与 worker 同一个启动决策：解释器路径的纯函数）；激活与自检共用一个预算
         child_env, remaining = launcher.activate_within(
@@ -2892,6 +2935,8 @@ def worker_self_test(python: str) -> dict:
                 "detail": f"worker 自检超时（{SELFTEST_TIMEOUT_S}s）",
                 "failure": _selftest_failure(SELFTEST_STAGE_TIMEOUT),
             }
+        if probe is not None:
+            probe["stderr_tail"] = _mask_selftest_root(stderr or "", tmp)[-4096:]
         for line in (stdout or "").splitlines():
             try:
                 resp = json.loads(line)
@@ -2903,6 +2948,8 @@ def worker_self_test(python: str) -> dict:
                 and resp.get("request_id") == env_build["request_id"]
                 and "ok" in resp
             ):
+                if probe is not None:
+                    probe["reply"] = resp
                 if resp.get("ok"):
                     # `stems` 才是「捕获到几张图」——调用方据此断言 worker
                     # 是真跑通了，而不是「函数返回了 True」。

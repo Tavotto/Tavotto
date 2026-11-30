@@ -4209,6 +4209,17 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
                 ),
                 axis_invert_field("x", ax.xaxis_inverted()),
                 axis_invert_field("y", ax.yaxis_inverted()),
+            ]
+        ),
+        # 纵横比：寄生轴不出。它的框每帧由宿主按宿主的 rect 重置（同 `position_locked`
+        # 的 #217），实测 `set_aspect("equal")` 在 matplotlib ≤ 3.10.0 上一个像素都不动、
+        # 3.10.1 起把寄生轴挤成一条窄缝、右轴脱离宿主——两头都不是用户要的「等比例」。
+        # 纵横比归宿主管（宿主的 aspect 照常可改，寄生轴跟着走）。
+        *(
+            []
+            if flags.get("limits_slaved")
+            or flags.get("position_locked_reason") == "parasite_host_rect"
+            else [
                 axis_aspect_field(aspect_text(ax)),
             ]
         ),
@@ -6195,6 +6206,11 @@ def _measure_manifest(
             if el.get("visible_locked"):
                 entry.setdefault("unsupported_props", []).append(
                     {"prop": "visible", "reason": "parasite_host_draw"}
+                )
+            if reason == "parasite_host_rect":
+                # 纵横比同一个原因：寄生轴的框归宿主管（`_axes_fields` 同步不出 `aspect`）
+                entry.setdefault("unsupported_props", []).append(
+                    {"prop": "aspect", "reason": reason}
                 )
             if artist in state.colorbar_axes:
                 entry["is_colorbar"] = True

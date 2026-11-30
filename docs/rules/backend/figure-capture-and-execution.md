@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「渲染引擎核心机制」（2026-09-17 指导文档治理时按主题拆出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_compat_capture_parity.py`、`test_missing_input.py`、`test_run_argv.py`、`test_run_argv_e2e.py`、`test_script_args.py`、`test_execspec.py`、`test_workdir_mode.py`、`test_databinding.py`；其余看护用例见细则
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_compat_capture_parity.py`、`test_missing_input.py`、`test_run_argv.py`、`test_run_argv_e2e.py`、`test_script_args.py`、`test_execspec.py`、`test_workdir_mode.py`、`test_databinding.py`、`test_run_environment.py`；其余看护用例见细则
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-23，与正文同等有效）：捕获与显式 cax 宿主三条入口同源；selected 队列替换不退役共享 worker；`safe_spec()` / `worker_argv()` 唯一出处；argv 非空只经 `safe_spec(argv,run_config)`、缺引用显式拒绝（T03）；argparse 表单 schema 只读源码、是建议不是门槛（T07）；首开问不问由 `workdir.resolve_mode` 定；数据改指见 ADR 0106
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：捕获三条入口同源；`safe_spec()` / `worker_argv()` 唯一出处、argv 只经 `safe_spec`；表单 schema 是建议不是门槛；数据改指见 ADR 0106
 
@@ -339,6 +339,25 @@ order: 50
   会拿到 worker 的 `--script/--out-dir/--entry`，存出一堆叫 `--entry` 的图
   （试运行探测时当场撞见过，`test_script_sees_its_own_argv_not_the_workers` 看护）。
 
+## rc_context 里的字体族：存盘那一刻钉进 Text（#2396）
+
+Text 里存的是通用族名（`serif`），matplotlib 到画的时候才按**当时**的 `rcParams["font.<族>"]` 展开；脚本在
+`with plt.rc_context({"font.serif": [...]})` 里建图存盘，Tavotto 在 rc_context 退出之后才渲染 / 导出 / 重放，
+不处理就退成默认衬线。**唯一实现 `figcapture.snapshot_font_rc` + `figcapture.pin_generic_font_families`**，三条入口同源：
+
+* 三个拦截钩子（worker `_patched_savefig`、native 的 `_savefig_bookkeeping`——真写成功之后、浏览器 `_patched_savefig`）各调一次
+  `snapshot_font_rc`，只**记**五个通用族 + `font.family` 此刻的值；同一张图以**第一次**存盘为准（与图幅 `frame_call` 同口径）。
+  没存过盘的图（脚本结束才被兜底捕获）没有快照、什么都不动——终端里它们本来就按当时的 rcParams 画。
+* `pin_generic_font_families` 必须早于**一切要真渲染的步骤**（tight 稳定、`establish_frame`、预览、baseline）：
+  `figsession.instrument_all`、native 屏障 rebase（图幅之前）、浏览器 build（stabilize 之前）各一处；热态、写回重放、重开走同一条路。
+  只钉**之后的 rcParams 与快照不一致**的通用族：没用 rc_context 的脚本一个 Text 都不动，manifest 的 `fontfamily` 仍是
+  `serif` / `sans-serif`，预览与导出逐字节不变。
+* 钉成什么：每段 Text 在快照 rcParams 下让 matplotlib 自己 `findfont`（同一份 FontProperties 换上通用族，字重 / 字形参与打分）
+  解析到的族名——matplotlib 一个通用族只解析成**一个**字体，整张列表展开反而多出终端没有的回退。解析不出来 / `usetex` /
+  `fname` 锁字体文件的 Text 不动；`findobj` 够不着的刻度模板（`Axis.majorTicks[0]` / `minorTicks[0]`，新刻度从它拷字体）也钉，
+  必要时在快照的字体 rcParams 下造出来。钉过的 `get_fontfamily()[0]` 是具体名：预检的 `font-family-substituted` 按它判，这是真话。
+* 已知没管：`mathtext.*` / 字号名（`medium`）等同样画的时候才读 rcParams 的东西；`tick_params(labelfontfamily=<通用名>)` 存进轴的 kw。
+
 ## 同一路径多个写入者（Compatibility Guardian G2）
 
 脚本在循环里让不同的 Figure 反复写同一个路径（`fig.savefig("a.pdf"); plt.close(fig)`），原生 Python 下磁盘上留下的是
@@ -623,6 +642,12 @@ MCP 来源的 safe 运行在 worker 里多装一道**运行期**写入检查（`
 - 窗口 = 脚本 build；窗口外（导出、override、预览）是引擎自己的写，不拦。脚本留下的线程 / `atexit` 在窗口外，是盲区。
 - 影子脚本（ADR 0143 修订）：转换校验的候选字节留在候选目录，`shadowscript` → `ExecutionSpec.script_source` → `worker_argv` 的 `--script-source`（缺省 argv 逐字节不变）；`__file__` / `sys.argv[0]` 是项目里将来的位置，项目里不写任何文件。读脚本字节的新代码路径要同时认 `script_source`；用例 `tests/test_convert_shadow_validation.py`。
 - 盲区清单与白名单见 `docs/rules/backend/execution-entries.md`「写入根绊线」与 ADR 0141；用例 `tests/test_mcp_write_tripwire.py` 同时钉「挡得住的」和「挡不住的」。
+
+## 按项目的运行环境变量（`engine/runenv.py`，ADR 0221 修订 §九-2，2026-11-30）
+
+- 项目设置 `run_environment` = `{set, path_prepend, dll_dirs}`；子进程 env **只在 `runenv.apply` 一处叠**：safe worker 的 Python 池 spawn（`pool.launch_env`，Conda 激活与 ROOT 叠加层之后）与桌面拥有的 native 会话（`desktopproc.start`，Conda 激活之后、token 层之前）同用它。**不进 `ExecutionSpec.env`**（spec 进回执）；terminal 档（`tavotto run`）是用户自己的 shell，不叠；workerd 没有它的位置，有运行环境时 `WorkerdWorker` 抛 `WorkerdUnavailable` 退回 Python 池；固定图表任务 worker 不叠。
+- `dll_dirs`（Windows）经私有变量 `TAVOTTO_RUN_DLL_DIRS` 交给 `bridgeboot.install_run_dll_directories`（worker 启动段与 `bridge_runner` 各调一次，同一个装配点）做 `os.add_dll_directory`；变量名两侧镜像，`tests/test_run_environment.py` 对拍。
+- 池键 / 缓存目录多一段 `runenv.key(figures_dir)`（空配置没有，键逐字节不变；原文不进键）。校验写入严格、读取宽松（手改的 config.json 里不合格条目丢掉）。已知边界：体检 / `try_import` 探针不带这份环境；Windows 内置 runtime 的 `._pth` 隔离可能让 `PYTHONPATH` 不生效。
 
 ## 速查表原要点（#815 精简时迁入，原文照搬）
 

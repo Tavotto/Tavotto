@@ -71,6 +71,8 @@ __all__ = [
     "PostImportHook",
     "UnreadableImportSkipper",
     "install_unreadable_import_skipper",
+    "RUN_DLL_DIRS_ENV",
+    "install_run_dll_directories",
     "skip_events",
     "GuiBackendNeutralizer",
     "install_gui_backend_neutralizer",
@@ -593,6 +595,32 @@ def install_unreadable_import_skipper(on_skip=None) -> UnreadableImportSkipper:
         _SKIPPER = UnreadableImportSkipper(on_skip)
         _SKIPPER.install()
     return _SKIPPER
+
+
+#: 项目运行环境的 DLL 目录（`runenv.DLL_DIRS_ENV` 的镜像，`tests/test_run_environment.py` 对拍：本模块不能 import 引擎模块）。
+RUN_DLL_DIRS_ENV = "TAVOTTO_RUN_DLL_DIRS"
+#: `os.add_dll_directory` 返回的句柄：模块级持有到进程结束（丢掉它，目录登记可能随对象收尾而撤销）
+_RUN_DLL_HANDLES: list = []
+
+
+def install_run_dll_directories() -> int:
+    """Windows：把项目运行环境里的 `dll_dirs`（`runenv.apply` 经 `RUN_DLL_DIRS_ENV` 传来，`;` 连接）登记成 DLL 搜索目录
+    （Python >= 3.8 不按 `PATH` 找扩展模块依赖的 DLL）。safe worker 与 native bridge 的**同一个**装配点（ADR 0221 修订 §九-2），
+    在用户脚本之前调用。没设 / 不是 Windows / 目录不在 / 登记失败都什么都不做；回这次登记成功的目录数。"""
+    raw = os.environ.get(RUN_DLL_DIRS_ENV)
+    add = getattr(os, "add_dll_directory", None)
+    if not raw or add is None or os.name != "nt":
+        return 0
+    done = 0
+    for path in raw.split(";"):
+        if not path or not os.path.isdir(path):
+            continue
+        try:
+            _RUN_DLL_HANDLES.append(add(path))
+        except (OSError, ValueError):
+            continue
+        done += 1
+    return done
 
 
 def skip_events() -> list[dict]:

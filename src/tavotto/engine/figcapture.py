@@ -2111,6 +2111,174 @@ def _unhook(fig) -> None:
         pass
 
 
+#: savefig 那一刻的 `rcParams["font.<通用族>"]` 快照挂在 Figure 上的属性名（#2396）
+FONT_RC_SNAPSHOT = "_mm_font_rc_at_save"
+#: matplotlib `font_family_aliases` 的归一：大小写不敏感，`sans` / `sans serif` 就是 `sans-serif`
+_GENERIC_FONT_FAMILIES = {
+    "serif": "serif",
+    "sans-serif": "sans-serif",
+    "sans serif": "sans-serif",
+    "sans": "sans-serif",
+    "monospace": "monospace",
+    "cursive": "cursive",
+    "fantasy": "fantasy",
+}
+_FONT_GENERICS = ("serif", "sans-serif", "monospace", "cursive", "fantasy")
+
+
+def snapshot_font_rc(fig) -> None:
+    """savefig 被拦的那一刻记下五个通用族 + `font.family` 此刻的 rcParams（#2396）。
+
+    Text 的 FontProperties 里存的是通用名（`serif`），matplotlib 到**画的时候**才按当时的 rcParams 展开。
+    脚本在 `with plt.rc_context({"font.serif": [...]})` 里建图并存盘，终端里存盘时还在 rc_context 里；
+    Tavotto 在脚本跑完、rc_context 早已退出之后才渲染 / 导出 / 重放，同一个 `serif` 就解析成了默认字体。
+    这里只**记**，不改图（绝大多数脚本从不在 rc_context 里设字体族，记了也与之后的 rcParams 一致，
+    `pin_generic_font_families` 什么都不动）。
+
+    **同一张图存了几次：第一次为准**。与图幅同口径——定义这张图「存盘时长什么样」的是第一次保存
+    （`frame_call`：与原件同格式的第一次，否则第一次）；同一张图在不同 rc_context 下多次存盘本来就罕见，
+    取第一次让字体与图幅出自同一个时刻。三条入口各在自己的拦截钩子里调一次；尽力而为、绝不抛错。
+    """
+    try:
+        if hasattr(fig, FONT_RC_SNAPSHOT):
+            return
+        import matplotlib as mpl
+
+        snap = {g: tuple(str(f) for f in mpl.rcParams[f"font.{g}"]) for g in _FONT_GENERICS}
+        snap["family"] = tuple(str(f) for f in mpl.rcParams["font.family"])
+        setattr(fig, FONT_RC_SNAPSHOT, snap)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _snapshot_rc(snap) -> dict:
+    rc = {f"font.{g}": list(snap[g]) for g in _FONT_GENERICS if snap.get(g) is not None}
+    if snap.get("family"):
+        rc["font.family"] = list(snap["family"])
+    return rc
+
+
+def _tick_template_labels(fig) -> list:
+    """每根坐标轴**整张**刻度表里的标签文字（含 `findobj` 够不着的）。
+
+    matplotlib 新建刻度时从该轴第一个刻度拷字体属性；`Axis.get_children` 只给「当前用得着的那几个」
+    （次刻度没有定位器时是空的），那个第一个刻度——之后所有新刻度的模板——不在 `findobj` 里，漏钉的话
+    改坐标范围 / 加刻度后新刻度又退回通用名。刻度表本身是懒建的（`_LazyTickList`，第一次访问才造，读的是
+    **访问那一刻**的 rcParams）：存盘时没人画过的轴（safe worker 的 savefig 不真画）要在存盘那一刻的
+    字体 rcParams 下造——调用方已经在快照的 rc_context 里。
+    """
+    from matplotlib.axis import Axis
+
+    out: list = []
+    for axis in fig.findobj(Axis):
+        try:
+            ticks = [*axis.majorTicks, *axis.minorTicks]
+        except Exception:  # noqa: BLE001
+            continue
+        for tick in ticks:
+            out += [tick.label1, tick.label2]
+    return out
+
+
+def _font_entry_name(path) -> str | None:
+    """`findfont` 给的字体文件对应的 matplotlib 族名（`fontManager` 里登记的那个，不是 FreeType 读的）。"""
+    from matplotlib import font_manager
+
+    index = getattr(path, "face_index", 0) or 0
+    hit = None
+    for entry in font_manager.fontManager.ttflist:
+        if entry.fname == path:
+            hit = entry.name
+            if (getattr(entry.fname, "face_index", 0) or 0) == index:
+                break
+    return str(hit) if hit else None
+
+
+def pin_generic_font_families(fig) -> int:
+    """把这张图里 Text 的通用族名钉成 savefig 那一刻解析到的具体字体（#2396），返回改了几段文字。
+
+    只钉**之后的 rcParams 与存盘那一刻不一样**的通用族（`snapshot_font_rc` 的快照对比当下）：脚本把
+    `font.serif` 设在 rc_context 里、退出后值回到默认，这时 `serif` 若不钉就会画成默认衬线。没有
+    rc_context 的脚本两者相等，一个 Text 都不动——manifest 的 `fontfamily` 仍是 `serif` / `sans-serif`，
+    预览与导出逐字节不变。
+
+    钉成什么：**每一段 Text 在快照 rcParams 下让 matplotlib 自己解析**（`findfont`，同一份 FontProperties
+    换上这个通用族，字重 / 字形一并参与打分）得到的那个字体的族名。matplotlib 把一个通用族解析成**一个**
+    字体而不是整张列表逐字形回退，所以只有这样才与终端渲染一致（整张列表展开会多出终端没有的回退，
+    长列表里粗 / 斜体还可能选到别的族）。解析不出来的通用族原样留着（终端那一刻也只是退回默认字体）。
+
+    范围：figure 里所有 Text（刻度标签、图例、标题、注释、子图里的）加每根轴整张刻度表（新刻度从第一个
+    刻度拷 FontProperties）。跳过 `usetex` 文字（TeX 管理器只认通用族）与 `fname` 锁了字体文件的文字。
+    幂等、永不抛；调用时机是脚本跑完、**一切要真渲染的步骤之前**（tight 稳定、图幅、baseline），
+    热态、写回重放、重开走同一条路。
+    """
+    snap = getattr(fig, FONT_RC_SNAPSHOT, None)
+    if not snap:
+        return 0
+    try:
+        return _pin_generic_font_families(fig, snap)
+    except Exception:  # noqa: BLE001 — 钉不上只是退回没修之前的行为，不能拖垮整次 build
+        return 0
+
+
+def _pin_generic_font_families(fig, snap) -> int:
+    import matplotlib as mpl
+    from matplotlib import font_manager
+    from matplotlib.text import Text
+
+    changed = {
+        g
+        for g in _FONT_GENERICS
+        if snap.get(g) is not None
+        and tuple(str(f) for f in mpl.rcParams[f"font.{g}"]) != tuple(snap[g])
+    }
+    if not changed:
+        return 0
+    memo: dict[tuple, str | None] = {}
+    n = 0
+    with mpl.rc_context(_snapshot_rc(snap)):
+        texts = list(fig.findobj(Text)) + _tick_template_labels(fig)
+        seen: set[int] = set()
+        for t in texts:
+            if id(t) in seen:
+                continue
+            seen.add(id(t))
+            try:
+                if t.get_usetex() or t.get_fontproperties().get_file() is not None:
+                    continue
+                fp = t.get_fontproperties()
+                fams = [str(f) for f in (t.get_fontfamily() or [])]
+                out: list[str] = []
+                for f in fams:
+                    g = _GENERIC_FONT_FAMILIES.get(f.lower())
+                    if g in changed:
+                        key = (
+                            f.lower(),
+                            fp.get_weight(),
+                            fp.get_style(),
+                            fp.get_variant(),
+                            fp.get_stretch(),
+                        )
+                        if key not in memo:
+                            probe = fp.copy()
+                            probe.set_family([f])
+                            try:
+                                memo[key] = _font_entry_name(
+                                    font_manager.findfont(probe, fallback_to_default=False)
+                                )
+                            except (ValueError, RuntimeError):
+                                memo[key] = None
+                        f = memo[key] or f
+                    if f not in out:
+                        out.append(f)
+                if out != fams:
+                    t.set_fontfamily(out)
+                    n += 1
+            except Exception:  # noqa: BLE001 — 用户的 artist 什么都可能抛；这一段不钉，别的照钉
+                continue
+    return n
+
+
 def mark_saved(fig) -> None:
     """一次 savefig 记完账之后调用：把 `DIRTY_SINCE_SAVE` 清成 False，打上「存过盘」的标记，并保证 Figure 的
     `stale_callback` 外面套着一层只记录的 `_StaleRecorder`（只套一次；重复保存不叠层）。
@@ -5558,6 +5726,48 @@ class BlockedFileOps:
             "signals": signals,
             "unobserved": list(INPUT_OBSERVER_UNOBSERVED),
         }
+
+    #: `zones()` 的位置类别闭集（只回类别，不回路径）：输出目录 / 会话沙盒 / 项目（图库根）/ 临时目录 / 其他。
+    ZONES = ("out", "sandbox", "project", "temp", "other")
+
+    def zones(self, roots) -> list[dict]:
+        """被拦下的操作落在**哪一类位置**：`[{op, kind, zone, count}]`，`zone` 取 `ZONES`。
+
+        `roots` 是 `[(zone, 目录)]`，**先到先得**（所以要把更具体的放前面：out / sandbox / project 都可能在 temp 下）；
+        路径与根用同一个 `_norm`（realpath + normcase）归一，macOS 的 `/private`、Windows 短名才不会全落进 `other`。
+        一条事件按它**第一条路径**（改名 / 移动 = 源）归类；溢出账逐路径归类，被粗化 / 丢失的并进 `other`。
+        只给修复会话的自检探针（ADR 0221 §五）用；路径只在进程内比对，出去的只有类别与次数。永不抛。"""
+        try:
+            normed = [(z, n) for z, d in roots if z in self.ZONES and (n := self._norm(str(d)))]
+
+            def zone_of(path: str) -> str:
+                for zone, root in normed:
+                    if self._covers(root, path):
+                        return zone
+                return "other"
+
+            counts: dict[tuple[str, str, str], int] = {}
+
+            def bump(op: str, kind: str, zone: str, n: int = 1) -> None:
+                key = (op, kind, zone)
+                counts[key] = min(counts.get(key, 0) + n, self.MAX_COUNT)
+
+            for ev in self._events:
+                paths = ev["paths"]
+                bump(ev["op"], ev["kind"], zone_of(paths[0]) if paths else "other")
+            for ev in self._spill.values():
+                if ev["lost"] or not ev["paths"]:
+                    bump(ev["op"], ev["kind"], "other")
+                    continue
+                for path in ev["paths"]:
+                    bump(ev["op"], ev["kind"], "other" if ev["coarse"] else zone_of(path))
+            return [
+                {"op": op, "kind": kind, "zone": zone, "count": n}
+                for (op, kind, zone), n in sorted(counts.items())
+                if op in self.OPS
+            ]
+        except Exception:  # noqa: BLE001 —— 归类失败就少一份诊断，不影响运行
+            return []
 
     def stop(self) -> None:
         """脚本跑完：之后一切观察都不算（引擎自己的读写不是脚本的）。"""

@@ -9,49 +9,47 @@
 
 只折**无条件**（无 `conditions`、无 `condition_text`）、数值与方向相符、语气是必须 / 建议 / 偏好的事实（字体名单的偏好档除外，见 `FONT_FAMILY_FOLD_STRENGTHS`）；
 其余不折叠（示例、允许、通常不是约束，见 FACTS-V2.md）；语气没说清（`unspecified`）的数值要求只进 `confirm`。同一路径有两条不同的无条件值时不猜，全部进 `confirm`。
-看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`。
+看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`；常量的出处与生成物守卫见 `tests/test_check_catalog.py`。
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from .check_catalog import (
+    V2_CONFIRM_LISTS,
+    V2_CONFIRM_RELATIONS,
+    V2_CONFIRM_UNITS,
+    V2_EXTRA_LISTABLE,
+    V2_FOLDABLE,
+    V2_FONT_FAMILY_FOLD_STRENGTHS,
+    V2_LISTABLE,
+    V2_PRESCRIPTIVE,
+    V2_STAGE,
+)
+
 #: v2 来源 id 在叠加后的目录里的前缀；前端靠它认出「这条出处来自 v2」（出处卡标版本）。
 V2_SOURCE_PREFIX = "v2:"
 
+# 下面这些常量的唯一出处是 `profiles/check_catalog.yaml`（ADR 0218 第 1 期：取值与之前手写的逐字相同，
+# 每条的来由写在 yaml 的 annotations.engine_v2_binding 里）。这里只留原名，别处 import 不用改。
 #: 只有这几种语气是「对作者的要求」，才可能折叠；示例 / 允许 / 通常既不折叠也不进确认。
-PRESCRIPTIVE = ("required", "recommended", "preferred")
-#: 「需要你确认」另收原文没说清语气的（`unspecified`）：它仍是写在指南里的数值要求，只是不拿它报警。
-LISTABLE = (*PRESCRIPTIVE, "unspecified")
-#: 字体 / 字号的「举例」「约」也列出来（用户 2026-11-17 裁决：只举例的字体、约数字号放进「需要你确认」，不进预检报警）。
-EXTRA_LISTABLE = {"font_family": ("example", "typical"), "font_size": ("example", "typical")}
-#: 字体名单折进预检后，名单外的字体一律报警（`font-family-substituted`）。「最好用 X 或 Y」（`preferred`）
-#: 只是偏好、不是只许这几种，折进去会把别的合规字体说成「规范要求 X」；所以字体名单只折必须 / 建议，
-#: 偏好档只进「需要你确认」（维护者 2026-11-28 当面同意，ADR 0216 投稿核对的「换成 Arial」按钮读的就是这条）。
-FONT_FAMILY_FOLD_STRENGTHS = ("required", "recommended")
-
+PRESCRIPTIVE = V2_PRESCRIPTIVE
+#: 「需要你确认」另收原文没说清语气的（`unspecified`）。
+LISTABLE = V2_LISTABLE
+#: 字体 / 字号的「举例」「约」也列出来（用户 2026-11-17 裁决）。
+EXTRA_LISTABLE = V2_EXTRA_LISTABLE
+#: 字体名单只折必须 / 建议，偏好档只进「需要你确认」（维护者 2026-11-28 当面同意，#2357）。
+FONT_FAMILY_FOLD_STRENGTHS = V2_FONT_FAMILY_FOLD_STRENGTHS
 #: (subject, relation, unit) → (v1 规则路径, v1 qualifier)。方向相符才折叠（同 `QUALIFIER_DIRECTION`）。
-FOLDABLE: dict[tuple[str, str, str | None], tuple[str, str]] = {
-    ("raster_dpi", "gte", "dpi"): ("min_raster_dpi", "min"),
-    ("min_line_width", "gte", "pt"): ("min_line_width_pt", "min"),
-    ("font_family", "in", None): ("font_family.latin_accepted", "exact"),
-}
-
-#: 进「需要你确认」的数值要求的（主语 × 单位）闭集（界面词表 `journal.field.v2_<主语>_<单位>`）与可读的比较词。
-CONFIRM_UNITS: dict[str, tuple[str, ...]] = {
-    "raster_dpi": ("dpi",),
-    "min_line_width": ("pt",),
-    "width": ("mm", "in"),
-    "figure_piece_width": ("mm", "in"),
-    "figure_size_max": ("mm", "in"),
-    "font_size": ("pt",),
-}
-CONFIRM_RELATIONS = ("gte", "lte", "eq")
-#: 名单型要求（色彩模式、文件格式）：预检没有对应判据，只列出来给人看（用户 2026-11-17 批准的方案原文：先只进「需要你确认」）。
-CONFIRM_LISTS = ("color_mode", "file_format", "font_family")
-
-#: v1 只有三档阶段；v2 的 unknown 等同 any，revision / accepted 没有对应档，不折叠。
-_STAGE = {"unknown": "any", "any": "any", "submission": "submission", "production": "production"}
+FOLDABLE = V2_FOLDABLE
+#: 进「需要你确认」的数值要求的（主语 × 单位）闭集（界面词表 `journal.field.v2_<主语>_<单位>`）。
+CONFIRM_UNITS = V2_CONFIRM_UNITS
+CONFIRM_RELATIONS = V2_CONFIRM_RELATIONS
+#: 名单型要求（色彩模式、文件格式、字体）：预检没有对应判据，只列出来给人看。
+CONFIRM_LISTS = V2_CONFIRM_LISTS
+#: v1 只有三档阶段：v2 的 unknown 等同 any，revision / accepted 并入 production（ADR 0218 §三）。
+_STAGE = V2_STAGE
 
 
 def _unconditional(fact: dict) -> bool:
