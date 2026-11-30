@@ -828,6 +828,49 @@
       "current": "Currently {{name}}",
       "chosen": "The model you chose"
     },
+    "privacy": {
+      "entry": "What's sent to the AI",
+      "read": "“Understand data” sends the AI you connected the table name, the column names, each column's type and a statistical summary, and up to 20 text samples per column. The data rows themselves are not sent.",
+      "send": "With “Prepare data with AI”, what you write, this file's path in the project and its size, the file's contents (the first lines, sampled rows, and more when needed), and the script the AI writes and its run results are sent to the AI you connected."
+    },
+    "prepare": {
+      "placeholder": "Say what you want to analyze (optional)",
+      "placeholderMore": "Keep going…",
+      "go": "Prepare",
+      "goTip": "Have the AI prepare this data",
+      "again": "Revise",
+      "againTip": "Revise the prepared table with what you just said",
+      "phase": {
+        "reading": "Looking at the file…",
+        "writing": "Writing the script…",
+        "running": "Trying it out…",
+        "checking": "Checking the result…",
+        "cancelling": "Cancelling…"
+      },
+      "cancelTip": "Stop this. Your original file isn't touched.",
+      "ready": "Table is ready",
+      "readySaid": "Table is ready, as you said: “{{text}}”",
+      "failed": "Couldn't prepare it: {{reason}}.",
+      "failedPlain": "Couldn't prepare it.",
+      "keptOld": "That didn't work: {{reason}}. Still using the previous table.",
+      "keptOldPlain": "That didn't work. Still using the previous table.",
+      "restart": "Start over",
+      "reason": {
+        "max_turns": "it took too many tries and still didn't work",
+        "budget": "this run's allowance is used up",
+        "tool_error_loop": "it kept hitting the same error",
+        "auth": "can't reach the AI, check the connection",
+        "quota": "the AI's quota is used up",
+        "refused": "the AI declined this request",
+        "network": "no network connection to the AI",
+        "internal": "something unexpected happened",
+        "cancelled": "cancelled",
+        "timeout": "it took too long, so it stopped",
+        "check_not_passed": "the prepared table didn't pass the check"
+      },
+      "basisB": "this table was prepared by a script the AI wrote",
+      "facts": "Read {{read}} rows, wrote {{written}} rows, dropped {{dropped}} rows"
+    },
     "purpose": {
       "label": "Purpose",
       "compare_groups": "Compare groups",

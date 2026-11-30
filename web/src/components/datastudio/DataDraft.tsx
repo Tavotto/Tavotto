@@ -102,6 +102,7 @@ export function DataDraft() {
   const purpose = useDataFigureStore((s) => s.purpose)
   const previewKey = useDataFigureStore((s) => s.previewKey)
   const problem = useDataFigureStore((s) => s.problem)
+  const preparedInfo = useDataFigureStore((s) => s.preparedInfo)
   const root = useRef<HTMLDivElement>(null)
   const st = useDataFigureStore.getState
   // 大文件：清单里的大小（> 5 MiB）、读过之后后端给的大表标记（不到 5 MiB 但行数多）任一成立
@@ -262,12 +263,13 @@ export function DataDraft() {
             {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
           </p>
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} />
       </>
     )
   }
 
-  const noStrip = (phase === 'unreadable' || phase === 'cancelled') && !ov?.raw_lines?.length
+  // 读的是 AI 整理好的表时，底下那条是原文件的前几行与「把第几行当列名」的猜测，对这张表没有意义：不显示
+  const noStrip = preparedInfo != null || ((phase === 'unreadable' || phase === 'cancelled') && !ov?.raw_lines?.length)
   return (
     <div
       ref={root}

@@ -1,0 +1,333 @@
+/**
+ * 「让 AI 整理数据」的界面（ADR 0215 接线）：输入框只在可用时出现（没连 Key 类 AI / 开关没开 = 不出）、提交 → 轮询 → 用整理好的表出备选（请求体
+ * 只有 `prepared`、没有 `table`）、取消、接着说、预算用完、失败一句话、B 档那一行与它的 title、两句隐私说明**逐字**（断言里是写死的原文，不走翻译键）。接口全 mock。
+ */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import {
+  ApiError,
+  aiDataFigurePropose,
+  aiDataPrepareAvailable,
+  aiDataPrepareCancel,
+  aiDataPrepareContinue,
+  aiDataPrepareDiscard,
+  aiDataPrepareGet,
+  aiDataPrepareStart,
+  type AiDataProposeResponse,
+  type AiDataUnderstandingChoice,
+  type AiPrepareSession,
+} from '@/lib/api'
+import { candidatesFromResponse } from '@/lib/dataFigureAdapter'
+import { setCurrentProjectId } from '@/lib/session'
+import { useDataFigureStore } from '@/store/dataFigureStore'
+import { usePrepareStore } from '@/store/dataPrepareStore'
+import { useAiStore } from '@/store/aiStore'
+import { CandidateStage } from './CandidateStage'
+import { DataAiChoice } from './DataAiChoice'
+import { DataPanel } from './DataPanel'
+
+declare global {
+  // eslint-disable-next-line no-var
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+Element.prototype.hasPointerCapture ??= () => false
+Element.prototype.releasePointerCapture ??= () => {}
+
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  aiDataFigurePropose: vi.fn(),
+  aiDataFigureDiscard: vi.fn(async () => ({ ok: true })),
+  aiDataPrepareAvailable: vi.fn(),
+  aiDataPrepareStart: vi.fn(),
+  aiDataPrepareGet: vi.fn(),
+  aiDataPrepareCancel: vi.fn(),
+  aiDataPrepareContinue: vi.fn(),
+  aiDataPrepareDiscard: vi.fn(),
+}))
+vi.mock('@/store/liveSync', () => ({ refreshProjectNow: vi.fn(async () => {}) }))
+const propose = vi.mocked(aiDataFigurePropose)
+const avail = vi.mocked(aiDataPrepareAvailable)
+const start = vi.mocked(aiDataPrepareStart)
+const poll = vi.mocked(aiDataPrepareGet)
+const cancel = vi.mocked(aiDataPrepareCancel)
+const cont = vi.mocked(aiDataPrepareContinue)
+const discard = vi.mocked(aiDataPrepareDiscard)
+
+// 维护者逐字批准的两句原文：写死在这里，不从翻译文件取
+const PRIVACY_SEND =
+  '「让 AI 整理数据」时，你写的要求、这份文件在项目里的路径和大小、文件的内容（开头、抽样的行，需要时是更多内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。'
+const PRIVACY_READ = '「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。'
+
+let root: Root
+let host: HTMLDivElement
+const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)
+// 假时钟下不能用真的 setTimeout 当「让出一拍」：用假时钟推进 0 ms（会把已就绪的微任务都跑完）
+const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
+const BUDGET = { turns: [1, 32], tokens: [0, 800000], seconds: [1, 900], checks: [0, 3] } as AiPrepareSession['budget']
+const sess = (o: Partial<AiPrepareSession> = {}): AiPrepareSession => ({
+  sid: 'aaaaaaaaaaaa', state: 'running', round: 1, phase: 'reading', reason: '', last_round: null, has_result: false, budget: BUDGET, ...o,
+})
+const READY = sess({ state: 'ready', phase: null, has_result: true, result: { rows_in: 192, rows_out: 12, dropped_rows: 0, columns: 4, numeric_columns: 4, accounting: 'x', determinism: 'full' } })
+const key = (id = 'k1'): AiDataUnderstandingChoice => ({ state: 'on', mode: 'auto', connection: id, options: [{ id, label: 'K', logo: 'openai', vendor: 'v', kind: 'key', model: 'm' }] })
+const item = (id: string) => ({ id, title_code: 'line_points', why_code: 'line_points', recommended: true, unplotted: { count: 0, code: null }, thumbnail_url: `/t/${id}`, thumbnail_status: 'pending' as const })
+const candidatesResponse = (): AiDataProposeResponse =>
+  ({
+    kind: 'candidates', session: 'S2', dropped: [], render: 'lazy', header_row: 1, defaults: [], mixed_cells: [], items: [item('c0')],
+    roles: { x: 'step', y: ['mean_z'], group: null, facet: null, unit: null, options: { x: ['step'], y: ['mean_z'], group: [] } },
+    prepared: { tier: 'B', session: 'aaaaaaaaaaaa', rows_read: 192, rows_written: 12, rows_dropped: 0 },
+  }) as unknown as AiDataProposeResponse
+
+const mount = async (ui: React.ReactNode = <DataPanel />) => {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  await act(async () => root.render(<TooltipProvider>{ui}</TooltipProvider>))
+  await flush()
+}
+const seed = (choice: AiDataUnderstandingChoice | null = key()) =>
+  useDataFigureStore.setState({ selected: { path: 'data/film.txt', sheet: null }, draftOpen: true, draftActive: true, phase: 'pickrow', bindingCaptured: true, understandingChoice: choice })
+const type = async (text: string) => {
+  const el = q<HTMLInputElement>('[data-prepare-input]')!
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, text)
+    el.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+const submit = async () => {
+  await act(async () => { q<HTMLFormElement>('[data-prepare-input]')!.form!.requestSubmit() })
+  await flush()
+}
+const tick = (ms = 1000) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: false })
+  for (const m of [propose, avail, start, poll, cancel, cont, discard]) m.mockReset()
+  avail.mockResolvedValue(true)
+  discard.mockResolvedValue(sess({ state: 'cancelled' }))
+  setCurrentProjectId('pa')
+  useDataFigureStore.getState().clear()
+  usePrepareStore.getState().clear()
+  window.localStorage.removeItem('tavotto.demo.privacy')
+})
+afterEach(async () => {
+  await act(async () => root.unmount())
+  host.remove()
+  document.body.innerHTML = ''
+  useDataFigureStore.getState().clear()
+  usePrepareStore.getState().clear()
+  vi.useRealTimers()
+})
+
+describe('输入框出不出现', () => {
+  it('Key 类连接在用 + 后端开着：出现；留空提交也行', async () => {
+    seed()
+    await mount()
+    expect(q('[data-prepare-input]')).not.toBeNull()
+    expect(q<HTMLInputElement>('[data-prepare-input]')!.placeholder).toBe('说说想分析什么，不写也行')
+  })
+  it.each([
+    ['没连 AI（none）', () => seed({ state: 'none', mode: 'auto', connection: null, options: [] })],
+    ['用户关了（off）', () => seed({ ...key(), state: 'off' })],
+    ['在用的是订阅（整理不认）', () => seed({ ...key(), options: [{ ...key().options[0]!, kind: 'subscription' }] })],
+    ['还没取到「用哪个 AI」', () => seed(null)],
+  ])('%s：不出现', async (_n, setup) => {
+    setup()
+    await mount()
+    expect(q('[data-data-prepare]')).toBeNull()
+  })
+  it('两道开关没开（探测回 false）：不出现；起的时候才发现不可用：收起并用状态胶囊说一句', async () => {
+    seed()
+    avail.mockResolvedValue(false)
+    await mount()
+    expect(q('[data-data-prepare]')).toBeNull()
+    await act(async () => root.unmount())
+    host.remove()
+    avail.mockResolvedValue(true)
+    usePrepareStore.getState().clear()
+    start.mockRejectedValue(new ApiError('prepare_no_connection', 409, { code: 'prepare_no_connection' }))
+    await mount()
+    await submit()
+    expect(q('[data-data-prepare]')).toBeNull()
+  })
+})
+
+describe('提交 → 轮询 → 出备选', () => {
+  it('带上这份文件的路径与那句话；进行中一行灰字 + 取消；整理好后只用 prepared 出备选（没有 table）', async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    poll.mockResolvedValueOnce(sess({ phase: 'writing' })).mockResolvedValue(READY)
+    propose.mockResolvedValue(candidatesResponse())
+    await mount()
+    await type('每一帧的平均 z 坐标')
+    await submit()
+    expect(start.mock.calls[0]![0]).toMatchObject({ data: 'data/film.txt', instruction: '每一帧的平均 z 坐标' })
+    expect(q('[data-prepare-status]')!.textContent).toContain('正在')
+    expect(q('[data-prepare-input]')).toBeNull() // 输入框那一行换成了状态行（高度不变）
+    await tick()
+    expect(q('[data-prepare-status]')!.textContent).toContain('正在写整理脚本…')
+    await tick()
+    await flush()
+    const body = propose.mock.calls[0]![0]
+    expect(body.prepared).toBe('aaaaaaaaaaaa')
+    expect(body).not.toHaveProperty('table')
+    expect(body).not.toHaveProperty('header_rows')
+    expect(useDataFigureStore.getState().phase).toBe('ready')
+    expect(useDataFigureStore.getState().preparedInfo).toMatchObject({ tier: 'B', rows_read: 192 })
+    expect(q('[data-prepare-line]')!.textContent).toBe('整理好了，按你说的「每一帧的平均 z 坐标」')
+  })
+
+  it('留空提交 = 不带 instruction（用默认要求）', async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    await mount()
+    await submit()
+    expect(start.mock.calls[0]![0]).not.toHaveProperty('instruction')
+  })
+
+  it('取消：调取消接口；第一轮取消后会话没了，输入框回来', async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    cancel.mockResolvedValue(sess({ state: 'cancelled', phase: null }))
+    await mount()
+    await submit()
+    await act(async () => { q('[data-prepare-cancel]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await flush()
+    expect(cancel).toHaveBeenCalledWith('aaaaaaaaaaaa', 'pa')
+    expect(q('[data-prepare-input]')).not.toBeNull()
+    expect(q('[data-prepare-status]')).toBeNull()
+  })
+
+  it('失败：一行灰字说原因（闭集码），输入框回来；码传丢按「没成功」说，不猜原因', async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    poll.mockResolvedValue(sess({ state: 'failed', phase: null, reason: 'quota' }))
+    await mount()
+    await submit()
+    await tick()
+    expect(q('[data-prepare-line]')!.textContent).toBe('没整理成：AI 的额度用完了。')
+    expect(q('[data-prepare-input]')).not.toBeNull()
+    // 未知原因
+    usePrepareStore.getState().clear()
+    await act(async () => root.unmount())
+    host.remove()
+    poll.mockResolvedValue(sess({ state: 'failed', phase: null, reason: 'something_new' }))
+    seed()
+    await mount()
+    await submit()
+    await tick()
+    expect(q('[data-prepare-line]')!.textContent).toBe('没整理成。')
+  })
+})
+
+describe('接着说', () => {
+  const ready = async () => {
+    seed()
+    start.mockResolvedValue(sess())
+    poll.mockResolvedValue(READY)
+    propose.mockResolvedValue(candidatesResponse())
+    await mount()
+    await type('第一句')
+    await submit()
+    await tick()
+  }
+  it('整理好后同一个输入框占位变「接着说…」，交出去走 continue；只显示上一句，之前的在 title 里', async () => {
+    await ready()
+    expect(q<HTMLInputElement>('[data-prepare-input]')!.placeholder).toBe('接着说…')
+    cont.mockResolvedValue(sess({ round: 2, phase: 'reading' }))
+    poll.mockResolvedValue({ ...READY, round: 2, last_round: { ok: true, reason: '' } })
+    await type('第二句')
+    await submit()
+    expect(cont.mock.calls[0]![1]).toMatchObject({ instruction: '第二句' })
+    await tick()
+    const line = q('[data-prepare-line] span')!
+    expect(line.textContent).toBe('整理好了，按你说的「第二句」')
+    expect(line.getAttribute('title')).toBe('1. 第一句\n2. 第二句')
+  })
+  it('这一句没做成：说原因，并说明仍用上一次的表', async () => {
+    await ready()
+    cont.mockResolvedValue(sess({ round: 2 }))
+    poll.mockResolvedValue({ ...READY, round: 2, last_round: { ok: false, reason: 'network' } })
+    await type('第二句')
+    await submit()
+    await tick()
+    expect(q('[data-prepare-line]')!.textContent).toBe('这一句没做成：网络不通，没连上 AI。还是上一次整理的表。')
+  })
+  it('预算用完：如实说一句 + 「重新开始」；输入框不能再用', async () => {
+    await ready()
+    cont.mockRejectedValue(new ApiError('prepare_budget_exhausted', 409, { code: 'prepare_budget_exhausted' }))
+    await type('第二句')
+    await submit()
+    expect(q('[data-prepare-line]')!.textContent).toContain('这次整理能用的次数用完了，现在这张表还能直接用。')
+    expect(q<HTMLInputElement>('[data-prepare-input]')!.disabled).toBe(true)
+    await act(async () => { q('[data-prepare-restart]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    await flush()
+    expect(discard).toHaveBeenCalledWith('aaaaaaaaaaaa', 'pa')
+    expect(q<HTMLInputElement>('[data-prepare-input]')!.disabled).toBe(false)
+  })
+})
+
+describe('B 档那一行', () => {
+  const stage = (prepared: unknown) =>
+    mount(
+      <CandidateStage
+        items={candidatesFromResponse([item('c0')], 'pa')} thumbs={{ c0: 'ready' }} drawingId={null} previewKey={null}
+        onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} prepared={prepared as never}
+      />,
+    )
+  it('候选来自整理好的表：依据行写明「这张表由 AI 写的脚本整理得到」，来源证明的数在 title 里', async () => {
+    await stage({ tier: 'B', session: 's', rows_read: 192, rows_written: 12, rows_dropped: 3 })
+    const el = q('[data-candidate-basis]')!
+    expect(el.textContent).toBe('依据：这张表由 AI 写的脚本整理得到。')
+    expect(el.getAttribute('title')).toBe('读进 192 行，写出 12 行，丢了 3 行')
+    expect(el.getAttribute('data-candidate-basis-tier')).toBe('B')
+  })
+  it('不是整理好的表：没有这句，依据行原样', async () => {
+    await stage(null)
+    expect(q('[data-candidate-basis]')).toBeNull()
+  })
+})
+
+describe('两句隐私说明（逐字）', () => {
+  it('B：默认是「发给 AI 什么」小入口，点开才见；一个字不差', async () => {
+    seed()
+    await mount()
+    const entry = q('[data-prepare-privacy-entry]')!
+    expect(entry.textContent).toBe('发给 AI 什么')
+    const details = q<HTMLDetailsElement>('[data-prepare-privacy]')!
+    expect(details.open).toBe(false)
+    await act(async () => { details.open = true })
+    expect(details.querySelector('p')!.textContent).toBe(PRIVACY_SEND)
+  })
+  it('B：常显一行方案：第一次提交之前看得到、原文逐字；提交后收起', async () => {
+    window.localStorage.setItem('tavotto.demo.privacy', 'line')
+    seed()
+    start.mockResolvedValue(sess())
+    await mount()
+    expect(q('[data-prepare-privacy]')!.textContent).toBe(PRIVACY_SEND)
+    await submit()
+    expect(q('[data-prepare-privacy]')).toBeNull()
+  })
+  const choiceMenu = async () => {
+    useAiStore.setState({ caps: null })
+    await mount(<DataAiChoice choice={key()} />)
+    await act(async () => {
+      q('[data-data-ai-choice]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
+    })
+  }
+  it('A：常显一行方案，在选 AI 的菜单里，原文逐字', async () => {
+    window.localStorage.setItem('tavotto.demo.privacy', 'line')
+    await choiceMenu()
+    expect(q('[data-data-ai-privacy]')!.textContent).toBe(PRIVACY_READ)
+  })
+  it('A：小入口方案：点「发给 AI 什么」才展开（菜单不关），原文逐字', async () => {
+    await choiceMenu()
+    expect(q('[data-data-ai-privacy]')).toBeNull()
+    await act(async () => { q('[data-data-ai-privacy-entry]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
+    expect(q('[data-data-ai-privacy]')!.textContent).toBe(PRIVACY_READ)
+    expect(q('[data-data-ai-menu]')).not.toBeNull()
+  })
+})

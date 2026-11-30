@@ -24,6 +24,7 @@ import { cancelStartupProbe } from '@/lib/startupProbe'
 import { forgetProjectFilesInSession } from '@/lib/projectFile'
 import { useInspectorPrefs } from '@/store/inspectorPrefs'
 import { __stopThinkingOrbsForTests } from '@/components/ui/thinkingOrb/loop'
+import { cancelPrepareTimer } from '@/lib/prepareTimer'
 
 const pinNavigator = () => {
   Object.defineProperty(navigator, 'language', {
@@ -75,6 +76,11 @@ HTMLCanvasElement.prototype.getContext = (() => null) as typeof HTMLCanvasElemen
 // 思考小球（ADR 0165）共用一个模块级循环（rAF + 兜底定时器）与一个 IntersectionObserver：不许活过用例（L-087）
 afterEach(() => {
   __stopThinkingOrbsForTests()
+})
+
+// 「让 AI 整理数据」的轮询计时器（`lib/prepareTimer.ts`，`store/dataPrepareStore.ts` 用）是 store 级的：不许活过用例（L-087）
+afterEach(() => {
+  cancelPrepareTimer()
 })
 
 // ProseMirror（所见即所得文字框，ADR 0152）聚焦 / 滚动时要量选区的矩形：jsdom 没有版面，

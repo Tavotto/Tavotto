@@ -5,6 +5,7 @@ import {
   aiDataFigureDiscard,
   aiDataProgressCancel,
   aiDataFigurePropose,
+  type AiDataPreparedInfo,
   aiDataChoiceGet,
   aiDataChoiceSet,
   aiDataFilesAll,
@@ -241,6 +242,15 @@ interface DataFigureStore {
   designAsked: boolean
   /** 只换预览，不发请求、不创建 */
   selectPreview: (id: string) => void
+  /** 读「让 AI 整理数据」整理好的表：会话号 + 第几轮（同一轮不重复出）；null = 读原始文件 */
+  prepared: string | null
+  preparedKey: string | null
+  /** 响应顶层的 `prepared`（B 档：来源证明的数）；候选来自原始文件时是 null */
+  preparedInfo: AiDataPreparedInfo | null
+  /** 用整理好的表出备选（出图中 / 没选文件时什么都不做，回 false） */
+  applyPrepared: (sid: string, round: number) => boolean
+  /** 放下整理好的表，回到读原始文件 */
+  clearPrepared: () => void
   /** 「需要你确认」里用户点了某一项：只由右栏那几行调用（建议 / autoPicks 永远不写这两个键）。带着新答案重新出候选，不算动了列角色下拉，不重起「读懂数据」 */
   setConfirm: (key: ConfirmKey, value: string) => void
   /** 草稿自己的规范绑定（`DocumentProfile` 形状；null = 默认规范）：第一次出候选时取自激活画布，之后只由右栏「期刊」一行改，不写任何画布 */
@@ -347,6 +357,9 @@ const initial = {
   bindingCaptured: false,
   figureStyle: null as AiDataFigureStyle | null,
   specFallback: false,
+  prepared: null as string | null,
+  preparedKey: null as string | null,
+  preparedInfo: null as AiDataPreparedInfo | null,
 }
 /** 换一份数据 / 回到起点时清掉的那些（文件清单、概览、表头行、画好的那张不在内） */
 const idleDraft = {
@@ -374,6 +387,9 @@ const idleDraft = {
   designAsked: false,
   figureStyle: null as AiDataFigureStyle | null,
   specFallback: false,
+  prepared: null as string | null,
+  preparedKey: null as string | null,
+  preparedInfo: null as AiDataPreparedInfo | null,
 }
 
 /**
@@ -402,7 +418,7 @@ export const setKeepClock = (f: () => number): void => {
   keepClock = f
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources'] as const
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -738,6 +754,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const spec = binding ? (host.resolveSpec?.(binding) ?? null) : null
     const fontRange = fontRangeOf(binding)
     const group = get().group
+    const prepared = group ? null : get().prepared
     set({ phase: 'loading', error: null, candidates: [], session: null, thumbs: {} })
     const answers = get().answers
     const hasHeaders = Object.keys(get().headerRows).length > 0
@@ -747,13 +764,16 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     try {
       res = await aiDataFigurePropose(
         {
-          ...(group
-            ? { tables: group.map((r) => ({ path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }) })) }
-            : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }) }),
+          // 读整理好的表：`prepared` 与 table / tables / sheet / header_rows 互斥（后端回 400），其余字段照旧
+          ...(prepared
+            ? { prepared }
+            : group
+              ? { tables: group.map((r) => ({ path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }) })) }
+              : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }) }),
           render: 'lazy',
           ...(group ? {} : { client_request_id: rid }), // 合画永远是小表：不跟踪
           ...(Object.keys(answers).length ? { answers } : {}),
-          ...(hasHeaders ? { header_rows: get().headerRows } : {}),
+          ...(hasHeaders && !prepared ? { header_rows: get().headerRows } : {}),
           ...(spec ? { spec } : {}),
           ...(fontRange ? { font_range: fontRange } : {}),
         },
@@ -793,6 +813,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       specFallback: res.spec_fallback === true,
       errorConfirmed: res.error_confirmed === true,
       dataSha256: res.data_sha256 ?? null,
+      preparedInfo: prepared && 'prepared' in res ? (res.prepared ?? null) : null,
       purpose: res.purpose && res.purpose.code ? res.purpose : null,
       designAsked: get().designAsked || (res.defaults ?? []).some((d) => d.question_code === 'pick_design'),
     }
@@ -1399,6 +1420,21 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     selectPreview: (id) => {
       const c = get().candidates.find((x) => x.id === id)
       if (c && get().thumbs[id] === 'ready') set({ previewKey: candidateIdentity(c) })
+    },
+
+    applyPrepared: (sid, round) => {
+      const key = `${sid}#${round}`
+      if (!get().selected || get().group || get().drawingId) return false
+      if (get().preparedKey === key) return true
+      stopUnderstanding() // 整理好的表不起「读懂数据」；原始文件上还没回来的结果不再套用
+      // 换了一张表：旧的列选择 / 建议都不再适用（建议的画法由后端按这张表给）
+      reask(() => ({}), { prepared: sid, preparedKey: key, preparedInfo: null, autoPicks: {}, suggestion: null, understanding: false, previewKey: null, mixed: null, errorConfirmed: false }, true)
+      return true
+    },
+
+    clearPrepared: () => {
+      if (get().prepared == null) return
+      void run()
     },
 
     setConfirm: (key, value) => {

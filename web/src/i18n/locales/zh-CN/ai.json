@@ -815,6 +815,49 @@
       "current": "当前：{{name}}",
       "chosen": "你选的模型"
     },
+    "privacy": {
+      "entry": "发给 AI 什么",
+      "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。",
+      "send": "「让 AI 整理数据」时，你写的要求、这份文件在项目里的路径和大小、文件的内容（开头、抽样的行，需要时是更多内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。"
+    },
+    "prepare": {
+      "placeholder": "说说想分析什么，不写也行",
+      "placeholderMore": "接着说…",
+      "go": "整理",
+      "goTip": "让 AI 整理这份数据",
+      "again": "再改",
+      "againTip": "按你新说的这句，接着改整理好的表",
+      "phase": {
+        "reading": "正在看这份文件…",
+        "writing": "正在写整理脚本…",
+        "running": "正在试跑…",
+        "checking": "正在检查结果…",
+        "cancelling": "正在取消…"
+      },
+      "cancelTip": "停下这次整理，原文件不会动。",
+      "ready": "整理好了",
+      "readySaid": "整理好了，按你说的「{{text}}」",
+      "failed": "没整理成：{{reason}}。",
+      "failedPlain": "没整理成。",
+      "keptOld": "这一句没做成：{{reason}}。还是上一次整理的表。",
+      "keptOldPlain": "这一句没做成，还是上一次整理的表。",
+      "restart": "重新开始",
+      "reason": {
+        "max_turns": "来回改了很多轮还是不行",
+        "budget": "这次能用的次数到头了",
+        "tool_error_loop": "一直卡在同一个错误上",
+        "auth": "连不上 AI，请检查连接",
+        "quota": "AI 的额度用完了",
+        "refused": "AI 没有接这个请求",
+        "network": "网络不通，没连上 AI",
+        "internal": "出了点意外",
+        "cancelled": "已取消",
+        "timeout": "等得太久，先停了",
+        "check_not_passed": "整理出的表没通过检查"
+      },
+      "basisB": "这张表由 AI 写的脚本整理得到",
+      "facts": "读进 {{read}} 行，写出 {{written}} 行，丢了 {{dropped}} 行"
+    },
     "purpose": {
       "label": "目的",
       "compare_groups": "比较各组",

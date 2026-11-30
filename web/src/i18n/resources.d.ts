@@ -658,6 +658,44 @@ export default interface Resources {
       "pick": {
         "recommended": "推荐"
       },
+      "prepare": {
+        "again": "再改",
+        "againTip": "按你新说的这句，接着改整理好的表",
+        "basisB": "这张表由 AI 写的脚本整理得到",
+        "cancelTip": "停下这次整理，原文件不会动。",
+        "facts": "读进 {{read}} 行，写出 {{written}} 行，丢了 {{dropped}} 行",
+        "failed": "没整理成：{{reason}}。",
+        "failedPlain": "没整理成。",
+        "go": "整理",
+        "goTip": "让 AI 整理这份数据",
+        "keptOld": "这一句没做成：{{reason}}。还是上一次整理的表。",
+        "keptOldPlain": "这一句没做成，还是上一次整理的表。",
+        "phase": {
+          "cancelling": "正在取消…",
+          "checking": "正在检查结果…",
+          "reading": "正在看这份文件…",
+          "running": "正在试跑…",
+          "writing": "正在写整理脚本…"
+        },
+        "placeholder": "说说想分析什么，不写也行",
+        "placeholderMore": "接着说…",
+        "ready": "整理好了",
+        "readySaid": "整理好了，按你说的「{{text}}」",
+        "reason": {
+          "auth": "连不上 AI，请检查连接",
+          "budget": "这次能用的次数到头了",
+          "cancelled": "已取消",
+          "check_not_passed": "整理出的表没通过检查",
+          "internal": "出了点意外",
+          "max_turns": "来回改了很多轮还是不行",
+          "network": "网络不通，没连上 AI",
+          "quota": "AI 的额度用完了",
+          "refused": "AI 没有接这个请求",
+          "timeout": "等得太久，先停了",
+          "tool_error_loop": "一直卡在同一个错误上"
+        },
+        "restart": "重新开始"
+      },
       "preview": {
         "headerPick": "哪一行是每列的名字",
         "headerTag": "列名",
@@ -670,6 +708,11 @@ export default interface Resources {
           "numeric": "数值",
           "text": "文字"
         }
+      },
+      "privacy": {
+        "entry": "发给 AI 什么",
+        "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。",
+        "send": "「让 AI 整理数据」时，你写的要求、这份文件在项目里的路径和大小、文件的内容（开头、抽样的行，需要时是更多内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。"
       },
       "problem": {
         "mismatchNext": "它的脚本还留在项目里：可以换一种画法重画，或者去文件夹里把这份脚本删掉。",
@@ -4865,6 +4908,15 @@ export default interface Resources {
       "ppi_out_of_range": "分辨率 {{value}} 超出范围，应在 {{min}} 到 {{max}} 之间。",
       "preparation_not_found": "没有这个准备任务（或它属于别的项目）：{{id}}",
       "preparation_plan_stale": "工作目录的授权在计划之后变了，这份准备计划已作废；请重新准备。",
+      "prepare_budget_exhausted": "这次整理能用的次数用完了，现在这张表还能直接用。",
+      "prepare_busy": "这份数据还在整理，或者同时整理的太多了，等一下再来。",
+      "prepare_candidate_changed": "整理好的表被动过了，请重新整理一次。",
+      "prepare_no_connection": "还没有连上 AI，连上之后才能整理。",
+      "prepare_not_found": "这次整理已经过期了，请重新说一次。",
+      "prepare_not_ready": "整理还没好，等它做完再来。",
+      "prepare_python_unavailable": "这个项目找不到可用的 Python，没法整理。",
+      "prepare_source_invalid": "这份文件没法交给 AI 整理。",
+      "prepare_target_exists": "项目里已经有同名的整理结果，请先改名或删掉旧的。",
       "preview_capture_failed": "画这些图时脚本出错了，没能捕获。",
       "preview_poisoned": "这张图的预览不可靠，已经作废。重新打开这张图就会重画。",
       "probe_in_progress": "该脚本的一次运行正在进行：{{script}}",

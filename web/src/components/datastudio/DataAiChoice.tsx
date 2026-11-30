@@ -13,6 +13,7 @@ import { useAiStore } from '@/store/aiStore'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useUiStore } from '@/store/uiStore'
+import { privacyStyle } from './prepareVariant'
 
 /** 列表里的取值：`auto` / `off` / `conn:<连接 id>` */
 const valueOf = (c: AiDataUnderstandingChoice): string => (c.mode === 'connection' && c.chosen ? `conn:${c.chosen}` : c.mode)
@@ -29,6 +30,8 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
   const caps = useAiStore((s) => s.caps)
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
+  // 隐私说明的「小入口」方案：点开才见（菜单留着不关）
+  const [privacyOpen, setPrivacyOpen] = useState(false)
   const seq = useRef(0)
 
   /** 一个连接 id 的名字与图标：先看清单，再到能力缓存里找（指定的那个此刻用不了就不在清单里），都没有 = 取不到 */
@@ -135,6 +138,30 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
         <MenuItem icon={Plus} data-data-ai-connect onSelect={() => requestConnectAi()}>
           {t('dataFigureV2.aiChoice.more')}
         </MenuItem>
+        {/* 「读懂数据」发给 AI 什么：两个放置方案（`prepareVariant`，评审用）——常显一行小字 / 收在小入口里点开才见 */}
+        {privacyStyle() === 'line' ? (
+          <p data-data-ai-privacy data-privacy-style="line" className="w-0 min-w-full border-t border-border px-3 py-2 text-xs text-ink-3">
+            {t('dataFigureV2.privacy.read')}
+          </p>
+        ) : (
+          <>
+            <MenuItem
+              data-data-ai-privacy-entry
+              aria-expanded={privacyOpen}
+              onSelect={(e) => {
+                e.preventDefault()
+                setPrivacyOpen((v) => !v)
+              }}
+            >
+              {t('dataFigureV2.privacy.entry')}
+            </MenuItem>
+            {privacyOpen && (
+              <p data-data-ai-privacy data-privacy-style="entry" className="w-0 min-w-full px-3 pb-2 text-xs text-ink-3">
+                {t('dataFigureV2.privacy.read')}
+              </p>
+            )}
+          </>
+        )}
       </div>
     </Menu>
   )

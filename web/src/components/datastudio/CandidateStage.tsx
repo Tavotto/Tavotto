@@ -4,6 +4,7 @@ import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { basisOf, type BasisSentence } from '@/lib/dataBasis'
+import type { AiDataPreparedInfo } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
@@ -88,6 +89,7 @@ export function CandidateStage({
   onCreate,
   onThumb,
   purposeCode,
+  prepared,
 }: {
   /** 当前看图目的（响应的 `purpose.code`）：「你选的是……」那句要写它的文案 */
   purposeCode?: string | null
@@ -104,6 +106,8 @@ export function CandidateStage({
   onCreate: (id: string) => void
   /** 一张图取到了 / 取不到 */
   onThumb: (id: string, ok: boolean) => void
+  /** 这批候选读的是 AI 整理好的表（B 档）：「依据」那一行如实写明，来源证明的数放在它的 title 里 */
+  prepared?: AiDataPreparedInfo | null
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -186,17 +190,23 @@ export function CandidateStage({
       <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
         <p data-candidate-why className="text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column)}</p>
-        {basis && (
-          <p data-candidate-basis className="mt-1 text-xs text-ink-3" title={missingTip}>
+        {(basis || prepared) && (
+          <p
+            data-candidate-basis
+            {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
+            className="mt-1 text-xs text-ink-3"
+            title={[prepared ? t('dataFigureV2.prepare.facts', { read: prepared.rows_read, written: prepared.rows_written, dropped: prepared.rows_dropped }) : null, missingTip].filter(Boolean).join('\n') || undefined}
+          >
             {t('dataFigureV2.basis.line', {
               text: [
+                prepared ? t('dataFigureV2.prepare.basisB') : null,
                 // 旧的多 y 响应没有数可写：主句是空的，不留空段
-                basis.main.length ? basis.main.map(sentenceText).join(t('dataFigureV2.basis.then')) : null,
+                basis && basis.main.length ? basis.main.map(sentenceText).join(t('dataFigureV2.basis.then')) : null,
                 // 缺误差值的位置数跟在「误差线取自哪几列」后面（先说来源、再说缺几处）；没有那半句时单独成句
-                basis.errColumn && basis.errGap
+                basis?.errColumn && basis.errGap
                   ? t('dataFigureV2.basis.errGapTail', { text: sentenceText(basis.errColumn), count: Number(basis.errGap.values.count) })
-                  : (basis.errColumn ?? basis.errGap) && sentenceText((basis.errColumn ?? basis.errGap)!),
-                ...[basis.skipped, basis.errMissing].map((b) => b && sentenceText(b)),
+                  : basis && (basis.errColumn ?? basis.errGap) && sentenceText((basis.errColumn ?? basis.errGap)!),
+                ...(basis ? [basis.skipped, basis.errMissing].map((b) => b && sentenceText(b)) : []),
               ].filter((x) => x != null).join(t('dataFigureV2.basis.join')),
             })}
           </p>
