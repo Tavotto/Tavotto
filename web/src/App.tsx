@@ -320,7 +320,7 @@ function Workspace() {
                 <CanvasStage />
                 {/* 画布视口的浮层按角位摆（2026-10-07 设计审计 §10.1）：四个角各 12px 内距、每角一个堆叠容器。
                     底部居中 = 浮动工具条 + 通知轨；左下 = HUD（工具提示）；顶部居中 = 工作区上下文条（CanvasStage 里）；
-                    右上 = 一个容器从上往下：缩放（快速编辑没有标签行时）→ `tavotto run` 会话卡 → 性能探针。
+                    右上 = 一个容器（宽 372px，与「用 R 运行」会话卡原型一致，缺包那行小字才放得下）从上往下：缩放（快速编辑没有标签行时）→ `tavotto run` 会话卡 → 性能探针。
                     此前右上三者各自 absolute（right-2 / right-3、z 10 / 20 / 30）互相压 */}
                 {/* 「数据」临时标签激活时画布被盖住：工具条 / 缩放 / 提示这些画布上的浮物不画；通知轨与准备卡照常（出图期间的通知不能被盖住） */}
                 {!dataDraftActive && <CanvasToolbar />}
@@ -329,7 +329,7 @@ function Workspace() {
                 {!dataDraftActive && (
                 <div
                   data-canvas-corner="top-right"
-                  className="pointer-events-none absolute right-3 top-3 z-canvas-chrome flex max-h-[calc(100%-1.5rem)] w-72 max-w-[calc(100%-1.5rem)] flex-col items-end gap-2"
+                  className="pointer-events-none absolute right-3 top-3 z-canvas-chrome flex max-h-[calc(100%-1.5rem)] w-[23.25rem] max-w-[calc(100%-1.5rem)] flex-col items-end gap-2"
                 >
                   {!showTabs && (
                     // data-capsule：胶囊里的输入框跟着变成胶囊（fieldBox 的 in-data-capsule）
