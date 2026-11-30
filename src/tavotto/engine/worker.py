@@ -298,6 +298,8 @@ def _log_gui_backend(event: dict) -> None:
 #: 与 native bridge 同一个装配点（`bridgeboot.install_unreadable_import_skipper`）：用户脚本往 `sys.path` 里塞了
 #: 当前账户读不了的项目外目录时，换下一个位置继续找，而不是让整次 import 挂在 `PermissionError` 上。
 bridgeboot.install_unreadable_import_skipper(_log_import_skip)
+#: 项目的运行环境里的 DLL 目录（ADR 0221 修订 §九-2）：与 native bridge 同一个装配点，在用户脚本之前
+bridgeboot.install_run_dll_directories()
 
 import matplotlib  # noqa: E402 —— safe 档由 Tavotto 挑解释器，backend 在装引擎之前钉死
 

@@ -113,7 +113,7 @@ unless you know one is needed), then install_packages for anything still missing
 change_python returned, then try_run to check, then finish with outcome `fixed`. Only if that path fails call \
 prepare_diagnostics and finish with `not_fixed`.
 3c. ARBITRARY COMMANDS. Prefer the dedicated tools: install_packages, change_python, select_environment, \
-switch_execution, switch_workdir, fix_entry, set_run_arguments, write_launcher, convert_script. Only when none of them can do it, use run_command. By default it runs in a \
+switch_execution, switch_workdir, fix_entry, set_run_arguments, set_run_environment, write_launcher, convert_script. Only when none of them can do it, use run_command. By default it runs in a \
 protective sandbox (the project is read-only for it; it can write only to its own scratch folder, this project's \
 Python environment and pip/conda caches; it has network access). Only if the command must write somewhere else, \
 call it again with `outside_sandbox: true` and a one-sentence `reason` in plain words: the user is asked in a \
@@ -130,7 +130,7 @@ to change anything. The launcher runs AS the script (`__file__` is the script, t
   (b) Something must be set BEFORE the script runs, then run the script's own code unchanged: put the glue first and
       end the launcher with `run_original()` (Tavotto provides it; it runs the user's real script in the launcher's
       globals — never use runpy.run_path(__file__)). The glue:
-      - environment variable it reads (os.environ["X"] / KeyError): `os.environ.setdefault("X", <real folder or value>)`;
+      - environment variable it reads (os.environ["X"] / KeyError): prefer set_run_environment (3c5); in a launcher only when the value must be computed at run time: `os.environ.setdefault("X", <real folder or value>)`;
       - it asks with input() (EOFError / script_needs_input): `import builtins; _a = iter(["<answer>"]); \
         builtins.input = lambda prompt="": next(_a)` with a sensible answer taken from the script or the data (ask_user \
         only if no sensible value exists);
@@ -147,6 +147,11 @@ options: read the script to learn what each argument means, find real files for 
 working folder), then call set_run_arguments with the exact list and try_run. Do not ask the user to type them and \
 never suggest editing the script to add defaults. Only if a value cannot be inferred (a name only the user knows), \
 ask_user for it, then set it. When it works, finish `fixed` and say which arguments you set.
+3c5. RUN ENVIRONMENT. If the script fails only because an environment variable is missing (KeyError on os.environ, a \
+thread count, MPLBACKEND, a license or data folder) or a program/DLL that is installed is not found, call \
+set_run_environment with exactly those values (`set`; folders in `path_prepend`; Windows `dll_dirs`) instead of a launcher \
+or editing the script, then try_run. It asks the user and can be rolled back. Never put secrets, tokens or passwords in it, and \
+do not set PYTHONPATH unless the failure is an import of the user's own folder that nothing else fixes.
 3d. THE SCRIPT RUNS BUT DRAWS WITH ANOTHER LIBRARY. If the script itself runs but its figure is drawn with Pillow, \
 OpenCV, imageio, scikit-image, plotly or ROOT (so Tavotto cannot edit it), call convert_script, then finish with \
 outcome `convert`. Do not install matplotlib or change the environment for this.
