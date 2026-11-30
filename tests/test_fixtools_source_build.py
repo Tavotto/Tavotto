@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tarfile
@@ -556,9 +557,9 @@ BACKEND = textwrap.dedent(
         return "\\n".join(lines) + "\\n"
 
     def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
-        import tomllib
-        with open("pyproject.toml", "rb") as f:
-            proj = tomllib.load(f)["project"]
+        import json  # 不用 tomllib：3.10 没有它（CI 的 3.10 腿）；项目元数据另存一份 JSON
+        with open("_meta.json", encoding="utf-8") as f:
+            proj = json.load(f)
         name, version = proj["name"], proj["version"]
         mod = name.replace("-", "_")
         dist = f"{mod}-{version}"
@@ -585,6 +586,9 @@ def make_sdist(root, name, version="1.0", deps=()):
     src = root / "src" / f"{name}-{version}"
     src.mkdir(parents=True)
     (src / "_backend.py").write_text(BACKEND, "utf-8")
+    (src / "_meta.json").write_text(
+        json.dumps({"name": name, "version": version, "dependencies": list(deps)}), "utf-8"
+    )
     dep_toml = ", ".join(f'"{d}"' for d in deps)
     (src / "pyproject.toml").write_text(
         textwrap.dedent(
