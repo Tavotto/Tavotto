@@ -15,7 +15,7 @@
 
 ## 描述怎么写
 
-每个元素 `{kind, name, …}`，`name` 在这一批里唯一（别的元素用 `item` 锚点引用它）。位置一律写锚点：
+每个元素 `{kind, name, …}`，`name` 在这一批里唯一（别的元素用 `item` 锚点引用它；本批里没有这个名字时，`item` 锚点也可以指画布上已有对象——用场景里给的 `name` / `groups[].name`，重名的 `referable: false` 会回 `ambiguous_ref`）。位置一律写锚点：
 
 ```json
 {"anchor": {"data":    {"panel": "P1", "axes": "axes_0", "x": 8, "y": 0.6}}, "offset_mm": [0, -2]}
@@ -24,12 +24,14 @@
 {"anchor": {"item":    {"name": "peak_arrow", "point": "e"}}}
 ```
 
+**标签让位**：文字锚在对象上（`at` 是 `item` 锚点）、**没写** `offset_mm` 和 `attach` 的，引擎自动把它放在目标旁边**不压叠**的位置：先试目标的右 / 上 / 下 / 左（锚点写的那一边优先），每边试几档间距，再不行加一根引线外移；放不下整批不落地，回 `label_no_room`，`field` 里是 `标签名>被压的对象`——换个目标、缩短文字或挪开相邻对象。`place: "fixed"` 关掉让位（位置原样）；`place: ["n", "e"]`（`e` 右 / `n` 上 / `s` 下 / `w` 左 / `in` 目标内部 的子集）指定优先序；**目标是容器**（椭圆 / 矩形，把别的零件包在里面，或比标签大得多，如细胞、细胞核）时，标签默认先试写在容器里面（居中、贴内边、四个内角，不压里面的零件），不想要就写不含 `in` 的 `place`；标签写在核外、包着核的细胞里也行（只要整个在细胞内部、不压细胞轮廓）；写了 `offset_mm` / `attach` 就是你要的位置，不动。
+
 方位点：`nw n ne w center e sw s se`。`data` 的坐标是数据坐标，引擎从这次导出实测换算，别自己算毫米。
 
 | kind | 键 |
 | --- | --- |
 | `arrow` | `from`、`to`；`head`（`end` / `both` / `none`）、`headEnd`（`triangle` / `open` / `bar` / `dot` / `diamond` / `stealth`）、`strokePt`、`color` |
-| `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance` |
+| `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance`、`place`（见下「标签让位」）|
 | `shape` | `shape`（`ellipse` / `rect`，缺省 `ellipse`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color` |
 | `bracket` | `between`（两个位置）、`side`（`above` / `below`，缺省 `above`）、`gap_mm`、`tick_mm` |
 | `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v`）、`headEnd` |

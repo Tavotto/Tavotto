@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" width="800" height="560"><rect width="400" height="280" fill="#ffffff"/>
+<g fill="none" stroke="#111" stroke-width="3">
+<path d="M10 200 H100 M140 200 H390"/><path d="M10 222 H100 M140 222 H390"/>
+<path d="M100 170 C100 190 140 190 140 170 L140 252 C140 232 100 232 100 252 Z"/>
+<circle cx="60" cy="150" r="9"/><path d="M60 159 V190"/>
+<circle cx="190" cy="140" r="16"/><circle cx="260" cy="100" r="16"/><circle cx="330" cy="140" r="14"/>
+<path d="M140 200 L178 150 M204 128 L246 108 M274 112 L318 134"/>
+<circle cx="330" cy="60" r="44" stroke-width="2.4"/><path d="M296 60 C310 40 320 80 332 60 S352 50 362 62" stroke-width="2"/>
+<path d="M332 190 L332 112" stroke-dasharray="6 5"/></g>
+<path d="M326 112 L332 100 L338 112 Z" fill="#111"/>
+<text x="60" y="128" font-size="13" fill="#111" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >配体</text><text x="120" y="270" font-size="13" fill="#111" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >受体</text><text x="190" y="176" font-size="12" fill="#333" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >激酶 1</text><text x="260" y="136" font-size="12" fill="#333" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >激酶 2</text><text x="330" y="172" font-size="12" fill="#333" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >激酶 3</text><text x="390" y="126" font-size="13" fill="#111" text-anchor="end" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >细胞核</text></svg>

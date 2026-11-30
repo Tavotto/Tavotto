@@ -1,0 +1,17 @@
+{
+ "id": "s03-transporter",
+ "file": "s03-transporter.png",
+ "sha256": "a5b8074762e3283d69c38c8d77acead3c52e5a1695c7fbb96abd7c2f1cbf546f",
+ "style": "native",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（用内置图元组合渲染）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_build_refs.py",
+ "generator_inputs": {
+  "items_sha256": "2f52e7ac27239e389479af4956ce7eb7d90b645517d646d66a1dc44f0befc6cb",
+  "pro_commit": "feb4dec88049",
+  "renderer": "hx_render.py（matplotlib Agg，Noto Sans SC Regular，长边 1000 px）"
+ },
+ "notes": "PNG 只是渲染产物，入库的是它和条目批；几何由高级版组件现场重新生成。字节不保证跨机器逐位一致（字体 / freetype），评测比的是同一次运行里重画的参考。"
+}

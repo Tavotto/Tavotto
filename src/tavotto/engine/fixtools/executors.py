@@ -28,11 +28,17 @@ def failure_detail(out: str, limit: int = 2) -> str:
 
 
 def _default_installer(
-    python: str, requirements: list[str], cancel: threading.Event | None = None
+    python: str,
+    requirements: list[str],
+    cancel: threading.Event | None = None,
+    source_build: list[str] | None = None,
 ) -> dict:
-    from .. import deprepair, pool
+    """`source_build` = 点名放行源码构建的**规范化包名**（ADR 0221 修订 §九-1）；只有名字对得上的那一条需求带 `--no-binary`、
+    用编译的总预算与放宽的卡住判定（`deprepair._pip_install(source_build=…)`），其余需求照旧只装 wheel。"""
+    from .. import deprepair, depresolve, pool, sourcebuild
 
     cancel = cancel or threading.Event()
+    wanted = {depresolve.normalize_distribution(n) for n in source_build or ()}
     done: list[str] = []
     key = deprepair._env_key(deprepair.TARGET_PROJECT_VENV, python, "")
     try:
@@ -40,7 +46,26 @@ def _default_installer(
             for req in requirements:
                 if cancel.is_set():
                     return {"ok": False, "code": "cancelled", "done": done}
-                code, out = deprepair._pip_install(python, req, cancel, None)
+                parsed = depresolve.parse_requirement(req)
+                building = (
+                    [depresolve.normalize_distribution(parsed[0])]
+                    if parsed and depresolve.normalize_distribution(parsed[0]) in wanted
+                    else None
+                )
+                if building:
+                    code, out = deprepair._pip_install(
+                        python, req, cancel, None, source_build=building
+                    )
+                else:  # 默认路径逐字不变
+                    code, out = deprepair._pip_install(python, req, cancel, None)
+                if code and building:
+                    new_code, component = sourcebuild.classify_build_failure(code, out)
+                    res = {"ok": False, "code": new_code or str(code), "done": done}
+                    if component:
+                        res["needs_system_component"] = component
+                    if detail := failure_detail(out):
+                        res["detail"] = detail
+                    return res
                 if code:
                     # 只按安装器自己的输出分类（`deprepair.classify_pip_failure`）：不再起第二个 pip 去「查索引」——
                     # `pip index` 不继承 `[install]` 配置的源（no-index / find-links / 私有 index），会把包名发到公网
@@ -77,10 +102,12 @@ def _default_uninstaller(
     return {"ok": True, "code": "", "done": done}
 
 
-def _default_python_changer(req: dict, cancel: threading.Event | None = None) -> dict:
+def _default_python_changer(
+    req: dict, cancel: threading.Event | None = None, keep_candidate: str = ""
+) -> dict:
     """`change_python` 的缺省执行器（D3 补）：走 `pyversionfix` 的计划 + 执行（只在 Tavotto 受管环境里另建一代，
     基础解释器只有 `managedenv.base_pick` 一个挑选处；用户的环境一个字节不碰），建好后按现有联合计划补脚本要的依赖。
-    `req = {"version": 可省, "project", "script"}`。`version` 省略 = 取脚本 / 项目声明的 `requires-python` 与 Tavotto 支持区间的交集；
+    `req = {"version": 可省, "project", "script"}`。`keep_candidate`（修复会话租约 owner，ADR 0221 §四）：新一代自检没过时留成候选代，不立即丢弃。`version` 省略 = 取脚本 / 项目声明的 `requires-python` 与 Tavotto 支持区间的交集；
     指定了就把范围钉成这个小版本。推不出 / 没有可供应的基础解释器 → `python_change_unavailable`。返回里 `python` 是新环境的解释器。"""
     from .. import deprepair, managedenv, pyversionfix
 
@@ -110,7 +137,7 @@ def _default_python_changer(req: dict, cancel: threading.Event | None = None) ->
             "code": "cancelled",
             "message": "The fix was cancelled; nothing was changed.",
         }
-    res = pyversionfix.apply_python_change(plan, None, cancel)
+    res = pyversionfix.apply_python_change(plan, None, cancel, keep_candidate=keep_candidate)
     if not res.get("ok"):
         code = str(res.get("code") or pyversionfix.ERROR_FAILED)[:60]
         if code == deprepair.ERROR_BUSY:
@@ -142,13 +169,25 @@ def call_executor(fn, *a) -> dict:
     )
 
 
+def _call_kw(fn, *a, **kw) -> dict:
+    return call_executor(lambda *args: fn(*args, **kw), *a)
+
+
 def run_python_changer(ctx: FixContext, req: dict) -> dict:
     if ctx.python_changer is not None:
         return call_executor(ctx.python_changer, req)
-    return call_executor(_default_python_changer, req, ctx.cancel)
+    # 修复会话发起的换代：自检没过的那一代留成候选（`verify_candidate_environment` 用用户的脚本验过、用户点头才采用）
+    return call_executor(_default_python_changer, req, ctx.cancel, f"fix:{ctx.session_id}")
 
 
-def run_installer(ctx: FixContext, python: str, requirements: list[str]) -> dict:
+def run_installer(
+    ctx: FixContext,
+    python: str,
+    requirements: list[str],
+    source_build: list[str] | None = None,
+) -> dict:
+    """`source_build` 非空才把它传给执行器（注入的假执行器 `(python, requirements, *, source_build)` 要接这个关键字；
+    不传时与原来逐字相同，既有的两参假执行器不受影响）。"""
     from .. import depplan, projectenv
 
     ctx.verification = None
@@ -156,8 +195,12 @@ def run_installer(ctx: FixContext, python: str, requirements: list[str]) -> dict
         if ctx.cancel is not None and ctx.cancel.is_set():
             return {"ok": False, "code": "cancelled", "done": []}
         if ctx.installer is not None:
+            if source_build:
+                return _call_kw(
+                    ctx.installer, python, requirements, source_build=list(source_build)
+                )
             return call_executor(ctx.installer, python, requirements)
-        return call_executor(_default_installer, python, requirements, ctx.cancel)
+        return call_executor(_default_installer, python, requirements, ctx.cancel, source_build)
     finally:
         # Pip may have changed some packages before failing. Both facts and the
         # distribution index must describe the post-operation environment.

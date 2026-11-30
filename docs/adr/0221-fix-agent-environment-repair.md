@@ -51,10 +51,12 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 
 第三路径审查（`docs/rules/repo/third-path-review.md`）：用户要保持的不变量是「**被采用的环境真能把用户的图跑出来**」，不是「极简图能跑」。自检是这条不变量的代理；代理本身出错时，用**更强**的判据替换它，而不是放松判据：
 - 自检没过的那一代**不再立即丢弃**，标 `candidate_after_selftest`（不切 active、不进池、不被别的项目选到），保留到本次修复会话结束（会话结束 / 取消 / 超 2 小时即清）。
-- 新工具 `verify_candidate_environment(env)`：在候选代里用 `try_run` 同一条受守卫路径跑**用户的目标脚本**；判据 = 真实运行 `phase == completed` 且捕获到 ≥1 张图，且没有被守卫判 `safe_file_operation_blocked`。过了才弹卡片问用户「用这个环境」，用户点头再切 active。
+- 新工具 `verify_candidate_environment(env)`：在候选代里用 `try_run` 同一条受守卫路径（`trial.diagnostic_trial` → `run_python`）跑**用户的目标脚本，且只跑这一遍**。判据 = 退出码 0、输出没截断、守卫没拦任何写 / 起进程（含 `safe_file_operation_blocked`）、**同一个进程里数到的出图 `rendered_ok` ≥ 1 且 `render_failed == 0`**，运行参数取会话当前那一份（只经 `diagnostic_trial(argv=)`，不往项目运行配置登记任何东西）。出图判定放在同一个守卫前导 / 收尾包裹里（`render_check=True`，不是 `atexit`）：`Figure.savefig`（`plt.savefig` / `PdfPages.savefig` 都经它）成功一次记一张——保存后 `plt.close()` 的图也算；脚本退出码 0 之后，对仍开着的图再强制渲染一次（产品预览同款 SVG），抛错记 `render_failed`；**强制渲染时写入绊线与「不许起进程」钩子仍开着**，所以 `draw_event` 回调、自定义 `Artist.draw` 往副本外写会被拦、判 `guard_blocked`。过了才弹卡片问用户「用这个环境」，用户点头再切 active。
+- **为什么是单遍（第三路径）**：曾设计过「守卫遍 + 在另一份新副本上起产品 safe worker 再 build 一遍」，Codex 复核连续两轮 P1，都落在第二个进程的守卫窗口之外：解释器初始化时 `sitecustomize` / `.pth` / `PYTHONPATH` 上的代码在 `Worker.build()` 装钩子之前就执行；`build()` 收尾撤了绊线后才渲染首次预览，用户的 `draw_event` 回调 / 自定义 `Artist.draw` 在绊线之外写原项目。要补就得改产品 worker 的沙盒——根 `AGENTS.md` 不许放松它。单遍让用户代码只在已有的守卫里跑一次：守卫前导以 `-S` 起解释器、`PYTHONPATH` 暂存，守卫与起进程钩子装好之后才做 `site` 初始化（`sitecustomize` / `.pth` 在守卫之下执行），脚本结束后的强制渲染也在同一道守卫之下。保留的例外只有字体探测（matplotlib `font_manager` 在空字体缓存上起 `fc-list` / `system_profiler`，不记账、仍被拦；用户脚本自己起同名进程照样计数）。
 - 采用记 `adopted_over_selftest: true`（项目状态 + 诊断包 `managed_environment_jobs[]` 新字段，升 bundle schema）+ 已知问题 id（若命中），便于统计这条路被走了多少次。
 - 不适用：自检 `spawn_failed` / `launcher_unavailable`（解释器根本起不来）、`timeout`；内置 runtime 与用户显式选过的环境（照 0019 不碰）。
 - ADR 0019「pip exit 0 ≠ 修好」「自检不过不切 active」不变：切 active 仍以一次真实运行为前提，只是换成了用户的脚本。
+- **实现时与上文的三处出入（维护者 2026-11-30 同意写回）**：①只有 `change_python` 会产生候选代——修复会话的 `install_packages` 是原地装包、不换代也不跑 worker 自检；②验证走 `try_run` 的诊断副本路径（应用真实运行路径只认当前选中的环境，要验候选就得先切），判据映射为退出码 0、≥1 张图、无输出截断、无被拦的写入 / 起进程；采用后系统提示要求再跑一次应用 `try_run` 作为第二道真实运行；③采用记录暂不带已知问题 id，留作后续。确认卡原文（维护者 2026-11-30 认可）：「你的脚本在新环境里能画出图了。要改用这个环境吗？」/ "Your script draws its figure in the new environment. Use it?"
 
 ### 五、现场复现：`run_environment_selftest(env)`（run 档）
 
@@ -98,7 +100,7 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 
 现状：`run_command` 已能跑任意命令（ADR 0149 §七：macOS / Linux 沙盒内、每条弹卡；第②档沙盒外要单独点头；Windows 没有操作系统沙盒，直接弹第②档卡），`sudo` / `runas` / shell 在硬拦表。补三样：
 
-1. **受管环境的源码包**：`install_packages` 遇到「没有适合这个 Python 的 wheel」（`check_package_availability` 的 `no_wheel_for_python`，或安装器 `--only-binary` 失败）时，可以**经一次卡片同意**改为允许该包的源码构建（`--no-binary <该包>` 只放这一个包，依赖仍只装 wheel）。只装进受管环境；超时上限另设（编译慢）；装完照常走自检 / 候选代流程。卡片写明「需要在你电脑上编译，可能要几分钟，可能失败」。
+1. **受管环境的源码包**：`install_packages` 遇到「没有适合这个 Python 的 wheel」（`check_package_availability` 的 `no_wheel_for_python`，或安装器 `--only-binary` 失败）时，可以**经一次卡片同意**改为允许该包的源码构建（`--no-binary <该包>` 只放这一个包，依赖仍只装 wheel）。只装进受管环境；超时上限另设（编译慢）；装完照常走自检：修复会话的装包是原地 `_pip_install`（不建新代、所以没有候选代可留），源码包装完后**再跑一次产品的 worker 自检**，不过就如实报（`source_build_selftest_failed`）并建议用快照回滚（第 9 期实现时核实，2026-11-30）；放行还要求本会话已同意过查包、且默认参数的 dry-run 确实装不上；一次只点名一个包。卡片写明「需要在你电脑上编译，可能要几分钟，可能失败」。
 2. **按项目的运行环境变量**：项目设置新增 `run_environment`（`config.project_settings` 里与 `workdir` 同级；不叫 `environment`——那个键已表示「项目用哪个解释器环境」；`set` 键值 + `path_prepend` 目录列表；Windows 另有 `dll_dirs`，worker 启动时 `os.add_dll_directory`）。是 Tavotto 自己的设置（`tavotto` 档、弹卡、快照可回滚），对 safe worker 与 native 两条入口同源生效；**拒绝键**：`PYTHONHOME`、`PYTHONSTARTUP`、`PYTHONINSPECT`、`PYTHONIOENCODING`、`PYTHONWARNINGS`（后两个会干扰 worker 协议）、`LD_PRELOAD`、`LD_AUDIT`、`DYLD_*`、Tavotto 自己的 `TAVOTTO_*`、凭据形状的键名（同 ADR 0149 §三 键名后缀族）；`PYTHONPATH` 允许但卡片单独提示。新工具 `set_run_environment`。
 3. **提权安装系统组件（维护者选「允许 Agent 提权安装」）**：**只认一份随版本内置的系统组件清单**（`resources/system_components.json`），不放开「管理员身份跑任意命令」——根 `AGENTS.md` 的安全底线不放松。每项写死：平台、官方来源（固定 HTTPS 地址 + 预期签名者 / SHA-256，或系统自带命令如 `xcode-select --install`、点名的 `brew` / `apt` 包）、提权方式（Windows UAC 经 `ShellExecuteEx runas` 启动**校验过签名的官方安装器**；macOS 走系统授权框；Linux 走 `pkexec` + 点名包）、装完怎么验（注册表键 / 文件 / 命令）。新工具 `install_system_component(id)`：`user_env` 档，**每次**弹醒目卡（组件名、来源、为什么要装、会弹系统授权框）；授权由操作系统弹窗完成，Tavotto 不接触密码、不存凭据；下载校验不过 / 签名者不符即拒绝。首批清单：Windows VC++ 2015–2022 运行库（x64）、macOS Xcode 命令行工具；其余按来信加。**清单外的系统组件**不提权，弹「请你来装」卡（官方链接或一条命令 + 为什么），用户点「装好了」后 Agent 复验。`run_command` 的硬拦表不变。
 

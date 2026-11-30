@@ -1236,7 +1236,7 @@
       "exporting": "正在生成…",
       "licenseAfter": "。",
       "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
-      "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
+      "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。若你另外允许，AI 也可能用你接入的模型自带的联网搜索。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
       "privacyTitle": "隐私与数据",
       "source": "获取源代码",
       "support": "支持 {{product}}",
@@ -3107,7 +3107,8 @@
     "figSep": "、",
     "field": {
       "journal": "期刊",
-      "figures": "图"
+      "figures": "图",
+      "files": "文件"
     },
     "journalHint": "选一本期刊，按它的作者指南检查",
     "figure": "图 {{n}}",
@@ -3193,6 +3194,77 @@
       "journal_unknown": "期刊库里没有这本期刊。",
       "nothing": "没有能核对的图。"
     },
-    "journalHintPicked": "按 {{journal}} 的作者指南检查"
+    "journalHintPicked": "按 {{journal}} 的作者指南检查",
+    "back": "返回",
+    "close": "关闭",
+    "files": {
+      "vector": "矢量",
+      "ppi": "{{ppi}} ppi",
+      "naming": "命名",
+      "canvasName": "画布名",
+      "format": "格式",
+      "pdf": "PDF（矢量）",
+      "tiff": "TIFF {{ppi}} ppi",
+      "png": "PNG {{ppi}} ppi"
+    },
+    "report": {
+      "kicker": "投稿核对报告",
+      "open": "看核对报告",
+      "desc": "保存时和图一起放进文件夹。",
+      "meta": "{{date}} · {{count}} 张图",
+      "colFile": "文件",
+      "colSize": "尺寸",
+      "colVerify": "核验",
+      "footer": "这份报告只说明 {{product}} 量了什么、改了什么；以期刊最新的作者指南为准。",
+      "folio": "{page} / {pages}",
+      "fileName": "投稿核对报告",
+      "notExported": "没导出：{{reason}}",
+      "exportFailed": "导出出错",
+      "verifyFailed": "没通过：{{items}}",
+      "notVerified": "没核到",
+      "sizeVerified": "尺寸已核验",
+      "verified": "已核验",
+      "partlyVerified": "{{head}}；其余没核到",
+      "measureOnSave": "保存时量",
+      "acked": "作者看过了",
+      "needsConfirm": "需要你确认"
+    },
+    "save": {
+      "button": "保存到文件夹…",
+      "tip": "选一个文件夹，图和核对报告都放进去",
+      "pendingTip": "先给图 {{n}} 选栏宽",
+      "pickTitle": "把投稿文件放到哪个文件夹",
+      "title": "保存中",
+      "desc": "图和核对报告写进你选的文件夹。",
+      "running": "保存中",
+      "checklistTitle": "保存投稿文件",
+      "step": {
+        "export": "导出 {{count}} 个文件",
+        "measure": "量一遍导出的文件",
+        "report": "写核对报告"
+      },
+      "of": "{{n}} / {{total}}",
+      "conflict_other": "{{names}} 已经在这个文件夹里了，替换还是换个文件夹？",
+      "replace": "替换",
+      "otherFolder": "换个文件夹…",
+      "doneTitle": "投稿文件都在这个文件夹里了",
+      "doneDesc": "核对报告单独一份，和图放在一起。",
+      "doneDescPartial": "没导出的图在核对报告里写明了原因。",
+      "someFailed_other": "{{count}} 张图没导出",
+      "reportFailed": "核对报告没写成",
+      "reveal": {
+        "finder": "在访达中显示",
+        "explorer": "在文件资源管理器中显示",
+        "files": "在文件管理器中显示"
+      },
+      "failure": {
+        "not_licensed": "投稿核对是{{pro}}功能。",
+        "invalid_folder": "这个文件夹用不了，换一个。",
+        "folder_unwritable": "这个文件夹写不进去，换一个。",
+        "failed": "这次没保存成，再试一次。"
+      },
+      "conflictTitle": "文件夹里已经有同名文件",
+      "namesMore": "{{names}} 等另外 {{rest}} 个文件"
+    }
   }
 }

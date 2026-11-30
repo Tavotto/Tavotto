@@ -974,10 +974,6 @@
       "runScript": "Edit the script for the rest",
       "runScriptAll": "Edit the script instead",
       "scriptFailed": "Couldn't hand this to the Agent; the figure is unchanged",
-      "summaryLayout_one": "{{count}} figure re-laid out",
-      "summaryLayout_other": "{{count}} figures re-laid out",
-      "appliedLayout_one": "Applied · {{count}} figure re-laid out",
-      "appliedLayout_other": "Applied · {{count}} figures re-laid out",
       "logLimitAsk": "A log axis can't start at or below 0. Also change the {{axis}} lower limit to {{to}}?",
       "logLimitYes": "Change both",
       "logLimitNo": "Not now",
@@ -1107,10 +1103,6 @@
       "reviseUndoBlocked": "The figure changed after applying, so it can't be rolled back for you. Undo on the card first, then annotate",
       "groupMetaNote_one": "From your note · {{count}} change",
       "groupMetaNote_other": "From your note · {{count}} changes",
-      "layoutHeading_one": "Layout · {{count}} figure",
-      "layoutHeading_other": "Layout · {{count}} figures",
-      "layoutGroupMeta_one": "{{count}} figure",
-      "layoutGroupMeta_other": "{{count}} figures",
       "noteHere": "This spot",
       "stageLabel": "View",
       "stageFigure": "Compare",
@@ -1154,12 +1146,14 @@
         "bad_value": "The value can’t be used, so nothing changed",
         "out_of_range": "The value is out of range, so nothing changed",
         "duplicate_target": "The same object was changed twice, so nothing changed",
+        "label_no_room": "A label has no room without covering something else, so nothing changed",
         "needs_measurement": "This mark has to be anchored to a data point or element, and this figure wasn’t measured, so nothing changed",
         "needs_confirmation": "This statistical mark isn’t in what you said, so nothing changed",
         "provenance_data": "This statistical mark needs data to check, and there is none here, so nothing changed",
         "bad_item": "This mark wasn’t written correctly, so nothing changed",
         "duplicate_name": "Two marks in the same batch share a name, so nothing changed",
         "unknown_ref": "The figure or element the mark points to doesn’t exist, so nothing changed",
+        "ambiguous_ref": "The name the mark points to matches more than one object on the canvas, so nothing changed",
         "anchor_unresolvable": "Couldn’t work out where this mark goes, so nothing changed",
         "panel_transformed": "This figure is rotated or flipped, so marks can only go by its outline, and nothing changed",
         "bad_point": "The position of this mark isn’t valid, so nothing changed",
@@ -1203,7 +1197,6 @@
         "center": "center"
       },
       "many": "these {{count}} items"
-    },
-    "layoutGroup": "Layout"
+    }
   }
 }

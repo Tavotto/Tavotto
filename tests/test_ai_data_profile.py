@@ -104,6 +104,7 @@ def make_xlsx(
     extra: dict[str, bytes] | None = None,
     workbook_override: str | None = None,
     sheet_xml_override: dict[str, str] | None = None,
+    styles: str = STYLES,
 ) -> Path:
     items = list(sheets.items()) if isinstance(sheets, dict) else list(sheets)
     sst: list[str] = []
@@ -131,7 +132,7 @@ def make_xlsx(
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("xl/workbook.xml", workbook_override or "".join(wb))
         z.writestr("xl/_rels/workbook.xml.rels", "".join(rel))
-        z.writestr("xl/styles.xml", STYLES)
+        z.writestr("xl/styles.xml", styles)
         z.writestr("xl/sharedStrings.xml", sst_xml)
         for i, (_, xml) in sheet_files.items():
             z.writestr(f"xl/worksheets/sheet{i}.xml", xml)
@@ -839,3 +840,24 @@ def test_xlsx_sparse_far_column_is_refused_before_rows_are_padded(tmp_path):
     xml2 = xml.replace("<v>1</v>", "")
     q = make_xlsx(tmp_path / "blank.xlsx", {"S": [["a"]]}, sheet_xml_override={"S": xml2})
     assert xlsxread.read_xlsx_values(q) == [["a"]]
+
+
+@pytest.mark.parametrize(
+    ("code", "is_percent"),
+    [
+        ('0.0%;(0.0%);"-"', True),
+        ("0.0%;(0.0%);-", True),
+        (r"0.0%;(0.0%);\-", True),
+        ('0.0%;(0.0%);0.0%;"text; "@', True),
+        ("0.0%;(0.0%);;@", True),
+        ('[>1]0.0%;[<0](0.0%);"-"', False),
+        ('0.0%;(0.0%);"50%"', False),
+        ("0.0%;(0.0%);0", True),
+        ("0.0%;(0.0%);0.00", True),
+        ("0.0%;(0.0%);0.00E+0", False),
+        ("[>1]0.0%;[<0](0.0%);0", False),
+        ('0.0%;0.0;"-"', False),
+    ],
+)
+def test_custom_percent_style_requires_consistent_numeric_sections(code, is_percent):
+    assert xlsxread._is_percent_format(code) is is_percent

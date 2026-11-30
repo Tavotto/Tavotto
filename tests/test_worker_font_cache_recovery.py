@@ -110,10 +110,60 @@ assert calls == []
 default = manager.defaultFamily['ttf'].casefold()
 manager.ttflist[:] = [e for e in manager.ttflist if e.name.casefold() != default]
 ttf, afm = list(manager.ttflist), list(manager.afmlist)
+# Matplotlib's own data dir unusable too: only then the full rescan runs, and it finds nothing
+worker._bundled_ttf_entries = lambda _fm: []
 assert worker._repair_incomplete_font_registry() is False
 assert calls == [True]
 assert manager.ttflist == ttf and manager.afmlist == afm
 assert fm.fontManager is manager
+"""
+    env = {**os.environ, "MPLCONFIGDIR": str(cache), "PYTHONIOENCODING": "utf-8"}
+    subprocess.run(
+        [WORKER_PY, "-c", check],
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+    )
+
+
+def test_missing_default_is_restored_from_matplotlibs_own_fonts_without_a_system_rescan(tmp_path):
+    """The repair must not enumerate every system font on each build.
+
+    A full `FontManager()` walks all system fonts (macOS: `system_profiler`, ~20 s measured on a
+    machine whose cache had lost DejaVu Sans). The user's cache is deliberately not rewritten, so
+    every new worker paid it again on every build. The default family ships inside Matplotlib,
+    so it is restored from there and the system rescan is not reached.
+    """
+    cache = tmp_path / "font-cache"
+    cache.mkdir()
+    check = """\
+from pathlib import Path
+import matplotlib as mpl
+from matplotlib import font_manager as fm
+from tavotto.engine import worker
+
+manager = fm.fontManager
+def no_rescan():
+    raise AssertionError("full system font rescan")
+fm.FontManager = no_rescan
+default = manager.defaultFamily['ttf'].casefold()
+others = [e for e in manager.ttflist if e.name.casefold() != default]
+manager.ttflist[:] = others
+assert worker._repair_incomplete_font_registry() is True
+assert fm.fontManager is manager
+# existing entries keep their order and come first; only Matplotlib's own faces are added
+assert manager.ttflist[: len(others)] == others
+data = Path(mpl.get_data_path()).resolve()
+added = manager.ttflist[len(others):]
+assert added and all(data in Path(e.fname).resolve().parents for e in added)
+p = fm.findfont(fm.FontProperties(family=['DejaVu Sans'], weight='bold'),
+                fallback_to_default=False, rebuild_if_missing=False)
+assert Path(str(p)).name == 'DejaVuSans-Bold.ttf', p
+# already usable now: a second call is a no-op
+assert worker._repair_incomplete_font_registry() is False
 """
     env = {**os.environ, "MPLCONFIGDIR": str(cache), "PYTHONIOENCODING": "utf-8"}
     subprocess.run(

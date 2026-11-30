@@ -1,0 +1,17 @@
+{
+ "id": "f02-sketch-channel",
+ "file": "f02-sketch-channel.png",
+ "sha256": "8c3220d97c9b12170c18fc2f1be2da417bf3dea84804a731089349f0eb69ac90",
+ "style": "foreign",
+ "style_note": "手绘线稿风，膜是两条抖动的线，通道是两个对开的块",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（手写 SVG，不用内置图元）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_foreign_svgs.py + hx_build_refs.py",
+ "generator_inputs": {
+  "svg_sha256": "d479933d9b649d7183ef44f910ed3825d8909858fb53cafb0a7c84f1ceb49900",
+  "renderer": "rsvg-convert -w 1000（开发机工具；字体用系统中文字体，字节不保证跨机器一致）"
+ },
+ "notes": "PNG 是 foreign/<id>.svg 的光栅化；SVG 入库。"
+}

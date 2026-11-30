@@ -81,6 +81,7 @@ import { previousTurnOf } from '@/lib/previousTurn'
 import { engineTransport } from '@/lib/engineTransport'
 import { isFallthrough, useChangePlanStore } from '@/store/changePlanStore'
 import { DataFigureForm } from './DataFigureForm'
+import { useElasticComposerEdge } from './ElasticComposerEdge'
 
 export { TaskHistory }
 
@@ -491,6 +492,9 @@ function AssistantPanelBody() {
   // 一个可用的编码 Agent 都没有：**探测出结果之后**才这么说
   // （caps 还是 null 时是「正在检测」，那时不该把输入区锁上）
   const noAgent = caps !== null && !hasUsableAi(caps)
+  // 拖文件靠近输入框时的弹性边（ADR 0175 修订）：收不收文件的条件与下面 onDragOver 同一个
+  const inputBoxRef = useRef<HTMLDivElement>(null)
+  const elastic = useElasticComposerEdge({ hostRef: inputBoxRef, enabled: !!panel && !noAgent, accepting: dropping })
   // 老用户升级（维护者 2026-11-26 选 a）：本机装了 Codex、ChatGPT 登录默认开、还没用它登录 → 这一行的按钮直接是「Continue with ChatGPT」
   const siwcUpgradeVendor = noAgent ? siwcUpgradeVendorOf(caps) : undefined
   // 有一条提交还没落定（在路上 / 未确认 / 没收到待重发）= 不许再发新的：未确认时后端可能已经在执行它
@@ -1091,7 +1095,9 @@ function AssistantPanelBody() {
               此前空态是 42px 胶囊、首字才长到 96px，整块跳一下，模型 / 推理强度平时也看不见。
               禁用只有 opacity-40 一档 */}
           <div
+            ref={inputBoxRef}
             data-ai-composer
+            data-elastic={elastic.active || undefined}
             onDragOver={(e) => {
               if (!panel || noAgent || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
               e.preventDefault()
@@ -1111,13 +1117,16 @@ function AssistantPanelBody() {
               addRefFiles(files)
             }}
             className={cn(
-              dropZoneClass(dropping),
+              dropZoneClass(dropping && !elastic.active),
               'relative grid grid-cols-[minmax(0,1fr)_auto] border border-transparent bg-glass text-ink shadow-composer backdrop-blur-lg',
               'transition-[border-color] duration-fast focus-within:border-border-strong',
               "min-h-24 gap-y-2 rounded-panel pb-2 pl-3.5 pr-2 pt-2.5 [grid-template-areas:'content_content'_'start_end']",
+              // 弹性边挂着时（只在拖拽 / 回弹那一两秒）：底、投影、模糊与接收态都让给那层 SVG 画；停下就回到上面这套
+              elastic.active && 'bg-transparent shadow-none backdrop-blur-none',
               ((!panel && !vmode) || noAgent) && 'opacity-40',
             )}
           >
+            {elastic.layer}
             <textarea
               ref={inputRef}
               data-ai-input
@@ -1150,16 +1159,16 @@ function AssistantPanelBody() {
                 }
               }}
               className={cn(
-                'block w-full resize-none bg-transparent text-base leading-5 [grid-area:content]',
+                'relative block w-full resize-none bg-transparent text-base leading-5 [grid-area:content]',
                 // 占位是要读的字：ink-3，与其它输入框同一档（faint 只给装饰 / 禁用）
                 'min-h-10 self-start text-ink outline-none placeholder:text-ink-3',
               )}
             />
-            <div className="flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
+            <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
               <AttachButton disabled={!panel || noAgent || refItems.length >= ATTACH_MAX} onFiles={addRefFiles} />
               <AgentPills panel={panel} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
-            <div className="flex items-center self-end [grid-area:end]">
+            <div className="relative flex items-center self-end [grid-area:end]">
               {/* 快捷键只说一次：发送钮的气泡里已经有「⌘↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
               <Tip label={runningHere ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: modKey('↵') })}>
                 <Button

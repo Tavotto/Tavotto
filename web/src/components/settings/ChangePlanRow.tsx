@@ -9,7 +9,7 @@ import { SettingRow, settingRowLabelId } from './SettingRow'
 
 /**
  * 设置 → 改图助手 → 「高级」里的一个开关：「改图前先给我看修改方案」（ADR 0206 PR 4，默认开）。
- * 关掉 = 改图助手直接改脚本、一键排版直接落地（旧行为）。后端不给 `change_plan_enabled`（老后端 / 还没探测到）= 整行不渲染。
+ * 关掉 = 改图助手直接改脚本（旧行为）；只管改图助手，一键排版从不出卡、直接落地（ADR 0206 修订 2026-11-30）。后端不给 `change_plan_enabled`（老后端 / 还没探测到）= 整行不渲染。
  * 界面上只有这一行：不加说明、副标题、警告横条。
  */
 export function ChangePlanRow() {

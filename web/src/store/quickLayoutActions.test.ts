@@ -104,9 +104,8 @@ beforeEach(async () => {
   takeCheckpoint.mockClear()
   exact.clear()
   localStorage.clear()
-  // 这一份用例验的是「落地」本身（一次 commit、核对、失败不改）：关掉「先出修改方案卡」走直接落地（`ai.change_plan.enabled = false`）。
-  // 出卡的路径在 `quickLayoutCard.test.ts`
-  useAiStore.setState({ caps: { change_plan_enabled: false } as never })
+  // 「改图前先给我看修改方案」开着也一样直接落地：一键排版不出卡，开关只管改图助手（ADR 0206 修订 2026-11-30）
+  useAiStore.setState({ caps: { change_plan_enabled: true } as never })
   useChangePlanStore.getState().clear()
   useSelectionStore.getState().clear()
   useUiStore.getState().setStatus(null)
@@ -213,6 +212,9 @@ describe('应用', () => {
     expect(takeCheckpoint).toHaveBeenCalledTimes(1)
     expect(statusText()).toBe('已排好')
     expect(useUiStore.getState().statusAction).toBeTruthy()
+    // 开关开着（beforeEach）也不出修改方案卡
+    expect(useChangePlanStore.getState().order).toEqual([])
+    expect(useChangePlanStore.getState().dialogKey).toBeNull()
   })
 
   it('刚放上、还没出过图的图：先等它出第一张图（画布样式随之落上）再发请求', async () => {

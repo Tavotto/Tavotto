@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import cli_failure, exectrace, fixtools, folderrepair, pool
+from . import cli_failure, deprepair, exectrace, fixtools, folderrepair, pool
 from .agent_runner import loop
 from .agent_runner.redact import NO_REDACTION, Redactor
 from .agent_runner.tools import Limits, RunEnvelope, Tool
@@ -40,12 +40,28 @@ LOG = logging.getLogger(__name__)
 
 #: 卡片等用户多久（秒）；到点回 `{"answer": "timeout"}`
 ASK_TIMEOUT = 600.0
+#: 经 CLI / MCP 接法时一次工具调用最长等多久（秒）：要容得下「等用户点卡」+ 最长的一次装包。最长的是源码构建
+#: （`deprepair.SOURCE_BUILD_TIMEOUT_S` = 1200 s，ADR 0221 修订 §九-1）——比它短，CLI 会在编译中途放弃这次调用、结果丢了而 pip 还在跑。
+#: `fixmcp.CALL_TIMEOUT`（MCP 桥到应用的那一跳）要比它略短，两者的关系由 `tests/test_fixtools_source_build.py` 钉。
+CLI_TOOL_TIMEOUT_S = int(ASK_TIMEOUT) + int(deprepair.SOURCE_BUILD_TIMEOUT_S) + 120
 #: 一次会话的预算。墙钟含用户读卡片、点按钮的时间，所以给得宽
 FIX_LIMITS = Limits(
     max_turns=80, max_total_tokens=1_200_000, max_seconds=3600.0, max_output_tokens=4096
 )
 KEEP_SESSIONS = 8
 CARD_KINDS = ("approve", "choice", "pick", "send")
+
+#: 模型自带的服务端联网搜索（ADR 0221 §十-2）：卡片 / 审计里的工具名。查询由模型自拟，Tavotto 无法逐字把关，
+#: 所以**每会话第一次、模型能用它之前**问用户；拒绝（含超时 / 取消）= 本会话请求里不附带服务端工具
+SERVER_SEARCH_TOOL = "server_web_search"
+#: 卡片原文（界面按 `card.tool` 走 i18n，这句英文只是后端兜底）。**待维护者确认后才能定稿**
+SERVER_SEARCH_CARD = "Allow the AI to send details of the error to a web search?"
+#: 同意之后才加进系统提示的一句（没同意时系统提示逐字不变）
+SERVER_SEARCH_RULE = (
+    "\n\nYou may search the web through your provider's search tool. Never put file paths, user names, "
+    "project names or any of the user's data in a search query; search only for the error type and the "
+    "public package or library name."
+)
 
 #: 卡住检测（秒；测试里改小）。ADR 0149 D3：任何一种模式都不许静默挂着
 DELIVER_WAIT = 20.0  # CLI 报「MCP 工具调用开始」后应用这边这么久没收到回调 = 工具没送达（多半在等 CLI 自己的审批）
@@ -96,7 +112,11 @@ user in one plain sentence that it is a known issue and which version fixes it (
 `workaround` (propose it with propose_fix as usual) and do not investigate it again from scratch. Each try_run lists `attempts so far`: \
 never repeat an approach that left the same failure. \
 When an install or a new environment ends with `dependency_worker_selftest_failed`, read_environment_checks shows the old record \
-and run_environment_selftest (a run-tier test, changes nothing) makes the check fail again on this computer so you see why.
+and run_environment_selftest (a run-tier test, changes nothing) makes the check fail again on this computer so you see why. \
+When change_python ends with `dependency_worker_selftest_failed` and the result names a candidate environment id, \
+Tavotto's check (a tiny built-in figure) may itself be wrong: call verify_candidate_environment with that id. It runs \
+the user's own script in the candidate and, only if the figure is drawn, asks the user whether to use it; never try to \
+select it or install into it another way. After the user agrees, call try_run to confirm in the application, then finish.
 2. TRY next. When you have a guess, test it cheaply with run_snippet before changing anything: a few lines of Python \
 in the project's environment, from the project folder, back in seconds (does this import work, what does argparse \
 require, what is in the data file). Experiments change nothing and never count as a fix. try_import checks an import \
@@ -206,6 +226,7 @@ not switch execution mode, change_python or install packages. Do NOT edit the sc
 user's image. Say in one plain sentence that the file is really an `actual` image saved with a `.ext` name and ask the user to \
 replace it with a real `claimed` file (or point the script at the right file), then finish `not_fixed`. If `file` is absent, say \
 "this image" instead of naming it.
+3j. NO READY-MADE WHEEL, TRY IT BUILT. Only when check_package_availability says `no_wheel_for_python` or `no_wheel_for_platform` for a package the script needs AND its `suggest` is absent (no other Python version would get a usable wheel), and the environment is the one Tavotto made for the project (change_python creates one), you may pass that one package in install_packages' `allow_source_build` (name it with a version bound such as `name>=<newest version>`, otherwise the installer just takes an older wheel and nothing is built; only one package per call; call check_package_availability first). The user is asked each time (it is built on their computer, takes minutes and may fail); everything else stays wheels only. Never use it to dodge a version conflict or a wrong package name. If the result says `source_build_no_compiler`, tell the user in one plain sentence what is missing (`needs_system_component`) and stop: Tavotto cannot install system tools yet and you must not try to with run_command.
 4. If you need something only the user knows, use ask_user (a multiple-choice question) or pick_file (the system file \
 chooser). Never ask for a password, key or token.
 5. If you cannot fix it, distinguish missing user inputs/environment failures from a product defect. If evidence \
@@ -314,6 +335,8 @@ class FixToolset:
         self.ctx, self.script, self.audit = ctx, script, audit
         self.on_activity = on_activity
         self.language = language
+        #: 用户同意服务端搜索后才非空（`FixSessions._offer_server_search`）
+        self.web_search_rule = ""
 
     def tools(self, envelope: RunEnvelope) -> list[Tool]:
         tools = fixtools.build_agent_tools(self.ctx, self.audit)
@@ -338,7 +361,7 @@ class FixToolset:
         return _first_message(self.ctx, self.script)
 
     def system_prompt(self, envelope: RunEnvelope) -> str:
-        return SYSTEM_PROMPT + self.language
+        return SYSTEM_PROMPT + self.language + self.web_search_rule
 
     def budget(self, envelope: RunEnvelope) -> Limits:
         return envelope.limits
@@ -794,8 +817,10 @@ class FixSessions:
 
     def _work(self, s: FixSession, model, toolset: FixToolset, envelope: RunEnvelope) -> None:
         done: dict = {}
+        searches = 0
 
         def emit(event: dict) -> None:
+            nonlocal searches
             s.last_progress = time.monotonic()  # 模型有任何事件 = 活着
             kind = event.get("type")
             if kind == "tool":
@@ -803,17 +828,65 @@ class FixSessions:
                 self._notify(s)
             elif kind == "usage":
                 _trace_model_turn(s, event)
+                n = event.get("server_searches")
+                searches += n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
             elif kind == "done":
                 done.update(event)
 
+        # 第一次请求之前：提供方支持服务端搜索的，先问用户（在工作线程里，不在请求线程 / 会话锁内）
+        offer = self._offer_server_search(s, getattr(model, "inner", model), toolset)
         try:
             loop.run(model, toolset, envelope, emit, s.cancel)
         except Exception:  # noqa: BLE001 - loop.run 不抛；兜底
             LOG.exception("fix session crashed")
             done.setdefault("ok", False)
             done.setdefault("reason", "internal")
+        self._audit_server_search(s, offer, searches)
         self._persist_runtime_report(s, done)
         self._settle(s, str(done.get("reason") or "internal"))
+
+    def _offer_server_search(self, s: FixSession, model, toolset: FixToolset) -> bool | None:
+        """该提供方支持服务端联网搜索时，每会话问一次。→ None = 没提供（不支持 / 不是内置循环的连接）；True = 用户同意并已开启；
+        False = 用户没同意（拒绝 / 超时 / 取消），本会话请求里不附带服务端工具。
+
+        能力只认 `ai_catalog.server_tools`（官方端点 + 协议）；账号登录（Bearer）的连接不开（没有它支持该工具的依据）。"""
+        if not isinstance(model, loop.HttpModel) or s.ctx is None:
+            return None
+        if getattr(model.wire, "bearer_only", False):
+            return None
+        try:
+            from . import ai_catalog
+
+            if not ai_catalog.server_tools(model.base_url, model.wire.name):
+                return None
+        except Exception:  # noqa: BLE001 - 目录读不了 = 当作不支持
+            return None
+        from .fixtools.change import approve
+
+        denied = approve(s.ctx, SERVER_SEARCH_TOOL, SERVER_SEARCH_CARD)
+        if denied is not None:
+            return False
+        from . import ai_catalog
+
+        model.server_tools_resolver = ai_catalog.server_tools
+        toolset.web_search_rule = SERVER_SEARCH_RULE
+        return True
+
+    @staticmethod
+    def _audit_server_search(s: FixSession, offer: bool | None, uses: int) -> None:
+        """本地审计一行：只有「用了几次」，不记查询原文（ADR 0149 §五；查询原文只在内存的回放块里）。"""
+        if offer is None or s.audit is None:
+            return
+        summary = f"server search used {uses} times" if offer else "server search not allowed"
+        s.audit.record(
+            session=s.id,
+            step=s.ctx.step if s.ctx is not None else 0,
+            tool=SERVER_SEARCH_TOOL,
+            tier="outward",
+            args={"uses": uses},
+            approved_by="user" if offer else "blocked",
+            result={"ok": True, "code": "", "summary": summary},
+        )
 
     @staticmethod
     def _persist_runtime_report(s: FixSession, done: dict) -> None:
@@ -1348,7 +1421,7 @@ def cli_launcher(
             mcp_command=[*mcp_launcher(), "--url", callback_url, "--fix-id", fix_id],
             mcp_name=fixmcp.SERVER_NAME,
             token_env=fixmcp.ENV_TOKEN,
-            tool_timeout_s=int(ASK_TIMEOUT) + 120,
+            tool_timeout_s=CLI_TOOL_TIMEOUT_S,
             deny=fixtools.readscope.deny_spec(),
         )
         argv, extra_env = ai_bridge.fix_cli_command(agent_id, run_ctx)

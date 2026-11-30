@@ -1114,6 +1114,13 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     return d
 
 
+#: 不在「AI 历史」列表与变更流里显示的任务类型（维护者定：1.0 不显示「让 AI 整理数据」的记录；它有自己的会话轮询）。
+#: ↔ `ai_data_prepare.TASK_TYPE`（本模块在它之下、不 import 它；`tests/test_ai_data_prepare_figure.py` 看护两者相等）。
+#: 行照常写进库（任务账、诊断），只是列表与变更流里不返回。
+HIDDEN_TASK_TYPES = ("data_prepare",)
+_HIDDEN_SQL = "COALESCE(task_type, '') NOT IN (" + ",".join("?" for _ in HIDDEN_TASK_TYPES) + ")"
+
+
 def list_sessions(
     project: str,
     query: str = "",
@@ -1125,7 +1132,8 @@ def list_sessions(
 ) -> dict:
     """分页 + 搜索（prompt/target 子串）+ 状态筛选。返回 {total, sessions}。"""
     where = ["project = ?", "COALESCE(plan_only, 0) = 0"]  # 修改方案的候选会话不是对话里的一轮
-    args: list = [project]
+    where.append(_HIDDEN_SQL)
+    args: list = [project, *HIDDEN_TASK_TYPES]
     if query:
         where.append("(prompt LIKE ? OR target LIKE ?)")
         args += [f"%{query}%", f"%{query}%"]
@@ -1249,8 +1257,8 @@ def changes_since(
         top = con.execute("SELECT rev FROM ai_rev_counter WHERE id = 1").fetchone()[0]
         rows = con.execute(
             f"SELECT {_CHANGE_COLUMNS} FROM sessions WHERE project=? AND rev > ? AND rev <= ? "
-            "AND COALESCE(plan_only, 0) = 0 ORDER BY rev LIMIT ?",
-            (project, since, top, limit + 1),
+            f"AND COALESCE(plan_only, 0) = 0 AND {_HIDDEN_SQL} ORDER BY rev LIMIT ?",
+            (project, since, top, *HIDDEN_TASK_TYPES, limit + 1),
         ).fetchall()
     more = len(rows) > limit
     rows = rows[:limit]

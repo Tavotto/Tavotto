@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" width="800" height="560"><rect width="400" height="280" fill="#fffdf6"/>
+<g fill="none" stroke="#333" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+<path d="M20 150 C60 146 90 154 130 150 C150 149 160 151 168 150"/><path d="M20 190 C55 194 95 186 130 191 C150 192 160 190 168 191"/>
+<path d="M232 150 C260 153 300 146 380 151"/><path d="M232 191 C270 187 320 194 380 189"/>
+<path d="M170 138 C160 150 162 178 168 202 C176 208 188 204 190 196 C186 176 188 160 192 140 C184 132 174 133 170 138 Z"/>
+<path d="M230 140 C238 160 236 180 232 202 C224 208 212 204 210 196 C214 178 212 160 208 140 C216 132 226 133 230 140 Z"/>
+</g>
+<g fill="#e07a5f" stroke="#333" stroke-width="1.8"><circle cx="200" cy="70" r="7"/><circle cx="200" cy="165" r="7"/><circle cx="196" cy="240" r="7"/></g>
+<path d="M200 80 L200 150" stroke="#333" stroke-width="2" stroke-dasharray="4 4" fill="none"/>
+<text x="290" y="95" font-size="15" fill="#333" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" font-style="italic">离子通道</text><text x="230" y="72" font-size="13" fill="#333" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >离子</text><text x="40" y="130" font-size="13" fill="#333" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >细胞外</text><text x="40" y="222" font-size="13" fill="#333" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >细胞内</text></svg>

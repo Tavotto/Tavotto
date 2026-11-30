@@ -1,0 +1,17 @@
+{
+ "id": "n08-nucleus-to-ribosome",
+ "file": "n08-nucleus-to-ribosome.png",
+ "sha256": "d191d028ea39d192ff56b318c00414711ad7ec747f8dc555f57301550047adbd",
+ "style": "native",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（用内置图元组合渲染）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_build_refs.py",
+ "generator_inputs": {
+  "items_sha256": "f8e15cce3ecbf9799edd61af43f9931f71073363cb28e75fde2843f2eecdacff",
+  "pro_commit": "feb4dec88049",
+  "renderer": "hx_render.py（matplotlib Agg，Noto Sans SC Regular，长边 1000 px）"
+ },
+ "notes": "PNG 只是渲染产物，入库的是它和条目批；几何由高级版组件现场重新生成。字节不保证跨机器逐位一致（字体 / freetype），评测比的是同一次运行里重画的参考。"
+}

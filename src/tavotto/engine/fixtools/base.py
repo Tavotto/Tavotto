@@ -121,6 +121,9 @@ class FixContext:
     allowed_tiers: frozenset[str] = frozenset({"observe"})
     #: Reviewed (canonical name, exact version constraint) -> approval step.
     approved_installs: dict = field(default_factory=dict)
+    #: 环境 id -> 本会话里经用户同意源码构建装上的规范包名（闭集：只由 `install_packages` 的 source_build 成功路径写入）。
+    #: 快照把它按环境抄一份，`rollback` 撤回到「用户同意过源码构建的那个版本」时对这些包用同一套授权（不再弹卡）
+    source_built: dict = field(default_factory=dict)
     #: `check_package_availability`（outward）：用户本会话已同意过出站查包，之后同会话不再问（ADR 0221 §三）
     package_check_approved: bool = False
     #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
@@ -204,6 +207,11 @@ class FixContext:
             self.leases = [x for x in self.leases if x not in leases]
         for python, owner in leases:
             envlease.release_retain(python, owner)
+        if only is None:
+            # 会话收尾（结束 / 取消 / 失败）：自检没过留下的候选代一并清掉（ADR 0221 §四，清理走现有的旧代清理）
+            from .. import deprepair
+
+            deprepair.discard_candidates(f"fix:{self.session_id}")
 
     def python_of(self, env_id: object) -> str | None:
         return self.environments.get(env_id) if isinstance(env_id, str) else None

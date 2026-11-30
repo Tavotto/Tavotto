@@ -1,5 +1,5 @@
 import type { PanelInfo } from './api'
-import { panelRender, type PanelRender } from '@/store/renderStore'
+import { matchesRequestIdentity, panelRender, type PanelRender } from '@/store/renderStore'
 import { formatMessage, msg, type UiMessage } from '@/i18n'
 import { PROOF_KIND } from './brand'
 import {
@@ -912,6 +912,90 @@ function checkLegendStyleMismatch(
   }
 }
 
+/**
+ * ADR 0219 关系层里进问题面板的发现（与 `engine/preflight.py` 的 `RELATION_CHECKS`、`engine/figrelations.ISSUE_CHECKS` 同值）。
+ * 图例 ↔ 系列不在这里：它只有一份，即上面的 `legend-style-mismatch`（只认 worker 确证的来源）。
+ */
+export const RELATION_CHECKS = ['errorbar-color-mismatch', 'condition-style-mismatch'] as const
+/** 每条检查认的属性闭集（也是文案 key 的后缀；与 `preflight.py` 的 `RELATION_PROPS` 同值） */
+export const RELATION_PROPS: Record<string, readonly string[]> = {
+  'condition-style-mismatch': ['color', 'marker'],
+}
+// 跨子图同一条件的文案键写成字面量（不拼接）：i18n 死键检查要能看到发射点
+const CONDITION_MISMATCH_KEY: Record<string, 'conditionStyleMismatchColor' | 'conditionStyleMismatchMarker'> = {
+  color: 'conditionStyleMismatchColor',
+  marker: 'conditionStyleMismatchMarker',
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  !!v && typeof v === 'object' && !Array.isArray(v)
+
+/** 关系层 `values[prop]` 的 `[这一方, 另一方]`：两个字符串才收（与 Python `_pair` 同源） */
+function relationPair(v: unknown): [string, string] | null {
+  return Array.isArray(v) && v.length === 2 && typeof v[0] === 'string' && typeof v[1] === 'string'
+    ? [v[0], v[1]]
+    : null
+}
+
+/**
+ * ADR 0219：图的科研关系层的发现**只折叠、不重算**——判据在 worker（`engine/figrelations.py`），前端不移植认关系的逻辑。
+ * 只收 `relations.status === 'ok'`、`check` 在 `RELATION_CHECKS` 里、`confidence === 'certain'` 的；主语必须是这张
+ * manifest 里画出来的元素。**只认这张面板自己那份渲染**（ADR 0017）：面板过期、或文档里的 override 还没画进这份
+ * manifest（`unapplied_overrides`，显示回退借来的就是这样）时整段不判。与 `engine/preflight.py`
+ * `_check_figure_relations` 同源（golden `relation-*`）。
+ */
+function checkFigureRelations(
+  panel: PreflightPanelSpec,
+  manifest: Manifest,
+  pid: string,
+  hidden: Set<string>,
+  sink: Sink,
+): void {
+  const rel: unknown = manifest.relations
+  if (!isRecord(rel) || rel.status !== 'ok') return
+  if (panel.stale || (num(panel.unapplied_overrides) ?? 0) > 0) return
+  const findings = rel.findings
+  if (!Array.isArray(findings)) return
+  const byGid = new Map<string, ManifestElement>()
+  for (const el of manifest.elements ?? []) if (isRecord(el)) byGid.set(String(el.gid), el)
+  for (const f of findings) {
+    if (!isRecord(f) || f.confidence !== 'certain') continue
+    const check = f.check
+    if (typeof check !== 'string' || !(RELATION_CHECKS as readonly string[]).includes(check)) continue
+    const subject = f.subject
+    if (typeof subject !== 'string' || !subject) continue
+    const el = byGid.get(subject)
+    if (!el || !isDrawn(el, hidden)) continue
+    const other = typeof f.other === 'string' ? f.other : null
+    const rawDetail = isRecord(f.detail) ? f.detail : {}
+    const rawValues = isRecord(rawDetail.values) ? rawDetail.values : {}
+    if (check === 'errorbar-color-mismatch') {
+      const bar = rawValues.errorbar
+      const own = rawValues.series
+      if (typeof bar !== 'string' || typeof own !== 'string') continue
+      sink.add('errorbar-color-mismatch', pf('errorbarColorMismatch', { errorbar: bar, series: own }), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, values: { errorbar: bar, series: own } },
+        worse: 1,
+      })
+      continue
+    }
+    const allowed = RELATION_PROPS[check]
+    const rawProps = Array.isArray(f.props) ? f.props : []
+    const props = rawProps.filter(
+      (p): p is string => typeof p === 'string' && allowed.includes(p) && relationPair(rawValues[p]) != null,
+    )
+    if (!props.length) continue
+    const values: Record<string, [string, string]> = {}
+    for (const p of props) values[p] = relationPair(rawValues[p])!
+    const [thisV, otherV] = values[props[0]]
+    const detail: Record<string, unknown> = { other, props, values }
+    const message = pf(CONDITION_MISMATCH_KEY[props[0]], { here: thisV, there: otherV })
+    sink.add(check, message, { objectIds: [pid], gids: [subject], detail, worse: props.length })
+  }
+}
+
 function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, sink: Sink): void {
   const manifest = panel.manifest
   if (!manifest) return
@@ -1131,6 +1215,8 @@ function checkPanelAxes(panel: PreflightPanelSpec, profile: PublicationProfile, 
   checkBarBaselineTruncated(manifest, pid, hidden, sink)
   // 图例示意与它代表的曲线 / 柱看得见的样式对不上：同属客观不一致，进 warn；不自动修
   checkLegendStyleMismatch(manifest, pid, hidden, sink)
+  // ADR 0219 关系层：误差线 ↔ 系列与同一条件跨子图（suggestion）；结论在 worker，这里只折叠（图例那条是上面的 legend-style-mismatch）
+  checkFigureRelations(panel, manifest, pid, hidden, sink)
 
   // --- 数据语义：只给建议，绝不替用户裁决 ---
   for (const ax of [...rolesByAxes.keys()].sort()) {
@@ -1673,9 +1759,11 @@ function panelSpec(
     render_error: o.overrides.length > 0 && r?.status === 'error'
       ? (formatMessage(r.error) || 'error')
       : null,
-    // 有 override 但引擎那边还没画出这一版：成图会与画布不一致
+    // 有 override 但引擎那边还没画出这一版：成图会与画布不一致。
+    // 比的是完整请求身份（matchesRequestIdentity）：chart / chartSource / figureOrigin /
+    // renderProfile 都参与，裸比 overrides 会把已画好的 chart 面板永远报成未应用
     unapplied_overrides:
-      o.overrides.length > 0 && r?.lastPatches !== JSON.stringify(o.overrides)
+      o.overrides.length > 0 && !matchesRequestIdentity(o, r?.lastPatches)
         ? o.overrides.length
         : 0,
     hidden: !!o.hidden,

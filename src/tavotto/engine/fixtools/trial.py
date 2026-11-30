@@ -30,6 +30,7 @@ import tempfile
 import threading
 import time
 from collections import deque
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from ..agent_runner.wires import ToolResult
@@ -143,13 +144,7 @@ try:
     wt.arm(True)
     # 写入绊线只管本解释器；子进程不在它的视野里（writetripwire 头注的盲区）。试跑不许再起进程——
     # subprocess / os.system / exec* / spawn* / posix_spawn / fork 一律拦，记进 blocked_spawns
-    _spawns = []
-    _SPAWN_EVENTS = ("subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "os.forkpty", "pty.spawn", "os.startfile")
-    def _no_spawn(event, args):
-        if event in _SPAWN_EVENTS:
-            _spawns.append(event)
-            raise PermissionError("Tavotto trial: starting other processes is not allowed")
-    sys.addaudithook(_no_spawn)
+    _spawns = wt.install_spawn_block()  # 钩子与字体探测豁免的唯一出处在 writetripwire
     # 实验（run_snippet，ADR 0197）多两道：不许联网、不许读凭据位置（与 AI 读取范围的硬拦表同一份清单，父进程给出）。
     # 有操作系统沙盒时它在外层同样拦；没有（Windows）时只有这一层，C 扩展可绕过——如实写在 ADR 里
     _blocked_net, _blocked_reads = [], []
@@ -299,6 +294,31 @@ try:
             sys.path.remove(_eng)
             for _n in ("_tavotto_trial_figcapture", "axestraversal", "patchspec"):
                 sys.modules.pop(_n, None)
+    # 出图检查（候选环境验证，`run_python(render_check=True)`）：与用户代码**同一个进程、同一道守卫**里数「真出了图」——
+    # `Figure.savefig`（`plt.savefig` / `PdfPages.savefig` 都经它）成功一次记一张；脚本跑完后对仍开着的图再强制渲染一次（见下）。
+    # 守卫（写入绊线 + 不许起进程）从头到尾不撤，所以延迟到渲染时才执行的用户代码（draw_event 回调、自定义 Artist.draw）也在它之下
+    _rc = os.environ.pop("TAVOTTO_TRIAL_RENDER_CHECK", None)
+    _rend = {"ok": 0, "failed": 0}
+    _saved = None
+    if _rc:
+        try:
+            import weakref
+            from matplotlib.figure import Figure as _Fig
+            _saved, _depth, _orig_savefig = weakref.WeakSet(), [0], _Fig.savefig
+            def _savefig(self, *a, **k):
+                _depth[0] += 1
+                try:
+                    r = _orig_savefig(self, *a, **k)
+                    if _depth[0] == 1:
+                        _rend["ok"] += 1
+                        _saved.add(self)
+                    return r
+                finally:
+                    _depth[0] -= 1
+            _savefig.__wrapped__ = _orig_savefig
+            _Fig.savefig = _savefig
+        except BaseException:
+            _saved = None  # 没有 matplotlib：一张图也不可能出，rendered_ok 恒为 0
     with open(out, "w", encoding="utf-8") as f:
         json.dump({"guarded": True, "remap": remap}, f)
 except BaseException:
@@ -319,6 +339,23 @@ except SystemExit as exc:
 except BaseException:
     traceback.print_exc()
     code = 1
+if _saved is not None and code == 0:
+    # 脚本结束时仍开着的图，强制渲染一次（用户代码的 draw_event 回调 / 自定义 Artist.draw 在这里才会执行）。守卫仍开着：
+    # 写到副本外 / 起进程照样被拦、记进 blocked_*；渲染抛错记 render_failed，不让进程崩
+    try:
+        import io
+        _plt = sys.modules.get("matplotlib.pyplot")
+        for _n in (_plt.get_fignums() if _plt is not None else []):
+            try:
+                _f = _plt.figure(_n)
+                _orig_savefig(_f, io.BytesIO(), format="svg")  # 产品的预览是 SVG；不经包装，不重复计数
+                if _f not in _saved:
+                    _rend["ok"] += 1
+            except BaseException as _exc:
+                _rend["failed"] += 1
+                print("Tavotto trial: rendering an open figure failed: %s: %s" % (type(_exc).__name__, str(_exc)[:300]), file=sys.stderr)
+    except BaseException:
+        _rend["failed"] += 1
 figs = None
 if "matplotlib.pyplot" in sys.modules:
     try:
@@ -327,7 +364,7 @@ if "matplotlib.pyplot" in sys.modules:
         figs = None
 try:
     with open(out, "w", encoding="utf-8") as f:
-        json.dump({"guarded": True, "remap": remap, "figures": figs, "blocked_writes": wt.violations(), "blocked_read_paths": _read_paths, "blocked_spawns": _spawns, "blocked_network": len(_blocked_net), "blocked_reads": len(_blocked_reads)}, f)
+        json.dump({"guarded": True, "remap": remap, "figures": figs, "blocked_writes": wt.violations(), "blocked_read_paths": _read_paths, "blocked_spawns": _spawns, "blocked_network": len(_blocked_net), "blocked_reads": len(_blocked_reads), "rendered_ok": _rend["ok"] if _saved is not None else 0, "render_failed": _rend["failed"]}, f)
 except OSError:
     pass
 sys.exit(code)
@@ -356,11 +393,13 @@ def run_python(
     cwd: str | None = None,
     read_allow: dict | None = None,
     tamper: str = "full",
+    render_check: bool = False,
+    cancel: threading.Event | None = None,
 ) -> dict:
     """fixtools 唯一的起 Python 子进程的入口：目标（`code` 源码，或 `trial_dir/work` 里的 `script`）一律在写入根绊线下执行。
 
     写入根 = 本次专用目录 `trial_dir`（调用方给，如 `try_run` 把副本放在里面并自己清理；不给就在缓存目录里新建、结束时清理，
-    清不掉如实回 `cleanup_pending`）。回 `{"status": ok|timeout|spawn_failed|env_unavailable|trial_unguarded|scratch_failed,
+    清不掉如实回 `cleanup_pending`）。回 `{"status": ok|timeout|cancelled|spawn_failed|env_unavailable|trial_unguarded|scratch_failed,
     returncode, stdout, stderr, output_truncated, figures, blocked_writes, cleanup_pending}`，不抛。stdout / stderr 只是**尾部**
     （各 `OUTPUT_TAIL_BYTES`）；总输出超 `OUTPUT_LIMIT_BYTES` 即结束子进程。"""
     empty = {
@@ -407,6 +446,9 @@ def run_python(
         extra_env = {**(extra_env or {}), "TAVOTTO_TRIAL_STRICT": json.dumps(strict)}
     if cwd is not None:
         extra_env = {**(extra_env or {}), "TAVOTTO_TRIAL_PATH0": cwd}
+    if render_check:
+        # 出图检查（候选环境验证）：结果多 `rendered_ok` / `render_failed`；`figures` 的含义不变
+        extra_env = {**(extra_env or {}), "TAVOTTO_TRIAL_RENDER_CHECK": "1"}
     if read_allow is not None:
         # 读白名单（见守卫前导）：`{"roots": [...], "files": [...]}`；试跑目录自己总在白名单里
         extra_env = {
@@ -421,7 +463,7 @@ def run_python(
     try:
         res = _run_guarded(
             python, trial_dir, timeout, code, script, argv, extra_env, empty,
-            strict_deny=strict_deny, cwd=cwd,
+            strict_deny=strict_deny, cwd=cwd, cancel=cancel,
         )  # fmt: skip
     finally:
         pending = not _remove_tree(trial_dir) if own else False
@@ -562,7 +604,18 @@ def _os_sandbox_prefix(trial_dir: Path, deny: list[str] | None = None) -> tuple[
 
 
 def _run_guarded(
-    python, trial_dir, timeout, code, script, argv, extra_env, empty, *, strict_deny=None, cwd=None
+    python,
+    trial_dir,
+    timeout,
+    code,
+    script,
+    argv,
+    extra_env,
+    empty,
+    *,
+    strict_deny=None,
+    cwd=None,
+    cancel=None,
 ) -> dict:
     from .. import launcher, runtime
 
@@ -638,8 +691,25 @@ def _run_guarded(
     out = _Capture(proc.stdout, shared, lock, stop)
     err_ = _Capture(proc.stderr, shared, lock, stop)
     timed_out = False
+    cancelled = False
     try:
-        proc.wait(timeout=timeout)
+        if cancel is None:
+            proc.wait(timeout=timeout)
+        else:
+            # 可取消的等待：每 ≤ 0.1 s 看一眼 Event（不是忙等：`wait` 自己阻塞）；取消与超时走**同一条**收场路径（下面的 except）
+            deadline = time.monotonic() + timeout
+            while True:
+                if cancel.is_set():
+                    cancelled = True
+                    raise subprocess.TimeoutExpired(proc.args, timeout)
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise subprocess.TimeoutExpired(proc.args, timeout)
+                try:
+                    proc.wait(timeout=min(0.1, left))
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
     except subprocess.TimeoutExpired:
         timed_out = True
         _kill_own(proc)
@@ -655,7 +725,7 @@ def _run_guarded(
         except OSError:
             pass
     if timed_out and not overflow.is_set():
-        return {"status": "timeout", **empty}
+        return {"status": "cancelled" if cancelled else "timeout", **empty}
     info: dict = {}
     try:
         with open(out_file, encoding="utf-8") as f:
@@ -681,6 +751,8 @@ def _run_guarded(
         "blocked_network": int(info.get("blocked_network") or 0),
         "blocked_reads": int(info.get("blocked_reads") or 0),
         "blocked_read_paths": list(info.get("blocked_read_paths") or []),
+        "rendered_ok": int(info.get("rendered_ok") or 0),
+        "render_failed": int(info.get("render_failed") or 0),
         "cleanup_pending": False,
     }
 
@@ -1155,6 +1227,8 @@ def _default_runner(
     mode: str,
     timeout: float,
     input_remap: list | None = None,
+    argv: tuple[str, ...] = (),
+    render_check: bool = False,
 ) -> dict:
     """在 safe 的写入根绊线下跑副本。`work` 是 `<试跑目录>/work`；写入根 = 整个试跑目录（副本 + 专用 TMPDIR + mpl 配置）。"""
     return run_python(
@@ -1163,6 +1237,8 @@ def _default_runner(
         timeout=timeout,
         trial_dir=Path(work).parent,
         input_remap=input_remap,
+        argv=argv,
+        render_check=render_check,
     )
 
 
@@ -1206,6 +1282,74 @@ def trial_remap_rules(rules: list[dict], src_dirs: list[Path], work: Path) -> li
             if moved not in out:
                 out.append(moved)
             break
+    return out
+
+
+@dataclass
+class DiagnosticTrial:
+    """一次受守卫的副本试跑（`try_run` 的诊断路径）的原始结局；`verify_candidate_environment` 与它共用同一条路。"""
+
+    res: dict = field(default_factory=dict)
+    whole: bool = True
+    pending: bool = False
+    copy_failed: bool = False
+    scratch_failed: bool = False
+    link_skipped: dict = field(default_factory=dict)
+    src_dir: Path | None = None
+
+
+def diagnostic_trial(
+    ctx: FixContext,
+    python: str,
+    mode: str,
+    timeout: float,
+    *,
+    argv: tuple[str, ...] = (),
+    render_check: bool = False,
+) -> DiagnosticTrial:
+    """把被诊断的脚本（所在目录）复制进一次性试跑目录、在写入根绊线下用 `python` 跑一遍，随后清掉试跑目录。
+    `ctx.script_path` 已由调用方核过存在。不抛（复制失败 / 清不掉都记在返回里）。
+
+    `argv`：脚本的命令行参数（空 = 不带；给了才传给执行器，注入的旧五参执行器照旧收得到）。
+    `render_check`：同一个进程、同一道守卫里再数「真出了图」（结果多 `rendered_ok` / `render_failed`，见守卫前导；
+    候选环境验证用）。用户代码只跑这一遍。"""
+    script = Path(ctx.script_path).resolve()
+    src_dir = script.parent
+    try:
+        sweep_stale_trials()
+        trial_dir = _make_trial_dir(ctx.session_id)
+    except OSError:
+        return DiagnosticTrial(scratch_failed=True)
+    out = DiagnosticTrial(src_dir=src_dir)
+    link_reads: list[Resolved] = []
+    try:
+        try:
+            name, out.whole = _copy_project(
+                src_dir, script, trial_dir / "work", ctx.scope, out.link_skipped, link_reads
+            )
+        except OSError:
+            out.copy_failed = True
+        else:
+            from .. import inputremap
+
+            rules = inputremap.rules_for(ctx.project_root)
+            if rules:
+                rules = trial_remap_rules(
+                    rules, [src_dir, Path(ctx.script_path).parent], trial_dir / "work"
+                )
+            runner = ctx.runner or _default_runner
+            # 注入的执行器沿用原来的五个参数；有规则时才多带 `input_remap`（缺省执行器永远收得到）
+            extra = {"input_remap": rules} if rules or ctx.runner is None else {}
+            if argv:
+                extra["argv"] = tuple(argv)
+            if render_check:
+                extra["render_check"] = True
+            out.res = runner(python, str(trial_dir / "work"), name, mode, timeout, **extra)
+    finally:
+        for target in link_reads:  # 副本跟随链接读了的项目外文件：记进读取清单（#1361）
+            ctx.note_read(target, "try_run")
+        # 副本里的一切（含脚本写出的文件）随它去；用户目录从未被写。删不掉（Windows 文件占用）就如实报 cleanup_pending
+        out.pending = (not _remove_tree(trial_dir)) or out.pending
     return out
 
 
@@ -1266,42 +1410,11 @@ def try_run(ctx: FixContext, args: dict) -> ToolResult:
             "Application verification (not a diagnostic copy):\n" + rendered,
             "application execution finished",
         )
-    script = Path(script).resolve()
-    src_dir = script.parent
-    try:
-        sweep_stale_trials()
-        trial_dir = _make_trial_dir(ctx.session_id)
-    except OSError:
+    trial = diagnostic_trial(ctx, python, mode, timeout)
+    if trial.scratch_failed:
         return err("copy_failed", "Could not make a scratch copy of the script.")
-    pending = False
-    copy_failed = False
-    link_skipped: dict[str, list[str]] = {}
-    link_reads: list[Resolved] = []
-    res: dict = {}
-    try:
-        try:
-            name, whole = _copy_project(
-                src_dir, script, trial_dir / "work", ctx.scope, link_skipped, link_reads
-            )
-        except OSError:
-            copy_failed = True
-        else:
-            from .. import inputremap
-
-            rules = inputremap.rules_for(ctx.project_root)
-            if rules:
-                rules = trial_remap_rules(
-                    rules, [src_dir, Path(ctx.script_path).parent], trial_dir / "work"
-                )
-            runner = ctx.runner or _default_runner
-            # 注入的执行器沿用原来的五个参数；有规则时才多带 `input_remap`（缺省执行器永远收得到）
-            extra = {"input_remap": rules} if rules or ctx.runner is None else {}
-            res = runner(python, str(trial_dir / "work"), name, mode, timeout, **extra)
-    finally:
-        for target in link_reads:  # 副本跟随链接读了的项目外文件：记进读取清单（#1361）
-            ctx.note_read(target, "try_run")
-        # 副本里的一切（含脚本写出的文件）随它去；用户目录从未被写。删不掉（Windows 文件占用）就如实报 cleanup_pending
-        pending = not _remove_tree(trial_dir)
+    res, whole, pending = trial.res, trial.whole, trial.pending
+    copy_failed, link_skipped, src_dir = trial.copy_failed, trial.link_skipped, trial.src_dir
     if copy_failed:
         # 结果在清理之后才组装：复制到一半失败、又删不掉时也要报 cleanup_pending
         return err(

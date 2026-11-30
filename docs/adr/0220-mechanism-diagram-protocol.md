@@ -1,6 +1,7 @@
 # ADR 0220：机理图——开源编排与闭源图元 / 通路布局的协议
 
 日期：2026-11-28 · 状态：**Proposed**（2026-11-28 维护者对 ADR 0208 第 ⑥ 期设计草案「整套按推荐」；实现分期见 §十一，本 ADR 随 6.B 骨架一起提交）
+**修订（2026-11-28 傍晚）**：维护者决定不再批量预制图元 / 图库，转向 Agent 绘图 harness（[ADR 0223](0223-agent-drawing-harness.md)）。本 ADR 的部件语法、Agent 现写配方、组合引擎、可编辑性核对、`glyph` 协议与图元清单入口**全部保留**，作为 harness 的地基；§七「首批图元」与 §十一「其余图元」改为**示例集**（不再承诺逐个做、不再扩充），见 §七 与 §十一之三。
 相关：[0208 Agent 加矢量元素](0208-agent-vector-elements.md)（§七 机理图、§七之二 可编辑性五条、§七之三 导出给 Illustrator）、
 [0198 闭源高级版扩展](0198-closed-source-pro-extension.md)（组件分发与 pro 协议 v1）、[0199 一键排版](0199-quick-layout.md)（同一种开源 / 闭源分工的先例）、
 [0193 付费版授权](0193-paid-edition-license.md) §一（功能键闭集）、[0191 嵌套组](0191-nested-groups-and-clipping-masks.md)（组名进文档模型，前置 6.0）、
@@ -116,7 +117,7 @@ Agent / 改图助手 ─ add 条目 (kind: frame | glyph | graph) ─▶ 开源 
   5. `naming`：无无名对象 / 无名组、同一层无重名、不是 `路径 3 / Group 2` 这类通用名。名字好不好听判不了。
 - 缺口（不假装验过）：SVG 里已被作者转成轮廓的文字认不出；虚线圈这类「设计上就是一个东西、但互不相连」的会被 `one_object` 误报（要用 `glyph.array` 或拆开）。
 
-### 七、首批图元清单（建议 12 个；顺序是经验排序，没做过统计，由维护者增删）
+### 七、首批图元清单（**已改为示例集**，见 ADR 0223；以下清单与顺序保留作历史记录，不再扩充）
 
 `membrane` 双层膜、`receptor_rtk` 受体酪氨酸激酶、`gpcr` 七次跨膜受体、`ion_channel` 离子通道、`vesicle` 囊泡、`nucleus` 细胞核（带核孔的双层核膜）、`mitochondrion` 线粒体、`er` 内质网、
 `dna_helix` DNA 双链、`filament` 细胞骨架丝、`antibody` 抗体、`protein_blob` 蛋白团块（参数 `lobes / roundness`，**确定性**、不用随机种子）。**先落 `membrane`、`receptor_rtk` 两个做最小端到端演示**（6.D），其余分批（6.E）。
@@ -150,6 +151,24 @@ sidecar 只收「几何结构 + 毫米尺寸 + 短号」；节点 / 边 / 区带
 | 6.D | 最小端到端演示（不含 `graph`）+ 评测第一轮 | 本地已做：同批免费条目可用 `item` 锚点贴框 / 图元、含机理图条目的 `add` 放宽到 24 条、`bad_item` 点名参数与范围、`ITEMS_DOC` 列图元与参数、插件 `references/mechanism-diagram.md`；评测 `scripts/eval/mechanism/`（接线 / 判据自检已跑，真模型未跑） |
 | 6.E / 6.F | 其余图元 / `graph` 协议与布局 | |
 | 6.G / 6.H / 6.I | 属性栏重生成与「已手动修改」提示 / `sciviz_guidance` 条目与 SBGN 来源登记 / 改图助手接三种 `kind` | 桌面改图助手这一版遇到三种 `kind` 会把该条丢进 `unhandled`（不崩） |
+
+### 十一之二、图元清单只读入口（6.D，维护者 11-29 同意）
+
+图元从两个长到几十个，工具说明（`ITEMS_DOC`）不能再逐个手抄。改成：`ITEMS_DOC` 只列八个**家族**（membrane / membrane_protein / soluble_molecule / molecular_machine /
+nucleic_acid / organelle / cytoskeleton / cell_structure）和几个常用示例，并要求 Agent **先读清单**。新增一个**只读、免费、不判权益**的入口：开源侧 `mechanism.catalog_view(family?)`，
+插件工具 `tavotto_mechanism_catalog`（桌面改图助手不接，它不能新增对象）。回包每个图元：`kind`、`name {zh, en}`（词表 `mechanism_names.json`，缺了退回 kind）、`family`、
+`embeddable`（能不能嵌膜）、`ports`（端口名）、`versions`、`default_size_mm`、`params`（组件配方的参数规格：范围 / 缺省 / 枚举 / 标签）。
+组件在 `mechanism.catalog` 里**可选**地多回 `family` / `ports` / `embeddable` 三个字段（纯增，`pro_api` 不升；缺了 / 不合规矩就当没有）。
+组件没装好或太旧 = 结构化 `pro_unavailable`（不是错误：免费的框 / 箭头 / 文字照常）；`family` 写错回 `bad_family` 并列出认得的。
+测试：`tests/fixtures/pro_catalog.json`（真组件回包原样）核对 ITEMS_DOC 的家族与示例都在、清单工具返回夹具里每一个图元。
+
+### 十一之三、harness 优先（维护者 2026-11-28 傍晚；见 ADR 0223）
+
+维护者的原话：「感觉图元这个方向我们自己完全做不完，不能这么做，这里绘制出来的东西风格也都不统一。倒不如我们就把 Agent 绘图的 harness 做好，让 Agent 画出来的东西本来就全部参数可调，然后还能够给参考图进行复刻。」
+
+- 6.E / 6.F「其余图元」**取消**；已做的 40 个内置图元（两批，pro#10）改作 Agent 的**示例与回归集**：新配方可以参考它们，黄金向量与质量门（`tools/gate_host.py`）继续兜底，**不再扩充、不作产品承诺**。
+- `tavotto_mechanism_catalog`（见上方 §十一之二）定位改为**示例库入口**：Agent 先看有没有现成示例可抄 / 可改参数，没有就用部件语法现写配方。
+- 新增工作（画-看-改闭环、参考图复刻、全局样式变量、评测集）全部写在 ADR 0223，分五期；本 ADR 的协议不变。
 
 ### 十二、待定（本期没有决定的）
 

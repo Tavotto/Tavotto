@@ -807,7 +807,19 @@ def _patch_style_diffs(cur: Patch, src: Patch) -> list[dict]:
 
 
 def legend_style_mismatch(t: Text) -> list[dict] | None:
+    """图例项 `t` 的示意与它代表的图中对象看得见的样式不一致的那几处（见 `legend_style_compared`）。
+
+    **只在来源确证时比**（ADR 0219 §一）：0034 的编辑绑定（`sources[j]` / `follow_source`）按样式指纹、标签或位置猜，
+    不是来源证据。没比 / 一致都回 None（键整个缺席）。
+    """
+    return legend_style_compared(t) or None
+
+
+def legend_style_compared(t: Text) -> list[dict] | None:
     """图例项 `t` 的示意与它代表的图中对象**看得见的样式**哪里不一样（只读事实，不改图）。
+
+    回 None = **没比**（来源未确证 / 认不准）；回空表 = 比过、一致（含跟随中的项）；非空 = 不一致的那几处。
+    关系层（`figrelations`）靠这一区分只对真比过的项说「已核对」（ADR 0219 §三）；事实与预检走 `legend_style_mismatch`。
 
     **只在来源确证时比**（ADR 0219 §一）：源是 `verified_sources[j]`——创建图例时这一项实际传入、且就是同一坐标轴（`fig.legend` 为所属 (Sub)Figure）
     里那条已画系列的 artist。0034 的编辑绑定（`sources[j]` / `follow_source`）按样式指纹、标签或位置猜，不是来源
@@ -834,8 +846,6 @@ def legend_style_mismatch(t: Text) -> list[dict] | None:
     # 0034 的编辑绑定是不是恰好落在确证的那一条上：是，「跟随」就是跟随它；不是（例如图例示意被脚本改成了另一条
     # 曲线的样子，0034 按指纹绑去了那条），跟随的是别人，不能当一致、也不能拿「恢复跟随」当改法
     same = model.sources[j] is src
-    if same and model.effective_binding(j) == "follow_source":
-        return None  # 跟随中的项由 `sync_legends` 从确证源派生，按定义一致
     if not isinstance(src, (Line2D, Patch, BarContainer)):
         return None
     if isinstance(src, BarContainer):
@@ -843,6 +853,8 @@ def legend_style_mismatch(t: Text) -> list[dict] | None:
             return None
     elif not src.get_visible():
         return None
+    if same and model.effective_binding(j) == "follow_source":
+        return []  # 跟随中的项由 `sync_legends` 从确证源派生，按定义一致
     cur = model.handle_of(j)
     try:
         fresh = legend_fresh_handle(leg, src)
@@ -857,7 +869,7 @@ def legend_style_mismatch(t: Text) -> list[dict] | None:
     else:
         return None
     if not diffs:
-        return None
+        return []
     follow = same and not model.has_style_override(j)
     for d in diffs:
         fix = _mismatch_fix(d, cur, fresh, follow=follow)

@@ -957,8 +957,6 @@
       "runScript": "改脚本做剩下的",
       "runScriptAll": "改脚本来做",
       "scriptFailed": "没能交给 Agent 改脚本，图没有改动",
-      "summaryLayout_other": "{{count}} 张图重新排了版",
-      "appliedLayout_other": "已应用 · {{count}} 张图重新排了版",
       "logLimitAsk": "对数轴不能从 0 开始，把{{axis}}下限一起改成 {{to}} 吗？",
       "logLimitYes": "一起改",
       "logLimitNo": "先不改",
@@ -1070,8 +1068,6 @@
       "reviseNotLicensed": "高级版没有解锁，没能重改",
       "reviseUndoBlocked": "图在应用之后又改过，没法替你撤回。先在卡片上撤销，再来批注",
       "groupMetaNote_other": "按批注改过 · {{count}} 处改动",
-      "layoutHeading_other": "排版 · {{count}} 张图",
-      "layoutGroupMeta_other": "{{count}} 张图",
       "noteHere": "这一处",
       "stageLabel": "看什么",
       "stageFigure": "对比图",
@@ -1112,12 +1108,14 @@
         "bad_value": "给出的值不可用，这次没动",
         "out_of_range": "值超出范围，这次没动",
         "duplicate_target": "同一个对象被改了两次，这次没动",
+        "label_no_room": "有个标签放不下，找不到不压住别的对象的位置，这次没动",
         "needs_measurement": "这条标注要锚在图里的数据点或元素上，这张图没量到，这次没动",
         "needs_confirmation": "这条统计标注不在你说的话里，这次没动",
         "provenance_data": "这条统计标注要有数据才能核，这里没有，这次没动",
         "bad_item": "这条标注的写法不对，这次没动",
         "duplicate_name": "同一批标注里有两个同名的，这次没动",
         "unknown_ref": "标注指向的图或元素不存在，这次没动",
+        "ambiguous_ref": "标注指向的名字在画布上不止一个对象，这次没动",
         "anchor_unresolvable": "标注要放的位置算不出来，这次没动",
         "panel_transformed": "这张图旋转或翻转过，只能按外框放，这次没动",
         "bad_point": "标注的方位写得不对，这次没动",
@@ -1161,7 +1159,6 @@
         "center": "正中"
       },
       "many": "这 {{count}} 处"
-    },
-    "layoutGroup": "排版"
+    }
   }
 }
