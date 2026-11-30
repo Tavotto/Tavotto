@@ -218,16 +218,16 @@ def test_the_parasite_hides_position_and_visible_and_says_why(library):
     els = _by_gid(_manifest(library))
     par = els[PARASITE_GID]
     props = {f["prop"] for f in par["editable"]}
-    assert "position" not in props and "visible" not in props, (
-        f"寄生轴仍在宣称改不动的东西：{sorted(props & {'position', 'visible'})}"
-    )
+    dead = {"position", "visible", "aspect"}
+    assert not props & dead, f"寄生轴仍在宣称改不动的东西：{sorted(props & dead)}"
     assert par.get("resizable") is False
     assert {u["prop"]: u["reason"] for u in par.get("unsupported_props", [])} == {
         "position": "parasite_host_rect",
         "visible": "parasite_host_draw",
+        "aspect": "parasite_host_rect",
     }
-    # **不是一刀切**：同一张图上宿主的这两条照常给，寄生轴上其余的照常给
-    assert {"position", "visible"} <= {f["prop"] for f in els[HOST_GID]["editable"]}
+    # **不是一刀切**：同一张图上宿主的这几条照常给，寄生轴上其余的照常给
+    assert dead <= {f["prop"] for f in els[HOST_GID]["editable"]}
     assert {"ylim", "yscale", "grid_y"} <= props
 
 
