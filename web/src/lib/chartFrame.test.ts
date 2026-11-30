@@ -27,6 +27,7 @@ import {
   applyComputedFrameDraft,
   computedFramePatch,
   sourceFrameOverride,
+  sourceFrameValueFor,
   validComputedFrame,
   type PairedFrameAuthority,
 } from '@/lib/chartFrame'
@@ -223,6 +224,33 @@ describe('actual DOM preview translation and scale use F lengths plus S anchor o
     expect(target.getAttribute('transform')).toBe('matrix(2,0,0,2,-20,-70)')
     cancelPreview()
     expect(target.getAttribute('transform')).toBeNull()
+  })
+})
+
+describe('sourceFrameValueFor：S ↔ F 反向适配', () => {
+  const read = (prop: string, value: unknown) => sourceFrameValueFor(prop, value, authority, authority.inputIdentity)
+  const write = (prop: string, value: unknown) => sourceFrameOverride(
+    { gid: 'legend', prop, value } as never, authority, authority.inputIdentity,
+  ).value as number[]
+
+  it('loc_frac：零位移写回原值；竖直加 δ 不动水平分量', () => {
+    const s = [0.25, 0.4]
+    const f = read('loc_frac', s) as number[]
+    const back = write('loc_frac', f)
+    expect(back[0]).toBeCloseTo(s[0]!, 12)
+    expect(back[1]).toBeCloseTo(s[1]!, 12)
+    const moved = write('loc_frac', [f[0], f[1]! + 0.1])
+    expect(moved[0]).toBeCloseTo(s[0]!, 12)
+  })
+
+  it.each([
+    ['size_frac', [0.3, 0.2]],
+    ['endpoints_frac', [0.1, 0.2, 0.6, 0.7]],
+    ['points_frac', [0.1, 0.2, 0.4, 0.5, 0.6, 0.7]],
+    ['position', [0.2, 0.3, 0.4, 0.5]],
+  ])('%s 往返回到原值', (prop, value) => {
+    const back = write(prop, read(prop, value))
+    back.forEach((v, i) => expect(v).toBeCloseTo((value as number[])[i]!, 12))
   })
 })
 

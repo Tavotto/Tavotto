@@ -101,10 +101,10 @@ import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, retrySaveAction } from './s
 import { useInteractionStore } from './interactionStore'
 import { aliasClearPlan } from '@/lib/aliasOverrides'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
-import { exactPanelManifest, exactPanelRender, rejectArtifactRenders, renderEpoch, renderKeyOf, renderRequestIdentity, structuralPanelManifest, useRenderStore } from './renderStore'
+import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
 import { canEditPanel } from '@/lib/panelEditability'
-import { sourceFrameOverride, type PairedFrameAuthority } from '@/lib/chartFrame'
+import { sourceFrameOverride } from '@/lib/chartFrame'
 import { useSelectionStore } from './selectionStore'
 import { isolationScope } from './isolationStore'
 import { useTransformPrefs } from './transformPrefs'
@@ -1584,33 +1584,9 @@ export const optionLabel = (prop: string, value: string): string => {
  * 'none' 是给假实时手势用的：拖动 / scrub / 取色期间画面由 SVG 局部预览
  * 负责，手势结束由 flushRender 定稿。
  */
-/**
- * /2 面板的**精确配对帧**；渲染还不是这一版时给 `undefined`。
- *
- * 拖动基准用它把文档里存着的 S 锚点换算到 F（`exactFrameAuthority` 与
- * `sourceFrameValue` 是同一对）。判据：条目就是 `renderKeyOf(panel)`、真的配了帧、
- * 且这次渲染带回了 `chartRevision`——三者缺一，S ↔ F 换算就没有唯一答案。
- */
-export function exactFrameAuthority(panel: PanelObject): PairedFrameAuthority | undefined {
-  if (panel.chartFrame === undefined) return undefined
-  const render = exactPanelRender(useRenderStore.getState(), panel)
-  const frame = render?.renderFrame
-  if (!render || !frame || !render.chartRevision) return undefined
-  const identity = renderRequestIdentity(
-    panel.overrides,
-    panel.chart,
-    panel.chartSource,
-    figureOriginFor(panel),
-    panel.chartFrame.renderProfile,
-  )
-  return { inputIdentity: identity, renderRevision: render.chartRevision, frame }
-}
-
-/** /2 面板值以显示帧 F 为基准的分数 prop（引擎 `overrides._FRAC_ANCHORED` 加 axes
- * `position`；`size_mm` 是绝对 mm 不随帧换算）。写入侧 F→S 适配只作用在这几个。 */
-const FRAME_FRACTION_PROPS = new Set([
-  'pos_frac', 'loc_frac', 'size_frac', 'endpoints_frac', 'points_frac', 'position',
-])
+// 精确配对帧与 S ↔ F 双向换算的唯一出处；这里重导出给既有的 actions 消费方。
+import { chartFrameBaseline, chartFrameWrite, exactFrameAuthority, FRAME_FRACTION_PROPS } from '@/lib/chartFrameAuthority'
+export { chartFrameBaseline, chartFrameWrite, exactFrameAuthority }
 
 /**
  * N5 第 4 步的**写入侧**（与 interactions.ts 的 `frameBaseline` 注释同一份合同）：
