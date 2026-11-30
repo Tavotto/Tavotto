@@ -116,6 +116,24 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 
 修复会话默认预算翻倍：`max_turns` 40 → 80、`max_total_tokens` 600 000 → 1 200 000、`max_seconds` 1800 → 3600（`fixsession.FIX_LIMITS`；工具超时跟随）。到点仍照旧收尾、不追问。token 花的是用户自己的模型额度：连接 AI 卡片 / 设置里关于花费的说明若写了具体上限，同步改。
 
+## 修订：R 环境（2026-11-30）
+
+「用 R 运行」（ADR 0224，原生 ggplot2）真机实测里，新手最常卡在 R 环境而不是脚本本身：缺 ggplot2 / svglite / jsonlite、Homebrew 版 R 只能从源码编译（一次可达十分钟）、装包中断留下 `00LOCK`、Rscript 找不到或包库不可写。ADR 0224 已在「用 R 运行」的卡片与对话框上给了一键装包；本节让修复 Agent 也会处理这些情况，口径与本 ADR 和 ADR 0149 一致。**1.0 纪律：扩大修复能力，维护者 2026-11-30 裁决沿用本 ADR 的豁免（「豁免」），已登记 §1.8。**
+
+### 十二、R 环境（§5）
+
+1. **入口与路由**：「用 R 运行」失败（会话卡片 / 对话框）的次按钮「让 AI 修复」开一次修复会话，上下文带 R 的稳定失败码（`r_packages_missing` / `r_package_missing` / `r_install_*` / `interpreter_not_executable` 等）、Rscript 路径、包库目录与 R 的报错原文（过 ADR 0149 §三 脱敏）。ADR 0148 的路由加一条：**原生 R 的环境类失败 → R 环境修复**；「转成 Matplotlib」仍是 R 脚本无法原生运行时的出口，两者不互相替代。
+2. **工具**（叶子模块 `fixtools/rtools.py`，只导出 `R_TOOLS`，只依赖 `base` / `readscope`）：
+   - `read_r_environment`（`observe` 档）：Rscript 路径与版本、`pkgType`、`.libPaths()`、必需包缺哪些、目标包库能否写、目标包库里有无我们中断留下的 `00LOCK` 标记、Cairo PDF 设备能否打开。只读，不执行用户脚本。
+   - `install_r_packages(packages)`（`user_env` 档）：复用 ADR 0224 的安装路径——包名过 CRAN 名白名单正则、以参数而非代码传给 R、装进用户自己的 R 包库（或「用 R 运行」选定的库目录），镜像按 `netregion.region_is_cn` 选（国内清华 CRAN，其余 cloud.r-project.org）。**每个修复会话第一次装时弹卡**（维护者 2026-11-30「可以」），卡上写清两件事：会改动你的 R 包库、会把包名发给 CRAN 镜像；同一会话之后不再问。装前记快照（装了哪些包），可按快照卸回。超时上限与源码编译同 ADR 0224（30 分钟），超时后逐包核实而不是全算失败。
+   - `clear_r_install_lock(library)`（`tavotto` 档，弹卡）：**只清 Tavotto 自己中断安装时记下标记的那个库**里的 `00LOCK` / `00LOCK-*`；没有标记、库不一致一律拒绝——用户可能正在 RStudio 里装包。
+   - `set_r_runtime(rscript, library)`（`tavotto` 档，弹卡，快照可回滚）：记住这个脚本用哪个 Rscript、哪个包库；改的是 Tavotto 自己的设置，不动用户环境。
+   - `run_r_selftest`（`run` 档）：用当前设置实测加载必需包并打开 Cairo PDF 设备，结果形状同 `run_environment_selftest`。
+3. **没装 R**：不提权安装 R。在 `resources/system_components.json` 加一个手动项（CRAN 官方下载页 + 一句为什么），走 §九-3 的「请你来装」卡；用户点「装好了」后 Agent 用 `read_r_environment` 复验（维护者 2026-11-30 选推荐）。
+4. **已知问题表加 R 条目**（按稳定 `error_code` 匹配，随版本发）：Homebrew R 源码编译慢、macOS 缺 XQuartz 时 Cairo 打不开、系统包库不可写、安装中断后的 `00LOCK`、Windows 非 ASCII 用户名下的用户库路径。
+5. **评测**：`scripts/eval/fix_compat` 的 environment 家族加 R 题（缺包 / 残留锁 / Rscript 无效），只用开发期故障注入。
+6. **不变的边界**：除用户自己的脚本外不执行任意 R 代码；不写系统库；不提权；包名只认白名单正则；出站只有包名到 CRAN 镜像。
+
 ### 修订分期
 
 | 期 | 内容 | 风险档 |
@@ -126,6 +144,10 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 | 10 | §十-1 白名单检索 + `read_reference` + 隐私说明 | high（出站） |
 | 11 | §十-2 模型自带搜索（逐提供方） | high |
 | 12 | §九-3 系统组件清单 + `install_system_component` + 「请你来装」卡 | high（提权；Windows Lab 真机验） |
+| 13 | §十二-2 `read_r_environment` + `run_r_selftest` + §十二-1 入口与路由（依赖 ADR 0224 合入） | high |
+| 14 | §十二-2 `install_r_packages` + `set_r_runtime` | high（改用户 R 库、出站包名） |
+| 15 | §十二-2 `clear_r_install_lock` + §十二-3 「请你来装」R 手动项 | high |
+| 16 | §十二-4 已知问题 R 条目 + §十二-5 评测 R 题 | normal |
 
 ## 修订：第二轮改进（2026-12-02）
 
