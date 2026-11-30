@@ -145,6 +145,25 @@ describe('多画布数据层', () => {
     expect(s().past).toHaveLength(2)
   })
 
+  it('commitCanvas 写非激活画布也照 undoAlso：撤销后与写激活画布时一致', () => {
+    const s = () => useDocumentStore.getState()
+    const firstId = s().activeCanvasId
+    s().commit(literal('加字A'), (d) => {
+      d.objects.push(text('t1', 'A'))
+    })
+    s().addCanvas()
+    s().commitCanvas(firstId, literal('改字号'), (d) => void ((d.objects[0] as TextObject).sizePt = 7), {
+      undoAlso: (d) => void ((d.objects[0] as TextObject).bold = true),
+    })
+    s().switchCanvas(firstId)
+    s().undo()
+    const t = s().doc.objects[0] as TextObject
+    expect([t.sizePt, t.bold]).toEqual([9, true])
+    s().redo()
+    const r = s().doc.objects[0] as TextObject
+    expect([r.sizePt, r.bold]).toEqual([7, false])
+  })
+
   it('commitCanvas 写非激活画布清掉它的重做栈', () => {
     const s = () => useDocumentStore.getState()
     const firstId = s().activeCanvasId

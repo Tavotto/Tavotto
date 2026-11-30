@@ -864,8 +864,15 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const [next, patches, inverse] = produceStamped(base, recipe, opts)
     if (!patches.length) return false
     const session = state.canvasSessions[id] ?? { past: [], future: [] }
-    const sizeBasis = sizeBasisOf(base, next, patches)
-    const entry = { label, patches, inverse, ...(sizeBasis.length ? { sizeBasis } : {}) }
+    let entry: HistoryEntry
+    if (opts?.undoAlso) {
+      // 与 commit 同一写法：撤销落在「操作之前 + undoAlso」上，重做先撤掉 extra 再重放
+      const [, extra, extraInverse] = produceWithPatches(base, opts.undoAlso)
+      entry = { label, patches: [...extraInverse, ...patches], inverse: [...inverse, ...extra] }
+    } else {
+      const sizeBasis = sizeBasisOf(base, next, patches)
+      entry = { label, patches, inverse, ...(sizeBasis.length ? { sizeBasis } : {}) }
+    }
     set({
       canvases: state.canvases.map((c) => (c.id === id ? docToCanvas(next, id) : c)),
       // 走 pushHistory：编辑埋点 / 活动信号与激活画布的 commit 一样（栈是那块画布的）
