@@ -143,6 +143,12 @@
   - `text.family`：`canvas, texts, family`，`family` 必须取自那条要求的名单。
   - 字号与字体两类操作由开源侧**交给免费的 specfix 事务落地**（`specfix.transaction`，只修 `texts` 对应的元素，目标值写进这次事务用的规范）：层级、回滚、真实渲染裁决都照单图修正走，不另写一份改字号的逻辑。specfix 没修成的那条退回 `confirm`。
 - **分图标签不能一起改**：这本刊有 `text_role = panel_label` 的要求时，`text.size` 不许带 `panel_label = true` 的文字；画布 `panel_labels_known = false` 时，这块画布上那条 `font_size_max` 只回 `confirm`。
+- **组件怎么对待带条件的行**（维护者 2026-11-30 按 rev27 真实刊包定）：期刊线照原文把范围抄进 `condition_text`，同时在原文字面写明时补有名字的条件（`text_role`、`column`）。所以 `has_condition_text = true` 很常见（Nature 的「all other text」7 pt 上限就是），它本身**不**挡按钮，按检查项分：
+  - 栏宽：每档各一条、互为备选。图已经是某一档时，那档判过的回 `pass`、其余档回 `not_applicable`；一档都不是时，能改宽度的画布每档各给一个 `canvas.width`，只有一档可选并且是判过、不带条件文字的行才回 `fixable`，否则都回 `choose`（要用户点）。开源侧按最终页宽再定一次：最终是某一档时，别的档一律 `not_applicable`，不再给按钮。
+  - 字号：`text_role` 只认 `panel_label` / `other_text`，别的取值或带 `column` 条件只回 `confirm`。只改这条要求管的、不满足的、可编辑的文字，目标值就是要求的数（页面上的有效字号）；有不满足的文字改不了（画布级文字），这块画布只回 `confirm`。判过的行带条件文字时回 `choose` 不回 `fixable`，不在第一次核对时自动改。
+  - 字体：只有不带条件文字、条件里只有 `text_role`（或没有）、语气不是 `example` / `permitted` 的名单才给 `text.family`。「Symbol font for Greek characters」这种范围只写在文字里的名单，组件分不出管哪些字，只回 `confirm`。
+  - 位图分辨率、数据线宽：判过的行看画布的 `preflight` 里有没有对应规则，没有回 `pass`，否则 `confirm`，不给操作。
+  - 每条要求对每块画布都回一项 `per_canvas`；一个操作只属于一条要求、一块画布。满足了但不是判过的行回 `confirm`（不给操作）：`pass` 只给判过的行。
 - 开源侧逐条校验：`ref` 是本次发出去的、数值有限、字号在 1–200 pt、图幅不越过 2000 mm、字体在名单里、`pass` 只落在判过的行上、操作不指向 `editable = false` 的文字。
 - **`pass` 由开源侧在最终画布上重新判**：栏宽按最终页宽；其余按 `journals.SEVERITY_BUMP` 找到预检规则，对最终渲染再跑一次免费预检，不报才算。组件说 `pass` 但重判不符合的，退回 `confirm`。用户点了却没改成的，同样退回 `confirm`，按钮不再出现。
 - 落地后再核一遍：specfix 实际改动的元素必须都在这条操作的 `texts` 里，并且没有分图标签。改完重新量，用量到的值对照要求判状态，不信组件给的 `size_pt`。图宽改动先落、重新量，再算字号（有效字号 = 字号 × 缩放）。**任何一条不过，整份结果作废**，按「这次没法一键改」处理，所有要求退回 `confirm`，文档不动。未知的 op 或 state 同样整份作废。
