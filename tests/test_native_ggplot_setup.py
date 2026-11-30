@@ -32,8 +32,15 @@ if script == "ggplot_find_objects.R":
     print(os.environ.get("FAKE_R_FIND", ""))
 elif script == "ggplot_install_packages.R":
     failing = set(filter(None, os.environ.get("FAKE_R_FAIL", "").split(",")))
+    for note in filter(None, os.environ.get("FAKE_R_NOTES", "").split("|")):
+        print("TAVOTTO_NOTE\t" + note)
     for name in sys.argv[4].split(","):
         print("TAVOTTO_INSTALL\\t" + ("FAIL" if name in failing else "OK") + "\\t" + name)
+elif script == "ggplot_check_packages.R":
+    done = set(filter(None, os.environ.get("FAKE_R_DONE", "").split(",")))
+    print("TAVOTTO_TARGET\t" + (sys.argv[4] if len(sys.argv) > 4 else os.environ["FAKE_R_TARGET"]))
+    for name in filter(None, sys.argv[3].split(",")):
+        print("TAVOTTO_INSTALL\t" + ("OK" if name in done else "FAIL") + "\t" + name)
 """
 
 
@@ -198,11 +205,154 @@ def test_install_failure_names_the_packages_and_keeps_what_worked(desktop, monke
     assert body["installed"] == ["ggplot2"] and body["failed"] == ["svglite"]
 
 
-def test_install_counts_packages_the_script_never_reported_as_failed(desktop, monkeypatch):
-    monkeypatch.setattr(nativeggplot_setup, "_run", lambda *a, **k: None)  # 超时
-    response = _install(desktop)
+def _kill_install(monkeypatch):
+    """只让「装包」那一次超时（被杀），别的 R 调用（核对）照常跑。"""
+    real = nativeggplot_setup._run
+
+    def run(command, cwd, timeout):
+        if "ggplot_install_packages.R" in " ".join(command):
+            return None
+        return real(command, cwd, timeout)
+
+    monkeypatch.setattr(nativeggplot_setup, "_run", run)
+
+
+def test_install_timeout_sorts_installed_from_not_yet_and_asks_to_retry(
+    desktop, monkeypatch, tmp_path
+):
+    _kill_install(monkeypatch)
+    monkeypatch.setenv("FAKE_R_DONE", "ggplot2")
+    lib = tmp_path / "库"
+    lib.mkdir()
+    response = _install(desktop, library=str(lib))
     assert response.status_code == 502
-    assert response.get_json()["params"] == {"packages": "ggplot2, svglite"}
+    body = response.get_json()
+    assert body["code"] == "r_install_timeout"
+    assert body["params"] == {"packages": "svglite"}
+    assert body["installed"] == ["ggplot2"] and body["failed"] == ["svglite"]
+
+
+def test_install_timeout_with_everything_in_place_counts_as_done(desktop, monkeypatch, tmp_path):
+    _kill_install(monkeypatch)
+    monkeypatch.setenv("FAKE_R_DONE", "ggplot2,svglite")
+    lib = tmp_path / "库"
+    lib.mkdir()
+    response = _install(desktop, library=str(lib))
+    assert response.status_code == 200 and response.get_json()["failed"] == []
+
+
+def test_install_timeout_is_a_thirty_minute_limit():
+    assert nativeggplot_setup.INSTALL_TIMEOUT_SECONDS == 1800
+
+
+def _marker(tmp_path):
+    return tmp_path / "data" / nativeggplot_setup.INTERRUPTED_MARKER
+
+
+def test_killed_install_leaves_a_marker_naming_the_library(desktop, monkeypatch, tmp_path):
+    _kill_install(monkeypatch)
+    lib = tmp_path / "库"
+    lib.mkdir()
+    _install(desktop, library=str(lib))
+    data = json.loads(_marker(tmp_path).read_text(encoding="utf-8"))
+    assert data["library"] == str(lib) and data["time"] > 0
+
+
+def _lock_library(tmp_path, name="库"):
+    lib = tmp_path / name
+    (lib / "00LOCK-ggplot2").mkdir(parents=True)
+    (lib / "00LOCK").mkdir()
+    (lib / "00LOCK-ggplot2" / "partial").write_text("x", encoding="utf-8")
+    (lib / "ggplot2").mkdir()
+    return lib
+
+
+def test_stale_locks_are_removed_only_when_we_marked_this_library(desktop, tmp_path):
+    lib = _lock_library(tmp_path)
+    _marker(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    _marker(tmp_path).write_text(json.dumps({"library": str(lib), "time": 1}), encoding="utf-8")
+    assert _install(desktop, library=str(lib)).status_code == 200
+    assert not (lib / "00LOCK-ggplot2").exists() and not (lib / "00LOCK").exists()
+    assert (lib / "ggplot2").is_dir(), "只删锁，不碰已装的包"
+    assert not _marker(tmp_path).exists(), "清完锁就清标记"
+
+
+def test_locks_are_left_alone_without_a_marker(desktop, tmp_path):
+    lib = _lock_library(tmp_path)  # 用户可能正在 RStudio 里装：那把锁是活的
+    assert _install(desktop, library=str(lib)).status_code == 200
+    assert (lib / "00LOCK-ggplot2").is_dir() and (lib / "00LOCK").is_dir()
+
+
+def test_locks_are_left_alone_when_the_marker_names_another_library(desktop, tmp_path):
+    lib = _lock_library(tmp_path)
+    other = tmp_path / "别的库"
+    other.mkdir()
+    _marker(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    _marker(tmp_path).write_text(json.dumps({"library": str(other), "time": 1}), encoding="utf-8")
+    assert _install(desktop, library=str(lib)).status_code == 200
+    assert (lib / "00LOCK-ggplot2").is_dir()
+    assert _marker(tmp_path).exists(), "别的库的标记留着"
+
+
+def test_default_library_is_resolved_by_r_before_comparing_with_the_marker(
+    desktop, monkeypatch, tmp_path
+):
+    lib = _lock_library(tmp_path, "默认库")
+    monkeypatch.setenv("FAKE_R_TARGET", str(lib))
+    _marker(tmp_path).parent.mkdir(parents=True, exist_ok=True)
+    _marker(tmp_path).write_text(json.dumps({"library": str(lib), "time": 1}), encoding="utf-8")
+    assert _install(desktop).status_code == 200
+    assert not (lib / "00LOCK-ggplot2").exists()
+
+
+@pytest.mark.parametrize(
+    ("notes", "code", "packages"),
+    [
+        (
+            "package ‘notapkg123’ is not available for this version of R",
+            "r_package_unavailable",
+            "notapkg123",
+        ),
+        (
+            "package 'notapkg123' is not available (for R version 4.5.0)",
+            "r_package_unavailable",
+            "notapkg123",
+        ),
+        (
+            "unable to access index for repository https://x: cannot open URL 'https://x/PACKAGES'",
+            "r_install_offline",
+            "ggplot2, svglite",
+        ),
+        ("Could not resolve host: cloud.r-project.org", "r_install_offline", "ggplot2, svglite"),
+        ("Timeout was reached", "r_install_offline", "ggplot2, svglite"),
+        ("cannot open the connection", "r_install_offline", "ggplot2, svglite"),
+        # 断网时 R 同时报 is not available：先说网络，别让人去改没写错的包名
+        (
+            "unable to access index for repository x|package ‘ggplot2’ is not available",
+            "r_install_offline",
+            "ggplot2, svglite",
+        ),
+        ("ERROR: compilation failed for package ‘svglite’", "r_install_failed", "ggplot2, svglite"),
+        ("", "r_install_failed", "ggplot2, svglite"),
+    ],
+)
+def test_install_failure_reason_is_read_from_rs_own_words(
+    desktop, monkeypatch, notes, code, packages
+):
+    monkeypatch.setenv(
+        "FAKE_R_FAIL",
+        "ggplot2,svglite" if code != "r_package_unavailable" else "ggplot2,svglite,notapkg123",
+    )
+    monkeypatch.setenv("FAKE_R_NOTES", notes)
+    body = _install(
+        desktop,
+        packages=["ggplot2", "svglite", "notapkg123"]
+        if code == "r_package_unavailable"
+        else ["ggplot2", "svglite"],
+    ).get_json()
+    assert body["code"] == code
+    expected = packages if code != "r_package_unavailable" else "notapkg123"
+    assert body["params"] == ({} if code == "r_install_offline" else {"packages": expected})
 
 
 def test_install_rejects_an_rscript_that_is_not_rscript(desktop, tmp_path):
@@ -312,10 +462,16 @@ def test_find_objects_script_never_evaluates_the_users_code():
     assert not re.search(r"parse\(\s*text", code)
 
 
-def test_install_script_takes_data_from_argv_and_runs_no_shell():
-    code = _code("ggplot_install_packages.R")
+@pytest.mark.parametrize("name", ["ggplot_install_packages.R", "ggplot_check_packages.R"])
+def test_install_scripts_take_data_from_argv_and_run_no_shell(name):
+    code = _code(name)
     assert "commandArgs(trailingOnly = TRUE)" in code
     assert not re.search(r"\b(eval|evalq|parse|source|system2?|shell)\s*\(", code)
+
+
+def test_install_script_re_emits_installer_chatter_as_tagged_lines_only():
+    code = _code("ggplot_install_packages.R")
+    assert "muffleWarning" in code and "muffleMessage" in code and "TAVOTTO_NOTE" in code
 
 
 def test_objects_timeout_is_not_reported_as_a_syntax_error(desktop, monkeypatch):

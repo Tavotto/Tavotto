@@ -626,6 +626,9 @@ USER_VISIBLE_CODES = {
     "bad_request": set(),
     # 「用 R 运行」装缺的包 / 读脚本里的图（`engine/nativeggplot_setup.py`）
     "r_install_failed": {"packages"},
+    "r_install_timeout": {"packages"},
+    "r_install_offline": set(),
+    "r_package_unavailable": {"packages"},
     "r_script_unparsable": set(),
     "r_setup_timeout": set(),
     "bad_patches": set(),
@@ -946,6 +949,8 @@ NON_UI_CODES = {
 
 #: 只给前端程序用、不进文案的 params（不要求占位符）。`session`：占着脚本的那次会话 id，前端据此接上它。
 DATA_ONLY_PARAMS = {
+    # 没装上的包名：前端按它判断卡片 / 对话框里还缺什么，文案只说「接着装」
+    "r_install_timeout": {"packages"},
     "ai_script_busy": {"session"},
     "eps_annotations_unsupported": {"operation"},
     # `id` 是文件 id，前端据它定位那张图；文案只按 `name`（图名）说话（T-009）

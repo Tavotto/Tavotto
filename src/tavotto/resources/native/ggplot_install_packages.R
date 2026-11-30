@@ -4,10 +4,17 @@
 # Usage: Rscript --vanilla ggplot_install_packages.R <repo url> <pkg,pkg,...> [<library dir>]
 # Package names are validated against the CRAN name pattern before they get
 # here and are passed as data (argv), never spliced into R code.
-# Output: "TAVOTTO_INSTALL\t<OK|FAIL>\t<package>" per package, or
-# "TAVOTTO_ERROR\t<code>".
+# Output: "TAVOTTO_NOTE\t<one-line message or warning from install.packages>"
+# (so the caller can tell "not on CRAN" from "no network"), then
+# "TAVOTTO_INSTALL\t<OK|FAIL>\t<package>" per package, or "TAVOTTO_ERROR\t<code>".
+# Everything install.packages says is muffled and re-emitted as tagged lines,
+# so nothing leaks onto stdout outside the tagged protocol.
 
 emit <- function(...) writeLines(paste0(...), stdout())
+note <- function(text) {
+  text <- gsub("[\r\n\t]+", " ", paste(text, collapse = " "))
+  emit("TAVOTTO_NOTE\t", substr(text, 1L, 400L))
+}
 
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2L) {
@@ -35,8 +42,14 @@ target <- normalizePath(target, winslash = "/", mustWork = TRUE)
 .libPaths(c(target, .libPaths()))
 options(timeout = max(300, getOption("timeout")))
 
-try(utils::install.packages(packages, lib = target, repos = c(CRAN = repo), quiet = TRUE),
-    silent = TRUE)
+withCallingHandlers(
+  tryCatch(
+    utils::install.packages(packages, lib = target, repos = c(CRAN = repo), quiet = TRUE),
+    error = function(error) note(conditionMessage(error))
+  ),
+  warning = function(w) { note(conditionMessage(w)); invokeRestart("muffleWarning") },
+  message = function(m) { note(conditionMessage(m)); invokeRestart("muffleMessage") }
+)
 for (package in packages) {
   ok <- tryCatch(requireNamespace(package, lib.loc = target, quietly = TRUE),
                  error = function(error) FALSE)

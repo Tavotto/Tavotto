@@ -15,29 +15,39 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
+import time
 from contextlib import suppress
 from pathlib import Path
 
-from . import nativeggplot, netregion
+from . import config, nativeggplot, netregion
 from .runtime import CREATE_NO_WINDOW
 
 FIND_OBJECTS = nativeggplot._RESOURCES / "ggplot_find_objects.R"
 INSTALL_PACKAGES = nativeggplot._RESOURCES / "ggplot_install_packages.R"
+CHECK_PACKAGES = nativeggplot._RESOURCES / "ggplot_check_packages.R"
 
 #: 国内用清华 CRAN 镜像，其余用 R 官方云镜像。判据只在 `netregion.region_is_cn`。
 CRAN_MIRROR_CN = "https://mirrors.tuna.tsinghua.edu.cn/CRAN/"
 CRAN_MIRROR_GLOBAL = "https://cloud.r-project.org"
 
 FIND_TIMEOUT_SECONDS = 20
-INSTALL_TIMEOUT_SECONDS = 600
+#: Homebrew 的 R 默认从源码装（pkgType=source），要编译，ggplot2 全家桶动辄十几分钟。
+INSTALL_TIMEOUT_SECONDS = 1800
+CHECK_TIMEOUT_SECONDS = 60
+#: 超时杀进程时记在 `config.data_dir()` 下的标记：哪个库、什么时候。
+INTERRUPTED_MARKER = "r_install_interrupted.json"
 MAX_PACKAGES = 10
 #: CRAN 包名：字母开头、字母数字和点、不以点结尾、至少两个字符。
 PACKAGE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]$")
 
 ERROR_CODES = (
     "r_install_failed",
+    "r_install_timeout",
+    "r_install_offline",
+    "r_package_unavailable",
     "r_script_unparsable",
     "r_setup_timeout",
     "r_packages_missing",
@@ -144,8 +154,103 @@ def find_objects(rscript: str, script: Path, library: str | None) -> dict:
     raise SetupError("r_script_unparsable", "Could not read the R script.")
 
 
+#: R 说「连不上镜像」的几种写法（有的平台是 warning，有的是 error）
+_OFFLINE = re.compile(
+    r"cannot open URL|unable to access index|Could not resolve host|Timeout was reached"
+    r"|cannot open the connection",
+    re.IGNORECASE,
+)
+_UNAVAILABLE = re.compile(r"package\s+['\u2018\"]?([^'\u2019\"\s]+)['\u2019\"]?\s+is not available")
+
+
+def _classify(notes: list[str], failed: list[str]) -> tuple[str, list[str]]:
+    """按 R 自己的说法分失败原因：（码，涉及的包）。
+
+    离线优先：断网时 R 会**同时**报「unable to access index」和每个包的「is not available」，
+    把它说成「CRAN 上没有」会让人去改一个没写错的包名。
+    """
+    text = "\n".join(notes)
+    if _OFFLINE.search(text):
+        return "r_install_offline", failed
+    named = [name for name in _UNAVAILABLE.findall(text) if name in failed]
+    if named:
+        return "r_package_unavailable", list(dict.fromkeys(named))
+    return "r_install_failed", failed
+
+
+def _marker_path() -> Path:
+    return config.data_dir() / INTERRUPTED_MARKER
+
+
+def _same_dir(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))
+
+
+def _record_interruption(target: str | None) -> None:
+    """超时被杀时记一笔：这个库里可能留着 00LOCK-*，下次装之前要清。"""
+    if not target:
+        return
+    with suppress(OSError):
+        path = _marker_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"library": target, "time": time.time()}), encoding="utf-8")
+
+
+def _check(
+    rscript: str, packages: list[str], library: str | None
+) -> tuple[str | None, list[str], list[str]]:
+    """再起一个短 R：目标库在哪、逐个看装上没有。R 起不来就都算没装上、库位置未知。"""
+    command = [rscript, "--vanilla", str(CHECK_PACKAGES), ",".join(packages)]
+    if library:
+        command.append(library)
+    text = _run(command, None, CHECK_TIMEOUT_SECONDS) or ""
+    targets = _lines(text, "TAVOTTO_TARGET")
+    target = targets[0][1] if targets and len(targets[0]) == 2 else (library or None)
+    installed: list[str] = []
+    for _, status, name in (row for row in _lines(text, "TAVOTTO_INSTALL") if len(row) == 3):
+        if name in packages and status == "OK":
+            installed.append(name)
+    return target, installed, [name for name in packages if name not in installed]
+
+
+def _clear_stale_locks(rscript: str, library: str | None) -> None:
+    """只在**我们自己**杀过上一次安装、且标记的库就是这次的目标库时，才删 00LOCK*。
+
+    没有标记就绝不删：用户可能正在 RStudio 里往同一个库装包，那把锁是活的。
+    """
+    path = _marker_path()
+    try:
+        marker = json.loads(path.read_text(encoding="utf-8"))
+        marked = marker["library"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if not isinstance(marked, str) or not marked:
+        return
+    target = library
+    if not target:
+        target, _, _ = _check(rscript, [], None)
+    if not target or not _same_dir(marked, target):
+        return
+    root = Path(marked)
+    with suppress(OSError):
+        for entry in root.iterdir():
+            if (
+                entry.is_dir()
+                and not entry.is_symlink()
+                and (entry.name == "00LOCK" or entry.name.startswith("00LOCK-"))
+            ):
+                shutil.rmtree(entry, ignore_errors=True)
+    with suppress(OSError):
+        path.unlink()
+
+
 def install_packages(rscript: str, packages: list[str], library: str | None) -> dict:
-    """装进用户自己的库并逐个核实：`{installed, failed}`。有没装上的包就抛 `r_install_failed`（带这两张表）。"""
+    """装进用户自己的库并逐个核实：`{installed, failed}`。
+
+    有没装上的包就抛带这两张表的 `SetupError`：超时 `r_install_timeout`、没网 `r_install_offline`、
+    CRAN 查无此包 `r_package_unavailable`，其余 `r_install_failed`。
+    """
+    _clear_stale_locks(rscript, library)
     command = [
         rscript,
         "--vanilla",
@@ -156,19 +261,33 @@ def install_packages(rscript: str, packages: list[str], library: str | None) -> 
     if library:
         command.append(library)
     text = _run(command, None, INSTALL_TIMEOUT_SECONDS)
-    installed: list[str] = []
-    failed: list[str] = []
-    if text is not None:
-        for _, status, name in (row for row in _lines(text, "TAVOTTO_INSTALL") if len(row) == 3):
-            if name in packages:
-                (installed if status == "OK" else failed).append(name)
-    # 没有逐个回报的（超时 / R 没起来 / 库不可用）一律算没装上
+    if text is None:
+        # 被杀了：不把全部包算失败，再起短 R 如实分出装上的和没装上的；库里留下的锁下次装之前清
+        target, installed, failed = _check(rscript, packages, library)
+        _record_interruption(target)
+        if not failed:
+            return {"installed": installed, "failed": []}
+        raise SetupError(
+            "r_install_timeout",
+            f"Installing took too long; not installed yet: {', '.join(failed)}",
+            {"packages": ", ".join(failed)},
+            installed=installed,
+            failed=failed,
+        )
+    installed = []
+    failed = []
+    for _, status, name in (row for row in _lines(text, "TAVOTTO_INSTALL") if len(row) == 3):
+        if name in packages:
+            (installed if status == "OK" else failed).append(name)
+    # 没有逐个回报的（R 没起来 / 库不可用）一律算没装上
     failed.extend(name for name in packages if name not in installed and name not in failed)
     if failed:
+        notes = [row[1] for row in _lines(text, "TAVOTTO_NOTE") if len(row) >= 2]
+        code, named = _classify(notes, failed)
         raise SetupError(
-            "r_install_failed",
-            f"These R packages could not be installed: {', '.join(failed)}",
-            {"packages": ", ".join(failed)},
+            code,
+            f"These R packages could not be installed: {', '.join(named)}",
+            {} if code == "r_install_offline" else {"packages": ", ".join(named)},
             installed=installed,
             failed=failed,
         )
