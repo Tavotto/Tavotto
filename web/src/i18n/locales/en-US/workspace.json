@@ -570,7 +570,7 @@
   "nativeSession": {
     "allowMcpEditing": "Allow MCP editing",
     "mcpEditingReady": "MCP can open this R figure for one hour or until you return to R.",
-    "mcpEditingFailed": "Could not enable MCP editing. Check that the R figure is still open in {{product}}.",
+    "mcpEditingFailed": "Could not enable MCP editing. Check that the R figure is still open in Tavotto.",
     "assetConflict": "These figures are bound to another running session. This run didn’t take them over: {{stems}}",
     "cardAria": "Tavotto Run session: {{target}}",
     "detach": "Detach",
@@ -873,7 +873,7 @@
       "command": "R connection command",
       "copyCommand": "Copy R command",
       "copiedCommand": "R command copied",
-      "consoleInstructions": "Run this command in your existing R console within {{seconds}} seconds. When you finish editing, choose Return to the same R console in {{product}}.",
+      "consoleInstructions": "Run this command in your existing R console within {{seconds}} seconds. When you finish editing, choose Return to the same R console in Tavotto.",
       "done": "Close",
       "inviteFailed": "Couldn’t generate the R connection command.",
       "object": "Plot object",
