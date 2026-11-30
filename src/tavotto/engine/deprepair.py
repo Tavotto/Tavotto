@@ -2678,9 +2678,12 @@ def _run_pip(
             errors="replace",
             env=env,
             creationflags=runtime.CREATE_NO_WINDOW,
+            # POSIX 自成进程组：取消 / 超时能连 PEP 517 构建后端与编译器子进程一起收掉（`_kill`）；Windows 靠下面的 Job
+            start_new_session=os.name != "nt",
         )
     except OSError as exc:
         return ERROR_FAILED, str(exc)
+    _own_pip_tree(proc)
     if on_started is not None:
         try:
             on_started()
@@ -2714,18 +2717,65 @@ def _run_pip(
             reader.join(timeout=2.0)
             return ERROR_TIMEOUT, "".join(chunks)
     reader.join(timeout=5.0)
+    _close_pip_scope(proc)
     out = "".join(chunks)
     if proc.returncode != 0:
         return classify_pip_failure(out), out
     return "", out
 
 
+#: 真 `Popen` 类（测试会把 `subprocess.Popen` 换成桩，`isinstance` 不能对着被换掉的名字判）
+_REAL_POPEN = subprocess.Popen
+
+
+def _own_pip_tree(proc) -> None:
+    """给**自己刚起的** pip 配它的纳管范围（POSIX 进程组 / Windows Job Object），记在 `proc` 上给 `_kill` 用。
+
+    复用 `desktopproc._scope_for`（桌面进程所有者那一套，唯一出处）；只对真 `Popen` 生效（测试桩没有
+    自己的进程组，绝不拿桩的 pid 去发信号）。配不上就静默退化为只杀直接子进程。"""
+    if not isinstance(proc, _REAL_POPEN):
+        return
+    try:
+        from . import desktopproc
+
+        proc._tavotto_scope = desktopproc._scope_for(proc)  # noqa: SLF001
+    except Exception:  # noqa: BLE001 — 退化为只杀 pip 本身，不影响安装
+        LOG.debug("pip 进程树纳管失败，取消时只结束 pip 本身", exc_info=True)
+
+
 def _kill(proc: subprocess.Popen) -> None:
+    """结束这次 pip 及它起的整棵进程树（源码构建的后端 / 编译器），并等到树确认空再返回，
+    这样安装器返回、环境锁放掉之后不会还有构建进程在写环境。只动自己起的组 / Job，不按名字找。"""
+    scope = getattr(proc, "_tavotto_scope", None)
+    if scope is not None:
+        try:
+            scope.kill()
+        except Exception:  # noqa: BLE001
+            pass
     try:
         proc.kill()
         proc.wait(timeout=5.0)
     except (OSError, subprocess.SubprocessError):
         pass
+    if scope is not None:
+        try:
+            end = (
+                time.monotonic() + 5.0
+            )  # 组长已 reap；等组里其余成员（构建后端 / 编译器）也确认退出
+            while time.monotonic() < end and not scope.empty():
+                time.sleep(0.05)
+        except Exception:  # noqa: BLE001
+            pass
+        _close_pip_scope(proc)
+
+
+def _close_pip_scope(proc) -> None:
+    scope = getattr(proc, "_tavotto_scope", None)
+    if scope is not None:
+        try:
+            scope.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _run(argv: list[str], timeout: int) -> tuple[int, str]:

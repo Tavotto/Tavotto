@@ -668,3 +668,246 @@ def test_a_local_pure_python_sdist_really_installs_only_for_named_packages(
     )
     assert code == "", out
     assert _imports(target_python, "tvsrcouter") and _imports(target_python, "tvsrcinner")
+
+
+# =========================================================================== Codex #2414 P2：进程树 / 回滚
+HANG_BACKEND = textwrap.dedent(
+    """
+    import os, subprocess, sys, time
+
+    def build_wheel(wheel_directory, config_settings=None, metadata_directory=None):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)"])
+        with open(os.environ["TV_CHILD_PIDFILE"], "w") as f:
+            f.write(str(child.pid))
+        time.sleep(600)
+    """
+)
+
+
+def make_hanging_sdist(root, name="tvhang"):
+    make_sdist(root, name)
+    src = root / "src" / f"{name}-1.0"
+    (src / "_backend.py").write_text(HANG_BACKEND, "utf-8")
+    with tarfile.open(root / "links" / f"{name}-1.0.tar.gz", "w:gz") as t:
+        t.add(src, arcname=f"{name}-1.0")
+
+
+def _pid_gone(pid, wait=5.0):
+    import time
+
+    end = time.time() + wait
+    while time.time() < end:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def _hang_env(tmp_path, monkeypatch):
+    root = tmp_path / "idx"
+    make_hanging_sdist(root)
+    pidfile = tmp_path / "child.pid"
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(root / "links"))
+    monkeypatch.setenv("TV_CHILD_PIDFILE", str(pidfile))
+    return pidfile
+
+
+def _wait_pidfile(pidfile, wait=60.0):
+    import time
+
+    end = time.time() + wait
+    while time.time() < end:
+        if pidfile.is_file() and pidfile.read_text().strip():
+            return int(pidfile.read_text().strip())
+        time.sleep(0.05)
+    raise AssertionError("构建后端没起来")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 进程组；Windows 分支见下面的形状用例")
+def test_cancel_during_a_source_build_ends_the_whole_build_tree(
+    tmp_path, monkeypatch, target_python
+):
+    pidfile = _hang_env(tmp_path, monkeypatch)
+    cancel = threading.Event()
+    threading.Thread(target=lambda: (_wait_pidfile(pidfile), cancel.set()), daemon=True).start()
+    code, _ = deprepair._pip_install(target_python, "tvhang", cancel, None, source_build=["tvhang"])
+    assert code == deprepair.ERROR_CANCELLED
+    assert _pid_gone(int(pidfile.read_text())), "构建后端起的子进程还活着"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX 进程组；Windows 分支见下面的形状用例")
+def test_timeout_during_a_source_build_ends_the_whole_build_tree(
+    tmp_path, monkeypatch, target_python
+):
+    import time
+
+    pidfile = _hang_env(tmp_path, monkeypatch)
+    argv = [
+        target_python, "-m", "pip", "install", "--no-index", "--find-links",
+        os.environ["PIP_FIND_LINKS"], "--no-binary", "tvhang", "tvhang",
+    ]  # fmt: skip
+    # 期限从「后端起来」才开始算：先让 pip 走到构建阶段，再让期限到
+    deadline = time.time() + 20
+    t0 = time.time()
+    code, _ = deprepair._run_pip(argv, threading.Event(), None, deadline=deadline)
+    assert code == deprepair.ERROR_TIMEOUT and time.time() - t0 < 60
+    assert pidfile.is_file(), "期限到时后端还没起来：用例没有测到构建阶段"
+    assert _pid_gone(int(pidfile.read_text())), "构建后端起的子进程还活着"
+
+
+def test_pip_is_started_as_its_own_process_group_and_killed_through_its_scope(monkeypatch):
+    """Windows 分支看形状：起 pip 要求自成进程组（POSIX）/ 入 Job（Windows），`_kill` 先让范围结束整棵树再 reap、最后关范围。"""
+    from tavotto.engine import desktopproc
+
+    seen = {}
+    real_popen = subprocess.Popen
+
+    def popen(*a, **k):
+        seen.update(k)
+        return real_popen(
+            [a[0][0], "-c", "import time; time.sleep(600)"],
+            **{kk: v for kk, v in k.items() if kk == "start_new_session"},
+        )
+
+    calls = []
+
+    class Scope:
+        def kill(self):
+            calls.append("kill")
+
+        def empty(self):
+            calls.append("empty")
+            return True
+
+        def close(self):
+            calls.append("close")
+
+    monkeypatch.setattr(deprepair.subprocess, "Popen", popen)
+    monkeypatch.setattr(desktopproc, "_scope_for", lambda proc, **kw: Scope())
+    monkeypatch.setattr(deprepair.launcher, "activate_env", lambda py, env, timeout=0: env)
+    cancel = threading.Event()
+    threading.Timer(0.8, cancel.set).start()
+    import sys
+
+    code, _ = deprepair._run_pip([sys.executable, "-c", "pass"], cancel, None)
+    assert code == deprepair.ERROR_CANCELLED
+    assert seen["start_new_session"] is (os.name != "nt")
+    assert calls == ["kill", "empty", "close"]
+
+
+def test_an_ordinary_pip_exit_closes_the_scope_without_killing_anything(monkeypatch):
+    import sys
+
+    from tavotto.engine import desktopproc
+
+    calls = []
+
+    class Scope:
+        def kill(self):
+            calls.append("kill")
+
+        def empty(self):
+            return True
+
+        def close(self):
+            calls.append("close")
+
+    monkeypatch.setattr(desktopproc, "_scope_for", lambda proc, **kw: Scope())
+    monkeypatch.setattr(deprepair.launcher, "activate_env", lambda py, env, timeout=0: env)
+    code, _ = deprepair._run_pip([sys.executable, "-c", "pass"], threading.Event(), None)
+    assert code == ""
+    assert calls == ["close"]
+
+
+def test_a_stubbed_popen_never_gets_a_scope_so_no_signal_goes_to_a_made_up_pid():
+    class Fake:
+        pid = 1
+        returncode = 0
+
+    f = Fake()
+    deprepair._own_pip_tree(f)
+    assert not hasattr(f, "_tavotto_scope")
+
+
+# ---- 回滚：用户同意过源码构建的版本要能撤回
+def test_a_successful_source_install_is_remembered_for_this_session_only(box, monkeypatch, idx):
+    ctx = managed_ctx(box, monkeypatch, idx)
+    r = call(ctx, "install_packages", {**ARGS, "packages": ["seaborn", REQ]}, AuditLog())
+    assert not r.is_error, r.content
+    assert ctx.source_built == {"e": {"foo"}}  # 只有点名的那个，且是规范名
+
+
+def test_the_snapshot_records_it_and_rollback_reinstalls_with_the_same_authorisation(
+    box, monkeypatch, idx
+):
+    from tavotto.engine.fixtools import snapshots
+
+    env = SrcEnv(foo="1.0", bar="1.0")
+    ctx = change_ctx(box, env)
+    ctx.source_built["e"] = {"foo"}
+    sid = snapshots.take(ctx, "install_packages", ["e"])
+    doc = snapshots.load(ctx, sid)
+    assert doc["envs"]["e"]["source_built"] == ["foo"]
+    env.pkgs.update(foo="2.0", bar="2.0")
+    env.source_calls.clear()
+    r = snapshots.rollback(ctx, {"snapshot": sid})
+    assert not r.is_error, r.content
+    assert env.pkgs["foo"] == "1.0" and env.pkgs["bar"] == "1.0"
+    assert env.installs[-1] == ["bar==1.0", "foo==1.0"]
+    assert env.source_calls == [["foo"]]  # 只有用户同意过的 foo 带授权；bar 照旧只装 wheel
+
+
+def test_a_package_never_built_from_source_is_restored_wheel_only(box):
+    from tavotto.engine.fixtools import snapshots
+
+    env = SrcEnv(foo="1.0")
+    ctx = change_ctx(box, env)
+    sid = snapshots.take(ctx, "install_packages", ["e"])
+    assert snapshots.load(ctx, sid)["envs"]["e"]["source_built"] == []
+    env.pkgs["foo"] = "2.0"
+    env.source_calls.clear()
+    r = snapshots.rollback(ctx, {"snapshot": sid})
+    assert not r.is_error, r.content
+    assert env.source_calls == [None]  # 一次装回，没带 source_build
+
+
+@pytest.mark.parametrize("authorised", [True, False])
+def test_really_rolling_back_a_source_built_version(
+    authorised, tmp_path, monkeypatch, box, target_python
+):
+    from tavotto.engine.fixtools import snapshots
+    from tests.test_fixtools import make_ctx
+
+    root = tmp_path / "idx"
+    make_sdist(root, "tvrb", "1.0")
+    make_sdist(root, "tvrb", "2.0")
+    monkeypatch.setenv("PIP_NO_INDEX", "1")
+    monkeypatch.setenv("PIP_FIND_LINKS", str(root / "links"))
+    monkeypatch.setattr(pool, "mutating_environment", lambda *a, **k: nullcontext())
+    ctx = make_ctx(box, environments={"e": target_python})
+
+    def version():
+        r = subprocess.run(
+            [target_python, "-c", "import importlib.metadata as m; print(m.version('tvrb'))"],
+            capture_output=True,
+            text=True,
+        )
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    res = executors.run_installer(ctx, target_python, ["tvrb==1.0"], ["tvrb"])
+    assert res["ok"], res
+    if authorised:
+        ctx.source_built["e"] = {"tvrb"}  # `install_packages` 成功路径写的
+    sid = snapshots.take(ctx, "install_packages", ["e"])
+    res = executors.run_installer(ctx, target_python, ["tvrb==2.0"], ["tvrb"])
+    assert res["ok"], res
+    assert version() == "2.0"
+    r = snapshots.rollback(ctx, {"snapshot": sid})
+    if authorised:
+        assert not r.is_error, r.content
+        assert version() == "1.0"
+    else:
+        assert r.is_error and version() == "2.0"  # 没有源码授权：只装 wheel，装不回

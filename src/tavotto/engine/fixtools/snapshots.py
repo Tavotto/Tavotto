@@ -190,6 +190,8 @@ def take(ctx: FixContext, tool: str, env_ids: list[str] | None = None) -> str | 
             "packages": parse_freeze(text or ""),
             "freeze_available": text is not None,  # 按「拿没拿到」判，不按输出是否为空
             "listing": _prefix_listing(python),
+            # 本会话里经用户同意源码构建装上的包名（闭集，规范名）：回滚装回它们时沿用那次同意（见 `_restore_packages`）
+            "source_built": sorted(ctx.source_built.get(eid) or ()),
         }
     try:
         doc = {
@@ -330,6 +332,16 @@ def _restore_packages(ctx: FixContext, eid: str, saved: dict, lines: list[str]) 
                 continue
             reinstall.append(req)
     good = True
+    # 用户已为这些包同意过源码构建（快照记下的闭集，只在本会话快照里）；回滚是撤回到他同意过的状态，不再弹卡。
+    # 不在名单里的包照旧只装 wheel——回滚不会替用户新开源码构建的口子
+    allowed = {depresolve.normalize_distribution(str(n)) for n in saved.get("source_built") or ()}
+    rebuild = sorted(
+        {
+            depresolve.normalize_distribution(r.split("==", 1)[0])
+            for r in reinstall
+            if depresolve.normalize_distribution(r.split("==", 1)[0]) in allowed
+        }
+    )
     if remove:
         res = executors.run_uninstaller(ctx, python, remove)
         good &= bool(res.get("ok"))
@@ -339,7 +351,11 @@ def _restore_packages(ctx: FixContext, eid: str, saved: dict, lines: list[str]) 
             else f"environment {eid}: could not remove {', '.join(remove)} ({res.get('code') or 'failed'})"
         )
     if reinstall:
-        res = executors.run_installer(ctx, python, reinstall)
+        res = (
+            executors.run_installer(ctx, python, reinstall, rebuild)
+            if rebuild
+            else executors.run_installer(ctx, python, reinstall)
+        )
         good &= bool(res.get("ok"))
         lines.append(
             f"environment {eid}: restored {', '.join(reinstall)}"
