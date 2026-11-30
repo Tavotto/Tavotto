@@ -777,7 +777,9 @@ def test_the_export_funnel_still_carries_the_original_text():
     app = APP.read_text(encoding="utf-8")
     # ① 请求层：`_prepare_export_job()` 把 ExportRequestError 转成 JSON
     start = app.index("def _prepare_export_job(")
-    block = app[start : start + 900]
+    # 整个函数体（到下一个顶层定义），不按固定字数截：函数随导出路由变长时截窗会漏看
+    end = app.find("\ndef ", start + 1)
+    block = app[start : end if end != -1 else len(app)]
     for key in ('"error": exc.message', '"code": exc.code', '"params": exc.params'):
         assert key in block, f"_prepare_export_job() 少了 {key}"
     # ② 作业层：`_legacy_export_response()` 把作业失败转成 JSON
