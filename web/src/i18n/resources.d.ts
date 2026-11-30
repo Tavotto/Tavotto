@@ -4229,8 +4229,10 @@ export default interface Resources {
       "ackAll": "都看过了",
       "ackAllTip": "记为看过了",
       "again": "重新核对",
+      "back": "返回",
       "cancel": "取消",
       "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+      "close": "关闭",
       "column": {
         "double": "双栏",
         "one_half": "1.5 栏",
@@ -4254,6 +4256,7 @@ export default interface Resources {
       },
       "field": {
         "figures": "图",
+        "files": "文件",
         "journal": "期刊"
       },
       "fig": {
@@ -4266,6 +4269,16 @@ export default interface Resources {
       "figSep": "、",
       "figure": "图 {{n}}",
       "figuresTitle": "{{count}} 张图",
+      "files": {
+        "canvasName": "画布名",
+        "format": "格式",
+        "naming": "命名",
+        "pdf": "PDF（矢量）",
+        "png": "PNG {{ppi}} ppi",
+        "ppi": "{{ppi}} ppi",
+        "tiff": "TIFF {{ppi}} ppi",
+        "vector": "矢量"
+      },
       "fix": {
         "family": "换成 {{family}}",
         "line": "加粗到 {{value}} pt",
@@ -4287,6 +4300,28 @@ export default interface Resources {
         "raster_dpi_min": "照片分辨率",
         "width_final": "图宽"
       },
+      "report": {
+        "acked": "作者看过了",
+        "colFile": "文件",
+        "colSize": "尺寸",
+        "colVerify": "核验",
+        "desc": "保存时和图一起放进文件夹。",
+        "exportFailed": "导出出错",
+        "fileName": "投稿核对报告",
+        "folio": "{page} / {pages}",
+        "footer": "这份报告只说明 {{product}} 量了什么、改了什么；以期刊最新的作者指南为准。",
+        "kicker": "投稿核对报告",
+        "measureOnSave": "保存时量",
+        "meta": "{{date}} · {{count}} 张图",
+        "needsConfirm": "需要你确认",
+        "notExported": "没导出：{{reason}}",
+        "notVerified": "没核到",
+        "open": "看核对报告",
+        "partlyVerified": "{{head}}；其余没核到",
+        "sizeVerified": "尺寸已核验",
+        "verified": "已核验",
+        "verifyFailed": "没通过：{{items}}"
+      },
       "reqTitle": "对照 {{journal}} 作者指南里关于图的要求",
       "result": {
         "acked": "看过了",
@@ -4300,6 +4335,43 @@ export default interface Resources {
         "pass": "符合"
       },
       "running": "核对中",
+      "save": {
+        "button": "保存到文件夹…",
+        "checklistTitle": "保存投稿文件",
+        "conflictTitle": "文件夹里已经有同名文件",
+        "conflict_other": "{{names}} 已经在这个文件夹里了，替换还是换个文件夹？",
+        "desc": "图和核对报告写进你选的文件夹。",
+        "doneDesc": "核对报告单独一份，和图放在一起。",
+        "doneDescPartial": "没导出的图在核对报告里写明了原因。",
+        "doneTitle": "投稿文件都在这个文件夹里了",
+        "failure": {
+          "failed": "这次没保存成，再试一次。",
+          "folder_unwritable": "这个文件夹写不进去，换一个。",
+          "invalid_folder": "这个文件夹用不了，换一个。",
+          "not_licensed": "投稿核对是{{pro}}功能。"
+        },
+        "namesMore": "{{names}} 等另外 {{rest}} 个文件",
+        "of": "{{n}} / {{total}}",
+        "otherFolder": "换个文件夹…",
+        "pendingTip": "先给图 {{n}} 选栏宽",
+        "pickTitle": "把投稿文件放到哪个文件夹",
+        "replace": "替换",
+        "reportFailed": "核对报告没写成",
+        "reveal": {
+          "explorer": "在文件资源管理器中显示",
+          "files": "在文件管理器中显示",
+          "finder": "在访达中显示"
+        },
+        "running": "保存中",
+        "someFailed_other": "{{count}} 张图没导出",
+        "step": {
+          "export": "导出 {{count}} 个文件",
+          "measure": "量一遍导出的文件",
+          "report": "写核对报告"
+        },
+        "tip": "选一个文件夹，图和核对报告都放进去",
+        "title": "保存中"
+      },
       "skipped": {
         "duplicate": "同一张图摆在了别的画布上，这次先不带",
         "empty": "画布上没有图",

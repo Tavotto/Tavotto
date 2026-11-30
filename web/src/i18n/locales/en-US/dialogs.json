@@ -3144,7 +3144,8 @@
     "figSep": ", ",
     "field": {
       "journal": "Journal",
-      "figures": "Figures"
+      "figures": "Figures",
+      "files": "Files"
     },
     "journalHint": "Pick a journal to check against its author guidelines",
     "figure": "Figure {{n}}",
@@ -3230,6 +3231,79 @@
       "journal_unknown": "This journal isn't in the journal library.",
       "nothing": "There are no figures to check."
     },
-    "journalHintPicked": "Checked against the {{journal}} author guidelines"
+    "journalHintPicked": "Checked against the {{journal}} author guidelines",
+    "back": "Back",
+    "close": "Close",
+    "files": {
+      "vector": "Vector",
+      "ppi": "{{ppi}} ppi",
+      "naming": "Names",
+      "canvasName": "Canvas name",
+      "format": "Format",
+      "pdf": "PDF (vector)",
+      "tiff": "TIFF {{ppi}} ppi",
+      "png": "PNG {{ppi}} ppi"
+    },
+    "report": {
+      "kicker": "Submission check report",
+      "open": "View report",
+      "desc": "Saved into the folder with the figures.",
+      "meta": "{{date}} · {{count}} figures",
+      "colFile": "File",
+      "colSize": "Size",
+      "colVerify": "Verified",
+      "footer": "This report only states what {{product}} measured and changed; the journal's latest author guidelines take precedence.",
+      "folio": "{page} / {pages}",
+      "fileName": "Submission check report",
+      "notExported": "Not exported: {{reason}}",
+      "exportFailed": "export failed",
+      "verifyFailed": "Failed: {{items}}",
+      "notVerified": "Not verified",
+      "sizeVerified": "Size verified",
+      "verified": "Verified",
+      "partlyVerified": "{{head}}; the rest not verified",
+      "measureOnSave": "Measured on save",
+      "acked": "Reviewed by the author",
+      "needsConfirm": "Needs your review"
+    },
+    "save": {
+      "button": "Save to folder…",
+      "tip": "Pick a folder for the figures and the report",
+      "pendingTip": "Pick a column width for Figure {{n}} first",
+      "pickTitle": "Choose a folder for the submission files",
+      "title": "Saving",
+      "desc": "Writing the figures and the report into the folder you picked.",
+      "running": "Saving",
+      "checklistTitle": "Saving submission files",
+      "step": {
+        "export": "Export {{count}} files",
+        "measure": "Measure the exported files",
+        "report": "Write the check report"
+      },
+      "of": "{{n}} / {{total}}",
+      "conflict_one": "{{names}} is already in this folder. Replace it, or pick another folder?",
+      "conflict_other": "{{names}} are already in this folder. Replace them, or pick another folder?",
+      "replace": "Replace",
+      "otherFolder": "Another folder…",
+      "doneTitle": "Your submission files are in this folder",
+      "doneDesc": "The check report sits next to the figures.",
+      "doneDescPartial": "The report says why some figures weren't exported.",
+      "someFailed_one": "{{count}} figure wasn't exported",
+      "someFailed_other": "{{count}} figures weren't exported",
+      "reportFailed": "The check report couldn't be written",
+      "reveal": {
+        "finder": "Show in Finder",
+        "explorer": "Show in File Explorer",
+        "files": "Show in file manager"
+      },
+      "failure": {
+        "not_licensed": "Submission check is a {{pro}} feature.",
+        "invalid_folder": "That folder can't be used. Pick another.",
+        "folder_unwritable": "That folder isn't writable. Pick another.",
+        "failed": "Saving didn't finish. Try again."
+      },
+      "conflictTitle": "Files with these names already exist",
+      "namesMore": "{{names}} and {{rest}} more files"
+    }
   }
 }
