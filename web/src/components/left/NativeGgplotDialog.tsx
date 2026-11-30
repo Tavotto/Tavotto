@@ -111,7 +111,7 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       if (owner.still()) setBusy(false)
     }
   }
-  const useChoice = async () => {
+  const applyChoice = async () => {
     if (!picked || busy || !owner.still()) return
     setBusy(true)
     setError('')
@@ -176,7 +176,7 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
     view === 'pick'
       ? {
           secondary: <Button variant="secondary" disabled={busy} onClick={backToForm}>{label('back')}</Button>,
-          primary: <Button variant="primary" disabled={!picked || busy} onClick={() => void useChoice()}>{label('useThis')}</Button>,
+          primary: <Button variant="primary" disabled={!picked || busy} onClick={() => void applyChoice()}>{label('useThis')}</Button>,
         }
       : view === 'none'
         ? {

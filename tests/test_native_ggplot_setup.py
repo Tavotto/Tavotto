@@ -10,7 +10,6 @@ from __future__ import annotations
 import json
 import os
 import re
-import stat
 import sys
 from pathlib import Path
 
@@ -59,7 +58,7 @@ def desktop(tmp_path, monkeypatch):
     bin_dir.mkdir()
     rscript = bin_dir / "Rscript"
     rscript.write_text(FAKE.format(python=sys.executable), encoding="utf-8")
-    rscript.chmod(rscript.stat().st_mode | stat.S_IXUSR)
+    rscript.chmod(0o755)
     nonce = "setup-test"
     auth = security.SessionState(nonce)
     monkeypatch.setitem(service.app.config, "TESTING", True)
