@@ -710,6 +710,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
       p: PanelObject,
       size: [number, number],
       withFrame: boolean,
+      frame: ComputedRenderFrame = FRAME,
     ) {
       globalThis.IS_REACT_ACT_ENVIRONMENT = true
       await useDocumentStore.getState().switchDocument(emptyProject(), docId)
@@ -728,7 +729,7 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
       })
       await act(async () => {
         seedExactRender(p, { stem: 'Fig1', size_mm: size, elements: [] })
-        if (withFrame) useRenderStore.getState().patch(renderKeyOf(p), { renderFrame: { ...FRAME } })
+        if (withFrame) useRenderStore.getState().patch(renderKeyOf(p), { renderFrame: { ...frame } })
       })
       return async () => {
         await act(async () => {
@@ -747,6 +748,51 @@ describe('渲染回来的图幅同步到面板：快速编辑舞台的框就是�
       expect([o.nativeW, o.nativeH]).toEqual([122 * PT_MM, 109 * PT_MM])
       expect(o.chartFrame).toEqual({ version: 1, renderProfile: 'native-manifest/2', originPt: [-21, -1] })
       expect(panelScale(o)).toBeCloseTo(panelScale(p), 6)
+      await unmount()
+    })
+
+    it('只往右/下长大（原点不动）也按新 F 重算 crop，不是只改尺寸', async () => {
+      const p = { ...chartPanel('pf-crop'), crop: { x: 0.25, y: 0.25, w: 0.5, h: 0.5 } }
+      const frame = { ...FRAME, rect_pt: [0, 0, 120, 120] as [number, number, number, number] }
+      const unmount = await mountAndRender('d_frame_crop', p, [120 * PT_MM, 120 * PT_MM], true, frame)
+      const o = current()
+      expect([o.nativeW, o.nativeH]).toEqual([120 * PT_MM, 120 * PT_MM])
+      // 可见区在页面上不动（25–75 pt），换成新 F 的分数就是原来的 1/1.2
+      expect(o.crop!.x).toBeCloseTo(0.25 / 1.2, 9)
+      expect(o.crop!.y).toBeCloseTo(0.25 / 1.2, 9)
+      expect(o.crop!.w).toBeCloseTo(0.5 / 1.2, 9)
+      expect(o.crop!.h).toBeCloseTo(0.5 / 1.2, 9)
+      await unmount()
+    })
+
+    it('帧收缩裁过 crop：撤销那次编辑时 crop 与帧一起回来', async () => {
+      const p = {
+        ...chartPanel('pf-undo'),
+        chartFrame: { version: 1 as const, renderProfile: 'native-manifest/2' as const, originPt: [-21, -1] as [number, number] },
+        crop: { x: 0, y: 0, w: 0.6, h: 1 },
+      }
+      const unmount = await mountAndRender('d_frame_undo', p, [122 * PT_MM, 109 * PT_MM], false)
+      // 用户的一次编辑（改 overrides → 换变体键）
+      await act(async () => {
+        useDocumentStore.getState().commit(literal('改标签'), (d) => {
+          const o = d.objects[0] as PanelObject
+          o.overrides = [{ gid: 'g', prop: 'text', value: 'longer label' }]
+        })
+      })
+      const edited = current()
+      // 更小的帧随这次编辑的渲染回来（左边界 -21 → -5，宽 122 → 105；仍覆盖 100pt 源视口）
+      await act(async () => {
+        seedExactRender(edited, { stem: 'Fig1', size_mm: [105 * PT_MM, 109 * PT_MM], elements: [] } as never, {
+          renderFrame: { ...FRAME, rect_pt: [-5, -1, 105, 109] },
+        })
+      })
+      // 裁剪被裁到与新 F 的交集：左边被新 F 的左缘切掉，可见宽度变窄
+      expect(current().crop!.x).toBe(0)
+      expect(current().crop!.w).toBeLessThan(0.6)
+      await act(async () => useDocumentStore.getState().undo())
+      // 撤销把那次编辑与它引起的帧 / crop 修正一起退回；旧变体的精确渲染仍是 122pt，不再二次裁
+      expect(current().crop).toEqual({ x: 0, y: 0, w: 0.6, h: 1 })
+      expect([current().nativeW, current().nativeH]).toEqual([122 * PT_MM, 109 * PT_MM])
       await unmount()
     })
 

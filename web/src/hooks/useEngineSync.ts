@@ -9,13 +9,14 @@ import { useEffect } from 'react'
 import { isJustBakedBaselineOf, type BakedBaselineFacts } from '@/lib/bakedBaseline'
 import { useAssetStore } from '@/store/assetStore'
 import {
+  documentOwnerProjectId,
   registerOverrideStamper,
   registerTxnFinalizer,
   txnAnchorOf,
   useDocumentStore,
   type TxnAnchor,
 } from '@/store/documentStore'
-import { exactPanelRender, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
+import { exactPanelRender, installDocumentOwnerProjectSource, panelRender, renderKeyOf, renderRequestIdentity, renderSourceKey, useRenderStore } from '@/store/renderStore'
 import { requestRender } from '@/store/renderScheduler'
 import { sampleDisplayState } from '@/diagnostics'
 import { useUiStore } from '@/store/uiStore'
@@ -29,6 +30,10 @@ import { figureOriginFor } from '@/lib/figureSnapshot'
 import { stampOverrideIdentities } from '@/lib/overrideIdentity'
 import type { CanvasObject, FigureDocument, PanelObject } from '@/types/document'
 import type { RenderPurpose } from '@/lib/renderPurpose'
+
+// 几何权威按**正文归属项目**筛（A 的排版在 B 里打开时，B 的同名渲染不能当权威）。
+// documentStore 不反向 import 渲染态；由这个装配层把读取注入 renderStore。
+installDocumentOwnerProjectSource(documentOwnerProjectId)
 
 /**
  * 需要引擎渲染的面板，**按 (fileId, overrides) 去重**。
@@ -348,7 +353,20 @@ function useEngineRenderSync() {
   useEffect(() => {
     if (txnOpen) return
     const fixes = nativeSizeFixes(objects, byKey)
-    if (fixes.length) useDocumentStore.getState().silent((d) => applyNativeSizeFixes(d, fixes))
+    if (!fixes.length) return
+    const store = useDocumentStore.getState()
+    // 尺寸 / 原点这类纯派生同步保持不进历史（撤销靠 sizeBasis 换基）。
+    const plain = fixes.filter((f) => f.renderFrame === undefined)
+    if (plain.length) store.silent((d) => applyNativeSizeFixes(d, plain))
+    // /2 帧同步例外：显示框变小时 crop 会被裁到与新 F 的交集，静默写会让撤销
+    // 只退回标签、留下裁窄后的 crop（丢掉的条带再也回不来）。能补进上一条历史
+    // 就补进去——撤销时 crop 与那次编辑一起退；补不进去（用户已接着编辑）才静默。
+    const frames = fixes.filter((f) => f.renderFrame !== undefined)
+    if (frames.length) {
+      const recipe = (d: FigureDocument) => applyNativeSizeFixes(d, frames)
+      const entry = useDocumentStore.getState().past.at(-1)
+      if (!entry || !store.amendLast(entry, recipe)) store.silent(recipe)
+    }
   }, [byKey, objects, txnOpen])
 
   useEffect(
@@ -385,13 +403,11 @@ type NativeSizeFix = {
   /** 换算时在页面上不动的点；不给 = 包围盒左上角（x/y 不变） */
   anchor?: TxnAnchor
   /**
-   * /2 计算框：这份 exact 渲染 `render_frame` 的外框原点（源 viewport pt）。
-   * 与面板持久化的 `chartFrame.originPt` 不一致时随尺寸修一并写——**必须同一条
-   * 收尾**（见 applyNativeSizeFixes），缺席 = 这版渲染没有 /2 外框声明（/1、老后端），
-   * 已持久化的落位原样保留（那是文档的坐标合同，不因一次回退删掉）。
+   * 同一次 draw 的完整外框声明（`native-manifest/2`）；被动帧适配的输入。
+   * 只要面板已是 /2 且这版渲染带帧就带上——原点没动但图幅变了时，也必须走
+   * 统一帧适配把 crop 分数按新 F 重算，不能落进「只改尺寸」那条路。
+   * 缺席 = 这版渲染没有 /2 外框声明（/1、老后端），已持久化的落位原样保留。
    */
-  originPt?: readonly [number, number]
-  /** 同一次 draw 的完整外框声明（与 originPt 同源）；被动帧适配的输入。 */
   renderFrame?: ComputedRenderFrame
 }
 
@@ -413,18 +429,17 @@ function nativeSizeFixes(
     const size = render?.manifest?.size_mm
     if (!size) continue
     const [wMm, hMm] = size
-    // /2 外框原点跟**同一份**渲染走：manifest.size_mm（=F 尺寸）与 render_frame
-    // 的 left/top 是同一次 draw 的两端，拆开对版本就会让 computedFramePatch 的
-    // oldL/oldT 与 nativeW/H 失配（useEngineSync 顶部注释的老坑在这里的形状）
-    let originPt: readonly [number, number] | undefined
-    let renderFrame: ComputedRenderFrame | undefined
-    if (o.chartFrame && render.renderFrame) {
-      const [left, top] = render.renderFrame.rect_pt
-      originPt = o.chartFrame.originPt[0] === left && o.chartFrame.originPt[1] === top ? undefined : [left, top]
-      renderFrame = render.renderFrame
-    }
-    if (Math.abs(o.nativeW - wMm) <= 0.05 && Math.abs(o.nativeH - hMm) <= 0.05 && originPt === undefined) continue
-    fixes.push({ id: o.id, wMm, hMm, ...(originPt !== undefined ? { originPt, renderFrame } : {}) })
+    // /2 外框跟**同一份**渲染走：manifest.size_mm（=F 尺寸）与 render_frame 是同一次
+    // draw 的两端，拆开对版本就会让 computedFramePatch 的 oldL/oldT 与 nativeW/H 失配
+    //（useEngineSync 顶部注释的老坑在这里的形状）。
+    // 原点没动、只有图幅变大（典型：更长的刻度标签只往右 / 下扩）同样要带帧：crop 是
+    // F 的分数，只改 nativeW/H 会把同一组分数套到更大的 F 上，露出另一块区域。
+    const renderFrame = o.chartFrame ? render.renderFrame : undefined
+    const frameMoved = renderFrame !== undefined && o.chartFrame !== undefined
+      && (o.chartFrame.originPt[0] !== renderFrame.rect_pt[0] || o.chartFrame.originPt[1] !== renderFrame.rect_pt[1])
+    const sizeChanged = Math.abs(o.nativeW - wMm) > 0.05 || Math.abs(o.nativeH - hMm) > 0.05
+    if (!sizeChanged && !frameMoved) continue
+    fixes.push({ id: o.id, wMm, hMm, ...(renderFrame !== undefined ? { renderFrame } : {}) })
   }
   return fixes
 }
@@ -433,26 +448,18 @@ function applyNativeSizeFixes(d: FigureDocument, fixes: readonly NativeSizeFix[]
   for (const fix of fixes) {
     const o = d.objects.find((x) => x.id === fix.id)
     if (o?.type !== 'panel') continue
-    // /2 外框原点漂移走**统一帧适配**（ADR 0182 §2：显示框原点、原生尺寸与面板几何
-    // 同一事务采纳）——origin delta 折进 x/y、crop 重算，源画作在页面上不动。
-    // 被动同步本身就是渲染到达路径，不要求 exactFrameAuthority 的三条件闸；
+    // /2 外框漂移 / 图幅变化都走**统一帧适配**（ADR 0182 §2：显示框原点、原生尺寸与
+    // 面板几何同一事务采纳）——origin delta 折进 x/y、crop 按新 F 重算，源画作在
+    // 页面上不动。被动同步本身就是渲染到达路径，不要求 exactFrameAuthority 的三条件闸；
     // 帧与用户裁剪不相交（patch null）时这条修复整个不写，等下一次渲染再对版本。
-    if (fix.originPt && fix.renderFrame && o.chartFrame) {
-      // 帧与用户裁剪不相交（patch null）时这条修复整个不写，等下一次渲染再对版本
+    if (fix.renderFrame && o.chartFrame) {
       const patch = passiveComputedFramePatch(o, fix.renderFrame)
       if (patch) Object.assign(o, patch)
       continue
     }
     // 换算（缩放比不变、旋转时宽高互换、按锚点反推 x/y）只在 `lib/panelNativeSize`
-    // 一处：撤销 / 重做落地时的换基走的也是它
+    // 一处：撤销 / 重做落地时的换基走的也是它。这条只剩「渲染没有 render_frame 的
+    // 回退」会走到（/2 帧一律被上面的统一适配接走）。
     syncPanelNativeSize(o, fix.wMm, fix.hMm, { anchor: fix.anchor })
-    // nativeW/H 与 chartFrame.originPt **同一条收尾写入**：分两次写 = 两者来自
-    // 不同版本的渲染，缩放比与外框落位各漂各的（341-346 注释的老坑），撤销 /
-    // 重做也会把这两个字段拆到两条历史里。补进的是 immer 草稿，与上面的尺寸
-    // 修正并进同一条历史。这条只剩「渲染没有 render_frame 的回退」会走到
-    //（有 render_frame 的都已被上面的统一适配接走）。
-    if (fix.originPt && o.chartFrame) {
-      o.chartFrame = { ...o.chartFrame, version: 1, renderProfile: 'native-manifest/2', originPt: [fix.originPt[0], fix.originPt[1]] }
-    }
   }
 }
