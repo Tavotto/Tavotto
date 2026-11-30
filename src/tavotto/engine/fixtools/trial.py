@@ -146,9 +146,28 @@ try:
     # subprocess / os.system / exec* / spawn* / posix_spawn / fork 一律拦，记进 blocked_spawns
     _spawns = []
     _SPAWN_EVENTS = ("subprocess.Popen", "os.system", "os.exec", "os.spawn", "os.posix_spawn", "os.fork", "os.forkpty", "pty.spawn", "os.startfile")
+    def _font_probe(event, args, _getframe=sys._getframe, _basename=os.path.basename):
+        # matplotlib 在**空的字体缓存**（每次试跑的 MPLCONFIGDIR 都是新的）上建字体表时会起 `fc-list` / `system_profiler`
+        # 探系统字体；起不来它自己处理（回退内置字体）。这类调用照样被拦，只是不记进 blocked_spawns——否则在 macOS / Linux 上
+        # 每次试跑都会因为「起了别的进程」被判守卫拦截。判据：命令名是这两个之一，且调用栈里有 matplotlib 的 font_manager
+        try:
+            argv = args[1] if event == "subprocess.Popen" and len(args) > 1 else None
+            first = argv[0] if isinstance(argv, (list, tuple)) and argv else argv
+            if _basename(os.fsdecode(first)) not in ("fc-list", "system_profiler"):
+                return False
+            frame = _getframe(2)
+            while frame is not None:
+                name = frame.f_code.co_filename.replace("\\", "/")
+                if name.endswith("/matplotlib/font_manager.py"):
+                    return True
+                frame = frame.f_back
+        except Exception:
+            pass
+        return False
     def _no_spawn(event, args):
         if event in _SPAWN_EVENTS:
-            _spawns.append(event)
+            if not _font_probe(event, args):
+                _spawns.append(event)
             raise PermissionError("Tavotto trial: starting other processes is not allowed")
     sys.addaudithook(_no_spawn)
     # 实验（run_snippet，ADR 0197）多两道：不许联网、不许读凭据位置（与 AI 读取范围的硬拦表同一份清单，父进程给出）。
@@ -1156,6 +1175,7 @@ def _default_runner(
     mode: str,
     timeout: float,
     input_remap: list | None = None,
+    argv: tuple[str, ...] = (),
 ) -> dict:
     """在 safe 的写入根绊线下跑副本。`work` 是 `<试跑目录>/work`；写入根 = 整个试跑目录（副本 + 专用 TMPDIR + mpl 配置）。"""
     return run_python(
@@ -1164,6 +1184,7 @@ def _default_runner(
         timeout=timeout,
         trial_dir=Path(work).parent,
         input_remap=input_remap,
+        argv=argv,
     )
 
 
@@ -1221,11 +1242,25 @@ class DiagnosticTrial:
     scratch_failed: bool = False
     link_skipped: dict = field(default_factory=dict)
     src_dir: Path | None = None
+    #: `after` 钩子的返回（跑完守卫那一遍、清理副本之前，对同一份副本再做的事）；没给钩子 / 守卫那一遍没跑完 = None
+    after: dict | None = None
 
 
-def diagnostic_trial(ctx: FixContext, python: str, mode: str, timeout: float) -> DiagnosticTrial:
+def diagnostic_trial(
+    ctx: FixContext,
+    python: str,
+    mode: str,
+    timeout: float,
+    *,
+    argv: tuple[str, ...] = (),
+    after=None,
+) -> DiagnosticTrial:
     """把被诊断的脚本（所在目录）复制进一次性试跑目录、在写入根绊线下用 `python` 跑一遍，随后清掉试跑目录。
-    `ctx.script_path` 已由调用方核过存在。不抛（复制失败 / 清不掉都记在返回里）。"""
+    `ctx.script_path` 已由调用方核过存在。不抛（复制失败 / 清不掉都记在返回里）。
+
+    `argv`：脚本的命令行参数（空 = 不带；给了才传给执行器，注入的旧五参执行器照旧收得到）。
+    `after(trial_dir, work, script_name, rules) -> dict`：守卫那一遍之后、副本清理之前对**同一份副本**再做一件事（候选环境验证用它
+    在副本上起产品的 worker 判「出了图」）；它的异常不外抛，记成 `{"error": 类型名}`。"""
     script = Path(ctx.script_path).resolve()
     src_dir = script.parent
     try:
@@ -1253,7 +1288,14 @@ def diagnostic_trial(ctx: FixContext, python: str, mode: str, timeout: float) ->
             runner = ctx.runner or _default_runner
             # 注入的执行器沿用原来的五个参数；有规则时才多带 `input_remap`（缺省执行器永远收得到）
             extra = {"input_remap": rules} if rules or ctx.runner is None else {}
+            if argv:
+                extra["argv"] = tuple(argv)
             out.res = runner(python, str(trial_dir / "work"), name, mode, timeout, **extra)
+            if after is not None:
+                try:
+                    out.after = after(trial_dir, trial_dir / "work", name, rules)
+                except Exception as exc:  # noqa: BLE001 - 钩子的失败是判据的一部分，不是副本清理的借口
+                    out.after = {"error": type(exc).__name__}
     finally:
         for target in link_reads:  # 副本跟随链接读了的项目外文件：记进读取清单（#1361）
             ctx.note_read(target, "try_run")

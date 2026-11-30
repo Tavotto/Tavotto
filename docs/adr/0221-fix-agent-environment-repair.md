@@ -51,7 +51,7 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 
 第三路径审查（`docs/rules/repo/third-path-review.md`）：用户要保持的不变量是「**被采用的环境真能把用户的图跑出来**」，不是「极简图能跑」。自检是这条不变量的代理；代理本身出错时，用**更强**的判据替换它，而不是放松判据：
 - 自检没过的那一代**不再立即丢弃**，标 `candidate_after_selftest`（不切 active、不进池、不被别的项目选到），保留到本次修复会话结束（会话结束 / 取消 / 超 2 小时即清）。
-- 新工具 `verify_candidate_environment(env)`：在候选代里用 `try_run` 同一条受守卫路径跑**用户的目标脚本**；判据 = 真实运行 `phase == completed` 且捕获到 ≥1 张图，且没有被守卫判 `safe_file_operation_blocked`。过了才弹卡片问用户「用这个环境」，用户点头再切 active。
+- 新工具 `verify_candidate_environment(env)`：在候选代里用 `try_run` 同一条受守卫路径跑**用户的目标脚本**；判据 = 真实运行 `phase == completed` 且产品自己的捕获（safe worker build，保存后关掉的图也算）捕获并渲染成功 ≥1 张图、没有渲染失败的图，运行参数取会话当前那一份，且没有被守卫判 `safe_file_operation_blocked`。过了才弹卡片问用户「用这个环境」，用户点头再切 active。
 - 采用记 `adopted_over_selftest: true`（项目状态 + 诊断包 `managed_environment_jobs[]` 新字段，升 bundle schema）+ 已知问题 id（若命中），便于统计这条路被走了多少次。
 - 不适用：自检 `spawn_failed` / `launcher_unavailable`（解释器根本起不来）、`timeout`；内置 runtime 与用户显式选过的环境（照 0019 不碰）。
 - ADR 0019「pip exit 0 ≠ 修好」「自检不过不切 active」不变：切 active 仍以一次真实运行为前提，只是换成了用户的脚本。

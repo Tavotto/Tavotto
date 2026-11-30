@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -58,6 +59,29 @@ def _clean(clean_state):
 
 
 # --------------------------------------------------------------------------- 替身与帮手
+_CAPTURED = {
+    "status": "ok",
+    "ok": True,
+    "figures": 1,
+    "failed_figures": 0,
+    "worker_code": None,
+    "stderr": "",
+}
+
+
+@pytest.fixture
+def real_capture():
+    """要求这个用例不替掉产品 worker 的捕获那一遍（真起 worker）。"""
+
+
+@pytest.fixture(autouse=True)
+def _capture_double(request, monkeypatch):
+    """假候选 / 假执行器的用例没有真环境可起 worker：捕获那一遍替成「捕获到 1 张」。要真 worker 的用例请求 `real_capture`。"""
+    if "real_capture" in request.fixturenames:
+        return
+    monkeypatch.setattr(deprepair, "worker_build_script", lambda *a, **k: dict(_CAPTURED))
+
+
 def _failure(stage: str = "error_reply") -> dict:
     return deprepair._selftest_failure(
         stage, exit_code=1, worker_code="safe_file_operation_blocked"
@@ -145,17 +169,18 @@ def _candidate_gen(project: Path, old: str) -> str:
 
 
 # =========================================================================== 判据（纯函数）
-def _trial(**res):
+def _trial(after=None, **res):
     base = {
         "status": "ok",
         "returncode": 0,
         "stderr": "",
         "output_truncated": False,
-        "figures": 2,
+        "figures": 0,  # 诊断路径数的「退出时还开着几张」：判据不看它（保存后关掉的图它数不到）
         "blocked_writes": [],
         "blocked_spawns": [],
     }
-    return candidate.DiagnosticTrial(res={**base, **res})
+    cap = {**_CAPTURED, "figures": 2, **(after or {})}
+    return candidate.DiagnosticTrial(res={**base, **res}, after=cap)
 
 
 @pytest.mark.parametrize(
@@ -169,13 +194,28 @@ def _trial(**res):
         ({"blocked_writes": [{"event": "os.remove", "path": "x"}]}, "guard_blocked"),
         ({"blocked_spawns": ["subprocess.Popen"]}, "guard_blocked"),
         ({"stderr": "worker said safe_file_operation_blocked"}, "guard_blocked"),
-        ({"figures": 0}, "no_figure"),
-        ({"figures": None}, "no_figure"),
+        ({"after": {"figures": 0}}, "no_figure"),
+        ({"after": {"figures": None}}, "no_figure"),
+        ({"after": {"status": "timeout", "ok": False}}, "run_not_finished"),
+        ({"after": {"ok": False, "worker_code": "script_error"}}, "render_failed"),
+        ({"after": {"failed_figures": 1}}, "render_failed"),
+        ({"after": {"ok": False, "worker_code": "safe_file_operation_blocked"}}, "guard_blocked"),
     ],
 )
 def test_judge_passes_only_a_finished_run_with_a_figure_and_no_guard_block(res, reason):
     passed, why, _ = candidate.judge(_trial(**res))
     assert (passed, why) == (reason == "ok", reason)
+
+
+def test_judge_takes_the_figure_count_from_the_capture_not_from_the_open_figures():
+    # 保存后 `plt.close()`：诊断路径退出时数到 0 张，产品捕获到 1 张——以捕获为准
+    assert candidate.judge(_trial(figures=0, after={"figures": 1}))[:2] == (True, "ok")
+    # 反过来：退出时还开着 3 张，产品一张也没捕获 / 渲染成功——不过
+    assert candidate.judge(_trial(figures=3, after={"figures": 0}))[:2] == (False, "no_figure")
+    assert candidate.judge(candidate.DiagnosticTrial(res=_trial().res))[:2] == (
+        False,
+        "run_not_finished",
+    )
 
 
 def test_judge_fails_closed_when_the_copy_never_ran():
@@ -188,6 +228,135 @@ def test_judge_fails_closed_when_the_copy_never_ran():
         "copy_failed",
     )
     assert candidate.judge(candidate.DiagnosticTrial())[:2] == (False, "run_not_finished")
+
+
+# =========================================================================== 真 worker：捕获判据与运行参数
+def _real_ctx(project: Path, tmp_path: Path, *, ask="no", argv=None):
+    """候选 = 当前测试解释器（有 matplotlib）；守卫那一遍与捕获那一遍都真跑（`ctx.runner` 不注入）。"""
+    pytest.importorskip("matplotlib")
+    cand = envcandidate.Candidate(
+        project=str(project),
+        generation="greal",
+        python=sys.executable,
+        owner=OWNER,
+        active_at_creation=None,
+        failure=envdiag._selftest(_failure()),
+        created_at=time.time(),
+    )
+    envcandidate.add(cand)
+    ctx = _ctx(project, tmp_path, python=sys.executable, ask=ask)
+    ctx.runner = None
+    ctx.run_arguments = tuple(argv) if argv else None
+    return ctx
+
+
+def _script(project: Path, body: str) -> None:
+    (project / "figure.py").write_text(body, encoding="utf-8")
+
+
+_SAVED_THEN_CLOSED = (
+    "import matplotlib.pyplot as plt\n"
+    "fig, ax = plt.subplots()\nax.plot([0, 1], [0, 1])\nfig.savefig('a.png')\nplt.close(fig)\n"
+)
+_BAD_TITLE = (
+    "import matplotlib.pyplot as plt\n"
+    "fig, ax = plt.subplots()\nax.plot([0, 1], [0, 1])\nax.set_title(r'$\\badmacro{x}$')\n"
+)
+_NEEDS_ARG = (
+    "import sys\nimport matplotlib.pyplot as plt\n"
+    "assert sys.argv[1:] == ['--dataset', 'a b'], sys.argv\n"
+    "fig, ax = plt.subplots()\nax.plot([0, 1], [0, 1])\nfig.savefig('a.png')\n"
+)
+
+
+def test_a_figure_saved_and_then_closed_is_a_captured_figure(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    _script(proj, _SAVED_THEN_CLOSED)
+    ctx = _real_ctx(proj, tmp_path)
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    # 验证过了才会弹卡；用户答 no → needs_approval（而不是 candidate_not_verified / no_figure）
+    assert r.code == "needs_approval", r.content
+    assert len(ctx.cards) == 1
+
+
+def test_an_open_figure_that_fails_to_render_does_not_pass(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    _script(proj, _BAD_TITLE)
+    ctx = _real_ctx(proj, tmp_path)
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == "candidate_not_verified" and "reason: render_failed" in r.content, r.content
+    assert ctx.cards == []
+
+
+def test_one_good_figure_does_not_cover_another_that_fails_to_render(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    _script(
+        proj, _SAVED_THEN_CLOSED + "f2, a2 = plt.subplots()\na2.set_title(r'$\\badmacro{x}$')\n"
+    )
+    ctx = _real_ctx(proj, tmp_path)
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == "candidate_not_verified" and "reason: render_failed" in r.content, r.content
+
+
+def test_a_script_that_needs_arguments_passes_with_the_session_arguments(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    _script(proj, _NEEDS_ARG)
+    ctx = _real_ctx(proj, tmp_path, argv=("--dataset", "a b"))
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == "needs_approval", r.content  # 验证过了，卡弹出、用户答 no
+
+
+def test_a_script_that_needs_arguments_fails_honestly_without_them(
+    proj, tmp_path, monkeypatch, real_capture
+):
+    monkeypatch.setattr(deprepair, "adopt_candidate", lambda *a: pytest.fail("adopted"))
+    _script(proj, _NEEDS_ARG)
+    ctx = _real_ctx(proj, tmp_path)
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == "candidate_not_verified" and "reason: script_failed" in r.content, r.content
+    assert ctx.cards == []
+
+
+def test_private_run_arguments_are_not_verified_by_running_without_them(proj, tmp_path):
+    cand = _fake_candidate(proj, tmp_path)
+    ran: list = []
+    ctx = _ctx(proj, tmp_path, python=cand.python, runner=lambda *a, **k: ran.append(1))
+    ctx.run_arguments_sensitive = True
+    r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    assert r.code == "run_arguments_private" and ran == [] and ctx.cards == []
+
+
+def test_the_session_arguments_reach_both_runs_unchanged(proj, tmp_path):
+    cand = _fake_candidate(proj, tmp_path)
+    seen: list = []
+
+    def runner(python, work, name, mode, timeout, **kw):
+        seen.append(kw.get("argv"))
+        return _passing_run()(python, work, name, mode, timeout)
+
+    def capture(python, work, name, **kw):
+        seen.append(kw["argv"])
+        return dict(_CAPTURED)
+
+    ctx = _ctx(proj, tmp_path, python=cand.python, ask="no", runner=runner)
+    ctx.run_arguments = ("--dataset", "a b")
+    import tavotto.engine.deprepair as dp
+
+    orig = dp.worker_build_script
+    dp.worker_build_script = capture
+    try:
+        _call(ctx, "verify_candidate_environment", {"env": "cand"})
+    finally:
+        dp.worker_build_script = orig
+    assert seen == [("--dataset", "a b"), ("--dataset", "a b")]
 
 
 # =========================================================================== 登记
@@ -272,7 +441,6 @@ def test_an_expired_candidate_is_refused_and_dropped(proj, tmp_path):
     "res",
     [
         {"status": "ok", "returncode": 1, "figures": 1, "stderr": "Traceback boom"},
-        {"status": "ok", "returncode": 0, "figures": 0},
         {"status": "ok", "returncode": 0, "figures": 1, "blocked_writes": [{"event": "x"}]},
         {"status": "timeout"},
     ],
@@ -456,6 +624,8 @@ def test_verified_and_approved_candidate_becomes_active_and_is_recorded(
     gen = _candidate_gen(project, old)
     python = str(managedenv.generation_python(project, gen))
     monkeypatch.undo()  # 采用之后 worker 自检不该再被替身挡着
+    # `undo` 把自动替身也撤了；这里的脚本只 import 包、不出图，捕获那一遍仍用替身
+    monkeypatch.setattr(deprepair, "worker_build_script", lambda *a, **k: dict(_CAPTURED))
     seen: list = []
     ctx = _ctx(project, tmp_path, python=python, runner=_passing_run(seen))
     r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
@@ -517,7 +687,7 @@ def test_a_script_that_fails_in_the_candidate_is_cleared_at_session_end(
         project,
         tmp_path,
         python=python,
-        runner=lambda *a, **k: {"status": "ok", "returncode": 0, "figures": 0},
+        runner=lambda *a, **k: {"status": "ok", "returncode": 1, "figures": 0},
     )
     r = _call(ctx, "verify_candidate_environment", {"env": "cand"})
     assert r.code == "candidate_not_verified" and ctx.cards == []
