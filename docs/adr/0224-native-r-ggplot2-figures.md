@@ -1,7 +1,7 @@
 # ADR 0224：原生 R／ggplot2 图形——桌面会话、图内编辑、验证后写回与 Windows AppContainer 隔离重放
 
 日期：2026-11-30 · 状态：**已采纳（2026-11-30 用户裁决）**
-**1.0 收敛纪律：这是扩大产品能力的例外。用户 2026-11-30 接手 #2067 时裁决「就这样继续。然后给豁免」，登记在 `docs/1.0-release-readiness.md` §1.8。**
+**1.0 收敛纪律：这是扩大产品能力的例外。用户 2026-11-30 裁决给豁免，登记在 `docs/1.0-release-readiness.md` §1.8。**
 相关：[0008 本地会话认证](0008-unified-local-session-auth.md)（已增补「已捕获图形的 MCP 授权」）、[0127 执行策略](0127-execution-policy-and-unified-retry-guard.md)、
 [0072 RenderCore 默认后端](0072-default-render-backend-cutover-and-pymupdf-retirement.md)、[0182 计算图表](0182-svg-computational-chart-editing.md)、
 [0217 插件与桌面的修改同步](0217-plugin-desktop-override-sync.md)、[0211 始终保存](0211-always-saved-project-local-history.md)；
@@ -11,7 +11,7 @@
 
 Tavotto 的图内编辑原来只认 Matplotlib。用 R／ggplot2 的人只能把图当位图或矢量素材拖进来，改不了图里的字、颜色、图例和刻度。#2067 让桌面直接持有一个 R 进程，
 把 ggplot 对象一次构建后的结果（gtable、统计层、坐标范围）留在会话里，用户在元素树里改，撤销、重做和导出只重绘这份已算好的结果，不重跑脚本。
-这件事没有 ADR 就并进了主线分支，本篇补上决定和边界。
+#2067 开发时没有配 ADR，本篇在合入前补上决定和边界。
 
 ## 决定
 
@@ -25,8 +25,9 @@ Tavotto 的图内编辑原来只认 Matplotlib。用 R／ggplot2 的人只能把
 3. **图内编辑与保存**：改动记为与 Matplotlib 共用的 override；排版保存 SVG 预览与 Cairo PDF 两份快照（Figure 归档）。
    R 会话结束、脚本被移走、预览缓存清空之后，重开排版和导出混排 PDF 仍用这份归档；要继续编辑，由用户主动重新「用 R 运行」。
 4. **写回 R 源码走「预览 → 确认提交」**：只写入脚本里可被验证的那部分（`nativeggplot_source.build`），用户在界面看到差异、备份位置后点确认。细节见「写回事务」。
-5. **MCP 只读附体**：用户在页面上对某一张已捕获的 R 图点「允许 MCP 编辑」，才签发本机授权（`POST /api/native/edit`，详见 ADR 0008 增补）。
-   MCP 能做的只有预览 SVG、预览 PNG 和原图导出；不能起 R、不能写脚本、不能结束用户的 R 会话。
+5. **MCP 按图授权编辑**：用户在页面上对某一张已捕获的 R 图点「允许 MCP 编辑」，才签发本机授权（`POST /api/native/edit`，详见 ADR 0008 增补）。
+   MCP 能做的动作是闭集：`render`（预览 SVG）、`preview_png`、`export`、`layout_target`、`commit_layout`（把这张图的修改连同导出快照写进项目里已有的排版，
+   带 revision，冲突即拒）。不能起 R、不能改写 R 脚本、不能结束用户的 R 会话。
 6. **状态仍是实验级**：`docs/support-matrix.json` 的 `native_figure_sources.ggplot2.status = "experimental"`，
    实测组合为 R 4.5.3 + ggplot2 4.0.3（另测 4.0.4）、svglite 2.2.2、jsonlite 2.0.0，需要能打开 Cairo PDF 设备。可编辑的操作清单（现 73 项）以支持矩阵为准，本文不复制。
 

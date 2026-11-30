@@ -1,7 +1,7 @@
 # ADR 0226：画布 PDF 导出增强——面板图层、书签、标注图层与文字附件
 
 日期：2026-11-30 · 状态：**已采纳（2026-11-30 用户裁决）**
-**1.0 收敛纪律：这是扩大产品能力的例外。用户 2026-11-30 接手 #2067 时裁决「就这样继续。然后给豁免」，登记在 `docs/1.0-release-readiness.md` §1.8。**
+**1.0 收敛纪律：这是扩大产品能力的例外。用户 2026-11-30 裁决给豁免，登记在 `docs/1.0-release-readiness.md` §1.8。**
 相关：[0072 RenderCore 默认后端](0072-default-render-backend-cutover-and-pymupdf-retirement.md)、[0150 PDF／SVG 配对出自同一次 draw](0150-pdf-svg-pair-from-one-draw.md)、
 [0008 本地会话认证](0008-unified-local-session-auth.md)、[0017 显示回退不是几何权威](0017-display-fallback-vs-geometry-authority.md)；同批 [0224](0224-native-r-ggplot2-figures.md)、[0225](0225-portable-project-package.md)。
 

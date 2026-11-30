@@ -1,7 +1,7 @@
 # ADR 0225：便携项目包——封装、检视与安装
 
 日期：2026-11-30 · 状态：**已采纳（2026-11-30 用户裁决）**
-**1.0 收敛纪律：这是扩大产品能力的例外。用户 2026-11-30 接手 #2067 时裁决「就这样继续。然后给豁免」，登记在 `docs/1.0-release-readiness.md` §1.8。**
+**1.0 收敛纪律：这是扩大产品能力的例外。用户 2026-11-30 裁决给豁免，登记在 `docs/1.0-release-readiness.md` §1.8。**
 合同：[#1921 `.tavotto` 便携包格式](https://github.com/Tavotto/Tavotto/issues/1921)、[#1922 运行参数导入](https://github.com/Tavotto/Tavotto/issues/1922)；吸收 [#1885](https://github.com/Tavotto/Tavotto/pull/1885) 的 ZIP 校验与安装事务。
 相关：[0182 计算图表](0182-svg-computational-chart-editing.md) §4、[0008 本地会话认证](0008-unified-local-session-auth.md)、[0176 拖／粘贴文件进画布](0176-canvas-file-intake.md)（界面只有一个「导入项目包」入口）、
 [0211 始终保存](0211-always-saved-project-local-history.md)、[0127](0127-execution-policy-and-unified-retry-guard.md)；同批 [0224](0224-native-r-ggplot2-figures.md)、[0226](0226-canvas-pdf-panel-layers-bookmarks-attachment.md)。
