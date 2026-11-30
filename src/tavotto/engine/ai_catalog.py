@@ -207,7 +207,8 @@ def server_tools(base_url: str, wire: str) -> tuple[str, ...]:
     """这个官方端点 + 协议上，提供方**自己在服务端执行**的工具（目前只有联网搜索 `web_search`）；没登记 = `()`。
 
     这是「谁支持服务端工具」的唯一出处：只认 `server_tools` 里 origin（scheme + host + 端口）与协议都对上的行。中转站 / 自填接口
-    无法确认是否转发服务端工具，一律不登记。行里写了不认识的能力名 / 缺 `source` = 目录坏了 = `CatalogError`。"""
+    无法确认是否转发服务端工具，一律不登记。**只返回 `verified: true` 的行**（真服务冒烟过才开放，`verified_note` 写结论与日期）。
+    行里写了不认识的能力名 / 缺 `source` / 缺 `verified`（布尔）/ 缺 `verified_note` = 目录坏了 = `CatalogError`。"""
     want = origin_of(base_url)
     if want is None:
         return ()
@@ -224,9 +225,12 @@ def server_tools(base_url: str, wire: str) -> tuple[str, ...]:
             or not names
             or any(n not in SERVER_TOOL_NAMES for n in names)
             or not str(row.get("source") or "").strip()
+            or not isinstance(row.get("verified"), bool)
+            or not str(row.get("verified_note") or "").strip()
         ):
             raise CatalogError(f"server_tools 行不合法: {row.get('origin')!r}")
-        return tuple(names)
+        # 真服务测过才开放：登记了但 `verified` 为 false 的行只是占位（写明依据与待办），不返回
+        return tuple(names) if row["verified"] else ()
     return ()
 
 

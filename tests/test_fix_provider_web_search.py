@@ -28,6 +28,26 @@ RELAY = "https://relay.example.test/v1"
 QUERY = "SENTINEL-QUERY-4417 numpy ABI /Users/alice/secret-project"
 
 
+REAL_CATALOG_TESTS = {
+    "test_real_catalog_opens_only_the_verified_openai_row",
+    "test_catalog_capability_names_match_the_wire_constant_and_every_row_has_a_source",
+}
+
+
+@pytest.fixture(autouse=True)
+def _anthropic_verified(request, monkeypatch, tmp_path):
+    """真实目录里 Anthropic 那行还没真服务冒烟（`verified: false`，不开放）。依赖它被开放的用例改用一份把它标成 verified 的目录副本；
+    断言的含义不变。直接测真实目录的用例（`REAL_CATALOG_TESTS`）不替换。"""
+    if request.node.name in REAL_CATALOG_TESTS:
+        return
+    raw = json.loads(ai_catalog.CATALOG_PATH.read_text(encoding="utf-8"))
+    for row in raw["server_tools"]:
+        row["verified"] = True
+    copy = tmp_path / "catalog_verified.json"
+    copy.write_text(json.dumps(raw), encoding="utf-8")
+    monkeypatch.setattr(ai_catalog, "CATALOG_PATH", copy)
+
+
 # --------------------------------------------------------------------------- 请求体：关 / 开
 HISTORY = [wires.Msg("user", text="hi")]
 SPEC = wires.ToolSpec(
@@ -305,12 +325,51 @@ def test_catalog_registers_only_official_endpoints_per_protocol():
     assert ai_catalog.server_tools("http://api.anthropic.com", "anthropic") == ()
 
 
+def test_real_catalog_opens_only_the_verified_openai_row():
+    assert ai_catalog.server_tools(OFFICIAL_OPENAI, "openai-responses") == ("web_search",)
+    assert ai_catalog.server_tools(OFFICIAL_ANTHROPIC, "anthropic") == ()
+    raw = json.loads(ai_catalog.CATALOG_PATH.read_text(encoding="utf-8"))
+    by_wire = {r["wire"]: r for r in raw["server_tools"]}
+    assert by_wire["openai-responses"]["verified"] is True
+    assert by_wire["anthropic"]["verified"] is False
+    assert all(r["verified_note"].strip() for r in raw["server_tools"])
+
+
+def test_unverified_row_is_not_returned_and_missing_verified_is_a_broken_catalog(
+    tmp_path, monkeypatch
+):
+    def row(**kw):
+        return {
+            "origin": "https://api.anthropic.com",
+            "wire": "anthropic",
+            "tools": ["web_search"],
+            "source": "s",
+            **kw,
+        }
+
+    cat = tmp_path / "c.json"
+    monkeypatch.setattr(ai_catalog, "CATALOG_PATH", cat)
+    cat.write_text(
+        json.dumps({"server_tools": [row(verified=False, verified_note="n")]}), encoding="utf-8"
+    )
+    assert ai_catalog.server_tools(OFFICIAL_ANTHROPIC, "anthropic") == ()
+    cat.write_text(
+        json.dumps({"server_tools": [row(verified=True, verified_note="n")]}), encoding="utf-8"
+    )
+    assert ai_catalog.server_tools(OFFICIAL_ANTHROPIC, "anthropic") == ("web_search",)
+    for bad in (row(verified_note="n"), row(verified="yes", verified_note="n"), row(verified=True)):
+        cat.write_text(json.dumps({"server_tools": [bad]}), encoding="utf-8")
+        with pytest.raises(ai_catalog.CatalogError):
+            ai_catalog.server_tools(OFFICIAL_ANTHROPIC, "anthropic")
+
+
 def test_catalog_capability_names_match_the_wire_constant_and_every_row_has_a_source():
     assert ai_catalog.SERVER_TOOL_NAMES == (wires.SERVER_TOOL_WEB_SEARCH,)
     raw = json.loads(ai_catalog.CATALOG_PATH.read_text(encoding="utf-8"))
     assert raw["server_tools"]
     for row in raw["server_tools"]:
         assert row["source"].strip() and row["tools"] == ["web_search"]
+        assert isinstance(row["verified"], bool) and row["verified_note"].strip()
         assert row["wire"] in ("anthropic", "openai-responses")
 
 

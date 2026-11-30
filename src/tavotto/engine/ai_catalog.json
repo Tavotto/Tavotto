@@ -283,12 +283,16 @@
       "origin": "https://api.anthropic.com",
       "wire": "anthropic",
       "tools": ["web_search"],
+      "verified": false,
+      "verified_note": "待真服务冒烟后再开",
       "source": "Anthropic API 文档「Tools → Web search tool」（platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool，2026-11-30 核对：Messages API 的 tools 里加 web_search_20250305；组织在 Console 关闭时请求 400）。只登记官方端点；中转站 / 兼容网关无法确认是否转发该工具，不登记"
     },
     {
       "origin": "https://api.openai.com",
       "wire": "openai-responses",
       "tools": ["web_search"],
+      "verified": true,
+      "verified_note": "2026-11-30 真服务冒烟：两轮通过，含原样回放 web_search_call（store=false）",
       "source": "OpenAI API 文档「Tools → Web search」（developers.openai.com/api/docs/guides/tools-web-search，2026-11-30 核对：Responses API 的 tools 里加 {type: web_search}）。只登记官方端点；Chat Completions 只有专用搜索型号、不是服务端工具，不登记；中转站不登记"
     }
   ],
