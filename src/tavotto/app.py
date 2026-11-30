@@ -774,8 +774,10 @@ def scan_panels(unsupported: list[dict] | None = None) -> list[dict]:
                 entry.update(px_w=spec["px_w"], px_h=spec["px_h"])
             if kind == "raster":
                 # 只读事实：这张位图「看起来」是哪类图（ADR 0227）。判据还没接；
-                # 永不抛异常、按 (路径, mtime, size) 缓存，矢量 / PDF 不带这个键。
-                entry["raster_kind"] = engine_rasterkind.classify(p)
+                # 扫描从不同步读像素：算过才带，没算过不带并交后台；矢量 / PDF 不带这个键。
+                kind_fact = engine_rasterkind.lookup(p)
+                if kind_fact is not None:  # 缺席 = 还没算（已交后台）；不阻塞扫描
+                    entry["raster_kind"] = kind_fact
             panel_stem, info = _disk_panel_rel(rel.replace("\\", "/"))
             # 注册表认的「这个文件是哪张图」（#1251）：前端按它匹配交接的 `?open=<stem>`，不再自己猜文件名 stem。
             # 只在与文件名 stem 不同时才发（没有 `artifacts` 映射的项目响应逐字节不变）

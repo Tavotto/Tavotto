@@ -133,7 +133,7 @@ def test_oversized_header_is_not_decoded(tmp_path, monkeypatch):
 
 
 def test_cache_hits_then_invalidates_on_change(tmp_path, monkeypatch):
-    rk._features_cached.cache_clear()
+    rk.clear_for_tests()
     p = _save(tmp_path, "c.png", _line_chart())
     calls = []
     real = rk._extract
@@ -162,14 +162,14 @@ def test_engine_module_stays_stdlib_only():
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
             mods.add(node.module.split(".")[0])
     assert "PIL" not in mods
-    assert mods <= {"functools", "os", "pathlib", "__future__"}, mods
+    assert mods <= {"os", "queue", "threading", "collections", "pathlib", "__future__"}, mods
 
 
 def test_missing_stats_are_unknown(tmp_path, monkeypatch):
     """后端给不出统计（装不上 / 抛错）：unknown，不抛。"""
     from tavotto import pdfbackend
 
-    rk._features_cached.cache_clear()
+    rk.clear_for_tests()
     p = _save(tmp_path, "e.png", _line_chart())
 
     def boom(path):
@@ -177,7 +177,7 @@ def test_missing_stats_are_unknown(tmp_path, monkeypatch):
 
     monkeypatch.setattr(pdfbackend, "raster_kind_stats", boom)
     assert rk.classify(p)["status"] == "unknown"
-    rk._features_cached.cache_clear()
+    rk.clear_for_tests()
 
 
 def test_returned_dict_is_a_fresh_copy(tmp_path):
@@ -212,7 +212,16 @@ def test_scan_panels_attaches_raster_kind_only_to_bitmaps(tmp_path):
         doc.save(figs / "doc.pdf")
         doc.close()
         m.app.config["TESTING"] = True
-        panels = {p["id"]: p for p in m.app.test_client().get("/api/panels").get_json()["panels"]}
+        rk.clear_for_tests()
+
+        def scan():
+            got = m.app.test_client().get("/api/panels").get_json()["panels"]
+            return {p["id"]: p for p in got}
+
+        first = scan()
+        assert "raster_kind" not in first["chart.png"]  # 还没算：缺席，不是 unknown
+        assert rk.wait_idle()
+        panels = scan()
         assert panels["chart.png"]["raster_kind"] == {
             "status": "line_art",
             "basis": "auto",
@@ -222,4 +231,93 @@ def test_scan_panels_attaches_raster_kind_only_to_bitmaps(tmp_path):
         if "vec.svg" in panels:
             assert "raster_kind" not in panels["vec.svg"]
     finally:
+        m.reset_projects()
+
+
+def test_lookup_is_absent_until_background_done_then_present(tmp_path):
+    rk.clear_for_tests()
+    p = _save(tmp_path, "l.png", _line_chart())
+    assert rk.lookup(p) is None
+    assert rk.wait_idle()
+    assert rk.lookup(p)["status"] == "line_art"
+    bad = tmp_path / "bad.png"
+    bad.write_bytes(b"nope")
+    assert rk.lookup(bad) is None
+    assert rk.wait_idle()
+    assert rk.lookup(bad)["status"] == "unknown"  # 算过了、判不出 ≠ 缺席
+
+
+def test_same_file_is_queued_and_computed_once(tmp_path, monkeypatch):
+    import threading
+
+    rk.clear_for_tests()
+    p = _save(tmp_path, "q.png", _line_chart())
+    gate = threading.Event()
+    calls = []
+
+    def slow(path):
+        calls.append(path)
+        gate.wait(5)
+        return {"other": 0, "ink": 50, "flat": 900, "smooth": 0}
+
+    monkeypatch.setattr(rk, "_extract", slow)
+    assert rk.lookup(p) is None
+    assert rk.lookup(p) is None  # 已在队里 / 在算：不再排
+    gate.set()
+    assert rk.wait_idle()
+    assert len(calls) == 1
+    assert rk.lookup(p)["status"] == "line_art"
+
+
+def test_changed_file_is_recomputed(tmp_path, monkeypatch):
+    import os
+
+    rk.clear_for_tests()
+    p = _save(tmp_path, "m.png", _line_chart())
+    calls = []
+    real = rk._extract
+    monkeypatch.setattr(rk, "_extract", lambda path: calls.append(path) or real(path))
+    rk.lookup(p)
+    assert rk.wait_idle()
+    st = p.stat()
+    os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
+    assert rk.lookup(p) is None  # 键变了：又是「还没算」
+    assert rk.wait_idle()
+    assert len(calls) == 2
+
+
+def test_full_queue_never_blocks_and_drops(tmp_path, monkeypatch):
+    import queue
+    import time
+
+    rk.clear_for_tests()
+    monkeypatch.setattr(rk, "_QUEUE", queue.Queue(maxsize=1))
+    monkeypatch.setattr(rk, "_ensure_worker", lambda: None)  # 没有消费者：队列只会满
+    files = [_save(tmp_path, f"f{i}.png", Image.new("RGB", (4, 4), "white")) for i in range(3)]
+    t0 = time.perf_counter()
+    assert [rk.lookup(f) for f in files] == [None, None, None]
+    assert time.perf_counter() - t0 < 1
+    assert len(rk._PENDING) == 1  # 满了的丢弃，没留下「永远在排队」的假状态
+    rk._PENDING.clear()
+
+
+def test_scan_does_not_wait_for_a_slow_statistic(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    m, figs = _project(tmp_path)
+    gate = threading.Event()
+    try:
+        for i in range(5):
+            _save(figs, f"s{i}.png", Image.new("RGB", (60, 60), (i, 0, 0)))
+        rk.clear_for_tests()
+        monkeypatch.setattr(rk, "_extract", lambda path: gate.wait(10) and None)
+        m.app.config["TESTING"] = True
+        t0 = time.perf_counter()
+        got = m.app.test_client().get("/api/panels").get_json()["panels"]
+        assert time.perf_counter() - t0 < 5  # 统计卡 10 秒也不拖扫描
+        assert len(got) == 5 and all("raster_kind" not in p for p in got)
+    finally:
+        gate.set()
+        rk.wait_idle()
         m.reset_projects()
