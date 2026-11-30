@@ -41,9 +41,11 @@ from pathlib import Path
 from . import (
     agentobjects,
     doclock,
+    labelavoid,
     layoutannotate as la,
     mechanism,
     mechcheck,
+    mechgroup,
     pathedit as pedit,
     vecops,
     vectorcheck,
@@ -70,6 +72,7 @@ ERROR_CODES = (
     # 第 ③ 期（`add`）：求解器的错误码照搬（`vectorscene.ERROR_CODES`），另加三条本期特有的
     "needs_measurement",
     "ambiguous_ref",
+    "label_no_room",
     "needs_confirmation",
     "provenance_data",
     "bad_item",
@@ -94,6 +97,7 @@ ERROR_WORDS = {
     "bad_value": "值的类型或写法不对",
     "out_of_range": "值超出允许范围",
     "duplicate_target": "同一个对象在一条操作里点了两次",
+    "label_no_room": "有标签放不下：它压在别的对象上，试遍了四个方向和引线外移也找不到不压叠的位置（点名见 field：标签>被压的对象）——换个目标、缩短文字、或把相邻对象挪开",
     "needs_measurement": "这条标注要锚在图里的数据点 / 元素上，这张图还没量过（本期只能锚在子图外框上：panel 方位点、box 框住子图）",
     "needs_confirmation": "统计标注（星号 / n.s. / p 值 / n）没写明来自你说的话，不由助手编：需要你确认",
     "provenance_data": "统计标注的来源写成了「数据」，这里没有数据上下文，不收：需要你确认",
@@ -1636,6 +1640,197 @@ def _canvas_deps(
     return out
 
 
+_SIDE_DX = {"e": 1.0, "w": -1.0, "n": 0.0, "s": 0.0}
+_SIDE_DY = {"e": 0.0, "w": 0.0, "n": -1.0, "s": 1.0}
+_ARROW_KINDS = ("arrow", "connector", "bracket")
+
+
+def _refs_of(it: dict) -> frozenset:
+    """这个条目的位置锚在哪些**本批条目**上（箭头 / 连线 / 括号的两端）：标签的 `skip`——挨着自己的箭头不算障碍。"""
+    names = set()
+    specs = [it.get(k) for k in ("from", "to", "at")] + list(it.get("between") or [])
+    for pos in specs:
+        a = (pos or {}).get("anchor") if isinstance(pos, dict) else None
+        if isinstance(a, dict) and isinstance(a.get("item"), dict):
+            names.add(a["item"].get("name"))
+    return frozenset(n for n in names if isinstance(n, str))
+
+
+def _label_obstacles(
+    s: _State, prep, solved: dict, items: list[dict], moving: set[str]
+) -> list[labelavoid.Obstacle]:
+    """让位用的障碍物：画布已有对象（示意图框的外框线不算，它是容器）、本批机理图对象、本批其它对象；箭头取线段，其余取旋转后的外接框。
+    `moving` = 正在让位的标签（它们自己的临时位置不算）。"""
+    frame_words = tuple(mechgroup.role_word("frame", loc) for loc in ("zh", "en"))
+    frame_ids = {
+        o.get("id") for o in prep.objects if str(o.get("name") or "").startswith(frame_words)
+    }
+    by_item = {str(it.get("name")): it for it in items}
+    back = {oid: name for name, oid in prep.anchor_ids.items()}
+    obs: list[labelavoid.Obstacle] = []
+
+    def add(name: str, o: dict, refs: frozenset = frozenset()) -> None:
+        if o.get("type") == "arrow" and all(k in o for k in ("x", "y", "w", "h")):
+            x, y, w, h = (float(o[k]) for k in ("x", "y", "w", "h"))
+            a, b = o.get("start") or {"rx": 0, "ry": 0}, o.get("end") or {"rx": 1, "ry": 1}
+            c, deg = (
+                (x + w / 2, y + h / 2),
+                vectorgeom.rotation_of(o),
+            )  # 渲染几何：端点绕对象中心旋转后才是看得见的线
+            p0 = vectorgeom.rotate_about((x + a["rx"] * w, y + a["ry"] * h), c, deg)
+            p1 = vectorgeom.rotate_about((x + b["rx"] * w, y + b["ry"] * h), c, deg)
+            obs.append(labelavoid.Obstacle(name, seg=(p0, p1), refs=refs))
+        elif all(k in o for k in ("x", "y", "w", "h")):
+            obs.append(labelavoid.Obstacle(name, box=vectorgeom.rotated_box(o), refs=refs))
+
+    for o in s.live():
+        if o.get("type") == "panel" or o.get("hidden"):
+            continue
+        nm = str(o.get("name") or o.get("id"))
+        if o.get("type") == "shape" and nm.startswith(frame_words):
+            continue
+        add(nm, o)
+    for o in prep.objects:
+        if o.get("id") in frame_ids:
+            continue
+        add(back.get(o.get("id")) or str(o.get("name") or o.get("id")), o)
+    for o in solved["objects"]:
+        nm = str(o.get("id"))
+        if nm in moving:
+            continue
+        add(nm, o, _refs_of(by_item.get(nm, {})))
+    return obs
+
+
+def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> tuple[list, dict]:
+    """给参与让位的标签定位置：先放（`labelavoid.place`），改写条目，重新解，再核一遍——最终没有任何参与的标签压在别的东西上，否则 `label_no_room`。"""
+    items = copy.deepcopy(items)
+    for it in items:
+        if it.get("kind") == "text" and "place" in it:
+            if not labelavoid.valid_place(it["place"]) or not labelavoid.anchored_on_item(it):
+                raise EditError("bad_item", i, str(it.get("name")))
+    movers = [
+        it
+        for it in items
+        if labelavoid.participates(it)
+        and it["at"]["anchor"]["item"].get("name")
+        in {*mechanism.anchor_boxes(prep), *(str(o.get("id")) for o in solved["objects"])}
+    ]  # 目标不在本批里（画布上已有的对象）的标签这一版不动位置
+    moving = {str(it["name"]) for it in movers}
+    obj_box = {str(o.get("id")): vectorgeom.rotated_box(o) for o in solved["objects"]}
+    boxes = {**mechanism.anchor_boxes(prep), **obj_box}
+    frame_obj = next(
+        (
+            o
+            for o in prep.objects
+            if str(o.get("name") or "").startswith(
+                tuple(mechgroup.role_word("frame", loc) for loc in ("zh", "en"))
+            )
+        ),
+        None,
+    )
+    frame_bounds = vectorgeom.rotated_box(frame_obj) if frame_obj else None
+    page = s.page or {}
+    page_box = (0.0, 0.0, float(page["w"]), float(page["h"])) if page.get("w") else None
+    obstacles = _label_obstacles(s, prep, solved, items, moving)
+    labels = []
+    placed = []
+    final_box: dict[
+        str, tuple
+    ] = {}  # 已放好的标签的最终框：锚在它上面的标签按这个算目标（条目本来就是先声明后引用，顺序即拓扑序）
+    for it in movers:
+        spec = it["at"]["anchor"]["item"]
+        target = final_box.get(spec.get("name")) or boxes[spec.get("name")]
+        me = obj_box[str(it["name"])]
+        px, py = vectorscene._box_point(target, spec.get("point", "center"), str(it["name"]))  # noqa: SLF001
+        refs = {
+            str(o.get("name"))
+            for o in items
+            if o.get("kind") in _ARROW_KINDS and str(it["name"]) in _refs_of(o)
+        }
+        lab = labelavoid.Label(
+            name=str(it["name"]),
+            size=(me[2], me[3]),
+            target=target,
+            target_name=str(spec.get("name")),
+            point=(px, py),
+            order=labelavoid.order_for(it.get("place"), str(spec.get("point", "center"))),
+            bounds=frame_bounds if str(it["name"]) in prep.free_groups else page_box,
+            skip={str(it["name"]), *refs},
+        )
+        labels.append(lab)
+        added: list[labelavoid.Obstacle] = []
+        try:
+            got = labelavoid.place([lab], obstacles, added)[0]
+        except labelavoid.NoRoom as exc:
+            raise EditError("label_no_room", i, f"{exc.label}>{exc.blocker}") from None
+        obstacles.extend(added)  # 放好的标签（和它的引线）立刻成为后面标签的障碍物
+        final_box[lab.name] = got["box"]
+        placed.append(got)
+    by_name = {p["name"]: p for p in placed}
+    out: list[dict] = []
+    for it in items:
+        p = by_name.get(str(it.get("name")))
+        if p is None:
+            if it.get("kind") == "text":
+                it.pop(
+                    "place", None
+                )  # `fixed`（或没有锚在本批对象上的）：位置原样，`place` 只是给让位看的
+            out.append(it)
+            continue
+        it["at"] = {"anchor": it["at"]["anchor"], "offset_mm": p["offset_mm"]}
+        it["attach"] = p["attach"]
+        it.pop("place", None)
+        out.append(it)
+        if p["leader"]:
+            spec = it["at"]["anchor"]["item"]
+            lead = {
+                "kind": "arrow",
+                "name": f"{it['name']}_leader",
+                "from": {"anchor": {"item": {"name": spec["name"], "point": p["side"]}}},
+                # 引线的两端各留 0.5 mm：端点贴着文字框边会被「箭头压文字」的核对判成压住
+                "to": {
+                    "anchor": {"item": {"name": it["name"], "point": p["attach"]}},
+                    "offset_mm": [-0.5 * _SIDE_DX[p["side"]], -0.5 * _SIDE_DY[p["side"]]],
+                },
+                "head": "none",
+            }
+            if str(it["name"]) in prep.free_groups:  # 引线和它的标签进同一个框 / 块
+                prep.free_groups[lead["name"]] = list(prep.free_groups[str(it["name"])])
+            out.append(lead)
+    # 引线名不许与已有条目重名（重名就整批 bad_item，说清楚）
+    names = [str(x.get("name")) for x in out]
+    if len(names) != len(set(names)):
+        raise EditError("duplicate_name", i, "leader")
+    solved2 = vectorscene.solve(
+        out,
+        s.panels,
+        page=s.page,
+        known_items=mechanism.anchor_boxes(prep),
+        canvas_items=vectorgeom.canvas_name_table(
+            s.live()
+        ),  # 跨批锚点（#2434）：重解也要认画布上的命名对象
+    )
+    if not solved2["ok"]:
+        err = solved2["errors"][0]
+        code = err.get("code")
+        raise EditError(
+            code if code in ERROR_CODES else "bad_item", i, err.get("item") or err.get("detail")
+        )
+    # 终验：重新解出来的几何下，参与的标签有没有压到东西（引用它的箭头随它移动，所以要用新几何核，不是第一次的）
+    obstacles2 = _label_obstacles(
+        s, prep, solved2, out, set()
+    )  # 其它标签（含别的参与标签）的最终框也算障碍
+    boxes2 = {str(o.get("id")): vectorgeom.rotated_box(o) for o in solved2["objects"]}
+    for lab in labels:
+        bad = labelavoid.blocker_of(
+            boxes2[lab.name], obstacles2, lab.skip, lab.bounds, own=lab.name
+        )
+        if bad is not None:
+            raise EditError("label_no_room", i, f"{lab.name}>{bad}")
+    return out, solved2
+
+
 def _op_add(s: _State, i: int, op: dict) -> None:
     """`add`：场景描述（0208 `_LAYOUT_ITEMS` 闭集）→ `vectorscene.solve` → 对象校验 → 追加在最上层。
 
@@ -1711,6 +1906,12 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             canvas_items=vectorgeom.canvas_name_table(live),
         )
         vectorgeom.stamp_canvas_refs(solved, items, live)
+        if solved["ok"] and any(labelavoid.participates(it) for it in items):
+            # 标签让位（ADR 0223 第 2 期先决 ②）：先用临时位置解出几何，按障碍物把参与的标签挪到不压叠的位置（改写条目的 offset / attach，必要时加引线），再解一遍
+            items, solved = _avoid_labels(s, i, items, prep, solved)
+            vectorgeom.stamp_canvas_refs(
+                solved, items, live
+            )  # 重解后的锚点记录要重新补画布目标的稳定 id
     else:  # 这一步只有机理图条目
         solved = {"ok": True, "objects": [], "statistical": []}
     if not solved["ok"]:

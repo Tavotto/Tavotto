@@ -24,12 +24,14 @@
 {"anchor": {"item":    {"name": "peak_arrow", "point": "e"}}}
 ```
 
+**标签让位**：文字锚在对象上（`at` 是 `item` 锚点）、**没写** `offset_mm` 和 `attach` 的，引擎自动把它放在目标旁边**不压叠**的位置：先试目标的右 / 上 / 下 / 左（锚点写的那一边优先），每边试几档间距，再不行加一根引线外移；放不下整批不落地，回 `label_no_room`，`field` 里是 `标签名>被压的对象`——换个目标、缩短文字或挪开相邻对象。`place: "fixed"` 关掉让位（位置原样）；`place: ["n", "e"]`（`e` 右 / `n` 上 / `s` 下 / `w` 左的子集）指定优先序；写了 `offset_mm` / `attach` 就是你要的位置，不动。
+
 方位点：`nw n ne w center e sw s se`。`data` 的坐标是数据坐标，引擎从这次导出实测换算，别自己算毫米。
 
 | kind | 键 |
 | --- | --- |
 | `arrow` | `from`、`to`；`head`（`end` / `both` / `none`）、`headEnd`（`triangle` / `open` / `bar` / `dot` / `diamond` / `stealth`）、`strokePt`、`color` |
-| `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance` |
+| `text` | `text`、`at`、`attach`（框上哪个方位点对到 `at`，缺省 `w`）、`sizePt`、`bold`、`italic`、`fontFamily`、`color`、`provenance`、`place`（见下「标签让位」）|
 | `shape` | `shape`（`ellipse` / `rect`，缺省 `ellipse`）、`at`、`size_mm`、`attach`、`fill`、`strokePt`、`color` |
 | `bracket` | `between`（两个位置）、`side`（`above` / `below`，缺省 `above`）、`gap_mm`、`tick_mm` |
 | `connector` | `from`、`to`、`route`（`straight` / `elbow-h` / `elbow-v`）、`headEnd` |

@@ -453,3 +453,29 @@ def test_a_batch_item_declared_first_wins_and_creates_no_canvas_dependency():
     assert _dep_of(res, "后锚") == set()  # 只依赖同批，没有画布依赖
     a = next(o for o in res["objects"] if o.get("text") == "后锚")
     assert not any("id" in e.get("item", {}) for e in a["anchor"]["anchors"])
+
+
+def test_label_avoidance_resolve_still_sees_canvas_anchors_and_keeps_the_dependency():
+    """#2434 × #2435 合并：标签让位会再解一次几何——重解也要认画布上的命名对象（否则锚在画布对象上的条目 unknown_ref），
+    依赖 / 持久锚点的稳定 id 要按重解结果补上。"""
+    objs = _first_scene()
+    a = _obj(objs, "形状 · a")
+    res = _plan(
+        objs,
+        _add(
+            _shape("b", A("形状 · a", "e", (6, 0)), frame=None),
+            {
+                "kind": "text",
+                "name": "lb",
+                "text": "让位标签",
+                "at": {"anchor": {"item": {"name": "b", "point": "e"}}},
+            },
+        ),
+    )
+    assert res["ok"], res.get("errors")
+    assert _dep(res, "让位标签") == {a["id"]}  # 经 b 传递依赖画布对象 a
+    t = next(o for o in res["objects"] if o.get("text") == "让位标签")
+    shapes = [c for c in res["changes"] if c["id"] != t["id"]]
+    assert len(shapes) == 1 and set(shapes[0].get("depends_on") or []) == {
+        a["id"]
+    }  # 新形状 b 直接依赖 a

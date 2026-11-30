@@ -275,6 +275,7 @@ export default interface Resources {
           "duplicate_name": "同一批标注里有两个同名的，这次没动",
           "duplicate_target": "同一个对象被改了两次，这次没动",
           "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
+          "label_no_room": "有个标签放不下，找不到不压住别的对象的位置，这次没动",
           "needs_confirmation": "这条统计标注不在你说的话里，这次没动",
           "needs_measurement": "这条标注要锚在图里的数据点或元素上，这张图没量到，这次没动",
           "not_vector": "这个不是能直接改的对象，这次没动",
