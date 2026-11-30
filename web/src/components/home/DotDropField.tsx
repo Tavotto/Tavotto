@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { dotShown, densityAt, fieldGrid, frameAlpha, IDLE, isIdle, landField, stepField, type FieldState } from '@/lib/dotField'
 import { prefersReducedMotion } from '@/lib/motion'
 import { useEffectiveTheme } from '@/lib/theme'
+import { cn } from '@/lib/utils'
 
 /**
  * 主页拖放区的点阵聚拢层（用户 2026-11-30 拍板，ADR 0168 修订；几何与状态在 `lib/dotField.ts`）。
@@ -11,7 +12,10 @@ import { useEffectiveTheme } from '@/lib/theme'
  * 桌面壳关掉了 Tauri 的拖放处理器（`native_drop*.rs`），页面在 mac / Windows 都收得到 dragover 坐标。
  * 减少动态效果时整套不启动，接收态照旧是 `ui/dropZone`。
  *
- * `hostRef` = 拖放区按钮（`position: relative`）；画布铺满它、在内容之下。礼让的文字带 `data-dot-text`。
+ * `hostRef` = 拖放区按钮。为了静止时拖放区的 DOM 与改版前逐字相同（`HomeView.taf.test` 的摘要看护），拖放区上不加任何
+ * class / 属性：挂着时才用行内样式把按钮临时设成 `position: relative`，卸掉时还原。画布叠在内容上，用混合模式让点落在字 / 线稿上
+ * 不显色（浅色 multiply：深字乘任何色仍是深字；深色 screen：浅字滤任何色仍是浅字），看起来就在内容之下，不用 z-index。
+ * 礼让区 = 按钮里除画布与 aria-hidden 线稿之外的直接子元素（标题、说明块）。
  */
 export function DotDropField({ hostRef, dragging }: { hostRef: RefObject<HTMLElement | null>; dragging: boolean }) {
   const theme = useEffectiveTheme()
@@ -45,7 +49,9 @@ export function DotDropField({ hostRef, dragging }: { hostRef: RefObject<HTMLEle
     if (isIdle(s)) return
     const g = fieldGrid(W, H, dpr)
     const base = host.getBoundingClientRect()
-    const boxes = Array.from(host.querySelectorAll('[data-dot-text]')).map((el) => {
+    const boxes = Array.from(host.children)
+      .filter((el) => el !== cv && el.getAttribute('aria-hidden') !== 'true')
+      .map((el) => {
       const b = el.getBoundingClientRect()
       return { l: b.left - base.left - 12, t: b.top - base.top - 12, r: b.right - base.left + 12, b: b.bottom - base.top + 12 }
     })
@@ -129,6 +135,17 @@ export function DotDropField({ hostRef, dragging }: { hostRef: RefObject<HTMLEle
     }
   }, [hostRef, kick])
 
+  // 挂着时把拖放区按钮临时设成定位容器，卸掉时还原（静止时 DOM 不变）
+  useEffect(() => {
+    const host = hostRef.current
+    if (!active || !host) return
+    const prev = host.style.position
+    host.style.position = 'relative'
+    return () => {
+      host.style.position = prev
+    }
+  }, [active, hostRef])
+
   // 换主题当场重画（点色读画布自己计算后的 color）
   useEffect(() => {
     if (active) draw()
@@ -140,7 +157,10 @@ export function DotDropField({ hostRef, dragging }: { hostRef: RefObject<HTMLEle
       ref={canvas}
       aria-hidden
       data-home-dot-field
-      className="pointer-events-none absolute inset-0 size-full rounded-lg text-accent"
+      className={cn(
+        'pointer-events-none absolute inset-0 size-full rounded-lg text-accent',
+        theme === 'dark' ? 'mix-blend-screen' : 'mix-blend-multiply',
+      )}
     />
   )
 }

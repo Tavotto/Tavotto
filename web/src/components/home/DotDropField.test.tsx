@@ -8,7 +8,7 @@ function Host({ dragging }: { dragging: boolean }) {
   return (
     <button ref={ref} data-host>
       <DotDropField hostRef={ref} dragging={dragging} />
-      <span data-dot-text />
+      <span />
     </button>
   )
 }

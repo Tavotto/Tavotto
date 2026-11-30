@@ -391,15 +391,14 @@ test(
     expect(ink.far).toBeGreaterThan(0) // 稀点铺满整张卡
     expect(ink.near).toBeGreaterThan(ink.far * 2) // 光标附近更密
     expect(await zone.boundingBox()).toEqual(before) // 不推开布局
-    // 画布在文字之下：标题那一点命中的是标题，不是画布
-    const title = (await zone.locator('[data-dot-text]').first().boundingBox())!
-    expect(
-      await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-dot-text]'), { x: title.x + title.width / 2, y: title.y + title.height / 2 }),
-    ).toBe(true)
+    // 画布不接事件、叠在内容上用混合模式（浅色 multiply：点落在深字上不显色）；按钮只在挂着时临时成为定位容器
+    expect(await field.evaluate((c) => [getComputedStyle(c).pointerEvents, getComputedStyle(c).mixBlendMode])).toEqual(['none', 'multiply'])
+    expect(await zone.evaluate((z) => (z as HTMLElement).style.position)).toBe('relative')
 
     // 松手：波纹播完画布卸掉（这里拖的是 PDF，主页照旧报错，不开窗口）
     await fire('drop', at.x, at.y)
     await expect(page.getByRole('alert')).toContainText('fig.pdf')
     await expect(field).toHaveCount(0, { timeout: 3_000 })
+    expect(await zone.evaluate((z) => (z as HTMLElement).getAttribute('style'))).toBeFalsy() // 卸掉后行内样式还原
   },
 )
