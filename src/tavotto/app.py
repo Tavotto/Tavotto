@@ -72,6 +72,7 @@ from .engine import (
     ai_data_gate as engine_ai_data_gate,
     ai_data_overview as engine_ai_data_overview,
     ai_data_prepare as engine_ai_data_prepare,
+    ai_data_prepare_figure as engine_ai_data_prepare_figure,
     ai_data_prepare_session as engine_ai_data_prepare_session,
     ai_data_progress as engine_ai_data_progress,
     ai_data_propose as engine_ai_data_propose,
@@ -21071,6 +21072,19 @@ def api_ai_data_figure_propose():
     rid = body.get("client_request_id")
     if rid is not None and not _valid_client_request_id(rid):
         abort(400)
+    prepared = None
+    if body.get("prepared") is not None:
+        # 读「让 AI 整理数据」整理好的表（ADR 0215 接线第 2 期）：两道开关都要开；会话不在 / 别的项目 / 不是 ready 都是稳定码
+        gate = _data_prepare_gate()
+        if gate is not None:
+            return gate
+        try:
+            prepared = engine_ai_data_prepare_figure.resolve(body["prepared"], ctx.id, ctx.path)
+        except (
+            engine_ai_data_prepare_session.SessionError,
+            engine_ai_data_prepare.PrepareError,
+        ) as exc:
+            return _data_prepare_error(exc)
     try:
         with engine_ai_data_progress.track(str(ctx.path.resolve()), rid, "propose"):
             out = engine_ai_data_propose.propose(
@@ -21088,6 +21102,7 @@ def api_ai_data_figure_propose():
                 spec=body.get("spec"),
                 font_range=body.get("font_range"),
                 understand=body.get("understand"),
+                prepared=prepared,
             )
     except engine_ai_data_progress.Cancelled:
         return _cancelled_response()
@@ -21122,6 +21137,9 @@ def api_ai_data_figure_thumbnail(session, item):
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     ctx = current_ctx()
     rid = _progress_rid(request.args.get("request_id"))
+    gate = _prepared_session_gate(str(ctx.path.resolve()), session)
+    if gate is not None:
+        return gate
     try:
         with engine_ai_data_progress.track(str(ctx.path.resolve()), rid, "thumbnail"):
             path = engine_ai_data_propose.ensure_thumbnail(str(ctx.path.resolve()), session, item)
@@ -21157,6 +21175,17 @@ def _data_prepare_gate():
             engine_ai_data_prepare_session.SessionError("prepare_disabled", 404)
         )
     return None
+
+
+def _prepared_session_gate(project: str, session_id: str):
+    """读整理好的表的候选会话（`prepared`）：取缩略图 / 提交时子开关也得开着（会话在开关关掉之前建的也一样）；普通会话回 None。"""
+    try:
+        sess = engine_ai_data_propose.get_session(project, session_id, touch=False)
+    except engine_ai_data_propose.ProposeError:
+        return None  # 会话不在：交给原有的 `propose_session_expired`
+    if sess.prepared is None:
+        return None
+    return _data_prepare_gate()
 
 
 def _data_prepare_error(exc):
@@ -21340,6 +21369,36 @@ def _release_commit_rid(project: str, rid: str) -> None:
 
 
 def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
+    """读整理好的表的候选会话（ADR 0215 接线第 2 期）的提交把「采用」门（`SESSIONS.begin_use`）带过整个任务：文件落盘了才标 `adopted`，
+    其余任何出口（含抛异常）一律放回 `ready`——会话仍可重试。普通会话与从前逐字相同。"""
+    held: dict = {}
+    try:
+        return _data_figure_commit_run(ctx, project, session_id, item_id, rid, held)
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    finally:
+        _release_prepared_hold(held)
+
+
+def _release_prepared_hold(held: dict) -> None:
+    """放下采用门（正常返回与抛异常的出口都走这里）：**按文件实际有没有落盘**收尾，不看 `run_task()` 有没有正常返回——
+    文件与注册表已提交、而终态登记（`record_end`）抛错时，会话也必须进 `adopted`（并记下已采用的表），否则退回 `ready` 会让再提交生成第二套。"""
+    job = held.get("job")
+    if job is None:
+        return
+    executor = held.get("executor")
+    cand = getattr(executor, "candidate", None)
+    committed = bool(cand is not None and cand.committed)
+    prep = getattr(cand, "prepared", None)
+    engine_ai_data_prepare_session.SESSIONS.end_use(
+        job, committed, getattr(prep, "adopt_record", None) if committed else None
+    )
+
+
+def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, rid, held: dict):
     if rid:
         # 先去重、后取会话（同 v1）：首次请求已提交、响应丢了（或会话已过期 / 被放弃），同 id 重发只回既有任务的结局，不再取会话
         known = engine_ai.find_request(str(ctx.path.resolve()), rid)
@@ -21355,6 +21414,20 @@ def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
             return jsonify(out)
     try:
         sess, item = engine_ai_data_propose.get_item(project, session_id, item_id)
+        if sess.prepared is not None:
+            gate = _data_prepare_gate()  # 两道开关都开
+            if gate is not None:
+                return gate
+            if sess.prepared.adopted_table is None:
+                job, cand_now = engine_ai_data_prepare_session.SESSIONS.begin_use(
+                    sess.prepared.session, ctx.id, ctx.path
+                )
+                held["job"] = job
+                if (
+                    cand_now != sess.prepared.cand_sid
+                ):  # 出备选之后又「接着说」换了候选：这批备选读的表已不是它了
+                    raise engine_ai_data_prepare.PrepareError("prepare_candidate_changed", 409)
+            # 已采用之后出的备选（`adopted_table`）：表已在项目里，提交只新建画图脚本；不碰会话的状态
         if item.state == "pending":
             # 懒渲染里还没画的备选：提交前先同步走一遍取图同一条路径（`ensure_thumbnail`：同一个渲染 + 指纹核对、同一把单项锁与并发上限），
             # 不能绕过它——否则指纹对不上的备选会先落盘（脚本 + 注册表条目）、随后缩略图才 422
@@ -21378,6 +21451,7 @@ def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
             header_line=sess.header_line,
             merge=sess.merge,
             style=sess.style,
+            prepared=sess.prepared,
         )
         prepared = engine_ai_data_task.prepare_v2(ctx.path, sel)
         env = engine_ai_data_task.envelope_for_v2(project_key=project, prepared=prepared, rid=rid)
@@ -21396,6 +21470,9 @@ def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
             lambda s: _after_ai_change(ctx, s), script, True
         ),
         render=lambda sha: _ai_task_hooks(ctx, pl.script_rel, "main")["after"](sha),
+    )
+    held["executor"] = (
+        executor  # 采用门按它的 `candidate.committed` 收尾（见 `_release_prepared_hold`）
     )
     if prepared.values.large is not None:
         engine_ai_data_progress.enter(
@@ -21428,10 +21505,16 @@ def _data_figure_commit(ctx, project: str, session_id: str, item_id: str, rid):
         fits = engine_ai_data_propose.tpl.fit_report(prepared.values, prepared.selection.recipe)
         if fits:  # 有拟合线才有这一项（与候选卡上的 `fits` 同一个来源）
             out["fits"] = fits
+        if prepared.prepared_info is not None:
+            # 三样东西都新建好了（准备脚本、整理好的表、画图脚本）：档位 B + 来源证明事实 + 各自的项目相对路径
+            out["prepared"] = {**prepared.prepared_info, "script": pl.script_rel}
     else:
         unmet = ((res.get("verification") or {}).get("unmet")) or []
         if unmet:
             out["reason_code"] = unmet[0].get("reason_code")
+        if prepared.prepared_info is not None and res.get("error"):
+            # 读整理好的表的提交失败 = 三样都没建（原子）；稳定码取任务的 `error`（`prepare_target_exists` / `disk_full` / `data_changed` …）
+            out["reason_code"] = res.get("error")
     return jsonify(out)
 
 

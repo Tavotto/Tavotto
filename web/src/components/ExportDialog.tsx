@@ -3836,7 +3836,7 @@ function SubmitCheckEntry({ onOpen }: { onOpen: () => void }) {
         data-submit-entry
         onClick={() => {
           onOpen();
-          openSubmitDialog();
+          openSubmitDialog("export");
         }}
       >
         <BookOpen size={ICON_SIZE.sm} />

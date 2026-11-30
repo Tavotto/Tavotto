@@ -196,6 +196,16 @@ it('基线：点名的对象和出发时不同才算变；没点名的对象变�
   expect(baselineHolds(snap, RESULT, named)).toBe(false)
 })
 
+it('基线：锚在画布已有对象上的新增项，`depends_on` 点名了那个对象——它被挪 / 被删，方案作废（Codex #2434）', () => {
+  const snap = snapshotOf(doc().doc, 'c1')
+  // s1 是画布上已有的形状：方案里新增的标签锚在它上面，depends_on = ['s1']（s1 本身没被方案改）
+  const result: VectorEditResult = { ok: true, objects: [obj({ id: 'n_label', type: 'text', x: 5, y: 5, w: 3, h: 2 })], changes: [{ id: 'n_label', added: true, depends_on: ['s1'], op: 0 }] } as unknown as VectorEditResult
+  expect(baselineHolds(snap, result, doc().doc.objects)).toBe(true)
+  const moved = doc().doc.objects.map((o) => (o.id === 's1' ? ({ ...o, x: (o as { x: number }).x + 7 } as CanvasObject) : o))
+  expect(baselineHolds(snap, result, moved)).toBe(false) // 目标被挪了：标签会落到旧位置
+  expect(baselineHolds(snap, result, doc().doc.objects.filter((o) => o.id !== 's1'))).toBe(false) // 目标被删了
+})
+
 it('发请求：带内存快照与选区；生成中卡片在对话里，没有可点的按钮', async () => {
   const key = runVectorEdit('把标题放大', ['t1'])!
   await act(async () => {

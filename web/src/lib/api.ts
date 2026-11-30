@@ -4487,6 +4487,62 @@ export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise
   return out as unknown as SubmissionCheckResponse
 }
 
+/** 投稿核对「保存到文件夹」（ADR 0216 §八.5）：同一个导出服务，目标目录换成投稿文件夹。没授权 / 文件夹不对回 `{ok: false, code}` */
+export type SubmissionExportStart = (ExportJob & { folder: string }) | { ok: false; code: string }
+
+export async function submissionCheckExportStart(folder: string, req: ExportRequest): Promise<SubmissionExportStart> {
+  const pj = currentProjectId()
+  await requireExportArtifactAck(req, pj)
+  return jsonFetch<SubmissionExportStart>(
+    '/api/pro/submission-check/export/start',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder, request: req }) },
+    pj,
+  )
+}
+
+/** 保存前问一次投稿文件夹：这几个文件名里哪些已经在了（撞名一次问全，不写到一半才停） */
+export type SubmissionFolderCheck = { ok: true; folder: string; existing: string[] } | { ok: false; code: string }
+
+export async function submissionCheckFolder(folder: string, names: readonly string[]): Promise<SubmissionFolderCheck> {
+  const res = await fetch(apiUrl('/api/pro/submission-check/folder'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folder, names }),
+  }))
+  const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (out.ok === true && Array.isArray(out.existing)) return out as unknown as SubmissionFolderCheck
+  return { ok: false, code: typeof out.code === 'string' ? out.code : 'failed' }
+}
+
+/** 核对报告的内容：每一格文字由界面按语言写好，后端只排版（`engine/submissionreport.normalize`） */
+export interface SubmissionReportDoc {
+  kicker: string
+  title: string
+  meta: string
+  files: { head: [string, string, string]; rows: [string, string, string][] }
+  items: { name: string; want: string; result: string; quote: string; source: string; snapshot: string | null }[]
+  footer: string
+  folio: string
+}
+
+export type SubmissionReportResult = { ok: true; name: string; folder: string; pages: number } | { ok: false; code: string }
+
+export async function submissionCheckReport(body: {
+  folder: string
+  filename: string
+  overwrite: 'ask' | 'replace'
+  report: SubmissionReportDoc
+}): Promise<SubmissionReportResult> {
+  const res = await fetch(apiUrl('/api/pro/submission-check/report'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }))
+  const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (out.ok === true && typeof out.name === 'string') return out as unknown as SubmissionReportResult
+  return { ok: false, code: typeof out.code === 'string' ? out.code : 'report_failed' }
+}
+
 // --- 修改方案（ADR 0206 §一）：后端只算不写；这里只有类型与薄封装，界面在后续 PR ---
 
 export type ChangePlanSource = 'review' | 'quick_layout' | 'journal_fix' | 'assistant'

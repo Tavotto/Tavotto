@@ -71,6 +71,7 @@ ERROR_CODES = (
     "kernel_unavailable",
     # 第 ③ 期（`add`）：求解器的错误码照搬（`vectorscene.ERROR_CODES`），另加三条本期特有的
     "needs_measurement",
+    "ambiguous_ref",
     "label_no_room",
     "needs_confirmation",
     "provenance_data",
@@ -102,7 +103,8 @@ ERROR_WORDS = {
     "provenance_data": "统计标注的来源写成了「数据」，这里没有数据上下文，不收：需要你确认",
     "bad_item": "这条标注的写法不对（kind 不认识 / 缺键 / 多了不认识的键 / 值不合法）",
     "duplicate_name": "同一批标注里有两个同名元素",
-    "unknown_ref": "标注指向的子图 / 本批元素不存在（子图短号取场景的 panels_by_ref，本批元素要先声明再引用）",
+    "unknown_ref": "标注指向的子图 / 本批元素 / 画布对象不存在（子图短号取场景的 panels_by_ref；本批元素要先声明再引用；画布上已有的对象用场景里给的名字）",
+    "ambiguous_ref": "`item` 锚点的名字在画布上指到了不止一个对象（显示名或组名重名）：改用场景里不重名的名字，或先给其中一个改名",
     "anchor_unresolvable": "这个锚点解不出位置",
     "panel_transformed": "这张子图旋转或翻转过：这一版只给它的外框",
     "bad_point": "方位点的名字不认识（nw n ne w center e sw s se）",
@@ -123,8 +125,8 @@ OPS_DOC = (
     "trim/merge/crop}；offset {id, delta_mm, join?: miter/round/bevel}；outline_stroke {id}；simplify {id, tolerance_pt?}；"
     "convert_to_path {ids}（形状 / 箭头换成同 id 的路径）。布尔 / 偏移收路径与封闭形状，轮廓化另收直线 / 箭头，简化只收 path。"
     "rename_group {group, name}（改组名，写同组全部成员；name 空串 = 去掉名字；组 id 取场景 vector_objects 的 group）；"
-    "add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步，"
-    "彼此用 item 锚点引用的条目必须写在同一个 add 里）。"
+    "add {items: [条目…]}（在画布上新增标注：箭头 / 文字 / 括号 / 外框 / 连线 / 形状；一个 add 是一步；"
+    "item 锚点可以引用本批里先声明的条目，也可以引用画布上已落地的对象——用场景里给的名字（对象显示名或组名），不要求同批声明）。"
     + vectorscene.ITEMS_DOC
     + mechanism.ITEMS_DOC
     + "路径锚点（只收 path，锚点地址 {sp, i} 取场景 vector_objects[].anchors，含义是这条操作执行时的状态）："
@@ -317,6 +319,19 @@ def scene_objects(canvas: dict, refs: dict, query: dict) -> dict:
         else:
             omitted = True
     out = {"vector_objects": shown, "vector_objects_total": len(picked)}
+    # 可引用名（ADR 0223 第 2 期先决 ①）：`add` 的 `item` 锚点可以指画布上已有的对象——用这里的 `name`（对象显示名）或 `groups[].name`（组名）；
+    # `referable: false` = 名字重了，会回 `ambiguous_ref`
+    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict)]
+    table = vectorgeom.canvas_name_table(objs)
+    for b in shown:
+        if b.get("name"):
+            b["referable"] = table.get(b["name"]) not in (None, vectorscene.AMBIGUOUS)
+    group_names = {n for o in objs for n in (o.get("groupNames") or {}).values() if n}
+    if group_names:
+        out["groups"] = [
+            {"name": n, "referable": table.get(n) not in (None, vectorscene.AMBIGUOUS)}
+            for n in sorted(group_names)
+        ]
     if omitted:
         out["anchors_note"] = (
             f"锚点清单只给不超过 {cap} 个锚点的路径、整次最多 {ANCHORS_PER_SCENE} 个；没列的路径只有 subpaths 里的计数，"
@@ -1546,9 +1561,10 @@ def _op_release_compound(s: _State, i: int, op: dict) -> None:
 
 #: 一个 `add` 最多多少个条目（体积；0208 的一批描述同量级）
 MAX_ADD_ITEMS = 12
-#: 含机理图条目（frame / glyph / graph）的 `add`：一幅最小机理图（框 + 膜 + 两个受体 + 配体 / 箭头 / 文字标签）常有十几个条目，
-#: 而互相引用的条目必须写在同一个 `add` 里，所以这种批放宽到 24
-MAX_MECH_ADD_ITEMS = 24
+#: 含示意图框 / 机理图条目的 `add`（有 frame / glyph / graph 条目，或任一条目带 `frame` 字段）：一幅机理图（框 + 零件 + 箭头 + 文字标签）
+#: 用原生形状一个受体就要 3 条，复杂图过百；同一批里的条目互相锚定最稳，所以这种批放宽到 80（ADR 0223 第 2 期先决 ①，评测数据定）。
+#: 跨批引用靠 `item` 锚点指向画布上已落地的对象（按显示名 / 组名），不必挤在一批里
+MAX_MECH_ADD_ITEMS = 80
 _TYPE_PREFIX = {"text": "t", "arrow": "a", "shape": "s", "path": "p"}
 
 
@@ -1578,6 +1594,50 @@ def _stat_gate(s: _State, i: int, it: dict) -> None:
     if prov == "user" and isinstance(said, str) and _norm_text(it.get("text")) in _norm_text(said):
         return
     raise EditError("needs_confirmation", i, name)
+
+
+def _canvas_deps(
+    items: list[dict], live: list[dict], resolutions: dict[str, list[tuple[str, str]]]
+) -> dict[str, set[str]]:
+    """每个条目的位置所依据的**画布对象 id**，按 `vectorscene.solve` 解析 `item` 锚点时**实际解析到的目标**算（`resolutions`：
+    条目名 → `[(目标名, "batch" | "canvas")]`，按声明顺序、同批优先），不凭名字集合推断：
+    指向画布对象的显示名 / 组名 → 该对象 id（组 = 所有成员 id）；指向本批条目 → 沿着那个条目的依赖传递（A 锚 B、B 锚画布对象 C，A 也依赖 C）。
+    进方案的 `depends_on`：出方案后这些对象被挪 / 被删 = 新对象会落到旧位置，前端按基线核对把方案作废（同子图的做法）。"""
+    ids = vectorgeom.canvas_name_ids(live)
+    direct: dict[str, set[str]] = {}
+    via: dict[str, set[str]] = {}
+    for it in items:
+        if not isinstance(it, dict):
+            continue
+        name = str(it.get("name"))
+        for nm, src in resolutions.get(name, []):
+            if src == "batch":
+                via.setdefault(name, set()).add(nm)
+            elif nm in ids:
+                ref = ids[nm]
+                if "id" in ref:
+                    direct.setdefault(name, set()).add(ref["id"])
+                else:
+                    gid = ref["group"]
+                    for o in live:
+                        if isinstance(o, dict) and gid in {
+                            g for g in [o.get("groupId"), *(o.get("groupPath") or [])] if g
+                        }:
+                            direct.setdefault(name, set()).add(o["id"])
+    out: dict[str, set[str]] = {}
+    for it in items:
+        name = str(it.get("name")) if isinstance(it, dict) else ""
+        seen, stack, acc = set(), [name], set()
+        while stack:
+            cur = stack.pop()
+            if cur in seen:
+                continue
+            seen.add(cur)
+            acc |= direct.get(cur, set())
+            stack.extend(via.get(cur, set()))
+        if acc:
+            out[name] = acc
+    return out
 
 
 _SIDE_DX = {"e": 1.0, "w": -1.0, "n": 0.0, "s": 0.0}
@@ -1759,7 +1819,13 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
     if len(names) != len(set(names)):
         raise EditError("duplicate_name", i, "leader")
     solved2 = vectorscene.solve(
-        out, s.panels, page=s.page, known_items=mechanism.anchor_boxes(prep)
+        out,
+        s.panels,
+        page=s.page,
+        known_items=mechanism.anchor_boxes(prep),
+        canvas_items=vectorgeom.canvas_name_table(
+            s.live()
+        ),  # 跨批锚点（#2434）：重解也要认画布上的命名对象
     )
     if not solved2["ok"]:
         err = solved2["errors"][0]
@@ -1804,7 +1870,8 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     if not isinstance(items, list) or not items:
         raise EditError("bad_op", i, "items")
     has_mech = any(
-        isinstance(it, dict) and it.get("kind") in ("frame", "glyph", "graph") for it in items
+        isinstance(it, dict) and (it.get("kind") in ("frame", "glyph", "graph") or it.get("frame"))
+        for it in items
     )
     cap = MAX_MECH_ADD_ITEMS if has_mech else MAX_ADD_ITEMS
     if len(items) > cap:
@@ -1857,12 +1924,21 @@ def _op_add(s: _State, i: int, op: dict) -> None:
                 raise EditError("needs_measurement", i, name)
         _stat_gate(s, i, it)
     if items:
+        live = s.live()
         solved = vectorscene.solve(
-            items, s.panels, page=s.page, known_items=mechanism.anchor_boxes(prep)
+            items,
+            s.panels,
+            page=s.page,
+            known_items=mechanism.anchor_boxes(prep),
+            canvas_items=vectorgeom.canvas_name_table(live),
         )
+        vectorgeom.stamp_canvas_refs(solved, items, live)
         if solved["ok"] and any(labelavoid.participates(it) for it in items):
             # 标签让位（ADR 0223 第 2 期先决 ②）：先用临时位置解出几何，按障碍物把参与的标签挪到不压叠的位置（改写条目的 offset / attach，必要时加引线），再解一遍
             items, solved = _avoid_labels(s, i, items, prep, solved)
+            vectorgeom.stamp_canvas_refs(
+                solved, items, live
+            )  # 重解后的锚点记录要重新补画布目标的稳定 id
     else:  # 这一步只有机理图条目
         solved = {"ok": True, "objects": [], "statistical": []}
     if not solved["ok"]:
@@ -1879,6 +1955,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             prep, solved["objects"], (s.context or {}).get("locale") or "zh"
         ),
     ]
+    canvas_deps = _canvas_deps(items, s.live(), solved.get("resolutions") or {})
     taken = {o.get("id") for o in s.out if isinstance(o, dict)} | s.minted
     for o in s.out:
         if isinstance(o, dict):
@@ -1940,10 +2017,13 @@ def _op_add(s: _State, i: int, op: dict) -> None:
                 )
                 if (real := refs.get(pid))
             }
+            | canvas_deps.get(local, set())
         )
         change: dict = {"id": nid, "added": True}
         if deps:
-            change["depends_on"] = deps  # 新对象依赖的子图对象 id：它们被动过 = 这份方案对不上了
+            change["depends_on"] = (
+                deps  # 新对象依赖的子图 / 画布对象 id：它们被动过或被删 = 这份方案对不上了
+            )
         s.changes.append(change)
     for line in la.describe(items, solved, s.panels):
         s.echo.append(f"新增 {line['text']}")

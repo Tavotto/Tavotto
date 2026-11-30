@@ -26,7 +26,7 @@ from tavotto.engine import (
     ai_history,
     discover,
 )
-from tests.test_ai_data_profile import make_xlsx
+from tests.test_ai_data_profile import STYLES, C, make_xlsx
 from tests.test_ai_data_propose import (
     WORKER_PY,
     checks_of,
@@ -1017,3 +1017,191 @@ def test_paired_marks_survive_both_the_error_swap_and_a_purpose_reorder(project)
         assert ("batch" in used) == (it["variant"]["kind"] == "split"), it
     ids = [(it["title_code"], json.dumps(it.get("variant"), sort_keys=True)) for it in out["items"]]
     assert len(ids) == len(set(ids)), "成对的两张身份必须分得清"
+
+
+def _excel_percent_fixture(
+    path,
+    styles_per_cell,
+    values=(0.125, 0.29, 0.5, 0.75),
+    header="response",
+    zero_format="&quot;-&quot;",
+):
+    styles = (
+        STYLES.replace('numFmts count="3"', 'numFmts count="6"')
+        .replace(
+            "</numFmts>",
+            '<numFmt numFmtId="167" formatCode="0.000%"/>'
+            '<numFmt numFmtId="168" formatCode="0.0&quot;%&quot;"/>'
+            f'<numFmt numFmtId="169" formatCode="0.0%;(0.0%);{zero_format}"/></numFmts>',
+        )
+        .replace('cellXfs count="5"', 'cellXfs count="9"')
+        .replace(
+            "</cellXfs>",
+            '<xf numFmtId="10"/><xf numFmtId="167"/><xf numFmtId="168"/>'
+            '<xf numFmtId="169"/></cellXfs>',
+        )
+    )
+    rows = [["date", header]] + [
+        [f"2026-01-0{i}", C("f" if i == 2 else "n", val, style)]
+        for i, (val, style) in enumerate(zip(values, styles_per_cell, strict=True), 1)
+    ]
+    return make_xlsx(path, {"Sheet1": rows}, styles=styles)
+
+
+@pytest.mark.parametrize("styles", [[5, 5, 5, 5], [6, 6, 6, 6], [5, 6, 5, 6]])
+@needs_worker
+def test_csv_and_excel_percentages_render_on_identical_scale(project, tmp_path, styles):
+    _, client, figs, _ = project
+    put(
+        figs,
+        "data/text.csv",
+        [
+            ["date", "response"],
+            *[[f"2026-01-0{i}", v] for i, v in enumerate(["12.5%", "29%", "50%", "75%"], 1)],
+        ],
+    )
+    book = _excel_percent_fixture(figs / "data" / "book.xlsx", styles)
+    before = book.read_bytes()
+    # 默认 / v1 仍读到存储值，不能改非出图调用；v2 与生成的脚本才按显示比例。
+    raw = adf.inspect_data_source(book)
+    assert [adf.legacy_parse_cell(r[1])[1] for r in raw.rows] == [0.125, 0.29, 0.5, 0.75]
+    r = propose(
+        client,
+        tables=[{"path": "text.csv"}, {"path": "book.xlsx"}],
+        render="lazy",
+        answers={"x": "date", "y": ["response"]},
+    )
+    assert r.status_code == 200, r.get_json()
+    result = r.get_json()
+    rec = next(i for i in result["items"] if i.get("recommended"))
+    sess = next(s for s in P._SESSIONS.values() if s.id == result["session"])
+    item = sess.items[rec["id"]]
+    script = sess.dir / "tavotto_figures" / f"{item.stem}.py"
+    code = f"""
+import runpy
+from pathlib import Path
+import matplotlib.pyplot as plt
+runpy.run_path({str(script)!r}, run_name="__main__")
+ax = plt.gcf().axes[0]
+assert ax.get_ylabel() == "response (%)", ax.get_ylabel()
+assert {{line.get_label(): list(line.get_ydata()) for line in ax.lines}} == {{
+    "line | book": [12.5, 29.0, 50.0, 75.0], "line | text": [12.5, 29.0, 50.0, 75.0],
+}}
+assert Path({str(script.with_suffix(".pdf"))!r}).read_bytes().startswith(b"%PDF-")
+"""
+    run = subprocess.run(
+        [WORKER_PY, "-c", code],
+        cwd=script.parent,
+        env={**os.environ, "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(tmp_path / "mpl")},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=40,
+    )
+    assert run.returncode == 0, run.stderr
+    assert book.read_bytes() == before
+
+
+@pytest.mark.parametrize("style", [0, 7])  # General 或自定义格式中带引号的字面 %
+def test_unscaled_excel_values_are_not_guessed_or_combined_with_percent_csv(project, style):
+    _, client, figs, _ = project
+    put(figs, "data/text.csv", [["date", "response"], ["2026-01-01", "12.5%"]])
+    book = _excel_percent_fixture(figs / "data" / "book.xlsx", [style] * 4)
+    summary = adf.inspect_data_source(book, v2=True)
+    assert adf.parse_cell(summary.rows[0][1]) == ("numeric", 0.125)
+    assert adf.axis_label("response", summary) == "response"
+    r = propose(client, tables=[{"path": "text.csv"}, {"path": "book.xlsx"}], render="lazy")
+    assert r.status_code == 400 and r.get_json()["code"] == "tables_percent_scale_mismatch"
+
+
+def test_excel_column_with_only_some_percent_cells_reads_as_stored(tmp_path):
+    """一列里只有一部分格子设了百分比格式：存储值本来同一尺度，整列按存储原值读——不报错、不换算、轴标签不带 %。"""
+    book = _excel_percent_fixture(tmp_path / "mixed.xlsx", [5, 0, 5, 5])
+    summary = adf.inspect_data_source(book, v2=True)
+    plain = adf.inspect_data_source(
+        _excel_percent_fixture(tmp_path / "plain.xlsx", [0] * 4), v2=True
+    )
+    assert [[str(c) for c in r] for r in summary.rows] == [[str(c) for c in r] for r in plain.rows]
+    assert not any(isinstance(c, adf.NumberCell) for r in summary.rows for c in r)
+    assert summary.per_column["response"].percent_numeric == 0
+    assert adf.axis_label("response", summary) == "response"
+
+
+@pytest.mark.parametrize("plain_nonzero", ["0.25", "1e-999"])
+def test_plain_zero_cannot_hide_nonzero_mixed_scale(tmp_path, plain_nonzero):
+    values = [0.125, plain_nonzero, 0, 0.29]
+    book = _excel_percent_fixture(tmp_path / "mixed.xlsx", [5, 0, 0, 5], values)
+    control = _excel_percent_fixture(tmp_path / "general.xlsx", [0] * 4, values)
+    summary = adf.inspect_data_source(book, v2=True)
+    ordinary = adf.inspect_data_source(control, v2=True)
+    assert [str(r[1]) for r in summary.rows] == [str(r[1]) for r in ordinary.rows]
+    assert not any(isinstance(r[1], adf.NumberCell) for r in [*summary.rows, *ordinary.rows])
+    assert adf.axis_label("response", summary) == adf.axis_label("response", ordinary) == "response"
+
+
+@pytest.mark.parametrize("merge_csv", [True, False])
+@pytest.mark.parametrize(
+    ("zero_format", "styles"),
+    [
+        ("&quot;-&quot;", [8] * 4),
+        ("0", [8] * 4),
+        ("0.00", [8] * 4),
+        ("0", [5, 5, 0, 5]),  # 不带百分比格式的精确零，不能改变其余格子的比例
+    ],
+)
+@needs_worker
+def test_excel_percent_zero_preserves_neighboring_scale(
+    project, tmp_path, merge_csv, zero_format, styles
+):
+    _, client, figs, _ = project
+    values = [0.125, -0.125, 0, 0.29]
+    text_values = ["12.5%", "-12.5%", "0%", "29%"]
+    expected = [12.5, -12.5, 0, 29.0]
+    header = "response" if merge_csv else "response (%)"
+    (figs / "data").mkdir(exist_ok=True)
+    book = _excel_percent_fixture(
+        figs / "data" / "percent.xlsx", styles, values, header, zero_format
+    )
+    inputs = [book]
+    tables = [{"path": book.name}]
+    if merge_csv:
+        csv = figs / "data" / "text.csv"
+        put(
+            figs,
+            "data/text.csv",
+            [["date", header]] + [[f"2026-01-0{i}", v] for i, v in enumerate(text_values, 1)],
+        )
+        inputs.append(csv)
+        tables.append({"path": csv.name})
+    before = [p.read_bytes() for p in inputs]
+    source = {"tables": tables} if merge_csv else {"table": book.name}
+    r = propose(
+        client, **source, render="lazy", understand=False, answers={"x": "date", "y": [header]}
+    )
+    assert r.status_code == 200, r.get_json()
+    result = r.get_json()
+    rec = next(i for i in result["items"] if i.get("recommended"))
+    sess = next(s for s in P._SESSIONS.values() if s.id == result["session"])
+    script = sess.dir / "tavotto_figures" / f"{sess.items[rec['id']].stem}.py"
+    code = f"""
+import runpy
+from pathlib import Path
+import matplotlib.pyplot as plt
+runpy.run_path({str(script)!r}, run_name="__main__")
+ax = plt.gcf().axes[0]
+assert ax.get_ylabel() == "response (%)", ax.get_ylabel()
+ys = [list(line.get_ydata()) for line in ax.lines]
+assert ys == {[expected] * len(tables)!r}, ys
+assert Path({str(script.with_suffix(".pdf"))!r}).read_bytes().startswith(b"%PDF-")
+"""
+    run = subprocess.run(
+        [WORKER_PY, "-c", code],
+        cwd=script.parent,
+        env={**os.environ, "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(tmp_path / "mpl")},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=40,
+    )
+    assert run.returncode == 0, run.stderr
+    assert [p.read_bytes() for p in inputs] == before

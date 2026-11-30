@@ -174,7 +174,7 @@ const COMMANDS: Command[] = [
   {
     id: 'submission-check',
     available: () => licenseHas(useLicenseStore.getState().status, 'submission-pack'),
-    run: openSubmitDialog,
+    run: () => openSubmitDialog(),
   },
   { id: 'select-all', shortcut: keyOf('selectAll'), run: selectAll },
   // 成组 / 取消成组 / 剪切蒙版（ADR 0191）：表在 `GROUP_COMMANDS`，右键菜单与快捷键读同一份
