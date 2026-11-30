@@ -39,6 +39,7 @@ from . import (
     documents,
     layoutdir,
     layoutsession,
+    mechgroup,
     vectorcheck,
     vectorgeom,
     vectorscene,
@@ -61,6 +62,7 @@ ERROR_CODES = (
     "undo_stale",
     "undo_unavailable",
     "bad_select",
+    "bad_region",
 )
 
 
@@ -775,6 +777,220 @@ def preview(
     except Exception:  # noqa: BLE001 — 局部图是自查辅助，画不出来不影响方案
         return None
     return {"png": buf.getvalue(), "region_mm": region, "missing_panels": missing}
+
+
+# ------------------------------------------------------------------ 渲染截图（ADR 0223 §3.2：「看」）
+
+RENDER_MIN_PX = 200
+RENDER_MAX_PX = 1600  # 长边上限（与 `tavotto_open_figure` 的预览同一量级）
+RENDER_DEFAULT_PX = 1000
+#: PNG 超过这个体积就自动降到 `RENDER_FALLBACK_PX` 再画一遍（回包里写明降了）
+RENDER_MAX_BYTES = 1_500_000
+RENDER_FALLBACK_PX = 800
+RENDER_FACTS_OBJECTS = 60  # `facts.objects` 最多列多少个（体积）
+RENDER_FACTS_OVERLAPS = 30
+FRAME_MARGIN_MM = 1.0  # 按示意图框裁时四周留的白边，框线才完整
+
+
+def _frame_words() -> tuple[str, ...]:
+    return tuple(mechgroup.role_word("frame", loc) for loc in ("zh", "en"))
+
+
+def _frames_of(canvas: dict) -> list[dict]:
+    """画布上的示意图框外框线（按图层顺序，越靠后越新）。"""
+    words = _frame_words()
+    return [
+        o
+        for o in canvas.get("objects") or []
+        if isinstance(o, dict)
+        and o.get("type") == "shape"
+        and not o.get("hidden")
+        and str(o.get("name") or "").startswith(words)
+    ]
+
+
+def resolve_region(
+    canvas: dict,
+    region: object = "frame",
+    *,
+    frame: str | None = None,
+    region_mm: object = None,
+) -> tuple[list[float], dict]:
+    """要截哪一块：回 `([x0, y0, x1, y1]（画布毫米，已夹进页面）, 说明)`。
+
+    `region_mm = [x, y, w, h]` 优先；否则 `region` = `"page"`（整页）或 `"frame"`（缺省：`frame` 点名的示意图框——按外框线显示名或组名——
+    没点名就取最新的一个；画布上没有示意图框就退回整页，说明里写 `fell_back: "page"`）。写错回 `bad_region`。"""
+    page = _page(canvas)
+    note: dict = {}
+    if region_mm is not None:
+        if (
+            not isinstance(region_mm, (list, tuple))
+            or len(region_mm) != 4
+            or not all(
+                isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e6
+                for v in region_mm
+            )
+            or region_mm[2] <= 0
+            or region_mm[3] <= 0
+        ):
+            raise LayoutError("bad_region", field="region_mm")
+        x, y, w, h = (float(v) for v in region_mm)
+        box = [x, y, x + w, y + h]
+        note["by"] = "region_mm"
+    elif region == "page":
+        box = [0.0, 0.0, page["w"], page["h"]]
+        note["by"] = "page"
+    elif region in ("frame", None):
+        frames = _frames_of(canvas)
+        pick = None
+        if frame is not None:
+            if not isinstance(frame, str):
+                raise LayoutError("bad_region", field="frame")
+            names = {
+                g: n
+                for o in frames
+                for g, n in (o.get("groupNames") or {}).items()
+                if isinstance(g, str) and isinstance(n, str)
+            }
+            for o in frames:
+                gid_names = {names.get(g) for g in [o.get("groupId"), *(o.get("groupPath") or [])]}
+                if o.get("name") == frame or frame in gid_names:
+                    pick = o
+            if pick is None:
+                raise LayoutError("bad_region", field="frame")
+        elif frames:
+            pick = frames[-1]
+        if pick is None:
+            box = [0.0, 0.0, page["w"], page["h"]]
+            note.update(by="page", fell_back="page")
+        else:
+            bx, by, bw, bh = vectorgeom.rotated_box(pick)
+            m = FRAME_MARGIN_MM
+            box = [bx - m, by - m, bx + bw + m, by + bh + m]
+            note.update(by="frame", frame=pick.get("name"))
+    else:
+        raise LayoutError("bad_region", field="region")
+    box = [
+        max(0.0, box[0]),
+        max(0.0, box[1]),
+        min(page["w"], box[2]),
+        min(page["h"], box[3]),
+    ]
+    if box[2] - box[0] <= 0 or box[3] - box[1] <= 0:
+        raise LayoutError("bad_region", field="region_mm")
+    return box, note
+
+
+def render_facts(canvas: dict, region: list[float]) -> dict:
+    """非视觉兜底（ADR 0223 §3.2）：这一块里每个对象的类型、名字、毫米外接框、组，以及互相交叠的对（示意图框外框线与它里面的东西不算交叠）。
+    纯文字、只含对象名与几何，不含脚本 / 数据；体积有上限（`truncated` 如实标）。"""
+    words = _frame_words()
+    rows, boxes = [], {}
+    for o in canvas.get("objects") or []:
+        if (
+            not isinstance(o, dict)
+            or o.get("hidden")
+            or not all(k in o for k in ("x", "y", "w", "h"))
+        ):
+            continue
+        bx, by, bw, bh = vectorgeom.rotated_box(o)
+        if bx >= region[2] or by >= region[3] or bx + bw <= region[0] or by + bh <= region[1]:
+            continue
+        name = str(o.get("name") or o.get("id"))
+        boxes[o.get("id")] = (
+            name,
+            (bx, by, bw, bh),
+            name.startswith(words) and o.get("type") == "shape",
+        )
+        text = o.get("text") if o.get("type") == "text" else None
+        rows.append(
+            {
+                "id": o.get("id"),
+                "type": o.get("type"),
+                "name": name,
+                **({"text": str(text)[:40]} if text else {}),
+                "box_mm": [round(v, 2) for v in (bx, by, bw, bh)],
+                **({"group": o["groupId"]} if o.get("groupId") else {}),
+            }
+        )
+    ids = list(boxes)
+    overlaps = []
+    for i, a in enumerate(ids):
+        na, ba, fa = boxes[a]
+        for b in ids[i + 1 :]:
+            nb, bb, fb = boxes[b]
+            if fa or fb:
+                continue
+            ox = min(ba[0] + ba[2], bb[0] + bb[2]) - max(ba[0], bb[0])
+            oy = min(ba[1] + ba[3], bb[1] + bb[3]) - max(ba[1], bb[1])
+            if ox > 0.05 and oy > 0.05:
+                overlaps.append({"a": na, "b": nb, "area_mm2": round(ox * oy, 2)})
+    overlaps.sort(key=lambda r: -r["area_mm2"])
+    return {
+        "region_mm": [round(v, 2) for v in region],
+        "objects": rows[:RENDER_FACTS_OBJECTS],
+        "objects_total": len(rows),
+        "overlaps": overlaps[:RENDER_FACTS_OVERLAPS],
+        "overlaps_total": len(overlaps),
+        "truncated": len(rows) > RENDER_FACTS_OBJECTS or len(overlaps) > RENDER_FACTS_OVERLAPS,
+    }
+
+
+def render(
+    project: str | Path,
+    name: str,
+    measure: Measure,
+    panel_pdfs: dict[str, str],
+    *,
+    canvas_id: str | None = None,
+    region: object = "frame",
+    frame: str | None = None,
+    region_mm: object = None,
+    max_px: object = None,
+) -> dict:
+    """只读：把排版（写入后的样子，不是 plan 时的模拟）的一块渲染成 PNG 给 Agent 看。不改文档、不写盘（PNG 只在返回值里）。
+
+    `panel_pdfs` 由 `measure` 在量子图时填（子图对象 id → 这次导出的 PDF），与方案的局部图同一条真合成路径（`preview`）。
+    回 `{revision, region_mm, region, width_px（长边像素）, png（字节；None = 没画出来）, missing_panels, downscaled, facts}`。"""
+    px = RENDER_DEFAULT_PX if max_px is None else max_px
+    if isinstance(px, bool) or not isinstance(px, (int, float)) or px != px:
+        raise LayoutError("bad_region", field="max_px")
+    px = int(min(RENDER_MAX_PX, max(RENDER_MIN_PX, px)))
+    lay = open_layout(project, name)
+    canvas = _canvas(lay.doc, canvas_id)
+    box, note = resolve_region(canvas, region, frame=frame, region_mm=region_mm)
+    measure_panels(
+        canvas, None, measure
+    )  # 量一遍子图，`measure` 顺手把各自的 PDF 记进 `panel_pdfs`
+    focus = [{"x": box[0], "y": box[1], "w": box[2] - box[0], "h": box[3] - box[1]}]
+    rw, rh = box[2] - box[0], box[3] - box[1]
+
+    def wpx(long_edge: int) -> float:  # `preview` 的 width_px 是区域的**宽**；`max_px` 说的是长边
+        return long_edge * rw / max(rw, rh)
+
+    pv = preview(canvas, [], panel_pdfs, margin_mm=0.0, width_px=wpx(px), focus=focus)
+    downscaled = False
+    if pv is not None and len(pv["png"]) > RENDER_MAX_BYTES and px > RENDER_FALLBACK_PX:
+        smaller = preview(
+            canvas,
+            [],
+            panel_pdfs,
+            margin_mm=0.0,
+            width_px=wpx(RENDER_FALLBACK_PX),
+            focus=focus,
+        )
+        if smaller is not None:
+            pv, px, downscaled = smaller, RENDER_FALLBACK_PX, True
+    return {
+        "revision": lay.revision,
+        "region_mm": [round(v, 2) for v in box],
+        "region": note,
+        "width_px": px,
+        "png": pv["png"] if pv is not None else None,
+        "missing_panels": pv["missing_panels"] if pv is not None else [],
+        "downscaled": downscaled,
+        "facts": render_facts(canvas, box),
+    }
 
 
 # ------------------------------------------------------------------ 并进桌面（ADR 0208 §五「把 Agent 加的并进来」）

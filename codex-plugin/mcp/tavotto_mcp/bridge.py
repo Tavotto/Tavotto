@@ -156,6 +156,7 @@ OPTIONAL_ENGINE_MODULES = (
     "capabilities",
     "changeplan",
     "contactsend",
+    "drawingsession",
     "envadvice",
     "envlease",
     "execspec",
@@ -7274,6 +7275,34 @@ def _layout_measure(project: str, registry, la, opened: list, pdfs: dict):
     return measure
 
 
+# ------------------------ 绘图会话账本（ADR 0223 §3.4：每幅图的轮数 / 写入 / 截图上限） ------------------------
+
+
+def _drawing_key(project: str, layout: str, canvas_id: str | None):
+    """账本的键 + 账本模块；旧引擎没有 `drawingsession` 就都是 `None`（不计数、不拒绝，行为同以前）。"""
+    ds = _optional_engine("drawingsession")
+    if ds is None or not hasattr(ds, "refuse"):
+        return None, None
+    return ds, ds.key_of(project, layout, canvas_id)
+
+
+def _drawing_refuse(ds, key, kind: str) -> None:
+    """额度用完：抛带结构化回包的 `BridgeError`（code = drawing_budget_exhausted，含原因 / 下一步 / 剩余额度）。"""
+    if ds is None:
+        return
+    try:
+        ds.refuse(key, kind)
+    except ds.BudgetExhausted as exc:
+        pl = dict(exc.payload)
+        raise BridgeError(
+            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
+        ) from exc
+
+
+def _drawing_status(ds, key) -> dict | None:
+    return ds.status(key) if ds is not None else None
+
+
 def layout_scene(
     target: str, layout: str, *, canvas_id: str | None = None, select: dict | None = None
 ) -> dict:
@@ -7321,6 +7350,10 @@ def layout_propose(
 ) -> dict:
     la = require_layout_annotate()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "rounds")
+    if ds is not None:
+        ds.charge(dkey, "rounds")  # 方案每出一次算一轮，含失败的（模型调用与渲染都花了）
     opened: list = []
     pdfs: dict = {}
     try:
@@ -7339,6 +7372,7 @@ def layout_propose(
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     plan["opened_sessions"] = opened
+    plan["drawing"] = _drawing_status(ds, dkey)
     if with_preview and plan.get("objects"):
         pv = la.preview(canvas, plan["objects"], pdfs)
         if pv is not None:
@@ -7365,6 +7399,8 @@ def layout_commit(
 ) -> dict:
     la = require_layout_annotate()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "writes")
     opened: list = []
     try:
         out = la.commit(
@@ -7381,6 +7417,9 @@ def layout_commit(
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     out["opened_sessions"] = opened
+    if ds is not None and out.get("undo_token"):
+        ds.charge(dkey, "writes")  # 真写进去才算一次写入
+    out["drawing"] = _drawing_status(ds, dkey)
     return out
 
 
@@ -7442,6 +7481,10 @@ def layout_edit_propose(
 ) -> dict:
     la, ve = require_layout_edit()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "rounds")
+    if ds is not None:
+        ds.charge(dkey, "rounds")
     opened: list = []
     pdfs: dict = {}
     try:
@@ -7459,6 +7502,7 @@ def layout_edit_propose(
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     plan["opened_sessions"] = opened
+    plan["drawing"] = _drawing_status(ds, dkey)
     # 局部图要的是方案所依据的那一份画布：读到的修订号与方案的不同（中途被改）就不画，免得拿别的版本给 Agent 比
     if (
         with_preview
@@ -7489,6 +7533,8 @@ def layout_edit_commit(
 ) -> dict:
     la, ve = require_layout_edit()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "writes")
     opened: list = []
     try:
         out = ve.commit(
@@ -7504,6 +7550,61 @@ def layout_edit_commit(
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     out["opened_sessions"] = opened
+    if ds is not None and out.get("undo_token"):
+        ds.charge(dkey, "writes")
+    out["drawing"] = _drawing_status(ds, dkey)
+    return out
+
+
+def layout_render_available() -> bool:
+    la = _optional_engine("layoutannotate")
+    return layout_annotate_available() and la is not None and hasattr(la, "render")
+
+
+def layout_render(
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    region: object = "frame",
+    frame: str | None = None,
+    region_mm: object = None,
+    max_px: object = None,
+) -> dict:
+    """只读：渲染排版的一块给 Agent 看（ADR 0223 §3.2）。不改文档、不写盘——PNG 只在返回值里（base64），不落临时文件。
+    每张截图都会发给用户连接的 AI，所以有自己的次数上限（不占方案轮数）；用完回 `drawing_budget_exhausted`。"""
+    la = require_layout_annotate()
+    if not hasattr(la, "render"):
+        raise BridgeError(
+            "这个 Tavotto 版本还不能渲染排版截图；升级 Tavotto 后新开会话再试。",
+            code="layout_annotate_unavailable",
+        )
+    project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "renders")
+    opened: list = []
+    pdfs: dict = {}
+    try:
+        out = la.render(
+            project,
+            layout,
+            _layout_measure(project, registry, la, opened, pdfs),
+            pdfs,
+            canvas_id=canvas_id,
+            region=region,
+            frame=frame,
+            region_mm=region_mm,
+            max_px=max_px,
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    out["opened_sessions"] = opened
+    if ds is not None:
+        ds.charge(dkey, "renders")  # 画成功了才扣（区域写错 / 排版读不了不算）
+    out["drawing"] = _drawing_status(ds, dkey)
+    png = out.pop("png", None)
+    if png is not None:
+        out["preview"] = {"png_base64": base64.b64encode(png).decode("ascii")}
     return out
 
 
