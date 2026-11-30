@@ -414,7 +414,7 @@ def relation_facts(manifest: object) -> list[str]:
     ]
     if (
         err_rels
-        and all(r.get("checked") is True for r in err_rels)
+        and all(r.get("check") == "consistent" for r in err_rels)
         and not any(f.get("check") == "errorbar-color-mismatch" for f in findings)
     ):
         lines.append("已核对：误差线都与它自己的系列同色或用中性色（不要凭空找这类问题）")

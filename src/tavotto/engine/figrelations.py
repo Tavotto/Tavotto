@@ -59,6 +59,8 @@ ISSUE_CHECKS = (CHECK_ERRORBAR, CHECK_CONDITION)
 FACT_ERRORBAR_MEANING = "errorbar-meaning"
 #: 图例关系上 `check` 的取值闭集（`legend_style_compared` 的结果）
 LEGEND_CHECK_STATES = ("consistent", "mismatch", "unchecked")
+#: 误差线 ↔ 系列的核对结果：同色或中性 / 撞了别的系列的色 / 与自己系列不同色但不撞别人（不判错）/ 没比成
+ERRORBAR_CHECK_STATES = ("consistent", "mismatch_other_series", "differs", "unchecked")
 
 CONDITION_PROPS = ("color", "marker")
 
@@ -67,6 +69,8 @@ MAX_RELATIONS = 200
 MAX_FINDINGS = 40
 #: 推断 `fmt="none"` 的误差棒属于哪条线时，逐点比对的点数上限（计数预算，不用时钟）
 MAX_MATCH_POINTS = 20_000
+#: 误差棒中心 ↔ 线上数据点的重合容差：占数据范围的比例
+_MATCH_REL_TOL = 1e-3
 
 _SERIES_ROLES = ("line", "scatter", "fill", "patch", "bar_series", "errorbar", "collection")
 _TEXT_ROLES = ("title", "axis_label", "text", "legend_text")
@@ -431,12 +435,21 @@ def _matches_line(pts, ln: Line2D, budget: list[int]) -> bool:
     budget[0] -= len(xy)
     if budget[0] < 0:
         return False
-    by_x: dict[float, list[float]] = {}
-    for x, y in xy:
-        by_x.setdefault(float(x), []).append(float(y))
-    for x, lo, hi, _v in pts:
-        ys = by_x.get(x)
-        if not ys or not any(lo - 1e-12 <= y <= hi + 1e-12 for y in ys):
+    # 误差棒中心 = 竖线段中点（对称 yerr 才推得回；不对称时中点不是数据点，对不上就不认）。要求每根误差棒的
+    # 中心与候选线上的某个数据点 x、y 都重合——区间包含不算（线落在误差区间里不等于它就是这组误差的中心）
+    mids = np.asarray([[x, (lo + hi) / 2.0] for x, lo, hi, _v in pts], dtype=float)
+    if not np.isfinite(xy).all() or not np.isfinite(mids).all():
+        return False
+    tol = [
+        _MATCH_REL_TOL * max(float(np.ptp(np.concatenate([xy[:, k], mids[:, k]]))), 1e-12)
+        for k in (0, 1)
+    ]
+    order = np.argsort(xy[:, 0], kind="stable")
+    sx, sy = xy[order, 0], xy[order, 1]
+    for mx, my in mids:
+        lo_i = int(np.searchsorted(sx, mx - tol[0], side="left"))
+        hi_i = int(np.searchsorted(sx, mx + tol[0], side="right"))
+        if not np.any(np.abs(sy[lo_i:hi_i] - my) <= tol[1]):
             return False
     return True
 
@@ -482,10 +495,14 @@ def _errorbar_relations(state, emitted: set[str], series, out: _Out) -> None:
                 "confidence": "inferred",
                 "basis": "points",
             }
-        # 颜色真比过（两边颜色都说得清）才记 checked：事实块只对比过的说「已核对」（ADR 0219 §三）
-        rel["checked"] = bar is not None and own_color is not None
-        out.relations.append(rel)
-        if bar is None or own_color is None or _neutral(bar) or _invisible(bar) or bar == own_color:
+        # 核对结果明记在关系上：事实块的「已核对」只认 consistent；不同色但不撞别的系列（differs）不判错也不说已核对
+        if bar is None or own_color is None:
+            rel["check"] = "unchecked"
+            out.relations.append(rel)
+            continue
+        if _neutral(bar) or _invisible(bar) or bar == own_color:
+            rel["check"] = "consistent"
+            out.relations.append(rel)
             continue
         others = sorted(
             (
@@ -495,6 +512,8 @@ def _errorbar_relations(state, emitted: set[str], series, out: _Out) -> None:
             ),
             key=_gid_key,
         )
+        rel["check"] = "mismatch_other_series" if others else "differs"
+        out.relations.append(rel)
         if not others:
             continue
         out.findings.append(

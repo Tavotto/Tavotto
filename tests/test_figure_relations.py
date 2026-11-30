@@ -264,7 +264,11 @@ def test_errorbar_cases(tmp_path):
         ("container", "certain"),
         ("points", "inferred"),
     }
-    assert all(r["checked"] is True for r in rels)
+    assert sorted(r["check"] for r in rels if r["from"].startswith("axes_0")) == [
+        "mismatch_other_series"
+    ]
+    assert {r["check"] for r in rels if r["from"].startswith("axes_1")} == {"consistent"}
+    assert {r["check"] for r in rels if r["from"].startswith("axes_2")} == {"mismatch_other_series"}
     issues = _relation_issues(m)
     assert [(i["id"], i["severity"], len(i["gids"])) for i in issues] == [
         ("errorbar-color-mismatch", "suggestion", 1)
@@ -273,6 +277,53 @@ def test_errorbar_cases(tmp_path):
     (meaning,) = _findings(m, "errorbar-meaning")
     assert meaning["detail"]["stated"] == ["SD"] and meaning["confidence"] == "inferred"
     assert any("写明了代表 SD" in line for line in figure_facts.figure_facts(m))
+
+
+@needs_worker
+def test_single_series_with_other_colored_errorbar_gets_no_negative_fact(tmp_path):
+    """蓝线红误差线、没有别的红系列：不撞别人（不判错、无发现），但也不能说「误差线都与自己系列同色」。"""
+    body = (
+        "    fig, ax = plt.subplots()\n"
+        "    ax.errorbar([1, 2, 3], [1, 2, 3], yerr=0.2, color='blue', ecolor='red', label='s')\n"
+        "    fig.savefig('eb1.pdf')\n"
+    )
+    m = _render(_write(tmp_path, body), "figure.py", "eb1")
+    (rel,) = [r for r in m["relations"]["relations"] if r["type"] == "errorbar->series"]
+    assert rel["check"] == "differs" and rel["confidence"] == "certain"
+    assert _findings(m, "errorbar-color-mismatch") == []
+    assert _relation_issues(m) == []
+    assert not any("已核对：误差线" in ln for ln in figure_facts.figure_facts(m))
+
+
+@needs_worker
+def test_errorbar_negative_fact_when_all_consistent(tmp_path):
+    body = (
+        "    fig, ax = plt.subplots()\n"
+        "    ax.errorbar([1, 2, 3], [1, 2, 3], yerr=0.2, color='blue', label='s')\n"
+        "    fig.savefig('eb2.pdf')\n"
+    )
+    m = _render(_write(tmp_path, body), "figure.py", "eb2")
+    assert any("已核对：误差线" in ln for ln in figure_facts.figure_facts(m))
+
+
+@needs_worker
+def test_fmt_none_errorbars_need_point_coincidence_not_interval_containment(tmp_path):
+    """Codex 反例：中心 y=0、yerr=1，另一条线在 y=0.5（落在区间里）→ 不建归属；中心正好在线的点上 → 照旧 inferred。"""
+    body = (
+        "    x = np.arange(4.0)\n"
+        "    fig, (a, b) = plt.subplots(1, 2)\n"
+        "    a.plot(x, 0 * x + 0.5, color='C0')\n"
+        "    a.errorbar(x, 0 * x, yerr=1.0, fmt='none', ecolor='C2')\n"
+        "    b.plot(x, x + 0.5, color='C0')\n"
+        "    b.errorbar(x, x + 0.5, yerr=1.0, fmt='none', ecolor='C2')\n"
+        "    b.plot(x, x + 5, color='C2')\n"
+        "    fig.savefig('eb3.pdf')\n"
+    )
+    m = _render(_write(tmp_path, body), "figure.py", "eb3")
+    rels = [r for r in m["relations"]["relations"] if r["type"] == "errorbar->series"]
+    assert [r["from"].split(".")[0] for r in rels] == ["axes_1"]
+    assert rels[0]["confidence"] == "inferred" and rels[0]["basis"] == "points"
+    assert [f["axes"] for f in _findings(m, "errorbar-color-mismatch")] == ["axes_1"]
 
 
 @needs_worker
