@@ -3155,7 +3155,8 @@
       "panelLabelSize": "子图标签字号",
       "font_family": "字体",
       "raster_dpi_min": "照片分辨率",
-      "line_width_min": "线宽"
+      "line_width_min": "线宽",
+      "other": "原文要求"
     },
     "want": {
       "atMost": "不大于 {{value}}",

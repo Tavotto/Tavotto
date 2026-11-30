@@ -62,6 +62,7 @@ describe('投稿核对的一行', () => {
     })
     expect(rowName(label)).toBe('子图标签字号')
     expect(rowPath(label)).toBe('v2.font_size_pt')
+    expect(rowName({ ...label, conditions: {}, origin: { catalog: 'v2', subject: 'figure_guidance_text' } })).toBe('原文要求')
     expect(rowEntry(label, null)[1]).toMatchObject({ src: 'v2:nat-1', fact_id: 'nat-1', affects: 'preflight' })
   })
 

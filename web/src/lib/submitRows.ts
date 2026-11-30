@@ -79,7 +79,9 @@ export function rowName(r: SubmissionCheckRequirement): string {
   if (r.check) return st(`name.${r.check}`)
   // 只是展示项、但条件写明了管分图标签的（v2「panel labels 8 pt」）
   if (r.conditions.text_role === 'panel_label' && r.origin.subject === 'font_size') return st('name.panelLabelSize')
-  return fieldLabel(rowPath(r))
+  const label = fieldLabel(rowPath(r))
+  // 词表里没有的 v2 主语（`figure_guidance_text` 这类）不把标识符露给人看
+  return /^[a-z0-9_]+$/.test(label) ? st('name.other') : label
 }
 
 /** 这一条要什么（一短句）。栏宽带栏名；区间写成「120–136 mm」；名单用顿号连起来 */

@@ -4279,6 +4279,7 @@ export default interface Resources {
         "font_size_max": "最大字号",
         "font_size_min": "最小字号",
         "line_width_min": "线宽",
+        "other": "原文要求",
         "panelLabelSize": "子图标签字号",
         "raster_dpi_min": "照片分辨率",
         "width_final": "图宽"

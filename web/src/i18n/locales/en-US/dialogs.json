@@ -3192,7 +3192,8 @@
       "panelLabelSize": "Panel label size",
       "font_family": "Typeface",
       "raster_dpi_min": "Image resolution",
-      "line_width_min": "Line width"
+      "line_width_min": "Line width",
+      "other": "Guideline"
     },
     "want": {
       "atMost": "at most {{value}}",
