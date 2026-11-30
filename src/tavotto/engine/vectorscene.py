@@ -31,7 +31,7 @@ from typing import Any
 PT_TO_MM = 25.4 / 72.0
 
 #: 画布对象名表里「这个名字指到了不止一个对象」的标记（`canvas_items`；锚点解析回 `ambiguous_ref`）
-AMBIGUOUS = "ambiguous"
+from .vectorgeom import AMBIGUOUS  # noqa: E402 — 单一出处在 vectorgeom（避免 import 环）
 
 #: 方位点 → 框内比例（x 向右、y 向下）
 POINTS = {

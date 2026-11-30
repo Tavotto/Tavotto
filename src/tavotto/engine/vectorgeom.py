@@ -23,7 +23,9 @@ from typing import Callable
 
 from ..rendercore import geometry
 from ..rendercore.svgimport import fit_box
-from .vectorscene import AMBIGUOUS
+
+#: 画布名字表里「这个名字有不止一个对象」的标记（单一出处；vectorscene 从这里取，避免 vectorgeom ↔ vectorscene 的 import 环）
+AMBIGUOUS = "ambiguous"
 
 MM_PER_PT = 25.4 / 72
 #: 内核的 mm → pt（与前端 `PT_PER_MM = 1 / MM_PER_PT` 逐位同一个算式）
