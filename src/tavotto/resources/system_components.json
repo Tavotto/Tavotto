@@ -24,11 +24,8 @@
         "signer": {
           "subject_cn": "Microsoft Corporation",
           "subject_o": "Microsoft Corporation",
-          "root_cn": [
-            "Microsoft Root Certificate Authority 2011",
-            "Microsoft Root Certificate Authority 2010"
-          ],
-          "root_sha1": []
+          "root_cn": ["Microsoft Root Certificate Authority 2011"],
+          "root_sha1": ["8F43288AD272F3103B6FB1428485EA3014C0BCFE"]
         }
       },
       "elevation": {
