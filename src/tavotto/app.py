@@ -12163,7 +12163,9 @@ def api_pro_submission_check_plan():
     states: list[dict] = []
     canvases: list = []
     skipped: list[dict] = []
-    seen: set[str] = set()
+    # 同一张图摆在几块画布上（或同一块画布上摆了几次）：共用一个 worker，每次渲染都带这一处自己的全量覆盖，
+    # 顺序渲染互不影响；每一处是各自的 Figure（各自的覆盖、摆放、量值），结果分别落回各自的面板
+    by_id: dict[str, dict] = {}
 
     def make_render(state: dict):
         def render(patches: list) -> dict:
@@ -12203,24 +12205,26 @@ def api_pro_submission_check_plan():
             if not (isinstance(box, list) and len(box) == 4):
                 return jsonify({"error": "box 形状不对", "code": "invalid_request"}), 400
             rel_id = str(p.get("id") or "")
-            # 同一张图摆了两次、native 图：这块画布这次先不带（ADR 0216 §五）
-            if rel_id in seen or _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
-                reason = "native" if rel_id not in seen else "duplicate"
-                break
-            try:
-                worker, stem = _engine_worker(rel_id, safe_only=True)
-            except NativeWorkerRefused:
-                reason = "native"
-                break
-            seen.add(rel_id)
-            state = {
-                "id": rel_id,
-                "worker": worker,
-                "stem": stem,
-                "clean": True,
-                "base": list(p["patches"]),
-            }
-            states.append(state)
+            state = by_id.get(rel_id)
+            if state is None:
+                # native 图：这块画布这次先不带（ADR 0216 §五）
+                if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
+                    reason = "native"
+                    break
+                try:
+                    worker, stem = _engine_worker(rel_id, safe_only=True)
+                except NativeWorkerRefused:
+                    reason = "native"
+                    break
+                state = {
+                    "id": rel_id,
+                    "worker": worker,
+                    "stem": stem,
+                    "clean": True,
+                    "base": list(p["patches"]),
+                }
+                by_id[rel_id] = state
+                states.append(state)
             figures.append(
                 engine_submissioncheck.Figure(
                     key=str(p.get("key") or ""),
@@ -12230,7 +12234,9 @@ def api_pro_submission_check_plan():
                     render=make_render(state),
                 )
             )
-            state["figure"] = figures[-1]
+            state.setdefault(
+                "figure", figures[-1]
+            )  # 回滚按第一处的覆盖渲染（前端随后按各处此刻的覆盖重放）
         if reason is not None or not figures:
             skipped.append({"key": key, "reason": reason or "empty"})
             continue
@@ -16148,6 +16154,8 @@ def _fix_application_verification(ctx: "ProjectCtx", box: dict, *, desktop: bool
         "on_workdir_changed": cwd_changed,
         # 「跳过这个文件夹」的名单变了（`ignore_import_folder` / 回滚）：同样要收掉这个项目的会话（ADR 0154）
         "on_ignored_paths_changed": cwd_changed,
+        # 项目的运行环境变量变了（`set_run_environment` / 回滚）：环境是 spawn 时叠的，同样要收掉这个项目的会话（ADR 0221 修订 §九-2）
+        "on_run_environment_changed": cwd_changed,
         "on_registry_changed": registry_changed,
     }
 

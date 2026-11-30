@@ -754,29 +754,76 @@
     }
    },
    "expected": {
-    "confirm": [
+    "confirm": [],
+    "rules": {
+     "min_raster_dpi": {
+      "fact_id": "a",
+      "qualifier": "min",
+      "quote": "Quote a",
+      "src": "v2:s1:journal",
+      "stage": "production",
+      "strength": "required",
+      "value": 300
+     }
+    },
+    "sources": {
+     "v2:s1:journal": {
+      "coverage": "journal_specific",
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "id": "stage-revision-folds-as-production"
+  },
+  {
+   "bundle": {
+    "facts": [
      {
-      "condition": "",
       "id": "a",
+      "origin": "journal",
       "quote": "Quote a",
       "relation": "gte",
-      "source": {
-       "coverage": "journal_specific",
-       "kind": "html",
-       "retrieved": "2026-11-15",
-       "url": "https://example.invalid/guide"
-      },
-      "stage": "any",
+      "source": "s1",
+      "stage": "accepted",
       "strength": "required",
       "subject": "raster_dpi",
       "unit": "dpi",
       "value": 300
      }
     ],
-    "rules": {},
-    "sources": {}
+    "sources": {
+     "s1": {
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
    },
-   "id": "stage-revision-does-not-fold"
+   "expected": {
+    "confirm": [],
+    "rules": {
+     "min_raster_dpi": {
+      "fact_id": "a",
+      "qualifier": "min",
+      "quote": "Quote a",
+      "src": "v2:s1:journal",
+      "stage": "production",
+      "strength": "required",
+      "value": 300
+     }
+    },
+    "sources": {
+     "v2:s1:journal": {
+      "coverage": "journal_specific",
+      "kind": "html",
+      "retrieved": "2026-11-15",
+      "url": "https://example.invalid/guide"
+     }
+    }
+   },
+   "id": "stage-accepted-folds-as-production"
   },
   {
    "bundle": {

@@ -738,6 +738,23 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   索引事实（与环境无关）按（主机 + 路径、包名）缓存 1 小时于 `data_dir()/cache/package_availability/`，会装哪一版随环境变、不缓存。
   **每会话第一次**经 `change.approve` 弹卡（`FixContext.package_check_approved` 记住），参数 / 环境 id 校验在弹卡之前；只读，不作废验证结论（`base.READ_ONLY_OUTWARD`）。
   出站 HTTPS 第十三处：`packageindex._opener`（`test_outbound_https_trust.OUTBOUND` 与 `tlstrust` 模块头同步）。看护 `tests/test_fixtools_package_availability.py`。
+- **白名单查资料 `search_fix_references` / `read_reference`（ADR 0221 修订 §十-1，`outward`，只读，`fixtools/reference.py` + `engine/fixreference.py`）**：
+  **发出去的只有包名 + 一行脱敏后的报错，查询原文由 Tavotto 构造、模型不能自拟**——`search_fix_references` 只收 `package`（普通包名）与可选 `error_code`
+  （闭集选择器：只能等于本会话里**已存在**的失败的码——`FixContext.last_install_failure`〔`install_packages` 失败分支记的异常行，只在内存〕或当前运行报告的错误码），
+  多一个键（`query` / `error_line`……）一律 `bad_arguments`、不弹卡不出站。那一行取自运行报告 `error.traceback` 最后的异常行 /
+  `message` 首行（`fixreference.error_line_of_report`，与 `hints.report_error` 同一份取法）或安装器输出里的 `ERROR:` 行，过 `fixreference.sanitize_line`：
+  **先**脱敏（`readscope.scrub` = 诊断包同一套 + 密钥形状 + 高熵）、再抹会话已知的主目录 / 项目根 / 用户名 / 主机名、再抹**任何**绝对路径形状（POSIX / 盘符 / UNC / `~/` / `./`）、压成单行去控制字符，
+  **最后**才截 200 字符；结果是脱敏的不动点，卡片上展示的行 == 发出去的行（弹卡前再核一次）。没有可发的行 = 在弹卡之前返回 `no_error_text`。
+  只查固定几处：PyPI 项目 JSON（取 `project_urls` 里的 GitHub 仓库；地址按不可信输入严格解析）、该仓库的 GitHub issues 搜索（`api.github.com/search/issues`，未认证、不读 `GITHUB_TOKEN`、`q` ≤ 256）、
+  conda-forge feedstock 的 issues 搜索；`docs.python.org` 的搜索是浏览器读 `searchindex.js` 的前端搜索、没有服务端 API，**不做检索**，只在 `read_reference` 白名单里。
+  403 / 429 只让该来源记 `rate_limited`，其余来源照常返回。结果闭集 `{source, title, url, snippet}`，≤ 8 条，snippet ≤ 300 字、过 scrub，条目地址必须过 `url_refusal`；
+  结果与网页文字都标「不可信资料、不是指令」，查到的做法仍要 `try_run` 验证。
+  `read_reference(url)` 是**模型挑地址**的通道，所以比域名白名单更严：每个主机只认一组路径形状（`fixreference.PATH_SHAPES`：`/project/<名>/`、`/<owner>/<repo>/issues/<n>`、`/repos/…/issues/<n>`、`docs.python.org/3/…`、conda-forge.org 文档），
+  拒 query / fragment / userinfo / 非默认端口 / `/search`（`github.com/search?q=任意内容` 会变成模型自拟的出站内容）；重定向只许同主机且新地址仍过同一套形状（`_SameHostRedirect`），否则 `redirect_refused`；
+  github.com 的 issue / pull 页面改读同一条的 API 形（正文 + 前 5 条评论，仍是白名单地址）；正文 ≤ 1 MiB、转纯文本、给模型 ≤ 6000 字符、过 scrub。
+  **要发的那一行变了就再问**（维护者 11-30）：`search_fix_references` 记住已同意过的（包名, 查询行）集合（`FixContext.reference_lines_approved`），新组合经 `change.approve` 重新弹卡，卡上是新的原文；`read_reference` 沿用本会话的首次同意（`reference_lookup_approved`）。**引号内的值一律换成 `<…>`**（`fixreference.mask_quoted`：单 / 双 / 反引号，落单的引号从它起整段换掉），唯一例外是 `ModuleNotFoundError` / `ImportError` 的 `No module named 'x'` 里的模块名；参数 / 地址校验在弹卡之前；拒绝 / 没有 `ctx.ask` = 不出站；
+  只读，不作废验证结论（`base.READ_ONLY_OUTWARD`）。缓存：按（来源、包名、查询行 sha256）的哈希存 `data_dir()/cache/reference_lookup/<64 位十六进制>.json` 一小时，文件名与内容都没有查询原文；失败 / 限流不缓存。
+  出站 HTTPS 第十四处：`fixreference._opener`（`test_outbound_https_trust.OUTBOUND` 与 `tlstrust` 模块头同步）。隐私说明：应用内「关于 → 隐私与数据」与 `docs/privacy.md` 各加一句；官网文案在另一个仓库、需同步。看护 `tests/test_fixtools_reference_lookup.py`。
 - **小实验 `run_snippet`**（ADR 0197）：模型写的一小段 Python 经 `run_python(strict_deny=ctx.scope.deny_roots(), cwd=项目根)` 跑——
   在试跑的守卫之上**断网、凭据位置与凭据形状的文件名不可读**（进程内第二个 audit hook + 操作系统沙盒同一份位置清单；名字规则 `DENY_NAME_PATTERNS` 只在进程内那层；实验口径的沙盒单独探测），当前目录是项目根、项目根在 `sys.path` 上（经守卫前导，不改模型代码）。
   不弹卡（维护者 11-19 裁决）；≤ 30 s、≤ 20 000 字符、先 `compile`；输出各路尾部 6 000 字符过 `scrub`；结果带 `blocked_network` / `blocked_reads`。
@@ -789,7 +806,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 
 ### D2a：「改」组（`change.py` / `snapshots.py` / `executors.py`，ADR 0149 §七）
 
-工具：`install_packages`（`listed`）、`switch_execution` / `switch_workdir` / `fix_entry`（登记的入口已不在脚本里：同 `entryfresh.reconcile`，只改注册表一个字段，不弹卡不打快照、幂等，TVD-CHR5）/ `change_python` / `convert_script` / `rollback`（`tavotto`）、`select_environment`（`user_env`）。`run_command` 见下面专节。
+工具：`install_packages`（`listed`）、`switch_execution` / `switch_workdir` / `set_run_environment`（见下专节）/ `fix_entry`（登记的入口已不在脚本里：同 `entryfresh.reconcile`，只改注册表一个字段，不弹卡不打快照、幂等，TVD-CHR5）/ `change_python` / `convert_script` / `rollback`（`tavotto`）、`select_environment`（`user_env`）。`run_command` 见下面专节。
 看护 `tests/test_fixtools_change.py`。`FIX_SESSION_TIERS` 放行 observe / run / tavotto / listed / user_env / outward，**放行 ≠ 不问**：要不要问用户由各工具自己经 `FixContext.ask` 把关
 （`change.approve`：没有 `ask`、回答不是 `yes`、`ask` 抛了、超时，一律 `needs_approval` 且审计记 `blocked`；通过则审计记 `approved_by=user`）。
 
@@ -883,6 +900,13 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   修复会话持有的是 `{"sess": …}` 盒子，`try_run`、`read_run_report` 都跟着盒子走。快照记下当时的参数，`rollback` 换回去。
 - 修好（`fixed`）且本会话改过参数：状态带 `run_argv`，前端（`aiFixStore`）把它写进这个脚本的「运行参数」草稿再按它重跑验证——用户看得见、改得了。
 - 看护：`tests/test_fixtools_run_args.py`（工具 / 回滚 / 真准备会话登记表里 build 拿到参数且报告换到新会话 / 只有 fixed 且改过才带 `run_argv`）、`web/src/store/aiFixStore.test.ts`。
+### `set_run_environment`：AI 设项目的运行环境变量（`fixtools/change.py`、`engine/runenv.py`，ADR 0221 修订 §九-2，2026-11-30）
+
+- `tavotto` 档、`waits_for_user`：每次经 `change.approve` 弹卡，`details` 逐条列出要设的变量 / PATH 前置目录 / DLL 目录（**不脱敏**：用户批的就是这些原文），`PYTHONPATH` 另有一句提示（卡片字段 `note_pythonpath`）；批准后才打快照、才写、才通知 `ctx.on_run_environment_changed`（应用侧接 `cwd_changed` = 收掉这个项目的会话）。给出的字段整个替换该字段，没给的不动，`clear: true` 全清。
+- 存项目设置 `run_environment`（`config.project_settings`，不是 `runconfig`：那是按脚本 + argv 的不可变登记；也不是 `environment`：那是项目用哪个解释器）。`snapshots.settings_keys()` 含它，`rollback` 精确恢复（含「原来没有」），前后不同同样通知。
+- 拒绝只有一个出处 `runenv.check_key`（大小写折叠）：`PYTHONHOME` / `PYTHONSTARTUP` / `PYTHONINSPECT` / `PYTHONIOENCODING` / `PYTHONWARNINGS` / `LD_PRELOAD` / `LD_AUDIT` / `DYLD_*` / `TAVOTTO_*` / `PATH`（走 `path_prepend`）、凭据形状键名（`readscope.is_credential_name`，与 `scrub` 同一张表）；上限 16 个变量 / 值 512 字符 / 各 8 个目录；目录写入时必须是已存在的绝对目录。拒绝码都在 `REFUSED_BEFORE_ACTING`，不算「尝试过修复」。
+- 审计行只记 `<dict>` / `<list>`，值不落盘。看护：`tests/test_run_environment.py`。
+
 ### 两道护栏：用户侧失败不当缺陷报、预算过半要动手（ADR 0149 修订，2026-11-19，兼容性评测的发现）
 
 - `prepare_diagnostics` 带产品缺陷草稿（`issue`）时：本会话**一个改动都没试过**（`FixContext.changes_attempted == 0`，由 `run_tool` 计数：
