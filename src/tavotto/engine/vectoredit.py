@@ -1848,14 +1848,20 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
 
 
 def _anchor_links(objs: list[dict]) -> list[tuple[str, str]]:
-    """`[(对象 id, 它的 item 锚点指向的对象 id)]`：取对象上持久锚点里记的目标 id（同批锚点铸 id 后补记；画布目标由 `stamp_canvas_refs` 补记）。"""
-    return [
-        (o["id"], e["item"]["id"])
-        for o in objs
-        if isinstance(o, dict) and o.get("id")
-        for e in ((o.get("anchor") or {}).get("anchors") or [])
-        if isinstance(e.get("item"), dict) and isinstance(e["item"].get("id"), str)
-    ]
+    """`[(对象 id, 它的 item 锚点指向的对象 id)]`：取对象上持久锚点里记的目标 id——画布目标的 `id`（`stamp_canvas_refs` 补记，#2434）
+    或同批目标的 `local_id`（铸 id 后补记）；两种都认，来源分开记。"""
+    out = []
+    for o in objs:
+        if not (isinstance(o, dict) and o.get("id")):
+            continue
+        for e in (o.get("anchor") or {}).get("anchors") or []:
+            spec = e.get("item")
+            if not isinstance(spec, dict):
+                continue
+            tid = spec.get("id") if isinstance(spec.get("id"), str) else spec.get("local_id")
+            if isinstance(tid, str):
+                out.append((o["id"], tid))
+    return out
 
 
 def _op_add(s: _State, i: int, op: dict) -> None:
@@ -1978,13 +1984,15 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         new_ids[local] = nid
         anchor = la._persisted_anchor(local, solved, refs) if local in free_locals else None  # noqa: SLF001
         if anchor:
-            # 同批 `item` 锚点：补记目标落成的对象 id（核对的「锚在谁身上」要靠它——核对看到的是铸好的 id，不是条目名）。目标条目先声明，id 已经铸好
+            # 同批 `item` 锚点：补记目标落成的对象 id 到 **`local_id`**（核对的「锚在谁身上」要靠它——核对看到的是铸好的 id，不是条目名）。
+            # 目标条目先声明，id 已经铸好。持久锚点里的 `id` 只给**画布目标**（#2434 的口径：`stamp_canvas_refs` 补记画布对象 / 组的稳定 id），
+            # 同批目标不写 `id`，两种来源不混在一个字段里。
             for entry in anchor["anchors"]:
                 spec = entry.get("item")
                 if isinstance(spec, dict) and "id" not in spec and "group" not in spec:
                     tid = new_ids.get(prep.anchor_ids.get(spec.get("name"), spec.get("name")))
                     if tid:
-                        spec["id"] = tid
+                        spec["local_id"] = tid
         minted.append(
             (local, {**final.get(local, obj), "id": nid, **({"anchor": anchor} if anchor else {})})
         )

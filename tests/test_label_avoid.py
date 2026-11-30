@@ -778,3 +778,37 @@ def test_a_thick_stroke_rect_container_keeps_the_label_the_checks_clearance_away
         t[0] + t[2] <= shape["x"] + shape["w"] - need + 1e-6
         and t[1] + t[3] <= shape["y"] + shape["h"] - need + 1e-6
     )
+
+
+def test_a_batch_target_is_recorded_under_local_id_not_id_and_the_container_rule_still_works():
+    """#2434 的口径：持久锚点里的 `id` 只给画布目标；同批目标补记的是 `local_id`——两种来源分开。容器标签判断两种都认。"""
+    res = _plan([_frame(), _nuc(), _text("t", "细胞核", A("nuc", "center"))])
+    assert res["ok"], res.get("errors")
+    t = next(o for o in res["objects"] if o.get("text") == "细胞核")
+    spec = next(e for e in t["anchor"]["anchors"] if "item" in e)["item"]
+    assert "id" not in spec  # 不是画布目标
+    assert spec["local_id"] == _only(res, "nuc")["id"]
+    # 容器标签判断吃到了 local_id：后续编辑挪一下容器仍过（未改动的标签靠它被认作容器标签）
+    nuc = _only(res, "nuc")
+    again = _edit(res["objects"], {"op": "set", "id": nuc["id"], "set": {"x": nuc["x"] + 0.1}})
+    assert again["ok"], again.get("errors") or again.get("failed")
+
+
+def test_a_canvas_target_keeps_id_and_container_labels_still_resolve_it():
+    """画布目标：持久锚点带 `id`（#2434，没有 `local_id`）；它也是容器标签判断认的一种来源（画布上的核 → 标签写在核里）。"""
+    first = _plan([_frame(), _nuc()])
+    assert first["ok"], first.get("errors")
+    nuc = _only(first, "nuc")
+    second = _edit(
+        first["objects"],
+        {
+            "op": "add",
+            "items": [
+                {"kind": "text", "name": "t", "text": "细胞核", "at": A("形状 · nuc", "center")}
+            ],
+        },
+    )
+    assert second["ok"], second.get("errors") or second.get("failed")
+    t = next(o for o in second["objects"] if o.get("text") == "细胞核")
+    spec = next(e for e in t["anchor"]["anchors"] if "item" in e)["item"]
+    assert spec["id"] == nuc["id"] and "local_id" not in spec
