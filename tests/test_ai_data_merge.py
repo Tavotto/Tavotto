@@ -1114,11 +1114,17 @@ def test_unscaled_excel_values_are_not_guessed_or_combined_with_percent_csv(proj
     assert r.status_code == 400 and r.get_json()["code"] == "tables_percent_scale_mismatch"
 
 
-def test_excel_mixed_percent_and_general_column_fails_before_plotting(tmp_path):
+def test_excel_column_with_only_some_percent_cells_reads_as_stored(tmp_path):
+    """一列里只有一部分格子设了百分比格式：存储值本来同一尺度，整列按存储原值读——不报错、不换算、轴标签不带 %。"""
     book = _excel_percent_fixture(tmp_path / "mixed.xlsx", [5, 0, 5, 5])
-    with pytest.raises(adf.DataSourceError) as e:
-        adf.inspect_data_source(book, v2=True)
-    assert e.value.code == "data_xlsx_percent_scale_mismatch"
+    summary = adf.inspect_data_source(book, v2=True)
+    plain = adf.inspect_data_source(
+        _excel_percent_fixture(tmp_path / "plain.xlsx", [0] * 4), v2=True
+    )
+    assert [[str(c) for c in r] for r in summary.rows] == [[str(c) for c in r] for r in plain.rows]
+    assert not any(isinstance(c, adf.NumberCell) for r in summary.rows for c in r)
+    assert summary.per_column["response"].percent_numeric == 0
+    assert adf.axis_label("response", summary) == "response"
 
 
 @pytest.mark.parametrize("merge_csv", [True, False])

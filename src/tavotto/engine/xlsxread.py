@@ -485,7 +485,9 @@ class XlsxBook:
                 # 先按十进制移两位，再转 float：避免 0.29 * 100 得到 28.999…。
                 points = Decimal(v).scaleb(2)
                 if points.is_finite() and math.isfinite(value := float(points)):
-                    return percent_cell(f"{points}%", value)
+                    cell = percent_cell(f"{points}%", value)
+                    cell.raw = v  # 存储原文：同一列还有没设百分比格式的数时，调用方整列退回它
+                    return cell
             except (DecimalException, ValueError, OverflowError):
                 pass
         return v

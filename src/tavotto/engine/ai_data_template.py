@@ -65,8 +65,10 @@ from .ai_data_figure import (
     parse_cell,
     parse_date,
     parse_when,
+    percent_mixed_columns,
     percent_scale_mismatch,
     resolve_header,
+    settle_percent_scale,
     table_from_text,
     tag_columns,
     xvg_label,
@@ -130,10 +132,7 @@ def read_xlsx(path, sheet, header_row=None):
     header, body = _trim_tail(
         fill_header([h.strip() for h in table[0]]), ((0, r) for r in table[1:])
     )
-    rows = [r for _, r in body]
-    if percent_scale_mismatch(rows):
-        raise ValueError("data_xlsx_percent_scale_mismatch")
-    return header, rows
+    return header, settle_percent_scale([r for _, r in body])
 
 
 def group_key(label):
@@ -1263,7 +1262,9 @@ RUNTIME_FUNCTIONS = (
     parse_cell,
     parse_date,
     parse_when,
+    percent_mixed_columns,
     percent_scale_mismatch,
+    settle_percent_scale,
     date_number,
     iter_records,
     delimited_records,

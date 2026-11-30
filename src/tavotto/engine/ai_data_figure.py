@@ -91,7 +91,6 @@ ERROR_CODES = (
     "data_binary",
     "data_not_table",
     "data_header_row_invalid",
-    "data_xlsx_percent_scale_mismatch",
 )
 ERROR_CODES = ERROR_CODES + tuple(c for c in xlsxread.ERROR_CODES if c not in ERROR_CODES)
 
@@ -793,21 +792,39 @@ def tag_columns(header, rows, delimiter):
     return [apply_tags(r, tags) for r in rows] if tags else rows
 
 
-def percent_scale_mismatch(rows) -> bool:
-    """同一列中是否混有明确的百分数点和普通数。空、缺失与文字不充当数值证据。运行时函数。"""
+def percent_mixed_columns(rows) -> list:
+    """同一列里既有明确的百分数点、又有普通数的列下标。空、缺失与文字不充当数值证据。运行时函数。"""
     pct_cols = {
         j
         for row in rows
         for j, cell in enumerate(row)
         if isinstance(cell, NumberCell) and cell.rstrip().endswith("%")
     }
-    return any(
-        j < len(row)
-        and parse_cell(row[j])[0] == "numeric"
-        and not (isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"))
+    return sorted(
+        j
         for j in pct_cols
-        for row in rows
+        if any(
+            j < len(row)
+            and parse_cell(row[j])[0] == "numeric"
+            and not (isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"))
+            for row in rows
+        )
     )
+
+
+def percent_scale_mismatch(rows) -> bool:
+    """合画用：拼好的表里有没有「百分数点与普通数混在同一列」。运行时函数。"""
+    return bool(percent_mixed_columns(rows))
+
+
+def settle_percent_scale(rows):
+    """一张 Excel 表里某列只有一部分格子设了百分比格式（合计行没设、粘贴进来的格子没带格式）：这些格子的**存储值**本来是同一个尺度，
+    整列退回存储原值——不换算、不带 `%`，与不认百分比格式时逐字相同；别的列不受影响。就地改并返回 `rows`。运行时函数。"""
+    for j in percent_mixed_columns(rows):
+        for row in rows:
+            if j < len(row) and isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"):
+                row[j] = getattr(row[j], "raw", row[j])
+    return rows
 
 
 def table_from_text(text, delimiter, header_row=None, units_row=False, no_header=False):
@@ -1892,8 +1909,8 @@ def _summarize_book(
     numbers = list(getattr(book, "row_numbers", []))
 
     def one(rows, nums, hrow):
-        if v2 and percent_scale_mismatch(rows[1:]):
-            raise DataSourceError("data_xlsx_percent_scale_mismatch")
+        if v2:
+            rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
         return _summarize(
             rows,
             row_numbers=nums,
