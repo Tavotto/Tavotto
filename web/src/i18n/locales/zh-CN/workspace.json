@@ -510,7 +510,8 @@
     "applyPalette": "配色：{{name}}",
     "paletteNeutralOn": "配色：设为中性灰",
     "paletteNeutralOff": "配色：取消中性灰",
-    "paletteMerge": "配色：合并同名组"
+    "paletteMerge": "配色：合并同名组",
+    "submissionCheck": "投稿核对"
   },
   "layerTree": {
     "collapseGroup": "折叠组",
@@ -1789,6 +1790,8 @@
         "read_logs": "正在查看日志",
         "lookup_package": "正在查询包名",
         "check_package_availability": "正在查询这个包能装哪个版本",
+        "search_fix_references": "正在查这个报错有没有人遇到过",
+        "read_reference": "正在读一篇参考资料",
         "try_import": "正在尝试导入",
         "try_run": "正在试运行脚本",
         "install_packages": "正在安装 {{detail}}",

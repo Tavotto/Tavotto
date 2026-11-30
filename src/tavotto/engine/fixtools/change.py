@@ -87,6 +87,12 @@ def _forget_env_caches(ctx: FixContext) -> None:
 
 
 # --------------------------------------------------------------------------- install_packages
+def _failure_line(detail: str) -> str:
+    from .. import fixreference
+
+    return fixreference.error_line_of_install(detail)
+
+
 def canonical_name(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
@@ -208,6 +214,7 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
         if code in _INSTALL_HINTS:
             text += " " + _INSTALL_HINTS[code]
         if isinstance(detail, str) and detail.strip():
+            ctx.last_install_failure = {"code": code, "line": _failure_line(detail)}
             text += "\nInstaller said: " + scrub(detail.strip())[:500]
         if code == SELFTEST_FAILED:
             text += selftest_note(ctx)

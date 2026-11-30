@@ -750,6 +750,10 @@
       "copy-as-svg": {
         "keywords": "copy svg clipboard illustrator fzwsvg 复制为 SVG 矢量",
         "label": "复制为 SVG"
+      },
+      "submission-check": {
+        "keywords": "投稿核对 tghd tougaohedui submission check journal 期刊 投稿",
+        "label": "投稿核对…"
       }
     },
     "listLabel": "命令",
@@ -1232,7 +1236,7 @@
       "exporting": "正在生成…",
       "licenseAfter": "。",
       "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
-      "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
+      "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
       "privacyTitle": "隐私与数据",
       "source": "获取源代码",
       "support": "支持 {{product}}",
@@ -3087,5 +3091,108 @@
       "line": "{{pro}} 包含内置 AI 与更多外部审阅额度",
       "link": "了解 {{pro}}"
     }
+  },
+  "submissionCheck": {
+    "entry": "投稿核对…",
+    "lockTip": "投稿核对是{{pro}}功能。\n了解{{pro}} ›",
+    "title": "投稿核对",
+    "titleDone": "按 {{journal}} 核对好了",
+    "titlePending": "还差一步",
+    "titlePartial": "核对好了 {{count}} 张",
+    "titleThin": "核对好了",
+    "descDone": "改动都在项目里，可以撤销。",
+    "descPending": "图 {{figs}} 选一档栏宽。",
+    "descSkipped": "图 {{figs}} 这次先不带，其余照常。",
+    "descThin": "这本期刊的要求还没法自动判断，对着原文看一遍。",
+    "figSep": "、",
+    "field": {
+      "journal": "期刊",
+      "figures": "图"
+    },
+    "journalHint": "选一本期刊，按它的作者指南检查",
+    "figure": "图 {{n}}",
+    "figuresTitle": "{{count}} 张图",
+    "reqTitle": "对照 {{journal}} 作者指南里关于图的要求",
+    "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+    "step": {
+      "check": "对照 {{journal}} 的作者指南",
+      "checkPlain": "对照作者指南",
+      "fix": "调整图宽和字号"
+    },
+    "start": "开始",
+    "cancel": "取消",
+    "stop": "停止",
+    "running": "核对中",
+    "done": "完成",
+    "again": "重新核对",
+    "confirmGroup": "需要你确认（{{count}}）",
+    "confirmAllDone": "需要你确认的都处理了",
+    "handleAll": "全部处理",
+    "ackAll": "都看过了",
+    "handleAllTip": "能改的 {{count}} 条照原文改，其余记为看过了",
+    "ackAllTip": "记为看过了",
+    "fig": {
+      "width": "宽 {{w}} mm，不用改",
+      "widthChanged": "宽 {{from}} → {{to}} mm",
+      "chooseColumn": "宽 {{w}} mm，选一档栏宽",
+      "layoutTo": "排到 {{value}} mm",
+      "layoutHint": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？"
+    },
+    "skipped": {
+      "empty": "画布上没有图",
+      "not_editable": "画布上有改不了的图，这次先不带",
+      "native": "这张图要用本机 Python 运行，这次先不带",
+      "duplicate": "同一张图摆在了别的画布上，这次先不带",
+      "render_failed": "脚本运行出错，这次先不带"
+    },
+    "column": {
+      "single": "单栏",
+      "double": "双栏",
+      "one_half": "1.5 栏"
+    },
+    "name": {
+      "width_final": "图宽",
+      "font_size_min": "最小字号",
+      "font_size_max": "最大字号",
+      "panelLabelSize": "子图标签字号",
+      "font_family": "字体",
+      "raster_dpi_min": "照片分辨率",
+      "line_width_min": "线宽",
+      "other": "原文要求"
+    },
+    "want": {
+      "atMost": "不大于 {{value}}",
+      "atLeast": "不小于 {{value}}",
+      "listSep": "、"
+    },
+    "fix": {
+      "width": "改到 {{value}} mm",
+      "size": "改成 {{value}} pt",
+      "family": "换成 {{family}}",
+      "line": "加粗到 {{value}} pt"
+    },
+    "result": {
+      "pass": "符合",
+      "fixed": "已改",
+      "acked": "看过了",
+      "choose": "等你选",
+      "fixable": "可以照原文改",
+      "confirm": "对着原文看一眼",
+      "not_applicable": "用不上",
+      "figs": "图 {{figs}} {{state}}",
+      "partSep": "，"
+    },
+    "state": {
+      "ok": "好了"
+    },
+    "failure": {
+      "failed": "这次没核对成，图一个字没动。",
+      "stale": "核对途中画布被改过，这次的结果没写进去。",
+      "not_licensed": "投稿核对是{{pro}}功能。",
+      "unavailable": "{{pro}}组件不在或版本旧，这次没法核对。",
+      "journal_unknown": "期刊库里没有这本期刊。",
+      "nothing": "没有能核对的图。"
+    },
+    "journalHintPicked": "按 {{journal}} 的作者指南检查"
   }
 }
