@@ -14,7 +14,7 @@ import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
 import { TaskChecklist } from '../ui/TaskChecklist'
 import { ThinkingOrb } from '../ui/ThinkingOrb'
 import { formatAxisLimit } from '@/lib/logPower'
-import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
+import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
 import { FigureThumb } from './FigureThumb'
 import { SuggestionCard } from './SuggestionCard'
 import { GraphPaper, PlotSketch } from './PlotSketch'
@@ -186,6 +186,12 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
         {!generating && vectorUnmeasuredLine(entry) && (
           <p className="-mt-1 text-xs text-ink-3" data-change-plan-unmeasured>
             {vectorUnmeasuredLine(entry)}
+          </p>
+        )}
+        {/* 矢量编辑：这次真把画布截图发给了 AI——一行灰字，只出现一次（ADR 0223 §4.3） */}
+        {!generating && vectorScreenshotLine(entry) && (
+          <p className="-mt-1 text-xs text-ink-3" data-change-plan-screenshot>
+            {vectorScreenshotLine(entry)}
           </p>
         )}
         {entry.notice && <p className="text-xs text-ink-3" data-change-plan-notice={entry.notice}>{cp(entry.notice === 'revise_stale' ? 'card.reviseStale' : entry.notice === 'apply_failed' ? (script ? 'card.applyFailedScript' : 'card.applyFailed') : script ? 'card.undoFailedScript' : 'card.undoFailed')}</p>}

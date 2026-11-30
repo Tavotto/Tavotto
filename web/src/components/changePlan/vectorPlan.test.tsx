@@ -872,6 +872,35 @@ it('没量到：卡上一行灰字，子图用界面叫法；冻结的说「量�
   expect(line({})).toBeNull()
 })
 
+it('截图发给了 AI：卡上一行灰字（维护者批准的原文），只出现一次；没真发 / 之后别的卡都不出现', async () => {
+  const { resetScreenshotNote, vectorScreenshotLine } = await import('./changePlanModel')
+  resetScreenshotNote()
+  const noShot = await runToReady(addResult({}))
+  render(<Live k={noShot} />)
+  expect(q('[data-change-plan-screenshot]')).toBeNull() // 没真把截图发出去：不出现，也不占掉「一次」
+  const key = await runToReady(addResult({ screenshots_sent: true }))
+  render(<Live k={key} />)
+  const said = '画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。'
+  expect(q('[data-change-plan-screenshot]')!.textContent).toBe(said)
+  // 同一张卡重绘仍在；换一张卡就不再出现
+  const entry = (k: string) => ({ key: k, vector: { result: { ...RESULT, screenshots_sent: true } } as never })
+  expect(vectorScreenshotLine(entry(key))).toBe(said)
+  expect(vectorScreenshotLine(entry('another-card'))).toBeNull()
+  // 存储取不到（隐私窗口等）：不抛，本页面内仍只一次
+  resetScreenshotNote()
+  const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+    throw new Error('blocked')
+  })
+  const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('blocked')
+  })
+  expect(vectorScreenshotLine(entry('c1'))).toBe(said)
+  expect(vectorScreenshotLine(entry('c2'))).toBeNull()
+  get.mockRestore()
+  set.mockRestore()
+  resetScreenshotNote()
+})
+
 it('量图阶段：生成中的清单多一步「量图」，按后端阶段勾；没有可量的子图就没有这一步', async () => {
   const steps = () => qa('[data-task-step]').map((x) => `${x.dataset.taskStep}:${x.dataset.stepState}`)
   createPlan.mockResolvedValue({ plan_id: 'vp1', state: 'running', phase: 'measure' })

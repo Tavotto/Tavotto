@@ -355,6 +355,47 @@ export function vectorUnmeasuredLine(e: Pick<PlanEntry, 'vector'>): string | nul
   return cp(um.every(([, code]) => FROZEN_CODES.has(code)) ? 'vector.unmeasuredFrozen' : 'vector.unmeasured', { panels })
 }
 
+/** 提示「截图会发给你连接的 AI」是否已经出现过的记号（跨会话只出现一次；存储不可用时退到本页面生命周期内一次） */
+const SHOT_NOTE_KEY = 'tavotto.note.screenshotSent'
+let shotNoteOwner: string | null = null
+let shotNoteMemo = false
+
+/**
+ * 矢量编辑方案卡的一行灰字：只在这次方案**真的**把画布截图发给了 AI（后端给 `screenshots_sent`）时出现，
+ * 而且只出现一次（同一张卡重绘不闪没；之后别的卡不再出现）。不是弹窗、不要确认。
+ */
+export function vectorScreenshotLine(e: Pick<PlanEntry, 'key' | 'vector'>): string | null {
+  if (!e.vector?.result?.screenshots_sent) return null
+  if (shotNoteOwner !== e.key) {
+    let seen = shotNoteMemo
+    try {
+      seen = seen || localStorage.getItem(SHOT_NOTE_KEY) === '1'
+    } catch {
+      /* 存储不可用：只按本页面内记 */
+    }
+    if (seen) return null
+    shotNoteOwner = e.key
+    shotNoteMemo = true
+    try {
+      localStorage.setItem(SHOT_NOTE_KEY, '1')
+    } catch {
+      /* 同上 */
+    }
+  }
+  return cp('vector.screenshotSent')
+}
+
+/** 测试用：清掉「已提示过」的记号 */
+export function resetScreenshotNote() {
+  shotNoteOwner = null
+  shotNoteMemo = false
+  try {
+    localStorage.removeItem(SHOT_NOTE_KEY)
+  } catch {
+    /* 同上 */
+  }
+}
+
 /** 一版方案里勾选的改动：处理了几条意见、改了几处；没改的几条里有几条是要改脚本的 */
 export function planTally(e: PlanEntry) {
   const all = groupViews(e).filter((g) => !e.unchecked[g.key])

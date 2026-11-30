@@ -381,6 +381,7 @@ export default interface Resources {
         "provenanceData": "「{{text}}」是统计结果的标注，这里没有数据可核，这次没加",
         "provenanceDataPlain": "这条统计标注要有数据才能核，这里没有，这次没加",
         "replaced": "{{subject}}换成了新的",
+        "screenshotSent": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
         "style": "样式",
         "toPath": "转为路径",
         "ungroup": "取消编组",
@@ -3470,6 +3471,10 @@ export default interface Resources {
         "needsAuth": "需要重新登录",
         "needsInstall": "需先安装",
         "other": "其他兼容接口…",
+        "outbound": {
+          "drawing": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
+          "replica": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。"
+        },
         "probe": {
           "no_model": "没有这个模型",
           "quota": "额度用完了",
