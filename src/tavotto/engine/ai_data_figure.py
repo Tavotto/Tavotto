@@ -1845,12 +1845,15 @@ SNIFF_MIN_RECORDS_EXPLICIT = (
 )
 SNIFF_MIN_BLOCK_SHARE = 0.5
 SNIFF_MIN_NUMERIC_SHARE = 0.5
-#: 文件头的魔数：认得就是二进制 / 别的格式（不用再解码）
+#: 文件头的魔数：认得就是二进制 / 别的格式（不用再解码）。**只收带不可打印字节的、或不可能是表头的**：纯可打印的短前缀
+#: （BMP 的 `BM`、可执行文件的 `MZ`、`ID3`、`RIFF`、`GIF8`、`OggS`、`fLaC`、`BZh`、`PAR1`、`Rar!`）会撞上真实的列名
+#: （`BMI,age`、质谱的 `MZ,intensity`、`ID3,score`），不放在这里——那些格式的真文件开头几十字节里必有 NUL / 控制字符，由随后的
+#: NUL 与控制字符判据（`_ctrl_heavy`）拒掉
 _BINARY_MAGIC = (
-    b"\x89PNG", b"GIF8", b"\xff\xd8\xff", b"%PDF", b"\x1f\x8b", b"BM", b"II*\x00", b"MM\x00*",
-    b"\x7fELF", b"MZ", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe",
-    b"SQLite format 3", b"\xd0\xcf\x11\xe0", b"Rar!", b"7z\xbc\xaf", b"BZh", b"\xfd7zXZ",
-    b"OggS", b"fLaC", b"ID3", b"RIFF", b"\x89HDF", b"\x93NUMPY", b"PAR1",
+    b"\x89PNG", b"\xff\xd8\xff", b"%PDF", b"\x1f\x8b", b"II*\x00", b"MM\x00*",
+    b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe",
+    b"SQLite format 3\x00", b"\xd0\xcf\x11\xe0", b"7z\xbc\xaf", b"\xfd7zXZ",
+    b"\x89HDF", b"\x93NUMPY",
 )  # fmt: skip
 #: 按内容认出来的文件（后缀不在名单里）整份读下来是这些码 = 其实不是数据文件：发现 / 概览不列它（不当成「读不了的数据」）
 NOT_DATA_CODES = ("data_not_table", "data_binary", "data_empty")

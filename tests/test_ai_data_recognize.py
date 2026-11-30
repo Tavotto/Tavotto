@@ -655,3 +655,35 @@ def test_a_workbook_with_an_odd_suffix_goes_through_commit_verified(project):
     assert out["task"]["outcome"] == "completed" and out["data_check"] == "verified", out
     script = (figs / out["script"]).read_text(encoding="utf-8")
     assert "read_xlsx(" in script and "read_delimited" not in script
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["BMI,age", "MZ,intensity", "ID3,score", "RIFF,value", "GIF8,value", "PAR1,value", "BZh,value"],
+)
+def test_a_column_name_that_looks_like_a_file_signature_is_still_a_table(tmp_path, header):
+    """列名恰好以某种二进制格式的可打印魔数开头（`BMI` 撞 BMP 的 `BM`、质谱的 `MZ` 撞可执行文件）：仍是表。"""
+    p = tmp_path / "patients.out"
+    p.write_text(header + "\n21.2,31\n24.8,46\n19.6,25\n28.1,52\n", encoding="utf-8")
+    assert adf.table_kind(p) == "csv"
+    summary = adf.inspect_data_source(p, None, v2=True)
+    assert list(summary.columns) == header.split(",") and len(summary.rows) == 4
+
+
+@pytest.mark.parametrize(
+    "head",
+    [
+        b"BM"
+        + (1078).to_bytes(4, "little")
+        + b"\x00\x00\x00\x00"
+        + (54).to_bytes(4, "little"),  # BMP
+        b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff\x00\x00",  # PE 可执行文件
+        b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00",
+        b"RIFF\x24\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00",
+        b"ID3\x04\x00\x00\x00\x00\x00\x00",
+    ],
+)
+def test_real_binaries_with_printable_signatures_are_still_rejected(tmp_path, head):
+    p = tmp_path / "thing.out"
+    p.write_bytes(head + bytes(range(256)) * 4)
+    assert adf.table_kind(p) is None
