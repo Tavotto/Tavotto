@@ -61,6 +61,7 @@ import { RowMenu } from '../ui/RowMenu'
 import { useRowMenu } from '../ui/useRowMenu'
 import { AppMenuButton } from '../AppMenuButton'
 import { DirBrowser, TailPath } from '../DirBrowser'
+import { DotDropField } from './DotDropField'
 
 /**
  * 主页：还没有打开项目时的整屏（`App` 在 `phase === 'none'` 时显示 `ProjectPicker`，
@@ -515,9 +516,12 @@ function SampleFailure({ failure }: { failure: ReturnType<typeof useSampleAvaila
 function DropZone({ importer, dragging }: { importer: Importer; dragging: boolean }) {
   const { t } = useTranslation('project')
   const switching = useProjectStore((s) => s.switching)
+  // 拖着文件时的点阵聚拢层（ADR 0168 修订）：只在拖动与松手波纹那半秒挂上，铺在内容之下
+  const buttonRef = useRef<HTMLButtonElement>(null)
   return (
     <Card interactive={!switching} padding="none" className="mx-auto w-full max-w-[720px]">
       <button
+        ref={buttonRef}
         type="button"
         data-home-dropzone
         data-dragging={dragging || undefined}
@@ -525,22 +529,23 @@ function DropZone({ importer, dragging }: { importer: Importer; dragging: boolea
         onClick={importer.start}
         aria-describedby="home-dropzone-hint"
         className={cn(
-          'flex w-full flex-col items-center rounded-lg px-6 py-(--home-dz-pad)',
+          'relative flex w-full flex-col items-center rounded-lg px-6 py-(--home-dz-pad)',
           'disabled:cursor-not-allowed disabled:opacity-40',
           dropZoneClass(dragging),
         )}
       >
+        <DotDropField hostRef={buttonRef} dragging={dragging} />
         {/* 手帐线稿（96×72）：文件卡落进托盘；拖入时由 ink-faint 提到 ink-3，卡下落 4px、落点虚线变 accent（index.css 按 data-dragging） */}
-        <span aria-hidden className={cn('flex', dragging ? 'text-ink-3' : 'text-ink-faint')}>
+        <span aria-hidden className={cn('relative flex', dragging ? 'text-ink-3' : 'text-ink-faint')}>
           <Sketch name="drop" className="block" />
         </span>
-        <span className="type-heading mt-4">
+        <span data-dot-text className="type-heading relative mt-4">
           {dragging ? t('home.returning.dropRelease') : t('home.returning.dropTitle')}
         </span>
-        <span id="home-dropzone-hint" className="mt-2 flex flex-col items-center gap-0.5 text-base text-ink-2">
+        <span id="home-dropzone-hint" className="relative mt-2 flex flex-col items-center gap-0.5 text-base text-ink-2">
           {/* 拿得到真实路径（macOS 桌面壳）才说「拖进来就开」；否则如实说还要再选一次 */}
-          <span>{t(importer.native ? 'home.returning.dropHint' : 'home.returning.dropHintPicker')}</span>
-          <span>
+          <span data-dot-text>{t(importer.native ? 'home.returning.dropHint' : 'home.returning.dropHintPicker')}</span>
+          <span data-dot-text>
             {t('home.returning.dropOr')}
             <span className="underline underline-offset-2">{t('home.returning.dropChoose')}</span>
           </span>
