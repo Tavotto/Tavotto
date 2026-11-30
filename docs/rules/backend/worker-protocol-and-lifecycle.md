@@ -344,3 +344,11 @@ safe 回执的私有 instance 含实际 execution ID，透明重开不靠未变�
   输出用例含 `os.write(1)` 和不 capture 的子进程。为什么：三份用户反馈各撞一处，夹具都比真实脚本规整。
   `StdoutTail` 没有 `reconfigure` / `buffer`，第一行就调它的脚本一张图也出不来（#1541）；`import_module(stem)` 把
   `4-51.名称` 的点号当包分隔符（#1590）；`redirect_stdout` 只换 Python 层，子进程打一行字就进协议管道（#1643）。看护：只靠人记。
+- **起后台线程或线程池的地方配好收尾，用例与夹具在 reset / teardown 里 join（错题本 L-064 升级，2026-12-01）。** 自建
+  `ThreadPoolExecutor` 或线程，在同一处写好 close（`shutdown(wait=False, cancel_futures=True)` 或 join），等待给上限或标 daemon；
+  替换、包装 close 时把原来的也调上；夹具开头先停掉进程级后台线程。新增后台线程的 PR 本机整文件跑一次并看进程退出码，不只看摘要。
+  为什么：线程在 fixture teardown 与 monkeypatch 撤销后才投递，调用到真函数，空闲机器量不到、CI 每个 session 漏一条（2026-09-20，#440）；
+  2026-11-27 前面用例留下的 AI 心跳线程按全局路径建库，Windows 合并组红（#2319）；2026-11-28 量子图的线程池从不 shutdown，后来又把 close
+  换成只收新资源的那个，会话收尾门禁抓到非 daemon 线程后 `os._exit(1)`——摘要全绿、退出码 1，一天内把至少五个 PR 踢出合并队列；
+  第一次修复只补了 close、漏收的路径还在，第二次改成 daemon 线程加时限才止住（#2344、#2350、#2389）。
+  看护：`tests/test_thread_leak_gate.py`（会话收尾的非 daemon 线程门禁；Windows 后端分片只在合并组跑，所以它可能到合并组才响）。
