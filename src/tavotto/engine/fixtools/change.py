@@ -355,6 +355,24 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
             text += selftest_note(ctx)
         text += known_issue_text(ctx, code, res.get("selftest"))
         return err(code, _with_snapshot(ctx, text))
+    if source_names:
+        # 源码包装进了原环境（原地装，没有候选代）：装完照 ADR 0221 §九-1 再跑一次产品的 worker 自检，
+        # 不过就如实报、建议回滚——编译出来的扩展可能让这个环境连一张图都画不出来
+        from .. import deprepair
+
+        try:
+            st = deprepair.worker_self_test(python)
+        except Exception as exc:  # noqa: BLE001 - 自检本身起不来也算没过，不吞成「装好了」
+            st = {"ok": False, "detail": type(exc).__name__}
+        if not st.get("ok"):
+            text = (
+                f"Installed {', '.join(reqs)} from source, but Tavotto's environment check failed afterwards, "
+                "so this environment may no longer draw figures. Use rollback to undo this installation."
+            )
+            detail = st.get("detail")
+            if isinstance(detail, str) and detail.strip():
+                text += "\nCheck said: " + scrub(detail.strip())[-500:]
+            return err(sourcebuild.CODE_SELFTEST_AFTER_BUILD, _with_snapshot(ctx, text))
     return _done(ctx, f"Installed: {', '.join(reqs)}.", "packages installed")
 
 

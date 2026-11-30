@@ -103,6 +103,20 @@ def idx(tmp_path):
     return root
 
 
+# --------------------------------------------------------------------------- 装完自检（ADR 0221 §九-1）
+@pytest.fixture(autouse=True)
+def _selftest_ok(monkeypatch):
+    """源码包装完会跑一次产品 worker 自检（ADR 0221 §九-1）；默认替身回 ok，个别用例改成失败。"""
+    calls: list[str] = []
+
+    def fake(python):
+        calls.append(python)
+        return {"ok": True, "figures": 1}
+
+    monkeypatch.setattr(deprepair, "worker_self_test", fake)
+    return calls
+
+
 # --------------------------------------------------------------------------- 放行条件
 def test_no_wheel_asks_a_dedicated_card_and_then_builds_only_the_named_package(
     box, monkeypatch, idx
@@ -839,6 +853,39 @@ def test_a_stubbed_popen_never_gets_a_scope_so_no_signal_goes_to_a_made_up_pid()
 
 
 # ---- 回滚：用户同意过源码构建的版本要能撤回
+def test_a_source_install_runs_the_worker_self_test_afterwards(box, monkeypatch, idx, _selftest_ok):
+    ctx = managed_ctx(box, monkeypatch, idx)
+    r = call(ctx, "install_packages", {**ARGS, "packages": ["seaborn", REQ]}, AuditLog())
+    assert not r.is_error, r.content
+    assert _selftest_ok == [ctx.environments["e"]]
+
+
+def test_a_failed_self_test_after_a_source_build_is_reported_with_rollback(box, monkeypatch, idx):
+    monkeypatch.setattr(
+        deprepair,
+        "worker_self_test",
+        lambda python: {"ok": False, "detail": "ImportError: broken ext"},
+    )
+    ctx = managed_ctx(box, monkeypatch, idx)
+    r = call(ctx, "install_packages", {**ARGS, "packages": ["seaborn", REQ]}, AuditLog())
+    assert r.is_error
+    assert (
+        sourcebuild.CODE_SELFTEST_AFTER_BUILD in r.content
+        or "environment check failed" in r.content
+    )
+    assert "rollback" in r.content
+    assert ctx.source_built == {"e": {"foo"}}  # 装上了：授权照记，回滚才装得回
+
+
+def test_a_plain_wheel_install_does_not_run_the_extra_self_test(
+    box, monkeypatch, idx, _selftest_ok
+):
+    ctx = managed_ctx(box, monkeypatch, idx)
+    r = call(ctx, "install_packages", {"env": "e", "packages": ["seaborn"]}, AuditLog())
+    assert not r.is_error, r.content
+    assert _selftest_ok == []
+
+
 def test_a_successful_source_install_is_remembered_for_this_session_only(box, monkeypatch, idx):
     ctx = managed_ctx(box, monkeypatch, idx)
     r = call(ctx, "install_packages", {**ARGS, "packages": ["seaborn", REQ]}, AuditLog())

@@ -28,6 +28,8 @@ CODE_UNAVAILABLE = "source_build_unavailable"
 CODE_CHECK_FIRST = "source_build_check_first"
 CODE_ENV_NOT_ALLOWED = "source_build_env_not_allowed"  # 不是 Tavotto 受管环境
 CODE_NO_COMPILER = "source_build_no_compiler"
+#: 源码包装上了，但装完的 worker 自检没过（原地装，建议回滚）
+CODE_SELFTEST_AFTER_BUILD = "source_build_selftest_failed"
 CODE_FAILED = "source_build_failed"
 CODE_TIMEOUT = "source_build_timeout"
 CODES = (
@@ -36,6 +38,7 @@ CODES = (
     CODE_CHECK_FIRST,
     CODE_ENV_NOT_ALLOWED,
     CODE_NO_COMPILER,
+    CODE_SELFTEST_AFTER_BUILD,
     CODE_FAILED,
     CODE_TIMEOUT,
 )
