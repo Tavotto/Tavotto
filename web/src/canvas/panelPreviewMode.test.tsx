@@ -246,6 +246,16 @@ describe('chart使用普通inlineSVG/mounted/PNG几何链', () => {
     expect(hitLayer()).toBeNull()
   })
 
+  it('精确渲染还没有 chartRevision 时，位图即使带 revision 也不收', async () => {
+    const p = chartPanel()
+    // 上一变体的 manifest 能先把请求发出去；精确那一版还没落 revision
+    seed({ svg: null, preview: RASTER, chartRevision: undefined }, p)
+    await mount(p)
+    expect(chartPng).toHaveBeenCalledOnce()
+    expect(container.querySelector('img')).toBeNull()
+    expect(hitLayer()).toBeNull()
+  })
+
   it('PNG身份与配对SVG渲染不同（后端漏 render_profile 按 /1 出图）不挂图也不授予几何', async () => {
     const p = chartPanel()
     chartPngRevision = 'wrong-profile'

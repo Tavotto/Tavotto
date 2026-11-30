@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { fetchFigureSnapshotPreview } from '@/lib/api'
 import { figureSnapshotPreviewIdentity, hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { useDocumentPreviewOwner } from '@/hooks/useDocumentPreviewOwner'
-import { currentProjectId } from '@/lib/session'
 import type { PreviewOwner } from '@/lib/previewOwner'
 import type { FigureSnapshot, PanelObject } from '@/types/document'
 
@@ -15,15 +14,15 @@ export function useFigureSnapshotPreview(panel: PanelObject, enabled: boolean, c
   const wanted = enabled && hasFigureSnapshotPreview(panel)
   const reference = figureSnapshotPreviewIdentity(panel.figureSnapshot)
   const active = owner.still()
-  // 请求归属闸（L-123）：文档归属项目不是当前认领的项目（在 B 里打开已关闭的 A 的
-  // 最近排版）时不发这条请求——它的 409 no_project 会在 hook 有机会判归属之前触发
-  // API 层的全局 project-drop，把健康的当前项目也甩出画布。面板退「近似预览」角标。
-  const sameProject = owner.pj === currentProjectId()
+  // 请求按**正文归属项目**发（`owner.pj`），不要求它就是此刻认领的项目：在 B 里打开
+  // 仍然开着的 A 的最近排版时，服务端能从 A 取到归档。A 真关掉了的 409 由 API 层按
+  // 请求项目判定（`noteProjectGone` 只认当前项目），不会把 B 甩回选择器；hook 落
+  // `failed`，画布给「近似预览」角标。
   const key = JSON.stringify([owner.key, panel.fileId, panel.overrides, reference])
   const [state, setState] = useState<Preview & { key: string | null }>({ ...IDLE, key: null })
 
   useEffect(() => {
-    if (!wanted || !active || !sameProject || reference === null) return
+    if (!wanted || !active || reference === null) return
     const input = structuredClone({ id: panel.fileId, patches: panel.overrides, reference: panel.figureSnapshot as FigureSnapshot })
     const controller = new AbortController()
     let url: string | null = null
@@ -43,9 +42,9 @@ export function useFigureSnapshotPreview(panel: PanelObject, enabled: boolean, c
     }
     // The immutable request and document owner are represented by key/active.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, wanted, active, sameProject, reference])
+  }, [key, wanted, active, reference])
 
   if (!wanted || !active) return IDLE
-  if (reference === null || !sameProject) return { ...IDLE, failed: true }
+  if (reference === null) return { ...IDLE, failed: true }
   return state.key === key ? state : { url: null, loading: true, failed: false }
 }

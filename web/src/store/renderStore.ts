@@ -1340,13 +1340,17 @@ function invalidArtifactRender(issue: string, own: PanelRender | undefined): Pan
 export function panelRender(
   state: Pick<RenderState, 'byKey' | 'latest'>,
   panel: PanelObject,
+  /** 正文所属项目；给了就只收这个项目发出的渲染（见 `panelDisplayView`）。 */
+  pj?: string | null,
 ): PanelRender | undefined {
-  const own = state.byKey[renderKeyOf(panel)]
+  const ownRaw = state.byKey[renderKeyOf(panel)]
+  const own = pj === undefined ? ownRaw : previewRenderForProject(ownRaw, pj)
   const issue = figureOriginFor(panel) === undefined ? artifactValidationIssue(panel) : null
   if (issue) return invalidArtifactRender(issue, own)
   if (figureOriginFor(panel) === undefined && isAdoptedPanel(panel)) return own
   if (own?.manifest) return own
-  const latest = state.byKey[state.latest[renderSourceKey(panel)] ?? '']
+  const latestRaw = state.byKey[state.latest[renderSourceKey(panel)] ?? '']
+  const latest = pj === undefined ? latestRaw : previewRenderForProject(latestRaw, pj)
   const prev = compatibleChartRender(latest, panel) ? latest : undefined
   return mergeRender(own, prev)
 }
@@ -1401,6 +1405,9 @@ export function exactPanelRender(
 }
 
 function exactOf(own: PanelRender | undefined, panel: PanelObject): PanelRender | null {
+  // 几何权威也只认正文归属项目发出的那一份：同 fileId / 同 overrides 的 B 渲染
+  // 在 A 的排版里同样不能当权威（否则拖动会照 B 的 manifest 写 A 的文档）。
+  if (!previewRenderForProject(own, documentOwnerProject())) return null
   if ((figureOriginFor(panel) === undefined && artifactValidationIssue(panel)) || !own?.manifest || own.stale) return null
   if (!matchesRequestIdentity(panel, own.lastPatches)) return null
   if (!sameFigureOrigin(own.figureOrigin, figureOriginFor(panel))) return null
@@ -1517,9 +1524,12 @@ export type PanelDisplayView =
 export function panelDisplayView(
   state: Pick<RenderState, 'byKey' | 'latest'>,
   panel: PanelObject,
+  /** 正文所属项目；给了就只收这个项目发出的渲染（A 的排版在 B 里打开时挡同名文件的 B 渲染）。 */
+  pj?: string | null,
 ): PanelDisplayView {
   const currentKey = renderKeyOf(panel)
-  const own = state.byKey[currentKey]
+  const ownRaw = state.byKey[currentKey]
+  const own = pj === undefined ? ownRaw : previewRenderForProject(ownRaw, pj)
   const exact = exactOf(own, panel)
   if (exact?.svg) {
     return {
@@ -1559,7 +1569,8 @@ export function panelDisplayView(
   }
   if (figureOriginFor(panel) === undefined && isAdoptedPanel(panel)) return { kind: 'empty', currentKey, sourceKey: null, svg: null, render: own }
   const sourceKey = own?.svg ? currentKey : (state.latest[renderSourceKey(panel)] ?? '')
-  const prev = state.byKey[sourceKey]
+  const prevRaw = state.byKey[sourceKey]
+  const prev = pj === undefined ? prevRaw : previewRenderForProject(prevRaw, pj)
   if (prev?.svg && compatibleChartRender(prev, panel)) {
     return { kind: 'fallback', currentKey, sourceKey, svg: prev.svg, render: own ?? prev }
   }
@@ -1583,12 +1594,18 @@ export function activeRenderKey(
  * panelRender 的 hook 版；引用稳定（自己那份画好之后就是 store 里那个对象）。
  * 接受 null 是为了调用方不必为「还没选中面板」再套一层条件 hook。
  */
-export function usePanelRender(panel: PanelObject | null | undefined): PanelRender | undefined {
-  const own = useRenderStore((s) => (panel ? s.byKey[renderKeyOf(panel)] : undefined))
-  const prev = useRenderStore((s) =>
+export function usePanelRender(
+  panel: PanelObject | null | undefined,
+  /** 正文所属项目；给了就只收这个项目发出的渲染（见 `panelDisplayView`）。 */
+  pj?: string | null,
+): PanelRender | undefined {
+  const ownRaw = useRenderStore((s) => (panel ? s.byKey[renderKeyOf(panel)] : undefined))
+  const prevRaw = useRenderStore((s) =>
     panel && (figureOriginFor(panel) !== undefined || !isAdoptedPanel(panel)) && compatibleChartRender(s.byKey[s.latest[renderSourceKey(panel)] ?? ''], panel)
       ? s.byKey[s.latest[renderSourceKey(panel)] ?? ''] : undefined,
   )
+  const own = pj === undefined ? ownRaw : previewRenderForProject(ownRaw, pj)
+  const prev = pj === undefined ? prevRaw : previewRenderForProject(prevRaw, pj)
   const issue = panel && figureOriginFor(panel) === undefined ? artifactValidationIssue(panel) : null
   return useMemo(() => issue ? invalidArtifactRender(issue, own) : (own?.manifest ? own : mergeRender(own, prev)), [own, prev, issue])
 }
@@ -1637,15 +1654,18 @@ export function usePanelDisplayManifest(panel: PanelObject | null | undefined): 
  * 唯一能诚实断言「撤销之后画面真的换了」的观测点：撤销命中缓存时**根本不会
  * 发渲染请求**，拿 HTTP 往返当代理会把正确行为判成红。
  */
-export function usePanelDisplayView(panel: PanelObject | null | undefined): PanelDisplayView | null {
+export function usePanelDisplayView(
+  panel: PanelObject | null | undefined,
+  pj?: string | null,
+): PanelDisplayView | null {
   const byKey = useRenderStore((s) => s.byKey)
   const latest = useRenderStore((s) => s.latest)
   const variant = panel ? renderKeyOf(panel) : ''
   return useMemo(
-    () => (panel ? panelDisplayView({ byKey, latest }, panel) : null),
+    () => (panel ? panelDisplayView({ byKey, latest }, panel, pj) : null),
     // variant 表达 overrides 的内容变化（panel 每次 commit 都是新引用）
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [byKey, latest, panel?.id, panel?.fileId, adoptionGuardOf(panel ?? {}), variant],
+    [byKey, latest, panel?.id, panel?.fileId, adoptionGuardOf(panel ?? {}), variant, pj],
   )
 }
 
@@ -1673,6 +1693,17 @@ export function useExactPanelManifest(panel: PanelObject | null | undefined): Ma
 export function previewRenderForProject(render: PanelRender | null | undefined, pj: string | null): PanelRender | undefined {
   return render && (render.projectId === pj || (render.projectId === undefined && pj === currentProjectId()))
     ? render : undefined
+}
+
+/**
+ * 正文**归属**项目的读取（不是「此刻认领的项目」）。由 `useEngineSync` 注入——
+ * documentStore 不能反向 import 渲染态（会扩大 import 环）。未注入时退当前项目，
+ * 与旧行为一致；注入后几何权威也按归属项目筛。
+ */
+let documentOwnerProject: () => string | null = () => currentProjectId()
+
+export function installDocumentOwnerProjectSource(read: () => string | null): void {
+  documentOwnerProject = read
 }
 
 /** Freeze real renderer sources synchronously; the compositor consumes the same references. */
@@ -1728,17 +1759,26 @@ function panelSource(o: PanelObject, pj: string | null): PanelSource {
   if (o.chartSource !== undefined) {
     // 发起时冻结整份请求和项目；不能等别的图片解码完后再拿新项目里的同名文件。
     const input = structuredClone({ id: o.fileId, chart: o.chart, patches: o.overrides, source: o.chartSource })
+    // /2 面板的位图必须按它自己的 profile 出：漏发时后端默认 /1，合成器却拿 /2 的
+    // crop / 落位去套那批像素——两张不同的图被悄悄拼在一起。
+    const profile = o.chartFrame?.renderProfile
     const transport = engineTransport()
     const pending = !input.chart
       ? Promise.reject(new EngineError('A chart source requires a chart.', '', 'chart_model_invalid'))
       : transport
       ? !transport.supportsChartRender || !transport.supportsChartSourceRender || !transport.previewPngSnapshot
         ? Promise.reject(new EngineError('This host does not support chart sources.', '', 'chart_render_unsupported'))
-        : transport.previewPngSnapshot(input.id, input.patches, TIMELINE_THUMB_PX, undefined, input.chart, input.source)
+        : transport.previewPngSnapshot(input.id, input.patches, TIMELINE_THUMB_PX, undefined, input.chart, input.source, undefined, profile)
       : enginePreviewPngSnapshot(input.id, input.patches, TIMELINE_THUMB_PX, undefined,
-        { chart: input.chart, ...chartSourceFields(input.source) }, pj)
+        { chart: input.chart, ...chartSourceFields(input.source), ...(profile !== undefined ? { render_profile: profile } : {}) }, pj)
     const png = pending.then(async frame => {
       if (!frame.manifest || !frame.chartRevision) {
+        if (frame.url.startsWith('blob:')) URL.revokeObjectURL(frame.url)
+        return null
+      }
+      // 位图与精确那一版同一身份：精确渲染在册时 revision 必须相等，不能拿任意
+      // 非空 revision 就收（否则 /1 的像素能冒充 /2 的当前变体）。
+      if (render?.chartRevision !== undefined && frame.chartRevision !== render.chartRevision) {
         if (frame.url.startsWith('blob:')) URL.revokeObjectURL(frame.url)
         return null
       }

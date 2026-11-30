@@ -1,8 +1,8 @@
 /**
- * 归档预览的请求归属闸（L-123）：预览请求按文档归属项目发。文档归属项目不是当前
- * 认领的项目（在 B 里打开已关闭的 A 的最近排版）时不发这条请求——它的 409
- * no_project 会触发 API 层全局 project-drop，把健康的当前项目也甩出画布。
- * 面板退「近似预览」角标（failed），绝不拿异主请求赌运气。
+ * 归档预览的请求归属闸（L-123）：预览请求按**文档归属项目**发，不要求它就是
+ * 当前认领的项目——在 B 里打开仍开着的 A 的最近排版时，服务端能从 A 取到归档。
+ * A 真关掉了的 409 由 API 层按请求项目判定（只认当前项目），不会把 B 甩出画布；
+ * hook 落 failed，画布给「近似预览」角标。
  */
 import { act } from 'react'
 import { createElement } from 'react'
@@ -65,11 +65,23 @@ afterEach(() => {
 })
 
 describe('归档预览的请求归属闸', () => {
-  it('文档归属项目 ≠ 当前项目：不发请求，直接 failed（近似预览）', async () => {
+  it('文档归属项目 ≠ 当前项目：仍按归属项目请求并落到预览位（A 还开着）', async () => {
     setCurrentProjectId('proj-B')
+    fetchPreview.mockResolvedValue(structuredClone(PREVIEW))
     await act(async () => mountWith(ownerOf('proj-A')))
-    expect(fetchPreview).not.toHaveBeenCalled()
-    expect(latest).toEqual({ url: null, loading: false, failed: true })
+    expect(fetchPreview).toHaveBeenCalledTimes(1)
+    // 请求带的是正文归属项目，不是此刻认领的 B
+    expect(fetchPreview.mock.calls[0][4]).toBe('proj-A')
+    await act(async () => {})
+    expect(latest).toMatchObject({ url: expect.any(String), loading: false, failed: false })
+  })
+
+  it('归属项目已关闭（请求失败）：落 failed，画布给近似预览角标', async () => {
+    setCurrentProjectId('proj-B')
+    fetchPreview.mockRejectedValue(new Error('no_project'))
+    await act(async () => mountWith(ownerOf('proj-A')))
+    await act(async () => {})
+    expect(latest).toMatchObject({ url: null, loading: false, failed: true })
   })
 
   it('同一项目照常请求并落到预览位', async () => {

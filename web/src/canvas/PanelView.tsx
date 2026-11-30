@@ -55,6 +55,7 @@ import {
 import {
   renderKeyOf,
   activeRenderKey,
+  previewRenderForProject,
   rejectArtifactRenders,
   useExactPanelManifest,
   usePanelDisplayView,
@@ -128,9 +129,16 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const editing = useUiStore((s) => s.elementPanelId === obj.id)
   const archiveDisplay = !editing && hasFigureSnapshotPreview(obj)
   const archivePreview = useFigureSnapshotPreview(obj, archiveDisplay)
-  // 自己那份变体的渲染态（同文件的另一个副本有它自己的一份，互不相干）
+  // 正文归属：A 的排版在 B 里打开时，渲染 store 里同 fileId / 同 overrides 的
+  // B 渲染与 A 共用一个键。显示只能收**正文所属项目**发出的那份——否则 A 的画布
+  // 会静默显示 B 的同名图（位图链路早已按 owner.pj 拒收，SVG 这条也得同口径）。
+  const owner = useDocumentPreviewOwner(obj)
+  // 自己那份变体的渲染态（同文件的另一个副本有它自己的一份，互不相干）。
+  // `render` 保持不筛项目：PNG 链路有自己的归属闸（请求按 owner.pj 发、响应与
+  // `render.projectId` 比对）；**显示**（SVG 与退路）只收正文所属项目的那份。
   const render = usePanelRender(obj)
-  const displayView = usePanelDisplayView(obj)
+  const displayRender = previewRenderForProject(render, owner.pj)
+  const displayView = usePanelDisplayView(obj, owner.pj)
   const bucketRef = useRef(0)
 
   const crop = obj.crop
@@ -164,6 +172,8 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // （老用例、老持久化状态、跨版本的 store）都能造出没有它的对象，而
   // `render?.preview.mode` 只保护 `render`——那时它不是"按 vector 解读"，
   // 是当场 TypeError。实测撞见过。
+  // 表示法按**这一格实际收到的渲染**判（PNG 请求由它触发、随后按项目归属拒收）；
+  // 挂到画面上的 SVG 仍只取 displayRender。
   const rasterPreview = render?.preview?.mode === 'raster'
   // **这一版没有可显示的矢量 payload**——两个成因，同一条显示策略（位图）：
   //   * `raster`  引擎按硬闸决定不把那份 SVG 读进内存（ADR 0022 不变量 3）；
@@ -176,7 +186,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // 编辑态用 SVG（要 gid 命中）；退出后有 override 的用引擎 PNG（imshow 面板不发糊）。
   // 命中层不受影响，见下面的 ElementHitLayer：位图只是画法，几何权威仍是
   // exact manifest（不变量 4）。
-  const svgHtml = editing && !bitmapOnly ? (render?.svg ?? null) : null
+  const svgHtml = editing && !bitmapOnly ? (displayRender?.svg ?? null) : null
   const panelId = obj.id
 
   // 文档变了（撤销 / 重置 / 历史跳转）：已提交、还在等图的预览，它代表的正式值若已不在
@@ -191,7 +201,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // 权威渲染失败：等不到那一版 SVG 了，会话就地收尾。
   // **预览留在画布上**——文档里已经是用户要的值，把预览撤掉会让画布与属性页
   // 各说各话；渲染失败本身由角标表达，用户可以继续编辑或重试。
-  const renderStatus = render?.status
+  const renderStatus = displayRender?.status
   useEffect(() => {
     if (renderStatus === 'error') settleFailedAuthority(panelId)
   }, [renderStatus, panelId])
@@ -288,7 +298,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // 又让「近似预览」角标不出声。此时让位给 `fileSrc`（取到之前是占位，取到不是这个状态的图时带角标）。
   const foreignStandby = runtime && !editing && displayView?.kind === 'fallback'
   const engineSvgStandby =
-    needsEngine && !bitmapOnly && !foreignStandby && !(useEnginePng && enginePng) ? (render?.svg ?? null) : null
+    needsEngine && !bitmapOnly && !foreignStandby && !(useEnginePng && enginePng) ? (displayRender?.svg ?? null) : null
   // 一个可寻址地址都拿不到时**退回这一版的权威 SVG**，绝不留一个空 src。
   // Codex 内嵌画布退出图内编辑后正好落在这一格：会话把文件标成 tracked
   // → `useEnginePng` 为真 → MCP 传输拒掉每一次 `previewPngUrl()`，而它的
@@ -298,7 +308,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // 内存预算清掉——这条兜底都不许把**上一版**的矢量图拿来冒充（前者正是硬闸要
   // 拦的 payload，后者会让画布显示另一个变体的图）。
   const inlineSvg = archiveDisplay ? null :
-    svgHtml ?? engineSvgStandby ?? (src || bitmapOnly || foreignStandby ? null : (render?.svg ?? null))
+    svgHtml ?? engineSvgStandby ?? (src || bitmapOnly || foreignStandby ? null : (displayRender?.svg ?? null))
   const showSvg = inlineSvg != null
   const loadedPngUrl = useRef<string | null>(null)
   const currentPngUrl = pngIsCurrent ? pngBlob.url : null
@@ -364,6 +374,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // runtime 例外：挂的若是 cache 里**别的状态**的预览（变体被淘汰 / 旧 cache 配有 overrides / 取预览失败退回
   // 「最近一次」），同样要说出来——否则就是 QA-WIN-21 的无提示旧图。
   const approxPreview =
+    (archiveDisplay && archivePreview.failed) ||
     (!showSvg && imageLoadFailed) ||
     (!runtime && needsEngine && !showSvg && !(useEnginePng && enginePng) && !!fileSrc) ||
     (runtime && !transport && !showSvg && !(useEnginePng && enginePng) && !!fileSrc &&
@@ -525,9 +536,12 @@ function useEnginePngBlob(
             throw new EngineError('The chart response has no paired pixels and geometry.', '', 'chart_render_pair_missing')
           }
           // 位图必须与配对 SVG 渲染同一身份：后端漏带 render_profile 时按 /1 出图，
-          // panel_identity 必然不同（chartprofile.identity 含 profile）——不能让它冒充当前变体
+          // panel_identity 必然不同（chartprofile.identity 含 profile）——不能让它冒充当前变体。
+          // 精确那一版还没回来（`paired` 缺席 / 没有 chartRevision）同样拒收：上一变体的
+          // manifest 能先把请求发出去，位图若赢了这个竞态，没有精确 revision 就等于放行
+          // 一张按旧变体画的图。精确渲染落地后 rev 变化会重新取一次。
           const paired = useRenderStore.getState().byKey[renderKeyOf(obj)]
-          if (paired?.chartRevision !== undefined && paired.chartRevision !== next.chartRevision) {
+          if (!paired?.chartRevision || paired.chartRevision !== next.chartRevision) {
             URL.revokeObjectURL(next.url)
             throw new EngineError('The chart pixels do not pair with the current render identity.', '', 'chart_render_pair_missing')
           }
