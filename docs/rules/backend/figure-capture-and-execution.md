@@ -339,6 +339,25 @@ order: 50
   会拿到 worker 的 `--script/--out-dir/--entry`，存出一堆叫 `--entry` 的图
   （试运行探测时当场撞见过，`test_script_sees_its_own_argv_not_the_workers` 看护）。
 
+## rc_context 里的字体族：存盘那一刻钉进 Text（#2396）
+
+Text 里存的是通用族名（`serif`），matplotlib 到画的时候才按**当时**的 `rcParams["font.<族>"]` 展开；脚本在
+`with plt.rc_context({"font.serif": [...]})` 里建图存盘，Tavotto 在 rc_context 退出之后才渲染 / 导出 / 重放，
+不处理就退成默认衬线。**唯一实现 `figcapture.snapshot_font_rc` + `figcapture.pin_generic_font_families`**，三条入口同源：
+
+* 三个拦截钩子（worker `_patched_savefig`、native 的 `_savefig_bookkeeping`——真写成功之后、浏览器 `_patched_savefig`）各调一次
+  `snapshot_font_rc`，只**记**五个通用族 + `font.family` 此刻的值；同一张图以**第一次**存盘为准（与图幅 `frame_call` 同口径）。
+  没存过盘的图（脚本结束才被兜底捕获）没有快照、什么都不动——终端里它们本来就按当时的 rcParams 画。
+* `pin_generic_font_families` 必须早于**一切要真渲染的步骤**（tight 稳定、`establish_frame`、预览、baseline）：
+  `figsession.instrument_all`、native 屏障 rebase（图幅之前）、浏览器 build（stabilize 之前）各一处；热态、写回重放、重开走同一条路。
+  只钉**之后的 rcParams 与快照不一致**的通用族：没用 rc_context 的脚本一个 Text 都不动，manifest 的 `fontfamily` 仍是
+  `serif` / `sans-serif`，预览与导出逐字节不变。
+* 钉成什么：每段 Text 在快照 rcParams 下让 matplotlib 自己 `findfont`（同一份 FontProperties 换上通用族，字重 / 字形参与打分）
+  解析到的族名——matplotlib 一个通用族只解析成**一个**字体，整张列表展开反而多出终端没有的回退。解析不出来 / `usetex` /
+  `fname` 锁字体文件的 Text 不动；`findobj` 够不着的刻度模板（`Axis.majorTicks[0]` / `minorTicks[0]`，新刻度从它拷字体）也钉，
+  必要时在快照的字体 rcParams 下造出来。钉过的 `get_fontfamily()[0]` 是具体名：预检的 `font-family-substituted` 按它判，这是真话。
+* 已知没管：`mathtext.*` / 字号名（`medium`）等同样画的时候才读 rcParams 的东西；`tick_params(labelfontfamily=<通用名>)` 存进轴的 kw。
+
 ## 同一路径多个写入者（Compatibility Guardian G2）
 
 脚本在循环里让不同的 Figure 反复写同一个路径（`fig.savefig("a.pdf"); plt.close(fig)`），原生 Python 下磁盘上留下的是
