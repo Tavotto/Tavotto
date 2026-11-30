@@ -63,6 +63,29 @@ UNITS: dict[str, str] = {
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _UNIT_SUFFIX = re.compile(r"^(?P<name>.+?)_(?P<unit>[A-Za-z]+)$")
+#: 复合单位的判定用：闭集 `UNITS` 之外、常出现在「单位_单位」写法里的单位记号（`S_m`、`mL_min`、`N_m`）。只用来认「这是复合单位」，不进轴标题
+_UNIT_TOKENS_EXTRA = frozenset(
+    {"S", "mS", "uS", "N", "kN", "L", "mL", "uL", "T", "mT", "F", "uF", "Wh", "kWh", "Da", "kDa"}
+    | {"rad", "deg", "px", "cd", "lm", "lx", "Bq", "Gy", "Sv", "per"}
+)
+_UNIT_POWER = re.compile(r"[A-Za-z]{1,3}[23]")  # `m2`、`cm3`
+
+
+def unit_suffix(column: str):
+    """列名末尾的闭集单位（`voltage_mV` → 匹配，`name` / `unit` 两组）；认不出 = None。
+    **复合单位不拆**：单位前面那一节本身也像单位（`比表面积_m2_g`、`电导率_S_m`、`dose_mg_kg`）时，只取最后一节会把 m²/g 说成 g——
+    哪个是分子哪个是分母、是乘是除，列名里没有，所以整个不认（轴标题原样显示列名，单位比较也当作没有单位）。"""
+    m = _UNIT_SUFFIX.match(column)
+    if not m or m.group("unit") not in UNITS:
+        return None
+    prev = m.group("name").rpartition("_")[
+        2
+    ]  # 单位前面那一节（名字里没有下划线时就是整个名字：`m2_g`）
+    if prev in UNITS or prev in _UNIT_TOKENS_EXTRA or _UNIT_POWER.fullmatch(prev):
+        return None
+    return m
+
+
 _STEM_SAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 #: 柱图 / 折线的结构化选择（模板只认这两种）
@@ -2957,9 +2980,9 @@ def plan_mapping(summary: DataSummary, instruction: str) -> Mapping | NeedsInput
 
 
 def axis_label(column: str, summary: DataSummary | None = None) -> str:
-    """轴标题：列名 + 闭集单位后缀（`voltage_mV` → `voltage (mV)`）；v2 也保留解析时确认的百分数单位，不把普通小数当百分数。"""
-    m = _UNIT_SUFFIX.match(column)
-    if m and m.group("unit") in UNITS:
+    """轴标题：列名 + 闭集单位后缀（`voltage_mV` → `voltage (mV)`；复合单位 `x_m2_g` 不拆，见 `unit_suffix`）；v2 也保留解析时确认的百分数单位，不把普通小数当百分数。"""
+    m = unit_suffix(column)
+    if m:
         return f"{m.group('name')} ({UNITS[m.group('unit')]})"
     stat = summary.per_column.get(column) if summary is not None else None
     if stat and stat.numeric > 0 and stat.percent_numeric == stat.numeric and "%" not in column:
