@@ -10,10 +10,11 @@
 * 坐标范围与数据范围的关系（数据是否全在范围内）；
 * 图例项与它代表的曲线 / 柱样式对不上的地方（`legend_style_mismatch`，与问题面板的 `legend-style-mismatch` 同一份事实），
   连同改得掉它的那条图例项属性（排在最前，多系列图上不被行数上限截掉）。只有来源确证（ADR 0219：创建图例时
-  实际传入的就是那条已画系列）的项才有这一行；没确证的图例项一个字不提——作者单独设计的图例不是错。
-* 元素之间的关系（ADR 0219：图例 ↔ 曲线、误差线 ↔ 系列、同一条件跨子图）对不对得上——读 worker 写的
-  manifest 只读字段 `relations`，不在这里重算；排在版面事实**之前**，独立配额 `MAX_RELATION_LINES` / `MAX_RELATION_CHARS`
-  （没用完的还给版面事实）。manifest 里没有关系（没有图例 / 误差线 / 跨子图同名系列，或逃生口关掉）时输出与从前逐字节相同。
+  实际传入的就是那条已画系列）的项才有这一行；没确证的图例项不当错——作者单独设计的图例不是错。
+* 元素之间的关系（ADR 0219：误差线 ↔ 系列、同一条件跨子图，以及图例核对结果的否定事实）——读 worker 写的
+  manifest 只读字段 `relations`，不在这里重算（`relation_facts`）。上一条与这一条合成关系段，排在版面事实**之前**，
+  合占配额 `MAX_RELATION_LINES` / `MAX_RELATION_CHARS`（没用完的还给版面事实）。manifest 里没有关系
+  （没有确证的图例项 / 误差线 / 跨子图同名系列，或逃生口关掉）时输出与 `relations` 落地前逐字节相同。
 
 预检（`preflight.run`）要规范 spec 与 profile，这里拿不到，所以不并进来；干涉检测只要 manifest。
 只读 manifest，纯标准库；有界（`MAX_LINES` / `MAX_CHARS`）。数据坐标只对线性轴反推（对数 / 未知刻度不说范围）。
@@ -304,21 +305,7 @@ def _density_note(el: dict) -> str:
     return f"；{n} 个点"
 
 
-_PROP_WORDS = {
-    "color": "线色",
-    "linestyle": "线型",
-    "marker": "标记形状",
-    "marker_face": "标记填充色",
-    "marker_edge": "标记描边色",
-    "face": "面色",
-    "linewidth": "线宽",
-}
-#: 关系类型 → 「已核对」那句里的说法（只说真核对过、且没有对不上的那几类）
-_REL_WORDS = (
-    ("legend_entry->series", "legend-series-mismatch", "图例与它代表的数据"),
-    ("errorbar->series", "errorbar-color-mismatch", "误差线与它的系列"),
-    ("same_condition", "condition-style-mismatch", "不同子图里的同名系列"),
-)
+_PROP_WORDS = {"color": "线色", "marker": "标记形状"}
 
 
 def _values_text(detail: dict, props: list) -> str:
@@ -334,7 +321,11 @@ def _values_text(detail: dict, props: list) -> str:
 def relation_facts(manifest: object) -> list[str]:
     """`relations`（ADR 0219）→ 给改图助手的几行事实（不截断；配额由 `figure_facts` 管）。
 
-    没有 `relations`、`status` 不是 `ok`（认关系出错：少说，不显示「已核对」）、或一条关系都没有 → 空表。"""
+    图例 ↔ 系列的不一致不在这里说——那是 `legend_mismatch_facts`（图例项元素上的 `legend_style_mismatch`，
+    与问题面板同一份）；这里只按关系上的核对结果补一句否定事实，且**只对真比过的项**说（§三）：
+    全部图例项都确证且比过 → 「都对得上」；部分 → 「已核对的 N 项未见不一致，其余未能确认来源」；
+    一项都没比过、有不一致、`status` 不是 `ok` 或截断过 → 不说。误差线同理只数 `certain` 且颜色比过的。
+    没有 `relations`、或一条关系 / 发现都没有 → 空表。"""
     if not isinstance(manifest, dict):
         return []
     rel = manifest.get("relations")
@@ -344,6 +335,7 @@ def relation_facts(manifest: object) -> list[str]:
     findings = [f for f in rel.get("findings") or [] if isinstance(f, dict)]
     if not relations and not findings:
         return []
+    truncated = bool(rel.get("truncated"))
     names = {
         str(e.get("gid")): _name(e, str(e.get("gid")))
         for e in manifest.get("elements") or []
@@ -354,11 +346,15 @@ def relation_facts(manifest: object) -> list[str]:
         return names.get(str(gid), str(gid))
 
     lines: list[str] = []
-    issues = [f for f in findings if f.get("check") in (c for _t, c, _w in _REL_WORDS)]
+    issues = [
+        f
+        for f in findings
+        if f.get("check") in ("errorbar-color-mismatch", "condition-style-mismatch")
+    ]
     if issues:
         lines.append(
-            "下面几行「关系」是 Tavotto 核对元素之间是否一致的结果（确定 = matplotlib 自己给出的对应；推断 = 只靠标签 / 位置对上）："
-            "用户问图有什么问题时要指出并说怎么修；笼统地让改好 / 按规范修改时每处不一致列一条待办并给出修正；"
+            "下面几行「关系」是 Tavotto 核对元素之间是否一致的结果（确定 = matplotlib 自己给出的对应；推断 = 只靠标签 / 位置对上，"
+            "可能是作者有意的，先问再改）：用户问图有什么问题时要指出并说怎么修；笼统地让改好 / 按规范修改时每处不一致列一条待办并给出修正；"
             "用户只要具体改别处时不要擅改它们"
         )
     for f in findings:
@@ -366,13 +362,7 @@ def relation_facts(manifest: object) -> list[str]:
         detail = f.get("detail") if isinstance(f.get("detail"), dict) else {}
         sure = "确定" if f.get("confidence") == "certain" else "推断"
         props = [p for p in f.get("props") or [] if isinstance(p, str)]
-        if check == "legend-series-mismatch":
-            lines.append(
-                f"关系（{sure}）：「{nm(f.get('subject'))}」与它代表的「{nm(f.get('other'))}」画得不一样："
-                f"{_values_text(detail, props)}（前者是图例、后者是数据）——修法：让图例跟随曲线"
-                "（这一项的 binding 设为 follow_source；它的示意线若被单独改过，那几项改成数据的值）"
-            )
-        elif check == "errorbar-color-mismatch":
+        if check == "errorbar-color-mismatch":
             values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
             lines.append(
                 f"关系（{sure}）：「{nm(f.get('subject'))}」的误差线颜色 {values.get('errorbar')} 不是它自己系列的颜色"
@@ -381,12 +371,8 @@ def relation_facts(manifest: object) -> list[str]:
         elif check == "condition-style-mismatch":
             lines.append(
                 f"关系（{sure}）：同名系列「{detail.get('label') or nm(f.get('subject'))}」在不同子图里编码不一致："
-                f"{_values_text(detail, props)}（前者是「{nm(f.get('subject'))}」、后者是「{nm(f.get('other'))}」）"
-            )
-        elif check == "legend-series-linewidth":
-            lines.append(
-                f"关系（{sure}）：「{nm(f.get('subject'))}」{_values_text(detail, ['linewidth'])} pt"
-                "（图例示意线宽与曲线不同，只是事实，不算问题）"
+                f"{_values_text(detail, props)}（前者是「{nm(f.get('subject'))}」、后者是「{nm(f.get('other'))}」；"
+                "同名不一定是同一条件，问清再统一）"
             )
         elif check == "errorbar-meaning":
             stated = [s for s in detail.get("stated") or [] if isinstance(s, str)]
@@ -397,11 +383,41 @@ def relation_facts(manifest: object) -> list[str]:
                     "误差线：图中没写误差线代表什么（SD / SEM / 置信区间）——不要猜；"
                     "用户问起时建议在图注或图例里写明"
                 )
-    flagged = {f.get("check") for f in findings}
-    present = {r.get("type") for r in relations}
-    ok = [w for t, c, w in _REL_WORDS if t in present and c not in flagged]
-    if ok:
-        lines.append(f"已核对：{'、'.join(ok)}都对得上（不要凭空找这类问题）")
+    if truncated:
+        return [ln.replace("\n", " ") for ln in lines]
+    # 否定事实：只对真比过的说（ADR 0219 §三）
+    entries = {
+        str(e.get("gid"))
+        for e in rel.get("entities") or []
+        if isinstance(e, dict) and e.get("kind") == "legend_entry"
+    }
+    legend_rels = [
+        r
+        for r in relations
+        if r.get("type") == "legend_entry->series" and r.get("confidence") == "certain"
+    ]
+    states = [r.get("check") for r in legend_rels]
+    checked = sum(1 for st in states if st == "consistent")
+    if checked and "mismatch" not in states:
+        rest = len(entries) - checked
+        if rest <= 0:
+            lines.append(f"已核对：图例 {checked} 项与它代表的数据都对得上（不要凭空找这类问题）")
+        else:
+            lines.append(
+                f"已核对的 {checked} 项图例未见不一致，其余 {rest} 项未能确认来源"
+                "（不当错，也不要说整个图例已核对）"
+            )
+    err_rels = [
+        r
+        for r in relations
+        if r.get("type") == "errorbar->series" and r.get("confidence") == "certain"
+    ]
+    if (
+        err_rels
+        and all(r.get("checked") is True for r in err_rels)
+        and not any(f.get("check") == "errorbar-color-mismatch" for f in findings)
+    ):
+        lines.append("已核对：误差线都与它自己的系列同色或用中性色（不要凭空找这类问题）")
     return [ln.replace("\n", " ") for ln in lines]
 
 
@@ -431,14 +447,24 @@ def figure_facts(manifest: object) -> list[str]:
         lines.append(
             f"图幅 {_fmt(size[0])} × {_fmt(size[1])} mm（宽 × 高；受期刊栏宽约束，用户没明说就不要改）"
         )
-    # 关系发现排在版面事实之前（今天是从头截断，排在末尾的会最先被砍）；独立配额，没用完的还给版面事实
+    # 关系段（ADR 0219 §三）排在版面事实之前（总预算从头截断，排在末尾的会最先被砍）：先是图例不一致与改法
+    # （`legend_mismatch_facts`，原样、至多 `MAX_LEGEND_MISMATCH` 行），再是 `relations` 的其余几行，合计占
+    # `MAX_RELATION_LINES` 行 / `MAX_RELATION_CHARS` 字的配额，没用完的还给版面事实
     try:
-        lines.extend(_capped(relation_facts(manifest), MAX_RELATION_LINES, MAX_RELATION_CHARS))
-    except Exception:  # noqa: BLE001  事实只是辅助：关系读不懂就少说
-        pass
-    try:
-        lines.extend(legend_mismatch_facts(manifest))
+        legend_lines = legend_mismatch_facts(manifest)
     except Exception:  # noqa: BLE001  事实只是辅助
+        legend_lines = []
+    lines.extend(legend_lines)
+    try:
+        used = sum(len(ln.replace("\n", " ")) + 1 for ln in legend_lines)
+        lines.extend(
+            _capped(
+                relation_facts(manifest),
+                max(0, MAX_RELATION_LINES - len(legend_lines)),
+                max(0, MAX_RELATION_CHARS - used),
+            )
+        )
+    except Exception:  # noqa: BLE001  事实只是辅助：关系读不懂就少说
         pass
     try:
         findings = itf.detect(manifest)

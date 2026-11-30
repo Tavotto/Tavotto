@@ -1,8 +1,8 @@
 """图的科研关系层（ADR 0219 第 1 期）：worker 建 manifest 时认出元素之间的关系，写成只读字段 `relations`。
 
 元素表里只有逐个元素的事实；这里补上**元素之间**的：哪个图例项代表哪条曲线、哪组误差线属于哪个系列、哪几个子图里
-是同一个条件。依据只有三种——渲染后的 artist 属性、matplotlib 自带的对应（`get_legend_handles_labels()` 的位置、
-`ErrorbarContainer`）、数据坐标的逐点重合；不读脚本、不读数据文件、不跑额外代码（ADR 0219 §一 / §六）。
+是同一个条件。依据只有这几种——创建图例时实际传入的 artist（`figcapture` 捕获、`legendmodel.bind_verified_sources`
+确证）、`ErrorbarContainer`、渲染后的 artist 属性、数据坐标的逐点重合；不读脚本、不读数据文件、不跑额外代码（ADR 0219 §一 / §六）。
 
 输出（`build`）：
 
@@ -12,10 +12,14 @@
      "findings":  [{"check", "confidence", "subject", "other"?, "axes", "props"?, "detail"}],
      "truncated": ["relations" | "findings" | "entities"]}  # 只在截断过时出现
 
-* 两档把握：`certain`（matplotlib 自带对应 / 同一容器 / 示意与源逐项相等 / 系列自己的 label 逐字相同）与 `inferred`
-  （只靠标签或几何推断）。**认不准就不认**：候选不唯一时不建关系。
+* 两档把握（ADR 0219 §一）：`certain` 只有 matplotlib 自己给的对应——图例项 ↔ 创建图例时实际传入的那条已画系列
+  （`verified_gids`，不是 0034 按样式指纹 / 标签 / 位置猜的 `source_gid`）、误差棒 ↔ 同一 `ErrorbarContainer` 的数据线；
+  `inferred` 是靠几何或文字推断的——`fmt="none"` 误差棒逐点落在唯一一条线上、不同子图里同名系列、「图中写明了 SD / SEM」。
+  **认不准就不认**：候选不唯一时不建关系；没确证来源的图例项不建关系。
+* 图例 ↔ 系列不在这里出发现：不一致只有一份，即图例项元素上的 `legend_style_mismatch`（预检 `legend-style-mismatch`）；
+  这里的关系只带它的核对结果（`check`），给事实块说「已核对的几项」用。
 * 发现的 `check` 中，预检只折叠 `ISSUE_CHECKS` 里、`certain` 的（`preflight._check_figure_relations`）；其余
-  （线宽差异、误差代表什么、inferred 的发现）只进改图助手的事实块（`figure_facts`）。
+  （误差代表什么、inferred 的发现）只进改图助手的事实块（`figure_facts`）。
 * 确定性：同一份渲染逐字节相同（它进提示词与缓存键）——全部按 gid 排、浮点按 3 位小数取整、只有计数预算没有时钟。
   出错 → `{"version": 1, "status": "unknown"}`，下游少说、不报、不显示「已通过」。
 * 逃生口 `TAVOTTO_NO_FIGURE_RELATIONS=1` 由调用方（`manifest._measure_manifest`）判：整个键不写。
@@ -32,7 +36,7 @@ from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
 from matplotlib.patches import Patch
 
-from legendmodel import _dash_key, legend_entries, legend_fresh_handle
+from legendmodel import legend_entries, legend_style_compared
 from overrides import SeriesGroup
 
 VERSION = 1
@@ -46,17 +50,16 @@ REL_LEGEND = "legend_entry->series"
 REL_ERRORBAR = "errorbar->series"
 REL_SAME_CONDITION = "same_condition"
 
-#: 进问题面板的发现（预检 id；严重度只从 profile 来）
-CHECK_LEGEND = "legend-series-mismatch"
+#: 预检会折叠的发现（预检 id；严重度只从 profile 来；只折叠 `certain` 的）。图例 ↔ 系列不在这里：它的发现只有一份，
+#: 即图例项元素上的 `legend_style_mismatch`（预检 `legend-style-mismatch`），这里只建关系、不另出发现
 CHECK_ERRORBAR = "errorbar-color-mismatch"
 CHECK_CONDITION = "condition-style-mismatch"
-ISSUE_CHECKS = (CHECK_LEGEND, CHECK_ERRORBAR, CHECK_CONDITION)
+ISSUE_CHECKS = (CHECK_ERRORBAR, CHECK_CONDITION)
 #: 只作事实、不出 issue 的发现
-FACT_LEGEND_LINEWIDTH = "legend-series-linewidth"
 FACT_ERRORBAR_MEANING = "errorbar-meaning"
+#: 图例关系上 `check` 的取值闭集（`legend_style_compared` 的结果）
+LEGEND_CHECK_STATES = ("consistent", "mismatch", "unchecked")
 
-#: 图例比对的属性闭集，也是报告的先后（文案按第一个挑）
-LEGEND_PROPS = ("color", "linestyle", "marker", "marker_face", "marker_edge", "face")
 CONDITION_PROPS = ("color", "marker")
 
 MAX_ENTITIES = 300
@@ -155,37 +158,6 @@ def _line_drawn(ln: Line2D) -> bool:
     return ls not in ("None", "none", "", " ") and float(ln.get_linewidth()) > 0
 
 
-def _style(a) -> dict | None:
-    """示意 / 系列此刻**画出来**的样子（只收能比的几项）。说不清的类型回 None。"""
-    if isinstance(a, Line2D):
-        alpha = a.get_alpha()
-        drawn = _line_drawn(a)
-        marker = _marker_key(a.get_marker(), a.get_fillstyle())
-        return {
-            "kind": "line",
-            "color": _rgba(a.get_color(), alpha) if drawn else None,
-            "linestyle": (str(a.get_linestyle()), _dash_key(a)) if drawn else None,
-            "linewidth": round(float(a.get_linewidth()), 3) if drawn else None,
-            "marker": marker,
-            "marker_face": _rgba(a.get_markerfacecolor(), alpha) if marker else None,
-            "marker_edge": _rgba(a.get_markeredgecolor(), alpha) if marker else None,
-        }
-    if isinstance(a, Patch):
-        return {
-            "kind": "patch",
-            "face": _rgba(a.get_facecolor()) if a.get_fill() else None,
-        }
-    if isinstance(a, PathCollection):
-        if a.get_array() is not None:
-            return None
-        face = _first_rgba(a.get_facecolor())
-        edge = _first_rgba(a.get_edgecolor())
-        if face is None and len(a.get_facecolor()) > 1:
-            return None
-        return {"kind": "scatter", "face": face, "marker_edge": edge, "marker": _path_key(a)}
-    return None
-
-
 def _primary_color(a) -> tuple | None:
     """系列的主色（线色 / 面色）；色图映射、逐个着色、看不见的回 None。"""
     if isinstance(a, SeriesGroup):
@@ -269,10 +241,7 @@ class _Out:
         )
         if len(rels) > MAX_RELATIONS:
             truncated.append("relations")
-        order = {
-            c: i
-            for i, c in enumerate((*ISSUE_CHECKS, FACT_LEGEND_LINEWIDTH, FACT_ERRORBAR_MEANING))
-        }
+        order = {c: i for i, c in enumerate((*ISSUE_CHECKS, FACT_ERRORBAR_MEANING))}
         finds = sorted(
             self.findings,
             key=lambda f: (
@@ -325,6 +294,15 @@ def _build(state, elements: list[dict]) -> dict:
 
 # ------------------------------ 图例 ↔ 系列 ------------------------------
 def _legend_relations(state, emitted: set[str], out: _Out) -> None:
+    """图例项 ↔ 系列：**只读 main 的确证结果**，不在这里另认一遍、也不另比样式（ADR 0219 §一 第 1 期验收）。
+
+    来源证据只有一份：`legendmodel.bind_verified_sources` 按创建图例时实际传入的 artist 写的 `verified_gids[j]`。
+    有它 → 一条 `certain` 关系，`check` 记 `legend_style_compared` 的结果（`consistent` / `mismatch` /
+    `unchecked`=确证了但认不准、没比）；不一致的发现本身是图例项元素上的 `legend_style_mismatch`
+    （预检 `legend-style-mismatch`、事实块 `legend_mismatch_facts`），这里不重复出发现。
+    没确证的项（代理句柄、0034 按指纹 / 标签 / 位置猜的 `source_gid`、twinx 另一根轴的线）**不建关系**——
+    0034 的并列挑选不暴露唯一性，依据不唯一时不认；只登记实体，供事实块说「其余未能确认来源」。
+    """
     for el in state.elements:
         if el["role"] != "legend" or el["gid"] not in emitted:
             continue
@@ -334,140 +312,67 @@ def _legend_relations(state, emitted: set[str], out: _Out) -> None:
         model = legend_entries(leg)
         if model is None:
             continue
-        entries = []
         for j in range(model.n):
             gid = model.gid_of(j)
             if gid not in emitted or j in model.hidden:
                 continue
-            src, src_gid = model.sources[j], model.source_gids[j]
-            if src is None or src_gid is None or src_gid not in emitted:
-                continue
-            entries.append((j, gid, src, src_gid))
-        # 「整个图例统一用同一种灰色示意」：颜色类的差异不报（ADR 0219 §二）
-        handle_colors = []
-        for j in range(model.n):
-            if j in model.hidden:
-                continue
-            st = _style(model.handle_of(j))
-            if st is not None:
-                handle_colors.append(st.get("color") or st.get("face") or st.get("marker_face"))
-        uniform_gray = (
-            len(handle_colors) >= 2
-            and len(set(handle_colors)) == 1
-            and _neutral(handle_colors[0])
-            and not _invisible(handle_colors[0])
-        )
-        for j, gid, src, src_gid in entries:
-            binding = model.effective_binding(j)
-            basis = model.bind_basis[j] if j < len(model.bind_basis) else None
-            # 只有脚本原样里示意与源逐项相等的才算 matplotlib 给出的对应；只靠标签（含位置恰好对上）分不开
-            # 「legend() 之后改了示意」与「代理句柄」，认不准就只给助手（ADR 0219 §一）
-            confidence = "certain" if basis == "fingerprint" else "inferred"
             out.entity(gid, "legend_entry")
-            rel = {
-                "type": REL_LEGEND,
-                "from": gid,
-                "to": src_gid,
-                "confidence": confidence,
-                "binding": binding or "custom",
-            }
-            out.relations.append(rel)
-            # 跟随的项按构造一致；脚本自定义 handler 画的整格（色带等）没有「那一条」示意可比
-            if binding == "follow_source" or model.is_frozen(j):
-                continue
-            src_art = src.container if isinstance(src, SeriesGroup) else src
-            if isinstance(src_art, Collection) and src_art.get_array() is not None:
+            src_gid = model.verified_gids[j]
+            if src_gid is None or src_gid not in emitted:
                 continue
             try:
-                fresh = legend_fresh_handle(leg, src_art)
-            except Exception:  # noqa: BLE001 —— 派生不出示意：只有关系，不比
-                fresh = None
-            cur = model.handle_of(j)
-            if fresh is None or type(fresh) is not type(cur):
-                continue
-            a, b = _style(cur), _style(fresh)
-            if a is None or b is None:
-                continue
-            diff, values = _legend_diff(a, b, uniform_gray)
-            detail = {
-                "source": src_gid,
-                "binding_default": model.default_binding[j],
-                "label": str(model.texts[j].get_text())[:60],
-            }
-            if diff:
-                out.findings.append(
-                    {
-                        "check": CHECK_LEGEND,
-                        "confidence": confidence,
-                        "subject": gid,
-                        "other": src_gid,
-                        "axes": _owner(gid),
-                        "props": diff,
-                        "detail": {**detail, "values": values},
-                    }
-                )
-            lw_a, lw_b = a.get("linewidth"), b.get("linewidth")
-            if lw_a is not None and lw_b is not None and abs(lw_a - lw_b) > 1e-3:
-                out.findings.append(
-                    {
-                        "check": FACT_LEGEND_LINEWIDTH,
-                        "confidence": confidence,
-                        "subject": gid,
-                        "other": src_gid,
-                        "axes": _owner(gid),
-                        "detail": {**detail, "values": {"linewidth": [lw_a, lw_b]}},
-                    }
-                )
-
-
-def _legend_diff(a: dict, b: dict, uniform_gray: bool) -> tuple[list[str], dict]:
-    """示意 `a` 与源派生的示意 `b` 哪几项画得不一样（只比两边都画得出来的）。"""
-    diff: list[str] = []
-    values: dict = {}
-
-    def note(prop: str, va, vb, show) -> None:
-        diff.append(prop)
-        values[prop] = [show(va), show(vb)]
-
-    color_props = ("color", "marker_face", "marker_edge", "face")
-    for prop in LEGEND_PROPS:
-        if uniform_gray and prop in color_props:
-            continue
-        va, vb = a.get(prop), b.get(prop)
-        if prop == "color":
-            if va is not None and vb is not None and va != vb:
-                note(prop, va, vb, _hex)
-        elif prop == "linestyle":
-            if a["kind"] == "line" and (va is None) != (vb is None):
-                note(prop, va, vb, lambda v: "none" if v is None else v[0])
-            elif va is not None and vb is not None and va != vb:
-                note(
-                    prop,
-                    va,
-                    vb,
-                    lambda v: v[0] if v[1] is None else f"{v[0]} {list(v[1][1] or ())}",
-                )
-        elif prop == "marker":
-            if va != vb and (a["kind"] == "line" or (va is not None and vb is not None)):
-                note(prop, va, vb, _marker_text)
-        elif prop in ("marker_face", "marker_edge"):
-            # 形状不同已经报了 `marker`；标记的颜色只在两边是同一种标记时比
-            if a.get("marker") is None or a.get("marker") != b.get("marker"):
-                continue
-            if va is not None and vb is not None and va != vb:
-                note(prop, va, vb, _hex)
-        elif prop == "face":
-            if va is not None and vb is not None and va != vb:
-                note(prop, va, vb, _hex)
-    return diff, values
+                diffs = legend_style_compared(model.texts[j])
+            except Exception:  # noqa: BLE001 —— 比不了就是「没比」，不当一致
+                diffs = None
+            out.relations.append(
+                {
+                    "type": REL_LEGEND,
+                    "from": gid,
+                    "to": src_gid,
+                    "confidence": "certain",
+                    "basis": "captured",
+                    "check": "unchecked"
+                    if diffs is None
+                    else ("mismatch" if diffs else "consistent"),
+                }
+            )
 
 
 # ------------------------------ 误差线 ↔ 系列 ------------------------------
+#: 「误差线代表什么」写明了没有（V-004）：(名字, 全称——单独出现就算, 缩写——同一段文字里还有误差语境才算)。
+#: 缩写单独出现太容易撞别的意思（「SEM image」是扫描电镜、「SD card」、裸「CI」可以是作者名 / 化学式），认不准就不认
 _MEANING = (
-    ("SEM", re.compile(r"\bS\.?E\.?M\.?\b|standard error|标准误", re.I)),
-    ("SD", re.compile(r"\bS\.?D\.?\b|\bstd\.?\b|\bstdev\b|standard deviation|标准差", re.I)),
-    ("CI", re.compile(r"\b\d{2}\s*%\s*C\.?I\.?\b|\bC\.?I\.?\b|confidence interval|置信区间", re.I)),
+    (
+        "SEM",
+        re.compile(r"standard error|标准误", re.I),
+        re.compile(r"\bS\.?E\.?M\.?(?![A-Za-z])", re.I),
+    ),
+    (
+        "SD",
+        re.compile(r"standard deviation|标准差", re.I),
+        re.compile(r"\bS\.?D\.?(?![A-Za-z])|\bstd\b\.?|\bstdev\b", re.I),
+    ),
+    (
+        "CI",
+        # 置信区间的缩写只认带百分数的（「95% CI」）；裸「CI」一律不算
+        re.compile(
+            r"confidence interval|置信区间|\b\d{2}(?:\.\d+)?\s*%\s*C\.?I\.?(?![A-Za-z])", re.I
+        ),
+        None,
+    ),
 )
+#: 误差语境：±、error（bar）、mean、n =、误差、均值 / 平均
+_ERROR_CONTEXT = re.compile(r"±|\+\s*/\s*-|\berror\b|\bmean\b|\bn\s*=|误差|均值|平均", re.I)
+
+
+def _meanings_in(text: str) -> set[str]:
+    """一段文字里写明了哪几种误差含义（`_MEANING` 的口径）。"""
+    found: set[str] = set()
+    context = _ERROR_CONTEXT.search(text) is not None
+    for name, full, abbrev in _MEANING:
+        if full.search(text) or (abbrev is not None and context and abbrev.search(text)):
+            found.add(name)
+    return found
 
 
 def _stated_meanings(state, emitted: set[str]) -> list[str]:
@@ -481,9 +386,7 @@ def _stated_meanings(state, emitted: set[str]) -> list[str]:
             continue
         if not isinstance(text, str):
             continue
-        for name, pat in _MEANING:
-            if pat.search(text):
-                found.add(name)
+        found |= _meanings_in(text)
     return sorted(found)
 
 
@@ -549,16 +452,15 @@ def _errorbar_relations(state, emitted: set[str], series, out: _Out) -> None:
         line = grp.artists.get("line")
         bar = _bar_color(grp)
         if line is not None and _visible(line):
+            # 同一个 ErrorbarContainer 里的数据线：matplotlib 自己给的对应
             own_gid, own_color, confidence = gid, _primary_color(line), "certain"
-            out.relations.append(
-                {
-                    "type": REL_ERRORBAR,
-                    "from": gid,
-                    "to": gid,
-                    "confidence": "certain",
-                    "basis": "container",
-                }
-            )
+            rel = {
+                "type": REL_ERRORBAR,
+                "from": gid,
+                "to": gid,
+                "confidence": "certain",
+                "basis": "container",
+            }
         else:
             pts = _errorbar_points(grp, budget)
             cands = []
@@ -570,17 +472,19 @@ def _errorbar_relations(state, emitted: set[str], series, out: _Out) -> None:
                         cands.append(g)
             if len(cands) != 1:  # 认不准就不认
                 continue
+            # `fmt="none"`：误差棒逐点落在同一坐标轴唯一一条线上——几何推断，不是 matplotlib 给的对应
             own_gid, confidence = cands[0], "inferred"
             own_color = colors.get(own_gid)
-            out.relations.append(
-                {
-                    "type": REL_ERRORBAR,
-                    "from": gid,
-                    "to": own_gid,
-                    "confidence": "inferred",
-                    "basis": "points",
-                }
-            )
+            rel = {
+                "type": REL_ERRORBAR,
+                "from": gid,
+                "to": own_gid,
+                "confidence": "inferred",
+                "basis": "points",
+            }
+        # 颜色真比过（两边颜色都说得清）才记 checked：事实块只对比过的说「已核对」（ADR 0219 §三）
+        rel["checked"] = bar is not None and own_color is not None
+        out.relations.append(rel)
         if bar is None or own_color is None or _neutral(bar) or _invisible(bar) or bar == own_color:
             continue
         others = sorted(
@@ -610,12 +514,12 @@ def _errorbar_relations(state, emitted: set[str], series, out: _Out) -> None:
                 },
             }
         )
-    # V-004：误差线代表什么——只作事实（图中没写就如实说，不猜）
+    # V-004：误差线代表什么——只作事实（图中没写就如实说，不猜）。「写明了」靠读文字推断，所以是 inferred
     gids = sorted((g for g, _r, _a in groups), key=_gid_key)
     out.findings.append(
         {
             "check": FACT_ERRORBAR_MEANING,
-            "confidence": "certain",
+            "confidence": "inferred",
             "subject": gids[0],
             "axes": _owner(gids[0]),
             "detail": {"count": len(gids), "stated": _stated_meanings(state, emitted)},
@@ -645,6 +549,12 @@ def _panel_key(state, gid: str, art) -> str:
 
 
 def _condition_relations(state, series, out: _Out) -> None:
+    """同一条件跨子图：不同子图里**系列自己的 label 逐字相同**、且每个子图恰好一条。
+
+    把握档是 `inferred`（ADR 0219 §一）：label 相同是文字上的对应，不是 matplotlib 给的对应——同名不代表同一条件来源
+    （各子图的「Control」可能是不同实验的对照组，作者有意用不同颜色）。所以它的关系与发现只进改图助手的事实块，
+    不进问题面板（预检只折叠 `certain`）；`condition-style-mismatch` 的折叠路径与文案留着，等有独立来源证据时再升档。
+    """
     by_label: dict[str, dict[str, list[tuple[str, object]]]] = {}
     for gid, _role, art in series:
         label = _series_label(art)
@@ -666,7 +576,7 @@ def _condition_relations(state, series, out: _Out) -> None:
                     "type": REL_SAME_CONDITION,
                     "from": gid,
                     "to": first_gid,
-                    "confidence": "certain",
+                    "confidence": "inferred",
                     "label": label[:60],
                 }
             )
@@ -685,7 +595,7 @@ def _condition_relations(state, series, out: _Out) -> None:
                 out.findings.append(
                     {
                         "check": CHECK_CONDITION,
-                        "confidence": "certain",
+                        "confidence": "inferred",
                         "subject": gid,
                         "other": first_gid,
                         "axes": _owner(gid),
@@ -711,7 +621,6 @@ def _style_base(art):
 __all__ = [
     "CHECK_CONDITION",
     "CHECK_ERRORBAR",
-    "CHECK_LEGEND",
     "DISABLE_ENV",
     "ISSUE_CHECKS",
     "build",

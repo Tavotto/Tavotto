@@ -3630,7 +3630,20 @@ export interface FigureRelations {
   version: number
   status: 'ok' | 'unknown'
   entities?: { gid: string; kind: string }[]
-  relations?: { type: string; from: string; to: string; confidence: 'certain' | 'inferred' }[]
+  /**
+   * 关系本身（只给改图助手的事实块；预检不读）。图例项 ↔ 系列只在 worker 确证来源时出现（`basis: 'captured'`），
+   * `check` 是 `legend_style_mismatch` 的核对结果；误差线 `checked` = 颜色真比过。
+   */
+  relations?: {
+    type: string
+    from: string
+    to: string
+    confidence: 'certain' | 'inferred'
+    basis?: string
+    check?: 'consistent' | 'mismatch' | 'unchecked'
+    checked?: boolean
+    label?: string
+  }[]
   findings?: FigureRelationFinding[]
   truncated?: string[]
 }

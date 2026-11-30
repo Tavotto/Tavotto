@@ -143,22 +143,23 @@ order: 260
   量不了退回整块框。已知误报来源：没有 `text_block`
   的斜排文字仍按轴对齐的布局框判；`text-over-axes` 不做斜排复核。
 - **图的科研关系层（ADR 0219 第 1 期，V-012 / V-013 / V-014；1.0 豁免见 `docs/1.0-release-readiness.md` §1.8）**：
-  `legend-series-mismatch`（warn）/ `errorbar-color-mismatch` / `condition-style-mismatch`（suggestion）的**判据只在 worker**：
   `engine/figrelations.build` 在 `manifest._measure_manifest` 末尾写 manifest 只读字段 `relations`（`status` 闭集 `ok` / `unknown`，
   `entities` / `relations` / `findings` 各有上限、按 gid 自然序、浮点 3 位、只用计数预算不用时钟——同一份渲染逐字节相同；出错只记
-  `unknown`）。两档把握：`certain` = 脚本原样里示意与源指纹逐项相等（绑定依据 `LegendEntries.bind_basis`，由 `bind_legend_entries` 记，
-  **不改** `binding_default` 语义）、同一 `ErrorbarContainer`、系列自己的 label 逐字相同；`inferred` = 只靠标签（含位置恰好对上：
-  matplotlib 不留示意来源，分不开代理句柄）/ 逐点重合对上，只进改图助手的事实块。比对用此刻的示意对「此刻从源按 handler 派生的示意」，跟随中的项、
-  脚本自定义 handler 画的整格、色图映射、整图统一灰色示意都不比；线宽差异与「误差线代表什么」（V-004）只作事实（`legend-series-linewidth` /
-  `errorbar-meaning`），不出 issue。**两侧预检只折叠、不重算**：`preflight._check_figure_relations` ↔ `preflight.ts` `checkFigureRelations`
-  只收 `RELATION_CHECKS` 里、`certain`、主语画出来的发现；面板 `stale` 或 `unapplied_overrides > 0`（显示回退借来的 manifest，ADR 0017）
-  整段不判。文案 key `legendSeriesMismatch<Prop>` / `errorbarColorMismatch` / `conditionStyleMismatch<Prop>`（`RELATION_PROPS` 闭集），
-  golden `relation-*`。问题面板归 `color`；图例那条 `fix: user_choice`、只有一个选项「让图例跟随曲线」（`issueFix.SINGLE_ACTION_RULES`，
-  界面直接一颗按钮；计划 `legendFollow` 与检查器「恢复跟随」同一份 `legendModel.followSourcePlan`），`batchable` 只收 `safe_auto`，
-  所以**不进「全部修复」**；另两条 `fix: none`。事实块（`figure_facts.relation_facts`）排在版面事实之前、独立配额 12 行 / 1200 字，
-  认不出任何关系时与从前逐字节相同。逃生口 `TAVOTTO_NO_FIGURE_RELATIONS=1`：worker 不写 `relations`，预检、事实块回到现状。
-  Python 生产调用方（`figureverify._issue_keys`、`specfix.profile_issues`、MCP 桥）照常收到这几条——改图后新冒出的
-  `legend-series-mismatch`（warn）会被改图验收当成新增问题。
+  `unknown`）。两档把握只认 matplotlib 自己给的对应：`certain` = 图例项 ↔ 创建图例时实际传入的那条已画系列（**只读**上面
+  `legend-style-mismatch` 的确证结果 `verified_gids`，关系带 `check` = `legendmodel.legend_style_compared` 的 `consistent` /
+  `mismatch` / `unchecked`；没确证的项不建关系）、误差棒 ↔ 同一 `ErrorbarContainer`；`inferred` = `fmt="none"` 逐点重合、
+  不同子图同名系列（同名不代表同一条件来源）、「图中写明了 SD / SEM / CI」（读文字），只进改图助手的事实块。
+  **图例只有一份判据**：关系层不另比样式、不另出发现，`legend-style-mismatch` 照上面那条。
+  `errorbar-color-mismatch` / `condition-style-mismatch`（suggestion）的**判据只在 worker**；**两侧预检只折叠、不重算**：
+  `preflight._check_figure_relations` ↔ `preflight.ts` `checkFigureRelations` 只收 `RELATION_CHECKS` 里、`certain`、主语画出来的发现；
+  面板 `stale` 或 `unapplied_overrides > 0`（显示回退借来的 manifest，ADR 0017）整段不判（已知漏洞：面板没有 override、
+  显示回退借的是同文件另一变体时这道门拦不住；`legend-style-mismatch` 不收 `panel`，同样不拦）。`condition-style-mismatch` 目前
+  worker 只产 `inferred`，折叠路径与文案先就位、不进问题面板。文案 key `errorbarColorMismatch` / `conditionStyleMismatch<Prop>`
+  （`RELATION_PROPS` 闭集），golden `relation-*`。问题面板归 `color`，两条都 `fix: none`。事实块：图例不一致行是
+  `figure_facts.legend_mismatch_facts`（原样），`relation_facts` 补误差线 / 跨子图几行与否定句（只对真比过的项说，截断 / unknown 不说），
+  两者合成一段排在版面事实之前、合占配额 12 行 / 1200 字；认不出任何关系时与从前逐字节相同。
+  逃生口 `TAVOTTO_NO_FIGURE_RELATIONS=1`：worker 不写 `relations`，预检、事实块回到现状。
+  Python 生产调用方（`figureverify._issue_keys`、`specfix.profile_issues`、MCP 桥）照常收到 `errorbar-color-mismatch`。
 - 文档里存**绑定 + 绑定那一刻的规则全文快照**（`FigureDocument.profile`，可选，
   schema 仍是 2）：`{id, journal?, snapshot?, snapshotVersion?, follow?}`。ADR 0029
   之前这里只存 `{id, journal}`，于是改一次全局规范，上个月定稿的图会**悄悄换一套

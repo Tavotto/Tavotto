@@ -3,6 +3,9 @@
 手写的 golden（`tests/golden/preflight_vectors.json` 的 `relation-*`）只证明两个求值器对同一份 `relations` 结论一致；
 这里证明**关系本身**是从真实 matplotlib 量出来的：规格（`docs/sciviz/validation-spec.md` V-012 / V-013 / V-014）里的每种
 写法在真 worker 里渲染一次，读 manifest，再交给 `preflight.run` / `figure_facts`。每个「不报」配一个真报的对照。
+
+图例 ↔ 系列只有一份判据（`legend-style-mismatch`，`tests/test_legend_style_mismatch.py` 看护）；这里只看关系层**读**它的
+确证结果：确证的项是 `certain` 关系、没确证的项不建关系，事实块的否定句只对真比过的项说（ADR 0219 §一 / §三）。
 夹具一律写进 pytest 的临时目录（教程 / 示例图拷一份副本再跑，源目录逐字节不动）。
 """
 
@@ -21,10 +24,11 @@ TUTORIAL = ROOT / "src" / "tavotto" / "resources" / "tutorial_project"
 EXAMPLES = ROOT / "examples" / "figures"
 PROFILES = ("lab-publication-v1", "journal-base-v1", "free-form-v1")
 RULES = {
-    "legend-series-mismatch": "warn",
     "errorbar-color-mismatch": "suggestion",
     "condition-style-mismatch": "suggestion",
 }
+#: 关系层可能牵动的全部预检 id（图例那条是 main 的 `legend-style-mismatch`）
+ALL_RULES = (*RULES, "legend-style-mismatch")
 
 try:
     WORKER_PY = pool.find_worker_python()
@@ -45,9 +49,11 @@ def test_rules_registered_in_all_three_severity_tables():
         for rule, sev in RULES.items():
             assert tables[pid].get(rule) == sev, (pid, rule)
             assert profiles.severity_of(profiles.load(pid), rule) == sev, (pid, rule)
+        # 图例只留一份：旧的关系层图例 id 不许再登记
+        assert "legend-series-mismatch" not in tables[pid], pid
 
 
-def test_check_ids_are_one_closed_set_on_both_engine_sides():
+def _figrelations():
     import sys
 
     sys.path.insert(0, str(ROOT / "src" / "tavotto" / "engine"))
@@ -55,12 +61,44 @@ def test_check_ids_are_one_closed_set_on_both_engine_sides():
         import figrelations  # noqa: PLC0415 —— worker 侧模块（平铺 import）
     finally:
         sys.path.pop(0)
+    return figrelations
+
+
+def test_check_ids_are_one_closed_set_on_both_engine_sides():
+    figrelations = _figrelations()
     assert tuple(figrelations.ISSUE_CHECKS) == preflight.RELATION_CHECKS
     assert set(RULES) == set(preflight.RELATION_CHECKS)
-    assert tuple(figrelations.LEGEND_PROPS) == preflight.RELATION_PROPS["legend-series-mismatch"]
+    assert tuple(preflight.RELATION_PROPS) == ("condition-style-mismatch",)
     assert (
         tuple(figrelations.CONDITION_PROPS) == preflight.RELATION_PROPS["condition-style-mismatch"]
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("mean ± SD", ["SD"]),
+        ("Error bars: SEM", ["SEM"]),
+        ("data are mean ± s.d. (n = 3)", ["SD"]),
+        ("Mean ± SEM (n = 3)", ["SEM"]),
+        ("95% CI", ["CI"]),
+        ("shaded: 95 % C.I.", ["CI"]),
+        ("standard deviation", ["SD"]),
+        ("均值 ± 标准差", ["SD"]),
+        ("置信区间", ["CI"]),
+        # 缩写撞别的意思：没有误差语境就不算写明了（认不准就不认）
+        ("SEM image of the film", []),
+        ("SEM", []),
+        ("CI", []),
+        ("mean CI", []),  # 裸 CI 有语境也不算，要带百分数或全称
+        ("CI = Cu/In ratio", []),
+        ("SD card", []),
+        ("SDS-PAGE mean", []),
+        ("err", []),
+    ],
+)
+def test_v004_stated_meaning_is_strict(text, want):
+    assert sorted(_figrelations()._meanings_in(text)) == want
 
 
 # ------------------------------ 真 worker ------------------------------
@@ -105,24 +143,27 @@ def _findings(manifest: dict, check: str | None = None) -> list[dict]:
     return [f for f in rel["findings"] if check is None or f["check"] == check]
 
 
-@needs_worker
-def test_blank_tutorial_figure_is_follow_source_certain_and_silent(tmp_path):
-    """维护者 2026-11-28 真机那张示例图原样：两项图例都由 `ax.legend()` 自动派生 → `certain` + `follow_source`，零发现。
-
-    记下它落在哪一档（ADR 0219 §八）：原样不报；真机看到的「Blank 标记色与曲线不一致」只可能来自之后的改动
-    （见下一条：对图例项写 `handle_*` 之后报 `certain`）。"""
-    m = _render(_copy(TUTORIAL, tmp_path), "fig1_kinetics.py", "Fig1_kinetics")
-    rel = m["relations"]
-    assert rel["status"] == "ok"
-    legend = [r for r in rel["relations"] if r["type"] == "legend_entry->series"]
-    assert [(r["from"], r["to"], r["confidence"], r["binding"]) for r in legend] == [
-        ("axes_0.legend.texts_0", "axes_0.lines_0", "certain", "follow_source"),
-        ("axes_0.legend.texts_1", "axes_0.lines_1", "certain", "follow_source"),
+def _legend_rels(manifest: dict) -> list[tuple]:
+    return [
+        (r["from"], r["to"], r["confidence"], r["basis"], r["check"])
+        for r in manifest["relations"]["relations"]
+        if r["type"] == "legend_entry->series"
     ]
-    assert rel["findings"] == []
-    assert _relation_issues(m) == []
+
+
+@needs_worker
+def test_blank_tutorial_figure_legend_is_certain_from_captured_handles(tmp_path):
+    """维护者 2026-11-28 真机那张示例图原样：`ax.legend()` 自动派生，创建图例时实际传入的就是两条曲线 →
+    两条 `certain` 关系（依据 = 捕获，不是 0034 的指纹）、核对一致；零发现，事实块只对这两项说「都对得上」。"""
+    m = _render(_copy(TUTORIAL, tmp_path), "fig1_kinetics.py", "Fig1_kinetics")
+    assert _legend_rels(m) == [
+        ("axes_0.legend.texts_0", "axes_0.lines_0", "certain", "captured", "consistent"),
+        ("axes_0.legend.texts_1", "axes_0.lines_1", "certain", "captured", "consistent"),
+    ]
+    assert m["relations"]["findings"] == []
+    assert [i for i in _issues(m) if i["id"] in ALL_RULES] == []
     facts = figure_facts.figure_facts(m)
-    assert "已核对：图例与它代表的数据都对得上（不要凭空找这类问题）" in facts
+    assert facts[1] == "已核对：图例 2 项与它代表的数据都对得上（不要凭空找这类问题）"
     assert not any(line.startswith("关系（") for line in facts)
 
 
@@ -130,115 +171,65 @@ def test_blank_tutorial_figure_is_follow_source_certain_and_silent(tmp_path):
 def test_examples_kinetics_is_silent_too(tmp_path):
     m = _render(_copy(EXAMPLES, tmp_path), "fig1_kinetics.py", "Fig1_kinetics")
     assert _findings(m) == []
-    assert _relation_issues(m) == []
+    assert [i for i in _issues(m) if i["id"] in ALL_RULES] == []
 
 
 @needs_worker
-def test_handle_override_on_blank_is_a_certain_legend_mismatch_with_single_fix_detail(tmp_path):
-    """对 Blank 那一项写 `handle_color`（用户在 Tavotto 里改了图例示意）：脱开跟随，示意与曲线不同 → warn。"""
-    tmp = _copy(TUTORIAL, tmp_path)
+def test_handle_override_mismatch_comes_from_main_once_and_relation_says_mismatch(tmp_path):
+    """对 Blank 那一项写 `handle_color`：不一致只报一份（`legend-style-mismatch`，main 的判据），关系层只把这条
+    确证关系记成 `mismatch`、不另出发现；事实块只有 main 的那一行，不再说「图例都对得上」。"""
     m = _render(
-        tmp,
+        _copy(TUTORIAL, tmp_path),
         "fig1_kinetics.py",
         "Fig1_kinetics",
         [{"gid": "axes_0.legend.texts_1", "prop": "handle_color", "value": "#1b3a6b"}],
     )
-    (f,) = _findings(m, "legend-series-mismatch")
-    assert f["confidence"] == "certain"
-    assert (f["subject"], f["other"], f["props"]) == (
+    assert _legend_rels(m)[1] == (
         "axes_0.legend.texts_1",
         "axes_0.lines_1",
-        ["color"],
+        "certain",
+        "captured",
+        "mismatch",
     )
-    assert f["detail"]["values"]["color"] == ["#1b3a6b", "#c0562a"]
-    (issue,) = _relation_issues(m)
-    assert issue["id"] == "legend-series-mismatch" and issue["severity"] == "warn"
-    assert issue["gids"] == ["axes_0.legend.texts_1"]
-    assert issue["message"] == {
-        "key": "legendSeriesMismatchColor",
-        "params": {"legend": "#1b3a6b", "series": "#c0562a"},
-    }
-    # 单项修复「让图例跟随曲线」要知道脚本原样的绑定（是 follow_source 就删掉 override 回到「没表态」）
-    assert issue["detail"]["binding_default"] == "follow_source"
-    facts = figure_facts.figure_facts(m)
-    assert any("binding 设为 follow_source" in line for line in facts)
-    # 关系段排在版面事实之前（图幅之后第一段）
-    assert facts[1].startswith("下面几行「关系」")
-    # 0017：override 还没画进这份 manifest（显示回退）时不折叠
-    assert _relation_issues(m, unapplied_overrides=1) == []
-    assert _relation_issues(m, stale=True) == []
-
-
-@needs_worker
-def test_binding_override_alone_does_not_win_over_handle_overrides(tmp_path):
-    """`handle_*` 在 = 脱开（`effective_binding` 先看它）：只写 `binding = follow_source` 修不好，所以界面的单项修复
-    与事实块的修法都要连 `handle_*` 一起去掉（`legendModel.followSourcePlan`）。去掉之后回到零发现。"""
-    tmp = _copy(TUTORIAL, tmp_path)
-    handle = {"gid": "axes_0.legend.texts_1", "prop": "handle_color", "value": "#1b3a6b"}
-    follow = {"gid": "axes_0.legend.texts_1", "prop": "binding", "value": "follow_source"}
-    still = _render(tmp, "fig1_kinetics.py", "Fig1_kinetics", [handle, follow])
-    assert [f["check"] for f in _findings(still, "legend-series-mismatch")] == [
-        "legend-series-mismatch"
+    assert m["relations"]["findings"] == []
+    issues = [i for i in _issues(m) if i["id"] in ALL_RULES]
+    assert [(i["id"], i["gids"]) for i in issues] == [
+        ("legend-style-mismatch", ["axes_0.legend.texts_1"])
     ]
-    fixed = _render(tmp, "fig1_kinetics.py", "Fig1_kinetics", [follow])
-    assert _findings(fixed) == []
+    facts = figure_facts.figure_facts(m)
+    assert facts[1].startswith("图例项「Blank")
+    assert sum(1 for ln in facts if "axes_0.legend.texts_1" in ln) == 1
+    assert not any(ln.startswith("已核对") for ln in facts)
 
 
-LEGEND_CASES = """\
-    x = np.linspace(0, 1, 20)
-    fig, axs = plt.subplots(2, 3, figsize=(9, 5))
-    a, b, c, d, e, f = axs.ravel()
-    # a：legend() 之后脚本改了示意的标记填充色。源就是 get_legend_handles_labels 同一位置的那条，但 matplotlib
-    #    不留句柄来源，这与「顺序恰好相同的代理句柄」分不开 → inferred（只给助手）
-    a.plot(x, x, "o-", color="C0", label="A")
-    a.plot(x, x ** 2, "s-", color="C1", label="B")
-    leg = a.legend()
-    leg.legend_handles[1].set_markerfacecolor("C0")
-    # b：代理图例、顺序与 get_legend_handles_labels() 不同，只有标签对上，颜色不同（inferred：只给助手，不进面板）
-    b.plot(x, x, color="C0", label="P")
-    b.plot(x, -x, color="C1", label="Q")
-    b.legend(handles=[Line2D([], [], color="C3", label="Q"), Line2D([], [], color="C2", label="P")])
-    # c：整个图例统一用灰色示意（不报颜色）
-    c.plot(x, x, color="C0", label="G1")
-    c.plot(x, -x, color="C1", label="G2")
-    leg = c.legend()
-    for h in leg.legend_handles:
-        h.set_color("0.5")
-    # d：只有线宽不同（只作事实，不出 issue）
-    d.plot(x, x, color="C0", lw=2.0, label="W")
-    leg = d.legend()
-    leg.legend_handles[0].set_linewidth(0.8)
-    # e：示意线型改成点线（同 a：inferred，linestyle）
-    e.plot(x, x, color="C0", label="L")
-    leg = e.legend()
-    leg.legend_handles[0].set_linestyle(":")
-    # f：标记大小不比（markerscale 常有意放大）
-    f.plot(x, x, "o", color="C0", label="M")
-    f.legend(markerscale=2.0)
-    fig.savefig("legend_cases.pdf")
+PROXY_CASE = """    t = np.linspace(0, 10, 12)
+    fig, ax = plt.subplots()
+    blank, = ax.plot(t, t, color="blue", marker="o", label="Blank")
+    cat, = ax.plot(t, t / 2, color="red", marker="o", label="Catalyst")
+    # 同外观的代理（ADR 0219 第 1 期验收第三例）：未绘入坐标轴的红色 Line2D，标签仍是 Blank
+    ax.legend([Line2D([], [], color="red", marker="o"), cat], ["Blank", "Catalyst"])
+    fig.savefig("proxy.pdf")
 """
 
 
 @needs_worker
-def test_legend_cases(tmp_path):
-    m = _render(_write(tmp_path, LEGEND_CASES), "figure.py", "legend_cases")
-    by_axes: dict[str, list] = {}
-    for f in _findings(m):
-        by_axes.setdefault(f["axes"], []).append(f)
-    (fa,) = by_axes["axes_0"]
-    assert fa["check"] == "legend-series-mismatch" and fa["confidence"] == "inferred"
-    assert fa["props"] == ["marker_face"]
-    inferred = [f for f in by_axes["axes_1"] if f["check"] == "legend-series-mismatch"]
-    assert {f["confidence"] for f in inferred} == {"inferred"} and len(inferred) == 2
-    assert "axes_2" not in by_axes  # 统一灰色
-    (fd,) = by_axes["axes_3"]
-    assert fd["check"] == "legend-series-linewidth"
-    (fe,) = by_axes["axes_4"]
-    assert fe["props"] == ["linestyle"] and fe["confidence"] == "inferred"
-    assert "axes_5" not in by_axes  # markerscale
-    assert _relation_issues(m) == []  # 只靠标签对上的一条都不进问题面板
-    facts = "\n".join(figure_facts.figure_facts(m))
-    assert "关系（推断）" in facts  # inferred 只进事实块
+def test_same_look_proxy_is_not_a_relation_and_facts_say_only_what_was_checked(tmp_path):
+    """代理句柄：不建关系（0034 照旧按样式 / 标签猜了一个 `source_gid`，那不是来源证据）、不出发现、不进问题面板；
+    Catalyst 那项核对成功也不能说整个图例已核对——只说「已核对的 1 项…其余 1 项未能确认来源」。"""
+    m = _render(_write(tmp_path, PROXY_CASE), "figure.py", "proxy")
+    blank = next(e for e in m["elements"] if e["gid"] == "axes_0.legend.texts_0")
+    assert blank["legend_entry"].get("source_gid")  # 0034 的编辑绑定照旧（猜的）
+    assert _legend_rels(m) == [
+        ("axes_0.legend.texts_1", "axes_0.lines_1", "certain", "captured", "consistent")
+    ]
+    assert m["relations"]["findings"] == []
+    assert [i for i in _issues(m) if i["id"] in ALL_RULES] == []
+    facts = figure_facts.figure_facts(m)
+    assert (
+        "已核对的 1 项图例未见不一致，其余 1 项未能确认来源（不当错，也不要说整个图例已核对）"
+        in facts
+    )
+    assert not any("图例 2 项" in ln for ln in facts)
 
 
 ERRORBAR_CASES = """\
@@ -269,22 +260,34 @@ def test_errorbar_cases(tmp_path):
     ]
     rels = [r for r in m["relations"]["relations"] if r["type"] == "errorbar->series"]
     assert {r["confidence"] for r in rels if r["from"].startswith("axes_2")} == {"inferred"}
+    assert {(r["basis"], r["confidence"]) for r in rels} == {
+        ("container", "certain"),
+        ("points", "inferred"),
+    }
+    assert all(r["checked"] is True for r in rels)
     issues = _relation_issues(m)
     assert [(i["id"], i["severity"], len(i["gids"])) for i in issues] == [
         ("errorbar-color-mismatch", "suggestion", 1)
     ]
-    # V-004：图例写了「± SD」→ 事实说写明了，不进问题面板
+    # V-004：图例写了「± SD」→ 事实说写明了，不进问题面板（读文字得来，所以是 inferred）
     (meaning,) = _findings(m, "errorbar-meaning")
-    assert meaning["detail"]["stated"] == ["SD"]
+    assert meaning["detail"]["stated"] == ["SD"] and meaning["confidence"] == "inferred"
     assert any("写明了代表 SD" in line for line in figure_facts.figure_facts(m))
 
 
 @needs_worker
 def test_errorbar_meaning_unstated_is_said_not_guessed(tmp_path):
-    body = "    fig, ax = plt.subplots()\n    ax.errorbar([1, 2], [1, 2], yerr=0.2, label='err')\n    fig.savefig('eb.pdf')\n"
+    body = (
+        "    fig, ax = plt.subplots()\n"
+        "    ax.errorbar([1, 2], [1, 2], yerr=0.2, label='err')\n"
+        "    ax.set_title('SEM image vs CI (SD card)')\n"
+        "    ax.legend()\n"
+        "    fig.savefig('eb.pdf')\n"
+    )
     m = _render(_write(tmp_path, body), "figure.py", "eb")
     (meaning,) = _findings(m, "errorbar-meaning")
-    assert meaning["detail"]["stated"] == []  # 「err」不许被当成 SD
+    # 「err」「SEM image」「CI」「SD card」都不许被当成写明了误差含义
+    assert meaning["detail"]["stated"] == []
     assert any("图中没写误差线代表什么" in line for line in figure_facts.figure_facts(m))
     assert _relation_issues(m) == []
 
@@ -312,10 +315,13 @@ def test_condition_cases(tmp_path):
         (f["detail"]["label"], f["props"]) for f in _findings(m, "condition-style-mismatch")
     )
     assert got == [("Control", ["color"]), ("Drug", ["marker"])]
-    issues = _relation_issues(m)
-    assert [(i["id"], i["severity"], len(i["gids"])) for i in issues] == [
-        ("condition-style-mismatch", "suggestion", 2)
-    ]
+    # 同名 ≠ 同一条件来源（ADR 0219 §一「认不准就不认」）：关系与发现一律 inferred，只给改图助手、不进问题面板
+    rels = [r for r in m["relations"]["relations"] if r["type"] == "same_condition"]
+    assert rels and {r["confidence"] for r in rels} == {"inferred"}
+    assert {f["confidence"] for f in _findings(m, "condition-style-mismatch")} == {"inferred"}
+    assert _relation_issues(m) == []
+    facts = figure_facts.figure_facts(m)
+    assert any(ln.startswith("关系（推断）：同名系列「Control」") for ln in facts)
 
 
 @needs_worker
@@ -378,22 +384,25 @@ def test_no_relations_at_all_is_byte_identical_to_today():
     assert json.dumps(_issues(m), sort_keys=True) == json.dumps(_issues(base), sort_keys=True)
 
 
-def test_relation_section_is_capped_and_gives_unused_budget_back():
-    finding = {
-        "check": "legend-series-mismatch",
+def _cond_finding(i: int = 0) -> dict:
+    return {
+        "check": "condition-style-mismatch",
         "confidence": "inferred",
         "subject": "axes_0.legend.texts_0",
         "other": "axes_0.lines_0",
         "axes": "axes_0",
         "props": ["color"],
-        "detail": {"values": {"color": ["#000000", "#ffffff"]}},
+        "detail": {"label": f"C{i}", "values": {"color": ["#000000", "#ffffff"]}},
     }
+
+
+def test_relation_section_is_capped_and_gives_unused_budget_back():
     rel = {
         "version": 1,
         "status": "ok",
         "entities": [],
         "relations": [],
-        "findings": [finding] * 30,
+        "findings": [_cond_finding(i) for i in range(30)],
     }
     lines = figure_facts.relation_facts(_fake_manifest(rel))
     assert len(lines) > figure_facts.MAX_RELATION_LINES
@@ -403,14 +412,129 @@ def test_relation_section_is_capped_and_gives_unused_budget_back():
     assert sum(len(ln) + 1 for ln in rel_lines) <= figure_facts.MAX_RELATION_CHARS
 
 
-def test_build_failure_is_unknown(monkeypatch):
-    import sys
+def _legend_fact_manifest(n_mismatch: int, rel: dict | None) -> dict:
+    """带 main 那份图例不一致事实（`legend_style_mismatch` + `legend_style_source`）的假 manifest。"""
+    m = _fake_manifest(rel)
+    for i in range(n_mismatch):
+        m["elements"].append(
+            {
+                "gid": f"axes_0.legend.texts_{i + 1}",
+                "role": "legend_text",
+                "label": f"图例项 “S{i}”",
+                "bbox": [0.5, 0.5, 0.1, 0.05],
+                "editable": [{"prop": "text", "type": "text", "value": f"S{i}"}],
+                "legend_style_source": f"axes_0.lines_{i + 1}",
+                "legend_style_mismatch": [
+                    {
+                        "prop": "color",
+                        "legend": "#ff0000",
+                        "source": "#0000ff",
+                        "fix": {"prop": "handle_color", "value": "#0000ff"},
+                    }
+                ],
+            }
+        )
+    return m
 
-    sys.path.insert(0, str(ROOT / "src" / "tavotto" / "engine"))
-    try:
-        import figrelations  # noqa: PLC0415
-    finally:
-        sys.path.pop(0)
+
+def test_legend_lines_are_mains_verbatim_and_share_the_relation_quota():
+    """事实块只有一套：图例不一致是 main 的 `legend_mismatch_facts` 原样（不另写一行同一件事），排在关系段最前；
+    `relations` 的其余几行只拿剩下的配额。"""
+    rel = {
+        "version": 1,
+        "status": "ok",
+        "entities": [],
+        "relations": [],
+        "findings": [_cond_finding(i) for i in range(30)],
+    }
+    m = _legend_fact_manifest(6, rel)
+    legend_lines = figure_facts.legend_mismatch_facts(m)
+    assert len(legend_lines) == figure_facts.MAX_LEGEND_MISMATCH
+    facts = figure_facts.figure_facts(m)
+    assert facts[1 : 1 + len(legend_lines)] == legend_lines
+    section = [ln for ln in facts if ln.startswith(("图例项「", "关系（", "下面几行「关系」"))]
+    assert len(section) <= figure_facts.MAX_RELATION_LINES
+    # 没有 `relations`（逃生口）：与 main 逐字节相同——图例行原样、一行关系都没有
+    off = _legend_fact_manifest(6, None)
+    assert [ln for ln in figure_facts.figure_facts(off) if ln.startswith("关系（")] == []
+    assert figure_facts.figure_facts(off)[1:7] == legend_lines
+
+
+def _legend_rel(i: int, check: str, conf: str = "certain") -> dict:
+    return {
+        "type": "legend_entry->series",
+        "from": f"axes_0.legend.texts_{i}",
+        "to": f"axes_0.lines_{i}",
+        "confidence": conf,
+        "basis": "captured",
+        "check": check,
+    }
+
+
+def _entities(n: int) -> list[dict]:
+    return [{"gid": f"axes_0.legend.texts_{i}", "kind": "legend_entry"} for i in range(n)]
+
+
+@pytest.mark.parametrize(
+    ("rels", "n_entries", "extra", "want"),
+    [
+        # 全部确证、全部比过、一致 → 说都对得上
+        (
+            ["consistent", "consistent"],
+            2,
+            {},
+            "已核对：图例 2 项与它代表的数据都对得上（不要凭空找这类问题）",
+        ),
+        # 部分确证 → 只说比过的那几项
+        (
+            ["consistent"],
+            3,
+            {},
+            "已核对的 1 项图例未见不一致，其余 2 项未能确认来源（不当错，也不要说整个图例已核对）",
+        ),
+        # 确证了但认不准、没比（散点 / 误差棒源）：不算核对过
+        (
+            ["unchecked", "consistent"],
+            2,
+            {},
+            "已核对的 1 项图例未见不一致，其余 1 项未能确认来源（不当错，也不要说整个图例已核对）",
+        ),
+        (["unchecked"], 1, {}, None),
+        # 有不一致：不说否定句（不一致那行由 main 的事实说）
+        (["consistent", "mismatch"], 2, {}, None),
+        # 截断过：不说
+        (["consistent"], 1, {"truncated": ["relations"]}, None),
+        # 一项都没确证：不说
+        ([], 2, {}, None),
+    ],
+)
+def test_negative_legend_fact_only_for_what_was_actually_checked(rels, n_entries, extra, want):
+    rel = {
+        "version": 1,
+        "status": "ok",
+        "entities": _entities(n_entries),
+        "relations": [_legend_rel(i, c) for i, c in enumerate(rels)],
+        "findings": [],
+        **extra,
+    }
+    lines = [ln for ln in figure_facts.relation_facts(_fake_manifest(rel)) if "图例" in ln]
+    assert lines == ([want] if want else [])
+
+
+def test_inferred_legend_relation_never_counts_as_checked():
+    """防回退：哪怕有人把图例关系写成 inferred（例如按标签对上），否定句也不认它。"""
+    rel = {
+        "version": 1,
+        "status": "ok",
+        "entities": _entities(1),
+        "relations": [_legend_rel(0, "consistent", conf="inferred")],
+        "findings": [],
+    }
+    assert figure_facts.relation_facts(_fake_manifest(rel)) == []
+
+
+def test_build_failure_is_unknown(monkeypatch):
+    figrelations = _figrelations()
 
     def boom(*_a, **_k):
         raise RuntimeError("x")
@@ -457,6 +581,10 @@ def test_real_scripts_in_the_repo_are_not_flagged(tmp_path, rel):
             certain = [f for f in man["relations"]["findings"] if f["confidence"] == "certain"]
             assert [f for f in certain if f["check"] in RULES] == [], (rel, stem)
             for pid in PROFILES:
-                assert [i for i in _issues(man, pid) if i["id"] in RULES] == [], (rel, stem, pid)
+                assert [i for i in _issues(man, pid) if i["id"] in ALL_RULES] == [], (
+                    rel,
+                    stem,
+                    pid,
+                )
     finally:
         pool.discard(w)
