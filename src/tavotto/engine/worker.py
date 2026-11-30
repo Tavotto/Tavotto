@@ -779,6 +779,9 @@ def _patched_savefig(self, fname, *args, **kwargs):
     """
     if not _intercept:
         return _REAL_SAVEFIG(self, fname, *args, **kwargs)
+    figcapture.snapshot_font_rc(
+        self
+    )  # 存盘这一刻的 font.<通用族>（#2396）；之后在 instrument 前钉进 Text
     to_path = figcapture.savefig_targets_path(fname)
     if to_path and BLOCKED_OPS is not None:
         # 拦截不落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）

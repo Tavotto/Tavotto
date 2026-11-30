@@ -247,6 +247,10 @@ def _install_savefig_hook(mfigure) -> None:
 
     def _savefig_bookkeeping(self, fname, kwargs, stem, call, observation) -> None:
         _SAVEFIG_OBSERVATIONS.complete(observation, "saved")
+        if _CAPTURING:
+            figcapture.snapshot_font_rc(
+                self
+            )  # 第一次成功存盘那一刻的 font.<通用族>（#2396，同图幅口径）
         # 写入者 / 调用记账只在这次真写盘成功之后：失败的保存磁盘上没动，不能让它顶掉别人
         if _CAPTURING and stem:
             # 簿记尽力而为：失败只是不记账，不改变用户 savefig 的结果（同 #1126 r4305538684）
@@ -1387,6 +1391,9 @@ class BridgeRun:
                 # 上一个屏障按 pyplot 兜底捕获、之后才被按同一个 stem 存盘的图，第一次有了调用——
                 # `instrument_all()` 只管新图，不在这里补的话它在 native 里永远按 figsize、切边。
                 # 已有图幅 / 没有调用的图 `establish_frame` 当场返回
+                figcapture.pin_generic_font_families(
+                    state.fig
+                )  # #2396：先于图幅（量 tight 框要真渲染），同 instrument_all
                 self.session.establish_frame(stem, state.fig)
                 # 字体回退尾巴（ADR 0045）：屏障之间脚本可能往这张图加了默认族的文字；有 TeX
                 # 文字的图不补 rcParams，只有逐 Text 这一步兜得住它们。幂等
