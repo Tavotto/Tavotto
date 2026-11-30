@@ -29,6 +29,7 @@ order: 70
   `engine/artifactcheck.py` / `engine/tutorial.py` / MCP bridge / 两个生成脚本只认这些名字，
   不认识任何实现模块。**唯一的实现是 `rendercore/facade.py`**（pikepdf / HarfBuzz / PDFium render
   child + 批准字体，ADR 0067 / 0072）：契约函数显式委托（`_impl()`），四个常量经 PEP 562。
+- **`pdfbackend.raster_kind_stats(path)` 在 `__all__` 之外**（与 `warm` 同属契约外的工具，20 项迁移契约与 U00 清单不动）：位图图类识别的四个千分数统计量，实现在 `rendercore/rasterstats.py`（Pillow 只在那里，延后 import），只给 `engine/rasterkind`（纯标准库：阈值 / 判定 / LRU）用，读不了回 None。
 - **PyMuPDF 已退役（U10，ADR 0072，2026-09-22）**：旧实现模块 `pymupdf_backend`（`pdfbackend/` 下）已删除，
   `pymupdf` 不在 `dependencies` / `requirements.txt` / wheel 的运行时 Requires-Dist / 冻结产物里
   （只剩 `legacy-pymupdf` extra 给测试的独立读取器与 `scripts/dev/` 的历史差分用，D15）。

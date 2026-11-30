@@ -38,6 +38,8 @@ export interface PanelInfo {
   native_h_mm: number
   px_w?: number
   px_h?: number
+  /** 位图「看起来」是哪类图（后端自动识别，只读事实，ADR 0227；判据未接，前端其余处不读）。矢量 / PDF 没有；位图缺席 = 后端还没算完，不是 unknown */
+  raster_kind?: { status: 'line_art' | 'photo' | 'combination' | 'unknown'; basis: 'auto'; version: number }
   mtime: number
   /** 有值 = 由 matplotlib 脚本产出，可参数化编辑 */
   script?: string
@@ -386,8 +388,16 @@ export function armNoProjectRecovery(): void {
  * `stale_write`（自动保存的乐观并发）与 `file_locked`（写回撞上独占锁）各有
  * 各的处理，误伤它们等于把用户的改动扔了。
  */
-function noteProjectGone(status: number, body: Record<string, unknown>): void {
+function noteProjectGone(
+  status: number,
+  body: Record<string, unknown>,
+  /** 发出请求时的项目；缺省 = 当前项目。 */
+  pj: string | null = currentProjectId(),
+): void {
   if (status !== 409 || body?.code !== 'no_project') return
+  // 只有**当前项目**失效才把用户送回选择器：离开时的缩略图 / 别的项目的归档预览
+  // 迟到回来报 no_project，不该把已经切过去、活得好好的项目一起甩出画布。
+  if (pj !== currentProjectId()) return
   if (noProjectFired || !noProjectHandler) return
   noProjectFired = true
   try {
@@ -440,7 +450,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null)
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
@@ -1017,7 +1027,7 @@ export async function fetchLayout(name: string, pj?: string | null): Promise<Fet
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new ApiError(typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`, res.status, body)
   }
   const file = res.headers.get('X-Tavotto-Layout-File')
@@ -1309,7 +1319,7 @@ export async function fetchAutosave(
       : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (res.status === 404) return null
   if (!res.ok) {
-    noteProjectGone(res.status, await errorBody(res))
+    noteProjectGone(res.status, await errorBody(res), pj)
     throw new Error(`HTTP ${res.status}`)
   }
   return { doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
@@ -1346,7 +1356,7 @@ export async function probeAutosave(docId: string, pj?: string | null): Promise<
   if (res.status === 404) return { kind: 'missing' }
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     if (res.status === 400 || res.status === 422) {
       return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
     }
@@ -4067,7 +4077,7 @@ export async function engineSpecfix(
   }, pj))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -4987,7 +4997,7 @@ export async function fetchFigureSnapshotPreview(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
       body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
@@ -5041,7 +5051,7 @@ async function previewPngResponse(
   }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError(
       (body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -5376,6 +5386,8 @@ export interface AiCapabilities {
   checked_at_ms: number
   /** TAF 实验开关（`ai.taf.enabled`）是否开着；老后端没有，缺省 = 关。助手面板的「从数据出图」只在它为真时出现 */
   taf_enabled?: boolean
+  /** 「从数据到图」v2 的开关（`ai.data_figure.enabled`，缺省跟随 `ai.taf.enabled`）；首页 / 工作台的数据入口只认它。老后端没有，缺省 = 关 */
+  data_figure_enabled?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean
   /**
