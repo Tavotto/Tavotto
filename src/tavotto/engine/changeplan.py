@@ -201,7 +201,7 @@ class PlanFailure(Exception):
 
 # --------------------------------------------------------------------------- 上限
 #: 方案的来源（`plan.source`）：`review` = 审阅意见；`assistant` = 改图助手里用户的一条指令（ADR 0206 §一，PR 4）。
-#: `quick_layout` / `journal_fix` 的方案不经本模块的模型通道（一键排版在前端出卡）。
+#: `quick_layout` / `journal_fix` 的方案不经本模块的模型通道（一键排版 2026-11-30 起不出卡，ADR 0206 修订）。
 SOURCES = ("review", "assistant")
 #: 助手来源把用户的指令当成「唯一一条意见」，用这个 id
 ASSISTANT_COMMENT_ID = "a1"

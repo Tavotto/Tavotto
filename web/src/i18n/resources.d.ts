@@ -4,7 +4,6 @@ export default interface Resources {
     "changePlan": {
       "card": {
         "appliedAssistant": "已应用 · 改了 {{places}}",
-        "appliedLayout_other": "已应用 · {{count}} 张图重新排了版",
         "appliedScript": "已应用 · 脚本已修改",
         "appliedVector_other": "已应用 · 改了 {{count}} 个对象",
         "applied_other": "已应用 · {{count}} 条意见已处理",
@@ -68,7 +67,6 @@ export default interface Resources {
         "summaryAssistant": "改了 {{places}}",
         "summaryAssistantOther": "改了 {{places}}，剩下的没法直接改",
         "summaryAssistantScript": "改了 {{places}}，剩下的要改脚本，这次没动",
-        "summaryLayout_other": "{{count}} 张图重新排了版",
         "summaryNotes": "按 {{notes}}又改了 {{places}}",
         "summaryOther": "按 {{done}}改了 {{places}}，{{rest}} 条没法直接改",
         "summaryScript": "改了脚本：+{{added}} −{{removed}}，应用前不会动你的脚本",
@@ -107,8 +105,6 @@ export default interface Resources {
         "hold": "按住",
         "holdBefore": "看修改前",
         "holdSee": "看{{label}}",
-        "layoutGroupMeta_other": "{{count}} 张图",
-        "layoutHeading_other": "排版 · {{count}} 张图",
         "lineCount_other": "{{count}} 处",
         "lockLearn": "了解高级版 ›",
         "lockTip": "在改好的图上点元素写批注，再改一版",
@@ -192,7 +188,6 @@ export default interface Resources {
         "thisOne": "这一处",
         "unbold": "已取消{{el}}的加粗"
       },
-      "layoutGroup": "排版",
       "reviewNote": {
         "open": "看意见 ›",
         "title_other": "审阅意见 · {{count}} 条"
@@ -9379,7 +9374,6 @@ export default interface Resources {
       "quickLayoutDone": "已排好",
       "quickLayoutFailed": "这次没排好，再试一次",
       "quickLayoutFigureObstacle": "有元素放不下，这次没排",
-      "quickLayoutNoPreview": "没能生成对比预览，已直接排好",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
       "quickLayoutNoteInFigure": "这次排的是图内子图",
       "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",
