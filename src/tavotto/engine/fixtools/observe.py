@@ -552,6 +552,12 @@ def lookup_package(ctx: FixContext, args: dict) -> ToolResult:
 
 
 # --------------------------------------------------------------------------- read_environment_checks
+def run_environment_selftest(ctx: FixContext, args: dict) -> ToolResult:
+    from . import envprobe
+
+    return envprobe.run_environment_selftest(ctx, args)
+
+
 def read_environment_checks(ctx: FixContext, args: dict) -> ToolResult:
     rows = environment_check_rows(ctx.project_root, with_detail=True)
     if not rows:
@@ -671,6 +677,25 @@ OBSERVE_TOOLS: tuple[FixTool, ...] = (
             ["env"],
         ),
         inspect_environment,
+        tier="run",
+    ),
+    FixTool(
+        "run_environment_selftest",
+        "Run Tavotto's own post-install check once more on this computer, for one environment: the same tiny built-in "
+        "figure through the same worker and the same safe-mode guard (it is not the user's script). The guard still "
+        "blocks what it blocks; this only reports. You get: whether it passed, the failure (stage, exit code, worker "
+        "error code, exception structure), a `ledger` of the file operations the guard blocked (operation names and "
+        "counts, plus where they were: out / sandbox / project / temp / other, never a path), the end of the worker's "
+        "stderr (secrets masked, at most 4 KiB), and `path_facts` about this computer's temp folder (8.3 short name, "
+        "non-ASCII characters, synced or network folder, path length 200 or more; yes/no answers only). "
+        "It changes nothing: no packages, no environment switch, no project files. "
+        "`env` must be an id returned by list_environments. Use it after read_environment_checks to see the failure "
+        "happen now instead of reading an old record.",
+        obj(
+            {"env": {"type": "string", "description": "Environment id from list_environments."}},
+            ["env"],
+        ),
+        run_environment_selftest,
         tier="run",
     ),
     FixTool(
