@@ -8117,7 +8117,7 @@ export default interface Resources {
         },
         "install": "安装这些包",
         "installing": "正在安装 {{packages}}…",
-        "missing": "这个 R 还缺 {{packages}}",
+        "missing": "还缺 {{packages}}",
         "more": "{{first}} 等 {{total}} 个包",
         "ready": "{{packages}} 装好了",
         "rerun": "重新运行",

@@ -599,7 +599,7 @@
       "title": "Stop this script?"
     },
     "setup": {
-      "missing": "This R is missing {{packages}}",
+      "missing": "Missing {{packages}}",
       "more": "{{first}} and {{total}} more",
       "self": "Install them myself",
       "selfHint": "Run this in R yourself: {{command}} (click to copy)",

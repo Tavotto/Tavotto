@@ -294,7 +294,7 @@ describe('NativeSessionCards 缺 R 包', () => {
   it('一句话 + 主按钮「安装这些包」+ 小字「我自己装」（悬停写明 install.packages 命令）', () => {
     put(missingR())
     render()
-    expect(document.body.textContent).toContain('这个 R 还缺 ggplot2、svglite')
+    expect(document.body.textContent).toContain('还缺 ggplot2、svglite')
     expect(has('安装这些包')).toBe(true)
     const self = document.body.querySelector('[data-native-setup-copy]') as HTMLElement
     expect(self.textContent).toBe('我自己装')
@@ -304,7 +304,7 @@ describe('NativeSessionCards 缺 R 包', () => {
   it('只缺一个包（library() 缺的）也一样，命令写成单个包名', () => {
     put(missingR({ script_error: { message: 'x', code: 'r_package_missing', params: { package: 'dplyr' } } }))
     render()
-    expect(document.body.textContent).toContain('这个 R 还缺 dplyr')
+    expect(document.body.textContent).toContain('还缺 dplyr')
     expect((document.body.querySelector('[data-native-setup-copy]') as HTMLElement).title).toContain('install.packages("dplyr")')
   })
 
@@ -410,7 +410,7 @@ describe('NativeSessionCards 缺 R 包', () => {
     put(missingR({ script_error: { message: 'x', code: 'r_packages_missing', params: { packages: 'ggplot2, svglite, jsonlite' } } }))
     render()
     const line = document.body.querySelector('[data-native-setup]') as HTMLElement
-    expect(line.textContent).toContain('这个 R 还缺 ggplot2 等 3 个包')
+    expect(line.textContent).toContain('还缺 ggplot2 等 3 个包')
     expect(line.title).toBe('ggplot2、svglite、jsonlite')
     expect(document.body.querySelectorAll('button[aria-label="关闭"]')).toHaveLength(1)
   })

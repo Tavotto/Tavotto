@@ -144,15 +144,17 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
         {missing.length ? <SetupIcon phase={setup?.phase} /> : <StateIcon state={session.state} />}
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
-          <p className={cn('min-w-0 truncate text-sm font-medium text-ink', missing.length > 0 && 'leading-4')} title={session.target_display}>
-            {session.target_display}
-          </p>
           {missing.length ? (
-            <SetupLine missing={missing} setup={setup} />
+            <SetupLine missing={missing} setup={setup} target={session.target_display} />
           ) : (
+            <>
+            <p className="min-w-0 truncate text-sm font-medium text-ink" title={session.target_display}>
+              {session.target_display}
+            </p>
             <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
               {stateLine(session)}
             </p>
+            </>
           )}
         </div>
         {missing.length > 0 && <SetupAction session={session} setup={setup} />}
@@ -274,7 +276,7 @@ const SHORT_FAILURE: Record<string, string> = {
   r_install_failed: 'failed',
 }
 
-function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotSetup | null }) {
+function SetupLine({ missing, setup, target }: { missing: string[]; setup: NativeGgplotSetup | null; target: string }) {
   const fmt = useFormatMessage()
   const names = shortNames(missing)
   const command = rInstallCommand(missing)
@@ -312,16 +314,22 @@ function SetupLine({ missing, setup }: { missing: string[]; setup: NativeGgplotS
   } else {
     line = setupText('ready', { packages: names })
   }
+  // 卡片宽度有限（右上角容器 288px）：小字入口跟在文件名后面（文件名通常很短），第二行整行留给原因
   return (
-    <p
-      className="flex items-baseline text-xs leading-4 text-ink-3"
-      data-native-setup={setup?.phase ?? 'missing'}
-      title={full ?? (missing.length > 2 ? missing.join('、') : line)}
-      aria-live="polite"
-    >
-      <span className="min-w-0 truncate">{line}</span>
-      {tail}
-    </p>
+    <>
+      <p className="flex min-w-0 items-baseline leading-4">
+        <span className="min-w-0 truncate text-sm font-medium text-ink" title={target}>{target}</span>
+        {tail && <span className="shrink-0 text-xs text-ink-3">{tail}</span>}
+      </p>
+      <p
+        className="truncate text-xs leading-4 text-ink-3"
+        data-native-setup={setup?.phase ?? 'missing'}
+        title={full ?? (missing.length > 2 ? missing.join('、') : line)}
+        aria-live="polite"
+      >
+        {line}
+      </p>
+    </>
   )
 }
 

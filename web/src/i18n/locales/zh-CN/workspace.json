@@ -575,7 +575,7 @@
       "title": "终止脚本？"
     },
     "setup": {
-      "missing": "这个 R 还缺 {{packages}}",
+      "missing": "还缺 {{packages}}",
       "more": "{{first}} 等 {{total}} 个包",
       "self": "我自己装",
       "selfHint": "自己在 R 里运行：{{command}}（点一下复制）",
