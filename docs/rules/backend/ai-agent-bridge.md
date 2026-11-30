@@ -892,7 +892,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   `finish`（非阻塞，把结局交给会话）。`ctx.ask is None` / 回答畸形 / 抛异常 = 「未获同意」（`needs_approval`），超时 / 取消 = `no_answer`，绝不默认通过。
 - **会话**（`fixsession.SESSIONS`）：同一时刻一个；id 是 `secrets.token_urlsafe`、比较 `compare_digest`、按项目 id 作用域（别的项目 404）。循环在**本进程**线程里跑（工具要碰应用状态），
   模型只有 `HttpModel` 一条出站路径；密钥只在内存，卡片文字过 `Redactor` + `readscope.scrub`，SSE `ai.fix` 只带 `{pj, fix_id}`（「重读」提示），状态以 `GET /api/ai/fix/<id>` 为准。
-  卡片回答 `POST …/answer {card_id, answer, text?}` 按卡种类校验（坏回答 400、过期卡 409）；`POST …/cancel` 唤醒阻塞中的工具。预算：40 轮 / 30 分钟（含用户思考时间）/ 60 万 token；`finish` 之后不再请求模型。
+  卡片回答 `POST …/answer {card_id, answer, text?}` 按卡种类校验（坏回答 400、过期卡 409）；`POST …/cancel` 唤醒阻塞中的工具。预算：80 轮 / 60 分钟（含用户思考时间）/ 120 万 token（ADR 0221 §十一，2026-11-30 翻倍）；`finish` 之后不再请求模型。
 - **连接**：`connection()` 只认当前选中的第三方 API 接口（有地址 / 密钥 / 型号、地址过 `check_base_url`）；只连了 CLI 时由 D3 的 MCP 接法接手（见下一节），`ai_fix_available` 随之为真。
 - **应用验证（2026-10-25，ADR 0149 修订）**：生产 `try_run` 的 `script` 模式经 `fixverification` 消费同一准备会话的
   check → 单次运行批准卡 → 原 action id/config_revision → launch/finalize/report；不自批安装或运行意图，不切解释器。

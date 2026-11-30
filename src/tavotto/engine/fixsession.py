@@ -42,7 +42,7 @@ LOG = logging.getLogger(__name__)
 ASK_TIMEOUT = 600.0
 #: 一次会话的预算。墙钟含用户读卡片、点按钮的时间，所以给得宽
 FIX_LIMITS = Limits(
-    max_turns=40, max_total_tokens=600_000, max_seconds=1800.0, max_output_tokens=4096
+    max_turns=80, max_total_tokens=1_200_000, max_seconds=3600.0, max_output_tokens=4096
 )
 KEEP_SESSIONS = 8
 CARD_KINDS = ("approve", "choice", "pick", "send")
