@@ -616,6 +616,8 @@ def test_a_script_comment_pointing_at_an_odd_suffix_still_finds_its_source():
 def test_a_dot_out_file_goes_propose_to_candidates_to_commit_and_the_data_is_verified(project):
     m, client, figs, _ = project
     _rows_ws(figs, "data/g.out")
+    # 用户文件的原始字节：拿写完那一刻读回来的当准（`put` 在 Windows 上按文本模式写出的是 CRLF，不能拿一份 `\n` 的理想文本去比）
+    raw = (figs / "data" / "g.out").read_bytes()
     before = tree_state(figs)
     r = propose(client)
     assert r.status_code == 200, r.get_json()
@@ -634,13 +636,7 @@ def test_a_dot_out_file_goes_propose_to_candidates_to_commit_and_the_data_is_ver
     assert checks["data.verifiable"] == ("verified", None)
     script = (figs / out["script"]).read_text(encoding="utf-8")
     assert "g.out" in script and "read_delimited" in script
-    assert (figs / "data" / "g.out").read_bytes() == _bytes_of(simple_rows())
-
-
-def _bytes_of(rows) -> bytes:
-    from tests.test_ai_data_template import _csv
-
-    return _csv(rows, " ").encode("utf-8")
+    assert (figs / "data" / "g.out").read_bytes() == raw, "提交之后用户的数据文件一个字节不变"
 
 
 @needs_worker
