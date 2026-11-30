@@ -1993,6 +1993,10 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
                 "                room = ax.get_window_extent().width / len(cats) * 72 / fig.dpi",
                 "                plt.setp(ticks, fontsize=min(ticks[0].get_fontsize(), max(5.0, 0.8 * room)))",
             ]
+            # 类别轴上的短刻度线不带信息、朝内时还会扎进柱子里：排序图不画它；点图上下各留一成，最高 / 最低的点不贴边框（柱从 0 起，只留上面）
+            L.append("        ax.tick_params(axis='x', length=0)")
+            if not any(layer.mark == "bar" for layer in recipe.layers):
+                L.append("        ax.margins(y=0.1)")
     L += [
         "        ax.set_xlim(-0.6, len(cats) - 0.4)",
         "        ax.set_xlabel(XLABEL)",
