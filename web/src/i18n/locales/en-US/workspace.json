@@ -528,7 +528,8 @@
     "applyPalette": "Colours: {{name}}",
     "paletteNeutralOn": "Colours: set neutral grey",
     "paletteNeutralOff": "Colours: clear neutral grey",
-    "paletteMerge": "Colours: merge same-name groups"
+    "paletteMerge": "Colours: merge same-name groups",
+    "submissionCheck": "Submission check"
   },
   "layerTree": {
     "collapseGroup": "Collapse group",

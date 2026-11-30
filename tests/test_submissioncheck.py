@@ -251,3 +251,26 @@ def test_stable_ids_survive_between_calls_and_cover_merged_v2_facts():
     assert single["aliases"] == ["v2:w1"]
     assert any(r["id"] == "v2:fmax" for r in rows)
     assert all("id" not in i and "aliases" not in i for i in sc.sidecar_rows(rows))
+
+
+def test_column_rows_with_unmapped_column_ids_still_get_distinct_stable_ids():
+    """Science 的栏位 id 是 1-column / 2-columns / 3-columns（不在 V1_COLUMNS 里）：三档稳定 id 也要各不相同。"""
+    rows = [
+        {
+            "check": "width_final",
+            "conditions": {},
+            "origin": {"catalog": "v1", "path": "page_columns", "column_id": cid},
+        }
+        for cid in ("1-column", "2-columns", "3-columns")
+    ]
+    ids = {sc.stable_id(r["origin"], r["conditions"]) for r in rows}
+    assert ids == {
+        "v1:page_columns#1-column",
+        "v1:page_columns#2-columns",
+        "v1:page_columns#3-columns",
+    }
+    # 认得的栏位照旧用条件里的名字
+    assert sc.stable_id(
+        {"catalog": "v1", "path": "page_columns", "column_id": "single-column"},
+        {"column": "single"},
+    ) == ("v1:page_columns#single")
