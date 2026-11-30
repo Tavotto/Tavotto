@@ -122,7 +122,9 @@ def test_unreadable_inputs_are_unknown_and_never_raise(tmp_path):
 
 def test_oversized_header_is_not_decoded(tmp_path, monkeypatch):
     p = _save(tmp_path, "a.png", Image.new("RGB", (40, 40), "white"))
-    monkeypatch.setattr(rk, "MAX_PIXELS", 100)  # 40×40 = 1600 > 100：头里就拒
+    from tavotto.rendercore import rasterstats
+
+    monkeypatch.setattr(rasterstats, "MAX_PIXELS", 100)  # 40×40 = 1600 > 100：头里就拒
     decoded = []
     real = Image.Image.load
     monkeypatch.setattr(Image.Image, "load", lambda self: decoded.append(1) or real(self))
@@ -145,6 +147,37 @@ def test_cache_hits_then_invalidates_on_change(tmp_path, monkeypatch):
     os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns + 5_000_000_000))
     rk.classify(p)
     assert len(calls) == 2  # mtime 变了：重新算
+
+
+def test_engine_module_stays_stdlib_only():
+    """Pillow 只在 rendercore 的 native 适配层里（进程边界文档）：engine/rasterkind.py 不 import PIL。"""
+    import ast
+    from pathlib import Path
+
+    tree = ast.parse(Path(rk.__file__).read_text(encoding="utf-8"))
+    mods = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            mods |= {a.name.split(".")[0] for a in node.names}
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            mods.add(node.module.split(".")[0])
+    assert "PIL" not in mods
+    assert mods <= {"functools", "os", "pathlib", "__future__"}, mods
+
+
+def test_missing_stats_are_unknown(tmp_path, monkeypatch):
+    """后端给不出统计（装不上 / 抛错）：unknown，不抛。"""
+    from tavotto import pdfbackend
+
+    rk._features_cached.cache_clear()
+    p = _save(tmp_path, "e.png", _line_chart())
+
+    def boom(path):
+        raise RuntimeError("backend down")
+
+    monkeypatch.setattr(pdfbackend, "raster_kind_stats", boom)
+    assert rk.classify(p)["status"] == "unknown"
+    rk._features_cached.cache_clear()
 
 
 def test_returned_dict_is_a_fresh_copy(tmp_path):
