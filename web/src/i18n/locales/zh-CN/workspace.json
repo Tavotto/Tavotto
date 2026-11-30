@@ -1763,6 +1763,7 @@
       "useIt": "用它",
       "adoptCandidate": "你的脚本在新环境里能画出图了。要改用这个环境吗？",
       "other": "我自己填…",
+      "sourceBuildTitle": "这个包没有现成的安装包，要在你电脑上编译，可能要几分钟，也可能失败。",
       "willInstall": "将要安装：{{packages}}",
       "readTitle": "AI 查看过",
       "pickFile": "选择文件…",

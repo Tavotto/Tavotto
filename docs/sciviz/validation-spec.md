@@ -16,7 +16,9 @@
 | `palette-line-markers` | visual | G-024 |
 | `log-axis-nonpositive` | encoding | G-001（V-001） |
 | `bar-baseline-truncated` | encoding | G-002（V-002） |
-| `legend-style-mismatch` | encoding | —（图例与它代表的系列样式不一致；规格全文在 `docs/rules/backend/profiles-and-preflight.md`） |
+| `legend-style-mismatch` | encoding | —（V-012；图例与它代表的系列样式不一致；规格全文在 `docs/rules/backend/profiles-and-preflight.md`） |
+| `errorbar-color-mismatch` | encoding | —（V-013，ADR 0219） |
+| `condition-style-mismatch` | visual | —（V-014，ADR 0219；worker 只产 inferred，暂不进问题面板） |
 
 ### V-001 对数轴上有画不出来的数据
 
@@ -268,6 +270,55 @@
   - 边界：恰好 0.25 mm（含等号）、差一点、贴边；clip 折叠；单点 / 闭合回边 / 水平线段的路径；同图例家族；隐藏图例的条目；
     恰好落在一半上的取整（1.25 → "1.2"）。
   - 判不了：bbox 读不懂（布尔、字符串）的元素不参与；图幅读不出来什么都不报；只有包围盒时只说「可能」、不冒充确定。
+
+### V-012 图例项的示意与它代表的数据画得不一样
+
+- **预检 id**：`legend-style-mismatch`（只此一份；#2342 合入，规格全文以 `docs/rules/backend/profiles-and-preflight.md`
+  的 `legend-style-mismatch` 一条为准，这里不另写一套）· **basis**：encoding · **状态**：已实现。
+- **来源证据**（ADR 0219 §一「第 1 期验收：外观相同，不代表来源相同」）：只有创建图例时实际传入的 artist
+  （`figcapture.install_legend_capture` 捕获，`legendmodel.bind_verified_sources` 按对象身份对上同一坐标轴里已画的系列）才算确证；
+  0034 的 `legend_entry.source_gid` / `follow_source` 按样式指纹、标签或位置猜，**不是**来源证据。twinx 合并图例里另一根轴的线不算确证。
+- **关系层怎么用它**：`engine/figrelations` 不另判、不另出发现——确证的项写一条 `certain` 的 `legend_entry->series` 关系
+  （`basis: captured`，`check` = `consistent` / `mismatch` / `unchecked`，取自 `legendmodel.legend_style_compared`）；
+  没确证的项不建关系、只登记实体。事实块的不一致行是 main 的 `figure_facts.legend_mismatch_facts`，关系层只补否定句，
+  且只对真比过的项说（全部比过 →「都对得上」；部分 →「已核对的 N 项未见不一致，其余 M 项未能确认来源」；有不一致 / 截断 / 一项没比过 → 不说）。
+- **修复**：`fix: none`，修法（`handle_*` 或 `binding = follow_source`）交给改图助手。第 1 期分支里做过的单项按钮「让图例跟随曲线」
+  未接入，等维护者看过界面再定。
+- **测试**：`tests/test_legend_style_mismatch.py`（真 worker，含 ADR 验收三例 + 维护者绿色 Blank）、golden `legend-style-*`；
+  关系层读它的部分在 `tests/test_figure_relations.py`（确证 → certain、代理 → 无关系、否定句只说比过的）。
+
+### V-013 误差线的颜色是另一个系列的颜色
+
+- **预检 id**：`errorbar-color-mismatch` · **basis**：encoding · **状态**：已实现（ADR 0219 第 1 期）。看护：`tests/test_figure_relations.py`（真 worker）、golden `relation-errorbar-*`。
+- **依据**：误差线跟着它的数据系列走；它着了**另一个**系列的颜色，读者会把不确定度归到那个系列 [推导]。
+- **适用**：同一子图里的误差棒（`ErrorbarContainer`）。
+- **两档把握**：
+  - `certain`：同一个 `ErrorbarContainer` 里有数据线（`fmt` 不是 `none`）——误差线与它的系列由 matplotlib 自己给出；
+  - `inferred`：`fmt="none"` 的误差棒，误差线中点与同一子图里唯一一条折线 / 散点的数据点逐点重合（只给助手）。
+- **检测逻辑**：误差线（竖线 / 横线）的颜色不同于自己系列的颜色、却等于同一子图里另一个系列的颜色时报。
+- **不报**：与自己系列同色；中性灰 / 黑（R = G = B）；误差线里不止一种颜色；同一子图里没有别的系列与它同色。
+- **严重度**：suggestion · **修复**：none（该以哪边为准由作者定，交给助手方案）。问题面板归 `color`。
+- **误差代表什么（V-004）**：同一份关系事实里记图中文字有没有写明 SD / SEM / CI（`inferred`：读文字得来）；**不出 issue**，只作为事实给助手
+  （「图中没写误差线代表什么」，不猜）。全称（standard deviation / standard error / confidence interval / 标准差 / 标准误 / 置信区间）
+  单独出现就算；缩写 SD / SEM / s.d. / std 只在同一段文字里还有误差语境（±、error、mean、n =、误差、均值 / 平均）时才算，
+  CI 只认带百分数的「95% CI」——「SEM image」（扫描电镜）、「SD card」、裸「CI」都不算写明了。
+  脚本图目前没有「需要你确认」那块界面（只有数据出图有），第 1 期不新造。
+- **测试**：正常：`errorbar(..., ecolor` 与线同色 / 黑色）；错误：`ecolor` 等于另一条曲线的色（certain）；
+  边界：`fmt="none"` 叠在另一条线上（inferred）；判不了：认关系出错 → `relations.status = unknown`，不出 issue。
+
+### V-014 同一条件在不同子图里换了颜色或标记
+
+- **预检 id**：`condition-style-mismatch` · **basis**：visual · **状态**：关系与发现已实现、只给改图助手（ADR 0219 第 1 期）；
+  预检折叠路径与文案已就位，但 worker 目前只产出 `inferred`，所以**不进问题面板**。看护：`tests/test_figure_relations.py`、golden `relation-condition-*`。
+- **依据**：组图里同一个条件（同一个图例标签）在各子图应保持同一种编码，否则读者要逐图重新对照 [推导；FDV 第 19 章色彩一致性]。
+- **适用**：≥ 2 个顶层子图（孪生轴算同一个子图）。
+- **两档把握**：一律 `inferred`。两边系列各自的 `label`（artist 属性）逐字相同是文字上的对应，不是 matplotlib 给的对应——
+  同名不代表同一条件来源（各子图的「Control」可能是不同实验的对照组，作者有意换色）；按 ADR 0219「认不准就不认」不进问题面板。
+  有独立来源证据（例如数据出图配方里的条件列）时再议升档。
+- **检测逻辑**：同一标签在每个子图里恰好一个系列、出现在 ≥ 2 个子图；比主色（线色 / 面色）与标记形状，不同就报，主语是后出现的那个子图里的系列。
+- **不报**：只有一个子图；标签只出现一次；同一子图里同名多条（认不准）；色图映射的系列（多种面色、带 `cmap` 数组）。
+- **严重度**：suggestion · **修复**：none（以哪边为准由作者定）。问题面板归 `color`。
+- **测试**：正常：两子图同名同色；错误：同名换色、同名换标记；边界：只出现一次、色图散点、孪生轴。
 
 ## 评测方法：人为埋缺陷的图集（2026-11-23 立，思路借自 ARS）
 

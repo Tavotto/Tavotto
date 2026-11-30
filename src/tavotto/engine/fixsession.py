@@ -28,7 +28,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
-from . import cli_failure, exectrace, fixtools, folderrepair, pool
+from . import cli_failure, deprepair, exectrace, fixtools, folderrepair, pool
 from .agent_runner import loop
 from .agent_runner.redact import NO_REDACTION, Redactor
 from .agent_runner.tools import Limits, RunEnvelope, Tool
@@ -40,6 +40,10 @@ LOG = logging.getLogger(__name__)
 
 #: 卡片等用户多久（秒）；到点回 `{"answer": "timeout"}`
 ASK_TIMEOUT = 600.0
+#: 经 CLI / MCP 接法时一次工具调用最长等多久（秒）：要容得下「等用户点卡」+ 最长的一次装包。最长的是源码构建
+#: （`deprepair.SOURCE_BUILD_TIMEOUT_S` = 1200 s，ADR 0221 修订 §九-1）——比它短，CLI 会在编译中途放弃这次调用、结果丢了而 pip 还在跑。
+#: `fixmcp.CALL_TIMEOUT`（MCP 桥到应用的那一跳）要比它略短，两者的关系由 `tests/test_fixtools_source_build.py` 钉。
+CLI_TOOL_TIMEOUT_S = int(ASK_TIMEOUT) + int(deprepair.SOURCE_BUILD_TIMEOUT_S) + 120
 #: 一次会话的预算。墙钟含用户读卡片、点按钮的时间，所以给得宽
 FIX_LIMITS = Limits(
     max_turns=80, max_total_tokens=1_200_000, max_seconds=3600.0, max_output_tokens=4096
@@ -222,6 +226,7 @@ not switch execution mode, change_python or install packages. Do NOT edit the sc
 user's image. Say in one plain sentence that the file is really an `actual` image saved with a `.ext` name and ask the user to \
 replace it with a real `claimed` file (or point the script at the right file), then finish `not_fixed`. If `file` is absent, say \
 "this image" instead of naming it.
+3j. NO READY-MADE WHEEL, TRY IT BUILT. Only when check_package_availability says `no_wheel_for_python` or `no_wheel_for_platform` for a package the script needs AND its `suggest` is absent (no other Python version would get a usable wheel), and the environment is the one Tavotto made for the project (change_python creates one), you may pass that one package in install_packages' `allow_source_build` (name it with a version bound such as `name>=<newest version>`, otherwise the installer just takes an older wheel and nothing is built; only one package per call; call check_package_availability first). The user is asked each time (it is built on their computer, takes minutes and may fail); everything else stays wheels only. Never use it to dodge a version conflict or a wrong package name. If the result says `source_build_no_compiler`, tell the user in one plain sentence what is missing (`needs_system_component`) and stop: Tavotto cannot install system tools yet and you must not try to with run_command.
 4. If you need something only the user knows, use ask_user (a multiple-choice question) or pick_file (the system file \
 chooser). Never ask for a password, key or token.
 5. If you cannot fix it, distinguish missing user inputs/environment failures from a product defect. If evidence \
@@ -1416,7 +1421,7 @@ def cli_launcher(
             mcp_command=[*mcp_launcher(), "--url", callback_url, "--fix-id", fix_id],
             mcp_name=fixmcp.SERVER_NAME,
             token_env=fixmcp.ENV_TOKEN,
-            tool_timeout_s=int(ASK_TIMEOUT) + 120,
+            tool_timeout_s=CLI_TOOL_TIMEOUT_S,
             deny=fixtools.readscope.deny_spec(),
         )
         argv, extra_env = ai_bridge.fix_cli_command(agent_id, run_ctx)

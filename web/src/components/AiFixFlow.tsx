@@ -280,7 +280,9 @@ function buildAiFixFlow(
               : ft('commandTitle')
             : card.template === 'adopt_candidate'
               ? ft('adoptCandidate')
-              : card.summary,
+              : card.source_build
+                ? ft('sourceBuildTitle')
+                : card.summary,
         slot: isCommand ? <CommandBlock card={card} /> : undefined,
         details: (
           <>

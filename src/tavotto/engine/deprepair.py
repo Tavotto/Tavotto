@@ -165,6 +165,9 @@ PLAN_TTL_S = 600.0
 
 #: pip 的超时。装一个带 wheel 的科研包通常几十秒；网络慢时给足。
 INSTALL_TIMEOUT_S = 900
+#: 点名放行源码构建时的总预算（ADR 0221 修订 §九-1）：编译一个科学包常要十几分钟，装包的 15 分钟不够；
+#: 仍有上限（失败原因在 Tavotto 控制面之外，不能无限等）。传了 `budget_s`，镜像保底按比例缩（总预算 / 3 = 400 s）。
+SOURCE_BUILD_TIMEOUT_S = 1200
 PIP_PROBE_TIMEOUT_S = 60
 SELFTEST_TIMEOUT_S = 180
 
@@ -2166,6 +2169,7 @@ def pip_install_argv(
     upgrade: bool = False,
     index_url: str | None = None,
     dry_run_report: str | None = None,
+    source_build: tuple[str, ...] | list[str] | None = None,
 ) -> list[str]:
     """安装命令——**唯一出处**，测试逐字节钉住。
 
@@ -2185,6 +2189,12 @@ def pip_install_argv(
       与真实安装同一口径；`--quiet` 会把慢但健康的解析误判成卡死、白白转镜像）。
       「这个环境里装 X 会得到哪一版」以安装器自己的回答为准，不另写一套 wheel 标签判断；默认 argv 一个字节不变。
 
+    * `source_build`（ADR 0221 修订 §九-1，`install_packages(allow_source_build=…)`）：**只有点名的包**放行源码构建——
+      在 `--only-binary=:all:` **之后**追加 `--no-binary <包名>`（每个名字一条，名字过 `argv_package_name` 重拼）。
+      pip 的 `FormatControl` 里「点名」压过 `:all:`（`get_allowed_formats`：先看 only_binary 里有没有这个名字，再看
+      no_binary 里有没有，最后才看 `:all:`），所以点名的包只许 sdist、其余依赖仍只许 wheel；**顺序不能反**——
+      `--only-binary=:all:` 出现在 `--no-binary` 之后会把先前点名的清空（`handle_mutual_excludes` 遇 `:all:` 先清两边）。
+      构建依赖（`setuptools` / `wheel` 等）由 pip 沿用同一份 format control 装，同样只许 wheel。默认（不传）argv 一个字节不变。
     * `index_url` 只有一个合法值：`PYPI_MIRROR_URL`（网络类失败、且用户没有自配源时的那一次重试，
       ADR 0111；`_run_pip_install` 是唯一传它的地方）。默认不带——先用官方 / 用户自己的配置。
 
@@ -2200,6 +2210,8 @@ def pip_install_argv(
         "--no-input",
         "--only-binary=:all:",
     ]
+    for name in source_build or ():
+        argv += ["--no-binary", argv_package_name(depresolve.normalize_distribution(name))]
     if index_url:
         argv += ["--index-url", index_url]
     if upgrade:
@@ -2235,9 +2247,12 @@ def _pip_install(
     upgrade: bool = False,
     on_mirror=None,
     on_source=None,
+    source_build: tuple[str, ...] | list[str] | None = None,
 ) -> tuple[str, str]:
     """跑一次 pip install（网络类失败 / 官方源太慢时按 `_run_pip_install` 的规则至多再走一次镜像）。
-    回 `("", 输出)` 表示成功，否则 `(错误码, 输出)`。"""
+    回 `("", 输出)` 表示成功，否则 `(错误码, 输出)`。
+
+    `source_build`（点名放行源码构建的包名）非空 = 编译安装：总预算换成 `SOURCE_BUILD_TIMEOUT_S`，`_PipWatch` 进「编译阶段放宽」模式。"""
     if depresolve.parse_requirement(requirement) is None:
         # 第二道门：真正拼进 argv 之前再验一次形状。第一道在解析处，
         # 这一道挡的是「以后有人从别的路径构造出需求串」。
@@ -2245,13 +2260,15 @@ def _pip_install(
     LOG.info("pip install: %s%s", requirement, " (upgrade)" if upgrade else "")
     return _run_pip_install(
         lambda index_url: pip_install_argv(
-            python, requirement, upgrade=upgrade, index_url=index_url
+            python, requirement, upgrade=upgrade, index_url=index_url, source_build=source_build
         ),
         python,
         cancel_ev,
         on_log,
         on_mirror=on_mirror,
         on_source=on_source,
+        budget_s=SOURCE_BUILD_TIMEOUT_S if source_build else None,
+        building=bool(source_build),
     )
 
 
@@ -2390,6 +2407,17 @@ _PIP_DOWNLOADING_RE = re.compile(
 _PIP_UNIT = {"bytes": 1, "b": 1, "kb": 1000, "mb": 1000**2, "gb": 1000**3}
 _PIP_NETWORK_PHASE = ("collecting", "downloading", "looking in indexes", "obtaining")
 _PIP_INSTALL_PHASE = ("installing collected packages",)
+#: 源码构建阶段的进度行（pip 默认不带 `-v`，编译期间这几行之后可能几分钟没有任何输出）。
+#: 只在 `_PipWatch(building=True)`（点名放行源码构建）时认；`Installing build dependencies` 不在其中——那一步在联网。
+_PIP_BUILD_PHASE = (
+    "getting requirements to build",
+    "preparing metadata",
+    "preparing editable metadata",
+    "building wheel",
+    "running setup.py",
+    "running command",
+    "created wheel",
+)
 
 #: `_PipWatch.reason` 的闭集（进日志）。
 PIP_SLOW_DOWNLOAD = "slow_download"
@@ -2408,8 +2436,12 @@ class _PipWatch:
     """官方源第一次尝试的测速（`_run_pip` 每 0.25 s 问一次 `verdict`）。判出来就是这次尝试的结局：
     `_run_pip` 杀掉 pip、回 `ERROR_TIMEOUT`，`reason` 说为什么（`PIP_SLOW_REASONS`）。"""
 
-    def __init__(self, started: float, first_deadline: float):
+    def __init__(self, started: float, first_deadline: float, *, building: bool = False):
         self.first_deadline = first_deadline
+        #: 点名放行源码构建（ADR 0221 修订 §九-1）：见到构建阶段的行之后不再按「联网阶段没动静」判卡住、也不再用
+        #: 「第一次尝试的预算」切走——编译很久不出一行是常态，杀掉它再去镜像重编只会更慢；总期限仍由 `_run_pip` 的 deadline 管
+        self.building = building
+        self.in_build = False
         self.last_line = started
         self.download: tuple[float, float] | None = None  # (这一行出现的时刻, 字节数)
         self.network_phase = True  # pip 起来先解析 / 下载
@@ -2426,12 +2458,19 @@ class _PipWatch:
             self.network_phase = True
             return
         self.download = None
-        if low.startswith(_PIP_INSTALL_PHASE):
+        if self.building and low.startswith(_PIP_BUILD_PHASE):
+            self.in_build = True
             self.network_phase = False
+        elif low.startswith(_PIP_INSTALL_PHASE):
+            self.network_phase = False
+            self.in_build = False
         elif low.startswith(_PIP_NETWORK_PHASE):
             self.network_phase = True
+            self.in_build = False
 
     def verdict(self, now: float) -> str:
+        if self.in_build:
+            return self.reason  # 编译中：不判慢 / 卡住 / 第一次预算（总期限在 `_run_pip`）
         if now >= self.first_deadline:
             self.reason = PIP_FIRST_BUDGET
         elif self.download is not None:
@@ -2489,6 +2528,7 @@ def _run_pip_install(
     on_mirror=None,
     on_source=None,
     budget_s: float | None = None,
+    building: bool = False,
 ) -> tuple[str, str]:
     """装包的执行器：先按 `build_argv(None)`（官方 / 用户配置）跑；网络类失败、或（没有自配源时）官方源
     太慢 / 用完第一次的预算，按 `build_argv(PYPI_MIRROR_URL)` **再跑一次**，日志里写明用了镜像、
@@ -2518,7 +2558,11 @@ def _run_pip_install(
     LOG.info("pip install：包源 %s", logsafe.known(source, PIP_SOURCES))
     if on_source is not None:
         on_source(source)
-    watch = _PipWatch(started, deadline - reserve) if source == PIP_SOURCE_PYPI else None
+    watch = (
+        _PipWatch(started, deadline - reserve, building=building)
+        if source == PIP_SOURCE_PYPI
+        else None
+    )
     code, out = _run_pip(build_argv(None), cancel_ev, on_log, deadline=deadline, watch=watch)
     # 第一次的结局**先**进 app.log，再决定换不换源：换源的话两次尝试各一条结局（#745 Codex P2）
     _log_pip_outcome(code, source)
@@ -2635,9 +2679,12 @@ def _run_pip(
             errors="replace",
             env=env,
             creationflags=runtime.CREATE_NO_WINDOW,
+            # POSIX 自成进程组：取消 / 超时能连 PEP 517 构建后端与编译器子进程一起收掉（`_kill`）；Windows 靠下面的 Job
+            start_new_session=os.name != "nt",
         )
     except OSError as exc:
         return ERROR_FAILED, str(exc)
+    _own_pip_tree(proc)
     if on_started is not None:
         try:
             on_started()
@@ -2671,18 +2718,65 @@ def _run_pip(
             reader.join(timeout=2.0)
             return ERROR_TIMEOUT, "".join(chunks)
     reader.join(timeout=5.0)
+    _close_pip_scope(proc)
     out = "".join(chunks)
     if proc.returncode != 0:
         return classify_pip_failure(out), out
     return "", out
 
 
+#: 真 `Popen` 类（测试会把 `subprocess.Popen` 换成桩，`isinstance` 不能对着被换掉的名字判）
+_REAL_POPEN = subprocess.Popen
+
+
+def _own_pip_tree(proc) -> None:
+    """给**自己刚起的** pip 配它的纳管范围（POSIX 进程组 / Windows Job Object），记在 `proc` 上给 `_kill` 用。
+
+    复用 `desktopproc._scope_for`（桌面进程所有者那一套，唯一出处）；只对真 `Popen` 生效（测试桩没有
+    自己的进程组，绝不拿桩的 pid 去发信号）。配不上就静默退化为只杀直接子进程。"""
+    if not isinstance(proc, _REAL_POPEN):
+        return
+    try:
+        from . import desktopproc
+
+        proc._tavotto_scope = desktopproc._scope_for(proc)  # noqa: SLF001
+    except Exception:  # noqa: BLE001 — 退化为只杀 pip 本身，不影响安装
+        LOG.debug("pip 进程树纳管失败，取消时只结束 pip 本身", exc_info=True)
+
+
 def _kill(proc: subprocess.Popen) -> None:
+    """结束这次 pip 及它起的整棵进程树（源码构建的后端 / 编译器），并等到树确认空再返回，
+    这样安装器返回、环境锁放掉之后不会还有构建进程在写环境。只动自己起的组 / Job，不按名字找。"""
+    scope = getattr(proc, "_tavotto_scope", None)
+    if scope is not None:
+        try:
+            scope.kill()
+        except Exception:  # noqa: BLE001
+            pass
     try:
         proc.kill()
         proc.wait(timeout=5.0)
     except (OSError, subprocess.SubprocessError):
         pass
+    if scope is not None:
+        try:
+            end = (
+                time.monotonic() + 5.0
+            )  # 组长已 reap；等组里其余成员（构建后端 / 编译器）也确认退出
+            while time.monotonic() < end and not scope.empty():
+                time.sleep(0.05)
+        except Exception:  # noqa: BLE001
+            pass
+        _close_pip_scope(proc)
+
+
+def _close_pip_scope(proc) -> None:
+    scope = getattr(proc, "_tavotto_scope", None)
+    if scope is not None:
+        try:
+            scope.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _run(argv: list[str], timeout: int) -> tuple[int, str]:
