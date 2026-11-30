@@ -23,14 +23,6 @@ export interface PairedFrameAuthority {
 }
 const MM_PER_PT = 25.4/72
 
-export function matchesComputedFrame(panel: PanelObject, frame: ComputedRenderFrame): boolean {
-  const [left, top, width, height] = frame.rect_pt
-  const origin = panel.chartFrame?.originPt
-  return origin?.[0] === left && origin[1] === top &&
-    Math.abs(panel.nativeW - width * MM_PER_PT) < 1e-6 &&
-    Math.abs(panel.nativeH - height * MM_PER_PT) < 1e-6
-}
-
 export function validComputedFrame(raw: unknown): raw is ComputedRenderFrame {
   if (!raw || typeof raw !== 'object') return false
   const f = raw as ComputedRenderFrame
@@ -65,9 +57,49 @@ export function sourceFrameValue(value: [number, number], authority: PairedFrame
   return [value[0]*(sw/w)+(-l/w), value[1]*(sh/h)+(-t/h)]
 }
 
+/**
+ * `sourceFrameValue` 的按 prop 版本（同一对适配器的反向）：所有帧相对 prop 的
+ * S 值换成 F 值。拖动手势的基准必须和量出来的框同处 F，否则「零位移」也会被
+ * 写入侧的 F→S 适配改掉一个分量（图例竖着拖却横向漂移就是这么来的）。
+ * 不认识的 prop 原样返回；数值形状不对也不猜（写入侧会照旧校验）。
+ */
+export function sourceFrameValueFor(
+  prop: string, value: unknown, authority: PairedFrameAuthority, inputIdentity: string,
+): unknown {
+  const f=checked(authority,inputIdentity),[sw,sh]=f.source_viewport_pt,[l,t,w,h]=f.rect_pt
+  const fx=-l/w, fy=-t/h, sx=sw/w, sy=sh/h
+  const px=(x:number)=>x*sx+fx
+  const py=(y:number)=>y*sy+fy
+  const nums=(n:number)=>Array.isArray(value)&&value.length===n&&value.every(v=>typeof v==='number'&&Number.isFinite(v))
+  if ((prop==='pos_frac'||prop==='loc_frac') && nums(2)) { const [x,y]=value as number[]; return [px(x),py(y)] }
+  if (prop==='size_frac' && nums(2)) { const [x,y]=value as number[]; return [x*sx,y*sy] }
+  if (prop==='endpoints_frac' && nums(4)) { const [x0,y0,x1,y1]=value as number[]; return [px(x0),py(y0),px(x1),py(y1)] }
+  if (prop==='points_frac' && Array.isArray(value) && value.length>=4 && value.length%2===0
+    && value.every(v=>typeof v==='number'&&Number.isFinite(v))) {
+    const out: number[] = []
+    for (let k=0;k<value.length;k+=2) out.push(px(value[k] as number),py(value[k+1] as number))
+    return out
+  }
+  if (prop==='position' && nums(4)) {
+    // axes.position 是 bottom-origin：S = [左, 底, 宽, 高]
+    const [x,y,ww,hh]=value as number[]
+    const bottom=1-fy-sy
+    return [x*sx+fx, y*sy+bottom, ww*sx, hh*sy]
+  }
+  return value
+}
+
 /** Move only the outer frame. Source S patches, data, units and science anchor stay. */
 export function computedFramePatch(panel: ComputedPanel, authority: PairedFrameAuthority, inputIdentity: string) {
-  const f=checked(authority,inputIdentity),[l,t,w,h]=f.rect_pt
+  const f=checked(authority,inputIdentity)
+  return framePatchFrom(panel,f)
+}
+
+/** `computedFramePatch` 的本体（origin delta 折进 x/y、重算 crop、native 尺寸与
+ * chartFrame 一起写）。fallible 的输入先算再改，失败抛错由调用方决定回滚语义。 */
+function framePatchFrom(panel: ComputedPanel, f: ComputedRenderFrame) {
+  if (!validComputedFrame(f)) throw new Error('exact computed frame is stale or unavailable')
+  const [l,t,w,h]=f.rect_pt
   const [oldL,oldT]=panel.chartFrame?.originPt ?? [0,0]
   if (![oldL,oldT].every(Number.isFinite)) throw new Error('invalid previous layout frame origin')
   const patch=frameGeometryPatch(panel,{
@@ -76,6 +108,22 @@ export function computedFramePatch(panel: ComputedPanel, authority: PairedFrameA
   },{rebaseOverrides:false})
   if (!patch) throw new Error('new frame does not intersect the user crop')
   return { ...patch, chartFrame:{version:1,renderProfile:'native-manifest/2',originPt:[l,t]} as ComputedChartView }
+}
+
+/**
+ * 被动变体（`useEngineSync` 的 nativeSizeFixes）：/2 渲染带回的 `render_frame` 原点与
+ * 面板持久化的 `originPt` 不一致时，走**同一个**帧适配（origin delta 进 placement、
+ * crop 重算、native 尺寸同批写）——被动同步本身就是渲染到达路径，不走
+ * `exactFrameAuthority` 的闸。帧无效或与用户裁剪不相交时返回 null：调用方保持
+ * 现状（持久化的坐标合同不因一次回退删掉），等下一次渲染再对版本。
+ */
+export function passiveComputedFramePatch(panel: ComputedPanel, renderFrame: ComputedRenderFrame):
+  ReturnType<typeof framePatchFrom> | null {
+  try {
+    return framePatchFrom(panel,renderFrame)
+  } catch {
+    return null
+  }
 }
 
 /** One existing transaction may call this after obtaining the exact paired frame.

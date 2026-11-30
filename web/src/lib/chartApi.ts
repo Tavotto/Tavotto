@@ -1,4 +1,4 @@
-// SVG 计算图表的服务调用（ADR 0182）。判据在后端（chartmodel/chartbind/
+// SVG 计算图表的服务调用（ADR-XXXX，SG10）。判据在后端（chartmodel/chartbind/
 // svgcompose）；这里只做形状化的请求/响应与稳定错误码透传，不做第二份判定。
 import type { ApiError, Manifest } from './api'
 import { apiUrl, withProject } from '@/lib/session'
@@ -50,6 +50,7 @@ export interface ChartBindLegendRequest {
 
 interface ChartBindBaseRequest {
   file: string
+  /** 校准时 /api/svg/chart/inspect 返回的场景摘要；后端核对 SVG 字节没变（ADR 0182 §1）。 */
   scene_digest: string
   chart_source?: ChartSourceRef
   axes_id: string
@@ -89,7 +90,8 @@ export interface ChartComputeResult {
   model_digest: string
   binding_digest: string
   engine: { matplotlib: string, numpy: string, tavotto: string }
-  /** 引擎算出 manifest 时就有（native-manifest/1、/2 都发）；老引擎不发。 */
+  /** 引擎算出 manifest 时就有（native-manifest/1、/2 都发）；老引擎不发。
+   * `/2` 的外框声明只在这里的 `manifest.render_frame`（ADR 0182 §2 第 3 点：产物顶层不另发一份）。 */
   manifest?: Manifest
 }
 

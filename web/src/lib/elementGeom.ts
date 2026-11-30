@@ -19,6 +19,7 @@ import {
   type PanelOverride,
 } from '@/types/document'
 import { effectiveOverride, isEffectiveOverrideAt } from '@/lib/effectiveOverride'
+import { chartFrameBaseline } from '@/lib/chartFrameAuthority'
 import { contentToPageVec, panelContentTransform } from '@/lib/panelTransform'
 import { structuralParent } from '@/components/inspector/roles/hierarchy'
 import { displayText } from './richText'
@@ -106,7 +107,7 @@ export function elementSnapCandidates(
     let [bx, by] = el.bbox
     const [, , bw, bh] = el.bbox
     if (draggableText) {
-      const a = anchorOf(panel, el)!
+      const a = displayAnchorOf(panel, el)!
       bx += a[0] - el.anchor![0]
       by += a[1] - el.anchor![1]
     }
@@ -276,10 +277,10 @@ export function snapKindOf(el: Pick<ManifestElement, 'gid' | 'role' | 'is_colorb
  */
 export function elementBoxOf(panel: PanelObject, el: ManifestElement): Rect4 | null {
   if (el.resizable && !el.geom_gid) {
-    const pos = positionOf(panel, el)
+    const pos = displayPositionOf(panel, el)
     return pos ? flipY(pos) : null
   }
-  const anchor = anchorOf(panel, el)
+  const anchor = displayAnchorOf(panel, el)
   if (anchor && el.anchor) {
     return [el.bbox[0] + anchor[0] - el.anchor[0], el.bbox[1] + anchor[1] - el.anchor[1], el.bbox[2], el.bbox[3]]
   }
@@ -302,8 +303,8 @@ export function geomTarget(
 }
 
 /** 元素当前的 axes position（优先取尚未渲染回来的 override） */
-export function positionOf(panel: Pick<PanelObject, 'overrides' | 'chartFrame'>, el: ManifestElement): Rect4 | null {
-  const ov = panel.chartFrame ? undefined : effectiveOverride(panel.overrides, el.gid, 'position')
+export function positionOf(panel: Pick<PanelObject, 'overrides'>, el: ManifestElement): Rect4 | null {
+  const ov = effectiveOverride(panel.overrides, el.gid, 'position')
   if (ov && Array.isArray(ov.value)) return (ov.value as number[]).slice(0, 4) as Rect4
   const f = el.editable.find((x) => x.prop === 'position')
   return Array.isArray(f?.value) ? ((f.value as number[]).slice(0, 4) as Rect4) : null
@@ -315,7 +316,7 @@ export function arrowEndpointsOf(
   el: ManifestElement,
 ): [number, number][] | null {
   if (!el.arrow_endpoints || el.arrow_endpoints.length < 2) return null
-  const ov = panel.chartFrame ? undefined : effectiveOverride(panel.overrides, el.gid, 'endpoints_frac')
+  const ov = effectiveOverride(panel.overrides, el.gid, 'endpoints_frac')
   if (ov && Array.isArray(ov.value) && ov.value.length === 4) {
     const v = ov.value as number[]
     return [
@@ -390,12 +391,41 @@ export function segIntersectsRect(
  */
 export function anchorOf(panel: PanelObject, el: ManifestElement): [number, number] | null {
   if (!el.anchor || !el.drag_prop) return null
-  const ov = panel.chartFrame ? undefined : effectiveOverride(panel.overrides, el.gid, el.drag_prop)
+  const ov = effectiveOverride(panel.overrides, el.gid, el.drag_prop)
   if (ov && Array.isArray(ov.value)) {
     const v = ov.value as number[]
     return [v[0], v[1]]
   }
   return [el.anchor[0], el.anchor[1]]
+}
+
+/**
+ * `anchorOf` 的**显示帧 F** 版本：/2 面板的 override 存 S，而 bbox、手势位移与
+ * 写入侧适配都在 F。量框 / 拖动的基准必须取这里——拿 S 当 F 用，零位移也会被
+ * 写回侧换掉一个分量（图例竖着拖却横向漂移）。
+ */
+export function displayAnchorOf(panel: PanelObject, el: ManifestElement): [number, number] | null {
+  const anchor = anchorOf(panel, el)
+  if (!anchor || !el.drag_prop) return anchor
+  if (effectiveOverride(panel.overrides, el.gid, el.drag_prop) === undefined) return anchor
+  return chartFrameBaseline(panel, el.drag_prop, anchor) as [number, number]
+}
+
+/** `positionOf` 的显示帧 F 版本（bottom-origin 由 `sourceFrameValueFor` 统一换算）。 */
+export function displayPositionOf(panel: PanelObject, el: ManifestElement): Rect4 | null {
+  const pos = positionOf(panel, el)
+  if (!pos) return pos
+  if (effectiveOverride(panel.overrides, el.gid, 'position') === undefined) return pos
+  return chartFrameBaseline(panel, 'position', pos) as Rect4
+}
+
+/** `linePointsOf` 的显示帧 F 版本（整条线的顶点一起换，不逐点各算一套）。 */
+export function displayLinePointsOf(panel: PanelObject, el: ManifestElement): [number, number][] | null {
+  const pts = linePointsOf(panel, el)
+  if (!pts) return pts
+  if (effectiveOverride(panel.overrides, el.gid, 'points_frac') === undefined) return pts
+  const flat = chartFrameBaseline(panel, 'points_frac', pts.flat()) as number[]
+  return Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i]!, flat[2 * i + 1]!])
 }
 
 /** 能参与多选对齐的元素：子图（含位图代理）与可拖动的文字 / 图例 */
@@ -572,7 +602,7 @@ export function alignEntries(
 
     if (el.resizable) {
       const target = geomTarget(manifest, el)
-      const pos = positionOf(panel, target)
+      const pos = displayPositionOf(panel, target)
       if (!pos) continue
       seen.add(key)
       out.push({
@@ -584,7 +614,7 @@ export function alignEntries(
       })
     } else if (el.line_points) {
       // 可逐段编辑的线：整条平移写全部顶点（与拖一段同一条 override，不混写 pos_frac）
-      const pts = linePointsOf(panel, el)
+      const pts = displayLinePointsOf(panel, el)
       const box = elementBoxOf(panel, el)
       if (!pts || !box) continue
       seen.add(key)
@@ -600,7 +630,7 @@ export function alignEntries(
         }),
       })
     } else {
-      const anchor = anchorOf(panel, el)
+      const anchor = displayAnchorOf(panel, el)
       if (!anchor || !el.anchor) continue
       seen.add(key)
       // bbox 是渲染那一刻的墨迹框；锚点若被 override 挪过，框要跟着挪同样的量。起手框只有
@@ -918,7 +948,7 @@ export function patchContents(
     }
 
     if (el.role !== 'text' && el.role !== 'patch') continue
-    const anchor = anchorOf(panel, el)
+    const anchor = displayAnchorOf(panel, el)
     if (!anchor || !el.drag_prop) continue
     const box = boxOf(el)
     const inside = containers.some(

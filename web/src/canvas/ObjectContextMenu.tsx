@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
-import { useChartBindStore } from '@/store/chartBindStore'
-import { engineTransport } from '@/lib/engineTransport'
 import { useTranslation } from 'react-i18next'
+
+import { useChartBindStore } from '@/store/chartBindStore'
 import {
   ArrowDownToLine,
   ArrowLeftRight,
@@ -107,6 +107,7 @@ import { PATH_COMMAND_ICONS } from '@/components/pathCommandIcons'
 import type { CanvasObject, PanelObject } from '@/types/document'
 import { objectLabel, panelRotation } from '@/types/document'
 import { isAdoptedPanel } from '@/lib/artifactValidation'
+import { useCanEditPanel } from '@/lib/panelEditability'
 
 /**
  * 画布对象的右键菜单（Prompt 18）。
@@ -155,11 +156,12 @@ export function ObjectContextMenu({
   at: { x: number; y: number }
   close: () => void
 }) {
-  useTranslation('workspace')
+  const { t } = useTranslation('workspace')
   useTranslation('inspector')
   const objects = useDocumentStore((s) => s.doc.objects)
   const ids = useSelectionStore((s) => s.ids)
   const obj = objects.find((o) => o.id === id)
+  const editable = useCanEditPanel(obj?.type === 'panel' ? obj : null)
   // 顺序 = 选择顺序（末位主选），与浮动栏 / OverlaySvg 同一份判据
   const selected = ids
     .map((sid) => objects.find((o) => o.id === sid))
@@ -175,7 +177,7 @@ export function ObjectContextMenu({
     : multi
       ? 'multi'
       : obj.type === 'panel'
-        ? obj.script || obj.chart
+        ? editable
           ? 'panel'
           : 'panel-layout-only'
         : obj.type === 'text' || obj.type === 'pathText'
@@ -225,16 +227,21 @@ export function ObjectContextMenu({
 
       {kind === 'panel' && <EditablePanelItems panel={obj as PanelObject} run={run} runAsync={runAsync} />}
       {kind === 'panel-layout-only' && <LayoutOnlyPanelItems panel={obj as PanelObject} run={run} />}
-      {!multi && obj.type === 'panel' && !obj.locked && obj.fileKind === 'svg' && !engineTransport() && (
-        <MenuItem icon={Pencil} data-quick-item="bind-chart"
-          onSelect={run(() => useChartBindStore.getState().openFor(obj))}>
-          {translate('workspace:chartBind.menu')}
-        </MenuItem>
-      )}
       {/* 静态 SVG 图拆成可编辑对象（ADR 0189）：判据只有 `canExplodeSvg`，与命令面板同一个 */}
       {!multi && canExplodeSvg(obj) && (
         <MenuItem icon={Spline} data-quick-item="explode-svg" onSelect={runAsync(() => explodeSvgPanel(obj.id))}>
           {translate('palette.commands.explode-svg.label', { ns: 'dialogs' })}
+        </MenuItem>
+      )}
+      {(obj as PanelObject).fileKind === 'svg' && (
+        <MenuItem
+          icon={Pencil}
+          data-quick-item="bind-chart"
+          onSelect={run(() =>
+            useChartBindStore.getState().openFor(obj as PanelObject),
+          )}
+        >
+          {t('workspace:chartBind.menu')}
         </MenuItem>
       )}
       {kind === 'text' && (
@@ -293,7 +300,7 @@ function EditablePanelItems({
       <MenuItem icon={Pencil} data-quick-item="edit-elements" onSelect={run(() => enterElementEdit(panel.id))}>
         {qe('editElements')}
       </MenuItem>
-      {panel.script && !panel.chart && <MenuItem icon={RefreshCw} data-quick-item="rebuild" onSelect={runAsync(() => rebuildPanel(panel.id))}>
+      {panel.script && <MenuItem icon={RefreshCw} data-quick-item="rebuild" onSelect={runAsync(() => rebuildPanel(panel.id))}>
         {qe('rebuild')}
       </MenuItem>}
       <CropItem panelId={panel.id} rotated={rotated} run={run} />
@@ -309,7 +316,7 @@ function EditablePanelItems({
       )}
       {/* 同步修改（2026-10-01 设计稿 C5 / C11：原在属性栏「源文件与高级」里）：
           既要有同脚本的兄弟图可去，也要这张图有修改可搬，两个条件缺一就不摆 */}
-      {edits > 0 && !panel.chart && hasSiblings && (
+      {edits > 0 && hasSiblings && (
         <MenuItem
           icon={ArrowLeftRight}
           data-quick-item="sync-overrides"

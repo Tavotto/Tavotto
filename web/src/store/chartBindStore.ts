@@ -1,12 +1,16 @@
 // 绑定草稿与文档分离；只有当前请求的成功预览才允许一次文档事务确认。
 import { create } from 'zustand'
 import { chartSourceFields } from '@/lib/chartSource'
+import { backendErrorText } from '@/lib/api'
 import { chartBind, chartCompute, chartInspect } from '@/lib/chartApi'
 import type { ChartComputeOptions, SceneInventory } from '@/lib/chartApi'
-import { validComputedFrame, type ComputedRenderFrame } from '@/lib/chartFrame'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
 import type { ChartSourceRef, PanelChartState, PanelObject } from '@/types/document'
 import { useDocumentStore } from '@/store/documentStore'
+import { renderRequestIdentity } from '@/store/renderStore'
+import { validComputedFrame, type PairedFrameAuthority } from '@/lib/chartFrame'
+import { graphicRank } from '@/lib/chartSceneNodes'
+import type { FigureOrigin } from '@/types/document'
 
 export type ChartBindStep = 'scene' | 'data' | 'confirm' | 'error'
 export interface ChartAxisForm {
@@ -118,6 +122,8 @@ interface ChartBindState {
   file: string | null
   chartSource: ChartSourceRef | undefined
   projectId: string | null
+  /** 打开那一刻面板的 figureOrigin（/2 配对帧身份的一部分，确认后不得漂移）。 */
+  figureOrigin: FigureOrigin | undefined
   openSeq: number
   requestSeq: number
   step: ChartBindStep
@@ -127,13 +133,14 @@ interface ChartBindState {
   /** 只属于当前草稿的原序编辑；不改变 PanelChartState 的语义模型。 */
   draftRender: ChartComputeOptions | null
   resultRender: ChartComputeOptions | null
-  documentContext: { documentId: string; loadSeq: number; canvasId: string } | null
+  documentContext: { documentId: string; loadSeq: number } | null
   panelInputKey: string | null
   form: ChartBindForm
   formRev: number
   result: (PanelChartState & { formRev: number }) | null
+  /** /2 预览这次 draw 的配对帧权威；确认时随同一事务采纳（ADR 0182 §2）。/1 预览为 null。 */
+  resultFrame: PairedFrameAuthority | null
   previewSvg: string | null
-  previewFrame: { frame: ComputedRenderFrame; revision: string } | null
   previewOk: boolean
   error: { code?: string, message: string } | null
   busy: boolean
@@ -156,14 +163,12 @@ interface ChartBindActions {
   confirmBinding: () => Promise<void>
   runPreview: () => Promise<void>
 }
-const invalidPreview = { result: null, resultRender: null, previewSvg: null, previewFrame: null, previewOk: false, busy: false, error: null }
-const panelInputKey = (panel: PanelObject) => JSON.stringify([
-  panel.fileId, panel.chart, panel.overrides, panel.chartSource, panel.chartFrame,
-])
+const invalidPreview = { result: null, resultRender: null, resultFrame: null, previewSvg: null, previewOk: false, busy: false, error: null }
+const panelInputKey = (panel: PanelObject) => JSON.stringify(panel.chartSource === undefined
+  ? [panel.fileId, panel.chart, panel.overrides] : [panel.fileId, panel.chart, panel.overrides, panel.chartSource])
 const ownsDocument = (s: ChartBindState) => {
   const doc = useDocumentStore.getState()
-  return !s.documentContext || (s.documentContext.documentId === doc.documentId
-    && s.documentContext.loadSeq === doc.loadSeq && s.documentContext.canvasId === doc.activeCanvasId)
+  return !s.documentContext || (s.documentContext.documentId === doc.documentId && s.documentContext.loadSeq === doc.loadSeq)
 }
 export const useChartBindStore = create<ChartBindState & ChartBindActions>()((set, get) => {
   const startRequest = () => {
@@ -177,34 +182,41 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       && cur.file === s.file && cur.formRev === s.formRev
       && currentProjectId() === s.projectId && ownsDocument(s)
   }
+  // 结果作废但这仍是最近一次请求（例如期间切了文档）：没有新请求来接管 busy，得在这里放掉，
+  // 否则按钮会一直置灰
+  const drop = (s: ChartBindState) => {
+    if (get().requestSeq === s.requestSeq && get().busy) set({ busy: false })
+  }
   const fail = (s: ChartBindState, err: unknown) => {
-    if (!ownsRequest(s)) return
-    set({ ...invalidPreview, error: { code: (err as { code?: string }).code, message: String(err) } })
+    if (!ownsRequest(s)) return drop(s)
+    set({ ...invalidPreview, error: { code: (err as { code?: string }).code, message: backendErrorText(err) } })
   }
   return {
-    open: false, panelId: null, file: null, chartSource: undefined, projectId: currentProjectId(),
+    open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, projectId: currentProjectId(),
     openSeq: 0, requestSeq: 0, step: 'scene', scene: null, draftSource: 'new', draftChart: null,
     draftRender: null, documentContext: null, panelInputKey: null,
     form: structuredClone(DEFAULT_FORM), formRev: 0, ...invalidPreview,
     openFor: (panel) => {
-      if (panel.fileKind !== 'svg' || !panel.fileId || panel.locked) return
+      if (panel.fileKind !== 'svg' || !panel.fileId) return
       const doc = useDocumentStore.getState()
       set(s => ({
         open: true, panelId: panel.id, file: panel.fileId,
-        chartSource: panel.chartSource === undefined ? undefined : structuredClone(panel.chartSource), projectId: currentProjectId(),
+        chartSource: panel.chartSource === undefined ? undefined : structuredClone(panel.chartSource),
+        figureOrigin: panel.figureOrigin === undefined ? undefined : structuredClone(panel.figureOrigin),
+        projectId: currentProjectId(),
         openSeq: s.openSeq + 1, requestSeq: s.requestSeq + 1, step: 'scene', scene: null,
         form: formFor(panel.chart), draftSource: panel.chart ? 'panel' : 'new',
         draftChart: panel.chart ? structuredClone(panel.chart) : null,
         draftRender: panel.chart || panel.overrides.length
-          ? { render_profile: panel.chartFrame?.renderProfile ?? 'native-manifest/1', overrides: structuredClone(panel.overrides) } : null,
-        documentContext: { documentId: doc.documentId, loadSeq: doc.loadSeq, canvasId: doc.activeCanvasId },
+          ? { render_profile: 'native-manifest/1', overrides: structuredClone(panel.overrides) } : null,
+        documentContext: { documentId: doc.documentId, loadSeq: doc.loadSeq },
         panelInputKey: panelInputKey(panel),
         formRev: 0, ...invalidPreview,
       }))
       void get().loadScene()
     },
     close: () => set(s => ({
-      open: false, panelId: null, file: null, chartSource: undefined, scene: null, draftSource: 'new', draftChart: null,
+      open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, scene: null, draftSource: 'new', draftChart: null,
       draftRender: null, documentContext: null, panelInputKey: null,
       projectId: currentProjectId(), openSeq: s.openSeq + 1, requestSeq: s.requestSeq + 1,
       ...invalidPreview,
@@ -254,10 +266,12 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       const s = startRequest()
       try {
         const scene = await (s.chartSource !== undefined ? chartInspect(s.file!, structuredClone(s.chartSource)) : chartInspect(s.file!))
-        if (!ownsRequest(s)) return
-        const graphic = scene.nodes.find(n =>
-          ['path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'image', 'use', 'g'].includes(n.tag)
-          && !['figure_1', 'patch_1'].includes(n.id))
+        if (!ownsRequest(s)) return drop(s)
+        // 默认挑最像数据的图元：有颜色的线 / 点 / 柱优先，坐标轴与刻度其次，容器 <g> 最后
+        const graphic = scene.nodes
+          .filter(n => ['path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'image', 'use', 'g'].includes(n.tag)
+            && !['figure_1', 'patch_1'].includes(n.id))
+          .sort((a, b) => graphicRank(a) - graphicRank(b))[0]
         const restored = s.draftSource === 'new' && s.formRev === 0 ? scene.restored_chart : undefined
         const render = restored && !s.draftRender ? scene.restored_render : s.draftRender
         const form = restored ? formFor(restored) : s.form
@@ -271,13 +285,12 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       } catch (err) { fail(s, err) }
     },
     confirmBinding: async () => {
-      const { file, scene } = get()
-      if (!file || !scene) return
+      if (!get().file || !get().scene) return
       const s = startRequest()
-      set({ result: null, previewSvg: null, previewFrame: null, previewOk: false })
+      set({ result: null, previewSvg: null, previewOk: false })
       try {
         if (s.draftChart && s.formRev === 0) {
-          if (!ownsRequest(s)) return
+          if (!ownsRequest(s)) return drop(s)
           set({ result: { ...structuredClone(s.draftChart), formRev: s.formRev },
             resultRender: s.draftRender ? structuredClone(s.draftRender) : null, busy: false, step: 'confirm' })
           await get().runPreview()
@@ -285,7 +298,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         }
         const f = s.form
         const result = await chartBind({
-          file, scene_digest: scene.scene_digest, ...chartSourceFields(s.chartSource),
+          file: s.file!, scene_digest: s.scene!.scene_digest, ...chartSourceFields(s.chartSource),
           axes_id: 'ax1', rect: f.rect, axes_nodes: f.axesNodes,
           y: { ...f.y },
           ...(f.xKind === 'categorical'
@@ -313,30 +326,61 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
             : {}),
           completeness: 'self-contained',
         })
-        if (!ownsRequest(s)) return
+        if (!ownsRequest(s)) return drop(s)
         const render = s.draftRender ? structuredClone(s.draftRender) : null
         if (render?.overrides.length) render.previous_chart = s.draftChart ? structuredClone(s.draftChart) : null
         set({ result: { ...result, formRev: s.formRev }, resultRender: render, busy: false, step: 'confirm' })
         await get().runPreview()
-      } catch (err) { fail(s, err) }
+      } catch (err) {
+        fail(s, err)
+        // ADR 0182 §1：源字节已变（409 chart_source_changed）就重新盘点场景，让用户对着新场景重新校准；
+        // 失败原因不静默吞掉——重查落定后把码回填到界面上。
+        // 旧校准（rect / 轴证据 / 选中节点 / 由旧来源恢复的图表）只对旧场景成立：新 digest 配旧值
+        // 再点一次预览，等于把旧轴刻度绑到替换后的图上。这里连同草稿一起作废，只保留用户敲的数据。
+        if ((err as { code?: string }).code === 'chart_source_changed') {
+          const data = { datasetText: get().form.datasetText, gridText: get().form.gridText }
+          set({
+            form: { ...structuredClone(DEFAULT_FORM), ...data },
+            formRev: 0, draftSource: 'new', draftChart: null, draftRender: null,
+            ...invalidPreview,
+          })
+          void get().loadScene().then(() => {
+            const cur = get()
+            if (cur.open && cur.openSeq === s.openSeq) {
+              set({ error: { code: 'chart_source_changed', message: backendErrorText(err) } })
+            }
+          })
+        }
+      }
     },
     runPreview: async () => {
       const { file, result, formRev } = get()
       if (!file || !result || result.formRev !== formRev) return
       const s = startRequest()
-      set({ previewSvg: null, previewFrame: null, previewOk: false })
+      set({ previewSvg: null, previewOk: false })
       try {
-        const opts: ChartComputeOptions = s.resultRender ? structuredClone(s.resultRender)
-          : { render_profile: 'native-manifest/2', overrides: [] }
-        const preview = await chartCompute(file, result, { ...opts, ...chartSourceFields(s.chartSource) })
-        if (!ownsRequest(s)) return
-        const frame = preview.manifest?.render_frame
-        const previewFrame = validComputedFrame(frame) && preview.render_revision
-          ? { frame, revision: preview.render_revision } : null
-        if (opts.render_profile === 'native-manifest/2' && !previewFrame) {
-          throw new Error('The chart preview has no valid paired frame.')
-        }
-        set({ previewSvg: preview.svg, previewFrame, resultRender: opts, previewOk: true, busy: false })
+        const opts: ChartComputeOptions | null = s.resultRender ? structuredClone(s.resultRender)
+          : s.chartSource !== undefined || s.form.legend.length > 0
+            ? { render_profile: 'native-manifest/1', overrides: [] }
+            : null
+        if (opts && s.chartSource !== undefined) Object.assign(opts, chartSourceFields(s.chartSource))
+        // N4 图例合同只在 /2 脚手架里有归属角色：缺省 profile 会落到 legacy 脚手架，
+        // 组合端按合同拒掉（compose_fragment_invalid）——首次绑图例也必须显式要 /2。
+        if (opts && s.form.legend.length > 0) opts.render_profile = 'native-manifest/2'
+        const preview = opts ? await chartCompute(file, result, opts) : await chartCompute(file, result)
+        if (!ownsRequest(s)) return drop(s)
+        // /2 完整显示框：这次 draw 的 render_frame 就是配对帧权威，确认时随同一事务采纳。
+        // 它在响应的 `manifest.render_frame`（ADR 0182 §2 第 3 点：产物顶层不另发一份）。
+        // inputIdentity 按「确认后面板」的形状取（overrides/chart/chartSource/figureOrigin/profile；
+        // chart 只取落盘的 model+binding，不带草稿的 formRev 临时键），与 exactFrameAuthority
+        // 事后重算的是同一串；/1 预览没有 render_frame，保持 null。
+        const frame = opts?.render_profile === 'native-manifest/2' ? preview.manifest?.render_frame : undefined
+        const resultFrame = frame && validComputedFrame(frame)
+          ? { frame, renderRevision: preview.render_revision,
+              inputIdentity: renderRequestIdentity(opts?.overrides ?? [],
+                { model: result.model, binding: result.binding }, s.chartSource, s.figureOrigin, 'native-manifest/2') }
+          : null
+        set({ previewSvg: preview.svg, previewOk: true, busy: false, resultFrame })
       } catch (err) { fail(s, err) }
     },
   }
@@ -349,5 +393,5 @@ export function chartBindConfirmReady(s: ChartBindState): boolean {
 
 /** 确认只作用于打开时那份面板输入，不能覆盖预览期间的新编辑。 */
 export function chartBindPanelUnchanged(s: ChartBindState, panel: PanelObject): boolean {
-  return !panel.locked && ownsDocument(s) && s.panelId === panel.id && s.panelInputKey === panelInputKey(panel)
+  return ownsDocument(s) && s.panelId === panel.id && s.panelInputKey === panelInputKey(panel)
 }

@@ -44,7 +44,7 @@ globalThis.fetch = (async (url: unknown) => {
   if (u.includes('/api/tutorial')) return new Response(JSON.stringify({ available: true, problems: [] }), { status: 200 })
   if (u.includes('/api/ai/capabilities')) {
     if (capsReply === 'fail') return new Response('{}', { status: 500 })
-    return new Response(JSON.stringify({ agents: [], endpoints: [], presets: [], checked_at_ms: 0, taf_enabled: capsReply === 'on' }), { status: 200 })
+    return new Response(JSON.stringify({ agents: [], endpoints: [], presets: [], checked_at_ms: 0, data_figure_enabled: capsReply === 'on' }), { status: 200 })
   }
   return new Response('{}', { status: 404 })
 }) as typeof fetch
@@ -196,7 +196,7 @@ describe('开关怎么拿：不闪、不阻塞', () => {
   it('助手面板已经探测过就直接用它的结果，不再多问一次', async () => {
     const spy = vi.spyOn(globalThis, 'fetch')
     useTafFlagStore.setState({ enabled: false, settled: false })
-    useAiStore.setState({ caps: { agents: [], endpoints: [], presets: [], checked_at_ms: 0, taf_enabled: true } })
+    useAiStore.setState({ caps: { agents: [], endpoints: [], presets: [], checked_at_ms: 0, data_figure_enabled: true } })
     await act(async () => useTafFlagStore.getState().refresh())
     expect(useTafFlagStore.getState().enabled).toBe(true)
     expect(spy).not.toHaveBeenCalledWith(expect.stringContaining('/api/ai/capabilities'), expect.anything())

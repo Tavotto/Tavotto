@@ -199,7 +199,6 @@ import {
 } from '@/lib/legendModel'
 import { mergeUnsupported, UnsupportedProps } from './UnsupportedProps'
 import { effectiveOverride } from '@/lib/effectiveOverride'
-import { usesFigureFrame } from '@/lib/figureFrame'
 import { figureFontChoice, figurePrimaryValue } from '@/lib/figureFontChoice'
 import { patchBoundsOf } from '@/lib/patchResize'
 import { PatchSizeControls } from './PatchSizeControls'
@@ -2174,7 +2173,6 @@ function isLogRange(prop: string, element: ManifestElement, panel: PanelObject):
 }
 
 function currentValue(panel: PanelObject, gid: string, field: EditableField): unknown {
-  if (panel.chartFrame && usesFigureFrame({ gid, prop: field.prop })) return field.value
   const ov = readPanelOverride(panel, gid, field.prop)
   return ov ? (field.prop === 'fontfamily' ? figurePrimaryValue(ov.value, field.value) : ov.value) : field.value
 }
@@ -3096,10 +3094,11 @@ function AxesSizeMm({
   if (!rect) return null
   const [figW, figH] = sizeMm
 
-  const write = (next: Rect4, key: string) =>
+  const write = (next: Rect4, key: string) => {
     setOverrides(panel.id, elMsg(key), [
       { gid: element.gid, prop: 'position', value: next.map(round4) },
     ])
+  }
 
   const figureMeta = (
     <span className="type-meta ml-auto min-w-0 shrink truncate tabular-nums">

@@ -49,17 +49,11 @@ export function frameSwitchAvailable(panel: PanelObject, manifest: Manifest | nu
 
 type Frac = { x: number; y: number; w: number; h: number }
 
-export function usesFigureFrame(o: Pick<PanelOverride, 'gid' | 'prop'>): boolean {
-  return o.prop === 'pos_frac' || o.prop === 'loc_frac' || o.prop === 'size_frac' ||
-    o.prop === 'endpoints_frac' || o.prop === 'position' || (o.gid === 'figure' && o.prop === 'size_mm')
-}
-
 /**
  * 把一条 override 的值从 figsize 的分数换到脚本图幅的分数（图内的元素留在原处）。
  * 只有值以图幅为基准的那几条要换（引擎 `overrides._FRAME_RELATIVE`）；其余原样。
  */
 function rebaseOverride(o: PanelOverride, f: Frac, frame: FrameGeometry): PanelOverride {
-  if (!usesFigureFrame(o)) return o
   const v = o.value
   const nums = (n: number) => Array.isArray(v) && v.length === n && v.every((x) => typeof x === 'number')
   // top-origin 分数的一点：x' = (x − 左) / 宽，y' = (y − 上) / 高
@@ -76,6 +70,13 @@ function rebaseOverride(o: PanelOverride, f: Frac, frame: FrameGeometry): PanelO
   if (o.prop === 'endpoints_frac' && nums(4)) {
     const [x0, y0, x1, y1] = v as number[]
     return { ...o, value: [...pt(x0, y0), ...pt(x1, y1)] }
+  }
+  // 折线的点列（任意偶数个 (x,y) 对）与 endpoints_frac 同基准（引擎 `overrides._FRAC_ANCHORED` 同一份清单）
+  if (o.prop === 'points_frac' && Array.isArray(v) && v.length >= 4 && v.length % 2 === 0
+    && v.every((x) => typeof x === 'number')) {
+    const out: number[] = []
+    for (let k = 0; k < v.length; k += 2) out.push(...pt(v[k] as number, v[k + 1] as number))
+    return { ...o, value: out }
   }
   if (o.prop === 'position' && nums(4)) {
     // axes.position 是 bottom-origin：图幅底边在 figsize 里的分数 = 1 − 上 − 高
