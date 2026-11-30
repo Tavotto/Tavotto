@@ -8186,6 +8186,7 @@ export default interface Resources {
           "read_run_report": "正在查看运行报告",
           "rollback": "正在撤销刚才的改动",
           "run_command": "正在运行命令…",
+          "run_environment_selftest": "正在重做环境自检",
           "search_fix_references": "正在查这个报错有没有人遇到过",
           "select_environment": "正在切换环境",
           "set_run_arguments": "正在填写运行参数",

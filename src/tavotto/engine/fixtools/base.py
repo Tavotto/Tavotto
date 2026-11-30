@@ -86,6 +86,9 @@ class FixContext:
     uninstaller: Callable[[str, list[str]], dict] | None = None
     #: `pip freeze` 文本 `(python) -> str | None`：成功回文本（全新空环境成功是 `""`），问不出来（退出码非 0 / 起不来）回 `None`
     freezer: Callable[[str], str | None] | None = None
+    #: 环境自检的现场复现执行器 `(python, *, probe: dict) -> dict`（`run_environment_selftest`）：返回 `worker_self_test` 的形状，
+    #: 并把账本 / stderr 写进 `probe`。None = 产品同一条 `deprepair.worker_self_test`；测试注入假的，绝不起真 worker
+    selftest_runner: Callable[..., dict] | None = None
     #: 另建合适版本的 Tavotto 私有环境 `({"version", "project"}) -> {"ok", "code", "message", "python"?}`；None = 缺省走 `pyversionfix`（`executors._default_python_changer`）；请求另带 `script`（项目相对，可缺）
     python_changer: Callable[[dict], dict] | None = None
     #: `convert_script` 的交接记录 `{"kind": "convert", "script": 项目相对 posix 路径, "library": 位图库}`：工具只记这一笔、不写任何文件，

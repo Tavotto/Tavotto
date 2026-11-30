@@ -224,6 +224,10 @@ order: 160
 - **pip exit 0 不等于修好了**：验证三层——import 那个包 / import matplotlib /
   **真起一次 worker 跑通 build**（`deprepair.worker_self_test`，argv 走
   `execspec.worker_argv` 那一份，不另拼）。
+  `worker_self_test(python, *, probe=None)`：修复会话的 `run_environment_selftest`（ADR 0221 §五）传一个 dict 进来，
+  build 请求多带 `selftest_probe: true`（worker 才在**成功与失败**的回复里多回 `selftest_zones` / `selftest_fidelity`，
+  见 `worker.selftest_probe_facts`），并把 `reply` 与 stderr 尾部（自检临时根已换成 `<selftest>`）写回这个 dict；
+  不传 = 请求与返回逐字节同旧（看护 `tests/test_fixtools_environment_selftest.py`）。
 - **安装期间那个环境上不许有 worker**：`pool.mutating_environment()` 先把该
   解释器上的会话全停、并让 `pool.get()` 拒起新会话（`environment_mutating`）。
   锁的粒度是**一个环境**，不是全局。装完 `pool.invalidate()` 点名作废——

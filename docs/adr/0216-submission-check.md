@@ -53,6 +53,8 @@
 
 修正（图宽、字号、字体……）写进对应画布的文档，一次 commit、一步撤销；导出的文件与项目一致，不出现「交出去的图和项目里的不一样」。
 
+撤销历史本来就是**每块画布各一份**（切画布时换入换出）。所以「一步撤销」落成：这次改到的每块画布各记一条历史，标签相同；在哪块画布上按 ⌘Z 就撤回那块画布的这一次。不在当前打开的画布由 `documentStore.commitCanvas` 写快照、压进那块画布自己的撤销栈，切过去照常撤销 / 重做。
+
 ### 四、表达纪律（数据撑不起的不说）
 
 - 只有原文写了 must / required 才标「必须」，写了 should / recommended 才标「建议」；Wiley 一类没有情态词的（v2 大量 `unspecified`）什么都不标。
@@ -143,6 +145,12 @@
   - `text.family`：`canvas, texts, family`，`family` 必须取自那条要求的名单。
   - 字号与字体两类操作由开源侧**交给免费的 specfix 事务落地**（`specfix.transaction`，只修 `texts` 对应的元素，目标值写进这次事务用的规范）：层级、回滚、真实渲染裁决都照单图修正走，不另写一份改字号的逻辑。specfix 没修成的那条退回 `confirm`。
 - **分图标签不能一起改**：这本刊有 `text_role = panel_label` 的要求时，`text.size` 不许带 `panel_label = true` 的文字；画布 `panel_labels_known = false` 时，这块画布上那条 `font_size_max` 只回 `confirm`。
+- **组件怎么对待带条件的行**（2026-11-30 实现组件时按 rev27 真实刊包核出来的口径）：期刊线照原文把范围抄进 `condition_text`，同时在原文字面写明时补有名字的条件（`text_role`、`column`）。所以 `has_condition_text = true` 很常见（Nature 的「all other text」7 pt 上限就是），它本身**不**挡按钮，按检查项分：
+  - 栏宽：每档各一条、互为备选。图已经是某一档时，那档判过的回 `pass`、其余档回 `not_applicable`；一档都不是时，能改宽度的画布每档各给一个 `canvas.width`：离现在宽度 15% 以内的只有一档、并且是判过的行，那档回 `fixable`（第一次核对就改，与免费的 `fix_to_journal` 同一个判据 `FIX_AUTO_COLUMN_TOLERANCE`），其余回 `choose`；没有或不止一档在 15% 以内，几档都回 `choose`（§五「栏宽不唯一」）。栏宽行的条件文字多半就是「single column」这类栏名，不看它。开源侧按最终页宽再定一次：最终是某一档时，别的档一律 `not_applicable`，不再给按钮。
+  - 字号：`text_role` 只认 `panel_label` / `other_text`，别的取值或带 `column` 条件只回 `confirm`。只改这条要求管的、不满足的、可编辑的文字，目标值就是要求的数（页面上的有效字号）；有不满足的文字改不了（画布级文字），这块画布只回 `confirm`。判过的行带条件文字时回 `choose` 不回 `fixable`，不在第一次核对时自动改。
+  - 字体：只有不带条件文字、条件里只有 `text_role`（或没有）、语气不是 `example` / `permitted` 的名单才给 `text.family`。「Symbol font for Greek characters」这种范围只写在文字里的名单，组件分不出管哪些字，只回 `confirm`。代价：原文「sans-serif, preferably Helvetica or Arial」那类名单若把「sans-serif」记进条件文字，也只回 `confirm`、不出「换成 Arial」；要出按钮，期刊库得先让两者在结构上分得开（例如给 Symbol 那类记 `text_role`），再放宽这一条。
+  - 位图分辨率、数据线宽：判过的行看画布的 `preflight` 里有没有对应规则，没有回 `pass`，否则 `confirm`，不给操作。
+  - 每条要求对每块画布都回一项 `per_canvas`；一个操作只属于一条要求、一块画布。满足了但不是判过的行回 `confirm`（不给操作）：`pass` 只给判过的行。
 - 开源侧逐条校验：`ref` 是本次发出去的、数值有限、字号在 1–200 pt、图幅不越过 2000 mm、字体在名单里、`pass` 只落在判过的行上、操作不指向 `editable = false` 的文字。
 - **`pass` 由开源侧在最终画布上重新判**：栏宽按最终页宽；其余按 `journals.SEVERITY_BUMP` 找到预检规则，对最终渲染再跑一次免费预检，不报才算。组件说 `pass` 但重判不符合的，退回 `confirm`。用户点了却没改成的，同样退回 `confirm`，按钮不再出现。
 - 落地后再核一遍：specfix 实际改动的元素必须都在这条操作的 `texts` 里，并且没有分图标签。改完重新量，用量到的值对照要求判状态，不信组件给的 `size_pt`。图宽改动先落、重新量，再算字号（有效字号 = 字号 × 缩放）。**任何一条不过，整份结果作废**，按「这次没法一键改」处理，所有要求退回 `confirm`，文档不动。未知的 op 或 state 同样整份作废。

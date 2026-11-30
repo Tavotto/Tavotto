@@ -1728,6 +1728,9 @@ class Worker(wireproto.V1Handler):
         self._probe_misses = figcapture.ProbeMisses()
         #: 守卫拦下的关键文件操作账本（P01a）：`build()` 里换成这一轮的那本，模块级 `BLOCKED_OPS` 指向同一本。
         self._blocked_ops: "figcapture.BlockedFileOps | None" = None
+        #: build 载荷带 `selftest_probe: true`（只有修复会话的环境自检探针会发，ADR 0221 §五）才为真：
+        #: 之后成功与失败的回复都带账本的位置类别与摘要。不带就一字不变。
+        self._selftest_probe = False
         SESSION = SafeSession(self.out_dir, self.preview_dpi)
         SESSION.frame_project_root = str(self.figures_dir)
         SESSION.savefig_observations = figcapture.SavefigObservations(
@@ -2982,6 +2985,28 @@ class Worker(wireproto.V1Handler):
         except Exception:  # noqa: BLE001
             return []
 
+    def configure_selftest_probe(self, payload: dict) -> None:
+        """协议层钩子：build 载荷里的 `selftest_probe`（布尔）。别的值一律当没给。"""
+        self._selftest_probe = payload.get("selftest_probe") is True
+
+    def selftest_probe_facts(self) -> dict:
+        """协议层钩子：探针开关打开时，回复（成功与失败都）带账本的**位置类别**与摘要；没开就 `{}`。
+
+        `selftest_zones` = `BlockedFileOps.zones`（`[{op, kind, zone, count}]`，路径不出进程）；
+        `selftest_fidelity` = 账本 `summary()`（闭集枚举 + 计数）。位置的根：输出目录、会话沙盒、项目（图库根）、系统临时目录。"""
+        ledger = self._blocked_ops
+        if not self._selftest_probe or ledger is None:
+            return {}
+        import tempfile
+
+        roots = [
+            ("out", self.out_dir),
+            ("sandbox", self.sandbox),
+            ("project", self.figures_dir),
+            ("temp", tempfile.gettempdir()),
+        ]
+        return {"selftest_zones": ledger.zones(roots), "selftest_fidelity": ledger.summary()}
+
     def external_module_facts(self) -> dict:
         """协议层（`wireproto`）的钩子：build 失败的错误也带上同一份事实（成功路径在 `build_result`）。
         没有就回 `{}`——响应形状与没装这层观察时逐字节相同（加字段，不升协议版本）。"""
@@ -3142,6 +3167,7 @@ class Worker(wireproto.V1Handler):
             **self._probe_miss_facts(),
             # 脚本自己加进 sys.path 的项目外目录里加载过的本地模块（诊断包「脚本源码」用）：同样只在有时才有
             **self.external_module_facts(),
+            **self.selftest_probe_facts(),
             # 本次 build 实际用到的每一问（ADR 0099 §二）：写回的一次性重放按它严格重放；T08 起带上下文摘要，
             # 口令那一问只有 `secret: true`、没有答案（记账里本来就没有）
             "script_inputs": [

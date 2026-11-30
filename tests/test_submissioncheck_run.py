@@ -475,3 +475,132 @@ def test_read_only_canvas_text_over_the_limit_keeps_the_row_in_confirm():
     )
     by_id = {r["id"]: r for r in out["requirements"]}
     assert by_id["v1:max_font_size_pt"]["state"] == "confirm"
+
+
+def _columns_solver(state):
+    """单栏 89 / 双栏 183 两档：已经对上的那档 pass、另一档 not_applicable；都没对上就两档都 choose。"""
+
+    def make(payload):
+        canvas = payload["canvases"][0]
+        reqs, ops = [], []
+        for value in (89, 183):
+            ref = _row_ref(payload, "width_final", value)
+            if state == "matched":
+                st = "pass" if abs(canvas["width_mm"] - value) <= 0.5 else "not_applicable"
+                reqs.append(
+                    {"ref": ref, "state": st, "per_canvas": [{"canvas": "c1", "state": st}]}
+                )
+                continue
+            oref = f"o{value}"
+            ops.append({"ref": oref, "op": "canvas.width", "canvas": "c1", "width_mm": value})
+            reqs.append(
+                {
+                    "ref": ref,
+                    "state": "choose",
+                    "per_canvas": [{"canvas": "c1", "state": "choose", "ops": [oref]}],
+                }
+            )
+        return {"requirements": reqs, "ops": ops}
+
+    return _solver_with(make)
+
+
+def test_a_figure_already_at_single_column_does_not_ask_about_double():
+    """栏宽几档互为备选：图已经是 89 mm，183 那条是「不适用」，不进「需要你确认」。"""
+    m = _manifest()
+    m["size_mm"] = [89.0, 60.0]
+    out = sc.run(
+        [_canvas(m)], journal_id="nature", profile=PROFILE, solver=_columns_solver("matched")
+    )
+    by_id = {r["id"]: r for r in out["requirements"]}
+    assert by_id["v1:page_columns#single"]["state"] == "pass"
+    assert by_id["v1:page_columns#double"]["state"] == "not_applicable"
+
+
+def test_choosing_single_column_settles_the_double_column_row():
+    """81.3 mm 两档都要选；点了单栏，落成 89 mm 后双栏那条不再给按钮。"""
+    m = _manifest()
+    m["size_mm"] = [81.3, 54.8]
+    out = sc.run(
+        [_canvas(m)],
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v1:page_columns#single"],
+        solver=_columns_solver("choose"),
+    )
+    assert out["canvases"][0]["page"]["w"] == 89
+    by_id = {r["id"]: r for r in out["requirements"]}
+    assert by_id["v1:page_columns#single"]["state"] == "fixed"
+    assert by_id["v1:page_columns#double"]["state"] == "not_applicable"
+
+
+def test_without_a_choice_both_columns_stay_to_choose():
+    m = _manifest()
+    m["size_mm"] = [81.3, 54.8]
+    out = sc.run(
+        [_canvas(m)], journal_id="nature", profile=PROFILE, solver=_columns_solver("choose")
+    )
+    assert out["canvases"][0]["page"]["w"] == 81.3
+    by_id = {r["id"]: r for r in out["requirements"]}
+    assert by_id["v1:page_columns#single"]["state"] == "choose"
+    assert by_id["v1:page_columns#double"]["state"] == "choose"
+
+
+def test_accepting_both_columns_at_once_changes_neither():
+    """组头「全部处理」把单栏、双栏都点了：一块画布只能是一档宽度，两条都留在「要你选」，图幅不动。"""
+    m = _manifest()
+    m["size_mm"] = [81.3, 54.8]
+    out = sc.run(
+        [_canvas(m)],
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v1:page_columns#single", "v1:page_columns#double"],
+        solver=_columns_solver("choose"),
+    )
+    assert out["canvases"][0]["page"]["w"] == 81.3
+    assert not out["canvases"][0]["figures"][0]["patches"]
+    by_id = {r["id"]: r for r in out["requirements"]}
+    assert by_id["v1:page_columns#single"]["state"] == "choose"
+    assert by_id["v1:page_columns#double"]["state"] == "choose"
+
+
+def test_two_rows_for_the_same_limit_are_both_fixed_by_one_change():
+    """同一个 7 pt 上限在原文里记了两条（「all other text」与「Maximum text size」）：第一条改完，第二条已经成立，
+    算改成了，不因为 specfix 这次没东西可改就退回 confirm。"""
+    from test_submissioncheck import _bundle, _fact
+
+    bundle = _bundle(
+        _fact("a", "font_size", "lte", 7, "pt", conditions={"text_role": "other_text"}),
+        _fact("b", "font_size", "lte", 7, "pt", condition_text="Maximum text size"),
+    )
+    m = _manifest()
+    c = _canvas(m)
+
+    def make(payload):
+        texts = payload["canvases"][0]["texts"]
+        body = [t["ref"] for t in texts if t["size_pt"] > 7 and not t["panel_label"]]
+        reqs, ops = [], []
+        for i, r in enumerate(x for x in payload["requirements"] if x["check"] == "font_size_max"):
+            ops.append(
+                {"ref": f"o{i}", "op": "text.size", "canvas": "c1", "texts": body, "size_pt": 7}
+            )
+            reqs.append(
+                {
+                    "ref": r["ref"],
+                    "state": "fixable",
+                    "per_canvas": [{"canvas": "c1", "state": "fixable", "ops": [f"o{i}"]}],
+                }
+            )
+        assert len(reqs) == 2 and body
+        return {"requirements": reqs, "ops": ops}
+
+    out = sc.run(
+        [c],
+        journal_id="nature",
+        profile=PROFILE,
+        accept=["v2:a", "v2:b"],
+        solver=_solver_with(make),
+        bundle=bundle,
+    )
+    states = {r["id"]: r["state"] for r in out["requirements"]}
+    assert states["v2:a"] == "fixed" and states["v2:b"] == "fixed"

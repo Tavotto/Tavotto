@@ -9,6 +9,7 @@ import foldVectors from '../../../tests/golden/journal_v2_fold_vectors.json'
 import { setLocale } from '@/i18n'
 import { journalOverride, listJournals, loadCatalog, type JournalCatalog } from './journals'
 import { fieldLabel, pickJournal, valueText } from './journalPick'
+import { V1_STAGES, V2_CONFIRM_LISTS, V2_CONFIRM_UNITS } from './checkCatalog'
 import {
   applyV2,
   confirmEntries,
@@ -210,6 +211,21 @@ describe('后端折叠向量（tests/golden/journal_v2_fold_vectors.json）过�
       const out = applyV2(bind(), got!)
       for (const entry of Object.keys(got!.rules).map((p) => out.journalSources![p])) expect(isV2Source(entry)).toBe(true)
     }
+  })
+})
+
+describe('检查项清单的生成物（ADR 0218，web/src/lib/checkCatalog.ts）', () => {
+  it('「需要你确认」闭集里的每个（主语 × 单位）和名单主语，词表里都有标签', () => {
+    const paths = [
+      ...Object.entries(V2_CONFIRM_UNITS).flatMap(([s, units]) => units.map((u) => `v2.${s}_${u}`)),
+      ...V2_CONFIRM_LISTS.map((s) => `v2.${s}`),
+    ]
+    expect(paths.length).toBeGreaterThan(0)
+    for (const path of paths) expect(fieldLabel(path), path).not.toMatch(/_/)
+  })
+
+  it('确认行的阶段只认 v1 三档，其余按 any', () => {
+    expect([...V1_STAGES]).toEqual(['any', 'submission', 'production'])
   })
 })
 
