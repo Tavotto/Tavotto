@@ -952,6 +952,8 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 - **查询原文只存在于内存的 `Turn.native`**：它不是 `ToolResult`，所以不会进 `ctx.transcript`（诊断包「修复经过」）；审计 / usage 事件只有次数；不请求 `include: web_search_call.action.sources`。**别把 `Turn.native` 序列化到任何地方。**
 - **同意**：`FixSessions._work` 在 `loop.run` 之前（工作线程里，不在会话锁内）先问 `change.approve(ctx, "server_web_search", …)`，每会话一次。同意才设 `HttpModel.server_tools_resolver`（默认 None = 永远不附带）并给系统提示加一句「查询里不要放路径、用户名、项目名、数据内容」（`FixToolset.web_search_rule`，没同意时系统提示逐字不变）；拒绝 / 超时 / 取消 = 本会话不附带。解析器**每次构造请求时按当前路由**（`base_url` + 协议）解析，所以第一轮换协议后不会把工具带到不支持的路由上。卡片文案在前端按 `card.tool === 'server_web_search'` 走 i18n（`workspace.json` 的 `aiFix` 下 `searchTitle` / `searchConfirm`）。
 - **提供方拒绝该工具**（账号没开通 / 型号不支持，通常是 400）：带工具的请求在**从未成功过**时被 400 / 422 拒了，`HttpModel` 去掉服务端工具重发一次，本会话不再附带；**不看响应体、不写 `dropped_fields`、不写连接记录**。带工具成功过之后的 400 不再归咎于它。
+- **混合回合**（同一轮既有未执行的服务端搜索、又有本地工具调用）：下一条 user 消息只能含 `tool_result`，所以 loop 在这种回合后**不追加预算提醒等 user 文本**（`_server_call_pending`），提醒级别不记，顺延到下一轮补发。
+- **降级重发前清历史**：去掉服务端工具重发前，`_strip_server_blocks` 剔除历史里的 `server_tool_use` / `*_tool_result` / `web_search_call` 与文本块的 `citations`，剔空的 assistant 轮整条删掉；否则残留块在没有工具定义的请求里会让重发也 400。
 - **审计**（ADR 0149 §五）：会话收尾写一行 `tool=server_web_search, tier=outward, args={"uses": N}`，同意是 `approved_by=user`、拒绝是 `blocked`（N=0）。只有次数，不记查询。
 - **看护**：`tests/test_fix_provider_web_search.py`（金样请求体、块解析与回放、目录登记、拒绝降级、pause 续接、会话级同意 / 拒绝 / 不支持 / Bearer、哨兵查询串不出现在审计 / 转录 / 诊断 / 公开状态）、`web/src/components/AiFixFlow.test.tsx`。**没有真服务验证**：两个工具标识与 OpenAI `store=false` 下回放 `web_search_call` 条目是否被接受，都只按文档核对。
 
