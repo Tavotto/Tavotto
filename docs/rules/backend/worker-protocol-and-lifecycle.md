@@ -345,7 +345,8 @@ safe 回执的私有 instance 含实际 execution ID，透明重开不靠未变�
   `StdoutTail` 没有 `reconfigure` / `buffer`，第一行就调它的脚本一张图也出不来（#1541）；`import_module(stem)` 把
   `4-51.名称` 的点号当包分隔符（#1590）；`redirect_stdout` 只换 Python 层，子进程打一行字就进协议管道（#1643）。看护：只靠人记。
 - **起后台线程或线程池的地方配好收尾，用例与夹具在 reset / teardown 里 join（错题本 L-064 升级，2026-12-01）。** 自建
-  `ThreadPoolExecutor` 或线程，在同一处写好 close（`shutdown(wait=False, cancel_futures=True)` 或 join），等待给上限或标 daemon；
+  `ThreadPoolExecutor` 或线程，在同一处写好收尾：先让在飞的任务停得下来（事件或时限），再 `shutdown(cancel_futures=True)` 或 join 等它退出；
+  `shutdown(wait=False)` 只是不再接活，在飞的任务照样让非 daemon 线程活到解释器退出；确实要限时放弃的才标 daemon；
   替换、包装 close 时把原来的也调上；夹具开头先停掉进程级后台线程。新增后台线程的 PR 本机整文件跑一次并看进程退出码，不只看摘要。
   为什么：线程在 fixture teardown 与 monkeypatch 撤销后才投递，调用到真函数，空闲机器量不到、CI 每个 session 漏一条（2026-09-20，#440）；
   2026-11-27 前面用例留下的 AI 心跳线程按全局路径建库，Windows 合并组红（#2319）；2026-11-28 量子图的线程池从不 shutdown，后来又把 close
