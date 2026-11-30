@@ -354,8 +354,9 @@ def _user_agent() -> str:
 
 
 def _http_get(url: str, accept: str, max_bytes: int) -> Fetched:
-    """真实出站。先过 `url_refusal`（造错地址是缺陷，不是出站）；没有任何凭据头。"""
-    if url_refusal(url) is not None:
+    """真实出站。先过 `url_refusal`（造错地址是缺陷，不是出站）——Tavotto 自己造的 issues 搜索地址除外
+    （`is_internal_search_url`；#2406 Codex：否则正式出站里两处 issues 来源永远是 unreachable）；没有任何凭据头。"""
+    if url_refusal(url) is not None and not is_internal_search_url(url):
         raise FetchError("bad_url")
     req = urllib.request.Request(  # noqa: S310 - https + 白名单主机
         url, headers={"Accept": accept, "User-Agent": _user_agent()}, method="GET"
@@ -519,6 +520,21 @@ def _search_term(line: str) -> str:
     return re.sub(r"\s+", " ", re.sub(r"[^\w .,/=\-]", " ", line)).strip()
 
 
+def is_internal_search_url(url: str) -> bool:
+    """Tavotto 自己造的 GitHub issues 搜索地址（`github_search_url` 的形状）。只有它可以带 query；
+    模型挑地址的 `read_reference` 仍先过 `url_refusal`，到不了这里。"""
+    parts = urllib.parse.urlsplit(url)
+    return (
+        parts.scheme == "https"
+        and parts.hostname == "api.github.com"
+        and parts.port is None
+        and not parts.username
+        and parts.path == _SEARCH_PATH
+        and parts.fragment == ""
+        and len(url) <= 600
+    )
+
+
 def github_search_url(owner: str, repo: str, line: str) -> str:
     qualifier = f" repo:{owner}/{repo} is:issue"
     term = _search_term(line)[: max(0, GITHUB_Q_MAX - len(qualifier))].rstrip()
@@ -534,15 +550,7 @@ def github_search_url(owner: str, repo: str, line: str) -> str:
 def _fetch_json(fetch: Fetcher, url: str, *, allow_search: bool = False) -> tuple[str, object]:
     """→ (状态, 解析结果)。造出来的搜索地址只在这里放宽「不许 query」，且只放宽 `/search/issues` 这一条。"""
     if allow_search:
-        parts = urllib.parse.urlsplit(url)
-        ok = (
-            parts.scheme == "https"
-            and parts.hostname == "api.github.com"
-            and parts.path == _SEARCH_PATH
-            and parts.fragment == ""
-            and len(url) <= 600
-        )
-        if not ok:
+        if not is_internal_search_url(url):
             raise FetchError("bad_url")
     elif url_refusal(url) is not None:
         raise FetchError("bad_url")

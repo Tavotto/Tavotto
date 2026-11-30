@@ -358,6 +358,48 @@ def test_an_unfollowed_redirect_is_a_stable_error_code(monkeypatch):
     assert "pypi.org" not in str(exc.value)
 
 
+def test_the_real_transport_sends_tavottos_own_issue_search(monkeypatch):
+    """#2406 Codex：正式出站路径（`_http_get`）不能把 Tavotto 自己造的 issues 搜索地址拦成 bad_url。"""
+    sent = []
+
+    class Resp:
+        status = 200
+        headers = {"Content-Type": "application/json"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n):
+            return b'{"items": []}'
+
+    class Opener:
+        def open(self, req, timeout=None):
+            sent.append(req.full_url)
+            return Resp()
+
+    monkeypatch.setattr(fr, "_opener", lambda: Opener())
+    url = fr.github_search_url("acme", "widget", "ValueError: bad thing")
+    got = fr._http_get(url, "application/json", 10_000)
+    assert got.status == 200 and sent == [url]
+
+
+def test_search_urls_still_cannot_come_from_read_reference(box):
+    """放宽只给内部搜索地址：模型经 read_reference 传同形的搜索地址，仍在出站前被拒。"""
+    url = fr.github_search_url("acme", "widget", "anything the model wants")
+    assert fr.url_refusal(url) is not None
+    assert fr.is_internal_search_url(url)
+    for bad in (
+        "https://api.github.com:8443/search/issues?q=x",
+        "https://u@api.github.com/search/issues?q=x",
+        "https://api.github.com/search/code?q=x",
+        "http://api.github.com/search/issues?q=x",
+    ):
+        assert not fr.is_internal_search_url(bad), bad
+
+
 # =========================================================================== 正文有界与脱敏
 def test_page_text_is_bounded_scrubbed_and_marked_untrusted(box):
     page = (
