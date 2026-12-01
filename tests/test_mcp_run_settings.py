@@ -198,3 +198,41 @@ def test_bad_inputs(project, tmp_path):
             "tavotto_run_settings_plan", {"project_path": "/", "script": "fig1.py", "argv": ["a"]}
         )
     ) in ("path_out_of_scope", "path_denied", "ambiguous_workspace_root")
+
+
+def test_undo_rechecks_scope_with_current_roots(project, monkeypatch):
+    """宿主在 apply 之后收回了这个项目：旧 undo token 不能绕过（#2484 Codex P1）。"""
+    root = _root(project)
+    digest = _body(_plan(project, env_set={"A": "1"}))["echo_digest"]
+    token = _body(_apply(project, digest))["undo_token"]
+
+    def revoked(target):
+        raise bridge.BridgeError("不在授权根内。", code="path_out_of_scope")
+
+    monkeypatch.setattr(bridge, "check_scope", revoked)
+    assert _code(_call("tavotto_run_settings_undo", {"undo_token": token})) == "path_out_of_scope"
+    assert runenv.for_project(root)["set"] == {"A": "1"}  # 没动
+
+
+def test_undo_is_all_or_nothing_when_env_write_fails(project, monkeypatch):
+    """环境变量写失败时参数也留在 apply 之后，同一个 token 修好后还能重试（#2484 Codex P2）。"""
+    root = _root(project)
+    digest = _body(_plan(project, argv=["--new"], env_set={"NEW": "2"}))["echo_digest"]
+    token = _body(_apply(project, digest))["undo_token"]
+    real_write = runenv.write
+
+    def broken(project_root, cfg):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(runenv, "write", broken)
+    assert _code(_call("tavotto_run_settings_undo", {"undo_token": token})) == (
+        "run_settings_not_saved"
+    )
+    assert tuple(runconfig.default_selection(root, "fig1.py").argv) == ("--new",)
+    assert runenv.for_project(root)["set"] == {"NEW": "2"}
+    monkeypatch.setattr(runenv, "write", real_write)
+    assert _body(_call("tavotto_run_settings_undo", {"undo_token": token}))["ok"] is True
+    assert runconfig.default_selection(root, "fig1.py") is None or not tuple(
+        runconfig.default_selection(root, "fig1.py").argv
+    )
+    assert runenv.for_project(root)["set"] == {}

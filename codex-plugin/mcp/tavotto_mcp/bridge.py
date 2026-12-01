@@ -8398,7 +8398,9 @@ def run_settings_undo(undo_token: object) -> dict:
             "没有这个 undo_token（已用过、不是这次进程里写的，或写错了）。",
             code="run_settings_undo_unknown",
         )
-    project, script = undo["project"], undo["script"]
+    script = undo["script"]
+    # 授权按**现在**的根重新核对：宿主在 apply 之后收回了这个项目的访问，旧 token 不能绕过（#2484 Codex P1）
+    project = check_scope(undo["project"])
     cur = _run_settings_state(rc, re_, project, script)
     if ("argv" in undo and cur["config_id"] != undo["argv"]["after"]) or (
         "env" in undo and cur["env"] != undo["env"]["after"]
@@ -8410,7 +8412,13 @@ def run_settings_undo(undo_token: object) -> dict:
         if "argv" in undo:
             rc.set_default(project, script, undo["argv"]["before"])
         if "env" in undo:
-            re_.write(project, undo["env"]["before"])
+            try:
+                re_.write(project, undo["env"]["before"])
+            except Exception:
+                # 两项要么一起恢复、要么都留在 apply 之后：参数先退回去，否则同一个 token 再试会被判「又被改过」（#2484 Codex P2）
+                if "argv" in undo:
+                    rc.set_default(project, script, undo["argv"]["after"])
+                raise
     except rc.RunConfigError as exc:
         raise _run_config_error(exc) from exc
     except (OSError, ValueError) as exc:
