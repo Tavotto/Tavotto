@@ -4658,3 +4658,91 @@ def test_inspect_environment_answer_is_one_clean_json_document_without_guard_not
         r.content
     )  # 整份内容就是一个 JSON 文档：后面不许多出 blocked_spawns / blocked_writes 附注
     assert info["platform"] and info["os_sandbox"]
+
+
+class _SharingViolation(PermissionError):
+    """跨平台拿到 Windows 的共享冲突：杀毒 / 别的进程读着注册表时 os.replace 抛的就是它。"""
+
+    def __init__(self, winerror: int):
+        super().__init__(13, "The process cannot access the file")
+        self.winerror = winerror
+
+
+def _registry_after_native_capture(tmp_path, monkeypatch, *, failures, winerror, concurrent=None):
+    """让注册表的前 `failures` 次 replace 撞上共享冲突，再走 `/build` 的那一处登记（#2464）。"""
+    from tavotto import app as appmod
+    from tavotto.engine import atomicio
+
+    monkeypatch.setattr(appmod.time, "sleep", lambda _s: None)
+    real_replace = os.replace
+    calls = {"n": 0}
+
+    def flaky_replace(src, dst):
+        if Path(dst).name == "tavotto_registry.json":
+            calls["n"] += 1
+            if calls["n"] <= failures:
+                if concurrent is not None and calls["n"] == 1:
+                    concurrent()
+                raise _SharingViolation(winerror)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(atomicio.os, "replace", flaky_replace)
+    appmod._register_native_capture(tmp_path, "fig.R", ["plot"])
+    return json.loads((tmp_path / "tavotto_registry.json").read_text(encoding="utf-8")), calls["n"]
+
+
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_native_r_build_registration_survives_a_brief_windows_sharing_violation(
+    tmp_path, monkeypatch, winerror
+):
+    """#2464：Windows 上取图登记撞上一瞬的共享冲突，不该让整次「用 R 运行」失败。"""
+    cfg, attempts = _registry_after_native_capture(
+        tmp_path, monkeypatch, failures=3, winerror=winerror
+    )
+    assert attempts == 4
+    assert cfg["scripts"]["fig.R"]["stems"] == ["plot"]
+
+
+def test_native_r_build_registration_retry_rereads_a_registry_changed_meanwhile(
+    tmp_path, monkeypatch
+):
+    """重试前重读注册表：被占住的那段时间里别的进程登记的脚本，不能被这次重试盖掉。"""
+
+    def other_process_registers():
+        (tmp_path / "tavotto_registry.json").write_text(
+            json.dumps({"version": 1, "scripts": {"other.py": {"entry": "main", "stems": ["b"]}}}),
+            encoding="utf-8",
+        )
+
+    cfg, _ = _registry_after_native_capture(
+        tmp_path, monkeypatch, failures=1, winerror=32, concurrent=other_process_registers
+    )
+    assert cfg["scripts"]["other.py"]["stems"] == ["b"]
+    assert cfg["scripts"]["fig.R"]["stems"] == ["plot"]
+
+
+def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_violations(
+    tmp_path, monkeypatch
+):
+    """一直被占住：有限次后把原错误抛出；不是共享冲突（如 WinError 3 路径不存在）不重试。"""
+    from tavotto.engine import atomicio
+
+    with pytest.raises(atomicio.AtomicWriteError) as held:
+        _registry_after_native_capture(tmp_path, monkeypatch, failures=10**6, winerror=32)
+    assert held.value.code == "replace_failed"
+    assert not (tmp_path / "tavotto_registry.json").exists()
+
+    calls = {"n": 0}
+    real_replace = os.replace
+
+    def missing(src, dst):
+        calls["n"] += 1
+        raise _SharingViolation(3)
+
+    monkeypatch.setattr(atomicio.os, "replace", missing)
+    from tavotto import app as appmod
+
+    with pytest.raises(atomicio.AtomicWriteError):
+        appmod._register_native_capture(tmp_path, "fig.R", ["plot"])
+    assert calls["n"] == 1
+    monkeypatch.setattr(atomicio.os, "replace", real_replace)
