@@ -997,3 +997,9 @@ def test_change_python_cancelled_after_planning_does_not_start_the_change(box, m
     monkeypatch.setattr(projectenv, "remembered", lambda root: None)
     r = call(ctx, "change_python", {"version": "3.12"})
     assert r.is_error and r.code == "cancelled" and applied == []
+
+
+def test_a_successful_install_is_remembered_for_the_pin_older_hint(box):
+    ctx = change_ctx(box)
+    assert not call(ctx, "install_packages", {"env": "e", "packages": ["seaborn"]}).is_error
+    assert ctx.installed_here == {"e": {"seaborn"}}

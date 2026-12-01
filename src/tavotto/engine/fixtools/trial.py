@@ -809,6 +809,44 @@ _IMPORT_SRC = (
 )
 
 
+_VERSION_SRC = "import sys\nfrom importlib import metadata\nprint('version=' + metadata.version(sys.argv[1]))\n"
+
+
+def _installed_version(ctx: FixContext, python: str, dist: str) -> str:
+    """环境里这个发行包现在的版本；查不到回空串（提示改用占位说法）。"""
+    try:
+        res = run_python(
+            python,
+            code=_VERSION_SRC,
+            argv=(dist,),
+            timeout=IMPORT_TIMEOUT_S,
+            session_id=ctx.session_id,
+        )
+    except Exception:  # noqa: BLE001 — 查版本只是锦上添花
+        return ""
+    if res.get("status") != "ok" or res.get("returncode") != 0:
+        return ""
+    version = str(res.get("stdout") or "").strip().removeprefix("version=")
+    return version if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.+!_-]*", version) else ""
+
+
+def pin_older_note(
+    ctx: FixContext, args: dict, python: str, text: str, module: str | None = None
+) -> tuple[str, str]:
+    """本会话 install_packages 刚装 / 升过的包导入失败（不是缺包）：(提示 id, 附在结果后的提示)；不是这个形状回 ("", "")。"""
+    from . import hints
+    from .runreport import tool_available
+
+    installed = ctx.installed_here.get(str(args.get("env")))
+    if not installed:
+        return "", ""
+    dist = hints.failing_installed_package(text, installed, module)
+    if dist is None:
+        return "", ""
+    got = hints.pin_older_hint(dist, _installed_version(ctx, python, dist), tool_available(ctx))
+    return (got[0], "\n\nhint: " + got[1]) if got else ("", "")
+
+
 def try_import(ctx: FixContext, args: dict) -> ToolResult:
     python = ctx.python_of(args.get("env"))
     if python is None:
@@ -839,7 +877,8 @@ def try_import(ctx: FixContext, args: dict) -> ToolResult:
         )
     return ok(
         f"import {module}: FAILED (exit {res['returncode']})\n{_tail(res['stderr'])}{note}"
-        + shadow_note(ctx, res["stderr"], project_on_path=False),
+        + shadow_note(ctx, res["stderr"], project_on_path=False)
+        + pin_older_note(ctx, args, python, res["stderr"], module)[1],
         "import failed",
     )
 
@@ -1407,6 +1446,10 @@ def try_run(ctx: FixContext, args: dict) -> ToolResult:
                 _after_shape(report) if code in ("", None, "application_run_failed") else str(code)
             )
             rendered += _record_attempt(ctx, before, after or str(code or ""), report)
+            if after != "ok":
+                from .hints import report_error
+
+                rendered += pin_older_note(ctx, args, python, " ".join(report_error(report)))[1]
         if code:
             guidance = (
                 " Select that environment explicitly before verifying it, or use mode=diagnostic."
@@ -1494,6 +1537,7 @@ def try_run(ctx: FixContext, args: dict) -> ToolResult:
         + extra
         + note
         + (f"\n--- last lines of the error output ---\n{tail}" if tail else "")
+        + (pin_older_note(ctx, args, python, res.get("stderr") or "")[1] if tail else "")
         + shadow_note(
             ctx,
             res.get("stderr"),

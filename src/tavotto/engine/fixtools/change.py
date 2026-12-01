@@ -389,6 +389,9 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
             if isinstance(detail, str) and detail.strip():
                 text += "\nCheck said: " + scrub(detail.strip())[-500:]
             return err(sourcebuild.CODE_SELFTEST_AFTER_BUILD, _with_snapshot(ctx, text))
+    ctx.installed_here.setdefault(str(args.get("env")), set()).update(
+        canonical_name(n) for n in names
+    )
     return _done(ctx, f"Installed: {', '.join(reqs)}.", "packages installed")
 
 

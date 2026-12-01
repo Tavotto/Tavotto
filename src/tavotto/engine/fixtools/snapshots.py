@@ -489,6 +489,7 @@ def rollback(ctx: FixContext, args: dict) -> ToolResult:
             good &= _restore_packages(ctx, str(eid), saved, lines)
     good &= _restore_launcher(ctx, doc.get("launcher"), lines)
     good &= _restore_run_arguments(ctx, doc, lines)
+    ctx.installed_here.clear()  # 环境回到装之前：之后的导入失败不再算「刚装的包」
     text = "\n".join(lines)
     gone = _remembered_target_gone(ctx)
     if gone is not None:
