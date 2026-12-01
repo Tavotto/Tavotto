@@ -1691,7 +1691,9 @@ def api_svg_chart_inspect():
                 raise engine_exportreq.ExportRequestError(
                     "chart_model_invalid", "invalid chart source reference", {}
                 ) from exc
-        inventory, restored = _inspect_chart_source(file_id, path, **source_options)
+        inventory, restored = _inspect_chart_source(
+            file_id, path, axes_guess=True, **source_options
+        )
     except engine_exportreq.ExportRequestError as exc:
         status = 409 if exc.code in ("chart_source_changed", "chart_engine_mismatch") else 422
         return jsonify({"code": exc.code, "error": exc.message}), status
@@ -1909,7 +1911,11 @@ def _assert_chart_source(path: Path, expected: str) -> None:
 
 
 def _inspect_chart_source(
-    file_id: str, path: Path | None, *, chart_source: object = _CHART_SOURCE_UNSET
+    file_id: str,
+    path: Path | None,
+    *,
+    chart_source: object = _CHART_SOURCE_UNSET,
+    axes_guess: bool = False,
 ) -> tuple[dict, dict | None]:
     """绑定与恢复使用原场景身份；自包含包必须先通过实际重放。"""
     from . import chartbundle, svgaxes, svgscene
@@ -1920,8 +1926,8 @@ def _inspect_chart_source(
         bundle = chartbundle.extract_chart(source)
         if bundle is None:
             inventory = svgscene.scene_inventory(source)
-            # 新图：顺手猜绘图区与两轴刻度给对话框预填（猜不出就不带这个键）
-            guess = svgaxes.guess_axes(source)
+            # 新图：检视时顺手猜绘图区与两轴刻度给对话框预填（猜不出就不带这个键；绑定那一步不重算）
+            guess = svgaxes.guess_axes(source) if axes_guess else None
             return ({**inventory, "axes_guess": guess} if guess else inventory), None
     except (chartbundle.ChartBundleError, svgscene.SceneError) as exc:
         raise engine_exportreq.ExportRequestError(exc.code, exc.detail, {}) from exc

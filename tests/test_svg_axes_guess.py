@@ -172,3 +172,77 @@ def test_comment_text_counts_against_the_text_budget():
     parse_svg(svg, budget=SVGBudget(max_text_chars=10))  # 不收注释：不计
     with pytest.raises(SVGError):
         parse_svg(svg, budget=SVGBudget(max_text_chars=10), comments=[])
+
+
+# ---------------------------------------------------------------------------
+# 真实 matplotlib 输出（两种 svg.fonttype 各一遍）
+# ---------------------------------------------------------------------------
+
+
+def _mpl_svg(tmp_path, draw, fonttype: str) -> bytes:
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    with matplotlib.rc_context({"svg.fonttype": fonttype, "svg.hashsalt": "tavotto"}):
+        fig, ax = plt.subplots(figsize=(4, 3))
+        draw(ax)
+        out = tmp_path / f"chart-{fonttype}.svg"
+        fig.savefig(out)
+        plt.close(fig)
+    return out.read_bytes()
+
+
+def _summary(guess):
+    if guess is None:
+        return None
+    return {k: (v["p1_value"], v["p2_value"], v["scale"]) for k, v in guess.items() if k != "rect"}
+
+
+@pytest.mark.parametrize("fonttype", ["none", "path"])
+@pytest.mark.parametrize(
+    ("case", "draw", "expected"),
+    [
+        # 乘数 / 偏移文字：那一轴的刻度数字不是真值，整轴不给
+        ("multiplier", lambda ax: ax.plot([0, 1, 2], [0, 1e6, 2e6]), {"x": (0.0, 2.0, "linear")}),
+        (
+            "offset",
+            lambda ax: ax.plot([0, 1, 2], [1000.1, 1000.2, 1000.3]),
+            {"x": (0.0, 2.0, "linear")},
+        ),
+        # 网格线与刻度线同在 xtick 组里
+        (
+            "grid",
+            lambda ax: (ax.plot([0, 1, 2], [0, 1, 4]), ax.grid(True)),
+            {"x": (0.0, 2.0, "linear"), "y": (0.0, 4.0, "linear")},
+        ),
+        # 背景被隐藏：第一个 patch 是柱子，刻度线不贴它的边，不猜
+        (
+            "hidden-background",
+            lambda ax: (ax.bar([1, 2, 3], [3, 5, 2]), ax.patch.set_visible(False)),
+            None,
+        ),
+        (
+            "negative",
+            lambda ax: ax.plot([-5, 0, 5], [-1, 0, 1]),
+            {"x": (-4.0, 4.0, "linear"), "y": (-1.0, 1.0, "linear")},
+        ),
+    ],
+)
+def test_real_matplotlib_outputs(tmp_path, fonttype, case, draw, expected):
+    assert _summary(svgaxes.guess_axes(_mpl_svg(tmp_path, draw, fonttype))) == expected, case
+
+
+def test_real_log_axis(tmp_path):
+    def draw(ax):
+        ax.plot([1, 10, 100, 1000], [1, 2, 3, 4])
+        ax.set_xscale("log")
+
+    # 轮廓化：注释里是 $\mathdefault{10^{2}}$，认得出
+    assert _summary(svgaxes.guess_axes(_mpl_svg(tmp_path, draw, "path")))["x"] == (
+        1.0,
+        1000.0,
+        "log",
+    )
+    # 文字：上标拆成几段 <text>，拼起来会读成 102——宁可不认
+    assert "x" not in _summary(svgaxes.guess_axes(_mpl_svg(tmp_path, draw, "none")))

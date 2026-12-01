@@ -112,13 +112,17 @@ export function ChartBindDialog() {
   const seriesDone = s.form.series.every(sr => sr.node && (sr.kind === 'image' || (sr.xCol && sr.yCol)))
   const axisReal = (axis: 'x' | 'y') => axesTouched || s.draftSource !== 'new' || s.axesGuessed[axis]
   const axesReal = axisReal('y') && (s.form.xKind !== 'numeric' || axisReal('x'))
-  const axesRead = !axesTouched && s.draftSource === 'new' && (s.axesGuessed.x || s.axesGuessed.y)
+  // 只有画面上每一条数值轴都读出来了才这么说；只读出一条时另一条仍是灰的默认值，提示照旧让用户填
+  const axesRead = !axesTouched && s.draftSource === 'new' && s.axesGuessed.y && (s.form.xKind !== 'numeric' || s.axesGuessed.x)
+  // 只读出一条：点名哪条读出了、哪条还要填
+  const axesReadOne = !axesTouched && s.draftSource === 'new' && !axesRead && s.form.xKind === 'numeric' && s.axesGuessed.x !== s.axesGuessed.y
+    ? { read: s.axesGuessed.x ? 'X' : 'Y', todo: s.axesGuessed.x ? 'Y' : 'X' } : null
   // 数据和列都没选好时不让点「预览效果」；已有预览时改任何一步都会作废预览、按钮自动回到「预览效果」
   const canPreview = !!s.scene && (ready || (rows > 0 && columns.length > 0 && seriesDone))
   // quiet：自动读出、用户还没碰的那一步——打勾但不抢前面没做完的步骤
   const step = (n: number, title: string, done = false, quiet = false) => (
     <div className="flex items-baseline gap-2">
-      <span className={cn('grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums', done && !quiet ? 'bg-ink text-surface' : 'bg-surface-2 text-ink-2')}>{done ? <Check size={ICON_SIZE.xs} aria-hidden /> : n}</span>
+      <span data-chart-step={n} data-chart-step-state={done ? (quiet ? 'read' : 'done') : 'todo'} className={cn('grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums', done && !quiet ? 'bg-ink text-surface' : 'bg-surface-2 text-ink-2')}>{done ? <Check size={ICON_SIZE.xs} aria-hidden /> : n}</span>
       <h3 className="type-title">{title}</h3>
     </div>
   )
@@ -213,7 +217,8 @@ export function ChartBindDialog() {
 
             <section className="space-y-2">
               {step(3, t('chartBind.stepAxes'), axesReal, axesRead && !(rows > 0 && seriesDone))}
-              <p className="text-xs text-ink-3" data-chart-axes-read={axesRead ? '' : undefined}>{t(axesRead ? 'chartBind.axesRead' : 'chartBind.axesHint')}</p>
+              <p className="text-xs text-ink-3" data-chart-axes-read={axesRead ? 'all' : axesReadOne ? 'one' : undefined}>
+                {axesRead ? t('chartBind.axesRead') : axesReadOne ? t('chartBind.axesReadOne', axesReadOne) : t('chartBind.axesHint')}</p>
               {(['x', 'y'] as const).filter(axis => axis !== 'x' || s.form.xKind === 'numeric').map(axis => (
                 <div key={axis} data-chart-axis={axis} className="grid grid-cols-[1.5rem_minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2">
                   <span className="text-sm font-medium text-ink-2">{axis.toUpperCase()}</span>

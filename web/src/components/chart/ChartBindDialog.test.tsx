@@ -364,3 +364,34 @@ it('aborts the confirmation with zero document writes when the pre-upgrade backu
   expect(button('confirm')).not.toBeNull()
   expect(vi.mocked(takeProjectCheckpoint).mock.calls[0]?.[0]).toMatchObject({ auto: true, programName: true })
 })
+
+describe('axes read from the original chart', () => {
+  const guessed = (axes: { x?: boolean, y?: boolean }) => ({
+    scene_digest: chart.model.scene_digest, w_pt: 100, h_pt: 100, view_box: [0, 0, 100, 100],
+    nodes: [{ id: 'curve-a', tag: 'path' }], truncated: false,
+    axes_guess: { rect: [10, 10, 80, 80] as [number, number, number, number],
+      ...(axes.x ? { x: { p1_user: 0.1, p1_value: 0, p2_user: 0.9, p2_value: 8, scale: 'linear' } } : {}),
+      ...(axes.y ? { y: { p1_user: 0.1, p1_value: 0, p2_user: 0.9, p2_value: 50, scale: 'linear' } } : {}) },
+  })
+  const reopen = async (axes: { x?: boolean, y?: boolean }) => {
+    vi.mocked(chartInspect).mockResolvedValue(guessed(axes))
+    await act(async () => { useChartBindStore.getState().close(); useChartBindStore.getState().openFor(panel) })
+    await vi.waitFor(() => expect(useChartBindStore.getState().busy).toBe(false))
+  }
+  const step3 = () => document.querySelector('[data-chart-step="3"]')!.getAttribute('data-chart-step-state')
+
+  it('says the axes were read and keeps the tick quiet until the earlier steps are done', async () => {
+    await reopen({ x: true, y: true })
+    expect(document.querySelector('[data-chart-axes-read]')!.getAttribute('data-chart-axes-read')).toBe('all')
+    expect(step3()).toBe('read')
+    await fillMinimal()
+    expect(step3()).toBe('done')
+  })
+
+  it('asks the user to fill the axes when only one of them was read', async () => {
+    await reopen({ y: true })
+    expect(document.querySelector('[data-chart-axes-read]')!.getAttribute('data-chart-axes-read')).toBe('one')
+    expect(document.querySelector('[data-chart-axes-read]')!.textContent).toContain('X 轴请填')
+    expect(step3()).toBe('todo')
+  })
+})

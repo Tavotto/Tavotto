@@ -2119,6 +2119,7 @@
     "pickColumn": "Pick a column",
     "axesHint": "Enter the tick values at both ends of each axis in the original",
     "axesRead": "Read from the original chart — just double-check",
+    "axesReadOne": "{{read}} axis read from the original; fill in the {{todo}} axis tick values",
     "otherMarks": "Other marks",
     "pasteFirst": "Paste data first",
     "previewNeeds": "Paste data and pick the X and Y columns first",

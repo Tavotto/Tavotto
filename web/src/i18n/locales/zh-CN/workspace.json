@@ -2038,6 +2038,7 @@
     "pickColumn": "选一列",
     "axesHint": "填原图坐标轴两端的刻度值",
     "axesRead": "已从原图读出，核对一下就行",
+    "axesReadOne": "{{read}} 轴已从原图读出，{{todo}} 轴请填两端的刻度值",
     "otherMarks": "其他图元",
     "pasteFirst": "先粘贴数据",
     "previewNeeds": "先粘贴数据并选好 X、Y 列",

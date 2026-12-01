@@ -75,14 +75,13 @@ def _rect_of(patch: ET.Element) -> list[float] | None:
     if len(nums) < 8 or len(nums) % 2:
         return None
     pts = list(zip(nums[0::2], nums[1::2]))
-    xs = sorted({round(x, 4) for x, _ in pts})
-    ys = sorted({round(y, 4) for _, y in pts})
-    if len(xs) != 2 or len(ys) != 2:
+    if len({round(x, 4) for x, _ in pts}) != 2 or len({round(y, 4) for _, y in pts}) != 2:
         return None
-    w, h = xs[1] - xs[0], ys[1] - ys[0]
-    if not (w > 0 and h > 0):
+    x0, x1 = min(x for x, _ in pts), max(x for x, _ in pts)
+    y0, y1 = min(y for _, y in pts), max(y for _, y in pts)
+    if not (x1 > x0 and y1 > y0):
         return None
-    return [xs[0], ys[0], w, h]
+    return [x0, y0, x1 - x0, y1 - y0]
 
 
 def _tick_label(tick: ET.Element, comments: dict[int, list[str]]) -> str | None:
@@ -99,19 +98,27 @@ def _tick_label(tick: ET.Element, comments: dict[int, list[str]]) -> str | None:
     return None
 
 
-def _tick_position(tick: ET.Element, axis: str) -> float | None:
+def _tick_mark(tick: ET.Element) -> tuple[float, float] | None:
+    """刻度线 ``<use>`` 的 (x, y)。网格线是同组里另一个只有 ``<path>`` 的 ``line2d_``，跳过它。"""
     for line in tick:
         if _local(line.tag) != "g" or not line.attrib.get("id", "").startswith("line2d_"):
             continue
         uses = [el for el in line.iter() if _local(el.tag) == "use" and _href(el)]
+        if not uses:
+            continue
         if len(uses) != 1:
             return None
         try:
-            v = float(uses[0].attrib["x" if axis == "x" else "y"])
+            x, y = float(uses[0].attrib["x"]), float(uses[0].attrib["y"])
         except (KeyError, ValueError):
             return None
-        return v if math.isfinite(v) else None
+        return (x, y) if math.isfinite(x) and math.isfinite(y) else None
     return None
+
+
+def _on_edge(value: float, lo: float, hi: float) -> bool:
+    tol = max(0.5, 1e-3 * abs(hi - lo))
+    return abs(value - lo) <= tol or abs(value - hi) <= tol
 
 
 def _has_offset_text(axis_group: ET.Element, comments: dict[int, list[str]]) -> bool:
@@ -154,10 +161,15 @@ def _axis_evidence(
     x0, y0, w, h = rect
     points: list[tuple[float, float]] = []
     for tick in ticks:
-        pos = _tick_position(tick, axis)
+        mark = _tick_mark(tick)
         label = _tick_label(tick, comments)
-        if pos is None or label is None or not label.strip():
+        if mark is None or label is None or not label.strip():
             continue
+        # 刻度线必须贴在绘图区的边上：背景矩形被隐藏时第一个 patch 可能是一根柱子，这里挡住
+        pos, across = (mark[0], mark[1]) if axis == "x" else (mark[1], mark[0])
+        edge_lo, edge_hi = (y0, y0 + h) if axis == "x" else (x0, x0 + w)
+        if not _on_edge(across, edge_lo, edge_hi):
+            return None
         value = parse_label(label)
         if value is None:
             return None  # 有一个标签认不出（分类轴、带单位的字）：整轴不猜
