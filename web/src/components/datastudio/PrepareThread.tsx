@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { ArrowUp, CircleAlert, CircleQuestionMark, CircleX, Square } from '@/components/ui/icons'
 import { fitTextAreaHeight } from '@/components/ui/Input'
-import { useScrollFade } from '@/components/ui/scrollFade'
+import { scrollFadeStyle, useScrollFade } from '@/components/ui/scrollFade'
 import { TaskChecklist, type TaskStep } from '@/components/ui/TaskChecklist'
 import { useFormatMessage } from '@/i18n/react'
 import type { AiPrepareStepCode, AiPrepareTranscriptItem } from '@/lib/api'
@@ -87,9 +87,6 @@ function stepsOf(round: Round, phase: PrepareSess['phase'], label: (c: AiPrepare
   }))
 }
 
-const fadeMask = (f: { start: boolean; end: boolean }) =>
-  `linear-gradient(to bottom, ${f.start ? 'transparent 0, transparent 6px, #000 24px' : '#000 0'}, ${f.end ? '#000 calc(100% - 20px), transparent 100%' : '#000 100%'})`
-
 /** 没做成 / 在等回复 / 已停下的那一轮：标题行左边的静态小图标（灰色，不转、不用红） */
 function RoundMark({ kind }: { kind: 'asked' | 'cancelled' | 'failed' | 'running' | 'ok' }) {
   const I = kind === 'asked' ? CircleQuestionMark : kind === 'cancelled' ? CircleX : CircleAlert
@@ -159,7 +156,8 @@ export function PrepareThread() {
   const running = sess?.state === 'running'
   if (!selected || group || !(available || sess)) return null
   // 顶部渐隐拉高到 24px，最上面 6px 完全透明（过渡到面板底色），不留半截字贴在标题下沿
-  const fadeStyle = fade.start || fade.end ? { maskImage: fadeMask(fade), WebkitMaskImage: fadeMask(fade) } : undefined
+  // 顶 / 底渐隐用共享的 scrollFadeStyle（24px），不另写一份 mask
+  const fadeStyle = scrollFadeStyle(fade, 'y', 24)
 
   const reasonText = (r: string) => (PREPARE_REASON_KNOWN.includes(r) ? t(`dataFigureV2.prepare.reason.${r}`) : '')
   const budgetOut = refused?.code === 'prepare_budget_exhausted'
