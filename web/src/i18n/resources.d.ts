@@ -5715,6 +5715,8 @@ export default interface Resources {
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
     },
     "preflight": {
+      "annotationTargetHidden": "标注指向的位置超出了坐标范围，该标注（文字与箭头）因此未被绘制。",
+      "annotationTargetOutside": "箭头指向坐标范围之外的位置，未指向图中的任何数据。",
       "axisLabelFormat": "坐标轴标题「{{label}}」不是规范的「{{want}}」形式",
       "barBaselineTruncatedX": "柱子从 {{baseline}} 画起，但横轴只显示 {{low}} 到 {{high}}，{{baseline}} 不在图里，每根柱子都被切掉一截，长短看起来和数值不成比例了",
       "barBaselineTruncatedY": "柱子从 {{baseline}} 画起，但纵轴只显示 {{low}} 到 {{high}}，{{baseline}} 不在图里，每根柱子都被切掉一截，高矮看起来和数值不成比例了",
@@ -5929,6 +5931,7 @@ export default interface Resources {
       "techTitle": "技术详情",
       "tierUnverifiable": "无法自动检查",
       "title": {
+        "annotation-target-outside": "标注指向坐标范围之外",
         "axis-label-format": "坐标轴标题格式不符",
         "bar-baseline-truncated": "柱子的起点被截掉",
         "bar-without-errorbar": "柱状图没有误差棒",

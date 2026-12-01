@@ -966,12 +966,14 @@ export const RELATION_CHECKS = [
   'condition-style-mismatch',
   'colorbar-range-clipped',
   'twin-axis-color-mismatch',
+  'annotation-target-outside',
 ] as const
 /** 每条检查认的属性闭集（也是文案 key 的后缀；与 `preflight.py` 的 `RELATION_PROPS` 同值） */
 export const RELATION_PROPS: Record<string, readonly string[]> = {
   'condition-style-mismatch': ['color', 'marker'],
   'colorbar-range-clipped': ['min', 'max'],
   'twin-axis-color-mismatch': ['label', 'ticks'],
+  'annotation-target-outside': ['hidden', 'outside'],
 }
 // 跨子图同一条件的文案键写成字面量（不拼接）：i18n 死键检查要能看到发射点
 const CONDITION_MISMATCH_KEY: Record<string, 'conditionStyleMismatchColor' | 'conditionStyleMismatchMarker'> = {
@@ -1071,6 +1073,21 @@ function checkFigureRelations(
         gids: [subject],
         detail: { other, props, values: { axis, series: own } },
         worse: props.length,
+      })
+      continue
+    }
+    if (check === 'annotation-target-outside') {
+      const props = rawProps.filter((p): p is string => typeof p === 'string' && allowed.includes(p))
+      if (props.length !== 1) continue
+      // hidden：matplotlib 按 annotation_clip 整条没画；outside：画了，箭头伸出坐标区
+      const hidden = props[0] === 'hidden'
+      const label = typeof rawDetail.text === 'string' ? rawDetail.text : ''
+      sink.add(check, pf(hidden ? 'annotationTargetHidden' : 'annotationTargetOutside', {}), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, props, text: label },
+        // 同一面板两种都有时并成一条：没画出来的那种更严重，文案取它
+        worse: hidden ? 2 : 1,
       })
       continue
     }
