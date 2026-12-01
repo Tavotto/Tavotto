@@ -793,7 +793,10 @@ def test_original_chart_export_preserves_edits_and_reports_unsupported_formats(p
     assert response.status_code == 200 and body["status"] == "partial", body
     outputs = {output["format"]: output for output in body["outputs"]}
     assert outputs["pdf"]["status"] == outputs["svg"]["status"] == "done", outputs
-    assert outputs["eps"]["status"] == "failed"
+    # 本层（9/9）接上了场景 EPS：`_export_scene_eps` 把同一份完整合成 SVG 交给
+    # `rendercore.originaleps` 的 PS 契约，再由 chart worker 的固定动作封容器。
+    # main 上这一步还是 `failed`（当时没有这条路径），这里跟随本层能力。
+    assert outputs["eps"]["status"] == "done", outputs
     assert outputs["script"]["status"] == "failed"
     target = Path(body["export_dir"])
     with pypdfium2.PdfDocument(target / outputs["pdf"]["name"]) as pdf:

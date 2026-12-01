@@ -4407,6 +4407,26 @@ def _original_svg_result(path, artifact, receipt):
     )
 
 
+def _export_chart_frame_size(job, src) -> tuple[float, float] | None:
+    """计算图表这次实际要画的图幅（mm）：走与 `_export_produce_chart_original` 同一个
+    快照适配器，只读尺寸、不产物。拿不到时回 `None`（调用方保留请求里的尺寸）。"""
+    try:
+        snapshot = _export_chart_snapshot(
+            job,
+            src.figure_id,
+            src.chart,
+            render_profile=src.chart_render_profile,
+            overrides=src.overrides,
+            **({"chart_source": src.chart_source} if src.chart_source is not None else {}),
+        )
+    except Exception:  # noqa: BLE001 —— 尺寸算不出就让调用方用请求里的值，真正的失败在产物那一步报
+        LOG.warning("算不出计算图表的实际图幅，用请求里的尺寸", exc_info=True)
+        return None
+    rect = snapshot.render_frame["rect_pt"] if snapshot.render_frame is not None else None
+    width_pt, height_pt = (rect[2], rect[3]) if rect else (snapshot.scene["w_pt"], snapshot.scene["h_pt"])
+    return (width_pt * 25.4 / 72, height_pt * 25.4 / 72)
+
+
 def _export_produce_original_annotated(
     job, tmp_dir: Path, *, artifact_sources=None, frozen_sources=None
 ) -> list:
@@ -4424,6 +4444,14 @@ def _export_produce_original_annotated(
     src = req.original
     # 单图留白（ADR 0161 §3）：页面 = 图幅 + 留白，面板落在 (l, t)；无留白时 pad = 0，与从前逐字节相同
     pad_l, pad_t, _pad_r, _pad_b = src.pad_mm or (0.0, 0.0, 0.0, 0.0)
+    if src.chart is not None:
+        # 计算图表的图幅是**算出来的**（`native-manifest/2` 的 F 帧），不是请求里那个旧
+        # native。用同一个适配器（`_export_chart_snapshot` → `_chart_frame_size`）
+        # 取实际尺寸，页面才是「图 + 留白」；不这么做时会退到请求里的 `w_mm`，
+        # 留白看起来「没生效」（CI 的 `test_padded_chart_original_uses_the_captured_size`）。
+        size = _export_chart_frame_size(job, src)
+        if size is not None:
+            src = dataclasses.replace(src, w_mm=size[0], h_mm=size[1])
     panel = {
         **({"chart": src.chart} if src.chart is not None else {}),
         **(
@@ -4781,6 +4809,9 @@ def _chart_canonical(snapshot: _ChartSnapshot, tmp_dir: Path):
         ),
         provider,
         files=files,
+        # main 的路径压缩优化（同一 path 多次出现时合并）：缺了它，密集轮廓的
+        # SVG 在 IR 层报 `svgir_invalid: invalid SVG geometry`。
+        compact_path_instances=True,
     )
     stem = "chart-" + snapshot.render_revision
     pdf_path, svg_path = tmp_dir / (stem + ".pdf"), tmp_dir / (stem + ".svg")
