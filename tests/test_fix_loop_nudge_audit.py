@@ -22,8 +22,11 @@ def test_loop_nudge_is_audited_with_codes_only(tmp_path):
     assert line["args"] == {}
     assert line["result"]["code"] == "loop_nudge"
     assert line["result"]["summary"] == "install_packages: repeated bad_arguments, nudged once"
+    assert ctx.loop_nudged is True  # 修复会话统计（ai_fix_session.loop_nudged）读这一笔
 
 
 def test_loop_nudge_without_audit_is_a_noop():
     ctx = FixContext.for_fix_session("s1", Path("."), case_insensitive=False)
+    assert ctx.loop_nudged is False
     fixsession.FixToolset(ctx, "fig.py", None, language="").on_loop_nudge("t", "c")
+    assert ctx.loop_nudged is True

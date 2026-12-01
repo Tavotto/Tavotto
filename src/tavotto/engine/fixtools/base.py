@@ -156,6 +156,8 @@ class FixContext:
     #: 本次调用里用户对卡片的决定（`user` / `denied`），只给执行追踪用；`run_tool` 读完即清
     trace_wait_decision: str | None = None
     step: int = 0
+    #: 本会话里循环是否拉过一次「连续同错」的纠正提示（`FixToolset.on_loop_nudge` 置位；修复会话统计读它）
+    loop_nudged: bool = False
     #: 本会话里真正尝试过的改动次数（会改变执行的档、且没被策略挡下；`prepare_diagnostics` 的闸门读它）
     changes_attempted: int = 0
     #: 试运行记录（ADR 0197 第 1 层）：每次应用试运行一条 `{n, before, after, hint, changes}`，只有形状码与工具名，没有内容
