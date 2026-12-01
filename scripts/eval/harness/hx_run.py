@@ -461,14 +461,61 @@ def _loop_drill(proj: Path, r: dict, ds) -> dict:
     res["seventh_plan_refused"] = (
         seventh.get("isError") is True and seventh["structuredContent"].get("kind") == "rounds"
     )
-    res["next_step_free_fallback"] = "示意图框" in seventh["structuredContent"].get("next_step", "")
+    res["only_one_fallback_left"] = (
+        seventh["structuredContent"].get("fallback_rejected") == ["补丁 nope"]
+        and seventh["structuredContent"]["drawing"]["fallback_left"] is True
+        and "best_version" not in seventh["structuredContent"]
+    )
     for _ in range(ds.RENDERS_MAX):
         _tool(proj, "tavotto_layout_render")
     over = _tool(proj, "tavotto_layout_render")
     res["thirteenth_render_refused"] = (
         over.get("isError") is True and over["structuredContent"].get("kind") == "renders"
     )
+    res.update(_best_version_drill(proj, r, ds))
     res["ok"] = all(res.values())
+    return res
+
+
+def _best_version_drill(proj: Path, r: dict, ds) -> dict:
+    """额度用完时的「交付最好的一版」+ 会话级回到开始（ADR 0223 §3.4 / §3.5）：标准答案核过一轮 → 其余轮乱写 → 第 7 轮被拒、
+    回包带 best_version → 原样交给现有 edit_apply 写入 → 回到开始后排版与开始前逐字节一致。"""
+    from tavotto.engine import layoutannotate as la
+
+    ds.reset()
+    res: dict = {}
+    before = la.open_layout(proj, "排版").revision
+    scene = _tool(proj, "tavotto_layout_scene")["structuredContent"]
+    ops = [{"op": "add", "items": r["items"]}]
+    good = _tool(proj, "tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    if not (good.get("structuredContent") or {}).get("ok"):
+        return {"best_version_given": False}
+    for _ in range(ds.ROUNDS_MAX - 1):
+        _tool(
+            proj,
+            "tavotto_layout_edit_plan",
+            ops=[{"op": "nope"}],
+            base_revision=scene["base_revision"],
+        )
+    over = _tool(
+        proj, "tavotto_layout_edit_plan", ops=[{"op": "nope"}], base_revision=scene["base_revision"]
+    )
+    bv = (over.get("structuredContent") or {}).get("best_version") or {}
+    res["best_version_given"] = bv.get("source") == "candidate" and bv.get("ops") == ops
+    if not res["best_version_given"]:
+        return res
+    done = _tool(
+        proj,
+        "tavotto_layout_edit_apply",
+        ops=bv["ops"],
+        base_revision=bv["base_revision"],
+        echo_digest=bv["echo_digest"],
+    )
+    res["best_version_written"] = bool((done.get("structuredContent") or {}).get("written"))
+    back = _tool(proj, "tavotto_layout_annotate_undo", session=True)
+    res["rewind_to_start"] = (
+        "isError" not in back and la.open_layout(proj, "排版").revision == before
+    )
     return res
 
 

@@ -752,3 +752,6 @@ def test_live_loop_wiring_check_runs_plan_apply_render_and_counts_the_budget(tmp
     one, drill = rows[0], rows[-1]
     assert one["plan_ok"] and one["apply_ok"] and one["render_ok"] and one["budget_ok"]
     assert drill["drill"] and drill["seventh_plan_refused"] and drill["thirteenth_render_refused"]
+    assert (
+        drill["best_version_given"] and drill["best_version_written"] and drill["rewind_to_start"]
+    )

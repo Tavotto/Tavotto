@@ -87,5 +87,5 @@ python scripts/eval/harness/hx_build_corpus.py [--check]
 ## 闭环接线自检（`run Loop`，ADR 0223 第 2 期）
 
 每张参考图的标准答案经插件的**真工具层**走 `tavotto_layout_scene → edit_plan → edit_apply → tavotto_layout_render`，核对额度随回包减少（方案 −1、写入 −1、截图 −1）、截图是一张真 PNG、`facts` 里有对象；
-再对一张图做「额度用完」演练：第 7 轮方案、第 13 张截图被结构化拒绝（`drawing_budget_exhausted`），回包里给出下一步。**不叫任何模型、不起 Chrome**，结果记 `simulated: true`（`results/2026-12-01-loop/Loop.jsonl`：30 张全过 + 演练过）。
+再对一张图做「额度用完」演练：第 7 轮方案、第 13 张截图被结构化拒绝；再演练「交付最好的一版」（best_version 原样交现有 edit_apply 写入）与会话级回到开始（逐字节回去）（`drawing_budget_exhausted`），回包里给出下一步。**不叫任何模型、不起 Chrome**，结果记 `simulated: true`（`results/2026-12-01-loop/Loop.jsonl`：30 张全过 + 演练过）。
 
