@@ -127,6 +127,21 @@ def test_a_long_question_is_cut(root):
     assert len(asked["text"]) == prepare_tools.ASK_MAX_CHARS
 
 
+def test_asking_after_a_passed_check_still_waits_for_the_reply(root):
+    """先 `check` 通过、再 `ask_user`：是在等回复，不是交了结果（问题不许被当成总结、候选不许被收成 ready）。"""
+    turns = [
+        turn(call("create_file", content=GOOD)),
+        turn(call("check")),
+        turn(call("ask_user", question=QUESTION)),
+    ]
+    job = start(root, Counting(turns))
+    p = pub(job)
+    assert p["state"] == "asking" and p["question"] is True and not p["has_result"]
+    assert ps.SESSIONS.table_path(job.sid, SCOPE) is None
+    assert not list(dp.PREPARE_DIR.iterdir())
+    assert [i["role"] for i in items(job, "ai")] == ["question"]
+
+
 # --------------------------------------------------------------------------- 没做成之后接着说
 def test_after_a_failed_first_round_the_same_session_can_go_on_and_remembers_the_request(root):
     job = start(root, Counting([END]), instruction="FIRST-REQUEST")
@@ -149,6 +164,10 @@ def test_after_a_cancelled_first_round_the_next_round_does_not_repeat_the_cancel
     ps.SESSIONS.continue_(job.sid, SCOPE, "NEW-REQUEST", model=model)
     assert pub(job)["state"] == "ready"
     assert "NEW-REQUEST" in model.first and "CANCELLED-REQUEST" not in model.first
+    # 再接着说一轮：取消的那一句也不许出现在「脚本已回答的请求」里
+    third = Peek(swap(""))
+    ps.SESSIONS.continue_(job.sid, SCOPE, "THIRD-REQUEST", model=third)
+    assert "NEW-REQUEST" in third.first and "CANCELLED-REQUEST" not in third.first
 
 
 def test_limits_keep_counting_through_a_question_and_a_failure(root):

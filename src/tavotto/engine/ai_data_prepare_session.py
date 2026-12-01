@@ -347,6 +347,9 @@ def _agent(job: PrepareJob, model, redactor: Redactor, limits):
             job.round_done = dict(done)
             asked = hooks.extras.get("asked")
             job.round_asked = asked if isinstance(asked, str) else ""
+            if job.round_asked:
+                # 问了用户 = 这一轮在等回复，不交结果：之前 `check` 通过过也不算（否则执行器会把那份候选收成 ready，问题被当成总结）
+                cand.checked = None
         return done or {"type": "done", "ok": False, "reason": "internal"}
 
     return run
@@ -683,7 +686,10 @@ class PrepareSessions:
                             job.instructions.pop()
                         self._forget_user(job)
                 if first and reason == "cancelled":
-                    self._forget_user(job)  # 用户自己取消的那一句：下一轮不再提
+                    # 用户自己取消的那一句：下一轮不再提——既不进「对话到这里」，也不留在请求列表里（否则之后成功的一轮会把它算成「脚本已回答」）
+                    self._forget_user(job)
+                    if job.instructions:
+                        job.instructions.pop()
             self._sweep_locked()
         _log(
             job,
