@@ -847,6 +847,8 @@
       "placeholder": "Enter an analysis request (optional)",
       "placeholderMore": "Add further requirements, e.g. keep only the first 100 frames",
       "placeholderReply": "Enter a reply",
+      "placeholderChoose": "Choose an option or type a reply",
+      "choicesLabel": "Suggested replies",
       "placeholderRetry": "Revise the request and retry, or retry directly",
       "placeholderBusy": "Further requirements can be added once preparation is complete",
       "send": "Send",

@@ -834,6 +834,8 @@
       "placeholder": "请输入分析需求，可留空",
       "placeholderMore": "可继续补充要求，例如仅保留前 100 帧",
       "placeholderReply": "请输入回复",
+      "placeholderChoose": "请选择一项，或输入回复",
+      "choicesLabel": "可选回复",
       "placeholderRetry": "请调整要求后重试，或直接重试",
       "placeholderBusy": "整理完成后可继续补充要求",
       "send": "发送",

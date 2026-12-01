@@ -10900,7 +10900,7 @@ export type AiPrepareStepCode = 'reading' | 'writing' | 'running' | 'checking'
 export type AiPrepareTranscriptItem =
   | { kind: 'user'; round: number; text: string; default: boolean }
   | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
-  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary' }
+  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
   | { kind: 'end'; round: number; ok: boolean; reason: string }
 export interface AiPrepareTranscript {
   rev: number

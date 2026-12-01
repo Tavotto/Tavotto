@@ -117,6 +117,8 @@ export function PrepareThread() {
   const sess = usePrepareStore((s) => (selected ? s.sessions[key] : undefined))
   const refused = usePrepareStore((s) => (selected ? s.errors[key] : undefined))
   const [text, setText] = useState('')
+  const [choosing, setChoosing] = useState(false)
+  const choosingRef = useRef(false)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const { fade } = useScrollFade(logRef, 'y')
@@ -166,13 +168,26 @@ export function PrepareThread() {
   const lastRound = rounds[rounds.length - 1]
   const retry = !waiting && lastRound != null && (lastRound.outcome.kind === 'failed' || lastRound.outcome.kind === 'cancelled')
   const started = sess != null && sess.state !== 'adopted'
-  const placeholder = running ? t('dataFigureV2.prepare.placeholderBusy') : !started ? t('dataFigureV2.prepare.placeholder') : waiting ? t('dataFigureV2.prepare.placeholderReply') : retry ? t('dataFigureV2.prepare.placeholderRetry') : t('dataFigureV2.prepare.placeholderMore')
+  const choiceOptions = waiting && lastRound?.outcome.kind === 'asked' ? lastRound.ai.filter((m) => m.role === 'question').at(-1)?.options : undefined
+  const placeholder = running ? t('dataFigureV2.prepare.placeholderBusy') : !started ? t('dataFigureV2.prepare.placeholder') : waiting ? t(choiceOptions?.length ? 'dataFigureV2.prepare.placeholderChoose' : 'dataFigureV2.prepare.placeholderReply') : retry ? t('dataFigureV2.prepare.placeholderRetry') : t('dataFigureV2.prepare.placeholderMore')
   // 还没说过：空着也能发（= 默认要求）；其余状态空着不能发
   const canSend = !running && !drawing && !budgetOut && (!started || retry || text.trim() !== '')
 
   const send = async () => {
     if (!canSend) return
     if (await usePrepareStore.getState().submit(path, text)) setText('')
+  }
+  // 点一个选项 = 把这句话原样作为回复（与发送钮同一条路径、同样的禁用条件）；发送期间不接第二次点击
+  const choose = async (option: string) => {
+    if (choosingRef.current || running || drawing || budgetOut) return
+    choosingRef.current = true
+    setChoosing(true)
+    try {
+      await usePrepareStore.getState().submit(path, option)
+    } finally {
+      choosingRef.current = false
+      setChoosing(false)
+    }
   }
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -236,6 +251,22 @@ export function PrepareThread() {
             {m.role === 'note' ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : <Markdown text={m.text} />}
           </div>
         ))}
+        {latest && kind === 'asked' && sess?.question && r.ai.filter((m) => m.role === 'question').at(-1)?.options?.length ? (
+          <div data-prepare-choices role="group" aria-label={t('dataFigureV2.prepare.choicesLabel')} className="flex flex-wrap gap-2 px-3.5">
+            {r.ai.filter((m) => m.role === 'question').at(-1)!.options!.map((o) => (
+              <button
+                key={o}
+                type="button"
+                data-prepare-choice
+                disabled={choosing || drawing || budgetOut}
+                onClick={() => void choose(o)}
+                className="min-h-7 max-w-full rounded-full border border-border bg-surface px-3 py-[3px] text-left text-base leading-5 text-ink outline-none transition-colors duration-fast hover:bg-surface-hover active:bg-surface-active focus-visible:focus-ring disabled:opacity-40 disabled:hover:bg-surface"
+              >
+                <span className="line-clamp-2 break-words">{o}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
         {line && (
           <p data-prepare-line className="type-reading px-3.5 leading-5 text-ink-2">
             {line}
@@ -248,7 +279,7 @@ export function PrepareThread() {
   return (
     <div data-data-prepare data-prepare-state={running ? 'running' : (sess?.state ?? 'idle')} className="mb-5 flex flex-col gap-1">
       {blocks.length > 0 && (
-        <div ref={logRef} data-prepare-thread role="log" aria-label={t('dataFigureV2.prepare.threadLabel')} style={fadeStyle} className={cn('flex max-h-[min(24rem,50vh)] flex-col gap-5 overflow-y-auto', waiting ? 'mb-2' : 'mb-4')}>
+        <div ref={logRef} data-prepare-thread role="log" aria-label={t('dataFigureV2.prepare.threadLabel')} style={fadeStyle} className={cn('flex max-h-[min(24rem,50vh)] flex-col gap-5 overflow-y-auto', waiting ? 'mb-2' : 'mb-3')}>
           {blocks}
         </div>
       )}
