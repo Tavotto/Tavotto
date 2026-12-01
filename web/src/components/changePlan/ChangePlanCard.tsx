@@ -190,7 +190,7 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
         )}
         {/* 矢量编辑：这次真把画布截图发给了 AI——一行灰字，只出现一次（ADR 0223 §4.3） */}
         {!generating && vectorScreenshotLine(entry) && (
-          <p className="-mt-1.5 mb-1 text-[11px] leading-[1.55] text-ink-3 [text-wrap:pretty]" data-change-plan-screenshot>
+          <p className="-mt-1.5 mb-1 text-[11px] leading-[1.55] text-ink-3 [text-wrap:pretty]" data-change-plan-screenshot title={cp('vector.screenshotSentTitle')}>
             {vectorScreenshotLine(entry)}
           </p>
         )}

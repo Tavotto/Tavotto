@@ -872,7 +872,7 @@ it('没量到：卡上一行灰字，子图用界面叫法；冻结的说「量�
   expect(line({})).toBeNull()
 })
 
-it('截图发给了 AI：卡上一行灰字（维护者批准的原文），只出现一次；没真发 / 之后别的卡都不出现', async () => {
+it('截图发给了 AI：卡上一行灰字（用户批准的一句），只出现一次；没真发 / 之后别的卡都不出现', async () => {
   const { resetScreenshotNote, vectorScreenshotLine } = await import('./changePlanModel')
   resetScreenshotNote()
   const noShot = await runToReady(addResult({}))
@@ -880,8 +880,9 @@ it('截图发给了 AI：卡上一行灰字（维护者批准的原文），只�
   expect(q('[data-change-plan-screenshot]')).toBeNull() // 没真把截图发出去：不出现，也不占掉「一次」
   const key = await runToReady(addResult({ screenshots_sent: true }))
   render(<Live k={key} />)
-  const said = '画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。'
+  const said = '截图会发给你连接的 AI，Tavotto 不保存。'
   expect(q('[data-change-plan-screenshot]')!.textContent).toBe(said)
+  expect(q('[data-change-plan-screenshot]')!.getAttribute('title')).toBe('画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。')
   // 同一张卡重绘仍在；换一张卡就不再出现
   const entry = (k: string) => ({ key: k, vector: { result: { ...RESULT, screenshots_sent: true } } as never })
   expect(vectorScreenshotLine(entry(key))).toBe(said)
