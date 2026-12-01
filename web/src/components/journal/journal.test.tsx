@@ -469,6 +469,38 @@ describe('预检结果行的出处', () => {
     expect(q('[data-journal-dpi-source-unverified]')).toBeNull()
   })
 
+  it('阈值来自按图类的路径（用户确认了线条图）：出处认那一条，不再按 min_raster_dpi 误报未核实', async () => {
+    const cat = loadCatalog(vectors.catalog)
+    selectJournal('fx-delta')
+    const canvasId = useDocumentStore.getState().activeCanvasId
+    const base = journalSources('fx-beta', cat).min_raster_dpi
+    const lineArt = journalSources('fx-zulu', cat).min_raster_dpi_line_art
+    expect(lineArt.value).toBe(600)
+    const issue = exportContextIssues({ formats: ['png'], dpi: 508 }, { ...journalProfile('fx-delta', cat), min_raster_dpi: 600 }, { documentId: 'd', canvasId })[0]
+    expect(issue.message.values?.min).toBe('600')
+    await mount(<ul><IssueRow issue={issue} depth={1} current={false} onLocate={() => {}} activeCanvasId={canvasId} /></ul>)
+    const setSources = async (sources: Record<string, unknown> | undefined) =>
+      act(async () => useDocumentStore.setState((st) => ({
+        doc: { ...st.doc, profile: { ...st.doc.profile!, journalSources: sources as never } },
+      })))
+    // 只有 300 的无条件出处：阈值 600 没有出处
+    await setSources({ min_raster_dpi: { ...base, value: 300, affects: 'preflight', unset: false } })
+    expect(!!q('[data-journal-dpi-source-unverified]')).toBe(true)
+    // 线条图那条出处（600，参与预检）在：有出处，不再说未核实
+    await setSources({
+      min_raster_dpi: { ...base, value: 300, affects: 'preflight', unset: false },
+      min_raster_dpi_line_art: { ...lineArt, affects: 'preflight', unset: false },
+    })
+    expect(q('[data-journal-dpi-source-unverified]')).toBeNull()
+    // 线条图那条只是展示项（不参与预检）：仍然没有出处
+    await setSources({
+      min_raster_dpi: { ...base, value: 300, affects: 'preflight', unset: false },
+      min_raster_dpi_line_art: { ...lineArt, affects: 'info', unset: false },
+    })
+    expect(!!q('[data-journal-dpi-source-unverified]')).toBe(true)
+    await act(async () => clearJournal())
+  })
+
   it('没按期刊选过，或这条检查在该期刊里没有出处：什么都不画', async () => {
     await mount(<IssueJournalSource issue={issue('page-width')} />)
     expect(q('[data-journal-source]')).toBeNull()

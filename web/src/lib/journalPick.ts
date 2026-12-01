@@ -298,6 +298,18 @@ export function dpiSourceMatches(source: JournalFieldSource | undefined, thresho
   return Number.isFinite(actual) && Number.isFinite(source.value) && source.value === actual
 }
 
+/**
+ * 这个 DPI 阈值有没有出处：`raster-dpi` 背后的**任一条**规则路径（含按图类的 `min_raster_dpi_<图类>`）
+ * 在快照里是参与预检、未撤销、且数值与阈值相同的，就算有。阈值来自哪条路径由数值对上哪条出处说了算
+ * （与出处卡的筛选 `dpiSourceMatches` 同一口径），不再只认 `min_raster_dpi`。
+ */
+export function dpiThresholdHasSource(
+  sources: Record<string, JournalFieldSource> | undefined,
+  threshold: unknown,
+): boolean {
+  return sourcesForCheck('raster-dpi', sources).some(([, source]) => dpiSourceMatches(source, threshold))
+}
+
 /** 某检查在这本期刊上有出处的那几条（advice 只收 affects=advice 的）。 */
 export function sourcesForCheck(
   checkId: string,

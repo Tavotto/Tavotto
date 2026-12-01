@@ -26,7 +26,7 @@ import { Button, IconButton } from '../ui/Button'
 import { Popover } from '../ui/Popover'
 import { FixButton, runBatchFix, useBatchable } from './IssueFixButton'
 import { SourceButton, SourceCardBody } from '../journal/SourceButton'
-import { dpiSourceMatches, fieldLabel, sourcesForCheck, valueText } from '@/lib/journalPick'
+import { dpiSourceMatches, dpiThresholdHasSource, fieldLabel, sourcesForCheck, valueText } from '@/lib/journalPick'
 import { confirmEntries, v2StrengthNote, type V2ConfirmRow } from '@/lib/journalV2'
 import { useJournalV2Store } from '@/store/journalV2Store'
 import { journalCatalogUi } from '@/lib/journalUi'
@@ -286,7 +286,7 @@ export function IssueRow({
     issue.objectRef.canvasId === s.activeCanvasId ? s.doc.profile : s.canvases.find((c) => c.id === issue.objectRef.canvasId)?.profile,
   )
   const dpiSourceUnknown = issue.ruleCode === 'raster-dpi' && !!binding?.journalRef &&
-    !dpiSourceMatches(binding.journalSources?.min_raster_dpi, issue.message.values?.min)
+    !dpiThresholdHasSource(binding.journalSources, issue.message.values?.min)
   const attribution = dpiSourceUnknown ? pr('dpiJournalSourceUnverified') : ''
   const canvasName = useDocumentStore(
     (s) => s.canvases.find((c) => c.id === issue.objectRef.canvasId)?.name ?? null,
