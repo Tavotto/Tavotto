@@ -832,6 +832,8 @@ def _layout_annotate_tools() -> list[dict]:
             "description": (
                 "把排版恢复到那次写入之前（加标注、tavotto_layout_edit_apply 的编辑、绑定会话的图内修改写回（layout_written.undo_token）都用它撤销）。"
                 "只在排版文件还是那次写下的那一份时才恢复；之后被桌面或别人改过就拒绝（不替用户覆盖）。"
+                "session=true 是**会话级「回到开始」**：不用 undo_token，由新到旧把这次绘图会话里自己写入的几步全部撤掉；"
+                "撤到某一步发现排版被别人改过就停在那里，回包里写明已撤几步、停在哪、为什么。"
             ),
             "inputSchema": {
                 "type": "object",
@@ -840,11 +842,18 @@ def _layout_annotate_tools() -> list[dict]:
                         "undo_token",
                         {
                             "type": "string",
-                            "description": "tavotto_layout_annotate_apply 回的 undo_token。",
+                            "description": "tavotto_layout_annotate_apply 回的 undo_token（session=true 时不用给）。",
                         },
-                    )
+                    ),
+                    (
+                        "session",
+                        {
+                            "type": "boolean",
+                            "description": "true = 回到这次绘图会话开始前（撤掉会话里自己写入的全部几步）。",
+                        },
+                    ),
                 ),
-                "required": ["project_path", "layout", "undo_token"],
+                "required": ["project_path", "layout"],
                 "additionalProperties": False,
             },
         },
@@ -2733,7 +2742,22 @@ def _call_layout_render(args: dict) -> dict:
 
 def _call_layout_undo(args: dict) -> dict:
     bridge.require_layout_annotate()
-    project, layout, _canvas = _layout_args(args)
+    project, layout, canvas_id = _layout_args(args)
+    if args.get("session") is True:
+        out = bridge.layout_rewind(project, layout, canvas_id=canvas_id)
+        n = len(out["undone"])
+        if out["stopped"]:
+            lines = [
+                f"只退了 {n} 步就停下了：「{layout}」在那之后被别人（桌面或用户）改过（{out['stopped'].get('code')}），再退会盖掉他们的改动。"
+                f"还有 {out['remaining']} 步没退。请把这件事如实告诉用户，由用户决定。"
+            ]
+        else:
+            lines = [f"已回到这次绘图开始前：「{layout}」撤掉了会话里的 {n} 次写入。"]
+        return {"content": _text(*lines), "structuredContent": out}
+    if not args.get("undo_token"):
+        raise bridge.BridgeError(
+            "要么给 undo_token，要么 session=true。", code="undo_token_required"
+        )
     out = bridge.layout_undo(project, layout, str(args.get("undo_token") or ""))
     return {"content": _text(f"已撤销：「{layout}」恢复到那次写入之前。"), "structuredContent": out}
 
@@ -3547,7 +3571,7 @@ HANDLERS = {
     "tavotto_layout_scene": _call_layout_scene,
     "tavotto_layout_annotate_plan": _with_drawing(_call_layout_plan),
     "tavotto_layout_annotate_apply": _with_drawing(_call_layout_apply),
-    "tavotto_layout_annotate_undo": _call_layout_undo,
+    "tavotto_layout_annotate_undo": _with_drawing(_call_layout_undo),
     "tavotto_layout_edit_plan": _with_drawing(_call_layout_edit_plan),
     "tavotto_layout_edit_apply": _with_drawing(_call_layout_edit_apply),
     "tavotto_layout_render": _with_drawing(_call_layout_render),
