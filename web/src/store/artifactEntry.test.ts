@@ -503,6 +503,27 @@ describe('first-adoption refusals: one sentence, one way out, remembered (ADR 01
   expect(await enterElementEdit('p')).toBe(false) // second click: same card
   expect(ui().status).toEqual(shown);expect(ui().statusAction?.label).toEqual(text('artifact.rebuildEditable'))
  })
+ it('QA-WIN-22: two entries for the same press share one admission; a late session-expired reply cannot hide the rebuild action',async()=>{
+  let reject!:(e:unknown)=>void;render.mockImplementationOnce(()=>new Promise((_,r)=>{reject=r}))
+  render.mockRejectedValueOnce(refused('source_changed',true)) // what a second concurrent admission got on Windows
+  const first=enterElementEdit('p');const second=enterElementEdit('p')
+  await vi.waitFor(()=>expect(render).toHaveBeenCalledTimes(1))
+  reject(refused('artist_profile'))
+  expect(await first).toBe(false);expect(await second).toBe(false)
+  expect(admissions()).toBe(1)
+  expect(ui().status).toEqual(text('artifact.artistProfile'))
+  expect(ui().statusAction?.label).toEqual(text('artifact.rebuildEditable'))
+ })
+ it('after the state moved on, a new entry does not reuse the stale in-flight admission',async()=>{
+  let resolve!:(v:unknown)=>void;render.mockImplementationOnce(()=>new Promise(r=>{resolve=r}))
+  const first=enterElementEdit('p');await vi.waitFor(()=>expect(render).toHaveBeenCalledTimes(1))
+  useRenderStore.getState().clear() // render epoch changes
+  render.mockRejectedValueOnce(refused('source_mismatch'))
+  const second=enterElementEdit('p')
+  await vi.waitFor(()=>expect(render).toHaveBeenCalledTimes(2))
+  resolve(response())
+  expect(await first).toBe(false);expect(await second).toBe(false)
+ })
  it('a permanent refusal is remembered: the second click re-shows it without running the script again',async()=>{
   render.mockRejectedValueOnce(refused('unsupported_render_state'))
   expect(await enterElementEdit('p')).toBe(false)
