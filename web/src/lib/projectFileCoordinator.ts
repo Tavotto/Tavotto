@@ -91,12 +91,21 @@ export function createProjectFileCoordinator(ports: Ports) {
   async function prepare(write: BindingWrite, revision: string | null, recovery?: ProjectFileRecovery) {
     const s = write.session
     let view = await read(s)
-    if (view.status === 'ok' && view.edit.autosave_revision !== revision) view = await read(s, true)
+    // A stale cached view is worth one forced re-read only when the server does claim a
+    // different revision. `null` means "never recorded", which a re-read cannot change.
+    if (view.status === 'ok' && view.edit.autosave_revision !== null && view.edit.autosave_revision !== revision) {
+      view = await read(s, true)
+    }
     if (!current(s)) throw unavailable()
     if (view.status === 'unsupported') return undefined
     if (view.status !== 'ok') throw failures.get(s) ?? unavailable()
     // The disk writer supplies its actual base, never a freshly read replacement base.
-    if (view.edit.autosave_revision !== revision) throw unavailable()
+    // `null` is **not** a mismatched base: the server has never recorded a body revision for
+    // this slot (session state lost, slot written outside the API, first save after an
+    // upgrade), so there is nothing for it to disagree with. The real proof is the writer's
+    // `base_revision` against the slot bytes, enforced by the backend at PUT time; falling
+    // through to the recovery CAS below is what makes that proof possible.
+    if (view.edit.autosave_revision !== null && view.edit.autosave_revision !== revision) throw unavailable()
     const base = editor.capture(s.address)
     // A read can establish the inherited axis after the snapshot was queued.
     let axis = write.capture.generation === 0 ? base.axis : write.capture.axis

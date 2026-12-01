@@ -114,18 +114,25 @@ async function writeOnce(ctx: SaveContext, agentMerged = false): Promise<boolean
     return false
   }
   // 轮到时已经切走了：不把此刻开着的那份写进按 ⌘S 时那份的文件——但要说出来
-  const binding = stillCurrent(ctx) ? activeProjectFile() : null
+  let binding = stillCurrent(ctx) ? activeProjectFile() : null
   if (!binding) {
     reportSaveSkipped(ctx)
     return false
   }
-  // 现读：排队期间前一次写成推进了修订号（同一个上下文 = 同一个文件）
   const ui = useUiStore.getState()
   const edited = projectFileSnapshot()
   let intent: Awaited<ReturnType<typeof prepareProjectFileSave>> = null
   try {
     intent = await prepareProjectFileSave(binding.name)
     if (!stillCurrent(ctx)) { await cancelProjectFileSave(intent); reportSaveSkipped(ctx); return false }
+    // **现读**绑定：`prepareProjectFileSave` 先冲刷工作副本，而那一笔写成之后会把绑定推进到
+    // 新的修订号（回执 `project_file` / 自动保存写进项目都会推）。拿冲刷之前读到的那一版当基线，
+    // 就是拿旧值去撞自己刚写下的那份：必然 409，而磁盘上那份确实是「我们刚写的那一版」——
+    // 合并判据又因为基线之后不止 Agent 写过而放弃合并，于是堂堂正正弹冲突框（2026-12-01 CI：
+    // agent-merge 196/238 两条）。注释说的「现读」到这里才真的成立。
+    const fresh = stillCurrent(ctx) ? activeProjectFile() : null
+    if (!fresh) { await cancelProjectFileSave(intent); reportSaveSkipped(ctx); return false }
+    binding = fresh
     const pd = useDocumentStore.getState().buildProject()
     const snapshots = captureFigureSnapshotSave(pd, ctx.pj)
     // 写出去的就是这一份：「保存」点拍它（排队期间又改过的话，入口那份已经不是写出去的内容）

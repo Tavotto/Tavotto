@@ -93,6 +93,7 @@ import {
   reloadFromDisk,
   saveNowWithResult,
   isProjectConflictActive,
+  setProjectFile,
   useDocumentStore,
   writesBlocked,
   type CommitOptions,

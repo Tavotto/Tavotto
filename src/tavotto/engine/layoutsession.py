@@ -1227,7 +1227,13 @@ def commit_project_layout(
         if row is None or row["pending"] is not None:
             return {"state": "superseded"}
         view = _project_file_view(state, key, doc_id)
-        if any(view[k] != expected.get(k) for k in ("intent_sequence", "binding", "edit")):
+        # `binding` 与 `intent_sequence` 挡住「越过更晚的显式意图」（另存为 / 重新绑定）。
+        # `edit` 不比：那是**写槽位那一刻**的编辑轴，而项目文件是在槽位锁**之外**写的，
+        # 这中间用户完全可能又改了一笔（axis 前进了）。正文已经写成 `revision` 是事实，
+        # 用户又编辑一笔只是让新 target 立刻落后——不是「这次推进该作废」。
+        # 比了 `edit` 的后果是 target 停在旧版：下一次保存带着旧基线撞自己刚写下的那份，
+        # 409 之后合并判据又看不到「只有 Agent 写过」而弹冲突框（2026-12-01 CI：agent-merge）。
+        if any(view[k] != expected.get(k) for k in ("intent_sequence", "binding")):
             return {"state": "superseded"}
         if not view["edit"]["known"]:
             return {"state": "unconfirmed"}

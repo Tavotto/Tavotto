@@ -107,6 +107,21 @@ describe('production binding coordination', () => {
     expect(prepared?.projectFileRecovery).toEqual({ revision: 'legacy', expected: legacy })
   })
 
+  // 2026-12-01 CI：`savefig-frame-migration` 把槽位直接写进数据目录（不经 API），会话里
+  // 从没记过这个槽位，于是服务端回 `autosave_revision: null`，客户端手上却有真实 hash。
+  // 把「没记过」当成「记着别的修订号」会在这里抛错，PUT 一条都发不出去 → ⌘S 停在 saving。
+  // 服务端没记过就没有可对不上的基线；真正的证明是写入时 `base_revision` 对槽位字节的核对。
+  it('a slot the server has never recorded is not a mismatched base', async () => {
+    const { coordinator: c, session: s, read } = setup()
+    const unrecorded = { ...view(), edit: { known: false, axis: null, autosave_revision: null } }
+    read.mockResolvedValue(unrecorded)
+    const prepared = await c.prepare(c.capture(s), 'r-from-writer')
+    expect(prepared).toBeDefined()
+    expect(prepared!.projectFileEdit.base_revision).toBe('r-from-writer')
+    // 仍走恢复 CAS：补元数据要靠它，不是当成干净基线静默通过
+    expect(prepared!.projectFileRecovery).toEqual({ revision: 'r-from-writer', expected: unrecorded })
+  })
+
   it('does not publish the previous target while reserving an explicit open', async () => {
     const { coordinator: c, session: s, read, apply } = setup()
     read.mockResolvedValue({ ...view(), binding: { sequence: 1, name: 'previous', file: 'previous.json', revision: 'old', dirty: false } })
