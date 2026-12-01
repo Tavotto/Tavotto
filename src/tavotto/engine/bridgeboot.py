@@ -1047,7 +1047,12 @@ def _policy_module(path) -> str:
         base = _norm(entry)
         if base and norm.startswith(base.rstrip(os.sep) + os.sep) and len(base) > len(best):
             best = base
-    return _top_module(norm[len(best) :]) if best else ""
+    if not best:
+        return ""
+    # 比较用规整形（Windows 上 normcase 会转小写），名字取原样路径里同一层的那一段：`PIL` 不能报成 `pil`
+    parts = os.path.abspath(path).split(os.sep)
+    depth = len(best.rstrip(os.sep).split(os.sep))
+    return _top_module(parts[depth]) if len(parts) > depth else ""
 
 
 def os_policy_block_facts(exc: BaseException, module_ok=None) -> dict:

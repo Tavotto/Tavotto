@@ -150,6 +150,17 @@ def test_module_is_the_top_level_package_of_the_blocked_file(on_windows, tmp_pat
     assert "module" not in bridgeboot.os_policy_block_facts(_loader_error(path=None))
 
 
+def test_module_keeps_its_case_where_paths_compare_case_insensitively(
+    on_windows, tmp_path, monkeypatch
+):
+    """Windows 上 `os.path.normcase` 把路径转小写：比较用规整形，名字要取原样路径里的那一段（`PIL` 不是 `pil`）。"""
+    site = tmp_path / "Site-Packages"
+    monkeypatch.setattr(sys, "path", [str(site), *sys.path])
+    monkeypatch.setattr(os.path, "normcase", lambda p: p.lower())
+    exc = _loader_error(short="_imaging", path=str(site / "PIL" / "_imaging.cp312-win_amd64.pyd"))
+    assert bridgeboot.os_policy_block_facts(exc)["module"] == "PIL"
+
+
 def test_module_ok_can_withhold_the_name(on_windows, tmp_path, monkeypatch):
     site = tmp_path / "lib"
     monkeypatch.setattr(sys, "path", [str(site), *sys.path])
@@ -257,6 +268,43 @@ def test_handoff_says_the_one_sentence_instead_of_the_project_environment_hint()
     )
     assert err.code == "module_blocked_by_os_policy"
     assert "组策略" in str(err) and "“pandas”" in str(err)
+
+
+# --------------------------------------------------------------------------- 准备报告的出口与修复 Agent 的规则
+@pytest.mark.parametrize(
+    ("source", "switch"),
+    [
+        (engine_pool.SOURCE_SYSTEM, "project"),
+        (engine_pool.SOURCE_CONFIGURED, "global"),
+        # 失败的就是 Tavotto 自己的解释器：清掉选择换不出别的，不给「改用自带的 Python」
+        (engine_pool.SOURCE_BUNDLED, None),
+        (engine_pool.SOURCE_MANAGED, None),
+    ],
+)
+def test_preparation_error_carries_the_builtin_switch_like_cache_denied(source, switch):
+    from tavotto.engine import preparation
+
+    plan = SimpleNamespace(environment={"source": source}, project_root="", interpreter="")
+    for code in ("module_blocked_by_os_policy", "interpreter_cache_denied"):
+        error = {"code": code, "params": {"policy": "app_control"}}
+        preparation.attach_builtin_switch(error, plan)
+        assert error["params"].get("switch") == switch, (code, error)
+    other = {"code": "script_error"}
+    preparation.attach_builtin_switch(other, plan)
+    assert "params" not in other
+
+
+def test_fix_agent_rules_stop_at_a_policy_block_and_3k_no_longer_claims_any_dll_failure():
+    from tavotto.engine import fixsession
+
+    prompt = fixsession.SYSTEM_PROMPT
+    rule = prompt.split("3l. ", 1)[1].split("\n4. ", 1)[0]
+    assert "`module_blocked_by_os_policy`" in rule and "`not_fixed`" in rule
+    vc = prompt.split("3k. ", 1)[1].split("\n3l. ", 1)[0]
+    # 3k 的「信号」一句：`DLL load failed` 只在点名 VC 运行库时才算缺系统组件
+    signs = vc.split("Signs:", 1)[1].split("Call install_system_component", 1)[0]
+    assert "(`DLL load failed` included) that names VCRUNTIME140" in signs
+    assert "`DLL load failed` or" not in signs
 
 
 # --------------------------------------------------------------------------- 端到端（非 Windows 上是模拟）

@@ -1340,15 +1340,7 @@ class PreparationService:
             _attach_local_detail(
                 error, exc, sensitive=bool(plan.run is not None and plan.run.sensitive)
             )
-            if error["code"] in (pool.INTERPRETER_CACHE_DENIED_CODE, pool.OS_POLICY_BLOCKED_CODE):
-                # 系统安全策略拦下编译扩展（TVD-4H2M）同一条出口：失败的就是 Tavotto 自己的解释器时没有可清的选择、不给按钮
-                switch = cache_denied_switch(
-                    (plan.environment or {}).get("source", ""),
-                    project_root=plan.project_root,
-                    python=plan.interpreter,
-                )
-                if switch:
-                    error.setdefault("params", {})["switch"] = switch
+            attach_builtin_switch(error, plan)
             # 诊断包的「最近缺依赖现场」：准备路径把 WorkerError 接在这里，不经 `app._worker_error`
             # 修复 offer 与试运行路径（probe.py）同一个函数、同样的入参：只读判断，不起解释器、不联网，
             # 复用异常里已体检好的 project_env；算不出来不许盖掉原始错误（线程里不能抛）
@@ -1904,6 +1896,24 @@ _CACHE_DENIED_SWITCH = {
     pool.SOURCE_SYSTEM: "project",
     pool.SOURCE_PROJECT_VENV: "project",
 }
+
+
+#: 失败卡的一键出口是「改用自带的 Python」的失败码：解释器写不了缓存（TVD-B6MR）、系统安全策略拦下编译扩展（TVD-4H2M）
+BUILTIN_SWITCH_CODES = frozenset({pool.INTERPRETER_CACHE_DENIED_CODE, pool.OS_POLICY_BLOCKED_CODE})
+
+
+def attach_builtin_switch(error: dict, plan) -> None:
+    """失败码在 `BUILTIN_SWITCH_CODES` 里时，把要清的那一层选择（`cache_denied_switch`）挂到 `error.params.switch`；
+    失败的就是 Tavotto 自己的解释器（清掉选择换不出别的）时不挂，失败卡不给按钮。"""
+    if error.get("code") not in BUILTIN_SWITCH_CODES:
+        return
+    switch = cache_denied_switch(
+        (plan.environment or {}).get("source", ""),
+        project_root=plan.project_root,
+        python=plan.interpreter,
+    )
+    if switch:
+        error.setdefault("params", {})["switch"] = switch
 
 
 def cache_denied_switch(source: str, *, project_root: str = "", python: str = "") -> str:

@@ -4691,13 +4691,13 @@ def test_os_policy_block_texts_are_real_and_the_loader_shape_matches(tmp_path, m
         assert bridgeboot.os_policy_block_facts(exc) == {"winerror": code, "policy": policy}
 
     site = tmp_path / "site"
-    (site / "junkpkg").mkdir(parents=True)
-    (site / "junkpkg" / "__init__.py").write_text("", encoding="utf-8")
-    (site / "junkpkg" / "_ext.pyd").write_bytes(b"this is not a DLL")
+    (site / "JunkPkg").mkdir(parents=True)
+    (site / "JunkPkg" / "__init__.py").write_text("", encoding="utf-8")
+    (site / "JunkPkg" / "_ext.pyd").write_bytes(b"this is not a DLL")
     monkeypatch.syspath_prepend(str(site))
     importlib.invalidate_caches()
     with pytest.raises(ImportError) as err:
-        importlib.import_module("junkpkg._ext")
+        importlib.import_module("JunkPkg._ext")
     exc = err.value
     with capsys.disabled():
         print(f"[os-policy] loader: name={exc.name!r} path={exc.path!r} msg={exc.msg!r}")
@@ -4706,5 +4706,5 @@ def test_os_policy_block_texts_are_real_and_the_loader_shape_matches(tmp_path, m
     assert norm(said) == norm(ctypes.FormatError(193)), (said, ctypes.FormatError(193))
     # 193 不在闭集：这条真实的加载失败不是策略拦截；模块名按被拦文件所在的 sys.path 目录取顶层包
     assert bridgeboot.os_policy_block_facts(exc) == {}
-    assert bridgeboot._policy_module(exc.path) == "junkpkg"
-    sys.modules.pop("junkpkg", None)
+    assert bridgeboot._policy_module(exc.path) == "JunkPkg"
+    sys.modules.pop("JunkPkg", None)
