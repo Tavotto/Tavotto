@@ -379,6 +379,7 @@ test('updater 离线：检查更新失败给英文报错，界面可继续', asy
 
   const err = dialog.getByRole('alert').first()
   await expect(err).toBeVisible({ timeout: 60_000 })
+
   // 产品自己的包装串必须是英文（issue #30）
   await expect(err).toContainText(/Check failed/i)
   // 整块不得有中文——**只**放行上面那份诊断原文：`params.error` 是原样透传的
@@ -386,6 +387,7 @@ test('updater 离线：检查更新失败给英文报错，界面可继续', asy
   // 豁免量取自本次响应，扣不干净就退回整块判据；CI（英文系统）上它等于是空操作，
   // 守卫强度与不传豁免时一样。
   await expectNoCjk(err, '更新检查失败', rawError)
+
 })
 
 // 「Windows 文件占用（file_locked）」的界面用例现在**在上面**，不再缺着。

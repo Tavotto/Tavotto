@@ -12,6 +12,7 @@ const intersects = (
   b: { x: number; y: number; width: number; height: number },
 ) => a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y
 
+
 // 文字工具（300px 的提示）与钢笔（ADR 0185 M1，388px，最长的那条）各跑一遍
 for (const [name, key] of [['文字', 't'], ['钢笔', 'p']] as const) {
   test(`窄画布：${name}工具的提示与底部通知不相交；通知走了，提示回原位`, async ({ app, page }) => {
@@ -51,3 +52,4 @@ for (const [name, key] of [['文字', 't'], ['钢笔', 'p']] as const) {
     expect(Math.abs(back.y - alone.y)).toBeLessThan(1)
   })
 }
+

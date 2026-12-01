@@ -41,7 +41,9 @@ test(
     await page.goto(a.baseURL)
     await page.locator('[data-asset-list]').getByText('Fig1_kinetics.pdf').dblclick({ timeout: 30_000 })
     await waitForFigureEdit(page)
+
     await page.locator('[data-inspector-tab="assistant"]').click()
+
     await expect(page.locator('[data-ai-composer]')).toBeVisible({ timeout: 30_000 })
 
     // 没有附件：没有预览行

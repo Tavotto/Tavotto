@@ -43,6 +43,7 @@ import {
   type ReactNode,
 } from "react";
 import { useTranslation } from "react-i18next";
+
 import {
   Check,
   BookOpen,
@@ -98,7 +99,6 @@ import {
   type ExportableFigure,
 } from "@/lib/exportFigures";
 import { openProblems } from "@/lib/issueFocus";
-import { stemOf } from "@/lib/openRequest";
 import type { Severity } from "@/lib/profile";
 import type { OriginalOutputSpec } from "@/lib/originalSpec";
 import {
@@ -124,7 +124,7 @@ import {
 } from "@/lib/exportRequest";
 import { copiesSourceVerbatim as copiesVerbatimFromRoute, unavailablePanels, type ExportRoute } from "@/lib/exportRoute";
 import { pdfRedrawPanels, redrawOffered, scriptedBitmapPanels } from "@/lib/scriptedBitmaps";
-import { fetchExportRoute, routeKeyOf, useExportRouteStore } from "@/store/exportRouteStore";
+import { fetchExportRoute, offerKeyOf, routeKeyOf, useExportRouteStore } from "@/store/exportRouteStore";
 import { buildBatchInput, buildMergedPdfInput, type BatchShared } from "@/lib/exportBatchInput";
 import { mergePdfPlan } from "@/lib/pdfPagesMerge";
 import { useScriptRunStore } from "@/store/scriptRunStore";
@@ -141,7 +141,7 @@ import {
   resolveDocumentSpec,
   type SpecCatalogEntry,
 } from "@/lib/specBinding";
-import { apiUrl } from "@/lib/session";
+import { apiUrl, currentProjectId } from "@/lib/session";
 import { boundedCount, captureTelemetry } from "@/lib/telemetry";
 import { cn } from "@/lib/utils";
 import { canRevealInFileManager, isDesktop, revealExportedFile } from "@/lib/desktop";
@@ -152,10 +152,11 @@ import { useRuntimePreview } from "@/hooks/useRuntimePreview";
 import { figureSnapshotFor } from "@/lib/figureSnapshot";
 import { engineTransport } from "@/lib/engineTransport";
 import { useVariantPng } from "@/hooks/useVariantPng";
+import { hasFigureSnapshotPreview } from "@/lib/figureSnapshotPreview";
 import { isJustBakedBaseline, prepareScriptedBitmapsForRedraw, redrawPdfOriginalsWithScript } from "@/store/actions";
 import { pdfFontFactsOf, usePdfFontFacts } from "@/store/pdfFontFacts";
 import { useAssetStore } from "@/store/assetStore";
-import { renderKeyOf, useExactPanelManifest, usePanelRender, useRenderStore } from "@/store/renderStore";
+import { previewRenderForProject, renderKeyOf, useExactPanelManifest, usePanelRender, useRenderStore } from "@/store/renderStore";
 import { useRuntimeAssetStore } from "@/store/runtimeAssetStore";
 import { useSelectionStore } from "@/store/selectionStore";
 import {
@@ -175,7 +176,8 @@ import {
 } from "@/store/exportStore";
 import { useProfileStore } from "@/store/profileStore";
 import { useProjectStore } from "@/store/projectStore";
-import { useDocumentStore } from "@/store/documentStore";
+import { captureDocumentPreviewOwner, useDocumentStore } from "@/store/documentStore";
+import { useDocumentPreviewOwner } from "@/hooks/useDocumentPreviewOwner";
 import { PRO_NAME } from "@/lib/brand";
 import { licenseVisible, useLicenseStore } from "@/store/licenseStore";
 import { openSubmitDialog } from "@/store/submissionCheckActions";
@@ -210,7 +212,6 @@ import { FieldGroup, FormSection } from "./ui/FormSection";
 import { Notice } from "./ui/Notice";
 import { splitNoticeSentences } from "@/lib/noticeText";
 import { ProgressBar } from "./ui/ProgressBar";
-
 
 /** 导出终局 toast 的主人：重开对话框 / 新一轮开始时撤掉 */
 const EXPORT_STATUS_OWNER = "export.result";
@@ -273,7 +274,6 @@ const ex = (key: string, values?: Record<string, unknown>) =>
 /** 可选的位图分辨率。**没有第二份**——数字进不了组件之外的任何地方 */
 const PPI_VALUES = ["300", "600", "900", "1200"] as const;
 
-
 /**
  * 默认文件名**跟着导出对象走**（审计 T33）：按原图 = 那张图的名字（面板名，
  * 否则文件 stem），按画布 = 画布名。用户改过之后就不再动它（`filenameTouched`
@@ -285,7 +285,7 @@ export function defaultExportName(
   panel: PanelObject | null,
   doc: Pick<FigureDocument, "name">,
 ): string {
-  if (scope === "original" && panel) return panel.name ?? stemOf(panel.fileId);
+  if (scope === "original" && panel) return panel.name ?? figureOfPanel(panel).name;
   return doc.name;
 }
 
@@ -450,6 +450,14 @@ export function ExportDialog() {
    * 隐藏的图也算在画布上（与「隐藏的图也计数」一致）；素材库里还没上画布的图、别的画布上的图都不在其内——
    * 左栏缩略图条、`每张图单独导出` 的批都只认它。
    */
+  useEffect(() => {
+    if (!open) return;
+    const store = useAssetStore.getState();
+    for (const figure of figures) {
+      if (figure.panel?.chart || figure.panel?.figureSnapshot || figure.panel?.figureOrigin) continue;
+      void store.ensureOriginalSource(figure.figureId);
+    }
+  }, [open, figures]);
   const canvasFigures = useMemo(
     () =>
       figures.filter((f) =>
@@ -582,7 +590,9 @@ export function ExportDialog() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, checkedPanelId, checkedFileId]);
   const routeKey = routeKeyOf({ scope, formats, doc, panel, figureId });
+  const offerKey = offerKeyOf({ scope, doc, panel, figureId });
   const route = useExportRouteStore((s) => (s.key === routeKey ? s.route : null));
+  const offers = useExportRouteStore((s) => (s.offerKey === offerKey ? s.offers : null));
   const refreshRoute = useExportRouteStore((s) => s.refresh);
   const invalidateRoute = useExportRouteStore((s) => s.invalidate);
   // 打开的那一刻先把上一次的答案作废：250 ms 防抖 + 往返期间界面走退路（不比现状乐观），
@@ -962,7 +972,7 @@ export function ExportDialog() {
 
   /**
    * EPS 这次给不给得出（ADR 0046）。判据在 `epsAvailability()` 一处：画布范围
-   * 没有它（画布合成没有 PostScript 写入器），没有脚本的图也没有它。**不隐藏选项**：禁用并
+   * 没有它；原图读后端同来源offer，缺offer才走旧脚本退路。**不隐藏选项**：禁用并
    * 说原因；勾过它的用户切到画布时，请求里自动不带它（`buildExportRequest`）。
    */
   // 「每张图单独导出」没有单一的 figureId：没有脚本的那张由后端逐项说原因
@@ -975,13 +985,21 @@ export function ExportDialog() {
     [single, scope, figureId, assets, runtimeAssets, route],
   );
   const unreachable = useMemo(
-    () => (scope === "canvas" ? [...new Set(unavailablePanels(route, formats))] : []),
-    [scope, route, formats],
+    () => (scope === "canvas"
+      ? [...new Set(unavailablePanels(route, formats))].filter((id) => {
+          // The route describes the current same-name source; a historical
+          // input is still drawable from its own execution.
+          const owner = doc.objects.find((o) => o.type === "panel" && o.fileId === id)
+          return !(owner && owner.type === "panel" && owner.figureOrigin !== undefined)
+        })
+      : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [scope, route, formats, doc.objects],
   );
   const eps = useMemo(
-    () => epsAvailability(scope, figureId, route, single),
+    () => offers ? epsAvailability(scope, figureId, route, single, offers, panel) : epsAvailability(scope, figureId, route, single, undefined, panel),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [scope, figureId, assets, runtimeAssets, route, single],
+    [scope, figureId, assets, runtimeAssets, route, offers, single, panel],
   );
 
   function inputOf(over?: Partial<ExportRequestInput>): ExportRequestInput {
@@ -1012,6 +1030,7 @@ export function ExportDialog() {
       figureClip,
       framePad,
       route,
+      offers,
       exportDir: exportDirNow,
       ...over,
     };
@@ -1118,21 +1137,44 @@ export function ExportDialog() {
       profileId,
       catalog,
     };
-    void freezeBatch(perFigure, shared, merge ? { plan: merge, figs } : null);
+    void freezeBatch(jobIds, perFigure, shared, merge ? { plan: merge, figs } : null);
   };
   const freezeBatch = async (
+    batchIds: string[],
     figs: readonly ExportableFigure[],
     shared: BatchShared,
     merge: { plan: { name: string; figureIds: string[] }; figs: readonly ExportableFigure[] } | null,
   ) => {
+    const owner = captureDocumentPreviewOwner();
     const alive = () => {
       const b = useExportStore.getState().batch;
-      return !!b && !b.done && b.phase === "prepare";
+      if (!b || b.ids !== batchIds || b.done || b.phase !== "prepare") return false;
+      if (!owner.still() || owner.pj !== currentProjectId()) {
+        requestBatchCancel();
+        return false;
+      }
+      return true;
     };
+    const prepareCurrentSources = async () => {
+      if (!alive()) return false;
+      const assets = useAssetStore.getState();
+      await Promise.all(
+        figs
+          .filter((f) => !f.panel?.chart && !f.panel?.figureSnapshot && !f.panel?.figureOrigin)
+          .map((f) => assets.ensureOriginalSource(f.figureId)),
+      );
+      return alive();
+    };
+    if (!await prepareCurrentSources()) return;
     // ① 只取 route
     const routes = new Map<string, { route: ExportRoute | null; key: string | null }>();
     for (const f of figs) {
       if (!alive()) return;
+      // 精确事实也是准备阶段的一部分：不让点击快于只读查询时把隐藏素材误判为缺失。
+      if (!f.panel?.chart && !f.panel?.figureSnapshot && !f.panel?.figureOrigin) {
+        await useAssetStore.getState().ensureOriginalSource(f.figureId);
+        if (!alive()) return;
+      }
       const probe = buildBatchInput(f, shared, null);
       let route: ExportRoute | null = null;
       if (probe.ok) {
@@ -1143,7 +1185,7 @@ export function ExportDialog() {
       }
       routes.set(f.figureId, { route, key: probe.ok ? routeKeyOf(probe.input) : null });
     }
-    if (!alive()) return;
+    if (!await prepareCurrentSources()) return;
     const failure = (why: Extract<ReturnType<typeof buildBatchInput>, { ok: false }>["reason"]) =>
       why.kind === "unavailable"
         ? ex(`scopeUnavailable.${why.code}`)
@@ -1281,9 +1323,20 @@ export function ExportDialog() {
     });
   };
 
+  const sourceAttempt = useRef(0);
+  const sourceScope = useMemo(() => ({
+    open, documentId, doc, canvases, scope, figureId, panel, filename, formats, ppi,
+    transparent, strict, withReport, checkProfileId, framePad,
+  }), [
+    open, documentId, doc, canvases, scope, figureId, panel, filename, formats, ppi,
+    transparent, strict, withReport, checkProfileId, framePad,
+  ]);
+  const currentSourceScope = useRef(sourceScope);
+  currentSourceScope.current = sourceScope;
+  const latestStart = useRef<(overwrite: OverwritePolicy, sourcesPrepared: boolean) => Promise<void>>(async () => {});
   const epsGate = useEpsOpacityGate(setFormats);
   const start = useCallback(
-    async (overwrite: OverwritePolicy) => {
+    async (overwrite: OverwritePolicy, sourcesPrepared = false) => {
       /*
        * **阻断闸放在这一个咽喉上，不挂在按钮上。**
        *
@@ -1316,6 +1369,18 @@ export function ExportDialog() {
           setRerunAfterRedraw(overwrite);
           return;
         }
+      }
+      if (!sourcesPrepared) {
+        const attempt = ++sourceAttempt.current;
+        const scope = sourceScope;
+        const assets = useAssetStore.getState();
+        const pending = canvasFigures
+          .filter((f) => !f.panel?.chart && !f.panel?.figureSnapshot && !f.panel?.figureOrigin)
+          .map((f) => assets.ensureOriginalSource(f.figureId));
+        if (pending.length) await Promise.all(pending);
+        if (attempt !== sourceAttempt.current || scope !== currentSourceScope.current) return;
+        await latestStart.current(overwrite, true);
+        return;
       }
       // 这一回在对话框里起的作业：它跑完就该给完成态脚部（不论 job_id 是否与上一回重号）
       setSettledJobId(null);
@@ -1369,8 +1434,10 @@ export function ExportDialog() {
       redrawBitmaps,
       scriptedBitmaps,
       redrawAttempted,
+      sourceScope,
     ],
   );
+  latestStart.current = start;
 
   useEffect(() => {
     if (rerunAfterRedraw === null) return;
@@ -1463,6 +1530,10 @@ export function ExportDialog() {
   // 收尾：这一张落了终局（撞名除外——停在冲突条上等用户选覆盖 / 另存，再发出的是新作业）
   useEffect(() => {
     if (!batch || batch.done || batch.phase !== "send" || running) return;
+    // 上面的发送 effect 可在本次 commit 内同步启动下一张；这里的闭包仍是发送前的回执。
+    // 只结算当前 store 的同批次 / 同一响应，不拿前一作业推进新的一张。
+    const current = useExportStore.getState();
+    if (current.batch !== batch || current.running || current.job !== storeJob || current.startError !== startError) return;
     if (launched.current.ids !== batch.ids || launched.current.index !== batch.index) return;
     // 起作业本身失败了（先校验被拒 / 网络断）：不会有终局，记一笔失败，继续下一张
     if (!storeJob) {
@@ -2123,7 +2194,7 @@ export function ExportDialog() {
                       hint={withJournalNote("png", ex("pngHint"))}
                       flagged={unlisted("png")}
                     />
-                    {/* EPS 只在「原图 + 有脚本」时给得出：不可用就禁用并说原因，不藏 */}
+                    {/* EPS只读后端offer；画布始终不可用，旧无offer按脚本退路。 */}
                     <FormatCheck
                       checked={formats.includes("eps") && eps.ok}
                       onChange={() => toggleFormat("eps")}
@@ -2432,7 +2503,6 @@ export function ExportDialog() {
     </Dialog>
   );
 
-
   function toggleFormat(f: string) {
     setFormats((prev) =>
       prev.includes(f) ? prev.filter((v) => v !== f) : [...prev, f],
@@ -2444,6 +2514,7 @@ export function ExportDialog() {
 
 /** `useFigureThumbSource` 的结果：清单行与对象头共用，取图只有这一处 */
 interface FigureThumbSource {
+  plainSrc: (bucket: number) => string | null;
   svgMarkup: { __html: string } | undefined;
   src: string | null;
   /** 图幅宽高比（读不到时 4:3） */
@@ -2465,16 +2536,27 @@ function useFigureThumbSource(
   figure: ExportableFigure,
   bucket: number,
 ): FigureThumbSource {
-  const render = usePanelRender(figure.panel);
-  const tracked = useRenderStore((s) => !!s.tracked[figure.figureId]);
+  const owner = useDocumentPreviewOwner(figure);
+  const active = owner.still();
   const panel = figure.panel;
+<<<<<<< HEAD
   const archived = panel && !engineTransport() ? figureSnapshotFor(panel) : undefined;
+=======
+  const archived = !!panel && hasFigureSnapshotPreview(panel);
+  const cachedRender = usePanelRender(panel);
+  const render = archived ? undefined : previewRenderForProject(cachedRender, owner.pj);
+  const tracked = useRenderStore((s) => !!s.tracked[figure.figureId]);
+>>>>>>> 82b6ed5c7 (feat(export): 接通静态 SVG 与计算图表的统一导出（9/9 重建到 upstream main）)
   const needsEngine =
     !!panel && (showsEdits(panel) || tracked || figure.kind === "runtime");
   // runtime 图只认**自己这一版**的 SVG（QA-WIN-30）：`usePanelRender` 在自己这版没画过时退回同文件 `latest`
   // 的另一版（恢复的草稿、刚关掉的排版），那是别的状态的图——预览不许拿它冒充；没有就走下面按状态取的 cache 预览
   const ownSvg = useRenderStore((s) => (panel ? (s.byKey[renderKeyOf(panel)]?.svg ?? null) : null));
+<<<<<<< HEAD
   const svg = needsEngine && !archived ? (figure.kind === "runtime" ? ownSvg : (render?.svg ?? null)) : null;
+=======
+  const svg = active && needsEngine ? (figure.kind === "runtime" ? ownSvg : (render?.svg ?? null)) : null;
+>>>>>>> 82b6ed5c7 (feat(export): 接通静态 SVG 与计算图表的统一导出（9/9 重建到 upstream main）)
   // 同一份字符串复用同一个 `{__html}`：缩略格随对话框重渲时不必把整张 SVG 重新解析一遍
   const svgMarkup = useHtmlMarkup(svg);
   // 引擎 SVG 不在手边（位图档没有矢量 payload、或被字节预算清掉了）：按 overrides 现出一张位图，
@@ -2486,10 +2568,21 @@ function useFigureThumbSource(
     !!panel && !archived && !svg && showsEdits(panel),
     figure.stamp ?? 0,
     panel ? adoptionGuardOf(panel) : undefined,
+    panel
+      ? {
+          chart: panel.chart,
+          chart_source: panel.chartSource,
+          render_profile: panel.chartFrame?.renderProfile,
+        }
+      : undefined,
   );
   // runtime 图的退路是 cache 预览：后端 GET 版给的是「最近一次渲染」，撤销回一个前端已画过的变体时它停在
   // 撤销前（QA-WIN-21）。按此刻的 overrides 取，不是这个状态的图就不挂（预览只是示意，空着比旧图诚实）
+<<<<<<< HEAD
   const runtimeByState = !!archived || (figure.kind === "runtime" && !!panel && !!figure.cached && !engineTransport());
+=======
+  const runtimeByState = !archived && panel?.figureOrigin === undefined && figure.kind === "runtime" && !!panel && !!figure.cached && !engineTransport();
+>>>>>>> 82b6ed5c7 (feat(export): 接通静态 SVG 与计算图表的统一导出（9/9 重建到 upstream main）)
   const runtimePreview = useRuntimePreview(
     figure.figureId,
     panel?.overrides ?? NO_OVERRIDES,
@@ -2497,18 +2590,24 @@ function useFigureThumbSource(
     figure.stamp ?? 0,
     archived,
   );
+<<<<<<< HEAD
   const src =
     (archived ? null : variant.url) ??
+=======
+  const src = !active ? null :
+    variant.url ??
+>>>>>>> 82b6ed5c7 (feat(export): 接通静态 SVG 与计算图表的统一导出（9/9 重建到 upstream main）)
     (runtimeByState
       ? runtimePreview.exact === true
         ? runtimePreview.url
         : null
-      : figureThumbSrc(figure, bucket));
-  const plain = !variant.url && !runtimeByState;
+      : archived || panel?.figureOrigin !== undefined || panel?.chart || panel?.chartSource !== undefined ? null : figureThumbSrc(figure, bucket, owner.pj));
+  const plain = active && !archived && panel?.figureOrigin === undefined && !panel?.chart && panel?.chartSource === undefined && !variant.url && !runtimeByState;
   const sizeMm = render?.manifest?.size_mm ?? figure.sizeMm;
   const ratio =
     sizeMm && sizeMm[0] > 0 && sizeMm[1] > 0 ? sizeMm[0] / sizeMm[1] : 4 / 3;
-  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, plain };
+  return { svgMarkup: svg ? svgMarkup : undefined, src, ratio, plain,
+    plainSrc: px => owner.still() ? figureThumbSrc(figure, px, owner.pj) : null };
 }
 
 const NO_OVERRIDES: PanelObject["overrides"] = [];
@@ -2518,7 +2617,7 @@ const NO_OVERRIDES: PanelObject["overrides"] = [];
  * 单图预览（`useFigureThumbSource`）与整版预览（`CanvasThumb` 的 `editedPanel`）共用这一份。
  */
 function showsEdits(panel: PanelObject): boolean {
-  return panel.overrides.length > 0 && !isJustBakedBaseline(panel);
+  return hasFigureSnapshotPreview(panel) || panel.figureOrigin !== undefined || !!panel.chart || panel.chartSource !== undefined || panel.overrides.length > 0 && !isJustBakedBaseline(panel);
 }
 
 /** 整版预览里的一个对象若是带图内修改的面板，返回它（喂给 `CanvasThumb` 的 `editedPanel`） */
@@ -2953,12 +3052,10 @@ function PreviewTabArt({ figure }: { figure: ExportableFigure }) {
  * 引擎 SVG / 矢量源是矢量，放大本来就清晰。
  */
 function PreviewFigureSurface({
-  figure,
   source,
   px,
   shadow,
 }: {
-  figure: ExportableFigure;
   source: FigureThumbSource;
   px: number;
   shadow: boolean;
@@ -2972,7 +3069,7 @@ function PreviewFigureSurface({
       />
     );
   }
-  const src = px && source.plain ? figureThumbSrc(figure, px) : source.src;
+  const src = px && source.plain ? source.plainSrc(px) : source.src;
   if (src) {
     return (
       <RetryImg
@@ -2991,7 +3088,7 @@ function PreviewStageArt({ figure, ratio }: { figure: ExportableFigure; ratio: n
   const source = useFigureThumbSource(figure, 480);
   return (
     <ExportZoomStage ratio={ratio ?? source.ratio}>
-      {(px) => <PreviewFigureSurface figure={figure} source={source} px={px} shadow />}
+      {(px) => <PreviewFigureSurface source={source} px={px} shadow />}
     </ExportZoomStage>
   );
 }
@@ -3009,7 +3106,7 @@ function ManuscriptFigureStage({
       stageKey={`manuscript-${figure.figureId}`}
       layout={layout}
       renderFigure={(px) => (
-        <PreviewFigureSurface figure={figure} source={source} px={px} shadow={false} />
+        <PreviewFigureSurface source={source} px={px} shadow={false} />
       )}
     />
   );
