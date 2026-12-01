@@ -875,3 +875,24 @@ def test_panel_labels(tmp_path, labels, kw, want):
         assert found[0]["confidence"] == "inferred"
         assert any("子图编号" in ln for ln in figure_facts.figure_facts(m))
     assert _relation_issues(m) == []
+
+
+def test_clip_check_skips_oversized_arrays_before_converting(monkeypatch):
+    """超过 `MAX_CLIP_VALUES` 的数组在转 float64 之前就放弃（Codex P2：大图不许多拷两份）。"""
+    figrelations = _figrelations()
+    import numpy as np
+    from matplotlib.cm import ScalarMappable
+    from matplotlib.colors import Normalize
+
+    monkeypatch.setattr(figrelations, "MAX_CLIP_VALUES", 100)
+    m = ScalarMappable(norm=Normalize(0, 5))
+    m.set_array(np.zeros((20, 20), dtype=np.float32))
+    calls = []
+    real = np.ma.asarray
+    monkeypatch.setattr(np.ma, "asarray", lambda *a, **k: calls.append(1) or real(*a, **k))
+
+    class _Cb:
+        extend = "neither"
+
+    assert figrelations._clip_sides(_Cb(), m) is None
+    assert calls == []

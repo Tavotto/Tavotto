@@ -696,11 +696,14 @@ def _clip_sides(cb, m) -> tuple[list[str], list[str], dict] | None:
         return None
     if arr is None:
         return None
+    # 先看形状与大小再转浮点：大图（如 10000×10000）不许为了一条建议多拷两份 float64，
+    # 这里跑在每次出 manifest 时（含之后的每次修改）
+    shape = np.shape(arr)
+    if len(shape) not in (1, 2) or int(np.prod(shape)) > MAX_CLIP_VALUES:
+        return None
     try:
         data = np.ma.masked_invalid(np.ma.asarray(arr, dtype=float))
     except (TypeError, ValueError):
-        return None
-    if data.ndim not in (1, 2) or data.size > MAX_CLIP_VALUES:
         return None
     vals = np.asarray(data.compressed(), dtype=float)
     vmin, vmax = getattr(norm, "vmin", None), getattr(norm, "vmax", None)
