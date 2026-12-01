@@ -6785,11 +6785,27 @@ export type AiDataProposeResponse =
       unsure?: AiDataOption | null
       columns?: AiDataMixedColumn[]
     }
-  | ({ kind: 'candidates'; session: string; items: AiDataProposeItem[]; dropped: { reason_code: string }[] } & AiDataLazyInfo)
+  | ({ kind: 'candidates'; session: string; items: AiDataProposeItem[]; dropped: { reason_code: string }[]; prepared?: AiDataPreparedInfo } & AiDataLazyInfo)
   | ({ kind: 'nothing'; reasons: string[]; dropped?: { reason_code: string }[] } & AiDataLazyInfo)
+
+/** 候选读的是「让 AI 整理数据」整理好的表时，响应顶层的 `prepared`（核对档位 B + 来源证明的数；不含文件名 / 列名 / 脚本内容） */
+export interface AiDataPreparedInfo {
+  tier: 'B'
+  session: string
+  rows_read: number
+  rows_written: number
+  rows_dropped: number
+  accounting?: string
+  determinism?: string
+  suggested_roles?: boolean
+  /** 采用之后再出备选：读的是项目里已有的那张整理好的表 */
+  reused_table?: boolean
+}
 
 export interface AiDataProposeBody {
   folder?: string
+  /** 读第 1 期整理好的表（会话 sid）；与 `table` / `tables` / `sheet` / `header_rows` 互斥 */
+  prepared?: string
   table?: string
   sheet?: string
   /** 合画一张：≥ 2 份表（每份文件是一组），与 `table` / `sheet` 二选一；其余字段同单份。几份列名不一致回 400 `tables_columns_differ`，份数超上限（最多 8 份）回 400 `tables_limit_exceeded` */
@@ -11078,3 +11094,69 @@ export interface LicenseUsage {
   agent_used: number | null
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
+
+/* ------------------- 让 AI 整理数据（ADR 0215 接线第 1 期） ------------------- */
+
+export type AiPreparePhase = 'reading' | 'writing' | 'running' | 'checking' | 'cancelling'
+export type AiPrepareState = 'running' | 'ready' | 'asking' | 'failed' | 'cancelled' | 'adopted'
+/** 失败原因闭集（`prepare_session.AGENT_REASONS` + 收场） */
+export const AI_PREPARE_REASONS = ['max_turns', 'budget', 'tool_error_loop', 'auth', 'quota', 'refused', 'network', 'internal', 'cancelled', 'timeout', 'check_not_passed'] as const
+
+/** 轮询回的会话：只有闭集码与整数（不含文件内容、列名、路径、用户的话、脚本输出） */
+export interface AiPrepareSession {
+  sid: string
+  state: AiPrepareState
+  round: number
+  phase: AiPreparePhase | null
+  reason: string
+  last_round: { ok: boolean; reason: string } | null
+  has_result: boolean
+  /** AI 在等用户回复（`asking`，或已有结果时的反问）；老后端没有这个字段 */
+  question?: boolean
+  /** 对话记录的版本号：变了才需要再取一次（轮询不带任何文字） */
+  transcript_rev?: number
+  budget: { turns: [number, number]; tokens: [number, number]; seconds: [number, number]; checks: [number, number] }
+  result?: { rows_in: number; rows_out: number; dropped_rows: number; columns: number; numeric_columns: number; accounting: string; determinism: string }
+}
+
+/** AI 做的四类步骤（闭集码；连着的同类并成一条，`n` 是次数） */
+export type AiPrepareStepCode = 'reading' | 'writing' | 'running' | 'checking'
+/** 对话记录的一条（`GET /api/ai/data-prepare/<sid>/transcript`）：只在内存里，不进日志 / 遥测 */
+export type AiPrepareTranscriptItem =
+  | { kind: 'user'; round: number; text: string; default: boolean }
+  | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
+  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
+  | { kind: 'end'; round: number; ok: boolean; reason: string }
+export interface AiPrepareTranscript {
+  rev: number
+  items: AiPrepareTranscriptItem[]
+}
+
+const prepareInit = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const aiDataPrepareStart = (body: { data: string; instruction?: string; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiPrepareSession>('/api/ai/data-prepare/start', prepareInit(body), pj)
+
+export const aiDataPrepareGet = (sid: string, pj?: string | null) => jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}`, undefined, pj)
+
+export const aiDataPrepareTranscript = (sid: string, pj?: string | null) =>
+  jsonFetch<AiPrepareTranscript>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/transcript`, undefined, pj)
+
+export const aiDataPrepareCancel = (sid: string, pj?: string | null) =>
+  jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)
+
+export const aiDataPrepareContinue = (sid: string, body: { instruction: string; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/continue`, prepareInit(body), pj)
+
+export const aiDataPrepareDiscard = (sid: string, pj?: string | null) =>
+  jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/discard`, prepareInit({}), pj)
+
+/** 这个后端有没有开「让 AI 整理数据」：对一个不存在的会话号发一次只读 GET——开着回 404 `prepare_not_found`，关着回 `prepare_disabled` / `taf_disabled`（演示版的权宜，正式版该由能力字段给） */
+export async function aiDataPrepareAvailable(pj?: string | null): Promise<boolean> {
+  try {
+    await aiDataPrepareGet('000000000000', pj)
+    return true
+  } catch (e) {
+    return e instanceof ApiError && e.body?.code === 'prepare_not_found'
+  }
+}

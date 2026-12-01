@@ -4,7 +4,7 @@ import { logoFor } from '@/components/ai/ModelPicker'
 import { BrandLogo, hasBrandLogo } from '@/components/settings/BrandLogo'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { IconButton } from '@/components/ui/Button'
-import { Plus, Sparkles, SparklesOff, Unplug } from '@/components/ui/icons'
+import { ChevronDown, ChevronRight, Plus, Sparkles, SparklesOff, Unplug } from '@/components/ui/icons'
 import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '@/components/ui/Menu'
 import { backendErrorMsg, ApiError, type AiDataUnderstandingChoice } from '@/lib/api'
 import { msg } from '@/i18n'
@@ -29,6 +29,8 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
   const caps = useAiStore((s) => s.caps)
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
+  // 隐私说明的「小入口」方案：点开才见（菜单留着不关）
+  const [privacyOpen, setPrivacyOpen] = useState(false)
   const seq = useRef(0)
 
   /** 一个连接 id 的名字与图标：先看清单，再到能力缓存里找（指定的那个此刻用不了就不在清单里），都没有 = 取不到 */
@@ -135,6 +137,26 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
         <MenuItem icon={Plus} data-data-ai-connect onSelect={() => requestConnectAi()}>
           {t('dataFigureV2.aiChoice.more')}
         </MenuItem>
+        {/* 「读懂数据」发送给 AI 的内容：收在小入口里，点开才见（菜单保持打开） */}
+        <MenuSeparator />
+        <MenuItem
+          data-data-ai-privacy-entry
+          aria-expanded={privacyOpen}
+          onSelect={(e) => {
+            e.preventDefault()
+            setPrivacyOpen((v) => !v)
+          }}
+        >
+          <span className="flex items-center gap-1 text-xs text-ink-3">
+            {privacyOpen ? <ChevronDown size={ICON_SIZE.xs} aria-hidden /> : <ChevronRight size={ICON_SIZE.xs} aria-hidden />}
+            {t('dataFigureV2.privacy.entry')}
+          </span>
+        </MenuItem>
+        {privacyOpen && (
+          <p data-data-ai-privacy className="w-0 min-w-full px-3 pb-2 text-xs leading-[1.5] text-ink-3">
+            {t('dataFigureV2.privacy.read')}
+          </p>
+        )}
       </div>
     </Menu>
   )

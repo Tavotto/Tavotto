@@ -135,6 +135,7 @@ import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
 import { journalCatalogUi } from "@/lib/journalUi";
 import { applyJournalExport, journalExportAdvice } from "@/lib/journalExport";
+import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
   bindingFor,
   journalCarry,
@@ -367,6 +368,8 @@ export function ExportDialog() {
    * 格式 / 分辨率照常留着，不在每次打开时被期刊再冲掉一遍
    */
   const journalApplied = useRef<string | null>(null);
+  /** 上次套用时期刊建议的分辨率：图类变了（确认了图的种类）建议也跟着变，重新打开时只把分辨率往上抬（ADR 0227 §六） */
+  const adviceApplied = useRef<string | null>(null);
   const [filename, setFilename] = useState(doc.name);
   /** 用户亲手改过文件名（之后切范围不再替他换默认名） */
   const [filenameTouched, setFilenameTouched] = useState(false);
@@ -690,7 +693,9 @@ export function ExportDialog() {
     setRevealError(null);
     setPickedFigureId(null);
     setProfileId(snap.profile?.id ?? readExportDefaults().profileId);
-    const advice = journalCatalogUi() ? journalExportAdvice(snap.profile) : null;
+    const advice = journalCatalogUi()
+      ? journalExportAdvice(snap.profile, exportImageKinds(snap.objects, useRenderStore.getState()))
+      : null;
     const journalKey = advice
       ? `${useDocumentStore.getState().documentId}\u0000${snap.profile?.journalRef?.id ?? ""}`
       : null;
@@ -726,6 +731,12 @@ export function ExportDialog() {
       const next = applyJournalExport({ formats: d.formats, dpi: d.dpi }, advice);
       setFormats(next.formats);
       setPpi(next.dpi);
+      adviceApplied.current = String(advice?.dpi ?? "");
+    } else if (journalKey && adviceApplied.current !== String(advice?.dpi ?? "")) {
+      // 同一文档同一期刊，但图类变了、建议的分辨率跟着变：只把分辨率往上抬（用户在对话框里自己改的值只升不降，不冲掉）
+      adviceApplied.current = String(advice?.dpi ?? "");
+      const raise = advice?.dpi;
+      if (raise != null) setPpi((prev) => (!Number.isFinite(Number(prev)) || raise > Number(prev) ? String(raise) : prev));
     }
     // scope 默认跟着当前工作流走，**但原图不可用时不静默改成画布**：
     // 那样用户会拿到一张他没要的图。可用性由下面那一行说出来
@@ -756,6 +767,7 @@ export function ExportDialog() {
     setPpi(d.dpi);
     // 后端那份默认值盖回来了：下次打开时期刊再套一次
     journalApplied.current = null;
+    adviceApplied.current = null;
     setWithReport(d.withProof);
     setStrict(d.strictInspection);
   }, []);
@@ -782,9 +794,10 @@ export function ExportDialog() {
   /* -------------------------------- 检查 --------------------------------- */
   const raster = hasRaster(formats);
   /** 期刊对导出的要求（气泡与分辨率选项用；初值在打开时已经套过） */
+  const renderByKey = useRenderStore((s) => s.byKey);
   const journalAdvice = useMemo(
-    () => (journalCatalogUi() ? journalExportAdvice(doc.profile) : null),
-    [doc.profile],
+    () => (journalCatalogUi() ? journalExportAdvice(doc.profile, exportImageKinds(doc.objects, { byKey: renderByKey })) : null),
+    [doc.profile, doc.objects, renderByKey],
   );
   /** 期刊列了接受的格式、却没列这一种：照样能勾，气泡里说一句 */
   const unlisted = (f: ExportFormat) => !!journalAdvice?.listed && !journalAdvice.listed.has(f);
