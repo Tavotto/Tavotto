@@ -48,7 +48,8 @@ def _href(el: ET.Element) -> str:
 
 def parse_label(text: str) -> float | None:
     """刻度文字 → 数值；认不出（含分类标签、数学排版残片）返回 None。"""
-    s = text.strip().replace("\u2212", "-").replace("\u2009", "").replace(",", "")
+    s = text.strip().replace("\u2212", "-").replace("\u2009", "")
+    # 逗号既可能是千分位（1,000）也可能是小数逗号（0,2 = 0.2）：分不清就不认，整轴留给用户填
     if s.startswith("$") and s.endswith("$") and len(s) >= 2:
         s = s[1:-1].strip()
     m = re.fullmatch(r"\\mathdefault\{(.*)\}", s)

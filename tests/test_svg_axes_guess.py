@@ -115,6 +115,22 @@ def test_offset_text_on_an_axis_drops_that_axis():
     assert guess is not None and "x" not in guess and "y" in guess
 
 
+def test_decimal_comma_labels_leave_the_axis_unguessed():
+    # 小数逗号（locale 格式化）：0,0 / 0,2 … 不许被读成 0 / 2 …（量级错十倍还能过共线检查）
+    svg = _read("line_two_series.svg").decode("utf-8")
+    n = 0
+
+    def comma(m):
+        nonlocal n
+        n += 1
+        return f"{m.group(1)}{m.group(2)},5{m.group(3)}"
+
+    svg = re.sub(r"(<!-- )(-?\d+)( -->)", comma, svg)
+    svg = re.sub(r"(<text[^>]*>)(-?\d+)(</text>)", comma, svg)
+    assert n
+    assert svgaxes.guess_axes(svg.encode("utf-8")) is None
+
+
 def test_unsafe_svg_is_never_guessed():
     svg = _read("line_two_series.svg").replace(
         b'<g id="axes_1">', b'<g id="axes_1" onload="x()">', 1
@@ -127,7 +143,8 @@ def test_unsafe_svg_is_never_guessed():
     [
         ("0", 0.0),
         ("−2.5", -2.5),
-        ("1,000", 1000.0),
+        ("1,000", None),
+        ("0,2", None),
         ("$\\mathdefault{10^{2}}$", 100.0),
         ("10^{-3}", 0.001),
         ("Jan", None),
