@@ -20,6 +20,7 @@ import {
   subjectName,
   technicalDetailLines,
 } from '@/lib/validationText'
+import { setPanelRasterKind } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button, IconButton } from '../ui/Button'
@@ -376,12 +377,34 @@ export function IssueRow({
         action={
           <>
             <IssueJournalSource issue={issue} />
+            <RasterKindConfirm issue={issue} activeCanvasId={activeCanvasId} />
             <FixButton issue={issue} variant="ghost" />
             <TechPopover issue={issue} open={techOpen} onOpenChange={setTechOpen} />
           </>
         }
       />
     </li>
+  )
+}
+
+/**
+ * 「位图可能是线条图」那一行的就地确认（ADR 0227）：两颗小按钮直接把面板的图的种类设成线条图 / 照片
+ * （用户确认，一次一步撤销，与属性页「诊断」里的下拉同一个动作 `setPanelRasterKind`）。
+ * 提示是自动识别的结论，确认后它自己重算：线条图 → 变成位图分辨率偏低的警告；照片 → 提示消失。
+ * 只在这条问题所在的就是当前活动画布时出现（动作作用于活动画布的面板）。
+ */
+function RasterKindConfirm({ issue, activeCanvasId }: { issue: ValidationIssue; activeCanvasId: string }) {
+  const id = issue.objectRef.objectId
+  if (issue.ruleCode !== 'raster-dpi-kind-hint' || !id || issue.objectRef.canvasId !== activeCanvasId) return null
+  return (
+    <>
+      <Button size="sm" variant="ghost" data-raster-kind-confirm="line_art" className="shrink-0 px-1.5" onClick={() => setPanelRasterKind(id, 'line_art')}>
+        {pr('rasterKindIsLineArt')}
+      </Button>
+      <Button size="sm" variant="ghost" data-raster-kind-confirm="photo" className="shrink-0 px-1.5" onClick={() => setPanelRasterKind(id, 'photo')}>
+        {pr('rasterKindIsPhoto')}
+      </Button>
+    </>
   )
 }
 

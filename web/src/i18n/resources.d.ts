@@ -5762,6 +5762,8 @@ export default interface Resources {
       "pinLabel_other": "{{severity}} · {{count}} 项问题，在问题面板中查看",
       "pins": "在画布上标出问题",
       "prev": "上一项",
+      "rasterKindIsLineArt": "是线条图",
+      "rasterKindIsPhoto": "是照片",
       "readinessTip": "查看项目接入状态",
       "readiness_other": "还有 {{count}} 张图未连接脚本",
       "rechecking": "正在重新检查…",

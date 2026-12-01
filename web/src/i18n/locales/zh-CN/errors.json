@@ -1097,6 +1097,8 @@
     "fix": "修复",
     "fixNativeUnsupported": "用 {{product}} Run 打开的图暂不支持自动修复",
     "fixChoose": "修复…",
+    "rasterKindIsLineArt": "是线条图",
+    "rasterKindIsPhoto": "是照片",
     "fixFailed": {
       "artifact_unsupported": "所选源图暂不支持自动修复；现有修改保持原样，可手动编辑并导出新文件。",
       "busy": "上一次修复还在进行，稍后再试。",
