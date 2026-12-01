@@ -135,6 +135,7 @@ import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
 import { journalCatalogUi } from "@/lib/journalUi";
 import { applyJournalExport, journalExportAdvice } from "@/lib/journalExport";
+import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
   bindingFor,
   journalCarry,
@@ -690,7 +691,9 @@ export function ExportDialog() {
     setRevealError(null);
     setPickedFigureId(null);
     setProfileId(snap.profile?.id ?? readExportDefaults().profileId);
-    const advice = journalCatalogUi() ? journalExportAdvice(snap.profile) : null;
+    const advice = journalCatalogUi()
+      ? journalExportAdvice(snap.profile, exportImageKinds(snap.objects, useRenderStore.getState()))
+      : null;
     const journalKey = advice
       ? `${useDocumentStore.getState().documentId}\u0000${snap.profile?.journalRef?.id ?? ""}`
       : null;
@@ -782,9 +785,10 @@ export function ExportDialog() {
   /* -------------------------------- 检查 --------------------------------- */
   const raster = hasRaster(formats);
   /** 期刊对导出的要求（气泡与分辨率选项用；初值在打开时已经套过） */
+  const renderByKey = useRenderStore((s) => s.byKey);
   const journalAdvice = useMemo(
-    () => (journalCatalogUi() ? journalExportAdvice(doc.profile) : null),
-    [doc.profile],
+    () => (journalCatalogUi() ? journalExportAdvice(doc.profile, exportImageKinds(doc.objects, { byKey: renderByKey })) : null),
+    [doc.profile, doc.objects, renderByKey],
   );
   /** 期刊列了接受的格式、却没列这一种：照样能勾，气泡里说一句 */
   const unlisted = (f: ExportFormat) => !!journalAdvice?.listed && !journalAdvice.listed.has(f);

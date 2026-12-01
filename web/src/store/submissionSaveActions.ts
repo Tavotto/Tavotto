@@ -24,7 +24,9 @@ import {
 } from '@/lib/api'
 import { isDesktop, pickDirectory } from '@/lib/desktop'
 import { outputName } from '@/lib/exportName'
+import { exportImageKinds } from '@/lib/exportImageKinds'
 import { buildExportRequest } from '@/lib/exportRequest'
+import type { RasterKind } from '@/lib/rasterKind'
 import { journalSources } from '@/lib/journals'
 import {
   buildSubmitReport,
@@ -41,6 +43,7 @@ import {
 import { canvasToDoc, type FigureDocument } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useJournalCatalogStore } from './journalCatalogStore'
+import { useRenderStore } from './renderStore'
 import { columnChoices, isJudged, useSubmitStore } from './submissionCheckActions'
 
 const st = (key: string, values?: Record<string, unknown>) =>
@@ -86,10 +89,26 @@ const INITIAL: Omit<SaveState, 'seq'> = {
 
 export const useSubmitSaveStore = create<SaveState>(() => ({ ...INITIAL, seq: 0 }))
 
+/** 要保存的（没跳过的）画布里实际包含的图类并集；任何一张画布有未定的、或一张面板都没有 = null（ADR 0227 §六） */
+function submitImageKinds(canvases: readonly { id: string; skipped?: unknown }[]): Set<RasterKind> | null {
+  const render = useRenderStore.getState()
+  const all = new Set<RasterKind>()
+  for (const c of canvases) {
+    if (c.skipped) continue
+    const objects = liveDoc(c.id)?.objects
+    if (!objects) return null
+    if (!objects.some((o) => o.type === 'panel' && !o.hidden)) continue // 没有面板的画布不影响别的
+    const kinds = exportImageKinds(objects, render)
+    if (!kinds) return null
+    for (const k of kinds) all.add(k)
+  }
+  return all.size ? all : null
+}
+
 // 打开 / 关上对话框、换期刊：保存状态整个重来；格式初值跟着期刊走（journalExport 的建议）
 useSubmitStore.subscribe((s, prev) => {
   if (s.open !== prev.open || s.journal !== prev.journal) {
-    const d = submitExportDefaults(s.journal?.binding)
+    const d = submitExportDefaults(s.journal?.binding, submitImageKinds(s.canvases))
     useSubmitSaveStore.setState((x) => ({ ...INITIAL, format: d.format, ppi: d.ppi, naming: s.open !== prev.open ? 'figure' : x.naming, seq: x.seq + 1 }))
   } else if (s.phase !== 'result' && prev.phase === 'result') {
     useSubmitSaveStore.setState((x) => ({ view: null, conflict: null, failure: null, seq: x.seq + 1 }))
