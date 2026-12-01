@@ -1912,14 +1912,17 @@ def _inspect_chart_source(
     file_id: str, path: Path | None, *, chart_source: object = _CHART_SOURCE_UNSET
 ) -> tuple[dict, dict | None]:
     """绑定与恢复使用原场景身份；自包含包必须先通过实际重放。"""
-    from . import chartbundle, svgscene
+    from . import chartbundle, svgaxes, svgscene
     from .engine import chartprofile
 
     path, source = _read_chart_input(file_id, path, chart_source=chart_source)
     try:
         bundle = chartbundle.extract_chart(source)
         if bundle is None:
-            return svgscene.scene_inventory(source), None
+            inventory = svgscene.scene_inventory(source)
+            # 新图：顺手猜绘图区与两轴刻度给对话框预填（猜不出就不带这个键）
+            guess = svgaxes.guess_axes(source)
+            return ({**inventory, "axes_guess": guess} if guess else inventory), None
     except (chartbundle.ChartBundleError, svgscene.SceneError) as exc:
         raise engine_exportreq.ExportRequestError(exc.code, exc.detail, {}) from exc
     if bundle.render_profile == chartprofile.LEGACY_PROFILE:
