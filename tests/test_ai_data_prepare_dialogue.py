@@ -121,6 +121,41 @@ def test_a_bad_question_is_a_tool_error_and_the_round_goes_on(root):
     assert pub(job)["state"] == "ready" and pub(job)["question"] is False
 
 
+def test_a_choice_question_carries_its_options_and_the_model_sees_them_next_round(root):
+    opts = ["ZQXOPT per frame", "  ZQXOPT   per atom  ", "ZQXOPT per frame"]
+    job = start(root, Counting([turn(call("ask_user", question=QUESTION, options=opts))]))
+    (asked,) = [i for i in items(job, "ai") if i["role"] == "question"]
+    assert asked["options"] == ["ZQXOPT per frame", "ZQXOPT per atom"], "去空白、去重"
+    assert "ZQXOPT" not in json.dumps(pub(job)), "轮询不带选项的字"
+    model = Peek(finish_turns())
+    ps.SESSIONS.continue_(job.sid, SCOPE, "ZQXOPT per atom", model=model)
+    assert "ZQXOPT per frame | ZQXOPT per atom" in model.first
+    assert pub(job)["state"] == "ready"
+
+
+def test_an_open_question_has_no_options_key(root):
+    job = start(root, Counting([turn(call("ask_user", question=QUESTION))]))
+    (asked,) = [i for i in items(job, "ai") if i["role"] == "question"]
+    assert "options" not in asked
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [["only one"], ["a", "a"], ["a", "b", "c", "d", "e"], "a,b", ["a", 2], ["", "  "]],
+)
+def test_bad_options_are_a_tool_error_and_the_round_goes_on(root, bad):
+    turns = [turn(call("ask_user", question=QUESTION, options=bad)), *finish_turns()]
+    job = start(root, Counting(turns))
+    assert pub(job)["state"] == "ready" and pub(job)["question"] is False
+
+
+def test_a_long_option_is_cut(root):
+    opts = ["x" * 500, "short"]
+    job = start(root, Counting([turn(call("ask_user", question=QUESTION, options=opts))]))
+    (asked,) = [i for i in items(job, "ai") if i["role"] == "question"]
+    assert [len(o) for o in asked["options"]] == [prepare_tools.ASK_OPTION_MAX_CHARS, 5]
+
+
 def test_a_long_question_is_cut(root):
     job = start(root, Counting([turn(call("ask_user", question="q" * 5000))]))
     (asked,) = [i for i in items(job, "ai") if i["role"] == "question"]
