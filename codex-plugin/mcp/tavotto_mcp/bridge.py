@@ -7541,7 +7541,7 @@ def layout_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")  # 真写进去才算一次写入
-        ds.record_write(dkey, out["undo_token"], out.get("revision"))
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
     out["drawing"] = _drawing_status(ds, dkey)
     return out
 
@@ -7588,9 +7588,16 @@ def layout_rewind(target: str, layout: str, *, canvas_id: str | None = None) -> 
         try:
             out = layout_undo(target, layout, link["undo_token"])
         except BridgeError as exc:
-            if exc.code == "undo_unknown":  # 已经被撤掉 / 留存没了：当作退完这一步
-                ds.forget_undone(dkey, link["undo_token"])
-                continue
+            if exc.code == "undo_unknown":
+                # 「撤销备份找不到」不等于「已经撤掉」（备份可能被清理 / 读不到）：只有当前修订号正好等于这次写入之前的，
+                # 才能正面证明这一步已经不在磁盘上（被手动撤过）；证明不了就停下，不删账本条目、不还额度
+                la = _optional_engine("layoutannotate")
+                now = la.open_layout(project, layout).revision if la is not None else None
+                if link.get("before") and now == link["before"]:
+                    ds.forget_undone(dkey, link["undo_token"])
+                    continue
+                stopped = {"code": "undo_backup_unavailable", "undo_token": link["undo_token"]}
+                break
             stopped = {"code": exc.code, **exc.extra}
             break
         ds.forget_undone(dkey, link["undo_token"])
@@ -7735,7 +7742,7 @@ def layout_edit_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")
-        ds.record_write(dkey, out["undo_token"], out.get("revision"))
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
     out["drawing"] = _drawing_status(ds, dkey)
     return out
 

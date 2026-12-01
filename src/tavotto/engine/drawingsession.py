@@ -292,12 +292,21 @@ def drop_candidates(key: Key) -> None:
             led.candidates.clear()
 
 
-def record_write(key: Key, undo_token: str, revision_after: str | None = None) -> None:
-    """真写进去之后记：撤销令牌进链；候选作废（基线已经变了）。"""
+def record_write(
+    key: Key,
+    undo_token: str,
+    revision_after: str | None = None,
+    revision_before: str | None = None,
+) -> None:
+    """真写进去之后记：撤销令牌进链；候选作废（基线已经变了）。
+
+    `revision_before` = 这次写入**之前**的修订号：回退时撤销备份读不到，只有「当前修订号正好等于它」才能正面证明这一步已经不在磁盘上了。"""
     with _lock:
         led = _get(key)
         assert led is not None
-        led.chain.append({"undo_token": undo_token, "revision": revision_after})
+        led.chain.append(
+            {"undo_token": undo_token, "revision": revision_after, "before": revision_before}
+        )
         del led.chain[:-WRITES_MAX]
         led.candidates.clear()
 

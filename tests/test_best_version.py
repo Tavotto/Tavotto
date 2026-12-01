@@ -417,6 +417,48 @@ def test_rewind_tolerates_a_token_that_was_already_undone_by_hand(tool, project)
     assert w1["structuredContent"]["written"]
 
 
+def test_rewind_stops_and_keeps_the_ledger_when_the_undo_backup_is_gone_but_the_write_is_still_on_disk(
+    tool, project
+):
+    """备份被清理 / 读不到时 `undo()` 也报 undo_unknown——这不能证明已经撤掉：停下，不删账本条目、不还额度。"""
+    from tavotto.engine import layoutannotate as la
+
+    original = _revision(project)
+    _write_frame(tool, "丙", (5, 45))
+    written = _revision(project)
+    token = _last_token(tool)
+    (la._undo_dir(project, "组图") / f"{token}.json").unlink()  # noqa: SLF001 — 备份被清理
+    out = tool("tavotto_layout_annotate_undo", session=True)
+    sc = out["structuredContent"]
+    assert "isError" not in out and sc["undone"] == [] and sc["remaining"] == 1
+    assert (
+        sc["stopped"]["code"] == "undo_backup_unavailable" and sc["stopped"]["undo_token"] == token
+    )
+    assert (
+        sc["drawing"]["writes_left"] == ds.WRITES_MAX - 1 and sc["drawing"]["written"] is True
+    )  # 额度没还
+    assert [c["undo_token"] for c in ds.undo_chain(next(iter(ds._ledgers)))] == [token]  # noqa: SLF001 — 账本链保留
+    assert _revision(project) == written != original  # 文档确实没恢复
+    text = out["content"][0]["text"]
+    assert "撤销备份已经不可用" in text and "⌘Z" in text and "把 X 改成 Y" in text
+    assert "回到这次绘图开始前" not in text  # 不能谎称退完了
+
+
+def test_rewind_counts_a_vanished_backup_as_done_only_when_the_document_is_back_before_that_write(
+    tool, project
+):
+    """手动撤过（备份随之删掉）+ 当前修订号等于那次写入之前：正面证明已退，仍当退完。"""
+    from tavotto.engine import layoutannotate as la
+
+    _write_frame(tool, "丙", (5, 45))
+    token = _last_token(tool)
+    la.undo(project, "组图", token)  # 绕过 Agent 工具，在引擎里直接撤（用户 / 桌面撤销）
+    out = tool("tavotto_layout_annotate_undo", session=True)
+    sc = out["structuredContent"]
+    assert sc["stopped"] is None and sc["remaining"] == 0
+    assert sc["drawing"]["writes_left"] == ds.WRITES_MAX  # 证明了已撤：还额度
+
+
 def _last_token(tool):
     from tavotto.engine import drawingsession as d
 

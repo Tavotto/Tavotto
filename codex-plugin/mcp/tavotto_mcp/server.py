@@ -2746,7 +2746,12 @@ def _call_layout_undo(args: dict) -> dict:
     if args.get("session") is True:
         out = bridge.layout_rewind(project, layout, canvas_id=canvas_id)
         n = len(out["undone"])
-        if out["stopped"]:
+        if out["stopped"] and out["stopped"].get("code") == "undo_backup_unavailable":
+            lines = [
+                f"只退了 {n} 步就停下了：下一步的撤销备份已经不可用（被清理或读不到），没法自动退回，账本和额度都没动。"
+                f"还有 {out['remaining']} 步没退。请把这件事如实告诉用户：可以在编辑器里手动撤销（⌘Z），或者说『把 X 改成 Y』。"
+            ]
+        elif out["stopped"]:
             lines = [
                 f"只退了 {n} 步就停下了：「{layout}」在那之后被别人（桌面或用户）改过（{out['stopped'].get('code')}），再退会盖掉他们的改动。"
                 f"还有 {out['remaining']} 步没退。请把这件事如实告诉用户，由用户决定。"
