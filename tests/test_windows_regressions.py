@@ -4523,3 +4523,72 @@ def test_script_plan_diff_counts_only_real_changes_when_the_agent_rewrites_newli
     _diff, added, removed = changeplan.script_diff("fig.py", base, fixed)
     assert (added, removed) == (1, 1)
     assert fixed.count(base_eol) == len(lines) and (base_eol == b"\r\n" or b"\r" not in fixed)
+
+
+# --- inspect_environment：探测代码不许起子进程（Lab：platform.release() 在 Windows 上会 `cmd /c ver`，被试跑守卫拦出附注、JSON 读不回）
+#: 只读解释器自身、不经 `uname()` / `win32_ver()` 的 `platform` 函数（Windows 分支内外都可用）
+_PLATFORM_NO_UNAME = frozenset({"python_version", "python_implementation", "python_version_tuple"})
+
+
+def _platform_calls(nodes) -> set[str]:
+    """一组 AST 节点里所有 `platform.<名字>(...)` 调用的名字（按结构认调用，不按源码子串）。"""
+    return {
+        n.func.attr
+        for node in nodes
+        for n in ast.walk(node)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and isinstance(n.func.value, ast.Name)
+        and n.func.value.id == "platform"
+    }
+
+
+def _is_win32_test(test) -> bool:
+    """`sys.platform == "win32"`（正面形式）。"""
+    return (
+        isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Attribute)
+        and isinstance(test.left.value, ast.Name)
+        and test.left.value.id == "sys"
+        and test.left.attr == "platform"
+        and len(test.ops) == 1
+        and isinstance(test.ops[0], ast.Eq)
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "win32"
+    )
+
+
+def test_inspect_environment_probe_never_goes_through_platform_uname_on_windows():
+    """按 AST 判（#2428 Codex）：Windows 分支里一个经 `uname()` 的 `platform.*` 调用都没有（`machine()` 也不行），
+    且只有 Windows 分支之外（`else`）才调 `platform.system / release / machine`。"""
+    from tavotto.engine.fixtools import observe
+
+    tree = ast.parse(observe._INSPECT_SRC)
+    branches = [n for n in ast.walk(tree) if isinstance(n, ast.If) and _is_win32_test(n.test)]
+    assert len(branches) == 1, '探测代码里应恰有一个 `if sys.platform == "win32":` 分支'
+    win = branches[0]
+    assert _platform_calls(win.body) <= _PLATFORM_NO_UNAME, _platform_calls(win.body)
+    assert any(
+        isinstance(n, ast.Attribute) and n.attr == "getwindowsversion"
+        for b in win.body
+        for n in ast.walk(b)
+    )
+    # 分支之外（模块顶层的其余语句）也只许用不经 uname 的那几个
+    rest = [stmt for stmt in tree.body if stmt is not win]
+    assert _platform_calls(rest) <= _PLATFORM_NO_UNAME, _platform_calls(rest)
+    # 非 Windows 的展示保持原样
+    assert {"system", "release", "machine"} <= _platform_calls(win.orelse)
+
+
+def test_inspect_environment_answer_is_one_clean_json_document_without_guard_notes(tmp_path):
+    from tavotto.engine.fixtools import REGISTRY, FixContext, run_tool
+
+    ctx = FixContext.for_fix_session(
+        "s1", tmp_path, home=tmp_path, case_insensitive=False, environments={"e": sys.executable}
+    )
+    r = run_tool(REGISTRY["inspect_environment"], ctx, {"env": "e"}, None)
+    assert not r.is_error
+    info = json.loads(
+        r.content
+    )  # 整份内容就是一个 JSON 文档：后面不许多出 blocked_spawns / blocked_writes 附注
+    assert info["platform"] and info["os_sandbox"]

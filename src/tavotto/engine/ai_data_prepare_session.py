@@ -7,13 +7,15 @@
 一行也不在本进程里执行：它只经 `trial.run_python` 在受限子进程里跑。密钥只在内存（`HttpModel` 对象与 `Redactor`），不进事件 / 状态 / 日志。
 
 **状态机**（`state`，闭集）：`running`（本轮在跑；`phase` ∈ reading / writing / running / checking / cancelling）→ `ready`（有一份通过检查的整理结果，可出图 / 可采用）
-/ `failed`（`reason` 是稳定码）/ `cancelled`；`ready` →（接着说）`running` → `ready`；`ready` →（采用）`adopted`。
+/ `failed`（`reason` 是稳定码）/ `cancelled` / `asking`（AI 经 `ask_user` 问了一句、在等回复，还没有可用结果；修订 2026-12-01）；
+`ready` →（接着说）`running` → `ready`；`asking` / `failed` / `cancelled` →（回复 / 接着说，同一个会话里从头做新候选）`running`；`ready` →（采用）`adopted`。
 **接着说**：同一个会话 id、同一个任务。上限（轮数 / token / 墙钟 / check 次数；试跑次数、数据原文累计量、脚本输出累计量也一并带进去）按**整个任务**累计、
 不重置：第 N 轮的上限 = 总上限 − 前面各轮已用。墙钟 = 各轮实际运行时间之和（用户看结果的空闲不算）。不够再跑一轮 = `prepare_budget_exhausted`（在任何模型请求之前）。
 新一轮在**新的候选目录**里做（放一份上一个候选 `prepare.py` 的原字节）：这一轮失败 / 取消 / 超限只删新目录，会话回到 `ready`，上一轮的可用结果原样保留
 （`last_round` 记这一轮的结局）；成功才换过去并删旧目录。续跑期间 `ready` 的结果不对外（不能采用、`table_path` 回 None）。
 
-**轮询只给闭集码与整数**：状态、阶段、轮次、各项预算的 `[已用, 上限]`、结果的行数 / 列数；不含文件内容、列名、路径、用户的话、模型的话、脚本输出。
+**轮询只给闭集码与整数**：状态、阶段、轮次、各项预算的 `[已用, 上限]`、结果的行数 / 列数、是否在等回复、对话记录的版本号；不含文件内容、列名、路径、用户的话、模型的话、脚本输出。
+**对话记录**（用户的话 / AI 做的每一步 / AI 的话，`transcript()`）与轮询分开：只在内存里，只回给带会话鉴权的同项目界面，不进日志 / 任务历史 / 遥测。
 模型建议的画法（列名）与整理好的表的路径只经 `roles()` / `table_path()` 给后面接线的代码，不进轮询。
 """
 
@@ -56,7 +58,18 @@ STATE_READY = "ready"
 STATE_FAILED = "failed"
 STATE_CANCELLED = "cancelled"
 STATE_ADOPTED = "adopted"
-STATES = (STATE_RUNNING, STATE_READY, STATE_FAILED, STATE_CANCELLED, STATE_ADOPTED)
+#: AI 问了用户一句、在等回复，手里还没有一份可用的结果（ADR 0215 修订 2026-12-01）。已有结果时 AI 反问 = 仍是 `ready`，`question` 为真
+STATE_ASKING = "asking"
+STATES = (
+    STATE_RUNNING,
+    STATE_READY,
+    STATE_FAILED,
+    STATE_CANCELLED,
+    STATE_ADOPTED,
+    STATE_ASKING,
+)
+#: 没有可用结果、但可以在同一个会话里接着说的状态（回复 AI 的提问 / 失败或取消后换句话再来）：新一轮从头写脚本，上限照旧累计
+_RESTARTABLE = (STATE_ASKING, STATE_FAILED, STATE_CANCELLED)
 _TERMINAL = (STATE_FAILED, STATE_CANCELLED, STATE_ADOPTED)
 
 #: `phase` 的闭集（按工具名归类；不带任何内容）。另有一个值 `cancelling`：用户已请求取消、本轮还没停下（取消 Event 已传给试跑，`trial.run_python(cancel=…)` 以超时同一条路径杀掉子进程；
@@ -107,6 +120,11 @@ DEFAULT_INSTRUCTION = (
 #: 任务契约里的 `user_intent`：只是个占位。用户的话不进任务历史库（那是本机的明文库，会出现在诊断相关的读取里），只在内存里交给模型
 TASK_INTENT = "data_prepare"
 EARLIER_KEEP = 5
+#: 对话记录（只在内存里，经带会话鉴权的 `transcript()` 给界面；**不进**轮询、日志、任务历史、遥测）的条数与每条 AI 文字的长度上限
+TRANSCRIPT_MAX = 240
+AI_TEXT_MAX = 4000
+#: 对话记录里「步骤」的闭集（与 `phase` 同一组码）
+STEP_CODES = ("reading", "writing", "running", "checking")
 #: 工具之外读取项目文件的后缀：**不限**（`("",)` = 任何文件名）。数据准备的用处正是认不得的格式（`.lammpstrj` / `species.out` / 无扩展名的
 #: `OUTCAR`），所以不能沿用 `ai_data_figure.TABLE_SUFFIXES`；遍历规则（隐藏 / 剪枝目录 / 不跟随链接 / 非普通文件）与 `凭据形状` 的拒绝（`ReadScope`）原样
 SOURCE_SUFFIXES: tuple[str, ...] = ("",)
@@ -222,6 +240,34 @@ class PrepareJob:
     #: 本轮 `done` 事件与工具集的累计量（agent 回调填；`_finish_round` 取）
     round_done: dict = field(default_factory=dict)
     round_usage: dict = field(default_factory=dict)
+    #: 本轮 AI 经 `ask_user` 问的那一句（没问 = ""）
+    round_asked: str = ""
+    #: 对话记录（见 `TRANSCRIPT_MAX`）：`{kind: user|step|ai|end, round, …}`；`transcript_rev` 每改一次加一（轮询只带这个整数）
+    transcript: list = field(default_factory=list)
+    transcript_rev: int = 0
+    #: AI 最近一轮是不是在等用户回复
+    question: bool = False
+    #: `instructions` 里前多少条已经被当前可用的脚本回答（「之前的请求」只列这些）；最近一次成功是第几轮
+    answered: int = 0
+    ok_round: int = 0
+
+
+def _log(job: PrepareJob, item: dict) -> None:
+    """往对话记录里记一条（调用方不必持锁：只有本轮的线程与起一轮的请求线程会写，二者不重叠；读的一方拿到的是拷贝）。"""
+    with job.lock:
+        t = job.transcript
+        if item["kind"] == "step" and t and t[-1]["kind"] == "step":
+            last = t[-1]
+            if last["round"] == item["round"] and last["code"] == item["code"]:
+                # 连着几次同一类动作（读了三段文件）并成一条，只加次数；有一次没成就记没成
+                last["n"] += 1
+                last["ok"] = last["ok"] and item["ok"]
+                job.transcript_rev += 1
+                return
+        t.append(item)
+        if len(t) > TRANSCRIPT_MAX:
+            del t[: len(t) - TRANSCRIPT_MAX]
+        job.transcript_rev += 1
 
 
 def _same(a: str, b: object) -> bool:
@@ -256,7 +302,24 @@ def _agent(job: PrepareJob, model, redactor: Redactor, limits):
             try:
                 kind = event.get("type")
                 if kind == "tool":
-                    job.phase = PHASE_OF.get(str(event.get("name")), job.phase)
+                    code = PHASE_OF.get(str(event.get("name")))
+                    job.phase = code or job.phase
+                    if code in STEP_CODES:
+                        _log(
+                            job,
+                            {
+                                "kind": "step",
+                                "round": job.round,
+                                "code": code,
+                                "ok": event.get("ok") is True,
+                                "n": 1,
+                            },
+                        )
+                elif kind == "text":
+                    # AI 说的话：过一遍这次连接的密钥过滤器再留（与子进程执行器的发射器同一条规矩），只进内存里的对话记录
+                    text = redactor.redact(str(event.get("text") or "")).strip()[:AI_TEXT_MAX]
+                    if text:
+                        _log(job, {"kind": "ai", "round": job.round, "text": text, "role": "note"})
                 elif kind == "usage":
                     job.live_turns = max(job.live_turns, int(event.get("turn") or 0))
                     job.live_tokens += int(event.get("input_tokens") or 0) + int(
@@ -282,6 +345,8 @@ def _agent(job: PrepareJob, model, redactor: Redactor, limits):
             usage = hooks.extras.get("usage")
             job.round_usage = usage() if callable(usage) else {}
             job.round_done = dict(done)
+            asked = hooks.extras.get("asked")
+            job.round_asked = asked if isinstance(asked, str) else ""
         return done or {"type": "done", "ok": False, "reason": "internal"}
 
     return run
@@ -328,6 +393,9 @@ class PrepareSessions:
                 gone = job.cand is None or dp.candidate_table(job.cand.sid) is None
                 if gone or (job.ready_at is not None and now - job.ready_at > dp.RETAIN_S):
                     self._drop_locked(sid)
+            elif job.state == STATE_ASKING:  # 等回复也只等这么久（同待采用的保留时间）
+                if job.ready_at is not None and now - job.ready_at > dp.RETAIN_S:
+                    self._drop_locked(sid)
         terminal = [sid for sid, j in self._by_id.items() if j.state in _TERMINAL]
         for sid in terminal[: max(0, len(terminal) - KEEP_TERMINAL)]:
             self._drop_locked(sid)
@@ -342,6 +410,29 @@ class PrepareSessions:
 
     def get(self, sid: object, scope: str) -> dict:
         return self.public(self._find(sid, scope))
+
+    def find_live(self, scope: str, data: object) -> dict | None:
+        """**只读**：本项目里、这份数据文件（`data` 与会话记下的数据标签逐字比对，不拿它拼路径、不碰文件系统）仍在内存里的会话的 `public()`；
+        `running` / `ready` / `adopted` 里最新建的一个，没有 = None（失败 / 取消的会话不算：没有可接回的东西）。只按项目隔离地查会话表；进程重启后会话表是空的。
+        **不碰文件系统、不做清理**（不调 `_sweep_locked`）：所以可能回一个候选其实已在磁盘上失效（过期 / 目录没了）的 `ready` 会话——可接受，
+        调用方随后的 `get` / `propose` / `script` 会各自核、各自报 `prepare_not_found` / `prepare_candidate_changed`；清理留在 `start` / `get` 等原有的生命周期路径。"""
+        label = normalize_label(data) if isinstance(data, str) else None
+        if label is None:
+            return None
+        live = (STATE_RUNNING, STATE_READY, STATE_ADOPTED, STATE_ASKING)
+        with (
+            self._lock
+        ):  # 不调 `_sweep_locked`：它会读 / 清理**所有项目**的候选目录；这里只按内存状态查
+            mine = [
+                j
+                for j in self._by_id.values()
+                if j.scope == scope and j.source_rel == label and j.state in live
+            ]
+            return (
+                self.public(max(enumerate(mine), key=lambda t: (t[1].created, t[0]))[1])
+                if mine
+                else None
+            )
 
     # ---- 起 -----------------------------------------------------------------
     def start(
@@ -388,7 +479,11 @@ class PrepareSessions:
                 for known in self._by_id.values():
                     if known.scope == scope and known.rid == rid:
                         return known
-            live = [j for j in self._by_id.values() if j.state in (STATE_RUNNING, STATE_READY)]
+            live = [
+                j
+                for j in self._by_id.values()
+                if j.state in (STATE_RUNNING, STATE_READY, STATE_ASKING)
+            ]
             running = [j for j in live if j.state == STATE_RUNNING]
             if len(running) >= MAX_RUNNING or len(live) >= MAX_LIVE:
                 raise SessionError("prepare_busy", 409)
@@ -402,6 +497,7 @@ class PrepareSessions:
             with self._lock:
                 self._by_id.pop(job.sid, None)
             raise
+        _log(job, _user_item(job.round, text))
         self._launch(job, text, first=True, model=model, redactor=redactor, background=background)
         return job
 
@@ -435,24 +531,48 @@ class PrepareSessions:
         with self._lock:
             if rid is not None and rid in job.seen_rids:
                 return job  # 同一请求号重发：不再起第二轮
-            if job.state != STATE_READY or job.adopting or job.cand is None:
+            fresh = job.state in _RESTARTABLE and job.cand is None
+            if not fresh and (job.state != STATE_READY or job.adopting or job.cand is None):
                 raise SessionError("prepare_not_ready", 409)
             if model is None and pick_connection() is None:
                 raise SessionError("prepare_no_connection", 409)
-            if dp.candidate_table(job.cand.sid) is None:
+            if not fresh and dp.candidate_table(job.cand.sid) is None:
                 raise SessionError("prepare_not_found", 404)
             if remaining(job)["exhausted"]:
                 raise SessionError("prepare_budget_exhausted", 409)
-            if sum(1 for j in self._by_id.values() if j.state == STATE_RUNNING) >= MAX_RUNNING:
+            running = [j for j in self._by_id.values() if j.state == STATE_RUNNING]
+            if len(running) >= MAX_RUNNING:
                 raise SessionError("prepare_busy", 409)
+            if fresh and any(
+                j.scope == job.scope and j.source_rel == job.source_rel for j in running
+            ):
+                raise SessionError("prepare_busy", 409)  # 同一份数据已经有另一次在整理
+            before = (job.state, job.reason, job.question)
             if rid is not None:
                 job.seen_rids.add(rid)
             job.state, job.phase, job.round = STATE_RUNNING, None, job.round + 1
+            job.reason, job.question = "", False
             job.cancel_requested, job.task_id = False, None
             job.live_turns = job.live_tokens = 0
             job.live_t0 = time.monotonic()
             job.instructions.append(text)
-        self._launch(job, text, first=False, model=model, redactor=redactor, background=background)
+            if fresh:
+                self._by_id.move_to_end(job.sid)
+        if fresh:
+            # 没有可用的结果（回复 AI 的提问 / 失败或取消后接着说）：同一个会话里从头做一份新候选，像第一轮那样登记数据
+            try:
+                job.work = dp.create_candidate(job.project_root, job.source_rel, job.python)
+            except BaseException:
+                with self._lock:
+                    job.state, job.reason, job.question = before
+                    job.round -= 1
+                    job.live_t0 = None
+                    job.instructions.pop()
+                    if rid is not None:
+                        job.seen_rids.discard(rid)
+                raise
+        _log(job, _user_item(job.round, text))
+        self._launch(job, text, first=fresh, model=model, redactor=redactor, background=background)
         return job
 
     # ---- 一轮 -----------------------------------------------------------------
@@ -484,7 +604,7 @@ class PrepareSessions:
                 max_seconds=rem["seconds"],
             )
             dp.ensure_registered()
-            resume = None if first else _resume_of(job)
+            resume = None if job.round == 1 else _resume_of(job)
             executor = _SessionExecutor(
                 job, cand, _agent(job, model, redactor, limits), text, resume=resume
             )
@@ -522,6 +642,7 @@ class PrepareSessions:
             job.phase = None
             job.task_id = None
             job.work = None
+            asked_text, job.round_asked = job.round_asked, ""
             if ok and job.cancel_requested:
                 # 取消先到、提交后到（`ai_tasks.cancel` 的门已关）：用户要的是取消，这一轮的结果不留
                 ok, reason = False, "cancelled"
@@ -530,12 +651,24 @@ class PrepareSessions:
                     drop.append(job.cand)
                 job.cand, job.state, job.reason = cand, STATE_READY, ""
                 job.ready_at = time.time()
-                if not first:
+                job.answered, job.ok_round = len(job.instructions), job.round
+                if job.round > 1:
                     job.last_round = {"ok": True, "reason": ""}
+                self._mark_last_ai(job, "summary")
             else:
                 if cand is not None:
                     drop.append(cand)
-                if first:
+                # 这一轮没有交出通过检查的表，但 AI 经 `ask_user` 问了一句：不是失败，是在等用户回复。
+                # 只说了一段话就停下（没调 `ask_user`）仍按没做成算（`check_not_passed`）：那段话在对话记录里，用户可以接着说
+                asking = reason == "check_not_passed" and bool(asked_text)
+                if asking:
+                    self._mark_last_ai(job, "question")
+                    job.question = True
+                    reason = "asked"
+                if first and asking:
+                    job.state, job.reason = STATE_ASKING, ""
+                    job.ready_at = time.time()
+                elif first:
                     job.state = STATE_CANCELLED if reason == "cancelled" else STATE_FAILED
                     job.reason = reason or "internal"
                     self._by_id.move_to_end(
@@ -544,10 +677,18 @@ class PrepareSessions:
                 else:
                     job.state = STATE_READY  # 上一轮的可用结果原样保留
                     job.last_round = {"ok": False, "reason": reason or "internal"}
-                    # 这一轮没成：脚本并没有回答这句话，下一轮不把它列成「已回答的请求」
-                    if len(job.instructions) > 1:
-                        job.instructions.pop()
+                    if not asking:
+                        # 这一轮没成：脚本并没有回答这句话，下一轮不把它列成「已回答的请求」，也不进「对话到这里」
+                        if len(job.instructions) > 1:
+                            job.instructions.pop()
+                        self._forget_user(job)
+                if first and reason == "cancelled":
+                    self._forget_user(job)  # 用户自己取消的那一句：下一轮不再提
             self._sweep_locked()
+        _log(
+            job,
+            {"kind": "end", "round": job.round, "ok": bool(ok), "reason": "" if ok else reason},
+        )
         for c in drop:
             dp.remove_dir(c.dir)
         LOG.info(
@@ -558,6 +699,45 @@ class PrepareSessions:
             job.reason or (job.last_round or {}).get("reason", ""),
             job.used["turns"],
         )
+
+    @staticmethod
+    def _last_ai(job: PrepareJob) -> dict | None:
+        for item in reversed(job.transcript):
+            if item["round"] != job.round:
+                break
+            if item["kind"] == "ai":
+                return item
+        return None
+
+    def _mark_last_ai(self, job: PrepareJob, role: str) -> None:
+        with job.lock:
+            item = self._last_ai(job)
+            if item is not None:
+                item["role"] = role
+                job.transcript_rev += 1
+
+    @staticmethod
+    def _forget_user(job: PrepareJob) -> None:
+        with job.lock:
+            for item in reversed(job.transcript):
+                if item["round"] != job.round:
+                    break
+                if item["kind"] == "user":
+                    item["dropped"] = True
+
+    def transcript(self, sid: object, scope: str) -> dict:
+        """对话记录（**只读**，只在内存里）：`{rev, items}`。`items` 每条 `{kind, round, …}`：
+        `user`（`text` 用户的话；`default` 真 = 没写、用的默认要求）/ `step`（`code` ∈ `STEP_CODES`、`n` 次、`ok`）/
+        `ai`（`text` AI 的话，已过密钥过滤；`role` ∈ note | question | summary）/ `end`（`ok`、`reason` 闭集码，`asked` = 在等回复）。
+        与 `public()` 分开：轮询、日志、任务历史、遥测都不带这些文字；这里只回给带会话鉴权、同一个项目的界面。"""
+        job = self._find(sid, scope)
+        with job.lock:
+            return {
+                "rev": job.transcript_rev,
+                "items": [
+                    {k: v for k, v in item.items() if k != "dropped"} for item in job.transcript
+                ],
+            }
 
     # ---- 取消 / 弃用 / 采用 ---------------------------------------------------
     def cancel(self, sid: object, scope: str) -> dict:
@@ -651,6 +831,14 @@ class PrepareSessions:
             return None
         return job.cand.sid, job.project_root
 
+    def ready_script(self, sid: object, scope: str) -> tuple[str, Path, str] | None:
+        """`ready` 且没人在采用时的 `(候选 sid, 项目根, 会话内存里已核的 script_sha256)`（取自 `cand.checked`，不是磁盘上的 `meta.json`）；别的状态 None；不在 / 别的项目抛 `prepare_not_found`。"""
+        job = self._find(sid, scope)
+        if job.state != STATE_READY or job.adopting or job.cand is None:
+            return None
+        sha = (job.cand.checked or {}).get("script_sha256")
+        return (job.cand.sid, job.project_root, sha) if isinstance(sha, str) else None
+
     def adopted_record(self, sid: object, scope: str) -> dict | None:
         """已采用的会话记下的「落在项目里的表」（副本）；没采用 / 没记（进程里没有）= None；不在 / 别的项目抛 `prepare_not_found`。"""
         job = self._find(sid, scope)
@@ -677,6 +865,8 @@ class PrepareSessions:
             "reason": job.reason,
             "last_round": dict(job.last_round) if job.last_round else None,
             "has_result": job.cand is not None,
+            "question": bool(job.question) and not running,
+            "transcript_rev": job.transcript_rev,
             "budget": {
                 "turns": [rem["turns_used"], LIMITS.max_turns],
                 "tokens": [rem["tokens_used"], LIMITS.max_total_tokens],
@@ -749,17 +939,39 @@ def remaining(job: PrepareJob) -> dict:
     }
 
 
+def _user_item(round_no: int, text: str) -> dict:
+    default = text == DEFAULT_INSTRUCTION
+    return {"kind": "user", "round": round_no, "text": "" if default else text, "default": default}
+
+
+def _dialogue_of(job: PrepareJob) -> list[dict]:
+    """当前可用脚本之后、这一轮之前，双方说过的话（用户的请求与 AI 的提问）：给下一轮的首条消息。都已经发给过 / 来自同一个 AI。"""
+    out: list[dict] = []
+    with job.lock:
+        for item in job.transcript:
+            if item["round"] <= job.ok_round or item["round"] >= job.round or item.get("dropped"):
+                continue
+            if item["kind"] == "user":
+                out.append({"who": "user", "text": item["text"] or DEFAULT_INSTRUCTION})
+            elif item["kind"] == "ai" and item.get("role") == "question":
+                out.append({"who": "you", "text": item["text"]})
+    return out[-prepare_tools.DIALOGUE_KEEP :]
+
+
 def _resume_of(job: PrepareJob) -> dict:
-    assert job.cand is not None and job.cand.checked is not None
+    """第二轮及以后带给工具集的东西。手里有通过检查的脚本 = 点名那一份字节；没有（上一轮是 AI 反问 / 没做成）= `script_sha256: None`，从头写。
+    四个累计量两种情况都**不归零**（数据原文累计上限就是外发范围）。"""
     u = job.used
-    earlier = [t[:INSTRUCTION_MAX_CHARS] for t in job.instructions[:-1]][-EARLIER_KEEP:]
+    has = job.cand is not None and job.cand.checked is not None
+    earlier = [t[:INSTRUCTION_MAX_CHARS] for t in job.instructions[: job.answered]][-EARLIER_KEEP:]
     return {
-        "script_sha256": job.cand.checked["script_sha256"],
+        "script_sha256": job.cand.checked["script_sha256"] if has else None,
         "runs_used": u["runs_used"],
         "checks_run": u["checks_run"],
         "source_bytes": u["source_bytes"],
         "run_chars": u["run_chars"],
-        "earlier": earlier,
+        "earlier": earlier if has else [],
+        "dialogue": _dialogue_of(job),
     }
 
 

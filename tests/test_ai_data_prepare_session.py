@@ -147,6 +147,8 @@ def test_polling_has_only_closed_codes_and_integers(root):
         "reason",
         "last_round",
         "has_result",
+        "question",
+        "transcript_rev",
         "budget",
         "result",
     }
@@ -429,11 +431,12 @@ def test_while_a_round_runs_the_result_is_not_handed_out_and_cannot_be_adopted(r
 
 def test_continue_needs_a_ready_session_and_dedups_by_request_id(root):
     job = start(root, Counting([turn(call("list_dir"))] * 40))
-    # 第一轮没出结果（撞轮数 / 或剧本结束）：不是 ready，不能接着说
+    # 第一轮没出结果（撞轮数）：整个任务的轮数已经用完，接着说在任何模型请求之前就被拒（失败后能接着说的用例在 test_ai_data_prepare_dialogue.py）
     assert pub(job)["state"] == "failed"
+    none = Counting([])
     with pytest.raises(ps.SessionError) as e:
-        ps.SESSIONS.continue_(job.sid, SCOPE, "x", model=Counting([]))
-    assert e.value.code == "prepare_not_ready"
+        ps.SESSIONS.continue_(job.sid, SCOPE, "x", model=none)
+    assert e.value.code == "prepare_budget_exhausted" and none.requests == 0
     job2 = start(root, Counting(finish_turns()))
     m = Counting(swap(""))
     ps.SESSIONS.continue_(job2.sid, SCOPE, "x", client_request_id="cont-aaaaaaaa", model=m)

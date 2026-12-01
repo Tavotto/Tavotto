@@ -355,5 +355,6 @@ def test_the_purpose_arm_raises_the_rules_baseline_without_losing_any_case(tmp_p
     ok_arm = {c["id"] for c, m in arm if m["rules_top_ok"]}
     assert ok_plain <= ok_arm, sorted(ok_plain - ok_arm)
     assert ok_arm - ok_plain == {"RC-P02B", "RC-P04B", "RC-N03"}
-    assert (len(ok_plain), len(ok_arm)) == (28, 31)
+    # 28 → 30 / 31 → 33：排名题 RC-P05B、RC-H08 的标准答案是 `ranking_points` / `ranking_bar`，规则现在给出 `ranking_points`（ADR 0178 修订 2026-11-28）
+    assert (len(ok_plain), len(ok_arm)) == (30, 33)
     assert sum(1 for c in CASES if RC.purpose_of(c)) == 30

@@ -44,7 +44,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, interpreterpath, msixmigrate, privatepython, runtime
+from . import config, envcandidate, interpreterpath, msixmigrate, privatepython, runtime
 
 LOG = logging.getLogger("tavotto.managedenv")
 
@@ -894,6 +894,21 @@ def mark_generation(project: str | Path, generation: str, state: str, reason: st
         write_manifest(project, data)
 
 
+def mark_candidate(project: str | Path, generation: str) -> None:
+    """把这一代标成「自检没过、留作候选」（ADR 0221 §四）：`state` / `incomplete_reason` 不动（仍是自检失败的 incomplete，
+    `deprepair.managed_selftest_failed` 读它），只多两个字段；保留与否由 `envlease` 的保留租约决定，不由这个标记决定。
+    清单写失败照抛 `OSError`（调用方据此不留候选）。"""
+    with _lock:
+        data = read_manifest(project) or {}
+        gens = data.get("generations")
+        if not isinstance(gens, dict) or generation not in gens:
+            raise OSError("没有登记过的代")
+        gens[generation][envcandidate.MANIFEST_MARK] = True
+        gens[generation][envcandidate.MANIFEST_MARK_AT] = int(time.time())
+        data["generations"] = gens
+        write_manifest(project, data, strict=True)
+
+
 def activate(
     project: str | Path,
     generation: str,
@@ -915,6 +930,10 @@ def activate(
             raise ValueError(f"没有登记过的代: {generation}")
         gens[generation]["state"] = GEN_STATE_READY
         gens[generation]["incomplete_reason"] = ""
+        gens[generation].pop(
+            envcandidate.MANIFEST_MARK, None
+        )  # 采用候选代时摘掉标记（ADR 0221 §四）
+        gens[generation].pop(envcandidate.MANIFEST_MARK_AT, None)
         gens[generation]["python_version"] = python_version or gens[generation].get(
             "python_version", ""
         )

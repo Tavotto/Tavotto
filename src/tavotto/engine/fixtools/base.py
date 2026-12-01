@@ -121,6 +121,9 @@ class FixContext:
     allowed_tiers: frozenset[str] = frozenset({"observe"})
     #: Reviewed (canonical name, exact version constraint) -> approval step.
     approved_installs: dict = field(default_factory=dict)
+    #: 环境 id -> 本会话里经用户同意源码构建装上的规范包名（闭集：只由 `install_packages` 的 source_build 成功路径写入）。
+    #: 快照把它按环境抄一份，`rollback` 撤回到「用户同意过源码构建的那个版本」时对这些包用同一套授权（不再弹卡）
+    source_built: dict = field(default_factory=dict)
     #: `check_package_availability`（outward）：用户本会话已同意过出站查包，之后同会话不再问（ADR 0221 §三）
     package_check_approved: bool = False
     #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
@@ -134,6 +137,9 @@ class FixContext:
     #: 本会话最近一次装包失败 `{"code", "line"}`（`line` 是安装器输出里的异常行，**未脱敏**，只在内存；出站前由
     #: `fixreference.sanitize_line` 处理）。`search_fix_references` 的 `error_code` 等于这里的 code 时取它
     last_install_failure: dict | None = None
+    #: `install_system_component` / `ask_user_to_install` 的可注入执行器（`engine.syscomponents.SystemComponentHooks`：下载、签名校验、
+    #: 提权启动、注册表 / 命令验证）；None = 真实路径。测试一律注入假的，绝不真的提权 / 下载 / 运行安装器（ADR 0221 §九-3）
+    system_components: object | None = None
     #: 用户亲手选过的路径：真实路径 -> 选它的那一步（`pick_file` 的回答、`ask_user` 选中的选项里写着的存在的路径）。
     #: `link_data_file` 的文件模式 `chosen` 在这里就不再弹第二张卡；前缀模式影响整条规则，仍要确认
     user_chosen_paths: dict = field(default_factory=dict)
@@ -204,6 +210,11 @@ class FixContext:
             self.leases = [x for x in self.leases if x not in leases]
         for python, owner in leases:
             envlease.release_retain(python, owner)
+        if only is None:
+            # 会话收尾（结束 / 取消 / 失败）：自检没过留下的候选代一并清掉（ADR 0221 §四，清理走现有的旧代清理）
+            from .. import deprepair
+
+            deprepair.discard_candidates(f"fix:{self.session_id}")
 
     def python_of(self, env_id: object) -> str | None:
         return self.environments.get(env_id) if isinstance(env_id, str) else None

@@ -258,3 +258,46 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 出备选只用那份读到的字节（写进 `CANDIDATE_ROOT` 下的临时目录，用完即删），不再按项目路径读；提交时（项目锁内、新建任何文件之前）与提交前检查各再核一遍（`PreparedV2.recheck`），不符 `data_changed`、一个字节都不写。
 ③ 采用门按**文件实际有没有落盘**（`executor.candidate.committed`）收尾，不看 `run_task()` 是否正常返回：终态登记（`record_end`）抛错时文件与注册表已提交，会话仍进 `adopted` 并记下已采用的表；HTTP 响应与普通表的提交一致（未处理异常 → 500，不新造码）。
 
+
+## 接线第 3 期（后端部分）：给界面的三处只读能力（2026-12-01，只有后端）
+
+范围：三处**只读**接口，供之后的输入框使用。**没有界面、没有用户可见文案、不动 i18n、不新增稳定码**；不改 `start` / `continue` / `cancel` / `adopt` / `discard` / `propose` / `commit` 的任何行为，不碰 `trial` / `ReadScope` / 开关语义。三处都要两道开关（总开关 + `ai.data_figure.prepare`）都开，和别的 `/api/ai/data-prepare/*` 同一个 `_data_prepare_gate`。
+
+**① 能力接口多一个布尔 `data_prepare_available`**（`GET /api/ai/capabilities`，与 `data_figure_enabled` 同一处并入、不进 `engine_ai.capabilities` 的缓存）：总开关开 **且** 子开关开 **且** `pick_connection()` 有结果才为 `true`；`pick_connection` 只读本地配置与能力缓存（不联网、不刷新令牌），
+订阅（`kind == "cli"`）连接不算（本功能目前只有内置循环）；探测抛任何异常 = `false`；开关关着时根本不探测连接。字段里只有布尔，**不含连接名 / 提供方 / Key 的任何信息**。总开关那一半与 `_data_prepare_gate` 共用 `_data_prepare_master_enabled()`（翻默认值只改这一处，见 issue #2443）。老后端没有这个字段：前端当 `false`。
+
+**② 采用前后只读看脚本**：`GET /api/ai/data-prepare/<sid>/script` → `{script, sha256, bytes}`（`Cache-Control: no-store`）。`ready`：读候选目录里那份 `prepare.py`；`adopted`：读项目里落盘的那份（会话记下的路径）。
+已采用的那份读法与已采用的表同一套（`ai_data_prepare_figure._read_regular_nofollow`：不跟随链接、`O_NOFOLLOW` 打开后对 fd 核普通文件与身份、读完再核一次）；候选那份把「目录不是链接」绑到实际读取上（`_read_in_dir_nofollow`）：有 `dir_fd` 的平台（按 `os.supports_dir_fd` 判）先 `lstat` 目录、`O_DIRECTORY | O_NOFOLLOW` 打开目录 fd 并核同一身份，之后只经目录 fd 打开 / 读文件（检查之后目录被换成链接也读不到链接那头）；没有 `dir_fd`（Windows）只能读前读后各 `lstat` 一次目录（非符号链接 / 联接、`(dev, ino)` 不变）并沿用 `_read_regular_nofollow` 的前后身份比对——读取仍按路径，只能事后发现，比 POSIX 弱。再加大小上限（`SCRIPT_MAX_BYTES` = 模型写脚本时 `create_file` 的内容上限 200 KB，超过不读）。
+核对：字节的 sha256 必须与会话核过的一致（候选 = **会话内存里已核的候选**的 `script_sha256`（`PrepareSessions.ready_script`，取自 `cand.checked`），磁盘上的 `meta.json` 与它不一致也拒绝——脚本与 `meta.json` 被一起改成彼此一致不放行；已采用 = 采用时记下的 `meta.script_sha256`，采用写的就是候选字节原样）、必须是严格 UTF-8。
+不符一律既有码：候选 `prepare_candidate_changed`（409），已采用 `data_changed`（409，与已采用的表同码）；`running` / `failed` / `cancelled`（含采用门被占着）`prepare_not_ready`（409）；不存在 / 别的项目 `prepare_not_found`（404）。
+只回文本：**不执行、不落盘、不进日志 / 遥测 / 任务历史库**（用例钉着）。
+
+**③ 找回本项目里还活着的会话**：`GET /api/ai/data-prepare?data=<项目相对路径>` → `{session: <与轮询同形的 public() 状态> | null}`。`running` / `ready` / `adopted` 里最新建的一个；没有 = `null`（200，不是 404；失败 / 取消的会话没有可接回的东西，也是 `null`）。
+只按项目隔离地查进程内会话表（`PrepareSessions.find_live`；**纯内存比对，不调 `_sweep_locked`、不碰文件系统**，清理留在 `start` / `get` 等原有路径。后果：可能回一个候选其实已在磁盘上失效的 `ready` 会话，这是可接受的，随后的 `get` / `propose` / `script` 会各自核、各自报 `prepare_not_found` / `prepare_candidate_changed`）；`data` 只经 `normalize_label`（纯字符串规整，与起会话同一套）后与会话记下的数据标签比对，**不拿它拼路径、不碰文件系统**，写法不合法 / 没带 = `null`。
+**现状**：会话表只在内存里，进程重启后 = `null`（如实返回，不做持久化）；已经 `adopted` 的会话重启后同样找不回，怎么从项目里的 `tavotto_figures/` 认回已采用的表是以后的事。
+
+**新增稳定码**：无。看护 `tests/test_ai_data_prepare_readonly.py`。
+
+
+## 修订（2026-12-01）：整理是一段对话——AI 可以问用户、没做成可以接着说、界面看得到每一步（只有后端）
+
+**起因**：维护者看输入框原型后的原话——「这里的AI输入聊天框看上去一点都没有AI的感觉，用户得不到反馈，只有AI一步完成的时候，才能看到效果，万一AI一步没有完成，需要用户回复内容，这里就失效了。」
+核对后端后三处确实做不到：工具集里没有「问用户」；第一轮没做成会话就是终态，只能另起一个不带记忆的；轮询按第 1 期的约定只有闭集码与整数，界面拿不到 AI 说的任何话（连 `finish` 的总结也拿不到）。本修订补这三处，**不动**脚本执行、写入范围、读白名单、外发上限、两道开关。
+
+**① AI 可以问用户一句并等回复**。工具集多一个 `ask_user(question)`：不跑任何东西、不改任何文件，把问题（截到 600 字）当这一轮的结束语交出来，这一轮就此结束。系统提示里写明只在「没有用户就做不下去」时用（请求能指向明显不同的表而数据里看不出、文件里没有用户要的东西），能自己合理决定或看数据就能知道的不问。
+会话多一个状态 `asking`（等回复、手里还没有可用结果）；已有可用结果时 AI 反问 = 仍是 `ready`（上一轮的结果原样可用、可采用），`last_round = {ok: false, reason: "asked"}`。两种情况轮询里 `question: true`。
+**只认 `ask_user`**：模型只说了一段话就停下（没调工具）仍按没做成算（`check_not_passed`），那段话在对话记录里，用户可以接着说。
+用户的回复 = 同一个会话的下一轮（`continue`）。等回复期间**不留候选目录**（这一轮写了一半的脚本不留）：下一轮从头写，省掉「没通过检查的脚本凭什么放行」这一整类问题；代价是 AI 在写了脚本之后才问的话要重写（提示里要求先看数据、要问就先问）。等回复的会话与待采用的同一个保留时间（`RETAIN_S`），计入在活会话数上限。
+
+**② 没做成之后可以在同一个会话里接着说**。`continue` 现在收 `ready`（照旧）以及没有可用结果的 `asking` / `failed` / `cancelled`：后三种在同一个会话 id 下重新登记数据、从头做一份新候选（数据文件没了 / 变了照 `create_candidate` 的稳定码拒绝，会话原样不动）。`adopted` 与在跑的仍拒绝（`prepare_not_ready`）。
+**上限照旧按整个任务累计、不重置**：轮数 / token / 墙钟由会话累计；试跑次数、check 次数、数据原文累计量、脚本输出累计量经 `resume` 带进新一轮，没有脚本时也带（`resume.script_sha256 = None` = 候选里不许已有 `prepare.py`、与第一轮同一条检查）。所以外发范围不因为多说几句而变大；撞过上限的会话接着说仍是 `prepare_budget_exhausted`（任何模型请求之前）。
+下一轮的首条消息带「对话到这里」（`resume.dialogue`）：当前可用脚本之后双方说过的话——用户的请求与 AI 经 `ask_user` 问的话，最多 8 条、每条 2000 字。都是已经发给过同一个 AI、或它自己说的。不带的两种：已有结果时那一轮没做成（不是反问）的那句请求（沿用原有规则：脚本没有回答它）、用户自己取消的那一句。
+
+**③ 对话记录**。会话在内存里记一份（上限 240 条）：用户的话（没写 = 标 `default`，不回英文默认要求）、AI 做的每一步（闭集码 `reading | writing | running | checking`，连着的同类并成一条带次数）、AI 说的话（`note` 途中的话 / `question` / `summary`，每条截到 4000 字，**先过这次连接的密钥过滤器**再留）、每一轮的结局（闭集码）。
+新接口 `GET /api/ai/data-prepare/<sid>/transcript` → `{rev, items}`（`no-store`、两道开关、按项目隔离，别的项目 / 不存在 404 `prepare_not_found`）。轮询只多两个字段：布尔 `question` 与整数 `transcript_rev`（界面据此决定要不要再取一次）；**轮询仍然不含任何文字**。
+对话记录**只在内存里**：不落盘、不进日志、不进任务历史库、不进遥测、不进诊断包；进程重启即没有。它回给的是带会话鉴权的本机界面，内容是用户自己打的话与 AI 回给他的话。
+
+**外发范围**：没有新的类别。用户回复 AI 的话与他第一次写的要求走同一条路发给同一个 AI；AI 自己的提问在下一轮回到它那里。已批的说明原文（「你写的要求…会发给你连接的 AI」）是否要为「回复」改字，由维护者看真页面时定，本期不动文案。
+
+**新增稳定码**：无（`asked` 只是 `last_round.reason` / 对话记录里的结局码）。看护 `tests/test_ai_data_prepare_dialogue.py`；`test_polling_has_only_closed_codes_and_integers` 的字段集合随之多两项。
+**盲区**：模型问不问、问得好不好只在真模型上才看得出来，剧本模型测不了；本期没有做真模型验收。

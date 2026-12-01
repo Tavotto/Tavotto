@@ -1,7 +1,7 @@
 /**
  * 推荐配色的界面与写回（ADR 0210 方向 A）：
  *
- * 1. 入口默认关：样式面板画布档里没有「配色」一节；开发键打开后才有。
+ * 1. 入口随 1.0 默认开：样式面板画布档里有「配色」一节（总开关撤回后开发键才能打开）。
  * 2. 选用一套方案 = 一次 commit：两张图里同名的组同色，色键表进文档，⌘Z 一次全部回去。
  * 3. 手改过颜色的系列不动，并说出来；画布样式写的颜色归配色接手，从样式登记里注销。
  * 4. 对照组只建议中性灰，点了才生效；同名不同身份的组第一次上色时问一次要不要并。
@@ -141,17 +141,11 @@ afterEach(async () => {
 })
 
 describe('入口开关', () => {
-  it('默认关：画布档里没有「配色」一节；开发键打开才有', async () => {
-    expect(RECOMMENDED_PALETTE_UI).toBe(false)
-    expect(paletteUi()).toBe(false)
-    await seed()
-    await mount(<CanvasStyleLayer />)
-    expect(q('[data-palette-section]')).toBeNull()
-    await act(async () => root.unmount())
-    container.remove()
-
-    localStorage.setItem(PALETTE_UI_DEV_KEY, '1')
+  it('默认开着（维护者 2026-11-30 同意随 1.0）：不设开发键，画布档里就有「配色」一节', async () => {
+    expect(RECOMMENDED_PALETTE_UI).toBe(true)
+    expect(localStorage.getItem(PALETTE_UI_DEV_KEY)).toBeNull()
     expect(paletteUi()).toBe(true)
+    await seed()
     await mount(<CanvasStyleLayer />)
     expect(q('[data-palette-section]')).not.toBeNull()
   })

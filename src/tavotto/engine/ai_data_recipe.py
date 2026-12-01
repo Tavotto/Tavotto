@@ -896,9 +896,8 @@ def _fits(tokens: tuple[str, ...], s: adf.DataSummary, col: str, mixed_ok: bool 
 
 
 def _unit_of(col: str) -> str | None:
-    """列名后缀里的单位（只认 `ai_data_figure.UNITS` 闭集）；认不出 → None。"""
-    m = adf._UNIT_SUFFIX.match(col)
-    return adf.UNITS.get(m.group("unit")) if m else None
+    """列名后缀里的单位，供「是不是同一个单位」的判定用（`ai_data_figure.unit_key`：单一单位是闭集里的显示写法，复合单位是它自己的写法）；认不出 → None。"""
+    return adf.unit_key(col)
 
 
 def multi_y_ok(s: adf.DataSummary, cols: list[str]) -> bool:
@@ -936,8 +935,8 @@ def stack_names(cols) -> tuple[str, str]:
     """转成长表之后的 `(值列名, 类别列名)`：值列名 = `STACK_VALUE`，各列名后缀里的单位认得出且都一样就接在后面（`value_mM`，轴标题 `value (mM)`）。"""
     keys = []
     for c in cols:
-        m = adf._UNIT_SUFFIX.match(c)
-        keys.append(m.group("unit") if m and m.group("unit") in adf.UNITS else None)
+        m = adf.unit_suffix(c)  # 值列名接单一单位；各列是同一个复合单位写法时接它的原样写法
+        keys.append(m.group("unit") if m else adf.unit_key(c))
     unit = keys[0] if keys and keys[0] and len(set(keys)) == 1 else None
     return (f"{STACK_VALUE}_{unit}" if unit else STACK_VALUE), STACK_CAT
 
@@ -1243,12 +1242,28 @@ def _value_problems(
     if spec.key == "dose_response" and r.x is not None:
         if any(x <= 0 for x in v.nums(r.x) if x is not None):
             P.append(Problem("dose_nonpositive", "x"))
+    P.extend(_rank_problems(r, s, v))
     for y_i, e_i in zip(r.y, r.err_cols):
         if e_i in v.idx and y_i in v.idx:
             P.extend(
                 p for p in _err_value_problems(r, spec, v, y_i, e_i) if p not in P
             )  # 多个 y 各判一次，同一个问题只报一条
     return P
+
+
+def _rank_problems(r: FigureRecipe, s: adf.DataSummary, v: _Values) -> list[Problem]:
+    """按值排序的比较里，类别列只是「每行一个名字」的文字列（不在 `s.groups`）时才判：画的行里每个名字恰好一行（`_one_row_per_cell`，同一份判据；不是 =
+    `column_type_mismatch`，x 的 detail 写 `one_row_per_label`），且 2–`MAX_RANKING_ITEMS` 个（太多 = `ranking_too_many_items`，太少同 `column_type_mismatch`）。
+    类别列本来就是分组列（有重复取值）的配方不在此列：它们不靠 `label` 放行。"""
+    if not _is_ranked(r) or r.x is None or r.x in s.groups or r.x not in v.idx:
+        return []
+    y = r.y[0]
+    if not _one_row_per_cell(v.s, [r.x], y):
+        return [Problem("column_type_mismatch", "x", "one_row_per_label")]
+    items = sum(1 for k, yv in zip(v.keys([r.x]), v.nums(y)) if yv is not None and all(k))
+    if items > MAX_RANKING_ITEMS:
+        return [Problem("ranking_too_many_items", "x", str(items))]
+    return []
 
 
 def _err_value_problems(
@@ -1486,8 +1501,11 @@ def validate_recipe(
         P.append(Problem("ranking_needs_order", "order"))
     # 列存在与类型
     # 已汇总的表（`err`）里每个类别只有一行：类别列的每个取值都不同，不在 `groups`（要有重复才算分组）里，按「标签」（任何文字列）认
+    # 「每个类别恰好一行、按值排序」的比较（`ranking_points` / `ranking_bar`，`_is_ranked`：`order` 排序、没有 `err`）同理；「每格恰好一行、2–30 个」在取值规则里判（`_rank_problems`）
     x_tokens = spec.x_types + (
-        ("label",) if recipe.err is not None and spec.key == "comparison" else ()
+        ("label",)
+        if spec.key == "comparison" and (recipe.err is not None or _is_ranked(recipe))
+        else ()
     )
     cols_ok &= need(recipe.x, "x", x_tokens) if recipe.x is not None and spec.x_types else True
     for i, c in enumerate(recipe.y):
@@ -1798,6 +1816,11 @@ class OrderResult:
     short: bool
 
 
+def _is_ranked(r: FigureRecipe) -> bool:
+    """比较类里「按值排序、没有现成误差列」的配方（`ranking_points` / `ranking_bar` 的形状）：类别列可以是每格都不同的文字列（`as_given` 的行为不变）。"""
+    return r.family == "comparison" and r.err is None and r.order in ("value_desc", "value_asc")
+
+
 def _is_bar_only(r: FigureRecipe) -> bool:
     marks = {layer.mark for layer in r.layers}
     return bool(marks & {"bar"}) and not marks & RAW_MARKS
@@ -1866,6 +1889,8 @@ QUESTION_CODES = (
     "mixed_cells",
 )
 CANDIDATE_CODES = (
+    "ranking_points",  # 每个类别恰好一行、只有一个数值（没有现成误差列）：按值从高到低排好的点图
+    "ranking_bar",  # 同上的柱（从 0 起；只在所有值 ≥ 0 时给），排在 `ranking_points` 之后
     "line_err",  # 已汇总的趋势（每个位置一行 + 现成误差列）：点加线，误差线取自误差列
     "bar_err",  # 已汇总的分组：柱（从 0 起）+ 误差线取自误差列；排在 `points_err` 之后
     "points_err",  # 已汇总的分组（每个类别一行 + 现成误差列）：一个类别一个点，误差线取自误差列
@@ -2588,6 +2613,76 @@ def _y_pairs(
     return out
 
 
+#: 排序点图改用对数纵轴的门槛：画出来的值全是正数、最大 / 最小 ≥ 这个倍数（三个数量级）
+RANKING_LOG_RATIO = 1000.0
+
+
+def _label_columns(
+    s: adf.DataSummary, values: adf.DataSummary, *, skip: object = None
+) -> list[str]:
+    """「每行一个名字」的文字列：不在 `s.groups`（分组要有重复取值）、取值互不相同、2–`MAX_RANKING_ITEMS` 个；`skip` 是要略过的列名（误差列）。
+    名字像编号的列（`sample` / `id`）也算：一行一个名字的表里它就是那一行的名字，表里没有别的轴可当类别。`_summarised_shape` 与 `_ranking_shape` 共用这一处。"""
+    v = _Values(values)
+    labels = []
+    for c in s.columns:
+        if s.per_column[c].kind != "text" or c in s.groups or c == skip:
+            continue
+        cells = [t for t in v.cells(c) if t]
+        if 2 <= len(cells) <= MAX_RANKING_ITEMS and len(set(cells)) == len(cells):
+            labels.append(c)
+    return labels
+
+
+def _ranking_shape(
+    entry: adf.TableEntry,
+    values: adf.DataSummary | None,
+    roles: _Roles,
+    unit: str | None,
+    cells: dict[str, CellRule] | None = None,
+) -> dict | None:
+    """表是不是「一个类别一个值」的排序形状（`ranking_points` / `ranking_bar`）：调用方保证这张表**没有**配上对的现成误差列（`_summarised_shape` 为 None）。
+    **全部满足才是**：①要有行数据的小表、不是大表、不是「把列当分组」、没有个体编号；②恰好一个画的数值列、没有有序横轴；③类别列恰好一个——`cats` 只有一列就是它，
+    没有分组列时是表里恰好一个「每行一个名字」的文字列（`_label_columns`）；④每个类别恰好一行（`_one_row_per_cell`，与已汇总的表同一份判据）、画出来的行是
+    2–`MAX_RANKING_ITEMS` 个。返回 `{"x": 类别列, "bar": 能不能给柱, "log": 点图用不用对数纵轴}`（柱只在画的每个值 ≥ 0、且不跨 `RANKING_LOG_RATIO` 时给：线性轴、从 0 起才诚实），不是 = None。"""
+    s = entry.summary
+    if (
+        values is None
+        or not values.rows
+        or s.large is not None
+        or roles.stack
+        or unit is not None
+        or len(roles.ys) != 1
+        or roles.x_ord is not None
+        or len(roles.cats) > 1
+    ):
+        return None
+    y = roles.ys[0]
+    if roles.cats:
+        x = roles.cats[0]
+    else:
+        labels = _label_columns(s, values)
+        if len(labels) != 1:
+            return None
+        x = labels[0]
+    # 量程与「能不能给柱」按**真会画的值**判：用户给夹着文字的格子定了处理规则（`ND` → 0）时先套上，否则会按原始格子选了对数轴、
+    # 套规则后又因为出现 0 被判掉，两张排序图都没了
+    rule = (cells or {}).get(y)
+    if rule is not None:
+        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, [rule.args()])
+        values = replace(values, rows=rows)
+    if not _one_row_per_cell(values, [x], y):
+        return None
+    v = _Values(values)
+    drawn = [(k, yv) for k, yv in zip(v.keys([x]), v.nums(y)) if yv is not None and all(k)]
+    if not 2 <= len(drawn) <= MAX_RANKING_ITEMS:
+        return None
+    ys = [yv for _k, yv in drawn]
+    # 全是正数、最大值是最小值的 `RANKING_LOG_RATIO` 倍以上（电导率、浓度这类跨数量级的量）：线性轴上只剩最大的那一个看得见，点图改对数纵轴；
+    # 柱从 0 起、不能配对数轴，这种表不给柱
+    wide = min(ys) > 0 and max(ys) / min(ys) >= RANKING_LOG_RATIO
+    return {"x": x, "bar": not wide and all(yv >= 0 for yv in ys), "log": wide}
+
+
 def _summarised_shape(
     entry: adf.TableEntry, values: adf.DataSummary | None, roles: _Roles, unit: str | None
 ) -> dict | None:
@@ -2641,15 +2736,7 @@ def _summarised_shape(
             return None
         xc, grp_col = cats[0], facet
     else:
-        v = _Values(values)
-        labels = []
-        for c in s.columns:
-            # 名字像编号的列（`sample` / `id`）也算：已汇总的表里它就是那一行的名字，表里没有别的轴可当类别
-            if s.per_column[c].kind != "text" or c in s.groups or c == err:
-                continue
-            cells = [t for t in v.cells(c) if t]
-            if 2 <= len(cells) <= MAX_RANKING_ITEMS and len(set(cells)) == len(cells):
-                labels.append(c)
+        labels = _label_columns(s, values, skip=err)
         if len(labels) != 1 or not _one_row_per_cell(values, [labels[0]], y):
             return None
         xc, grp_col = labels[0], None
@@ -2871,6 +2958,43 @@ def default_candidates(
                         ),
                     )
                 )
+    # 每个类别一个值、没有现成误差列（问卷计数、成分占比、各城市人口）：排序点图 / 排序柱图排最前，下面的分布类仍留着当备选
+    rank = (
+        _ranking_shape(entry, values, roles, unit, cells)
+        if summ is None and view_entry is entry
+        else None
+    )
+    if rank is not None:
+        grp(
+            (
+                "ranking_points",
+                _recipe(
+                    entry,
+                    "ranking_points",
+                    "comparison",
+                    [("points", "none", "main")],
+                    roles.ys,
+                    x=rank["x"],
+                    order="value_desc",
+                    **({"scale": "log_y"} if rank["log"] else {}),
+                ),
+            )
+        )
+        if rank["bar"]:
+            grp(
+                (
+                    "ranking_bar",
+                    _recipe(
+                        entry,
+                        "ranking_bar",
+                        "comparison",
+                        [("bar", "none", "main")],
+                        roles.ys,
+                        x=rank["x"],
+                        order="value_desc",
+                    ),
+                )
+            )
     # 有序横轴在时：趋势 / 关系图是主图，分组列做颜色分组、恰好两个分组列时另一个做分面；没有横轴时分组列是比较的横轴
     gx = {"group": cats[0], **({"facet": cats[1]} if len(cats) == 2 else {})} if cats else {}
     if roles.x_ord is not None:

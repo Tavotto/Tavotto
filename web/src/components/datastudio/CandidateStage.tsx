@@ -11,6 +11,7 @@ import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
 import { FigureThumb } from './FigureThumb'
 
 const KNOWN_CANDIDATES = [
+  'ranking_points', 'ranking_bar',
   'points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band',
   'line_units', 'points_err', 'line_err', 'bar_err', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]

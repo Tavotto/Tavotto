@@ -1,0 +1,17 @@
+{
+ "id": "f04-dark-line-nucleus",
+ "file": "f04-dark-line-nucleus.png",
+ "sha256": "8e07176292607cd2dcd809f37809e03f87a2db68df705c7bd8c078a63af5a7a9",
+ "style": "foreign",
+ "style_note": "深色粗线条风，双圆环 + 黑点核孔",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（手写 SVG，不用内置图元）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_foreign_svgs.py + hx_build_refs.py",
+ "generator_inputs": {
+  "svg_sha256": "b71f136be51ef02eaf5866a59ef7bfd963b5133164a66e447529b3c0acf40f55",
+  "renderer": "rsvg-convert -w 1000（开发机工具；字体用系统中文字体，字节不保证跨机器一致）"
+ },
+ "notes": "PNG 是 foreign/<id>.svg 的光栅化；SVG 入库。"
+}

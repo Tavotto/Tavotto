@@ -1327,6 +1327,20 @@ def candidate_table(sid: str) -> Path | None:
         return None
 
 
+def candidate_script_dir(sid: str, project: str | Path, expected_sha: str) -> Path:
+    """**只读入口**：这份 `ready` 候选的目录，给界面「采用前先看脚本」用；只回目录、不读文件（读的人自己绑定目录句柄、不跟随链接地读，并核字节与会话核过的哈希一致）。
+    `expected_sha` 必须来自**会话内存里已核的候选**（`PrepareSessions.ready_script`），磁盘上的 `meta.json` 只用来对照：两者不一致（脚本与 `meta.json` 被一起改过）
+    `prepare_candidate_changed`。候选不在 / 不是 ready / 别的项目 `prepare_not_found`；候选目录本身是链接 `prepare_candidate_changed`。"""
+    cdir, meta = _load_meta(sid)
+    if os.path.realpath(Path(project)) != meta.get("project"):
+        raise PrepareError("prepare_not_found", 404)
+    if os.path.islink(cdir) or not _under_prepare_dir(cdir):
+        raise PrepareError("prepare_candidate_changed", 409)
+    if not isinstance(expected_sha, str) or meta.get("script_sha256") != expected_sha:
+        raise PrepareError("prepare_candidate_changed", 409)
+    return cdir
+
+
 def candidate_roles(sid: str) -> dict:
     """**只读入口**：这份候选的模型建议画法 `{"y": [列], "x"?: 列, "group"?: 列}`（列名都在 `out.csv` 的表头里，已核过）；
     没有建议 / 候选不在 / 不是 ready = `{}`。只是出图时的默认值——用户选了别的就以用户的为准。"""

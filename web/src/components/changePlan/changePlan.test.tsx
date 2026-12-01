@@ -413,15 +413,9 @@ it('方案卡三步跟着后端阶段走：model → 第二步；render_after �
   expect(steps()).toEqual(['before:done', 'agent:active', 'after:pending'])
 })
 
-it('按批注重改：卡片回到生成中，三步从头来；一键排版的整版卡没有阶段，照旧一句话', () => {
+it('按批注重改：卡片回到生成中，三步从头来', () => {
   put(entry('a', { revising: '', phase: undefined }))
   render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
   expect(q('[data-change-plan-card]')!.dataset.changePlanCard).toBe('generating')
   expect(qa('[data-task-step]').map((x) => x.dataset.stepState)).toEqual(['active', 'pending', 'pending'])
-
-  put(entry('a', { kind: 'layout', status: 'generating', plan: undefined, afterSrc: undefined }))
-  render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
-  expect(q('[data-task-step]')).toBeNull()
-  expect(q('[data-thinking-orb]')).not.toBeNull()
-  expect(q('[data-change-plan-pending-actions]')).not.toBeNull()
 })

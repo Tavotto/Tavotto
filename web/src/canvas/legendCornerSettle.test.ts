@@ -7,7 +7,12 @@ import { useMountedPngStore } from '@/store/mountedPngStore'
 import type { Manifest } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
 
-vi.mock('@/store/actions', () => ({ amendOverrides: vi.fn() }))
+vi.mock('@/store/actions', () => ({
+  amendOverrides: vi.fn(),
+  // 这个用例的面板没有 chartFrame：读出 / 写入适配原样通过
+  chartFrameBaseline: (_panel: unknown, _prop: string, value: unknown) => value,
+  chartFrameWrite: (_panel: unknown, _prop: string, value: unknown) => value,
+}))
 vi.mock('@/store/svgPreviewStore', () => ({ retargetPreview: vi.fn() }))
 
 beforeEach(() => {

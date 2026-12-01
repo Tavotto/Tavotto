@@ -59,6 +59,7 @@ ENGINE_FILES = [
     "browser_imports.py",
     "colorbarmodel.py",
     "figcapture.py",
+    "figrelations.py",
     "legendmodel.py",
     "manifest.py",
     "mixedtext.py",

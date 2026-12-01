@@ -52,7 +52,6 @@ from . import (
     ai_data_template as tpl,
     ai_figure_edit,
     config,
-    discover,
     figcapture,
     figureverify,
     pool,
@@ -72,6 +71,7 @@ ERROR_CODES = (
     "propose_cells_need_rule",  # 用户只用文字说明了怎么处理（`describe`）：要先由助手整理成规则，不猜
     "propose_cancelled",  # 前端取消了这个读表类请求（概览 / 出备选；`/api/ai/data-progress/<rid>/cancel`）：什么都没留下
     "propose_thumbnail_failed",  # 懒渲染（`render="lazy"`）：这一张缩略图画不出来（`params.reason` 是 `DROP_REASONS` 里的码）
+    "tables_percent_scale_mismatch",  # 合画：同名列混有普通数与已确认的百分数
     "tables_columns_differ",  # 合画（`tables`）：这几份的列名集合或顺序不一样，拼不成一张表（`params.index` = 第一个与第一份不同的下标）
     "tables_limit_exceeded",  # 合画：份数超过上限（`params.max`）
     "tables_labels_collide",  # 合画：两个文件的标签在分组时会被并成一组（内部保险，正常不会出现；绝不静默并组）
@@ -1334,7 +1334,7 @@ def with_explicit_table(
     # 不拿请求里的字符串拼路径：用发现时的同一次遍历（`discover.walk_files`：隐藏 / `PRUNE_DIRS` 剪枝、不进链接目录、
     # 不列链接文件）把文件夹里的表列出来，只认其中**逐字相等**的那一项，路径取自遍历结果。于是规则与发现天然一致，
     # 文件夹外、链接、隐藏项、非表格后缀都落不进来。
-    found, _ = discover.walk_files(folder, adf.TABLE_SUFFIXES, scan_max=adf.PROFILE_SCAN_MAX)
+    found, _ = adf.walk_data_files(folder, legacy=False, scan_max=adf.PROFILE_SCAN_MAX, want=table)
     rel = next(
         (f[0] for f in found if f[0] == table and not Path(f[0]).name.startswith("~$")), None
     )
@@ -1439,7 +1439,7 @@ def _read_merged(
     （与单份指名一张不存在的表同一形状）；读不了 / 没认准表头沿用单份的 `DataSourceError`；列名不一致 `tables_columns_differ`；
     合计字节超 `MAX_TOTAL_BYTES` 沿用 `data_too_large`。只读，不往任何地方写。"""
     # 与 `with_explicit_table` 同一条规则：只认发现遍历实际列得出的文件，路径取自遍历结果（隐藏 / 剪枝 / 链接 / 非表格后缀都落不进来）
-    found, _ = discover.walk_files(folder_path, adf.TABLE_SUFFIXES, scan_max=adf.PROFILE_SCAN_MAX)
+    found, _ = adf.walk_data_files(folder_path, legacy=False, scan_max=adf.PROFILE_SCAN_MAX)
     known = {f[0] for f in found if not Path(f[0]).name.startswith("~$")}
     rels: list[str] = []
     summaries: list[adf.DataSummary] = []

@@ -20,6 +20,8 @@ const SCATTER = ['scatter', 'scatter_fit']
 const TREND = ['line_points', 'line_band', 'line_units']
 /** 表里现成的误差列画成误差线：已汇总的表，一行一个点，误差取自那一列；走专用句式（不按分组数句子），属比较（`points_err`）/ 趋势（`line_err`） */
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
+/** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */
+const RANKED = ['ranking_points', 'ranking_bar']
 
 export interface BasisSentence {
   key: 'rowsErr' | 'rowsBar' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
@@ -69,9 +71,9 @@ export function basisOf(c: {
     }
   } else if (f) {
     const trend = TREND.includes(c.title_code)
-    if (viaColumn) {
-      // 柱不是「点」：`bar_err` 写「每行一根柱」
-      main.push({ key: c.title_code === 'bar_err' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
+    if (viaColumn || RANKED.includes(c.title_code)) {
+      // 柱不是「点」：`bar_err` / `ranking_bar` 写「每行一根柱」
+      main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
     } else if (SCATTER.includes(c.title_code)) {
       main.push({ key: 'points', values: { drawn: f.drawn } })
     } else if (f.groups != null && f.n_min != null && f.n_max != null) {

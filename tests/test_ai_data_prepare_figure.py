@@ -675,10 +675,9 @@ def test_undo_runs_while_the_target_locks_are_still_held_and_never_deletes_a_new
         paths = [p for p, _b in made_extras] + ([pl.module_path] if module_created else [])
         if not paths:  # 外层那次只剩删目录，没有文件要撤
             return real_undo(pl, prep, module_created, made_dir, made_extras)
-        seen["held"] = [scriptlock.held(p) for p in paths]
-        (table.parent / "keep.txt").write_text(
-            "别人的文件\n"
-        )  # 目录非空：撤销不会删它，写入者的父目录不会在中途消失
+        seen.setdefault("calls", []).append([scriptlock.held(p) for p in paths])
+        # 目录非空：撤销不会删它，写入者的父目录不会在中途消失。写字节而不是 `write_text`：英文区域的 Windows 上缺省编码写不了中文
+        (table.parent / "keep.txt").write_bytes(b"someone else's file\n")
         t = threading.Thread(target=writer)
         t.start()
         started.wait(10)
@@ -688,10 +687,43 @@ def test_undo_runs_while_the_target_locks_are_still_held_and_never_deletes_a_new
     monkeypatch.setattr(ai_data_task.TemplateExecutorV2, "_undo", staticmethod(spy))
     out = commit(client, session, item).get_json()
     assert out["task"]["outcome"] == "failed", out
-    assert seen["held"] and all(seen["held"]), "撤销时目标文件的 script_guard 必须还握着"
+    # 带文件的撤销只有一次，而且那一次三把锁都握着（外层那次只剩删目录）
+    assert len(seen["calls"]) == 1 and all(seen["calls"][0]), seen["calls"]
     assert done.wait(10)
     seen["t"].join(10)
     assert table.read_bytes() == b"newer content\n", "别人刚写的内容不能被撤销删掉"
+    assert state_of(client, sid) == "ready"
+
+
+def test_an_undo_that_blows_up_is_not_repeated_outside_the_locks(api, monkeypatch):
+    """锁内的撤销自己抛了意外（不是 `OSError`）：外层的收尾**不许**再拿同一批文件、在锁已经放掉之后重做一遍撤销——
+    那正是 P1 要堵的窗口。（合并组的 Windows 腿上，上一条用例里探针的一处编码错误让锁内撤销抛了异常，暴露了这条路径。）"""
+    _m, client, figs, _s = api
+    sid, session, item = _proposed(client, monkeypatch)
+    real_create = scriptlock.create_script
+    n = {"n": 0}
+
+    def fail_last(path, data, *a, **kw):
+        n["n"] += 1
+        if n["n"] == 4:
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real_create(path, data, *a, **kw)
+
+    monkeypatch.setattr(scriptlock, "create_script", fail_last)
+    real_undo = ai_data_task.TemplateExecutorV2._undo
+    calls = []
+
+    def spy(pl, prep, module_created, made_dir, made_extras=()):
+        paths = [p for p, _b in made_extras] + ([pl.module_path] if module_created else [])
+        if not paths:
+            return real_undo(pl, prep, module_created, made_dir, made_extras)
+        calls.append([scriptlock.held(p) for p in paths])
+        real_undo(pl, prep, module_created, made_dir, made_extras)
+        raise RuntimeError("undo blew up")
+
+    monkeypatch.setattr(ai_data_task.TemplateExecutorV2, "_undo", staticmethod(spy))
+    commit(client, session, item)
+    assert len(calls) == 1 and all(calls[0]), calls
     assert state_of(client, sid) == "ready"
 
 
