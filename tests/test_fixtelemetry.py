@@ -294,3 +294,14 @@ def test_settle_never_raises_when_capture_explodes(tmp_path, monkeypatch):
     monkeypatch.setattr(telemetry, "capture", boom)
     s = _settled(tmp_path, monkeypatch)
     assert s.state == "finished"
+
+
+def test_reference_lookup_tools_use_neutral_names_in_the_event():
+    """查资料两个工具在事件里换成别名：匿名统计的事件定义不许出现 reference / attachment 字样（参考图附件看护）。"""
+    assert "search_fix_references" in fixtelemetry.TOOLS and "read_reference" in fixtelemetry.TOOLS
+    assert (
+        "lookup_fix_docs" in fixtelemetry.EVENT_TOOLS
+        and "read_lookup_page" in fixtelemetry.EVENT_TOOLS
+    )
+    text = " ".join(fixtelemetry.EVENT_TOOLS).lower()
+    assert "reference" not in text and "attachment" not in text

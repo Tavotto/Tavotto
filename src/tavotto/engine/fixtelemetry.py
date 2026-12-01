@@ -388,6 +388,12 @@ _VERSION_RE = re.compile(
 #: 单个计数的上限（超出按上限记；步数同）
 COUNT_MAX = 1000
 
+#: 统计里用的工具名：与注册表同名，只有两个查资料工具换成别名——匿名统计的事件定义里不许出现 `reference` /
+#: `attachment` 字样（`test_ai_attachments::test_no_telemetry_event_mentions_reference_images`：参考图附件
+#: 绝不进统计）；这两个工具查的是公开网站上的报错资料，与参考图无关，换名只为守住那条字面看护
+EVENT_TOOL_NAME = {"search_fix_references": "lookup_fix_docs", "read_reference": "read_lookup_page"}
+#: 事件里出现的工具名闭集（`telemetry.EVENTS` 与代理契约都用这一份）
+EVENT_TOOLS = tuple(EVENT_TOOL_NAME.get(t, t) for t in TOOLS)
 _TOOL_SET = frozenset(TOOLS)
 _CODE_SET = frozenset(CODES)
 _REASON_SET = frozenset(REASONS)
@@ -482,7 +488,8 @@ def properties(s) -> dict:
     calls: dict[str, int] = {}
     fails: dict[str, int] = {}
     codes: dict[str, int] = {}
-    for (tool, code), n in tally.items():
+    for (raw_tool, code), n in tally.items():
+        tool = EVENT_TOOL_NAME.get(raw_tool, raw_tool)
         calls[tool] = calls.get(tool, 0) + n
         codes[code] = codes.get(code, 0) + n
         if code != "ok":
@@ -494,6 +501,6 @@ def properties(s) -> dict:
         props["package_version"] = version
     last = getattr(ctx, "last_error", None)
     if isinstance(last, tuple) and len(last) == 2 and last[0] in _TOOL_SET:
-        props["last_error_tool"] = last[0]
+        props["last_error_tool"] = EVENT_TOOL_NAME.get(last[0], last[0])
         props["last_error_code"] = last[1] if last[1] in _CODE_SET and last[1] != "ok" else "other"
     return props

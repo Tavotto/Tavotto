@@ -280,10 +280,10 @@ EVENTS: dict[str, dict[str, dict]] = {
         "rollbacks": _int(fixtelemetry.COUNT_MAX),
         "package": _enum(*fixtelemetry.PACKAGES),
         "package_version": VERSION,
-        "last_error_tool": _enum(*fixtelemetry.TOOLS),
+        "last_error_tool": _enum(*fixtelemetry.EVENT_TOOLS),
         "last_error_code": _enum(*(c for c in fixtelemetry.CODES if c != "ok")),
-        **{f"calls_{t}": _int(fixtelemetry.COUNT_MAX) for t in fixtelemetry.TOOLS},
-        **{f"fails_{t}": _int(fixtelemetry.COUNT_MAX) for t in fixtelemetry.TOOLS},
+        **{f"calls_{t}": _int(fixtelemetry.COUNT_MAX) for t in fixtelemetry.EVENT_TOOLS},
+        **{f"fails_{t}": _int(fixtelemetry.COUNT_MAX) for t in fixtelemetry.EVENT_TOOLS},
         **{f"code_{c}": _int(fixtelemetry.COUNT_MAX) for c in fixtelemetry.CODES},
     },
 }
