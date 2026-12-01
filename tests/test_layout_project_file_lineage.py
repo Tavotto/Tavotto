@@ -341,3 +341,34 @@ def test_recovery_requires_new_branch_distinct_from_current_and_named_synced_axi
     )
     assert response["state"] == "superseded"
     assert (path.read_bytes(), _bytes()) == before
+
+
+def test_rejected_edit_axis_still_records_slot_ownership(tmp_path):
+    """编辑轴没被采纳 ≠ 正文不属于这个项目：归属与归属对应的 revision 仍要记。
+
+    以前 `commit_slot` 在 `_prepare_project_file_edit` 非 `accepted` 时整段 return，
+    于是正文写成了、`project_file` 视图仍是 superseded，`binding_view` 就是 None，
+    `commit_project_layout` 根本不会被调用——项目的 target 永远停在旧版，下一次保存
+    带着旧基线撞自己刚写下的那份（2026-12-01 CI：agent-merge 196/238）。
+
+    判据的主语：槽位属于哪个项目是 ownership 的事，与「这次编辑轴能不能采纳」是两个
+    问题；一次被拒的轴不该让这份槽位变成无主。**起点必须没有归属**，否则量到的是
+    上一笔写下的记录，不是这次被拒的写入留下的。
+    """
+    path = tmp_path / "working.json"
+    atomicio.write_bytes(path, b"A1")
+    revision = atomicio.existing_revision(path)
+    assert sessions.owners() == {}
+    # 客户端拿着一份**过时的** base_revision 来写：轴不被采纳
+    result = _call(
+        "commit_slot",
+        "d",
+        "/p",
+        revision,
+        project_file_edit=_edit(_axis(sequence=9), _axis(), _revision("stale-base")),
+        actual_base_revision=revision,
+    )
+    assert result["project_file"]["state"] in {"superseded", "unconfirmed"}
+    # 归属照记：正文是落进 /p 的，这份槽位下次仍属于 /p
+    assert sessions.owners()["d"] == "/p"
+    assert _read("/p", "d")["edit"]["autosave_revision"] == revision

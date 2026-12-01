@@ -1635,13 +1635,18 @@ def commit_slot(
                     actual_base_revision,
                     recovery=project_file_recovery,
                 )
+                # 编辑轴这次没被采纳**不等于**正文不属于这个项目：归属与归属对应的 revision
+                # 仍然要记（它决定这份槽位下次归谁、以及 `project_file` 视图的 known）。
+                # 以前在这里整段 return，于是正文写成了、`binding_view` 却是 None，
+                # `commit_project_layout` 根本不会被调用，项目的 target 永远停在旧版：
+                # 下一次保存带着旧基线撞自己刚写下的那份（2026-12-01 CI：agent-merge）。
+                # 轴不采纳时下面只跳过轴字段，不跳过 ownership。
                 if project_file_state != "accepted":
-                    return {
-                        "owner": "skipped",
-                        "promoted": False,
-                        "project_file": {"state": project_file_state},
-                    }
-            binding_row = _project_file_row(state, key, doc_id, create=has_edit)
+                    binding_row = None
+                else:
+                    binding_row = _project_file_row(state, key, doc_id, create=True)
+            else:
+                binding_row = _project_file_row(state, key, doc_id)
         owners_ = state["owners"]
         revisions = state["owner_revisions"]
         changed = False
