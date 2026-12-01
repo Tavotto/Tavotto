@@ -106,10 +106,23 @@ function submitImageKinds(canvases: readonly { id: string; skipped?: unknown }[]
 }
 
 // 打开 / 关上对话框、换期刊：保存状态整个重来；格式初值跟着期刊走（journalExport 的建议）
+/** 最近一次算给保存状态的初值：用户没动过格式 / ppi（还等于它）时，画布列表填好之后才重算（ADR 0227 §六） */
+let appliedDefaults: { format: SubmitFormat; ppi: number } | null = null
+
 useSubmitStore.subscribe((s, prev) => {
   if (s.open !== prev.open || s.journal !== prev.journal) {
     const d = submitExportDefaults(s.journal?.binding, submitImageKinds(s.canvases))
+    appliedDefaults = d
     useSubmitSaveStore.setState((x) => ({ ...INITIAL, format: d.format, ppi: d.ppi, naming: s.open !== prev.open ? 'figure' : x.naming, seq: x.seq + 1 }))
+  } else if (s.canvases !== prev.canvases && s.canvases.length && appliedDefaults) {
+    // 打开 / 换期刊时画布列表还是空的（核对跑完才填），图类那时算不出来：填好之后补算一次，
+    // 但用户已经改过格式 / ppi（不再等于上次算给他的初值）就不动
+    const cur = useSubmitSaveStore.getState()
+    if (cur.format === appliedDefaults.format && cur.ppi === appliedDefaults.ppi) {
+      const d = submitExportDefaults(s.journal?.binding, submitImageKinds(s.canvases))
+      appliedDefaults = d
+      useSubmitSaveStore.setState({ format: d.format, ppi: d.ppi })
+    }
   } else if (s.phase !== 'result' && prev.phase === 'result') {
     useSubmitSaveStore.setState((x) => ({ view: null, conflict: null, failure: null, seq: x.seq + 1 }))
   }
