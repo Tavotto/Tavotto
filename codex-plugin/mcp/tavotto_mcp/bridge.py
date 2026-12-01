@@ -8044,6 +8044,9 @@ def suggest_plan(session_id: str, todos: object, *, user_request: object = None)
         before_png, before_man = snapshot(base)
         reply, raw = proposal.get("reply"), proposal.get("todos")
         proposal = cp.require_log_lower_limits(proposal, before_man)
+        # 改图联动（ADR 0219 §五）；旧引擎没有就不联动（不进 SUGGEST_ENGINE_API，不因此藏工具）
+        if hasattr(cp, "link_changes"):
+            proposal = cp.link_changes(proposal, before_man)
         cand, proposal = cp.candidate_patches(base, proposal, before_man)
         groups, unhandled, after_png = cp.realize(
             proposal,
@@ -8155,7 +8158,11 @@ def suggest_apply(
     scripts = [{"key": t["key"], "label": t["label"]} for t in chosen if t["kind"] == "script"]
     out: dict = {"ok": True, "plan_id": plan["id"], "applied": [], "script_todos": scripts}
     if groups:
-        patches = cp.apply_groups(plan["base_patches"], plan["groups"], set(groups))
+        # 联动行（ADR 0219 §五）按默认勾选带上：确定的随组写，按名字对上的默认不写（与桌面卡默认状态一致）
+        keys = set(groups)
+        if hasattr(cp, "default_link_keys"):  # 只补联动行的 key，不补没选的组
+            keys |= cp.default_link_keys(plan["groups"])
+        patches = cp.apply_groups(plan["base_patches"], plan["groups"], keys)
         res = apply_overrides(session.id, patches, user_authorized=user_authorized)
         out["applied"] = [t["key"] for t in chosen if t["kind"] == "figure"]
         out["contract_released"] = bool(res.get("contract_released"))

@@ -106,6 +106,11 @@ export default interface Resources {
         "holdBefore": "看修改前",
         "holdSee": "看{{label}}",
         "lineCount_other": "{{count}} 处",
+        "linkByName": "按名称对应",
+        "linkErrorbar": "误差线一并修改",
+        "linkLegend": "图例示意一并修改",
+        "linkSameName": "{{el}}一并修改",
+        "linkSameNameBare": "另一子图中的同名系列一并修改",
         "lockLearn": "了解高级版 ›",
         "lockTip": "在改好的图上点元素写批注，再改一版",
         "modeAnnotate": "批注",
@@ -3161,6 +3166,7 @@ export default interface Resources {
           "policy": "隐私政策",
           "sends": {
             "ai_assistant_invoked": "调用改图助手：用的是 Codex、Claude 还是其他 Agent。",
+            "ai_fix_session": "用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
             "app_started": "应用启动：桌面版还是浏览器版。",
             "canvas_created": "新建画布：空白、来自项目还是复制。",
             "context_bar_multi_used": "多选浮动栏：按钮类型与选中数量档位。",
@@ -4522,7 +4528,7 @@ export default interface Resources {
       "neverScripts": "脚本与源码",
       "neverTitle": "绝不发送",
       "policy": "隐私政策",
-      "reconsentDelta": "比上次多了一项：AI 编辑器查期刊列表的次数（只记查过，不含搜了什么、查的是哪本）。",
+      "reconsentDelta": "比上次多了一项：用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
       "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
       "sendsFeatures": "你使用了哪些功能",
       "sendsOutcome": "投稿前检查和导出的结果",
@@ -5715,6 +5721,8 @@ export default interface Resources {
       "writeBackMultipagePdfNotice": "{{file}} 是脚本用 PdfPages 写的多页 PDF，写回只能写进一张图，不会覆盖它，原文件没有改动。编辑后的图请从导出里拿。"
     },
     "preflight": {
+      "annotationTargetHidden": "标注指向的位置超出了坐标范围，该标注（文字与箭头）因此未被绘制。",
+      "annotationTargetOutside": "箭头指向坐标范围之外的位置，未指向图中的任何数据。",
       "axisLabelFormat": "坐标轴标题「{{label}}」不是规范的「{{want}}」形式",
       "barBaselineTruncatedX": "柱子从 {{baseline}} 画起，但横轴只显示 {{low}} 到 {{high}}，{{baseline}} 不在图里，每根柱子都被切掉一截，长短看起来和数值不成比例了",
       "barBaselineTruncatedY": "柱子从 {{baseline}} 画起，但纵轴只显示 {{low}} 到 {{high}}，{{baseline}} 不在图里，每根柱子都被切掉一截，高矮看起来和数值不成比例了",
@@ -5929,6 +5937,7 @@ export default interface Resources {
       "techTitle": "技术详情",
       "tierUnverifiable": "无法自动检查",
       "title": {
+        "annotation-target-outside": "标注指向坐标范围之外",
         "axis-label-format": "坐标轴标题格式不符",
         "bar-baseline-truncated": "柱子的起点被截掉",
         "bar-without-errorbar": "柱状图没有误差棒",

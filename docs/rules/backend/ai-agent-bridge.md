@@ -716,6 +716,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 
 脚本跑不起来时让 AI 去查的工具集。**一张注册表、两种接法**：`REGISTRY: dict[str, FixTool]`（`__init__.py`）与接法无关，内置执行器经
 `build_agent_tools(ctx)`，CLI 经 MCP（D3）都走同一个 `run_tool`（档位检查 → handler → 脱敏 → 审计）。看护 `tests/test_fixtools.py`。
+  **可选参数的空值**（`null` / `""` / `[]` / `{}`）在 `run_tool` 里一律按没传处理（`base.drop_empty_optionals`，必填键不动；审计仍记模型原样发来的）；唯一例外 `set_run_environment` 的 `set` / `path_prepend` / `dll_dirs`（`[]` = 清空该项，`base.EMPTY_IS_A_VALUE`）。看护 `tests/test_fixtools_optional_empty_args.py`。
 
 - **边界**：本包 import `agent_runner.tools / wires`（取 `Tool` / `ToolResult`），**`agent_runner` 不 import 本包**（它是独立子进程，保持纯标准库）。
   不 import app / Flask：工具拿注入的 `FixContext`（`base.py`：项目根、主目录、环境 id → 解释器表、报告回调、环境清单回调、日志路径、脚本、执行器、`reads`）。

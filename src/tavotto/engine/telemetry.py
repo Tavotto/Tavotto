@@ -48,7 +48,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import brand, config, logsafe, tlstrust
+from . import brand, config, fixtelemetry, logsafe, tlstrust
 
 LOG = logging.getLogger("tavotto.telemetry")
 
@@ -68,8 +68,10 @@ SCHEMA_VERSION = 1
 #: 多选栏 / 保存 / 恢复 / 包操作九条（`docs/analytics/telemetry-events.md`）；
 #: 3 = 两个新采集范围一并升版（ADR 0134）：(a) 导出终态事件 `export_result`；(b) 用户**明确点发送**的
 #: 诊断报告可随附一条不含内容的错误摘要（`engine/diagsummary.py`，走报告服务，不走本模块的事件通道）；
-#: 4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`（AI 编辑器查期刊列表，ADR 0155 §11；只有工具名，不含查询词与期刊）。
-CONSENT_VERSION = 4
+#: 4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`（AI 编辑器查期刊列表，ADR 0155 §11；只有工具名，不含查询词与期刊）；
+#: 5 = 新事件 `ai_fix_session`（ADR 0221 修订 §十三-7）：内置修复会话结束时一条——结局 / 收尾原因码 / 步数 / 各修复工具的调用与失败次数 /
+#: 各结果码次数 / 是否触发纠正提示 / 连的提供方 / 问题形状 / 修好的做法 / 试运行与回滚次数 / 公开科研包名单内的包名与版本，全是闭集枚举与有界整数，不含文件名、路径、脚本、报错原文、模型或用户写的文字、会话 id。
+CONSENT_VERSION = 5
 
 #: 生产默认投递地址。**只发到 Tavotto 自己的代理**，应用里没有、也不该有
 #: 任何 PostHog 项目密钥：开源桌面应用里嵌的东西一律是公开的。
@@ -262,6 +264,27 @@ EVENTS: dict[str, dict[str, dict]] = {
     "package_action": {
         "action": _enum("install", "update", "remove"),
         "outcome": _enum("ok", "failed", "cancelled"),
+    },
+    # ---- CONSENT_VERSION 5：内置修复会话结束的一条记录（ADR 0221 修订 §十三-7；出处只有 `fixsession._settle` → `fixtelemetry.emit`）----
+    # 词表（工具名 / 结果码 / 收尾码 / 提供方）都来自 `engine/fixtelemetry.py` 的闭集，与 `fixtools.REGISTRY`、各工具的稳定错误码、
+    # `ai_catalog` 厂商 id 逐条对拍（`tests/test_fixtelemetry.py`）。计数摊平成独立的有界整数属性（白名单仍然没有 dict / list）。
+    "ai_fix_session": {
+        "outcome": _enum(*fixtelemetry.OUTCOMES),
+        "reason": _enum(*fixtelemetry.REASONS),
+        "steps": _int(fixtelemetry.COUNT_MAX),
+        "loop_nudged": BOOL,
+        "provider": _enum(*fixtelemetry.PROVIDERS),
+        "problem_shape": _enum(*fixtelemetry.SHAPES),
+        "fix_kind": _enum(*fixtelemetry.FIX_KINDS),
+        "attempts": _int(fixtelemetry.COUNT_MAX),
+        "rollbacks": _int(fixtelemetry.COUNT_MAX),
+        "package": _enum(*fixtelemetry.PACKAGES),
+        "package_version": VERSION,
+        "last_error_tool": _enum(*fixtelemetry.EVENT_TOOLS),
+        "last_error_code": _enum(*(c for c in fixtelemetry.CODES if c != "ok")),
+        **{f"calls_{t}": _int(fixtelemetry.COUNT_MAX) for t in fixtelemetry.EVENT_TOOLS},
+        **{f"fails_{t}": _int(fixtelemetry.COUNT_MAX) for t in fixtelemetry.EVENT_TOOLS},
+        **{f"code_{c}": _int(fixtelemetry.COUNT_MAX) for c in fixtelemetry.CODES},
     },
 }
 

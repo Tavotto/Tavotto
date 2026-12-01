@@ -49,6 +49,12 @@ BLOCKED_CODES = frozenset(
 class FixContext:
     session_id: str
     project_root: Path
+    #: 匿名统计 `ai_fix_session` 的内存计数 `{(工具名, 闭集结果码或 "ok"): 次数}` 与最后一次出错的 `(工具, 码)`（`engine/fixtelemetry`）；不含任何文字
+    tool_tally: dict = field(default_factory=dict)
+    last_error: tuple | None = None
+    #: 真生效的改动（工具名，按时间；回滚清空）与 AI 第一个动手装 / 钉的包 `(规范名, 版本约束)`：同样只供匿名统计，名字过名单才出去
+    fix_tools: list = field(default_factory=list)
+    fix_package: tuple | None = None
     #: 用户主目录；测试里一律给 tmp_path 假主目录，不碰真实的
     home: Path = field(default_factory=Path.home)
     #: 当前项目所用 Python 环境的前缀（可能在主目录外）
@@ -237,6 +243,31 @@ class FixTool:
     handler: Callable[[FixContext, dict], ToolResult]
     tier: Tier = "observe"
     waits_for_user: bool = False
+
+
+#: 「空值 = 没传」的例外：这些工具的这些可选参数里，显式的空值有独立含义，不能当没传。
+#: `set_run_environment` 的 `set` / `path_prepend` / `dll_dirs`：「给出的字段整个替换该字段，没给的不动」，
+#: 所以 `[]` 是「把这一项清空」（见 `change.set_run_environment`），而不是没传。
+EMPTY_IS_A_VALUE: dict[str, frozenset[str]] = {
+    "set_run_environment": frozenset({"set", "path_prepend", "dll_dirs"}),
+}
+
+
+def _is_empty_value(value: object) -> bool:
+    return (
+        value is None
+        or (isinstance(value, str) and not value.strip())
+        or (isinstance(value, (list, dict)) and not value)
+    )
+
+
+def drop_empty_optionals(tool: FixTool, args: dict) -> dict:
+    """可选参数传了空值（`null` / `""` / `[]` / `{}`）一律按没传处理（评测 2026-12-01：模型常给可选项填空值，
+    `install_packages(allow_source_build=[])` 被逐次拒成 `bad_arguments` 直至 `tool_error_loop`）。
+    必填键不动（空的必填值要走工具自己的校验）；`0` / `false` 不算空。返回新 dict，不改入参。"""
+    required = set(tool.schema.get("required") or ())
+    keep = EMPTY_IS_A_VALUE.get(tool.name, frozenset())
+    return {k: v for k, v in args.items() if k in required or k in keep or not _is_empty_value(v)}
 
 
 def ok(text: str, summary: str = "", *, compact: str | None = None) -> ToolResult:

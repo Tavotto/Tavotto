@@ -580,7 +580,7 @@ def test_change_python_calls_the_executor_registers_the_new_env_and_snapshots(bo
     assert ctx.environments[new_id] == newpy and "snap_" in r.content
 
 
-@pytest.mark.parametrize("bad", ["3", "3.x", "2.7", "3.12; rm", "", 3.12, "3.123.4.5", "latest"])
+@pytest.mark.parametrize("bad", ["3", "3.x", "2.7", "3.12; rm", 3.12, "3.123.4.5", "latest"])
 def test_change_python_validates_the_version(box, bad):
     ctx = change_ctx(box, python_changer=lambda req: {"ok": True})
     assert call(ctx, "change_python", {"version": bad}).code == "bad_arguments"

@@ -1326,6 +1326,92 @@ def cases() -> list[dict]:
             )
         )
 
+    # 9n（第 3 期）：标注越界一条 certain 进面板（hidden / outside 两种文案，props 恰好一个才收）；
+    #     指向空白、显著性错位只给助手——即使标成 certain 也不在 RELATION_CHECKS 里，不折叠
+    arrow = _el("axes_0.texts_2.arrow", "arrow_patch")
+    xy_vals = {"x": "10", "y": "4"}
+    out.append(
+        _rel_case(
+            "relation-annotation-outside-certain",
+            [
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0",
+                    other="axes_0.texts_1.arrow",
+                    props=("hidden",),
+                    values=xy_vals,
+                    text="peak",
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("outside",),
+                    values=xy_vals,
+                    text="",
+                ),
+                # 两种都写了、或不在闭集：不收
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("hidden", "outside"),
+                    values=xy_vals,
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("far",),
+                    values=xy_vals,
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("outside",),
+                    values=xy_vals,
+                    conf="inferred",
+                ),
+            ],
+            extra=[arrow],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-phase3-facts-no-report",
+            [
+                _finding(
+                    "annotation-target-blank",
+                    "axes_0.texts_2.arrow",
+                    props=(),
+                    values={**xy_vals, "gap": 0.3},
+                    conf="certain",
+                ),
+                _finding(
+                    "significance-marker-misplaced",
+                    "axes_0.texts_2.arrow",
+                    props=("off_group", "below_line"),
+                    values={},
+                    conf="certain",
+                ),
+            ],
+            extra=[arrow],
+        )
+    )
+    for pid in ("free-form-v1", "journal-base-v1"):
+        out.append(
+            _rel_case(
+                f"relation-phase3-severity-{pid}",
+                [
+                    _finding(
+                        "annotation-target-outside",
+                        "axes_0.texts_2.arrow",
+                        props=("outside",),
+                        values=xy_vals,
+                    ),
+                ],
+                extra=[arrow],
+                profile_id=pid,
+            )
+        )
+
     # 10. free-form profile：同一份输入，等级整体降一档（severity 表说了算）。
     #     4pt 才低于它的 6pt 下限——同样一张图在严格 profile 下是 error。
     m = _clean_manifest()

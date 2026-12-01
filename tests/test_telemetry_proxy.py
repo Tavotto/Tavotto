@@ -599,6 +599,19 @@ def test_every_client_event_is_accepted_end_to_end(upstream):
         "document_saved": {"trigger": "autosave", "outcome": "ok"},
         "recovery_action": {"action": "restore"},
         "package_action": {"action": "install", "outcome": "ok"},
+        "ai_fix_session": {
+            "outcome": "fixed",
+            "reason": "none",
+            "steps": 7,
+            "loop_nudged": False,
+            "provider": "deepseek",
+            "calls_try_run": 2,
+            "fails_try_run": 1,
+            "code_ok": 6,
+            "code_timeout": 1,
+            "last_error_tool": "try_run",
+            "last_error_code": "timeout",
+        },
     }
     assert set(samples) == set(client.EVENTS), "新增事件要在这里补一条样例"
     auto = {"app_version": "0.8.0", "platform": "linux", "arch": "x86_64", "distribution": "pip"}
