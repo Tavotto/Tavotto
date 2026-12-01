@@ -61,6 +61,12 @@ PAGE_MM_MAX = 1000
 #: 规则限定词闭集（期刊库 `journals.QUALIFIERS` 与栏位 `page_columns[].qualifier` 共用）。
 #: 严格同源对：`web/src/lib/profile.ts` 的 `QUALIFIERS`。
 QUALIFIERS = ("exact", "max", "min", "typical", "range", "recommended")
+#: 按图类的分辨率下限（标量规则路径，ADR 0227 §五）。严格同源对：`web/src/lib/profile.ts` 的 `RASTER_DPI_KIND_KEYS`。
+RASTER_DPI_KIND_KEYS = (
+    "min_raster_dpi_line_art",
+    "min_raster_dpi_photo",
+    "min_raster_dpi_combination",
+)
 #: 建议性提示（`advisories`）的检查 id 与角色闭集。严格同源对：profile.ts 同名常量。
 ADVISORY_CHECKS = ("font-size-recommended",)
 ADVISORY_ROLES = ("body_min", "script_min")
@@ -199,6 +205,11 @@ def _validate(profile: dict, pid: str) -> None:
     lw_floor = profile.get("min_line_width_pt")
     if lw_floor is not None and not _is_number(lw_floor):
         raise ProfileError(f"profile {pid} 的 min_line_width_pt 必须是数字或缺席")
+    # 可选键：按图类的分辨率下限（ADR 0227；缺席 / null / 0 = 没规定，journal-base-v1 才带 0）
+    for key in RASTER_DPI_KIND_KEYS:
+        floor = profile.get(key)
+        if floor is not None and not _is_number(floor):
+            raise ProfileError(f"profile {pid} 的 {key} 必须是数字或缺席")
     dpi = fmts.get("export_dpi_default")
     if dpi is not None and not _is_number(dpi):
         raise ProfileError(f"profile {pid} 的 preferred_formats.export_dpi_default 必须是数字")

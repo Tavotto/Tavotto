@@ -104,7 +104,10 @@ def test_catalog_shape_matches_adr_0218():
     assert check_catalog.VALUE_SETS["stage"] == ("any", "submission", "production")
     assert check_catalog.V2_STAGE["accepted"] == check_catalog.V2_STAGE["revision"] == "production"
     for path, item in check_catalog.V2_FOLDABLE_CHECK_ITEM.items():
-        assert item in items and path in {p for p, _ in check_catalog.V2_FOLDABLE.values()}
+        folded = {p for p, _ in check_catalog.V2_FOLDABLE.values()} | set(
+            check_catalog.V2_KIND_FOLD_PATHS.values()
+        )
+        assert item in items and path in folded
 
 
 def _model():
