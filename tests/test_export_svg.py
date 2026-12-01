@@ -374,11 +374,12 @@ def test_pdf_rasters_with_eps_keep_disk_outputs_without_running_a_cold_script(pr
 
 
 @pytest.mark.parametrize("scope", ["original", "canvas"])
-def test_edited_pdf_without_svg_never_runs_a_cold_script(project, monkeypatch, scope):
+def test_edited_pdf_without_snapshot_rebuilds_and_preserves_edits(project, scope):
+    import pypdfium2 as pdfium
+
     client, root = project
     source = run_script(client)
     pool.shutdown_all(figures_dir=str(root), wait=True)
-    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("Edited PDF reran script"))
     response = client.post(
         "/api/export",
         json=spec(
@@ -391,7 +392,19 @@ def test_edited_pdf_without_svg_never_runs_a_cold_script(project, monkeypatch, s
         ),
     )
     body = response.get_json()
-    assert response.status_code >= 400 or body.get("status") == "failed", body
+    assert response.status_code == 200 and body["status"] == "done", body
+    item = next(o for o in body["outputs"] if o["format"] == "pdf")
+    assert item["status"] == "done", body
+    with pdfium.PdfDocument(str(Path(body["export_dir"]) / item["name"])) as pdf:
+        page = pdf[0]
+        bitmap = page.render(scale=1)
+        try:
+            # 原脚本曲线是蓝色；重建后必须消费本次红色编辑，不能交旧原图。
+            pixels = bitmap.to_pil().convert("RGB")
+            assert sum(r > 180 and g < 100 and b < 100 for r, g, b in pixels.getdata()) > 20
+        finally:
+            bitmap.close()
+            page.close()
 
 
 SVG_ASSET = (
