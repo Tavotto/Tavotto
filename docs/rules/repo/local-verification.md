@@ -46,7 +46,7 @@
 - **入队前本地跑全量，别只跑相关测试子集（错题本 L-044 升级，2026-11-05）。** 子代理也一样：它只跑自列目录时，
   由主会话补全量。为什么：子集约 1100 条全绿，CI 全量加多平台一跑红九条，源码规范、既有保证被误伤、Windows
   布局都在子集外；子代理还报过确定性失败的「已过」；2026-11-03 子代理只跑自列文件，三处登记到 full-ci 才红
-  （#820、#1639、#1655、#1671、#1733、#1757）。2026-11-24 新界面 PR 本地与子代理只跑相关目录的 vitest（418 条全过），扫全仓源码的 web 端 foundation 结构用例在 PR 的 frontend 腿红两条（手拼 radio 组、页面里写 600 字重），按目录选测试永远跑不到这类全仓扫描（#2176）。2026-11-26 改公共 Radio 的修复只跑了 `src/components/ai` 与 `settings/connectAi` 的 vitest，`components/ui/foundation.test.ts` 两条全仓扫描（像素字号、手形光标）在 frontend 腿红：改了 className 推送前至少加跑这一份（#2228）。看护：只靠人记。
+  （#820、#1639、#1655、#1671、#1733、#1757）。2026-11-24 新界面 PR 本地与子代理只跑相关目录的 vitest（418 条全过），扫全仓源码的 web 端 foundation 结构用例在 PR 的 frontend 腿红两条（手拼 radio 组、页面里写 600 字重），按目录选测试永远跑不到这类全仓扫描（#2176）。2026-11-26 改公共 Radio 的修复只跑了 `src/components/ai` 与 `settings/connectAi` 的 vitest，`components/ui/foundation.test.ts` 两条全仓扫描（像素字号、手形光标）在 frontend 腿红：改了 className 推送前至少加跑这一份（#2228）。2026-12-01 又两次：方案卡灰字写了 `text-[11px]`，只跑两个目录的 vitest，`components/ui/foundation.test.ts` 的像素字号扫描第三次在 frontend 腿红（#2463）；给准备会话的私有函数加了读新字段的代码，只跑会话与修复工具两份测试，另外两处用简化替身直接调它的用例到 CI 才红（#2462）——改函数读的字段前先 grep 全仓对它的直接调用。看护：只靠人记。
 - **合 main、改 base 或并行开 PR 时，先核 ADR 号再推（错题本 L-006 升级，2026-11-05）。** 取号按目录最大号加 1，
   并发 PR 会拿到同一个号，`tests/test_docs_references.py::test_adr_numbers_are_unique` 报重复。改号只替换本 PR
   新增的行。为什么：三个不同日子撞过号；10-31 三个 PR 都用了 0154，合入后 main 红，修复 PR 排在队尾，7.5 小时
