@@ -217,6 +217,9 @@ def test_tools_list_shape():
         "tavotto_suggest_apply",
         "tavotto_mechanism_catalog",  # 机理图图元清单（ADR 0220 6.D）
         "tavotto_suggest_status",
+        "tavotto_run_settings_plan",  # 运行设置（ADR 0221 §十三-6）
+        "tavotto_run_settings_apply",
+        "tavotto_run_settings_undo",
     ]
     for t in tools:
         assert t["description"] and t["inputSchema"]["type"] == "object"

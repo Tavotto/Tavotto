@@ -814,6 +814,16 @@ def set_default(project_root: str | Path, script: str, config_id: str | None) ->
         raise
 
 
+def default_config(project_root: str | Path, script: str) -> RunConfig | None:
+    """这个脚本此刻的默认配置（只读、不抛敏感值丢失：敏感配置的 `argv` 可能是 None；没有默认 = None）。
+    给要**看**默认是什么的调用方（MCP 运行设置的「现在」一栏）；要**运行**用 `default_selection`。"""
+    with _LOCK:
+        data = _read(project_root)
+        cid = data["defaults"].get(script)
+        rec = data["configs"].get(cid) if isinstance(cid, str) else None
+        return _record_to_config(project_root, cid, rec) if rec is not None else None
+
+
 def default_selection(project_root: str | Path, script: str):
     """磁盘面板重跑该用的配置（`RunSelection`；没有默认 = None，旧行为）。敏感值丢了 → `RunConfigSecretMissing`。"""
     with _LOCK:
