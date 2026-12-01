@@ -1252,6 +1252,128 @@ def require_log_lower_limits(proposal: dict, manifest: object) -> dict:
     return {"groups": groups, "unhandled": unhandled}
 
 
+# --------------------------------------------------------------------------- 改图联动（ADR 0219 §五）
+#: 改了这几个属性的系列，按关系把联动项列进同一组：系列属性 → (图例示意的属性, 误差线的属性)
+_LINK_PROPS = {
+    "color": ("handle_color", "color"),
+    "marker": ("handle_marker", None),
+    "linestyle": ("handle_linestyle", None),
+}
+_LINK_SERIES_ROLES = ("line", "scatter", "bar_series")
+#: 联动行的来源闭集（卡上文案按它选；`same_name` 是按名字对上的推断，默认不勾）
+LINK_VIAS = ("legend", "errorbar", "same_name")
+#: 每条改动 / 每份方案最多带出的联动行（确定性：按 gid 排序后截）
+MAX_LINKS_PER_CHANGE = 6
+MAX_LINKS = 24
+
+
+def _same_style(a: object, b: object) -> bool:
+    if isinstance(a, str) and isinstance(b, str):
+        return a.strip().lower() == b.strip().lower()
+    return same_value(a, b)
+
+
+def link_changes(proposal: dict, manifest: object) -> dict:
+    """改一个系列的颜色 / 标记 / 线型时，按关系层（`manifest["relations"]`）把联动项并进**同一组**（ADR 0219 §五）。
+
+    * 图例示意：`legend_entry->series` 为 `certain`，且图例项的实际绑定是 `custom`（`follow_source` 的会自己跟，不列）；
+    * 误差线：`errorbar->series` 为 `certain`（同一个 `errorbar()` 容器），只联动颜色；
+    * 跨子图同名系列：`same_condition`（只按名字对上，`inferred`）——维护者 2026-12-01 选 A：也列，但**默认不勾**。
+    共同前提：联动元素此刻的值与系列此刻的值相同（本来就不一致的不替作者统一，那是问题面板 / 助手的事）；值要合联动元素自己的
+    `editable`；提议里已经有这条 (gid, prop) 的不重复列。`relations` 不是 `ok`、截断过或缺席 → 不加任何联动。
+    联动改动带 `link = {from, prop, via, certain}`，其余字段与普通改动相同。没有可联动的 → 原样返回（逐字节不变）。"""
+    m = manifest if isinstance(manifest, dict) else {}
+    rel = m.get("relations")
+    if not isinstance(rel, dict) or rel.get("status") != "ok" or rel.get("truncated"):
+        return proposal
+    by_gid = _by_gid(manifest)
+    rels = [r for r in rel.get("relations") or [] if isinstance(r, dict)]
+    legend_of: dict[str, list[str]] = {}
+    errorbar_of: dict[str, list[str]] = {}
+    same_of: dict[str, set[str]] = {}
+    for r in rels:
+        a, b, t = r.get("from"), r.get("to"), r.get("type")
+        if not isinstance(a, str) or not isinstance(b, str):
+            continue
+        if t == "legend_entry->series" and r.get("confidence") == "certain":
+            legend_of.setdefault(b, []).append(a)
+        elif t == "errorbar->series" and r.get("confidence") == "certain":
+            errorbar_of.setdefault(b, []).append(a)
+        elif t == "same_condition":
+            same_of.setdefault(a, set()).add(b)
+            same_of.setdefault(b, set()).add(a)
+    taken = {(c["gid"], c["prop"]) for g in proposal["groups"] for c in g["changes"]}
+    total = 0
+    out_groups = []
+    changed = False
+    for g in proposal["groups"]:
+        changes = list(g["changes"])
+        for ch in g["changes"]:
+            src, prop = ch["gid"], ch["prop"]
+            el = by_gid.get(src)
+            if prop not in _LINK_PROPS or el is None or el.get("role") not in _LINK_SERIES_ROLES:
+                continue
+            has, cur = _value_of(el, prop)
+            if not has:
+                continue
+            handle_prop, bar_prop = _LINK_PROPS[prop]
+            cands: list[tuple[str, str, str, bool]] = []
+            for lg in sorted(legend_of.get(src, ())):
+                if _value_of(by_gid.get(lg), "binding")[1] == "custom":
+                    cands.append((lg, handle_prop, "legend", True))
+            if bar_prop:
+                cands += [
+                    (eb, bar_prop, "errorbar", True) for eb in sorted(errorbar_of.get(src, ()))
+                ]
+            cands += [
+                (o, prop, "same_name", False)
+                for o in sorted(same_of.get(src, ()))
+                if (by_gid.get(o) or {}).get("role") in _LINK_SERIES_ROLES
+            ]
+            n = 0
+            for gid, lprop, via, certain in cands:
+                if n >= MAX_LINKS_PER_CHANGE or total >= MAX_LINKS or (gid, lprop) in taken:
+                    continue
+                target = by_gid.get(gid)
+                field_ = _fields(target or {}).get(lprop)
+                if field_ is None or _hidden(target) or not _check_value(field_, ch["value"]):
+                    continue
+                has_t, now = _value_of(target, lprop)
+                if not has_t or not _same_style(now, cur) or _same_style(now, ch["value"]):
+                    continue
+                taken.add((gid, lprop))
+                changes.append(
+                    {
+                        "gid": gid,
+                        "prop": lprop,
+                        "value": ch["value"],
+                        "link": {"from": src, "prop": prop, "via": via, "certain": certain},
+                    }
+                )
+                n += 1
+                total += 1
+                changed = True
+        out_groups.append({**g, "changes": changes} if len(changes) != len(g["changes"]) else g)
+    if not changed:
+        return proposal
+    return {**proposal, "groups": out_groups}
+
+
+def default_link_keys(groups: list[dict]) -> set[str]:
+    """组里默认勾上的联动行 key（不是 `default_off` 的）；不含组自己的 key。"""
+    return {
+        ch["key"]
+        for g in groups
+        for ch in g["changes"]
+        if isinstance(ch.get("key"), str) and not ch.get("default_off")
+    }
+
+
+def default_keys(groups: list[dict]) -> set[str]:
+    """一份方案「默认勾上」的 key：全部组 + 默认勾上的联动行。"""
+    return {g["key"] for g in groups} | default_link_keys(groups)
+
+
 # --------------------------------------------------------------------------- 候选
 def _entry(gid: str, prop: str, value: object, el: dict | None) -> dict:
     out = {"gid": gid, "prop": prop, "value": value}
@@ -1360,24 +1482,45 @@ def effective_changes(
         boxes_b: dict[str, list[float]] = {}
         boxes_a: dict[str, list[float]] = {}
         dead = False
+        live: set[tuple[str, str]] = (
+            set()
+        )  # 生效了的普通改动：联动行只跟着活下来的那条（ADR 0219 §五）
+        linked: list[tuple[dict, dict]] = []
         for ch in g["changes"]:
             gid, prop = ch["gid"], ch["prop"]
+            link = ch.get("link")
             b_el, a_el = b_els.get(gid), a_els.get(gid)
             has_b, before = _value_of(b_el, prop)
             if not has_b:
-                dead = True
+                dead = dead or link is None  # 联动行没生效不算这条意见没生效，安静丢掉
                 continue
             if a_el is None:
                 after = ch["value"]  # 元素没了（隐藏 / 清空文字）：这是唯一的事实
             else:
                 has_a, after = _value_of(a_el, prop)
                 if not has_a or same_value(before, after):
-                    dead = True
+                    dead = dead or link is None
                     continue
-            changes.append({"target_gid": gid, "prop": prop, "before": before, "after": after})
+            row = {"target_gid": gid, "prop": prop, "before": before, "after": after}
+            if link is not None:
+                row["link"] = dict(link)
+                linked.append((row, ch))
+                continue
+            live.add((gid, prop))
+            changes.append(row)
             if ch.get("auto"):
                 changes[-1]["auto"] = ch["auto"]
             box_b, box_a = _box_of(b_el), _box_of(a_el)
+            if box_b is not None and len(boxes_b) < MAX_BOXES:
+                boxes_b.setdefault(gid, box_b)
+            if box_a is not None and len(boxes_a) < MAX_BOXES:
+                boxes_a.setdefault(gid, box_a)
+        for row, ch in linked:
+            if (ch["link"]["from"], ch["link"]["prop"]) not in live:
+                continue  # 母改动没生效：联动行不许单独留下
+            changes.append(row)
+            gid = row["target_gid"]
+            box_b, box_a = _box_of(b_els.get(gid)), _box_of(a_els.get(gid))
             if box_b is not None and len(boxes_b) < MAX_BOXES:
                 boxes_b.setdefault(gid, box_b)
             if box_a is not None and len(boxes_a) < MAX_BOXES:
@@ -1423,13 +1566,19 @@ def apply_groups(base: list, groups: list[dict], keys: object) -> list[dict]:
     """B0 ⊕ 勾选的那些组的 `patch`（规范化后的全量列表）。**前端「逐组取消勾选」重算用同一个定义**。
 
     **同源对**：`web/src/lib/changePlanApply.ts` 的 `applyGroups` 与本函数各读 `tests/golden/change_plan_apply_vectors.json` 逐条对拍
-    （本侧 `tests/test_changeplan_golden.py`，前端 `changePlanApply.golden.test.ts`）；改任何一侧都要同步另一侧与向量。`keys` 是被勾选的组 `key` 集合。
-    不勾选任何组 = 规范化后的 B0；勾选全部 = 方案的 `candidate_patches`（`build_plan` 就是这样算的）。"""
+    （本侧 `tests/test_changeplan_golden.py`，前端 `changePlanApply.golden.test.ts`）；改任何一侧都要同步另一侧与向量。`keys` 是被勾选的组 `key` 与联动行 `key` 的集合
+    （带 `key` 的改动 = 联动行：组与它自己都勾上才写）。不勾选任何组 = 规范化后的 B0；勾选 `default_keys(groups)` = 方案的 `candidate_patches`
+    （`build_plan` 就是这样算的；没有默认不勾的联动行时就是全部）。"""
     chosen = set(keys) if isinstance(keys, (set, frozenset, list, tuple)) else set()
     out = list(base)
     for g in groups:
         if g["key"] in chosen:
-            out.extend(ch["patch"] for ch in g["changes"])
+            # 联动行（ADR 0219 §五）带自己的 `key`：组勾上、且这一行也勾上才写
+            out.extend(
+                ch["patch"]
+                for ch in g["changes"]
+                if not isinstance(ch.get("key"), str) or ch["key"] in chosen
+            )
     return patchspec.canonicalize(out)
 
 
@@ -1622,6 +1771,21 @@ def realize(
             groups, unhandled = effective_changes(before_man, after_man, full)
             groups = attach_patches(groups, cand)
             groups = attach_room(groups, room, before_man, after_man)
+    # 默认不勾的联动行（按名字对上的同名系列，ADR 0219 §五）：改后值已在上面含全部行的那次渲染里核实；
+    # 「修改后」这张图要与默认勾选（= `candidate_patches`、「全部应用」写入的）一致，另按默认勾选出一张
+    off = {
+        (c["target_gid"], c["prop"])
+        for g in groups
+        for c in g["changes"]
+        if isinstance(c.get("link"), dict) and not c["link"].get("certain")
+    }
+    if off:
+        start_c = {(e["gid"], e["prop"]): e for e in patchspec.canonicalize(start)}
+        shown = [
+            start_c.get((e["gid"], e["prop"])) if (e["gid"], e["prop"]) in off else e
+            for e in patchspec.canonicalize(cand)
+        ]
+        after_png, _ = snapshot([e for e in shown if e is not None])
     return groups, unhandled, after_png
 
 
@@ -1979,6 +2143,19 @@ def host_todo_results(plan: dict, todos: list) -> list[dict]:
     return out
 
 
+def _key_links(group_key: str, changes: list[dict]) -> None:
+    """联动行（带 `link`）编号 `g1.l1`、`g1.l2`……；按名字对上的（`link.certain` 为假）标 `default_off`，卡上默认不勾。原地改。"""
+    n = 0
+    for ch in changes:
+        link = ch.get("link")
+        if not isinstance(link, dict):
+            continue
+        n += 1
+        ch["key"] = f"{group_key}.l{n}"
+        if not link.get("certain"):
+            ch["default_off"] = True
+
+
 def build_plan(
     *,
     plan_id: str,
@@ -2004,6 +2181,7 @@ def build_plan(
     out_groups = []
     for i, g in enumerate(groups, 1):
         c = text_of.get(g["comment_id"])
+        _key_links(f"g{i}", g["changes"])
         out_groups.append(
             {
                 "key": f"g{i}",
@@ -2035,7 +2213,7 @@ def build_plan(
         **extra,
         "base": {"target": target, "fingerprint": base_fingerprint},
         "base_patches": base_canon,
-        "candidate_patches": apply_groups(base_canon, out_groups, {g["key"] for g in out_groups}),
+        "candidate_patches": apply_groups(base_canon, out_groups, default_keys(out_groups)),
         "groups": out_groups,
         "unhandled": settled,
         "comments": stored_comments(comments),

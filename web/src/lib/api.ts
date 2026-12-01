@@ -4710,6 +4710,14 @@ export interface ChangePlanChange {
   after: unknown
   /** 后端自动补的改动（不是模型提的）：`room` = 改完有元素探出图幅，把子图往里挪腾出边距；跟着造成出界的那一组走 */
   auto?: 'room'
+  /**
+   * 改图联动（ADR 0219 §五）：这一行是跟着 `from` 那个系列的 `prop` 一起改的。`via`：`legend` 图例示意、`errorbar` 误差线、
+   * `same_name` 另一子图的同名系列（只按名字对上，`certain: false`）。联动行有自己的勾选 `key`（`g1.l1`），组与它都勾上才写；
+   * `default_off` 的默认不勾（不在 `candidate_patches` 里）。
+   */
+  link?: { from: string; prop: string; via: 'legend' | 'errorbar' | 'same_name'; certain: boolean }
+  key?: string
+  default_off?: boolean
   /** 应用时写进文档的那条 override（进入候选列表、规范化之后） */
   patch: ChangePlanPatch
 }
