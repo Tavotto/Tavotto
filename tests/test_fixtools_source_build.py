@@ -263,8 +263,7 @@ def test_builtin_runtime_and_system_python_stay_refused_first(box, monkeypatch, 
 @pytest.mark.parametrize(
     "bad",
     [
-        "foo",  # 不是列表
-        [],
+        "foo",  # 不是列表（空列表 = 没传，由分派处去掉，见 test_fixtools_optional_empty_args）
         ["foo", "seaborn"],  # 超过上限（一次一个）
         ["foo==1.0"],  # 带版本
         ["bar"],  # 不在 packages 里
