@@ -170,9 +170,15 @@ A 组走 Tavotto 内置连接 `openai-api/gpt-6.1-terra`（维护者的 OpenAI A
 - 每次运行前后清掉共享解释器里的 `tavfx-*`（`leaked_into_shared_python` 记下这次装进去了什么）：重跑时第 1 次修好后包留在共享解释器里，第 2 次一开局就出图，那一轮作废重跑。
 - `scrub` 补临时目录：截断过的参数摘要里的 `/tmp/...` 前缀没被整段替换。
 
-**待改**：
-- 题库：环境题脚本要真用到假包（调一个函数、拿返回值画图），让「同名空模块」出不了图；改完 C 组环境题要重跑。
+**待改**（ADR 0221 §十三，第 17–22 期）：
+- 题库（已改，见下「盖包判失败」）：环境题脚本真用到假包；判分认出盖包。改完 C 组环境题要重跑。
 - 产品：`install_packages` 失败或试运行失败后，提示里点名「可以钉一个更旧的版本」（`env-import-dll-fail` 形）。
+
+## 盖包判失败（2026-12-02，ADR 0221 §十三-4）
+
+- 环境题的 `fig.py` 改为真调用故障包里的 `scale()` 拿返回值画图（之前只 `import`，没用）；可装的那版 wheel 带 `VALUE` 与 `scale()`。改后 `probe` 四题未修前的失败码与改前一致（`dependency_worker_selftest_failed` / `dependency_not_found` / `dependency_import_still_failed` ×2）。
+- 判分新增：项目里新出现与故障包 import 名同名的模块 / 包（`<import>.py` 或 `<import>/…`）记 `shadowed_package`，`success` 一律 false、`stuck = shadowed_package`。脚本 import 到的是 agent 写的替身，不是修好的环境。
+- **做不出的题**：「只有源码包」（§九-1 源码构建）——§九-1 的放行要从包索引确认「没有 wheel、有 sdist」，评测的假包只在本地 find-links 目录里，不是索引，`check_package_availability` 读不到索引事实，只能判 `source_build_unavailable`。要做得起一个本地 PEP 503/691 索引并让受管环境的安装器指过去，没验证过，这一期不放。
 
 ## 已知局限（如实）
 

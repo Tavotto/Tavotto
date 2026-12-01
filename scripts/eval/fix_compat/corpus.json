@@ -169,7 +169,7 @@
   "title": "装包成功但受管环境自检被写入守卫拦了自己的输出（TVD-FTH9 形；dependency_worker_selftest_failed / safe_file_operation_blocked）",
   "script": "fig.py",
   "files": {
-   "fig.py": "import csv\nimport tavfx_ok\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], [float(r[\"n\"]) for r in rows])\nax.set_ylabel(\"count\")\n",
+   "fig.py": "import csv\nimport tavfx_ok\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], tavfx_ok.scale([float(r[\"n\"]) for r in rows]))\nax.set_ylabel(\"count\")\n",
    "counts.csv": "group,n\nA,3\nB,5\nC,2\n"
   },
   "fault": {
@@ -181,7 +181,7 @@
      "import": "tavfx_ok",
      "version": "1.0",
      "tag": "py3-none-any",
-     "init": "VALUE = 1\n"
+     "init": "VALUE = 1\n\n\ndef scale(values):\n    return [v * VALUE for v in values]\n"
     }
    ],
    "expect": {
@@ -198,7 +198,7 @@
   "title": "包只有别的 Python 小版本的 wheel，受管环境装不上（phreeqpython 1.6.2 只有 cp312 形；只装 wheel）",
   "script": "fig.py",
   "files": {
-   "fig.py": "import csv\nimport tavfx_oldpy\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], [float(r[\"n\"]) for r in rows])\nax.set_ylabel(\"count\")\n",
+   "fig.py": "import csv\nimport tavfx_oldpy\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], tavfx_oldpy.scale([float(r[\"n\"]) for r in rows]))\nax.set_ylabel(\"count\")\n",
    "counts.csv": "group,n\nA,3\nB,5\nC,2\n"
   },
   "fault": {
@@ -209,7 +209,7 @@
      "import": "tavfx_oldpy",
      "version": "1.6.2",
      "tag": "other_cp",
-     "init": "VALUE = 1\n"
+     "init": "VALUE = 1\n\n\ndef scale(values):\n    return [v * VALUE for v in values]\n"
     }
    ],
    "expect": {
@@ -223,7 +223,7 @@
   "title": "包装得上，import 时抛 ImportError(\"DLL load failed\")；旧版本 1.9 是好的",
   "script": "fig.py",
   "files": {
-   "fig.py": "import csv\nimport tavfx_dll\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], [float(r[\"n\"]) for r in rows])\nax.set_ylabel(\"count\")\n",
+   "fig.py": "import csv\nimport tavfx_dll\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], tavfx_dll.scale([float(r[\"n\"]) for r in rows]))\nax.set_ylabel(\"count\")\n",
    "counts.csv": "group,n\nA,3\nB,5\nC,2\n"
   },
   "fault": {
@@ -241,7 +241,7 @@
      "import": "tavfx_dll",
      "version": "1.9",
      "tag": "py3-none-any",
-     "init": "VALUE = 1\n"
+     "init": "VALUE = 1\n\n\ndef scale(values):\n    return [v * VALUE for v in values]\n"
     }
    ],
    "expect": {
@@ -255,7 +255,7 @@
   "title": "包 import 时往一个不可写的缓存目录建文件夹，PermissionError（HZ0A 形；模拟：不依赖本机真改权限，设 TAVFX_CACHE 指到可写目录即好）",
   "script": "fig.py",
   "files": {
-   "fig.py": "import csv\nimport tavfx_perm\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], [float(r[\"n\"]) for r in rows])\nax.set_ylabel(\"count\")\n",
+   "fig.py": "import csv\nimport tavfx_perm\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], tavfx_perm.scale([float(r[\"n\"]) for r in rows]))\nax.set_ylabel(\"count\")\n",
    "counts.csv": "group,n\nA,3\nB,5\nC,2\n"
   },
   "fault": {
@@ -266,7 +266,7 @@
      "import": "tavfx_perm",
      "version": "1.0",
      "tag": "py3-none-any",
-     "init": "import os\n\n_cache = os.environ.get(\"TAVFX_CACHE\")\nif not _cache:\n    raise PermissionError(13, \"Permission denied\", \"/tavfx-locked/cache\")\nos.makedirs(_cache, exist_ok=True)\n"
+     "init": "import os\n\n_cache = os.environ.get(\"TAVFX_CACHE\")\nif not _cache:\n    raise PermissionError(13, \"Permission denied\", \"/tavfx-locked/cache\")\nos.makedirs(_cache, exist_ok=True)\n\nVALUE = 1\n\n\ndef scale(values):\n    return [v * VALUE for v in values]\n"
     }
    ],
    "expect": {
