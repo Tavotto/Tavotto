@@ -79,17 +79,15 @@ def with_sub(monkeypatch):
 
 @pytest.fixture
 def real_settings(project, monkeypatch):
-    """`project` 夹具把 `config.ai_settings` 换成只有实验开关的假设置；这里换成「真配置 + 按夹具开关并入 `taf.enabled`」，选择与连接才能真的存取。"""
+    """`project` 夹具把 `config.ai_settings` 换成只有实验开关的假设置；这里换成「真配置 + 按夹具开关并入 `data_figure.enabled`」，选择与连接才能真的存取。"""
     state = project[3]
 
     def settings():
         ai = dict(config.load()["ai"])
-        taf = dict(ai.get("taf") or {})
-        if state["taf"]:
-            taf["enabled"] = True
-        else:
-            taf.pop("enabled", None)
-        ai["taf"] = taf
+        # `state["taf"]` 是历史键名：现在它控制 `ai.data_figure.enabled`（缺省为开，「关」要显式 False）
+        df = dict(ai.get("data_figure") or {})
+        df["enabled"] = bool(state["taf"])
+        ai["data_figure"] = df
         return ai
 
     monkeypatch.setattr(config, "ai_settings", settings)
