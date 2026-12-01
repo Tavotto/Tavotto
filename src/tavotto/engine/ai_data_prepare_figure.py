@@ -59,7 +59,7 @@ def facts_of(meta: dict) -> dict:
 def resolve(sid: object, scope: str, root: Path) -> P.PreparedSource:
     """会话 → 出备选的输入。不在 / 别的项目 `prepare_not_found`（404）；不是 `ready`（在跑 / 已采用 / 失败…）`prepare_not_ready`（409）；
     候选或原始数据此刻已变 `prepare_candidate_changed` / `data_changed`（409）。"""
-    info = ps.SESSIONS.ready_info(sid, scope)
+    info = ps.SESSIONS.ready_expected(sid, scope)
     if info is None:
         rec = ps.SESSIONS.adopted_record(
             sid, scope
@@ -67,15 +67,14 @@ def resolve(sid: object, scope: str, root: Path) -> P.PreparedSource:
         if rec is None:
             raise ps.SessionError("prepare_not_ready", 409)
         return _resolve_adopted(rec, root, sid)
-    cand_sid, proot = info
+    cand_sid, proot, expected = info
     if Path(root).resolve() != Path(proot).resolve():
         raise ps.SessionError("prepare_not_found", 404)
     table = dp.candidate_table(cand_sid)
     if table is None:
         raise ps.SessionError("prepare_not_ready", 409)
-    plan = dp.plan_adopt(
-        cand_sid, root
-    )  # 提早核：候选字节没变、原始数据没变（赢得早失败，不是等到提交）
+    # 提早核：候选字节没变、原始数据没变（赢得早失败，不是等到提交）。期望值是会话内存里核过的那一份，不是磁盘上的 meta.json
+    plan = dp.plan_adopt(cand_sid, root, expected=expected)
     label = plan.meta["source"]["label"]
     return P.PreparedSource(
         session=str(sid),
@@ -274,8 +273,13 @@ def prepare(root: Path, sel: task.Selection) -> task.PreparedV2:
         if not table_rel.startswith(f"{dp.FIGURES_DIR}/"):
             raise dp.PrepareError("data_changed", 409)
         return _build(root, sel, table_rel, table_bytes, Path(_path).name, None)
-    plan = dp.plan_adopt(ref.cand_sid, root)
-    if plan.meta["out"]["sha256"] != ref.out_sha256:
+    # 期望值 = 出备选时按会话内存核过、留在候选会话（内存）里的事实；磁盘 meta.json 与它不一致即拒绝（issue #2452）
+    plan = dp.plan_adopt(
+        ref.cand_sid,
+        root,
+        expected={"script_sha256": ref.facts["script_sha256"], "out_sha256": ref.out_sha256},
+    )
+    if facts_of(plan.meta) != ref.facts:
         raise dp.PrepareError("prepare_candidate_changed", 409)
     table_rel = f"{dp.FIGURES_DIR}/{plan.table_name}"
     return _build(root, sel, table_rel, plan.table_bytes, plan.table_name, plan)
