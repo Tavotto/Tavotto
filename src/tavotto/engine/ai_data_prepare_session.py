@@ -814,8 +814,12 @@ class PrepareSessions:
         job, cand_sid = self.begin_use(sid, scope, project_root)
         info: dict = {}
         roles = dp.candidate_roles(cand_sid)  # 采用会收掉候选目录：模型建议的画法要在这之前读
+        # 期望值取自会话内存里核过的事实，不是磁盘上的 meta.json（issue #2452）
+        expected = dp.expected_of(job.cand.checked if job.cand is not None else None)
         try:
-            out = dp.adopt(cand_sid, job.project_root, info=info)
+            if expected is None:
+                raise SessionError("prepare_not_ready", 409)
+            out = dp.adopt(cand_sid, job.project_root, info=info, expected=expected)
         except BaseException:
             self.end_use(job, False)
             raise
@@ -848,6 +852,16 @@ class PrepareSessions:
         if job.state != STATE_READY or job.adopting or job.cand is None:
             return None
         return job.cand.sid, job.project_root
+
+    def ready_expected(self, sid: object, scope: str) -> tuple[str, Path, dict] | None:
+        """同 `ready_info`，另带会话内存里已核的事实（`dp.expected_of(cand.checked)`）：出备选 / 采用拿它当期望值，不信磁盘上的 `meta.json`（issue #2452）。"""
+        job = self._find(sid, scope)
+        if job.state != STATE_READY or job.adopting or job.cand is None:
+            return None
+        expected = dp.expected_of(job.cand.checked)
+        if expected is None:
+            return None
+        return job.cand.sid, job.project_root, expected
 
     def ready_script(self, sid: object, scope: str) -> tuple[str, Path, str] | None:
         """`ready` 且没人在采用时的 `(候选 sid, 项目根, 会话内存里已核的 script_sha256)`（取自 `cand.checked`，不是磁盘上的 `meta.json`）；别的状态 None；不在 / 别的项目抛 `prepare_not_found`。"""

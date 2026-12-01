@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import { chartSourceFields } from '@/lib/chartSource'
 import { backendErrorText } from '@/lib/api'
 import { chartBind, chartCompute, chartInspect } from '@/lib/chartApi'
-import type { ChartComputeOptions, SceneInventory } from '@/lib/chartApi'
+import type { ChartAxisEvidence, ChartComputeOptions, SceneInventory } from '@/lib/chartApi'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
 import type { ChartSourceRef, PanelChartState, PanelObject } from '@/types/document'
 import { useDocumentStore } from '@/store/documentStore'
@@ -11,6 +11,12 @@ import { renderRequestIdentity } from '@/store/renderStore'
 import { validComputedFrame, type PairedFrameAuthority } from '@/lib/chartFrame'
 import { graphicRank } from '@/lib/chartSceneNodes'
 import type { FigureOrigin } from '@/types/document'
+
+const NO_GUESS = { x: false, y: false } as const
+const axisFromGuess = (e: ChartAxisEvidence): ChartAxisForm => ({
+  p1_user: e.p1_user, p1_value: e.p1_value, p2_user: e.p2_user, p2_value: e.p2_value,
+  scale: e.scale === 'log' ? 'log' : 'linear',
+})
 
 export type ChartBindStep = 'scene' | 'data' | 'confirm' | 'error'
 export interface ChartAxisForm {
@@ -129,6 +135,8 @@ interface ChartBindState {
   step: ChartBindStep
   scene: SceneInventory | null
   draftSource: 'new' | 'panel' | 'svg'
+  /** 这一轴的两端刻度是从原图自动读出的（只对全新草稿成立；用户一改就由对话框接管）。 */
+  axesGuessed: { x: boolean, y: boolean }
   draftChart: PanelChartState | null
   /** 只属于当前草稿的原序编辑；不改变 PanelChartState 的语义模型。 */
   draftRender: ChartComputeOptions | null
@@ -193,7 +201,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
   }
   return {
     open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, projectId: currentProjectId(),
-    openSeq: 0, requestSeq: 0, step: 'scene', scene: null, draftSource: 'new', draftChart: null,
+    openSeq: 0, requestSeq: 0, step: 'scene', scene: null, draftSource: 'new', axesGuessed: { ...NO_GUESS }, draftChart: null,
     draftRender: null, documentContext: null, panelInputKey: null,
     form: structuredClone(DEFAULT_FORM), formRev: 0, ...invalidPreview,
     openFor: (panel) => {
@@ -205,7 +213,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         figureOrigin: panel.figureOrigin === undefined ? undefined : structuredClone(panel.figureOrigin),
         projectId: currentProjectId(),
         openSeq: s.openSeq + 1, requestSeq: s.requestSeq + 1, step: 'scene', scene: null,
-        form: formFor(panel.chart), draftSource: panel.chart ? 'panel' : 'new',
+        form: formFor(panel.chart), draftSource: panel.chart ? 'panel' : 'new', axesGuessed: { ...NO_GUESS },
         draftChart: panel.chart ? structuredClone(panel.chart) : null,
         draftRender: panel.chart || panel.overrides.length
           ? { render_profile: 'native-manifest/1', overrides: structuredClone(panel.overrides) } : null,
@@ -216,7 +224,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
       void get().loadScene()
     },
     close: () => set(s => ({
-      open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, scene: null, draftSource: 'new', draftChart: null,
+      open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, scene: null, draftSource: 'new', axesGuessed: { ...NO_GUESS }, draftChart: null,
       draftRender: null, documentContext: null, panelInputKey: null,
       projectId: currentProjectId(), openSeq: s.openSeq + 1, requestSeq: s.requestSeq + 1,
       ...invalidPreview,
@@ -275,12 +283,18 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         const restored = s.draftSource === 'new' && s.formRev === 0 ? scene.restored_chart : undefined
         const render = restored && !s.draftRender ? scene.restored_render : s.draftRender
         const form = restored ? formFor(restored) : s.form
-        set({ scene, busy: false, step: 'data', draftSource: restored ? 'svg' : s.draftSource,
+        // 全新草稿且用户还没动过：用后端从原图读出的绘图区与两端刻度预填（ADR 0182 §自动识别坐标轴）
+        const guess = !restored && s.draftSource === 'new' && s.formRev === 0 ? scene.axes_guess : undefined
+        const axesGuessed = { x: !!guess?.x, y: !!guess?.y }
+        set({ scene, busy: false, step: 'data', draftSource: restored ? 'svg' : s.draftSource, axesGuessed,
           draftRender: render ? structuredClone(render) : null,
           draftChart: restored ? structuredClone(restored) : s.draftChart, form: {
           ...form,
           series: form.series.map(sr => ({ ...sr, node: sr.node || graphic?.id || '' })),
-          rect: form.rect[2] > 0 ? form.rect : scene.view_box ? [...scene.view_box] as ChartBindForm['rect'] : form.rect,
+          ...(guess?.x ? { x: axisFromGuess(guess.x) } : {}),
+          ...(guess?.y ? { y: axisFromGuess(guess.y) } : {}),
+          rect: guess ? [...guess.rect] as ChartBindForm['rect']
+            : form.rect[2] > 0 ? form.rect : scene.view_box ? [...scene.view_box] as ChartBindForm['rect'] : form.rect,
         } })
       } catch (err) { fail(s, err) }
     },
@@ -341,7 +355,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
           const data = { datasetText: get().form.datasetText, gridText: get().form.gridText }
           set({
             form: { ...structuredClone(DEFAULT_FORM), ...data },
-            formRev: 0, draftSource: 'new', draftChart: null, draftRender: null,
+            formRev: 0, draftSource: 'new', axesGuessed: { ...NO_GUESS }, draftChart: null, draftRender: null,
             ...invalidPreview,
           })
           void get().loadScene().then(() => {

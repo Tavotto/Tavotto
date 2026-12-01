@@ -279,6 +279,17 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **新增稳定码**：无。看护 `tests/test_ai_data_prepare_readonly.py`。
 
 
+## 修订（2026-12-01）：采用与出备选的期望值取自会话内存（issue #2452）
+
+第 3 期读脚本的接口已经这么做，本修订把同一条规矩补到 #2433 的三条路上（出备选 `resolve`、出图提交 `prepare`、单独采用 `adopt`）。
+此前它们用磁盘上 `meta.json` 里的哈希去比候选目录里的 `prepare.py` / `out.csv`：表（或脚本）与 `meta.json` 被**一起**改成彼此一致时，会被当作「AI 整理、已核过」的结果画图并落盘。前提是能写 Tavotto 自己的缓存目录（同一用户下的本机进程），功能在两道默认关的开关后面——纵深防御上的缺口。
+
+现在 `plan_adopt(expected=…)`：会话路径一律带上内存里核过的事实（`expected_of(cand.checked)`：脚本与表的 sha256、原始数据的 sha256，以及来源证明要用的 `report` / `columns` / `numeric_columns` / `rows_out` / `determinism` / `accounting`），磁盘 `meta.json` 与它任何一项不一致即 `prepare_candidate_changed`，一个字节都不写；
+出图提交那条路的期望值是出备选时已按会话内存核过、留在候选会话（内存）里的那一份事实。两份文件各只读一次（核的与写出去的是同一份字节），文件或候选目录是链接一律拒绝。
+**没有做**：候选目录的读取没有改成目录句柄绑定（`_read_in_dir_nofollow` 那一套）；`candidate_table()` 仍按磁盘 meta 的大小 / mtime 判「还在不在」（它只决定出备选读哪条路径，提交与采用时字节都会按内存里的期望值再核）——出备选到提交之间表被换掉，缩略图可能画的是换过的表，但提交会被拒。
+新增稳定码：无。看护 `tests/test_ai_data_prepare_expected.py`。
+
+
 ## 修订（2026-12-01）：整理是一段对话——AI 可以问用户、没做成可以接着说、界面看得到每一步（只有后端）
 
 **起因**：维护者看输入框原型后的原话——「这里的AI输入聊天框看上去一点都没有AI的感觉，用户得不到反馈，只有AI一步完成的时候，才能看到效果，万一AI一步没有完成，需要用户回复内容，这里就失效了。」

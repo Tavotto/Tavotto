@@ -1071,7 +1071,11 @@
     "unappliedOverride": "这张图有 {{count}} 条图内修改还没应用到渲染，成图会与画布不一致。",
     "errorbarColorMismatch": "误差线为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
     "conditionStyleMismatchColor": "同一个条件在这里是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
-    "conditionStyleMismatchMarker": "同一个条件在这里的标记是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照"
+    "conditionStyleMismatchMarker": "同一个条件在这里的标记是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
+    "colorbarRangeClippedBoth": "色标范围为 {{vmin}}–{{vmax}}，而数据范围为 {{dataMin}}–{{dataMax}}；超出部分显示为端点颜色，色条两端未标出延伸箭头，读者无法看出数据被截断。",
+    "colorbarRangeClippedMax": "数据最大值为 {{dataMax}}，高于色标上限 {{vmax}}；超出部分显示为端点颜色，色条上端未标出延伸箭头，读者无法看出数据被截断。",
+    "colorbarRangeClippedMin": "数据最小值为 {{dataMin}}，低于色标下限 {{vmin}}；超出部分显示为端点颜色，色条下端未标出延伸箭头，读者无法看出数据被截断。",
+    "twinAxisColorMismatch": "该坐标轴为{{axis}}，与另一坐标轴上的数据相同，而本轴所属数据为{{series}}，可能被误读为另一组数据的坐标轴。"
   },
   "problems": {
     "dpiJournalSourceUnverified": "此阈值的期刊出处未在当前快照中核实",
@@ -1174,6 +1178,7 @@
       "bar-baseline-truncated": "柱子的起点被截掉",
       "bar-without-errorbar": "柱状图没有误差棒",
       "cjk-fallback-missing": "缺中文字体回退",
+      "colorbar-range-clipped": "色标范围未覆盖全部数据",
       "condition-style-mismatch": "同一条件在各子图里画法不同",
       "discouraged-colormap": "不推荐的色谱",
       "element-outside-figure": "元素超出图幅",
@@ -1211,6 +1216,7 @@
       "text-weight-policy": "字重不符规范",
       "tick-direction": "刻度朝向不符规范",
       "tick-label-count": "刻度标签过多",
+      "twin-axis-color-mismatch": "坐标轴颜色与所属数据不一致",
       "unapplied-override": "修改还没应用"
     },
     "unit": {
