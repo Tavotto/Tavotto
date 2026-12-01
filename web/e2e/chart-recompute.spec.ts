@@ -35,13 +35,13 @@ test('用数据重算这张图：坐标轴从原图读出，贴数据、选线�
 
     await dialog.locator('[data-chart-data]').fill(csv)
     const series = dialog.locator('[data-chart-series="0"]')
-    const pick = async (label: string, value: string) => {
-      await series.getByRole('combobox', { name: label, exact: true }).click()
+    const pick = async (field: 'node' | 'x' | 'y', value: string) => {
+      await series.locator(`[data-chart-series-field="${field}"] [data-select-trigger]`).click()
       await page.locator(`[data-select-option="${value}"]`).click()
     }
-    await pick('原图里的线', 'line2d_13')
-    await pick('X 列', 'x')
-    await pick('Y 列', 'growth')
+    await pick('node', 'line2d_13')
+    await pick('x', 'x')
+    await pick('y', 'growth')
 
     const bound = page.waitForResponse(r => new URL(r.url()).pathname === '/api/svg/chart/bind')
     await page.locator('[data-chart-bind-action="preview"]').click()

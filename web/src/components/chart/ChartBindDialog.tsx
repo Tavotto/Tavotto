@@ -187,8 +187,8 @@ export function ChartBindDialog() {
               {s.form.series.map((sr, i) => (
                 <div key={i} data-chart-series={i} className="space-y-2 rounded-lg border border-border p-2.5">
                   <div className={cn('grid items-center gap-2', s.form.series.length > 1 ? 'grid-cols-[minmax(0,1fr)_7rem_auto]' : 'grid-cols-[minmax(0,1fr)_7rem]')}>
-                    <Select ariaLabel={t('chartBind.seriesNode')} value={sr.node} placeholder={t('chartBind.seriesNode')}
-                      options={graphicOptions} onChange={node => s.patchSeries(i, { node })} />
+                    <div data-chart-series-field="node" className="min-w-0"><Select ariaLabel={t('chartBind.seriesNode')} value={sr.node} placeholder={t('chartBind.seriesNode')}
+                      options={graphicOptions} onChange={node => s.patchSeries(i, { node })} /></div>
                     <Select ariaLabel={t('chartBind.seriesType')} value={sr.kind} options={kinds}
                       onChange={kind => s.patchSeries(i, { kind })} />
                     {s.form.series.length > 1 ? <Button variant="ghost" size="sm" data-chart-series-remove={i}
@@ -199,12 +199,12 @@ export function ChartBindDialog() {
                     list="chart-bind-nodes" value={sr.cbarNode ?? ''} placeholder={t('chartBind.colorbarNode')}
                     onChange={e => s.patchSeries(i, { cbarNode: e.target.value })} />
                     : <div className="grid grid-cols-2 gap-2">
-                      <Select ariaLabel={t('chartBind.xColumn')} value={sr.xCol} options={columnOptions(sr.xCol)}
+                      <div data-chart-series-field="x" className="min-w-0"><Select ariaLabel={t('chartBind.xColumn')} value={sr.xCol} options={columnOptions(sr.xCol)}
                         prefix="X" placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')} disabled={columns.length === 0 && !sr.xCol}
-                        onChange={xCol => s.patchSeries(i, { xCol })} />
-                      <Select ariaLabel={t('chartBind.yColumn')} value={sr.yCol} options={columnOptions(sr.yCol)}
+                        onChange={xCol => s.patchSeries(i, { xCol })} /></div>
+                      <div data-chart-series-field="y" className="min-w-0"><Select ariaLabel={t('chartBind.yColumn')} value={sr.yCol} options={columnOptions(sr.yCol)}
                         prefix="Y" placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')} disabled={columns.length === 0 && !sr.yCol}
-                        onChange={yCol => s.patchSeries(i, { yCol })} />
+                        onChange={yCol => s.patchSeries(i, { yCol })} /></div>
                       {(sr.kind === 'bar' || sr.kind === 'errorbar') && <Select ariaLabel={t('chartBind.errorColumn')}
                         className="col-span-2" value={sr.yerrCol ?? ''} options={columnOptions(sr.yerrCol ?? '')}
                         prefix={t('chartBind.errorColumn')} placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')}
