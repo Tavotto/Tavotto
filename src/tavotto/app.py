@@ -21287,6 +21287,23 @@ def api_ai_data_prepare_script(sid):
     return _data_prepare_reply(out)
 
 
+@app.get("/api/ai/data-prepare/<sid>/transcript")
+def api_ai_data_prepare_transcript(sid):
+    """这次整理的对话记录（只读、只在内存里）：`{rev, items}`，每条是用户的话 / AI 做的一步（闭集码）/ AI 的话 / 一轮的结局。
+    界面按轮询里的 `transcript_rev` 变了才来取。不落盘、不进日志 / 遥测 / 历史库；别的项目 / 不存在的会话 404 `prepare_not_found`。"""
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    try:
+        out = engine_ai_data_prepare_session.SESSIONS.transcript(sid, current_ctx().id)
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(out)
+
+
 @app.get("/api/ai/data-prepare/<sid>")
 def api_ai_data_prepare_state(sid):
     """轮询：`{sid, state: running|ready|failed|cancelled|adopted, round, phase, reason, last_round, has_result, budget, result?}`。

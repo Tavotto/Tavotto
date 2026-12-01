@@ -69,6 +69,11 @@ MAX_RUNS = 6
 RUN_OUTPUT_TOTAL_MAX = 120_000
 #: `check` / `finish` 共享的次数（同 convert）
 MAX_CHECKS = 3
+#: `ask_user` 的问题长度上限（给用户看的一句话，不是报告）
+ASK_MAX_CHARS = 600
+#: 「对话到这里」带进下一轮首条消息的条数与每条长度（同一个任务里双方已经说过的话）
+DIALOGUE_KEEP = 8
+DIALOGUE_ITEM_MAX = 2000
 #: 迭代用的输入前缀上限
 SAMPLE_INPUT_MIN = 4096
 SAMPLE_INPUT_MAX = 64 * 1024 * 1024
@@ -121,6 +126,9 @@ How to work:
    language of the user's request (what the table contains, what was dropped and why) and with `plot`: which columns
    of your output table answer the request (y, x, group; exact header names). Failed checks let you fix and retry;
    check and finish share a small number of calls.
+
+If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
+with plain text only: either finish, or ask_user.
 
 What table to make: the one that answers the user's request. When the request does not say what to analyse, make the
 table a researcher would most likely plot from this kind of file, small enough to read: for a trajectory or a long
@@ -221,6 +229,9 @@ def _resume_script_ok(path: str, resume: object) -> bool:
         if type(v) is not int or not 0 <= v <= cap:
             return False
     expected = resume.get("script_sha256")
+    if expected is None:
+        # 接着说、但还没有一份通过检查的脚本（上一轮是 AI 反问 / 没做成）：候选里不许已有任何东西叫 prepare.py，与第一轮同
+        return not os.path.lexists(path)
     if not isinstance(expected, str):
         return False
     try:
@@ -266,7 +277,7 @@ class PrepareSession(ConvertSession):
             )
         ):
             raise BadEnvelope("bad_output")
-        self.created = resume is not None
+        self.created = resume is not None and resume.get("script_sha256") is not None
         self.checks_run = resume["checks_run"] if resume else 0
         self.runs_used = resume["runs_used"] if resume else 0
         self.source_bytes = resume["source_bytes"] if resume else 0
@@ -604,6 +615,26 @@ class PrepareSession(ConvertSession):
     def check(self, args: dict, call_id: str = "") -> ToolResult:
         return self._checked("check", call_id, False, "")
 
+    def ask_user(self, args: dict, call_id: str = "") -> ToolResult:
+        """问用户一句并结束这一轮（ADR 0215 修订 2026-12-01）：不跑任何东西、不改任何文件。问题经 `completion_text` 走普通的文本事件给界面，
+        并记在 `hooks.extras["asked"]` 让父进程知道这一轮是「在等用户回复」而不是没做成。用户的回复是同一个任务的下一轮。"""
+        question = args.get("question")
+        if not isinstance(question, str) or not question.strip():
+            return _err(
+                "ask_user", call_id, "bad_arguments", "`question` must be a non-empty string."
+            )
+        question = question.strip()[:ASK_MAX_CHARS]
+        result = ToolResult(
+            call_id,
+            "ask_user",
+            "The question was shown to the user. This round is over; their reply starts the next one.",
+            summary="asked the user",
+        )
+        result.completed = True
+        result.completion_text = question
+        self.hooks.extras["asked"] = question
+        return result
+
     def finish(self, args: dict, call_id: str = "") -> ToolResult:
         summary = args.get("summary", "")
         if not isinstance(summary, str):
@@ -624,6 +655,17 @@ def _path_prop(desc: str) -> dict:
     return {"type": "string", "description": desc}
 
 
+def _dialogue_text(resume: dict) -> str:
+    """`resume["dialogue"]`（`[{"who": "user" | "you", "text": str}]`，同一个任务里双方已经说过的话，父进程给）→ 首条消息里的几行。"""
+    lines = []
+    for item in (resume.get("dialogue") or ())[-DIALOGUE_KEEP:]:
+        if not isinstance(item, dict) or not isinstance(item.get("text"), str):
+            continue
+        who = "You" if item.get("who") == "you" else "User"
+        lines.append(f"{who}: {item['text'][:DIALOGUE_ITEM_MAX]}")
+    return "\n".join(lines) or "(nothing yet)"
+
+
 class DataPrepareToolset:
     task_type = "data_prepare"
     default_limits = PREPARE_LIMITS
@@ -640,6 +682,16 @@ class DataPrepareToolset:
         hooks = envelope.hooks
         files = "\n".join(f"- source/{s.label} ({s.size} bytes)" for s in hooks.sources.values())
         resume = hooks.resume
+        if resume and resume.get("script_sha256") is None:
+            return (
+                f"Raw data files (read-only):\n{files}\n\n"
+                f"Script to create: {SCRIPT_NAME} (there is no script yet: nothing from earlier in this task was kept)\n"
+                "The limits of this task do not start again: the runs, checks and raw-data reading you used before "
+                "still count.\n"
+                f"Environment: {hooks.environment_note or 'standard library only'}\n\n"
+                f"The conversation in this task so far:\n{_dialogue_text(resume)}\n\n"
+                f"The user now says:\n{envelope.instruction}"
+            )
         if resume:
             earlier = "\n".join(
                 f"{i}. {text}" for i, text in enumerate(resume.get("earlier") or (), 1)
@@ -653,7 +705,12 @@ class DataPrepareToolset:
                 "still count.\n"
                 f"Environment: {hooks.environment_note or 'standard library only'}\n\n"
                 f"Earlier requests in this task (already answered by that script):\n{earlier or '(none)'}\n\n"
-                f"New request from the user:\n{envelope.instruction}"
+                + (
+                    f"After that script, the conversation went on:\n{_dialogue_text(resume)}\n\n"
+                    if resume.get("dialogue")
+                    else ""
+                )
+                + f"New request from the user:\n{envelope.instruction}"
             )
         return (
             f"Raw data files (read-only):\n{files}\n\n"
@@ -768,6 +825,16 @@ class DataPrepareToolset:
                 f"both times). It changes nothing. check and finish share at most {MAX_CHECKS} calls.",
                 _obj({}, []),
                 s.check,
+            ),
+            Tool(
+                "ask_user",
+                "Ask the user one short question and stop until they reply (their reply starts the next round of "
+                "this task). Use it only when you cannot go on without them: the request can mean clearly different "
+                "tables and the data does not say which, or the file does not contain what they asked for. Do not "
+                "ask about things you can decide sensibly yourself or find out by looking at the data. Write the "
+                "question in the language of the user's request and offer the choices you see.",
+                _obj({"question": {"type": "string"}}, ["question"]),
+                s.ask_user,
             ),
             Tool(
                 "finish",
