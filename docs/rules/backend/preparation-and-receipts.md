@@ -280,6 +280,10 @@ input 协议，前端也没有 readiness 计算器。端点 `POST /api/engine/pr
 - **依赖准备并入同一个会话（T06）**：phase `preparing_environment` 由依赖作业事实派生；装好后同一会话按新环境重新检查（只重算差额，
   报告多 `dependency_delta`），失败 / 取消保留原代并重新给新的授权动作；脚本跑到一半才发现缺包 = 新的一次尝试
   （outcome `needs_dependencies`，`rerun_required`），不叫"从异常点继续"。认领与失效检查在会话锁内。
+  **缺包待办按此刻的环境核对**：`recheck`（`check(force=True)`，修复会话的应用验证也走它）遇到「运行时缺包、等补齐」时先作废该解释器的
+  环境事实再规划，缺的顶级模块已有提供者（`prepsession._module_provided`，与依赖计划同一份 `depplan` 事实，不 import）且失败那一刻还没有
+  （`provided_at_failure`，收尾时只读已缓存的事实、不起解释器）→ 换新修订（失效理由 `missing_dependency_satisfied`，对运行意图算外部变化）、`run` 回来；还缺 / 量不出 /
+  失败时就装着（导入不了）→ 维持原样、不白跑。包是谁装的不问（修复助手原地装、用户在终端装）。看护 `tests/test_fix_application_verification.py`。
 - **SSE**：`preparation.session`（`pj` / `session_id` / `target` / `config_revision`）只是「重新读报告」的提示，不带 phase 与序号。
 - 看护：`tests/test_preparation_session.py`（假 pool：合同、并发认领、修订、失效、取消所有权、回收、项目绑定）、
   `tests/test_preparation_session_dependencies.py`（T06：授权 / 认领 / 差额 / 真安装到首图）、

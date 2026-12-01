@@ -1131,6 +1131,27 @@ def target_key(target: dict) -> str:
     return f"{execution}|{key}"
 
 
+#: 「重新检查」发现运行时缺的包已经在环境里时，会话为换新修订置的失效理由。包是会话之外装上的（修复助手原地装、
+#: 用户自己在终端装）：对运行意图是外部变化，所以**不**进 `_INTERNAL_STALE`
+STALE_MISSING_SATISFIED = "missing_dependency_satisfied"
+
+
+def _module_provided(python: str | None, module: str) -> bool | None:
+    """目标解释器的环境里此刻有没有这个顶级模块的提供者——与依赖计划同一份事实（`depplan.target_facts` +
+    静态发行包索引），不 import、不跑用户代码。None = 量不出（解释器起不来 / 没有可读的环境），调用方不把它当「装了」。"""
+    top = (module or "").split(".", 1)[0]
+    if not python or not top:
+        return None
+    try:
+        index = depplan.static_index(depplan.target_facts(python))
+    except Exception:  # noqa: BLE001 — 量不出就是量不出（含 Conda 激活失败），不影响检查本身
+        return None
+    if index is None:
+        return None
+    found = index.lookup(top)
+    return bool(found.candidates) or found.module_present
+
+
 def _fingerprint(plan: preparation.PreparationPlan) -> str:
     return json.dumps(_fingerprint_parts(plan), sort_keys=True, default=str)
 
@@ -1405,8 +1426,23 @@ class SessionService:
             existing = self._by_key.get(key)
             if existing is not None and self._active(existing):
                 return existing, False
+        # `recheck`（force）时会话正停在「运行时缺包、等补齐」：包可能已经在会话之外装上了（修复助手原地装进用户环境、
+        # 用户自己在终端装）。先作废这个解释器的环境事实再规划，量到的才是此刻的环境；判据在下面的会话锁内
+        awaited = None
+        if force and existing is not None:
+            with existing.lock:
+                pending = self._pending_missing(existing)
+                if pending is not None and pending.get("module"):
+                    awaited = (str(pending["module"]), existing.plan.interpreter)
+            if awaited is not None and awaited[1]:
+                depplan.reset_cache(awaited[1])
         plan = self._plan_of(project_id, project_root, target)
         fingerprint = _fingerprint(plan)
+        provided = (
+            _module_provided(plan.interpreter, awaited[0])
+            if awaited is not None and plan.interpreter == awaited[1]
+            else None
+        )
         now = self._clock()
         created = False
         with self._lock:
@@ -1437,6 +1473,18 @@ class SessionService:
                     if force and not sess.stale and fingerprint == sess.fingerprint
                     else None
                 )
+                # 缺的那个包现在已在当前解释器的环境里（失败那一刻还不在）：缺包待办不再成立，换新修订，`run` 回来。
+                # 还缺 / 量不出 / 失败时它就在（装着但导入不了，再跑只会撞同一个错）→ 维持原样
+                if forced is None and provided is True and awaited is not None:
+                    pending = self._pending_missing(sess)
+                    if (
+                        pending is not None
+                        and str(pending.get("module") or "") == awaited[0]
+                        and pending.get("provided_at_failure") is not True
+                        and not sess.stale
+                        and fingerprint == sess.fingerprint
+                    ):
+                        forced = (STALE_MISSING_SATISFIED,)
                 if sess.stale or forced is not None or fingerprint != sess.fingerprint:
                     old_plan = sess.plan
                     old_stale = sess.stale or ({"reason": forced[0]} if forced else None)
@@ -1880,6 +1928,11 @@ class SessionService:
             return info
         info.update(
             installable=True,
+            # 失败那一刻环境里有没有这个模块的提供者：`check(force)` 据此分清「后来补上了」与「装着但导入不了」。
+            # 只读已缓存的环境事实（本函数不起解释器）：没量过就记「没有」——最多让一次重新检查多放行一次运行
+            provided_at_failure=bool(plan.interpreter)
+            and depplan.facts_cached(plan.interpreter)
+            and _module_provided(plan.interpreter, module) is True,
             target_kind=target_kind,
             requirement=dict(offer["requirement"]),
             rounds_remaining=int(offer.get("rounds_remaining") or 0),
