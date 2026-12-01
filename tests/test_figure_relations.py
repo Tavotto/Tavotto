@@ -1093,3 +1093,18 @@ def test_significance_without_bars_never_says_off_group(tmp_path):
 """
     m = _render(_write(tmp_path, body), "figure.py", "s")
     assert _findings(m, "significance-marker-misplaced") == []
+
+
+@needs_worker
+def test_annotation_on_a_step_line_is_not_blank(tmp_path):
+    """阶梯线量画出来的台阶，不量数据点之间的斜线（Codex P2）：指在水平台阶上的箭头不算指向空白；对照组画成普通折线时才算。"""
+    body = """    fig, (a, b) = plt.subplots(1, 2)
+    for ax, kw in ((a, {"drawstyle": "steps-post"}), (b, {})):
+        ax.plot([0, 1], [0, 1], **kw)
+        ax.annotate("step", xy=(0.5, 0), xytext=(0.1, 0.8), arrowprops=dict(arrowstyle="->"))
+        ax.set_xlim(-0.2, 1.2)
+        ax.set_ylim(-0.2, 1.2)
+    fig.savefig("s.png")
+"""
+    m = _render(_write(tmp_path, body), "figure.py", "s")
+    assert [f["axes"] for f in _findings(m, "annotation-target-blank")] == ["axes_1"]

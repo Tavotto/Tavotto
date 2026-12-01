@@ -1215,6 +1215,15 @@ _MAX_ANNOTATIONS = 40
 _MAX_SIG_TEXTS = 40
 
 
+def _step_funcs() -> dict:
+    from matplotlib.cbook import STEP_LOOKUP_MAP
+
+    return {k: v for k, v in STEP_LOOKUP_MAP.items() if k != "default"}
+
+
+_STEP_FUNCS = _step_funcs()
+
+
 def _renderer(state):
     fig = getattr(state, "fig", None)
     if fig is None:
@@ -1324,7 +1333,12 @@ def _ink_distances(
         if not _visible(ln):
             continue
         try:
-            xy = np.asarray(ln.get_transform().transform(ln.get_xydata()), dtype=float)
+            data = np.asarray(ln.get_xydata(), dtype=float)
+            # 阶梯线（`step` / drawstyle="steps-*"）量画出来的台阶路径，不量数据点之间的斜线
+            step = _STEP_FUNCS.get(str(ln.get_drawstyle()))
+            if step is not None and _line_drawn(ln) and len(data) >= 2:
+                data = np.column_stack(step(data[:, 0], data[:, 1]))
+            xy = np.asarray(ln.get_transform().transform(data), dtype=float)
         except Exception:  # noqa: BLE001
             return None
         xy = xy[np.all(np.isfinite(xy), axis=1)]
