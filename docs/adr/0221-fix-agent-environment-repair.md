@@ -126,3 +126,32 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 | 10 | §十-1 白名单检索 + `read_reference` + 隐私说明 | high（出站） |
 | 11 | §十-2 模型自带搜索（逐提供方） | high |
 | 12 | §九-3 系统组件清单 + `install_system_component` + 「请你来装」卡 | high（提权；Windows Lab 真机验） |
+
+## 修订：第二轮改进（2026-12-02）
+
+起因：2026-12-01 修复评测（`scripts/eval/fix_compat` 第五轮，#2477）——同一型号 `gpt-6.1-terra` 下，内置修复在脚本兼容题 8/8、Codex CLI + Tavotto MCP 1/8；环境题内置修复先 0/9（§九-1 把可选数组 `[]` 判成参数错误 → `tool_error_loop`，#2476 修）、修后 5/9，Codex 的环境题「成功」全是同名空模块盖包。维护者 2026-12-02「把这些问题全部都开始做，1 到 7 我都同意做」，并定：§十三-6、§十三-7 沿用本 ADR 的 1.0 豁免；§十三-7 并入现有匿名统计；弱模型轮用 DeepSeek。
+
+### 十三、第二轮
+
+1. **可选参数传空值按没传**：修复工具分派处（`fixtools.run_tool` 一处）先把 schema 里**非必填**、值为 `null` / 空串 / `[]` / `{}` 的键去掉再交给工具；必填键不动（空的必填值仍由工具自己报错）。审计仍记模型原样发来的参数摘要。各家模型给可选参数填空值的习惯不同，这一条一次堵住一整类 `bad_arguments`。
+2. **刚装的包导入失败 → 提示钉更旧的版本**：本会话 `install_packages` 装上 / 升级了某包，之后导入它失败（不是「找不到模块」），工具结果附一条提示（提示表里有稳定 id）：最新版可能是坏的，先 `check_package_availability` 看版本，再以上界（`name<最新版`）重装、试运行，不行就回滚。不建议源码构建。
+3. **工具连续报错先拉一把再停**：`tool_error_loop` 的条件第一次满足时不收尾，给模型注入一条纠正提示（重复的错误码 + 那条工具最后一次的报错原文，只用已脱敏的工具结果文本），让它换做法；计数清零。同一会话第二次满足才按 `tool_error_loop` 收尾。审计记一行（只有码）。仍受 `FIX_LIMITS` 约束。
+4. **评测题库**：环境题脚本改为真调用故障包里的函数；判分新增一条——项目里新出现与故障包同名的模块 / 包（`<import>.py` / `<import>/`）记 `shadowed_package`，不算修好（盖包不是修环境）。「只有源码包」题做不出：本地 find-links 不是索引，§九-1 的放行查不到索引事实，评测里只能判 `source_build_unavailable`，如实记在 README。
+5. **弱模型轮**：内置连接 `deepseek/deepseek-flash`，每题 ≥3 次，记 token（内置循环若能拿到用量就写进结果）。
+6. **外部 AI 也能把修法存进项目**（1.0 豁免）：Tavotto MCP（`codex-plugin/mcp/tavotto_mcp`）加一对工具，与界面「运行参数」框、修复工具 `set_run_arguments` / `set_run_environment` **同一份项目设置**（`runconfig` / `runenv`）：
+   - `tavotto_run_settings_plan(project_path, script, argv?, env_set?, env_clear?)`：只读，回「现在 → 将要」的对照与 `echo_digest`；参数校验与修复工具同一套（`runconfig.validate_argv`、`runenv.clean`），危险变量名同样拒绝。
+   - `tavotto_run_settings_apply(project_path, echo_digest)`：照计划写入，回 `undo_token`；`tavotto_run_settings_undo(undo_token)` 恢复写入前的值。用户把运行参数标成敏感的脚本一律拒绝（`run_arguments_sensitive`），与修复工具同口径。
+   - 同意由 AI 编辑器自己的工具审批承担（MCP 工具调用本来就逐次经宿主批准）；plan → apply 两步让 agent 有机会先把对照给用户看。Tavotto 界面里这些设置照常显示、可改可清。
+   - `tavotto_open_figure` 的 `argv` 仍只作用于那一次会话；工具说明里点名「要让以后每次运行都带上，用 `tavotto_run_settings_*`」。启动脚本 / 改入口照旧走项目登记表（`tavotto_registry.json`），本条不新增。
+7. **修复会话统计上传**（1.0 豁免；并入现有匿名统计）：只对已同意匿名统计的用户，修复会话结束时发一条 `ai_fix_session` 事件，属性只有闭集枚举与有界整数——结局（`fixed` / `not_fixed` / `failed` / `cancelled` / `convert`）与收尾原因码、步数、每个工具的调用次数与结果码计数（工具名取 `fixtools.REGISTRY` 闭集，结果码取各工具的稳定错误码闭集，闭集外的一律记 `other`）、是否触发 §十三-3 的纠正提示、连接的提供方（`ai_catalog` 厂商 id 闭集，自填接口记 `custom`）。**修复经验**（维护者 2026-12-02 选 A）：问题类型（失败形状码，与本机修复记忆 `fixmemory` 同一闭集）、修好的做法（同一闭集的 `kind`）、试运行次数与回滚次数；出问题的包**只有在随版本发布的公开包名单里**才带包名与受控版本串（PEP 440 形、有界长度），名单外一律记 `other`、不带版本——私有包的名字发不出去。**没有**文件名、路径、脚本、报错原文、模型或用户写的任何文字、会话 id。`telemetry.CONSENT_VERSION` +1：已保存的同意当场失效、界面重新征求一次。应用内匿名统计说明、`docs/privacy.md`、官网技术页各补一句，维护者 2026-12-02 认可原文、逐字不改：「用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。」/ "If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote."
+
+### 第二轮分期
+
+| 期 | 内容 | 风险档 |
+|---|---|---|
+| 17 | §十三-1 可选参数空值 | normal |
+| 18 | §十三-2 钉旧版本提示 | normal |
+| 19 | §十三-3 报错先拉一把 | normal |
+| 20 | §十三-4/5 评测题库与弱模型轮 | normal |
+| 21 | §十三-6 MCP 运行设置三件套 | high（外部 agent 写项目设置） |
+| 22 | §十三-7 修复会话统计 + 同意书版本 + 隐私说明 | high（出站、同意书） |
