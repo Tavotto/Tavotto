@@ -127,14 +127,9 @@ for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.p
              "pathgeom.py", "axestraversal.py", "spinemodel.py", "tickmodel.py", "colorbarmodel.py", "colorscale.py", "legendmodel.py", "figrelations.py", "mixedtext.py",
              "figcapture.py", "teedraw.py", "figsession.py", "wireproto.py", "scriptinput.py", "runtime.py", "writetripwire.py", "texdiag.py", "cmddiag.py",
              "previewbudget.py", "preview_complexity.py", "preview_hybrid.py",
-             # chart 子进程（`worker.py` 的 chart 任务 `from tavotto.engine import chartwire, svgchart`）：
-             # 用的是内建 runtime 的真解释器，读的是这里的 .py 源文件；漏一个的表现是
-             # chart worker 起来就走、`POST /api/svg/chart/bind` 回 503。
-             "chartwire.py", "svgchart.py", "chartmanifest.py", "chartmodel.py", "chartprofile.py", "chartframe.py",
              "bridge_runner.py", "bridgeboot.py", "mathtext_child.py"):
     datas.append((str(PKG / "engine" / name), "tavotto/engine"))
 
-HEAD
 # A fixed chart task loads the Tavotto package from disk in the same external
 # interpreter. Include its package roots so an installed Tavotto cannot shadow
 # this bundle, and ship the pure-Python SVG and EPS contracts it imports.

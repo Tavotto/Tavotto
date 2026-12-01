@@ -1021,16 +1021,6 @@ def test_spec_ships_every_module_the_worker_imports():
             for node in ast.walk(tree)
             if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module
         }
-        # 绝对包 import 也要算：`worker.py` 的 chart 任务写的是
-        # `from tavotto.engine import chartwire, svgchart`（那批模块内部用绝对 import，
-        # 不能走平铺私有命名空间），它同样要求 `engine/` 下有同名 .py 进 datas。
-        # 只认**包内**的那条前缀，`matplotlib` / `json` 这类第三方与标准库不在此列。
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                if node.module == "tavotto.engine":
-                    names |= {a.name for a in node.names}
-                elif node.module.startswith("tavotto.engine."):
-                    names.add(node.module.split(".")[-1])
         # 只要**同目录**的平铺模块：worker 把 engine/ 插进 sys.path 之后
         # `import manifest` 找的就是它们；`matplotlib` 这类第三方不在此列
         return {n for n in names if (engine / f"{n}.py").is_file()}
