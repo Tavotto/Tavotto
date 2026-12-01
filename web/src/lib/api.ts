@@ -3651,9 +3651,12 @@ export interface FigureRelations {
     to: string
     confidence: 'certain' | 'inferred'
     basis?: string
-    check?: 'consistent' | 'mismatch' | 'unchecked'
+    /** 图例：consistent / mismatch / unchecked；误差线另有 mismatch_other_series / differs；色条另有 clipped / extended */
+    check?: 'consistent' | 'mismatch' | 'mismatch_other_series' | 'differs' | 'clipped' | 'extended' | 'unchecked'
     checked?: boolean
     label?: string
+    /** 双轴（`series->axis`）：这根轴在哪一侧 */
+    side?: 'left' | 'right' | 'top' | 'bottom'
   }[]
   findings?: FigureRelationFinding[]
   truncated?: string[]

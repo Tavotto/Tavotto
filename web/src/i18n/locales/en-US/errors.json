@@ -1074,7 +1074,11 @@
     "unappliedOverride": "{{count}} figure edits on this one haven’t been applied to the render, so the output won’t match the canvas.",
     "errorbarColorMismatch": "These error bars are {{errorbar}}, the same as another series, while their own data is {{series}}; readers may attribute them to the other series.",
     "conditionStyleMismatchColor": "The same condition is {{here}} here but {{there}} in another panel: readers have to re-match it in every panel",
-    "conditionStyleMismatchMarker": "The same condition uses marker {{here}} here but {{there}} in another panel: readers have to re-match it in every panel"
+    "conditionStyleMismatchMarker": "The same condition uses marker {{here}} here but {{there}} in another panel: readers have to re-match it in every panel",
+    "colorbarRangeClippedBoth": "The color scale spans {{vmin}}–{{vmax}}, but the data span {{dataMin}}–{{dataMax}}; values beyond it take the end colors and the colorbar has no arrows at either end, so readers cannot tell the data are clipped.",
+    "colorbarRangeClippedMax": "The data reach {{dataMax}}, above the color scale maximum of {{vmax}}; values beyond it take the end color and the colorbar has no arrow at the top, so readers cannot tell the data are clipped.",
+    "colorbarRangeClippedMin": "The data go down to {{dataMin}}, below the color scale minimum of {{vmin}}; values beyond it take the end color and the colorbar has no arrow at the bottom, so readers cannot tell the data are clipped.",
+    "twinAxisColorMismatch": "This axis is {{axis}}, the same as data on the other axis, while its own data is {{series}}; readers may read the other series against this axis."
   },
   "problems": {
     "dpiJournalSourceUnverified": "The journal source for this threshold is not verified in the current snapshot",
@@ -1184,6 +1188,7 @@
       "bar-baseline-truncated": "Bars cut off at the base",
       "bar-without-errorbar": "Bars without error bars",
       "cjk-fallback-missing": "CJK fallback missing",
+      "colorbar-range-clipped": "Color scale doesn't cover all the data",
       "condition-style-mismatch": "Same condition drawn differently across panels",
       "discouraged-colormap": "Discouraged colormap",
       "element-outside-figure": "Element outside the figure",
@@ -1221,6 +1226,7 @@
       "text-weight-policy": "Font weight off spec",
       "tick-direction": "Tick direction off spec",
       "tick-label-count": "Too many tick labels",
+      "twin-axis-color-mismatch": "Axis color doesn't match its data",
       "unapplied-override": "Edits not applied"
     },
     "unit": {
