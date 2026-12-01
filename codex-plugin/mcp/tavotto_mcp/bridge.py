@@ -7302,7 +7302,7 @@ def _drawing_refuse(ds, key, kind: str) -> None:
         ) from exc
 
 
-def _drawing_gate(ds, key, tool: str, payload) -> bool:
+def _drawing_gate(ds, key, tool: str, payload, *, best=None) -> bool:
     """出方案之前的额度闸：还有额度就过（`False`）；轮数用完且还没写入过时，**额外放行恰好一次**只含示意图框 / 文字 / 箭头的退路方案（`True`，不扣轮数）；
     其它情况按额度结构化拒绝（退路里有不许的类型就点名，`fallback_rejected`）。"""
     if ds is None:
@@ -7319,6 +7319,18 @@ def _drawing_gate(ds, key, tool: str, payload) -> bool:
         ds.refuse(key, "rounds")
     except ds.BudgetExhausted as exc:
         pl = dict(exc.payload)
+        bv = None
+        if best is not None and not exc.status["written"]:
+            try:
+                bv = best()
+            except Exception:  # noqa: BLE001 — 找最佳版本是尽力而为，不能把「额度用完」这条拒绝吞掉
+                bv = None
+        if bv is not None:
+            pl["best_version"] = bv
+            pl["next_step"] = ds.best_next_step(bv)
+            pl["drawing"] = ds.status(key)  # 简化版会占掉退路名额：回包里的额度要是占用之后的
+        elif not exc.status["written"] and not ds.status(key)["fallback_left"]:
+            pl["next_step"] = ds.best_next_step(None)  # 退路名额也没了：什么都不要写
         if bad:
             pl["fallback_rejected"] = bad
             pl["reason"] += (
@@ -7328,6 +7340,63 @@ def _drawing_gate(ds, key, tool: str, payload) -> bool:
             f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
         ) from exc
     return False
+
+
+def _best_version(
+    ds, dkey, tool: str, project, layout: str, canvas_id, *, propose, apply_tool: dict
+) -> dict | None:
+    """方案轮数用完时的「交付最好的一版」（ADR 0223 §3.5）：先看候选（核对全过 > 相似度 > 轮次靠后），基线修订号对不上了就作废；
+    一份候选都没有就把最近一次输入削成示意图框 / 文字 / 箭头再核一遍（免费退路），核不过就不给。
+    返回的都是**能直接交给现有 apply 工具的**输入 + 摘要，写入仍由 apply 重算、重核。"""
+    la = _optional_engine("layoutannotate")
+    cand = ds.pick_best(dkey)
+    if cand is not None and la is not None:
+        if la.open_layout(project, layout).revision != cand["base_revision"]:
+            ds.drop_candidates(
+                dkey
+            )  # 排版在这期间被改过（用户 / 桌面）：这些候选的基线已经不是现在的图
+            cand = None
+    if cand is not None:
+        return {
+            "source": "candidate",
+            "round": cand["round"],
+            "verified": cand["verified"],
+            "apply_tool": apply_tool[cand["tool"]],
+            apply_tool["field"][cand["tool"]]: cand["payload"],
+            "base_revision": cand["base_revision"],
+            "echo_digest": cand["echo_digest"],
+            "echo": cand["echo"],
+            "note_draft": ds.note_draft(cand["verified"], cand["echo"]),
+        }
+    for att in reversed(ds.last_attempts(dkey)):
+        simp = ds.simplify(att["tool"], att["payload"])
+        if simp is None:
+            continue
+        plan = propose(att["tool"], simp)
+        if not plan.get("ok") or not plan.get("echo_digest"):
+            continue  # 简化版也过不了核对（比如被丢的条目还被留下的当锚点）：不给，不悄悄改锚
+        if ds.take_fallback(dkey, att["tool"], simp) != []:
+            return None  # 退路名额已经用过 / 不是退路场景：不再给（名额只有一个，引擎替 Agent 出简化版也算它）
+        return {
+            "source": "simplified",
+            "verified": not plan.get("unverified"),
+            "apply_tool": apply_tool[att["tool"]],
+            apply_tool["field"][att["tool"]]: simp,
+            "base_revision": plan["base_revision"],
+            "echo_digest": plan["echo_digest"],
+            "echo": list(plan.get("echo") or [])[:12],
+            "note_draft": ds.note_draft(False, []).replace(
+                "最接近的一版", "简化版（只有示意图框、文字和箭头）"
+            ),
+        }
+    return None
+
+
+_APPLY_TOOLS = {
+    "edit": "tavotto_layout_edit_apply",
+    "annotate": "tavotto_layout_annotate_apply",
+    "field": {"edit": "ops", "annotate": "items"},
+}
 
 
 def _drawing_status(ds, key) -> dict | None:
@@ -7382,7 +7451,23 @@ def layout_propose(
     la = require_layout_annotate()
     project, registry = _layout_project(target)
     ds, dkey = _drawing_key(project, layout, canvas_id)
-    fallback = _drawing_gate(ds, dkey, "annotate", items)
+
+    def _replan(tool, payload):  # 免费退路：不扣账，只重算 + 重核
+        if tool == "annotate":
+            return la.propose(
+                project, layout, payload, _layout_measure(project, registry, la, [], {}),
+                base_revision=base_revision, fingerprint=fingerprint, canvas_id=canvas_id,
+            )  # fmt: skip
+        ve = _optional_engine("vectoredit")
+        return ve.propose(
+            project, layout, payload, _layout_measure(project, registry, la, [], {}),
+            base_revision=base_revision, canvas_id=canvas_id,
+        )  # fmt: skip
+
+    fallback = _drawing_gate(
+        ds, dkey, "annotate", items,
+        best=lambda: _best_version(ds, dkey, "annotate", project, layout, canvas_id, propose=_replan, apply_tool=_APPLY_TOOLS),
+    )  # fmt: skip
     if ds is not None and not fallback:
         ds.charge(dkey, "rounds")  # 方案每出一次算一轮，含失败的（模型调用与渲染都花了）
     opened: list = []
@@ -7401,7 +7486,11 @@ def layout_propose(
         lay = la.open_layout(project, layout)
         canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001 — 同一份画布选择
     except la.LayoutError as exc:
+        if ds is not None:
+            ds.record_plan(dkey, "annotate", items, {})  # 没出方案也留下这次的输入（免费退路要用）
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    if ds is not None:
+        ds.record_plan(dkey, "annotate", items, plan)
     plan["opened_sessions"] = opened
     plan["drawing"] = _drawing_status(ds, dkey)
     if fallback:
@@ -7452,6 +7541,7 @@ def layout_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")  # 真写进去才算一次写入
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
     out["drawing"] = _drawing_status(ds, dkey)
     return out
 
@@ -7474,6 +7564,52 @@ def layout_undo(target: str, layout: str, undo_token: str) -> dict:
         ):
             sess.binding = {k: v for k, v in b.items() if k != "written"}
     return out
+
+
+def layout_rewind(target: str, layout: str, *, canvas_id: str | None = None) -> dict:
+    """会话级「回到开始」（ADR 0223 §3.4）：按账本里记的 `undo_token` 链由最新往最早逐个撤（撤销本身核「磁盘上还是那次写下的那一份」）。
+
+    撤到一半发现被用户 / 桌面改过（`undo_stale`）就停在那一步，如实回报已撤掉几步、停在哪、为什么，不覆盖别人的改动。"""
+    project, _registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    if ds is None:
+        raise BridgeError("rewind_unavailable", code="rewind_unavailable")
+    chain = ds.undo_chain(dkey)
+    if not chain:
+        raise BridgeError(
+            "这幅图在这次绘图会话里没有写入过任何东西，没有可退的。",
+            code="nothing_to_rewind",
+            drawing=ds.status(dkey),
+        )
+    undone: list = []
+    stopped = None
+    out: dict = {}
+    for link in chain:
+        try:
+            out = layout_undo(target, layout, link["undo_token"])
+        except BridgeError as exc:
+            if exc.code == "undo_unknown":
+                # 「撤销备份找不到」不等于「已经撤掉」（备份可能被清理 / 读不到）：只有当前修订号正好等于这次写入之前的，
+                # 才能正面证明这一步已经不在磁盘上（被手动撤过）；证明不了就停下，不删账本条目、不还额度
+                la = _optional_engine("layoutannotate")
+                now = la.open_layout(project, layout).revision if la is not None else None
+                if link.get("before") and now == link["before"]:
+                    ds.forget_undone(dkey, link["undo_token"])
+                    continue
+                stopped = {"code": "undo_backup_unavailable", "undo_token": link["undo_token"]}
+                break
+            stopped = {"code": exc.code, **exc.extra}
+            break
+        ds.forget_undone(dkey, link["undo_token"])
+        undone.append(link["undo_token"])
+    status = ds.status(dkey)
+    return {
+        "undone": undone,
+        "remaining": len(ds.undo_chain(dkey)),
+        "stopped": stopped,
+        "revision": out.get("revision"),
+        "drawing": status,
+    }
 
 
 # ---------------------------------------------------------------- 改已有矢量对象（ADR 0212 第 5 期）
@@ -7515,7 +7651,22 @@ def layout_edit_propose(
     la, ve = require_layout_edit()
     project, registry = _layout_project(target)
     ds, dkey = _drawing_key(project, layout, canvas_id)
-    fallback = _drawing_gate(ds, dkey, "edit", ops)
+
+    def _replan(tool, payload):  # 免费退路：不扣账，只重算 + 重核
+        if tool == "annotate":
+            return la.propose(
+                project, layout, payload, _layout_measure(project, registry, la, [], {}),
+                base_revision=base_revision, canvas_id=canvas_id,
+            )  # fmt: skip
+        return ve.propose(
+            project, layout, payload, _layout_measure(project, registry, la, [], {}),
+            base_revision=base_revision, canvas_id=canvas_id,
+        )  # fmt: skip
+
+    fallback = _drawing_gate(
+        ds, dkey, "edit", ops,
+        best=lambda: _best_version(ds, dkey, "edit", project, layout, canvas_id, propose=_replan, apply_tool=_APPLY_TOOLS),
+    )  # fmt: skip
     if ds is not None and not fallback:
         ds.charge(dkey, "rounds")
     opened: list = []
@@ -7533,7 +7684,11 @@ def layout_edit_propose(
             profile=_layout_profile(profile_id, journal, journal_id),
         )
     except la.LayoutError as exc:
+        if ds is not None:
+            ds.record_plan(dkey, "edit", ops, {})
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    if ds is not None:
+        ds.record_plan(dkey, "edit", ops, plan)
     plan["opened_sessions"] = opened
     plan["drawing"] = _drawing_status(ds, dkey)
     if fallback:
@@ -7587,6 +7742,7 @@ def layout_edit_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
     out["drawing"] = _drawing_status(ds, dkey)
     return out
 
