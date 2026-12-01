@@ -129,7 +129,7 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
    - `clear_r_install_lock(library)`（`tavotto` 档，弹卡）：**只清 Tavotto 自己中断安装时记下标记的那个库**里的 `00LOCK` / `00LOCK-*`。标记存在 Tavotto 自己的数据目录（`config.data_dir()`），带库路径与时间；清之前再核对锁目录的修改时间已超过 10 分钟（没有正在进行的安装在写它）。没有标记、库不一致、锁还新一律拒绝——用户可能正在 RStudio 里装包。
    - `set_r_runtime(rscript, library)`（`tavotto` 档，弹卡，快照可回滚）：记住这个脚本用哪个 Rscript、哪个包库；改的是 Tavotto 自己的设置，不动用户环境。
    - `run_r_selftest`（`run` 档）：用当前设置实测加载必需包并打开 Cairo PDF 设备，结果形状同 `run_environment_selftest`。
-3. **没装 R**：不提权安装 R。在 `resources/system_components.json` 加一个手动项（CRAN 官方下载页 + 一句为什么），走 §九-3 的「请你来装」卡；用户点「装好了」后 Agent 用 `read_r_environment` 复验（维护者 2026-11-30 选推荐）。
+3. **没装 R**：不提权安装 R。在 `resources/system_components.json` 加一个手动项（CRAN 官方下载页 + 一句为什么），走 §九-3 的「请你来装」卡；用户点「装好了」后 Agent 用 `read_r_environment` 复验（维护者 2026-11-30 选推荐）。清单的 `verify.kind` 是闭集，现有几种都核对不了 R：`which_any` 的名字正则只收小写（`Rscript` 过不了），Windows 装 R 默认不进 PATH，`command` 又要绝对路径。所以第 15 期给闭集加一种 `rscript`，复用 ADR 0224「用 R 运行」找 Rscript 的同一段逻辑（PATH、Windows 注册表与默认安装目录、macOS 框架路径），不另写一套。这一项的 id（`r_runtime`）不是源码构建缺的系统组件，不进 `sourcebuild.needs_system_component` 的闭集；`test_system_components` 只校验那个闭集是清单 id 的子集，多出这一项不冲突。
 4. **已知问题表加 R 条目**（按稳定 `error_code` 匹配，随版本发）：Homebrew R 源码编译慢、macOS 缺 XQuartz 时 Cairo 打不开、系统包库不可写、安装中断后的 `00LOCK`、Windows 非 ASCII 用户名下的用户库路径。
 5. **评测**：`scripts/eval/fix_compat` 的 environment 家族加 R 题（缺包 / 残留锁 / Rscript 无效），只用开发期故障注入。
 6. **不变的边界**：不执行模型拟的 R 代码——Tavotto 只跑随版本发行的固定探测 / 自检 / 安装片段（参数以数据传入），用户脚本只在用户发起的运行里跑；不写系统库；不提权；包名只认白名单正则；出站只有包名到 CRAN 镜像。
@@ -144,9 +144,9 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 | 10 | §十-1 白名单检索 + `read_reference` + 隐私说明 | high（出站） |
 | 11 | §十-2 模型自带搜索（逐提供方） | high |
 | 12 | §九-3 系统组件清单 + `install_system_component` + 「请你来装」卡 | high（提权；Windows Lab 真机验） |
-| 13 | §十二-2 `read_r_environment` + `run_r_selftest` + §十二-1 入口与路由（依赖 ADR 0224 合入） | high |
+| 13 | §十二-2 `read_r_environment` + `run_r_selftest` + §十二-1 入口与路由（依赖的 ADR 0224 已随 #2067 合入） | high |
 | 14 | §十二-2 `install_r_packages` + `set_r_runtime` | high（改用户 R 库、出站包名） |
-| 15 | §十二-2 `clear_r_install_lock` + §十二-3 「请你来装」R 手动项 | high |
+| 15 | §十二-2 `clear_r_install_lock` + §十二-3 「请你来装」R 手动项与 `rscript` 复验种类 | high |
 | 16 | §十二-4 已知问题 R 条目 + §十二-5 评测 R 题 | normal |
 
 ## 修订：第二轮改进（2026-12-02）
