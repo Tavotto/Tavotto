@@ -92,7 +92,17 @@ _FIXED_CHART_TASK = "--task" in sys.argv and sys.argv[
     sys.argv.index("--task") + 1 : sys.argv.index("--task") + 2
 ] == ["chart"]
 if _FIXED_CHART_TASK:
-    sys.path.insert(0, str(HERE.parent.parent))
+    # `svgchart` / `chartwire` 用的是绝对包 import（`from tavotto.engine import …`），
+    # 所以要往 `sys.path` 上放**包含 `tavotto/` 的那一层**：
+    #   * 源码树：<src>/tavotto/engine/worker.py → <src>
+    #   * 冻结产物：<_internal>/tavotto/engine/worker.py → <_internal>
+    # 两种布局差一层，写死 `HERE.parent.parent` 在打包后指到 `tavotto/` 里，
+    # `import tavotto` 就找不到——表现是 chart 子进程一起来就死、`/api/svg/chart/bind`
+    # 回 503，而源码模式完全正常（#1886 的 windows-exe-smoke 抓到的）。
+    for _root in (HERE.parent.parent, HERE.parent.parent.parent):
+        if (_root / "tavotto" / "__init__.py").is_file():
+            sys.path.insert(0, str(_root))
+            break
 
 
 def _inside(path: str, roots: tuple[str, ...]) -> bool:
