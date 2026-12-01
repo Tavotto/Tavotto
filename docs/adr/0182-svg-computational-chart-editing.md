@@ -115,6 +115,16 @@ JSON/SVG/EPS 的既有预算保留在 `chartwire`；共享传输层有界读写�
 workerd 消费。workerd 通过 `bounded_chart_tasks` 能力握手；旧二进制回退到现有 Python 池，
 没有池外 chart 回退路径。格式合同与 ADR 0178 接入按各自议题的维护者决定继续独立落实，本节不替代那些工作。
 
+## 自动识别坐标轴（2026-12 补充）
+
+全新草稿打开时，检视端点对新图附带 `axes_guess`：`svgaxes.guess_axes` 只认 matplotlib 单个 `axes_N`
+（链上无 transform）、第一个 `patch_N` 是轴对齐矩形、每轴至少 3 个数字刻度且落在同一线性 / 对数直线上、
+轴上没有偏移或乘数文字；任一条不满足就整轴不给，宁可让用户手填。刻度数字在文字转轮廓的 SVG 里只剩
+XML 注释，所以 `svgcheck.parse_svg` 加了缺省关闭的 `comments` 旁录：注释不进树（节点 id 按兄弟序号生成）、
+不放宽任何验证、文本计入同一份 `max_text_chars` 预算（2026-12-01 用户批准）。前端只在草稿全新且未改动时
+预填 rect 与两轴证据，已有模型或恢复的草稿一律不覆盖。验收是往返：猜测 → 范围 → 脚手架映射回原线顶点
+（`tests/test_svg_axes_guess.py`）。
+
 ## 保存、导出与安全不变量
 
 - 同一计算 revision 冻结模型、绑定、数据、来源、profile 和原序 overrides；各导出 scope 消费同一事实。

@@ -137,6 +137,8 @@ order: 330
   时按 `svgcheck.repair_worker_ids` 给语法外 / 重复的 id 改名（用户 `set_gid("面板 A")`；引用只在 href / `url(#…)` / 选择器 id 记号这些结构位置跟着改，
   重复者让给第一个，选择器点名重复 id 时不改），改完仍过整道闸。
   任意导入文件不借这两条放行（`parse_svg` 本身照旧拒收）。
+  `parse_svg(comments=[…])` 只是旁录 XML 注释（`(父元素, 文本)`，计入 `max_text_chars`，不进树、不改验证），唯一调用方是
+  `svgaxes.guess_axes` 读轮廓化刻度数字（ADR 0182 §自动识别坐标轴）。
   外部 SVG 导入成可编辑对象（ADR 0189，`svgimport`）只经 `parse_svg(tolerant=True)`：多删的只有没有内部子集的公共 SVG DTD、编辑器私有
   命名空间与 metadata、无作用的 CSS 声明（`_INERT_CSS`），**安全规则一条不放**；导入另用更紧的 `svgimport.IMPORT_BUDGET`。不许在别处另起
   XML 解析器读外部 SVG。看护 `tests/test_svgimport_security.py`。

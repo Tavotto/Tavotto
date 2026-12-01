@@ -24,6 +24,8 @@ export interface SceneInventory {
   restored_chart?: PanelChartState
   /** 仅 v2 完整编辑包提供，模型仍与渲染编辑状态分开。 */
   restored_render?: Pick<ChartComputeOptions, 'render_profile' | 'overrides'>
+  /** 新图才有：后端从 matplotlib 结构里读出的绘图区（SVG 用户单位）与两轴刻度；读不出的轴缺席。 */
+  axes_guess?: { rect: [number, number, number, number], x?: ChartAxisEvidence, y?: ChartAxisEvidence }
 }
 
 export interface ChartAxisEvidence {

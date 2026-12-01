@@ -154,6 +154,10 @@ def test_inspect_endpoint_returns_inventory(project):
     body = response.json
     assert body["scene_digest"] == hashlib.sha256((root / "chart.svg").read_bytes()).hexdigest()
     assert any(n["id"] == "line2d_13" for n in body["nodes"])
+    # 自动识别坐标轴：matplotlib 单轴图带猜测；普通 SVG 不带这个键
+    assert body["axes_guess"]["x"]["p2_value"] == 10.0
+    assert body["axes_guess"]["y"]["p2_value"] == 100.0
+    assert "axes_guess" not in client.get("/api/svg/chart/inspect?id=plain.svg").json
 
 
 def test_inspect_endpoint_refuses_danger_and_outside_paths(project):

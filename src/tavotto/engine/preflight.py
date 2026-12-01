@@ -932,9 +932,18 @@ def _check_legend_style_mismatch(
 
 #: ADR 0219 关系层里进问题面板的发现（与 `engine/figrelations.ISSUE_CHECKS`、`preflight.ts` 的 `RELATION_CHECKS` 同值）。
 #: 图例 ↔ 系列不在这里：它只有一份，即上面的 `legend-style-mismatch`（只认 worker 确证的来源）
-RELATION_CHECKS = ("errorbar-color-mismatch", "condition-style-mismatch")
+RELATION_CHECKS = (
+    "errorbar-color-mismatch",
+    "condition-style-mismatch",
+    "colorbar-range-clipped",
+    "twin-axis-color-mismatch",
+)
 #: 每条检查认的属性闭集（也是文案 key 的后缀；顺序 = 关系层报告的先后）
-RELATION_PROPS = {"condition-style-mismatch": ("color", "marker")}
+RELATION_PROPS = {
+    "condition-style-mismatch": ("color", "marker"),
+    "colorbar-range-clipped": ("min", "max"),
+    "twin-axis-color-mismatch": ("label", "ticks"),
+}
 _RELATION_KEY_SUFFIX = {"color": "Color", "marker": "Marker"}
 
 
@@ -996,6 +1005,53 @@ def _check_figure_relations(
             )
             continue
         allowed = RELATION_PROPS[check]
+        if check == "colorbar-range-clipped":
+            props = [p for p in f.get("props") or [] if p in allowed]
+            rng = {k: raw_values.get(k) for k in ("vmin", "vmax", "data_min", "data_max")}
+            if not props or not all(isinstance(v, str) for v in rng.values()):
+                continue
+            # 文案按侧（字面量 key，i18n 死键检查看得到）：只说没画箭头的那一端
+            if len(props) == 2:
+                key = "colorbarRangeClippedBoth"
+            elif props[0] == "min":
+                key = "colorbarRangeClippedMin"
+            else:
+                key = "colorbarRangeClippedMax"
+            sink.add(
+                check,
+                f"色标范围是 {rng['vmin']}–{rng['vmax']}，数据是 {rng['data_min']}–{rng['data_max']}，"
+                f"超出部分画成端点颜色、色条{'两端' if len(props) == 2 else '那一端'}没有延伸箭头",
+                message=(
+                    key,
+                    {
+                        "vmin": rng["vmin"],
+                        "vmax": rng["vmax"],
+                        "dataMin": rng["data_min"],
+                        "dataMax": rng["data_max"],
+                    },
+                ),
+                object_ids=[pid],
+                gids=[subject],
+                detail={"other": other, "props": props, "values": rng},
+                worse=len(props),
+            )
+            continue
+        if check == "twin-axis-color-mismatch":
+            props = [p for p in f.get("props") or [] if p in allowed]
+            axis_c = raw_values.get("axis")
+            own = raw_values.get("series")
+            if not props or not isinstance(axis_c, str) or not isinstance(own, str):
+                continue
+            sink.add(
+                check,
+                f"这根坐标轴着了 {axis_c}，是另一根轴上数据的颜色，而它自己的数据是 {own}",
+                message=("twinAxisColorMismatch", {"axis": axis_c, "series": own}),
+                object_ids=[pid],
+                gids=[subject],
+                detail={"other": other, "props": props, "values": {"axis": axis_c, "series": own}},
+                worse=len(props),
+            )
+            continue
         props = [p for p in f.get("props") or [] if p in allowed and _pair(raw_values.get(p))]
         if not props:
             continue
