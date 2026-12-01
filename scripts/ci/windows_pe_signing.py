@@ -76,7 +76,7 @@ UPSTREAM_PUBLISHERS: tuple[dict[str, str], ...] = (
         "CN": "Python Software Foundation",
         "O": "Python Software Foundation",
         "C": "US",
-        "why": "python.org 发行的解释器（python3*.dll / python.exe）与标准库 .pyd",
+        "why": "python.org 发行的解释器、标准库 .pyd 与它随带的 libcrypto / libssl / libffi / sqlite3",
     },
     {
         # VC++ 运行库与 UCRT 的 api-ms-win-*.dll：微软可再发行组件，Python 发行版与 PyInstaller 原样带上。
@@ -86,12 +86,12 @@ UPSTREAM_PUBLISHERS: tuple[dict[str, str], ...] = (
         "why": "微软可再发行运行库（UCRT api-ms-win-*.dll、ucrtbase.dll 等）",
     },
     {
-        # 0.21.2 实测 VCRUNTIME140*.dll 等 7 个文件的签名者是这一张（微软给随 Windows 兼容性计划
-        # 分发的组件用的证书），O 仍是 Microsoft Corporation。
+        # 0.21.2 实测 VCRUNTIME140*.dll 与 msvcp140*.dll（含 wheel 改名带哈希的副本）共 7 个文件的签名者
+        # 是这一张，O 仍是 Microsoft Corporation。
         "CN": "Microsoft Windows Software Compatibility Publisher",
         "O": "Microsoft Corporation",
         "C": "US",
-        "why": "微软 VC++ 运行库 VCRUNTIME140*.dll / MSVCP140*.dll",
+        "why": "微软 VC++ 运行库 VCRUNTIME140*.dll / msvcp140*.dll",
     },
 )
 

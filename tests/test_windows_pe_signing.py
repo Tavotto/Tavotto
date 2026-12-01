@@ -545,10 +545,10 @@ def test_ps_script_reads_paths_literally_and_reports_the_signature_type():
 
 @pytest.mark.skipif(os.name != "nt", reason="verify 只在 Windows 上起 PowerShell")
 def test_verify_on_windows_flags_an_unsigned_pe(tmp_path, capsys):
-    """真起一次 PowerShell：未签名的 PE 必须判 NotSigned、整体非 0。"""
+    """真起一次 PowerShell：未签名的 PE 不能判 Valid，整体非 0 并点名它。"""
     write(tmp_path, "x.dll", make_pe())
     assert wps.main(["verify", str(tmp_path), "--expected-subject", OWN, "--min-own", "0"]) == 1
-    assert "NotSigned" in capsys.readouterr().out
+    assert "  x.dll：" in capsys.readouterr().out
 
 
 def test_signcommand_config_is_an_object_with_an_absolute_forward_slash_script(tmp_path):

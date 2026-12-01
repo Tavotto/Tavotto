@@ -38,9 +38,9 @@ markupsafe、nacl、pikepdf、pypdfium2_raw、uharfbuzz 等约 20 个，外加 `
 
   | CN | O | 为什么可信 |
   | --- | --- | --- |
-  | Python Software Foundation | Python Software Foundation | python.org 的 Windows 发行版（内置 runtime 的 embeddable 包；setup-python 装进构建机、被 PyInstaller 收进 sidecar 的解释器与标准库 `.pyd`）原样随包 |
+  | Python Software Foundation | Python Software Foundation | python.org 的 Windows 发行版（内置 runtime 的 embeddable 包；setup-python 装进构建机、被 PyInstaller 收进 sidecar 的解释器、标准库 `.pyd` 与随带的 libcrypto / libssl / libffi / sqlite3）原样随包 |
   | Microsoft Corporation | Microsoft Corporation | 微软可再发行运行库（UCRT `api-ms-win-*.dll`、`ucrtbase.dll`）原样随包 |
-  | Microsoft Windows Software Compatibility Publisher | Microsoft Corporation | 0.21.2 实测 `VCRUNTIME140*.dll` 等 7 个文件的签名者 |
+  | Microsoft Windows Software Compatibility Publisher | Microsoft Corporation | 0.21.2 实测 `VCRUNTIME140*.dll` 与 `msvcp140*.dll`（含 wheel 改名带哈希的副本）共 7 个文件的签名者 |
 
   这些文件本项目一个字节都不改，所以签名仍有效；被改过 Windows 会判 HashMismatch，复验照样红。
 - **其余一律由本项目证书签名**，包括第三方开源组件的原生文件。这份签名表示「这份字节是本次构建从锁定的版本取来、未经改动地随 Tavotto 发出」，
