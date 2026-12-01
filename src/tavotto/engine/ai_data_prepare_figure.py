@@ -33,6 +33,7 @@ from . import (
     ai_data_template as tpl,
     projectenv,
 )
+from .agent_runner.prepare_tools import READ_LIMIT_BYTES
 from .ai_tasks import TaskError
 
 #: 响应里这组备选的核对档位（ADR 0215 第一节）：B = 画图这一段同 A（对象是整理好的表），准备这一段只有来源证明
@@ -91,13 +92,17 @@ def _identity(st) -> tuple:
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
 
 
-def _read_regular_nofollow(path: str, size: int | None = None) -> bytes:
+def _read_regular_nofollow(
+    path: str, size: int | None = None, max_bytes: int | None = None
+) -> bytes:
     """读一个**普通文件本身**（不跟随链接）：`lstat` 核不是链接 → `O_NOFOLLOW` 打开（Windows 没有这个标志，靠身份比对）→ 对 **fd** `fstat` 核普通文件 /
     字节数 / 与 `lstat` 同一个身份 → 从这个 fd 读 → 读完再 `lstat` 一次身份没变。任何一步不符抛 `OSError`（调用方转 `data_changed`）。
     写法照 `prepare_tools._read_raw`（开前后核身份）。"""
     before = os.lstat(path)
     if not stat.S_ISREG(before.st_mode) or (size is not None and before.st_size != size):
         raise OSError("not a regular file")
+    if max_bytes is not None and before.st_size > max_bytes:  # 只读文本给界面看：超过上限不读
+        raise OSError("too large")
     flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
     with os.fdopen(os.open(path, flags), "rb") as fh:
         opened = os.fstat(fh.fileno())
@@ -109,7 +114,9 @@ def _read_regular_nofollow(path: str, size: int | None = None) -> bytes:
     return data
 
 
-def _verified_adopted_table(root: Path, rec: dict) -> tuple[Path, bytes]:
+def _verified_adopted_table(
+    root: Path, rec: dict, max_bytes: int | None = None
+) -> tuple[Path, bytes]:
     """已采用的表（项目里那一张）：只认会话记下的那条项目相对路径；读之前核它仍是普通文件、不是链接（含上级目录不是链接）、字节与采用时一致。
     不一致 `data_changed`（409）。返回 `(真实路径, 字节)`。"""
     root_real = os.path.realpath(root)
@@ -118,7 +125,7 @@ def _verified_adopted_table(root: Path, rec: dict) -> tuple[Path, bytes]:
     try:
         if real is None or os.path.normpath(real) != joined:  # 路径上有链接（含上级目录）
             raise dp.PrepareError("data_changed", 409)
-        data = _read_regular_nofollow(joined, rec.get("size"))
+        data = _read_regular_nofollow(joined, rec.get("size"), max_bytes)
     except OSError:
         raise dp.PrepareError("data_changed", 409) from None
     if hashlib.sha256(data).hexdigest() != rec["sha256"]:
@@ -141,6 +148,50 @@ def _resolve_adopted(rec: dict, root: Path, sid: object) -> P.PreparedSource:
         adopted_sha256=rec["sha256"],
         table_bytes=_data,
     )
+
+
+#: 给界面「采用前先看脚本」的大小上限：沿用模型写脚本时 `create_file` 的内容上限（`READ_LIMIT_BYTES`）
+SCRIPT_MAX_BYTES = READ_LIMIT_BYTES
+
+
+def read_script(sid: object, scope: str, root: Path) -> dict:
+    """**只读**：回这次会话准备脚本的原文，给界面「采用前先看一眼」。`{script, sha256, bytes}`；不执行、不落盘、不记日志 / 遥测 / 历史。
+    `ready`：读候选目录里那份（普通文件、不跟随链接、字节与会话核过的 `script_sha256` 一致，否则 `prepare_candidate_changed`）；
+    `adopted`：读项目里落盘的那份，走与已采用的表同一套读法（`_verified_adopted_table`，只认会话记的路径、核链接 / 身份 / sha256，否则 `data_changed`）。
+    别的状态 `prepare_not_ready`；不在 / 别的项目 `prepare_not_found`。非 UTF-8 / 超 `SCRIPT_MAX_BYTES` 按同一组码拒绝。"""
+    info = ps.SESSIONS.ready_info(sid, scope)
+    if info is None:
+        rec = ps.SESSIONS.adopted_record(
+            sid, scope
+        )  # 不在 / 别的项目已在这里抛 `prepare_not_found`
+        if rec is None:
+            raise ps.SessionError("prepare_not_ready", 409)
+        try:
+            sha = rec["meta"]["script_sha256"]
+            _path, raw = _verified_adopted_table(
+                root, {"table": rec["script"], "sha256": sha}, SCRIPT_MAX_BYTES
+            )
+        except (KeyError, TypeError):
+            raise dp.PrepareError("data_changed", 409) from None
+        bad = "data_changed"
+    else:
+        cand_sid, proot = info
+        if Path(root).resolve() != Path(proot).resolve():
+            raise ps.SessionError("prepare_not_found", 404)
+        path, sha = dp.candidate_script_ref(cand_sid, root)
+        bad = "prepare_candidate_changed"
+        try:
+            raw = _read_regular_nofollow(str(path), None, SCRIPT_MAX_BYTES)
+        except OSError:
+            raise dp.PrepareError(bad, 409) from None
+    digest = hashlib.sha256(raw).hexdigest()
+    if digest != sha:
+        raise dp.PrepareError(bad, 409)
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise dp.PrepareError(bad, 409) from None
+    return {"script": text, "sha256": digest, "bytes": len(raw)}
 
 
 def _same_table(a: adf.DataSummary, b: adf.DataSummary) -> bool:

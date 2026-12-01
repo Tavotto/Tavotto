@@ -258,3 +258,22 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 出备选只用那份读到的字节（写进 `CANDIDATE_ROOT` 下的临时目录，用完即删），不再按项目路径读；提交时（项目锁内、新建任何文件之前）与提交前检查各再核一遍（`PreparedV2.recheck`），不符 `data_changed`、一个字节都不写。
 ③ 采用门按**文件实际有没有落盘**（`executor.candidate.committed`）收尾，不看 `run_task()` 是否正常返回：终态登记（`record_end`）抛错时文件与注册表已提交，会话仍进 `adopted` 并记下已采用的表；HTTP 响应与普通表的提交一致（未处理异常 → 500，不新造码）。
 
+
+## 接线第 3 期（后端部分）：给界面的三处只读能力（2026-12-01，只有后端）
+
+范围：三处**只读**接口，供之后的输入框使用。**没有界面、没有用户可见文案、不动 i18n、不新增稳定码**；不改 `start` / `continue` / `cancel` / `adopt` / `discard` / `propose` / `commit` 的任何行为，不碰 `trial` / `ReadScope` / 开关语义。三处都要两道开关（总开关 + `ai.data_figure.prepare`）都开，和别的 `/api/ai/data-prepare/*` 同一个 `_data_prepare_gate`。
+
+**① 能力接口多一个布尔 `data_prepare_available`**（`GET /api/ai/capabilities`，与 `data_figure_enabled` 同一处并入、不进 `engine_ai.capabilities` 的缓存）：总开关开 **且** 子开关开 **且** `pick_connection()` 有结果才为 `true`；`pick_connection` 只读本地配置与能力缓存（不联网、不刷新令牌），
+订阅（`kind == "cli"`）连接不算（本功能目前只有内置循环）；探测抛任何异常 = `false`；开关关着时根本不探测连接。字段里只有布尔，**不含连接名 / 提供方 / Key 的任何信息**。总开关那一半与 `_data_prepare_gate` 共用 `_data_prepare_master_enabled()`（翻默认值只改这一处，见 issue #2443）。老后端没有这个字段：前端当 `false`。
+
+**② 采用前后只读看脚本**：`GET /api/ai/data-prepare/<sid>/script` → `{script, sha256, bytes}`（`Cache-Control: no-store`）。`ready`：读候选目录里那份 `prepare.py`；`adopted`：读项目里落盘的那份（会话记下的路径）。
+读法与已采用的表同一套（`ai_data_prepare_figure._read_regular_nofollow`：不跟随链接、`O_NOFOLLOW` 打开后对 fd 核普通文件与身份、读完再核一次），再加大小上限（`SCRIPT_MAX_BYTES` = 模型写脚本时 `create_file` 的内容上限 200 KB，超过不读）。
+核对：字节的 sha256 必须与会话核过的一致（候选 = `meta.json` 的 `script_sha256`；已采用 = 采用时记下的 `meta.script_sha256`，采用写的就是候选字节原样）、必须是严格 UTF-8。
+不符一律既有码：候选 `prepare_candidate_changed`（409），已采用 `data_changed`（409，与已采用的表同码）；`running` / `failed` / `cancelled`（含采用门被占着）`prepare_not_ready`（409）；不存在 / 别的项目 `prepare_not_found`（404）。
+只回文本：**不执行、不落盘、不进日志 / 遥测 / 任务历史库**（用例钉着）。
+
+**③ 找回本项目里还活着的会话**：`GET /api/ai/data-prepare?data=<项目相对路径>` → `{session: <与轮询同形的 public() 状态> | null}`。`running` / `ready` / `adopted` 里最新建的一个；没有 = `null`（200，不是 404；失败 / 取消的会话没有可接回的东西，也是 `null`）。
+只按项目隔离地查进程内会话表（`PrepareSessions.find_live`）；`data` 只经 `normalize_label`（纯字符串规整，与起会话同一套）后与会话记下的数据标签比对，**不拿它拼路径、不碰文件系统**，写法不合法 / 没带 = `null`。
+**现状**：会话表只在内存里，进程重启后 = `null`（如实返回，不做持久化）；已经 `adopted` 的会话重启后同样找不回，怎么从项目里的 `tavotto_figures/` 认回已采用的表是以后的事。
+
+**新增稳定码**：无。看护 `tests/test_ai_data_prepare_readonly.py`。

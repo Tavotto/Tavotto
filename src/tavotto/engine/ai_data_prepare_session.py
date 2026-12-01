@@ -343,6 +343,26 @@ class PrepareSessions:
     def get(self, sid: object, scope: str) -> dict:
         return self.public(self._find(sid, scope))
 
+    def find_live(self, scope: str, data: object) -> dict | None:
+        """**只读**：本项目里、这份数据文件（`data` 与会话记下的数据标签逐字比对，不拿它拼路径、不碰文件系统）仍在内存里的会话的 `public()`；
+        `running` / `ready` / `adopted` 里最新建的一个，没有 = None（失败 / 取消的会话不算：没有可接回的东西）。只按项目隔离地查会话表；进程重启后会话表是空的。"""
+        label = normalize_label(data) if isinstance(data, str) else None
+        if label is None:
+            return None
+        live = (STATE_RUNNING, STATE_READY, STATE_ADOPTED)
+        with self._lock:
+            self._sweep_locked()
+            mine = [
+                j
+                for j in self._by_id.values()
+                if j.scope == scope and j.source_rel == label and j.state in live
+            ]
+            return (
+                self.public(max(enumerate(mine), key=lambda t: (t[1].created, t[0]))[1])
+                if mine
+                else None
+            )
+
     # ---- 起 -----------------------------------------------------------------
     def start(
         self,
