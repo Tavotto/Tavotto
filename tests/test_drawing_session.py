@@ -122,3 +122,44 @@ def test_a_wrong_kind_is_a_programming_error_not_a_silent_pass():
         ds.charge(K, "bogus")
     with pytest.raises(ValueError):
         ds.refuse(K, "bogus")
+
+
+def test_fallback_rejects_names_everything_that_is_not_a_frame_text_or_arrow():
+    ok = [{"kind": "frame"}, {"kind": "text"}, {"kind": "arrow"}, {"kind": "connector"}]
+    assert ds.fallback_rejects("annotate", ok) == []
+    assert ds.fallback_rejects(
+        "annotate", ok + [{"kind": "shape"}, {"kind": "shape"}, {"kind": "glyph"}]
+    ) == [
+        "shape",
+        "glyph",
+    ]
+    assert ds.fallback_rejects("edit", [{"op": "add", "items": ok}]) == []
+    assert ds.fallback_rejects(
+        "edit", [{"op": "set"}, {"op": "add", "items": [{"kind": "mechanism"}]}]
+    ) == [
+        "补丁 set",
+        "mechanism",
+    ]
+    for empty in ([], None, "x"):
+        assert ds.fallback_rejects("edit", empty) == ["（空的方案）"]
+
+
+def test_take_fallback_only_after_rounds_run_out_unwritten_and_exactly_once():
+    good = [{"op": "add", "items": [{"kind": "text"}]}]
+    assert ds.take_fallback(K, "edit", good) is None  # 轮数还没用完：不是退路场景
+    for _ in range(ds.ROUNDS_MAX):
+        ds.charge(K, "rounds")
+    assert ds.status(K)["fallback_left"] is True
+    assert ds.take_fallback(K, "edit", [{"op": "set"}]) == ["补丁 set"]  # 不合格：点名，名额不扣
+    assert ds.status(K)["fallback_left"] is True
+    assert ds.take_fallback(K, "edit", good) == []  # 合格：放行并扣掉
+    assert ds.status(K)["fallback_left"] is False
+    assert ds.take_fallback(K, "edit", good) is None  # 用过：不再放行
+
+
+def test_no_fallback_once_something_was_written():
+    for _ in range(ds.ROUNDS_MAX):
+        ds.charge(K, "rounds")
+    ds.charge(K, "writes")
+    assert ds.status(K)["fallback_left"] is False
+    assert ds.take_fallback(K, "edit", [{"op": "add", "items": [{"kind": "text"}]}]) is None

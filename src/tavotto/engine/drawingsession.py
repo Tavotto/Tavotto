@@ -24,6 +24,9 @@ MAX_SESSIONS = 64  # 进程里同时记几幅图（最久没动的先丢）
 #: 回包里提醒「收敛」的余量：只剩这么多（或更少）时，要求 Agent 只做最关键的一处改动或交付当前这一版
 CONVERGE_AT = 1
 
+#: 方案轮数用完、还没写入过时**额外放行恰好一次**的「退路方案」只许画这几类（示意图框 / 文字 / 箭头 / 连接线）
+FALLBACK_KINDS = ("frame", "text", "arrow", "connector")
+
 KINDS = ("rounds", "writes", "renders")
 _LIMIT = {"rounds": ROUNDS_MAX, "writes": WRITES_MAX, "renders": RENDERS_MAX}
 
@@ -37,6 +40,7 @@ class _Ledger:
     writes: int = 0
     renders: int = 0
     touched: float = 0.0
+    fallback_used: bool = False
 
 
 class BudgetExhausted(Exception):
@@ -88,6 +92,7 @@ def _status_of(led: _Ledger) -> dict:
         "writes_left": max(0, WRITES_MAX - led.writes),
         "renders_left": max(0, RENDERS_MAX - led.renders),
         "written": led.writes > 0,
+        "fallback_left": led.rounds >= ROUNDS_MAX and led.writes == 0 and not led.fallback_used,
     }
 
 
@@ -140,6 +145,47 @@ def charge(key: Key, kind: str) -> dict:
         return _status_of(led)
 
 
+def fallback_rejects(tool: str, payload: object) -> list[str]:
+    """退路方案里不属于 `FALLBACK_KINDS` 的东西（点名）；空 = 合格。
+
+    `tool` = `"annotate"`（条目列表）或 `"edit"`（补丁列表：只许 `add`，其中的条目都得是 `FALLBACK_KINDS`；改 / 删已有对象的补丁不许）。"""
+    if not isinstance(payload, list) or not payload:
+        return ["（空的方案）"]
+    bad: list[str] = []
+
+    def items(seq: object) -> None:
+        for it in seq if isinstance(seq, list) else []:
+            kind = it.get("kind") if isinstance(it, dict) else None
+            if kind not in FALLBACK_KINDS:
+                bad.append(str(kind))
+
+    if tool == "annotate":
+        items(payload)
+    else:
+        for op in payload:
+            if not isinstance(op, dict) or op.get("op") != "add":
+                bad.append(f"补丁 {op.get('op') if isinstance(op, dict) else op}")
+            else:
+                items(op.get("items"))
+    return list(dict.fromkeys(bad))
+
+
+def take_fallback(key: Key, tool: str, payload: object) -> list[str] | None:
+    """轮数已用完、还没写入过、退路名额还在时，看这次方案能不能当「退路方案」。
+
+    回 `None` = 不是退路场景或名额已用过（照常按额度拒绝）；回 `[]` = 合格，名额已记为用掉（**恰好一次**，方案失败也不补）；
+    回非空列表 = 里面有不许的类型（名额**不**扣，调用方带着这些名字拒绝）。"""
+    with _lock:
+        led = _get(key)
+        assert led is not None
+        if led.rounds < ROUNDS_MAX or led.writes > 0 or led.fallback_used:
+            return None
+        bad = fallback_rejects(tool, payload)
+        if not bad:
+            led.fallback_used = True
+        return bad
+
+
 def payload(kind: str, st: dict) -> dict:
     """额度用完时回给 Agent 的结构化内容：原因（人话）+ 下一步怎么做（按有没有写入过分两路）。"""
     why = {
@@ -160,8 +206,8 @@ def payload(kind: str, st: dict) -> dict:
         )
     else:
         nxt = (
-            "还没有写入过任何东西：不要再试复杂的画法，走免费的退路——只用示意图框 + 文字标签 + 箭头（不含图元）画一个能表达意思的简单版本，"
-            "出方案、核对通过后写入，并对用户说明这是简化版、可以手动摆图元。"
+            "还没有写入过任何东西：只剩**一次**退路方案——只能画示意图框、文字、箭头（不许图元 / 部件），再调一次方案工具出这个简化版"
+            "（其它类型会被拒绝并点名，且不扣这一次）；核对通过后写入，并对用户说明这是简化版、可以手动摆图元。"
         )
     return {
         "code": "drawing_budget_exhausted",

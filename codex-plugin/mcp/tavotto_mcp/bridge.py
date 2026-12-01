@@ -7283,6 +7283,9 @@ def _drawing_key(project: str, layout: str, canvas_id: str | None):
     ds = _optional_engine("drawingsession")
     if ds is None or not hasattr(ds, "refuse"):
         return None, None
+    la = _optional_engine("layoutannotate")
+    if la is not None and hasattr(la, "effective_canvas_id"):
+        canvas_id = la.effective_canvas_id(project, layout, canvas_id)  # 键按实际生效的画布 id 记
     return ds, ds.key_of(project, layout, canvas_id)
 
 
@@ -7297,6 +7300,34 @@ def _drawing_refuse(ds, key, kind: str) -> None:
         raise BridgeError(
             f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
         ) from exc
+
+
+def _drawing_gate(ds, key, tool: str, payload) -> bool:
+    """出方案之前的额度闸：还有额度就过（`False`）；轮数用完且还没写入过时，**额外放行恰好一次**只含示意图框 / 文字 / 箭头的退路方案（`True`，不扣轮数）；
+    其它情况按额度结构化拒绝（退路里有不许的类型就点名，`fallback_rejected`）。"""
+    if ds is None:
+        return False
+    try:
+        ds.refuse(key, "rounds")
+        return False
+    except ds.BudgetExhausted:
+        pass
+    bad = ds.take_fallback(key, tool, payload)
+    if bad == []:
+        return True
+    try:
+        ds.refuse(key, "rounds")
+    except ds.BudgetExhausted as exc:
+        pl = dict(exc.payload)
+        if bad:
+            pl["fallback_rejected"] = bad
+            pl["reason"] += (
+                f" 退路方案里有不许的内容：{'、'.join(bad)}（只能画示意图框、文字、箭头）。"
+            )
+        raise BridgeError(
+            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
+        ) from exc
+    return False
 
 
 def _drawing_status(ds, key) -> dict | None:
@@ -7351,8 +7382,8 @@ def layout_propose(
     la = require_layout_annotate()
     project, registry = _layout_project(target)
     ds, dkey = _drawing_key(project, layout, canvas_id)
-    _drawing_refuse(ds, dkey, "rounds")
-    if ds is not None:
+    fallback = _drawing_gate(ds, dkey, "annotate", items)
+    if ds is not None and not fallback:
         ds.charge(dkey, "rounds")  # 方案每出一次算一轮，含失败的（模型调用与渲染都花了）
     opened: list = []
     pdfs: dict = {}
@@ -7373,6 +7404,8 @@ def layout_propose(
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     plan["opened_sessions"] = opened
     plan["drawing"] = _drawing_status(ds, dkey)
+    if fallback:
+        plan["fallback"] = True
     if with_preview and plan.get("objects"):
         pv = la.preview(canvas, plan["objects"], pdfs)
         if pv is not None:
@@ -7482,8 +7515,8 @@ def layout_edit_propose(
     la, ve = require_layout_edit()
     project, registry = _layout_project(target)
     ds, dkey = _drawing_key(project, layout, canvas_id)
-    _drawing_refuse(ds, dkey, "rounds")
-    if ds is not None:
+    fallback = _drawing_gate(ds, dkey, "edit", ops)
+    if ds is not None and not fallback:
         ds.charge(dkey, "rounds")
     opened: list = []
     pdfs: dict = {}
@@ -7503,6 +7536,8 @@ def layout_edit_propose(
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     plan["opened_sessions"] = opened
     plan["drawing"] = _drawing_status(ds, dkey)
+    if fallback:
+        plan["fallback"] = True
     # 局部图要的是方案所依据的那一份画布：读到的修订号与方案的不同（中途被改）就不画，免得拿别的版本给 Agent 比
     if (
         with_preview

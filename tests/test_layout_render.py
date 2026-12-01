@@ -308,14 +308,139 @@ def test_plans_count_even_when_they_fail_and_the_seventh_is_refused_before_anyth
         and sc["code"] == "drawing_budget_exhausted"
         and sc["kind"] == "rounds"
     )
-    assert "没有写入过" in sc["next_step"] and "示意图框" in sc["next_step"]  # 还没写入过：免费退路
-    # 标注规划那条路径共用同一本账
-    ann = tool(
-        "tavotto_layout_annotate_plan",
-        items=[{"kind": "text", "name": "x", "text": "y"}],
-        base_revision="x",
+    # 还没写入过：next_step 写清「只剩一次、只能画框 / 文字 / 箭头」；这次的垃圾补丁不是合格的退路，被点名拒绝且不扣这一次名额
+    assert "一次" in sc["next_step"] and "示意图框、文字、箭头" in sc["next_step"]
+    assert sc["fallback_rejected"] == ["补丁 nope"] and "补丁 nope" in out["content"][0]["text"]
+    assert sc["drawing"]["fallback_left"] is True
+
+
+def _fallback_ops(title, at):
+    """只含示意图框 + 文字 + 箭头的退路补丁。"""
+    items = _items(title, at)
+    return [{"op": "add", "items": [items[0], {**items[2], "at": A("frm", "nw", (3, 3))}]}]
+
+
+def _exhaust(tool):
+    bad = [{"op": "nope"}]
+    for _ in range(ds.ROUNDS_MAX):
+        _plan(tool, "tavotto_layout_edit_plan", bad)
+
+
+def test_after_the_rounds_run_out_exactly_one_fallback_plan_is_let_through_then_refused(tool):
+    _exhaust(tool)
+    ops = _fallback_ops("丙", (5, 45))
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    out = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    sc = out["structuredContent"]
+    assert "isError" not in out and sc["fallback"] is True and sc["ok"]  # 放行，且标 fallback
+    assert (
+        sc["drawing"]["rounds_left"] == 0 and sc["drawing"]["fallback_left"] is False
+    )  # 不扣轮数；名额用掉
+    assert next(iter(ds._ledgers.values())).rounds == ds.ROUNDS_MAX  # noqa: SLF001 — 账上没多记一轮
+    # 退路方案照常能写（next_step 让 Agent 做的就是这件事）
+    done = tool(
+        "tavotto_layout_edit_apply",
+        ops=ops,
+        base_revision=scene["base_revision"],
+        echo_digest=sc["echo_digest"],
     )
-    assert ann.get("isError") is True and ann["structuredContent"]["kind"] == "rounds"
+    assert done["structuredContent"]["written"] is True
+    # 用过之后再拒（写过了 / 名额没了）
+    again = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    assert (
+        again.get("isError") is True
+        and again["structuredContent"]["code"] == "drawing_budget_exhausted"
+    )
+    assert "fallback" not in again["structuredContent"]
+
+
+def test_the_fallback_slot_is_used_even_if_that_plan_fails_and_a_second_one_is_refused(tool):
+    _exhaust(tool)
+    items = _items("丙", (5, 45))
+    items[0]["at_mm"] = [500, 500]  # 框在页外：核对不过，但名额照用
+    ops = [{"op": "add", "items": [items[0]]}]
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    first = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    assert first["structuredContent"]["fallback"] is True and not first["structuredContent"]["ok"]
+    second = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    assert second.get("isError") is True and second["structuredContent"]["kind"] == "rounds"
+
+
+def test_a_fallback_with_other_kinds_is_refused_by_name_and_keeps_the_slot(tool):
+    _exhaust(tool)
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    mixed = [{"op": "add", "items": _items("丙", (5, 45))}]  # 含 shape（图元）
+    out = tool("tavotto_layout_edit_plan", ops=mixed, base_revision=scene["base_revision"])
+    sc = out["structuredContent"]
+    assert out.get("isError") is True and sc["code"] == "drawing_budget_exhausted"
+    assert sc["fallback_rejected"] == ["shape"] and "shape" in out["content"][0]["text"]
+    ok = tool(
+        "tavotto_layout_edit_plan",
+        ops=_fallback_ops("丙", (5, 45)),
+        base_revision=scene["base_revision"],
+    )
+    assert "isError" not in ok and ok["structuredContent"]["fallback"] is True  # 名额没被上一次扣掉
+
+
+def test_a_plan_that_already_wrote_gets_no_fallback_slot(tool):
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    ops = [{"op": "add", "items": _items("丙", (5, 45))}]
+    plan = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    tool(
+        "tavotto_layout_edit_apply",
+        ops=ops,
+        base_revision=scene["base_revision"],
+        echo_digest=plan["structuredContent"]["echo_digest"],
+    )
+    for _ in range(ds.ROUNDS_MAX - 1):
+        _plan(tool, "tavotto_layout_edit_plan", [{"op": "nope"}])
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    out = tool(
+        "tavotto_layout_edit_plan",
+        ops=_fallback_ops("丁", (60, 5)),
+        base_revision=scene["base_revision"],
+    )
+    sc = out["structuredContent"]
+    assert out.get("isError") is True and "fallback" not in sc and "交付版" in sc["next_step"]
+
+
+def _nope(tool, **kw):
+    """一次必失败的方案（占一轮）：带当前修订号，这样走到引擎里才失败、回包带额度。"""
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    return tool(
+        "tavotto_layout_edit_plan", ops=[{"op": "nope"}], base_revision=scene["base_revision"], **kw
+    )
+
+
+def test_the_ledger_key_is_the_effective_canvas_so_omitted_and_explicit_ids_share_one_budget(tool):
+    for _ in range(3):
+        _nope(tool)  # 不传 id
+    explicit = _nope(tool, canvas_id="c_main0001")
+    assert (
+        explicit["structuredContent"]["drawing"]["rounds_left"] == ds.ROUNDS_MAX - 4
+    )  # 同一块画布：同一份额度
+    assert _nope(tool)["structuredContent"]["drawing"]["rounds_left"] == ds.ROUNDS_MAX - 5
+
+
+def test_switching_the_active_canvas_gives_the_new_canvas_a_full_budget(tool, project):
+    from tavotto.engine import atomicio, documents, layoutannotate as la
+
+    for _ in range(ds.ROUNDS_MAX):
+        _nope(tool)
+    assert _nope(tool)["structuredContent"]["code"] == "drawing_budget_exhausted"
+    lay = la.open_layout(project, "组图")
+    raw = documents.loads_document(la._current_file(lay.path).read_bytes())  # noqa: SLF001
+    raw["canvases"].append(
+        {"id": "c_second01", "name": "图版 2", "page": dict(PAGE), "objects": [], "guides": []}
+    )
+    raw["activeCanvasId"] = "c_second01"  # 用户在桌面切了活动画布
+    la._write_current(lay.path, atomicio.dumps_json(raw, indent=1))  # noqa: SLF001
+    new = _nope(tool)  # 不传 id = 现在的活动画布
+    assert (
+        new["structuredContent"]["drawing"]["rounds_left"] == ds.ROUNDS_MAX - 1
+    )  # 新画布满额，没被误拦
+    old = _nope(tool, canvas_id="c_main0001")  # 原画布仍然用完
+    assert old["structuredContent"]["code"] == "drawing_budget_exhausted"
 
 
 def test_writes_are_counted_only_when_really_written_and_the_third_is_refused(tool, project):

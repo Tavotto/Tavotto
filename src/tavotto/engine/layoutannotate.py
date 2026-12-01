@@ -169,6 +169,15 @@ def _canvas(doc: dict, canvas_id: str | None) -> dict:
     raise LayoutError("canvas_not_found")
 
 
+def effective_canvas_id(project: str | Path, name: str, canvas_id: str | None) -> str | None:
+    """实际生效的画布 id（与 `_canvas` 选画布同一个函数）：不传 = 活动画布。排版读不到 / 画布不存在时回传入值（让后面的步骤照常报错）。
+    绘图会话账本按它记键，免得「不传 id」与「显式传同一块的 id」各记一份、切换活动画布又误拦另一块。"""
+    try:
+        return _canvas(open_layout(project, name).doc, canvas_id).get("id")
+    except (LayoutError, OSError):
+        return canvas_id
+
+
 def _figure_panels(canvas: dict) -> list[dict]:
     return [
         o
