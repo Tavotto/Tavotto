@@ -4658,3 +4658,53 @@ def test_inspect_environment_answer_is_one_clean_json_document_without_guard_not
         r.content
     )  # 整份内容就是一个 JSON 文档：后面不许多出 blocked_spawns / blocked_writes 附注
     assert info["platform"] and info["os_sandbox"]
+
+
+@pytest.mark.skipif(
+    os.name != "nt", reason="真实的 Windows 系统文案（FormatMessageW）与真实的扩展加载器"
+)
+def test_os_policy_block_texts_are_real_and_the_loader_shape_matches(tmp_path, monkeypatch, capsys):
+    """TVD-4H2M：「系统安全策略拦下编译扩展」的识别建立在两条假设上，只有真 Windows 能证——
+
+    1. `ctypes.FormatError(4551)` / `(1260)` 是两句真实、互不相同的系统文案（不是「找不到错误号」的占位）；
+    2. CPython 加载器报的 `DLL load failed while importing <名字>: <文案>` 里的文案与本进程 `ctypes.FormatError` 同语言、同字
+       （用一个垃圾 `.pyd` 真触发加载器，拿 193「不是有效的 Win32 应用程序」对比）。
+
+    4550–4562 各号与 1260 的原文都打印出来（`capsys.disabled()`，不加 -s 也看得到），供维护者在中文 Windows 上核对闭集。"""
+    import ctypes
+    import importlib
+
+    from tavotto.engine import bridgeboot
+
+    norm = bridgeboot._policy_text
+    placeholder = ctypes.FormatError(bridgeboot._INVALID_WINERROR)
+    texts = {code: ctypes.FormatError(code) for code in (*range(4550, 4563), 1260)}
+    with capsys.disabled():
+        print(f"\n[os-policy] placeholder: {placeholder!r}")
+        for code, text in texts.items():
+            print(f"[os-policy] {code}: {text!r}")
+    app_control, group = norm(texts[4551]), norm(texts[1260])
+    assert app_control and group and app_control != group
+    assert norm(placeholder) not in (app_control, group)
+    for code, policy in ((4551, "app_control"), (1260, "group_policy")):
+        exc = ImportError(f"DLL load failed while importing parsing: {ctypes.FormatError(code)}")
+        assert bridgeboot.os_policy_block_facts(exc) == {"winerror": code, "policy": policy}
+
+    site = tmp_path / "site"
+    (site / "junkpkg").mkdir(parents=True)
+    (site / "junkpkg" / "__init__.py").write_text("", encoding="utf-8")
+    (site / "junkpkg" / "_ext.pyd").write_bytes(b"this is not a DLL")
+    monkeypatch.syspath_prepend(str(site))
+    importlib.invalidate_caches()
+    with pytest.raises(ImportError) as err:
+        importlib.import_module("junkpkg._ext")
+    exc = err.value
+    with capsys.disabled():
+        print(f"[os-policy] loader: name={exc.name!r} path={exc.path!r} msg={exc.msg!r}")
+    head, _, said = exc.msg.partition(": ")
+    assert head == "DLL load failed while importing _ext", exc.msg
+    assert norm(said) == norm(ctypes.FormatError(193)), (said, ctypes.FormatError(193))
+    # 193 不在闭集：这条真实的加载失败不是策略拦截；模块名按被拦文件所在的 sys.path 目录取顶层包
+    assert bridgeboot.os_policy_block_facts(exc) == {}
+    assert bridgeboot._policy_module(exc.path) == "junkpkg"
+    sys.modules.pop("junkpkg", None)

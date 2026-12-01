@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「两条执行入口：safe worker 与 native bridge（ADR 0014 / 0020）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_worker_roundtrip.py`、`tests/test_install_dir_bytecode_free.py`、`tests/bridge/test_bridge_namespace.py`、`tests/bridge/test_bridge_thread_model.py`、`tests/test_import_architecture.py`、`tests/test_foundation_first_open.py`、`tests/test_unreadable_import_skip.py`、`tests/test_foreign_abi_path.py`、`tests/test_gui_backend_neutralized.py`、`tests/test_package_entry.py`、`tests/test_package_entry_parity.py`、`tests/test_package_entry_e2e.py`
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_worker_roundtrip.py`、`tests/test_install_dir_bytecode_free.py`、`tests/bridge/test_bridge_namespace.py`、`tests/bridge/test_bridge_thread_model.py`、`tests/test_import_architecture.py`、`tests/test_foundation_first_open.py`、`tests/test_unreadable_import_skip.py`、`tests/test_foreign_abi_path.py`、`tests/test_os_policy_block.py`、`tests/test_gui_backend_neutralized.py`、`tests/test_package_entry.py`、`tests/test_package_entry_parity.py`、`tests/test_package_entry_e2e.py`
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
@@ -169,6 +169,18 @@ order: 180
   三条 spawn 路径从 `pathignore.paths_for` 取，进 argv 所以会话身份随之变）；`bridgeboot.IgnoredImportPaths` 装在读不了查找器 / `PathFinder` 之前，只管顶层导入，**只对名单里的目录生效**，
   用户的同名模块照旧赢，`sys.path` 不动。改名单 = `pathignore.remember`（令牌端点 `POST /api/engine/path-ignore` 与 AI 修复的 `ignore_import_folder` 工具共用）+ 关这个项目的会话。
 - 看护 `tests/test_foreign_abi_path.py`（识别的误判面、过滤器、名单与令牌、argv 同源、两条真入口端到端；变异：不装过滤器端到端必须红）。
+
+## Windows 系统安全策略拦下编译扩展（TVD-4H2M，ADR 0148 修订 2026-12-01）
+
+「智能应用控制」/ WDAC / AppLocker 拒绝装载没有签名的 `.pyd`：换 Python、装包、装 VC++ 运行库、改脚本都必败。
+- **识别**只有一处 `bridgeboot.os_policy_block_facts`（worker `_os_policy_fact` 与 bridge `_os_policy_extra` 共用；非 Windows 恒空）：异常链里 `ImportError.msg` 是
+  CPython 加载器的形状，系统文案等于**本进程** `ctypes.FormatError` 对闭集 `OS_POLICY_WINERRORS`（4551 / 1260）的结果（去首尾空白与结尾句点再比，与「找不到错误号」占位文案相同的不算），
+  或回退形状 `DLL load failed with error code <号>`。不匹配任何语言的字面量。`module` 取被拦文件相对 `sys.path` 目录的顶层段（`ImportError.name` 只是扩展最后一段）。
+- 事实 `os_policy_block = {winerror, policy, module?}` 不带路径与文案；敏感运行的白名单放行它，`module` 只按 `_module_attributable_to_script` 带出（bridge 带参数运行一律不带）。
+  native 两个出口都带：屏障上的 `script_error` 与没到屏障时的 `exit` 帧（`nativesession.os_policy_block()` → `app._native_run_error`）。
+- `pool.os_policy_block_error` → 稳定码 `module_blocked_by_os_policy`（紧随 foreign ABI、先于缺依赖与读不了判）。
+- 看护 `tests/test_os_policy_block.py`（误判面、敏感纪律、两条真入口端到端——非 Windows 上由脚本自己替换平台与 `FormatError`，是模拟）、
+  `tests/test_windows_regressions.py` 里只在 Windows 跑的真文案用例。
 
 ## 图片内容与扩展名不符（TVD-3MWS）
 

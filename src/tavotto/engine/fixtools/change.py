@@ -679,6 +679,13 @@ def change_python(ctx: FixContext, args: dict) -> ToolResult:
             "The failure is a folder the script itself puts on its import path that was installed for a different "
             "Python version, so changing Python cannot fix it. Use ignore_import_folder instead.",
         )
+    if isinstance(failing, dict) and failing.get("code") == "module_blocked_by_os_policy":
+        # Windows 的系统安全策略拒绝装载编译扩展（TVD-4H2M）：另一个 Python 里 pip 装出来的扩展同样没签名、同样被拦
+        return err(
+            "python_change_not_applicable",
+            "The failure is Windows' security policy refusing to load a compiled module. Another Python with freshly "
+            "installed packages is blocked the same way; explain this in one sentence and finish not_fixed.",
+        )
     if isinstance(failing, dict) and failing.get("code") == "image_format_mismatch":
         # 失败是图片内容与扩展名不符（TVD-3MWS）：与 Python 版本无关，直接用 Python 跑同样失败
         return err(

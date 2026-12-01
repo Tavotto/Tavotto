@@ -437,6 +437,34 @@ describe('失败出口不是死胡同（2026-11-10）', () => {
     it('给了 switch 仍是「改用自带的 Python」', () => {
       expect(view(cacheDenied('global'), send).primary).toEqual({ kind: 'use_builtin_python', scope: 'global' })
     })
+    // TVD-4H2M：Windows 的系统安全策略拦下编译扩展——与 interpreter_cache_denied 同一条出口，只说那一句，不摆 AI 入口
+    const policyBlocked = (params: Record<string, string>) =>
+      base({
+        outcome: { kind: 'failed', code: 'module_blocked_by_os_policy' },
+        result: { error: { code: 'module_blocked_by_os_policy', message: 'x', traceback: 'ImportError: DLL load failed', params } },
+        remedy: { kind: 'change_python', from: '3.12', to: null, env: null },
+      })
+    it('module_blocked_by_os_policy：一句话按策略与模块名选句，给了 switch 是「改用自带的 Python」，没有 AI 次入口', () => {
+      const v = view(policyBlocked({ policy: 'app_control', winerror: '4551', module: 'pandas', switch: 'project' }), send)
+      expect(v.state).toBe('os_policy')
+      expect(v.sentence.key).toBe('errorText')
+      expect(v.sentence.values.textKey).toBe('backend.module_blocked_by_os_policy_module')
+      expect(v.primary).toEqual({ kind: 'use_builtin_python', scope: 'project' })
+      expect(v.aiFix).toBe(false)
+      const line = t(String(v.sentence.values.textKey), { ns: 'errors', ...v.sentence.values })
+      expect(line).toContain('pandas')
+      expect(line).not.toContain('{{')
+    })
+    it('module_blocked_by_os_policy 失败的就是自带解释器（没有 switch）：发给我们看看；组策略、没有模块名各用自己那句', () => {
+      const v = view(policyBlocked({ policy: 'group_policy', winerror: '1260' }), send)
+      expect(v.primary).toEqual({ kind: 'feedback', label: 'sendUs' })
+      expect(v.sentence.values.textKey).toBe('backend.module_blocked_by_os_policy_group')
+      expect(v.aiFix).toBe(false)
+      const fb = view({ ...policyBlocked({ policy: 'app_control', winerror: '4551' }), remedy: { kind: 'feedback', tried: ['change_python'] } }, send)
+      expect(fb.primary).toEqual({ kind: 'feedback', label: 'sendUs' })
+      expect(fb.sentence.values.textKey).toBe('backend.module_blocked_by_os_policy')
+      expect(fb.aiFix).toBe(false)
+    })
     it('change_python 但没有目标版本：发给我们看看；没有入口时不动', () => {
       const r = base({ outcome: { kind: 'failed', code: 'python_out_of_range' }, remedy: { kind: 'change_python', from: '3.14', to: null, env: null } })
       expect(view(r, send).primary).toEqual({ kind: 'feedback', label: 'sendUs' })

@@ -1340,7 +1340,8 @@ class PreparationService:
             _attach_local_detail(
                 error, exc, sensitive=bool(plan.run is not None and plan.run.sensitive)
             )
-            if error["code"] == pool.INTERPRETER_CACHE_DENIED_CODE:
+            if error["code"] in (pool.INTERPRETER_CACHE_DENIED_CODE, pool.OS_POLICY_BLOCKED_CODE):
+                # 系统安全策略拦下编译扩展（TVD-4H2M）同一条出口：失败的就是 Tavotto 自己的解释器时没有可清的选择、不给按钮
                 switch = cache_denied_switch(
                     (plan.environment or {}).get("source", ""),
                     project_root=plan.project_root,
@@ -1895,7 +1896,7 @@ def _elapsed_ms(started_at, finished_at) -> int | None:
     return None
 
 
-#: `interpreter_cache_denied`（TVD-B6MR）的一键出口要清掉哪一层选择：失败的解释器是计划那一刻按什么来源选中的。
+#: `interpreter_cache_denied`（TVD-B6MR）与 `module_blocked_by_os_policy`（TVD-4H2M）的一键出口要清掉哪一层选择：失败的解释器是计划那一刻按什么来源选中的。
 #: 全局设置里指定的（`configured`）→ 清全局；为这个项目挑的 / 记住的用户环境 → 项目改用默认链条（`remember_default`）。
 #: Tavotto 自己的解释器（内置 / 自身 / 自建）与环境变量不在表里：清掉选择换不出别的，失败卡不给这个按钮。
 _CACHE_DENIED_SWITCH = {

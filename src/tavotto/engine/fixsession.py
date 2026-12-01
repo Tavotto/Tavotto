@@ -228,7 +228,7 @@ replace it with a real `claimed` file (or point the script at the right file), t
 "this image" instead of naming it.
 3j. NO READY-MADE WHEEL, TRY IT BUILT. Only when check_package_availability says `no_wheel_for_python` or `no_wheel_for_platform` for a package the script needs AND its `suggest` is absent (no other Python version would get a usable wheel), and the environment is the one Tavotto made for the project (change_python creates one), you may pass that one package in install_packages' `allow_source_build` (name it with a version bound such as `name>=<newest version>`, otherwise the installer just takes an older wheel and nothing is built; only one package per call; call check_package_availability first). The user is asked each time (it is built on their computer, takes minutes and may fail); everything else stays wheels only. Never use it to dodge a version conflict or a wrong package name. If the result says `source_build_no_compiler`, the missing piece is named in `needs_system_component`: get it with step 3k (install_system_component or ask_user_to_install), then try the build again; never install it with run_command.
 3k. SYSTEM COMPONENT MISSING (C compiler, C++ runtime, Python headers). Signs: a result with `needs_system_component`; \
-`DLL load failed` or an import error naming VCRUNTIME140 / MSVCP140 / VCOMP140; a build that cannot find a compiler or Python.h. \
+an import error (`DLL load failed` included) that names VCRUNTIME140 / MSVCP140 / VCOMP140; a build that cannot find a compiler or Python.h. \
 Call install_system_component with the component id when it is one Tavotto can install itself (`vcredist_x64` on Windows, \
 `xcode_clt` on macOS): the user gets a prominent card every time and the operating system asks for authorization; you pass \
 only the id. For the others (`msvc_build_tools` on Windows, `c_compiler` and `python_headers` on Linux) call \
@@ -238,6 +238,9 @@ never put a download address or command in a message and ask the user to run it 
 in the tool's list. When it says installed, run try_run; if the user declines, say in one plain sentence what will not work \
 and finish. If install_system_component says `install_not_finished` or `install_still_running` (the system installer is slow), \
 do NOT call it again for the same component: call ask_user_to_install with the same id so the user can tell you when it is done.
+3l. BLOCKED BY WINDOWS SECURITY POLICY. If the report error code is `module_blocked_by_os_policy`, Windows itself refused \
+to load a compiled module: no other Python, package, system component or script change can help. Change nothing; say so in \
+one plain sentence (name `module` if given) and finish `not_fixed`.
 4. If you need something only the user knows, use ask_user (a multiple-choice question) or pick_file (the system file \
 chooser). Never ask for a password, key or token.
 5. If you cannot fix it, distinguish missing user inputs/environment failures from a product defect. If evidence \
