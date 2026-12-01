@@ -10873,7 +10873,7 @@ export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usa
 /* ------------------- 让 AI 整理数据（ADR 0215 接线第 1 期） ------------------- */
 
 export type AiPreparePhase = 'reading' | 'writing' | 'running' | 'checking' | 'cancelling'
-export type AiPrepareState = 'running' | 'ready' | 'failed' | 'cancelled' | 'adopted'
+export type AiPrepareState = 'running' | 'ready' | 'asking' | 'failed' | 'cancelled' | 'adopted'
 /** 失败原因闭集（`prepare_session.AGENT_REASONS` + 收场） */
 export const AI_PREPARE_REASONS = ['max_turns', 'budget', 'tool_error_loop', 'auth', 'quota', 'refused', 'network', 'internal', 'cancelled', 'timeout', 'check_not_passed'] as const
 
@@ -10886,8 +10886,25 @@ export interface AiPrepareSession {
   reason: string
   last_round: { ok: boolean; reason: string } | null
   has_result: boolean
+  /** AI 在等用户回复（`asking`，或已有结果时的反问）；老后端没有这个字段 */
+  question?: boolean
+  /** 对话记录的版本号：变了才需要再取一次（轮询不带任何文字） */
+  transcript_rev?: number
   budget: { turns: [number, number]; tokens: [number, number]; seconds: [number, number]; checks: [number, number] }
   result?: { rows_in: number; rows_out: number; dropped_rows: number; columns: number; numeric_columns: number; accounting: string; determinism: string }
+}
+
+/** AI 做的四类步骤（闭集码；连着的同类并成一条，`n` 是次数） */
+export type AiPrepareStepCode = 'reading' | 'writing' | 'running' | 'checking'
+/** 对话记录的一条（`GET /api/ai/data-prepare/<sid>/transcript`）：只在内存里，不进日志 / 遥测 */
+export type AiPrepareTranscriptItem =
+  | { kind: 'user'; round: number; text: string; default: boolean }
+  | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
+  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary' }
+  | { kind: 'end'; round: number; ok: boolean; reason: string }
+export interface AiPrepareTranscript {
+  rev: number
+  items: AiPrepareTranscriptItem[]
 }
 
 const prepareInit = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -10896,6 +10913,9 @@ export const aiDataPrepareStart = (body: { data: string; instruction?: string; c
   jsonFetch<AiPrepareSession>('/api/ai/data-prepare/start', prepareInit(body), pj)
 
 export const aiDataPrepareGet = (sid: string, pj?: string | null) => jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}`, undefined, pj)
+
+export const aiDataPrepareTranscript = (sid: string, pj?: string | null) =>
+  jsonFetch<AiPrepareTranscript>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/transcript`, undefined, pj)
 
 export const aiDataPrepareCancel = (sid: string, pj?: string | null) =>
   jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)

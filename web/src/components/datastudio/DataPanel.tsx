@@ -14,7 +14,7 @@ import { useJournalCatalogStore } from '@/store/journalCatalogStore'
 import { useJournalV2Store } from '@/store/journalV2Store'
 import type { CellMode } from '@/lib/dataFigure'
 import { diffSuggestion } from '@/lib/dataUnderstanding'
-import { PrepareBox } from './PrepareBox'
+import { PrepareThread } from './PrepareThread'
 
 /**
  * 右栏「期刊」一行的写入目标：只改草稿自己的规范绑定（`dataFigureStore.setSpecBinding`），不碰任何画布的 `doc.profile`、不进撤销栈。
@@ -185,7 +185,7 @@ export function DataPanel() {
           </p>
         )}
       </header>
-      <PrepareBox />
+      <PrepareThread />
       {journalCatalogUi() && (
         <div data-data-role="journal" className="mb-3 flex flex-col gap-1">
           <Row label={rowLabel(t('journal.title', { ns: 'dialogs' }))} labelWidth={LABEL_W}>

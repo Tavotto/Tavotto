@@ -664,15 +664,14 @@ export default interface Resources {
         "recommended": "推荐"
       },
       "prepare": {
-        "again": "再改",
-        "againTip": "按你新说的这句，接着改整理好的表",
+        "asked": "想先问你一句",
         "basisB": "这张表由 AI 写的脚本整理得到",
         "cancelTip": "停下这次整理，原文件不会动。",
+        "defaultSaid": "按默认整理",
         "facts": "读进 {{read}} 行，写出 {{written}} 行，丢了 {{dropped}} 行",
         "failed": "没整理成：{{reason}}。",
         "failedPlain": "没整理成。",
-        "go": "整理",
-        "goTip": "让 AI 整理这份数据",
+        "failedTitle": "没整理成",
         "keptOld": "这一句没做成：{{reason}}。还是上一次整理的表。",
         "keptOldPlain": "这一句没做成，还是上一次整理的表。",
         "phase": {
@@ -684,9 +683,10 @@ export default interface Resources {
           "writing": "正在写整理脚本…"
         },
         "placeholder": "说说想分析什么，不写也行",
-        "placeholderMore": "接着说…",
+        "placeholderMore": "接着说，比如只要前 100 帧",
+        "placeholderReply": "回复 AI…",
+        "placeholderRetry": "换个说法再试",
         "ready": "整理好了",
-        "readySaid": "整理好了，按你说的「{{text}}」",
         "reason": {
           "auth": "连不上 AI，请检查连接",
           "budget": "这次能用的次数到头了",
@@ -700,7 +700,17 @@ export default interface Resources {
           "timeout": "等得太久，先停了",
           "tool_error_loop": "一直卡在同一个错误上"
         },
-        "restart": "重新开始"
+        "restart": "重新开始",
+        "send": "发送",
+        "step": {
+          "checking": "检查",
+          "reading": "看文件",
+          "running": "试跑",
+          "writing": "写脚本"
+        },
+        "stop": "停止",
+        "stopped": "已停下",
+        "threadLabel": "整理数据的对话"
       },
       "preview": {
         "headerPick": "哪一行是每列的名字",

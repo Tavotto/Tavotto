@@ -173,10 +173,12 @@ export function DataDraft() {
   ) : undefined
 
   let top: React.ReactNode
+  // 说一句话的空 / 失败 / 提问状态（没有候选可看）：在可用空间里水平垂直居中、文字居中、按钮在文字下面；读表中 / 出候选的状态仍从左上排
+  let centered = true
   if (problem?.kind === 'mismatch') {
     const reveal = projectRoot && canRevealInFileManager() ? () => void revealProjectFile(projectRoot, problem.script) : null
     top = (
-      <div data-studio-problem className="flex flex-col items-start gap-2">
+      <div data-studio-problem className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.result.mismatch')}</Line>
         <p className="text-sm text-ink-2">{t('dataFigureV2.problem.mismatchNext')}</p>
         <p className="max-w-full truncate font-mono text-xs text-ink-3" data-studio-script-path title={problem.script}>
@@ -201,7 +203,7 @@ export function DataDraft() {
     )
   } else if (problem?.kind === 'unwritable') {
     top = (
-      <div data-studio-problem className="flex flex-col items-start gap-2">
+      <div data-studio-problem className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.problem.unwritable')}</Line>
         <Button variant="primary" size="lg" className="mt-1" data-studio-primary onClick={() => useProjectStore.getState().showPicker()}>
           {t('dataFigureV2.problem.otherFolder')}
@@ -212,7 +214,7 @@ export function DataDraft() {
     const err = problem?.kind === 'commit' ? problem.error : error
     const canRetry = problem?.kind !== 'commit' || problem.retryable
     top = (
-      <div data-studio-problem className="flex flex-col items-start gap-2">
+      <div data-studio-problem className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.draft.failed')}</Line>
         {err && <p className="text-sm text-ink-2">{fm(err)}</p>}
         {canRetry && (
@@ -225,7 +227,7 @@ export function DataDraft() {
   } else if (group && (phase === 'mergeFailed' || (phase === 'nothing' && reasons.includes('table_not_found')))) {
     // 合画的出路（`MERGE_FAILURE_CODES` 里的稳定码，以及某份表不在了的 `nothing`）：一句话 + 回到「各画一张」（它的出路）——恢复刚才的选择、回数据抽屉、直接开始
     top = (
-      <div data-studio-problem data-studio-group-problem={phase} className="flex flex-col items-start gap-2">
+      <div data-studio-problem data-studio-group-problem={phase} className="flex flex-col items-center gap-2">
         <Line>{phase === 'mergeFailed' ? (error ? fm(error) : t('dataFigureV2.draft.failed')) : t('dataFigureV2.reason.table_not_found')}</Line>
         <Button variant="primary" size="lg" className="mt-1" data-studio-primary data-studio-group-each onClick={() => useDataBatchStore.getState().drawEach(group)}>
           {t('dataFigureV2.batch.draw')}
@@ -243,7 +245,7 @@ export function DataDraft() {
     top = <Line anchor="data-studio-nothing">{first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic')}</Line>
   } else if (phase === 'cancelled') {
     top = (
-      <div data-studio-cancelled className="flex flex-col items-start gap-2">
+      <div data-studio-cancelled className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.draft.cancelled')}</Line>
         <Button variant="primary" size="lg" className="mt-1" data-studio-primary data-studio-retry onClick={() => void st().retry()}>
           {t('dataFigureV2.draft.readAgain')}
@@ -251,8 +253,10 @@ export function DataDraft() {
       </div>
     )
   } else if (phase === 'reading') {
+    centered = false
     top = large ? <LargeReadLine /> : <p className="text-base text-ink-2" role="status">{t('dataFigureV2.working.reading')}</p>
   } else {
+    centered = false
     const pending = phase === 'loading' || phase === 'idle'
     top = (
       <>
@@ -280,7 +284,13 @@ export function DataDraft() {
       className="absolute inset-0 z-sticky flex flex-col bg-surface"
     >
       <div key={`top|${selected.path}|${selected.sheet}`} className="min-h-0 flex-1 animate-fade-in overflow-auto px-7 pb-6 pt-5" style={{ containerType: 'size' }}>
-        {top}
+        {centered ? (
+          <div data-draft-centered className="flex min-h-full flex-col items-center justify-center text-center">
+            {top}
+          </div>
+        ) : (
+          top
+        )}
       </div>
       {!noStrip && (
         <DataStrip

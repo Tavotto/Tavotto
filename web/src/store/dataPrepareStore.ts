@@ -7,9 +7,11 @@ import {
   aiDataPrepareDiscard,
   aiDataPrepareGet,
   aiDataPrepareStart,
+  aiDataPrepareTranscript,
   backendErrorMsg,
   type AiDataUnderstandingChoice,
   type AiPrepareSession,
+  type AiPrepareTranscriptItem,
 } from '@/lib/api'
 import { armPrepareTimer, cancelPrepareTimer } from '@/lib/prepareTimer'
 import { currentProjectId } from '@/lib/session'
@@ -18,11 +20,13 @@ import { useUiStore } from '@/store/uiStore'
 import type { UiMessage } from '@/i18n'
 
 /**
- * 「让 AI 整理数据」的页面状态（ADR 0215 接线第 1 期的接口；界面是数据页右栏的一个输入框，`PrepareBox`）。
+ * 「让 AI 整理数据」的页面状态（ADR 0215 接线第 1 期的接口 + 2026-12-01 修订「整理是一段对话」；界面是数据页右栏的一段对话，`PrepareThread`）。
  *
  * 每个（项目, 数据文件）一个会话。起 / 接着说 / 取消 / 弃用各一个动作，轮询只有一个计时器（有会话在跑才转）。
  * 整理好（`ready`）就用 `dataFigureStore.applyPrepared` 出备选——备选区原样显示，不在这里另造。
- * 用户说过的话只在内存里（后端的轮询不回话）：`said` 是成功的那几轮的话，`pending` 是在跑的这一句。
+ * 对话（用户的话 / AI 的每一步与说的话）只在内存里：轮询只带整数 `transcript_rev`，它变了才 `GET …/transcript` 整份取一次
+ * （后端会事后把最后一条 note 改成 summary / question，所以整份替换）。**不写任何持久化、不进遥测、不进 console。**
+ * `question` = AI 在等用户回复（`asking`，或已有结果时的反问）：认它，不认 `state`。
  * 项目代际：会话带着发起时的 `pj` 与 `dataFigureEpoch()`，回来对不上就丢（同 `dataFigureStore`）。
  */
 export interface PrepareSess {
@@ -36,10 +40,14 @@ export interface PrepareSess {
   reason: string
   lastRound: AiPrepareSession['last_round']
   result: AiPrepareSession['result'] | null
-  /** 成功的那几轮用户说的话（空话 = 用默认要求，不记） */
-  said: string[]
-  /** 正在跑的这一句（成功才并进 `said`） */
-  pending: string
+  /** AI 在等用户回复 */
+  question: boolean
+  /** 服务器说的对话记录版本 / 手里这份的版本 */
+  serverRev: number
+  rev: number
+  items: AiPrepareTranscriptItem[]
+  /** 刚交出去的这一句（对话记录还没取回来时先画一个气泡；`''` = 没写、按默认要求；`null` = 没有在途的） */
+  pending: string | null
 }
 
 interface PrepareStore {
@@ -53,6 +61,8 @@ interface PrepareStore {
   cancel: (path: string) => Promise<void>
   /** 放下这个文件上的会话（预算用完想重来 / 整理失败想清掉），读回原始文件 */
   restart: (path: string) => Promise<void>
+  /** 对话记录落后于服务器就再取一次（界面挂载时补一次；取不到下一拍再来） */
+  refreshTranscript: (path: string) => Promise<void>
   clear: () => void
 }
 
@@ -61,6 +71,9 @@ export const prepareKey = (path: string, pj: string | null = currentProjectId())
 let rid = 0
 const newRid = (): string => `prep-${Date.now().toString(36)}-${(rid++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const POLL_MS = 1000
+
+/** 这些状态下用户再说一句 = 同一个会话的下一轮（`continue`）；`adopted` / 没有会话 = 重新起 */
+const CONTINUABLE: AiPrepareSession['state'][] = ['ready', 'asking', 'failed', 'cancelled']
 
 /** 后端说这条路根本不可用：输入框要收起来（不是一次性的失败） */
 const UNAVAILABLE_CODES = ['prepare_no_connection', 'prepare_disabled', 'taf_disabled']
@@ -78,17 +91,37 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       return { sessions }
     })
 
-  const fromServer = (cur: PrepareSess, s: AiPrepareSession): PrepareSess => {
-    let said = cur.said
-    let pending = cur.pending
-    // 一轮收场（回到 ready / 失败）：成功的并进说过的话；失败的丢掉这一句
-    const roundOver = s.state !== 'running' && cur.pending !== ''
-    const okRound = s.state === 'ready' && (s.round === 1 || s.last_round?.ok === true)
-    if (roundOver) {
-      if (okRound) said = [...said, cur.pending]
-      pending = ''
+  const fromServer = (cur: PrepareSess, s: AiPrepareSession): PrepareSess => ({
+    ...cur,
+    state: s.state,
+    round: s.round,
+    phase: s.phase,
+    reason: s.reason,
+    lastRound: s.last_round,
+    result: s.result ?? null,
+    question: s.question === true,
+    serverRev: typeof s.transcript_rev === 'number' ? Math.max(cur.serverRev, s.transcript_rev) : cur.serverRev,
+    pending: s.state === 'running' ? cur.pending : null,
+  })
+
+  /** 对话记录：同一个会话同一时刻只有一个请求在飞；落后就补，最多连取三次 */
+  const loading = new Set<string>()
+  const loadTranscript = async (key: string) => {
+    if (loading.has(key)) return
+    loading.add(key)
+    try {
+      for (let i = 0; i < 3; i++) {
+        const cur = get().sessions[key]
+        if (!cur || cur.serverRev <= cur.rev) return
+        const r = await aiDataPrepareTranscript(cur.sid, cur.pj)
+        if (cur.epoch !== dataFigureEpoch()) return
+        patch(key, (c) => (c.sid === cur.sid && r.rev >= c.rev ? { ...c, rev: r.rev, serverRev: Math.max(c.serverRev, r.rev), items: r.items } : c))
+      }
+    } catch {
+      // 没取到：版本号还是落后，下一拍轮询 / 界面挂载时再取
+    } finally {
+      loading.delete(key)
     }
-    return { ...cur, state: s.state, round: s.round, phase: s.phase, reason: s.reason, lastRound: s.last_round, result: s.result ?? null, said, pending }
   }
 
   /** 整理好的表出备选：这份文件此刻就是右栏在看的那份才做；不是（或出图中）留给 `PrepareBox` 回来时补 */
@@ -110,9 +143,12 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
           if (cur.epoch !== dataFigureEpoch()) return
           patch(key, (c) => fromServer(c, s))
           const next = get().sessions[key]
-          // 第一轮被取消 / 已经采用：本地不留（接着说的那一轮被取消会回到 ready，不在这里）
-          if (next && (next.state === 'cancelled' || next.state === 'adopted')) patch(key, () => null)
-          else if (next) applyIfShown(next)
+          // 已经采用：本地不留。第一轮被取消的会话留着——还能在同一个会话里接着说
+          if (next && next.state === 'adopted') patch(key, () => null)
+          else if (next) {
+            applyIfShown(next)
+            void loadTranscript(key)
+          }
         } catch (e) {
           if (cur.epoch !== dataFigureEpoch()) return
           // 会话没了（过期 / 后端重启）：当没有过；别的失败下一拍再问
@@ -155,14 +191,25 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       const pj = currentProjectId()
       const ep = dataFigureEpoch()
       const key = prepareKey(path, pj)
-      const cur = get().sessions[key]
+      let cur: PrepareSess | undefined = get().sessions[key]
       const instruction = text.trim()
+      if (cur?.state === 'running') return false
       set((st) => ({ errors: { ...st.errors, [key]: null } }))
       try {
         let s: AiPrepareSession
-        if (cur && cur.state === 'ready') {
-          s = await aiDataPrepareContinue(cur.sid, { instruction, client_request_id: newRid() }, pj)
+        // 还有这份文件的会话（整理好 / AI 在问 / 没做成 / 取消了）= 同一段对话接着说；没有或已采用 = 重新起
+        if (cur && CONTINUABLE.includes(cur.state)) {
+          try {
+            s = await aiDataPrepareContinue(cur.sid, { instruction, client_request_id: newRid() }, pj)
+          } catch (e) {
+            // 会话已经被后端清掉了：当没有过，退回重新起（旧记录一并丢）
+            if (codeOfError(e) !== 'prepare_not_found') throw e
+            patch(key, () => null)
+            cur = undefined
+            s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
+          }
         } else {
+          cur = undefined
           s = await aiDataPrepareStart({ data: path, ...(instruction ? { instruction } : {}), client_request_id: newRid() }, pj)
         }
         if (ep !== dataFigureEpoch()) return false
@@ -170,7 +217,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
           sessions: {
             ...st.sessions,
             [key]: {
-              ...(cur && cur.state === 'ready' ? cur : { said: [] }),
+              ...(cur ?? { rev: 0, items: [] }),
               sid: s.sid,
               path,
               pj,
@@ -181,11 +228,14 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
               reason: s.reason,
               lastRound: s.last_round,
               result: s.result ?? null,
-              pending: instruction,
+              question: s.question === true,
+              serverRev: typeof s.transcript_rev === 'number' ? Math.max(cur?.sid === s.sid ? cur.serverRev : 0, s.transcript_rev) : (cur?.serverRev ?? 0),
+              pending: s.state === 'running' ? instruction : null,
             } as PrepareSess,
           },
         }))
         schedule()
+        void loadTranscript(key)
         return true
       } catch (e) {
         if (ep !== dataFigureEpoch()) return false
@@ -201,10 +251,9 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       try {
         const s = await aiDataPrepareCancel(cur.sid, cur.pj)
         if (cur.epoch !== dataFigureEpoch()) return
+        // 取消的会话留着：第一轮取消 = 没有结果、可以在同一个会话里接着说；接着说的那一轮取消 = 回到 ready（上一张表还在）
         patch(key, (c) => fromServer(c, s))
-        // 第一轮取消 = 会话没了；接着说的那一轮取消 = 回到 ready（上一张表还在）
-        const next = get().sessions[key]
-        if (next && next.state === 'cancelled') patch(key, () => null)
+        void loadTranscript(key)
       } catch {
         // 没取消成：轮询会照常反映真实状态
       }
@@ -220,6 +269,10 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       await aiDataPrepareDiscard(cur.sid, cur.pj).catch(() => undefined)
       const df = useDataFigureStore.getState()
       if (df.prepared === cur.sid) df.clearPrepared()
+    },
+
+    refreshTranscript: async (path) => {
+      await loadTranscript(prepareKey(path))
     },
 
     clear: () => {
