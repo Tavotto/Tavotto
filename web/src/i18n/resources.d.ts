@@ -7747,6 +7747,8 @@ export default interface Resources {
       "axesHint": "填原图坐标轴两端的刻度值",
       "axesNodes": "要替换的轴区域节点（每行一个）",
       "axesNodesHelp": "选择原图中的轴、刻度和标签区域；这些区域会按数据重算。未选择的注释与装饰保持原样。",
+      "axesRead": "已从原图读出，核对一下就行",
+      "axesReadOne": "{{read}} 轴已从原图读出，{{todo}} 轴请填两端的刻度值",
       "axis": {
         "x": "X 轴校准（两个参考值）",
         "y": "Y 轴校准（两个参考值）"
