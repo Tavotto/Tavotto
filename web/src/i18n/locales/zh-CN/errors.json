@@ -1075,7 +1075,9 @@
     "colorbarRangeClippedBoth": "色标范围为 {{vmin}}–{{vmax}}，而数据范围为 {{dataMin}}–{{dataMax}}；超出部分显示为端点颜色，色条两端未标出延伸箭头，读者无法看出数据被截断。",
     "colorbarRangeClippedMax": "数据最大值为 {{dataMax}}，高于色标上限 {{vmax}}；超出部分显示为端点颜色，色条上端未标出延伸箭头，读者无法看出数据被截断。",
     "colorbarRangeClippedMin": "数据最小值为 {{dataMin}}，低于色标下限 {{vmin}}；超出部分显示为端点颜色，色条下端未标出延伸箭头，读者无法看出数据被截断。",
-    "twinAxisColorMismatch": "该坐标轴为{{axis}}，与另一坐标轴上的数据相同，而本轴所属数据为{{series}}，可能被误读为另一组数据的坐标轴。"
+    "twinAxisColorMismatch": "该坐标轴为{{axis}}，与另一坐标轴上的数据相同，而本轴所属数据为{{series}}，可能被误读为另一组数据的坐标轴。",
+    "annotationTargetHidden": "标注指向的位置超出了坐标范围，该标注（文字与箭头）因此未被绘制。",
+    "annotationTargetOutside": "箭头指向坐标范围之外的位置，未指向图中的任何数据。"
   },
   "problems": {
     "dpiJournalSourceUnverified": "此阈值的期刊出处未在当前快照中核实",
@@ -1217,6 +1219,7 @@
       "tick-direction": "刻度朝向不符规范",
       "tick-label-count": "刻度标签过多",
       "twin-axis-color-mismatch": "坐标轴颜色与所属数据不一致",
+      "annotation-target-outside": "标注指向坐标范围之外",
       "unapplied-override": "修改还没应用"
     },
     "unit": {

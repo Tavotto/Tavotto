@@ -325,6 +325,9 @@ _RELATION_ISSUE_CHECKS = (
     "colorbar-range-clipped",
     "twin-axis-color-mismatch",
     "colorbar-range-differs",
+    "annotation-target-outside",
+    "annotation-target-blank",
+    "significance-marker-misplaced",
 )
 _CLIP_SIDE_WORDS = {"min": "低端", "max": "高端"}
 _TWIN_PART_WORDS = {"label": "标签", "ticks": "刻度字"}
@@ -428,6 +431,46 @@ def relation_facts(manifest: object) -> list[str]:
                 f"子图编号（推断，按文字与位置认的）：{' '.join(labels)}——{what}；"
                 "若这些确是子图编号，建议从 a 起按阅读顺序（先上后下、先左后右）连续编号、写法统一"
             )
+        elif check in ("annotation-target-outside", "annotation-target-blank"):
+            values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
+            text = str(detail.get("text") or "").strip()
+            lab = f"「{text}」" if text else "（无文字的）"
+            at = (
+                f"（{values.get('x')}, {values.get('y')}）"
+                if isinstance(values.get("x"), str) and isinstance(values.get("y"), str)
+                else ""
+            )
+            if check == "annotation-target-blank":
+                gap = values.get("gap")
+                far = (
+                    f"，离最近的数据约有坐标区短边的 {round(gap * 100)}%"
+                    if isinstance(gap, (int, float))
+                    else ""
+                )
+                lines.append(
+                    f"关系（{sure}）：标注{lab}的箭头指向{at or '的位置'}{far}，可能没有指到要标的点——核对 xy；"
+                    "若本意就是指一片区域，不用改"
+                )
+            elif "hidden" in props:
+                lines.append(
+                    f"关系（{sure}）：标注{lab}指向的位置{at}超出了坐标范围，matplotlib 默认不画这种标注，它（文字与箭头）"
+                    "在图上消失了——改法：改正 xy 或放宽坐标范围；确要指到范围外时给 annotate 加 annotation_clip=False"
+                )
+            else:
+                lines.append(
+                    f"关系（{sure}）：标注{lab}的箭头指向坐标范围之外{at}，指不到图中的数据——改法：核对 xy，或放宽坐标范围"
+                )
+        elif check == "significance-marker-misplaced":
+            text = str(detail.get("text") or "").strip()
+            what = []
+            if "off_group" in props:
+                what.append(
+                    "所在横线有一端没有落在任何一根柱上，比较的可能不是图中的两组（核对横线两端的 x）"
+                )
+            if "below_line" in props:
+                what.append("位于横线下方，与横线错位（一般放在横线正上方，va='bottom'）")
+            if what:
+                lines.append(f"显著性标记（推断，按位置认的）：「{text}」" + "；".join(what))
         elif check == "errorbar-meaning":
             stated = [s for s in detail.get("stated") or [] if isinstance(s, str)]
             if stated:

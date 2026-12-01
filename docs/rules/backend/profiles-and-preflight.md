@@ -167,6 +167,12 @@ order: 260
   同样只折叠、golden `relation-colorbar-*` / `relation-twin-*` / `relation-phase2-*`。`colorbar-range-differs`（同名色条范围不一）、
   `axis-unit-missing`、`panel-label-inconsistent` 只给事实块：前两类不一致进关系段，双轴归属（`figure_facts.twin_axis_facts`）是中性事实，
   排在版面事实**之后**、额度不够先省它；色条全部比过且都覆盖数据时关系段说一句否定事实。
+- **关系层第 3 期（ADR 0219，V-017）**：`figrelations.build` 再认两种——标注箭头 ↔ 目标（只看有箭头、`xycoords="data"`、直角坐标轴的注释）与
+  显著性标记 ↔ 组。进问题面板的只有 `annotation-target-outside`（`certain`，suggestion，`RELATION_PROPS` = `hidden` / `outside` 恰好一个；
+  `hidden` 用 Matplotlib 自己的 `_check_xy`，主语是所在子图、箭头记 `other`；文案 key `annotationTarget{Hidden,Outside}`，同面板并条时取 hidden），
+  golden `relation-annotation-*` / `relation-phase3-*`。`annotation-target-blank`（指向空白）与 `significance-marker-misplaced`（`off_group` / `below_line`）
+  只给事实块；推断关系 `annotation->target`、`significance->groups`（带 `side`）只进 `relations`，不联动、不进面板。像素距离共用 `MAX_MATCH_POINTS` 预算，
+  量不了的坐标区（图像、网格、等值线）不判空白。
 - 文档里存**绑定 + 绑定那一刻的规则全文快照**（`FigureDocument.profile`，可选，
   schema 仍是 2）：`{id, journal?, snapshot?, snapshotVersion?, follow?}`。ADR 0029
   之前这里只存 `{id, journal}`，于是改一次全局规范，上个月定稿的图会**悄悄换一套

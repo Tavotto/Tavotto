@@ -937,12 +937,14 @@ RELATION_CHECKS = (
     "condition-style-mismatch",
     "colorbar-range-clipped",
     "twin-axis-color-mismatch",
+    "annotation-target-outside",
 )
 #: 每条检查认的属性闭集（也是文案 key 的后缀；顺序 = 关系层报告的先后）
 RELATION_PROPS = {
     "condition-style-mismatch": ("color", "marker"),
     "colorbar-range-clipped": ("min", "max"),
     "twin-axis-color-mismatch": ("label", "ticks"),
+    "annotation-target-outside": ("hidden", "outside"),
 }
 _RELATION_KEY_SUFFIX = {"color": "Color", "marker": "Marker"}
 
@@ -1050,6 +1052,26 @@ def _check_figure_relations(
                 gids=[subject],
                 detail={"other": other, "props": props, "values": {"axis": axis_c, "series": own}},
                 worse=len(props),
+            )
+            continue
+        if check == "annotation-target-outside":
+            props = [p for p in f.get("props") or [] if p in allowed]
+            if len(props) != 1:
+                continue
+            # hidden：matplotlib 按 annotation_clip 整条没画；outside：画了，箭头伸出坐标区
+            hidden = props[0] == "hidden"
+            label = raw_detail.get("text") if isinstance(raw_detail.get("text"), str) else ""
+            sink.add(
+                check,
+                "标注指向的位置超出了坐标范围，该标注没有画出来"
+                if hidden
+                else "箭头指向坐标范围之外，没有指向图中的数据",
+                message=("annotationTargetHidden" if hidden else "annotationTargetOutside", {}),
+                object_ids=[pid],
+                gids=[subject],
+                detail={"other": other, "props": props, "text": label},
+                # 同一面板两种都有时并成一条：没画出来的那种更严重，文案取它
+                worse=2 if hidden else 1,
             )
             continue
         props = [p for p in f.get("props") or [] if p in allowed and _pair(raw_values.get(p))]

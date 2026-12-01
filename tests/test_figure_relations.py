@@ -28,6 +28,7 @@ RULES = {
     "condition-style-mismatch": "suggestion",
     "colorbar-range-clipped": "suggestion",
     "twin-axis-color-mismatch": "suggestion",
+    "annotation-target-outside": "suggestion",
 }
 #: 关系层可能牵动的全部预检 id（图例那条是 main 的 `legend-style-mismatch`）
 ALL_RULES = (*RULES, "legend-style-mismatch")
@@ -74,6 +75,11 @@ def test_check_ids_are_one_closed_set_on_both_engine_sides():
         "condition-style-mismatch",
         "colorbar-range-clipped",
         "twin-axis-color-mismatch",
+        "annotation-target-outside",
+    )
+    assert (
+        tuple(figrelations.ANNOTATION_OUTSIDE_PROPS)
+        == preflight.RELATION_PROPS["annotation-target-outside"]
     )
     assert (
         tuple(figrelations.CONDITION_PROPS) == preflight.RELATION_PROPS["condition-style-mismatch"]
@@ -632,6 +638,10 @@ REAL_SCRIPTS = (
     "tests/compat/cases/core_artists/ca_legend_colorbar.py",
     "tests/compat/cases/metamorphic/mm_imagecbar_oo.py",
     "tests/acceptance/corpus/c02_axes_and_scales.py",
+    # 第 3 期：带 annotate 箭头的真脚本
+    "tests/compat/cases/metamorphic/mm_annotated_oo.py",
+    "tests/compat/cases/metamorphic/mm_annotated_helper.py",
+    "tests/compat/cases/core_artists/ca_text_shapes.py",
     "tests/acceptance/corpus/c03_text_legend_images.py",
 )
 
@@ -651,6 +661,12 @@ def test_real_scripts_in_the_repo_are_not_flagged(tmp_path, rel):
             assert man["relations"]["status"] == "ok", (rel, stem)
             certain = [f for f in man["relations"]["findings"] if f["confidence"] == "certain"]
             assert [f for f in certain if f["check"] in RULES] == [], (rel, stem)
+            # 第 3 期的推断档也不许在真脚本上冒出来（指向空白、显著性错位都只给助手，但误报照样误导）
+            assert [
+                f
+                for f in man["relations"]["findings"]
+                if f["check"] in ("annotation-target-blank", "significance-marker-misplaced")
+            ] == [], (rel, stem)
             for pid in PROFILES:
                 assert [i for i in _issues(man, pid) if i["id"] in ALL_RULES] == [], (
                     rel,
@@ -896,3 +912,184 @@ def test_clip_check_skips_oversized_arrays_before_converting(monkeypatch):
 
     assert figrelations._clip_sides(_Cb(), m) is None
     assert calls == []
+
+
+# ------------------------------ 第 3 期：标注箭头 ↔ 目标 ------------------------------
+_ARROWS = """    fig, ax = plt.subplots(figsize=(5, 4))
+    x = np.linspace(0, 3, 60)
+    ax.plot(x, x ** 2, label="fit")
+    ax.annotate("on", xy=(2, 4), xytext=(2.0, 0.6), arrowprops=dict(arrowstyle="->"))
+    ax.annotate("hidden", xy=(10, 4), xytext=(2.0, 1.4), arrowprops=dict(arrowstyle="->"))
+    ax.annotate("outside", xy=(10, 4), xytext=(2.0, 2.2), arrowprops=dict(arrowstyle="->"),
+                annotation_clip=False)
+    ax.annotate("blank", xy=(0.4, 8.5), xytext=(1.5, 2), arrowprops=dict(facecolor="k", shrink=0.05))
+    ax.annotate("edge", xy=(3, 9), xytext=(1.2, 0.5), arrowprops=dict(arrowstyle="->"))
+    # 无头 / 双头：标尺、显著性横线一类，不问它指没指到数据
+    ax.annotate("", xy=(0.3, 9.3), xytext=(1.2, 9.3), arrowprops=dict(arrowstyle="<->"))
+    # 目标不是数据坐标：不认
+    ax.annotate("frac", xy=(0.1, 0.9), xycoords="axes fraction", xytext=(1.5, 3),
+                arrowprops=dict(arrowstyle="->"))
+    # 文字没箭头：不认
+    ax.annotate("plain", xy=(10, 2))
+    # 指着图内的文字框：是「指向另一元素」，不算空白
+    ax.text(0.2, 3.5, "region A")
+    ax.annotate("to text", xy=(0.35, 3.6), xytext=(2.4, 3.2), arrowprops=dict(arrowstyle="->"))
+    ax.set_xlim(0, 3)
+    ax.set_ylim(0, 10)
+    fig.savefig("a.png")
+"""
+
+
+def _arrow(m: dict, n: int) -> str:
+    return f"axes_0.texts_{n}.arrow"
+
+
+@needs_worker
+def test_annotation_targets(tmp_path):
+    m = _render(_write(tmp_path, _ARROWS), "figure.py", "a")
+    outside = {f["subject"]: f for f in _findings(m, "annotation-target-outside")}
+    # 默认 annotation_clip：整条没画 → 主语是所在子图，箭头记在 other；画出来的那条主语是箭头
+    assert set(outside) == {"axes_0", _arrow(m, 2)}, outside
+    assert outside["axes_0"]["props"] == ["hidden"]
+    assert outside["axes_0"]["other"] == _arrow(m, 1)
+    assert outside[_arrow(m, 2)]["props"] == ["outside"]
+    assert all(f["confidence"] == "certain" for f in outside.values())
+    blank = _findings(m, "annotation-target-blank")
+    assert [f["subject"] for f in blank] == [_arrow(m, 3)]
+    assert blank[0]["confidence"] == "inferred"
+    rels = {
+        (r["from"], r["to"])
+        for r in m["relations"]["relations"]
+        if r["type"] == "annotation->target"
+    }
+    assert (_arrow(m, 0), "axes_0.lines_0") in rels
+    assert (_arrow(m, 4), "axes_0.lines_0") in rels
+    assert all(
+        r["confidence"] == "inferred"
+        for r in m["relations"]["relations"]
+        if r["type"] == "annotation->target"
+    )
+    # 问题面板只收确定档的两条；同一面板并成一条（sink 按检查 id 合并），文案取更严重的「没画出来」
+    issues = _relation_issues(m)
+    assert [(i["id"], sorted(i["gids"])) for i in issues] == [
+        ("annotation-target-outside", sorted(["axes_0", _arrow(m, 2)]))
+    ]
+    assert issues[0]["message"]["key"] == "annotationTargetHidden"
+    facts = "\n".join(figure_facts.figure_facts(m))
+    assert "「hidden」" in facts and "annotation_clip=False" in facts
+    assert "「outside」" in facts
+    assert "「blank」" in facts and "没有指到" in facts
+    for quiet in ("「on」", "「edge」", "「frac」", "「plain」", "「to text」"):
+        assert quiet not in facts, quiet
+
+
+@needs_worker
+def test_annotation_blank_is_not_judged_over_images(tmp_path):
+    """坐标区里有图像：整片都可能是数据，「指向空白」认不准就不认；越界照样是确定的。"""
+    body = """    fig, ax = plt.subplots()
+    ax.imshow(np.random.default_rng(0).random((8, 8)), extent=(0, 8, 0, 8))
+    ax.annotate("cell", xy=(6, 6), xytext=(1, 1), arrowprops=dict(arrowstyle="->"))
+    ax.annotate("far", xy=(20, 6), xytext=(1, 2), arrowprops=dict(arrowstyle="->"), annotation_clip=False)
+    fig.savefig("a.png")
+"""
+    m = _render(_write(tmp_path, body), "figure.py", "a")
+    assert _findings(m, "annotation-target-blank") == []
+    assert [f["props"] for f in _findings(m, "annotation-target-outside")] == [["outside"]]
+
+
+# ------------------------------ 第 3 期：显著性标记 ↔ 组 ------------------------------
+_SIG = """    fig, ax = plt.subplots(figsize=(5, 4))
+    ax.bar([0, 1, 2], [3, 4, 5], color="0.7")
+    ax.plot([0, 0, 1, 1], [5.2, 5.5, 5.5, 5.2], color="k")
+    ax.text(0.5, 5.5, "*", ha="center", va="bottom")
+    ax.plot([1, 1, 2.7, 2.7], [6.2, 6.5, 6.5, 6.2], color="k")
+    ax.text(1.85, 6.5, "**", ha="center", va="bottom")
+    ax.plot([0, 2], [7.5, 7.5], color="k")
+    ax.text(1, 7.5, "ns", ha="center", va="top")
+    ax.annotate("", xy=(0, 8.5), xytext=(2, 8.5), arrowprops=dict(arrowstyle="-"))
+    ax.text(1, 8.6, "p < 0.01", ha="center", va="bottom")
+    ax.set_ylim(0, 10)
+    fig.savefig("s.png")
+"""
+
+
+@needs_worker
+def test_significance_markers(tmp_path):
+    m = _render(_write(tmp_path, _SIG), "figure.py", "s")
+    found = {f["subject"]: f for f in _findings(m, "significance-marker-misplaced")}
+    assert {k: v["props"] for k, v in found.items()} == {
+        "axes_0.texts_1": ["off_group"],  # ** 的横线右端在 2.7，没有柱
+        "axes_0.texts_2": ["below_line"],  # ns 用 va="top" 挂在横线下面
+    }
+    assert found["axes_0.texts_1"]["other"] == "axes_0.lines_1"
+    assert all(f["confidence"] == "inferred" for f in found.values())
+    groups = sorted(
+        (r["from"], r["side"], r["to"])
+        for r in m["relations"]["relations"]
+        if r["type"] == "significance->groups"
+    )
+    assert ("axes_0.texts_0", "left", "axes_0.barseries_0.bar_0") in groups
+    assert ("axes_0.texts_0", "right", "axes_0.barseries_0.bar_1") in groups
+    # 注释画的无头横线也认
+    assert ("axes_0.texts_4", "right", "axes_0.barseries_0.bar_2") in groups
+    assert not any(g[0] == "axes_0.texts_1" and g[1] == "right" for g in groups)
+    facts = "\n".join(figure_facts.figure_facts(m))
+    assert "「**」" in facts and "「ns」" in facts
+    assert "「*」" not in facts and "「p < 0.01」" not in facts
+    assert _relation_issues(m) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        (
+            # 两条横线都在星号下方 1.5 个字高内：配对有歧义，什么都不说
+            """    ax.plot([0, 2.7], [5.75, 5.75], color="k")
+    ax.plot([0, 2.7], [5.9, 5.9], color="k")
+    ax.text(1, 5.95, "*", ha="center", va="bottom")
+""",
+            "ambiguous",
+        ),
+        (
+            # 两端落在同一根柱上：是柱顶的帽，不是比较横线
+            """    ax.plot([0.8, 1.2], [4.3, 4.3], color="k")
+    ax.text(1, 4.3, "*", ha="center", va="top")
+""",
+            "cap",
+        ),
+        (
+            # 有图例标签的水平线是数据，不是显著性横线
+            """    ax.plot([0, 2.7], [5.5, 5.5], color="k", label="threshold")
+    ax.text(1, 5.5, "*", ha="center", va="top")
+""",
+            "labelled",
+        ),
+    ],
+)
+@needs_worker
+def test_significance_says_nothing_when_unsure(tmp_path, body, why):
+    full = (
+        """    fig, ax = plt.subplots()
+    ax.bar([0, 1, 2], [3, 4, 5], color="0.7")
+"""
+        + body
+        + """    ax.set_ylim(0, 8)
+    fig.savefig("s.png")
+"""
+    )
+    m = _render(_write(tmp_path, full), "figure.py", "s")
+    assert _findings(m, "significance-marker-misplaced") == [], why
+
+
+@needs_worker
+def test_significance_without_bars_never_says_off_group(tmp_path):
+    """箱线图 / 散点的「组」在哪认不准：没有竖直柱就不判端点，只看星号在不在横线上方。"""
+    body = """    fig, ax = plt.subplots()
+    ax.boxplot([[1, 2, 3, 4], [2, 3, 4, 5], [3, 4, 5, 6]])
+    ax.plot([1, 1, 3.6, 3.6], [6.5, 6.8, 6.8, 6.5], color="k")
+    ax.text(2.3, 6.8, "*", ha="center", va="bottom")
+    ax.set_ylim(0, 8)
+    fig.savefig("s.png")
+"""
+    m = _render(_write(tmp_path, body), "figure.py", "s")
+    assert _findings(m, "significance-marker-misplaced") == []

@@ -1,7 +1,7 @@
-"""图的科研关系层（ADR 0219 第 1、2 期）：worker 建 manifest 时认出元素之间的关系，写成只读字段 `relations`。
+"""图的科研关系层（ADR 0219 第 1–3 期）：worker 建 manifest 时认出元素之间的关系，写成只读字段 `relations`。
 
 元素表里只有逐个元素的事实；这里补上**元素之间**的：哪个图例项代表哪条曲线、哪组误差线属于哪个系列、哪几个子图里
-是同一个条件；第 2 期加上色条 ↔ 映射数据、双轴 ↔ 系列（确定档）与轴标签单位、子图编号（推断档，只给助手）。依据只有这几种——创建图例时实际传入的 artist（`figcapture` 捕获、`legendmodel.bind_verified_sources`
+是同一个条件；第 2 期加上色条 ↔ 映射数据、双轴 ↔ 系列（确定档）与轴标签单位、子图编号（推断档，只给助手）；第 3 期加上标注箭头 ↔ 目标（越界是确定档，指向空白是推断档）与显著性标记 ↔ 组（推断档，只给助手）。依据只有这几种——创建图例时实际传入的 artist（`figcapture` 捕获、`legendmodel.bind_verified_sources`
 确证）、`ErrorbarContainer`、渲染后的 artist 属性、数据坐标的逐点重合；不读脚本、不读数据文件、不跑额外代码（ADR 0219 §一 / §六）。
 
 输出（`build`）：
@@ -52,6 +52,8 @@ REL_SAME_CONDITION = "same_condition"
 REL_COLORBAR = "colorbar->mappable"
 REL_SERIES_AXIS = "series->axis"
 REL_PANEL_LABEL = "panel_label->panel"
+REL_ANNOTATION = "annotation->target"
+REL_SIGNIFICANCE = "significance->groups"
 
 #: 预检会折叠的发现（预检 id；严重度只从 profile 来；只折叠 `certain` 的）。图例 ↔ 系列不在这里：它的发现只有一份，
 #: 即图例项元素上的 `legend_style_mismatch`（预检 `legend-style-mismatch`），这里只建关系、不另出发现
@@ -59,17 +61,28 @@ CHECK_ERRORBAR = "errorbar-color-mismatch"
 CHECK_CONDITION = "condition-style-mismatch"
 CHECK_COLORBAR_CLIPPED = "colorbar-range-clipped"
 CHECK_TWIN_AXIS_COLOR = "twin-axis-color-mismatch"
-ISSUE_CHECKS = (CHECK_ERRORBAR, CHECK_CONDITION, CHECK_COLORBAR_CLIPPED, CHECK_TWIN_AXIS_COLOR)
+CHECK_ANNOTATION_OUTSIDE = "annotation-target-outside"
+ISSUE_CHECKS = (
+    CHECK_ERRORBAR,
+    CHECK_CONDITION,
+    CHECK_COLORBAR_CLIPPED,
+    CHECK_TWIN_AXIS_COLOR,
+    CHECK_ANNOTATION_OUTSIDE,
+)
 #: 只作事实、不出 issue 的发现
 FACT_ERRORBAR_MEANING = "errorbar-meaning"
 FACT_COLORBAR_RANGE_DIFFERS = "colorbar-range-differs"
 FACT_UNIT_MISSING = "axis-unit-missing"
 FACT_PANEL_LABELS = "panel-label-inconsistent"
+FACT_ANNOTATION_BLANK = "annotation-target-blank"
+FACT_SIGNIFICANCE = "significance-marker-misplaced"
 FACT_CHECKS = (
     FACT_ERRORBAR_MEANING,
     FACT_COLORBAR_RANGE_DIFFERS,
     FACT_PANEL_LABELS,
     FACT_UNIT_MISSING,
+    FACT_ANNOTATION_BLANK,
+    FACT_SIGNIFICANCE,
 )
 #: 图例关系上 `check` 的取值闭集（`legend_style_compared` 的结果）
 LEGEND_CHECK_STATES = ("consistent", "mismatch", "unchecked")
@@ -83,6 +96,11 @@ COLORBAR_SIDES = ("min", "max")
 TWIN_AXIS_PARTS = ("label", "ticks")
 #: 子图编号不一致的方面（`props`，只给助手）
 PANEL_LABEL_PROPS = ("gap", "duplicate", "order", "case", "brackets", "size", "weight")
+#: 标注箭头指向坐标范围外（`props`，第 3 期）：hidden = matplotlib 按 `annotation_clip` 整条不画；
+#: outside = 画了（`annotation_clip=False`），箭头伸出坐标区
+ANNOTATION_OUTSIDE_PROPS = ("hidden", "outside")
+#: 显著性标记的问题（`props`，只给助手）：横线一端没落在任何一根柱上 / 星号在横线下方
+SIGNIFICANCE_PROPS = ("off_group", "below_line")
 
 MAX_ENTITIES = 300
 MAX_RELATIONS = 200
@@ -318,6 +336,9 @@ def _build(state, elements: list[dict]) -> dict:
     _twin_relations(state, emitted, series, out)
     _unit_facts(state, emitted, out)
     _panel_label_facts(state, emitted, out)
+    renderer = _renderer(state)
+    _annotation_relations(state, emitted, gid_of, renderer, out)
+    _significance_facts(state, emitted, gid_of, out)
     return out.result()
 
 
@@ -1174,7 +1195,519 @@ def _panel_label_facts(state, emitted: set[str], out: _Out) -> None:
     )
 
 
+# ------------------------------ 标注箭头 ↔ 目标（第 3 期） ------------------------------
+#: 箭头头在 xy（目标）那一端的样式——只有这些是「指向」某处；无头 / 双头 / 括号样式（`-`、`<->`、`|-|`、`]-[`）
+#: 是标尺、显著性横线一类，不问它指没指到数据
+_POINTER_STYLES = ("CurveB", "CurveFilledB", "Simple", "Fancy", "Wedge")
+#: 画显著性横线常用的无头 / 括号样式（`annotate("", xy, xytext, arrowprops=dict(arrowstyle="-"))`）
+_BAR_STYLES = ("Curve", "BarAB", "BracketAB")
+#: 画出来的箭头（`annotation_clip=False`）伸出坐标区多远才算「指到范围外」：占坐标区边长的比例——
+#: 标最后一个点时 xy 常压在边上
+_OUTSIDE_TOL = 0.02
+#: 指向空白：离最近的数据 / 图内元素超过坐标区短边的这个比例、且不少于这么多像素才说
+_BLANK_FRACTION = 0.08
+_BLANK_MIN_PX = 12.0
+#: 认「箭头指的是哪个系列」：最近的那个在这个距离内、且明显比第二近的近
+_NEAR_FRACTION = 0.03
+_NEAR_MIN_PX = 6.0
+#: 每张图最多看这么多条标注 / 显著性标记（计数上限，不用时钟）
+_MAX_ANNOTATIONS = 40
+_MAX_SIG_TEXTS = 40
+
+
+def _renderer(state):
+    fig = getattr(state, "fig", None)
+    if fig is None:
+        return None
+    try:
+        return fig.canvas.get_renderer()
+    except Exception:  # noqa: BLE001
+        try:
+            return fig._get_renderer()  # noqa: SLF001
+        except Exception:  # noqa: BLE001
+            return None
+
+
+def _style_name(ap) -> str:
+    try:
+        return type(ap.get_arrowstyle()).__name__
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _annotations(state, emitted: set[str]):
+    """→ (箭头 gid, 注释, 箭头 patch, 所在坐标轴)：只要 `annotate(..., arrowprops=…)` 的箭头、目标在数据坐标
+    （`xycoords="data"`）、直角坐标轴上的——目标是别的元素 / 图分数 / 像素的，不是「数据点」，不问。"""
+    n = 0
+    for el in state.elements:
+        if el["role"] != "arrow_patch" or el["gid"] not in emitted:
+            continue
+        ap = el["artist"]
+        ann = getattr(ap, "_mm_annotation", None)
+        if ann is None or getattr(ann, "arrow_patch", None) is not ap:
+            continue
+        ax = getattr(ann, "axes", None)
+        if ax is None or getattr(ax, "name", "") != "rectilinear":
+            continue
+        xyc = getattr(ann, "xycoords", None)
+        if not isinstance(xyc, str) or xyc != "data":
+            continue
+        try:
+            if not ann.get_visible() or not ax.get_visible():
+                continue
+        except Exception:  # noqa: BLE001
+            continue
+        n += 1
+        if n > _MAX_ANNOTATIONS:
+            return
+        yield el["gid"], ann, ap, ax
+
+
+def _xy_display(ann, renderer) -> np.ndarray | None:
+    """注释目标 `xy` 的像素坐标（matplotlib 自己的换算，带单位转换）；算不出 / 不有限 → None。"""
+    try:
+        p = np.asarray(ann._get_position_xy(renderer), dtype=float)  # noqa: SLF001
+    except Exception:  # noqa: BLE001
+        return None
+    if p.shape != (2,) or not np.all(np.isfinite(p)):
+        return None
+    return p
+
+
+def _xy_values(ann) -> dict:
+    try:
+        x, y = (float(v) for v in ann.xy)
+    except Exception:  # noqa: BLE001 —— 日期 / 类别单位：不给数值
+        return {}
+    if not (np.isfinite(x) and np.isfinite(y)):
+        return {}
+    return {"x": _sig(x), "y": _sig(y)}
+
+
+def _path_segments(tpath) -> np.ndarray:
+    segs = []
+    for poly in tpath.to_polygons(closed_only=False):
+        poly = np.asarray(poly, dtype=float)
+        if len(poly) >= 2:
+            segs.append(np.stack([poly[:-1], poly[1:]], axis=1))
+    return np.concatenate(segs) if segs else np.zeros((0, 2, 2))
+
+
+def _seg_dist(p: np.ndarray, segs: np.ndarray) -> float:
+    if len(segs) == 0:
+        return float("inf")
+    a, b = segs[:, 0], segs[:, 1]
+    ab = b - a
+    denom = np.einsum("ij,ij->i", ab, ab)
+    t = np.where(denom > 0, np.einsum("ij,ij->i", p - a, ab) / np.where(denom > 0, denom, 1), 0.0)
+    t = np.clip(t, 0.0, 1.0)
+    proj = a + ab * t[:, None]
+    d = np.hypot(*(proj - p).T)
+    d = d[np.isfinite(d)]
+    return float(d.min()) if len(d) else float("inf")
+
+
+def _ink_distances(
+    ax, ann, renderer, p: np.ndarray, budget: list[int]
+) -> list[tuple[object, float]] | None:
+    """目标点到坐标区里每个画出来的东西（数据、柱、形状、别的文字）的像素距离 → [(artist, 距离)]。
+
+    有量不了的东西（图像、网格、等值线、PatchCollection……整个区域都可能是数据）→ None：认不准就不认。"""
+    from matplotlib.collections import LineCollection, PolyCollection
+    from matplotlib.patches import FancyArrowPatch
+
+    if getattr(ax, "images", None):
+        return None
+    dpi = float(ax.figure.dpi)
+    out: list[tuple[object, float]] = []
+    for ln in ax.lines:
+        if not _visible(ln):
+            continue
+        try:
+            xy = np.asarray(ln.get_transform().transform(ln.get_xydata()), dtype=float)
+        except Exception:  # noqa: BLE001
+            return None
+        xy = xy[np.all(np.isfinite(xy), axis=1)]
+        budget[0] -= len(xy)
+        if budget[0] < 0:
+            return None
+        if not len(xy):
+            continue
+        d = float("inf")
+        if _line_drawn(ln) and len(xy) >= 2:
+            d = _seg_dist(p, np.stack([xy[:-1], xy[1:]], axis=1))
+        if str(ln.get_marker()) not in ("None", "none", "", " "):
+            r = float(ln.get_markersize()) * dpi / 144.0
+            d = min(d, max(float(np.hypot(*(xy - p).T).min()) - r, 0.0))
+        elif d == float("inf"):
+            d = float(np.hypot(*(xy - p).T).min())
+        out.append((ln, d))
+    for c in ax.collections:
+        if not _visible(c):
+            continue
+        try:
+            if isinstance(c, PathCollection):
+                pts = np.asarray(c.get_offset_transform().transform(c.get_offsets()), dtype=float)
+                pts = pts[np.all(np.isfinite(pts), axis=1)]
+                budget[0] -= len(pts)
+                if budget[0] < 0:
+                    return None
+                if not len(pts):
+                    continue
+                sizes = np.asarray(c.get_sizes(), dtype=float)
+                r = float(np.sqrt(sizes.max()) * dpi / 144.0) if sizes.size else 0.0
+                out.append((c, max(float(np.hypot(*(pts - p).T).min()) - r, 0.0)))
+            elif isinstance(c, (LineCollection, PolyCollection)):
+                tr = c.get_transform()
+                d = float("inf")
+                for path in c.get_paths():
+                    tp = tr.transform_path(path)
+                    budget[0] -= len(tp.vertices)
+                    if budget[0] < 0:
+                        return None
+                    if isinstance(c, PolyCollection) and tp.contains_point(p):
+                        d = 0.0
+                        break
+                    d = min(d, _seg_dist(p, _path_segments(tp)))
+                out.append((c, d))
+            else:
+                return None
+        except Exception:  # noqa: BLE001
+            return None
+    for pt in ax.patches:
+        if isinstance(pt, FancyArrowPatch) or not _visible(pt):
+            continue
+        try:
+            tp = pt.get_transform().transform_path(pt.get_path())
+        except Exception:  # noqa: BLE001
+            return None
+        budget[0] -= len(tp.vertices)
+        if budget[0] < 0:
+            return None
+        out.append((pt, 0.0 if tp.contains_point(p) else _seg_dist(p, _path_segments(tp))))
+    if renderer is not None:
+        from matplotlib.text import Annotation, Text
+
+        for t in ax.texts:
+            if t is ann or not _visible(t) or not t.get_text():
+                continue
+            try:
+                if isinstance(t, Annotation) and not t._check_xy(renderer):  # noqa: SLF001
+                    continue  # 没画出来的注释
+                # 只量字本身：`Annotation.get_window_extent` 把它的箭头也并进来（同 manifest 的 `_text_ink_extent`）
+                bb = Text.get_window_extent(t, renderer)
+            except Exception:  # noqa: BLE001
+                continue
+            dx = max(bb.x0 - p[0], 0.0, p[0] - bb.x1)
+            dy = max(bb.y0 - p[1], 0.0, p[1] - bb.y1)
+            if np.isfinite(dx) and np.isfinite(dy):
+                out.append((t, float(np.hypot(dx, dy))))
+    return out
+
+
+def _annotation_relations(state, emitted: set[str], gid_of: dict, renderer, out: _Out) -> None:
+    """标注箭头 ↔ 它指的目标（ADR 0219 §二）。
+
+    * 指到坐标范围外（`annotation-target-outside`，`certain`）：`Annotation.xy` 与坐标范围都是 matplotlib 给的。
+      默认的 `annotation_clip` 下 matplotlib 整条不画（`hidden`，判据就是它自己的 `_check_xy`，与 manifest 量框同一处）；
+      `annotation_clip=False` 时画出来、箭头伸出坐标区（`outside`，留 2% 余量）。
+    * 指向空白（`annotation-target-blank`，`inferred`、只给助手）：只问「指向型」箭头（头在目标那端）；目标离坐标区里画出来的
+      任何东西（线、点、柱、形状、别的文字）都远、且坐标区里没有量不了的东西（图像、网格、等值线）才说。
+    * 关系（`inferred`）：目标点明显最靠近某一个系列时，记「这条箭头指的是它」——只靠几何，给助手，不联动。"""
+    if renderer is None:
+        return
+    budget = [MAX_MATCH_POINTS]
+    series_of = _series_index(state, gid_of)
+    for gid, ann, ap, ax in _annotations(state, emitted):
+        out.entity(gid, "annotation_arrow")
+        p = _xy_display(ann, renderer)
+        if p is None:
+            continue
+        text = str(ann.get_text() or "").strip()[:40]
+        clip = ann.get_annotation_clip()
+        bb = ax.bbox
+        if clip or clip is None:
+            try:
+                drawn = bool(ann._check_xy(renderer))  # noqa: SLF001
+            except Exception:  # noqa: BLE001
+                continue
+            state_ = None if drawn else "hidden"
+        else:
+            tx, ty = _OUTSIDE_TOL * float(bb.width), _OUTSIDE_TOL * float(bb.height)
+            off = p[0] < bb.x0 - tx or p[0] > bb.x1 + tx or p[1] < bb.y0 - ty or p[1] > bb.y1 + ty
+            state_ = "outside" if off else None
+        if state_ is not None:
+            # 没画出来的那条：箭头 / 文字的框都是上一次的残影，主语改为所在子图（定位到它），箭头记在 other
+            hidden = state_ == "hidden"
+            out.findings.append(
+                {
+                    "check": CHECK_ANNOTATION_OUTSIDE,
+                    "confidence": "certain",
+                    "subject": _owner(gid) if hidden else gid,
+                    **({"other": gid} if hidden else {}),
+                    "axes": _owner(gid),
+                    "props": [state_],
+                    "detail": {"text": text, "values": _xy_values(ann)},
+                }
+            )
+            continue
+        if not (bb.x0 <= p[0] <= bb.x1 and bb.y0 <= p[1] <= bb.y1):
+            continue
+        dists = _ink_distances(ax, ann, renderer, p, budget)
+        if not dists:
+            continue
+        short = min(float(bb.width), float(bb.height))
+        ranked = sorted(dists, key=lambda ad: ad[1])
+        best_art, best = ranked[0]
+        if _style_name(ap) in _POINTER_STYLES:
+            # 目标贴着坐标区边：可能指的是坐标轴 / 刻度本身，不说
+            edge = min(p[0] - bb.x0, bb.x1 - p[0], p[1] - bb.y0, bb.y1 - p[1])
+            far = max(_BLANK_FRACTION * short, _BLANK_MIN_PX)
+            if best > far and edge > far:
+                out.findings.append(
+                    {
+                        "check": FACT_ANNOTATION_BLANK,
+                        "confidence": "inferred",
+                        "subject": gid,
+                        "axes": _owner(gid),
+                        "detail": {
+                            "text": text,
+                            "values": {**_xy_values(ann), "gap": round(best / short, 2)},
+                        },
+                    }
+                )
+                continue
+        to = series_of.get(id(best_art))
+        if to is None:
+            continue
+        near = max(_NEAR_FRACTION * short, _NEAR_MIN_PX)
+        second = next((d for a, d in ranked[1:] if series_of.get(id(a)) not in (None, to)), None)
+        if best <= near and (second is None or second > 2 * best + 4):
+            out.relations.append(
+                {
+                    "type": REL_ANNOTATION,
+                    "from": gid,
+                    "to": to,
+                    "confidence": "inferred",
+                    "basis": "geometry",
+                }
+            )
+
+
+def _series_index(state, gid_of: dict) -> dict[int, str]:
+    """artist id → 它的数据系列 gid：系列自己、柱（优先柱自己的 gid，没有就归所在柱形系列）。文字、形状不在里面。"""
+    emitted = set(gid_of.values())
+    idx: dict[int, str] = {}
+    for el in state.elements:
+        if el["gid"] not in emitted:
+            continue
+        a = el["artist"]
+        if isinstance(a, SeriesGroup):
+            try:
+                for m in a.members():
+                    idx.setdefault(id(m), el["gid"])
+            except Exception:  # noqa: BLE001
+                continue
+    for el in state.elements:
+        # 形状（`patch`：流程图的框、示意图的圆）不是数据——箭头指着它是「指向另一元素」
+        if el["gid"] in emitted and el["role"] in (*_SERIES_ROLES, "bar") and el["role"] != "patch":
+            idx[id(el["artist"])] = el["gid"]
+    return idx
+
+
+# ------------------------------ 显著性标记 ↔ 组（第 3 期，只给助手） ------------------------------
+#: 显著性标记的文字：星号（1–4 个）、ns / n.s.、p 值
+_SIG_RE = re.compile(
+    r"^\s*(\*{1,4}|n\.?\s?s\.?|p\s*[<>=≤≥]\s*\d*\.?\d+(?:\s*[eE][-−+]?\d+)?)\s*$", re.I
+)
+
+
+def _sig_anchor(t, dpi: float) -> tuple[float, float, float] | None:
+    """文字的中心（像素）与字高：按锚点 + 对齐方式推，不量字形（不依赖字体与渲染器）。"""
+    try:
+        if float(t.get_rotation()) % 360 != 0:
+            return None
+        x, y = (float(v) for v in t.get_transform().transform(t.get_unitless_position()))
+        h = float(t.get_fontsize()) * dpi / 72.0
+        ha, va = t.get_horizontalalignment(), t.get_verticalalignment()
+    except Exception:  # noqa: BLE001
+        return None
+    if not (np.isfinite(x) and np.isfinite(y) and h > 0):
+        return None
+    w = 0.6 * h * len(str(t.get_text()).strip())
+    cx = x + {"left": w / 2, "right": -w / 2}.get(ha, 0.0)
+    cy = y + {"bottom": h / 2, "baseline": h / 2, "top": -h / 2}.get(va, 0.0)
+    return cx, cy, h
+
+
+def _brackets(
+    ax, state, emitted: set[str], gid_of: dict, renderer
+) -> list[tuple[str, float, float, float]]:
+    """坐标区里像显著性横线的东西 → [(gid, 左端 x, 右端 x, 横线 y)]（像素）。
+
+    * 没有图例标签的 2 点水平线（`plot([x1, x2], [y, y])`）或 4 点「倒 U」括号（两条腿朝下）；
+    * 无头 / 括号样式的水平注释箭头（`annotate("", xy, xytext, arrowprops=dict(arrowstyle="-"))`）。"""
+    out = []
+    for ln in ax.lines:
+        gid = gid_of.get(id(ln))
+        if gid is None or not _visible(ln) or not _line_drawn(ln):
+            continue
+        lab = str(ln.get_label() or "")
+        if lab and not lab.startswith("_"):
+            continue
+        try:
+            xy = np.asarray(ln.get_transform().transform(ln.get_xydata()), dtype=float)
+        except Exception:  # noqa: BLE001
+            continue
+        if not np.all(np.isfinite(xy)):
+            continue
+        if len(xy) == 2 and abs(xy[0, 1] - xy[1, 1]) <= 1 and abs(xy[0, 0] - xy[1, 0]) >= 4:
+            out.append((gid, float(xy[:, 0].min()), float(xy[:, 0].max()), float(xy[0, 1])))
+        elif (
+            len(xy) == 4
+            and abs(xy[0, 0] - xy[1, 0]) <= 1
+            and abs(xy[2, 0] - xy[3, 0]) <= 1
+            and abs(xy[1, 1] - xy[2, 1]) <= 1
+            and abs(xy[1, 0] - xy[2, 0]) >= 4
+            and xy[0, 1] < xy[1, 1] - 1
+            and xy[3, 1] < xy[1, 1] - 1
+        ):
+            out.append(
+                (
+                    gid,
+                    float(min(xy[1, 0], xy[2, 0])),
+                    float(max(xy[1, 0], xy[2, 0])),
+                    float(xy[1, 1]),
+                )
+            )
+    if renderer is not None:
+        for gid, ann, ap, a in _annotations(state, emitted):
+            if a is not ax or _style_name(ap) not in _BAR_STYLES:
+                continue
+            p = _xy_display(ann, renderer)
+            try:
+                q = np.asarray(
+                    ann.get_transform().transform(ann.get_unitless_position()), dtype=float
+                )
+            except Exception:  # noqa: BLE001
+                continue
+            if p is None or not np.all(np.isfinite(q)):
+                continue
+            if abs(p[1] - q[1]) <= 1 and abs(p[0] - q[0]) >= 4:
+                out.append(
+                    (gid, float(min(p[0], q[0])), float(max(p[0], q[0])), float((p[1] + q[1]) / 2))
+                )
+    return out
+
+
+def _bar_groups(ax, gid_of: dict) -> list[tuple[str, float, float]]:
+    """竖直柱 → [(gid, 左 x, 右 x)]（像素）。横向柱、没有登记的柱不算。"""
+    from matplotlib.container import BarContainer
+
+    out = []
+    for cont in getattr(ax, "containers", []) or []:
+        if not isinstance(cont, BarContainer) or getattr(cont, "orientation", None) != "vertical":
+            continue
+        for r in cont.patches:
+            if not _visible(r):
+                continue
+            gid = gid_of.get(id(r)) or gid_of.get(id(cont))
+            try:
+                bb = r.get_window_extent()
+            except Exception:  # noqa: BLE001
+                continue
+            if gid is None or not (np.isfinite(bb.x0) and np.isfinite(bb.x1)) or bb.width <= 0:
+                continue
+            out.append((gid, float(bb.x0), float(bb.x1)))
+    return out
+
+
+def _significance_facts(state, emitted: set[str], gid_of: dict, out: _Out) -> None:
+    """显著性标记（`*` / `ns` / `p < 0.05`）↔ 它比较的两组（ADR 0219 §二：`inferred`、只给助手）。
+
+    星号与横线的配对、横线端点落在哪根柱上都只靠几何：星号正下方 1.5 个字高内**恰好一条**横线才配对，配不上 / 有歧义
+    什么都不说；两端落在同一根柱上的不是比较横线（像柱顶的误差帽），也不说。只在有竖直柱的坐标区判「端点没落在组上」——
+    箱线图 / 小提琴图 / 散点的「组」在哪认不准，不判。"""
+    fig = getattr(state, "fig", None)
+    if fig is None:
+        return
+    renderer = _renderer(state)
+    dpi = float(fig.dpi)
+    by_ax: dict[int, list] = {}
+    n = 0
+    for el in state.elements:
+        if el["role"] != "text" or el["gid"] not in emitted:
+            continue
+        t = el["artist"]
+        ax = getattr(t, "axes", None)
+        if ax is None or getattr(ax, "name", "") != "rectilinear" or not _visible(t):
+            continue
+        if getattr(t, "arrow_patch", None) is not None:
+            continue
+        if not _SIG_RE.match(str(t.get_text() or "")):
+            continue
+        n += 1
+        if n > _MAX_SIG_TEXTS:
+            break
+        by_ax.setdefault(id(ax), [ax, []])[1].append((el["gid"], t))
+    for ax, stars in by_ax.values():
+        brackets = _brackets(ax, state, emitted, gid_of, renderer)
+        if not brackets:
+            continue
+        bars = _bar_groups(ax, gid_of)
+        for sgid, t in stars:
+            anc = _sig_anchor(t, dpi)
+            if anc is None:
+                continue
+            cx, cy, h = anc
+            near = [
+                b
+                for b in brackets
+                if b[1] - 0.25 * h <= cx <= b[2] + 0.25 * h and abs(cy - b[3]) <= 1.5 * h
+            ]
+            if len(near) != 1:
+                continue
+            bgid, x1, x2, y = near[0]
+            ends = []
+            for side, x in (("left", x1), ("right", x2)):
+                hit = [g for g, a, b in bars if a - 0.1 * (b - a) <= x <= b + 0.1 * (b - a)]
+                ends.append((side, hit[0] if len(hit) == 1 else (None if not hit else "")))
+            if len(bars) >= 2 and ends[0][1] and ends[0][1] == ends[1][1]:
+                continue  # 两端落在同一根柱上：不是比较两组的横线
+            out.entity(sgid, "significance")
+            props = []
+            if len(bars) >= 2 and any(g is None for _s, g in ends):
+                props.append("off_group")
+            if cy < y - 0.25 * h:
+                props.append("below_line")
+            for side, g in ends:
+                if g:
+                    out.relations.append(
+                        {
+                            "type": REL_SIGNIFICANCE,
+                            "from": sgid,
+                            "to": g,
+                            "confidence": "inferred",
+                            "basis": "geometry",
+                            "side": side,
+                        }
+                    )
+            if props:
+                out.findings.append(
+                    {
+                        "check": FACT_SIGNIFICANCE,
+                        "confidence": "inferred",
+                        "subject": sgid,
+                        "other": bgid,
+                        "axes": _owner(sgid),
+                        "props": [p for p in SIGNIFICANCE_PROPS if p in props],
+                        "detail": {"text": str(t.get_text()).strip()[:20]},
+                    }
+                )
+
+
 __all__ = [
+    "CHECK_ANNOTATION_OUTSIDE",
     "CHECK_COLORBAR_CLIPPED",
     "CHECK_CONDITION",
     "CHECK_ERRORBAR",
