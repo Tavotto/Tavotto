@@ -916,10 +916,17 @@ function checkLegendStyleMismatch(
  * ADR 0219 关系层里进问题面板的发现（与 `engine/preflight.py` 的 `RELATION_CHECKS`、`engine/figrelations.ISSUE_CHECKS` 同值）。
  * 图例 ↔ 系列不在这里：它只有一份，即上面的 `legend-style-mismatch`（只认 worker 确证的来源）。
  */
-export const RELATION_CHECKS = ['errorbar-color-mismatch', 'condition-style-mismatch'] as const
+export const RELATION_CHECKS = [
+  'errorbar-color-mismatch',
+  'condition-style-mismatch',
+  'colorbar-range-clipped',
+  'twin-axis-color-mismatch',
+] as const
 /** 每条检查认的属性闭集（也是文案 key 的后缀；与 `preflight.py` 的 `RELATION_PROPS` 同值） */
 export const RELATION_PROPS: Record<string, readonly string[]> = {
   'condition-style-mismatch': ['color', 'marker'],
+  'colorbar-range-clipped': ['min', 'max'],
+  'twin-axis-color-mismatch': ['label', 'ticks'],
 }
 // 跨子图同一条件的文案键写成字面量（不拼接）：i18n 死键检查要能看到发射点
 const CONDITION_MISMATCH_KEY: Record<string, 'conditionStyleMismatchColor' | 'conditionStyleMismatchMarker'> = {
@@ -983,6 +990,38 @@ function checkFigureRelations(
     }
     const allowed = RELATION_PROPS[check]
     const rawProps = Array.isArray(f.props) ? f.props : []
+    if (check === 'colorbar-range-clipped') {
+      const props = rawProps.filter((p): p is string => typeof p === 'string' && allowed.includes(p))
+      const { vmin, vmax, data_min: dataMin, data_max: dataMax } = rawValues
+      if (
+        !props.length ||
+        typeof vmin !== 'string' ||
+        typeof vmax !== 'string' ||
+        typeof dataMin !== 'string' ||
+        typeof dataMax !== 'string'
+      )
+        continue
+      sink.add(check, pf('colorbarRangeClipped', { vmin, vmax, dataMin, dataMax }), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, props, values: { vmin, vmax, data_min: dataMin, data_max: dataMax } },
+        worse: props.length,
+      })
+      continue
+    }
+    if (check === 'twin-axis-color-mismatch') {
+      const props = rawProps.filter((p): p is string => typeof p === 'string' && allowed.includes(p))
+      const axis = rawValues.axis
+      const own = rawValues.series
+      if (!props.length || typeof axis !== 'string' || typeof own !== 'string') continue
+      sink.add(check, pf('twinAxisColorMismatch', { axis, series: own }), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, props, values: { axis, series: own } },
+        worse: props.length,
+      })
+      continue
+    }
     const props = rawProps.filter(
       (p): p is string => typeof p === 'string' && allowed.includes(p) && relationPair(rawValues[p]) != null,
     )

@@ -45,24 +45,44 @@ DISABLE_ENV = "TAVOTTO_NO_FIGURE_RELATIONS"
 STATUSES = ("ok", "unknown")
 CONFIDENCES = ("certain", "inferred")
 
-#: 关系类型闭集（第 1 期三种）
+#: 关系类型闭集（第 1 期三种、第 2 期三种）
 REL_LEGEND = "legend_entry->series"
 REL_ERRORBAR = "errorbar->series"
 REL_SAME_CONDITION = "same_condition"
+REL_COLORBAR = "colorbar->mappable"
+REL_SERIES_AXIS = "series->axis"
+REL_PANEL_LABEL = "panel_label->panel"
 
 #: 预检会折叠的发现（预检 id；严重度只从 profile 来；只折叠 `certain` 的）。图例 ↔ 系列不在这里：它的发现只有一份，
 #: 即图例项元素上的 `legend_style_mismatch`（预检 `legend-style-mismatch`），这里只建关系、不另出发现
 CHECK_ERRORBAR = "errorbar-color-mismatch"
 CHECK_CONDITION = "condition-style-mismatch"
-ISSUE_CHECKS = (CHECK_ERRORBAR, CHECK_CONDITION)
+CHECK_COLORBAR_CLIPPED = "colorbar-range-clipped"
+CHECK_TWIN_AXIS_COLOR = "twin-axis-color-mismatch"
+ISSUE_CHECKS = (CHECK_ERRORBAR, CHECK_CONDITION, CHECK_COLORBAR_CLIPPED, CHECK_TWIN_AXIS_COLOR)
 #: 只作事实、不出 issue 的发现
 FACT_ERRORBAR_MEANING = "errorbar-meaning"
+FACT_COLORBAR_RANGE_DIFFERS = "colorbar-range-differs"
+FACT_UNIT_MISSING = "axis-unit-missing"
+FACT_PANEL_LABELS = "panel-label-inconsistent"
+FACT_CHECKS = (
+    FACT_ERRORBAR_MEANING,
+    FACT_COLORBAR_RANGE_DIFFERS,
+    FACT_PANEL_LABELS,
+    FACT_UNIT_MISSING,
+)
 #: 图例关系上 `check` 的取值闭集（`legend_style_compared` 的结果）
 LEGEND_CHECK_STATES = ("consistent", "mismatch", "unchecked")
 #: 误差线 ↔ 系列的核对结果：同色或中性 / 撞了别的系列的色 / 与自己系列不同色但不撞别人（不判错）/ 没比成
 ERRORBAR_CHECK_STATES = ("consistent", "mismatch_other_series", "differs", "unchecked")
 
 CONDITION_PROPS = ("color", "marker")
+#: 色条截掉数据的那一侧（`props`）；对边的 `extend` 箭头盖住了就不算
+COLORBAR_SIDES = ("min", "max")
+#: 孪生轴着色的部位（`props`）
+TWIN_AXIS_PARTS = ("label", "ticks")
+#: 子图编号不一致的方面（`props`，只给助手）
+PANEL_LABEL_PROPS = ("gap", "duplicate", "order", "case", "brackets", "size", "weight")
 
 MAX_ENTITIES = 300
 MAX_RELATIONS = 200
@@ -245,7 +265,7 @@ class _Out:
         )
         if len(rels) > MAX_RELATIONS:
             truncated.append("relations")
-        order = {c: i for i, c in enumerate((*ISSUE_CHECKS, FACT_ERRORBAR_MEANING))}
+        order = {c: i for i, c in enumerate((*ISSUE_CHECKS, *FACT_CHECKS))}
         finds = sorted(
             self.findings,
             key=lambda f: (
@@ -293,6 +313,11 @@ def _build(state, elements: list[dict]) -> dict:
     _legend_relations(state, emitted, out)
     _errorbar_relations(state, emitted, series, out)
     _condition_relations(state, series, out)
+    gid_of = {id(el["artist"]): el["gid"] for el in state.elements if el["gid"] in emitted}
+    _colorbar_relations(state, emitted, gid_of, out)
+    _twin_relations(state, emitted, series, out)
+    _unit_facts(state, emitted, out)
+    _panel_label_facts(state, emitted, out)
     return out.result()
 
 
@@ -637,10 +662,511 @@ def _style_base(art):
     return art
 
 
+# ------------------------------ 色条 ↔ 映射数据（第 2 期） ------------------------------
+#: 截掉的数据占比到这个数才说（千分之一）：大图里零星几个坏点不值得一条建议
+_CLIP_MIN_FRACTION = 1e-3
+#: 超出色标范围的容差：占色标跨度的比例（浮点 / 自动缩放的边界值不算截）
+_CLIP_REL_TOL = 1e-3
+#: 单张色图参与比对的数据点上限（计数预算）
+MAX_CLIP_VALUES = 4_000_000
+
+
+def _sig(v: float) -> str:
+    """色标范围的显示写法：4 位有效数字（确定性：同一个数同一串字）。"""
+    return f"{float(v):.4g}"
+
+
+def _clip_sides(cb, m) -> tuple[list[str], dict] | None:
+    """色条 `cb` 截掉了 `m` 的哪几侧数据 → (`sides`, 数值)。没比成（规范化不认识、没有数据、等高线、RGB 图）回 None。
+
+    只认能直接读出上下界的规范化（`Normalize` 及其子类里有 `vmin`/`vmax` 的）；`BoundaryNorm` / `NoNorm`（离散、
+    越界另有规矩）与等高线（`ContourSet` 的数组是等级，不是数据）不比。对数色标只比正值（非正值本来画成「坏值」色）。
+    **用户是不是有意设的范围看不出来**（ADR 0219 §二），所以按侧判：那一侧有 `extend` 箭头就不算截。"""
+    from matplotlib.colors import BoundaryNorm, LogNorm, NoNorm
+    from matplotlib.contour import ContourSet
+
+    if isinstance(m, ContourSet):
+        return None
+    norm = getattr(m, "norm", None)
+    if norm is None or isinstance(norm, (BoundaryNorm, NoNorm)):
+        return None
+    try:
+        arr = m.get_array()
+    except Exception:  # noqa: BLE001
+        return None
+    if arr is None:
+        return None
+    try:
+        data = np.ma.masked_invalid(np.ma.asarray(arr, dtype=float))
+    except (TypeError, ValueError):
+        return None
+    if data.ndim not in (1, 2) or data.size > MAX_CLIP_VALUES:
+        return None
+    vals = np.asarray(data.compressed(), dtype=float)
+    vmin, vmax = getattr(norm, "vmin", None), getattr(norm, "vmax", None)
+    if vmin is None or vmax is None:
+        return None
+    vmin, vmax = float(vmin), float(vmax)
+    if not (np.isfinite(vmin) and np.isfinite(vmax)) or vmin >= vmax:
+        return None
+    if isinstance(norm, LogNorm):
+        if vmin <= 0:
+            return None
+        vals = np.log10(vals[vals > 0])
+        lo_b, hi_b = np.log10(vmin), np.log10(vmax)
+    else:
+        lo_b, hi_b = vmin, vmax
+    if vals.size == 0:
+        return None
+    tol = _CLIP_REL_TOL * (hi_b - lo_b)
+    n = float(vals.size)
+    below = float(np.count_nonzero(vals < lo_b - tol)) / n
+    above = float(np.count_nonzero(vals > hi_b + tol)) / n
+    extend = getattr(cb, "extend", "neither") or "neither"
+    sides = []
+    if below >= _CLIP_MIN_FRACTION and extend not in ("min", "both"):
+        sides.append("min")
+    if above >= _CLIP_MIN_FRACTION and extend not in ("max", "both"):
+        sides.append("max")
+    raw = np.asarray(data.compressed(), dtype=float)
+    if isinstance(norm, LogNorm):
+        raw = raw[raw > 0]
+    values = {
+        "vmin": _sig(vmin),
+        "vmax": _sig(vmax),
+        "data_min": _sig(raw.min()),
+        "data_max": _sig(raw.max()),
+        "below": round(below, 3),
+        "above": round(above, 3),
+        "extend": str(extend),
+    }
+    return sides, values
+
+
+def _colorbar_label(cb) -> str | None:
+    try:
+        long_axis = cb.ax.yaxis if cb.orientation == "vertical" else cb.ax.xaxis
+        text = long_axis.label.get_text()
+    except Exception:  # noqa: BLE001
+        return None
+    text = text.strip() if isinstance(text, str) else ""
+    return text or None
+
+
+def _colorbar_relations(state, emitted: set[str], gid_of: dict, out: _Out) -> None:
+    """色条 ↔ 它映射的数据：`Colorbar.mappable` 是 matplotlib 自己给的对应（`certain`）。
+
+    * 截掉数据（`colorbar-range-clipped`，`certain`）：数据有千分之一以上落在色标范围外、那一侧又没有 `extend` 箭头——
+      超出的部分和端点画成同一种颜色，读者看不出来。
+    * 同名色条范围不一（`colorbar-range-differs`，`inferred`）：色条标签逐字相同、各自规范化的上下界不同——标签相同是文字上的
+      对应（同一个量？），只给助手。"""
+    by_label: dict[str, list[tuple[str, tuple[str, str]]]] = {}
+    for el in state.elements:
+        if el["role"] != "colorbar" or el["gid"] not in emitted:
+            continue
+        gid = el["gid"]
+        cb = getattr(el["artist"], "cb", None)
+        if cb is None:
+            continue
+        try:
+            if not cb.ax.get_visible():
+                continue
+        except Exception:  # noqa: BLE001
+            continue
+        out.entity(gid, "colorbar")
+        m = cb.mappable
+        to = gid_of.get(id(m))
+        try:
+            clip = _clip_sides(cb, m)
+        except Exception:  # noqa: BLE001 —— 比不了就是没比，不当一致
+            clip = None
+        if to is not None:
+            role = next((e["role"] for e in state.elements if e["gid"] == to), "mappable")
+            out.entity(to, role)
+            out.relations.append(
+                {
+                    "type": REL_COLORBAR,
+                    "from": gid,
+                    "to": to,
+                    "confidence": "certain",
+                    "basis": "colorbar",
+                    "check": "unchecked"
+                    if clip is None
+                    else ("clipped" if clip[0] else "consistent"),
+                }
+            )
+        if clip is not None and clip[0]:
+            finding = {
+                "check": CHECK_COLORBAR_CLIPPED,
+                "confidence": "certain",
+                "subject": gid,
+                "axes": _owner(to) if to else _owner(gid),
+                "props": list(clip[0]),
+                "detail": {"values": clip[1]},
+            }
+            if to:
+                finding["other"] = to
+            out.findings.append(finding)
+        label = _colorbar_label(cb)
+        norm = getattr(m, "norm", None)
+        if label is not None and norm is not None and clip is not None:
+            by_label.setdefault(label, []).append((gid, (clip[1]["vmin"], clip[1]["vmax"])))
+    for label in sorted(by_label):
+        members = sorted(by_label[label], key=lambda kv: _gid_key(kv[0]))
+        if len(members) < 2 or len({rng for _g, rng in members}) < 2:
+            continue
+        first_gid, first_rng = members[0]
+        for gid, rng in members[1:]:
+            if rng == first_rng:
+                continue
+            out.findings.append(
+                {
+                    "check": FACT_COLORBAR_RANGE_DIFFERS,
+                    "confidence": "inferred",
+                    "subject": gid,
+                    "other": first_gid,
+                    "axes": _owner(gid),
+                    "detail": {
+                        "label": label[:60],
+                        "values": {"range": [list(rng), list(first_rng)]},
+                    },
+                }
+            )
+
+
+# ------------------------------ 双坐标轴 ↔ 系列（第 2 期） ------------------------------
+def _own_axis(ax, sibs) -> str | None:
+    """孪生簇里这根轴**自己的**那一维：与兄弟共享 x（twinx）→ "y"，共享 y（twiny）→ "x"；两维都共享 / 都不共享回 None。"""
+    shared = set()
+    for other in sibs:
+        if other is ax:
+            continue
+        try:
+            if ax.get_shared_x_axes().joined(ax, other):
+                shared.add("x")
+            if ax.get_shared_y_axes().joined(ax, other):
+                shared.add("y")
+        except Exception:  # noqa: BLE001
+            return None
+    if shared == {"x"}:
+        return "y"
+    if shared == {"y"}:
+        return "x"
+    return None
+
+
+def _uniform_color(texts) -> tuple | None:
+    colors = {_rgba(t.get_color()) for t in texts if t.get_visible() and t.get_text()}
+    return next(iter(colors)) if len(colors) == 1 else None
+
+
+def _twin_relations(state, emitted: set[str], series, out: _Out) -> None:
+    """双坐标轴（twinx / twiny）↔ 系列：系列画在哪根轴上是 `artist.axes`（`certain`）。
+
+    只在有孪生的子图里建关系（单轴图人人都知道）。检查（`twin-axis-color-mismatch`，`certain`）：一根轴的标签或刻度字
+    **着了色**，这颜色不是它自己任何一个系列的颜色、却正是孪生兄弟上某个系列的颜色——读者会把那条线读到这根轴上。
+    没着色（中性灰 / 黑）不比；双轴本身不报（G-041 明确不做成规则）。"""
+    axes = {
+        el["gid"]: el["artist"]
+        for el in state.elements
+        if el["role"] == "axes" and el["gid"] in emitted
+    }
+    by_ax: dict[int, str] = {id(a): g for g, a in axes.items()}
+    seen: set[tuple[str, ...]] = set()
+    colors = {g: _primary_color(a) for g, _r, a in series}
+    for gid in sorted(axes, key=_gid_key):
+        ax = axes[gid]
+        try:
+            sibs = list(ax._twinned_axes.get_siblings(ax))  # noqa: SLF001
+        except Exception:  # noqa: BLE001
+            continue
+        if len(sibs) < 2 or any(id(s) not in by_ax for s in sibs):
+            continue
+        cluster = tuple(sorted((by_ax[id(s)] for s in sibs), key=_gid_key))
+        if cluster in seen:
+            continue
+        seen.add(cluster)
+        on: dict[str, list[str]] = {g: [] for g in cluster}
+        for g, _r, _a in series:
+            if _owner(g) in on:
+                on[_owner(g)].append(g)
+        if sum(1 for v in on.values() if v) < 2:
+            continue
+        for ag in cluster:
+            a = axes[ag]
+            dim = _own_axis(a, sibs)
+            side = None
+            if dim is not None:
+                try:
+                    side = getattr(a, f"{dim}axis").get_label_position()
+                except Exception:  # noqa: BLE001
+                    side = None
+            out.entity(ag, "axes")
+            for sg in on[ag]:
+                rel = {
+                    "type": REL_SERIES_AXIS,
+                    "from": sg,
+                    "to": ag,
+                    "confidence": "certain",
+                    "basis": "artist",
+                }
+                if side:
+                    rel["side"] = side
+                out.relations.append(rel)
+            if dim is None or not on[ag]:
+                continue
+            axis = getattr(a, f"{dim}axis")
+            own = {colors.get(g) for g in on[ag]}
+            # 这根轴上的系列要恰好一种颜色、且都读得出颜色：轴着色才有「该着哪种」可比
+            if len(own) != 1 or None in own:
+                continue
+            others = sorted(
+                (g for og in cluster if og != ag for g in on[og] if colors.get(g) is not None),
+                key=_gid_key,
+            )
+            parts: list[str] = []
+            painted = None
+            label_gid = f"{ag}.{dim}label"
+            for part, color, subj in (
+                ("label", _uniform_color([axis.label]), label_gid),
+                ("ticks", _uniform_color(axis.get_ticklabels()), None),
+            ):
+                if color is None or _neutral(color) or _invisible(color) or color in own:
+                    continue
+                hit = next((g for g in others if colors[g] == color), None)
+                if hit is None:
+                    continue
+                if subj is not None and subj not in emitted:
+                    continue
+                parts.append(part)
+                painted = painted or (color, hit, subj)
+            if not parts or painted is None:
+                continue
+            color, hit, subj = painted
+            own_c = next(iter(own))
+            out.findings.append(
+                {
+                    "check": CHECK_TWIN_AXIS_COLOR,
+                    "confidence": "certain",
+                    "subject": subj or ag,
+                    "other": hit,
+                    "axes": ag,
+                    "props": parts,
+                    "detail": {
+                        "side": side,
+                        "values": {
+                            "axis": _hex(color),
+                            "series": _hex(own_c),
+                            "other": _hex(color),
+                        },
+                    },
+                }
+            )
+
+
+# ------------------------------ 轴标签单位（第 2 期，只给助手） ------------------------------
+#: 写了单位的样子：末尾括号 / 方括号、「/ 单位」「in 单位」、a.u.
+_UNIT_RE = re.compile(
+    r"[(（\[【][^()（）\[\]【】]+[)）\]】]\s*$|\s/\s*\S+\s*$|\bin\s+\S+\s*$|\ba\.?\s?u\.?|\$[^$]*\\(?:mathrm|rm|text)\{",
+    re.I,
+)
+#: 本来就不用写单位的量：计数、次数、比例、编号、类别、概率、pH……（只提示不断言，宁可少说）
+_UNITLESS_RE = re.compile(
+    r"count|number|conversion|yield|efficiency|selectivity|coverage|absorbance|transmittance|"
+    r"reflectance|normali[sz]ed|relative|fold|correlation|\bno\.|frequency|fraction|ratio|percent|%|index|rank|score|probability|"
+    r"\bp\s*-?\s*value|\bph\b|sample|group|condition|treatment|replicate|day|week|month|year|"
+    r"次数|数量|个数|计数|比例|比值|占比|频率|频数|概率|转化率|产率|收率|效率|选择性|覆盖度|吸光度|透过率|反射率|归一化|相对|倍|编号|序号|组|样品|样本|处理|天|周|月|年|ph",
+    re.I,
+)
+#: 一张图最多报几根没写单位的轴（多了也只是同一句话）
+_MAX_UNIT_FACTS = 6
+
+
+def _categorical(axis) -> bool:
+    """类别轴（字符串刻度）：`StrCategoryConverter`。读不出来当类别轴（宁可少说）。"""
+    from matplotlib.category import StrCategoryConverter
+
+    try:
+        getter = getattr(axis, "get_converter", None)  # Matplotlib ≥ 3.10
+        conv = getter() if getter is not None else getattr(axis, "converter", None)
+    except Exception:  # noqa: BLE001
+        return True
+    return isinstance(conv, StrCategoryConverter)
+
+
+def _unit_facts(state, emitted: set[str], out: _Out) -> None:
+    """轴标签写没写单位（ADR 0219 §二：只提示不断言，`inferred`、只给助手）。
+
+    只看画着字、对着数值轴（不是类别轴、不是色条轴、不是日期轴）的二维轴标签；标签读着像计数 / 比例 / 编号这类本来
+    无量纲的量不说；**不凭取值落在 [0, 1] 猜归一化**。量级对不对单位这里不判——数据范围已在版面事实里，助手自己对照。"""
+    import matplotlib.dates as mdates
+
+    colorbar_axes = set(getattr(state, "colorbar_axes", ()) or ())
+    axes_by_gid = {e["gid"]: e["artist"] for e in state.elements if e["role"] == "axes"}
+    hits = 0
+    for el in state.elements:
+        if hits >= _MAX_UNIT_FACTS:
+            break
+        if el["role"] != "axis_label" or el["gid"] not in emitted:
+            continue
+        t = el["artist"]
+        try:
+            text = t.get_text()
+        except Exception:  # noqa: BLE001
+            continue
+        if not isinstance(text, str) or not text.strip() or not t.get_visible():
+            continue
+        dim = el["gid"].rsplit(".", 1)[-1][:1]
+        if dim not in ("x", "y"):
+            continue
+        ax_gid = _owner(el["gid"])
+        ax = axes_by_gid.get(ax_gid)
+        if ax is None or ax in colorbar_axes or getattr(ax, "name", "") != "rectilinear":
+            continue
+        axis = getattr(ax, f"{dim}axis", None)
+        if axis is None or _categorical(axis):
+            continue
+        try:
+            fmt = axis.get_major_formatter()
+            if isinstance(
+                fmt, (mdates.DateFormatter, mdates.AutoDateFormatter, mdates.ConciseDateFormatter)
+            ):
+                continue
+        except Exception:  # noqa: BLE001
+            continue
+        if _UNIT_RE.search(text) or _UNITLESS_RE.search(text):
+            continue
+        hits += 1
+        out.findings.append(
+            {
+                "check": FACT_UNIT_MISSING,
+                "confidence": "inferred",
+                "subject": el["gid"],
+                "axes": ax_gid,
+                "detail": {"label": text.strip()[:60]},
+            }
+        )
+
+
+# ------------------------------ 子图编号 ↔ 子图（第 2 期，只给助手） ------------------------------
+#: 子图编号的写法：一个字母，可带括号 / 句点 / 右括号；中括号、全角括号也认
+_PANEL_RE = re.compile(r"^\s*([(（\[]?)([A-Za-z])([)）\]]?)(\.?)\s*$")
+
+
+def _panel_label_facts(state, emitted: set[str], out: _Out) -> None:
+    """子图编号（a、b、c……）：跳号 / 重号 / 顺序与阅读顺序不符 / 写法不统一（大小写、括号、字号、字重）。
+
+    认编号靠文字与位置（`inferred`，只给助手）：一个字母的文字，放在**整张图坐标**（`fig.text`）或**子图的轴坐标**
+    （`transform=ax.transAxes`）里——数据坐标里的单个字母多半是标峰 / 标点，不算。至少两个子图、至少两个编号才看。
+    画布上的编号（排版文档）归一键排版，这里不管。"""
+    fig = getattr(state, "fig", None)
+    mains = [
+        el["artist"]
+        for el in state.elements
+        if el["role"] == "axes"
+        and el["gid"] in emitted
+        and el["artist"] not in set(getattr(state, "colorbar_axes", ()) or ())
+    ]
+    if len(mains) < 2:
+        return
+    cands = []
+    for el in state.elements:
+        if el["role"] != "text" or el["gid"] not in emitted:
+            continue
+        t = el["artist"]
+        try:
+            text = t.get_text()
+            if not t.get_visible() or not isinstance(text, str):
+                continue
+        except Exception:  # noqa: BLE001
+            continue
+        m = _PANEL_RE.match(text)
+        if m is None:
+            continue
+        tr = t.get_transform()
+        ax = getattr(t, "axes", None)
+        if not (
+            (fig is not None and tr == fig.transFigure)
+            or (fig is not None and tr == getattr(fig, "transSubfigure", None))
+            or (ax is not None and tr == ax.transAxes)
+        ):
+            continue
+        try:
+            x, y = tr.transform(t.get_position())
+        except Exception:  # noqa: BLE001
+            continue
+        try:
+            size = round(float(t.get_fontsize()), 1)
+            weight = str(t.get_fontweight())
+        except Exception:  # noqa: BLE001
+            size, weight = None, None
+        cands.append(
+            {
+                "gid": el["gid"],
+                "letter": m.group(2),
+                "text": text.strip(),
+                "brackets": f"{m.group(1)}|{m.group(3)}{m.group(4)}",
+                "x": float(x),
+                "y": float(y),
+                "size": size,
+                "weight": weight,
+            }
+        )
+    if len(cands) < 2:
+        return
+    cands.sort(key=lambda c: _gid_key(c["gid"]))
+    for c in cands:
+        out.entity(c["gid"], "panel_label")
+    props: list[str] = []
+    letters = [c["letter"].lower() for c in cands]
+    if len(set(letters)) != len(letters):
+        props.append("duplicate")
+    uniq = sorted(set(letters))
+    if uniq and (uniq[0] != "a" or ord(uniq[-1]) - ord(uniq[0]) + 1 != len(uniq)):
+        props.append("gap")
+    # 阅读顺序：先上后下（同一行容差 = 图高的 4%）、再左到右
+    try:
+        h = float(fig.bbox.height) if fig is not None else 0.0
+    except Exception:  # noqa: BLE001
+        h = 0.0
+    tol = 0.04 * h if h > 0 else 1.0
+    rows: list[list[dict]] = []
+    for c in sorted(cands, key=lambda c: -c["y"]):
+        if rows and abs(rows[-1][0]["y"] - c["y"]) <= tol:
+            rows[-1].append(c)
+        else:
+            rows.append([c])
+    reading = [c["letter"].lower() for row in rows for c in sorted(row, key=lambda c: c["x"])]
+    if "duplicate" not in props and reading != sorted(reading):
+        props.append("order")
+    if len({c["letter"].isupper() for c in cands}) > 1:
+        props.append("case")
+    if len({c["brackets"] for c in cands}) > 1:
+        props.append("brackets")
+    if len({c["size"] for c in cands}) > 1:
+        props.append("size")
+    if len({c["weight"] for c in cands}) > 1:
+        props.append("weight")
+    if not props:
+        return
+    out.findings.append(
+        {
+            "check": FACT_PANEL_LABELS,
+            "confidence": "inferred",
+            "subject": cands[0]["gid"],
+            "axes": "figure",
+            "props": [p for p in PANEL_LABEL_PROPS if p in props],
+            "detail": {"labels": [c["text"] for c in cands][:12], "reading": reading[:12]},
+        }
+    )
+
+
 __all__ = [
+    "CHECK_COLORBAR_CLIPPED",
     "CHECK_CONDITION",
     "CHECK_ERRORBAR",
     "DISABLE_ENV",
+    "CHECK_TWIN_AXIS_COLOR",
     "ISSUE_CHECKS",
     "build",
 ]

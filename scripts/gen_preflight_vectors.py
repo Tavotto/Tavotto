@@ -1225,6 +1225,106 @@ def cases() -> list[dict]:
                 profile_id=pid,
             )
         )
+    # 9n（第 2 期）：色条截数据、双轴着色两条 certain 进面板；props 只收闭集、数值缺一不报；
+    #     同名色条范围不一 / 子图编号 / 单位只给助手——即使标成 certain 也不在 RELATION_CHECKS 里，不折叠
+    cbar = _el("axes_1.colorbar", "colorbar")
+    ylab = _el("axes_1.ylabel", "axis_label")
+    clip_vals = {"vmin": "0", "vmax": "5", "data_min": "0", "data_max": "10"}
+    twin_vals = {"axis": "#1f77b4", "series": "#d62728", "other": "#1f77b4"}
+    out.append(
+        _rel_case(
+            "relation-colorbar-clipped-certain",
+            [
+                _finding(
+                    "colorbar-range-clipped",
+                    "axes_1.colorbar",
+                    other="axes_0.images_0",
+                    props=("max", "side"),
+                    values={**clip_vals, "below": 0.0, "above": 0.5, "extend": "neither"},
+                ),
+                _finding(
+                    "colorbar-range-clipped", "axes_1.colorbar", props=("side",), values=clip_vals
+                ),
+                _finding(
+                    "colorbar-range-clipped",
+                    "axes_1.colorbar",
+                    props=("min",),
+                    values={"vmin": "0", "vmax": "5"},
+                ),
+            ],
+            extra=[cbar],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-twin-axis-color-certain",
+            [
+                _finding(
+                    "twin-axis-color-mismatch",
+                    "axes_1.ylabel",
+                    props=("label", "ticks", "spine"),
+                    values=twin_vals,
+                ),
+                _finding(
+                    "twin-axis-color-mismatch", "axes_1.ylabel", props=("spine",), values=twin_vals
+                ),
+                _finding(
+                    "twin-axis-color-mismatch",
+                    "axes_1.ylabel",
+                    props=("label",),
+                    values={"axis": "#1f77b4"},
+                ),
+            ],
+            extra=[_el("axes_1", "axes"), ylab],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-phase2-facts-and-inferred-no-report",
+            [
+                _finding(
+                    "colorbar-range-clipped",
+                    "axes_1.colorbar",
+                    props=("max",),
+                    values=clip_vals,
+                    conf="inferred",
+                ),
+                _finding(
+                    "twin-axis-color-mismatch",
+                    "axes_1.ylabel",
+                    props=("label",),
+                    values=twin_vals,
+                    conf="inferred",
+                ),
+                _finding("colorbar-range-differs", "axes_1.colorbar", props=(), values={}),
+                _finding("panel-label-inconsistent", "fig.texts_0", props=("gap",), values={}),
+                _finding("axis-unit-missing", "axes_1.ylabel", props=(), values={}),
+            ],
+            extra=[cbar, _el("axes_1", "axes"), ylab],
+        )
+    )
+    for pid in ("free-form-v1", "journal-base-v1"):
+        out.append(
+            _rel_case(
+                f"relation-phase2-severity-{pid}",
+                [
+                    _finding(
+                        "colorbar-range-clipped",
+                        "axes_1.colorbar",
+                        props=("max",),
+                        values=clip_vals,
+                    ),
+                    _finding(
+                        "twin-axis-color-mismatch",
+                        "axes_1.ylabel",
+                        props=("ticks",),
+                        values=twin_vals,
+                    ),
+                ],
+                extra=[cbar, _el("axes_1", "axes"), ylab],
+                profile_id=pid,
+            )
+        )
 
     # 10. free-form profile：同一份输入，等级整体降一档（severity 表说了算）。
     #     4pt 才低于它的 6pt 下限——同样一张图在严格 profile 下是 error。

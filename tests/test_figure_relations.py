@@ -26,6 +26,8 @@ PROFILES = ("lab-publication-v1", "journal-base-v1", "free-form-v1")
 RULES = {
     "errorbar-color-mismatch": "suggestion",
     "condition-style-mismatch": "suggestion",
+    "colorbar-range-clipped": "suggestion",
+    "twin-axis-color-mismatch": "suggestion",
 }
 #: 关系层可能牵动的全部预检 id（图例那条是 main 的 `legend-style-mismatch`）
 ALL_RULES = (*RULES, "legend-style-mismatch")
@@ -68,9 +70,17 @@ def test_check_ids_are_one_closed_set_on_both_engine_sides():
     figrelations = _figrelations()
     assert tuple(figrelations.ISSUE_CHECKS) == preflight.RELATION_CHECKS
     assert set(RULES) == set(preflight.RELATION_CHECKS)
-    assert tuple(preflight.RELATION_PROPS) == ("condition-style-mismatch",)
+    assert tuple(preflight.RELATION_PROPS) == (
+        "condition-style-mismatch",
+        "colorbar-range-clipped",
+        "twin-axis-color-mismatch",
+    )
     assert (
         tuple(figrelations.CONDITION_PROPS) == preflight.RELATION_PROPS["condition-style-mismatch"]
+    )
+    assert tuple(figrelations.COLORBAR_SIDES) == preflight.RELATION_PROPS["colorbar-range-clipped"]
+    assert (
+        tuple(figrelations.TWIN_AXIS_PARTS) == preflight.RELATION_PROPS["twin-axis-color-mismatch"]
     )
 
 
@@ -639,3 +649,195 @@ def test_real_scripts_in_the_repo_are_not_flagged(tmp_path, rel):
                 )
     finally:
         pool.discard(w)
+
+
+# ------------------------------ 第 2 期：色条、双轴、单位、子图编号 ------------------------------
+_HEAT = (
+    "    fig, ax = plt.subplots(figsize=(3, 2.5))\n"
+    "    data = np.linspace(0, 10, 400).reshape(20, 20)\n"
+    "    im = ax.imshow(data{kw})\n"
+    "    fig.colorbar(im, ax=ax{cbkw})\n"
+    "    ax.set_xlabel('x (µm)')\n    ax.set_ylabel('y (µm)')\n"
+    "    fig.savefig('heat.png')\n"
+)
+
+
+def _rels(manifest: dict, rtype: str) -> list[dict]:
+    return [r for r in manifest["relations"]["relations"] if r["type"] == rtype]
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("kw", "cbkw", "want_props", "want_check"),
+    [
+        (", vmin=0, vmax=5", "", ["max"], "clipped"),
+        (", vmin=2, vmax=8", "", ["min", "max"], "clipped"),
+        # 截掉的那一侧有延伸箭头：读者看得出来，不报
+        (", vmin=0, vmax=5", ", extend='max'", [], "consistent"),
+        (", vmin=2, vmax=8", ", extend='both'", [], "consistent"),
+        # 只盖住一侧：另一侧照报
+        (", vmin=2, vmax=8", ", extend='max'", ["min"], "clipped"),
+        # 自动范围 / 范围比数据宽：没截
+        ("", "", [], "consistent"),
+        (", vmin=-1, vmax=12", "", [], "consistent"),
+    ],
+)
+def test_colorbar_clipping(tmp_path, kw, cbkw, want_props, want_check):
+    m = _render(_write(tmp_path, _HEAT.format(kw=kw, cbkw=cbkw)), "figure.py", "heat")
+    rels = _rels(m, "colorbar->mappable")
+    assert len(rels) == 1 and rels[0]["confidence"] == "certain", rels
+    assert rels[0]["check"] == want_check
+    found = _findings(m, "colorbar-range-clipped")
+    if not want_props:
+        assert found == []
+        assert _relation_issues(m) == []
+        return
+    assert [f["props"] for f in found] == [want_props]
+    assert found[0]["confidence"] == "certain" and found[0]["other"] == rels[0]["to"]
+    issues = _relation_issues(m)
+    assert [i["id"] for i in issues] == ["colorbar-range-clipped"]
+    assert issues[0]["severity"] == "suggestion"
+    assert any("色标" in ln for ln in figure_facts.figure_facts(m)), figure_facts.figure_facts(m)
+
+
+@needs_worker
+def test_colorbar_lognorm_and_contourf_are_handled(tmp_path):
+    body = (
+        "    from matplotlib.colors import LogNorm, BoundaryNorm\n"
+        "    fig, (a, b, c) = plt.subplots(1, 3, figsize=(6, 2))\n"
+        "    d = np.logspace(0, 4, 400).reshape(20, 20)\n"
+        "    fig.colorbar(a.imshow(d, norm=LogNorm(vmin=1, vmax=1e4)), ax=a)\n"
+        "    fig.colorbar(b.contourf(d, levels=[1, 10, 100]), ax=b)\n"
+        "    fig.colorbar(c.imshow(d, norm=BoundaryNorm([1, 10, 100], 256)), ax=c)\n"
+        "    fig.savefig('log.png')\n"
+    )
+    m = _render(_write(tmp_path, body), "figure.py", "log")
+    checks = sorted(r["check"] for r in _rels(m, "colorbar->mappable"))
+    # LogNorm 比过且没截；等高线与 BoundaryNorm 不比（没比成 ≠ 一致）
+    assert checks.count("consistent") == 1, checks
+    assert _findings(m, "colorbar-range-clipped") == []
+
+
+@needs_worker
+def test_same_label_colorbars_with_different_ranges_are_inferred_facts(tmp_path):
+    body = (
+        "    fig, (a, b) = plt.subplots(1, 2, figsize=(5, 2))\n"
+        "    d = np.linspace(0, 1, 100).reshape(10, 10)\n"
+        "    fig.colorbar(a.imshow(d), ax=a, label='Intensity (a.u.)')\n"
+        "    fig.colorbar(b.imshow(d * 3), ax=b, label='Intensity (a.u.)')\n"
+        "    fig.savefig('two.png')\n"
+    )
+    m = _render(_write(tmp_path, body), "figure.py", "two")
+    found = _findings(m, "colorbar-range-differs")
+    assert len(found) == 1 and found[0]["confidence"] == "inferred"
+    assert _relation_issues(m) == []
+    assert any("Intensity" in ln for ln in figure_facts.figure_facts(m))
+
+
+_TWIN = (
+    "    fig, ax = plt.subplots(figsize=(3, 2.5))\n"
+    "    x = np.arange(5)\n"
+    "    ax.plot(x, x, color='tab:blue', label='A')\n"
+    "    ax2 = ax.twinx()\n"
+    "    ax2.plot(x, x ** 2, color='tab:red', label='B')\n"
+    "    ax.set_xlabel('t (s)')\n"
+    "    ax.set_ylabel('A (mV){lkw}')\n"
+    "    ax2.set_ylabel('B (mA){rkw}')\n"
+    "{extra}"
+    "    fig.savefig('twin.png')\n"
+)
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("lkw", "rkw", "extra", "want"),
+    [
+        # 右轴标签着了左轴系列的色：报，主语是右轴标签
+        ("", "', color='tab:blue", "", ("axes_1.ylabel", ["label"])),
+        # 刻度字也着错：label + ticks
+        (
+            "",
+            "', color='tab:blue",
+            "    ax2.tick_params(axis='y', labelcolor='tab:blue')\n",
+            ("axes_1.ylabel", ["label", "ticks"]),
+        ),
+        # 着对了 / 没着色：不报
+        ("', color='tab:blue", "', color='tab:red", "", None),
+        ("", "", "", None),
+        # 着了一种谁都不是的颜色：不报（不撞别的系列）
+        ("", "', color='green", "", None),
+    ],
+)
+def test_twin_axis_color(tmp_path, lkw, rkw, extra, want):
+    script = _TWIN.format(lkw=lkw, rkw=rkw, extra=extra)
+    m = _render(_write(tmp_path, script), "figure.py", "twin")
+    rels = sorted((r["from"], r["to"], r.get("side")) for r in _rels(m, "series->axis"))
+    assert rels == [
+        ("axes_0.lines_0", "axes_0", "left"),
+        ("axes_1.lines_0", "axes_1", "right"),
+    ], rels
+    found = _findings(m, "twin-axis-color-mismatch")
+    if want is None:
+        assert found == [] and _relation_issues(m) == []
+        return
+    assert [(f["subject"], f["props"], f["other"]) for f in found] == [
+        (want[0], want[1], "axes_0.lines_0")
+    ]
+    assert [i["id"] for i in _relation_issues(m)] == ["twin-axis-color-mismatch"]
+
+
+@needs_worker
+def test_single_axes_has_no_series_axis_relations(tmp_path):
+    m = _render(_copy(TUTORIAL, tmp_path), "fig1_kinetics.py", "Fig1_kinetics")
+    assert _rels(m, "series->axis") == []
+
+
+@needs_worker
+def test_unit_facts_are_inferred_and_conservative(tmp_path):
+    body = (
+        "    fig, (a, b, c) = plt.subplots(1, 3, figsize=(6, 2))\n"
+        "    a.plot([0, 1], [0, 1]); a.set_xlabel('Time'); a.set_ylabel('Signal (mV)')\n"
+        "    b.bar(['x', 'y'], [1, 2]); b.set_xlabel('Treatment'); b.set_ylabel('Cell count')\n"
+        "    c.plot([0, 1], [0, 1]); c.set_xlabel('Wavelength / nm'); c.set_ylabel('Current')\n"
+        "    fig.savefig('u.png')\n"
+    )
+    m = _render(_write(tmp_path, body), "figure.py", "u")
+    found = sorted(f["subject"] for f in _findings(m, "axis-unit-missing"))
+    assert found == ["axes_0.xlabel", "axes_2.ylabel"], found
+    assert all(f["confidence"] == "inferred" for f in _findings(m, "axis-unit-missing"))
+    assert _relation_issues(m) == []
+
+
+_PANELS = (
+    "    fig, axs = plt.subplots(2, 2, figsize=(4, 4))\n"
+    "    for ax, lab in zip(axs.flat, {labels!r}):\n"
+    "        ax.plot([0, 1], [0, 1])\n"
+    "        ax.text(-0.2, 1.05, lab, transform=ax.transAxes{kw})\n"
+    "    axs[0, 0].text(0.5, 0.5, 'Q')\n"  # 数据坐标里的单个字母（标点）不算编号
+    "    fig.savefig('p.png')\n"
+)
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("labels", "kw", "want"),
+    [
+        (["a", "b", "c", "d"], "", None),
+        (["(a)", "(b)", "(c)", "(d)"], ", fontweight='bold'", None),
+        (["a", "b", "d", "e"], "", ["gap"]),
+        (["a", "b", "b", "c"], "", ["duplicate"]),
+        (["b", "a", "c", "d"], "", ["order"]),
+        (["a", "B", "c", "d"], "", ["case"]),
+        (["(a)", "b", "c", "d"], "", ["brackets"]),
+    ],
+)
+def test_panel_labels(tmp_path, labels, kw, want):
+    m = _render(_write(tmp_path, _PANELS.format(labels=labels, kw=kw)), "figure.py", "p")
+    found = _findings(m, "panel-label-inconsistent")
+    if want is None:
+        assert found == []
+    else:
+        assert [f["props"] for f in found] == [want]
+        assert found[0]["confidence"] == "inferred"
+        assert any("子图编号" in ln for ln in figure_facts.figure_facts(m))
+    assert _relation_issues(m) == []

@@ -318,6 +318,27 @@ def _values_text(detail: dict, props: list) -> str:
     return "，".join(parts)
 
 
+#: 关系段里算「不一致」的发现（有它们才加那句说明怎么处理的引导语）
+_RELATION_ISSUE_CHECKS = (
+    "errorbar-color-mismatch",
+    "condition-style-mismatch",
+    "colorbar-range-clipped",
+    "twin-axis-color-mismatch",
+    "colorbar-range-differs",
+)
+_CLIP_SIDE_WORDS = {"min": "低端", "max": "高端"}
+_TWIN_PART_WORDS = {"label": "标签", "ticks": "刻度字"}
+_PANEL_PROP_WORDS = {
+    "gap": "跳号",
+    "duplicate": "重号",
+    "order": "顺序与阅读顺序不符",
+    "case": "大小写不统一",
+    "brackets": "括号 / 句点写法不统一",
+    "size": "字号不统一",
+    "weight": "粗细不统一",
+}
+
+
 def relation_facts(manifest: object) -> list[str]:
     """`relations`（ADR 0219）→ 给改图助手的几行事实（不截断；配额由 `figure_facts` 管）。
 
@@ -346,11 +367,7 @@ def relation_facts(manifest: object) -> list[str]:
         return names.get(str(gid), str(gid))
 
     lines: list[str] = []
-    issues = [
-        f
-        for f in findings
-        if f.get("check") in ("errorbar-color-mismatch", "condition-style-mismatch")
-    ]
+    issues = [f for f in findings if f.get("check") in _RELATION_ISSUE_CHECKS]
     if issues:
         lines.append(
             "下面几行「关系」是 Tavotto 核对元素之间是否一致的结果（确定 = matplotlib 自己给出的对应；推断 = 只靠标签 / 位置对上，"
@@ -374,6 +391,42 @@ def relation_facts(manifest: object) -> list[str]:
                 f"{_values_text(detail, props)}（前者是「{nm(f.get('subject'))}」、后者是「{nm(f.get('other'))}」；"
                 "同名不一定是同一条件，问清再统一）"
             )
+        elif check == "colorbar-range-clipped":
+            values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
+            sides = "、".join(_CLIP_SIDE_WORDS.get(p, p) for p in props)
+            ext = (
+                {"min": "'min'", "max": "'max'"}.get(props[0], "'both'")
+                if len(props) == 1
+                else "'both'"
+            )
+            lines.append(
+                f"关系（{sure}）：「{nm(f.get('subject'))}」的色标范围 {values.get('vmin')}–{values.get('vmax')} "
+                f"截掉了数据（数据 {values.get('data_min')}–{values.get('data_max')}，{sides}超出），超出部分画成端点颜色、"
+                f"色条又没有延伸箭头，读者看不出来——改法：放宽 vmin / vmax，或保留范围但给色条加 extend={ext}"
+            )
+        elif check == "twin-axis-color-mismatch":
+            values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
+            parts = "和".join(_TWIN_PART_WORDS.get(p, p) for p in props)
+            lines.append(
+                f"关系（{sure}）：「{nm(f.get('subject'))}」所在坐标轴的{parts}着了 {values.get('axis')}，"
+                f"那是另一根轴上「{nm(f.get('other'))}」的颜色，而这根轴上的数据是 {values.get('series')}——"
+                f"读者会把那条线读到这根轴上；改法：把这根轴的{parts}改成 {values.get('series')} 或中性黑"
+            )
+        elif check == "colorbar-range-differs":
+            values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
+            rng = values.get("range") if isinstance(values.get("range"), list) else []
+            pair = "、".join(f"{r[0]}–{r[1]}" for r in rng if isinstance(r, list) and len(r) == 2)
+            lines.append(
+                f"关系（{sure}）：标签同为「{detail.get('label')}」的几条色条范围不同（{pair}）——若是同一个量，"
+                "跨图比较颜色会误读，建议统一 vmin / vmax；也可能是作者有意分开，先问再改"
+            )
+        elif check == "panel-label-inconsistent":
+            labels = [str(x) for x in detail.get("labels") or []]
+            what = "、".join(_PANEL_PROP_WORDS.get(p, p) for p in props)
+            lines.append(
+                f"子图编号（推断，按文字与位置认的）：{' '.join(labels)}——{what}；"
+                "若这些确是子图编号，建议从 a 起按阅读顺序（先上后下、先左后右）连续编号、写法统一"
+            )
         elif check == "errorbar-meaning":
             stated = [s for s in detail.get("stated") or [] if isinstance(s, str)]
             if stated:
@@ -383,6 +436,17 @@ def relation_facts(manifest: object) -> list[str]:
                     "误差线：图中没写误差线代表什么（SD / SEM / 置信区间）——不要猜；"
                     "用户问起时建议在图注或图例里写明"
                 )
+    unitless = [
+        str((f.get("detail") or {}).get("label") or nm(f.get("subject")))
+        for f in findings
+        if f.get("check") == "axis-unit-missing" and isinstance(f.get("detail"), dict)
+    ]
+    if unitless:
+        lines.append(
+            "轴标签没写单位（推断，只提示不断言）："
+            + "".join(f"「{u}」" for u in unitless)
+            + "——若是有量纲的量，投稿一般要写单位（如「Time (s)」）；无量纲 / 计数 / 类别量不用写"
+        )
     if truncated:
         return [ln.replace("\n", " ") for ln in lines]
     # 否定事实：只对真比过的说（ADR 0219 §三）
@@ -418,7 +482,46 @@ def relation_facts(manifest: object) -> list[str]:
         and not any(f.get("check") == "errorbar-color-mismatch" for f in findings)
     ):
         lines.append("已核对：误差线都与它自己的系列同色或用中性色（不要凭空找这类问题）")
+    cb_rels = [r for r in relations if r.get("type") == "colorbar->mappable"]
+    if (
+        cb_rels
+        and all(r.get("check") == "consistent" for r in cb_rels)
+        and not any(f.get("check") == "colorbar-range-clipped" for f in findings)
+    ):
+        lines.append("已核对：色条的色标范围都覆盖了数据（不要凭空找这类问题）")
     return [ln.replace("\n", " ") for ln in lines]
+
+
+def twin_axis_facts(manifest: object) -> list[str]:
+    """双轴归属（ADR 0219 §三）：哪条数据看哪根轴。中性事实，排在版面事实**之后**、额度不够先省它。"""
+    if not isinstance(manifest, dict):
+        return []
+    rel = manifest.get("relations")
+    if not isinstance(rel, dict) or rel.get("status") != "ok" or rel.get("truncated"):
+        return []
+    names = {
+        str(e.get("gid")): _name(e, str(e.get("gid")))
+        for e in manifest.get("elements") or []
+        if isinstance(e, dict)
+    }
+    by_axis: dict[str, list[str]] = {}
+    side: dict[str, str] = {}
+    for r in rel.get("relations") or []:
+        if not isinstance(r, dict) or r.get("type") != "series->axis":
+            continue
+        ax = str(r.get("to"))
+        by_axis.setdefault(ax, []).append(names.get(str(r.get("from")), str(r.get("from"))))
+        if isinstance(r.get("side"), str):
+            side[ax] = r["side"]
+    if not by_axis:
+        return []
+    words = {"left": "左轴", "right": "右轴", "top": "上轴", "bottom": "下轴"}
+    parts = [
+        f"{words.get(side.get(ax, ''), names.get(ax, ax))}："
+        + "、".join(f"「{n}」" for n in series[:6])
+        for ax, series in sorted(by_axis.items())
+    ]
+    return ["双轴归属（确定）：" + "；".join(parts)]
 
 
 def _capped(lines: list[str], max_lines: int, max_chars: int) -> list[str]:
@@ -562,4 +665,8 @@ def figure_facts(manifest: object) -> list[str]:
         and axes_list
     ):
         lines.append("文字之间没有互相重叠，也没有文字压进别的子图的绘图区")
+    try:
+        lines.extend(twin_axis_facts(manifest))
+    except Exception:  # noqa: BLE001  事实只是辅助
+        pass
     return _capped(lines, MAX_LINES, MAX_CHARS)
