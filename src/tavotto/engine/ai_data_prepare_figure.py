@@ -154,12 +154,68 @@ def _resolve_adopted(rec: dict, root: Path, sid: object) -> P.PreparedSource:
 SCRIPT_MAX_BYTES = READ_LIMIT_BYTES
 
 
+def _dir_id(st) -> tuple:
+    return (st.st_dev, st.st_ino)
+
+
+def _link_like(st) -> bool:
+    """符号链接，或 Windows 的符号链接 / 目录联接（重解析点）。"""
+    tag = getattr(st, "st_reparse_tag", 0)
+    return stat.S_ISLNK(st.st_mode) or tag in (
+        getattr(stat, "IO_REPARSE_TAG_SYMLINK", -1),
+        getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", -1),
+    )
+
+
+def _read_in_dir_nofollow(cdir: str | os.PathLike, name: str, max_bytes: int) -> bytes:
+    """读候选目录里的 `name`，把「目录不是链接」与**实际读取**绑在一起。任何不符抛 `OSError`（调用方转稳定码）。
+    有 `dir_fd` 的平台（按 `os.supports_dir_fd` 判，不按平台名）：`lstat(cdir)` 核是目录且不是链接 → `O_DIRECTORY | O_NOFOLLOW` 打开目录得 fd → 对目录 fd `fstat` 核同一身份 →
+    之后只经这个目录 fd（`dir_fd=`、`O_NOFOLLOW`）核文件、打开、读取，读完对文件再核一次身份；检查之后目录被换成链接也读不到链接那一头。
+    没有 `dir_fd`（Windows）：做不到绑定——退路是读前读后各 `lstat` 一次目录（普通目录、非符号链接 / 联接、`(dev, ino)` 不变），文件走 `_read_regular_nofollow`
+    （读前读后身份一致）；读取本身仍按路径，所以只能事后发现「读的那一刻目录是链接」，比 POSIX 弱。"""
+    cdir = os.fspath(cdir)
+    before = os.lstat(cdir)
+    if not stat.S_ISDIR(before.st_mode) or _link_like(before):
+        raise OSError("candidate dir is not a plain directory")
+    if (
+        os.open in os.supports_dir_fd
+        and os.stat in os.supports_dir_fd
+        and hasattr(os, "O_DIRECTORY")
+        and hasattr(os, "O_NOFOLLOW")
+    ):
+        dfd = os.open(cdir, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            ds = os.fstat(dfd)
+            if not stat.S_ISDIR(ds.st_mode) or _dir_id(ds) != _dir_id(before):
+                raise OSError("candidate dir changed")
+            fb = os.stat(name, dir_fd=dfd, follow_symlinks=False)
+            if not stat.S_ISREG(fb.st_mode) or fb.st_size > max_bytes:
+                raise OSError("not a regular file / too large")
+            with os.fdopen(os.open(name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=dfd), "rb") as fh:
+                opened = os.fstat(fh.fileno())
+                if not stat.S_ISREG(opened.st_mode) or _identity(opened) != _identity(fb):
+                    raise OSError("file changed while opening")
+                data = fh.read(max_bytes + 1)
+            if len(data) > max_bytes:
+                raise OSError("too large")
+            if _identity(os.stat(name, dir_fd=dfd, follow_symlinks=False)) != _identity(fb):
+                raise OSError("file changed while reading")
+            return data
+        finally:
+            os.close(dfd)
+    data = _read_regular_nofollow(os.path.join(cdir, name), None, max_bytes)
+    after = os.lstat(cdir)
+    if not stat.S_ISDIR(after.st_mode) or _link_like(after) or _dir_id(after) != _dir_id(before):
+        raise OSError("candidate dir changed while reading")
+    return data
+
+
 def read_script(sid: object, scope: str, root: Path) -> dict:
     """**只读**：回这次会话准备脚本的原文，给界面「采用前先看一眼」。`{script, sha256, bytes}`；不执行、不落盘、不记日志 / 遥测 / 历史。
     `ready`：读候选目录里那份（普通文件、不跟随链接、字节与会话核过的 `script_sha256` 一致，否则 `prepare_candidate_changed`）；
     `adopted`：读项目里落盘的那份，走与已采用的表同一套读法（`_verified_adopted_table`，只认会话记的路径、核链接 / 身份 / sha256，否则 `data_changed`）。
     别的状态 `prepare_not_ready`；不在 / 别的项目 `prepare_not_found`。非 UTF-8 / 超 `SCRIPT_MAX_BYTES` 按同一组码拒绝。"""
-    info = ps.SESSIONS.ready_info(sid, scope)
+    info = ps.SESSIONS.ready_script(sid, scope)
     if info is None:
         rec = ps.SESSIONS.adopted_record(
             sid, scope
@@ -175,13 +231,13 @@ def read_script(sid: object, scope: str, root: Path) -> dict:
             raise dp.PrepareError("data_changed", 409) from None
         bad = "data_changed"
     else:
-        cand_sid, proot = info
+        cand_sid, proot, sha = info  # `sha` 取自会话内存里已核的候选，不是磁盘上的 meta.json
         if Path(root).resolve() != Path(proot).resolve():
             raise ps.SessionError("prepare_not_found", 404)
-        path, sha = dp.candidate_script_ref(cand_sid, root)
+        cdir = dp.candidate_script_dir(cand_sid, root, sha)
         bad = "prepare_candidate_changed"
         try:
-            raw = _read_regular_nofollow(str(path), None, SCRIPT_MAX_BYTES)
+            raw = _read_in_dir_nofollow(cdir, dp.SCRIPT_NAME, SCRIPT_MAX_BYTES)
         except OSError:
             raise dp.PrepareError(bad, 409) from None
     digest = hashlib.sha256(raw).hexdigest()

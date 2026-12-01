@@ -10,9 +10,11 @@
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import json
 import logging
+import os
 import threading
 from pathlib import Path
 
@@ -282,6 +284,7 @@ def test_a_candidate_script_that_changed_is_refused(api, monkeypatch, tmp_path, 
         meta = json.loads(meta_p.read_text(encoding="utf-8"))
         meta["script_sha256"] = hashlib.sha256(bad).hexdigest()  # 哈希对得上，只剩编码不对
         meta_p.write_bytes(json.dumps(meta).encode("utf-8"))
+        ps.SESSIONS._by_id[sid].cand.checked["script_sha256"] = meta["script_sha256"]
     else:
         big = b"#" * (pf.SCRIPT_MAX_BYTES + 1)
         path.write_bytes(big)
@@ -289,6 +292,7 @@ def test_a_candidate_script_that_changed_is_refused(api, monkeypatch, tmp_path, 
         meta = json.loads(meta_p.read_text(encoding="utf-8"))
         meta["script_sha256"] = hashlib.sha256(big).hexdigest()
         meta_p.write_bytes(json.dumps(meta).encode("utf-8"))
+        ps.SESSIONS._by_id[sid].cand.checked["script_sha256"] = meta["script_sha256"]
     r = get_script(client, sid)
     assert r.status_code == 409 and r.get_json()["code"] == "prepare_candidate_changed"
     assert MARK not in r.get_data(as_text=True)
@@ -482,3 +486,131 @@ def test_after_the_table_is_reset_nothing_is_found_and_the_switches_are_checked(
     ps.SESSIONS.reset_for_tests()  # 进程重启：会话表在内存里，不持久化
     assert find(client).get_json() == {"session": None}
     ps.SESSIONS.background = False
+
+
+# --------------------------------------------------------------------------- Codex 定向评审三条的修法
+def test_script_and_meta_json_replaced_together_are_refused(api, monkeypatch):
+    """期望哈希取自会话内存里已核的候选：脚本与磁盘 `meta.json` 里的哈希被一起改成彼此一致，也不放行。"""
+    _m, client, _figs, _s = api
+    sid = start(client, monkeypatch, code=MARKED)
+    path = cand_script(sid)
+    verified = ps.SESSIONS._by_id[sid].cand.checked["script_sha256"]
+    new = b"# replaced after the session verified the candidate\nprint('x')\n"
+    path.chmod(0o644)
+    path.write_bytes(new)
+    meta_p = path.parent / dp.META_NAME
+    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+    meta["script_sha256"] = hashlib.sha256(new).hexdigest()
+    meta_p.write_bytes(json.dumps(meta).encode("utf-8"))
+    assert ps.SESSIONS._by_id[sid].cand.checked["script_sha256"] == verified  # 会话内存里的没变
+    r = get_script(client, sid)
+    assert r.status_code == 409 and r.get_json()["code"] == "prepare_candidate_changed"
+    assert "replaced after" not in r.get_data(as_text=True)
+
+
+def _swap_dir_for_link(cdir: Path) -> None:
+    moved = cdir.with_name(cdir.name + "_moved")
+    cdir.rename(moved)
+    linkkit.symlink_or_skip(moved, cdir, is_dir=True)
+
+
+@pytest.mark.parametrize("fallback", [False, True], ids=["dir_fd", "no_dir_fd"])
+def test_an_unchanged_candidate_reads_the_same_with_and_without_dir_fd(api, monkeypatch, fallback):
+    _m, client, _figs, _s = api
+    sid = start(client, monkeypatch, code=MARKED)
+    if fallback:
+        monkeypatch.setattr(os, "supports_dir_fd", set())  # 没有 `dir_fd` 的平台（Windows）走的退路
+    r = get_script(client, sid)
+    assert r.status_code == 200
+    assert r.get_json()["script"].encode("utf-8") == cand_script(sid).read_bytes()
+
+
+@pytest.mark.parametrize(
+    "when",
+    ["after_check", "before_dir_open", "fallback_after_check", "fallback_during_read"],
+)
+def test_a_candidate_dir_swapped_for_a_link_after_the_check_is_refused(api, monkeypatch, when):
+    _m, client, _figs, _s = api
+    sid = start(client, monkeypatch, code=MARKED)
+    cdir = cand_script(sid).parent
+    if when.startswith("fallback"):
+        monkeypatch.setattr(os, "supports_dir_fd", set())
+    real_dir = dp.candidate_script_dir
+    real_read = pf._read_regular_nofollow
+    real_open = os.open
+    done = []
+
+    def once():
+        if not done:
+            done.append(1)
+            _swap_dir_for_link(cdir)
+
+    if when in ("after_check", "fallback_after_check"):  # `islink` 检查之后、读取之前
+
+        def swap_after_check(*a, **k):
+            out = real_dir(*a, **k)
+            once()
+            return out
+
+        monkeypatch.setattr(dp, "candidate_script_dir", swap_after_check)
+    elif when == "before_dir_open":  # 对目录 `lstat` 之后、打开目录之前
+
+        def swap_before_open(path, *a, **k):
+            if os.fspath(path) == str(cdir):
+                once()
+            return real_open(path, *a, **k)
+
+        monkeypatch.setattr(os, "open", swap_before_open)
+        # 判据是 `os.open in os.supports_dir_fd`：换了函数对象之后要让它仍算「支持」，否则会悄悄走退路
+        monkeypatch.setattr(os, "supports_dir_fd", {*os.supports_dir_fd, swap_before_open})
+    else:  # 没有 dir_fd：文件读了一半的路径上被换（读后再核目录发现）
+
+        def swap_then_read(*a, **k):
+            once()
+            return real_read(*a, **k)
+
+        monkeypatch.setattr(pf, "_read_regular_nofollow", swap_then_read)
+    r = get_script(client, sid)
+    assert done, "卡点没有触发"
+    assert r.status_code == 409 and r.get_json()["code"] == "prepare_candidate_changed"
+    assert MARK not in r.get_data(as_text=True)
+
+
+def test_find_live_does_no_sweep_and_touches_no_file_system(api, monkeypatch):
+    _m, client, _figs, _s = api
+    sid = start(client, monkeypatch)
+    job = ps.SESSIONS._by_id[sid]
+
+    def forbidden(*_a, **_k):
+        raise AssertionError("find_live 不许碰文件系统 / 清扫")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(ps.PrepareSessions, "_sweep_locked", forbidden)
+        mp.setattr(dp, "candidate_table", forbidden)
+        for name in ("stat", "lstat", "scandir", "listdir", "open", "readlink", "access"):
+            mp.setattr(os, name, forbidden)
+        mp.setattr(builtins, "open", forbidden)
+        for name in ("exists", "is_dir", "is_file", "stat", "read_bytes", "read_text", "iterdir"):
+            mp.setattr(Path, name, forbidden)
+        found = ps.SESSIONS.find_live(job.scope, "data/run1.log")
+        assert found is not None and found["sid"] == sid
+        assert ps.SESSIONS.find_live(job.scope, "data/nothing.log") is None
+        assert ps.SESSIONS.find_live("another-project", "data/run1.log") is None
+        assert ps.SESSIONS.find_live(job.scope, "../x") is None
+
+
+def test_find_live_from_another_project_neither_reads_nor_cleans_a_stale_candidate(
+    api, monkeypatch
+):
+    _m, client, _figs, _s = api
+    sid = start(client, monkeypatch)
+    job = ps.SESSIONS._by_id[sid]
+    cdir = cand_script(sid).parent
+    job.ready_at = 0.0  # 早已过了保留时间：`_sweep_locked` 会把它连候选目录一起清掉
+    assert ps.SESSIONS.find_live("another-project", "data/run1.log") is None
+    assert ps.SESSIONS.find_live("another-project", "data/never.log") is None
+    assert cdir.is_dir() and sid in ps.SESSIONS._by_id  # 别的项目的会话与候选目录原样还在
+    # 本项目查到的可能是候选已失效的 ready 会话（不清扫的后果）：随后的 get / script 各自核、各自报码
+    assert ps.SESSIONS.find_live(job.scope, "data/run1.log")["sid"] == sid
+    r = get_script(client, sid)
+    assert r.status_code in (404, 409) and r.get_json()["code"].startswith("prepare_")
