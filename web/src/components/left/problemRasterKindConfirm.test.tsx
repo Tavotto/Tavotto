@@ -111,6 +111,18 @@ describe('位图图类提示行上的就地确认', () => {
     expect(confirmBtn('photo')?.textContent).toBe('是照片')
   })
 
+  it('提示组的副标题写「线条图需 ≥ 600 dpi」（无箭头）；确认后的分辨率警告组仍是「→ ≥ 600 dpi」', async () => {
+    const targets = () => Array.from(host.querySelectorAll('[data-issue-group-target]')).map((e) => (e.textContent ?? '').replace(/\s+/g, ' '))
+    expect(targets()).toEqual(['线条图需 ≥ 600 dpi'])
+    await click(confirmBtn('line_art'))
+    await revalidate()
+    expect(targets()).toEqual(['→ ≥ 600 dpi'])
+    await setLocale('en-US')
+    await act(async () => doc().undo())
+    await revalidate()
+    expect(targets()).toEqual(['Line art needs ≥ 600 dpi'])
+  })
+
   it('「是线条图」：用户确认线条图，提示变成位图分辨率偏低；一步撤销回到提示', async () => {
     const before = doc().past?.length
     await click(confirmBtn('line_art'))

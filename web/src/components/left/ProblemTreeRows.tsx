@@ -155,7 +155,10 @@ export function GroupNode({
 }) {
   const title = issueTitle(group.issues[0])
   // 同组要求一致：组头说一次，对象行只剩当前值
-  const target = sharedTarget(group.issues)
+  const sharedHead = sharedTarget(group.issues)
+  // 「位图可能是线条图」组：副标题写「线条图需 ≥ 600 dpi」（不是「→ ≥ 600 dpi」：这条只是提示，要求只对线条图成立）
+  const kindHint = group.ruleCode === 'raster-dpi-kind-hint'
+  const target = sharedHead != null && kindHint ? pr('rasterKindNeeds', { target: sharedHead }) : sharedHead
   // 组的「修复 N」是用户点名这一组：建议档的组也照修（顶上的「全部修复」才不带建议档）
   const fixable = useBatchable(group.issues, activeCanvasId, { includeSuggestions: true })
   const { hot, bind } = useHot()
@@ -203,9 +206,11 @@ export function GroupNode({
               <>
                 {' '}
                 <span data-issue-group-target className="inline-block max-w-full whitespace-nowrap align-bottom font-normal tabular-nums text-ink-2">
-                  <span aria-hidden className="text-ink-faint">
-                    {'→ '}
-                  </span>
+                  {!kindHint && (
+                    <span aria-hidden className="text-ink-faint">
+                      {'→ '}
+                    </span>
+                  )}
                   {target}
                 </span>
               </>

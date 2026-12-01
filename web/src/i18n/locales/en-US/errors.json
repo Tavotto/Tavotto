@@ -1102,6 +1102,7 @@
     "fixNativeUnsupported": "Figures opened with {{product}} Run can’t be fixed automatically yet",
     "fixChoose": "Fix…",
     "rasterKindIsLineArt": "Line art",
+    "rasterKindNeeds": "Line art needs {{target}}",
     "rasterKindIsPhoto": "Photo",
     "fixFailed": {
       "artifact_unsupported": "Automatic fixes are not yet supported for this selected source. Existing edits are unchanged; edit manually and export a new file.",
