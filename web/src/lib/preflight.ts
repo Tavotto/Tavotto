@@ -482,14 +482,23 @@ function checkPanelRaster(
   // 判据与今天逐字相同，仅当「看起来是线条图」且低于线条图下限时多一条建议级提示
   const kind = panelRasterKind(panel)
   const kindFloor = kind ? (num(profile[RASTER_KIND_FLOOR_KEYS[kind.status]]) ?? 0) : 0
-  if (kind && kind.basis === 'user' && kindFloor > 0) minDpi = kindFloor
+  // 阈值是哪条规则路径定的：只有按图类的那条才写进 detail（缺席 = `min_raster_dpi`），出处卡据此只引那一条
+  let rulePath: string | null = null
+  if (kind && kind.basis === 'user' && kindFloor > 0) {
+    minDpi = kindFloor
+    rulePath = RASTER_KIND_FLOOR_KEYS[kind.status]
+  }
   if (panel.px_w && wMm > 0) {
     const dpi = panel.px_w / (wMm / 25.4)
     if (dpi < minDpi) {
       sink.add(
         'raster-dpi',
         pf('rasterDpi', { dpi: dpi.toFixed(0), min: g(minDpi) }),
-        { objectIds: [pid], detail: { dpi: r2(dpi), min_dpi: minDpi }, worse: -dpi },
+        {
+          objectIds: [pid],
+          detail: { dpi: r2(dpi), min_dpi: minDpi, ...(rulePath ? { rule_path: rulePath } : {}) },
+          worse: -dpi,
+        },
       )
     } else if (kind && kind.status === 'line_art' && kind.basis === 'auto' && dpi < kindFloor) {
       sink.add(

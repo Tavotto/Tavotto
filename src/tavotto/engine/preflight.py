@@ -369,8 +369,11 @@ def _check_panel_raster(panel: dict, profile: dict, sink: _Sink) -> None:
     kind_floor = (
         _num(profile.get(RASTER_KIND_FLOOR_KEYS[kind[0]])) or 0.0 if kind is not None else 0.0
     )
+    # 阈值是哪条规则路径定的：只有按图类的那条才写进 detail（缺席 = `min_raster_dpi`），出处卡据此只引那一条
+    rule_path = None
     if kind is not None and kind[1] == "user" and kind_floor > 0:
         min_dpi = kind_floor
+        rule_path = RASTER_KIND_FLOOR_KEYS[kind[0]]
     if px_w and w_mm > 0:
         dpi = float(px_w) / (w_mm / 25.4)
         if dpi < min_dpi:
@@ -382,7 +385,11 @@ def _check_panel_raster(panel: dict, profile: dict, sink: _Sink) -> None:
                 # 显示格式跟 JS 走（+0.5 截断 = 正数的半数进位）。
                 message=("rasterDpi", {"dpi": str(int(dpi + 0.5)), "min": f"{min_dpi:g}"}),
                 object_ids=[pid],
-                detail={"dpi": _r2(dpi), "min_dpi": min_dpi},
+                detail={
+                    "dpi": _r2(dpi),
+                    "min_dpi": min_dpi,
+                    **({"rule_path": rule_path} if rule_path else {}),
+                },
                 worse=-dpi,
             )
         elif kind is not None and kind[0] == "line_art" and kind[1] == "auto" and dpi < kind_floor:

@@ -50696,7 +50696,8 @@
      "gids": [],
      "detail": {
       "dpi": 508.0,
-      "min_dpi": 600.0
+      "min_dpi": 600.0,
+      "rule_path": "min_raster_dpi_line_art"
      }
     },
     {
@@ -50855,7 +50856,8 @@
      "gids": [],
      "detail": {
       "dpi": 222.25,
-      "min_dpi": 300.0
+      "min_dpi": 300.0,
+      "rule_path": "min_raster_dpi_photo"
      }
     },
     {

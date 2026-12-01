@@ -298,16 +298,25 @@ export function dpiSourceMatches(source: JournalFieldSource | undefined, thresho
   return Number.isFinite(actual) && Number.isFinite(source.value) && source.value === actual
 }
 
+/** `raster-dpi` 的阈值可能来自的规则路径（`min_raster_dpi` 与按图类的三条）。同源：`preflight` 求值器写进 `detail.rule_path` 的值。 */
+const DPI_RULE_PATHS = ['min_raster_dpi', 'min_raster_dpi_line_art', 'min_raster_dpi_photo', 'min_raster_dpi_combination']
+
 /**
- * 这个 DPI 阈值有没有出处：`raster-dpi` 背后的**任一条**规则路径（含按图类的 `min_raster_dpi_<图类>`）
- * 在快照里是参与预检、未撤销、且数值与阈值相同的，就算有。阈值来自哪条路径由数值对上哪条出处说了算
- * （与出处卡的筛选 `dpiSourceMatches` 同一口径），不再只认 `min_raster_dpi`。
+ * 这条 `raster-dpi` 问题的阈值是哪条规则路径定的：求值器只在用了按图类下限时写 `detail.rule_path`，
+ * 缺席 / 不认识的都是 `min_raster_dpi`。出处只认这一条，不按数值去撞别的路径（两个图类下限相同也不会串）。
  */
+export function dpiRulePath(detail: Record<string, unknown> | undefined): string {
+  const p = detail?.rule_path
+  return typeof p === 'string' && DPI_RULE_PATHS.includes(p) ? p : 'min_raster_dpi'
+}
+
+/** 这个 DPI 阈值有没有出处：只看定它的那条规则路径的来源（参与预检、未撤销、数值相同）。 */
 export function dpiThresholdHasSource(
   sources: Record<string, JournalFieldSource> | undefined,
   threshold: unknown,
+  rulePath = 'min_raster_dpi',
 ): boolean {
-  return sourcesForCheck('raster-dpi', sources).some(([, source]) => dpiSourceMatches(source, threshold))
+  return dpiSourceMatches(sources?.[rulePath], threshold)
 }
 
 /** 某检查在这本期刊上有出处的那几条（advice 只收 affects=advice 的）。 */
