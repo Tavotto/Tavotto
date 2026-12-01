@@ -408,6 +408,17 @@ def test_rollback_restores_packages_by_the_freeze_difference(box):
     assert audit_lines(box)[-1]["tool"] == "rollback"
 
 
+def test_rollback_forgets_the_packages_installed_this_session(box):
+    """回滚后环境回到装之前：之后的导入失败不该再被当成「刚装的包」而提示钉旧版本（ADR 0221 §十三-2）。"""
+    ctx = change_ctx(box)
+    call(ctx, "install_packages", {"env": "e", "packages": ["seaborn"]})
+    snap = ctx.call_meta["snapshot"]
+    assert ctx.installed_here == {"e": {"seaborn"}}
+    r = call(ctx, "rollback", {"snapshot": snap}, AuditLog())
+    assert not r.is_error, r.content
+    assert ctx.installed_here == {}
+
+
 def test_rollback_never_uninstalls_pip_and_friends(box):
     ctx = change_ctx(box)
     call(ctx, "install_packages", {"env": "e", "packages": ["seaborn"]})
