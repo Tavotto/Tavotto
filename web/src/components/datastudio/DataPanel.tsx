@@ -1,3 +1,4 @@
+import { cn } from '@/lib/utils'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { JournalPicker, type JournalPickTarget } from '@/components/journal/JournalPicker'
@@ -146,7 +147,7 @@ export function DataPanel() {
   const asOptions = (list: string[], none?: string) => [...(none ? [{ value: NONE, label: none }] : []), ...list.map((c) => ({ value: c, label: c }))]
   return (
     <div data-data-panel className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3 pt-2">
-      <header className="flex flex-col">
+      <header className={cn('flex flex-col', rows != null && cols != null ? 'mb-3.5' : 'mb-2.5')}>
         <p className="flex h-6 items-center justify-between gap-2 type-caption">
           <span>{t('dataFigureV2.list.heading')}</span>
           {diff && !busy ? (
@@ -180,7 +181,7 @@ export function DataPanel() {
           ) : null}
         </h2>
         {rows != null && cols != null && (
-          <p data-data-panel-meta className="mb-3 text-sm text-ink-2 tabular-nums">
+          <p data-data-panel-meta className="text-sm text-ink-2 tabular-nums">
             {t('dataFigureV2.list.fileMeta', { rows, columns: cols })}
           </p>
         )}

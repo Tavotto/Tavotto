@@ -669,11 +669,10 @@ export default interface Resources {
         "cancelTip": "停下这次整理，原文件不会动。",
         "defaultSaid": "按默认整理",
         "facts": "读进 {{read}} 行，写出 {{written}} 行，丢了 {{dropped}} 行",
-        "failed": "没整理成：{{reason}}。",
-        "failedPlain": "没整理成。",
+        "failed": "{{reason}}。",
         "failedTitle": "没整理成",
-        "keptOld": "这一句没做成：{{reason}}。还是上一次整理的表。",
-        "keptOldPlain": "这一句没做成，还是上一次整理的表。",
+        "keptOld": "{{reason}}。还是上一次整理的表。",
+        "keptOldPlain": "还是上一次整理的表。",
         "phase": {
           "cancelling": "正在取消…",
           "checking": "正在检查结果…",
@@ -683,9 +682,10 @@ export default interface Resources {
           "writing": "正在写整理脚本…"
         },
         "placeholder": "说说想分析什么，不写也行",
+        "placeholderBusy": "整理好之后可以接着说",
         "placeholderMore": "接着说，比如只要前 100 帧",
         "placeholderReply": "回复 AI…",
-        "placeholderRetry": "换个说法再试",
+        "placeholderRetry": "换个说法，或再试一次",
         "ready": "整理好了",
         "reason": {
           "auth": "连不上 AI，请检查连接",

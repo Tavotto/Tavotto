@@ -211,7 +211,7 @@ describe('提交 → 轮询 → 出备选', () => {
     expect(cancel).toHaveBeenCalledWith('aaaaaaaaaaaa', 'pa')
     expect(q('[data-prepare-send]')!.getAttribute('data-prepare-send')).toBe('send')
     expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('已停下')
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('换个说法再试')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('换个说法，或再试一次')
     expect(usePrepareStore.getState().sessions[prepareKey('data/film.txt')]?.state).toBe('cancelled')
   })
 
@@ -222,7 +222,7 @@ describe('提交 → 轮询 → 出备选', () => {
     await mount()
     await submit()
     await tick()
-    expect(q('[data-prepare-round] [data-prepare-line]')!.textContent).toBe('没整理成：AI 的额度用完了。')
+    expect(q('[data-prepare-round] [data-prepare-line]')!.textContent).toBe('AI 的额度用完了。')
     expect(q('[data-prepare-input]')).not.toBeNull()
     // 未知原因
     usePrepareStore.getState().clear()
@@ -233,7 +233,7 @@ describe('提交 → 轮询 → 出备选', () => {
     await mount()
     await submit()
     await tick()
-    expect(q('[data-prepare-round] [data-prepare-line]')!.textContent).toBe('没整理成。')
+    expect(q('[data-prepare-round] [data-prepare-line]')).toBeNull() // 原因不在闭集里：不猜，标题「没整理成」已经够了
   })
 })
 
@@ -268,7 +268,7 @@ describe('接着说', () => {
     await submit()
     await tick()
     const lines = [...document.querySelectorAll('[data-prepare-round] [data-prepare-line]')].map((e) => e.textContent)
-    expect(lines).toEqual(['这一句没做成：网络不通，没连上 AI。还是上一次整理的表。'])
+    expect(lines).toEqual(['网络不通，没连上 AI。还是上一次整理的表。'])
   })
   it('预算用完：如实说一句 + 「重新开始」；输入框不能再用', async () => {
     await ready()

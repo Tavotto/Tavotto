@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { ArrowUp, CircleAlert, CircleQuestionMark, CircleX, Square } from '@/components/ui/icons'
 import { fitTextAreaHeight } from '@/components/ui/Input'
-import { scrollFadeStyle, useScrollFade } from '@/components/ui/scrollFade'
+import { useScrollFade } from '@/components/ui/scrollFade'
 import { TaskChecklist, type TaskStep } from '@/components/ui/TaskChecklist'
 import { useFormatMessage } from '@/i18n/react'
 import type { AiPrepareStepCode, AiPrepareTranscriptItem } from '@/lib/api'
@@ -87,6 +87,9 @@ function stepsOf(round: Round, phase: PrepareSess['phase'], label: (c: AiPrepare
   }))
 }
 
+const fadeMask = (f: { start: boolean; end: boolean }) =>
+  `linear-gradient(to bottom, ${f.start ? 'transparent 0, transparent 6px, #000 24px' : '#000 0'}, ${f.end ? '#000 calc(100% - 20px), transparent 100%' : '#000 100%'})`
+
 /** 没做成 / 在等回复 / 已停下的那一轮：标题行左边的静态小图标（灰色，不转、不用红） */
 function RoundMark({ kind }: { kind: 'asked' | 'cancelled' | 'failed' | 'running' | 'ok' }) {
   const I = kind === 'asked' ? CircleQuestionMark : kind === 'cancelled' ? CircleX : CircleAlert
@@ -139,6 +142,11 @@ export function PrepareThread() {
   useEffect(() => {
     if (waiting) inputRef.current?.focus({ preventScroll: true })
   }, [waiting, sess?.sid, sess?.round])
+  // 进行中：焦点让给停止键（输入框此刻不能发新话）
+  const formRef = useRef<HTMLFormElement>(null)
+  useEffect(() => {
+    if (sess?.state === 'running') formRef.current?.querySelector<HTMLButtonElement>('[data-prepare-send]')?.focus({ preventScroll: true })
+  }, [sess?.state, sess?.sid, sess?.round])
   // 输入框自增高
   useLayoutEffect(() => {
     if (inputRef.current) fitTextAreaHeight(inputRef.current, INPUT_MAX_ROWS)
@@ -153,6 +161,8 @@ export function PrepareThread() {
   const available = probed?.pj === currentProjectId() && probed.ok && usesKeyConnection(choice)
   const running = sess?.state === 'running'
   if (!selected || group || !(available || sess)) return null
+  // 顶部渐隐拉高到 24px，最上面 6px 完全透明（过渡到面板底色），不留半截字贴在标题下沿
+  const fadeStyle = fade.start || fade.end ? { maskImage: fadeMask(fade), WebkitMaskImage: fadeMask(fade) } : undefined
 
   const reasonText = (r: string) => (PREPARE_REASON_KNOWN.includes(r) ? t(`dataFigureV2.prepare.reason.${r}`) : '')
   const budgetOut = refused?.code === 'prepare_budget_exhausted'
@@ -161,9 +171,9 @@ export function PrepareThread() {
   const lastRound = rounds[rounds.length - 1]
   const retry = !waiting && lastRound != null && (lastRound.outcome.kind === 'failed' || lastRound.outcome.kind === 'cancelled')
   const started = sess != null && sess.state !== 'adopted'
-  const placeholder = !started ? t('dataFigureV2.prepare.placeholder') : waiting ? t('dataFigureV2.prepare.placeholderReply') : retry ? t('dataFigureV2.prepare.placeholderRetry') : t('dataFigureV2.prepare.placeholderMore')
+  const placeholder = running ? t('dataFigureV2.prepare.placeholderBusy') : !started ? t('dataFigureV2.prepare.placeholder') : waiting ? t('dataFigureV2.prepare.placeholderReply') : retry ? t('dataFigureV2.prepare.placeholderRetry') : t('dataFigureV2.prepare.placeholderMore')
   // 还没说过：空着也能发（= 默认要求）；其余状态空着不能发
-  const canSend = !running && !drawing && !budgetOut && (!started || text.trim() !== '')
+  const canSend = !running && !drawing && !budgetOut && (!started || retry || text.trim() !== '')
 
   const send = async () => {
     if (!canSend) return
@@ -196,7 +206,8 @@ export function PrepareThread() {
       const why = reasonText(r.outcome.reason)
       // 前面有做成的一轮（或会话此刻还是「整理好」）= 手里还是上一张表
       const kept = okSoFar || (latest && sess?.state === 'ready')
-      line = kept ? (why ? t('dataFigureV2.prepare.keptOld', { reason: why }) : t('dataFigureV2.prepare.keptOldPlain')) : why ? t('dataFigureV2.prepare.failed', { reason: why }) : t('dataFigureV2.prepare.failedPlain')
+      // 标题已经写了「没整理成」：这一行只说原因（原因不在闭集里就不说）；手里还是上一张表时加上这半句
+      line = kept ? (why ? t('dataFigureV2.prepare.keptOld', { reason: why }) : t('dataFigureV2.prepare.keptOldPlain')) : why ? t('dataFigureV2.prepare.failed', { reason: why }) : ''
     }
     if (kind === 'ok') okSoFar = true
     return (
@@ -218,15 +229,20 @@ export function PrepareThread() {
           title={title}
           steps={stepsOf(r, sess?.phase ?? null, (c) => t(`dataFigureV2.prepare.step.${c}`))}
           busyIcon={kind === 'running' ? undefined : kind === 'ok' ? null : <RoundMark kind={kind} />}
-          collapsed={!latest}
+          collapsed={kind !== 'running'}
         />
-        {r.ai.map((m, i) => (
-          <div key={i} data-prepare-ai={m.role} className="select-text">
-            <Markdown text={m.text} />
+        {/* 进行中只显示最新一句途中的话（次级灰）；一轮结束后途中的话不再留，只剩总结 / 提问（主文字色，提问加粗一档） */}
+        {(kind === 'running' ? r.ai.filter((m) => m.role === 'note').slice(-1) : r.ai.filter((m) => m.role !== 'note')).map((m, i) => (
+          <div
+            key={i}
+            data-prepare-ai={m.role}
+            className={cn('select-text', m.role === 'note' && 'type-reading text-ink-2', m.role === 'question' && 'mt-1 font-medium')}
+          >
+            {m.role === 'note' ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : <Markdown text={m.text} />}
           </div>
         ))}
         {line && (
-          <p data-prepare-line className="text-xs text-ink-2">
+          <p data-prepare-line className="type-reading text-ink-2">
             {line}
           </p>
         )}
@@ -235,16 +251,17 @@ export function PrepareThread() {
   })
 
   return (
-    <div data-data-prepare data-prepare-state={running ? 'running' : (sess?.state ?? 'idle')} className="mb-3 flex flex-col gap-1">
+    <div data-data-prepare data-prepare-state={running ? 'running' : (sess?.state ?? 'idle')} className="mb-5 flex flex-col gap-1">
       {blocks.length > 0 && (
-        <div ref={logRef} data-prepare-thread role="log" aria-label={t('dataFigureV2.prepare.threadLabel')} style={scrollFadeStyle(fade, 'y', 20)} className="mb-2 flex max-h-[min(24rem,50vh)] flex-col gap-4 overflow-y-auto">
+        <div ref={logRef} data-prepare-thread role="log" aria-label={t('dataFigureV2.prepare.threadLabel')} style={fadeStyle} className={cn('flex max-h-[min(24rem,50vh)] flex-col gap-4 overflow-y-auto', waiting ? 'mb-2.5' : 'mb-4')}>
           {blocks}
         </div>
       )}
       <form
+        ref={formRef}
         onSubmit={onSubmit}
         data-prepare-form
-        className="relative flex items-end gap-2 rounded-panel border border-transparent bg-glass py-2 pl-3.5 pr-2 text-ink shadow-composer backdrop-blur-lg transition-[border-color] duration-fast focus-within:border-border-strong"
+        className="relative flex items-end gap-2 rounded-panel border border-border/60 bg-glass py-2 pl-3.5 pr-2 text-ink shadow-composer backdrop-blur-lg transition-[border-color] duration-fast focus-within:border-border-strong"
       >
         <textarea
           ref={inputRef}
@@ -252,7 +269,7 @@ export function PrepareThread() {
           rows={1}
           value={text}
           maxLength={2000}
-          disabled={drawing || budgetOut}
+          disabled={running || drawing || budgetOut}
           placeholder={placeholder}
           aria-label={placeholder}
           onChange={(e) => setText(e.target.value)}
@@ -289,7 +306,7 @@ export function PrepareThread() {
           )}
         </p>
       )}
-      <div className="mt-1.5"><PrivacyNote kind="send" used={sess != null} /></div>
+      <div className="mt-1"><PrivacyNote kind="send" used={sess != null} /></div>
     </div>
   )
 }

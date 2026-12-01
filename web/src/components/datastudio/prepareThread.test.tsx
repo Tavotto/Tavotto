@@ -137,15 +137,40 @@ describe('对话记录按轮显示', () => {
     expect(q('[data-prepare-round="1"] [data-prepare-user]')!.textContent).toBe('每一帧的平均 z 坐标')
     expect(q('[data-prepare-round="2"] [data-prepare-user="default"]')!.textContent).toBe('按默认整理')
     expect(qa('[data-prepare-round]').map((e) => e.querySelectorAll('[data-task-step]').length)).toEqual([4, 4]) // 每轮一张清单，四步列全
-    expect(qa('[data-prepare-ai]').map((e) => e.getAttribute('data-prepare-ai'))).toEqual(['note', 'summary', 'question'])
+    expect(qa('[data-prepare-ai]').map((e) => e.getAttribute('data-prepare-ai'))).toEqual(['summary', 'question']) // 结束的轮次不再留途中的话
     expect(q('[data-prepare-ai="summary"] strong')!.textContent).toBe('12')
     expect(q('[data-prepare-ai="question"]')!.textContent).toBe('你想按每一帧，还是每种原子？')
   })
-  it('已过去的旧轮次清单收成一行，最新一轮展开', async () => {
+  it('一轮结束清单就收成一行（最新一轮也是），进行中的那一轮展开列全', async () => {
     seedSess({ state: 'asking', round: 2, question: true, items: twoRounds() })
     await mount()
     expect(q<HTMLElement>('[data-prepare-round="1"] [data-task-steps]')!.hidden).toBe(true)
-    expect(q<HTMLElement>('[data-prepare-round="2"] [data-task-steps]')!.hidden).toBe(false)
+    expect(q<HTMLElement>('[data-prepare-round="2"] [data-task-steps]')!.hidden).toBe(true)
+    await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'running', round: 3, phase: 'reading', items: [...twoRounds(), user(3, 'y')] }) } }))
+    expect(q<HTMLElement>('[data-prepare-round="3"] [data-task-steps]')!.hidden).toBe(false)
+    expect(q<HTMLElement>('[data-prepare-round="2"] [data-task-steps]')!.hidden).toBe(true)
+  })
+  it('进行中清单下面只显示最新一句途中的话（次级灰）；提问句加粗一档、主文字色', async () => {
+    seedSess({ state: 'running', phase: 'running', items: [user(1, 'x'), ai(1, 'note', '第一句旁白'), step(1, 'reading'), ai(1, 'note', '第二句旁白')] })
+    await mount()
+    expect(qa('[data-prepare-ai]').map((e) => e.textContent)).toEqual(['第二句旁白'])
+    expect(q('[data-prepare-ai="note"]')!.className).toContain('text-ink-2')
+    await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'asking', question: true, items: [user(1, 'x'), ai(1, 'note', '旁白'), ai(1, 'question', '问一句？'), end(1, false, 'asked')] }) } }))
+    expect(qa('[data-prepare-ai]').map((e) => e.textContent)).toEqual(['问一句？'])
+    expect(q('[data-prepare-ai="question"]')!.className).toContain('font-medium')
+  })
+  it('进行中输入框退后（禁用、占位「整理好之后可以接着说」），焦点给停止键', async () => {
+    seedSess({ state: 'running', phase: 'reading', items: [user(1, 'x')] })
+    await mount()
+    const input = q<HTMLTextAreaElement>('[data-prepare-input]')!
+    expect(input.disabled).toBe(true)
+    expect(input.placeholder).toBe('整理好之后可以接着说')
+    expect(document.activeElement).toBe(q('[data-prepare-send="stop"]'))
+  })
+  it('没做成 / 已停下后空着也能再发一次（占位「换个说法，或再试一次」）', async () => {
+    seedSess({ state: 'failed', reason: 'quota', items: [user(1, 'a'), end(1, false, 'quota')] })
+    await mount()
+    expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(false)
   })
   it('四步状态由对话记录里的 step 与轮询的 phase 翻出来，进行中也不增减行', async () => {
     seedSess({ state: 'running', round: 1, phase: 'running', items: [user(1, 'x'), step(1, 'reading'), step(1, 'writing')] })
@@ -171,8 +196,8 @@ describe('对话记录按轮显示', () => {
     })
     await mount()
     expect(qa('[data-prepare-round] [data-prepare-line]').map((e) => e.textContent)).toEqual([
-      '这一句没做成：AI 的额度用完了。还是上一次整理的表。',
-      '这一句没做成：网络不通，没连上 AI。还是上一次整理的表。',
+      'AI 的额度用完了。还是上一次整理的表。',
+      '网络不通，没连上 AI。还是上一次整理的表。',
     ])
     expect(q('[data-prepare-input]')).not.toBeNull()
     await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'cancelled', items: [user(1, 'a')] }) } }))
@@ -202,7 +227,7 @@ describe('AI 在等回复', () => {
     await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'ready', items: [user(1, 'a'), end(1, true)] }) } }))
     expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('接着说，比如只要前 100 帧')
     await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'failed', reason: 'quota', items: [user(1, 'a'), end(1, false, 'quota')] }) } }))
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('换个说法再试')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('换个说法，或再试一次')
   })
   it('回复一句走 continue，同一个会话；记录里的提问还在', async () => {
     seedSess({ state: 'asking', question: true, items: [user(1, 'a'), ai(1, 'question', '问一句？'), end(1, false, 'asked')] })
