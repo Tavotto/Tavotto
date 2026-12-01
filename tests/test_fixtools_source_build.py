@@ -280,6 +280,15 @@ def test_bad_allow_source_build_shapes_are_bad_arguments(box, monkeypatch, bad, 
     assert ctx.asker.cards == [] and ctx.fake_env.installs == []
 
 
+def test_an_empty_list_is_the_same_as_leaving_it_out(box):
+    """OpenAI 系模型常给可选数组填 `[]`：当成没传，照常装（2026-12-01 修复评测：当成形状错误时每次安装都被拒、在 bad_arguments 里打转）。"""
+    ctx = change_ctx(box, FakeEnv())
+    r = call(
+        ctx, "install_packages", {"env": "e", "packages": ["seaborn"], "allow_source_build": []}
+    )
+    assert not r.is_error and ctx.fake_env.installs == [["seaborn"]] and ctx.asker.cards == []
+
+
 def test_without_the_parameter_the_default_path_is_untouched(box):
     ctx = change_ctx(box, FakeEnv())
     r = call(ctx, "install_packages", {"env": "e", "packages": ["seaborn"]})

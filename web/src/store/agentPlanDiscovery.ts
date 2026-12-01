@@ -10,7 +10,7 @@ import { EngineError, getChangePlan, listAgentChangePlans, type AgentPlanRef, ty
 import type { PanelObject } from '@/types/document'
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
 import { AGENT_WATCH_INTERVAL_MS } from '@/lib/agentMerge'
-import { samePatches } from '@/lib/changePlanApply'
+import { initialUnchecked, samePatches } from '@/lib/changePlanApply'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { apiUrlFor } from '@/lib/session'
 import { newRequestId } from './aiStore'
@@ -92,10 +92,10 @@ export async function discoverAgentPlans(): Promise<number> {
       status: 'ready',
       planId: plan.id,
       plan,
-      versions: [{ planId: plan.id, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: {} }],
+      versions: [{ planId: plan.id, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan) }],
       beforeSrc: src(plan.preview.before),
       afterSrc: src(plan.preview.after),
-      unchecked: {},
+      unchecked: initialUnchecked(plan),
       drafts: {},
       request: {},
       comments: [],
