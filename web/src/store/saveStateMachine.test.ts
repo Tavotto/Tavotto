@@ -829,9 +829,20 @@ describe('关闭与刷新保护', () => {
   }
 
   it('clean 的文档刷新不拦：每次都弹一次的话，真该拦的那次也拦不住了', async () => {
-    responseMicrotasks = 200 // 保存完成取决于 writer 回执，不取决于固定微任务轮数。
+    // 等**切文档自己那一次自动保存**落盘，不是猜「再放几个微任务应该够了」，也不是
+    // 补一次手动保存：打开文档的链路每加一层 await（例如先读服务端绑定），固定预算
+    // 就会悄悄不够——CI 上这条就是这样停在 saving 的。而补一次 `saveNow()` 等于换掉
+    // 被测对象，把「切到干净文档会自动落盘」这个判据本身删掉了（那条路径断了它照样绿）。
+    responseMicrotasks = 200 // 回执经过多少个微任务不是判据，放开来只等这一件事。
+    const persisted = new Promise<void>((resolve) => {
+      const stop = onDocumentPersisted((id) => {
+        if (id !== 'd_clean') return
+        stop()
+        resolve()
+      })
+    })
     await s().switchDocument(seeded(1), 'd_clean')
-    await saveNow()
+    await persisted
     expect(s().saveState).toBe('saved')
     expect(leave()).toBe(false)
   })
