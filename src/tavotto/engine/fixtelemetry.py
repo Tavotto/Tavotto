@@ -232,6 +232,7 @@ SHAPES = (
     "other",
     "env_var_missing",
     "input_eof",
+    "installed_import_fails",
     "interpreter_cache_denied",
     "missing_dependency",
     "missing_input",
