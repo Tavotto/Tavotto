@@ -19,6 +19,8 @@ order: 210
   磁盘 PDF 与位图也先暂存再逐格式消费。合并 PDF 的作业内缓存包含完整 OriginalSource（含私有历史引用），
   不能用不含私有引用的公开 plan identity 代替它。看护 `test_chart_export_pipeline.py`、`test_chart_native_export.py`、
   `test_static_svg_original.py`、`test_raster_svg_original.py`、`test_export_svg.py`。
+  SVG 配对与仅为 EPS 查找现成 Figure 时才限制已有执行；既有 PDF/位图的编辑与 runtime 来源仍走原惰性重建及来源确认链。
+  看护 `test_rendercore_app.py`、`test_foundation_script_first_run.py`、`test_selected_artifact_api.py`。
 - **计算原图 EPS**：`rendercore/originaleps.py` 复用 SVGIR 与既有字形/路径 PS 写入器准备完整场景，
   既有 chart worker 的固定 `pack_eps` 动作封装 EPS；不扩展 pdfbackend 公共合同，不新增 PDF→SVG 转换。
   透明度、图片或超过展开预算等不可表达情况只让 EPS 失败；其余格式保留成功结果。

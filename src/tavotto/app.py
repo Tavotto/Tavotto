@@ -5220,7 +5220,9 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                 tmp_dir,
                 include_svg=wants_svg,
                 with_text_svg=wants_svg,
-                existing_only=True,
+                # 既有编辑/runtime 导出保留惰性重建与来源准入；SVG 配对和
+                # 仅为 EPS 寻找现成 Figure 的路径仍不启动冷会话。
+                existing_only=wants_svg or not execution_source,
                 **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
             )
         except rc_sources.SourceError as exc:
@@ -5784,7 +5786,11 @@ def _export_produce_rendercore(
             include_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
             # 画布里的 live Figure 面板也要 matplotlib 自己的 <text>（ADR 0144）；旧 worker / 已存快照回退 path 版
             with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
-            existing_only=True,
+            existing_only=engine_exportreq.FORMAT_SVG in job.request.formats
+            or not engine_exportroute.wants_execution(
+                runtime=engine_runtimeasset.is_runtime_id(str(obj["id"])),
+                overrides=obj.get("overrides"),
+            ),
             **(
                 {"artifact_source": artifact_sources[obj["id"]]}
                 if obj.get("source_policy") and artifact_sources
