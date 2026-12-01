@@ -627,7 +627,8 @@ class PrepareSession(ConvertSession):
             return _err(
                 "ask_user", call_id, "bad_arguments", "`question` must be a non-empty string."
             )
-        question = question.strip()[:ASK_MAX_CHARS]
+        # 先过这次连接的密钥过滤器、再截断：截断会把密钥切成前缀，过滤器（只认完整密钥）就认不出了
+        question = self.redactor.redact(question).strip()[:ASK_MAX_CHARS]
         raw = args.get("options")
         if raw is not None and (
             not isinstance(raw, list) or not all(isinstance(o, str) for o in raw)
@@ -637,7 +638,7 @@ class PrepareSession(ConvertSession):
             )
         options: list[str] = []
         for o in raw or ():
-            o = " ".join(o.split())[:ASK_OPTION_MAX_CHARS]
+            o = " ".join(self.redactor.redact(o).split())[:ASK_OPTION_MAX_CHARS]
             if o and o not in options:
                 options.append(o)
         if raw is not None and not ASK_OPTIONS_MIN <= len(options) <= ASK_OPTIONS_MAX:

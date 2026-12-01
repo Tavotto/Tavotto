@@ -4,6 +4,7 @@
     python scripts/eval/harness/hx_run.py list
     python scripts/eval/harness/hx_run.py run Aref [--no-perturb] [--only 题号]   # 标准答案走一遍评分：核对门过、组成 F1 / 轮廓 IoU / SSIM 满分，并量参数扰动与配方占比
     python scripts/eval/harness/hx_run.py run Mut  [--only 参考图号]               # 评分自检：故意写坏的变形必须被判低分（拦不下 = 评分有洞）
+    python scripts/eval/harness/hx_run.py run Loop [--only 参考图号]               # 画—看—改闭环的工具层接线自检（ADR 0223 第 2 期）：真 plan → apply → render + 额度，不叫模型
     python scripts/eval/harness/hx_run.py judge <文件.jsonl>                      # 给模型产出的批评分：每行 {"task": 题号, "items": [条目…]}（真模型接上以后用）
     python scripts/eval/harness/hx_run.py report
 
@@ -337,6 +338,140 @@ def cmd_judge(a) -> int:
     return 0
 
 
+def cmd_loop(a) -> int:
+    """闭环的工具层接线自检（**不叫任何模型、不起 Chrome**）：每张参考图的标准答案经插件的真工具层走一遍
+    `tavotto_layout_scene → edit_plan → edit_apply → layout_render`，核对额度随回包一步步减少（方案 -1、写入 -1、截图 -1），
+    再对一张图做「额度用完」演练：第 7 轮方案、第 3 次写入、第 13 张截图都被结构化拒绝，且给出下一步。记 `simulated: true`。"""
+    import tempfile
+
+    sys.path.insert(0, str(HERE.parents[2] / "codex-plugin" / "mcp"))
+    from tavotto.engine import atomicio, drawingsession as ds
+
+    c = load_corpus()
+    recs = []
+    for r in c["refs"]:
+        if a.only and r["id"] != a.only:
+            continue
+        ds.reset()
+        t0 = time.time()
+        with tempfile.TemporaryDirectory(prefix="tavotto-hx-loop-") as tmp:
+            proj = Path(tmp)
+            store = proj / "tavottofile"
+            store.mkdir()
+            canvas = copy.deepcopy(c["canvas"])
+            doc = {
+                "schema": 3,
+                "project": {"id": "p_hxloop01", "name": "t"},
+                "canvases": [{**canvas, "guides": []}],
+                "activeCanvasId": canvas["id"],
+                "createdAt": 0,
+                "updatedAt": 0,
+            }
+            atomicio.write_json(store / "排版.json", doc, indent=1)
+            rec = {"ref": r["id"], "simulated": True, **_loop_one(proj, r, ds)}
+        rec["wall_s"] = round(time.time() - t0, 2)
+        recs.append(rec)
+        print(
+            f"{r['id']:28s} plan={rec.get('plan_ok')} apply={rec.get('apply_ok')} render={rec.get('render_ok')} 额度={rec.get('budget')}"
+        )
+    ref0 = next((x for x in c["refs"] if not a.only or x["id"] == a.only), None)
+    if ref0 is not None:
+        ds.reset()
+        with tempfile.TemporaryDirectory(prefix="tavotto-hx-loop-") as tmp:
+            proj = Path(tmp)
+            (proj / "tavottofile").mkdir()
+            canvas = copy.deepcopy(c["canvas"])
+            atomicio.write_json(
+                proj / "tavottofile" / "排版.json",
+                {
+                    "schema": 3,
+                    "project": {"id": "p_hxloop01", "name": "t"},
+                    "canvases": [{**canvas, "guides": []}],
+                    "activeCanvasId": canvas["id"],
+                    "createdAt": 0,
+                    "updatedAt": 0,
+                },
+                indent=1,
+            )
+            drill = _loop_drill(proj, ref0, ds)
+        recs.append({"drill": True, "simulated": True, **drill})
+        print("额度用完演练：", drill)
+    print("->", _write("Loop", recs))
+    ok = all(
+        x.get("ok", x.get("plan_ok") and x.get("apply_ok") and x.get("render_ok")) for x in recs
+    )
+    return 0 if ok else 1
+
+
+def _tool(proj: Path, name: str, **args):
+    from tavotto_mcp import server
+
+    return server.call_tool(name, {"project_path": str(proj), "layout": "排版", **args})
+
+
+def _loop_one(proj: Path, r: dict, ds) -> dict:
+    os.environ["TAVOTTO_MCP_ROOTS"] = str(proj)
+    scene = _tool(proj, "tavotto_layout_scene")["structuredContent"]
+    ops = [{"op": "add", "items": r["items"]}]
+    plan = _tool(proj, "tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    psc = plan.get("structuredContent") or {}
+    out = {
+        "plan_ok": "isError" not in plan and bool(psc.get("ok")),
+        "plan_budget": psc.get("drawing"),
+    }
+    if not out["plan_ok"]:
+        return out
+    apply = _tool(
+        proj,
+        "tavotto_layout_edit_apply",
+        ops=ops,
+        base_revision=scene["base_revision"],
+        echo_digest=psc["echo_digest"],
+    )
+    asc = apply.get("structuredContent") or {}
+    out["apply_ok"] = bool(asc.get("written"))
+    rend = _tool(proj, "tavotto_layout_render")
+    rsc = rend.get("structuredContent") or {}
+    imgs = [b for b in rend.get("content", []) if b.get("type") == "image"]
+    out["render_ok"] = (
+        "isError" not in rend
+        and len(imgs) == 1
+        and rsc.get("facts", {}).get("objects_total", 0) > 0
+    )
+    out["facts_objects"] = rsc.get("facts", {}).get("objects_total")
+    out["budget"] = rsc.get("drawing")
+    d = out["budget"] or {}
+    out["budget_ok"] = (d.get("rounds_left"), d.get("writes_left"), d.get("renders_left")) == (
+        ds.ROUNDS_MAX - 1,
+        ds.WRITES_MAX - 1,
+        ds.RENDERS_MAX - 1,
+    )
+    out["plan_ok"] = out["plan_ok"] and out["budget_ok"]
+    return out
+
+
+def _loop_drill(proj: Path, r: dict, ds) -> dict:
+    os.environ["TAVOTTO_MCP_ROOTS"] = str(proj)
+    res = {}
+    bad = [{"op": "nope"}]
+    for _ in range(ds.ROUNDS_MAX):
+        scene = _tool(proj, "tavotto_layout_scene")["structuredContent"]
+        _tool(proj, "tavotto_layout_edit_plan", ops=bad, base_revision=scene["base_revision"])
+    seventh = _tool(proj, "tavotto_layout_edit_plan", ops=bad, base_revision=scene["base_revision"])
+    res["seventh_plan_refused"] = (
+        seventh.get("isError") is True and seventh["structuredContent"].get("kind") == "rounds"
+    )
+    res["next_step_free_fallback"] = "示意图框" in seventh["structuredContent"].get("next_step", "")
+    for _ in range(ds.RENDERS_MAX):
+        _tool(proj, "tavotto_layout_render")
+    over = _tool(proj, "tavotto_layout_render")
+    res["thirteenth_render_refused"] = (
+        over.get("isError") is True and over["structuredContent"].get("kind") == "renders"
+    )
+    res["ok"] = all(res.values())
+    return res
+
+
 def cmd_report(_a) -> int:
     for p in sorted(RESULTS.glob("*.jsonl")):
         rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -357,7 +492,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     r = sub.add_parser("run")
-    r.add_argument("mode", choices=["Aref", "Mut"])
+    r.add_argument("mode", choices=["Aref", "Mut", "Loop"])
     r.add_argument("--only")
     r.add_argument("--no-perturb", action="store_true")
     j = sub.add_parser("judge")
@@ -368,7 +503,7 @@ def main() -> int:
     if a.cmd == "list":
         return cmd_list(a)
     if a.cmd == "run":
-        return cmd_aref(a) if a.mode == "Aref" else cmd_mut(a)
+        return {"Aref": cmd_aref, "Mut": cmd_mut, "Loop": cmd_loop}[a.mode](a)
     if a.cmd == "judge":
         return cmd_judge(a)
     return cmd_report(a)

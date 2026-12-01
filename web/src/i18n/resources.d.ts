@@ -381,6 +381,8 @@ export default interface Resources {
         "provenanceData": "「{{text}}」是统计结果的标注，这里没有数据可核，这次没加",
         "provenanceDataPlain": "这条统计标注要有数据才能核，这里没有，这次没加",
         "replaced": "{{subject}}换成了新的",
+        "screenshotSent": "截图会发给你连接的 AI，Tavotto 不保存。",
+        "screenshotSentTitle": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
         "style": "样式",
         "toPath": "转为路径",
         "ungroup": "取消编组",
@@ -3536,6 +3538,9 @@ export default interface Resources {
         "needsAuth": "需要重新登录",
         "needsInstall": "需先安装",
         "other": "其他兼容接口…",
+        "outbound": {
+          "drawing": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。"
+        },
         "probe": {
           "no_model": "没有这个模型",
           "quota": "额度用完了",
@@ -5669,6 +5674,9 @@ export default interface Resources {
       "canvasLineWidthBelowMin": "这条线只有 {{effective}} pt，要求至少 {{min}} pt。",
       "cjkFallbackMissing": "含中日韩字符的文字用了 {{family}}，没有声明回退字体，导出 PDF 里是方框。",
       "cjkFallbackUnaccepted": "含中日韩字符的文字由 {{face}} 画出（正文字体 {{family}}），不在规范接受的中文字体里。",
+      "colorbarRangeClippedBoth": "色标范围为 {{vmin}}–{{vmax}}，而数据范围为 {{dataMin}}–{{dataMax}}；超出部分显示为端点颜色，色条两端未标出延伸箭头，读者无法看出数据被截断。",
+      "colorbarRangeClippedMax": "数据最大值为 {{dataMax}}，高于色标上限 {{vmax}}；超出部分显示为端点颜色，色条上端未标出延伸箭头，读者无法看出数据被截断。",
+      "colorbarRangeClippedMin": "数据最小值为 {{dataMin}}，低于色标下限 {{vmin}}；超出部分显示为端点颜色，色条下端未标出延伸箭头，读者无法看出数据被截断。",
       "conditionStyleMismatchColor": "同一个条件在这里是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
       "conditionStyleMismatchMarker": "同一个条件在这里的标记是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
       "discouragedColormap": "色谱 {{cmap}} 不是感知均匀的，规范推荐 {{recommended}}",
@@ -5741,6 +5749,7 @@ export default interface Resources {
       "textWeightPolicy": "规范建议 {{role}} 的字重为 {{want}}，当前 {{got}}。",
       "tickDirection": "刻度朝向为 {{got}}，规范要求 {{want}}",
       "tickLabelCount": "{{axis}} 有 {{count}} 个刻度标签，规范建议不超过 {{max}} 个。",
+      "twinAxisColorMismatch": "该坐标轴为{{axis}}，与另一坐标轴上的数据相同，而本轴所属数据为{{series}}，可能被误读为另一组数据的坐标轴。",
       "unappliedOverride": "这张图有 {{count}} 条图内修改还没应用到渲染，成图会与画布不一致。"
     },
     "problems": {
@@ -5872,6 +5881,7 @@ export default interface Resources {
         "bar-baseline-truncated": "柱子的起点被截掉",
         "bar-without-errorbar": "柱状图没有误差棒",
         "cjk-fallback-missing": "缺中文字体回退",
+        "colorbar-range-clipped": "色标范围未覆盖全部数据",
         "condition-style-mismatch": "同一条件在各子图里画法不同",
         "discouraged-colormap": "不推荐的色谱",
         "element-outside-figure": "元素超出图幅",
@@ -5909,6 +5919,7 @@ export default interface Resources {
         "text-weight-policy": "字重不符规范",
         "tick-direction": "刻度朝向不符规范",
         "tick-label-count": "刻度标签过多",
+        "twin-axis-color-mismatch": "坐标轴颜色与所属数据不一致",
         "unapplied-override": "修改还没应用"
       },
       "unit": {
@@ -7815,6 +7826,8 @@ export default interface Resources {
       "axesHint": "填原图坐标轴两端的刻度值",
       "axesNodes": "要替换的轴区域节点（每行一个）",
       "axesNodesHelp": "选择原图中的轴、刻度和标签区域；这些区域会按数据重算。未选择的注释与装饰保持原样。",
+      "axesRead": "已从原图读出，核对一下就行",
+      "axesReadOne": "{{read}} 轴已从原图读出，{{todo}} 轴请填两端的刻度值",
       "axis": {
         "x": "X 轴校准（两个参考值）",
         "y": "Y 轴校准（两个参考值）"

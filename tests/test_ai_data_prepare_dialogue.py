@@ -290,6 +290,19 @@ def test_ai_words_pass_the_connection_secret_filter_before_they_are_kept(root):
     assert secret not in blob and "your key?" in blob
 
 
+def test_a_secret_cut_by_the_length_limits_is_filtered_before_it_is_cut(root):
+    """密钥比选项 / 问题的长度上限还长、或正好跨过截断位置：先过滤再截断，留下的不是密钥的前缀。"""
+    secret = "sk-zqx-" + "S3CR3T" * 20  # 127 个字符，超过选项的 60 字上限
+    question = "q" * (prepare_tools.ASK_MAX_CHARS - 10) + " " + secret
+    turns = [turn(call("ask_user", question=question, options=[secret, f"use {secret}", "plain"]))]
+    job = start(root, Counting(turns), redactor=Redactor(secret))
+    blob = json.dumps(ps.SESSIONS.transcript(job.sid, SCOPE), ensure_ascii=False)
+    assert "S3CR3T" not in blob and "sk-zqx" not in blob
+    model = Peek(finish_turns())
+    ps.SESSIONS.continue_(job.sid, SCOPE, "plain", model=model, redactor=Redactor(secret))
+    assert "S3CR3T" not in model.first
+
+
 def test_the_transcript_of_another_project_is_not_found(root):
     job = start(root, Counting(ASK))
     with pytest.raises(ps.SessionError) as e:

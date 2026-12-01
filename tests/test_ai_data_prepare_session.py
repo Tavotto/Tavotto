@@ -719,8 +719,8 @@ def test_a_session_of_another_project_is_not_found(root):
         with pytest.raises(ps.SessionError) as e:
             call_()
         assert e.value.code == "prepare_not_found" and e.value.status == 404
-    # 大写的十六进制：格式就不认。不用 `job.sid.upper()`——随机 sid 恰好全是数字时它等于原 sid（约 0.4% 的概率，CI 上撞到过）
-    for bad in ("../x", "zzzzzzzzzzzz", "", None, 5, "ABCDEF012345"):
+    # 大写变体：首位换成 "A"。sid 是 12 位十六进制，碰上全是数字时 `.upper()` 等于原值、会被找到（约 0.4% 偶发红）
+    for bad in ("../x", "zzzzzzzzzzzz", "", None, 5, "A" + job.sid[1:]):
         with pytest.raises(ps.SessionError):
             ps.SESSIONS.get(bad, SCOPE)
     assert pub(job)["state"] == "ready"

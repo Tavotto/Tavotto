@@ -689,6 +689,8 @@ def _tools() -> list[dict]:
         tools.extend(_layout_annotate_tools())
     if bridge.layout_edit_available():
         tools.extend(_layout_edit_tools())
+    if bridge.layout_render_available():
+        tools.append(_layout_render_tool())
     if bridge.suggest_available():
         tools.extend(_suggest_tools())
     return tools
@@ -847,6 +849,45 @@ def _layout_annotate_tools() -> list[dict]:
             },
         },
     ]
+
+
+def _layout_render_tool() -> dict:
+    """渲染排版的一块给 Agent 看（ADR 0223 §3.2）：只读、免费、写入前后都能用，不占方案轮数、有自己的次数上限。"""
+    return {
+        "name": "tavotto_layout_render",
+        "title": "看排版的一块（截图）",
+        "description": (
+            "只读：把排版**此刻的样子**（写入之后的真画布，不是方案时的模拟）的一块渲染成 PNG 图给你看，不改文档、图只在这次会话里，不落盘。"
+            '区域三选一：region="frame"（缺省：最新的示意图框，可再用 frame 点名一个；画布上没有框就退回整页）、region="page"（整页）、'
+            "region_mm=[x, y, w, h]（画布毫米）。max_px 是长边像素，缺省 1000、最大 1600；图超过 1.5 MB 会自动降到 800 并在回包里写明。"
+            "回包另带 facts（这一块里每个对象的类型 / 名字 / 毫米外接框 / 组 + 互相交叠的对）——看不了图的宿主靠它。"
+            "**每张截图都会发给用户连接的 AI**，所以每幅图有次数上限（回包里的 drawing.renders_left），不占方案轮数；"
+            "不要为了「再看一眼」反复截图：改完一处再看，别每改一个参数就看。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": _layout_props(
+                ("region", {"type": "string", "enum": ["frame", "page"]}),
+                (
+                    "frame",
+                    {"type": "string", "description": "示意图框的名字（外框线显示名或组名）。"},
+                ),
+                (
+                    "region_mm",
+                    {
+                        "type": "array",
+                        "items": {"type": "number"},
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "description": "[x, y, w, h]，画布毫米；写了它就不看 region。",
+                    },
+                ),
+                ("max_px", {"type": "integer", "minimum": 200, "maximum": 1600}),
+            ),
+            "required": ["project_path", "layout"],
+            "additionalProperties": False,
+        },
+    }
 
 
 def _layout_edit_tools() -> list[dict]:
@@ -2620,6 +2661,76 @@ def _call_layout_edit_apply(args: dict) -> dict:
     return {"content": _text(*lines), "structuredContent": out}
 
 
+def _drawing_line(st: object) -> str | None:
+    """回包末尾一句：这幅图还剩多少轮 / 写入 / 截图，临近用完时附「收敛」提醒（额度在引擎的 `drawingsession`，这里只转述）。"""
+    if not isinstance(st, dict) or "rounds_left" not in st:
+        return None
+    line = (
+        f"这幅图（会话 {st.get('drawing_session_id')}）还剩：方案 {st['rounds_left']} 轮、写入 {st['writes_left']} 次、"
+        f"截图 {st['renders_left']} 张。"
+    )
+    ds = bridge._optional_engine("drawingsession")  # noqa: SLF001
+    hint = ds.converge_hint(st) if ds is not None and hasattr(ds, "converge_hint") else None
+    return line + (" " + hint if hint else "")
+
+
+def _with_drawing(fn):
+    """方案 / 写入 / 截图的工具结果末尾补一句额度（结构化的 `drawing` 本来就在 structuredContent 里）。"""
+
+    def wrapped(args: dict) -> dict:
+        res = fn(args)
+        line = _drawing_line((res.get("structuredContent") or {}).get("drawing"))
+        if line and res.get("content"):
+            first = res["content"][0]
+            if first.get("type") == "text":
+                first["text"] = first["text"] + "\n" + line
+        return res
+
+    wrapped.__name__ = getattr(fn, "__name__", "wrapped")
+    return wrapped
+
+
+def _call_layout_render(args: dict) -> dict:
+    bridge.require_layout_annotate()
+    project, layout, canvas_id = _layout_args(args)
+    region = args.get("region", "frame")
+    out = bridge.layout_render(
+        project,
+        layout,
+        canvas_id=canvas_id,
+        region=region,
+        frame=args.get("frame") if isinstance(args.get("frame"), str) else None,
+        region_mm=args.get("region_mm"),
+        max_px=args.get("max_px"),
+    )
+    pv = out.pop("preview", None)
+    where = out.get("region") or {}
+    reg = out["region_mm"]
+    lines = [
+        f"「{layout}」{'整页' if where.get('by') == 'page' else '这一块'}（{reg[0]}, {reg[1]} → {reg[2]}, {reg[3]} mm），长边 {out['width_px']} px。"
+    ]
+    if where.get("fell_back") == "page":
+        lines.append("画布上还没有示意图框，给的是整页。")
+    if out.get("downscaled"):
+        lines.append("图太大，自动降到了 800 px。")
+    if out.get("missing_panels"):
+        lines.append(
+            "这几处没画进图里（量不到 / 蒙版）：" + "、".join(str(m) for m in out["missing_panels"])
+        )
+    f = out["facts"]
+    lines.append(
+        f"facts：这一块里 {f['objects_total']} 个对象、{f['overlaps_total']} 对交叠"
+        + ("（只列了前面一部分）" if f["truncated"] else "")
+        + "，明细在 structuredContent.facts。"
+    )
+    content = _text(*lines)
+    if pv is not None:
+        content.append({"type": "image", "data": pv["png_base64"], "mimeType": "image/png"})
+    else:
+        content[0]["text"] += "\n这次没画出图（渲染失败）：凭 facts 继续，不要重复截图。"
+    return {"content": content, "structuredContent": out}
+
+
 def _call_layout_undo(args: dict) -> dict:
     bridge.require_layout_annotate()
     project, layout, _canvas = _layout_args(args)
@@ -3434,11 +3545,12 @@ HANDLERS = {
     # 排版标注（ADR 0208 第 2 期）：引擎没有 `layoutannotate` 时不出现、调用回 `layout_annotate_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_layout_scene": _call_layout_scene,
-    "tavotto_layout_annotate_plan": _call_layout_plan,
-    "tavotto_layout_annotate_apply": _call_layout_apply,
+    "tavotto_layout_annotate_plan": _with_drawing(_call_layout_plan),
+    "tavotto_layout_annotate_apply": _with_drawing(_call_layout_apply),
     "tavotto_layout_annotate_undo": _call_layout_undo,
-    "tavotto_layout_edit_plan": _call_layout_edit_plan,
-    "tavotto_layout_edit_apply": _call_layout_edit_apply,
+    "tavotto_layout_edit_plan": _with_drawing(_call_layout_edit_plan),
+    "tavotto_layout_edit_apply": _with_drawing(_call_layout_edit_apply),
+    "tavotto_layout_render": _with_drawing(_call_layout_render),
     # 建议待办（ADR 0214 第 3 期）：引擎没有这条流程时不出现、调用回 `suggest_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_suggest_plan": _call_suggest_plan,
