@@ -15,6 +15,7 @@ import { journalExportAdvice, applyJournalExport } from './journalExport'
 import { sourceHost } from './journalPick'
 import type { JournalFieldSource } from './journals'
 import { isV2Source, journalFactSnapshotUrl } from './journalV2'
+import type { RasterKind } from './rasterKind'
 import type { SpecBinding } from './specBinding'
 import { rowEntry, rowName, rowResult, rowWant } from './submitRows'
 
@@ -45,8 +46,12 @@ export function submitFileBases(names: readonly string[], naming: SubmitNaming, 
 }
 
 /** 期刊建议的格式与 ppi（`journalExport`）：默认 PDF，期刊没列 PDF 时换成它列了的同类格式；ppi 只往上抬 */
-export function submitExportDefaults(binding: SpecBinding | null | undefined): { format: SubmitFormat; ppi: number } {
-  const advice = journalExportAdvice(binding ?? null)
+export function submitExportDefaults(
+  binding: SpecBinding | null | undefined,
+  /** 这次要保存的画布里实际包含的图类（`exportImageKinds` 的并集）；缺省 / null = 有未定的 */
+  kinds?: ReadonlySet<RasterKind> | null,
+): { format: SubmitFormat; ppi: number } {
+  const advice = journalExportAdvice(binding ?? null, kinds)
   const out = applyJournalExport({ formats: ['pdf'], dpi: String(SUBMIT_PPI_DEFAULT) }, advice)
   let format: SubmitFormat = (SUBMIT_FORMATS as readonly string[]).includes(out.formats[0]) ? (out.formats[0] as SubmitFormat) : 'pdf'
   // 期刊只列了位图（没有任何矢量格式）：同类替换换不过去，投稿文件按它列的位图出
