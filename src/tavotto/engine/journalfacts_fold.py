@@ -122,9 +122,10 @@ def _source_id(fact: dict) -> str:
     return f"{V2_SOURCE_PREFIX}{fact['source']}:{fact['origin']}"
 
 
-def _rule(fact: dict, qualifier: str) -> dict:
+def _rule(fact: dict, qualifier: str, value: Any) -> dict:
+    """`value` 由调用方给：通常是事实原值，按窄规矩折的区间给下界（引文照旧逐字）。"""
     rule: dict[str, Any] = {
-        "value": fact["value"],
+        "value": value,
         "src": _source_id(fact),
         "quote": fact["quote"],
         "qualifier": qualifier,
@@ -157,12 +158,14 @@ def _condition_text(fact: dict) -> str:
     return text if isinstance(text, str) and text.strip() else ""
 
 
-def _confirm_item(bundle: dict, fact: dict) -> dict:
+def _confirm_item(bundle: dict, fact: dict, *, lower_bound: Any = None) -> dict:
+    """`lower_bound` 只给按窄规矩算下限的区间：确认行露下界、比较写成 gte，引文照旧逐字。"""
+    as_floor = lower_bound is not None
     return {
         "id": fact["id"],
         "subject": fact["subject"],
-        "relation": fact["relation"],
-        "value": fact["value"],
+        "relation": "gte" if as_floor else fact["relation"],
+        "value": lower_bound if as_floor else fact["value"],
         "unit": fact.get("unit"),
         "condition": _condition_text(fact),
         "quote": fact["quote"],
@@ -222,15 +225,13 @@ def fold(bundle: dict) -> dict:
             for fact, _, value in items:
                 if fact["relation"] == "interval":
                     # 区间的下界按窄规矩算下限：确认行也只露这个数（比较写成 gte），引文照旧逐字
-                    confirm.append(
-                        {**_confirm_item(bundle, fact), "relation": "gte", "value": value}
-                    )
+                    confirm.append(_confirm_item(bundle, fact, lower_bound=value))
                 elif _listable(fact) or _number(fact["value"]):
                     confirm.append(_confirm_item(bundle, fact))
             continue
         fact, qualifier, value = items[0]
         # `fact_id` 挂在**规则**上：同一来源 + origin 下的多条事实（如分辨率与线宽）共用一个来源条目，
         # 挂在来源上会被后一条覆盖（Codex #2331）。期刊线索（ADR 0213）用 `v2:<fact id>` 指认是哪条事实
-        rules[path] = {**_rule(fact, qualifier), "value": value, "fact_id": fact["id"]}
+        rules[path] = {**_rule(fact, qualifier, value), "fact_id": fact["id"]}
         sources[_source_id(fact)] = _source(bundle, fact)
     return {"rules": rules, "sources": sources, "confirm": confirm}
