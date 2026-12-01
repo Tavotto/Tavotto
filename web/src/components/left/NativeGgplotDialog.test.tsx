@@ -200,12 +200,15 @@ describe('NativeGgplotDialog 缺包态与按钮', () => {
     expect(writeText).toHaveBeenCalledWith('install.packages(c("ggplot2", "jsonlite"))')
   })
 
-  it('装好后收掉缺这些包的已结束卡片（别的脚本的也一并）', async () => {
+  it('装好后收掉同一套 R 环境里缺这些包的已结束卡片（别的脚本的也一并）；另一个包库的留着', async () => {
+    const failed = (id: string) => ({ session_id: id, sequence: 1, state: 'failed', owner: 'desktop', capture_source: 'ggplot2', target_display: 'other.R',
+      script_error: { message: 'x', code: 'r_packages_missing', params: { packages: 'ggplot2,jsonlite' } } })
     useNativeSessionStore.setState({
-      sessions: {
-        a: { session_id: 'a', sequence: 1, state: 'failed', owner: 'desktop', capture_source: 'ggplot2', target_display: 'other.R',
-          script_error: { message: 'x', code: 'r_packages_missing', params: { packages: 'ggplot2,jsonlite' } } },
-      } as never,
+      sessions: { a: failed('a'), elsewhere: failed('elsewhere') } as never,
+      ggplotLaunches: {
+        a: { script: 'other.R', object: 'p', frame_pt: [1, 1] },
+        elsewhere: { script: 'other.R', object: 'p', frame_pt: [1, 1], library: '/other/lib' },
+      },
     })
     lack()
     await click('运行并捕获')
@@ -214,5 +217,6 @@ describe('NativeGgplotDialog 缺包态与按钮', () => {
     vi.mocked(findNativeGgplotObjects).mockResolvedValue({ objects: [], printed: false })
     await click('安装这些包')
     expect(useNativeSessionStore.getState().sessions.a).toBeUndefined()
+    expect(useNativeSessionStore.getState().sessions.elsewhere, '装进的是默认库，另一个包库照旧缺包').toBeDefined()
   })
 })

@@ -112,6 +112,13 @@ export function missingRPackages(session: NativeSessionInfo): string[] {
   return typeof raw === 'string' ? raw.split(',').map((name) => name.trim()).filter(Boolean) : []
 }
 
+/** 装包落到的那一套 R 环境：Rscript + 包库（都不填 = PATH 上的 Rscript 与它的默认库） */
+export type NativeGgplotTarget = Pick<NativeGgplotLaunch, 'rscript' | 'library'>
+
+/** 两次启动 / 装包是不是同一套 R 环境（没填与空串一样，都是「默认」） */
+export const sameGgplotTarget = (a: NativeGgplotTarget, b: NativeGgplotTarget): boolean =>
+  (a.rscript?.trim() || '') === (b.rscript?.trim() || '') && (a.library?.trim() || '') === (b.library?.trim() || '')
+
 /** 「我自己装」「复制安装命令」给的那一句 R 命令 */
 export const rInstallCommand = (packages: string[]): string =>
   `install.packages(${packages.length === 1 ? `"${packages[0]}"` : `c(${packages.map((p) => `"${p}"`).join(', ')})`})`
@@ -185,7 +192,8 @@ interface NativeSessionStore {
   /** 收起一条终态会话的卡片 */
   dismiss: (sessionId: string) => void
   /** 任一处装好了这些包：收掉缺的包都已装上的、已结束的 ggplot 卡片（它们的「缺包」已经不成立） */
-  settleInstalledPackages: (installed: string[], keep?: string) => void
+  /** 包装进了 `target` 这一套 R / 包库：只收掉**同一套环境**里缺的正是这些包的已结束卡片（环境不明的不收） */
+  settleInstalledPackages: (installed: string[], target: NativeGgplotTarget, keep?: string) => void
   /** 起一条 ggplot2 会话并记住启动参数；同一脚本之前已结束的 ggplot 卡片自动收掉；失败原样抛给调用方（对话框自己显示） */
   startGgplot: (launch: NativeGgplotLaunch) => Promise<void>
   /** 缺包卡上点「安装这些包」：点击即同意，装完用同一组参数重新运行 */
@@ -562,10 +570,13 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     }
   },
 
-  settleInstalledPackages: (installed, keep) => {
+  settleInstalledPackages: (installed, target, keep) => {
     if (!installed.length) return
     for (const one of Object.values(get().sessions)) {
       if (one.session_id === keep) continue
+      // 换了 Rscript 或包库的那张卡：这次装包没修到它，留着（重启后不知道它用的哪套环境，也留着）
+      const launch = get().ggplotLaunches[one.session_id]
+      if (!launch || !sameGgplotTarget(launch, target)) continue
       const needs = missingRPackages(one)
       if (needs.length && needs.every((name) => installed.includes(name))) get().dismiss(one.session_id)
     }
@@ -577,6 +588,9 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     const phase = get().ggplotSetup[sessionId]?.phase
     if (!session || !packages.length || phase === 'installing' || phase === 'running') return
     const launch = get().ggplotLaunches[sessionId]
+    // 刷新页面 / 换项目回来后启动参数没了：不知道当初用的哪个 Rscript、哪个包库，不许按 PATH 上的默认环境去装
+    // （会改到一套无关的 R，原来那套照旧缺包）。打开「用 R 运行」对话框让用户重选环境，缺包在那里就地装
+    if (!launch) return get().requestGgplotDialog(session.target_display ?? null)
     const owner = captureProjectEpoch(() => get().epoch)
     const setup = (next: NativeGgplotSetup) =>
       set((s) => ({ ggplotSetup: { ...s.ggplotSetup, [sessionId]: next } }))
@@ -584,8 +598,8 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     try {
       await installNativeGgplotPackages({
         packages,
-        ...(launch?.rscript ? { rscript: launch.rscript } : {}),
-        ...(launch?.library ? { library: launch.library } : {}),
+        ...(launch.rscript ? { rscript: launch.rscript } : {}),
+        ...(launch.library ? { library: launch.library } : {}),
       })
     } catch (e) {
       if (owner.still()) setup({ phase: 'failed', packages, error: toNativeError(e) })
@@ -593,8 +607,7 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     }
     if (!owner.still()) return
     // 这些包装好了：别的脚本里同样缺它们的已结束卡片一并收掉；本卡留着，接着跑或给「重新运行」
-    get().settleInstalledPackages(packages, sessionId)
-    if (!launch) return setup({ phase: 'ready', packages })
+    get().settleInstalledPackages(packages, launch, sessionId)
     setup({ phase: 'running', packages })
     await get().rerunGgplot(sessionId)
   },

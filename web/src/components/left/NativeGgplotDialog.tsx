@@ -137,8 +137,8 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
         ...(library.trim() ? { library: library.trim() } : {}),
       })
       if (!owner.still()) return
-      // 别处（别的脚本的缺包卡）缺的正是这些包的，一并收掉
-      useNativeSessionStore.getState().settleInstalledPackages(missing)
+      // 别处（别的脚本的缺包卡）在同一套 R 环境里缺的正是这些包的，一并收掉
+      useNativeSessionStore.getState().settleInstalledPackages(missing, { rscript, library })
       setMissing([])
     } catch (e) {
       if (owner.still()) {

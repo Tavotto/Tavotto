@@ -1063,15 +1063,36 @@ describe('ggplot 卡片的堆叠与残留', () => {
     expect(ids).toEqual(['fresh', 'live', 'other'])
   })
 
-  it('任一处装包成功：收掉缺的包都已装上的已结束卡片；还缺别的包的留着', () => {
+  it('任一处装包成功：收掉同一套 R 环境里缺的包都已装上的已结束卡片；还缺别的包的留着', () => {
+    const run = (script: string, extra: object = {}) => ({ script, object: 'p', frame_pt: [1, 1] as [number, number], ...extra })
     useNativeSessionStore.setState({
       sessions: {
         a: ggplot('a', 'a.R', 'failed', missing('ggplot2, svglite')),
         b: ggplot('b', 'b.R', 'failed', missing('ggplot2, jsonlite')),
         c: ggplot('c', 'c.R', 'ended'),
       },
+      ggplotLaunches: { a: run('a.R', { library: '' }), b: run('b.R') },
     })
-    useNativeSessionStore.getState().settleInstalledPackages(['ggplot2', 'svglite'])
+    useNativeSessionStore.getState().settleInstalledPackages(['ggplot2', 'svglite'], {})
     expect(Object.keys(useNativeSessionStore.getState().sessions).sort()).toEqual(['b', 'c'])
+  })
+
+  it('装进的是另一套 R / 包库、或不知道卡片用的哪套环境：缺包卡留着', () => {
+    const run = (script: string, extra: object = {}) => ({ script, object: 'p', frame_pt: [1, 1] as [number, number], ...extra })
+    useNativeSessionStore.setState({
+      sessions: {
+        lib: ggplot('lib', 'lib.R', 'failed', missing('ggplot2')),
+        rs: ggplot('rs', 'rs.R', 'failed', missing('ggplot2')),
+        unknown: ggplot('unknown', 'unknown.R', 'failed', missing('ggplot2')),
+        same: ggplot('same', 'same.R', 'failed', missing('ggplot2')),
+      },
+      ggplotLaunches: {
+        lib: run('lib.R', { library: '/other/lib' }),
+        rs: run('rs.R', { rscript: '/opt/R-4.4/bin/Rscript' }),
+        same: run('same.R', { library: ' /home/me/Rlib ' }),
+      },
+    })
+    useNativeSessionStore.getState().settleInstalledPackages(['ggplot2'], { library: '/home/me/Rlib' })
+    expect(Object.keys(useNativeSessionStore.getState().sessions).sort()).toEqual(['lib', 'rs', 'unknown'])
   })
 })

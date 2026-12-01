@@ -361,14 +361,12 @@ describe('NativeSessionCards 缺 R 包', () => {
     expect(startNativeGgplot).toHaveBeenCalledTimes(1)
   })
 
-  it('重启后拿不到启动参数：装好后给「重新运行」，点了请脚本库打开对话框', async () => {
+  it('重启后拿不到启动参数：不按 PATH 上的默认 R 去装，改请脚本库打开对话框让用户重选环境', async () => {
     put(missingR())
-    vi.mocked(installNativeGgplotPackages).mockResolvedValue({ installed: ['ggplot2', 'svglite'], failed: [] })
     render()
     await click('安装这些包')
+    expect(installNativeGgplotPackages, '不知道当初用的哪套 R，不许装进默认环境').not.toHaveBeenCalled()
     expect(startNativeGgplot).not.toHaveBeenCalled()
-    expect(document.body.textContent).toContain('ggplot2、svglite 装好了')
-    await click('重新运行')
     expect(useNativeSessionStore.getState().ggplotDialogRequest).toBe('fig.R')
   })
 
