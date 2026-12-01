@@ -312,7 +312,8 @@ export const overviewKeyOf = (ref: TableRef, headerRows: Record<string, number>)
  * 不猜原因、也不把英文报错摆给用户（错题本 L-143）：没有原因就只有标题那一句。
  */
 /** 出备选读整理好的表时，这些码 = 那张表已经没了 / 被动过（后端 `prepare_*` / `data_changed`） */
-const PREPARED_LOST_CODES = ['prepare_not_found', 'prepare_not_ready', 'prepare_candidate_changed', 'data_changed']
+// 注意不含 `prepare_not_ready`：整理新一轮进行中时会话回它，只是「此刻还没好」，不是表没了——保留 `prepared`，这一轮结束后 `PrepareThread` 的 `applyPrepared(sid, round)` 按新结果重新出备选
+const PREPARED_LOST_CODES = ['prepare_not_found', 'prepare_candidate_changed', 'data_changed']
 
 const reasonOf = (e: unknown): UiMessage | null => (e instanceof ApiError ? backendErrorMsg(e) : null)
 

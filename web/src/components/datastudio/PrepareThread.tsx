@@ -116,10 +116,14 @@ export function PrepareThread() {
   const [text, setText] = useState('')
   const [choosing, setChoosing] = useState(false)
   const choosingRef = useRef(false)
+  const pathRef = useRef('')
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const logRef = useRef<HTMLDivElement>(null)
   const { fade } = useScrollFade(logRef, 'y')
-  useEffect(() => setText(''), [path])
+  useEffect(() => {
+    pathRef.current = path
+    setText('')
+  }, [path])
   const ready = sess?.state === 'ready'
   // 回到一份已经整理好的文件 / 读原文件把整理好的表挤掉了：补出备选（出图中等它结束）
   useEffect(() => {
@@ -173,7 +177,11 @@ export function PrepareThread() {
 
   const send = async () => {
     if (!canSend) return
-    if (await usePrepareStore.getState().submit(path, text)) setText('')
+    const sentPath = path
+    const sent = text
+    const ok = await usePrepareStore.getState().submit(sentPath, sent)
+    // 请求在途时输入框可能又被改过、或已经切到别的文件：只在当前文件仍是发出去的那份、输入框仍是发出去的那段时才清空
+    if (ok && pathRef.current === sentPath) setText((cur) => (cur === sent ? '' : cur))
   }
   // 点一个选项 = 把这句话原样作为回复（与发送钮同一条路径、同样的禁用条件）；发送期间不接第二次点击
   const choose = async (option: string) => {
