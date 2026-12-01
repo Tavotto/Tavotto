@@ -732,6 +732,7 @@
       "allText": "This table is all text, so there is nothing numeric to draw.",
       "unreadable": "This file is not a table and can't be read.",
       "failed": "That didn't draw. Your data is fine.",
+      "failedData": "That didn't draw.",
       "cancelled": "Cancelled. This file wasn't fully read.",
       "readAgain": "Read again",
       "stripInfo": "First {{shown}} rows of {{total}} · {{columns}} columns",

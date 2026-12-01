@@ -179,6 +179,8 @@ interface DataFigureStore {
   nothingReasons: string[]
   /** 出候选失败时后端说过的话（没有就只有标题那一句） */
   error: UiMessage | null
+  /** `failed` 时后端的稳定码（没有 = 不是 HTTP 错误 / 码没传）：备选区据此区分「数据本身读不成」与别的失败 */
+  errorCode: string | null
   /** 正在出图的那一张候选 */
   drawingId: string | null
   /** 出图没成的结局（出图成功就直接进编辑器；没画出来的行 / 没法核对这类话走浮动通知，不留在临时标签里） */
@@ -341,6 +343,7 @@ const initial = {
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
   error: null as UiMessage | null,
+  errorCode: null as string | null,
   drawingId: null as string | null,
   problem: null as ProblemKind | null,
   fresh: null as FreshFigure | null,
@@ -380,6 +383,7 @@ const idleDraft = {
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
   error: null as UiMessage | null,
+  errorCode: null as string | null,
   drawingId: null as string | null,
   problem: null as ProblemKind | null,
   understanding: false,
@@ -799,7 +803,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 整理好的表已经读不了（会话过期 / 被改动）：放下它，「再试一次」回到读原文件，不会反复撞同一个错
       if (prepared && PREPARED_LOST_CODES.includes(code)) set({ prepared: null, preparedKey: null, preparedInfo: null, preparedEnded: { sid: prepared, why: 'lost' } })
       if (group && MERGE_FAILURE_CODES.includes(code)) set({ phase: 'mergeFailed', error: reasonOf(e) })
-      else set({ phase: 'failed', error: reasonOf(e) })
+      else set({ phase: 'failed', error: reasonOf(e), errorCode: code || null })
       return
     }
     if (!still()) return

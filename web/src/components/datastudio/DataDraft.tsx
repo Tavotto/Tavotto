@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Segmented'
 import { canRevealInFileManager, revealProjectFile } from '@/lib/desktop'
 import { feedbackAction } from '@/lib/canvasFileIntake'
-import { KNOWN_NOTHING_REASONS, isLargeFile } from '@/lib/dataFigure'
+import { DATA_READ_FAILURE_CODES, KNOWN_NOTHING_REASONS, isLargeFile } from '@/lib/dataFigure'
 import { useFormatMessage } from '@/i18n/react'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import '@/lib/dataFigureHost'
@@ -101,6 +101,7 @@ export function DataDraft() {
   const unitsRow = useDataFigureStore((s) => s.unitsRow)
   const reasons = useDataFigureStore((s) => s.nothingReasons)
   const error = useDataFigureStore((s) => s.error)
+  const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
   const purpose = useDataFigureStore((s) => s.purpose)
   const previewKey = useDataFigureStore((s) => s.previewKey)
@@ -218,7 +219,8 @@ export function DataDraft() {
     const canRetry = problem?.kind !== 'commit' || problem.retryable
     top = (
       <div data-studio-problem className="flex flex-col items-center gap-2">
-        <Line>{t('dataFigureV2.draft.failed')}</Line>
+        {/* 数据本身读不成时不再说「数据没问题」；出图 / 提交失败等其余原因仍是原句 */}
+        <Line>{problem?.kind !== 'commit' && errorCode != null && DATA_READ_FAILURE_CODES.includes(errorCode) ? t('dataFigureV2.draft.failedData') : t('dataFigureV2.draft.failed')}</Line>
         {err && <p className="text-sm text-ink-2">{fm(err)}</p>}
         {canRetry && (
           <Button variant="primary" size="lg" className="mt-1" data-studio-primary data-studio-retry onClick={() => void st().retry()}>

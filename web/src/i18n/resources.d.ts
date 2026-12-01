@@ -622,6 +622,7 @@ export default interface Resources {
         "create": "创建可编辑图",
         "expand": "展开",
         "failed": "这次没画出来，数据没问题。",
+        "failedData": "这次没画出来。",
         "guessRow": "把第 {{n}} 行当作列名。不对就点对的那一行。",
         "pickLead": "点一张，放进画布接着改。",
         "readAgain": "重新读取",

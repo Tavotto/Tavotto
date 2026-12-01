@@ -721,6 +721,7 @@
       "allText": "这张表里都是文字，没有能画的数字。",
       "unreadable": "这个文件不是表格，读不了。",
       "failed": "这次没画出来，数据没问题。",
+      "failedData": "这次没画出来。",
       "cancelled": "已取消，这个文件没读完。",
       "readAgain": "重新读取",
       "stripInfo": "前 {{shown}} 行，共 {{total}} 行 · {{columns}} 列",

@@ -13,7 +13,6 @@ import { useAiStore } from '@/store/aiStore'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useUiStore } from '@/store/uiStore'
-import { privacyStyle } from './prepareVariant'
 
 /** 列表里的取值：`auto` / `off` / `conn:<连接 id>` */
 const valueOf = (c: AiDataUnderstandingChoice): string => (c.mode === 'connection' && c.chosen ? `conn:${c.chosen}` : c.mode)
@@ -138,33 +137,25 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
         <MenuItem icon={Plus} data-data-ai-connect onSelect={() => requestConnectAi()}>
           {t('dataFigureV2.aiChoice.more')}
         </MenuItem>
-        {/* 「读懂数据」发给 AI 什么：两个放置方案（`prepareVariant`，评审用）——常显一行小字 / 收在小入口里点开才见 */}
-        {privacyStyle() === 'line' ? (
-          <p data-data-ai-privacy data-privacy-style="line" className="mt-1 w-0 min-w-full border-t border-border px-3 py-2 text-xs leading-[1.5] text-ink-3">
+        {/* 「读懂数据」发送给 AI 的内容：收在小入口里，点开才见（菜单保持打开） */}
+        <MenuSeparator />
+        <MenuItem
+          data-data-ai-privacy-entry
+          aria-expanded={privacyOpen}
+          onSelect={(e) => {
+            e.preventDefault()
+            setPrivacyOpen((v) => !v)
+          }}
+        >
+          <span className="flex items-center gap-1 text-xs text-ink-3">
+            {privacyOpen ? <ChevronDown size={ICON_SIZE.xs} aria-hidden /> : <ChevronRight size={ICON_SIZE.xs} aria-hidden />}
+            {t('dataFigureV2.privacy.entry')}
+          </span>
+        </MenuItem>
+        {privacyOpen && (
+          <p data-data-ai-privacy className="w-0 min-w-full px-3 pb-2 text-xs leading-[1.5] text-ink-3">
             {t('dataFigureV2.privacy.read')}
           </p>
-        ) : (
-          <>
-            <MenuSeparator />
-            <MenuItem
-              data-data-ai-privacy-entry
-              aria-expanded={privacyOpen}
-              onSelect={(e) => {
-                e.preventDefault()
-                setPrivacyOpen((v) => !v)
-              }}
-            >
-              <span className="flex items-center gap-1 text-xs text-ink-3">
-                {privacyOpen ? <ChevronDown size={ICON_SIZE.xs} aria-hidden /> : <ChevronRight size={ICON_SIZE.xs} aria-hidden />}
-                {t('dataFigureV2.privacy.entry')}
-              </span>
-            </MenuItem>
-            {privacyOpen && (
-              <p data-data-ai-privacy data-privacy-style="entry" className="w-0 min-w-full px-3 pb-2 text-xs leading-[1.5] text-ink-3">
-                {t('dataFigureV2.privacy.read')}
-              </p>
-            )}
-          </>
         )}
       </div>
     </Menu>

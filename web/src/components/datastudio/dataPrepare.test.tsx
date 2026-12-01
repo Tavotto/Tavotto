@@ -116,7 +116,6 @@ beforeEach(() => {
   setCurrentProjectId('pa')
   useDataFigureStore.getState().clear()
   usePrepareStore.getState().clear()
-  window.localStorage.removeItem('tavotto.demo.privacy')
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -381,7 +380,7 @@ describe('B 档那一行', () => {
 })
 
 describe('两句隐私说明（逐字）', () => {
-  it('B：默认是「发送给 AI 的内容」小入口，点开才见；一个字不差', async () => {
+  it('B：收在「发送给 AI 的内容」小入口里，点开才见；一个字不差', async () => {
     seed()
     await mount()
     const entry = q('[data-prepare-privacy-entry]')!
@@ -391,15 +390,6 @@ describe('两句隐私说明（逐字）', () => {
     await act(async () => { details.open = true })
     expect(details.querySelector('p')!.textContent).toBe(PRIVACY_SEND)
   })
-  it('B：常显一行方案：第一次提交之前看得到、原文逐字；提交后收起', async () => {
-    window.localStorage.setItem('tavotto.demo.privacy', 'line')
-    seed()
-    start.mockResolvedValue(sess())
-    await mount()
-    expect(q('[data-prepare-privacy]')!.textContent).toBe(PRIVACY_SEND)
-    await submit()
-    expect(q('[data-prepare-privacy]')).toBeNull()
-  })
   const choiceMenu = async () => {
     useAiStore.setState({ caps: null })
     await mount(<DataAiChoice choice={key()} />)
@@ -407,12 +397,7 @@ describe('两句隐私说明（逐字）', () => {
       q('[data-data-ai-choice]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
     })
   }
-  it('A：常显一行方案，在选 AI 的菜单里，原文逐字', async () => {
-    window.localStorage.setItem('tavotto.demo.privacy', 'line')
-    await choiceMenu()
-    expect(q('[data-data-ai-privacy]')!.textContent).toBe(PRIVACY_READ)
-  })
-  it('A：小入口方案：点「发送给 AI 的内容」才展开（菜单不关），原文逐字', async () => {
+  it('A：点「发送给 AI 的内容」才展开（菜单不关），原文逐字', async () => {
     await choiceMenu()
     expect(q('[data-data-ai-privacy]')).toBeNull()
     await act(async () => { q('[data-data-ai-privacy-entry]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
