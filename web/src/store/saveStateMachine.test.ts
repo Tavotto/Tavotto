@@ -829,8 +829,9 @@ describe('关闭与刷新保护', () => {
   }
 
   it('clean 的文档刷新不拦：每次都弹一次的话，真该拦的那次也拦不住了', async () => {
+    responseMicrotasks = 200 // 保存完成取决于 writer 回执，不取决于固定微任务轮数。
     await s().switchDocument(seeded(1), 'd_clean')
-    await tick()
+    await saveNow()
     expect(s().saveState).toBe('saved')
     expect(leave()).toBe(false)
   })
