@@ -1990,6 +1990,22 @@
       ]
     },
     {
+      "id": "canvas.recompute-chart-from-data",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "把画布上的 matplotlib SVG 用数据重算：坐标轴从原图读出，贴数据选线后预览并应用",
+        "en-US": "Recompute a matplotlib SVG on the canvas from data: axes are read from the original, paste data, pick the line, preview and apply"
+      },
+      "entry": "画布 SVG 面板右键 → 用数据重算这张图",
+      "e2e": [
+        {
+          "spec": "chart-recompute.spec.ts",
+          "title": "用数据重算这张图：坐标轴从原图读出，贴数据、选线预览后应用，画布换成重算的精确图"
+        }
+      ]
+    },
+    {
       "id": "canvas.svg-paste",
       "status": "active",
       "platform": "both",
