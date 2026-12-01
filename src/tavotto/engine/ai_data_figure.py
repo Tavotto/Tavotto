@@ -65,6 +65,56 @@ UNITS: dict[str, str] = {
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _UNIT_SUFFIX = re.compile(r"^(?P<name>.+?)_(?P<unit>[A-Za-z]+)$")
+#: 复合单位的判定用：闭集 `UNITS` 之外、常出现在「单位_单位」写法里的单位记号（`S_m`、`mL_min`、`N_m`）。只用来认「这是复合单位」，不进轴标题
+_UNIT_TOKENS_EXTRA = frozenset(
+    {"S", "mS", "uS", "N", "kN", "L", "mL", "uL", "T", "mT", "F", "uF", "Wh", "kWh", "Da", "kDa"}
+    | {"rad", "deg", "px", "cd", "lm", "lx", "Bq", "Gy", "Sv", "per"}
+)
+_UNIT_POWER = re.compile(r"[A-Za-z]{1,3}[23]")  # `m2`、`cm3`
+
+
+#: 单个字母的单位记号里，可以当「复合单位的前一节」的那几个。别的单字母（`A` / `B` / `C` / `D` / `K` / `M` / `d`）更常是系列的名字
+#: （`conc_A_mM`、`conc_B_mM`、`conc_C_mM` 是三条同单位的线，不是「安培·毫摩尔」），不算
+_UNIT_SINGLE_LETTERS = frozenset({"S", "N", "T", "F", "V", "W", "J", "L", "m", "s", "g", "h"})
+
+
+def _unit_like(token: str) -> bool:
+    """这一节像不像单位（判「复合单位」用）：两个字符以上的单位记号、`m2` / `cm3` 这类幂次写法，或 `_UNIT_SINGLE_LETTERS` 里的单字母。"""
+    if len(token) == 1:
+        return token in _UNIT_SINGLE_LETTERS
+    return token in UNITS or token in _UNIT_TOKENS_EXTRA or bool(_UNIT_POWER.fullmatch(token))
+
+
+def unit_suffix(column: str):
+    """列名末尾的闭集单位（`voltage_mV` → 匹配，`name` / `unit` 两组）；认不出 = None。
+    **复合单位不拆**：单位前面那一节本身也像单位（`比表面积_m2_g`、`电导率_S_m`、`dose_mg_kg`）时，只取最后一节会把 m²/g 说成 g——
+    哪个是分子哪个是分母、是乘是除，列名里没有，所以轴标题不拆（原样显示列名）。单位比较另用 `unit_key`：复合单位有自己的键，不当成没有单位。"""
+    m = _UNIT_SUFFIX.match(column)
+    if not m or m.group("unit") not in UNITS:
+        return None
+    # 单位前面那一节（名字里没有下划线时就是整个名字：`m2_g`）
+    if _unit_like(m.group("name").rpartition("_")[2]):
+        return None
+    return m
+
+
+def unit_key(column: str) -> str | None:
+    """「这两列是不是同一个单位」用的键：单一单位 = 它的显示写法（`mV`、`°C`）；复合单位 = 末尾那几节原样连起来（`mg_kg`、`m2_g`），
+    只和一模一样的写法相等——所以 `dose_mg_kg` 既不等于 `mass_kg` 也不等于 `voltage_mV`，同单位的判定照样拦得住；认不出 = None。"""
+    parts = column.split("_")
+    last = parts[-1]
+    if len(parts) < 2 or not (last in UNITS or _UNIT_POWER.fullmatch(last)):
+        return None
+    tail = [parts.pop()]
+    # 整个列名都由单位节组成（`m2_g`，没有名字那一节）时，键也取完整写法——与 `unit_suffix` 对这种名字「不拆」一致；
+    # 否则只收到 `g`，`m2_g` 就和 `mass_g` 成了同单位、反而和 `surface_area_m2_g` 不同
+    while parts and _unit_like(parts[-1]):
+        tail.insert(0, parts.pop())
+    if len(tail) >= 2:
+        return "_".join(tail)  # 复合单位（含末尾是幂次的 `g_cm3`）
+    return UNITS.get(tail[0])
+
+
 _STEM_SAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 #: 柱图 / 折线的结构化选择（模板只认这两种）
@@ -3310,9 +3360,9 @@ def plan_mapping(summary: DataSummary, instruction: str) -> Mapping | NeedsInput
 
 
 def axis_label(column: str, summary: DataSummary | None = None) -> str:
-    """轴标题：列名 + 闭集单位后缀（`voltage_mV` → `voltage (mV)`）；v2 也保留解析时确认的百分数单位，不把普通小数当百分数。"""
-    m = _UNIT_SUFFIX.match(column)
-    if m and m.group("unit") in UNITS:
+    """轴标题：列名 + 闭集单位后缀（`voltage_mV` → `voltage (mV)`；复合单位 `x_m2_g` 不拆，见 `unit_suffix`）；v2 也保留解析时确认的百分数单位，不把普通小数当百分数。"""
+    m = unit_suffix(column)
+    if m:
         return f"{m.group('name')} ({UNITS[m.group('unit')]})"
     stat = summary.per_column.get(column) if summary is not None else None
     if stat and stat.numeric > 0 and stat.percent_numeric == stat.numeric and "%" not in column:
