@@ -4686,6 +4686,10 @@ def test_os_policy_block_texts_are_real_and_the_loader_shape_matches(tmp_path, m
     app_control, group = norm(texts[4551]), norm(texts[1260])
     assert app_control and group and app_control != group
     assert norm(placeholder) not in (app_control, group)
+    if ctypes.windll.kernel32.GetUserDefaultUILanguage() == 0x0804:
+        # 反馈包 TVD-4H2M 里的系统原文（简体中文 Windows）：把 4551 这个号与那份真实报错钉在一起。
+        # 只在简体中文界面语言下判；别的语言由上面的「真实、互不相同、非占位」三条看护。
+        assert "应用程序控制策略已阻止此文件" in texts[4551], texts[4551]
     for code, policy in ((4551, "app_control"), (1260, "group_policy")):
         exc = ImportError(f"DLL load failed while importing parsing: {ctypes.FormatError(code)}")
         assert bridgeboot.os_policy_block_facts(exc) == {"winerror": code, "policy": policy}
