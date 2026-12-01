@@ -1,0 +1,562 @@
+"""`scripts/ci/windows_pe_signing.py` 的看护（ADR 0228：Windows 安装树里每一个 PE 都要有签名）。
+
+盘点用测试里现造的最小 PE 字节（不依赖任何真二进制）；`sign` / `warm` / `sign-one` 用一个假的
+ssign（记录调用、给文件补上证书表）；`verify` 只测拆出来的判定函数与 PowerShell 输出解析——
+真的 Get-AuthenticodeSignature 只在 Windows runner 上跑（desktop-tauri.yml 的验签两步）。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import struct
+import sys
+import textwrap
+from collections import Counter
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "ci" / "windows_pe_signing.py"
+
+_spec = importlib.util.spec_from_file_location("windows_pe_signing", SCRIPT)
+wps = importlib.util.module_from_spec(_spec)
+sys.modules["windows_pe_signing"] = wps
+_spec.loader.exec_module(wps)
+
+OWN = "CN=Example Signer, O=Example Signer, L=Somewhere, C=PL"
+PSF = "CN=Python Software Foundation, O=Python Software Foundation, L=Beaverton, S=Oregon, C=US"
+MS = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
+TS = "CN=Certum Timestamp 2026, O=Asseco Data Systems S.A., C=PL"
+
+
+# ── 现造最小 PE ──────────────────────────────────────────────────────────────
+
+
+def make_pe(
+    *, bits: int = 64, cert: bytes = b"", overlay: bytes = b"", section: bytes = b"\x90" * 512
+) -> bytes:
+    """MZ 头 + PE 签名 + COFF + 可选头（16 项数据目录）+ 1 个节 + 节数据 [+ 尾部数据][+ 证书表]。"""
+    lfanew = 0x40
+    opt_size = 224 if bits == 32 else 240
+    dd_off = 96 if bits == 32 else 112
+    headers_end = lfanew + 24 + opt_size + 40
+    raw_ptr = (headers_end + 0x1FF) // 0x200 * 0x200
+    mz = bytearray(64)
+    mz[0:2] = b"MZ"
+    struct.pack_into("<I", mz, 0x3C, lfanew)
+    coff = struct.pack("<HHIIIHH", 0x8664 if bits == 64 else 0x14C, 1, 0, 0, 0, opt_size, 0x22)
+    opt = bytearray(opt_size)
+    struct.pack_into("<H", opt, 0, 0x20B if bits == 64 else 0x10B)
+    struct.pack_into("<I", opt, dd_off - 4, 16)  # NumberOfRvaAndSizes
+    sect = bytearray(40)
+    sect[0:5] = b".text"
+    struct.pack_into("<II", sect, 16, len(section), raw_ptr)
+    body = bytearray(mz + b"PE\0\0" + coff + opt + sect)
+    body += b"\0" * (raw_ptr - len(body))
+    body += section + overlay
+    if cert:
+        cert_off = len(body)
+        body += cert
+        struct.pack_into("<II", body, lfanew + 24 + dd_off + 4 * 8, cert_off, len(cert))
+    return bytes(body)
+
+
+def write(root: Path, rel: str, data: bytes) -> Path:
+    p = root / rel
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(data)
+    return p
+
+
+# ── 盘点 ────────────────────────────────────────────────────────────────────
+
+
+def test_inventory_reads_bytes_not_extensions(tmp_path):
+    write(tmp_path, "a/core.pyd", make_pe(bits=64))
+    write(tmp_path, "a/legacy.dll", make_pe(bits=32))
+    write(tmp_path, "signed.dll", make_pe(cert=b"\x08\0\0\0\0\x02\x02\0" + b"x" * 24))
+    write(tmp_path, "launcher.exe", make_pe(overlay=b"#!python\nPK" + b"z" * 300))
+    write(tmp_path, "no_ext_binary", make_pe())
+    write(tmp_path, "fake.exe", b"not a PE at all")
+    write(tmp_path, "dos_only.exe", b"MZ" + b"\0" * 200)  # e_lfanew = 0：DOS 程序，不是 PE
+    write(tmp_path, "readme.txt", b"MZ but tiny")
+    pes = {p.rel: p for p in wps.inventory(tmp_path)}
+    assert set(pes) == {"a/core.pyd", "a/legacy.dll", "signed.dll", "launcher.exe", "no_ext_binary"}
+    assert pes["a/core.pyd"].bits == 64 and not pes["a/core.pyd"].signed
+    assert pes["a/legacy.dll"].bits == 32 and not pes["a/legacy.dll"].signed
+    assert pes["signed.dll"].signed and pes["signed.dll"].overlay == 0
+    assert pes["launcher.exe"].overlay == len(b"#!python\nPK") + 300
+    assert not any(p.malformed for p in pes.values())
+
+
+def test_signed_pe_with_overlay_counts_only_the_bytes_outside_the_certificate(tmp_path):
+    write(tmp_path, "x.exe", make_pe(overlay=b"A" * 100, cert=b"C" * 64))
+    (pe,) = wps.inventory(tmp_path)
+    assert pe.signed and pe.overlay == 100
+
+
+def test_truncated_pe_is_reported_not_skipped(tmp_path):
+    whole = make_pe()
+    write(tmp_path, "cut_opt.dll", whole[: 0x40 + 24 + 50])  # 可选头截断
+    write(tmp_path, "cut_sections.dll", whole[: 0x40 + 24 + 240 + 10])  # 节表截断
+    bad = write(tmp_path, "cert_past_end.dll", make_pe(cert=b"C" * 64))
+    bad.write_bytes(bad.read_bytes()[:-10])  # 证书表越过文件末尾
+    pes = {p.rel: p for p in wps.inventory(tmp_path)}
+    assert set(pes) == {"cut_opt.dll", "cut_sections.dll", "cert_past_end.dll"}
+    assert all(p.malformed for p in pes.values()), pes
+
+
+def test_inventory_json_and_counts(tmp_path, capsys):
+    write(tmp_path, "a.dll", make_pe())
+    write(tmp_path, "b.dll", make_pe(cert=b"C" * 16))
+    assert wps.main(["inventory", str(tmp_path), "--json"]) == 0
+    out = capsys.readouterr()
+    rows = json.loads(out.out)
+    assert [(r["rel"], r["signed"]) for r in rows] == [("a.dll", False), ("b.dll", True)]
+    assert "PE 2 个：带内嵌签名 1、未签名 1、头部异常 0" in out.err
+
+
+def test_inventory_refuses_a_missing_root(tmp_path):
+    with pytest.raises(SystemExit, match="根目录不存在"):
+        wps.main(["inventory", str(tmp_path / "nope")])
+
+
+# ── 假 ssign ────────────────────────────────────────────────────────────────
+
+_FAKE_SSIGN = textwrap.dedent(
+    """
+    import json, os, struct, sys
+    log = os.environ["FAKE_SSIGN_LOG"]
+    args = sys.argv[1:]
+    files, i = [], 0
+    while i < len(args):
+        if args[i] in ("--name", "--url"):
+            i += 2
+            continue
+        files.append(args[i])
+        i += 1
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "argv": args,
+            "files": files,
+            "env": {k: os.environ.get(k) for k in (
+                "XDG_RUNTIME_DIR", "CERTUM_EMAIL", "CERTUM_TOKEN", "CERTUM_OTP")},
+        }) + "\\n")
+    rt = os.environ.get("XDG_RUNTIME_DIR")
+    if rt:
+        os.makedirs(os.path.join(rt, "ssign"), exist_ok=True)
+        with open(os.path.join(rt, "ssign", "session.json"), "w") as fh:
+            fh.write("{}")
+    fail_on = os.environ.get("FAKE_SSIGN_FAIL_ON", "")
+    for f in files:
+        if fail_on and os.path.basename(f) == fail_on:
+            print("simulated failure for " + os.environ.get("CERTUM_EMAIL", ""), file=sys.stderr)
+            sys.exit(3)
+        data = bytearray(open(f, "rb").read())
+        lf = struct.unpack_from("<I", data, 0x3C)[0]
+        magic = struct.unpack_from("<H", data, lf + 24)[0]
+        dd = lf + 24 + (96 if magic == 0x10B else 112) + 4 * 8
+        if struct.unpack_from("<II", data, dd)[1]:
+            print("file already has a signature", file=sys.stderr)
+            sys.exit(4)
+        if os.environ.get("FAKE_SSIGN_NOOP"):
+            continue
+        off = len(data)
+        data += b"FAKESIG!" * 4
+        struct.pack_into("<II", data, dd, off, 32)
+        open(f, "wb").write(bytes(data))
+    sys.exit(0)
+    """
+)
+
+
+class _FakeSsign(str):
+    """假 ssign 的路径（str 子类，直接当 `--ssign` 的值用）+ `calls()` 读它记下的调用。"""
+
+    calls: object
+
+
+@pytest.fixture
+def fake_ssign(tmp_path, monkeypatch):
+    tools = tmp_path / "tools"
+    tools.mkdir()
+    script = tools / "fake_ssign.py"
+    script.write_text(_FAKE_SSIGN, encoding="utf-8")
+    if os.name == "nt":
+        exe = tools / "fake_ssign.cmd"
+        exe.write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+    else:
+        exe = tools / "fake_ssign"
+        exe.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        exe.chmod(0o755)
+    log = tmp_path / "ssign.log"
+    monkeypatch.setenv("FAKE_SSIGN_LOG", str(log))
+    for k in ("FAKE_SSIGN_FAIL_ON", "FAKE_SSIGN_NOOP", "CERTUM_TOKEN", "XDG_RUNTIME_DIR"):
+        monkeypatch.delenv(k, raising=False)
+
+    def calls() -> list[dict]:
+        if not log.exists():
+            return []
+        return [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+
+    fake = _FakeSsign(str(exe))
+    fake.calls = calls
+    return fake
+
+
+def _tree(root: Path, n_unsigned: int, n_signed: int = 0) -> None:
+    for i in range(n_unsigned):
+        write(root, f"pkg/m{i:03d}.pyd", make_pe())
+    for i in range(n_signed):
+        write(root, f"up/s{i}.dll", make_pe(cert=b"C" * 16))
+    write(root, "pkg/data.bin", b"\0" * 100)
+
+
+def test_sign_batches_skips_signed_and_rechecks(tmp_path, fake_ssign, monkeypatch):
+    root = tmp_path / "dist"
+    _tree(root, 25, n_signed=3)
+    monkeypatch.setenv("CERTUM_EMAIL", "who@example.invalid")
+    monkeypatch.setenv("CERTUM_OTP", "seed")
+    limit = len(str(fake_ssign)) + 3 + len(str(root / "pkg/m000.pyd")) * 6
+    rc = wps.main(
+        ["sign", str(root), "--ssign", str(fake_ssign), "--name", "N", "--url", "U"]
+        + ["--max-cmdline", str(limit)]
+    )
+    assert rc == 0
+    calls = fake_ssign.calls()
+    assert len(calls) > 1, "命令行上限压低后必须分批"
+    signed_files = [Path(f).name for c in calls for f in c["files"]]
+    assert sorted(signed_files) == [f"m{i:03d}.pyd" for i in range(25)], (
+        "已带签名的不碰、未签的一个不漏"
+    )
+    for c in calls:
+        assert c["argv"][-4:] == ["--name", "N", "--url", "U"]
+        assert "seed" not in c["argv"] and "--otp" not in c["argv"], "种子只走环境变量"
+        assert c["env"]["CERTUM_OTP"] == "seed"
+    assert all(p.signed for p in wps.inventory(root))
+
+
+def test_sign_failure_in_one_batch_fails_the_whole_run(tmp_path, fake_ssign, monkeypatch, capsys):
+    root = tmp_path / "dist"
+    _tree(root, 6)
+    monkeypatch.setenv("FAKE_SSIGN_FAIL_ON", "m003.pyd")
+    rc = wps.main(["sign", str(root), "--ssign", str(fake_ssign), "--max-cmdline", "1"])
+    assert rc == 1
+    assert "第 4 批失败" in capsys.readouterr().out
+    assert len(fake_ssign.calls()) == 4, "一批失败后不再跑后面的批次"
+
+
+def test_sign_rechecks_the_tree_after_ssign_says_ok(tmp_path, fake_ssign, monkeypatch, capsys):
+    root = tmp_path / "dist"
+    _tree(root, 2)
+    monkeypatch.setenv("FAKE_SSIGN_NOOP", "1")
+    rc = wps.main(["sign", str(root), "--ssign", str(fake_ssign)])
+    out = capsys.readouterr().out
+    assert rc == 1 and "签完复盘仍有 2 个 PE 没有内嵌签名" in out, out
+
+
+def test_sign_refuses_malformed_pe(tmp_path, fake_ssign):
+    root = tmp_path / "dist"
+    write(root, "bad.dll", make_pe()[:200])
+    assert wps.main(["sign", str(root), "--ssign", str(fake_ssign)]) == 1
+    assert fake_ssign.calls() == []
+
+
+def test_batches_respect_the_limit():
+    paths = [f"C:/x/{i:04d}.pyd" for i in range(100)]
+    groups = wps.batches(paths, fixed_len=50, limit=50 + 3 * (len(paths[0]) + 3))
+    assert [len(g) for g in groups] == [3] * 33 + [1]
+    assert [p for g in groups for p in g] == paths
+
+
+# ── warm（S2）与 sign-one ───────────────────────────────────────────────────
+
+
+def _warm(tmp_path, fake_ssign, monkeypatch) -> Path:
+    probe = write(tmp_path, "probe/tavotto-workerd.exe", make_pe())
+    session = tmp_path / "session"
+    monkeypatch.setenv("CERTUM_EMAIL", "who@example.invalid")
+    monkeypatch.setenv("CERTUM_OTP", "seed")
+    rc = wps.main(
+        ["warm", "--ssign", str(fake_ssign), "--session-dir", str(session), "--probe", str(probe)]
+        + ["--name", "Prod", "--url", "https://example.invalid"]
+    )
+    assert rc == 0
+    assert not wps.read_pe(probe, "p").signed, "签的是一次性副本，原件不动"
+    (call,) = fake_ssign.calls()
+    assert call["env"]["XDG_RUNTIME_DIR"] == str(session)
+    monkeypatch.delenv("CERTUM_OTP")
+    monkeypatch.delenv("CERTUM_EMAIL")
+    return session
+
+
+def test_warm_requires_the_seed_in_its_own_env(tmp_path, fake_ssign, monkeypatch):
+    probe = write(tmp_path, "p.exe", make_pe())
+    monkeypatch.delenv("CERTUM_OTP", raising=False)
+    monkeypatch.setenv("CERTUM_EMAIL", "who@example.invalid")
+    with pytest.raises(SystemExit, match="CERTUM_OTP"):
+        wps.main(
+            ["warm", "--ssign", str(fake_ssign), "--session-dir", str(tmp_path / "s")]
+            + ["--probe", str(probe)]
+        )
+
+
+def test_sign_one_skips_an_already_signed_file_without_a_session(tmp_path, monkeypatch, capsys):
+    target = write(tmp_path, "Tavotto.exe", make_pe(cert=b"C" * 16))
+    monkeypatch.delenv(wps.SESSION_DIR_ENV, raising=False)
+    monkeypatch.delenv(wps.SSIGN_EXE_ENV, raising=False)
+    assert wps.main(["sign-one", str(target)]) == 0
+    assert "已带内嵌签名，跳过" in capsys.readouterr().out
+
+
+def test_sign_one_refuses_without_a_session(tmp_path, monkeypatch, fake_ssign, capsys):
+    target = write(tmp_path, "uninstall.exe", make_pe())
+    monkeypatch.delenv(wps.SESSION_DIR_ENV, raising=False)
+    monkeypatch.setenv(wps.SSIGN_EXE_ENV, str(fake_ssign))
+    assert wps.main(["sign-one", str(target)]) == 1
+    assert "签名会话没预热" in capsys.readouterr().out
+    assert fake_ssign.calls() == []
+
+
+def test_sign_one_refuses_when_the_session_cache_was_cleaned(tmp_path, monkeypatch, fake_ssign):
+    session = _warm(tmp_path, fake_ssign, monkeypatch)
+    (session / "ssign" / "session.json").unlink()
+    target = write(tmp_path, "x.exe", make_pe())
+    monkeypatch.setenv(wps.SESSION_DIR_ENV, str(session))
+    monkeypatch.setenv(wps.SSIGN_EXE_ENV, str(fake_ssign))
+    assert wps.main(["sign-one", str(target)]) == 1
+    assert len(fake_ssign.calls()) == 1, "只有预热那一次"
+
+
+def test_sign_one_uses_the_cached_session_with_a_placeholder_token(
+    tmp_path, monkeypatch, fake_ssign
+):
+    session = _warm(tmp_path, fake_ssign, monkeypatch)
+    target = write(tmp_path, "bundle/Tavotto.exe", make_pe())
+    monkeypatch.setenv(wps.SESSION_DIR_ENV, str(session))
+    monkeypatch.setenv(wps.SSIGN_EXE_ENV, str(fake_ssign))
+    monkeypatch.setenv("CERTUM_OTP", "leaked-seed")  # 就算环境里混进了种子，也不许交给 ssign
+    assert wps.main(["sign-one", str(target)]) == 0
+    call = fake_ssign.calls()[-1]
+    assert call["files"] == [str(target)]
+    assert call["argv"] == [str(target), "--name", "Prod", "--url", "https://example.invalid"]
+    assert call["env"] == {
+        "XDG_RUNTIME_DIR": str(session),
+        "CERTUM_EMAIL": "who@example.invalid",
+        "CERTUM_TOKEN": wps.PLACEHOLDER_TOKEN,
+        "CERTUM_OTP": None,
+    }
+    assert wps.read_pe(target, "t").signed
+
+
+def test_sign_one_failure_does_not_print_the_email(tmp_path, monkeypatch, fake_ssign, capsys):
+    session = _warm(tmp_path, fake_ssign, monkeypatch)
+    capsys.readouterr()
+    target = write(tmp_path, "boom.exe", make_pe())
+    monkeypatch.setenv(wps.SESSION_DIR_ENV, str(session))
+    monkeypatch.setenv(wps.SSIGN_EXE_ENV, str(fake_ssign))
+    monkeypatch.setenv("FAKE_SSIGN_FAIL_ON", "boom.exe")
+    assert wps.main(["sign-one", str(target)]) == 1
+    out = capsys.readouterr()
+    assert "who@example.invalid" not in out.out + out.err
+    assert "<邮箱>" in out.err
+
+
+def test_sign_one_env_strips_every_certum_variable():
+    env = wps.sign_one_env(
+        {"PATH": "p", "CERTUM_OTP": "s", "certum_email": "x", "CERTUM_TOKEN": "t"}, "D", "e"
+    )
+    assert env == {
+        "PATH": "p",
+        "XDG_RUNTIME_DIR": "D",
+        "CERTUM_EMAIL": "e",
+        "CERTUM_TOKEN": wps.PLACEHOLDER_TOKEN,
+    }
+
+
+# ── verify 的判定 ───────────────────────────────────────────────────────────
+
+
+def _pe(rel: str, signed: bool = True) -> wps.PEInfo:
+    return wps.PEInfo(rel, 64, signed, 0)
+
+
+def _rec(
+    rel: str, signer: str = OWN, ts: str = TS, status: str = "Valid", kind: str = "Authenticode"
+):
+    return wps.SigRecord(rel, status, signer, ts, "", kind)
+
+
+def test_judge_passes_own_and_upstream_and_counts_by_signer():
+    pes = [_pe("a.pyd"), _pe("b.pyd"), _pe("python313.dll"), _pe("vcruntime140.dll")]
+    recs = [
+        _rec("a.pyd"),
+        _rec("b.pyd"),
+        _rec("python313.dll", PSF, ""),
+        _rec("vcruntime140.dll", MS),
+    ]
+    v = wps.judge(pes, recs, OWN, min_own=2)
+    assert v.ok, v.failures
+    assert v.own == 2
+    assert v.by_signer == Counter({OWN: 2, PSF: 1, MS: 1})
+
+
+def test_judge_rejects_valid_signer_outside_the_closed_set():
+    v = wps.judge([_pe("x.dll")], [_rec("x.dll", "CN=Someone Else, O=Someone Else, C=US")], OWN, 0)
+    assert not v.ok and "不在期望主题与上游闭集里" in v.failures[0]
+
+
+def test_judge_rejects_own_signature_without_timestamp():
+    v = wps.judge([_pe("x.dll")], [_rec("x.dll", OWN, "")], OWN, 0)
+    assert not v.ok and "没有时间戳" in v.failures[0]
+
+
+def test_judge_rejects_non_valid_status():
+    v = wps.judge([_pe("x.exe")], [_rec("x.exe", status="HashMismatch")], OWN, 0)
+    assert not v.ok and "HashMismatch" in v.failures[0]
+
+
+def test_judge_rejects_a_catalog_valid_file_without_embedded_signature():
+    v = wps.judge([_pe("x.dll", signed=False)], [_rec("x.dll", MS, kind="Catalog")], OWN, 0)
+    assert not v.ok and "没有内嵌签名" in v.failures[0]
+
+
+def test_judge_zero_pes_is_not_a_pass():
+    v = wps.judge([], [], OWN, min_own=0)
+    assert not v.ok and any("一个 PE 都没盘点到" in f for f in v.failures)
+
+
+def test_judge_enforces_the_floor_of_own_signatures():
+    pes = [_pe("python313.dll")]
+    v = wps.judge(pes, [_rec("python313.dll", PSF)], OWN, min_own=1)
+    assert not v.ok and "低于下限 1" in v.failures[-1]
+
+
+def test_judge_rejects_missing_or_extra_records_and_empty_expectation():
+    v = wps.judge([_pe("a.dll"), _pe("b.dll")], [_rec("a.dll"), _rec("c.dll")], OWN, 0)
+    assert not v.ok
+    assert any("b.dll：没有拿到 Windows 的判定" in f for f in v.failures)
+    assert any("c.dll：判定里有、盘点里没有" in f for f in v.failures)
+    v = wps.judge([_pe("a.dll")], [_rec("a.dll")], "", 0)
+    assert not v.ok and "没有期望的签名者主题" in v.failures[0]
+
+
+def test_judge_rejects_malformed_pe():
+    bad = wps.PEInfo("x.dll", 64, False, 0, "节表截断")
+    v = wps.judge([bad], [_rec("x.dll")], OWN, 0)
+    assert not v.ok and "PE 头部异常" in v.failures[0]
+
+
+def test_exemption_covers_only_named_unsigned_files_and_must_not_go_stale():
+    ex = {"$PLUGINSDIR/nsExec.dll": "why"}
+    unsigned = _pe("$PLUGINSDIR/nsExec.dll", signed=False)
+    not_signed = _rec("$PLUGINSDIR/nsExec.dll", "", "", status="NotSigned")
+    # 内层（不带豁免）：未签名就红
+    assert not wps.judge([_pe("a"), unsigned], [_rec("a"), not_signed], OWN, 1).ok
+    # 安装树带豁免：放行且记下
+    v = wps.judge([_pe("a"), unsigned], [_rec("a"), not_signed], OWN, 1, ex)
+    assert v.ok and v.exempted == ["$PLUGINSDIR/nsExec.dll"], v.failures
+    # 豁免只认 NotSigned：签名坏了照样红
+    broken = _rec("$PLUGINSDIR/nsExec.dll", OWN, TS, status="HashMismatch")
+    assert not wps.judge(
+        [_pe("a"), _pe("$PLUGINSDIR/nsExec.dll")], [_rec("a"), broken], OWN, 1, ex
+    ).ok
+    # 点名的文件已经签了 / 不在树里：豁免过期，红
+    v = wps.judge(
+        [_pe("a"), _pe("$PLUGINSDIR/nsExec.dll")],
+        [_rec("a"), _rec("$PLUGINSDIR/nsExec.dll")],
+        OWN,
+        1,
+        ex,
+    )
+    assert not v.ok and "已经带签名" in v.failures[0]
+    v = wps.judge([_pe("a")], [_rec("a")], OWN, 1, ex)
+    assert not v.ok and "不在这棵树里" in v.failures[0]
+
+
+def test_the_shipped_exemptions_all_carry_a_reason():
+    assert wps.UNSIGNED_EXEMPTIONS, "豁免表空了就把 --installer-tree 的豁免逻辑一起删掉"
+    for rel, why in wps.UNSIGNED_EXEMPTIONS.items():
+        assert "/" in rel and not rel.startswith("/") and "\\" not in rel, rel
+        assert len(why) > 20, rel
+
+
+@pytest.mark.parametrize(
+    ("subject", "expected"),
+    [
+        (PSF, "Python Software Foundation"),
+        # openssl 的写法（顺序相反、ST=）也认得出是同一张
+        (
+            "C=US, ST=Oregon, L=Beaverton, O=Python Software Foundation, CN=Python Software Foundation",
+            "Python Software Foundation",
+        ),
+        (MS, "Microsoft Corporation"),
+        (
+            "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, "
+            "L=Redmond, S=Washington, C=US",
+            "Microsoft Windows Software Compatibility Publisher",
+        ),
+        # O 对不上（自称 Microsoft 的别家证书）不算
+        ("CN=Microsoft Corporation, O=Evil Ltd, C=US", None),
+        ("CN=Python Software Foundation, O=Python Software Foundation, C=GB", None),
+        ("", None),
+    ],
+)
+def test_upstream_closed_set_matches_parsed_attributes(subject, expected):
+    rule = wps.upstream_match(subject)
+    assert (rule["CN"] if rule else None) == expected
+
+
+def test_parse_subject_handles_quoted_values():
+    attrs = wps.parse_subject('CN="Acme, Inc.", O="Acme, Inc.", S=Mazowieckie, C=PL')
+    assert attrs == {"CN": "Acme, Inc.", "O": "Acme, Inc.", "S": "Mazowieckie", "C": "PL"}
+
+
+def test_every_upstream_rule_names_cn_o_c_and_a_reason():
+    for rule in wps.UPSTREAM_PUBLISHERS:
+        assert {"CN", "O", "C", "why"} <= set(rule), rule
+
+
+def test_parse_ps_output_relativises_and_accepts_a_single_object(tmp_path):
+    root = tmp_path / "tree"
+    row = {
+        "path": str(root / "$PLUGINSDIR" / "System.dll"),
+        "status": "Valid",
+        "signer": OWN,
+        "timestamper": TS,
+        "message": "ok",
+        "kind": "Authenticode",
+    }
+    recs = wps.parse_ps_output("\ufeff" + json.dumps(row), root)
+    assert recs == [wps.SigRecord("$PLUGINSDIR/System.dll", "Valid", OWN, TS, "ok", "Authenticode")]
+    assert len(wps.parse_ps_output(json.dumps([row, row]), root)) == 2
+    with pytest.raises(ValueError):
+        wps.parse_ps_output('"oops"', root)
+
+
+def test_ps_script_reads_paths_literally_and_reports_the_signature_type():
+    ps = wps._PS_SCRIPT
+    assert "Get-AuthenticodeSignature -LiteralPath $p" in ps, "$PLUGINSDIR 里有 $，不能当通配"
+    assert "SignatureType" in ps and "TimeStamperCertificate" in ps and "SignerCertificate" in ps
+
+
+@pytest.mark.skipif(os.name != "nt", reason="verify 只在 Windows 上起 PowerShell")
+def test_verify_on_windows_flags_an_unsigned_pe(tmp_path, capsys):
+    """真起一次 PowerShell：未签名的 PE 必须判 NotSigned、整体非 0。"""
+    write(tmp_path, "x.dll", make_pe())
+    assert wps.main(["verify", str(tmp_path), "--expected-subject", OWN, "--min-own", "0"]) == 1
+    assert "NotSigned" in capsys.readouterr().out
+
+
+def test_signcommand_config_is_an_object_with_an_absolute_forward_slash_script(tmp_path):
+    out = tmp_path / "sign.json"
+    assert wps.main(["signcommand-config", str(out)]) == 0
+    cmd = json.loads(out.read_text(encoding="utf-8"))["bundle"]["windows"]["signCommand"]
+    assert cmd["cmd"] == "python", "打包器不经 shell 起它：只能是可执行文件，不能是 .cmd / .ps1"
+    script, verb, placeholder = cmd["args"]
+    assert verb == "sign-one" and placeholder == "%1"
+    assert "\\" not in script and Path(script).is_absolute()
+    assert Path(script).resolve() == SCRIPT.resolve()
