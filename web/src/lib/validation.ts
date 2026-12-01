@@ -142,6 +142,8 @@ const RULES: Record<
   'stale-render': { category: 'file', context: 'document', fix: 'none' },
   'unapplied-override': { category: 'file', context: 'document', fix: 'none' },
   'raster-dpi': { category: 'file', context: 'document', fix: 'none' },
+  // 自动识别「看起来是线条图」且低于线条图下限：只是提示（用户在面板上把图的种类改成「照片」即消失），不是判据
+  'raster-dpi-kind-hint': { category: 'file', context: 'document', fix: 'none' },
   'raster-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
   'panel-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
   'font-below-absolute-floor': { category: 'text', context: 'document', fix: 'safe_auto' },
