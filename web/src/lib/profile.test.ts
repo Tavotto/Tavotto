@@ -16,6 +16,7 @@ import {
   profileStamp,
   RASTER_DPI_KIND_KEYS,
   severityOf,
+  UNREGISTERED_SEVERITY,
   validateSpecShape,
 } from './profile'
 import { readExportDefaults, writeExportDefaults } from './exportDefaults'
@@ -113,6 +114,15 @@ describe('等级', () => {
     expect(severityOf(p, 'brand-new-check-nobody-registered')).toBe('warn')
     expect(severityOf(p, 'font-too-small')).toBe('error')
     expect(severityOf(p, 'raster-text-not-verifiable')).toBe('not_verifiable')
+  })
+
+  it('旧快照里没登记的 raster-dpi-kind-hint 仍是建议；显式登记的照用（Codex #2461）', () => {
+    const p = loadProfile()
+    const { 'raster-dpi-kind-hint': _drop, ...rest } = p.severity ?? {}
+    const old = { ...p, severity: rest }
+    expect(severityOf(old, 'raster-dpi-kind-hint')).toBe('suggestion')
+    expect(severityOf({ ...old, severity: { ...rest, 'raster-dpi-kind-hint': 'warn' } }, 'raster-dpi-kind-hint')).toBe('warn')
+    expect(Object.keys(UNREGISTERED_SEVERITY)).toEqual(['raster-dpi-kind-hint'])
   })
 
   it('free-form 把版式类降级，技术性检查照旧', () => {

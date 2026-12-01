@@ -19,6 +19,8 @@ export const SEVERITIES: Severity[] = ['error', 'warn', 'not_verifiable', 'sugge
 /** 检查项没在 profile 的 severity 表里登记时的兜底等级（与 Python 侧同值）。
  *  刻意不是 suggestion：新加的检查忘了登记，用户会以为它通过了。 */
 export const DEFAULT_SEVERITY: Severity = 'warn'
+/** 后加的检查项在旧规范快照里没有登记时的等级（不走 DEFAULT_SEVERITY）；与 profiles.py 的 UNREGISTERED_SEVERITY 同源（Codex #2461）。 */
+export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = { 'raster-dpi-kind-hint': 'suggestion' }
 
 /**
  * profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
@@ -248,7 +250,8 @@ export function mergeJournalInto(
 
 export function severityOf(profile: PublicationProfile, checkId: string): Severity {
   const value = profile.severity?.[checkId]
-  return SEVERITIES.includes(value as Severity) ? (value as Severity) : DEFAULT_SEVERITY
+  if (SEVERITIES.includes(value as Severity)) return value as Severity
+  return Object.hasOwn(UNREGISTERED_SEVERITY, checkId) ? UNREGISTERED_SEVERITY[checkId] : DEFAULT_SEVERITY
 }
 
 /** Only replace the exact historical built-in label in newly generated output. */

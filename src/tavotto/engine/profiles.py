@@ -36,6 +36,10 @@ DEFAULT_SEVERITY = "warn"
 #: 合法等级。error 默认阻止导出；warn 放行但必须展示；not_verifiable 需要
 #: 显式确认并写进 proof；suggestion 只是建议。
 SEVERITIES = ("error", "warn", "not_verifiable", "suggestion")
+#: 后加的检查项在**旧规范快照里没有登记**时的等级（不走 DEFAULT_SEVERITY）。
+#: 旧项目重新打开时保留存下的规范快照，新检查项缺席会被当成 warn；只是提示的项必须在这里钉住。
+#: 与 `web/src/lib/profile.ts` 的 `UNREGISTERED_SEVERITY` 同源（Codex #2461）。
+UNREGISTERED_SEVERITY = {"raster-dpi-kind-hint": "suggestion"}
 
 #: profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
 #: 全仓库只有这一处 —— 两个求值器都从这里取，界面一个字都不许自己写。
@@ -399,7 +403,9 @@ def load(profile_id: str | None = None, journal: dict | None = None) -> dict:
 def severity_of(profile: dict, check_id: str) -> str:
     """检查项的等级；没登记的按 DEFAULT_SEVERITY（不是静默通过）。"""
     value = (profile.get("severity") or {}).get(check_id)
-    return value if value in SEVERITIES else DEFAULT_SEVERITY
+    if value in SEVERITIES:
+        return value
+    return UNREGISTERED_SEVERITY.get(check_id, DEFAULT_SEVERITY)
 
 
 def display_label(profile: dict) -> str:
