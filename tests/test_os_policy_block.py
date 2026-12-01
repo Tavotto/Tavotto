@@ -20,6 +20,7 @@ from __future__ import annotations
 import ctypes
 import json
 import os
+import pathlib
 import sys
 from types import SimpleNamespace
 
@@ -175,46 +176,40 @@ def test_module_ok_can_withhold_the_name(on_windows, tmp_path, monkeypatch):
 
 
 # --------------------------------------------------------------------------- 敏感运行（worker）
-def _worker():
-    from tavotto.engine import worker
+def _probe_report() -> dict:
+    """敏感运行相关的断言现场在 worker 解释器子进程里（`worker.py` 模块层 import matplotlib，本进程没有）。"""
+    import subprocess
 
-    return worker
-
-
-def test_sensitive_worker_names_the_module_only_when_attributable(tmp_path, monkeypatch):
-    worker = _worker()
-    _pretend_windows(monkeypatch)
-    site = tmp_path / "lib"
-    monkeypatch.setattr(sys, "path", [str(site), *sys.path])
-    exc = _loader_error(path=str(site / "pandas" / "_libs" / "parsing.pyd"))
-    plain = SimpleNamespace(sensitive_argv=False, _module_attributable_to_script=lambda n: False)
-    assert worker.Worker._os_policy_fact(plain, exc)["os_policy_block"]["module"] == "pandas"
-    yes = SimpleNamespace(
-        sensitive_argv=True, _module_attributable_to_script=lambda n: n == "pandas"
-    )
-    assert worker.Worker._os_policy_fact(yes, exc)["os_policy_block"]["module"] == "pandas"
-    no = SimpleNamespace(sensitive_argv=True, _module_attributable_to_script=lambda n: False)
-    assert worker.Worker._os_policy_fact(no, exc) == {
-        "os_policy_block": {"winerror": 4551, "policy": "app_control"}
-    }
+    probe = pathlib.Path(__file__).parent / "support" / "os_policy_worker_probe.py"
+    out = subprocess.run(  # noqa: S603 — 测试里起 worker 解释器跑探针
+        [bridgekit.USER_PYTHON, str(probe)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        check=True,
+        env=bridgekit.child_env(),
+    ).stdout
+    return json.loads(out.strip().splitlines()[-1])
 
 
-def test_the_sensitive_whitelist_keeps_the_fact_and_drops_the_text():
-    worker = _worker()
-    resp = {
-        "ok": False,
-        "error": {
-            "code": "script_error",
-            "message": "脚本执行失败: DLL load failed while importing parsing: secret-text",
-            "traceback": "t",
-            "os_policy_block": {"winerror": 4551, "policy": "app_control"},
-        },
-    }
-    out = worker.Worker.diagnostic_response(
-        SimpleNamespace(sensitive_argv=True, _sensitive_tex_fact=lambda err: None), resp
-    )
-    assert out["error"]["os_policy_block"] == {"winerror": 4551, "policy": "app_control"}
-    assert "secret-text" not in json.dumps(out)
+@pytest.fixture(scope="module")
+def probe_report():
+    if bridgekit.USER_PYTHON is None:
+        pytest.fail("找不到装有 matplotlib 的解释器（TAVOTTO_WORKER_PYTHON）")
+    return _probe_report()
+
+
+def test_sensitive_worker_names_the_module_only_when_attributable(probe_report):
+    got = probe_report["attribution"]
+    assert got["plain"]["os_policy_block"]["module"] == "pandas"
+    assert got["attributable"]["os_policy_block"]["module"] == "pandas"
+    assert got["unattributable"] == {"os_policy_block": {"winerror": 4551, "policy": "app_control"}}
+
+
+def test_the_sensitive_whitelist_keeps_the_fact_and_drops_the_text(probe_report):
+    got = probe_report["whitelist"]
+    assert got["fact"] == {"winerror": 4551, "policy": "app_control"}
+    assert "secret-text" not in got["dump"]
 
 
 # --------------------------------------------------------------------------- 父进程
