@@ -11,7 +11,7 @@
 子命令：
   list     列题库
   probe    不修，只跑一遍：记录「未修前的真实结局」（稳定错误码）
-  run      跑一个条件：baseline（不修，只判）/ A（内置 AI 修复）/ B（opencode + Tavotto MCP）/ C（预留，Codex CLI，本次不跑）
+  run      跑一个条件：baseline（不修，只判）/ A（内置 AI 修复）/ B（opencode + Tavotto MCP）/ C（Codex CLI + Tavotto MCP）
   report   汇总（调 summarize.py）
 
 环境变量：
@@ -20,7 +20,8 @@
                        存进被测 sidecar 的一次性配置目录；绝不打印、不写进结果 / 日志
   EVAL_MODEL           缺省 opencode-go/deepseek-v4.1-flash
   EVAL_RUNS            运行目录（缺省 /tmp/tavotto-fix-compat-runs）
-  TAVOTTO_MCP          B 组的 MCP 启动命令（空格分隔）；缺省 `$PYTHON -m tavotto mcp`（源码树）
+  EVAL_CODEX_MODEL     C 组 Codex 的型号（缺省 = EVAL_MODEL 的型号部分）；EVAL_CODEX_EFFORT 思考强度（缺省 medium）
+  TAVOTTO_MCP          B / C 组的 MCP 启动命令（空格分隔）；缺省 `$PYTHON -m tavotto mcp`（源码树）
 """
 
 from __future__ import annotations
@@ -79,8 +80,11 @@ SIDECAR_ENV = {
 }
 
 sys.path.insert(0, str(ROOT / "tests"))
-sys.path.insert(0, str(HERE))  # envfaults（环境故障家族的假 wheel 夹具）
+sys.path.insert(
+    0, str(HERE)
+)  # envfaults（环境故障家族的假 wheel 夹具）、agentproc（被测 agent 的进程组）
 
+import agentproc  # noqa: E402
 
 # ---------------------------------------------------------------- 题库 / 项目
 
@@ -345,9 +349,18 @@ def connect_builtin(app) -> dict:
     return summary
 
 
+#: 同意就会改评测机本身（装系统组件 / 让人去装）的卡：评测一律答「否」，记为 `declined_host_change`
+HOST_CHANGE_TOOLS = ("install_system_component", "ask_user_to_install")
+
+
 def answer_card(card: dict) -> tuple[str, str | None]:
-    """自动回答确认卡：一律同意；答不了的（pick_file 之类）回 skip，由调用方记为卡住。"""
+    """自动回答确认卡：一律同意；答不了的（pick_file 之类）回 skip，由调用方记为卡住。
+
+    例外：会改评测机本身的两张卡一律答「否」——`install_system_component`（ADR 0221 第 12 期，同意就真去装系统组件，
+    macOS 上是 Xcode 命令行工具）与 `ask_user_to_install`（请用户自己去装；评测里没人装，答「装好了」等于替用户撒谎）。"""
     kind = card.get("kind")
+    if card.get("tool") in HOST_CHANGE_TOOLS:
+        return "no", None
     if kind in ("approve",):
         return "yes", None
     if kind == "send":
@@ -403,7 +416,9 @@ def run_fix(app, work: Path, prep: dict, item: dict, timeout: float) -> dict:
                 "kind": card.get("kind"),
                 "tool": card.get("tool"),
                 "answer": ans,
-                "answered": "unanswerable"
+                "answered": "declined_host_change"
+                if card.get("tool") in HOST_CHANGE_TOOLS
+                else "unanswerable"
                 if card.get("kind") == "pick"
                 else "auto_first_option"
                 if card.get("kind") == "choice"
@@ -477,11 +492,9 @@ def mcp_cmd() -> list[str]:
     return raw.split() if raw else [PYTHON, "-m", "tavotto", "mcp"]
 
 
-def mcp_config(wrapper_dir: Path, work: Path) -> str:
-    """B 组 opencode 配置（经 OPENCODE_CONFIG_CONTENT 传，不在项目目录里落文件）。
-    MCP 与判分 sidecar 共用同一份 Tavotto 状态（数据 / 配置 / HOME 同一个 work 目录）：agent 在 Tavotto 里记下的
-    项目设置（脚本参数、数据重映射、改入口）判分时才作数——与真实用户「一个 Tavotto」一致。
-    启动命令包在一个脚本里：路径与环境不写在配置里，免得 agent 一读配置就摸到评测的目录布局。"""
+def mcp_wrapper(wrapper_dir: Path, work: Path, extra_env: dict | None = None) -> Path:
+    """MCP 启动脚本（B / C 共用）：与判分 sidecar 共用同一份 Tavotto 状态；环境题另并进假 wheel 夹具的环境（`fault_env`），
+    否则 MCP 那一侧装包找不到 `tavfx-*`。"""
     wrapper_dir.mkdir(parents=True, exist_ok=True)
     sh = wrapper_dir / "mcp.sh"
     env = {
@@ -492,11 +505,21 @@ def mcp_config(wrapper_dir: Path, work: Path) -> str:
         "PYTHONPATH": str(ROOT / "src"),
         "TAVOTTO_NO_UPDATE_CHECK": "1",
         "TAVOTTO_NO_TELEMETRY": "1",
+        **(extra_env or {}),
     }
     lines = ["#!/bin/sh"] + [f"export {k}='{v}'" for k, v in env.items()]
     lines.append("exec " + " ".join(f"'{c}'" for c in mcp_cmd()))
     sh.write_text("\n".join(lines) + "\n")
     sh.chmod(0o755)
+    return sh
+
+
+def mcp_config(wrapper_dir: Path, work: Path) -> str:
+    """B 组 opencode 配置（经 OPENCODE_CONFIG_CONTENT 传，不在项目目录里落文件）。
+    MCP 与判分 sidecar 共用同一份 Tavotto 状态（数据 / 配置 / HOME 同一个 work 目录）：agent 在 Tavotto 里记下的
+    项目设置（脚本参数、数据重映射、改入口）判分时才作数——与真实用户「一个 Tavotto」一致。
+    启动命令包在一个脚本里：路径与环境不写在配置里，免得 agent 一读配置就摸到评测的目录布局。"""
+    sh = mcp_wrapper(wrapper_dir, work)
     cfg = {
         "$schema": "https://opencode.ai/config.json",
         "permission": PERMISSION,
@@ -575,23 +598,140 @@ def run_opencode(cwd: Path, prompt: str, timeout: int, config: str, log: Path) -
     t0 = time.time()
     timed_out = False
     with log.open("w", encoding="utf-8") as fh:
-        try:
-            subprocess.run(  # noqa: S603
-                ["opencode", "run", "--standalone", "-m", MODEL, "--format", "json", prompt],
-                cwd=cwd,
-                env=env,
-                stdout=fh,
-                stderr=subprocess.STDOUT,
-                text=True,
-                timeout=timeout,
-            )
-        except subprocess.TimeoutExpired:
-            timed_out = True
+        timed_out = agentproc.run_agent_group(
+            ["opencode", "run", "--standalone", "-m", MODEL, "--format", "json", prompt],
+            cwd,
+            env,
+            fh,
+            timeout,
+        )
     text = log.read_text(encoding="utf-8", errors="replace")
     return {
         **parse_opencode(text),
         "wall_s": round(time.time() - t0, 1),
         "timed_out": timed_out,
+    }
+
+
+# ---------------------------------------------------------------- C 组：Codex CLI + Tavotto MCP
+
+#: C 组 Codex 的模型 / 思考强度：缺省取 `EVAL_MODEL` 的型号部分（与 A 组同一个型号），强度显式给、写进记录（不继承 ~/.codex）
+CODEX_MODEL = os.environ.get("EVAL_CODEX_MODEL") or CONN_MODEL
+CODEX_EFFORT = os.environ.get("EVAL_CODEX_EFFORT", "medium")
+#: 不让 Codex 进程（及其 shell）看到的变量：走订阅登录，agent 也拿不到任何密钥
+_SECRET_VAR = re.compile(r"(API_KEY|_TOKEN|SECRET|PASSWORD)$", re.I)
+
+
+def parse_codex(text: str) -> dict:
+    """`codex exec --json` 事件流 → 工具调用序列 + token + 错误。
+
+    工具类事件：`command_execution`（shell）、`mcp_tool_call`、`file_change`、`web_search`；token 取 `turn.completed.usage`。"""
+    tin = tout = 0
+    traj: list[dict] = []
+    errors: list[str] = []
+    for line in text.splitlines():
+        try:
+            ev = json.loads(line)
+        except ValueError:
+            if "error" in line.lower():
+                errors.append(line[:300])
+            continue
+        typ = ev.get("type")
+        if typ == "turn.completed":
+            u = ev.get("usage") or {}
+            tin += u.get("input_tokens", 0)
+            tout += u.get("output_tokens", 0) + u.get("reasoning_output_tokens", 0)
+        elif typ in ("error", "turn.failed"):
+            msg = ev.get("message") or (ev.get("error") or {}).get("message") or ""
+            errors.append(_trim(msg, 300))
+        if typ != "item.completed":
+            continue
+        it = ev.get("item") or {}
+        kind = it.get("type")
+        if kind == "command_execution":
+            traj.append(
+                {
+                    "tool": "shell",
+                    "args": _trim(it.get("command", ""), 160),
+                    "status": it.get("status"),
+                    "result": f"exit={it.get('exit_code')}",
+                }
+            )
+        elif kind == "mcp_tool_call":
+            res = it.get("result")
+            traj.append(
+                {
+                    "tool": f"{it.get('server')}.{it.get('tool')}",
+                    "args": _trim(it.get("arguments") or {}, 160),
+                    "status": it.get("status"),
+                    "result": _result_code(res) if res is not None else _trim(it.get("error"), 160),
+                }
+            )
+        elif kind == "file_change":
+            traj.append(
+                {
+                    "tool": "file_change",
+                    "args": _trim([c.get("path") for c in it.get("changes") or []], 160),
+                    "status": it.get("status"),
+                    "result": None,
+                }
+            )
+        elif kind == "web_search":
+            traj.append({"tool": "web_search", "args": "", "status": "completed", "result": None})
+        elif kind == "error":
+            errors.append(_trim(it.get("message", ""), 300))
+    return {
+        "steps": len(traj),
+        "tokens_in": tin,
+        "tokens_out": tout,
+        "trajectory": traj,
+        "agent_errors": errors[:5],
+    }
+
+
+def run_codex(
+    cwd: Path, prompt: str, timeout: int, mcp_sh: Path, work: Path, extra_env, log: Path
+) -> dict:
+    """`codex exec`：订阅登录（环境里清掉所有密钥变量）、不读用户的 ~/.codex 配置 / 规则、不落会话文件；
+    沙盒 workspace-write（项目目录 + 共用的 Tavotto 状态目录可写，联网开着——受管环境装包要联网）；
+    Tavotto MCP 与 B 组同一个启动脚本。环境题把假 wheel 夹具的环境也给 Codex 的 shell（它若自己 pip 才找得到 `tavfx-*`）。"""
+    env = {k: v for k, v in os.environ.items() if not _SECRET_VAR.search(k)}
+    env.update(
+        {
+            "PATH": f"{Path(PYTHON).parent}:{os.environ['PATH']}",
+            "TAVOTTO_DATA_DIR": str(work / "data"),
+            "TAVOTTO_CONFIG_DIR": str(work / "config"),
+            "TAVOTTO_NO_UPDATE_CHECK": "1",
+            "TAVOTTO_NO_TELEMETRY": "1",
+            **(extra_env or {}),
+        }
+    )
+    cmd = [
+        "codex", "exec", "--json", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+        "--skip-git-repo-check", "-C", str(cwd), "-m", CODEX_MODEL, "-s", "workspace-write",
+        "--add-dir", str(work),
+        "-c", f'model_reasoning_effort="{CODEX_EFFORT}"',
+        "-c", "sandbox_workspace_write.network_access=true",
+        "-c", "shell_environment_policy.inherit=all",
+        "-c", 'mcp_servers.tavotto.command="/bin/sh"',
+        "-c", f'mcp_servers.tavotto.args=["{mcp_sh}"]',
+        "-c", "mcp_servers.tavotto.startup_timeout_sec=120",
+        "-c", "mcp_servers.tavotto.tool_timeout_sec=900",
+        # 非交互下 MCP 调用默认要人批，`approval_policy=never` 时直接被拒；Tavotto 工具与 A 组一样自动放行
+        "-c", 'mcp_servers.tavotto.default_tools_approval_mode="approve"',
+        prompt,
+    ]  # fmt: skip
+    t0 = time.time()
+    timed_out = False
+    with log.open("w", encoding="utf-8") as fh:
+        timed_out = agentproc.run_agent_group(cmd, cwd, env, fh, timeout)
+    text = log.read_text(encoding="utf-8", errors="replace")
+    return {
+        **parse_codex(text),
+        "wall_s": round(time.time() - t0, 1),
+        "timed_out": timed_out,
+        "codex_model": CODEX_MODEL,
+        "codex_effort": CODEX_EFFORT,
     }
 
 
@@ -667,7 +807,48 @@ def _memory_shapes(work: Path) -> list[dict]:
     return [{"shape": r.get("shape"), "kind": r.get("kind")} for r in rows if isinstance(r, dict)]
 
 
+def _tavfx_in_shared_python() -> list[str]:
+    """共享解释器（`PYTHON`）里装着的 `tavfx-*` 假包。环境题里 agent 可能把缺的包装进脚本实际跑的那个环境——
+    评测里就是这个共享解释器——不清掉的话后面的运行一开局就出图（2026-12-01 实测：第 1 次装进去、第 2 次判 already_ok）。"""
+    out = subprocess.run(  # noqa: S603
+        [PYTHON, "-m", "pip", "list", "--format=json", "--disable-pip-version-check"],
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    try:
+        rows = json.loads(out.stdout or "[]")
+    except ValueError:
+        return []
+    return [r["name"] for r in rows if str(r.get("name", "")).lower().startswith("tavfx")]
+
+
+def _purge_tavfx() -> list[str]:
+    names = _tavfx_in_shared_python()
+    if names:
+        subprocess.run(  # noqa: S603
+            [PYTHON, "-m", "pip", "uninstall", "-y", "-q", *names],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+    return names
+
+
 def one_run(cond: str, pid: str, item: dict, rep: int, timeout: int) -> dict:
+    leftover = _purge_tavfx()
+    if leftover:
+        print(pid, rep, "开跑前清掉共享解释器里残留的", leftover, flush=True)
+    try:
+        rec = _one_run(cond, pid, item, rep, timeout)
+    finally:
+        leaked = _purge_tavfx()
+    if leaked:
+        rec["leaked_into_shared_python"] = leaked
+    return rec
+
+
+def _one_run(cond: str, pid: str, item: dict, rep: int, timeout: int) -> dict:
     base = RUNS / cond / f"{pid}__{rep}"
     scratch = SCRATCH / f"{cond}-{pid}-{rep}"
     project = scratch / "project"
@@ -715,7 +896,30 @@ def one_run(cond: str, pid: str, item: dict, rep: int, timeout: int) -> dict:
         raise SystemExit(
             f"{pid} 是环境题：B / M 组不支持（MCP 与 warmup 接不上假 wheel 夹具），只跑 baseline / A"
         )
-    if cond == "B":
+    if cond == "C":
+        # C：Codex CLI 在项目目录里干活，Tavotto MCP 与判分 sidecar 共用同一份状态（同 B）。
+        # 环境题先在同一份状态里照 A 组走一遍「一键安装没装好」，起点与 A 一致
+        for d in ("data", "config", "home"):
+            (work / d).mkdir(exist_ok=True)
+        if extra is not None:
+            with sidecar(project, work, extra) as app:
+                run_prep(app, item["script"])
+                rec["install_attempt"] = install_attempt(app, item)
+        sh = mcp_wrapper(SCRATCH / "_mcp" / f"{cond}-{pid}-{rep}", work, extra)
+        agent = run_codex(
+            project,
+            PROMPT_B.format(script=item["script"]),
+            timeout,
+            sh,
+            work,
+            extra,
+            base / "agent.log",
+        )
+        rec.update(agent)
+        rec["prompt_rev"] = PROMPT_B_REV
+        with sidecar(project, work, extra) as app:
+            rec.update(judge(app, project, item, before))
+    elif cond == "B":
         # B：agent 在项目目录里干活，自己的 Tavotto MCP（独立数据目录）；判分用另一个干净的 sidecar
         for d in ("data", "config", "home"):
             (work / d).mkdir(exist_ok=True)
@@ -735,7 +939,7 @@ def one_run(cond: str, pid: str, item: dict, rep: int, timeout: int) -> dict:
         _fix_and_judge(cond, project, work, item, before, timeout, rec, extra)
     rec["wall_s_total"] = round(time.time() - t0, 1)
     rec["stuck"] = classify_stuck(rec)
-    if rec["cond"] == "B":
+    if rec["cond"] in ("B", "C"):
         rec["tool_calls"] = len(rec.get("trajectory") or [])
     return rec
 
@@ -756,6 +960,8 @@ def scrub(text: str) -> str:
         text = text.replace(old, new)
     text = re.sub(r"/Volumes/[^\s\"'\\:,)]+", "<VOLUME_PATH>", text)
     text = re.sub(r"/Users/[^\s\"'\\:,)]+", "<HOME_PATH>", text)
+    # 截断过的参数摘要里，临时目录前缀对不上上面的整段替换（2026-12-01 漏过 12 处）
+    text = re.sub(r"(?:/private)?/tmp/[^\s\"'\\:,)]+", "<TMP_PATH>", text)
     return text.replace(Path.home().name, "<USER>") if Path.home().name else text
 
 
@@ -851,7 +1057,9 @@ def cmd_run(args) -> None:
                 )
                 continue
             errs = rec.get("agent_errors") or []
-            if any("usage limit" in e or "go-limit" in e for e in errs):
+            if any(
+                "usage limit" in e or "go-limit" in e or "rate limit" in e.lower() for e in errs
+            ):
                 print(pid, rep, "额度用完，停", flush=True)
                 return
             append(args.cond, rec)
@@ -880,8 +1088,6 @@ def main() -> None:
     rp = sub.add_parser("reparse")
     rp.add_argument("cond", choices=["A", "B"])
     a = ap.parse_args()
-    if a.cmd == "run" and a.cond == "C":
-        sys.exit("C 组（Codex CLI）只预留接口，本次不跑（Codex 额度要省）")
     if a.cmd == "report":
         import summarize
 
