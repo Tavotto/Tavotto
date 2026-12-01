@@ -188,7 +188,7 @@ export function ConnectAiDialog({
                 )
               )}
               {/* 外发说明（ADR 0223 §4.3，维护者批准原文）：随列表滚动的两段灰字，不占固定高度 */}
-              <div data-connect-outbound className="mt-4 space-y-1.5 pb-1 text-xs leading-[1.6] text-ink-3">
+              <div data-connect-outbound className="mt-[18px] space-y-2 border-t border-border pb-5 pt-3.5 text-xs leading-[1.6] text-ink-3">
                 <p>{cx('outbound.replica')}</p>
                 <p>{cx('outbound.drawing')}</p>
               </div>
