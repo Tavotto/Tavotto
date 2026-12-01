@@ -71,6 +71,10 @@ RUN_OUTPUT_TOTAL_MAX = 120_000
 MAX_CHECKS = 3
 #: `ask_user` 的问题长度上限（给用户看的一句话，不是报告）
 ASK_MAX_CHARS = 600
+#: `ask_user` 可带的选项（界面画成可点的选择）：2–4 个，每个是给用户看的短语
+ASK_OPTIONS_MIN = 2
+ASK_OPTIONS_MAX = 4
+ASK_OPTION_MAX_CHARS = 60
 #: 「对话到这里」带进下一轮首条消息的条数与每条长度（同一个任务里双方已经说过的话）
 DIALOGUE_KEEP = 8
 DIALOGUE_ITEM_MAX = 2000
@@ -624,6 +628,26 @@ class PrepareSession(ConvertSession):
                 "ask_user", call_id, "bad_arguments", "`question` must be a non-empty string."
             )
         question = question.strip()[:ASK_MAX_CHARS]
+        raw = args.get("options")
+        if raw is not None and (
+            not isinstance(raw, list) or not all(isinstance(o, str) for o in raw)
+        ):
+            return _err(
+                "ask_user", call_id, "bad_arguments", "`options` must be a list of strings."
+            )
+        options: list[str] = []
+        for o in raw or ():
+            o = " ".join(o.split())[:ASK_OPTION_MAX_CHARS]
+            if o and o not in options:
+                options.append(o)
+        if raw is not None and not ASK_OPTIONS_MIN <= len(options) <= ASK_OPTIONS_MAX:
+            return _err(
+                "ask_user",
+                call_id,
+                "bad_arguments",
+                f"`options` must hold {ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} different short answers; "
+                "leave it out for an open question.",
+            )
         result = ToolResult(
             call_id,
             "ask_user",
@@ -633,6 +657,7 @@ class PrepareSession(ConvertSession):
         result.completed = True
         result.completion_text = question
         self.hooks.extras["asked"] = question
+        self.hooks.extras["asked_options"] = options
         return result
 
     def finish(self, args: dict, call_id: str = "") -> ToolResult:
@@ -662,7 +687,11 @@ def _dialogue_text(resume: dict) -> str:
         if not isinstance(item, dict) or not isinstance(item.get("text"), str):
             continue
         who = "You" if item.get("who") == "you" else "User"
-        lines.append(f"{who}: {item['text'][:DIALOGUE_ITEM_MAX]}")
+        line = f"{who}: {item['text'][:DIALOGUE_ITEM_MAX]}"
+        opts = item.get("options")
+        if isinstance(opts, list) and opts:
+            line += " (choices you offered: " + " | ".join(str(o) for o in opts) + ")"
+        lines.append(line)
     return "\n".join(lines) or "(nothing yet)"
 
 
@@ -832,8 +861,17 @@ class DataPrepareToolset:
                 "this task). Use it only when you cannot go on without them: the request can mean clearly different "
                 "tables and the data does not say which, or the file does not contain what they asked for. Do not "
                 "ask about things you can decide sensibly yourself or find out by looking at the data. Write the "
-                "question in the language of the user's request and offer the choices you see.",
-                _obj({"question": {"type": "string"}}, ["question"]),
+                "question in the language of the user's request. When the answer is one of a few choices, give "
+                f"them in `options` ({ASK_OPTIONS_MIN}-{ASK_OPTIONS_MAX} short answers, each at most "
+                f"{ASK_OPTION_MAX_CHARS} characters, in the user's language): the user picks one with a click and can "
+                "still type something else. Leave `options` out for an open question.",
+                _obj(
+                    {
+                        "question": {"type": "string"},
+                        "options": {"type": "array", "items": {"type": "string"}},
+                    },
+                    ["question"],
+                ),
                 s.ask_user,
             ),
             Tool(

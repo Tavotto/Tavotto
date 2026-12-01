@@ -240,8 +240,9 @@ class PrepareJob:
     #: 本轮 `done` 事件与工具集的累计量（agent 回调填；`_finish_round` 取）
     round_done: dict = field(default_factory=dict)
     round_usage: dict = field(default_factory=dict)
-    #: 本轮 AI 经 `ask_user` 问的那一句（没问 = ""）
+    #: 本轮 AI 经 `ask_user` 问的那一句（没问 = ""）与它给的选项（开放题 = 空）
     round_asked: str = ""
+    round_options: list = field(default_factory=list)
     #: 对话记录（见 `TRANSCRIPT_MAX`）：`{kind: user|step|ai|end, round, …}`；`transcript_rev` 每改一次加一（轮询只带这个整数）
     transcript: list = field(default_factory=list)
     transcript_rev: int = 0
@@ -347,6 +348,15 @@ def _agent(job: PrepareJob, model, redactor: Redactor, limits):
             job.round_done = dict(done)
             asked = hooks.extras.get("asked")
             job.round_asked = asked if isinstance(asked, str) else ""
+            opts = hooks.extras.get("asked_options")
+            job.round_options = (
+                [redactor.redact(o) for o in opts if isinstance(o, str)]
+                if isinstance(opts, list)
+                else []
+            )
+            if job.round_asked:
+                # 问了用户 = 这一轮在等回复，不交结果：之前 `check` 通过过也不算（否则执行器会把那份候选收成 ready，问题被当成总结）
+                cand.checked = None
         return done or {"type": "done", "ok": False, "reason": "internal"}
 
     return run
@@ -643,6 +653,7 @@ class PrepareSessions:
             job.task_id = None
             job.work = None
             asked_text, job.round_asked = job.round_asked, ""
+            asked_options, job.round_options = job.round_options, []
             if ok and job.cancel_requested:
                 # 取消先到、提交后到（`ai_tasks.cancel` 的门已关）：用户要的是取消，这一轮的结果不留
                 ok, reason = False, "cancelled"
@@ -662,7 +673,7 @@ class PrepareSessions:
                 # 只说了一段话就停下（没调 `ask_user`）仍按没做成算（`check_not_passed`）：那段话在对话记录里，用户可以接着说
                 asking = reason == "check_not_passed" and bool(asked_text)
                 if asking:
-                    self._mark_last_ai(job, "question")
+                    self._mark_last_ai(job, "question", asked_options)
                     job.question = True
                     reason = "asked"
                 if first and asking:
@@ -683,7 +694,10 @@ class PrepareSessions:
                             job.instructions.pop()
                         self._forget_user(job)
                 if first and reason == "cancelled":
-                    self._forget_user(job)  # 用户自己取消的那一句：下一轮不再提
+                    # 用户自己取消的那一句：下一轮不再提——既不进「对话到这里」，也不留在请求列表里（否则之后成功的一轮会把它算成「脚本已回答」）
+                    self._forget_user(job)
+                    if job.instructions:
+                        job.instructions.pop()
             self._sweep_locked()
         _log(
             job,
@@ -709,11 +723,15 @@ class PrepareSessions:
                 return item
         return None
 
-    def _mark_last_ai(self, job: PrepareJob, role: str) -> None:
+    def _mark_last_ai(self, job: PrepareJob, role: str, options: list | None = None) -> None:
         with job.lock:
             item = self._last_ai(job)
             if item is not None:
                 item["role"] = role
+                if options:
+                    item["options"] = list(
+                        options
+                    )  # 选择题：界面画成可点的选项；点了 = 把那句话当回复发出去
                 job.transcript_rev += 1
 
     @staticmethod
@@ -728,7 +746,7 @@ class PrepareSessions:
     def transcript(self, sid: object, scope: str) -> dict:
         """对话记录（**只读**，只在内存里）：`{rev, items}`。`items` 每条 `{kind, round, …}`：
         `user`（`text` 用户的话；`default` 真 = 没写、用的默认要求）/ `step`（`code` ∈ `STEP_CODES`、`n` 次、`ok`）/
-        `ai`（`text` AI 的话，已过密钥过滤；`role` ∈ note | question | summary）/ `end`（`ok`、`reason` 闭集码，`asked` = 在等回复）。
+        `ai`（`text` AI 的话，已过密钥过滤；`role` ∈ note | question | summary；选择题的 question 另带 `options`：2–4 个短语）/ `end`（`ok`、`reason` 闭集码，`asked` = 在等回复）。
         与 `public()` 分开：轮询、日志、任务历史、遥测都不带这些文字；这里只回给带会话鉴权、同一个项目的界面。"""
         job = self._find(sid, scope)
         with job.lock:
@@ -954,7 +972,10 @@ def _dialogue_of(job: PrepareJob) -> list[dict]:
             if item["kind"] == "user":
                 out.append({"who": "user", "text": item["text"] or DEFAULT_INSTRUCTION})
             elif item["kind"] == "ai" and item.get("role") == "question":
-                out.append({"who": "you", "text": item["text"]})
+                said = {"who": "you", "text": item["text"]}
+                if item.get("options"):
+                    said["options"] = list(item["options"])
+                out.append(said)
     return out[-prepare_tools.DIALOGUE_KEEP :]
 
 
