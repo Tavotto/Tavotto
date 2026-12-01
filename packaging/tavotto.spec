@@ -112,13 +112,6 @@ datas = [
     #   engine/ai_catalog.json  改图助手厂商目录（ai_providers.PRESETS 的唯一数据源，import 时就读；
     #               缺了桌面版一启动就 CatalogError）
     (str(PKG / "engine" / "ai_catalog.json"), "tavotto/engine"),
-    # 包自身的 `__init__.py`：chart 子进程要 `import tavotto.engine.chartwire`（绝对包 import），
-    # 缺了它 `import tavotto` 直接 ModuleNotFoundError，被渲染门禁译成
-    # `missing_dependency`（「脚本用到的 tavotto 在当前渲染环境里没有」）。
-    (str(PKG / "__init__.py"), "tavotto"),
-    (str(PKG / "engine" / "__init__.py"), "tavotto/engine"),
-    # `svgchart` 还依赖顶层 `tavotto.svgcoord`（`from tavotto.svgcoord import apply`）。
-    (str(PKG / "svgcoord.py"), "tavotto"),
     #   rendercore/fonts_allowlist.json  批准字体 allowlist（fonts.load_allowlist 读它：字体注册表按它的 sha256 收脸，
     #               ADR 0060）。U10 切默认后冻结产物第一次真导出就是在这里 ENOENT 的——源码树 / wheel 里它自然在
     (str(PKG / "rendercore" / "fonts_allowlist.json"), "tavotto/rendercore"),
@@ -141,6 +134,7 @@ for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.p
              "bridge_runner.py", "bridgeboot.py", "mathtext_child.py"):
     datas.append((str(PKG / "engine" / name), "tavotto/engine"))
 
+HEAD
 # A fixed chart task loads the Tavotto package from disk in the same external
 # interpreter. Include its package roots so an installed Tavotto cannot shadow
 # this bundle, and ship the pure-Python SVG and EPS contracts it imports.
