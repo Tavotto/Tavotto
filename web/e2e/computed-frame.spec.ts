@@ -3,11 +3,11 @@
  * 本机存在 Playwright Node test-worker 原生退出 0xC0000409 的已知机器问题，
  * 长链用例更容易撞上；断言与链路一步不少）。
  *
- * 种子：100pt 方幅源 + 真实 bind API，再经 v4 排版接口写一份带 `chartFrame`
+ * 种子：100pt 方幅源 + 真实 bind API，再经统一排版接口写一份带 `chartFrame`
  * （/2、诞生外框 = 源 viewport）的排版——/2 的入口是持久化的坐标合同。
  * 之后全部走真实界面：打开排版 → 成功的 /2 渲染在文档事务里自动采用 F
- * （native 保比例、originPt 跟上）→ 进图内编辑改标题 → 撤销/重做 → 存进项目；
- * 第二条用例停实例、同 data/config 冷开 → 重开排版 → 帧与标题都在 → 导出 PDF
+ * （native 保比例、originPt 跟上）→ 进图内编辑改轴标签 → 撤销/重做 → 存进项目；
+ * 第二条用例停实例、同 data/config 冷开 → 重开排版 → 帧与轴标签都在 → 导出 PDF
  * （页面 = F）。
  */
 import { expect, test } from './fixtures'
@@ -18,7 +18,7 @@ import path from 'node:path'
 
 const PT_MM = 25.4 / 72
 const LAYOUT = 'F2Layout'
-const NEW_TITLE = 'T11 计算外框'
+const NEW_LABEL = 'T11 计算外框'
 
 /** 100pt 方幅的源（与 tests/test_chart_native_api.py 同一份）：轴标签会越出源框，
  *  F ≠ S 是 N5 要处理的真实情形。 */
@@ -46,7 +46,7 @@ const BIND = {
 }
 
 const layoutDoc = (chart: unknown) => ({
-  // v4 文档库：计算图表项目必须 schema 4（与 tests/test_chart_documents_v4.py 同形）
+  // 计算图表项目使用 schema 4，经统一文档接口保存。
   schema: 4,
   project: { id: 'proj-f2', name: 'F2' },
   canvases: [
@@ -83,10 +83,10 @@ const layoutDoc = (chart: unknown) => ({
 })
 
 async function openLayout(page: import('@playwright/test').Page) {
-  await page.getByRole('button', { name: /^(文档|排版)：/ }).click()
+  await page.locator('[data-document-menu]').click()
   await page.getByRole('menuitem', { name: /^打开(文档|排版)/ }).click()
   const dialog = page.getByRole('dialog')
-  await dialog.getByRole('button', { name: new RegExp(LAYOUT) }).click()
+  await dialog.locator(`[data-layout-row="${LAYOUT}"]`).click()
   await expect(dialog).toBeHidden()
   await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1, { timeout: 30_000 })
 }
@@ -95,10 +95,12 @@ test.describe.serial('计算图表 /2 生命周期', () => {
   const root = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'tavotto-f2-')))
   const keepRoot = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'tavotto-f2-keep-')))
   const project = path.join(root, 'F2')
-  const layoutFile = path.join(project, 'tavottofile', 'documents', 'v4', `${LAYOUT}.json`)
+  let layoutFile: string
   let a: RunningApp | undefined
   let second: RunningApp | undefined
   let port = 0
+  let frame: number[]
+  let nativeLabel: string
 
   test.beforeAll(() => {
     mkdirSync(project, { recursive: true })
@@ -118,19 +120,36 @@ test.describe.serial('计算图表 /2 生命周期', () => {
 
   test('绑定 → 打开 → 自动采用 F → 编辑 → undo/redo → 存进项目', { tag: '@feature:figure.computational-svg' }, async ({ app, page }) => {
     test.setTimeout(600_000)
+    page.setDefaultTimeout(30_000)
     a = await app({ figures: project })
     await page.goto(a.baseURL)
     // ---- 真实绑定 + 产品排版保存：写入 /2 的持久合同
-    const bound = await page.request.post(`${a.baseURL}/api/svg/chart/bind`, { data: BIND })
+    const inspected = await page.request.get(`${a.baseURL}/api/svg/chart/inspect`, {
+      params: { id: BIND.file },
+    })
+    expect(inspected.ok(), await inspected.text()).toBe(true)
+    const { scene_digest } = await inspected.json()
+    const bound = await page.request.post(`${a.baseURL}/api/svg/chart/bind`, {
+      data: { ...BIND, scene_digest },
+    })
     expect(bound.ok(), await bound.text()).toBe(true)
     const chart = await bound.json()
     // 轴标签让墨迹越出源 viewport：F ≠ S（与 complete_frame_http 同一组标签事实）
     chart.model.axes[0].xlabel = 'Sample time (seconds)'
     chart.model.axes[0].ylabel = 'Response (a.u.)'
-    const saved = await page.request.post(`${a.baseURL}/api/documents/v4/layouts/${LAYOUT}?target=project`, {
+    const rendered = await page.request.post(`${a.baseURL}/api/engine/render`, {
+      data: { id: 'chart.svg', chart, patches: [], render_profile: 'native-manifest/2', inline_svg: true },
+    })
+    expect(rendered.ok(), await rendered.text()).toBe(true)
+    frame = (await rendered.json()).manifest.render_frame.rect_pt
+    expect(frame[0]).toBeLessThan(0)
+    expect(frame[2]).toBeGreaterThan(100)
+    nativeLabel = `原始 ${(frame[2] * PT_MM).toFixed(1)} × ${(frame[3] * PT_MM).toFixed(1)}`
+    const saved = await page.request.post(`${a.baseURL}/api/layouts/${LAYOUT}?target=project`, {
       data: layoutDoc(chart),
     })
     expect(saved.ok(), await saved.text()).toBe(true)
+    layoutFile = path.join(project, 'tavottofile', `${LAYOUT}.tavotto`, 'layout.json')
     const onDisk = JSON.parse(readFileSync(layoutFile, 'utf-8')) as {
       canvases: { objects: { chartFrame?: { renderProfile?: string } }[] }[]
     }
@@ -152,53 +171,49 @@ test.describe.serial('计算图表 /2 生命周期', () => {
         return false
       }, { timeout: 120_000, message: '/2 渲染请求必须带 render_profile' })
       .toBe(true)
-    await page.locator('[data-canvas-stage] [data-object-id]').first().click()
-    const inspector = page.getByLabel('右侧面板', { exact: true })
-    // 采用后的原生尺寸 = F（144×124pt = 50.8×43.7mm）
+    await page.locator('[data-canvas-stage] [data-object-id="p1"]').click()
+    const inspector = page.locator('[data-inspector-panel]')
+    // 采用后的原生尺寸必须等于本次权威渲染的 F。
     await expect
-      .poll(async () => inspector.getByText(/原始 50\.8 × 43\.7/).count(), { timeout: 120_000 })
+      .poll(async () => inspector.getByText(nativeLabel, { exact: true }).count(), { timeout: 120_000 })
       .toBeGreaterThan(0)
 
-    // ---- 进图内编辑改标题（真实权威渲染），撤销/重做
-    await page.locator('[data-canvas-stage] [data-object-id]').first().dblclick()
-    await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 180_000 })
-    await page.getByRole('button', { name: '图内元素' }).click()
-    await page.getByRole('tree').getByText(/^标题/).first().click()
-    const titleField = inspector.locator('[data-prop="text"] [data-rich-text]')
-    await expect(titleField).toBeVisible({ timeout: 30_000 })
-    await titleField.fill(NEW_TITLE)
-    await titleField.press('Enter')
-    await expect(titleField).toHaveText(NEW_TITLE)
+    // ---- 进图内编辑改轴标签（真实权威渲染），撤销/重做
+    await page.locator('[data-canvas-stage] [data-object-id="p1"]').dblclick()
+    await expect(page.locator('[data-element-svg="p1"] > svg')).toBeVisible({ timeout: 180_000 })
+    const elementsRail = page.locator('[data-rail="elements"]')
+    if (await elementsRail.getAttribute('aria-expanded') !== 'true') await elementsRail.click()
+    await page.locator('[data-tree="elements"] [data-el="axes_0.xlabel"]').click()
+    const labelField = inspector.locator('[data-prop="text"] [data-rich-text]')
+    await expect(labelField).toBeVisible({ timeout: 30_000 })
+    await labelField.fill(NEW_LABEL)
+    await labelField.press('Enter')
+    await expect(labelField).toHaveText(NEW_LABEL)
     await page.keyboard.press('ControlOrMeta+z')
-    await expect(titleField).not.toHaveText(NEW_TITLE)
+    await expect(labelField).not.toHaveText(NEW_LABEL)
     await page.keyboard.press('ControlOrMeta+Shift+z')
-    await expect(titleField).toHaveText(NEW_TITLE)
+    await expect(labelField).toHaveText(NEW_LABEL)
 
-    // ---- 存进项目（未绑定时弹「存进项目」；已绑定直接保存）
-    const saveDialog = page.getByRole('dialog', { name: '存进项目' })
-    const saveToProject = async () => {
-      await page.keyboard.press('ControlOrMeta+s')
-      const appeared = await saveDialog
-        .waitFor({ state: 'visible', timeout: 5_000 })
-        .then(() => true)
-        .catch(() => false)
-      if (appeared) {
-        await saveDialog.locator('#layout-save-name').fill(LAYOUT)
-        await saveDialog.getByRole('button', { name: '存进项目' }).click()
-        await expect(saveDialog).toBeHidden()
-      }
-    }
-    await saveToProject()
-    // 磁盘排版：originPt 跟上渲染外框（负原点）、native 是 F 尺寸（mm）
-    await expect
-      .poll(() => {
-        const doc = JSON.parse(readFileSync(layoutFile, 'utf-8')) as {
-          canvases: { objects: { chartFrame?: { originPt?: number[] }; nativeW?: number }[] }[]
-        }
-        const panel = doc.canvases[0].objects[0]
-        return [panel.chartFrame?.originPt?.[0], panel.nativeW === undefined ? null : Math.round(panel.nativeW * 10) / 10]
-      }, { timeout: 30_000 })
-      .toEqual([-35, 50.8])
+    // 自动保存必须把真实编辑与采用后的坐标合同写入默认目录正文。
+    await labelField.press('Tab')
+    await expect.poll(() => {
+      const doc = JSON.parse(readFileSync(layoutFile, 'utf-8'))
+      return doc.canvases[0].objects[0].overrides.some(
+        (p: { gid: string; prop: string; value: unknown }) => p.gid === 'axes_0.xlabel' && p.prop === 'text' && p.value === NEW_LABEL,
+      )
+    }, { timeout: 30_000 }).toBe(true)
+    const panel = JSON.parse(readFileSync(layoutFile, 'utf-8')).canvases[0].objects[0]
+    const editedRender = await page.request.post(`${a.baseURL}/api/engine/render`, {
+      data: { id: 'chart.svg', chart: panel.chart, patches: panel.overrides, render_profile: 'native-manifest/2' },
+    })
+    expect(editedRender.ok(), await editedRender.text()).toBe(true)
+    const editedFrame = (await editedRender.json()).manifest.render_frame.rect_pt
+    expect(panel.chartFrame.originPt).toEqual(editedFrame.slice(0, 2))
+    expect(panel.nativeW).toBeCloseTo(editedFrame[2] * PT_MM, 5)
+    expect(panel.nativeH).toBeCloseTo(editedFrame[3] * PT_MM, 5)
+    expect(panel.chartFrame.originPt[0]).toBeLessThan(0)
+    expect(panel.nativeW).toBeGreaterThan(100 * PT_MM)
+    nativeLabel = `原始 ${panel.nativeW.toFixed(1)} × ${panel.nativeH.toFixed(1)}`
 
     // ---- 停实例，保存 data/config 供冷开
     port = a.port
@@ -210,8 +225,9 @@ test.describe.serial('计算图表 /2 生命周期', () => {
     a = undefined
   })
 
-  test('同 data/config 冷开 → 重开排版 → 帧与标题都在 → 导出 PDF（页面 = F）', { tag: '@feature:figure.computational-svg' }, async ({ page }) => {
+  test('同 data/config 冷开 → 重开排版 → 帧与轴标签都在 → 导出 PDF（页面 = F）', { tag: '@feature:figure.computational-svg' }, async ({ page }) => {
     test.setTimeout(600_000)
+    page.setDefaultTimeout(30_000)
     second = await startApp({
       figures: project,
       port,
@@ -219,17 +235,18 @@ test.describe.serial('计算图表 /2 生命周期', () => {
     })
     await page.goto(second.baseURL)
     await openLayout(page)
-    await page.locator('[data-canvas-stage] [data-object-id]').first().click()
-    const inspector = page.getByLabel('右侧面板', { exact: true })
-    // 冷开重放：chartFrame（F 尺寸）与标题修改都在
+    await page.locator('[data-canvas-stage] [data-object-id="p1"]').click()
+    const inspector = page.locator('[data-inspector-panel]')
+    // 冷开重放：chartFrame（F 尺寸）与轴标签修改都在
     await expect
-      .poll(async () => inspector.getByText(/原始 50\.8 × 43\.7/).count(), { timeout: 120_000 })
+      .poll(async () => inspector.getByText(nativeLabel, { exact: true }).count(), { timeout: 120_000 })
       .toBeGreaterThan(0)
-    await page.locator('[data-canvas-stage] [data-object-id]').first().dblclick()
-    await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: 180_000 })
-    await page.getByRole('button', { name: '图内元素' }).click()
-    await page.getByRole('tree').getByText(/^标题/).first().click()
-    await expect(inspector.locator('[data-prop="text"] [data-rich-text]')).toHaveText(NEW_TITLE, { timeout: 30_000 })
+    await page.locator('[data-canvas-stage] [data-object-id="p1"]').dblclick()
+    await expect(page.locator('[data-element-svg="p1"] > svg')).toBeVisible({ timeout: 180_000 })
+    const elementsRail = page.locator('[data-rail="elements"]')
+    if (await elementsRail.getAttribute('aria-expanded') !== 'true') await elementsRail.click()
+    await page.locator('[data-tree="elements"] [data-el="axes_0.xlabel"]').click()
+    await expect(inspector.locator('[data-prop="text"] [data-rich-text]')).toHaveText(NEW_LABEL, { timeout: 30_000 })
 
     // ---- 导出 PDF：真实落盘，页面 = F（宽 > 100.5pt）
     await page.keyboard.press('Escape')
@@ -245,15 +262,22 @@ test.describe.serial('计算图表 /2 生命周期', () => {
     const started = page.waitForResponse(
       (r) => new URL(r.url()).pathname === '/api/export/start' && r.request().method() === 'POST',
     )
-    await exportDialog.getByRole('button', { name: /开始导出/ }).click()
-    const job = (await (await started).json()) as { export_dir?: string }
+    await exportDialog.locator('[data-export-start]').click()
+    const job = (await (await started).json()) as { export_dir?: string; job_id: string }
     expect(job.export_dir, 'start 回包里应当有导出目录').toBeTruthy()
     await expect(exportDialog.locator('[data-export-result]')).toBeVisible({ timeout: 240_000 })
-    const exported = readFileSync(path.join(job.export_dir!, 'F2.pdf'))
+    const state = await page.request.get(`${second.baseURL}/api/export/state`, { params: { job_id: job.job_id } })
+    expect(state.ok(), await state.text()).toBe(true)
+    const completed = await state.json()
+    expect(completed.status).toBe('done')
+    const pdfOutputs = completed.outputs.filter((o: { format: string }) => o.format === 'pdf')
+    expect(pdfOutputs).toHaveLength(1)
+    const outputPath = path.join(job.export_dir!, pdfOutputs[0].name)
+    const exported = readFileSync(outputPath)
     expect(exported.subarray(0, 5).toString('latin1')).toBe('%PDF-')
     const media = exported.toString('latin1').match(/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)\s*\]/)
     expect(media, 'PDF 应当带 MediaBox').not.toBeNull()
     expect(Number(media![1])).toBeGreaterThan(100.5)
-    expect(existsSync(path.join(job.export_dir!, 'F2.pdf'))).toBe(true)
+    expect(existsSync(outputPath)).toBe(true)
   })
 })

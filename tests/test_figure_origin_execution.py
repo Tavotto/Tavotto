@@ -428,7 +428,7 @@ def test_cold_origin_with_forbidden_execution_is_rejected_cleanly(project, monke
         m.open_project(str(world.root))
         preview = _json_ok(
             world.client.post(
-                "/api/documents/v4/figure-preview",
+                "/api/figure-preview",
                 json={
                     "id": world.source,
                     "patches": world.p,

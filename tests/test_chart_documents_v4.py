@@ -25,13 +25,17 @@ from tavotto.engine import atomicio, chartprofile, documentassets, documents, la
 from test_chart_native_api import SOURCE, _bind, _color, project as _native_project
 from test_chart_native_export import _assert_svg_color
 
-V4 = "/api/documents/v4"
+API = "/api"
 PT_MM = 25.4 / 72
 project = _native_project
 
 
 @pytest.fixture
 def env(project, tmp_path, monkeypatch):
+    from tavotto.engine import layoutdir
+
+    monkeypatch.setattr(layoutdir, "WRITER_ENABLED", False)
+    monkeypatch.setenv(layoutdir.WRITER_ENV, "0")
     client, root = project
     data = tmp_path / "data"
     monkeypatch.setattr(m, "LAYOUT_DIR", data / "layouts")
@@ -96,22 +100,20 @@ def _legacy_document(schema=3):
 
 def _save_named(client, doc, name="Chart", *, base="absent"):
     response = client.post(
-        f"{V4}/layouts/{quote(name)}?target=project&base_revision={quote(base)}", json=doc
+        f"{API}/layouts/{quote(name)}?target=project&base_revision={quote(base)}", json=doc
     )
     assert response.status_code == 200, response.get_json()
     return response.get_json()
 
 
 def _get_named(client, name="Chart"):
-    response = client.get(f"{V4}/layouts/{quote(name)}")
+    response = client.get(f"{API}/layouts/{quote(name)}")
     assert response.status_code == 200, response.get_json()
-    assert response.headers["X-Tavotto-Document-Format"] == "v4"
     assert response.headers["X-Tavotto-Revision"] == atomicio.revision_of(response.data)
     return response, response.get_json()
 
 
 def _assert_receipt(receipt, stored, root, *, input_svg=SOURCE):
-    assert receipt["document_format"] == "v4"
     expected = []
     for ci, canvas in enumerate(stored["canvases"]):
         for oi, panel in enumerate(canvas["objects"]):
@@ -179,7 +181,7 @@ def test_named_v4_save_freezes_exact_input_and_returns_unambiguous_receipts(env)
     response, stored = _get_named(client, "计算图表")
     _assert_receipt(receipt, stored, root)
     assert receipt["revision"] == response.headers["X-Tavotto-Revision"]
-    assert receipt["file"] == "tavottofile/documents/v4/计算图表.json"
+    assert receipt["file"] == "tavottofile/计算图表.json"
     assert unquote(response.headers["X-Tavotto-Layout-File"]) == receipt["file"]
     assert (root / receipt["file"]).read_bytes() == response.data
     recovered_input = deepcopy(stored)
@@ -187,89 +189,73 @@ def test_named_v4_save_freezes_exact_input_and_returns_unambiguous_receipts(env)
         canvas["objects"][0].pop("chartSource")
     assert recovered_input == original
     assert (root / "chart.svg").read_bytes() == SOURCE
-    listing = client.get(f"{V4}/layouts").get_json()
-    assert listing["document_format"] == "v4"
+    listing = client.get(f"{API}/layouts").get_json()
     assert listing["layouts"] == ["计算图表"]
     assert set(listing["modified"]) == {"计算图表"}
-    assert "计算图表" not in client.get("/api/layouts").get_json()["layouts"]
-    assert client.get("/api/layouts/计算图表").status_code == 404
+    assert client.get("/api/layouts/计算图表").get_json() == stored
     before = (root / receipt["file"]).read_bytes()
-    rejected = client.post("/api/layouts/计算图表?target=project", json=stored)
-    assert rejected.status_code == 400 and rejected.get_json()["code"] == "schema_too_new"
+    rejected = client.post("/api/layouts/计算图表?target=project&base_revision=absent", json=stored)
+    assert rejected.status_code == 409
     assert (root / receipt["file"]).read_bytes() == before
-    assert not (root / "tavottofile/计算图表.json").exists()
 
 
-def test_v4_autosave_session_owner_candidates_and_summary_are_separate_from_legacy(env):
+def test_schema_upgrade_keeps_one_autosave_session_and_owner(env):
     client, root, data = env
     legacy = _legacy_document()
     old = client.put("/api/autosave/d_same?base_revision=absent", json=legacy)
     assert old.status_code == 200, old.get_json()
-    response = client.put("/api/layout-session/last", json={"doc_id": "d_same", "name": "旧排版"})
+    response = client.put("/api/layout-session/last", json={"doc_id": "d_same", "name": "图表"})
     assert response.status_code == 200, response.get_json()
-    legacy_session = client.get("/api/layout-session").get_json()
-    response = client.put(f"{V4}/layout-session/last", json={"doc_id": "d_same", "name": "图表"})
-    assert response.status_code == 200 and response.get_json()["state"] == "pending"
     response = client.put(
-        f"{V4}/autosave/d_same?base_revision=absent", json=_document(_bind(client))
+        f"/api/autosave/d_same?base_revision={old.get_json()['revision']}",
+        json=_document(_bind(client)),
     )
     assert response.status_code == 200, response.get_json()
     receipt = response.get_json()
-    saved = client.get(f"{V4}/autosave/d_same")
+    saved = client.get("/api/autosave/d_same")
     assert saved.status_code == 200, saved.get_json()
     stored = saved.get_json()
     _assert_receipt(receipt, stored, root)
-    assert saved.headers["X-Tavotto-Document-Format"] == "v4"
     assert saved.headers["X-Tavotto-Revision"] == receipt["revision"]
-    assert (data / "layouts/_autosave/v4/d_same.json").read_bytes() == saved.data
-    assert client.get("/api/autosave/d_same").get_json() == legacy
-    assert client.get("/api/layout-session").get_json() == legacy_session
-    for prefix, name, revision in (
-        ("/api", "旧排版", old.get_json()["revision"]),
-        (V4, "图表", receipt["revision"]),
-    ):
-        session = client.get(f"{prefix}/layout-session").get_json()
-        assert session["last"]["doc_id"] == "d_same" and session["last"]["name"] == name
-        assert session["pending"] is None
-        owner = client.get(f"{prefix}/layout-session/owner?doc_id=d_same").get_json()
-        assert owner["owner"] == "this" and owner["verified"] is True
-        assert owner["revision"] == revision
-        candidates = client.get(f"{prefix}/layout-session/candidates?scope=project").get_json()
-        assert candidates["truncated"] is False
-        item = next(item for item in candidates["items"] if item["doc_id"] == "d_same")
-        assert item["status"] == "ok" and item["revision"] == revision
-        assert item["schema"] == (4 if prefix == V4 else 3)
-    summary = client.get(f"{V4}/autosave/d_same/summary").get_json()
+    assert (data / "layouts/_autosave/d_same.json").read_bytes() == saved.data
+    session = client.get("/api/layout-session").get_json()
+    assert session["last"]["doc_id"] == "d_same" and session["last"]["name"] == "图表"
+    assert session["pending"] is None
+    owner = client.get("/api/layout-session/owner?doc_id=d_same").get_json()
+    assert owner["owner"] == "this" and owner["verified"] is True
+    assert owner["revision"] == receipt["revision"]
+    candidates = client.get("/api/layout-session/candidates?scope=project").get_json()
+    assert candidates["truncated"] is False
+    item = next(item for item in candidates["items"] if item["doc_id"] == "d_same")
+    assert item["status"] == "ok" and item["revision"] == receipt["revision"]
+    assert item["schema"] == 4
+    summary = client.get("/api/autosave/d_same/summary").get_json()
     assert summary["schema"] == 4 and summary["objects"] == 1 and summary["canvases"] == 1
     assert summary["revision"] == receipt["revision"]
     assert client.delete("/api/autosave/d_same").status_code == 200
-    assert client.get(f"{V4}/autosave/d_same").get_json() == stored
-    assert client.get(f"{V4}/layout-session").get_json()["last"]["doc_id"] == "d_same"
+    assert client.get("/api/autosave/d_same").status_code == 404
 
 
-def test_v4_versions_capture_and_restore_chart_sources_without_exposing_legacy_history(env):
+def test_v4_versions_capture_and_restore_chart_sources_in_shared_history(env):
     client, root, _data = env
     old = client.post("/api/versions/d_shared", json={"doc": _legacy_document(), "name": "Old"})
     assert old.status_code == 200, old.get_json()
     response = client.post(
-        f"{V4}/versions/d_shared", json={"doc": _document(_bind(client)), "name": "Chart"}
+        f"{API}/versions/d_shared", json={"doc": _document(_bind(client)), "name": "Chart"}
     )
     assert response.status_code == 200, response.get_json()
     receipt = response.get_json()
     vid = receipt["version"]["id"]
-    restored = client.get(f"{V4}/versions/d_shared/{vid}")
+    restored = client.get(f"{API}/versions/d_shared/{vid}")
     assert restored.status_code == 200, restored.get_json()
     stored = restored.get_json()["doc"]
     _assert_receipt(receipt, stored, root)
     assert receipt["version"]["objects"] == 1
-    assert [v["name"] for v in client.get(f"{V4}/versions/d_shared").get_json()["versions"]] == [
-        "Chart"
-    ]
-    assert [v["name"] for v in client.get("/api/versions/d_shared").get_json()["versions"]] == [
-        "Old"
-    ]
-    assert client.get(f"/api/versions/d_shared/{vid}").status_code == 404
-    assert (root / "tavottofile/documents/v4/versions/d_shared.vx/index.json").is_file()
+    versions = client.get("/api/versions/d_shared").get_json()["versions"]
+    assert {v["name"] for v in versions} == {"Old", "Chart"}
+    old_restored = client.get(f"/api/versions/d_shared/{old.get_json()['version']['id']}")
+    assert old_restored.get_json()["doc"] == _legacy_document()
+    assert (root / "tavottofile/versions/d_shared.vx/index.json").is_file()
     (root / "chart.svg").unlink()
     saved = _save_named(client, stored, "FromVersion")
     _response, from_version = _get_named(client, "FromVersion")
@@ -279,22 +265,21 @@ def test_v4_versions_capture_and_restore_chart_sources_without_exposing_legacy_h
 
 def test_v4_owner_evidence_uses_verified_attachments_after_source_deletion(env):
     client, root, _data = env
-    saved = client.put(f"{V4}/autosave/d_detached", json=_document(_bind(client)))
+    saved = client.put(f"{API}/autosave/d_detached", json=_document(_bind(client)))
     assert saved.status_code == 200, saved.get_json()
-    panel = client.get(f"{V4}/autosave/d_detached").get_json()["canvases"][0]["objects"][0]
+    panel = client.get(f"{API}/autosave/d_detached").get_json()["canvases"][0]["objects"][0]
     (root / "chart.svg").unlink()
-    with layoutsession.using_namespace("v4"):
-        layoutsession.forget_documents(["d_detached"])
-    owner = client.get(f"{V4}/layout-session/owner?doc_id=d_detached").get_json()
+    layoutsession.forget_documents(["d_detached"])
+    owner = client.get(f"{API}/layout-session/owner?doc_id=d_detached").get_json()
     assert owner["owner"] == "this" and owner["evidence"] == "assets"
     assert owner["verified"] is False  # 素材旁证不是一次已记录的owner提交。
-    candidates = client.get(f"{V4}/layout-session/candidates?scope=project").get_json()
+    candidates = client.get(f"{API}/layout-session/candidates?scope=project").get_json()
     assert any(item["doc_id"] == "d_detached" for item in candidates["items"])
     asset = documentassets.source_path(root / "tavottofile", panel["chartSource"])
     asset.write_bytes(asset.read_bytes() + b" ")
-    damaged = client.get(f"{V4}/layout-session/owner?doc_id=d_detached").get_json()
+    damaged = client.get(f"{API}/layout-session/owner?doc_id=d_detached").get_json()
     assert damaged["owner"] == "unknown" and damaged["evidence"] is None
-    candidates = client.get(f"{V4}/layout-session/candidates?scope=project").get_json()
+    candidates = client.get(f"{API}/layout-session/candidates?scope=project").get_json()
     assert not any(item["doc_id"] == "d_detached" for item in candidates["items"])
 
 
@@ -310,20 +295,20 @@ def test_v4_owner_evidence_uses_verified_attachments_after_source_deletion(env):
         ("POST", "/versions/d_guard"),
     ],
 )
-def test_v4_aliases_still_require_the_existing_session_auth(env, monkeypatch, method, path):
+def test_document_endpoints_require_the_existing_session_auth(env, monkeypatch, method, path):
     client, root, _data = env
     state = m.security.SessionState("fixture-nonce", api_secret="fixture-secret")
     monkeypatch.setitem(m.app.config, m.security.STATE_KEY, state)
-    response = client.open(f"{V4}{path}", method=method, json={}, base_url="http://127.0.0.1:5089")
+    response = client.open(f"{API}{path}", method=method, json={}, base_url="http://127.0.0.1:5089")
     assert response.status_code == 401
     assert not (root / "tavottofile/documents").exists()
     authorized = client.get(
-        f"{V4}/layouts",
+        f"{API}/layouts",
         base_url="http://127.0.0.1:5089",
         headers={"X-Tavotto-Auth": "fixture-secret"},
     )
     assert authorized.status_code == 200
-    assert authorized.get_json()["document_format"] == "v4"
+    assert authorized.get_json()["layouts"] == []
 
 
 FRESH_PARENT = r"""
@@ -337,7 +322,7 @@ m.app.config['TESTING']=True
 root=Path(sys.argv[2]);m.open_project(str(root));client=m.app.test_client()
 formats=json.loads(sys.argv[3]) if len(sys.argv)>3 else ['svg']
 try:
-    response=client.get('/api/documents/v4/layouts/Portable')
+    response=client.get('/api/layouts/Portable')
     assert response.status_code==200,response.get_json()
     panel=response.get_json()['canvases'][0]['objects'][0]
     edits=panel['overrides']+[{'gid':'axes_0.lines_0','prop':'color','value':'#00ff00'}]
@@ -525,7 +510,7 @@ def test_document_replace_failure_preserves_previous_body_revision_and_attachmen
     changed["updatedAt"] = 3
     monkeypatch.setattr(os, "replace", fail_publish)
     failed = client.post(
-        f"{V4}/layouts/Chart?target=project&base_revision={receipt['revision']}", json=changed
+        f"{API}/layouts/Chart?target=project&base_revision={receipt['revision']}", json=changed
     )
     assert failed.status_code == 500 and failed.get_json()["code"] == "replace_failed"
     assert len(intercepted) == 1 and json.loads(intercepted[0])["updatedAt"] == 3
@@ -552,7 +537,7 @@ def test_missing_or_tampered_attachment_refuses_save_render_and_export_without_f
     changed = deepcopy(stored)
     changed["updatedAt"] = 3
     refused = client.post(
-        f"{V4}/layouts/Chart?target=project&base_revision={receipt['revision']}", json=changed
+        f"{API}/layouts/Chart?target=project&base_revision={receipt['revision']}", json=changed
     )
     assert 400 <= refused.status_code < 500, refused.get_json()
     assert refused.get_json()["code"] == "chart_source_mismatch"
@@ -583,11 +568,14 @@ def test_legacy_schema_round_trip_stays_unchanged_and_v4_never_overwrites_it(env
     assert got.status_code == 200 and got.get_json() == legacy
     assert "X-Tavotto-Document-Format" not in got.headers
     assert "document_format" not in old.get_json() and "chart_sources" not in old.get_json()
-    response = client.post(f"{V4}/layouts/Legacy?target=project", json=legacy)
-    assert response.status_code == 400, response.get_json()
+    response = client.post(
+        "/api/layouts/Legacy?target=project&base_revision=absent",
+        json=_document(_bind(client)),
+    )
+    assert response.status_code == 409, response.get_json()
     assert path.read_bytes() == before
-    assert client.get(f"{V4}/layouts/Legacy").status_code == 404
-    assert "Legacy" not in client.get(f"{V4}/layouts").get_json()["layouts"]
+    assert client.get("/api/layouts/Legacy").get_json() == legacy
+    assert "Legacy" in client.get("/api/layouts").get_json()["layouts"]
 
 
 @pytest.mark.parametrize("schema", [2, 3])

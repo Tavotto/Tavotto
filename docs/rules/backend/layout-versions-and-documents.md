@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「布局层（R18）」（2026-09-17 指导文档治理时按主题拆出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_versions.py`、`test_layoutannotate.py`、`test_layout_timeline.py`、`test_document_persistence.py`、`test_package.py`、`test_ai_revert_atomic.py`、`test_project_layout_save.py`、`test_layout_session.py`、`test_layout_recovery_backend.py`、`test_layout_recovery_acceptance.py`、`test_layoutdir.py`；SVG格式隔离与共同打开顺序：`tests/test_chart_documents_v4.py`、`tests/test_layout_session_open_intent.py`、`tests/test_layout_open_intent_http.py`。
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_versions.py`、`test_layoutannotate.py`、`test_layout_timeline.py`、`test_document_persistence.py`、`test_package.py`、`test_ai_revert_atomic.py`、`test_project_layout_save.py`、`test_layout_session.py`、`test_layout_recovery_backend.py`、`test_layout_recovery_acceptance.py`、`test_layoutdir.py`；SVG schema升级与共同打开顺序：`tests/test_chart_documents_v4.py`。
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
@@ -86,6 +86,7 @@ order: 200
   含计算图表的便携包在清单中带 `documentpackage.CHART_PACKAGE_FORMAT`。`/api/package/open`
   按内容分流，`/api/package/inspect` 只核验，`/api/package/install` 校验成员、重放计算图表并独占发布新目录。
   `packagebudget` 定义全部预算。安装仅发布资源，打开已安装的项目时由原文档 writer 提交正文。
+- **显式Figure配对预览**：`POST /api/figure-preview`与原`preview_png`的显式`figure_snapshot`分支沿原`svgstore.load_document_snapshot`与配对物化口，按完整ref、来源、有序patch与本项目归档核验，不起worker、不借当前同名文件或脚本。SVG响应回显已核完整ref与`preview_source`，图幅由PDF契约层独立测量；PNG回显完整ref header，两者no-store。坏配对明确失败，不回退别的历史；同owner新执行不删除旧归档显示资格，原`_load_svg_snapshot`的current/导出撤旧门仍完整保留。归档字节没有原可编辑manifest，不提供伪清单，PNG归档分支拒绝`with_manifest`及混用计算/采用上下文；无ref旧路径保持。前端显示、缓存、几何权威与明确编辑来源须分别接入，不能由本端点成功推断已恢复编辑能力。看护`tests/test_figure_snapshot_preview.py`。
 - **文档显式引用全质量 Figure 配对（X03，2026-10-15）**：面板 `figureSnapshot` 是版本 1 的闭集
   `{version, sourceId, patchHash, receiptId, snapshotId}`，可选 `executionOwner={script, run_config}`；
   owner 只从已验归档派生、纳入内容 ID，不信客户端自报。导出 wire 字段为 `figure_snapshot`。
@@ -164,18 +165,7 @@ order: 200
   不回读当前原文件、不重跑脚本。无附件不新增下游keyword或响应字段，原best-effort保存/严格显式引用边界保持。
   应用接线与资源包核验不等于声明UI、引用搬迁或安装已完成。看护：
   `tests/test_inputdeclaration_resources.py`、`tests/test_svgstore_inputs.py`、`tests/test_svgstore_input_archive.py`。
-  应用接线看护：`tests/test_svg_input_capture_handoff.py`、`tests/test_svg_input_cold_staging.py`、`tests/test_svg_input_save_e2e.py`。
-- **迁移只归档，不授当前执行权**：`svgstore.save(archive_only=True)`只用于显式项目store，
-  与activate互斥；沿原锁、预算及发布链写不可变档案，不写entry/marker，缺省行为不变。
-  `packagerelocation.prepare_relocation`消费活跃Prepared与原核验权威，仅在data_dir自有暂存准备
-  完整oldRef→newRef和全部正文位置；保原序patch、receipt、配对字节及捕获图。新根整份规则
-  只经`inputremap.fingerprint_rules`生成一个指纹，调用者安装时须与实际设置核对。多个旧ref
-  可收敛为一个新ref，映射不丢行，captures集合从新store重算。历史输入按选中ref惰性物化，
-  同时至多一份，经原freezer在进入/正常退出核同一事实；script影子与项目数据角色分开。
-  publication_files是核闭合成员后的受检流计划，排除锁及临时view；再次复制仍核实际字节。
-  不写最终目录、正文、registry、默认运行配置或机器授权，不把历史view当当前运行输入。
-  看护：`tests/test_svgstore_archive_only.py`、`tests/test_package_relocation.py`、
-  `tests/test_package_relocation_e2e.py`、`tests/test_svg_document_snapshot_sources.py`。
+  应用接线看护：`tests/test_svg_input_capture_handoff.py`、`tests/test_svg_input_save_e2e.py`。
 - **项目文件统一收纳在项目内的 `tavottofile/`（2026-08-17 定版）**：命名画布
   布局直接放 `tavottofile/`，导出默认 `tavottofile/export/`（settings.export_dir
   可覆盖；建不出来退回数据目录，测试读响应里的 export_dir 而不是猜路径），
@@ -472,12 +462,11 @@ order: 200
     **只拷改指表**（同一套换根口径），运行配置 / 输入转录不跟，复制源一个字节不动，幂等。看护 `tests/test_project_move_migrate.py` + `web/e2e/project-move-remap.spec.ts`。
   - 看护 `tests/test_layout_session.py`（模块与旧端点）与 `tests/test_layout_recovery_backend.py`（读取四档、last/pending 晋升、owner 同序、
     清理保护、候选发现、跨进程）。
-- **显式计算图表格式（ADR 0182）**：v4端点复用上述view/锁/认证/原子写，目录和namespace由documentformat唯一派生，不给旧端点发现schema4，也不借旧版本目录。v4布局清单的document_dir是后端派生的实际命名保存目录，前端不拼路径；legacy清单形状不变。
-  同一会话文件的document_open_intents在每项目保存共享sequence/latest/witness，只有明确打开分新序，普通保存不能让旧意图变新。witness只覆盖该项目两个namespace实际last/pending；旧程序混写导致不一致时stale，普通写不洗白。view_for默认旧四键，只有显式include_open_intent=True（HTTP query=1）增加open_intent；ok含共同snapshot及latest，untracked/stale无猜测latest，unavailable无猜测snapshot。客户端两GET快照一致才自动采用共同latest，不能比较两组at/mtime。自动repair只确认当前同地址意图或晋升，不能创建新序；被取代回superseded、缺证据回unconfirmed且零写，future/非法账本仍拒写。明确请求跨格式共用发送顺序；保存队列/revision仍按格式隔离。完整开关、线格式和旧客户端边界见ADR 0182，专项看护见本页头部。
-- **命名文件关联（ADR0096/0108）**：`layoutsession`在既有会话文件/锁/atomicio里以(project,namespace,working docId)保存版本化`document_project_files`；不进schema3/4，不以标题/mtime/portable project.id猜目标。`read_project_file`核实际AS revision，外改/旧客户端混写使轴unknown/dirty且保原named revision；未知future只读unavailable、修改503，不洗白。用户轴为每editor实例身份+序数，只比较同actor顺序或精确base_axis，派生回执不推进轴、不同actor不能取max。
-  显式GET `/api/layout-session/project-file/<doc_id>`无缓存；reserve捕获规范name/file、真实已刷AS revision/axis及绑定代次，只有pending intent变，不提前绑定；named POST可选`working_doc_id`/`binding_intent`，正文成功后按完整服务器票据CAS关联；显式confirm在实际named锁内核读到的revision；cancel仅清匹配当前seq的pending。旧请求缺省URL/body/实参数量/响应不增字段；v4别名共用view/认证/namespace。
-  AS可选`project_file_edit`是闭式axis/base_axis/base_revision，调用公共`validate_project_file_edit`，同文档锁内以实际旧revision prepare→原子写正文→同证据commit_slot。拒绝轴/未知谱系409 stale_write且正文零改；坏输入400。锁序始终document→session，禁止嵌套两个不可重入document stripe锁。正文成功而元信息失败如实回revision并单列project_file unavailable/metadata failed，不能报正文失败诱导覆盖；失效pj仍沿原保正文合同但不记未知归属。显式打开应在首次AS之前捕获安装基线票据，不能用等待期间已编辑的轴冒充named同步基线。看护`tests/test_layout_project_file_binding.py`、`tests/test_layout_project_file_http.py`。
-  既有“重新加载/明确覆盖”的用户裁决可显式追加`project_file_recovery={revision,expected}`：revision为此次实际观察的AS正文（真实缺席为null），expected为原样完整GET view，含旧tracked revision/unknown。同AS锁内以实际正文重算同一view，规范JSON严格型别CAS防bool/int/float混同及绑定ABA；新轴必须是不同于current/named synced的非null显式分支。只有本次正文成功后才能提交新轴，保named目标/revision/synced，仍dirty；自动重试不得重捕proof或清掉query。写前拒绝409且零正文，后写元信息/目标竞态失配仍200+failed并保真实body revision；正常同址pending晋升继续沿commit_slot，不分新打开序。无edit/无有效项目的proof400，future503，缺省旧路径不变。看护`tests/test_layout_project_file_recovery_http.py`。
+- **计算图表保存看护（ADR 0182）**：`test_chart_documents_v4.py` 走上述单一存储合同；schema 3→4 保持槽位、命名目标和时间线。JSON 原子发布故障用例显式选择旧文件 writer，浏览器生命周期验证默认目录 writer。
+- **命名文件关联（ADR0096/0108）**：`layoutsession`在既有会话文件/锁/atomicio里以(project,working docId)保存版本化`document_project_files`；不进schema3/4，不以标题/mtime/portable project.id猜目标。`read_project_file`核实际AS revision，外改/旧客户端混写使轴unknown/dirty且保原named revision；未知future只读unavailable、修改503，不洗白。用户轴为每editor实例身份+序数，只比较同actor顺序或精确base_axis，派生回执不推进轴、不同actor不能取max。
+  显式GET `/api/layout-session/project-file/<doc_id>`无缓存；reserve捕获规范name/file、真实已刷AS revision/axis及绑定代次，只有pending intent变，不提前绑定；named POST可选`working_doc_id`/`binding_intent`，正文成功后按完整服务器票据CAS关联；显式confirm在实际named锁内核读到的revision；cancel仅清匹配当前seq的pending。旧请求缺省URL/body/实参数量/响应不增字段；schema 3/4共用view、认证与会话域。
+  AS可选`project_file_edit`是闭式axis/base_axis/base_revision，调用公共`validate_project_file_edit`，同文档锁内以实际旧revision prepare→原子写正文→同证据commit_slot。拒绝轴/未知谱系409 stale_write且正文零改；坏输入400。锁序始终document→session，禁止嵌套两个不可重入document stripe锁。正文成功而元信息失败如实回revision并单列project_file unavailable/metadata failed，不能报正文失败诱导覆盖；失效pj仍沿原保正文合同但不记未知归属。显式打开应在首次AS之前捕获安装基线票据，不能用等待期间已编辑的轴冒充named同步基线。看护`tests/test_layout_project_file_http.py`。
+  既有“重新加载/明确覆盖”的用户裁决可显式追加`project_file_recovery={revision,expected}`：revision为此次实际观察的AS正文（真实缺席为null），expected为原样完整GET view，含旧tracked revision/unknown。同AS锁内以实际正文重算同一view，规范JSON严格型别CAS防bool/int/float混同及绑定ABA；新轴必须是不同于current/named synced的非null显式分支。只有本次正文成功后才能提交新轴，保named目标/revision/synced，仍dirty；自动重试不得重捕proof或清掉query。写前拒绝409且零正文，后写元信息/目标竞态失配仍200+failed并保真实body revision；正常同址pending晋升继续沿commit_slot，不分新打开序。无edit/无有效项目的proof400，future503，缺省旧路径不变。
 - 前端文档模型的对应字段（lockedGids / layoutGroups 等）见 `web/AGENTS.md`。
 
 ## 速查表原要点（2026-09-25 迁入，#608）

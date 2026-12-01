@@ -25,7 +25,7 @@ from test_svg_document_snapshot_sources import (
 history_case = _history_case
 input_world = _input_world
 
-PREVIEW = "/api/documents/v4/figure-preview"
+PREVIEW = "/api/figure-preview"
 PNG = "/api/engine/preview_png"
 PATCHES = [
     {"gid": "axes_0.lines_0", "prop": "color", "value": "blue"},

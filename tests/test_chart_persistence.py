@@ -86,8 +86,13 @@ def project(tmp_path, monkeypatch):
     project_watch.stop()
 
 
-def _bind_chart(client) -> dict:
-    bound = client.post("/api/svg/chart/bind", json={**BIND_REQUEST, "file": "chart.svg"})
+def _bind_chart(client, request=BIND_REQUEST) -> dict:
+    inspected = client.get("/api/svg/chart/inspect?id=chart.svg")
+    assert inspected.status_code == 200, inspected.get_json()
+    bound = client.post(
+        "/api/svg/chart/bind",
+        json={**request, "file": "chart.svg", "scene_digest": inspected.json["scene_digest"]},
+    )
     assert bound.status_code == 200
     return bound.json
 
@@ -119,9 +124,7 @@ def test_document_roundtrip_preserves_legend_attribution(project):
     from tavotto.engine import chartmodel
 
     client, root = project
-    bound = client.post("/api/svg/chart/bind", json={**LEGEND_BIND_REQUEST, "file": "chart.svg"})
-    assert bound.status_code == 200, bound.json
-    chart = bound.json
+    chart = _bind_chart(client, LEGEND_BIND_REQUEST)
     legend = chart["binding"]["legend"][0]
     assert legend["entries"][0]["series"] == chart["model"]["series"][0]["id"]
     doc = _project_doc(client, chart)
@@ -133,7 +136,9 @@ def test_document_roundtrip_preserves_legend_attribution(project):
     assert roundtrip == chart
     chartmodel.validate_model(roundtrip["model"])
     chartmodel.validate_binding(roundtrip["binding"], roundtrip["model"])
-    on_disk = json.loads((root / "tavottofile" / f"{DOC_NAME}.json").read_text(encoding="utf-8"))
+    on_disk = json.loads(
+        (root / "tavottofile" / f"{DOC_NAME}.tavotto" / "layout.json").read_text(encoding="utf-8")
+    )
     panel = on_disk["canvases"][0]["objects"][0]
     assert panel["chart"] == chart, "chart 字段在真实落盘文件里被剥离"
     loaded = client.get(f"/api/layouts/{DOC_NAME}")

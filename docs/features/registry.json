@@ -869,7 +869,7 @@
         },
         {
           "spec": "computed-frame.spec.ts",
-          "title": "计算图表 /2 生命周期 › 同 data/config 冷开 → 重开排版 → 帧与标题都在 → 导出 PDF（页面 = F）"
+          "title": "计算图表 /2 生命周期 › 同 data/config 冷开 → 重开排版 → 帧与轴标签都在 → 导出 PDF（页面 = F）"
         }
       ]
     },

@@ -70,6 +70,8 @@ def project(tmp_path, monkeypatch):
 
 
 def _bind(client, y):
+    inspected = client.get("/api/svg/chart/inspect?id=chart.svg")
+    assert inspected.status_code == 200, inspected.get_json()
     evidence = {
         "p1_user": 0.0,
         "p1_value": 0.0,
@@ -81,6 +83,7 @@ def _bind(client, y):
         "/api/svg/chart/bind",
         json={
             "file": "chart.svg",
+            "scene_digest": inspected.json["scene_digest"],
             "axes_id": "ax1",
             "rect": [10.0, 10.0, 80.0, 80.0],
             "x": evidence,

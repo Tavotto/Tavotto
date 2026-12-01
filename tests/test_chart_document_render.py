@@ -96,6 +96,7 @@ def test_all_chart_entries_use_the_saved_input_when_original_is_unavailable(proj
         json={
             "file": "chart.svg",
             "chart_source": reference,
+            "scene_digest": inspected.json["scene_digest"],
             "axes_id": "ax1",
             "rect": [10, 10, 80, 80],
             "axes_nodes": ["old_axis"],
@@ -327,8 +328,8 @@ def test_v2_panel_survives_save_and_cold_replay_pairs_with_the_direct_render(env
     direct = client.post("/api/engine/render", json=body)
     assert direct.status_code == 200, direct.get_json()
     direct = direct.get_json()
-    frame = direct["render_frame"]
-    assert frame["rect_pt"][2:] == list(direct["manifest"]["render_frame"]["rect_pt"][2:])
+    frame = direct["manifest"]["render_frame"]
+    assert "render_frame" not in direct  # manifest 是渲染外框的唯一权威。
 
     _save_named(client, _frame_document(chart, edits, frame=True), "Frame")
     _stored, stored = _get_named(client, "Frame")
@@ -347,7 +348,7 @@ def test_v2_panel_survives_save_and_cold_replay_pairs_with_the_direct_render(env
     replayed = replayed.get_json()
     assert replayed["svg"] == direct["svg"]
     assert replayed["manifest"] == direct["manifest"]
-    assert replayed["render_frame"] == frame
+    assert replayed["manifest"]["render_frame"] == frame
     # 带冻结来源的重放身份绑 input sha（与 /1 的保存输入配对同一条规则），与直接渲染必然不同
     assert replayed["chart_revision"] != direct["chart_revision"]
 
@@ -374,7 +375,7 @@ def test_v2_panel_survives_save_and_cold_replay_pairs_with_the_direct_render(env
     bad = _frame_document(chart, edits, frame=True)
     bad["canvases"][0]["objects"][0]["chartFrame"]["renderProfile"] = "native-manifest/9"
     response = client.post(
-        f"/api/documents/v4/layouts/{quote('BadFrame')}?target=project&base_revision=absent",
+        f"/api/layouts/{quote('BadFrame')}?target=project&base_revision=absent",
         json=bad,
     )
     assert response.status_code == 422, response.get_json()

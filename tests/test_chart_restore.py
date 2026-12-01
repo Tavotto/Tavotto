@@ -40,7 +40,12 @@ def project(tmp_path, monkeypatch):
 
 
 def exported_bundle(client, root: Path) -> tuple[dict, bytes]:
-    bound = client.post("/api/svg/chart/bind", json={"file": "original.svg", **BIND})
+    inspected = client.get("/api/svg/chart/inspect?id=original.svg")
+    assert inspected.status_code == 200, inspected.get_json()
+    bound = client.post(
+        "/api/svg/chart/bind",
+        json={"file": "original.svg", **BIND, "scene_digest": inspected.json["scene_digest"]},
+    )
     assert bound.status_code == 200, bound.json
     chart = bound.json
     result = client.post(
@@ -84,7 +89,12 @@ def test_inspect_exported_bundle_restores_original_nodes_then_rebinds(project):
     assert any(node["id"] == "curve" for node in inventory["nodes"])
     rebound = client.post(
         "/api/svg/chart/bind",
-        json={"file": "portable.svg", **BIND, "dataset_text": "x,y\n0,2\n5,8\n10,4\n"},
+        json={
+            "file": "portable.svg",
+            "scene_digest": inventory["scene_digest"],
+            **BIND,
+            "dataset_text": "x,y\n0,2\n5,8\n10,4\n",
+        },
     )
     assert rebound.status_code == 200, rebound.json
     assert rebound.json["model"]["dataset"]["columns"]["y"] == [2.0, 8.0, 4.0]
@@ -107,7 +117,10 @@ def test_restoration_rejects_resigned_but_unreplayable_visible_content(project, 
     if endpoint == "inspect":
         result = client.get("/api/svg/chart/inspect?id=tampered.svg")
     else:
-        result = client.post("/api/svg/chart/bind", json={"file": "tampered.svg", **BIND})
+        result = client.post(
+            "/api/svg/chart/bind",
+            json={"file": "tampered.svg", **BIND, "scene_digest": chart["model"]["scene_digest"]},
+        )
     assert result.status_code == 422, result.json
     assert result.json["code"] == "chart_source_mismatch"
     assert "computed SVG differs" in result.json["error"]

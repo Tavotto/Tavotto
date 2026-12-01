@@ -10,9 +10,7 @@ profile 拒绝 legend 合同（防御层，主闸在 app）。
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -21,8 +19,6 @@ from tavotto.engine import chartmodel, svgchart
 from tavotto.engine.chartprofile import NATIVE_PROFILE
 from tavotto.svgcompose import ComposeError, compose_native_scene
 from tavotto.svgscene import scene_inventory
-
-ROOT = Path(__file__).resolve().parents[1]
 
 
 def build_source() -> bytes:
@@ -109,24 +105,14 @@ FRAME = {"view_box": [0, 0, 100, 100], "w_pt": 100, "h_pt": 100, "preserve": "no
 
 
 def run_worker(request: dict) -> dict:
-    """真 worker 子进程（``python -m tavotto.engine.svgchart``）：stdin 请求。"""
-    result = subprocess.run(
-        [
-            sys.executable,
-            "-I",
-            "-c",
-            "import sys,runpy;sys.path.insert(0,sys.argv[1]);"
-            "runpy.run_module('tavotto.engine.svgchart',run_name='__main__')",
-            str(ROOT / "src"),
-        ],
-        input=json.dumps(request),
-        capture_output=True,
-        text=True,
-        timeout=120,
-        encoding="utf-8",
-    )
-    assert result.returncode == 0, result.stderr
-    return json.loads(result.stdout)
+    """通过产品 chartprocess 入口调用真实 worker，并回收本次测试会话。"""
+    from tavotto.engine import chartprocess, pool
+
+    with tempfile.TemporaryDirectory() as root:
+        try:
+            return chartprocess.run_request(root, request, timeout=120)
+        finally:
+            pool.shutdown_all(figures_dir=root, wait=True)
 
 
 def scaffold_request(model: dict, patches=(), legend=()) -> dict:
@@ -407,7 +393,7 @@ def test_app_replay_refuses_legacy_profile_with_legend_contract(tmp_path, monkey
     m.open_project(str(root))
     monkeypatch.setenv(
         "TAVOTTO_WORKER_PYTHON",
-        str(Path(__file__).resolve().parents[1] / ".venv" / "Scripts" / "python.exe"),
+        pool.find_worker_python(),
     )
     monkeypatch.setattr(
         pool, "get", lambda *a, **k: pytest.fail("chart compute built a script session")
@@ -422,10 +408,13 @@ def test_app_replay_refuses_legacy_profile_with_legend_contract(tmp_path, monkey
                 "entries": [{"index": 0, "label": "series one", "series_node": "line2d_13"}],
             }
         ]
+        inspected = client.get("/api/svg/chart/inspect?id=chart.svg")
+        assert inspected.status_code == 200, inspected.get_json()
         bound = client.post(
             "/api/svg/chart/bind",
             json={
                 "file": "chart.svg",
+                "scene_digest": inspected.json["scene_digest"],
                 "axes_id": "ax1",
                 "rect": [51.5, 26.1, 297.6, 183.7],
                 "x": {
@@ -493,16 +482,19 @@ def _legend_app(tmp_path, monkeypatch):
     m.open_project(str(root))
     monkeypatch.setenv(
         "TAVOTTO_WORKER_PYTHON",
-        str(Path(__file__).resolve().parents[1] / ".venv" / "Scripts" / "python.exe"),
+        pool.find_worker_python(),
     )
     monkeypatch.setattr(
         pool, "get", lambda *a, **k: pytest.fail("chart compute built a script session")
     )
     client = m.app.test_client()
+    inspected = client.get("/api/svg/chart/inspect?id=chart.svg")
+    assert inspected.status_code == 200, inspected.get_json()
     bound = client.post(
         "/api/svg/chart/bind",
         json={
             "file": "chart.svg",
+            "scene_digest": inspected.json["scene_digest"],
             "axes_id": "ax1",
             "rect": [51.5, 26.1, 297.6, 183.7],
             "x": {
