@@ -37786,7 +37786,7 @@
      "id": "colorbar-range-clipped",
      "severity": "suggestion",
      "message": {
-      "key": "colorbarRangeClipped",
+      "key": "colorbarRangeClippedMax",
       "params": {
        "vmin": "0",
        "vmax": "5",
@@ -39034,7 +39034,7 @@
      "id": "colorbar-range-clipped",
      "severity": "suggestion",
      "message": {
-      "key": "colorbarRangeClipped",
+      "key": "colorbarRangeClippedMax",
       "params": {
        "vmin": "0",
        "vmax": "5",
@@ -39476,7 +39476,7 @@
      "id": "colorbar-range-clipped",
      "severity": "suggestion",
      "message": {
-      "key": "colorbarRangeClipped",
+      "key": "colorbarRangeClippedMax",
       "params": {
        "vmin": "0",
        "vmax": "5",

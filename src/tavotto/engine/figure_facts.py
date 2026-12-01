@@ -394,15 +394,16 @@ def relation_facts(manifest: object) -> list[str]:
         elif check == "colorbar-range-clipped":
             values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
             sides = "、".join(_CLIP_SIDE_WORDS.get(p, p) for p in props)
-            ext = (
-                {"min": "'min'", "max": "'max'"}.get(props[0], "'both'")
-                if len(props) == 1
-                else "'both'"
+            # 建议的 extend 要并上已有的那一侧，不能把现有箭头改没了
+            had = {"min": {"min"}, "max": {"max"}, "both": {"min", "max"}}.get(
+                str(values.get("extend")), set()
             )
+            want = had | set(props)
+            ext = "'both'" if want >= {"min", "max"} else f"'{next(iter(want), 'both')}'"
             lines.append(
                 f"关系（{sure}）：「{nm(f.get('subject'))}」的色标范围 {values.get('vmin')}–{values.get('vmax')} "
                 f"截掉了数据（数据 {values.get('data_min')}–{values.get('data_max')}，{sides}超出），超出部分画成端点颜色、"
-                f"色条又没有延伸箭头，读者看不出来——改法：放宽 vmin / vmax，或保留范围但给色条加 extend={ext}"
+                f"色条在{sides}没有延伸箭头，读者看不出来——改法：放宽 vmin / vmax，或保留范围但给色条加 extend={ext}"
             )
         elif check == "twin-axis-color-mismatch":
             values = detail.get("values") if isinstance(detail.get("values"), dict) else {}
@@ -482,13 +483,25 @@ def relation_facts(manifest: object) -> list[str]:
         and not any(f.get("check") == "errorbar-color-mismatch" for f in findings)
     ):
         lines.append("已核对：误差线都与它自己的系列同色或用中性色（不要凭空找这类问题）")
-    cb_rels = [r for r in relations if r.get("type") == "colorbar->mappable"]
+    # 色条：consistent = 色标范围盖住全部数据；extended = 有数据在外但那一侧画了延伸箭头（读者看得出），都不算问题
+    n_cbars = sum(
+        1 for e in rel.get("entities") or [] if isinstance(e, dict) and e.get("kind") == "colorbar"
+    )
+    cb_states = [r.get("check") for r in relations if r.get("type") == "colorbar->mappable"]
+    cb_ok = sum(1 for st in cb_states if st in ("consistent", "extended"))
     if (
-        cb_rels
-        and all(r.get("check") == "consistent" for r in cb_rels)
+        cb_ok
+        and "clipped" not in cb_states
         and not any(f.get("check") == "colorbar-range-clipped" for f in findings)
     ):
-        lines.append("已核对：色条的色标范围都覆盖了数据（不要凭空找这类问题）")
+        if cb_ok >= n_cbars:
+            lines.append(
+                "已核对：色条都把超出色标范围的数据交代清楚了（范围覆盖数据或画了延伸箭头；不要凭空找这类问题）"
+            )
+        else:
+            lines.append(
+                f"已核对的 {cb_ok} 条色条未见截掉数据，其余 {n_cbars - cb_ok} 条未能比较（不要说全部色条已核对）"
+            )
     return [ln.replace("\n", " ") for ln in lines]
 
 
@@ -516,8 +529,9 @@ def twin_axis_facts(manifest: object) -> list[str]:
     if not by_axis:
         return []
     words = {"left": "左轴", "right": "右轴", "top": "上轴", "bottom": "下轴"}
+    # 轴名用元素表的显示名（孪生轴是「子图 1（右轴）」），一张图里有几组双轴也分得开；没有显示名才退回左 / 右
     parts = [
-        f"{words.get(side.get(ax, ''), names.get(ax, ax))}："
+        f"{names.get(ax) or words.get(side.get(ax, ''), ax)}："
         + "、".join(f"「{n}」" for n in series[:6])
         for ax, series in sorted(by_axis.items())
     ]

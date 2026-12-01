@@ -1,7 +1,7 @@
-"""图的科研关系层（ADR 0219 第 1 期）：worker 建 manifest 时认出元素之间的关系，写成只读字段 `relations`。
+"""图的科研关系层（ADR 0219 第 1、2 期）：worker 建 manifest 时认出元素之间的关系，写成只读字段 `relations`。
 
 元素表里只有逐个元素的事实；这里补上**元素之间**的：哪个图例项代表哪条曲线、哪组误差线属于哪个系列、哪几个子图里
-是同一个条件。依据只有这几种——创建图例时实际传入的 artist（`figcapture` 捕获、`legendmodel.bind_verified_sources`
+是同一个条件；第 2 期加上色条 ↔ 映射数据、双轴 ↔ 系列（确定档）与轴标签单位、子图编号（推断档，只给助手）。依据只有这几种——创建图例时实际传入的 artist（`figcapture` 捕获、`legendmodel.bind_verified_sources`
 确证）、`ErrorbarContainer`、渲染后的 artist 属性、数据坐标的逐点重合；不读脚本、不读数据文件、不跑额外代码（ADR 0219 §一 / §六）。
 
 输出（`build`）：
@@ -676,7 +676,7 @@ def _sig(v: float) -> str:
     return f"{float(v):.4g}"
 
 
-def _clip_sides(cb, m) -> tuple[list[str], dict] | None:
+def _clip_sides(cb, m) -> tuple[list[str], list[str], dict] | None:
     """色条 `cb` 截掉了 `m` 的哪几侧数据 → (`sides`, 数值)。没比成（规范化不认识、没有数据、等高线、RGB 图）回 None。
 
     只认能直接读出上下界的规范化（`Normalize` 及其子类里有 `vmin`/`vmax` 的）；`BoundaryNorm` / `NoNorm`（离散、
@@ -723,11 +723,11 @@ def _clip_sides(cb, m) -> tuple[list[str], dict] | None:
     below = float(np.count_nonzero(vals < lo_b - tol)) / n
     above = float(np.count_nonzero(vals > hi_b + tol)) / n
     extend = getattr(cb, "extend", "neither") or "neither"
-    sides = []
-    if below >= _CLIP_MIN_FRACTION and extend not in ("min", "both"):
-        sides.append("min")
-    if above >= _CLIP_MIN_FRACTION and extend not in ("max", "both"):
-        sides.append("max")
+    sides, covered = [], []
+    for side, frac, arrows in (("min", below, ("min", "both")), ("max", above, ("max", "both"))):
+        if frac < _CLIP_MIN_FRACTION:
+            continue
+        (covered if extend in arrows else sides).append(side)
     raw = np.asarray(data.compressed(), dtype=float)
     if isinstance(norm, LogNorm):
         raw = raw[raw > 0]
@@ -740,7 +740,7 @@ def _clip_sides(cb, m) -> tuple[list[str], dict] | None:
         "above": round(above, 3),
         "extend": str(extend),
     }
-    return sides, values
+    return sides, covered, values
 
 
 def _colorbar_label(cb) -> str | None:
@@ -790,9 +790,10 @@ def _colorbar_relations(state, emitted: set[str], gid_of: dict, out: _Out) -> No
                     "to": to,
                     "confidence": "certain",
                     "basis": "colorbar",
+                    # consistent = 色标范围盖住了全部数据；extended = 有数据在外、但那一侧画了延伸箭头
                     "check": "unchecked"
                     if clip is None
-                    else ("clipped" if clip[0] else "consistent"),
+                    else ("clipped" if clip[0] else ("extended" if clip[1] else "consistent")),
                 }
             )
         if clip is not None and clip[0]:
@@ -802,7 +803,7 @@ def _colorbar_relations(state, emitted: set[str], gid_of: dict, out: _Out) -> No
                 "subject": gid,
                 "axes": _owner(to) if to else _owner(gid),
                 "props": list(clip[0]),
-                "detail": {"values": clip[1]},
+                "detail": {"values": clip[2]},
             }
             if to:
                 finding["other"] = to
@@ -810,7 +811,7 @@ def _colorbar_relations(state, emitted: set[str], gid_of: dict, out: _Out) -> No
         label = _colorbar_label(cb)
         norm = getattr(m, "norm", None)
         if label is not None and norm is not None and clip is not None:
-            by_label.setdefault(label, []).append((gid, (clip[1]["vmin"], clip[1]["vmax"])))
+            by_label.setdefault(label, []).append((gid, (clip[2]["vmin"], clip[2]["vmax"])))
     for label in sorted(by_label):
         members = sorted(by_label[label], key=lambda kv: _gid_key(kv[0]))
         if len(members) < 2 or len({rng for _g, rng in members}) < 2:
@@ -927,16 +928,23 @@ def _twin_relations(state, emitted: set[str], series, out: _Out) -> None:
             parts: list[str] = []
             painted = None
             label_gid = f"{ag}.{dim}label"
+            tick_gids = sorted(
+                (g for g in emitted if g.startswith(f"{ag}.{dim}ticklabels_")), key=_gid_key
+            )
             for part, color, subj in (
                 ("label", _uniform_color([axis.label]), label_gid),
-                ("ticks", _uniform_color(axis.get_ticklabels()), None),
+                (
+                    "ticks",
+                    _uniform_color(axis.get_ticklabels()),
+                    tick_gids[0] if tick_gids else None,
+                ),
             ):
                 if color is None or _neutral(color) or _invisible(color) or color in own:
                     continue
                 hit = next((g for g in others if colors[g] == color), None)
                 if hit is None:
                     continue
-                if subj is not None and subj not in emitted:
+                if subj is None or subj not in emitted:
                     continue
                 parts.append(part)
                 painted = painted or (color, hit, subj)
@@ -948,7 +956,7 @@ def _twin_relations(state, emitted: set[str], series, out: _Out) -> None:
                 {
                     "check": CHECK_TWIN_AXIS_COLOR,
                     "confidence": "certain",
-                    "subject": subj or ag,
+                    "subject": subj,
                     "other": hit,
                     "axes": ag,
                     "props": parts,
@@ -972,10 +980,12 @@ _UNIT_RE = re.compile(
 )
 #: 本来就不用写单位的量：计数、次数、比例、编号、类别、概率、pH……（只提示不断言，宁可少说）
 _UNITLESS_RE = re.compile(
-    r"count|number|conversion|yield|efficiency|selectivity|coverage|absorbance|transmittance|"
-    r"reflectance|normali[sz]ed|relative|fold|correlation|\bno\.|frequency|fraction|ratio|percent|%|index|rank|score|probability|"
-    r"\bp\s*-?\s*value|\bph\b|sample|group|condition|treatment|replicate|day|week|month|year|"
-    r"次数|数量|个数|计数|比例|比值|占比|频率|频数|概率|转化率|产率|收率|效率|选择性|覆盖度|吸光度|透过率|反射率|归一化|相对|倍|编号|序号|组|样品|样本|处理|天|周|月|年|ph",
+    r"\b(?:counts?|numbers?|no\.|frequency|fraction|ratio|percent(?:age)?|index|rank|score|"
+    r"probability|conversion|yield|efficiency|selectivity|coverage|absorbance|transmittance|"
+    r"reflectance|normali[sz]ed|relative|fold|correlation|p\s*-?\s*value|ph|samples?|groups?|"
+    r"conditions?|treatments?|replicates?|days?|weeks?|months?|years?)\b|%|"
+    r"次数|数量|个数|计数|比例|比值|占比|频率|频数|概率|转化率|产率|收率|效率|选择性|覆盖度|吸光度|透过率|"
+    r"反射率|归一化|相对|倍|编号|序号|组|样品|样本|处理|天|周|月|年",
     re.I,
 )
 #: 一张图最多报几根没写单位的轴（多了也只是同一句话）

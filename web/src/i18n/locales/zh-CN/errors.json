@@ -1072,7 +1072,9 @@
     "errorbarColorMismatch": "误差线为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
     "conditionStyleMismatchColor": "同一个条件在这里是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
     "conditionStyleMismatchMarker": "同一个条件在这里的标记是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
-    "colorbarRangeClipped": "色标范围为 {{vmin}}–{{vmax}}，而数据范围为 {{dataMin}}–{{dataMax}}；超出部分显示为端点颜色，色条也未标出延伸箭头，读者无法看出数据被截断。",
+    "colorbarRangeClippedBoth": "色标范围为 {{vmin}}–{{vmax}}，而数据范围为 {{dataMin}}–{{dataMax}}；超出部分显示为端点颜色，色条两端未标出延伸箭头，读者无法看出数据被截断。",
+    "colorbarRangeClippedMax": "数据最大值为 {{dataMax}}，高于色标上限 {{vmax}}；超出部分显示为端点颜色，色条上端未标出延伸箭头，读者无法看出数据被截断。",
+    "colorbarRangeClippedMin": "数据最小值为 {{dataMin}}，低于色标下限 {{vmin}}；超出部分显示为端点颜色，色条下端未标出延伸箭头，读者无法看出数据被截断。",
     "twinAxisColorMismatch": "该坐标轴为{{axis}}，与另一坐标轴上的数据相同，而本轴所属数据为{{series}}，可能被误读为另一组数据的坐标轴。"
   },
   "problems": {

@@ -161,9 +161,9 @@ order: 260
   逃生口 `TAVOTTO_NO_FIGURE_RELATIONS=1`：worker 不写 `relations`，预检、事实块回到现状。
   Python 生产调用方（`figureverify._issue_keys`、`specfix.profile_issues`、MCP 桥）照常收到 `errorbar-color-mismatch`。
 - **关系层第 2 期（ADR 0219，V-015 / V-016）**：同一个 `figrelations.build` 另认三种关系——`colorbar->mappable`（`Colorbar.mappable`，
-  `certain`，`check` = `consistent` / `clipped` / `unchecked`）、`series->axis`（只在孪生簇里建，`artist.axes`，`certain`，带 `side`）、
+  `certain`，`check` = `consistent` / `extended`（有数据在外但那一侧画了箭头）/ `clipped` / `unchecked`）、`series->axis`（只在孪生簇里建，`artist.axes`，`certain`，带 `side`）、
   子图编号（`inferred`，只登记实体与发现）。进问题面板的新增两条 `colorbar-range-clipped` / `twin-axis-color-mismatch`（suggestion，
-  `RELATION_PROPS` 分别是 `min`/`max` 与 `label`/`ticks`，文案 key `colorbarRangeClipped` / `twinAxisColorMismatch`，数值缺一不报），
+  `RELATION_PROPS` 分别是 `min`/`max` 与 `label`/`ticks`，文案 key `colorbarRangeClipped{Min,Max,Both}`（按没画箭头的那一端）/ `twinAxisColorMismatch`，数值缺一不报），
   同样只折叠、golden `relation-colorbar-*` / `relation-twin-*` / `relation-phase2-*`。`colorbar-range-differs`（同名色条范围不一）、
   `axis-unit-missing`、`panel-label-inconsistent` 只给事实块：前两类不一致进关系段，双轴归属（`figure_facts.twin_axis_facts`）是中性事实，
   排在版面事实**之后**、额度不够先省它；色条全部比过且都覆盖数据时关系段说一句否定事实。

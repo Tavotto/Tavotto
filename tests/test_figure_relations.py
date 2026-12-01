@@ -623,6 +623,16 @@ REAL_SCRIPTS = (
     "tests/compat/cases/core_artists/ca_basic_series.py",
     "tests/compat/cases/core_artists/ca_research_patterns.py",
     "tests/acceptance/corpus/c01_lines_scatter_bars.py",
+    # 第 2 期：色条 / 双轴的真脚本
+    "tests/compat/cases/axes_layout/al_twin_manual.py",
+    "tests/compat/cases/axes_layout/al_shared_twin.py",
+    "tests/compat/cases/axes_layout/al_layout_engines.py",
+    "tests/compat/cases/core_artists/ca_images.py",
+    "tests/compat/cases/core_artists/ca_contours.py",
+    "tests/compat/cases/core_artists/ca_legend_colorbar.py",
+    "tests/compat/cases/metamorphic/mm_imagecbar_oo.py",
+    "tests/acceptance/corpus/c02_axes_and_scales.py",
+    "tests/acceptance/corpus/c03_text_legend_images.py",
 )
 
 
@@ -668,21 +678,28 @@ def _rels(manifest: dict, rtype: str) -> list[dict]:
 
 @needs_worker
 @pytest.mark.parametrize(
-    ("kw", "cbkw", "want_props", "want_check"),
+    ("kw", "cbkw", "want_props", "want_check", "want_key", "want_ext"),
     [
-        (", vmin=0, vmax=5", "", ["max"], "clipped"),
-        (", vmin=2, vmax=8", "", ["min", "max"], "clipped"),
+        (", vmin=0, vmax=5", "", ["max"], "clipped", "colorbarRangeClippedMax", "'max'"),
+        (", vmin=2, vmax=8", "", ["min", "max"], "clipped", "colorbarRangeClippedBoth", "'both'"),
         # 截掉的那一侧有延伸箭头：读者看得出来，不报
-        (", vmin=0, vmax=5", ", extend='max'", [], "consistent"),
-        (", vmin=2, vmax=8", ", extend='both'", [], "consistent"),
-        # 只盖住一侧：另一侧照报
-        (", vmin=2, vmax=8", ", extend='max'", ["min"], "clipped"),
+        (", vmin=0, vmax=5", ", extend='max'", [], "extended", None, None),
+        (", vmin=2, vmax=8", ", extend='both'", [], "extended", None, None),
+        # 只盖住一侧：另一侧照报，建议并上已有的箭头（'both'），不能把上端的箭头改没了
+        (
+            ", vmin=2, vmax=8",
+            ", extend='max'",
+            ["min"],
+            "clipped",
+            "colorbarRangeClippedMin",
+            "'both'",
+        ),
         # 自动范围 / 范围比数据宽：没截
-        ("", "", [], "consistent"),
-        (", vmin=-1, vmax=12", "", [], "consistent"),
+        ("", "", [], "consistent", None, None),
+        (", vmin=-1, vmax=12", "", [], "consistent", None, None),
     ],
 )
-def test_colorbar_clipping(tmp_path, kw, cbkw, want_props, want_check):
+def test_colorbar_clipping(tmp_path, kw, cbkw, want_props, want_check, want_key, want_ext):
     m = _render(_write(tmp_path, _HEAT.format(kw=kw, cbkw=cbkw)), "figure.py", "heat")
     rels = _rels(m, "colorbar->mappable")
     assert len(rels) == 1 and rels[0]["confidence"] == "certain", rels
@@ -691,13 +708,18 @@ def test_colorbar_clipping(tmp_path, kw, cbkw, want_props, want_check):
     if not want_props:
         assert found == []
         assert _relation_issues(m) == []
+        facts = figure_facts.figure_facts(m)
+        assert any("已核对：色条都把超出色标范围的数据交代清楚了" in ln for ln in facts), facts
         return
     assert [f["props"] for f in found] == [want_props]
     assert found[0]["confidence"] == "certain" and found[0]["other"] == rels[0]["to"]
     issues = _relation_issues(m)
     assert [i["id"] for i in issues] == ["colorbar-range-clipped"]
     assert issues[0]["severity"] == "suggestion"
-    assert any("色标" in ln for ln in figure_facts.figure_facts(m)), figure_facts.figure_facts(m)
+    assert issues[0]["message"]["key"] == want_key
+    facts = figure_facts.figure_facts(m)
+    assert any(f"extend={want_ext}" in ln for ln in facts), facts
+    assert not any("已核对：色条" in ln for ln in facts)
 
 
 @needs_worker
@@ -716,6 +738,9 @@ def test_colorbar_lognorm_and_contourf_are_handled(tmp_path):
     # LogNorm 比过且没截；等高线与 BoundaryNorm 不比（没比成 ≠ 一致）
     assert checks.count("consistent") == 1, checks
     assert _findings(m, "colorbar-range-clipped") == []
+    # 部分比过：只说比过的那几条，不说全部色条已核对
+    facts = figure_facts.figure_facts(m)
+    assert any("已核对的 1 条色条未见截掉数据，其余 2 条未能比较" in ln for ln in facts), facts
 
 
 @needs_worker
@@ -761,6 +786,13 @@ _TWIN = (
             "    ax2.tick_params(axis='y', labelcolor='tab:blue')\n",
             ("axes_1.ylabel", ["label", "ticks"]),
         ),
+        # 只有刻度字着错：主语是那根轴的第一个刻度字（画出来的元素，问题面板点得到）
+        (
+            "",
+            "",
+            "    ax2.tick_params(axis='y', labelcolor='tab:blue')\n",
+            ("axes_1.yticklabels_", ["ticks"]),
+        ),
         # 着对了 / 没着色：不报
         ("', color='tab:blue", "', color='tab:red", "", None),
         ("", "", "", None),
@@ -780,9 +812,8 @@ def test_twin_axis_color(tmp_path, lkw, rkw, extra, want):
     if want is None:
         assert found == [] and _relation_issues(m) == []
         return
-    assert [(f["subject"], f["props"], f["other"]) for f in found] == [
-        (want[0], want[1], "axes_0.lines_0")
-    ]
+    assert [(f["props"], f["other"]) for f in found] == [(want[1], "axes_0.lines_0")]
+    assert found[0]["subject"].startswith(want[0]), found[0]["subject"]
     assert [i["id"] for i in _relation_issues(m)] == ["twin-axis-color-mismatch"]
 
 
@@ -799,11 +830,14 @@ def test_unit_facts_are_inferred_and_conservative(tmp_path):
         "    a.plot([0, 1], [0, 1]); a.set_xlabel('Time'); a.set_ylabel('Signal (mV)')\n"
         "    b.bar(['x', 'y'], [1, 2]); b.set_xlabel('Treatment'); b.set_ylabel('Cell count')\n"
         "    c.plot([0, 1], [0, 1]); c.set_xlabel('Wavelength / nm'); c.set_ylabel('Current')\n"
+        "    d = fig.add_axes([0.1, 0.1, 0.1, 0.1]); d.plot([0, 1], [0, 1])\n"
+        "    d.set_xlabel('Concentration'); d.set_ylabel('Phase')\n"
         "    fig.savefig('u.png')\n"
     )
     m = _render(_write(tmp_path, body), "figure.py", "u")
     found = sorted(f["subject"] for f in _findings(m, "axis-unit-missing"))
-    assert found == ["axes_0.xlabel", "axes_2.ylabel"], found
+    # Concentration 里有 ratio、Phase 以 ph 开头：单位词按整词认，不吞掉它们
+    assert found == ["axes_0.xlabel", "axes_2.ylabel", "axes_3.xlabel", "axes_3.ylabel"], found
     assert all(f["confidence"] == "inferred" for f in _findings(m, "axis-unit-missing"))
     assert _relation_issues(m) == []
 

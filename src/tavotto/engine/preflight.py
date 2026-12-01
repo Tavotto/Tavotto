@@ -1010,12 +1010,19 @@ def _check_figure_relations(
             rng = {k: raw_values.get(k) for k in ("vmin", "vmax", "data_min", "data_max")}
             if not props or not all(isinstance(v, str) for v in rng.values()):
                 continue
+            # 文案按侧（字面量 key，i18n 死键检查看得到）：只说没画箭头的那一端
+            if len(props) == 2:
+                key = "colorbarRangeClippedBoth"
+            elif props[0] == "min":
+                key = "colorbarRangeClippedMin"
+            else:
+                key = "colorbarRangeClippedMax"
             sink.add(
                 check,
                 f"色标范围是 {rng['vmin']}–{rng['vmax']}，数据是 {rng['data_min']}–{rng['data_max']}，"
-                "超出部分画成端点颜色、色条又没有延伸箭头",
+                f"超出部分画成端点颜色、色条{'两端' if len(props) == 2 else '那一端'}没有延伸箭头",
                 message=(
-                    "colorbarRangeClipped",
+                    key,
                     {
                         "vmin": rng["vmin"],
                         "vmax": rng["vmax"],

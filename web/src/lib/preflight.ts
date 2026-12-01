@@ -1001,7 +1001,14 @@ function checkFigureRelations(
         typeof dataMax !== 'string'
       )
         continue
-      sink.add(check, pf('colorbarRangeClipped', { vmin, vmax, dataMin, dataMax }), {
+      // 文案按侧（字面量 key）：只说没画箭头的那一端
+      const key =
+        props.length === 2
+          ? 'colorbarRangeClippedBoth'
+          : props[0] === 'min'
+            ? 'colorbarRangeClippedMin'
+            : 'colorbarRangeClippedMax'
+      sink.add(check, pf(key, { vmin, vmax, dataMin, dataMax }), {
         objectIds: [pid],
         gids: [subject],
         detail: { other, props, values: { vmin, vmax, data_min: dataMin, data_max: dataMax } },
