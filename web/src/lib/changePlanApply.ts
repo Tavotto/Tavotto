@@ -52,7 +52,7 @@ export function canonicalPatches(patches: unknown): ChangePlanPatch[] {
   return [...merged.values()].sort((a, b) => cmp(a.gid, b.gid) || cmp(a.prop, b.prop))
 }
 
-/** B0 ⊕ 勾选的那些组的 `patch`（规范化后的全量列表）；同后端 `changeplan.apply_groups` */
+/** B0 ⊕ 勾选的那些组的 `patch`（规范化后的全量列表；带 `key` 的联动行要它自己也在 `keys` 里）；同后端 `changeplan.apply_groups` */
 export function applyGroups(
   base: readonly unknown[],
   groups: readonly Pick<ChangePlanGroup, 'key' | 'changes'>[],
@@ -60,8 +60,60 @@ export function applyGroups(
 ): ChangePlanPatch[] {
   const chosen = new Set(keys)
   const out: unknown[] = [...base]
-  for (const g of groups) if (chosen.has(g.key)) for (const c of g.changes) out.push(c.patch)
+  for (const g of groups) {
+    if (!chosen.has(g.key)) continue
+    // 联动行（ADR 0219 §五）带自己的 `key`：组与它自己都勾上才写
+    for (const c of g.changes) if (typeof c.key !== 'string' || chosen.has(c.key)) out.push(c.patch)
+  }
   return canonicalPatches(out)
+}
+
+type KeyedGroup = Pick<ChangePlanGroup, 'key' | 'changes'>
+
+/** 勾上的 key（组 + 联动行，ADR 0219 §五）：`unchecked` 里记着取消的；交给 `applyGroups` */
+export function checkedKeys(groups: readonly KeyedGroup[], unchecked: Readonly<Record<string, boolean>>): string[] {
+  const out: string[] = []
+  for (const g of groups) {
+    if (unchecked[g.key]) continue
+    out.push(g.key)
+    for (const c of g.changes) if (typeof c.key === 'string' && !unchecked[c.key]) out.push(c.key)
+  }
+  return out
+}
+
+/** 卡片初始的「取消勾选」：默认不勾的联动行（按名字对上的同名系列）；没有 = 空对象（与以前一致） */
+export function initialUnchecked(plan: { groups: readonly KeyedGroup[] } | null | undefined): Record<string, boolean> {
+  const out: Record<string, boolean> = {}
+  for (const g of plan?.groups ?? []) for (const c of g.changes) if (typeof c.key === 'string' && c.default_off) out[c.key] = true
+  return out
+}
+
+/**
+ * 新一版方案到达时的取消勾选：上一版里已有的 key 保留用户的选择，这一版**新出现**的默认不勾的联动行补成不勾。
+ * 每条把方案放进卡里的路径（生成、续改、「再加一条」、插件出的方案）都要过它，否则同名系列那行会显示成勾上、应用时也写进去。
+ */
+export function seedUnchecked(
+  prev: Readonly<Record<string, boolean>>,
+  prevPlan: { groups: readonly KeyedGroup[] } | null | undefined,
+  plan: { groups: readonly KeyedGroup[] } | null | undefined,
+): Record<string, boolean> {
+  const known = new Set<string>()
+  for (const g of prevPlan?.groups ?? []) {
+    known.add(g.key)
+    for (const c of g.changes) if (typeof c.key === 'string') known.add(c.key)
+  }
+  const out = { ...prev }
+  for (const [k, v] of Object.entries(initialUnchecked(plan))) if (!known.has(k)) out[k] = v
+  return out
+}
+
+/** 当前勾选是不是方案的默认勾选（= `candidate_patches`、「修改后」那张图）：每组都勾、联动行与默认一致 */
+export function isDefaultSelection(groups: readonly KeyedGroup[], unchecked: Readonly<Record<string, boolean>>): boolean {
+  for (const g of groups) {
+    if (unchecked[g.key]) return false
+    for (const c of g.changes) if (typeof c.key === 'string' && !!unchecked[c.key] !== !!c.default_off) return false
+  }
+  return true
 }
 
 /** 键序固定的序列化：同一份内容 = 同一个串（嵌套对象键序不影响比较） */

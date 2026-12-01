@@ -49,7 +49,7 @@ export function ChangeList({
   // 「顺带留出边距」整份方案只说一次（后端把同一次留边距并进了每个造成出界的组）：挂在清单里第一个勾着的这类组上
   const ordered = [...groups.filter((g) => g.fromNote), ...groups.filter((g) => !g.fromNote)]
   const roomKey = (ordered.find((g) => g.room && !unchecked[g.key]) ?? ordered.find((g) => g.room))?.key
-  const row = (g: GroupView) => <GroupRow key={g.key} g={g} room={g.key === roomKey} checked={!unchecked[g.key]} active={g.key === activeId} onToggle={onToggle} onActive={onActive} />
+  const row = (g: GroupView) => <GroupRow key={g.key} g={g} room={g.key === roomKey} checked={!unchecked[g.key]} linkOff={unchecked} active={g.key === activeId} onToggle={onToggle} onActive={onActive} />
   const byKey = new Map(groups.map((g) => [g.key, g]))
   // 只有没改成的批注在顶部那块写了原因：底部不再重复；改成了的（有组）若另有一条没处理的原因，仍照常列在底部
   const resultIds = new Set(noteResults?.filter((r) => !r.done).map((r) => r.id))
@@ -137,6 +137,7 @@ function GroupRow({
   g,
   room,
   checked,
+  linkOff,
   active,
   onToggle,
   onActive,
@@ -145,6 +146,9 @@ function GroupRow({
   /** 这一行说「顺带留出边距」那一句（整份方案只说一次） */
   room: boolean
   checked: boolean
+  /** 联动行的取消勾选（与组共用 `unchecked`，键是联动行的 key） */
+  linkOff?: Record<string, boolean>
+
   active: boolean
   onToggle: (key: string) => void
   onActive: (key: string | null) => void
@@ -219,6 +223,26 @@ function GroupRow({
           )}
         </span>
       </label>
+      {g.links && (
+        // 联动行（ADR 0219 §五）：缩进到组标题下，一行一句灰字、各带一个小勾选框；组没勾时整块淡掉、不可点
+        <ul data-change-links className={cn('-mt-1 mb-1.5 ml-[25px] flex flex-col', !checked && 'opacity-40')}>
+          {g.links.map((l) => {
+            const on = !linkOff?.[l.key]
+            return (
+              <li key={l.key}>
+                <label data-change-link={l.key} title={l.title} className="type-meta flex items-start gap-2 py-[3px]">
+                  {/* 子行的勾选比组那一颗轻一阶（ink-3 填色），不与组抢主次 */}
+                  <Checkbox checked={on && checked} disabled={!checked} onChange={() => onToggle(l.key)} className="mt-[2px] h-[13px] w-[13px] [&>input:checked]:border-ink-3 [&>input:checked]:bg-ink-3 [&_svg]:size-[11px]" />
+                  <span className={cn('min-w-0', on && checked ? 'text-ink-3' : 'text-ink-faint')}>
+                    {l.label}
+                    {l.byName && <span className="text-ink-faint"> · {cp('dialog.linkByName')}</span>}
+                  </span>
+                </label>
+              </li>
+            )
+          })}
+        </ul>
+      )}
     </li>
   )
 }
