@@ -17816,6 +17816,7 @@ def api_ai_fix():
             endpoint=(conn["provider_id"], conn["model"], conn["base_url"])
             if conn is not None
             else None,
+            cli_agent=cli_agent or "",
             report=lambda: _session_report(ctx, fix_box["sess"]),
             redactor=redactor,
             audit=engine_fixsession.AuditLog(),

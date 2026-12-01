@@ -3166,6 +3166,7 @@ export default interface Resources {
           "policy": "隐私政策",
           "sends": {
             "ai_assistant_invoked": "调用改图助手：用的是 Codex、Claude 还是其他 Agent。",
+            "ai_fix_session": "用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
             "app_started": "应用启动：桌面版还是浏览器版。",
             "canvas_created": "新建画布：空白、来自项目还是复制。",
             "context_bar_multi_used": "多选浮动栏：按钮类型与选中数量档位。",
@@ -4527,7 +4528,7 @@ export default interface Resources {
       "neverScripts": "脚本与源码",
       "neverTitle": "绝不发送",
       "policy": "隐私政策",
-      "reconsentDelta": "比上次多了一项：AI 编辑器查期刊列表的次数（只记查过，不含搜了什么、查的是哪本）。",
+      "reconsentDelta": "比上次多了一项：用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
       "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
       "sendsFeatures": "你使用了哪些功能",
       "sendsOutcome": "投稿前检查和导出的结果",

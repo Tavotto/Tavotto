@@ -279,6 +279,10 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
         reqs.append(f"{parsed[0]}{parsed[1]}")
         names.append(parsed[0])
         requirements.append((canonical_name(parsed[0]), parsed[1]))
+    if ctx.fix_package is None and requirements:
+        ctx.fix_package = requirements[
+            0
+        ]  # 只供匿名统计（`fixtelemetry.package_of` 过公开包名单才出去）
     if envcandidate.is_candidate_python(python):
         return err("candidate_environment", _CANDIDATE_REFUSED)
     kind = convertdeps.describe_env(python, "")["kind"]

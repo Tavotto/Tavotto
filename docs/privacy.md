@@ -331,6 +331,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
   it sends nothing. Since consent version 4 the list of tools includes the journal-list tool
   (`tavotto_list_journals`): only the fact that an AI agent looked up the journal list is counted — never the
   search text, which journal, or any result.
+* **AI repair record (consent version 5).** If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.
 * **Consent version 2 (2026-09-02).** Adding those events widened the scope, so the
   consent version was raised: consent given for version 1 stopped being sufficient
   at that moment, no event is transmitted until the user is asked again, and the
@@ -345,6 +346,9 @@ explicitly opts in**, either in the one-time first-run prompt or under
   built-in journal list (the tool name only, in the MCP tool-call event above). Consent given for
   version 3 stopped being sufficient at that moment: no event is transmitted until the user is asked again,
   the existing identifier is kept, and anyone who had declined is not asked again.
+* **Consent version 5 (2026-12-02).** One item was added: the AI repair record above (the `ai_fix_session` event).
+  Consent given for version 4 stopped being sufficient at that moment: no event is transmitted until the user is
+  asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **How to turn it off.** The toggle under *Settings → Privacy, diagnostics &
   About* takes effect immediately; already-queued events are dropped. Setting
   `TAVOTTO_NO_TELEMETRY=1` disables transmission entirely regardless of the saved

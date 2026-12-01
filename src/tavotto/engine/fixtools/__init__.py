@@ -7,7 +7,7 @@ D1 登记「看」「试」两组；D2a 加「改」组（change.py：装包 / �
 
 from __future__ import annotations
 
-from .. import exectrace, fixmemory as _fixmemory
+from .. import exectrace, fixmemory as _fixmemory, fixtelemetry as _fixtelemetry
 from ..agent_runner.tools import Tool
 from ..agent_runner.wires import ToolResult
 from . import runreport as _runreport
@@ -238,6 +238,7 @@ def run_tool(
     if result.transcript_content is not None:
         result.transcript_content = scrub(result.transcript_content)
     _remember(ctx, tool.name, result)
+    _fixtelemetry.note_result(ctx, tool.name, result.code if result.is_error else "")
     ctx.trace_tool_span = None
     approved_by = _approved_by(result, ctx)
     if (
@@ -253,7 +254,9 @@ def run_tool(
         if tool.name == "rollback":
             # 回滚撤掉了快照之后的改动：哪些还生效说不准，宁可都不记（Codex #2100 P2）
             ctx.fixes_made.clear()
+            ctx.fix_tools.clear()
         else:
+            ctx.fix_tools.append(tool.name)
             made = _fix_made(tool.name, args)
             if made is not None and made[0] == "launcher" and isinstance(made[1].get("text"), str):
                 ctx.fix_secrets |= _fixmemory.launcher_secrets(made[1]["text"])
