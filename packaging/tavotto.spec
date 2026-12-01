@@ -126,8 +126,30 @@ datas = [
 for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.py", "overrides.py", "patchspec.py",
              "pathgeom.py", "axestraversal.py", "spinemodel.py", "tickmodel.py", "colorbarmodel.py", "legendmodel.py", "figrelations.py", "mixedtext.py", "figcapture.py", "teedraw.py", "figsession.py", "wireproto.py", "scriptinput.py", "runtime.py", "writetripwire.py", "texdiag.py", "cmddiag.py",
              "previewbudget.py", "preview_complexity.py", "preview_hybrid.py",
+             # chart 子进程（`worker.py` 的 chart 任务 `from tavotto.engine import chartwire, svgchart`）：
+             # 内置 runtime 用真解释器按路径读这批 .py 源文件，**不进 PYZ**，所以 hiddenimports 对它无效。
+             # 漏一个的表现是 chart worker 一起来就死、`POST /api/svg/chart/bind` 回 503，而源码模式完全正常。
+             "chartwire.py", "svgchart.py", "chartmanifest.py", "chartmodel.py", "chartprofile.py", "chartframe.py",
              "bridge_runner.py", "bridgeboot.py", "mathtext_child.py"):
     datas.append((str(PKG / "engine" / name), "tavotto/engine"))
+
+# chart 子进程还要 `tavotto` 这个**真包**（不是命名空间包）以及它跨包 import 的那几张合同。
+# `svgchart` 里 `from tavotto import __version__` / `from tavotto.svgcoord import ...`，
+# `chartwire` 里 `from tavotto.rendercore.epscontainer import ...` → `epscontainer` 又要
+# `..engine.brand` 与 `.svgcheck`。缺包骨架时 `_internal/tavotto` 是命名空间包
+# （`__file__ is None`，所以报错里写着 `(unknown location)`），`worker.py` 按
+# `(_root/"tavotto"/"__init__.py").is_file()` 找根的那套探测也就永远不成立——两处必须一起修。
+# 目的地按源路径推导，不手写第二份映射。
+for chart_source in (
+    "__init__.py",
+    "svgcoord.py",
+    "engine/__init__.py",
+    "engine/brand.py",
+    "rendercore/__init__.py",
+    "rendercore/epscontainer.py",
+    "rendercore/svgcheck.py",
+):
+    datas.append((str(PKG / chart_source), (Path("tavotto") / Path(chart_source).parent).as_posix()))
 
 # 内置渲染 runtime（见文件头说明 3）。
 # TAVOTTO_RUNTIME_SRC 可指到别处；TAVOTTO_REQUIRE_RUNTIME=1 时缺了就直接失败——
@@ -389,6 +411,13 @@ a = Analysis(
         *MCP_SERVER_MODULES,
         # 插件桥按名字取的可选引擎模块（见上；名单取自 bridge.OPTIONAL_ENGINE_MODULES）
         *OPTIONAL_ENGINE_HIDDEN,
+        # 计算图表的子进程适配层（ADR 0182）：`app.py` 只在函数体里
+        # `from .engine import chartprocess`（顶层没有任何 chart import），PyInstaller 的
+        # 静态分析在这里断链，冻结产物里就缺 `chartprocess` 及其顶层 import 的 `chartwire`
+        # ——表现是 `/api/svg/chart/*` 一调就 `cannot import name 'chartwire'`，源码模式正常。
+        # 点名收 `chartprocess`，`chartwire` 随它的模块级 import 一起进。
+        "tavotto.engine.chartprocess", "tavotto.engine.chartwire",
+        "tavotto.engine.chartprofile",
     ],
     hookspath=[],
     # 第一个执行（自定义钩子先于 PyInstaller 自带的）：Windows 上未处理的异常不弹英文报错框，写日志后直接退出（TVD-MHQJ）

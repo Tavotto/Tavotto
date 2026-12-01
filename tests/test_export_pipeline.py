@@ -1142,6 +1142,10 @@ def test_a_raster_panel_with_overrides_is_re_rendered_not_copied(env, tmp_path, 
     临时 PDF，于是走矢量那条路、ppi 说了算）。界面那一半在
     `exportRequest.test.ts`：**它不许对着一张即将被重画的图报源像素网格**
     （PR #214 第四轮评审）。
+
+    带 override 就意味着**要真重画**，所以 `existing_only` 必须是假：置真会限制成
+    「只许已有执行」，冷 worker 上这张位图就画不出新图（`export-pipeline.md`
+    「既有 PDF/位图的编辑与 runtime 来源仍走原惰性重建及来源确认链」）。
     """
     client, figs = env
     rendered = tmp_path / "worker-out.pdf"
@@ -1153,7 +1157,9 @@ def test_a_raster_panel_with_overrides_is_re_rendered_not_copied(env, tmp_path, 
     def fake_resolve(o, dpi, sink=None, out_dir=None, **kwargs):
         assert o["id"] == "r1.png" and o["overrides"], "这条用例要走的是「带 override」那一支"
         assert out_dir is not None, "导出路径必须把作业私有的临时目录传下来"
-        assert kwargs["existing_only"]
+        assert kwargs["existing_only"] is False, (
+            "带 override 的面板要真重画；限制成只许已有执行会让冷态位图拿不到新图"
+        )
         return rc_sources.FrozenSource(rc_sources.static_artifact(rendered, o["id"]), rendered)
 
     monkeypatch.setattr(m, "_execution_source", fake_resolve)
