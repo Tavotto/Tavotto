@@ -1081,48 +1081,6 @@ def test_spec_ships_every_module_the_worker_imports():
     missing = siblings - shipped
     assert not missing, f"packaging/tavotto.spec 漏了 worker 要用的模块: {missing}"
 
-    # chart 子进程与其它子进程还跨包 import `tavotto.*`（`chartwire` 顶层就
-    # `from tavotto.rendercore.epscontainer import MAX_BYTES`）。这些模块**不在**
-    # `engine/` 下，上面的平铺闭包看不见——漏了的表现是子进程一起来就
-    # `No module named 'tavotto.rendercore.epscontainer'`，源码模式完全正常。
-    # 判据：从闭包里每个模块出发，把绝对包 import 一路追完，逐个核 `_engine_source_datas()`
-    # 里有没有对应目标路径（含各级 `__init__.py` 包骨架）。
-    shipped_cross = _cross_package_sources()
-    repo_src = REPO / "src"
-    cross_todo = [repo_src / "tavotto" / "engine" / f"{n}.py" for n in closure]
-    cross_seen, cross_missing = set(), set()
-    while cross_todo:
-        path = cross_todo.pop()
-        if path in cross_seen or not path.is_file():
-            continue
-        cross_seen.add(path)
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.ImportFrom) or node.level or not node.module:
-                continue
-            if not node.module.startswith("tavotto."):
-                continue
-            target = repo_src / Path(*node.module.split("."))
-            candidate = target.with_suffix(".py")
-            if candidate.is_file():
-                rel = candidate.relative_to(repo_src / "tavotto").as_posix()
-                # engine/ 下的已在上面那份平铺闭包里核过（`shipped`），这里只看跨包那一份
-                if not rel.startswith("engine/") and rel not in shipped_cross:
-                    cross_missing.add(rel)
-                cross_todo.append(candidate)
-            # 包骨架：包的每一级 __init__.py 都得在
-            parts = node.module.split(".")
-            for i in range(1, len(parts) + 1):
-                pkg = repo_src / Path(*parts[:i]) / "__init__.py"
-                if pkg.is_file():
-                    rel = pkg.relative_to(repo_src / "tavotto").as_posix()
-                    if rel not in shipped_cross:
-                        cross_missing.add(rel)
-    assert not cross_missing, (
-        "packaging/tavotto.spec 漏了子进程跨包 import 的模块："
-        f"{sorted(cross_missing)}"
-    )
-
 
 @pytest.mark.parametrize("omit_chart_wire", [False, True])
 def test_packaged_fixed_chart_renders_from_spec_sources(

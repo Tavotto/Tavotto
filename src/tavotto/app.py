@@ -4422,24 +4422,6 @@ def _export_produce_original_annotated(
 
     req = job.request
     src = req.original
-    frozen_chart = None
-    if src.chart is not None:
-        from .engine import chartprofile
-
-        snapshot = _capture_export_chart(
-            job,
-            src.figure_id,
-            src.chart,
-            render_profile=src.chart_render_profile or chartprofile.LEGACY_PROFILE,
-            overrides=src.overrides,
-            chart_source=src.chart_source if src.chart_source is not None else _CHART_SOURCE_UNSET,
-        )
-        width, height = _chart_frame_pt(snapshot)
-        src = dataclasses.replace(
-            src, w_mm=width * 25.4 / 72, h_mm=height * 25.4 / 72, source_kind="vector"
-        )
-        frozen_chart, notes = _chart_canonical(snapshot, tmp_dir)
-        job.warnings.extend(notes)
     # 单图留白（ADR 0161 §3）：页面 = 图幅 + 留白，面板落在 (l, t)；无留白时 pad = 0，与从前逐字节相同
     pad_l, pad_t, _pad_r, _pad_b = src.pad_mm or (0.0, 0.0, 0.0, 0.0)
     panel = {
@@ -4500,8 +4482,6 @@ def _export_produce_original_annotated(
         dir_arg["frozen_sources"] = frozen_sources
     if rerender_ids:
         dir_arg["rerender_ids"] = rerender_ids
-    if frozen_chart is not None:
-        dir_arg["frozen_chart"] = frozen_chart
 
     def run(fmts, objects, w_mm, h_mm, ppi, sub, target=None):
         work = tmp_dir / sub
@@ -4794,10 +4774,13 @@ def _chart_canonical(snapshot: _ChartSnapshot, tmp_dir: Path):
     files = {}
     page, notes = svg_to_ir(
         snapshot.svg,
-        *_chart_frame_pt(snapshot),
+        *(
+            snapshot.render_frame["rect_pt"][2:]
+            if snapshot.render_frame is not None
+            else (snapshot.scene["w_pt"], snapshot.scene["h_pt"])
+        ),
         provider,
         files=files,
-        compact_path_instances=True,
     )
     stem = "chart-" + snapshot.render_revision
     pdf_path, svg_path = tmp_dir / (stem + ".pdf"), tmp_dir / (stem + ".svg")
@@ -5719,7 +5702,6 @@ def _export_produce_rendercore(
     from .rendercore import facade as rc_facade, job as rc_job, sources as rc_sources
 
     dpi = job.request.ppi or engine_exportreq.PPI_DEFAULT
-    chart_sources = {}
 
     class _StaticInProject:
         """项目根在**第一个面板**要解析时才问（`require_project()`）：只有文字 / 形状的画布不需要
