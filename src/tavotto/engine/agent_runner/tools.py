@@ -697,6 +697,7 @@ _READ_WINDOW_HELP = (
 #: 新加工具必须同步这里（`tests/test_exectrace_pipelines.py` 用 AST 核对每个 `Tool("…")`）。
 TOOL_NAMES = (
     "append_file",
+    "ask_user",
     "check",
     "create_file",
     "edit_file",
