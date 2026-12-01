@@ -80,8 +80,11 @@ SIDECAR_ENV = {
 }
 
 sys.path.insert(0, str(ROOT / "tests"))
-sys.path.insert(0, str(HERE))  # envfaults（环境故障家族的假 wheel 夹具）
+sys.path.insert(
+    0, str(HERE)
+)  # envfaults（环境故障家族的假 wheel 夹具）、agentproc（被测 agent 的进程组）
 
+import agentproc  # noqa: E402
 
 # ---------------------------------------------------------------- 题库 / 项目
 
@@ -583,46 +586,6 @@ def _result_code(out) -> str | None:
     return f"ok={m.group(1)}" if m else _trim(s, 80)
 
 
-def run_agent_group(cmd: list[str], cwd: Path, env: dict, out, timeout: int) -> bool:
-    """在自己的进程组里跑被测 agent，返回是否超时。超时（或任何退出）后把**整个进程组**结束掉再返回：
-    `subprocess.run(timeout=…)` 只杀直接子进程，agent 起的 shell / 安装 / MCP 还活着会和随后的判分、清包抢着改项目
-    与共享解释器，污染后面的运行（#2477 Codex 评审复现过）。"""
-    import signal
-
-    proc = subprocess.Popen(  # noqa: S603
-        cmd,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=out,
-        stderr=subprocess.STDOUT,
-        text=True,
-        start_new_session=True,
-    )
-    timed_out = False
-    try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-    finally:
-        for sig, grace in ((signal.SIGTERM, 10), (signal.SIGKILL, 10)):
-            try:
-                os.killpg(proc.pid, sig)
-            except ProcessLookupError:
-                break
-            try:
-                proc.wait(timeout=grace)
-            except subprocess.TimeoutExpired:
-                continue
-            # 直接子进程退了，组里的后代可能还在：再探一次组是否已空
-            try:
-                os.killpg(proc.pid, 0)
-            except ProcessLookupError:
-                break
-            time.sleep(1)
-    return timed_out
-
-
 def run_opencode(cwd: Path, prompt: str, timeout: int, config: str, log: Path) -> dict:
     env = {
         **os.environ,
@@ -635,7 +598,7 @@ def run_opencode(cwd: Path, prompt: str, timeout: int, config: str, log: Path) -
     t0 = time.time()
     timed_out = False
     with log.open("w", encoding="utf-8") as fh:
-        timed_out = run_agent_group(
+        timed_out = agentproc.run_agent_group(
             ["opencode", "run", "--standalone", "-m", MODEL, "--format", "json", prompt],
             cwd,
             env,
@@ -761,7 +724,7 @@ def run_codex(
     t0 = time.time()
     timed_out = False
     with log.open("w", encoding="utf-8") as fh:
-        timed_out = run_agent_group(cmd, cwd, env, fh, timeout)
+        timed_out = agentproc.run_agent_group(cmd, cwd, env, fh, timeout)
     text = log.read_text(encoding="utf-8", errors="replace")
     return {
         **parse_codex(text),
