@@ -1,0 +1,200 @@
+"""运行设置三件套（ADR 0221 修订 §十三-6）：`tavotto_run_settings_plan / apply / undo`。
+
+盯的是：plan 只读；apply 写进与界面 / 修复工具同一份设置（`runconfig` 默认配置 + `runenv`），
+引擎自己的读取函数读得到；出方案之后设置变了就拒绝；危险变量名在 plan 就拒；敏感运行参数不碰；undo 恢复写入前的值。
+"""
+
+# ruff: noqa: F811  — 夹具从别的测试模块导入后在用例形参里同名使用（pytest 的写法）
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codex-plugin" / "mcp"))
+
+from tavotto.engine import runconfig, runenv  # noqa: E402
+from tavotto_mcp import bridge, server  # noqa: E402
+from test_mcp_server import _body, _call, _clean_sessions, project  # noqa: E402, F401
+
+
+@pytest.fixture(autouse=True)
+def _isolate(project, monkeypatch):
+    # argv 路径范围检查要能静态确认响应文件前缀：脚本里有一个普通的 argparse
+    (project / "fig1.py").write_text(
+        "import argparse\n\n\ndef main():\n    ap = argparse.ArgumentParser()\n"
+        '    ap.add_argument("--n", type=int, default=1)\n'
+        '    ap.add_argument("--old")\n'
+        '    ap.add_argument("--new")\n'
+        '    ap.add_argument("--x")\n'
+        '    ap.add_argument("--token")\n'
+        '    ap.add_argument("--t")\n'
+        "    ap.parse_args()\n",
+        encoding="utf-8",
+    )
+    bridge._RUN_PLANS.clear()
+    bridge._RUN_UNDO.clear()
+    runenv.write(str(project), None)
+    root = str(project.resolve())
+    runconfig.set_default(root, "fig1.py", None)
+    yield
+    runenv.write(root, None)
+    runconfig.set_default(root, "fig1.py", None)
+
+
+def _plan(project, **kw):
+    args = {"project_path": str(project), "script": "fig1.py", **kw}
+    return _call("tavotto_run_settings_plan", args)
+
+
+def _apply(project, digest):
+    return _call(
+        "tavotto_run_settings_apply", {"project_path": str(project), "echo_digest": digest}
+    )
+
+
+def _code(res):
+    assert res.get("isError") is True
+    return _body(res)["code"]
+
+
+def _root(project):
+    return str(project.resolve())
+
+
+def test_tools_listed_with_schemas():
+    tools = {t["name"]: t for t in server._tools()}
+    for name in (
+        "tavotto_run_settings_plan",
+        "tavotto_run_settings_apply",
+        "tavotto_run_settings_undo",
+    ):
+        assert tools[name]["inputSchema"]["type"] == "object"
+        assert len(tools[name]["description"]) < 400
+    assert tools["tavotto_run_settings_plan"]["inputSchema"]["required"] == [
+        "project_path",
+        "script",
+    ]
+    assert (
+        "tavotto_run_settings"
+        in tools["tavotto_open_figure"]["inputSchema"]["properties"]["argv"]["description"]
+    )
+
+
+def test_plan_compares_and_writes_nothing(project):
+    res = _plan(project, argv=["--n", "3"], env_set={"MY_FLAG": "1"})
+    body = _body(res)
+    assert body["changed"] is True and body["echo_digest"]
+    assert body["changes"]["argv"] == {"current": [], "proposed": ["--n", "3"]}
+    assert body["changes"]["env_set"]["proposed"] == {"MY_FLAG": "1"}
+    assert runconfig.default_config(_root(project), "fig1.py") is None
+    assert runenv.for_project(_root(project))["set"] == {}
+
+
+def test_apply_is_visible_to_the_readers_the_worker_uses(project):
+    digest = _body(_plan(project, argv=["--n", "3"], env_set={"MY_FLAG": "1"}))["echo_digest"]
+    out = _body(_apply(project, digest))
+    assert out["ok"] and out["undo_token"] and set(out["applied"]) == {"argv", "env"}
+    sel = runconfig.default_selection(_root(project), "fig1.py")
+    assert sel is not None and tuple(sel.argv) == ("--n", "3")
+    assert runenv.for_project(_root(project))["set"] == {"MY_FLAG": "1"}
+    again = _plan(project, argv=["--n", "3"], env_set={"MY_FLAG": "1"})
+    assert _body(again)["changed"] is False
+
+
+def test_apply_refused_when_settings_changed_after_plan(project):
+    digest = _body(_plan(project, argv=["--n", "3"]))["echo_digest"]
+    runenv.write(_root(project), {"set": {"OTHER": "x"}, "path_prepend": [], "dll_dirs": []})
+    res = _apply(project, digest)
+    assert _code(res) == "run_settings_changed"
+    assert runconfig.default_config(_root(project), "fig1.py") is None
+
+
+def test_apply_with_unknown_digest(project):
+    assert _code(_apply(project, "0" * 32)) == "run_settings_plan_unknown"
+
+
+@pytest.mark.parametrize("name", ["PYTHONHOME", "LD_PRELOAD", "PATH", "OPENAI_API_KEY"])
+def test_dangerous_env_names_refused_at_plan(project, name):
+    res = _plan(project, env_set={name: "x"})
+    assert _code(res).startswith("run_env_")
+    assert not bridge._RUN_PLANS
+
+
+def test_sensitive_run_arguments_refused(project):
+    cfg = runconfig.put(_root(project), "fig1.py", ["--token", "s3cret"], sensitive=True)
+    runconfig.set_default(_root(project), "fig1.py", cfg.id)
+    res = _plan(project, argv=["--n", "1"])
+    assert _code(res) == "run_arguments_sensitive"
+    # 同一脚本只改环境变量不受影响
+    assert _body(_plan(project, env_set={"A": "1"}))["changed"] is True
+
+
+def test_sensitive_set_after_plan_is_refused_at_apply(project):
+    digest = _body(_plan(project, argv=["--n", "1"]))["echo_digest"]
+    # 出方案之后用户把它换成了敏感配置：摘要变 → 拒绝（不论是哪一道先拦）
+    cfg = runconfig.put(_root(project), "fig1.py", ["--t", "x"], sensitive=True)
+    runconfig.set_default(_root(project), "fig1.py", cfg.id)
+    assert _code(_apply(project, digest)) in ("run_settings_changed", "run_arguments_sensitive")
+
+
+def test_undo_restores_previous_values(project):
+    root = _root(project)
+    runenv.write(root, {"set": {"KEEP": "1"}, "path_prepend": [], "dll_dirs": []})
+    first = runconfig.put(root, "fig1.py", ["--old"])
+    runconfig.set_default(root, "fig1.py", first.id)
+    digest = _body(_plan(project, argv=["--new"], env_set={"NEW": "2"}, env_clear=["KEEP"]))[
+        "echo_digest"
+    ]
+    token = _body(_apply(project, digest))["undo_token"]
+    assert runenv.for_project(root)["set"] == {"NEW": "2"}
+    assert tuple(runconfig.default_selection(root, "fig1.py").argv) == ("--new",)
+    back = _call("tavotto_run_settings_undo", {"undo_token": token})
+    assert _body(back)["ok"] is True
+    assert runenv.for_project(root)["set"] == {"KEEP": "1"}
+    assert tuple(runconfig.default_selection(root, "fig1.py").argv) == ("--old",)
+    assert _code(_call("tavotto_run_settings_undo", {"undo_token": token})) == (
+        "run_settings_undo_unknown"
+    )
+
+
+def test_undo_refused_after_later_change(project):
+    digest = _body(_plan(project, env_set={"A": "1"}))["echo_digest"]
+    token = _body(_apply(project, digest))["undo_token"]
+    runenv.write(_root(project), {"set": {"A": "9"}, "path_prepend": [], "dll_dirs": []})
+    assert _code(_call("tavotto_run_settings_undo", {"undo_token": token})) == (
+        "run_settings_changed"
+    )
+    assert runenv.for_project(_root(project))["set"] == {"A": "9"}
+
+
+def test_empty_argv_clears_default(project):
+    root = _root(project)
+    cfg = runconfig.put(root, "fig1.py", ["--x"])
+    runconfig.set_default(root, "fig1.py", cfg.id)
+    digest = _body(_plan(project, argv=[]))["echo_digest"]
+    _apply(project, digest)
+    assert runconfig.default_selection(root, "fig1.py") is None
+
+
+def test_bad_inputs(project, tmp_path):
+    assert _code(_plan(project)) == "bad_arguments"
+    assert (
+        _code(
+            _call(
+                "tavotto_run_settings_plan",
+                {"project_path": str(project), "script": "nope.py", "argv": ["a"]},
+            )
+        )
+        == "script_not_found"
+    )
+    assert _code(
+        _call(
+            "tavotto_run_settings_plan",
+            {"project_path": str(project), "script": "../x.py", "argv": ["a"]},
+        )
+    ) in ("script_not_found", "bad_arguments")
+    assert _code(
+        _call(
+            "tavotto_run_settings_plan", {"project_path": "/", "script": "fig1.py", "argv": ["a"]}
+        )
+    ) in ("path_out_of_scope", "path_denied", "ambiguous_workspace_root")

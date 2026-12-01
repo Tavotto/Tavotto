@@ -172,6 +172,7 @@ OPTIONAL_ENGINE_MODULES = (
     "reviewinbox",
     "reviewshare",
     "runconfig",
+    "runenv",
     "scriptargs",
     "specfix",
     "vecops",
@@ -8199,3 +8200,220 @@ def suggest_status(session_id: str, plan_id: object) -> dict:
         "by": applied.get("by") if applied else None,
         "stale": not applied and not _suggest_fresh(cp, session, plan),
     }
+
+
+# --------------------------------------------------------------------------- 运行设置（ADR 0221 修订 §十三-6）
+#: 与界面 / 修复工具 `set_run_arguments` / `set_run_environment` 同一份项目设置：运行参数 = `runconfig` 里这个脚本的默认配置
+#: （磁盘面板与以后每次不带 argv 的打开都读它），运行环境 = `runenv`（项目设置 `run_environment`）。
+RUN_SETTINGS_PLAN_LIMIT = 32
+_RUN_PLANS: dict[str, dict] = {}
+_RUN_UNDO: dict[str, dict] = {}
+
+
+def run_settings_available() -> bool:
+    rc, re_ = _optional_engine("runconfig"), _optional_engine("runenv")
+    return (
+        rc is not None
+        and re_ is not None
+        and all(hasattr(rc, n) for n in ("put", "set_default", "default_config", "validate_argv"))
+        and all(hasattr(re_, n) for n in ("clean", "for_project", "write"))
+    )
+
+
+def _require_run_settings():
+    if not run_settings_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能把运行参数存进项目设置；升级 Tavotto 后新开会话再试。",
+            code="run_settings_unavailable",
+        )
+    return _optional_engine("runconfig"), _optional_engine("runenv")
+
+
+def _run_settings_script(project: str, script: object) -> str:
+    try:
+        rel = engine_figcapture.normalize_relative_script(script)  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise BridgeError(str(exc), code="bad_arguments") from exc
+    full = os.path.realpath(os.path.join(project, rel))
+    root = os.path.realpath(project)
+    if not (_within(full, root) and os.path.isfile(full)):
+        raise BridgeError(
+            "项目里没有这个脚本（script 要写相对项目目录的路径）。", code="script_not_found"
+        )
+    return rel
+
+
+def _run_settings_state(rc, re_, project: str, script: str) -> dict:
+    try:
+        cfg = rc.default_config(project, script)
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    return {
+        "config_id": cfg.id if cfg else None,
+        "argv": list(cfg.argv) if cfg and cfg.argv is not None else [],
+        "sensitive": bool(cfg and cfg.sensitive),
+        "env": re_.for_project(project),
+    }
+
+
+def _run_settings_digest(project: str, script: str, current: dict, proposed: dict) -> str:
+    body = json.dumps(
+        {
+            "project": engine_config.normalize_path_identity(project),
+            "script": script,
+            "current": {k: current[k] for k in ("config_id", "argv", "env")},
+            "proposed": proposed,
+        },
+        sort_keys=True,
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:32]
+
+
+def _sensitive_refusal() -> BridgeError:
+    return BridgeError(
+        "用户把这个脚本的运行参数标成了敏感（口令 / 令牌），不能经插件改。",
+        code="run_arguments_sensitive",
+        recovery="请用户在 Tavotto 窗口的「运行参数」框里自己改；不要让用户把口令发给你。",
+    )
+
+
+def run_settings_plan(
+    target: str,
+    script: object,
+    *,
+    argv: object = None,
+    env_set: object = None,
+    env_clear: object = None,
+) -> dict:
+    rc, re_ = _require_run_settings()
+    project = check_scope(target)
+    if not os.path.isdir(project):
+        raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+    rel = _run_settings_script(project, script)
+    if argv is None and env_set is None and env_clear is None:
+        raise BridgeError("至少给 argv、env_set、env_clear 之一。", code="bad_arguments")
+    cur = _run_settings_state(rc, re_, project, rel)
+    proposed: dict = {}
+    if argv is not None:
+        _require_feature(SCRIPT_ARGV_FEATURE, "按精确参数运行脚本")
+        try:
+            tokens = list(rc.validate_argv(argv))
+        except rc.RunConfigError as exc:
+            raise _run_config_error(exc) from exc
+        if cur["sensitive"]:
+            raise _sensitive_refusal()
+        _check_argv_scope(tokens, project, rel)
+        proposed["argv"] = tokens
+    if env_set is not None or env_clear is not None:
+        clear = [] if env_clear is None else env_clear
+        if not isinstance(clear, list) or not all(isinstance(n, str) and n for n in clear):
+            raise BridgeError("env_clear 必须是变量名数组。", code="bad_arguments")
+        try:
+            wanted = re_.clean(set_vars=env_set)
+            set_names = {n.upper() for n in wanted.get("set", {})}
+            if {n.upper() for n in clear} & set_names:
+                raise BridgeError("同一个变量不能既设置又清除。", code="bad_arguments")
+            gone = {n.upper() for n in clear} | set_names
+            merged = {k: v for k, v in cur["env"]["set"].items() if k.upper() not in gone}
+            merged.update(wanted.get("set", {}))
+            re_.clean(set_vars=merged)  # 合并后整体再核一遍（个数上限、重名）
+        except re_.RunEnvError as exc:
+            raise BridgeError(str(exc), code=exc.code) from exc
+        proposed["env_set"] = merged
+    changes: dict = {}
+    if "argv" in proposed and proposed["argv"] != cur["argv"]:
+        changes["argv"] = {"current": cur["argv"], "proposed": proposed["argv"]}
+    if "env_set" in proposed and proposed["env_set"] != cur["env"]["set"]:
+        changes["env_set"] = {"current": cur["env"]["set"], "proposed": proposed["env_set"]}
+    out: dict = {"ok": True, "script": rel, "changed": bool(changes), "changes": changes}
+    if not changes:
+        out["echo_digest"] = None
+        return out
+    digest = _run_settings_digest(project, rel, cur, proposed)
+    _RUN_PLANS.pop(digest, None)
+    _RUN_PLANS[digest] = {"project": project, "script": rel, "proposed": proposed}
+    while len(_RUN_PLANS) > RUN_SETTINGS_PLAN_LIMIT:
+        _RUN_PLANS.pop(next(iter(_RUN_PLANS)))
+    out["echo_digest"] = digest
+    return out
+
+
+def run_settings_apply(target: str, echo_digest: object) -> dict:
+    rc, re_ = _require_run_settings()
+    project = check_scope(target)
+    plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
+    if plan is None or plan["project"] != project:
+        raise BridgeError(
+            "没有这份运行设置方案（不是这个项目的、已过期或进程重启过）；重新调 tavotto_run_settings_plan。",
+            code="run_settings_plan_unknown",
+        )
+    script, proposed = plan["script"], plan["proposed"]
+    cur = _run_settings_state(rc, re_, project, script)
+    if _run_settings_digest(project, script, cur, proposed) != echo_digest:
+        raise BridgeError(
+            "出方案之后这个项目的运行设置被改过了（桌面或别人）；没有写入。重新调 tavotto_run_settings_plan 再对照。",
+            code="run_settings_changed",
+        )
+    if "argv" in proposed and cur["sensitive"]:
+        raise _sensitive_refusal()
+    undo: dict = {"project": project, "script": script}
+    try:
+        if "argv" in proposed:
+            cfg = rc.put(project, script, proposed["argv"], source="mcp")
+            new_id = cfg.id if cfg else None
+            rc.set_default(project, script, new_id)
+            undo["argv"] = {"before": cur["config_id"], "after": new_id}
+        if "env_set" in proposed:
+            before = cur["env"]
+            after = {**before, "set": proposed["env_set"]}
+            try:
+                re_.write(project, after)
+            except Exception:
+                if "argv" in undo:  # 整体提交或整体不动
+                    rc.set_default(project, script, cur["config_id"])
+                raise
+            undo["env"] = {"before": before, "after": re_.for_project(project)}
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    except (OSError, ValueError) as exc:
+        raise BridgeError("运行设置没能保存。", code="run_settings_not_saved") from exc
+    token = "rs_" + uuid.uuid4().hex[:16]
+    _RUN_UNDO[token] = undo
+    _RUN_PLANS.pop(echo_digest, None)
+    return {
+        "ok": True,
+        "script": script,
+        "applied": [k for k in ("argv", "env") if k in undo],
+        "undo_token": token,
+    }
+
+
+def run_settings_undo(undo_token: object) -> dict:
+    rc, re_ = _require_run_settings()
+    undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
+    if undo is None:
+        raise BridgeError(
+            "没有这个 undo_token（已用过、不是这次进程里写的，或写错了）。",
+            code="run_settings_undo_unknown",
+        )
+    project, script = undo["project"], undo["script"]
+    cur = _run_settings_state(rc, re_, project, script)
+    if ("argv" in undo and cur["config_id"] != undo["argv"]["after"]) or (
+        "env" in undo and cur["env"] != undo["env"]["after"]
+    ):
+        raise BridgeError(
+            "那次写入之后运行设置又被改过，没有撤销（不替用户覆盖）。", code="run_settings_changed"
+        )
+    try:
+        if "argv" in undo:
+            rc.set_default(project, script, undo["argv"]["before"])
+        if "env" in undo:
+            re_.write(project, undo["env"]["before"])
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    except (OSError, ValueError) as exc:
+        raise BridgeError("运行设置没能恢复。", code="run_settings_not_saved") from exc
+    _RUN_UNDO.pop(undo_token, None)
+    return {"ok": True, "script": script, "restored": [k for k in ("argv", "env") if k in undo]}

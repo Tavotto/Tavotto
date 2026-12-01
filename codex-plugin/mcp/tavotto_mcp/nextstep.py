@@ -424,6 +424,14 @@ NO_NEXT: dict[str, str] = {
     "nothing_to_rewind": "这次绘图会话里没写入过任何东西，没有可退的；不用回退。",
     "rewind_unavailable": "装着的 Tavotto 还没有绘图会话账本，要用户升级后新开会话；单步撤销仍可用 undo_token。",
     "undo_token_required": "撤销要么给 tavotto_layout_annotate_apply 回的 undo_token，要么 session=true 回到这次绘图开始前。",
+    # 运行设置（ADR 0221 修订 §十三-6）
+    "run_settings_unavailable": "装着的 Tavotto 还没有运行设置能力，要用户升级后新开会话。",
+    "run_settings_plan_unknown": "方案不是这个项目的、已过期或进程重启过，重新调 tavotto_run_settings_plan 出一份。",
+    "run_settings_changed": "出方案 / 写入之后运行设置被桌面或别人改过；重新调 tavotto_run_settings_plan 按此刻的设置再对照，不要强写。",
+    "run_settings_undo_unknown": "这个 undo_token 已用过或不是本次进程写的，没有可撤销的；要改回去就重新出方案。",
+    "run_settings_not_saved": "项目设置没能写盘（磁盘或权限问题），不是 Agent 能修的事；如实告诉用户。",
+    "run_arguments_sensitive": "用户把这个脚本的运行参数标成了敏感，只能由用户在 Tavotto 窗口的「运行参数」框里改。",
+    "script_not_found": "项目里没有 script 指的脚本，error 已说明；请用户确认脚本的相对路径。",
     # 排版标注（ADR 0208 第 2 期）
     "bad_item": "排版标注描述写法不对，error 指出了是哪一项哪个字段，照 layout-annotate 说明改。",
     "layout_annotate_unavailable": "装着的 Tavotto 还没有排版标注能力，要用户升级后新开会话。",
