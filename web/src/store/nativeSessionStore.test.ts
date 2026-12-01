@@ -10,6 +10,7 @@ import {
   fetchNativeSessions,
   fetchPanels,
   fetchRuntimeAssets,
+  startNativeGgplot,
   terminateNativeSession,
   type CapturedFigureDescriptor,
   type FigureSnapshotInvalidation,
@@ -17,11 +18,12 @@ import {
   type NativeSessionInfo,
   type NativeSessionState,
 } from '@/lib/api'
-import { addRuntimePanelToCanvas } from '@/store/workspace'
+import { addRuntimePanelToCanvas, focusLayoutPanel } from '@/store/workspace'
 import { setCurrentProjectId } from '@/lib/session'
 import { beginRestore, resetRestoreGateForTests, settleRestore, useDocumentStore } from '@/store/documentStore'
 import { useFigurePickerStore } from '@/store/figurePickerStore'
 import { registerFigureExecutionConsumer } from '@/lib/figureExecutionEvents'
+import type { PanelObject } from '@/types/document'
 import { nativePanelState, sortSessions, useNativeSessionStore } from './nativeSessionStore'
 
 vi.mock('@/lib/api', async (orig) => {
@@ -36,6 +38,7 @@ vi.mock('@/lib/api', async (orig) => {
     continueNativeSession: vi.fn(),
     detachNativeSession: vi.fn(),
     terminateNativeSession: vi.fn(),
+    startNativeGgplot: vi.fn(),
     // 相邻 store 的副作用：本文件只量状态机，让它们安静成功
     fetchPanels: vi.fn().mockResolvedValue({ figures_dir: '', panels: [] }),
     fetchRuntimeAssets: vi.fn().mockResolvedValue({ assets: [] }),
@@ -43,7 +46,7 @@ vi.mock('@/lib/api', async (orig) => {
   }
 })
 
-vi.mock('@/store/workspace', () => ({ addRuntimePanelToCanvas: vi.fn() }))
+vi.mock('@/store/workspace', () => ({ addRuntimePanelToCanvas: vi.fn(), focusLayoutPanel: vi.fn() }))
 // These tests cover entry admission; replay deduplication belongs to the snapshot coordinator.
 vi.mock('./figureSnapshotInvalidation', () => ({ hasAcceptedFigureExecution: () => false }))
 const acceptedExecution = vi.fn()
@@ -702,6 +705,32 @@ describe('屏障 → build → 图进画布', () => {
     await vi.waitFor(() => expect(store().conflicts[`native-${ID}`]).toEqual(['Fig1']))
   })
 
+  it('reuses the saved ggplot panel on another canvas after starting its script again', async () => {
+    const figure = { ...desc('ggplot2-identified'), asset_id: 'runtime:plot.R#ggplot2-identified',
+      script: 'plot.R', capture_source: 'ggplot2' } satisfies CapturedFigureDescriptor
+    const doc = useDocumentStore.getState()
+    const saved: PanelObject = {
+      id: 'saved-r-figure', type: 'panel', fileId: figure.asset_id, fileKind: 'runtime',
+      x: 3, y: 6, w: 64, h: 38, nativeW: 100, nativeH: 80,
+      overrides: [{ gid: 'layer.1.scatter', prop: 'size', value: 81 }],
+    }
+    const oldCanvases = doc.canvases
+    useDocumentStore.setState({ canvases: [...oldCanvases, {
+      ...doc.doc, id: 'other-canvas', name: 'Saved R plot', objects: [structuredClone(saved)],
+    }] })
+    try {
+      vi.mocked(focusLayoutPanel).mockReturnValue(true)
+      const barrier = session({ capture_source: 'ggplot2', owner: 'desktop', state: 'barrier', sequence: 4 })
+      mockBuild.mockResolvedValue({ session: barrier, stems: {}, descriptors: [figure] })
+      store().applyEvent(barrier)
+      await vi.waitFor(() => expect(focusLayoutPanel).toHaveBeenCalledExactlyOnceWith(saved.id))
+      expect(mockAddPanel).not.toHaveBeenCalled()
+      expect(useDocumentStore.getState().canvases.at(-1)?.objects).toEqual([saved])
+    } finally {
+      useDocumentStore.setState({ canvases: oldCanvases })
+    }
+  })
+
   it('build 失败不改变会话状态（那归 SSE 管），只记一条原因', async () => {
     mockBuild.mockRejectedValue(apiError('native_session_disconnected'))
     store().applyEvent(session({ state: 'barrier', sequence: 4 }))
@@ -1006,5 +1035,64 @@ describe('面板与会话的关系（角标判据）', () => {
     // 以 editable 为准，那是对端报上来的事实
     const s = bound({ state: 'barrier', editable: false })
     expect(nativePanelState(s, 'runtime:fig.py#Fig1', 'native')).toBe('running')
+  })
+})
+
+describe('ggplot 卡片的堆叠与残留', () => {
+  const ggplot = (id: string, target: string, state: string, extra: object = {}) =>
+    ({ session_id: id, sequence: 1, state, owner: 'desktop', capture_source: 'ggplot2', target_display: target, descriptors: [], stems: [], ...extra }) as never
+  const missing = (packages: string) => ({ script_error: { message: 'x', code: 'r_packages_missing', params: { packages } } })
+
+  beforeEach(() => {
+    useNativeSessionStore.getState().clear()
+    vi.mocked(startNativeGgplot).mockReset()
+  })
+
+  it('同一脚本新起一次 ggplot 会话：自动收掉该脚本之前已结束的 ggplot 卡片，别的脚本的与还活着的不动', async () => {
+    useNativeSessionStore.setState({
+      sessions: {
+        old1: ggplot('old1', 'fig.R', 'failed', missing('ggplot2')),
+        old2: ggplot('old2', 'fig.R', 'ended'),
+        other: ggplot('other', 'other.R', 'ended'),
+        live: ggplot('live', 'fig.R', 'running_script'),
+      },
+    })
+    vi.mocked(startNativeGgplot).mockResolvedValue({ session: ggplot('fresh', 'fig.R', 'running_script', { sequence: 2 }) })
+    await useNativeSessionStore.getState().startGgplot({ script: 'fig.R', object: 'p', frame_pt: [1, 1] })
+    const ids = Object.keys(useNativeSessionStore.getState().sessions).sort()
+    expect(ids).toEqual(['fresh', 'live', 'other'])
+  })
+
+  it('任一处装包成功：收掉同一套 R 环境里缺的包都已装上的已结束卡片；还缺别的包的留着', () => {
+    const run = (script: string, extra: object = {}) => ({ script, object: 'p', frame_pt: [1, 1] as [number, number], ...extra })
+    useNativeSessionStore.setState({
+      sessions: {
+        a: ggplot('a', 'a.R', 'failed', missing('ggplot2, svglite')),
+        b: ggplot('b', 'b.R', 'failed', missing('ggplot2, jsonlite')),
+        c: ggplot('c', 'c.R', 'ended'),
+      },
+      ggplotLaunches: { a: run('a.R', { library: '' }), b: run('b.R') },
+    })
+    useNativeSessionStore.getState().settleInstalledPackages(['ggplot2', 'svglite'], {})
+    expect(Object.keys(useNativeSessionStore.getState().sessions).sort()).toEqual(['b', 'c'])
+  })
+
+  it('装进的是另一套 R / 包库、或不知道卡片用的哪套环境：缺包卡留着', () => {
+    const run = (script: string, extra: object = {}) => ({ script, object: 'p', frame_pt: [1, 1] as [number, number], ...extra })
+    useNativeSessionStore.setState({
+      sessions: {
+        lib: ggplot('lib', 'lib.R', 'failed', missing('ggplot2')),
+        rs: ggplot('rs', 'rs.R', 'failed', missing('ggplot2')),
+        unknown: ggplot('unknown', 'unknown.R', 'failed', missing('ggplot2')),
+        same: ggplot('same', 'same.R', 'failed', missing('ggplot2')),
+      },
+      ggplotLaunches: {
+        lib: run('lib.R', { library: '/other/lib' }),
+        rs: run('rs.R', { rscript: '/opt/R-4.4/bin/Rscript' }),
+        same: run('same.R', { library: ' /home/me/Rlib ' }),
+      },
+    })
+    useNativeSessionStore.getState().settleInstalledPackages(['ggplot2'], { library: '/home/me/Rlib' })
+    expect(Object.keys(useNativeSessionStore.getState().sessions).sort()).toEqual(['lib', 'rs', 'unknown'])
   })
 })

@@ -35,10 +35,12 @@ import {
   LEGACY_FRAME_OVERRIDE,
 } from '@/lib/figureFrame'
 import { modKey } from '@/lib/utils'
+import { rememberLayoutRevision } from '@/lib/layoutRevision'
 import { captureTelemetry } from '@/lib/telemetry'
 import {
   engineInvalidate,
   engineRender,
+  fetchLayout,
   enginePreviewPngSnapshot,
   fetchScriptBackedEnabled,
   panelSrc,
@@ -72,7 +74,10 @@ import type {
   ShapeObject,
   TextObject,
 } from '@/types/document'
-import { arrowHeads, emptyProject, isKnownObject, legacyHead, migrateToProject, objectLabel, objectRotation, type ArrowHeadType, type PathTextObject, type ProjectDocument } from '@/types/document'
+import {
+  arrowHeads, emptyProject, isKnownObject, legacyHead, migrateToProject, objectLabel, objectRotation,
+  type ArrowHeadType, type PathTextObject, type ProjectDocument,
+} from '@/types/document'
 import { findDocumentsForProjectFile, bindingForReuse, type ProjectFileBinding } from '@/lib/projectFile'
 import { isDocHeldElsewhere } from '@/lib/docPresence'
 import { useAssetStore } from './assetStore'
@@ -82,8 +87,10 @@ import {
   activeProjectFile,
   adoptSlotBaseline,
   dropRecentEntry,
+  getWindowHold,
   markProjectFileDirty,
   readAutosaveDoc,
+  reloadFromDisk,
   saveNowWithResult,
   isProjectConflictActive,
   setProjectFile,
@@ -100,7 +107,7 @@ import { alwaysSavedEnabled } from '@/lib/autosaveProject'
 import { captureSaveContext, reportSaveSkipped, stillCurrent, type SaveContext } from './saveContext'
 import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, retrySaveAction } from './saveFailureActions'
 import { useInteractionStore } from './interactionStore'
-import { aliasClearPlan } from '@/lib/aliasOverrides'
+import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
 import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
@@ -1048,12 +1055,28 @@ export async function openLayoutDocument(
   }
   const installed = await useDocumentStore
     .getState()
-    .switchDocument(doc, reuse ?? newId('d'), confirmLoss, { beforeInstall })
+    .switchDocument(doc, reuse ?? newId('d'), confirmLoss, { beforeInstall, fromProjectFile: !!projectFile })
   if (!installed) return aborted ? skipped() : false
   if (projectFile) setProjectFile(projectFile)
   afterSwitch()
   const s = useDocumentStore.getState()
   status(note('documentLoaded', { name: s.projectMeta.name, count: s.canvases.length }), 'done')
+  return true
+}
+
+/** Install the exact committed version while its original, clean binding is still current. */
+export async function reloadEditedProjectLayout(
+  ctx: SaveContext, name: string, expected: string, workingRevision: string | null,
+): Promise<boolean> {
+  if (!ctx.pj || !workingRevision) return false
+  const { file, revision } = await fetchLayout(name, ctx.pj)
+  const canInstall = () => stillCurrent(ctx) && activeProjectFile()?.dirty === false && !getWindowHold()
+  if (file !== ctx.file || !file || revision !== expected || !canInstall()) return false
+  // The commit already updated autosave. Reload it directly so switching layouts
+  // cannot flush the previously open copy over that revision.
+  if (!(await reloadFromDisk({ keepMine: false, expectedRevision: workingRevision, canInstall }))) return false
+  rememberLayoutRevision(name, revision, ctx.pj)
+  setProjectFile({ projectId: ctx.pj, name, file, revision, dirty: false }, ctx.documentId)
   return true
 }
 
@@ -1822,7 +1845,8 @@ export function clearOverrides(
   finishActiveGesture()
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return
-  const hit = targets.filter((t) =>
+  const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  const hit = sharedOverrideAddresses(manifest, targets).filter((t) =>
     !(isAdoptedPanel(panel) && t.gid === 'figure' && t.prop === 'frame') &&
     panel.overrides.some((p) => p.gid === t.gid && p.prop === t.prop),
   )
@@ -2190,6 +2214,16 @@ export function setColormapOverrides(
  */
 function pendingAliasClears(panel: PanelObject, patches: { gid: string; prop: string }[]) {
   return aliasClearPlan(panel.overrides, structuralPanelManifest(useRenderStore.getState(), panel), patches)
+}
+
+export function readPanelOverride(panel: PanelObject, gid: string, prop: string) {
+  const local = effectiveOverride(panel.overrides, gid, prop)
+  if (local || !panel.overrides.some((override) => override.prop === prop)) return local
+  const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  const addresses = sharedOverrideAddresses(manifest, [{ gid, prop }])
+  return panel.overrides.findLast((override) =>
+    override.prop === prop && addresses.some((address) => address.gid === override.gid),
+  )
 }
 
 function upsertOverrides(

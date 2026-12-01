@@ -300,6 +300,9 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "no_manifest": _reopen,
     "session_restore_failed": _reopen,
     "native_session_ended": _reopen,
+    "native_edit_connection_required": _ask(
+        "请在 Tavotto 打开对应的 R 图，在会话卡上点「允许 MCP 编辑」，完成后再重新打开这张图。"
+    ),
     "no_project": _reopen,
     "workspace_root_changed": _workspace_changed,
     "ambiguous_project": _session_choice,

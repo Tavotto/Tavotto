@@ -37,6 +37,8 @@ figure spec（两侧同源的规范化输入）：
      "scale": float,                 # 最终尺寸 / 原生尺寸，字号线宽都乘它
      "manifest": {...}|null,         # 引擎 manifest（矢量面板才有）
      "px_w": int|null,               # 位图源的像素宽
+     "raster_kind": {"status": "line_art"|"photo"|"combination"|"unknown",
+                     "basis": "user"|"auto"}|null,  # 位图的图类（ADR 0227；缺席 / 形状不对 = unknown，按今天判）
      "missing": bool, "stale": bool,
      "render_error": str|null,
      "unapplied_overrides": int,
@@ -336,12 +338,42 @@ def _check_panel_state(panel: dict, sink: _Sink) -> None:
         )
 
 
+#: 图类取值闭集与它在规范里的下限键（ADR 0227）。严格同源对：`preflight.ts` 的 `RASTER_KIND_FLOOR_KEYS`。
+RASTER_KIND_FLOOR_KEYS = {
+    "line_art": "min_raster_dpi_line_art",
+    "photo": "min_raster_dpi_photo",
+    "combination": "min_raster_dpi_combination",
+}
+
+
+def _panel_raster_kind(panel: dict) -> tuple[str, str] | None:
+    """面板的位图图类 `(status, basis)`；缺席、形状不对、取值在闭集外、`unknown` 一律 None（按今天判）。"""
+    fact = panel.get("raster_kind")
+    if not isinstance(fact, dict):
+        return None
+    status, basis = fact.get("status"), fact.get("basis")
+    if status not in RASTER_KIND_FLOOR_KEYS or basis not in ("user", "auto"):
+        return None
+    return status, basis
+
+
 def _check_panel_raster(panel: dict, profile: dict, sink: _Sink) -> None:
     pid = panel.get("id", "")
     rect = panel.get("rect_mm") or [0, 0, 0, 0]
     w_mm = _num_or(rect[2], 0.0)
     px_w = panel.get("px_w")
     min_dpi = _num_or(profile.get("min_raster_dpi"), 300)
+    # 图类（ADR 0227 §四）：用户确认了的，按该类下限判（没有就还是 min_raster_dpi）；只是自动识别的，
+    # 判据与今天逐字相同，仅当「看起来是线条图」且低于线条图下限时多一条建议级提示
+    kind = _panel_raster_kind(panel)
+    kind_floor = (
+        _num(profile.get(RASTER_KIND_FLOOR_KEYS[kind[0]])) or 0.0 if kind is not None else 0.0
+    )
+    # 阈值是哪条规则路径定的：只有按图类的那条才写进 detail（缺席 = `min_raster_dpi`），出处卡据此只引那一条
+    rule_path = None
+    if kind is not None and kind[1] == "user" and kind_floor > 0:
+        min_dpi = kind_floor
+        rule_path = RASTER_KIND_FLOOR_KEYS[kind[0]]
     if px_w and w_mm > 0:
         dpi = float(px_w) / (w_mm / 25.4)
         if dpi < min_dpi:
@@ -353,7 +385,23 @@ def _check_panel_raster(panel: dict, profile: dict, sink: _Sink) -> None:
                 # 显示格式跟 JS 走（+0.5 截断 = 正数的半数进位）。
                 message=("rasterDpi", {"dpi": str(int(dpi + 0.5)), "min": f"{min_dpi:g}"}),
                 object_ids=[pid],
-                detail={"dpi": _r2(dpi), "min_dpi": min_dpi},
+                detail={
+                    "dpi": _r2(dpi),
+                    "min_dpi": min_dpi,
+                    **({"rule_path": rule_path} if rule_path else {}),
+                },
+                worse=-dpi,
+            )
+        elif kind is not None and kind[0] == "line_art" and kind[1] == "auto" and dpi < kind_floor:
+            sink.add(
+                "raster-dpi-kind-hint",
+                f"这张位图看起来是线条图，等效分辨率 {dpi:.0f}dpi 低于线条图的 {kind_floor:g}dpi",
+                message=(
+                    "rasterDpiKindHint",
+                    {"dpi": str(int(dpi + 0.5)), "min": f"{kind_floor:g}"},
+                ),
+                object_ids=[pid],
+                detail={"dpi": _r2(dpi), "min_dpi": kind_floor},
                 worse=-dpi,
             )
     # 外部位图内部的文字字号无法可靠判定：如实报 not_verifiable，绝不假装通过

@@ -4385,6 +4385,131 @@
    "expected": []
   },
   {
+   "name": "legend-shared-box-measured-once",
+   "profile_id": "lab-publication-v1",
+   "panel_id": "p1",
+   "manifest": {
+    "stem": "Fig1",
+    "size_mm": [
+     128.0,
+     64.0
+    ],
+    "elements": [
+     {
+      "gid": "legend.right",
+      "role": "legend",
+      "label": "legend.right",
+      "draggable": false,
+      "bbox": [
+       0.5,
+       0.2,
+       0.35,
+       0.45
+      ]
+     },
+     {
+      "gid": "legend.right.1",
+      "role": "legend",
+      "label": "legend.right.1",
+      "draggable": false,
+      "bbox": [
+       0.53,
+       0.21,
+       0.29,
+       0.2
+      ],
+      "parent_gid": "legend.right"
+     },
+     {
+      "gid": "legend.right.2",
+      "role": "legend",
+      "label": "legend.right.2",
+      "draggable": false,
+      "bbox": [
+       0.53,
+       0.42,
+       0.29,
+       0.2
+      ],
+      "parent_gid": "legend.right"
+     },
+     {
+      "gid": "legend.right.1.title",
+      "role": "legend_text",
+      "label": "legend.right.1.title",
+      "draggable": false,
+      "bbox": [
+       0.55,
+       0.23,
+       0.1,
+       0.08
+      ],
+      "parent_gid": "legend.right.1"
+     },
+     {
+      "gid": "legend.right.2.entry.1.2",
+      "role": "legend_text",
+      "label": "legend.right.2.entry.1.2",
+      "draggable": false,
+      "bbox": [
+       0.55,
+       0.52,
+       0.12,
+       0.08
+      ],
+      "parent_gid": "legend.right.2"
+     },
+     {
+      "gid": "note",
+      "role": "text",
+      "label": "note",
+      "draggable": false,
+      "bbox": [
+       0.7,
+       0.31,
+       0.2,
+       0.1
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "text-overlap",
+     "severity": "warn",
+     "message": {
+      "key": "textOverlap",
+      "params": {
+       "a": "legend.right",
+       "b": "note",
+       "w": "19.2",
+       "h": "6.4"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "legend.right",
+      "note"
+     ],
+     "detail": {
+      "overlap_mm": [
+       19.2,
+       6.4
+      ],
+      "overlap_mm2": 122.88,
+      "certain": true,
+      "basis": "bbox",
+      "roles": [
+       "legend",
+       "text"
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "legend-over-data-scope",
    "profile_id": "lab-publication-v1",
    "panel_id": "p1",
