@@ -866,17 +866,17 @@
       "keptOldPlain": "当前仍为上一次整理的表格。",
       "restart": "重新开始",
       "reason": {
-        "max_turns": "来回改了很多轮还是不行",
-        "budget": "这次能用的次数到头了",
-        "tool_error_loop": "一直卡在同一个错误上",
-        "auth": "连不上 AI，请检查连接",
-        "quota": "AI 的额度用完了",
-        "refused": "AI 没有接这个请求",
-        "network": "网络不通，没连上 AI",
-        "internal": "出了点意外",
+        "max_turns": "多次调整后仍未完成",
+        "budget": "本次整理可用的次数已用完",
+        "tool_error_loop": "反复出现同一错误，已停止",
+        "auth": "无法连接 AI，请检查连接设置",
+        "quota": "AI 的可用额度已用完",
+        "refused": "AI 未接受该请求",
+        "network": "网络连接失败，未能连接 AI",
+        "internal": "发生了意外错误",
         "cancelled": "已取消",
-        "timeout": "等得太久，先停了",
-        "check_not_passed": "整理出的表没通过检查"
+        "timeout": "等待时间过长，已停止",
+        "check_not_passed": "整理出的表格未通过检查"
       },
       "basisB": "这张表由 AI 编写的脚本整理得到",
       "facts": "读取 {{read}} 行，写出 {{written}} 行，丢弃 {{dropped}} 行"

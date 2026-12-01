@@ -879,17 +879,17 @@
       "keptOldPlain": "The previous prepared table is still in use.",
       "restart": "Start over",
       "reason": {
-        "max_turns": "it took too many tries and still didn't work",
-        "budget": "this run's allowance is used up",
-        "tool_error_loop": "it kept hitting the same error",
-        "auth": "can't reach the AI, check the connection",
-        "quota": "the AI's quota is used up",
-        "refused": "the AI declined this request",
-        "network": "no network connection to the AI",
-        "internal": "something unexpected happened",
-        "cancelled": "cancelled",
-        "timeout": "it took too long, so it stopped",
-        "check_not_passed": "the prepared table didn't pass the check"
+        "max_turns": "Still not completed after several attempts",
+        "budget": "The attempts available for this preparation have been used up",
+        "tool_error_loop": "The same error kept recurring, so it was stopped",
+        "auth": "Unable to connect to AI. Check the connection settings",
+        "quota": "The AI quota has been used up",
+        "refused": "AI did not accept this request",
+        "network": "Network connection failed; AI could not be reached",
+        "internal": "An unexpected error occurred",
+        "cancelled": "Cancelled",
+        "timeout": "It took too long and was stopped",
+        "check_not_passed": "The prepared table did not pass the check"
       },
       "basisB": "this table was prepared by a script written by AI",
       "facts": "Read {{read}} rows, wrote {{written}} rows, discarded {{dropped}} rows"

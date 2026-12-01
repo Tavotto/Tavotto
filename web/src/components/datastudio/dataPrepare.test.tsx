@@ -222,7 +222,7 @@ describe('提交 → 轮询 → 出备选', () => {
     await mount()
     await submit()
     await tick()
-    expect(q('[data-prepare-round] [data-prepare-line]')!.textContent).toBe('AI 的额度用完了。')
+    expect(q('[data-prepare-round] [data-prepare-line]')!.textContent).toBe('AI 的可用额度已用完。')
     expect(q('[data-prepare-input]')).not.toBeNull()
     // 未知原因
     usePrepareStore.getState().clear()
@@ -268,7 +268,7 @@ describe('接着说', () => {
     await submit()
     await tick()
     const lines = [...document.querySelectorAll('[data-prepare-round] [data-prepare-line]')].map((e) => e.textContent)
-    expect(lines).toEqual(['网络不通，没连上 AI。当前仍为上一次整理的表格。'])
+    expect(lines).toEqual(['网络连接失败，未能连接 AI。当前仍为上一次整理的表格。'])
   })
   it('预算用完：如实说一句 + 「重新开始」；输入框不能再用', async () => {
     await ready()

@@ -196,8 +196,8 @@ describe('对话记录按轮显示', () => {
     })
     await mount()
     expect(qa('[data-prepare-round] [data-prepare-line]').map((e) => e.textContent)).toEqual([
-      'AI 的额度用完了。当前仍为上一次整理的表格。',
-      '网络不通，没连上 AI。当前仍为上一次整理的表格。',
+      'AI 的可用额度已用完。当前仍为上一次整理的表格。',
+      '网络连接失败，未能连接 AI。当前仍为上一次整理的表格。',
     ])
     expect(q('[data-prepare-input]')).not.toBeNull()
     await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'cancelled', items: [user(1, 'a')] }) } }))
