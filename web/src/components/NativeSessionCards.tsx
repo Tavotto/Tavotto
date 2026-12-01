@@ -1,3 +1,4 @@
+import { NativeGgplotDialogHost } from './left/NativeGgplotDialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Box, CircleAlert, CircleCheck, Pause, Play, TriangleAlert, Unplug, X } from '@/components/ui/icons'
@@ -56,15 +57,21 @@ export function NativeSessionCards() {
   const list = sortSessions(
     Object.values(sessions).filter((s) => s.capture_source === 'ggplot2' || s.owner !== 'desktop' || (!isNativeTerminal(s.state) && !surfaced(s))),
   )
-  if (!list.length) return null
   // 位置不在这里定：画布右上角的堆叠容器（App 的 `data-canvas-corner="top-right"`，缩放 → 会话卡 → 探针）
   // 给 12px 内距与宽度；此前这里自己 absolute 在 right-2 top-2，与快速编辑的缩放、探针互相压（2026-10-07 设计审计 §10.1）
+  // 对话框宿主始终挂在同一个位置、不跟着「有没有卡」换位：卡片请它重开对话框后，重新运行会收掉这张卡，
+  // 宿主一换位就重挂、正开着的对话框跟着没了
   return (
-    <div data-native-session-cards className="flex w-full min-h-0 flex-col gap-1.5 overflow-y-auto">
-      {list.map((s) => (
-        <SessionCard key={s.session_id} session={s} />
-      ))}
-    </div>
+    <>
+      {list.length > 0 && (
+        <div data-native-session-cards className="flex w-full min-h-0 flex-col gap-1.5 overflow-y-auto">
+          {list.map((s) => (
+            <SessionCard key={s.session_id} session={s} />
+          ))}
+        </div>
+      )}
+      <NativeGgplotDialogHost />
+    </>
   )
 }
 

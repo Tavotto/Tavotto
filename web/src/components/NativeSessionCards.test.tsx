@@ -361,13 +361,16 @@ describe('NativeSessionCards 缺 R 包', () => {
     expect(startNativeGgplot).toHaveBeenCalledTimes(1)
   })
 
-  it('重启后拿不到启动参数：不按 PATH 上的默认 R 去装，改请脚本库打开对话框让用户重选环境', async () => {
+  it('重启后拿不到启动参数：不按 PATH 上的默认 R 去装，弹出「用 R 运行」对话框让用户重选环境', async () => {
     put(missingR())
     render()
     await click('安装这些包')
     expect(installNativeGgplotPackages, '不知道当初用的哪套 R，不许装进默认环境').not.toHaveBeenCalled()
     expect(startNativeGgplot).not.toHaveBeenCalled()
-    expect(useNativeSessionStore.getState().ggplotDialogRequest).toBe('fig.R')
+    // 对话框挂在会话卡旁边：脚本列表那一行没挂载（别的左栏页 / 收起 / 搜索滤掉）也照样弹出来
+    await flush()
+    expect(useNativeSessionStore.getState().ggplotDialogRequest, '请求已被宿主接走').toBeNull()
+    expect(document.querySelector('[role="dialog"]')?.textContent, '弹出「用 R 运行」对话框').toContain('fig.R')
   })
 
   it('四态等高：两行各是固定行高（文件名行 h-6、一句话 + 按钮行 h-7），缺包 / 安装中不随状态跳', async () => {

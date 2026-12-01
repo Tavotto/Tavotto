@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import {
@@ -345,4 +345,20 @@ function missingFrom(e: unknown): string[] {
   return typeof params?.packages === 'string'
     ? params.packages.split(',').map((one) => one.trim()).filter(Boolean)
     : []
+}
+
+/**
+ * 卡片上的「安装这些包」「重新运行」拿不到启动参数时（刷新 / 换项目回来后）请重开的对话框。
+ * 挂在会话卡旁边、不挂在脚本列表的那一行上：那一行在别的左栏页、脚本区收起或被搜索滤掉时根本没挂载，
+ * 请求就没人接、按钮点了没反应（Codex 定向复核 P2）。对话框是弹窗，挂在哪里都一样显示。
+ */
+export function NativeGgplotDialogHost() {
+  const request = useNativeSessionStore((s) => s.ggplotDialogRequest)
+  const [script, setScript] = useState<string | null>(null)
+  useEffect(() => {
+    if (!request) return
+    setScript(request)
+    useNativeSessionStore.getState().requestGgplotDialog(null)
+  }, [request])
+  return script ? <NativeGgplotDialog script={script} onClose={() => setScript(null)} /> : null
 }

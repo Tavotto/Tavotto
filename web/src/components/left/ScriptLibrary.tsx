@@ -42,7 +42,6 @@ import {
   type ScriptRunState,
 } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
-import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { NativeGgplotDialog } from './NativeGgplotDialog'
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
@@ -312,13 +311,6 @@ function NotebookRow({ source }: { source: NotebookSource }) {
 function ForeignScriptRow({ source }: { source: ForeignSource }) {
   useTranslation('workspace')
   const [nativeOpen, setNativeOpen] = useState(false)
-  // 缺包卡上的「重新运行」拿不到启动参数时请这一行打开对话框（消费后清掉）
-  const requested = useNativeSessionStore((s) => s.ggplotDialogRequest === source.script)
-  useEffect(() => {
-    if (!requested) return
-    setNativeOpen(true)
-    useNativeSessionStore.getState().requestGgplotDialog(null)
-  }, [requested])
   return (
     <li className="flex items-center gap-1" data-foreign-script-row={source.script} data-foreign-language={source.language}>
       <button
