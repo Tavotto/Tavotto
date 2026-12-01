@@ -1,4 +1,4 @@
-import { useId, useState, type HTMLAttributes, type ReactNode } from 'react'
+import { useEffect, useId, useState, type HTMLAttributes, type ReactNode } from 'react'
 
 import { cn } from '@/lib/utils'
 import { ICON_SIZE } from './Icon'
@@ -33,6 +33,7 @@ export function TaskChecklist({
   busyIcon,
   bare = false,
   row = false,
+  collapsed = false,
   className,
   ...rest
 }: Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
@@ -45,9 +46,14 @@ export function TaskChecklist({
   bare?: boolean
   /** 步骤排成一行（只配 `bare`）：修改方案弹窗重改进行中，清单在图下面只占一行，不挤图的高度 */
   row?: boolean
+  /** 收成只剩标题行（对话里已经过去的那几轮）：从 `false` 变 `true` 时合上，之后用户仍可自己点开；不影响 `bare` */
+  collapsed?: boolean
 }) {
   const inline = bare && row
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(!collapsed)
+  useEffect(() => {
+    if (collapsed) setOpen(false)
+  }, [collapsed])
   const listId = useId()
   const total = steps.length
   const done = steps.filter((s) => s.state === 'done').length

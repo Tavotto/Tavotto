@@ -1,8 +1,10 @@
 /**
  * 按期刊检查的项目，导出对话框的**初值**跟着期刊走（用户 2026-11-11 拍板）：
  *
- * - 分辨率取期刊**最高一档**（`info.dpi_by_kind` 各图类与 `min_raster_dpi` 里最大的那个）：软件分不出这张图是
- *   线条图还是照片，取最高档哪类都满足；**只升不降**——用户自己的默认值更高就用他的。
+ * - 分辨率取期刊**最高一档**（`info.dpi_by_kind` 各图类、三条按图类的 `min_raster_dpi_<图类>` 与 `min_raster_dpi`
+ *   里最大的那个）：软件分不出这张图是线条图还是照片，取最高档哪类都满足；**只升不降**——用户自己的默认值更高就用他的。
+ *   导出里实际包含的图类都已定（`exportImageKinds`：用户确认的位图、没有图像元素的脚本图）时，改按这些图类
+ *   各自的门槛（按图类的路径，没有就 `min_raster_dpi`）取最高；任何一类拿不到数就整体回到最高一档（ADR 0227 §六）。
  * - 格式：期刊列了接受的格式（`info.formats_raw`）时，默认勾着、但期刊没列出的那一种换成期刊列出的同类格式
  *   （位图换位图、矢量换矢量；PDF + PNG → PDF + TIFF）。没列出的格式照样能勾，气泡里说期刊没列出它。
  *
@@ -11,6 +13,7 @@
  */
 import type { JournalFieldSource } from './journals'
 import { PPI_MAX, RASTER_FORMATS, type ExportFormat } from './exportRequest'
+import type { RasterKind } from './rasterKind'
 
 export interface JournalExportAdvice {
   /** 期刊名（气泡里说「X 未列出 PNG」） */
@@ -43,8 +46,19 @@ function formatOf(name: string): ExportFormat | null {
 
 const live = (s: JournalFieldSource | undefined) => (s && !s.unset ? s : undefined)
 
+/** 按图类的分辨率下限路径（ADR 0227 §五；`journals.ts` 的规则路径） */
+const KIND_PATHS: Record<RasterKind, string> = {
+  line_art: 'min_raster_dpi_line_art',
+  photo: 'min_raster_dpi_photo',
+  combination: 'min_raster_dpi_combination',
+}
+
+const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
+
 export function journalExportAdvice(
   binding: { journalRef?: { label: string }; journalSources?: Record<string, JournalFieldSource> } | null | undefined,
+  /** 导出里实际包含的图类（`exportImageKinds`）；缺省 / null = 有未定的，走期刊最高一档 */
+  kinds?: ReadonlySet<RasterKind> | null,
 ): JournalExportAdvice | null {
   if (!binding?.journalRef || !binding.journalSources) return null
   const src = binding.journalSources
@@ -53,12 +67,30 @@ export function journalExportAdvice(
   const byKind = live(src['info.dpi_by_kind'])?.value
   if (byKind && typeof byKind === 'object' && !Array.isArray(byKind)) {
     for (const [kind, v] of Object.entries(byKind as Record<string, unknown>)) {
-      if (typeof v === 'number' && Number.isFinite(v) && v > 0) dpiParts.push([kind, v])
+      if (positive(v)) dpiParts.push([kind, v])
     }
   }
   const floor = live(src.min_raster_dpi)?.value
-  if (!dpiParts.length && typeof floor === 'number' && Number.isFinite(floor) && floor > 0) dpiParts.push(['', floor])
-  const top = Math.max(0, ...dpiParts.map(([, v]) => v), typeof floor === 'number' ? floor : 0)
+  const kindFloor = (k: RasterKind): number | null => {
+    const v = live(src[KIND_PATHS[k]])?.value
+    return positive(v) ? v : null
+  }
+  // 按图类的路径也是期刊的一档（v2 事实折出来的，没有 `info.dpi_by_kind`），一并进「最高一档」
+  for (const k of Object.keys(KIND_PATHS) as RasterKind[]) {
+    const v = kindFloor(k)
+    if (v !== null) dpiParts.push([k.replace('_', ' '), v])
+  }
+  if (!dpiParts.length && positive(floor)) dpiParts.push(['', floor])
+  let top = Math.max(0, ...dpiParts.map(([, v]) => v), typeof floor === 'number' ? floor : 0)
+  // 实际包含的图类都已定、且每一类都有门槛（按图类的路径，没有就通用下限）：只取这些类里最高的
+  if (kinds && kinds.size) {
+    const need = [...kinds].map((k) => kindFloor(k) ?? (positive(floor) ? floor : null))
+    if (need.every((v): v is number => v !== null)) {
+      top = Math.max(...need)
+      dpiParts.length = 0
+      for (const k of kinds) dpiParts.push([k.replace('_', ' '), kindFloor(k) ?? (floor as number)])
+    }
+  }
   const dpi = top > 0 ? Math.min(top, PPI_MAX) : null
 
   let listed: Set<ExportFormat> | null = null

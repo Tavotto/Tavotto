@@ -695,7 +695,9 @@
         "mixed": "混有文字",
         "id": "编号"
       },
-      "pickHint": "点一下每列名字所在的那一行。"
+      "pickHint": "点一下每列名字所在的那一行。",
+      "pickFailed": "以第{{n}}行作为表头时无法确认这张表格。",
+      "pickFailedPrepare": "可在右侧输入要求，由 AI 整理该文件。"
     },
     "pick": {
       "recommended": "推荐"
@@ -719,6 +721,7 @@
       "allText": "这张表里都是文字，没有能画的数字。",
       "unreadable": "这个文件不是表格，读不了。",
       "failed": "这次没画出来，数据没问题。",
+      "failedData": "这次没画出来。",
       "cancelled": "已取消，这个文件没读完。",
       "readAgain": "重新读取",
       "stripInfo": "前 {{shown}} 行，共 {{total}} 行 · {{columns}} 列",
@@ -822,6 +825,62 @@
       "unavailable": "该模型无法连接，请换一个尝试",
       "current": "当前：{{name}}",
       "chosen": "你选的模型"
+    },
+    "privacy": {
+      "entry": "发送给 AI 的内容",
+      "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。",
+      "send": "「让 AI 整理数据」时，你写的要求、这份文件在项目里的路径和大小、文件的内容（开头、抽样的行，需要时是更多内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。"
+    },
+    "prepare": {
+      "placeholder": "请输入分析需求，可留空",
+      "placeholderMore": "可继续补充要求，例如仅保留前 100 帧",
+      "placeholderReply": "请输入回复",
+      "placeholderChoose": "请选择一项，或输入回复",
+      "choicesLabel": "可选回复",
+      "placeholderRetry": "请调整要求后重试，或直接重试",
+      "placeholderBusy": "整理完成后可继续补充要求",
+      "send": "发送",
+      "stop": "停止",
+      "threadLabel": "数据整理对话",
+      "defaultSaid": "按默认方式整理",
+      "asked": "需要你确认一个问题",
+      "stopped": "已停止整理",
+      "failedTitle": "整理未完成",
+      "step": {
+        "reading": "读取文件",
+        "writing": "编写脚本",
+        "running": "试运行",
+        "checking": "检查结果"
+      },
+      "phase": {
+        "reading": "正在读取文件…",
+        "readingMore": "正在按新的要求调整…",
+        "writing": "正在编写整理脚本…",
+        "running": "正在试运行…",
+        "checking": "正在检查结果…",
+        "cancelling": "正在停止…"
+      },
+      "cancelTip": "停止本次整理，原文件不会被修改。",
+      "ready": "整理完成",
+      "failed": "{{reason}}。",
+      "keptOld": "{{reason}}。当前仍为上一次整理的表格。",
+      "keptOldPlain": "当前仍为上一次整理的表格。",
+      "restart": "重新开始",
+      "reason": {
+        "max_turns": "多次调整后仍未完成",
+        "budget": "本次整理可用的次数已用完",
+        "tool_error_loop": "反复出现同一错误，已停止",
+        "auth": "无法连接 AI，请检查连接设置",
+        "quota": "AI 的可用额度已用完",
+        "refused": "AI 未接受该请求",
+        "network": "网络连接失败，未能连接 AI",
+        "internal": "发生了意外错误",
+        "cancelled": "已取消",
+        "timeout": "等待时间过长，已停止",
+        "check_not_passed": "整理出的表格未通过检查"
+      },
+      "basisB": "这张表由 AI 编写的脚本整理得到",
+      "facts": "读取 {{read}} 行，写出 {{written}} 行，丢弃 {{dropped}} 行"
     },
     "purpose": {
       "label": "目的",

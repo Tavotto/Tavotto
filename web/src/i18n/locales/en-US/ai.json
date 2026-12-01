@@ -706,7 +706,9 @@
         "mixed": "Mixed",
         "id": "ID"
       },
-      "pickHint": "Click the row that holds the column names."
+      "pickHint": "Click the row that holds the column names.",
+      "pickFailed": "The table could not be identified with row {{n}} as the header.",
+      "pickFailedPrepare": "You can enter a request on the right to have AI prepare this file."
     },
     "pick": {
       "recommended": "Recommended"
@@ -730,6 +732,7 @@
       "allText": "This table is all text, so there is nothing numeric to draw.",
       "unreadable": "This file is not a table and can't be read.",
       "failed": "That didn't draw. Your data is fine.",
+      "failedData": "That didn't draw.",
       "cancelled": "Cancelled. This file wasn't fully read.",
       "readAgain": "Read again",
       "stripInfo": "First {{shown}} rows of {{total}} · {{columns}} columns",
@@ -835,6 +838,62 @@
       "unavailable": "This model can't be reached; try another one",
       "current": "Currently {{name}}",
       "chosen": "The model you chose"
+    },
+    "privacy": {
+      "entry": "What is sent to AI",
+      "read": "“Understand data” sends the AI you connected the table name, the column names, each column's type and a statistical summary, and up to 20 text samples per column. The data rows themselves are not sent.",
+      "send": "With “Prepare data with AI”, what you write, this file's path in the project and its size, the file's contents (the first lines, sampled rows, and more when needed), and the script the AI writes and its run results are sent to the AI you connected."
+    },
+    "prepare": {
+      "placeholder": "Enter an analysis request (optional)",
+      "placeholderMore": "Add further requirements, e.g. keep only the first 100 frames",
+      "placeholderReply": "Enter a reply",
+      "placeholderChoose": "Choose an option or type a reply",
+      "choicesLabel": "Suggested replies",
+      "placeholderRetry": "Revise the request and retry, or retry directly",
+      "placeholderBusy": "Further requirements can be added once preparation is complete",
+      "send": "Send",
+      "stop": "Stop",
+      "threadLabel": "Data preparation conversation",
+      "defaultSaid": "Prepared with default settings",
+      "asked": "A question needs your confirmation",
+      "stopped": "Preparation stopped",
+      "failedTitle": "Preparation not completed",
+      "step": {
+        "reading": "Read file",
+        "writing": "Write script",
+        "running": "Trial run",
+        "checking": "Check result"
+      },
+      "phase": {
+        "reading": "Reading the file…",
+        "readingMore": "Adjusting to the new request…",
+        "writing": "Writing the preparation script…",
+        "running": "Running a trial…",
+        "checking": "Checking the result…",
+        "cancelling": "Stopping…"
+      },
+      "cancelTip": "Stop this preparation. The original file is not modified.",
+      "ready": "Preparation complete",
+      "failed": "{{reason}}.",
+      "keptOld": "{{reason}}. The previous prepared table is still in use.",
+      "keptOldPlain": "The previous prepared table is still in use.",
+      "restart": "Start over",
+      "reason": {
+        "max_turns": "Still not completed after several attempts",
+        "budget": "The attempts available for this preparation have been used up",
+        "tool_error_loop": "The same error kept recurring, so it was stopped",
+        "auth": "Unable to connect to AI. Check the connection settings",
+        "quota": "The AI quota has been used up",
+        "refused": "AI did not accept this request",
+        "network": "Network connection failed; AI could not be reached",
+        "internal": "An unexpected error occurred",
+        "cancelled": "Cancelled",
+        "timeout": "It took too long and was stopped",
+        "check_not_passed": "The prepared table did not pass the check"
+      },
+      "basisB": "this table was prepared by a script written by AI",
+      "facts": "Read {{read}} rows, wrote {{written}} rows, discarded {{dropped}} rows"
     },
     "purpose": {
       "label": "Purpose",

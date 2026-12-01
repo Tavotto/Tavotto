@@ -4739,3 +4739,52 @@ describe('导出左栏「版面预览」（论文真尺寸入版预览）', () =
     expect(sizeText).not.toContain('Journal Without Widths')
   })
 })
+
+describe('导出分辨率初值跟实际图类（ADR 0227 §六）：确认了图的种类，再打开时建议跟着变', () => {
+  const bindKinds = async (kind: 'photo' | 'line_art') => {
+    await act(async () => {
+      useUiStore.getState().setExportOpen(false)
+    })
+    await act(async () => {
+      useDocumentStore.getState().commit(literal('按期刊 + 图类'), (d) => {
+        const p = d.objects.find((o) => o.id === 'r1') as { rasterKind?: string }
+        p.rasterKind = kind
+        d.profile = {
+          id: 'journal-base-v1',
+          journalRef: { id: 'wiley-like', catalogRev: 1, retrieved: '2026-12-01', label: 'Wiley-like' },
+          journalSources: {
+            min_raster_dpi_photo: { value: 300, unset: false },
+            min_raster_dpi_line_art: { value: 600, unset: false },
+          } as never,
+        }
+      })
+    })
+    await act(async () => {
+      useUiStore.getState().setExportOpen(true)
+    })
+  }
+  const ppiText = () => ppiSelect()?.textContent ?? ''
+
+  it('先按照片打开 = 300；关上、确认成线条图再打开 = 600', async () => {
+    writeExportDefaults({ dpi: '150' })
+    await setupRaster([])
+    await bindKinds('photo')
+    expect(ppiText()).toContain('300')
+    await bindKinds('line_art')
+    expect(ppiText()).toContain('600')
+  })
+
+  it('图类没变：再打开不重套（同一文档同一期刊只套一次）', async () => {
+    writeExportDefaults({ dpi: '150' })
+    await setupRaster([])
+    await bindKinds('photo')
+    expect(ppiText()).toContain('300')
+    await act(async () => {
+      useUiStore.getState().setExportOpen(false)
+    })
+    await act(async () => {
+      useUiStore.getState().setExportOpen(true)
+    })
+    expect(ppiText()).toContain('300')
+  })
+})
