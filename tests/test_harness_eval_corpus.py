@@ -734,3 +734,21 @@ def test_live_mutants_are_caught():
             comp = S.composition(ref["items"], m["items"])
             sim = S.shape_similarity(tgray, S.objects_gray(objs, canvas["page"], hx_render))
             assert comp["f1"] < 1.0 or sim["edge_iou"] < 1.0, m["name"]
+
+
+@needs_fonts
+def test_live_loop_wiring_check_runs_plan_apply_render_and_counts_the_budget(tmp_path, monkeypatch):
+    """闭环接线自检（不叫模型）：一张标准答案经真工具层 plan → apply → render，额度各减 1；额度用完演练也过。"""
+    import argparse
+
+    _, S, hx_run = _numpy_mods()
+    _ = S
+    monkeypatch.setenv("EVAL_RESULTS", str(tmp_path))
+    monkeypatch.setattr(hx_run, "RESULTS", tmp_path)
+    assert hx_run.cmd_loop(argparse.Namespace(only="s01-single-receptor")) == 0
+    rows = [
+        json.loads(x) for x in (tmp_path / "Loop.jsonl").read_text(encoding="utf-8").splitlines()
+    ]
+    one, drill = rows[0], rows[-1]
+    assert one["plan_ok"] and one["apply_ok"] and one["render_ok"] and one["budget_ok"]
+    assert drill["drill"] and drill["seventh_plan_refused"] and drill["thirteenth_render_refused"]

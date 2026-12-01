@@ -101,6 +101,19 @@ describe('版式：宽矩形 + 左侧品牌画', () => {
     expect(q('[data-connect-ai-dialog]')!.textContent).toContain(cx('subtitle'))
   })
 
+  it('外发说明：批准原文逐字在（复刻那句等第 4 期上线再补），在随列表滚动的区里（不占固定高度），二级页里也在', async () => {
+    await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
+    const note = q('[data-connect-outbound]')!
+    expect(q('[data-connect-scroll]')!.contains(note)).toBe(true)
+    const paras = [...note.querySelectorAll('p')].map((p) => p.textContent)
+    expect(paras).toEqual([
+      '画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。',
+    ])
+    await click(q('[data-connect-vendor="openai"] [data-connect-action="methods"]'))
+    expect(q('[data-connect-step="openai"]')).toBeTruthy()
+    expect(q('[data-connect-outbound]')).toBeTruthy()
+  })
+
   it('左栏背景用品牌 token（不写字面色）', async () => {
     await render(<ConnectAiDialog open list="all" onClose={() => {}} />)
     expect(q('[data-connect-brand]')!.getAttribute('style')).toContain('var(--color-paper-ink)')

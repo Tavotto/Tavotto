@@ -66,6 +66,7 @@ def test_tool_names_mirror_handlers_and_engine_enum():
         "tavotto_layout_annotate_undo",
         "tavotto_layout_edit_plan",  # ADR 0212 第 5 期：同上
         "tavotto_layout_edit_apply",
+        "tavotto_layout_render",  # ADR 0223 §3.2：同上，走 `other` 桶
         "tavotto_suggest_plan",  # ADR 0214 第 3 期：同上
         "tavotto_suggest_apply",
         "tavotto_suggest_status",

@@ -4826,6 +4826,8 @@ export interface VectorEditResult {
   unhandled?: VectorEditUnhandled[]
   /** 没量到的子图：短号（P1、P2…）→ 原因码（后端 `vectormeasure`）；没有 = 都量到了 / 老后端 */
   unmeasured?: Record<string, string>
+  /** 这次生成里真的把画布截图发给了用户连的 AI（后端只在真发了才给 true；没有 = 没发 / 老后端）：卡上据此提示一次 */
+  screenshots_sent?: boolean
 }
 
 export interface VectorEditBody {
