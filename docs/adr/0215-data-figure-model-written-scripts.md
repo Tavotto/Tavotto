@@ -126,7 +126,7 @@ C 档不在第一期。
 4. 新隐私说明，采用草稿原文：「「让 AI 整理数据」时，AI 会读到这份文件的内容（开头、抽样的行，需要时是更多内容）和它写的脚本的运行结果；这些会发给你连接的 AI。」
    实现时外发范围若与这句有出入，要重新给维护者看；这句放在界面哪里、真页面长什么样，落地前仍要给维护者看。
 5. 采用之后才往项目里写文件——同意。
-6. 给 1.0 豁免，仍在默认关的实验开关（`ai.taf.enabled`）后面；分期顺序照第六节——同意。
+6. 给 1.0 豁免，仍在默认关的实验开关（`ai.taf.enabled`）后面；分期顺序照第六节——同意。（总开关已改为 `ai.data_figure.enabled` 并于 1.0 默认打开，子开关 `ai.data_figure.prepare` 仍默认关，见文末 2026-12-01 修订。）
 
 ## 修订（2026-11-28）：用户用自己的话说想分析什么——数据页要有对 Agent 说话的入口
 
@@ -187,7 +187,7 @@ C 档不在第一期。
 模型写的代码只经 `trial.run_python` 的受限子进程（循环线程里没有 `exec` / `import` 它）；密钥只在内存（`HttpModel` 与会话的 `Redactor`，写进 `prepare.py` 的内容含密钥就拒写）；`agent_runner` 与新模块保持纯标准库（Flask 父进程 import 链）。
 没有 IPC，`ai_data_prepare.inprocess_agent` 只剩测试用。
 
-**开关**：两个都显式 `true` 才可用（子开关 `ai.data_figure.prepare`，读 `config.ai_settings()["data_figure"]["prepare"] is True`；与在途 #2422 把数据出图总开关挪进去的 `ai.data_figure` 同一命名空间），缺一个一律 404。总开关（现在读 `ai_figure_edit.enabled()`，`app._data_prepare_gate` 里一处；`taf_disabled`）与本功能自己的子开关 `ai.data_figure.prepare`（`prepare_disabled`，默认关）。
+**开关**：两个都显式 `true` 才可用（子开关 `ai.data_figure.prepare`，读 `config.ai_settings()["data_figure"]["prepare"] is True`；与在途 #2422 把数据出图总开关挪进去的 `ai.data_figure` 同一命名空间），缺一个一律 404。总开关（当时读 `ai_figure_edit.enabled()`，`app._data_prepare_gate` 里一处；`taf_disabled`；现读 `ai.data_figure.enabled`，见文末 2026-12-01 修订）与本功能自己的子开关 `ai.data_figure.prepare`（`prepare_disabled`，默认关）。
 
 **状态机**：`running`（`phase` ∈ reading / writing / running / checking）→ `ready` / `failed`（`reason`）/ `cancelled`；`ready` →（接着说）`running` → `ready`；`ready` →（采用）`adopted`。
 `phase` 闭集：`reading writing running checking cancelling`。`reason` 闭集：`max_turns budget tool_error_loop auth quota refused network internal cancelled timeout check_not_passed`。
@@ -313,3 +313,9 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 
 **新增稳定码**：无（`asked` 只是 `last_round.reason` / 对话记录里的结局码）。看护 `tests/test_ai_data_prepare_dialogue.py`；`test_polling_has_only_closed_codes_and_integers` 的字段集合随之多两项。
 **盲区**：模型问不问、问得好不好只在真模型上才看得出来，剧本模型测不了；本期没有做真模型验收。
+
+## 修订（2026-12-01）：总开关换成 `ai.data_figure.enabled`（issue #2443）
+
+「从数据到图」自 1.0 起默认打开（[0178](0178-data-to-figure-v2.md) 2026-12-01 修订）。本功能的总闸随之由旧开关 `ai.taf.enabled` 改读 `ai.data_figure.enabled`（`app._data_prepare_master_enabled()`，`_data_prepare_gate` 与能力接口的 `data_prepare_available` 仍共用这一处）：显式 `false` 回 404 `taf_disabled`，缺省与显式 `true` 放行总闸。
+子开关 `ai.data_figure.prepare` 不变：只认显式 `true`、默认关，没开回 404 `prepare_disabled`，此时 `data_prepare_available` 为 `false` 且不探测连接。所以默认状态下「让 AI 整理数据」仍不可用；上文「两个都显式 `true` 才可用」「`ai.taf.enabled` 与子开关都显式为 true 才可达」现为「`ai.data_figure.enabled` 不是显式 `false`，且子开关显式为 `true`」。
+隐私两句原文不变，外发范围不变。
