@@ -568,6 +568,14 @@ export default interface Resources {
           "title": "原始点 + 均值",
           "why": "每个点都画出来，再标出各组均值，能同时看到差别和离散程度。"
         },
+        "ranking_bar": {
+          "title": "排序柱图",
+          "why": "每个类别一个值，从 0 起画，用柱的高低比较。"
+        },
+        "ranking_points": {
+          "title": "排序点图",
+          "why": "每个类别一个值，从高到低排好，看谁高谁低。"
+        },
         "scatter": {
           "title": "散点",
           "why": "每个点是一个观测，看两个量的关系。"

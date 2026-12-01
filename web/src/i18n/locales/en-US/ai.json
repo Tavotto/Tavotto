@@ -601,6 +601,14 @@
         "title": "Bars + error bars",
         "why": "The table already holds each group's mean, shown as bar height."
       },
+      "ranking_points": {
+        "title": "Ranked dots",
+        "why": "One value per category, sorted high to low, to see which is higher."
+      },
+      "ranking_bar": {
+        "title": "Ranked bars",
+        "why": "One value per category, compared by bar length; drawn from 0."
+      },
       "line_units": {
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."

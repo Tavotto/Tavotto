@@ -161,6 +161,9 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "line_err": ("coded", "trend", "点 + 连线 + 表里现成的误差线"),
     # 已汇总的分组表上的柱（从 0 起）+ 表里现成的误差线（G-053 / G-002）；不是推荐第一（G-050），所以任何用例的 `acceptable_top` 都不含它
     "bar_err": ("coded", "comparison", "均值柱 + 表里现成的误差线"),
+    # 每个类别恰好一行、只有一个数值、没有现成误差列：按值排好的点 / 柱（ADR 0178 修订 2026-11-28）。考卷预留的名字，画在 comparison 族里（`ranking` 族仍没有模板）
+    "ranking_bar": ("coded", "comparison", "按数值排序的条形"),
+    "ranking_points": ("coded", "comparison", "按数值排序的点图"),
     # legal_uncoded：模板画得出来、规则从不给
     "bar_points": ("legal_uncoded", "comparison", "均值柱 + 原始点"),
     "median_points": ("legal_uncoded", "comparison", "抖动点 + 中位数 / IQR"),
@@ -176,8 +179,6 @@ METHODS: dict[str, tuple[str, str, str]] = {
     "paired_lines": ("no_template", "paired", "配对连线 + 原始点"),
     "heatmap": ("no_template", "matrix", "热图"),
     "stacked_bar": ("no_template", "composition", "堆叠柱（构成）"),
-    "ranking_bar": ("no_template", "ranking", "按数值排序的条形"),
-    "ranking_points": ("no_template", "ranking", "按数值排序的点图"),
     "interval_errorbar": ("no_template", "interval", "点 + 给定上下限的区间线"),
     "trajectories": ("no_template", "trajectories", "逐个体轨迹 + 汇总线"),
     # missing：规则与模板都没有
@@ -219,6 +220,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
         if fam == "comparison":
             return "bar_err" if "bar" in main else "points_err"
         return {"trend": "line_err"}.get(fam)
+    if fam == "comparison" and d.get("order", "as_given") != "as_given":
+        return "ranking_bar" if "bar" in main else "ranking_points"
     if fam == "comparison":
         if "bar" in main:
             return "bar_points" if marks & {"jitter", "points"} else "bar_error"
@@ -357,6 +360,11 @@ def rules_run(
     def of(it: dict) -> str | None:
         # 响应里的 `values` 是界面回填用的那几项，不带误差列；误差列在 `error_column`
         col = it.get("error_column")
+        if it["title_code"] in (
+            "ranking_points",
+            "ranking_bar",
+        ):  # 响应的 `values` 不带 `order`：排序的这两种按码认
+            return it["title_code"]
         return classify({**it["values"], **({"err": col} if col else {})})
 
     methods = [of(it) for it in items]
@@ -523,7 +531,7 @@ def _lazy_candidates(profile, values, case: dict, conf: r.Confirmed) -> r.Candid
 
 #: 取自表里现成误差列的画法：不按列角色实例化，直接取规则给出的那份配方（`legal_universe`）。新增这类画法（带 `err` 的 coded 码）必须加进来，否则它走 `_shape`、
 #: 得到 None，规则给出的候选就不在全集里（`test_every_rules_candidate_is_in_its_legal_universe` 拦）
-ERR_METHODS = frozenset({"points_err", "line_err", "bar_err"})
+ERR_METHODS = frozenset({"points_err", "line_err", "bar_err", "ranking_points", "ranking_bar"})
 
 
 def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
@@ -553,7 +561,11 @@ def legal_universe(case: dict, root: Path) -> tuple[set[str], dict | None]:
         role.update(x=None, y=[vname], group=cname, facet=None, unit=None)
     out: set[str] = set()
     # 现成误差列的两种画法不按列角色实例化：哪一列是谁的误差由规则按列名配（`paired_error`），这里直接取规则给出的那份配方
-    by_err = {classify(c.recipe): c.recipe for c in cands.items if c.recipe.err}
+    by_err = {
+        classify(c.recipe): c.recipe
+        for c in cands.items
+        if c.recipe.err or c.recipe.order != "as_given"  # `ranking_*` 同理，取规则给出的那份
+    }
     for method, (status, _fam, _t) in METHODS.items():
         if status not in ("coded", "legal_uncoded"):
             continue
