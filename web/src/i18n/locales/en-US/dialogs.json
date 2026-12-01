@@ -1292,6 +1292,7 @@
         "sends": {
           "ai_assistant_invoked": "Invoking the assistant: whether it ran Codex, Claude or something else.",
           "mcp_tool_call": "An AI agent calling a Tavotto tool: which tool, whether it succeeded, a broad error category, a duration bucket and whether the host was Codex, Claude or something else. Never the tool's arguments or results (paths, script names, figure text).",
+          "ai_fix_session": "If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.",
           "app_started": "App start: desktop or browser build.",
           "canvas_created": "A new canvas: blank, from the project, or a copy.",
           "context_bar_multi_used": "The multi-selection bar: which button, and the size bucket of the selection.",

@@ -77,6 +77,11 @@ order: 270
   错误原文 / 会话 id；同意读同一份 `config.json`，插件不弹同意框（`unset` 的纯插件用户一个字节不发）；
   进程退出时 `flush(1.5)` 有界排空。**内嵌画布发起的调用（`origin="canvas"`）不记**——画布不发遥测；
   画布会调的工具都在 `server.CANVAS_TOOLS` 声明这个参数。看护：`tests/test_mcp_usage.py`、`web/e2e/mcp-canvas.spec.ts`。
+- **`ai_fix_session`（CONSENT_VERSION 5，ADR 0221 修订 §十三-7）出处只有一个**：`fixsession._settle`（审计与 trace 收尾之后）→
+  `fixsession._emit_telemetry` → `capture`；每个修复会话最多一条。属性全是闭集枚举 / 有界整数，词表（工具名 / 结果码 / 收尾码 / 提供方）在
+  `engine/fixtelemetry.py`，由 `tests/test_fixtelemetry.py` 与 `fixtools.REGISTRY`、工具错误码字面量（AST 扫）、`ai_catalog` 厂商 id 对拍；
+  **计数摊平成 `calls_<工具>` / `fails_<工具>` / `code_<码>` 独立整数属性，不放宽「没有 dict / list」**。工具结果只在 `run_tool` 里折成
+  （工具, 闭集码）计数进内存，结果文字一个字不进来；码表外 = `other`。加工具 / 加稳定错误码要同步 `fixtelemetry` 与代理契约。
 - **编辑埋点只有一个调用点**：`documentStore.pushHistory`（commit 与 endTxn
   的共同漏斗）。一次拖动 = 一条事务 = 一条历史 = **一个事件**，不是 120 次
   pointermove；预览平面不 commit，因此天然不产生事件。`edit_kind` 由**历史

@@ -49,6 +49,12 @@ BLOCKED_CODES = frozenset(
 class FixContext:
     session_id: str
     project_root: Path
+    #: 匿名统计 `ai_fix_session` 的内存计数 `{(工具名, 闭集结果码或 "ok"): 次数}` 与最后一次出错的 `(工具, 码)`（`engine/fixtelemetry`）；不含任何文字
+    tool_tally: dict = field(default_factory=dict)
+    last_error: tuple | None = None
+    #: 真生效的改动（工具名，按时间；回滚清空）与 AI 第一个动手装 / 钉的包 `(规范名, 版本约束)`：同样只供匿名统计，名字过名单才出去
+    fix_tools: list = field(default_factory=list)
+    fix_package: tuple | None = None
     #: 用户主目录；测试里一律给 tmp_path 假主目录，不碰真实的
     home: Path = field(default_factory=Path.home)
     #: 当前项目所用 Python 环境的前缀（可能在主目录外）
