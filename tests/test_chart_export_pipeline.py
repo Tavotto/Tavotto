@@ -323,8 +323,9 @@ def test_preview_and_export_both_refuse_a_different_actual_engine(project):
         "/api/export", json=_spec(original=_original(chart), filename="mismatch")
     )
     body = response.get_json()
-    # 同步导出沿用既有终局失败 HTTP 500；语义错误由稳定 code 表达。
-    assert response.status_code == 500, body
+    # 引擎身份不符是**语义冲突**（不是作业失败）：`_legacy_export_response` 把它
+    # 归进 409 那一档（与 chart_source_changed 同组），稳定 code 不变。
+    assert response.status_code == 409, body
     assert "chart_engine_mismatch" in _error_codes(body), body
     assert not list((root / "tavottofile" / "export").glob("mismatch.*"))
     assert (root / "chart.svg").read_bytes() == original
@@ -369,7 +370,9 @@ def test_source_changed_during_inspection_refuses_publication_and_preserves_exis
     monkeypatch.setattr(m, "_export_inspect", change_after_real_inspection)
     response = client.post("/api/export", json=request_for(high))
     body = response.get_json()
-    assert response.status_code == 500, body
+    # 发布守卫拒绝 = 并发冲突（源在检查期间被改），`_legacy_export_response`
+    # 把它归进 409 那一档；稳定 code 与「原文件零改动」的保证不变。
+    assert response.status_code == 409, body
     assert inspected == [True], "探针必须实际越过产物检查，再由发布守卫拒绝"
     assert "chart_source_changed" in _error_codes(body), body
     assert body.get("status") == "failed", body
