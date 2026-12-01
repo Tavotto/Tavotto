@@ -839,6 +839,12 @@
       "current": "Currently {{name}}",
       "chosen": "The model you chose"
     },
+    "understandingNotice": {
+      "ack": "Got it",
+      "ackHint": "Do not show this note again",
+      "stop": "Turn off",
+      "stopHint": "Stop using AI to understand data. It can be turned on again in the AI menu at the bottom left."
+    },
     "privacy": {
       "entry": "What is sent to AI",
       "read": "“Understand data” sends the AI you connected the table name, the column names, each column's type and a statistical summary, and up to 20 text samples per column. The data rows themselves are not sent.",

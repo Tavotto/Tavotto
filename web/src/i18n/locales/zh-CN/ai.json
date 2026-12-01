@@ -826,6 +826,12 @@
       "current": "当前：{{name}}",
       "chosen": "你选的模型"
     },
+    "understandingNotice": {
+      "ack": "已了解",
+      "ackHint": "不再显示此说明",
+      "stop": "停用",
+      "stopHint": "不再使用 AI 读懂数据，可在左下角的 AI 菜单中重新开启"
+    },
     "privacy": {
       "entry": "发送给 AI 的内容",
       "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。",
