@@ -1,0 +1,143 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createProjectFileCoordinator } from './projectFileCoordinator'
+import type { ProjectFileView } from './projectFileSession'
+
+const view = (): ProjectFileView => ({
+  version: 1, status: 'ok', intent_sequence: 0, binding: null,
+  edit: { known: true, axis: null, autosave_revision: null },
+})
+const address = { projectId: 'project_A', documentId: 'document_A' }
+function setup() {
+  const apply = vi.fn()
+  const read = vi.fn(async () => view())
+  const cancel = vi.fn(async () => ({ state: 'cancelled' }))
+  const reserve = vi.fn(async (_address, v: ProjectFileView, name: string) => ({
+    state: 'reserved' as const,
+    ticket: { sequence: 1, binding_sequence: 0, name, file: `tavottofile/${name}.json`,
+      autosave_revision: v.edit.autosave_revision, axis: v.edit.axis },
+  }))
+  const confirm = vi.fn(async () => ({ ...view(), state: 'bound' as const, intent_sequence: 1 }))
+  const active = vi.fn(() => true)
+  const coordinator = createProjectFileCoordinator({ read, reserve, confirm, cancel, apply, active })
+  const session = coordinator.install(address, 1)
+  return { coordinator, session, read, apply, cancel, reserve, confirm, active }
+}
+
+describe('production binding coordination', () => {
+  it('preserves edits made after the submitted snapshot', async () => {
+    const { coordinator: c, session: s, apply } = setup()
+    await c.read(s)
+    c.markEdited(s)
+    const write = c.capture(s)
+    const opts = await c.prepare(write, null)
+    c.markEdited(s)
+    expect(c.accepted(write, {
+      ...view(), state: 'bound', intent_sequence: 1,
+      edit: { known: true, axis: opts!.projectFileEdit.axis, autosave_revision: 'saved' },
+      binding: { sequence: 1, name: 'A', file: 'tavottofile/A.json', revision: 'named', dirty: false },
+    })).toBe(true)
+    expect(apply.mock.lastCall![1].dirty).toBe(true)
+    expect(c.capture(s).capture.axis).not.toEqual(opts!.projectFileEdit.axis)
+  })
+
+  it('rejects a late confirmation after reloading the same document', async () => {
+    const { coordinator: c, session: s, confirm, apply } = setup()
+    let release!: (value: Awaited<ReturnType<typeof confirm>>) => void
+    confirm.mockImplementationOnce(() => new Promise(resolve => { release = resolve }))
+    const intent = await c.reserve(s, 'A')
+    const confirmation = c.confirm(intent!, 'named')
+    c.install(address, 2)
+    release({ ...view(), state: 'bound', intent_sequence: 1,
+      binding: { sequence: 1, name: 'A', file: 'A', revision: 'named', dirty: false } })
+    expect(await confirmation).toBe(false)
+    expect(apply).not.toHaveBeenCalled()
+  })
+
+  it('cancels a reservation that completes after switching projects', async () => {
+    const { coordinator: c, session: s, reserve, cancel, active } = setup()
+    const original = reserve.getMockImplementation()!
+    reserve.mockImplementationOnce(async (...args) => {
+      active.mockReturnValue(false)
+      return original(...args)
+    })
+    await expect(c.reserve(s, 'A')).rejects.toThrow()
+    expect(cancel).toHaveBeenCalledWith(address, 1)
+  })
+
+  it('does not replace the writer base with an external slot revision', async () => {
+    const { coordinator: c, session: s, read } = setup()
+    read.mockResolvedValue({ ...view(), edit: { known: false, axis: null, autosave_revision: 'external' } })
+    await expect(c.prepare(c.capture(s), 'original')).rejects.toThrow()
+  })
+
+  it('retains an unsuccessful confirmation for a metadata-only retry', async () => {
+    const { coordinator: c, session: s, confirm, reserve } = setup()
+    const intent = await c.reserve(s, 'A')
+    confirm.mockRejectedValueOnce(new Error('offline'))
+    await expect(c.confirm(intent!, 'named')).rejects.toThrow('offline')
+    expect(await c.confirm(intent!, 'named')).toBe(true)
+    expect(reserve).toHaveBeenCalledTimes(1)
+    expect(confirm).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not turn a legacy backend into a metadata failure when its PUT has no binding receipt', async () => {
+    const { coordinator: c, session: s, read } = setup()
+    read.mockResolvedValue({ status: 'unsupported' } as never)
+    const write = c.capture(s)
+    expect(await c.prepare(write, null)).toBeUndefined()
+    c.accepted(write)
+    expect(c.unsupported(s)).toBe(true)
+    expect(await c.prepare(c.capture(s), 'saved')).toBeUndefined()
+  })
+
+  it('rejects an old write resumed after the same address was reinstalled', async () => {
+    const { coordinator: c, session: s } = setup()
+    await c.read(s)
+    const preparing = c.prepare(c.capture(s), null)
+    c.install(address, 2)
+    await expect(preparing).rejects.toThrow('project_file_unavailable')
+  })
+
+  it('uses the verified body and actual server view to recover legacy metadata', async () => {
+    const { coordinator: c, session: s, read } = setup()
+    const legacy = { ...view(), edit: { known: false, axis: null, autosave_revision: 'legacy' } }
+    read.mockResolvedValue(legacy)
+    const prepared = await c.prepare(c.capture(s), 'legacy')
+    expect(prepared?.projectFileEdit.axis).not.toBeNull()
+    expect(prepared?.projectFileRecovery).toEqual({ revision: 'legacy', expected: legacy })
+  })
+
+  it('does not publish the previous target while reserving an explicit open', async () => {
+    const { coordinator: c, session: s, read, apply } = setup()
+    read.mockResolvedValue({ ...view(), binding: { sequence: 1, name: 'previous', file: 'previous.json', revision: 'old', dirty: false } })
+    await c.reserve(s, 'opened')
+    expect(apply).not.toHaveBeenCalled()
+  })
+
+  it('cancels an older reservation returned after a newer save-as intent', async () => {
+    const { coordinator: c, session: s, reserve, cancel } = setup()
+    const implementation = reserve.getMockImplementation()!
+    let entered!: () => void
+    const started = new Promise<void>(resolve => { entered = resolve })
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    reserve.mockImplementationOnce(async (...args) => {
+      entered()
+      await gate
+      return implementation(...args)
+    })
+    const older = c.reserve(s, 'A')
+    const rejected = expect(older).rejects.toThrow()
+    await started
+    reserve.mockImplementationOnce(async (...args) => {
+      const result = await implementation(...args)
+      return { ...result, ticket: { ...result.ticket, sequence: 2 } }
+    })
+    const newer = await c.reserve(s, 'B')
+    release()
+    await rejected
+    expect(newer?.ticket.sequence).toBe(2)
+    expect(cancel).toHaveBeenCalledWith(address, 1)
+    expect(c.hasPending(s)).toBe(true)
+  })
+})

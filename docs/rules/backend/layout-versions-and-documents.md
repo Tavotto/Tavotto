@@ -147,6 +147,9 @@ order: 200
   读取与确认使用 `contained_path` 返回的实际路径。解析后超出对应项目根或数据根、或落在不同文档锁带
   的候选按不存在处理；列表也跳过这些候选。票据中的保存目标仍是项目规范位置，提交时再核对仍有效的票据。
   DELETE `/intent/<sequence>` 只取消相应的待确认意图。看护：`tests/test_layout_project_file_http.py`。
+  项目自动写入在命名文件锁内完成正文提交与 `commit_project_layout`：只接受同一次槽位保存的
+  编辑轴、工作修订和意图序号，更晚的预留不能被旧回执改绑。正文已落盘而关联元数据写入失败时，
+  保留 `project_layout.state=saved`，以 `project_file.state=unavailable` 单独报告；看护 `tests/test_autosave_into_project.py`。
 - **单一存储：schema 4 与 schema 3 同一套目录 / 列表 / 版本历史（#1920 合同，ADR 0182 §3）**：
   正文 `schema` 号是唯一区分——命名保存、自动保存槽位、版本时间线、项目包与「打开」列表
   都不按格式分叉，没有 `documents/v4` 命名空间、没有第二套文档端点或会话域。schema 4 只表示

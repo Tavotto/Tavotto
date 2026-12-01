@@ -436,7 +436,7 @@ const errorBody = (res: Response): Promise<Record<string, unknown>> =>
  * `pj` 显式给出时用它，不用全局当前项目：见 `session.apiUrlFor` 的说明——
  * 排队稍后才发出的写入，属于**排队那一刻**的项目。`undefined` = 用全局的。
  */
-async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null): Promise<T> {
+async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true): Promise<T> {
   const res =
     pj === undefined
       ? await fetch(apiUrl(url), withProject(init))
@@ -450,7 +450,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null)
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body, pj)
+    if (recoverProject) noteProjectGone(res.status, body, pj)
     noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
@@ -1237,11 +1237,15 @@ async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T
   }
 }
 
-/** 后端工作副本元信息；与可携的 schema 3/4 正文分离。只有明确 404 才兼容旧本机绑定。 */
+/**
+ * 后端工作副本元信息；与可携的 schema 3/4 正文分离。
+ * 这四个请求不触发全局项目恢复：保存协调层按文档安装代次处理错误，
+ * 已过期的读/取消请求（包括同项目重新打开）没有切换窗口的权限。
+ */
 export async function fetchProjectFile(documentId: string, pj: string): Promise<ProjectFileRead> {
   try {
     const value = await projectFileRequest(signal => jsonFetch<ProjectFileRead>(
-      `/api/layout-session/project-file/${encodeURIComponent(documentId)}`, { signal }, pj,
+      `/api/layout-session/project-file/${encodeURIComponent(documentId)}`, { signal }, pj, false,
     ))
     if (validProjectFileView(value)) return value
     // A structureless reply (old backend / proxy / catch-all 200) means the
@@ -1282,7 +1286,7 @@ export async function reserveProjectFile(documentId: string, pj: string, body: {
   try {
     return await projectFileRequest(signal => jsonFetch<ProjectFileReservation>(`/api/layout-session/project-file/${encodeURIComponent(documentId)}/reserve`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
-    }, pj))
+    }, pj, false))
   } catch (error) {
     if (error instanceof ApiError && error.status === 404) return { state: 'unsupported' }
     throw error
@@ -1293,12 +1297,12 @@ export const confirmProjectFile = (documentId: string, pj: string, body: {
   name: string; intent_sequence: number; revision: string
 }) => projectFileRequest(signal => jsonFetch<ProjectFileResult>(
   `/api/layout-session/project-file/${encodeURIComponent(documentId)}/confirm`,
-  { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }, pj,
+  { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }, pj, false,
 )).then(validProjectFileResult)
 
 export const cancelProjectFile = (documentId: string, pj: string, sequence: number) =>
   projectFileRequest(signal => jsonFetch<{ state: 'cancelled' | 'superseded' }>(
-    `/api/layout-session/project-file/${encodeURIComponent(documentId)}/intent/${sequence}`, { method: 'DELETE', signal }, pj,
+    `/api/layout-session/project-file/${encodeURIComponent(documentId)}/intent/${sequence}`, { method: 'DELETE', signal }, pj, false,
   ))
 
 /** 读到的一份自动保存：`revision` 来自响应头，是后续写入的基线 */

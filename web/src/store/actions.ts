@@ -86,7 +86,6 @@ import {
   readAutosaveDoc,
   saveNowWithResult,
   isProjectConflictActive,
-  setProjectFile,
   useDocumentStore,
   writesBlocked,
   type CommitOptions,
@@ -1048,9 +1047,8 @@ export async function openLayoutDocument(
   }
   const installed = await useDocumentStore
     .getState()
-    .switchDocument(doc, reuse ?? newId('d'), confirmLoss, { beforeInstall })
+    .switchDocument(doc, reuse ?? newId('d'), confirmLoss, { beforeInstall, projectFileOpen: projectFile })
   if (!installed) return aborted ? skipped() : false
-  if (projectFile) setProjectFile(projectFile)
   afterSwitch()
   const s = useDocumentStore.getState()
   status(note('documentLoaded', { name: s.projectMeta.name, count: s.canvases.length }), 'done')

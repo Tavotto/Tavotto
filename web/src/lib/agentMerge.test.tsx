@@ -11,6 +11,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   fetchAgentAdditions: vi.fn(),
   fetchLayoutList: vi.fn(async () => ({ names: [], modified: {} })),
   saveLayout: vi.fn(),
+  fetchProjectFile: vi.fn(async () => ({ status: 'unsupported' })),
 }))
 
 import { ApiError, fetchAgentAdditions, saveLayout, type AgentCanvasDiff } from '@/lib/api'

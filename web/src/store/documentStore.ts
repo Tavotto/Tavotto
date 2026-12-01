@@ -1,3 +1,5 @@
+import { createProjectFileCoordinator, type BindingSession, type BindingWrite, type BindingIntent } from '@/lib/projectFileCoordinator'
+import type { ProjectFileResult } from '@/lib/projectFileSession'
 import { create } from 'zustand'
 import { sameFigureInputs, validFigureSnapshot, type FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
 import { figureExecutionOwnerKey } from '@/lib/capturedFigureSources'
@@ -5,7 +7,7 @@ import { perfSpan } from '@/perf/core'
 import { enablePatches, produceWithPatches, type Patch } from 'immer'
 import * as history from '@/lib/history'
 import { rebaseToCurrentNative, sizeBasisOf, type SizeBasis } from '@/lib/panelNativeSize'
-import { fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
+import { ApiError, fetchProjectFile, reserveProjectFile, confirmProjectFile, cancelProjectFile, fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type AutosaveProbe } from '@/lib/api'
 import { DOC_INDEX_KEY, isForeignDocument, recordedProjectOf } from '@/lib/docOwnership'
 import { planSavedChartSources, type ChartSourceReceipt } from '@/lib/chartSourceReceipts'
 import { containsChartState } from '@/lib/documentFormat'
@@ -742,6 +744,8 @@ interface DocumentState {
  * `reason` 只在「普通」取代一次未落定的恢复时用（默认 `explicit`）。
  */
 export interface SwitchOptions {
+  projectFileOpen?: ProjectFileBinding
+  projectFileDirty?: boolean
   /** 时间线还原是对当前排版的编辑，不能借换文档清掉编辑权。 */
   editCurrent?: boolean
   placeholder?: boolean
@@ -1331,6 +1335,12 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       if (flushAutosave() === 'error' && hadContent && confirmLoss && !(await confirmLoss())) {
         return false
       }
+      // Reopening the same named file must finish its outgoing write before confirming
+      // the read revision. Other installations supersede old captures without waiting.
+      if (nextId === get().documentId && opts?.projectFileOpen) {
+        await disk.whenIdle()
+        if (get().loadSeq !== loadSeq) return false
+      }
     }
     const pd = migrateToProject(next)
     if (!pd) return false
@@ -1346,6 +1356,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     }
     if (editBlocked()) return false
     // 换文档 = 挂起结束（上面那次 flush 已经按挂起跳过了，旧文档的编辑随它一起放弃）
+    const leavingBinding = currentBindingSession()
+    if (leavingBinding) {
+      void bindingCoordinator.cancel(leavingBinding)
+      unconfirmedOpens.delete(leavingBinding)
+    }
     autosaveSuspendedFor = null
     // 编辑权属于「那份排版」：换到哪份都清（只读状态不跟着带过去）
     windowHold = null
@@ -1355,6 +1370,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     // 必须排在上面那次 flush 之后：那一次写的是**旧**文档，它属于旧项目。
     // 占位文档没有归属：转正（`settleRestore`）或被真文档取代时才定
     if (!placeholder) adoptDocumentOwner(nextId)
+    const bindingOwner = projectOfDoc().id ?? currentProjectId()
+    if (!placeholder && bindingOwner) bindingCoordinator.install({ projectId: bindingOwner, documentId: nextId }, get().loadSeq + 1)
     const active = pd.canvases.find((c) => c.id === pd.activeCanvasId) ?? pd.canvases[0]
     if (token) installingUnderToken = true
     try {
@@ -1376,7 +1393,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
         windowHold: null,
         loadSeq: get().loadSeq + 1,
         lastPersisted: null,
-        projectFile: readProjectFile(nextId),
+        projectFile: opts?.projectFileOpen ?? readProjectFile(nextId),
         past: [],
         future: [],
         txn: null,
@@ -1385,6 +1402,19 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       writeCurrentId(nextId)
       // 广播「我端着这份了」：别的标签页也开着同一个 documentId 时会回音报警
       announceDocOpen(nextId)
+      // Token installation is synchronous; network reads must not keep this global gate open.
+      installingUnderToken = false
+      const installedSeq = get().loadSeq
+      if (opts?.projectFileOpen) await bindOpenedProjectFile(opts.projectFileOpen)
+      else await hydrateProjectFile().catch(() => {
+        if (get().loadSeq === installedSeq) set({ restoreMetaIssue: { docId: nextId, pj: bindingOwner } })
+      })
+      if (get().loadSeq !== installedSeq) return false
+      const installedBinding = currentBindingSession()
+      if (installedBinding && bindingCoordinator.hasPending(installedBinding)) {
+        set({ restoreMetaIssue: { docId: nextId, pj: bindingOwner } })
+      }
+      if (opts?.projectFileDirty) markProjectFileDirty()
       // 新文档立刻落一次快照，这样它马上出现在「最近文档」里
       flushAutosave()
     } finally {
@@ -1691,8 +1721,9 @@ const isCurrentDoc = (id: string) => useDocumentStore.getState().documentId === 
 function afterWriteOk(
   id: string,
   savedAt: number,
-  meta?: { pj?: string | null; metadata?: PersistedMetadata; figureSnapshots?: Record<string, FigureSnapshot>; chartSources?: ChartSourceReceipt[]; snapshotContext?: FigureSnapshotSaveContext },
+  meta?: { pj?: string | null; metadata?: PersistedMetadata; figureSnapshots?: Record<string, FigureSnapshot>; chartSources?: ChartSourceReceipt[]; snapshotContext?: FigureSnapshotSaveContext; bindingWrite?: BindingWrite; projectFile?: ProjectFileResult },
 ): void {
+  if (meta?.bindingWrite) bindingCoordinator.accepted(meta.bindingWrite, meta.projectFile)
   if (meta?.snapshotContext) {
     mergeSavedChartSources(meta.snapshotContext, meta.chartSources)
     mergeSavedFigureSnapshots(meta.snapshotContext, meta.figureSnapshots)
@@ -1706,6 +1737,8 @@ function afterWriteOk(
     }
   }
   if (!isCurrentDoc(id)) return
+  if (meta?.bindingWrite && (!bindingCoordinator.current(meta.bindingWrite.session)
+    || useDocumentStore.getState().loadSeq !== meta.bindingWrite.session.loadSeq)) return
   // 元数据没落成 ≠ 正文没存下：另开一根轴，不碰 saveState；下次这份保存成功时清掉
   // 回包的 pj 是排队那一刻的：A 项目的排队保存在界面切到 B（恰好同一个 documentId）之后才完成时，
   // 它的元数据结局不属于现在开着的这份——只按 id 判会把 A 的失败挂到 B 头上。比的是这份排版**现在**的归属项目
@@ -1713,7 +1746,9 @@ function afterWriteOk(
   if (pj === (projectOfDoc().id ?? currentProjectId())) {
     const prevMeta = useDocumentStore.getState().restoreMetaIssue
     // `owner_unknown`（正文写下了、归属 / 晋升没记：项目在后端已经没了）与 `failed` 一样是「下次自动恢复信息没更新」
-    if (meta?.metadata === 'failed' || meta?.metadata === 'owner_unknown') {
+    if (meta?.metadata === 'failed' || meta?.metadata === 'owner_unknown'
+      || (meta?.bindingWrite && !bindingCoordinator.unsupported(meta.bindingWrite.session)
+        && meta.projectFile?.state !== 'accepted' && meta.projectFile?.state !== 'bound')) {
       useDocumentStore.setState({ restoreMetaIssue: { docId: id, pj } })
     } else if (prevMeta && prevMeta.docId === id && meta?.metadata !== undefined) {
       useDocumentStore.setState({ restoreMetaIssue: null })
@@ -1724,16 +1759,139 @@ function afterWriteOk(
   emitActivity({ kind: 'document.saved' })
 }
 
+const forkBindingOwners = new Map<string, { documentId: string; loadSeq: number; pj: string }>()
+const unconfirmedOpens = new Map<BindingSession, ProjectFileBinding>()
+const bindingCoordinator = createProjectFileCoordinator({
+  unavailable: () => new ApiError(t('save.projectBindingUnavailable', { ns: 'workspace' }), 503, { code: 'session_unavailable' }),
+  active: (session) => {
+    const state = useDocumentStore.getState()
+    const owner = forkBindingOwners.get(session.address.documentId)
+    return (state.documentId === session.address.documentId && state.loadSeq === session.loadSeq
+      || owner?.documentId === state.documentId && owner.loadSeq === state.loadSeq && owner.pj === session.address.projectId)
+      && currentProjectId() === session.address.projectId
+  },
+  read: (a) => fetchProjectFile(a.documentId, a.projectId),
+  reserve: (a, view, name) => reserveProjectFile(a.documentId, a.projectId, {
+    name, autosave_revision: view.edit.autosave_revision, axis: view.edit.axis,
+    expected_binding_sequence: view.binding?.sequence ?? null,
+  }),
+  confirm: (a, ticket, revision) => confirmProjectFile(a.documentId, a.projectId, {
+    name: ticket.name, intent_sequence: ticket.sequence, revision,
+  }),
+  cancel: (a, sequence) => cancelProjectFile(a.documentId, a.projectId, sequence),
+  apply: (session, binding) => {
+    const state = useDocumentStore.getState()
+    if (state.documentId !== session.address.documentId || state.loadSeq !== session.loadSeq
+      || (projectOfDoc().id ?? currentProjectId()) !== session.address.projectId) return
+    setProjectFile(binding, session.address.documentId)
+  },
+})
+
+function currentBindingSession(): BindingSession | null {
+  const state = useDocumentStore.getState()
+  const pj = projectOfDoc().id ?? currentProjectId()
+  return pj && !isDocumentPlaceholder()
+    ? bindingCoordinator.install({ projectId: pj, documentId: state.documentId }, state.loadSeq) : null
+}
+
+/** Read server ownership without substituting the named file's current hash for its saved base. */
+export async function hydrateProjectFile(): Promise<void> {
+  const session = currentBindingSession()
+  if (session) await bindingCoordinator.read(session)
+}
+
+/** Explicit open and successful copy installation share the same verified binding intent. */
+export async function bindOpenedProjectFile(binding: ProjectFileBinding): Promise<void> {
+  setProjectFile(binding)
+  const session = currentBindingSession()
+  if (!session || session.address.projectId !== binding.projectId) return
+  unconfirmedOpens.set(session, binding)
+  try {
+    if (bindingCoordinator.hasPending(session)) {
+      if (!(await bindingCoordinator.retry(session))) throw new Error('project_file_unconfirmed')
+    } else {
+      const intent = await bindingCoordinator.reserve(session, binding.name)
+      if (intent && (!binding.revision || !(await bindingCoordinator.confirm(intent, binding.revision)))) {
+        throw new Error('project_file_unconfirmed')
+      }
+    }
+    unconfirmedOpens.delete(session)
+  } catch {
+    if (bindingCoordinator.current(session) && useDocumentStore.getState().loadSeq === session.loadSeq) {
+      useDocumentStore.setState({ restoreMetaIssue: { docId: session.address.documentId, pj: binding.projectId } })
+    }
+  }
+}
+
+/** Flush the working slot before reserving the named write; never refresh its external-file base. */
+export async function prepareProjectFileSave(name: string): Promise<BindingIntent | null> {
+  const session = currentBindingSession()
+  if (!session) return null
+  const view = await bindingCoordinator.read(session)
+  if (view.status === 'unsupported') return null
+  const state = useDocumentStore.getState()
+  if (state.documentId !== session.address.documentId || state.loadSeq !== session.loadSeq || currentProjectId() !== session.address.projectId) {
+    throw new ApiError(t('save.projectBindingUnavailable', { ns: 'workspace' }), 503, { code: 'session_unavailable' })
+  }
+  flushAutosave(true, false)
+  await disk.whenIdle()
+  if (blocksDiskWrite(useDocumentStore.getState().saveState) || useDocumentStore.getState().saveState === 'save_error') {
+    throw new ApiError(t('save.projectBindingUnavailable', { ns: 'workspace' }), 503, { code: 'session_unavailable' })
+  }
+  return bindingCoordinator.reserve(session, name)
+}
+
+/** Reserve a fresh identity while the original document stays suspended and unchanged. */
+export async function prepareProjectFileFork(name: string, documentId: string): Promise<BindingIntent | null> {
+  const state = useDocumentStore.getState()
+  const pj = currentProjectId()
+  if (!pj) return null
+  forkBindingOwners.set(documentId, { documentId: state.documentId, loadSeq: state.loadSeq, pj })
+  const session = bindingCoordinator.install({ projectId: pj, documentId }, state.loadSeq + 1)
+  try { return await bindingCoordinator.reserve(session, name) }
+  catch (error) { forkBindingOwners.delete(documentId); throw error }
+}
+
+export function finishProjectFileFork(documentId: string): void {
+  forkBindingOwners.delete(documentId)
+}
+
+export function projectFileSaveOptions(intent: BindingIntent | null) {
+  return intent ? { pj: intent.session.address.projectId, workingDocId: intent.session.address.documentId, bindingIntent: intent.ticket.sequence } : {}
+}
+
+export function acceptProjectFileSave(intent: BindingIntent | null, result?: ProjectFileResult, revision?: string | null): boolean {
+  if (!intent) return false
+  const accepted = bindingCoordinator.accepted(intent, result)
+  if (!accepted && revision) {
+    bindingCoordinator.rememberConfirmation(intent, revision)
+    if (bindingCoordinator.current(intent.session) && useDocumentStore.getState().documentId === intent.session.address.documentId) {
+      useDocumentStore.setState({ restoreMetaIssue: { docId: intent.session.address.documentId, pj: intent.session.address.projectId } })
+    }
+  }
+  return accepted
+}
+
+export async function cancelProjectFileSave(intent: BindingIntent | null): Promise<void> {
+  if (intent) await bindingCoordinator.cancel(intent.session)
+}
+
 const disk = createDiskWriter({
+  captureBinding: (id, pj, context) => pj && context
+    ? bindingCoordinator.capture(bindingCoordinator.install({ projectId: pj, documentId: id }, context.loadSeq))
+    : undefined,
   // 经箭头函数转发而不是直接递函数值：几份用例对 `@/lib/api` 做的是**部分** mock
   // （没有 putAutosave），模块加载那一刻去取它就会撞上 vitest 的「export 未定义」——
   // 搬出去之前这些名字只在调用那一刻才被读到，这里保持同样的懒。
   api: {
     // 没有 `projectWrite` 时调用形状逐字不变（几份用例钉着 putAutosave 的精确参数）
-    put: (id, pd, baseline, revision, pj, projectWrite) =>
-      projectWrite
-        ? putAutosave(id, pd, baseline, revision, pj, undefined, projectWrite)
-        : putAutosave(id, pd, baseline, revision, pj),
+    put: async (id, pd, baseline, revision, pj, projectWrite, bindingWrite) => {
+      const opts = bindingWrite ? await bindingCoordinator.prepare(bindingWrite, revision === 'absent' ? null : revision ?? null) : undefined
+      if (projectWrite && opts) projectWrite = projectWriteSpecFor(id, pj) ?? undefined
+      if (bindingWrite && (bindingCoordinator.hasPending(bindingWrite.session) || unconfirmedOpens.has(bindingWrite.session))) projectWrite = undefined
+      if (!opts && !projectWrite) return putAutosave(id, pd, baseline, revision, pj)
+      return putAutosave(id, pd, baseline, revision, pj, opts, projectWrite)
+    },
     fetch: (id, pj) => fetchAutosave(id, pj),
     fetchSummary: (id, pj) => fetchAutosaveSummary(id, pj),
   },
@@ -1742,7 +1900,9 @@ const disk = createDiskWriter({
     if (isCurrentDoc(id)) setSaveState('saving')
   },
   onWritten: afterWriteOk,
-  onFailed: (id, conflict) => {
+  onFailed: (id, conflict, bindingWrite) => {
+    if (bindingWrite && (!bindingCoordinator.current(bindingWrite.session)
+      || useDocumentStore.getState().loadSeq !== bindingWrite.session.loadSeq)) return
     if (isCurrentDoc(id)) {
       setSaveState(conflict ? 'conflict' : 'save_error', conflict ?? { kind: 'io', docId: id })
     }
@@ -1831,7 +1991,7 @@ export function isProjectConflictActive(
   return s.projectConflict?.docId === s.documentId && (s.projectFile?.revision ?? '') === s.projectConflict.base
 }
 
-function afterProjectLayout(id: string, pj: string | null, result: ProjectLayoutResult, gen?: number): void {
+function afterProjectLayout(id: string, pj: string | null, result: ProjectLayoutResult, gen?: number, bindingWrite?: BindingWrite): void {
   if (result.state === 'busy' || result.state === 'failed' || result.state === 'refused') {
     const n = (projectWriteFailures.get(id) ?? 0) + 1
     projectWriteFailures.set(id, n)
@@ -1848,6 +2008,7 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
     if (useDocumentStore.getState().projectWriteFailedDoc === id) useDocumentStore.setState({ projectWriteFailedDoc: null })
   }
   if (result.state === 'saved') {
+    if (bindingWrite && !bindingCoordinator.unsupported(bindingWrite.session)) return
     const current = readProjectFile(id)
     // 写的途中被另存为改绑到了别的文件：新绑定是用户更晚的决定，这次的回执只属于旧文件
     if (current && current.file !== result.file) return
@@ -1957,6 +2118,18 @@ function flushAutosaveNow(allowEmpty: boolean, withProject: boolean): FlushResul
  * 都在同一个"队列排空"上醒来，不会并发覆盖。
  */
 export async function saveNow(): Promise<SaveState> {
+  const session = currentBindingSession()
+  const opened = session && unconfirmedOpens.get(session)
+  if (opened) {
+    await bindOpenedProjectFile(opened)
+    if (unconfirmedOpens.has(session!)) return useDocumentStore.getState().saveState
+  }
+  if (session && bindingCoordinator.hasPending(session)) {
+    try {
+      if (!(await bindingCoordinator.retry(session))) return useDocumentStore.getState().saveState
+      if (bindingCoordinator.current(session)) useDocumentStore.setState({ restoreMetaIssue: null })
+    } catch { return useDocumentStore.getState().saveState }
+  }
   return (await saveNowWithResult()).state
 }
 
@@ -2363,7 +2536,7 @@ export function acceptProbe(p: ProbeResult, _pj: string | null, token?: RestoreT
     // 只是打开（显式从「最近文档」打开别的项目的）不算带进当前项目
     disk.rememberRevision(id, null)
     const owner = ownerProjectForWrite(id)
-    disk.schedule(id, p.doc, owner, { ...captureFigureSnapshotSave(p.doc, owner), documentId: id })
+    disk.schedule(id, p.doc, owner, { ...captureFigureSnapshotSave(p.doc, owner), documentId: id, loadSeq: useDocumentStore.getState().loadSeq + 1 })
   } else {
     // 读盘失败（不可达 / 5xx / 磁盘上的字节坏了）：**不推**，也不伪造「缺席」——那时我们不知道磁盘上有什么，
     // 一次整份 PUT 就可能盖掉一份从没读过的文档。删掉条目 = 这份文档的磁盘状况我还没确认过，
@@ -2462,6 +2635,8 @@ const editGenerationOf = (documentId: string) => editGeneration.get(documentId) 
 export function markProjectFileDirty(): void {
   const s = useDocumentStore.getState()
   editGeneration.set(s.documentId, editGenerationOf(s.documentId) + 1)
+  const bindingSession = currentBindingSession()
+  if (bindingSession) bindingCoordinator.markEdited(bindingSession)
   // 分叉期间仍计用户编辑，供新副本与已写命名文件比较；原排版的持久绑定留在原状。
   if (isAutosaveSuspendedFor(s.documentId)) return
   const b = s.projectFile
@@ -2846,6 +3021,12 @@ export function installRestoredDocument(
   } finally {
     installingUnderToken = false
   }
+  const session = currentBindingSession()
+  if (session) void bindingCoordinator.read(session).catch(() => {
+    if (bindingCoordinator.current(session) && useDocumentStore.getState().documentId === id) {
+      useDocumentStore.setState({ restoreMetaIssue: { docId: id, pj: token.pj } })
+    }
+  })
   return true
 }
 

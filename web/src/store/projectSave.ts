@@ -18,6 +18,7 @@ import { rememberLayoutRevision } from '@/lib/layoutRevision'
 import { readProjectFile } from '@/lib/projectFile'
 import {
   activeProjectFile,
+  prepareProjectFileSave, projectFileSaveOptions, acceptProjectFileSave, cancelProjectFileSave,
   captureFigureSnapshotSave,
   mergeSavedChartSources,
   getWindowHold,
@@ -122,14 +123,18 @@ async function writeOnce(ctx: SaveContext, agentMerged = false): Promise<boolean
   // 现读：排队期间前一次写成推进了修订号（同一个上下文 = 同一个文件）
   const ui = useUiStore.getState()
   const edited = projectFileSnapshot()
-  const pd = useDocumentStore.getState().buildProject()
-  const snapshots = captureFigureSnapshotSave(pd, ctx.pj)
-  // 写出去的就是这一份：「保存」点拍它（排队期间又改过的话，入口那份已经不是写出去的内容）
-  const moment = captureMoment()
+  let intent: Awaited<ReturnType<typeof prepareProjectFileSave>> = null
   try {
+    intent = await prepareProjectFileSave(binding.name)
+    if (!stillCurrent(ctx)) { await cancelProjectFileSave(intent); reportSaveSkipped(ctx); return false }
+    const pd = useDocumentStore.getState().buildProject()
+    const snapshots = captureFigureSnapshotSave(pd, ctx.pj)
+    // 写出去的就是这一份：「保存」点拍它（排队期间又改过的话，入口那份已经不是写出去的内容）
+    const moment = captureMoment()
     const res = await saveLayout(binding.name, pd, binding.revision ?? REVISION_ABSENT, {
-      target: 'project',
+      target: 'project', pj: ctx.pj, ...projectFileSaveOptions(intent),
     })
+    acceptProjectFileSave(intent, res.project_file, res.revision)
     mergeSavedChartSources(snapshots, res.chart_sources)
     mergeSavedFigureSnapshots(snapshots, res.figure_snapshots)
     // 写成了：立刻说「排版写成了」，时间线打「保存」点（ADR 0101 §7）——在后面任何一步之前，
@@ -142,13 +147,14 @@ async function writeOnce(ctx: SaveContext, agentMerged = false): Promise<boolean
     // 写的途中这份排版被另存为改绑到了别的文件：新绑定是用户更晚的决定，这次的回执
     // 只属于旧文件——整份写回去的话，之后的 ⌘S 会静默地又写回旧文件（#674 评审 P2）
     const now = readProjectFile(ctx.documentId)
-    if (now && now.projectId === ctx.pj && now.file === binding.file) {
+    if (!intent && now && now.projectId === ctx.pj && now.file === binding.file) {
       // 写的途中又改过：项目里这份已经落后了，圆点不能灭
       setProjectFile({ ...now, name, file, revision: res.revision, dirty: edited() }, ctx.documentId)
     }
     ui.setStatus(msg('save.doneProject', { file }, 'workspace'), 'done')
     return true
   } catch (e) {
+    await cancelProjectFileSave(intent)
     const revision =
       e instanceof ApiError && e.status === 409 && e.body.code === 'external_change'
         ? e.body.revision

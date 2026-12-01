@@ -1210,6 +1210,38 @@ def pending_project_file(key: str, doc_id: str, sequence: int, *, name: str, fil
         return {"state": "pending", "ticket": copy.deepcopy(ticket)}
 
 
+def commit_project_layout(
+    key: str, doc_id: str, expected: dict, *, name: str, file: str, revision: str
+) -> dict:
+    """项目工作副本已写成；只推进同一次槽位保存的绑定，不越过较晚的显式意图。"""
+    _project_file_address(key, doc_id)
+    if not _target_names({"name": name, "file": file}) or not _revision_value(revision):
+        raise ValueError("无效的项目工作副本回执")
+    with _LOCK:
+        state, _status = _read()
+        row = _project_file_row(state, key, doc_id)
+        if row is None or row["pending"] is not None:
+            return {"state": "superseded"}
+        view = _project_file_view(state, key, doc_id)
+        if any(view[k] != expected.get(k) for k in ("intent_sequence", "binding", "edit")):
+            return {"state": "superseded"}
+        if not view["edit"]["known"]:
+            return {"state": "unconfirmed"}
+        sequence = row["intent_sequence"] + 1
+        if sequence > _MAX_INTENT_SEQUENCE:
+            raise SessionStateUnavailable("项目文件关联序号已耗尽")
+        row["intent_sequence"] = sequence
+        row["target"] = {
+            "sequence": sequence,
+            "name": name,
+            "file": file,
+            "revision": revision,
+            "synced_axis": copy.deepcopy(row["axis"]),
+        }
+        _write(state)
+        return {"state": "bound", **_project_file_view(state, key, doc_id)}
+
+
 def _cancel_project_file_pending(state: dict, row: dict | None, ticket: object) -> dict:
     if row is None or ticket is None or row["pending"] != ticket:
         return {"state": "superseded"}

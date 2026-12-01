@@ -1,0 +1,201 @@
+import {
+  bindingFromProjectFile, createProjectFileEditor,
+  type ProjectFileAddress, type ProjectFileCapture, type ProjectFileRead,
+  type ProjectFileRecovery, type ProjectFileReservation, type ProjectFileResult,
+  type ProjectFileTicket, type ProjectFileView,
+} from './projectFileSession'
+import type { ProjectFileBinding } from './projectFile'
+
+export interface BindingSession {
+  address: ProjectFileAddress
+  loadSeq: number
+}
+export interface BindingWrite {
+  session: BindingSession
+  capture: ProjectFileCapture
+}
+export interface BindingIntent extends BindingWrite { ticket: ProjectFileTicket }
+
+interface Ports {
+  unavailable?: () => Error
+  active: (session: BindingSession) => boolean
+  read: (address: ProjectFileAddress) => Promise<ProjectFileRead>
+  reserve: (address: ProjectFileAddress, view: ProjectFileView, name: string) => Promise<ProjectFileReservation>
+  confirm: (address: ProjectFileAddress, ticket: ProjectFileTicket, revision: string) => Promise<ProjectFileResult>
+  cancel: (address: ProjectFileAddress, sequence: number) => Promise<unknown>
+  apply: (session: BindingSession, binding: ProjectFileBinding | null) => void
+}
+
+const keyOf = (a: ProjectFileAddress) => JSON.stringify([a.projectId, a.documentId])
+
+/** One coordinator per window. A response may advance only the installation that issued it. */
+export function createProjectFileCoordinator(ports: Ports) {
+  const unavailable = ports.unavailable ?? (() => new Error('project_file_unavailable'))
+  const editor = createProjectFileEditor()
+  const sessions = new Map<string, BindingSession>()
+  const reads = new Map<BindingSession, Promise<ProjectFileRead>>()
+  const pending = new Map<BindingSession, BindingIntent>()
+  const confirmations = new Map<BindingSession, string>()
+  const operations = new Map<BindingSession, number>()
+  const failures = new Map<BindingSession, unknown>()
+  const current = (s: BindingSession) => sessions.get(keyOf(s.address)) === s
+
+  function install(address: ProjectFileAddress, loadSeq: number): BindingSession {
+    const key = keyOf(address)
+    const previous = sessions.get(key)
+    if (previous?.loadSeq === loadSeq) return previous
+    if (previous) void cancel(previous)
+    const session = { address: { ...address }, loadSeq }
+    sessions.set(key, session)
+    editor.beginInstall(address)
+    return session
+  }
+
+  function apply(s: BindingSession, view: ProjectFileView): void {
+    if (!current(s)) return
+    const binding = bindingFromProjectFile(s.address, view)
+    if (binding && JSON.stringify(editor.capture(s.address).axis) !== JSON.stringify(view.edit.axis)) binding.dirty = true
+    // An empty server on first upgrade does not erase the local migration evidence.
+    if (binding || view.intent_sequence > 0) ports.apply(s, binding)
+  }
+
+  async function read(s: BindingSession, force = false, publish = true): Promise<ProjectFileRead> {
+    if (!current(s)) throw unavailable()
+    const inflight = reads.get(s)
+    if (inflight) return inflight
+    const support = editor.support(s.address)
+    if (!force && support === 'unsupported') return { status: 'unsupported' }
+    const known = editor.view(s.address)
+    if (!force && support === 'supported' && known) { if (publish) apply(s, known); return known }
+    const request = ports.read(s.address).then(view => {
+      if (!current(s)) throw unavailable()
+      editor.observe(s.address, view)
+      if (view.status === 'ok' && publish) apply(s, view)
+      failures.delete(s)
+      return view
+    }).catch(error => {
+      if (current(s)) {
+        editor.observe(s.address, { version: 1, status: 'unavailable' })
+        failures.set(s, error)
+      }
+      throw error
+    }).finally(() => { if (reads.get(s) === request) reads.delete(s) })
+    reads.set(s, request)
+    return request
+  }
+
+  function capture(s: BindingSession): BindingWrite {
+    return { session: s, capture: editor.capture(s.address) }
+  }
+
+  async function prepare(write: BindingWrite, revision: string | null, recovery?: ProjectFileRecovery) {
+    const s = write.session
+    let view = await read(s)
+    if (view.status === 'ok' && view.edit.autosave_revision !== revision) view = await read(s, true)
+    if (!current(s)) throw unavailable()
+    if (view.status === 'unsupported') return undefined
+    if (view.status !== 'ok') throw failures.get(s) ?? unavailable()
+    // The disk writer supplies its actual base, never a freshly read replacement base.
+    if (view.edit.autosave_revision !== revision) throw unavailable()
+    const base = editor.capture(s.address)
+    // A read can establish the inherited axis after the snapshot was queued.
+    let axis = write.capture.generation === 0 ? base.axis : write.capture.axis
+    if (!view.edit.known && !recovery) {
+      // The writer has verified this exact body revision. Upgrade legacy/failed metadata
+      // with the existing recovery CAS rather than treating an unknown axis as clean.
+      if (axis === null) {
+        editor.newRecoveryBranch(s.address)
+        editor.markUserEdit(s.address)
+        axis = editor.capture(s.address).axis
+      }
+      recovery = { revision, expected: view }
+    }
+    write.capture = { ...write.capture, axis, base_axis: base.base_axis }
+    return {
+      projectFileEdit: { axis, base_axis: base.base_axis, base_revision: revision },
+      ...(recovery ? { projectFileRecovery: recovery } : {}),
+    }
+  }
+
+  function accepted(write: BindingWrite, result?: ProjectFileResult): boolean {
+    if (!current(write.session)) return false
+    if (editor.support(write.session.address) === 'unsupported') return false
+    if (!result || result.state === 'unavailable' || result.state === 'unconfirmed') {
+      editor.observe(write.session.address, { version: 1, status: 'unavailable' })
+      return false
+    }
+    if (!editor.accepted(write.capture, result)) return false
+    if (result.state === 'accepted' || result.state === 'bound') apply(write.session, result)
+    if (result.state === 'bound' && pending.get(write.session)?.ticket.sequence === result.binding?.sequence) {
+      pending.delete(write.session)
+      confirmations.delete(write.session)
+    }
+    return true
+  }
+
+  async function reserve(s: BindingSession, name: string): Promise<BindingIntent | null> {
+    const operation = (operations.get(s) ?? 0) + 1
+    operations.set(s, operation)
+    await cancelPending(s)
+    if (operations.get(s) !== operation || !current(s) || !ports.active(s)) throw unavailable()
+    const view = await read(s, true, false)
+    if (!ports.active(s) || operations.get(s) !== operation) throw unavailable()
+    if (view.status === 'unsupported') return null
+    if (view.status !== 'ok' || !view.edit.known) throw unavailable()
+    const write = capture(s)
+    const result = await ports.reserve(s.address, view, name)
+    if (result.state !== 'reserved') throw unavailable()
+    const intent = { ...write, ticket: result.ticket }
+    if (!current(s) || !ports.active(s) || operations.get(s) !== operation) {
+      await ports.cancel(s.address, result.ticket.sequence)
+      throw unavailable()
+    }
+    editor.reserved(s.address, result.ticket)
+    pending.set(s, intent)
+    return intent
+  }
+
+  async function confirm(intent: BindingIntent, revision: string): Promise<boolean> {
+    const s = intent.session
+    if (!current(s) || !ports.active(s) || pending.get(s) !== intent) return false
+    confirmations.set(s, revision)
+    const result = await ports.confirm(s.address, intent.ticket, revision)
+    if (!current(s) || !ports.active(s) || pending.get(s) !== intent) return false
+    const ok = accepted(intent, result)
+    if (ok || result.state === 'superseded') {
+      pending.delete(s)
+      confirmations.delete(s)
+    }
+    return ok
+  }
+
+  async function cancelPending(s: BindingSession): Promise<void> {
+    const intent = pending.get(s)
+    if (!intent) return
+    pending.delete(s)
+    confirmations.delete(s)
+    try { await ports.cancel(s.address, intent.ticket.sequence) }
+    catch { /* A newer reservation supersedes this sequence on the server as well. */ }
+  }
+
+  async function cancel(s: BindingSession): Promise<void> {
+    operations.set(s, (operations.get(s) ?? 0) + 1)
+    await cancelPending(s)
+  }
+
+  return {
+    install, read, capture, prepare, accepted, reserve, confirm, cancel,
+    hasPending(s: BindingSession) { return pending.has(s) },
+    async retry(s: BindingSession): Promise<boolean> {
+      const intent = pending.get(s)
+      const revision = confirmations.get(s)
+      return intent && revision ? confirm(intent, revision) : !intent
+    },
+    rememberConfirmation(intent: BindingIntent, revision: string) {
+      if (current(intent.session) && pending.get(intent.session) === intent) confirmations.set(intent.session, revision)
+    },
+    markEdited(s: BindingSession) { if (current(s)) editor.markUserEdit(s.address) },
+    current,
+    unsupported(s: BindingSession) { return editor.support(s.address) === 'unsupported' },
+  }
+}

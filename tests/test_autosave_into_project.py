@@ -74,6 +74,87 @@ def _slot(doc_id):
     return m._autosave_path(doc_id)
 
 
+def test_project_write_commits_the_same_edit_axis_to_server_binding(env, writer_on):
+    client, _project, headers = env
+    axis = {"editor_id": "editor_A", "sequence": 1}
+    result = _put(
+        client,
+        headers,
+        "bound",
+        spec={},
+        base_revision="absent",
+        project_file_edit=json.dumps({"axis": axis, "base_axis": None, "base_revision": None}),
+    )
+    assert result.status_code == 200
+    saved = result.get_json()
+    assert saved["project_layout"]["state"] == "saved"
+    assert saved["project_file"]["state"] == "bound"
+    view = client.get("/api/layout-session/project-file/bound", headers=headers).get_json()
+    assert view["edit"] == {"known": True, "axis": axis, "autosave_revision": saved["revision"]}
+    assert view["binding"]["revision"] == saved["project_layout"]["revision"]
+    assert view["binding"]["dirty"] is False
+
+
+def test_project_write_metadata_failure_does_not_report_body_failure(env, writer_on, monkeypatch):
+    client, project, headers = env
+
+    def fail(*args, **kwargs):
+        raise OSError("metadata unavailable")
+
+    monkeypatch.setattr(m.engine_layoutsession, "commit_project_layout", fail)
+    result = _put(
+        client,
+        headers,
+        "bound",
+        spec={},
+        base_revision="absent",
+        project_file_edit=json.dumps({"axis": None, "base_axis": None, "base_revision": None}),
+    )
+    assert result.status_code == 200
+    saved = result.get_json()
+    assert saved["project_layout"]["state"] == "saved"
+    assert saved["project_file"] == {"state": "unavailable"}
+    located = layoutdir.locate(project / "tavottofile", saved["project_layout"]["name"])
+    assert located.current_revision() == saved["project_layout"]["revision"]
+    assert atomicio.content_revision(_slot("bound")) == saved["revision"]
+
+
+def test_project_write_receipt_cannot_replace_a_later_binding_intent(env, writer_on, monkeypatch):
+    client, _project, headers = env
+    commit = m.engine_layoutsession.commit_project_layout
+    tickets = []
+
+    def reserve_later(key, doc_id, expected, **kwargs):
+        tickets.append(
+            m.engine_layoutsession.reserve_project_file(
+                key,
+                doc_id,
+                name="later",
+                file="tavottofile/later.json",
+                autosave_revision=expected["edit"]["autosave_revision"],
+                axis=expected["edit"]["axis"],
+            )
+        )
+        return commit(key, doc_id, expected, **kwargs)
+
+    monkeypatch.setattr(m.engine_layoutsession, "commit_project_layout", reserve_later)
+    response = _put(
+        client,
+        headers,
+        "bound",
+        spec={},
+        base_revision="absent",
+        project_file_edit=json.dumps({"axis": None, "base_axis": None, "base_revision": None}),
+    )
+    assert response.status_code == 200
+    assert response.get_json()["project_layout"]["state"] == "saved"
+    assert response.get_json()["project_file"] == {"state": "superseded"}
+    assert tickets[0]["state"] == "reserved"
+    view = client.get("/api/layout-session/project-file/bound", headers=headers).get_json()
+    assert view["binding"] is None
+    assert view["intent_sequence"] == tickets[0]["ticket"]["sequence"]
+
+
 def test_writer_off_ignores_project_write_and_matches_old_response(env, writer_off):
     client, project, h = env
     r = _put(client, h, "d1", spec={})

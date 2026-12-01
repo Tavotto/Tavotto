@@ -1,0 +1,343 @@
+"""从 #1883 保留的绑定行为回归；移除已被单一存储替代的格式命名空间。"""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tavotto.engine import atomicio, layoutsession as sessions
+
+_NO_RECOVERY = object()
+
+
+def _call(function, *args, **kwargs):
+    return getattr(sessions, function)(*args, **kwargs)
+
+
+@pytest.fixture(autouse=True)
+def data_dir(tmp_path, monkeypatch):
+    directory = tmp_path / "data"
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(directory))
+    monkeypatch.setattr(sessions, "_now_ms", lambda: 1000)
+    return directory
+
+
+def _axis(editor="editor_A", sequence=1):
+    return {"editor_id": editor, "sequence": sequence}
+
+
+def _revision(value):
+    return atomicio.revision_of(value.encode())
+
+
+def _bytes():
+    return sessions.state_path().read_bytes(), sessions.backup_path().read_bytes()
+
+
+def _read(project="/p", doc="d"):
+    return _call("read_project_file", project, doc)
+
+
+def _edit(axis, base_axis, base_revision):
+    return {"axis": axis, "base_axis": base_axis, "base_revision": base_revision}
+
+
+def _produce(path, body, edit, project="/p", doc="d", *, recovery=_NO_RECOVERY):
+    # Real bytes and existing atomic writer. app owns the surrounding document lock.
+    actual = atomicio.existing_revision(path)
+    prepared = _call(
+        "prepare_project_file_edit",
+        doc,
+        project,
+        edit,
+        actual_base_revision=actual,
+        **({"recovery": recovery} if recovery is not _NO_RECOVERY else {}),
+    )
+    if prepared["state"] != "accepted":
+        return prepared
+    atomicio.write_bytes(path, body.encode())
+    revision = atomicio.existing_revision(path)
+    result = _call(
+        "commit_slot",
+        doc,
+        project,
+        revision,
+        project_file_edit=edit,
+        actual_base_revision=actual,
+        **({"project_file_recovery": recovery} if recovery is not _NO_RECOVERY else {}),
+    )
+    return {**result, "state": result["project_file"]["state"]}
+
+
+def _reserve(name="A", project="/p", doc="d", expected=None):
+    current = _read(project, doc)
+    result = _call(
+        "reserve_project_file",
+        project,
+        doc,
+        name=name,
+        file=f"tavottofile/{name}.json",
+        autosave_revision=current["edit"]["autosave_revision"],
+        axis=current["edit"]["axis"],
+        expected_binding_sequence=expected,
+    )
+    assert result["state"] == "reserved", result
+    return result["ticket"]
+
+
+def _bind(name="A", project="/p", doc="d", expected=None):
+    ticket = _reserve(name, project, doc, expected)
+    result = _call("commit_project_file", project, doc, ticket, revision=_revision(name))
+    assert result["state"] == "bound"
+    return result["binding"]
+
+
+def test_two_editors_sequence5_are_a_fork_not_max5_and_explicit_rebase_is_required(tmp_path):
+    path = tmp_path / "working.json"
+    a5, b5 = _axis("editor_A", 5), _axis("editor_B", 5)
+    assert _produce(path, "A5", _edit(a5, None, None))["project_file"]["state"] == "accepted"
+    original = _bind()
+    revision = atomicio.existing_revision(path)
+    before = path.read_bytes(), _bytes()
+    assert _produce(path, "B5", _edit(b5, None, revision))["state"] == "superseded"
+    assert (path.read_bytes(), _bytes()) == before
+    assert (
+        _produce(path, "B5 explicitly chosen", _edit(b5, a5, revision))["project_file"]["state"]
+        == "accepted"
+    )
+    current = _read()
+    assert current["edit"]["axis"] == b5
+    assert current["binding"]["dirty"] is True
+    assert current["binding"]["revision"] == original["revision"]
+
+
+def test_edit_during_named_save_keeps_new_target_dirty(tmp_path):
+    path = tmp_path / "working.json"
+    t1, t2 = _axis(sequence=1), _axis(sequence=2)
+    _produce(path, "body1", _edit(t1, None, None))
+    ticket = _reserve()
+    _produce(path, "body2", _edit(t2, t1, atomicio.existing_revision(path)))
+    result = sessions.commit_project_file("/p", "d", ticket, revision=_revision("named body1"))
+    assert result["binding"]["dirty"] is True
+    assert result["edit"]["axis"] == t2
+
+
+def test_external_autosave_drift_returns_unconfirmed_before_overwriting_body(tmp_path):
+    path = tmp_path / "working.json"
+    t1, t2 = _axis(sequence=1), _axis(sequence=2)
+    _produce(path, "body1", _edit(t1, None, None))
+    original = _bind()
+    path.write_bytes(b"external AS body")
+    actual = atomicio.existing_revision(path)
+    before = path.read_bytes(), _bytes()
+    assert (
+        _produce(path, "user force request without valid lineage", _edit(t2, t1, actual))["state"]
+        == "unconfirmed"
+    )
+    assert (path.read_bytes(), _bytes()) == before
+    assert _read()["binding"]["revision"] == original["revision"]
+    observed = sessions.read_project_file("/p", "d", actual_autosave_revision=actual)
+    assert observed["edit"]["known"] is False and observed["binding"]["dirty"] is True
+    assert observed["binding"]["revision"] == original["revision"]
+    assert _bytes() == before[1]
+
+
+def test_legacy_client_write_marks_axis_unknown_and_dirty_without_retargeting(tmp_path):
+    path = tmp_path / "working.json"
+    t1 = _axis()
+    _produce(path, "body1", _edit(t1, None, None))
+    original = _bind()
+    atomicio.write_bytes(path, b"old client body")
+    result = sessions.commit_slot("d", "/p", atomicio.existing_revision(path))
+    assert set(result) == {"owner", "promoted"}
+    current = _read()
+    assert not current["edit"]["known"] and current["binding"]["dirty"]
+    assert current["binding"]["revision"] == original["revision"]
+    before = _bytes()
+    assert (
+        sessions.reserve_project_file(
+            "/p",
+            "d",
+            name="B",
+            file="tavottofile/B.json",
+            autosave_revision=atomicio.existing_revision(path),
+            axis=t1,
+            expected_binding_sequence=original["sequence"],
+        )["state"]
+        == "unconfirmed"
+    )
+    assert _bytes() == before
+
+
+def test_clear_client_state_and_restart_inherits_axis_until_first_real_edit(tmp_path):
+    path = tmp_path / "working.json"
+    old = _axis("old_editor", 5)
+    _produce(path, "body5", _edit(old, None, None))
+    original = _bind()
+    process = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-c",
+            "import json,sys;sys.path.insert(0,sys.argv[1]);"
+            "from tavotto.engine import layoutsession as ls;"
+            "print(json.dumps(ls.read_project_file('/p','d')))",
+            str(Path(__file__).resolve().parents[1] / "src"),
+        ],
+        env=dict(os.environ),
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert process.returncode == 0, process.stderr
+    restored = json.loads(process.stdout)
+    assert restored["edit"]["axis"] == old and restored["binding"] == original
+    # New client first sends a derived autosave using the inherited identity.
+    _produce(path, "derived after restart", _edit(old, old, atomicio.existing_revision(path)))
+    assert not _read()["binding"]["dirty"]
+    new = _axis("new_editor", 1)
+    _produce(path, "first actual new edit", _edit(new, old, atomicio.existing_revision(path)))
+    assert _read()["binding"]["dirty"] and _read()["edit"]["axis"] == new
+
+
+def test_named_body_success_but_metadata_failure_is_independent_and_can_retry_receipt(
+    tmp_path, monkeypatch
+):
+    original = _bind()
+    ticket = _reserve("B", expected=original["sequence"])
+    named = tmp_path / "B.json"
+    atomicio.write_bytes(named, b"named B really saved")
+    revision = atomicio.existing_revision(named)
+    before = _bytes()
+    real_write = atomicio.write_json
+    with monkeypatch.context() as patch:
+
+        def fail(target, *args, **kwargs):
+            if target == sessions.state_path():
+                raise OSError("binding metadata failed")
+            return real_write(target, *args, **kwargs)
+
+        patch.setattr(atomicio, "write_json", fail)
+        with pytest.raises(OSError):
+            sessions.commit_project_file("/p", "d", ticket, revision=revision)
+    assert named.read_bytes() == b"named B really saved"
+    assert _bytes() == before and _read()["binding"] == original
+    server_ticket = sessions.pending_project_file(
+        "/p", "d", ticket["sequence"], name="B", file="tavottofile/B.json"
+    )["ticket"]
+    result = sessions.commit_project_file("/p", "d", server_ticket, revision=revision)
+    assert result["binding"]["name"] == "B" and result["binding"]["revision"] == revision
+
+
+def test_cancel_intent_late_A_cannot_cancel_B_or_revive_after_B_cancelled():
+    a = _reserve("A")
+    b = _reserve("B")
+    before = _bytes()
+    assert sessions.cancel_project_file_intent("/p", "d", a["sequence"])["state"] == "superseded"
+    assert _bytes() == before
+    assert (
+        sessions.pending_project_file(
+            "/p", "d", b["sequence"], name="B", file="tavottofile/B.json"
+        )["ticket"]
+        == b
+    )
+    assert sessions.cancel_project_file_intent("/p", "d", b["sequence"])["state"] == "cancelled"
+    before = _bytes()
+    assert (
+        sessions.commit_project_file("/p", "d", a, revision=_revision("A"))["state"] == "superseded"
+    )
+    assert sessions.cancel_project_file_intent("/p", "d", a["sequence"])["state"] == "superseded"
+    assert _bytes() == before
+    c = _reserve("C")
+    assert c["sequence"] == b["sequence"] + 1
+
+
+def _recovery(path, *, project="/p", doc="d"):
+    actual = atomicio.existing_revision(path)
+    return {
+        "revision": actual,
+        "expected": _call("read_project_file", project, doc, actual_autosave_revision=actual),
+    }
+
+
+@pytest.mark.parametrize("change", ["reserve", "named_ABA", "axis", "owner"])
+def test_recovery_full_observed_view_CAS_rejects_metadata_change_before_body(tmp_path, change):
+    path = tmp_path / "working.json"
+    _produce(path, "A1", _edit(_axis(), None, None))
+    original = _bind()
+    proof = _recovery(path)
+    if change == "reserve":
+        _reserve("B", expected=original["sequence"])
+    elif change == "named_ABA":
+        b = _bind("B", expected=original["sequence"])
+        _bind("A", expected=b["sequence"])
+    elif change == "axis":
+        edit = _edit(_axis("peer"), _axis(), atomicio.existing_revision(path))
+        _produce(path, "A1", edit)  # Same body/revision, different actual user axis.
+    else:
+        sessions.record_owner("d", "/another", atomicio.existing_revision(path))
+    before = path.read_bytes(), _bytes()
+    outcome = _produce(
+        path,
+        "old selected body",
+        _edit(_axis("recovery"), None, atomicio.existing_revision(path)),
+        recovery=proof,
+    )
+    assert outcome["state"] == "unconfirmed"
+    assert (path.read_bytes(), _bytes()) == before
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("version", True),
+        ("version", 1.0),
+        ("intent_sequence", True),
+        ("edit.known", 1),
+        ("binding.dirty", 0),
+        ("extra", "future"),
+    ],
+)
+def test_recovery_expected_view_uses_strict_JSON_types_and_closed_actual_view(
+    tmp_path, field, value
+):
+    path = tmp_path / "working.json"
+    _produce(path, "A1", _edit(_axis(), None, None))
+    _bind()
+    proof = _recovery(path)
+    parent = proof["expected"]
+    keys = field.split(".")
+    for key in keys[:-1]:
+        parent = parent[key]
+    parent[keys[-1]] = value
+    before = path.read_bytes(), _bytes()
+    response = _produce(
+        path,
+        "must stay unwritten",
+        _edit(_axis("recovery"), None, proof["revision"]),
+        recovery=proof,
+    )
+    assert response["state"] == "unconfirmed"
+    assert (path.read_bytes(), _bytes()) == before
+
+
+@pytest.mark.parametrize("incoming", [None, _axis(), _axis("peer")])
+def test_recovery_requires_new_branch_distinct_from_current_and_named_synced_axis(
+    tmp_path, incoming
+):
+    path = tmp_path / "working.json"
+    _produce(path, "A1", _edit(_axis(), None, None))
+    _bind()
+    _produce(path, "B1", _edit(_axis("peer"), _axis(), atomicio.existing_revision(path)))
+    proof = _recovery(path)
+    before = path.read_bytes(), _bytes()
+    response = _produce(
+        path, "must stay unwritten", _edit(incoming, None, proof["revision"]), recovery=proof
+    )
+    assert response["state"] == "superseded"
+    assert (path.read_bytes(), _bytes()) == before

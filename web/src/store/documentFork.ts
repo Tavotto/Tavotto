@@ -30,7 +30,13 @@ import {
   suspendAutosaveFor,
   useDocumentStore,
   isDocumentPlaceholder,
+  prepareProjectFileFork,
+  projectFileSaveOptions,
+  acceptProjectFileSave,
+  cancelProjectFileSave,
+  finishProjectFileFork,
 } from './documentStore'
+import type { BindingIntent } from '@/lib/projectFileCoordinator'
 import { finishActiveGesture, finishFocusedRichText } from './gestureCoordinator'
 import { useSelectionStore } from './selectionStore'
 import { captureSaveContext, stillCurrent } from './saveContext'
@@ -66,13 +72,14 @@ function afterSwitch(): void {
  * 把 `pd`（带着新名字的那一份内容）装成一份新排版并换过去；原排版不被写。
  * 返回新 documentId；装不进去返回 null（自动保存的挂起放回去）。
  */
-export async function installFork(pd: ProjectDocument, beforeSwitch?: () => void): Promise<string | null> {
+export async function installFork(pd: ProjectDocument, beforeSwitch?: () => void, preparedId?: string, dirty = false): Promise<string | null> {
   const oldId = useDocumentStore.getState().documentId
-  const id = newId('d')
+  const id = preparedId ?? newId('d')
   suspendAutosaveFor(oldId)
-  // 紧挨着换文档调用：`switchDocument` 在这条路径上没有 await，换走（清只读、丢没取走的动作）就发生在这一步里
+  // 换文档前完成调用方动作；switchDocument 安装后还会读取服务端绑定。
   beforeSwitch?.()
-  const ok = await useDocumentStore.getState().switchDocument(pd, id)
+  const ok = await useDocumentStore.getState().switchDocument(pd, id, undefined, { projectFileDirty: dirty })
+  finishProjectFileFork(id)
   if (!ok) {
     // 只读窗口（`windowHold`）的挂起是它自己的，不能因为分叉没成就放开
     resumeAutosaveAfterFork(oldId)
@@ -96,16 +103,23 @@ async function writeNewProjectFile(
   stem: string,
   pd: ProjectDocument,
   ctx: ReturnType<typeof captureSaveContext>,
+  documentId: string,
 ): Promise<{ res: SavedLayout; name: string } | null> {
   for (let n = 1; n <= MAX_NAME_TRIES; n++) {
     if (!stillCurrent(ctx)) return null
     const name = n === 1 ? stem : `${stem} ${n}`
+    let intent: BindingIntent | null = null
     try {
+      intent = await prepareProjectFileFork(name, documentId)
+      if (!stillCurrent(ctx)) { await cancelProjectFileSave(intent); return null }
       const res = await saveLayout(name, { ...pd, project: { ...pd.project, name } }, REVISION_ABSENT, {
-        target: 'project', pj: ctx.pj,
+        target: 'project', pj: ctx.pj, ...projectFileSaveOptions(intent),
       })
+      acceptProjectFileSave(intent, res.project_file, res.revision)
       return { res, name }
     } catch (e) {
+      await cancelProjectFileSave(intent)
+      if (!stillCurrent(ctx)) return null
       const taken = e instanceof ApiError && e.status === 409 && e.body.code === 'external_change'
       if (!taken) throw e
     }
@@ -137,19 +151,22 @@ export async function forkCurrentDocument(opts: { beforeSwitch?: () => void } = 
     if (edited()) markProjectFileDirtyFor(ctx.documentId)
   }
   const pd = state.buildProject()
+  const forkId = newId('d')
   let name = stem
   let file: string | null = null
   let written: { res: SavedLayout; name: string } | null = null
   if (binding) {
     const snapshots = captureFigureSnapshotSave(pd, pj)
     try {
-      written = await writeNewProjectFile(stem, pd, ctx)
+      written = await writeNewProjectFile(stem, pd, ctx, forkId)
       if (!written) {
+        finishProjectFileFork(forkId)
         markOriginalDirtyIfEdited()
         resumeAutosaveAfterFork(ctx.documentId)
         return { ok: false, reason: 'switched', file: null }
       }
     } catch (error) {
+      finishProjectFileFork(forkId)
       markOriginalDirtyIfEdited()
       resumeAutosaveAfterFork(ctx.documentId)
       return { ok: false, reason: 'write_failed', error }
@@ -158,6 +175,7 @@ export async function forkCurrentDocument(opts: { beforeSwitch?: () => void } = 
     file = written.res.file ?? null
     // 写的途中切走了：文件已经在项目里了（新名字、没覆盖任何东西），但不把此刻开着的另一份换掉
     if (!stillCurrent(ctx)) {
+      finishProjectFileFork(forkId)
       markOriginalDirtyIfEdited()
       return { ok: false, reason: 'switched', file }
     }
@@ -167,7 +185,7 @@ export async function forkCurrentDocument(opts: { beforeSwitch?: () => void } = 
   }
   const copyHasNewEdits = edited()
   const latest = useDocumentStore.getState().buildProject()
-  const id = await installFork({ ...latest, project: { ...latest.project, name } }, opts.beforeSwitch)
+  const id = await installFork({ ...latest, project: { ...latest.project, name } }, opts.beforeSwitch, forkId, copyHasNewEdits)
   if (!id) {
     markOriginalDirtyIfEdited()
     return { ok: false, reason: 'busy' }
