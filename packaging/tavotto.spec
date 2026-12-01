@@ -410,6 +410,17 @@ a = Analysis(
         *MCP_SERVER_MODULES,
         # 插件桥按名字取的可选引擎模块（见上；名单取自 bridge.OPTIONAL_ENGINE_MODULES）
         *OPTIONAL_ENGINE_HIDDEN,
+        # 计算图表的子进程适配层（ADR 0182）：`app.py` 只在函数体里 `from .engine import
+        # chartprocess`（顶层没有任何 chart import），PyInstaller 的静态分析在这里断链，
+        # 冻结产物里就缺 `chartprocess` 及其顶层 import 的 `chartwire`——表现是
+        # `/api/svg/chart/*` 与场景 EPS 一调就 `cannot import name 'chartwire'`，
+        # 源码模式完全正常。点名收 `chartprocess`，`chartwire` 随它的模块级 import 一起进。
+        "tavotto.engine.chartprocess", "tavotto.engine.chartwire",
+        "tavotto.engine.chartprofile",
+        # 场景 EPS 的合同层（同上打击面）：`rendercore/facade.py` 在函数体里
+        # `from . import epscontainer, epswriter, originaleps, svgcheck, svgir`，
+        # 静态分析同样看不见。`originaleps` 与 `pdfcontent` 是导出这一层新增的。
+        "tavotto.rendercore.originaleps", "tavotto.rendercore.pdfcontent",
     ],
     hookspath=[],
     # 第一个执行（自定义钩子先于 PyInstaller 自带的）：Windows 上未处理的异常不弹英文报错框，写日志后直接退出（TVD-MHQJ）
