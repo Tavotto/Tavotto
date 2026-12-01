@@ -22,7 +22,7 @@ export function PrivacyNote({ kind, used }: { kind: 'send'; used: boolean }) {
   }
   return (
     <Details data-prepare-privacy={kind} data-privacy-style="entry">
-      <Summary data-prepare-privacy-entry className="-ml-1 w-fit cursor-pointer text-xs text-ink-3/80 hover:text-ink-2">
+      <Summary data-prepare-privacy-entry className="-ml-1 w-fit text-xs text-ink-3/80 hover:text-ink-2">
         {t('dataFigureV2.privacy.entry')}
       </Summary>
       <p className="mt-1 text-xs leading-[1.5] text-ink-3">{text}</p>
