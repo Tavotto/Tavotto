@@ -5646,7 +5646,7 @@ export default interface Resources {
       "paletteSemantic": "色谱 {{cmap}} 不在推荐色系里（按 sequential / diverging / categorical 语义选：{{url}}）。",
       "panelTextNotVerifiable": "这张矢量图尚未关联脚本运行结果，图内字号与字体暂无法自动核验。",
       "rasterDpi": "这张位图的等效分辨率 {{dpi}}dpi 低于当前检查阈值 {{min}}dpi",
-      "rasterDpiKindHint": "这张位图看起来是线条图，等效分辨率 {{dpi}}dpi，低于线条图的 {{min}}dpi；不是线条图可在「图的种类」里改掉",
+      "rasterDpiKindHint": "看起来是线条图：等效分辨率 {{dpi}}dpi 低于线条图的 {{min}}dpi；不是的话在右侧「诊断」里改",
       "rasterTextNotVerifiable": "位图没有矢量文字层，字号无法核验。请确认最终字号大于规范下限。",
       "renderError": "这张图最近一次渲染失败，导出前请先修复",
       "spinesNotEnclosed": "坐标轴缺 {{sides}} 边。规范要求封闭坐标轴。",

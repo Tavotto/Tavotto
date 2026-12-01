@@ -1047,7 +1047,7 @@
     "paletteSemantic": "The colormap {{cmap}} isn't one of the recommended scientific palettes (pick by sequential / diverging / categorical meaning: {{url}}).",
     "panelTextNotVerifiable": "This vector figure hasn’t been rendered from a script yet, so its text size and fonts can’t be checked automatically.",
     "rasterDpi": "This raster figure's effective resolution {{dpi}}dpi is below the current check threshold of {{min}}dpi",
-    "rasterDpiKindHint": "This raster looks like line art; its effective resolution {{dpi}}dpi is below {{min}}dpi for line art. If it isn't line art, change Image type.",
+    "rasterDpiKindHint": "Looks like line art: effective resolution {{dpi}}dpi is below {{min}}dpi for line art. If it isn't, change it under Diagnostics on the right.",
     "rasterTextNotVerifiable": "Text in a raster figure can’t be checked automatically. Confirm the final size is above the profile’s floor.",
     "renderError": "This figure's last render failed — fix it before exporting",
     "spinesNotEnclosed": "The axes are missing {{sides}}. The profile requires them enclosed.",

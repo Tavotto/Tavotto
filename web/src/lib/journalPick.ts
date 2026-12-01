@@ -334,6 +334,9 @@ export function sourcesForCheck(
 /* --------------------------- 「期刊要求」清单的行 --------------------------- */
 
 /** 期刊「要紧的几项」：没有出处就明说「当前快照未记录」，不补。 */
+/** 按图类的分辨率下限路径（ADR 0227）；要紧几项里的通用「位图分辨率」行靠它判断要不要补「未记录」 */
+const DPI_KIND_PATHS = ['min_raster_dpi_line_art', 'min_raster_dpi_photo', 'min_raster_dpi_combination']
+
 export const KEY_PATH_GROUPS: string[][] = [
   ['page_columns', 'widths_mm.single', 'widths_mm.double'],
   ['min_effective_font_size_pt', 'min_script_font_size_pt'],
@@ -364,6 +367,8 @@ export function requirementRows(sources: Record<string, JournalFieldSource>): Re
     .map((path) => ({ path, label: fieldLabel(path), source: sources[path] }))
   for (const group of KEY_PATH_GROUPS) {
     if (group.some((p) => p in sources)) continue
+    // 通用的「位图分辨率」没记录、但按图类的下限已经列出来了：不再补「未记录」一行（有通用值时照旧）
+    if (group[0] === 'min_raster_dpi' && DPI_KIND_PATHS.some((p) => p in sources)) continue
     rows.push({ path: group[0], label: fieldLabel(group[0]), source: null })
   }
   return rows.sort((a, b) => rank(a.path) - rank(b.path) || (a.path < b.path ? -1 : 1))
