@@ -192,6 +192,27 @@ describe('「该期刊未规定」', () => {
   })
 })
 
+describe('按图类的分辨率下限与通用「位图分辨率」行（ADR 0227）', () => {
+  it('通用值没记录、按图类的下限已列出：不再补「位图分辨率 未记录」一行，按图类的行都在', () => {
+    // fx-zulu 从出版社继承了通用的 min_raster_dpi：拿掉它，只剩按图类的两条
+    const { min_raster_dpi: _inherited, ...kindOnly } = journalSources('fx-zulu', CAT)
+    const rows = requirementRows(kindOnly)
+    const paths = rows.map((r) => r.path)
+    expect(paths).not.toContain('min_raster_dpi')
+    expect(paths).toContain('min_raster_dpi_line_art')
+    expect(paths).toContain('min_raster_dpi_photo')
+    expect(rows.every((r) => r.path !== 'min_raster_dpi' || r.source !== null)).toBe(true)
+  })
+
+  it('一条按图类的行都没有：照旧补「未记录」；有通用值：照旧列通用那一行', () => {
+    expect(requirementRows(journalSources('fx-delta', CAT)).find((r) => r.path === 'min_raster_dpi')!.source).toBeNull()
+    // 有通用值（fx-zulu 继承来的 450 dpi）：那一行照旧在，按图类的行也在
+    const rows = requirementRows(journalSources('fx-zulu', CAT))
+    expect(rows.find((r) => r.path === 'min_raster_dpi')!.source).not.toBeNull()
+    expect(rows.map((r) => r.path)).toContain('min_raster_dpi_line_art')
+  })
+})
+
 describe('随包种子：Elsevier 系继承到栏位表，切过去页宽跟到最近的一栏', () => {
   it('chemical-engineering-journal：90 / 140 / 190，页宽 150 → 140', () => {
     const shipped = loadCatalog()

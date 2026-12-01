@@ -190,6 +190,22 @@ V2_FOLDABLE_CHECK_ITEM: dict[str, str] = {
     "min_raster_dpi": "raster_dpi_min",
     "min_line_width_pt": "line_width_min",
     "font_family.latin_accepted": "font_family",
+    "min_raster_dpi_line_art": "raster_dpi_min",
+    "min_raster_dpi_photo": "raster_dpi_min",
+    "min_raster_dpi_combination": "raster_dpi_min",
+}
+
+#: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。
+V2_KIND_FOLD_SUBJECT = "raster_dpi"
+V2_KIND_FOLD_UNIT = "dpi"
+V2_KIND_FOLD_QUALIFIER = "min"
+V2_KIND_FOLD_CONDITION_KEY = "image_kind"
+V2_KIND_FOLD_RAW_KEYS = ("artifact_type", "figure_type", "object", "figure_kind")
+V2_KIND_FOLD_RELATIONS = ("gte", "interval")
+V2_KIND_FOLD_PATHS: dict[str, str] = {
+    "line_art": "min_raster_dpi_line_art",
+    "photo": "min_raster_dpi_photo",
+    "combination": "min_raster_dpi_combination",
 }
 
 V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = {

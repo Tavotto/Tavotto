@@ -52751,6 +52751,1630 @@
      }
     }
    ]
+  },
+  {
+   "name": "raster-kind-user-line-art-below-its-floor-is-raster-dpi",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-dpi",
+     "severity": "warn",
+     "message": {
+      "key": "rasterDpi",
+      "params": {
+       "dpi": "508",
+       "min": "600"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {
+      "dpi": 508.0,
+      "min_dpi": 600.0,
+      "rule_path": "min_raster_dpi_line_art"
+     }
+    },
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-user-line-art-at-or-above-its-floor-passes",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1900,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-user-photo-below-its-floor-is-raster-dpi",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 700,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "photo",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-dpi",
+     "severity": "warn",
+     "message": {
+      "key": "rasterDpi",
+      "params": {
+       "dpi": "222",
+       "min": "300"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {
+      "dpi": 222.25,
+      "min_dpi": 300.0,
+      "rule_path": "min_raster_dpi_photo"
+     }
+    },
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-user-photo-without-its-floor-uses-min-raster-dpi",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "photo",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-user-combination-without-its-floor-falls-back",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 700,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "combination",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-dpi",
+     "severity": "warn",
+     "message": {
+      "key": "rasterDpi",
+      "params": {
+       "dpi": "222",
+       "min": "300"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {
+      "dpi": 222.25,
+      "min_dpi": 300.0
+     }
+    },
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-user-floor-lower-than-min-raster-dpi-wins",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_photo": 150
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 700,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "photo",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-user-line-art-no-floors-configured-is-today",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 700,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-dpi",
+     "severity": "warn",
+     "message": {
+      "key": "rasterDpi",
+      "params": {
+       "dpi": "222",
+       "min": "300"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {
+      "dpi": 222.25,
+      "min_dpi": 300.0
+     }
+    },
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-user-line-art-zero-floor-is-not-set",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 0
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 700,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-dpi",
+     "severity": "warn",
+     "message": {
+      "key": "rasterDpi",
+      "params": {
+       "dpi": "222",
+       "min": "300"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {
+      "dpi": 222.25,
+      "min_dpi": 300.0
+     }
+    },
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-auto-line-art-between-floors-is-a-hint-only",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "auto"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-dpi-kind-hint",
+     "severity": "suggestion",
+     "message": {
+      "key": "rasterDpiKindHint",
+      "params": {
+       "dpi": "508",
+       "min": "600"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {
+      "dpi": 508.0,
+      "min_dpi": 600.0
+     }
+    },
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-auto-line-art-below-the-normal-floor-is-today",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 700,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "auto"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-dpi",
+     "severity": "warn",
+     "message": {
+      "key": "rasterDpi",
+      "params": {
+       "dpi": "222",
+       "min": "300"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {
+      "dpi": 222.25,
+      "min_dpi": 300.0
+     }
+    },
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-auto-line-art-above-its-floor-is-quiet",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1900,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "auto"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-auto-line-art-without-a-floor-is-quiet",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "auto"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-auto-photo-never-hints",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "photo",
+       "basis": "auto"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-unknown-is-today",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "unknown",
+       "basis": "auto"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-absent-is-today",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-malformed-basis-is-today",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "maybe"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-unknown-status-from-the-user-is-today",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "raster",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": null,
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "halftone",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "raster-text-not-verifiable",
+     "severity": "warn",
+     "message": {
+      "key": "rasterTextNotVerifiable",
+      "params": {}
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [],
+     "detail": {}
+    }
+   ]
+  },
+  {
+   "name": "raster-kind-on-a-vector-panel-is-ignored",
+   "profile_id": "journal-base-v1",
+   "journal": {
+    "min_raster_dpi": 300,
+    "min_raster_dpi_line_art": 600,
+    "min_raster_dpi_photo": 300
+   },
+   "spec": {
+    "page": {
+     "w_mm": 80.0,
+     "h_mm": 60.0,
+     "margin_mm": 0.0
+    },
+    "panels": [
+     {
+      "id": "p1",
+      "name": "p1",
+      "kind": "pdf",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "scale": 1.0,
+      "manifest": {
+       "stem": "Fig1",
+       "size_mm": [
+        80.0,
+        60.0
+       ],
+       "elements": [
+        {
+         "gid": "axes_0",
+         "role": "axes",
+         "label": "axes_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "spine_top",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_right",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_bottom",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_left",
+           "type": "number",
+           "value": true
+          },
+          {
+           "prop": "spine_linewidth",
+           "type": "number",
+           "value": 0.75
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xticks",
+         "role": "ticks",
+         "label": "axes_0.xticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.yticks",
+         "role": "ticks",
+         "label": "axes_0.yticks",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "direction",
+           "type": "number",
+           "value": "in"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.xlabel",
+         "role": "axis_label",
+         "label": "axes_0.xlabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Temperature (K)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.ylabel",
+         "role": "axis_label",
+         "label": "axes_0.ylabel",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "text",
+           "type": "number",
+           "value": "Removal rate (mg/h)"
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          },
+          {
+           "prop": "fontfamily",
+           "type": "number",
+           "value": "Times New Roman"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend",
+         "role": "legend",
+         "label": "axes_0.legend",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "frameon",
+           "type": "number",
+           "value": false
+          },
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_0",
+         "role": "line",
+         "label": "axes_0.lines_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "o"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample A"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.lines_1",
+         "role": "line",
+         "label": "axes_0.lines_1",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "linewidth",
+           "type": "number",
+           "value": 1.0
+          },
+          {
+           "prop": "marker",
+           "type": "number",
+           "value": "s"
+          },
+          {
+           "prop": "label",
+           "type": "number",
+           "value": "Sample B"
+          }
+         ]
+        },
+        {
+         "gid": "axes_0.legend.texts_0",
+         "role": "legend_text",
+         "label": "axes_0.legend.texts_0",
+         "draggable": false,
+         "bbox": [
+          0.1,
+          0.1,
+          0.0,
+          0.0
+         ],
+         "editable": [
+          {
+           "prop": "fontsize",
+           "type": "number",
+           "value": 9.0
+          }
+         ]
+        }
+       ]
+      },
+      "px_w": 1600,
+      "missing": false,
+      "stale": false,
+      "render_error": null,
+      "unapplied_overrides": 0,
+      "hidden": false,
+      "raster_kind": {
+       "status": "line_art",
+       "basis": "user"
+      }
+     }
+    ],
+    "texts": [],
+    "objects": [
+     {
+      "id": "p1",
+      "type": "panel",
+      "rect_mm": [
+       0,
+       0,
+       80.0,
+       60.0
+      ],
+      "hidden": false
+     }
+    ]
+   },
+   "expected": []
   }
  ]
 }

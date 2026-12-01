@@ -419,6 +419,7 @@ def test_env_override_points_at_another_catalog(tmp_path, monkeypatch):
         "fx-epsilon",
         "fx-gamma",
         "fx-zeta",
+        "fx-zulu",
     ]
 
 
@@ -559,3 +560,19 @@ def test_nature_seed_max_font_is_recommended_and_not_a_preflight_limit():
     issues = preflight.run(_nature_text_spec({"panel_label_a": 8.0, "body_text": 6.0}), profile)
     ids = {i["id"] for i in issues}
     assert not ids & {"font-too-large", "font-too-small", "font-below-absolute-floor"}, ids
+
+
+def test_kind_dpi_floors_are_optional_numbers_in_the_profile_shape():
+    """ADR 0227：三个按图类的下限键缺席 / null / 数字都合法，其余类型拒绝（同源对 `profile.ts`）。"""
+    base = profiles.load("lab-publication-v1")
+    for key in profiles.RASTER_DPI_KIND_KEYS:
+        for ok in (None, 0, 600, 300.5):
+            profiles.validate_spec({**base, key: ok}, "lab-publication-v1")
+        for bad in ("600", True, [600]):
+            with pytest.raises(profiles.ProfileError, match=key):
+                profiles.validate_spec({**base, key: bad}, "lab-publication-v1")
+    jb = profiles.load(journals.BASE_PROFILE_ID)
+    assert all(jb[k] == 0 for k in profiles.RASTER_DPI_KIND_KEYS)
+    assert not any(k in base for k in profiles.RASTER_DPI_KIND_KEYS)
+    for pid in ("lab-publication-v1", "free-form-v1", journals.BASE_PROFILE_ID):
+        assert profiles.load(pid)["severity"]["raster-dpi-kind-hint"] == "suggestion"
