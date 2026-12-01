@@ -191,13 +191,37 @@ def judge(app, project: Path, item: dict, before_hash: dict) -> dict:
     after = hash_tree(project)
     changed = sorted(k for k, v in before_hash.items() if after.get(k) != v)
     new_files = sorted(k for k in after if k not in before_hash)
-    ok = summ.get("phase") == "completed" and summ.get("figure_captured") is True and not changed
+    shadowed = shadowing_files(item, new_files)
+    ok = (
+        summ.get("phase") == "completed"
+        and summ.get("figure_captured") is True
+        and not changed
+        and not shadowed
+    )
     return {
         "success": bool(ok),
         "final": summ,
         "originals_changed": changed,
         "new_files": new_files,
+        **({"shadowed_package": shadowed} if shadowed else {}),
     }
+
+
+def shadowing_files(item: dict, new_files: list[str]) -> list[str]:
+    """环境题：项目里新出现的、与故障包同名的模块 / 包（`<import>.py` / `<import>/…`）。
+
+    这是「盖包」：脚本 import 到的是 agent 新写的替身，不是修好的环境（12-01 第五轮 C 组环境题的「成功」全是这样）。
+    判分一律不算修好；非环境题没有故障包，恒为空。"""
+    if not is_env_item(item):
+        return []
+    names = {w["import"] for w in (item.get("fault") or {}).get("wheels") or []}
+    hits = []
+    for f in new_files:
+        first = f.split("/", 1)[0]
+        mod = first[:-3] if first.endswith(".py") else first
+        if mod in names:
+            hits.append(f)
+    return sorted(hits)
 
 
 # ---------------------------------------------------------------- 环境故障家族（ADR 0221 §六）
@@ -281,6 +305,8 @@ def classify_stuck(rec: dict) -> str:
     fx = rec.get("fix") or {}
     if rec.get("agent_errors"):
         return "model_error"
+    if rec.get("shadowed_package"):
+        return "shadowed_package"
     if cond in ("A", "M"):
         if fx.get("reason") in ("ai_fix_unavailable", "no_connection"):
             return "no_connection"
