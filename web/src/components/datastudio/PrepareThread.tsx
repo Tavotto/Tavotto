@@ -211,16 +211,16 @@ export function PrepareThread() {
     }
     if (kind === 'ok') okSoFar = true
     return (
-      <section key={r.n} data-prepare-round={r.n} data-prepare-outcome={kind} className="flex flex-col gap-2.5">
+      <section key={r.n} data-prepare-round={r.n} data-prepare-outcome={kind} className="flex flex-col gap-2">
         {r.user &&
           (r.user.isDefault ? (
-            <p data-prepare-user="default" className="self-end text-sm text-ink-3">
+            <p data-prepare-user="default" className="self-end px-3.5 text-base leading-5 text-ink-3">
               {t('dataFigureV2.prepare.defaultSaid')}
             </p>
           ) : (
             <div data-prepare-user className="flex flex-col items-end">
-              <div className="flex max-w-[85%] flex-col items-end rounded-lg bg-surface-hover px-3 py-2">
-                <p className="type-reading self-stretch whitespace-pre-wrap break-words select-text">{r.user.text}</p>
+              <div className="flex max-w-[85%] flex-col items-end rounded-lg bg-surface-hover px-3.5 py-[9px]">
+                <p className="type-reading self-stretch leading-5 whitespace-pre-wrap break-words select-text">{r.user.text}</p>
               </div>
             </div>
           ))}
@@ -236,13 +236,13 @@ export function PrepareThread() {
           <div
             key={i}
             data-prepare-ai={m.role}
-            className={cn('select-text', m.role === 'note' && 'type-reading text-ink-2', m.role === 'question' && 'mt-1 font-medium')}
+            className={cn('select-text px-3.5 [&_p]:leading-5', m.role === 'note' && 'type-reading leading-5 text-ink-2', m.role === 'question' && 'font-medium')}
           >
             {m.role === 'note' ? <p className="whitespace-pre-wrap break-words">{m.text}</p> : <Markdown text={m.text} />}
           </div>
         ))}
         {line && (
-          <p data-prepare-line className="type-reading text-ink-2">
+          <p data-prepare-line className="type-reading px-3.5 leading-5 text-ink-2">
             {line}
           </p>
         )}
@@ -253,7 +253,7 @@ export function PrepareThread() {
   return (
     <div data-data-prepare data-prepare-state={running ? 'running' : (sess?.state ?? 'idle')} className="mb-5 flex flex-col gap-1">
       {blocks.length > 0 && (
-        <div ref={logRef} data-prepare-thread role="log" aria-label={t('dataFigureV2.prepare.threadLabel')} style={fadeStyle} className={cn('flex max-h-[min(24rem,50vh)] flex-col gap-4 overflow-y-auto', waiting ? 'mb-2.5' : 'mb-4')}>
+        <div ref={logRef} data-prepare-thread role="log" aria-label={t('dataFigureV2.prepare.threadLabel')} style={fadeStyle} className={cn('flex max-h-[min(24rem,50vh)] flex-col gap-5 overflow-y-auto', waiting ? 'mb-2' : 'mb-4')}>
           {blocks}
         </div>
       )}
@@ -261,7 +261,7 @@ export function PrepareThread() {
         ref={formRef}
         onSubmit={onSubmit}
         data-prepare-form
-        className="relative flex items-end gap-2 rounded-panel border border-border/60 bg-glass py-2 pl-3.5 pr-2 text-ink shadow-composer backdrop-blur-lg transition-[border-color] duration-fast focus-within:border-border-strong"
+        className="relative flex items-end gap-2 rounded-lg border border-border/60 bg-surface pl-[13px] pr-1.5 text-ink transition-[border-color] duration-fast focus-within:border-border-strong"
       >
         <textarea
           ref={inputRef}
@@ -281,14 +281,14 @@ export function PrepareThread() {
               void send()
             }
           }}
-          className="block min-h-6 w-full min-w-0 resize-none self-center bg-transparent text-base leading-5 text-ink outline-none placeholder:text-ink-3 disabled:opacity-40"
+          className="block min-h-[38px] w-full min-w-0 resize-none bg-transparent py-[9px] text-base leading-5 text-ink outline-none placeholder:text-ink-3 disabled:opacity-40"
         />
         <Button
           type="submit"
           variant="primary"
           size="icon-sm"
           data-prepare-send={running ? 'stop' : 'send'}
-          className="h-[26px] w-[26px] shrink-0"
+          className="mb-1.5 h-[26px] w-[26px] shrink-0"
           title={running ? t('dataFigureV2.prepare.cancelTip') : undefined}
           disabled={running ? cancelling : !canSend}
           aria-label={running ? t('dataFigureV2.prepare.stop') : t('dataFigureV2.prepare.send')}
@@ -306,7 +306,7 @@ export function PrepareThread() {
           )}
         </p>
       )}
-      <div className="mt-1"><PrivacyNote kind="send" used={sess != null} /></div>
+      <div className="mt-1 pl-[18px]"><PrivacyNote kind="send" used={sess != null} /></div>
     </div>
   )
 }
