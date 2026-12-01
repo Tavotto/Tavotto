@@ -1267,8 +1267,9 @@ MAX_LINKS_PER_CHANGE = 6
 MAX_LINKS = 24
 
 
-def _same_style(a: object, b: object) -> bool:
-    if isinstance(a, str) and isinstance(b, str):
+def _same_style(a: object, b: object, prop: str) -> bool:
+    # 只有颜色（#RRGGBB）不分大小写；标记名分大小写（`X` / `x`、`D` / `d`、`P` / `p` 是不同形状）
+    if prop.endswith("color") and isinstance(a, str) and isinstance(b, str):
         return a.strip().lower() == b.strip().lower()
     return same_value(a, b)
 
@@ -1339,7 +1340,11 @@ def link_changes(proposal: dict, manifest: object) -> dict:
                 if field_ is None or _hidden(target) or not _check_value(field_, ch["value"]):
                     continue
                 has_t, now = _value_of(target, lprop)
-                if not has_t or not _same_style(now, cur) or _same_style(now, ch["value"]):
+                if (
+                    not has_t
+                    or not _same_style(now, cur, lprop)
+                    or _same_style(now, ch["value"], lprop)
+                ):
                     continue
                 taken.add((gid, lprop))
                 changes.append(
@@ -2391,6 +2396,8 @@ def carried_groups(plan: dict, proposal: dict) -> list[dict]:
                 "prop": c["prop"],
                 "value": c["patch"]["value"],
                 **({"auto": c["auto"]} if c.get("auto") else {}),
+                # 联动行（ADR 0219 §五）带着 link 过去：新一版里仍是可取消的子行，默认勾选照旧
+                **({"link": dict(c["link"])} if isinstance(c.get("link"), dict) else {}),
             }
             for c in g["changes"]
             if (c["target_gid"], c["prop"]) not in taken

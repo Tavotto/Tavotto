@@ -88,6 +88,25 @@ export function initialUnchecked(plan: { groups: readonly KeyedGroup[] } | null 
   return out
 }
 
+/**
+ * 新一版方案到达时的取消勾选：上一版里已有的 key 保留用户的选择，这一版**新出现**的默认不勾的联动行补成不勾。
+ * 每条把方案放进卡里的路径（生成、续改、「再加一条」、插件出的方案）都要过它，否则同名系列那行会显示成勾上、应用时也写进去。
+ */
+export function seedUnchecked(
+  prev: Readonly<Record<string, boolean>>,
+  prevPlan: { groups: readonly KeyedGroup[] } | null | undefined,
+  plan: { groups: readonly KeyedGroup[] } | null | undefined,
+): Record<string, boolean> {
+  const known = new Set<string>()
+  for (const g of prevPlan?.groups ?? []) {
+    known.add(g.key)
+    for (const c of g.changes) if (typeof c.key === 'string') known.add(c.key)
+  }
+  const out = { ...prev }
+  for (const [k, v] of Object.entries(initialUnchecked(plan))) if (!known.has(k)) out[k] = v
+  return out
+}
+
 /** 当前勾选是不是方案的默认勾选（= `candidate_patches`、「修改后」那张图）：每组都勾、联动行与默认一致 */
 export function isDefaultSelection(groups: readonly KeyedGroup[], unchecked: Readonly<Record<string, boolean>>): boolean {
   for (const g of groups) {

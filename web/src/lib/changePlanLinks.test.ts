@@ -39,3 +39,13 @@ describe('联动行的勾选', () => {
     expect(out).toEqual(['a', 'c', 'leg'])
   })
 })
+
+describe('新一版到达时的勾选（seedUnchecked）', () => {
+  it('上一版已有的 key 保留用户的选择；新出现的默认不勾的行补成不勾', async () => {
+    const { seedUnchecked } = await import('./changePlanApply')
+    // 用户勾上了同名那行：新一版里它还在，不被改回不勾
+    expect(seedUnchecked({}, { groups }, { groups })).toEqual({})
+    // 第一版没有联动行（插件 / 再加一条后才出现）：补成不勾，且不动已有的取消
+    expect(seedUnchecked({ g2: true }, { groups: [groups[1]] }, { groups })).toEqual({ g2: true, 'g1.l2': true })
+  })
+})

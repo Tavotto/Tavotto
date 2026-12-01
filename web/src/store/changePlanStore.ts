@@ -21,7 +21,7 @@ import {
 } from '@/lib/api'
 import { currentStandard } from '@/lib/changePlanStandard'
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
-import { applyGroups, canonicalPatches, checkedKeys, effectiveStatus, initialUnchecked, isDefaultSelection, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
+import { applyGroups, canonicalPatches, checkedKeys, effectiveStatus, initialUnchecked, isDefaultSelection, seedUnchecked, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { writeChangePlanCache } from '@/lib/changePlanSwitch'
 import type { ChangeGroup } from '@/lib/vectorChanges'
@@ -734,8 +734,9 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         // 再加一条：新一版并进同一张卡（`planId` / `plan` / 两张图换成新版，勾选与已有待办的 key 不变）；回答没有变，卡片不跳
         const e0 = get().entries[key] ?? e
         const prev = versionsOf(e).map((v) => (v.planId === e.planId ? { ...v, unchecked: e.unchecked, answers: e.answers } : v))
-        const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: e0.unchecked, answers: e0.answers }
-        patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, adding: undefined, addingText: undefined, addError: undefined, notice: undefined })
+        const unchecked = seedUnchecked(e0.unchecked, e0.plan, plan)
+        const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked, answers: e0.answers }
+        patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked, adding: undefined, addingText: undefined, addError: undefined, notice: undefined })
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         return
       }

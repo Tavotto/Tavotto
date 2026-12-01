@@ -285,3 +285,34 @@ def test_realize_draws_the_after_preview_in_the_default_selection():
     assert ("b.l0", "color") not in shots[-1]  # 给人看的那张是默认勾选
     assert png == f"png{len(shots)}".encode()
     assert [r["target_gid"] for r in groups[0]["changes"]][-1] == "b.l0"
+
+
+def test_marker_names_are_case_sensitive():
+    """`X` 与 `x` 是不同的标记（Codex P2）：图例示意本来是 `x`、曲线是 `X`，就是本来不一致，不联动。"""
+    m = copy.deepcopy(FULL)
+    for e in m["elements"]:
+        for f in e["editable"]:
+            if e["gid"] == "a.l0" and f["prop"] == "marker":
+                f["value"], f["options"] = "X", ["X", "x", "s"]
+            if e["gid"] == "a.legend.t0" and f["prop"] == "handle_marker":
+                f["value"], f["options"] = "x", ["X", "x", "s"]
+            if e["gid"] == "b.l0" and f["prop"] == "marker":
+                f["value"], f["options"] = "X", ["X", "x", "s"]
+    out = cp.link_changes(proposal(red(prop="marker", value="s")), m)
+    assert _links(out) == [("b.l0", "marker", "same_name", False)]
+
+
+def test_linked_rows_stay_linked_when_carried_into_a_revision():
+    """续改时上一版的组带过来，联动行仍带 `link`（Codex P2）：新一版里照样是可取消的子行。"""
+    plan = _plan(cp.link_changes(proposal(red()), FULL), FULL, _after_all(FULL))
+    carried = cp.carried_groups(plan, {"groups": [], "unhandled": []})
+    vias = [c.get("link", {}).get("via") for c in carried[0]["changes"]]
+    assert vias == [None, "legend", "errorbar", "same_name"]
+    again = _plan({"groups": carried, "unhandled": []}, FULL, _after_all(FULL))
+    assert [c.get("key") for c in again["groups"][0]["changes"]] == [
+        None,
+        "g1.l1",
+        "g1.l2",
+        "g1.l3",
+    ]
+    assert again["candidate_patches"] == plan["candidate_patches"]
