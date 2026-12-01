@@ -137,6 +137,9 @@ class FixContext:
     #: 本会话最近一次装包失败 `{"code", "line"}`（`line` 是安装器输出里的异常行，**未脱敏**，只在内存；出站前由
     #: `fixreference.sanitize_line` 处理）。`search_fix_references` 的 `error_code` 等于这里的 code 时取它
     last_install_failure: dict | None = None
+    #: `install_system_component` / `ask_user_to_install` 的可注入执行器（`engine.syscomponents.SystemComponentHooks`：下载、签名校验、
+    #: 提权启动、注册表 / 命令验证）；None = 真实路径。测试一律注入假的，绝不真的提权 / 下载 / 运行安装器（ADR 0221 §九-3）
+    system_components: object | None = None
     #: 用户亲手选过的路径：真实路径 -> 选它的那一步（`pick_file` 的回答、`ask_user` 选中的选项里写着的存在的路径）。
     #: `link_data_file` 的文件模式 `chosen` 在这里就不再弹第二张卡；前缀模式影响整条规则，仍要确认
     user_chosen_paths: dict = field(default_factory=dict)
