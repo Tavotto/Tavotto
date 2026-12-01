@@ -706,7 +706,9 @@
         "mixed": "Mixed",
         "id": "ID"
       },
-      "pickHint": "Click the row that holds the column names."
+      "pickHint": "Click the row that holds the column names.",
+      "pickFailed": "The table could not be identified with row {{n}} as the header.",
+      "pickFailedPrepare": "You can enter a request on the right to have AI prepare this file."
     },
     "pick": {
       "recommended": "Recommended"
@@ -837,42 +839,42 @@
       "chosen": "The model you chose"
     },
     "privacy": {
-      "entry": "What's sent to the AI",
+      "entry": "What is sent to AI",
       "read": "“Understand data” sends the AI you connected the table name, the column names, each column's type and a statistical summary, and up to 20 text samples per column. The data rows themselves are not sent.",
       "send": "With “Prepare data with AI”, what you write, this file's path in the project and its size, the file's contents (the first lines, sampled rows, and more when needed), and the script the AI writes and its run results are sent to the AI you connected."
     },
     "prepare": {
-      "placeholder": "Say what you want to analyze (optional)",
-      "placeholderMore": "Keep going, e.g. only the first 100 frames",
-      "placeholderReply": "Reply to the AI…",
-      "placeholderRetry": "Try saying it another way, or just retry",
-      "placeholderBusy": "You can keep going once it's ready",
+      "placeholder": "Enter an analysis request (optional)",
+      "placeholderMore": "Add further requirements, e.g. keep only the first 100 frames",
+      "placeholderReply": "Enter a reply",
+      "placeholderRetry": "Revise the request and retry, or retry directly",
+      "placeholderBusy": "Further requirements can be added once preparation is complete",
       "send": "Send",
       "stop": "Stop",
-      "threadLabel": "Preparing the data",
-      "defaultSaid": "Prepare it the default way",
-      "asked": "A quick question first",
-      "stopped": "Stopped",
-      "failedTitle": "Couldn't prepare it",
+      "threadLabel": "Data preparation conversation",
+      "defaultSaid": "Prepared with default settings",
+      "asked": "A question needs your confirmation",
+      "stopped": "Preparation stopped",
+      "failedTitle": "Preparation not completed",
       "step": {
-        "reading": "Look at the file",
-        "writing": "Write the script",
-        "running": "Try it out",
-        "checking": "Check it"
+        "reading": "Read file",
+        "writing": "Write script",
+        "running": "Trial run",
+        "checking": "Check result"
       },
       "phase": {
-        "reading": "Looking at the file…",
-        "readingMore": "Revising as you said…",
-        "writing": "Writing the script…",
-        "running": "Trying it out…",
+        "reading": "Reading the file…",
+        "readingMore": "Adjusting to the new request…",
+        "writing": "Writing the preparation script…",
+        "running": "Running a trial…",
         "checking": "Checking the result…",
-        "cancelling": "Cancelling…"
+        "cancelling": "Stopping…"
       },
-      "cancelTip": "Stop this. Your original file isn't touched.",
-      "ready": "Table is ready",
+      "cancelTip": "Stop this preparation. The original file is not modified.",
+      "ready": "Preparation complete",
       "failed": "{{reason}}.",
-      "keptOld": "{{reason}}. Still using the previous table.",
-      "keptOldPlain": "Still using the previous table.",
+      "keptOld": "{{reason}}. The previous prepared table is still in use.",
+      "keptOldPlain": "The previous prepared table is still in use.",
       "restart": "Start over",
       "reason": {
         "max_turns": "it took too many tries and still didn't work",
@@ -887,8 +889,8 @@
         "timeout": "it took too long, so it stopped",
         "check_not_passed": "the prepared table didn't pass the check"
       },
-      "basisB": "this table was prepared by a script the AI wrote",
-      "facts": "Read {{read}} rows, wrote {{written}} rows, dropped {{dropped}} rows"
+      "basisB": "this table was prepared by a script written by AI",
+      "facts": "Read {{read}} rows, wrote {{written}} rows, discarded {{dropped}} rows"
     },
     "purpose": {
       "label": "Purpose",

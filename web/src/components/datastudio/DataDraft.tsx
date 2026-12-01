@@ -17,6 +17,7 @@ import { CandidateStage, useDrawingLine } from './CandidateStage'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
+import { usePrepareAvailable } from './usePrepareAvailable'
 
 /** 正文字号、左对齐、没有底色块和图标的一句话（失败 / 说明都用它） */
 function Line({ children, anchor }: { children: React.ReactNode; anchor?: string }) {
@@ -78,6 +79,8 @@ export function DataDraft() {
   const overviewGen = useDataFigureStore((s) => s.overviewGen)
   const overviews = useDataFigureStore((s) => s.overviews)
   const headerRows = useDataFigureStore((s) => s.headerRows)
+  const autoHeaderRows = useDataFigureStore((s) => s.autoHeaderRows)
+  const prepareAvailable = usePrepareAvailable()
   const files = useDataFigureStore((s) => s.files)
   // 合画的数据条此刻看第几个文件（默认第一个）；换了一组就回到第一个
   const [stripIdx, setStripIdx] = useState(0)
@@ -239,7 +242,17 @@ export function DataDraft() {
   } else if (phase === 'text') {
     top = <Line anchor="data-studio-text-only">{t('dataFigureV2.draft.allText')}</Line>
   } else if (phase === 'pickrow') {
-    top = <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickHint')}</Line>
+    // 用户自己点过某一行、按它仍读不成表：说明是哪一行（AI 建议写入的表头行不算）；整理可用时再引导到右侧
+    const picked = headerRows[selected.path]
+    const userPicked = picked != null && autoHeaderRows[selected.path] !== picked
+    top = userPicked ? (
+      <div data-studio-pickrow-failed={picked} className="flex flex-col items-center gap-1.5">
+        <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickFailed', { n: picked })}</Line>
+        {prepareAvailable && <p data-studio-pickrow-prepare className="text-sm text-ink-2">{t('dataFigureV2.preview.pickFailedPrepare')}</p>}
+      </div>
+    ) : (
+      <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickHint')}</Line>
+    )
   } else if (phase === 'nothing') {
     const first = reasons.find((r) => KNOWN_NOTHING_REASONS.includes(r))
     top = <Line anchor="data-studio-nothing">{first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic')}</Line>

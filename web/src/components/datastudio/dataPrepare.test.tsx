@@ -132,7 +132,7 @@ describe('对话框出不出现', () => {
     seed()
     await mount()
     expect(q('[data-prepare-input]')).not.toBeNull()
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('说说想分析什么，不写也行')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('请输入分析需求，可留空')
   })
   it('订阅与 Key 并存、在用的是 Key：出现（「读懂数据」auto 先挑 Key，与整理同一口径）', async () => {
     seed({ ...key('k1'), options: [{ ...key().options[0]!, id: 'sub:x', kind: 'subscription' }, key('k1').options[0]!] })
@@ -176,10 +176,10 @@ describe('提交 → 轮询 → 出备选', () => {
     await submit()
     expect(start.mock.calls[0]![0]).toMatchObject({ data: 'data/film.txt', instruction: '每一帧的平均 z 坐标' })
     expect(q('[data-prepare-send]')!.getAttribute('data-prepare-send')).toBe('stop')
-    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('正在看这份文件…')
+    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('正在读取文件…')
     expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.value).toBe('') // 发出去的话已经在对话里，输入框清空
     await tick()
-    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('正在写整理脚本…')
+    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('正在编写整理脚本…')
     await tick()
     await flush()
     const body = propose.mock.calls[0]![0]
@@ -188,7 +188,7 @@ describe('提交 → 轮询 → 出备选', () => {
     expect(body).not.toHaveProperty('header_rows')
     expect(useDataFigureStore.getState().phase).toBe('ready')
     expect(useDataFigureStore.getState().preparedInfo).toMatchObject({ tier: 'B', rows_read: 192 })
-    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('整理好了')
+    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('整理完成')
     expect(q('[data-prepare-send]')!.getAttribute('data-prepare-send')).toBe('send')
   })
 
@@ -200,7 +200,7 @@ describe('提交 → 轮询 → 出备选', () => {
     expect(start.mock.calls[0]![0]).not.toHaveProperty('instruction')
   })
 
-  it('停止：调取消接口；第一轮取消后会话留着（还能接着说），记「已停下」，发送钮回来', async () => {
+  it('停止：调取消接口；第一轮取消后会话留着（还能接着说），记「已停止整理」，发送钮回来', async () => {
     seed()
     start.mockResolvedValue(sess())
     cancel.mockResolvedValue(sess({ state: 'cancelled', phase: null }))
@@ -210,8 +210,8 @@ describe('提交 → 轮询 → 出备选', () => {
     await flush()
     expect(cancel).toHaveBeenCalledWith('aaaaaaaaaaaa', 'pa')
     expect(q('[data-prepare-send]')!.getAttribute('data-prepare-send')).toBe('send')
-    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('已停下')
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('换个说法，或再试一次')
+    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('已停止整理')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('请调整要求后重试，或直接重试')
     expect(usePrepareStore.getState().sessions[prepareKey('data/film.txt')]?.state).toBe('cancelled')
   })
 
@@ -248,9 +248,9 @@ describe('接着说', () => {
     await submit()
     await tick()
   }
-  it('整理好后同一个输入框占位变「接着说，比如只要前 100 帧」，交出去走 continue', async () => {
+  it('整理好后同一个输入框占位变「可继续补充要求，例如仅保留前 100 帧」，交出去走 continue', async () => {
     await ready()
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('接着说，比如只要前 100 帧')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('可继续补充要求，例如仅保留前 100 帧')
     cont.mockResolvedValue(sess({ round: 2, phase: 'reading' }))
     poll.mockResolvedValue({ ...READY, round: 2, last_round: { ok: true, reason: '' } })
     await type('第二句')
@@ -268,14 +268,14 @@ describe('接着说', () => {
     await submit()
     await tick()
     const lines = [...document.querySelectorAll('[data-prepare-round] [data-prepare-line]')].map((e) => e.textContent)
-    expect(lines).toEqual(['网络不通，没连上 AI。还是上一次整理的表。'])
+    expect(lines).toEqual(['网络不通，没连上 AI。当前仍为上一次整理的表格。'])
   })
   it('预算用完：如实说一句 + 「重新开始」；输入框不能再用', async () => {
     await ready()
     cont.mockRejectedValue(new ApiError('prepare_budget_exhausted', 409, { code: 'prepare_budget_exhausted' }))
     await type('第二句')
     await submit()
-    expect(q('[data-prepare-line="refused"]')!.textContent).toContain('这次整理能用的次数用完了，现在这张表还能直接用。')
+    expect(q('[data-prepare-line="refused"]')!.textContent).toContain('本次整理可用的次数已用完，当前表格仍可直接使用。')
     expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.disabled).toBe(true)
     await act(async () => { q('[data-prepare-restart]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })
     await flush()
@@ -307,12 +307,12 @@ describe('这一轮的打字与按钮', () => {
     await type('第二句')
     expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(false)
   })
-  it('「接着说」那一轮的第一阶段是「正在按你说的改…」，首次仍是「正在看这份文件…」', async () => {
+  it('「接着说」那一轮的第一阶段是「正在按新的要求调整…」，首次仍是「正在读取文件…」', async () => {
     await readyFlow()
     cont.mockResolvedValue(sess({ round: 2, phase: 'reading' }))
     await type('第二句')
     await submit()
-    expect(q('[data-prepare-round="2"] [data-task-title]')!.textContent).toBe('正在按你说的改…')
+    expect(q('[data-prepare-round="2"] [data-task-title]')!.textContent).toBe('正在按新的要求调整…')
   })
   it('请求被拒（没发出去）时输入框里还留着刚打的那句话；发出去了就清空', async () => {
     seed()
@@ -339,9 +339,9 @@ describe('会话收场', () => {
   }
   it('采用（提交落盘）之后本地会话收掉：不再显示「接着说」，下一次提交是重新起', async () => {
     await ready()
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('接着说，比如只要前 100 帧')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('可继续补充要求，例如仅保留前 100 帧')
     await act(async () => useDataFigureStore.setState({ preparedEnded: { sid: 'aaaaaaaaaaaa', why: 'adopted' } }))
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('说说想分析什么，不写也行')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('请输入分析需求，可留空')
     expect(usePrepareStore.getState().sessions).toEqual({})
   })
   it('出备选时整理好的表已经没了（prepare_not_found）：放下它，回到读原文件，不反复撞同一个错', async () => {
@@ -367,11 +367,11 @@ describe('B 档那一行', () => {
         onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} prepared={prepared as never}
       />,
     )
-  it('候选来自整理好的表：依据行写明「这张表由 AI 写的脚本整理得到」，来源证明的数在 title 里', async () => {
+  it('候选来自整理好的表：依据行写明「这张表由 AI 编写的脚本整理得到」，来源证明的数在 title 里', async () => {
     await stage({ tier: 'B', session: 's', rows_read: 192, rows_written: 12, rows_dropped: 3 })
     const el = q('[data-candidate-basis]')!
-    expect(el.textContent).toBe('依据：这张表由 AI 写的脚本整理得到。')
-    expect(el.getAttribute('title')).toBe('读进 192 行，写出 12 行，丢了 3 行')
+    expect(el.textContent).toBe('依据：这张表由 AI 编写的脚本整理得到。')
+    expect(el.getAttribute('title')).toBe('读取 192 行，写出 12 行，丢弃 3 行')
     expect(el.getAttribute('data-candidate-basis-tier')).toBe('B')
   })
   it('不是整理好的表：没有这句，依据行原样', async () => {
@@ -381,11 +381,11 @@ describe('B 档那一行', () => {
 })
 
 describe('两句隐私说明（逐字）', () => {
-  it('B：默认是「发给 AI 什么」小入口，点开才见；一个字不差', async () => {
+  it('B：默认是「发送给 AI 的内容」小入口，点开才见；一个字不差', async () => {
     seed()
     await mount()
     const entry = q('[data-prepare-privacy-entry]')!
-    expect(entry.textContent).toBe('发给 AI 什么')
+    expect(entry.textContent).toBe('发送给 AI 的内容')
     const details = q<HTMLDetailsElement>('[data-prepare-privacy]')!
     expect(details.open).toBe(false)
     await act(async () => { details.open = true })
@@ -412,7 +412,7 @@ describe('两句隐私说明（逐字）', () => {
     await choiceMenu()
     expect(q('[data-data-ai-privacy]')!.textContent).toBe(PRIVACY_READ)
   })
-  it('A：小入口方案：点「发给 AI 什么」才展开（菜单不关），原文逐字', async () => {
+  it('A：小入口方案：点「发送给 AI 的内容」才展开（菜单不关），原文逐字', async () => {
     await choiceMenu()
     expect(q('[data-data-ai-privacy]')).toBeNull()
     await act(async () => { q('[data-data-ai-privacy-entry]')!.dispatchEvent(new MouseEvent('click', { bubbles: true })) })

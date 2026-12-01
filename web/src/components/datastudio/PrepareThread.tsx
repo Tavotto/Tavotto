@@ -9,11 +9,11 @@ import { useScrollFade } from '@/components/ui/scrollFade'
 import { TaskChecklist, type TaskStep } from '@/components/ui/TaskChecklist'
 import { useFormatMessage } from '@/i18n/react'
 import type { AiPrepareStepCode, AiPrepareTranscriptItem } from '@/lib/api'
-import { currentProjectId } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { useDataFigureStore } from '@/store/dataFigureStore'
-import { PREPARE_REASON_KNOWN, prepareKey, usePrepareStore, usesKeyConnection, type PrepareSess } from '@/store/dataPrepareStore'
+import { PREPARE_REASON_KNOWN, prepareKey, usePrepareStore, type PrepareSess } from '@/store/dataPrepareStore'
 import { PrivacyNote } from './PrivacyNote'
+import { usePrepareAvailable } from './usePrepareAvailable'
 
 /** 行内「重新开始」：与大文件读取行的「取消」同一副（无框，悬停才有底） */
 const INLINE = 'h-6 shrink-0 rounded-full px-2.5 text-xs text-ink-3 outline-none hover:bg-surface-hover hover:text-ink focus-visible:focus-ring'
@@ -112,8 +112,6 @@ export function PrepareThread() {
   const group = useDataFigureStore((s) => s.group)
   const drawing = useDataFigureStore((s) => s.drawingId != null)
   const preparedKey = useDataFigureStore((s) => s.preparedKey)
-  const choice = useDataFigureStore((s) => s.understandingChoice)
-  const probed = usePrepareStore((s) => s.probed)
   const path = selected?.path ?? ''
   const key = prepareKey(path)
   const sess = usePrepareStore((s) => (selected ? s.sessions[key] : undefined))
@@ -123,9 +121,6 @@ export function PrepareThread() {
   const logRef = useRef<HTMLDivElement>(null)
   const { fade } = useScrollFade(logRef, 'y')
   useEffect(() => setText(''), [path])
-  useEffect(() => {
-    void usePrepareStore.getState().probe()
-  }, [])
   const ready = sess?.state === 'ready'
   // 回到一份已经整理好的文件 / 读原文件把整理好的表挤掉了：补出备选（出图中等它结束）
   useEffect(() => {
@@ -158,7 +153,7 @@ export function PrepareThread() {
     if (el) el.scrollTop = el.scrollHeight
   }, [tail])
 
-  const available = probed?.pj === currentProjectId() && probed.ok && usesKeyConnection(choice)
+  const available = usePrepareAvailable()
   const running = sess?.state === 'running'
   if (!selected || group || !(available || sess)) return null
   // 顶部渐隐拉高到 24px，最上面 6px 完全透明（过渡到面板底色），不留半截字贴在标题下沿

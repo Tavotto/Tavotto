@@ -135,7 +135,7 @@ describe('对话记录按轮显示', () => {
     seedSess({ state: 'asking', round: 2, question: true, items: twoRounds() })
     await mount()
     expect(q('[data-prepare-round="1"] [data-prepare-user]')!.textContent).toBe('每一帧的平均 z 坐标')
-    expect(q('[data-prepare-round="2"] [data-prepare-user="default"]')!.textContent).toBe('按默认整理')
+    expect(q('[data-prepare-round="2"] [data-prepare-user="default"]')!.textContent).toBe('按默认方式整理')
     expect(qa('[data-prepare-round]').map((e) => e.querySelectorAll('[data-task-step]').length)).toEqual([4, 4]) // 每轮一张清单，四步列全
     expect(qa('[data-prepare-ai]').map((e) => e.getAttribute('data-prepare-ai'))).toEqual(['summary', 'question']) // 结束的轮次不再留途中的话
     expect(q('[data-prepare-ai="summary"] strong')!.textContent).toBe('12')
@@ -159,15 +159,15 @@ describe('对话记录按轮显示', () => {
     expect(qa('[data-prepare-ai]').map((e) => e.textContent)).toEqual(['问一句？'])
     expect(q('[data-prepare-ai="question"]')!.className).toContain('font-medium')
   })
-  it('进行中输入框退后（禁用、占位「整理好之后可以接着说」），焦点给停止键', async () => {
+  it('进行中输入框退后（禁用、占位「整理完成后可继续补充要求」），焦点给停止键', async () => {
     seedSess({ state: 'running', phase: 'reading', items: [user(1, 'x')] })
     await mount()
     const input = q<HTMLTextAreaElement>('[data-prepare-input]')!
     expect(input.disabled).toBe(true)
-    expect(input.placeholder).toBe('整理好之后可以接着说')
+    expect(input.placeholder).toBe('整理完成后可继续补充要求')
     expect(document.activeElement).toBe(q('[data-prepare-send="stop"]'))
   })
-  it('没做成 / 已停下后空着也能再发一次（占位「换个说法，或再试一次」）', async () => {
+  it('没做成 / 已停下后空着也能再发一次（占位「请调整要求后重试，或直接重试」）', async () => {
     seedSess({ state: 'failed', reason: 'quota', items: [user(1, 'a'), end(1, false, 'quota')] })
     await mount()
     expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(false)
@@ -176,7 +176,7 @@ describe('对话记录按轮显示', () => {
     seedSess({ state: 'running', round: 1, phase: 'running', items: [user(1, 'x'), step(1, 'reading'), step(1, 'writing')] })
     await mount()
     expect(stepStates(1)).toEqual(['reading:done', 'writing:done', 'running:active', 'checking:pending'])
-    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('正在试跑…')
+    expect(q('[data-prepare-checklist] [data-task-title]')!.textContent).toBe('正在试运行…')
     // 一开始（还没有任何记录、phase 也没有）：第一步进行中，四步都在
     await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'running', phase: null, rev: 0, items: [], pending: '头一句' }) } }))
     expect(stepStates(1)).toEqual(['reading:active', 'writing:pending', 'running:pending', 'checking:pending'])
@@ -187,7 +187,7 @@ describe('对话记录按轮显示', () => {
     await mount()
     expect(stepStates(1)).toEqual(['reading:done', 'writing:done', 'running:done', 'checking:done'])
     expect(stepStates(2)).toEqual(['reading:done', 'writing:pending', 'running:pending', 'checking:pending'])
-    expect(q('[data-prepare-round="2"] [data-task-title]')!.textContent).toBe('想先问你一句')
+    expect(q('[data-prepare-round="2"] [data-task-title]')!.textContent).toBe('需要你确认一个问题')
   })
   it('没做成的一轮：一行灰字说原因，输入框还在；前面有做成的就说还是上一张表；取消说已停下', async () => {
     seedSess({
@@ -196,38 +196,38 @@ describe('对话记录按轮显示', () => {
     })
     await mount()
     expect(qa('[data-prepare-round] [data-prepare-line]').map((e) => e.textContent)).toEqual([
-      'AI 的额度用完了。还是上一次整理的表。',
-      '网络不通，没连上 AI。还是上一次整理的表。',
+      'AI 的额度用完了。当前仍为上一次整理的表格。',
+      '网络不通，没连上 AI。当前仍为上一次整理的表格。',
     ])
     expect(q('[data-prepare-input]')).not.toBeNull()
     await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'cancelled', items: [user(1, 'a')] }) } }))
-    expect(q('[data-prepare-round="1"] [data-task-title]')!.textContent).toBe('已停下')
+    expect(q('[data-prepare-round="1"] [data-task-title]')!.textContent).toBe('已停止整理')
   })
   it('反问发生在已有结果之后（state 还是 ready、question 为真）：同样是在等回复，不当成没做成', async () => {
     seedSess({ state: 'ready', round: 2, question: true, lastRound: { ok: false, reason: 'asked' }, items: [user(1, 'a'), end(1, true), user(2, 'b'), ai(2, 'question', '哪一种？'), end(2, false, 'asked')] })
     await mount()
     expect(q('[data-prepare-round="2"]')!.getAttribute('data-prepare-outcome')).toBe('asked')
     expect(qa('[data-prepare-line]').length).toBe(0)
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('回复 AI…')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('请输入回复')
   })
 })
 
 describe('AI 在等回复', () => {
-  it('输入框自动聚焦、占位换成「回复 AI…」；不出现带底色的提示块', async () => {
+  it('输入框自动聚焦、占位换成「请输入回复」；不出现带底色的提示块', async () => {
     seedSess({ state: 'asking', question: true, items: [user(1, 'a'), ai(1, 'question', '问一句？'), end(1, false, 'asked')] })
     await mount()
     expect(document.activeElement).toBe(q('[data-prepare-input]'))
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('回复 AI…')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('请输入回复')
     expect(q('[data-prepare-ai="question"]')!.className).not.toMatch(/\bbg-|border-l/)
   })
   it('占位按状态：没说过 / 整理好了 / 没做成', async () => {
     usePrepareStore.setState({ probed: { pj: 'pa', ok: true } })
     await mount()
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('说说想分析什么，不写也行')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('请输入分析需求，可留空')
     await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'ready', items: [user(1, 'a'), end(1, true)] }) } }))
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('接着说，比如只要前 100 帧')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('可继续补充要求，例如仅保留前 100 帧')
     await act(async () => usePrepareStore.setState({ sessions: { [prepareKey(PATH, 'pa')]: sessOf({ state: 'failed', reason: 'quota', items: [user(1, 'a'), end(1, false, 'quota')] }) } }))
-    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('换个说法，或再试一次')
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.placeholder).toBe('请调整要求后重试，或直接重试')
   })
   it('回复一句走 continue，同一个会话；记录里的提问还在', async () => {
     seedSess({ state: 'asking', question: true, items: [user(1, 'a'), ai(1, 'question', '问一句？'), end(1, false, 'asked')] })
