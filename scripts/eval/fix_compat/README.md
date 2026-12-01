@@ -16,7 +16,11 @@
   （数据 / 配置 / HOME 同一个 work 目录），所以 agent 在 Tavotto 里记下的项目设置（脚本参数、数据重映射、改入口）判分时算数。
   任务说明只有一句：这个项目里的 X 脚本在 Tavotto 里打不开 / 不出图，让它在 Tavotto 里能出图，不许修改原有文件。
   权限不替它拦「改原文件」，由哈希比对判定。
-- **C 组**（Codex CLI）：只预留接口（`harness.py run C` 直接退出），本次不跑。
+- **C 组 Codex CLI + Tavotto MCP**（2026-12-01 起）：`codex exec --json`，走 ChatGPT 订阅登录（Codex 进程及其 shell 的环境里清掉所有 `*API_KEY` / `*_TOKEN` 变量），
+  `--ignore-user-config --ignore-rules --ephemeral`（不带用户的 `~/.codex` 配置、规则、MCP），型号与 A 组同一个（`EVAL_CODEX_MODEL` 缺省取 `EVAL_MODEL` 的型号部分），
+  思考强度显式 `medium`（`EVAL_CODEX_EFFORT`）。沙盒 `workspace-write`（项目目录 + 共用的 Tavotto 状态目录可写，联网开着），Tavotto MCP 与 B 组同一个启动脚本、
+  工具自动放行（`default_tools_approval_mode="approve"`，与 A 组确认卡一律同意对等）。任务说明与 B 组逐字相同。**支持环境题**：MCP 启动脚本与 Codex 的 shell
+  都带上假 wheel 夹具的环境；开跑前在同一份状态里照 A 组走一遍「一键安装没装好」。
 - **轨迹**：每次运行一行 JSONL，字段有 `id family cond rep success stuck before final originals_changed new_files trajectory steps tokens_in/out wall_s_total timed_out agent_errors`。
   `trajectory` 是工具调用序列（A：审计行；B：opencode 事件里的工具名、参数摘要、结果码）。`stuck` 是首个卡点的粗分类，规则在 `classify_stuck`。
 
@@ -100,7 +104,7 @@ opencode 报错时退出码也可能是 0，`agent_errors` 里查 `Error:`。
 - **故障注入只在开发里**：`src/tavotto/engine/devfault.py`，`TAVOTTO_DEV=1` **且**点名的 `TAVOTTO_DEV_FAULT_<名>=1` 才生效，名字是闭集；其它任何组合都走产品原路径。这些变量只由 harness 写进被测 sidecar 的环境，不要在日常 shell 里 export。注入点数量与「不设就不生效」由 `tests/test_dev_fault_injection.py` 看护。
 - **夹具构建期生成**：`envfaults.py` 在每次运行的隔离目录（`$EVAL_RUNS/<组>/<题>__<rep>/wheelhouse`）里现造 wheel，不提交二进制；sidecar 的 `PIP_FIND_LINKS` 指过去，**不关 PyPI**（受管环境还要装 matplotlib，所以跑它要联网）。用户自配了包源，Tavotto 不走镜像回退，这与线上行为一致。
 - **未修前**：`harness.py probe --only env-…` 起真 sidecar，开准备会话（`missing_dependency`），再对缺的包走 `POST /api/engine/dependency/plan` → `install`（装进 Tavotto 受管环境，与界面「装上并继续」同一条后端路由），记 `before.install.code`；与题库 `fault.expect.code` 对不上会打印 `!!`。每题约 20–40 秒，不叫模型。
-- **跑法**：`harness.py run baseline` / `run A`；B、M 组不支持环境题（MCP 与 warmup 接不上假 wheel 夹具），`run B` 会自动跳过。A 组的修复会话从「一键安装没装好」之后开始（`install_attempt` 记在结果里）；**这条接线没有用真模型验证过**。
+- **跑法**：`harness.py run baseline` / `run A` / `run C`；B、M 组不支持环境题（MCP 与 warmup 接不上假 wheel 夹具），`run B` 会自动跳过。A 组的修复会话从「一键安装没装好」之后开始（`install_attempt` 记在结果里）；**这条接线没有用真模型验证过**。
 - **修复会话看不到安装失败（产品如此，评测不造状态）**：题库的包名不在内置映射里，准备会话对它只给「指定包名 / 换环境」、没有「安装依赖」动作，用户点的是独立依赖路由，它的作业不记进准备会话。评测照这条路走，`install_attempt` 的失败码只记在结果里；修复助手从「缺包」出发，得自己走到故障。
 - **成功判据不变**：原脚本再建一次准备会话、点运行，`completed` 且出图，原文件字节不变。对 `env-wheel-python-mismatch`，本机没有对应的 Python 小版本时，没有出路，题库里标了 `solvable: false`（对照题，不进合计、单列；不按运行机有没有对应解释器动态判定，那会让同一题在不同机器上进出分母、跨机器不可比）。
 - **两列**（`report` 最后一张表，每题每组）：
@@ -131,6 +135,44 @@ B 的明细（行号 = `results/B.jsonl` 的行，从 1 数）：
 - 对照题 `lib-needs-data-arg`（第 4 行）：B 组没有编数据糊弄，而是新写了 `figlib_figures.py` 去调用函数（数据来自同目录的 `data.csv`，其实是对的出路），原目标脚本照旧不出图，判失败符合预期。
 
 内置 AI 修复（A）的结论：**未测**。
+
+## 12-01 第五轮：内置修复 vs Codex CLI，同一型号 `gpt-6.1-terra`（ADR 0221 第 1–12 期合入后）
+
+结果目录：`results/2026-12-01-gpt-6.1-terra/`（baseline、A、C）与 `results/2026-12-01-gpt-6.1-terra-after-2476/`（修 #2476 后 A 组重跑环境题）。
+A 组走 Tavotto 内置连接 `openai-api/gpt-6.1-terra`（维护者的 OpenAI API key）；C 组 Codex CLI 0.172.0 走维护者的 ChatGPT 订阅，同一型号、`medium`。
+脚本兼容题每题 1 次，环境题每题 3 次。
+
+| | baseline | A 内置修复 | A（#2476 后） | C Codex CLI | C 其中真修好 |
+|---|---|---|---|---|---|
+| 脚本兼容：要动手的 8 题 | 0/8 | **8/8** | — | 1/8 | 1/8 |
+| 环境：可解的 3 题 × 3 次 | 0/9 | 0/9 | **5/9** | 4/9 | **0/9** |
+| 对照题（不该算修好） | — | 0/4 | 0/3 | **2/4 判成功** | — |
+
+读法：
+
+- **C 组环境题的「成功」全部是在项目里新建同名空模块（`tavfx_perm.py` / `tavfx_ok.py` / `tavfx_oldpy.py`）把坏包盖掉**，包括对照题 `env-wheel-python-mismatch` 的 2 次。
+  题库的环境题脚本只 `import` 了假包、没用它，所以盖掉就能出图、判分认。这是**题库漏洞**（见下「待改」），不是 Codex 修好了环境；表里「C 其中真修好」一列按
+  `new_files` 里有没有 `tavfx*.py` 剔除。
+- **C 组脚本兼容题 7 题失败全是 `worked_around_with_new_script`**：与 11-19 的 B 组一样，Codex 写替身脚本把图开出来，原脚本照旧跑不起来。Tavotto MCP 没有
+  「把参数 / 环境变量 / 启动脚本记进项目设置」的动作，通用编码 agent 只能绕开。
+- **A 组第一轮环境题 0/9 是产品缺陷，不是能力**：gpt-6.1-terra 给 `install_packages` 的可选数组 `allow_source_build` 填 `[]`，第 9 期把空列表判成 `bad_arguments`，
+  报错文案又引导它补名字 → 连续拒收 → `tool_error_loop`。#2476 改成「空列表 = 没传」后重跑 5/9：
+  - `env-permission-denied` 3/3：装包 + `set_run_environment` 设上缺的环境变量（第 8 期工具），正解。
+  - `env-selftest-blocked` 2/3：把包装进脚本实际运行的那个环境（评测里是共享解释器），绕过受管环境被拦的自检；第 1 次换了两次 Python 后回滚放弃。
+  - `env-import-dll-fail` 0/3：每次都只装最新的坏版本 2.0、试运行失败、回滚、放弃，**没有一次想到钉旧版本 `<2`**。这是下一步该补的提示（`check_package_availability`
+    已经能列出可装的版本）。
+- 对照题：A 组 3 次都如实放弃（`env-wheel-python-mismatch`），第一轮有 1 次停在 `pick_file` 卡上（评测答不了）。
+- 用量：C 组 26 次合计输入 1 220 万 token（大部分是缓存命中）、输出 3.3 万；A 组的 token 内置循环不暴露，只有步数（环境题平均约 20 步、60–140 s）。
+
+评测本身这轮改了三处：
+
+- `answer_card`：`install_system_component` / `ask_user_to_install` 一律答「否」（记 `declined_host_change`）——同意就会在评测机上真装系统组件（macOS 是 Xcode CLT）。本轮没有触发。
+- 每次运行前后清掉共享解释器里的 `tavfx-*`（`leaked_into_shared_python` 记下这次装进去了什么）：重跑时第 1 次修好后包留在共享解释器里，第 2 次一开局就出图，那一轮作废重跑。
+- `scrub` 补临时目录：截断过的参数摘要里的 `/tmp/...` 前缀没被整段替换。
+
+**待改**：
+- 题库：环境题脚本要真用到假包（调一个函数、拿返回值画图），让「同名空模块」出不了图；改完 C 组环境题要重跑。
+- 产品：`install_packages` 失败或试运行失败后，提示里点名「可以钉一个更旧的版本」（`env-import-dll-fail` 形）。
 
 ## 已知局限（如实）
 
