@@ -6,7 +6,7 @@ import { useUiStore } from '@/store/uiStore'
 import { useUnderstandingNoticeStore } from '@/store/understandingNoticeStore'
 
 /** 句末的行内文字按钮（无底、无内边距，悬停变深并加下划线，随句子折行） */
-const INLINE_BTN = 'rounded-sm text-xs text-ink-2 outline-none hover:text-ink hover:underline hover:underline-offset-2 focus-visible:focus-ring'
+const INLINE_BTN = 'rounded-sm text-xs font-medium text-ink-2 outline-none hover:text-ink hover:underline hover:underline-offset-2 focus-visible:focus-ring'
 
 /**
  * 数据页右栏的一次性隐私说明：「读懂数据」这一轮真的起过（`understandingSent`，来自出备选的响应）、这台机器上还没确认过时，
