@@ -192,7 +192,7 @@ def test_opaque_pdf_failure_is_per_format_and_names_source(project):
         assert "external.pdf" in json.dumps(outputs["svg"]["error"])
 
 
-def test_raster_original_has_no_svg_and_does_not_ask_for_a_script_rerun(project):
+def test_raster_original_exports_an_image_svg_without_a_script_rerun(project, monkeypatch):
     import struct
     import zlib
 
@@ -211,10 +211,19 @@ def test_raster_original_has_no_svg_and_does_not_ask_for_a_script_rerun(project)
     (root / "scan.png").write_bytes(png)
     value = spec("scan.png", scope="original", formats=("svg",))
     value["original"]["source_kind"] = "raster"
-    rejected = client.post("/api/export", json=value)
-    # 位图没有脚本可重跑：中性的 svg_source_unsupported，不是 svg_snapshot_missing
-    assert rejected.status_code >= 400, rejected.get_json()
-    assert rejected.get_json()["code"] == "svg_source_unsupported", rejected.get_json()
+
+    def deny(*args, **kwargs):
+        pytest.fail("Static raster SVG must not rerun a script")
+
+    monkeypatch.setattr(m, "_serialize_figure", deny)
+    response = client.post("/api/export", json=value)
+    assert response.status_code == 200, response.get_json()
+    result = response.get_json()
+    item = next(o for o in result["outputs"] if o["format"] == "svg")
+    assert item["status"] == "done"
+    assert item["vector"] is False
+    svg = ET.fromstring((Path(result["export_dir"]) / item["name"]).read_bytes())
+    assert len(svg.findall(".//{http://www.w3.org/2000/svg}image")) == 1
 
 
 def test_svg_companion_safety_failure_preserves_pdf(project, monkeypatch):
@@ -347,6 +356,42 @@ def test_svg_with_eps_does_not_start_a_cold_worker(project, monkeypatch):
     body, outputs = output(client, spec(source, scope="original", formats=("svg", "eps")))
     assert_svg(body, outputs["svg"])
     assert outputs["eps"]["status"] == "failed"
+
+
+def test_pdf_rasters_with_eps_keep_disk_outputs_without_running_a_cold_script(project, monkeypatch):
+    client, root = project
+    _run_script_on_disk(root)
+    run_script(client)
+    source = "F.pdf"
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("PDF+EPS reran script"))
+    body, outputs = output(
+        client, spec(source, scope="original", formats=("pdf", "png", "tiff", "eps"))
+    )
+    assert body["status"] == "partial", body
+    assert all(outputs[fmt]["status"] == "done" for fmt in ("pdf", "png", "tiff"))
+    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure"
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_edited_pdf_without_svg_never_runs_a_cold_script(project, monkeypatch, scope):
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("Edited PDF reran script"))
+    response = client.post(
+        "/api/export",
+        json=spec(
+            source,
+            scope=scope,
+            formats=("pdf",),
+            patches=[
+                {"gid": "axes_0.lines_0", "prop": "color", "value": "red"},
+            ],
+        ),
+    )
+    body = response.get_json()
+    assert response.status_code >= 400 or body.get("status") == "failed", body
 
 
 SVG_ASSET = (
@@ -1235,6 +1280,31 @@ def test_annotated_eps_for_a_historical_svg_asset_uses_its_origin(project):
     assert outputs["eps"]["status"] == "done", body
 
 
+def test_annotated_eps_cannot_mix_a_new_execution_with_the_frozen_pdf(project, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    client, root = project
+    source = run_script(client)
+    original = m._produce_annotated_eps
+
+    def replace_execution(*args, **kwargs):
+        assert kwargs["expect_receipt_id"]
+        pool.shutdown_all(figures_dir=str(root), wait=True)
+        # A second request has its own Flask context; nesting a client request
+        # on this export's thread would replace its request-local project state.
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            executor.submit(run_script, m.app.test_client()).result(timeout=60)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(m, "_produce_annotated_eps", replace_execution)
+    request = spec(source, scope="original", formats=("pdf", "eps"))
+    request["original"].update(w_mm=76.2, h_mm=50.8, pad_mm=[2, 2, 2, 2])
+    body, outputs = output(client, request)
+    assert body["status"] == "partial", body
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+
+
 def test_merged_pdf_page_cache_distinguishes_a_historical_origin(project):
     """多页 PDF 的页缓存键必须带出处：两页同 id/overrides/快照字段时不能复用另一页的历史渲染（Codex #1926 新 P1）。"""
     import pikepdf
@@ -1313,6 +1383,7 @@ def test_serialize_figure_with_worker_forwards_the_archived_profile(monkeypatch)
         return None, "F"
 
     monkeypatch.setattr(m, "_engine_worker", engine_worker)
+    monkeypatch.setattr(m, "_has_runnable_script", lambda rel: rel == "F.pdf")
     assert (
         m._serialize_figure_with_worker(
             "F.pdf", [], "pdf", 600, include_svg=True, execution_profile="native"
@@ -1629,3 +1700,39 @@ def test_canvas_svg_export_writes_names_groups_and_one_clip_and_passes_strict_in
     assert data.count(b"<clipPath") == 1 and data.count(b"clip-path=") == 1
     groups = [g for g in root.iter(f"{ns}g") if set(g.attrib) <= {"id", "clip-path"}]
     assert len(groups) == 2  # g_all 与它里面的 g_zoom（页面翻转用的根 `<g>` 带变换，不算文档的组）
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+def test_cold_static_fallback_cannot_acquire_a_later_figure(project, monkeypatch, annotated):
+    client, root = project
+    _run_script_on_disk(root)
+    run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("export ran a cold script"))
+    # Once the PDF source falls back to disk, even a newly available worker
+    # must not be queried for EPS: it has no receipt matching that frozen PDF.
+    monkeypatch.setattr(
+        m,
+        "_produce_original_eps",
+        lambda *a, **k: pytest.fail("EPS acquired a different execution after PDF freeze"),
+    )
+    value = spec("F.pdf", scope="original", formats=("pdf", "eps"))
+    if annotated:
+        value["original"].update(w_mm=76.2, h_mm=50.8)
+        value["original"]["objects"] = [
+            {
+                "type": "text",
+                "id": "note",
+                "text": "note",
+                "x_mm": 2,
+                "y_mm": 2,
+                "w_mm": 20,
+                "h_mm": 8,
+                "font_size_pt": 8,
+                "color": "#000000",
+            }
+        ]
+    body, outputs = output(client, value)
+    assert body["status"] == "partial", body
+    assert outputs["pdf"]["status"] == "done"
+    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure"
