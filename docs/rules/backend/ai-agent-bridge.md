@@ -2,13 +2,13 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「编码 Agent 桥」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_ai_data_recipe.py`、`tests/test_ai_data_template.py`、`tests/test_ai_data_propose.py`、`tests/test_ai_data_merge.py`、`tests/test_ai_structured.py`、`tests/test_ai_structured_cli.py`、`tests/test_ai_data_model.py`、`tests/test_data_figure_bench.py`、`tests/test_ai_data_roles.py`、`tests/test_ai_data_text_tables.py`、`tests/test_changeplan.py`、`tests/test_changeplan_endpoints.py`、`tests/test_ai_agents.py`、`test_ai_login.py`、`test_ai_bridge.py`、`tests/test_ai_probe.py`、`test_ai_capabilities.py`、`test_ai_refresh.py`、`test_ai_history.py`、`test_ai_idempotency.py`、`test_ai_revert_stale.py`、`test_codex_install_cli.py`、`test_managed_cli.py`
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_ai_data_recipe.py`、`tests/test_ai_data_template.py`、`tests/test_ai_data_propose.py`、`tests/test_ai_data_merge.py`、`tests/test_ai_structured.py`、`tests/test_ai_structured_cli.py`、`tests/test_ai_data_model.py`、`tests/test_data_figure_bench.py`、`tests/test_ai_data_roles.py`、`tests/test_ai_data_text_tables.py`、`tests/test_changeplan.py`、`tests/test_changeplan_endpoints.py`、`tests/test_system_components.py`、`tests/test_ai_agents.py`、`test_ai_login.py`、`test_ai_bridge.py`、`tests/test_ai_probe.py`、`test_ai_capabilities.py`、`test_ai_refresh.py`、`test_ai_history.py`、`test_ai_idempotency.py`、`test_ai_revert_stale.py`、`test_codex_install_cli.py`、`test_managed_cli.py`
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：「支持哪些 Agent」只在 `AGENT_REGISTRY`；CLI 子进程一律 `spawn_env()`；绝不改写用户的 settings / config.toml；revert 只回滚本次 AI 那一版（细则见 `ai-agent-bridge.md`）
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
 order: 240
-改到: `engine/ai_bridge.py`、`ai_agents.py`、`ai_providers.py`、`ai_structured.py`、`ai_data_*.py`、`changeplan.py`、`codexinstall.py`、`managedcli.py`、`resources/managed_cli_lock.json`、`/api/ai/*`、`/api/change-plans*`
+改到: `engine/ai_bridge.py`、`ai_agents.py`、`ai_providers.py`、`ai_structured.py`、`ai_data_*.py`、`changeplan.py`、`codexinstall.py`、`managedcli.py`、`resources/managed_cli_lock.json`、`engine/syscomponents.py`、`resources/system_components.json`、`/api/ai/*`、`/api/change-plans*`
 主题: 编码 Agent 桥 → `ai-agent-bridge.md`
 必守要点: 「支持哪些 Agent」只在 `AGENT_REGISTRY`；CLI 子进程一律 `spawn_env()`；绝不改写用户的 settings / config.toml
 -->
@@ -882,6 +882,19 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   - 第①档 macOS：sandbox-exec 是 Apple 标 deprecated 但仍可用的接口，`allow default` 基线只显式拒了上面几类；mach 白名单外的服务一律拒，个别系统工具可能因此异常，需要时走第②档或按用例放。沙盒内允许起子进程（包括 shell），硬拦表只看 argv[0]，所以 `python -c` 之类能做的事都在沙盒里。
   - 第②档的备份**只覆盖项目内的用户脚本**：其它文件、项目外、环境、数据文件不保护。命令期间用户在**外部编辑器**里保存同一份脚本（不走 `scriptlock`）会被当成命令的改动，结束后恢复成命令前的版本；命令把脚本换成同名目录 / 链接则恢复失败（如实报）；命令新建的文件不删；基线在内存里，Tavotto 在命令期间被杀就无法恢复。
   - 第②档持锁期间，界面里保存这些脚本会**阻塞等待**（不是失败），命令结束才落盘（最长 300 s 加快照时间）；锁只管走 `scriptlock` 的入口。审批卡开着期间的编辑不是盲区——基线在点头之后才取。
+
+### 系统组件：`install_system_component` / `ask_user_to_install`（`engine/syscomponents.py`、`fixtools/syscomponents.py`、`resources/system_components.json`，ADR 0221 §九-3，修订分期第 12 期）
+
+看护 `tests/test_system_components.py`（所有下载 / 签名校验 / 提权 / 注册表都是 `SystemComponentHooks` 桩，autouse 夹具让真实实现「被调到就失败」）。**不放开「管理员身份跑任意命令」**：修复 Agent 能请用户装的系统组件只有随版本内置的那一份清单；`run_command` 的硬拦表（sudo / runas / pkexec …）一字不动，系统提示明令不得用它装系统组件。
+
+- **清单**：`resources/system_components.json`（schema 1，`validate_manifest` 严格闭集：未知键 / 非 https / 地址主机不在 `redirect_hosts` / `.exe` 之外的文件名 / 参数不是简单开关 / 提权 argv 不是绝对路径，整份拒收）。每项 `{id, platforms, mode, title_zh/en, why_zh/en, source, elevation, verify, manual}`。`mode=auto`（才下载 + 提权）：`vcredist_x64`（Windows）、`xcode_clt`（macOS）；`mode=manual`（只给「请你来装」卡）：`msvc_build_tools`（Windows）、`c_compiler` / `python_headers`（Linux，按 `/etc/os-release` 的 `ID` / `ID_LIKE` 选 apt / dnf / pacman / zypper 一条命令，认不出给通用一句话）。**id 与第 9 期源码构建模块（`sourcebuild`）的 `needs_system_component` 闭集对齐**；新增一项 = 改清单 + 过评审，不是改代码。Linux 的 `pkexec` + 点名包自动装 ADR 写了但本期不做（只给命令，用户自己 sudo）。
+- **`install_system_component(id)`**（`user_env` 档、`waits_for_user`）：唯一参数是清单 id，**卡片文字 / 来源 / 参数全部来自清单，模型写不进去**。顺序：id 在清单（否则 `unknown_component`）→ 平台适用（`not_for_this_platform`）→ `mode=auto`（`manual_only`）→ 已装好（verify 过）直接回、**不弹卡** → **每次**弹 danger 卡 `{kind:"approve", tool:"install_system_component", danger:true, component, title, why, source, elevation}` → 安装。不打快照（不改设置也不改环境里的包；系统组件 Tavotto 回滚不了，结果里不写 rollback）。
+- **Windows 流程**：下载到 `data_dir()/cache/system_components/<随机>/`（**唯一出站** `syscomponents._opener`，经 `tlstrust`；大小上下限；只许 https；重定向只许清单 `redirect_hosts`、最多 4 跳；开头必须是 `MZ`）→ 以 `CreateFileW(FILE_SHARE_READ)` **持住文件**（拒写拒删）→ 记 SHA-256 → PowerShell `Get-AuthenticodeSignature` 取事实 → `judge_signature` 判（纯函数：`Valid` + 叶证书 `CN`、`O` 各恰一个且精确相等 + 链根 `CN` 在清单闭集内；清单给了 `root_sha1` 就另加指纹）→ 再比一次 SHA-256、并确认下载目录里**只有这一个文件**（提权安装器会从自己的目录加载 DLL；`workdir_changed_after_check`）→ **同一路径**经 `ShellExecuteExW` 动词 `runas` 启动，参数只有清单里写死的 `/install /quiet /norestart`，等退出（≤ `wait_s`）→ 以注册表 verify 为准（64 / 32 位视图都读；退出码只用来区分 `authorization_declined`（UAC 被拒 1223）/ `install_still_running`（超时：提权进程杀不掉，**文件不删**）/ `installer_failed` / 3010、1641 重启提示）。任何一步不过：删整个下载目录、回闭集错误码、**绝不启动**（`signature_invalid` / `signer_mismatch` / `signature_check_failed` / `file_changed_after_check` / `file_lock_failed` / `download_*`）。**为什么用 PowerShell 不用 `WinVerifyTrust` ctypes**：要取叶证书主题与链根精确比对，手写 `CryptQueryObject` / `CertGetNameStringW` 的 ABI 在没有 Windows 机器时无法验证，写错就是静默的校验漏洞；PowerShell 5.1 随系统自带、不依赖第三方包，用 `%SystemRoot%` 绝对路径、`-NoProfile -NonInteractive`、文件路径走环境变量。起不来 = 没通过。
+- **macOS 流程**：`/usr/bin/xcode-select --install`（系统自己弹窗确认并下载，Tavotto 不提权、不下载）后**有界、可取消的轮询** `xcode-select -p`（`poll_s` / `wait_s`），到点没好回 `install_not_finished`，如实说用户可能还在答弹窗，不假装成功。
+- **`ask_user_to_install(id)`**（默认档，同 `ask_user`；`waits_for_user`）：弹「请你来装」卡 `{kind:"approve", tool:"ask_user_to_install", manual:true, component, title, why, link, how}`，答 `yes` = 「装好了」、`no` = 「先不装」（复用 approve 的两个答案，不新增卡类型）。已装好不弹卡；`yes` 后 Tavotto 自己跑 verify：过 → `installed`（`mutated`，作废旧的验证结论）；不过 → `not_verified`（**不采信用户的话**）；`no` → 平静的 `user_declined`（不是错误）。
+- **Tavotto 进程本身从不提权**，不接触密码、不存凭据；授权由操作系统弹窗完成。真实 Windows 路径（ctypes / winreg / PowerShell 签名）**本机无法执行，由 Windows Lab 真机验**。
+- **工具超时（已知缺口）**：卡片等待最长 600 s + 安装等待最长 300 s，在本基线上超过 `fixmcp.CALL_TIMEOUT`（660 s），CLI 接法下桥可能在安装中途放弃这次调用；第 9 期把 `CALL_TIMEOUT` 抬到 1860 s 之后才装得下，所以本期要排在第 9 期之后合入，或合并时一起检查这两个常量。`install_not_finished` / `install_still_running` 的结果文字要求模型改走 `ask_user_to_install`，不再次弹提权卡。
+- **残余风险（如实）**：Windows 的真实路径（`default_lock_file` / `default_check_signature` / `default_launch_elevated` / 注册表 verify）本机一行都没执行过；链根按**名字**比（`root_cn`）不按指纹（`root_sha1` 为空，等 Windows Lab 取到真实指纹再填）；同一用户的别的进程在锁住之前的瞬间不是威胁模型内（目录是本次新建的随机名）。
 
 ### `link_data_file`：缺数据时把 AI 找到的文件接上（`fixtools/link.py`，ADR 0106 修订 / ADR 0149 §七修订，2026-10-24）
 
