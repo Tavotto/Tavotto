@@ -236,6 +236,31 @@ class FixTool:
     waits_for_user: bool = False
 
 
+#: 「空值 = 没传」的例外：这些工具的这些可选参数里，显式的空值有独立含义，不能当没传。
+#: `set_run_environment` 的 `set` / `path_prepend` / `dll_dirs`：「给出的字段整个替换该字段，没给的不动」，
+#: 所以 `[]` 是「把这一项清空」（见 `change.set_run_environment`），而不是没传。
+EMPTY_IS_A_VALUE: dict[str, frozenset[str]] = {
+    "set_run_environment": frozenset({"set", "path_prepend", "dll_dirs"}),
+}
+
+
+def _is_empty_value(value: object) -> bool:
+    return (
+        value is None
+        or (isinstance(value, str) and not value.strip())
+        or (isinstance(value, (list, dict)) and not value)
+    )
+
+
+def drop_empty_optionals(tool: FixTool, args: dict) -> dict:
+    """可选参数传了空值（`null` / `""` / `[]` / `{}`）一律按没传处理（评测 2026-12-01：模型常给可选项填空值，
+    `install_packages(allow_source_build=[])` 被逐次拒成 `bad_arguments` 直至 `tool_error_loop`）。
+    必填键不动（空的必填值要走工具自己的校验）；`0` / `false` 不算空。返回新 dict，不改入参。"""
+    required = set(tool.schema.get("required") or ())
+    keep = EMPTY_IS_A_VALUE.get(tool.name, frozenset())
+    return {k: v for k, v in args.items() if k in required or k in keep or not _is_empty_value(v)}
+
+
 def ok(text: str, summary: str = "", *, compact: str | None = None) -> ToolResult:
     return ToolResult("", "", readscope.scrub(text), summary=summary, compact=compact)
 

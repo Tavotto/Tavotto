@@ -20,6 +20,7 @@ from .base import (
     TIERS,
     FixContext,
     FixTool,
+    drop_empty_optionals,
 )
 from .candidate import CANDIDATE_TOOLS
 from .change import CHANGE_TOOLS
@@ -189,6 +190,7 @@ def run_tool(
     """所有接法共用的调用入口：档位检查 → handler → 脱敏 → 审计。不抛。
 
     执行追踪的 tool_call **只在这里记**（内置执行器与 CLI 经 MCP 都走这一个入口）：父层「等工具返回」不另记一次调用。"""
+    raw_args = args
     ctx.step += 1
     ctx.call_meta = {}
     trace = getattr(ctx, "trace", None) or exectrace.NullTrace()
@@ -206,6 +208,8 @@ def run_tool(
     elif not isinstance(args, dict):
         result = _failed(tool.name, "bad_arguments", "Arguments must be a JSON object.")
     else:
+        # 审计记模型原样发来的（`raw_args`），handler 与后面的「记住做法」读去掉空可选值后的
+        args = drop_empty_optionals(tool, args)
         changes_execution = (
             tool.tier in {"tavotto", "listed", "user_env", "outward"}
             and tool.name not in READ_ONLY_OUTWARD
@@ -281,7 +285,7 @@ def run_tool(
             step=ctx.step,
             tool=tool.name,
             tier=tool.tier,
-            args=args,
+            args=raw_args,
             approved_by=_approved_by(result, ctx),
             result={"ok": not result.is_error, "code": result.code, "summary": result.summary},
             snapshot=ctx.call_meta.get("snapshot"),
