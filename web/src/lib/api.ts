@@ -3769,7 +3769,7 @@ export interface FigureRelations {
     check?: 'consistent' | 'mismatch' | 'mismatch_other_series' | 'differs' | 'clipped' | 'extended' | 'unchecked'
     checked?: boolean
     label?: string
-    /** 双轴（`series->axis`）：这根轴在哪一侧 */
+    /** 双轴（`series->axis`）：这根轴在哪一侧；显著性（`significance->groups`）：横线的左端 / 右端 */
     side?: 'left' | 'right' | 'top' | 'bottom'
   }[]
   findings?: FigureRelationFinding[]
