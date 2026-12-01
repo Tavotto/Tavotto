@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { AiDataFileEntry, AiDataOption, AiDataOverview } from '@/lib/api'
 import {
   cellModeOf,
+  entryIsWorkbook,
   fileRows,
   isStaleProposeCode,
   isWorkbook,
@@ -147,5 +148,28 @@ describe('compactCount（数据条行数与 reduced 共用）', () => {
     expect(compactCount(9999, 'en-US')).toBe('9999')
     expect(compactCount(300000, 'zh-CN')).toBe('30万')
     expect(compactCount(6_120_000, 'en-US')).toBe('6.1M')
+  })
+})
+
+describe('按内容认出来的文件：后缀不在名单里，响应形状说了算', () => {
+  const ok = { status: 'ok', code: null, delimiter: 'space', header_row: 1, columns: 2, rows: 30 } as const
+  it('带 sheets 键（数组或 null）的是工作簿，文本表没有这个键；有 .xlsx 后缀的照旧', () => {
+    expect(entryIsWorkbook({ path: 'a/book.dat2', sheets: [] })).toBe(true)
+    expect(entryIsWorkbook({ path: 'a/bookfile', sheets: null })).toBe(true)
+    expect(entryIsWorkbook({ path: 'a/run.out' })).toBe(false)
+    expect(entryIsWorkbook({ path: 'a/book.xlsx' })).toBe(true)
+  })
+  it('fileRows：.out 当文本表一行；改了后缀的工作簿按工作表展开', () => {
+    const rows = fileRows([
+      { path: 'run.out', size: 9, table: ok },
+      { path: 'book.dat2', size: 9, sheets: [{ name: 'S', hidden: false, rows: 10, columns: 2, status: 'ok', code: null }] },
+    ])
+    expect(rows[0]).toMatchObject({ path: 'run.out', workbook: false, rows: [{ status: { kind: 'table', rows: 30, columns: 2 } }] })
+    expect(rows[1]).toMatchObject({ path: 'book.dat2', workbook: true, rows: [{ ref: { path: 'book.dat2', sheet: 'S' } }] })
+  })
+  it('isLargeFile：内容认出来的工作簿永远不算大文件', async () => {
+    const { LARGE_FILE_BYTES, isLargeFile } = await import('@/lib/dataFigure')
+    const entries: AiDataFileEntry[] = [{ path: 'book.dat2', size: LARGE_FILE_BYTES + 1, sheets: null }]
+    expect(isLargeFile(entries, { path: 'book.dat2', sheet: 'S' })).toBe(false)
   })
 })

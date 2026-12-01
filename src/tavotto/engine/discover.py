@@ -154,14 +154,23 @@ MAX_CALL_DEPTH = 6  # 跨函数传播的递归上限（防互递归与深调用�
 
 
 def walk_files(
-    root: str | Path, suffixes: tuple[str, ...], *, scan_max: int
+    root: str | Path,
+    suffixes: tuple[str, ...],
+    *,
+    scan_max: int,
+    others: list[tuple[str, int]] | None = None,
+    skip_suffixes: tuple[str, ...] = (),
 ) -> tuple[list[tuple[str, int]], bool]:
     """项目内某类后缀的普通文件清单：`([(root 相对 POSIX 路径, 字节数)], truncated)`，**不排序**（调用方按需排）。
 
     数据文件列表（`/api/ai/data-files`）与数据文件夹摘要（`ai_data_figure.profile_folder`）共用这一份规则：隐藏目录与
     `PRUNE_DIRS` 整棵剪掉；不跟随链接（链接目录不进、链接文件不列）；隐藏文件与非普通文件（FIFO / 设备）不列；后缀按
     小写比（`suffixes` 须是小写、带点）。手写栈 + scandir 逐项迭代，每看一项计一次数，超过 `scan_max` 立刻停下并
-    `truncated=True`（`os.walk` 会先把整个目录枚举完才让我们数）；已收集的保留。"""
+    `truncated=True`（`os.walk` 会先把整个目录枚举完才让我们数）；已收集的保留。
+
+    `others`（给了才生效）：**后缀不在 `suffixes` 里**、也不在 `skip_suffixes`（小写、带点，闭集）里的普通文件（同样的隐藏 / 链接 / 非普通文件
+    规则，另排除 Excel 锁文件 `~$*`）以 `(相对 POSIX 路径, 字节数)` 追加到这个列表，**只列不读**——「按内容认数据文件」（`ai_data_figure.walk_data_files`）
+    的候选。不给时本函数与此前逐字相同。"""
     base = Path(root)
     found: list[tuple[str, int]] = []
     seen = 0
@@ -187,14 +196,24 @@ def walk_files(
                         if not name.startswith(".") and name not in PRUNE_DIRS:
                             stack.append(entry.path)
                         continue
-                    if name.startswith(".") or not name.lower().endswith(suffixes):
+                    if name.startswith("."):
+                        continue
+                    lower = name.lower()
+                    known = lower.endswith(suffixes)
+                    if not known and (
+                        others is None or lower.endswith(skip_suffixes) or name.startswith("~$")
+                    ):
                         continue
                     if not entry.is_file(follow_symlinks=False):
                         continue
                     size = entry.stat(follow_symlinks=False).st_size
                 except OSError:
                     continue
-                found.append((Path(entry.path).relative_to(base).as_posix(), size))
+                rel = Path(entry.path).relative_to(base).as_posix()
+                if known:
+                    found.append((rel, size))
+                else:
+                    others.append((rel, size))
     return found, truncated
 
 

@@ -5768,6 +5768,15 @@ export interface AiFixCard {
   scripts?: number
   /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */
   source_build?: boolean
+  /** 系统组件的卡（ADR 0221 §九-3，`install_system_component` / `ask_user_to_install`）：清单里的 id 与按界面语言选好的名称 / 理由 /
+   *  来源（地址或说明）；请你来装的卡另有官方链接 `link` 与一条命令或一句说明 `how`（都来自随版本内置的清单，模型写不进去） */
+  component?: string
+  title?: string
+  why?: string
+  source?: string
+  link?: string
+  how?: string
+  manual?: boolean
 }
 
 export interface AiFixState {

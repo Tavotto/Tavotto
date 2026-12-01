@@ -52,7 +52,6 @@ from . import (
     ai_data_template as tpl,
     ai_figure_edit,
     config,
-    discover,
     figcapture,
     figureverify,
     pool,
@@ -1335,7 +1334,7 @@ def with_explicit_table(
     # 不拿请求里的字符串拼路径：用发现时的同一次遍历（`discover.walk_files`：隐藏 / `PRUNE_DIRS` 剪枝、不进链接目录、
     # 不列链接文件）把文件夹里的表列出来，只认其中**逐字相等**的那一项，路径取自遍历结果。于是规则与发现天然一致，
     # 文件夹外、链接、隐藏项、非表格后缀都落不进来。
-    found, _ = discover.walk_files(folder, adf.TABLE_SUFFIXES, scan_max=adf.PROFILE_SCAN_MAX)
+    found, _ = adf.walk_data_files(folder, legacy=False, scan_max=adf.PROFILE_SCAN_MAX, want=table)
     rel = next(
         (f[0] for f in found if f[0] == table and not Path(f[0]).name.startswith("~$")), None
     )
@@ -1440,7 +1439,7 @@ def _read_merged(
     （与单份指名一张不存在的表同一形状）；读不了 / 没认准表头沿用单份的 `DataSourceError`；列名不一致 `tables_columns_differ`；
     合计字节超 `MAX_TOTAL_BYTES` 沿用 `data_too_large`。只读，不往任何地方写。"""
     # 与 `with_explicit_table` 同一条规则：只认发现遍历实际列得出的文件，路径取自遍历结果（隐藏 / 剪枝 / 链接 / 非表格后缀都落不进来）
-    found, _ = discover.walk_files(folder_path, adf.TABLE_SUFFIXES, scan_max=adf.PROFILE_SCAN_MAX)
+    found, _ = adf.walk_data_files(folder_path, legacy=False, scan_max=adf.PROFILE_SCAN_MAX)
     known = {f[0] for f in found if not Path(f[0]).name.startswith("~$")}
     rels: list[str] = []
     summaries: list[adf.DataSummary] = []
@@ -1705,9 +1704,9 @@ def _propose(
     else:
         folder_profile = adf.profile_folder(folder_path, hrows)
         for bad in folder_profile.skipped:
-            if (
-                bad.path in hrows
-            ):  # 用户指定了表头行、按它读不出来：直说原因（不是悄悄「没有可画的」）
+            # 用户指定了表头行、按它读不出来：直说原因（不是悄悄「没有可画的」）。只管这次要画的那一份——
+            # 前端把所有文件的表头行号一并带来，别的文件按它的行号读不成，不该让这份读得好的也出不了备选
+            if bad.path in hrows and (table is None or bad.path == table):
                 raise adf.DataSourceError(bad.code)
         profile = with_explicit_table(folder_profile, folder_path, table, sheet, hrows)
     rules: dict[str, recipe_mod.CellRule] = dict(ans.get("cells") or {})

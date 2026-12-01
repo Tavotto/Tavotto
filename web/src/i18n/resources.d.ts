@@ -570,6 +570,14 @@ export default interface Resources {
           "title": "原始点 + 均值",
           "why": "每个点都画出来，再标出各组均值，能同时看到差别和离散程度。"
         },
+        "ranking_bar": {
+          "title": "排序柱图",
+          "why": "每个类别一个值，从 0 起画，用柱的高低比较。"
+        },
+        "ranking_points": {
+          "title": "排序点图",
+          "why": "每个类别一个值，从高到低排好，看谁高谁低。"
+        },
         "scatter": {
           "title": "散点",
           "why": "每个点是一个观测，看两个量的关系。"
@@ -8387,6 +8395,7 @@ export default interface Resources {
       "aiFix": {
         "activity": {
           "ask_user": "正在向你提问",
+          "ask_user_to_install": "正在等你装好",
           "change_python": "正在新建 Python 环境",
           "check_package_availability": "正在查询这个包能装哪个版本",
           "convert_script": "正在生成可编辑版本",
@@ -8398,6 +8407,7 @@ export default interface Resources {
           "ignore_import_folder": "正在跳过这个文件夹",
           "inspect_environment": "正在检查 Python 环境",
           "install_packages": "正在安装 {{detail}}",
+          "install_system_component": "正在安装系统组件",
           "link_data_file": "正在接入数据文件",
           "list_dir": "正在查看文件夹",
           "list_environments": "正在查看 Python 环境",
@@ -8484,6 +8494,10 @@ export default interface Resources {
           "verify": "运行验证"
         },
         "stop": "停止",
+        "sysInstallConfirm": "允许安装",
+        "sysInstallTitle": "允许 AI 安装{{title}}（接下来系统会弹出授权框）？",
+        "sysManualDone": "装好了",
+        "sysManualSkip": "先不装",
         "taskTitle": "AI 修复",
         "useIt": "用它",
         "willInstall": "将要安装：{{packages}}"

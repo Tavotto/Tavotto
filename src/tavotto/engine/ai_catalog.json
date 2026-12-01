@@ -283,8 +283,8 @@
       "origin": "https://api.anthropic.com",
       "wire": "anthropic",
       "tools": ["web_search"],
-      "verified": false,
-      "verified_note": "待真服务冒烟后再开",
+      "verified": true,
+      "verified_note": "2026-12-01 真服务冒烟：claude-haiku-5-5 与 claude-sonnet-5-5 各两轮通过，含原样回放 server_tool_use / web_search_tool_result",
       "source": "Anthropic API 文档「Tools → Web search tool」（platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool，2026-11-30 核对：Messages API 的 tools 里加 web_search_20250305；组织在 Console 关闭时请求 400）。只登记官方端点；中转站 / 兼容网关无法确认是否转发该工具，不登记"
     },
     {

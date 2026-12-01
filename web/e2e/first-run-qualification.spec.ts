@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import {
   copyFileSync,
   cpSync,
@@ -152,6 +152,40 @@ function listFiles(root: string): string[] {
   return out.sort()
 }
 
+/**
+ * 合并组 Windows 冒烟里这条用例的 Playwright worker 自己崩过（0xC0000409，0ms、不留一行字，11-30 起三次）。
+ * 原生参考原来用 spawnSync：它在 worker 线程里同步等子进程，崩在这一步时什么都留不下。改成异步 spawn，
+ * 并在每个阶段打一行标记，下次再崩能从 CI 日志看出停在哪一步、子进程的退出码与 stderr 是什么。
+ */
+function t11Log(step: string) {
+  console.log(`[t11] ${new Date().toISOString()} ${step}`)
+}
+
+function runNative(
+  cmd: string,
+  args: string[],
+  opts: { cwd: string; input: string; env: NodeJS.ProcessEnv; timeout: number },
+): Promise<{ status: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.setEncoding('utf-8').on('data', (d: string) => (stdout += d))
+    child.stderr.setEncoding('utf-8').on('data', (d: string) => (stderr += d))
+    const timer = setTimeout(() => child.kill(), opts.timeout)
+    child.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+    child.on('close', (status, signal) => {
+      clearTimeout(timer)
+      if (status !== 0) console.log(`[t11] 原生参考退出码 ${status}（0x${((status ?? 0) >>> 0).toString(16)}）stderr 尾部：\n${stderr.slice(-4000)}`)
+      resolve({ status, signal, stdout, stderr })
+    })
+    child.stdin.end(opts.input)
+  })
+}
+
 const sameDir = (a: string, b: string) => realpathSync.native(a) === realpathSync.native(b)
 
 test(
@@ -173,10 +207,10 @@ test(
   try {
     // ---- 原生参考：另一个根、同名目录，stdin 答菜单（1 = smooth）
     copyFixture(ref)
-    const native = spawnSync(python!, ['tools/spectrum.py', '--scale', '1.5', '--label', '峰 值 A'], {
+    t11Log('原生参考开始')
+    const native = await runNative(python!, ['tools/spectrum.py', '--scale', '1.5', '--label', '峰 值 A'], {
       cwd: ref,
       input: '1\n',
-      encoding: 'utf-8',
       // Windows 上的解释器没有 SystemRoot 起不来（随机数初始化失败），其余仍是最小环境
       env: {
         PATH: process.env.PATH ?? '',
@@ -186,7 +220,8 @@ test(
       },
       timeout: 180_000,
     })
-    expect(native.status, `原生参考失败：${native.stderr}`).toBe(0)
+    t11Log(`原生参考结束 status=${native.status} signal=${native.signal}`)
+    expect(native.status, `原生参考失败（${native.signal ?? ''}）：${native.stderr}`).toBe(0)
     const [nativeRun] = execs(ref)
     expect(execs(ref)).toHaveLength(1)
     expect(nativeRun.mode).toBe('smooth')
@@ -201,7 +236,9 @@ test(
     expect(existsSync(path.join(project, 'tavotto_registry.json'))).toBe(false)
 
     // ---- 起实例，走正式入口
+    t11Log('启动应用')
     a = await app({ figures: project })
+    t11Log('应用已就绪')
     await page.setViewportSize({ width: 1400, height: 900 })
 
     // 记下编辑渲染请求（patches）与响应，供「改标题」一步取证
