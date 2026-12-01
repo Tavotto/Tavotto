@@ -11,7 +11,7 @@ import { enterElementEdit, resetOverrides, clearOverride, clearOverrides, setOve
 import { useRenderStore, renderKeyOf, exactPanelRender, panelRender, rejectArtifactRenders } from './renderStore'
 import { requestRender, hasScheduledRender } from './renderScheduler'
 import { syncEngine } from '@/hooks/useEngineSync'
-import { artifactValidationIssue, FIGSIZE_SOURCE_POLICY, ArtifactValidationError } from '@/lib/artifactValidation'
+import { artifactValidationIssue, FIGSIZE_SOURCE_POLICY, ArtifactValidationError, cancelArtifactEntry } from '@/lib/artifactValidation'
 import { setCurrentProjectId } from '@/lib/session'
 import { migrateFigureFrames } from '@/lib/figureFrameMigration'
 import { focusObject } from '@/lib/issueFocus'
@@ -523,6 +523,16 @@ describe('first-adoption refusals: one sentence, one way out, remembered (ADR 01
   await vi.waitFor(()=>expect(render).toHaveBeenCalledTimes(2))
   resolve(response())
   expect(await first).toBe(false);expect(await second).toBe(false)
+ })
+ it('a cancelled in-flight admission is not reused by the next entry',async()=>{
+  let resolve!:(v:unknown)=>void;render.mockImplementationOnce(()=>new Promise(r=>{resolve=r}))
+  const first=enterElementEdit('p');await vi.waitFor(()=>expect(render).toHaveBeenCalledTimes(1))
+  cancelArtifactEntry() // e.g. issue focus jumped to a page-level problem
+  render.mockResolvedValueOnce(response())
+  const second=enterElementEdit('p')
+  await vi.waitFor(()=>expect(render).toHaveBeenCalledTimes(2))
+  resolve(response())
+  expect(await first).toBe(false);expect(await second).toBe(true)
  })
  it('a permanent refusal is remembered: the second click re-shows it without running the script again',async()=>{
   render.mockRejectedValueOnce(refused('unsupported_render_state'))

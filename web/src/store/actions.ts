@@ -1,5 +1,5 @@
 import type { RasterKind } from '@/lib/rasterKind'
-import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
+import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, artifactEntryPending, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
 import { pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
 import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
@@ -2493,7 +2493,8 @@ function admitPngEntrySingleFlight(panel: PanelObject, leftTab: 'elements' | 'ke
   const snapshot = JSON.stringify(findObject(panel.id))
   const same = () => {
     const now = useDocumentStore.getState()
-    return renderEpoch() === epoch && currentProjectId() === pj && useSelectionStore.getState().ids === selection &&
+    // 在飞的那次尝试被别处撤销（如问题面板跳到页面级问题时 `cancelArtifactEntry`）就不复用：它会返回 false 而什么都不做
+    return artifactEntryPending(panel.id) && renderEpoch() === epoch && currentProjectId() === pj && useSelectionStore.getState().ids === selection &&
       now.documentId === started.documentId && now.loadSeq === started.loadSeq &&
       now.activeCanvasId === started.activeCanvasId && now.doc === started.doc &&
       now.past === started.past && now.future === started.future && !now.txn &&
