@@ -1325,9 +1325,29 @@ def _ink_distances(
     from matplotlib.collections import LineCollection, PolyCollection
     from matplotlib.patches import FancyArrowPatch
 
-    if getattr(ax, "images", None):
+    if getattr(ax, "images", None) or getattr(ax, "artists", None) or getattr(ax, "tables", None):
         return None
-    dpi = float(ax.figure.dpi)
+    fig = ax.figure
+    # 目标落在别的坐标区里（孪生轴、嵌入的小图）或图例框里：那里的东西这里没量，不判
+    axes_all = list(getattr(fig, "axes", ()))
+    axes_all += [
+        c for a in list(axes_all) for c in getattr(a, "child_axes", ())
+    ]  # inset_axes 不在 fig.axes 里
+    for other in axes_all:
+        if other is not ax and other.get_visible() and other.bbox.contains(*p):
+            return None
+    if renderer is not None:
+        for leg in [ax.get_legend(), *getattr(fig, "legends", ())]:
+            try:
+                if (
+                    leg is not None
+                    and leg.get_visible()
+                    and leg.get_window_extent(renderer).contains(*p)
+                ):
+                    return None
+            except Exception:  # noqa: BLE001
+                return None
+    dpi = float(fig.dpi)
     out: list[tuple[object, float]] = []
     for ln in ax.lines:
         if not _visible(ln):

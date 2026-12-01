@@ -1108,3 +1108,27 @@ def test_annotation_on_a_step_line_is_not_blank(tmp_path):
 """
     m = _render(_write(tmp_path, body), "figure.py", "s")
     assert [f["axes"] for f in _findings(m, "annotation-target-blank")] == ["axes_1"]
+
+
+@needs_worker
+def test_annotation_blank_skips_what_it_does_not_measure(tmp_path):
+    """孪生轴 / 嵌入小图 / 图例框里的东西这里不量：目标落进去就不判「指向空白」（只有对照那张报）。"""
+    body = """    fig, axs = plt.subplots(1, 4, figsize=(12, 3))
+    for ax in axs:
+        ax.plot([0, 1], [0, 0.1], label="base")
+        ax.set_xlim(0, 1)
+        ax.set_ylim(0, 1)
+    tw = axs[0].twinx()
+    tw.plot([0, 1], [0.8, 0.8], color="C1")
+    tw.set_ylim(0, 1)
+    axs[0].annotate("twin", xy=(0.5, 0.8), xytext=(0.2, 0.4), arrowprops=dict(arrowstyle="->"))
+    ins = axs[1].inset_axes([0.55, 0.55, 0.4, 0.4])
+    ins.plot([0, 1], [0, 1])
+    axs[1].annotate("inset", xy=(0.75, 0.75), xytext=(0.1, 0.4), arrowprops=dict(arrowstyle="->"))
+    axs[2].legend(loc="upper left")
+    axs[2].annotate("legend", xy=(0.08, 0.93), xytext=(0.5, 0.5), arrowprops=dict(arrowstyle="->"))
+    axs[3].annotate("blank", xy=(0.5, 0.8), xytext=(0.2, 0.4), arrowprops=dict(arrowstyle="->"))
+    fig.savefig("s.png")
+"""
+    m = _render(_write(tmp_path, body), "figure.py", "s")
+    assert [f["detail"]["text"] for f in _findings(m, "annotation-target-blank")] == ["blank"]
