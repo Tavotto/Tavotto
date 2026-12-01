@@ -5106,8 +5106,6 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
     """
     req = job.request
     src = req.original
-    if src.chart is not None and not (src.objects or src.pad_mm or src.clip):
-        return _export_produce_chart_original(job, src, tmp_dir)
     if src.objects or src.pad_mm or src.clip:
         return _export_produce_original_annotated(job, tmp_dir, artifact_sources=artifact_sources)
     # SVG 计算图表（ADR 0182）：panel.chart 存在 → SVG 格式交付组合后的编辑版

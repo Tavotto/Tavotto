@@ -2539,24 +2539,16 @@ function useFigureThumbSource(
   const owner = useDocumentPreviewOwner(figure);
   const active = owner.still();
   const panel = figure.panel;
-<<<<<<< HEAD
-  const archived = panel && !engineTransport() ? figureSnapshotFor(panel) : undefined;
-=======
   const archived = !!panel && hasFigureSnapshotPreview(panel);
   const cachedRender = usePanelRender(panel);
   const render = archived ? undefined : previewRenderForProject(cachedRender, owner.pj);
   const tracked = useRenderStore((s) => !!s.tracked[figure.figureId]);
->>>>>>> 82b6ed5c7 (feat(export): 接通静态 SVG 与计算图表的统一导出（9/9 重建到 upstream main）)
   const needsEngine =
     !!panel && (showsEdits(panel) || tracked || figure.kind === "runtime");
   // runtime 图只认**自己这一版**的 SVG（QA-WIN-30）：`usePanelRender` 在自己这版没画过时退回同文件 `latest`
   // 的另一版（恢复的草稿、刚关掉的排版），那是别的状态的图——预览不许拿它冒充；没有就走下面按状态取的 cache 预览
   const ownSvg = useRenderStore((s) => (panel ? (s.byKey[renderKeyOf(panel)]?.svg ?? null) : null));
-<<<<<<< HEAD
-  const svg = needsEngine && !archived ? (figure.kind === "runtime" ? ownSvg : (render?.svg ?? null)) : null;
-=======
-  const svg = active && needsEngine ? (figure.kind === "runtime" ? ownSvg : (render?.svg ?? null)) : null;
->>>>>>> 82b6ed5c7 (feat(export): 接通静态 SVG 与计算图表的统一导出（9/9 重建到 upstream main）)
+  const svg = active && needsEngine && !archived ? (figure.kind === "runtime" ? ownSvg : (render?.svg ?? null)) : null;
   // 同一份字符串复用同一个 `{__html}`：缩略格随对话框重渲时不必把整张 SVG 重新解析一遍
   const svgMarkup = useHtmlMarkup(svg);
   // 引擎 SVG 不在手边（位图档没有矢量 payload、或被字节预算清掉了）：按 overrides 现出一张位图，
@@ -2578,25 +2570,16 @@ function useFigureThumbSource(
   );
   // runtime 图的退路是 cache 预览：后端 GET 版给的是「最近一次渲染」，撤销回一个前端已画过的变体时它停在
   // 撤销前（QA-WIN-21）。按此刻的 overrides 取，不是这个状态的图就不挂（预览只是示意，空着比旧图诚实）
-<<<<<<< HEAD
-  const runtimeByState = !!archived || (figure.kind === "runtime" && !!panel && !!figure.cached && !engineTransport());
-=======
   const runtimeByState = !archived && panel?.figureOrigin === undefined && figure.kind === "runtime" && !!panel && !!figure.cached && !engineTransport();
->>>>>>> 82b6ed5c7 (feat(export): 接通静态 SVG 与计算图表的统一导出（9/9 重建到 upstream main）)
   const runtimePreview = useRuntimePreview(
     figure.figureId,
     panel?.overrides ?? NO_OVERRIDES,
     runtimeByState,
     figure.stamp ?? 0,
-    archived,
+    panel ? figureSnapshotFor(panel) : undefined,
   );
-<<<<<<< HEAD
-  const src =
-    (archived ? null : variant.url) ??
-=======
   const src = !active ? null :
     variant.url ??
->>>>>>> 82b6ed5c7 (feat(export): 接通静态 SVG 与计算图表的统一导出（9/9 重建到 upstream main）)
     (runtimeByState
       ? runtimePreview.exact === true
         ? runtimePreview.url

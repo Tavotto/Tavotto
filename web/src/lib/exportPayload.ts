@@ -2,7 +2,6 @@ import { effectiveFillGradient, effectiveStrokeGradient, type ReadGradient } fro
 import { chartSourceFields } from './chartSource'
 import { figureOriginFields, figureOriginFor, figureSnapshotFor } from './figureSnapshot'
 import { artifactRequestFields } from './artifactValidation'
-import { chartSourceFields } from './chartSource'
 import type { ExportClipPath, ExportObject } from './api'
 import { clipEntriesOf, groupMasks, groupNameMap, groupPathOf, isActiveMask } from './groupTree'
 import { maskAsPath } from './clipMask'
