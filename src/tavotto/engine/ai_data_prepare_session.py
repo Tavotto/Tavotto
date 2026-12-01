@@ -343,6 +343,29 @@ class PrepareSessions:
     def get(self, sid: object, scope: str) -> dict:
         return self.public(self._find(sid, scope))
 
+    def find_live(self, scope: str, data: object) -> dict | None:
+        """**只读**：本项目里、这份数据文件（`data` 与会话记下的数据标签逐字比对，不拿它拼路径、不碰文件系统）仍在内存里的会话的 `public()`；
+        `running` / `ready` / `adopted` 里最新建的一个，没有 = None（失败 / 取消的会话不算：没有可接回的东西）。只按项目隔离地查会话表；进程重启后会话表是空的。
+        **不碰文件系统、不做清理**（不调 `_sweep_locked`）：所以可能回一个候选其实已在磁盘上失效（过期 / 目录没了）的 `ready` 会话——可接受，
+        调用方随后的 `get` / `propose` / `script` 会各自核、各自报 `prepare_not_found` / `prepare_candidate_changed`；清理留在 `start` / `get` 等原有的生命周期路径。"""
+        label = normalize_label(data) if isinstance(data, str) else None
+        if label is None:
+            return None
+        live = (STATE_RUNNING, STATE_READY, STATE_ADOPTED)
+        with (
+            self._lock
+        ):  # 不调 `_sweep_locked`：它会读 / 清理**所有项目**的候选目录；这里只按内存状态查
+            mine = [
+                j
+                for j in self._by_id.values()
+                if j.scope == scope and j.source_rel == label and j.state in live
+            ]
+            return (
+                self.public(max(enumerate(mine), key=lambda t: (t[1].created, t[0]))[1])
+                if mine
+                else None
+            )
+
     # ---- 起 -----------------------------------------------------------------
     def start(
         self,
@@ -650,6 +673,14 @@ class PrepareSessions:
         if job.state != STATE_READY or job.adopting or job.cand is None:
             return None
         return job.cand.sid, job.project_root
+
+    def ready_script(self, sid: object, scope: str) -> tuple[str, Path, str] | None:
+        """`ready` 且没人在采用时的 `(候选 sid, 项目根, 会话内存里已核的 script_sha256)`（取自 `cand.checked`，不是磁盘上的 `meta.json`）；别的状态 None；不在 / 别的项目抛 `prepare_not_found`。"""
+        job = self._find(sid, scope)
+        if job.state != STATE_READY or job.adopting or job.cand is None:
+            return None
+        sha = (job.cand.checked or {}).get("script_sha256")
+        return (job.cand.sid, job.project_root, sha) if isinstance(sha, str) else None
 
     def adopted_record(self, sid: object, scope: str) -> dict | None:
         """已采用的会话记下的「落在项目里的表」（副本）；没采用 / 没记（进程里没有）= None；不在 / 别的项目抛 `prepare_not_found`。"""

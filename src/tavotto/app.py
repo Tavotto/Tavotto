@@ -15969,6 +15969,8 @@ def api_ai_capabilities():
             "taf_enabled": engine_ai_figure_edit.enabled(),
             # 「从数据到图」v2 自己的开关（`ai.data_figure.enabled`，缺省跟随 `taf_enabled`；见 engine/ai_data_gate.py）
             "data_figure_enabled": engine_ai_data_gate.enabled(),
+            # 「让 AI 整理数据」此刻能不能用（ADR 0215 接线第 3 期）：两道开关都开且有整理能用的连接才 true；只有布尔，不透露连接的任何信息
+            "data_prepare_available": _data_prepare_available(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),
             # 「使用你的 AI 来修复」的 AI 环境修复任务能不能真的跑（ADR 0148 / 0149）：有内置执行器能直接用的 API 连接，
@@ -21178,8 +21180,25 @@ def api_ai_data_figure_discard():
 # 两个开关都开才可用：总开关（现在读 `engine_ai_figure_edit.enabled()`；#2422 合入后与 `/api/ai/data-*` 一起改成 `engine_ai_data_gate.enabled()`）
 # 与本功能自己的子开关 `ai.data_figure.prepare`（只认显式 True、默认关）——模型写的代码能不能执行有独立的闸。
 # 所有错误都是稳定码 `{error: <码>, code: <码>}`；用户的话 / 文件名 / 路径 / 列名不进日志与遥测。
+def _data_prepare_master_enabled() -> bool:
+    """总开关（`_data_prepare_gate` 与能力接口的 `data_prepare_available` 同源；翻默认值换成 `engine_ai_data_gate.enabled()` 只改这一处，见 issue #2443）。"""
+    return engine_ai_figure_edit.enabled()
+
+
+def _data_prepare_available() -> bool:
+    """两道开关都开且此刻有整理能用的连接（`pick_connection`：只读本地配置 / 能力缓存，不联网、不刷新令牌）。任何异常 = False；开关关着时不碰连接。"""
+    try:
+        return bool(
+            _data_prepare_master_enabled()
+            and engine_ai_data_prepare_session.prepare_enabled()
+            and engine_ai_data_prepare_session.pick_connection() is not None
+        )
+    except Exception:  # noqa: BLE001 - 探测失败 = 不可用
+        return False
+
+
 def _data_prepare_gate():
-    if not engine_ai_figure_edit.enabled():
+    if not _data_prepare_master_enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     if not engine_ai_data_prepare_session.prepare_enabled():
         return _data_prepare_error(
@@ -21235,6 +21254,37 @@ def api_ai_data_prepare_start():
     ) as exc:
         return _data_prepare_error(exc)
     return _data_prepare_reply(engine_ai_data_prepare_session.SESSIONS.public(job))
+
+
+@app.get("/api/ai/data-prepare")
+def api_ai_data_prepare_find():
+    """找回本项目里这份数据（`?data=<项目相对路径>`）仍在内存里的整理会话：`{session: <同轮询的 public 形状> | null}`（`running` / `ready` / `adopted` 里最新的；
+    没有 = `null`，不是 404）。只按项目隔离地查会话表，`data` 只与会话记下的标签比对；进程重启后会话不在 = `null`（不持久化）。"""
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    found = engine_ai_data_prepare_session.SESSIONS.find_live(
+        current_ctx().id, request.args.get("data")
+    )
+    return _data_prepare_reply({"session": found})
+
+
+@app.get("/api/ai/data-prepare/<sid>/script")
+def api_ai_data_prepare_script(sid):
+    """采用前（`ready`）或采用后（`adopted`）只读看准备脚本原文：`{script, sha256, bytes}`。只回文本：不执行、不落盘、不进日志 / 遥测 / 历史库。
+    `running` / `failed` / `cancelled` = 409 `prepare_not_ready`；别的项目 / 不存在 404 `prepare_not_found`；候选或项目里的脚本被改 / 换成链接 = 409 `prepare_candidate_changed` / `data_changed`。"""
+    gate = _data_prepare_gate()
+    if gate is not None:
+        return gate
+    ctx = current_ctx()
+    try:
+        out = engine_ai_data_prepare_figure.read_script(sid, ctx.id, ctx.path)
+    except (
+        engine_ai_data_prepare_session.SessionError,
+        engine_ai_data_prepare.PrepareError,
+    ) as exc:
+        return _data_prepare_error(exc)
+    return _data_prepare_reply(out)
 
 
 @app.get("/api/ai/data-prepare/<sid>")
