@@ -15,6 +15,7 @@ import hashlib
 import json
 import logging
 import os
+import sys
 import threading
 from pathlib import Path
 
@@ -509,9 +510,16 @@ def test_script_and_meta_json_replaced_together_are_refused(api, monkeypatch):
 
 
 def _swap_dir_for_link(cdir: Path) -> None:
+    """把候选目录改名、原位置换成指向它的链接。Windows 上用**目录联接**（junction）：不需要特权，产品的退路也把它当链接认
+    （`IO_REPARSE_TAG_MOUNT_POINT`）——这样没有建符号链接特权的 Windows 账户上这几格也真的在跑，而不是被跳过。"""
     moved = cdir.with_name(cdir.name + "_moved")
     cdir.rename(moved)
-    linkkit.symlink_or_skip(moved, cdir, is_dir=True)
+    if sys.platform == "win32":
+        import _winapi
+
+        _winapi.CreateJunction(str(moved), str(cdir))
+    else:
+        linkkit.symlink_or_skip(moved, cdir, is_dir=True)
 
 
 @pytest.mark.parametrize("fallback", [False, True], ids=["dir_fd", "no_dir_fd"])
@@ -530,6 +538,12 @@ def test_an_unchanged_candidate_reads_the_same_with_and_without_dir_fd(api, monk
     ["after_check", "before_dir_open", "fallback_after_check", "fallback_during_read"],
 )
 def test_a_candidate_dir_swapped_for_a_link_after_the_check_is_refused(api, monkeypatch, when):
+    if when == "before_dir_open" and not (
+        os.open in os.supports_dir_fd and os.stat in os.supports_dir_fd
+    ):
+        pytest.skip(
+            "这个平台没有 dir_fd（Windows）：目录句柄那条路径不存在，适用的是 after_check 与两格 fallback"
+        )
     _m, client, _figs, _s = api
     sid = start(client, monkeypatch, code=MARKED)
     cdir = cand_script(sid).parent
