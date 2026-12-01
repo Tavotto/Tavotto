@@ -93,12 +93,20 @@ _FIXED_CHART_TASK = "--task" in sys.argv and sys.argv[
 ] == ["chart"]
 if _FIXED_CHART_TASK:
     # `svgchart` / `chartwire` 用的是绝对包 import（`from tavotto.engine import …`），
-    # 所以要往 `sys.path` 上放**包含 `tavotto/` 的那一层**：
-    #   * 源码树：<src>/tavotto/engine/worker.py → <src>
-    #   * 冻结产物：<_internal>/tavotto/engine/worker.py → <_internal>
-    # 两种布局差一层，写死 `HERE.parent.parent` 在打包后指到 `tavotto/` 里，
-    # `import tavotto` 就找不到——表现是 chart 子进程一起来就死、`/api/svg/chart/bind`
-    # 回 503，而源码模式完全正常（#1886 的 windows-exe-smoke 抓到的）。
+    # 所以要往 `sys.path` 上放**包含 `tavotto/` 的那一层**。
+    #
+    # 注意 `HERE.parent.parent` 本身**不是**那一层：源码树
+    # `<src>/tavotto/engine/worker.py` 与冻结产物 `<_internal>/tavotto/engine/worker.py`
+    # 两种布局**同深**，`parent.parent` 都落在 `tavotto/` 自己身上。再往上一级才是
+    # 可导入的根（壁包骨架 `tavotto/__init__.py` 在不在）。
+    #
+    # 真正决定这条能不能跑的是**打包清单**：`packaging/tavotto.spec` 的
+    # `CROSS_PACKAGE_SOURCES` / `for chart_source in (…)` 必须让 `tavotto/`、
+    # `tavotto/engine/`、`tavotto/rendercore/` 的 `__init__.py` 与 chart 那一批
+    # `.py` 都落到 `_internal/` 下（内置 runtime 的真解释器按路径读源文件，不进 PYZ）。
+    # 漏了的表现是 `No module named 'tavotto.engine.chartwire'` /
+    # `missing_dependency`，源码模式完全正常（#1886 的 windows-exe-smoke 抓到的）。
+    # 这里按「哪一层的下面真有 `tavotto/__init__.py`」探测，布局变了也不脆。
     for _root in (HERE.parent.parent, HERE.parent.parent.parent):
         if (_root / "tavotto" / "__init__.py").is_file():
             sys.path.insert(0, str(_root))
