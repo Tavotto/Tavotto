@@ -167,6 +167,7 @@ OPTIONAL_ENGINE_MODULES = (
     "journals",
     "layoutannotate",
     "mechanism",
+    "nativeedit",
     "nativefallback",
     "reviewinbox",
     "reviewshare",
@@ -1290,6 +1291,15 @@ class Session:
         回退到 native 的会话（`self.native`）**不进池**：真实 Python 进程停在屏障上，就是这张图本身；
         进程已经不在了（脚本被结束、崩溃）就如实说，不悄悄换回 safe（那会又被同一个守卫拦下）。
         """
+        if _is_r_source(self.script):
+            try:
+                if self.native is None:
+                    self.native = _capture_worker(self.project, self.script, self.stem)
+                if not self.native.alive():
+                    raise _optional_engine("nativeedit").unavailable()
+                return self.native
+            except engine_pool.WorkerError as exc:
+                raise BridgeError(str(exc), code=exc.code) from exc
         if self.native is not None:
             if self.native.alive():
                 return self.native
@@ -1360,12 +1370,32 @@ def _execution_fields(session: "Session") -> dict:
     """回包里如实说这条会话是怎么跑的：只有回退到 native 才带（safe 是默认，不多加字段）。"""
     if session.native is None:
         return {}
+    if _is_r_source(session.script):
+        return {"execution": "native", "capture_source": "ggplot2"}
     fallback = _optional_engine("nativefallback")
     return {
         "execution": "native",
         "fallback": {"from": "safe", "reason": FILE_OPERATION_BLOCKED},
         "execution_note": getattr(fallback, "NOTE", ""),
     }
+
+
+def _capture_worker(project: str, script: str, stem: str):
+    nativeedit = _optional_engine("nativeedit")
+    if nativeedit is None:
+        raise BridgeError("Update Tavotto to connect to an R capture.", code=CAPABILITY_MISSING)
+    try:
+        return nativeedit.Worker(project, script, stem)
+    except engine_pool.WorkerError as exc:
+        raise BridgeError(str(exc), code=exc.code) from exc
+
+
+def _capture_layout_target(worker) -> dict:
+    lookup = getattr(worker, "layout_target", None)
+    try:
+        return lookup() if lookup else {}
+    except engine_pool.WorkerError as exc:
+        raise BridgeError(str(exc), code=exc.code) from exc
 
 
 def _spawn_worker(session: "Session", *, one_shot: bool):
@@ -1375,6 +1405,11 @@ def _spawn_worker(session: "Session", *, one_shot: bool):
     进程创建前**先**对会话冻结的运行配置按当下的真实 cwd 重查范围（`_recheck_run`）：worker 被池淘汰 / 死掉后重建、
     一次性重放，都是「再跑一遍脚本」，登记之后符号链接可能已改指根外（Codex #818 r4221289223）。新增任何
     取 worker 的入口都必须走这里，不许直接调池。"""
+    if _is_r_source(session.script):
+        raise BridgeError(
+            "Open the captured R figure through Tavotto.",
+            code="native_edit_connection_required",
+        )
     run = session.run
     _recheck_run(run, session.project, session.script)
     # 无配置时调用形状与旧版一致（旧引擎的池函数不认识 `run=`）
@@ -1844,6 +1879,8 @@ def _session_record(session: Session) -> dict:
     }
     if getattr(session, "binding", None):
         record["binding"] = dict(session.binding)
+    if getattr(session, "native", None) is not None and _is_r_source(session.script):
+        record["capture_execution"] = session.native.capture_execution
     if session.run_config_id is not None:
         # 只存不透明引用（参数原文在本机运行配置登记里，敏感值从不落盘）；带配置的记录用新版本号：
         # 旧插件读到它当作不存在（`unknown_session`），不会把它当成无参数会话复活（C26）
@@ -1989,6 +2026,14 @@ def _restore_session(session_id: str) -> Session | None:
         session.created = float(record["created"])
     if isinstance(record.get("exported_hash"), str):
         session.exported_hash = record["exported_hash"]
+    if _is_r_source(session.script) and (
+        session.acquire().capture_execution != record.get("capture_execution")
+    ):
+        raise BridgeError(
+            "The desktop captured a different R figure. Open the current capture explicitly.",
+            code="session_restore_failed",
+            reason="native_capture_changed",
+        )
     # 绑定只当线索：形状不对就当没有；有效性（排版 / 子图还在、仍是这张图）在每次调用前由 `_sync_binding` 重新核
     session.binding = _clean_binding(record.get("binding"))
     # 先渲染成功，再登记（与 open 同一条纪律）；渲染失败时记录留着，下次还能再试
@@ -2256,6 +2301,10 @@ class _ProjectCtx:
     target_stem: str | None
 
 
+def _is_r_source(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() == ".r"
+
+
 def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     """`target`（产物 / 脚本 / 图库目录）→ 已授权的项目 + 注册表。
 
@@ -2265,8 +2314,9 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     real = check_scope(target)
     if not os.path.exists(real):
         raise BridgeError(f"路径不存在: {real}", code="not_found")
+    r_source = _is_r_source(real) and os.path.isfile(real)
     try:
-        found = engine_handoff.resolve_target(real)
+        found = engine_handoff.resolve_target(os.path.dirname(real) if r_source else real)
     except engine_handoff.HandoffError as exc:
         raise BridgeError(str(exc), code="handoff_failed") from exc
 
@@ -2277,12 +2327,21 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     # 调用照样改了范围外的文件，边界就形同虚设了。
     project = check_scope(found.project)
     try:
-        reg_info = engine_handoff.ensure_registered(project, found.stem or stem)
+        reg_info = (
+            {"parameterizable": True}
+            if r_source
+            else engine_handoff.ensure_registered(project, found.stem or stem)
+        )
     except engine_handoff.HandoffError as exc:
         raise BridgeError(str(exc), code="handoff_failed") from exc
     try:
         registry = engine_registry.open_registry(project)
     except FileNotFoundError as exc:
+        if r_source:
+            raise BridgeError(
+                "Open the R figure in Tavotto and allow MCP editing.",
+                code="native_edit_connection_required",
+            ) from exc
         raise BridgeError(
             f"{project} 里没有脚本注册表（tavotto_registry.json），"
             "这个目录还不是一个 Tavotto 图库。",
@@ -2290,8 +2349,24 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
         ) from exc
     except RuntimeError as exc:  # 注册表损坏 / 重复 stem
         raise BridgeError(f"注册表无法加载: {exc}", code="bad_registry") from exc
+    target_stem = found.stem
+    if r_source:
+        script = Path(real).relative_to(project).as_posix()
+        stems = (registry.entries().get(script) or {}).get("stems") or []
+        if not stems:
+            raise BridgeError(
+                "Open the R figure in Tavotto and allow MCP editing.",
+                code="native_edit_connection_required",
+            )
+        if stem is not None and stem not in stems or stem is None and len(stems) != 1:
+            raise BridgeError(
+                "Choose the registered stem for this R script.",
+                code="stem_required",
+                stems=stems,
+            )
+        target_stem = stem or stems[0]
     return _ProjectCtx(
-        project=project, reg_info=reg_info, registry=registry, target_stem=found.stem
+        project=project, reg_info=reg_info, registry=registry, target_stem=target_stem
     )
 
 
@@ -2448,15 +2523,22 @@ def open_figure(
     """
     ctx = _resolve_project(target, stem)
     project, reg_info, registry = ctx.project, ctx.reg_info, ctx.registry
-    if workdir is not None:
-        _answer_workdir(project, workdir)
-
     want = stem or ctx.target_stem
     chosen = _pick_stem(project, want, registry)
     info = registry.for_stem(chosen)
     assert info is not None
+    from_r_capture = _is_r_source(info["script"])
+    if from_r_capture and any(
+        option is not None
+        for option in (workdir, argv, run_config, adopt_environment, prepare_dependencies)
+    ):
+        raise BridgeError("R capture uses its existing session.", code=NATIVE_UNSUPPORTED)
+    if workdir is not None:
+        _answer_workdir(project, workdir)
     # 先定运行配置（校验 / 能力协商都在任何副作用之前），再采用环境、准备依赖
-    run, run_source = _choose_run(project, info["script"], argv, run_config)
+    run, run_source = (
+        (None, None) if from_r_capture else _choose_run(project, info["script"], argv, run_config)
+    )
     adopted = None
     if adopt_environment is not None:
         adopted = _answer_adopt_environment(
@@ -2502,7 +2584,15 @@ def open_figure(
     )
     # `bind=False`：批量打开与排版的「量子图」（`_layout_measure`）不绑——它们要的是这张图本身 / 调用方自己带的修改
     if not keep_binding and bind:
-        resolved = _resolve_binding(project, chosen, layout, panel)
+        capture_target = None
+        if from_r_capture:
+            capture = (
+                session.acquire()
+                if session is not None
+                else _capture_worker(project, info["script"], chosen)
+            )
+            capture_target = _capture_layout_target(capture)
+        resolved = _resolve_binding(project, chosen, layout, panel, capture_target=capture_target)
     bound = resolved if resolved is not None and resolved["state"] == "bound" else None
     seed = list(bound["overrides"]) if bound is not None else None
     superseded = False
@@ -3230,7 +3320,7 @@ def script_changed(session: Session) -> bool:
     """会话上次渲染时的脚本与磁盘上此刻的不一样（两边都读得到才算；只读，不运行脚本）。"""
     # getattr：测试替身 / 旧会话对象可能没有这个字段——没有就当没法比
     spawned = getattr(session, "script_sha1", "")
-    if not spawned:
+    if not spawned or _is_r_source(session.script):
         return False
     now = _disk_script_sha1(session)
     return bool(now) and now != spawned
@@ -3393,7 +3483,22 @@ def _mismatch(message: str, reason: str, **extra) -> BridgeError:
     return BridgeError(message, code=LAYOUT_BINDING_MISMATCH, reason=reason, **extra)
 
 
-def _resolve_binding(project: str, stem: str, layout: str | None, panel: str | None) -> dict | None:
+def _binding_panel_script(obj: dict, registry, capture_target: dict | None):
+    if capture_target is None:
+        return _panel_script(obj, registry)
+    if capture_target and _optional_engine("nativeedit").matches_layout_panel(obj, capture_target):
+        return {"stem": capture_target["stem"]}, None
+    return None, "other_capture"
+
+
+def _resolve_binding(
+    project: str,
+    stem: str,
+    layout: str | None,
+    panel: str | None,
+    *,
+    capture_target: dict | None = None,
+) -> dict | None:
     """这张图能绑到哪个子图。回 `{state, binding?, overrides?, locked?, ref?, candidates?, count?}`；
     引擎没有排版读取能力且没显式要求时回 None（回包里就没有 `binding`）。
 
@@ -3424,7 +3529,7 @@ def _resolve_binding(project: str, stem: str, layout: str | None, panel: str | N
                 obj.get("id") == panel or (ref == panel and canvas.get("id") == active)
             ):
                 continue
-            info, why = _panel_script(obj, registry)
+            info, why = _binding_panel_script(obj, registry, capture_target)
             if why is None and info["stem"] != stem:
                 why = "other_figure"
             if why is not None:
@@ -3572,20 +3677,23 @@ def _write_layout_back(session: Session, before: list) -> dict | None:
         raise la.LayoutError("layout_changed")  # 子图在这期间没了：当作排版变了，让宿主重读
 
     try:
-        lay = la.open_layout(session.project, binding["layout"])
-        base = la.Layout(lay.project, lay.name, lay.path, binding["revision"], lay.doc)
-        revision, token = la.write_canvas(
-            session.project, binding["layout"], base, binding.get("canvas_id") or None, mutate
-        )
-    except la.LayoutError as exc:
+        if _is_r_source(session.script):
+            revision, token = session.acquire().write_layout(binding, canonical)
+        else:
+            lay = la.open_layout(session.project, binding["layout"])
+            base = la.Layout(lay.project, lay.name, lay.path, binding["revision"], lay.doc)
+            revision, token = la.write_canvas(
+                session.project, binding["layout"], base, binding.get("canvas_id") or None, mutate
+            )
+    except (la.LayoutError, engine_pool.WorkerError) as exc:
         raise BridgeError(
             "排版在你上次读它之后变了（用户在桌面改过）；这次修改没有写进排版、会话也没改。"
             "重新读一次（任一工具调用都会先对齐桌面）再改。"
             if exc.code == "layout_changed"
-            else str(exc.code),
+            else str(exc),
             code=exc.code,
             layout=binding["layout"],
-            **exc.detail,
+            **(exc.detail if isinstance(exc, la.LayoutError) else exc.extra),
         ) from exc
     old = {(str(p["gid"]), str(p["prop"])): p for p in before}
     written: dict[str, str] = {}
@@ -3670,7 +3778,10 @@ def _sync_binding(session: Session) -> tuple[dict | None, dict | None]:
     if hit is None:
         return None, _unbind(session, "panel_gone")
     canvas, obj = hit
-    info, why = _panel_script(obj, _open_registry_quiet(session.project))
+    capture_target = (
+        _capture_layout_target(session.acquire()) if _is_r_source(session.script) else None
+    )
+    info, why = _binding_panel_script(obj, _open_registry_quiet(session.project), capture_target)
     if why is not None or info["stem"] != session.stem:
         return None, _unbind(session, why or "other_figure")
     new_binding, canonical, locked = _panel_state(lay, canvas, obj)
@@ -3952,7 +4063,7 @@ def preview_png(session: Session, patches: list, width_px: int) -> str:
             str(exc), code=exc.code or "preview_failed", traceback=exc.traceback_text
         ) from exc
     try:
-        data = Path(path).read_bytes()
+        data = path if isinstance(path, bytes) else Path(path).read_bytes()
     except OSError as exc:
         # worker 说成了、文件却读不出来（被杀毒隔离、磁盘满、缓存目录被清）。
         # 这一步以前在 try 之外，裸 OSError 会绕过所有 BridgeError 处理——

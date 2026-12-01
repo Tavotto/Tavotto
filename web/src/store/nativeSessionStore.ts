@@ -9,15 +9,18 @@ import {
   detachNativeSession,
   fetchNativePending,
   fetchNativeSessions,
+  installNativeGgplotPackages,
   isNativeTerminal,
+  startNativeGgplot,
   terminateNativeSession,
   type CapturedFigureDescriptor,
+  type NativeGgplotLaunch,
   type NativePending,
   type NativeSessionInfo,
 } from '@/lib/api'
-import { addRuntimePanelToCanvas } from '@/store/workspace'
+import { addRuntimePanelToCanvas, focusLayoutPanel } from '@/store/workspace'
 import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
-import { getRestoreGate, useDocumentStore, whenDocumentReady } from '@/store/documentStore'
+import { findFigurePanel, getRestoreGate, useDocumentStore, whenDocumentReady } from '@/store/documentStore'
 import { hasAcceptedFigureExecution } from '@/store/figureSnapshotInvalidation'
 import { observeFigureExecution } from '@/lib/figureExecutionEvents'
 import { registerNativeExecutionCapture } from '@/lib/nativeExecutionAdmission'
@@ -89,6 +92,37 @@ function observeNativeExecution(session: NativeSessionInfo, previous: NativeSess
   if (!baselineExecutions.has(key)) observeFigureExecution(fact, pj)
 }
 
+/**
+ * ggplot2 会话缺包时的安装进展（「用 R 运行」，ADR 0224 修订）。按会话存：卡片是同一张，
+ * 阶段只描述这张卡此刻在做什么。`failed` 存 code + params，不存成品文案（切语言要换得回来）。
+ */
+export type NativeGgplotSetup =
+  | { phase: 'installing'; packages: string[] }
+  | { phase: 'failed'; packages: string[]; error: NativeError }
+  /** 装好了：有启动参数就紧接着重新运行（`running`），接不上才落到 `ready` 给「重新运行」 */
+  | { phase: 'running'; packages: string[] }
+  | { phase: 'ready'; packages: string[] }
+
+/** 缺的包（`r_packages_missing` 一次列全 / `r_package_missing` 单个）；没有就是空数组 */
+export function missingRPackages(session: NativeSessionInfo): string[] {
+  const error = session.script_error
+  if (session.capture_source !== 'ggplot2' || !error) return []
+  const raw = error.code === 'r_packages_missing' ? error.params?.packages
+    : error.code === 'r_package_missing' ? error.params?.package : undefined
+  return typeof raw === 'string' ? raw.split(',').map((name) => name.trim()).filter(Boolean) : []
+}
+
+/** 装包落到的那一套 R 环境：Rscript + 包库（都不填 = PATH 上的 Rscript 与它的默认库） */
+export type NativeGgplotTarget = Pick<NativeGgplotLaunch, 'rscript' | 'library'>
+
+/** 两次启动 / 装包是不是同一套 R 环境（没填与空串一样，都是「默认」） */
+export const sameGgplotTarget = (a: NativeGgplotTarget, b: NativeGgplotTarget): boolean =>
+  (a.rscript?.trim() || '') === (b.rscript?.trim() || '') && (a.library?.trim() || '') === (b.library?.trim() || '')
+
+/** 「我自己装」「复制安装命令」给的那一句 R 命令 */
+export const rInstallCommand = (packages: string[]): string =>
+  `install.packages(${packages.length === 1 ? `"${packages[0]}"` : `c(${packages.map((p) => `"${p}"`).join(', ')})`})`
+
 export interface NativePendingState {
   native_id: string
   info: NativePending | null
@@ -110,6 +144,11 @@ interface NativeSessionStore {
   errors: Record<string, NativeError | null>
   /** 已被另一条活会话占着的 stem（**报出来，不静默抢过来**，ADR 0021 §9.2） */
   conflicts: Record<string, string[]>
+  /** 每个 ggplot2 会话的启动参数：缺包装好后用同一组参数重新运行（重启后拿不到就退回「重新运行」） */
+  ggplotLaunches: Record<string, NativeGgplotLaunch>
+  ggplotSetup: Record<string, NativeGgplotSetup>
+  /** 要求脚本库打开某个 R 脚本的「用 R 运行」对话框（卡片上「重新运行」走这里；脚本库消费后清掉） */
+  ggplotDialogRequest: string | null
   /** 已经为哪个 `sequence` build 过——同一个屏障不重复 build */
   builtSeq: Record<string, number>
   /** A witnessed execution reached this barrier; initial/replayed barrier snapshots never enter here. */
@@ -152,6 +191,16 @@ interface NativeSessionStore {
   refresh: (projectRoot?: string) => Promise<void>
   /** 收起一条终态会话的卡片 */
   dismiss: (sessionId: string) => void
+  /** 任一处装好了这些包：收掉缺的包都已装上的、已结束的 ggplot 卡片（它们的「缺包」已经不成立） */
+  /** 包装进了 `target` 这一套 R / 包库：只收掉**同一套环境**里缺的正是这些包的已结束卡片（环境不明的不收） */
+  settleInstalledPackages: (installed: string[], target: NativeGgplotTarget, keep?: string) => void
+  /** 起一条 ggplot2 会话并记住启动参数；同一脚本之前已结束的 ggplot 卡片自动收掉；失败原样抛给调用方（对话框自己显示） */
+  startGgplot: (launch: NativeGgplotLaunch) => Promise<void>
+  /** 缺包卡上点「安装这些包」：点击即同意，装完用同一组参数重新运行 */
+  installGgplotPackages: (sessionId: string) => Promise<void>
+  /** 用记住的参数重新运行；没记住就请脚本库打开对话框 */
+  rerunGgplot: (sessionId: string) => Promise<void>
+  requestGgplotDialog: (script: string | null) => void
   clear: () => void
 }
 
@@ -246,6 +295,9 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
   busy: {},
   errors: {},
   conflicts: {},
+  ggplotLaunches: {},
+  ggplotSetup: {},
+  ggplotDialogRequest: null,
   builtSeq: {},
   executedBarrierSeq: {},
 
@@ -366,7 +418,8 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     // 画布；这里再 build / 放置就是不点就自动开面板（甚至弹选择器），与准备会话的「进入编辑才开标签页」契约冲突
     if (
       session.state === 'barrier' &&
-      session.owner !== 'desktop' &&
+      (session.owner !== 'desktop' ||
+        (session.capture_source === 'ggplot2' && session.descriptors.length === 0)) &&
       get().builtSeq[session.session_id] !== session.sequence
     ) {
       void get().build(session.session_id)
@@ -376,7 +429,7 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
   build: async (sessionId) => {
     const session = get().sessions[sessionId]
     if (!session || get().busy[sessionId]) return
-    if (session.owner === 'desktop') return // 桌面拥有的会话：展示面归准备会话（见 applyEvent）
+    if (session.owner === 'desktop' && session.capture_source !== 'ggplot2') return
     // **只在屏障处**：别处 build 后端会回 `native_session_not_at_barrier`，
     // 而那是一条会吓到用户的错误——它描述的是正常状态，不是故障。
     if (session.state !== 'barrier') return
@@ -472,7 +525,13 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
       const current = get().sessions
       for (const one of res.sessions) {
         const cur = current[one.session_id]
-        if (cur) syncNativePendingInput(cur)
+        if (!cur) continue
+        syncNativePendingInput(cur)
+        if (owner.still() && owner.pj && sessionProjects.get(cur.session_id) === owner.pj &&
+            cur.capture_source === 'ggplot2' && cur.state === 'barrier' && cur.descriptors.length === 0 &&
+            get().builtSeq[cur.session_id] !== cur.sequence) {
+          void get().build(cur.session_id)
+        }
       }
     } catch {
       /* 清单取不到不清空已知会话：SSE 仍在，下一条事件会补上 */
@@ -490,8 +549,87 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
       delete errors[sessionId]
       const conflicts = { ...s.conflicts }
       delete conflicts[sessionId]
-      return { sessions, errors, conflicts }
+      const ggplotSetup = { ...s.ggplotSetup }
+      delete ggplotSetup[sessionId]
+      return { sessions, errors, conflicts, ggplotSetup }
     }),
+
+  startGgplot: async (launch) => {
+    const owner = captureProjectEpoch(() => get().epoch)
+    const result = await startNativeGgplot(launch)
+    if (!owner.still()) return
+    set((s) => ({ ggplotLaunches: { ...s.ggplotLaunches, [result.session.session_id]: launch } }))
+    get().applyEvent(result.session)
+    // 同一脚本再起一次：之前已结束的那些 ggplot 卡片（缺包 / 失败 / 跑完）不再堆着，只留这一次的
+    for (const old of Object.values(get().sessions)) {
+      if (
+        old.session_id !== result.session.session_id &&
+        old.capture_source === 'ggplot2' &&
+        old.target_display === result.session.target_display
+      ) get().dismiss(old.session_id)
+    }
+  },
+
+  settleInstalledPackages: (installed, target, keep) => {
+    if (!installed.length) return
+    for (const one of Object.values(get().sessions)) {
+      if (one.session_id === keep) continue
+      // 换了 Rscript 或包库的那张卡：这次装包没修到它，留着（重启后不知道它用的哪套环境，也留着）
+      const launch = get().ggplotLaunches[one.session_id]
+      if (!launch || !sameGgplotTarget(launch, target)) continue
+      const needs = missingRPackages(one)
+      if (needs.length && needs.every((name) => installed.includes(name))) get().dismiss(one.session_id)
+    }
+  },
+
+  installGgplotPackages: async (sessionId) => {
+    const session = get().sessions[sessionId]
+    const packages = session ? missingRPackages(session) : []
+    const phase = get().ggplotSetup[sessionId]?.phase
+    if (!session || !packages.length || phase === 'installing' || phase === 'running') return
+    const launch = get().ggplotLaunches[sessionId]
+    // 刷新页面 / 换项目回来后启动参数没了：不知道当初用的哪个 Rscript、哪个包库，不许按 PATH 上的默认环境去装
+    // （会改到一套无关的 R，原来那套照旧缺包）。打开「用 R 运行」对话框让用户重选环境，缺包在那里就地装
+    if (!launch) return get().requestGgplotDialog(session.target_display ?? null)
+    const owner = captureProjectEpoch(() => get().epoch)
+    const setup = (next: NativeGgplotSetup) =>
+      set((s) => ({ ggplotSetup: { ...s.ggplotSetup, [sessionId]: next } }))
+    setup({ phase: 'installing', packages })
+    try {
+      await installNativeGgplotPackages({
+        packages,
+        ...(launch.rscript ? { rscript: launch.rscript } : {}),
+        ...(launch.library ? { library: launch.library } : {}),
+      })
+    } catch (e) {
+      if (owner.still()) setup({ phase: 'failed', packages, error: toNativeError(e) })
+      return
+    }
+    if (!owner.still()) return
+    // 这些包装好了：别的脚本里同样缺它们的已结束卡片一并收掉；本卡留着，接着跑或给「重新运行」
+    get().settleInstalledPackages(packages, launch, sessionId)
+    setup({ phase: 'running', packages })
+    await get().rerunGgplot(sessionId)
+  },
+
+  rerunGgplot: async (sessionId) => {
+    const launch = get().ggplotLaunches[sessionId]
+    const packages = get().ggplotSetup[sessionId]?.packages ?? []
+    if (!launch) return get().requestGgplotDialog(get().sessions[sessionId]?.target_display ?? null)
+    const owner = captureProjectEpoch(() => get().epoch)
+    try {
+      await get().startGgplot(launch)
+    } catch {
+      // 装好了但没能接着跑：留在卡上，给「重新运行」由用户自己点（对话框里会如实报原因）
+      if (owner.still()) {
+        set((s) => ({ ggplotSetup: { ...s.ggplotSetup, [sessionId]: { phase: 'ready', packages } } }))
+      }
+      return
+    }
+    if (owner.still()) get().dismiss(sessionId)
+  },
+
+  requestGgplotDialog: (script) => set({ ggplotDialogRequest: script }),
 
   clear: () => {
     baselineExecutions.clear()
@@ -511,6 +649,9 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
       busy: {},
       errors: {},
       conflicts: {},
+      ggplotLaunches: {},
+      ggplotSetup: {},
+      ggplotDialogRequest: null,
       builtSeq: {},
       executedBarrierSeq: {},
     }))
@@ -651,6 +792,10 @@ function placeNativeFigures(descriptors: CapturedFigureDescriptor[]): void {
   if (already) {
     useSelectionStore.getState().set([already.id])
     return
+  }
+  if (only.capture_source === 'ggplot2') {
+    const saved = findFigurePanel(only.asset_id)
+    if (saved && focusLayoutPanel(saved.panel.id)) return
   }
   addRuntimePanelToCanvas(only)
 }
