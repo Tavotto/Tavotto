@@ -13,11 +13,14 @@ test('用数据重算这张图：坐标轴从原图读出，贴数据、选线�
 }, async ({ app, page }) => {
   test.setTimeout(180_000)
   const dir = mkdtempSync(path.join(os.tmpdir(), 'tavotto-chart-recompute-'))
+  let a: Awaited<ReturnType<typeof app>> | undefined
   try {
     writeFileSync(path.join(dir, 'chart.svg'), readFileSync(path.join(CORPUS, 'line_two_series.svg')))
     const csv = readFileSync(path.join(CORPUS, 'line_two_series.data.csv'), 'utf8').replace(/\r\n/g, '\n')
-    const a = await app({ figures: dir })
+    a = await app({ figures: dir })
     await page.goto(a.baseURL)
+    // 冷启动的 Windows 执行器上素材卡出来可能超过 20 s 的动作超时：先显式等它出现
+    await expect(page.locator('[data-card="chart.svg"]')).toBeVisible({ timeout: 60_000 })
     await page.locator('[data-card="chart.svg"]').click()
     await page.locator('[data-asset-add]').click()
     const panel = page.locator('[data-canvas-stage] [data-object-id]').filter({ has: page.locator('img, svg') }).first()
@@ -61,6 +64,13 @@ test('用数据重算这张图：坐标轴从原图读出，贴数据、选线�
     // 画布上这一格换成了按模型重算出的精确图
     await expect(panel.locator('[data-display="exact"]')).toHaveCount(1, { timeout: 60_000 })
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    // 先等应用真正退出再删目录：Windows 上后端还握着 chart.svg 时 rmSync 会 EBUSY（windows-exe-smoke 实测）；
+    // 清理报错不许盖住主失败
+    await a?.stop().catch(() => undefined)
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    } catch (err) {
+      console.warn(`cleanup failed: ${String(err)}`)
+    }
   }
 })
