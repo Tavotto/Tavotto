@@ -165,7 +165,13 @@ order: 200
   不回读当前原文件、不重跑脚本。无附件不新增下游keyword或响应字段，原best-effort保存/严格显式引用边界保持。
   应用接线与资源包核验不等于声明UI、引用搬迁或安装已完成。看护：
   `tests/test_inputdeclaration_resources.py`、`tests/test_svgstore_inputs.py`、`tests/test_svgstore_input_archive.py`。
+
   应用接线看护：`tests/test_svg_input_capture_handoff.py`、`tests/test_svg_input_save_e2e.py`。
+- **迁移只归档，不授当前执行权**：`svgstore.save(archive_only=True)`只用于显式项目store，
+  与activate互斥；沿原锁、预算及发布链写不可变档案，不写entry/marker，缺省行为不变。
+  历史输入按选中ref惰性物化，同时至多一份，经原freezer在进入/正常退出核同一事实；
+  script影子与项目数据角色分开。看护：`tests/test_svgstore_archive_only.py`、
+  `tests/test_svg_document_snapshot_sources.py`。
 - **项目文件统一收纳在项目内的 `tavottofile/`（2026-08-17 定版）**：命名画布
   布局直接放 `tavottofile/`，导出默认 `tavottofile/export/`（settings.export_dir
   可覆盖；建不出来退回数据目录，测试读响应里的 export_dir 而不是猜路径），

@@ -1283,10 +1283,10 @@
         },
         {
           "file": "tests/test_native_eps_contract.py",
-          "symbol": "test_fixed_owned_eps_action_reads_complete_native_scene_with_existing_worker_only",
+          "symbol": "test_public_preparation_does_not_import_parent_scientific_stack_or_pdfium",
           "contains": "pdfbackend.prepare_original_eps",
           "class": "user_contract",
-          "note": "同一owned固定命令封完整native图及未绑定装饰，独立Ghostscript实际像素/尺寸，worker不依赖HB/qpdf/PDFium"
+          "note": "父进程不import Matplotlib/PDFium；完整最终SVG经共同SVGIR准备（owned 子进程把手矩阵归 4/9）"
         }
       ],
       "status": "public_contract",
