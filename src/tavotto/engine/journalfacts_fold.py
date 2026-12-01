@@ -8,6 +8,9 @@
 * `confirm`：带文字条件（或名称条件判不出）、程序没法自动判断的数值要求，只给人看，不报警、不计数。
 
 只折**无条件**（无 `conditions`、无 `condition_text`）、数值与方向相符、语气是必须 / 建议 / 偏好的事实（字体名单的偏好档除外，见 `FONT_FAMILY_FOLD_STRENGTHS`）；
+**唯一的有条件例外**（ADR 0227 §五）：分辨率下限事实带单值 `conditions.image_kind`（只许再带 `V2_KIND_FOLD_RAW_KEYS` 里的原文写法键，没有 `condition_text`），
+比较是 `gte`，或 `interval` 且下界是数、含下界（维护者 2026-12-01「窄规矩」：只在这三条路径上，含下界的区间下界算下限；无条件的区间照旧不折）→ 折成标量路径 `min_raster_dpi_<图类>`；
+`image_origin` 等别的条件键一律不折；`eq` 不折；同一图类两个不同的下限不猜，全进 `confirm`。
 其余不折叠（示例、允许、通常不是约束，见 FACTS-V2.md）；语气没说清（`unspecified`）的数值要求只进 `confirm`。同一路径有两条不同的无条件值时不猜，全部进 `confirm`。
 看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`；常量的出处与生成物守卫见 `tests/test_check_catalog.py`。
 """
@@ -23,6 +26,13 @@ from .check_catalog import (
     V2_EXTRA_LISTABLE,
     V2_FOLDABLE,
     V2_FONT_FAMILY_FOLD_STRENGTHS,
+    V2_KIND_FOLD_CONDITION_KEY,
+    V2_KIND_FOLD_PATHS,
+    V2_KIND_FOLD_QUALIFIER,
+    V2_KIND_FOLD_RAW_KEYS,
+    V2_KIND_FOLD_RELATIONS,
+    V2_KIND_FOLD_SUBJECT,
+    V2_KIND_FOLD_UNIT,
     V2_LISTABLE,
     V2_PRESCRIPTIVE,
     V2_STAGE,
@@ -60,6 +70,34 @@ def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _kind_floor(fact: dict) -> tuple[str, float | int] | None:
+    """带图类条件的分辨率下限事实 → (标量规则路径, 下限数)；不符合这条窄规矩就是 None。
+
+    只认：主语 / 单位对、没有 `condition_text`、`conditions` 里 `image_kind` 是值集内的**单个字符串**、
+    其余条件键都在原文写法白名单里；比较 `gte`（值是数），或 `interval` 且 `lower` 是数、`lower_inclusive` 为 true
+    （不含下界的开区间、`lower` 缺席都不折）。条件值本身不看（原文写法如何不影响）。"""
+    if fact.get("subject") != V2_KIND_FOLD_SUBJECT or fact.get("unit") != V2_KIND_FOLD_UNIT:
+        return None
+    if fact.get("condition_text") or fact.get("relation") not in V2_KIND_FOLD_RELATIONS:
+        return None
+    conditions = fact.get("conditions")
+    if not isinstance(conditions, dict):
+        return None
+    kind = conditions.get(V2_KIND_FOLD_CONDITION_KEY)
+    if not isinstance(kind, str) or kind not in V2_KIND_FOLD_PATHS:
+        return None
+    if any(k != V2_KIND_FOLD_CONDITION_KEY and k not in V2_KIND_FOLD_RAW_KEYS for k in conditions):
+        return None
+    value = fact["value"]
+    if fact["relation"] == "interval":
+        if not (isinstance(value, dict) and value.get("lower_inclusive") is True):
+            return None
+        value = value.get("lower")
+    if not _number(value):
+        return None
+    return V2_KIND_FOLD_PATHS[kind], value
+
+
 def _listable(fact: dict) -> bool:
     value = fact["value"]
     return (
@@ -84,9 +122,10 @@ def _source_id(fact: dict) -> str:
     return f"{V2_SOURCE_PREFIX}{fact['source']}:{fact['origin']}"
 
 
-def _rule(fact: dict, qualifier: str) -> dict:
+def _rule(fact: dict, qualifier: str, value: Any) -> dict:
+    """`value` 由调用方给：通常是事实原值，按窄规矩折的区间给下界（引文照旧逐字）。"""
     rule: dict[str, Any] = {
-        "value": fact["value"],
+        "value": value,
         "src": _source_id(fact),
         "quote": fact["quote"],
         "qualifier": qualifier,
@@ -119,12 +158,14 @@ def _condition_text(fact: dict) -> str:
     return text if isinstance(text, str) and text.strip() else ""
 
 
-def _confirm_item(bundle: dict, fact: dict) -> dict:
+def _confirm_item(bundle: dict, fact: dict, *, lower_bound: Any = None) -> dict:
+    """`lower_bound` 只给按窄规矩算下限的区间：确认行露下界、比较写成 gte，引文照旧逐字。"""
+    as_floor = lower_bound is not None
     return {
         "id": fact["id"],
         "subject": fact["subject"],
-        "relation": fact["relation"],
-        "value": fact["value"],
+        "relation": "gte" if as_floor else fact["relation"],
+        "value": lower_bound if as_floor else fact["value"],
         "unit": fact.get("unit"),
         "condition": _condition_text(fact),
         "quote": fact["quote"],
@@ -146,9 +187,13 @@ def fold(bundle: dict) -> dict:
             or f.get("strength") in EXTRA_LISTABLE.get(f.get("subject"), ())
         )
     ]
-    candidates: dict[str, list[tuple[dict, str]]] = {}
+    candidates: dict[str, list[tuple[dict, str, Any]]] = {}
     confirm: list[dict] = []
     for fact in facts:
+        floor = _kind_floor(fact)
+        if floor is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
+            candidates.setdefault(floor[0], []).append((fact, V2_KIND_FOLD_QUALIFIER, floor[1]))
+            continue
         key = (fact["subject"], fact["relation"], fact.get("unit"))
         target = FOLDABLE.get(key)
         foldable = (
@@ -166,7 +211,7 @@ def fold(bundle: dict) -> dict:
             )
         )
         if foldable and target is not None:
-            candidates.setdefault(target[0], []).append((fact, target[1]))
+            candidates.setdefault(target[0], []).append((fact, target[1], fact["value"]))
             continue
         if _confirmable(fact):
             confirm.append(_confirm_item(bundle, fact))
@@ -174,16 +219,19 @@ def fold(bundle: dict) -> dict:
     sources: dict[str, dict] = {}
     for path in sorted(candidates):
         items = candidates[path]
-        values = {repr(f["value"]) for f, _ in items}
+        values = {repr(value) for _, _, value in items}
         if len(values) > 1:
             # 同一项两个不同的无条件值：不猜，全交给人确认（数值型与名单型——字体——都进；形状进不了清单的才丢）
-            for fact, _ in items:
-                if _listable(fact) or _number(fact["value"]):
+            for fact, _, value in items:
+                if fact["relation"] == "interval":
+                    # 区间的下界按窄规矩算下限：确认行也只露这个数（比较写成 gte），引文照旧逐字
+                    confirm.append(_confirm_item(bundle, fact, lower_bound=value))
+                elif _listable(fact) or _number(fact["value"]):
                     confirm.append(_confirm_item(bundle, fact))
             continue
-        fact, qualifier = items[0]
+        fact, qualifier, value = items[0]
         # `fact_id` 挂在**规则**上：同一来源 + origin 下的多条事实（如分辨率与线宽）共用一个来源条目，
         # 挂在来源上会被后一条覆盖（Codex #2331）。期刊线索（ADR 0213）用 `v2:<fact id>` 指认是哪条事实
-        rules[path] = {**_rule(fact, qualifier), "fact_id": fact["id"]}
+        rules[path] = {**_rule(fact, qualifier, value), "fact_id": fact["id"]}
         sources[_source_id(fact)] = _source(bundle, fact)
     return {"rules": rules, "sources": sources, "confirm": confirm}

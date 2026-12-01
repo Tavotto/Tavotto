@@ -298,6 +298,27 @@ export function dpiSourceMatches(source: JournalFieldSource | undefined, thresho
   return Number.isFinite(actual) && Number.isFinite(source.value) && source.value === actual
 }
 
+/** `raster-dpi` 的阈值可能来自的规则路径（`min_raster_dpi` 与按图类的三条）。同源：`preflight` 求值器写进 `detail.rule_path` 的值。 */
+const DPI_RULE_PATHS = ['min_raster_dpi', 'min_raster_dpi_line_art', 'min_raster_dpi_photo', 'min_raster_dpi_combination']
+
+/**
+ * 这条 `raster-dpi` 问题的阈值是哪条规则路径定的：求值器只在用了按图类下限时写 `detail.rule_path`，
+ * 缺席 / 不认识的都是 `min_raster_dpi`。出处只认这一条，不按数值去撞别的路径（两个图类下限相同也不会串）。
+ */
+export function dpiRulePath(detail: Record<string, unknown> | undefined): string {
+  const p = detail?.rule_path
+  return typeof p === 'string' && DPI_RULE_PATHS.includes(p) ? p : 'min_raster_dpi'
+}
+
+/** 这个 DPI 阈值有没有出处：只看定它的那条规则路径的来源（参与预检、未撤销、数值相同）。 */
+export function dpiThresholdHasSource(
+  sources: Record<string, JournalFieldSource> | undefined,
+  threshold: unknown,
+  rulePath = 'min_raster_dpi',
+): boolean {
+  return dpiSourceMatches(sources?.[rulePath], threshold)
+}
+
 /** 某检查在这本期刊上有出处的那几条（advice 只收 affects=advice 的）。 */
 export function sourcesForCheck(
   checkId: string,
@@ -313,6 +334,9 @@ export function sourcesForCheck(
 /* --------------------------- 「期刊要求」清单的行 --------------------------- */
 
 /** 期刊「要紧的几项」：没有出处就明说「当前快照未记录」，不补。 */
+/** 按图类的分辨率下限路径（ADR 0227）；要紧几项里的通用「位图分辨率」行靠它判断要不要补「未记录」 */
+const DPI_KIND_PATHS = ['min_raster_dpi_line_art', 'min_raster_dpi_photo', 'min_raster_dpi_combination']
+
 export const KEY_PATH_GROUPS: string[][] = [
   ['page_columns', 'widths_mm.single', 'widths_mm.double'],
   ['min_effective_font_size_pt', 'min_script_font_size_pt'],
@@ -343,6 +367,8 @@ export function requirementRows(sources: Record<string, JournalFieldSource>): Re
     .map((path) => ({ path, label: fieldLabel(path), source: sources[path] }))
   for (const group of KEY_PATH_GROUPS) {
     if (group.some((p) => p in sources)) continue
+    // 通用的「位图分辨率」没记录、但按图类的下限已经列出来了：不再补「未记录」一行（有通用值时照旧）
+    if (group[0] === 'min_raster_dpi' && DPI_KIND_PATHS.some((p) => p in sources)) continue
     rows.push({ path: group[0], label: fieldLabel(group[0]), source: null })
   }
   return rows.sort((a, b) => rank(a.path) - rank(b.path) || (a.path < b.path ? -1 : 1))

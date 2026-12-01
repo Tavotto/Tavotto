@@ -54,7 +54,28 @@ v2 刊包里图类写在 `conditions.artifact_type`，是原文写法（`line ar
 - B：归并表随客户端分发。与「定义文件不含期刊数据」相抵，且两边会漂移，不推荐。
 - C：逐条改事实、按「全部撤回」重判。约 3,900 条，代价最大。
 
-引擎侧：v2 折叠把只带 `image_kind`（加可选 `image_origin`）条件、`gte`、语气 required / recommended / preferred 的 dpi 事实折成新规则路径 `min_raster_dpi_by_kind`（`{line_art: 600, photo: 300, …}`）；同一类多个值时不猜、进确认（同现行）。`eq` 照旧不当下限。这一步牵动 `profiles._validate` ↔ `profile.ts`、`journals.py` 的路径白名单 / `QUALIFIER_DIRECTION` / `SEVERITY_BUMP`、`journal_vectors` / `journal_v2_fold_vectors` / `preflight_vectors` 三份 golden。
+引擎侧（**已被下面「五（修订）」改成三条标量路径，且不再收 `image_origin`**）：v2 折叠把只带 `image_kind`（加可选 `image_origin`）条件、`gte`、语气 required / recommended / preferred 的 dpi 事实折成新规则路径 `min_raster_dpi_by_kind`（`{line_art: 600, photo: 300, …}`）；同一类多个值时不猜、进确认（同现行）。`eq` 照旧不当下限。这一步牵动 `profiles._validate` ↔ `profile.ts`、`journals.py` 的路径白名单 / `QUALIFIER_DIRECTION` / `SEVERITY_BUMP`、`journal_vectors` / `journal_v2_fold_vectors` / `preflight_vectors` 三份 golden。
+
+### 五（修订 2026-12-01，第 5 期落地）：标量路径，不是字典
+
+第 5 期实现时把「折成 `min_raster_dpi_by_kind`（`{line_art: 600, …}`）」改成**三条标量 v1 规则路径**：`min_raster_dpi_line_art`、`min_raster_dpi_photo`、`min_raster_dpi_combination`。理由：v1 规则、来源卡、`QUALIFIER_DIRECTION` / `SEVERITY_BUMP`、严格同源对、`validate_spec` 的形状检查都按「一条路径一个数、一条引文」设计，字典值要给每一层各开一个特例；标量路径每条自带 `src / quote / strength / stage / snapshot`，来源卡与「需要你确认」照旧一条一行。三条路径都在 `journal-base-v1` 里带 `0`（= 没规定，同 `min_line_width_pt` 的先例），其余规范不带；形状上是「数字或缺席」的可选键，不进必填键。
+
+折叠（`engine/journalfacts_fold.py`，常量出自 `check_catalog.yaml` 的 `foldable_by_kind`）：一条 `raster_dpi`（单位 dpi、来源 journal / publisher、语气 required / recommended / preferred）事实，**只在下面全部成立时**折成 `min_raster_dpi_<图类>`：
+
+- `conditions` 里 `image_kind` 是值集内的**单个字符串**，其余条件键只许是原文写法的 `artifact_type` / `figure_type` / `object` / `figure_kind`；没有 `condition_text`；`image_origin` 或任何别的条件键 → 不折（照旧进「需要你确认」）；
+- 比较是 `gte`（值是数），**或**是 `interval` 且 `lower` 是数、`lower_inclusive` 为 true——规则值取 `lower`，引文逐字保留。`eq` 不折；不含下界的开区间不折；
+- 同一图类出现两个不同的下限时不猜，全部进「需要你确认」（区间的确认行只露下界、比较写成 `gte`）；
+- **无条件**的区间（例如 300–600）照旧不折，一个字没变，golden 里有向量钉着。
+
+维护者 2026-12-01「那就加一条窄规矩吧」，逐字：为这几条按图类的路径，**下界是数、含下界（`lower_inclusive` 为 true）的分辨率区间，下界算下限**。这条规矩只在上述三条路径上成立，不扩到别的主语、别的路径，也不扩到无条件的区间。
+
+求值（`preflight.py` ↔ `preflight.ts`，面板输入多一个可选键 `raster_kind = {status, basis}`，用户确认的 `basis: "user"`，自动识别的 `basis: "auto"`，缺席 / `unknown` / 形状不对 = 今天的行为）：
+
+- `basis: "user"`：门槛 = 该图类的下限（`> 0` 才算有）；没有就还是 `min_raster_dpi`。报 `raster-dpi`，等级与今天同一条规则；
+- `basis: "auto"`（或没有）：`raster-dpi` 的判据与今天逐字相同；只有自动认成 `line_art`、等效分辨率不低于 `min_raster_dpi`、却低于线条图下限时，多一条**建议级**的新检查项 `raster-dpi-kind-hint`（三套内置规范里都登记成 `suggestion`），不是警告；
+- 提示文案不写「期刊要求」：这些门槛里有 `preferred`、`recommended` 的，求值器看不到语气，所以措辞只说「当前检查标准里线条图的 N dpi」，与 `rasterDpi` 的「当前检查阈值」同一口径（§四 的示例句「期刊要求线条图至少 600 dpi」不再照用）。
+
+导出分辨率初值（§六）、投稿核对的路径映射（`submissioncheck.V1_PATHS`，新路径暂按未映射行列出）、RenderCore 的导出检查（只读 `min_raster_dpi`）这一期都不动。
 
 ### 六、导出分辨率初值
 
@@ -72,7 +93,7 @@ v2 刊包里图类写在 `conditions.artifact_type`，是原文写法（`line ar
 2. **识别事实，不改判据**：后端分类器 + 缓存 + `raster_kind` 进面板事实 + 夹具与 golden（照片、扫描线稿、图表截图、组合图、判不出的各几张）；预检、界面都不读它。先和 #2398（ADR 0219）对好预检文件的先后。
 3. **界面**：面板属性「图的种类」一行 + 「需要你确认」的提示文案；先给维护者看真页面、过 agy，再开 PR。
 4. **数据侧**：签发工具加派生 `image_kind`（§五 A），新 rev 由维护者签发。
-5. **接判据**：`min_raster_dpi_by_kind` 折叠与两侧求值器（判据改动，维护者对该 PR 当面点头）；导出初值（§六）。
+5. **接判据**：`min_raster_dpi_line_art` / `_photo` / `_combination` 折叠（见「五（修订）」）与两侧求值器（判据改动，维护者对该 PR 当面点头）；导出初值（§六）。
 
 ### 九、不做
 

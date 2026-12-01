@@ -28,10 +28,10 @@ v2 期刊目录到 rev26（2026-11-28）已有 1,024 本刊、22,807 条带原�
 | --- | --- | --- | --- |
 | A：已有求值器，只差接数据 | `width_final` | `column` | `page_columns` / `widths_mm` 已判 |
 | | `font_size_min`、`font_size_max` | `text_role`（other_text / script） | 已判，v2 只进确认 |
-| | `raster_dpi_min` | `image_kind`、`image_origin` | 已判（不分图类） |
+| | `raster_dpi_min`（不分图类的那一档） | `image_origin` | 已判 |
 | | `line_width_min` | — | 已判，v2 已能折 |
 | | `font_family` | — | 已判；v2 只折 required / recommended（#2357，preferred 只进确认） |
-| B：数据已有，要新加检查 | `font_size` 的 `text_role=panel_label`（求值器先要能认出分图标签）、`height_max`、`width_min`（画布 / 像素下限）、`file_format`、`color_mode`、`file_size_max`、`font_embedding`、`panel_label_style` | 各自 | 只展示或只列名单 |
+| B：数据已有，要新加检查 | `raster_dpi_min` 的 `image_kind` 维度（按图类分判，ADR 0227：求值器先要能认出图类，同 `panel_label` 的先例；维护者 2026-11-30「就按建议」、2026-12-01 起第 5 期落地）、`font_size` 的 `text_role=panel_label`（求值器先要能认出分图标签）、`height_max`、`width_min`（画布 / 像素下限）、`file_format`、`color_mode`、`file_size_max`、`font_embedding`、`panel_label_style` | 各自 | 只展示或只列名单 |
 | C：只给人看 | `packaging`、`file_naming`、`caption_rules`、`figure_count_max`、`package_size_max`、`text_only` | — | 文字 |
 
 清单只能经 ADR 修订：新增或删除检查项，或者改单位。

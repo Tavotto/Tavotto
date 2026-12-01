@@ -19,6 +19,8 @@ export const SEVERITIES: Severity[] = ['error', 'warn', 'not_verifiable', 'sugge
 /** 检查项没在 profile 的 severity 表里登记时的兜底等级（与 Python 侧同值）。
  *  刻意不是 suggestion：新加的检查忘了登记，用户会以为它通过了。 */
 export const DEFAULT_SEVERITY: Severity = 'warn'
+/** 后加的检查项在旧规范快照里没有登记时的等级（不走 DEFAULT_SEVERITY）；与 profiles.py 的 UNREGISTERED_SEVERITY 同源（Codex #2461）。 */
+export const UNREGISTERED_SEVERITY: Readonly<Record<string, Severity>> = { 'raster-dpi-kind-hint': 'suggestion' }
 
 /**
  * profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
@@ -96,6 +98,10 @@ export interface PublicationProfile {
   min_raster_dpi: number
   /** 数据线最细线宽（pt，按最终有效值判）；缺席 / 0 = 不判。只有期刊覆盖会写，不进必填键 */
   min_line_width_pt?: number
+  /** 按图类的分辨率下限（ADR 0227）：缺席 / 0 = 没规定；只有期刊覆盖会写，不进必填键 */
+  min_raster_dpi_line_art?: number
+  min_raster_dpi_photo?: number
+  min_raster_dpi_combination?: number
   preferred_formats: {
     vector: string[]
     raster: string[]
@@ -140,6 +146,9 @@ export interface JournalOverride {
   min_effective_font_size_pt?: number
   absolute_min_font_size_pt?: number
   min_raster_dpi?: number
+  min_raster_dpi_line_art?: number
+  min_raster_dpi_photo?: number
+  min_raster_dpi_combination?: number
   min_line_width_pt?: number
   allowed_aspect_ratios?: AspectRatio[]
   line_widths_pt?: number[]
@@ -241,7 +250,8 @@ export function mergeJournalInto(
 
 export function severityOf(profile: PublicationProfile, checkId: string): Severity {
   const value = profile.severity?.[checkId]
-  return SEVERITIES.includes(value as Severity) ? (value as Severity) : DEFAULT_SEVERITY
+  if (SEVERITIES.includes(value as Severity)) return value as Severity
+  return Object.hasOwn(UNREGISTERED_SEVERITY, checkId) ? UNREGISTERED_SEVERITY[checkId] : DEFAULT_SEVERITY
 }
 
 /** Only replace the exact historical built-in label in newly generated output. */
@@ -346,6 +356,12 @@ const OBJECT_KEYS = [
   'severity',
   'preferred_formats',
 ] as const
+/** 按图类的分辨率下限（标量规则路径，ADR 0227 §五）。同源对：`profiles.py` 的 `RASTER_DPI_KIND_KEYS`。 */
+export const RASTER_DPI_KIND_KEYS = [
+  'min_raster_dpi_line_art',
+  'min_raster_dpi_photo',
+  'min_raster_dpi_combination',
+] as const
 const NUMBER_KEYS = [
   'default_font_size_pt',
   'min_effective_font_size_pt',
@@ -396,6 +412,9 @@ export function validateSpecShape(profile: unknown): string | null {
   // 可选键：缺席 / null = 没规定；同源对 profiles.py `_validate`
   if (p.min_line_width_pt != null && !isNumber(p.min_line_width_pt)) {
     return 'min_line_width_pt 必须是数字或缺席'
+  }
+  for (const k of RASTER_DPI_KIND_KEYS) {
+    if (p[k] != null && !isNumber(p[k])) return `${k} 必须是数字或缺席`
   }
   const fmts = p.preferred_formats as Record<string, unknown>
   for (const k of ['vector', 'raster', 'export_default']) {
