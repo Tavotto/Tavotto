@@ -461,8 +461,9 @@ def _loop_drill(proj: Path, r: dict, ds) -> dict:
     res["seventh_plan_refused"] = (
         seventh.get("isError") is True and seventh["structuredContent"].get("kind") == "rounds"
     )
-    res["nothing_to_offer_writes_nothing"] = (
-        "什么都不要写入" in seventh["structuredContent"].get("next_step", "")
+    res["only_one_fallback_left"] = (
+        seventh["structuredContent"].get("fallback_rejected") == ["补丁 nope"]
+        and seventh["structuredContent"]["drawing"]["fallback_left"] is True
         and "best_version" not in seventh["structuredContent"]
     )
     for _ in range(ds.RENDERS_MAX):
