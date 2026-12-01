@@ -751,15 +751,75 @@ def _app_launchers() -> dict[str, str]:
     `dict(os.environ, TAVOTTO_DATA_DIR=...)` 关键字形式，于是整个文件都没进
     枚举——两条认证扫描对它一路绿，而它在 0.9.0 上会空转 120 次然后报
     「隔离实例没起来」。Codex 在 #56 上第四次破这条用例打的就是这个点。
+
+    **键是相对 `scripts/` 的路径，不是文件名**：上一版按 `path.name` 作键，
+    `eval/agent_journal/harness.py` 与 `eval/fix_compat/harness.py` 同名，后者会悄悄顶掉前者。
+
+    **拆到互相 import 的两个模块里也逃不掉**（#2477 的教训）：「给子进程塞 TAVOTTO_DATA_DIR」与
+    「`subprocess.Popen`」分在同一目录、互相 import 的两个文件里时，单个文件都不进枚举——把 Popen 挪到
+    隔壁模块就等于让这对文件消失在守卫之外。所以：没进枚举、但碰了其中一样的文件，若与同目录里碰了另一样的
+    文件之间有 import 关系，合起来算一个单元，键是 `<目录>/<文件> + <文件>`。只看真实的 import：同目录里
+    互不相干的独立脚本（`ci/`、`winlab/`）不会被凑成一对。
     """
-    found = {}
+    import ast
+
+    found: dict[str, str] = {}
+    half: dict[
+        Path, tuple[str, str, set[str]]
+    ] = {}  # 路径 → (源码, "sets"/"pops", 它 import 的模块名)
     for path in sorted(SCRIPTS.rglob("*.py")):
         if "__pycache__" in path.parts:
             continue
         src = path.read_text(encoding="utf-8")
-        if _sets_env(src, "TAVOTTO_DATA_DIR") and "subprocess.Popen" in src:
-            found[path.name] = src
+        rel = path.relative_to(SCRIPTS).as_posix()
+        sets, pops = _sets_env(src, "TAVOTTO_DATA_DIR"), "subprocess.Popen" in src
+        if sets and pops:
+            found[rel] = src
+        elif sets or pops:
+            mods: set[str] = set()
+            for node in ast.walk(ast.parse(src)):
+                if isinstance(node, ast.Import):
+                    mods.update(a.name.split(".")[0] for a in node.names)
+                elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                    mods.add(node.module.split(".")[0])
+            half[path] = (src, "sets" if sets else "pops", mods)
+    for p1, (src1, k1, mods1) in half.items():
+        for p2, (src2, k2, mods2) in half.items():
+            if k1 != "sets" or k2 != "pops" or p1.parent != p2.parent:
+                continue
+            if p2.stem not in mods1 and p1.stem not in mods2:
+                continue
+            # 合成一份源码给下游的 AST 扫描：`from __future__` 只能在文件头，拼接时去掉
+            joined = "\n".join(
+                "\n".join(
+                    ln for ln in s_.splitlines() if not ln.startswith("from __future__ import")
+                )
+                for s_ in (src1, src2)
+            )
+            d = p1.parent.relative_to(SCRIPTS).as_posix()
+            found[f"{d}/{p1.name} + {p2.name}"] = joined
     return found
+
+
+#: 守卫的显式例外：键 = `_app_launchers()` 的键，值 = 理由。**只许这几条**（`test_launcher_exceptions_are_
+#: exactly_the_registered_ones` 钉死；加例外就得改那条用例，评审一眼看得见）。三条都是「按 import 成对枚举」
+#: 收紧后才进枚举的，逐条核过不是会裸调 API 的实例启动器：
+LAUNCHER_EXCEPTIONS = {
+    "eval/fix_compat/harness.py + agentproc.py": (
+        "Popen 起的是被测编码 agent（opencode / Codex CLI，agentproc.py），不是 Tavotto 实例；TAVOTTO_DATA_DIR "
+        "只写进它们经 stdio 拉起的 `tavotto mcp`。harness 自己访问 Tavotto 一律经 "
+        "tests/support/foundation_app.sidecar_app 起的 sidecar，凭据由夹具处理。"
+    ),
+    "eval/vector_edit/harness.py + opencode_runner.py": (
+        "同 fix_compat（它是先例：opencode_runner.py 单独成文件就是为了把「起 agent 子进程」与「起 Tavotto "
+        "实例」分开）。Popen 起的是 opencode；实例经 tests/support/foundation_app.sidecar_app 起、凭据由夹具处理。"
+    ),
+    "ci/compat_guardian.py + compat_matrix.py": (
+        "Popen 起的是 `python -m tavotto run --x-no-desktop` 命令行（跑完即退，不开 HTTP 服务）；"
+        "TAVOTTO_DATA_DIR 只是给这次运行的隔离目录。`/api/` 一律经进程内 Flask test_client 调，不走网络，"
+        "没有会话凭据这回事。"
+    ),
+}
 
 
 def test_every_app_launcher_adopts_credentials():
@@ -777,6 +837,8 @@ def test_every_app_launcher_adopts_credentials():
         f"只枚举到 {sorted(launchers)}——枚举判据失效了，这条用例挡不住任何东西"
     )
     for name, src in launchers.items():
+        if name in LAUNCHER_EXCEPTIONS:
+            continue
         # **用 AST 找真实的调用，不再做子串启发式。** 这条判据被 Codex 连破
         # 三次，每次都是同一类漏洞：注释满足它、函数**定义**满足它、目标写成
         # 变量就匹配不到。子串补丁打三次还漏，说明方法本身不对——源码结构的
@@ -789,6 +851,44 @@ def test_every_app_launcher_adopts_credentials():
             f"{name} 起了实例却既不取凭据、也没显式旁路、也不是桌面握手、也不是只走 stdio 的 MCP——"
             "ADR 0008 之后它的每个 API 调用都会 401，而症状会出现在很远的地方"
         )
+
+
+def test_launcher_exceptions_are_exactly_the_registered_ones():
+    """例外表只有登记过的那一条、每条都有理由，而且它**现在确实还被枚举到**（过期的例外当场红，不留死条目）。"""
+    assert set(LAUNCHER_EXCEPTIONS) == {
+        "eval/fix_compat/harness.py + agentproc.py",
+        "eval/vector_edit/harness.py + opencode_runner.py",
+        "ci/compat_guardian.py + compat_matrix.py",
+    }, "加 / 改守卫例外要在这里显式改，并写理由"
+    assert all(len(reason) > 40 for reason in LAUNCHER_EXCEPTIONS.values())
+    launchers = _app_launchers()
+    stale = sorted(set(LAUNCHER_EXCEPTIONS) - set(launchers))
+    assert not stale, f"这些例外已经不被枚举到，删掉：{stale}"
+
+
+def test_split_across_modules_is_still_enumerated(tmp_path, monkeypatch):
+    """把 Popen 挪到同一目录的另一个模块，不能让这一对文件消失在守卫之外（#2477）。"""
+    pkg = tmp_path / "eval" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "a.py").write_text(
+        "from __future__ import annotations\nimport os\nimport b\nenv = dict(os.environ, TAVOTTO_DATA_DIR='x')\n",
+        encoding="utf-8",
+    )
+    (pkg / "b.py").write_text(
+        "from __future__ import annotations\nimport subprocess\nsubprocess.Popen(['true'])\n",
+        encoding="utf-8",
+    )
+    (pkg / "c.py").write_text("x = 1\n", encoding="utf-8")
+    # 同目录里互不 import 的另一对，不凑成一个单元
+    (pkg / "d.py").write_text(
+        "import os\nenv = dict(os.environ, TAVOTTO_DATA_DIR='y')\n", encoding="utf-8"
+    )
+    monkeypatch.setattr(sys.modules[__name__], "SCRIPTS", tmp_path)
+    found = _app_launchers()
+    assert set(found) == {"eval/pkg/a.py + b.py"}
+    import ast
+
+    ast.parse(found["eval/pkg/a.py + b.py"])  # 合成的源码下游还能 AST 解析
 
 
 def test_session_credential_logic_has_a_single_implementation():
