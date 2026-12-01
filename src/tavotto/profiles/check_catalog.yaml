@@ -48,6 +48,18 @@ annotations:
       min_raster_dpi: {subject: raster_dpi, relation: gte, unit: dpi, qualifier: min, check_item: raster_dpi_min}
       min_line_width_pt: {subject: min_line_width, relation: gte, unit: pt, qualifier: min, check_item: line_width_min}
       font_family.latin_accepted: {subject: font_family, relation: in, unit: null, qualifier: exact, check_item: font_family}
+    # 带图类条件的分辨率下限（ADR 0227 §五，维护者 2026-11-30「就按建议」、2026-12-01「那就加一条窄规矩吧」）：
+    # 事实带单值 image_kind（加至多这几个原文写法的键）、比较 gte，或区间且下界是数、含下界（只这三条路径上区间的下界算下限）
+    # → 折成**标量**规则路径 min_raster_dpi_<图类>。image_origin 等别的条件键一律不折。
+    foldable_by_kind:
+      subject: raster_dpi
+      unit: dpi
+      qualifier: min
+      check_item: raster_dpi_min
+      condition_key: image_kind
+      raw_condition_keys: "artifact_type figure_type object figure_kind"
+      relations: "gte interval"
+      paths: {line_art: min_raster_dpi_line_art, photo: min_raster_dpi_photo, combination: min_raster_dpi_combination}
     # 进「需要你确认」的数值要求的（v2 主语 × 单位）闭集；界面词表 journal.field.v2_<主语>_<单位> 必须逐个有。
     confirm_units:
       raster_dpi: dpi

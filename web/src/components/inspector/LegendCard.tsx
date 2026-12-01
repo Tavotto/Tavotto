@@ -301,7 +301,9 @@ function LegendEntryRow({
       >
         <MoveVertical size={ICON_SIZE.sm} />
       </span>
-      <HandleSwatch panel={panel} entry={v} />
+      {v.element.editable.some((field) => field.prop === 'handle_color') && (
+        <HandleSwatch panel={panel} entry={v} />
+      )}
       <button
         type="button"
         data-legend-entry-main
@@ -323,9 +325,11 @@ function LegendEntryRow({
         tabStop={false}
         data-legend-entry-menu={v.element.gid}
       >
-        <MenuItem icon={v.hidden ? Eye : EyeOff} data-legend-toggle-hidden onSelect={onToggleHidden}>
-          {v.hidden ? lg('showEntry', { label: v.text }) : lg('hideEntry', { label: v.text })}
-        </MenuItem>
+        {v.element.editable.some((field) => field.prop === 'visible') && (
+          <MenuItem icon={v.hidden ? Eye : EyeOff} data-legend-toggle-hidden onSelect={onToggleHidden}>
+            {v.hidden ? lg('showEntry', { label: v.text }) : lg('hideEntry', { label: v.text })}
+          </MenuItem>
+        )}
         <MenuItem icon={MoveUp} disabled={i === 0} data-legend-move="up" onSelect={() => onMove(-1)}>
           {lg('moveUp', { label: v.text })}
         </MenuItem>

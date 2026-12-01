@@ -601,6 +601,14 @@
         "title": "Bars + error bars",
         "why": "The table already holds each group's mean, shown as bar height."
       },
+      "ranking_points": {
+        "title": "Ranked dots",
+        "why": "One value per category, sorted high to low, to see which is higher."
+      },
+      "ranking_bar": {
+        "title": "Ranked bars",
+        "why": "One value per category, compared by bar length; drawn from 0."
+      },
       "line_units": {
         "title": "One line per subject",
         "why": "Repeated measures of the same subject are joined, so you see how each one changes."
@@ -887,6 +895,8 @@
       "provenanceData": "“{{text}}” is a statistical mark that needs data to check, and there is none here, so it wasn’t added",
       "provenanceDataPlain": "This statistical mark needs data to check, and there is none here, so it wasn’t added",
       "confirmButton": "Add it anyway",
+      "screenshotSent": "Screenshots are sent to the AI you connected; Tavotto doesn't keep them.",
+      "screenshotSentTitle": "While drawing, a screenshot of this part of the canvas after each round is sent to the AI you connected, so it can look and revise. The screenshot is used only in this session; Tavotto does not save or upload it anywhere else.",
       "unmeasured": "{{panels}} couldn’t be measured this time, so marks go by its frame for now",
       "unmeasuredFrozen": "{{panels}} can’t be measured (frozen or no script), so marks go by its frame for now",
       "none": "none",

@@ -51,3 +51,13 @@ order: 120
 - **草稿带回（ADR 0192 第 2 条，全文在 `session-journal.md`）**：`open_figure` 新建会话时按（项目、stem、运行配置）带回没导出的草稿；
   `_live_session_for` 的沿用规则不变（只沿用没改过的会话）。批量 `open_figures` 逐张走 `open_figure`，每张各自带回，
   `_batch_entry` 带 `restored_draft`；`discard_draft` 批量同样认。淘汰（`_evict_if_needed`）经 `_retire` 把没导出的改动存成草稿。
+
+## 从桌面接入已捕获的 R 图
+
+在桌面图形会话里点「允许 MCP 编辑」后，`tavotto_open_figure` 可用已登记的
+`.R` 路径，或用项目路径和 stem 打开这张图。打开之前仍按当前 MCP 连接核对项目根。
+桌面授权绑定当前捕获、项目、脚本及 stem，有效期一小时，返回 R 或关闭捕获后失效。
+编辑使用同一份 override 列表和原 R 对象的预览。MCP 关闭自己的会话后，R 控制台仍由桌面控制。
+单图导出沿用原图导出作业与检查器。未绑定的编辑按现有草稿规则保存；
+运行时快照在排版绑定中的资格按 [排版绑定](layout-binding.md) 的规则处理。
+MCP 重启后只有原捕获仍有效才恢复旧会话。重新捕获同一脚本时，显式打开新图供编辑。

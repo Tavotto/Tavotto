@@ -1704,9 +1704,9 @@ def _propose(
     else:
         folder_profile = adf.profile_folder(folder_path, hrows)
         for bad in folder_profile.skipped:
-            if (
-                bad.path in hrows
-            ):  # 用户指定了表头行、按它读不出来：直说原因（不是悄悄「没有可画的」）
+            # 用户指定了表头行、按它读不出来：直说原因（不是悄悄「没有可画的」）。只管这次要画的那一份——
+            # 前端把所有文件的表头行号一并带来，别的文件按它的行号读不成，不该让这份读得好的也出不了备选
+            if bad.path in hrows and (table is None or bad.path == table):
                 raise adf.DataSourceError(bad.code)
         profile = with_explicit_table(folder_profile, folder_path, table, sheet, hrows)
     rules: dict[str, recipe_mod.CellRule] = dict(ans.get("cells") or {})

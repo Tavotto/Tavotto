@@ -58,6 +58,7 @@ import { useJournalV2Sync } from '@/hooks/useJournalV2Sync'
 import { usePickerHistory } from '@/hooks/usePickerHistory'
 import { subscribePruneSelection } from '@/hooks/usePruneSelection'
 import { ProjectPicker } from '@/components/ProjectPicker'
+import { ProjectPackageInstallDialog } from '@/components/ProjectPackageInstallDialog'
 import { NativeTutorial } from '@/components/onboarding/NativeTutorial'
 import { startActivityTelemetry } from '@/lib/activityTelemetry'
 import { HintCard } from '@/components/hints/HintCard'
@@ -154,6 +155,7 @@ export function App() {
     return (
       <>
         <ProjectPicker />
+        <ProjectPackageInstallDialog />
         {/* 新手教程也挂在这一层：首启的欢迎页就出现在还没打开项目的主页上 */}
         <NativeTutorial />
         <TelemetryConsentDialog />
@@ -377,6 +379,7 @@ function Workspace() {
         <SettingsDialog />
         <ProDialog />
         <LayoutDialog />
+        <ProjectPackageInstallDialog />
         <StyleDialog />
         <RegistryDialog />
         {/* 渲染环境（脚本区「选择渲染环境」就地打开，不深链设置页） */}

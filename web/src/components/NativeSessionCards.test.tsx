@@ -10,6 +10,8 @@
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { CircleAlert } from '@/components/ui/icons'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { NativeSessionInfo, NativeSessionState } from '@/lib/api'
@@ -21,8 +23,10 @@ import { useUiStore } from '@/store/uiStore'
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
   cancelNativeSession: vi.fn(),
+  installNativeGgplotPackages: vi.fn(),
+  startNativeGgplot: vi.fn(),
 }))
-import { ApiError, cancelNativeSession } from '@/lib/api'
+import { ApiError, cancelNativeSession, installNativeGgplotPackages, startNativeGgplot } from '@/lib/api'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -71,6 +75,9 @@ const reset = () =>
     errors: {},
     conflicts: {},
     builtSeq: {},
+    ggplotLaunches: {},
+    ggplotSetup: {},
+    ggplotDialogRequest: null,
   })
 
 beforeEach(() => {
@@ -221,5 +228,194 @@ describe('桌面拥有的会话不出「tavotto run」式卡（V2 PR4 第二轮�
     putPrepSurface('plan-1')
     await render()
     expect(document.body.querySelectorAll('[data-native-session-cards] > *')).toHaveLength(2)
+  })
+})
+
+describe('ggplot2 的已知失败按码说人话', () => {
+  it('带码的失败显示本地化文案并代入参数，不漏英文原文', () => {
+    put(session({
+      capture_source: 'ggplot2',
+      state: 'ended',
+      exit_code: 1,
+      target_display: 'fig.R',
+      script_error: {
+        message: 'The named ggplot object is absent.',
+        code: 'r_object_absent',
+        params: { object: 'p' },
+      },
+    }))
+    render()
+    expect(document.body.textContent).toContain('脚本里没有叫「p」的图')
+    expect(document.body.textContent).not.toContain('The named ggplot object is absent.')
+  })
+
+  it('不认识的码与 R 自己的报错照旧显示原文', () => {
+    put(session({
+      capture_source: 'ggplot2',
+      state: 'ended',
+      exit_code: 1,
+      target_display: 'fig.R',
+      script_error: { message: 'object of type closure is not subsettable', code: 'r_new_unknown' },
+    }))
+    render()
+    expect(document.body.textContent).toContain('object of type closure is not subsettable')
+  })
+})
+
+// ---------------------------------------------------------------------------
+// 缺 R 包：卡片上就地「安装这些包」→ 安装中 → 装好后用同一组参数重新运行 / 失败重试（ADR 0224 修订）
+// ---------------------------------------------------------------------------
+describe('NativeSessionCards 缺 R 包', () => {
+  const launch = { script: 'fig.R', object: 'p', frame_pt: [432, 288] as [number, number], library: '/home/me/Rlib' }
+  const missingR = (over: Partial<NativeSessionInfo> = {}) =>
+    session({
+      target_display: 'fig.R',
+      capture_source: 'ggplot2',
+      owner: 'desktop',
+      state: 'failed',
+      script_error: { message: 'x', code: 'r_packages_missing', params: { packages: 'ggplot2, svglite' } },
+      ...over,
+    })
+  const rerun = session({ session_id: 'native-2', target_display: 'fig.R', capture_source: 'ggplot2', owner: 'desktop', state: 'running_script', sequence: 5 })
+  const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
+  const click = async (text: string) => {
+    await act(async () => {
+      Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.trim() === text)!.click()
+    })
+    await flush()
+  }
+
+  beforeEach(() => {
+    vi.mocked(installNativeGgplotPackages).mockReset()
+    vi.mocked(startNativeGgplot).mockReset()
+    vi.mocked(startNativeGgplot).mockResolvedValue({ session: rerun })
+  })
+
+  it('一句话 + 主按钮「安装这些包」+ 小字「我自己装」（悬停写明 install.packages 命令）', () => {
+    put(missingR())
+    render()
+    expect(document.body.textContent).toContain('还缺 ggplot2、svglite')
+    expect(has('安装这些包')).toBe(true)
+    const self = document.body.querySelector('[data-native-setup-copy]') as HTMLElement
+    expect(self.textContent).toBe('我自己装')
+    expect(self.title).toContain('install.packages(c("ggplot2", "svglite"))')
+  })
+
+  it('只缺一个包（library() 缺的）也一样，命令写成单个包名', () => {
+    put(missingR({ script_error: { message: 'x', code: 'r_package_missing', params: { package: 'dplyr' } } }))
+    render()
+    expect(document.body.textContent).toContain('还缺 dplyr')
+    expect((document.body.querySelector('[data-native-setup-copy]') as HTMLElement).title).toContain('install.packages("dplyr")')
+  })
+
+  it('不是桌面拥有的会话、或别的失败码：不给安装按钮', () => {
+    put(missingR({ owner: 'terminal' }))
+    render()
+    expect(has('安装这些包')).toBe(false)
+    act(() => root.unmount())
+    root = createRoot(host)
+    put(missingR({ script_error: { message: 'boom', code: 'r_object_absent', params: { object: 'p' } } }))
+    render()
+    expect(has('安装这些包')).toBe(false)
+  })
+
+  it('安装中：按钮换成点阵进度，点击即同意（不再弹确认）；装好后用同一组参数重新运行并收起旧卡', async () => {
+    put(missingR())
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    let finish!: () => void
+    vi.mocked(installNativeGgplotPackages).mockReturnValue(new Promise((resolve) => { finish = () => resolve({ installed: ['ggplot2', 'svglite'], failed: [] }) }))
+    render()
+    await click('安装这些包')
+    expect(vi.mocked(installNativeGgplotPackages).mock.calls[0]![0]).toEqual({ packages: ['ggplot2', 'svglite'], library: '/home/me/Rlib' })
+    expect(document.body.textContent).toContain('正在安装 ggplot2、svglite…')
+    expect(document.body.querySelector('[data-native-setup-progress]')).not.toBeNull()
+    expect(has('安装这些包')).toBe(false)
+    expect(document.querySelector('[role="dialog"]'), '点击即同意，不弹确认').toBeNull()
+    await act(async () => { finish() })
+    await flush()
+    expect(vi.mocked(startNativeGgplot).mock.calls[0]![0]).toEqual(launch)
+    const state = useNativeSessionStore.getState()
+    expect(state.sessions['native-1'], '旧的缺包卡收起').toBeUndefined()
+    expect(state.sessions['native-2']).toBeDefined()
+    expect(state.ggplotLaunches['native-2']).toEqual(launch)
+  })
+
+  it('安装失败：一句原因 + 主按钮「重试」+「复制安装命令」；重试成功照样重新运行', async () => {
+    put(missingR())
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    vi.mocked(installNativeGgplotPackages).mockRejectedValueOnce(
+      new ApiError('x', 502, { code: 'r_install_failed', params: { packages: 'ggplot2, svglite' } }),
+    )
+    render()
+    await click('安装这些包')
+    // 卡片一行放短句，完整原因在 title
+    expect(document.body.textContent).toContain('ggplot2、svglite 没装上')
+    const failedLine = document.body.querySelector('[data-native-setup="failed"]') as HTMLElement
+    expect(failedLine.title).toContain('这些 R 包没装上：ggplot2, svglite')
+    expect(has('重试')).toBe(true)
+    expect((document.body.querySelector('[data-native-setup-copy]') as HTMLElement).textContent).toBe('复制安装命令')
+    expect(startNativeGgplot).not.toHaveBeenCalled()
+    vi.mocked(installNativeGgplotPackages).mockResolvedValueOnce({ installed: ['ggplot2', 'svglite'], failed: [] })
+    await click('重试')
+    expect(installNativeGgplotPackages).toHaveBeenCalledTimes(2)
+    expect(startNativeGgplot).toHaveBeenCalledTimes(1)
+  })
+
+  it('重启后拿不到启动参数：不按 PATH 上的默认 R 去装，弹出「用 R 运行」对话框让用户重选环境', async () => {
+    put(missingR())
+    render()
+    await click('安装这些包')
+    expect(installNativeGgplotPackages, '不知道当初用的哪套 R，不许装进默认环境').not.toHaveBeenCalled()
+    expect(startNativeGgplot).not.toHaveBeenCalled()
+    // 对话框挂在会话卡旁边：脚本列表那一行没挂载（别的左栏页 / 收起 / 搜索滤掉）也照样弹出来
+    await flush()
+    expect(useNativeSessionStore.getState().ggplotDialogRequest, '请求已被宿主接走').toBeNull()
+    expect(document.querySelector('[role="dialog"]')?.textContent, '弹出「用 R 运行」对话框').toContain('fig.R')
+  })
+
+  it('四态等高：两行各是固定行高（文件名行 h-6、一句话 + 按钮行 h-7），缺包 / 安装中不随状态跳', async () => {
+    put(missingR())
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    render()
+    const card = () => document.body.querySelector('[data-native-session-cards] section') as HTMLElement
+    const rows = () => [card().querySelector('header')!.className, card().querySelector('[data-native-setup]')!.parentElement!.className]
+    expect(rows()[0]).toContain('h-6')
+    expect(rows()[1]).toContain('h-7')
+    let finish!: () => void
+    vi.mocked(installNativeGgplotPackages).mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve({ installed: [], failed: [] }) }))
+    await click('安装这些包')
+    expect(rows(), '安装中').toEqual([expect.stringContaining('h-6'), expect.stringContaining('h-7')])
+    expect(card().querySelector('[data-native-setup="installing"]')).not.toBeNull()
+    await act(async () => { finish() })
+    await flush()
+  })
+
+  it('失败态同样两行定高，原因是一行、入口不断行；右侧只有一个关闭 ×', async () => {
+    put(missingR())
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    vi.mocked(installNativeGgplotPackages).mockRejectedValueOnce(
+      new ApiError('x', 502, { code: 'r_install_offline', params: {} }),
+    )
+    render()
+    await click('安装这些包')
+    const card = document.body.querySelector('[data-native-session-cards] section') as HTMLElement
+    expect(card.querySelector('header')!.className).toContain('h-6')
+    expect(card.querySelector('[data-native-setup]')!.parentElement!.className).toContain('h-7')
+    expect(card.textContent).toContain('没连上 R 包镜像')
+    expect((card.querySelector('[data-native-setup="failed"]') as HTMLElement).title).toContain('检查网络后点「重试」')
+    expect(card.querySelectorAll('button[aria-label="关闭"]')).toHaveLength(1)
+    expect(Array.from(card.querySelectorAll('button')).find((b) => b.textContent === '重试')!.className).toContain('whitespace-nowrap')
+    expect(card.querySelector('[data-native-setup-copy]')!.className).toContain('whitespace-nowrap')
+    const circle = renderToStaticMarkup(<CircleAlert size={16} />).match(/ d="([^"]+)"/)![1]!
+    expect(card.querySelector('header svg')!.innerHTML, '失败图标是细线圆圈叹号').toContain(circle)
+  })
+
+  it('包名多于 2 个：只说「ggplot2 等 3 个包」，完整列表放 title', () => {
+    put(missingR({ script_error: { message: 'x', code: 'r_packages_missing', params: { packages: 'ggplot2, svglite, jsonlite' } } }))
+    render()
+    const line = document.body.querySelector('[data-native-setup]') as HTMLElement
+    expect(line.textContent).toContain('还缺 ggplot2 等 3 个包')
+    expect(line.title).toBe('ggplot2、svglite、jsonlite')
+    expect(document.body.querySelectorAll('button[aria-label="关闭"]')).toHaveLength(1)
   })
 })

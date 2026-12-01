@@ -156,6 +156,7 @@ OPTIONAL_ENGINE_MODULES = (
     "capabilities",
     "changeplan",
     "contactsend",
+    "drawingsession",
     "envadvice",
     "envlease",
     "execspec",
@@ -166,6 +167,7 @@ OPTIONAL_ENGINE_MODULES = (
     "journals",
     "layoutannotate",
     "mechanism",
+    "nativeedit",
     "nativefallback",
     "reviewinbox",
     "reviewshare",
@@ -1289,6 +1291,15 @@ class Session:
         回退到 native 的会话（`self.native`）**不进池**：真实 Python 进程停在屏障上，就是这张图本身；
         进程已经不在了（脚本被结束、崩溃）就如实说，不悄悄换回 safe（那会又被同一个守卫拦下）。
         """
+        if _is_r_source(self.script):
+            try:
+                if self.native is None:
+                    self.native = _capture_worker(self.project, self.script, self.stem)
+                if not self.native.alive():
+                    raise _optional_engine("nativeedit").unavailable()
+                return self.native
+            except engine_pool.WorkerError as exc:
+                raise BridgeError(str(exc), code=exc.code) from exc
         if self.native is not None:
             if self.native.alive():
                 return self.native
@@ -1359,12 +1370,32 @@ def _execution_fields(session: "Session") -> dict:
     """回包里如实说这条会话是怎么跑的：只有回退到 native 才带（safe 是默认，不多加字段）。"""
     if session.native is None:
         return {}
+    if _is_r_source(session.script):
+        return {"execution": "native", "capture_source": "ggplot2"}
     fallback = _optional_engine("nativefallback")
     return {
         "execution": "native",
         "fallback": {"from": "safe", "reason": FILE_OPERATION_BLOCKED},
         "execution_note": getattr(fallback, "NOTE", ""),
     }
+
+
+def _capture_worker(project: str, script: str, stem: str):
+    nativeedit = _optional_engine("nativeedit")
+    if nativeedit is None:
+        raise BridgeError("Update Tavotto to connect to an R capture.", code=CAPABILITY_MISSING)
+    try:
+        return nativeedit.Worker(project, script, stem)
+    except engine_pool.WorkerError as exc:
+        raise BridgeError(str(exc), code=exc.code) from exc
+
+
+def _capture_layout_target(worker) -> dict:
+    lookup = getattr(worker, "layout_target", None)
+    try:
+        return lookup() if lookup else {}
+    except engine_pool.WorkerError as exc:
+        raise BridgeError(str(exc), code=exc.code) from exc
 
 
 def _spawn_worker(session: "Session", *, one_shot: bool):
@@ -1374,6 +1405,11 @@ def _spawn_worker(session: "Session", *, one_shot: bool):
     进程创建前**先**对会话冻结的运行配置按当下的真实 cwd 重查范围（`_recheck_run`）：worker 被池淘汰 / 死掉后重建、
     一次性重放，都是「再跑一遍脚本」，登记之后符号链接可能已改指根外（Codex #818 r4221289223）。新增任何
     取 worker 的入口都必须走这里，不许直接调池。"""
+    if _is_r_source(session.script):
+        raise BridgeError(
+            "Open the captured R figure through Tavotto.",
+            code="native_edit_connection_required",
+        )
     run = session.run
     _recheck_run(run, session.project, session.script)
     # 无配置时调用形状与旧版一致（旧引擎的池函数不认识 `run=`）
@@ -1843,6 +1879,8 @@ def _session_record(session: Session) -> dict:
     }
     if getattr(session, "binding", None):
         record["binding"] = dict(session.binding)
+    if getattr(session, "native", None) is not None and _is_r_source(session.script):
+        record["capture_execution"] = session.native.capture_execution
     if session.run_config_id is not None:
         # 只存不透明引用（参数原文在本机运行配置登记里，敏感值从不落盘）；带配置的记录用新版本号：
         # 旧插件读到它当作不存在（`unknown_session`），不会把它当成无参数会话复活（C26）
@@ -1988,6 +2026,14 @@ def _restore_session(session_id: str) -> Session | None:
         session.created = float(record["created"])
     if isinstance(record.get("exported_hash"), str):
         session.exported_hash = record["exported_hash"]
+    if _is_r_source(session.script) and (
+        session.acquire().capture_execution != record.get("capture_execution")
+    ):
+        raise BridgeError(
+            "The desktop captured a different R figure. Open the current capture explicitly.",
+            code="session_restore_failed",
+            reason="native_capture_changed",
+        )
     # 绑定只当线索：形状不对就当没有；有效性（排版 / 子图还在、仍是这张图）在每次调用前由 `_sync_binding` 重新核
     session.binding = _clean_binding(record.get("binding"))
     # 先渲染成功，再登记（与 open 同一条纪律）；渲染失败时记录留着，下次还能再试
@@ -2255,6 +2301,10 @@ class _ProjectCtx:
     target_stem: str | None
 
 
+def _is_r_source(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() == ".r"
+
+
 def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     """`target`（产物 / 脚本 / 图库目录）→ 已授权的项目 + 注册表。
 
@@ -2264,8 +2314,9 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     real = check_scope(target)
     if not os.path.exists(real):
         raise BridgeError(f"路径不存在: {real}", code="not_found")
+    r_source = _is_r_source(real) and os.path.isfile(real)
     try:
-        found = engine_handoff.resolve_target(real)
+        found = engine_handoff.resolve_target(os.path.dirname(real) if r_source else real)
     except engine_handoff.HandoffError as exc:
         raise BridgeError(str(exc), code="handoff_failed") from exc
 
@@ -2276,12 +2327,21 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     # 调用照样改了范围外的文件，边界就形同虚设了。
     project = check_scope(found.project)
     try:
-        reg_info = engine_handoff.ensure_registered(project, found.stem or stem)
+        reg_info = (
+            {"parameterizable": True}
+            if r_source
+            else engine_handoff.ensure_registered(project, found.stem or stem)
+        )
     except engine_handoff.HandoffError as exc:
         raise BridgeError(str(exc), code="handoff_failed") from exc
     try:
         registry = engine_registry.open_registry(project)
     except FileNotFoundError as exc:
+        if r_source:
+            raise BridgeError(
+                "Open the R figure in Tavotto and allow MCP editing.",
+                code="native_edit_connection_required",
+            ) from exc
         raise BridgeError(
             f"{project} 里没有脚本注册表（tavotto_registry.json），"
             "这个目录还不是一个 Tavotto 图库。",
@@ -2289,8 +2349,24 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
         ) from exc
     except RuntimeError as exc:  # 注册表损坏 / 重复 stem
         raise BridgeError(f"注册表无法加载: {exc}", code="bad_registry") from exc
+    target_stem = found.stem
+    if r_source:
+        script = Path(real).relative_to(project).as_posix()
+        stems = (registry.entries().get(script) or {}).get("stems") or []
+        if not stems:
+            raise BridgeError(
+                "Open the R figure in Tavotto and allow MCP editing.",
+                code="native_edit_connection_required",
+            )
+        if stem is not None and stem not in stems or stem is None and len(stems) != 1:
+            raise BridgeError(
+                "Choose the registered stem for this R script.",
+                code="stem_required",
+                stems=stems,
+            )
+        target_stem = stem or stems[0]
     return _ProjectCtx(
-        project=project, reg_info=reg_info, registry=registry, target_stem=found.stem
+        project=project, reg_info=reg_info, registry=registry, target_stem=target_stem
     )
 
 
@@ -2447,15 +2523,22 @@ def open_figure(
     """
     ctx = _resolve_project(target, stem)
     project, reg_info, registry = ctx.project, ctx.reg_info, ctx.registry
-    if workdir is not None:
-        _answer_workdir(project, workdir)
-
     want = stem or ctx.target_stem
     chosen = _pick_stem(project, want, registry)
     info = registry.for_stem(chosen)
     assert info is not None
+    from_r_capture = _is_r_source(info["script"])
+    if from_r_capture and any(
+        option is not None
+        for option in (workdir, argv, run_config, adopt_environment, prepare_dependencies)
+    ):
+        raise BridgeError("R capture uses its existing session.", code=NATIVE_UNSUPPORTED)
+    if workdir is not None:
+        _answer_workdir(project, workdir)
     # 先定运行配置（校验 / 能力协商都在任何副作用之前），再采用环境、准备依赖
-    run, run_source = _choose_run(project, info["script"], argv, run_config)
+    run, run_source = (
+        (None, None) if from_r_capture else _choose_run(project, info["script"], argv, run_config)
+    )
     adopted = None
     if adopt_environment is not None:
         adopted = _answer_adopt_environment(
@@ -2501,7 +2584,15 @@ def open_figure(
     )
     # `bind=False`：批量打开与排版的「量子图」（`_layout_measure`）不绑——它们要的是这张图本身 / 调用方自己带的修改
     if not keep_binding and bind:
-        resolved = _resolve_binding(project, chosen, layout, panel)
+        capture_target = None
+        if from_r_capture:
+            capture = (
+                session.acquire()
+                if session is not None
+                else _capture_worker(project, info["script"], chosen)
+            )
+            capture_target = _capture_layout_target(capture)
+        resolved = _resolve_binding(project, chosen, layout, panel, capture_target=capture_target)
     bound = resolved if resolved is not None and resolved["state"] == "bound" else None
     seed = list(bound["overrides"]) if bound is not None else None
     superseded = False
@@ -3229,7 +3320,7 @@ def script_changed(session: Session) -> bool:
     """会话上次渲染时的脚本与磁盘上此刻的不一样（两边都读得到才算；只读，不运行脚本）。"""
     # getattr：测试替身 / 旧会话对象可能没有这个字段——没有就当没法比
     spawned = getattr(session, "script_sha1", "")
-    if not spawned:
+    if not spawned or _is_r_source(session.script):
         return False
     now = _disk_script_sha1(session)
     return bool(now) and now != spawned
@@ -3392,7 +3483,22 @@ def _mismatch(message: str, reason: str, **extra) -> BridgeError:
     return BridgeError(message, code=LAYOUT_BINDING_MISMATCH, reason=reason, **extra)
 
 
-def _resolve_binding(project: str, stem: str, layout: str | None, panel: str | None) -> dict | None:
+def _binding_panel_script(obj: dict, registry, capture_target: dict | None):
+    if capture_target is None:
+        return _panel_script(obj, registry)
+    if capture_target and _optional_engine("nativeedit").matches_layout_panel(obj, capture_target):
+        return {"stem": capture_target["stem"]}, None
+    return None, "other_capture"
+
+
+def _resolve_binding(
+    project: str,
+    stem: str,
+    layout: str | None,
+    panel: str | None,
+    *,
+    capture_target: dict | None = None,
+) -> dict | None:
     """这张图能绑到哪个子图。回 `{state, binding?, overrides?, locked?, ref?, candidates?, count?}`；
     引擎没有排版读取能力且没显式要求时回 None（回包里就没有 `binding`）。
 
@@ -3423,7 +3529,7 @@ def _resolve_binding(project: str, stem: str, layout: str | None, panel: str | N
                 obj.get("id") == panel or (ref == panel and canvas.get("id") == active)
             ):
                 continue
-            info, why = _panel_script(obj, registry)
+            info, why = _binding_panel_script(obj, registry, capture_target)
             if why is None and info["stem"] != stem:
                 why = "other_figure"
             if why is not None:
@@ -3571,20 +3677,23 @@ def _write_layout_back(session: Session, before: list) -> dict | None:
         raise la.LayoutError("layout_changed")  # 子图在这期间没了：当作排版变了，让宿主重读
 
     try:
-        lay = la.open_layout(session.project, binding["layout"])
-        base = la.Layout(lay.project, lay.name, lay.path, binding["revision"], lay.doc)
-        revision, token = la.write_canvas(
-            session.project, binding["layout"], base, binding.get("canvas_id") or None, mutate
-        )
-    except la.LayoutError as exc:
+        if _is_r_source(session.script):
+            revision, token = session.acquire().write_layout(binding, canonical)
+        else:
+            lay = la.open_layout(session.project, binding["layout"])
+            base = la.Layout(lay.project, lay.name, lay.path, binding["revision"], lay.doc)
+            revision, token = la.write_canvas(
+                session.project, binding["layout"], base, binding.get("canvas_id") or None, mutate
+            )
+    except (la.LayoutError, engine_pool.WorkerError) as exc:
         raise BridgeError(
             "排版在你上次读它之后变了（用户在桌面改过）；这次修改没有写进排版、会话也没改。"
             "重新读一次（任一工具调用都会先对齐桌面）再改。"
             if exc.code == "layout_changed"
-            else str(exc.code),
+            else str(exc),
             code=exc.code,
             layout=binding["layout"],
-            **exc.detail,
+            **(exc.detail if isinstance(exc, la.LayoutError) else exc.extra),
         ) from exc
     old = {(str(p["gid"]), str(p["prop"])): p for p in before}
     written: dict[str, str] = {}
@@ -3669,7 +3778,10 @@ def _sync_binding(session: Session) -> tuple[dict | None, dict | None]:
     if hit is None:
         return None, _unbind(session, "panel_gone")
     canvas, obj = hit
-    info, why = _panel_script(obj, _open_registry_quiet(session.project))
+    capture_target = (
+        _capture_layout_target(session.acquire()) if _is_r_source(session.script) else None
+    )
+    info, why = _binding_panel_script(obj, _open_registry_quiet(session.project), capture_target)
     if why is not None or info["stem"] != session.stem:
         return None, _unbind(session, why or "other_figure")
     new_binding, canonical, locked = _panel_state(lay, canvas, obj)
@@ -3951,7 +4063,7 @@ def preview_png(session: Session, patches: list, width_px: int) -> str:
             str(exc), code=exc.code or "preview_failed", traceback=exc.traceback_text
         ) from exc
     try:
-        data = Path(path).read_bytes()
+        data = path if isinstance(path, bytes) else Path(path).read_bytes()
     except OSError as exc:
         # worker 说成了、文件却读不出来（被杀毒隔离、磁盘满、缓存目录被清）。
         # 这一步以前在 try 之外，裸 OSError 会绕过所有 BridgeError 处理——
@@ -7274,6 +7386,134 @@ def _layout_measure(project: str, registry, la, opened: list, pdfs: dict):
     return measure
 
 
+# ------------------------ 绘图会话账本（ADR 0223 §3.4：每幅图的轮数 / 写入 / 截图上限） ------------------------
+
+
+def _drawing_key(project: str, layout: str, canvas_id: str | None):
+    """账本的键 + 账本模块；旧引擎没有 `drawingsession` 就都是 `None`（不计数、不拒绝，行为同以前）。"""
+    ds = _optional_engine("drawingsession")
+    if ds is None or not hasattr(ds, "refuse"):
+        return None, None
+    la = _optional_engine("layoutannotate")
+    if la is not None and hasattr(la, "effective_canvas_id"):
+        canvas_id = la.effective_canvas_id(project, layout, canvas_id)  # 键按实际生效的画布 id 记
+    return ds, ds.key_of(project, layout, canvas_id)
+
+
+def _drawing_refuse(ds, key, kind: str) -> None:
+    """额度用完：抛带结构化回包的 `BridgeError`（code = drawing_budget_exhausted，含原因 / 下一步 / 剩余额度）。"""
+    if ds is None:
+        return
+    try:
+        ds.refuse(key, kind)
+    except ds.BudgetExhausted as exc:
+        pl = dict(exc.payload)
+        raise BridgeError(
+            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
+        ) from exc
+
+
+def _drawing_gate(ds, key, tool: str, payload, *, best=None) -> bool:
+    """出方案之前的额度闸：还有额度就过（`False`）；轮数用完且还没写入过时，**额外放行恰好一次**只含示意图框 / 文字 / 箭头的退路方案（`True`，不扣轮数）；
+    其它情况按额度结构化拒绝（退路里有不许的类型就点名，`fallback_rejected`）。"""
+    if ds is None:
+        return False
+    try:
+        ds.refuse(key, "rounds")
+        return False
+    except ds.BudgetExhausted:
+        pass
+    bad = ds.take_fallback(key, tool, payload)
+    if bad == []:
+        return True
+    try:
+        ds.refuse(key, "rounds")
+    except ds.BudgetExhausted as exc:
+        pl = dict(exc.payload)
+        bv = None
+        if best is not None and not exc.status["written"]:
+            try:
+                bv = best()
+            except Exception:  # noqa: BLE001 — 找最佳版本是尽力而为，不能把「额度用完」这条拒绝吞掉
+                bv = None
+        if bv is not None:
+            pl["best_version"] = bv
+            pl["next_step"] = ds.best_next_step(bv)
+            pl["drawing"] = ds.status(key)  # 简化版会占掉退路名额：回包里的额度要是占用之后的
+        elif not exc.status["written"] and not ds.status(key)["fallback_left"]:
+            pl["next_step"] = ds.best_next_step(None)  # 退路名额也没了：什么都不要写
+        if bad:
+            pl["fallback_rejected"] = bad
+            pl["reason"] += (
+                f" 退路方案里有不许的内容：{'、'.join(bad)}（只能画示意图框、文字、箭头）。"
+            )
+        raise BridgeError(
+            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
+        ) from exc
+    return False
+
+
+def _best_version(
+    ds, dkey, tool: str, project, layout: str, canvas_id, *, propose, apply_tool: dict
+) -> dict | None:
+    """方案轮数用完时的「交付最好的一版」（ADR 0223 §3.5）：先看候选（核对全过 > 相似度 > 轮次靠后），基线修订号对不上了就作废；
+    一份候选都没有就把最近一次输入削成示意图框 / 文字 / 箭头再核一遍（免费退路），核不过就不给。
+    返回的都是**能直接交给现有 apply 工具的**输入 + 摘要，写入仍由 apply 重算、重核。"""
+    la = _optional_engine("layoutannotate")
+    cand = ds.pick_best(dkey)
+    if cand is not None and la is not None:
+        if la.open_layout(project, layout).revision != cand["base_revision"]:
+            ds.drop_candidates(
+                dkey
+            )  # 排版在这期间被改过（用户 / 桌面）：这些候选的基线已经不是现在的图
+            cand = None
+    if cand is not None:
+        return {
+            "source": "candidate",
+            "round": cand["round"],
+            "verified": cand["verified"],
+            "apply_tool": apply_tool[cand["tool"]],
+            apply_tool["field"][cand["tool"]]: cand["payload"],
+            "base_revision": cand["base_revision"],
+            "echo_digest": cand["echo_digest"],
+            "echo": cand["echo"],
+            "note_draft": ds.note_draft(cand["verified"], cand["echo"]),
+        }
+    for att in reversed(ds.last_attempts(dkey)):
+        simp = ds.simplify(att["tool"], att["payload"])
+        if simp is None:
+            continue
+        plan = propose(att["tool"], simp)
+        if not plan.get("ok") or not plan.get("echo_digest"):
+            continue  # 简化版也过不了核对（比如被丢的条目还被留下的当锚点）：不给，不悄悄改锚
+        if ds.take_fallback(dkey, att["tool"], simp) != []:
+            return None  # 退路名额已经用过 / 不是退路场景：不再给（名额只有一个，引擎替 Agent 出简化版也算它）
+        return {
+            "source": "simplified",
+            "verified": not plan.get("unverified"),
+            "apply_tool": apply_tool[att["tool"]],
+            apply_tool["field"][att["tool"]]: simp,
+            "base_revision": plan["base_revision"],
+            "echo_digest": plan["echo_digest"],
+            "echo": list(plan.get("echo") or [])[:12],
+            "note_draft": ds.note_draft(False, []).replace(
+                "最接近的一版", "简化版（只有示意图框、文字和箭头）"
+            ),
+        }
+    return None
+
+
+_APPLY_TOOLS = {
+    "edit": "tavotto_layout_edit_apply",
+    "annotate": "tavotto_layout_annotate_apply",
+    "field": {"edit": "ops", "annotate": "items"},
+}
+
+
+def _drawing_status(ds, key) -> dict | None:
+    return ds.status(key) if ds is not None else None
+
+
 def layout_scene(
     target: str, layout: str, *, canvas_id: str | None = None, select: dict | None = None
 ) -> dict:
@@ -7321,6 +7561,26 @@ def layout_propose(
 ) -> dict:
     la = require_layout_annotate()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+
+    def _replan(tool, payload):  # 免费退路：不扣账，只重算 + 重核
+        if tool == "annotate":
+            return la.propose(
+                project, layout, payload, _layout_measure(project, registry, la, [], {}),
+                base_revision=base_revision, fingerprint=fingerprint, canvas_id=canvas_id,
+            )  # fmt: skip
+        ve = _optional_engine("vectoredit")
+        return ve.propose(
+            project, layout, payload, _layout_measure(project, registry, la, [], {}),
+            base_revision=base_revision, canvas_id=canvas_id,
+        )  # fmt: skip
+
+    fallback = _drawing_gate(
+        ds, dkey, "annotate", items,
+        best=lambda: _best_version(ds, dkey, "annotate", project, layout, canvas_id, propose=_replan, apply_tool=_APPLY_TOOLS),
+    )  # fmt: skip
+    if ds is not None and not fallback:
+        ds.charge(dkey, "rounds")  # 方案每出一次算一轮，含失败的（模型调用与渲染都花了）
     opened: list = []
     pdfs: dict = {}
     try:
@@ -7337,8 +7597,15 @@ def layout_propose(
         lay = la.open_layout(project, layout)
         canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001 — 同一份画布选择
     except la.LayoutError as exc:
+        if ds is not None:
+            ds.record_plan(dkey, "annotate", items, {})  # 没出方案也留下这次的输入（免费退路要用）
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    if ds is not None:
+        ds.record_plan(dkey, "annotate", items, plan)
     plan["opened_sessions"] = opened
+    plan["drawing"] = _drawing_status(ds, dkey)
+    if fallback:
+        plan["fallback"] = True
     if with_preview and plan.get("objects"):
         pv = la.preview(canvas, plan["objects"], pdfs)
         if pv is not None:
@@ -7365,6 +7632,8 @@ def layout_commit(
 ) -> dict:
     la = require_layout_annotate()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "writes")
     opened: list = []
     try:
         out = la.commit(
@@ -7381,6 +7650,10 @@ def layout_commit(
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     out["opened_sessions"] = opened
+    if ds is not None and out.get("undo_token"):
+        ds.charge(dkey, "writes")  # 真写进去才算一次写入
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
+    out["drawing"] = _drawing_status(ds, dkey)
     return out
 
 
@@ -7402,6 +7675,52 @@ def layout_undo(target: str, layout: str, undo_token: str) -> dict:
         ):
             sess.binding = {k: v for k, v in b.items() if k != "written"}
     return out
+
+
+def layout_rewind(target: str, layout: str, *, canvas_id: str | None = None) -> dict:
+    """会话级「回到开始」（ADR 0223 §3.4）：按账本里记的 `undo_token` 链由最新往最早逐个撤（撤销本身核「磁盘上还是那次写下的那一份」）。
+
+    撤到一半发现被用户 / 桌面改过（`undo_stale`）就停在那一步，如实回报已撤掉几步、停在哪、为什么，不覆盖别人的改动。"""
+    project, _registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    if ds is None:
+        raise BridgeError("rewind_unavailable", code="rewind_unavailable")
+    chain = ds.undo_chain(dkey)
+    if not chain:
+        raise BridgeError(
+            "这幅图在这次绘图会话里没有写入过任何东西，没有可退的。",
+            code="nothing_to_rewind",
+            drawing=ds.status(dkey),
+        )
+    undone: list = []
+    stopped = None
+    out: dict = {}
+    for link in chain:
+        try:
+            out = layout_undo(target, layout, link["undo_token"])
+        except BridgeError as exc:
+            if exc.code == "undo_unknown":
+                # 「撤销备份找不到」不等于「已经撤掉」（备份可能被清理 / 读不到）：只有当前修订号正好等于这次写入之前的，
+                # 才能正面证明这一步已经不在磁盘上（被手动撤过）；证明不了就停下，不删账本条目、不还额度
+                la = _optional_engine("layoutannotate")
+                now = la.open_layout(project, layout).revision if la is not None else None
+                if link.get("before") and now == link["before"]:
+                    ds.forget_undone(dkey, link["undo_token"])
+                    continue
+                stopped = {"code": "undo_backup_unavailable", "undo_token": link["undo_token"]}
+                break
+            stopped = {"code": exc.code, **exc.extra}
+            break
+        ds.forget_undone(dkey, link["undo_token"])
+        undone.append(link["undo_token"])
+    status = ds.status(dkey)
+    return {
+        "undone": undone,
+        "remaining": len(ds.undo_chain(dkey)),
+        "stopped": stopped,
+        "revision": out.get("revision"),
+        "drawing": status,
+    }
 
 
 # ---------------------------------------------------------------- 改已有矢量对象（ADR 0212 第 5 期）
@@ -7442,6 +7761,25 @@ def layout_edit_propose(
 ) -> dict:
     la, ve = require_layout_edit()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+
+    def _replan(tool, payload):  # 免费退路：不扣账，只重算 + 重核
+        if tool == "annotate":
+            return la.propose(
+                project, layout, payload, _layout_measure(project, registry, la, [], {}),
+                base_revision=base_revision, canvas_id=canvas_id,
+            )  # fmt: skip
+        return ve.propose(
+            project, layout, payload, _layout_measure(project, registry, la, [], {}),
+            base_revision=base_revision, canvas_id=canvas_id,
+        )  # fmt: skip
+
+    fallback = _drawing_gate(
+        ds, dkey, "edit", ops,
+        best=lambda: _best_version(ds, dkey, "edit", project, layout, canvas_id, propose=_replan, apply_tool=_APPLY_TOOLS),
+    )  # fmt: skip
+    if ds is not None and not fallback:
+        ds.charge(dkey, "rounds")
     opened: list = []
     pdfs: dict = {}
     try:
@@ -7457,8 +7795,15 @@ def layout_edit_propose(
             profile=_layout_profile(profile_id, journal, journal_id),
         )
     except la.LayoutError as exc:
+        if ds is not None:
+            ds.record_plan(dkey, "edit", ops, {})
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    if ds is not None:
+        ds.record_plan(dkey, "edit", ops, plan)
     plan["opened_sessions"] = opened
+    plan["drawing"] = _drawing_status(ds, dkey)
+    if fallback:
+        plan["fallback"] = True
     # 局部图要的是方案所依据的那一份画布：读到的修订号与方案的不同（中途被改）就不画，免得拿别的版本给 Agent 比
     if (
         with_preview
@@ -7489,6 +7834,8 @@ def layout_edit_commit(
 ) -> dict:
     la, ve = require_layout_edit()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "writes")
     opened: list = []
     try:
         out = ve.commit(
@@ -7504,6 +7851,62 @@ def layout_edit_commit(
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     out["opened_sessions"] = opened
+    if ds is not None and out.get("undo_token"):
+        ds.charge(dkey, "writes")
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
+    out["drawing"] = _drawing_status(ds, dkey)
+    return out
+
+
+def layout_render_available() -> bool:
+    la = _optional_engine("layoutannotate")
+    return layout_annotate_available() and la is not None and hasattr(la, "render")
+
+
+def layout_render(
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    region: object = "frame",
+    frame: str | None = None,
+    region_mm: object = None,
+    max_px: object = None,
+) -> dict:
+    """只读：渲染排版的一块给 Agent 看（ADR 0223 §3.2）。不改文档、不写盘——PNG 只在返回值里（base64），不落临时文件。
+    每张截图都会发给用户连接的 AI，所以有自己的次数上限（不占方案轮数）；用完回 `drawing_budget_exhausted`。"""
+    la = require_layout_annotate()
+    if not hasattr(la, "render"):
+        raise BridgeError(
+            "这个 Tavotto 版本还不能渲染排版截图；升级 Tavotto 后新开会话再试。",
+            code="layout_annotate_unavailable",
+        )
+    project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "renders")
+    opened: list = []
+    pdfs: dict = {}
+    try:
+        out = la.render(
+            project,
+            layout,
+            _layout_measure(project, registry, la, opened, pdfs),
+            pdfs,
+            canvas_id=canvas_id,
+            region=region,
+            frame=frame,
+            region_mm=region_mm,
+            max_px=max_px,
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    out["opened_sessions"] = opened
+    if ds is not None:
+        ds.charge(dkey, "renders")  # 画成功了才扣（区域写错 / 排版读不了不算）
+    out["drawing"] = _drawing_status(ds, dkey)
+    png = out.pop("png", None)
+    if png is not None:
+        out["preview"] = {"png_base64": base64.b64encode(png).decode("ascii")}
     return out
 
 

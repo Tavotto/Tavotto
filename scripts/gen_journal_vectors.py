@@ -346,6 +346,33 @@ def fixture_catalog() -> dict:
                     }
                 },
             },
+            # 按图类的分辨率下限（ADR 0227 §五）：标量规则路径，qualifier min 才折进覆盖
+            "fx-zulu": {
+                "label": "Fixture Zulu",
+                "publisher": "fx-press",
+                "sources": {
+                    "s20": {
+                        "url": "https://example.invalid/fx-zulu/figures",
+                        "kind": "html",
+                        "retrieved": "2000-07-07",
+                    }
+                },
+                "rules": {
+                    "min_raster_dpi_line_art": {
+                        "value": 600,
+                        "src": "s20",
+                        "quote": "FIXTURE line art at least 600 dpi",
+                        "qualifier": "min",
+                        "strength": "preferred",
+                    },
+                    "min_raster_dpi_photo": {
+                        "value": 300,
+                        "src": "s20",
+                        "quote": "FIXTURE photographs 300 dpi",
+                        "qualifier": "typical",
+                    },
+                },
+            },
         },
     }
 

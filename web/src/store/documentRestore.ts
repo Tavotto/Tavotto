@@ -759,7 +759,7 @@ async function installFromWorkingCopy(
     await bindOpenedProjectFile({ projectId: token.pj, name: work.name, file: fetched.file, revision: fetched.revision, dirty: false })
     if (useDocumentStore.getState().documentId !== id || useDocumentStore.getState().loadSeq !== installedLoadSeq || currentProjectId() !== token.pj) return { kind: 'superseded' }
   }
-  void saveNowWithResult(true)
+  void saveNowWithResult(true, { withProject: mode !== 'node' })
   return { kind: 'restored', id }
 }
 

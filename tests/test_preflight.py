@@ -136,6 +136,22 @@ def test_default_severity_is_not_silently_permissive():
     assert profiles.DEFAULT_SEVERITY != "suggestion"
 
 
+def test_kind_hint_stays_suggestion_in_old_profile_snapshots():
+    """旧项目存下的规范快照里没有 raster-dpi-kind-hint：仍是建议，不按 warn 兜底（Codex #2461）。"""
+    p = profiles.load("lab-publication-v1")
+    old = {**p, "severity": {k: v for k, v in p["severity"].items() if k != "raster-dpi-kind-hint"}}
+    assert profiles.severity_of(old, "raster-dpi-kind-hint") == "suggestion"
+    assert (
+        profiles.severity_of(
+            {**old, "severity": {**old["severity"], "raster-dpi-kind-hint": "warn"}},
+            "raster-dpi-kind-hint",
+        )
+        == "warn"
+    )
+    # 只钉这一项：别的没登记的检查项照旧 warn
+    assert set(profiles.UNREGISTERED_SEVERITY) == {"raster-dpi-kind-hint"}
+
+
 # ------------------------------- 预检本体 -----------------------------------
 def _manifest(**fields) -> dict:
     """一张最小的合规图（80×60、9pt、Times、封闭轴、刻度朝内）。"""

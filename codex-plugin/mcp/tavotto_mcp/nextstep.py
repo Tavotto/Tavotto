@@ -300,6 +300,9 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "no_manifest": _reopen,
     "session_restore_failed": _reopen,
     "native_session_ended": _reopen,
+    "native_edit_connection_required": _ask(
+        "请在 Tavotto 打开对应的 R 图，在会话卡上点「允许 MCP 编辑」，完成后再重新打开这张图。"
+    ),
     "no_project": _reopen,
     "workspace_root_changed": _workspace_changed,
     "ambiguous_project": _session_choice,
@@ -417,6 +420,10 @@ NO_NEXT: dict[str, str] = {
     "suggest_plan_applied": "这份方案已经应用过，要再改就重新出一份方案。",
     "suggest_native_unsupported": "这张图跑在真实 Python 里，不能先试渲染建议；逐条问过用户后直接 tavotto_apply_overrides。",
     "suggest_unavailable": "装着的 Tavotto 还没有建议待办能力，要用户升级后新开会话。",
+    # 绘图会话「回到开始」（ADR 0223 §3.4）
+    "nothing_to_rewind": "这次绘图会话里没写入过任何东西，没有可退的；不用回退。",
+    "rewind_unavailable": "装着的 Tavotto 还没有绘图会话账本，要用户升级后新开会话；单步撤销仍可用 undo_token。",
+    "undo_token_required": "撤销要么给 tavotto_layout_annotate_apply 回的 undo_token，要么 session=true 回到这次绘图开始前。",
     # 排版标注（ADR 0208 第 2 期）
     "bad_item": "排版标注描述写法不对，error 指出了是哪一项哪个字段，照 layout-annotate 说明改。",
     "layout_annotate_unavailable": "装着的 Tavotto 还没有排版标注能力，要用户升级后新开会话。",

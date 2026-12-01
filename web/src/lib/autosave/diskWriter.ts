@@ -20,7 +20,7 @@ import type { ProjectFileResult } from '../projectFileSession'
  *   * **收到 409 基线一个都不推进**：推进等于承认对方那版是我的起点，下一次写就会
  *     把它盖掉。
  */
-import { ApiError, REVISION_ABSENT, type DiskDocumentSummary } from '@/lib/api'
+import { ApiError, REVISION_ABSENT, type PutAutosaveResult, type DiskDocumentSummary } from '@/lib/api'
 import type { ProjectLayoutResult, ProjectWriteSpec } from '@/lib/autosaveProject'
 import type { ChartSourceReceipt } from '@/lib/chartSourceReceipts'
 import type { FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
@@ -94,8 +94,8 @@ export interface WrittenInfo {
   /** 这份正文是替哪个项目写的（排队时的项目，不是回包时碰巧是哪个） */
   pj: string | null
   metadata: WrittenMetadata
-  chartSources?: ChartSourceReceipt[]
   figureSnapshots?: Record<string, FigureSnapshot>
+  chartSources?: ChartSourceReceipt[]
   snapshotContext?: FigureSnapshotSaveContext
   bindingWrite?: BindingWrite
   projectFile?: ProjectFileResult
@@ -112,7 +112,10 @@ export interface DiskApi {
     pj: string | null,
     projectWrite?: ProjectWriteSpec,
     bindingWrite?: BindingWrite,
-  ) => Promise<{ saved_at?: number; revision?: string | null; metadata?: WrittenMetadata; chart_sources?: ChartSourceReceipt[]; figure_snapshots?: Record<string, FigureSnapshot>; project_layout?: ProjectLayoutResult; project_file?: ProjectFileResult }>
+  ) => Promise<Pick<PutAutosaveResult, 'metadata' | 'figure_snapshots' | 'chart_sources' | 'project_layout' | 'project_file'> & {
+    saved_at?: number
+    revision?: string | null
+  }>
   fetch: (id: string, pj: string | null) => Promise<{ revision: string | null } | null>
   fetchSummary: (id: string, pj: string | null) => Promise<DiskDocumentSummary | null>
 }
@@ -336,8 +339,9 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
           pj,
           metadata: res.metadata,
           ...(bindingWrite ? { bindingWrite, projectFile: res.project_file, revision: res.revision } : {}),
-          ...(res.chart_sources !== undefined ? { chartSources: res.chart_sources, snapshotContext } : {}),
-          ...(res.figure_snapshots !== undefined ? { figureSnapshots: res.figure_snapshots, snapshotContext } : {}),
+          ...(res.figure_snapshots !== undefined || res.chart_sources !== undefined ? { snapshotContext } : {}),
+          ...(res.figure_snapshots !== undefined ? { figureSnapshots: res.figure_snapshots } : {}),
+          ...(res.chart_sources !== undefined ? { chartSources: res.chart_sources } : {}),
         })
         ports.outcome(trigger, 'ok')
         if (res.project_layout) {

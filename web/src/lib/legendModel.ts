@@ -52,9 +52,8 @@ const ENTRY_RE = /\.texts_(\d+)$/
 
 /** 这个图例的所有项（按**原始序号**）。图例标题不是项。 */
 export function legendEntryElements(manifest: Manifest, legendGid: string): ManifestElement[] {
-  const prefix = `${legendGid}.texts_`
   return manifest.elements
-    .filter((e) => e.role === 'legend_text' && e.gid.startsWith(prefix) && ENTRY_RE.test(e.gid))
+    .filter((el) => legendGidOfEntry(el) === legendGid)
     .sort((a, b) => entryIndexOf(a) - entryIndexOf(b))
 }
 
@@ -67,6 +66,7 @@ export function entryIndexOf(el: ManifestElement): number {
 /** 这个图例项属于哪个图例（gid）；不是图例项回 null。 */
 export function legendGidOfEntry(el: ManifestElement): string | null {
   if (el.role !== 'legend_text') return null
+  if (el.parent_gid && el.legend_entry) return el.parent_gid
   const m = el.gid.match(/^(.*)\.texts_\d+$/)
   return m ? m[1] : null
 }
@@ -132,7 +132,7 @@ export function entryView(
   return {
     element: el,
     info,
-    text: String(currentValue(panel, el, 'text') ?? ''),
+    text: String(currentValue(panel, el, 'text') ?? el.label),
     binding,
     hidden: currentValue(panel, el, 'visible') === false,
     source,

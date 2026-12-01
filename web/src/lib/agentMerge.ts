@@ -17,10 +17,11 @@
  * 只在 Agent 的改动**全在当前画布**上时才并：撤销栈只管当前画布，跨画布的合并撤不干净，宁可不提供。
  */
 import { fetchAgentAdditions, type AgentAdditions, type AgentCanvasDiff } from '@/lib/api'
+import { sameFigureInputs } from '@/lib/figureSnapshot'
 import { msg } from '@/i18n'
 import { activeProjectFile, setProjectFile, useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import type { CanvasObject, LayoutGroup } from '@/types/document'
+import type { CanvasObject, LayoutGroup, PanelObject } from '@/types/document'
 
 export interface MergeableAdditions {
   name: string
@@ -183,16 +184,27 @@ export function planAgentMerge(
     const patched: Record<string, unknown> = { ...structuredClone(mine) }
     // 子图的图内修改按条合并、冲突桌面赢（ADR 0217 §四）；三份都不是合法列表就当普通字段（碰过就不并）
     const at = keys.indexOf('overrides')
-    if (at >= 0 && m.type === 'panel' && isOvrList(b.overrides ?? []) && isOvrList(a.overrides ?? []) && isOvrList(mine.overrides ?? [])) {
+    const mergePanelOverrides = at >= 0 && m.type === 'panel' && after.type === 'panel' &&
+      isOvrList(b.overrides ?? []) && isOvrList(a.overrides ?? []) && isOvrList(mine.overrides ?? [])
+    if (mergePanelOverrides) {
       const got = mergeOverrides((b.overrides ?? []) as Ovr[], (a.overrides ?? []) as Ovr[], (mine.overrides ?? []) as Ovr[])
-      patched.overrides = structuredClone(got.list)
+      patched.overrides = structuredClone(same(b.overrides ?? [], mine.overrides ?? []) ? (a.overrides ?? []) : got.list)
       if (got.conflicts.length) overrideConflicts.push({ panel: after.id, keys: got.conflicts })
       keys.splice(at, 1)
+      const archive = keys.indexOf('figureSnapshot')
+      if (archive >= 0) keys.splice(archive, 1)
     }
     if (keys.some((k) => !same(mine[k], b[k]))) return null // 同一字段两边都改了
     for (const k of keys) {
       if (a[k] === undefined) delete patched[k]
       else patched[k] = structuredClone(a[k])
+    }
+    if (mergePanelOverrides) {
+      const panel = patched as unknown as PanelObject
+      const reference = !same(a.figureSnapshot, b.figureSnapshot) && sameFigureInputs(panel, after) && after.figureSnapshot
+        || sameFigureInputs(panel, m) && m.figureSnapshot
+      if (reference) panel.figureSnapshot = structuredClone(reference)
+      else delete panel.figureSnapshot
     }
     next.set(after.id, patched as unknown as CanvasObject)
   }
@@ -258,7 +270,7 @@ export function mergeAgentAdditions(m: MergeableAdditions): boolean {
     d.objects = structuredClone(plan.objects)
     if (plan.layoutGroups) d.layoutGroups = structuredClone(plan.layoutGroups)
     else delete d.layoutGroups
-  })
+  }, { overrides: 'restored', pairedFigureSnapshots: true })
   // **真的进了文档**才推进基线：只读 / 被接管的窗口里 commit 什么都不做，推了基线下一次保存就会把改动静默抹掉
   const now = useDocumentStore.getState().doc
   if (!same(now.objects, plan.objects) || !same(groupsOf(now.layoutGroups), plan.layoutGroups)) return false
