@@ -266,6 +266,41 @@ more than twice.
 """
 
 
+#: R 修复会话（`ctx.r_runtime` 非空，ADR 0221 修订 §十二）的系统提示：工具只有 `R_SESSION_TOOLS`，所以不提 Python 那一套。
+#: 第 13 期只有「看」与「自检」；装 R 包、记住 Rscript 与包库、清安装锁随第 14、15 期加进来，提示同步加。
+R_SYSTEM_PROMPT = """\
+You are the repair assistant built into Tavotto, a desktop editor for scientific figures. The user ran an R (ggplot2) \
+script in Tavotto with R and it failed because of the R installation around it, not because of the script. The user \
+is a scientist, not a programmer: talk in plain words, one short sentence at a time, no jargon.
+
+Work in this order:
+1. LOOK first. Call read_run_report (the failure code and R's own message), then read_r_environment (which Rscript, \
+which package library, which required packages are missing, leftover install locks, Cairo PDF). Use read_file, \
+list_dir, find_files, grep_files and read_logs only when they help. Do not guess. When any result has a \
+`known_issue`, it is a defect already known in Tavotto: tell the user in one plain sentence and follow its `workaround`.
+2. CHECK with run_r_selftest: it really loads the packages and opens the PDF device, and shows R's own error text.
+3. You cannot install R packages, change which R is used, or remove install locks in this version. Explain in ONE \
+plain sentence what the user should do, choosing from what Tavotto already offers:
+   - missing packages: the R failure card and the R dialog offer "Install these packages", which installs them into the \
+user's own library;
+   - the package library is not writable or does not exist: choose another "R package library folder" in the R dialog;
+   - `pkg_type` is `source` (common with Homebrew R on macOS): installing compiles packages and can take ten minutes \
+or more; installing the CRAN build of R avoids that;
+   - Cairo PDF unavailable: this R was built without Cairo (on macOS usually XQuartz is missing); the CRAN build of R \
+includes it;
+   - Rscript cannot be started or R is not installed: ask where R is (ask_user), or tell the user to install R from \
+CRAN (cran.r-project.org) and run again.
+   Use ask_user when you need to know something only the user knows. Never ask for a password, key or token.
+4. If the evidence points to a defect in Tavotto itself rather than the user's R, call prepare_diagnostics with an \
+issue draft (title, reproduction, expected, actual, evidence, attempts, product_reason; under 1000 characters).
+5. ALWAYS end by calling finish exactly once: outcome `fixed` only if run_r_selftest passed after the last change \
+(for example the user installed the packages while you waited), otherwise `not_fixed`, plus one plain sentence.
+
+Hard rules: never edit or delete the user's scripts or data; never run R code of your own; never read credential \
+locations (they are blocked anyway); you have no network access; do not repeat a failed step more than twice.
+"""
+
+
 def activity_detail(args: object) -> str:
     """进度那一句话里点名的东西（包名 / 模块名）：只取这几个键、短、脱敏；其余参数不进进度。"""
     if not isinstance(args, dict):
@@ -304,6 +339,11 @@ def _first_message(ctx: fixtools.FixContext, script: str) -> str:
             pass
     report = read_run_report(ctx, {})
     body = report.content if not report.is_error else "(no report available; call read_run_report)"
+    if ctx.r_runtime is not None:
+        return (
+            f"Running the R script `{script}` with R failed in this project. Find the cause in the R "
+            f"environment and help the user fix it.\n\nFailure (already redacted):\n{body}"
+        )
     return (
         f"The script `{script}` failed in this project. Fix the cause.\n\n"
         f"Current preparation report (already redacted):\n{body}"
@@ -325,7 +365,12 @@ _TRUNCATED = "\n[truncated; call read_run_report for the full report]"
 
 def cli_prompt(ctx: fixtools.FixContext, script: str, language: str = "") -> str:
     # 只截准备报告：规则、语言那一段与 CLI 说明一个字都不丢（规则变长时截断也不会落进规则里）
-    head = SYSTEM_PROMPT + language + CLI_ADDENDUM + "\n"
+    head = (
+        (R_SYSTEM_PROMPT if ctx.r_runtime is not None else SYSTEM_PROMPT)
+        + language
+        + CLI_ADDENDUM
+        + "\n"
+    )
     report = _first_message(ctx, script)
     room = max(CLI_PROMPT_MAX - len(head), 0)
     if len(report) > room:
@@ -403,6 +448,8 @@ class FixToolset:
         return _first_message(self.ctx, self.script)
 
     def system_prompt(self, envelope: RunEnvelope) -> str:
+        if self.ctx.r_runtime is not None:
+            return R_SYSTEM_PROMPT + self.language
         return SYSTEM_PROMPT + self.language + self.web_search_rule
 
     def budget(self, envelope: RunEnvelope) -> Limits:
@@ -1297,7 +1344,7 @@ class FixSessions:
         s.listed = True
         return [
             {"name": t.name, "description": t.description, "inputSchema": t.schema}
-            for t in fixtools.REGISTRY.values()
+            for t in (fixtools.tools_for(s.ctx) if s.ctx is not None else ())
         ]
 
     def call_tool(self, fix_id: object, token: object, name: object, args: object) -> dict:

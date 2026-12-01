@@ -40,6 +40,8 @@ CHECK_TIMEOUT_SECONDS = 60
 #: 超时杀进程时记在 `config.data_dir()` 下的标记：哪个库、什么时候。
 INTERRUPTED_MARKER = "r_install_interrupted.json"
 MAX_PACKAGES = 10
+#: 「用 R 运行」必需的 R 包：与 `ggplot_bridge.R` 的 `ggplot_missing_packages` 默认值同一份（`tests/test_fix_rtools.py` 对拍）
+REQUIRED_PACKAGES = ("ggplot2", "svglite", "jsonlite")
 #: CRAN 包名：字母开头、字母数字和点、不以点结尾、至少两个字符。
 PACKAGE_NAME = re.compile(r"^[A-Za-z][A-Za-z0-9.]*[A-Za-z0-9]$")
 
