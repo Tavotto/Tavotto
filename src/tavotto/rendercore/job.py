@@ -228,7 +228,6 @@ def produce(
                     else {}
                 ),
             )
-            pdf_facts = pdfwriter.write_pdf(rp.page, pdf_tmp, provider, files)
             for imported in pdf_facts.imported_pages:
                 for note in imported.get("native_svg", {}).get("notes", []):
                     message = f"{imported['object_id']}: {note}"

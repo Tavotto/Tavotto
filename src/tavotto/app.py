@@ -4423,7 +4423,9 @@ def _export_chart_frame_size(job, src) -> tuple[float, float] | None:
         LOG.warning("算不出计算图表的实际图幅，用请求里的尺寸", exc_info=True)
         return None
     rect = snapshot.render_frame["rect_pt"] if snapshot.render_frame is not None else None
-    width_pt, height_pt = (rect[2], rect[3]) if rect else (snapshot.scene["w_pt"], snapshot.scene["h_pt"])
+    width_pt, height_pt = (
+        (rect[2], rect[3]) if rect else (snapshot.scene["w_pt"], snapshot.scene["h_pt"])
+    )
     return (width_pt * 25.4 / 72, height_pt * 25.4 / 72)
 
 
