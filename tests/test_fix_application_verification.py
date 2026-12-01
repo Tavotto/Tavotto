@@ -372,6 +372,139 @@ def test_application_callback_rejects_installable_runtime_dependency(
     assert [card["tool"] for card in cards] == ["try_run"]
 
 
+def _stop_on_missing_module(ctx, fake_pool, monkeypatch, *, provided_at_failure=False):
+    """First application run ends on an installable runtime-missing module."""
+    fake_pool["error"] = engine_pool.WorkerError(
+        "No module named colorcet", code="missing_dependency", module="colorcet"
+    )
+    monkeypatch.setattr(
+        prepsession.SESSIONS,
+        "_observe_missing",
+        lambda *_: {
+            "module": "colorcet",
+            "installable": True,
+            "provided_at_failure": provided_at_failure,
+            "rounds_remaining": 1,
+            "requirement": {"name": "colorcet"},
+            "impact": {},
+            "impact_digest": "missing-colorcet",
+        },
+    )
+    assert call(ctx, "try_run", {"env": "e"}).code == "application_run_failed"
+    fake_pool["error"] = None
+
+
+def test_package_installed_outside_the_session_lets_verification_run_again(
+    client, tmp_path, fake_pool, sessions, monkeypatch
+):
+    # A feedback report: the repair installed the missing package in place, the import worked,
+    # yet verification kept returning the old missing-package report without running anything.
+    ctx, _project, session = _application_ctx(client, tmp_path)
+    ctx.ask = lambda _: {"answer": "yes"}
+    retired = []
+    monkeypatch.setattr(depplan, "reset_cache", lambda python=None: retired.append(python))
+    _stop_on_missing_module(ctx, fake_pool, monkeypatch)
+    revision = session.config_revision
+    # The environment now provides the module (same fact source as the dependency plan).
+    monkeypatch.setattr(
+        prepsession, "_module_provided", lambda python, module: module == "colorcet"
+    )
+    result = call(ctx, "try_run", {"env": "e"})
+    assert not result.is_error, result.content
+    assert fake_pool["build_calls"] == len(session.attempts) == 2
+    assert session.config_revision == revision + 1
+    assert ctx.verification is not None
+    # The recheck measured the environment as it is now, not a cached answer from before the install.
+    assert session.plan.interpreter in retired
+
+
+@pytest.mark.parametrize(
+    ("provided_now", "provided_at_failure"),
+    [(False, False), (None, False), (True, True)],
+    ids=["still-missing", "cannot-measure", "present-but-not-importable"],
+)
+def test_unsatisfied_runtime_dependency_is_not_rerun_by_recheck(
+    client, tmp_path, fake_pool, sessions, monkeypatch, provided_now, provided_at_failure
+):
+    ctx, _project, session = _application_ctx(client, tmp_path)
+    ctx.ask = lambda _: {"answer": "yes"}
+    _stop_on_missing_module(ctx, fake_pool, monkeypatch, provided_at_failure=provided_at_failure)
+    revision = session.config_revision
+    monkeypatch.setattr(prepsession, "_module_provided", lambda *_: provided_now)
+    result = call(ctx, "try_run", {"env": "e"})
+    assert result.code == "application_not_runnable", result.content
+    assert fake_pool["build_calls"] == len(session.attempts) == 1
+    assert session.config_revision == revision
+    assert any(a["kind"] == prepsession.ACTION_PREPARE for a in ctx.report()["actions"])
+
+
+def test_module_provided_reads_the_target_environment(monkeypatch):
+    import sys
+
+    assert prepsession._module_provided(sys.executable, "pytest") is True
+    assert prepsession._module_provided(sys.executable, "pytest.fixtures") is True
+    assert prepsession._module_provided(sys.executable, "tavotto_no_such_module_rv") is False
+    assert prepsession._module_provided("", "pytest") is None
+    monkeypatch.setattr(depplan, "target_facts", lambda python: None)
+    assert prepsession._module_provided(sys.executable, "pytest") is None
+
+
+def test_runtime_missing_records_whether_the_module_was_already_there(
+    client, tmp_path, fake_pool, sessions, monkeypatch
+):
+    from tavotto.engine import deprepair, preparation
+
+    _ctx, _project, session = _application_ctx(client, tmp_path)
+    monkeypatch.setattr(
+        deprepair,
+        "offer",
+        lambda *_: {
+            "requirement": {"name": "colorcet"},
+            "rounds_remaining": 1,
+            "targets": [{"kind": deprepair.TARGET_MANAGED, "available": True}],
+        },
+    )
+    monkeypatch.setattr(
+        deprepair, "preview_impact", lambda *_, **__: {"impact": {}, "impact_digest": "d"}
+    )
+    result = preparation.PreparationResult(
+        status=preparation.STATUS_ERROR,
+        error={"code": "missing_dependency", "module": "colorcet"},
+    )
+    monkeypatch.setattr(depplan, "facts_cached", lambda python: True)
+    for there in (True, False, None):
+        monkeypatch.setattr(prepsession, "_module_provided", lambda *_, there=there: there)
+        info = prepsession.SESSIONS._observe_missing(session, session.plan, result)
+        assert info["installable"] is True and info["provided_at_failure"] is (there is True)
+    # Closing an attempt never starts an interpreter: without measured facts it does not ask.
+    monkeypatch.setattr(depplan, "facts_cached", lambda python: False)
+    monkeypatch.setattr(
+        prepsession, "_module_provided", lambda *_: pytest.fail("probed while closing an attempt")
+    )
+    info = prepsession.SESSIONS._observe_missing(session, session.plan, result)
+    assert info["installable"] is True and info["provided_at_failure"] is False
+
+
+def test_recheck_sees_a_module_added_to_a_real_environment_by_hand(tmp_path):
+    # The session retires this interpreter's facts before a forced recheck (asserted above);
+    # here the same two calls run against a real environment that changed behind Tavotto's back.
+    import subprocess
+    import sys
+
+    env = tmp_path / "env"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(env)], check=True)
+    python = str(env / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python"))
+    try:
+        assert prepsession._module_provided(python, "handmade_rv") is False
+        site = next(env.rglob("site-packages"))
+        (site / "handmade_rv.py").write_text("X = 1\n", encoding="utf-8")
+        assert prepsession._module_provided(python, "handmade_rv") is False  # cached answer
+        depplan.reset_cache(python)
+        assert prepsession._module_provided(python, "handmade_rv") is True
+    finally:
+        depplan.reset_cache(python)
+
+
 def test_settings_changed_while_run_card_open_do_not_run_new_plan(
     client, tmp_path, fake_pool, sessions
 ):
