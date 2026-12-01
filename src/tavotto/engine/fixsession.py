@@ -358,6 +358,27 @@ class FixToolset:
         #: 用户同意服务端搜索后才非空（`FixSessions._offer_server_search`）
         self.web_search_rule = ""
 
+    def on_loop_nudge(self, tool: str, code: str) -> None:
+        """循环第一次撞上「连续同错」时拉了模型一把：只记工具名与错误码进修复审计（不含内容），评测据此看得到。
+        会话上下文记一笔 `loop_nudged`（修复会话统计 `ai_fix_session.loop_nudged` 读它，ADR 0221 §十三-7）。"""
+        if self.ctx is not None:
+            self.ctx.loop_nudged = True
+        if self.audit is None:
+            return
+        self.audit.record(
+            session=self.ctx.session_id,
+            step=self.ctx.step if self.ctx else 0,
+            tool="_session",
+            tier="observe",
+            args={},
+            approved_by="policy",
+            result={
+                "ok": False,
+                "code": "loop_nudge",
+                "summary": f"{tool[:40]}: repeated {code[:40]}, nudged once",
+            },
+        )
+
     def tools(self, envelope: RunEnvelope) -> list[Tool]:
         tools = fixtools.build_agent_tools(self.ctx, self.audit)
         if self.on_activity is None:
