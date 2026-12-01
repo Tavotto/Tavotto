@@ -1,6 +1,6 @@
 # ADR 0228：Windows 安装树里每一个 PE 都要有签名——内层二进制在 Tauri 打包之前签，壳 / 插件 / 卸载程序 / 安装包由打包器经 signCommand 签
 
-日期：2026-12-01 · 状态：**Proposed（实现随本 ADR 同一 PR；`vars.CERTUM_SIGNING_ENABLED` 关着时，除 Windows 腿把 `tauri build` 拆成「编译」「打包」两步之外行为一字不变）**
+日期：2026-12-01 · 状态：**Proposed（实现随本 ADR 同一 PR；`vars.CERTUM_SIGNING_ENABLED` 关着、或不是发行构建时，Windows 腿与 main 上原样的单步 `tauri build` 一字不变）**
 相关：[0202 Windows 签名改用 Certum 云证书 + ssign](0202-windows-signing-certum-ssign.md)（本 ADR 是它「签名范围」一条里「另立决定」的那一份）、
 `docs/code-signing-policy.md`（对外政策）、`.github/workflows/desktop-tauri.yml`（build 矩阵的 Windows 腿）、
 `scripts/ci/windows_pe_signing.py`（盘点 / 签 / 复验）、`tests/test_windows_pe_signing.py`、`tests/test_release_workflow_contract.py`（Windows Authenticode 一组）、
@@ -71,7 +71,12 @@ markupsafe、nacl、pikepdf、pypdfium2_raw、uharfbuzz 等约 20 个，外加 `
   生成、只在签名使能的发行构建里经 `--config` 叠加。打包器依次签：主程序 exe、`bundle.resources` 里的 exe / dll（S1 已签，`sign-one` 见到证书表直接 0 退出）、
   它名单里的五个 NSIS 插件、卸载程序（`!uninstfinalize`）、安装包本身。`sign-one` 用 S2 留下的会话缓存签；缓存过期就失败——它不持有种子、不会重新登录。
 - **原「签名 Windows 安装包」那一步删掉**：打包器对主程序与安装包没有「已签名」检查，打完再签一次 ssign 会报 `file already has a signature`。
-- **Windows 腿总是拆成「编译」「打包」两步**（签名未使能时也拆，免得两种形状各自漂）；macOS 两条腿的 `Tauri build` 一字不动、加 `if: runner.os == 'macOS'`。
+- **只有签名使能的 Windows 发行构建拆成「编译」「打包」两步**（外加预热与清理，共四步，条件都是
+  `runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'`，清理另带 `always()`）。
+  其余构建——macOS 两条腿、nightly、非发行试构建、未使能签名的发版——照旧走原样的单步「Tauri build」（命令与本 PR 之前逐字相同，
+  条件是上面那条的补集）。两条路径互补、任何一次构建恰好走一条，合同测试按全部组合求值看护。
+  理由：`desktop-tauri.yml` 的 trust 只接受已在 origin/main 上的提交、PR CI 不跑桌面 Windows 腿，拆分在合入前没有一次真实执行；
+  只在签名路径上拆，关开关才是一条真正回到已验证路径的退路。
   `scripts/build_desktop.py` 的本地构建路径不变（本地不签名）。
 
 ### 三、为什么种子不直接给打包那一步
@@ -91,7 +96,9 @@ markupsafe、nacl、pikepdf、pypdfium2_raw、uharfbuzz 等约 20 个，外加 `
 ## 后果与已知缺口
 
 - 好处：安装树里除豁免外每个 PE 都有可验证的签名，签名者是上游原作者或本项目；复验的主语是用户装到的那一份字节。
-- 代价：每次发行多约 235 次云端签名（S1 一次登录分批签完）与两次登录（S1、S2；两次相隔远超一个 TOTP 周期）；Windows 腿变长。
+- 代价：每次发行多约 235 次云端签名（S1 一次登录分批签完）与两次登录（S1、S2；两次相隔远超一个 TOTP 周期）；签名路径上的 Windows 腿变长。
+- **退路**：① 关掉 `vars.CERTUM_SIGNING_ENABLED`，Windows 腿即回到 main 上原样的单步构建（不签名，发版要按 0202 的按 tag 豁免才放行）；
+  ② 回退本 PR，回到 0202 的「只签外层安装包」拓扑。拆分与 signCommand 只存在于签名路径上，所以 ① 不经过任何未验证的步骤。
 - **已知缺口**：
   1. **`$PLUGINSDIR/nsExec.dll` 签不到**：我们的安装器补丁（`installer.nsi` 的 doctor 清单两处 `nsExec::ExecToStack`）用它，Tauri 2.11.4 打包器只签名单里的
      五个插件。安装器在智能应用控制下装载它仍可能被拦。本期显式豁免，出路待维护者定（例如安装器补丁里给一个本项目签过名的插件目录，或换掉 nsExec）。

@@ -29,7 +29,7 @@ order: 30
 - **Windows 签名（ADR 0228）**：智能应用控制逐个检查进程装载的原生文件，只签外层安装包挡不住内置 runtime 的
   `.pyd` 被拦（TVD-4H2M）。最终安装树里每一个 PE 要么带上游闭集（PSF、微软运行库）的有效签名，要么由本项目证书签名；
   判据的主语是文件字节（PE 头 + 证书表），不看扩展名。`desktop-tauri.yml` 的 Windows 腿：`dist/Tavotto` 在冒烟**之前**签（S1）并
-  逐个复验，冒烟跑在签过名的字节上；`tauri build` 拆成编译 / 打包两步，中间预热签名会话（S2），打包器经 signCommand
+  逐个复验，冒烟跑在签过名的字节上；**只在签名路径上**把 `tauri build` 拆成编译 / 打包两步（其余构建照旧单步，两边 if 互补），中间预热签名会话（S2），打包器经 signCommand
   （`windows_pe_signing.py sign-one`）签壳、NSIS 插件、卸载程序与安装包；最后 7z 解开要上传的安装包、逐个 PE 再判一遍。
   种子只进 S1 / S2 两步，打包那一步只拿会话目录路径。上游闭集与豁免表都是脚本常量，改它们 = 放宽判据，交维护者。
   看护：`tests/test_windows_pe_signing.py`、`tests/test_release_workflow_contract.py`（Windows Authenticode 一组）。

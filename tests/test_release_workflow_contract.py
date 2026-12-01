@@ -2284,31 +2284,36 @@ def test_bundle_session_lives_only_from_warmup_to_the_always_cleanup():
     assert export < warm, "先登记路径再登录：预热失败时 always() 清理也找得到它"
     assert "Remove-Item -Recurse -Force -LiteralPath $sess" in clean_run
     assert "TAVOTTO_SSIGN_SESSION_DIR=`n" in clean_run, "清理后把路径置空，后面的步骤看不到它"
-    # 打包那一步：签名使能时没有会话就失败，并用 sign-one 当 signCommand
-    assert _Workflow.field(bundle, "if") == "runner.os == 'Windows'"
-    assert _step_env(bundle) == {
-        "SIGN_WITH_SESSION": "${{ (vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1')"
-        " && '1' || '' }}"
-    }
+    # 打包那一步：只在签名路径上跑；没有会话就失败，并用 sign-one 当 signCommand
+    assert _Workflow.field(bundle, "if") == _SIGNING_STEP_IF
+    assert not _step_env(bundle)
     brun = _step_run(bundle)
-    assert '[ ! -d "$TAVOTTO_SSIGN_SESSION_DIR" ]' in brun and "exit 1" in brun, (
-        "签名使能却没有会话时必须失败，不能打出未签名的安装包"
+    no_session = brun.index('[ ! -d "$TAVOTTO_SSIGN_SESSION_DIR" ]')
+    assert brun.index("exit 1", no_session) < brun.index("pnpm dlx"), (
+        "没有会话时必须在打包之前失败，不能打出未签名的安装包"
     )
     assert f'python {_SIGNER_SCRIPT} signcommand-config "$CONF"' in brun
-    assert 'SIGN_CONFIG=(--config "$CONF")' in brun
+    logical = re.sub(r"\\\n\s*", " ", brun).splitlines()
+    calls = [ln.strip() for ln in logical if "pnpm dlx @tauri-apps/cli@2.11.4 bundle " in ln]
+    assert len(calls) == 2 and all(c.rstrip().endswith('--config "$CONF"') for c in calls), (
+        "两叉都必须叠上 signCommand 配置"
+    )
 
 
 def test_windows_compile_and_bundle_carry_the_same_tauri_options():
-    """拆成两步后，createUpdaterArtifacts 那一叉两边一致；只有打包那一步跑 `bundle --bundles`。"""
+    """拆成两步后，createUpdaterArtifacts 那一叉两边一致；只有打包那一步跑 `bundle --bundles`。
+
+    单步的「Tauri build」照旧是 `build --bundles`（未进签名路径的构建走它，与 ADR 0228 之前一样）。
+    """
     _, compile_ = _build_step(_COMPILE)
     _, bundle = _build_step(_BUNDLE)
     i_build, build = _build_step("Tauri build")
-    assert _Workflow.field(build, "if") == "runner.os == 'macOS'", (
-        "Windows 不再走一体的 tauri build"
-    )
-    assert _Workflow.field(compile_, "if") == "runner.os == 'Windows'"
+    assert _Workflow.field(compile_, "if") == _SIGNING_STEP_IF
     crun, brun = _step_run(compile_), _step_run(bundle)
     cli = "pnpm dlx @tauri-apps/cli@2.11.4"
+    single = _step_run(build)
+    assert single.count(f"{cli} build --bundles ${{{{ matrix.bundles }}}}") == 2
+    assert "--no-bundle" not in single and "signcommand-config" not in single
     no_updater = """--config '{"bundle":{"createUpdaterArtifacts":false}}'"""
     assert crun.count(f"{cli} build --no-bundle") == 2 and crun.count(no_updater) == 1
     assert brun.count(f"{cli} bundle --bundles ${{{{ matrix.bundles }}}}") == 2
@@ -2317,6 +2322,59 @@ def test_windows_compile_and_bundle_carry_the_same_tauri_options():
         assert 'if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then' in run
     assert " build " not in brun.replace("--no-bundle", ""), "打包那一步不再编译"
     assert i_build < _build_step(_COMPILE)[0] < _build_step(_BUNDLE)[0]
+
+
+_IF_ATOM = re.compile(
+    r"runner\.os (==|!=) '(\w+)'|vars\.CERTUM_SIGNING_ENABLED (==|!=) '(\w*)'"
+    r"|env\.IS_RELEASE_BUILD (==|!=) '(\w*)'|always\(\)|&&|\|\||!|\(|\)|\s+"
+)
+
+
+def _eval_if(expr: str, os_: str, enabled: str, release: str) -> bool:
+    """只认这几步 `if:` 用到的那几种原子与 `&& || ! ()`；认不出的片段当场抛（判据不许读漏）。"""
+    out, pos = [], 0
+    while pos < len(expr):
+        m = _IF_ATOM.match(expr, pos)
+        assert m and m.end() > pos, f"认不出的 if 片段：{expr[pos:]!r}"
+        tok = m.group(0)
+        pos = m.end()
+        if tok.isspace():
+            continue
+        for g, value in ((1, os_), (3, enabled), (5, release)):
+            if m.group(g):
+                want = m.group(g + 1)
+                out.append(repr((value == want) if m.group(g) == "==" else (value != want)))
+                break
+        else:
+            out.append(
+                {"&&": " and ", "||": " or ", "!": " not ", "always()": "True"}.get(tok, tok)
+            )
+    return bool(eval("".join(out), {"__builtins__": {}}, {}))  # noqa: S307 — 只含 True/False/and/or/not/括号
+
+
+def test_single_step_and_signing_split_paths_are_complementary():
+    """任何一次构建恰好走一条：单步「Tauri build」，或者 编译 → 预热 → 打包 → 清理 四步全走。
+
+    关掉 CERTUM_SIGNING_ENABLED（或非发行构建）= 回到 ADR 0228 之前那条已验证的单步路径；macOS 永远单步。
+    """
+    single = _Workflow.field(_build_step("Tauri build")[1], "if")
+    split = [_Workflow.field(_build_step(p)[1], "if") for p in (_COMPILE, _S2, _BUNDLE, _CLEANUP)]
+    assert single and all(split), (single, split)
+    seen = set()
+    for os_ in ("macOS", "Windows"):
+        for enabled in ("true", "false", ""):
+            for release in ("1", "0"):
+                one = _eval_if(single, os_, enabled, release)
+                parts = [_eval_if(e, os_, enabled, release) for e in split]
+                assert len(set(parts)) == 1, (os_, enabled, release, parts)
+                assert one != parts[0], (
+                    f"{os_} / CERTUM_SIGNING_ENABLED={enabled!r} / IS_RELEASE_BUILD={release}："
+                    f"单步 {one}、拆分 {parts[0]}——两条路径必须恰好走一条"
+                )
+                if os_ == "macOS":
+                    assert one, "macOS 永远走单步 Tauri build"
+                seen.add((os_, parts[0]))
+    assert ("Windows", True) in seen and ("Windows", False) in seen, "Windows 两条路径都必须可达"
 
 
 def test_windows_signing_chain_order():
