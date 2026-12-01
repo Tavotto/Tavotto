@@ -1930,9 +1930,7 @@ class SessionService:
             installable=True,
             # 失败那一刻环境里有没有这个模块的提供者：`check(force)` 据此分清「后来补上了」与「装着但导入不了」。
             # 只读已缓存的环境事实（本函数不起解释器）：没量过就记「没有」——最多让一次重新检查多放行一次运行
-            provided_at_failure=bool(plan.interpreter)
-            and depplan.facts_cached(plan.interpreter)
-            and _module_provided(plan.interpreter, module) is True,
+            provided_at_failure=self._provided_when_failed(plan, module),
             target_kind=target_kind,
             requirement=dict(offer["requirement"]),
             rounds_remaining=int(offer.get("rounds_remaining") or 0),
@@ -1940,6 +1938,16 @@ class SessionService:
             impact_digest=preview["impact_digest"],
         )
         return info
+
+    @staticmethod
+    def _provided_when_failed(plan, module: str) -> bool:
+        python = getattr(plan, "interpreter", None)
+        return bool(
+            isinstance(python, str)
+            and python
+            and depplan.facts_cached(python)
+            and _module_provided(python, module) is True
+        )
 
     def _native_confirm_offered(self, sess: Session) -> bool:
         """此刻该不该在失败卡上给「允许并运行」。只读判据，报告与认领共用：
