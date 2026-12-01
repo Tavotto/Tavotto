@@ -299,9 +299,12 @@ function artifactErrorMsg(err: unknown): UiMessage {
 export function backendTextKey(code: string, params?: Record<string, unknown>): string {
   if (code === 'module_blocked_by_os_policy') {
     // Windows 的系统安全策略拦下了编译扩展（TVD-4H2M）：组策略与应用程序控制策略各一句，认得出模块名时点名（`_module`）
-    const group = params?.policy === 'group_policy' ? '_group' : ''
-    const named = typeof params?.module === 'string' && params.module ? '_module' : ''
-    return `backend.module_blocked_by_os_policy${group}${named}`
+    // 四个键都写成完整字面量：拼出来的键在源码里搜不到，死键扫描（tests/test_i18n_dead_keys.py）也认不出它有发射点
+    const named = typeof params?.module === 'string' && !!params.module
+    if (params?.policy === 'group_policy') {
+      return named ? 'backend.module_blocked_by_os_policy_group_module' : 'backend.module_blocked_by_os_policy_group'
+    }
+    return named ? 'backend.module_blocked_by_os_policy_module' : 'backend.module_blocked_by_os_policy'
   }
   return code === 'image_format_mismatch' && typeof params?.file === 'string' && params.file
     ? 'backend.image_format_mismatch_file'
