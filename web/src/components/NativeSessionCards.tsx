@@ -135,29 +135,23 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       // 收成一行的那种是单行浮动条 = 胶囊
       className={cn(
         'pointer-events-auto bg-surface shadow-pop',
-        collapsed ? 'rounded-full py-1 pl-2.5 pr-1' : 'rounded-lg px-3 py-2',
-        // 缺包 / 安装中 / 失败 / 装好四态同高（原型 50px）：文件名一行、一句话一行，不随状态跳动
-        missing.length > 0 && 'h-[50px]',
+        collapsed ? 'rounded-full py-1 pl-2.5 pr-1' : missing.length ? 'rounded-lg px-3.5 py-2.5' : 'rounded-lg px-3 py-2',
       )}
     >
-      <header className={cn('flex gap-1.5', collapsed || missing.length > 0 ? 'items-center' : 'items-start', missing.length > 0 && 'h-full')}>
-        {missing.length ? <SetupIcon phase={setup?.phase} /> : <StateIcon state={session.state} />}
+      {missing.length > 0 ? (
+        <SetupBody session={session} missing={missing} setup={setup} onClose={() => store.dismiss(session.session_id)} />
+      ) : (
+      <header className={cn('flex gap-1.5', collapsed ? 'items-center' : 'items-start')}>
+        <StateIcon state={session.state} />
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
-          {missing.length ? (
-            <SetupLine missing={missing} setup={setup} target={session.target_display} />
-          ) : (
-            <>
-            <p className="min-w-0 truncate text-sm font-medium text-ink" title={session.target_display}>
-              {session.target_display}
-            </p>
-            <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
-              {stateLine(session)}
-            </p>
-            </>
-          )}
+          <p className="min-w-0 truncate text-sm font-medium text-ink" title={session.target_display}>
+            {session.target_display}
+          </p>
+          <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
+            {stateLine(session)}
+          </p>
         </div>
-        {missing.length > 0 && <SetupAction session={session} setup={setup} />}
         {!terminal && session.owner === 'desktop' && (
           <Button variant="ghost" size="sm" data-native-stop-owned disabled={busy} onClick={act(store.cancelOwned)}>
             {translate('prep.btn.stop', { ns: 'workspace' })}
@@ -174,6 +168,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
           </Button>
         )}
       </header>
+      )}
 
       {/* 冲突**如实报**：这些 stem 已经被另一条还活着的会话占着（用户在两个
           终端跑了同一个脚本）。静默抢过来的表现是他看到的图突然换成了另一次
@@ -267,7 +262,6 @@ function SetupIcon({ phase }: { phase: NativeGgplotSetup['phase'] | undefined })
 const shortNames = (missing: string[]) =>
   missing.length > 2 ? setupText('more', { first: missing[0], total: missing.length }) : missing.join('、')
 
-/** 缺包卡那一行小字（原型 ④–⑦）：一句话 + 行尾的小字入口；永远单行，超长在话里截断、入口不断行 */
 /** 装包失败码 → 卡片里那一句短话的键（`nativeSession.setup.failed.*`）；完整原因在 title */
 const SHORT_FAILURE: Record<string, string> = {
   r_package_unavailable: 'unavailable',
@@ -276,23 +270,28 @@ const SHORT_FAILURE: Record<string, string> = {
   r_install_failed: 'failed',
 }
 
-function SetupLine({ missing, setup, target }: { missing: string[]; setup: NativeGgplotSetup | null; target: string }) {
+/**
+ * 缺包卡（原型 ④–⑦，2026-12-01 用户嫌挤后改两行各管各的）：
+ * 第一行 图标 · 文件名 ……… 小字入口 · ×；第二行 一句话 ……… 主按钮 / 点阵进度。
+ * 文件名不再和入口、按钮抢同一行；两行行高固定，四态同高、不随状态跳。
+ */
+function SetupBody({ session, missing, setup, onClose }: {
+  session: NativeSessionInfo; missing: string[]; setup: NativeGgplotSetup | null; onClose: () => void
+}) {
   const fmt = useFormatMessage()
   const names = shortNames(missing)
   const command = rInstallCommand(missing)
+  const target = session.target_display
   const link = (label: string, title: string) => (
-    <span className="shrink-0 whitespace-nowrap">
-      <span aria-hidden className="mx-1 text-ink-faint">·</span>
-      <button
-        type="button"
-        data-native-setup-copy
-        title={title}
-        className="underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink"
-        onClick={() => copyInstallCommand(missing)}
-      >
-        {label}
-      </button>
-    </span>
+    <button
+      type="button"
+      data-native-setup-copy
+      title={title}
+      className="shrink-0 whitespace-nowrap text-xs text-ink-3 underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink"
+      onClick={() => copyInstallCommand(missing)}
+    >
+      {label}
+    </button>
   )
   let line: string
   let full: string | null = null
@@ -304,7 +303,7 @@ function SetupLine({ missing, setup, target }: { missing: string[]; setup: Nativ
     line = setupText('installing', { packages: names })
   } else if (setup.phase === 'failed') {
     const { code, params, message } = setup.error
-    // 卡片只有一行：已知失败用卡片专用的短句（完整原因放 title），不认识的码退回完整文案
+    // 一句话只有一行：已知失败用卡片专用的短句（完整原因放 title），不认识的码退回完整文案
     const short = SHORT_FAILURE[code ?? '']
     full = fmt(backendCodeMsg(code, params, message) as UiMessage)
     line = short ? setupText(`failed.${short}`, { packages: names }) : full
@@ -314,21 +313,30 @@ function SetupLine({ missing, setup, target }: { missing: string[]; setup: Nativ
   } else {
     line = setupText('ready', { packages: names })
   }
-  // 卡片宽度有限（右上角容器 288px）：小字入口跟在文件名后面（文件名通常很短），第二行整行留给原因
   return (
     <>
-      <p className="flex min-w-0 items-baseline leading-4">
-        <span className="min-w-0 truncate text-sm font-medium text-ink" title={target}>{target}</span>
-        {tail && <span className="shrink-0 text-xs text-ink-3">{tail}</span>}
-      </p>
-      <p
-        className="truncate text-xs leading-4 text-ink-3"
-        data-native-setup={setup?.phase ?? 'missing'}
-        title={full ?? (missing.length > 2 ? missing.join('、') : line)}
-        aria-live="polite"
-      >
-        {line}
-      </p>
+      <header className="flex h-6 items-center gap-2.5">
+        <SetupIcon phase={setup?.phase} />
+        <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink" title={target}>{target}</span>
+        {tail}
+        {/* 关闭 × 只有一个（缺包卡一定是终态） */}
+        {/* 热区不变，× 的图形右缘与下一行主按钮右缘对齐 */}
+        <Button variant="ghost" size="icon-sm" className="-mr-1.5" aria-label={translate('actions.close')} onClick={onClose}>
+          <X size={ICON_SIZE.sm} />
+        </Button>
+      </header>
+      {/* 第二行与文件名左对齐（图标 16 + 间距 10） */}
+      <div className="mt-1 flex h-7 items-center gap-3 pl-[26px]">
+        <p
+          className="min-w-0 flex-1 truncate text-xs text-ink-2"
+          data-native-setup={setup?.phase ?? 'missing'}
+          title={full ?? (missing.length > 2 ? missing.join('、') : line)}
+          aria-live="polite"
+        >
+          {line}
+        </p>
+        <SetupAction session={session} setup={setup} />
+      </div>
     </>
   )
 }

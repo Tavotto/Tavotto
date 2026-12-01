@@ -370,22 +370,24 @@ describe('NativeSessionCards 缺 R 包', () => {
     expect(useNativeSessionStore.getState().ggplotDialogRequest).toBe('fig.R')
   })
 
-  it('四态等高（50px）：缺包 / 安装中 都是同一个固定高度，不随状态跳', async () => {
+  it('四态等高：两行各是固定行高（文件名行 h-6、一句话 + 按钮行 h-7），缺包 / 安装中不随状态跳', async () => {
     put(missingR())
     useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
     render()
     const card = () => document.body.querySelector('[data-native-session-cards] section') as HTMLElement
-    expect(card().className).toContain('h-[50px]')
+    const rows = () => [card().querySelector('header')!.className, card().querySelector('[data-native-setup]')!.parentElement!.className]
+    expect(rows()[0]).toContain('h-6')
+    expect(rows()[1]).toContain('h-7')
     let finish!: () => void
     vi.mocked(installNativeGgplotPackages).mockReturnValueOnce(new Promise((resolve) => { finish = () => resolve({ installed: [], failed: [] }) }))
     await click('安装这些包')
-    expect(card().className, '安装中').toContain('h-[50px]')
+    expect(rows(), '安装中').toEqual([expect.stringContaining('h-6'), expect.stringContaining('h-7')])
     expect(card().querySelector('[data-native-setup="installing"]')).not.toBeNull()
     await act(async () => { finish() })
     await flush()
   })
 
-  it('失败态也是 50px，原因是一行、入口不断行；右侧只有一个关闭 ×', async () => {
+  it('失败态同样两行定高，原因是一行、入口不断行；右侧只有一个关闭 ×', async () => {
     put(missingR())
     useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
     vi.mocked(installNativeGgplotPackages).mockRejectedValueOnce(
@@ -394,12 +396,13 @@ describe('NativeSessionCards 缺 R 包', () => {
     render()
     await click('安装这些包')
     const card = document.body.querySelector('[data-native-session-cards] section') as HTMLElement
-    expect(card.className).toContain('h-[50px]')
+    expect(card.querySelector('header')!.className).toContain('h-6')
+    expect(card.querySelector('[data-native-setup]')!.parentElement!.className).toContain('h-7')
     expect(card.textContent).toContain('没连上 R 包镜像')
     expect((card.querySelector('[data-native-setup="failed"]') as HTMLElement).title).toContain('检查网络后点「重试」')
     expect(card.querySelectorAll('button[aria-label="关闭"]')).toHaveLength(1)
     expect(Array.from(card.querySelectorAll('button')).find((b) => b.textContent === '重试')!.className).toContain('whitespace-nowrap')
-    expect(card.querySelector('[data-native-setup-copy]')!.closest('span')!.className).toContain('whitespace-nowrap')
+    expect(card.querySelector('[data-native-setup-copy]')!.className).toContain('whitespace-nowrap')
     const circle = renderToStaticMarkup(<CircleAlert size={16} />).match(/ d="([^"]+)"/)![1]!
     expect(card.querySelector('header svg')!.innerHTML, '失败图标是细线圆圈叹号').toContain(circle)
   })
