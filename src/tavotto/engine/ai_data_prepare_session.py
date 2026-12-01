@@ -1,0 +1,800 @@
+"""「让 AI 整理这份数据」的会话层（ADR 0215 接线第 1 期·后端）：一次会话 = 一个线程里跑内置执行器的「模型 ↔ `data_prepare` 工具」循环，
+候选 / 试跑 / 采用全部复用 `ai_data_prepare`（本模块不碰脚本执行、不写用户文件，只管会话表、状态、预算累计与清理）。纯标准库，Flask 父进程 import。
+
+**为什么循环在本进程（不是 `agent_runner` 子进程）**：与修复会话同形（`fixsession`，ADR 0149 第 116 行「内置执行器的循环在本进程线程里跑」）。
+这里的理由是**两个父进程回调**——`run_script` 与 `check` 要用 `fixtools.trial.run_python`（写入绊线 + 禁起进程 + 有就套系统沙盒 + 断网 + 读白名单）
+和候选目录的账（输入 sha256、输出 sha256、同一输入两次字节相同），这些本来就只能在父进程里做；循环本身只是调模型与调工具。**模型写的代码**
+一行也不在本进程里执行：它只经 `trial.run_python` 在受限子进程里跑。密钥只在内存（`HttpModel` 对象与 `Redactor`），不进事件 / 状态 / 日志。
+
+**状态机**（`state`，闭集）：`running`（本轮在跑；`phase` ∈ reading / writing / running / checking / cancelling）→ `ready`（有一份通过检查的整理结果，可出图 / 可采用）
+/ `failed`（`reason` 是稳定码）/ `cancelled`；`ready` →（接着说）`running` → `ready`；`ready` →（采用）`adopted`。
+**接着说**：同一个会话 id、同一个任务。上限（轮数 / token / 墙钟 / check 次数；试跑次数、数据原文累计量、脚本输出累计量也一并带进去）按**整个任务**累计、
+不重置：第 N 轮的上限 = 总上限 − 前面各轮已用。墙钟 = 各轮实际运行时间之和（用户看结果的空闲不算）。不够再跑一轮 = `prepare_budget_exhausted`（在任何模型请求之前）。
+新一轮在**新的候选目录**里做（放一份上一个候选 `prepare.py` 的原字节）：这一轮失败 / 取消 / 超限只删新目录，会话回到 `ready`，上一轮的可用结果原样保留
+（`last_round` 记这一轮的结局）；成功才换过去并删旧目录。续跑期间 `ready` 的结果不对外（不能采用、`table_path` 回 None）。
+
+**轮询只给闭集码与整数**：状态、阶段、轮次、各项预算的 `[已用, 上限]`、结果的行数 / 列数；不含文件内容、列名、路径、用户的话、模型的话、脚本输出。
+模型建议的画法（列名）与整理好的表的路径只经 `roles()` / `table_path()` 给后面接线的代码，不进轮询。
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import secrets
+import threading
+import time
+from collections import OrderedDict
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+
+from . import (
+    ai_connections,
+    ai_data_aichoice as choice_mod,
+    ai_data_figure,
+    ai_data_prepare as dp,
+    ai_tasks,
+    config,
+    discover,
+    fixsession,
+    pool,
+)
+from .agent_runner import loop, prepare_tools
+from .agent_runner.prepare_tools import normalize_label
+from .agent_runner.redact import NO_REDACTION, Redactor
+from .agent_runner.tools import RunEnvelope
+from .agent_runner.wires import RunnerFailure
+
+LOG = logging.getLogger(__name__)
+
+#: 子开关（`ai.data_figure.prepare`，只认显式 True、默认关）：模型写的代码能不能执行必须有独立的闸，与数据出图总开关同时开才可用
+#: （与在途 #2422 把总开关挪进去的 `ai.data_figure` 同一个命名空间）
+SWITCH_SECTION, SWITCH_KEY = "data_figure", "prepare"
+
+STATE_RUNNING = "running"
+STATE_READY = "ready"
+STATE_FAILED = "failed"
+STATE_CANCELLED = "cancelled"
+STATE_ADOPTED = "adopted"
+STATES = (STATE_RUNNING, STATE_READY, STATE_FAILED, STATE_CANCELLED, STATE_ADOPTED)
+_TERMINAL = (STATE_FAILED, STATE_CANCELLED, STATE_ADOPTED)
+
+#: `phase` 的闭集（按工具名归类；不带任何内容）。另有一个值 `cancelling`：用户已请求取消、本轮还没停下（取消 Event 已传给试跑，`trial.run_python(cancel=…)` 以超时同一条路径杀掉子进程；
+#: 置位到线程收尾之间仍有一小段，见 `cancel()`）——轮询据此不再显示成「正在跑」
+PHASE_OF = {
+    "list_dir": "reading",
+    "read_file": "reading",
+    "sample_file": "reading",
+    "create_file": "writing",
+    "append_file": "writing",
+    "edit_file": "writing",
+    "run_python": "running",
+    "check": "checking",
+    "finish": "checking",
+}
+
+#: 失败 / 结局 `reason` 的闭集
+AGENT_REASONS = frozenset(
+    {
+        "max_turns",
+        "budget",
+        "tool_error_loop",
+        "auth",
+        "quota",
+        "refused",
+        "network",
+        "internal",
+        "cancelled",
+    }
+)
+REASONS = AGENT_REASONS | {"timeout", "check_not_passed"}
+
+#: 上限（初值取 ADR 0215 第五节；可被测试改小）。整个任务的总量
+LIMITS = prepare_tools.PREPARE_LIMITS
+MAX_RUNNING = 2
+MAX_LIVE = 8  # 运行中 + 待采用的会话数上限
+KEEP_TERMINAL = 8
+#: 再跑一轮至少要剩多少，否则连一次 check 都做不完（check 全量那一遍至少要 `FULL_RUN_MIN_S` + 20 s 的墙钟，见 `Checker.check`）
+MIN_ROUND_TURNS = 2
+MIN_ROUND_TOKENS = 20_000
+MIN_ROUND_SECONDS = dp.FULL_RUN_MIN_S + 20.0
+
+INSTRUCTION_MAX_CHARS = 2000
+DEFAULT_INSTRUCTION = (
+    "Turn this data file into one tidy table that a researcher can plot "
+    "(the table they would most likely want from this kind of file)."
+)
+#: 任务契约里的 `user_intent`：只是个占位。用户的话不进任务历史库（那是本机的明文库，会出现在诊断相关的读取里），只在内存里交给模型
+TASK_INTENT = "data_prepare"
+EARLIER_KEEP = 5
+#: 工具之外读取项目文件的后缀：**不限**（`("",)` = 任何文件名）。数据准备的用处正是认不得的格式（`.lammpstrj` / `species.out` / 无扩展名的
+#: `OUTCAR`），所以不能沿用 `ai_data_figure.TABLE_SUFFIXES`；遍历规则（隐藏 / 剪枝目录 / 不跟随链接 / 非普通文件）与 `凭据形状` 的拒绝（`ReadScope`）原样
+SOURCE_SUFFIXES: tuple[str, ...] = ("",)
+
+_SID = re.compile(r"[0-9a-f]{12}")
+_RID = re.compile(r"[A-Za-z0-9_-]{8,64}")
+
+
+class SessionError(Exception):
+    """对外的稳定错误码（同 `ai_data_prepare.PrepareError`；两者在端点一并映射）。"""
+
+    def __init__(self, code: str, status: int = 409):
+        super().__init__(code)
+        self.code = code
+        self.status = status
+
+
+# --------------------------------------------------------------------------- 开关与连接
+def prepare_enabled() -> bool:
+    """子开关：只认显式的 `True`，默认关（与 `ai_figure_edit.enabled()` 同一口径，读 `ai.data_figure.prepare`）。"""
+    section = config.ai_settings().get(SWITCH_SECTION)
+    return isinstance(section, dict) and section.get(SWITCH_KEY) is True
+
+
+def resolve_connection(*, refresh: bool) -> dict | None:
+    """这次会用的连接：**只有内置循环能直接用的 Key / 账号登录连接**（0215 第一期；CLI 订阅连接是第三期）。尊重「读懂数据」选的 AI
+    （`ai_data_aichoice`）：关了 = 没有；指定了某个连接 = 只用那一个，用不了就是没有，**绝不换别家**。`refresh=True` 才联网刷新令牌（只在工作线程里调）。"""
+    try:
+        if ai_connections.builtin_forced() is False:
+            return None
+        pinned_mode, _cid = choice_mod.read_choice()
+        if refresh:
+            conn = choice_mod.resolve(fixsession.connection)
+            if pinned_mode == "connection" and conn is not None:
+                conn = choice_mod.refresh_key(conn)
+        else:
+            conn = choice_mod.resolve(lambda: ai_connections.first_key_connection(refresh=False))
+        if conn is None or conn.get("kind") == "cli":
+            return None
+        return conn
+    except Exception:  # noqa: BLE001 - 探测失败 = 没有
+        return None
+
+
+def pick_connection() -> dict | None:
+    """起会话时只问「有没有」：不联网、不刷新令牌。"""
+    return resolve_connection(refresh=False)
+
+
+def make_model():
+    """工作线程里真要开跑时：刷新令牌 + 建模型（返回 `(模型, Redactor)`）。拿不到连接 = `RunnerFailure("auth")`。"""
+    conn = resolve_connection(refresh=True)
+    if conn is None:
+        raise RunnerFailure("auth", "no_connection")
+    return fixsession.build_model(conn)
+
+
+def default_python(project_root: Path) -> str:
+    """整理脚本用的解释器：项目的解释器（`pool.resolve_worker_python`，只读决策、不发现不起子进程）。"""
+    try:
+        return str(pool.resolve_worker_python(str(project_root), discover=False)[0])
+    except Exception:  # noqa: BLE001 - 失败的显式选择也是「没有可用解释器」，不静默换别的
+        raise SessionError("prepare_python_unavailable", 409) from None
+
+
+# --------------------------------------------------------------------------- 会话
+@dataclass
+class PrepareJob:
+    sid: str
+    scope: str  # 项目 id
+    project_root: Path
+    source_rel: str
+    python: str
+    state: str = STATE_RUNNING
+    rid: str | None = None
+    round: int = 1
+    phase: str | None = None
+    reason: str = ""
+    #: 最近一次「接着说」那一轮的结局 `{ok, reason}`；没有接着说过 = None
+    last_round: dict | None = None
+    #: 当前可用的候选（`ready` 且 `stage` 过）；本轮在建的候选是 `work`
+    cand: dp.PrepareCandidate | None = None
+    work: dp.PrepareCandidate | None = None
+    #: 用户的话（只在内存里，给模型 / 下一轮的「之前的请求」；不进轮询、日志、任务历史）
+    instructions: list[str] = field(default_factory=list)
+    #: 整个任务的累计用量（已结束的各轮之和）
+    used: dict = field(
+        default_factory=lambda: {
+            "turns": 0,
+            "tokens": 0,
+            "wall_s": 0.0,
+            "runs_used": 0,
+            "checks_run": 0,
+            "source_bytes": 0,
+            "run_chars": 0,
+        }
+    )
+    #: 本轮进行中的计数（轮询用；本轮结束并入 `used`）
+    live_turns: int = 0
+    live_tokens: int = 0
+    live_t0: float | None = None
+    cancel_requested: bool = False
+    adopting: bool = False
+    #: 采用之后（进程内、会话还在时）记下的「已落在项目里的那张表」：`{table, sha256, size, script, source_rel, roles, meta}`；
+    #: 之后出备选直接读它（`ai_data_prepare_figure.resolve`），不必再跑一次 AI 整理。进程重启后没有（会话不在 = `prepare_not_found`）
+    adopted_table: dict | None = None
+    task_id: str | None = None
+    seen_rids: set = field(default_factory=set)
+    created: float = field(default_factory=time.time)
+    ready_at: float | None = None
+    thread: threading.Thread | None = None
+    lock: threading.Lock = field(default_factory=threading.Lock)
+    #: 本轮 `done` 事件与工具集的累计量（agent 回调填；`_finish_round` 取）
+    round_done: dict = field(default_factory=dict)
+    round_usage: dict = field(default_factory=dict)
+
+
+def _same(a: str, b: object) -> bool:
+    return isinstance(b, str) and secrets.compare_digest(a.encode(), b.encode())
+
+
+class _SessionExecutor(dp.PrepareExecutor):
+    """`PrepareExecutor` + 把任务号交给会话（取消经 `ai_tasks.cancel`，与「进入提交」互斥的那道门；不另置一个旁路 Event）。"""
+
+    def __init__(self, job: PrepareJob, *a, **kw):
+        super().__init__(*a, **kw)
+        self._job = job
+
+    def execute(self, run):
+        job = self._job
+        with job.lock:
+            job.task_id = run.task_id
+            wanted = job.cancel_requested
+        if wanted:
+            ai_tasks.cancel(run.task_id)
+        return super().execute(run)
+
+
+def _agent(job: PrepareJob, model, redactor: Redactor, limits):
+    """进程内驱动 `data_prepare` 工具集的 `agent` 回调：与 `ai_data_prepare.inprocess_agent` 同一个循环，但带这次连接的密钥过滤器
+    （写进 `prepare.py` 的内容含密钥就拒写；采用会把脚本放进用户项目）和进度事件。"""
+
+    def run(cand, hooks, instruction, cancel):
+        done: dict = {}
+
+        def emit(event: dict) -> None:
+            try:
+                kind = event.get("type")
+                if kind == "tool":
+                    job.phase = PHASE_OF.get(str(event.get("name")), job.phase)
+                elif kind == "usage":
+                    job.live_turns = max(job.live_turns, int(event.get("turn") or 0))
+                    job.live_tokens += int(event.get("input_tokens") or 0) + int(
+                        event.get("output_tokens") or 0
+                    )
+                elif kind == "done":
+                    done.update(event)
+            except Exception:  # noqa: BLE001 - 进度丢了不影响任务
+                pass
+
+        envelope = RunEnvelope(
+            task_type=dp.TASK_TYPE,
+            cwd=cand.dir,
+            target="",
+            instruction=instruction,
+            limits=limits,
+            redactor=redactor,
+            hooks=hooks,
+        )
+        try:
+            loop.run(model, prepare_tools.DataPrepareToolset(), envelope, emit, cancel)
+        finally:
+            usage = hooks.extras.get("usage")
+            job.round_usage = usage() if callable(usage) else {}
+            job.round_done = dict(done)
+        return done or {"type": "done", "ok": False, "reason": "internal"}
+
+    return run
+
+
+def _reason_of(out: dict) -> str:
+    err = str(out.get("error") or "").split(":", 1)[0]
+    if err.startswith("agent_"):
+        r = err[len("agent_") :]
+        return r if r in AGENT_REASONS else "internal"
+    if err == "timeout":
+        return "timeout"
+    if err in ("prepare_not_checked", "precommit_not_verified"):
+        return "check_not_passed"
+    if out.get("outcome") == "cancelled":
+        return "cancelled"
+    return "internal"
+
+
+class PrepareSessions:
+    """会话登记表（进程内一份，见模块底部 `SESSIONS`）。"""
+
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._by_id: OrderedDict[str, PrepareJob] = OrderedDict()
+        #: 默认起后台线程；测试里置 False = 同步跑（照 `fixsession.start(background=False)`，不靠 sleep / 轮询断言）
+        self.background = True
+
+    # ---- 查 -----------------------------------------------------------------
+    def _find(self, sid: object, scope: str) -> PrepareJob:
+        with self._lock:
+            self._sweep_locked()
+            if isinstance(sid, str) and _SID.fullmatch(sid):
+                for job in self._by_id.values():
+                    if _same(job.sid, sid) and job.scope == scope:
+                        return job
+        raise SessionError("prepare_not_found", 404)
+
+    def _sweep_locked(self) -> None:
+        """待采用超过保留时间（同候选）或候选目录没了的会话：摘掉；终态的只留最近 `KEEP_TERMINAL` 个。"""
+        now = time.time()
+        for sid, job in list(self._by_id.items()):
+            if job.state == STATE_READY and not job.adopting:
+                gone = job.cand is None or dp.candidate_table(job.cand.sid) is None
+                if gone or (job.ready_at is not None and now - job.ready_at > dp.RETAIN_S):
+                    self._drop_locked(sid)
+        terminal = [sid for sid, j in self._by_id.items() if j.state in _TERMINAL]
+        for sid in terminal[: max(0, len(terminal) - KEEP_TERMINAL)]:
+            self._drop_locked(sid)
+
+    def _drop_locked(self, sid: str) -> None:
+        job = self._by_id.pop(sid, None)
+        if job is None:
+            return
+        for cand in (job.cand, job.work):
+            if cand is not None:
+                dp.remove_dir(cand.dir)
+
+    def get(self, sid: object, scope: str) -> dict:
+        return self.public(self._find(sid, scope))
+
+    # ---- 起 -----------------------------------------------------------------
+    def start(
+        self,
+        *,
+        scope: str,
+        project_root: Path,
+        data_rel: object,
+        instruction: object = None,
+        client_request_id: object = None,
+        model=None,
+        redactor: Redactor = NO_REDACTION,
+        python: str | None = None,
+        background: bool | None = None,
+    ) -> PrepareJob:
+        """起一次会话。`model` 只给测试（注入假模型，跳过连接解析）。错误一律 `SessionError` / `dp.PrepareError`（稳定码）。"""
+        if not prepare_enabled():
+            raise SessionError("prepare_disabled", 404)
+        text = _instruction(instruction)
+        rid = _request_id(client_request_id)
+        root = Path(project_root)
+        if rid is not None:
+            # 先去重、后解析数据（同 `/api/ai/data-figure/*` 的惯例）：同一请求号重发回既有会话
+            with self._lock:
+                for job in self._by_id.values():
+                    if job.scope == scope and job.rid == rid:
+                        return job
+        if model is None and pick_connection() is None:
+            raise SessionError("prepare_no_connection", 409)
+        label = _source_label(root, data_rel)
+        py = python or default_python(root)
+        job = PrepareJob(
+            sid=secrets.token_hex(6),
+            scope=scope,
+            project_root=root,
+            source_rel=label,
+            python=py,
+            rid=rid,
+            instructions=[text],
+        )
+        with self._lock:
+            self._sweep_locked()
+            if rid is not None:  # 项目遍历期间可能有同请求号的并发重发先插进来了：回既有会话
+                for known in self._by_id.values():
+                    if known.scope == scope and known.rid == rid:
+                        return known
+            live = [j for j in self._by_id.values() if j.state in (STATE_RUNNING, STATE_READY)]
+            running = [j for j in live if j.state == STATE_RUNNING]
+            if len(running) >= MAX_RUNNING or len(live) >= MAX_LIVE:
+                raise SessionError("prepare_busy", 409)
+            if any(j.scope == scope and j.source_rel == label for j in running):
+                raise SessionError("prepare_busy", 409)  # 同一份数据已经有一次在整理
+            job.live_t0 = time.monotonic()
+            self._by_id[job.sid] = job
+        try:
+            job.work = dp.create_candidate(root, label, py)
+        except BaseException:
+            with self._lock:
+                self._by_id.pop(job.sid, None)
+            raise
+        self._launch(job, text, first=True, model=model, redactor=redactor, background=background)
+        return job
+
+    def _launch(self, job, text, *, first, model, redactor, background) -> None:
+        def work() -> None:
+            self._work(job, text, first, model, redactor)
+
+        if self.background if background is None else background:
+            job.thread = threading.Thread(target=work, name=f"prepare-{job.sid}", daemon=True)
+            job.thread.start()
+        else:
+            work()
+
+    # ---- 接着说 ---------------------------------------------------------------
+    def continue_(
+        self,
+        sid: object,
+        scope: str,
+        instruction: object,
+        client_request_id: object = None,
+        *,
+        model=None,
+        redactor: Redactor = NO_REDACTION,
+        background: bool | None = None,
+    ) -> PrepareJob:
+        if not prepare_enabled():
+            raise SessionError("prepare_disabled", 404)
+        text = _instruction(instruction)
+        rid = _request_id(client_request_id)
+        job = self._find(sid, scope)
+        with self._lock:
+            if rid is not None and rid in job.seen_rids:
+                return job  # 同一请求号重发：不再起第二轮
+            if job.state != STATE_READY or job.adopting or job.cand is None:
+                raise SessionError("prepare_not_ready", 409)
+            if model is None and pick_connection() is None:
+                raise SessionError("prepare_no_connection", 409)
+            if dp.candidate_table(job.cand.sid) is None:
+                raise SessionError("prepare_not_found", 404)
+            if remaining(job)["exhausted"]:
+                raise SessionError("prepare_budget_exhausted", 409)
+            if sum(1 for j in self._by_id.values() if j.state == STATE_RUNNING) >= MAX_RUNNING:
+                raise SessionError("prepare_busy", 409)
+            if rid is not None:
+                job.seen_rids.add(rid)
+            job.state, job.phase, job.round = STATE_RUNNING, None, job.round + 1
+            job.cancel_requested, job.task_id = False, None
+            job.live_turns = job.live_tokens = 0
+            job.live_t0 = time.monotonic()
+            job.instructions.append(text)
+        self._launch(job, text, first=False, model=model, redactor=redactor, background=background)
+        return job
+
+    # ---- 一轮 -----------------------------------------------------------------
+    def _work(self, job: PrepareJob, text: str, first: bool, model, redactor) -> None:
+        reason = "internal"
+        ok = False
+        cand: dp.PrepareCandidate | None = job.work if first else None
+        try:
+            if model is None:
+                try:
+                    model, redactor = make_model()
+                except RunnerFailure as exc:
+                    reason = exc.reason if exc.reason in AGENT_REASONS else "internal"
+                    raise _Stop from None
+            if job.cancel_requested:
+                reason = "cancelled"
+                raise _Stop
+            rem = remaining(job)
+            if rem["exhausted"]:
+                reason = "budget"
+                raise _Stop
+            if not first:
+                cand = job.work = dp.continue_candidate(job.cand)
+            assert cand is not None
+            limits = replace(
+                LIMITS,
+                max_turns=rem["turns"],
+                max_total_tokens=rem["tokens"],
+                max_seconds=rem["seconds"],
+            )
+            dp.ensure_registered()
+            resume = None if first else _resume_of(job)
+            executor = _SessionExecutor(
+                job, cand, _agent(job, model, redactor, limits), text, resume=resume
+            )
+            env = dp.envelope_for(cand, TASK_INTENT, wall_s=min(rem["seconds"], 3600.0))
+            out = ai_tasks.run_task(env, executor)
+            ok = out.get("outcome") == "completed" and cand.ready
+            reason = "" if ok else _reason_of(out)
+        except _Stop:
+            pass
+        except Exception as exc:  # noqa: BLE001 - 不抛出线程；日志只记异常类型（路径可能在消息里）
+            LOG.warning("data prepare round crashed (%s)", type(exc).__name__)
+            reason = "internal"
+        self._finish_round(job, first, cand, ok, reason)
+
+    def _finish_round(self, job, first: bool, cand, ok: bool, reason: str) -> None:
+        # 本轮的用量并进整个任务（成败都算：已经花掉的就是花掉了）
+        done, usage = job.round_done, job.round_usage
+        job.round_done, job.round_usage = {}, {}
+        tokens = 0
+        if isinstance(done.get("usage"), dict):
+            tokens = int(done["usage"].get("input_tokens") or 0) + int(
+                done["usage"].get("output_tokens") or 0
+            )
+        wall = max(0.0, time.monotonic() - (job.live_t0 or time.monotonic()))
+        drop: list[dp.PrepareCandidate] = []
+        with self._lock:
+            u = job.used
+            u["turns"] += int(done.get("turns") or job.live_turns or 0)
+            u["tokens"] += tokens or job.live_tokens
+            u["wall_s"] += wall
+            for k in ("runs_used", "checks_run", "source_bytes", "run_chars"):
+                u[k] = max(u[k], int(usage.get(k) or 0))
+            job.live_turns = job.live_tokens = 0
+            job.live_t0 = None
+            job.phase = None
+            job.task_id = None
+            job.work = None
+            if ok and job.cancel_requested:
+                # 取消先到、提交后到（`ai_tasks.cancel` 的门已关）：用户要的是取消，这一轮的结果不留
+                ok, reason = False, "cancelled"
+            if ok and cand is not None:
+                if job.cand is not None:
+                    drop.append(job.cand)
+                job.cand, job.state, job.reason = cand, STATE_READY, ""
+                job.ready_at = time.time()
+                if not first:
+                    job.last_round = {"ok": True, "reason": ""}
+            else:
+                if cand is not None:
+                    drop.append(cand)
+                if first:
+                    job.state = STATE_CANCELLED if reason == "cancelled" else STATE_FAILED
+                    job.reason = reason or "internal"
+                    self._by_id.move_to_end(
+                        job.sid
+                    )  # 终态的会话按「结束先后」排队：清扫先摘最早结束的
+                else:
+                    job.state = STATE_READY  # 上一轮的可用结果原样保留
+                    job.last_round = {"ok": False, "reason": reason or "internal"}
+                    # 这一轮没成：脚本并没有回答这句话，下一轮不把它列成「已回答的请求」
+                    if len(job.instructions) > 1:
+                        job.instructions.pop()
+            self._sweep_locked()
+        for c in drop:
+            dp.remove_dir(c.dir)
+        LOG.info(
+            "data prepare session %s round %d -> %s reason=%s turns=%d",
+            job.sid,
+            job.round,
+            job.state,
+            job.reason or (job.last_round or {}).get("reason", ""),
+            job.used["turns"],
+        )
+
+    # ---- 取消 / 弃用 / 采用 ---------------------------------------------------
+    def cancel(self, sid: object, scope: str) -> dict:
+        """请求取消本轮。第一轮 = 整个会话 `cancelled`、候选清掉；「接着说」的那一轮 = 只放弃这一轮，会话回到 `ready` 并保留上一轮的结果。
+        不在跑的会话原样返回（要丢结果用 `discard`）。取消经 `ai_tasks.cancel`：循环在两轮模型请求之间停，在跑的试跑由 `trial.run_python(cancel=…)` 以超时同一条路径杀掉（`status: cancelled`，不当脚本失败喂回模型）。"""
+        job = self._find(sid, scope)
+        with job.lock:
+            if job.state != STATE_RUNNING:
+                return self.public(job)
+            job.cancel_requested = True
+            task_id = job.task_id
+        if task_id:
+            ai_tasks.cancel(task_id)
+        return self.public(job)
+
+    def discard(self, sid: object, scope: str) -> dict:
+        job = self._find(sid, scope)
+        with self._lock:
+            if job.state == STATE_RUNNING or job.adopting:
+                raise SessionError("prepare_busy", 409)
+            self._drop_locked(job.sid)
+        return {"discarded": True}
+
+    def begin_use(self, sid: object, scope: str, project_root: Path) -> tuple[PrepareJob, str]:
+        """拿到「采用」门（`adopting`）：只有 `ready` 且没有别的采用在进行才给；回 `(job, 候选 sid)`。必须成对调 `end_use`。
+        与出图合并的采用（`ai_data_prepare_figure`）和单独采用共用这一道门：重复点击 / 并发提交只有一个能进。"""
+        if not prepare_enabled():
+            raise SessionError("prepare_disabled", 404)
+        job = self._find(sid, scope)
+        with self._lock:
+            if job.state != STATE_READY or job.adopting or job.cand is None:
+                raise SessionError("prepare_not_ready", 409)
+            if Path(project_root).resolve() != job.project_root.resolve():
+                raise SessionError("prepare_not_found", 404)
+            job.adopting = True
+            return job, job.cand.sid
+
+    def end_use(self, job: PrepareJob, adopted: bool, record: dict | None = None) -> None:
+        """放下 `begin_use` 的门。`adopted` 真 = 文件已落盘：会话进终态 `adopted`、候选目录收掉；假 = 原样回到 `ready`（可重试）。"""
+        with self._lock:
+            cand = job.cand
+            if adopted:
+                if record is not None and cand is not None:
+                    job.adopted_table = {**record, "roles": dp.candidate_roles(cand.sid)}
+                job.adopting, job.cand, job.state = False, None, STATE_ADOPTED
+                if job.sid in self._by_id:
+                    self._by_id.move_to_end(job.sid)
+            else:
+                job.adopting = False
+        if adopted and cand is not None:
+            dp.remove_dir(cand.dir)
+
+    def adopt(self, sid: object, scope: str, project_root: Path) -> dict:
+        """采用 = 调 `ai_data_prepare.adopt`（只新建、已存在就失败、写进 `<数据文件夹>/tavotto_figures/`）；与出图提交合并的版本见 `ai_data_prepare_figure`。
+        同一会话只采用一次（`adopting` 门 + 终态 `adopted`）：重复点击不会再得到 `_2` 号的副本。"""
+        job, cand_sid = self.begin_use(sid, scope, project_root)
+        info: dict = {}
+        roles = dp.candidate_roles(cand_sid)  # 采用会收掉候选目录：模型建议的画法要在这之前读
+        try:
+            out = dp.adopt(cand_sid, job.project_root, info=info)
+        except BaseException:
+            self.end_use(job, False)
+            raise
+        with self._lock:
+            if job.cand is not None:
+                job.adopted_table = {
+                    "table": out["table"],
+                    "sha256": info["table_sha256"],
+                    "size": info["table_size"],
+                    "script": out["script"],
+                    "source_rel": info["meta"]["source"]["label"],
+                    "roles": roles,
+                    "meta": info["meta"],
+                }
+            job.adopting, job.cand, job.state = False, None, STATE_ADOPTED
+            if job.sid in self._by_id:
+                self._by_id.move_to_end(job.sid)
+        return {**self.public(job), **out}
+
+    # ---- 给后面接线的只读入口（仅 `ready`；续跑期间 / 采用中不对外）-----------------
+    def table_path(self, sid: object, scope: str) -> Path | None:
+        job = self._find(sid, scope)
+        if job.state != STATE_READY or job.adopting or job.cand is None:
+            return None
+        return dp.candidate_table(job.cand.sid)
+
+    def ready_info(self, sid: object, scope: str) -> tuple[str, Path] | None:
+        """`ready` 且没人在采用时的 `(候选 sid, 项目根)`；别的状态 None；不在 / 别的项目抛 `prepare_not_found`。"""
+        job = self._find(sid, scope)
+        if job.state != STATE_READY or job.adopting or job.cand is None:
+            return None
+        return job.cand.sid, job.project_root
+
+    def adopted_record(self, sid: object, scope: str) -> dict | None:
+        """已采用的会话记下的「落在项目里的表」（副本）；没采用 / 没记（进程里没有）= None；不在 / 别的项目抛 `prepare_not_found`。"""
+        job = self._find(sid, scope)
+        if job.state != STATE_ADOPTED or job.adopted_table is None:
+            return None
+        return dict(job.adopted_table)
+
+    def roles(self, sid: object, scope: str) -> dict:
+        job = self._find(sid, scope)
+        if job.state != STATE_READY or job.adopting or job.cand is None:
+            return {}
+        return dp.candidate_roles(job.cand.sid)
+
+    # ---- 对外形状 -------------------------------------------------------------
+    def public(self, job: PrepareJob) -> dict:
+        rem = remaining(job)
+        running = job.state == STATE_RUNNING
+        facts = job.cand.checked if job.cand is not None else None
+        out: dict = {
+            "sid": job.sid,
+            "state": job.state,
+            "round": job.round,
+            "phase": ("cancelling" if job.cancel_requested else job.phase) if running else None,
+            "reason": job.reason,
+            "last_round": dict(job.last_round) if job.last_round else None,
+            "has_result": job.cand is not None,
+            "budget": {
+                "turns": [rem["turns_used"], LIMITS.max_turns],
+                "tokens": [rem["tokens_used"], LIMITS.max_total_tokens],
+                "seconds": [int(rem["seconds_used"]), int(dp.WALL_S)],
+                "checks": [job.used["checks_run"], prepare_tools.MAX_CHECKS],
+            },
+        }
+        if job.state == STATE_READY and facts is not None:
+            report = facts["report"]
+            out["result"] = {
+                "rows_in": int(report["rows_in"]),
+                "rows_out": int(report["rows_out"]),
+                "dropped_rows": sum(int(d["count"]) for d in report["dropped"]),
+                "columns": len(facts["columns"]),
+                "numeric_columns": int(facts["numeric_columns"]),
+                "accounting": facts["accounting"],
+                "determinism": facts["determinism"],
+            }
+        return out
+
+    # ---- 收尾 -----------------------------------------------------------------
+    def cancel_all(self) -> None:
+        with self._lock:
+            jobs = list(self._by_id.values())
+        for job in jobs:
+            if job.state == STATE_RUNNING:
+                with job.lock:
+                    job.cancel_requested = True
+                    task_id = job.task_id
+                if task_id:
+                    ai_tasks.cancel(task_id)
+
+    def reset_for_tests(self) -> None:
+        self.cancel_all()
+        for job in list(self._by_id.values()):
+            if job.thread is not None:
+                job.thread.join(timeout=10)
+        with self._lock:
+            for sid in list(self._by_id):
+                self._drop_locked(sid)
+
+
+class _Stop(Exception):
+    """一轮在起跑前就收场（原因码已放进 `reason`）。"""
+
+
+def remaining(job: PrepareJob) -> dict:
+    """整个任务还剩多少（已结束的各轮 + 本轮进行中的）。`exhausted` = 再跑一轮连一次 check 都做不完。"""
+    u = job.used
+    turns_used = u["turns"] + job.live_turns
+    tokens_used = u["tokens"] + job.live_tokens
+    wall_live = (time.monotonic() - job.live_t0) if job.live_t0 is not None else 0.0
+    seconds_used = u["wall_s"] + wall_live
+    turns = LIMITS.max_turns - turns_used
+    tokens = LIMITS.max_total_tokens - tokens_used
+    seconds = dp.WALL_S - seconds_used
+    return {
+        "turns": turns,
+        "tokens": tokens,
+        "seconds": seconds,
+        "turns_used": turns_used,
+        "tokens_used": tokens_used,
+        "seconds_used": seconds_used,
+        "exhausted": (
+            turns < MIN_ROUND_TURNS
+            or tokens < MIN_ROUND_TOKENS
+            or seconds < MIN_ROUND_SECONDS
+            or u["checks_run"] >= prepare_tools.MAX_CHECKS
+        ),
+    }
+
+
+def _resume_of(job: PrepareJob) -> dict:
+    assert job.cand is not None and job.cand.checked is not None
+    u = job.used
+    earlier = [t[:INSTRUCTION_MAX_CHARS] for t in job.instructions[:-1]][-EARLIER_KEEP:]
+    return {
+        "script_sha256": job.cand.checked["script_sha256"],
+        "runs_used": u["runs_used"],
+        "checks_run": u["checks_run"],
+        "source_bytes": u["source_bytes"],
+        "run_chars": u["run_chars"],
+        "earlier": earlier,
+    }
+
+
+# --------------------------------------------------------------------------- 输入校验
+def _instruction(value: object) -> str:
+    if value is None:
+        return DEFAULT_INSTRUCTION
+    if not isinstance(value, str) or "\x00" in value or len(value) > INSTRUCTION_MAX_CHARS:
+        raise SessionError("prepare_input_invalid", 400)
+    return value.strip() or DEFAULT_INSTRUCTION
+
+
+def _request_id(value: object) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not _RID.fullmatch(value):
+        raise SessionError("prepare_input_invalid", 400)
+    return value
+
+
+def _source_label(root: Path, data_rel: object) -> str:
+    """数据文件的项目相对路径：**只认发现遍历实际列出的项**（隐藏项 / 剪枝目录 / 链接 / 非普通文件 / `~$` 临时文件都落不进来），路径取自遍历结果、
+    不拿请求里的字符串拼；后缀不限（`SOURCE_SUFFIXES`）。凭据形状的文件名 / 链接指向凭据的拒绝在 `dp.create_candidate`（`ReadScope`）。"""
+    label = normalize_label(data_rel) if isinstance(data_rel, str) else None
+    if not label:
+        raise dp.PrepareError("prepare_source_invalid", 400)
+    found, _truncated = discover.walk_files(
+        root, SOURCE_SUFFIXES, scan_max=ai_data_figure.PROFILE_SCAN_MAX
+    )
+    rel = next(
+        (f[0] for f in found if f[0] == label and not Path(f[0]).name.startswith("~$")), None
+    )
+    if rel is None:
+        raise dp.PrepareError("prepare_source_invalid", 400)
+    return rel
+
+
+SESSIONS = PrepareSessions()

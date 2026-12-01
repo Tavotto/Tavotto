@@ -117,6 +117,65 @@ DENY_NAME_PATTERNS: tuple[str, ...] = (
     "service-account*.json",
     "password.txt",
     "passwords.txt",
+    # 2026-11-30 只收紧：精确文件名（无扩展名的凭据文件、系统口令 / 密钥列表、整名固定的令牌 / 凭据 JSON）
+    "kubeconfig",
+    "aws_credentials",
+    "known_hosts",
+    "authorized_keys",
+    "passwd",
+    "shadow",
+    "wallet.dat",
+    "auth.json",
+    "oauth.json",
+    # 主干（去掉扩展名后）恰好是这些词之一、扩展名是常见的数据 / 配置 / 文本类（`token.txt`、`secrets.csv`、`api_key.json`）。**整个主干相等，不是子串**
+    # （`tokens_per_layer.csv`、`secretion_rate.csv` 是普通数据文件，必须放行）。**扩展名不是「任意」**：标准库自己就有 `token.py` / `secrets.py`
+    # （及 `token.cpython-313.pyc`），用户项目里也常有 `secrets.py`；严格试跑的进程内守卫共用这张表，写成 `token.*` 会让 `import tokenize` / `import secrets` 读不到源码。
+    *(
+        f"{stem}.{ext}"
+        for stem in (
+            "secret",
+            "secrets",
+            "token",
+            "tokens",
+            "apikey",
+            "api_key",
+            "api-key",
+            "access_token",
+            "refresh_token",
+            "password",
+            "passwords",
+        )
+        for ext in (
+            "txt",
+            "csv",
+            "tsv",
+            "json",
+            "yaml",
+            "yml",
+            "toml",
+            "ini",
+            "cfg",
+            "conf",
+            "xml",
+            "xls",
+            "xlsx",
+            "dat",
+            "log",
+            "md",
+            "properties",
+        )
+    ),
+    "secret",
+    "secrets",
+    "token",
+    "tokens",
+    "apikey",
+    "api_key",
+    "api-key",
+    "access_token",
+    "refresh_token",
+    "password",
+    "passwords",
 )
 #: `id_rsa.pub` 之类公钥不是秘密
 _NAME_EXEMPT_SUFFIX = (".pub",)
@@ -387,9 +446,8 @@ class ReadScope:
         return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
     def _name_denied(self, path: str) -> bool:
-        name = os.path.basename(path)
-        if self._ci:
-            name = name.casefold()
+        # 文件名一律不分大小写比（表里的模式都是小写）：`TOKEN.txt` 在 Linux 上也是凭据形状；只会拦得更多
+        name = os.path.basename(path).casefold()
         if name.endswith(_NAME_EXEMPT_SUFFIX):
             return False
         return any(fnmatch.fnmatchcase(name, pat) for pat in DENY_NAME_PATTERNS)

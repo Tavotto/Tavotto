@@ -22,7 +22,7 @@ import math
 from typing import Any
 
 from ..rendercore import geometry
-from . import interference, preflight, vectorscene
+from . import interference, labelavoid, preflight, vectorscene
 
 #: 锚点残差上限：0.1 pt（0199 §六 的口径）
 RESIDUAL_MM = 0.1 * 25.4 / 72.0
@@ -302,8 +302,14 @@ def check(
     page: dict | None = None,
     profile: dict | None = None,
     existing_texts: list[dict] | None = None,
+    anchored_to: list[tuple[str, str]] | None = None,
+    anchor_boxes: dict[str, tuple[float, float, float, float]] | None = None,
 ) -> dict:
-    """`existing_texts`：画布上**已有**的文字对象（文档对象，`x/y/w/h` 毫米），新元素不许压它们（Codex #2204）。
+    """`anchored_to`：`[(对象 id, 它的 `item` 锚点指向的对象 id)]`——桌面 / 插件的编辑路径没有求解记录（`solved["anchors"]` 为空），
+    标签锚在谁身上靠对象上持久的锚点（`anchor.anchors[].item.id`）补进来；和求解记录里的 `item` 锚点同一个用处（锚定目标互相不算压字；容器标签）。
+    `anchor_boxes`：`{对象 id: (x0, y0, x1, y1)}`——`anchored_to` 里指向**这次没改动**的对象（不在 `objects` 里）的外接框；
+    后续编辑只挪容器 / 改填充时，没动的标签（`existing_texts`，名字 `canvas:<id>`）和它的锚定目标靠这个继续被认作容器标签。
+    `existing_texts`：画布上**已有**的文字对象（文档对象，`x/y/w/h` 毫米），新元素不许压它们（Codex #2204）。
 
     `solved` 是 `vectorscene.solve` 的结果，`objects` 是同一批对象**校验过**的样子（`agentobjects` 换过 id，
     顺序不变）。`items` 是原描述（取 `over_data` 与锚点种类）。"""
@@ -454,6 +460,11 @@ def check(
         for a in solved["anchors"]
         if "item" in a["anchor"]
     }
+    anchored = set(
+        linked
+    )  # 只有正向：条目 → 它的 `item` 锚点指向的对象（标签锚在谁上）；`linked` 另含反向，只用来放过互相挨着的
+    # 编辑路径补进来的锚点只喂「容器标签」判断，**不**进 `linked`：箭头锚在标签上照旧会判穿过标签、标签压在自己的目标上（轮廓 / 部分重叠）照旧判压
+    anchored |= {(a, b) for a, b in (anchored_to or [])}
     linked |= {(b, a) for a, b in linked}
     texts: list[tuple[str, tuple]] = []
     for pid, p in panels.items():
@@ -504,6 +515,59 @@ def check(
             if x0 <= a + 1e-9 and y0 <= b + 1e-9 and x1 >= c - 1e-9 and y1 >= d - 1e-9
         }
 
+    def in_shape_interior(e: dict, pts: list[tuple[float, float]]) -> bool:
+        """点都在这个（没旋转的）椭圆 / 矩形形状的内部，离轮廓 ≥ 半个线宽 + 0.1 mm。别的形状一律 False。
+        判据在 `labelavoid.in_interior` / `check_inset`：让位放置与这里共用同一份（单一出处）。"""
+        x0, y0, x1, y1 = _box(e)
+        return labelavoid.in_interior(
+            pts,
+            (x0, y0, x1 - x0, y1 - y0),
+            e.get("shape"),
+            labelavoid.check_inset(e.get("stroke_pt", 0.0)),
+        )
+
+    def target_box(tid: str) -> tuple[float, float, float, float] | None:
+        if tid in by_name:
+            return _box(by_name[tid])
+        return (anchor_boxes or {}).get(tid)
+
+    def container_label(shape_name: str, text_name: str, r: tuple) -> bool:
+        """锚在对象上的标签整个落在一个**包着它的锚定目标**的填充形状（椭圆 / 矩形）里面——这个形状本身不算压字：
+        「细胞核」写在核里、写在包着核的细胞质里，是画机理图的本意。只放行这一种：文字得是锚在某个对象上的（没锚的文字放在形状里照旧判压），
+        形状得把锚定目标整个包住，文字不能压形状的轮廓（离轮廓 ≥ 半个线宽）；形状里别的零件自己的占位照旧核，不受影响。
+        文字可以是这次改动的（`by_name` 里的文字对象），也可以是没动的（`existing_texts`，名字 `canvas:<id>`）；锚定目标可以是没动的（`anchor_boxes`）。"""
+        e = by_name.get(shape_name)
+        t = by_name.get(text_name)
+        is_text = (t is not None and t["type"] == "text") or (
+            t is None and text_name.startswith("canvas:")
+        )
+        if (
+            e is None
+            or not is_text
+            or e["type"] != "shape"
+            or not e.get("fill")
+            or e.get("rotation_deg")
+            or e.get("shape") not in ("ellipse", "rect")
+        ):
+            return False
+        corners = [(r[0], r[1]), (r[2], r[1]), (r[0], r[3]), (r[2], r[3])]
+        if not in_shape_interior(e, corners):
+            return False
+        for a, target in anchored:
+            if a != text_name:
+                continue
+            if (
+                target == shape_name
+            ):  # 标签写在自己的锚定目标里面（整个在内部、离轮廓有余量，上面已核）
+                return True
+            tb = target_box(target)
+            if tb is None:
+                continue
+            tx0, ty0, tx1, ty1 = tb
+            if in_shape_interior(e, [(tx0, ty0), (tx1, ty0), (tx0, ty1), (tx1, ty1)]):
+                return True
+        return False
+
     for name, ft in feet.items():
         kind, foot, half = ft["kind"], ft["full"], ft["half"]
         clash = []
@@ -511,6 +575,8 @@ def check(
         framed = framed_panels(name) if name in by_name else set()
         for other, r in texts:
             if other == name or (name, other) in linked:
+                continue
+            if kind == "rect" and container_label(name, other, r):
                 continue
             if framed and other.split(":", 1)[0] in framed:
                 if (

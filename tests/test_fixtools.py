@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from support import linkkit
 from tavotto.engine.agent_runner import tools as runner_tools, wires
 from tavotto.engine.fixtools import (
     FIX_SESSION_TIERS,
@@ -161,15 +162,15 @@ def test_dotdot_cannot_walk_around_the_deny_list(box):
 
 def test_symlink_into_a_denied_area_is_denied(box):
     secret = put(box.home / ".ssh" / "id_rsa", "S")
-    (box.proj / "notes.txt").symlink_to(secret)
-    (box.proj / "dirlink").symlink_to(box.home / ".ssh", target_is_directory=True)
+    linkkit.symlink_or_skip(secret, box.proj / "notes.txt")
+    linkkit.symlink_or_skip(box.home / ".ssh", box.proj / "dirlink", is_dir=True)
     ctx = make_ctx(box)
     for p in ("notes.txt", "dirlink/id_rsa", "dirlink/config"):
         r = call(ctx, "read_file", {"path": p})
         assert r.is_error and r.code == "denied", p
     # 名字是 .env 的链接，词法上就拦
     ok_target = put(box.proj / "harmless.txt", "fine")
-    (box.proj / ".env").symlink_to(ok_target)
+    linkkit.symlink_or_skip(ok_target, box.proj / ".env")
     assert call(ctx, "read_file", {"path": ".env"}).code == "denied"
 
 
@@ -178,7 +179,9 @@ def test_paths_outside_home_project_and_env_are_refused(box):
     ctx = make_ctx(box)
     r = call(ctx, "read_file", {"path": str(sysdir)})
     assert r.is_error and r.code == "outside_scope"
-    assert call(ctx, "read_file", {"path": "/etc/passwd"}).code == "outside_scope"
+    # `/etc/passwd` 现在按文件名就是 `denied`（更严）；这里要证明的是「范围之外」，换一个不带凭据名的系统文件
+    assert call(ctx, "read_file", {"path": "/etc/hosts"}).code == "outside_scope"
+    assert call(ctx, "read_file", {"path": "/etc/passwd"}).is_error
 
 
 def test_environment_prefix_outside_home_is_readable_but_its_neighbour_is_not(box):
@@ -355,7 +358,7 @@ def test_find_files_globs_and_skips_big_dirs_and_protected(box):
 
 def test_find_does_not_follow_a_directory_symlink_into_a_denied_area(box):
     put(box.home / ".ssh" / "leak.txt", "S")
-    (box.proj / "dl").symlink_to(box.home / ".ssh", target_is_directory=True)
+    linkkit.symlink_or_skip(box.home / ".ssh", box.proj / "dl", is_dir=True)
     r = call(make_ctx(box), "find_files", {"root": ".", "glob": "*"})
     assert "leak.txt" not in r.content
 
@@ -772,12 +775,17 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "select_environment",
         "convert_script",
         "rollback",
+        # ADR 0221 第 6 期：自检没过的候选环境，用用户的脚本验证后采用（细节见 tests/test_fixtools_candidate_environment.py）
+        "verify_candidate_environment",
         # 数据找不到时把 AI 找到的文件接上（细节见 tests/test_fixtools_link.py）
         "link_data_file",
         # 脚本自带的私有依赖文件夹为别的 Python 版本装的：跳过它（ADR 0154，细节见 tests/test_fixtools_importpath.py）
         "ignore_import_folder",
         # #1374：任意命令，两档（细节见 tests/test_fixtools_command.py）
         "run_command",
+        # ADR 0221 §九-3：清单内系统组件（细节见 tests/test_system_components.py）
+        "install_system_component",
+        "ask_user_to_install",
         # D2b 的「问与报」组（细节见 tests/test_fixasks.py）
         "propose_fix",
         "ask_user",
@@ -816,9 +824,13 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "switch_workdir",
         "set_run_environment",
         "select_environment",
+        "verify_candidate_environment",
         "link_data_file",
         "ignore_import_folder",
         "run_command",
+        # ADR 0221 §九-3：每次都问（弹卡，user_env 的醒目卡 / 请你来装卡）
+        "install_system_component",
+        "ask_user_to_install",
         # ADR 0221 §三：每会话第一次问用户
         "check_package_availability",
         # ADR 0221 修订 §十-1：每会话第一次问用户
@@ -1012,8 +1024,8 @@ def test_grep_is_a_literal_search_and_never_backtracks(box):
 def test_followed_file_symlink_is_judged_and_recorded_by_its_target(box):
     outside = put(box.home / "other" / "t.txt", "needle outside")
     inside = put(box.proj / "real.txt", "needle inside")
-    (box.proj / "ln_out.txt").symlink_to(outside)
-    (box.proj / "ln_in.txt").symlink_to(inside)
+    linkkit.symlink_or_skip(outside, box.proj / "ln_out.txt")
+    linkkit.symlink_or_skip(inside, box.proj / "ln_in.txt")
     ctx = make_ctx(box)
     r = call(ctx, "grep_files", {"root": ".", "pattern": "needle"})
     assert "needle outside" in r.content and "needle inside" in r.content
@@ -1025,7 +1037,7 @@ def test_followed_file_symlink_is_judged_and_recorded_by_its_target(box):
     assert [x["path"] for x in ctx2.reads] == [os.path.realpath(outside)]
     # 指向拦截区 / 范围外的链接不被跟随
     put(box.home / ".ssh" / "k.txt", "needle secret")
-    (box.proj / "ln_ssh.txt").symlink_to(box.home / ".ssh" / "k.txt")
+    linkkit.symlink_or_skip(box.home / ".ssh" / "k.txt", box.proj / "ln_ssh.txt")
     ctx3 = make_ctx(box)
     assert "secret" not in call(ctx3, "grep_files", {"root": ".", "pattern": "needle"}).content
 
@@ -1624,7 +1636,7 @@ def _copy(box, scope=None):
 def test_readable_file_symlink_is_copied_as_a_regular_file(box):
     put(box.proj / "s.py", "print(1)\n")
     put(box.home / "shared" / "data.csv", "1,2\n")
-    (box.proj / "data.csv").symlink_to(Path("..") / "shared" / "data.csv")
+    linkkit.symlink_or_skip(Path("..") / "shared" / "data.csv", box.proj / "data.csv")
     dest, _, whole, skipped = _copy(box)
     assert whole and (dest / "data.csv").read_text() == "1,2\n"
     assert not (dest / "data.csv").is_symlink()
@@ -1634,10 +1646,10 @@ def test_readable_file_symlink_is_copied_as_a_regular_file(box):
 def test_blocked_dangling_and_folder_links_are_not_copied_and_are_reported(box):
     put(box.proj / "s.py", "print(1)\n")
     put(box.home / ".ssh" / "x", "PRIVATE")
-    (box.proj / "k.txt").symlink_to(box.home / ".ssh" / "x")
-    (box.proj / "gone.csv").symlink_to(box.home / "nowhere.csv")
+    linkkit.symlink_or_skip(box.home / ".ssh" / "x", box.proj / "k.txt")
+    linkkit.symlink_or_skip(box.home / "nowhere.csv", box.proj / "gone.csv")
     put(box.home / "shared" / "d" / "f.txt", "x")
-    (box.proj / "linked_dir").symlink_to(box.home / "shared" / "d", target_is_directory=True)
+    linkkit.symlink_or_skip(box.home / "shared" / "d", box.proj / "linked_dir", is_dir=True)
     dest, _, _, skipped = _copy(box)
     assert sorted(p.name for p in dest.iterdir()) == ["s.py"]
     assert sorted(skipped["files"]) == ["gone.csv", "k.txt"] and skipped["dirs"] == ["linked_dir"]
@@ -1648,9 +1660,9 @@ def test_blocked_dangling_and_folder_links_are_not_copied_and_are_reported(box):
 
 def test_try_run_reads_through_a_file_link_and_reports_blocked_ones(box):
     put(box.home / "shared" / "data.csv", "1,2\n")
-    (box.proj / "data.csv").symlink_to(Path("..") / "shared" / "data.csv")
+    linkkit.symlink_or_skip(Path("..") / "shared" / "data.csv", box.proj / "data.csv")
     put(box.home / ".ssh" / "x", "PRIVATE")
-    (box.proj / "k.txt").symlink_to(box.home / ".ssh" / "x")
+    linkkit.symlink_or_skip(box.home / ".ssh" / "x", box.proj / "k.txt")
     script = (
         "import os, sys\n"
         "d = os.path.dirname(os.path.abspath(__file__))\n"

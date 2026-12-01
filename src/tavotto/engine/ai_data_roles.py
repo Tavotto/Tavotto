@@ -1,4 +1,4 @@
-"""「从数据到图」第 1 步：模型读懂每一列是什么（ADR 0178 修订 2026-11-19「读懂数据」，`ai.taf.enabled` 后面；用户可在界面选用哪个 AI、或关掉——ADR 0178 修订 2026-11-25，选择与判据在 `ai_data_aichoice`）。
+"""「从数据到图」第 1 步：模型读懂每一列是什么（ADR 0178 修订 2026-11-19「读懂数据」，`ai.data_figure.enabled` 后面；用户可在界面选用哪个 AI、或关掉——ADR 0178 修订 2026-11-25，选择与判据在 `ai_data_aichoice`）。
 
 **模型只给「列判断」，不出配方。** 判断被翻译成 `propose` 本来就接受的三种输入——`answers` 里的 `y` / `x` / `group`（`picks`）、`header_rows`、
 `answers.cells`——再由规则 `default_candidates` 生成配方、过 `validate_recipe` / `enforce_order`。闭集配方校验一步没绕过：模型改变的只是「规则在有歧义处
@@ -1239,10 +1239,7 @@ def _judge(
 
     header_row: int | None = None
     dropped = 0
-    if (
-        data_path is not None
-        and data_path.suffix.lower() in adf.TEXT_SUFFIXES + adf.CSV_SUFFIXES + adf.TSV_SUFFIXES
-    ):
+    if data_path is not None and adf.table_kind(data_path) in ("text", "csv", "tsv"):
         tt = adf.read_text_table(data_path)
         preview = make_preview(tt)
         if preview is not None and total - (time.monotonic() - t0) > 3:

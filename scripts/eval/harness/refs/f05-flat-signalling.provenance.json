@@ -1,0 +1,17 @@
+{
+ "id": "f05-flat-signalling",
+ "file": "f05-flat-signalling.png",
+ "sha256": "7170247671c92b490565cd643f6ab139ba86dc6af1e0ffbf48a5959ea29c4cb1",
+ "style": "foreign",
+ "style_note": "扁平图标风，圆点配体、Y 形受体、椭圆激酶",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（手写 SVG，不用内置图元）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_foreign_svgs.py + hx_build_refs.py",
+ "generator_inputs": {
+  "svg_sha256": "f53441a7b75fa05557f834fa338d91729d3f0658d3e58091b30fa236343a4f8c",
+  "renderer": "rsvg-convert -w 1000（开发机工具；字体用系统中文字体，字节不保证跨机器一致）"
+ },
+ "notes": "PNG 是 foreign/<id>.svg 的光栅化；SVG 入库。"
+}

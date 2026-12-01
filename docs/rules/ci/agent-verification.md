@@ -24,6 +24,10 @@ python scripts/ci/agent_verify.py run <场景ID>... --python .venv/bin/python [-
 - 证据在 `--out` 下；不给就新建临时目录，并打印路径。`report.json` 是结论，`<id>/evidence/` 是原始证据。
 - 权威是 `report.json` 的 `overall`。退出码 0 / 1 / 2 / 3 / 4 只对本地有意义，CI 的 pwsh 会把非 0/1 折成 1。
 - 字体不进 git：新 worktree 先 `python scripts/fetch_fonts.py`，或设 `TAVOTTO_FONTS_DIR`。
+  （错题本 L-126 升级，2026-12-01）大片同类红先单跑一条看 stderr，「main 上也红」不等于环境问题。为什么：`git worktree add` 不带被忽略的
+  内置字体，约 170 条导出、公式、字体用例假红（`backend_unavailable`、`child_failed`），看着像改坏了（2026-11-03，#1927）；2026-11-23 新 worktree
+  30 条后端用例红、main 上同样红，被当成本机环境问题放过，补字体后全过；2026-11-28 新 worktree 缺字体让 pytest 退出码 1，环境红差点盖住真红，
+  还照样推送开了 PR（#2349）。看护：只靠人记。
   性能场景缺字体会判 `environment_unavailable`。
 
 ## 规则

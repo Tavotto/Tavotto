@@ -62,12 +62,7 @@
 - 为什么: 上一文件的后台探测在本文件 reset 之后才结束，把重置前答案写回，单跑绿、按 CI 顺序全量跑必红；真缺陷在产品代码，用户改设置后 reset 同样会被覆盖。
 - 证据: #475
 
-### L-064 后台线程投递的用例，reset 要 join，复现要拖宽窗口
-- 类: 照这样
-- 触发: src/tavotto/engine/pool.py, tests/test_thread_leak_gate.py, src/tavotto/engine/ai_bridge.py, tests/test_msix_migrate.py
-- Seen: 2026-09-20, 2026-11-27
-- 为什么: 线程在 fixture teardown 与 monkeypatch 撤销后才投递，调用到真函数；空闲机器量不到，CI 每个 session 漏一条。11-27 前面用例留下的 AI 心跳线程按全局路径建库，Windows 合并组红；夹具开头先停掉进程级后台线程。
-- 证据: #440, #2319
+### L-064 起后台线程或线程池的地方配好收尾，用例 reset 要 join → docs/rules/backend/worker-protocol-and-lifecycle.md
 
 ### L-066 .part 搬正式名失败时，先查正式名上是否已有校验合格的副本
 - 类: 照这样
@@ -90,19 +85,14 @@
 - 为什么: 启动时迁移旧数据的 8 秒预算只在步骤之间查剩余，SQLite backup 遇源库独占锁会一直等，应用打不开；预算耗尽跳过的历史库随后被启动流程新建成空库，下次迁移见目标已存在就跳过，旧数据永久丢失。评审报两条 P1。
 - 证据: #1603
 
-### L-126 新 worktree 先补齐 gitignore 的内置字体，大片同类红先单跑看 stderr
-- 类: 别这样
-- 触发: scripts/fetch_fonts.py
-- Seen: 2026-11-03, 2026-11-23
-- 为什么: git worktree add 不带被忽略的 src/tavotto/resources/fonts，约 170 条导出、公式、字体用例假红（backend_unavailable、child_failed），看着像改坏了。先跑 scripts/fetch_fonts.py 或从主工作区拷。11-23 新 worktree 30 条后端用例红、main 上同样红，被当成本机环境问题放过，补字体后全过：「main 上也红」不等于环境问题。
-- 证据: #1927
+### L-126 新 worktree 先补齐 gitignore 的内置字体，大片同类红先单跑看 stderr → docs/rules/ci/agent-verification.md
 
 ### L-128 带锁的不变式用确定性交错反证，多线程跑几轮没红不算证据
 - 类: 别这样
-- 触发: src/tavotto/rendercore/hbshaper.py, tests/test_rendercore_userfonts.py
-- Seen: 2026-11-04
-- 为什么: 字体 LRU 的插入与淘汰分成两段锁，子代理写明没做反证仍被接受；合入后 3.14 分片偶发 count 3，把 #1699 踢出队列，24 小时内红过 5 个 PR。查、改、维持上限放进同一临界区；用放锁钩子或 Event 强制交错，撤掉修复必红。
-- 证据: #1671, #1699, #1705
+- 触发: src/tavotto/rendercore/hbshaper.py, tests/test_rendercore_userfonts.py, src/tavotto/engine/ai_data_task.py
+- Seen: 2026-11-04, 2026-11-30
+- 为什么: 字体 LRU 的插入与淘汰分成两段锁，子代理写明没做反证仍被接受；合入后 3.14 分片偶发 count 3，把 #1699 踢出队列，24 小时内红过 5 个 PR。查、改、维持上限放进同一临界区；用放锁钩子或 Event 强制交错，撤掉修复必红。11-30 数据整理任务的撤销在放掉目标文件锁之后才「读字节、相同就删」，别的写入者刚写好的文件会被删掉，评审用确定性交错复现（#2433）。
+- 证据: #1671, #1699, #1705, #2433
 
 ### L-129 性能压测要跨过池或缓存上限，同一对象改多少次都量不到悬崖
 - 类: 别这样
@@ -203,3 +193,10 @@
 - 证据: #2166
 
 ### L-181 矢量核对量画出来的面，「改前就有」的豁免带上位置并按补丁后状态重判 → docs/rules/backend/ai-agent-bridge.md
+
+### L-184 写守卫与沙盒的用例照真实运行摆目录，并有「文件夹可写、文件本身被拒」一格
+- 类: 别这样
+- 触发: src/tavotto/engine/writetripwire.py, src/tavotto/engine/deprepair.py, tests/test_worker_locked_write.py, tests/test_selftest_failure_shape.py
+- Seen: 2026-11-28
+- 为什么: 装包后的自检把脚本、输出、沙盒摆成与真实运行不同的布局，守卫拦下产品自己的输出，自检次次失败；写守卫的用例只有写得进的文件和只读文件夹，Windows 上别的程序占着一份数据文件，整张图就出不来。两种形状测试机上从不出现，各由一份用户反馈暴露。旁路输出写不进与图出不出得来分开判。
+- 证据: #2363, #2370

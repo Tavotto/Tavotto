@@ -4,7 +4,6 @@ export default interface Resources {
     "changePlan": {
       "card": {
         "appliedAssistant": "已应用 · 改了 {{places}}",
-        "appliedLayout_other": "已应用 · {{count}} 张图重新排了版",
         "appliedScript": "已应用 · 脚本已修改",
         "appliedVector_other": "已应用 · 改了 {{count}} 个对象",
         "applied_other": "已应用 · {{count}} 条意见已处理",
@@ -68,7 +67,6 @@ export default interface Resources {
         "summaryAssistant": "改了 {{places}}",
         "summaryAssistantOther": "改了 {{places}}，剩下的没法直接改",
         "summaryAssistantScript": "改了 {{places}}，剩下的要改脚本，这次没动",
-        "summaryLayout_other": "{{count}} 张图重新排了版",
         "summaryNotes": "按 {{notes}}又改了 {{places}}",
         "summaryOther": "按 {{done}}改了 {{places}}，{{rest}} 条没法直接改",
         "summaryScript": "改了脚本：+{{added}} −{{removed}}，应用前不会动你的脚本",
@@ -107,8 +105,6 @@ export default interface Resources {
         "hold": "按住",
         "holdBefore": "看修改前",
         "holdSee": "看{{label}}",
-        "layoutGroupMeta_other": "{{count}} 张图",
-        "layoutHeading_other": "排版 · {{count}} 张图",
         "lineCount_other": "{{count}} 处",
         "lockLearn": "了解高级版 ›",
         "lockTip": "在改好的图上点元素写批注，再改一版",
@@ -192,7 +188,6 @@ export default interface Resources {
         "thisOne": "这一处",
         "unbold": "已取消{{el}}的加粗"
       },
-      "layoutGroup": "排版",
       "reviewNote": {
         "open": "看意见 ›",
         "title_other": "审阅意见 · {{count}} 条"
@@ -265,6 +260,7 @@ export default interface Resources {
         "unclearAssistant": "指令不够具体，这次没动",
         "unknown_element": "找不到对应的元素，这次没动",
         "vector": {
+          "ambiguous_ref": "标注指向的名字在画布上不止一个对象，这次没动",
           "anchor_unresolvable": "标注要放的位置算不出来，这次没动",
           "bad_field": "这类对象没有这一项，这次没动",
           "bad_item": "这条标注的写法不对，这次没动",
@@ -274,6 +270,7 @@ export default interface Resources {
           "duplicate_name": "同一批标注里有两个同名的，这次没动",
           "duplicate_target": "同一个对象被改了两次，这次没动",
           "kernel_unavailable": "这台电脑上缺一个组件，这类改动做不了，这次没动",
+          "label_no_room": "有个标签放不下，找不到不压住别的对象的位置，这次没动",
           "needs_confirmation": "这条统计标注不在你说的话里，这次没动",
           "needs_measurement": "这条标注要锚在图里的数据点或元素上，这张图没量到，这次没动",
           "not_vector": "这个不是能直接改的对象，这次没动",
@@ -570,6 +567,14 @@ export default interface Resources {
         "points_mean": {
           "title": "原始点 + 均值",
           "why": "每个点都画出来，再标出各组均值，能同时看到差别和离散程度。"
+        },
+        "ranking_bar": {
+          "title": "排序柱图",
+          "why": "每个类别一个值，从 0 起画，用柱的高低比较。"
+        },
+        "ranking_points": {
+          "title": "排序点图",
+          "why": "每个类别一个值，从高到低排好，看谁高谁低。"
         },
         "scatter": {
           "title": "散点",
@@ -3051,7 +3056,7 @@ export default interface Resources {
         "licenseAfter": "。",
         "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
         "paletteCredits": "推荐配色收录了 Okabe–Ito、Paul Tol、ColorBrewer、Fabio Crameri 的科学色图与 ggsci 的期刊风格方案，许可见 THIRD_PARTY_NOTICES.md。Crameri 色图的引用：",
-        "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
+        "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。若你另外允许，AI 也可能用你接入的模型自带的联网搜索。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
         "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
         "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
         "privacyTitle": "隐私与数据",
@@ -4229,8 +4234,10 @@ export default interface Resources {
       "ackAll": "都看过了",
       "ackAllTip": "记为看过了",
       "again": "重新核对",
+      "back": "返回",
       "cancel": "取消",
       "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+      "close": "关闭",
       "column": {
         "double": "双栏",
         "one_half": "1.5 栏",
@@ -4254,6 +4261,7 @@ export default interface Resources {
       },
       "field": {
         "figures": "图",
+        "files": "文件",
         "journal": "期刊"
       },
       "fig": {
@@ -4266,6 +4274,16 @@ export default interface Resources {
       "figSep": "、",
       "figure": "图 {{n}}",
       "figuresTitle": "{{count}} 张图",
+      "files": {
+        "canvasName": "画布名",
+        "format": "格式",
+        "naming": "命名",
+        "pdf": "PDF（矢量）",
+        "png": "PNG {{ppi}} ppi",
+        "ppi": "{{ppi}} ppi",
+        "tiff": "TIFF {{ppi}} ppi",
+        "vector": "矢量"
+      },
       "fix": {
         "family": "换成 {{family}}",
         "line": "加粗到 {{value}} pt",
@@ -4287,6 +4305,28 @@ export default interface Resources {
         "raster_dpi_min": "照片分辨率",
         "width_final": "图宽"
       },
+      "report": {
+        "acked": "作者看过了",
+        "colFile": "文件",
+        "colSize": "尺寸",
+        "colVerify": "核验",
+        "desc": "保存时和图一起放进文件夹。",
+        "exportFailed": "导出出错",
+        "fileName": "投稿核对报告",
+        "folio": "{page} / {pages}",
+        "footer": "这份报告只说明 {{product}} 量了什么、改了什么；以期刊最新的作者指南为准。",
+        "kicker": "投稿核对报告",
+        "measureOnSave": "保存时量",
+        "meta": "{{date}} · {{count}} 张图",
+        "needsConfirm": "需要你确认",
+        "notExported": "没导出：{{reason}}",
+        "notVerified": "没核到",
+        "open": "看核对报告",
+        "partlyVerified": "{{head}}；其余没核到",
+        "sizeVerified": "尺寸已核验",
+        "verified": "已核验",
+        "verifyFailed": "没通过：{{items}}"
+      },
       "reqTitle": "对照 {{journal}} 作者指南里关于图的要求",
       "result": {
         "acked": "看过了",
@@ -4300,6 +4340,43 @@ export default interface Resources {
         "pass": "符合"
       },
       "running": "核对中",
+      "save": {
+        "button": "保存到文件夹…",
+        "checklistTitle": "保存投稿文件",
+        "conflictTitle": "文件夹里已经有同名文件",
+        "conflict_other": "{{names}} 已经在这个文件夹里了，替换还是换个文件夹？",
+        "desc": "图和核对报告写进你选的文件夹。",
+        "doneDesc": "核对报告单独一份，和图放在一起。",
+        "doneDescPartial": "没导出的图在核对报告里写明了原因。",
+        "doneTitle": "投稿文件都在这个文件夹里了",
+        "failure": {
+          "failed": "这次没保存成，再试一次。",
+          "folder_unwritable": "这个文件夹写不进去，换一个。",
+          "invalid_folder": "这个文件夹用不了，换一个。",
+          "not_licensed": "投稿核对是{{pro}}功能。"
+        },
+        "namesMore": "{{names}} 等另外 {{rest}} 个文件",
+        "of": "{{n}} / {{total}}",
+        "otherFolder": "换个文件夹…",
+        "pendingTip": "先给图 {{n}} 选栏宽",
+        "pickTitle": "把投稿文件放到哪个文件夹",
+        "replace": "替换",
+        "reportFailed": "核对报告没写成",
+        "reveal": {
+          "explorer": "在文件资源管理器中显示",
+          "files": "在文件管理器中显示",
+          "finder": "在访达中显示"
+        },
+        "running": "保存中",
+        "someFailed_other": "{{count}} 张图没导出",
+        "step": {
+          "export": "导出 {{count}} 个文件",
+          "measure": "量一遍导出的文件",
+          "report": "写核对报告"
+        },
+        "tip": "选一个文件夹，图和核对报告都放进去",
+        "title": "保存中"
+      },
       "skipped": {
         "duplicate": "同一张图摆在了别的画布上，这次先不带",
         "empty": "画布上没有图",
@@ -5019,6 +5096,7 @@ export default interface Resources {
       "tables_columns_differ": "列名不一致，无法合并作图。",
       "tables_labels_collide": "这几个文件的名字分不开，没法合并作图。",
       "tables_limit_exceeded": "一次最多合并 {{max}} 个文件。",
+      "tables_percent_scale_mismatch": "同名列同时含百分数和普通数，无法安全合画。请先统一单位或分别作图。",
       "taf_disabled": "这个实验功能还没有开启。",
       "tex_command_missing": "这张图用了 LaTeX 排版（text.usetex），但当前渲染环境的 PATH 上找不到 {{command}}。这是系统里的 TeX 工具，不是 Python 包；装好 TeX 发行版后，如果刚装完，请重启 Tavotto 让它拿到新的 PATH，再重试。",
       "tex_compile_failed": "LaTeX 编译这张图里的文字时出错：{{line}}。这是 TeX 自己报的错，请检查文字或导言区（text.latex.preamble）。",
@@ -5517,8 +5595,11 @@ export default interface Resources {
       "canvasLineWidthBelowMin": "这条线只有 {{effective}} pt，要求至少 {{min}} pt。",
       "cjkFallbackMissing": "含中日韩字符的文字用了 {{family}}，没有声明回退字体，导出 PDF 里是方框。",
       "cjkFallbackUnaccepted": "含中日韩字符的文字由 {{face}} 画出（正文字体 {{family}}），不在规范接受的中文字体里。",
+      "conditionStyleMismatchColor": "同一个条件在这里是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
+      "conditionStyleMismatchMarker": "同一个条件在这里的标记是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
       "discouragedColormap": "色谱 {{cmap}} 不是感知均匀的，规范推荐 {{recommended}}",
       "elementOutsideFigure": "有元素超出图幅 {{mm}} mm，导出时会裁掉超出的部分。",
+      "errorbarColorMismatch": "误差线为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
       "exportRasterDpi": "导出 {{formats}} 用的 {{dpi}}dpi 低于当前检查阈值 {{min}}dpi",
       "fitWithoutCi": "有拟合曲线但没有置信区间填充带。投稿通常要求给出拟合的不确定度。",
       "fontBelowFloor": "图内文字的有效字号 {{effective}} pt 低于绝对下限 {{floor}} pt。",
@@ -5717,8 +5798,10 @@ export default interface Resources {
         "bar-baseline-truncated": "柱子的起点被截掉",
         "bar-without-errorbar": "柱状图没有误差棒",
         "cjk-fallback-missing": "缺中文字体回退",
+        "condition-style-mismatch": "同一条件在各子图里画法不同",
         "discouraged-colormap": "不推荐的色谱",
         "element-outside-figure": "元素超出图幅",
+        "errorbar-color-mismatch": "误差线颜色与所属数据不一致",
         "fit-without-ci": "拟合曲线没有置信区间",
         "font-below-absolute-floor": "字号低于绝对下限",
         "font-family-substituted": "字体被替换",
@@ -6622,6 +6705,19 @@ export default interface Resources {
       "overrideCount_other": "{{count}} 项图内修改",
       "ptHint": "原图 {{base}} pt × 缩放 {{scale}}%",
       "ptHintBad": "原图 {{base}} pt × 缩放 {{scale}}%，有效字号低于 6 pt，不满足出版可读性",
+      "rasterKind": "图的种类",
+      "rasterKindAuto": "自动",
+      "rasterKindLooks": {
+        "combination": "看起来是组合图",
+        "line_art": "看起来是线条图",
+        "photo": "看起来是照片"
+      },
+      "rasterKindName": {
+        "combination": "组合图",
+        "line_art": "线条图",
+        "photo": "照片"
+      },
+      "rasterKindTip": "自动判断的，不对可以在这里改",
       "replace": "替换素材",
       "replaceAction": "选择…",
       "replaceDescription": "图内修改无法带到新素材，清空前会先征求你的同意。",
@@ -7640,27 +7736,31 @@ export default interface Resources {
       "subLabels": "序号"
     },
     "chartBind": {
-      "addSeries": "添加系列",
+      "addSeries": "再加一条",
       "apply": "绑定计算图表",
+      "axesHint": "填原图坐标轴两端的刻度值",
       "axesNodes": "要替换的轴区域节点（每行一个）",
       "axesNodesHelp": "选择原图中的轴、刻度和标签区域；这些区域会按数据重算。未选择的注释与装饰保持原样。",
       "axis": {
         "x": "X 轴校准（两个参考值）",
         "y": "Y 轴校准（两个参考值）"
       },
+      "beforeUpgrade": "图表升级前（{{time}}）",
       "cancel": "取消",
       "categorical": "类别轴",
       "categoriesCol": "类别数据列",
       "colorbarNode": "色条区域节点",
-      "computed": "计算预览",
-      "confirm": "确认绑定",
+      "columnsFound": "已读入 {{count}} 行 · {{columns}}",
+      "computed": "重算预览",
+      "confirm": "应用到图上",
+      "confirmFailed": "这次没有写图表：{{error}}",
       "data": "数据（CSV / TSV）",
-      "dataPlaceholder": "x,y\n0,1.0\n1,2.0",
-      "errorColumn": "Y 误差列",
+      "dataPlaceholder": "直接从 Excel 或 CSV 粘贴，第一行是列名",
+      "errorColumn": "误差列",
       "fileLabel": "来源文件",
       "firstPosition": "参考位置 1（轴比例）",
       "firstValue": "参考数值 1",
-      "generating": "正在计算预览…",
+      "generating": "正在计算…",
       "gridData": "网格数据（每行一行数值）",
       "kind": {
         "bar": "柱图",
@@ -7674,6 +7774,7 @@ export default interface Resources {
         "addEntry": "添加条目",
         "custom": "保持脚本原样（不跟随）",
         "entries": "旧图例里的条目，从上到下（从 0 编号）。文字取场景里对应的文本，可自行修改。",
+        "entriesShort": "旧图例的条目（从上到下）",
         "entryIndex": "条目序号",
         "entryLabel": "条目文字",
         "follow": "跟随",
@@ -7686,11 +7787,18 @@ export default interface Resources {
         "removeEntry": "移除条目",
         "title": "图例区域（重算后的条目跟随各自的系列）"
       },
-      "menu": "绑定数据为计算图表",
+      "menu": "用数据重算这张图",
+      "more": "更多设置",
       "nodesLabel": "节点数",
       "numeric": "数值轴",
       "original": "原图",
-      "preview": "生成对照预览",
+      "otherMarks": "其他图元",
+      "pasteFirst": "先粘贴数据",
+      "pickColumn": "选一列",
+      "preview": "预览效果",
+      "previewHere": "填好右边，点「预览效果」在这里对照",
+      "previewNeeds": "先粘贴数据并选好 X、Y 列",
+      "previewReady": "点「预览效果」在这里对照",
       "rect": "绘图区（x y 宽 高）",
       "rectHeight": "绘图区高度",
       "rectWidth": "绘图区宽度",
@@ -7698,7 +7806,7 @@ export default interface Resources {
       "rectY": "绘图区 Y",
       "removeSeries": "移除系列",
       "restoredHelp": "数据、坐标轴与系列已预填。检查对照预览，确认后应用到当前图。",
-      "restoredTitle": "已读取 SVG 内的计算图表",
+      "restoredTitle": "已从图里读出上次的数据，核对后即可应用",
       "retryScene": "重新读取原图",
       "scale": "轴尺度",
       "scaleLinear": "线性",
@@ -7706,12 +7814,24 @@ export default interface Resources {
       "secondPosition": "参考位置 2（轴比例）",
       "secondValue": "参考数值 2",
       "series": "系列（节点 / x 列 / y 列）",
-      "seriesNode": "场景节点 id",
+      "seriesNode": "原图里的线",
       "seriesType": "系列类型",
-      "title": "绑定数据为计算图表",
-      "xColumn": "X 数据列",
+      "stepAxes": "对上原图的坐标轴",
+      "stepData": "粘贴数据",
+      "stepSeries": "选要重算的线",
+      "tag": {
+        "axis": "坐标轴",
+        "group": "组合",
+        "image": "图片",
+        "line": "线",
+        "marker": "点",
+        "rect": "色块 / 柱"
+      },
+      "title": "用数据重算这张图",
+      "to": "到",
+      "xColumn": "X 列",
       "xKind": "X 轴类型",
-      "yColumn": "Y 数据列"
+      "yColumn": "Y 列"
     },
     "confirm": {
       "docLossBody": "浏览器存储不可用或已满，切换后无法从「本机最近的排版」取回。仍要继续吗？",
@@ -8079,6 +8199,7 @@ export default interface Resources {
       "setPageSize": "修改画布尺寸",
       "setProp": "修改{{prop}}",
       "setPublicationProfile": "设置出版规范",
+      "setRasterKind": "修改图的种类",
       "shapeBuilder": "形状生成器",
       "showObject": "显示对象",
       "showObjects": "显示 {{count}} 个对象",
@@ -8269,6 +8390,7 @@ export default interface Resources {
       "aiFix": {
         "activity": {
           "ask_user": "正在向你提问",
+          "ask_user_to_install": "正在等你装好",
           "change_python": "正在新建 Python 环境",
           "check_package_availability": "正在查询这个包能装哪个版本",
           "convert_script": "正在生成可编辑版本",
@@ -8280,6 +8402,7 @@ export default interface Resources {
           "ignore_import_folder": "正在跳过这个文件夹",
           "inspect_environment": "正在检查 Python 环境",
           "install_packages": "正在安装 {{detail}}",
+          "install_system_component": "正在安装系统组件",
           "link_data_file": "正在接入数据文件",
           "list_dir": "正在查看文件夹",
           "list_environments": "正在查看 Python 环境",
@@ -8302,8 +8425,10 @@ export default interface Resources {
           "switch_execution": "正在调整运行方式",
           "thePackages": "需要的包",
           "try_import": "正在尝试导入",
-          "try_run": "正在试运行脚本"
+          "try_run": "正在试运行脚本",
+          "verify_candidate_environment": "正在用你的脚本验证新环境"
         },
+        "adoptCandidate": "你的脚本在新环境里能画出图了。要改用这个环境吗？",
         "busy": "已经有一个修复在进行",
         "cancel": "取消",
         "commandAria": "将要运行的命令",
@@ -8338,12 +8463,15 @@ export default interface Resources {
         "repairFolder": "脚本用到的项目外文件夹读不了，需要修复它的权限",
         "round": "第 {{n}} 轮",
         "running": "AI 正在查找原因…",
+        "searchConfirm": "允许",
+        "searchTitle": "AI 可能会把报错内容发去联网搜索，要允许吗？",
         "sendNo": "不发送",
         "sendNote": "AI 写的说明",
         "sendReview": "查看并发送",
         "sendSource": "需要附上脚本时，可在下一步勾选。",
         "sendTitle": "没修好，把情况发给我们？",
         "skip": "跳过",
+        "sourceBuildTitle": "这个包没有现成的安装包，要在你电脑上编译，可能要几分钟，也可能失败。",
         "stalled": {
           "cli_tool_not_delivered": "AI 的请求没有送达",
           "cli_waiting_approval": "AI 在等待批准",
@@ -8361,6 +8489,10 @@ export default interface Resources {
           "verify": "运行验证"
         },
         "stop": "停止",
+        "sysInstallConfirm": "允许安装",
+        "sysInstallTitle": "允许 AI 安装{{title}}（接下来系统会弹出授权框）？",
+        "sysManualDone": "装好了",
+        "sysManualSkip": "先不装",
         "taskTitle": "AI 修复",
         "useIt": "用它",
         "willInstall": "将要安装：{{packages}}"
@@ -9250,6 +9382,7 @@ export default interface Resources {
       "blockedGroupsSkipped_other": "组内有锁定对象，已跳过 {{count}} 个组",
       "building": "正在构建 {{name}}…",
       "buildingWithHint": "正在构建 {{name}}（{{hint}}）",
+      "chartFrameStale": "这张计算图表的配对渲染还没就绪，刚才的修改没有写入；等渲染完成后重试。",
       "clipMade": "已建立剪切蒙版",
       "clipNeedPathOnTop": "最上面的对象要是路径或封闭形状，才能当剪切蒙版",
       "clipNeedTwo": "至少选中 2 个对象才能建立剪切蒙版",
@@ -9331,7 +9464,6 @@ export default interface Resources {
       "quickLayoutDone": "已排好",
       "quickLayoutFailed": "这次没排好，再试一次",
       "quickLayoutFigureObstacle": "有元素放不下，这次没排",
-      "quickLayoutNoPreview": "没能生成对比预览，已直接排好",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
       "quickLayoutNoteInFigure": "这次排的是图内子图",
       "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",

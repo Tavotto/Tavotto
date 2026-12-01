@@ -145,9 +145,7 @@ def resolve_file(root: str | Path, path) -> tuple[str, Path]:
     base = projectenv.contained_path(root, "")
     if base is None:
         raise adf.DataSourceError("data_not_found")
-    found, _ = discover.walk_files(
-        Path(base), adf.TABLE_SUFFIXES + adf.LEGACY_EXCEL_SUFFIXES, scan_max=adf.PROFILE_SCAN_MAX
-    )
+    found, _ = adf.walk_data_files(Path(base), scan_max=adf.PROFILE_SCAN_MAX, want=rel)
     hit = next((f[0] for f in found if f[0] == rel and not Path(f[0]).name.startswith("~$")), None)
     if hit is None:
         raise adf.DataSourceError("data_not_found")
@@ -167,10 +165,11 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None) -> dict:
         raise propose_mod.ProposeError("propose_input_invalid", "sheet")
     hrow = None if header_row is None else propose_mod.parse_header_row(header_row)
     rel, file = resolve_file(root, path)
-    suffix = file.suffix.lower()
-    if suffix in adf.LEGACY_EXCEL_SUFFIXES:
+    # 读法的唯一出处：后缀在名单里看后缀，不在名单里按内容（`.out` / 无后缀 / 改了后缀的工作簿）
+    kind = adf.table_kind(file)
+    if kind == "legacy":
         return _base(rel, "unreadable", "data_excel_unsupported")
-    if suffix in adf.XLSX_SUFFIXES:
+    if kind == "xlsx":
         out = _base(rel, "ok")
         try:
             summ = adf.inspect_data_source(file, sheet, v2=True)
@@ -218,7 +217,8 @@ def _data_path(script_rel: str, data: str) -> str | None:
     joined = posixpath.normpath(posixpath.join(posixpath.dirname(script_rel), data))
     if joined in (".", "") or joined == ".." or joined.startswith("../") or joined.startswith("/"):
         return None
-    if not joined.lower().endswith(adf.TABLE_SUFFIXES):
+    # 只有名字：后缀在名单里或不在「明显不是数据」的闭集里；真不真由 `resolve_file` 的发现遍历判
+    if not adf.may_be_data_name(joined):
         return None
     return joined
 

@@ -74,6 +74,7 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   autoStopped: { phase: 'done', outcome: 'failed', reason: 'cli_waiting_approval' },
   approve: { card: { id: 'c1', kind: 'approve', summary: '把 numpy 降到 1.26。', details: '因为 ABI', reads: ['~/Desktop/data.csv'], not_read: 'x' } },
   approvePkgs: { card: { id: 'c1', kind: 'approve', summary: '建一个环境并装上 colorcet。', packages: ['colorcet'] } },
+  sourceBuild: { card: { id: 'c1', kind: 'approve', tool: 'install_packages', summary: 'built on your computer', packages: ['foo==1.0'], source_build: true } },
   command: { card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'Run this command', command: 'python -m pip install colorcet', cwd: 'scratch' } },
   commandOutside: {
     card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'x', command: 'make install', danger: true, reason: 'It writes to /opt/tools.', cwd: 'project', scripts: 3 },
@@ -81,6 +82,16 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   commandNoSandbox: {
     card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'x', command: 'conda install poppler', danger: true, cwd: 'scratch', scripts: 3 },
   },
+  sysInstall: {
+    card: { id: 'c1', kind: 'approve', tool: 'install_system_component', summary: 'x', component: 'vcredist_x64', title: 'Microsoft Visual C++ 运行库（x64）', why: '有些 Python 包需要它才能加载。', source: 'https://aka.ms/vs/17/release/vc_redist.x64.exe', danger: true },
+  },
+  sysManualLink: {
+    card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'msvc_build_tools', title: 'Microsoft C++ 生成工具', why: '缺 C/C++ 编译器，从源码编译 Python 包需要它。', link: 'https://visualstudio.microsoft.com/visual-cpp-build-tools/', how: '', manual: true },
+  },
+  sysManualCommand: {
+    card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'c_compiler', title: 'C 编译器', why: '缺 C 编译器，从源码编译 Python 包需要它。', link: '', how: 'sudo apt install build-essential python3-dev', manual: true },
+  },
+  serverSearch: { card: { id: 'c1', kind: 'approve', tool: 'server_web_search', summary: 'Allow the AI to send details of the error to a web search?' } },
   choice: { card: { id: 'c1', kind: 'choice', summary: 'data.csv 在哪个文件夹？', options: [{ id: 'a', label: '桌面' }, { id: 'b', label: '文档' }], allow_other: true } },
   pick: { card: { id: 'c1', kind: 'pick', summary: '请选一下数据文件。', pick: 'file' } },
   send: { card: { id: 'c1', kind: 'send', summary: 'AI 写的说明', wants_source: true } },
@@ -102,6 +113,24 @@ describe.each(['zh-CN', 'en-US'] as const)('一句话读懂（%s）', (lang) => 
 })
 
 describe('回答', () => {
+  it.each([
+    ['zh-CN', 'AI 可能会把报错内容发去联网搜索，要允许吗？', '允许', '取消'],
+    ['en-US', 'Allow the AI to send details of the error to a web search?', 'Allow', 'Cancel'],
+  ] as const)('联网搜索卡（%s）：文案走 i18n 不用后端兜底句；允许 / 不允许回 yes / no', async (lang, title, allow, decline) => {
+    await setLocale(lang)
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.serverSearch))
+    expect(card.querySelector('[data-title]')?.textContent).toBe(title)
+    const confirm = card.querySelector('[data-ai-fix-confirm]') as HTMLElement
+    expect(confirm.textContent).toBe(allow)
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'yes')
+    const ghost = Array.from(card.querySelectorAll('button')).find((b) => b.textContent === decline) as HTMLElement
+    await act(async () => ghost.click())
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
   it('修复 / 取消：回 yes / no；详情里有查看过哪些文件，没有「没读」固定行', async () => {
     const answer = vi.fn(async () => {})
     useAiFixStore.setState({ answer } as never)
@@ -248,6 +277,64 @@ it('确认卡的详情里列出将要安装的包（默认折叠）', async () =
   const card = await render(entry(CARDS.approvePkgs))
   expect(card.querySelector('[data-ai-fix-packages]')?.textContent).toBe('将要安装：colorcet')
   expect(card.querySelector('details')?.open).toBe(false)
+})
+
+describe.each(['zh-CN', 'en-US'] as const)('系统组件的卡（%s）', (lang) => {
+  it('提权安装：danger 主按钮「允许安装」、来源在可见区、理由折叠；点了才回 yes / no', async () => {
+    await setLocale(lang)
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.sysInstall))
+    expect(card.querySelector('[data-title]')?.textContent).toContain('Microsoft Visual C++')
+    expect(card.querySelector('[data-title]')?.textContent).toContain(lang === 'zh-CN' ? '授权框' : 'authorization dialog')
+    expect(card.querySelector('[data-ai-fix-source]')?.textContent).toBe('https://aka.ms/vs/17/release/vc_redist.x64.exe')
+    const confirm = card.querySelector('[data-ai-fix-confirm]')!
+    expect(confirm.getAttribute('data-variant')).toBe('danger-tinted')
+    expect(confirm.getAttribute('data-ai-fix-danger')).toBe('true')
+    expect(confirm.textContent).toBe(lang === 'zh-CN' ? '允许安装' : 'Allow install')
+    expect(card.querySelector('details')?.open).toBe(false)
+    expect(card.querySelector('[data-ai-fix-why]')).not.toBeNull()
+    expect(answer).not.toHaveBeenCalled()
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenCalledWith('script:plot.py', 'yes')
+    await click('[data-ai-fix-skip]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it.each(['sysManualLink', 'sysManualCommand'])('请你来装（%s）：一句理由 + 链接或命令 +「装好了」/「先不装」', async (name) => {
+    await setLocale(lang)
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS[name]))
+    expect(card.querySelector('[data-title]')?.textContent).toContain(lang === 'zh-CN' ? '缺' : '')
+    if (name === 'sysManualLink') {
+      const a = card.querySelector('[data-ai-fix-link]') as HTMLAnchorElement
+      expect(a.getAttribute('href')).toBe('https://visualstudio.microsoft.com/visual-cpp-build-tools/')
+      expect(a.getAttribute('rel')).toContain('noreferrer')
+      expect(card.querySelector('[data-ai-fix-how]')).toBeNull()
+    } else {
+      expect(card.querySelector('[data-ai-fix-how]')?.textContent).toBe('sudo apt install build-essential python3-dev')
+      expect(card.querySelector('[data-ai-fix-link]')).toBeNull()
+    }
+    expect(card.querySelector('[data-ai-fix-installed]')?.textContent).toBe(lang === 'zh-CN' ? '装好了' : 'I’ve installed it')
+    expect(card.querySelector('[data-ai-fix-skip]')?.textContent).toBe(lang === 'zh-CN' ? '先不装' : 'Not now')
+    expect(visibleSentenceCount(card, lang)).toBeLessThanOrEqual(1)
+    await click('[data-ai-fix-installed]')
+    expect(answer).toHaveBeenCalledWith('script:plot.py', 'yes')
+    await click('[data-ai-fix-skip]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('两个工具各有「正在…」一句话', async () => {
+    await setLocale(lang)
+    for (const tool of ['install_system_component', 'ask_user_to_install']) {
+      const card = await render(entry({ phase: 'running', activity: { tool, phase: 'start', detail: '', at_ms: 1 } }))
+      const title = card.querySelector('[data-title]')?.textContent ?? ''
+      expect(title).not.toBe('')
+      expect(title).not.toContain('activity.')
+      expect(title).not.toBe(lang === 'zh-CN' ? 'AI 正在处理…' : 'AI is working…')
+    }
+  })
 })
 
 describe.each(['zh-CN', 'en-US'] as const)('run_command 的卡（%s）', (lang) => {

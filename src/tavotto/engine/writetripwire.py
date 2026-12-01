@@ -375,6 +375,57 @@ def install(roots, *, display_base: str = "", redirect: tuple[str, str] | None =
         _state["installed"] = True
 
 
+SPAWN_EVENTS = (
+    "subprocess.Popen",
+    "os.system",
+    "os.exec",
+    "os.spawn",
+    "os.posix_spawn",
+    "os.fork",
+    "os.forkpty",
+    "pty.spawn",
+    "os.startfile",
+)
+
+
+def install_spawn_block() -> list:
+    """试跑「不许再起进程」的审计钩子的**唯一出处**（`fixtools.trial` 的守卫前导）：
+    写入绊线只管本解释器，子进程不在它的视野里，所以试跑里 subprocess / os.system / exec* / spawn* / posix_spawn / fork 一律拦。
+    回一个列表，被拦的事件名追加进去（调用方记账）。
+
+    matplotlib 在**空的字体缓存**上建字体表时会起 `fc-list` / `system_profiler`；起不来它自己处理（回退内置字体）。
+    这类调用照样被拦，只是不记进列表——否则 macOS / Linux 上每次试跑都会因为「起了别的进程」被判守卫拦截。
+    判据：命令名是这两个之一，且调用栈里有 matplotlib 的 font_manager。判据所需的函数全部以默认参数捕获，钩子不读全局。"""
+    spawns: list = []
+
+    def _font_probe(event, args, _getframe=sys._getframe, _basename=os.path.basename):
+        try:
+            argv = args[1] if event == "subprocess.Popen" and len(args) > 1 else None
+            first = argv[0] if isinstance(argv, (list, tuple)) and argv else argv
+            if _basename(os.fsdecode(first)) not in ("fc-list", "system_profiler"):
+                return False
+            frame = _getframe(2)
+            while frame is not None:
+                name = frame.f_code.co_filename.replace("\\", "/")
+                if name.endswith("/matplotlib/font_manager.py"):
+                    return True
+                frame = frame.f_back
+        except Exception:
+            pass
+        return False
+
+    def _no_spawn(
+        event, args, _events=SPAWN_EVENTS, _log=spawns, _probe=_font_probe, _deny=PermissionError
+    ):
+        if event in _events:
+            if not _probe(event, args):
+                _log.append(event)
+            raise _deny("Tavotto trial: starting other processes is not allowed")
+
+    sys.addaudithook(_no_spawn)
+    return spawns
+
+
 def install_isolation(directory: str, files, *, display_base: str = "") -> None:
     """隔离重放（写回校验）：脚本对 `files`（写回目标，项目里的原件）的**写**换到 `directory` 里的副本，别的写原样。
 

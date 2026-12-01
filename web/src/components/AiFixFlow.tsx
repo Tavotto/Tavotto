@@ -55,6 +55,26 @@ function CommandBlock({ card }: { card: AiFixCard }) {
   )
 }
 
+/** 系统组件卡上的「来源 / 官方链接 / 命令」：等宽、中性底色，和 `CommandBlock` 同一个样子 */
+function ComponentBlock({ card }: { card: AiFixCard }) {
+  const src = card.manual ? '' : card.source
+  const link = card.manual ? card.link : ''
+  return (
+    <div
+      data-ai-fix-component={card.component}
+      className="flex flex-col gap-1 rounded-md bg-surface-2 px-2.5 py-2 font-mono text-sm text-ink [overflow-wrap:anywhere]"
+    >
+      {src ? <span data-ai-fix-source>{src}</span> : null}
+      {link ? (
+        <a data-ai-fix-link href={link} target="_blank" rel="noreferrer noopener" className="text-accent underline">
+          {link}
+        </a>
+      ) : null}
+      {card.manual && card.how ? <span data-ai-fix-how>{card.how}</span> : null}
+    </div>
+  )
+}
+
 /** 选择题：每个选项是一颗按钮，点了就答（少一步确认）；`allow_other` 时多一行自己填 */
 function Choices({ fixKey, entry }: { fixKey: string; entry: AiFixEntry }) {
   const [typed, setTyped] = useState('')
@@ -268,9 +288,56 @@ function buildAiFixFlow(
   const card = entry.card
   switch (card.kind) {
     case 'approve': {
+      if (card.tool === 'install_system_component' && card.component) {
+        // 提权安装清单内的系统组件：醒目的 danger 卡，每次都问；授权由系统弹窗完成（可见区一句话 + 来源块，理由折叠）
+        return {
+          title: ft('sysInstallTitle', { title: card.title ?? card.component }),
+          slot: <ComponentBlock card={card} />,
+          details: card.why ? <p data-ai-fix-why className="m-0 break-words">{card.why}</p> : undefined,
+          primary: (
+            <Button
+              variant="danger-tinted"
+              size="md"
+              data-ai-fix-confirm
+              data-ai-fix-danger="true"
+              loading={busy}
+              disabled={busy}
+              onClick={() => void store.answer(fixKey, 'yes')}
+            >
+              {ft('sysInstallConfirm')}
+            </Button>
+          ),
+          ghost: skip(ft('decline'), 'no'),
+        }
+      }
+      if (card.tool === 'ask_user_to_install' && card.component) {
+        // 「请你来装」：一句为什么 + 官方链接或一条命令 + 两个按钮；「装好了」之后后端自己复验
+        return {
+          title: card.why ?? card.title ?? card.component,
+          slot: <ComponentBlock card={card} />,
+          primary: (
+            <Button variant="primary" size="md" data-ai-fix-installed loading={busy} disabled={busy} onClick={() => void store.answer(fixKey, 'yes')}>
+              {ft('sysManualDone')}
+            </Button>
+          ),
+          ghost: skip(ft('sysManualSkip'), 'no'),
+        }
+      }
       const isCommand = card.tool === 'run_command' && !!card.command
+      // 模型自带的联网搜索：整张卡只有一句话（文案走 i18n，不用后端的英文兜底句）
+      const isSearch = card.tool === 'server_web_search'
       return {
-        title: isCommand ? (card.danger ? ft('outsideTitle') : ft('commandTitle')) : card.summary,
+        title: isSearch
+          ? ft('searchTitle')
+          : isCommand
+            ? card.danger
+              ? ft('outsideTitle')
+              : ft('commandTitle')
+            : card.template === 'adopt_candidate'
+              ? ft('adoptCandidate')
+              : card.source_build
+                ? ft('sourceBuildTitle')
+                : card.summary,
         slot: isCommand ? <CommandBlock card={card} /> : undefined,
         details: (
           <>
@@ -307,7 +374,7 @@ function buildAiFixFlow(
             disabled={busy}
             onClick={() => void store.answer(fixKey, 'yes')}
           >
-            {card.danger ? ft('confirmOutside') : ft('confirm')}
+            {isSearch ? ft('searchConfirm') : card.danger ? ft('confirmOutside') : card.template === 'adopt_candidate' ? ft('useIt') : ft('confirm')}
           </Button>
         ),
         ghost: skip(ft('decline'), 'no'),

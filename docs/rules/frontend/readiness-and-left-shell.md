@@ -260,9 +260,9 @@ order: 240
   图例 + 7…10 pt 数据线时框内放不下；曲线横向不出框，这一处总是干净的）。
   看护：`components/left/stylePanel.test.tsx`、`lib/stylePresets.test.ts`、`store/styleBinding.test.ts`、`lib/migrate.style.test.ts`、
   `components/settings/profilesSettings.test.tsx`、`lib/styleSample.test.ts`。
-- **画布档的「配色」一节（ADR 0210 方向 A，入口默认关）**：`components/left/CanvasPaletteSection.tsx`，挂在
-  `CanvasStyleLayer` 的行之后，只在 `lib/paletteUi.paletteUi()` 为真时渲染（常量 `RECOMMENDED_PALETTE_UI = false`，
-  单测 / e2e 用开发键 `tavotto.dev.paletteUi = '1'`；打开是单独一个 PR）。方案下拉 = `ui/SearchSelect` 的 `grouped`
+- **画布档的「配色」一节（ADR 0210 方向 A，入口 2026-11-30 起随 1.0 打开）**：`components/left/CanvasPaletteSection.tsx`，挂在
+  `CanvasStyleLayer` 的行之后，只在 `lib/paletteUi.paletteUi()` 为真时渲染（总开关常量 `RECOMMENDED_PALETTE_UI = true`；
+  开发键 `tavotto.dev.paletteUi = '1'` 保留，常量为 `false` 时才起作用）。方案下拉 = `ui/SearchSelect` 的 `grouped`
   弹层（「适合这张画布」在前、期刊风格在「更多」）；↑↓ / 悬停经 `onActiveChange` 只改弹层底部的预览，回车 / 点选才
   写（`store/paletteActions`：色键表、各面板颜色 override、样式登记的让渡**一次 commit**，`releaseOwned` 注销样式写的那几格；
   手改过的不动并数出来）。中性灰、并组只建议，点了才写；第一次建表有同名不同身份的组时 `askConfirm` 问一次。

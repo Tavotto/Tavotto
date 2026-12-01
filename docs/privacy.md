@@ -190,6 +190,15 @@ names, private index URLs and package-manager logs are not telemetry properties.
 The installed desktop rendering runtime is bundled; describing package downloads
 does not mean that every desktop startup downloads that runtime.
 
+When "Fix it with your AI" finds that a Windows system component is missing (the
+Microsoft Visual C++ runtime), it can download Microsoft's official installer, but
+only from a fixed address built into Tavotto and only after you approve a card that
+names the component and its source. The request carries no project content; the
+installer's digital signature is checked before it is started, and the operating
+system, not Tavotto, asks you to authorize it. On macOS it opens the system's own
+Command Line Tools installer, and for other components it only shows you the
+official link or command to run yourself.
+
 ## Optional AI assistant
 
 The optional assistant is invoked only by the user, and only with an AI the user
@@ -230,12 +239,15 @@ deleted within an hour), are never added to your project, to usage statistics or
 diagnostics bundle, and go only to the AI you connected.
 When the project is checked against a journal, the request also carries that journal's
 name and figure requirements (font sizes, fonts, line width, figure widths, resolution).
-If you agree (Tavotto asks once per repair session, showing the exact text), AI repair can look up
+If you agree (Tavotto shows the exact text and asks again whenever that text changes), AI repair can look up
 an error on a few fixed public websites (PyPI, GitHub issues of the package's own repository, conda-forge
 and docs.python.org). Only the package name and one line of the error (exception type and message, with
 paths, user names, host names, e-mail addresses and secrets removed, at most 200 characters, written by
 Tavotto rather than by the AI) are sent, directly from your computer to those sites without credentials;
 answers are cached in Tavotto's data folder for an hour.
+If you also allow it (Tavotto asks once per repair session), the AI may use the web search built into
+the model you connected (currently only OpenAI's official API). The search queries are written by the AI
+and go to that model provider; Tavotto keeps only how many searches were made, not the queries.
 When AI repair meets a kind of failure it has fixed before on this computer, the request also
 carries up to three of those earlier fixes from *Remember what fixed it* (see below): the run
 arguments, the data path a file was pointed at, the environment variables a launcher set, or the

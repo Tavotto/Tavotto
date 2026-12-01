@@ -69,6 +69,8 @@ TaskResult 里三者各有字段，任务结局（completed / partial / needs_in
 - 模型生成或模型影响的代码不当作可信代码：safe 档是防意外的守卫，**不是沙盒**（不限网络、读、子进程、
   绝对路径写，见 `docs/implementation/ai-foundation/04-security-model.md`）。数据出图 v1 因此**不执行模型写的代码**：
   模型只给结构化的列映射建议，脚本由 Tavotto 固定模板生成。
+  （2026-11 修订，[0215](0215-data-figure-model-written-scripts.md)：「画图脚本由模板生成」不变；连了 AI 且打开 `ai.data_figure.prepare` 时，模型可以写**准备脚本**并由 Tavotto 在
+  候选目录的受限子进程里试跑——仍**不把 safe 档当沙盒**，用的是写入绊线 + 禁起进程 + 读白名单 + 断网 + 有就套系统沙盒，Windows 没有系统沙盒、C 层 / `ctypes` 绕得过，见 0215「已知盲区」。）
 - 有界修正受任务策略的预算约束，并复用 0127 的「无新根因不重试」原则；结果不确定（spawn 之后失联）时绝不自动重来（0132）。
 
 ### 五、1.0 收敛纪律的登记

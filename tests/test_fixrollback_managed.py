@@ -88,7 +88,7 @@ def real_transaction(monkeypatch):
     monkeypatch.setattr(projectenv, "probe_environment", lambda python, *a, **k: {"ok": False})
     monkeypatch.setattr(deprepair, "create_joint_plan", lambda *a, **k: _Joint())
 
-    def prepare(plan_id, on_event=None, *, claimed=False, confirmed_impact=None):
+    def prepare(plan_id, on_event=None, *, claimed=False, confirmed_impact=None, keep_candidate=""):
         project = str(_PROJECT["root"])
         job = deprepair._GenerationJob(
             progress_id="pid-1",

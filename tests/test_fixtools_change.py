@@ -541,7 +541,7 @@ def test_change_python_without_an_injected_executor_uses_the_default_one_and_pas
 
     seen = []
 
-    def default(req, cancel=None):
+    def default(req, cancel=None, keep_candidate=""):
         seen.append((req, cancel))
         return {"ok": False, "code": "python_change_unavailable"}
 
@@ -602,7 +602,9 @@ def _default_changer_with_apply_result(monkeypatch, result):
             base_python="/sys/python3.12",
         ),
     )
-    monkeypatch.setattr(pyversionfix, "apply_python_change", lambda plan, progress, cancel: result)
+    monkeypatch.setattr(
+        pyversionfix, "apply_python_change", lambda plan, progress, cancel, **kw: result
+    )
 
 
 def test_change_python_busy_install_is_a_retryable_env_busy_with_a_readable_message(
@@ -990,7 +992,7 @@ def test_change_python_cancelled_after_planning_does_not_start_the_change(box, m
     applied = []
     monkeypatch.setattr(pyversionfix, "plan_python_change", plan_then_cancel)
     monkeypatch.setattr(
-        pyversionfix, "apply_python_change", lambda *a: applied.append(a) or {"ok": True}
+        pyversionfix, "apply_python_change", lambda *a, **kw: applied.append(a) or {"ok": True}
     )
     monkeypatch.setattr(projectenv, "remembered", lambda root: None)
     r = call(ctx, "change_python", {"version": "3.12"})

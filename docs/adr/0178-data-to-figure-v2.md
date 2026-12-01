@@ -19,7 +19,7 @@ v1（ADR 0138 Phase 5）只读**一个 CSV**，只会折线 / 柱两种图，列
 ## 决定（2026-11-10，用户拍板）
 
 1. **被执行的画图脚本由 Tavotto 模板生成，模型只填「配方」。** 配方是闭集结构（`engine/ai_data_recipe.FigureRecipe`）：族（十二类科学问题）、
-   1–4 层图元（约 18 种）、汇总方式、坐标、列角色、`why`（给用户看的一句话，只显示、不进脚本）。**不执行模型写的代码**——ADR 0138 §四原样保持。
+   1–4 层图元（约 18 种）、汇总方式、坐标、列角色、`why`（给用户看的一句话，只显示、不进脚本）。**画图脚本不执行模型写的代码**——ADR 0138 §四对画图脚本原样保持（2026-11 修订，[0215](0215-data-figure-model-written-scripts.md)：读取与整理这一段可以由模型写一个**准备脚本**，在候选目录的受限子进程里试跑，默认关的子开关 `ai.data_figure.prepare` 后面；画图仍从配方出）。
    图型有限，但数据可核、结构必然可编辑；「模板画不了时让模型写」是以后单独立项的另一条路，本 ADR 不放开。
 2. **Agent 可只读整个数据文件**（范围钉在用户选的文件夹内，单次读取有大小上限），没有写文件、shell、网络工具（0147 §一）。
 3. **新脚本放数据文件夹下的 `tavotto_figures/`**；用户的数据文件永不改写、不移动、不复制进项目。
@@ -323,7 +323,7 @@ interval / trajectories / dose_response / profile）。批次 2 / 3 在本 PR �
 
 ## 不做的事
 
-显著性检验与统计结论；模型写 matplotlib（桑基、网络、地图等画不了就如实说「目前画不了」并给最接近的画法）；双 y 轴（量纲不同的量分面）；
+显著性检验与统计结论；模型写 matplotlib（桑基、网络、地图等画不了就如实说「目前画不了」并给最接近的画法；0215 的准备脚本是整理数据的脚本，不是画图脚本）；双 y 轴（量纲不同的量分面）；
 显微图像处理、多格拼版自动排版、联网查文献；遥测不收列名、路径、指令、图中文字（新事件攒到下次 `CONSENT_VERSION` 升版）。
 
 ## 后果
@@ -802,6 +802,60 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 ### 百分数单位与误差定义（2026-11-28）
 
 文本数值列已由整列解析确认是百分数时，出图轴和趋势图图例保留 `%`（不重缩放）；普通小数、混合写法不猜。小表和流式读使用相同的整列判据；已写出的百分号不重复添加，现有下划线单位后缀仍按原规则。现成误差列的确认不等于重算统计量。
+
+## 修订（2026-11-30）：数据出图有自己的开关 `ai.data_figure.enabled`（本次行为不变；缺省跟随 `ai.taf.enabled`）
+
+原先「全部在 `ai.taf.enabled` 后面」其实管着三件事，现在拆开，三件事各归一个开关：
+
+1. **「从数据到图」v2 的入口与接口** → `ai.data_figure.enabled`（读法唯一出处 `engine/ai_data_gate.py`）：`/api/ai/data-files`、`data-understanding`（GET / POST）、`data-overview`、`data-figure/data-digest`、`data-progress/<rid>`（含 `cancel`）、`data-figure/propose`、`data-figure/understanding/<id>`、`data-figure/thumbnail/…`、`data-figure/discard`、`data-figure/commit`，脚本清单（`/api/registry`）里的 `generated_from`，以及前端首页左卡、工作台「数据」页、数据页画出的图换误差种类（能力接口新字段 `data_figure_enabled`，`tafFlagStore` 读它；字段缺失 = 关）。关着时仍是 404 + `taf_disabled`（码不改名）。
+2. **助手面板旧的「从数据出图」表单**（`POST /api/ai/data-figure`，v1；前端 `AiPanel` 的 `tafEnabled` 读 `taf_enabled`）→ 仍是 `ai.taf.enabled`。
+3. **改图助手用外部命令行时走候选副本**（`ai_bridge._taf_enabled`）→ 仍是 `ai.taf.enabled`。
+
+**语义**：`ai.data_figure.enabled` 是显式布尔值时以它为准；键不存在或不是布尔值（"true"、1 都不算）时取 `ai_data_gate.default()`——本次它就是 `ai.taf.enabled`，所以所有用户的行为逐字不变（没开实验开关的仍是关，开了的仍是开）。缺省值从哪里来只在 `default()` 这一处，将来改默认只改它。本机缓存键 `tavotto.taf-enabled` 不改名（缺省期两个开关同值，升级用户不会多闪一次）。
+
+## 修订（2026-11-30）：按文件**内容**认数据文件，不只看后缀（`ai_data_figure.table_kind` / `walk_data_files`）
+
+来源：维护者要求「以数据格式为判定依据」。此前总闸是后缀名单 `TABLE_SUFFIXES`，`.out` / `.log` / `.res`、没有后缀、后缀写错的文件，内容再规整也不出现在数据页里（2026-11-28 那一节把 `.out` 留着不收，理由是项目里常有同名的二进制，进了白名单只会多出一堆「读不了」——本节的做法正是让它们**不列**，而不是列成读不了）。
+
+1. **读法只有一个出处：`table_kind(path)`**，结果 `csv` / `tsv` / `text` / `xvg` / `jsonl` / `xlsx` / `legacy`（`.xls` / `.xlsb`，拒绝读）/ `None`（不是数据文件）。
+   * 后缀在 `TABLE_SUFFIXES` 或旧 Excel 名单里：只看后缀、不碰文件系统，**与以前逐字相同**（`.csv` 里装着别的东西也仍按 `.csv` 读，不被内容「纠正」）。`TABLE_SUFFIXES` 本身一个字没动。
+   * 后缀不在名单里（含没有后缀）且不在下面的闭集里：只读开头 `SNIFF_HEAD_BYTES`（64 KiB）按内容判，**只会得到 `xlsx` / `csv` / `tsv` / `text` / `None`**——不认内容是 `.xvg` / JSON Lines 的未知后缀文件（它们要整份改写文本，靠后缀才不误伤）。
+2. **判据（保守：宁可不列）**。
+   * `xlsx`：文件头是 zip（`PK\x03\x04`）且 `xlsxread.XlsxBook` 打得开、至少一张表；成员数 / 声明与实际解压大小 / 重名 / 加密 / 路径穿越 / DOCTYPE 的防护全在 `XlsxBook` 里，这里不另写一份、也不绕过；任何 `XlsxError` = 不是数据文件（不报错）。不是工作簿的 zip 不是数据文件。
+   * 文本表：开头按整行截断（避开半个多字节字符与截断的末行）→ 魔数（PNG / PDF / ELF / SQLite / gzip 等）与 NUL / 控制字符占比（与 `read_text_table` 共用 `_ctrl_heavy`）→ 编码（`decode_text`，UTF-8 / BOM / UTF-16 / GB18030）→ 以 `<` `{` `#!` `%PDF` 开头的不收 → 再按种类逐个用**同一套** `_detect`：`.csv` 规则找到逗号 / 分号分隔 → `csv`；`.tsv` 规则找到制表符 → `tsv`；`.txt` 的通用嗅探找到空白分隔 → `text`。判据以**结构一致性**为主（2026-11-30 用 91 份真实表实测后从「数值格过半」改成这样：原判据漏了 `fmri` / `tips` / `Titanic` 这类文字分类列多的表和只有几行的小表）：
+     * 有明确分隔符（`csv` / `tsv`）：数据块里各记录列数一致、≥ 2 列、≤ `MAX_COLUMNS`、记录数 ≥ `SNIFF_MIN_RECORDS_EXPLICIT = 4`（表头 + 3 行数据；实测最小的真表 `percent_strings` 是表头 + 6 行），且**至少一列是数值列**（该列非空格多数是数，单个百分数 `52.3%` 算数）。不再要求全表数值格过半，也不拒收「整列同值」（单位列、批次列、尾部多出的空列都常见）。没有数值列的 CSV 形状日志（时间戳, 级别, 消息）、英文散文、清单一律不收。
+     * 只有空白分隔（`text`，散文风险高，更严）：记录数 ≥ `SNIFF_MIN_RECORDS = 5`；块里数值格占 `SNIFF_MIN_NUMERIC_SHARE = 0.5` 以上；没有「整列都是同一个纯标点记号」的列（`key = 1` 的 `=`、竖线表格的 `|`，判的是记号的形状而不是「同值」）；不是 `name: 5` 一类的键值清单。
+     * 都要：数据块占非注释行的 `SNIFF_MIN_BLOCK_SHARE = 0.5` 以上（前面可以有仪器的说明行，散文夹着几行数字不算）；`RaggedLayout`（列数对不上）不收。
+   * **同内容读出同表**：内容认出的文件按它的种类读——`table_kind` 给 `csv` / `tsv` / `text`，`_effective_suffix` 把它换算成 `.csv` / `.tsv` / `.txt` 交给 `read_text_table`，所以同一份内容无论叫 `t.csv` 还是 `t.rawdata`，读出的状态、错误码、表头行、列、行都逐项相同（含「没认准、要点表头行」的 `two_row_header`：两种名字都是 `unsure` / `data_header_invalid`）。
+   * 取舍：**只有一列的数字清单不收**（没有横轴也没有分组，没法画，而这类文件更常是别的东西；`.txt` 本来也不认）；数据块之后还有别的尾行（页脚）的不收（与 `.txt` 的 `data_ragged` 同一类，用户把它改成 `.txt` 就能走「指定表头行」）。
+   * 整份读下来才发现是 `data_not_table` / `data_binary` / `data_empty` 的，文件夹摘要与 `/api/ai/data-files` 直接**不列**（`NOT_DATA_CODES`，只对后缀不在名单里的文件；名单内后缀照旧报出来）。
+3. **明显不是数据的后缀不看内容**（闭集 `NEVER_DATA_SUFFIXES`，小写带点，与 `TABLE_SUFFIXES` 不相交）：源码 / 脚本（内容是代码，行宽碰巧整齐也不是数据）、文档 / 标记 / 配置（含 `.json` / `.xml` / `.md` / `.yaml`，散文或键值）、图片 / 音视频 / 字体（二进制）、压缩包 / 可执行 / 库 / 编译产物 / 镜像（二进制）、二进制数据容器（`.npy` / `.h5` / `.parquet` 等本链路不读）、编辑器与系统的临时文件。**不含** `.log` / `.out` / `.res` / `.dat`。隐藏文件、Excel 锁文件 `~$*`、`PRUNE_DIRS` 与 Tavotto 自己的输出目录（`tavottofile` 等）、链接、FIFO / 设备照旧不进。
+4. **发现**：`walk_data_files(root, legacy=, scan_max=, want=)` 在 `discover.walk_files`（遍历规则仍只有那一份，新增可选参数 `others` / `skip_suffixes` 只回传候选、不读）之上，把候选按相对路径排序后只嗅探前 `SNIFF_MAX_FILES = 200` 个（顺序确定，两次发现看到同一批），其余不看、`truncated` 置真（文件夹摘要的 `truncated_reason` 是 `scan`）；超过 `MAX_BYTES` 的与空文件不看；结果按（路径、字节数、mtime、inode）缓存（≤ 4096 项）。`want`（相对路径）= 指名查找：只嗅探那一个、不受个数上限限制，所以 `resolve_file` / `with_explicit_table` 这类按路径查的地方不会因为根目录不同（项目根 vs 所选文件夹）名额不同而互相矛盾；路径仍只认遍历实际列出的项，不拿请求里的字符串拼路径。
+5. **大文件**：未知后缀的文本表超过 `SMALL_BYTES` 也自然走现有的大表流式路径（`read_text_table` 本来就不看这类后缀），嗅探只看开头 64 KiB；内容认出来的大表同样受 `PROFILE_LARGE_BYTES` 预算。工作簿仍只认小表（`xlsxread.MAX_BYTES`）。
+6. **分派点**（全部改走 `table_kind` / `walk_data_files`，不留按后缀分叉的旁路）：`inspect_data_source`（v2 才按内容；v1 逐字不变）、`profile_folder`、`ai_data_overview.resolve_file` / `overview` / `_data_path`（脚本来源注释里的数据路径只有名字，用纯字符串的 `may_be_data_name`）、`ai_data_propose.with_explicit_table` / `_read_merged`、`ai_data_roles` 的表头预览闸、`ai_data_template._is_xlsx` / `_merged_reader_expr`、`app.py` 的 `/api/ai/data-files?formats=all`（默认只列 CSV 的分支不变）、前端 `fileRows` / `isLargeFile`（按响应里有没有 `sheets` 键判工作簿，`isWorkbook(path)` 保留作后缀名单的镜像）。
+7. **父进程读到的表与生成脚本读到的表同一口径**：选「种类写进摘要、脚本只照抄」，不在脚本里再嗅探。文本表：未知后缀走的就是 `.txt` 那条读法，摘要里的 `delimiter` / `header_row` / 编码本来就以字面量写进脚本（`_reader_expr`），脚本不看后缀。工作簿：`_summarize_book` 把 `DataSummary.kind = "xlsx"` 记进摘要（不进 `to_dict`，对外响应不变），`_is_xlsx` 读它，于是脚本用 `read_xlsx`。公共运行时模块**没有变**（没有任何经 `inspect.getsource` 内嵌的函数被改），`PINNED_RUNTIME_NAME` 不动；`tests/test_ai_data_recognize.py` 看护「公共模块里读出来的 == 父进程读出来的」与端到端 `data_check == "verified"`。
+8. **安全与隐私**：只读，不写数据目录；不执行任何文件；嗅探用 `O_NOFOLLOW` + `lstat` 只认普通文件；遥测 / 日志不记文件名、列名、内容（本节没有新增任何遥测）；不放松任何现有上限，`xlsxread` 防护一条不少。无新增错误码、无新增界面元素或文案。
+9. **没做**：未知后缀的 `.xvg` / JSON Lines / 旧 Excel 内容识别；内容认出来的文件的「改后缀」引导；嗅探个数上限与头长度不进设置。
+
+## 修订（2026-11-28，维护者批准）：每个类别一个值——排序点图与排序柱图（`ai_data_recipe._ranking_shape`、`ranking_points` / `ranking_bar`）
+
+**起因**：`类别, 数值` 一行一个类别、没有现成误差列的表（问卷计数、成分占比、各城市人口）只能得到分布图（`ecdf` / `box_points_single` / `hist`），那是错的图——一个类别一个值，没有「分布」可看。ADR 里的 `ranking` 族没有模板（`RENDERABLE` 不动、`FamilySpec("ranking")` 的规格不碰），所以这一步在 **comparison 族**里加两个备选码，复用它已有的 `recipe.order`（`value_desc` 按类别均值排）。
+
+**触发**（`_ranking_shape`，规则路，没人点名时；只在 `_summarised_shape` 为 None 即没有配上对的现成误差列时才问）：全部满足——① 带行数据的小表、不是大表 / 把列当分组 / 个体编号；② 恰好一个画的数值列、没有有序横轴；③ 类别列恰好一个：`cats` 只有一列就是它，没有分组列时是表里恰好一个「每行一个名字」的文字列（`_label_columns`，从 `_summarised_shape` 原样抽出共用，判据不变）；④ 每个类别恰好一行（`_one_row_per_cell`，与已汇总的表同一份判据）、画出来的类别 2–`MAX_RANKING_ITEMS`（30）个。有误差列（配得上的仍走 `points_err` / `bar_err`，一个字节不变）、同一类别两行、有有序横轴、31 个及以上类别都不触发，结果与从前相同。
+
+**备选**：`ranking_points` = `[points, none, main]`、`order=value_desc`；`ranking_bar` = `[bar, none, main]`、`order=value_desc`，**只在画的每个值 ≥ 0 时给**（线性轴、柱从 0 起才诚实；有负数只给点图）。界面名字与那一句是维护者批准的原文：「排序点图」「每个类别一个值，从高到低排好，看谁高谁低。」、「排序柱图」「每个类别一个值，从 0 起画，用柱的高低比较。」。默认从高到低；「保持表里的顺序」的切换这次不做。
+
+**实际顺序与原因**：`ranking_points` 是推荐；`ranking_bar` 排在**所有含原始点的备选之后**，即 `ranking_points` → 原来的分布类备选（`ecdf` 等，留着当备选）→ `ranking_bar`。原因：`enforce_order` 的 `bar_before_raw_points`（含原始点的画法先于只有柱的画法）是有意的原则，按「只有柱」分区、对整张列表生效；`ranking_bar` 是 bar-only，所以被挪到最后。没有为这两张卡改它的落点；「条形第二」与它冲突，交维护者决定以后要不要动。
+
+**护栏**：`validate_recipe` 里 comparison 的横轴类别列原本只认 `s.groups`（有重复取值的文字列），一个名字一行的标签列一律 `column_type_mismatch`。现在**只对「comparison 族 + `order` 为 `value_desc` / `value_asc` + `err` 为空」这一种配方形状**多认 `label`（`_is_ranked`；已汇总表的 `err` 先例同理），同时收紧：这种形状下类别列若不是分组列，取值规则 `_rank_problems` 要求画的行里每个名字恰好一行（`_one_row_per_cell`）、2–30 个。拒绝码只用现成的：不是每个名字一行 = `column_type_mismatch`（`x`，detail `one_row_per_label`）；超过 30 个 = `ranking_too_many_items`。**没有新增拒绝码、没有新增界面文案**；规则路自己生成时本来就满足这两条，用户看不到它们，它们是给模型 / 手写配方兜底的。`as_given` 与别的族的行为不变（用例锁住：同一份「每类多行 + 标签列」配方在 `as_given` 下仍是 `column_type_mismatch`）。
+
+**叫法**（2026-11-30 维护者同意）：`ranking_bar` 的卡片原先叫「排序条形」、说明写「用条的长短比较」，而图画的是竖着的柱、依据那一行也写「每行一根柱」；改叫「排序柱图」，说明是「每个类别一个值，从 0 起画，用柱的高低比较。」。英文「Ranked bars」不变。
+
+**两处出图细节**（真页面上看出来的）：① 画的值全是正数、最大 / 最小 ≥ `RANKING_LOG_RATIO`（1000，三个数量级）时，`ranking_points` 用对数纵轴（`scale=log_y`），这种表不给 `ranking_bar`（柱从 0 起，配不了对数轴）；有 0 或负数的仍是线性轴。② 类别名横着摆会相碰时才转：≤ 12 个斜放 45°，更多的竖放并把刻度字号收到「一个类别的宽度放得下一行字」（不小于 5 pt）；不相碰的图与此前逐字节相同的画法。③ 排序图的类别轴不画短刻度线（不带信息，朝内时扎进柱子里）；点图纵向上下各留一成，最高 / 最低的点不贴边框（柱从 0 起，不加）。这段只写在排序配方（`_is_ranked`）的脚本里，别的比较图不变。
+
+**连带**：`CANDIDATE_CODES` 加两个码；看图目的归 `compare_groups`（`FAMILY_PURPOSE` 本就按族）：`ranking_points` 进 `_RAW_COMPARE`（与 `points_err` 同属排前的点类画法）、`ranking_bar` 进「也回答」（不上提）；`WHY_NOT` 不加码，没有适用理由时 `why_not` 为 None。依据句复用 `points_err` / `bar_err` 的主句「按 N 行绘制，每行一个点 / 一根柱」，不带「误差线取自…」那半句（`web/src/lib/dataBasis.ts`，`RANKED`）；后端 `facts` / `unplotted` / 指纹核验不变。推荐考卷 harness（`tests/support/data_figure_recommend.py`，判据路径，改动压到最小）：考卷早就预留了 `ranking_bar` / `ranking_points` 这两个名字，所以备选码直接叫这两个名字；它们在 `METHODS` 里从 `no_template`（族 `ranking`）变成 `coded`（族 `comparison`——画在 comparison 族里，`ranking` 族仍没有模板、`RENDERABLE` 不动）；`classify` 把「comparison + `order` 排序」归到它们；`legal_universe` 像 `*_err` 一样直接取规则给的那份配方；响应的 `values` 不带 `order`，`rules_run` 按码认。考卷 json 的答案一个字没改。实测（41 条、规则臂）：第一名命中 28 → 30（RC-P05B、RC-H08），任一备选命中 31 → 33，违规推荐 3 → 3、违规出现 6 → 6；RC-P05A / RC-H04 第一名从 `ecdf` 变 `ranking_points`，两者前后都不在标准答案里、也不是违规。`test_ai_data_purpose` 里钉死的 28 / 31 随之改成 30 / 33。右栏「分组」一行没有改（备选里的分布类仍是不分组的单组画法）。
+
+**没做**：「保持表里的顺序」的切换（控件位置要先给维护者看页面）；每类一个值但有两个以上数值列、多个分组列、大表、合画的排序图；类别多于 30 个时的「只取前后若干」。
 
 ## 修订（2026-11-30）：列名里的复合单位不拆（`ai_data_figure.unit_suffix`）
 

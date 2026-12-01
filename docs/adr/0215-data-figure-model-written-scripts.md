@@ -176,3 +176,85 @@ C 档不在第一期。
 - Windows 没有系统沙盒；`run_python` 在 Windows 上只靠进程内守卫（0197 已接受的同一条风险）。
 - 外部 CLI 的沙盒与写入行为是 CLI 的行为，不是 Tavotto 的保证；只在 macOS 实测过一次（风险登记 R-03）。
 - 模型写的准备脚本「算得对不对」没有任何自动核对；用户能做的是打开脚本看，以及看「读进 / 写出 / 丢掉」的行数。
+
+## 接线第 1 期：会话层与接口（2026-11-30，只有后端）
+
+范围：把已合入的内核（`ai_data_prepare`）接成**会话 + HTTP 接口**。**没有界面入口**，默认关；前端、文案、隐私说明放哪里与长什么样、与出图提交的原子合并、`ai_data_propose` 的接线都在后面的 PR。
+
+**进程边界（核实结论）**：循环在 Flask 进程的工作线程里直接 `loop.run`，与修复会话同形（[0149](0149-fix-toolbox.md) D2b「内置执行器的循环在本进程线程里跑」）。
+0147 §一说的「独立子进程」是改图 / 转换那两套工具集的跑法，不是对所有任务的要求；0215 第二节（候选目录 + 绊线 + 系统沙盒）与第四节都没有要求循环在子进程。
+本任务的理由是**两个父进程回调**：`run_script` / `check` 要用 `fixtools.trial.run_python` 与候选目录的账（输入 / 输出 sha256、两次字节相同），这本来就只能在父进程里做；循环本身只调模型、调工具。三条必须成立且有用例看护：
+模型写的代码只经 `trial.run_python` 的受限子进程（循环线程里没有 `exec` / `import` 它）；密钥只在内存（`HttpModel` 与会话的 `Redactor`，写进 `prepare.py` 的内容含密钥就拒写）；`agent_runner` 与新模块保持纯标准库（Flask 父进程 import 链）。
+没有 IPC，`ai_data_prepare.inprocess_agent` 只剩测试用。
+
+**开关**：两个都显式 `true` 才可用（子开关 `ai.data_figure.prepare`，读 `config.ai_settings()["data_figure"]["prepare"] is True`；与在途 #2422 把数据出图总开关挪进去的 `ai.data_figure` 同一命名空间），缺一个一律 404。总开关（现在读 `ai_figure_edit.enabled()`，`app._data_prepare_gate` 里一处；`taf_disabled`）与本功能自己的子开关 `ai.data_figure.prepare`（`prepare_disabled`，默认关）。
+
+**状态机**：`running`（`phase` ∈ reading / writing / running / checking）→ `ready` / `failed`（`reason`）/ `cancelled`；`ready` →（接着说）`running` → `ready`；`ready` →（采用）`adopted`。
+`phase` 闭集：`reading writing running checking cancelling`。`reason` 闭集：`max_turns budget tool_error_loop auth quota refused network internal cancelled timeout check_not_passed`。
+
+**接口**（会话鉴权照常，sid = 12 位小写十六进制、按项目隔离）：`POST /api/ai/data-prepare/start`（`{data, instruction?, client_request_id?}`）、`GET /api/ai/data-prepare/<sid>`（轮询）、
+`POST …/<sid>/cancel`、`…/continue`（`{instruction, client_request_id?}`）、`…/adopt`、`…/discard`。轮询只有闭集码与整数：`{sid, state, round, phase, reason, last_round, has_result, budget: {turns, tokens, seconds, checks: [已用, 上限]}, result?: {rows_in, rows_out, dropped_rows, columns, numeric_columns, accounting, determinism}}`；
+不含文件内容、列名、路径、用户的话、模型的话、脚本输出。稳定码：`prepare_disabled prepare_no_connection prepare_source_invalid prepare_input_invalid prepare_busy prepare_not_found prepare_not_ready prepare_budget_exhausted prepare_python_unavailable`，
+加内核已有的 `prepare_exists prepare_candidate_changed prepare_target_exists data_changed figures_dir_unusable prepare_names_exhausted data_folder_not_writable disk_full`。
+
+**上限与累计**：总量取第五节（32 轮 / 80 万 token / 900 s、试跑 ≤ 6、check+finish ≤ 3；数据原文累计 ≤ 384 KiB、脚本输出累计 ≤ 120 000 字符）。**同时运行 ≤ 2 个会话，运行中 + 待采用 ≤ 8 个，同一份数据已有一个在跑再起 = `prepare_busy`**；终态的只留最近 8 个。
+**接着说**（本 ADR 2026-11-28 修订第 3 条）= 同一个会话 id、新的候选目录（放上一个 `ready` 候选 `prepare.py` 的原字节）、新的一轮 `run_task`；第 N 轮的上限 = 总上限 − 前面各轮已用，
+**七项都累计不重置**：轮数、token、墙钟（各轮实际运行时间之和，用户看结果的空闲不算）、check 次数、试跑次数、数据原文累计量、脚本输出累计量（后四项经 `PrepareHooks.resume` 带进 `PrepareSession`）。
+再跑一轮前先算剩余：轮数 < 2、token < 20 000、墙钟 < 50 s（`Checker.check` 全量那一遍的最短要求）或 check 次数已满 = `prepare_budget_exhausted`，**一次模型请求都不发**。
+这一轮失败 / 取消 / 超限：只删新目录，会话回到 `ready`，上一轮的可用结果原样保留（轮询的 `last_round` 记这一轮的结局）；成功才换过去并删旧目录。续跑期间 `ready` 的结果不对外（不能采用、不能再接着说、不能弃用，`table_path()` 回 None）。
+首条消息改为说明 `prepare.py` 已存在，并带上本任务里之前**成功轮次**的用户请求（已发给过同一个 AI，不是新增外发内容；失败 / 取消的那一轮的话不列，因为脚本没有回答它）。
+
+**取消**：经 `ai_tasks.cancel`（与「进入提交」互斥的那道门，不另置旁路 Event）。第一轮 = 会话 `cancelled`、候选清掉；「接着说」那一轮 = 只放弃这一轮，会话回到 `ready`。取消的 Event 一路传给 `fixtools/trial.run_python(cancel=…)`（可选参数，缺省 None 时行为逐字不变）：等子进程时每 ≤ 0.1 s 看一次 Event，置位就走**与超时同一条**收场路径（POSIX 杀进程组 / Windows `proc.kill()`、收尾、清理），返回 `status: "cancelled"`（与 `timeout` 可区分，调用方不把它当脚本失败喂给模型）；沙盒、读写白名单、`tamper`、环境、资源上限一行没动。循环在两次模型请求之间停。置位到线程收尾之间仍有一小段，期间轮询是 `state: running`、`phase: cancelling`（闭集值）；停下后第一轮变 `cancelled`（候选清掉），接着说的那一轮回到 `ready`。
+
+**清理**：候选目录超龄（24 小时）由 `prune_expired` 删（建新候选时与启动时各一次，只按年龄，不清「不是我的」——两个 Tavotto 进程可能共用数据目录）；会话表里待采用超龄 / 候选目录没了的会话下次访问时摘掉；失败 / 取消 / 超限即时删；进程退出没有额外动作（线程是 daemon，残留靠超龄清理，同修复会话）。
+采用只一次（`adopting` 门 + 终态 `adopted`，重复点击不会得到 `_2` 号副本），失败（目标已存在 / 目录不可用 / 写失败）会话仍是 `ready`、结果还在、项目里不留半套。
+
+**隐私与记录**：日志只记会话号、状态与闭集码、轮数，不记指令、文件名、路径、列名、脚本、模型输出；异常只记类型名（不带 traceback，路径会出现在消息里）。不发遥测事件。任务历史库里的 `user_intent` 是占位 `data_prepare`（用户的话只在内存里）；
+但任务契约的 `input_refs` 带数据文件的项目相对路径，与别的数据任务一样落在本机的任务历史库里（不进日志与遥测）。解释器 = `pool.resolve_worker_python(项目, discover=False)`，失败 = `prepare_python_unavailable`。
+
+**下一个 PR（采用与出图提交合并）需要的接口**：`SESSIONS.table_path(sid, scope)`（`ready` 才有）、`SESSIONS.roles(sid, scope)`（模型建议的画法，列名）、`SESSIONS.adopt` 里的 `dp.adopt`（现在只采用「脚本 + 表」；要与画图脚本同一事务，需要把 `adopt` 拆成「准备」与「新建」两步，或让 `ai_data_task` 的提交接收一组要一起新建的文件）、
+`SESSIONS.public()`；`ai_data_propose` 要能接受「表在候选目录而不在项目里」的输入（现状只认项目内的表）。
+
+**凭据文件名（2026-11-30，只收紧）**：`fixtools/readscope.DENY_NAME_PATTERNS` 补了精确文件名（`kubeconfig aws_credentials known_hosts authorized_keys passwd shadow wallet.dat auth.json oauth.json`，`credentials` 本已有）与「主干恰好是 `secret secrets token tokens apikey api_key api-key access_token refresh_token password passwords`、扩展名是 txt csv tsv json yaml yml toml ini cfg conf xml xls xlsx dat log md properties（或没有扩展名）」。**不是「任意扩展名」**：第一版写成 `token.*` 时，严格试跑的进程内守卫（共用这张表）把标准库的 `token.py` / `secrets.py` 与 `.pyc` 也拦了，`import tokenize` / `import secrets` 直接失败（`test_ai_data_prepare.py` 与 `test_fixtools.py` 里 5 个用例变红），所以排除代码类扩展名；
+文件名一律不分大小写比；**不做子串匹配**（`tokens_per_layer.csv`、`secretion_rate.csv` 仍可读）。`ReadScope` 被修复会话、转换上下文、`trial` 的 `strict_deny`、CLI 权限规则（`deny_spec`）共用，收紧对它们同样适用。看护 `tests/test_readscope_name_rules.py`。
+
+**AI 历史列表（现状，未改）**：列表端点是 `GET /api/ai/history`（`ai_history.list_sessions`）。现有的排除只有行上的 `plan_only` 标记（修改方案的候选会话，由 `ai_bridge` 起会话时写），**没有按 `task_type` 过滤**；数据出图 v2、转换成可编辑脚本的任务行现在都在列表里，前端按 `task.task_type` 渲染（数据出图有专门的状态文字，其余走通用）。`data_prepare` 的行（`prompt` 为占位 `data_prepare`、`script` 为空）同样会出现，前端对未知 `task_type` 怎么显示未验证。要排除需要给 `run_task` 的登记加 `plan_only` 一类的标记（动 Task Core），或给列表加按类型过滤（动 `ai_history`），都不在本期。
+
+## 接线第 2 期：出备选读候选表，采用与出图提交合成一步（2026-11-30，只有后端）
+
+范围：`/api/ai/data-figure/propose` 能读第 1 期整理好的表，`/api/ai/data-figure/commit` 把准备脚本、整理好的表、画图脚本**一次新建、要么全有要么全无**。**没有界面、没有用户可见文案、不动 i18n**；两道开关（总开关 + `ai.data_figure.prepare`）都要开，不带 `prepared` 的请求逐字不变。
+
+**输入形状**：`propose` 的请求体多一个 `prepared: <会话 sid>`，与 `table` / `tables` / `sheet` / `header_rows` 互斥（给了 = 400 `propose_input_invalid`）；`folder` 忽略，取原始数据所在的文件夹。
+app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项目 404 `prepare_not_found`，不是 `ready` 409 `prepare_not_ready`，候选字节或原始数据此刻已变 409 `prepare_candidate_changed` / `data_changed`。
+候选目录里放 `out.csv` 的字节副本（占位路径 `tavotto_figures/prepared_table.csv`），缩略图在副本上渲染，**项目里一个字节不写**；概览、列角色、备选、懒渲染、`goal.rows_plotted`、没画的行都原样在这张表上工作。
+**不起「读懂数据」**（`understanding` 键没有，零次模型请求）；本期**没有新增发给模型的内容**。
+
+**建议画法的换算**（`ai_data_propose.suggested_answers`，纯函数）：`finish(plot=…)` 的 `{y, x, group}` →默认 `answers`：`y` 只收表里的数值列、去重、至多 8 个（`SUGGEST_MAX_Y` = `MULTI_Y_MAX`）；数值 / 日期的 `x` → `x`；
+**文字的 `x` → `x: "none"` + `group: <列>`**（同时另给了合格的 `group` 时分组留着、`x` 记 `none`）；`group` 只收文字分组列 / 整数编码类别列；与纵轴相撞的 `x` / `group` 丢掉；纵轴一个都不合法 = 整份忽略走规则，不报错。用户请求里显式给的 `answers` 逐键优先。**规则（维护者 2026-11-30 认可）：文字 `x` 与另给的合格 `group` 并存时，留 `group`、`x` 记 `none`（不静默改写用户或模型点名的分组）。**
+
+**提交事务**：会话记着「读的是整理好的表」（`Session.prepared`）；提交时 `begin_use` 拿**采用门**（`adopting`，跨整个任务；失败 / 去重 / 抛异常一律放回 `ready`，文件落盘了才进 `adopted` 并收候选目录），
+`ai_data_prepare.adopt` 拆成 `plan_adopt`（纯读：核候选字节 `prepare_candidate_changed`、核原始数据 `data_changed`、**每次提交尝试时重新选空闲的名字**、算出带来源 `#` 行的字节）与原来的新建。
+`ai_data_prepare_figure.prepare` 按**最终要写的那份字节**重读表（读表行号、`sha256`、期望指纹都从它来；与候选里的表逐行对不上就在写任何文件之前失败），把配方里的 `table` 改写成真名，再交给 `TemplateExecutorV2`：
+项目锁内 **准备脚本 → 整理好的表 → 公共模块 → 画图脚本**，全部经 `scriptlock.create_script`（只新建、已存在即失败），任一步失败（重名赛跑 `prepare_target_exists`、`disk_full`、`data_folder_not_writable`、登记失败 `register_failed`…）撤回本次已建的（字节仍是自己的才删）、目录若是本次建的也撤，
+会话仍是 `ready`。任务类型仍是 `data_to_figure_v2`（`allowed_writes` 上限由 2 改成 4）；`input_refs` 指向**原始文件**（`data_changed` 照旧）。提交成功后**同一批**里别的备选不能再提交（409 `prepare_not_ready`），但重新出备选**不必再跑一次 AI 整理**，见下一段。
+
+**来源注释与核对档位**：画图脚本的来源注释仍是 `SOURCE_GENERATOR`，`data` 指向 `tavotto_figures/` 里那张表、`sha256` 是那张表（含 `#` 行）的字节——「这张图来自哪份数据」链路（`parse_source_comment` / `annotate_generated_from` / `figureOrigin`）对数据所在目录没有假设，
+前端读这个字段的地方不用改；追溯到原始文件与准备脚本靠那张表开头的 `#` 行（原文件名 / 字节数 / sha256 / 脚本名 / 脚本 sha256 / 行数）。响应里 `prepared: {tier: "B", session, source_bytes, source_sha256, script_sha256, out_sha256, rows_read, rows_written, rows_dropped, accounting, determinism, suggested_roles}`
+（`tier` 闭集 = `"B"`；提交响应的 `prepared` 另带 `prepare_script` / `table` / `script`）；`data_check` 的对象是落盘后的表。失败时 `reason_code` 取任务的 `error`。`data_check == "mismatch"` 时 `can_delete_script` 只删画图脚本，另两件留下。
+
+**准备脚本不是图**：`discover.is_prepare_script`——`tavotto_figures/` 之下的 `<stem>_prepare[_n].py` 不进静态起草（`iter_scripts`）、清单里标 `infrastructure`；别处同名的画图脚本不受影响。采用只新建文件，没有任何路径执行它。
+
+**AI 历史**：`ai_history.HIDDEN_TASK_TYPES = ("data_prepare",)`，`list_sessions` 与 `changes_since` 的 SQL 都不返回这类行（行照常写库）；不动 Task Core 的结构。
+
+**新增稳定码**：无新码（复用 `prepare_not_found` `prepare_not_ready` `prepare_disabled` `prepare_candidate_changed` `prepare_target_exists` `data_changed` `figures_dir_unusable` `prepare_names_exhausted` `disk_full` `data_folder_not_writable` `propose_input_invalid`）。
+
+**采用之后再出备选（同一张整理好的表再画第二张图）**：会话进 `adopted` 时记下已落盘的表（项目相对路径、字节数、sha256、准备脚本路径、原始文件标签、来源证明事实、模型建议的画法；只在进程内、会话还在时有；单独采用与出图合并的采用都记）。
+此后 `propose(prepared=<同一个 sid>)` 仍可用：表取自**会话记下的那一条路径**（不拿请求字符串拼），读之前核它仍是普通文件、路径上没有链接（含上级目录）、字节与采用时一致，不一致 409 `data_changed`、什么都不写；
+走的是「显式指名」的口子，不放开数据发现对 `tavotto_figures/` 的剪枝。响应的 `prepared` 多 `reused_table: true`，档位仍是 B、来源证明照带。随后的 `commit` 只新建画图脚本（+ 公共模块），不再新建准备脚本和表，不改会话状态；
+提交时再核一遍表（`data_changed`）。**现状**：进程重启后会话表没了，sid 不存在 → `prepare_not_found`；怎么从项目里找回已采用的表由界面那一期定，本期不实现。
+
+**Codex 定向评审三条的修法（2026-11-30）**：① 提交的撤销在这些文件的 `script_guard` **还握着**时做（`TemplateExecutorV2.commit` 里 `ExitStack` 内的 `except`）；退出 guards 之后只剩删本次新建的空目录。（本 PR 之前的单文件提交里，公共模块的撤销也是在退出 guard 之后做的，这次一并进了锁内；脚本自己的登记失败回删原本就在锁内。）
+② 已采用的表的读取**不跟随链接并绑定文件身份**（`_read_regular_nofollow`：`lstat` → `O_NOFOLLOW` 打开 → 对 fd `fstat` 核普通文件 / 字节数 / 同一身份 → 从 fd 读 → 读完再 `lstat`；Windows 没有该标志，靠身份比对，写法照 `prepare_tools._read_raw`），上级目录的链接照 `contained_path` 的 realpath 比较；
+出备选只用那份读到的字节（写进 `CANDIDATE_ROOT` 下的临时目录，用完即删），不再按项目路径读；提交时（项目锁内、新建任何文件之前）与提交前检查各再核一遍（`PreparedV2.recheck`），不符 `data_changed`、一个字节都不写。
+③ 采用门按**文件实际有没有落盘**（`executor.candidate.committed`）收尾，不看 `run_task()` 是否正常返回：终态登记（`record_end`）抛错时文件与注册表已提交，会话仍进 `adopted` 并记下已采用的表；HTTP 响应与普通表的提交一致（未处理异常 → 500，不新造码）。
+

@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「出版规范 profile 与预检」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_preflight.py`、`tests/test_preflight_log_axis.py`、`tests/test_preflight_bar_baseline.py`、`tests/test_legend_style_mismatch.py`、`tests/test_preflight_interference.py`、`tests/golden/interference_vectors.json`、`test_manifest_clip_bbox.py`、`test_profile_store.py`、`tests/golden/preflight_vectors.json`；推荐配色目录（ADR 0210）：`tests/test_palettes.py`；期刊库（ADR 0155）：`tests/test_journal_catalog.py`、`web/src/lib/journals.test.ts`、`tests/golden/journal_vectors.json`；旧期刊底标签的新输出替换：`tests/test_mcp_dpi_attribution.py`、`web/src/lib/profile.test.ts` 与 `tests/golden/profile_display_vectors.json`
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_preflight.py`、`tests/test_preflight_log_axis.py`、`tests/test_preflight_bar_baseline.py`、`tests/test_legend_style_mismatch.py`、`tests/test_preflight_interference.py`、`tests/golden/interference_vectors.json`、图的科研关系层（ADR 0219）：`tests/test_figure_relations.py`、`test_manifest_clip_bbox.py`、`test_profile_store.py`、`tests/golden/preflight_vectors.json`；推荐配色目录（ADR 0210）：`tests/test_palettes.py`；期刊库（ADR 0155）：`tests/test_journal_catalog.py`、`web/src/lib/journals.test.ts`、`tests/golden/journal_vectors.json`；旧期刊底标签的新输出替换：`tests/test_mcp_dpi_attribution.py`、`web/src/lib/profile.test.ts` 与 `tests/golden/profile_display_vectors.json`
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
@@ -142,6 +142,24 @@ order: 260
   `LEGEND_COVER_STATUSES` 闭集，单图例条目数上限同 `pathgeom.MAX_MARKERS`、整图与 geometry 同上限另一份计数器），
   量不了退回整块框。已知误报来源：没有 `text_block`
   的斜排文字仍按轴对齐的布局框判；`text-over-axes` 不做斜排复核。
+- **图的科研关系层（ADR 0219 第 1 期，V-012 / V-013 / V-014；1.0 豁免见 `docs/1.0-release-readiness.md` §1.8）**：
+  `engine/figrelations.build` 在 `manifest._measure_manifest` 末尾写 manifest 只读字段 `relations`（`status` 闭集 `ok` / `unknown`，
+  `entities` / `relations` / `findings` 各有上限、按 gid 自然序、浮点 3 位、只用计数预算不用时钟——同一份渲染逐字节相同；出错只记
+  `unknown`）。两档把握只认 matplotlib 自己给的对应：`certain` = 图例项 ↔ 创建图例时实际传入的那条已画系列（**只读**上面
+  `legend-style-mismatch` 的确证结果 `verified_gids`，关系带 `check` = `legendmodel.legend_style_compared` 的 `consistent` /
+  `mismatch` / `unchecked`；没确证的项不建关系）、误差棒 ↔ 同一 `ErrorbarContainer`；`inferred` = `fmt="none"` 逐点重合、
+  不同子图同名系列（同名不代表同一条件来源）、「图中写明了 SD / SEM / CI」（读文字），只进改图助手的事实块。
+  **图例只有一份判据**：关系层不另比样式、不另出发现，`legend-style-mismatch` 照上面那条。
+  `errorbar-color-mismatch` / `condition-style-mismatch`（suggestion）的**判据只在 worker**；**两侧预检只折叠、不重算**：
+  `preflight._check_figure_relations` ↔ `preflight.ts` `checkFigureRelations` 只收 `RELATION_CHECKS` 里、`certain`、主语画出来的发现；
+  面板 `stale` 或 `unapplied_overrides > 0`（显示回退借来的 manifest，ADR 0017）整段不判（已知漏洞：面板没有 override、
+  显示回退借的是同文件另一变体时这道门拦不住；`legend-style-mismatch` 不收 `panel`，同样不拦）。`condition-style-mismatch` 目前
+  worker 只产 `inferred`，折叠路径与文案先就位、不进问题面板。文案 key `errorbarColorMismatch` / `conditionStyleMismatch<Prop>`
+  （`RELATION_PROPS` 闭集），golden `relation-*`。问题面板归 `color`，两条都 `fix: none`。事实块：图例不一致行是
+  `figure_facts.legend_mismatch_facts`（原样），`relation_facts` 补误差线 / 跨子图几行与否定句（只对真比过的项说，截断 / unknown 不说），
+  两者合成一段排在版面事实之前、合占配额 12 行 / 1200 字；认不出任何关系时与从前逐字节相同。
+  逃生口 `TAVOTTO_NO_FIGURE_RELATIONS=1`：worker 不写 `relations`，预检、事实块回到现状。
+  Python 生产调用方（`figureverify._issue_keys`、`specfix.profile_issues`、MCP 桥）照常收到 `errorbar-color-mismatch`。
 - 文档里存**绑定 + 绑定那一刻的规则全文快照**（`FigureDocument.profile`，可选，
   schema 仍是 2）：`{id, journal?, snapshot?, snapshotVersion?, follow?}`。ADR 0029
   之前这里只存 `{id, journal}`，于是改一次全局规范，上个月定稿的图会**悄悄换一套

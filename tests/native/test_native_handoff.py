@@ -164,7 +164,20 @@ def test_descriptor_token_not_frontend():
     public = nativehandoff.sanitized(native_id)
     blob = json.dumps(public, ensure_ascii=False)
     assert FIELDS["attach_token"] not in blob
-    assert "51234" not in blob
+
+    # 端口按「值」判，不在整份 JSON 上找子串——别的字段（时间戳 1796063994.7251234、随机 id）碰巧含这几位数字会误红
+    def _values(o):
+        if isinstance(o, dict):
+            for v in o.values():
+                yield from _values(v)
+        elif isinstance(o, (list, tuple)):
+            for v in o:
+                yield from _values(v)
+        else:
+            yield o
+
+    port = FIELDS["attach_port"]
+    assert all(v != port and v != str(port) for v in _values(public))
     assert "attach_port" not in public and "relay" not in public and "host" not in public
     # 该有的确实有——**判据要证明观测是有效的**，不能只证明"没有坏东西"
     assert public["interpreter"] == FIELDS["interpreter"]
