@@ -32,6 +32,7 @@ import functools
 import hashlib
 import inspect
 import io
+import itertools
 import json
 import math
 import re
@@ -1175,13 +1176,146 @@ def place_legends(fig):
     return outside
 
 
+def ticks_touch(labels, gap=1 / 3):
+    """相邻两个刻度文字是不是碰到了。横着摆的：两个框之间不足 `gap` 个行高（按单行算，2 行的文字不因为行数多而加大留白）就算碰。
+    斜放 / 竖放的：外接框天然会相交，量的是相邻两行字之间垂直于字的距离（刻度步长 × sin 转角）够不够文字的高度——一行 = 字号（与排序图当初的判法、`test_ai_data_rank` 的量法同一个口径），2 行的文字按 2 行算。"""
+    for a, b in zip(labels, labels[1:]):
+        turn = abs(math.sin(math.radians(a.get_rotation())))
+        box, nxt = a.get_window_extent(), b.get_window_extent()
+        lines = a.get_text().count("\n") + 1
+        if turn < 1e-6:
+            if box.x1 + gap * box.height / lines > nxt.x0:
+                return True
+            continue
+        step = abs(
+            b.get_transform().transform(b.get_position())[0]
+            - a.get_transform().transform(a.get_position())[0]
+        )
+        if step * turn < a.get_fontsize() * a.figure.dpi / 72 * lines:
+            return True
+    return False
+
+
+def fit_category_ticks(fig, floor=None):
+    """横轴类别名（固定位置、写死文字的刻度）：先画、量相邻名字，**相碰才动**，不碰的图一个字不改。所有带类别刻度的子图一起判、一起动
+    （分面时各格同一个转角、同一个字号、同样并不并 n）。相碰时依次：① 转——不多于 12 个斜放 45°（右对齐、绕锚点），更多的竖放并把字号收到
+    「一个类别的宽度放得下一行字」；② 带第二行 `(n = k)` 的把 n 并到名字同一行再判；③ 还相碰就一次 0.5 pt 往下退字号，不低于 `floor`
+    （没给 = 5 pt；给了期刊的字号下限就不低于它）；④ 斜放退到下限仍相碰才改竖放。返回动没动过。"""
+    lowest = 5.0 if floor is None else max(5.0, floor)
+    axes = []
+    for ax in fig.axes:
+        # 固定位置 + 写死的文字（`set_xticks` + `set_xticklabels`；matplotlib 3.11 起后者是 FuncFormatter，更早是 FixedFormatter）：类别名。
+        # 数值轴（自动定位器、或 set_xticks 之后还是默认的数字格式）不是
+        if type(ax.xaxis.get_major_locator()).__name__ == "FixedLocator" and type(
+            ax.xaxis.get_major_formatter()
+        ).__name__ in ("FixedFormatter", "FuncFormatter"):
+            if sum(1 for t in ax.get_xticklabels() if t.get_text()) >= 2:
+                axes.append(ax)
+
+    def shown():
+        return [[t for t in ax.get_xticklabels() if t.get_text()] for ax in axes]
+
+    def touching():
+        fig.draw_without_rendering()
+        return any(ticks_touch(labels) for labels in shown())
+
+    def turn(deg):
+        for ax in axes:
+            for t in ax.get_xticklabels():
+                t.set_rotation(deg)
+                t.set_ha("right")
+                t.set_va("center")
+                t.set_rotation_mode("anchor")
+        fig.tight_layout()  # 转过之后让出高度；坐标区也随之变宽——相碰要按这时的步长量，不按转之前的
+
+    def size(value=None):
+        if value is not None:
+            for ax in axes:
+                ax.tick_params(axis="x", labelsize=value)
+            fig.tight_layout()
+        return shown()[0][0].get_fontsize()
+
+    if not axes or not touching():
+        return False
+    many = max(len(labels) for labels in shown()) > 12
+    turn(90 if many else 45)
+    if many:
+        room = min(ax.get_window_extent().width / len(labels) for ax, labels in zip(axes, shown()))
+        size(min(size(), max(lowest, 0.8 * room * 72 / fig.dpi)))
+    if touching() and any("\n" in t.get_text() for labels in shown() for t in labels):
+        deg = shown()[0][0].get_rotation()
+        for ax in axes:
+            ax.set_xticklabels([t.get_text().replace("\n", " ") for t in ax.get_xticklabels()])
+        turn(deg)
+    while touching() and size() - 0.5 >= lowest - 1e-9:
+        size(size() - 0.5)
+    if not many and touching():
+        turn(90)
+    return True
+
+
+def fit_ylabels(fig, floor=None):
+    """纵轴标题放不下（竖排的字伸出了图的上 / 下边）才动，放得下的一个字不改。依次：几列罗列的标题在逗号处折成 2–4 行（每列一行 / 折成两三行，
+    不拆列名）；单个长列名在下划线、再在空格处折（不拆「(单位)」）；折了还放不下就一次 0.5 pt 往下退字号，不低于 `floor`（没给 = 5 pt）。折行取各行字数最均匀的断法。返回动没动过。"""
+    lowest = 5.0 if floor is None else max(5.0, floor)
+    moved = False
+
+    def over(label):
+        fig.draw_without_rendering()
+        box = label.get_window_extent()
+        return box.y0 < fig.bbox.y0 - 1 or box.y1 > fig.bbox.y1 + 1
+
+    for ax in fig.axes:
+        label = ax.yaxis.label
+        text = label.get_text()
+        if not text or not over(label):
+            continue
+        moved = True
+        best = (None, text)
+        # 几列罗列的标题只在逗号处折（折下划线会把列名拆碎）；单个长列名才在下划线、空格处折
+        by_column = len(re.split(r"(?<=, )", text)) > 1
+        for pattern in (r"(?<=, )",) if by_column else (r"(?<=_)", r"(?<=\s)(?!\()"):
+            pieces = [p.rstrip() for p in re.split(pattern, text) if p.strip()]
+            for lines in range(2, min(4, len(pieces)) + 1):
+                cuts = min(
+                    itertools.combinations(range(1, len(pieces)), lines - 1),
+                    key=lambda c: max(
+                        len("".join(pieces[i:j])) for i, j in zip((0, *c), (*c, len(pieces)))
+                    ),
+                )
+                wrapped = "\n".join(
+                    "".join(pieces[i:j]) for i, j in zip((0, *cuts), (*cuts, len(pieces)))
+                )
+                label.set_text(wrapped)
+                if not over(label):
+                    break
+                height = label.get_window_extent().height
+                if best[0] is None or height < best[0]:
+                    best = (height, wrapped)
+            else:
+                continue
+            break
+        else:
+            label.set_text(best[1])
+            while over(label) and label.get_fontsize() - 0.5 >= lowest - 1e-9:
+                label.set_fontsize(label.get_fontsize() - 0.5)
+    return moved
+
+
 def fit_fonts(fig, floor=None, step=0.5):
     """排完版后的收尾：先摆图例（`place_legends`：图内放得下就图内，放不下挪到图外），再在给了 `floor`（期刊的字号下限）时，
     让**同一类文字一起**往下退字号，直到互不干涉或退到下限为止。三类各自一个字号：刻度数字、轴标题（含子图标题）、图例。
+    图例摆定之后、退字号之前，先处理两件靠版面就能解决的事（都是「放不下 / 相碰才动」，不放不碰就一个字不改）：纵轴标题伸出图外 → 折行（`fit_ylabels`）；
+    类别名相碰 → 转向 / 并 n / 缩字（`fit_category_ticks`，不低于 `floor`）。再由下面的循环按类退字号（斜放 / 竖放的刻度按行距判相碰，不按外接框）。
     判「干涉」：相邻刻度数字的框相交；轴标题 / 图例伸出了图的边界；图外的图例比坐标区还宽，或高过坐标区的四分之一。退的是整类（所有子图一起），
     所以同一类对象的字号始终一致；一类退到下限还干涉就不再动它。每退一步重新 `tight_layout()`。"""
     outside = place_legends(fig)
     if outside:
+        fig.tight_layout()
+    # 放不下的纵轴标题、相碰的类别名：先于「退字号」处理（它们靠折行 / 转向解决，字号是最后一步），也在图例摆定之后量（图例挪到图外会改坐标区宽度）
+    if fit_ylabels(fig, floor):
+        fig.tight_layout()
+    if fit_category_ticks(fig, floor):
         fig.tight_layout()
     if floor is None:
         return
@@ -1207,11 +1341,14 @@ def fit_fonts(fig, floor=None, step=0.5):
         bad = set()
         for ax in fig.axes:
             for axis in (ax.xaxis, ax.yaxis):
-                boxes = [
-                    t.get_window_extent()
-                    for t in axis.get_ticklabels()
-                    if t.get_visible() and t.get_text()
-                ]
+                shown = [t for t in axis.get_ticklabels() if t.get_visible() and t.get_text()]
+                if any(
+                    t.get_rotation() % 180 for t in shown
+                ):  # 斜放 / 竖放的外接框天然相交，另按行距量
+                    if ticks_touch(shown, 0.0):
+                        bad.add("tick")
+                    continue
+                boxes = [t.get_window_extent() for t in shown]
                 if any(a.overlaps(b) for a, b in zip(boxes, boxes[1:])):
                     bad.add("tick")
             for t in (ax.xaxis.label, ax.yaxis.label, ax.title):
@@ -1349,6 +1486,9 @@ RUNTIME_FUNCTIONS = (
     legend_hits_data,
     build_legend,
     place_legends,
+    ticks_touch,
+    fit_category_ticks,
+    fit_ylabels,
     fit_fonts,
 )
 #: 只有 XLSX 数据源的脚本才内嵌 `read_xlsx` 与 xlsxread；CSV / TSV 的脚本里没有它们
@@ -2018,19 +2158,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             f"        ax.set_xticklabels(category_labels(d, p, uneven and {with_n!r}))",
         ]
         if recipe_mod._is_ranked(recipe):
-            # 一个类别一个值的排序图：类别可以到 30 个、名字可以很长。相邻的名字横着摆会相碰（留三分之一个字高的空）时才转：少的斜放；
-            # 多的竖放，并把刻度字号收到「一个类别的宽度放得下一行字」为止（不小于 5 pt）。不碰就什么都不动
-            L += [
-                "        fig.draw_without_rendering()",
-                "        ticks = ax.get_xticklabels()",
-                "        boxes = [t.get_window_extent() for t in ticks]",
-                "        if any(a.x1 + a.height / 3 > b.x0 for a, b in zip(boxes, boxes[1:])):",
-                "            many = len(cats) > 12",
-                "            plt.setp(ticks, rotation=90 if many else 45, ha='right', va='center', rotation_mode='anchor')",
-                "            if many:",
-                "                room = ax.get_window_extent().width / len(cats) * 72 / fig.dpi",
-                "                plt.setp(ticks, fontsize=min(ticks[0].get_fontsize(), max(5.0, 0.8 * room)))",
-            ]
+            # 一个类别一个值的排序图：类别可以到 30 个、名字可以很长。名字相碰时才转 / 缩字的那一段与别的比较图共用，在收尾的 `fit_fonts` 里
+            # （`fit_category_ticks`）；这里只留排序图自己的两处：
             # 类别轴上的短刻度线不带信息、朝内时还会扎进柱子里：排序图不画它；点图上下各留一成，最高 / 最低的点不贴边框（柱从 0 起，只留上面）
             L.append("        ax.tick_params(axis='x', length=0)")
             if not any(layer.mark == "bar" for layer in recipe.layers):
@@ -2135,7 +2264,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     large = entry.summary.large is not None
     if large:
         L.append(f"REDUCE = {large_spec(entry.summary, recipe)!r}")
-    ylabel = ", ".join(adf.axis_label(y, entry.summary) for y in recipe.y)
+    # 多条纵轴：单位相同且有共同量名就写「量名 (单位)」（每条线叫什么在图例里）；否则逐列罗列，放不下时脚本里的 `fit_fonts` 折行 / 退字号
+    ylabel = adf.shared_axis_label(recipe.y) or ", ".join(
+        adf.axis_label(y, entry.summary) for y in recipe.y
+    )
     extended_styles = bool(recipe.group) and len(recipe.y) > 3
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]
     # 只延长扩展线型的图例示意，保证短图例也能展示虚线节奏。

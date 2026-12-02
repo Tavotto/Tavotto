@@ -3370,6 +3370,47 @@ def axis_label(column: str, summary: DataSummary | None = None) -> str:
     return column
 
 
+#: 多条纵轴共用一个量名时，这个量名至少这么长（`x` / `v` 这类一个字母的共同后缀不是量名）
+SHARED_NAME_MIN = 3
+_NAME_WORD = re.compile(r"[^_\s]+")
+
+
+def shared_axis_label(columns: list[str] | tuple[str, ...]) -> str | None:
+    """几条纵轴**单位相同**（`unit_key` 相同且非空）时，轴标题用「共同的量名 + 单位」：`temperature_K` / `carbon_temperature_K` / `titanium_temperature_K`
+    → `temperature (K)`——每条线叫什么本来就在图例里，不必再把列名罗列在竖着的标题上。共同的量名先找共同的结尾词（整词、按 `_` / 空格切），
+    找不到再找共同的开头词；都没有（或不足 `SHARED_NAME_MIN` 个字符、全是数字）、单位认不出或不一样、复合单位（轴标题里本来就不拆）一律 `None`，
+    由调用方退回逐列罗列。只看列名，不看数据。"""
+    if len(columns) < 2:
+        return None
+    found = [unit_suffix(c) for c in columns]
+    if (
+        any(m is None for m in found)
+        or len({unit_key(c) for c in columns}) != 1
+        or unit_key(columns[0]) is None
+    ):
+        return None
+    units = {UNITS[m.group("unit")] for m in found if m}
+    if len(units) != 1:
+        return None
+    words = [[m.group(0) for m in _NAME_WORD.finditer(f.group("name"))] for f in found if f]
+    names = [f.group("name") for f in found if f]
+    for tail in (True, False):
+        k = 0
+        while (
+            all(len(w) > k for w in words)
+            and len({w[-1 - k if tail else k].casefold() for w in words}) == 1
+        ):
+            k += 1
+        if not k:
+            continue
+        # 共同部分取自第一列的原文写法（保留它的下划线 / 空格与大小写）
+        spans = list(_NAME_WORD.finditer(names[0]))
+        part = names[0][spans[-k].start() :] if tail else names[0][: spans[k - 1].end()]
+        if len(part) >= SHARED_NAME_MIN and not part.replace("_", "").isdigit():
+            return f"{part} ({next(iter(units))})"
+    return None
+
+
 # --------------------------------------------------------------------------- 期望数据（父进程算）
 @dataclass(frozen=True)
 class Plotted:

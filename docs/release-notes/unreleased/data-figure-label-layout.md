@@ -1,0 +1,3 @@
+## Data to figure: long y-axis titles are no longer cut off and category names no longer overlap
+
+When several lines share the same unit (for example three temperature columns), the y-axis title is now the shared quantity and unit, such as "temperature (K)", instead of a list of every column name; the legend already names each line. If the units differ, or a single column name is long, a title that does not fit on one line is wrapped onto several lines and, if still too long, set a little smaller rather than running off the figure. Charts with many categories now turn the category names (and move the "(n = ...)" count onto the same line, or reduce the size a little) only when neighbouring names would touch; charts whose names already fit are drawn exactly as before.
