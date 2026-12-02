@@ -15502,7 +15502,12 @@ def _vector_review_render(canvas: dict):
         w, h = float(page.get("w") or 0), float(page.get("h") or 0)
         if w <= 0 or h <= 0:
             return None
-        seg = {"page_w_mm": w, "page_h_mm": h, "objects": after.get("objects") or []}
+        # 文档对象 → 导出载荷（`drawingreview.export_objects`）：导出管线不认 `x / sizePt / fileId` 这套文档字段
+        seg = {
+            "page_w_mm": w,
+            "page_h_mm": h,
+            "objects": engine_drawingreview.export_objects(after.get("objects") or []),
+        }
         spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": seg}
         pdfbackend.selected()
         data, _job = _export_png_bytes(spec, max(w, h), long_edge)

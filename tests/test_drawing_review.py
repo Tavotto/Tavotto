@@ -477,3 +477,92 @@ def test_endpoint_plain_set_costs_exactly_one_model_call(env):  # noqa: F811
         and "review" in got["plan"]
         and got["plan"]["review"]["reason"] == "not_needed"
     )
+
+
+# ------------------------------------------------------------------ 真渲染（不 mock `_export_png_bytes`）
+
+
+def _doc_canvas_with_panel():
+    """文档形态的画布：子图（`fileId`）+ 文字 + 形状 + 箭头——前端内存里画布对象的样子，不是导出载荷。"""
+    from test_layoutannotate import _doc
+    from test_vectoredit import MINE
+
+    return copy.deepcopy(_doc(MINE)["canvases"][0])
+
+
+@pytest.fixture
+def real_project(tmp_path, monkeypatch):
+    pymupdf = pytest.importorskip("pymupdf")
+    import os
+
+    if not os.environ.get("TAVOTTO_FONTS_DIR"):
+        pytest.skip("要批准字体目录（TAVOTTO_FONTS_DIR）")
+    from tavotto import app as m
+
+    (tmp_path / "figures").mkdir()
+    doc = pymupdf.open()
+    page = doc.new_page(width=80, height=40)
+    page.draw_rect(pymupdf.Rect(5, 5, 40, 35), color=None, fill=(0, 0, 0))
+    doc.save(tmp_path / "figures" / "fig1.pdf")
+    doc.close()
+    monkeypatch.setattr(m, "EXPORT_DIR", tmp_path / "out")
+    m.app.config["TESTING"] = True
+    m.open_project(str(tmp_path))
+    yield m
+    m.reset_projects()
+
+
+def test_real_export_pipeline_renders_the_after_canvas_with_text_shape_arrow_and_panel(
+    real_project,
+):
+    m = real_project
+    canvas = _doc_canvas_with_panel()
+    kinds = {o["type"] for o in canvas["objects"]}
+    assert {"panel", "text", "arrow"} <= kinds  # 内存画布真的含子图 / 文字 / 箭头（形状在下一行补）
+    canvas["objects"].append(
+        {
+            "id": "s_user0001",
+            "type": "shape",
+            "shape": "rect",
+            "x": 10,
+            "y": 50,
+            "w": 20,
+            "h": 10,
+            "fill": "#cc3333",
+            "stroke": "#000000",
+            "strokePt": 0.5,
+        }
+    )
+    out = m._vector_review_render(canvas)(canvas, 600)
+    assert out["png"].startswith(b"\x89PNG") and len(out["png"]) > 1000
+    # 反证：把文档对象原样塞给导出管线（去掉转换）就渲染不出来——这正是看图那轮在真机上静默不生效的那个坑
+    spec = {
+        "scope": "canvas",
+        "canvas": {"page_w_mm": 120, "page_h_mm": 80, "objects": canvas["objects"]},
+    }
+    with pytest.raises(Exception):  # noqa: B017, PT011 - 具体异常类型属于 RenderCore，这里只要「不能画」
+        m._export_png_bytes(spec, 120, 600)
+
+
+def test_export_objects_uses_export_field_names_and_skips_hidden_and_unknown():
+    objs = _doc_canvas_with_panel()["objects"]
+    objs.append({"id": "h", "type": "text", "hidden": True})
+    objs.append({"id": "weird", "type": "newer-kind"})
+    objs.append({"id": "broken", "type": "text"})  # 缺必填键：跳过，不拖垮整张图
+    out = dr.export_objects(objs)
+    assert {o["type"] for o in out} >= {"panel", "text", "arrow"}
+    assert all("x_mm" in o and "x" not in o for o in out)
+    panel = next(o for o in out if o["type"] == "panel")
+    assert panel["id"] == "figures/fig1.pdf"
+    assert next(o for o in out if o["type"] == "text")["size_pt"] == 8
+
+
+def test_render_failure_leaves_a_reason_in_the_review():
+    boom = Rig(ops2=SET, plan2=PLAN_OK)
+    boom.render = lambda after, edge: (_ for _ in ()).throw(RuntimeError("x"))
+    out = _run(boom)
+    assert out["review"]["render"] == "render_failed" and out["screenshots_sent"] is False
+    empty = Rig(ops2=SET, plan2=PLAN_OK, png=None)
+    assert _run(empty)["review"]["render"] == "render_failed"
+    fine = _run(Rig(ops2=SET, plan2=PLAN_OK))
+    assert "render" not in fine["review"]

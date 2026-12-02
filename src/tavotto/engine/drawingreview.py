@@ -21,7 +21,7 @@ import json
 import logging
 from collections.abc import Callable
 
-from . import drawingsession as ds, layoutannotate as la
+from . import agentobjects, drawingsession as ds, layoutannotate as la
 from .agent_runner import media
 
 LOG = logging.getLogger(__name__)
@@ -80,6 +80,32 @@ def after_canvas(canvas: dict, plan: dict) -> dict:
         kept.sort(key=lambda o: rank.get(o.get("id"), len(rank)))
     out = copy.copy(canvas)
     out["objects"] = copy.deepcopy(kept)
+    return out
+
+
+def export_objects(objs: list) -> list[dict]:
+    """文档形态的画布对象（`x / y / w / h`、`sizePt`、子图 `fileId`）→ 导出管线要的载荷（`x_mm / …`、`size_pt`、子图源 id）。
+
+    **渲染前必须经这一步**：导出管线（`app._export_png_bytes`）认的是导出格式，直接塞文档对象会在 RenderCore 的 `_box_pt()` 抛 `PlanError`。
+    文字 / 箭头 / 形状 / 路径用 `agentobjects.to_export_objects` 的同一份（与前端 `exportPayload` 逐字段一致）；子图沿用 `layoutannotate._panel_payload` 的几何字段，
+    源 id 换成 `fileId`、带上覆盖项。隐藏的不发；不认识的类型、缺必填键的对象跳过（这一轮只是自查，画不全比不画好，但不能让整张图画不出来）。"""
+    out: list[dict] = []
+    for o in objs:
+        if not isinstance(o, dict) or o.get("hidden"):
+            continue
+        try:
+            if o.get("type") == "panel":
+                if not isinstance(o.get("fileId"), str):
+                    continue
+                e = la._panel_payload(o)  # noqa: SLF001
+                e["id"] = o["fileId"]
+                if o.get("overrides"):
+                    e["overrides"] = o["overrides"]
+                out.append(e)
+            elif o.get("type") in ("text", "arrow", "shape", "path"):
+                out += agentobjects.to_export_objects([o])
+        except (KeyError, TypeError, ValueError):
+            LOG.info("看图修正：对象 %s 换不成导出载荷，这张图里不画它", o.get("id"))
     return out
 
 
@@ -159,6 +185,7 @@ def run(
         return _first(first, exc.status, "budget_rounds")
     ds.charge(key, "rounds")
     images: list = []
+    render_note: str | None = None
     if can_see:
         try:
             ds.refuse(key, "renders")
@@ -170,25 +197,35 @@ def run(
             if img is not None:
                 ds.charge(key, "renders")
                 images = [img]
+            else:
+                render_note = "render_failed"
         except ds.BudgetExhausted:
             images = []
-        except Exception:  # noqa: BLE001 - 渲染出不来只是没有图：退回文字核对，不卡住用户
-            LOG.info("看图修正：改后画布渲染失败，改用文字核对", exc_info=True)
+        except Exception:  # noqa: BLE001 - 渲染出不来只是没有图：退回文字核对，不卡住用户；但原因要留下（日志 + 回包），不然同类问题永远看不出来
+            LOG.warning("看图修正：改后画布渲染失败，改用文字核对", exc_info=True)
             images = []
+            render_note = "render_failed"
+
+    def done_with(result: dict, status: dict | None, why: str, version: str = "first") -> dict:
+        out = _first(result, status, why, version)
+        if render_note:  # 渲染出不来：版本照常按第二轮的结果定，但原因留在回包里（`review.render`）
+            out["review"]["render"] = render_note
+        return out
+
     sent: list = []
     try:
         proposal = ask(review_block(ops, first_plan, bool(images)), images or None, sent)
         ops2, unhandled2 = proposal["ops"], proposal["unhandled"]
         if ops2 == ops:
-            return _first({**first, "screenshots_sent": bool(sent)}, ds.status(key), "unchanged")
+            return done_with({**first, "screenshots_sent": bool(sent)}, ds.status(key), "unchanged")
         plan2 = plan_fn(ops2)
     except Exception as exc:  # noqa: BLE001 - 修正那一轮失败 / 超时：用第一版
         LOG.info("看图修正没成：%s", type(exc).__name__)
-        return _first({**first, "screenshots_sent": bool(sent)}, ds.status(key), "revise_failed")
+        return done_with({**first, "screenshots_sent": bool(sent)}, ds.status(key), "revise_failed")
     done = {"screenshots_sent": bool(sent)}
     if score(plan2) > score(first_plan):
-        return _first({**first, **done}, ds.status(key), "revised_worse")
-    return _first(
+        return done_with({**first, **done}, ds.status(key), "revised_worse")
+    return done_with(
         {"ops": ops2, "unhandled": unhandled2, "plan": plan2, **done},
         ds.status(key),
         reason,
