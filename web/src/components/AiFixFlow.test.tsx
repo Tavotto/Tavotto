@@ -92,6 +92,12 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
     card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'c_compiler', title: 'C 编译器', why: '缺 C 编译器，从源码编译 Python 包需要它。', link: '', how: 'sudo apt install build-essential python3-dev', manual: true },
   },
   serverSearch: { card: { id: 'c1', kind: 'approve', tool: 'server_web_search', summary: 'Allow the AI to send details of the error to a web search?' } },
+  rInstall: {
+    card: { id: 'c1', kind: 'approve', tool: 'install_r_packages', summary: 'x', template: 'r_install', packages: ['ggplot2', 'svglite'], library: '~/Library/R/arm64/4.6/library', mirror: 'cn' },
+  },
+  rRuntime: {
+    card: { id: 'c1', kind: 'approve', tool: 'set_r_runtime', summary: 'x', template: 'r_runtime', rscript: '/opt/homebrew/bin/Rscript', library: '~/Library/R/arm64/4.6/library' },
+  },
   choice: { card: { id: 'c1', kind: 'choice', summary: 'data.csv 在哪个文件夹？', options: [{ id: 'a', label: '桌面' }, { id: 'b', label: '文档' }], allow_other: true } },
   pick: { card: { id: 'c1', kind: 'pick', summary: '请选一下数据文件。', pick: 'file' } },
   send: { card: { id: 'c1', kind: 'send', summary: 'AI 写的说明', wants_source: true } },
@@ -109,6 +115,43 @@ describe.each(['zh-CN', 'en-US'] as const)('一句话读懂（%s）', (lang) => 
     expect(visiblePrimaryButtons(card), name).toBeLessThanOrEqual(1)
     const details = card.querySelector('details')
     if (details) expect(details.open).toBe(false)
+  })
+})
+
+describe('R 修复会话的两张卡（ADR 0221 修订 §十二-2，原文经维护者确认）', () => {
+  it('装 R 包：一句问话 + 「允许安装」；详情里列包（顿号）、位置、镜像、撤销与只问一次', async () => {
+    await setLocale('zh-CN')
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.rInstall))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('AI 需要向你的 R 包库安装以下 R 包，是否允许？')
+    expect(card.querySelector('[data-ai-fix-packages]')?.textContent).toBe('将要安装：ggplot2、svglite')
+    const lines = Array.from(card.querySelectorAll('[data-ai-fix-r-line]')).map((n) => n.textContent)
+    expect(lines).toEqual([
+      '安装位置：~/Library/R/arm64/4.6/library',
+      '只会把包名发送给 CRAN 镜像（中国大陆使用清华大学镜像，其他地区使用 cloud.r-project.org），不发送其他内容。',
+      '新安装的包可以撤销；已有的包如果被升级，无法恢复到原来的版本。',
+      '本次修复中再安装其他包时不再询问。',
+    ])
+    expect(card.querySelector('[data-ai-fix-confirm]')?.textContent).toBe('允许安装')
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'yes')
+    await click('[data-ai-fix-skip]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('记住 Rscript 与包库：一句问话 + 「确认」；没有包库时不出那一行', async () => {
+    await setLocale('zh-CN')
+    let card = await render(entry(CARDS.rRuntime))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('以后运行这个脚本时，改用下面的 Rscript 和 R 包库，是否允许？')
+    expect(Array.from(card.querySelectorAll('[data-ai-fix-r-line]')).map((n) => n.textContent)).toEqual([
+      'Rscript：/opt/homebrew/bin/Rscript',
+      'R 包库：~/Library/R/arm64/4.6/library',
+      '只修改 Tavotto 的设置，不改动你的 R，可以撤销。',
+    ])
+    expect(card.querySelector('[data-ai-fix-confirm]')?.textContent).toBe('确认')
+    card = await render(entry({ card: { ...CARDS.rRuntime.card!, library: undefined } }))
+    expect(card.querySelector('[data-ai-fix-r-line="library"]')).toBeNull()
   })
 })
 

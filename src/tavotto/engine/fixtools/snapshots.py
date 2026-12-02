@@ -17,6 +17,7 @@ import copy
 import json
 import os
 import re
+import shutil
 import time
 import uuid
 from pathlib import Path
@@ -40,8 +41,8 @@ _SESSION_SAFE = re.compile(r"[^A-Za-z0-9_.-]")
 
 
 def settings_keys() -> tuple[str, ...]:
-    """快照覆盖运行方式、环境选择、数据改指、工作目录、「跳过的导入文件夹」与运行环境变量六个项目设置。"""
-    from .. import execpolicy, inputremap, pathignore, projectenv, runenv, workdir
+    """快照覆盖运行方式、环境选择、数据改指、工作目录、「跳过的导入文件夹」、运行环境变量与记住的 R 七个项目设置。"""
+    from .. import execpolicy, inputremap, pathignore, projectenv, rruntime, runenv, workdir
 
     return (
         execpolicy.SETTINGS_KEY,
@@ -50,6 +51,8 @@ def settings_keys() -> tuple[str, ...]:
         workdir.SETTINGS_KEY,
         pathignore.SETTINGS_KEY,
         runenv.SETTINGS_KEY,
+        # R 修复会话的 `set_r_runtime`（ADR 0221 修订 §十二-2）：按脚本记住的 Rscript / 包库
+        rruntime.SETTINGS_KEY,
     )
 
 
@@ -178,8 +181,36 @@ def _restore_launcher(ctx: FixContext, saved: object, lines: list[str]) -> bool:
     return True
 
 
-def take(ctx: FixContext, tool: str, env_ids: list[str] | None = None) -> str | None:
-    """打一个快照，回快照 id；写不出来回 None（调用方据此拒绝这次改动：没有退路就不改）。"""
+#: R 包库清单最多记多少个条目：用户库装几百个包很常见，清单不全就分不清哪些是这次新装的
+R_LIBRARY_LISTING_MAX = 5000
+
+
+def r_library_listing(library: str) -> list[str] | None:
+    """R 包库顶层条目名（只存名字）；读不了回 None。"""
+    try:
+        names = sorted(e.name for e in os.scandir(library))
+    except OSError:
+        return None
+    return names if len(names) <= R_LIBRARY_LISTING_MAX else None
+
+
+def take(
+    ctx: FixContext,
+    tool: str,
+    env_ids: list[str] | None = None,
+    *,
+    r_library: str | None = None,
+) -> str | None:
+    """打一个快照，回快照 id；写不出来回 None（调用方据此拒绝这次改动：没有退路就不改）。
+
+    `r_library`：`install_r_packages` 要装进的 R 包库。记下它此刻的条目名，回滚卸掉之后多出来的包（含依赖）；
+    库还不存在（R 会新建）记空清单。"""
+    r_doc = None
+    if r_library is not None:
+        listing = r_library_listing(r_library) if os.path.isdir(r_library) else []
+        if listing is None:
+            return None
+        r_doc = {"path": r_library, "entries": listing}
     snap_id = f"snap_{time.strftime('%Y%m%dT%H%M%S')}_{uuid.uuid4().hex[:6]}"
     envs: dict[str, dict] = {}
     for eid in env_ids or []:
@@ -204,6 +235,7 @@ def take(ctx: FixContext, tool: str, env_ids: list[str] | None = None) -> str | 
             "envs": envs,
             "managed": _managed_state(ctx),
             "launcher": _launcher_state(ctx),
+            **({"r_library": r_doc} if r_doc is not None else {}),
             # `set_run_arguments`：这一刻验证运行用的参数（None = 不带参数）；回滚据此换回去。
             # 敏感参数（用户标的）的值绝不落盘：不记这个键（AI 也改不了它，回滚无事可做）
             **(
@@ -223,6 +255,27 @@ def take(ctx: FixContext, tool: str, env_ids: list[str] | None = None) -> str | 
         return None
     ctx.call_meta["snapshot"] = snap_id
     return snap_id
+
+
+def note_r_added(
+    ctx: FixContext, snap_id: str, added: list[str], unclaimed: list[str] | None = None
+) -> None:
+    """装完把**这次**新进包库的条目名记进那份快照：回滚只删这些（用户其间在 RStudio 里装的不碰）。
+
+    `unclaimed`：安装被打断、来历说不清的新条目——回滚不删，但要如实说。"""
+    doc = load(ctx, snap_id)
+    if doc is None or not isinstance(doc.get("r_library"), dict):
+        return
+    doc["r_library"]["added"] = sorted(set(added))
+    if unclaimed:
+        doc["r_library"]["unclaimed"] = sorted(set(unclaimed))
+    root = snapshot_root(ctx.session_id)
+    try:
+        tmp = root / f"{snap_id}.json.tmp"
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, root / f"{snap_id}.json")
+    except OSError:
+        pass
 
 
 def load(ctx: FixContext, snap_id: object) -> dict | None:
@@ -458,6 +511,109 @@ def _restore_run_arguments(ctx: FixContext, doc: dict, lines: list[str]) -> bool
     return True
 
 
+def _restore_r_runtime_in_session(ctx: FixContext) -> None:
+    """设置回到快照之后，会话里用的 Rscript / 包库也跟着回去（之后的自检、装包用回滚后的那一对）。
+
+    快照时这个脚本记着一对 → 用它；没记 → 回到会话开始时的那一对（`set_r_runtime` 第一次改时存进 `original`）。"""
+    from .. import rruntime
+
+    runtime = ctx.r_runtime
+    assert runtime is not None
+    saved = rruntime.remembered(ctx.project_root, script_rel(ctx))
+    original = runtime.get("original")
+    pair = saved or (original if isinstance(original, dict) else None)
+    if pair is None:
+        return
+    runtime["rscript"] = pair.get("rscript")
+    runtime["library"] = pair.get("library")
+    if saved:
+        runtime["changed"] = True
+    else:
+        runtime.pop("changed", None)
+
+
+def _r_installs_since(ctx: FixContext, snap_id: str) -> list[dict]:
+    """本会话里从这份快照起（含）每次 `install_r_packages` 记下的 `{path, entries, added}`：回到这份快照要把它们都撤掉。"""
+    start = load(ctx, snap_id)
+    since = start.get("ts") if start else None
+    if not isinstance(since, (int, float)):
+        return []
+    out = []
+    # 按快照里记的时刻比，不按 id：同一秒里的两份快照 id 只差随机后缀，字典序说明不了先后
+    for sid in list_ids(ctx):
+        doc = load(ctx, sid)
+        ts = doc.get("ts") if doc else None
+        if (
+            doc is not None
+            and isinstance(ts, (int, float))
+            and (sid == snap_id or ts >= since)
+            and isinstance(doc.get("r_library"), dict)
+        ):
+            out.append(doc["r_library"])
+    return out
+
+
+def _restore_r_library(installs: list[dict], lines: list[str]) -> bool:
+    """卸掉这些安装**自己记下的**新包（`added`）：仍要「快照里没有、是真目录（不跟符号链接）、带 DESCRIPTION、名字合 CRAN 规则」。
+
+    用户其间在别处装进同一个库的包不在 `added` 里，不碰。被升级的已有包回不到旧版本（CRAN 默认装不到旧版），如实说。"""
+    if not installs:
+        return True
+
+    removed: list[str] = []
+    good = True
+    for saved in installs:
+        library = saved.get("path")
+        before = saved.get("entries")
+        added = saved.get("added")
+        if not isinstance(library, str) or not isinstance(before, list):
+            continue
+        if not isinstance(added, list):
+            lines.append(
+                "an R install was interrupted before its new packages were recorded; none removed"
+            )
+            good = False
+            continue
+        good &= _remove_r_packages(library, set(added) - set(before), removed, lines)
+        unclaimed = saved.get("unclaimed")
+        if isinstance(unclaimed, list) and unclaimed:
+            lines.append(
+                "an R install was interrupted; these new entries could not be attributed to it and were left "
+                f"in place: {', '.join(str(n) for n in unclaimed[:20])}"
+            )
+    lines.append(
+        f"removed R packages installed after the snapshot: {', '.join(removed)}"
+        if removed
+        else "no R packages had been added after the snapshot"
+    )
+    lines.append(
+        "R packages that were upgraded keep their new version (CRAN does not offer the old one)"
+    )
+    return good
+
+
+def _remove_r_packages(library: str, names: set[str], removed: list[str], lines: list[str]) -> bool:
+    from .. import nativeggplot_setup
+
+    good = True
+    for name in sorted(names):
+        path = Path(library) / name
+        if (
+            not nativeggplot_setup.PACKAGE_NAME.fullmatch(name)
+            or path.is_symlink()
+            or not path.is_dir()
+            or not (path / "DESCRIPTION").is_file()
+        ):
+            continue
+        try:
+            shutil.rmtree(path)
+            removed.append(name)
+        except OSError:
+            good = False
+            lines.append(f"R package {name} could not be removed")
+    return good
+
+
 def rollback(ctx: FixContext, args: dict) -> ToolResult:
     snap_id = args.get("snapshot")
     doc = load(ctx, snap_id)
@@ -488,6 +644,9 @@ def rollback(ctx: FixContext, args: dict) -> ToolResult:
         if isinstance(saved, dict):
             good &= _restore_packages(ctx, str(eid), saved, lines)
     good &= _restore_launcher(ctx, doc.get("launcher"), lines)
+    good &= _restore_r_library(_r_installs_since(ctx, str(snap_id)), lines)
+    if ctx.r_runtime is not None:
+        _restore_r_runtime_in_session(ctx)
     good &= _restore_run_arguments(ctx, doc, lines)
     ctx.installed_here.clear()  # 环境回到装之前：之后的导入失败不再算「刚装的包」
     text = "\n".join(lines)

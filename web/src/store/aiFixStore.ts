@@ -157,6 +157,10 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
     stop(key)
     const entry = get().entries[key]
     if (!entry) return
+    // R 修复会话记住了另一个 Rscript / 包库（set_r_runtime）：不论修没修好、停没停，这张卡之后的「重试」「重新运行」都用它
+    if (entry.ref.r && entry.ref.nativeSession && st.r_runtime) {
+      if (still()) useNativeSessionStore.getState().setGgplotRuntime(entry.ref.nativeSession, st.r_runtime)
+    }
     if (st.outcome === 'cancelled') return get().clear(key)
     if (st.outcome === 'convert' && st.handoff) {
       const { script, library } = st.handoff

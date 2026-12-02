@@ -5916,10 +5916,15 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate'
+  template?: 'adopt_candidate' | 'r_install' | 'r_runtime'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
+  /** R 修复会话的两张卡（ADR 0221 修订 §十二-2）：`r_install` 装 R 包（每会话第一次问）、`r_runtime` 记住 Rscript 与包库（每次问）。
+   *  标题与正文由前端按语言出；`library` / `rscript` 是主目录写法的路径，`mirror` 是 `cn`（清华 CRAN）或 `global`（cloud.r-project.org） */
+  rscript?: string
+  library?: string
+  mirror?: 'cn' | 'global'
   /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */
   source_build?: boolean
   /** 系统组件的卡（ADR 0221 §九-3，`install_system_component` / `ask_user_to_install`）：清单里的 id 与按界面语言选好的名称 / 理由 /
@@ -5945,6 +5950,8 @@ export interface AiFixState {
   handoff?: { kind: 'convert'; script: string; library: string; path: string | null }
   /** 仅 `outcome === 'fixed'` 且 AI 改过运行参数：它定下的参数（填进脚本的「运行参数」再重跑验证；空数组 = 清掉） */
   run_argv?: string[]
+  /** 结束了的 R 修复会话、且 AI 记住了另一个 Rscript / 包库（`set_r_runtime`）：改写那张卡的启动参数（`library: null` = R 默认库） */
+  r_runtime?: { rscript: string | null; library: string | null }
   summary: string
   /** 没修好、而最后的错误是「项目外文件夹读不了」（仅 Windows）：结果卡上「修复权限」的一次性不透明令牌（ADR 0153 修订）；没有就不出 */
   repair_token?: string
@@ -10805,6 +10812,12 @@ export const buildNativeSession = (sessionId: string) =>
   )
 
 /** 「用 R 运行」的启动参数——后端 `POST /api/native/ggplot2` 的请求体；缺包装好后用同一组重新运行。 */
+/** 「用 R 运行」对话框预填：修复 AI 为这个脚本记住的 Rscript / 包库（用户在卡上确认过；没记过两项都是 null） */
+export const fetchGgplotRuntime = (script: string) =>
+  jsonFetch<{ ok: true; rscript: string | null; library: string | null }>(
+    `/api/native/ggplot2/runtime?script=${encodeURIComponent(script)}`,
+  )
+
 export interface NativeGgplotLaunch {
   script: string
   object: string

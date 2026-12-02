@@ -790,6 +790,8 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         # ADR 0221 修订 §十二：只在 R 修复会话里给（细节见 tests/test_fix_rtools.py）
         "read_r_environment",
         "run_r_selftest",
+        "install_r_packages",
+        "set_r_runtime",
         # D2b 的「问与报」组（细节见 tests/test_fixasks.py）
         "propose_fix",
         "ask_user",

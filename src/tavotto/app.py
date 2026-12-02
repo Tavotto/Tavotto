@@ -11970,6 +11970,36 @@ def api_native_ggplot2_objects():
     return jsonify({"ok": True, **found})
 
 
+@app.get("/api/native/ggplot2/runtime")
+def api_native_ggplot2_runtime():
+    """对话框预填：修复 AI 为这个脚本记住的 Rscript / 包库（用户在卡上确认过）。
+
+    只预填、不在启动时替用户补：用户清空了就用 R 默认。记住的路径已经失效（R 升级换了目录、包库被删）就不给，
+    免得把一个起不来的 R 预填回去。本机自己的页面，路径原样给（要再交回启动端点）。"""
+    from .engine import nativeggplot, rruntime
+
+    if not _desktop_initiated() or not _page_authenticated():
+        return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED))
+    root = str(require_project())
+    script = _ggplot_project_script(root, request.args.get("script"))
+    if script is None:
+        return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
+    rel = Path(os.path.relpath(script, os.path.realpath(root))).as_posix()
+    saved = rruntime.remembered(root, rel) or {}
+    rscript = saved.get("rscript")
+    library = saved.get("library")
+    try:
+        rscript = nativeggplot.resolve_rscript(rscript) if rscript else None
+    except engine_runcodes.RunError:
+        rscript = None
+    try:
+        if library:
+            nativeggplot.check_library(library)
+    except ValueError:
+        library = None
+    return jsonify({"ok": True, "rscript": rscript, "library": library or None})
+
+
 @app.post("/api/native/ggplot2/install")
 def api_native_ggplot2_install():
     """Install missing CRAN packages into the user's own R library. The click is the consent."""
@@ -11990,7 +12020,7 @@ def api_native_ggplot2_install():
         done = nativeggplot_setup.install_packages(interpreter, packages, body.get("library"))
     except nativeggplot_setup.SetupError as exc:
         return jsonify(exc.payload()), 502
-    return jsonify({"ok": True, **done})
+    return jsonify({"ok": True, "installed": done["installed"], "failed": done["failed"]})
 
 
 @app.post("/api/native/ggplot2/invitation")
@@ -18331,6 +18361,16 @@ def _r_fix_codes() -> dict[str, tuple[str, ...]]:
     return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
 
 
+def _r_failure_packages(params: dict) -> list[str]:
+    """失败点名的包（`packages` 逗号分隔 / `package`）：进 R 修复会话的自检名单，名字过 CRAN 名正则。"""
+    from .engine import nativeggplot_setup
+
+    raw = ",".join(params[k] for k in ("packages", "package") if isinstance(params.get(k), str))
+    names = [n.strip() for n in raw.split(",")]
+    good = [n for n in names if nativeggplot_setup.PACKAGE_NAME.fullmatch(n)]
+    return list(dict.fromkeys(good))[: nativeggplot_setup.MAX_PACKAGES]
+
+
 @app.post("/api/ai/fix/r")
 def api_ai_fix_r():
     """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
@@ -18421,7 +18461,13 @@ def api_ai_fix_r():
             audit=engine_fixsession.AuditLog(),
             script_path=Path(script_abs),
             locale=body.get("locale"),
-            ctx_kwargs={"r_runtime": {"rscript": rscript, "library": library}},
+            ctx_kwargs={
+                "r_runtime": {
+                    "rscript": rscript,
+                    "library": library,
+                    "packages": _r_failure_packages(report_error.get("params") or {}),
+                }
+            },
         )
     except engine_fixsession.FixError as exc:
         if exc.code == "fix_busy":

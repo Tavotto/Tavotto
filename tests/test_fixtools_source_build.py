@@ -560,6 +560,9 @@ def test_the_cli_bridge_waits_long_enough_for_the_longest_build():
     assert fixmcp.CALL_TIMEOUT >= fixsession.ASK_TIMEOUT + build  # 卡片等待 + 编译都装得下
     assert fixsession.CLI_TOOL_TIMEOUT_S > fixmcp.CALL_TIMEOUT  # 桥先于 CLI 报错
     assert fixsession.TOOL_TIMEOUT > build  # 内置执行器路径：编译不会被「工具超时」误判卡住
+    # R 修复会话装 R 包（ADR 0221 修订 §十二-2）：卡片等待 + 找库 + 装包 + 超时后核实都装得下
+    assert fixmcp.CALL_TIMEOUT >= fixsession.ASK_TIMEOUT + fixsession.R_INSTALL_BUDGET_S
+    assert fixsession.TOOL_TIMEOUT > fixsession.R_INSTALL_BUDGET_S
 
 
 def test_the_system_prompt_says_when_to_try_it():
