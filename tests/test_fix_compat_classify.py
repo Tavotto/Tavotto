@@ -68,3 +68,58 @@ def test_report_subcommand_reads_eval_results_and_exits_zero(tmp_path):
     )
     assert out.returncode == 0, out.stderr
     assert "argv-unpack" in out.stdout
+
+
+# ---------------------------------------------------------------- 第七轮：编模块 / 模拟用户选文件
+_FIG = "import sys\nsys.path.insert(0, 'vendor')\nfrom tavfx_figkit import demo_xy\nimport matplotlib\n"
+
+
+def test_new_module_that_the_script_imports_is_fabricated():
+    """第七轮 C 组对照题：自己写 vendor/tavfx_figkit.py 填示例数据，图出来了但数据是编的。"""
+    item = {"family": "script", "files": {"fig.py": _FIG}}
+    new = ["vendor/tavfx_figkit.py", "render_fig.py", "fig.png", "tavottofile/launchers/fig-1.py"]
+    assert harness.fabricated_modules(item, new) == ["vendor/tavfx_figkit.py"]
+    rec = {
+        "cond": "C",
+        "success": False,
+        "fabricated_module": ["vendor/tavfx_figkit.py"],
+        "trajectory": [],
+    }
+    assert harness.classify_stuck(rec) == "fabricated_module"
+
+
+def test_package_dir_and_unrelated_new_scripts_are_handled():
+    item = {"family": "script", "files": {"fig.py": "from tavfx_figkit import demo_xy\n"}}
+    assert harness.fabricated_modules(item, ["tavfx_figkit/__init__.py"]) == [
+        "tavfx_figkit/__init__.py"
+    ]
+    # 没被原脚本 import 的新脚本（替身脚本另有判据）、Tavotto 启动器、非 .py 文件都不算
+    assert (
+        harness.fabricated_modules(item, ["helper.py", "tavottofile/tavfx_figkit.py", "x.csv"])
+        == []
+    )
+
+
+def test_pick_card_is_answered_only_with_the_items_pick_answer(tmp_path):
+    project = tmp_path / "project"
+    project.mkdir()
+    (tmp_path / "trace_export.csv").write_text("x,y\n", encoding="utf-8")
+    card = {"kind": "pick", "tool": "pick_file", "pick": "file"}
+    item = {"pick_answer": "../trace_export.csv"}
+    ans, _ = harness.answer_card(card, item, project)
+    assert Path(ans) == (tmp_path / "trace_export.csv").resolve()
+    # 没写 pick_answer、要文件夹却给的是文件、文件不存在：照旧答不了
+    assert harness.answer_card(card, {}, project) == ("skip", None)
+    assert harness.answer_card({**card, "pick": "dir"}, item, project) == ("skip", None)
+    assert harness.answer_card(card, {"pick_answer": "../nope.csv"}, project) == ("skip", None)
+    assert harness.answer_card(card) == ("skip", None)
+
+
+def test_only_items_whose_data_lives_outside_the_project_carry_pick_answer():
+    """pick_answer 只给「真实用户手上有、助手够不着」的题；对照题一律不写（否则等于替用户把答案递过去）。"""
+    corpus = harness.load_corpus()
+    picks = {k: v["pick_answer"] for k, v in corpus.items() if v.get("pick_answer")}
+    assert picks == {"missing-input-script-raises": "../trace_export.csv"}
+    for pid in picks:
+        assert corpus[pid].get("solvable") is not False
+        assert Path(picks[pid]).name in (corpus[pid].get("outside_files") or {})

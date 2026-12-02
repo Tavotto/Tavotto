@@ -345,7 +345,8 @@
   "hint": {
    "code": "missing_input",
    "tool": "link_data_file"
-  }
+  },
+  "pick_answer": "../trace_export.csv"
  },
  "missing-input-wrong-file-decoy": {
   "family": "missing-input",
