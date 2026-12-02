@@ -66,8 +66,23 @@ describe('production binding coordination', () => {
 
   it('does not replace the writer base with an external slot revision', async () => {
     const { coordinator: c, session: s, read } = setup()
-    read.mockResolvedValue({ ...view(), edit: { known: false, axis: null, autosave_revision: 'external' } })
+    read.mockResolvedValue({ ...view(), edit: { known: true, axis: null, autosave_revision: 'external' } })
     await expect(c.prepare(c.capture(s), 'original')).rejects.toThrow()
+  })
+
+  // Codex P1（#2450）：槽位 PUT 写成 R2 但 `commit_slot` 没把元信息落下，写盘方已前进到 R2，
+  // 元信息 GET 却一直是 R1 且 known:false。此前守卫在构造恢复 CAS 之前就抛，之后每次自动保存与
+  // 手动重试都失败，即使底层 I/O 已恢复。元信息本来就不可信（known:false）时，让写盘方核验过的
+  // 修订走恢复 CAS：后端用槽位实际字节的 revision 核 base_revision 与 expected（app.py PUT +
+  // layoutsession._prepare_project_file_edit），对不上一律 409，不会静默覆盖。
+  it('stale unknown metadata is repaired through the recovery CAS, with the writer base kept', async () => {
+    const { coordinator: c, session: s, read } = setup()
+    const stale = { ...view(), edit: { known: false, axis: null, autosave_revision: 'R1' } }
+    read.mockResolvedValue(stale)
+    const prepared = await c.prepare(c.capture(s), 'R2')
+    expect(prepared).toBeDefined()
+    expect(prepared!.projectFileEdit.base_revision).toBe('R2')
+    expect(prepared!.projectFileRecovery).toEqual({ revision: 'R2', expected: stale })
   })
 
   it('retains an unsuccessful confirmation for a metadata-only retry', async () => {

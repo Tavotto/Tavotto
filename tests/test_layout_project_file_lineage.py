@@ -292,6 +292,36 @@ def test_recovery_full_observed_view_CAS_rejects_metadata_change_before_body(tmp
     assert (path.read_bytes(), _bytes()) == before
 
 
+def test_recovery_repairs_metadata_left_behind_by_a_body_write_whose_commit_slot_failed(tmp_path):
+    """前端 `prepare` 对 `known:false` 放行写盘方核验的修订（Codex P1，#2450）的后端依据。
+
+    槽位字节写成 R2 但元信息停在 R1（`commit_slot` 没落下）：元信息读到 R1 + known:false。恢复 CAS 用
+    **槽位实际字节**的 revision（R2）核 `base_revision` 与 `expected`，对得上才接纳并把元信息推进到 R2；
+    对不上（证据说的不是实际字节）一律 `unconfirmed`，正文与元信息零改动。
+    """
+    path = tmp_path / "working.json"
+    _produce(path, "R1", _edit(_axis(), None, None))
+    r1 = atomicio.existing_revision(path)
+    atomicio.write_bytes(path, b"R2")  # 正文写成，commit_slot 没跑
+    r2 = atomicio.existing_revision(path)
+    assert r1 != r2
+    stale = _call("read_project_file", "/p", "d", actual_autosave_revision=r2)
+    assert stale["edit"]["autosave_revision"] == r1 and stale["edit"]["known"] is False
+    # 证据声称的修订不是槽位实际字节：拒绝
+    before = path.read_bytes(), _bytes()
+    forged = {"revision": r1, "expected": stale}
+    assert _produce(path, "R3", _edit(_axis("rec"), None, r2), recovery=forged)["state"] == (
+        "unconfirmed"
+    )
+    assert (path.read_bytes(), _bytes()) == before
+    # 写盘方核验过的 R2 + 对得上的视图：接纳并修好元信息
+    proof = {"revision": r2, "expected": stale}
+    outcome = _produce(path, "R3", _edit(_axis("rec"), None, r2), recovery=proof)
+    assert outcome["state"] == "accepted"
+    assert _read()["edit"]["autosave_revision"] == atomicio.existing_revision(path)
+    assert _read()["edit"]["known"] is True
+
+
 @pytest.mark.parametrize(
     "field,value",
     [

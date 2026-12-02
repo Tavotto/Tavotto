@@ -125,7 +125,12 @@ export function createProjectFileCoordinator(ports: Ports) {
     // upgrade), so there is nothing for it to disagree with. The real proof is the writer's
     // `base_revision` against the slot bytes, enforced by the backend at PUT time; falling
     // through to the recovery CAS below is what makes that proof possible.
-    if (view.edit.autosave_revision !== null && view.edit.autosave_revision !== revision) throw unavailable()
+    // `known: false` is the exception: that metadata is already untrusted (a PUT that wrote R2 but
+    // whose `commit_slot` failed leaves R1 + unknown forever), and refusing here would fail every
+    // later autosave and manual retry even after I/O recovers. The recovery CAS below is safe: the
+    // backend checks `base_revision` against the slot bytes' real revision (409 `external_change`
+    // on mismatch) and `recovery.expected` against the view recomputed from those same bytes.
+    if (view.edit.known && view.edit.autosave_revision !== null && view.edit.autosave_revision !== revision) throw unavailable()
     const base = editor.capture(s.address)
     // A read can establish the inherited axis after the snapshot was queued.
     let axis = write.capture.generation === 0 ? base.axis : write.capture.axis
