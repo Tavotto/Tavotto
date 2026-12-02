@@ -15,6 +15,11 @@
   manifest 只读字段 `relations`，不在这里重算（`relation_facts`）。上一条与这一条合成关系段，排在版面事实**之前**，
   合占配额 `MAX_RELATION_LINES` / `MAX_RELATION_CHARS`（没用完的还给版面事实）。manifest 里没有关系
   （没有确证的图例项 / 误差线 / 跨子图同名系列，或逃生口关掉）时输出与 `relations` 落地前逐字节相同。
+* 数据本身的含义（ADR 0219 §九，第 4 期；`data_meaning_facts`）——每条画出来的系列的 x / y 变量名、单位、点数、是否经脚本变换
+  （只有名字与结论，不含数值）。**只有改图助手的方案请求传 `data_meaning` 才有**：它不在 manifest 里，别的出口
+  （审阅意见、插件宿主 Agent、画布对象编辑摘要、预检、诊断包、审阅分享）调 `figure_facts` 时不传，输出与今天逐字节相同。
+  排在关系段之后、版面事实之前，占自己的配额 `MAX_DATA_MEANING_LINES` / `MAX_DATA_MEANING_CHARS`，且**额度不够先省它**：
+  总预算先留给其余各段，剩多少给它多少。
 
 预检（`preflight.run`）要规范 spec 与 profile，这里拿不到，所以不并进来；干涉检测只要 manifest。
 只读 manifest，纯标准库；有界（`MAX_LINES` / `MAX_CHARS`）。数据坐标只对线性轴反推（对数 / 未知刻度不说范围）。
@@ -31,6 +36,9 @@ MAX_CHARS = 4000
 #: 关系发现的分段配额（ADR 0219 §三）：总预算不变，关系段最多占这么多
 MAX_RELATION_LINES = 12
 MAX_RELATION_CHARS = 1200
+#: 数据含义段的配额（ADR 0219 §九）：自己的上限，且只拿其余各段用剩的额度（先省它）
+MAX_DATA_MEANING_LINES = 9
+MAX_DATA_MEANING_CHARS = 1100
 MAX_ANNOTATIONS = 6
 #: 每条折线最多采样这么多点（线段按格子大小插值，防几何很大时变慢）
 _MAX_SAMPLES = 6000
@@ -581,6 +589,66 @@ def twin_axis_facts(manifest: object) -> list[str]:
     return ["双轴归属（确定）：" + "；".join(parts)]
 
 
+_DM_REL_WORDS = {
+    "same": "与文件里该列一致",
+    "changed": "数值经脚本变换过（与文件里该列不同，怎么变的不知道）",
+}
+
+
+def _dm_axis_text(axis: str, item: object) -> str | None:
+    if not isinstance(item, dict) or not isinstance(item.get("name"), str):
+        return None
+    text = f"{axis} 是「{item['name']}」"
+    unit = item.get("unit")
+    if isinstance(unit, str) and unit:
+        text += f"（单位 {unit}）"
+    rel = _DM_REL_WORDS.get(item.get("rel"))
+    if rel:
+        text += f"，{rel}"
+    return text
+
+
+def data_meaning_facts(manifest: object, meaning: object) -> list[str]:
+    """数据含义段（ADR 0219 §九）：`meaning` = `figcapture.read_data_meaning` 的结果；按它记的 gid 对上 manifest 里的系列，
+    说「x / y 是什么变量、单位、点数、是否经脚本变换」。认不出的不说（不猜）、没有对上的 gid 丢掉。没有可说的 → 空表。"""
+    if not isinstance(manifest, dict) or not isinstance(meaning, dict):
+        return []
+    elements = {
+        e.get("gid"): e
+        for e in manifest.get("elements") or []
+        if isinstance(e, dict) and "gid" in e
+    }
+    axes_list = [e for e in elements.values() if itf.is_top_level_axes(e)]
+    multi = len(axes_list) > 1
+    rows: list[str] = []
+    for row in meaning.get("series") or []:
+        if not isinstance(row, dict) or row.get("gid") not in elements:
+            continue
+        el = elements[row["gid"]]
+        parts = [
+            t for t in (_dm_axis_text("x", row.get("x")), _dm_axis_text("y", row.get("y"))) if t
+        ]
+        if not parts:
+            continue
+        n = point_count(el)
+        tag = ""
+        if multi:
+            owner = elements.get(itf.owner_axes(str(row["gid"])))
+            if owner is not None:
+                tag = f"[{_name(owner, str(owner.get('gid')))}] "
+        rows.append(
+            f"{tag}「{_name(el, str(row['gid']))}」："
+            + "；".join(parts)
+            + (f"；共 {n} 点" if n is not None else "")
+        )
+    if not rows:
+        return []
+    return [
+        "数据含义（Tavotto 在用户电脑上从脚本与数据文件算出，只有变量名、单位、点数与是否经脚本变换，不含数值；没写的就是认不出，不要猜）",
+        *rows,
+    ]
+
+
 def _capped(lines: list[str], max_lines: int, max_chars: int) -> list[str]:
     out: list[str] = []
     used_chars = 0
@@ -593,8 +661,11 @@ def _capped(lines: list[str], max_lines: int, max_chars: int) -> list[str]:
     return out
 
 
-def figure_facts(manifest: object) -> list[str]:
-    """→ 一行一条的中文事实（至多 `MAX_LINES` 行、`MAX_CHARS` 字）。manifest 读不懂 / 没有子图给空表。"""
+def figure_facts(manifest: object, data_meaning: object = None) -> list[str]:
+    """→ 一行一条的中文事实（至多 `MAX_LINES` 行、`MAX_CHARS` 字）。manifest 读不懂 / 没有子图给空表。
+
+    `data_meaning`：数据含义（`figcapture.read_data_meaning` 的结果，ADR 0219 §九）——**只有改图助手的方案请求传**；不传 / 空 = 与它落地前
+    逐字节相同。"""
     if not isinstance(manifest, dict):
         return []
     elements = [e for e in manifest.get("elements") or [] if isinstance(e, dict)]
@@ -626,6 +697,7 @@ def figure_facts(manifest: object) -> list[str]:
         )
     except Exception:  # noqa: BLE001  事实只是辅助：关系读不懂就少说
         pass
+    meaning_at = len(lines)  # 数据含义段插在这里：关系段之后、版面事实之前
     try:
         findings = itf.detect(manifest)
     except Exception:  # noqa: BLE001  事实只是辅助，几何读不懂就少说，不拖垮出方案
@@ -726,4 +798,19 @@ def figure_facts(manifest: object) -> list[str]:
         lines.extend(twin_axis_facts(manifest))
     except Exception:  # noqa: BLE001  事实只是辅助
         pass
+    if data_meaning:
+        # 额度不够先省它：其余各段先按今天的口径占满，数据含义段只拿剩下的（不从尾部截断，免得它把版面事实挤掉）
+        try:
+            used = sum(len(ln.replace("\n", " ")) + 1 for ln in lines)
+            room_lines, room_chars = MAX_LINES - len(lines), MAX_CHARS - used
+            extra = _capped(
+                data_meaning_facts(manifest, data_meaning),
+                max(0, min(MAX_DATA_MEANING_LINES, room_lines)),
+                max(0, min(MAX_DATA_MEANING_CHARS, room_chars)),
+            )
+            # 只有标题没有内容的段不要
+            if len(extra) > 1:
+                lines[meaning_at:meaning_at] = extra
+        except Exception:  # noqa: BLE001  事实只是辅助
+            pass
     return _capped(lines, MAX_LINES, MAX_CHARS)
