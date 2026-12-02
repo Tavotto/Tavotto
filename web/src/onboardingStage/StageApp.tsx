@@ -401,7 +401,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       } else await wait(700)
       if (!alive()) return
       delete root.dataset.stageDemo
-      if (useLive) setLiveFlags((f) => ({ ...f, suggest: 'ready', todo: info?.todo ?? null }))
+      if (useLive) setLiveFlags((f) => ({ ...f, suggest: 'ready', todo: info?.todo ?? null, short: info?.short ?? null }))
       // 第 2 拍：方案卡出来，圈落在「改这 1 项」上停一拍
       setDemoPhase('card')
       setDemoTarget('card-apply')
@@ -774,6 +774,7 @@ function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; fl
         legendMoved: ov.some((x) => x.gid === 'axes_0.legend'),
         suggest: flags.suggest,
         todo: flags.todo,
+        short: flags.short,
         // 卡上真点过之后右栏那张卡落定成「已按建议改了…」那一行（按锚点判，不认文字）
         applied: isApplied(),
         // 「导出完成」= 结果行在 + 已切到「版面预览」并停了一小段（镜头跟上），见上面 moment J 那段
@@ -838,8 +839,10 @@ function LiveEngine() {
 interface LiveFlags {
   suggest: SuggestState
   todo: string | null
+  /** 那一条的简称（后端随方案给出；旧后端 = null） */
+  short: string | null
 }
-const NO_FLAGS: LiveFlags = { suggest: 'idle', todo: null }
+const NO_FLAGS: LiveFlags = { suggest: 'idle', todo: null, short: null }
 
 /** 演示里打进输入框的那句示例指令（与写死的第一条示例方案同一件事） */
 const DEMO_INSTRUCTION = '把坐标轴标题改为常规字重'

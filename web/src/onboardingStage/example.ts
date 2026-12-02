@@ -18,6 +18,8 @@ export interface StageExample {
   plan: ChangePlan
   /** 卡上那一条待办的标签（「示例：…」） */
   todo: string | null
+  /** 那一条的简称（后端 202 响应里 `examples` 按标签对上的 `short`；旧后端没给 / 对不上 = null） */
+  short: string | null
   /** 出方案那一刻的图（项目、子图、修改列表）：入列时图已改过就不入 */
   key: string
 }
@@ -32,6 +34,14 @@ export function exampleKey(): string | null {
   const panel = stagePanel()
   const pj = currentProjectId()
   return panel && pj ? `${pj}|${panel.id}|${JSON.stringify(panel.overrides ?? [])}` : null
+}
+
+/** 按方案第一条待办的标签对上示例的简称：先按原文，再按去掉「示例：」前缀之后对；对不上 = null */
+export function shortOf(examples: readonly { label: string; short: string }[] | undefined, label: string | null): string | null {
+  if (!examples?.length || !label) return null
+  const bare = (s: string) => s.replace(/^示例[：:]\s*/, '').trim()
+  const hit = examples.find((e) => e.label === label) ?? examples.find((e) => bare(e.label) === bare(label))
+  return hit?.short.trim() || null
 }
 
 const sleep = (ms: number) => new Promise<void>((ok) => window.setTimeout(ok, ms))
@@ -54,7 +64,8 @@ export async function createStageExample(timeoutMs = 30_000): Promise<StageExamp
     }
     if (view.state === 'ready') {
       if (!view.plan.todos?.length) throw new Error('empty example')
-      return { plan: view.plan, todo: view.plan.todos[0]?.label ?? null, key }
+      const todo = view.plan.todos[0]?.label ?? null
+      return { plan: view.plan, todo, short: shortOf(task.examples, todo), key }
     }
     if (view.state === 'failed') throw new Error(view.code)
     if (Date.now() > end) throw new Error('example timeout')

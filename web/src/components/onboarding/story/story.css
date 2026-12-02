@@ -324,35 +324,67 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 }
 
 /*
- * 助手站左栏：连接区展开时的固定高度（四行 × 44px 加行间细线），以及「连接区 + 主按钮 + 重播」这一段的最小高度——
- * 连上后连接区收成一行、主按钮上移，标题与四件事不跟着动。
+ * 助手站左栏（ADR 0229 §3b）：连接区是一块固定高度的槽——第一层的几行（44px 一行 + 每行上方一道 1px 细线，行数
+ * 由组件按有没有高级版那一行给 3 或 4，`data-rows`）；已连接收起成一行时槽的高度不变，第二、三层在槽里滚动。主按钮「稍后 / 继续」紧跟在槽下面，
+ * 外发说明作为脚注跟在主按钮之后（高级版那一层只隐去、仍占位）：连没连上、展没展开、说明出不出，主按钮都在同一个高度。
  */
 [data-story] {
-  /* 四行 × 44px + 行间三道 1px 细线 + 第一层的外发说明（两句，ADR 0223 §4.3）。说明的可见性优先于四件事的说明文字：
-     它的高度按左栏宽度（换行多少）留足，窗口不够高时让四件事先降档（见 storyModel 的 TASK_TIER_QUERY） */
-  --story-outbound-h: 7rem;
   --story-connect-row: 2.75rem;
-  --story-connect-h: calc(4 * var(--story-connect-row) + 3px + var(--story-outbound-h));
-  --story-below-h: 6rem;
-  --story-connect-block: calc(var(--story-connect-h) + var(--story-below-h));
+  /* 次要说明的墨色（四件事的说明、外发说明、行尾「›」、「已连接」）与行间细线；深色下各提一档 */
+  --story-meta: var(--color-ink-3);
+  --connect-layer-meta: var(--story-meta);
+  --connect-layer-rule: color-mix(in oklab, var(--color-border) 70%, transparent);
+  /* 四件事的小图标比连接区的图标淡一档（它们是导览，不是可点的行） */
+  --story-task-ink: var(--color-ink-3);
 }
-@media (max-width: 1366px) {
-  [data-story] {
-    --story-outbound-h: 8.25rem;
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story] {
+    --story-meta: var(--color-ink-2);
+    --connect-layer-rule: var(--color-border-strong);
+    --story-task-ink: var(--color-ink-2);
   }
 }
-@media (max-width: 1100px) {
-  [data-story] {
-    --story-outbound-h: 9.25rem;
-  }
+:root[data-theme='dark'] [data-story] {
+  --story-meta: var(--color-ink-2);
+  --connect-layer-rule: var(--color-border-strong);
+  --story-task-ink: var(--color-ink-2);
 }
-/* 矮窗口（≤720）：连接区下面那一段（主按钮 + 示例那一行）按收紧后的留白算 */
-@media (max-height: 720px) {
-  [data-story] {
-    --story-below-h: 5rem;
-  }
+/* 槽的高度在槽自己身上算（行数随它自己的 data-rows 变；写在 [data-story] 上的话 calc 在那里就定死了） */
+[data-story-connect] {
+  --story-connect-rows: 4;
+  height: calc(var(--story-connect-rows) * (var(--story-connect-row) + 1px));
+}
+[data-story-connect][data-rows='3'] {
+  --story-connect-rows: 3;
+}
+[data-story-tasks] .story-icon {
+  color: var(--story-task-ink);
 }
 
+/* 连接区里的焦点（行的焦点环、Key 输入框的聚焦边）用墨色，不用冷蓝：只在引导的连接区里把 accent 改指墨色（连接弹窗不受影响） */
+[data-story-connect] {
+  --color-accent: var(--color-ink-2);
+}
+
+/*
+ * 「Continue with ChatGPT」（以及退回 codex 登录时那颗按钮）：在引导里给清晰的细边与表面感，不做成实心——
+ * 浅色亮底（surface）+ 细边（border-strong）；深色抬一档（surface-2）+ 暖细边（border-strong 由暖墨混出）。悬停时细边加深到控件边界色（border-control）。
+ */
+[data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+  background-color: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+[data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary']:hover {
+  box-shadow: inset 0 0 0 1px var(--color-border-control);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+    background-color: var(--color-surface-2);
+  }
+}
+:root[data-theme='dark'] [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+  background-color: var(--color-surface-2);
+}
 
 /* 四件事与连接区的小图标：所在的格 / 行悬停（或第四格的示例正在播）时琥珀色点亮，并做一次小动作；不循环 */
 .story-glyph {

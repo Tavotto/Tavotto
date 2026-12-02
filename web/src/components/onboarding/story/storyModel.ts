@@ -144,6 +144,8 @@ export interface StoryState {
   returnTo: string | null
   /** 此刻真有一条可用的 AI 连接（`readyConnections(caps)` 非空）：助手站主按钮在「继续」与「稍后」之间换 */
   connected: boolean
+  /** 助手站连接区停在某一家的第三层（Key 表单 / 连接方式）：那里的「连接」是唯一实心按钮，主按钮让位为文字样式 */
+  connectForm?: boolean
 }
 
 export type PrimaryAction = 'leaveStart' | 'run' | 'useFigure' | 'next' | 'export' | 'finish' | 'return'
@@ -265,8 +267,13 @@ export function screenOf(s: StoryState): Screen {
         ...base,
         lead: sk('assistant.lead'),
         rest: sk(s.narrow ? 'assistant.restNarrow' : 'assistant.rest'),
-        // 已连接：「继续」；没连：「稍后」降为文字样式（连接区里的那几行才是这一屏要点的）
-        primary: s.connected ? next : { label: sk('connect.later'), disabled: false, pressed: false, action: 'next', quiet: true },
+        // 已连接：「继续」；没连：「稍后」降为文字样式（连接区里的那几行才是这一屏要点的）。
+        // 已连接后点「更换」走到某一家的第三层：那里表单的「连接」是唯一实心按钮，「继续」也让位为文字样式
+        primary: s.connected
+          ? s.connectForm
+            ? { ...next, quiet: true }
+            : next
+          : { label: sk('connect.later'), disabled: false, pressed: false, action: 'next', quiet: true },
         demoLine,
         tasks: { active: demoLine === 'playing' ? DEMO_TASK : null },
       }
@@ -336,10 +343,10 @@ export function taskTierOf(matches: (query: string) => boolean): TaskTier {
   if (matches(TASK_TIER_QUERY.names)) return 'names'
   return 'full'
 }
-/** 这一档怎么排：几列、带不带说明。四格两两成行；三格（第一格不列时）排成一列（`row` 档排成一行），都不留空洞 */
+/** 这一档怎么排：几列、带不带说明。四格两两成行；三格（第一格不列时）也是两列（2 + 1，不排成与连接区同构的一列）；`row` 档排成一行 */
 export function taskLayoutOf(tier: TaskTier, count: number): { cols: number; hint: boolean } {
   if (tier === 'row') return { cols: count, hint: false }
-  return { cols: count === 4 ? 2 : 1, hint: tier === 'full' }
+  return { cols: Math.min(2, count), hint: tier === 'full' }
 }
 
 // ------------------------------------------------------------------ 舞台取景

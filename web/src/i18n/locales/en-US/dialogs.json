@@ -2235,6 +2235,7 @@
       "subtitleConvert": "Converting {{name}} to an editable version needs an AI. It starts automatically once connected.",
       "starter": {
         "subscription": "Have a ChatGPT plan: sign in with ChatGPT",
+        "subscriptionLayered": "Have a ChatGPT plan",
         "key": "No plan: enter an API key",
         "other": "Other ways",
         "otherLayered": "OpenAI, Claude or another endpoint",

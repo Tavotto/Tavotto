@@ -81,6 +81,7 @@ const PROGRESS: StageProgress = {
   legendMoved: false,
   suggest: 'idle',
   todo: null,
+  short: null,
   applied: false,
   exported: false,
   demo: 'idle',
@@ -301,6 +302,11 @@ describe('助手站：主按钮、四件事、高度档', () => {
       const on = screenOf(st({ source: 'data', step: 'assistant', narrow, connected: true })).primary
       expect(on).toMatchObject({ action: 'next', label: { key: 'onboarding.story.continue' }, disabled: false })
       expect(on.quiet ?? false).toBe(false)
+      // 已连接后点「更换」走到某一家的第三层：表单的「连接」是唯一实心按钮，「继续」让位为文字样式（仍可按、仍往下走）
+      const form = screenOf(st({ source: 'data', step: 'assistant', narrow, connected: true, connectForm: true })).primary
+      expect(form).toMatchObject({ action: 'next', label: { key: 'onboarding.story.continue' }, quiet: true, disabled: false })
+      // 没连时「稍后」本来就是文字样式，第三层不改它
+      expect(screenOf(st({ source: 'data', step: 'assistant', narrow, connectForm: true })).primary).toMatchObject({ label: { key: 'onboarding.story.connect.later' }, quiet: true })
     }
   })
   it('四件事只在助手站出现（宽窗、窄窗、连没连都在）；示例播放时第四格点亮，播完与窄窗下都不点亮', () => {
@@ -333,11 +339,10 @@ describe('助手站：主按钮、四件事、高度档', () => {
     expect(taskLayoutOf('full', 4)).toEqual({ cols: 2, hint: true })
     expect(taskLayoutOf('names', 4)).toEqual({ cols: 2, hint: false })
     expect(taskLayoutOf('row', 4)).toEqual({ cols: 4, hint: false })
-    // 三格（第一格不列）：一列 / 一行，都不留空洞
-    expect(taskLayoutOf('full', 3)).toEqual({ cols: 1, hint: true })
-    expect(taskLayoutOf('names', 3)).toEqual({ cols: 1, hint: false })
+    // 三格（第一格不列）：仍是两列（2 + 1），不排成与下面连接区同构的一列；最矮一档排成一行
+    expect(taskLayoutOf('full', 3)).toEqual({ cols: 2, hint: true })
+    expect(taskLayoutOf('names', 3)).toEqual({ cols: 2, hint: false })
     expect(taskLayoutOf('row', 3)).toEqual({ cols: 3, hint: false })
-    for (const t of ['full', 'names', 'row'] as const) for (const n of [3, 4]) expect(n % taskLayoutOf(t, n).cols, `${t}/${n}`).toBe(0)
   })
   it('第一层的外发说明优先：1024 × 680 收成一行四个（只留名称），768–800 高只留名称，900 高才带说明', () => {
     const at = (h: number) => taskTierOf((q) => h <= Number(/max-height: (\d+)px/.exec(q)![1]))

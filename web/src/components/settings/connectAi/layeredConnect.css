@@ -1,10 +1,18 @@
 /*
  * 连接 AI 的分层编排（`LayeredConnect`，新手引导左栏用）：层与层整块替换——进入向左滑入、返回向右滑入，约 200ms；
- * 行与行之间一道很淡的细线（不是卡片、不加底色）；内容放不下时在这一块里滚动，还能往下滚时底部渐隐（只淡最后 20px，淡到 35%）。
+ * 行与行之间一道很淡的细线（第一层第一行上方也有一道；不是卡片、不加底色）；内容放不下时在这一块里滚动，还能往下滚时底部渐隐（只淡最后 20px，淡到 35%）。
  */
-[data-connect-layered] [data-connect-layer-body] > li + li,
-[data-connect-layered] [data-connect-layer-body] > ul > li + li {
-  border-top: 1px solid color-mix(in oklab, var(--color-border) 70%, transparent);
+[data-connect-layered] [data-connect-layer-body] > li + li {
+  border-top: 1px solid var(--connect-layer-rule, color-mix(in oklab, var(--color-border) 70%, transparent));
+}
+/* 第一层：第一行上方也有同样一道（几行收成一个有边界的选择区） */
+[data-connect-layered='root'] [data-connect-layer-body] > li:first-child {
+  border-top: 1px solid var(--connect-layer-rule, color-mix(in oklab, var(--color-border) 70%, transparent));
+}
+/* 行尾「›」与「已连接」：次要墨色（调用方可经 --connect-layer-meta 提一档，例如新手引导的深色） */
+.connect-layer-chevron,
+.connect-layer-meta {
+  color: var(--connect-layer-meta, var(--color-ink-3));
 }
 /* 「有订阅」那一行在这里与其余几行同高（44px） */
 [data-connect-layered] li[data-connect-starter='subscription'] {

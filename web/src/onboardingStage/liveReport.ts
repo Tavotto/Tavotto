@@ -28,6 +28,7 @@ export const OFF_PROGRESS: StageProgress = {
   legendMoved: false,
   suggest: 'idle',
   todo: null,
+  short: null,
   applied: false,
   exported: false,
   demo: 'idle',

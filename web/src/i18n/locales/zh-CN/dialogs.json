@@ -2205,6 +2205,7 @@
       "subtitleConvert": "把 {{name}} 转成可编辑版本需要一个 AI。连上后会自动开始。",
       "starter": {
         "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
+        "subscriptionLayered": "有 ChatGPT 订阅",
         "key": "没有订阅：填一个 API Key",
         "other": "其他方式",
         "otherLayered": "OpenAI、Claude 或其他接口",
@@ -2772,7 +2773,7 @@
         "task": {
           "data": {
             "name": "分析数据并出图",
-            "hint": "读懂数据表，给出合适的画法并画出图。"
+            "hint": "读懂数据表，选定合适的画法并出图。"
           },
           "env": {
             "name": "修复运行环境",

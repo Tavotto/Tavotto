@@ -77,6 +77,7 @@ const PROGRESS: StageProgress = {
   legendMoved: false,
   suggest: 'idle',
   todo: null,
+  short: null,
   applied: false,
   exported: false,
   demo: 'idle',
@@ -162,6 +163,28 @@ describe('收尾与离开交给外层', () => {
     expect(api.close).toHaveBeenCalledTimes(1)
   })
 
+  it('助手示例的结果：站名下与收尾回顾用简称；舞台没报简称（旧后端）时退回方案的标题', async () => {
+    const demoDone = { ylabel: 'Conversion (–)', demo: 'done' as const, suggest: 'ready' as const, todo: '示例：刻度线改为朝外' }
+    const result = () => q('[data-story-station="assistant"] [data-story-station-result]')?.textContent
+    for (const [short, want] of [
+      ['刻度朝外', '刻度朝外'],
+      [null, '刻度线改为朝外'],
+    ] as const) {
+      await mount()
+      await dataToRefineDone()
+      await next() // → 助手
+      await report({ ...demoDone, short })
+      await next() // → 导出
+      expect(result()).toBe(want)
+      await click('[data-story-next]') // 导出
+      await report({ ...demoDone, short, exported: true })
+      await next() // → 收尾
+      expect(q('[data-story-recap]')!.textContent).toContain(t('onboarding.story.finish.doneAssistantDemo', { ns: 'dialogs', todo: want }))
+      await act(async () => root.unmount())
+      root = createRoot(host)
+    }
+  })
+
   it('跳过：关副本，外层 onLeave', async () => {
     await mount()
     await click('[data-story-leave]')
@@ -203,6 +226,8 @@ describe('「从数据到图」关着（进引导时固定）：只有脚本路'
     await report({ legendMoved: true, selected: [] })
     await next() // → 助手
     expect(tasks()).toEqual(['env', 'review', 'edit'])
+    // 三格仍是两列（2 + 1）
+    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
     await next() // → 导出
     await next() // 导出
     await report({ legendMoved: true, exported: true })
@@ -284,7 +309,11 @@ describe('助手站', () => {
     useAiStore.setState({ caps: connectCapsOf([connection('deepseek', { label: 'DeepSeek' })]) })
     await toAssistant()
     expect(q('[data-story-connected]')!.textContent).toContain(t('onboarding.story.connect.connectedLine', { ns: 'dialogs', name: 'DeepSeek' }))
-    expect(q('[data-story-connect]')).toBeNull()
+    // 收起成一行：仍在同一个固定高度的槽里（主按钮不跳位），里面没有分层连接
+    expect(q('[data-story-connect]')!.hasAttribute('data-collapsed')).toBe(true)
+    expect(q('[data-connect-layered]')).toBeNull()
+    // 已连接收起时外发说明照样在、不隐去
+    expect(q('[data-connect-outbound]')!.hasAttribute('data-hidden')).toBe(false)
     expect(q('[data-story-next]')!.textContent).toContain(cont())
     expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('primary')
     // 已连接时四件事仍在
@@ -294,6 +323,81 @@ describe('助手站', () => {
     expect(q('[data-connect-layer-back]')!.textContent).toContain('DeepSeek')
     await click('[data-connect-layer-back]')
     expect(q('[data-story-connected]')).not.toBeNull()
+  })
+
+  it('已连接后更换：进到某一家的 Key 表单（第三层）时「继续」让位为文字样式，表单的「连接」是唯一实心按钮；返回后「继续」恢复', async () => {
+    useAiStore.setState({ caps: connectCapsOf([connection('kimi', { label: 'Kimi' })]) })
+    await toAssistant()
+    await click('[data-story-connect-change]')
+    await click('[data-connect-layer-open="key"]')
+    await click('[data-connect-entry-open="deepseek"]')
+    expect(q('[data-connect-layered="vendor"] [data-connect-key-form="deepseek"]')).not.toBeNull()
+    expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('ghost')
+    expect([...host.querySelectorAll('[data-story-left] [data-variant="primary"]')].map((b) => b.hasAttribute('data-connect-key-submit'))).toEqual([true])
+    await click('[data-connect-layer-back]')
+    expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('primary')
+    // 收起（取消更换）之后也恢复
+    await click('[data-connect-layer-back]')
+    await click('[data-connect-layer-back]')
+    expect(q('[data-story-connected]')).not.toBeNull()
+    expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('primary')
+  })
+
+  it('第二层每一行整行可点、行尾「›」、行上没有别的按钮；点进去第三层只有这一家的输入框 + 唯一一颗「连接」+「去 … 获取」', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    await click('[data-connect-layer-open="key"]')
+    const rows = [...host.querySelectorAll('[data-connect-layered="keys"] [data-connect-entry]')]
+    expect(rows.length).toBeGreaterThan(1)
+    for (const r of rows) expect(r.querySelectorAll('button').length, r.getAttribute('data-connect-entry')!).toBe(1)
+    expect(q('[data-connect-layered="keys"] [data-connect-action]')).toBeNull()
+    await click('[data-connect-entry-open="deepseek"]')
+    const body = q('[data-connect-layered="vendor"] [data-connect-layer-body]')!
+    expect(body.querySelectorAll('input').length).toBe(1)
+    expect(body.querySelectorAll('[data-connect-key-submit]').length).toBe(1)
+    expect(body.querySelector('[data-connect-key-link]')).not.toBeNull()
+    expect(document.activeElement).toBe(body.querySelector('input'))
+    // 未连接：全页唯一的实心按钮就是表单的「连接」，「稍后」仍是文字样式
+    expect([...host.querySelectorAll('[data-story-left] [data-variant="primary"]')].length).toBe(1)
+    expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('ghost')
+    // 外发说明在连接区下方同一个位置
+    expect(q('[data-connect-layered] [data-connect-outbound]')).toBeNull()
+    expect(q('[data-story-below] > [data-connect-outbound]')).not.toBeNull()
+  })
+
+  it('第一行左侧是分层专用的短句「有 ChatGPT 订阅」；未连接时全页没有实心主按钮', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    const row = q('[data-connect-starter="subscription"]')!
+    expect(row.textContent).toContain(t('settings.connectAi.starter.subscriptionLayered', { ns: 'dialogs' }))
+    expect(row.textContent).not.toContain(t('settings.connectAi.starter.subscription', { ns: 'dialogs' }))
+    expect(q('[data-story-left] [data-variant="primary"]')).toBeNull()
+  })
+
+  it('外发说明：第一层、第二层、已连接都在连接区下方；高级版那一层只隐去、仍占位（主按钮不跳位）', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    useLicenseStore.setState({ status: LICENSE_ON })
+    await toAssistant()
+    const note = () => q('[data-story-below] > [data-connect-outbound]')
+    expect(note()!.textContent).toContain(t('settings.connectAi.outbound.reference', { ns: 'dialogs' }))
+    expect(note()!.textContent).toContain(t('settings.connectAi.outbound.drawing', { ns: 'dialogs' }))
+    expect(note()!.hasAttribute('data-hidden')).toBe(false)
+    await click('[data-connect-layer-open="extra"]')
+    expect(note()).not.toBeNull()
+    expect(note()!.hasAttribute('data-hidden')).toBe(true)
+    expect(note()!.getAttribute('aria-hidden')).toBe('true')
+    await click('[data-connect-layer-back]')
+    expect(note()!.hasAttribute('data-hidden')).toBe(false)
+  })
+
+  it('「示例播放中 / 重播示例」在左栏最底一行，与「跳过，直接进入工作台」同一行', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    const leave = q('[data-story-leave]')!
+    expect(leave.parentElement!.querySelector('[data-story-demo-playing]')).not.toBeNull()
+    expect(q('[data-story-below] [data-story-demo-playing]')).toBeNull()
+    await report({ ylabel: 'Conversion (–)', demo: 'done' })
+    expect(leave.parentElement!.querySelector('[data-story-replay]')).not.toBeNull()
   })
 
   it('在助手站期间连上（能力表轮询到新的可用连接）：收成「已连接」一行，「稍后」换成「继续」', async () => {

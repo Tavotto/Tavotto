@@ -183,6 +183,8 @@ export interface StageProgress {
   suggest: SuggestState
   /** 示例建议的那一条（卡上的待办标签） */
   todo: string | null
+  /** 那一条的简称（站名下的结果、收尾回顾用；后端没给 = null，外面退回 `todo`） */
+  short: string | null
   applied: boolean
   exported: boolean
   demo: DemoPhase
@@ -246,6 +248,7 @@ export function isStageMessage(d: unknown): d is StageMessage {
         isBool(d.legendMoved) &&
         oneOf(['idle', 'pending', 'ready', 'failed'], d.suggest) &&
         strOrNull(d.todo) &&
+        strOrNull(d.short) &&
         isBool(d.applied) &&
         isBool(d.exported) &&
         oneOf(['idle', 'typing', 'thinking', 'card', 'applying', 'done'], d.demo) &&

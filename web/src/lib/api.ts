@@ -4924,8 +4924,12 @@ export async function createChangePlan(body: CreateChangePlanBody): Promise<Chan
 /**
  * 新手引导助手站的示例建议（ADR 0229 §3a，`POST /api/onboarding-stage/suggest`）：只对引导的示例副本（当前认领的项目必须是它），
  * 后端写死一条示例、走改图助手同一条方案流水线，**不经模型**。回包与 `createChangePlan` 同形，之后用 `getChangePlan` 轮询。
+ * 回包另带 `examples`（示例清单的标题与简称，`[{label, short}]`）：只留形状对的几条；旧后端没有这一项 = 空表，不报错。
  */
-export async function createOnboardingExample(body: { id: string; patches: unknown[]; client_request_id?: string }): Promise<ChangePlanTask> {
+export interface OnboardingExampleTask extends ChangePlanTask {
+  examples: { label: string; short: string }[]
+}
+export async function createOnboardingExample(body: { id: string; patches: unknown[]; client_request_id?: string }): Promise<OnboardingExampleTask> {
   const out = await changePlanFetch('/api/onboarding-stage/suggest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -4934,7 +4938,13 @@ export async function createOnboardingExample(body: { id: string; patches: unkno
   if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
     throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
   }
-  return out as unknown as ChangePlanTask
+  const examples = Array.isArray(out.examples)
+    ? out.examples.flatMap((e: unknown) => {
+        const r = e as { label?: unknown; short?: unknown } | null
+        return r && isStr(r.label) && isStr(r.short) ? [{ label: r.label, short: r.short }] : []
+      })
+    : []
+  return { ...(out as unknown as ChangePlanTask), examples }
 }
 
 /**

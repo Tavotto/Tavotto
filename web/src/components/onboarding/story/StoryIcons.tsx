@@ -226,13 +226,13 @@ function glyphBody(kind: StoryGlyphKind) {
   }
 }
 
-/** 助手站左栏的小图标：连接区的行（`row`，48 × 36）与「四件事」的格（`task`，40 × 30） */
+/** 助手站左栏的小图标：连接区的行（`row`，48 × 36）与「四件事」的格（`task`，29 × 22：导览用，小一号） */
 export function StoryGlyph({ kind, size = 'row' }: { kind: StoryGlyphKind; size?: 'row' | 'task' }) {
   return (
     <svg
       viewBox="0 0 48 36"
       data-story-glyph={kind}
-      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-9 w-12' : 'h-[30px] w-10'}`}
+      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-9 w-12' : 'h-[22px] w-[29px]'}`}
       fill="none"
       aria-hidden
     >

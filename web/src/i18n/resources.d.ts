@@ -2168,7 +2168,7 @@ export default interface Resources {
           "restNarrow": "加宽窗口后可查看其中一项的示例。",
           "task": {
             "data": {
-              "hint": "读懂数据表，给出合适的画法并画出图。",
+              "hint": "读懂数据表，选定合适的画法并出图。",
               "name": "分析数据并出图"
             },
             "edit": {
@@ -3770,7 +3770,8 @@ export default interface Resources {
           "keyShort": "API Key",
           "other": "其他方式",
           "otherLayered": "OpenAI、Claude 或其他接口",
-          "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录"
+          "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
+          "subscriptionLayered": "有 ChatGPT 订阅"
         },
         "step": {
           "broken": "找到了 {{product}}，但打不开",
