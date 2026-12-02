@@ -332,6 +332,12 @@ class _WriteSpy:
             _io, "open", spy_open
         )  # `Path.write_bytes` / `Path.open` 走的是 `io.open`
         monkeypatch.setattr(os, "open", spy_osopen)
+        # Python ≤3.10：`Path.open` / `write_bytes` 经 `_NormalAccessor.open`，它在类定义时就绑定了 `io.open`，上面换不到
+        import pathlib as _pathlib
+
+        accessor = getattr(_pathlib, "_NormalAccessor", None)
+        if accessor is not None and hasattr(accessor, "open"):
+            monkeypatch.setattr(accessor, "open", staticmethod(spy_open))
 
 
 def _tree(root: Path) -> dict[str, int]:
