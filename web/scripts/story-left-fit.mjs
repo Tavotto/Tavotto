@@ -2,7 +2,7 @@
 // 各档该出现的元素在不在、主按钮有没有被挤出左栏。依赖真实布局（字体、换行），jsdom 判不了，所以是一个本地脚本，不进 CI。
 // 档位不按窗口高度写死：组件挂上后实测取放得下的最高一档（storyModel.ts 的 LEFT_FITS / leftFitOf，纯函数在 vitest 里看护）。
 // 这里独立核对：①这一档左栏不溢出、外发说明整块可见（只有最后一档允许左栏内容区滚动，且说明完整、主按钮滚得到）；
-// ②是能放下的最高一档——用预览页的 window.__storyPinFit 把同一页钉到高一档，量出来确实放不下（溢出 / 说明被截 / 名称横向溢出）。
+// ②是能放下的最高一档——用预览页的 window.__storyPinFit 把同一页依次钉到每一个更高的档，量出来确实都放不下（溢出 / 说明被截 / 名称横向溢出）。
 //
 // 用法（在 web/ 下，先起一个开发服务器，例如 `pnpm vite --port 5631 --strictPort`）：
 //   STORY_URL=http://127.0.0.1:5631 node scripts/story-left-fit.mjs
@@ -406,12 +406,16 @@ try {
     if (m.tier === 'row' && Number(m.cols) !== rowCols) problems.push(`row 档应为 ${rowCols} 列（${m.cols} 列 / ${m.taskCount} 格）`)
     if (m.tier !== 'row' && Number(m.cols) !== 2) problems.push(`${m.tier} 档应两列（${m.cols} 列）`)
     if (m.routeOver) problems.push('站名线路横向溢出左栏')
-    // 是能放下的最高一档：钉到高一档，量出来确实放不下
+    // 是能放下的最高一档：把每一个更高的档都钉上量一遍，确实都放不下
     let higher = '—'
     if (m.level != null && m.level > 0) {
-      const up = await pinnedFits(page, m.level - 1)
-      higher = `第 ${m.level - 1} 档${up.fits ? '放得下' : `放不下（溢出 ${up.overflow}px${up.clipped ? '、截字' : ''}）`}`
-      if (up.fits) problems.push(`不是能放下的最高一档：第 ${m.level - 1} 档也放得下`)
+      const ups = []
+      for (let k = 0; k < m.level; k++) {
+        const up = await pinnedFits(page, k)
+        ups.push(`${k}:${up.fits ? '放得下' : `溢出${up.overflow}${up.clipped ? '截字' : ''}`}`)
+        if (up.fits) problems.push(`不是能放下的最高一档：第 ${k} 档也放得下`)
+      }
+      higher = ups.join(',')
     }
     if (m.hintBad.length) problems.push(`四件事说明没落在两行内或末行太短：${m.hintBad.join('；')}`)
     if (zh && m.splitJiaoGei) problems.push(`标题把「交给」拆到两行（${m.h1Lines.join(' / ')}）`)
@@ -476,7 +480,7 @@ try {
     }
 
     console.log(
-      `${w}x${h}  ${LOCALE} level=${m.level} tier=${m.tier} cols=${m.cols} compact=${m.compact ? 1 : 0} scroll=${m.fitScroll ? 1 : 0} 高一档=${higher} results=${m.results} fig=${refineFigure ? refineFigure.w + 'x' + refineFigure.h : '-'} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
+      `${w}x${h}  ${LOCALE} level=${m.level} tier=${m.tier} cols=${m.cols} compact=${m.compact ? 1 : 0} scroll=${m.fitScroll ? 1 : 0} 更高档=${higher} results=${m.results} fig=${refineFigure ? refineFigure.w + 'x' + refineFigure.h : '-'} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
     )
     if (problems.length) failed++
     await ctx.close()
