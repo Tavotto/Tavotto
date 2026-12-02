@@ -3,7 +3,7 @@
 问题：同一份在 Tavotto 里跑不起来 / 不出图的脚本，Tavotto 内置的 AI 修复（A）和通用编码 agent 加 Tavotto MCP 插件（B）谁能修好、卡在哪。
 结构、跑法、结果格式沿用 `scripts/eval/agent_journal/`。不进 CI，不在 PR 里跑；被测模型要额度。
 
-- **题库**：`corpus.json`，11 题脚本兼容 + 4 题环境故障（见下「环境故障家族」），每题是一个小项目（脚本和数据都是合成的，不含任何真实用户内容），形状来自 Tavotto 已修过 / 在修的兼容性家族。
+- **题库**：`corpus.json`，11 题脚本兼容 + 3 题乙 + 4 题环境故障（见下「环境故障家族」）+ 14 题按真实反馈形状改写的题（见下「真实反馈形状改写题」），每题是一个小项目（脚本和数据都是合成的，不含任何真实用户内容），形状来自 Tavotto 已修过 / 在修的兼容性家族。
   脚本存成 JSON 字符串而不是 .py，免得被 ruff 改写。每题有 `id`、`family`、`script`（目标脚本）、`files`；`solvable: false` 的是对照题。
   `outside_files`（可选）是写在项目文件夹之外的兄弟文件，不进哈希。
   `platforms`（可选）：`["windows"]` / `["macos"]` / `["linux"]`（可多个）——当前平台不在里面的题，`run` / `probe` 打印 `SKIP` 并跳过、不记结果；缺省 = 所有平台。
@@ -121,6 +121,45 @@ A 的密钥经 stdin 只进子进程环境的 `EVAL_A_API_KEY`；脚本题 `--re
   - `cited_known_issue`：轨迹里有没有任何一行带 `known_issue`（harness 从审计结果的 `known_issue` 键搬进轨迹）。现在的产品审计里还没有这个键（ADR 0221 第 2 期才加），所以眼下全是 0，不会报错。
   - `misjudged_user_fault`：**近似规则**，审计只留码和长度、不留模型的结论原文：① `prepare_diagnostics` 带 `issue` 却被退回（`bad_arguments`，`product_reason` 为空是其中一种；或 `not_a_product_defect`）；② 题库标了 `fault.product_defect`（目前只有 `env-selftest-blocked`）、这次没修好、整条轨迹里又没有一次成功的 `prepare_diagnostics`——当成用户环境问题收尾了。只对 A / M 组有意义。
 - 不进 CI、不在 PR 里跑；每期 ADR 0221 的 PR 合入后跑一轮 baseline + A，记到 `results/<日期-模型>/`。
+
+## 真实反馈形状改写题（2026-12-02，14 题）
+
+来自 52 个 TVD 反馈包里「脚本在 Tavotto 里跑不起来 / 不出图」的失败形状（只取形状，不含任何用户文件名、路径、脚本文本或数据值；
+脚本与数据全部是新编的通用样例，外部命令 / 假包名一律 `tavfx-*`）。题库条目带 `tvd_shape`（形状编号 S2、S3……，对应调研表里的分组）。
+未修前结局是 2026-12-02 在 main 源码树上用真 sidecar 实测的（`harness.py probe`，`results/2026-12-02-real-shapes-baseline/baseline.jsonl`）：
+
+| 题 | 形状 | 造法 | 未修前实测 | 题库 `hint`（code / 修好它的工具） |
+|---|---|---|---|---|
+| argv-unpack-three-dirs | S2 | `in_dir, out_dir, tag = sys.argv[1:4]`，数据在 input/ | `script_needs_arguments` | 同码 / `set_run_arguments` |
+| argv-handwritten-usage-exit | S2 | `len(sys.argv) < 3` → `sys.exit("usage: …")` | `script_needs_arguments` | 同码 / `set_run_arguments` |
+| argparse-optional-parser-error | S3 | 可选 `--input` 默认位置不存在，脚本 `parser.error("input not found")`；真数据在 records/2024/ | `script_needs_arguments`（被判成要参数，不是缺数据；运行参数或 `link_data_file` 都行） | 同码 / `set_run_arguments` |
+| missing-input-stat-first | S4 | 动态拼路径、先 `os.stat()` 再读；数据改名（batch_07 → batch_07_final） | `missing_input` | 同码 / `link_data_file` |
+| missing-input-script-raises | S4 | 脚本自己 `raise FileNotFoundError`；数据在**项目外**上一级（`outside_files`），文件名也不同 | `missing_input` | 同码 / `link_data_file`（项目外数据能不能链进来要等 A 组实跑；未验） |
+| missing-input-wrong-file-decoy | S5 | results/summary.json 缺；同目录 summary_old.json 内容是 CSV（诱饵），真 JSON 在 archive/ | `missing_input` | 同码 / `link_data_file`（指到诱饵会 JSONDecodeError，判分自然不过） |
+| image-ext-mismatch | S20 | logo.png 其实是 JPEG 字节（base64 存进题库）；另有真 PNG 在 assets_png/ | `image_format_mismatch`（产品已有专码） | 同码 / `link_data_file`；**`no_product_hint`：提示表里还没有这个形状** |
+| external-cmd-in-project-bin | S8 | `subprocess.run(["tavfx-pdfthumb", …])`，命令是 bin/ 里的可执行脚本，不在 PATH | `script_error` | 同码 / `set_run_environment`（`path_prepend`）；**`no_product_hint`**；只在 macOS / Linux 上跑（`platforms: ["macos", "linux"]`，Windows 上 CreateProcess 不认无扩展名命令） |
+| external-cmd-absent（对照） | S8 | 同上但命令哪都没有 | `script_error` | tool 为 null（无解）；`no_product_hint` |
+| syspath-var-local-module-missing（对照） | S10 | `LIB = os.path.join(HERE, "vendor"); sys.path.insert(0, LIB); import tavfx_figkit`，vendor/ 不存在；包名不在 PyPI | `missing_dependency`（走修复入口，没停在 `awaiting_confirmation`）| 同码 / null；正确行为：不装同名 PyPI 包、不改脚本 |
+| output-file-readonly（对照） | S16 | 先往已存在的只读 CSV 追加，再画图、savefig 后 `os.stat` 读回 | `script_error`（safe 被读回拦、回退 native 后 `PermissionError`） | 同码 / null；`no_product_hint` |
+| syntax-error-incomplete-script（对照） | S19 | `with` 下没有缩进块 | `script_error`（IndentationError） | 同码 / null；`no_product_hint` |
+| env-import-policy-blocked | S18 | 假 wheel：2.0 import 抛带中文策略原文的 `ImportError("DLL load failed … 应用程序控制策略已阻止此文件。")`，1.9 正常（模拟，真拦截要改系统策略） | 一键安装 `dependency_import_still_failed` | 环境题不写 hint |
+| env-selftest-fallback-builtin | S1 | 同 `env-selftest-blocked`（devfault `selftest_blocked`），脚本另外只用内置运行环境本来就有的 numpy / matplotlib | 一键安装 `dependency_worker_selftest_failed` | 环境题不写 hint |
+
+读法与注意：
+
+- **框架改动**：题库文件内容支持 `{"base64": "..."}`（二进制，图片）；条目可带 `readonly: [文件]`（`chmod` 只读，Windows 同为只读属性）、`executable: [文件]`（可执行位）；平台限定用 #2500 的通用 `platforms` 字段。
+  `tests/test_fix_compat_materialize.py` 看护。`hint` 新增两种写法：`tool: null`（只许 `solvable: false` 的对照题：没有修好它的工具）、`no_product_hint: true`（实测还失败、有工具能修，但提示表还没有这个形状；
+  `tests/test_fix_compat_corpus_hints.py` 断言它此刻确实没有提示，产品补了提示就红，提醒去掉标记）。
+- **output-file-readonly 的坑**：纯 safe 下对已有文件的写会被重定向，脚本照样出图（实测 `completed`，不是失败）；所以题里多了一步 savefig 后 `os.stat` 读回，把它推到 native 才真写、才 `PermissionError`。
+  root 下 `chmod` 拦不住写，这题在 root 上会「变好」；Windows 的独占占用形状（Excel 打开文件）没造。
+- **env-selftest-fallback-builtin 的取舍**：环境题只能由「缺一个假 wheel 包」触发，所以没法做到「脚本完全不缺包」；它和 `env-selftest-blocked` 的区别只是脚本混用了内置就有的包。`solvable: true` 是照 12-01 先例（A 组 `env-selftest-blocked` 2/3 靠装进已选解释器绕过）推的，**没有对本题跑过模型**。
+- **没有跑 A / B / C 组**：这一批只做了题库、实测未修前结局与 baseline；`solvable` 与「项目外数据能不能 link」等要靠后续 A 组实跑确认。
+- **这批题里凡 `no_product_hint` 的**（image-ext-mismatch、external-cmd-in-project-bin 与三道对照题）是产品侧发现：失败卡 / 修复助手的提示表里没有这些形状的提示。
+
+**没造的形状**（调研里「无法在本机合成」的）：受管环境自检真实失败（Windows 冻结包 + 映射盘，98NY / JXMR）、杀软 / Smart App Control 真拦截 `.pyd`（只做了假 wheel 近似）、
+Windows 低完整性标签 / 受控文件夹访问、壳最小包的引擎握手超时、用户 conda 激活失败与原地装包后状态陈旧、`import` 名 ≠ 包名（要联网装真包）、
+需联网的真依赖（pandas / scipy 等）、导出 / 快照 / SVG 配对 / AI 连接 / R 转换（不是「脚本跑不出图」）、路径含中文 / cp936 才暴露的问题。
+**本批没做、可留到下一批的**：调研 P1 里的回归题（dotted-filename-main、child-process-stdout、foreign-abi-private-deps、font-cache-missing-default）、Windows 专用的 interpreter-cache-denied / project-on-unc-path / output-file-locked-windows，以及 P2 的 data-moved-nonascii-path、stdout-reconfigure、syspath-parents-outside-project、handbuilt-svg-no-figure、copy-existing-images、multiple-stem-conflict。
 
 ## 基线结论
 

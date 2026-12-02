@@ -54,12 +54,11 @@ def api(tmp_path, monkeypatch):
     state = {"taf": True, "prepare": True}
 
     def settings():
-        taf = {}
-        if state["taf"]:
-            taf["enabled"] = True
-        out = {"taf": taf} if taf else {}
+        # `state["taf"]` 是历史键名：现在它控制「从数据到图」的总开关 `ai.data_figure.enabled`（1.0 起缺省为开，
+        # 「关」必须是显式 False）；旧开关 `ai.taf.enabled` 不开，证明整理的闸不再依赖它（issue #2443）。
+        out = {"data_figure": {"enabled": bool(state["taf"])}}
         if state["prepare"]:
-            out["data_figure"] = {"prepare": True}
+            out["data_figure"]["prepare"] = True
         return out
 
     monkeypatch.setattr(config, "ai_settings", settings)

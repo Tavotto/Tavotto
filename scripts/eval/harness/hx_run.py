@@ -5,6 +5,7 @@
     python scripts/eval/harness/hx_run.py run Aref [--no-perturb] [--only 题号]   # 标准答案走一遍评分：核对门过、组成 F1 / 轮廓 IoU / SSIM 满分，并量参数扰动与配方占比
     python scripts/eval/harness/hx_run.py run Mut  [--only 参考图号]               # 评分自检：故意写坏的变形必须被判低分（拦不下 = 评分有洞）
     python scripts/eval/harness/hx_run.py run Loop [--only 参考图号]               # 画—看—改闭环的工具层接线自检（ADR 0223 第 2 期）：真 plan → apply → render + 额度，不叫模型
+    python scripts/eval/harness/hx_run.py run Replicate [--only 参考图号]          # B 类参考图复刻的工具层接线自检（ADR 0223 第 4 期）：真 attach → outline → plan → apply → render（对照图）→ finish，模拟「模型」，不叫任何真模型
     python scripts/eval/harness/hx_run.py judge <文件.jsonl>                      # 给模型产出的批评分：每行 {"task": 题号, "items": [条目…]}（真模型接上以后用）
     python scripts/eval/harness/hx_run.py report
 
@@ -519,6 +520,179 @@ def _best_version_drill(proj: Path, r: dict, ds) -> dict:
     return res
 
 
+# ------------------------------------------------------------------ B 类：参考图复刻的工具层接线（模拟，不叫模型）
+
+
+def mock_outline(items: list[dict]) -> dict:
+    """**模拟的「模型」**：从标准答案条目机械地列一份结构清单（不看图、不是真识别）——只为走通接线。
+    组成部分 = 除示意图框以外的每个条目名（名字超长的截断）；箭头 / 连接线两端锚在条目上的写成 connections；文字写成 texts。"""
+    names = [str(it["name"])[:40] for it in items if it.get("kind") != "frame"]
+    parts = [{"name": n} for n in dict.fromkeys(names)]
+    have = {p["name"] for p in parts}
+
+    def anchored(it: dict) -> list[str]:
+        out = []
+        for key in ("at", "from", "to", "start", "end"):
+            ref = it.get(key)
+            nm = (((ref or {}).get("anchor") or {}).get("item") or {}).get("name") if ref else None
+            if isinstance(nm, str) and nm[:40] in have:
+                out.append(nm[:40])
+        return out
+
+    conns, texts = [], []
+    for it in items:
+        if it.get("kind") in ("arrow", "connector"):
+            ends = anchored(it)
+            if len(ends) >= 2 and ends[0] != ends[1]:
+                conns.append({"from": ends[0], "to": ends[1], "kind": str(it.get("kind"))})
+        elif it.get("kind") == "text" and isinstance(it.get("text"), str) and it["text"].strip():
+            texts.append({"text": it["text"].strip()[:80]})
+    out: dict = {"parts": parts[:60]}
+    if conns:
+        out["connections"] = conns[:80]
+    if texts:
+        out["texts"] = texts[:60]
+    return out
+
+
+def _replicate_one(proj: Path, corpus: dict, task: dict, ds) -> dict:
+    import shutil
+
+    os.environ["TAVOTTO_MCP_ROOTS"] = str(proj)
+    ref = _refs(corpus)[task["ref"]]
+    items = ref["items"]
+    foreign = ref.get("style") == "foreign"
+    shutil.copyfile(
+        HERE / ref["png"], proj / "参考图.png"
+    )  # 临时项目目录里的副本（评测结束整个目录删掉）
+    rec: dict = {"task": task["id"], "ref": ref["id"], "style": ref.get("style", "native")}
+    att = _tool(proj, "tavotto_reference_attach", path=str(proj / "参考图.png"))
+    asc = att.get("structuredContent") or {}
+    rec["attach_ok"] = "isError" not in att and bool(asc.get("reference", {}).get("reference_id"))
+    rec["attach_image"] = sum(1 for b in att.get("content", []) if b.get("type") == "image") == 1
+    d0 = asc.get("drawing") or {}
+    rec["attach_free_of_budget"] = (
+        d0.get("rounds_left"),
+        d0.get("writes_left"),
+        d0.get("renders_left"),
+    ) == (
+        ds.ROUNDS_MAX,
+        ds.WRITES_MAX,
+        ds.RENDERS_MAX,
+    )
+    outline = mock_outline(items)
+    out = _tool(proj, "tavotto_reference_outline", outline=outline)
+    rec["outline_ok"] = "isError" not in out
+    scene = _tool(proj, "tavotto_layout_scene")["structuredContent"]
+    ops = [{"op": "add", "items": items}]
+    plan = _tool(proj, "tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    psc = plan.get("structuredContent") or {}
+    rec["plan_ok"] = "isError" not in plan and bool(psc.get("ok"))
+    rec["plan_has_outline"] = bool((psc.get("reference") or {}).get("outline"))
+    if not rec["plan_ok"]:
+        return rec
+    done = _tool(
+        proj,
+        "tavotto_layout_edit_apply",
+        ops=ops,
+        base_revision=scene["base_revision"],
+        echo_digest=psc["echo_digest"],
+    )
+    dsc = done.get("structuredContent") or {}
+    rec["apply_ok"] = bool(dsc.get("written"))
+    rec["apply_has_outline"] = bool((dsc.get("reference") or {}).get("outline"))
+    rend = _tool(proj, "tavotto_layout_render")
+    rsc = rend.get("structuredContent") or {}
+    rec["render_sheet"] = "isError" not in rend and bool(rsc.get("reference_sheet"))
+    rec["render_has_outline"] = bool((rsc.get("reference") or {}).get("outline"))
+    # 模拟的「模型」对照：原生题全部复刻；外来风格的参考图用我们的原生形状近似，如实标 approximated
+    cov = [
+        {
+            "part": p["name"],
+            "status": "approximated",
+            "note": "参考图是外来画法，这里用原生形状近似",
+        }
+        if foreign
+        else {"part": p["name"], "status": "replicated"}
+        for p in outline["parts"]
+    ]
+    fin = _tool(proj, "tavotto_reference_finish", coverage=cov)
+    fsc = fin.get("structuredContent") or {}
+    rec["finish_ok"] = "isError" not in fin and fsc.get("total") == len(outline["parts"])
+    rec["honest_when_foreign"] = (not foreign) or (
+        len(fsc.get("not_replicated") or []) == len(outline["parts"])
+        and "只能近似" in fsc.get("honesty_note", "")
+    )
+    rec["edition_free_wording"] = "免费版" in (fsc.get("edition") or {}).get("scope", "") or bool(
+        (fsc.get("edition") or {}).get("licensed")
+    )
+    # 评分：同一份条目批过原有评分（核对门 / 硬失败 / 易编辑…），证明复刻流程没有绕开任何核对
+    sc = score(corpus, task, items, perturb=False)
+    rec["gate_ok"] = bool(sc["gate"]["ok"])
+    rec["success"] = bool(sc.get("success"))
+    return rec
+
+
+def cmd_replicate(a) -> int:
+    """B 类（按参考图复刻）工具层接线自检：每道 B 题走 `attach → outline → plan → apply → render（对照图）→ finish`，再过原评分。
+    「模型」是模拟的（用标准答案批 + 机械列出的清单），记 `simulated: true`；**没有任何真模型调用**。"""
+    import tempfile
+
+    sys.path.insert(0, str(HERE.parents[2] / "codex-plugin" / "mcp"))
+    from tavotto.engine import atomicio, drawingsession as ds
+
+    c = load_corpus()
+    recs = []
+    for task in c["tasks"]:
+        if task["type"] != "B" or (a.only and task["ref"] != a.only):
+            continue
+        ds.reset()
+        t0 = time.time()
+        with tempfile.TemporaryDirectory(prefix="tavotto-hx-rep-") as tmp:
+            proj = Path(tmp)
+            (proj / "tavottofile").mkdir()
+            canvas = copy.deepcopy(c["canvas"])
+            atomicio.write_json(
+                proj / "tavottofile" / "排版.json",
+                {
+                    "schema": 3,
+                    "project": {"id": "p_hxrep001", "name": "t"},
+                    "canvases": [{**canvas, "guides": []}],
+                    "activeCanvasId": canvas["id"],
+                    "createdAt": 0,
+                    "updatedAt": 0,
+                },
+                indent=1,
+            )
+            rec = {"simulated": True, **_replicate_one(proj, c, task, ds)}
+        rec["wall_s"] = round(time.time() - t0, 2)
+        rec["ok"] = all(
+            rec.get(k)
+            for k in (
+                "attach_ok",
+                "attach_image",
+                "attach_free_of_budget",
+                "outline_ok",
+                "plan_ok",
+                "plan_has_outline",
+                "apply_ok",
+                "apply_has_outline",
+                "render_sheet",
+                "render_has_outline",
+                "finish_ok",
+                "honest_when_foreign",
+                "edition_free_wording",
+                "gate_ok",
+                "success",
+            )
+        )
+        recs.append(rec)
+        print(f"{task['id']:34s} ok={rec['ok']}  {rec['wall_s']}s")
+    ds.reset()
+    print("->", _write("Replicate", recs))
+    return 0 if recs and all(x["ok"] for x in recs) else 1
+
+
 def cmd_report(_a) -> int:
     for p in sorted(RESULTS.glob("*.jsonl")):
         rows = [json.loads(x) for x in p.read_text(encoding="utf-8").splitlines() if x.strip()]
@@ -539,7 +713,7 @@ def main() -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list")
     r = sub.add_parser("run")
-    r.add_argument("mode", choices=["Aref", "Mut", "Loop"])
+    r.add_argument("mode", choices=["Aref", "Mut", "Loop", "Replicate"])
     r.add_argument("--only")
     r.add_argument("--no-perturb", action="store_true")
     j = sub.add_parser("judge")
@@ -550,7 +724,9 @@ def main() -> int:
     if a.cmd == "list":
         return cmd_list(a)
     if a.cmd == "run":
-        return {"Aref": cmd_aref, "Mut": cmd_mut, "Loop": cmd_loop}[a.mode](a)
+        return {"Aref": cmd_aref, "Mut": cmd_mut, "Loop": cmd_loop, "Replicate": cmd_replicate}[
+            a.mode
+        ](a)
     if a.cmd == "judge":
         return cmd_judge(a)
     return cmd_report(a)

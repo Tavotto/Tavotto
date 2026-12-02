@@ -51,6 +51,9 @@ class _Ledger:
     candidates: list = field(default_factory=list)
     attempts: list = field(default_factory=list)
     chain: list = field(default_factory=list)
+    reference: dict | None = None  # 参考图复刻（§四）：只在内存；`png` 是去过元数据的字节
+    outline: dict | None = None  # Agent 写的结构清单（形状已核）
+    used_pro: bool = False  # 本幅图写入过的条目里有没有高级版条目（glyph / graph）
 
 
 class BudgetExhausted(Exception):
@@ -297,6 +300,7 @@ def record_write(
     undo_token: str,
     revision_after: str | None = None,
     revision_before: str | None = None,
+    used_pro: bool = False,
 ) -> None:
     """真写进去之后记：撤销令牌进链；候选作废（基线已经变了）。
 
@@ -309,6 +313,7 @@ def record_write(
         )
         del led.chain[:-WRITES_MAX]
         led.candidates.clear()
+        led.used_pro = led.used_pro or bool(used_pro)
 
 
 def undo_chain(key: Key) -> list:
@@ -380,3 +385,73 @@ def best_next_step(best: dict | None) -> str:
         f"不要再出方案了。回包里的 best_version 是{what}：把它的 {'ops' if 'ops' in best else 'items'}、base_revision、echo_digest"
         f"原样交给 {tool} 写入（仍算一次写入、仍会重算重核），写完把 note_draft 那句话告诉用户，并补上具体哪一处还不对。"
     )
+
+
+# ---------------------------------------------------------------- 参考图复刻（ADR 0223 §四）：参考图与结构清单只在这份账本的内存里
+
+
+def set_reference(key: Key, ref: dict) -> dict:
+    """记下这幅图的参考图（换一张就替换，结构清单作废——它是照旧图写的）。`ref["png"]` 只在内存，不落盘。回只读视图（不含图字节）。"""
+    with _lock:
+        led = _get(key)
+        assert led is not None
+        led.reference = {**ref, "reference_id": secrets.token_hex(4)}
+        led.outline = None
+        return _reference_view(led)
+
+
+def get_reference(key: Key) -> dict | None:
+    """含图字节的完整记录（供对照图用）；没有参考图 `None`。"""
+    with _lock:
+        led = _get(key, create=False)
+        return dict(led.reference) if led is not None and led.reference else None
+
+
+def set_outline(key: Key, outline: dict) -> dict:
+    with _lock:
+        led = _get(key, create=False)
+        if led is None or not led.reference:
+            raise KeyError("no reference")
+        led.outline = outline
+        return _reference_view(led)
+
+
+def get_outline(key: Key) -> dict | None:
+    with _lock:
+        led = _get(key, create=False)
+        return dict(led.outline) if led is not None and led.outline else None
+
+
+def clear_reference(key: Key) -> None:
+    with _lock:
+        led = _get(key, create=False)
+        if led is not None:
+            led.reference = None
+            led.outline = None
+
+
+def used_pro(key: Key) -> bool:
+    with _lock:
+        led = _get(key, create=False)
+        return bool(led.used_pro) if led is not None else False
+
+
+def _reference_view(led: _Ledger) -> dict:
+    ref = led.reference or {}
+    return {
+        "reference_id": ref.get("reference_id"),
+        "width": ref.get("width"),
+        "height": ref.get("height"),
+        "source_kind": ref.get("source_kind"),
+        "has_outline": led.outline is not None,
+        **({"outline": led.outline} if led.outline is not None else {}),
+    }
+
+
+def reference_view(key: Key) -> dict | None:
+    """每个绘图工具回包里带的参考图摘要（有结构清单就带清单，作为后续每轮的对照基准）；没有参考图 `None`（回包不出现这个键）。"""
+    with _lock:
+        led = _get(key, create=False)
+        if led is None or not led.reference:
+            return None
+        return _reference_view(led)

@@ -4,6 +4,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Page } from '@playwright/test'
 import { expect, ONBOARDING_FLOW_VERSION, test } from './fixtures'
+import { gotoHome } from './home-settle'
 
 /**
  * 主页拖入 .py = 打开它所在的文件夹**并运行这个脚本**，图放进当前画布（2026-10-21 诊断包：同一文件夹里
@@ -82,7 +83,7 @@ test('同一文件夹里先后拖入两个不同的 .py：各自运行一次，�
     await page.addInitScript((blob) => window.localStorage.setItem('tavotto.onboarding', blob), COMPLETED)
     a = await app({ noProject: true })
     await page.setViewportSize({ width: 1400, height: 900 })
-    await page.goto(a.baseURL)
+    await gotoHome(page, a.baseURL)
 
     await dropScript(page, path.join(project, 'a.py'))
     // 不再点任何东西：a 跑完、恰好一张图 → 放进画布并进入编辑

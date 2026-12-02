@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, ONBOARDING_FLOW_VERSION, test } from './fixtures'
+import { gotoHome } from './home-settle'
 
 /**
  * 主页最近项目卡的布局回归（拆自 home.spec.ts，单独进 webkit 腿）：
@@ -47,7 +48,7 @@ test('最近项目卡 超长路径：等宽列、缩略图占满内宽、路径�
   for (const width of [900, 1100]) {
     await page.setViewportSize({ width, height: 800 })
     const a = await app({ noProject: true })
-    await page.goto(a.baseURL)
+    await gotoHome(page, a.baseURL)
     await expect(page.locator('[data-home-recent]')).toHaveCount(3)
     const m = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>('[data-home-recent]')].map((li) => {
