@@ -28,8 +28,9 @@ def test_available_is_false_without_any_usable_connection(monkeypatch, why):
     assert R.available() is False  # conftest：默认没有 CLI 连接
 
 
-def test_available_follows_the_subscription_login_when_its_cli_can_do_structured_calls(monkeypatch):
-    """只有订阅登录：适配器支持无工具单轮（#2090）= 可用，胶囊不该再出现；不支持 / 还没有能力缓存 = 不可用。运维开关关掉时一并不可用。"""
+def test_auto_never_uses_a_detected_subscription_cli(monkeypatch):
+    """只有本机识别到的订阅命令行（没有 Key 连接）：`auto` 下**不可用**，不论适配器支不支持无工具单轮——用户没在 Tavotto 里选过它
+    （维护者 2026-12-02「B2」）。用户在 AI 菜单里指定订阅后的可用性见 `test_ai_data_understanding_choice.py`。"""
     monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: None)
     monkeypatch.setattr(ai_connections, "builtin_forced", lambda: None)
     monkeypatch.setattr(
@@ -41,7 +42,7 @@ def test_available_follows_the_subscription_login_when_its_cli_can_do_structured
     monkeypatch.setattr(
         ai_structured, "find_cli_connection", lambda *, cached_only: (CLI_CONN, "", "")
     )
-    assert R.available() is True
+    assert R.available() is False
     monkeypatch.setattr(ai_connections, "builtin_forced", lambda: False)
     assert R.available() is False
 

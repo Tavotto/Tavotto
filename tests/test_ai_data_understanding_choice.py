@@ -4,7 +4,7 @@
 判据的主语：**数据发给谁**——用假传输记下每次请求的主机：
 * 指定了连接 B（而 auto 会挑 A）：请求只能到 B；B 此刻用不了 = 一个请求都不发、绝不退到 A；
 * 关闭：`ai_data_roles` 与 `ai_data_model` 两个出站入口都零请求，也不读磁盘里旧连接的判断；
-* `auto`：传给 `call_structured` 的参数与改动前一致（Key 连接不带 `conn`，由它自己挑 / 刷新）；
+* `auto`：只用用户在 Tavotto 里连接的 Key，并把挑中的那条显式传给 `call_structured`（不让它再挑、不顺延到订阅命令行）；
 * 换连接后不命中上一个连接的缓存 / 在途任务 / 负缓存；
 * 清单与接口不含任何密钥 / 地址 / 令牌，GET 不联网（`isolate` 里任何 socket 访问即失败）。
 """
@@ -306,7 +306,8 @@ def test_off_does_not_read_a_cached_judgement(tmp_path, two_keys):
 
 
 def test_auto_keeps_the_arguments_passed_to_call_structured(tmp_path, two_keys):
-    """`auto` 逐字不变：Key 连接不显式传 `conn`（`call_structured` 自己挑 / 刷新令牌）；CLI 连接传。"""
+    """`auto` 也把 `start` 挑中的那条 Key 连接显式传下去（不让 `call_structured` 再挑一次：它的缺省挑法没有 Key 时会顺延到订阅命令行，
+    而 `auto` 不许用用户没选过的订阅）；其余参数与指定连接时相同。"""
     seen: list[dict] = []
     orig = ai_structured.call_structured
 
@@ -323,9 +324,9 @@ def test_auto_keeps_the_arguments_passed_to_call_structured(tmp_path, two_keys):
     finally:
         ai_structured.call_structured = orig
     auto_kw, pinned_kw = seen[0], seen[-1]
-    assert "conn" not in auto_kw and auto_kw["auto_small"] is True
+    assert auto_kw["conn"]["provider_id"] == "a" and auto_kw["auto_small"] is True
     assert pinned_kw["conn"]["provider_id"] == "b" and pinned_kw["auto_small"] is True
-    assert set(auto_kw) | {"conn"} == set(pinned_kw) | {"conn"}
+    assert set(auto_kw) == set(pinned_kw)
 
 
 # =========================================================================== 缓存 / 单飞 / 负缓存按连接隔离

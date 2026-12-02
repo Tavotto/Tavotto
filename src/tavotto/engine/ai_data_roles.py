@@ -914,17 +914,17 @@ def _identity(conn: dict) -> str:
 
 
 def _auto_connection() -> dict | None:
-    """`auto` 模式的挑法（逐字沿用）：内置执行器能直接用的 Key 连接，其次是订阅登录里适配器支持无工具单轮的 CLI 连接
-    （只看已有的能力缓存，缓存还没有 = 没有）；都没有 = None。"""
+    """`auto` 模式的挑法：**只用用户自己在 Tavotto 里连接的 AI**——内置执行器能直接用的 Key / 账号登录连接（`first_key_connection`）；没有 = None。
+
+    不再顺延到本机自动识别到的订阅命令行（Claude Code / Codex）。维护者 2026-12-02 的决定（原话「B2」）：1.0 起数据出图默认打开，
+    `auto` 是缺省值；只是装了并登录了命令行的人，没有对 Tavotto 表达过「用这个 AI」，不该一点开数据文件就把表名 / 列名 / 样本经他的订阅发出去。
+    想用订阅的用户在 AI 菜单里**自己选它**（`mode: connection` + `sub:*`，走 `ai_data_aichoice.resolve` 的指定连接分支，行为不变）。"""
     try:
         from . import ai_connections
 
         if ai_connections.builtin_forced() is False:
             return None
-        key = ai_connections.first_key_connection(refresh=False)
-        if key is not None:
-            return key
-        return ai_structured.find_cli_connection(cached_only=True)[0]
+        return ai_connections.first_key_connection(refresh=False)
     except Exception:  # noqa: BLE001 - 探测失败 = 没有
         return None
 
@@ -1075,7 +1075,9 @@ def start(
             _BY_KEY[flight] = job.id
     if hit is None:
         # 用户指定了某个连接：把它显式交给后面的调用（不让 `call_structured` 自己再挑「第一个 Key 连接」）
-        pin = "conn" not in _OVERRIDES and choice_mod.read_choice()[0] == "connection"
+        # `start` 挑中的那一条一路钉到底（`auto` 也钉）：不让 `call_structured` 在后台线程里再挑一次——它的缺省挑法在没有 Key 连接时会
+        # 顺延到订阅命令行，而 `auto` 不许用用户没在这里选过的订阅（见 `_auto_connection`）
+        pin = "conn" not in _OVERRIDES
         args = (job, entry, values, hint, data_path, dict(fixed or {}), conn, pin)
         if _OVERRIDES.get("sync"):
             _run(*args)
