@@ -188,6 +188,8 @@ interface DataFigureStore {
   fresh: FreshFigure | null
   /** 「读懂数据」后台任务还在跑（右栏标题行一行灰字）；`failed` / `off` / 超时 / 出结果都回到 false，界面与没有这个功能时一样 */
   understanding: boolean
+  /** 这一轮里「读懂数据」真的起过（响应里的 `understanding` 不是 `off`）：数据页右栏据此把隐私说明显示一次；只由 `trackUnderstanding` 置位，换项目 / 清空时回到 false */
+  understandingSent: boolean
   /** 模型建议与此刻的映射不同、但用户已经动过下拉（或正在出图）没有自动套用：右栏标题行的胶囊；点一下才套用，不点就是忽略 */
   suggestion: Suggestion | null
   /** 「读懂数据」自动套用写进 `answers` 的那些键（含 `x_measure`）和值：不算用户动过下拉；用户自己改了那一项就从这里去掉 */
@@ -349,6 +351,7 @@ const initial = {
   problem: null as ProblemKind | null,
   fresh: null as FreshFigure | null,
   understanding: false,
+  understandingSent: false,
   suggestion: null as Suggestion | null,
   autoPicks: {} as Record<string, unknown>,
   understandingAvailable: null as boolean | null,
@@ -388,6 +391,7 @@ const idleDraft = {
   drawingId: null as string | null,
   problem: null as ProblemKind | null,
   understanding: false,
+  understandingSent: false,
   suggestion: null as Suggestion | null,
   autoPicks: {} as Record<string, unknown>,
   readRid: null as string | null,
@@ -684,7 +688,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     stopUnderstanding()
     understandingTracked = true
     understandingJob = u.state === 'pending' ? u.id : null
-    set({ understanding: false, suggestion: null })
+    set({ understanding: false, suggestion: null, ...(u.state !== 'off' ? { understandingSent: true } : {}) })
     const mine = understandingSeq
     const ep = epoch
     const alive = () => ep === epoch && mine === understandingSeq

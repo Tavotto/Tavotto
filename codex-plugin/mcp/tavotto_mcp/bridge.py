@@ -172,6 +172,7 @@ OPTIONAL_ENGINE_MODULES = (
     "nativeedit",
     "nativefallback",
     "pkgentry",
+    "referenceimage",
     "reviewinbox",
     "reviewshare",
     "runconfig",
@@ -7626,6 +7627,7 @@ def layout_propose(
         ds.record_plan(dkey, "annotate", items, plan)
     plan["opened_sessions"] = opened
     plan["drawing"] = _drawing_status(ds, dkey)
+    _attach_reference(plan, ds, dkey)
     if fallback:
         plan["fallback"] = True
     if with_preview and plan.get("objects"):
@@ -7674,8 +7676,11 @@ def layout_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")  # 真写进去才算一次写入
-        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
+        ds.record_write(
+            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, items)
+        )
     out["drawing"] = _drawing_status(ds, dkey)
+    _attach_reference(out, ds, dkey)
     return out
 
 
@@ -7824,6 +7829,7 @@ def layout_edit_propose(
         ds.record_plan(dkey, "edit", ops, plan)
     plan["opened_sessions"] = opened
     plan["drawing"] = _drawing_status(ds, dkey)
+    _attach_reference(plan, ds, dkey)
     if fallback:
         plan["fallback"] = True
     # 局部图要的是方案所依据的那一份画布：读到的修订号与方案的不同（中途被改）就不画，免得拿别的版本给 Agent 比
@@ -7875,8 +7881,11 @@ def layout_edit_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")
-        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
+        ds.record_write(
+            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, ops)
+        )
     out["drawing"] = _drawing_status(ds, dkey)
+    _attach_reference(out, ds, dkey)
     return out
 
 
@@ -7894,8 +7903,9 @@ def layout_render(
     frame: str | None = None,
     region_mm: object = None,
     max_px: object = None,
+    with_reference: bool = True,
 ) -> dict:
-    """只读：渲染排版的一块给 Agent 看（ADR 0223 §3.2）。不改文档、不写盘——PNG 只在返回值里（base64），不落临时文件。
+    """只读：渲染排版的一块给 Agent 看（ADR 0223 §3.2）。有参考图时（§四）默认把参考图与这张截图同尺寸并排成一张对照图（`with_reference=False` 只要截图）。不改文档、不写盘——PNG 只在返回值里（base64），不落临时文件。
     每张截图都会发给用户连接的 AI，所以有自己的次数上限（不占方案轮数）；用完回 `drawing_budget_exhausted`。"""
     la = require_layout_annotate()
     if not hasattr(la, "render"):
@@ -7906,6 +7916,9 @@ def layout_render(
     project, registry = _layout_project(target)
     ds, dkey = _drawing_key(project, layout, canvas_id)
     _drawing_refuse(ds, dkey, "renders")
+    ri = _reference_module()
+    if ri is not None:
+        ri.sweep_stale()  # 兜底：清掉崩溃遗留的过期渲染临时物（只清自己的前缀）
     opened: list = []
     pdfs: dict = {}
     try:
@@ -7928,7 +7941,257 @@ def layout_render(
     out["drawing"] = _drawing_status(ds, dkey)
     png = out.pop("png", None)
     if png is not None:
+        sheet = _reference_sheet(ds, dkey, png) if with_reference else None
+        if sheet is not None:
+            png = sheet.pop("png")
+            out["reference_sheet"] = sheet
         out["preview"] = {"png_base64": base64.b64encode(png).decode("ascii")}
+    _attach_reference(out, ds, dkey)
+    return out
+
+
+# ------------------------ 参考图复刻（ADR 0223 §四）：参考图与结构清单只在绘图会话账本的内存里 ------------------------
+
+
+#: 参考图复刻（ADR 0223 第 4 期）在引擎里用到的 API：两个模块各缺任何一个 = 旧引擎，三个工具不出现、桥里用到它们的地方全部退回旧行为
+REFERENCE_IMAGE_API = (
+    "intake",
+    "intake_bytes",
+    "decode_base64",
+    "sweep_stale",
+    "compose_sheet",
+    "validate_outline",
+    "finish",
+    "edition",
+    "ReferenceImageError",
+)
+REFERENCE_SESSION_API = (
+    "set_reference",
+    "get_reference",
+    "set_outline",
+    "get_outline",
+    "reference_view",
+    "used_pro",
+)
+
+
+def _reference_module():
+    ri = _optional_engine("referenceimage")
+    ds = _optional_engine("drawingsession")
+    if ri is None or ds is None:
+        return None
+    if not all(hasattr(ri, n) for n in REFERENCE_IMAGE_API):
+        return None
+    if not all(hasattr(ds, n) for n in REFERENCE_SESSION_API):
+        return None
+    return ri
+
+
+def reference_available() -> bool:
+    return layout_annotate_available() and _reference_module() is not None
+
+
+def _require_reference():
+    ri = _reference_module()
+    if ri is None:
+        raise BridgeError(
+            "这个 Tavotto 版本还不能照参考图复刻；升级 Tavotto 后新开会话再试。",
+            code="reference_unavailable",
+        )
+    return ri
+
+
+def _uses_paid(payload: object) -> bool:
+    """这份输入（标注 `items` 或编辑 `ops`）里有没有高级版条目（`glyph` / `graph`，recipe 与 embed 都在 glyph 里）：与引擎的权益判定同一份常量。"""
+    mech = _optional_engine("mechanism")
+    paid = (
+        getattr(mech, "PAID_KINDS", ("glyph", "graph")) if mech is not None else ("glyph", "graph")
+    )
+    if isinstance(payload, list):
+        return any(_uses_paid(x) for x in payload)
+    if isinstance(payload, dict):
+        return payload.get("kind") in paid or _uses_paid(payload.get("items"))
+    return False
+
+
+def _pro_kw(ds, payload: object) -> dict:
+    """只在真用到高级版条目、**且**引擎的 `record_write` 认 `used_pro` 时才传（新插件配旧引擎：旧签名没有这个参数，传了会在写盘、扣额度之后抛 TypeError，
+    结果报失败而文件已改、撤销令牌也没进链）。探测按签名，和本文件里其它版本差的写法一致。"""
+    if ds is None or not _uses_paid(payload):
+        return {}
+    try:
+        params = inspect.signature(ds.record_write).parameters
+    except (TypeError, ValueError):
+        return {}
+    return {"used_pro": True} if "used_pro" in params else {}
+
+
+def _attach_reference(out: dict, ds, dkey) -> None:
+    """有参考图就把摘要（含结构清单）放进回包，作为后续每一轮的对照基准；没有参考图时回包原样、不出现这个键。"""
+    if ds is None or not hasattr(ds, "reference_view"):
+        return
+    view = ds.reference_view(dkey)
+    if view is not None:
+        out["reference"] = view
+
+
+def _reference_sheet(ds, dkey, render_png: bytes) -> dict | None:
+    ri = _reference_module()
+    if ri is None or ds is None:
+        return None
+    ref = ds.get_reference(dkey)
+    if ref is None:
+        return None
+    try:
+        return ri.compose_sheet(ref["png"], render_png)
+    except Exception:  # noqa: BLE001 — 对照图是辅助：拼不出来就只给截图，不让「看」失败
+        return None
+
+
+def _raise_reference(exc) -> None:
+    """引擎的接收 / 清单 / 交付错误 → 带原因码的 `BridgeError`（码在 `nextstep` 里登记）。"""
+    code, detail = exc.code, exc.detail
+    if code == "reference_too_large":
+        raise BridgeError(str(exc), code="reference_too_large", **detail) from exc
+    if code == "reference_unsupported":
+        raise BridgeError(str(exc), code="reference_unsupported", **detail) from exc
+    if code == "reference_svg_unsafe":
+        raise BridgeError(str(exc), code="reference_svg_unsafe", **detail) from exc
+    if code == "reference_outline_invalid":
+        raise BridgeError(str(exc), code="reference_outline_invalid", **detail) from exc
+    if code == "reference_coverage_invalid":
+        raise BridgeError(str(exc), code="reference_coverage_invalid", **detail) from exc
+    raise BridgeError(str(exc), code="reference_unreadable", **detail) from exc
+
+
+def reference_attach(
+    target: str,
+    layout: str,
+    path: str | None = None,
+    *,
+    data_base64: str | None = None,
+    canvas_id: str | None = None,
+) -> dict:
+    """接收一张参考图（ADR 0223 §4.1 第 1 步）：两种入参二选一——`path`（要在授权范围内）或 `data_base64`（图片内容，同一个 10 MB 上限）。
+    图经引擎去元数据、缩放后**只放在这幅图的绘图会话内存里**（不写进文档、项目目录或数据目录）。
+    回只读视图（`reference_id` / 尺寸 / 是否去过 EXIF）+ `preview`（给模型看的那张 PNG，base64）+ 免费 / 高级版口径。"""
+    la = require_layout_annotate()
+    ri = _require_reference()
+    project, _registry = _layout_project(target)
+    if (path is None) == (data_base64 is None):
+        raise BridgeError(
+            "要么给 path（授权范围内的图片文件），要么给 data_base64（图片内容），二选一。",
+            code="bad_arguments",
+        )
+    real = None
+    if path is not None:
+        try:
+            real = check_scope(path)
+        except BridgeError as exc:
+            if exc.code in ("path_out_of_scope", "path_denied"):
+                exc.extra["next"] = {
+                    "tool": "tavotto_reference_attach",
+                    "args": {
+                        "project_path": project,
+                        "layout": layout,
+                        "data_base64": "<你读到的图片文件内容的 base64>",
+                    },
+                    "why": "这个路径不在授权范围内：不要让用户挪文件，自己读出图片内容后用 data_base64 传进来（同样 10 MB 上限）。",
+                }
+            raise
+        if not os.path.isfile(real):
+            raise BridgeError(
+                "没有找到这个参考图文件（路径要在授权的项目 / 工作区里）。",
+                code="not_found",
+                path=path,
+            )
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    try:
+        la.open_layout(project, layout)  # 排版不存在就在这里说，不要等画到一半
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    try:
+        got = (
+            ri.intake(real) if real is not None else ri.intake_bytes(ri.decode_base64(data_base64))
+        )
+    except ri.ReferenceImageError as exc:
+        _raise_reference(exc)
+    png = got.pop("png")
+    view = ds.set_reference(dkey, {**got, "png": png})
+    mech = _optional_engine("mechanism")
+    licensed = bool(mech is not None and hasattr(mech, "licensed") and mech.licensed())
+    out = {
+        "reference": view,
+        "source": {
+            k: got.get(k)
+            for k in ("source_kind", "source_bytes", "downscaled", "gradient_flattened")
+        },
+        "metadata_removed": {"exif": got["exif_removed"], "gps": got["gps_removed"]},
+        "edition": ri.edition(licensed=licensed, used_pro=False),
+        "drawing": _drawing_status(ds, dkey),
+        "preview": {"png_base64": base64.b64encode(png).decode("ascii")},
+    }
+    return out
+
+
+def reference_outline(
+    target: str, layout: str, outline: object, *, canvas_id: str | None = None
+) -> dict:
+    """记下 Agent 看图后写的结构清单（形状核对，不判断画得对不对）；之后每个绘图工具的回包都带它。"""
+    require_layout_annotate()
+    ri = _require_reference()
+    project, _registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    if ds is None or ds.get_reference(dkey) is None:
+        raise BridgeError(
+            "这幅图还没有接收参考图：先调 tavotto_reference_attach。", code="reference_not_attached"
+        )
+    clean, problems = ri.validate_outline(outline)
+    if problems:
+        raise BridgeError(
+            "结构清单写法不对：" + "；".join(problems[:8]),
+            code="reference_outline_invalid",
+            problems=problems[:20],
+        )
+    view = ds.set_outline(dkey, clean)
+    return {"reference": view, "drawing": _drawing_status(ds, dkey)}
+
+
+def reference_finish(
+    target: str,
+    layout: str,
+    coverage: object,
+    *,
+    style_gaps: object = None,
+    canvas_id: str | None = None,
+) -> dict:
+    """交付（ADR 0223 §4.1 第 7 步）：清单里每个组成部分交代「复刻了 / 近似 / 没画」，回结构清单 + 诚实说明 + 免费 / 高级版口径。"""
+    require_layout_annotate()
+    ri = _require_reference()
+    project, _registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    outline = ds.get_outline(dkey) if ds is not None else None
+    if outline is None:
+        raise BridgeError(
+            "还没有结构清单：先看参考图写清单，调 tavotto_reference_outline。",
+            code="reference_not_attached",
+        )
+    mech = _optional_engine("mechanism")
+    licensed = bool(mech is not None and hasattr(mech, "licensed") and mech.licensed())
+    st = ds.status(dkey)
+    try:
+        out = ri.finish(
+            outline,
+            coverage,
+            written=bool(st["written"]),
+            licensed=licensed,
+            used_pro=ds.used_pro(dkey),
+            style_gaps=style_gaps,
+        )
+    except ri.ReferenceImageError as exc:
+        _raise_reference(exc)
+    out["outline"] = outline
+    out["drawing"] = st
     return out
 
 

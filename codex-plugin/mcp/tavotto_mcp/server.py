@@ -693,6 +693,8 @@ def _tools() -> list[dict]:
         tools.extend(_layout_edit_tools())
     if bridge.layout_render_available():
         tools.append(_layout_render_tool())
+    if bridge.reference_available():
+        tools.extend(_reference_tools())
     if bridge.suggest_available():
         tools.extend(_suggest_tools())
     if bridge.run_settings_available():
@@ -983,11 +985,90 @@ def _layout_render_tool() -> dict:
                     },
                 ),
                 ("max_px", {"type": "integer", "minimum": 200, "maximum": 1600}),
+                (
+                    "with_reference",
+                    {
+                        "type": "boolean",
+                        "description": "有参考图时缺省回对照图（左参考右渲染）；false = 只要截图。",
+                    },
+                ),
             ),
             "required": ["project_path", "layout"],
             "additionalProperties": False,
         },
     }
+
+
+def _reference_tools() -> list[dict]:
+    """参考图复刻（ADR 0223 §四）：接收 → 写结构清单 → 照常 plan / apply / render 闭环 → 交付说明。参考图只在会话内存里。"""
+    return [
+        {
+            "name": "tavotto_reference_attach",
+            "title": "接收参考图（复刻第一步）",
+            "description": (
+                "用户给参考图要照着画时调，二选一：path = 授权范围内的图片文件，或 data_base64 = 图片内容；PNG / JPG / WebP / SVG / PDF 首页，上限 10 MB。"
+                "去掉 EXIF / 位置，只放在会话内存里（不写进文档、项目目录或数据目录）；SVG 只当图片看、不执行。"
+                "这张图与每轮截图都发给用户的 AI。不做位图描摹。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    ("path", {"type": "string", "description": "参考图文件路径（在授权范围内）。"}),
+                    (
+                        "data_base64",
+                        {"type": "string", "description": "图片内容的 base64（与 path 二选一）。"},
+                    ),
+                ),
+                "required": ["project_path", "layout"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_reference_outline",
+            "title": "写参考图的结构清单",
+            "description": (
+                "看完参考图写结构清单（parts 必填，connections / texts / style 可选，形状见 reference-replicate.md），之后每轮回包都带回、作对照基准。名字唯一，看不清的写 note、不要编；重调 = 替换。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    ("outline", {"type": "object", "description": "结构清单，形状见说明。"}),
+                ),
+                "required": ["project_path", "layout", "outline"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_reference_finish",
+            "title": "交付参考图复刻（诚实说明）",
+            "description": (
+                "交付时调：每个组成部分交代 coverage [{part, status: replicated | approximated | missing, note?}]，近似 / 没画写原因。回包带 not_replicated、honesty_note（可润色、不能删没复刻的项）和 edition（免费 / 高级版口径，照实说）。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": _layout_props(
+                    (
+                        "coverage",
+                        {
+                            "type": "array",
+                            "items": {"type": "object"},
+                            "description": "清单里每个组成部分一条 {part, status, note?}。",
+                        },
+                    ),
+                    (
+                        "style_gaps",
+                        {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "风格上没复刻的，每条一句。",
+                        },
+                    ),
+                ),
+                "required": ["project_path", "layout", "coverage"],
+                "additionalProperties": False,
+            },
+        },
+    ]
 
 
 def _layout_edit_tools() -> list[dict]:
@@ -2774,16 +2855,32 @@ def _drawing_line(st: object) -> str | None:
     return line + (" " + hint if hint else "")
 
 
+def _reference_line(ref: object) -> str | None:
+    """有参考图时回包末尾的一句：这一轮对照的基准是哪份结构清单（清单本身在 structuredContent.reference.outline）。"""
+    if not isinstance(ref, dict):
+        return None
+    if not ref.get("has_outline"):
+        return "这幅图有参考图，但还没写结构清单：先看图调 tavotto_reference_outline，再继续画。"
+    n = len((ref.get("outline") or {}).get("parts") or [])
+    return (
+        f"这幅图在照参考图复刻（结构清单 {n} 个组成部分，structuredContent.reference.outline）：这一轮对照它逐项核对缺了什么、多了什么、位置比例差多少；"
+        "交付时调 tavotto_reference_finish 如实交代哪里没复刻出来。"
+    )
+
+
 def _with_drawing(fn):
     """方案 / 写入 / 截图的工具结果末尾补一句额度（结构化的 `drawing` 本来就在 structuredContent 里）。"""
 
     def wrapped(args: dict) -> dict:
         res = fn(args)
-        line = _drawing_line((res.get("structuredContent") or {}).get("drawing"))
-        if line and res.get("content"):
+        sc = res.get("structuredContent") or {}
+        line = _drawing_line(sc.get("drawing"))
+        ref_line = _reference_line(sc.get("reference"))
+        extra = "\n".join(x for x in (line, ref_line) if x)
+        if extra and res.get("content"):
             first = res["content"][0]
             if first.get("type") == "text":
-                first["text"] = first["text"] + "\n" + line
+                first["text"] = first["text"] + "\n" + extra
         return res
 
     wrapped.__name__ = getattr(fn, "__name__", "wrapped")
@@ -2802,6 +2899,7 @@ def _call_layout_render(args: dict) -> dict:
         frame=args.get("frame") if isinstance(args.get("frame"), str) else None,
         region_mm=args.get("region_mm"),
         max_px=args.get("max_px"),
+        with_reference=args.get("with_reference") is not False,
     )
     pv = out.pop("preview", None)
     where = out.get("region") or {}
@@ -2813,6 +2911,8 @@ def _call_layout_render(args: dict) -> dict:
         lines.append("画布上还没有示意图框，给的是整页。")
     if out.get("downscaled"):
         lines.append("图太大，自动降到了 800 px。")
+    if out.get("reference_sheet"):
+        lines.append("这张图是对照图：左边是参考图，右边是这一块画布此刻的样子（两边框一样大）。")
     if out.get("missing_panels"):
         lines.append(
             "这几处没画进图里（量不到 / 蒙版）：" + "、".join(str(m) for m in out["missing_panels"])
@@ -2829,6 +2929,68 @@ def _call_layout_render(args: dict) -> dict:
     else:
         content[0]["text"] += "\n这次没画出图（渲染失败）：凭 facts 继续，不要重复截图。"
     return {"content": content, "structuredContent": out}
+
+
+def _call_reference_attach(args: dict) -> dict:
+    bridge.require_layout_annotate()
+    project, layout, canvas_id = _layout_args(args)
+    path, data = args.get("path"), args.get("data_base64")
+    out = bridge.reference_attach(
+        project,
+        layout,
+        path if isinstance(path, str) and path else None,
+        data_base64=data if isinstance(data, str) and data else None,
+        canvas_id=canvas_id,
+    )
+    pv = out.pop("preview")
+    ref = out["reference"]
+    lines = [
+        f"已接收参考图（{ref['width']}×{ref['height']} px，{out['source']['source_kind']}），只放在这次绘图会话的内存里，不写进文档、项目目录或数据目录。",
+    ]
+    md = out["metadata_removed"]
+    if md["exif"] or md["gps"]:
+        lines.append("原图里的 EXIF" + " / 位置信息" * bool(md["gps"]) + " 已去掉。")
+    if out["source"]["downscaled"]:
+        lines.append("图太大，已缩小到长边约 1000 px 以内。")
+    if out["source"].get("gradient_flattened"):
+        lines.append("这个 SVG 里的渐变在给你看的图里压成了纯色（只影响你看到的这张图）。")
+    lines.append(
+        "下一步：看图，把组成部分 / 数量 / 相对位置 / 包含 / 连接 / 文字 / 风格线索写成结构清单，调 tavotto_reference_outline；"
+        "然后照常 tavotto_layout_edit_plan → tavotto_layout_edit_apply → tavotto_layout_render。"
+        + out["edition"]["scope"]
+    )
+    content = _text(*lines)
+    content.append({"type": "image", "data": pv["png_base64"], "mimeType": "image/png"})
+    return {"content": content, "structuredContent": out}
+
+
+def _call_reference_outline(args: dict) -> dict:
+    bridge.require_layout_annotate()
+    project, layout, canvas_id = _layout_args(args)
+    out = bridge.reference_outline(project, layout, args.get("outline"), canvas_id=canvas_id)
+    n = len(out["reference"]["outline"]["parts"])
+    return {
+        "content": _text(
+            f"已记下结构清单（{n} 个组成部分）：之后每一轮 plan / apply / render 的回包都会带回它，作为对照基准。"
+        ),
+        "structuredContent": out,
+    }
+
+
+def _call_reference_finish(args: dict) -> dict:
+    bridge.require_layout_annotate()
+    project, layout, canvas_id = _layout_args(args)
+    out = bridge.reference_finish(
+        project,
+        layout,
+        args.get("coverage"),
+        style_gaps=args.get("style_gaps"),
+        canvas_id=canvas_id,
+    )
+    lines = [out["honesty_note"], out["edition"]["scope"]]
+    if out.get("warning"):
+        lines.append(out["warning"])
+    return {"content": _text(*lines), "structuredContent": out}
 
 
 def _call_layout_undo(args: dict) -> dict:
@@ -3720,6 +3882,10 @@ HANDLERS = {
     "tavotto_layout_edit_plan": _with_drawing(_call_layout_edit_plan),
     "tavotto_layout_edit_apply": _with_drawing(_call_layout_edit_apply),
     "tavotto_layout_render": _with_drawing(_call_layout_render),
+    # 参考图复刻（ADR 0223 §四）：参考图 / 结构清单只在绘图会话内存里；同样**不进** `usage.TOOLS`（走 `other` 桶）
+    "tavotto_reference_attach": _with_drawing(_call_reference_attach),
+    "tavotto_reference_outline": _with_drawing(_call_reference_outline),
+    "tavotto_reference_finish": _with_drawing(_call_reference_finish),
     # 建议待办（ADR 0214 第 3 期）：引擎没有这条流程时不出现、调用回 `suggest_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_suggest_plan": _call_suggest_plan,

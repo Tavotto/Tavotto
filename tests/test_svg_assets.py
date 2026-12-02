@@ -147,7 +147,9 @@ def test_original_svg_export_preserves_validated_source_without_execution(projec
         exportjob.reset_for_tests()
 
 
-def test_canvas_svg_export_fails_explicitly_instead_of_dropping_the_image(project):
+def test_canvas_svg_export_preserves_the_image_without_execution(project):
+    import pypdfium2 as pdfium
+
     from tavotto.engine import exportjob
 
     client, root = project
@@ -177,10 +179,21 @@ def test_canvas_svg_export_fails_explicitly_instead_of_dropping_the_image(projec
                 },
             },
         )
-        assert response.status_code >= 400, response.json
-        assert response.json["code"] == "svg_asset_export_unsupported", response.json
-        assert not response.json.get("files")
-        assert not (root / "tavottofile" / "export" / "canvas.pdf").exists()
+        assert response.status_code == 200, response.json
+        assert response.json["status"] == "done", response.json
+        output = root / "tavottofile" / "export" / response.json["files"][0]["name"]
+        with pdfium.PdfDocument(str(output)) as pdf:
+            page = pdf[0]
+            assert page.get_size() == pytest.approx((100 * 72 / 25.4,) * 2)
+            bitmap = page.render(scale=2)
+            try:
+                image = bitmap.to_pil().convert("RGB")
+                # 源红线穿过 72×36pt 面板中心；空白页或丢图不能通过。
+                r, g, b = image.getpixel((72, 36))
+                assert r > 200 and g < 150 and b < 150
+            finally:
+                bitmap.close()
+                page.close()
     finally:
         exportjob.reset_for_tests()
 

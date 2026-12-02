@@ -1486,14 +1486,15 @@ def test_a_failing_cli_is_silent_failed_with_a_closed_reason_and_negative_cached
     assert again is None and len(runner.runs) == len(items)  # 负缓存 60 s：不再起进程
 
 
-def test_the_cli_connection_is_offered_when_no_key_connection_exists(monkeypatch):
+def test_auto_does_not_fall_back_to_a_detected_cli_connection(monkeypatch):
+    """`auto` 只用用户在 Tavotto 里连接的 Key / 账号登录；本机识别到的订阅命令行不顶上（维护者 2026-12-02「B2」）。"""
     monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: None)
     monkeypatch.setattr(ai_connections, "builtin_forced", lambda: None)
     assert R._available_connection() is None  # conftest：没有 CLI 连接
     monkeypatch.setattr(
         ai_structured, "find_cli_connection", lambda *, cached_only: (CLI_CONN, "", "")
     )
-    assert R._available_connection() == CLI_CONN
+    assert R._available_connection() is None, "有可用的订阅命令行也不自动用"
     key = D.fake_conn()
     monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: key)
     assert R._available_connection() == key  # Key 连接优先

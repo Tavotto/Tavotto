@@ -4961,6 +4961,8 @@ export interface VectorEditResult {
   unmeasured?: Record<string, string>
   /** 这次生成里真的把画布截图发给了用户连的 AI（后端只在真发了才给 true；没有 = 没发 / 老后端）：卡上据此提示一次 */
   screenshots_sent?: boolean
+  /** 这次会话挂着参考图、且参考图也真的发给了用户连的 AI（只在真发了才给 true；复刻，ADR 0223 §4.3）：卡上换成带「参考图」的那句灰字 */
+  reference_sent?: boolean
 }
 
 export interface VectorEditBody {

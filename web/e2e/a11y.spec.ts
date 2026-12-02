@@ -19,6 +19,7 @@ import type { Page } from '@playwright/test'
 import os from 'node:os'
 import path from 'node:path'
 import { expect, ONBOARDING_FLOW_VERSION, openElementsTab, openWorkspace, test, waitForFigureEdit, writeRuntimeNamedProject } from './fixtures'
+import { gotoHome } from './home-settle'
 import { indistinctFieldBoxes, lowContrastNodes } from './contrast'
 import { resolveScanned, type ScannedNode } from './scannedNodes'
 import { chooseTheme, openGeneralSettings } from './theme'
@@ -235,7 +236,7 @@ async function expectAccessible(
 
 test('项目选择器：axe 无违规、无未定性的「查不了」、自算对比度达标', async ({ app, page }) => {
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   // 主页新手版（第一次来的人看到的那一屏）
   await expect(page.locator('main[data-home-variant="newcomer"]')).toBeVisible()
   // 等教程资源的状态回来、示例按钮亮起再扫（按锚点认，不按文案——chromium-en 也跑这条）
@@ -259,7 +260,7 @@ test('主页老手版：axe 无违规、无未定性的「查不了」、自算�
     ONBOARDING_FLOW_VERSION,
   )
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   await expect(page.locator('main[data-home-variant="returning"]')).toBeVisible()
   await expect(page.locator('[data-home-sample]')).toBeEnabled()
   await expectAccessible(page)
@@ -310,7 +311,7 @@ test('暗色主题 · 主页：axe 无违规、无未定性的「查不了」、
   // 偏好在本机（tavotto.ui.theme），挂载之前就落到 <html>——与用户选了深色再启动同一条路
   await page.addInitScript(() => window.localStorage.setItem('tavotto.ui', JSON.stringify({ theme: 'dark' })))
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   await expect(page.locator('main[data-home-variant="newcomer"]')).toBeVisible()
   await expect(page.locator('[data-onboarding-anchor="tutorial-entry"]')).toBeEnabled()
   await darkApplied(page)
@@ -675,7 +676,7 @@ test('图标按钮都有可访问名（axe button-name / 顶栏抽查）', async
 
 test('键盘可达性底线：Tab 能进入界面且焦点可见', async ({ app, page }) => {
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   await expect(page.getByRole('main')).toBeVisible()
   await page.keyboard.press('Tab')
   const focused = await page.evaluate(() => {

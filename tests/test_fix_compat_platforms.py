@@ -55,9 +55,23 @@ def test_run_records_nothing_for_a_skipped_item(monkeypatch, tmp_path, capsys):
     assert not list(tmp_path.glob("*.jsonl"))
 
 
-def test_existing_corpus_items_carry_no_platform_limit_yet():
-    for pid, item in harness.load_corpus().items():
-        assert harness.platform_ok(item), pid
+#: 有意只在部分平台跑的题（理由写在这里；新加平台限制必须登记，防止题悄悄在某个平台上被跳过）
+PLATFORM_LIMITED = {
+    # 项目 bin/ 里的无扩展名可执行脚本：Windows 的 CreateProcess 不认无扩展名命令、也没有可执行位
+    "external-cmd-in-project-bin": ["macos", "linux"],
+}
+
+
+def test_only_registered_corpus_items_carry_a_platform_limit():
+    """与当前平台无关地判（#2500 的旧写法用 platform_ok，只在 Windows 上才看得出 #2508 的新题被跳过）。"""
+    limited = {
+        pid: item["platforms"]
+        for pid, item in harness.load_corpus().items()
+        if item.get("platforms")
+    }
+    assert limited == PLATFORM_LIMITED
+    for plats in limited.values():
+        assert plats and set(plats) <= {"windows", "macos", "linux"}
 
 
 def test_scrub_hides_windows_lab_paths():

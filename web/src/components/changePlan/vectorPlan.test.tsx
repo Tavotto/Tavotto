@@ -951,6 +951,24 @@ it('截图发给了 AI：卡上一行灰字（用户批准的一句），只出�
   resetScreenshotNote()
 })
 
+it('带参考图复刻：灰字换成带「参考图」的那句（用户批准原文），悬停给复刻完整说明；它与普通那句各出现一次、不互相占掉', async () => {
+  const { resetScreenshotNote, vectorScreenshotLine, vectorScreenshotTitle } = await import('./changePlanModel')
+  resetScreenshotNote()
+  const entry = (k: string, extra: object) => ({ key: k, vector: { result: { ...RESULT, screenshots_sent: true, ...extra } } as never })
+  // 只有 reference_sent 没有 screenshots_sent（截图没真发）：不出现
+  expect(vectorScreenshotLine({ key: 'x', vector: { result: { ...RESULT, reference_sent: true } } as never })).toBeNull()
+  const key = await runToReady(addResult({ screenshots_sent: true, reference_sent: true }))
+  render(<Live k={key} />)
+  expect(q('[data-change-plan-screenshot]')!.textContent).toBe('参考图和截图会发给你连接的 AI，Tavotto 不保存。')
+  expect(q('[data-change-plan-screenshot]')!.getAttribute('title')).toBe('「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。')
+  expect(vectorScreenshotTitle(entry(key, { reference_sent: true }))).toContain('参考图复刻')
+  expect(vectorScreenshotLine(entry('other', { reference_sent: true }))).toBeNull() // 复刻那句只一次
+  // 普通那句不受影响：还没出现过，第一次照常出现原句
+  expect(vectorScreenshotLine(entry('plain', {}))).toBe('截图会发给你连接的 AI，Tavotto 不保存。')
+  expect(vectorScreenshotTitle(entry('plain', {}))).toContain('画图时')
+  resetScreenshotNote()
+})
+
 it('量图阶段：生成中的清单多一步「量图」，按后端阶段勾；没有可量的子图就没有这一步', async () => {
   const steps = () => qa('[data-task-step]').map((x) => `${x.dataset.taskStep}:${x.dataset.stepState}`)
   createPlan.mockResolvedValue({ plan_id: 'vp1', state: 'running', phase: 'measure' })

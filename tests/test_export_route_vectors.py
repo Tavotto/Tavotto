@@ -65,12 +65,12 @@ def _install_worker(monkeypatch, *, has_script: bool) -> None:
     class FakeWorker:
         export_dir = None
 
-        def export(self, stem, patches, path, fmt="pdf", dpi=600):
+        def export(self, stem, patches, path, fmt="pdf", dpi=600, **kwargs):
             _write_pdf(path)
             return {"warnings": []}
 
     info = {"script": "s.py", "entry": "main"} if has_script else None
-    monkeypatch.setattr(m, "_safe_worker", lambda *a, **kw: FakeWorker())
+    monkeypatch.setattr(m, "_engine_worker", lambda *a, **kw: (FakeWorker(), "p1"))
     monkeypatch.setattr(m, "current_registry", lambda: stem_registry(info))
 
 
