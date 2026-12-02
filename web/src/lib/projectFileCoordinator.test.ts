@@ -122,6 +122,23 @@ describe('production binding coordination', () => {
     expect(prepared?.projectFileRecovery).toEqual({ revision: 'legacy', expected: legacy })
   })
 
+  // Codex P1（#2450 复核）：会话已产生并保存过用户编辑，之后一次没有新编辑的 PUT（再次 ⌘S / 派生同步）
+  // 写成 R2 但 commit_slot 失败。本机轴仍等于服务端 R1 留下的非空轴；后端 `_prepare_project_file_edit`
+  // 对 `incoming == row["axis"]` 回 superseded（409 stale_write），writer 进 conflict、之后的新编辑也不再写盘。
+  // 恢复 CAS 必须带一根与旧轴不同的新恢复轴，不能只在轴为空时才新建。
+  it('known:false recovery never reuses the axis the server already holds', async () => {
+    const { coordinator: c, session: s, read } = setup()
+    c.markEdited(s)
+    const held = c.capture(s).capture.axis
+    expect(held).not.toBeNull()
+    const stale = { ...view(), edit: { known: false, axis: held, autosave_revision: 'R1' } }
+    read.mockResolvedValue(stale)
+    const prepared = await c.prepare(c.capture(s), 'R2')
+    expect(prepared!.projectFileRecovery).toEqual({ revision: 'R2', expected: stale })
+    expect(prepared!.projectFileEdit.axis).not.toBeNull()
+    expect(prepared!.projectFileEdit.axis).not.toEqual(held)
+  })
+
   // 2026-12-01 CI：`savefig-frame-migration` 把槽位直接写进数据目录（不经 API），会话里
   // 从没记过这个槽位，于是服务端回 `autosave_revision: null`，客户端手上却有真实 hash。
   // 把「没记过」当成「记着别的修订号」会在这里抛错，PUT 一条都发不出去 → ⌘S 停在 saving。

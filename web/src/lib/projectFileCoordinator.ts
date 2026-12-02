@@ -137,11 +137,15 @@ export function createProjectFileCoordinator(ports: Ports) {
     if (!view.edit.known && !recovery) {
       // The writer has verified this exact body revision. Upgrade legacy/failed metadata
       // with the existing recovery CAS rather than treating an unknown axis as clean.
-      if (axis === null) {
-        editor.newRecoveryBranch(s.address)
-        editor.markUserEdit(s.address)
-        axis = editor.capture(s.address).axis
-      }
+      // Always start a fresh recovery branch, not only for a null axis: the backend answers
+      // `superseded` (409 stale_write) when the incoming axis equals the row's axis or the named
+      // file's synced axis, and a save without new edits after a failed `commit_slot` carries
+      // exactly the axis the server already holds. The client cannot see `synced_axis`, so a
+      // fresh axis is the only way to guarantee a distinct one; the cost is a conservative
+      // `dirty` (never a false clean).
+      editor.newRecoveryBranch(s.address)
+      editor.markUserEdit(s.address)
+      axis = editor.capture(s.address).axis
       recovery = { revision, expected: view }
     }
     write.capture = { ...write.capture, axis, base_axis: base.base_axis }

@@ -322,6 +322,29 @@ def test_recovery_repairs_metadata_left_behind_by_a_body_write_whose_commit_slot
     assert _read()["edit"]["known"] is True
 
 
+def test_recovery_after_failed_commit_slot_needs_an_axis_distinct_from_the_held_one(tmp_path):
+    """前端恢复分支必须换一根新轴（#2450 复核）的后端依据。
+
+    已保存过用户编辑（服务端持有轴 A），之后一次没有新编辑的 PUT 写成 R2 而 `commit_slot` 失败。
+    恢复 CAS 若仍带着 A，后端判 `incoming == row["axis"]` 回 `superseded`（HTTP 409 stale_write），
+    正文与元信息零改动；带一根新轴才被接纳。
+    """
+    path = tmp_path / "working.json"
+    held = _axis("editor_A", 1)
+    _produce(path, "R1", _edit(held, None, None))
+    atomicio.write_bytes(path, b"R2")  # 正文写成，commit_slot 没跑
+    r2 = atomicio.existing_revision(path)
+    stale = _call("read_project_file", "/p", "d", actual_autosave_revision=r2)
+    assert stale["edit"]["known"] is False and stale["edit"]["axis"] == held
+    proof = {"revision": r2, "expected": stale}
+    before = path.read_bytes(), _bytes()
+    assert _produce(path, "R3", _edit(held, None, r2), recovery=proof)["state"] == "superseded"
+    assert (path.read_bytes(), _bytes()) == before
+    fresh = _axis("editor_recovery", 1)
+    assert _produce(path, "R3", _edit(fresh, None, r2), recovery=proof)["state"] == "accepted"
+    assert _read()["edit"]["axis"] == fresh and _read()["edit"]["known"] is True
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
