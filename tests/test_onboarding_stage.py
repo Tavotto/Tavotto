@@ -440,3 +440,32 @@ def test_suggest_rejects_malformed_requests(client, stage, body):
         "/api/onboarding-stage/suggest", json=body, headers={"X-Tavotto-Project": pid}
     )
     assert resp.status_code == 400
+
+
+# --------------------------------------------------------------------------- 逃生口
+def test_escape_hatch_makes_open_and_suggest_unavailable_but_close_still_works(
+    client, data_dir, monkeypatch
+):
+    pid = _stage_pid(_open(client))  # 逃生口打开之前就有的一份副本
+    monkeypatch.setenv(st.DISABLE_ENV, "1")
+
+    resp = _open(client, "script")
+    assert resp.status_code == 503 and resp.get_json()["code"] == "stage_disabled"
+    resp = client.post(
+        "/api/onboarding-stage/suggest",
+        json={"id": "x.pdf", "patches": []},
+        headers={"X-Tavotto-Project": pid},
+    )
+    assert resp.status_code == 503 and resp.get_json()["code"] == "stage_disabled"
+    # 不可用的请求什么都没动：原来那份副本还在、没有新建
+    assert sorted(p.name for p in (data_dir / "onboarding_stage").iterdir()) == ["line_band"]
+
+    resp = client.post("/api/onboarding-stage/close")
+    assert resp.status_code == 200 and resp.get_json() == {"closed": 1}
+    assert list((data_dir / "onboarding_stage").iterdir()) == []
+
+
+@pytest.mark.parametrize("value", ["", "0", "true", "yes"])
+def test_escape_hatch_only_recognises_exactly_1(client, monkeypatch, value):
+    monkeypatch.setenv(st.DISABLE_ENV, value)
+    assert _open(client).status_code == 200

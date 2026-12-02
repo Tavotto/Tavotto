@@ -10257,6 +10257,7 @@ _STAGE_STATUS = {
     "stage_template_unknown": 400,
     "stage_not_copy": 403,
     "stage_busy": 409,
+    "stage_disabled": 503,
 }
 
 
@@ -10330,7 +10331,9 @@ def api_onboarding_stage_open():
 
     关掉之前开着的副本（「重来」= 丢弃重建）；打开不设默认项目、不进最近列表，外层窗口的当前项目、默认项目与
     最近列表都不变。不跑脚本：脚本只在之后的渲染请求里由 worker 照常跑。别的活着的 Tavotto 进程正用着引导副本
-    → 409 `stage_busy`（前端退回离线快照）。"""
+    → 409 `stage_busy`（前端退回离线快照）。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1` → 503 `stage_disabled`。"""
+    if engine_onboardingstage.disabled():
+        return _stage_error("stage_disabled")
     body = request.get_json(silent=True) or {}
     name = body.get("template") if isinstance(body, dict) else None
     with _STAGE_LOCK:
@@ -10356,7 +10359,7 @@ def api_onboarding_stage_open():
 @app.post("/api/onboarding-stage/close")
 def api_onboarding_stage_close():
     """引导结束 / 离开 / 页面收起（前端 `pagehide` 用 sendBeacon 发，请求体可以为空）：关掉全部引导副本、
-    清它们的派生物、删副本目录。只动 `onboarding_stage/` 这一棵树与副本 id 名下的派生物；幂等。"""
+    清它们的派生物、删副本目录。只动 `onboarding_stage/` 这一棵树与副本 id 名下的派生物；幂等。逃生口打开时照常可用。"""
     with _STAGE_LOCK:
         closed = _close_stage_copies()
     return jsonify({"closed": closed})
@@ -10377,7 +10380,9 @@ def api_onboarding_stage_suggest():
     与 `POST /api/change-plans`（`source: "assistant"`）同一条流水线、同一种方案：B0 出图 → 示例提议（`_stage_propose`
     代替模型）→ 候选渲染 → 现算有效改动 → 落盘；回 202 `{plan_id, state: "running"}`，前端用
     `GET /api/change-plans/<plan_id>` 轮询、按改图助手的方案卡显示与应用。同步拒绝的码与创建方案相同
-    （native / 没有脚本 / 这张图已有方案任务）。"""
+    （native / 没有脚本 / 这张图已有方案任务）。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1` → 503 `stage_disabled`。"""
+    if engine_onboardingstage.disabled():
+        return _stage_error("stage_disabled")
     ctx = _require_stage_ctx()
     if ctx is None:
         return _stage_error("stage_not_copy")

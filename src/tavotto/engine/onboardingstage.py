@@ -52,6 +52,15 @@ OWNER_FILE = ".owner.json"
 OWNER_MAX_AGE_S = 12 * 3600.0
 
 
+#: 逃生口（ADR 0229）：设成 "1" 时引导不碰引擎——open / suggest 一律回「不可用」，前端整程走离线快照版；
+#: close 照常可用（关掉、清掉已有的副本永远是安全的）
+DISABLE_ENV = "TAVOTTO_NO_ONBOARDING_STAGE"
+
+
+def disabled() -> bool:
+    return os.environ.get(DISABLE_ENV) == "1"
+
+
 class StageError(Exception):
     """稳定 code + 一句话；端点据 code 回状态码，前端据 code 退回离线快照。"""
 
