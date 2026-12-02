@@ -385,6 +385,8 @@ def validate_ops(
             unhandled.append({"reason": _clip(reason, MAX_REASON_CHARS)})
     extra: dict = {}
     if reference:
+        # 模型这一轮**给出**的操作条数：调用方拿它与保留下来的条数比，少了就是有操作被丢（不靠每条被丢的都带码）
+        extra["ops_proposed"] = len(ops)
         # 参考图复刻（ADR 0223 §四）：结构清单与逐项交代只核形状，写得不对丢掉那一项（`outline_problems` 留给调用方），不让整个方案失败
         raw_outline = obj.get("outline")
         if raw_outline is not None:

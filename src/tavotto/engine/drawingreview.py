@@ -430,7 +430,10 @@ def run(
         ops2, unhandled2 = proposal["ops"], proposal["unhandled"]
         # 这一轮有操作被 `validate_ops` 丢掉（带码的：无效 / 未授权 / 条数太多）= 模型想画的有一部分没落下来：它的逐项交代说的是它**以为**画出来的，不采信；
         # 「过滤后与第一版相同」也不能当成模型确认过的「没变」。模型自己写的只有 `reason` 的 unhandled 不算丢操作
-        dropped = any(isinstance(u, dict) and u.get("code") for u in unhandled2)
+        # 两条依据取并：①条数——模型给的比保留下来的多（任何新增的丢弃途径都不会漏，不靠它带码）；②带码的 unhandled
+        dropped = proposal.get("ops_proposed", len(ops2)) > len(ops2) or any(
+            isinstance(u, dict) and u.get("code") for u in unhandled2
+        )
         coverage = None if dropped else proposal.get("coverage")
         if ops2 == ops and not dropped:
             return done_with(

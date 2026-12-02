@@ -317,3 +317,68 @@ def test_the_models_own_unhandled_reasons_are_not_dropped_ops(rig):
     use(FIRST, {**SECOND, "unhandled": [{"reason": "细胞核画不出来"}]})
     plan = _post(client)["plan"]
     assert plan["reference"]["coverage_verified"] is True and plan["review"]["version"] == "revised"
+
+
+def test_a_drop_without_a_code_is_still_a_drop_judged_by_count(monkeypatch):
+    # 模拟「以后新增的丢弃途径」：条目被丢了、`unhandled` 里却没有码——靠条数（给出 2 条、留下 1 条）仍判为不采信
+    c = _canvas()
+    bad = {"op": "set", "id": "没有这个", "set": {"sizePt": 9}}
+    monkeypatch.setattr(vp, "_dropped", lambda i, op, exc: {"reason": "没带码的丢弃"})
+    out = vp.validate_ops({"ops": [ADD1, bad], "unhandled": []}, c, "x", None, None, True)
+    assert out["ops"] == [ADD1] and out["ops_proposed"] == 2
+    assert not any(u.get("code") for u in out["unhandled"])
+    assert "ops_proposed" not in vp.validate_ops({"ops": [ADD1], "unhandled": []}, c, "x")
+
+
+def test_run_voids_coverage_when_fewer_ops_came_back_than_were_proposed_even_without_codes():
+    from test_drawing_review import KEY, Rig
+
+    class Dropping(Rig):
+        def ask(self, text, images, sent):
+            self.asked.append((text, images))
+            sent.append(True)
+            # 给出 2 条、只留下 1 条，`unhandled` 里没有任何带码的条目
+            return {"ops": [ADD2], "unhandled": [], "ops_proposed": 2, "coverage": ALL_DONE}
+
+    rig = Dropping(plan2={"ok": True, "checks": []})
+    ds.reset()
+    out = dr.run(
+        key=KEY,
+        canvas={"id": "c1", "page": {"w": 100, "h": 60}, "objects": []},
+        ops=[ADD1],
+        unhandled=[],
+        first_plan={"ok": True, "checks": []},
+        ask=rig.ask,
+        plan_fn=rig.plan_fn,
+        render=rig.render,
+        reference={"png": _png(60, 40)},
+        outline=OUTLINE,
+        reference_sent_first=True,
+    )
+    assert "coverage" not in out  # 不采信：交付说明走保守口径
+    assert (
+        dr.delivery(OUTLINE, out.get("coverage"), out["ops"], licensed=False)["coverage_verified"]
+        is False
+    )
+
+    # 反证的另一面：条数对得上、也没有码，才采信
+    class Whole(Dropping):
+        def ask(self, text, images, sent):
+            sent.append(True)
+            return {"ops": [ADD2], "unhandled": [], "ops_proposed": 1, "coverage": ALL_DONE}
+
+    ds.reset()
+    ok = dr.run(
+        key=KEY,
+        canvas={"id": "c1", "page": {"w": 100, "h": 60}, "objects": []},
+        ops=[ADD1],
+        unhandled=[],
+        first_plan={"ok": True, "checks": []},
+        ask=Whole(plan2={"ok": True, "checks": []}).ask,
+        plan_fn=rig.plan_fn,
+        render=rig.render,
+        reference={"png": _png(60, 40)},
+        outline=OUTLINE,
+        reference_sent_first=True,
+    )
+    assert ok["coverage"] == ALL_DONE
