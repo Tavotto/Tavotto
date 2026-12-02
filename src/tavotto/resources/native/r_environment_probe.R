@@ -6,7 +6,7 @@
 # Usage: Rscript --vanilla r_environment_probe.R <read|selftest> <pkg,pkg,...> <scratch dir> [<library dir>]
 #   read:     packages are looked up with find.package() (nothing is loaded);
 #             Cairo is reported from capabilities() only.
-#   selftest: every package is loaded with requireNamespace() and a Cairo PDF
+#   selftest: every package is loaded with loadNamespace() and a Cairo PDF
 #             device is opened on a file in <scratch dir>, then closed.
 # Output: tab-separated lines tagged TAVOTTO_*; one value per line.
 
@@ -53,8 +53,12 @@ for (package in packages) {
     emit("TAVOTTO_PACKAGE\t", if (found) "OK" else "MISSING", "\t", package)
   } else {
     message <- ""
+    # loadNamespace 而不是 requireNamespace：后者把加载错误（缺依赖、版本不合、动态库）吞掉只回 FALSE
     loaded <- tryCatch(
-      requireNamespace(package, lib.loc = lib, quietly = TRUE),
+      suppressPackageStartupMessages({
+        loadNamespace(package, lib.loc = lib)
+        TRUE
+      }),
       error = function(error) {
         message <<- conditionMessage(error)
         FALSE

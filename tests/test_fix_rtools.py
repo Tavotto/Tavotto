@@ -235,6 +235,16 @@ def test_only_a_passing_selftest_lets_an_r_session_finish_fixed(tmp_path):
     assert not result.is_error, result.content
 
 
+def test_a_later_unsuccessful_selftest_revokes_the_earlier_pass(tmp_path):
+    runner = FakeR(_out("selftest", cairo="OK"))
+    ctx = _ctx(tmp_path, runner)
+    assert _json(run_tool(REGISTRY["run_r_selftest"], ctx, {}))["passed"] is True
+    runner.text = None  # 这次超时：没有输出
+    assert run_tool(REGISTRY["run_r_selftest"], ctx, {}).code == "r_setup_timeout"
+    result = run_tool(REGISTRY["finish"], ctx, {"outcome": "fixed", "summary": "Done."})
+    assert result.code == "application_verification_required"
+
+
 def test_not_fixed_needs_no_selftest(tmp_path):
     ctx = _ctx(tmp_path, FakeR(None))
     result = run_tool(REGISTRY["finish"], ctx, {"outcome": "not_fixed", "summary": "Install R."})
@@ -290,6 +300,9 @@ def test_probe_script_runs_on_real_r(tmp_path, mode):
     assert f"TAVOTTO_DONE\t{mode}" in out
     assert re.search(r"^TAVOTTO_R_VERSION\t\d+\.\d+", out, re.M)
     assert re.search(r"^TAVOTTO_PACKAGE\t(MISSING|FAIL)\tnotapkgxyz", out, re.M)
+    if mode == "selftest":
+        # R 自己的加载错误要带回来，不能只剩包名
+        assert re.search(r"^TAVOTTO_PACKAGE\tFAIL\tnotapkgxyz\t\S", out, re.M), out
     assert re.search(r"^TAVOTTO_CAIRO\t(AVAILABLE|UNAVAILABLE|OK|FAIL)", out, re.M)
     assert not list(tmp_path.iterdir()), "自检的 PDF 用完即删"
 

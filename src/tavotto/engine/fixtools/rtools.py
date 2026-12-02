@@ -192,6 +192,8 @@ def read_r_environment(ctx: FixContext, args: dict) -> ToolResult:
 
 # --------------------------------------------------------------------------- run_r_selftest
 def run_r_selftest(ctx: FixContext, args: dict) -> ToolResult:
+    # 先作废上一次的证据：这次超时 / 输出坏 / Rscript 不见了，都不能让旧的「通过」放行 finish(fixed)
+    ctx.verification = None
     facts = _probe(ctx, "selftest", SELFTEST_TIMEOUT_SECONDS)
     if isinstance(facts, ToolResult):
         return facts
