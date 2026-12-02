@@ -566,3 +566,55 @@ def test_render_failure_leaves_a_reason_in_the_review():
     assert _run(empty)["review"]["render"] == "render_failed"
     fine = _run(Rig(ops2=SET, plan2=PLAN_OK))
     assert "render" not in fine["review"]
+
+
+# ------------------------------------------------------------------ 换不成导出载荷的子图：浅灰占位框 + 告诉模型别动
+
+
+def _chart_panel(canvas):
+    panel = next(o for o in canvas["objects"] if o["type"] == "panel")
+    return {**copy.deepcopy(panel), "id": "chart1", "name": "图表子图", "chart": {"model": {}}}
+
+
+def test_unrenderable_panels_become_a_same_size_gray_box_and_are_named():
+    canvas = _doc_canvas_with_panel()
+    chart = _chart_panel(canvas)
+    holders: list = []
+    out = dr.export_objects([*canvas["objects"], chart], holders)
+    assert holders == ["图表子图"]
+    box = out[-1]
+    assert box["type"] == "shape" and box["fill"] == dr.PLACEHOLDER_FILL
+    assert [box[k] for k in ("x_mm", "y_mm", "w_mm", "h_mm")] == [chart[k] for k in "xywh"]
+    # 能转的子图照常转、不占位
+    assert any(o["type"] == "panel" for o in out) and "图表子图" not in {
+        o.get("name") for o in out if o["type"] == "panel"
+    }
+    # 其余几种「后端没法替前端校验」的子图键也一样
+    for key in ("figureSnapshot", "chartSource", "artifactValidation", "sourceBackedFigure"):
+        h: list = []
+        dr.export_objects([{**canvas["objects"][0], key: {"x": 1}}], h)
+        assert len(h) == 1
+
+
+def test_the_placeholder_note_reaches_the_model_only_with_a_screenshot():
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    base = rig.render
+    rig.render = lambda after, edge: {**base(after, edge), "placeholders": ["图表子图"]}
+    _run(rig)
+    text, images = rig.asked[0]
+    assert images and dr.PLACEHOLDER_NOTE in text and "图表子图" in text
+    rig2 = Rig(ops2=SET, plan2=PLAN_OK)
+    rig2.render = rig.render
+    _run(rig2, can_see=False)
+    assert dr.PLACEHOLDER_NOTE not in rig2.asked[0][0]
+    plain = Rig(ops2=SET, plan2=PLAN_OK)
+    _run(plain)
+    assert dr.PLACEHOLDER_NOTE not in plain.asked[0][0]
+
+
+def test_real_render_draws_the_gray_box_for_a_chart_panel(real_project):
+    m = real_project
+    canvas = _doc_canvas_with_panel()
+    canvas["objects"].append(_chart_panel(canvas))
+    out = m._vector_review_render(canvas)(canvas, 500)
+    assert out["png"].startswith(b"\x89PNG") and out["placeholders"] == ["图表子图"]

@@ -83,7 +83,20 @@ def after_canvas(canvas: dict, plan: dict) -> dict:
     return out
 
 
-def export_objects(objs: list) -> list[dict]:
+#: 带这些键的子图（计算图表 / 图快照 / 已采用的来源）要前端那套校验过的请求字段才画得对，后端没有等价实现、也不该猜：画一个同尺寸浅灰框占位
+_UNRENDERABLE_PANEL_KEYS = (
+    "chart",
+    "chartSource",
+    "figureSnapshot",
+    "artifactValidation",
+    "sourceBackedFigure",
+)
+PLACEHOLDER_FILL = "#e6e6e6"
+PLACEHOLDER_STROKE = "#bdbdbd"
+PLACEHOLDER_NOTE = "截图里的浅灰框是没有渲染出来的子图（只占位），不要改动它、也不要当成子图丢了。"
+
+
+def export_objects(objs: list, placeholders: list | None = None) -> list[dict]:
     """文档形态的画布对象（`x / y / w / h`、`sizePt`、子图 `fileId`）→ 导出管线要的载荷（`x_mm / …`、`size_pt`、子图源 id）。
 
     **渲染前必须经这一步**：导出管线（`app._export_png_bytes`）认的是导出格式，直接塞文档对象会在 RenderCore 的 `_box_pt()` 抛 `PlanError`。
@@ -96,6 +109,26 @@ def export_objects(objs: list) -> list[dict]:
         try:
             if o.get("type") == "panel":
                 if not isinstance(o.get("fileId"), str):
+                    continue
+                if any(o.get(k) for k in _UNRENDERABLE_PANEL_KEYS):
+                    out += agentobjects.to_export_objects(
+                        [
+                            {
+                                "id": o.get("id"),
+                                "type": "shape",
+                                "shape": "rect",
+                                "x": o["x"],
+                                "y": o["y"],
+                                "w": o["w"],
+                                "h": o["h"],
+                                "fill": PLACEHOLDER_FILL,
+                                "color": PLACEHOLDER_STROKE,
+                                "strokePt": 0.5,
+                            }
+                        ]
+                    )
+                    if placeholders is not None:
+                        placeholders.append(str(o.get("name") or o.get("id") or ""))
                     continue
                 e = la._panel_payload(o)  # noqa: SLF001
                 e["id"] = o["fileId"]
@@ -123,7 +156,9 @@ def facts_text(plan: dict) -> str:
     )
 
 
-def review_block(first_ops: list, plan: dict, with_image: bool) -> str:
+def review_block(
+    first_ops: list, plan: dict, with_image: bool, placeholders: list | None = None
+) -> str:
     """接在用户内容后的一段提示（只含数据块，不含指令以外的用户内容）。"""
     return "\n".join(
         [
@@ -141,6 +176,11 @@ def review_block(first_ops: list, plan: dict, with_image: bool) -> str:
             "<checks>",
             facts_text(plan),
             "</checks>",
+            *(
+                [PLACEHOLDER_NOTE, json.dumps(placeholders, ensure_ascii=False)]
+                if with_image and placeholders
+                else []
+            ),
         ]
     )
 
@@ -168,7 +208,7 @@ def run(
 
     * `ask(review: str, images: list|None, images_sent: list) -> proposal`：再问一次模型（`changeplan.ask_vector_edits` 带 `review` / `images`）；可能抛。
     * `plan_fn(ops) -> plan`：对原画布算方案（`vectorplan.plan`）。
-    * `render(after_canvas, px) -> {"png": bytes} | None`：渲染改后画布（长边 `px`）；没画出来 None。
+    * `render(after_canvas, px) -> {"png": bytes, "placeholders"?: [子图名]} | None`：渲染改后画布（长边 `px`）；没画出来 None。
     * `can_see`：这条连接可能收图（调用方按订阅登录判；确定不收图的型号在 `ask` 里再判）。"""
     first = {
         "ops": ops,
@@ -186,6 +226,7 @@ def run(
     ds.charge(key, "rounds")
     images: list = []
     render_note: str | None = None
+    holders: list = []
     if can_see:
         try:
             ds.refuse(key, "renders")
@@ -194,6 +235,7 @@ def run(
                 lambda edge: render(after_canvas(canvas, first_plan), edge), px
             )
             img = media.from_bytes(pv["png"], "改后画布") if pv else None
+            holders = list(pv.get("placeholders") or []) if pv else []
             if img is not None:
                 ds.charge(key, "renders")
                 images = [img]
@@ -214,7 +256,7 @@ def run(
 
     sent: list = []
     try:
-        proposal = ask(review_block(ops, first_plan, bool(images)), images or None, sent)
+        proposal = ask(review_block(ops, first_plan, bool(images), holders), images or None, sent)
         ops2, unhandled2 = proposal["ops"], proposal["unhandled"]
         if ops2 == ops:
             return done_with({**first, "screenshots_sent": bool(sent)}, ds.status(key), "unchanged")

@@ -15503,15 +15503,16 @@ def _vector_review_render(canvas: dict):
         if w <= 0 or h <= 0:
             return None
         # 文档对象 → 导出载荷（`drawingreview.export_objects`）：导出管线不认 `x / sizePt / fileId` 这套文档字段
+        holders: list = []  # 换不成导出载荷的子图（计算图表 / 图快照 …）：画浅灰占位框，名字告诉模型「别动它」
         seg = {
             "page_w_mm": w,
             "page_h_mm": h,
-            "objects": engine_drawingreview.export_objects(after.get("objects") or []),
+            "objects": engine_drawingreview.export_objects(after.get("objects") or [], holders),
         }
         spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": seg}
         pdfbackend.selected()
         data, _job = _export_png_bytes(spec, max(w, h), long_edge)
-        return {"png": data}
+        return {"png": data, "placeholders": holders}
 
     return render
 
