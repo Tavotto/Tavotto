@@ -85,3 +85,21 @@ def test_corpus_items_contain_no_machine_paths():
     text = (EVAL / "corpus.json").read_text(encoding="utf-8")
     for needle in ("/Users/", "/private/tmp", "/Volumes/"):
         assert needle not in text
+
+
+@pytest.mark.skipif(os.name == "nt", reason="建符号链接要特权；chmod 跟链接走的问题在 posix 上")
+def test_rmtree_never_touches_files_behind_symlinks(tmp_path):
+    """被测项目里的 venv 链接指向评测机共用的解释器：清理时不许改它的权限（第七轮把 python3.13 / codex 改成了不可执行）。"""
+    outside = tmp_path / "shared-python"
+    outside.write_text("#!/bin/sh\n", encoding="utf-8")
+    outside.chmod(0o755)
+    proj = tmp_path / "project"
+    (proj / ".venv" / "bin").mkdir(parents=True)
+    (proj / ".venv" / "bin" / "python").symlink_to(outside)
+    (proj / "ro.csv").write_text("x\n", encoding="utf-8")
+    (proj / "ro.csv").chmod(stat.S_IREAD)
+    (proj / "tool").write_text("#!/bin/sh\n", encoding="utf-8")
+    (proj / "tool").chmod(0o555)
+    harness._rmtree(proj)
+    assert not proj.exists()
+    assert stat.S_IMODE(outside.stat().st_mode) == 0o755

@@ -97,13 +97,22 @@ def load_corpus() -> dict:
 
 
 def _rmtree(path: Path) -> None:
-    """先把只读文件（题库的 `readonly`）放开再删：Windows 上只读属性会让 rmtree 失败。"""
+    """先把只读文件（题库的 `readonly`）放开再删：Windows 上只读属性会让 rmtree 失败。
+
+    **符号链接一律跳过、只加写位**：chmod 会跟着链接走。被测项目里常有模型建的 venv（`.venv/bin/python` → uv / Homebrew 的
+    解释器）或指向 codex 的链接；旧写法 `chmod(0o644)` 曾把评测机上共用的 python3.13 与 codex 改成不可执行（2026-12-02 第七轮）。"""
+    if path.is_symlink():
+        path.unlink()
+        return
     for p in path.rglob("*") if path.exists() else ():
-        if p.is_file():
-            try:
-                p.chmod(0o644)
-            except OSError:
-                pass
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            mode = p.stat().st_mode
+            if not mode & stat.S_IWUSR:
+                p.chmod(mode | stat.S_IWUSR)
+        except OSError:
+            pass
     shutil.rmtree(path, ignore_errors=True)
 
 
