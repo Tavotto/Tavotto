@@ -116,9 +116,9 @@ const RULES: Rule[] = [
     spares: '<Card padding="md" className="shadow-pop" />',
     exempt: {
       '/src/components/ui/Card.tsx': { count: 2, why: '它就是那一处实现（raised）+ lift 变体按下时阴影回落到 card 档' },
-      '/src/App.tsx': {
+      '/src/components/WorkspaceFrame.tsx': {
         count: 1,
-        why: '工作面板（data-work-panel，宪法第二十五节）不是卡，是一块面板；它的抬升与卡同一档是拍板过的，常驻豁免',
+        why: '工作面板（data-work-panel，宪法第二十五节）不是卡，是一块面板；它的抬升与卡同一档是拍板过的，常驻豁免（随工作台骨架从 App.tsx 抽到这里）',
       },
     },
   },
