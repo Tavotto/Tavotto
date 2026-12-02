@@ -1075,9 +1075,10 @@ def start(
             _BY_KEY[flight] = job.id
     if hit is None:
         # 用户指定了某个连接：把它显式交给后面的调用（不让 `call_structured` 自己再挑「第一个 Key 连接」）
-        # `start` 挑中的那一条一路钉到底（`auto` 也钉）：不让 `call_structured` 在后台线程里再挑一次——它的缺省挑法在没有 Key 连接时会
-        # 顺延到订阅命令行，而 `auto` 不许用用户没在这里选过的订阅（见 `_auto_connection`）
-        pin = "conn" not in _OVERRIDES
+        # `pin` = 用户**指定**了连接：后台线程里先只刷新这一条（`refresh_key`）再用。`auto` 不刷新（与改动前等价：那时由
+        # `call_structured.resolve_connection` 挑，而它只在剩余预算 ≥ 35 s 时才刷新，读懂数据的预算不到，所以从不刷新）——
+        # 但 `start` 挑中的那一条同样显式传下去（见 `_judge`），不让 `call_structured` 再挑一次、顺延到订阅命令行
+        pin = "conn" not in _OVERRIDES and choice_mod.read_choice()[0] == "connection"
         args = (job, entry, values, hint, data_path, dict(fixed or {}), conn, pin)
         if _OVERRIDES.get("sync"):
             _run(*args)
@@ -1214,10 +1215,11 @@ def _judge(
     t0 = time.monotonic()
     kw = {k: _OVERRIDES[k] for k in ("conn", "post", "runner") if k in _OVERRIDES}
     cli = ai_structured.is_cli_conn(kw.get("conn") or conn)
-    if (cli or pin) and "conn" not in kw:
-        kw["conn"] = (
-            conn  # 缓存键用的就是这一条（含型号）：别让 `call_structured` 再挑一次；用户指定了连接（`pin`）时 Key 连接同样显式传下去
-        )
+    if conn is not None and "conn" not in kw:
+        # 缓存键用的就是这一条（含型号）：`start` 挑中哪条就用哪条，别让 `call_structured` 再挑一次——它的缺省挑法在没有 Key 连接时会
+        # 顺延到订阅命令行，而 `auto` 不许用用户没在这里选过的订阅（见 `_auto_connection`）。`auto` 与用户指定（`pin`）都显式传；
+        # 区别只在刷新：指定的那条在 `_run` 里先 `refresh_key`，`auto` 的不刷新（预算内原本也不刷新）
+        kw["conn"] = conn
     total = float(_OVERRIDES.get("timeout_s", ai_structured.CLI_TIMEOUT_S if cli else TIMEOUT_S))
     do_call = call or ai_structured.call_structured
     # 小型号 + 最低档策略（ADR 0178 2026-11-21）：产品里恒开；手动基准可经覆盖关掉，好显式比较型号 / 强度。

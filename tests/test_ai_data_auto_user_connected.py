@@ -61,3 +61,33 @@ def test_with_a_key_auto_uses_the_key_and_never_looks_for_a_cli(
     fake = D.FakeTransport([])
     go(tmp_path, post=fake)
     assert hosts(fake) and set(hosts(fake)) == {"gw-a.invalid"}
+
+
+def test_auto_passes_the_chosen_key_without_refreshing_it_and_a_pinned_one_is_refreshed(
+    tmp_path, real_settings, two_keys, monkeypatch
+):
+    """`auto` 把 `start` 挑中的 Key 显式传给 `call_structured`，但**不**先刷新令牌（与改动前等价：读懂数据的预算不到刷新的门槛，
+    原先也从不刷新）——否则缓慢的刷新端点会排在计时区间之前，把整件事拖过界面的轮询上限。用户指定的连接照旧先刷新那一条。"""
+    refreshed: list[str] = []
+    real = C.refresh_key
+
+    def spy(conn):
+        refreshed.append(conn.get("provider_id"))
+        return real(conn)
+
+    monkeypatch.setattr(C, "refresh_key", spy)
+    seen: list[dict] = []
+    orig = ai_structured.call_structured
+
+    def call(**kw):
+        seen.append(kw)
+        return orig(**kw)
+
+    monkeypatch.setattr(ai_structured, "call_structured", call)
+    go(tmp_path, post=D.FakeTransport([]))
+    assert seen and seen[0]["conn"]["provider_id"] == "a", "auto：显式传挑中的那条"
+    assert refreshed == [], "auto：不先刷新"
+    C.write_choice("connection", "b")
+    R.reset_for_tests()
+    go(tmp_path / "again", post=D.FakeTransport([]))
+    assert seen[-1]["conn"]["provider_id"] == "b" and refreshed == ["b"], "指定的连接：只刷新那一条"
