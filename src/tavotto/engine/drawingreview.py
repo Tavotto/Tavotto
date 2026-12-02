@@ -96,12 +96,55 @@ PLACEHOLDER_STROKE = "#bdbdbd"
 PLACEHOLDER_NOTE = "截图里的浅灰框是没有渲染出来的子图（只占位），不要改动它、也不要当成子图丢了。"
 
 
+class Unfaithful(Exception):
+    """这张画布换成导出载荷会失真（后端的转换没有前端 `exportPayload.toExportObjects` 的某项语义）：这一轮不发截图。`reason` 是闭集短码。"""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__(reason)
+        self.reason = reason
+
+
+#: 前端 `exportPayload.toExportObject(s)` 认识的对象类型；其它类型（更新的构建写进来的）后端画不出来
+_KNOWN_TYPES = ("panel", "text", "arrow", "shape", "path", "pathText")
+
+
+def unfaithful_reason(objs: list) -> str | None:
+    """逐项核对「前端导出会做、而后端 `agentobjects.to_export_objects` / 这里的子图转换**不做**」的语义；画布里出现任一项就返回短码（None = 转换忠实，可以发截图）。
+
+    **不在 Python 里移植这些语义**（那会变成新的严格同源对）：出现就不发图，只走文字核对。目前列出的：
+
+    * `clip_mask`：剪切组——前端从整张画布收蒙版、蒙版本身不画、组内对象附 `clip`；这里没有，截图会画出没裁剪的样子；
+    * `path_text`：路径文字（`pathText`，沿线排字，线宽要看组里那条线）；
+    * `text_source_font` / `text_writing_mode`：文字的原图字体身份与竖排（`source_font` / `writing_mode` 后端转换不带）；
+    * `unknown_type`：本构建不认识的类型（前端导出直接拦下）。
+
+    隐藏的对象不发，不参与判断（剪切蒙版例外：蒙版常是隐藏的，仍会裁人）。"""
+    for o in objs:
+        if not isinstance(o, dict):
+            continue
+        if o.get("clipMask") and not o.get("clipOff"):
+            return "clip_mask"
+        if o.get("hidden"):
+            continue
+        typ = o.get("type")
+        if typ not in _KNOWN_TYPES:
+            return "unknown_type"
+        if typ == "pathText":
+            return "path_text"
+        if typ == "text":
+            if o.get("sourceFont"):
+                return "text_source_font"
+            if o.get("writingMode") not in (None, "", "horizontal"):
+                return "text_writing_mode"
+    return None
+
+
 def export_objects(objs: list, placeholders: list | None = None) -> list[dict]:
     """文档形态的画布对象（`x / y / w / h`、`sizePt`、子图 `fileId`）→ 导出管线要的载荷（`x_mm / …`、`size_pt`、子图源 id）。
 
     **渲染前必须经这一步**：导出管线（`app._export_png_bytes`）认的是导出格式，直接塞文档对象会在 RenderCore 的 `_box_pt()` 抛 `PlanError`。
     文字 / 箭头 / 形状 / 路径用 `agentobjects.to_export_objects` 的同一份（与前端 `exportPayload` 逐字段一致）；子图沿用 `layoutannotate._panel_payload` 的几何字段，
-    源 id 换成 `fileId`、带上覆盖项。隐藏的不发；不认识的类型、缺必填键的对象跳过（这一轮只是自查，画不全比不画好，但不能让整张图画不出来）。"""
+    源 id 换成 `fileId`、带上覆盖项。隐藏的不发。**调用方先过 `unfaithful_reason`**；这里认识的类型里有对象换不成载荷（缺必填键）抛 `Unfaithful`，不悄悄少画。"""
     out: list[dict] = []
     for o in objs:
         if not isinstance(o, dict) or o.get("hidden"):
@@ -137,8 +180,11 @@ def export_objects(objs: list, placeholders: list | None = None) -> list[dict]:
                 out.append(e)
             elif o.get("type") in ("text", "arrow", "shape", "path"):
                 out += agentobjects.to_export_objects([o])
-        except (KeyError, TypeError, ValueError):
-            LOG.info("看图修正：对象 %s 换不成导出载荷，这张图里不画它", o.get("id"))
+            else:
+                raise Unfaithful("unknown_type")
+        except (KeyError, TypeError, ValueError) as exc:
+            # 有对象换不成载荷 = 截图里它不在，模型会去「修」一个不存在的缺失：不画不如不发图
+            raise Unfaithful("unconvertible_object") from exc
     return out
 
 
@@ -227,7 +273,12 @@ def run(
     images: list = []
     render_note: str | None = None
     holders: list = []
-    if can_see:
+    unfaithful = unfaithful_reason(after_canvas(canvas, first_plan)["objects"]) if can_see else None
+    if unfaithful:
+        render_note = (
+            f"unfaithful:{unfaithful}"  # 截图会和用户看到的不一样：不发图，只凭核对事实判断
+        )
+    elif can_see:
         try:
             ds.refuse(key, "renders")
             px = la.clamp_render_px(None)
@@ -243,6 +294,10 @@ def run(
                 render_note = "render_failed"
         except ds.BudgetExhausted:
             images = []
+        except Unfaithful as exc:
+            LOG.info("看图修正：转换不忠实（%s），不发截图", exc.reason)
+            images = []
+            render_note = f"unfaithful:{exc.reason}"
         except Exception:  # noqa: BLE001 - 渲染出不来只是没有图：退回文字核对，不卡住用户；但原因要留下（日志 + 回包），不然同类问题永远看不出来
             LOG.warning("看图修正：改后画布渲染失败，改用文字核对", exc_info=True)
             images = []

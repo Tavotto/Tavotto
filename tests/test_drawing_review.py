@@ -529,7 +529,7 @@ def test_real_export_pipeline_renders_the_after_canvas_with_text_shape_arrow_and
             "w": 20,
             "h": 10,
             "fill": "#cc3333",
-            "stroke": "#000000",
+            "color": "#000000",
             "strokePt": 0.5,
         }
     )
@@ -547,8 +547,6 @@ def test_real_export_pipeline_renders_the_after_canvas_with_text_shape_arrow_and
 def test_export_objects_uses_export_field_names_and_skips_hidden_and_unknown():
     objs = _doc_canvas_with_panel()["objects"]
     objs.append({"id": "h", "type": "text", "hidden": True})
-    objs.append({"id": "weird", "type": "newer-kind"})
-    objs.append({"id": "broken", "type": "text"})  # 缺必填键：跳过，不拖垮整张图
     out = dr.export_objects(objs)
     assert {o["type"] for o in out} >= {"panel", "text", "arrow"}
     assert all("x_mm" in o and "x" not in o for o in out)
@@ -618,3 +616,115 @@ def test_real_render_draws_the_gray_box_for_a_chart_panel(real_project):
     canvas["objects"].append(_chart_panel(canvas))
     out = m._vector_review_render(canvas)(canvas, 500)
     assert out["png"].startswith(b"\x89PNG") and out["placeholders"] == ["图表子图"]
+
+
+# ------------------------------------------------------------------ 转换不忠实就不发图（前端导出会做、后端转换不做的语义）
+
+
+def _shape(oid, x, y, w, h, **kw):
+    return {
+        "id": oid,
+        "type": "shape",
+        "shape": "rect",
+        "x": x,
+        "y": y,
+        "w": w,
+        "h": h,
+        "fill": "#ff0000",
+        "color": "#000000",
+        "strokePt": 0.5,
+        **kw,
+    }
+
+
+def _clip_canvas():
+    """10×10 的蒙版里放一块 30×30 的红块：前端导出只露出 10×10，后端转换会把整块红画出来。"""
+    return {
+        "id": "c1",
+        "page": {"w": 100, "h": 60},
+        "objects": [
+            _shape("mask", 10, 10, 10, 10, groupId="g1", clipMask=True, hidden=True),
+            _shape("red", 5, 5, 30, 30, groupId="g1"),
+        ],
+    }
+
+
+def _run_on(canvas, rig, plan=PLAN_UNK):
+    return dr.run(
+        key=KEY,
+        canvas=canvas,
+        ops=ADD,
+        unhandled=[],
+        first_plan=plan,
+        ask=rig.ask,
+        plan_fn=rig.plan_fn,
+        render=rig.render,
+    )
+
+
+def test_clip_group_canvas_gets_no_screenshot_only_text_review():
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    out = _run_on(_clip_canvas(), rig)
+    assert rig.rendered == [] and rig.asked[0][1] is None
+    assert out["screenshots_sent"] is False
+    assert out["review"]["render"] == "unfaithful:clip_mask"
+    assert ds.status(KEY)["renders_left"] == ds.RENDERS_MAX  # 没渲染、没扣截图额度
+
+
+def test_the_clip_detection_is_what_blocks_the_screenshot(monkeypatch):
+    # 反证：去掉检测，同一张画布就会发图（截图里红块没被裁，模型会去修不存在的遮挡）
+    monkeypatch.setattr(dr, "unfaithful_reason", lambda objs: None)
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    _run_on(_clip_canvas(), rig)
+    assert rig.rendered and rig.asked[0][1] is not None
+
+
+def test_canvas_without_clipping_still_sends_the_screenshot():
+    canvas = {"id": "c1", "page": {"w": 100, "h": 60}, "objects": [_shape("red", 5, 5, 30, 30)]}
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    out = _run_on(canvas, rig)
+    assert rig.asked[0][1] and out["screenshots_sent"] is True and "render" not in out["review"]
+    # 蒙版被关掉（`clipOff`）= 暂时不裁：照常发图
+    off = _clip_canvas()
+    off["objects"][0]["clipOff"] = True
+    assert dr.unfaithful_reason(off["objects"]) is None
+
+
+@pytest.mark.parametrize(
+    ("obj", "reason"),
+    [
+        ({"id": "p", "type": "pathText", "x": 0, "y": 0, "w": 1, "h": 1}, "path_text"),
+        (
+            {
+                "id": "t",
+                "type": "text",
+                "sourceFont": {"family": "x"},
+                "x": 0,
+                "y": 0,
+                "w": 1,
+                "h": 1,
+            },
+            "text_source_font",
+        ),
+        (
+            {"id": "t", "type": "text", "writingMode": "vertical", "x": 0, "y": 0, "w": 1, "h": 1},
+            "text_writing_mode",
+        ),
+        ({"id": "n", "type": "newer-kind"}, "unknown_type"),
+    ],
+)
+def test_other_semantics_the_backend_conversion_lacks_block_the_screenshot(obj, reason):
+    assert dr.unfaithful_reason([obj]) == reason
+    assert dr.unfaithful_reason([{**obj, "hidden": True}]) in (None,)  # 隐藏的不发，不影响忠实度
+
+
+def test_an_object_that_cannot_convert_blocks_the_screenshot_instead_of_vanishing():
+    with pytest.raises(dr.Unfaithful):
+        dr.export_objects([{"id": "broken", "type": "text"}])
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    rig.render = lambda after, edge: dr.export_objects([{"id": "broken", "type": "text"}])
+    out = _run(rig)
+    assert (
+        out["review"]["render"] == "unfaithful:unconvertible_object"
+        and out["screenshots_sent"] is False
+    )
