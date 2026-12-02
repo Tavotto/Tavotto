@@ -290,18 +290,25 @@ def _dependencies(library: str, name: str) -> set[str]:
     return names
 
 
-def _owned_by_this_install(library: str, requested: list[str], appeared: set[str]) -> list[str]:
-    """新出现的条目里，哪些是**这次安装**带进来的：要装的包本身，加上沿 DESCRIPTION 依赖能走到的新包。
+def _owned_by_this_install(
+    library: str, requested: list[str], named: list[str], appeared: set[str]
+) -> list[str]:
+    """新出现的条目里，哪些是**这次安装**带进来的：从要装的包（不论原来在不在，升级的也算起点）和 R 自己报的
+    「顺带装的依赖」出发，沿 DESCRIPTION 依赖走，走到的新条目才算。
 
-    安装进行中用户在 RStudio 里往同一个库装的无关包也会「新出现」，但不在这棵依赖树上，回滚不能删它（Codex #2510 P1）。"""
+    安装进行中用户在 RStudio 里往同一个库装的无关包也会「新出现」，但不在这棵树上，回滚不能删它（Codex #2510 P1）；
+    升级已有包带进的新依赖、主包没装完就被打断时已装上的依赖，都由起点覆盖（Codex #2510 P2）。"""
     owned: set[str] = set()
-    stack = [name for name in requested if name in appeared]
+    seen: set[str] = set()
+    stack = list(dict.fromkeys([*requested, *named]))
     while stack:
         name = stack.pop()
-        if name in owned:
+        if name in seen:
             continue
-        owned.add(name)
-        stack.extend(dep for dep in _dependencies(library, name) if dep in appeared)
+        seen.add(name)
+        if name in appeared:
+            owned.add(name)
+        stack.extend(dep for dep in _dependencies(library, name) if dep not in seen)
     return sorted(owned)
 
 
@@ -371,20 +378,28 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
     library = (ctx.r_runtime or {}).get("library") or None
     failure = None
     r_says: list[str] = []
+    named: list[str] = []
+    interrupted = False
     try:
         # 用户停止修复：装包子进程（含编译）一并结束，不拖到 30 分钟超时（Codex #2510 P2）
         done = nativeggplot_setup.install_packages(rscript, packages, library, ctx.cancel)
         installed, failed = list(done.get("installed") or []), []
+        named = list(done.get("dependencies") or [])
+        interrupted = bool(done.get("interrupted"))
     except nativeggplot_setup.SetupError as exc:
         failure = exc
         r_says = [str(n)[:300] for n in getattr(exc, "notes", [])][-6:]
         installed = list(exc.extra.get("installed") or [])
         failed = list(exc.extra.get("failed") or [])
+        named = list(getattr(exc, "dependencies", []) or [])
+        interrupted = bool(getattr(exc, "interrupted", False))
     listing = snapshots.r_library_listing(target) or []
     saved = snapshots.load(ctx, snap) or {}
     already = set((saved.get("r_library") or {}).get("entries") or [])
     appeared = {n for n in listing if n not in already and not n.startswith("00LOCK")}
-    added = _owned_by_this_install(target, packages, appeared)
+    added = _owned_by_this_install(target, packages, named, appeared)
+    # 被打断（超时 / 停止）且有说不清来历的新条目：不认领、不删，在结果和回滚里如实说
+    unclaimed = sorted(appeared - set(added)) if interrupted else []
     upgraded = [
         {"package": n, "from": before[n], "to": _package_version(target, n)}
         for n in installed
@@ -393,7 +408,7 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
     runtime = ctx.r_runtime if ctx.r_runtime is not None else {}
     # 只把真装上的并进自检名单：拼错的包名（r_package_unavailable）并进去，之后每次自检都失败，本会话再也到不了 fixed
     runtime["packages"] = list(dict.fromkeys([*(runtime.get("packages") or []), *installed]))
-    snapshots.note_r_added(ctx, snap, added)
+    snapshots.note_r_added(ctx, snap, added, unclaimed)
     out = {
         "library": _shown(ctx, target),
         "installed": installed,
@@ -401,6 +416,15 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
         "newly_added_to_library": added[:50],
         **({"upgraded": upgraded} if upgraded else {}),
         **({"r_says": r_says} if r_says else {}),
+        **(
+            {
+                "not_tracked_for_rollback": unclaimed[:50],
+                "note": "The install was interrupted, so these new library entries cannot be attributed to it; "
+                "rollback leaves them in place.",
+            }
+            if unclaimed
+            else {}
+        ),
         "snapshot": snap,
         "undo": "rollback removes the newly added packages; upgraded packages keep their new version",
     }

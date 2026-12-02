@@ -1019,3 +1019,64 @@ def test_stopping_the_repair_ends_a_running_r_command_quickly():
         [sys.executable, "-c", "import time; time.sleep(60)"], None, 120, cancel
     )
     assert out is None and time.monotonic() - started < 15
+
+
+def test_upgrading_an_existing_package_claims_its_new_dependency(tmp_path, monkeypatch):
+    lib = tmp_path / "rlib"
+    _put_package(lib, "ggplot2", "3.4.0")
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    fake = FakeInstall(lib, deps=("newdep",), upgrade={"ggplot2": "3.5.1"})
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", fake)
+    body = _json(run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["ggplot2"]}))
+    assert body["newly_added_to_library"] == ["newdep"], "升级的包本身不算新增，它带进的新依赖算"
+    run_tool(REGISTRY["rollback"], ctx, {"snapshot": body["snapshot"]})
+    assert sorted(p.name for p in lib.iterdir()) == ["ggplot2"]
+
+
+def _interrupt(lib, *, named=()):
+    def install(rscript, packages, library, cancel=None):
+        _put_package(lib, "systemfonts")  # 依赖装上了，主包还没装完就被打断
+        error = nativeggplot_setup.SetupError(
+            "r_install_timeout", "x", {}, installed=[], failed=list(packages)
+        )
+        error.interrupted = True
+        error.dependencies = list(named)
+        raise error
+
+    return install
+
+
+def test_an_interrupted_install_claims_dependencies_r_announced(tmp_path, monkeypatch):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    monkeypatch.setattr(
+        nativeggplot_setup, "install_packages", _interrupt(lib, named=["systemfonts"])
+    )
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert result.code == "r_install_timeout" and result.mutated
+    snap = re.search(r"snap_\w+", result.content).group(0)
+    run_tool(REGISTRY["rollback"], ctx, {"snapshot": snap})
+    assert list(lib.iterdir()) == []
+
+
+def test_an_interrupted_install_says_what_it_cannot_attribute(tmp_path, monkeypatch):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", _interrupt(lib))
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert '"not_tracked_for_rollback": [\n  "systemfonts"' in result.content
+    snap = re.search(r"snap_\w+", result.content).group(0)
+    back = run_tool(REGISTRY["rollback"], ctx, {"snapshot": snap})
+    assert "left in place: systemfonts" in back.content
+    assert [p.name for p in lib.iterdir()] == ["systemfonts"], "说不清来历的不删"
+
+
+def test_r_announced_dependencies_are_read_from_its_own_message():
+    notes = [
+        "also installing the dependencies ‘systemfonts’, ‘textshaping’",
+        "also installing the dependency 'rlang'",
+        "trying URL 'https://cloud.r-project.org/x.tgz'",
+    ]
+    assert nativeggplot_setup._dependencies_named(notes) == ["systemfonts", "textshaping", "rlang"]

@@ -257,12 +257,18 @@ def take(
     return snap_id
 
 
-def note_r_added(ctx: FixContext, snap_id: str, added: list[str]) -> None:
-    """装完把**这次**新进包库的条目名记进那份快照：回滚只删这些（用户其间在 RStudio 里装的不碰）。"""
+def note_r_added(
+    ctx: FixContext, snap_id: str, added: list[str], unclaimed: list[str] | None = None
+) -> None:
+    """装完把**这次**新进包库的条目名记进那份快照：回滚只删这些（用户其间在 RStudio 里装的不碰）。
+
+    `unclaimed`：安装被打断、来历说不清的新条目——回滚不删，但要如实说。"""
     doc = load(ctx, snap_id)
     if doc is None or not isinstance(doc.get("r_library"), dict):
         return
     doc["r_library"]["added"] = sorted(set(added))
+    if unclaimed:
+        doc["r_library"]["unclaimed"] = sorted(set(unclaimed))
     root = snapshot_root(ctx.session_id)
     try:
         tmp = root / f"{snap_id}.json.tmp"
@@ -569,6 +575,12 @@ def _restore_r_library(installs: list[dict], lines: list[str]) -> bool:
             good = False
             continue
         good &= _remove_r_packages(library, set(added) - set(before), removed, lines)
+        unclaimed = saved.get("unclaimed")
+        if isinstance(unclaimed, list) and unclaimed:
+            lines.append(
+                "an R install was interrupted; these new entries could not be attributed to it and were left "
+                f"in place: {', '.join(str(n) for n in unclaimed[:20])}"
+            )
     lines.append(
         f"removed R packages installed after the snapshot: {', '.join(removed)}"
         if removed

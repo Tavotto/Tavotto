@@ -82,6 +82,9 @@ class SetupError(Exception):
         self.params = params or {}
         self.extra = extra
         self.notes: list[str] = []
+        #: 装包：R 报的「顺带装的依赖」；`interrupted` = 被杀了、R 的输出没了
+        self.dependencies: list[str] = []
+        self.interrupted = False
 
     def payload(self) -> dict:
         return {"code": self.code, "error": str(self), "params": self.params, **self.extra}
@@ -224,6 +227,20 @@ def _classify(notes: list[str], failed: list[str]) -> tuple[str, list[str]]:
     return "r_install_failed", failed
 
 
+_ALSO = re.compile(r"also installing the dependenc(?:y|ies)\s+(.+)", re.IGNORECASE)
+_QUOTED = re.compile(r"['\u2018\"]([A-Za-z][A-Za-z0-9.]*[A-Za-z0-9])['\u2019\"]")
+
+
+def _dependencies_named(notes: list[str]) -> list[str]:
+    """`install.packages` 自己报的「also installing the dependencies ‘a’, ‘b’」：这次顺带要装的依赖。"""
+    names: list[str] = []
+    for note in notes:
+        found = _ALSO.search(note)
+        if found:
+            names.extend(n for n in _QUOTED.findall(found.group(1)) if n not in names)
+    return names
+
+
 def _marker_path() -> Path:
     return config.data_dir() / INTERRUPTED_MARKER
 
@@ -317,14 +334,17 @@ def install_packages(
         target, installed, failed = _check(rscript, packages, library)
         _record_interruption(target)
         if not failed:
-            return {"installed": installed, "failed": []}
-        raise SetupError(
+            # 被杀时 R 的输出没了：顺带装了哪些依赖说不清（`interrupted` 让调用方如实说）
+            return {"installed": installed, "failed": [], "interrupted": True}
+        error = SetupError(
             "r_install_timeout",
             f"Installing took too long; not installed yet: {', '.join(failed)}",
             {"packages": ", ".join(failed)},
             installed=installed,
             failed=failed,
         )
+        error.interrupted = True
+        raise error
     installed = []
     failed = []
     for _, status, name in (row for row in _lines(text, "TAVOTTO_INSTALL") if len(row) == 3):
@@ -332,8 +352,9 @@ def install_packages(
             (installed if status == "OK" else failed).append(name)
     # 没有逐个回报的（R 没起来 / 库不可用）一律算没装上
     failed.extend(name for name in packages if name not in installed and name not in failed)
+    notes = [row[1] for row in _lines(text, "TAVOTTO_NOTE") if len(row) >= 2]
+    dependencies = _dependencies_named(notes)
     if failed:
-        notes = [row[1] for row in _lines(text, "TAVOTTO_NOTE") if len(row) >= 2]
         code, named = _classify(notes, failed)
         error = SetupError(
             code,
@@ -344,5 +365,6 @@ def install_packages(
         )
         # R 自己的原话（修复 AI 要看；不进 HTTP 回包，`payload` 只带 extra）
         error.notes = notes[-6:]
+        error.dependencies = dependencies
         raise error
-    return {"installed": installed, "failed": failed}
+    return {"installed": installed, "failed": failed, "dependencies": dependencies}

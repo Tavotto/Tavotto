@@ -11606,7 +11606,7 @@ def api_native_ggplot2_install():
         done = nativeggplot_setup.install_packages(interpreter, packages, body.get("library"))
     except nativeggplot_setup.SetupError as exc:
         return jsonify(exc.payload()), 502
-    return jsonify({"ok": True, **done})
+    return jsonify({"ok": True, "installed": done["installed"], "failed": done["failed"]})
 
 
 @app.post("/api/native/ggplot2/invitation")
