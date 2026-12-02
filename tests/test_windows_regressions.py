@@ -1676,6 +1676,72 @@ def test_a_replace_that_never_succeeds_still_fails_loudly(tmp_path, monkeypatch)
         renderhost.shutdown_shared()
 
 
+# ---------------- 会话记录正被恢复列表读着 ----------------
+
+
+@pytest.mark.parametrize("release_reader", [True, False], ids=["released", "still-open"])
+@pytest.mark.parametrize(
+    "native",
+    [
+        False,
+        pytest.param(
+            True, marks=pytest.mark.skipif(os.name != "nt", reason="Windows file sharing")
+        ),
+    ],
+    ids=["simulated", "native"],
+)
+def test_session_save_with_open_reader(client, tmp_path, monkeypatch, native, release_reader):
+    from tavotto.engine import layoutsession
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(m, "AUTOSAVE_DIR", tmp_path / "layouts" / "_autosave")
+    route = "/api/layout-session/last"
+    assert client.put(route, json={"doc_id": "d_old", "name": "old"}).status_code == 200
+    state = layoutsession.state_path()
+    before = state.read_bytes()
+    backup_before = layoutsession.backup_path().read_bytes()
+    real_replace = os.replace
+    denied = []
+
+    with state.open("rb") as reader:
+
+        def replace(src, dst):
+            if Path(dst) != state:
+                return real_replace(src, dst)
+            try:
+                if not native and not reader.closed:
+                    exc = PermissionError(errno.EACCES, "open reader denies replacement")
+                    exc.winerror = 32
+                    raise exc
+                return real_replace(src, dst)
+            except PermissionError as exc:
+                assert exc.winerror in (5, 32, 33)
+                assert state.read_bytes() == before
+                denied.append(src)
+                if release_reader:
+                    reader.close()
+                raise
+
+        monkeypatch.setattr(os, "replace", replace)
+        response = client.put(route, json={"doc_id": "d_new", "name": "new"})
+
+    assert denied, "replacement must meet the held read handle"
+    view = client.get("/api/layout-session").get_json()
+    if release_reader:
+        assert response.status_code == 200, response.get_json()
+        assert len(denied) == 1
+        assert view["pending"]["doc_id"] == "d_new"
+        assert layoutsession.backup_path().read_bytes() == state.read_bytes()
+    else:
+        assert response.status_code == 503, response.get_json()
+        assert response.get_json()["code"] == "session_unavailable"
+        assert len(denied) > 1
+        assert view["pending"]["doc_id"] == "d_old"
+        assert state.read_bytes() == before
+        assert layoutsession.backup_path().read_bytes() == backup_before
+    assert not list(state.parent.glob("*.tmp"))
+
+
 # ---------------- 项目切换时 config.json 正被普通读句柄占着 ----------------
 
 
@@ -4592,3 +4658,91 @@ def test_inspect_environment_answer_is_one_clean_json_document_without_guard_not
         r.content
     )  # 整份内容就是一个 JSON 文档：后面不许多出 blocked_spawns / blocked_writes 附注
     assert info["platform"] and info["os_sandbox"]
+
+
+class _SharingViolation(PermissionError):
+    """跨平台拿到 Windows 的共享冲突：杀毒 / 别的进程读着注册表时 os.replace 抛的就是它。"""
+
+    def __init__(self, winerror: int):
+        super().__init__(13, "The process cannot access the file")
+        self.winerror = winerror
+
+
+def _registry_after_native_capture(tmp_path, monkeypatch, *, failures, winerror, concurrent=None):
+    """让注册表的前 `failures` 次 replace 撞上共享冲突，再走 `/build` 的那一处登记（#2464）。"""
+    from tavotto import app as appmod
+    from tavotto.engine import atomicio
+
+    monkeypatch.setattr(appmod.time, "sleep", lambda _s: None)
+    real_replace = os.replace
+    calls = {"n": 0}
+
+    def flaky_replace(src, dst):
+        if Path(dst).name == "tavotto_registry.json":
+            calls["n"] += 1
+            if calls["n"] <= failures:
+                if concurrent is not None and calls["n"] == 1:
+                    concurrent()
+                raise _SharingViolation(winerror)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(atomicio.os, "replace", flaky_replace)
+    appmod._register_native_capture(tmp_path, "fig.R", ["plot"])
+    return json.loads((tmp_path / "tavotto_registry.json").read_text(encoding="utf-8")), calls["n"]
+
+
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_native_r_build_registration_survives_a_brief_windows_sharing_violation(
+    tmp_path, monkeypatch, winerror
+):
+    """#2464：Windows 上取图登记撞上一瞬的共享冲突，不该让整次「用 R 运行」失败。"""
+    cfg, attempts = _registry_after_native_capture(
+        tmp_path, monkeypatch, failures=3, winerror=winerror
+    )
+    assert attempts == 4
+    assert cfg["scripts"]["fig.R"]["stems"] == ["plot"]
+
+
+def test_native_r_build_registration_retry_rereads_a_registry_changed_meanwhile(
+    tmp_path, monkeypatch
+):
+    """重试前重读注册表：被占住的那段时间里别的进程登记的脚本，不能被这次重试盖掉。"""
+
+    def other_process_registers():
+        (tmp_path / "tavotto_registry.json").write_text(
+            json.dumps({"version": 1, "scripts": {"other.py": {"entry": "main", "stems": ["b"]}}}),
+            encoding="utf-8",
+        )
+
+    cfg, _ = _registry_after_native_capture(
+        tmp_path, monkeypatch, failures=1, winerror=32, concurrent=other_process_registers
+    )
+    assert cfg["scripts"]["other.py"]["stems"] == ["b"]
+    assert cfg["scripts"]["fig.R"]["stems"] == ["plot"]
+
+
+def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_violations(
+    tmp_path, monkeypatch
+):
+    """一直被占住：有限次后把原错误抛出；不是共享冲突（如 WinError 3 路径不存在）不重试。"""
+    from tavotto.engine import atomicio
+
+    with pytest.raises(atomicio.AtomicWriteError) as held:
+        _registry_after_native_capture(tmp_path, monkeypatch, failures=10**6, winerror=32)
+    assert held.value.code == "replace_failed"
+    assert not (tmp_path / "tavotto_registry.json").exists()
+
+    calls = {"n": 0}
+    real_replace = os.replace
+
+    def missing(src, dst):
+        calls["n"] += 1
+        raise _SharingViolation(3)
+
+    monkeypatch.setattr(atomicio.os, "replace", missing)
+    from tavotto import app as appmod
+
+    with pytest.raises(atomicio.AtomicWriteError):
+        appmod._register_native_capture(tmp_path, "fig.R", ["plot"])
+    assert calls["n"] == 1
+    monkeypatch.setattr(atomicio.os, "replace", real_replace)

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Segmented'
 import { canRevealInFileManager, revealProjectFile } from '@/lib/desktop'
 import { feedbackAction } from '@/lib/canvasFileIntake'
-import { KNOWN_NOTHING_REASONS, isLargeFile } from '@/lib/dataFigure'
+import { DATA_READ_FAILURE_CODES, KNOWN_NOTHING_REASONS, isLargeFile } from '@/lib/dataFigure'
 import { useFormatMessage } from '@/i18n/react'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import '@/lib/dataFigureHost'
@@ -17,6 +17,7 @@ import { CandidateStage, useDrawingLine } from './CandidateStage'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
+import { usePrepareAvailable } from './usePrepareAvailable'
 
 /** 正文字号、左对齐、没有底色块和图标的一句话（失败 / 说明都用它） */
 function Line({ children, anchor }: { children: React.ReactNode; anchor?: string }) {
@@ -78,6 +79,8 @@ export function DataDraft() {
   const overviewGen = useDataFigureStore((s) => s.overviewGen)
   const overviews = useDataFigureStore((s) => s.overviews)
   const headerRows = useDataFigureStore((s) => s.headerRows)
+  const autoHeaderRows = useDataFigureStore((s) => s.autoHeaderRows)
+  const prepareAvailable = usePrepareAvailable()
   const files = useDataFigureStore((s) => s.files)
   // 合画的数据条此刻看第几个文件（默认第一个）；换了一组就回到第一个
   const [stripIdx, setStripIdx] = useState(0)
@@ -98,10 +101,12 @@ export function DataDraft() {
   const unitsRow = useDataFigureStore((s) => s.unitsRow)
   const reasons = useDataFigureStore((s) => s.nothingReasons)
   const error = useDataFigureStore((s) => s.error)
+  const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
   const purpose = useDataFigureStore((s) => s.purpose)
   const previewKey = useDataFigureStore((s) => s.previewKey)
   const problem = useDataFigureStore((s) => s.problem)
+  const preparedInfo = useDataFigureStore((s) => s.preparedInfo)
   const root = useRef<HTMLDivElement>(null)
   const st = useDataFigureStore.getState
   // 大文件：清单里的大小（> 5 MiB）、读过之后后端给的大表标记（不到 5 MiB 但行数多）任一成立
@@ -172,10 +177,12 @@ export function DataDraft() {
   ) : undefined
 
   let top: React.ReactNode
+  // 说一句话的空 / 失败 / 提问状态（没有候选可看）：在可用空间里水平垂直居中、文字居中、按钮在文字下面；读表中 / 出候选的状态仍从左上排
+  let centered = true
   if (problem?.kind === 'mismatch') {
     const reveal = projectRoot && canRevealInFileManager() ? () => void revealProjectFile(projectRoot, problem.script) : null
     top = (
-      <div data-studio-problem className="flex flex-col items-start gap-2">
+      <div data-studio-problem className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.result.mismatch')}</Line>
         <p className="text-sm text-ink-2">{t('dataFigureV2.problem.mismatchNext')}</p>
         <p className="max-w-full truncate font-mono text-xs text-ink-3" data-studio-script-path title={problem.script}>
@@ -200,7 +207,7 @@ export function DataDraft() {
     )
   } else if (problem?.kind === 'unwritable') {
     top = (
-      <div data-studio-problem className="flex flex-col items-start gap-2">
+      <div data-studio-problem className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.problem.unwritable')}</Line>
         <Button variant="primary" size="lg" className="mt-1" data-studio-primary onClick={() => useProjectStore.getState().showPicker()}>
           {t('dataFigureV2.problem.otherFolder')}
@@ -211,8 +218,9 @@ export function DataDraft() {
     const err = problem?.kind === 'commit' ? problem.error : error
     const canRetry = problem?.kind !== 'commit' || problem.retryable
     top = (
-      <div data-studio-problem className="flex flex-col items-start gap-2">
-        <Line>{t('dataFigureV2.draft.failed')}</Line>
+      <div data-studio-problem className="flex flex-col items-center gap-2">
+        {/* 数据本身读不成时不再说「数据没问题」；出图 / 提交失败等其余原因仍是原句 */}
+        <Line>{problem?.kind !== 'commit' && errorCode != null && DATA_READ_FAILURE_CODES.includes(errorCode) ? t('dataFigureV2.draft.failedData') : t('dataFigureV2.draft.failed')}</Line>
         {err && <p className="text-sm text-ink-2">{fm(err)}</p>}
         {canRetry && (
           <Button variant="primary" size="lg" className="mt-1" data-studio-primary data-studio-retry onClick={() => void st().retry()}>
@@ -224,7 +232,7 @@ export function DataDraft() {
   } else if (group && (phase === 'mergeFailed' || (phase === 'nothing' && reasons.includes('table_not_found')))) {
     // 合画的出路（`MERGE_FAILURE_CODES` 里的稳定码，以及某份表不在了的 `nothing`）：一句话 + 回到「各画一张」（它的出路）——恢复刚才的选择、回数据抽屉、直接开始
     top = (
-      <div data-studio-problem data-studio-group-problem={phase} className="flex flex-col items-start gap-2">
+      <div data-studio-problem data-studio-group-problem={phase} className="flex flex-col items-center gap-2">
         <Line>{phase === 'mergeFailed' ? (error ? fm(error) : t('dataFigureV2.draft.failed')) : t('dataFigureV2.reason.table_not_found')}</Line>
         <Button variant="primary" size="lg" className="mt-1" data-studio-primary data-studio-group-each onClick={() => useDataBatchStore.getState().drawEach(group)}>
           {t('dataFigureV2.batch.draw')}
@@ -236,13 +244,23 @@ export function DataDraft() {
   } else if (phase === 'text') {
     top = <Line anchor="data-studio-text-only">{t('dataFigureV2.draft.allText')}</Line>
   } else if (phase === 'pickrow') {
-    top = <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickHint')}</Line>
+    // 用户自己点过某一行、按它仍读不成表：说明是哪一行（AI 建议写入的表头行不算）；整理可用时再引导到右侧
+    const picked = headerRows[selected.path]
+    const userPicked = picked != null && autoHeaderRows[selected.path] !== picked
+    top = userPicked ? (
+      <div data-studio-pickrow-failed={picked} className="flex flex-col items-center gap-1.5">
+        <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickFailed', { n: picked })}</Line>
+        {prepareAvailable && <p data-studio-pickrow-prepare className="text-sm text-ink-2">{t('dataFigureV2.preview.pickFailedPrepare')}</p>}
+      </div>
+    ) : (
+      <Line anchor="data-studio-pickrow">{t('dataFigureV2.preview.pickHint')}</Line>
+    )
   } else if (phase === 'nothing') {
     const first = reasons.find((r) => KNOWN_NOTHING_REASONS.includes(r))
     top = <Line anchor="data-studio-nothing">{first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic')}</Line>
   } else if (phase === 'cancelled') {
     top = (
-      <div data-studio-cancelled className="flex flex-col items-start gap-2">
+      <div data-studio-cancelled className="flex flex-col items-center gap-2">
         <Line>{t('dataFigureV2.draft.cancelled')}</Line>
         <Button variant="primary" size="lg" className="mt-1" data-studio-primary data-studio-retry onClick={() => void st().retry()}>
           {t('dataFigureV2.draft.readAgain')}
@@ -250,8 +268,10 @@ export function DataDraft() {
       </div>
     )
   } else if (phase === 'reading') {
+    centered = false
     top = large ? <LargeReadLine /> : <p className="text-base text-ink-2" role="status">{t('dataFigureV2.working.reading')}</p>
   } else {
+    centered = false
     const pending = phase === 'loading' || phase === 'idle'
     top = (
       <>
@@ -262,12 +282,13 @@ export function DataDraft() {
             {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
           </p>
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} />
       </>
     )
   }
 
-  const noStrip = (phase === 'unreadable' || phase === 'cancelled') && !ov?.raw_lines?.length
+  // 读的是 AI 整理好的表时，底下那条是原文件的前几行与「把第几行当列名」的猜测，对这张表没有意义：不显示
+  const noStrip = preparedInfo != null || ((phase === 'unreadable' || phase === 'cancelled') && !ov?.raw_lines?.length)
   return (
     <div
       ref={root}
@@ -278,7 +299,13 @@ export function DataDraft() {
       className="absolute inset-0 z-sticky flex flex-col bg-surface"
     >
       <div key={`top|${selected.path}|${selected.sheet}`} className="min-h-0 flex-1 animate-fade-in overflow-auto px-7 pb-6 pt-5" style={{ containerType: 'size' }}>
-        {top}
+        {centered ? (
+          <div data-draft-centered className="flex min-h-full flex-col items-center justify-center text-center">
+            {top}
+          </div>
+        ) : (
+          top
+        )}
       </div>
       {!noStrip && (
         <DataStrip

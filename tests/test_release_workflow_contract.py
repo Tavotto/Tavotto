@@ -2107,12 +2107,13 @@ def test_the_diag_contract_gate_runs_on_the_resolved_sha_for_every_trigger():
     assert '--ack "${ACK:-}"' in last and "||" not in last, "判定那一行的退出码必须原样决定这一步"
 
 
-# ── Windows Authenticode：Certum 云证书 + ssign（ADR 0202） ──────────────────
+# ── Windows Authenticode：Certum 云证书 + ssign（ADR 0202 / 0228） ───────────
 #
 # 种子（CERTUM_OTP）加邮箱就能以维护者本人的名义签任何东西，所以这几条看的是
 # 「它能到哪里」：只有 Windows 发行腿在使能时挂上要人批准的 windows-signing 环境，
-# 种子只进签名那一步的 env，编 ssign 的那一步碰不到它，签完由 Windows 自己判
-# 签名者与时间戳（不是只看 Valid）。
+# 种子只进签内层（S1）与预热会话（S2）两步的 env，编 ssign 的那一步与打包那一步碰不到它；
+# 打包那一步只拿到会话目录的**路径**，会话只活到紧随其后的 always() 清理步骤；
+# 签完由 Windows 自己判签名者与时间戳（不是只看 Valid），并且逐个判内层与解开的安装树。
 
 #: 环境名表达式：其余腿与未使能时求值为空串 = 不挂环境。**不许换成占位名**——
 #: GitHub 会把不存在的环境名当场建成一个无保护的环境。
@@ -2123,7 +2124,15 @@ _SIGNING_ENV_EXPR = (
 _SIGNING_STEP_IF = (
     "runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'"
 )
-_SIGN_STEP = "签名 Windows 安装包（Certum 云证书）"
+_S1 = "签名内层二进制（S1"
+_S2 = "预热签名会话（S2"
+_INNER_VERIFY = "验内层签名"
+_COMPILE = "Tauri 编译（Windows"
+_BUNDLE = "Tauri 打包（Windows"
+_CLEANUP = "清理签名会话"
+_SIGNER_SCRIPT = "scripts/ci/windows_pe_signing.py"
+#: 打包时的签名会话目录：S2 建、清理步骤删，中间只有打包那一步（经 GITHUB_ENV 拿到路径）用它。
+_BUNDLE_SESSION = "ssign-bundle-session"
 
 
 def _build_step(prefix: str) -> tuple[int, str]:
@@ -2140,6 +2149,39 @@ def _job_head(body: str) -> str:
     return re.split(r"^    steps:\s*$", body, maxsplit=1, flags=re.M)[0]
 
 
+def _step_env(step: str) -> dict[str, str]:
+    """步骤**自己**的 `env:` 映射（缩进 8 的 `env:` 之下、缩进 10 的单行标量）。没有就是空表。"""
+    m = re.search(r"^        env:\s*$", step, re.M)
+    if not m:
+        return {}
+    out: dict[str, str] = {}
+    for line in step[m.end() :].splitlines():
+        if not line.strip():
+            continue
+        kv = re.match(r"^          ([A-Z_][A-Z0-9_]*):[ \t]*(\S.*?)\s*$", line)
+        if not kv:
+            break
+        out[kv.group(1)] = kv.group(2)
+    return out
+
+
+def _step_run(step: str) -> str:
+    """一个步骤的 `run:` 正文（注释已剥）。"""
+    runs = []
+    for m in re.finditer(r"^( +)run:[ \t]*(\||>|>-|\|-)?[ \t]*(\S.*)?$", step, re.M):
+        if m.group(3) and not m.group(2):
+            runs.append(m.group(3))
+            continue
+        body = []
+        for line in step[m.end() :].splitlines():
+            if line.strip() and len(line) - len(line.lstrip()) <= len(m.group(1)):
+                break
+            body.append(line)
+        runs.append("\n".join(body))
+    assert len(runs) == 1, f"步骤应恰有一个 run:，实际 {len(runs)}"
+    return runs[0]
+
+
 def test_only_the_windows_release_leg_enters_the_signing_environment():
     environments = {}
     for path in sorted(WF.glob("*.yml")):
@@ -2153,7 +2195,8 @@ def test_only_the_windows_release_leg_enters_the_signing_environment():
     )
 
 
-def test_the_certum_seed_reaches_only_the_signing_step():
+def test_the_certum_seed_reaches_exactly_the_two_signing_steps():
+    """种子只进 S1、S2 两步，且都是 step 级 env；其余所有步骤（含打包那一步）一个 Certum secret 都没有。"""
     hits = []
     for path in sorted(WF.glob("*.yml")):
         wf = _wf(path)
@@ -2164,44 +2207,241 @@ def test_the_certum_seed_reaches_only_the_signing_step():
             for step in wf.steps(job):
                 if "secrets.CERTUM_" in step:
                     hits.append((path.name, job, wf.field(step, "name")))
-    assert hits == [("desktop-tauri.yml", "build", _SIGN_STEP)], hits
-    _, step = _build_step(_SIGN_STEP)
-    env = step.split("\n        env:\n", 1)
-    assert len(env) == 2, "签名那一步的 secret 必须走 step 级 env:"
-    assert re.search(r"^          CERTUM_OTP: \$\{\{ secrets\.CERTUM_OTP \}\}$", env[1], re.M)
-    assert "--otp" not in step, "种子不许进命令行（进程列表看得见），只走环境变量"
+    names = [(p, j, n.split("：", 1)[0] if n else n) for p, j, n in hits]
+    assert names == [
+        ("desktop-tauri.yml", "build", "签名内层二进制（S1"),
+        ("desktop-tauri.yml", "build", "预热签名会话（S2"),
+    ], hits
+    for prefix in (_S1, _S2):
+        _, step = _build_step(prefix)
+        env = _step_env(step)
+        assert env == {
+            "CERTUM_EMAIL": "${{ secrets.CERTUM_EMAIL }}",
+            "CERTUM_OTP": "${{ secrets.CERTUM_OTP }}",
+        }, (prefix, env)
+        assert "secrets." not in _step_run(step), f"{prefix}：secret 只许经 step 级 env 进来"
+        for flag in ("--otp", "--token"):
+            assert flag not in _step_run(step), "认证不许进命令行（进程列表看得见），只走环境变量"
+    _, bundle = _build_step(_BUNDLE)
+    assert "secrets." not in bundle, "打包那一步是 pnpm dlx 拉起的 npm 包：一个 secret 都不许给它"
 
 
-def test_ssign_is_pinned_built_apart_from_the_seed_and_the_signature_is_judged_by_windows():
+def test_ssign_is_pinned_and_installed_before_any_seed_is_present():
     i_install, install = _build_step("装 ssign")
-    i_sign, sign = _build_step(_SIGN_STEP)
-    i_verify, verify = _build_step("验签")
-    i_late, _ = _build_step("未签名即拦停")
-    i_zip, _ = _build_step("Windows 更新包")
-    i_up, _ = _build_step("上传最终桌面产物")
-    assert i_install < i_sign < i_verify < i_late < i_zip < i_up, (
-        "顺序必须是 装 → 签 → 验 → 晚期拦停 → 重打更新包 → 上传：更新包与清单都得算在签过名的字节上"
-    )
-    for step in (install, sign, verify):
-        assert _Workflow.field(step, "if") == _SIGNING_STEP_IF, _Workflow.field(step, "if")
-    run = _wf(DESKTOP).job_runs("build")
-    install_run = next(r for r in run if "cargo install ssign" in r)
-    assert "--version 0.1.11" in install_run and "--locked" in install_run, (
+    i_s1, _ = _build_step(_S1)
+    assert i_install < i_s1, "装 ssign 必须在 S1 之前"
+    assert _Workflow.field(install, "if") == _SIGNING_STEP_IF, _Workflow.field(install, "if")
+    run = _step_run(install)
+    assert "cargo install ssign" in run
+    assert "--version 0.1.11" in run and "--locked" in run, (
         "ssign 钉到审过源码的版本、按它的锁文件编（ADR 0202 记了审的是哪一版）"
     )
-    assert "secrets." not in install, "编 ssign 时跑的 build.rs 不许看见任何 secret"
-    sign_run = next(r for r in run if 'ssign.exe" $exe' in r)
-    assert "XDG_RUNTIME_DIR" in sign_run and "finally" in sign_run and "Remove-Item" in sign_run, (
-        "ssign 的会话令牌必须落在本步私有目录、结束时删掉，别留给后面 pnpm dlx 那一步"
+    assert "secrets." not in install and not _step_env(install), (
+        "编 ssign 时跑的 build.rs 不许看见任何 secret"
     )
-    verify_run = next(r for r in run if "Get-AuthenticodeSignature -LiteralPath $exe" in r)
+
+
+def test_inner_signing_signs_the_sidecar_tree_in_a_private_session_it_deletes():
+    _, s1 = _build_step(_S1)
+    assert _Workflow.field(s1, "if") == _SIGNING_STEP_IF
+    run = _step_run(s1)
+    assert re.search(rf"python {re.escape(_SIGNER_SCRIPT)} sign dist\\Tavotto ", run), (
+        "S1 的主语是 dist/Tavotto（Tauri 打包的资源目录），整棵树交给脚本按 PE 头找"
+    )
+    # 会话目录：本步私有（GUID）、经 XDG_RUNTIME_DIR 交给 ssign、finally 里删
+    assert re.search(
+        r'\$sess = Join-Path \$env:RUNNER_TEMP \("ssign-session-" \+ \[guid\]::NewGuid\(\)\)', run
+    )
+    assert "$env:XDG_RUNTIME_DIR = $sess" in run
+    body, final = run.split("} finally {", 1)
+    assert "try {" in body and "Remove-Item -Recurse -Force $sess" in final, (
+        "S1 的会话令牌必须在本步 finally 里删掉，不能留给后面任何一步"
+    )
+    assert _BUNDLE_SESSION not in run and "GITHUB_ENV" not in run, "S1 的会话不许交出去"
+
+
+def test_bundle_session_lives_only_from_warmup_to_the_always_cleanup():
+    i_s2, s2 = _build_step(_S2)
+    i_bundle, bundle = _build_step(_BUNDLE)
+    i_clean, clean = _build_step(_CLEANUP)
+    assert i_s2 + 1 == i_bundle and i_bundle + 1 == i_clean, (
+        "会话只活过一步：预热 → 紧接着打包 → 紧接着清理，中间不许插别的步骤"
+    )
+    assert _Workflow.field(s2, "if") == _SIGNING_STEP_IF
+    assert _Workflow.field(clean, "if") == f"always() && {_SIGNING_STEP_IF}", (
+        "清理必须 always()：打包失败、取消时会话目录也要删"
+    )
+    # 只有这两步提到会话目录；它的路径经 GITHUB_ENV 交给打包那一步，清理时置空
+    users = [
+        _Workflow.field(st, "name") for st in _wf(DESKTOP).steps("build") if _BUNDLE_SESSION in st
+    ]
+    assert [u.split("（", 1)[0] for u in users] == ["预热签名会话", "清理签名会话"], users
+    s2_run, clean_run = _step_run(s2), _step_run(clean)
+    assert f'$sess = Join-Path $env:RUNNER_TEMP "{_BUNDLE_SESSION}"' in s2_run
+    assert f'$sess = Join-Path $env:RUNNER_TEMP "{_BUNDLE_SESSION}"' in clean_run
+    export = s2_run.index("TAVOTTO_SSIGN_SESSION_DIR=$sess")
+    warm = s2_run.index(f"python {_SIGNER_SCRIPT} warm ")
+    assert export < warm, "先登记路径再登录：预热失败时 always() 清理也找得到它"
+    assert "Remove-Item -Recurse -Force -LiteralPath $sess" in clean_run
+    assert "TAVOTTO_SSIGN_SESSION_DIR=`n" in clean_run, "清理后把路径置空，后面的步骤看不到它"
+    # 打包那一步：只在签名路径上跑；没有会话就失败，并用 sign-one 当 signCommand
+    assert _Workflow.field(bundle, "if") == _SIGNING_STEP_IF
+    assert not _step_env(bundle)
+    brun = _step_run(bundle)
+    no_session = brun.index('[ ! -d "$TAVOTTO_SSIGN_SESSION_DIR" ]')
+    assert brun.index("exit 1", no_session) < brun.index("pnpm dlx"), (
+        "没有会话时必须在打包之前失败，不能打出未签名的安装包"
+    )
+    assert f'python {_SIGNER_SCRIPT} signcommand-config "$CONF"' in brun
+    logical = re.sub(r"\\\n\s*", " ", brun).splitlines()
+    calls = [ln.strip() for ln in logical if "pnpm dlx @tauri-apps/cli@2.11.4 bundle " in ln]
+    assert len(calls) == 2 and all(c.rstrip().endswith('--config "$CONF"') for c in calls), (
+        "两叉都必须叠上 signCommand 配置"
+    )
+
+
+def test_windows_compile_and_bundle_carry_the_same_tauri_options():
+    """拆成两步后，createUpdaterArtifacts 那一叉两边一致；只有打包那一步跑 `bundle --bundles`。
+
+    单步的「Tauri build」照旧是 `build --bundles`（未进签名路径的构建走它，与 ADR 0228 之前一样）。
+    """
+    _, compile_ = _build_step(_COMPILE)
+    _, bundle = _build_step(_BUNDLE)
+    i_build, build = _build_step("Tauri build")
+    assert _Workflow.field(compile_, "if") == _SIGNING_STEP_IF
+    crun, brun = _step_run(compile_), _step_run(bundle)
+    cli = "pnpm dlx @tauri-apps/cli@2.11.4"
+    single = _step_run(build)
+    assert single.count(f"{cli} build --bundles ${{{{ matrix.bundles }}}}") == 2
+    assert "--no-bundle" not in single and "signcommand-config" not in single
+    no_updater = """--config '{"bundle":{"createUpdaterArtifacts":false}}'"""
+    assert crun.count(f"{cli} build --no-bundle") == 2 and crun.count(no_updater) == 1
+    assert brun.count(f"{cli} bundle --bundles ${{{{ matrix.bundles }}}}") == 2
+    assert brun.count(no_updater) == 1
+    for run in (crun, brun):
+        assert 'if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then' in run
+    assert " build " not in brun.replace("--no-bundle", ""), "打包那一步不再编译"
+    assert i_build < _build_step(_COMPILE)[0] < _build_step(_BUNDLE)[0]
+
+
+_IF_ATOM = re.compile(
+    r"runner\.os (==|!=) '(\w+)'|vars\.CERTUM_SIGNING_ENABLED (==|!=) '(\w*)'"
+    r"|env\.IS_RELEASE_BUILD (==|!=) '(\w*)'|always\(\)|&&|\|\||!|\(|\)|\s+"
+)
+
+
+def _eval_if(expr: str, os_: str, enabled: str, release: str) -> bool:
+    """只认这几步 `if:` 用到的那几种原子与 `&& || ! ()`；认不出的片段当场抛（判据不许读漏）。"""
+    out, pos = [], 0
+    while pos < len(expr):
+        m = _IF_ATOM.match(expr, pos)
+        assert m and m.end() > pos, f"认不出的 if 片段：{expr[pos:]!r}"
+        tok = m.group(0)
+        pos = m.end()
+        if tok.isspace():
+            continue
+        for g, value in ((1, os_), (3, enabled), (5, release)):
+            if m.group(g):
+                want = m.group(g + 1)
+                out.append(repr((value == want) if m.group(g) == "==" else (value != want)))
+                break
+        else:
+            out.append(
+                {"&&": " and ", "||": " or ", "!": " not ", "always()": "True"}.get(tok, tok)
+            )
+    return bool(eval("".join(out), {"__builtins__": {}}, {}))  # noqa: S307 — 只含 True/False/and/or/not/括号
+
+
+def test_single_step_and_signing_split_paths_are_complementary():
+    """任何一次构建恰好走一条：单步「Tauri build」，或者 编译 → 预热 → 打包 → 清理 四步全走。
+
+    关掉 CERTUM_SIGNING_ENABLED（或非发行构建）= 回到 ADR 0228 之前那条已验证的单步路径；macOS 永远单步。
+    """
+    single = _Workflow.field(_build_step("Tauri build")[1], "if")
+    split = [_Workflow.field(_build_step(p)[1], "if") for p in (_COMPILE, _S2, _BUNDLE, _CLEANUP)]
+    assert single and all(split), (single, split)
+    seen = set()
+    for os_ in ("macOS", "Windows"):
+        for enabled in ("true", "false", ""):
+            for release in ("1", "0"):
+                one = _eval_if(single, os_, enabled, release)
+                parts = [_eval_if(e, os_, enabled, release) for e in split]
+                assert len(set(parts)) == 1, (os_, enabled, release, parts)
+                assert one != parts[0], (
+                    f"{os_} / CERTUM_SIGNING_ENABLED={enabled!r} / IS_RELEASE_BUILD={release}："
+                    f"单步 {one}、拆分 {parts[0]}——两条路径必须恰好走一条"
+                )
+                if os_ == "macOS":
+                    assert one, "macOS 永远走单步 Tauri build"
+                seen.add((os_, parts[0]))
+    assert ("Windows", True) in seen and ("Windows", False) in seen, "Windows 两条路径都必须可达"
+
+
+def test_windows_signing_chain_order():
+    order = [
+        "装 ssign",
+        _S1,
+        _INNER_VERIFY,
+        "sidecar 冒烟",
+        "发布前冒烟",
+        _COMPILE,
+        _S2,
+        _BUNDLE,
+        _CLEANUP,
+        "Windows 桌面壳探针",
+        "收集 Windows 产物",
+        "验签",
+        "未签名即拦停",
+        "Windows 更新包",
+        "上传最终桌面产物",
+    ]
+    idx = [_build_step(p)[0] for p in order]
+    assert idx == sorted(idx), dict(zip(order, idx, strict=True))
+    for prefix in ("装 ssign", _S1, _INNER_VERIFY, _S2, "验签"):
+        _, step = _build_step(prefix)
+        assert _Workflow.field(step, "if") == _SIGNING_STEP_IF, (
+            prefix,
+            _Workflow.field(step, "if"),
+        )
+    names = [_Workflow.field(s, "name") or "" for s in _wf(DESKTOP).steps("build")]
+    assert not any(n.startswith("签名 Windows 安装包") for n in names), (
+        "打包器经 signCommand 签过安装包了；再签一次 ssign 会报已带签名"
+    )
+
+
+def test_inner_and_installer_tree_are_judged_by_windows():
+    _, inner = _build_step(_INNER_VERIFY)
+    assert _step_env(inner) == {"EXPECTED_SIGNER": "${{ vars.CERTUM_SIGNER_SUBJECT }}"}
+    irun = _step_run(inner)
+    m = re.search(
+        rf"python {re.escape(_SIGNER_SCRIPT)} verify dist\\Tavotto `\s+"
+        r"--expected-subject-env EXPECTED_SIGNER --min-own (\d+)",
+        irun,
+    )
+    assert m and int(m.group(1)) >= 100, "内层复验的主语是 dist/Tavotto，带下限防空转"
+    assert "--installer-tree" not in irun, "内层一个豁免都没有"
+
+    _, verify = _build_step("验签")
+    assert _step_env(verify) == {"EXPECTED_SIGNER": "${{ vars.CERTUM_SIGNER_SUBJECT }}"}
+    vrun = _step_run(verify)
     for needle in (
+        "Get-AuthenticodeSignature -LiteralPath $exe",
         "-ne 'Valid'",
         "SignerCertificate.Subject -ne $env:EXPECTED_SIGNER",
         "-not $sig.TimeStamperCertificate",
         "-not $env:EXPECTED_SIGNER",
     ):
-        assert needle in verify_run, f"验签少了 {needle!r}"
-    assert re.search(
-        r"^          EXPECTED_SIGNER: \$\{\{ vars\.CERTUM_SIGNER_SUBJECT \}\}$", verify, re.M
+        assert needle in vrun, f"验签少了 {needle!r}"
+    assert '$exe = "out\\Tavotto-$env:APP_VERSION-Windows-Setup.exe"' in vrun, (
+        "主语是要上传的那个安装包"
     )
+    unpack = vrun.index('7z x $exe "-o$tree" -y')
+    m = re.search(
+        rf"python {re.escape(_SIGNER_SCRIPT)} verify \$tree --installer-tree `\s+"
+        r"--expected-subject-env EXPECTED_SIGNER --min-own (\d+)",
+        vrun,
+    )
+    assert m and m.start() > unpack and int(m.group(1)) >= 100, (
+        "解开安装包之后逐个 PE 复验（主语是最终安装树）"
+    )
+    assert vrun.index("-not $sig.TimeStamperCertificate") < unpack, "先判安装包本身，再判安装树"

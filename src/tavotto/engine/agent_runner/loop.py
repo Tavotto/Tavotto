@@ -4,7 +4,8 @@
 
 * `completed`   模型给出最终文字、没有工具调用，或显式最终校验被工具确认通过（`ok=true`）；
 * `max_turns`   轮数用尽；`budget` token / 秒数用尽，或一轮输出被截断（`detail=output_truncated`）；
-* `tool_error_loop` 同一工具、同一参数的同一错误码连续 3 次；
+* `tool_error_loop` 同一工具、同一参数的同一错误码连续 3 次——会话内第一次满足时不停，往失败那条工具结果末尾追加一句
+  纠正提示（`LOOP_NUDGE`，只含工具名与错误码）并清零计数，第二次满足才停；
 * `auth` 401 / 403 / 没密钥；`quota` 402、额度耗尽、429 重试用尽；
 * `refused` 服务端过滤 / 拒答（chat `finish_reason=content_filter`、anthropic `stop_reason=refusal`、responses `incomplete` 且原因不是
   `max_output_tokens`；`detail` 是短代码）；
@@ -526,6 +527,7 @@ class RunResult:
     compressions: int = 0
     output_recoveries: int = 0
     protocol_recoveries: int = 0
+    loop_nudges: int = 0
     recovery_state_releases: int = 0
     elapsed_ms: int = 0
 
@@ -679,6 +681,7 @@ def run(
             "compressions": res.compressions,
             "output_recoveries": res.output_recoveries,
             "protocol_recoveries": res.protocol_recoveries,
+            "loop_nudges": res.loop_nudges,
             "recovery_state_releases": res.recovery_state_releases,
             **_model_report(model),
         }
@@ -921,6 +924,23 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             streak = streak + 1 if key is not None and key == streak_key else (1 if key else 0)
             streak_key = key
             if streak >= limits.same_error_limit:
+                if res.loop_nudges == 0:
+                    # 第一次：不停。把纠正提示接在失败那条工具结果末尾（不新增消息，三种 wire 的角色交替与
+                    # tool_use/tool_result 配对都不受影响），清零计数；轮数 / token / 时间预算照常约束，
+                    # 第二次满足即按原样 tool_error_loop 结束。
+                    res.loop_nudges += 1
+                    name = (
+                        call.name if call.name in by_name else "unknown"
+                    )  # 模型给的名字不原样回显
+                    r.content += LOOP_NUDGE.format(tool=name, code=r.code)
+                    streak_key, streak = None, 0
+                    note = getattr(toolset, "on_loop_nudge", None)
+                    if callable(note):
+                        try:
+                            note(name, r.code)
+                        except Exception:  # noqa: BLE001 - 记录失败不影响循环
+                            pass
+                    continue
                 history.append(Msg("tool", results=results))
                 return _finish(res, False, "tool_error_loop", r.code)
         history.append(Msg("tool", results=results))
@@ -928,6 +948,13 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             res.recovery_state_releases += getattr(
                 model, "release_recovery_state", lambda history: 0
             )(history)
+
+
+LOOP_NUDGE = (
+    "\n\nTavotto runtime: the same call to {tool} keeps failing with error code {code} "
+    "(message above). Do not send it again unchanged. Change approach: re-read the tool description, drop "
+    "optional parameters you do not need, try a different tool, or finish and explain what is blocking you."
+)
 
 
 def _call_identity_error(calls: list[ToolCall]) -> str:

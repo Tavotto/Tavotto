@@ -5,7 +5,7 @@ import { renderUrl, runtimePreviewUrl } from '@/lib/api'
 import { adoptionGuardOf } from '@/lib/artifactValidation'
 import { engineTransport } from '@/lib/engineTransport'
 import { useAssetStore } from '@/store/assetStore'
-import { applyGroups, toOverrides, type PlanSource } from '@/lib/changePlanApply'
+import { applyGroups, checkedKeys, isDefaultSelection, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { enginePreviewPngSnapshot, fetchChangePlanManifest, type Manifest } from '@/lib/api'
 import { useChangePlanStore, sourceOf, isCanvasPlan, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
@@ -99,8 +99,9 @@ const DEBOUNCE_MS = 350
  */
 export function useSelectionPreview(entry: PlanEntry | undefined, active: boolean): SelectionPreview {
   const plan = entry?.plan
-  const keys = plan && entry ? plan.groups.filter((g) => !entry.unchecked[g.key]).map((g) => g.key) : []
-  const partial = !!plan && keys.length > 0 && keys.length < plan.groups.length
+  const keys = plan && entry ? checkedKeys(plan.groups, entry.unchecked) : []
+  // 「修改后」那张图是默认勾选（含联动行的默认，ADR 0219 §五）；与默认不同且还勾着组时才按勾选另出
+  const partial = !!plan && !!entry && plan.groups.some((g) => !entry.unchecked[g.key]) && !isDefaultSelection(plan.groups, entry.unchecked)
   const sig = partial ? keys.join('\u0000') : null
   const [state, setState] = useState<SelectionPreview>({ url: null, loading: false, failed: false, sig: null })
   const pj = entry?.pj ?? null

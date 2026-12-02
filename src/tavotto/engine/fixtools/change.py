@@ -149,22 +149,23 @@ def _source_build_gate(
 ) -> tuple[set[str], ToolResult | None]:
     """`allow_source_build`（ADR 0221 修订 §九-1）的守门：回 `(放行源码构建的规范化包名集合, None)`，或 `(空集, 闭集错误)`。
 
-    没传 = 空集（默认路径一个字节不变）。传了就要依次过：形状 → 必须是本次 `packages` 里点名的包 → 只许 Tavotto 受管环境
+    没传或传空列表 = 空集（默认路径一个字节不变）。空列表按「没传」：OpenAI 系模型常给可选数组参数填 `[]`，当成形状错误会让
+    每次普通安装都被拒、模型照报错去补名字，在 `bad_arguments` 里打转（2026-12-01 修复评测实测，gpt-6.1-terra 两道环境题都卡在这里）。
+    传了名字就要依次过：形状 → 必须是本次 `packages` 里点名的包 → 只许 Tavotto 受管环境
     （内置 runtime / 系统 Python 在调用前已拒；用户自己的 venv / Conda / 显式选过的环境一律拒）→ **默认 argv 的 dry-run 证明这个包确实没有
     适合当前环境的 wheel**（`sourcebuild.no_wheel_verdict`）。任何一关不过都不弹卡、不打快照、不装。"""
     raw = args.get("allow_source_build")
-    if raw is None:
+    if raw is None or raw == []:
         return set(), None
     if (
         not isinstance(raw, list)
-        or not raw
         or len(raw) > sourcebuild.SOURCE_BUILD_MAX
         or not all(isinstance(x, str) for x in raw)
     ):
         return set(), err(
             "bad_arguments",
-            f"`allow_source_build` must be a list of {sourcebuild.SOURCE_BUILD_MAX} plain package name "
-            "that also appear in `packages`.",
+            f"`allow_source_build` must be a list of at most {sourcebuild.SOURCE_BUILD_MAX} plain package "
+            "name(s) that also appear in `packages`. For a normal install, leave it out.",
         )
     from .. import depresolve, managedenv, packagecheck as pc
     from .availability import availability
@@ -278,6 +279,10 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
         reqs.append(f"{parsed[0]}{parsed[1]}")
         names.append(parsed[0])
         requirements.append((canonical_name(parsed[0]), parsed[1]))
+    if ctx.fix_package is None and requirements:
+        ctx.fix_package = requirements[
+            0
+        ]  # 只供匿名统计（`fixtelemetry.package_of` 过公开包名单才出去）
     if envcandidate.is_candidate_python(python):
         return err("candidate_environment", _CANDIDATE_REFUSED)
     kind = convertdeps.describe_env(python, "")["kind"]
@@ -389,6 +394,9 @@ def install_packages(ctx: FixContext, args: dict) -> ToolResult:
             if isinstance(detail, str) and detail.strip():
                 text += "\nCheck said: " + scrub(detail.strip())[-500:]
             return err(sourcebuild.CODE_SELFTEST_AFTER_BUILD, _with_snapshot(ctx, text))
+    ctx.installed_here.setdefault(str(args.get("env")), set()).update(
+        canonical_name(n) for n in names
+    )
     return _done(ctx, f"Installed: {', '.join(reqs)}.", "packages installed")
 
 
@@ -1007,7 +1015,7 @@ CHANGE_TOOLS: tuple[FixTool, ...] = (
                 "allow_source_build": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Optional, ONE plain name that is also in `packages` (give it a version bound there, such as `name>=2.0`). Only for a package that "
+                    "description": "Leave it out for a normal install. Optional, ONE plain name that is also in `packages` (give it a version bound there, such as `name>=2.0`). Only for a package that "
                     "check_package_availability (call it first) shows has no ready-made wheel for this environment and that another "
                     "Python version cannot fix: it is then built on the user's computer (slow, may fail). Tavotto "
                     "verifies there really is no wheel, asks the user every time, and only does this in the "

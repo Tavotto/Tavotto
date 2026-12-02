@@ -142,6 +142,8 @@ const RULES: Record<
   'stale-render': { category: 'file', context: 'document', fix: 'none' },
   'unapplied-override': { category: 'file', context: 'document', fix: 'none' },
   'raster-dpi': { category: 'file', context: 'document', fix: 'none' },
+  // 自动识别「看起来是线条图」且低于线条图下限：只是提示（用户在面板上把图的种类改成「照片」即消失），不是判据
+  'raster-dpi-kind-hint': { category: 'file', context: 'document', fix: 'none' },
   'raster-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
   'panel-text-not-verifiable': { category: 'file', context: 'document', fix: 'none' },
   'font-below-absolute-floor': { category: 'text', context: 'document', fix: 'safe_auto' },
@@ -184,6 +186,7 @@ const RULES: Record<
   'condition-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
   'colorbar-range-clipped': { category: 'color', context: 'document', fix: 'none' },
   'twin-axis-color-mismatch': { category: 'color', context: 'document', fix: 'none' },
+  'annotation-target-outside': { category: 'layout', context: 'document', fix: 'none' },
   // V-011 干涉（真实渲染几何上撞上了）：修法是挪图例 / 重排外边距，要真实渲染裁决、可能放不下
   // （ADR 0051 的保留式规范化），目标值不唯一，不进 safe_auto；`specfix.FIXABLE_RULES` 也不含它们
   'text-overlap': { category: 'layout', context: 'document', fix: 'none' },

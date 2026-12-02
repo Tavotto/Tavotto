@@ -30,7 +30,7 @@ from pathlib import Path
 
 from .. import scriptlock
 from ..agent_runner.wires import ToolResult
-from . import cmdsandbox, snapshots, trial
+from . import cmdsandbox, installguard, snapshots, trial
 from .base import FixContext, FixTool, err, obj, ok
 from .change import _with_snapshot, approve
 from .readscope import DENY_HOME_RELATIVE, scrub
@@ -809,6 +809,8 @@ def run_command(ctx: FixContext, args: dict) -> ToolResult:
     why = hard_block_reason(ctx, argv, " ".join(argv))
     if why is not None:
         return err("hard_blocked", f"Refused: {why}.")
+    if installguard.install_block_reason(argv) is not None:
+        return err(installguard.ERROR_CODE, f"Refused: {installguard.MESSAGE}.")
     project = str(ctx.project_root)
     if not os.path.isdir(project):
         return err("no_project", "The project folder is not there.")

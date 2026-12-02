@@ -112,6 +112,7 @@ const VALUES: Record<
   'line-width-off-preset': { current: 'effective', expected: 'presets', unit: 'pt' },
   'line-width-below-min': { current: 'effective', expected: 'min', unit: 'pt', cmp: 'atLeast' },
   'raster-dpi': { current: 'dpi', expected: 'min', unit: 'ppi', cmp: 'atLeast' },
+  'raster-dpi-kind-hint': { current: 'dpi', expected: 'min', unit: 'ppi', cmp: 'atLeast' },
   'page-width': { current: 'actual', expected: 'want', unit: 'mm' },
   'page-aspect': { current: 'ratio', expected: 'allowed' },
   'font-family-substituted': { current: 'family', expected: 'want' },

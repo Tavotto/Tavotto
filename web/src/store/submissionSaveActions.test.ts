@@ -2,6 +2,7 @@
  * 投稿核对「保存到文件夹」（ADR 0216 §八.5）：逐块画布导出进选的文件夹、撞名先问、停止就收、核验只照 manifest 说、
  * 报告与预览同一份内容。导出与报告的后端只桩两条路由 + 作业状态。
  */
+import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import type { ArtifactManifestSummary, ExportJob, SubmissionCheckRequirement } from '@/lib/api'
@@ -37,6 +38,7 @@ import {
   currentReport,
   replaceAndSave,
   saveSubmission,
+  setSubmitFormat,
   setSubmitNaming,
   stopSaving,
   useSubmitSaveStore,
@@ -389,5 +391,55 @@ describe('选文件夹', () => {
     await vi.waitFor(() => expect(useSubmitSaveStore.getState().view).toBe('saved'))
     expect(submissionCheckFolder.mock.calls[0][0]).toBe('/Users/me/投稿')
     expect(desktop.pickDirectory.mock.calls[0][0]).toBe('把投稿文件放到哪个文件夹')
+  })
+})
+
+describe('投稿保存的 ppi 初值：画布列表填好之后按实际图类补算（ADR 0227 §六）', () => {
+  const rasterPanel = (id: string, kind?: 'photo' | 'line_art'): PanelObject =>
+    ({ id, type: 'panel', x: 0, y: 0, w: 89, h: 60, fileId: `${id}.png`, fileKind: 'raster', nativeW: 89, nativeH: 60, overrides: [], ...(kind ? { rasterKind: kind } : {}) }) as unknown as PanelObject
+  const binding = {
+    id: 'journal-base-v1',
+    journalRef: { id: 'j', label: 'J' },
+    journalSources: {
+      min_raster_dpi_photo: { value: 300, unset: false },
+      min_raster_dpi_line_art: { value: 1000, unset: false },
+    },
+  } as never
+
+  async function seedKinds(kind: 'photo' | 'line_art' | undefined) {
+    await s().switchDocument(emptyProject(), 'd_kinds')
+    const a = s().activeCanvasId
+    s().commit(literal('放入'), (d) => {
+      d.objects.push(rasterPanel('pa', kind))
+    })
+    openSubmitDialog()
+    // 打开 / 换期刊时画布列表还是空的：图类算不出来，按期刊最高一档
+    useSubmitStore.setState({ journal: { id: 'j', label: 'J', binding } })
+    return a
+  }
+  const fillCanvases = (a: string) => useSubmitStore.setState({ canvases: [{ id: a, name: '图', fromW: 89 }] })
+
+  it('只有照片：画布列表填好后从最高一档 1000 回到 600（只升不降的默认，照片门槛 300 不会再往上抬）', async () => {
+    const a = await seedKinds('photo')
+    expect(useSubmitSaveStore.getState().ppi).toBe(1000)
+    await act(async () => fillCanvases(a))
+    expect(useSubmitSaveStore.getState().ppi).toBe(600)
+  })
+
+  it('有线条图 / 有未定的：仍是 1000', async () => {
+    const a = await seedKinds('line_art')
+    await act(async () => fillCanvases(a))
+    expect(useSubmitSaveStore.getState().ppi).toBe(1000)
+    const b = await seedKinds(undefined)
+    await act(async () => fillCanvases(b))
+    expect(useSubmitSaveStore.getState().ppi).toBe(1000)
+  })
+
+  it('用户已经改过格式：补算不冲掉他的选择', async () => {
+    const a = await seedKinds('photo')
+    await act(async () => setSubmitFormat('png'))
+    await act(async () => fillCanvases(a))
+    expect(useSubmitSaveStore.getState().format).toBe('png')
+    expect(useSubmitSaveStore.getState().ppi).toBe(1000)
   })
 })

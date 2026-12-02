@@ -71,6 +71,9 @@ def test_tool_names_mirror_handlers_and_engine_enum():
         "tavotto_suggest_apply",
         "tavotto_suggest_status",
         "tavotto_mechanism_catalog",  # ADR 0220 6.D：同上，走 `other` 桶
+        "tavotto_run_settings_plan",  # ADR 0221 §十三-6：同上
+        "tavotto_run_settings_apply",
+        "tavotto_run_settings_undo",
     }
     assert set(tel.EVENTS["mcp_tool_call"]["tool"]["values"]) == set(usage.TOOLS) | {"other"}
     assert usage.properties("tavotto_guide", "ok", seconds=0.1, client_name=None)["tool"] == "other"

@@ -5,6 +5,7 @@ import {
   aiDataFigureDiscard,
   aiDataProgressCancel,
   aiDataFigurePropose,
+  type AiDataPreparedInfo,
   aiDataChoiceGet,
   aiDataChoiceSet,
   aiDataFilesAll,
@@ -178,6 +179,8 @@ interface DataFigureStore {
   nothingReasons: string[]
   /** 出候选失败时后端说过的话（没有就只有标题那一句） */
   error: UiMessage | null
+  /** `failed` 时后端的稳定码（没有 = 不是 HTTP 错误 / 码没传）：备选区据此区分「数据本身读不成」与别的失败 */
+  errorCode: string | null
   /** 正在出图的那一张候选 */
   drawingId: string | null
   /** 出图没成的结局（出图成功就直接进编辑器；没画出来的行 / 没法核对这类话走浮动通知，不留在临时标签里） */
@@ -241,6 +244,17 @@ interface DataFigureStore {
   designAsked: boolean
   /** 只换预览，不发请求、不创建 */
   selectPreview: (id: string) => void
+  /** 读「让 AI 整理数据」整理好的表：会话号 + 第几轮（同一轮不重复出）；null = 读原始文件 */
+  prepared: string | null
+  preparedKey: string | null
+  /** 响应顶层的 `prepared`（B 档：来源证明的数）；候选来自原始文件时是 null */
+  preparedInfo: AiDataPreparedInfo | null
+  /** 整理好的那张表不再能用了：已采用（提交落了盘，会话在后端是 `adopted`）/ 丢了（会话过期、表被动过）。`dataPrepareStore` 据此把本地会话收掉 */
+  preparedEnded: { sid: string; why: 'adopted' | 'lost' } | null
+  /** 用整理好的表出备选（出图中 / 没选文件时什么都不做，回 false） */
+  applyPrepared: (sid: string, round: number) => boolean
+  /** 放下整理好的表，回到读原始文件 */
+  clearPrepared: () => void
   /** 「需要你确认」里用户点了某一项：只由右栏那几行调用（建议 / autoPicks 永远不写这两个键）。带着新答案重新出候选，不算动了列角色下拉，不重起「读懂数据」 */
   setConfirm: (key: ConfirmKey, value: string) => void
   /** 草稿自己的规范绑定（`DocumentProfile` 形状；null = 默认规范）：第一次出候选时取自激活画布，之后只由右栏「期刊」一行改，不写任何画布 */
@@ -297,6 +311,10 @@ export const overviewKeyOf = (ref: TableRef, headerRows: Record<string, number>)
  * 失败的原因只说后端明确说过的（`ApiError` 带稳定码 / 后端那句话）；网络断了、浏览器自己的 `Failed to fetch` 之类的原文不显示——
  * 不猜原因、也不把英文报错摆给用户（错题本 L-143）：没有原因就只有标题那一句。
  */
+/** 出备选读整理好的表时，这些码 = 那张表已经没了 / 被动过（后端 `prepare_*` / `data_changed`） */
+// 注意不含 `prepare_not_ready`：整理新一轮进行中时会话回它，只是「此刻还没好」，不是表没了——保留 `prepared`，这一轮结束后 `PrepareThread` 的 `applyPrepared(sid, round)` 按新结果重新出备选
+const PREPARED_LOST_CODES = ['prepare_not_found', 'prepare_candidate_changed', 'data_changed']
+
 const reasonOf = (e: unknown): UiMessage | null => (e instanceof ApiError ? backendErrorMsg(e) : null)
 
 function codeOf(e: unknown): string {
@@ -326,6 +344,7 @@ const initial = {
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
   error: null as UiMessage | null,
+  errorCode: null as string | null,
   drawingId: null as string | null,
   problem: null as ProblemKind | null,
   fresh: null as FreshFigure | null,
@@ -347,6 +366,10 @@ const initial = {
   bindingCaptured: false,
   figureStyle: null as AiDataFigureStyle | null,
   specFallback: false,
+  prepared: null as string | null,
+  preparedKey: null as string | null,
+  preparedInfo: null as AiDataPreparedInfo | null,
+  preparedEnded: null as { sid: string; why: 'adopted' | 'lost' } | null,
 }
 /** 换一份数据 / 回到起点时清掉的那些（文件清单、概览、表头行、画好的那张不在内） */
 const idleDraft = {
@@ -361,6 +384,7 @@ const idleDraft = {
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
   error: null as UiMessage | null,
+  errorCode: null as string | null,
   drawingId: null as string | null,
   problem: null as ProblemKind | null,
   understanding: false,
@@ -374,6 +398,9 @@ const idleDraft = {
   designAsked: false,
   figureStyle: null as AiDataFigureStyle | null,
   specFallback: false,
+  prepared: null as string | null,
+  preparedKey: null as string | null,
+  preparedInfo: null as AiDataPreparedInfo | null,
 }
 
 /**
@@ -402,7 +429,7 @@ export const setKeepClock = (f: () => number): void => {
   keepClock = f
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources'] as const
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -738,6 +765,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const spec = binding ? (host.resolveSpec?.(binding) ?? null) : null
     const fontRange = fontRangeOf(binding)
     const group = get().group
+    const prepared = group ? null : get().prepared
     set({ phase: 'loading', error: null, candidates: [], session: null, thumbs: {} })
     const answers = get().answers
     const hasHeaders = Object.keys(get().headerRows).length > 0
@@ -747,13 +775,16 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     try {
       res = await aiDataFigurePropose(
         {
-          ...(group
-            ? { tables: group.map((r) => ({ path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }) })) }
-            : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }) }),
+          // 读整理好的表：`prepared` 与 table / tables / sheet / header_rows 互斥（后端回 400），其余字段照旧
+          ...(prepared
+            ? { prepared }
+            : group
+              ? { tables: group.map((r) => ({ path: r.path, ...(r.sheet == null ? {} : { sheet: r.sheet }) })) }
+              : { table: sel.path, ...(sel.sheet == null ? {} : { sheet: sel.sheet }) }),
           render: 'lazy',
           ...(group ? {} : { client_request_id: rid }), // 合画永远是小表：不跟踪
           ...(Object.keys(answers).length ? { answers } : {}),
-          ...(hasHeaders ? { header_rows: get().headerRows } : {}),
+          ...(hasHeaders && !prepared ? { header_rows: get().headerRows } : {}),
           ...(spec ? { spec } : {}),
           ...(fontRange ? { font_range: fontRange } : {}),
         },
@@ -770,8 +801,10 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       }
       // 合画失败的稳定码（`MERGE_FAILURE_CODES`）各有出路：临时标签里显示后端那一句 + 「分别作图」，不当成「再试一次就行」的失败
       const code = e instanceof ApiError && typeof e.body?.code === 'string' ? e.body.code : ''
+      // 整理好的表已经读不了（会话过期 / 被改动）：放下它，「再试一次」回到读原文件，不会反复撞同一个错
+      if (prepared && PREPARED_LOST_CODES.includes(code)) set({ prepared: null, preparedKey: null, preparedInfo: null, preparedEnded: { sid: prepared, why: 'lost' } })
       if (group && MERGE_FAILURE_CODES.includes(code)) set({ phase: 'mergeFailed', error: reasonOf(e) })
-      else set({ phase: 'failed', error: reasonOf(e) })
+      else set({ phase: 'failed', error: reasonOf(e), errorCode: code || null })
       return
     }
     if (!still()) return
@@ -793,6 +826,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       specFallback: res.spec_fallback === true,
       errorConfirmed: res.error_confirmed === true,
       dataSha256: res.data_sha256 ?? null,
+      preparedInfo: prepared && 'prepared' in res ? (res.prepared ?? null) : null,
       purpose: res.purpose && res.purpose.code ? res.purpose : null,
       designAsked: get().designAsked || (res.defaults ?? []).some((d) => d.question_code === 'pick_design'),
     }
@@ -1030,6 +1064,9 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (notes.check === 'unverifiable') host.notify(msg('dataFigureV2.result.unverifiable', undefined, 'ai'))
       else if (notes.check) host.notify(msg('dataFigureV2.result.unknown', undefined, 'ai'))
       noteOrigin(res.script, sessionId, itemId)
+      // 读的是 AI 整理好的表：准备脚本、整理好的表、画图脚本这一刻一起落了盘（后端会话进 `adopted`），本地会话不再能「接着说」
+      const used = get().prepared
+      if (used) set({ preparedEnded: { sid: used, why: 'adopted' } })
       await goEditor(res.script)
     } catch (e) {
       if (!still()) return
@@ -1399,6 +1436,21 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     selectPreview: (id) => {
       const c = get().candidates.find((x) => x.id === id)
       if (c && get().thumbs[id] === 'ready') set({ previewKey: candidateIdentity(c) })
+    },
+
+    applyPrepared: (sid, round) => {
+      const key = `${sid}#${round}`
+      if (!get().selected || get().group || get().drawingId) return false
+      if (get().preparedKey === key) return true
+      stopUnderstanding() // 整理好的表不起「读懂数据」；原始文件上还没回来的结果不再套用
+      // 换了一张表：旧的列选择 / 建议都不再适用（建议的画法由后端按这张表给）
+      reask(() => ({}), { prepared: sid, preparedKey: key, preparedInfo: null, autoPicks: {}, suggestion: null, understanding: false, previewKey: null, mixed: null, errorConfirmed: false }, true)
+      return true
+    },
+
+    clearPrepared: () => {
+      if (get().prepared == null) return
+      void run()
     },
 
     setConfirm: (key, value) => {

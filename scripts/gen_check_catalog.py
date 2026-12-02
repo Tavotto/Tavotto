@@ -119,6 +119,13 @@ def model(schema: dict) -> dict:
                 **{k: row[k] for k in ("subject", "relation", "unit", "qualifier", "check_item")},
             }
         )
+    by_kind = b["foldable_by_kind"]
+    if by_kind["check_item"] not in items:
+        raise CatalogError("foldable_by_kind: check_item 不在清单里")
+    kinds = {str(k): str(v) for k, v in by_kind["paths"].items()}
+    bad_kinds = sorted(set(kinds) - set(value_sets[by_kind["condition_key"]]["values"]))
+    if bad_kinds:
+        raise CatalogError(f"foldable_by_kind.paths 的图类不在值集里：{bad_kinds}")
     stage = b["stage"]
     bad_stage = sorted(set(stage.values()) - set(value_sets["stage"]["values"]))
     if bad_stage:
@@ -138,6 +145,13 @@ def model(schema: dict) -> dict:
                 b["font_family_fold_strengths"], "font_family_fold_strengths"
             ),
             "foldable": foldable,
+            "foldable_by_kind": {
+                **{k: by_kind[k] for k in ("subject", "unit", "qualifier", "check_item")},
+                "condition_key": by_kind["condition_key"],
+                "raw_condition_keys": _strs(by_kind["raw_condition_keys"], "raw_condition_keys"),
+                "relations": _strs(by_kind["relations"], "foldable_by_kind.relations"),
+                "paths": kinds,
+            },
             "confirm_units": [
                 {"subject": k, "units": _strs(v, f"confirm_units.{k}")}
                 for k, v in b["confirm_units"].items()
@@ -258,7 +272,23 @@ def render_py(m: dict) -> str:
         ),
         "#: 折叠路径属于哪个检查项。\n"
         "V2_FOLDABLE_CHECK_ITEM: dict[str, str] = "
-        + _py({r["v1_path"]: r["check_item"] for r in v2["foldable"]}),
+        + _py(
+            {
+                **{r["v1_path"]: r["check_item"] for r in v2["foldable"]},
+                **{
+                    p: v2["foldable_by_kind"]["check_item"]
+                    for p in v2["foldable_by_kind"]["paths"].values()
+                },
+            }
+        ),
+        "#: 带图类条件的分辨率下限（ADR 0227 §五）：事实的（主语, 单位, 条件键, 比较）与折成的标量路径。\n"
+        f"V2_KIND_FOLD_SUBJECT = {_py(v2['foldable_by_kind']['subject'])}\n"
+        f"V2_KIND_FOLD_UNIT = {_py(v2['foldable_by_kind']['unit'])}\n"
+        f"V2_KIND_FOLD_QUALIFIER = {_py(v2['foldable_by_kind']['qualifier'])}\n"
+        f"V2_KIND_FOLD_CONDITION_KEY = {_py(v2['foldable_by_kind']['condition_key'])}\n"
+        f"V2_KIND_FOLD_RAW_KEYS = {_py(_t(v2['foldable_by_kind']['raw_condition_keys']))}\n"
+        f"V2_KIND_FOLD_RELATIONS = {_py(_t(v2['foldable_by_kind']['relations']))}\n"
+        f"V2_KIND_FOLD_PATHS: dict[str, str] = {_py(v2['foldable_by_kind']['paths'])}",
         "V2_CONFIRM_UNITS: dict[str, tuple[str, ...]] = "
         + _py({r["subject"]: _t(r["units"]) for r in v2["confirm_units"]}),
         f"V2_CONFIRM_RELATIONS = {_py(_t(v2['confirm_relations']))}\n"

@@ -36,6 +36,10 @@ DEFAULT_SEVERITY = "warn"
 #: 合法等级。error 默认阻止导出；warn 放行但必须展示；not_verifiable 需要
 #: 显式确认并写进 proof；suggestion 只是建议。
 SEVERITIES = ("error", "warn", "not_verifiable", "suggestion")
+#: 后加的检查项在**旧规范快照里没有登记**时的等级（不走 DEFAULT_SEVERITY）。
+#: 旧项目重新打开时保留存下的规范快照，新检查项缺席会被当成 warn；只是提示的项必须在这里钉住。
+#: 与 `web/src/lib/profile.ts` 的 `UNREGISTERED_SEVERITY` 同源（Codex #2461）。
+UNREGISTERED_SEVERITY = {"raster-dpi-kind-hint": "suggestion"}
 
 #: profile 里**没写**字号下限时的兜底（pt）。与默认规范里那个数同值，而且
 #: 全仓库只有这一处 —— 两个求值器都从这里取，界面一个字都不许自己写。
@@ -61,6 +65,12 @@ PAGE_MM_MAX = 1000
 #: 规则限定词闭集（期刊库 `journals.QUALIFIERS` 与栏位 `page_columns[].qualifier` 共用）。
 #: 严格同源对：`web/src/lib/profile.ts` 的 `QUALIFIERS`。
 QUALIFIERS = ("exact", "max", "min", "typical", "range", "recommended")
+#: 按图类的分辨率下限（标量规则路径，ADR 0227 §五）。严格同源对：`web/src/lib/profile.ts` 的 `RASTER_DPI_KIND_KEYS`。
+RASTER_DPI_KIND_KEYS = (
+    "min_raster_dpi_line_art",
+    "min_raster_dpi_photo",
+    "min_raster_dpi_combination",
+)
 #: 建议性提示（`advisories`）的检查 id 与角色闭集。严格同源对：profile.ts 同名常量。
 ADVISORY_CHECKS = ("font-size-recommended",)
 ADVISORY_ROLES = ("body_min", "script_min")
@@ -199,6 +209,11 @@ def _validate(profile: dict, pid: str) -> None:
     lw_floor = profile.get("min_line_width_pt")
     if lw_floor is not None and not _is_number(lw_floor):
         raise ProfileError(f"profile {pid} 的 min_line_width_pt 必须是数字或缺席")
+    # 可选键：按图类的分辨率下限（ADR 0227；缺席 / null / 0 = 没规定，journal-base-v1 才带 0）
+    for key in RASTER_DPI_KIND_KEYS:
+        floor = profile.get(key)
+        if floor is not None and not _is_number(floor):
+            raise ProfileError(f"profile {pid} 的 {key} 必须是数字或缺席")
     dpi = fmts.get("export_dpi_default")
     if dpi is not None and not _is_number(dpi):
         raise ProfileError(f"profile {pid} 的 preferred_formats.export_dpi_default 必须是数字")
@@ -388,7 +403,9 @@ def load(profile_id: str | None = None, journal: dict | None = None) -> dict:
 def severity_of(profile: dict, check_id: str) -> str:
     """检查项的等级；没登记的按 DEFAULT_SEVERITY（不是静默通过）。"""
     value = (profile.get("severity") or {}).get(check_id)
-    return value if value in SEVERITIES else DEFAULT_SEVERITY
+    if value in SEVERITIES:
+        return value
+    return UNREGISTERED_SEVERITY.get(check_id, DEFAULT_SEVERITY)
 
 
 def display_label(profile: dict) -> str:

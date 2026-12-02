@@ -235,6 +235,7 @@ def _tools() -> list[dict]:
                 "这张图放在项目某份排版的子图里时，会话会绑定那个子图（回包 binding）：此后读到的是用户在桌面上的修改，"
                 "桌面改了会重渲染（回包 layout_sync）；在多个子图里就回 binding.state=ambiguous，问用户是哪一个，"
                 "再带 layout（排版名）+ panel（子图 id 或 tavotto_layout_scene 的短号 P1）重开。"
+                "R 图需在桌面会话卡上允许 MCP 编辑；绑定子图时须已保存这一次捕获的图。"
                 "若宿主支持 MCP elicitation 且没有传工作区根，第一次请传绝对路径；"
                 "Tavotto 会让宿主显示精确目录并请用户确认，本次连接内有效。"
             ),
@@ -345,7 +346,8 @@ def _tools() -> list[dict]:
                             "不要把整条命令按空格拆，不要写管道 / 重定向）。上一次 open 以 "
                             "script_needs_arguments 回来时，按 structuredContent.arguments.schema 向用户确认每个"
                             "值再传；值不知道就问用户，不要猜。[] = 明确不带参数；不传 = 沿用这个脚本最近一次在 "
-                            "Tavotto 里明确运行的参数（没有就是不带参数）。与 run_config 二选一；批量不接受。"
+                            "Tavotto 里明确运行的参数（没有就是不带参数）。只管这一次会话；要让以后每次运行都带上，用 "
+                            "tavotto_run_settings_plan / apply。与 run_config 二选一；批量不接受。"
                         ),
                     },
                     "run_config": {
@@ -693,6 +695,8 @@ def _tools() -> list[dict]:
         tools.append(_layout_render_tool())
     if bridge.suggest_available():
         tools.extend(_suggest_tools())
+    if bridge.run_settings_available():
+        tools.extend(_run_settings_tools())
     return tools
 
 
@@ -858,6 +862,89 @@ def _layout_annotate_tools() -> list[dict]:
                     ),
                 ),
                 "required": ["project_path", "layout"],
+                "additionalProperties": False,
+            },
+        },
+    ]
+
+
+def _run_settings_tools() -> list[dict]:
+    """把运行参数 / 环境变量存进项目设置（ADR 0221 修订 §十三-6）：与界面「运行参数」、修复工具同一份设置。"""
+    project = {"type": "string", "description": "项目目录（要在已授权的工作区内）。"}
+    return [
+        {
+            "name": "tavotto_run_settings_plan",
+            "title": "出运行设置方案（不写入）",
+            "description": (
+                "不写盘：对照项目设置里这个脚本的运行参数 / 项目的环境变量「现在 → 将要」，回 echo_digest。"
+                "把对照告诉用户再 tavotto_run_settings_apply。argv 整串替换（[] = 清空）；env_set 并入、env_clear 删除；"
+                'stdin_text = 给 input() 的答案（每行一个、至多 4 KB，"" 清除）。危险变量名与口令类名字拒绝。'
+                "不给的不动。脚本缺参数 / 缺环境变量 / 要键盘输入时用它存，别写替身脚本。tavotto_open_figure 的 argv 只管那一次。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_path": project,
+                    "script": {"type": "string", "description": "脚本，相对项目目录的路径。"},
+                    "argv": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 256,
+                        "description": "运行参数，一项一个 token，原样。",
+                    },
+                    "env_set": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                        "description": "要设的环境变量 {名: 值}。",
+                    },
+                    "env_clear": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "要删掉的环境变量名。",
+                    },
+                    "stdin_text": {
+                        "type": "string",
+                        "maxLength": 4096,
+                        "description": '脚本 input() / sys.stdin 要读的内容，一行一个答案；"" = 清除。不放口令。',
+                    },
+                },
+                "required": ["project_path", "script"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_run_settings_apply",
+            "title": "写入运行设置",
+            "description": (
+                "照 tavotto_run_settings_plan 的方案写进项目设置（以后每次运行都带上），回 undo_token。"
+                "出方案之后设置被改过就拒绝；用户标成敏感的运行参数不改。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_path": project,
+                    "echo_digest": {
+                        "type": "string",
+                        "description": "tavotto_run_settings_plan 回的 echo_digest。",
+                    },
+                },
+                "required": ["project_path", "echo_digest"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_run_settings_undo",
+            "title": "撤销运行设置",
+            "description": "恢复 tavotto_run_settings_apply 写入之前的值；之后被改过就拒绝。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "undo_token": {
+                        "type": "string",
+                        "description": "tavotto_run_settings_apply 回的 undo_token。",
+                    }
+                },
+                "required": ["undo_token"],
                 "additionalProperties": False,
             },
         },
@@ -2771,6 +2858,55 @@ def _call_layout_undo(args: dict) -> dict:
     return {"content": _text(f"已撤销：「{layout}」恢复到那次写入之前。"), "structuredContent": out}
 
 
+def _fmt_run_value(v) -> str:
+    if isinstance(v, str):
+        return repr(v) if v else "（无）"
+    if isinstance(v, dict):
+        return "、".join(f"{k}={x}" for k, x in v.items()) or "（无）"
+    return " ".join(repr(t) for t in v) if v else "（无）"
+
+
+def _call_run_settings_plan(args: dict) -> dict:
+    out = bridge.run_settings_plan(
+        str(args.get("project_path") or ""),
+        args.get("script"),
+        argv=args.get("argv"),
+        env_set=args.get("env_set"),
+        env_clear=args.get("env_clear"),
+        stdin_text=args.get("stdin_text"),
+    )
+    if not out["changed"]:
+        return {
+            "content": _text("这些设置已经是现在的样子，没有要改的。"),
+            "structuredContent": out,
+        }
+    lines = [f"「{out['script']}」运行设置方案（还没写入）："]
+    for key, title in (("argv", "运行参数"), ("env_set", "环境变量"), ("stdin_text", "标准输入")):
+        ch = out["changes"].get(key)
+        if ch:
+            lines.append(
+                f"{title}：{_fmt_run_value(ch['current'])} → {_fmt_run_value(ch['proposed'])}"
+            )
+    lines.append("把对照告诉用户，再用 tavotto_run_settings_apply 写入（带上 echo_digest）。")
+    return {"content": _text(*lines), "structuredContent": out}
+
+
+def _call_run_settings_apply(args: dict) -> dict:
+    out = bridge.run_settings_apply(str(args.get("project_path") or ""), args.get("echo_digest"))
+    return {
+        "content": _text(
+            f"已写入项目设置（{'、'.join(out['applied'])}），以后每次运行都带上；"
+            "undo_token 能用 tavotto_run_settings_undo 一步撤销。"
+        ),
+        "structuredContent": out,
+    }
+
+
+def _call_run_settings_undo(args: dict) -> dict:
+    out = bridge.run_settings_undo(args.get("undo_token"))
+    return {"content": _text("已恢复到那次写入之前的运行设置。"), "structuredContent": out}
+
+
 def _call_fix_to_journal(args: dict) -> dict:
     raw_dpi = args.get("dpi")
     out = bridge.fix_to_journal(
@@ -3590,6 +3726,11 @@ HANDLERS = {
     "tavotto_suggest_apply": _call_suggest_apply,
     "tavotto_suggest_status": _call_suggest_status,
     "tavotto_mechanism_catalog": _call_mechanism_catalog,
+    # 运行设置（ADR 0221 修订 §十三-6）：引擎没有 runconfig / runenv 的新接口时不出现、调用回 `run_settings_unavailable`；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶）
+    "tavotto_run_settings_plan": _call_run_settings_plan,
+    "tavotto_run_settings_apply": _call_run_settings_apply,
+    "tavotto_run_settings_undo": _call_run_settings_undo,
 }
 
 #: 结果里挂 UI 的工具（与 `_tools()` 的 `_meta` 一致）

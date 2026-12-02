@@ -66,6 +66,8 @@ _CODE_REGISTRIES = (
     "tavotto.engine.preparation",
     "tavotto.engine.deprepair",
     "tavotto.engine.envadvice",
+    # U10（ADR 0072）：`TAVOTTO_RENDER_BACKEND` 指着退役 / 不认识的后端——`BackendSelectionError.code`
+    "tavotto.pdfbackend",
     "tavotto.engine.inputremap",
     "tavotto.engine.ai_data_figure",
     "tavotto.engine.xlsxread",
@@ -75,6 +77,7 @@ _CODE_REGISTRIES = (
     # ADR 0110：改写脚本里的数据路径与共享的备份底座——`ScriptEditError(code)` 由 app 的 409 漏斗转出
     "tavotto.engine.scriptbackup",
     "tavotto.engine.scriptedit",
+    "tavotto.engine.scriptstyle",
     "tavotto.engine.runconfig",
     "tavotto.tiffprobe",
     "tavotto.engine.texdiag",
@@ -85,6 +88,8 @@ _CODE_REGISTRIES = (
     "tavotto.engine.notebookscript",
     # 修改方案（ADR 0206）：码由 `changeplan.ERROR_CODES` 报，app 的 `_change_plan_error` 漏斗转成 JSON
     "tavotto.engine.changeplan",
+    # 「用 R 运行」的识别对象 / 安装包：`SetupError(code)` 由 app 的 ggplot2 端点转成 JSON
+    "tavotto.engine.nativeggplot_setup",
 )
 
 
@@ -254,6 +259,7 @@ USER_VISIBLE_CODES = {
     "svg_asset_export_unsupported": set(),
     "chart_engine_mismatch": set(),
     "chart_engine_unavailable": set(),
+    "chart_model_invalid": set(),
     "chart_model_unsupported": set(),
     "chart_render_unsupported": set(),
     "chart_source_changed": set(),
@@ -270,14 +276,18 @@ USER_VISIBLE_CODES = {
     "permission_denied": {"path"},
     "read_failed": {"reason"},
     "internal_error": {"reason"},
+    "backend_retired": {"value"},
+    "backend_unknown": {"value"},
     "backend_unavailable": {"reason"},
     "export_render_failed": {"id", "name", "reason"},
     "invalid_document": set(),
     "package_file_missing": set(),
     "package_invalid": {"reason"},
+    "package_destination_invalid": set(),
+    "package_source_outside_project": set(),
     "package_schema_unsupported": set(),
-    "package_schema_too_new": {"schema"},
     "figure_snapshot_unavailable": set(),
+    "package_schema_too_new": {"schema"},
     "scan_failed": {"reason"},
     "perf_report_rejected": {"reason"},
     "perf_report_write_failed": set(),
@@ -385,9 +395,6 @@ USER_VISIBLE_CODES = {
     "input_declaration_conflict": set(),
     "input_declaration_invalid": set(),
     "input_declaration_unavailable": set(),
-    # ADR 0182：图表模型 / 来源引用不合法（`engine/chartmodel` 的 `ChartModelError`
-    # 与 `chartbundle` 的 `ChartBundleError`）。`detail` 带字段级原因，只进日志不进界面
-    "chart_model_invalid": set(),
     # ADR 0110：经确认改写脚本里的数据路径（`scriptbackup` / `scriptedit` 的 `ScriptEditError(code)`
     # 由 app 的 409 漏斗转出）。`script_edit_nothing_to_change` 另带结构化的 `skipped`（对话框逐条列），
     # 不作占位符
@@ -408,6 +415,8 @@ USER_VISIBLE_CODES = {
     "script_edit_needs_ui": set(),
     "script_restore_conflict": set(),
     "script_restore_stale": {"script"},
+    "script_style_conflict": set(),
+    "script_style_pending": set(),
     "workdir_confirmation_required": set(),
     "explicit_python_unusable": set(),
     "project_python_unusable": set(),
@@ -615,6 +624,16 @@ USER_VISIBLE_CODES = {
     "profile_revision_conflict": set(),
     "profile_store_unsupported_schema": set(),
     "bad_request": set(),
+    # 「用 R 运行」装缺的包 / 读脚本里的图（`engine/nativeggplot_setup.py`）
+    "r_install_failed": {"packages"},
+    "r_install_timeout": {"packages"},
+    "r_install_offline": set(),
+    "r_package_unavailable": {"packages"},
+    "r_script_unparsable": set(),
+    "r_setup_timeout": set(),
+    "bad_patches": set(),
+    "locked": set(),
+    "svg_source_unavailable": set(),
     "bad_scope": {"value"},
     "bad_overwrite": {"value"},
     "bad_background": {"value"},
@@ -651,6 +670,7 @@ USER_VISIBLE_CODES = {
     "script_export_no_script": set(),
     "script_export_not_for_canvas": set(),
     "script_export_not_python": set(),
+    "script_export_r_source_unavailable": set(),
     "script_export_run_failed": set(),
     "script_export_script_changed": set(),
     "script_export_same_file": set(),
@@ -757,7 +777,9 @@ def test_the_export_funnel_still_carries_the_original_text():
     app = APP.read_text(encoding="utf-8")
     # ① 请求层：`_prepare_export_job()` 把 ExportRequestError 转成 JSON
     start = app.index("def _prepare_export_job(")
-    block = app[start : start + 900]
+    # 整个函数体（到下一个顶层定义），不按固定字数截：函数随导出路由变长时截窗会漏看
+    end = app.find("\ndef ", start + 1)
+    block = app[start : end if end != -1 else len(app)]
     for key in ('"error": exc.message', '"code": exc.code', '"params": exc.params'):
         assert key in block, f"_prepare_export_job() 少了 {key}"
     # ② 作业层：`_legacy_export_response()` 把作业失败转成 JSON
@@ -929,6 +951,8 @@ NON_UI_CODES = {
 
 #: 只给前端程序用、不进文案的 params（不要求占位符）。`session`：占着脚本的那次会话 id，前端据此接上它。
 DATA_ONLY_PARAMS = {
+    # 没装上的包名：前端按它判断卡片 / 对话框里还缺什么，文案只说「接着装」
+    "r_install_timeout": {"packages"},
     "ai_script_busy": {"session"},
     "eps_annotations_unsupported": {"operation"},
     # `id` 是文件 id，前端据它定位那张图；文案只按 `name`（图名）说话（T-009）
@@ -1315,9 +1339,9 @@ def test_every_worker_error_response_carries_a_failure_status():
     # ADR 0080 的 /api/engine/specfix 渲染半路死了那一处 `, 500`，10 → 11。
     # #779: paired PNG snapshot adds one explicit HTTP 500 error response, 11 → 12.
     # ADR 0181: the SVG scene export path adds one explicit failure response, 12 → 13.
-    # #1944 ADR 0182：声明输入的 SVG 面板检查 / 绑定路径也有一处显式失败响应（与上一行两路合并后实测仍为 13）。
-    assert len(seen) == 13, (
-        f"`_worker_error_payload` 的调用点从 13 变成了 {len(seen)}：{seen}\n"
+    # Granting and delegating native R capture edits add two explicit HTTP 409 responses.
+    assert len(seen) == 15, (
+        f"`_worker_error_payload` 的调用点从 15 变成了 {len(seen)}：{seen}\n"
         "  新增出口 → 把这个数改成新的实测值，并确认它带了状态码；\n"
         "  变少了 → 确认那处是真的删了，而不是搬到了别的文件里。"
     )

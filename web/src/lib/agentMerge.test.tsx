@@ -370,6 +370,44 @@ describe('ADR 0217 §四：子图 overrides 按 (gid, prop) 逐条三方合并�
     expect(ok.panel).toMatchObject({ w: 90 })
     expect(run([o('g1', 'x', 1)], [o('g1', 'x', 2)], [o('g1', 'x', 1)], { theirs: { w: 90 }, mine: { w: 70 } })).toBeNull()
   })
+
+  const snapshot = (id: string) => ({ version: 1, sourceId: 'f1', receiptId: 'capture',
+    snapshotId: id, patchHash: id })
+
+  it('uses the archive paired with the accepted override list and discards a stale one', () => {
+    const base = [o('title', 'color', '#111111')]
+    const theirs = [o('title', 'color', '#D32354'), o('title', 'fontsize', 12)]
+    const theirsAfter = { figureSnapshot: snapshot('agent') }
+    const own = { figureSnapshot: snapshot('desktop') }
+    expect(run(base, theirs, base, { theirs: theirsAfter })?.panel).toHaveProperty('figureSnapshot', snapshot('agent'))
+    expect(run(base, theirs, [o('title', 'color', '#449152')], { theirs: theirsAfter, mine: own })?.panel)
+      .not.toHaveProperty('figureSnapshot')
+    expect(run(base, [theirs[0]], [o('title', 'color', '#449152')], { theirs: theirsAfter, mine: own })?.panel)
+      .toHaveProperty('figureSnapshot', snapshot('desktop'))
+    expect(run(base, theirs, base, { base: own, theirs: own, mine: own })?.panel)
+      .not.toHaveProperty('figureSnapshot')
+  })
+
+  it('keeps each verified archive paired through the desktop merge, undo and redo', async () => {
+    const old = panel([o('title', 'color', '#111111')], { figureSnapshot: snapshot('old') })
+    const next = panel([o('title', 'color', '#D32354')], { figureSnapshot: snapshot('next') })
+    const store = useDocumentStore.getState
+    store().commit(literal('place panel'), (d) => { d.objects.push(old) })
+    mockAdd.mockResolvedValue({
+      available: true, revision: 'rev-disk', count: 1,
+      canvases: [diff({
+        base_order: ['a_mine0001', old.id], order: ['a_mine0001', old.id],
+        changed: [{ before: old, after: next }],
+      })],
+    })
+    const merge = (await mergeableAgentAdditions())!
+    expect(mergeAgentAdditions(merge)).toBe(true)
+    expect(store().doc.objects[1]).toEqual(next)
+    store().undo()
+    expect(store().doc.objects[1]).toEqual(old)
+    store().redo()
+    expect(store().doc.objects[1]).toEqual(next)
+  })
 })
 
 describe('维护者 2026-11-26：含删除的那次并入，状态栏那句话旁边挂「撤销」', () => {

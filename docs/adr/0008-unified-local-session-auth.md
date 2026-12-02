@@ -103,3 +103,14 @@ guard 只在「`GET /api/handoff/render-status`」上认它，换不到 nonce / 
 `POST /api/handoff/display-ack`（重复交接已显示的图时由前端回当前渲染状态）走会话 cookie / 完整 secret，
 带 scoped token 去访问是 401（`tests/test_handoff_render_receipt.py::test_ack_rejects_the_scoped_status_token_and_missing_credentials`）。
 写入量受 `LEDGER` 的 128 条 / 10 分钟上限约束，确认不绕过它。
+
+## 已捕获图形的 MCP 授权
+
+已认证的桌面页面可针对一张已捕获的 R 图签发本机编辑授权。它属于
+`POST /api/native/edit`，绑定项目、脚本、stem、执行 ID 和屏障代次，最多保留一小时。
+授权的调用集合为预览 SVG、预览 PNG 和原图导出。服务器使用捕获对象渲染并返回字节，
+临时文件由服务端分配。MCP 关闭视图时不会发送释放或结束原 R 会话的请求。
+
+桌面只在用户操作后写出项目和图形对应的 0600 发现文件。凭据与主会话 secret 独立，
+只进入本机请求头。MCP 的项目根校验先于文件发现。服务器重新核对内存授权与捕获代次，
+因此磁盘里过期或遗留的发现文件不授权访问。

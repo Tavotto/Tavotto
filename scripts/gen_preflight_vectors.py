@@ -1326,6 +1326,92 @@ def cases() -> list[dict]:
             )
         )
 
+    # 9n（第 3 期）：标注越界一条 certain 进面板（hidden / outside 两种文案，props 恰好一个才收）；
+    #     指向空白、显著性错位只给助手——即使标成 certain 也不在 RELATION_CHECKS 里，不折叠
+    arrow = _el("axes_0.texts_2.arrow", "arrow_patch")
+    xy_vals = {"x": "10", "y": "4"}
+    out.append(
+        _rel_case(
+            "relation-annotation-outside-certain",
+            [
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0",
+                    other="axes_0.texts_1.arrow",
+                    props=("hidden",),
+                    values=xy_vals,
+                    text="peak",
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("outside",),
+                    values=xy_vals,
+                    text="",
+                ),
+                # 两种都写了、或不在闭集：不收
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("hidden", "outside"),
+                    values=xy_vals,
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("far",),
+                    values=xy_vals,
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("outside",),
+                    values=xy_vals,
+                    conf="inferred",
+                ),
+            ],
+            extra=[arrow],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-phase3-facts-no-report",
+            [
+                _finding(
+                    "annotation-target-blank",
+                    "axes_0.texts_2.arrow",
+                    props=(),
+                    values={**xy_vals, "gap": 0.3},
+                    conf="certain",
+                ),
+                _finding(
+                    "significance-marker-misplaced",
+                    "axes_0.texts_2.arrow",
+                    props=("off_group", "below_line"),
+                    values={},
+                    conf="certain",
+                ),
+            ],
+            extra=[arrow],
+        )
+    )
+    for pid in ("free-form-v1", "journal-base-v1"):
+        out.append(
+            _rel_case(
+                f"relation-phase3-severity-{pid}",
+                [
+                    _finding(
+                        "annotation-target-outside",
+                        "axes_0.texts_2.arrow",
+                        props=("outside",),
+                        values=xy_vals,
+                    ),
+                ],
+                extra=[arrow],
+                profile_id=pid,
+            )
+        )
+
     # 10. free-form profile：同一份输入，等级整体降一档（severity 表说了算）。
     #     4pt 才低于它的 6pt 下限——同样一张图在严格 profile 下是 error。
     m = _clean_manifest()
@@ -1976,6 +2062,91 @@ def cases() -> list[dict]:
     out.append(_icase("interference-hidden-panel-skipped", three_texts, hidden=True))
     out.append(_icase("interference-free-form", three_texts, profile_id="free-form-v1"))
     out.append(_icase("interference-journal-base", three_texts, profile_id="journal-base-v1"))
+
+    # 9k. 位图的图类（ADR 0227）：用户确认了的按该类下限判（没有就还是 min_raster_dpi）；
+    #     只是自动识别的判据与今天逐字相同，仅「看起来是线条图」且低于线条图下限时多一条建议级提示。
+    #     80 mm 宽：px_w 700 ≈ 221 dpi、1600 ≈ 508 dpi、1900 ≈ 604 dpi
+    def _kind_case(name: str, px_w: int, kind, journal: dict) -> dict:
+        extra = {} if kind is None else {"raster_kind": kind}
+        return {
+            "name": name,
+            "profile_id": "journal-base-v1",
+            "journal": journal,
+            "spec": _spec([_panel("p1", kind="raster", px_w=px_w, manifest=None, **extra)]),
+        }
+
+    both = {"min_raster_dpi": 300, "min_raster_dpi_line_art": 600, "min_raster_dpi_photo": 300}
+    line_only = {"min_raster_dpi": 300, "min_raster_dpi_line_art": 600}
+    user = lambda status: {"status": status, "basis": "user"}  # noqa: E731
+    auto = lambda status: {"status": status, "basis": "auto"}  # noqa: E731
+    for name, px, kind, journal in (
+        ("raster-kind-user-line-art-below-its-floor-is-raster-dpi", 1600, user("line_art"), both),
+        ("raster-kind-user-line-art-at-or-above-its-floor-passes", 1900, user("line_art"), both),
+        ("raster-kind-user-photo-below-its-floor-is-raster-dpi", 700, user("photo"), both),
+        (
+            "raster-kind-user-photo-without-its-floor-uses-min-raster-dpi",
+            1600,
+            user("photo"),
+            line_only,
+        ),
+        (
+            "raster-kind-user-combination-without-its-floor-falls-back",
+            700,
+            user("combination"),
+            both,
+        ),
+        (
+            "raster-kind-user-floor-lower-than-min-raster-dpi-wins",
+            700,
+            user("photo"),
+            {"min_raster_dpi": 300, "min_raster_dpi_photo": 150},
+        ),
+        (
+            "raster-kind-user-line-art-no-floors-configured-is-today",
+            700,
+            user("line_art"),
+            {"min_raster_dpi": 300},
+        ),
+        (
+            "raster-kind-user-line-art-zero-floor-is-not-set",
+            700,
+            user("line_art"),
+            {"min_raster_dpi": 300, "min_raster_dpi_line_art": 0},
+        ),
+        ("raster-kind-auto-line-art-between-floors-is-a-hint-only", 1600, auto("line_art"), both),
+        ("raster-kind-auto-line-art-below-the-normal-floor-is-today", 700, auto("line_art"), both),
+        ("raster-kind-auto-line-art-above-its-floor-is-quiet", 1900, auto("line_art"), both),
+        (
+            "raster-kind-auto-line-art-without-a-floor-is-quiet",
+            1600,
+            auto("line_art"),
+            {"min_raster_dpi": 300},
+        ),
+        ("raster-kind-auto-photo-never-hints", 1600, auto("photo"), both),
+        ("raster-kind-unknown-is-today", 1600, auto("unknown"), both),
+        ("raster-kind-absent-is-today", 1600, None, both),
+        (
+            "raster-kind-malformed-basis-is-today",
+            1600,
+            {"status": "line_art", "basis": "maybe"},
+            both,
+        ),
+        ("raster-kind-unknown-status-from-the-user-is-today", 1600, user("halftone"), both),
+    ):
+        out.append(_kind_case(name, px, kind, journal))
+
+    # 图类只对位图面板有意义：矢量面板带着 raster_kind 也不判
+    out.append(
+        {
+            "name": "raster-kind-on-a-vector-panel-is-ignored",
+            "profile_id": "journal-base-v1",
+            "journal": both,
+            "spec": _spec(
+                [_panel("p1", px_w=1600, manifest=_clean_manifest(), raster_kind=user("line_art"))]
+            ),
+        }
+    )
+
     return out
 
 

@@ -988,6 +988,243 @@
      "identity": "Line:0"
     }
    ]
+  },
+  {
+   "name": "linked row follows when both checked",
+   "base": [
+    {
+     "gid": "ax1.lines_0",
+     "prop": "color",
+     "value": "#1f77b4"
+    }
+   ],
+   "groups": [
+    {
+     "key": "g1",
+     "atomic": false,
+     "changes": [
+      {
+       "patch": {
+        "gid": "ax0.lines_0",
+        "prop": "color",
+        "value": "#d62728"
+       }
+      },
+      {
+       "key": "g1.l1",
+       "patch": {
+        "gid": "ax0.legend.texts_0",
+        "prop": "handle_color",
+        "value": "#d62728"
+       }
+      },
+      {
+       "key": "g1.l2",
+       "default_off": true,
+       "patch": {
+        "gid": "ax1.lines_0",
+        "prop": "color",
+        "value": "#d62728"
+       }
+      }
+     ]
+    }
+   ],
+   "keys": [
+    "g1",
+    "g1.l1",
+    "g1.l2"
+   ],
+   "expected": [
+    {
+     "gid": "ax0.legend.texts_0",
+     "prop": "handle_color",
+     "value": "#d62728"
+    },
+    {
+     "gid": "ax0.lines_0",
+     "prop": "color",
+     "value": "#d62728"
+    },
+    {
+     "gid": "ax1.lines_0",
+     "prop": "color",
+     "value": "#d62728"
+    }
+   ]
+  },
+  {
+   "name": "linked row unchecked keeps base",
+   "base": [
+    {
+     "gid": "ax1.lines_0",
+     "prop": "color",
+     "value": "#1f77b4"
+    }
+   ],
+   "groups": [
+    {
+     "key": "g1",
+     "atomic": false,
+     "changes": [
+      {
+       "patch": {
+        "gid": "ax0.lines_0",
+        "prop": "color",
+        "value": "#d62728"
+       }
+      },
+      {
+       "key": "g1.l1",
+       "patch": {
+        "gid": "ax0.legend.texts_0",
+        "prop": "handle_color",
+        "value": "#d62728"
+       }
+      },
+      {
+       "key": "g1.l2",
+       "default_off": true,
+       "patch": {
+        "gid": "ax1.lines_0",
+        "prop": "color",
+        "value": "#d62728"
+       }
+      }
+     ]
+    }
+   ],
+   "keys": [
+    "g1",
+    "g1.l1"
+   ],
+   "expected": [
+    {
+     "gid": "ax0.legend.texts_0",
+     "prop": "handle_color",
+     "value": "#d62728"
+    },
+    {
+     "gid": "ax0.lines_0",
+     "prop": "color",
+     "value": "#d62728"
+    },
+    {
+     "gid": "ax1.lines_0",
+     "prop": "color",
+     "value": "#1f77b4"
+    }
+   ]
+  },
+  {
+   "name": "linked row key without its group writes nothing",
+   "base": [
+    {
+     "gid": "ax1.lines_0",
+     "prop": "color",
+     "value": "#1f77b4"
+    }
+   ],
+   "groups": [
+    {
+     "key": "g1",
+     "atomic": false,
+     "changes": [
+      {
+       "patch": {
+        "gid": "ax0.lines_0",
+        "prop": "color",
+        "value": "#d62728"
+       }
+      },
+      {
+       "key": "g1.l1",
+       "patch": {
+        "gid": "ax0.legend.texts_0",
+        "prop": "handle_color",
+        "value": "#d62728"
+       }
+      },
+      {
+       "key": "g1.l2",
+       "default_off": true,
+       "patch": {
+        "gid": "ax1.lines_0",
+        "prop": "color",
+        "value": "#d62728"
+       }
+      }
+     ]
+    }
+   ],
+   "keys": [
+    "g1.l1",
+    "g1.l2"
+   ],
+   "expected": [
+    {
+     "gid": "ax1.lines_0",
+     "prop": "color",
+     "value": "#1f77b4"
+    }
+   ]
+  },
+  {
+   "name": "only the group: linked rows off",
+   "base": [
+    {
+     "gid": "ax1.lines_0",
+     "prop": "color",
+     "value": "#1f77b4"
+    }
+   ],
+   "groups": [
+    {
+     "key": "g1",
+     "atomic": false,
+     "changes": [
+      {
+       "patch": {
+        "gid": "ax0.lines_0",
+        "prop": "color",
+        "value": "#d62728"
+       }
+      },
+      {
+       "key": "g1.l1",
+       "patch": {
+        "gid": "ax0.legend.texts_0",
+        "prop": "handle_color",
+        "value": "#d62728"
+       }
+      },
+      {
+       "key": "g1.l2",
+       "default_off": true,
+       "patch": {
+        "gid": "ax1.lines_0",
+        "prop": "color",
+        "value": "#d62728"
+       }
+      }
+     ]
+    }
+   ],
+   "keys": [
+    "g1"
+   ],
+   "expected": [
+    {
+     "gid": "ax0.lines_0",
+     "prop": "color",
+     "value": "#d62728"
+    },
+    {
+     "gid": "ax1.lines_0",
+     "prop": "color",
+     "value": "#1f77b4"
+    }
+   ]
   }
  ]
 }

@@ -9,6 +9,7 @@ import { fetchAutosave, fetchAutosaveSummary, probeAutosave, putAutosave, type A
 import { DOC_INDEX_KEY, isForeignDocument, recordedProjectOf } from '@/lib/docOwnership'
 import { planSavedChartSources, type ChartSourceReceipt } from '@/lib/chartSourceReceipts'
 import { containsChartState } from '@/lib/documentFormat'
+import { clearChangedChartSources } from '@/lib/chartSource'
 import type { RestoreIssue } from '@/store/documentRestore'
 import {
   blocksDiskWrite,
@@ -16,6 +17,7 @@ import {
   hasUnsavedWork,
   type SaveIssue,
   type SaveState,
+  type WrittenInfo,
 } from '@/lib/autosave/diskWriter'
 import { emitActivity } from '@/lib/activity'
 import {
@@ -98,6 +100,8 @@ export interface HistoryEntry {
    * 此刻的图幅上，否则缩放比错了。没改面板尺寸的条目不带。
    */
   sizeBasis?: SizeBasis[]
+  /** This entry replaces the archived Figure together with its certified inputs. */
+  pairedFigureSnapshots?: true
 }
 
 /** 非激活画布的撤销栈存放处（切换画布时换入换出） */
@@ -154,7 +158,7 @@ export function registerOverrideStamper(fn: OverrideStamper): () => void {
  *   ——最常见的恢复——看起来和「原地改值」一模一样，推断不出来）。整次提交不抄，
  *   存的是什么就是什么，没带身份的也照旧不带（按位置，与引入身份之前一致）。
  */
-export type CommitOptions = { overrides?: 'edit' | 'restored'; undoAlso?: Recipe }
+export type CommitOptions = { overrides?: 'edit' | 'restored'; undoAlso?: Recipe; pairedFigureSnapshots?: true }
 
 /** `produceWithPatches` + 身份抄写：两段补丁按时序拼成一份（反向补丁倒序）。 */
 function produceStamped(
@@ -167,7 +171,7 @@ function produceStamped(
   const stamp = opts?.overrides === 'restored' ? null : overrideStamper
   const [stamped, more, moreInverse] = produceWithPatches(next, (d) => {
     stamp?.(d, base, next)
-    clearChangedFigureSnapshots(d, base)
+    clearChangedDocumentSources(d, base, opts?.pairedFigureSnapshots)
     // 路径实时圆角的记录：几何改过、对不上就删（集中在这一处，ADR 0185 M7 方案 B）
     pruneLiveCorners(d, base, next)
   })
@@ -749,6 +753,8 @@ export interface SwitchOptions {
   reason?: Exclude<RestoreReason, 'initial'>
   /** 显式找回在取代恢复门、确定新文档归属前核实并纠正本机索引；拒绝时保留旧文档。 */
   beforeInstall?: () => Promise<boolean>
+  /** The project file already contains the document being installed. */
+  fromProjectFile?: boolean
 }
 
 function pushHistory(state: DocumentState, entry: HistoryEntry): Partial<DocumentState> {
@@ -876,7 +882,11 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const sizeBasis = sizeBasisOf(state.doc, next, patches)
     set({
       doc: next,
-      ...pushHistory(state, { label, patches, inverse, ...(sizeBasis.length ? { sizeBasis } : {}) }),
+      ...pushHistory(state, {
+        label, patches, inverse,
+        ...(sizeBasis.length ? { sizeBasis } : {}),
+        ...(opts?.pairedFigureSnapshots ? { pairedFigureSnapshots: true } : {}),
+      }),
     })
     noteCommit(label, state, next, patches, false)
   },
@@ -964,6 +974,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // 撤销按倒序退：后来的那条先退
       inverse: [...top].reverse().flatMap((e) => e.inverse),
       ...(top.some((e) => e.sizeBasis?.length) ? { sizeBasis: top.flatMap((e) => e.sizeBasis ?? []) } : {}),
+      ...(top.some((e) => e.pairedFigureSnapshots) ? { pairedFigureSnapshots: true } : {}),
     }
     set({ past: [...state.past.slice(0, -count), merged] })
     return true
@@ -1026,7 +1037,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (opts?.discard || !txn.patches.length) {
       // 丢弃：把反向补丁打回去，恢复到事务开始前
       const rolledBack = history.rollback(doc, txn)
-      const [clean] = produceWithPatches(rolledBack, (d) => clearChangedFigureSnapshots(d, doc))
+      const [clean] = produceWithPatches(rolledBack, (d) => clearChangedDocumentSources(d, doc))
       set({ doc: clean, txn: null })
       recordDiagnosticEvent({
         type: 'transaction.cancel',
@@ -1082,7 +1093,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     // 栈空时什么都不写：空撤销不该换掉 past / future 的引用去惊动订阅者
     // 打回来的 w/h 按条目之前的原生图幅量；图幅在历史之外变过的话换算到此刻的图幅
     const candidate = step.ok ? rebaseToCurrentNative(step.doc, step.entry?.sizeBasis, 'before') : step.doc
-    const [doc] = produceWithPatches(candidate, (d) => clearChangedFigureSnapshots(d, get().doc))
+    const [doc] = produceWithPatches(candidate, (d) =>
+      clearChangedDocumentSources(d, get().doc, step.ok && step.entry?.pairedFigureSnapshots))
     if (step.ok || step.entry) set({ doc, past: step.past, future: step.future })
     noteUndoRedo('undo.complete', step.ok, step.entry?.label ?? null, before, get())
     return step.ok && step.entry ? step.entry.label : null
@@ -1101,7 +1113,8 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     const step = history.redoStep(state.doc, state.past, state.future)
     if (!step.ok && step.entry) console.error('重做补丁应用失败，该条历史已丢弃')
     const candidate = step.ok ? rebaseToCurrentNative(step.doc, step.entry?.sizeBasis, 'after') : step.doc
-    const [doc] = produceWithPatches(candidate, (d) => clearChangedFigureSnapshots(d, state.doc))
+    const [doc] = produceWithPatches(candidate, (d) =>
+      clearChangedDocumentSources(d, state.doc, step.ok && step.entry?.pairedFigureSnapshots))
     if (step.ok || step.entry) set({ doc, past: step.past, future: step.future })
     noteUndoRedo('redo.complete', step.ok, step.entry?.label ?? null, before, get())
     return step.ok && step.entry ? step.entry.label : null
@@ -1114,7 +1127,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
     if (writesBlocked(false)) return
     const base = get().doc
     const [next, patches] = produceWithPatches(base, recipe)
-    const [clean] = produceWithPatches(next, (d) => clearChangedFigureSnapshots(d, base))
+    const [clean] = produceWithPatches(next, (d) => clearChangedDocumentSources(d, base))
     if (patches.length) set({ doc: clean })
   },
 
@@ -1386,7 +1399,7 @@ export const useDocumentStore = create<DocumentState>((set, get) => ({
       // 广播「我端着这份了」：别的标签页也开着同一个 documentId 时会回音报警
       announceDocOpen(nextId)
       // 新文档立刻落一次快照，这样它马上出现在「最近文档」里
-      flushAutosave()
+      flushAutosave(false, !opts?.fromProjectFile)
     } finally {
       installingUnderToken = false
     }
@@ -1691,12 +1704,11 @@ const isCurrentDoc = (id: string) => useDocumentStore.getState().documentId === 
 function afterWriteOk(
   id: string,
   savedAt: number,
-  meta?: { pj?: string | null; metadata?: PersistedMetadata; figureSnapshots?: Record<string, FigureSnapshot>; chartSources?: ChartSourceReceipt[]; snapshotContext?: FigureSnapshotSaveContext },
+  meta?: WrittenInfo,
 ): void {
-  if (meta?.snapshotContext) {
-    mergeSavedChartSources(meta.snapshotContext, meta.chartSources)
-    mergeSavedFigureSnapshots(meta.snapshotContext, meta.figureSnapshots)
-  }
+  if (meta?.snapshotContext) mergeSavedDocumentSources(meta.snapshotContext, {
+    figure_snapshots: meta.figureSnapshots, chart_sources: meta.chartSources,
+  })
   const pj = meta?.pj ?? null
   for (const fn of [...persistedListeners]) {
     try {
@@ -1966,7 +1978,10 @@ export async function saveNow(): Promise<SaveState> {
  * （排队合并成更新的一份也算：盘上的内容只会比按下时更新），或者根本没有要写的（空文档）。
  * 「排版写成了」（时间线的「保存」点）跟 `wrote` 走，不跟 `state` 走（Codex #679）。
  */
-export async function saveNowWithResult(allowEmpty = false): Promise<{ state: SaveState; wrote: boolean }> {
+export async function saveNowWithResult(
+  allowEmpty = false,
+  { withProject = true }: { withProject?: boolean } = {},
+): Promise<{ state: SaveState; wrote: boolean }> {
   // 恢复没落定时没有「要存的文档」：不举手动标志、不认领、不等写盘队列
   if (isDocumentPlaceholder()) {
     return { state: useDocumentStore.getState().saveState, wrote: false }
@@ -1977,7 +1992,7 @@ export async function saveNowWithResult(allowEmpty = false): Promise<{ state: Sa
   const before = disk.writeVersion(id).scheduled
   cancelPendingAutosave()
   disk.markManual()
-  const result = flushAutosave(allowEmpty)
+  const result = flushAutosave(allowEmpty, withProject)
   const target = disk.writeVersion(id).scheduled
   if (result === 'empty') {
     disk.clearManual()
@@ -2124,7 +2139,11 @@ export function forgetLocalDocument(id: string): void {
  * 没清），把它挪进恢复槽位，加载完立刻以 `recovery_available` 提供出来。
  * 所以"重新加载"不是一个会丢东西的按钮。
  */
-export async function reloadFromDisk(opts: { keepMine?: boolean } = {}): Promise<boolean> {
+export async function reloadFromDisk(opts: {
+  keepMine?: boolean
+  expectedRevision?: string
+  canInstall?: () => boolean
+} = {}): Promise<boolean> {
   const id = useDocumentStore.getState().documentId
   // 发请求那一刻的上下文：读盘期间用户切了排版 / 重新载入过 / 切了项目，响应不属于现在开着的这份，
   // 绝不装进去（A 项目的响应不得落进 B）。请求也按这一刻的项目发，不按回来时的
@@ -2153,6 +2172,8 @@ export async function reloadFromDisk(opts: { keepMine?: boolean } = {}): Promise
     return false // 读不回来就别动内存里那份
   }
   if (!stillHere()) return false // 上下文已被取代：丢弃响应
+  if (opts.expectedRevision !== undefined && fetched?.revision !== opts.expectedRevision) return false
+  if (opts.canInstall && !opts.canInstall()) return false
   const pd = fetched ? migrateToProject(fetched.doc) : null
   if (!pd) return false
   disk.rememberRevision(id, fetched)
@@ -2561,15 +2582,17 @@ const snapshotReceiptInvalidated = (ref: FigureSnapshot) => {
     invalidatedSnapshotReceipts.has(invalidatedSnapshotKey(ref.sourceId, ref.receiptId))
 }
 
-/** Editing source/patches invalidates the association; page geometry and exact copies preserve it. */
-function clearChangedFigureSnapshots(next: FigureDocument, before: FigureDocument): void {
+/** Clear archive references when an edit changes the input they certify. */
+function clearChangedDocumentSources(next: FigureDocument, before: FigureDocument, paired = false): void {
+  clearChangedChartSources(next, before)
   if (!next.objects.some((o) => o.type === 'panel' && o.figureSnapshot)) return
   const previous = new Map(before.objects.filter((o) => o.type === 'panel').map((o) => [o.id, o]))
   for (const panel of next.objects) {
     if (panel.type !== 'panel' || !panel.figureSnapshot) continue
     const old = previous.get(panel.id)
+    const pairedReplacement = paired && panel.figureSnapshot.snapshotId !== old?.figureSnapshot?.snapshotId
     if (!validFigureSnapshot(panel.figureSnapshot, panel.fileId) ||
-        (old && !sameFigureInputs(old, panel)) ||
+        (old && !sameFigureInputs(old, panel) && !pairedReplacement) ||
         snapshotReceiptInvalidated(panel.figureSnapshot)) {
       delete panel.figureSnapshot
     }
@@ -2589,26 +2612,6 @@ export function captureFigureSnapshotSave(
     ownerGenerations: new Map(figureOwnerGenerations),
     receiptGeneration: figureReceiptGeneration,
   }
-}
-
-/** 只把服务端已落盘的来源引用合回当时送出的面板。 */
-export function mergeSavedChartSources(context: FigureSnapshotSaveContext, refs?: ChartSourceReceipt[]): void {
-  if (!refs?.length || writesBlocked(false)) return
-  const state = useDocumentStore.getState()
-  if ((projectOfDoc().id ?? currentProjectId()) !== context.pj) return
-  const scope = { pj: currentProjectId(), documentId: state.documentId, loadSeq: state.loadSeq }
-  const project = state.buildProject()
-  const plan = planSavedChartSources(context, project, scope, refs)
-  if (!plan.updates.length) return
-  const activeIndex = state.canvases.findIndex(canvas => canvas.id === state.activeCanvasId)
-  const canvases = produceWithPatches(project.canvases, draft => {
-    for (const { canvasIndex, objectIndex, source } of plan.updates) {
-      const panel = draft[canvasIndex].objects[objectIndex]
-      if (panel.type === 'panel') panel.chartSource = source
-    }
-  })[0]
-  const doc = activeIndex < 0 ? state.doc : { ...state.doc, objects: canvases[activeIndex].objects }
-  useDocumentStore.setState({ doc, canvases, snapshotSeq: state.snapshotSeq + 1 })
 }
 
 /** Merge only the exact sent panel version; a late reply cannot reattach an old execution. */
@@ -2666,6 +2669,34 @@ export function mergeSavedFigureSnapshots(
       canvases: produceWithPatches(current.canvases, (cs) => { for (const c of cs) touch(c.objects) })[0],
     })
   }
+}
+
+export function mergeSavedDocumentSources(
+  context: FigureSnapshotSaveContext,
+  result: { figure_snapshots?: Record<string, FigureSnapshot>; chart_sources?: ChartSourceReceipt[] },
+): void {
+  mergeSavedFigureSnapshots(context, result.figure_snapshots)
+  if (result.chart_sources === undefined || writesBlocked(false) || context.pj !== currentProjectId()) return
+  const state = useDocumentStore.getState()
+  const { updates } = planSavedChartSources(context, state.buildProject(), {
+    pj: projectOfDoc().id ?? currentProjectId(), documentId: state.documentId, loadSeq: state.loadSeq,
+  }, result.chart_sources)
+  if (!updates.length) return
+  const [doc] = produceWithPatches(state.doc, draft => {
+    for (const { canvasIndex, objectIndex, source } of updates) {
+      if (state.canvases[canvasIndex].id !== state.activeCanvasId) continue
+      const panel = draft.objects[objectIndex]
+      if (panel.type === 'panel') panel.chartSource = source
+    }
+  })
+  const [canvases] = produceWithPatches(state.canvases, draft => {
+    for (const { canvasIndex, objectIndex, source } of updates) {
+      if (state.canvases[canvasIndex].id === state.activeCanvasId) continue
+      const panel = draft[canvasIndex].objects[objectIndex]
+      if (panel.type === 'panel') panel.chartSource = source
+    }
+  })
+  useDocumentStore.setState({ doc, canvases, snapshotSeq: state.snapshotSeq + 1 })
 }
 
 /** Witnessed execution changes the live document; separately saved disk documents retain their references. */
@@ -2747,11 +2778,11 @@ export function applyDerivedUpdate(next: {
   // 派生同步也要看门：占位文档上落一次派生更新会排队写盘（照样把占位写成了「用户的文档」）
   if (writesBlocked(false)) return
   useDocumentStore.setState((s) => {
-    const [doc] = produceWithPatches(next.doc ?? s.doc, (d) => clearChangedFigureSnapshots(d, s.doc))
+    const [doc] = produceWithPatches(next.doc ?? s.doc, (d) => clearChangedDocumentSources(d, s.doc))
     const [canvases] = produceWithPatches(next.canvases ?? s.canvases, (cs) => {
       for (const canvas of cs) {
         const before = s.canvases.find((c) => c.id === canvas.id)
-        if (before) clearChangedFigureSnapshots(canvasToDoc(canvas), canvasToDoc(before))
+        if (before) clearChangedDocumentSources(canvasToDoc(canvas), canvasToDoc(before))
       }
     })
     return { doc, canvases, derivedSeq: s.derivedSeq + 1 }
