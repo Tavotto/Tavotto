@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { literal } from '@/i18n'
 import { setProjectWriteCapability } from '@/lib/autosaveProject'
 import { forgetLayoutRevisions } from '@/lib/layoutRevision'
-import { readProjectFile } from '@/lib/projectFile'
+import { bindingForReuse, readProjectFile } from '@/lib/projectFile'
 import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject, type TextObject } from '@/types/document'
 import { saveNowWithResult, startAutosave, useDocumentStore } from './documentStore'
@@ -103,8 +103,7 @@ describe('未确认的打开：轴被槽位 PUT 修好之后', () => {
   })
 
   it('Ctrl-S（saveNowWithResult）修好轴后重试这次打开，成功才清元信息提示，之后的保存带 project_write', async () => {
-    edit('a')
-    await saveNowWithResult()
+    await saveNowWithResult(true) // 打开后没有编辑
     await settle()
     expect(server.known).toBe(true)
     expect(server.confirms).toBe(1) // 打开被重试并确认
@@ -117,18 +116,45 @@ describe('未确认的打开：轴被槽位 PUT 修好之后', () => {
 
   it('重试仍失败：元信息提示留着，下一次 Ctrl-S 再试，成功后才清', async () => {
     server.failConfirm = true
-    edit('a')
-    await saveNowWithResult()
+    await saveNowWithResult(true) // 打开后没有编辑
     await settle()
     expect(server.confirms).toBeGreaterThanOrEqual(1)
     expect(s().restoreMetaIssue).not.toBeNull()
     const tried = server.confirms
     server.failConfirm = false
-    edit('b')
-    await saveNowWithResult()
+    await saveNowWithResult(true)
     await settle()
     expect(server.confirms).toBeGreaterThan(tried)
     expect(s().restoreMetaIssue).toBeNull()
+  })
+})
+
+describe('未确认的打开：等待期间的编辑不能被确认成「已写进旧命名文件」', () => {
+  const FILE = 'tavottofile/排版一.json'
+
+  it('打开后有编辑：不去确认旧命名修订，绑定保持 dirty、不许重用，改由项目写入带上正文', async () => {
+    edit('a')
+    await saveNowWithResult()
+    await settle()
+    expect(server.known).toBe(true) // 槽位 PUT 修好了轴
+    // 服务端的 synced_axis 取的是修复后、已含新编辑的轴：确认 named1 就会把含编辑的轴记成它的同步轴
+    expect(server.confirms).toBe(0)
+    expect(readProjectFile('d_open')?.dirty).toBe(true)
+    expect(bindingForReuse('d_open', 'pjA', FILE)).toBeNull()
+    // 带编辑的正文走项目写入（基线仍是打开时读到的命名修订）
+    const written = server.puts.filter((p) => p.projectWrite !== null)
+    expect(written.length).toBeGreaterThan(0)
+    expect(JSON.parse(written.at(-1)!.projectWrite!).base).toBe('named1')
+  })
+
+  it('打开后没有编辑：照常确认，绑定是干净的、可以重用', async () => {
+    await saveNowWithResult(true)
+    await settle()
+    expect(server.known).toBe(true)
+    expect(server.confirms).toBe(1)
+    expect(s().restoreMetaIssue).toBeNull()
+    expect(readProjectFile('d_open')?.dirty).toBe(false)
+    expect(bindingForReuse('d_open', 'pjA', FILE)?.revision).toBe('named1')
   })
 })
 

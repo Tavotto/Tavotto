@@ -1865,6 +1865,8 @@ export async function bindOpenedProjectFile(binding: ProjectFileBinding): Promis
   const session = currentBindingSession()
   if (!session || session.address.projectId !== binding.projectId) return
   unconfirmedOpens.set(session, binding)
+  // 只记第一次（重试不重置）：这份排版从「打开」那一刻起有没有被用户编辑过，重试时要问
+  if (!openEditGenerations.has(session)) openEditGenerations.set(session, editGenerationOf(session.address.documentId))
   try {
     if (bindingCoordinator.hasPending(session)) {
       if (!(await bindingCoordinator.retry(session))) throw new Error('project_file_unconfirmed')
@@ -1883,6 +1885,7 @@ export async function bindOpenedProjectFile(binding: ProjectFileBinding): Promis
 }
 
 const openRetries = new Map<BindingSession, Promise<boolean>>()
+const openEditGenerations = new WeakMap<BindingSession, number>()
 
 /**
  * 补完一次未确认的打开（轴恢复之后）：成功才删条目、才清这份的 `restoreMetaIssue`；失败时
@@ -1893,7 +1896,20 @@ function retryUnconfirmedOpen(session: BindingSession): Promise<boolean> {
   if (running) return running
   const opened = unconfirmedOpens.get(session)
   if (!opened) return Promise.resolve(true)
+  // 打开之后用户又编辑过：此刻的轴已含那些编辑，而命名文件里仍是打开时读到的那一版。照常确认会让
+  // 服务端把含编辑的轴记成该修订的 synced_axis（绑定 dirty:false），之后补写项目失败（只读 / 忙 /
+  // 写进项目关了）时这份错误的「干净」就留下，`bindingForReuse` 会让重开命名文件把含新编辑的本机
+  // 槽位盖掉。所以不确认：放弃这次打开的确认，本机绑定保持 dirty（基线仍是打开时的命名修订），
+  // 由下一次项目写入把含编辑的正文写进去——写成才由 `commit_project_layout` 以那一刻的轴建立绑定。
+  if (editGenerationOf(session.address.documentId) !== openEditGenerations.get(session)) {
+    unconfirmedOpens.delete(session)
+    markProjectFileDirtyFor(session.address.documentId)
+    return Promise.resolve(true)
+  }
+  const generation = editGenerationOf(session.address.documentId)
   const run = bindOpenedProjectFile(opened).then(() => {
+    // 确认的网络往返期间又编辑了：本机绑定不能留在「干净」（`bindOpenedProjectFile` 起手把它设成打开时的样子）
+    if (editGenerationOf(session.address.documentId) !== generation) markProjectFileDirtyFor(session.address.documentId)
     const ok = !unconfirmedOpens.has(session)
     const state = useDocumentStore.getState()
     if (ok && bindingCoordinator.current(session) && state.loadSeq === session.loadSeq
@@ -2212,7 +2228,7 @@ export async function saveNow(): Promise<SaveState> {
   const session = currentBindingSession()
   const opened = session && unconfirmedOpens.get(session)
   if (opened) {
-    await bindOpenedProjectFile(opened)
+    await retryUnconfirmedOpen(session!)
     if (unconfirmedOpens.has(session!)) return useDocumentStore.getState().saveState
   }
   if (session && bindingCoordinator.hasPending(session)) {
