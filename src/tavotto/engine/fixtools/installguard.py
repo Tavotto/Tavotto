@@ -15,7 +15,8 @@
 * **`setup.py install|develop|easy_install|bdist_wheel|bdist_egg`**（`python setup.py …` 或直接执行）。
 * **uv**：只放行 `--version` / `version` / `help` / `tree` / `pip list|show|freeze|check|tree` / `python list|find|dir` / `tool list|dir` / `cache dir`；
   `add` `sync` `venv` `lock` `remove` `pip install` `tool install` `python install` `run --with …` 等拒。
-* **conda / mamba / micromamba**：只放行 `list info search repoquery help --version`、`config --show…`、`env list|export`；`install create remove update env create` 等拒。
+* **conda / mamba / micromamba**：按名拒会改环境的子命令（`install create remove uninstall update upgrade rename develop init self-update`）、
+  `env`（`list` / `export` 除外）、`config`（`--show…` 除外）；其余（`list info search`、裸 `conda -c CODE` 等）放行。
 * **poetry / pdm / pipenv / hatch / rye / pyenv / pipx**：只放行各自的只读查询（`show` / `list` / `info` / `graph` / `versions` / `--version`…）；`add install remove update lock sync env use`、`pyenv install` 等拒。
 * **会建 / 同步环境的跑器本身就是安装器，不看后面跟的命令**：`uv run`（含 `uv tool run` / `uvx`）、`poetry run|shell`、`pdm run|shell`、`hatch run|shell`、`rye run`、`pipenv run|shell`、`pixi run|shell`
   （uv 文档：`run` 会在执行前建 / 更新环境）。**`conda|mamba|micromamba run` 只在已有环境里执行、不建环境**，放行，但后面跟的命令每个起点都再查一遍（`conda run pip install x` 拒）。
@@ -366,6 +367,27 @@ def _uv_blocked(args: list[str], depth: int) -> bool:
     return True  # `run`（含 `tool run`）会先建 / 同步项目环境，本身就是安装器：不看后面跟的命令
 
 
+#: conda / mamba / micromamba 里**会改环境或安装**的子命令（闭集，按名拒）。不是白名单：裸 `conda -c CODE`
+#: （TVD-V7R4，`run_command` 把裸 conda 解析到环境所属安装的可执行文件再执行一段代码）这类既不装包也不建环境，
+#: 白名单会误拒（#2496 合并组 Windows 真红）。conda 改环境的入口就这几个，按名拒不漏
+_CONDA_MUTATING = frozenset(
+    {
+        "install",
+        "create",
+        "remove",
+        "uninstall",
+        "update",
+        "upgrade",
+        "rename",
+        "develop",
+        "init",
+        "self-update",
+        "activate",
+        "deactivate",
+    }
+)
+
+
 def _conda_blocked(args: list[str], depth: int) -> bool:
     if _only_help(args):
         return False
@@ -373,15 +395,13 @@ def _conda_blocked(args: list[str], depth: int) -> bool:
     if sub is None:
         return False
     rest = args[i + 1 :]
-    if sub in ("list", "info", "search", "repoquery", "help"):
-        return False
     if sub == "config":
         return not any(t.startswith("--show") for t in rest)
     if sub == "env":
         return not (rest and rest[0] in ("list", "export"))
     if sub == "run":
         return _tails_blocked(rest, depth)
-    return True
+    return sub in _CONDA_MUTATING
 
 
 def _simple_tool_blocked(prog: str, args: list[str], depth: int) -> bool:
