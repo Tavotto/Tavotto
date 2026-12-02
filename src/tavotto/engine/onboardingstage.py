@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 import shutil
 import time
@@ -60,6 +61,10 @@ ENV_TRIGGER = "onboarding_stage"
 OWNER_FILE = ".owner.json"
 #: 属主记录的年龄上限：超过就当无主（进程号会被复用；一次引导走不了这么久）
 OWNER_MAX_AGE_S = 12 * 3600.0
+#: 复制中的临时目录（`.<模板>-<随机>.tmp`）在「建目录」与「写属主」之间有一瞬没有属主：这么新的无主临时目录按
+#: 「别人正在建」对待，不删、算忙；超过这个年龄还无主的是崩溃留下的，照旧清掉
+TMP_GRACE_S = 60.0
+_TMP_NAME = re.compile(r"^\.[a-z_]+-[0-9a-f]{8}\.tmp$")
 
 
 #: 逃生口（ADR 0229）：设成 "1" 时引导不碰引擎——open / suggest 一律回「不可用」，前端整程走离线快照版；
@@ -138,11 +143,22 @@ def _read_owner(slot: Path) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _young_ownerless_tmp(slot: Path) -> bool:
+    """刚建、还没来得及写属主的复制临时目录（别的进程正在建它的那一瞬）。"""
+    if not _TMP_NAME.match(slot.name):
+        return False
+    try:
+        return time.time() - slot.stat().st_mtime < TMP_GRACE_S
+    except OSError:
+        return False
+
+
 def _owned_by_other_live_process(slot: Path) -> bool:
-    """`slot`（`<模板>/` 这一层）是不是被**别的、还活着的**进程占着。读不出属主 / 超龄 / 是自己 → 否。"""
+    """`slot`（`<模板>/` 这一层，或复制中的临时目录）是不是被**别的、还活着的**进程占着。
+    读不出属主 / 超龄 / 是自己 → 否；例外是刚建、还没写属主的临时目录（见 `TMP_GRACE_S`）→ 是。"""
     owner = _read_owner(slot)
     if owner is None:
-        return False
+        return _young_ownerless_tmp(slot)
     pid, at = owner.get("pid"), owner.get("at")
     if not isinstance(pid, int) or isinstance(pid, bool) or not isinstance(at, (int, float)):
         return False
@@ -195,10 +211,12 @@ def prepare_copy(name: object) -> Path:
     try:
         root.mkdir(parents=True, exist_ok=True)
         tmp.mkdir()
-        shutil.copytree(src, tmp / PROJECT_DIRNAME)
+        # 属主在复制**之前**写进临时目录：复制要一阵子，共用数据目录的另一个进程这时清扫 / 打开 / 关闭，
+        # 看到的是「别人正在建」，不会把它当无主目录删掉（改名成 `<模板>/` 时属主记录随目录一起过去）
         (tmp / OWNER_FILE).write_text(
             json.dumps({"pid": os.getpid(), "at": time.time()}), encoding="utf-8"
         )
+        shutil.copytree(src, tmp / PROJECT_DIRNAME)
         if slot.exists():
             # remove_copies 没删掉（被占着）：这一次不建，前端退回离线快照
             raise StageError("stage_copy_failed")

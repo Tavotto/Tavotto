@@ -696,3 +696,54 @@ def test_close_while_the_example_plan_is_running_cancels_it_and_reopen_can_sugge
     time.sleep(0.2)
     assert not cp.plan_dir(pid, old_id).exists()
     assert cp.task_of(pid, old_id) is None
+
+
+def _copy_in_progress(data_dir: Path, owner: int | None, age: float = 0.0) -> Path:
+    """另一个进程正在复制的临时目录：属主已写（或还没写）、项目只复制了一半。"""
+    tmp = data_dir / "onboarding_stage" / ".line_band-0123abcd.tmp"
+    (tmp / "kinetics").mkdir(parents=True)
+    (tmp / "kinetics" / "kinetics.csv").write_text("t,x\n")
+    if owner is not None:
+        (tmp / st.OWNER_FILE).write_text(json.dumps({"pid": owner, "at": time.time()}))
+    if age:
+        old = time.time() - age
+        os.utime(tmp, (old, old))
+    return tmp
+
+
+def test_prepare_copy_writes_the_owner_before_copying(client, data_dir, monkeypatch):
+    seen: list[bool] = []
+    real = st.shutil.copytree
+
+    def spy(src, dst, *a, **k):
+        seen.append((Path(dst).parent / st.OWNER_FILE).is_file())
+        return real(src, dst, *a, **k)
+
+    monkeypatch.setattr(st.shutil, "copytree", spy)
+    assert _open(client).status_code == 200
+    assert seen[0] is True  # 第一次（顶层）调用时属主已在；之后是 copytree 对子目录的递归
+
+
+def test_a_copy_in_progress_by_another_live_process_is_left_alone(client, data_dir):
+    tmp = _copy_in_progress(data_dir, os.getppid())
+    resp = _open(client, "script")
+    assert resp.status_code == 409 and resp.get_json()["code"] == "stage_busy"
+    m._sweep_onboarding_stage()
+    assert client.post("/api/onboarding-stage/close").status_code == 200
+    assert (tmp / "kinetics" / "kinetics.csv").is_file()
+
+
+def test_a_copy_in_progress_whose_owner_died_is_cleaned(client, data_dir):
+    tmp = _copy_in_progress(data_dir, _dead_pid())
+    assert _open(client, "script").status_code == 200
+    assert not tmp.exists()
+
+
+def test_an_ownerless_temp_dir_is_left_alone_only_while_young(client, data_dir):
+    tmp = _copy_in_progress(data_dir, None)  # 别的进程刚建目录、还没写属主的那一瞬
+    assert _open(client, "script").get_json()["code"] == "stage_busy"
+    assert tmp.exists()
+    old = time.time() - st.TMP_GRACE_S - 5  # 崩溃留下的无主临时目录
+    os.utime(tmp, (old, old))
+    assert _open(client, "script").status_code == 200
+    assert not tmp.exists()
