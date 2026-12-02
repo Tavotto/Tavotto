@@ -1557,7 +1557,12 @@ def bind_verified_sources(leg: Legend, candidates: list[tuple[str, object]]) -> 
     对象。它按**对象身份**（`is`）恰好对上 `candidates` 里一个（与 0034 同一份候选：`ax.legend` 是**同一坐标轴**已登记的系列——twinx 另一根轴上的线不算；`fig.legend` / `sf.legend` 是该 (Sub)Figure 里的子图，见 `manifest._bind_legends`），
     且确实画在坐标轴上，才写 `verified_sources[j]` / `verified_gids[j]`。代理句柄（没加进坐标轴的
     `Line2D([], [])`）、tuple 句柄、别的面板的对象、没捕获到（老 worker / 观察失败 / 迭代器参数）一律不确证。
-    不读、不改 0034 的绑定（`sources` / `default_binding`）。
+    **确证高于 0034 的猜测（ADR 0219 §四 修订 2026-12-02）**：0034 的编辑绑定（`sources` / `source_gids` / `default_binding`）
+    是按样式指纹 / 标签 / 位置猜的；某项有确证来源、而 0034 绑的是**另一个对象**（或没绑）时，编辑绑定改指确证那条，
+    `default_binding[j] = "custom"`——示意此刻并不跟确证来源一致（否则它就是同一条了），默认不跟随、外观保持脚本原样；
+    之后「让图例跟随曲线」写入的 `binding = follow_source` 跟的才是核实过的那条曲线。典型：脚本在 `legend()` 之后把 A 的示意改成 B 的颜色，
+    指纹把它猜成 B、`follow_source`，改 B 的颜色时 A 的示意跟着变。确证与 0034 是同一个对象时不动。
+    色带（`ramps`）与定格的格子（`frozen`：脚本自己画的整格 / 有源的误差棒）的编辑绑定另有出处，**不改**（派生状态都留在原样，不留半截）。
     """
     model = legend_entries(leg)
     if model is None:
@@ -1582,6 +1587,15 @@ def bind_verified_sources(leg: Legend, candidates: list[tuple[str, object]]) -> 
             continue
         model.verified_sources[j] = hits[0][1]
         model.verified_gids[j] = hits[0][0]
+        if (
+            model.sources[j] is not hits[0][1]
+            and model.ramps[j] is None
+            and model.frozen[j] is None
+            and j not in model.binding_override
+        ):
+            model.sources[j] = hits[0][1]
+            model.source_gids[j] = hits[0][0]
+            model.default_binding[j] = "custom"
 
 
 def legend_verified_gid(t: Text) -> str | None:

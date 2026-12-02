@@ -640,11 +640,14 @@ def test_adr_0219_same_look_is_not_same_source(tmp_path):
         for title in ("green", "proxy"):
             for e in by[title]:
                 assert "legend_style_mismatch" not in e and "legend_style_source" not in e, title
-        # 真来源、样式冲突：报 Blank 与**蓝色 Blank 曲线**不一致（0034 按指纹把它绑去了 Catalyst，不跟着认）
+        # 真来源、样式冲突：报 Blank 与**蓝色 Blank 曲线**不一致。0034 按指纹把它猜去了 Catalyst，确证高于猜测
+        # （ADR 0219 §四 修订 2026-12-02）：编辑绑定改指确证的 Blank 曲线、默认 custom（外观不动）；
+        # 绑定就是确证的那条且没有 handle_* override → 改法是 binding = follow_source
         blank, cat = by["conflict"]
-        assert blank["legend_entry"]["source_gid"] == "axes_1.lines_1"  # 0034 的猜测，编辑行为不变
+        assert blank["legend_entry"]["source_gid"] == "axes_1.lines_0"
+        assert blank["legend_entry"]["binding_default"] == "custom"
         assert blank["legend_style_source"] == "axes_1.lines_0"
-        fix = {"prop": "handle_color", "value": "#0000ff"}
+        fix = {"prop": "binding", "value": "follow_source"}
         assert blank["legend_style_mismatch"] == [
             {"prop": "color", "legend": "#ff0000", "source": "#0000ff", "fix": fix},
             {"prop": "markerfacecolor", "legend": "#ff0000", "source": "#0000ff", "fix": fix},
@@ -663,7 +666,7 @@ def test_adr_0219_same_look_is_not_same_source(tmp_path):
         assert fact.startswith(
             "图例项「Blank」（axes_1.legend.texts_0）与它代表的 axes_1.lines_0 样式不一致"
         )
-        assert "handle_color 设为 #0000ff" in fact and "binding" not in fact
+        assert "binding" in fact and "follow_source" in fact
         assert not any(
             "axes_2.legend" in ln or "axes_3.legend" in ln for ln in figure_facts.figure_facts(man)
         )
@@ -727,13 +730,15 @@ if __name__ == "__main__":
 
 @needs_worker
 def test_verified_but_not_bound_by_0034_gets_a_handle_fix_that_clears_it(tmp_path):
-    """确证了来源、0034 却没绑上（换了标签、长相被改）：只给 `handle_*`（值取确证曲线），校验照收，写入后清掉。"""
+    """确证了来源、0034 却没绑上（换了标签、长相被改）：确证来源补上编辑绑定（custom），改法是 `binding = follow_source`，校验照收，写入后清掉。"""
     w, man = _render(tmp_path, RENAMED, "Ren")
     try:
         el = _el(man, "axes_0.legend.texts_0")
-        assert "source_gid" not in el["legend_entry"]
+        # 0034 没绑上，确证来源补上编辑绑定（ADR 0219 §四 修订 2026-12-02）
+        assert el["legend_entry"]["source_gid"] == "axes_0.lines_0"
+        assert el["legend_entry"]["binding_default"] == "custom"
         assert el["legend_style_source"] == "axes_0.lines_0"
-        fix = {"prop": "handle_color", "value": "#0000ff"}
+        fix = {"prop": "binding", "value": "follow_source"}
         assert el["legend_style_mismatch"] == [
             {"prop": "color", "legend": "#ff0000", "source": "#0000ff", "fix": fix}
         ]
