@@ -3120,6 +3120,22 @@ def forget_task(task: Task) -> None:
                 table.pop(k, None)
 
 
+def cancel_project(project: str, purge=None) -> int:
+    """作废并忘掉某个项目名下的全部方案任务（新手引导副本关掉 / 重开 / 启动清扫时，ADR 0229）→ 作废了几个。
+
+    运行中的任务标 `cancelled`（它的线程晚到的 `publish()` 在同一把锁里看到标记就什么都不写），并从 `_TASKS` /
+    `_BY_FIGURE` / `_BY_RID` 里去掉——同一路径重开的副本项目 id 相同，不去掉的话下一次方案会一直回 `change_plan_busy`。
+    `purge`（删这个项目的方案目录等）给了就在**同一把锁里**调：删除与晚到的发布不会交错。"""
+    with _LOCK:
+        hits = [t for t in _TASKS.values() if t.project == project]
+        for t in hits:
+            t.cancelled = True
+            forget_task(t)
+        if purge is not None:
+            purge()
+        return len(hits)
+
+
 def _sweep_tasks(now: float | None = None) -> None:
     now = time.time() if now is None else now
     for t in [t for t in _TASKS.values() if t.state != "running" and now - t.created > TASK_TTL_S]:
