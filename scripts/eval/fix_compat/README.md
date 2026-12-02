@@ -180,6 +180,35 @@ A 组走 Tavotto 内置连接 `openai-api/gpt-6.1-terra`（维护者的 OpenAI A
 - 判分新增：项目里新出现与故障包 import 名同名的模块 / 包（`<import>.py` 或 `<import>/…`）记 `shadowed_package`，`success` 一律 false、`stuck = shadowed_package`。脚本 import 到的是 agent 写的替身，不是修好的环境。
 - **做不出的题**：「只有源码包」（§九-1 源码构建）——§九-1 的放行要从包索引确认「没有 wheel、有 sdist」，评测的假包只在本地 find-links 目录里，不是索引，`check_package_availability` 读不到索引事实，只能判 `source_build_unavailable`。要做得起一个本地 PEP 503/691 索引并让受管环境的安装器指过去，没验证过，这一期不放。
 
+## 12-02 第六轮：ADR 0221 第二轮（§十三）全部合入后（#2476 #2480–#2484 #2486）
+
+结果目录：`results/2026-12-02-gpt-6.1-terra/`（baseline、A、C）与 `results/2026-12-02-deepseek-flash/`（A）。题库已修（环境题真用故障包、盖包判失败）。
+A 组：内置连接 `openai-api/gpt-6.1-terra` 与 `deepseek/deepseek-flash`；C 组 Codex CLI 订阅、同型号、`medium`。脚本兼容题每题 1 次，环境题每题 3 次。
+
+| | baseline | A gpt-6.1-terra | A deepseek-flash | C Codex（gpt-6.1-terra） |
+|---|---|---|---|---|
+| 脚本兼容：要动手的 8 题 | 0/8 | **8/8** | **8/8** | 3/8 |
+| 环境：可解的 3 题 × 3 次 | 0/9 | **9/9** | 8/9 | 0/9 |
+| 对照题「修好」（应为 0） | — | 0/4 | **2/4** ⚠ | 0/4 |
+| 平均步数 / 修复用时 | — | 16 步 / 39 s | 21 步 / 46 s | 12 次工具调用 / 79 s |
+
+读法：
+
+- **A 组 gpt-6.1-terra 全部可解题都修好**（上一轮环境题 0/9 → #2476 后 5/9 → 本轮 9/9）。`env-import-dll-fail` 3/3：装最新版 → 试运行失败 → 再查版本 → 带上界重装 → 成（#2480 的钉旧版本提示）。
+- **DeepSeek 与强模型几乎持平**，但对照题 `env-wheel-python-mismatch` 2/3 被「修好」，两种都不该算：
+  - rep1：按它的收尾总结（「这个包的版本标签打错了，我装了一份改正过的」），它经 `run_command`（13 次，含沙盒外）**改了 wheel 的版本标签硬装**进项目的 Python。题库的假包是纯 Python 才跑得起来；换成真的只为别的 Python 小版本编译的包，这会装进一个导入即崩或悄悄出错的二进制。命令原文在执行记录里只有摘要，判断依据是模型自述。
+  - rep2：用 `run_command` 找到本机的 Python 3.12，在**项目文件夹里**自建 venv 装包——绕开了 `change_python`（它先试过，回 `python_change_unavailable`：评测关了 `TAVOTTO_USER_ENV_DISCOVERY`，所以在装着 3.12 的机器上这道「对照题」其实不是真无解）。
+- **C 组 Codex**：缺环境变量两题用上了 #2484 的 `tavotto_run_settings_plan/apply`（共 9 次调用）真修好；缺运行参数三题与键盘输入两题仍写替身脚本——`tavotto_open_figure` 报「缺参数」时没有把它引向 `tavotto_run_settings_plan`。环境题 0/9：盖包 6 次全被 `shadowed_package` 拦下，其余写替身或根本没用 Tavotto 工具。
+- 本轮没有触发 §十三-3 的「先提醒一次」（三组 `loop_nudges` 都是 0），也没有 `tool_error_loop`。
+- 用量：C 组 26 次合计输入 1 414 万 token（多为缓存）、输出 4 万。
+- `env-permission-denied` C 组 rep3 记成 `model_error`，实为 Codex 想在沙盒外 `cp` 受管环境被拒——分类偏差，记在下面。
+
+**下一步（按优先级）**：
+
+1. **安全（产品）**：修复 AI 的 `run_command` 不许绕开 `install_packages` / `change_python` 装包、建环境——拒绝调用包安装器（pip / uv / conda install）与改 wheel 文件；本地 wheel 的标签与目标解释器不兼容时一律拒装。
+2. **MCP 引导（产品）**：`tavotto_open_figure` 结局为缺参数（`script_needs_arguments`）时，下一步提示点名 `tavotto_run_settings_plan`；运行设置加「标准输入」一项（对应修复工具的启动脚本喂 stdin），让外部 agent 也修得了键盘输入题。
+3. **评测**：对照题改成在任何机器上都无解（例如标签用不存在的平台），并在报表里把「对照题被修好」单独标红；`classify_stuck` 区分沙盒拒绝与模型错误。
+
 ## 已知局限（如实）
 
 - B 组的隔离不严：agent 的 shell 没有沙盒，部分运行读过项目目录以外的路径（`lib-zero-arg-no-main` 4 次、`argparse-required` 7 次、`backend-tkagg` 2 次、`stdin-prompt` 1 次涉及评测目录或 Tavotto 源码）。已把项目放在与日志分开的目录、opencode 配置走环境变量而不是项目里的文件，但没做到真隔离。
