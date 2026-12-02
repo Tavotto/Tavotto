@@ -46,6 +46,16 @@ TEMPLATES: tuple[str, ...] = ("line_band", "scatter_fit", "points_mean", "box_po
 RESOURCE_PARTS = ("resources", "onboarding_stage")
 #: 副本里项目目录的名字（与模板里的项目同名，界面上项目名就是它）
 PROJECT_DIRNAME = "kinetics"
+#: 每个模板里那张图的面板 id（与前端 `pickPrewarmTarget` 选中的是同一张）：开副本时服务端就为它预热渲染会话
+PREWARM_FIGURE: dict[str, str] = {
+    **{
+        name: "runtime:tavotto_figures/kinetics_figure.py#kinetics_figure"
+        for name in ("line_band", "scatter_fit", "points_mean", "box_points")
+    },
+    "script": "runtime:fig1_kinetics.py#Fig1_kinetics",
+}
+#: 副本自己的环境决定记进项目设置时的 trigger（只出现在副本路径名下；关副本时连同整条项目设置一起删）
+ENV_TRIGGER = "onboarding_stage"
 #: 属主记录（放在 `<模板>/` 这一层，不在项目目录里，项目刷新不会把它当素材）
 OWNER_FILE = ".owner.json"
 #: 属主记录的年龄上限：超过就当无主（进程号会被复用；一次引导走不了这么久）
@@ -204,16 +214,17 @@ def prepare_copy(name: object) -> Path:
 
 # ---------------------------------------------------------------- 助手站的示例建议
 #: 助手站演示用的几条**示例**建议（都标「示例」、都不经模型）。按副本此刻的图挑第一条**仍然成立**的
-#: （用户在精修站已经自己改掉的那一项不再出）；形状即 `changeplan.host_proposal` 收的待办。
+#: （用户在精修站已经自己改掉的那一项不再出）。改动写成紧凑的 `(gid, 属性, 值)`，取用时由 `_changes()` 转成
+#: `changeplan.host_proposal` 收的补丁记录——它们是演示用的补丁，不是 manifest 字段，所以不写成字段字面量。
 EXAMPLES: tuple[dict, ...] = (
     {
         "label": "示例：坐标轴标题改为常规字重",
         "short": "标题常规字重",
         "why": "多数期刊的坐标轴标题不加粗，与正文字重一致。",
         "kind": "figure",
-        "changes": (
-            {"gid": "axes_0.xlabel", "prop": "weight", "value": "normal"},
-            {"gid": "axes_0.ylabel", "prop": "weight", "value": "normal"},
+        "edits": (
+            ("axes_0.xlabel", "weight", "normal"),
+            ("axes_0.ylabel", "weight", "normal"),
         ),
     },
     {
@@ -221,9 +232,9 @@ EXAMPLES: tuple[dict, ...] = (
         "short": "刻度朝外",
         "why": "刻度线朝外不压数据点，靠近坐标轴的点更容易看清。",
         "kind": "figure",
-        "changes": (
-            {"gid": "axes_0.xticks", "prop": "direction", "value": "out"},
-            {"gid": "axes_0.yticks", "prop": "direction", "value": "out"},
+        "edits": (
+            ("axes_0.xticks", "direction", "out"),
+            ("axes_0.yticks", "direction", "out"),
         ),
     },
     {
@@ -231,9 +242,20 @@ EXAMPLES: tuple[dict, ...] = (
         "short": "图例字号统一",
         "why": "图中文字字号统一，排版更整齐。",
         "kind": "figure",
-        "changes": ({"gid": "axes_0.legend", "prop": "fontsize", "value": 9.0},),
+        "edits": (("axes_0.legend", "fontsize", 9.0),),
     },
 )
+
+
+def _changes(edits) -> list[dict]:
+    """紧凑的 `(gid, 属性, 值)` → `host_proposal` 收的补丁记录。"""
+    return [dict(zip(("gid", "prop", "value"), e, strict=True)) for e in edits]
+
+
+def _todo(ex: dict, edits) -> dict:
+    out = {k: v for k, v in ex.items() if k != "edits"}
+    out["changes"] = _changes(edits)
+    return out
 
 
 def pick_example(manifest: object) -> dict:
@@ -250,12 +272,7 @@ def pick_example(manifest: object) -> dict:
             if isinstance(f, dict):
                 current[(e.get("gid"), f.get("prop"))] = f.get("value")
     for ex in EXAMPLES:
-        live = [
-            dict(c)
-            for c in ex["changes"]
-            if (c["gid"], c["prop"]) in current and current[(c["gid"], c["prop"])] != c["value"]
-        ]
+        live = [e for e in ex["edits"] if (e[0], e[1]) in current and current[(e[0], e[1])] != e[2]]
         if live:
-            return {**ex, "changes": live}
-    first = EXAMPLES[0]
-    return {**first, "changes": [dict(c) for c in first["changes"]]}
+            return _todo(ex, live)
+    return _todo(EXAMPLES[0], EXAMPLES[0]["edits"])

@@ -25,7 +25,11 @@ from tavotto.engine import (
     changeplan as cp,
     config as engine_config,
     onboardingstage as st,
+    pool as engine_pool,
+    prewarm as engine_prewarm,
     project_watch as engine_watch,
+    projectenv as engine_projectenv,
+    runtime as engine_runtime,
 )
 
 PNG = base64.b64decode(
@@ -41,6 +45,19 @@ def data_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(m, "AUTOSAVE_DIR", d / "layouts" / "_autosave")
     monkeypatch.setattr(m, "BAKED_DIR", d / "baked_overrides")
     return d
+
+
+@pytest.fixture(autouse=True)
+def warm_ups(monkeypatch):
+    """开副本时的后台热身（落环境决定 + 预热）默认只记下、不跑：真跑会体检解释器、起 worker。
+    热身本身由下面「预热」那一节的用例按需同步调用 `m._stage_warm_up` 来量。"""
+    calls: list[tuple] = []
+    monkeypatch.setattr(
+        m, "_start_stage_warm_up", lambda ctx, name: calls.append((ctx, name, m._STAGE_GEN[0]))
+    )
+    engine_prewarm.PREWARM.reset()
+    yield calls
+    engine_prewarm.PREWARM.reset()
 
 
 @pytest.fixture
@@ -469,3 +486,160 @@ def test_escape_hatch_makes_open_and_suggest_unavailable_but_close_still_works(
 def test_escape_hatch_only_recognises_exactly_1(client, monkeypatch, value):
     monkeypatch.setenv(st.DISABLE_ENV, value)
     assert _open(client).status_code == 200
+
+
+# --------------------------------------------------------------------------- 预热（副本自己的环境决定 + 服务端预热）
+def _config_without(path) -> dict:
+    """整份配置，去掉某一个项目路径名下的那条（副本自己的）。"""
+    cfg = json.loads(json.dumps(engine_config.load()))
+    cfg["projects"].pop(str(Path(path)), None)
+    return cfg
+
+
+@pytest.fixture
+def warm_env(monkeypatch):
+    """内置 runtime 指向本进程的解释器；预热登记只记下参数，不真起会话。"""
+    import sys
+
+    monkeypatch.setattr(engine_runtime, "bundled_python", lambda: sys.executable)
+    prewarms: list[tuple] = []
+
+    def fake_prewarm(ctx, rel_id):
+        prewarms.append((str(ctx.path), rel_id))
+        return {"status": "started"}
+
+    monkeypatch.setattr(m, "_prewarm_figure", fake_prewarm)
+    return prewarms
+
+
+@pytest.mark.parametrize("name", st.TEMPLATES)
+def test_prewarm_figure_of_every_template_is_a_script_in_that_template(name):
+    script = st.PREWARM_FIGURE[name].removeprefix("runtime:").split("#", 1)[0]
+    assert (st.template_dir(name) / script).is_file()
+
+
+def test_open_settles_only_the_copys_own_environment_and_prewarms_its_figure(
+    client, tmp_path, warm_ups, warm_env
+):
+    import sys
+
+    mine = _user_project(tmp_path)
+    assert client.post("/api/projects/open", json={"path": str(mine)}).status_code == 200
+    engine_projectenv.remember(mine, sys.executable, automatic=True, trigger="first_open")
+    before_mine = json.loads(json.dumps(engine_config.project_settings(str(mine))))
+
+    resp = _open(client, "script")
+    assert resp.status_code == 200
+    copy = st.copy_path("script")
+    before = _config_without(copy)
+    [(ctx, name, gen)] = warm_ups
+    assert name == "script" and Path(ctx.path) == copy
+    m._stage_warm_up(ctx, name, gen)
+
+    record = engine_projectenv.remembered_record(copy)
+    assert record is not None and record["path"] == sys.executable
+    assert record["automatic"] is False and record["trigger"] == st.ENV_TRIGGER
+    # 全局设置与用户项目的环境决定逐字不变：配置里除了副本那一条，一个字节都没动
+    assert _config_without(copy) == before
+    assert engine_config.project_settings(str(mine)) == before_mine
+    assert warm_env == [(str(copy), st.PREWARM_FIGURE["script"])]
+
+
+def test_a_global_explicit_interpreter_wins_and_the_copy_gets_no_record(
+    client, warm_ups, warm_env, monkeypatch
+):
+    monkeypatch.setattr(engine_pool, "machine_chosen_interpreter", lambda path: False)
+    assert _open(client).status_code == 200
+    before = engine_config.load()
+    [(ctx, name, gen)] = warm_ups
+    m._stage_warm_up(ctx, name, gen)
+    assert engine_projectenv.remembered_record(st.copy_path("line_band")) is None
+    assert engine_config.load() == before
+
+
+def test_warm_up_failures_never_reach_open(client, monkeypatch):
+    def boom(ctx, name):
+        raise RuntimeError("warm-up exploded")
+
+    monkeypatch.setattr(m, "_start_stage_warm_up", boom)
+    assert _open(client).status_code == 200
+
+
+def test_a_failing_prewarm_is_swallowed(client, warm_ups, warm_env, monkeypatch):
+    def boom(ctx, rel_id):
+        raise RuntimeError("prewarm exploded")
+
+    monkeypatch.setattr(m, "_prewarm_figure", boom)
+    assert _open(client).status_code == 200
+    [(ctx, name, gen)] = warm_ups
+    m._stage_warm_up(ctx, name, gen)  # 不抛
+
+
+def test_escape_hatch_never_warms_up(client, warm_ups, warm_env, monkeypatch):
+    assert _open(client).status_code == 200
+    [(ctx, name, gen)] = warm_ups
+    monkeypatch.setenv(st.DISABLE_ENV, "1")
+    assert _open(client, "script").status_code == 503
+    assert len(warm_ups) == 1  # 不可用的 open 不起热身
+    m._stage_warm_up(ctx, name, gen)  # 逃生口在热身开始前打开：什么都不做
+    assert warm_env == []
+    assert engine_projectenv.remembered_record(st.copy_path("line_band")) is None
+
+
+def test_a_warm_up_that_outlives_its_copy_does_nothing(client, warm_ups, warm_env):
+    assert _open(client).status_code == 200
+    [(ctx, name, gen)] = warm_ups
+    assert client.post("/api/onboarding-stage/close").status_code == 200
+    m._stage_warm_up(ctx, name, gen)  # 副本已关：代变了
+    assert warm_env == []
+    assert str(Path(st.copy_path("line_band"))) not in engine_config.load()["projects"]
+
+
+def test_close_drops_the_copys_settings_and_lets_the_next_copy_prewarm_again(
+    client, warm_ups, warm_env
+):
+    assert _open(client).status_code == 200
+    copy = st.copy_path("line_band")
+    [(ctx, name, gen)] = warm_ups
+    m._stage_warm_up(ctx, name, gen)
+    assert str(Path(copy)) in engine_config.load()["projects"]
+    engine_prewarm.PREWARM._attempted.add((str(copy), st.PREWARM_FIGURE["line_band"]))
+
+    assert client.post("/api/onboarding-stage/close").status_code == 200
+    assert str(Path(copy)) not in engine_config.load()["projects"]
+    assert engine_projectenv.remembered_record(copy) is None
+    assert engine_prewarm.PREWARM._attempted == set()
+
+
+def test_close_while_the_copy_is_prewarming_still_collects_its_worker(
+    client, warm_ups, monkeypatch
+):
+    """预热正在取会话时关副本：等它收尾；等不到就在它结束之后再收这个路径的 worker（不留孤儿进程）。"""
+    assert _open(client).status_code == 200
+    copy = str(st.copy_path("line_band"))
+    release = threading.Event()
+    started = threading.Event()
+
+    def slow_work():
+        started.set()
+        release.wait(10)
+
+    assert engine_prewarm.PREWARM.request((copy, "fig"), slow_work, alive=0, cap=4) == "started"
+    assert started.wait(5)
+    shut: list[str] = []
+    real_shutdown = engine_pool.shutdown_all
+    monkeypatch.setattr(
+        engine_pool,
+        "shutdown_all",
+        lambda path, wait=False: shut.append(str(path)) or real_shutdown(path, wait=wait),
+    )
+    monkeypatch.setattr(m, "_STAGE_PREWARM_JOIN_S", 0.05)
+
+    assert client.post("/api/onboarding-stage/close").get_json() == {"closed": 1}
+    release.set()
+    for _ in range(100):
+        if shut.count(copy) >= 2:  # close_project 收一次 + 预热结束后收尾线程再收一次
+            break
+        time.sleep(0.05)
+    assert shut.count(copy) >= 2
+    assert engine_prewarm.PREWARM.in_flight() is None

@@ -10291,13 +10291,93 @@ def _purge_stage_project_data(pid: str) -> None:
         pass
 
 
+#: 副本的「代」：每次关副本加一。开副本时起的后台热身线程带着开时的代，落环境决定 / 登记预热之前在 `_STAGE_LOCK`
+#: 里核一次——副本在这期间被关掉（代变了）就什么都不做，不给已删掉的副本写记录、起 worker。
+_STAGE_GEN = [0]
+#: 关副本时等正在跑的那一路预热收尾的上限（秒）：等到了，它取到的 worker 由 `close_project` 一并收掉；等不到就交给
+#: 收尾线程，在预热结束后再收这个路径的 worker
+_STAGE_PREWARM_JOIN_S = 10.0
+
+
+def _stage_settle_environment(path: Path) -> bool:
+    """把**副本自己的**环境决定落成内置运行时（默认链条此刻挑中的那条，装好的应用里就是内置 runtime）。
+
+    只写副本路径名下的项目设置（`projectenv.remember`，`automatic=False`：副本的环境由产品定，不让自动检测替它换），
+    全局设置、用户项目的记录一概不碰。全局显式选择（环境变量 / 设置里指定的）在生效时它压过项目级决定，副本就跟着它走、
+    这里不写。回写了没有。"""
+    if not engine_pool.machine_chosen_interpreter(path):
+        return False
+    python = engine_runtime.bundled_python() or engine_pool.select_worker_python()[0]
+    return engine_projectenv.remember(
+        path,
+        python,
+        automatic=False,
+        trigger=engine_onboardingstage.ENV_TRIGGER,
+        only_if=lambda record: record is None,
+    )
+
+
+def _stage_warm_up(ctx, name: str, gen: int) -> None:
+    """开副本之后的后台热身（不挡 open 的返回，任何失败只记日志）：落副本自己的环境决定 → 为模板那张图预热渲染会话。"""
+    try:
+        if engine_onboardingstage.disabled():
+            return
+        with _STAGE_LOCK:
+            if _STAGE_GEN[0] != gen:
+                return
+        # 选默认链条可能要体检解释器（起子进程）：在锁外做；写记录与登记预热回到锁里，与关副本互斥
+        if engine_runtime.bundled_python() is None:
+            engine_pool.select_worker_python()  # 结果有进程内缓存，下面落决定时再取是现成的
+        with _STAGE_LOCK:
+            if _STAGE_GEN[0] != gen:
+                return
+            _stage_settle_environment(ctx.path)
+            with bound_project(ctx):
+                result = _prewarm_figure(ctx, engine_onboardingstage.PREWARM_FIGURE[name])
+        LOG.info("新手引导副本预热: %s %s", name, result)
+    except Exception:  # noqa: BLE001 —— 热身是旁路：失败了第一次渲染照常冷启动
+        LOG.info("新手引导副本预热失败（已忽略）", exc_info=True)
+
+
+def _start_stage_warm_up(ctx, name: str) -> None:
+    threading.Thread(
+        target=_stage_warm_up,
+        args=(ctx, name, _STAGE_GEN[0]),
+        daemon=True,
+        name="tavotto-stage-warm",
+    ).start()
+
+
+def _settle_stage_prewarm(paths: list[str]) -> None:
+    """关副本前：正在为副本跑的那一路预热先等它收尾（它取到的 worker 随后由 `close_project` 收掉）；等不到就交给收尾线程，
+    预热结束后再收这个路径的 worker。之后忘掉副本路径的「已预热」记录，下一次打开同一个固定路径还能重新预热。"""
+    flight = engine_prewarm.PREWARM.in_flight()
+    if flight is not None and flight[0] and flight[0][0] in paths:
+        key, thread = flight
+        thread.join(_STAGE_PREWARM_JOIN_S)
+        if thread.is_alive():
+
+            def reap() -> None:
+                thread.join()
+                engine_pool.shutdown_all(key[0], wait=True)
+
+            threading.Thread(target=reap, daemon=True, name="tavotto-stage-reap").start()
+    engine_prewarm.PREWARM.forget(lambda key: engine_onboardingstage.is_stage_path(key[0]))
+
+
 def _close_stage_copies() -> int:
-    """关掉全部引导副本项目、清它们的派生物、删副本目录（别的活着的进程的副本不动）。回关掉的项目数。"""
+    """关掉全部引导副本项目、清它们的派生物与副本自己的项目设置（含环境决定）、删副本目录（别的活着的进程的副本不动）。
+    回关掉的项目数。调用方持 `_STAGE_LOCK`。"""
+    _STAGE_GEN[0] += 1
+    ctxs = _stage_ctxs()
+    _settle_stage_prewarm([str(c.path) for c in ctxs])
     closed = 0
-    for ctx in _stage_ctxs():
+    for ctx in ctxs:
         if close_project(ctx.id):
             closed += 1
         _purge_stage_project_data(ctx.id)
+        engine_projectenv.forget(ctx.path)
+        engine_config.drop_project_settings(str(ctx.path))
     engine_onboardingstage.remove_copies()
     return closed
 
@@ -10310,7 +10390,9 @@ def _sweep_onboarding_stage() -> None:
         # 共用数据目录的另一个 Tavotto 进程正用着引导副本：它的派生物（同一个固定 id）不动，只清无主的目录
         if not engine_onboardingstage.busy():
             for name in engine_onboardingstage.TEMPLATES:
-                _purge_stage_project_data(_project_id(engine_onboardingstage.copy_path(name)))
+                copy = engine_onboardingstage.copy_path(name)
+                _purge_stage_project_data(_project_id(copy))
+                engine_config.drop_project_settings(str(copy))
         engine_onboardingstage.remove_copies()
     except Exception:  # noqa: BLE001 —— 清扫失败不挡启动
         LOG.warning("清理新手引导副本失败", exc_info=True)
@@ -10352,6 +10434,13 @@ def api_onboarding_stage_open():
             LOG.warning("打开新手引导副本失败", exc_info=True)
             _close_stage_copies()
             return _stage_error("stage_open_failed")
+        # 副本自己的环境决定 + 为模板那张图预热：后台做，不挡这次返回；失败只记日志
+        try:
+            ctx = next(iter(_stage_ctxs()), None)  # 之前开着的副本刚被关掉，此刻只有这一份
+            if ctx is not None:
+                _start_stage_warm_up(ctx, name)
+        except Exception:  # noqa: BLE001
+            LOG.info("新手引导副本预热未能启动（已忽略）", exc_info=True)
     resp = jsonify({"project": status})
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -13136,33 +13225,38 @@ def api_engine_prewarm():
     rel_id = body.get("id", "")
     if not isinstance(rel_id, str) or not rel_id:
         return jsonify({"status": "skipped", "reason": "no_id"})
-    ctx = current_ctx()
+    return jsonify(_prewarm_figure(current_ctx(), rel_id))
+
+
+def _prewarm_figure(ctx, rel_id: str) -> dict:
+    """为 `ctx` 这个项目里的 `rel_id` 这张图登记一次后台预热（`/api/engine/prewarm` 与新手引导副本共用）。
+    判定同步做（只读、不起进程），取会话在后台线程里；任何失败静默。回 `{status[, reason]}`。"""
     try:
         # 项目的解释器还没定下来时不预热：取会话会先走「换不换解释器」的决定（体检候选、记住 / 采用项目环境），
         # 那是写用户配置的动作，不该发生在用户什么都没点的时候。已定的项目取会话只复用这个决定。
         if engine_pool.peek_project_resolution(str(ctx.path)) is None:
-            return jsonify({"status": "skipped", "reason": "environment_undecided"})
+            return {"status": "skipped", "reason": "environment_undecided"}
         if engine_runtimeasset.is_runtime_id(rel_id):
             info = _resolve_runtime_asset(rel_id)
             if info is None:
-                return jsonify({"status": "skipped", "reason": "unknown"})
+                return {"status": "skipped", "reason": "unknown"}
             if (
                 engine_enginesession.profile_of(str(ctx.path), rel_id)
                 != engine_enginesession.PROFILE_SAFE
             ):
-                return jsonify({"status": "skipped", "reason": "native"})
+                return {"status": "skipped", "reason": "native"}
             script = info["script"]
         else:
             panel = _disk_panel(safe_resolve(rel_id))[1]
             if panel is None:
-                return jsonify({"status": "skipped", "reason": "not_script"})
+                return {"status": "skipped", "reason": "not_script"}
             script = panel["script"]
         # 环境决定必须是纯空操作（只读判据）：真决定会体检候选、跑项目自带的解释器、写项目记录。
         # 池里 `PURPOSE_PREWARM` 在跑 deciders 之前还有一道同判据的硬挡，这里只是让响应早点说明
         if not engine_pool.environment_decision_is_noop(str(ctx.path), script):
-            return jsonify({"status": "skipped", "reason": "environment_needs_decision"})
+            return {"status": "skipped", "reason": "environment_needs_decision"}
     except Exception:  # noqa: BLE001 —— 预热是旁路，解析不了就不预热
-        return jsonify({"status": "skipped", "reason": "unresolvable"})
+        return {"status": "skipped", "reason": "unresolvable"}
 
     def work():
         with bound_project(ctx), engine_pool.acquire_purpose(engine_pool.PURPOSE_PREWARM):
@@ -13175,7 +13269,7 @@ def api_engine_prewarm():
         # 上限唯一出处 `max_alive()`（ADR 0159，按内存自适应）；它不能在持 `_lock` 时调——这里在锁外
         cap=engine_pool.max_alive() - 1,
     )
-    return jsonify({"status": status})
+    return {"status": status}
 
 
 @app.post("/api/engine/render")
