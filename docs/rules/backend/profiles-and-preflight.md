@@ -93,7 +93,7 @@ order: 260
   （含仓库里其它含柱真脚本的防误报扫描），它重出的 `tests/golden/bar_baseline_real.json`（带那几个 editable 字段）由
   `web/src/lib/preflight.barBaseline.test.ts` 消费。已知会报、规格未裁决的写法（维护者待定，不加特例）：inset 放大图、
   断轴图的上半幅、逐柱循环画的瀑布 / 甘特图（每个容器只有一根柱，天然有「共同基线」）。
-- **`legend-style-mismatch`（图例示意与它代表的曲线 / 柱看得见的样式不一致；维护者 2026-11-28 真机提出，严重度 / 归类 / 1.0 豁免待维护者定，暂登记 warn、`fix: none`、问题面板归 `color`）**：
+- **`legend-style-mismatch`（图例示意与它代表的曲线 / 柱看得见的样式不一致；维护者 2026-11-28 真机提出，严重度 / 归类 / 1.0 豁免待维护者定，暂登记 warn、问题面板归 `color`；`fix: user_choice`——单项按钮「让图例跟随曲线」（ADR 0219 §四）：删该项 `handle_*` 并写 `binding = follow_source`，与检查器「恢复跟随」共用 `legendModel.followSourcePlan`，只在 `legend_entry.source_gid` == `legend_style_source`（写入后跟随的就是核实的那条曲线）且该项有 `binding` 字段时给，由 `validation.buildIssue` 校验；不进批量）**：
   **只在确证来源时判**（ADR 0219 §一「两档把握」，#2342 维护者实测：独立设计的绿色 `Blank` 代理图例被当成错、建议跟随蓝色曲线）：
   确证 = `figcapture.install_legend_capture` 在图例创建时记下这一项**实际传入**的 handle 对象，且它按对象身份恰好是同一坐标轴（`fig.legend` 为所属 (Sub)Figure）里已登记、
   确实画在坐标轴上的系列（`legendmodel.bind_verified_sources`，写 `verified_sources` / `verified_gids`）。`legend_entry.source_gid` /

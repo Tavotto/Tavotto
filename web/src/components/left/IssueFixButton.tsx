@@ -1,7 +1,8 @@
 import { useMemo } from 'react'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { fixOptions } from '@/lib/issueFix'
+import { fixOptions, SINGLE_ACTION_RULES } from '@/lib/issueFix'
+import { fixLabel } from '@/lib/validationText'
 import { resolveDocumentSpec } from '@/lib/specBinding'
 import { cn } from '@/lib/utils'
 import type { ValidationIssue } from '@/lib/validation'
@@ -64,7 +65,7 @@ export function FixButton({
       <Tip label={pr('fixNativeUnsupported', { product: PRODUCT_NAME })}>
         <span className={cn('shrink-0', className)} tabIndex={0} data-fix-native-unsupported>
           <Button size="sm" variant={variant} disabled>
-            {pr(issue.fixKind === 'safe_auto' ? 'fix' : 'fixChoose')}
+            {fixLabel(issue)}
           </Button>
         </span>
       </Tip>
@@ -85,6 +86,22 @@ export function FixButton({
     )
   }
   const options = fixOptions(issue, profile)
+  if (options.length === 1 && SINGLE_ACTION_RULES.includes(issue.ruleCode)) {
+    // 只有一个动作的单项修复（图例跟随曲线，ADR 0219）：直接一颗按钮写明动作，不出「选择修复」菜单
+    const only = options[0]
+    return (
+      <Button
+        size="sm"
+        variant={variant}
+        data-issue-fix="single"
+        className={cn('shrink-0', className)}
+        disabled={fixing}
+        onClick={() => void runFix(issue, only.choice)}
+      >
+        {pr(`fixOption.${only.labelKey}`, only.params)}
+      </Button>
+    )
+  }
   return (
     <Menu
       width={180}

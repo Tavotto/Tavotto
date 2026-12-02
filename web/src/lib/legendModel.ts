@@ -172,12 +172,42 @@ export function hasStyleOverride(panel: PanelObject, gid: string): boolean {
 export function restoreFollowPlan(
   el: ManifestElement,
 ): { remove: { gid: string; prop: string }[]; set: PanelOverride[] } {
-  const info = el.legend_entry
-  const remove = LEGEND_ENTRY_STYLE_PROPS.map((prop) => ({ gid: el.gid, prop }))
-  if (info?.binding_default === 'custom') {
-    return { remove, set: [{ gid: el.gid, prop: 'binding', value: 'follow_source' }] }
+  return followSourcePlan(el.gid, el.legend_entry?.binding_default)
+}
+
+/**
+ * `restoreFollowPlan` 的按 gid 版本：问题面板「让图例跟随曲线」（ADR 0219 §四）手里只有 gid 与脚本原样的绑定。
+ * 脚本原样是跟随的 → 删 binding override（回到「没表态」）；其余（custom / 缺席）→ 显式写一条
+ * `binding = follow_source`。两条路都先删掉全部 handle_*（只写 binding 修不好：handle_* 在就仍是 custom）。
+ */
+export function followSourcePlan(
+  gid: string,
+  bindingDefault: unknown,
+): { remove: { gid: string; prop: string }[]; set: PanelOverride[] } {
+  const remove = LEGEND_ENTRY_STYLE_PROPS.map((prop) => ({ gid, prop }))
+  if (bindingDefault !== 'follow_source') {
+    return { remove, set: [{ gid, prop: 'binding', value: 'follow_source' }] }
   }
-  return { remove: [...remove, { gid: el.gid, prop: 'binding' }], set: [] }
+  return { remove: [...remove, { gid, prop: 'binding' }], set: [] }
+}
+
+/**
+ * 问题面板「让图例跟随曲线」能不能给：写入后图例项跟随的曲线（0034 的编辑绑定 `legend_entry.source_gid`，
+ * 可能是按样式 / 标签猜的）必须就是这次核实的那一条（`legend_style_source`，worker 确证，ADR 0219）。
+ * 不一致、没有绑定、这一项没有 `binding` 字段（编辑不了）→ `null`，不出按钮。
+ * 返回脚本原样的绑定（`followSourcePlan` 要用），缺席记 `'unknown'`。纯函数。
+ */
+export function legendFollowTarget(
+  manifest: { elements?: readonly ManifestElement[] } | null | undefined,
+  gid: string,
+  verifiedSource: unknown,
+): { bindingDefault: string } | null {
+  if (typeof verifiedSource !== 'string' || !verifiedSource) return null
+  const el = manifest?.elements?.find((e) => e.gid === gid)
+  const info = el?.legend_entry
+  if (!el || !info?.source_gid || info.source_gid !== verifiedSource) return null
+  if (!el.editable.some((f) => f.prop === 'binding')) return null
+  return { bindingDefault: info.binding_default ?? 'unknown' }
 }
 
 /**

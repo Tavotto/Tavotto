@@ -45,7 +45,7 @@ markupsafe、nacl、pikepdf、pypdfium2_raw、uharfbuzz 等约 20 个，外加 `
   这些文件本项目一个字节都不改，所以签名仍有效；被改过 Windows 会判 HashMismatch，复验照样红。
 - **其余一律由本项目证书签名**，包括第三方开源组件的原生文件。这份签名表示「这份字节是本次构建从锁定的版本取来、未经改动地随 Tavotto 发出」，
   **不表示这些组件是本项目写的**（`docs/code-signing-policy.md` 同步改了措辞）。
-- **验收 fail-closed**：每个 PE 必须 `Valid`，且 Valid 必须来自文件里的内嵌签名（`Get-AuthenticodeSignature` 对本机目录签名的文件也报 Valid，那份签名不随文件走，不算）；
+- **验收 fail-closed**：每个 PE 必须 `Valid`，且文件字节里必须带证书表（内嵌签名；`Get-AuthenticodeSignature` 对只有本机目录签名的文件也报 Valid，那份签名不随文件走，不算）。字节里有证书表而 Windows 报的类型是 Catalog 时，另行独立验内嵌签名，有效且内嵌签名者在上游闭集里才放行（见「首次真签演练」）；
   签名者等于 `vars.CERTUM_SIGNER_SUBJECT` 的必须带 RFC 3161 时间戳；其余签名者必须落在上游闭集里；本项目签名的个数不低于下限（防「根目录给错、一个 PE 都没扫到也算通过」）。
 - **显式豁免**（`UNSIGNED_EXEMPTIONS`，只在复验解开的安装包时生效，按相对路径精确点名、只豁免 NotSigned）：`$PLUGINSDIR/nsExec.dll`，理由见「已知缺口」。
   点名的文件不存在或已带签名都判红——过期的豁免必须删。
@@ -118,3 +118,17 @@ markupsafe、nacl、pikepdf、pypdfium2_raw、uharfbuzz 等约 20 个，外加 `
 3. 演练产物在**开着智能应用控制的 Windows 11 真机**、或加载了微软 `SmartAppControlAuditNoISG` 审计策略的机器上装一遍、开图渲染一次、导出一次；
    事件查看器 `Microsoft-Windows-CodeIntegrity/Operational` 里，Tavotto 安装目录下 **零 3076 / 3077 事件**才算验收。nsExec.dll 的那一条单独记录结果。
 4. 演练若在某个已知未验项上红，按红的位置改，不放宽复验判据；要放宽（加豁免、改闭集）另走维护者拍板。
+
+## 首次真签演练（2026-12-02，run 46814531830，publish=false，main @ 98c25f125）
+
+- **S1 通过**：271 个未签名 PE 约 6 分钟签完（每个约 1.3 秒，一次登录），含带尾部附加数据的 PyInstaller 两个 exe 与 6 个 pip 启动器；
+  「验内层签名」里 Windows 对这 271 个全部判 Valid、签名者是本项目证书、带时间戳。CI 构建树共 373 个 PE，上游签名者与 0.21.2 的闭集一致
+  （Python Software Foundation 52、Microsoft Corporation 43、Microsoft Windows Software Compatibility Publisher 3）。
+- **「验内层签名」红在判据上，不在签名上**：`VCRUNTIME140.dll` / `VCRUNTIME140_1.dll`（sidecar 与内置 runtime 各一份，共 4 个）字节里带微软的内嵌签名，
+  但托管 runner 上装着同一份运行库，`Get-AuthenticodeSignature` 报的 `SignatureType` 是 Catalog。原判据把「类型是 Catalog」一律当作没有内嵌签名。
+  改为：字节里没有证书表仍然不算；字节里有证书表而类型报 Catalog 的，**独立验随文件走的那份内嵌签名**——目录命中只证明不含证书表的映像哈希、
+  报的签名者也是目录的签名者，证书表坏了或被换掉它照样 Valid，到没有那份目录的用户机器上就是签名无效。所以对这类文件另用 `WinVerifyTrust`
+  （`WTD_CHOICE_FILE`，不查目录、不联网查吊销）判内嵌签名，并取内嵌签名者：内嵌签名有效且内嵌签名者在上游闭集里才放行，没采到就拒绝；
+  本项目证书被报成 Catalog 一律拒绝（Codex 在 #2504 上的 P1）。
+- 冒烟、打包（signCommand）、安装树复验这几步本次没有走到，仍未验证。
+
