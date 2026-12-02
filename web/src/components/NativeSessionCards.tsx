@@ -1,7 +1,7 @@
 import { NativeGgplotDialogHost } from './left/NativeGgplotDialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, CircleAlert, CircleCheck, Pause, Play, Sparkles, TriangleAlert, Unplug, X } from '@/components/ui/icons'
+import { Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Pause, Play, Sparkles, TriangleAlert, Unplug, X } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import {
@@ -98,9 +98,10 @@ function RFixBody({ fixKey, onClose }: { fixKey: string; onClose: () => void }) 
   return (
     <div data-ai-fix-phase={fix.phase} data-ai-fix-card={fix.card?.kind ?? ''}>
       <header className="flex items-start gap-2.5">
+        {/* 进行中的转圈由下面的任务清单负责，标题这里不再转第二个；没修好 / 修复出错与失败卡同一颗提示图标 */}
         <IconSlot className="text-sm">
-          {fix.phase === 'running' || fix.phase === 'starting'
-            ? <Spinner size={ICON_SIZE.sm} className="text-ink-3" />
+          {fix.phase === 'done' || fix.phase === 'busy' || fix.phase === 'unavailable'
+            ? <CircleAlert size={ICON_SIZE.sm} className="shrink-0 text-danger" />
             : <Sparkles size={ICON_SIZE.sm} className="shrink-0 text-accent" />}
         </IconSlot>
         <p className="min-w-0 flex-1 break-words text-sm font-medium text-ink" aria-live="polite">{ui.title}</p>
@@ -113,8 +114,15 @@ function RFixBody({ fixKey, onClose }: { fixKey: string; onClose: () => void }) 
       {(ui.details || ui.ghost || ui.primary) && (
         <div className="mt-2 flex items-center gap-2 pl-[26px]">
           {ui.details && (
-            <button type="button" className="text-xs text-ink-3 hover:text-ink" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            // 与准备卡的「详情」同一副：与右侧按钮同字号，带展开箭头
+            <button
+              type="button"
+              className="flex items-center gap-0.5 rounded-sm text-sm text-ink-3 outline-none hover:text-ink-2 focus-visible:focus-ring"
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+            >
               {translate('prep.card.details', { ns: 'workspace' })}
+              {open ? <ChevronUp size={ICON_SIZE.sm} /> : <ChevronDown size={ICON_SIZE.sm} />}
             </button>
           )}
           <span className="flex-1" />
