@@ -655,6 +655,16 @@ test('guarded PNG: a dependency gate opens one-click repair and completion resum
   const a = await app({ figures: source.figures })
   const data = await seed(page.request, a.baseURL, ['a'], 'guarded-png-dependency-repair')
   const traffic = watchRenders(page)
+  // TEMP(#2450 Windows 诊断，查明后删)：保存链路上每个请求的结局 + 页面报错
+  const diag: string[] = []
+  const t0 = Date.now()
+  const note = (line: string) => diag.push(`${((Date.now() - t0) / 1000).toFixed(1)}s ${line}`)
+  const saveChain = (u: string) => /\/api\/(autosave|layout-session)/.test(new URL(u).pathname)
+  page.on('request', r => { if (saveChain(r.url()) && r.method() !== 'GET' || /project-file/.test(r.url())) note(`→ ${r.method()} ${new URL(r.url()).pathname}`) })
+  page.on('response', r => { if (saveChain(r.url()) && r.request().method() !== 'GET' || /project-file/.test(r.url())) note(`← ${r.status()} ${r.request().method()} ${new URL(r.url()).pathname}`) })
+  page.on('requestfailed', r => { if (saveChain(r.url()) || /project-file/.test(r.url())) note(`✗ ${r.method()} ${new URL(r.url()).pathname} ${r.failure()?.errorText}`) })
+  page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') note(`console.${m.type()} ${m.text().slice(0, 300)}`) })
+  page.on('pageerror', e => note(`pageerror ${String(e).slice(0, 300)}`))
   const planId = 'png-entry-repair'
   const requirements = ['ovito']
   const joint = {
@@ -724,7 +734,13 @@ test('guarded PNG: a dependency gate opens one-click repair and completion resum
   await repair.click()
   await expect(dialog).toHaveCount(0)
   await exact(page, 'a')
-  await expect.poll(async () => (await data.savedPanel('a')).artifactValidation, {timeout: 30_000}).toEqual(source.guard)
+  try {
+    await expect.poll(async () => (await data.savedPanel('a')).artifactValidation, {timeout: 30_000}).toEqual(source.guard)
+  } catch (error) {
+    const chips = await page.locator('[data-save-state]').evaluateAll(els => els.map(e => `${e.getAttribute('data-save-shown') ?? ''}|${(e.textContent ?? '').trim()}`))
+    console.log(`[2450-diag] save chips: ${JSON.stringify(chips)}\n[2450-diag] ${diag.join('\n[2450-diag] ')}`)
+    throw error
+  }
   const adopted = await data.savedPanel('a')
   expect(adopted.artifactValidation).toEqual(source.guard)
   expect(adopted.overrides).toEqual([FRAME])
