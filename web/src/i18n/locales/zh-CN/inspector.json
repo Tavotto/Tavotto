@@ -105,6 +105,7 @@
       "summaryChanged_other": "已修改 {{count}} 项",
       "fill": "填充",
       "line": "外框",
+      "width": "线宽",
       "strokeArrow": "箭头与强调箭头的线宽（pt）",
       "strokeContainer": "容器线的线宽（pt）",
       "strokeRole": "该角色外框的线宽（pt）",

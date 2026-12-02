@@ -108,6 +108,7 @@
       "summaryChanged_other": "{{count}} changed",
       "fill": "Fill",
       "line": "Outline",
+      "width": "Width",
       "strokeArrow": "Line width of arrows and accent arrows (pt)",
       "strokeContainer": "Line width of container lines (pt)",
       "strokeRole": "Line width of this role's outline (pt)",

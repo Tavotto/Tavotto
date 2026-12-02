@@ -125,7 +125,7 @@ describe('画布页「样式变量」面板', () => {
   it('列头是「填充」「外框」；外框列的色块是方环（颜色在 4px 粗边上、中间镂空），填充列与单色行保持实心', () => {
     act(() => fold().click())
     const heads = [...panel().querySelectorAll('.type-caption')].map((e) => e.textContent)
-    expect(heads).toEqual(['填充', '外框'])
+    expect(heads).toEqual(['填充', '外框', '线宽']) // 三列列头：填充 | 外框 | 线宽
     const accent = container.querySelector<HTMLElement>('[data-style-token-role="accent"]')!
     const rings = accent.querySelectorAll<HTMLElement>('[data-ring]')
     expect(rings).toHaveLength(1) // 只有外框列

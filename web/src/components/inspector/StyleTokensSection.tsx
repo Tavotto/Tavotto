@@ -150,10 +150,13 @@ export function StyleTokensRows() {
         />
       </Row>
       {divider}
-      {/* 第一段：六个角色，每个两个色块（填充 = 实心，外框 = 方环；两列的小标题与色块同宽、居中对齐） */}
+      {/* 第一段：六个角色，每个两个色块（填充 = 实心，外框 = 方环，线宽 = 数字框；三列的小标题与控件同宽、居中对齐） */}
       <Row labelWidth={INSPECTOR_LABEL_W}>
         {slot(<span className="type-caption">{st('fill')}</span>)}
         {slot(<span className="type-caption">{st('line')}</span>)}
+        <span className={cn(NUM, 'justify-center')}>
+          <span className="type-caption">{st('width')}</span>
+        </span>
       </Row>
       {ROLES.map((role) => {
         const paths = [`roles.${role}.fill`, `roles.${role}.line`, `roles.${role}.stroke`]

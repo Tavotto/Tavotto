@@ -6214,7 +6214,8 @@ export default interface Resources {
         "summaryDefault": "缺省",
         "summaryGray": "灰阶",
         "usageNone": "暂无对象在用",
-        "usage_other": "{{count}} 个对象在用"
+        "usage_other": "{{count}} 个对象在用",
+        "width": "线宽"
       },
       "swap": "横竖交换",
       "transparent": "透明",
