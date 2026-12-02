@@ -7,7 +7,7 @@ import type { FigureDocument } from '@/types/document'
  * 下面的 `_Exhaustive` 在漏了一个字段时 tsc 报错（Codex #2235 P1：旧配方只拷 layoutGroups，
  * framePad / framePadTight / profile / style / colorKeys / quickLayout 被静默丢掉，残缺的文档随后被自动保存）。
  */
-const OPTIONAL_KEYS = ['layoutGroups', 'profile', 'style', 'framePad', 'framePadTight', 'quickLayout', 'colorKeys'] as const
+const OPTIONAL_KEYS = ['layoutGroups', 'profile', 'style', 'framePad', 'framePadTight', 'quickLayout', 'colorKeys', 'styleTokens'] as const
 type _Exhaustive = Exclude<keyof FigureDocument, 'schema' | 'name' | 'page' | 'objects' | 'guides' | (typeof OPTIONAL_KEYS)[number]>
 const _exhaustive: [_Exhaustive] extends [never] ? true : never = true
 void _exhaustive

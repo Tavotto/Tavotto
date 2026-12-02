@@ -33,6 +33,7 @@ const BASE: Coverage<ObjectBase> = {
   layoutPinned: 'withhold',
   rotationDeg: 'accept',
   anchor: 'reserved',
+  styleRefs: 'reserved', // 样式引用（ADR 0223 §五）由引擎按 `role` / 引用写，Agent 不直接写
 }
 
 const TEXT: Coverage<Omit<TextObject, keyof ObjectBase>> = {

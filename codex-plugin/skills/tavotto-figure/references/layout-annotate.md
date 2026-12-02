@@ -135,3 +135,12 @@
 - **回到开始**：`tavotto_layout_annotate_undo` 加 `session: true`，由新到旧把这次绘图会话里自己写入的几步全部撤掉；撤到某一步发现排版被用户 / 桌面改过就停在那里，回包写明撤了几步、停在哪，**不要硬退**，把情况告诉用户；某一步的撤销备份被清理 / 读不到时（`stopped.code = undo_backup_unavailable`）也是停下、不当作退完（只有能证明文档已回到那次写入之前才算），让用户在编辑器里手动撤销或说『把 X 改成 Y』。
 - 看不了图的宿主 / 模型：用 `facts`（对象名、毫米框、交叠的对）代替图，照样能判断「标签压没压住、有没有出框」。
 
+## 样式变量：按角色写样式，不逐对象写死颜色
+
+画机理图 / 示意图时**不要自己挑色值、线宽**：条目写 `role`，改一个变量整幅图跟着变。
+
+- `role`（形状 / 图元）：`membrane`（膜）、`membrane_protein`（膜蛋白）、`soluble`（可溶分子）、`nucleic`（核酸）、`organelle`（细胞器）、`accent`（强调）；文字另有 `text` / `text.muted`，箭头 / 连线另有 `arrow` / `arrow_accent`。图元（glyph）不写 `style` 就按种类的角色落（膜蛋白类、可溶分子类…），不用你写。
+- 想精确指一个变量：`style: {fill | color | strokePt | sizePt: {"ref": "roles.accent.fill"}}`（路径如 `roles.<角色>.fill|line|stroke`、`stroke.thin|normal|bold`、`text.color`、`arrow.line`）。**直接写的字面值永远压过 role**。未知角色 / 变量、颜色字段引用了线宽变量会点名拒绝（`unknown_role` / `unknown_token` / `bad_ref`）。
+- 改变量：`edit_plan` / `edit_apply` 的补丁 `{"op": "set_tokens", "tokens": {路径: 值}, "preset"?: "color" | "gray", "reset"?: [路径]}`（`gray` = 灰阶预设；`reset` 回缺省）。引用它的对象一起重写，**一次写入、一个 undo_token**；用户手改过的对象保留原值、不再跟变量走，复述里会写「N 处因为被手动改过而保留」——照实告诉用户。
+- `set` 一个引用着变量的字段：写字面值 = 断开，写 `{"ref": 路径}` = 重新挂回。缺省配色是白底、无暖调的配色 C；用户要黑白就 `preset: "gray"`，不要逐个改色。
+
