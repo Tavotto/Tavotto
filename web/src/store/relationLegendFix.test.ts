@@ -138,6 +138,26 @@ describe('图例与曲线对不上：单项修复「让图例跟随曲线」（A
     expect(planFix(issue, PROFILE, s().doc, 'follow_source')).toBeNull()
   })
 
+  it('借来的 manifest（面板自己这一版还没画出来，显示回退借的别的变体）：问题照列、不出按钮', () => {
+    const m = manifest()
+    const doc = s().doc
+    const p = doc.objects[0] as PanelObject
+    // 自己那条渲染记录没有对上文档此刻的 override（lastPatches 不同）→ 不是这张面板自己那份
+    const render = {
+      byKey: { [renderKeyOf(p)]: { status: 'ready', manifest: m, svg: null, lastPatches: '[]', stale: false } },
+      latest: {},
+    } as never
+    const out = validateCanvas(
+      { canvasId: s().activeCanvasId, canvasName: 'c', doc, profile: PROFILE },
+      s().documentId,
+      { Fig1: { id: 'Fig1' } } as never,
+      render,
+    ).issues.filter((i) => i.ruleCode === 'legend-style-mismatch')
+    expect(out.length).toBe(1)
+    expect(out[0].fixKind).toBe('none')
+    expect(fixOptions(out[0], PROFILE)).toEqual([])
+  })
+
   it('这一项没有 binding 字段（没有源、编辑不了）：不出按钮', () => {
     const [issue] = issuesFor(manifest({ withBinding: false }))
     expect(issue.fixKind).toBe('none')

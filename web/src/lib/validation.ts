@@ -31,7 +31,7 @@
 import type { ExportRoute } from './exportRoute'
 import { formatMessage, msg, type UiMessage } from '@/i18n'
 import type { Manifest, PanelInfo } from './api'
-import type { PanelRender } from '@/store/renderStore'
+import { exactPanelRender, type PanelRender } from '@/store/renderStore'
 import { figuresOf } from './figuresOf'
 import { fixOptions, fixRoute, LEGEND_FOLLOW_RULE, planFix } from './issueFix'
 import { legendFollowTarget } from './legendModel'
@@ -313,7 +313,7 @@ export function validateCanvas(
   assets: Record<string, PanelInfo>,
   render: { byKey: Record<string, PanelRender>; latest: Record<string, string> },
 ): CanvasResult {
-  const result = resultOf(input, documentId, buildSpec(input.doc, assets, render))
+  const result = resultOf(input, documentId, buildSpec(input.doc, assets, render), render)
   // 单图编辑（画布上恰好一张图，隐藏的也计）没有页面：舞台不画页面纸、导出是图本身（ADR 0028 / 0031 §original），
   // 文档里留着的页面尺寸（默认 150 × 100…）与这张图比没有意义——画布摆放类规则（越界 / 页边距 / 重叠）不判，
   // 否则一张没动过的大图一打开就被「超出页面范围」阻断。第二张图进来就是排版，规则原样回来。
@@ -360,15 +360,29 @@ export function validateOriginal(
     input,
     documentId,
     buildOriginalSpec(panel, assets, render, { widthMm: target.widthMm, heightMm: target.heightMm }, target.formats, target.route, target.pad),
+    render,
   )
 }
 
 /** 一份 spec 的求值结果 → 可定位问题。画布范围与原图范围共用，接法只有这一份 */
-function resultOf(input: CanvasInput, documentId: string, spec: PreflightSpec): CanvasResult {
+function resultOf(
+  input: CanvasInput,
+  documentId: string,
+  spec: PreflightSpec,
+  render: { byKey: Record<string, PanelRender>; latest: Record<string, string> },
+): CanvasResult {
   const { doc, canvasId, canvasName, profile } = input
   const raw = runSpec(spec, profile)
   const manifests = new Map(spec.panels.map((p) => [p.id, p.manifest]))
   const manifestOf = (objectId: string) => manifests.get(objectId) ?? null
+  // 修复按钮的目标校验只认**这张面板自己那份渲染**（与文档此刻的 override 对得上）：显示回退借来的别的变体的
+  // manifest 说的是另一张图，据它判「写入后跟随谁」没有意义（ADR 0017）
+  const ownManifestOf = (objectId: string) => {
+    const panel = doc.objects.find((o) => o.id === objectId)
+    const exact = panel?.type === 'panel' ? exactPanelRender(render, panel) : null
+    const m = manifestOf(objectId)
+    return exact && m && exact.manifest === m ? m : null
+  }
   const issues: ValidationIssue[] = []
   for (const item of raw) {
     for (const occ of item.occurrences) {
@@ -380,7 +394,7 @@ function resultOf(input: CanvasInput, documentId: string, spec: PreflightSpec): 
           subjectOf(doc, occ, manifestOf),
           profile,
           doc,
-          occ.objectId ? manifestOf(occ.objectId) : null,
+          occ.objectId ? ownManifestOf(occ.objectId) : null,
         ),
       )
     }
