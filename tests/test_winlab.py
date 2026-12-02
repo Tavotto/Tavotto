@@ -4298,7 +4298,9 @@ def test_fix_compat_runs_harness_with_run_dir_paths_reps_and_key_only_in_child_e
         prefix = Path(f"{prefix}")
         prefix.parent.mkdir(parents=True, exist_ok=True)
         # 模拟 harness：把 key 回显进日志（执行器必须抹掉）、写一行结果
-        Path(f"{prefix}.stdout.log").write_text(f"hello {env.get('EVAL_A_API_KEY', '')}\n", encoding="utf-8")
+        Path(f"{prefix}.stdout.log").write_text(
+            f"hello {env.get('EVAL_A_API_KEY', '')}\n", encoding="utf-8"
+        )
         Path(f"{prefix}.stderr.log").write_text("", encoding="utf-8")
         if argv[2] == "run":
             res = Path(env["EVAL_RESULTS"])
