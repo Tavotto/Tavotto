@@ -2299,6 +2299,10 @@ class Worker(wireproto.V1Handler):
         mfigure.Figure.savefig = _patched_savefig
         figcapture.install_colorbar_capture(mfigure)
         figcapture.install_legend_capture(mlegend)
+        # 数据本身的含义（ADR 0219 §九）：只观察画图调用收到的变量名、与 pandas 读进来的列的摘要；每次 build 重置摘要账
+        figcapture.install_data_meaning_capture()
+        figcapture.install_pandas_read_capture()
+        figcapture.reset_data_meaning()
         figcapture.install_agg_unhinted_glyph_fallback(backend_agg)
         _install_show_capture()
         _reset_pdf_pages()

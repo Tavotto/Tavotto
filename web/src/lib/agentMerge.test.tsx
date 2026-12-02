@@ -455,3 +455,40 @@ describe('维护者 2026-11-26：含删除的那次并入，状态栏那句话�
   })
 })
 
+
+describe('ADR 0223 §五：Agent 改了画布级样式变量（set_tokens）——桌面也要并，且与对象一样三方合并', () => {
+  const tokens = { values: { 'roles.accent.fill': '#112233' } }
+  const withTokens = (before: unknown, after: unknown) => diff({ style_tokens: { before, after } as never })
+
+  it('桌面这边还是基线（没改过变量）：并进 Agent 的值；改前改后相同 / 没有这个键 = 桌面原样', () => {
+    const out = planAgentMerge([arrow('a_mine0001')], null, withTokens(null, tokens), undefined)!
+    expect(out.styleTokens).toEqual(tokens)
+    expect(planAgentMerge([arrow('a_mine0001')], null, diff(), undefined)!.styleTokens).toBeUndefined()
+    // Agent 把变量全还原（去掉字段）：合并后也去掉
+    expect(planAgentMerge([arrow('a_mine0001')], null, withTokens(tokens, null), tokens)!.styleTokens).toBeNull()
+  })
+
+  it('桌面也改过变量：冲突，不并', () => {
+    const other = { values: { 'roles.accent.fill': '#ABCDEF' } }
+    expect(planAgentMerge([arrow('a_mine0001')], null, withTokens(null, tokens), other)).toBeNull()
+  })
+
+  it('并进来时一次 commit 把变量写进画布，撤销一步连变量一起退；只改变量也算一次可并的改动', async () => {
+    mockAdd.mockResolvedValue({ available: true, revision: 'rev-disk', count: 0, canvases: [withTokens(null, tokens)] })
+    const m = (await mergeableAgentAdditions())!
+    expect(m.onlyAdded).toBe(false) // 不是「只加了东西」：不走静默的加法分支
+    expect(mergeAgentAdditions(m)).toBe(true)
+    expect(useDocumentStore.getState().doc.styleTokens).toEqual(tokens)
+    useDocumentStore.getState().undo()
+    expect(useDocumentStore.getState().doc.styleTokens).toBeUndefined()
+  })
+
+  it('样式引用（styleRefs）是对象上的普通字段：Agent 改了它，桌面没碰就并、碰过同一字段就不并', () => {
+    const mine = { ...arrow('a_mine0001'), styleRefs: { color: { ref: 'arrow.line', v: '#2B2B2B' } } } as unknown as ArrowObject
+    const after = { ...mine, color: '#112233', styleRefs: { color: { ref: 'arrow.line', v: '#112233' } } } as unknown as ArrowObject
+    const out = planAgentMerge([mine], null, diff({ changed: [{ before: mine, after }] }))!
+    expect(out.objects[0]).toMatchObject({ color: '#112233', styleRefs: { color: { v: '#112233' } } })
+    const touched = { ...mine, color: '#00FF00' } as ArrowObject // 桌面里用户手改了颜色（旧构建不会动 styleRefs）
+    expect(planAgentMerge([touched], null, diff({ changed: [{ before: mine, after }] }))).toBeNull()
+  })
+})

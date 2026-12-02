@@ -83,11 +83,14 @@ def test_ops_doc_is_the_one_copy_the_plugin_and_the_prompt_share(monkeypatch):
     assert ve.OPS_DOC in vp.system_prompt()
     # 词汇表里每个操作都写进了说明（加了操作忘了写说明 = 模型 / Agent 不知道有它）
     for op in ve._OPS:  # noqa: SLF001
-        assert op in ve.OPS_DOC, op
+        assert op in ve.OPS_DOC + ve.OPS_DOC_TOKENS, op
+    # `set_tokens` 要落到排版文件里：只写在插件那一份补充说明里，桌面内存里的改图助手（`propose_memory` 拒收）的系统提示没有它
+    assert "set_tokens" not in ve.OPS_DOC and "set_tokens" in ve.OPS_DOC_TOKENS
     monkeypatch.syspath_prepend(str(ROOT / "codex-plugin" / "mcp"))
     from tavotto_mcp import server  # 插件：说明从引擎取
 
     assert ve.OPS_DOC in server._layout_ops_schema()["description"]  # noqa: SLF001
+    assert ve.OPS_DOC_TOKENS in server._layout_ops_schema()["description"]  # noqa: SLF001
     assert server._edit_error_words() is ve.ERROR_WORDS  # noqa: SLF001
 
 

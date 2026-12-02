@@ -25,6 +25,7 @@ from . import (
     mechcheck,
     mechgroup,
     prohost,
+    styletokens,
     vectorgeom,
 )
 
@@ -439,12 +440,17 @@ class Prepared:
     objects: list = field(default_factory=list)
     free_groups: dict = field(default_factory=dict)  # 条目名 → [组名, …]
     glyph_meta: dict = field(default_factory=dict)  # 局部 id → glyph 字段
+    style_refs: dict = field(
+        default_factory=dict
+    )  # 局部 id → {字段: {ref, v}}（样式变量引用，`finish` 写到对象上）
     catalog: dict | None = None
     has_frame: bool = False
     ports: dict = field(default_factory=dict)  # 局部 id → {端口名: 画布毫米坐标}
     echo: list = field(default_factory=list)
     names: mechgroup.Names = field(default_factory=mechgroup.Names)
     frame_group: str | None = None
+    #: 此刻生效的样式变量（缺省表叠画布上改过的值）；`finish` 按它给没写 `style` 的图元落缺省样式
+    tokens: dict = field(default_factory=lambda: styletokens.effective(None))
     anchor_ids: dict = field(
         default_factory=dict
     )  # 条目名 → 它落成的对象局部 id（框 / 图元）：免费条目的 `item` 锚点按它查，不靠名字后缀
@@ -459,7 +465,9 @@ class Prepared:
         return bool(self.objects or self.free_groups or self.has_frame)
 
 
-def prepare(items: list, *, locale: str = "zh", ask: Ask | None = None) -> Prepared:
+def prepare(
+    items: list, *, locale: str = "zh", ask: Ask | None = None, tokens: dict | None = None
+) -> Prepared:
     """把一批 `add` 条目里的 `frame` / `glyph` / `graph` 拆出来处理，其余原样还给 0208 求解器。
 
     没有三种新 `kind` = 零开销、不判权益。有 = 先判权益（整批拒），再校验、问组件。"""
@@ -477,6 +485,8 @@ def prepare(items: list, *, locale: str = "zh", ask: Ask | None = None) -> Prepa
     if any(it["kind"] in PAID_KINDS for it in mech) and not licensed():
         raise MechanismError("not_licensed")
     out = Prepared(free_items=[])
+    if tokens is not None:
+        out.tokens = tokens
     loc = mechgroup.locale_of(locale)
     frames = [it for it in mech if it["kind"] == "frame"]
     glyphs = [it for it in mech if it["kind"] == "glyph"]
@@ -996,52 +1006,45 @@ def _glyphs(
             )
 
 
-#: 样式预设（不改图元几何，用户随时可改；与组件 `catalog` 的 `style_hint` 同一句话：膜描边 0.6 pt、蛋白 0.85 pt，浅暖 / 浅蓝灰，不用渐变）
-DEFAULT_STYLE = {
-    "membrane": {"color": "#5a4636", "strokePt": 0.6, "fill": "#f3dcc0"},
-    "receptor_rtk": {"color": "#3f4d5c", "strokePt": 0.85, "fill": "#d4dde6"},
-}
-# 第一批配方图元（pro `recipes_batch1.py`）按家族给预设：膜蛋白浅蓝灰、可溶分子浅暖、核酸只描边、细胞器很浅的暖色
-_PROTEIN_STYLE = DEFAULT_STYLE["receptor_rtk"]
-_SOLUBLE_STYLE = {"color": "#5a3a2a", "strokePt": 0.85, "fill": "#f2d8c2"}
-_ORGANELLE_STYLE = {"color": "#7a5a3a", "strokePt": 0.85, "fill": "#f6e7d4"}
-_NUCLEIC_STYLE = {"color": "#3a3a5a", "strokePt": 0.85, "fill": None}
+#: 图元种类 → 样式**角色**（全局样式变量，ADR 0223 §五）：图元只声明自己是什么角色，具体颜色 / 线宽来自样式变量表
+#: （`profiles/style_tokens.json`，缺省配色 C；画布上改过的值叠在上面）。不写 `style` 的图元按它落成**引用**（`styleRefs`），改变量整幅图跟着变；
+#: 写了 `style` 的字段永远压过角色。配方图元（`recipe`）没有角色缺省。
+ROLE_OF_KIND: dict[str, str] = {"membrane": "membrane", "receptor_rtk": "membrane_protein"}
 for _k in (
     "gpcr", "ion_channel", "transporter", "receptor_single", "integrin",
     "microtubule", "actin_filament", "ribosome", "proteasome", "tight_junction", "complex", "transcription_factor",
 ):  # fmt: skip
-    DEFAULT_STYLE[_k] = _PROTEIN_STYLE
+    ROLE_OF_KIND[_k] = "membrane_protein"
 for _k in (
-    "ligand",
-    "kinase",
-    "g_protein",
-    "antibody",
-    "enzyme",
-    "phosphate",
-    "ubiquitin",
-    "small_molecule",
-    "ion",
-):
-    DEFAULT_STYLE[_k] = _SOLUBLE_STYLE
+    "ligand", "kinase", "g_protein", "antibody", "enzyme", "phosphate", "ubiquitin", "small_molecule", "ion",
+):  # fmt: skip
+    ROLE_OF_KIND[_k] = "soluble"
 for _k in (
     "nucleus", "mitochondrion", "vesicle", "er", "cell",
     "virus", "capsid", "bacterium", "lysosome", "golgi", "centrosome", "lipid_droplet", "synapse",
 ):  # fmt: skip
-    DEFAULT_STYLE[_k] = _ORGANELLE_STYLE
+    ROLE_OF_KIND[_k] = "organelle"
 for _k in ("dna_helix", "mrna", "nucleosome", "chromosome"):
-    DEFAULT_STYLE[_k] = _NUCLEIC_STYLE
+    ROLE_OF_KIND[_k] = "nucleic"
+
+
+def default_style(kind: str, tokens: dict | None = None) -> dict:
+    """某图元种类在样式变量（缺省或给定的生效表）下的缺省样式 `{color, strokePt, fill}`；没有角色的种类回空。"""
+    role = ROLE_OF_KIND.get(kind)
+    if role is None:
+        return {}
+    eff = tokens or styletokens.effective(None)
+    return {f: eff[path] for f, path in styletokens.role_refs(role, "glyph").items()}
+
+
+#: 兼容旧名：缺省配色下每个种类的样式（只读；真正生效的是 `default_style(kind, 生效表)`）
+DEFAULT_STYLE = {k: default_style(k) for k in ROLE_OF_KIND}
 CORE_FILL = "#f8eddf"
 
 
 def _lighten(hexcolor: object) -> str:
-    """头部填色往白里混 40 % 当底带色；不是 `#rrggbb` 就用缺省的极浅暖色。"""
-    if isinstance(hexcolor, str) and len(hexcolor) == 7 and hexcolor[0] == "#":
-        try:
-            rgb = [int(hexcolor[i : i + 2], 16) for i in (1, 3, 5)]
-        except ValueError:
-            return CORE_FILL
-        return "#" + "".join(f"{round(c + (255 - c) * 0.40):02x}" for c in rgb)
-    return CORE_FILL
+    """头部填色往白里混 40 % 当底带色；不是 `#rrggbb` 就用缺省的极浅暖色（算法在 `styletokens.lighten`，改变量时派生色同一个函数重算）。"""
+    return styletokens.lighten(hexcolor, CORE_FILL)
 
 
 def _core_object(g: _G, size: list, style: dict, path: list, out: Prepared, loc: str):
@@ -1145,12 +1148,28 @@ def _emit(g: _G, out: Prepared, loc: str) -> None:
         *([out.frame_group] if out.frame_group and g.frame else []),
         *([g.block] if g.block else []),
     ]
-    preset = {} if g.recipe is not None else DEFAULT_STYLE.get(g.kind, {})
+    preset = {} if g.recipe is not None else default_style(g.kind, out.tokens)
     style = {**preset, **g.style}  # 样式预设：用户给的永远压过它
+    #: 没被用户 `style` 盖掉的字段落成样式变量的**引用**（写入时的值一起记，改变量时靠它判「有没有被手改过」）
+    role = None if g.recipe is not None else ROLE_OF_KIND.get(g.kind)
+    refs = {
+        f: {"ref": path, "v": out.tokens[path]}
+        for f, path in (styletokens.role_refs(role, "glyph").items() if role else ())
+        if f not in g.style
+    }
     if g.kind == "membrane" and g.recipe is None and g.core:
         core = _core_object(g, size, style, path, out, loc)
         if core is not None:
             out.objects.append(core[0])  # 叠在磷脂下面：先放
+            #: 底带色是膜填充派生的（淡化 40 %），线色照抄膜：膜的这两个字段来自样式变量时，底带也落成引用（填充带 `derive`），
+            #: 改变量 / 切预设时跟着重算；膜用户写了字面值的字段，底带照旧是字面值
+            core_refs = {}
+            if "fill" in refs:
+                core_refs["fill"] = {**refs["fill"], "v": core[0]["fill"], "derive": "lighten"}
+            if "color" in refs:
+                core_refs["color"] = dict(refs["color"])
+            if core_refs:
+                out.style_refs[core[0]["id"]] = core_refs
             out.glyph_meta[core[0]["id"]] = core[1]
     obj = {
         "id": g.name,
@@ -1165,6 +1184,10 @@ def _emit(g: _G, out: Prepared, loc: str) -> None:
         "fill": style.get("fill"),
         "name": out.names.unique(mechgroup.name_for(f"glyph:{g.kind}", g.identity, loc)),
     }
+    if refs:
+        out.style_refs[g.name] = (
+            refs  # 字段表里没有 styleRefs（Agent 不能直接写）：`finish` 在校验之后才挂
+        )
     if abs(rot) > 1e-9:
         obj["rotationDeg"] = round(rot, 3)
     if path:
@@ -1246,5 +1269,7 @@ def finish(prep: Prepared, checked: dict) -> dict:
         new = copy.deepcopy(o)
         if local in prep.glyph_meta:
             new["glyph"] = copy.deepcopy(prep.glyph_meta[local])
+        if local in prep.style_refs:
+            new["styleRefs"] = copy.deepcopy(prep.style_refs[local])
         by_local[local] = new
     return by_local
