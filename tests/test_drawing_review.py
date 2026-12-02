@@ -255,7 +255,7 @@ def _ok(kw):
 
 
 def _rejected(kw):
-    return ai_structured.StructuredResult(False, reason="transport", detail="400")
+    return ai_structured.StructuredResult(False, reason="transport", detail="http_400")
 
 
 IMG = [media.from_bytes(_png(), "x")]
@@ -279,6 +279,47 @@ def test_structured_rejection_resends_without_images_and_does_not_report(monkeyp
     seq = Seq(_rejected, _ok)
     _out, sent = _structured(monkeypatch, seq, {"kind": "key", "model": "gpt-5"})
     assert sent == [] and "images" in seq.calls[0] and "images" not in seq.calls[1]
+
+
+def _failed(reason, detail):
+    return lambda kw: ai_structured.StructuredResult(False, reason=reason, detail=detail)
+
+
+@pytest.mark.parametrize(
+    ("reason", "detail", "resend"),
+    [
+        ("refused", "", True),
+        ("transport", "http_400", True),
+        ("transport", "http_422", True),
+        ("transport", "http_429", False),
+        ("transport", "http_408", False),
+        ("transport", "http_503", False),
+        ("transport", "TimeoutError", False),
+        ("timeout", "time", False),
+    ],
+)
+def test_only_an_explicit_rejection_resends_without_images(monkeypatch, reason, detail, resend):
+    seq = Seq(_failed(reason, detail), _ok)
+    conn = {"kind": "key", "model": "gpt-5"}
+    monkeypatch.setattr(cp, "_CALL", seq)
+    monkeypatch.setattr(cp, "_RESOLVE", lambda budget=None, **kw: (conn, "", ""))
+    if resend:
+        cp._structured("s", "u", lambda o: o, {}, images=IMG)
+        assert len(seq.calls) == 2 and "images" not in seq.calls[1]
+    else:
+        with pytest.raises(cp.PlanFailure):
+            cp._structured("s", "u", lambda o: o, {}, images=IMG)
+        assert len(seq.calls) == 1
+
+
+def test_endpoint_network_error_on_the_look_round_keeps_the_first_version(env, monkeypatch):  # noqa: F811
+    m, client, _proj, _model, _tmp = env
+    seq = SeqModel(FIRST, _failed("transport", "TimeoutError"))
+    monkeypatch.setattr(cp, "_CALL", seq)
+    monkeypatch.setattr(m, "_export_png_bytes", lambda *a: (_png(), None))
+    got = _post(client)
+    assert len(seq.calls) == 2  # 没有无图重发
+    assert got["plan"]["review"]["version"] == "first" and "screenshots_sent" not in got["plan"]
 
 
 def test_structured_never_sends_to_cli_or_text_only_models(monkeypatch):

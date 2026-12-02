@@ -2846,6 +2846,20 @@ def connection_failure(selection: dict | None = None) -> str | None:
     return None if ok else MODEL_FAILURE_CODES.get(reason, "change_plan_model_failed")
 
 
+_HTTP_4XX = re.compile(r"^http_4\d\d$")
+
+
+def _image_rejected(res) -> bool:
+    """带图请求被服务端**明确拒绝**（`refused`，或 4xx 但不是限流 / 超时 / 鉴权）。超时、断网、5xx、限流都不是：那些直接按失败走（看图那轮用第一版）。"""
+    if res.reason == "refused":
+        return True
+    return (
+        res.reason == "transport"
+        and bool(_HTTP_4XX.match(res.detail or ""))
+        and res.detail not in ("http_408", "http_429")
+    )
+
+
 def _structured(
     system: str,
     user: str,
@@ -2860,7 +2874,7 @@ def _structured(
     连接与型号用用户在输入框选的那条（没选 = 旧的挑法）。
 
     `images`（ADR 0223 §3.6 的「看」）：随用户消息发给**用户自己连的模型**的图片，只在这次请求里。**订阅登录（CLI）连接与确定看不了图的型号**
-    （`ai_attachments.known_text_only`）不发、照常无图调用；带图的请求被端点拒了（`transport` / `refused`）就**静默无图重发一次**，不报错卡住用户。
+    （`ai_attachments.known_text_only`）不发、照常无图调用；带图的请求被服务端明确拒了（`refused` / 4xx，不含限流与超时）就**静默无图重发一次**（超时、断网、5xx 不重发），不报错卡住用户。
     `images_sent` 是调用方给的空列表：**只有带图的那次请求真的回了合格结果**才往里放 `True`（上面几种退路一律不放）。"""
     sel = selection or {}
     if sel.get("connection"):
@@ -2893,7 +2907,7 @@ def _structured(
     res = call(images)
     if images and res.ok and images_sent is not None:
         images_sent.append(True)
-    elif images and not res.ok and res.reason in ("transport", "refused"):
+    elif images and not res.ok and _image_rejected(res):
         res = call(
             None
         )  # 端点不收图（或拒了这次带图的请求）：静默改发无图版本，不报错、不算「发过图」
