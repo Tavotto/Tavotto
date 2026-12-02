@@ -1,0 +1,255 @@
+"""全局样式变量（ADR 0223 §五，第 3 期 3a）：按**角色**命名的样式 token + 写入时解析、记引用。
+
+- **缺省表**在 `profiles/style_tokens.json`（配色 C：白底、无暖调中性色；`gray` 是可切换的灰阶预设）。画布上只存**用户 / Agent 改过的值**：
+  `canvas.styleTokens = {"preset"?: "gray", "values"?: {路径: 值}}`，缺省不写进文档（旧文档没有它 = 原样）。
+- **写入时解析 + 记引用**（与 ADR §5.3 原文的「渲染 / 导出时解析」不同，见 ADR 修订节）：Agent 写 `role` 或 `style: {字段: {"ref": 路径}}`，
+  服务端把引用解析成**字面值**写进对象（渲染 / 导出 / MCP / 旧版本读者都只认字面值，不多一条解析路径），同时在对象上记
+  `styleRefs = {字段: {"ref": 路径, "v": 写入时的解析值}}`。
+- **改 token 重写引用它的对象**（`apply_token_change`）：只重写「当前字面值 == 记录的 v」的字段；不相等 = 被用户 / 别的编辑路径手改过：
+  不动它，并把这个字段的引用断开（旧版本 App 不认识 `styleRefs`，改字面值不会断开，所以靠这条护栏）。
+纯标准库。"""
+
+from __future__ import annotations
+
+import copy
+import json
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+_TABLE = Path(__file__).resolve().parent.parent / "profiles" / "style_tokens.json"
+
+PRESETS = ("color", "gray")
+ROLES = ("membrane", "membrane_protein", "soluble", "nucleic", "organelle", "accent")
+#: 条目的 `role` 简写除了上面的角色，还认这几个中性槽（只给文字 / 箭头用）
+NEUTRAL_ROLES = ("text", "text.muted", "arrow", "arrow_accent")
+
+#: 对象 / 条目的样式字段 → 它能引用哪一类 token
+FIELD_KINDS = {"fill": "color", "color": "color", "strokePt": "stroke", "sizePt": "size"}
+
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
+
+
+class TokenError(Exception):
+    """样式变量写法有误（`code`：unknown_token / unknown_role / bad_ref / bad_value；`field`：点名的字段或路径）。"""
+
+    def __init__(self, code: str, field: str | None = None) -> None:
+        super().__init__(code)
+        self.code = code
+        self.field = field
+
+
+@lru_cache(maxsize=1)
+def _table() -> dict:
+    return json.loads(_TABLE.read_text(encoding="utf-8"))
+
+
+def defaults(preset: str = "color") -> dict[str, Any]:
+    t = _table()
+    out = dict(t["color"])
+    if preset == "gray":
+        out.update(t["gray"])
+    return out
+
+
+def kind_of(path: str) -> str | None:
+    """token 的值类别：color / stroke / size / length / alpha / family；不是已知路径回 None。"""
+    if path not in _table()["color"]:
+        return None
+    if path.endswith(".stroke") or path.startswith("stroke."):
+        return "stroke"
+    if path == "text.size_pt":
+        return "size"
+    if path.startswith("radius."):
+        return "length"
+    if path == "fill.alpha":
+        return "alpha"
+    if path == "text.family":
+        return "family"
+    return "color"
+
+
+_RANGE = {"stroke": (0.05, 20.0), "size": (1.0, 200.0), "length": (0.0, 50.0), "alpha": (0.0, 1.0)}
+
+
+def check_value(path: str, v: object) -> None:
+    """路径已知、值合这一类（颜色 `#RRGGBB`、数值在合理范围、字体族三选一）；不合抛 `TokenError`。"""
+    kind = kind_of(path)
+    if kind is None:
+        raise TokenError("unknown_token", path)
+    if kind == "color":
+        ok = isinstance(v, str) and _HEX.fullmatch(v) is not None
+    elif kind == "family":
+        ok = v in ("sans", "serif", "mono")
+    else:
+        lo, hi = _RANGE[kind]
+        ok = isinstance(v, int | float) and not isinstance(v, bool) and lo <= v <= hi and v == v
+    if not ok:
+        raise TokenError("bad_value", path)
+
+
+def clean_overrides(raw: object) -> dict:
+    """读画布上的 `styleTokens`：形状不对 / 值不合的条目一律当没有（文档是用户的，绝不因为一个坏值让整张画布打不开）。"""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict = {}
+    if raw.get("preset") in PRESETS and raw["preset"] != "color":
+        out["preset"] = raw["preset"]
+    vals = raw.get("values")
+    if isinstance(vals, dict):
+        good = {}
+        for k, v in vals.items():
+            try:
+                check_value(k, v)
+            except TokenError:
+                continue
+            good[k] = v
+        if good:
+            out["values"] = good
+    return out
+
+
+def effective(overrides: object) -> dict[str, Any]:
+    """缺省表（含预设）叠上画布上改过的值 = 此刻生效的全部 token。"""
+    o = clean_overrides(overrides)
+    eff = defaults(o.get("preset", "color"))
+    eff.update(o.get("values") or {})
+    return eff
+
+
+def resolve(ref: object, eff: dict) -> Any:
+    if not isinstance(ref, str) or ref not in eff:
+        raise TokenError("unknown_token", str(ref))
+    return eff[ref]
+
+
+def is_ref(v: object) -> bool:
+    return isinstance(v, dict) and set(v) == {"ref"}
+
+
+def bind(field: str, path: object, eff: dict) -> tuple[Any, dict]:
+    """字段引用 token：回（解析出的字面值, 要记的 `{"ref", "v"}`）。字段类别与 token 类别对不上抛 `bad_ref`。"""
+    want = FIELD_KINDS.get(field)
+    if want is None:
+        raise TokenError("bad_ref", field)
+    value = resolve(path, eff)
+    if kind_of(path) != want:  # type: ignore[arg-type]
+        raise TokenError("bad_ref", f"{field}:{path}")
+    return value, {"ref": path, "v": value}
+
+
+def role_refs(role: object, item_kind: str) -> dict[str, str]:
+    """`role` 简写 → {字段: token 路径}。形状 / 图元用「填充 + 线色 + 线宽」，文字只管颜色，箭头 / 连线管线色 + 线宽。"""
+    if item_kind == "text":
+        if role == "text":
+            return {"color": "text.color"}
+        if role == "text.muted":
+            return {"color": "text.muted"}
+        if role in ROLES:
+            return {"color": f"roles.{role}.line"}
+    elif item_kind in ("arrow", "connector", "bracket"):
+        if role == "arrow":
+            return {"color": "arrow.line", "strokePt": "stroke.bold"}
+        if role == "arrow_accent":
+            return {"color": "arrow.accent", "strokePt": "stroke.bold"}
+        if role in ROLES:
+            return {"color": f"roles.{role}.line", "strokePt": f"roles.{role}.stroke"}
+    elif role in ROLES:
+        return {
+            "fill": f"roles.{role}.fill",
+            "color": f"roles.{role}.line",
+            "strokePt": f"roles.{role}.stroke",
+        }
+    raise TokenError("unknown_role", str(role))
+
+
+#: 条目里「写了就管用」的样式字段所在：图元（glyph）的样式在 `style` 里，其余条目在顶层
+_STYLE_HOME_IN_STYLE = ("glyph",)
+EXPAND_KINDS = ("glyph", "shape", "text", "arrow", "connector", "bracket")
+
+
+def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[dict, dict]:
+    """把条目里的 `role` / `style.<字段>: {ref}` 解析成字面值：回（新条目——不再含 `role` 与引用, 记录 `{字段: {"ref","v"}}`）。
+
+    优先级：条目里**直接写的字面值** > `style` 里的引用 > `role` 展开 > `default_role`（不写 role 的图元按种类给的缺省角色）。
+    不是 `EXPAND_KINDS` 的条目（框、图 …）原样返回（写了 `role` 由它们自己的校验拒绝）。"""
+    kind = item.get("kind")
+    if kind not in EXPAND_KINDS:
+        return item, {}
+    it = copy.deepcopy(item)
+    in_style = kind in _STYLE_HOME_IN_STYLE
+    style = it.get("style") if isinstance(it.get("style"), dict) else {}
+    if "style" in it and not isinstance(it["style"], dict):
+        raise TokenError("bad_ref", "style")
+    home = style if in_style else it  # 字面值的位置
+    explicit = {k for k in FIELD_KINDS if k in home and not is_ref(home[k])}
+    plan: dict[str, str] = {}
+    role = it.pop("role", None)
+    if role is not None:
+        plan.update(role_refs(role, str(kind)))
+    elif default_role is not None:
+        plan.update(role_refs(default_role, str(kind)))
+    for k, v in list(style.items()):
+        if is_ref(v):
+            if k not in FIELD_KINDS:
+                raise TokenError("bad_ref", k)
+            if not in_style and k in it and not is_ref(it[k]):
+                raise TokenError("bad_ref", f"{k}: literal and ref both given")
+            plan[k] = v["ref"]
+            del style[k]
+    if not in_style:
+        it.pop("style", None)
+        for k in list(style):  # 非图元条目的 `style` 里写的字面值提到顶层（与图元同一种写法）
+            if k not in FIELD_KINDS:
+                raise TokenError("bad_ref", k)
+            if k in it:
+                raise TokenError("bad_ref", f"{k}: given twice")
+            it[k] = style[k]
+            explicit.add(k)
+    refs: dict[str, dict] = {}
+    for field, path in plan.items():
+        if field in explicit and field not in {
+            k for k, v in (item.get("style") or {}).items() if is_ref(v)
+        }:
+            continue  # 直接写的字面值压过 role / 缺省角色
+        value, rec = bind(field, path, eff)
+        home_dict = style if in_style else it
+        home_dict[field] = value
+        refs[field] = rec
+    if in_style:
+        it["style"] = style
+    return it, refs
+
+
+def apply_token_change(objects: list[dict], old: dict, new: dict) -> dict:
+    """token 变了：重写引用它的对象（**原地改 `objects`**）。回 `{"changes": [...], "rewritten": 个数, "kept": [{id, field}]}`。
+
+    只动「引用的 token 值真的变了」的字段：当前字面值 == 记录的 `v` → 写新值并更新记录；不相等 = 被手改过 → 保留字面值、断开这个字段的引用。"""
+    changes: list[dict] = []
+    kept: list[dict] = []
+    rewritten = 0
+    for o in objects:
+        refs = o.get("styleRefs") if isinstance(o, dict) else None
+        if not isinstance(refs, dict):
+            continue
+        for field, rec in list(refs.items()):
+            if not isinstance(rec, dict) or rec.get("ref") not in new:
+                continue
+            path = rec["ref"]
+            if new[path] == old.get(path):
+                continue  # 这个 token 没变
+            if o.get(field) != rec.get("v"):
+                del refs[field]  # 被手改过：不冲掉，断开
+                kept.append({"id": o.get("id"), "field": field})
+                continue
+            before = o.get(field)
+            o[field] = new[path]
+            rec["v"] = new[path]
+            changes.append(
+                {"id": o.get("id"), "field": field, "before": before, "after": new[path]}
+            )
+            rewritten += 1
+        if not refs:
+            o.pop("styleRefs", None)
+    return {"changes": changes, "rewritten": rewritten, "kept": kept}

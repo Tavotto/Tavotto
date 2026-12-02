@@ -1052,6 +1052,8 @@ export interface AgentCanvasDiff {
   order: string[]
   reordered: boolean
   layout_groups?: { before: LayoutGroup[] | null; after: LayoutGroup[] | null }
+  /** 画布级样式变量也被 Agent 改了（`set_tokens`，ADR 0223 §五）：改前 / 改后（没有 = 缺省） */
+  style_tokens?: { before: StyleTokens | null | undefined; after: StyleTokens | null | undefined }
 }
 
 export interface AgentAdditions {

@@ -1377,10 +1377,11 @@ def test_style_presets_are_defaults_the_user_can_override(lic):
         next(o for o in prep.objects if o["id"] == "mem"),
         next(o for o in prep.objects if o["id"] == "r0"),
     )
-    assert (mem["strokePt"], mem["fill"]) == (0.6, "#f3dcc0") and (
+    # 缺省来自样式变量表（配色 C）：膜 / 膜蛋白两个角色；落成引用（`styleRefs`），改变量整幅图跟着变
+    assert (mem["strokePt"], mem["fill"]) == (0.6, "#F6D5A6") and (
         rec["strokePt"],
         rec["fill"],
-    ) == (0.85, "#d4dde6")
+    ) == (0.85, "#91B5CF")
     assert mem["strokePt"] < rec["strokePt"]  # 膜描边比蛋白细，退到蛋白后面
     own = mechanism.prepare(
         [
@@ -1397,6 +1398,38 @@ def test_style_presets_are_defaults_the_user_can_override(lic):
     m2 = next(o for o in own.objects if o["id"] == "mem")
     assert (m2["strokePt"], m2["fill"]) == (2.0, "#ffffff")
     assert _core(own)["fill"] == "#ffffff"[:0] + mechanism._lighten("#ffffff")  # noqa: SLF001
+
+
+def test_glyph_defaults_become_style_refs_and_what_the_user_styled_stays_a_literal(lic):
+    """没写 `style` 的图元落成样式变量的引用（`styleRefs`，记写入时的值）；写了的字段是字面值、不记引用；配方图元没有角色缺省。"""
+    from tavotto.engine import styletokens
+
+    items = [
+        {"kind": "glyph", "name": "mem", "glyph": "membrane", "at_mm": [0, 20]},
+        {
+            "kind": "glyph",
+            "name": "r0",
+            "glyph": "receptor_rtk",
+            "embed": {"membrane": "mem"},
+            "style": {"fill": "#ffffff"},
+        },
+    ]
+    prep = mechanism.prepare(items, ask=_real_ask(), tokens=styletokens.effective(None))
+    assert prep.style_refs["mem"] == {
+        "color": {"ref": "roles.membrane.line", "v": "#935F21"},
+        "strokePt": {"ref": "roles.membrane.stroke", "v": 0.6},
+        "fill": {"ref": "roles.membrane.fill", "v": "#F6D5A6"},
+    }
+    assert set(prep.style_refs["r0"]) == {"color", "strokePt"}  # fill 是用户写的字面值，不跟变量走
+    final = mechanism.finish(prep, {"objects": prep.objects, "id_map": {}})
+    assert final["mem"]["styleRefs"] == prep.style_refs["mem"] and final["r0"]["fill"] == "#ffffff"
+    # 画布上改过的变量：同一个种类落成改后的值，记的 v 也是改后的值
+    tuned = styletokens.effective({"values": {"roles.membrane.fill": "#112233"}})
+    prep2 = mechanism.prepare(items, ask=_real_ask(), tokens=tuned)
+    assert prep2.style_refs["mem"]["fill"] == {"ref": "roles.membrane.fill", "v": "#112233"}
+    assert next(o for o in prep2.objects if o["id"] == "mem")["fill"] == "#112233"
+    # 没传生效表（旧调用方）：按缺省表，行为同以前
+    assert mechanism.prepare(items, ask=_real_ask()).style_refs["mem"]["fill"]["v"] == "#F6D5A6"
 
 
 def test_core_band_follows_a_stretched_membrane_not_the_natural_size(lic):
@@ -2115,40 +2148,35 @@ def test_the_naming_table_has_a_word_for_every_first_batch_kind_in_both_language
         assert table[k]["zh"] and table[k]["en"], k
 
 
-def test_first_batch_kinds_have_a_family_style_preset_and_the_user_style_still_wins():
+def test_every_glyph_kind_has_a_role_and_its_default_style_comes_from_the_style_tokens():
     fam = mechanism.DEFAULT_STYLE
-    for k in ("gpcr", "ion_channel", "transporter", "receptor_single", "integrin"):
-        assert fam[k]["fill"] == "#d4dde6"
-    for k in ("ligand", "kinase", "g_protein", "antibody", "enzyme", "phosphate"):
-        assert fam[k]["fill"] == "#f2d8c2"
-    for k in ("nucleus", "mitochondrion", "vesicle", "er", "cell"):
-        assert fam[k]["fill"] == "#f6e7d4"
-    assert fam["dna_helix"]["fill"] is None and fam["mrna"]["fill"] is None
-    assert all(v["strokePt"] == 0.85 for k, v in fam.items() if k != "membrane")
-    for k in (
-        "microtubule",
-        "actin_filament",
-        "ribosome",
-        "proteasome",
-        "tight_junction",
-        "complex",
-        "transcription_factor",
-    ):
-        assert fam[k]["fill"] == "#d4dde6"
-    for k in ("ubiquitin", "small_molecule", "ion"):
-        assert fam[k]["fill"] == "#f2d8c2"
-    for k in (
-        "virus",
-        "capsid",
-        "bacterium",
-        "lysosome",
-        "golgi",
-        "centrosome",
-        "lipid_droplet",
-        "synapse",
-    ):
-        assert fam[k]["fill"] == "#f6e7d4"
-    assert fam["nucleosome"]["fill"] is None and fam["chromosome"]["fill"] is None
+    groups = {
+        "membrane_protein": (
+            "gpcr ion_channel transporter receptor_single integrin receptor_rtk microtubule actin_filament "
+            "ribosome proteasome tight_junction complex transcription_factor"
+        ),
+        "soluble": "ligand kinase g_protein antibody enzyme phosphate ubiquitin small_molecule ion",
+        "organelle": "nucleus mitochondrion vesicle er cell virus capsid bacterium lysosome golgi centrosome lipid_droplet synapse",
+        "nucleic": "dna_helix mrna nucleosome chromosome",
+    }
+    palette = {
+        "membrane_protein": ("#91B5CF", "#004D84"),
+        "soluble": ("#FFEBF4", "#94426B"),
+        "organelle": ("#A2C9BB", "#1B654C"),
+        "nucleic": ("#FFFFFF", "#274778"),
+    }
+    for role, kinds in groups.items():
+        for k in kinds.split():
+            assert mechanism.ROLE_OF_KIND[k] == role, k
+            assert (fam[k]["fill"], fam[k]["color"]) == palette[role], k
+            assert fam[k]["strokePt"] == 0.85
+    assert mechanism.ROLE_OF_KIND["membrane"] == "membrane" and fam["membrane"]["strokePt"] == 0.6
+    # 画布上改过的变量叠在缺省上：同一个种类换了颜色
+    from tavotto.engine import styletokens
+
+    eff = styletokens.effective({"values": {"roles.membrane_protein.fill": "#112233"}})
+    assert mechanism.default_style("gpcr", eff)["fill"] == "#112233"
+    assert mechanism.default_style("not_a_kind") == {}
 
 
 def test_the_plugin_catalog_tool_is_free_filters_by_family_and_reports_a_missing_component(

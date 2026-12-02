@@ -738,7 +738,11 @@ _LAYOUT_OPS_FALLBACK = "补丁：一列操作，按顺序执行，服务端重�
 
 def _layout_ops_schema() -> dict:
     ve = bridge._optional_engine("vectoredit")  # noqa: SLF001
-    doc = getattr(ve, "OPS_DOC", None) or _LAYOUT_OPS_FALLBACK
+    doc = (getattr(ve, "OPS_DOC", None) or _LAYOUT_OPS_FALLBACK) + (
+        getattr(
+            ve, "OPS_DOC_TOKENS", ""
+        )  # 画布级样式变量要落到排版文件里：只有这个入口有 set_tokens
+    )
     return {
         "type": "array",
         "description": doc
