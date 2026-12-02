@@ -225,6 +225,8 @@ def curated_distribution(import_name: str) -> str | None:
 # 成选项**——argv 是 list 只挡住了 shell 元字符，挡不住「参数被下游程序当成
 # 开关」。所以用户能影响到的那个字符串必须先过一道严格语法，形状不对一律拒绝。
 # ---------------------------------------------------------------------------
+#: 压缩包 / wheel 文件名不是需求（pip 会当本地文件装）
+_ARCHIVE_SUFFIXES = (".whl", ".zip", ".tar", ".tar.gz", ".tgz", ".tar.bz2", ".tar.xz", ".egg")
 #: PEP 508 的包名：字母数字开头结尾，中间允许 `.`、`-`、`_`。
 #: **开头必须是字母数字**，于是 `-r`、`--index-url`、`../x` 这一族在这里就死了。
 _NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$")
@@ -269,6 +271,9 @@ def parse_requirement(text: str) -> tuple[str, str] | None:
     「未来可以做的高级功能」不等于「第一版先放行」——放行了就再也收不回来。
     """
     raw = str(text or "")
+    if raw.lower().endswith(_ARCHIVE_SUFFIXES):
+        # `numpy-1.0-py3-none-any.whl` 满足包名语法，pip 却会把它当本地文件装：一律不是需求
+        return None
     if not raw or raw != raw.strip() or any(c.isspace() for c in raw):
         # 前后空白与内部空白都拒绝：`pkg==1.0 --index-url http://evil` 只有
         # 靠「一个 token」这条判据才挡得住，事后拆词是挡不住的。
