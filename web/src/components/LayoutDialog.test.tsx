@@ -29,6 +29,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
     // 对话框读的是带修改时间的那一份清单：名字仍由 `fetchLayoutNames` 的桩给（各用例只摆名字）
     fetchLayoutList: vi.fn(async () => ({ names: await fetchLayoutNames(), modified: {} })),
     saveLayout: vi.fn(),
+    // This suite covers the existing legacy-backend path; supported bindings have separate HTTP coverage.
+    fetchProjectFile: vi.fn(async () => ({ status: 'unsupported' })),
   }
 })
 
@@ -337,7 +339,7 @@ describe('存进项目与绑定', () => {
       buttonByText('存进项目')!.click()
     })
     expect(mockSave.mock.calls[0][0]).toBe('我的排版')
-    expect(mockSave.mock.calls[0][3]).toEqual({ target: 'project' })
+    expect(mockSave.mock.calls[0][3]).toEqual({ target: 'project', pj: 'p1' })
     expect(useDocumentStore.getState().projectFile).toEqual({
       projectId: 'p1',
       name: '我的排版',
@@ -387,7 +389,7 @@ describe('存进项目与绑定', () => {
     mockSave.mockResolvedValue({ ok: true, revision: 'r', name: '我的排版', file: 'tavottofile/我的排版.json' })
     await open([], 'save')
     await clickSave()
-    expect(mockSave.mock.calls[0][3]).toBeUndefined() // 另存为不带 target，行为不变
+    expect(mockSave.mock.calls[0][3]).toEqual({ pj: 'p1' }) // 捕获项目身份，默认目标仍由后端选择
     expect(useDocumentStore.getState().projectFile?.file).toBe('tavottofile/我的排版.json')
 
     await act(async () => root.unmount())
@@ -501,7 +503,7 @@ describe('存进项目与绑定', () => {
       buttonByText('仍然覆盖')!.click()
     })
     expect(mockSave.mock.calls[0][2]).toBe('rev-theirs')
-    expect(mockSave.mock.calls[0][3]).toEqual({ target: 'project' })
+    expect(mockSave.mock.calls[0][3]).toEqual({ target: 'project', pj: 'p1' })
   })
 })
 

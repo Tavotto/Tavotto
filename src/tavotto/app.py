@@ -25590,7 +25590,14 @@ def api_autosave_put(doc_id):
         )
     # 槽位（本机崩溃缓冲）已经落盘：项目里的工作副本在它**之后**写，写不成它也还在。
     # 放在槽位锁**外**：文档锁不可重入，两个路径的条带可能相同。
-    project_layout = _autosave_into_project(doc_id, body, request.args.get("project_write"))
+    project_layout = _autosave_into_project(
+        doc_id,
+        body,
+        request.args.get("project_write"),
+        binding_view=project_file if project_file.get("state") == "accepted" else None,
+    )
+    if project_layout is not None and "project_file" in project_layout:
+        project_file = project_layout.pop("project_file")
     # 清理放在锁**外**：`_document_lock` 不可重入，而清理要去锁别的路径。
     _prune_autosave_slots(p)
     return jsonify(
@@ -25619,7 +25626,9 @@ def _same_layout_content(a: dict, b: dict) -> bool:
         return False
 
 
-def _autosave_into_project(doc_id: str, body: dict, raw_spec: str | None) -> dict | None:
+def _autosave_into_project(
+    doc_id: str, body: dict, raw_spec: str | None, *, binding_view: dict | None = None
+) -> dict | None:
     """自动保存把工作副本写进项目的 `tavottofile/<名>.tavotto/layout.json`（ADR 0211 第二期 PR 2；写入端开关后面）。
 
     **只有前端明说要写（`project_write`）、开关开着、开着项目、归属是这个项目、文档有内容时才写**；其余回 `None`
@@ -25671,6 +25680,29 @@ def _autosave_into_project(doc_id: str, body: dict, raw_spec: str | None) -> dic
     target = _project_layout_target(stem, ctx)
     if target is None:
         return {"state": "refused"}
+
+    def saved(revision: str) -> dict:
+        result = {
+            "state": "saved",
+            "name": stem,
+            "file": target.relative_to(ctx.path).as_posix(),
+            "revision": revision,
+        }
+        if binding_view is not None:
+            try:
+                result["project_file"] = engine_layoutsession.commit_project_layout(
+                    engine_layoutsession.project_key(ctx.path),
+                    doc_id,
+                    binding_view,
+                    name=stem,
+                    file=result["file"],
+                    revision=revision,
+                )
+            except OSError:
+                # 正文已经写成，元信息失败不能触发一次覆盖重试。
+                result["project_file"] = {"state": "unavailable"}
+        return result
+
     try:
         with _document_lock(target):
             located = engine_layoutdir.locate(store, stem)
@@ -25698,14 +25730,10 @@ def _autosave_into_project(doc_id: str, body: dict, raw_spec: str | None) -> dic
                 except (OSError, ValueError):
                     on_disk = None
                 if isinstance(on_disk, dict) and _same_layout_content(on_disk, body):
-                    return {
-                        "state": "saved",
-                        "name": stem,
-                        "file": target.relative_to(ctx.path).as_posix(),
-                        "revision": current,
-                    }
+                    return saved(current)
             _named_layout_dir(ctx, create=True)
             revision = engine_layoutdir.write_retrying(store, stem, body, doc_id=doc_id)
+            return saved(revision)
     except engine_layoutsession.SessionStateUnavailable:
         return {"state": "busy"}
     except engine_layoutdir.LayoutDirError:
@@ -25715,12 +25743,6 @@ def _autosave_into_project(doc_id: str, body: dict, raw_spec: str | None) -> dic
     ) as exc:  # `AtomicWriteError` 与暂存目录 `mkdir` 直接抛的 PermissionError 一并分档
         kind = engine_layoutdir.classify_write_failure(exc)
         return {"state": {"read_only": "read_only", "transient": "busy"}.get(kind, "failed")}
-    return {
-        "state": "saved",
-        "name": stem,
-        "file": target.relative_to(ctx.path).as_posix(),
-        "revision": revision,
-    }
 
 
 _OWNER_UNKNOWN = object()

@@ -11,6 +11,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   fetchAgentAdditions: vi.fn(),
   fetchLayoutList: vi.fn(async () => ({ names: [], modified: {} })),
   saveLayout: vi.fn(),
+  fetchProjectFile: vi.fn(async () => ({ status: 'unsupported' })),
 }))
 
 import { ApiError, fetchAgentAdditions, saveLayout, type AgentCanvasDiff } from '@/lib/api'
@@ -19,7 +20,7 @@ import { mergeAgentAdditions, mergeAndReport, mergeableAgentAdditions, planAgent
 import { writeBoundProjectFile } from '@/store/projectSave'
 import { captureSaveContext } from '@/store/saveContext'
 import { setCurrentProjectId } from '@/lib/session'
-import { activeProjectFile, setProjectFile, useDocumentStore } from '@/store/documentStore'
+import { activeProjectFile, keepReconciledRevision, setProjectFile, useDocumentStore } from '@/store/documentStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { emptyProject, type ArrowObject, type CanvasObject } from '@/types/document'
@@ -118,6 +119,17 @@ describe('并进来', () => {
     expect(activeProjectFile()).toMatchObject({ revision: 'rev-disk', dirty: true })
     useDocumentStore.getState().undo()
     expect(ids()).toEqual(['a_mine0001'])
+  })
+
+  it('并入之后服务端回执里的绑定还停在并入前的修订号：基线不退回去；服务端走到别的修订号才以它为准', async () => {
+    mockAdd.mockResolvedValue(additions())
+    expect(mergeAgentAdditions((await mergeableAgentAdditions())!)).toBe(true)
+    const id = useDocumentStore.getState().documentId
+    const server = { projectId: 'p1', name: '组图', file: 'tavottofile/组图.json', dirty: true }
+    expect(keepReconciledRevision(id, { ...server, revision: 'rev-base' })?.revision).toBe('rev-disk')
+    // 我们自己写成了：服务端绑定换了修订号，以它为准，保留项作废
+    expect(keepReconciledRevision(id, { ...server, revision: 'rev-new' })?.revision).toBe('rev-new')
+    expect(keepReconciledRevision(id, { ...server, revision: 'rev-base' })?.revision).toBe('rev-base')
   })
 })
 
