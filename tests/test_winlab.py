@@ -4191,3 +4191,192 @@ def test_connect_expected_env_matches_what_the_product_writes():
 
     for host_id, env in A.CONNECT_EXPECTED_ENV.items():
         assert hostconnect.env_for(host_id) == env, host_id
+
+
+# --------------------------------------------------------------------------- fix-compat（兼容性修复评测）
+def test_fix_compat_task_is_registered_with_modes_and_a_only_secret():
+    t = A.TASKS["fix-compat"]
+    assert t.kind == "fix-compat" and t.modes == ("baseline", "A") and t.networks == ("direct",)
+    assert t.claim and t.unverified and t.timeout_s >= 3 * 3600
+    assert t.needs_model_conf and t.model_conf_modes == ("A",)
+    assert any("Anthropic / OpenAI" in u for u in t.unverified)
+    assert A.FIX_COMPAT_MODEL.startswith("deepseek/")
+
+
+def test_fix_compat_only_mode_a_reads_the_secret():
+    t = A.TASKS["fix-compat"]
+    assert A.wants_model_conf(t, "A")
+    assert not A.wants_model_conf(t, "baseline")
+    assert not A.wants_model_conf(t, None)  # 缺省模式 = baseline
+    # 其它任务的判断不变
+    assert A.wants_model_conf(A.TASKS["hosts-live"], "claude-code")
+    assert A.wants_model_conf(A.TASKS["desktop-live"], "vscode-claude")
+    assert not A.wants_model_conf(A.TASKS["desktop-live"], "workbuddy-native")
+    assert not A.wants_model_conf(A.TASKS["pytest"], None)
+
+
+def test_fix_compat_baseline_stops_nowhere_near_the_secret_file(tmp_path, monkeypatch):
+    # baseline 不要 key：本机没有 key 文件也不能在 SSH 之前就被拦下
+    monkeypatch.setattr(W, "MODEL_CONF_PATH", tmp_path / "missing.json")
+    seen = {}
+
+    def fake(argv, stdin=None):
+        seen["argv"], seen["stdin"] = argv, stdin
+        return 0, {"result": "passed"}
+
+    monkeypatch.setattr(W, "remote_json", fake)
+    monkeypatch.setattr(W, "show", lambda rc, rep: rc)
+    assert W.main(["test", "fix-compat", "--mode", "baseline"]) == 0
+    assert seen["stdin"] is None
+    # A 没有 key 文件就在 SSH 之前停下
+    monkeypatch.setattr(
+        W, "remote_json", lambda *a, **k: pytest.fail("must not reach the Lab without a secret")
+    )
+    assert W.main(["test", "fix-compat", "--mode", "A"]) == 3
+
+
+@pytest.mark.parametrize("ids", [[], ["argv-unpack"], ["argv-unpack", "env-selftest-blocked"]])
+def test_fix_compat_items_are_optional_corpus_ids(ids):
+    t = A.TASKS["fix-compat"]
+    assert A.validate_test_args(t, ids, None, "direct", mode="A") is None
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [["tests/test_x.py"], ["--pdb"], ["a;b"], ["Argv"], ["a b"], ["../x"], ["x", "x"]],
+)
+def test_fix_compat_items_cannot_smuggle_options_or_paths(ids):
+    err = A.validate_test_args(A.TASKS["fix-compat"], ids, None, "direct", mode="A")
+    assert err and ("bad item id" in err or "distinct" in err)
+
+
+def test_fix_compat_mode_is_a_closed_set_and_other_tasks_refuse_item_ids():
+    t = A.TASKS["fix-compat"]
+    assert "does not accept --mode" in A.validate_test_args(t, [], None, "direct", mode="B")
+    assert "does not accept --mode" in A.validate_test_args(t, [], None, "direct", mode="C")
+    assert A.validate_test_args(t, [], None, "proxy") is not None
+    assert A.validate_test_args(A.TASKS["hosts"], ["argv-unpack"], None, "direct") is not None
+
+
+def test_fix_compat_plan_splits_script_and_environment_items_and_rejects_unknown():
+    corpus = {"a": {"family": "x"}, "b": {"family": "environment"}, "c": {"family": "y"}}
+    assert A.fix_compat_plan(corpus, []) == (["a", "c"], ["b"])
+    assert A.fix_compat_plan(corpus, ["b", "a"]) == (["a"], ["b"])
+    assert isinstance(A.fix_compat_plan(corpus, ["nope"]), str)
+    real = json.loads((ROOT / "scripts/eval/fix_compat/corpus.json").read_text(encoding="utf-8"))
+    assert all(A.FIX_COMPAT_ITEM_RE.fullmatch(k) for k in real)
+    assert A.FIX_COMPAT_ENV_REPS == 3 and A.FIX_COMPAT_SCRIPT_REPS == 1
+
+
+def _fake_fix_compat_lab(tmp_path):
+    lab = A.Lab(root=tmp_path / "lab")
+    harness_dir = lab.repo / A.FIX_COMPAT_DIR
+    harness_dir.mkdir(parents=True)
+    (harness_dir / "harness.py").write_text("# fake", encoding="utf-8")
+    (harness_dir / "corpus.json").write_text(
+        json.dumps({"s1": {"family": "f"}, "e1": {"family": "environment"}}), encoding="utf-8"
+    )
+    py = lab.venv_python()
+    py.parent.mkdir(parents=True)
+    py.write_text("", encoding="utf-8")
+    run_dir = lab.runs / "20261202T000000Z-abc123"
+    (run_dir / "evidence").mkdir(parents=True)
+    return lab, run_dir
+
+
+KEY = "sk-" + "k" * 30
+
+
+def test_fix_compat_runs_harness_with_run_dir_paths_reps_and_key_only_in_child_env(
+    tmp_path, monkeypatch
+):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    calls = []
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        calls.append((argv, dict(env)))
+        prefix = Path(f"{prefix}")
+        prefix.parent.mkdir(parents=True, exist_ok=True)
+        # 模拟 harness：把 key 回显进日志（执行器必须抹掉）、写一行结果
+        Path(f"{prefix}.stdout.log").write_text(
+            f"hello {env.get('EVAL_A_API_KEY', '')}\n", encoding="utf-8"
+        )
+        Path(f"{prefix}.stderr.log").write_text("", encoding="utf-8")
+        if argv[2] == "run":
+            res = Path(env["EVAL_RESULTS"])
+            with (res / f"{argv[3]}.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"id": "s1", "rep": 1, "success": True}) + "\n")
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {"PATH": "x"}, {"api_key": KEY}, "A", [])
+    assert rep["result"] == "passed", rep
+    assert rep["counts"]["A"]["success"] == rep["counts"]["A"]["runs"] == 2  # 两组各写一行
+    runs = [c for c in calls if c[0][2] == "run"]
+    assert [(c[0][c[0].index("--reps") + 1], c[0][c[0].index("--only") + 1 :]) for c in runs] == [
+        ("1", ["s1"]),
+        ("3", ["e1"]),
+    ]
+    for argv, env in calls:
+        assert KEY not in " ".join(argv)
+        assert env["EVAL_A_API_KEY"] == KEY
+        assert env["EVAL_MODEL"] == "deepseek/deepseek-flash"
+        for var in ("EVAL_RESULTS", "EVAL_RUNS", "EVAL_SCRATCH"):
+            assert Path(env[var]).is_relative_to(run_dir), var
+        assert env["PYTHON"] == str(lab.venv_python())
+    # 证据里没有 key
+    for p in (run_dir / "evidence").rglob("*"):
+        if p.is_file():
+            assert KEY.encode() not in p.read_bytes(), p
+
+
+def test_fix_compat_baseline_never_puts_the_key_in_the_environment(tmp_path, monkeypatch):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    envs = []
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        envs.append(env)
+        Path(f"{prefix}.stdout.log").write_text("ok\n", encoding="utf-8")
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, None, "baseline", ["s1"])
+    assert rep["result"] == "passed"
+    assert envs and all("EVAL_A_API_KEY" not in e for e in envs)
+
+
+@pytest.mark.parametrize(
+    "step,log",
+    [
+        ({"exit_code": 1, "timed_out": False}, "x"),
+        ({"exit_code": None, "timed_out": True}, "x"),
+        ({"exit_code": 0, "timed_out": False}, "s1 1 INFRA_ERROR boom"),
+        ({"exit_code": 0, "timed_out": False}, "s1 1 额度用完，停"),
+    ],
+)
+def test_fix_compat_incomplete_runs_are_errors_never_passed(tmp_path, monkeypatch, step, log):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        Path(f"{prefix}.stdout.log").write_text(log, encoding="utf-8")
+        return {**step, "duration_s": 0.1} if argv[2] == "run" else {"exit_code": 0}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, None, "baseline", ["s1"])
+    assert rep["result"] == "error"
+
+
+def test_fix_compat_without_venv_or_key_or_checkout_is_environment_unavailable(tmp_path):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    assert (
+        A.run_fix_compat_task(lab, run_dir, {}, None, "A", [])["result"]
+        == "environment_unavailable"
+    )
+    lab.venv_python().unlink()
+    out = A.run_fix_compat_task(lab, run_dir, {}, {"api_key": KEY}, "baseline", [])
+    assert out["result"] == "environment_unavailable"
+    lab2 = A.Lab(root=tmp_path / "empty")
+    lab2.venv_python().parent.mkdir(parents=True)
+    lab2.venv_python().write_text("", encoding="utf-8")
+    out = A.run_fix_compat_task(lab2, run_dir, {}, None, "baseline", [])
+    assert out["result"] == "environment_unavailable"

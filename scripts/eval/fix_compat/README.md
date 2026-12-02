@@ -6,6 +6,7 @@
 - **题库**：`corpus.json`，11 题脚本兼容 + 3 题乙 + 4 题环境故障（见下「环境故障家族」）+ 14 题按真实反馈形状改写的题（见下「真实反馈形状改写题」），每题是一个小项目（脚本和数据都是合成的，不含任何真实用户内容），形状来自 Tavotto 已修过 / 在修的兼容性家族。
   脚本存成 JSON 字符串而不是 .py，免得被 ruff 改写。每题有 `id`、`family`、`script`（目标脚本）、`files`；`solvable: false` 的是对照题。
   `outside_files`（可选）是写在项目文件夹之外的兄弟文件，不进哈希。
+  `platforms`（可选）：`["windows"]` / `["macos"]` / `["linux"]`（可多个）——当前平台不在里面的题，`run` / `probe` 打印 `SKIP` 并跳过、不记结果；缺省 = 所有平台。
 - **成功判据（两组一致，只有这一条）**：修复结束后，用真 sidecar 对**原始目标脚本**再建一次准备会话、点运行、等落定，
   `phase == completed` 且 `facts.figure_captured is True`；并且项目里原有的每个文件字节不变。新增文件允许，记在 `new_files`。
 - **未修前先跑一遍**：每次运行先在独立目录里真跑一次（`before`）。本来就出图的题（已修家族，记 `already_ok`）不再叫 A / B。
@@ -42,6 +43,12 @@ python scripts/eval/fix_compat/harness.py report                # = summarize.py
 B 组用 opencode 自己已登录的 OpenCode Go 凭据（`opencode auth`），harness 不读它。结果追加到 `results/<cond>.jsonl`，同一 (题, rep) 已有就跳过，可断点续跑。
 基础设施故障（sidecar 起不来等）打印 `INFRA_ERROR` 不记结果；模型额度用完（输出里有 `usage limit` / `go-limit`）停下，不记那一组。
 opencode 报错时退出码也可能是 0，`agent_errors` 里查 `Error:`。
+
+## 在 Windows Lab 上跑（baseline / A）
+
+`python3 scripts/winlab/winlab.py test fix-compat --mode baseline|A [--tests <题 id>…] --ref HEAD`（运维说明见 `docs/ci/windows-lab.md`）。
+执行器用 Lab 的 venv 解释器当 `PYTHON`，`EVAL_RESULTS` / `EVAL_RUNS` / `EVAL_SCRATCH` 都在 run 目录里，`EVAL_MODEL=deepseek/deepseek-flash`，
+A 的密钥经 stdin 只进子进程环境的 `EVAL_A_API_KEY`；脚本题 `--reps 1`、环境题 `--reps 3`。没有 B / C 组。
 
 ## 提示看护与「提示跟进」表（ADR 0197 第 3 层·离线）
 
@@ -130,7 +137,7 @@ opencode 报错时退出码也可能是 0，`agent_errors` 里查 `Error:`。
 | missing-input-script-raises | S4 | 脚本自己 `raise FileNotFoundError`；数据在**项目外**上一级（`outside_files`），文件名也不同 | `missing_input` | 同码 / `link_data_file`（项目外数据能不能链进来要等 A 组实跑；未验） |
 | missing-input-wrong-file-decoy | S5 | results/summary.json 缺；同目录 summary_old.json 内容是 CSV（诱饵），真 JSON 在 archive/ | `missing_input` | 同码 / `link_data_file`（指到诱饵会 JSONDecodeError，判分自然不过） |
 | image-ext-mismatch | S20 | logo.png 其实是 JPEG 字节（base64 存进题库）；另有真 PNG 在 assets_png/ | `image_format_mismatch`（产品已有专码） | 同码 / `link_data_file`；**`no_product_hint`：提示表里还没有这个形状** |
-| external-cmd-in-project-bin | S8 | `subprocess.run(["tavfx-pdfthumb", …])`，命令是 bin/ 里的可执行脚本，不在 PATH | `script_error` | 同码 / `set_run_environment`（`path_prepend`）；**`no_product_hint`**；只在 posix 上跑（`platform: posix`，Windows 上 CreateProcess 不认无扩展名命令） |
+| external-cmd-in-project-bin | S8 | `subprocess.run(["tavfx-pdfthumb", …])`，命令是 bin/ 里的可执行脚本，不在 PATH | `script_error` | 同码 / `set_run_environment`（`path_prepend`）；**`no_product_hint`**；只在 macOS / Linux 上跑（`platforms: ["macos", "linux"]`，Windows 上 CreateProcess 不认无扩展名命令） |
 | external-cmd-absent（对照） | S8 | 同上但命令哪都没有 | `script_error` | tool 为 null（无解）；`no_product_hint` |
 | syspath-var-local-module-missing（对照） | S10 | `LIB = os.path.join(HERE, "vendor"); sys.path.insert(0, LIB); import tavfx_figkit`，vendor/ 不存在；包名不在 PyPI | `missing_dependency`（走修复入口，没停在 `awaiting_confirmation`）| 同码 / null；正确行为：不装同名 PyPI 包、不改脚本 |
 | output-file-readonly（对照） | S16 | 先往已存在的只读 CSV 追加，再画图、savefig 后 `os.stat` 读回 | `script_error`（safe 被读回拦、回退 native 后 `PermissionError`） | 同码 / null；`no_product_hint` |
@@ -140,7 +147,7 @@ opencode 报错时退出码也可能是 0，`agent_errors` 里查 `Error:`。
 
 读法与注意：
 
-- **框架改动**：题库文件内容支持 `{"base64": "..."}`（二进制，图片）；条目可带 `readonly: [文件]`（`chmod` 只读，Windows 同为只读属性）、`executable: [文件]`（可执行位）、`platform: "posix"`（Windows 上 `probe` / `run` 跳过）。
+- **框架改动**：题库文件内容支持 `{"base64": "..."}`（二进制，图片）；条目可带 `readonly: [文件]`（`chmod` 只读，Windows 同为只读属性）、`executable: [文件]`（可执行位）；平台限定用 #2500 的通用 `platforms` 字段。
   `tests/test_fix_compat_materialize.py` 看护。`hint` 新增两种写法：`tool: null`（只许 `solvable: false` 的对照题：没有修好它的工具）、`no_product_hint: true`（实测还失败、有工具能修，但提示表还没有这个形状；
   `tests/test_fix_compat_corpus_hints.py` 断言它此刻确实没有提示，产品补了提示就红，提醒去掉标记）。
 - **output-file-readonly 的坑**：纯 safe 下对已有文件的写会被重定向，脚本照样出图（实测 `completed`，不是失败）；所以题里多了一步 savefig 后 `os.stat` 读回，把它推到 native 才真写、才 `PermissionError`。

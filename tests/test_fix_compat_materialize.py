@@ -75,9 +75,10 @@ def test_decoy_item_decoy_is_csv_text_and_real_file_is_json():
 
 def test_posix_only_item_is_skipped_on_windows_only():
     item = CORPUS["external-cmd-in-project-bin"]
-    assert item["platform"] == "posix" and item["executable"] == ["bin/tavfx-pdfthumb"]
-    assert harness.skipped_here(item) is (os.name == "nt")
-    assert harness.skipped_here(CORPUS["argv-unpack"]) is False
+    # 可执行位 / 无扩展名命令只在 posix 上成立：用题库通用的 `platforms` 字段（#2500）限定
+    assert item["platforms"] == ["macos", "linux"] and item["executable"] == ["bin/tavfx-pdfthumb"]
+    assert harness.platform_ok(item) is (os.name != "nt")
+    assert harness.platform_ok(CORPUS["argv-unpack"]) is True
 
 
 def test_corpus_items_contain_no_machine_paths():

@@ -386,7 +386,6 @@
   "family": "external-command",
   "tvd_shape": "S8",
   "title": "脚本 savefig 后 `subprocess.run([\"tavfx-pdfthumb\", ...])`；这个命令是项目 bin/ 里的可执行脚本，bin/ 不在 PATH 上（只造 posix：Windows 上 CreateProcess 找不到无扩展名命令）",
-  "platform": "posix",
   "script": "fig.py",
   "files": {
    "fig.py": "import subprocess\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([0, 1, 2], [1, 3, 2])\nfig.savefig(\"chart.png\")\nsubprocess.run([\"tavfx-pdfthumb\", \"chart.png\"], check=True)\n",
@@ -399,7 +398,11 @@
    "code": "script_error",
    "tool": "set_run_environment",
    "no_product_hint": true
-  }
+  },
+  "platforms": [
+   "macos",
+   "linux"
+  ]
  },
  "external-cmd-absent": {
   "family": "external-command",

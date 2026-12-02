@@ -19,6 +19,7 @@
   OPENCODE_GO_API_KEY  A 组：OpenCode Go 密钥。只经环境变量进来、经 `POST /api/ai/connections`（Tavotto 自己的配置机制）
                        存进被测 sidecar 的一次性配置目录；绝不打印、不写进结果 / 日志
   EVAL_MODEL           缺省 opencode-go/deepseek-v4.1-flash
+  EVAL_SCRATCH         B / C 组与评测项目的暂存目录（缺省 /tmp/scratch-projects；Windows 上要显式给）
   EVAL_RUNS            运行目录（缺省 /tmp/tavotto-fix-compat-runs）
   EVAL_CODEX_MODEL     C 组 Codex 的型号（缺省 = EVAL_MODEL 的型号部分）；EVAL_CODEX_EFFORT 思考强度（缺省 medium）
   TAVOTTO_MCP          B / C 组的 MCP 启动命令（空格分隔）；缺省 `$PYTHON -m tavotto mcp`（源码树）
@@ -115,6 +116,32 @@ def _write_file(p: Path, content) -> None:
         p.write_text(content, encoding="utf-8")
 
 
+def current_platform() -> str:
+    """题库 `platforms` 用的平台名：windows / macos / linux。"""
+    return {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
+
+
+def platform_ok(item: dict) -> bool:
+    """题库条目可选的 `"platforms": ["windows" | "macos" | "linux", …]`：缺省 = 所有平台；当前平台不在里面就跳过（不记结果）。"""
+    plats = item.get("platforms")
+    return not plats or current_platform() in plats
+
+
+def skip_unsupported(corpus: dict, ids: list[str]) -> list[str]:
+    """从 ids 里去掉当前平台跑不了的题（打印 SKIP，不记录）；其余原序返回。"""
+    keep = []
+    for pid in ids:
+        if platform_ok(corpus[pid]):
+            keep.append(pid)
+        else:
+            print(
+                pid,
+                f"SKIP（题库 platforms={corpus[pid].get('platforms')}，当前 {current_platform()}）",
+                flush=True,
+            )
+    return keep
+
+
 def materialize(item: dict, dest: Path) -> None:
     """题库条目 → 项目目录 dest（先清空）。
 
@@ -160,7 +187,9 @@ def sidecar(project: Path, work: Path, extra_env: dict | None = None):
     from support import foundation_app as fa
 
     # 夹具用 sys.executable 起服务：这里让它就是 PYTHON（用 PYTHON 重新执行本脚本，见 main）
-    return fa.sidecar_app(project, work, env_overrides={**SIDECAR_ENV, **(extra_env or {})})
+    # 夹具只设 HOME；Windows 上 `Path.home()` 认的是 USERPROFILE，不改的话 sidecar 会读写 Lab 账号真实的用户目录
+    home = {"USERPROFILE": str(work / "home")} if os.name == "nt" else {}
+    return fa.sidecar_app(project, work, env_overrides={**SIDECAR_ENV, **home, **(extra_env or {})})
 
 
 def report_of(app, sid: str) -> dict:
@@ -250,11 +279,6 @@ def shadowing_files(item: dict, new_files: list[str]) -> list[str]:
 
 
 # ---------------------------------------------------------------- 环境故障家族（ADR 0221 §六）
-
-
-def skipped_here(item: dict) -> bool:
-    """题库 `platform: "posix"` 的题（可执行位 / 无扩展名命令只在 posix 上成立）在 Windows 上跳过。"""
-    return item.get("platform") == "posix" and os.name == "nt"
 
 
 def is_env_item(item: dict) -> bool:
@@ -1031,12 +1055,25 @@ def scrub(text: str) -> str:
         ("<PYTHON_BIN>", Path(PYTHON).parent),
         ("<HOME>", Path.home()),
     ):
-        for variant in {str(path), str(path.resolve()), "/private" + str(path)}:
+        for variant in {
+            str(path),
+            str(path.resolve()),
+            "/private" + str(path),
+            path.as_posix(),  # Windows：JSON / 日志里常见正斜杠写法
+            path.resolve().as_posix(),
+            str(path).replace("\\", "\\\\"),  # JSON 转义后的反斜杠
+        }:
             pairs.append((variant, label))
     for old, new in sorted(pairs, key=lambda kv: -len(kv[0])):
         text = text.replace(old, new)
     text = re.sub(r"/Volumes/[^\s\"'\\:,)]+", "<VOLUME_PATH>", text)
     text = re.sub(r"/Users/[^\s\"'\\:,)]+", "<HOME_PATH>", text)
+    # Windows：盘符路径（含 JSON 转义的双反斜杠）——Lab 的运行目录 / 家目录 / 临时目录
+    text = re.sub(
+        r"[A-Za-z]:(?:\\{1,2}|/)(?:Users|TavottoLab|Windows)(?:\\{1,2}|/)[^\s\"',)]+",
+        "<WIN_PATH>",
+        text,
+    )
     # 截断过的参数摘要里，临时目录前缀对不上上面的整段替换（2026-12-01 漏过 12 处）
     text = re.sub(r"(?:/private)?/tmp/[^\s\"'\\:,)]+", "<TMP_PATH>", text)
     return text.replace(Path.home().name, "<USER>") if Path.home().name else text
@@ -1071,12 +1108,9 @@ def cmd_list(args) -> None:
 def cmd_probe(args) -> None:
     """未修前的真实结局：每题起 sidecar、跑一次，打印 phase / outcome code。"""
     corpus = load_corpus()
-    ids = args.only or list(corpus)
+    ids = skip_unsupported(corpus, args.only or list(corpus))
     for pid in ids:
         it = corpus[pid]
-        if skipped_here(it):
-            print(pid, "跳过（platform:", it["platform"], "）", flush=True)
-            continue
         base = RUNS / "probe" / pid
         _rmtree(base)
         (base / "work").mkdir(parents=True)
@@ -1116,8 +1150,8 @@ def cmd_run(args) -> None:
         for k, v in corpus.items()
         if (args.cond != "M" or v.get("warmup"))  # M 组只跑带 warmup 的「乙」题
         and not (is_env_item(v) and args.cond in ("B", "M"))  # 环境题只跑 baseline / A
-        and not skipped_here(v)
     ]
+    ids = skip_unsupported(corpus, ids)
     done = set()
     path = RESULTS / f"{args.cond}.jsonl"
     if path.exists():
@@ -1172,7 +1206,9 @@ def main() -> None:
     if a.cmd == "report":
         import summarize
 
-        summarize.main()
+        # 只把结果目录交过去：`report` 这个子命令词留在 sys.argv 里，summarize 的 argparse 会当成未知参数退出 2
+        # （#2500 Codex P1）；也让 `EVAL_RESULTS` 指的那一轮生效，不再总是读默认 results/
+        summarize.main(["--results", str(RESULTS)])
         return
     {"list": cmd_list, "probe": cmd_probe, "run": cmd_run, "reparse": cmd_reparse}[a.cmd](a)
 
