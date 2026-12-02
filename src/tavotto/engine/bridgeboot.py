@@ -1059,7 +1059,8 @@ def os_policy_block_facts(exc: BaseException, module_ok=None) -> dict:
     """失败是不是「Windows 的系统安全策略拒绝装载一个编译扩展」：是则公开事实，否则 `{}`（非 Windows 一律 `{}`）。
 
     safe worker（`worker._os_policy_fact`）与 native bridge（`bridge_runner._os_policy_extra`）共用这一份。
-    判据：异常链（`__cause__` / `__context__`，最多 16 层）里有 `ImportError`，其消息（`.msg`）是 CPython 加载器的形状，且系统文案 /
+    判据：沿异常链（最多 16 层，下一环的取法同 Python 打印 traceback：有 `__cause__` 走它，否则 `__suppress_context__` 为假才走
+    `__context__`，否则停；遇 `ModuleNotFoundError` 也停）找 `ImportError`，其消息（`.msg`）是 CPython 加载器的形状，且系统文案 /
     错误号落在 `OS_POLICY_WINERRORS`（`_os_policy_winerror`）。用户自己 `raise ImportError("DLL load failed while importing x: …")`
     的文案对不上系统的，不算；缺 VC++ 运行库是 126（找不到指定的模块），不在闭集。
 
@@ -1086,7 +1087,17 @@ def os_policy_block_facts(exc: BaseException, module_ok=None) -> dict:
                     if module and (module_ok is None or module_ok(module)):
                         fact["module"] = module
                     return fact
-            cur = cur.__cause__ or cur.__context__
+            # 缺依赖是它自己的、有出路的诊断（装包）：不能被一条更早、已被用户代码处理过的策略错误盖掉；
+            # 装完之后扩展仍被拦，那一次失败会被照常认出来。
+            if isinstance(cur, ModuleNotFoundError):
+                break
+            # 与 Python 打印 traceback 的规则一致：有 cause 走 cause；否则只在上下文未被 `from None` 抑制时走 context。
+            if cur.__cause__ is not None:
+                cur = cur.__cause__
+            elif not cur.__suppress_context__:
+                cur = cur.__context__
+            else:
+                break
             seen += 1
     except Exception:  # noqa: BLE001
         return {}

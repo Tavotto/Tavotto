@@ -407,3 +407,67 @@ def test_native_session_keeps_the_exit_fact_privately_and_the_desktop_gets_the_c
     assert "fakepkg" not in json.dumps(list(session.events))
     plain = _native_failure_of(nativesession, {"code": 1, "figures": 0})
     assert plain.code == engine_pool.SCRIPT_ERROR_CODE
+
+
+# --------------------------------------------------------------------------- 异常链遍历规则（与 traceback 一致；缺依赖即停）
+def _policy_then(raiser) -> BaseException:
+    """策略 ImportError 被捕获后，在 except 里由 `raiser(策略错误)` 抛出新异常；返回外层异常对象。"""
+    try:
+        try:
+            raise _loader_error()
+        except ImportError as err:
+            raiser(err)
+    except Exception as outer:  # noqa: BLE001
+        return outer
+    raise AssertionError("unreachable")
+
+
+def _raise_missing_from_none(_err):
+    raise ModuleNotFoundError("No module named 'fallback'", name="fallback") from None
+
+
+def _raise_missing_implicit(_err):
+    raise ModuleNotFoundError("No module named 'fallback'", name="fallback")
+
+
+def _raise_runtime_from_none(_err):
+    raise RuntimeError("x") from None
+
+
+def _raise_runtime_implicit(_err):
+    raise RuntimeError("x")
+
+
+def _raise_c_ext_from(err):
+    raise ImportError("C extension: not built") from err
+
+
+def test_missing_module_after_handled_policy_error_from_none_is_not_blocked(on_windows):
+    assert bridgeboot.os_policy_block_facts(_policy_then(_raise_missing_from_none)) == {}
+
+
+def test_missing_module_with_implicit_context_still_stops_the_walk(on_windows):
+    assert bridgeboot.os_policy_block_facts(_policy_then(_raise_missing_implicit)) == {}
+
+
+def test_from_none_hides_the_handled_policy_error(on_windows):
+    assert bridgeboot.os_policy_block_facts(_policy_then(_raise_runtime_from_none)) == {}
+
+
+def test_unsuppressed_implicit_context_still_finds_the_policy_error(on_windows):
+    assert (
+        bridgeboot.os_policy_block_facts(_policy_then(_raise_runtime_implicit))["winerror"] == 4551
+    )
+
+
+def test_explicit_cause_policy_error_behind_c_extension_wrapper_counts(on_windows):
+    assert bridgeboot.os_policy_block_facts(_policy_then(_raise_c_ext_from))["winerror"] == 4551
+
+
+def test_explicit_cause_wins_over_context(on_windows):
+    unrelated = ValueError("unrelated")  # 在 except 之外造：自己没有上下文
+
+    def raiser(_err):
+        raise RuntimeError("x") from unrelated
+
+    assert bridgeboot.os_policy_block_facts(_policy_then(raiser)) == {}
