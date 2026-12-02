@@ -6732,6 +6732,43 @@ export interface AiDataSeriesFacts {
   series: { y: string; n: number; x_values: number; err_drawn?: number; err_missing?: number }[]
 }
 
+/** 分组列的水平很多时的说明（`group_levels`，ADR 0178 修订 2026-12-03）：`subset` = 按子集画（默认峰值最高的前 8 个，用户可改选）；`rejected` = 点名的分组列没法按分组也没法按子集画。
+ *  `basis` 是码 + 参数，句子由界面按 `ai:dataFigureV2.groupLevels.<code>` 翻译（后端不写自然语言） */
+export interface AiDataGroupLevel {
+  name: string
+  rows: number
+  /** 该水平在 y 上的最大有限值；没有任何有限值 = null */
+  peak: number | null
+  /** 名字不合格（过长 / 含控制字符）= false：显示出来，但不能选 */
+  selectable: boolean
+}
+export interface AiDataGroupLevelsSubset {
+  column: string
+  status: 'subset'
+  /** `default` = 峰值最高的前几个；`chosen` = 用户选的（`basis.code` 为 `group_subset_chosen`） */
+  mode: 'default' | 'chosen'
+  total: number
+  shown: number
+  max_shown: number
+  truncated: boolean
+  /** 这次画的水平（按缺省顺序） */
+  keep: string[]
+  /** 全部水平，按缺省顺序（峰值降序 → 行数降序 → 名字） */
+  levels: AiDataGroupLevel[]
+  basis: { code: string; params: Record<string, string | number | null> }
+}
+export interface AiDataGroupLevelsRejected {
+  column: string
+  status: 'rejected'
+  reason: 'too_many_levels' | 'one_row_per_level' | 'large_table' | 'merged_tables' | 'no_values'
+  /** 水平数（实测：是一个数，不是清单；大表上是下限 13 且 `levels_exact` 为 false） */
+  levels: number | null
+  levels_exact?: boolean
+  max: number
+  basis: { code: string; params: Record<string, string | number | null> }
+}
+export type AiDataGroupLevels = AiDataGroupLevelsSubset | AiDataGroupLevelsRejected
+
 /** 懒模式（`render: "lazy"`）响应里说清这次用了什么：列角色与每个角色可换成的列 */
 export interface AiDataRoles {
   x: string | null
@@ -6770,6 +6807,8 @@ export interface AiDataLazyInfo {
   /** 真 = 表头后紧跟的单位行（`header_row + 1` 那一行）不是数据、已被切掉；缺失按 false */
   units_row?: boolean
   roles?: AiDataRoles | null
+  /** 被点名的分组列水平很多（> 8）或被拒绝时才有（候选与 `nothing` 都可能带）；没有 = 没这件事 */
+  group_levels?: AiDataGroupLevels | null
   defaults?: { question_code: string; answer?: Record<string, unknown> }[]
   /** 数值列里夹着文字的列：默认不画那几行（`skip`），用户可改成取数字（`extract`） */
   mixed_cells?: { column: string; non_numeric: number; rows: number; mode: 'skip' | 'extract' }[]

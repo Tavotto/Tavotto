@@ -646,13 +646,23 @@ export default interface Resources {
         "sem": "标准误"
       },
       "groupLevels": {
+        "filter": "筛选",
         "group_levels_large_table": "分组列「{{column}}」的取值多于 12 个；大文件暂不支持只画其中几个，未按它分组。",
         "group_levels_merged_tables": "分组列「{{column}}」的取值多于 12 个；合并多个文件时暂不支持只画其中几个，未按它分组。",
         "group_levels_no_values": "分组列「{{column}}」的各个取值下都没有可画的数值，未按它分组。",
         "group_levels_one_row_per_level": "分组列「{{column}}」有 {{levels}} 个取值，平均每个取值不足两行，更像标签或编号，未按它分组。",
         "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
         "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
-        "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。"
+        "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+        "keepOne": "至少保留 1 个",
+        "label": "显示",
+        "listLabel": "选择要显示的取值",
+        "max": "最多 {{max}} 个",
+        "noMatch": "没有匹配的取值",
+        "peak": "峰值 {{peak}}",
+        "reset": "恢复默认",
+        "selected": "已选 {{shown}} / 共 {{total}}",
+        "tooLong": "名称过长，无法选择"
       },
       "list": {
         "empty": "这个文件夹里没找到数据文件。",

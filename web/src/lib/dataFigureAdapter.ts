@@ -6,7 +6,7 @@
  * `pending`（骨架，`<img>` 在取）→ `ready`（到了，淡入）/ `failed`（这张静默去掉，推荐标记挪给剩下的第一张）。
  * 响应还说清这次用了什么：列角色（`roles`，含下拉的 `options`）、表头行（`header_row`）、非数字格（`mixed_cells`）——界面只认这里的形状。
  */
-import { aiDataThumbnailUrl, type AiDataProposeItem, type AiDataProposeResponse } from '@/lib/api'
+import { aiDataThumbnailUrl, type AiDataGroupLevels, type AiDataProposeItem, type AiDataProposeResponse } from '@/lib/api'
 
 export type ThumbState = 'pending' | 'ready' | 'failed'
 
@@ -70,6 +70,15 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     group: r.group ?? null,
     options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [] },
   }
+}
+
+/** 响应的 `group_levels`（分组水平很多时的子集 / 被拒说明）；形状不对当没有（前端只翻译，不猜） */
+export function groupLevelsFromResponse(res: AiDataProposeResponse): AiDataGroupLevels | null {
+  if (res.kind === 'ask') return null
+  const g = res.group_levels
+  if (!g || typeof g.column !== 'string' || !g.basis || typeof g.basis.code !== 'string') return null
+  if (g.status === 'subset') return Array.isArray(g.levels) && Array.isArray(g.keep) && g.levels.length > 0 ? g : null
+  return g.status === 'rejected' ? g : null
 }
 
 /** 数值列里夹着文字的列（默认不画那几行）；没有 = 空数组 */

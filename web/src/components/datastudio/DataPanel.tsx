@@ -15,6 +15,7 @@ import { useJournalCatalogStore } from '@/store/journalCatalogStore'
 import { useJournalV2Store } from '@/store/journalV2Store'
 import type { CellMode } from '@/lib/dataFigure'
 import { diffSuggestion } from '@/lib/dataUnderstanding'
+import { GroupSubsetSelect, groupSubsetOf } from './GroupSubsetSelect'
 import { PrepareThread } from './PrepareThread'
 import { UnderstandingNotice } from './UnderstandingNotice'
 
@@ -85,6 +86,7 @@ export function DataPanel() {
   const [pendingPurpose, setPendingPurpose] = useState<string | null>(null)
   useEffect(() => setPendingPurpose(null), [purpose])
   const answers = useDataFigureStore((s) => s.answers)
+  const hasSubset = useDataFigureStore((s) => groupSubsetOf(s) != null)
   if (!selected) return null
   const ov = overviews[overviewKeyOf(selected, headerRows)]?.data ?? null
   // 合画：概览只有第一份的，行列数不代表整组，不显示
@@ -245,6 +247,13 @@ export function DataPanel() {
                   onChange={pick('group')}
                   options={asOptions(roles.options.group, t('dataFigureV2.panel.noGroup'))}
                 />
+              </Row>
+            </div>
+          )}
+          {hasSubset && (
+            <div data-data-role="group-keep" className="contents">
+              <Row label={rowLabel(t('dataFigureV2.groupLevels.label'))} labelWidth={LABEL_W}>
+                <GroupSubsetSelect disabled={busy} />
               </Row>
             </div>
           )}

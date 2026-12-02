@@ -649,7 +649,17 @@
       "group_levels_one_row_per_level": "Column “{{column}}” has {{levels}} distinct values with fewer than two rows each on average; it looks like labels or IDs, so it was not used for grouping.",
       "group_levels_large_table": "Column “{{column}}” has more than 12 distinct values; large files cannot yet show a subset of them, so it was not used for grouping.",
       "group_levels_merged_tables": "Column “{{column}}” has more than 12 distinct values; merged files cannot yet show a subset of them, so it was not used for grouping.",
-      "group_levels_no_values": "No level of column “{{column}}” has a plottable value, so it was not used for grouping."
+      "group_levels_no_values": "No level of column “{{column}}” has a plottable value, so it was not used for grouping.",
+      "label": "Show",
+      "selected": "{{shown}} of {{total}} selected",
+      "listLabel": "Values to show",
+      "peak": "Peak {{peak}}",
+      "max": "Up to {{max}}",
+      "reset": "Reset to default",
+      "filter": "Filter",
+      "noMatch": "No matching values",
+      "tooLong": "Name too long to select",
+      "keepOne": "At least one is required"
     },
     "reason": {
       "no_usable_table": "There is no table in this folder that can be plotted.",

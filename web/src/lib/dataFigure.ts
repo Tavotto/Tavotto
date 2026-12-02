@@ -186,3 +186,11 @@ export const KNOWN_NOTHING_REASONS: readonly string[] = [
 
 /** 这张表里有没有能画的数值：数值列或「混有文字」的列（后者会先问怎么处理）。没有就不给「看看怎么画」 */
 export const hasNumericColumn = (ov: AiDataOverview): boolean => ov.fields.some((f) => f.kind === 'numeric' || f.kind === 'mixed')
+
+/** 分组水平的峰值（行右端的次级灰字）：小于 100 取三位有效数字、其余取整，随界面语言的数字写法；超过 1 万用紧凑写法；没有有限值 = null（界面不写） */
+export function peakNumber(n: number | null | undefined, lng: string): string | null {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return null
+  const abs = Math.abs(n)
+  if (abs >= 10_000) return new Intl.NumberFormat(lng, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
+  return new Intl.NumberFormat(lng, abs >= 100 ? { maximumFractionDigits: 0 } : { maximumSignificantDigits: 3 }).format(n)
+}
