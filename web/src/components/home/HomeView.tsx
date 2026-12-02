@@ -708,6 +708,8 @@ function EntryCards({ importer, dragging, onOpenData }: { importer: Importer; dr
   const switching = useProjectStore((s) => s.switching)
   const body = 'flex w-full flex-col items-center rounded-lg px-5 py-(--home-dz-pad) disabled:cursor-not-allowed disabled:opacity-40'
   const art = 'flex h-18 w-24 items-center justify-center'
+  // 右卡是拖放区：拖着文件时的点阵聚拢层与单入口版（`DropZone`）同一个组件，左卡不收拖入、不挂
+  const scriptRef = useRef<HTMLButtonElement>(null)
   return (
     <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 gap-3 min-[560px]:grid-cols-2">
       <Card interactive={!switching} padding="none">
@@ -723,6 +725,7 @@ function EntryCards({ importer, dragging, onOpenData }: { importer: Importer; dr
       </Card>
       <Card interactive={!switching} padding="none">
         <button
+          ref={scriptRef}
           type="button"
           data-home-dropzone
           data-home-entry="script"
@@ -732,6 +735,7 @@ function EntryCards({ importer, dragging, onOpenData }: { importer: Importer; dr
           aria-describedby="home-entry-script-hint"
           className={cn(body, dropZoneClass(dragging))}
         >
+          <DotDropField hostRef={scriptRef} dragging={dragging} />
           <span aria-hidden className={cn(art, dragging ? 'text-ink-3' : 'text-ink-faint')}>
             <Sketch name="drop" className="block" />
           </span>

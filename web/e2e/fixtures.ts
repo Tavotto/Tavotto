@@ -74,6 +74,11 @@ export interface AppOptions {
    * 只有「要页面 cookie 才给」的能力需要它（浏览器模式下的「允许并运行」= 用户点一次才换 native，ADR 0127 修订 2026-10-30）。
    */
   auth?: boolean
+  /**
+   * 「从数据到图」（`ai.data_figure.enabled`，1.0 起产品缺省为开）。不给 = 不写这个键，跟随产品缺省（开）：首页画的是带「只有数据，还没有图」的入口卡版；
+   * `false` = 显式写关，首页是改版前的叙事句 / 单拖放区版。要看护两种首页的用例各传一次。
+   */
+  dataFigure?: boolean
 }
 
 export interface RunningApp {
@@ -115,7 +120,13 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
     if (!existsSync(configFile)) {
       writeFileSync(
         configFile,
-        JSON.stringify({ updates: { auto_check: false }, ai: { change_plan: { enabled: opts.changePlan === true || !!opts.planModel } } }),
+        JSON.stringify({
+          updates: { auto_check: false },
+          ai: {
+            change_plan: { enabled: opts.changePlan === true || !!opts.planModel },
+            ...(opts.dataFigure === undefined ? {} : { data_figure: { enabled: opts.dataFigure } }),
+          },
+        }),
         'utf8',
       )
     }

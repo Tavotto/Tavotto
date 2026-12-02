@@ -30,11 +30,37 @@ async function asReturningUser(page: Page) {
   await page.addInitScript((blob) => window.localStorage.setItem('tavotto.onboarding', blob), COMPLETED)
 }
 
-for (const width of [900, 1440]) {
-  test(`新手版 ${width}px：拖放区与两个主动作都在、没有三步说明卡，不横向溢出`, async ({ app, page }) => {
+/**
+ * 「从数据到图」默认开（1.0）：首页先按本机缓存（缺省当关）画一版旧的，后台问到能力后再换成带「只有数据，还没有图」入口卡的版（`tafFlagStore`）。
+ * 量版式之前必须等这次换版落定——开着：等入口卡出现；显式关着：等那次能力请求回来，且没有入口卡冒出来（不用 sleep，只等可观测的条件）。
+ * `caps` 要在触发首页挂载的动作之前用 `watchCapabilities` 登记，免得响应已经过去才开始等。
+ */
+const watchCapabilities = (page: Page) =>
+  page.waitForResponse((r) => r.url().includes('/api/ai/capabilities'), { timeout: 20_000 }).catch(() => null)
+
+async function homeSettled(page: Page, dataFigure: boolean, caps: Promise<unknown>) {
+  if (dataFigure) {
+    await expect(page.locator('[data-home-entry="data"]')).toBeVisible()
+    await expect(page.locator('[data-home-narrative]')).toHaveCount(0)
+    return
+  }
+  await caps
+  await expect(page.locator('[data-home-entry]')).toHaveCount(0)
+}
+
+/** 两种首页：缺省（数据出图开着，产品默认）与显式关掉（`ai.data_figure.enabled=false`）；每条首页用例两种都看护 */
+const HOME_MODES = [
+  { dataFigure: true, tag: '数据出图开（缺省）' },
+  { dataFigure: false, tag: '数据出图关' },
+] as const
+
+for (const { dataFigure, tag: modeTag, width } of HOME_MODES.flatMap((m) => [900, 1440].map((width) => ({ ...m, width })))) {
+  test(`新手版 ${width}px（${modeTag}）：拖放区与两个主动作都在、没有三步说明卡，不横向溢出`, async ({ app, page }) => {
     await page.setViewportSize({ width, height: 800 })
-    const a = await app({ noProject: true })
+    const a = await app({ noProject: true, dataFigure: dataFigure ? undefined : false })
+    const caps = watchCapabilities(page)
     await page.goto(a.baseURL)
+    await homeSettled(page, dataFigure, caps)
     const main = page.locator('main[data-home-variant="newcomer"]')
     await expect(main).toBeVisible()
     await expect(main.locator('ol > li')).toHaveCount(0)
@@ -44,11 +70,13 @@ for (const width of [900, 1440]) {
     expect(await horizontalOffenders(page, 'main')).toEqual([])
   })
 
-  test(`老手版 ${width}px：拖放区 + 示例按钮，不横向溢出`, async ({ app, page }) => {
+  test(`老手版 ${width}px（${modeTag}）：拖放区 + 示例按钮，不横向溢出`, async ({ app, page }) => {
     await asReturningUser(page)
     await page.setViewportSize({ width, height: 800 })
-    const a = await app({ noProject: true })
+    const a = await app({ noProject: true, dataFigure: dataFigure ? undefined : false })
+    const caps = watchCapabilities(page)
     await page.goto(a.baseURL)
+    await homeSettled(page, dataFigure, caps)
     await expect(page.locator('main[data-home-variant="returning"]')).toBeVisible()
     await expect(page.locator('[data-home-dropzone]')).toBeVisible()
     await expect(page.locator('[data-home-sample]')).toBeVisible()
@@ -268,8 +296,8 @@ const ADAPTIVE_SIZES: Array<[number, number]> = [
   [600, 700],
 ]
 
-for (const count of [1, 3, 6]) {
-  test(`首页自适应：${count} 个最近项目，各视口无溢出、垂直居中、间距不挤、返回链接与内容列右缘对齐`, async ({ app, page }) => {
+for (const { dataFigure, tag: modeTag, count } of HOME_MODES.flatMap((m) => [1, 3, 6].map((count) => ({ ...m, count })))) {
+  test(`首页自适应（${modeTag}）：${count} 个最近项目，各视口无溢出、垂直居中、间距不挤、返回链接与内容列右缘对齐`, async ({ app, page }) => {
     test.setTimeout(240_000)
     await asReturningUser(page)
     const recent = Array.from({ length: count }, (_, i) => ({
@@ -284,17 +312,19 @@ for (const count of [1, 3, 6]) {
     }))
     await page.route('**/api/projects/recent**', (r) => r.fulfill({ json: { recent, pinned: [] } }))
     await page.setViewportSize({ width: 1200, height: 800 })
-    const a = await app() // 有打开的项目：首页右上角才有「返回当前项目」
+    const a = await app({ dataFigure: dataFigure ? undefined : false }) // 有打开的项目：首页右上角才有「返回当前项目」
+    const caps = watchCapabilities(page)
     await page.goto(a.baseURL)
     await page.locator('[data-home-button]').click()
     await expect(page.locator('main[data-home-variant="returning"]')).toBeVisible()
+    await homeSettled(page, dataFigure, caps) // 先画旧版、能力回来才换版：换版落定后再量
     await expect(page.locator('[data-home-back-current]')).toBeVisible()
     await expect(page.locator('[data-home-recent]')).toHaveCount(Math.min(count, 5))
 
     for (const [width, height] of ADAPTIVE_SIZES) {
       await page.setViewportSize({ width, height })
       const geometry = () =>
-        page.evaluate(() => {
+        page.evaluate((dataFigure) => {
           const content = document.querySelector<HTMLElement>('[data-home-content]')!
           const main = document.querySelector<HTMLElement>('main')!
           const bar = content.previousElementSibling!.getBoundingClientRect()
@@ -302,20 +332,21 @@ for (const count of [1, 3, 6]) {
           const top = Math.min(...kids.map((k) => k.top))
           const bottom = Math.max(...kids.map((k) => k.bottom))
           const h1 = document.querySelector('main h1')!.getBoundingClientRect()
-          const narrative = document.querySelector('[data-home-narrative]')!.getBoundingClientRect()
+          // Logo 的下一段：关着 = 叙事句；开着 = 没有叙事句，Logo 底下紧接着就是两张入口卡（取左卡）
+          const next = document.querySelector(dataFigure ? '[data-home-entry="data"]' : '[data-home-narrative]')!.getBoundingClientRect()
           const back = document.querySelector<HTMLElement>('[data-home-back-current]')!
           const zone = document.querySelector('[data-home-dropzone]')!.closest('[data-card]')!.getBoundingClientRect()
           return {
             fits: main.scrollHeight <= main.clientHeight + 1,
             topGap: top - bar.bottom,
             bottomGap: window.innerHeight - bottom,
-            logoGap: narrative.top - h1.bottom,
+            logoGap: next.top - h1.bottom,
             overlaps: kids.some((k, i) => i > 0 && k.top < kids[i - 1].bottom - 0.5),
             backRight: back.getBoundingClientRect().right,
             zoneRight: zone.right,
             narrowWindow: window.innerWidth,
           }
-        })
+        }, dataFigure)
       // 轮询到布局稳定（两次取值一致）再断言
       let prev = ''
       await expect
@@ -341,13 +372,17 @@ for (const count of [1, 3, 6]) {
   })
 }
 
+// 数据出图开着时拖放区是右边那张入口卡（原来整幅的拖放区一分为二），点阵层照样挂在它上面；两种首页都要看护
+for (const { dataFigure, tag: modeTag } of HOME_MODES)
 test(
-  '拖着文件时拖放区铺上点阵、光标附近更密（画布在内容之下、不推开布局）；松手波纹后画布卸掉',
+  `拖着文件时拖放区铺上点阵、光标附近更密（画布在内容之下、不推开布局）；松手波纹后画布卸掉（${modeTag}）`,
   { tag: ['@feature:assets.script-is-figure'] },
   async ({ app, page }) => {
     await asReturningUser(page)
-    const a = await app({ noProject: true })
+    const a = await app({ noProject: true, dataFigure: dataFigure ? undefined : false })
+    const caps = watchCapabilities(page)
     await page.goto(a.baseURL)
+    await homeSettled(page, dataFigure, caps)
     const zone = page.locator('[data-home-dropzone]')
     await expect(zone).toBeVisible()
     await expect(page.locator('[data-home-dot-field]')).toHaveCount(0) // 静止时不挂
