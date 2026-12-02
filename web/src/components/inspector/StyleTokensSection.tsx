@@ -71,10 +71,14 @@ function useTokenGesture() {
 const SWATCH = '[--style-token-cols:8.375rem] [&_[data-color-field]]:h-6 [&_[data-color-field]>div]:size-6 [&_[data-color-field]>div]:border-ink-3'
 const COL = 'flex w-16 shrink-0 justify-center'
 /**
- * 「外框」列的色块做成方环：外形、圆角、24px 与实心块一致，颜色画在内侧 4px 的粗边上（`--ring`），中间镂空透出面板底色；
- * 外圈仍是上面那条 `ink-3` 细边（深色下近黑的线色也看得见）。点击区域仍是整个 24×24（取色盘盖满）。
+ * 「外框」列的色块做成方环：外形、圆角、24px 与实心块一致。**环就是色块容器自己的 4px `border`**（颜色取 `--ring`）——浏览器按
+ * 「内圈圆角半径 = 外圈圆角半径 − 边宽」画，四边和四个转角的环宽完全一致，中间镂空透出面板底色。外侧那圈 1px 细线是不带模糊的
+ * 扩散阴影（`0 0 0 1px ink-3`），与环同心、不叠出更粗的角（深色下近黑的线色也看得见外沿）。取色盘用负内边距撑满整个 24×24 点击区域
+ * （容器 `overflow` 放开，否则只剩中间镂空那一块可点）。
  */
-const RING = '[&_[data-color-field]>div>div:first-child]:bg-transparent! [&_[data-color-field]>div>div:first-child]:shadow-[inset_0_0_0_4px_var(--ring)]'
+// 类名必须是完整的字面串（Tailwind 按源码文本扫描，拼接出来的类名不会生成）
+const RING =
+  '[&_[data-color-field]>div]:border-4! [&_[data-color-field]>div]:border-[color:var(--ring)]! [&_[data-color-field]>div]:shadow-[0_0_0_1px_var(--color-ink-3)] [&_[data-color-field]>div]:overflow-visible! [&_[data-color-field]>div>div:first-child]:bg-transparent! [&_[data-color-field]>div>input]:-inset-1!'
 
 const roleOverridden = (values: Record<string, unknown>, role: string) => ['fill', 'line', 'stroke'].some((k) => `roles.${role}.${k}` in values)
 

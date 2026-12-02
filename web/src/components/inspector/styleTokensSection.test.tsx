@@ -129,9 +129,13 @@ describe('画布页「样式变量」面板', () => {
     const rings = accent.querySelectorAll<HTMLElement>('[data-ring]')
     expect(rings).toHaveLength(1) // 只有外框列
     expect(rings[0].style.getPropertyValue('--ring')).toBe('#752415') // accent 的线色
-    expect(rings[0].className).toContain('shadow-[inset_0_0_0_4px_var(--ring)]')
+    // 环 = 容器自己的 4px border（内圈圆角由浏览器按「外半径 − 边宽」算，处处等宽）；不是嵌套 div / outline / 模糊阴影
+    expect(rings[0].className).toContain('border-4!')
+    expect(rings[0].className).toContain('border-[color:var(--ring)]!')
+    expect(rings[0].className).toContain('shadow-[0_0_0_1px_var(--color-ink-3)]') // 外侧同心细线：不带模糊的 1px 扩散阴影
+    expect(rings[0].className).not.toMatch(/inset_0_0_0_4px|blur|outline/)
     expect(rings[0].className).toContain('bg-transparent!') // 中间镂空：不画实心底
-    expect(rings[0].querySelector('input[type="color"]')!.className).toContain('inset-0') // 点击区域仍是整个色块
+    expect(rings[0].className).toContain('>input]:-inset-1!') // 取色盘撑满整个 24×24（含 4px 环）
     expect(rings[0].querySelector('[aria-label*="外框"]') ?? rings[0].querySelector('input')!.getAttribute('aria-label')).toBeTruthy()
     expect(container.querySelectorAll('[data-style-token] [data-ring]')).toHaveLength(0) // 单色行不是方环
     expect(accent.querySelector('input[type="color"]')!.closest('[data-ring]')).toBeNull() // 第一个（填充）不在环里
