@@ -1224,12 +1224,19 @@ function validProjectFileResult(value: unknown): ProjectFileResult {
   return { state: 'unavailable' }
 }
 
+/**
+ * 元信息等待的上限：与后端文档锁的等锁上限（30 s）同量级。上限只为宿主忽略 abort 时也释放保存链；
+ * 不能短到把「还在浏览器连接池里排队」当成失败——每主机 6 条连接被一阵并发请求占满时，
+ * 5 s 就中止的读会回到队尾、反复超时，而同一时刻没有上限的正文 PUT 照样能等到（#2450 Windows e2e）。
+ */
+const PROJECT_FILE_TIMEOUT_MS = 30_000
+
 /** 元信息等待有界；宿主忽略 abort 时也释放保存链，正文 API 的行为不变。 */
 async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController()
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => { controller.abort(); reject(new Error('project_file_timeout')) }, 5000)
+    timer = setTimeout(() => { controller.abort(); reject(new Error('project_file_timeout')) }, PROJECT_FILE_TIMEOUT_MS)
   })
   try {
     return await Promise.race([request(controller.signal), timeout])

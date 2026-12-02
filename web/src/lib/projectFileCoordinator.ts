@@ -42,7 +42,7 @@ export function createProjectFileCoordinator(ports: Ports) {
   const operations = new Map<BindingSession, number>()
   const failures = new Map<BindingSession, unknown>()
   const current = (s: BindingSession) => sessions.get(keyOf(s.address)) === s
-  const retryDelays = ports.retryDelays ?? [1000, 2000, 4000]
+  const retryDelays = ports.retryDelays ?? [2000]
 
   function install(address: ProjectFileAddress, loadSeq: number): BindingSession {
     const key = keyOf(address)
@@ -89,9 +89,8 @@ export function createProjectFileCoordinator(ports: Ports) {
   }
 
   /**
-   * 保存前的元信息读：一次超时不是结论。Windows 冷启动首次渲染时这条读会被挤过 5 s 上限，
-   * 正文 PUT 本身没有上限、等得到；这里不退避重读的话，这次保存直接判失败、之后再没人重试
-   * （guarded-png 依赖修复 e2e 在 Windows 上：采纳后零次自动保存）。仍只在同一安装代次内重试。
+   * 保存前的元信息读：一次暂时失败（超时 / 断连 / 5xx）不是结论，退避后再读一次；不重读的话这次保存
+   * 直接判失败、之后再没人重试（#2450：采纳后零次自动保存）。只在同一安装代次内重试。
    */
   async function readForSave(s: BindingSession, force = false): Promise<ProjectFileRead> {
     for (let attempt = 0; ; attempt++) {
