@@ -130,6 +130,9 @@ class FixContext:
     #: 环境 id -> 本会话里经用户同意源码构建装上的规范包名（闭集：只由 `install_packages` 的 source_build 成功路径写入）。
     #: 快照把它按环境抄一份，`rollback` 撤回到「用户同意过源码构建的那个版本」时对这些包用同一套授权（不再弹卡）
     source_built: dict = field(default_factory=dict)
+    #: 本会话 install_packages 成功装过 / 升过的包：环境 id → {规范化发行包名}。「刚装的包导入失败 → 试更旧的版本」提示只对它们说；
+    #: 回滚后清空（环境已回到装之前，失败不再算刚装的）。只在内存
+    installed_here: dict = field(default_factory=dict)
     #: `check_package_availability`（outward）：用户本会话已同意过出站查包，之后同会话不再问（ADR 0221 §三）
     package_check_approved: bool = False
     #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
