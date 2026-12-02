@@ -104,7 +104,7 @@
       "summaryGray": "灰阶",
       "summaryChanged_other": "已修改 {{count}} 项",
       "fill": "填充",
-      "line": "线色",
+      "line": "外框",
       "stroke": "线宽",
       "strokeThin": "细",
       "strokeNormal": "常规",

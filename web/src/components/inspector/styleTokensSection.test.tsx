@@ -121,6 +121,22 @@ describe('画布页「样式变量」面板', () => {
     expect(panel().className).toContain('[&_[data-color-field]>div]:border-ink-3')
   })
 
+  it('列头是「填充」「外框」；外框列的色块是方环（颜色在 4px 粗边上、中间镂空），填充列与单色行保持实心', () => {
+    act(() => fold().click())
+    const heads = [...panel().querySelectorAll('.type-caption')].map((e) => e.textContent)
+    expect(heads).toEqual(['填充', '外框'])
+    const accent = container.querySelector<HTMLElement>('[data-style-token-role="accent"]')!
+    const rings = accent.querySelectorAll<HTMLElement>('[data-ring]')
+    expect(rings).toHaveLength(1) // 只有外框列
+    expect(rings[0].style.getPropertyValue('--ring')).toBe('#752415') // accent 的线色
+    expect(rings[0].className).toContain('shadow-[inset_0_0_0_4px_var(--ring)]')
+    expect(rings[0].className).toContain('bg-transparent!') // 中间镂空：不画实心底
+    expect(rings[0].querySelector('input[type="color"]')!.className).toContain('inset-0') // 点击区域仍是整个色块
+    expect(rings[0].querySelector('[aria-label*="外框"]') ?? rings[0].querySelector('input')!.getAttribute('aria-label')).toBeTruthy()
+    expect(container.querySelectorAll('[data-style-token] [data-ring]')).toHaveLength(0) // 单色行不是方环
+    expect(accent.querySelector('input[type="color"]')!.closest('[data-ring]')).toBeNull() // 第一个（填充）不在环里
+  })
+
   it('「恢复缺省」各行同一个位置：没改过的行也占着位，改过的行才出现按钮（含线宽行）', () => {
     act(() => fold().click())
     const rows = [...panel().querySelectorAll('[data-style-token-role], [data-style-token], [data-style-token-strokes]')]

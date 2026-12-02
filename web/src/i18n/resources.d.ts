@@ -6186,7 +6186,7 @@ export default interface Resources {
         "fill": "填充",
         "hint": "修改后，引用该变量的对象会一同更新；手动改过的对象保持不变。",
         "label": "样式变量",
-        "line": "线色",
+        "line": "外框",
         "neutral": {
           "arrow.accent": "强调箭头",
           "arrow.line": "箭头",

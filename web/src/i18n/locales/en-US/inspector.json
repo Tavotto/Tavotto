@@ -107,7 +107,7 @@
       "summaryChanged_one": "1 changed",
       "summaryChanged_other": "{{count}} changed",
       "fill": "Fill",
-      "line": "Line",
+      "line": "Outline",
       "stroke": "Line width",
       "strokeThin": "Thin",
       "strokeNormal": "Normal",

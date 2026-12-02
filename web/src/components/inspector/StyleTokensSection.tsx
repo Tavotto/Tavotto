@@ -70,6 +70,11 @@ function useTokenGesture() {
  */
 const SWATCH = '[--style-token-cols:8.375rem] [&_[data-color-field]]:h-6 [&_[data-color-field]>div]:size-6 [&_[data-color-field]>div]:border-ink-3'
 const COL = 'flex w-16 shrink-0 justify-center'
+/**
+ * 「外框」列的色块做成方环：外形、圆角、24px 与实心块一致，颜色画在内侧 4px 的粗边上（`--ring`），中间镂空透出面板底色；
+ * 外圈仍是上面那条 `ink-3` 细边（深色下近黑的线色也看得见）。点击区域仍是整个 24×24（取色盘盖满）。
+ */
+const RING = '[&_[data-color-field]>div>div:first-child]:bg-transparent! [&_[data-color-field]>div>div:first-child]:shadow-[inset_0_0_0_4px_var(--ring)]'
 
 const roleOverridden = (values: Record<string, unknown>, role: string) => ['fill', 'line', 'stroke'].some((k) => `roles.${role}.${k}` in values)
 
@@ -102,6 +107,12 @@ export function StyleTokensRows() {
     )
   /** 两列定宽的色块槽（色块居中）；单色行只用第一列，第二列留空，保证控件与「恢复缺省」的位置各行一致 */
   const slot = (node: ReactNode) => <span className={COL}>{node}</span>
+  /** 外框列：方环色块（`--ring` 记当前线色） */
+  const ring = (color: string, node: ReactNode) => (
+    <span data-ring className={cn(COL, RING)} style={{ ['--ring' as string]: color }}>
+      {node}
+    </span>
+  )
   const divider = <div aria-hidden data-style-token-divider className="h-px bg-border/70" />
   return (
     <div data-style-tokens className={cn('flex flex-col gap-1', SWATCH)} title={st('hint')}>
@@ -117,7 +128,7 @@ export function StyleTokensRows() {
         />
       </Row>
       {divider}
-      {/* 第一段：六个角色，每个两个色块（两列的小标题与色块同宽、居中对齐） */}
+      {/* 第一段：六个角色，每个两个色块（填充 = 实心，外框 = 方环；两列的小标题与色块同宽、居中对齐） */}
       <Row labelWidth={INSPECTOR_LABEL_W}>
         {slot(<span className="type-caption">{st('fill')}</span>)}
         {slot(<span className="type-caption">{st('line')}</span>)}
@@ -128,7 +139,7 @@ export function StyleTokensRows() {
           <div key={role} data-style-token-role={role} title={usage(...paths)}>
             <Row label={st(`roles.${role}`)} labelWidth={INSPECTOR_LABEL_W}>
               {slot(<ColorField ariaLabel={`${st(`roles.${role}`)} ${st('fill')}`} value={String(eff[paths[0]])} onChange={(v) => set(paths[0], v)} onGestureEnd={g.end} />)}
-              {slot(<ColorField ariaLabel={`${st(`roles.${role}`)} ${st('line')}`} value={String(eff[paths[1]])} onChange={(v) => set(paths[1], v)} onGestureEnd={g.end} />)}
+              {ring(String(eff[paths[1]]), <ColorField ariaLabel={`${st(`roles.${role}`)} ${st('line')}`} value={String(eff[paths[1]])} onChange={(v) => set(paths[1], v)} onGestureEnd={g.end} />)}
               {restore(paths, roleOverridden(values, role))}
             </Row>
           </div>
