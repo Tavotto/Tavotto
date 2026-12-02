@@ -1337,16 +1337,18 @@ def fit_ylabels(fig, floor=None):
         # 几列罗列的标题只在逗号处折（折下划线会把列名拆碎）；单个长列名才在下划线、空格处折
         by_column = len(re.split(r"(?<=, )", text)) > 1
         for pattern in (r"(?<=, )",) if by_column else (r"(?<=_)", r"(?<=\s)(?!\()"):
-            pieces = [p.rstrip() for p in re.split(pattern, text) if p.strip()]
+            # 片段保留自己的分隔符（空格、「, 」）：同一行里的词之间不能粘在一起；只在折出来的每一行行尾去空白
+            pieces = [p for p in re.split(pattern, text) if p.strip()]
             for lines in range(2, min(3 if by_column else 4, len(pieces)) + 1):
                 cuts = min(
                     itertools.combinations(range(1, len(pieces)), lines - 1),
                     key=lambda c: sum(
-                        len("".join(pieces[i:j])) ** 2 for i, j in zip((0, *c), (*c, len(pieces)))
+                        len("".join(pieces[i:j]).rstrip()) ** 2
+                        for i, j in zip((0, *c), (*c, len(pieces)))
                     ),
                 )
                 wrapped = "\n".join(
-                    "".join(pieces[i:j]) for i, j in zip((0, *cuts), (*cuts, len(pieces)))
+                    "".join(pieces[i:j]).rstrip() for i, j in zip((0, *cuts), (*cuts, len(pieces)))
                 )
                 label.set_text(wrapped)
                 label.set_linespacing(1.18)

@@ -231,6 +231,33 @@ def test_a_single_very_long_column_name_is_wrapped_not_cut(tmp_path):
     assert max(lens) - min(lens) <= 0.35 * max(lens), lens  # 各行长度均衡，不头轻脚重
 
 
+def test_wrapping_keeps_the_spaces_between_words_on_the_same_line(tmp_path):
+    """折行只改版面、不改列名：用空格分词的长列名折行后，同一行里的词之间仍有空格（不许粘成一个词）。"""
+    name = "potential energy per atom in the titanium carbide slab at the interface"
+    scripts = _scripts(
+        tmp_path, ["time_fs", name], _trend_rows(1), answers={"y": name, "x": "time_fs"}
+    )
+    m = _measure(scripts["line_points"], tmp_path)
+    assert "\n" in m["ylabel"], m
+    assert " ".join(m["ylabel"].split()) == name  # 把换行当空格读回去就是原列名
+    assert all(line == line.strip() for line in m["ylabel"].split("\n"))  # 行首行尾没有多余空白
+    assert any(" " in line for line in m["ylabel"].split("\n"))  # 确实有一行放了不止一个词
+
+
+def test_wrapping_a_list_of_columns_keeps_the_comma_and_space_between_them(tmp_path):
+    """几列罗列的标题在逗号处折：两列落在同一行时仍是「a, b」，不是「a,b」。"""
+    cols = ["alpha_signal", "beta_signal", "gamma_signal", "delta_signal", "epsilon_signal"]
+    scripts = _scripts(
+        tmp_path,
+        ["time_fs", *cols],
+        _trend_rows(len(cols)),
+        answers={"y": cols, "x": "time_fs"},
+    )
+    m = _measure(scripts["line_points"], tmp_path)
+    assert " ".join(m["ylabel"].split()) == ", ".join(cols), m
+    assert ",\n" in m["ylabel"] or "\n" not in m["ylabel"]  # 折在逗号之后
+
+
 def test_a_label_that_fits_is_left_alone(tmp_path):
     """放得下的纵轴标题一个字不动：不折行、字号还是规范的字号。"""
     scripts = _scripts(
