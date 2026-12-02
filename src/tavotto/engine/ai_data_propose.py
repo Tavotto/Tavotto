@@ -2077,6 +2077,9 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
         c = cols[x]
         if c.kind == "date" or recipe_mod.numeric_like(c):
             out["x"] = x
+            if roles.get("x_kind") == "measure" and recipe_mod.numeric_like(c):
+                # 模型明确说「横轴是每个个体量到的值」：记下那一列的列名，`merge_suggested` 只在这个 x 真被采用时才转成 `answers.x_measure`
+                out["x_measure"] = x
         elif x in values.groups:  # 文字列当横轴
             out["x"] = "none"
             if group is None:
@@ -2087,7 +2090,7 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
 
 
 def merge_suggested(explicit: dict, suggested: dict) -> dict:
-    """把模型建议的默认角色并进用户显式给的 `answers`，返回**要补上的那几项**（不含用户已给的键）。
+    """把模型建议的默认角色并进用户显式给的 `answers`，返回**要补上的那几项**（不含用户已给的键；建议里的 `x_measure` 随 x 一起，见下）。
     用户给的逐键优先；一列不能同时担两个角色——撞了**丢建议里的那一项，绝不丢用户的**：用户说 `x = temp_c` 而建议的纵轴正是 `temp_c`，
     就把它从建议的纵轴里拿掉（一个都不剩 = 不补纵轴，交给规则选），而不是悄悄画回建议的那张图。纯函数。"""
 
@@ -2109,6 +2112,14 @@ def merge_suggested(explicit: dict, suggested: dict) -> dict:
             if val == "none" or val not in taken:
                 out[key] = val
                 taken.update(cols(val))
+    # `x_measure` 不是独立的角色：它绑在建议的 x 上，只在那个 x 真的被采用（用户没给 x、也没因撞列被丢）时才带上；
+    # 用户自己给了 `x_measure` 就以用户的为准。用户另选横轴 = 建议的 x 没进 `out` = 这里也不设，不会落到用户选的那一列上
+    if (
+        "x_measure" in suggested
+        and "x_measure" not in explicit
+        and out.get("x") == suggested["x_measure"]
+    ):
+        out["x_measure"] = suggested["x_measure"]
     return out
 
 
