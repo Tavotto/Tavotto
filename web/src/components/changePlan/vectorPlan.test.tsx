@@ -16,7 +16,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import type { VectorEditResult } from '@/lib/api'
 import { EngineError } from '@/lib/api'
-import { useChangePlanStore } from '@/store/changePlanStore'
+import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
+import { unhandledViews } from './changePlanModel'
 import { useDocumentStore } from '@/store/documentStore'
 import { useLicenseStore } from '@/store/licenseStore'
 import { useSelectionStore } from '@/store/selectionStore'
@@ -385,6 +386,16 @@ it('没有高级版时画语义图元：没能照做的一行人话（pro_requir
     open.mockRestore()
     useLicenseStore.setState({ status: null })
   }
+})
+
+it('not_editable：普通改图方案显示通用句，矢量编辑（机理图）方案显示机理图那一句——两个键互不串', () => {
+  const base = { comments: [], instruction: '加粗', from: 'assistant' }
+  const ordinary = { ...base, kind: 'figure', plan: { unhandled: [{ reason: 'not_editable' }] } } as unknown as PlanEntry
+  expect(unhandledViews(ordinary)[0].reason).toContain('不能直接改')
+  expect(unhandledViews(ordinary)[0].reason).not.toContain('机理图')
+  const vector = { ...base, kind: 'vector', vector: { result: { unhandled: [{ reason: 'x', code: 'not_editable' }] } } } as unknown as PlanEntry
+  expect(unhandledViews(vector)[0].text).toContain('该机理图')
+  expect(unhandledViews(vector)[0].text).not.toContain('不能直接改')
 })
 
 it('授权入口没上线时：pro_required 那一行只有原因、没有「了解高级版」链接', async () => {
