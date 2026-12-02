@@ -2159,6 +2159,7 @@ export default interface Resources {
       },
       "story": {
         "assistant": {
+          "demoInstruction": "把坐标轴标题改为常规字重",
           "exampleShort": "标题常规字重",
           "exampleTodo": "坐标轴标题改为常规字重",
           "lead": "接入自己的 AI 后，这些工作可以交给助手。",
@@ -2169,19 +2170,23 @@ export default interface Resources {
           "task": {
             "data": {
               "hint": "读懂数据表，选定合适的画法并出图。",
-              "name": "分析数据并出图"
+              "name": "分析数据并出图",
+              "short": "分析数据并出图"
             },
             "edit": {
               "hint": "用自然语言说明要求，直接改这张图。",
-              "name": "按一句话改图"
+              "name": "按一句话改图",
+              "short": "按一句话改图"
             },
             "env": {
               "hint": "脚本或依赖出错时，找出原因并修复。",
-              "name": "修复运行环境"
+              "name": "修复运行环境",
+              "short": "修复运行环境"
             },
             "review": {
               "hint": "把导师或合作者的批注逐条改到图上。",
-              "name": "按审阅意见修改"
+              "name": "按审阅意见修改",
+              "short": "按审阅意见修改"
             }
           },
           "tasksLabel": "助手可以接手的工作"

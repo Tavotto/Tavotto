@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createOnboardingExample } from '@/lib/api'
-import { shortOf } from './example'
+import { t } from '@/i18n'
+import { setCurrentProjectId } from '@/lib/session'
+import { useDocumentStore } from '@/store/documentStore'
+import { exampleKey, shortOf } from './example'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -31,5 +34,33 @@ describe('示例方案的简称', () => {
     const old = await createOnboardingExample({ id: 'f', patches: [] })
     expect(old.plan_id).toBe('p2')
     expect(old.examples).toEqual([])
+  })
+})
+
+describe('示例方案按舞台的语言', () => {
+  it('请求带上舞台此刻的语言（后端按它给标题、理由与简称）', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ plan_id: 'p1', state: 'running', examples: [] }), { status: 202 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await createOnboardingExample({ id: 'f', patches: [], locale: 'en-US' })
+    const body = JSON.parse(String((fetchMock.mock.calls[0]![1] as RequestInit).body))
+    expect(body.locale).toBe('en-US')
+  })
+
+  it('备好的方案按语言区分：途中换语言，备好的那份对不上、重请', () => {
+    setCurrentProjectId('stage-pj')
+    const doc = useDocumentStore.getState().doc
+    useDocumentStore.setState({ doc: { ...doc, objects: [{ id: 'p1', type: 'panel', fileId: 'f.pdf', overrides: [] } as never] } })
+    const zh = exampleKey('zh-CN')
+    const en = exampleKey('en-US')
+    expect(zh).not.toBeNull()
+    expect(en).not.toBeNull()
+    expect(zh).not.toBe(en)
+    useDocumentStore.setState({ doc })
+    setCurrentProjectId(null)
+  })
+
+  it('演示指令中英两套（与第一条示例同一件事）', () => {
+    expect(t('onboarding.story.assistant.demoInstruction', { ns: 'dialogs', lng: 'zh-CN' })).toBe('把坐标轴标题改为常规字重')
+    expect(t('onboarding.story.assistant.demoInstruction', { ns: 'dialogs', lng: 'en-US' })).toBe('Set the axis titles to regular weight')
   })
 })

@@ -214,7 +214,7 @@ function LayeredRow({ anchor, icon, label, onOpen }: { anchor: string; icon?: Re
         type="button"
         data-connect-layer-open={anchor}
         onClick={onOpen}
-        className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 [@media(max-height:720px)]:min-h-9 rounded-md px-2 text-left outline-none hover:bg-surface-hover focus-visible:focus-ring"
+        className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 [[data-story-compact]_&]:min-h-9 rounded-md px-2 text-left outline-none hover:bg-surface-hover focus-visible:focus-ring"
       >
         {icon != null && (
           <span aria-hidden className="flex shrink-0 items-center">
@@ -251,7 +251,7 @@ function EntryRow({
         data-connect-entry-open={anchor}
         onClick={onOpen}
         {...rest}
-        className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 [@media(max-height:720px)]:min-h-9 rounded-md px-2 text-left outline-none hover:bg-surface-hover focus-visible:focus-ring"
+        className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 [[data-story-compact]_&]:min-h-9 rounded-md px-2 text-left outline-none hover:bg-surface-hover focus-visible:focus-ring"
       >
         <span aria-hidden className="flex size-6 shrink-0 items-center justify-center">
           {logo ? <BrandLogo logo={logo} size={20} /> : <span className="size-[18px] rounded-xs border border-dashed border-ink-3" />}

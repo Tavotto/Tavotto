@@ -8,10 +8,12 @@
  *   `ai=none|connected`：把本页读到的能力表改成「一个 AI 都没连」/「已连上一个 Key 连接」（不传 = 后端原样）；
  *   `dataFigure=0|1`：本页读到的「从数据到图」开关（不传 = 后端原样）；
  *   `pro=0|1`：本页读到的许可状态是否「入口可见」（不传 = 后端原样）；
- *   `locale=en-US|zh-CN`：本页的界面语言（不写偏好）。
+ *   `locale=en-US|zh-CN`：本页的界面语言（不写偏好）；
+ *   `fit=<n>`：把助手站左栏钉在 `LEFT_FITS` 的第 n 档（不实测）。布局检查脚本另用 `window.__storyPinFit(n | null)` 在同一页里
+ *   临时钉一档，独立核对「再高一档确实放不下」。
  * 这三项只改**本页**读到的响应（包一层 `fetch`），不碰后端、不改任何设置与连接；舞台 iframe 是另一扇窗，不受影响。
  */
-import { StrictMode } from 'react'
+import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { StoryOnboarding } from '@/components/onboarding/story/StoryOnboarding'
 import { IconProvider } from '@/components/ui/Icon'
@@ -64,18 +66,38 @@ const note = (what: string) => {
   document.title = `story preview · ${what}`
 }
 
+declare global {
+  interface Window {
+    __storyPinFit?: (level: number | null) => void
+  }
+}
+const fitParam = q.get('fit')
+function Preview() {
+  const [pin, setPin] = useState<number | null>(fitParam != null && /^\d+$/.test(fitParam) ? Number(fitParam) : null)
+  useEffect(() => {
+    window.__storyPinFit = setPin
+    return () => {
+      delete window.__storyPinFit
+    }
+  }, [])
+  return (
+    <StoryOnboarding
+      onFinish={(intent) => note(`finish:${intent}`)}
+      onLeave={() => note('leave')}
+      returnTo={returnName ? { name: returnName } : null}
+      onReturn={() => note('return')}
+      pinFit={pin}
+    />
+  )
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <IconProvider>
       <TooltipProvider>
         {/* 应用里引导层铺满整个窗口（第 5 层接入口时同样是一层全窗的覆盖） */}
         <div className="fixed inset-0 flex flex-col">
-          <StoryOnboarding
-            onFinish={(intent) => note(`finish:${intent}`)}
-            onLeave={() => note('leave')}
-            returnTo={returnName ? { name: returnName } : null}
-            onReturn={() => note('return')}
-          />
+          <Preview />
         </div>
       </TooltipProvider>
     </IconProvider>

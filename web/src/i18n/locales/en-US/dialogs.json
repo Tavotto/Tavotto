@@ -2803,23 +2803,28 @@
         "replay": "Replay the example",
         "playing": "Playing the example",
         "exampleShort": "Regular-weight titles",
+        "demoInstruction": "Set the axis titles to regular weight",
         "tasksLabel": "Work the assistant can take on",
         "task": {
           "data": {
             "name": "Analyze data and plot",
-            "hint": "Reads the data table, suggests a suitable chart and draws it."
+            "hint": "Reads the table and draws a fitting chart.",
+            "short": "Plot data"
           },
           "env": {
-            "name": "Repair the environment",
-            "hint": "Finds and fixes the cause when a script or dependency fails."
+            "name": "Fix the environment",
+            "hint": "Finds and fixes script or package errors.",
+            "short": "Fix environment"
           },
           "review": {
             "name": "Apply review comments",
-            "hint": "Applies each comment from your advisor or collaborators to the figure."
+            "hint": "Applies reviewers' notes to the figure.",
+            "short": "Apply reviews"
           },
           "edit": {
-            "name": "Edit in one sentence",
-            "hint": "Describe the change in plain language to edit this figure directly."
+            "name": "Edit by instruction",
+            "hint": "Say what to change; it edits the figure.",
+            "short": "Edit by prompt"
           }
         }
       },

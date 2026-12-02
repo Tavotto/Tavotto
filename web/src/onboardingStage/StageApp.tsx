@@ -16,7 +16,7 @@ import { setCurrentProjectId } from '@/lib/session'
 import { useProjectStore } from '@/store/projectStore'
 import { useRenderStore } from '@/store/renderStore'
 import { startValidation, useValidationStore } from '@/store/validationStore'
-import { applyLocale, currentLocale } from '@/i18n'
+import { applyLocale, currentLocale, t } from '@/i18n'
 import { createStageExample, exampleKey, showStageExample, stagePanel, type StageExample } from './example'
 import { requestRender } from '@/store/renderScheduler'
 import { EXPORT_RESULT, EXPORT_START, editsAxisTitles, findApplyButton, findLayoutPreviewButton, findTarget, dismissLeftoverCards, findUndoButton, isApplied, isLayoutPreviewOn } from './anchors'
@@ -38,6 +38,7 @@ import {
   type Moment,
   type StageCommand,
   type StageLiveState,
+  type StageLocale,
   type StageProgress,
   type StageRects,
   type StageTarget,
@@ -97,7 +98,10 @@ export function StageApp({ initial }: { initial: StageCommand }) {
 
   // 舞台的语言跟外层走（外层每条命令都带着它此刻的界面语言）：只换实例语言、不写偏好——舞台不自己读存储里的语言偏好
   // （隔离层下读到的是开局复制的内存副本，与外层此刻的语言未必一致）。排在放快照之前：这一刻放好时界面已是这门语言
+  // 示例方案与演示指令按舞台此刻的语言取：异步流程里随时读最新的一门（途中换语言，下一次请求 / 下一遍打字跟着换）
+  const localeRef = useRef(cmd.locale)
   useLayoutEffect(() => {
+    localeRef.current = cmd.locale
     if (currentLocale() !== cmd.locale) void applyLocale(cmd.locale)
   }, [cmd.locale])
 
@@ -315,14 +319,14 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   const prefetched = useRef<{ key: string; plan: Promise<StageExample> } | null>(null)
   useEffect(() => {
     if (!cmd.prefetch || !live) return
-    const key = exampleKey()
+    const key = exampleKey(cmd.locale)
     if (!key || prefetched.current?.key === key) return
-    const plan = createStageExample()
+    const plan = createStageExample(cmd.locale)
     plan.catch(() => {
       if (prefetched.current?.plan === plan) prefetched.current = null
     })
     prefetched.current = { key, plan }
-  }, [cmd.prefetch, live])
+  }, [cmd.prefetch, live, cmd.locale])
   useEffect(() => {
     if (!cmd.demo || !canDemo || demoPlayed.current === demoKey) return
     demoPlayed.current = demoKey
@@ -350,10 +354,10 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       if (!useLive) applyMoment('F', story)
       // 方案先请着（精修做完时备好的那份对得上就直接用），打字慢、出方案快慢不定，谁后到等谁；失败自动再请一次
       const ask = (): Promise<StageExample> => {
-        const key = exampleKey()
+        const key = exampleKey(localeRef.current)
         const pre = prefetched.current
         prefetched.current = null
-        return pre && pre.key === key ? pre.plan : createStageExample()
+        return pre && pre.key === key ? pre.plan : createStageExample(localeRef.current)
       }
       let plan = useLive ? ask() : null
       plan?.catch(() => undefined)
@@ -374,7 +378,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       setDemoPhase('typing')
       root.dataset.stageDemo = 'typing'
       setDemoTarget('ai-input')
-      await typeInto(DEMO_INSTRUCTION, reduce, alive, 95)
+      await typeInto(demoInstruction(localeRef.current), reduce, alive, 95)
       await wait(800)
       if (!alive()) return
       typeInto('', true, alive)
@@ -388,7 +392,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
         } catch {
           try {
             if (!alive()) return
-            plan = createStageExample()
+            plan = createStageExample(localeRef.current)
             info = await plan
             await showSuggestion(info)
           } catch {
@@ -820,8 +824,11 @@ interface LiveFlags {
 }
 const NO_FLAGS: LiveFlags = { suggest: 'idle', todo: null, short: null }
 
-/** 演示里打进输入框的那句示例指令（与写死的第一条示例方案同一件事） */
-const DEMO_INSTRUCTION = '把坐标轴标题改为常规字重'
+/**
+ * 演示里打进输入框的那句示例指令（与写死的第一条示例方案同一件事）。按舞台的语言显式取词（`lng`），
+ * 不等 `applyLocale` 落定：换语言后的第一遍就是新语言
+ */
+const demoInstruction = (locale: StageLocale): string => t('onboarding.story.assistant.demoInstruction', { ns: 'dialogs', lng: locale })
 
 /** 往助手输入框里一个字一个字地打（走输入框自己的 onChange，和用户打字同一条路）；`text` 为空 = 清空 */
 async function typeInto(text: string, instant: boolean, alive: () => boolean, perChar = 55): Promise<void> {

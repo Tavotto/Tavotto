@@ -4929,7 +4929,7 @@ export async function createChangePlan(body: CreateChangePlanBody): Promise<Chan
 export interface OnboardingExampleTask extends ChangePlanTask {
   examples: { label: string; short: string }[]
 }
-export async function createOnboardingExample(body: { id: string; patches: unknown[]; client_request_id?: string }): Promise<OnboardingExampleTask> {
+export async function createOnboardingExample(body: { id: string; patches: unknown[]; client_request_id?: string; locale?: 'zh-CN' | 'en-US' }): Promise<OnboardingExampleTask> {
   const out = await changePlanFetch('/api/onboarding-stage/suggest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

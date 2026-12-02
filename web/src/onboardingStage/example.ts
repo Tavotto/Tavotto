@@ -10,6 +10,7 @@ import { initialUnchecked } from '@/lib/changePlanApply'
 import { apiUrlFor, currentProjectId } from '@/lib/session'
 import type { PanelObject } from '@/types/document'
 import { newRequestId } from '@/store/aiStore'
+import type { StageLocale } from './protocol'
 import { sourceOf, useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { requestRender } from '@/store/renderScheduler'
@@ -20,8 +21,10 @@ export interface StageExample {
   todo: string | null
   /** 那一条的简称（后端 202 响应里 `examples` 按标签对上的 `short`；旧后端没给 / 对不上 = null） */
   short: string | null
-  /** 出方案那一刻的图（项目、子图、修改列表）：入列时图已改过就不入 */
+  /** 出方案那一刻的图（项目、子图、语言、修改列表）：入列时图已改过就不入 */
   key: string
+  /** 出方案时用的语言 */
+  locale: StageLocale
 }
 
 /** 示例副本里那张图（舞台只有一张） */
@@ -29,11 +32,14 @@ export function stagePanel(): PanelObject | null {
   return useDocumentStore.getState().doc.objects.find((o): o is PanelObject => o.type === 'panel') ?? null
 }
 
-/** 示例方案是按这张图此刻的样子出的：项目、子图或修改列表变了，备好的那份就对不上了 */
-export function exampleKey(): string | null {
+/**
+ * 示例方案是按这张图此刻的样子、按舞台此刻的语言出的：项目、子图、修改列表或语言变了，备好的那份就对不上了
+ * （途中换语言：备好的那份卡上是旧语言的标题，重请一份）
+ */
+export function exampleKey(locale: StageLocale): string | null {
   const panel = stagePanel()
   const pj = currentProjectId()
-  return panel && pj ? `${pj}|${panel.id}|${JSON.stringify(panel.overrides ?? [])}` : null
+  return panel && pj ? `${pj}|${panel.id}|${locale}|${JSON.stringify(panel.overrides ?? [])}` : null
 }
 
 /** 按方案第一条待办的标签对上示例的简称（后端给的标签与方案里的同一份原文，按原文对）；对不上 = null */
@@ -44,12 +50,15 @@ export function shortOf(examples: readonly { label: string; short: string }[] | 
 
 const sleep = (ms: number) => new Promise<void>((ok) => window.setTimeout(ok, ms))
 
-/** 出一份示例方案并等它落定（最多 `timeoutMs`）。出不来（副本不在、后端失败、超时）一律抛 */
-export async function createStageExample(timeoutMs = 30_000): Promise<StageExample> {
+/**
+ * 出一份示例方案并等它落定（最多 `timeoutMs`）。出不来（副本不在、后端失败、超时）一律抛。
+ * `locale` = 舞台此刻的语言（外层命令里的 `locale`）：后端按它给方案标题、理由与各示例的简称
+ */
+export async function createStageExample(locale: StageLocale, timeoutMs = 30_000): Promise<StageExample> {
   const panel = stagePanel()
-  const key = exampleKey()
+  const key = exampleKey(locale)
   if (!panel || !key) throw new Error('no stage copy')
-  const task = await createOnboardingExample({ id: panel.fileId, patches: panel.overrides ?? [], client_request_id: newRequestId() })
+  const task = await createOnboardingExample({ id: panel.fileId, patches: panel.overrides ?? [], client_request_id: newRequestId(), locale })
   const end = Date.now() + timeoutMs
   for (;;) {
     const view = await getChangePlan(task.plan_id)
@@ -63,7 +72,7 @@ export async function createStageExample(timeoutMs = 30_000): Promise<StageExamp
     if (view.state === 'ready') {
       if (!view.plan.todos?.length) throw new Error('empty example')
       const todo = view.plan.todos[0]?.label ?? null
-      return { plan: view.plan, todo, short: shortOf(task.examples, todo), key }
+      return { plan: view.plan, todo, short: shortOf(task.examples, todo), key, locale }
     }
     if (view.state === 'failed') throw new Error(view.code)
     if (Date.now() > end) throw new Error('example timeout')
@@ -75,7 +84,7 @@ export async function createStageExample(timeoutMs = 30_000): Promise<StageExamp
 export function showStageExample(ex: StageExample): boolean {
   const panel = stagePanel()
   const pj = currentProjectId()
-  if (!panel || !pj || exampleKey() !== ex.key) return false
+  if (!panel || !pj || exampleKey(ex.locale) !== ex.key) return false
   const ds = useDocumentStore.getState()
   const plan = ex.plan
   const src = (p: string) => apiUrlFor(p, pj)

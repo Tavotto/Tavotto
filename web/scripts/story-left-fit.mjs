@@ -1,24 +1,28 @@
-// 新手引导（ADR 0229）助手站左栏的真实排版检查：在几种窗口尺寸下走到助手站，量左栏有没有出滚动、四件事用的是哪一档、
-// 各档该出现的元素在不在、主按钮有没有被挤出左栏。依赖真实布局（字体、换行、媒体查询），jsdom 判不了，所以是一个本地脚本，不进 CI。
-// 各高度档的「该用哪一档、该出现哪些元素」另在 vitest（storyModel.test.ts / storyOnboarding.test.tsx）里看护。
+// 新手引导（ADR 0229）助手站左栏的真实排版检查：在几种窗口尺寸下走到助手站，量左栏有没有出滚动、组件实测选了哪一档（LEFT_FITS）、
+// 各档该出现的元素在不在、主按钮有没有被挤出左栏。依赖真实布局（字体、换行），jsdom 判不了，所以是一个本地脚本，不进 CI。
+// 档位不按窗口高度写死：组件挂上后实测取放得下的最高一档（storyModel.ts 的 LEFT_FITS / leftFitOf，纯函数在 vitest 里看护）。
+// 这里独立核对：①这一档左栏不溢出、外发说明整块可见（只有最后一档允许左栏内容区滚动，且说明完整、主按钮滚得到）；
+// ②是能放下的最高一档——用预览页的 window.__storyPinFit 把同一页钉到高一档，量出来确实放不下（溢出 / 说明被截 / 名称横向溢出）。
 //
 // 用法（在 web/ 下，先起一个开发服务器，例如 `pnpm vite --port 5631 --strictPort`）：
 //   STORY_URL=http://127.0.0.1:5631 node scripts/story-left-fit.mjs
 // 环境变量：
 //   STORY_URL    开发服务器地址（必填；页面默认 /story-preview.html，只在 vite 开发服务器上可达）
 //   STORY_PAGE   页面路径（默认 /story-preview.html）
-//   STORY_SIZES  逗号分隔的 宽x高（默认 1024x680,1280x800,1440x900,1024x600,1024x560,900x680）
+//   STORY_SIZES  逗号分隔的 宽x高（默认 1024x680,1280x800,1280x860,1366x768,1440x900,1024x600）
 //   STORY_THEME  light / dark（默认 light）
-//   STORY_LOCALE 浏览器语言（默认 zh-CN）
+//   STORY_LOCALE 界面语言（默认 zh-CN；en-US 时预览页带 ?locale=en-US）
 //   STORY_FAKE   默认 1：拦下能力表与许可状态两个接口、不让舞台接引擎（精修按离线版走过去），换成「最满」的一份（厂商齐全、「从数据到图」开着、许可可用，
 //                即四件事四格 + 连接区四行），量的是最紧的情形；设 0 则用真实后端（或没有后端）的样子
 //   STORY_PRO    默认 1（许可可用 → 连接区第一层有高级版那一行）；设 0 时没有那一行
 //   STORY_DATA_FIGURE  默认 1；设 0 时假能力表里「从数据到图」关着（四件事三格，两列 2 + 1）
 //   STORY_SHOTS  给了目录就在每个尺寸量完后截三张图（未连接 / 第三层 Key 表单 / 已连接）
 // 每个尺寸量三态：未连接第一层 → 第二、三层（Key 表单）→ 已连接收起态（换成带一条可用连接的假能力表、让页面重读一次）。
-// 判：左栏不出滚动；第一层的行不被截；外发说明（连接区下方的脚注）在视口内、没被左栏裁切（≥1024×680 必须，更矮只报告）；
-// 已连接收起态的说明同样可见；主按钮在未连接 / 已连接两态的 top 一致（±1px）；四件事的档、列数、说明落在两行内且末行不少于 3 个字；
-// 助手站标题不把「交给」拆到两行；第一行左侧的短句不折行；第三层 Key 表单的「连接」在连接区可见范围内。
+// 判：左栏整体不出滚动；内容区只在最后一档（data-story-fit-scroll）才允许滚动，中文 ≥1024×680 一律不许滚；第一层的行不被截；
+// 外发说明（连接区下方的脚注）没被隐去、内容完整，不滚动时整块在视口内（≥1024×680 必须，更矮只报告），滚动档滚到底后整块可见；
+// 再高一档放不下；已连接收起态同样；主按钮在未连接 / 已连接两态的 top 一致（±1px）；四件事的档、列数与实测档一致，
+// 说明落在两行内、末行不太短（中文不少于 3 个字、英文不少于 2 个词）；名称不横向溢出；站名线路不横向溢出左栏；
+// 标题与站名下小字之间至少 8px；助手站标题不把「交给」拆到两行；第一行左侧的短句不折行；第三层 Key 表单的「连接」在连接区可见范围内。
 // 退出码：0 = 全部尺寸都过；1 = 有尺寸不过（逐条打印原因）；2 = 走不到助手站 / 页面打不开。
 //
 // 不发模型请求、不点登录、不填 Key：只点引导自己的「继续」「跳过这一步」。没有后端时精修站会在约 8 秒后退回离线版，脚本照样能走过去。
@@ -34,12 +38,18 @@ const PAGE = (process.env.STORY_PAGE ?? '/story-preview.html') + (process.env.ST
 const THEME = process.env.STORY_THEME === 'dark' ? 'dark' : 'light'
 const LOCALE = process.env.STORY_LOCALE ?? 'zh-CN'
 const FAKE = process.env.STORY_FAKE !== '0'
-const SIZES = (process.env.STORY_SIZES ?? '1024x680,1280x800,1440x900,1024x600,1024x560,900x680').split(',').map((s) => {
+const SIZES = (process.env.STORY_SIZES ?? '1024x680,1280x800,1280x860,1366x768,1440x900,1024x600').split(',').map((s) => {
   const [w, h] = s.trim().split('x').map(Number)
   return { w, h }
 })
-/** 与 `storyModel.ts` 的 TASK_TIER_QUERY 同一组阈值 */
-const tierFor = (h) => (h <= TIER_ROW ? 'row' : h <= (process.env.STORY_PRO === '0' || !FAKE ? TIER_NAMES : TIER_NAMES_PRO) ? 'names' : 'full')
+
+/** 外发说明两句原文（按界面语言，从 locale 资源里取）：判「内容完整、没被改写或裁掉」 */
+const outboundRef = await (async () => {
+  const { readFileSync } = await import('node:fs')
+  const lang = LOCALE === 'en-US' ? 'en-US' : 'zh-CN'
+  const d = JSON.parse(readFileSync(new URL(`../src/i18n/locales/${lang}/dialogs.json`, import.meta.url), 'utf8'))
+  return d.settings.connectAi.outbound
+})()
 
 const LICENSE_ON = process.env.STORY_PRO === '0' ? { enabled: false } : { enabled: true, licensed: false, state: 'none', features: [], exp: null, email_hint: '', needs_refresh: false }
 
@@ -59,10 +69,10 @@ async function fakeCaps(page, connected = false) {
     }, connected)
     .then((caps) => ({ ...caps, data_figure_enabled: process.env.STORY_DATA_FIGURE !== '0' }))
 }
-/** 阈值从源码里读（`storyModel.ts` 的 TASK_TIER_QUERY），不在这里抄第二份 */
-let TIER_NAMES = 799
-let TIER_NAMES_PRO = 859
-let TIER_ROW = 719
+/** 排版档表从源码里取（`storyModel.ts` 的 LEFT_FITS，在页面里 import），不在这里抄第二份 */
+async function leftFits(page) {
+  return page.evaluate(async () => (await import('/src/components/onboarding/story/storyModel.ts')).LEFT_FITS)
+}
 
 /**
  * 舞台里那张图：画布坐标下的大小（即画布缩放），以及在屏幕上是否完整落在画布可见区（画布减去右栏）与舞台画框里
@@ -182,13 +192,16 @@ async function measure(page) {
     }
     const note = q('[data-story-below] > [data-connect-outbound]')
     const noteBox = note?.getBoundingClientRect()
+    const route = q('[data-story-route]')
+    const routeBox = route?.getBoundingClientRect()
+    const leftInner = left.getBoundingClientRect().right - parseFloat(getComputedStyle(left).paddingRight)
     const hints = [...document.querySelectorAll('[data-story-task-hint]')].map((el) => {
       const ls = lines(el)
       return { clamped: el.scrollHeight > el.clientHeight + 1, lines: ls.length, last: ls.at(-1)?.text.trim() ?? '' }
     })
     const h1 = q('[data-story-step] h1')
     const h1Lines = h1 ? lines(h1).map((l) => l.text) : []
-    const sub = q('[data-connect-starter="subscription"] span.flex-1')
+    const sub = q('[data-connect-starter="subscription"] [data-connect-starter-label]')
     return {
       // 前置条件：引导层铺满窗口（否则左栏高度跟着内容走，「不出滚动」恒真）
       fills: Math.abs(story.getBoundingClientRect().height - window.innerHeight) <= 1,
@@ -227,10 +240,26 @@ async function measure(page) {
       leftScroll: left.scrollHeight - left.clientHeight,
       stepScroll: stepEl.scrollHeight - stepEl.clientHeight,
       tier: tasks?.getAttribute('data-tier') ?? null,
+      level: stepEl.hasAttribute('data-story-fit') ? Number(stepEl.getAttribute('data-story-fit')) : null,
+      fitScroll: stepEl.hasAttribute('data-story-fit-scroll'),
+      compact: story.hasAttribute('data-story-compact'),
+      // 外发说明的内容完整（两句原文都在、没隐去）
+      noteText: note && !note.hasAttribute('data-hidden') ? note.textContent : '',
+      // 站名线路：不横向溢出、不伸出左栏的内容区
+      routeOver: !!route && (route.scrollWidth > route.clientWidth + 1 || routeBox.right > leftInner + 1),
+      results: document.querySelectorAll('[data-story-station-result]').length,
       cols: tasks?.getAttribute('data-cols') ?? null,
       taskCount: document.querySelectorAll('[data-story-task]').length,
       hints: hints.length,
-      hintBad: hints.filter((x) => x.clamped || x.lines > 2 || (x.lines === 2 && [...x.last.replace(/[，。、；：！？,.;:!?\s]/g, '')].length < 3)).map((x) => `${x.lines} 行、末行「${x.last}」${x.clamped ? '、被截' : ''}`),
+      // 末行不太短：中文按字（≥3），英文按词（≥2）
+      hintBad: hints
+        .filter((x) => {
+          if (x.clamped || x.lines > 2) return true
+          if (x.lines !== 2) return false
+          const en = /[A-Za-z]/.test(x.last)
+          return en ? x.last.split(/\s+/).filter((w) => /[A-Za-z]/.test(w)).length < 2 : [...x.last.replace(/[，。、；：！？,.;:!?\s]/g, '')].length < 3
+        })
+        .map((x) => `${x.lines} 行、末行「${x.last}」${x.clamped ? '、被截' : ''}`),
       h1Lines,
       splitJiaoGei: h1Lines.some((l, i) => l.endsWith('交') && h1Lines[i + 1]?.startsWith('给')),
       subLines: sub ? lines(sub).length : 0,
@@ -248,18 +277,27 @@ async function measure(page) {
   })
 }
 
-// 阈值从 storyModel.ts 读
-{
-  const { readFileSync } = await import('node:fs')
-  const src = readFileSync(new URL('../src/components/onboarding/story/storyModel.ts', import.meta.url), 'utf8')
-  const m = /TASK_TIER_QUERY\s*=\s*\{\s*names:\s*'\(max-height:\s*(\d+)px\)',\s*namesPro:\s*'\(max-height:\s*(\d+)px\)',\s*row:\s*'\(max-height:\s*(\d+)px\)'/.exec(src)
-  if (!m) {
-    console.error('读不到 storyModel.ts 的 TASK_TIER_QUERY')
-    process.exit(2)
-  }
-  TIER_NAMES = Number(m[1])
-  TIER_NAMES_PRO = Number(m[2])
-  TIER_ROW = Number(m[3])
+/** 把同一页钉到某一档（`null` = 回到实测），等它挂上后量：这一档放不放得下（左栏内容区溢出、说明被截、名称或一行横向溢出） */
+async function pinnedFits(page, level) {
+  await page.evaluate((n) => window.__storyPinFit?.(n), level)
+  await page.waitForTimeout(250)
+  const r = await page.evaluate(() => {
+    const step = document.querySelector('[data-story-step]')
+    const tasks = document.querySelector('[data-story-tasks]')
+    const over = (x, axis) => (axis === 'x' ? x.scrollWidth > x.clientWidth + 1 : x.scrollHeight > x.clientHeight + 1)
+    return {
+      at: step.getAttribute('data-story-fit'),
+      overflow: step.scrollHeight - step.clientHeight,
+      clipped:
+        !!tasks &&
+        (over(tasks, 'x') ||
+          [...tasks.querySelectorAll('[data-story-task-name]')].some((x) => over(x, 'x')) ||
+          [...tasks.querySelectorAll('[data-story-task-hint]')].some((x) => over(x, 'y'))),
+    }
+  })
+  await page.evaluate(() => window.__storyPinFit?.(null))
+  await page.waitForTimeout(250)
+  return { ...r, fits: r.overflow <= 1 && !r.clipped }
 }
 
 const browser = await chromium.launch()
@@ -304,7 +342,8 @@ try {
     }
     const big = w >= 1024 && h >= 680
     if (m.titleGap != null && m.titleGap < 8) problems.push(`标题与站名下的小字之间不足 8px（${m.titleGap}px）`)
-    if (big && m.bottomGap != null && m.bottomGap < 12) problems.push(`最底一行与脚注之间不足 12px（${m.bottomGap}px）`)
+    // 滚动档的脚注在内容区里滚动，不与最底一行比
+    if (big && !m.fitScroll && m.bottomGap != null && m.bottomGap < 12) problems.push(`最底一行与脚注之间不足 12px（${m.bottomGap}px）`)
     // 助手站舞台：图完整落在画布可见区里，缩放与精修站一致；演示放完之后再量一次（演示前后不跳缩放）
     {
       await page.waitForTimeout(1500)
@@ -328,18 +367,54 @@ try {
     if (FAKE && m.taskCount !== wantTasks) problems.push(`四件事应有 ${wantTasks} 格（有 ${m.taskCount} 格）`)
     if (m.rowsCut > 1) problems.push(`连接区第一层的行被截掉（多 ${m.rowsCut}px）`)
     // 隐私说明优先：≥1024×680 的窗口里外发说明必须不滚动就整块可见（更矮的窗口只报告，不判不过）
-    if (!m.outboundVisible && big) problems.push('外发说明不在视口内或被裁切')
-    if (m.stepScroll > 1) problems.push(`左栏内容出滚动（多 ${m.stepScroll}px）`)
+    const fits = await leftFits(page)
+    const fit = m.level == null ? null : fits[m.level]
+    const zh = LOCALE.startsWith('zh')
+    const noteFull = [outboundRef.reference, outboundRef.drawing].every((x) => m.noteText.includes(x))
+    if (!noteFull) problems.push('外发说明被隐去或内容不完整')
+    if (m.level == null || !fit) problems.push('左栏没有标出实测档（data-story-fit）')
+    if (m.fitScroll && m.level !== fits.length - 1) problems.push(`只有最后一档允许滚动（此刻第 ${m.level} 档）`)
+    if (m.fitScroll && zh && big) problems.push('中文 ≥1024×680 左栏内容区不许滚动')
+    if (!m.fitScroll) {
+      if (!m.outboundVisible && big) problems.push('外发说明不在视口内或被裁切')
+      if (m.stepScroll > 1) problems.push(`左栏内容出滚动（多 ${m.stepScroll}px）`)
+    } else {
+      // 滚动档：滚到底，外发说明整块可见；主按钮滚得到
+      const sc = await page.evaluate(() => {
+        const step = document.querySelector('[data-story-step]')
+        const box = step.getBoundingClientRect()
+        const next = document.querySelector('[data-story-next]')
+        next.scrollIntoView({ block: 'nearest' })
+        const nb = next.getBoundingClientRect()
+        const nextOk = nb.top >= box.top - 1 && nb.bottom <= box.bottom + 1
+        step.scrollTop = step.scrollHeight
+        const r = document.querySelector('[data-story-below] > [data-connect-outbound]').getBoundingClientRect()
+        const noteOk = r.top >= box.top - 1 && r.bottom <= box.bottom + 1 && r.bottom <= window.innerHeight
+        step.scrollTop = 0
+        return { nextOk, noteOk }
+      })
+      if (!sc.noteOk) problems.push('滚动档滚到底外发说明仍不完整可见')
+      if (!sc.nextOk) problems.push('滚动档主按钮滚不到可见处')
+    }
     if (m.leftScroll > 1) problems.push(`左栏整体出滚动（多 ${m.leftScroll}px）`)
-    if (m.tier !== tierFor(h)) problems.push(`四件事用了 ${m.tier} 档，按高度应为 ${tierFor(h)}`)
+    if (fit && m.tier !== fit.tier) problems.push(`四件事用了 ${m.tier} 档，实测档 ${m.level} 应为 ${fit.tier}`)
+    if (fit && m.compact !== fit.compact) problems.push(`连接区紧凑与实测档 ${m.level} 不一致`)
     if (m.tier === 'full' && m.hints !== m.taskCount) problems.push(`full 档应每格都有说明（${m.hints}/${m.taskCount}）`)
     if (m.tier !== 'full' && m.hints !== 0) problems.push(`${m.tier} 档不应有说明行（有 ${m.hints} 行）`)
-    // 最矮一档：一行排开；左栏窄（窗宽 ≤1100）时四格改成 2×2 的纯名称（不折成 3 + 1）
-    const rowCols = w <= 1100 && m.taskCount === 4 ? 2 : m.taskCount
+    // 一行档：一行排开，或（一行放不下时）两列；三格时仍是两列（2 + 1）
+    const rowCols = fit?.grid ? Math.min(2, m.taskCount) : m.taskCount
     if (m.tier === 'row' && Number(m.cols) !== rowCols) problems.push(`row 档应为 ${rowCols} 列（${m.cols} 列 / ${m.taskCount} 格）`)
     if (m.tier !== 'row' && Number(m.cols) !== 2) problems.push(`${m.tier} 档应两列（${m.cols} 列）`)
+    if (m.routeOver) problems.push('站名线路横向溢出左栏')
+    // 是能放下的最高一档：钉到高一档，量出来确实放不下
+    let higher = '—'
+    if (m.level != null && m.level > 0) {
+      const up = await pinnedFits(page, m.level - 1)
+      higher = `第 ${m.level - 1} 档${up.fits ? '放得下' : `放不下（溢出 ${up.overflow}px${up.clipped ? '、截字' : ''}）`}`
+      if (up.fits) problems.push(`不是能放下的最高一档：第 ${m.level - 1} 档也放得下`)
+    }
     if (m.hintBad.length) problems.push(`四件事说明没落在两行内或末行太短：${m.hintBad.join('；')}`)
-    if (LOCALE.startsWith('zh') && m.splitJiaoGei) problems.push(`标题把「交给」拆到两行（${m.h1Lines.join(' / ')}）`)
+    if (zh && m.splitJiaoGei) problems.push(`标题把「交给」拆到两行（${m.h1Lines.join(' / ')}）`)
     if (m.subLines !== 1) problems.push(`第一行左侧的短句折成 ${m.subLines} 行`)
     if (!m.connect) problems.push('连接区不在')
     if (!m.nextInside) problems.push('主按钮不在左栏可见范围内')
@@ -391,16 +466,17 @@ try {
       else {
         await page.waitForTimeout(300)
         const c = await measure(page)
-        if (!c.outboundVisible && big) problems.push('已连接收起态外发说明不在视口内或被裁切')
+        if (!c.fitScroll && !c.outboundVisible && big) problems.push('已连接收起态外发说明不在视口内或被裁切')
         if (m.nextTop == null || c.nextTop == null || Math.abs(c.nextTop - m.nextTop) > 1) problems.push(`主按钮在未连接 / 已连接两态的 top 不一致（${m.nextTop} → ${c.nextTop}）`)
-        if (c.stepScroll > 1) problems.push(`已连接收起态左栏内容出滚动（多 ${c.stepScroll}px）`)
-        connNote = `已连接 top=${c.nextTop} 说明=${c.outboundVisible ? '可见' : '不可见'}`
+        if (!c.fitScroll && c.stepScroll > 1) problems.push(`已连接收起态左栏内容出滚动（多 ${c.stepScroll}px）`)
+        if (c.level !== m.level) problems.push(`已连接收起态换了档（${m.level} → ${c.level}）`)
+        connNote = `已连接 top=${c.nextTop} level=${c.level} 说明=${c.outboundVisible ? '可见' : c.fitScroll ? '滚动可见' : '不可见'}`
         if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-3-connected.png` })
       }
     }
 
     console.log(
-      `${w}x${h}  fig=${refineFigure ? refineFigure.w + 'x' + refineFigure.h : '-'} tier=${m.tier} cols=${m.cols} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
+      `${w}x${h}  ${LOCALE} level=${m.level} tier=${m.tier} cols=${m.cols} compact=${m.compact ? 1 : 0} scroll=${m.fitScroll ? 1 : 0} 高一档=${higher} results=${m.results} fig=${refineFigure ? refineFigure.w + 'x' + refineFigure.h : '-'} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
     )
     if (problems.length) failed++
     await ctx.close()

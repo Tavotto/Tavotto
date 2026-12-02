@@ -349,17 +349,20 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   --connect-layer-rule: var(--color-border-strong);
   --story-task-ink: var(--color-ink-2);
 }
-/* 矮窗口（≤720）：第一层每行收紧到 36px，订阅那一行（带按钮）44px：按 36px 一行、再给第一行多留 8px */
-@media (max-height: 720px) {
-  [data-story] {
-    --story-connect-row: 2.25rem;
-    --story-connect-first-extra: 0.5rem;
-  }
+/* 紧凑档（实测放不下时才用，见 storyModel.ts 的 LEFT_FITS）：第一层每行收紧到 36px，订阅那一行（带按钮）44px：按 36px 一行、再给第一行多留 8px */
+[data-story][data-story-compact] {
+  --story-connect-row: 2.25rem;
+  --story-connect-first-extra: 0.5rem;
+}
+/* 实测排版档的那一刻（`sampleOf`）：这一块不过渡，同步读到的就是这一档的终值 */
+[data-story-measuring],
+[data-story-measuring] * {
+  transition: none !important;
 }
 /* 槽的高度在槽自己身上算（行数随它自己的 data-rows 变；写在 [data-story] 上的话 calc 在那里就定死了） */
 [data-story-connect] {
   --story-connect-rows: 4;
-  height: calc(var(--story-connect-rows) * (var(--story-connect-row) + 1px) + var(--story-connect-first-extra, 0px));
+  height: calc(var(--story-connect-rows) * (var(--story-connect-row) + 1px) + var(--story-connect-first-extra, 0px) + var(--story-connect-wrap, 0px));
 }
 [data-story-connect][data-rows='3'] {
   --story-connect-rows: 3;

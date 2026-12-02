@@ -103,8 +103,8 @@ export function lostOf(progress: StageProgress | null, phase: LivePhase, narrow:
 /** 左边只回显开头一小段（用户可能写得很长），全文在右边 */
 export const clip = (x: string): string => (Array.from(x).length > 24 ? `${Array.from(x).slice(0, 24).join('')}…` : x)
 
-/** 后端示例建议的待办标签带「示例：」前缀（卡上要标示例）；左栏回显时去掉 */
-export const todoText = (todo: string | null | undefined): string | null => todo?.replace(/^示例：/, '') ?? null
+/** 后端示例建议的待办标签带「示例：」/「Example: 」前缀（卡上要标示例，随舞台语言）；左栏回显时去掉 */
+export const todoText = (todo: string | null | undefined): string | null => todo?.replace(/^(示例：|Example:\s*)/, '') ?? null
 
 // ------------------------------------------------------------------ 一屏的状态
 /**
@@ -332,28 +332,67 @@ export function assistantTasksOf(enabled: Readonly<Record<AssistantTaskRequires,
 }
 
 /**
- * 四件事随窗口高度降级（左栏不出滚动）：先藏每格的说明行只留名称，再把各格收成一行。
- * `full` = 图标 + 名称 + 说明；`names` = 图标 + 名称；`row` = 一行排开（图标在上、名称在下）。
- * 阈值按 1024 × 680（桌面窗口的最小尺寸）下左栏的排版算：标题三行、连接区四行（高级版开着时）、主按钮与重播一行。
+ * 四件事的三档：`full` = 图标 + 名称 + 说明；`names` = 图标 + 名称；`row` = 只留名称（用简称）排成一行，左栏窄到一行放不下时排成
+ * 两列（`grid`，四格时 2×2，不折成 3 + 1）。
  */
 export type TaskTier = 'full' | 'names' | 'row'
+
 /**
- * 四件事的高度档（第一层的外发说明可见优先，四件事让位）：窗口高度 ≤ `names` 时藏说明只留名称，≤ `row` 时收成一行。
- * 连接区第一层多出高级版那一行（收款入口打开时）要多让一行的高度：`namesPro` 代替 `names`。
- * 阈值由 `web/scripts/story-left-fit.mjs` 实测定：默认窗口 1280×860 与 1280×800（没有高级版行）都带说明。
+ * 助手站左栏的排版档（ADR 0229 §3b）：不按窗口高度写死阈值，而是挂上之后实测——从最宽松的一档起依次试，取第一档放得下的。
+ * 放得下 = 左栏内容区不出滚动（外发说明因此整块可见）、四件事的说明没被截、名称不横向溢出。降级顺序：
+ * 四件事先降（带说明 → 只留名称 → 一行 / 2×2），再把连接区各行与上下间距收到矮窗那一档（`compact`）；仍放不下时停在最后一档、
+ * 左栏内容区可滚动（`scroll`），外发说明照样完整、不裁不藏。`dense` = 四件事上方与格间的间距收紧一档。
  */
-export const TASK_TIER_QUERY = { names: '(max-height: 799px)', namesPro: '(max-height: 859px)', row: '(max-height: 719px)' } as const
-export function taskTierOf(matches: (query: string) => boolean, proRow = false): TaskTier {
-  if (matches(TASK_TIER_QUERY.row)) return 'row'
-  if (matches(proRow ? TASK_TIER_QUERY.namesPro : TASK_TIER_QUERY.names)) return 'names'
-  return 'full'
+export interface LeftFit {
+  tier: TaskTier
+  /** 一行档：排成两列（左栏窄、一行放不下时） */
+  grid: boolean
+  dense: boolean
+  compact: boolean
 }
-/** 这一档怎么排：几列、带不带说明。四格两两成行；三格（第一格不列时）也是两列（2 + 1，不排成与连接区同构的一列）；`row` 档排成一行 */
-/** 左栏窄到「一行四个」名称放不下的窗口宽度（左栏 36%、最小 380px 时）：这时最矮一档改成 2×2 的纯名称，不折成 3 + 1 */
-export const TASK_ROW_NARROW_QUERY = '(max-width: 1100px)'
-export function taskLayoutOf(tier: TaskTier, count: number, narrowRow = false): { cols: number; hint: boolean } {
-  if (tier === 'row') return { cols: narrowRow && count === 4 ? 2 : count, hint: false }
-  return { cols: Math.min(2, count), hint: tier === 'full' }
+export const LEFT_FITS: readonly LeftFit[] = [
+  { tier: 'full', grid: false, dense: false, compact: false },
+  { tier: 'full', grid: false, dense: true, compact: false },
+  { tier: 'names', grid: false, dense: true, compact: false },
+  { tier: 'row', grid: false, dense: true, compact: false },
+  { tier: 'row', grid: true, dense: true, compact: false },
+  { tier: 'row', grid: false, dense: true, compact: true },
+  { tier: 'row', grid: true, dense: true, compact: true },
+]
+
+/**
+ * 某一档挂上之后量到的左栏：内容区上下内边距与里面各块（标题、四件事、连接区及以下）的外高，内容区的可用高度（`room`），
+ * 以及这一档有没有横向放不下的地方（`clipped`：说明被截、名称横向溢出）。高度一律是元素自己坐标里的 CSS 像素（`offset*`，
+ * 不受进场动画的位移与大屏 `zoom` 影响）。
+ */
+export interface LeftFitSample {
+  padding: number
+  blocks: readonly number[]
+  room: number
+  clipped: boolean
+}
+/** 这一档放得下吗（留 1px 舍入） */
+export function leftFits(s: LeftFitSample): boolean {
+  return !s.clipped && s.padding + s.blocks.reduce((x, y) => x + y, 0) <= s.room + 1
+}
+/**
+ * 各档量到的样子 → 用哪一档：第一档放得下的；都放不下就停在最后一档并允许滚动。`samples[i]` 对应 `LEFT_FITS[i]`，
+ * 可以只给到当前试到的那一档（`undefined` = 还没量）：前面都放不下、后面还没量时回 `pending`（组件挂上下一档再量）。
+ */
+export function leftFitOf(samples: readonly (LeftFitSample | undefined)[]): { level: number; scroll: boolean; pending: boolean } {
+  const last = LEFT_FITS.length - 1
+  for (let i = 0; i <= last; i++) {
+    const s = samples[i]
+    if (s === undefined) return { level: i, scroll: false, pending: true }
+    if (leftFits(s)) return { level: i, scroll: false, pending: false }
+  }
+  return { level: last, scroll: true, pending: false }
+}
+
+/** 这一档怎么排：几列、带不带说明、名称用不用简称。四格两两成行；三格（第一格不列时）也是两列（2 + 1）；一行档排成一行或两列 */
+export function taskLayoutOf(fit: Pick<LeftFit, 'tier' | 'grid'>, count: number): { cols: number; hint: boolean; short: boolean } {
+  if (fit.tier === 'row') return { cols: fit.grid ? Math.min(2, count) : count, hint: false, short: true }
+  return { cols: Math.min(2, count), hint: fit.tier === 'full', short: false }
 }
 
 // ------------------------------------------------------------------ 舞台取景

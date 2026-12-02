@@ -1,5 +1,6 @@
 import './story.css'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { ConnectOutbound, LayeredConnect, type LayerKind } from '@/components/settings/connectAi/LayeredConnect'
 import { refreshCaps, useCapsWatch } from '@/components/settings/connectAi/useCapsWatch'
@@ -36,10 +37,9 @@ import {
   stationOf,
   stepAfter,
   stepBefore,
-  TASK_ROW_NARROW_QUERY,
-  TASK_TIER_QUERY,
+  LEFT_FITS,
+  leftFitOf,
   taskLayoutOf,
-  taskTierOf,
   templateFor,
   todoText,
   typedText,
@@ -49,7 +49,8 @@ import {
   type Step,
   type StoryState,
   type AssistantTaskId,
-  type TaskTier,
+  type LeftFit,
+  type LeftFitSample,
 } from './storyModel'
 
 /**
@@ -95,6 +96,11 @@ export interface StoryOnboardingProps {
   onReturn?: () => void
   /** 「从数据到图」开着没有：外层已取定就传进来；不传则在这里等产品自己的读法（`tafFlagStore`）落定后取一次 */
   dataFigure?: boolean
+  /**
+   * 只给开发预览页（布局检查脚本）用：把助手站左栏钉在 `LEFT_FITS` 的某一档、不再实测，用来独立核对「再高一档确实放不下」。
+   * 产品入口不传
+   */
+  pinFit?: number | null
 }
 
 /** 等「从数据到图」开关落定（`tafFlagStore.settled`）最多这么久；问不回来按关 */
@@ -128,8 +134,8 @@ export function StoryOnboarding(props: StoryOnboardingProps) {
   return <StoryFlow {...props} dataFigure={dataFigure} />
 }
 
-function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }: StoryOnboardingProps & { dataFigure: boolean }) {
-  const { t } = useTranslation('dialogs')
+function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, pinFit = null }: StoryOnboardingProps & { dataFigure: boolean }) {
+  const { t, i18n } = useTranslation('dialogs')
   const { t: ta } = useTranslation('ai')
   const fmt = useFormatMessage()
   const [step, setStep] = useState<Step>('start')
@@ -153,6 +159,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
   const lastLive = useRef<StageLiveState>('off')
   const timer = useRef<number | null>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const stepBox = useRef<HTMLDivElement>(null)
   useEffect(() => heading.current?.focus({ preventScroll: true }), [step])
   useEffect(
     () => () => {
@@ -374,9 +381,12 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
   useEffect(() => {
     if (useLicenseStore.getState().status === null) void useLicenseStore.getState().load()
   }, [])
-  const taskTier = useTaskTier(proVisible)
   // 连接区此刻在哪一层（收起成「已连接」一行时算第一层）：第三层里表单的「连接」是唯一实心按钮，主按钮让位；高级版那一层不出外发说明
   const [connectLayer, setConnectLayer] = useState<LayerKind>('root')
+  // 连接区「有订阅」那一行按钮换到第二行时槽多留的高度（见 ConnectArea）：变了也要重量
+  const [connectWrap, setConnectWrap] = useState(0)
+  // 助手站左栏的排版档：挂上后实测（见 `LEFT_FITS`）。语言、行数、连接区的层、连接状态、窄窗一变就从最高一档重量
+  const fit = useLeftFit(step === 'assistant', stepBox, `${i18n.language}|${proVisible}|${connectLayer}|${connected ?? ''}|${dataFigure}|${connectWrap}`, pinFit)
 
   const state: StoryState = {
     step,
@@ -455,7 +465,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
 
   const p = screen.primary
   return (
-    <div data-story="" data-story-narrow={narrow ? '' : undefined} className="flex min-h-0 flex-1 bg-bg">
+    <div data-story="" data-story-narrow={narrow ? '' : undefined} data-story-compact={fit.on && fit.fit.compact ? '' : undefined} className="flex min-h-0 flex-1 bg-bg">
       {/* 左：这一步要点什么 */}
       <section
         data-story-left=""
@@ -474,9 +484,17 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
         {/* 内容放不下（窄窗、矮窗）时从上往下排并可滚动，不向上溢出压到站名线路（safe center） */}
         <div
           key={step}
-          className="story-step-in flex min-h-0 flex-1 flex-col overflow-y-auto pb-[10vh] [@media(max-height:720px)]:pb-1"
+          ref={stepBox}
+          // 助手站：间距收紧的几档把下方用来视觉居中的留白一并收小（它也计入放不放得下）
+          className={cn(
+            'story-step-in flex min-h-0 flex-1 flex-col overflow-y-auto pb-[10vh] [@media(max-height:720px)]:pb-1',
+            fit.on && fit.fit.dense && 'pb-[4vh]',
+            fit.on && fit.fit.compact && 'pb-1',
+          )}
           style={{ justifyContent: 'safe center' }}
           data-story-step={step}
+          data-story-fit={fit.on ? fit.level : undefined}
+          data-story-fit-scroll={fit.on && fit.scroll ? '' : undefined}
           data-entered={enteredStep === step || undefined}
           // 进场放完（最后一个子项的进场结束）：之后站内的增删不再触发进场，见 story.css
           onAnimationEnd={(e) => {
@@ -566,12 +584,12 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
 
           {/* 助手站：四件事 + 连接区（固定高度的槽，见 story.css）+ 主按钮 + 外发说明（脚注）。连上后连接区收成一行、
               槽的高度不变：标题、四件事、主按钮都不跟着动 */}
-          {screen.tasks && <AssistantTasks active={screen.tasks.active} tier={taskTier} dataFigure={dataFigure} />}
+          {screen.tasks && <AssistantTasks active={screen.tasks.active} fit={fit.fit} dataFigure={dataFigure} />}
 
           <div data-story-below="" className="flex flex-col">
-            {screen.tasks && <ConnectArea connected={connected} pro={proVisible} onLayerChange={setConnectLayer} />}
+            {screen.tasks && <ConnectArea connected={connected} pro={proVisible} compact={fit.fit.compact} onLayerChange={setConnectLayer} onWrapChange={setConnectWrap} />}
 
-            <Actions onBack={screen.back ? back : undefined} tight={screen.tasks != null}>
+            <Actions onBack={screen.back ? back : undefined} tight={screen.tasks != null} compact={fit.on && fit.fit.compact}>
               <Primary label={fmt(p.label)} disabled={p.disabled} pressed={p.pressed} quiet={p.quiet} onClick={primaryAction[p.action]} />
             </Actions>
 
@@ -595,7 +613,10 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
             {screen.tasks && (
               <ConnectOutbound
                 hidden={connectLayer === 'extra'}
-                className="mt-5 max-w-[34em] space-y-2 border-t border-(--connect-layer-rule) pt-3 text-sm leading-[1.6] text-(--story-meta) [@media(max-height:720px)]:mt-3 [@media(max-height:720px)]:pt-2 [@media(max-height:720px)]:leading-[1.5]"
+                className={cn(
+                  'max-w-[34em] space-y-2 border-t border-(--connect-layer-rule) text-sm text-(--story-meta)',
+                  fit.fit.compact ? 'mt-3 pt-2 leading-[1.5]' : 'mt-5 pt-3 leading-[1.6]',
+                )}
               />
             )}
           </div>
@@ -674,6 +695,9 @@ const STATION_LABEL = {
   export: 'onboarding.story.station.export',
 } as const satisfies Record<Station, string>
 
+/** 站名下结果行至少要有这么宽（约三四个字）才出；更窄时截短也读不出什么，不出 */
+const RESULT_MIN_ROOM = 40
+
 /**
  * 排版式的站名条：数据、出图、精修、助手、导出，站与站之间一道极短的细线（不用破折号）。
  * 做过的深灰带极小的勾，当前的墨色加重、下面一道短横，没到的浅灰。换站时那道短横从上一站滑到这一站（往前走），不只是变色。
@@ -696,7 +720,8 @@ function Route({ stations, station, finished, results }: { stations: readonly St
       // 左栏在大屏上整体放大（CSS zoom）：量到的是放大后的屏幕像素，短横和结果行用的是放大前的 CSS 像素，按比例换回去
       const z = host.current && box && host.current.offsetWidth > 0 ? box.width / host.current.offsetWidth : 1
       if (r && box) setBar({ left: (r.left - box.left) / z, top: (r.bottom - box.top) / z + 7, width: r.width / z })
-      if (box) {
+      // 没有布局（宽度量出来是 0）时不限宽、不藏
+      if (box && box.width > 0) {
         // 结果行可以一直伸到下一处也有结果的站名之前：没有结果的站（如「打开」）把下面那段宽度让出来
         const lefts = [...(host.current?.querySelectorAll<HTMLElement>('[data-story-station-name]') ?? [])].map((n) => n.getBoundingClientRect().left)
         // 结果行可以伸到下一处「有结果的站」或「当前站」（当前站下面有那道短横）之前，不和短横重叠
@@ -720,7 +745,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
     }
   }, [station, key, finished, stations]) // eslint-disable-line react-hooks/exhaustive-deps -- `shown` 每次渲染新建，它读的结果已折进 `key`
   return (
-    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-1 items-start pb-4 text-sm whitespace-nowrap [@media(max-height:899px)]:pb-7">
+    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-[1_1_auto] items-start pb-7 text-sm whitespace-nowrap">
       {stations.map((s, i) => {
         const past = i < cur
         const now = i === cur
@@ -735,7 +760,8 @@ function Route({ stations, station, finished, results }: { stations: readonly St
               </span>
               {/* 做过的站带一行它的结果（这一站留下了什么）；没到的站只有站名。结果行绝对定位、不占站名条的宽度，
                   能用到下一站站名之前的整段（`room`），真放不下才截短：做完几站之后也不会换行、不跳位置 */}
-              {result && (
+              {/* 线路放不下（英文站名更长、窄左栏）：结果行先截短；能用的宽度连几个字都放不下时整行不出 */}
+              {result && (room[i] ?? RESULT_MIN_ROOM) >= RESULT_MIN_ROOM && (
                 <span data-story-station-result="" className="absolute top-full left-0 mt-0.5 w-max animate-fade-in truncate text-xs leading-4 text-ink-3" style={{ maxWidth: room[i] ?? 64 }} title={result}>
                   {result}
                 </span>
@@ -843,33 +869,34 @@ function OptionRow({
 }
 
 /**
- * 助手站的「四件事」：助手能接手的几类工作，每格一枚引导图标 + 名称 +（高度够时）一句说明；四格不可点，读起来是一段导览
+ * 助手站的「四件事」：助手能接手的几类工作，每格一枚引导图标 + 名称 +（放得下时）一句说明；四格不可点，读起来是一段导览
  * （图标小一号、墨色淡一档、名称常规字重），不与下面连接区那几行可点的行抢。第四格对应右侧正在播的示例，播放时点亮（`active`）。
- * 排法随窗口高度降级（`taskTierOf` / `taskLayoutOf`）：先藏说明，再收成一行；第一格只在「从数据到图」开着时列出，
- * 三格时仍是两列（2 + 1），一行档排成一行。
+ * 排法随实测的档（`LEFT_FITS` / `taskLayoutOf`）：先藏说明，再收成一行（只留简称）；第一格只在「从数据到图」开着时列出，
+ * 三格时仍是两列（2 + 1）。
  */
-function AssistantTasks({ active, tier, dataFigure }: { active: AssistantTaskId | null; tier: TaskTier; dataFigure: boolean }) {
+function AssistantTasks({ active, fit, dataFigure }: { active: AssistantTaskId | null; fit: LeftFit; dataFigure: boolean }) {
   const { t } = useTranslation('dialogs')
   const tasks = assistantTasksOf({ data_figure: dataFigure })
-  const narrowRow = useMediaQuery(TASK_ROW_NARROW_QUERY)
-  const { cols, hint } = taskLayoutOf(tier, tasks.length, narrowRow)
+  const { cols, hint, short } = taskLayoutOf(fit, tasks.length)
+  const row = fit.tier === 'row'
   return (
     <ul
       data-story-tasks=""
-      data-tier={tier}
+      data-tier={fit.tier}
       data-cols={cols}
       aria-label={t('onboarding.story.assistant.tasksLabel')}
-      // 一行档：一行排开、名称不拆；左栏窄到放不下四个时是 2×2 的纯名称（`taskLayoutOf`），不折成 3 + 1
-      className={cn('mt-5 grid [@media(min-height:721px)_and_(max-height:859px)]:mt-3 [@media(max-height:720px)]:mt-2', tier === 'row' ? 'gap-x-4 gap-y-0.5' : 'gap-x-4 gap-y-3 [@media(max-height:859px)]:gap-y-2')}
-      style={{ gridTemplateColumns: tier === 'row' && cols === tasks.length ? `repeat(${cols}, auto)` : `repeat(${cols}, minmax(0, 1fr))` }}
+      // 一行档：一行排开、名称不拆；左栏窄到一行放不下时两列（四格 2×2，不折成 3 + 1）
+      className={cn('grid gap-x-4', fit.compact ? 'mt-2' : fit.dense ? 'mt-3' : 'mt-5', row ? 'gap-y-0.5' : fit.dense ? 'gap-y-2' : 'gap-y-3')}
+      style={{ gridTemplateColumns: row && cols === tasks.length ? `repeat(${cols}, auto)` : `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {tasks.map((x) => (
-        <li key={x.id} data-story-task={x.id} data-active={active === x.id || undefined} className={cn('flex min-w-0', tier === 'row' ? 'shrink-0' : 'items-start gap-2.5')}>
-          {/* 最矮一档（一行四个）只留名称：图标让位给外发说明（隐私说明的可见性优先） */}
-          {tier !== 'row' && <StoryGlyph kind={`task-${x.id}`} size="task" />}
+        <li key={x.id} data-story-task={x.id} data-active={active === x.id || undefined} className={cn('flex min-w-0', row ? 'shrink-0' : 'items-start gap-2.5')}>
+          {/* 最矮一档只留名称：图标让位给外发说明（隐私说明的可见性优先） */}
+          {!row && <StoryGlyph kind={`task-${x.id}`} size="task" />}
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span data-story-task-name="" className={cn('font-normal text-ink', tier === 'row' ? 'text-sm leading-[1.5] whitespace-nowrap' : 'text-base leading-[1.5]')}>
-              {t(`onboarding.story.assistant.task.${x.id}.name`)}
+            <span data-story-task-name="" className={cn('font-normal text-ink', row ? 'text-sm leading-[1.5] whitespace-nowrap' : 'text-base leading-[1.5]')}>
+              {/* 一行档用简称（英文名称较长；中文简称与名称同字） */}
+              {t(short ? `onboarding.story.assistant.task.${x.id}.short` : `onboarding.story.assistant.task.${x.id}.name`)}
             </span>
             {/* 说明折成两行时两行均分（text-balance），末行不留一两个字 */}
             {hint && (
@@ -890,19 +917,64 @@ function AssistantTasks({ active, tier, dataFigure }: { active: AssistantTaskId 
  * 这一块是固定高度的槽（story.css 按 `data-rows` 算，行数 = 第一层的行数）：收起、展开、第二、三层都在槽里，主按钮不跳位；第二、三层在槽里滚动。
  * 当前在哪一层经 `onLayerChange` 报给外面（收起时算第一层）。
  */
-function ConnectArea({ connected, pro, onLayerChange }: { connected: string | null; pro: boolean; onLayerChange: (kind: LayerKind) => void }) {
+function ConnectArea({
+  connected,
+  pro,
+  compact,
+  onLayerChange,
+  onWrapChange,
+}: {
+  connected: string | null
+  pro: boolean
+  compact: boolean
+  onLayerChange: (kind: LayerKind) => void
+  onWrapChange: (px: number) => void
+}) {
   const { t } = useTranslation('dialogs')
   const [changing, setChanging] = useState(false)
   const collapsed = connected != null && !changing
   useEffect(() => {
     if (collapsed) onLayerChange('root')
   }, [collapsed, onLayerChange])
+  // 「有订阅」那一行左栏窄时放不下「短句 + 按钮」（英文「Continue with ChatGPT」较长），按钮换到第二行：槽要多留这一截，
+  // 第一层的几行才不被截。只在第一层看得到那一行时量；收起 / 第二、三层时沿用上次的值（槽高不变、主按钮不跳）
+  const slot = useRef<HTMLDivElement>(null)
+  const [wrap, setWrap] = useState(0)
+  const measureWrap = useCallback(() => {
+    const el = slot.current
+    const label = el?.querySelector<HTMLElement>('[data-connect-layered="root"] [data-connect-starter-label]')
+    const action = el?.querySelector<HTMLElement>('[data-connect-layered="root"] [data-connect-starter-action]')
+    if (!label || !action) return
+    // 换行 = 按钮的上沿落到短句下面（offsetTop 同一个定位上下文，不受进场位移影响）。多出的高度 = 两行（短句 + 4px 行距 + 按钮）
+    // 减去不换行时那一行的高度（短句、按钮、最小行高 36px 三者取大）
+    const wrapped = action.offsetTop >= label.offsetTop + label.offsetHeight - 1
+    const next = wrapped ? Math.max(0, label.offsetHeight + 4 + action.offsetHeight - Math.max(36, label.offsetHeight, action.offsetHeight)) : 0
+    setWrap((v) => (v === next ? v : next))
+  }, [])
+  // 每次渲染后（换层、换语言）在绘制前量；宽度变了（窗口缩放）由 ResizeObserver 报
+  useLayoutEffect(measureWrap)
+  useEffect(() => {
+    const el = slot.current
+    if (!el || typeof ResizeObserver === 'undefined') return
+    let width = el.clientWidth
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === width) return
+      width = el.clientWidth
+      flushSync(measureWrap)
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [measureWrap])
+  useLayoutEffect(() => onWrapChange(wrap), [wrap, onWrapChange])
   return (
     <div
+      ref={slot}
       data-story-connect=""
       data-collapsed={collapsed || undefined}
       data-rows={pro ? 4 : 3}
-      className="mt-7 flex min-h-0 flex-col [@media(max-height:720px)]:mt-4"
+      data-wrap={wrap || undefined}
+      className={cn('flex min-h-0 flex-col', compact ? 'mt-4' : 'mt-7')}
+      style={wrap ? ({ '--story-connect-wrap': `${wrap}px` } as CSSProperties) : undefined}
     >
       {collapsed ? (
         <p data-story-connected="" className="flex min-h-11 animate-fade-in items-center gap-2.5 border-t border-(--connect-layer-rule) text-lg text-ink-2">
@@ -943,37 +1015,80 @@ function ConnectArea({ connected, pro, onLayerChange }: { connected: string | nu
   )
 }
 
-/** 四件事的高度档：按窗口高度（媒体查询）。没有 `matchMedia` 的环境（老内核、jsdom）按最高一档处理 */
-/** 一条媒体查询此刻是否成立（没有 `matchMedia` 的环境按不成立） */
-function useMediaQuery(query: string): boolean {
-  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches
-  const [on, setOn] = useState(read)
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return
-    const mq = window.matchMedia(query)
-    const sync = () => setOn(mq.matches)
-    sync()
-    mq.addEventListener?.('change', sync)
-    return () => mq.removeEventListener?.('change', sync)
-  }, [query])
-  return on
+/** 量这一档挂上之后的左栏内容区（`LeftFitSample`）：高度用 `offset*`（不受进场位移与大屏 zoom 影响） */
+function sampleOf(el: HTMLElement): LeftFitSample {
+  // 量的这一刻关掉这一块的过渡（story.css 的 `[data-story-measuring]`）：换档改了间距 / 行高，若有过渡在跑（例如「减少动态效果」
+  // 下全局的极短过渡），同步读到的还是过渡起点（上一档的值）；关掉过渡 = 当场落到这一档的终值。量完撤掉，值不再变、不会再起过渡
+  el.setAttribute('data-story-measuring', '')
+  try {
+    return measureFit(el)
+  } finally {
+    el.removeAttribute('data-story-measuring')
+  }
+}
+function measureFit(el: HTMLElement): LeftFitSample {
+  const px = (v: string) => Number.parseFloat(v) || 0
+  const cs = getComputedStyle(el)
+  const blocks = [...el.children].map((c) => {
+    const st = getComputedStyle(c)
+    return (c as HTMLElement).offsetHeight + px(st.marginTop) + px(st.marginBottom)
+  })
+  const tasks = el.querySelector<HTMLElement>('[data-story-tasks]')
+  const over = (x: Element, axis: 'x' | 'y') => (axis === 'x' ? x.scrollWidth > x.clientWidth + 1 : x.scrollHeight > x.clientHeight + 1)
+  const clipped =
+    !!tasks &&
+    (over(tasks, 'x') ||
+      [...tasks.querySelectorAll('[data-story-task-name]')].some((x) => over(x, 'x')) ||
+      [...tasks.querySelectorAll('[data-story-task-hint]')].some((x) => over(x, 'y')))
+  return { padding: px(cs.paddingTop) + px(cs.paddingBottom), blocks, room: el.clientHeight, clipped }
 }
 
-function useTaskTier(proRow: boolean): TaskTier {
-  const read = () => {
-    const mm = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null
-    return taskTierOf((q) => mm?.(q).matches ?? false, proRow)
-  }
-  const [tier, setTier] = useState<TaskTier>(read)
+/**
+ * 助手站左栏的排版档（`LEFT_FITS`）：挂上之后实测、取放得下的最高一档。每次重量都从最高一档起，挂一档量一次、放不下就挂下一档——
+ * 全在 `useLayoutEffect` 里同步走完（浏览器绘制之前），用户只看到最后那一档，不看到跳档；换站时这一屏本身也正从透明淡入
+ * （`story-step-in`）。重量的时机：进助手站、`inputs` 变了（语言、行数、连接区的层……）、内容区尺寸变了（窗口缩放，
+ * `ResizeObserver` 里 `flushSync`，不先画一帧旧档）、字体加载完。只看这些「输入」，不看四件事自己的尺寸（否则来回跳）。
+ * 没有布局的环境（jsdom）各块量出来都是 0，停在最高一档。
+ */
+function useLeftFit(active: boolean, box: RefObject<HTMLDivElement | null>, inputs: string, pin: number | null): { on: boolean; fit: LeftFit; level: number; scroll: boolean } {
+  type FitState = { samples: (LeftFitSample | undefined)[]; level: number; scroll: boolean; pending: boolean }
+  const fresh = (): FitState => ({ samples: [], level: 0, scroll: false, pending: true })
+  const [st, setSt] = useState<FitState>(fresh)
+  const restart = useCallback(() => setSt(fresh()), [])
+  useLayoutEffect(() => {
+    if (active) restart()
+  }, [active, inputs, restart])
+  // 挂一档量一次：放得下就停，放不下挂下一档（setState 在 layout effect 里 = 同步重渲染，绘制前走完）
+  useLayoutEffect(() => {
+    if (!active || pin != null || !st.pending || !box.current) return
+    const samples = [...st.samples]
+    samples[st.level] = sampleOf(box.current)
+    setSt({ samples, ...leftFitOf(samples) })
+  }, [active, pin, st, box])
   useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return
-    const on = () => setTier(read())
-    on()
-    const lists = [TASK_TIER_QUERY.names, TASK_TIER_QUERY.namesPro, TASK_TIER_QUERY.row].map((q) => window.matchMedia(q))
-    lists.forEach((l) => l.addEventListener?.('change', on))
-    return () => lists.forEach((l) => l.removeEventListener?.('change', on))
-  }, [proRow]) // eslint-disable-line react-hooks/exhaustive-deps
-  return tier
+    const el = box.current
+    if (!active || !el) return
+    let size = `${el.clientWidth}x${el.clientHeight}`
+    const ro =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(() => {
+            const now = `${el.clientWidth}x${el.clientHeight}`
+            if (now === size) return
+            size = now
+            flushSync(restart)
+          })
+    ro?.observe(el)
+    const fonts = typeof document !== 'undefined' ? document.fonts : undefined
+    const onFonts = () => flushSync(restart)
+    fonts?.addEventListener?.('loadingdone', onFonts)
+    return () => {
+      ro?.disconnect()
+      fonts?.removeEventListener?.('loadingdone', onFonts)
+    }
+  }, [active, box, restart])
+  const level = pin != null ? Math.max(0, Math.min(LEFT_FITS.length - 1, pin)) : st.level
+  return { on: active, fit: LEFT_FITS[active ? level : 0]!, level, scroll: pin == null && st.scroll }
 }
 
 /** 窗口窄于 960px：只留左栏（见舞台那段的注释）。没有 `matchMedia` 的环境（老内核、jsdom）按宽窗处理 */
@@ -1032,10 +1147,10 @@ function Primary({ disabled, onClick, label, title, pressed = false, quiet = fal
   )
 }
 
-function Actions({ children, onBack, tight = false }: { children: ReactNode; onBack?: () => void; tight?: boolean }) {
+function Actions({ children, onBack, tight = false, compact = false }: { children: ReactNode; onBack?: () => void; tight?: boolean; compact?: boolean }) {
   const { t } = useTranslation('dialogs')
   return (
-    <div className={cn('flex items-center gap-2', tight ? 'mt-5 [@media(max-height:720px)]:mt-3.5' : 'mt-8')}>
+    <div className={cn('flex items-center gap-2', tight ? (compact ? 'mt-3.5' : 'mt-5') : 'mt-8')}>
       {children}
       {onBack && (
         <Button variant="ghost" size="md" className="gap-1 text-(--story-back)" data-story-back="" onClick={onBack}>

@@ -8,7 +8,7 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@/i18n'
-import { t } from '@/i18n'
+import { i18n, t } from '@/i18n'
 import type { StageProgress } from '@/onboardingStage/protocol'
 import { connectCapsOf, connection } from '@/components/settings/testCaps'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -16,7 +16,6 @@ import type { LicenseStatus } from '@/lib/api'
 import { useTafFlagStore } from '@/store/tafFlagStore'
 import { useAiStore } from '@/store/aiStore'
 import { useLicenseStore } from '@/store/licenseStore'
-import { TASK_TIER_QUERY } from './storyModel'
 import type { StageFrame as RealStageFrame } from './StageFrame'
 
 declare global {
@@ -531,40 +530,80 @@ describe('不接引擎的一站收到 off：上一条路的进度不再算数', 
   })
 })
 
-describe('四件事随窗口高度降级（左栏不出滚动）', () => {
-  const stubHeight = (hit: string[]) =>
-    vi.stubGlobal('matchMedia', (query: string) => ({
-      matches: hit.includes(query),
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }))
+describe('助手站左栏实测降档（LEFT_FITS：挂上之后量，取放得下的最高一档）', () => {
+  // jsdom 没有布局：按元素桩出各块的高度——标题 100、连接区及以下 300、四件事按它此刻的档（带说明 200 / 只留名称 120 / 一行 30），
+  // 内容区可用高度 = ROOM。各档要的高度：full 600、names 520、row 430
+  let room = 1000
+  const height = (el: HTMLElement): number => {
+    if (el.hasAttribute('data-story-tasks')) return { full: 200, names: 120, row: 30 }[el.getAttribute('data-tier') as 'full' | 'names' | 'row']
+    if (el.tagName === 'H1') return 100
+    if (el.hasAttribute('data-story-below')) return 300
+    return 0
+  }
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return height(this)
+    })
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockImplementation(function (this: Element) {
+      return this.hasAttribute('data-story-step') ? room : 0
+    })
+  })
+  afterEach(() => vi.restoreAllMocks())
   const enter = async () => {
     useAiStore.setState({ caps: connectCapsOf([], { data_figure_enabled: true }) })
     await toAssistant()
   }
-  it('够高：每格图标 + 名称 + 说明，两两成行', async () => {
-    stubHeight([])
+  const tier = () => q('[data-story-tasks]')!.getAttribute('data-tier')
+  it('放得下：每格图标 + 名称 + 说明，两两成行（最高一档）', async () => {
+    room = 1000
     await enter()
-    expect(q('[data-story-tasks]')!.getAttribute('data-tier')).toBe('full')
+    expect(tier()).toBe('full')
+    expect(q('[data-story-step]')!.getAttribute('data-story-fit')).toBe('0')
     expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(4)
     expect(host.querySelectorAll('[data-story-task] [data-story-glyph]').length).toBe(4)
+    expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(false)
   })
-  it('矮一档：先藏说明，只留名称，仍两两成行', async () => {
-    stubHeight([TASK_TIER_QUERY.names])
+  it('带说明放不下：先藏说明，只留名称，仍两两成行', async () => {
+    room = 560
     await enter()
-    expect(q('[data-story-tasks]')!.getAttribute('data-tier')).toBe('names')
+    expect(tier()).toBe('names')
     expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
     expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(0)
     expect(host.querySelectorAll('[data-story-task-name]').length).toBe(4)
   })
-  it('再矮：收成一行四个，只留名称；连接区与主按钮照常在', async () => {
-    stubHeight([TASK_TIER_QUERY.names, TASK_TIER_QUERY.row])
+  it('名称也放不下：收成一行四个（用简称）；连接区仍是常规行高，主按钮照常在', async () => {
+    room = 450
     await enter()
-    expect(q('[data-story-tasks]')!.getAttribute('data-tier')).toBe('row')
+    expect(tier()).toBe('row')
     expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('4')
     expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(0)
+    expect([...host.querySelectorAll('[data-story-task-name]')].map((x) => x.textContent)).toEqual(['分析数据并出图', '修复运行环境', '按审阅意见修改', '按一句话改图'])
+    expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(false)
     expect(q('[data-story-connect]')).not.toBeNull()
     expect(q('[data-story-next]')).not.toBeNull()
+  })
+  it('最低一档仍放不下：连接区收紧、左栏内容区可滚动；外发说明仍在、不隐去', async () => {
+    room = 300
+    await enter()
+    expect(tier()).toBe('row')
+    expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(true)
+    expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(true)
+    const note = q('[data-story-below] > [data-connect-outbound]')!
+    expect(note.hasAttribute('data-hidden')).toBe(false)
+    expect(note.textContent).toContain(t('settings.connectAi.outbound.drawing', { ns: 'dialogs' }))
+  })
+  it('窗口变高后（内容区尺寸变了）从最高一档重量', async () => {
+    room = 450
+    await enter()
+    expect(tier()).toBe('row')
+    room = 1000
+    // 内容区尺寸变化由 ResizeObserver 报（jsdom 没有，就直接换语言触发同一条重量）
+    await act(async () => {
+      await i18n.changeLanguage('en-US')
+    })
+    expect(tier()).toBe('full')
+    await act(async () => {
+      await i18n.changeLanguage('zh-CN')
+    })
   })
 })
