@@ -17835,15 +17835,12 @@ def api_ai_fix():
     return jsonify({"ok": True, "fix_id": fx.id})
 
 
-#: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）：「用 R 运行」的稳定码闭集；别的码不透给模型，只留原文
+#: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）→ 允许带的参数：只有 R 环境类的失败（与界面的「让 AI 修复」同一批，
+#: `nativeggplot_setup.R_ENVIRONMENT_FAILURES`）；别的码不透给模型，只留原文
 def _r_fix_codes() -> dict[str, tuple[str, ...]]:
     from .engine import nativeggplot_setup
 
-    return {
-        **engine_nativesession.R_SCRIPT_ERROR_PARAMS,
-        **{code: ("packages",) for code in nativeggplot_setup.ERROR_CODES},
-        engine_runcodes.INTERPRETER_NOT_EXECUTABLE: (),
-    }
+    return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
 
 
 @app.post("/api/ai/fix/r")
@@ -17907,7 +17904,8 @@ def api_ai_fix_r():
         **({"error": report_error} if report_error else {}),
         **({"facts": facts} if facts else {}),
     }
-    script = Path(os.path.relpath(script_abs, root)).as_posix()
+    # 与 `_ggplot_project_script` 同一把尺子（解析过的真实路径），符号链接的项目也得到项目相对路径
+    script = Path(os.path.relpath(script_abs, os.path.realpath(root))).as_posix()
     if conn is not None:
         model, redactor = engine_fixsession.build_model(conn)
         cli = None

@@ -15,8 +15,8 @@ import { msg, t as translate, type UiMessage } from '@/i18n'
 import { useFormatMessage } from '@/i18n/react'
 import { askConfirm } from '@/store/uiStore'
 import { missingRPackages, type NativeGgplotSetup, rInstallCommand, sortSessions, useNativeSessionStore } from '@/store/nativeSessionStore'
-import { useAiFixStore } from '@/store/aiFixStore'
-import { aiFixFlow } from './AiFixFlow'
+import { type AiFixEntry, useAiFixStore } from '@/store/aiFixStore'
+import { aiFixFlow, type AiFixFlowUi } from './AiFixFlow'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { InlineWarning } from './settings/SettingRow'
@@ -29,7 +29,7 @@ const ns = (key: string, values?: Record<string, unknown>) =>
 
 /**
  * R 环境类的失败（ADR 0221 修订 §十二-1）：缺包 / 包库打不开 / Rscript 起不来 / 装包失败——这些给「让 AI 修复」，
- * 开一次 R 修复会话；脚本自己的问题（找不到对象、没画图、R 报错）不给。与后端 `/api/ai/fix/r` 认的码同一批。
+ * 开一次 R 修复会话；脚本自己的问题（找不到对象、没画图、R 报错）不给。与后端 `nativeggplot_setup.R_ENVIRONMENT_FAILURES` 严格同源（`tests/test_fix_rtools.py` 对拍）。
  */
 const R_ENV_FAILURES = new Set([
   'r_packages_missing',
@@ -70,12 +70,15 @@ const rFixKey = (sessionId: string) => `r:${sessionId}`
 /** 次按钮「让 AI 修复」：负外边距让 28px 的按钮占一行小字的高，卡片不变高 */
 function RFixButton({ session, failure }: { session: NativeSessionInfo; failure: RFailure }) {
   const launch = useNativeSessionStore((s) => s.ggplotLaunches[session.session_id])
+  const phase = useAiFixStore((s) => s.entries[rFixKey(session.session_id)]?.phase)
   if (!launch) return null
   const start = () =>
     void useAiFixStore.getState().request(rFixKey(session.session_id), {
-      session_id: session.session_id,
+      // 与后端 `/api/ai/fix/r` 记的引用同一串（执行记录按它查）
+      session_id: `r:${launch.script}`,
       script: launch.script,
       attemptId: null,
+      nativeSession: session.session_id,
       r: {
         ...(launch.rscript ? { rscript: launch.rscript } : {}),
         ...(launch.library ? { library: launch.library } : {}),
@@ -83,18 +86,15 @@ function RFixButton({ session, failure }: { session: NativeSessionInfo; failure:
       },
     })
   return (
-    <Button variant="secondary" size="sm" className="-my-1 shrink-0 whitespace-nowrap" data-native-ai-fix onClick={start}>
+    <Button variant="secondary" size="sm" className="-my-1 shrink-0 whitespace-nowrap" data-native-ai-fix loading={phase === 'starting'} onClick={start}>
       {ns('aiFix')}
     </Button>
   )
 }
 
 /** R 修复会话进行中 / 等用户 / 结束：同一张卡换成修复流程的内容（与准备卡的修复同一套 `aiFixFlow`） */
-function RFixBody({ fixKey, onClose }: { fixKey: string; onClose: () => void }) {
-  const fix = useAiFixStore((s) => s.entries[fixKey])
+function RFixBody({ fix, ui, onClose }: { fix: AiFixEntry; ui: AiFixFlowUi; onClose: () => void }) {
   const [open, setOpen] = useState(false)
-  const ui = fix ? aiFixFlow(fixKey, fix) : null
-  if (!fix || !ui) return null
   return (
     <div data-ai-fix-phase={fix.phase} data-ai-fix-card={fix.card?.kind ?? ''}>
       <header className="flex items-start gap-2.5">
@@ -222,14 +222,19 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
   // 缺 R 包的 ggplot2 会话（桌面拥有）：卡片上就地「安装这些包」，不收成一行（ADR 0224 修订）
   const missing = terminal && session.owner === 'desktop' ? missingRPackages(session) : []
   const setup = missing.length ? (store.ggplotSetup[session.session_id] ?? null) : null
-  const rFailure = rEnvironmentFailure(session, setup)
-  const rFix = useAiFixStore((s) => s.entries[rFixKey(session.session_id)])
+  // 拿不到启动参数（刷新 / 换项目回来）就给不了「让 AI 修复」：那时照旧收成一行
+  const hasLaunch = useNativeSessionStore((s) => !!s.ggplotLaunches[session.session_id])
+  const rFailure = hasLaunch ? rEnvironmentFailure(session, setup) : null
+  const rFixEntry = useAiFixStore((s) => s.entries[rFixKey(session.session_id)])
+  // 修复流程只在它有内容的阶段（进行中 / 等你点 / 结束 / 已有别的修复）接管这张卡；发起中 / 等连接 AI 时原卡照旧
+  const rFixUi = rFixEntry ? aiFixFlow(rFixKey(session.session_id), rFixEntry) : null
+  const rFix = rFixUi ? rFixEntry : undefined
   // R 环境类失败要给「让 AI 修复」，修复进行中要摆修复流程：都不收成一行
   const collapsed =
     terminal && TONE[session.state] === 'done' && !error && conflicts.length === 0 && !missing.length && !rFailure && !rFix
   const closeRFix = () => {
     const fixes = useAiFixStore.getState()
-    if (rFix?.phase === 'running' || rFix?.phase === 'waiting') void fixes.cancel(rFixKey(session.session_id))
+    if (rFixEntry?.phase === 'running' || rFixEntry?.phase === 'waiting') void fixes.cancel(rFixKey(session.session_id))
     else fixes.clear(rFixKey(session.session_id))
   }
 
@@ -264,7 +269,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
       )}
     >
       {rFix ? (
-        <RFixBody fixKey={rFixKey(session.session_id)} onClose={closeRFix} />
+        <RFixBody fix={rFix} ui={rFixUi!} onClose={closeRFix} />
       ) : missing.length > 0 ? (
         <SetupBody session={session} missing={missing} setup={setup} rFailure={rFailure} onClose={() => store.dismiss(session.session_id)} />
       ) : (

@@ -363,14 +363,19 @@ CLI_PROMPT_MAX = 20000
 _TRUNCATED = "\n[truncated; call read_run_report for the full report]"
 
 
+#: R 修复会话的 CLI 说明：工具列表只点名 R 会话给的那些（`R_SESSION_TOOLS`）
+R_CLI_ADDENDUM = CLI_ADDENDUM.replace(
+    "(read_run_report, read_file, try_run, propose_fix, finish, ...)",
+    "(read_run_report, read_r_environment, run_r_selftest, ask_user, finish, ...)",
+)
+
+
 def cli_prompt(ctx: fixtools.FixContext, script: str, language: str = "") -> str:
     # 只截准备报告：规则、语言那一段与 CLI 说明一个字都不丢（规则变长时截断也不会落进规则里）
-    head = (
-        (R_SYSTEM_PROMPT if ctx.r_runtime is not None else SYSTEM_PROMPT)
-        + language
-        + CLI_ADDENDUM
-        + "\n"
-    )
+    if ctx.r_runtime is not None:
+        head = R_SYSTEM_PROMPT + language + R_CLI_ADDENDUM + "\n"
+    else:
+        head = SYSTEM_PROMPT + language + CLI_ADDENDUM + "\n"
     report = _first_message(ctx, script)
     room = max(CLI_PROMPT_MAX - len(head), 0)
     if len(report) > room:
@@ -953,6 +958,9 @@ class FixSessions:
 
         能力只认 `ai_catalog.server_tools`（官方端点 + 协议）；账号登录（Bearer）的连接不开（没有它支持该工具的依据）。"""
         if not isinstance(model, loop.HttpModel) or s.ctx is None:
+            return None
+        if s.ctx.r_runtime is not None:
+            # R 修复会话不联网（ADR 0221 修订 §十二-6：出站只有包名到 CRAN 镜像）：不问、不开服务端搜索
             return None
         if getattr(model.wire, "bearer_only", False):
             return None

@@ -96,6 +96,21 @@ def test_required_packages_match_the_bridge_default():
     assert tuple(re.findall(r'"([^"]+)"', found.group(1))) == nativeggplot_setup.REQUIRED_PACKAGES
 
 
+def test_frontend_r_environment_failures_match_the_backend():
+    source = (
+        Path(__file__).resolve().parent.parent
+        / "web"
+        / "src"
+        / "components"
+        / "NativeSessionCards.tsx"
+    ).read_text(encoding="utf-8")
+    found = re.search(r"const R_ENV_FAILURES = new Set\(\[([^\]]*)\]\)", source)
+    assert found, "读不出 R_ENV_FAILURES：写法改了，这里要跟着改"
+    frontend = re.findall(r"'([a-z_]+)'", found.group(1))
+    assert sorted(frontend) == sorted(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
+    assert len(frontend) == len(set(frontend))
+
+
 def test_r_tool_names_are_registered_and_staged():
     assert {t.name for t in R_TOOLS} == R_ONLY_TOOLS
     assert R_SESSION_TOOLS <= set(REGISTRY)
@@ -341,6 +356,17 @@ def test_fix_r_starts_an_r_session_with_the_checked_runtime_and_failure(desktop)
     assert report["error"]["params"] == {"packages": "svglite"}, "参数只留该码认的那几个"
 
 
+def test_fix_r_does_not_pass_script_failures_as_codes(desktop):
+    client, _service, started, _tmp = desktop
+    body = {
+        "script": "plot.R",
+        "error": {"code": "r_object_absent", "message": "no p", "params": {"object": "p"}},
+    }
+    assert client.post("/api/ai/fix/r", json=body).get_json()["ok"] is True
+    report = started[0]["report"]()
+    assert "outcome" not in report and report["error"] == {"message": "no p"}
+
+
 def test_fix_r_drops_unknown_codes_and_flags_an_unusable_library(desktop):
     client, _service, started, tmp_path = desktop
     response = client.post(
@@ -386,3 +412,154 @@ def test_fix_r_is_desktop_only(desktop, monkeypatch):
     assert response.status_code >= 400
     assert response.get_json()["code"] == "native_desktop_required"
     assert started == []
+
+
+# --- 端到端：真端点 + 脚本化的假模型（R 修复会话的 _work / _watch / _settle / public 都走一遍） ---------
+
+
+class Scripted:
+    def __init__(self, *steps):
+        self.steps, self.calls, self.tools_seen = list(steps), 0, []
+
+    def complete(self, **kw):
+        from tavotto.engine.agent_runner.wires import ToolCall, Turn
+
+        self.calls += 1
+        self.tools_seen.append(sorted(t.name for t in kw.get("tools") or []))
+        if not self.steps:
+            return Turn(text="done", stop="end")
+        return Turn(
+            tool_calls=[
+                ToolCall(f"c{self.calls}_{i}", n, a) for i, (n, a) in enumerate(self.steps.pop(0))
+            ],
+            stop="tool_use",
+        )
+
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    """`desktop` 夹具去掉对 `SESSIONS.start` 的替换：真起修复会话，模型与 R 都是假的。"""
+    from tavotto import app as service, security
+    from tavotto.engine.fixtools import rtools
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TAVOTTO_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setenv("TAVOTTO_NO_TELEMETRY", "1")
+    root = tmp_path / "proj"
+    root.mkdir()
+    (root / "plot.R").write_text("p <- ggplot2::ggplot()\n", encoding="utf-8")
+    nonce = "fix-r-live"
+    auth = security.SessionState(nonce)
+    monkeypatch.setitem(service.app.config, "TESTING", True)
+    monkeypatch.setitem(service.app.config, "TAVOTTO_DESKTOP_MODE", True)
+    monkeypatch.setitem(service.app.config, security.STATE_KEY, auth)
+    client = service.app.test_client()
+    client.set_cookie(security.COOKIE_NAME, auth.redeem(nonce))
+    service.open_project(str(root))
+    runner = FakeR(None)
+    monkeypatch.setattr(rtools, "_default_runner", runner)
+    conn = {"provider_id": "p", "model": "m", "base_url": "https://api.example.com", "api_key": "k"}
+    monkeypatch.setattr(fixsession, "connection", lambda: conn)
+    fixsession.SESSIONS.reset_for_tests()
+    yield client, runner, tmp_path, monkeypatch
+    fixsession.SESSIONS.reset_for_tests()
+
+
+def _poll_finished(client, fix_id, timeout=15.0):
+    import time
+
+    end = time.monotonic() + timeout
+    body = None
+    while time.monotonic() < end:
+        body = client.get(f"/api/ai/fix/{fix_id}").get_json()
+        if body.get("state") == "finished":
+            return body
+        time.sleep(0.02)
+    raise AssertionError(f"timed out; last={body}")
+
+
+def test_r_session_end_to_end_ends_fixed_only_after_a_passing_selftest(live):
+    client, runner, tmp_path, monkeypatch = live
+    model = Scripted(
+        [("read_run_report", {})],
+        [("read_r_environment", {})],
+        [("try_run", {})],
+        [("finish", {"outcome": "fixed", "summary": "Fixed."})],
+        [("run_r_selftest", {})],
+        [("finish", {"outcome": "fixed", "summary": "R works now."})],
+    )
+    monkeypatch.setattr(fixsession, "build_model", lambda _c: (model, fixsession.NO_REDACTION))
+    outputs = iter([_out("read", missing=("svglite",)), _out("selftest", cairo="OK")])
+
+    def fake(command, timeout):
+        runner.calls.append((list(command), timeout))
+        return next(outputs)
+
+    from tavotto.engine.fixtools import rtools
+
+    monkeypatch.setattr(rtools, "_default_runner", fake)
+    response = client.post(
+        "/api/ai/fix/r",
+        json={
+            "script": "plot.R",
+            "rscript": _rscript(tmp_path),
+            "error": {
+                "code": "r_packages_missing",
+                "message": "needs svglite",
+                "params": {"packages": "svglite"},
+            },
+        },
+    )
+    fix_id = response.get_json()["fix_id"]
+    body = _poll_finished(client, fix_id)
+    assert body["outcome"] == "fixed" and body["summary"] == "R works now."
+    assert body["session_id"] == "r:plot.R"
+    assert [c[0][3] for c in runner.calls] == ["read", "selftest"], "try_run 被拒、没起任何东西"
+    assert all(set(seen) <= R_SESSION_TOOLS for seen in model.tools_seen)
+    assert model.tools_seen[0] == sorted(R_SESSION_TOOLS)
+
+
+def test_prepare_diagnostics_works_in_an_r_session(tmp_path):
+    ctx = _ctx(tmp_path, FakeR(None))
+    ctx.report = lambda: {
+        "phase": "failed",
+        "error": {"code": "r_library_unavailable", "message": "x"},
+    }
+    result = run_tool(
+        REGISTRY["prepare_diagnostics"],
+        ctx,
+        {
+            "title": "R library",
+            "reproduction": "Run with R",
+            "expected": "figure",
+            "actual": "library unavailable",
+            "evidence": "read_r_environment",
+            "attempts": "none",
+            "product_reason": "unknown",
+        },
+    )
+    # 没有界面（ctx.ask 为空）：照「问与报」的口径按未获同意处理，而不是因为是 R 会话而崩
+    assert result.code != "tool_crashed", result.content
+    assert result.code != "tier_not_allowed"
+
+
+def test_cli_prompt_for_an_r_session_names_only_r_tools(tmp_path):
+    ctx = _ctx(tmp_path)
+    ctx.report = lambda: {
+        "phase": "failed",
+        "error": {"code": "r_packages_missing", "message": "x"},
+    }
+    prompt = fixsession.cli_prompt(ctx, "plot.R")
+    mentioned = {name for name in REGISTRY if re.search(rf"\b{name}\b", prompt)}
+    assert mentioned <= R_SESSION_TOOLS, mentioned - R_SESSION_TOOLS
+
+
+@pytest.mark.skipif(REAL_R is None, reason="本机没有 R")
+def test_tools_parse_real_r_output(tmp_path):
+    ctx = _ctx(tmp_path, rscript=REAL_R)
+    body = _json(run_tool(REGISTRY["read_r_environment"], ctx, {}))
+    assert re.fullmatch(r"\d+\.\d+(\.\d+)?", body["r_version"])
+    assert body["lib_paths"] and body["cairo_pdf"] in {"available", "unavailable"}
+    selftest = _json(run_tool(REGISTRY["run_r_selftest"], ctx, {}))
+    assert isinstance(selftest["passed"], bool)
+    assert selftest["cairo_pdf"] in {"ok", "failed", "unavailable"}

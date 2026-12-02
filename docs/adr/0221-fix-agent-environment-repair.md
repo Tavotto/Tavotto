@@ -133,6 +133,12 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 4. **已知问题表加 R 条目**（按稳定 `error_code` 匹配，随版本发）：Homebrew R 源码编译慢、macOS 缺 XQuartz 时 Cairo 打不开、系统包库不可写、安装中断后的 `00LOCK`、Windows 非 ASCII 用户名下的用户库路径。
 5. **评测**：`scripts/eval/fix_compat` 的 environment 家族加 R 题（缺包 / 残留锁 / Rscript 无效），只用开发期故障注入。
 6. **不变的边界**：不执行模型拟的 R 代码——Tavotto 只跑随版本发行的固定探测 / 自检 / 安装片段（参数以数据传入），用户脚本只在用户发起的运行里跑；不写系统库；不提权；包名只认白名单正则；出站只有包名到 CRAN 镜像。
+7. **第 13 期落地时定下的细节**（2026-12-02）：
+   - **R 修复会话是一种会话**，不是在 Python 修复会话里多两个工具：`POST /api/ai/fix/r` 起的会话 `FixContext.r_runtime` 非空，只给 `R_SESSION_TOOLS`（读报告 / 读文件 / 两个 R 工具 / 问与报），Python 的试运行、装包、换环境、跑命令一律不给（它们会拿 Python 跑 `.R` 或改 Python 环境）；Python 修复会话也看不到 R 工具。内置循环与 CLI 经 MCP 同口径（`fixtools.tools_for`）。R 修复会话不开服务端联网搜索。
+   - **修好的判据**：`finish(fixed)` 只认最后一次改动之后通过的 `run_r_selftest`；修好后界面按原启动参数重新运行那条 R 会话。
+   - **`run_r_selftest` 的结果形状**：与 `run_environment_selftest` 不同——R 这一侧只有「逐包加载」与「Cairo PDF 能否打开」两件事，结果是 `passed` + 失败的包（带 R 的原话）+ `cairo_pdf`，不套 Python 自检的账本形状。
+   - **入口**：只在 R 环境类失败（`nativeggplot_setup.R_ENVIRONMENT_FAILURES`，与界面严格同源）的会话卡上给「让 AI 修复」，放第二行作次按钮（维护者 2026-12-02 选）；脚本自己的问题不给。「用 R 运行」对话框里起不来 R（还没有会话卡）的入口留到第 15 期与「请你来装」R 一起做。
+   - **第 13 期只看、只自检**：动手的三件（装包、记住 Rscript 与包库、清锁）随第 14、15 期加入，提示词同步加。
 
 ### 修订分期
 

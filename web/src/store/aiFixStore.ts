@@ -57,8 +57,12 @@ export interface AiFixRef {
   script: string
   /** 点的那一刻报告里当前尝试的 id：之后又跑了一次（新尝试）就不再沿用旧的「暂时不会修」 */
   attemptId: string | null
-  /** R 修复会话（「用 R 运行」失败，ADR 0221 修订 §十二）：`session_id` 是那条 R 会话的 id，修好后重新运行它 */
+  /**
+   * R 修复会话（「用 R 运行」失败，ADR 0221 修订 §十二）：原样发给 `/api/ai/fix/r`。此时 `session_id` 是后端给这次修复记的
+   * 引用 `r:<脚本>`（执行记录按它查），`nativeSession` 是失败的那条 R 会话——修好后按原参数重新运行它
+   */
   r?: Omit<AiFixRRequest, 'script'>
+  nativeSession?: string
 }
 
 export interface AiFixEntry {
@@ -166,7 +170,7 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
     if (st.outcome === 'fixed' && entry.ref.r) {
       // R 环境修好了（R 自检通过）：按原来的启动参数重新运行那条 R 会话，图照常回到画布
       get().clear(key)
-      if (still()) void useNativeSessionStore.getState().rerunGgplot(entry.ref.session_id)
+      if (still() && entry.ref.nativeSession) void useNativeSessionStore.getState().rerunGgplot(entry.ref.nativeSession)
       return
     }
     if (st.outcome === 'fixed') {

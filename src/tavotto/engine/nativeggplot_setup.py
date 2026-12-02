@@ -56,6 +56,21 @@ ERROR_CODES = (
     "r_library_unavailable",
 )
 
+#: 「用 R 运行」里属于 **R 环境**（不是脚本本身）的失败码 → 允许随修复请求带的参数名（ADR 0221 修订 §十二-1）。
+#: 界面上这些失败才给「让 AI 修复」（`web/src/components/NativeSessionCards.tsx` 的 `R_ENV_FAILURES`，严格同源，
+#: `tests/test_fix_rtools.py` 对拍）；找不到对象、没画图、脚本解析不了是脚本的事，不在这里。
+R_ENVIRONMENT_FAILURES: dict[str, tuple[str, ...]] = {
+    "r_packages_missing": ("packages",),
+    "r_package_missing": ("package",),
+    "r_library_unavailable": (),
+    "interpreter_not_executable": (),
+    "r_install_failed": ("packages",),
+    "r_install_timeout": ("packages",),
+    "r_install_offline": (),
+    "r_package_unavailable": ("packages",),
+    "r_setup_timeout": (),
+}
+
 
 class SetupError(Exception):
     """带稳定码的失败；`params` 给前端文案占位用。"""
