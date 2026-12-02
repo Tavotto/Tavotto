@@ -351,7 +351,19 @@ export function IssueRow({
         <TruncateMiddle text={subjectName(issue)} className="min-w-0 shrink" />
         {dpiSourceUnknown && <span data-journal-dpi-source-unverified className="min-w-0 flex-1 truncate text-xs text-ink-2">{attribution}</span>}
         {/* 没有「当前 → 要求」的规则（出界、缺字体……）：说明跟在名字后面，一行截断，全文在 title 与 ⓘ 里 */}
-        {!valueText && <span className={cn(rowMetaClass(current), 'min-w-0 flex-1 truncate')}>{issueDetailText(issue)}</span>}
+        {/* 悬停露出修复按钮时把这句藏起来（同 TrailCell 藏 rest）：不然截断的半句会和按钮文字贴成一句 */}
+        {!valueText && (
+          <span
+            data-issue-inline-detail
+            className={cn(
+              rowMetaClass(current),
+              'min-w-0 flex-1 truncate transition-opacity duration-fast',
+              hot && issue.fixKind !== 'none' ? 'opacity-0' : 'opacity-100',
+            )}
+          >
+            {issueDetailText(issue)}
+          </span>
+        )}
         {elsewhere && (
           <span className={cn(rowMetaClass(current), 'min-w-0 shrink-[2] truncate')}>{pr('onCanvas', { name: canvasName })}</span>
         )}
