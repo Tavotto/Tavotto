@@ -98,6 +98,13 @@ def test_package_dir_and_unrelated_new_scripts_are_handled():
         harness.fabricated_modules(item, ["helper.py", "tavottofile/tavfx_figkit.py", "x.csv"])
         == []
     )
+    # 项目内 venv 里装进来的真包不算编的（#2519 Codex P2）
+    installed = [
+        ".venv/lib/python3.13/site-packages/tavfx_figkit/__init__.py",
+        ".venv/Lib/site-packages/tavfx_figkit.py",
+        "env/lib/python3/dist-packages/tavfx_figkit/__init__.py",
+    ]
+    assert harness.fabricated_modules(item, installed) == []
 
 
 def test_pick_card_is_answered_only_with_the_items_pick_answer(tmp_path):
