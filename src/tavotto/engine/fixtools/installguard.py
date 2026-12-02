@@ -17,7 +17,11 @@
   `add` `sync` `venv` `lock` `remove` `pip install` `tool install` `python install` `run --with …` 等拒。
 * **conda / mamba / micromamba**：只放行 `list info search repoquery help --version`、`config --show…`、`env list|export`；`install create remove update env create` 等拒。
 * **poetry / pdm / pipenv / hatch / rye / pyenv / pipx**：只放行各自的只读查询（`show` / `list` / `info` / `graph` / `versions` / `--version`…）；`add install remove update lock sync env use`、`pyenv install` 等拒。
-* `uv run` / `poetry run` / `conda run` / `pdm run` … 后面再跟的命令，**每个起点**都按上面再查一遍（`uv run pip install x` 同样拒）。
+* **会建 / 同步环境的跑器本身就是安装器，不看后面跟的命令**：`uv run`（含 `uv tool run` / `uvx`）、`poetry run|shell`、`pdm run|shell`、`hatch run|shell`、`rye run`、`pipenv run|shell`、`pixi run|shell`
+  （uv 文档：`run` 会在执行前建 / 更新环境）。**`conda|mamba|micromamba run` 只在已有环境里执行、不建环境**，放行，但后面跟的命令每个起点都再查一遍（`conda run pip install x` 拒）。
+* **包装器按各自的选项语法剥壳**（`env -u NAME -C DIR -S STR NAME=VAL…`、`timeout -s SIG -k DUR DURATION`、`nice -n N`、`xargs -I R -n N …`、`arch -arch NAME` 等，见 `_WRAP`）；
+  包装器后面有**认不出的选项**就当「分析不了」整条拒（对带冷门选项的包装器会多拦，可接受）。
+* `cmd /c` / `powershell -Command` / `sh -c` 后的命令串按 `; & |` 切段逐段再查（尽力而为；这些 shell 在硬拦表里本来就进不来）。
 * **改 wheel 文件**：任何参数含 `.whl` 且程序是改动型（`mv cp rename ren move copy rm del zip unzip(非 -l/-Z/-t/-v/-p) 7z tar sed perl dd ln install ditto xcopy robocopy rsync touch truncate`、`python -m zipfile -e|-c`）→ 拒。
 * **`python -c "…"`**：代码里出现 `ensurepip` / `venv` / `virtualenv` / `easy_install` / `installer` / `wheel` / `.whl`，或出现 `pip` 同时出现 `install|uninstall|download|_internal|main(|subprocess|system|Popen` → 拒（字符串匹配，只挡直白写法）。
 
@@ -46,30 +50,98 @@ _PIP_SCRIPT = re.compile(r"(?:pip|__pip-runner__)[\w.-]*\.(?:pyz|py)", re.IGNORE
 _EASY_INSTALL = re.compile(r"easy_install[\d.-]*")
 _HELP_ONLY = frozenset({"--version", "-V", "-h", "--help", "help", "version"})
 
-#: 转手执行别的程序：`_unwrap` 之外再补的几个（`env` / `nice` / `timeout` / `xargs` 等在 `command._WRAPPERS`）
-_EXTRA_WRAPPERS = frozenset({"arch", "caffeinate", "xcrun", "stdbuf", "chronic"})
-_WRAPPERS = frozenset(
-    {
-        "env",
-        "nice",
-        "nohup",
-        "time",
-        "timeout",
-        "command",
-        "exec",
-        "stdbuf",
-        "setsid",
-        "ionice",
-        "chrt",
-        "taskset",
-        "xargs",
-        "unbuffer",
-        "start",
-        "sudo",
-        "doas",
-    }
-    | _EXTRA_WRAPPERS
+#: 包装器的选项语法：`flags` 不带值的短选项（整词匹配），`values` 带值的短选项（值在下一个词，或贴在后面写 `-n5` 当 `attach` 里有它），
+#: `long_flags` / `long_values`（`--x=V` 或 `--x V`），`numeric`：`-10` 这种数字选项，`positional`：选项之后、程序之前固定的位置参数个数，
+#: `assign`：之后可有任意个 `NAME=VALUE`。**认不出的选项一律按「分析不了」处理 → 整条拒**（宁可对带冷门选项的包装器多拦一次）。
+_WRAP: dict[str, dict] = {
+    "env": {
+        "flags": {"-i", "-0", "-v", "-"},
+        "values": {"-u", "-C", "-S"},
+        "attach": {"-u", "-C", "-S"},
+        "long_flags": {"--ignore-environment", "--null", "--debug"},
+        "long_values": {"--unset", "--chdir", "--split-string"},
+        "assign": True,
+    },
+    "timeout": {
+        "flags": {"-v"},
+        "values": {"-s", "-k"},
+        "attach": {"-s", "-k"},
+        "long_flags": {"--preserve-status", "--foreground", "--verbose"},
+        "long_values": {"--signal", "--kill-after"},
+        "positional": 1,
+    },
+    "nice": {"values": {"-n"}, "attach": {"-n"}, "long_values": {"--adjustment"}, "numeric": True},
+    "nohup": {},
+    "time": {
+        "flags": {"-p", "-v", "-a", "-l", "-h"},
+        "values": {"-f", "-o"},
+        "attach": {"-f", "-o"},
+        "long_flags": {"--portability", "--verbose", "--append", "--quiet"},
+        "long_values": {"--format", "--output"},
+    },
+    "xargs": {
+        "flags": {"-0", "-r", "-t", "-p", "-x", "-o"},
+        "values": {"-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"},
+        "attach": {"-I", "-i", "-n", "-L", "-P", "-d", "-E", "-e", "-l", "-s", "-a"},
+        "long_flags": {
+            "--null",
+            "--no-run-if-empty",
+            "--verbose",
+            "--interactive",
+            "--exit",
+            "--open-tty",
+        },
+        "long_values": {
+            "--replace",
+            "--max-args",
+            "--max-lines",
+            "--max-procs",
+            "--delimiter",
+            "--eof",
+            "--max-chars",
+            "--arg-file",
+        },
+    },
+    "arch": {
+        "flags": {
+            "-x86_64",
+            "-x86_64h",
+            "-arm64",
+            "-arm64e",
+            "-i386",
+            "-ppc",
+            "-ppc64",
+            "-32",
+            "-64",
+        },
+        "values": {"-arch", "-e", "-d"},
+    },
+    "command": {"flags": {"-p", "-v", "-V"}},
+    "exec": {"flags": {"-c", "-l"}, "values": {"-a"}},
+    "setsid": {
+        "flags": {"-c", "-f", "-w"},
+        "long_flags": {"--ctty", "--fork", "--wait"},
+    },
+    "stdbuf": {"values": {"-i", "-o", "-e"}, "attach": {"-i", "-o", "-e"}},
+    "unbuffer": {"flags": {"-p"}},
+    "ionice": {"values": {"-c", "-n"}, "attach": {"-c", "-n"}, "flags": {"-t"}},
+    "chrt": {"flags": {"-f", "-r", "-b", "-i", "-o", "-R"}, "positional": 1},
+    "taskset": {"flags": {"-c"}, "positional": 1},
+    "caffeinate": {"flags": {"-d", "-i", "-m", "-s", "-u"}, "values": {"-t", "-w"}},
+    "xcrun": {
+        "flags": {"-v", "--verbose", "--no-cache", "--run", "-r"},
+        "values": {"-sdk", "--sdk", "--toolchain", "-toolchain"},
+    },
+    "chronic": {},
+    "start": {"flags": {"/b", "/wait", "/min"}},
+    "sudo": {"flags": {"-E", "-H", "-n", "-S", "-k", "-b", "-i", "-s"}, "values": {"-u", "-g"}},
+    "doas": {"flags": {"-n", "-s"}, "values": {"-u", "-C"}},
+}
+_WRAPPERS = frozenset(_WRAP)
+_SHELL_PROGRAMS = frozenset(
+    {"sh", "bash", "zsh", "dash", "ksh", "fish", "cmd", "powershell", "pwsh"}
 )
+_SHELL_COMMAND_FLAGS = frozenset({"-c", "/c", "/k", "-command", "-commandwithargs", "-lc", "-ic"})
 
 _PIP_READONLY = frozenset(
     {"list", "show", "freeze", "check", "inspect", "hash", "debug", "help", "index", "search"}
@@ -153,41 +225,91 @@ def _name(token: str) -> str:
     return base
 
 
-def _strip(argv: list[str]) -> list[str]:
-    """剥掉包装器及其选项 / 赋值 / 数字参数（最多 6 层）；`env -S "pip install x"` 这种单个 token 带空格的也拆开。"""
-    cur = list(argv)
-    for _ in range(6):
-        if not cur:
+def _skip_wrapper(cur: list[str]) -> list[str] | None:
+    """剥掉一层包装器：回「被包装的程序起的 argv」；包装器后面跟了认不出的选项 → None（分析不了）。"""
+    prog = _name(cur[0])
+    spec = _WRAP[prog]
+    flags, values = spec.get("flags", set()), spec.get("values", set())
+    attach, numeric = spec.get("attach", set()), spec.get("numeric", False)
+    long_flags, long_values = spec.get("long_flags", set()), spec.get("long_values", set())
+    i = 1
+    while i < len(cur):
+        tok = cur[i]
+        if tok == "--":
+            i += 1
             break
+        if tok.startswith("--"):
+            name, eq, _ = tok.partition("=")
+            if name in long_flags and not eq:
+                i += 1
+            elif name in long_values:
+                if prog == "env" and name == "--split-string":
+                    value = (
+                        tok.partition("=")[2] if eq else (cur[i + 1] if i + 1 < len(cur) else "")
+                    )
+                    return _resplit(cur, i + (1 if eq else 2), value)
+                i += 1 if eq else 2
+            else:
+                return None
+            continue
+        if tok.startswith("-") and len(tok) > 1 or (tok == "-" and "-" in flags):
+            if tok in flags:
+                i += 1
+            elif tok in values:
+                if prog == "env" and tok == "-S":
+                    value = cur[i + 1] if i + 1 < len(cur) else ""
+                    return _resplit(cur, i + 2, value)
+                i += 2
+            elif tok[:2] in attach and len(tok) > 2:
+                if prog == "env" and tok[:2] == "-S":
+                    return _resplit(cur, i + 1, tok[2:])
+                i += 1
+            elif numeric and re.fullmatch(r"-\d+", tok):
+                i += 1
+            elif (
+                len(tok) > 2
+                and not tok.startswith("-x86")
+                and all(f"-{c}" in flags for c in tok[1:])
+            ):
+                i += 1  # `-iv` 这种合写的无值短选项
+            else:
+                return None
+            continue
+        break
+    if spec.get("assign"):
+        while i < len(cur) and re.match(r"[A-Za-z_][A-Za-z0-9_]*=", cur[i]):
+            i += 1
+    i += spec.get("positional", 0)
+    return cur[i:]
+
+
+def _resplit(cur: list[str], rest_from: int, value: str) -> list[str] | None:
+    try:
+        return ["env", *shlex.split(value), *cur[rest_from:]]
+    except ValueError:
+        return None
+
+
+def _strip(argv: list[str]) -> list[str] | None:
+    """按各包装器的选项语法剥壳（最多 8 层）；`env -S "pip install x"` 这种带空格的单个 token 也拆开。
+    回 None = 包装器后面有认不出的选项或套得太深，分析不了（调用方当作拦）。"""
+    cur = list(argv)
+    for _ in range(8):
+        if not cur:
+            return cur
         if " " in cur[0].strip() and len(cur) == 1:
             try:
                 cur = shlex.split(cur[0])
             except ValueError:
-                break
+                return None
             continue
-        prog = _name(cur[0])
-        if prog not in _WRAPPERS:
-            break
-        i = 1
-        while i < len(cur):
-            tok = cur[i]
-            if prog == "arch" and tok == "-arch" and i + 1 < len(cur):
-                i += 2
-                continue
-            if tok.startswith("-") or "=" in tok or re.fullmatch(r"\d+(?:\.\d+)?[smhd]?", tok):
-                if prog == "env" and tok in ("-S", "--split-string") and i + 1 < len(cur):
-                    try:
-                        cur = shlex.split(cur[i + 1]) + cur[i + 2 :]
-                    except ValueError:
-                        cur = cur[i + 1 :]
-                    break
-                i += 1
-                continue
-            cur = cur[i:]
-            break
-        else:
-            cur = []
-    return cur
+        if _name(cur[0]) not in _WRAPPERS:
+            return cur
+        nxt = _skip_wrapper(cur)
+        if nxt is None:
+            return None
+        cur = nxt
+    return None
 
 
 def _first_sub(args: list[str], value_opts: frozenset[str] = frozenset()) -> tuple[str | None, int]:
@@ -238,11 +360,7 @@ def _uv_blocked(args: list[str], depth: int) -> bool:
         return nxt not in ("list", "dir")
     if sub == "cache":
         return nxt != "dir"
-    if sub == "run":
-        if any(t == "--with" or t.startswith(("--with=", "--with-requirements")) for t in rest):
-            return True
-        return _tails_blocked(rest, depth)
-    return True
+    return True  # `run`（含 `tool run`）会先建 / 同步项目环境，本身就是安装器：不看后面跟的命令
 
 
 def _conda_blocked(args: list[str], depth: int) -> bool:
@@ -271,8 +389,8 @@ def _simple_tool_blocked(prog: str, args: list[str], depth: int) -> bool:
     if sub is None:
         return prog == "pipenv" and any(a not in ("--venv", "--where", "--py") for a in args)
     rest = args[i + 1 :]
-    if sub == "run":
-        return _tails_blocked(rest, depth)
+    if sub in ("run", "shell"):
+        return True  # 这些跑器会先建 / 同步环境再执行：本身就是安装器，不看后面跟的命令
     readonly = {
         "poetry": {"show", "about", "check"},
         "pdm": {"list", "info", "show", "search"},
@@ -281,6 +399,7 @@ def _simple_tool_blocked(prog: str, args: list[str], depth: int) -> bool:
         "rye": {"show", "list"},
         "pyenv": {"versions", "version", "which", "whence", "prefix", "root", "commands", "help"},
         "pipx": {"list", "environment"},
+        "pixi": {"info", "list", "tree", "search"},
     }[prog]
     if sub in readonly:
         return False
@@ -355,7 +474,7 @@ def _tool_blocked(prog: str, args: list[str], depth: int) -> bool:
         return _uv_blocked(args, depth)
     if prog in _CONDA_LIKE:
         return _conda_blocked(args, depth)
-    if prog in ("poetry", "pdm", "pipenv", "hatch", "rye", "pyenv", "pipx"):
+    if prog in ("poetry", "pdm", "pipenv", "hatch", "rye", "pyenv", "pipx", "pixi"):
         if prog == "pipx" and args[:1] == ["run"]:
             return True
         return _simple_tool_blocked(prog, args, depth)
@@ -366,9 +485,13 @@ def _blocked(argv: list[str], depth: int = 0) -> bool:
     if depth > 6:
         return True  # 嵌太深的跑器套跑器：当成绕行
     cur = _strip(argv)
+    if cur is None:
+        return True
     if not cur:
         return False
     prog, args = _name(cur[0]), cur[1:]
+    if prog in _SHELL_PROGRAMS:
+        return _shell_inner_blocked(args, depth)
     if prog in _ALWAYS_BLOCKED_PROGRAMS or _EASY_INSTALL.fullmatch(prog):
         return not _only_help(args)
     if prog == "setup.py":
@@ -382,6 +505,25 @@ def _blocked(argv: list[str], depth: int = 0) -> bool:
         if prog == "unzip" and any(t in _UNZIP_READ for t in args):
             return False
         return True
+    return False
+
+
+def _shell_inner_blocked(args: list[str], depth: int) -> bool:
+    """`cmd /c "pip install x"` / `powershell -Command …` / `sh -c …`：取命令串，按 `; & |` 切段后逐段再查（尽力而为；这些 shell 在硬拦表里本来就进不来）。"""
+    for i, tok in enumerate(args):
+        if tok.lower() in _SHELL_COMMAND_FLAGS:
+            text = " ".join(args[i + 1 :])
+            break
+    else:
+        return False
+    for seg in re.split(r"[;&|\n]+", text):
+        try:
+            parts = shlex.split(seg, posix=False)
+        except ValueError:
+            return True
+        parts = [t.strip("\"'") for t in parts]
+        if parts and _blocked(parts, depth + 1):
+            return True
     return False
 
 
