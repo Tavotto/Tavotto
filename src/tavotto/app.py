@@ -10331,7 +10331,8 @@ def _stage_warm_up(ctx, name: str, gen: int) -> None:
         with _STAGE_LOCK:
             if _STAGE_GEN[0] != gen:
                 return
-            _stage_settle_environment(ctx.path)
+            # 路径取自模板名对应的固定位置（常量），不取 ctx.path：写设置的键不由请求数据构成
+            _stage_settle_environment(engine_onboardingstage.copy_path(name).resolve())
             with bound_project(ctx):
                 result = _prewarm_figure(ctx, engine_onboardingstage.PREWARM_FIGURE[name])
         LOG.info("新手引导副本预热: %s %s", name, result)
