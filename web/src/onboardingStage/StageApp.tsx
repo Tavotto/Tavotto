@@ -22,7 +22,7 @@ import { requestRender } from '@/store/renderScheduler'
 import { EXPORT_RESULT, EXPORT_START, editsAxisTitles, findApplyButton, findLayoutPreviewButton, findTarget, dismissLeftoverCards, findUndoButton, isApplied, isLayoutPreviewOn } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import { useViewportStore } from '@/store/viewportStore'
+import { frameWhenSettled, holdFraming, regionOf } from './framing'
 import { fitStageNow } from '@/store/zoomToSelection'
 import { applyMoment, candidateIdFor, loadStory, STORY_MOMENTS } from './seed'
 import { stageLive } from './isolation'
@@ -167,21 +167,21 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     }
   }, [cmd.moment, cmd.preview, story, loaded, cmd.reset, liveBase, cmd.realCaps, cmd.finale, reapply])
 
-  // 精修：把画布上那张图平移（必要时缩小）进镜头里画布那一段，贴着右栏；和用户拖动 / 缩放画布是同一组动作
-  useLayoutEffect(() => {
+  // 精修：把画布上那张图放进镜头里画布那一段（贴着右栏）。取景只有舞台一个主人（见 `framing.ts`）：
+  // 等可视区尺寸停止变化（右栏 / 镜头的过渡走完）之后算一次目标并直接设上；之后画布若自行「适应」（产品在换图内编辑框、
+  // 打开项目、可视区变化时会这样做），守卫当场改回舞台的目标——不再有每帧对齐与适应互抢
+  useEffect(() => {
     if (!canvasMoment || loaded !== story || cmd.refineLeft == null) return
-    // 取景（适应）可能在之后的几帧才按视口尺寸落定：这几帧里一直对齐，直到图停在框里（已在框里就什么都不做）
-    let n = 0
-    let id = 0
-    const tick = () => {
-      placeFigure(cmd.refineLeft!)
-      // 摆了约半秒（图已到位）就告诉外面这一刻落定了：换视口时外面一直盖着旧画面，等到这时才淡入新画面
-      if (n === 30) postToParent({ type: STAGE_SETTLED, moment: cmd.moment })
-      if (++n < 90) id = requestAnimationFrame(tick) // 约 1.5 s：镜头与窗口宽度的过渡（620ms）走完之后再落定一次
-    }
-    id = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(id)
+    const left = cmd.refineLeft
+    const moment = cmd.moment
+    return frameWhenSettled(() => regionOf(left), () => postToParent({ type: STAGE_SETTLED, moment }))
   }, [canvasMoment, loaded, story, cmd.moment, cmd.refineLeft, cmd.reset, cmd.finale, liveState])
+
+  // 守卫：舞台定过取景之后（精修起），画布任何一次自行「适应」都当场改回舞台的目标；离开这条路（换故事 / 回到精修之前）就解除
+  useEffect(() => {
+    if (!story || !(cmd.refineLeft != null || LATER_MOMENTS.has(cmd.moment))) return
+    return holdFraming()
+  }, [story, cmd.moment, cmd.refineLeft])
 
   // 精修那一站接真引擎：建一份随包示例的临时副本并打开（只这一站、只这份副本放行引擎请求），快照里的项目换成这份副本。
   // 离开这一站 / 「重来」：放行收回、引擎出口换回不出门的那一份，下一次进来重建副本
@@ -707,30 +707,6 @@ function RectReporter() {
 
 /** 让画布上那张图（连同贴在选中元素旁边的那条浮动工具条）落在 [left + 28, 右栏左边界 − 28] 里、贴右、竖直居中
  * （只用视口的平移与缩放，和用户拖动 / 缩放画布一样） */
-function placeFigure(left: number) {
-  const stage = document.querySelector('[data-canvas-stage]')?.getBoundingClientRect()
-  const insp = document.querySelector('[data-inspector-panel]')?.getBoundingClientRect()
-  const panel = () => {
-    const r = document.querySelector('[data-canvas-stage] [data-object-id]')?.getBoundingClientRect()
-    return r && r.width > 0 ? r : null
-  }
-  if (!stage || !insp) return
-  const boxL = left + 28
-  const boxR = insp.left - 28
-  const vp = useViewportStore.getState()
-  let p = panel()
-  if (!p) return
-  // 精修到收尾每一刻同一个倍率、同一个位置（换站时图不缩放抖动）：只按这张图自己的外框算，不随浮动格式条有没有、宽窄变。
-  // 图宽取框宽的 82%，大屏上不超过 720（画布很宽时图不被放得过大），在框里水平居中、垂直居中
-  const want = Math.min((boxR - boxL - 40) * 0.82, 720)
-  if (Math.abs(p.width - want) > 1) vp.zoomAt(want / p.width, p.left + p.width / 2 - stage.left, p.top + p.height / 2 - stage.top)
-  p = panel()
-  if (!p) return
-  const dx = (boxL + boxR) / 2 - (p.left + p.width / 2)
-  const dy = stage.top + stage.height / 2 - (p.top + p.height / 2)
-  if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) vp.panBy(dx, dy)
-}
-
 /** 演示此刻在哪一拍（同步记下，上报读它） */
 let demoPhaseNow: DemoPhase = 'idle'
 
