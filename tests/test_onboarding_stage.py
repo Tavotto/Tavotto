@@ -654,3 +654,45 @@ def test_startup_sweep_drops_settings_a_killed_process_left_for_its_copy(client,
     projects = engine_config.load()["projects"]
     assert str(Path(copy)) not in projects
     assert projects[str(Path(mine))] == {"python_env": {"automatic": True}}
+
+
+def test_close_while_the_example_plan_is_running_cancels_it_and_reopen_can_suggest_again(
+    client, stage
+):
+    """示例方案还在算时关副本、再开同一模板（项目 id 相同）：新的示例方案立刻能出（不回 change_plan_busy）；
+    旧任务的线程晚到的发布不把已删掉的方案目录建回来。"""
+    pid, worker, _ = stage
+    release, entered = threading.Event(), threading.Event()
+    real_snap = worker.preview_png_snapshot
+    first = [True]
+
+    def slow_snap(*a, **k):
+        if first[0]:
+            first[0] = False
+            entered.set()
+            assert release.wait(10)
+        return real_snap(*a, **k)
+
+    worker.preview_png_snapshot = slow_snap
+    old = _suggest(client, pid)
+    assert old.status_code == 202, old.get_json()
+    old_id = old.get_json()["plan_id"]
+    assert entered.wait(5)
+
+    assert client.post("/api/onboarding-stage/close").get_json() == {"closed": 1}
+    assert _stage_pid(_open(client)) == pid  # 固定路径 → 同一个项目 id
+    new = _suggest(client, pid)
+    assert new.status_code == 202, new.get_json()
+    assert new.get_json()["plan_id"] != old_id
+
+    release.set()
+    assert _wait(client, pid, new.get_json()["plan_id"])["state"] == "ready"
+    # 旧任务线程跑完（发布被作废标记挡下）：它的方案目录不出现，查询也查不到它
+    end = time.time() + 5
+    while time.time() < end and any(
+        t.is_alive() for t in threading.enumerate() if "change" in t.name.lower()
+    ):
+        time.sleep(0.05)
+    time.sleep(0.2)
+    assert not cp.plan_dir(pid, old_id).exists()
+    assert cp.task_of(pid, old_id) is None

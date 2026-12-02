@@ -10691,12 +10691,13 @@ def _purge_stage_project_data(pid: str) -> None:
     在用户的数据目录里留着。只按这个 id 删，别的项目一概不碰；删不掉的留着（下一遍同 id 覆盖）。"""
     if engine_changeplan.PROJECT_ID.match(pid) is None:
         return
-    targets = (
-        engine_changeplan.root() / pid,
-        engine_config.data_dir() / "script_backups" / pid,
+    # 先作废并忘掉这个 id 名下还在算的示例方案任务，再删它的方案目录——两件事在方案登记的同一把锁里做：
+    # 旧任务的线程晚到的 `publish()` 看到作废标记就不写，删掉的目录不会被它建回来；重开同一模板后（项目 id 相同）
+    # 下一次示例方案也不会因旧任务还挂着而回 `change_plan_busy`
+    engine_changeplan.cancel_project(
+        pid, purge=lambda: shutil.rmtree(engine_changeplan.root() / pid, ignore_errors=True)
     )
-    for d in targets:
-        shutil.rmtree(d, ignore_errors=True)
+    shutil.rmtree(engine_config.data_dir() / "script_backups" / pid, ignore_errors=True)
     try:
         (BAKED_DIR / f"{pid}.json").unlink(missing_ok=True)
     except OSError:
