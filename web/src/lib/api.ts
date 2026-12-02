@@ -6800,6 +6800,15 @@ export interface AiDataUnderstanding {
 export const aiDataUnderstanding = (id: string, pj?: string | null) =>
   jsonFetch<AiDataUnderstanding>(`/api/ai/data-figure/understanding/${encodeURIComponent(id)}`, undefined, pj)
 
+/**
+ * 响应里一个没能出现的备选 / 没被采用的设定：`reason_code` 是稳定码（文案 `errors:backend.<码>`）。`x_not_usable`（点名的横轴是编号列 / 整列同一个取值，没被采用）多带
+ * `params.column`（点名的列）与 `params.why`（`id_like` / `single_valued`）。目前界面没有展示 `dropped` 的位置（数据页只用 `reasons`）
+ */
+export interface AiDataDropped {
+  reason_code: string
+  params?: { column?: string; why?: string }
+}
+
 export type AiDataProposeResponse =
   | {
       kind: 'ask'
@@ -6809,8 +6818,8 @@ export type AiDataProposeResponse =
       unsure?: AiDataOption | null
       columns?: AiDataMixedColumn[]
     }
-  | ({ kind: 'candidates'; session: string; items: AiDataProposeItem[]; dropped: { reason_code: string }[]; prepared?: AiDataPreparedInfo } & AiDataLazyInfo)
-  | ({ kind: 'nothing'; reasons: string[]; dropped?: { reason_code: string }[] } & AiDataLazyInfo)
+  | ({ kind: 'candidates'; session: string; items: AiDataProposeItem[]; dropped: AiDataDropped[]; few_points?: { n: number }; prepared?: AiDataPreparedInfo } & AiDataLazyInfo)
+  | ({ kind: 'nothing'; reasons: string[]; dropped?: AiDataDropped[]; params?: { n?: number } } & AiDataLazyInfo)
 
 /** 候选读的是「让 AI 整理数据」整理好的表时，响应顶层的 `prepared`（核对档位 B + 来源证明的数；不含文件名 / 列名 / 脚本内容） */
 export interface AiDataPreparedInfo {

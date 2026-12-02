@@ -175,6 +175,7 @@ export const KNOWN_NOTHING_REASONS: readonly string[] = [
   'matrix_unsupported',
   'no_renderable_family',
   'all_candidates_rejected',
+  'too_few_points',
   'candidate_template_unsupported',
   'candidate_render_failed',
   'candidate_timeout',

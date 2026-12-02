@@ -639,6 +639,7 @@
       "matrix_unsupported": "这种方阵形式的表暂时画不了。",
       "no_renderable_family": "这张表暂时没有能画的画法。",
       "all_candidates_rejected": "备选都没通过检查。",
+      "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
       "candidate_template_unsupported": "这种画法暂时画不出来。",
       "candidate_render_failed": "这个备选没能画出来。",
       "candidate_timeout": "这个备选画得太久，已放弃。",
@@ -703,7 +704,8 @@
       "recommended": "推荐"
     },
     "nothing": {
-      "generic": "这张表没能画出图。"
+      "generic": "这张表没能画出图。",
+      "drawAnyway": "仍然绘图"
     },
     "problem": {
       "retry": "再试一次",

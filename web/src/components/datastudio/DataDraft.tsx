@@ -100,6 +100,7 @@ export function DataDraft() {
   const headerRowUsed = useDataFigureStore((s) => s.headerRowUsed)
   const unitsRow = useDataFigureStore((s) => s.unitsRow)
   const reasons = useDataFigureStore((s) => s.nothingReasons)
+  const nothingN = useDataFigureStore((s) => s.nothingN)
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
@@ -257,7 +258,23 @@ export function DataDraft() {
     )
   } else if (phase === 'nothing') {
     const first = reasons.find((r) => KNOWN_NOTHING_REASONS.includes(r))
-    top = <Line anchor="data-studio-nothing">{first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic')}</Line>
+    top =
+      first === 'too_few_points' ? (
+        // 只有一两行：说明 + 行内的「仍然绘图」（与大文件那行的「取消」同一种行内文字按钮，没有底色块 / 图标）
+        <p data-studio-nothing data-studio-few-points className="flex items-baseline justify-center gap-2.5 text-base text-ink">
+          <span>{t('dataFigureV2.reason.too_few_points', { n: nothingN ?? 0 })}</span>
+          <button
+            type="button"
+            data-studio-draw-anyway
+            onClick={() => useDataFigureStore.getState().drawAnyway()}
+            className="-my-0.5 h-6 shrink-0 rounded-full px-2.5 text-sm text-ink-2 outline-none hover:bg-surface-hover hover:text-ink focus-visible:focus-ring"
+          >
+            {t('dataFigureV2.nothing.drawAnyway')}
+          </button>
+        </p>
+      ) : (
+        <Line anchor="data-studio-nothing">{first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic')}</Line>
+      )
   } else if (phase === 'cancelled') {
     top = (
       <div data-studio-cancelled className="flex flex-col items-center gap-2">

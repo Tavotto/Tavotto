@@ -123,7 +123,11 @@ _ANSWER_KEYS = (
     "x_measure",
     "error",
     "purpose",
+    "few_points",
 )
+#: `answers.few_points`：用户在「只有 N 个数据点」那句话旁点了「仍然绘图」（闭集，只认 `draw`，别的值当没给）。**不算**接管列角色（不进 `_user_took_over`），进幂等键；
+#: 经 `confirmed_from` 进 `picks`，`ai_data_recipe.default_candidates` 据此不再因为「整表少于 `MIN_POINTS` 行」拒绝——其余判据（拟合线 / 箱线 / 趋势的最少点数等）一概不变
+FEW_POINTS_ANSWERS = ("draw",)
 #: `answers.error`：用户点选的「误差线 / 误差带画的是什么」→ 配方里的汇总方式。**只有用户点了才有**（模型的建议不写这个键）；
 #: 没点 = 模板的默认（均值 ± 标准差），响应里 `error.confirmed` 为 False
 ERROR_SUMMARY = {"sd": "mean_sd", "sem": "mean_sem", "ci95": "mean_ci95"}
@@ -868,6 +872,15 @@ def figure_style(style: dict) -> dict:
     return out
 
 
+def dropped_entry(p: recipe_mod.Problem) -> dict:
+    """响应 `dropped[]` 的一项。只有 `x_not_usable`（点名的横轴没被采用）多带 `params`：`column`（点名的列）与 `why`（`id_like` 编号列 / `single_valued` 整列同一个取值）；
+    其余逐字是 `{"reason_code": 码}`。`Problem.detail` 的形状是 `<why>:<列名>`（原因里没有冒号，列名可以有）。"""
+    if p.code == "x_not_usable":
+        why, _, column = p.detail.partition(":")
+        return {"reason_code": p.code, "params": {"column": column, "why": why}}
+    return {"reason_code": p.code}
+
+
 def parse_answers(answers) -> dict:
     """对上一轮选择题的回答：只认 `_ANSWER_KEYS`，值是字符串（列名 / 文件名 / `unsure` …）；别的键丢弃（不报错）。"""
     if answers is None:
@@ -891,6 +904,8 @@ def parse_answers(answers) -> dict:
             val = _text(answers[key], key)
             if key == "purpose" and val not in purpose_mod.PURPOSES:
                 continue
+            if key == "few_points" and val not in FEW_POINTS_ANSWERS:
+                continue
             if val is not None:
                 out[key] = val
     if "cells" in answers:
@@ -909,6 +924,8 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         picks["unit"] = answers["unit"]
     if "x_measure" in answers:
         picks["x_measure"] = answers["x_measure"]
+    if answers.get("few_points") in FEW_POINTS_ANSWERS:
+        picks["few_points"] = answers["few_points"]
     if design == "repeated":
         return recipe_mod.Confirmed(
             "repeated", answers.get("unit") if "unit" in answers else None
@@ -1878,14 +1895,16 @@ def _propose(
             {
                 "kind": "nothing",
                 "reasons": list(res.reasons),
-                "dropped": [{"reason_code": p.code} for d in res.dropped for p in d.problems[:1]],
+                "dropped": [dropped_entry(p) for d in res.dropped for p in d.problems[:1]],
+                # 原因码的插值（`too_few_points` 的 `n`）；没有就没有这一项，别的响应逐字不变
+                **({"params": dict(res.params)} if res.params else {}),
                 **basics(),
             }
         )
     sid = secrets.token_hex(12)
     sdir = CANDIDATE_ROOT / sid
     sdir.mkdir(parents=True, exist_ok=False)
-    dropped: list[dict] = [{"reason_code": p.code} for d in res.dropped for p in d.problems[:1]]
+    dropped: list[dict] = [dropped_entry(p) for d in res.dropped for p in d.problems[:1]]
     fallback = False
     # 每个备选 → (配方, 剔除原因, 缩略图, 覆盖情况, 懒渲染素材)
     ready: list[
@@ -2010,6 +2029,7 @@ def _propose(
     )
     with _LOCK:
         _SESSIONS[sid] = sess
+    n_data_rows = len(values.rows) if values.rows else (values.row_count or 0)
     out = {
         "kind": "candidates",
         "session": sid,
@@ -2025,6 +2045,12 @@ def _propose(
                 }
             }
             if purpose is not None and purpose.code is not None
+            else {}
+        ),
+        # 用户点了「仍然绘图」、且表里确实少于 `MIN_POINTS` 行：如实带上行数（界面 / 依据据此说「只有 N 个点」）；其余响应没有这一项
+        **(
+            {"few_points": {"n": n_data_rows}}
+            if ans.get("few_points") == "draw" and n_data_rows < recipe_mod.MIN_POINTS
             else {}
         ),
         # 诊断标记：至少有一张小图是项目解释器没画成、回退到默认链条画的
