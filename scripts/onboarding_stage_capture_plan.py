@@ -31,7 +31,18 @@ def _guard() -> None:
         raise SystemExit("只对隔离数据目录运行：TAVOTTO_DATA_DIR 必须在 STAGE_DATA_ROOT 下面")
 
 
+def _force_utf8() -> None:
+    """Windows 上流不是真控制台时会退回系统区域编码：把 stdout / stderr 都钉成 UTF-8。"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
 def main() -> int:
+    _force_utf8()
     _guard()
     from tavotto.engine import changeplan as cp, onboardingstage as stage
     from tavotto_mcp import bridge as br

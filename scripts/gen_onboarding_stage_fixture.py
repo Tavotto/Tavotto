@@ -242,7 +242,18 @@ def recompact() -> int:
     return 0
 
 
+def _force_utf8() -> None:
+    """Windows 上流不是真控制台时会退回系统区域编码：把 stdout / stderr 都钉成 UTF-8。"""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
+
+
 def main() -> int:
+    _force_utf8()
     if sys.argv[1:2] == ["--recompact"]:
         return recompact()
     cap = Path(sys.argv[1])
