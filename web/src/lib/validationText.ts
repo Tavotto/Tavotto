@@ -16,6 +16,7 @@ import { CircleDashed, Lightbulb, OctagonAlert, TriangleAlert } from '@/componen
 import { formatQuantity } from '@/i18n/format'
 import { formatMessage, t as translate } from '@/i18n'
 import { engineLabel, roleName } from '@/components/inspector/roles/registry'
+import { singleActionLabelKey } from './issueFix'
 import type { Severity } from './profile'
 import type { ValidationIssue } from './validation'
 
@@ -286,8 +287,12 @@ export function technicalDetailLines(issue: ValidationIssue): string[] {
 }
 
 /** 「修复」按钮上写什么。`user_choice` 那档要说清还要选一下。 */
-export const fixLabel = (issue: ValidationIssue): string =>
-  pr(issue.fixKind === 'user_choice' ? 'fixChoose' : 'fix')
+export const fixLabel = (issue: ValidationIssue): string => {
+  // 只有一个动作的单项修复（图例跟随曲线）：按钮上写的就是那个动作，读屏也念它
+  const single = issue.fixKind === 'user_choice' ? singleActionLabelKey(issue.ruleCode) : null
+  if (single) return pr(`fixOption.${single}`)
+  return pr(issue.fixKind === 'user_choice' ? 'fixChoose' : 'fix')
+}
 
 /**
  * 屏幕阅读器读到的一整句：**等级 + 对象 + 问题 + 要求 + 这颗按钮会做什么**。
