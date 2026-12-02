@@ -99,6 +99,8 @@
 
 只读渲染结果（worker 里已有的 artist 与 manifest）；不读数据文件、不读脚本源码、不执行额外代码、不联网；发给模型的只有结构化事实（关系类型、元素名、颜色 / 线型等样式值、一句结论），不带数据点。
 
+**例外（修订 2026-12-02）**：第 4 期「数据本身的含义」会读脚本运行时传给画图调用的变量名、以及脚本读进来的数据表的表头，范围与出口见 §九；其余关系仍按本节。
+
 ### 七、默认与逃生口
 
 默认开（随 0206 修改方案卡与问题面板）。`TAVOTTO_NO_FIGURE_RELATIONS=1`：worker 不写 `relations`，事实块、预检、方案与今天逐字节相同。
@@ -110,7 +112,7 @@
    事实块分段配额；预检折叠与 golden、同源对登记；V 规格；真 worker 防误报用例（含 Blank 那张示例图，记下它落在哪一档）。
 2. **色条、双轴、单位、子图编号**。
 3. **显著性标记、标注箭头、改图联动 (c)**（联动的卡片界面先给维护者看、过 agy）。
-4. **后续（另议）**：数据本身的含义。
+4. **数据本身的含义**（修订 2026-12-02，维护者批准，见 §九）。
 
 #### 第 1 期验收：外观相同，不代表来源相同
 
@@ -124,6 +126,34 @@
 
 旧行为已复现：后二例的 `Blank` 都给出 `source_gid: axes_0.lines_1`（Catalyst）与 `follow_source`；只把 Catalyst 改为品红，Blank 的红色示意也跟着变了。再用绿色代理作对照：仅凭唯一标签也会写出 Blank 的 `source_gid`，但 `custom` 同样不是来源证据。覆盖受支持的 Matplotlib 最低版本与随应用版本；若提供修复，另测只改被核实的图例项、一步撤销、脚本字节不变。维护者原图另测，并如实记录落在哪档。
 
+### 九、修订（2026-12-02）：数据本身的含义（第 4 期）
+
+维护者 2026-12-02 定：要能发给 AI；只发描述、不发数值；隐私说明原文已批（见下）。
+
+**认什么**（每条画出来的系列，按 gid）：
+
+| 事实 | 依据（只认运行时实据，不读脚本文本猜） | 认不出时 |
+| --- | --- | --- |
+| x / y 的变量名 | 画图调用（`plot` / `scatter` / `errorbar` / `bar` / `barh` / `fill_between` / `step` 等）实际收到的参数：pandas `Series.name`、xarray `DataArray.name`；`data=` 形式的列名字符串 | 不说 |
+| 单位 | 变量名末尾的 `(单位)` / `[单位]`；xarray `attrs["units"]` | 不说 |
+| 点数 | 画出来的系列的点数（已有 `point_count`） | — |
+| 是否经脚本变换 | 变量名恰是脚本经 pandas 读入（`read_csv` / `read_excel` / `read_table`）的某张表的列、且长度相同时逐值比：相同 = 「与文件里该列一致」；不同 = 「数值经脚本变换过（与文件里该列不同）」 | 不说；**不凭取值落在 [0, 1] 猜归一化**（validation-spec 伪规则） |
+
+- 只认上面这些；样本量 n（重复数）、分组含义等**不认**——认不准就不认。
+- **名字不是数值的保证**：无表头的表、宽表（时间点 / 剂量当列名）会把数据变成「列名」。名字能解析成数字或日期的一律丢弃；每个名字截到 40 字，每图至多 24 条系列。
+- 捕获只观察、不改调用结果、任何异常吞掉（同 `install_legend_capture`）；`TAVOTTO_NO_FIGURE_RELATIONS=1` 一并关掉；什么都没认出时所有输出逐字节不变。
+
+**存在哪、去哪**（出口比 §三 窄）：
+
+- **不进 manifest**：worker 把它写成渲染缓存里的单独文件，只由「改图助手的方案请求」（`changeplan` 助手来源，含该方案的批注重改）读取，作为 `<figure_facts>` 里的一段（在总预算 `MAX_LINES` / `MAX_CHARS` 之内，排在关系事实之后、版面事实之前，额度不够先省）。
+- **不进**：审阅意见交给 Agent（那一节承诺不发脚本与数据）、画布绘制对象编辑的摘要、插件宿主 Agent 的读图工具、问题面板 / 预检（不是 issue，不进 `ISSUE_CHECKS`）、诊断包、审阅分享上传。各出口加看护测试。
+
+**隐私说明原文**（维护者 2026-12-02 批准，逐字进 `docs/privacy.md`「Change plans in the assistant」）：
+
+> * **What the data means.** To help the assistant check that the figure says what the data is, the plan request also carries a short description of the data behind each curve, worked out on your computer from the figure's script and the data files it reads: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values (for example, divides by the maximum). The data values themselves are not sent.
+
+同节 *What is sent for the plan* 里「Scripts, data, project files, paths and computer details are not sent in this step」与上条矛盾，改动措辞须先给维护者看。
+
 ## 后果
 
 - 助手与问题面板第一次能说「图例和曲线对不上」；改一条线不再留下半截不一致。
@@ -132,5 +162,5 @@
 
 ## 未做
 
-- 数据本身的含义（变量、n、归一化）——读脚本 / 数据的隐私边界，单独讨论。
+- 数据本身的含义的样本量 n（重复数）与分组含义：认不准，不做（§九）。
 - 不做跨图（跨排版里不同图）的关系；不让模型自己建关系；不用多模态模型看图判断一致性。
