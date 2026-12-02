@@ -1737,6 +1737,18 @@ function afterWriteOk(
   meta?: WrittenInfo,
 ): void {
   if (meta?.bindingWrite) bindingCoordinator.accepted(meta.bindingWrite, meta.projectFile)
+  // 打开时轴还是 `known:false` 的那次打开一直没确认：这一笔槽位 PUT 用恢复 CAS 把轴修好了（回执 accepted /
+  // bound），现在补完那次打开；没补完之前 `restoreMetaIssue` 不能被这次回执清掉（下面）
+  const openSession = meta?.bindingWrite?.session
+  const openUnconfirmed = !!openSession && unconfirmedOpens.has(openSession)
+  if (openSession && openUnconfirmed && (meta?.projectFile?.state === 'accepted' || meta?.projectFile?.state === 'bound')) {
+    void retryUnconfirmedOpen(openSession).then((ok) => {
+      // 补完之后项目里那份才有机会收到工作副本：这一笔当时因打开未确认没带 project_write
+      if (ok && bindingCoordinator.current(openSession) && useDocumentStore.getState().loadSeq === openSession.loadSeq) {
+        flushAutosave(true, true)
+      }
+    })
+  }
   if (meta?.snapshotContext) mergeSavedDocumentSources(meta.snapshotContext, {
     figure_snapshots: meta.figureSnapshots, chart_sources: meta.chartSources,
   })
@@ -1762,7 +1774,7 @@ function afterWriteOk(
       || (meta?.bindingWrite && !bindingCoordinator.unsupported(meta.bindingWrite.session)
         && meta.projectFile?.state !== 'accepted' && meta.projectFile?.state !== 'bound')) {
       useDocumentStore.setState({ restoreMetaIssue: { docId: id, pj } })
-    } else if (prevMeta && prevMeta.docId === id && meta?.metadata !== undefined) {
+    } else if (prevMeta && prevMeta.docId === id && meta?.metadata !== undefined && !openUnconfirmed) {
       useDocumentStore.setState({ restoreMetaIssue: null })
     }
   }
@@ -1863,6 +1875,30 @@ export async function bindOpenedProjectFile(binding: ProjectFileBinding): Promis
       useDocumentStore.setState({ restoreMetaIssue: { docId: session.address.documentId, pj: binding.projectId } })
     }
   }
+}
+
+const openRetries = new Map<BindingSession, Promise<boolean>>()
+
+/**
+ * 补完一次未确认的打开（轴恢复之后）：成功才删条目、才清这份的 `restoreMetaIssue`；失败时
+ * `bindOpenedProjectFile` 已把提示立回去，条目留着等下一次。同一会话同时只跑一次。
+ */
+function retryUnconfirmedOpen(session: BindingSession): Promise<boolean> {
+  const running = openRetries.get(session)
+  if (running) return running
+  const opened = unconfirmedOpens.get(session)
+  if (!opened) return Promise.resolve(true)
+  const run = bindOpenedProjectFile(opened).then(() => {
+    const ok = !unconfirmedOpens.has(session)
+    const state = useDocumentStore.getState()
+    if (ok && bindingCoordinator.current(session) && state.loadSeq === session.loadSeq
+      && state.restoreMetaIssue?.docId === session.address.documentId) {
+      useDocumentStore.setState({ restoreMetaIssue: null })
+    }
+    return ok
+  }).finally(() => { if (openRetries.get(session) === run) openRetries.delete(session) })
+  openRetries.set(session, run)
+  return run
 }
 
 /** Flush the working slot before reserving the named write; never refresh its external-file base. */
@@ -2189,6 +2225,10 @@ export async function saveNowWithResult(
   if (isDocumentPlaceholder()) {
     return { state: useDocumentStore.getState().saveState, wrote: false }
   }
+  // 普通 ⌘S 走的是这里而不是 `saveNow()`：打开没确认时先补一次（尽力而为，不拦写——这一笔槽位 PUT
+  // 本身就是修轴的那一步，拦了它轴永远修不好）
+  const openSession = currentBindingSession()
+  if (openSession && unconfirmedOpens.has(openSession)) await retryUnconfirmedOpen(openSession)
   // 手动保存是用户的动作：显式打开的别的项目的排版，存一下就归到这个项目（与真改一笔同一档）
   claimDocumentOnEdit()
   const id = useDocumentStore.getState().documentId

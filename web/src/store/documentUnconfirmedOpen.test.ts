@@ -1,0 +1,126 @@
+/**
+ * 打开一份之前保存过的项目文件时旧槽位的轴还是 `known:false`：`bindOpenedProjectFile` 留下一条
+ * 未确认的打开（Codex P1，#2450）。第一次槽位 PUT 用恢复 CAS 修好了轴，但此前没人重试这次打开、
+ * 也不删这条，于是之后每次保存都丢掉 `project_write`；同一次 PUT 的回执还把 `restoreMetaIssue` 清了，
+ * 「已保存到项目」其实只有本机槽位变了。
+ */
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { literal } from '@/i18n'
+import { setProjectWriteCapability } from '@/lib/autosaveProject'
+import { forgetLayoutRevisions } from '@/lib/layoutRevision'
+import { setCurrentProjectId } from '@/lib/session'
+import { emptyProject, type TextObject } from '@/types/document'
+import { saveNowWithResult, startAutosave, useDocumentStore } from './documentStore'
+
+const text = (id: string): TextObject => ({
+  id, type: 'text', text: id, sizePt: 9, bold: false,
+  color: '#000', align: 'left', x: 0, y: 0, w: 20, h: 8,
+})
+const revisionOf = (body: string) => `r${body.length}-${[...body].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)}`
+
+type Axis = { editor_id: string; sequence: number } | null
+const server = {
+  known: false, axis: null as Axis, revision: 'legacy' as string | null,
+  binding: null as null | { sequence: number; name: string; file: string; revision: string | null; dirty: boolean },
+  intent: 0, confirms: 0, failConfirm: false,
+  puts: [] as { projectWrite: string | null; recovery: boolean }[],
+}
+const view = () => ({
+  version: 1, status: 'ok', intent_sequence: server.intent, binding: server.binding,
+  edit: { autosave_revision: server.revision, axis: server.axis, known: server.known },
+})
+const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(JSON.stringify(body), { status, headers })
+
+globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+  const u = new URL(String(url), 'http://x')
+  const method = init?.method ?? 'GET'
+  if (u.pathname.startsWith('/api/autosave/') && method === 'PUT') {
+    const body = String(init!.body)
+    // 只有被测文档的 PUT 动服务端的元信息（切文档时冲刷的上一份是别的文档）
+    const edit = u.pathname.endsWith('/d_open') ? JSON.parse(u.searchParams.get('project_file_edit') ?? 'null') : null
+    if (u.pathname.endsWith('/d_open')) server.puts.push({ projectWrite: u.searchParams.get('project_write'), recovery: u.searchParams.has('project_file_recovery') })
+    const revision = revisionOf(body)
+    if (!edit) return json({ ok: true, saved_at: 1, revision, metadata: 'ok' })
+    server.known = true; server.axis = edit.axis; server.revision = revision
+    return json({ ok: true, saved_at: 1, revision, metadata: 'ok', project_file: { state: 'accepted', ...view() } })
+  }
+  if (u.pathname.startsWith('/api/autosave/')) return json({}, 404)
+  if (u.pathname.endsWith('/reserve') && method === 'POST') {
+    server.intent += 1
+    const b = JSON.parse(String(init!.body))
+    return json({ state: 'reserved', ticket: { sequence: server.intent, binding_sequence: 0, name: b.name,
+      file: `tavottofile/${b.name}.json`, autosave_revision: b.autosave_revision, axis: b.axis } })
+  }
+  if (u.pathname.endsWith('/confirm') && method === 'POST') {
+    server.confirms += 1
+    if (server.failConfirm) return json({ error: 'down' }, 503)
+    const b = JSON.parse(String(init!.body))
+    server.binding = { sequence: server.intent, name: b.name, file: `tavottofile/${b.name}.json`, revision: b.revision, dirty: false }
+    return json({ state: 'bound', ...view() })
+  }
+  if (u.pathname.includes('/intent/') && method === 'DELETE') return json({ state: 'cancelled' })
+  if (u.pathname.startsWith('/api/layout-session/project-file/')) return json(view())
+  return json({}, 404)
+}) as typeof fetch
+
+const s = () => useDocumentStore.getState()
+const edit = (id: string) => s().commit(literal('加字'), (d) => { d.objects.push(text(id)) })
+const settle = async () => { for (let i = 0; i < 40; i++) await new Promise(r => setTimeout(r, 0)) }
+
+let stop: () => void
+beforeEach(async () => {
+  // 先离开上一条用例的文档（切走时的冲刷会动服务端元信息），再重置，再打开被测的那一份
+  await s().switchDocument({ ...emptyProject(), project: { id: 'p0', name: '空白' } }, 'd_blank')
+  await settle()
+  localStorage.clear()
+  Object.assign(server, { known: false, axis: null, revision: 'legacy', binding: null, intent: 0, confirms: 0, failConfirm: false, puts: [] })
+  forgetLayoutRevisions()
+  setCurrentProjectId('pjA')
+  setProjectWriteCapability(true)
+  await s().switchDocument({ ...emptyProject(), project: { id: 'p1', name: '排版一' } }, 'd_open', undefined, {
+    projectFileOpen: { projectId: 'pjA', name: '排版一', file: 'tavottofile/排版一.json', revision: 'named1', dirty: false },
+  })
+  stop = startAutosave()
+})
+afterEach(() => {
+  stop()
+  setProjectWriteCapability(false)
+  setCurrentProjectId(null)
+})
+
+describe('未确认的打开：轴被槽位 PUT 修好之后', () => {
+  it('打开时轴未知：留着元信息提示、没有确认', async () => {
+    expect(server.confirms).toBe(0)
+    expect(s().restoreMetaIssue).not.toBeNull()
+  })
+
+  it('Ctrl-S（saveNowWithResult）修好轴后重试这次打开，成功才清元信息提示，之后的保存带 project_write', async () => {
+    edit('a')
+    await saveNowWithResult()
+    await settle()
+    expect(server.known).toBe(true)
+    expect(server.confirms).toBe(1) // 打开被重试并确认
+    expect(s().restoreMetaIssue).toBeNull()
+    server.puts.length = 0
+    edit('b')
+    await saveNowWithResult()
+    expect(server.puts.at(-1)?.projectWrite).not.toBeNull()
+  })
+
+  it('重试仍失败：元信息提示留着，下一次 Ctrl-S 再试，成功后才清', async () => {
+    server.failConfirm = true
+    edit('a')
+    await saveNowWithResult()
+    await settle()
+    expect(server.confirms).toBeGreaterThanOrEqual(1)
+    expect(s().restoreMetaIssue).not.toBeNull()
+    const tried = server.confirms
+    server.failConfirm = false
+    edit('b')
+    await saveNowWithResult()
+    await settle()
+    expect(server.confirms).toBeGreaterThan(tried)
+    expect(s().restoreMetaIssue).toBeNull()
+  })
+})
