@@ -8,6 +8,7 @@ import { Checkbox } from '../ui/Checkbox'
 import { Check, Pencil, X } from '../ui/icons'
 import { ICON_SIZE } from '../ui/Icon'
 import { cp, whoOf, type GroupView, type NoteResult, type UnhandledView } from './changePlanModel'
+import { LearnPremiumLink } from './LearnPremiumLink'
 import { TodoMark } from './TodoMark'
 
 /**
@@ -102,7 +103,15 @@ export function ChangeList({
                   <span className="h-px w-2 bg-ink-faint" />
                 </span>
                 <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className={u.action ? 'text-sm text-ink-3' : 'truncate text-sm text-ink-3'}>{u.text}</span>
+                  <span className={u.action || u.learn ? 'text-sm text-ink-3' : 'truncate text-sm text-ink-3'}>
+                    {u.text}
+                    {u.learn && (
+                      <>
+                        {' '}
+                        <LearnPremiumLink />
+                      </>
+                    )}
+                  </span>
                   {(u.reviewer || u.reason) && <span className="type-meta">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
                   {u.action && onAction && (
                     <Button variant="secondary" size="sm" className="mt-1 w-fit rounded-full" onClick={() => onAction(u)} data-change-plan-confirm-item>

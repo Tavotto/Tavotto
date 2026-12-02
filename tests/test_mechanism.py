@@ -567,7 +567,7 @@ def test_desktop_assistant_unlicensed_keeps_the_free_frame_and_drops_glyphs(monk
     out = vp.validate_ops({"ops": [_add(FRAME), _add(FRAME, MEMBRANE)], "unhandled": []}, _canvas())
     assert out["ops"] == [_add(FRAME)]  # 框照收
     assert (
-        out["unhandled"][0]["code"] == "not_licensed" and "机理图" in out["unhandled"][0]["reason"]
+        out["unhandled"][0]["code"] == "pro_required" and "机理图" in out["unhandled"][0]["reason"]
     )
 
 

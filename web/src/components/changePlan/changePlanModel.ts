@@ -93,6 +93,8 @@ export interface UnhandledView {
   reason: string
   /** 这一行带的动作（矢量编辑方案：统计标注没核到原话，「按我说的加」） */
   action?: { kind: 'confirm'; item: string; op: unknown }
+  /** 原因末尾带「了解高级版 ›」行内链接（`pro_required`）；入口没上线时界面不画 */
+  learn?: boolean
 }
 
 /** 一条意见在界面上的编号：审阅页签给的（与页签一致）优先，没有就按这批意见里的位置 */
@@ -348,7 +350,7 @@ export function noteResults(e: PlanEntry): { notes: PlanNote[]; rows: NoteResult
 }
 
 /** 后端 `vectoredit.ERROR_CODES` 的闭集：每个码一句人话（后端那句是写给模型 / Agent 看的，不上界面） */
-const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point'] as const
+const VECTOR_CODES = ['bad_op', 'unknown_object', 'not_vector', 'bad_field', 'bad_value', 'out_of_range', 'duplicate_target', 'kernel_unavailable', 'too_many_steps', 'needs_measurement', 'label_no_room', 'needs_confirmation', 'provenance_data', 'bad_item', 'duplicate_name', 'unknown_ref', 'ambiguous_ref', 'anchor_unresolvable', 'panel_transformed', 'bad_point', 'pro_required', 'pro_unavailable', 'not_editable'] as const
 
 /** 矢量编辑方案里没能照做的几条：带码的按码翻成人话，没码的是模型自己写的一句原因，照显示 */
 function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
@@ -372,6 +374,7 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
       text: (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.bad_op'),
       reviewer: '',
       reason: '',
+      ...(u.code === 'pro_required' ? { learn: true } : {}),
     }
   })
 }

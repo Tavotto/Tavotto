@@ -8,6 +8,7 @@ import { Card } from '../ui/Card'
 import { Button } from '../ui/Button'
 import { Check, Lock, Pencil, RefreshCw } from '../ui/icons'
 import { PremiumLock } from '../license/PremiumLock'
+import { LearnPremiumLink } from './LearnPremiumLink'
 import { ICON_SIZE } from '../ui/Icon'
 import { StatusPill } from '../ui/StatusPill'
 import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
@@ -347,7 +348,15 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
           <ul className="flex flex-col gap-1">
             {un.map((u) => (
               <li key={u.id} className="flex flex-col" data-change-plan-unhandled={u.id}>
-                <span className="text-sm text-ink-3">{u.text}</span>
+                <span className="text-sm text-ink-3">
+                  {u.text}
+                  {u.learn && (
+                    <>
+                      {' '}
+                      <LearnPremiumLink />
+                    </>
+                  )}
+                </span>
                 {(u.reviewer || u.reason) && <span className="type-meta">{[u.reviewer, u.reason].filter(Boolean).join(' · ')}</span>}
                 {u.action && (
                   <Button variant="secondary" size="sm" className="mt-1 w-fit rounded-full" onClick={() => entry.vector?.confirm?.(u.action!.item, u.action!.op)} data-change-plan-confirm-item>
