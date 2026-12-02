@@ -253,6 +253,7 @@ def _error_from_worker(
         pool.IMPORT_FOLDER_UNREADABLE_CODE,
         pool.IMPORT_FOLDER_ABI_CODE,
         pool.IMAGE_FORMAT_MISMATCH_CODE,
+        pool.OS_POLICY_BLOCKED_CODE,
         pool.SCRIPT_SOURCE_MISSING_CODE,
     ):
         # TeX / 项目外文件夹读不了（ADR 0153） 工具链（缺命令 / 缺宏包或字体 / 编译错误）：码与参数原样带出，与渲染端点同一份

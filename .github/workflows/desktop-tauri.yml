@@ -422,6 +422,73 @@ jobs:
       # 会发现——那正是用户装完打不开图的原因。渲染腿现在只能走内置 runtime，
       # 走不通就该红。
 
+      # ---------------- Windows Authenticode：Certum 云证书 + ssign（ADR 0202 / 0228） ----------------
+      # 这条腿在 CERTUM_SIGNING_ENABLED 打开的发行构建里挂在 `windows-signing` 环境下
+      # （见本 job 的 environment:），开始之前要维护者在 GitHub 上点批准；种子与邮箱是那个
+      # 环境的 secret，**只进两步的 step 级 env**：下面「签名内层二进制」（S1）与后面
+      # 「预热签名会话」（S2），不进 job 级 env。装 ssign 单独一步、不带 secret：编译时跑的
+      # build.rs 碰不到种子。
+      #
+      # 签名范围（ADR 0228）：最终安装树里每一个 PE 要么带上游闭集内发布者的有效签名，要么由本项目
+      # 证书签名。智能应用控制逐个检查进程装载的原生文件，没签名的 .pyd / .dll 会被拦（TVD-4H2M）。
+      # S1 在 Tauri 打包**之前**签 dist/Tavotto（sidecar、内置 runtime 的全部扩展模块与启动器）；壳、
+      # NSIS 插件、卸载程序与安装包本身由打包器经 signCommand 在打包时签（S2 + 「Tauri 打包」）。
+      - name: 装 ssign（Certum SimplySign 云签名客户端，钉版本、按锁文件从源码编）
+        if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          # 独立的 CARGO_HOME / target：不碰 rust-cache 管着的那两份目录。
+          $env:CARGO_HOME = "$env:RUNNER_TEMP\ssign-cargo-home"
+          cargo install ssign --version 0.1.11 --locked `
+            --root "$env:RUNNER_TEMP\ssign" --target-dir "$env:RUNNER_TEMP\ssign-target"
+          if ($LASTEXITCODE -ne 0) { throw "cargo install ssign 失败（退出码 $LASTEXITCODE）" }
+          & "$env:RUNNER_TEMP\ssign\bin\ssign.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "ssign 装上了却跑不起来" }
+
+      - name: 签名内层二进制（S1：dist/Tavotto 下每个未签名的 PE，Certum 云证书）
+        # 判据的主语是文件字节：按 PE 头找、按证书表判「已签」，已带上游签名的不碰（ssign 遇到
+        # 已签的文件会让整批失败）。脚本按命令行长度分批，同一个会话目录：第一批登录，后面的批次
+        # 命中会话缓存——一个 6 位码 Certum 只认一次。签完重新盘点，必须零未签名。
+        if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
+        shell: pwsh
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:CERTUM_EMAIL -or -not $env:CERTUM_OTP) {
+            throw "windows-signing 环境里缺 CERTUM_EMAIL / CERTUM_OTP（或这条腿没挂上那个环境）"
+          }
+          # ssign 登录后把会话令牌缓存进 $XDG_RUNTIME_DIR；在 Windows 上它不查目录属主，
+          # 所以给它一个本步私有的目录，结束时连同令牌一起删掉。
+          $sess = Join-Path $env:RUNNER_TEMP ("ssign-session-" + [guid]::NewGuid())
+          New-Item -ItemType Directory -Path $sess | Out-Null
+          $env:XDG_RUNTIME_DIR = $sess
+          try {
+            python scripts/ci/windows_pe_signing.py sign dist\Tavotto `
+              --ssign "$env:RUNNER_TEMP\ssign\bin\ssign.exe" `
+              --name "$env:APP_NAME" --url "https://github.com/Tavotto/Tavotto"
+            if ($LASTEXITCODE -ne 0) { throw "签内层失败（退出码 $LASTEXITCODE）" }
+          } finally {
+            Remove-Item -Recurse -Force $sess -ErrorAction SilentlyContinue
+          }
+
+      - name: 验内层签名（Windows 自己判：dist/Tavotto 下每个 PE）
+        # 每个 PE 都要 Valid 且是文件里的内嵌签名；签名者是本项目证书的必须带时间戳，其余必须落在
+        # 上游闭集（scripts/ci/windows_pe_signing.py 的 UPSTREAM_PUBLISHERS）。--min-own 是下限：
+        # 根目录给错、一个 PE 都没扫到不算通过。
+        if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
+        shell: pwsh
+        env:
+          EXPECTED_SIGNER: ${{ vars.CERTUM_SIGNER_SUBJECT }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:EXPECTED_SIGNER) { throw "vars.CERTUM_SIGNER_SUBJECT 没配：没有期望值就验不了签名者" }
+          python scripts/ci/windows_pe_signing.py verify dist\Tavotto `
+            --expected-subject-env EXPECTED_SIGNER --min-own 200
+          if ($LASTEXITCODE -ne 0) { throw "内层签名复验不过（退出码 $LASTEXITCODE）" }
+
       - name: sidecar 冒烟（真产物：认证/项目/渲染/导出/退出）
         shell: bash
         run: |
@@ -451,6 +518,10 @@ jobs:
             --tutorial
 
       - name: Tauri build
+        # macOS 两条腿，以及**没进签名路径**的 Windows 构建（nightly、试构建、未使能签名的发版）走这一步，
+        # 与 ADR 0228 之前一字不变；签名使能的 Windows 发行构建改走下面「Tauri 编译」→ 预热 →「Tauri 打包」
+        # → 清理四步。两边的 if 互补：任何一次构建恰好走其中一条（合同测试看护）。关掉
+        # CERTUM_SIGNING_ENABLED 就回到这条已验证过的单步路径。
         # CLI 版本钉死：src-tauri/windows/installer.nsi 按这个版本的上游模板
         # 打品牌补丁，模板与打包器必须同源（升级时同步 scripts/build_desktop.py）
         #
@@ -462,6 +533,7 @@ jobs:
         # Intel 腿叠 src-tauri/tauri.intel.conf.json 抬到 15.0——都是打进去的 pikepdf wheel 要求的下限
         # （evidence/u10/wheel_matrix.json 的 macos_floor；tests/test_support_matrix.py 看护几处一致）。
         # Windows 腿的 arch 也是 x86_64，所以条件带上 runner.os。
+        if: runner.os == 'macOS' || vars.CERTUM_SIGNING_ENABLED != 'true' || env.IS_RELEASE_BUILD != '1'
         shell: bash
         run: |
           set -euo pipefail
@@ -476,6 +548,81 @@ jobs:
             pnpm dlx @tauri-apps/cli@2.11.4 build --bundles ${{ matrix.bundles }} \
               --config '{"bundle":{"createUpdaterArtifacts":false}}' ${ARCH_CONFIG[@]+"${ARCH_CONFIG[@]}"}
           fi
+
+      - name: Tauri 编译（Windows 签名路径：只编译壳，不打包）
+        # 只在签名使能的 Windows 发行构建里把 tauri build 拆成「编译」与「打包」两步（ADR 0228）：壳编译完、
+        # 打包之前要插一步「预热签名会话」，打包器才能经 signCommand 签壳、NSIS 插件、卸载程序与安装包本身。
+        # 拆开后两步的 --config 必须相同（createUpdaterArtifacts 那一叉照搬；Windows 不叠 Intel 配置）。
+        # 其余构建走上面原样的单步「Tauri build」。
+        if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            pnpm dlx @tauri-apps/cli@2.11.4 build --no-bundle
+          else
+            pnpm dlx @tauri-apps/cli@2.11.4 build --no-bundle \
+              --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          fi
+
+      - name: 预热签名会话（S2：Certum 云证书；会话只留给紧随其后的打包那一步）
+        # 为什么种子不直接给打包那一步：那一步是 pnpm dlx 拉起的 npm 包。给它一个 20 分钟有效的会话
+        # 令牌，比给它永久有效的种子暴露面小。这里用种子登录一次、签一份一次性副本（workerd 的
+        # 原始构建产物，永远未签名），让 ssign 把会话写进缓存；缓存目录的**路径**经 GITHUB_ENV 交给
+        # 打包那一步，紧随其后的 always() 清理步骤删掉它。路径先登记再登录：预热失败时清理也找得到。
+        if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
+        shell: pwsh
+        env:
+          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
+          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (-not $env:CERTUM_EMAIL -or -not $env:CERTUM_OTP) {
+            throw "windows-signing 环境里缺 CERTUM_EMAIL / CERTUM_OTP（或这条腿没挂上那个环境）"
+          }
+          $sess = Join-Path $env:RUNNER_TEMP "ssign-bundle-session"
+          $ssign = "$env:RUNNER_TEMP\ssign\bin\ssign.exe"
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "TAVOTTO_SSIGN_SESSION_DIR=$sess`nTAVOTTO_SSIGN_EXE=$ssign`n")
+          python scripts/ci/windows_pe_signing.py warm --ssign $ssign --session-dir $sess `
+            --probe workerd\target\release\tavotto-workerd.exe `
+            --name "$env:APP_NAME" --url "https://github.com/Tavotto/Tavotto"
+          if ($LASTEXITCODE -ne 0) { throw "预热签名会话失败（退出码 $LASTEXITCODE）" }
+
+      - name: Tauri 打包（Windows 签名路径：NSIS；经 signCommand 签壳、插件、卸载程序与安装包）
+        # **这一步没有任何 Certum secret**：只拿到上一步登记的会话目录路径
+        # （TAVOTTO_SSIGN_SESSION_DIR），signCommand = `python scripts/ci/windows_pe_signing.py sign-one %1`，
+        # 已带内嵌签名的直接跳过（dist/Tavotto 在 S1 里签过了），其余用缓存的会话签；会话过期就失败，
+        # 这一步不持有种子、不会重新登录。打包器对主程序没有「已签名」检查，所以安装包只在这里签一次——
+        # 从前打包之后单独「签名 Windows 安装包」那一步删掉了（再签一次 ssign 会报已带签名）。
+        if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -z "${TAVOTTO_SSIGN_SESSION_DIR:-}" ] || [ ! -d "$TAVOTTO_SSIGN_SESSION_DIR" ]; then
+            echo "::error::签名使能，但没有预热好的签名会话（TAVOTTO_SSIGN_SESSION_DIR）——拒绝打出未签名的安装包"
+            exit 1
+          fi
+          CONF="$RUNNER_TEMP/tauri-signcommand.conf.json"
+          python scripts/ci/windows_pe_signing.py signcommand-config "$CONF"
+          if [ -n "${TAURI_SIGNING_PRIVATE_KEY:-}" ]; then
+            pnpm dlx @tauri-apps/cli@2.11.4 bundle --bundles ${{ matrix.bundles }} --config "$CONF"
+          else
+            echo "::warning::没有 TAURI_SIGNING_PRIVATE_KEY——本次不产出更新包，桌面版只能手动下载新版"
+            pnpm dlx @tauri-apps/cli@2.11.4 bundle --bundles ${{ matrix.bundles }} \
+              --config '{"bundle":{"createUpdaterArtifacts":false}}' --config "$CONF"
+          fi
+
+      - name: 清理签名会话（打包之后无论成败都删）
+        if: always() && runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $sess = Join-Path $env:RUNNER_TEMP "ssign-bundle-session"
+          Remove-Item -Recurse -Force -LiteralPath $sess -ErrorAction SilentlyContinue
+          if (Test-Path -LiteralPath $sess) { throw "签名会话目录删不掉：$sess" }
+          # 后面的步骤（更新包那一步也 pnpm dlx）不再看得到会话路径
+          [System.IO.File]::AppendAllText($env:GITHUB_ENV, "TAVOTTO_SSIGN_SESSION_DIR=`nTAVOTTO_SSIGN_EXE=`n")
+          Write-Host "签名会话已清理"
 
       - name: 还原符号链接（macOS：去掉 Tauri 复制出来的重复二进制）
         # PyInstaller 的 dist/Tavotto 用相对符号链接让同一份库只存一次（Python 解释器库 ×3、libqpdf ×2、
@@ -771,8 +918,8 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force -Path out | Out-Null
           # 命名与 wheel / dmg 一致（Tavotto-<ver>-Windows-Setup.exe），不用 NSIS
-          # 默认的 Tavotto_<ver>_x64-setup.exe。后面签名与验签两步都按这个文件名找，
-          # 改名字要一起改，否则签名步骤找不到文件、发出去的是未签名安装包。
+          # 默认的 Tavotto_<ver>_x64-setup.exe。后面验签、更新包两步都按这个文件名找，
+          # 改名字要一起改。签名在打包时已经做了（signCommand），这里拷的就是签过名的字节。
           $ver = "$env:RELEASE_TAG" -replace '^v', ''
           $nsis = @(Get-ChildItem src-tauri\target\release\bundle\nsis\*.exe)
           if ($nsis.Count -ne 1) { throw "NSIS 产物数量异常（$($nsis.Count) 个）" }
@@ -781,51 +928,10 @@ jobs:
           [System.IO.File]::AppendAllText($env:GITHUB_ENV, "APP_VERSION=$ver`n")
           Get-ChildItem out | Format-Table Name, Length
 
-      # ---------------- Windows Authenticode：Certum 云证书 + ssign（ADR 0202） ----------------
-      # 这条腿在 CERTUM_SIGNING_ENABLED 打开的发行构建里挂在 `windows-signing` 环境下
-      # （见本 job 的 environment:），开始之前要维护者在 GitHub 上点批准；种子与邮箱是那个
-      # 环境的 secret，**只进下面「签名」那一步的 env**，不进 job 级 env。
-      # 装 ssign 与签名拆成两步：编译时跑的 build.rs 碰不到种子。
-      - name: 装 ssign（Certum SimplySign 云签名客户端，钉版本、按锁文件从源码编）
-        if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          # 独立的 CARGO_HOME / target：不碰 rust-cache 管着的那两份目录。
-          $env:CARGO_HOME = "$env:RUNNER_TEMP\ssign-cargo-home"
-          cargo install ssign --version 0.1.11 --locked `
-            --root "$env:RUNNER_TEMP\ssign" --target-dir "$env:RUNNER_TEMP\ssign-target"
-          if ($LASTEXITCODE -ne 0) { throw "cargo install ssign 失败（退出码 $LASTEXITCODE）" }
-          & "$env:RUNNER_TEMP\ssign\bin\ssign.exe" --version
-          if ($LASTEXITCODE -ne 0) { throw "ssign 装上了却跑不起来" }
-
-      - name: 签名 Windows 安装包（Certum 云证书）
-        if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED == 'true' && env.IS_RELEASE_BUILD == '1'
-        shell: pwsh
-        env:
-          CERTUM_EMAIL: ${{ secrets.CERTUM_EMAIL }}
-          CERTUM_OTP: ${{ secrets.CERTUM_OTP }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          if (-not $env:CERTUM_EMAIL -or -not $env:CERTUM_OTP) {
-            throw "windows-signing 环境里缺 CERTUM_EMAIL / CERTUM_OTP（或这条腿没挂上那个环境）"
-          }
-          # ssign 登录后把会话令牌（约 30 分钟有效）缓存进 $XDG_RUNTIME_DIR；在 Windows 上它
-          # 不查目录属主，所以给它一个本步私有的目录，结束时连同令牌一起删掉。
-          $sess = Join-Path $env:RUNNER_TEMP ("ssign-session-" + [guid]::NewGuid())
-          New-Item -ItemType Directory -Path $sess | Out-Null
-          $env:XDG_RUNTIME_DIR = $sess
-          $exe = "out\Tavotto-$env:APP_VERSION-Windows-Setup.exe"
-          if (!(Test-Path $exe)) { throw "找不到待签名安装包: $exe" }
-          try {
-            # 一次调用签完：一个 6 位码 Certum 只认一次，别连着登录两次。
-            & "$env:RUNNER_TEMP\ssign\bin\ssign.exe" $exe `
-              --name "Tavotto Windows installer" --url "https://github.com/Tavotto/Tavotto"
-            if ($LASTEXITCODE -ne 0) { throw "ssign 签名失败（退出码 $LASTEXITCODE）" }
-          } finally {
-            Remove-Item -Recurse -Force $sess -ErrorAction SilentlyContinue
-          }
-
+      # ---------------- Windows Authenticode 验签（ADR 0202 / 0228） ----------------
+      # 安装包本身由上面「Tauri 打包」经 signCommand 签（不再单独签一次：打包器对主程序没有「已签名」
+      # 检查，ssign 对已签的文件会报错）。这里由 Windows 自己判：先判安装包本身，再把它解开、逐个
+      # 判安装树里的 PE——主语是用户装到机器上的那一份字节，不是构建目录。
       - name: 验签（Windows 自己判：Valid + 签名者 + 时间戳）
         # 只看 Status 的话，任何一张有效证书都能过。签名者主题与期望值比对（仓库变量，
         # 证书每年续期时指纹会变、主题不变），并要求有 RFC 3161 时间戳——没有时间戳的签名
@@ -845,6 +951,15 @@ jobs:
           }
           if (-not $sig.TimeStamperCertificate) { throw "签名没有时间戳" }
           Write-Host "签名有效：$($sig.SignerCertificate.Subject)，指纹 $($sig.SignerCertificate.Thumbprint)，时间戳 $($sig.TimeStamperCertificate.Subject)"
+          # 再复验最终安装树：7z 解开**要上传的那个**安装包（含 $PLUGINSDIR 里安装器自己装载的插件、
+          # 卸载程序），逐个 PE 判。--installer-tree 才带豁免表（只点名打包器签不到的 nsExec.dll）。
+          $tree = Join-Path $env:RUNNER_TEMP "installer-tree"
+          Remove-Item -Recurse -Force -LiteralPath $tree -ErrorAction SilentlyContinue
+          7z x $exe "-o$tree" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "7z 解不开安装包（退出码 $LASTEXITCODE）" }
+          python scripts/ci/windows_pe_signing.py verify $tree --installer-tree `
+            --expected-subject-env EXPECTED_SIGNER --min-own 200
+          if ($LASTEXITCODE -ne 0) { throw "安装树签名复验不过（退出码 $LASTEXITCODE）" }
 
       - name: 未签名即拦停（fail-closed）
         if: runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED != 'true' && env.IS_RELEASE_BUILD == '1' && vars.WINDOWS_UNSIGNED_WAIVER_TAG != env.RELEASE_TAG

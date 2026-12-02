@@ -222,6 +222,58 @@ def _script(why: str) -> Callable[[Ctx], dict]:
     return lambda ctx: edit_script(why)
 
 
+def _settings_step(ctx: Ctx, extra: dict, why: str) -> dict:
+    """缺参数 / 缺环境变量 / 要键盘输入：指向 `tavotto_run_settings_plan`。
+
+    项目与脚本只取桥解析过的 `settings_target`（项目相对的 .py）；解析不出来（产物路径、绝对路径落不到脚本）
+    就写占位——绝对路径 / 产物路径会被 plan 拒绝，不往 args 里抄。"""
+    target = ctx.extra("settings_target")
+    target = target if isinstance(target, dict) else {}
+    project = target.get("project_path") or ctx.args.get("project_path")
+    script = target.get("script")
+    return tool_step(
+        "tavotto_run_settings_plan",
+        {
+            "project_path": project if isinstance(project, str) and project else "<项目目录>",
+            "script": script
+            if isinstance(script, str) and script
+            else "<出问题的脚本，相对项目目录的 .py 路径>",
+            **extra,
+        },
+        why,
+    )
+
+
+def _script_needs_input(ctx: Ctx) -> dict:
+    """口令（getpass）不经 Agent，请用户处理；普通 input() 的答案用运行设置的 stdin_text 存。"""
+    info = ctx.extra("input")
+    if isinstance(info, dict) and info.get("secret"):
+        return ask_user("脚本在等口令（口令等不经 Agent 转交）：请用户在 Tavotto 窗口里处理。")
+    return _settings_step(
+        ctx,
+        {"stdin_text": "<每行一个答案>"},
+        "脚本在等键盘输入：读脚本的 input() 看要答什么，答案取自项目里的说明与默认值、取不到就问用户，不要编；"
+        "用 tavotto_run_settings_plan 的 stdin_text 存起来、再 tavotto_run_settings_apply，然后重开。"
+        "不要写替身脚本：Tavotto 判的是原脚本。",
+    )
+
+
+def _render_failed(ctx: Ctx) -> dict:
+    """渲染失败：报错像缺环境变量（os.environ 的 KeyError）就指向运行设置，别改脚本绕过；其余照旧回脚本修。"""
+    text = " ".join(str(ctx.payload.get(k) or "") for k in ("error", "traceback", "detail"))
+    if "KeyError" in text and ("environ" in text.lower() or "environment variable" in text.lower()):
+        return _settings_step(
+            ctx,
+            {"env_set": {"<变量名>": "<值>"}},
+            "脚本读的环境变量没设：值取自项目里的说明 / 配置、取不到就问用户；"
+            "用 tavotto_run_settings_plan 的 env_set 存起来、再 tavotto_run_settings_apply，然后重开。"
+            "不要写替身脚本或硬编码绕过：Tavotto 判的是原脚本。",
+        )
+    return edit_script(
+        "脚本渲染失败：按 error / traceback 回脚本修好，再 tavotto_refresh_project 重开。"
+    )
+
+
 def _health(why: str) -> Callable[[Ctx], dict]:
     return lambda ctx: tool_step("tavotto_health", {}, why)
 
@@ -359,9 +411,7 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     "artifact_rejected": _script(
         "导出的文件没过完整性检查：回脚本检查图是否能正常保存，再 refresh 重开导出。"
     ),
-    "render_failed": _script(
-        "脚本渲染失败：按 error / traceback 回脚本修好，再 tavotto_refresh_project 重开。"
-    ),
+    "render_failed": _render_failed,
     # 参数
     "bad_dpi": _retry_dpi,
     "environment_busy": lambda ctx: tool_step(
@@ -370,12 +420,14 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     # 首开的「需要输入」（也按 extra 兜底，见 `next_for`）
     "workdir_confirmation_required": lambda ctx: _open_with_user_choice(ctx),
     "dependency_preparation_required": lambda ctx: _open_with_user_choice(ctx),
-    "script_needs_arguments": _ask(
-        "脚本需要命令行参数：请用户提供（或在 Tavotto 窗口里输入），拿到后用 argv 再打开。"
+    "script_needs_arguments": lambda ctx: _settings_step(
+        ctx,
+        {"argv": "<参数列表，一项一个 token>"},
+        "脚本要命令行参数：读脚本的 argparse / sys.argv 看要哪些，值取自项目里的数据与说明、取不到就问用户，不要猜；"
+        "用 tavotto_run_settings_plan 的 argv 存起来、再 tavotto_run_settings_apply，然后重开。"
+        "不要写替身脚本：Tavotto 判的是原脚本。",
     ),
-    "script_needs_input": _ask(
-        "脚本在等输入（口令等不经 Agent 转交）：请用户在 Tavotto 窗口里处理。"
-    ),
+    "script_needs_input": _script_needs_input,
     "missing_dependency": _ask("脚本缺依赖：请用户确认要不要安装，或在 Tavotto 窗口里准备环境。"),
     "write_outside_roots": _script(
         "脚本想写已授权工作区之外的位置：改成写到项目内，不要换写法绕过。"
@@ -451,6 +503,7 @@ NO_NEXT: dict[str, str] = {
     "run_settings_plan_unknown": "方案不是这个项目的、已过期或进程重启过，重新调 tavotto_run_settings_plan 出一份。",
     "run_settings_changed": "出方案 / 写入之后运行设置被桌面或别人改过；重新调 tavotto_run_settings_plan 按此刻的设置再对照，不要强写。",
     "run_settings_undo_unknown": "这个 undo_token 已用过或不是本次进程写的，没有可撤销的；要改回去就重新出方案。",
+    "launcher_foreign": "这个脚本已有别人写的启动脚本（修复工具或用户的），标准输入不能叠在上面：请用户在 Tavotto 窗口里处理，或只存 argv / env_set。",
     "run_settings_not_saved": "项目设置没能写盘（磁盘或权限问题），不是 Agent 能修的事；如实告诉用户。",
     "run_arguments_sensitive": "用户把这个脚本的运行参数标成了敏感，只能由用户在 Tavotto 窗口的「运行参数」框里改。",
     "script_not_found": "项目里没有 script 指的脚本，error 已说明；请用户确认脚本的相对路径。",

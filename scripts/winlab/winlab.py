@@ -989,14 +989,19 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--ref", default="HEAD")
     t = sub.add_parser("test")
     t.add_argument("task", choices=sorted(lab_agent.TASKS))
-    t.add_argument("--tests", nargs="+", default=[])
+    t.add_argument(
+        "--tests",
+        nargs="+",
+        default=[],
+        help="pytest 选择器；fix-compat：题库条目 id（可选，缺省全题库）",
+    )
     t.add_argument("--shard")
     t.add_argument("--network")
     t.add_argument("--package", help="installer：cache\\packages\\ 里的安装包名")
     t.add_argument("--from", dest="frm", help="installer：先装这个旧包再升级")
     t.add_argument(
         "--mode",
-        help="corpus：smoke | all；convert-live：baseline | cjk-path | long-path | all；render-bench：rotation | cold | cold-store | cold-drive-p | cold-store-drive-p | all；managed-cli：all | npmjs | mirror；hosts-live：claude-code | codex-cli | …；desktop-live：vscode-claude | cursor-claude | trae-claude",
+        help="corpus：smoke | all；convert-live：baseline | cjk-path | long-path | all；render-bench：rotation | cold | cold-store | cold-drive-p | cold-store-drive-p | all；managed-cli：all | npmjs | mirror；hosts-live：claude-code | codex-cli | …；fix-compat：baseline | A；desktop-live：vscode-claude | cursor-claude | trae-claude",
     )
     t.add_argument("--ref", help="先 prepare 到这个提交（经可信度检查）")
     n = sub.add_parser("network")
@@ -1092,7 +1097,7 @@ def main(argv: list[str] | None = None) -> int:
             if rc != 0:
                 return rc
         stdin = None
-        if task.needs_model_conf and ns.mode not in ACCOUNT_MODEL_MODES:
+        if lab_agent.wants_model_conf(task, ns.mode):
             stdin = load_model_secret(ns.mode)
             if stdin is None:
                 return 3

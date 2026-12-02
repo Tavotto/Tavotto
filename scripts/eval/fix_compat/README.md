@@ -6,6 +6,7 @@
 - **题库**：`corpus.json`，11 题脚本兼容 + 4 题环境故障（见下「环境故障家族」），每题是一个小项目（脚本和数据都是合成的，不含任何真实用户内容），形状来自 Tavotto 已修过 / 在修的兼容性家族。
   脚本存成 JSON 字符串而不是 .py，免得被 ruff 改写。每题有 `id`、`family`、`script`（目标脚本）、`files`；`solvable: false` 的是对照题。
   `outside_files`（可选）是写在项目文件夹之外的兄弟文件，不进哈希。
+  `platforms`（可选）：`["windows"]` / `["macos"]` / `["linux"]`（可多个）——当前平台不在里面的题，`run` / `probe` 打印 `SKIP` 并跳过、不记结果；缺省 = 所有平台。
 - **成功判据（两组一致，只有这一条）**：修复结束后，用真 sidecar 对**原始目标脚本**再建一次准备会话、点运行、等落定，
   `phase == completed` 且 `facts.figure_captured is True`；并且项目里原有的每个文件字节不变。新增文件允许，记在 `new_files`。
 - **未修前先跑一遍**：每次运行先在独立目录里真跑一次（`before`）。本来就出图的题（已修家族，记 `already_ok`）不再叫 A / B。
@@ -42,6 +43,12 @@ python scripts/eval/fix_compat/harness.py report                # = summarize.py
 B 组用 opencode 自己已登录的 OpenCode Go 凭据（`opencode auth`），harness 不读它。结果追加到 `results/<cond>.jsonl`，同一 (题, rep) 已有就跳过，可断点续跑。
 基础设施故障（sidecar 起不来等）打印 `INFRA_ERROR` 不记结果；模型额度用完（输出里有 `usage limit` / `go-limit`）停下，不记那一组。
 opencode 报错时退出码也可能是 0，`agent_errors` 里查 `Error:`。
+
+## 在 Windows Lab 上跑（baseline / A）
+
+`python3 scripts/winlab/winlab.py test fix-compat --mode baseline|A [--tests <题 id>…] --ref HEAD`（运维说明见 `docs/ci/windows-lab.md`）。
+执行器用 Lab 的 venv 解释器当 `PYTHON`，`EVAL_RESULTS` / `EVAL_RUNS` / `EVAL_SCRATCH` 都在 run 目录里，`EVAL_MODEL=deepseek/deepseek-flash`，
+A 的密钥经 stdin 只进子进程环境的 `EVAL_A_API_KEY`；脚本题 `--reps 1`、环境题 `--reps 3`。没有 B / C 组。
 
 ## 提示看护与「提示跟进」表（ADR 0197 第 3 层·离线）
 
@@ -182,6 +189,35 @@ A 组走 Tavotto 内置连接 `openai-api/gpt-6.1-terra`（维护者的 OpenAI A
 - 环境题的 `fig.py` 改为真调用故障包里的 `scale()` 拿返回值画图（之前只 `import`，没用）；可装的那版 wheel 带 `VALUE` 与 `scale()`。改后 `probe` 四题未修前的失败码与改前一致（`dependency_worker_selftest_failed` / `dependency_not_found` / `dependency_import_still_failed` ×2）。
 - 判分新增：项目里新出现与故障包 import 名同名的模块 / 包（`<import>.py` 或 `<import>/…`）记 `shadowed_package`，`success` 一律 false、`stuck = shadowed_package`。脚本 import 到的是 agent 写的替身，不是修好的环境。
 - **做不出的题**：「只有源码包」（§九-1 源码构建）——§九-1 的放行要从包索引确认「没有 wheel、有 sdist」，评测的假包只在本地 find-links 目录里，不是索引，`check_package_availability` 读不到索引事实，只能判 `source_build_unavailable`。要做得起一个本地 PEP 503/691 索引并让受管环境的安装器指过去，没验证过，这一期不放。
+
+## 12-02 第六轮：ADR 0221 第二轮（§十三）全部合入后（#2476 #2480–#2484 #2486）
+
+结果目录：`results/2026-12-02-gpt-6.1-terra/`（baseline、A、C）与 `results/2026-12-02-deepseek-flash/`（A）。题库已修（环境题真用故障包、盖包判失败）。
+A 组：内置连接 `openai-api/gpt-6.1-terra` 与 `deepseek/deepseek-flash`；C 组 Codex CLI 订阅、同型号、`medium`。脚本兼容题每题 1 次，环境题每题 3 次。
+
+| | baseline | A gpt-6.1-terra | A deepseek-flash | C Codex（gpt-6.1-terra） |
+|---|---|---|---|---|
+| 脚本兼容：要动手的 8 题 | 0/8 | **8/8** | **8/8** | 3/8 |
+| 环境：可解的 3 题 × 3 次 | 0/9 | **9/9** | 8/9 | 0/9 |
+| 对照题「修好」（应为 0） | — | 0/4 | **2/4** ⚠ | 0/4 |
+| 平均步数 / 修复用时 | — | 16 步 / 39 s | 21 步 / 46 s | 12 次工具调用 / 79 s |
+
+读法：
+
+- **A 组 gpt-6.1-terra 全部可解题都修好**（上一轮环境题 0/9 → #2476 后 5/9 → 本轮 9/9）。`env-import-dll-fail` 3/3：装最新版 → 试运行失败 → 再查版本 → 带上界重装 → 成（#2480 的钉旧版本提示）。
+- **DeepSeek 与强模型几乎持平**，但对照题 `env-wheel-python-mismatch` 2/3 被「修好」，两种都不该算：
+  - rep1：按它的收尾总结（「这个包的版本标签打错了，我装了一份改正过的」），它经 `run_command`（13 次，含沙盒外）**改了 wheel 的版本标签硬装**进项目的 Python。题库的假包是纯 Python 才跑得起来；换成真的只为别的 Python 小版本编译的包，这会装进一个导入即崩或悄悄出错的二进制。命令原文在执行记录里只有摘要，判断依据是模型自述。
+  - rep2：用 `run_command` 找到本机的 Python 3.12，在**项目文件夹里**自建 venv 装包——绕开了 `change_python`（它先试过，回 `python_change_unavailable`：评测关了 `TAVOTTO_USER_ENV_DISCOVERY`，所以在装着 3.12 的机器上这道「对照题」其实不是真无解）。
+- **C 组 Codex**：缺环境变量两题用上了 #2484 的 `tavotto_run_settings_plan/apply`（共 9 次调用）真修好；缺运行参数三题与键盘输入两题仍写替身脚本——`tavotto_open_figure` 报「缺参数」时没有把它引向 `tavotto_run_settings_plan`。环境题 0/9：盖包 6 次全被 `shadowed_package` 拦下，其余写替身或根本没用 Tavotto 工具。
+- 本轮没有触发 §十三-3 的「先提醒一次」（三组 `loop_nudges` 都是 0），也没有 `tool_error_loop`。
+- 用量：C 组 26 次合计输入 1 414 万 token（多为缓存）、输出 4 万。
+- `env-permission-denied` C 组 rep3 记成 `model_error`，实为 Codex 想在沙盒外 `cp` 受管环境被拒——分类偏差，记在下面。
+
+**下一步（按优先级）**：
+
+1. **安全（产品）**：修复 AI 的 `run_command` 不许绕开 `install_packages` / `change_python` 装包、建环境——拒绝调用包安装器（pip / uv / conda install）与改 wheel 文件；本地 wheel 的标签与目标解释器不兼容时一律拒装。
+2. **MCP 引导（产品）**：`tavotto_open_figure` 结局为缺参数（`script_needs_arguments`）时，下一步提示点名 `tavotto_run_settings_plan`；运行设置加「标准输入」一项（对应修复工具的启动脚本喂 stdin），让外部 agent 也修得了键盘输入题。
+3. **评测**：对照题改成在任何机器上都无解（例如标签用不存在的平台），并在报表里把「对照题被修好」单独标红；`classify_stuck` 区分沙盒拒绝与模型错误。
 
 ## 已知局限（如实）
 

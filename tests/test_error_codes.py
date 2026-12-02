@@ -306,6 +306,8 @@ USER_VISIBLE_CODES = {
     "import_folder_abi_mismatch": {"abi", "current", "folder"},
     # TVD-3MWS：图片内容与扩展名不符；参数来自 `pool.recovery_params`（格式名 + 扩展名 + 可选的项目相对显示名）
     "image_format_mismatch": {"claimed", "actual", "ext"},
+    # TVD-4H2M：系统安全策略拦下编译扩展；`policy` 只用来挑哪一句（`backendTextKey`），`module` 有才带（点名那一句 `_module`）
+    "module_blocked_by_os_policy": {"policy", "winerror"},
     "path_ignore_token_invalid": set(),
     "path_ignore_rejected": set(),
     "repair_unsupported": set(),
@@ -958,6 +960,8 @@ DATA_ONLY_PARAMS = {
     # `id` 是文件 id，前端据它定位那张图；文案只按 `name`（图名）说话（T-009）
     "export_render_failed": {"id"},
     "siwc_login_failed": {"reason"},  # 闭集原因码（siwc_login.REASONS），前端按它挑具体文案
+    # 闭集策略类别挑句子、错误号给诊断与 AI，都不进文案
+    "module_blocked_by_os_policy": {"policy", "winerror"},
 }
 
 

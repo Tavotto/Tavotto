@@ -1,7 +1,7 @@
 import { NativeGgplotDialogHost } from './left/NativeGgplotDialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, CircleAlert, CircleCheck, Pause, Play, TriangleAlert, Unplug, X } from '@/components/ui/icons'
+import { Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Pause, Play, Sparkles, TriangleAlert, Unplug, X } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import {
@@ -15,6 +15,8 @@ import { msg, t as translate, type UiMessage } from '@/i18n'
 import { useFormatMessage } from '@/i18n/react'
 import { askConfirm } from '@/store/uiStore'
 import { missingRPackages, type NativeGgplotSetup, rInstallCommand, sortSessions, useNativeSessionStore } from '@/store/nativeSessionStore'
+import { type AiFixEntry, useAiFixStore } from '@/store/aiFixStore'
+import { aiFixFlow, type AiFixFlowUi } from './AiFixFlow'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { InlineWarning } from './settings/SettingRow'
@@ -24,6 +26,117 @@ import { cn } from '@/lib/utils'
 
 const ns = (key: string, values?: Record<string, unknown>) =>
   translate(`nativeSession.${key}`, { ns: 'workspace', ...(values ?? {}) })
+
+/**
+ * R 环境类的失败（ADR 0221 修订 §十二-1）：缺包 / 包库打不开 / Rscript 起不来 / 装包失败——这些给「让 AI 修复」，
+ * 开一次 R 修复会话；脚本自己的问题（找不到对象、没画图、R 报错）不给。与后端 `nativeggplot_setup.R_ENVIRONMENT_FAILURES` 严格同源（`tests/test_fix_rtools.py` 对拍）。
+ */
+const R_ENV_FAILURES = new Set([
+  'r_packages_missing',
+  'r_package_missing',
+  'r_library_unavailable',
+  'interpreter_not_executable',
+  'r_install_failed',
+  'r_install_timeout',
+  'r_install_offline',
+  'r_package_unavailable',
+  'r_setup_timeout',
+])
+
+type RFailure = { code: string; message?: string; params?: Record<string, string> }
+
+/** 这张卡上可以交给 AI 的 R 环境失败；没有就是 null。装包失败优先（它比当初缺包的那句更新） */
+function rEnvironmentFailure(session: NativeSessionInfo, setup: NativeGgplotSetup | null): RFailure | null {
+  if (session.capture_source !== 'ggplot2' || session.owner !== 'desktop' || !isNativeTerminal(session.state)) return null
+  const strings = (params?: Record<string, unknown>) =>
+    Object.fromEntries(Object.entries(params ?? {}).filter((kv): kv is [string, string] => typeof kv[1] === 'string'))
+  if (setup?.phase === 'failed') {
+    return R_ENV_FAILURES.has(setup.error.code)
+      ? { code: setup.error.code, message: setup.error.message, params: strings(setup.error.params) }
+      : null
+  }
+  if (setup) return null
+  const errors: { code?: string; message?: string; params?: Record<string, unknown> }[] = [
+    session.script_error ?? {},
+    session.terminal_error ?? {},
+  ]
+  for (const e of errors) {
+    if (e.code && R_ENV_FAILURES.has(e.code)) {
+      return { code: e.code, message: e.message, params: strings(e.params) }
+    }
+  }
+  return null
+}
+
+/** R 修复会话在 aiFixStore 里的键：同一条 R 会话一次修复 */
+const rFixKey = (sessionId: string) => `r:${sessionId}`
+
+/** 次按钮「让 AI 修复」：负外边距让 28px 的按钮占一行小字的高，卡片不变高 */
+function RFixButton({ session, failure }: { session: NativeSessionInfo; failure: RFailure }) {
+  const launch = useNativeSessionStore((s) => s.ggplotLaunches[session.session_id])
+  const phase = useAiFixStore((s) => s.entries[rFixKey(session.session_id)]?.phase)
+  if (!launch) return null
+  const start = () =>
+    void useAiFixStore.getState().request(rFixKey(session.session_id), {
+      // 与后端 `/api/ai/fix/r` 记的引用同一串（执行记录按它查）
+      session_id: `r:${launch.script}`,
+      script: launch.script,
+      attemptId: null,
+      nativeSession: session.session_id,
+      r: {
+        ...(launch.rscript ? { rscript: launch.rscript } : {}),
+        ...(launch.library ? { library: launch.library } : {}),
+        error: failure,
+      },
+    })
+  return (
+    <Button variant="secondary" size="sm" className="-my-1 shrink-0 whitespace-nowrap" data-native-ai-fix loading={phase === 'starting'} onClick={start}>
+      {ns('aiFix')}
+    </Button>
+  )
+}
+
+/** R 修复会话进行中 / 等用户 / 结束：同一张卡换成修复流程的内容（与准备卡的修复同一套 `aiFixFlow`） */
+function RFixBody({ fix, ui, onClose }: { fix: AiFixEntry; ui: AiFixFlowUi; onClose: () => void }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div data-ai-fix-phase={fix.phase} data-ai-fix-card={fix.card?.kind ?? ''}>
+      <header className="flex items-start gap-2.5">
+        {/* 进行中的转圈由下面的任务清单负责，标题这里不再转第二个；没修好 / 修复出错与失败卡同一颗提示图标 */}
+        <IconSlot className="text-sm">
+          {fix.phase === 'done' || fix.phase === 'busy' || fix.phase === 'unavailable'
+            ? <CircleAlert size={ICON_SIZE.sm} className="shrink-0 text-danger" />
+            : <Sparkles size={ICON_SIZE.sm} className="shrink-0 text-accent" />}
+        </IconSlot>
+        <p className="min-w-0 flex-1 break-words text-sm font-medium text-ink" aria-live="polite">{ui.title}</p>
+        <Button variant="ghost" size="icon-sm" className="-mr-1.5 -mt-1" aria-label={translate('actions.close')} onClick={onClose}>
+          <X size={ICON_SIZE.sm} />
+        </Button>
+      </header>
+      {ui.slot && <div className="mt-2 pl-[26px]">{ui.slot}</div>}
+      {ui.details && open && <div className="mt-2 flex flex-col gap-1.5 border-t border-border pt-2 pl-[26px] text-xs text-ink-2">{ui.details}</div>}
+      {(ui.details || ui.ghost || ui.primary) && (
+        <div className="mt-2 flex items-center gap-2 pl-[26px]">
+          {ui.details && (
+            // 与准备卡的「详情」同一副：与右侧按钮同字号，带展开箭头
+            <button
+              type="button"
+              className="flex items-center gap-0.5 rounded-sm text-sm text-ink-3 outline-none hover:text-ink-2 focus-visible:focus-ring"
+              aria-expanded={open}
+              onClick={() => setOpen((v) => !v)}
+            >
+              {translate('prep.card.details', { ns: 'workspace' })}
+              {open ? <ChevronUp size={ICON_SIZE.sm} /> : <ChevronDown size={ICON_SIZE.sm} />}
+            </button>
+          )}
+          <span className="flex-1" />
+          {ui.ghost}
+          {ui.primary}
+        </div>
+      )}
+    </div>
+  )
+}
 
 /**
  * `tavotto run` 会话的状态浮层（ADR 0021 §5.1 / §8 / §9）。
@@ -113,7 +226,21 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
   // 缺 R 包的 ggplot2 会话（桌面拥有）：卡片上就地「安装这些包」，不收成一行（ADR 0224 修订）
   const missing = terminal && session.owner === 'desktop' ? missingRPackages(session) : []
   const setup = missing.length ? (store.ggplotSetup[session.session_id] ?? null) : null
-  const collapsed = terminal && TONE[session.state] === 'done' && !error && conflicts.length === 0 && !missing.length
+  // 拿不到启动参数（刷新 / 换项目回来）就给不了「让 AI 修复」：那时照旧收成一行
+  const hasLaunch = useNativeSessionStore((s) => !!s.ggplotLaunches[session.session_id])
+  const rFailure = hasLaunch ? rEnvironmentFailure(session, setup) : null
+  const rFixEntry = useAiFixStore((s) => s.entries[rFixKey(session.session_id)])
+  // 修复流程只在它有内容的阶段（进行中 / 等你点 / 结束 / 已有别的修复）接管这张卡；发起中 / 等连接 AI 时原卡照旧
+  const rFixUi = rFixEntry ? aiFixFlow(rFixKey(session.session_id), rFixEntry) : null
+  const rFix = rFixUi ? rFixEntry : undefined
+  // R 环境类失败要给「让 AI 修复」，修复进行中要摆修复流程：都不收成一行
+  const collapsed =
+    terminal && TONE[session.state] === 'done' && !error && conflicts.length === 0 && !missing.length && !rFailure && !rFix
+  const closeRFix = () => {
+    const fixes = useAiFixStore.getState()
+    if (rFixEntry?.phase === 'running' || rFixEntry?.phase === 'waiting') void fixes.cancel(rFixKey(session.session_id))
+    else fixes.clear(rFixKey(session.session_id))
+  }
 
   const act = (fn: (id: string) => Promise<void>) => () => fn(session.session_id)
 
@@ -145,8 +272,10 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
         collapsed ? 'rounded-full py-1 pl-2.5 pr-1' : missing.length ? 'rounded-lg px-3.5 py-2.5' : 'rounded-lg px-3 py-2',
       )}
     >
-      {missing.length > 0 ? (
-        <SetupBody session={session} missing={missing} setup={setup} onClose={() => store.dismiss(session.session_id)} />
+      {rFix ? (
+        <RFixBody fix={rFix} ui={rFixUi!} onClose={closeRFix} />
+      ) : missing.length > 0 ? (
+        <SetupBody session={session} missing={missing} setup={setup} rFailure={rFailure} onClose={() => store.dismiss(session.session_id)} />
       ) : (
       <header className={cn('flex gap-1.5', collapsed ? 'items-center' : 'items-start')}>
         <StateIcon state={session.state} />
@@ -155,9 +284,16 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
           <p className="min-w-0 truncate text-sm font-medium text-ink" title={session.target_display}>
             {session.target_display}
           </p>
-          <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
-            {stateLine(session)}
-          </p>
+          {rFailure ? (
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink-3">{stateLine(session)}</p>
+              <RFixButton session={session} failure={rFailure} />
+            </div>
+          ) : (
+            <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
+              {stateLine(session)}
+            </p>
+          )}
         </div>
         {!terminal && session.owner === 'desktop' && (
           <Button variant="ghost" size="sm" data-native-stop-owned disabled={busy} onClick={act(store.cancelOwned)}>
@@ -282,8 +418,8 @@ const SHORT_FAILURE: Record<string, string> = {
  * 第一行 图标 · 文件名 ……… 小字入口 · ×；第二行 一句话 ……… 主按钮 / 点阵进度。
  * 文件名不再和入口、按钮抢同一行；两行行高固定，四态同高、不随状态跳。
  */
-function SetupBody({ session, missing, setup, onClose }: {
-  session: NativeSessionInfo; missing: string[]; setup: NativeGgplotSetup | null; onClose: () => void
+function SetupBody({ session, missing, setup, rFailure, onClose }: {
+  session: NativeSessionInfo; missing: string[]; setup: NativeGgplotSetup | null; rFailure: RFailure | null; onClose: () => void
 }) {
   const fmt = useFormatMessage()
   const names = shortNames(missing)
@@ -342,6 +478,8 @@ function SetupBody({ session, missing, setup, onClose }: {
         >
           {line}
         </p>
+        {/* 装包失败：「让 AI 修复」作次按钮放在「重试」左边（用户 2026-12-02 选第二行次按钮） */}
+        {setup?.phase === 'failed' && rFailure && <RFixButton session={session} failure={rFailure} />}
         <SetupAction session={session} setup={setup} />
       </div>
     </>
