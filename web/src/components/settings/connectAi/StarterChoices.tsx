@@ -19,40 +19,73 @@ export function chatgptVendorOf(vendors: AiVendor[]): AiVendor | undefined {
   )
 }
 
-/** 「有订阅」一行的 ChatGPT 登录（SIWC）：浏览器里授权，不需要装任何命令行 AI */
-function SiwcStarterRow({ vendor, onConnected }: { vendor: AiVendor; onConnected: (c: AiConnection) => void }) {
-  const method = methodsOf(vendor).find((m) => m.kind === 'siwc')!
-  const flow = useSiwcLogin(vendor, method, onConnected)
+/** 新手首屏三行前面的图标（可选）：不传时保持原样——订阅那一行是厂商标志，另两行没有图标 */
+export interface StarterIcons {
+  subscription?: React.ReactNode
+  key?: React.ReactNode
+  other?: React.ReactNode
+}
+
+/** 订阅那一行：给了图标就换掉厂商标志，提示行与标签对齐；没给原样 */
+function SubscriptionRow({
+  vendor,
+  icon,
+  button,
+  hint,
+}: {
+  vendor: AiVendor
+  icon?: React.ReactNode
+  button: React.ReactNode
+  hint: React.ReactNode
+}) {
+  if (icon == null)
+    return (
+      <li data-connect-starter="subscription" className="flex flex-col px-4 py-2">
+        <div className="flex min-h-9 items-center gap-3">
+          <BrandLogo logo={vendor.logo} size={24} />
+          <span className="min-w-0 flex-1 text-base font-medium text-ink">{cx('starter.subscription')}</span>
+          <span className="flex shrink-0 items-center gap-2">{button}</span>
+        </div>
+        {hint && <div className="pl-9 pt-1">{hint}</div>}
+      </li>
+    )
   return (
-    <li data-connect-starter="subscription" className="flex flex-col px-4 py-2">
-      <div className="flex min-h-9 items-center gap-3">
-        <BrandLogo logo={vendor.logo} size={24} />
-        <span className="min-w-0 flex-1 text-base font-medium text-ink">{cx('starter.subscription')}</span>
-        <span className="flex shrink-0 items-center gap-2">{flow.button}</span>
+    <li data-connect-starter="subscription" className="flex gap-3 px-4 py-2">
+      <span aria-hidden className="flex min-h-9 shrink-0 items-center">
+        {icon}
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex min-h-9 items-center gap-3">
+          <span className="min-w-0 flex-1 text-base font-medium text-ink">{cx('starter.subscription')}</span>
+          <span className="flex shrink-0 items-center gap-2">{button}</span>
+        </div>
+        {hint && <div className="pt-1">{hint}</div>}
       </div>
-      {flow.hint && <div className="pl-9 pt-1">{flow.hint}</div>}
     </li>
   )
 }
 
+/** 「有订阅」一行的 ChatGPT 登录（SIWC）：浏览器里授权，不需要装任何命令行 AI */
+function SiwcStarterRow({ vendor, onConnected, icon }: { vendor: AiVendor; onConnected: (c: AiConnection) => void; icon?: React.ReactNode }) {
+  const method = methodsOf(vendor).find((m) => m.kind === 'siwc')!
+  const flow = useSiwcLogin(vendor, method, onConnected)
+  return <SubscriptionRow vendor={vendor} icon={icon} button={flow.button} hint={flow.hint} />
+}
+
 /** 「有订阅」一行：ChatGPT 账号登录（codex 登录；没装则先应用内安装再登录） */
-function ChatgptRow({ vendor, onConnected }: { vendor: AiVendor; onConnected: (c: AiConnection) => void }) {
+function ChatgptRow({ vendor, onConnected, icon }: { vendor: AiVendor; onConnected: (c: AiConnection) => void; icon?: React.ReactNode }) {
   const method = methodsOf(vendor).find((m) => m.kind === 'login' && loginAgentOf(vendor, m) === 'codex')!
   const flow = useLoginFlow(vendor, method, onConnected)
   const owner = `starter:${vendor.id}`
   useLoginAfterInstall(loginAgentOf(vendor, method) as AiAgentId, owner, flow.begin)
   const agent = useAiStore((s) => s.caps?.agents.find((a) => a.id === loginAgentOf(vendor, method)))
   return (
-    <li data-connect-starter="subscription" className="flex flex-col px-4 py-2">
-      <div className="flex min-h-9 items-center gap-3">
-        <BrandLogo logo={vendor.logo} size={24} />
-        <span className="min-w-0 flex-1 text-base font-medium text-ink">{cx('starter.subscription')}</span>
-        <span className="flex shrink-0 items-center gap-2">
-          {method.available || !agent ? flow.button : <AgentStepAction agent={agent} owner={owner} />}
-        </span>
-      </div>
-      {flow.hint && <div className="pl-9 pt-1">{flow.hint}</div>}
-    </li>
+    <SubscriptionRow
+      vendor={vendor}
+      icon={icon}
+      button={method.available || !agent ? flow.button : <AgentStepAction agent={agent} owner={owner} />}
+      hint={flow.hint}
+    />
   )
 }
 
@@ -68,6 +101,7 @@ export function StarterChoices({
   onOther,
   onConnected,
   renderKeyRow,
+  icons,
 }: {
   chatgpt: AiVendor
   keyVendors: AiVendor[]
@@ -76,17 +110,24 @@ export function StarterChoices({
   onOther: () => void
   onConnected: (c: AiConnection) => void
   renderKeyRow: (v: AiVendor) => React.ReactNode
+  /** 三行前面的图标（可选，见 `StarterIcons`） */
+  icons?: StarterIcons
 }) {
   return (
     <>
       <ul className="-mx-4 flex flex-col">
         {methodsOf(chatgpt).some((m) => m.kind === 'siwc') ? (
-          <SiwcStarterRow vendor={chatgpt} onConnected={onConnected} />
+          <SiwcStarterRow vendor={chatgpt} onConnected={onConnected} icon={icons?.subscription} />
         ) : (
-          <ChatgptRow vendor={chatgpt} onConnected={onConnected} />
+          <ChatgptRow vendor={chatgpt} onConnected={onConnected} icon={icons?.subscription} />
         )}
         <li data-connect-starter="key" className="flex flex-col px-4 py-2">
           <div className="flex min-h-9 items-center gap-3">
+            {icons?.key != null && (
+              <span aria-hidden className="flex shrink-0 items-center">
+                {icons.key}
+              </span>
+            )}
             <span className="min-w-0 flex-1 text-base font-medium text-ink">{cx('starter.key')}</span>
             <Button
               variant="secondary"
@@ -103,6 +144,11 @@ export function StarterChoices({
       </ul>
       <div>
         <Button variant="ghost" size="sm" data-connect-starter-other onClick={onOther}>
+          {icons?.other != null && (
+            <span aria-hidden className="flex shrink-0 items-center">
+              {icons.other}
+            </span>
+          )}
           {cx('starter.other')}
         </Button>
       </div>
