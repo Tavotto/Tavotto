@@ -1023,6 +1023,88 @@ def test_a_free_only_write_is_not_counted_as_pro(tool, project, monkeypatch):
     assert ds.used_pro(next(iter(ds._ledgers))) is False  # noqa: SLF001
 
 
+# ------------------------------------------------------------------ 新插件 + 旧引擎（能力探测）
+
+
+def _old_record_write(key, undo_token, revision_after=None, revision_before=None):
+    """父提交那版 `drawingsession.record_write` 的签名：没有 `used_pro`。"""
+    return _REAL_RECORD_WRITE(key, undo_token, revision_after, revision_before)
+
+
+_REAL_RECORD_WRITE = ds.record_write
+
+
+def _paid_apply(tool, monkeypatch):
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    ops = [{"op": "add", "items": _items() + [{"kind": "glyph", "name": "g", "glyph": "membrane"}]}]
+    monkeypatch.setattr(
+        ve,
+        "commit",
+        lambda *a, **k: {"written": True, "undo_token": "tokOLD", "revision": "r2", "changed": []},
+    )
+    return tool(
+        "tavotto_layout_edit_apply", ops=ops, base_revision=scene["base_revision"], echo_digest="x"
+    )
+
+
+def test_an_old_engine_record_write_without_used_pro_still_records_a_paid_write(tool, monkeypatch):
+    monkeypatch.setattr(ds, "record_write", _old_record_write)
+    done = _paid_apply(tool, monkeypatch)
+    assert "isError" not in done, done  # 不能「文件已写、额度已扣，结果却报失败」
+    key = next(iter(ds._ledgers))  # noqa: SLF001
+    assert [c["undo_token"] for c in ds.undo_chain(key)] == ["tokOLD"]  # 撤销令牌进了链
+    assert done["structuredContent"]["drawing"]["writes_left"] == ds.WRITES_MAX - 1
+
+
+def test_without_the_probe_the_old_signature_would_blow_up_after_the_write(tool, monkeypatch):
+    """反证：把探测换成「照传」，旧签名上就是写盘后抛错（这条用例证明上一条的假引擎有牙齿）。"""
+    from tavotto_mcp import bridge
+
+    monkeypatch.setattr(ds, "record_write", _old_record_write)
+    monkeypatch.setattr(bridge, "_pro_kw", lambda _ds, payload: {"used_pro": True})
+    with pytest.raises(TypeError, match="used_pro"):
+        _paid_apply(tool, monkeypatch)
+
+
+def test_the_probe_passes_used_pro_when_the_engine_knows_it(tool, monkeypatch):
+    from tavotto_mcp import bridge
+
+    assert bridge._pro_kw(ds, [{"kind": "glyph"}]) == {"used_pro": True}  # noqa: SLF001
+    assert bridge._pro_kw(ds, [{"kind": "text"}]) == {}  # noqa: SLF001
+    monkeypatch.setattr(ds, "record_write", _old_record_write)
+    assert bridge._pro_kw(ds, [{"kind": "glyph"}]) == {}  # noqa: SLF001
+    assert bridge._pro_kw(None, [{"kind": "glyph"}]) == {}  # noqa: SLF001
+
+
+@pytest.mark.parametrize(
+    "module,attr",
+    [
+        ("drawingsession", "set_reference"),
+        ("drawingsession", "used_pro"),
+        ("referenceimage", "intake_bytes"),
+        ("referenceimage", "sweep_stale"),
+    ],
+)
+def test_an_engine_missing_any_reference_api_hides_the_tools_and_leaves_the_old_flow_alone(
+    tool, monkeypatch, module, attr
+):
+    from tavotto_mcp import bridge, server
+
+    mod = {"drawingsession": ds, "referenceimage": ri}[module]
+    monkeypatch.delattr(mod, attr)
+    assert bridge.reference_available() is False
+    names = {t["name"] for t in server._tools()}  # noqa: SLF001
+    assert "tavotto_layout_render" in names and "tavotto_reference_attach" not in names
+    out = tool("tavotto_reference_attach", data_base64="AAAA")
+    assert out["isError"] and out["structuredContent"]["code"] == "reference_unavailable"
+    # 旧流程照常：plan / apply 不带 reference 键、不报错
+    plan, done = _plan_apply(tool)
+    assert (
+        "reference" not in plan["structuredContent"]
+        and "reference" not in done["structuredContent"]
+    )
+
+
 # ------------------------------------------------------------------ 工具说明与隐私
 
 

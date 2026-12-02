@@ -7677,7 +7677,7 @@ def layout_commit(
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")  # 真写进去才算一次写入
         ds.record_write(
-            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(items)
+            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, items)
         )
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
@@ -7881,7 +7881,9 @@ def layout_edit_commit(
     out["opened_sessions"] = opened
     if ds is not None and out.get("undo_token"):
         ds.charge(dkey, "writes")
-        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ops))
+        ds.record_write(
+            dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, ops)
+        )
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
     return out
@@ -7951,10 +7953,36 @@ def layout_render(
 # ------------------------ 参考图复刻（ADR 0223 §四）：参考图与结构清单只在绘图会话账本的内存里 ------------------------
 
 
+#: 参考图复刻（ADR 0223 第 4 期）在引擎里用到的 API：两个模块各缺任何一个 = 旧引擎，三个工具不出现、桥里用到它们的地方全部退回旧行为
+REFERENCE_IMAGE_API = (
+    "intake",
+    "intake_bytes",
+    "decode_base64",
+    "sweep_stale",
+    "compose_sheet",
+    "validate_outline",
+    "finish",
+    "edition",
+    "ReferenceImageError",
+)
+REFERENCE_SESSION_API = (
+    "set_reference",
+    "get_reference",
+    "set_outline",
+    "get_outline",
+    "reference_view",
+    "used_pro",
+)
+
+
 def _reference_module():
     ri = _optional_engine("referenceimage")
     ds = _optional_engine("drawingsession")
-    if ri is None or ds is None or not hasattr(ds, "set_reference"):
+    if ri is None or ds is None:
+        return None
+    if not all(hasattr(ri, n) for n in REFERENCE_IMAGE_API):
+        return None
+    if not all(hasattr(ds, n) for n in REFERENCE_SESSION_API):
         return None
     return ri
 
@@ -7986,9 +8014,16 @@ def _uses_paid(payload: object) -> bool:
     return False
 
 
-def _pro_kw(payload: object) -> dict:
-    """只在真用到高级版条目时才给 `record_write` 传 `used_pro`（有 `drawingsession` 却还没有这个参数的引擎，免费路径照旧能写）。"""
-    return {"used_pro": True} if _uses_paid(payload) else {}
+def _pro_kw(ds, payload: object) -> dict:
+    """只在真用到高级版条目、**且**引擎的 `record_write` 认 `used_pro` 时才传（新插件配旧引擎：旧签名没有这个参数，传了会在写盘、扣额度之后抛 TypeError，
+    结果报失败而文件已改、撤销令牌也没进链）。探测按签名，和本文件里其它版本差的写法一致。"""
+    if ds is None or not _uses_paid(payload):
+        return {}
+    try:
+        params = inspect.signature(ds.record_write).parameters
+    except (TypeError, ValueError):
+        return {}
+    return {"used_pro": True} if "used_pro" in params else {}
 
 
 def _attach_reference(out: dict, ds, dkey) -> None:
