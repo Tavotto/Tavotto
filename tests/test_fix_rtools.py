@@ -1,8 +1,8 @@
-"""修复 Agent 的 R 环境工具与 R 修复会话（ADR 0221 修订 §十二，第 13 期）。
+"""修复 Agent 的 R 环境工具与 R 修复会话（ADR 0221 修订 §十二，第 13、14 期）。
 
 判据的主语：工具返回给模型的结果（JSON 文本 / 稳定错误码）、R 会话里给模型的工具集合、`finish(fixed)` 的验证闸、
 `POST /api/ai/fix/r` 交给会话的东西。R 一律用注入的假执行器，不起真 R；真 R 上跑一遍探测脚本的用例在本机有
-Rscript 时才跑（CI 的 Native ggplot2 工作流里有 R）。
+Rscript 时才跑（CI 的 Native ggplot2 工作流里有 R）；真 R 装包只从临时目录里的本地仓库装，绝不连真 CRAN。
 """
 
 from __future__ import annotations
@@ -364,7 +364,10 @@ def test_fix_r_starts_an_r_session_with_the_checked_runtime_and_failure(desktop)
     )
     assert response.get_json() == {"ok": True, "fix_id": "fx_test"}
     (kw,) = started
-    assert kw["ctx_kwargs"] == {"r_runtime": {"rscript": rscript, "library": str(library)}}
+    # 失败点名的包进自检名单（第 14 期）：装了却不验，`finish(fixed)` 的判据就是空的
+    assert kw["ctx_kwargs"] == {
+        "r_runtime": {"rscript": rscript, "library": str(library), "packages": ["svglite"]}
+    }
     assert kw["script"] == "plot.R" and kw["prep_session_id"] == "r:plot.R"
     report = kw["report"]()
     assert report["outcome"] == {"code": "r_packages_missing"}
@@ -578,3 +581,285 @@ def test_tools_parse_real_r_output(tmp_path):
     selftest = _json(run_tool(REGISTRY["run_r_selftest"], ctx, {}))
     assert isinstance(selftest["passed"], bool)
     assert selftest["cairo_pdf"] in {"ok", "failed", "unavailable"}
+
+
+# --- 第 14 期：install_r_packages / set_r_runtime / 回滚 ---------------------
+
+
+class Asker:
+    """修复卡的假界面：记下每张卡，按给定答案回。"""
+
+    def __init__(self, answer: str = "yes"):
+        self.answer, self.cards = answer, []
+
+    def __call__(self, card):
+        self.cards.append(card)
+        return {"answer": self.answer}
+
+
+def _r14_ctx(tmp_path, monkeypatch, *, ask=None, library=None) -> FixContext:
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TAVOTTO_CONFIG_DIR", str(tmp_path / "cfg"))
+    root = tmp_path / "proj"
+    root.mkdir(exist_ok=True)
+    script = root / "plot.R"
+    script.write_text("p <- ggplot2::ggplot()\n", encoding="utf-8")
+    runtime = {"rscript": _rscript(tmp_path), "library": library, "packages": []}
+    return FixContext.for_fix_session(
+        "fx_r14",
+        root,
+        home=tmp_path,
+        r_runtime=runtime,
+        r_runner=FakeR(None),
+        ask=ask,
+        script_path=script,
+    )
+
+
+def _put_package(library: Path, name: str, version: str = "1.0") -> None:
+    (library / name).mkdir(parents=True, exist_ok=True)
+    (library / name / "DESCRIPTION").write_text(
+        f"Package: {name}\nVersion: {version}\n", encoding="utf-8"
+    )
+
+
+class FakeInstall:
+    """替 `nativeggplot_setup.install_packages`：往库里放包目录（含一个依赖），或抛给定的 SetupError。"""
+
+    def __init__(self, library: Path, *, deps=("rlang",), error=None, upgrade=None):
+        self.library, self.deps, self.error, self.upgrade = library, deps, error, upgrade or {}
+        self.calls = []
+
+    def __call__(self, rscript, packages, library):
+        self.calls.append((rscript, list(packages), library))
+        if self.error is not None:
+            raise self.error
+        for name in [*packages, *self.deps]:
+            _put_package(self.library, name, self.upgrade.get(name, "1.0"))
+        return {"installed": list(packages), "failed": []}
+
+
+def test_install_asks_once_per_session_with_the_approved_card(tmp_path, monkeypatch):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ask = Asker()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=ask, library=str(lib))
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", FakeInstall(lib))
+    body = _json(run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]}))
+    assert body["installed"] == ["svglite"]
+    (card,) = ask.cards
+    assert card["kind"] == "approve" and card["tool"] == "install_r_packages"
+    assert card["template"] == "r_install" and card["packages"] == ["svglite"]
+    assert card["library"] == "~/rlib", "卡上的路径是主目录写法，不带本机用户名"
+    assert card["mirror"] in {"cn", "global"}
+    _json(run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["patchwork"]}))
+    assert len(ask.cards) == 1, "同一次修复里第二次装包不再弹卡"
+
+
+@pytest.mark.parametrize("ask", [None, Asker("no")])
+def test_install_without_consent_installs_nothing(tmp_path, monkeypatch, ask):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=ask, library=str(lib))
+    fake = FakeInstall(lib)
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", fake)
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert result.code == "needs_approval" and fake.calls == [] and not ctx.r_install_approved
+
+
+@pytest.mark.parametrize(
+    "packages", [[], ["ggplot2; system('x')"], ["../evil"], ["a"] * 11, "ggplot2"]
+)
+def test_install_rejects_anything_but_cran_names(tmp_path, monkeypatch, packages):
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker())
+    assert run_tool(REGISTRY["install_r_packages"], ctx, {"packages": packages}).is_error
+
+
+def test_install_reports_new_and_upgraded_packages_and_rollback_removes_only_new_ones(
+    tmp_path, monkeypatch
+):
+    lib = tmp_path / "rlib"
+    _put_package(lib, "ggplot2", "3.4.0")
+    _put_package(lib, "keepme")
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    monkeypatch.setattr(
+        nativeggplot_setup, "install_packages", FakeInstall(lib, upgrade={"ggplot2": "3.5.1"})
+    )
+    body = _json(
+        run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["ggplot2", "svglite"]})
+    )
+    assert body["newly_added_to_library"] == ["rlang", "svglite"], "依赖也算本次新装"
+    assert body["upgraded"] == [{"package": "ggplot2", "from": "3.4.0", "to": "3.5.1"}]
+    assert ctx.verification is None
+    # 自检名单带上本次装过的包
+    runner = FakeR(_out("selftest", cairo="OK"))
+    ctx.r_runner = runner
+    run_tool(REGISTRY["run_r_selftest"], ctx, {})
+    assert "svglite" in runner.calls[0][0][4].split(",")
+    (lib / "notapackage").mkdir()  # 不是 R 包的新目录：回滚不碰
+    result = run_tool(REGISTRY["rollback"], ctx, {"snapshot": body["snapshot"]})
+    assert not result.is_error, result.content
+    assert sorted(p.name for p in lib.iterdir()) == ["ggplot2", "keepme", "notapackage"]
+    assert "upgraded keep their new version" in result.content
+
+
+@pytest.mark.parametrize(
+    "code", ["r_install_offline", "r_package_unavailable", "r_install_timeout", "r_install_failed"]
+)
+def test_install_failures_keep_their_stable_codes(tmp_path, monkeypatch, code):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    error = nativeggplot_setup.SetupError(code, "x", {}, installed=[], failed=["svglite"])
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", FakeInstall(lib, error=error))
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert result.code == code
+    assert not result.mutated, "什么都没装上：不算改过"
+
+
+def test_install_refuses_when_r_cannot_name_its_library(tmp_path, monkeypatch):
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker())
+    monkeypatch.setattr(nativeggplot_setup, "_check", lambda *a: (None, [], []))
+    ask = ctx.ask
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert result.code == "r_library_unknown" and ask.cards == [], "装到哪都说不清就不弹卡"
+
+
+def _other_rscript(tmp_path) -> str:
+    path = tmp_path / "other" / ("Rscript.exe" if os.name == "nt" else "Rscript")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("", encoding="utf-8")
+    return str(path)
+
+
+def test_set_r_runtime_asks_every_time_remembers_and_rolls_back(tmp_path, monkeypatch):
+    from tavotto.engine import rruntime
+
+    lib = tmp_path / "otherlib"
+    lib.mkdir()
+    ask = Asker()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=ask)
+    first = ctx.r_runtime["rscript"]
+    other = _other_rscript(tmp_path)
+    result = run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": other, "library": str(lib)})
+    assert not result.is_error, result.content
+    (card,) = ask.cards
+    assert card["template"] == "r_runtime" and card["tool"] == "set_r_runtime"
+    assert card["rscript"].startswith("~/") and card["library"] == "~/otherlib"
+    real_lib = os.path.realpath(lib)
+    assert rruntime.remembered(ctx.project_root, "plot.R") == {
+        "rscript": other,
+        "library": real_lib,
+    }
+    assert ctx.r_runtime["rscript"] == other and ctx.r_runtime["library"] == real_lib
+    assert ctx.r_runtime["changed"] is True
+    snap = re.search(r"snap_\w+", result.content).group(0)
+    run_tool(REGISTRY["set_r_runtime"], ctx, {"rscript": first})
+    assert len(ask.cards) == 2, "每次都问"
+    back = run_tool(REGISTRY["rollback"], ctx, {"snapshot": snap})
+    assert not back.is_error, back.content
+    assert rruntime.remembered(ctx.project_root, "plot.R") is None
+    assert ctx.r_runtime["rscript"] == first and "changed" not in ctx.r_runtime
+
+
+@pytest.mark.parametrize(
+    "args,code",
+    [
+        ({"rscript": "/nope/Rscript"}, "interpreter_not_executable"),
+        ({"rscript": "relative/Rscript"}, "interpreter_not_executable"),
+        ({}, "bad_arguments"),
+    ],
+)
+def test_set_r_runtime_refuses_bad_paths_before_asking(tmp_path, monkeypatch, args, code):
+    ask = Asker()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=ask)
+    assert run_tool(REGISTRY["set_r_runtime"], ctx, args).code == code
+    assert ask.cards == []
+
+
+def test_set_r_runtime_refuses_a_missing_library(tmp_path, monkeypatch):
+    ask = Asker()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=ask)
+    result = run_tool(
+        REGISTRY["set_r_runtime"],
+        ctx,
+        {"rscript": _other_rscript(tmp_path), "library": str(tmp_path / "gone")},
+    )
+    assert result.code == "r_library_unavailable" and ask.cards == []
+
+
+def test_r_sessions_offer_install_runtime_and_rollback_but_python_sessions_do_not(tmp_path):
+    r_names = {t.name for t in tools_for(_ctx(tmp_path))}
+    assert {"install_r_packages", "set_r_runtime", "rollback"} <= r_names
+    assert "install_packages" not in r_names
+    py_names = {t.name for t in tools_for(_ctx(tmp_path, r=False))}
+    assert not {"install_r_packages", "set_r_runtime"} & py_names
+
+
+def test_remembered_runtime_feeds_the_dialog_and_the_start_endpoint(desktop, monkeypatch):
+    from tavotto.engine import nativeggplot, rruntime
+
+    client, service, _started, tmp_path = desktop
+    root = Path(service.require_project())
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    rscript = _rscript(tmp_path)
+    rruntime.remember(root, "plot.R", rscript, str(lib))
+    got = client.get("/api/native/ggplot2/runtime?script=plot.R").get_json()
+    assert got == {"ok": True, "rscript": rscript, "library": str(lib)}
+    seen = []
+    monkeypatch.setattr(
+        nativeggplot_setup, "find_objects", lambda *a: seen.append(a[2]) or {"objects": []}
+    )
+    monkeypatch.setattr(nativeggplot, "resolve_rscript", lambda value: seen.append(value) or value)
+    client.post("/api/native/ggplot2/objects", json={"script": "plot.R"})
+    assert seen == [rscript, str(lib)], "请求没给时用记住的那一对"
+    seen.clear()
+    explicit = _other_rscript(tmp_path)
+    client.post("/api/native/ggplot2/objects", json={"script": "plot.R", "rscript": explicit})
+    assert seen[0] == explicit, "请求给了的以请求为准"
+
+
+REAL_R_INSTALL_DESCRIPTION = (
+    "Package: {name}\nVersion: 0.1.0\nTitle: Tavotto Test\nDescription: Test package.\n"
+    "License: MIT\nAuthor: Tavotto\nMaintainer: Tavotto <test@example.invalid>\n{imports}"
+)
+
+
+def _local_cran(tmp_path: Path) -> str:
+    """一个只在本机磁盘上的 CRAN 形状仓库：tavottoprobe 依赖 tavottodep（纯 R，不用编译器）。CI 绝不连真 CRAN。"""
+    import tarfile
+
+    contrib = tmp_path / "repo" / "src" / "contrib"
+    contrib.mkdir(parents=True)
+    index = []
+    for name, imports in (("tavottodep", ""), ("tavottoprobe", "Imports: tavottodep\n")):
+        src = tmp_path / "pkgsrc" / name
+        (src / "R").mkdir(parents=True)
+        (src / "DESCRIPTION").write_text(
+            REAL_R_INSTALL_DESCRIPTION.format(name=name, imports=imports), encoding="utf-8"
+        )
+        (src / "NAMESPACE").write_text("export(hello)\n", encoding="utf-8")
+        (src / "R" / "hello.R").write_text("hello <- function() 1\n", encoding="utf-8")
+        with tarfile.open(contrib / f"{name}_0.1.0.tar.gz", "w:gz") as tar:
+            tar.add(src, arcname=name)
+        index.append(f"Package: {name}\nVersion: 0.1.0\n{imports}")
+    (contrib / "PACKAGES").write_text("\n".join(index), encoding="utf-8")
+    return (tmp_path / "repo").as_uri()
+
+
+@pytest.mark.skipif(REAL_R is None, reason="本机没有 R")
+def test_install_and_rollback_on_real_r_from_a_local_repository(tmp_path, monkeypatch):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    ctx.r_runtime["rscript"] = REAL_R
+    repo = _local_cran(tmp_path)
+    monkeypatch.setattr(nativeggplot_setup, "cran_mirror", lambda: repo)
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["tavottoprobe"]})
+    body = _json(result)
+    assert body["installed"] == ["tavottoprobe"]
+    assert body["newly_added_to_library"] == ["tavottodep", "tavottoprobe"]
+    back = run_tool(REGISTRY["rollback"], ctx, {"snapshot": body["snapshot"]})
+    assert not back.is_error, back.content
+    assert list(lib.iterdir()) == []

@@ -11468,6 +11468,20 @@ def _ggplot_project_script(root: str, relative: object) -> str | None:
     return script
 
 
+def _ggplot_remembered(root: str, script: str, body: dict) -> dict:
+    """请求没给 Rscript / 包库时，用修复 Agent 为这个脚本记住的那一对（`engine.rruntime`，用户在卡上确认过）。
+
+    请求里给了的照用请求的：对话框会把记住的值预填出来，用户改了就以改的为准。"""
+    from .engine import rruntime
+
+    rel = Path(os.path.relpath(script, os.path.realpath(root))).as_posix()
+    saved = rruntime.remembered(root, rel) or {}
+    return {
+        "rscript": body.get("rscript") or saved.get("rscript"),
+        "library": body.get("library") or saved.get("library"),
+    }
+
+
 def _ggplot_setup_gate(allowed: set[str]):
     """The one door for every desktop-only ggplot2 endpoint: (error response, body)."""
     if not _desktop_initiated() or not _page_authenticated():
@@ -11501,13 +11515,14 @@ def api_native_ggplot2_start():
     script = _ggplot_project_script(root, body.get("script"))
     if script is None:
         return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
+    runtime = _ggplot_remembered(root, script, body)
     try:
-        interpreter = nativeggplot.resolve_rscript(body.get("rscript"))
+        interpreter = nativeggplot.resolve_rscript(runtime["rscript"])
     except engine_runcodes.RunError as exc:
         return _native_error(exc)
     try:
         target = nativeggplot.GgplotTarget(
-            body.get("object"), tuple(body.get("frame_pt") or ()), body.get("library")
+            body.get("object"), tuple(body.get("frame_pt") or ()), runtime["library"]
         )
         spec = engine_execspec.desktop_native_spec(
             script, interpreter=interpreter, cwd=os.fspath(Path(script).parent), project_root=root
@@ -11542,18 +11557,32 @@ def api_native_ggplot2_objects():
     script = _ggplot_project_script(root, body.get("script"))
     if script is None:
         return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
+    runtime = _ggplot_remembered(root, script, body)
     try:
-        nativeggplot.check_library(body.get("library"))
-        interpreter = nativeggplot.resolve_rscript(body.get("rscript"))
+        nativeggplot.check_library(runtime["library"])
+        interpreter = nativeggplot.resolve_rscript(runtime["rscript"])
     except ValueError as exc:
         return jsonify({"code": "bad_request", "error": str(exc)}), 400
     except engine_runcodes.RunError as exc:
         return _native_error(exc)
     try:
-        found = nativeggplot_setup.find_objects(interpreter, Path(script), body.get("library"))
+        found = nativeggplot_setup.find_objects(interpreter, Path(script), runtime["library"])
     except nativeggplot_setup.SetupError as exc:
         return jsonify(exc.payload()), 422
     return jsonify({"ok": True, **found})
+
+
+@app.get("/api/native/ggplot2/runtime")
+def api_native_ggplot2_runtime():
+    """对话框预填：这个脚本记住的 Rscript / 包库（主目录写法不转换：本机自己的页面要原路径才能再交回来）。"""
+    if not _desktop_initiated() or not _page_authenticated():
+        return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED))
+    root = str(require_project())
+    script = _ggplot_project_script(root, request.args.get("script"))
+    if script is None:
+        return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
+    runtime = _ggplot_remembered(root, script, {})
+    return jsonify({"ok": True, "rscript": runtime["rscript"], "library": runtime["library"]})
 
 
 @app.post("/api/native/ggplot2/install")
@@ -17845,6 +17874,16 @@ def _r_fix_codes() -> dict[str, tuple[str, ...]]:
     return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
 
 
+def _r_failure_packages(params: dict) -> list[str]:
+    """失败点名的包（`packages` 逗号分隔 / `package`）：进 R 修复会话的自检名单，名字过 CRAN 名正则。"""
+    from .engine import nativeggplot_setup
+
+    raw = ",".join(params[k] for k in ("packages", "package") if isinstance(params.get(k), str))
+    names = [n.strip() for n in raw.split(",")]
+    good = [n for n in names if nativeggplot_setup.PACKAGE_NAME.fullmatch(n)]
+    return list(dict.fromkeys(good))[: nativeggplot_setup.MAX_PACKAGES]
+
+
 @app.post("/api/ai/fix/r")
 def api_ai_fix_r():
     """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
@@ -17935,7 +17974,13 @@ def api_ai_fix_r():
             audit=engine_fixsession.AuditLog(),
             script_path=Path(script_abs),
             locale=body.get("locale"),
-            ctx_kwargs={"r_runtime": {"rscript": rscript, "library": library}},
+            ctx_kwargs={
+                "r_runtime": {
+                    "rscript": rscript,
+                    "library": library,
+                    "packages": _r_failure_packages(report_error.get("params") or {}),
+                }
+            },
         )
     except engine_fixsession.FixError as exc:
         if exc.code == "fix_busy":

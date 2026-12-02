@@ -32,7 +32,7 @@ READ_ONLY_OUTWARD: frozenset[str] = frozenset(
     {"check_package_availability", "search_fix_references", "read_reference"}
 )
 
-#: R 修复会话（`ctx.r_runtime` 非空，ADR 0221 修订 §十二）只开放这些：读报告 / 读文件、两个 R 工具、问与报。
+#: R 修复会话（`ctx.r_runtime` 非空，ADR 0221 修订 §十二）只开放这些：读报告 / 读文件、R 工具、回滚、问与报。
 #: Python 的试运行 / 装包 / 换环境 / 跑命令一律不给——它们会拿 Python 跑 `.R` 或改 Python 环境。
 R_SESSION_TOOLS: frozenset[str] = frozenset(
     {
@@ -44,6 +44,10 @@ R_SESSION_TOOLS: frozenset[str] = frozenset(
         "read_logs",
         "read_r_environment",
         "run_r_selftest",
+        # 第 14 期：装 R 包（每会话第一次弹卡）、记住 Rscript 与包库（每次弹卡）；两者都打快照，回滚撤销
+        "install_r_packages",
+        "set_r_runtime",
+        "rollback",
         "propose_fix",
         "ask_user",
         "prepare_diagnostics",
@@ -51,7 +55,9 @@ R_SESSION_TOOLS: frozenset[str] = frozenset(
     }
 )
 #: 只在 R 修复会话里出现的工具（`rtools.R_TOOLS` 的名字；`tests/test_fix_rtools.py` 对拍）
-R_ONLY_TOOLS: frozenset[str] = frozenset({"read_r_environment", "run_r_selftest"})
+R_ONLY_TOOLS: frozenset[str] = frozenset(
+    {"read_r_environment", "run_r_selftest", "install_r_packages", "set_r_runtime"}
+)
 
 
 def offered(name: str, ctx) -> bool:
@@ -170,6 +176,8 @@ class FixContext:
     installed_here: dict = field(default_factory=dict)
     #: `check_package_availability`（outward）：用户本会话已同意过出站查包，之后同会话不再问（ADR 0221 §三）
     package_check_approved: bool = False
+    #: R 修复会话里用户已同意装 R 包（`install_r_packages` 每个会话第一次弹卡，ADR 0221 修订 §十二-2 维护者裁决的例外）
+    r_install_approved: bool = False
     #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
     package_check: object | None = None
     #: `search_fix_references` / `read_reference`（outward）：用户本会话已同意过出站查资料，之后同会话不再问（ADR 0221 修订 §十-1）
