@@ -93,6 +93,8 @@ export interface UnhandledView {
   reason: string
   /** 这一行带的动作（矢量编辑方案：统计标注没核到原话，「按我说的加」） */
   action?: { kind: 'confirm'; item: string; op: unknown }
+  /** 原因末尾带「了解高级版 ›」行内链接（`pro_required`）；入口没上线时界面不画 */
+  learn?: boolean
 }
 
 /** 一条意见在界面上的编号：审阅页签给的（与页签一致）优先，没有就按这批意见里的位置 */
@@ -372,6 +374,7 @@ function vectorUnhandledViews(e: PlanEntry): UnhandledView[] {
       text: (VECTOR_CODES as readonly string[]).includes(u.code ?? '') ? cp(`unhandled.vector.${u.code}`, { count: u.count ?? 0, max: u.max ?? 0 }) : clip(u.reason, 80) || cp('unhandled.vector.bad_op'),
       reviewer: '',
       reason: '',
+      ...(u.code === 'pro_required' ? { learn: true } : {}),
     }
   })
 }

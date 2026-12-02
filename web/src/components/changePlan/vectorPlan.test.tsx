@@ -18,6 +18,7 @@ import type { VectorEditResult } from '@/lib/api'
 import { EngineError } from '@/lib/api'
 import { useChangePlanStore } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { useLicenseStore } from '@/store/licenseStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { emptyProject, type CanvasObject } from '@/types/document'
 
@@ -357,20 +358,52 @@ it('几何内核没装好：一条都做不了时卡上一句人话，图没有�
   expect(card.textContent).not.toContain('这台机器上的几何内核没装上') // 后端那句是写给模型的，不上界面
 })
 
-it('没有高级版时画语义图元：没能照做的一行人话（pro_required），后端那句不上界面', async () => {
-  const key = await runToReady({
-    ok: true,
-    errors: [],
-    objects: [],
-    deleted: [],
-    echo: [],
-    unhandled: [{ reason: '机理图的语义图元与通路图是高级版功能；示意图框……', code: 'pro_required' }],
-  })
-  render(<Live k={key} />)
-  const rows = qa('[data-change-plan-unhandled]').map((x) => x.textContent ?? '')
-  expect(rows).toHaveLength(1)
-  expect(rows[0]).toContain('高级版')
-  expect(rows[0]).not.toContain('示意图框……')
+it('没有高级版时画语义图元：没能照做的一行人话（pro_required）末尾带行内「了解高级版 ›」，后端那句不上界面', async () => {
+  useLicenseStore.setState({ status: { enabled: true, licensed: false, state: 'none', features: [], exp: null, email_hint: '', needs_refresh: false } })
+  const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+  try {
+    const key = await runToReady({
+      ok: true,
+      errors: [],
+      objects: [],
+      deleted: [],
+      echo: [],
+      unhandled: [{ reason: '机理图的语义图元与通路图是高级版功能；示意图框……', code: 'pro_required' }],
+    })
+    render(<Live k={key} />)
+    const rows = qa('[data-change-plan-unhandled]')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].textContent).toContain('高级版功能')
+    expect(rows[0].textContent).not.toContain('示意图框……')
+    // 链接在同一行的原因末尾（行内，不另起一行）
+    const link = rows[0].querySelector('[data-change-plan-learn-premium]') as HTMLButtonElement
+    expect(link.textContent).toContain('了解高级版')
+    expect(link.closest('span')?.textContent?.endsWith(link.textContent ?? '?')).toBe(true)
+    act(() => link.click())
+    expect(open).toHaveBeenCalledWith(expect.stringContaining('/premium/'), '_blank', 'noopener,noreferrer')
+  } finally {
+    open.mockRestore()
+    useLicenseStore.setState({ status: null })
+  }
+})
+
+it('授权入口没上线时：pro_required 那一行只有原因、没有「了解高级版」链接', async () => {
+  useLicenseStore.setState({ status: { enabled: false } })
+  try {
+    const key = await runToReady({
+      ok: true,
+      errors: [],
+      objects: [],
+      deleted: [],
+      echo: [],
+      unhandled: [{ reason: 'x', code: 'pro_required' }],
+    })
+    render(<Live k={key} />)
+    expect(qa('[data-change-plan-unhandled]')).toHaveLength(1)
+    expect(q('[data-change-plan-learn-premium]')).toBeNull()
+  } finally {
+    useLicenseStore.setState({ status: null })
+  }
 })
 
 it('模型什么都改不了：空方案卡，没能照做的各一行，码翻成人话', async () => {
