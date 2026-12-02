@@ -5,7 +5,8 @@
  * 一次次重算缩放——两边互抢，最后落地者决定图的大小，多次运行间在几档之间跳。现在：
  * - 目标是纯函数 `frameTarget`：输入「图在画布世界坐标里的外框、可视区里要放图的那一段」，输出缩放与平移；
  * - `frameWhenSettled`：等可视区尺寸停止变化约 150ms 再量一次图的世界外框、算一次目标并直接设上（不在适应模式里）；
- * - `holdFraming`：之后画布若自行「适应」（`fitted` 由假变真：换图内编辑框、打开项目、可视区变化时产品会这样做），当场改回最近一次的目标。
+ * - `holdFraming`：之后画布若自行「适应」（`fitted` 由假变真：换图内编辑框、打开项目、可视区变化时产品会这样做），当场改回最近一次的目标
+ *   （带补间的适应，补间一并掐断）。
  * 精修之后几站（助手 / 连接 AI / 导出 / 收尾）沿用同一份目标。
  */
 import { useViewportStore } from '@/store/viewportStore'
@@ -90,10 +91,31 @@ export function frameWhenSettled(region: () => Box | null, done?: () => void, qu
   }
 }
 
-/** 守卫：画布自行「适应」（`fitted` 由假变真）时当场改回最近一次的目标。返回取消函数 */
+/**
+ * 守卫：画布自行「适应」（`fitted` 由假变真）时当场（同一拍、同步）改回最近一次的目标。返回取消函数。
+ * 带补间的适应（`fitAnimated` / `fitRectAnimated`）先置 `fitted`、随后才起补间：改回之后同一拍里补间若同步落到适应结果
+ * （减少动态效果时），跟着再改回；补间的取消句柄要等它那一段同步代码走完才挂上，所以在微任务里再用 `setView`
+ * 掐断一次（否则之后几帧会把视口拖回适应结果）。
+ */
 export function holdFraming(): () => void {
+  let holding = false
   return useViewportStore.subscribe((st, prev) => {
-    if (current && st.fitted && !prev.fitted) apply(current)
+    const f = current
+    if (!f) return
+    if (st.fitted && !prev.fitted) {
+      apply(f)
+      holding = true
+      queueMicrotask(() => {
+        holding = false
+        const s = useViewportStore.getState()
+        if (current === f && (s.tweening || s.zoom !== f.zoom || s.panX !== f.panX || s.panY !== f.panY)) {
+          s.setView(f)
+          apply(f)
+        }
+      })
+      return
+    }
+    if (holding && (st.zoom !== f.zoom || st.panX !== f.panX || st.panY !== f.panY)) apply(f)
   })
 }
 
