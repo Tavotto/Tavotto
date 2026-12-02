@@ -8030,8 +8030,15 @@ def _pro_kw(ds, payload: object) -> dict:
 
 def _note_touched(ds, dkey, out: dict) -> None:
     """挂着参考图时，把这次写入动过的对象 id 记进账本（旧引擎没有这个函数就不记，交付说明里的配色核对会回「没法核对」）。"""
-    if hasattr(ds, "note_touched"):
-        ds.note_touched(dkey, out.get("changed"))
+    if not hasattr(ds, "note_touched"):
+        return
+    ids: list = []
+    # 两条写入路径回包的形状不同：编辑（`tavotto_layout_edit_apply`）给 `changed`（动过的 id），
+    # 标注（`tavotto_layout_annotate_apply`）给 `added`（新对象的 id）——都要记，否则新建的示意图框进不了账本
+    for key in ("added", "changed"):
+        for x in out.get(key) or []:
+            ids.append(x.get("id") if isinstance(x, dict) else x)
+    ds.note_touched(dkey, ids)
 
 
 def _attach_reference(out: dict, ds, dkey) -> None:

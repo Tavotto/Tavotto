@@ -1348,6 +1348,60 @@ def test_set_tokens_on_an_older_frame_after_attaching_counts_as_this_replication
     assert sc["palette_used"] == "reference" and sc["frame_override_applied"] is True
 
 
+@needs_fonts
+def test_a_kept_palette_frame_reported_in_added_by_the_annotate_path_is_counted(
+    tool, project, monkeypatch
+):
+    """Codex P2：标注写入（`tavotto_layout_annotate_apply`）回的是 `added`、没有 `changed`——这条路径回报的新对象也要进账本，交付说明才核得到。
+    （标注路径本身不收 `frame` 条目，所以这里用已有的带框级配色的框 + 假的 `commit` 回包，验的是桥对回包形状的接线。）"""
+    from tavotto.engine import layoutannotate as la
+
+    # 一个已经带框级参考配色的框（挂参考图之前写好；它本身不算这次复刻的）
+    values = ri.style_plan(ri.validate_outline(KEEP_OUTLINE)[0])["frame_tokens"]
+    _add(tool, _role_items(frame_tokens=values, title="已有"))
+    frame_id = next(
+        o["id"]
+        for o in la.open_layout(project, "组图").doc["canvases"][0]["objects"]
+        if o.get("styleTokens")
+    )
+    _attach(tool, project)
+    tool("tavotto_reference_outline", outline=KEEP_OUTLINE)
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    monkeypatch.setattr(
+        la,
+        "commit",
+        lambda *a, **k: {
+            "written": True,
+            "undo_token": "tokA",
+            "revision": "r9",
+            "added": [frame_id],
+        },
+    )
+    done = tool(
+        "tavotto_layout_annotate_apply",
+        items=[{"kind": "text", "name": "t", "text": "x"}],
+        base_revision=scene["base_revision"],
+        echo_digest="x",
+    )
+    assert "isError" not in done, done
+    assert "changed" not in done["structuredContent"]
+    sc = _finish_all(tool)["style"]
+    assert sc["palette_used"] == "reference" and sc["frame_override_applied"] is True
+
+
+def test_note_touched_takes_both_added_and_changed_ids_in_any_shape(monkeypatch):
+    from tavotto_mcp import bridge
+
+    got = []
+    fake = type("D", (), {"note_touched": staticmethod(lambda k, ids: got.append(ids))})
+    bridge._note_touched(fake, "k", {"added": ["a1"], "changed": ["c1", {"id": "c2"}]})  # noqa: SLF001
+    assert sorted(got[0]) == ["a1", "c1", "c2"]
+    got.clear()
+    bridge._note_touched(fake, "k", {"added": None})  # noqa: SLF001
+    assert got == [[]]
+    bridge._note_touched(object(), "k", {"added": ["x"]})  # noqa: SLF001 — 旧引擎没有这个函数：不动、不抛
+
+
 def test_touched_ids_are_only_recorded_while_a_reference_is_attached_and_reset_with_a_new_one():
     key = ("/p", "组图", "touch")
     ds.reset()
