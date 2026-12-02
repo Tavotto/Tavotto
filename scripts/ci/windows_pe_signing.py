@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 # 打包器经管道起本脚本（signCommand），Windows 上管道默认是系统区域编码（cp1252 / cp936）：
@@ -698,11 +698,9 @@ public static class TavottoWvt {
 }
 """
 
-_PS_SCRIPT = (
-    r"""
+_PS_SCRIPT = r"""
 param([string]$ListFile, [string]$OutFile)
 $ErrorActionPreference = 'Stop'
-$wvt = $null  # $null = 还没编；$false = 编不出（之后的 Catalog 文件 embedded_status 留空 → judge 拒绝）
 $rows = New-Object System.Collections.Generic.List[object]
 foreach ($p in [System.IO.File]::ReadAllLines($ListFile, [System.Text.UTF8Encoding]::new($false))) {
   if (-not $p) { continue }
@@ -711,31 +709,42 @@ foreach ($p in [System.IO.File]::ReadAllLines($ListFile, [System.Text.UTF8Encodi
   if ($s.SignerCertificate) { $signer = $s.SignerCertificate.Subject }
   $ts = ''
   if ($s.TimeStamperCertificate) { $ts = $s.TimeStamperCertificate.Subject }
-  $kind = [string]$s.SignatureType
-  $es = $null
-  $esigner = ''
-  if ($kind -eq 'Catalog') {
-    # 目录命中不证明证书表完好：独立验随文件走的那份内嵌签名（只对 Catalog 的采，其余已由上面那次判过）
-    if ($null -eq $wvt) {
-      try { Add-Type -TypeDefinition @'
+  $rows.Add([pscustomobject]@{ path = $p; status = [string]$s.Status; signer = $signer; timestamper = $ts; message = [string]$s.StatusMessage; kind = [string]$s.SignatureType })
+}
+$json = ConvertTo-Json -InputObject $rows.ToArray() -Depth 3 -Compress
+[System.IO.File]::WriteAllText($OutFile, $json, [System.Text.UTF8Encoding]::new($false))
+exit 0
+"""
+
+#: 只验**随文件走的那份内嵌签名**（不查目录）：WinVerifyTrust + CreateFromSignedFile。与 Catalog 无关，
+#: 可以对任意文件调用（`embedded_verdicts()`）。编不出 P/Invoke 定义、单个文件出异常都只把那一项留空
+#: （judge 当「没拿到内嵌判定」拒绝），不让整批失败。
+_EMBEDDED_PS_SCRIPT = (
+    r"""
+param([string]$ListFile, [string]$OutFile)
+$ErrorActionPreference = 'Stop'
+$wvt = $false
+try { Add-Type -TypeDefinition @'
 """
     + _WVT_CSHARP
     + r"""
-'@ -ErrorAction Stop; $wvt = $true } catch { $wvt = $false; [Console]::Error.WriteLine("WinVerifyTrust 定义失败：$_") }
-    }
-    $es = ''
-    if ($wvt) {
-      try {
-        $rc = [TavottoWvt]::Verify($p)
-        if ($rc -eq 0) { $es = 'Valid' } else { $es = ('0x{0:X8}' -f $rc) }
-      } catch { $es = '' }
-    }
+'@ -ErrorAction Stop; $wvt = $true } catch { [Console]::Error.WriteLine("WinVerifyTrust 定义失败：$_") }
+$rows = New-Object System.Collections.Generic.List[object]
+foreach ($p in [System.IO.File]::ReadAllLines($ListFile, [System.Text.UTF8Encoding]::new($false))) {
+  if (-not $p) { continue }
+  $es = ''
+  if ($wvt) {
     try {
-      $esigner = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
-        [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($p)).Subject
-    } catch { $esigner = '' }
+      $rc = [TavottoWvt]::Verify($p)
+      if ($rc -eq 0) { $es = 'Valid' } else { $es = ('0x{0:X8}' -f $rc) }
+    } catch { $es = '' }
   }
-  $rows.Add([pscustomobject]@{ path = $p; status = [string]$s.Status; signer = $signer; timestamper = $ts; message = [string]$s.StatusMessage; kind = $kind; embedded_status = $es; embedded_signer = $esigner })
+  $esigner = ''
+  try {
+    $esigner = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+      [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($p)).Subject
+  } catch { $esigner = '' }
+  $rows.Add([pscustomobject]@{ path = $p; embedded_status = $es; embedded_signer = $esigner })
 }
 $json = ConvertTo-Json -InputObject $rows.ToArray() -Depth 3 -Compress
 [System.IO.File]::WriteAllText($OutFile, $json, [System.Text.UTF8Encoding]::new($false))
@@ -783,14 +792,12 @@ def _powershell() -> str:
     raise SystemExit("找不到 PowerShell（verify 只能在 Windows 上跑：签名由 Windows 自己判）")
 
 
-def collect_signatures(root: Path, pes: list[PEInfo]) -> list[SigRecord]:
-    """一次起一个 PowerShell 进程，批量 Get-AuthenticodeSignature。路径经 UTF-8 文件传（含 `$`、中文）。"""
+def _run_ps(script: str, paths: list[str]) -> str:
+    """起一个 PowerShell 进程跑 script；路径经 UTF-8 文件传（含 `$`、中文），结果读回 JSON 文本。"""
     with tempfile.TemporaryDirectory(prefix="tavotto-verify-") as tmp:
         t = Path(tmp)
-        (t / "check.ps1").write_text(_PS_SCRIPT, encoding="utf-8-sig")
-        (t / "list.txt").write_text(
-            "\n".join(str(root / p.rel) for p in pes) + "\n", encoding="utf-8"
-        )
+        (t / "check.ps1").write_text(script, encoding="utf-8-sig")
+        (t / "list.txt").write_text("\n".join(paths) + "\n", encoding="utf-8")
         argv = [
             _powershell(),
             "-NoProfile",
@@ -807,7 +814,46 @@ def collect_signatures(root: Path, pes: list[PEInfo]) -> list[SigRecord]:
         rc = subprocess.run(argv).returncode
         if rc != 0:
             raise SystemExit(f"PowerShell 判签名失败（退出码 {rc}）")
-        return parse_ps_output((t / "out.json").read_text(encoding="utf-8-sig"), root)
+        return (t / "out.json").read_text(encoding="utf-8-sig")
+
+
+def parse_embedded_output(text: str) -> dict[str, tuple[str, str]]:
+    """`_EMBEDDED_PS_SCRIPT` 的 JSON → {路径: (embedded_status, embedded_signer)}。"""
+    data = json.loads(text.lstrip("\ufeff") or "[]")
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list):
+        raise ValueError(f"PowerShell 输出不是数组：{type(data).__name__}")
+    return {
+        str(row["path"]): (
+            str(row.get("embedded_status") or ""),
+            str(row.get("embedded_signer") or ""),
+        )
+        for row in data
+    }
+
+
+def embedded_verdicts(paths: list[Path]) -> dict[str, tuple[str, str]]:
+    """只验内嵌签名（不查目录），键是传入路径的 `str()`。status：Valid / HRESULT 十六进制 / 空串（没采到）。"""
+    if not paths:
+        return {}
+    return parse_embedded_output(_run_ps(_EMBEDDED_PS_SCRIPT, [str(p) for p in paths]))
+
+
+def collect_signatures(root: Path, pes: list[PEInfo]) -> list[SigRecord]:
+    """批量 Get-AuthenticodeSignature；Windows 报 Catalog 的再经 `embedded_verdicts()` 独立验内嵌签名。"""
+    records = parse_ps_output(_run_ps(_PS_SCRIPT, [str(root / p.rel) for p in pes]), root)
+    catalog = [r for r in records if r.kind == "Catalog"]
+    if not catalog:
+        return records
+    emb = embedded_verdicts([root / r.rel for r in catalog])
+    out = []
+    for r in records:
+        if r.kind == "Catalog":
+            status, signer = emb.get(str(root / r.rel), ("", ""))
+            r = replace(r, embedded_status=status, embedded_signer=signer)
+        out.append(r)
+    return out
 
 
 def cmd_verify(args: argparse.Namespace) -> int:

@@ -624,10 +624,11 @@ def test_parse_ps_output_relativises_and_accepts_a_single_object(tmp_path):
         wps.parse_ps_output('"oops"', root)
 
 
-def test_ps_script_checks_the_embedded_signature_of_catalog_files_without_catalogs():
-    ps, cs = wps._PS_SCRIPT, wps._WVT_CSHARP
-    assert "if ($kind -eq 'Catalog')" in ps and "[TavottoWvt]::Verify($p)" in ps
+def test_ps_script_checks_the_embedded_signature_without_catalogs():
+    ps, cs = wps._EMBEDDED_PS_SCRIPT, wps._WVT_CSHARP
+    assert "[TavottoWvt]::Verify($p)" in ps
     assert "CreateFromSignedFile($p)" in ps and "embedded_status = $es" in ps
+    assert cs in ps, "P/Invoke 定义原样编进那段 PowerShell"
     assert "00AAC56B-CD44-11d0-8CC2-00C04FC295EE" in cs, "WINTRUST_ACTION_GENERIC_VERIFY_V2"
     for line in (
         "d.dwUnionChoice = 1;",  # WTD_CHOICE_FILE：不查目录
@@ -638,6 +639,60 @@ def test_ps_script_checks_the_embedded_signature_of_catalog_files_without_catalo
     ):
         assert line in cs, line
     assert "signtool" not in ps.lower()
+
+
+def test_parse_embedded_output_and_empty_fields_mean_not_collected():
+    rows = [
+        {"path": "C:/t/a.dll", "embedded_status": "Valid", "embedded_signer": MS},
+        {"path": "C:/t/b.dll", "embedded_status": "", "embedded_signer": None},
+    ]
+    assert wps.parse_embedded_output("\ufeff" + json.dumps(rows)) == {
+        "C:/t/a.dll": ("Valid", MS),
+        "C:/t/b.dll": ("", ""),
+    }
+    assert wps.parse_embedded_output(json.dumps(rows[0])) == {"C:/t/a.dll": ("Valid", MS)}
+
+
+def test_collect_signatures_asks_embedded_verdicts_only_for_catalog_files(tmp_path, monkeypatch):
+    """verify 的接线：只有 Windows 报 Catalog 的文件才走 embedded_verdicts()，结果并进那条记录。"""
+    root = tmp_path
+    calls = []
+
+    def fake_run_ps(script, paths):
+        calls.append((script, list(paths)))
+        if script is wps._PS_SCRIPT:
+            return json.dumps(
+                [
+                    {
+                        "path": paths[0],
+                        "status": "Valid",
+                        "signer": OWN,
+                        "timestamper": TS,
+                        "message": "",
+                        "kind": "Authenticode",
+                    },
+                    {
+                        "path": paths[1],
+                        "status": "Valid",
+                        "signer": MS_CATALOG,
+                        "timestamper": "",
+                        "message": "",
+                        "kind": "Catalog",
+                    },
+                ]
+            )
+        assert script is wps._EMBEDDED_PS_SCRIPT
+        return json.dumps([{"path": paths[0], "embedded_status": "Valid", "embedded_signer": MS}])
+
+    monkeypatch.setattr(wps, "_run_ps", fake_run_ps)
+    recs = wps.collect_signatures(root, [_pe("a.pyd"), _pe("VCRUNTIME140.dll")])
+    assert [c[1] for c in calls] == [
+        [str(root / "a.pyd"), str(root / "VCRUNTIME140.dll")],
+        [str(root / "VCRUNTIME140.dll")],
+    ]
+    assert recs[0].embedded_status is None
+    assert (recs[1].embedded_status, recs[1].embedded_signer) == ("Valid", MS)
+    assert wps.judge([_pe("a.pyd"), _pe("VCRUNTIME140.dll")], recs, OWN, 1).ok
 
 
 def test_ps_script_reads_paths_literally_and_reports_the_signature_type():
@@ -659,6 +714,84 @@ def _cert_table(data: bytes) -> tuple[int, int]:
     magic = struct.unpack_from("<H", data, lf + 24)[0]
     dd = lf + 24 + (96 if magic == 0x10B else 112) + 4 * 8
     return struct.unpack_from("<II", data, dd)
+
+
+_SPC_INDIRECT_DATA_OID = bytes.fromhex("060a2b0601040182370201 04".replace(" ", ""))
+
+
+def _damage_certificate_table(data: bytes) -> bytes:
+    """只改证书表里 PKCS#7 的字节：WIN_CERTIFICATE 头（前 8 字节）与映像都不动。
+
+    改三处：被签名的 SpcIndirectData 内容里（签名必然对不上）、PKCS#7 中段与三分之二处（内嵌证书 /
+    签名值一带）——任何一处都足以让内嵌签名不再有效；断言只要求「不是有效」。
+    """
+    off, size = _cert_table(data)
+    assert size > 256 and off + size <= len(data), (off, size, len(data))
+    lo, hi = off + 8, off + size - 8  # 跳过头部；末尾最多 7 字节可能是 8 字节对齐的填充
+    spots = []
+    oid = data.find(_SPC_INDIRECT_DATA_OID, lo, hi)
+    if oid >= 0:
+        spots.append(oid + len(_SPC_INDIRECT_DATA_OID) + 24)
+    spots += [lo + (hi - lo) // 2, lo + (hi - lo) * 2 // 3]
+    bad = bytearray(data)
+    for at in spots:
+        for i in range(max(at, lo), min(at + 8, hi)):
+            bad[i] ^= 0xFF
+    assert bad[:lo] == data[:lo], "映像与 WIN_CERTIFICATE 头一个字节都不许动"
+    assert bad != bytearray(data)
+    return bytes(bad)
+
+
+def _interpreter_signed_sample() -> Path:
+    """当前解释器自带的、带内嵌签名的 PE（python.org 的发行版都带 PSF / 微软的内嵌签名）。"""
+    base = Path(sys.base_prefix)
+    cands = [
+        base / "python.exe",
+        *sorted(base.glob("python3*.dll")),
+        *sorted(base.glob("vcruntime140*.dll")),
+        *sorted((base / "DLLs").glob("*.pyd")),
+    ]
+    for c in cands:
+        info = wps.read_pe(c, c.name) if c.is_file() else None
+        if info is not None and info.signed and not info.malformed:
+            return c
+    pytest.fail(
+        f"{base} 下没有带内嵌签名的 PE（找过 {len(cands)} 个）——这条用例假设解释器是 python.org 的发行版，"
+        "环境与假设不符"
+    )
+
+
+@pytest.mark.skipif(os.name != "nt", reason="WinVerifyTrust 只在 Windows 上有")
+def test_embedded_verdicts_really_runs_wintrust_on_a_damaged_certificate_table(tmp_path, capsys):
+    """必跑（Windows 上不许 skip）：P/Invoke 的 WinVerifyTrust 路径真的执行，且分得出好坏。
+
+    a) 解释器自带的签名文件原样复制 → 内嵌签名有效、签名者在上游闭集 → 当 Catalog 记录喂给 judge 通过；
+    b) 只改证书表里 PKCS#7 的字节 → 内嵌签名不是有效 → judge 拒绝。
+    """
+    sample = _interpreter_signed_sample()
+    data = sample.read_bytes()
+    a = write(tmp_path / "a", sample.name, data)
+    b = write(tmp_path / "b", sample.name, _damage_certificate_table(data))
+    got = wps.embedded_verdicts([a, b])
+    with capsys.disabled():
+        print(f"\n[必跑] 样本 {sample}")
+        print(f"  a 原样：{got.get(str(a))}")
+        print(f"  b 证书表被改：{got.get(str(b))}")
+    status_a, signer_a = got[str(a)]
+    status_b, signer_b = got[str(b)]
+    assert status_a == "Valid", got
+    assert wps.upstream_match(signer_a), signer_a
+    assert status_b != "Valid", got
+
+    def as_catalog(rel, status, signer):
+        return _rec(
+            rel, MS_CATALOG, "", kind="Catalog", embedded_status=status, embedded_signer=signer
+        )
+
+    v_a = wps.judge([_pe(sample.name)], [as_catalog(sample.name, status_a, signer_a)], OWN, 0)
+    assert v_a.ok, v_a.failures
+    v_b = wps.judge([_pe(sample.name)], [as_catalog(sample.name, status_b, signer_b)], OWN, 0)
+    assert not v_b.ok, (got, v_b.failures)
 
 
 def _find_catalog_sample() -> Path | None:
@@ -703,13 +836,8 @@ def test_catalog_file_with_a_damaged_certificate_table_is_rejected_on_windows(tm
 
     good = tmp_path / "good"
     write(good, sample.name, data)
-    bad_bytes = bytearray(data)
-    mid = off + size // 2  # 证书表中段：落在内嵌证书或签名内容里，不是末尾的对齐填充
-    for i in range(mid, mid + 16):
-        bad_bytes[i] ^= 0xFF
-    assert bad_bytes[:off] == data[:off], "映像（证书表之前的字节）一个都不许动"
     bad = tmp_path / "bad"
-    write(bad, sample.name, bytes(bad_bytes))
+    write(bad, sample.name, _damage_certificate_table(data))
 
     verdicts = {}
     for label, root in (("a 原样", good), ("b 证书表被改", bad)):
