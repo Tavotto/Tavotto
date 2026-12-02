@@ -2157,6 +2157,120 @@ export default interface Resources {
         "waitLegend": "拖动图例后继续",
         "waitTitle": "调大标题字号后继续"
       },
+      "story": {
+        "assistant": {
+          "exampleShort": "标题常规字重",
+          "exampleTodo": "坐标轴标题改为常规字重",
+          "lead": "接入自己的 AI 后，助手可以按要求修改这张图。",
+          "playing": "示例播放中",
+          "replay": "重播示例",
+          "rest": "右侧为一段示例。",
+          "restNarrow": "加宽窗口后可查看示例演示。"
+        },
+        "back": "返回",
+        "continue": "继续",
+        "data": {
+          "lead": "请先选择已有的材料。",
+          "optData": "只有数据，还没有图",
+          "optDataHint": "以示例数据 {{name}} 体验完整流程",
+          "optScript": "已有绘图脚本，需要精修",
+          "optScriptHint": "以示例脚本 {{name}} 体验完整流程",
+          "rest": "后续每一步都围绕同一张图展开，直到可以投稿。"
+        },
+        "export": {
+          "lead": "导出投稿所需的文件。",
+          "run": "导出",
+          "where": "导出入口位于右上角的「导出」按钮。",
+          "whereNarrow": "正式使用时，导出入口位于工作台右上角。"
+        },
+        "figure": {
+          "lead": "选择一种画法。",
+          "rest": "同一份数据，四种呈现方式。",
+          "use": "使用此图"
+        },
+        "finish": {
+          "doneAssistantDemo": "助手示例：{{todo}}",
+          "doneConnect": "已连接 {{name}}",
+          "doneData": "读入 {{name}}",
+          "doneExport": "导出 PDF 与 PNG",
+          "doneFigure": "选定画法：{{name}}",
+          "doneLegend": "图例移至{{spot}}",
+          "doneScript": "打开并运行 {{name}}",
+          "doneYlabel": "纵轴标题改为 {{text}}",
+          "lead": "示例已完成。",
+          "primaryData": "选择数据文件夹",
+          "primaryReturn": "回到{{name}}",
+          "primaryScript": "导入我的脚本",
+          "restData": "接下来请使用自己的数据。",
+          "restScript": "接下来请导入自己的脚本。"
+        },
+        "legend": {
+          "lead": "图例遮挡了数据曲线。",
+          "opt0": "右下角",
+          "opt0Hint": "坐标区内右下方的空白处",
+          "opt1": "下方居中",
+          "opt1Hint": "坐标区内下方中部的空白处",
+          "rest": "请为图例选择一个不遮挡数据的位置。"
+        },
+        "live": {
+          "answer": "可直接使用",
+          "copied": "已复制",
+          "copy": "复制",
+          "dataDone": "已改为「{{text}}」。",
+          "dataDoneLead": "纵轴标题已补全单位。",
+          "dataLead": "纵轴标题缺少单位。",
+          "dataPick": "请先在图上点选纵轴标题。",
+          "dataPickNarrow": "正式使用时，在图中选中纵轴标题并改为下列写法即可。",
+          "dataRender": "正在按新的标题重画。",
+          "dataStill": "检查仍提示纵轴标题缺少单位，请改成下面的写法。",
+          "dataType": "请将下列写法粘贴至右栏「内容」框。",
+          "exportDone": "已导出到示例项目的 export 文件夹。",
+          "exportRunning": "正在导出。",
+          "legendMoved": "图例已移开",
+          "lostExited": "已退出图内编辑，请双击图重新进入。",
+          "lostTool": "请先在画布下方工具条里切回「选择」工具。",
+          "scriptDoneLead": "图例已移开。",
+          "scriptLead": "图例遮挡了数据曲线。",
+          "scriptMove": "请把图例拖到右下角的空白处。",
+          "scriptMoveNarrow": "正式使用时，将图例拖至右下角空白处即可。",
+          "scriptRender": "正在按新的位置重画。",
+          "scriptStill": "图例仍压住曲线，请拖到右下角的空白处。"
+        },
+        "note": {
+          "doneNote": "添加文字说明「{{text}}」",
+          "lead": "为这张图加一处文字说明。",
+          "phaseDone": "已添加「{{text}}」，可在右侧继续修改。",
+          "phasePlace": "再在图上点一下要放文字的位置。",
+          "phaseTool": "请先点画布下方工具条里的「T」。",
+          "phaseToolNarrow": "正式使用时，用画布下方工具条里的「T」即可添加。",
+          "phaseType": "在右侧「文字」框里输入说明，例如 n = 3。",
+          "redo": "重来",
+          "skipStep": "跳过这一步"
+        },
+        "open": {
+          "lead": "脚本已运行，图已显示在画布上。",
+          "leadNarrow": "脚本已运行，图已生成。",
+          "rest": "此后的修改保存在排版中，不改动原脚本。"
+        },
+        "routeLabel": "从数据到投稿的五站",
+        "script": {
+          "lead": "Tavotto 已在项目中找到绘图脚本。",
+          "rest": "打开并运行后，图会显示在画布上。",
+          "restNarrow": "打开并运行后，即可在工作台中编辑这张图。",
+          "run": "打开并运行"
+        },
+        "skipAll": "跳过，直接进入工作台",
+        "skipAllDone": "直接进入工作台",
+        "station": {
+          "assistant": "助手",
+          "data": "数据",
+          "export": "导出",
+          "figure": "出图",
+          "open": "打开",
+          "refine": "精修",
+          "script": "脚本"
+        }
+      },
       "title": {
         "controlTip": "点 + 或输入更大的字号",
         "controlsLabel": "标题字号",

@@ -4938,6 +4938,28 @@ export async function createOnboardingExample(body: { id: string; patches: unkno
 }
 
 /**
+ * 新手引导结束 / 离开时关掉并删掉引导的示例副本（ADR 0229 §3a，`POST /api/onboarding-stage/close`）。副本与用户的项目无关，
+ * 不带项目头；不等结果、失败静默（后端启动时还会再清扫一次）。
+ */
+const ONBOARDING_STAGE_CLOSE = '/api/onboarding-stage/close'
+export function closeOnboardingStage(): void {
+  try {
+    void fetch(ONBOARDING_STAGE_CLOSE, { method: 'POST' }).catch(() => undefined)
+  } catch {
+    /* 没有 fetch 的环境：交给后端启动清扫 */
+  }
+}
+
+/** 页面卸载（`pagehide`）时尽力关一次副本：卸载中的页面只能用 `sendBeacon`，发不出去就算了 */
+export function closeOnboardingStageOnUnload(): void {
+  try {
+    navigator.sendBeacon?.(ONBOARDING_STAGE_CLOSE)
+  } catch {
+    /* 同上 */
+  }
+}
+
+/**
  * 一键排版方案卡的整版预览（状态中立，走导出管线，不登记不提交）：一份画布描述 → 一张 PNG。
  * 失败抛带稳定 code 的 `EngineError`（`change_plan_render_failed` 等）；调用方一律兜底，不卡住。
  */

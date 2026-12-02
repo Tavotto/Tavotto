@@ -1,0 +1,324 @@
+/*
+ * 故事线新手引导（ADR 0229）的舞台色与几段安静过渡。
+ *
+ * 舞台的渐变光带：现有 token 调不出「暖杏 → 雾灰」这种两色空气感（`--color-warn` 混出来浅色发旧、深色发橄榄绿），
+ * 这里用了几个引导专用的值，只在 `[data-story]` 里生效：
+ *   浅色  #F4E7D7（暖杏纸色）→ #E9ECF0（雾灰）；
+ *   深色  #6A5540（通透一些的暖铜）→ #2B2A2E（桌面炭灰）。
+ */
+[data-story] {
+  --story-glow-a: #f4e7d7;
+  --story-glow-b: #e9ecf0;
+  --story-window-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 18px 48px -12px rgba(40, 30, 18, 0.16), 0 2px 6px rgba(40, 30, 18, 0.05);
+  --story-option-lift: 0 4px 16px rgba(28, 22, 14, 0.07), 0 1px 2px rgba(28, 22, 14, 0.04);
+  /* 次要文字的三档：没到的站名、「返回」、「跳过」（深色下各提一档，免得沉进底色） */
+  --story-todo: var(--color-ink-faint);
+  --story-back: var(--color-ink-2);
+  --story-skip: var(--color-ink-3);
+  /* 大卡片图标的墨色：浅色 ink-2；深色提一档到 ink，辅线不发闷 */
+  --story-icon-ink: var(--color-ink-2);
+  /* 不可用的主按钮文字：深色下提一档 */
+  --story-disabled-ink: var(--color-ink-faint);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story] {
+    --story-glow-a: #6a5540;
+    --story-glow-b: #2b2a2e;
+    --story-todo: var(--color-ink-3);
+    --story-back: var(--color-ink);
+    --story-skip: var(--color-ink-2);
+    --story-icon-ink: var(--color-ink);
+    --story-disabled-ink: var(--color-ink-3);
+    --story-window-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 18px 48px -12px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --story-option-lift: 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+}
+:root[data-theme='dark'] [data-story] {
+  --story-glow-a: #6a5540;
+  --story-glow-b: #2b2a2e;
+  --story-todo: var(--color-ink-3);
+  --story-back: var(--color-ink);
+  --story-skip: var(--color-ink-2);
+  --story-icon-ink: var(--color-ink);
+  --story-disabled-ink: var(--color-ink-3);
+  --story-window-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 18px 48px -12px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --story-option-lift: 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+/* 小图：浅色主题用深轴线那份，深色主题用浅轴线那份 */
+[data-story] .story-dark-only {
+  display: none;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story] .story-dark-only {
+    display: block;
+  }
+  :root:not([data-theme='light']) [data-story] .story-light-only {
+    display: none;
+  }
+}
+:root[data-theme='dark'] [data-story] .story-dark-only {
+  display: block;
+}
+:root[data-theme='dark'] [data-story] .story-light-only {
+  display: none;
+}
+
+[data-story-route-bar] {
+  transition: left 360ms var(--ease-pop), top 360ms var(--ease-pop), width 360ms var(--ease-pop);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-story-route-bar] {
+    transition: none;
+  }
+}
+
+/* 舞台里那扇真工作台：里面第一帧画好（`tavotto-stage-ready`）才淡入，不露加载过程；镜头移动见 StageFrame */
+[data-story-window] {
+  opacity: 0;
+  /* 镜头：站与站之间一次平移 / 缩放，统一缓动 */
+  transition:
+    opacity 420ms var(--ease-pop),
+    transform 620ms var(--ease-pop),
+    width 620ms var(--ease-pop),
+    height 620ms var(--ease-pop);
+  will-change: transform;
+}
+[data-story-window][data-ready='1'] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-story-window] {
+    transition: none;
+  }
+}
+
+/*
+ * 左边大卡片的图标（`StoryIcons.tsx`）。三种状态：
+ * - 出现：按顺序画出来（stroke-dashoffset 1 → 0，pathLength = 1；纸片淡入、点弹出），只播一次；
+ * - 静止未选中：克制——琥珀色那几样半透（`.si-amber` 0.5）；
+ * - 悬停 / 选中：琥珀色点亮（1），并做一次小动作。缓动 --ease-pop，时长 240–620ms，不循环。
+ */
+.story-icon {
+  color: var(--story-icon-ink);
+}
+.story-icon .si-amber {
+  opacity: 0.5;
+  transition: opacity 240ms var(--ease-pop);
+}
+button:hover .story-icon .si-amber,
+button[aria-pressed='true'] .story-icon .si-amber {
+  opacity: 1;
+}
+.story-icon [pathLength] {
+  stroke-dasharray: 1;
+}
+
+/* 1. 只有数据：表格轻浮入 → 点按横坐标依次弹出 → 曲线一笔画出 → 误差带淡入；选中：表格退后变淡，两颗点轻弹 */
+.story-icon-data .si-sheet {
+  transition: opacity 280ms var(--ease-pop), transform 280ms var(--ease-pop);
+  animation: si-float-in 360ms var(--ease-pop) both;
+}
+.story-icon-data .si-axis {
+  animation: si-draw 420ms var(--ease-pop) 120ms both;
+}
+.story-icon-data .si-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: si-pop 300ms var(--ease-pop) both;
+  animation-delay: calc(220ms + var(--i) * 45ms);
+}
+.story-icon-data .si-curve {
+  animation: si-draw 560ms var(--ease-pop) 480ms both;
+}
+.story-icon-data .si-band {
+  animation: si-band-in 320ms var(--ease-pop) 860ms both;
+}
+button:hover .story-icon-data .si-sheet,
+button[aria-pressed='true'] .story-icon-data .si-sheet {
+  opacity: 0.55;
+  transform: translate(-1.5px, -1px);
+}
+button:hover .story-icon-data .si-key,
+button[aria-pressed='true'] .story-icon-data .si-key {
+  animation: si-bounce 380ms var(--ease-pop) both;
+  animation-delay: calc(var(--i) * 40ms);
+}
+
+/* 2. 已有绘图脚本：脚本页淡入、代码条从左依次展开 → 成图卡从左下滑到位、主曲线画出；选中：两张纸轻轻错开 */
+.story-icon-script .si-page,
+.story-icon-script .si-card {
+  transition: transform 300ms var(--ease-pop);
+}
+.story-icon-script .si-page {
+  animation: si-fade 280ms var(--ease-pop) both;
+}
+.story-icon-script .si-bar {
+  animation: si-draw 300ms var(--ease-pop) both;
+  animation-delay: calc(140ms + var(--i) * 60ms);
+}
+.story-icon-script .si-bar-dot {
+  animation: si-fade 200ms var(--ease-pop) 380ms both;
+}
+.story-icon-script .si-card {
+  animation: si-card-in 420ms var(--ease-pop) 360ms both;
+}
+.story-icon-script .si-curve {
+  animation: si-draw 520ms var(--ease-pop) 620ms both;
+}
+.story-icon-script .si-band {
+  animation: si-band-in 300ms var(--ease-pop) 960ms both;
+}
+button:hover .story-icon-script .si-page,
+button[aria-pressed='true'] .story-icon-script .si-page {
+  transform: translateX(-1.5px);
+}
+button:hover .story-icon-script .si-card,
+button[aria-pressed='true'] .story-icon-script .si-card {
+  transform: translate(1.5px, -1.5px);
+}
+
+/* 3 / 4. 图例：坐标轴与曲线画出 → 图例落位；选中：曲线退暗，图例点亮（右下角那枚轻弹落定，下方居中那条从中心舒展） */
+.story-icon-legend .si-axis,
+.story-icon-legend .si-curve-a,
+.story-icon-legend .si-curve-b {
+  animation: si-draw 480ms var(--ease-pop) both;
+}
+.story-icon-legend .si-curve-b {
+  animation-delay: 80ms;
+}
+.story-icon-legend .si-curves {
+  transition: opacity 260ms var(--ease-pop);
+}
+.story-icon-legend .si-legend {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: si-fade 280ms var(--ease-pop) 420ms both;
+}
+button:hover .story-icon-legend .si-curves,
+button[aria-pressed='true'] .story-icon-legend .si-curves {
+  opacity: 0.55;
+}
+button:hover .story-icon-legend-right .si-legend,
+button[aria-pressed='true'] .story-icon-legend-right .si-legend {
+  animation: si-drop 420ms var(--ease-pop) both;
+}
+button:hover .story-icon-legend-center .si-legend,
+button[aria-pressed='true'] .story-icon-legend-center .si-legend {
+  animation: si-spread 420ms var(--ease-pop) both;
+}
+
+/* 5. 收尾回顾的小勾：圆环顺时针画合，再勾出对勾，带一次很轻的回弹；一行接一行 */
+.story-icon-check {
+  transform-origin: center;
+  animation: si-settle 300ms var(--ease-pop) both;
+  animation-delay: calc(420ms + var(--i) * 70ms);
+}
+.story-icon-check .si-ring {
+  animation: si-draw 260ms var(--ease-pop) both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+.story-icon-check .si-tick {
+  animation: si-draw 180ms var(--ease-pop) both;
+  animation-delay: calc(240ms + var(--i) * 70ms);
+}
+
+@keyframes si-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes si-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes si-float-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@keyframes si-band-in {
+  from {
+    fill-opacity: 0;
+  }
+}
+@keyframes si-pop {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+@keyframes si-bounce {
+  45% {
+    transform: scale(1.22);
+  }
+}
+@keyframes si-card-in {
+  from {
+    opacity: 0;
+    transform: translate(-5px, 3px);
+  }
+}
+@keyframes si-drop {
+  from {
+    transform: translateY(-3px) scale(0.92);
+  }
+  60% {
+    transform: translateY(0.5px) scale(1.02);
+  }
+}
+@keyframes si-spread {
+  from {
+    transform: scaleX(0.82);
+  }
+}
+@keyframes si-settle {
+  50% {
+    transform: scale(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-icon,
+  .story-icon * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* 换站：左边先到（标题、选项、按钮依次轻轻浮上来，共约 320ms），右边镜头同时开始移动、620ms 落定，指示圈在镜头落定前后出现 */
+/* 只在进站那一下：进场放完就给容器打上 data-entered，之后站内新出现 / 位次变化的子项不再触发进场
+   （以前按 :nth-child 给延迟，站内一插入「重来」或答案行，后面兄弟的位次一变，动画属性跟着变，标题会重播一次进场——这就是左栏「闪」） */
+.story-step-in:not([data-entered]) > * {
+  animation: story-step-in 320ms var(--ease-pop) both;
+}
+.story-step-in:not([data-entered]) > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.story-step-in:not([data-entered]) > :nth-child(n + 3) {
+  animation-delay: 120ms;
+}
+@keyframes story-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-step-in > * {
+    animation: none;
+  }
+}
+
+/* 大屏：左栏的排版整体放大一档（标题、选项、按钮、站名线路同步），与右边的画面比例相称 */
+@media (min-width: 1900px) {
+  [data-story-left] {
+    zoom: 1.15;
+  }
+}
+@media (min-width: 2400px) {
+  [data-story-left] {
+    zoom: 1.3;
+  }
+}

@@ -1,0 +1,247 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { PRODUCT_NAME } from '@/lib/brand'
+import { prefersReducedMotion } from '@/lib/motion'
+import { cn } from '@/lib/utils'
+import { useUiStore } from '@/store/uiStore'
+import {
+  messageFrom,
+  postToStage,
+  STAGE_COMMAND,
+  STAGE_PROGRESS,
+  STAGE_READY,
+  STAGE_RECTS,
+  STAGE_SETTLED,
+  type Box,
+  type Moment,
+  type StageCommand,
+  type StageFocus,
+  type StageProgress,
+  type StageTarget,
+  type StageTemplate,
+} from '@/onboardingStage/protocol'
+import { BASE_W, cameraFor, isDialogCamera, moveDuration, quantizeBox, windowHeight, type Cam, type StageCamera } from './stageCamera'
+
+/** 画框：舞台上、左两边一致的暖色留白，工作台的左上圆角落在画框里 */
+const FRAME = 22
+/** 画框的最大宽度（屏幕像素）：超过的部分变成画框上、左两边相等的暖色留白 */
+const CAP_W = 1500
+
+
+/** 舞台页地址：同源、同一份构建产物（主入口按查询参数分流，ADR 0229 §2）；外观跟着外面这一扇窗 */
+const stageSrc = (theme: string): string => `/?stage=1&theme=${encodeURIComponent(theme)}`
+
+/**
+ * 舞台里那扇窗：一个同源 iframe，里面跑的是**真工作台本身**（`/?stage=1` → `onboardingStage/`），不是照着画的一份。
+ * 这里管三件事：画框（上、左暖色留白，圆角窗口落在框里）；把「此刻是哪一步」发进去（`protocol.postToStage`）；当镜头——
+ * 以接近原大的比例显示，平移 / 缩放到这一站要用的那一块，其余落在画面外（取景计算在 `stageCamera.ts`）。
+ *
+ * 视口宽 1280（真工作台的宽布局），高随镜头：每一站整扇窗正好铺满画框，贴底的数据条、浮动工具条完整在画面里；
+ * 换站时高度和镜头一起过渡（真界面跟着重排，像窗口被拉高了一点）。
+ * 里面第一帧画好之前窗是透明的（等舞台报 ready），用户看不到任何加载过程。收消息一律经 `protocol.messageFrom`（同源 + 来自自己那扇
+ * iframe + 形状对）。
+ */
+export function StageFrame({
+  moment,
+  preview,
+  story,
+  focus,
+  target,
+  pressing,
+  camera,
+  interactive = false,
+  reset = 0,
+  live = null,
+  demo = 0,
+  capsRev = '',
+  realCaps = false,
+  finale = false,
+  prefetch = false,
+  onProgress,
+}: {
+  moment: Moment
+  preview: string | null
+  story: string | null
+  focus: StageFocus
+  target: StageTarget
+  pressing: boolean
+  camera: StageCamera
+  /** 这一站用户能不能亲手在右边操作（只有精修那一站） */
+  interactive?: boolean
+  /** 数字一变就把这一刻重新放回去（「重来」） */
+  reset?: number
+  /** 接真引擎：随包示例的哪一份模板；null = 只放快照 */
+  live?: StageTemplate | null
+  /** 助手站右边的示例演示：数字一变就（重新）播一遍；0 = 不播 */
+  demo?: number
+  /** 外层连接状态一变，舞台里的助手栏跟着重读能力表 */
+  capsRev?: string
+  /** 助手那一站起：右栏按用户此刻真的 AI 连接状态显示 */
+  realCaps?: boolean
+  /** 收尾：关掉导出对话框，镜头回到这张图 */
+  finale?: boolean
+  /** 精修已在真引擎上做完：先把助手站的示例方案备好 */
+  prefetch?: boolean
+  onProgress?: (p: StageProgress) => void
+}) {
+  const progressRef = useRef(onProgress)
+  progressRef.current = onProgress
+  const clip = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLIFrameElement>(null)
+  const [size, setSize] = useState<{ w: number; h: number } | null>(null)
+  const [ready, setReady] = useState(false)
+  // 导出对话框的真位置（舞台报上来的，虚拟坐标）：导出与收尾的镜头按它取景
+  const [dialogRect, setDialogRect] = useState<Box | null>(null)
+  // 外观跟着外面这一扇窗（深 / 浅 / 跟随系统）；只在挂载时取一次
+  const [src] = useState(() => stageSrc(useUiStore.getState().theme))
+
+  // 量的是舞台区（画框的父元素）：画框的上、左留白随它算，画框自己的尺寸 = 舞台区 − 留白
+  const [inset, setInset] = useState({ l: FRAME, t: FRAME })
+  useLayoutEffect(() => {
+    const host = clip.current?.parentElement
+    if (!host) return
+    const measure = () => {
+      const { width, height } = host.getBoundingClientRect()
+      // 超大屏：画面再大也不把真界面放大（缩放上限 1），多出来的地方加大暖色留白，窗口仍向右、向下出血
+      const l = Math.round(FRAME + Math.max(0, (width - FRAME - CAP_W) / 2))
+      // 上、左留白相等，窗口向右、向下出血（各尺寸同一种）
+      const t = l
+      setInset((prev) => (prev.l === l && prev.t === t ? prev : { l, t }))
+      const w = Math.round(width - l)
+      const h = Math.round(height - t)
+      setSize((prev) => (prev && prev.w === w && prev.h === h ? prev : { w, h }))
+    }
+    measure()
+    // 没有 ResizeObserver 的环境（老内核、jsdom）：只量这一次
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(measure)
+    ro.observe(host)
+    return () => ro.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const onMessage = (ev: MessageEvent) => {
+      const d = messageFrom(ev, frame.current?.contentWindow)
+      if (!d) return
+      if (d.type === STAGE_READY) setReady(true)
+      else if (d.type === STAGE_SETTLED) settled.current = d.moment
+      else if (d.type === STAGE_RECTS) {
+        const q = quantizeBox(d.rects.dialog)
+        setDialogRect((prev) => (q && prev && prev.x === q.x && prev.y === q.y && prev.w === q.w && prev.h === q.h ? prev : q))
+      } else if (d.type === STAGE_PROGRESS) progressRef.current?.(d)
+    }
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [])
+
+  const dialogCam = isDialogCamera(camera)
+  const cam = size ? cameraFor(camera, size.w, size.h, dialogCam ? dialogRect : null) : null
+  // 精修时画面左边落在画布的哪里（虚拟坐标）：舞台据此把画布上那张图摆进画面
+  const refineLeft = size ? cameraFor('refine', size.w).x : null
+  // 过渡时长：路程短的相应缩短；拖窗口（画框尺寸变了）时快速跟随，不重播进场
+  const prev = useRef<{ cam: Cam; w: number; h: number } | null>(null)
+  const moveMs = cam && size ? moveDuration(prev.current, cam, size) : 0
+  useEffect(() => {
+    if (cam && size) prev.current = { cam, w: size.w, h: size.h }
+  })
+
+  // 换组（真窗口的视口宽度变了，例如出图 → 精修）：先把旧画面很快淡出（120ms），这时才把新的一刻发进去、换视口，
+  // 等新布局稳定（约 420ms）再淡入，不露出重排中的半成品。拖窗口引起的视口变化不走这一套（直接跟随）
+  const [swap, setSwap] = useState<'none' | 'out' | 'hold'>('none')
+  const shownVw = useRef<number | null>(null)
+  const timers = useRef<number[]>([])
+  // 舞台最近一次报「这一刻已放好」的那一刻（换视口时等它再淡入）
+  const settled = useRef<Moment | null>(null)
+  const resized = prev.current != null && size != null && (prev.current.w !== size.w || prev.current.h !== size.h)
+  const groupChanged = cam != null && shownVw.current != null && cam.vw !== shownVw.current && !resized && ready && swap === 'none'
+  useLayoutEffect(() => {
+    if (!cam) return
+    if (!groupChanged || prefersReducedMotion()) {
+      if (swap === 'none') shownVw.current = cam.vw
+      return
+    }
+    setSwap('out')
+    timers.current.push(
+      window.setTimeout(() => {
+        shownVw.current = cam.vw
+        setSwap('hold')
+      }, 130),
+      // 新的一刻放好（舞台报「落定」）才淡入；最多等 1.6 s
+      window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 130 + 1600),
+    )
+  }, [groupChanged, cam?.vw]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), [])
+  useEffect(() => {
+    if (swap !== 'hold') return
+    // 这一刻舞台已经报过「放好了」、只是视口宽度要变（例如导出对话框量到真尺寸后镜头要收窄）：舞台不会再报一次，
+    // 只等新宽度下重排（≥200ms）就淡入；以前一律等新的「放好了」，等不到就撑满 1.6 s，窄窗下导出那一站整块空白
+    if (settled.current !== moment) settled.current = null
+    const started = Date.now()
+    const id = window.setInterval(() => {
+      if (settled.current === moment && Date.now() - started >= 200) setSwap('none')
+    }, 40)
+    return () => window.clearInterval(id)
+  }, [swap, moment])
+  const frozen = swap === 'out'
+
+  useEffect(() => {
+    if (!ready || frozen) return
+    const cmd: StageCommand = { type: STAGE_COMMAND, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, demo, capsRev, realCaps, finale, prefetch }
+    postToStage(frame.current?.contentWindow, cmd)
+  }, [ready, frozen, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, demo, capsRev, realCaps, finale, prefetch])
+
+  // 从对准对话框的镜头退回别的镜头（例如导出 → 助手往回走）：对话框正按它自己的动效收起，镜头先停在原处，
+  // 等舞台报对话框已经不在了（最多等 450ms）再移过去；不然对话框会边收边被镜头甩到一边、露出被切掉的半个对话框
+  const leaving = !dialogCam && dialogRect != null && !prefersReducedMotion()
+  const [leaveExpired, setLeaveExpired] = useState(false)
+  useEffect(() => {
+    if (!leaving) {
+      setLeaveExpired(false)
+      return
+    }
+    const id = window.setTimeout(() => setLeaveExpired(true), 450)
+    return () => window.clearTimeout(id)
+  }, [leaving])
+  const leaveHold = leaving && !leaveExpired
+
+  // 淡出那一拍仍画旧的镜头与视口
+  const lastCam = useRef<Cam | null>(null)
+  const hold = frozen || leaveHold
+  const view = hold && lastCam.current ? lastCam.current : cam
+  if (!hold) lastCam.current = cam
+  // 窗口高度：画面高 / 缩放再多一截顶栏高（同一组镜头共用这个高度：上移让出顶栏、对准对话框都不改窗口尺寸，不重排）
+  const vh = size && view ? windowHeight(view, size.w, size.h) : 860
+  const vw = view?.vw ?? BASE_W
+  const fade = swap === 'none' ? undefined : 0
+  const durations = swap === 'out' ? '120ms, 0ms, 0ms, 0ms' : swap === 'hold' ? '0ms, 0ms, 0ms, 0ms' : `240ms, ${moveMs}ms, 0ms, 0ms`
+
+  return (
+    <div
+      ref={clip}
+      data-story-frame=""
+      className="absolute right-0 bottom-0 overflow-hidden rounded-tl-[14px] bg-bg"
+      style={{ top: inset.t, left: inset.l, boxShadow: 'var(--story-window-shadow)' }}
+    >
+      {cam && (
+        <div
+          data-story-window=""
+          data-story-camera={camera}
+          data-ready={ready ? '1' : '0'}
+          className="absolute top-0 left-0 origin-top-left"
+          // 平移与缩放同一条曲线、同时起止；视口宽高的变化不做过渡（只在换组时变一次，和换场同一拍，不出现边滑边重排）
+          style={{ width: vw, height: vh, transform: `translate(${-view!.x * view!.s}px, ${-view!.y * view!.s}px) scale(${view!.s})`, transitionDuration: durations, ...(fade === 0 ? { opacity: 0 } : {}) }}
+        >
+          <iframe
+            ref={frame}
+            src={src}
+            title={interactive ? PRODUCT_NAME : ''}
+            aria-hidden={!interactive}
+            tabIndex={interactive ? 0 : -1}
+            // 只看不点（用户只点左边）；只有精修那一站放开，让用户亲手在画布与右栏上操作
+            inert={!interactive}
+            className={cn('block size-full border-0', !interactive && 'pointer-events-none')}
+          />
+        </div>
+      )}
+    </div>
+  )
+}
