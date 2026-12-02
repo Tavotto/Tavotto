@@ -206,6 +206,80 @@ def test_edit_axis_advancing_during_the_write_still_binds_the_written_revision(
     assert view["edit"]["axis"] == later
 
 
+def test_edit_axis_advancing_during_the_write_leaves_the_binding_dirty(env, writer_on, monkeypatch):
+    """写项目文件期间轴从 A 前进到 B：绑定记的是「写进去的那份是 A」，所以对 B 仍是 dirty。
+
+    `commit_project_layout` 此前把 `synced_axis` 记成当前槽位轴 B，而 `revision` 对应的字节只含 A 的
+    编辑：权威绑定对 B 报 `dirty: false`，持有 B 的客户端据此发布干净绑定，`bindingForReuse()`
+    可能把较旧的命名文件重新载入、盖掉较新的工作副本（Codex P1，PR #2450）。
+    """
+    client, _project, headers = env
+    commit = m.engine_layoutsession.commit_project_layout
+    first = {"editor_id": "editor_A", "sequence": 1}
+    later = {"editor_id": "editor_A", "sequence": 2}
+
+    def advance_axis_then_commit(key, doc_id, expected, **kwargs):
+        m.engine_layoutsession.commit_slot(
+            doc_id,
+            key,
+            expected["edit"]["autosave_revision"],
+            project_file_edit={
+                "axis": later,
+                "base_axis": expected["edit"]["axis"],
+                "base_revision": expected["edit"]["autosave_revision"],
+            },
+            actual_base_revision=expected["edit"]["autosave_revision"],
+        )
+        return commit(key, doc_id, expected, **kwargs)
+
+    monkeypatch.setattr(m.engine_layoutsession, "commit_project_layout", advance_axis_then_commit)
+    response = _put(
+        client,
+        headers,
+        "bound",
+        spec={},
+        base_revision="absent",
+        project_file_edit=json.dumps({"axis": first, "base_axis": None, "base_revision": None}),
+    )
+    saved = response.get_json()
+    assert saved["project_file"]["state"] == "bound"
+    assert saved["project_file"]["edit"]["axis"] == later
+    assert saved["project_file"]["binding"]["dirty"] is True
+    view = client.get("/api/layout-session/project-file/bound", headers=headers).get_json()
+    assert view["binding"]["dirty"] is True
+    assert view["edit"]["axis"] == later
+
+
+def test_commit_project_layout_with_an_invalid_written_axis_is_unconfirmed(env, writer_on):
+    """回执里没有可核的「写入那一刻的轴」时不推进绑定，宁可不确认也不记非法 synced_axis。"""
+    client, project, headers = env
+    _put(
+        client,
+        headers,
+        "bound",
+        spec={},
+        base_revision="absent",
+        project_file_edit=json.dumps(
+            {
+                "axis": {"editor_id": "editor_A", "sequence": 1},
+                "base_axis": None,
+                "base_revision": None,
+            }
+        ),
+    )
+    ls = m.engine_layoutsession
+    key = ls.project_key(project)
+    before = ls.read_project_file(key, "bound")
+    for bad in ("bad", {"editor_id": "editor_A"}, {"editor_id": "editor_A", "sequence": 0}):
+        expected = json.loads(json.dumps(before))
+        expected["edit"]["axis"] = bad
+        out = ls.commit_project_layout(
+            key, "bound", expected, name="n", file="f", revision=before["edit"]["autosave_revision"]
+        )
+        assert out == {"state": "unconfirmed"}
+    assert ls.read_project_file(key, "bound") == before
+
+
 def test_writer_off_ignores_project_write_and_matches_old_response(env, writer_off):
     client, project, h = env
     r = _put(client, h, "d1", spec={})

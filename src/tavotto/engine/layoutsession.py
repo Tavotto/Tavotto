@@ -1237,6 +1237,15 @@ def commit_project_layout(
             return {"state": "superseded"}
         if not view["edit"]["known"]:
             return {"state": "unconfirmed"}
+        # 写进命名文件的是**写槽位那一刻**的那份正文，所以 `synced_axis` 记 `expected` 里的轴（服务端
+        # `commit_slot` 在同一次保存里算出的视图，不是客户端给的），**不是**此刻的 `row["axis"]`：
+        # 若这段空档里另一次槽位 PUT 把轴从 A 推到 B，记成 B 会让权威绑定对 B 报 `dirty: false`，
+        # 持有 B 的客户端据此发布干净绑定，`bindingForReuse()` 就可能把较旧的命名文件重新载入、
+        # 盖掉较新的工作副本。记 A 则 row["axis"] (B) != synced_axis (A)，后来的编辑保持 dirty。
+        written = expected.get("edit")
+        written_axis = written.get("axis", _DROP) if isinstance(written, dict) else _DROP
+        if written_axis is _DROP or not _axis_value(written_axis):
+            return {"state": "unconfirmed"}
         sequence = row["intent_sequence"] + 1
         if sequence > _MAX_INTENT_SEQUENCE:
             raise SessionStateUnavailable("项目文件关联序号已耗尽")
@@ -1246,7 +1255,7 @@ def commit_project_layout(
             "name": name,
             "file": file,
             "revision": revision,
-            "synced_axis": copy.deepcopy(row["axis"]),
+            "synced_axis": copy.deepcopy(written_axis),
         }
         _write(state)
         return {"state": "bound", **_project_file_view(state, key, doc_id)}
