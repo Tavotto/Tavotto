@@ -219,6 +219,49 @@ def load_catalog(ask: Ask | None = None) -> dict:
 _PARAM_VIEW_KEYS = ("name", "type", "min", "max", "default", "unit", "values", "integer", "label")
 
 
+#: 内置改图助手（一问一答、没有工具）没法调 `tavotto_mechanism_catalog`：把清单压成几行放进提示词的体积上限（字符）
+CATALOG_PROMPT_MAX_CHARS = 7000
+
+
+def catalog_prompt(ask: Ask | None = None, max_chars: int = CATALOG_PROMPT_MAX_CHARS) -> str | None:
+    """图元清单的紧凑文字版（每个图元一行：种类 · 中名 · 家族 · 能否嵌膜 · 端口 · 参数范围），给没有工具的改图助手放进提示词。
+
+    **只在已授权时给**（未授权的人用不了 `glyph`，不必占字数，模型也不会被引去写必被拒的条目）；组件不在 / 太旧 / 清单读不到 = `None`
+    （改图助手照常，只是不会画语义图元）。超过 `max_chars` 的图元从后面截掉并如实写「还有 N 个」，模型可以对没列出的种类写 `unhandled`。"""
+    if not licensed():
+        return None
+    view = catalog_view(ask=ask)
+    if not view.get("ok"):
+        return None
+    lines: list[str] = []
+    used = 0
+    kinds = view["kinds"]
+    for k in kinds:
+        params = "; ".join(
+            f"{p['name']} {p.get('min', '')}–{p.get('max', '')}"
+            if p.get("type") == "number" and "min" in p and "max" in p
+            else f"{p['name']}∈{'/'.join(str(v) for v in p.get('values', []))}"
+            if p.get("type") == "enum"
+            else str(p["name"])
+            for p in k["params"]
+        )
+        line = (
+            f"{k['kind']} · {k['name']['zh']} · {k['family']}"
+            f"{' · 可嵌膜' if k['embeddable'] else ''}"
+            f"{' · 端口 ' + ','.join(k['ports']) if k['ports'] else ''}"
+            f" · 参数 {params}"
+        )
+        if used + len(line) + 1 > max_chars:
+            break
+        lines.append(line)
+        used += len(line) + 1
+    if len(lines) < len(kinds):
+        lines.append(
+            f"（还有 {len(kinds) - len(lines)} 个图元没列出；要用没列出的种类就写 unhandled）"
+        )
+    return "\n".join(lines)
+
+
 def catalog_view(family: object = None, ask: Ask | None = None, search: object = None) -> dict:
     """Agent 读的图元清单（只读、**免费、不判权益**——清单本来就是免费命令）：每个图元的名字（中英）、家族、能不能嵌膜、端口名、
     默认尺寸、参数规格。组件不在 / 太旧 → `{ok: False, code: "pro_unavailable"}`（不是错误：免费的示意图框与箭头 / 文字仍可用）。

@@ -4997,13 +4997,13 @@ export async function createVectorEditPlan(body: VectorEditBody & Record<string,
 export async function planVectorEditOps(
   canvas: VectorEditBody['canvas'],
   ops: unknown[],
-  context?: { instruction_text?: string; confirmed?: string[] },
+  context?: { instruction_text?: string; confirmed?: string[]; locale?: string },
   signal?: AbortSignal,
 ): Promise<VectorEditResult> {
   const out = await changePlanFetch('/api/vector-edit/plan', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ canvas, ops, ...(context?.instruction_text ? { instruction_text: context.instruction_text } : {}), ...(context?.confirmed?.length ? { confirmed: context.confirmed } : {}) }),
+    body: JSON.stringify({ canvas, ops, ...(context?.instruction_text ? { instruction_text: context.instruction_text } : {}), ...(context?.confirmed?.length ? { confirmed: context.confirmed } : {}), ...(context?.locale ? { locale: context.locale } : {}) }),
     signal,
   })
   if (typeof out.ok !== 'boolean' || !Array.isArray(out.errors)) {

@@ -15456,7 +15456,7 @@ def api_vector_edit_plan():
         if "ops" in body:
             ops = engine_vectorplan.check_ops(body.get("ops"))
             context = engine_vectorplan.plan_context(
-                body.get("instruction_text"), body.get("confirmed")
+                body.get("instruction_text"), body.get("confirmed"), body.get("locale")
             )
             # 子图带着量的输入（`fileId` / `overrides`）才量；量不了的退外框、码在 `unmeasured` 里
             measure = _vector_measure_for(current_ctx()) if _has_measurable_panel(canvas) else None
@@ -15552,7 +15552,7 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                 engine_vectormeasure.new_pass(
                     measure
                 )  # 干跑之后到出方案之间数据也可能变：重新取这一刻的输入状态
-                plan_context = engine_vectorplan.plan_context(instruction, None)
+                plan_context = engine_vectorplan.plan_context(instruction, None, locale)
 
                 def plan_fn(the_ops, canvas=canvas, measure=measure, plan_context=plan_context):
                     return engine_vectorplan.plan(

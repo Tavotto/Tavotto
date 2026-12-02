@@ -314,7 +314,7 @@ async function present(key: string, ctx: Ctx, snap: VectorSnapshot, result: Vect
     try {
       for (;;) {
         if (!chosen.length) break
-        const r = await planVectorEditOps(snap.canvas, chosen.map((i) => allOps[i]), { instruction_text: instruction, confirmed })
+        const r = await planVectorEditOps(snap.canvas, chosen.map((i) => allOps[i]), { instruction_text: instruction, confirmed, locale: currentLocale() })
         if (!mine()) return
         const bad = (r.errors ?? []).find((x) => typeof x.index === 'number' && x.code !== 'checks_failed')
         if (r.ok || !bad || r.objects) {
@@ -395,7 +395,7 @@ async function confirmItem(key: string, ctx: Ctx, snap: VectorSnapshot, still: (
   store().patchEntry(key, { status: 'generating', failure: undefined, phase: 'plan' })
   let res: VectorEditResult
   try {
-    res = await planVectorEditOps(snap.canvas, ops, { instruction_text: instruction, confirmed: said })
+    res = await planVectorEditOps(snap.canvas, ops, { instruction_text: instruction, confirmed: said, locale: currentLocale() })
   } catch {
     if (still() && store().entries[key]) store().patchEntry(key, back) // 没算成：回到点之前的样子，还能再点
     return
@@ -420,7 +420,7 @@ async function confirmItem(key: string, ctx: Ctx, snap: VectorSnapshot, still: (
     let again: VectorEditResult
     if (fullOps.length) {
       try {
-        again = await planVectorEditOps(snap.canvas, fullOps, { instruction_text: instruction, confirmed: said })
+        again = await planVectorEditOps(snap.canvas, fullOps, { instruction_text: instruction, confirmed: said, locale: currentLocale() })
       } catch {
         if (still() && store().entries[key]) store().patchEntry(key, back)
         return

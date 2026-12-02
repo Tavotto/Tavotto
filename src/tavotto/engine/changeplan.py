@@ -45,6 +45,7 @@ from . import (
     figureverify,
     interference,
     license as engine_license,
+    mechanism,
     normalize,
     patchspec,
     reviewinbox,
@@ -3004,9 +3005,19 @@ def ask_model(
     return proposal
 
 
-def _validate_vector_ops(obj: dict, canvas: dict, instruction: str, measure) -> dict:
+def _validate_vector_ops(
+    obj: dict, canvas: dict, instruction: str, measure, locale: str | None = None
+) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
-    return vectorplan.validate_ops(obj, canvas, instruction, measure)
+    return vectorplan.validate_ops(obj, canvas, instruction, measure, locale)
+
+
+def _mechanism_catalog() -> str | None:
+    """图元清单的文字版（只在已授权时有；任何失败都当没有——改图助手不因为高级版组件有问题而画不了免费的东西）。"""
+    try:
+        return mechanism.catalog_prompt()
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def ask_vector_edits(
@@ -3035,13 +3046,14 @@ def ask_vector_edits(
         max_chars=MODEL_MAX_INPUT_CHARS,
         locale=locale,
         measured=measured,
+        catalog=_mechanism_catalog(),
     )
     if review:
         user = f"{user}\n{review}"
     out = _structured(
         system,
         user,
-        lambda obj: _validate_vector_ops(obj, canvas, instruction, measure),
+        lambda obj: _validate_vector_ops(obj, canvas, instruction, measure, locale),
         selection,
         max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
         images=images,
