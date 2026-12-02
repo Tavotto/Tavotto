@@ -3,7 +3,8 @@
  * 判据的主语：`commandFrom` / `messageFrom` 对**一条 MessageEvent**（来源、源、数据）的取舍。
  */
 import { describe, expect, it } from 'vitest'
-import { commandFrom, IDLE_COMMAND, isStageCommand, isStageMessage, messageFrom, STAGE_PROGRESS, STAGE_RECTS, STAGE_SETTLED } from './protocol'
+import { SUPPORTED_LOCALES } from '@/i18n/locale'
+import { commandFrom, IDLE_COMMAND, isStageCommand, isStageMessage, messageFrom, STAGE_LOCALES, STAGE_PROGRESS, STAGE_RECTS, STAGE_SETTLED } from './protocol'
 
 const ORIGIN = 'http://127.0.0.1:5089'
 const parent = {} as Window
@@ -23,8 +24,20 @@ describe('外层 → 舞台：StageCommand', () => {
     ['未知指示目标', { target: 'everything' }],
     ['类型不对', { reset: '1' }],
     ['缺字段', { prefetch: undefined }],
+    ['缺语言', { locale: undefined }],
+    ['不支持的语言', { locale: 'ja-JP' }],
+    ['语言写法不规范', { locale: 'en' }],
   ])('%s：整条丢掉', (_name, patch) => {
     expect(isStageCommand({ ...IDLE_COMMAND, ...patch })).toBe(false)
+  })
+})
+
+describe('StageCommand.locale', () => {
+  it('闭集与 i18n 支持的语言同一份（两边各写一份，这里核一致）', () => {
+    expect([...STAGE_LOCALES]).toEqual([...SUPPORTED_LOCALES])
+  })
+  it.each(STAGE_LOCALES)('%s：收', (locale) => {
+    expect(isStageCommand({ ...IDLE_COMMAND, locale })).toBe(true)
   })
 })
 

@@ -16,7 +16,9 @@ import { setCurrentProjectId } from '@/lib/session'
 import { useProjectStore } from '@/store/projectStore'
 import { useRenderStore } from '@/store/renderStore'
 import { startValidation, useValidationStore } from '@/store/validationStore'
+import { applyLocale, currentLocale } from '@/i18n'
 import { createStageExample, exampleKey, showStageExample, type StageExample } from './example'
+import { EXPORT_RESULT, EXPORT_START, editsAxisTitles, findApplyButton, findLayoutPreviewButton, findTarget, findUndoButton, isApplied, isLayoutPreviewOn, leftoverDismissButtons } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import { useViewportStore } from '@/store/viewportStore'
@@ -69,46 +71,6 @@ const RECT_SELECTOR: Record<keyof StageRects, string> = {
   preview: '[data-export-preview]',
 }
 
-/** 指示落点：选择器，或「在某块里、文字是这一句的按钮」（真组件里没有稳定锚点的几颗按钮，按界面原文找，不改组件） */
-const TARGET_SELECTOR: Record<Exclude<StageTarget, null>, string | { within: string; text: string | RegExp }> = {
-  'rail-data': '[data-rail="data"]',
-  'rail-assets': '[data-rail="assets"]',
-  'drawer-file': '[data-left-drawer] [data-stage-file]',
-  candidate: '[data-candidate-switch] [aria-checked="true"]',
-  create: '[data-candidate-create]',
-  content: '[data-inspector-panel] [contenteditable="true"]',
-  'prep-run': { within: '[data-prep-card]', text: '打开并运行' },
-  'legend-0': '[data-inspector-panel] button[aria-label="右下"]',
-  'legend-1': '[data-inspector-panel] button[aria-label="下中"]',
-  'card-apply': { within: '[data-inspector-panel]', text: /^改这/ },
-  'export-run': { within: '[role="dialog"]', text: /^开始导出/ },
-  'tool-text': '[data-canvas-toolbar] [data-tool="text"]',
-  'tool-select': '[data-canvas-toolbar] [data-tool="select"]',
-  'export-button': '[data-onboarding-anchor="export"]',
-  figure: '[data-canvas-stage] [data-object-id]',
-  'text-field': '[data-inspector-panel] [data-text-content]',
-  ylabel: '[data-canvas-stage] g[id="axes_0.ylabel"]',
-  legend: '[data-canvas-stage] g[id="axes_0.legend"]',
-  // 助手站演示：输入框
-  'ai-input': '[data-ai-input]',
-  // 两条坐标轴标题各一个圈：主圈在纵轴标题，第二个圈（FollowRing）跟着横轴标题——合成一个大框会把整张图都圈进去
-  'axis-titles': '[data-canvas-stage] g[id="axes_0.ylabel"]',
-}
-
-type Measurable = { getBoundingClientRect(): DOMRect }
-function findTarget(t: Exclude<StageTarget, null>): Measurable | null {
-  const sel = TARGET_SELECTOR[t]
-  if (typeof sel === 'string') return document.querySelector(sel)
-  const host = document.querySelector(sel.within)
-  if (!host) return null
-  return (
-    [...host.querySelectorAll('button')].find((b) => {
-      const text = b.textContent?.trim() ?? ''
-      return typeof sel.text === 'string' ? text === sel.text : sel.text.test(text)
-    }) ?? null
-  )
-}
-
 export function StageApp({ initial }: { initial: StageCommand }) {
   const [cmd, setCmd] = useState<StageCommand>(initial)
   const applied = useRef<string | null>(null)
@@ -126,6 +88,12 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
   }, [])
+
+  // 舞台的语言跟外层走（外层每条命令都带着它此刻的界面语言）：只换实例语言、不写偏好——舞台不自己读存储里的语言偏好
+  // （隔离层下读到的是开局复制的内存副本，与外层此刻的语言未必一致）。排在放快照之前：这一刻放好时界面已是这门语言
+  useLayoutEffect(() => {
+    if (currentLocale() !== cmd.locale) void applyLocale(cmd.locale)
+  }, [cmd.locale])
 
   // 换时刻 = 把那一刻的全部 store 状态放回去；同一时刻里换预览只走真动作。
   // 出图之后的时刻按用户走的路 / 挑的画法 / 精修写法取快照（按需加载，加载完才换，不出半截的画面）
@@ -294,7 +262,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       // 对话框刚打开时「开始导出」还没就位 / 还在算可不可以导：每拍找一次，可点了就点
       let n = 0
       const id = window.setInterval(() => {
-        const btn = document.querySelector<HTMLButtonElement>('[data-export-start]')
+        const btn = document.querySelector<HTMLButtonElement>(EXPORT_START)
         if (btn && !btn.disabled && !done.current.export) {
           done.current.export = true
           btn.click()
@@ -361,17 +329,13 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       if (ui.exportOpen) ui.setExportOpen(false)
       if (ui.rightTab !== 'assistant') ui.setRightTab('assistant')
       // 重播 / 再次进站：撤掉上一遍改的
-      const undo = findButton('[data-change-plan-card="suggestion-done"]', '撤销')
+      const undo = findUndoButton()
       if (undo) {
         undo.click()
         await wait(900)
       }
       // 上一遍留下的卡（撤销后对不上原图的、没采用的）一并收起：助手栏里只留这一遍的结果
-      for (const label of ['收起', '先不改']) {
-        document.querySelectorAll<HTMLElement>('[data-change-plan-card]').forEach((card) => {
-          ;[...card.querySelectorAll<HTMLButtonElement>('button')].find((b) => b.textContent?.trim() === label)?.click()
-        })
-      }
+      for (const group of leftoverDismissButtons()) group.forEach((b) => b.click())
       if (!useLive) applyMoment('F', story)
       // 方案先请着（精修做完时备好的那份对得上就直接用），打字慢、出方案快慢不定，谁后到等谁；失败自动再请一次
       const ask = (): Promise<StageExample> => {
@@ -436,7 +400,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       setDemoPhase('applying')
       setDemoTarget(null)
       if (useLive) {
-        findButton('[data-inspector-panel]', /^改这/)?.click()
+        findApplyButton()?.click()
         await wait(600)
         for (let i = 0; i < 40 && alive(); i++) {
           if (!Object.values(useRenderStore.getState().byKey).some((x) => x?.status === 'rendering')) break
@@ -448,7 +412,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       }
       if (!alive()) return
       // 第 4 拍：圈在图上被改的那处停一拍（示例改的是坐标轴标题；万一挑中的是别的一条，就圈整张图）
-      setDemoTarget(!info?.todo || /标题/.test(info.todo) ? 'axis-titles' : 'figure')
+      setDemoTarget(editsAxisTitles(info?.plan) ? 'axis-titles' : 'figure')
       await wait(1700)
       if (!alive()) return
       setDemoTarget(null)
@@ -477,14 +441,13 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       previewDoneAt = performance.now()
     }
     const tick = () => {
-      const box = document.querySelector('[data-export-preview-mode]')
-      if (!document.querySelector('[data-export-result]')) return
+      if (!document.querySelector(EXPORT_RESULT)) return
       if (!resultAt) {
         resultAt = performance.now()
         timer = window.setTimeout(settle, 2000)
       }
-      if (box?.getAttribute('data-export-preview-mode') === 'manuscript') return settle()
-      const btn = [...(box?.querySelectorAll<HTMLButtonElement>('button') ?? [])].find((b) => b.textContent?.trim() === '版面预览')
+      if (isLayoutPreviewOn()) return settle()
+      const btn = findLayoutPreviewButton()
       if (btn && !btn.disabled) btn.click()
     }
     const mo = new MutationObserver(tick)
@@ -792,10 +755,10 @@ function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; fl
         legendMoved: ov.some((x) => x.gid === 'axes_0.legend'),
         suggest: flags.suggest,
         todo: flags.todo,
-        // 卡上真点过之后右栏显示「已按建议改了…」；导出完成后对话框里显示「已导出…」（按界面原文判，不改组件）
-        applied: /已按建议改了/.test(document.querySelector('[data-inspector-panel]')?.textContent ?? ''),
+        // 卡上真点过之后右栏那张卡落定成「已按建议改了…」那一行（按锚点判，不认文字）
+        applied: isApplied(),
         // 「导出完成」= 结果行在 + 已切到「版面预览」并停了一小段（镜头跟上），见上面 moment J 那段
-        exported: document.querySelector('[data-export-result]') != null && previewDoneAt > 0 && performance.now() - previewDoneAt >= PREVIEW_SETTLE_MS,
+        exported: document.querySelector(EXPORT_RESULT) != null && previewDoneAt > 0 && performance.now() - previewDoneAt >= PREVIEW_SETTLE_MS,
         demo: demoPhaseNow,
         elementEdit: document.querySelector('[data-exit-element-edit]') != null,
         // 图一变（画好一张新的），统一检查同步排上一轮（queued）；排着或正在跑时 issues 还是上一张图的结论
@@ -852,18 +815,6 @@ interface LiveFlags {
 }
 const NO_FLAGS: LiveFlags = { suggest: 'idle', todo: null }
 
-function findButton(within: string, text: string | RegExp): HTMLButtonElement | null {
-  const host = document.querySelector(within)
-  if (!host) return null
-  return (
-    [...host.querySelectorAll<HTMLButtonElement>('button')].find((b) => {
-      const t = b.textContent?.trim() ?? ''
-      return typeof text === 'string' ? t === text : text.test(t)
-    }) ?? null
-  )
-}
-
-
 /** 演示里打进输入框的那句示例指令（与写死的第一条示例方案同一件事） */
 const DEMO_INSTRUCTION = '把坐标轴标题改为常规字重'
 
@@ -892,7 +843,7 @@ async function typeInto(text: string, instant: boolean, alive: () => boolean, pe
 async function showSuggestion(ex: StageExample): Promise<void> {
   if (!showStageExample(ex)) throw new Error('example not shown')
   for (let i = 0; i < 40; i++) {
-    if (findButton('[data-inspector-panel]', /^改这/)) return
+    if (findApplyButton()) return
     await new Promise((ok) => setTimeout(ok, 150))
   }
   throw new Error('card not shown')

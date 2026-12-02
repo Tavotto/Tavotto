@@ -8,7 +8,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { IconProvider } from '@/components/ui/Icon'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { currentLocale, initI18n } from '@/i18n'
+import { initI18n } from '@/i18n'
 import { EngineError } from '@/lib/api'
 import { setEngineTransport } from '@/lib/engineTransport'
 import { applyTheme, isThemePref } from '@/lib/theme'
@@ -19,8 +19,9 @@ import '@/index.css'
 import './stage.css'
 
 const q = new URLSearchParams(window.location.search)
-initI18n()
-document.documentElement.lang = currentLocale()
+// 语言不按存储里的偏好探测（隔离层下读到的是内存副本）：先按占位命令的语言起，外层的命令带着它此刻的界面语言来，`StageApp` 随即切过去
+initI18n(IDLE_COMMAND.locale)
+document.documentElement.lang = IDLE_COMMAND.locale
 const theme = q.get('theme')
 applyTheme(isThemePref(theme) ? theme : 'system')
 

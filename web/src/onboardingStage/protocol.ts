@@ -73,6 +73,12 @@ export const STAGE_TARGETS: readonly Exclude<StageTarget, null>[] = [
 export type StageTemplate = 'line_band' | 'scatter_fit' | 'points_mean' | 'box_points' | 'script'
 export const STAGE_TEMPLATES: readonly StageTemplate[] = ['line_band', 'scatter_fit', 'points_mean', 'box_points', 'script']
 
+/**
+ * 界面语言（与 `@/i18n` 的 `SUPPORTED_LOCALES` 同一个闭集，`protocol.test.ts` 核两边一致；本模块不 import 应用模块，所以在这里写一份）
+ */
+export type StageLocale = 'zh-CN' | 'en-US'
+export const STAGE_LOCALES: readonly StageLocale[] = ['zh-CN', 'en-US']
+
 export interface StageCommand {
   type: typeof STAGE_COMMAND
   moment: Moment
@@ -101,6 +107,11 @@ export interface StageCommand {
   finale: boolean
   /** 精修已在真引擎上做完：先把助手站的示例方案备好 */
   prefetch: boolean
+  /**
+   * 外层此刻的界面语言：舞台按它切语言（不写偏好），与外层始终同一门语言。舞台不自己读语言偏好——隔离层下它读到的是开局复制的
+   * 内存副本，外层的语言若来自桌面壳的 `?lang=` / 系统语言、或引导途中被换过，两边会对不上
+   */
+  locale: StageLocale
 }
 
 export type StageLiveState = 'off' | 'opening' | 'ready' | 'failed'
@@ -196,7 +207,8 @@ export function isStageCommand(d: unknown): d is StageCommand {
     isStr(d.capsRev) &&
     isBool(d.realCaps) &&
     isBool(d.finale) &&
-    isBool(d.prefetch)
+    isBool(d.prefetch) &&
+    oneOf(STAGE_LOCALES, d.locale)
   )
 }
 
@@ -276,4 +288,6 @@ export const IDLE_COMMAND: StageCommand = {
   realCaps: false,
   finale: false,
   prefetch: false,
+  // 第一条真命令到来之前的占位：舞台启动时按它初始化（与 i18n 的默认语言相同），外层的第一条命令随即换成外层的语言
+  locale: 'zh-CN',
 }
