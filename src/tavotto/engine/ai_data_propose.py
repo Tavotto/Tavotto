@@ -1745,6 +1745,29 @@ def _propose(
                 ]
                 if others:  # 原本要问「按哪一列分组」：记下替用户选了合成列
                     defaults.append({"question_code": "pick_group", "answer": {"group": col}})
+    # 点名的横轴（用户 / 模型建议）：懒模式的自动补默认答案会把 `answers.x` 覆盖成 `unsure`，所以「点名的是什么」在循环之前记下，
+    # 编号列 / 常数列被拒的说明由这一层统一判（`x_rejection`）、统一挂到最终响应（出备选 / 出题 / nothing 都一样），不依赖每一轮里规则重新发现
+    x_named = ans.get("x")
+    y_named = ans.get("y")
+
+    def x_notes() -> list[dict]:
+        if (
+            not isinstance(x_named, str)
+            or not isinstance(chosen, adf.TableEntry)
+            or values is None
+            or (isinstance(y_named, list) and x_named in y_named)
+            or x_named == y_named
+        ):
+            return []
+        why = recipe_mod.x_rejection(
+            chosen.summary, x_named, recipe_mod.constant_with_cells(chosen.summary, values, rules)
+        )
+        return (
+            []
+            if why is None
+            else [{"reason_code": "x_not_usable", "params": {"column": why[1], "why": why[0]}}]
+        )
+
     for _round in range(MAX_AUTO_ROUNDS if auto else 1):
         confirmed, picks = confirmed_from(ans)
         if file_group is not None and "group" not in picks:
@@ -1787,7 +1810,10 @@ def _propose(
         if not isinstance(res, (recipe_mod.NeedsChoice, recipe_mod.MixedCells)):
             break
         if not auto:
-            return remember({"kind": "ask", **res.to_dict()})
+            notes = x_notes()
+            return remember(
+                {"kind": "ask", **res.to_dict(), **({"dropped": notes} if notes else {})}
+            )
         if isinstance(
             res, recipe_mod.MixedCells
         ):  # 默认「不画那几行」（用户点「取数字部分」等再带 `cells` 重来）
@@ -1895,7 +1921,13 @@ def _propose(
             {
                 "kind": "nothing",
                 "reasons": list(res.reasons),
-                "dropped": [dropped_entry(p) for d in res.dropped for p in d.problems[:1]],
+                "dropped": [
+                    dropped_entry(p)
+                    for d in res.dropped
+                    for p in d.problems[:1]
+                    if p.code != "x_not_usable"
+                ]
+                + x_notes(),
                 # 原因码的插值（`too_few_points` 的 `n`）；没有就没有这一项，别的响应逐字不变
                 **({"params": dict(res.params)} if res.params else {}),
                 **basics(),
@@ -1904,7 +1936,10 @@ def _propose(
     sid = secrets.token_hex(12)
     sdir = CANDIDATE_ROOT / sid
     sdir.mkdir(parents=True, exist_ok=False)
-    dropped: list[dict] = [dropped_entry(p) for d in res.dropped for p in d.problems[:1]]
+    # `x_not_usable` 由 `x_notes()` 统一给（规则那一轮自己发现的同一条不再重复）
+    dropped: list[dict] = [
+        dropped_entry(p) for d in res.dropped for p in d.problems[:1] if p.code != "x_not_usable"
+    ] + x_notes()
     fallback = False
     # 每个备选 → (配方, 剔除原因, 缩略图, 覆盖情况, 懒渲染素材)
     ready: list[

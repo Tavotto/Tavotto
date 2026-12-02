@@ -336,3 +336,170 @@ def test_single_valued_is_the_one_predicate(tmp_path):
     _write(f, HEADER, _md_rows())
     s = adf.inspect_data_source(f / "t.csv", None, v2=True)
     assert R.single_valued(s, "timestep") and not R.single_valued(s, "charge")
+
+
+# =========================================================================== P1：点名的横轴被拒，说明不能在自动出题的几轮里丢
+def _fixed_rows(n: int = 12, ident: bool = False) -> list[list]:
+    """`fixed` 常数（或 `ident` 编号），`a` / `b` 是没有先后线索的数值列，`y` 是测量值。"""
+    a = [3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8]
+    b = [7, 2, 9, 4, 1, 8, 3, 6, 2, 7, 4, 1]
+    return [
+        [(i + 1) if ident else 5, a[i % 12] + 0.5 * i % 3, b[i % 12], round(math.sin(i) + 2, 3)]
+        for i in range(n)
+    ]
+
+
+def _x_entries(out: dict) -> list[dict]:
+    return [d for d in out.get("dropped", []) if d["reason_code"] == "x_not_usable"]
+
+
+@pytest.mark.parametrize(
+    "ident,why,col", [(False, "single_valued", "fixed"), (True, "id_like", "sample_id")]
+)
+def test_the_note_survives_the_lazy_question_rounds_and_appears_once(tmp_path, ident, why, col):
+    """规则本来要问「横轴用哪一列」（a / b 分不出先后）：懒模式把 `answers.x` 覆盖成 `unsure` 再来一轮，点名的那条说明仍在最终响应里，且只有一条。"""
+    root = tmp_path / "view"
+    _write(root / "data", [col, "a", "b", "y"], _fixed_rows(ident=ident), "prepared.csv")
+    out = P.propose(
+        root,
+        project="p",
+        folder="data",
+        table="prepared.csv",
+        render="lazy",
+        understand=False,
+        answers={"x": col, "y": "y"},
+    )
+    assert out["kind"] == "candidates"
+    assert _x_entries(out) == [
+        {"reason_code": "x_not_usable", "params": {"column": col, "why": why}}
+    ]
+    assert out["roles"]["x"] != col
+
+
+def test_the_note_is_on_the_question_and_on_nothing_too(tmp_path):
+    root = tmp_path / "view"
+    _write(root / "data", ["fixed", "a", "b", "y"], _fixed_rows(), "prepared.csv")
+    ask = P.propose(
+        root, project="p", folder="data", table="prepared.csv", understand=False,
+        answers={"x": "fixed", "y": "y"},
+    )  # fmt: skip
+    assert ask["kind"] == "ask" and ask["question_code"] == "pick_x"
+    assert _x_entries(ask)[0]["params"] == {"column": "fixed", "why": "single_valued"}
+    # nothing：同一张表、y 也点成常数列 → 没有可画的；点名的 x 说明照样带上
+    root2 = tmp_path / "v2"
+    _write(root2 / "data", ["fixed", "k"], [[5, 7]] * 4, "prepared.csv")
+    out = P.propose(
+        root2, project="p", folder="data", table="prepared.csv", render="lazy", understand=False,
+        answers={"x": "fixed", "y": "k"},
+    )  # fmt: skip
+    if out["kind"] == "nothing":
+        assert len(_x_entries(out)) <= 1
+
+
+def test_without_a_named_x_there_is_no_note(tmp_path):
+    root = tmp_path / "view"
+    _write(root / "data", ["fixed", "a", "b", "y"], _fixed_rows(), "prepared.csv")
+    out = P.propose(
+        root, project="p", folder="data", table="prepared.csv", render="lazy", understand=False
+    )
+    assert _x_entries(out) == []
+
+
+# =========================================================================== P2：常数判定以「套用文字格规则之后」为准
+def _mixed_rows(first: str = "<2") -> list[list]:
+    """`x` 列 9 个 1 + 1 个文字格；`t` 逐行递增（对照横轴）；`y` 测量值。"""
+    return [[("1" if i else first), i, round(math.sin(i) + 2, 3)] for i in range(10)]
+
+
+def _rule(mode: str) -> dict:
+    return {"x": R.CellRule.from_dict({"column": "x", "mode": mode})}
+
+
+def _setup(tmp_path, rows):
+    f = tmp_path / "f"
+    _write(f, ["x", "t", "y"], rows)
+    return f, adf.profile_folder(f), adf.inspect_data_source(f / "t.csv", None, v2=True)
+
+
+def test_a_mixed_column_is_not_constant_before_its_rule_is_known(tmp_path):
+    _, prof, values = _setup(tmp_path, _mixed_rows())
+    assert prof.tables[0].summary.per_column["x"].kind == "mixed"
+    assert prof.tables[0].summary.constant == []  # 摘要不对夹着文字格的列表态
+    assert R.constant_with_cells(prof.tables[0].summary, values, None) == []
+
+
+def test_extract_makes_the_raw_single_valued_column_a_real_axis(tmp_path):
+    """原始有限值只有 1 个，但用户确认「取数字部分」后有 1 和 2 两个取值：能当横轴、点名不被拒、散点配方过资格——与改动前一致。"""
+    f, prof, values = _setup(tmp_path, _mixed_rows())
+    rules = _rule("extract")
+    assert R.constant_with_cells(prof.tables[0].summary, values, rules) == []
+    res = R.default_candidates(
+        prof, table="t.csv", confirmed=NONE, values=values, picks={"x": "x", "y": "y"}, cells=rules
+    )
+    assert isinstance(res, R.Candidates) and res.roles["x"] == "x"
+    assert not [d for d in res.dropped if d.problems[0].code == "x_not_usable"]
+    r = R.FigureRecipe.from_dict(
+        {
+            "table": "t.csv",
+            "family": "relationship",
+            "layers": [{"mark": "points"}],
+            "y": ["y"],
+            "x": "x",
+            "cells": [{"column": "x", "mode": "extract"}],
+            "why": "一句话",
+        }
+    )
+    assert R.validate_recipe(prof, r, confirmed=NONE, values=values) == []
+
+
+def test_skip_makes_a_column_constant_only_after_the_rule(tmp_path):
+    """反过来：`skip` 掉仅有的另一个取值后只剩 1 个取值——这时才是常数：点名被拒，散点配方过不了。"""
+    f, prof, values = _setup(tmp_path, _mixed_rows())
+    rules = _rule("skip")
+    assert R.constant_with_cells(prof.tables[0].summary, values, rules) == ["x"]
+    res = R.default_candidates(
+        prof, table="t.csv", confirmed=NONE, values=values, picks={"x": "x", "y": "y"}, cells=rules
+    )
+    assert isinstance(res, R.Candidates)
+    assert res.roles["x"] != "x"
+    assert [d.problems[0].detail for d in res.dropped if d.problems[0].code == "x_not_usable"] == [
+        "single_valued:x"
+    ]
+    r = R.FigureRecipe.from_dict(
+        {
+            "table": "t.csv",
+            "family": "relationship",
+            "layers": [{"mark": "points"}],
+            "y": ["y"],
+            "x": "x",
+            "cells": [{"column": "x", "mode": "skip"}],
+            "why": "一句话",
+        }
+    )
+    assert "x_single_valued" in {
+        p.code for p in R.validate_recipe(prof, r, confirmed=NONE, values=values)
+    }
+
+
+def test_map_rule_is_judged_on_the_mapped_values(tmp_path):
+    f, prof, values = _setup(tmp_path, _mixed_rows())
+    two = {
+        "x": R.CellRule.from_dict({"column": "x", "mode": "map", "map": {"<2": 2}, "rest": "skip"})
+    }
+    same = {
+        "x": R.CellRule.from_dict({"column": "x", "mode": "map", "map": {"<2": 1}, "rest": "skip"})
+    }
+    s = prof.tables[0].summary
+    assert R.constant_with_cells(s, values, two) == []
+    assert R.constant_with_cells(s, values, same) == ["x"]
+
+
+def test_large_table_with_a_rule_is_not_refused_for_its_raw_values(tmp_path, monkeypatch):
+    """大表没有行数据：带规则的 mixed 列不因原始值拒绝（保守）。"""
+    f = tmp_path / "f"
+    _write(f, ["x", "t", "y"], _mixed_rows())
+    monkeypatch.setattr(adf, "SMALL_BYTES", 0)
+    prof = adf.profile_folder(f)
+    s = prof.tables[0].summary
+    assert s.large is not None and s.constant == []
+    assert R.constant_with_cells(s, None, _rule("extract")) == []

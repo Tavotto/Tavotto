@@ -873,6 +873,43 @@ def single_valued(s: adf.DataSummary, col: str) -> bool:
     return col in s.constant
 
 
+def constant_with_cells(
+    s: adf.DataSummary, values: adf.DataSummary | None, cells: dict[str, CellRule] | None
+) -> list[str]:
+    """套用用户已确认的文字格规则（`cells`）**之后**实际会画的值里，哪些列只有 1 个不同的有限取值：纯数值 / 日期列沿用摘要里的事实（`s.constant`，规则不碰它们），
+    夹着文字格的列（`mixed`）按规则处理后的值现算——`extract` 可能让一个「原始值只有一个」的列有了两个取值，`skip` 也可能让它只剩一个。
+    没有行数据（大表）或没有规则的 mixed 列一律不算常数（保守：不因原始值拒绝一个会被规则改写的列）。"""
+    out = list(s.constant)
+    rules = [
+        r
+        for r in (cells or {}).values()
+        if r.column in s.per_column and s.per_column[r.column].kind == "mixed"
+    ]
+    if not rules or values is None or not values.rows or values.columns != s.columns:
+        return out
+    rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, [r.args() for r in rules])
+    for r in rules:
+        i = values.columns.index(r.column)
+        seen = {v for cls, v in (adf.parse_cell(row[i]) for row in rows) if cls == "numeric"}
+        if len(seen) == 1:
+            out.append(r.column)
+    return out
+
+
+def x_rejection(s: adf.DataSummary, named, constant) -> tuple[str, str] | None:
+    """点名的横轴 `named`（`picks.x` / `answers.x`，含模型建议）为什么没被采用：`("id_like", 列)` 编号列 / `("single_valued", 列)` 整列同一个取值（`constant` 是
+    `constant_with_cells` 的结果）；采用了或不是点名（`none` / `unsure` / 不是表里的列）= None。纯函数；`default_candidates` 与 `ai_data_propose`（出题 / 自动补默认答案的几轮
+    之后，点名已被覆盖成 `unsure`，仍要把这条说明带到最终响应）共用这一份。"""
+    if not isinstance(named, str) or named in ("none", "unsure") or named not in s.per_column:
+        return None
+    if named in s.id_like:
+        return ("id_like", named)
+    c = s.per_column[named]
+    if (c.kind == "date" or numeric_like(c)) and named in constant:
+        return ("single_valued", named)
+    return None
+
+
 def numeric_like(c: adf.ColumnSummary) -> bool:
     """这列能当数值列：全是数，或「数里夹着少量文字」——非数字的非空格子占比不超过 `MAX_TEXT_SHARE`、数值格子至少
     `MIN_NUMERIC_CELLS` 个（`<0.1`、`n/a` 这类检出限 / 缺失标记）。夹着的文字格那一行不画并逐行报告（`unplotted_rows`），
@@ -1452,6 +1489,10 @@ def validate_recipe(
     if entry is None:
         return [Problem("table_not_found", "table")]
     s = entry.summary
+    if (
+        recipe.cells
+    ):  # 常数列按「套用处理规则之后实际会画的值」判（`constant_with_cells`），不看原始值
+        s = replace(s, constant=constant_with_cells(s, values, {c.column: c for c in recipe.cells}))
     s0 = s  # 原表摘要（`values` 的列要对着它核；`stack` 之后 `s` 是转换后的长表）
     spec = FAMILIES[recipe.family]
     P: list[Problem] = []
@@ -2523,11 +2564,8 @@ def _resolve_roles_raw(
     ]
     x_rejected: list[tuple[str, str]] = []
     px0 = picks.get("x")
-    if isinstance(px0, str) and px0 in s.per_column and px0 not in ys:
-        if px0 in ids:
-            x_rejected.append(("id_like", px0))
-        elif px0 in dates + nums and single_valued(s, px0):
-            x_rejected.append(("single_valued", px0))
+    if isinstance(px0, str) and px0 not in ys and (r0 := x_rejection(s, px0, s.constant)):
+        x_rejected.append(r0)
     dx = sorted(
         (c for c in xs if _design_rank(s, c, dz) is not None),
         key=lambda c: (_design_rank(s, c, dz), xs.index(c)),
@@ -2831,6 +2869,11 @@ def default_candidates(
     if isinstance(chosen, str):
         return Candidates(table or "", sheet, (), reasons=(chosen,), confirmed=confirmed)
     entry = chosen
+    # 常数列按「套用已确认的处理规则之后实际会画的值」判：后面的列角色挑选 / 资格都读这份摘要（`DataSummary.constant` 被换成套用后的结果）
+    entry = replace(
+        entry,
+        summary=replace(entry.summary, constant=constant_with_cells(entry.summary, values, cells)),
+    )
     s = entry.summary
     roles = _resolve_roles(entry, hint, picks)
     if isinstance(roles, str):

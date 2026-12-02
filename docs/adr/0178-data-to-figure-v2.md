@@ -910,6 +910,8 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 * **仍要画**：闭集回答 `answers.few_points == "draw"`（`parse_answers` 只认 `draw`，别的值丢弃）→ `confirmed_from` 放进 `picks` → 只放开「少于 3 行」这一条，别的判据一个不放宽（拟合线每组 ≥ 6、箱线每组 ≥ 5、直方图 / 密度每组 ≥ 10、趋势 ≥ 3 个不同横轴……）；不算接管列角色（不进 `_user_took_over`，与 `purpose` / `error` 同理），进幂等键。响应多一项 `few_points: {"n": N}`，备选的 `facts.rows` / `drawn` 是真实点数。1 行的表加上 A 之后每个数值列都是常数，没有横轴可用，备选只会是单列的分布类（如 ECDF）；2 行的表照常能出散点。
 * **前端（最小接线）**：`nothing` 且原因码是 `too_few_points` 时，数据页现有的「没有可画的」位置显示「该表只有 {{n}} 个数据点，不足以绘图。」，同一行里一个行内文字按钮「仍然绘图」（英文 `Draw anyway`；与大文件读表那行的「取消」同一种行内文字按钮，没有底色块 / 图标 / 横幅）；点了带 `answers.few_points = "draw"` 与 `understand: false`（不为这样的表多发一次「读懂数据」的模型出站）重出候选。N 取自响应的 `params.n`，随草稿一起记住（`nothingN`）；批量各画一张里这一句同样用 N。
 
+**评审后补两处**：① 点名的横轴被拒的说明由 `ai_data_propose` 这一层统一判（`ai_data_recipe.x_rejection`，在自动补默认答案的几轮之前记下 `answers.x` 点名的是什么），出备选 / 出题（`kind: "ask"` 的响应也带 `dropped`）/ `nothing` 都挂上，规则那一轮自己发现的同一条在 propose 层去重，只出现一次；懒模式不出题，所以前端看到的是备选下面「依据」那一行或 `nothing` 那句话。非懒模式的第二次请求里 `answers.x` 已被用户的回答覆盖，说明只在第一次（出题）的响应里。② 常数判定以**套用用户已确认的文字格规则之后实际会画的值**为准：`DataSummary.constant` 只记纯数值 / 日期列（夹着文字格的列不表态），`constant_with_cells` 对带规则的 mixed 列按 `apply_cells` 之后的值现算（`extract` 可能让原始值只有一个的列有两个取值，`skip` 可能让它只剩一个）；`default_candidates` 与 `validate_recipe` 都先过它；大表没有行数据，带规则的 mixed 列一律不算常数（保守）。
+
 **对应准则**：G-018（折线 / 关系只用于有序、有变化的横轴）、G-038（横轴要能区分各个点）、G-068（少于 3 个点先建议文字 / 表格，仍要画就画并标数值）。
 
 **对推荐考卷的影响**（`scripts/dev/data_figure_bench.py --suite recommend --arm rules`，41 条）：改前后输出逐行相同，第一名命中 30/41 → 30/41，任一备选命中、违规推荐 / 出现数都不变；`recommend_cases.json` / `roles_cases.json` 的答案、各类最少点数阈值一个字没改。新增用例：`tests/test_ai_data_x_constant.py`、`tests/test_ai_data_few_points.py`、前端 `web/src/components/datastudio/dataFewPoints.test.tsx`。
