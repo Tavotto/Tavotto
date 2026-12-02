@@ -324,11 +324,12 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 }
 
 /*
- * 助手站左栏：连接区展开时的固定高度（四行 × 44px），以及「连接区 + 主按钮 + 重播」这一段的最小高度——
+ * 助手站左栏：连接区展开时的固定高度（四行 × 44px 加行间细线），以及「连接区 + 主按钮 + 重播」这一段的最小高度——
  * 连上后连接区收成一行、主按钮上移，标题与四件事不跟着动。
  */
 [data-story] {
-  --story-connect-h: 11rem;
+  /* 四行 × 44px + 行间三道 1px 细线 */
+  --story-connect-h: calc(4 * 2.75rem + 3px);
   --story-connect-block: calc(var(--story-connect-h) + 6rem);
 }
 

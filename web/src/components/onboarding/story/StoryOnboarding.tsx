@@ -805,7 +805,7 @@ function AssistantTasks({ active, tier, dataFigure }: { active: AssistantTaskId 
       data-tier={tier}
       data-cols={cols}
       aria-label={t('onboarding.story.assistant.tasksLabel')}
-      className={cn('mt-5 grid', tier === 'row' ? 'gap-x-3' : 'gap-x-5 gap-y-3 [@media(max-height:759px)]:gap-y-2')}
+      className={cn('mt-5 grid [@media(max-height:600px)]:mt-3', tier === 'row' ? 'gap-x-3' : 'gap-x-5 gap-y-3 [@media(max-height:759px)]:gap-y-2')}
       style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {tasks.map((x) => (

@@ -31,7 +31,7 @@ createRoot(document.getElementById('root')!).render(
     <IconProvider>
       <TooltipProvider>
         {/* 应用里引导层铺满整个窗口（第 5 层接入口时同样是一层全窗的覆盖） */}
-        <div className="fixed inset-0">
+        <div className="fixed inset-0 flex flex-col">
           <StoryOnboarding
             onFinish={(intent) => note(`finish:${intent}`)}
             onLeave={() => note('leave')}
