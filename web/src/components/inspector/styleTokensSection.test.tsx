@@ -46,6 +46,7 @@ beforeEach(async () => {
     useDocumentStore.getState().commit({ key: 'literal', ns: 'common', values: { text: '准备' } }, (d) => {
       d.objects.push(
         shape('a', { fill: '#DA7452', styleRefs: refs() }),
+        shape('weight', { fill: '#DA7452', styleRefs: { strokePt: { ref: 'roles.accent.stroke', v: 0.85 } } }),
         shape('hand', { fill: '#00FF00', styleRefs: refs() }), // 手改过（旧版本不会断开引用）
         shape('plain', { fill: '#DA7452' }), // 字面值，没有引用
       )
@@ -70,7 +71,7 @@ describe('画布页「样式变量」面板', () => {
     act(() => fold().click())
     expect(container.querySelectorAll('[data-style-token-role]')).toHaveLength(6)
     expect(container.querySelectorAll('[data-style-token]')).toHaveLength(5)
-    expect(container.querySelectorAll('[data-style-token-strokes] input').length).toBeGreaterThanOrEqual(3)
+    expect(panel().querySelector('[data-style-token-strokes]')).toBeNull() // 不再有单独的「线宽」行：粗细改到各行的数字框里
   })
 
   it('切到灰阶：变量与引用它的对象在同一步里一起变；手改的与字面值的不动；撤销一步全部回去', () => {
@@ -116,7 +117,7 @@ describe('画布页「样式变量」面板', () => {
 
   it('分三段（角色 / 单色 / 线宽），段间一条细分隔线；色块不低于 24px 且描边用实一档的 ink-3', () => {
     act(() => fold().click())
-    expect(panel().querySelectorAll('[data-style-token-divider]')).toHaveLength(3) // 预设 | 角色 | 单色 | 线宽
+    expect(panel().querySelectorAll('[data-style-token-divider]')).toHaveLength(2) // 预设 | 角色 | 单色
     expect(panel().className).toContain('[&_[data-color-field]>div]:size-6')
     expect(panel().className).toContain('[&_[data-color-field]>div]:border-ink-3')
   })
@@ -143,8 +144,8 @@ describe('画布页「样式变量」面板', () => {
 
   it('「恢复缺省」各行同一个位置：没改过的行也占着位，改过的行才出现按钮（含线宽行）', () => {
     act(() => fold().click())
-    const rows = [...panel().querySelectorAll('[data-style-token-role], [data-style-token], [data-style-token-strokes]')]
-    expect(rows).toHaveLength(12) // 6 角色 + 5 单色 + 1 线宽
+    const rows = [...panel().querySelectorAll('[data-style-token-role], [data-style-token]')]
+    expect(rows).toHaveLength(11) // 6 角色 + 5 单色
     const sizes = new Set(rows.map((r) => r.querySelectorAll('[data-style-token-reset], span[aria-hidden].w-6').length))
     expect(sizes).toEqual(new Set([1])) // 每行恰好一个：按钮或同宽占位
     act(() => panel().querySelector<HTMLButtonElement>('[data-value="gray"]')!.click())
@@ -152,10 +153,42 @@ describe('画布页「样式变量」面板', () => {
     expect(panel().querySelectorAll('[data-style-token-reset]')).toHaveLength(0)
   })
 
+  it('线宽数字框：6 个角色行（外框粗细）、箭头行（箭头与强调箭头共用）、容器线行各一个；单位 pt 与对象写在 title 里，不加文案行', () => {
+    act(() => fold().click())
+    const inputs = (sel: string) => container.querySelectorAll<HTMLInputElement>(`${sel} input[type="text"], ${sel} input:not([type])`)
+    for (const r of ['membrane', 'membrane_protein', 'soluble', 'nucleic', 'organelle', 'accent']) {
+      expect(inputs(`[data-style-token-role="${r}"]`)).toHaveLength(1)
+      expect(container.querySelector(`[data-style-token-role="${r}"] [title="该角色外框的线宽（pt）"]`)).not.toBeNull()
+    }
+    expect(inputs('[data-style-token="arrow.line"]')).toHaveLength(1)
+    expect(container.querySelector('[data-style-token="arrow.line"] [title="箭头与强调箭头的线宽（pt）"]')).not.toBeNull()
+    expect(inputs('[data-style-token="container.line"]')).toHaveLength(1)
+    expect(container.querySelector('[data-style-token="container.line"] [title="容器线的线宽（pt）"]')).not.toBeNull()
+    for (const p of ['text.color', 'text.muted', 'arrow.accent']) expect(inputs(`[data-style-token="${p}"]`)).toHaveLength(0)
+  })
+
+  it('改一个角色的外框线宽：与改色同一套语义——引用它的对象同一步重写、手改过的保留并断开、撤销一步回去', () => {
+    act(() => fold().click())
+    const field = container.querySelector<HTMLInputElement>('[data-style-token-role="accent"] input[type="text"], [data-style-token-role="accent"] input:not([type])')!
+    act(() => {
+      const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!
+      field.focus()
+      set.call(field, '1.5')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      field.blur()
+    })
+    expect(useDocumentStore.getState().doc.styleTokens).toEqual({ values: { 'roles.accent.stroke': 1.5 } })
+    expect(byId('weight').strokePt).toBe(1.5)
+    expect((byId('weight').styleRefs as Record<string, { v: number }>).strokePt.v).toBe(1.5)
+    act(() => useDocumentStore.getState().undo())
+    expect(useDocumentStore.getState().doc.styleTokens).toBeUndefined()
+    expect(byId('weight').strokePt).toBe(0.85)
+  })
+
   it('每个角色行的 title 写有多少对象在用（解释放 title，不堆文案）', () => {
     act(() => fold().click())
     const accent = container.querySelector<HTMLElement>('[data-style-token-role="accent"]')!
-    expect(accent.getAttribute('title')).toBe('2 个对象在用')
+    expect(accent.getAttribute('title')).toBe('3 个对象在用') // a / hand（填充）+ weight（线宽）
     expect(container.querySelector<HTMLElement>('[data-style-token-role="organelle"]')!.getAttribute('title')).toBe('暂无对象在用')
     expect(panel().getAttribute('title')).toContain('手动改过的对象保持不变')
   })

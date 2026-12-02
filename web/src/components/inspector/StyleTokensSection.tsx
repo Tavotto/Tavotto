@@ -21,11 +21,9 @@ const st = (key: string, values?: Record<string, unknown>) =>
 
 const ROLES = ['membrane', 'membrane_protein', 'soluble', 'nucleic', 'organelle', 'accent'] as const
 const NEUTRALS = ['text.color', 'text.muted', 'arrow.line', 'arrow.accent', 'container.line'] as const
-const STROKES = [
-  ['stroke.thin', 'strokeThin'],
-  ['stroke.normal', 'strokeNormal'],
-  ['stroke.bold', 'strokeBold'],
-] as const
+/** 有线宽数字框的单色行：箭头（箭头与强调箭头共用 stroke.bold）、容器线 */
+const NEUTRAL_STROKE: Record<string, string | undefined> = { 'arrow.line': 'stroke.bold', 'container.line': 'container.stroke' }
+const NEUTRAL_STROKE_TITLE: Record<string, string> = { 'stroke.bold': 'strokeArrow', 'container.stroke': 'strokeContainer' }
 
 /** 一轮连续改动（取色盘拖动、数字拖拽）的静默收尾：整轮压成一步历史 */
 const QUIET_MS = 700
@@ -66,10 +64,11 @@ function useTokenGesture() {
 
 /**
  * 色块：24px（可点区域不低于 24）、描边用比普通边框更实的 `ink-3`——深色下近黑的「文字」「箭头」与浅色下纯白的「核酸」才看得清边界；
- * 两列各 64px 定宽，三个数字框合起来与两列同宽（`--style-token-cols`）。
+ * 两列色块各 40px 定宽、其后一列 52px 放线宽数字框（各行对齐），「恢复缺省」在最后同一位置。
  */
-const SWATCH = '[--style-token-cols:8.375rem] [&_[data-color-field]]:h-6 [&_[data-color-field]>div]:size-6 [&_[data-color-field]>div]:border-ink-3'
-const COL = 'flex w-16 shrink-0 justify-center'
+const SWATCH = '[&_[data-color-field]]:h-6 [&_[data-color-field]>div]:size-6 [&_[data-color-field]>div]:border-ink-3'
+const COL = 'flex w-10 shrink-0 justify-center'
+const NUM = 'flex w-[3.25rem] shrink-0'
 /**
  * 「外框」列的色块做成方环：外形、圆角、24px 与实心块一致。**环就是色块容器自己的 4px `border`**（颜色取 `--ring`）——浏览器按
  * 「内圈圆角半径 = 外圈圆角半径 − 边宽」画，四边和四个转角的环宽完全一致，中间镂空透出面板底色。外侧那圈 1px 细线是不带模糊的
@@ -111,6 +110,25 @@ export function StyleTokensRows() {
     )
   /** 两列定宽的色块槽（色块居中）；单色行只用第一列，第二列留空，保证控件与「恢复缺省」的位置各行一致 */
   const slot = (node: ReactNode) => <span className={COL}>{node}</span>
+  /** 线宽数字框（pt；单位写在 title 里）：没有这一项的行留空位，各行的数字框与「恢复缺省」都在同一列 */
+  const num = (path: string | undefined, subject: string, title: string) => (
+    <span className={NUM}>
+      {path && (
+        <NumberField
+          className="min-w-0 flex-1"
+          ariaLabel={`${subject} ${st('strokeShort')}`}
+          title={title}
+          value={Number(eff[path])}
+          min={0.05}
+          max={20}
+          step={0.05}
+          precision={2}
+          onChange={(v) => set(path, Math.round(v * 100) / 100)}
+          onScrubEnd={g.end}
+        />
+      )}
+    </span>
+  )
   /** 外框列：方环色块（`--ring` 记当前线色） */
   const ring = (color: string, node: ReactNode) => (
     <span data-ring className={cn(COL, RING)} style={{ ['--ring' as string]: color }}>
@@ -144,46 +162,28 @@ export function StyleTokensRows() {
             <Row label={st(`roles.${role}`)} labelWidth={INSPECTOR_LABEL_W}>
               {slot(<ColorField ariaLabel={`${st(`roles.${role}`)} ${st('fill')}`} value={String(eff[paths[0]])} onChange={(v) => set(paths[0], v)} onGestureEnd={g.end} />)}
               {ring(String(eff[paths[1]]), <ColorField ariaLabel={`${st(`roles.${role}`)} ${st('line')}`} value={String(eff[paths[1]])} onChange={(v) => set(paths[1], v)} onGestureEnd={g.end} />)}
+              {num(paths[2], st(`roles.${role}`), st('strokeRole'))}
               {restore(paths, roleOverridden(values, role))}
             </Row>
           </div>
         )
       })}
       {divider}
-      {/* 第二段：五个单色（文字 / 箭头 / 容器线） */}
-      {NEUTRALS.map((path) => (
-        <div key={path} data-style-token={path} title={usage(path)}>
-          <Row label={st(`neutral.${path}`)} labelWidth={INSPECTOR_LABEL_W}>
-            {slot(<ColorField ariaLabel={st(`neutral.${path}`)} value={String(eff[path])} onChange={(v) => set(path, v)} onGestureEnd={g.end} />)}
-            {slot(null)}
-            {restore([path], path in values)}
-          </Row>
-        </div>
-      ))}
-      {divider}
-      {/* 第三段：三档线宽（三个数字框合起来与两列色块同宽） */}
-      <div data-style-token-strokes title={usage(...STROKES.map(([p]) => p), ...ROLES.map((r) => `roles.${r}.stroke`))}>
-        <Row label={st('stroke')} labelWidth={INSPECTOR_LABEL_W}>
-          <span className="flex w-[var(--style-token-cols)] shrink-0 gap-1">
-            {STROKES.map(([path, key]) => (
-              <NumberField
-                key={path}
-                className="min-w-0 flex-1"
-                ariaLabel={`${st('stroke')} ${st(key)}`}
-                title={st(key)}
-                value={Number(eff[path])}
-                min={0.05}
-                max={20}
-                step={0.05}
-                precision={2}
-                onChange={(v) => set(path, Math.round(v * 100) / 100)}
-                onScrubEnd={g.end}
-              />
-            ))}
-          </span>
-          {restore(STROKES.map(([p]) => p), STROKES.some(([p]) => p in values))}
-        </Row>
-      </div>
+      {/* 第二段：五个单色（文字 / 箭头 / 容器线）；箭头与容器线另有线宽数字框，与角色行的数字框同一列 */}
+      {NEUTRALS.map((path) => {
+        const stroke = NEUTRAL_STROKE[path]
+        const paths = stroke ? [path, stroke] : [path]
+        return (
+          <div key={path} data-style-token={path} title={usage(...paths)}>
+            <Row label={st(`neutral.${path}`)} labelWidth={INSPECTOR_LABEL_W}>
+              {slot(<ColorField ariaLabel={st(`neutral.${path}`)} value={String(eff[path])} onChange={(v) => set(path, v)} onGestureEnd={g.end} />)}
+              {slot(null)}
+              {num(stroke, st(`neutral.${path}`), stroke ? st(NEUTRAL_STROKE_TITLE[stroke]) : '')}
+              {restore(paths, paths.some((p) => p in values))}
+            </Row>
+          </div>
+        )
+      })}
     </div>
   )
 }
