@@ -747,3 +747,15 @@ def test_an_ownerless_temp_dir_is_left_alone_only_while_young(client, data_dir):
     os.utime(tmp, (old, old))
     assert _open(client, "script").status_code == 200
     assert not tmp.exists()
+
+
+def test_suggest_also_returns_the_short_names_of_the_examples(client, stage):
+    pid, _, _ = stage
+    resp = _suggest(client, pid)
+    assert resp.status_code == 202
+    body = resp.get_json()
+    assert body["examples"] == [{"label": ex["label"], "short": ex["short"]} for ex in st.EXAMPLES]
+    out = _wait(client, pid, body["plan_id"])
+    # 前端按方案的标题对上简称
+    label = out["plan"]["todos"][0]["label"]
+    assert label in {e["label"] for e in body["examples"]}

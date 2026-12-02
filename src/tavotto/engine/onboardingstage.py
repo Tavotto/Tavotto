@@ -265,6 +265,11 @@ EXAMPLES: tuple[dict, ...] = (
 )
 
 
+def example_shorts() -> list[dict]:
+    """示例的标题与简称（`{label, short}`，按 EXAMPLES 顺序）：前端按方案标题对上简称，放进站名下那一行结果与收尾回顾。"""
+    return [{"label": ex["label"], "short": ex["short"]} for ex in EXAMPLES]
+
+
 def _changes(edits) -> list[dict]:
     """紧凑的 `(gid, 属性, 值)` → `host_proposal` 收的补丁记录。"""
     return [dict(zip(("gid", "prop", "value"), e, strict=True)) for e in edits]

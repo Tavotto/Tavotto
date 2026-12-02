@@ -10933,7 +10933,15 @@ def api_onboarding_stage_suggest():
             daemon=True,
         ).start()
     state = "running" if created else task.state
-    resp = jsonify({"plan_id": task.id, "state": state, "phase": task.phase})
+    # 示例的简称一并给出（方案本身只带标题）：前端按方案标题对上，站名下的结果与收尾回顾用简称
+    resp = jsonify(
+        {
+            "plan_id": task.id,
+            "state": state,
+            "phase": task.phase,
+            "examples": engine_onboardingstage.example_shorts(),
+        }
+    )
     resp.status_code = 202 if state == "running" else 200
     resp.headers["Cache-Control"] = "no-store"
     return resp
