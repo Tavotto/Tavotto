@@ -1795,9 +1795,35 @@ const bindingCoordinator = createProjectFileCoordinator({
     const state = useDocumentStore.getState()
     if (state.documentId !== session.address.documentId || state.loadSeq !== session.loadSeq
       || (projectOfDoc().id ?? currentProjectId()) !== session.address.projectId) return
-    setProjectFile(binding, session.address.documentId)
+    setProjectFile(keepReconciledRevision(session.address.documentId, binding), session.address.documentId)
   },
 })
+
+/**
+ * Agent 经插件写进项目文件、桌面并进来之后，本机的绑定基线已对账到那一版；服务端的绑定
+ * 不认识这一笔（不经我们写）。此后回执里的服务端绑定还停在并入前的修订号，照单覆盖就把
+ * 基线退回去：下一次保存拿旧基线撞盘，再按旧基线算「Agent 加了什么」，把已并进来的又当新增、
+ * 合并判据放弃，弹冲突框（agent-merge e2e 196 / 238）。服务端绑定一旦走到别的修订号（我们自己
+ * 写成了）就以它为准、不再保留。
+ */
+const reconciledRevisions = new Map<string, { server: string | null; local: string }>()
+
+export function noteReconciledRevision(documentId: string, from: string | null, to: string): void {
+  const held = reconciledRevisions.get(documentId)
+  reconciledRevisions.set(documentId, { server: held ? held.server : from, local: to })
+}
+
+export function keepReconciledRevision(documentId: string, binding: ProjectFileBinding | null): ProjectFileBinding | null {
+  const held = reconciledRevisions.get(documentId)
+  if (!held) return binding
+  const local = readProjectFile(documentId)
+  if (binding && local && local.file === binding.file && local.revision === held.local
+    && binding.revision === held.server) {
+    return { ...binding, revision: held.local }
+  }
+  reconciledRevisions.delete(documentId)
+  return binding
+}
 
 function currentBindingSession(): BindingSession | null {
   const state = useDocumentStore.getState()

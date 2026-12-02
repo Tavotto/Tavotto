@@ -19,7 +19,7 @@
 import { fetchAgentAdditions, type AgentAdditions, type AgentCanvasDiff } from '@/lib/api'
 import { sameFigureInputs } from '@/lib/figureSnapshot'
 import { msg } from '@/i18n'
-import { activeProjectFile, setProjectFile, useDocumentStore } from '@/store/documentStore'
+import { activeProjectFile, noteReconciledRevision, setProjectFile, useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import type { CanvasObject, LayoutGroup, PanelObject } from '@/types/document'
 
@@ -275,7 +275,10 @@ export function mergeAgentAdditions(m: MergeableAdditions): boolean {
   const now = useDocumentStore.getState().doc
   if (!same(now.objects, plan.objects) || !same(groupsOf(now.layoutGroups), plan.layoutGroups)) return false
   const after = activeProjectFile()
-  if (after) setProjectFile({ ...after, revision: m.revision, dirty: true })
+  if (after) {
+    noteReconciledRevision(useDocumentStore.getState().documentId, after.revision, m.revision)
+    setProjectFile({ ...after, revision: m.revision, dirty: true })
+  }
   return true
 }
 
