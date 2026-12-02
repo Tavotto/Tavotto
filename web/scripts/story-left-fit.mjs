@@ -400,7 +400,7 @@ try {
     }
 
     console.log(
-      `${w}x${h}  tier=${m.tier} cols=${m.cols} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
+      `${w}x${h}  fig=${refineFigure ? refineFigure.w + 'x' + refineFigure.h : '-'} tier=${m.tier} cols=${m.cols} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
     )
     if (problems.length) failed++
     await ctx.close()
