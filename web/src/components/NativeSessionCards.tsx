@@ -56,9 +56,13 @@ function rEnvironmentFailure(session: NativeSessionInfo, setup: NativeGgplotSetu
       : null
   }
   if (setup) return null
-  for (const e of [session.script_error, session.terminal_error]) {
-    if (e?.code && R_ENV_FAILURES.has(e.code)) {
-      return { code: e.code, message: e.message, params: strings('params' in e ? e.params : undefined) }
+  const errors: { code?: string; message?: string; params?: Record<string, unknown> }[] = [
+    session.script_error ?? {},
+    session.terminal_error ?? {},
+  ]
+  for (const e of errors) {
+    if (e.code && R_ENV_FAILURES.has(e.code)) {
+      return { code: e.code, message: e.message, params: strings(e.params) }
     }
   }
   return null

@@ -474,11 +474,12 @@ describe('NativeSessionCards 让 AI 修复 R 环境', () => {
 
   it('脚本自己的问题（找不到对象 / 未知码）、终端拥有的会话、拿不到启动参数：都不给', () => {
     useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
-    for (const over of [
+    const overs: Partial<NativeSessionInfo>[] = [
       { script_error: { message: 'x', code: 'r_object_absent', params: { object: 'p' } } },
       { script_error: { message: 'boom', code: 'r_new_unknown' } },
       { owner: 'terminal' as const, script_error: { message: 'x', code: 'r_library_unavailable', params: {} } },
-    ]) {
+    ]
+    for (const over of overs) {
       put(failedR(over))
       render()
       expect(fixButton(), JSON.stringify(over)).toBeNull()
