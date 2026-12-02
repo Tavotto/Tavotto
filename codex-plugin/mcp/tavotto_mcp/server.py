@@ -996,16 +996,20 @@ def _reference_tools() -> list[dict]:
             "name": "tavotto_reference_attach",
             "title": "接收参考图（复刻第一步）",
             "description": (
-                "用户给参考图要照着画时调：path = 图片文件（PNG / JPG / WebP / SVG / PDF 首页，上限 10 MB，须在授权范围内）。"
-                "图去掉 EXIF / 位置，**只放在绘图会话内存里**（不写进文档、不落盘）；SVG 只当图片看、不执行。"
-                "这张图与每轮截图都发给用户连接的 AI。下一步写清单；不做位图描摹。"
+                "用户给参考图要照着画时调，二选一：path = 授权范围内的图片文件，或 data_base64 = 图片内容；PNG / JPG / WebP / SVG / PDF 首页，上限 10 MB。"
+                "去掉 EXIF / 位置，只放在会话内存里（不写进文档、项目目录或数据目录）；SVG 只当图片看、不执行。"
+                "这张图与每轮截图都发给用户的 AI。不做位图描摹。"
             ),
             "inputSchema": {
                 "type": "object",
                 "properties": _layout_props(
-                    ("path", {"type": "string", "description": "参考图文件路径。"}),
+                    ("path", {"type": "string", "description": "参考图文件路径（在授权范围内）。"}),
+                    (
+                        "data_base64",
+                        {"type": "string", "description": "图片内容的 base64（与 path 二选一）。"},
+                    ),
                 ),
-                "required": ["project_path", "layout", "path"],
+                "required": ["project_path", "layout"],
                 "additionalProperties": False,
             },
         },
@@ -2923,11 +2927,18 @@ def _call_layout_render(args: dict) -> dict:
 def _call_reference_attach(args: dict) -> dict:
     bridge.require_layout_annotate()
     project, layout, canvas_id = _layout_args(args)
-    out = bridge.reference_attach(project, layout, str(args.get("path") or ""), canvas_id=canvas_id)
+    path, data = args.get("path"), args.get("data_base64")
+    out = bridge.reference_attach(
+        project,
+        layout,
+        path if isinstance(path, str) and path else None,
+        data_base64=data if isinstance(data, str) and data else None,
+        canvas_id=canvas_id,
+    )
     pv = out.pop("preview")
     ref = out["reference"]
     lines = [
-        f"已接收参考图（{ref['width']}×{ref['height']} px，{out['source']['source_kind']}），只放在这次绘图会话的内存里，不写进文档、不落盘。",
+        f"已接收参考图（{ref['width']}×{ref['height']} px，{out['source']['source_kind']}），只放在这次绘图会话的内存里，不写进文档、项目目录或数据目录。",
     ]
     md = out["metadata_removed"]
     if md["exif"] or md["gps"]:

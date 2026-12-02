@@ -4,8 +4,10 @@
   位图解码后**重新生成一张干净的 PNG**（方向按 EXIF 摆正、透明垫白底、不带 EXIF / GPS / 色彩配置 / 文字块，长边缩到 `REF_LONG_EDGE`），所以位置信息
   在结构上带不出去；`exif_removed` / `gps_removed` 只告诉你「原图里有过」，不含任何值。SVG 先过 ADR 0189 的受限解析器（`svgcheck.parse_svg(tolerant=True)`，与导入同一个：编辑器私有命名空间 / metadata 放过，
   脚本 / 外链 / 实体 / `foreignObject` / 事件属性一律拒）；渲染栈不认渐变，渐变引用换成中间色标的纯色（`gradient_flattened`）；再用 rendercore 画成图，**只当图片看，不执行**。PDF 只取首页，直接读用户那份文件、不复制。
-- **只在内存**：接收结果存在 `drawingsession` 的账本里（同一幅图一份，闲置过期、进程退出即没），不写进文档、不写盘、不进日志与诊断包。
-  SVG 要经一份临时 PDF 才能交给渲染子进程——和 `layoutannotate.preview` 一样用 `TemporaryDirectory`，出来就删，不留在任何持久目录里。
+- **只在内存**：接收结果存在 `drawingsession` 的账本里（同一幅图一份，闲置过期、进程退出即没），不写进文档、项目目录或数据目录，不进日志与诊断包。
+  SVG 要经一份临时 PDF 才能交给渲染子进程——和 `layoutannotate.preview` 一样用 `TemporaryDirectory`，出来就删；渲染子进程另有 `render-*.rgba` 交换文件，也是用完即删。
+  万一进程崩溃留下了，下次接收时 `sweep_stale` 清掉（只清自己的 `tavotto-refimg-*` 目录与 `render-*.rgba[.part]`、且超过 10 分钟的）。
+- **两种入参**：`intake(path)`（路径要在授权范围内，桥用 `check_scope`）与 `intake_bytes(data)`（Agent 读了文件再传内容进来，`decode_base64` 先按编码长度挡 10 MB）。
 - **结构清单**（`validate_outline`）：Agent 看图后写下的「组成部分（名字 / 数量 / 相对位置 / 包含）+ 连接 + 文字 + 风格线索」，引擎只核形状（名字唯一、引用对得上、
   长度有界），不判断「画得对不对」；清单存进账本，之后每个绘图工具的回包都带它作为对照基准。
 - **对照图**（`compose_sheet`）：参考图与渲染截图各自等比缩放、居中放进**同样大小**的框，左右并排，降低模型「比大小」的误差。
@@ -275,7 +277,7 @@ def _svg_image(data: bytes, long_edge: int) -> dict:
         faces = facade.provider()
         files: dict[str, bytes] = {}
         page, _ = svgir.svg_to_ir(svg, w_pt, h_pt, faces, files=files)
-        with tempfile.TemporaryDirectory(prefix="tavotto-refimg-") as tmp:
+        with tempfile.TemporaryDirectory(prefix=TEMP_PREFIX) as tmp:
             pdf = Path(tmp) / "ref.pdf"
             pdfwriter.write_pdf(page, pdf, faces, files)
             buf = facade.host().render(pdf, width_px=px_w, transparent=False)
@@ -288,12 +290,23 @@ def _svg_image(data: bytes, long_edge: int) -> dict:
     return out
 
 
-def intake(path: str | Path, *, max_bytes: int = MAX_BYTES, long_edge: int = REF_LONG_EDGE) -> dict:
-    """读一张参考图 → `{png, width, height, source_kind, source_bytes, downscaled, exif_removed, gps_removed}`。
+def _decode_any(data: bytes, kind: str, long_edge: int, pdf_path: Path | None) -> dict:
+    if kind in ("png", "jpeg", "webp"):
+        return _raster_png(data, kind, long_edge)
+    if kind == "svg":
+        return _svg_image(data, long_edge)
+    if pdf_path is not None:
+        return _pdf_first_page(pdf_path, long_edge)
+    import tempfile
 
-    `png` 是**干净的**（无元数据）、缩过的 PNG 字节，只给会话内存用；调用方不得把它写盘。"""
-    p = Path(path)
-    data = _read_bounded(p, max_bytes)
+    # 以内容传进来的 PDF：渲染子进程只认文件，放进一份临时目录里（出来就删）
+    with tempfile.TemporaryDirectory(prefix=TEMP_PREFIX) as tmp:
+        p = Path(tmp) / "ref.pdf"
+        p.write_bytes(data)
+        return _pdf_first_page(p, long_edge)
+
+
+def _finish_intake(data: bytes, pdf_path: Path | None, long_edge: int) -> dict:
     kind = sniff(data)
     if kind is None:
         raise ReferenceImageError(
@@ -301,12 +314,7 @@ def intake(path: str | Path, *, max_bytes: int = MAX_BYTES, long_edge: int = REF
             "参考图只收 PNG / JPG / WebP / SVG / PDF（PDF 取第一页）。",
             kinds=list(KINDS),
         )
-    if kind in ("png", "jpeg", "webp"):
-        out = _raster_png(data, kind, long_edge)
-    elif kind == "svg":
-        out = _svg_image(data, long_edge)
-    else:
-        out = _pdf_first_page(p, long_edge)
+    out = _decode_any(data, kind, long_edge, pdf_path)
     w, h = out.pop("size")
     return {
         "gradient_flattened": False,
@@ -316,6 +324,87 @@ def intake(path: str | Path, *, max_bytes: int = MAX_BYTES, long_edge: int = REF
         "source_kind": kind,
         "source_bytes": len(data),
     }
+
+
+def intake(path: str | Path, *, max_bytes: int = MAX_BYTES, long_edge: int = REF_LONG_EDGE) -> dict:
+    """读一张参考图 → `{png, width, height, source_kind, source_bytes, downscaled, exif_removed, gps_removed}`。
+
+    `png` 是**干净的**（无元数据）、缩过的 PNG 字节，只给会话内存用；调用方不得把它写盘。"""
+    sweep_stale()
+    p = Path(path)
+    return _finish_intake(_read_bounded(p, max_bytes), p, long_edge)
+
+
+def intake_bytes(
+    data: bytes, *, max_bytes: int = MAX_BYTES, long_edge: int = REF_LONG_EDGE
+) -> dict:
+    """同 `intake`，图片内容由调用方直接给（Agent 读了用户的文件再传进来，路径不必在授权范围内）；同一个上限、同一套去元数据与受限解析。"""
+    sweep_stale()
+    if len(data) > max_bytes:
+        raise ReferenceImageError(
+            CODE_TOO_LARGE,
+            f"这张参考图超过了 {max_bytes // 1024 // 1024} MB 的上限；请先缩小（比如导出成 1600 像素宽的 PNG）再给我。",
+            limit=max_bytes,
+        )
+    if not data:
+        raise ReferenceImageError(CODE_UNREADABLE, "这张图是空的，没法当参考图。")
+    return _finish_intake(data, None, long_edge)
+
+
+def decode_base64(text: object, *, max_bytes: int = MAX_BYTES) -> bytes:
+    """`data_base64` → 字节。先按编码后的长度挡一道（不先解出一整份超大内容），再严格解码。"""
+    import base64
+    import binascii
+
+    if not isinstance(text, str) or not text.strip():
+        raise ReferenceImageError(CODE_UNREADABLE, "data_base64 要是图片内容的 base64 文字。")
+    if len(text) > (max_bytes * 4) // 3 + 1024:
+        raise ReferenceImageError(
+            CODE_TOO_LARGE,
+            f"这张参考图超过了 {max_bytes // 1024 // 1024} MB 的上限；请先缩小再给我。",
+            limit=max_bytes,
+        )
+    try:
+        return base64.b64decode("".join(text.split()), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ReferenceImageError(CODE_UNREADABLE, "data_base64 不是合法的 base64。") from exc
+
+
+TEMP_PREFIX = "tavotto-refimg-"
+STALE_AFTER_S = 600.0
+
+
+def sweep_stale(max_age_s: float = STALE_AFTER_S) -> int:
+    """兜底：清掉系统临时目录里**过期的**渲染临时物（本模块的 `tavotto-refimg-*` 目录、渲染子进程的 `render-*.rgba[.part]` 交换文件）。
+    正常路径它们用完即删；只有进程崩溃 / 被杀才会残留。只动这两种名字、只清超过 `max_age_s` 的，别的一概不碰。回清掉几个。"""
+    import shutil
+    import tempfile
+    import time
+
+    n = 0
+    now = time.time()
+    try:
+        entries = list(Path(tempfile.gettempdir()).iterdir())
+    except OSError:
+        return 0
+    for p in entries:
+        name = p.name
+        mine_dir = name.startswith(TEMP_PREFIX)
+        mine_file = name.startswith("render-") and name.endswith((".rgba", ".rgba.part"))
+        if not (mine_dir or mine_file):
+            continue
+        try:
+            if p.is_symlink() or now - p.stat().st_mtime < max_age_s:
+                continue
+            if mine_dir and p.is_dir():
+                shutil.rmtree(p)
+                n += 1
+            elif mine_file and p.is_file():
+                p.unlink()
+                n += 1
+        except OSError:
+            continue
+    return n
 
 
 # ------------------------------------------------------------------ 对照图

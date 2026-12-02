@@ -273,10 +273,10 @@ Agent 画一幅机理图不是一次写完的：它写配方与条目 → 看渲
 
 **第 4 期实施状态（2026-12-02，本地分支 `feat/reference-replicate`，未合入）**：
 
-- **已做**：接收（`engine/referenceimage.py`：按内容认 PNG / JPEG / WebP / SVG / PDF 首页、10 MB 上限、重新生成无 EXIF / GPS / ICC 的 PNG、SVG 走 0189 受限解析只当图片看、参考图只在 `drawingsession` 账本内存里）；
+- **已做**：接收（`engine/referenceimage.py`：按内容认 PNG / JPEG / WebP / SVG / PDF 首页、10 MB 上限、重新生成无 EXIF / GPS / ICC 的 PNG、SVG 走 0189 受限解析只当图片看、参考图只在 `drawingsession` 账本内存里，不写进文档、项目目录或数据目录；渲染的临时交换文件用完即删，崩溃遗留的由下次接收 / 渲染清掉；入参 `path`（授权范围内）或 `data_base64`）；
   三个工具 `tavotto_reference_attach` / `_outline` / `_finish`（结构清单随每个 plan / apply / render 回包带回；`tavotto_layout_render` 有参考图时缺省回左参考右渲染的对照图；交付回包带 `not_replicated` 与 `honesty_note`，清单里每个组成部分都必须交代、近似 / 没画要写原因）；
   免费 / 高级版沿用现有判定（`mechanism.licensed()` 与 `PAID_KINDS`，不新造）；「连接 AI」页补回复刻那一句（原文逐字）；插件技能 `references/reference-replicate.md`；评测 `run Replicate`（B 类接线，模拟，30 题全过）。
-- **未做 / 后接**：①「默认映射到样式变量 / 保留参考配色」依赖第 3 期样式变量，现只在结构清单 `style` 里记风格线索与 `keep_reference_palette` 的选择，样式变量合入后接一层薄映射；
+- **未做 / 后接**：①「默认映射到样式变量 / 保留参考配色」依赖第 3 期样式变量（3a #2505 合入后接薄映射），现只在结构清单 `style` 里记风格线索与 `keep_reference_palette` 的选择，样式变量合入后接一层薄映射；
   ②验收 ① B 类相对基线提升、④人评与模型评审一致率——都要真模型，等维护者批额度；③确定性相似度指标（`similarity` 钩子在账本里已留，现为空）未做；
   ④方案卡灰字**未改**（见 §4.3 放置位置②），是否在复刻时提到参考图待维护者定。
 

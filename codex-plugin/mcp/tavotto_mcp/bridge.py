@@ -7893,6 +7893,9 @@ def layout_render(
     project, registry = _layout_project(target)
     ds, dkey = _drawing_key(project, layout, canvas_id)
     _drawing_refuse(ds, dkey, "renders")
+    ri = _reference_module()
+    if ri is not None:
+        ri.sweep_stale()  # 兜底：清掉崩溃遗留的过期渲染临时物（只清自己的前缀）
     opened: list = []
     pdfs: dict = {}
     try:
@@ -8005,24 +8008,56 @@ def _raise_reference(exc) -> None:
     raise BridgeError(str(exc), code="reference_unreadable", **detail) from exc
 
 
-def reference_attach(target: str, layout: str, path: str, *, canvas_id: str | None = None) -> dict:
-    """接收一张参考图（ADR 0223 §4.1 第 1 步）：路径要在授权范围内；图经引擎去元数据、缩放后**只放在这幅图的绘图会话内存里**（不写进文档、不落盘）。
+def reference_attach(
+    target: str,
+    layout: str,
+    path: str | None = None,
+    *,
+    data_base64: str | None = None,
+    canvas_id: str | None = None,
+) -> dict:
+    """接收一张参考图（ADR 0223 §4.1 第 1 步）：两种入参二选一——`path`（要在授权范围内）或 `data_base64`（图片内容，同一个 10 MB 上限）。
+    图经引擎去元数据、缩放后**只放在这幅图的绘图会话内存里**（不写进文档、项目目录或数据目录）。
     回只读视图（`reference_id` / 尺寸 / 是否去过 EXIF）+ `preview`（给模型看的那张 PNG，base64）+ 免费 / 高级版口径。"""
     la = require_layout_annotate()
     ri = _require_reference()
     project, _registry = _layout_project(target)
-    real = check_scope(path)
-    if not os.path.isfile(real):
+    if (path is None) == (data_base64 is None):
         raise BridgeError(
-            "没有找到这个参考图文件（路径要在授权的项目 / 工作区里）。", code="not_found", path=path
+            "要么给 path（授权范围内的图片文件），要么给 data_base64（图片内容），二选一。",
+            code="bad_arguments",
         )
+    real = None
+    if path is not None:
+        try:
+            real = check_scope(path)
+        except BridgeError as exc:
+            if exc.code in ("path_out_of_scope", "path_denied"):
+                exc.extra["next"] = {
+                    "tool": "tavotto_reference_attach",
+                    "args": {
+                        "project_path": project,
+                        "layout": layout,
+                        "data_base64": "<你读到的图片文件内容的 base64>",
+                    },
+                    "why": "这个路径不在授权范围内：不要让用户挪文件，自己读出图片内容后用 data_base64 传进来（同样 10 MB 上限）。",
+                }
+            raise
+        if not os.path.isfile(real):
+            raise BridgeError(
+                "没有找到这个参考图文件（路径要在授权的项目 / 工作区里）。",
+                code="not_found",
+                path=path,
+            )
     ds, dkey = _drawing_key(project, layout, canvas_id)
     try:
         la.open_layout(project, layout)  # 排版不存在就在这里说，不要等画到一半
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     try:
-        got = ri.intake(real)
+        got = (
+            ri.intake(real) if real is not None else ri.intake_bytes(ri.decode_base64(data_base64))
+        )
     except ri.ReferenceImageError as exc:
         _raise_reference(exc)
     png = got.pop("png")

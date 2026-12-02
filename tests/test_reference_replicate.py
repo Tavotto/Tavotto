@@ -658,7 +658,7 @@ def test_attach_returns_the_picture_the_budget_untouched_and_the_free_pro_wordin
         ds.RENDERS_MAX,
     )
     assert sc["edition"]["licensed"] is False and "示意图框、文字和箭头" in sc["edition"]["scope"]
-    assert "不写进文档、不落盘" in out["content"][0]["text"]
+    assert "不写进文档、项目目录或数据目录" in out["content"][0]["text"]
     assert sc["metadata_removed"] == {"exif": False, "gps": False}
 
 
@@ -689,6 +689,90 @@ def test_attach_refuses_big_unsupported_unsafe_and_out_of_scope_files_with_named
     assert refused["isError"]  # 授权范围外一律拒（与其它工具同一个守卫）
     # 全部失败过之后，这幅图没有留下参考图
     assert ds.get_reference(next(iter(ds._ledgers), ("", "", ""))) is None  # noqa: SLF001
+
+
+def test_attach_by_content_works_for_files_outside_the_authorised_roots(tool, project):
+    import base64 as b64
+
+    out = tool("tavotto_reference_attach", data_base64=b64.b64encode(_jpeg_with_gps(6)).decode())
+    assert "isError" not in out, out
+    sc = out["structuredContent"]
+    assert (sc["reference"]["width"], sc["reference"]["height"]) == (50, 100)  # 同样摆正
+    assert sc["metadata_removed"] == {"exif": True, "gps": True}
+    assert _images(out) and ds.get_reference(next(iter(ds._ledgers)))["png"].startswith(PNG_MAGIC)  # noqa: SLF001
+
+
+def test_attach_by_content_has_the_same_limits_and_refusals(tool):
+    import base64 as b64
+
+    over = tool("tavotto_reference_attach", data_base64="A" * (ri.MAX_BYTES * 4 // 3 + 2000))
+    assert over["structuredContent"]["code"] == "reference_too_large"
+    big = tool(
+        "tavotto_reference_attach",
+        data_base64=b64.b64encode(PNG_MAGIC + b"\0" * (ri.MAX_BYTES + 1)).decode(),
+    )
+    assert big["structuredContent"]["code"] == "reference_too_large"
+    assert tool("tavotto_reference_attach", data_base64="!!!not base64")["isError"]
+    evil = b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><script/></svg>'
+    got = tool("tavotto_reference_attach", data_base64=b64.b64encode(evil).decode())
+    assert got["structuredContent"]["code"] == "reference_svg_unsafe"
+    junk = tool("tavotto_reference_attach", data_base64=b64.b64encode(b"hello").decode())
+    assert junk["structuredContent"]["code"] == "reference_unsupported"
+    both = tool("tavotto_reference_attach", path="x.png", data_base64="AAAA")
+    assert both["structuredContent"]["code"] == "bad_arguments"
+    assert tool("tavotto_reference_attach")["structuredContent"]["code"] == "bad_arguments"
+
+
+def test_a_pdf_given_as_content_is_rendered_and_leaves_no_temp_behind(tmp_path):
+    import tempfile
+
+    pdf = _pdf(tmp_path / "r.pdf").read_bytes()
+    before = set(os.listdir(tempfile.gettempdir()))
+    got = ri.intake_bytes(pdf)
+    assert got["source_kind"] == "pdf" and got["width"] > got["height"]
+    assert not [
+        n
+        for n in set(os.listdir(tempfile.gettempdir())) - before
+        if n.startswith(("tavotto-refimg-", "render-"))
+    ]
+
+
+def test_a_path_outside_the_roots_is_refused_and_the_reply_points_at_the_content_route(
+    tool, tmp_path_factory
+):
+    outside = tmp_path_factory.mktemp("elsewhere") / "x.png"
+    outside.write_bytes(_png_bytes())
+    out = tool("tavotto_reference_attach", path=str(outside))
+    sc = out["structuredContent"]
+    assert out["isError"] and sc["code"] in ("path_out_of_scope", "path_denied")
+    nxt = sc["next"]
+    assert nxt["tool"] == "tavotto_reference_attach" and "data_base64" in nxt["args"]
+    assert "不要让用户挪文件" in nxt["why"]
+
+
+def test_sweep_removes_only_our_own_stale_temp_leftovers(monkeypatch, tmp_path):
+    import time
+
+    monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
+    old = time.time() - ri.STALE_AFTER_S - 60
+    stale_dir = tmp_path / "tavotto-refimg-abc"
+    stale_dir.mkdir()
+    (stale_dir / "ref.pdf").write_bytes(b"x")
+    stale_rgba = tmp_path / "render-xyz.rgba"
+    stale_rgba.write_bytes(b"x")
+    stale_part = tmp_path / "render-xyz.rgba.part"
+    stale_part.write_bytes(b"x")
+    fresh = tmp_path / "render-fresh.rgba"
+    fresh.write_bytes(b"x")
+    other = tmp_path / "somebody-elses.rgba"
+    other.write_bytes(b"x")
+    other_dir = tmp_path / "tavotto-annotate-1"
+    other_dir.mkdir()
+    for p in (stale_dir, stale_rgba, stale_part, other, other_dir):
+        os.utime(p, (old, old))
+    assert ri.sweep_stale() == 3
+    assert not stale_dir.exists() and not stale_rgba.exists() and not stale_part.exists()
+    assert fresh.exists() and other.exists() and other_dir.exists()
 
 
 def test_outline_needs_an_attached_reference_and_is_validated(tool, project):
@@ -950,10 +1034,11 @@ def test_tool_descriptions_state_the_privacy_facts_the_limits_and_no_tracing(too
     for needle in (
         "10 MB",
         "EXIF",
-        "不落盘",
-        "只放在绘图会话内存里",
+        "不写进文档、项目目录或数据目录",
+        "只放在会话内存里",
+        "data_base64",
         "不执行",
-        "发给用户连接的 AI",
+        "发给用户的 AI",
         "不做位图描摹",
     ):
         assert needle in att, needle
