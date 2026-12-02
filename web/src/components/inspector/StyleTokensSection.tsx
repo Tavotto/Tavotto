@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { RotateCcw } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { msg, t as translate } from '@/i18n'
+import { cn } from '@/lib/utils'
 import { checkValue, effective, usageCount } from '@/lib/styleTokens'
 import { setStyleTokens } from '@/store/styleTokenActions'
 import { useDocumentStore } from '@/store/documentStore'
@@ -63,6 +64,13 @@ function useTokenGesture() {
   return { run, end }
 }
 
+/**
+ * 色块：24px（可点区域不低于 24）、描边用比普通边框更实的 `ink-3`——深色下近黑的「文字」「箭头」与浅色下纯白的「核酸」才看得清边界；
+ * 两列各 64px 定宽，三个数字框合起来与两列同宽（`--style-token-cols`）。
+ */
+const SWATCH = '[--style-token-cols:8.375rem] [&_[data-color-field]]:h-6 [&_[data-color-field]>div]:size-6 [&_[data-color-field]>div]:border-ink-3'
+const COL = 'flex w-16 shrink-0 justify-center'
+
 const roleOverridden = (values: Record<string, unknown>, role: string) => ['fill', 'line', 'stroke'].some((k) => `roles.${role}.${k}` in values)
 
 /**
@@ -82,15 +90,21 @@ export function StyleTokensRows() {
     const n = new Set(paths.flatMap((p) => objects.filter((o) => usageCount([o], p) > 0).map((o) => o.id))).size
     return n ? st('usage', { count: n }) : st('usageNone')
   }
-  const restore = (paths: string[]) => (
-    <Tip label={st('restore')} side="left">
-      <Button size="icon-xs" data-style-token-reset className="shrink-0 text-ink-2" aria-label={st('restore')} onClick={() => void setStyleTokens({ reset: paths })}>
-        <RotateCcw size={ICON_SIZE.xs} />
-      </Button>
-    </Tip>
-  )
+  const restore = (paths: string[], on: boolean) =>
+    on ? (
+      <Tip label={st('restore')} side="left">
+        <Button size="icon-xs" data-style-token-reset className="shrink-0 text-ink-2" aria-label={st('restore')} onClick={() => void setStyleTokens({ reset: paths })}>
+          <RotateCcw size={ICON_SIZE.xs} />
+        </Button>
+      </Tip>
+    ) : (
+      <span aria-hidden className="w-6 shrink-0" /> // 没改过也占着位：各行的「恢复缺省」落在同一个位置
+    )
+  /** 两列定宽的色块槽（色块居中）；单色行只用第一列，第二列留空，保证控件与「恢复缺省」的位置各行一致 */
+  const slot = (node: ReactNode) => <span className={COL}>{node}</span>
+  const divider = <div aria-hidden data-style-token-divider className="h-px bg-border/70" />
   return (
-    <div data-style-tokens className="flex flex-col gap-1.5" title={st('hint')}>
+    <div data-style-tokens className={cn('flex flex-col gap-1', SWATCH)} title={st('hint')}>
       <Row label={st('preset')} labelWidth={INSPECTOR_LABEL_W}>
         <Segmented
           ariaLabel={st('preset')}
@@ -102,55 +116,57 @@ export function StyleTokensRows() {
           ]}
         />
       </Row>
-      {/* 两列色块的小标题：与下面每行的「填充 / 线色」两个色块对齐 */}
+      {divider}
+      {/* 第一段：六个角色，每个两个色块（两列的小标题与色块同宽、居中对齐） */}
       <Row labelWidth={INSPECTOR_LABEL_W}>
-        <span className="flex min-w-0 flex-1 type-caption">{st('fill')}</span>
-        <span className="flex min-w-0 flex-1 type-caption">{st('line')}</span>
+        {slot(<span className="type-caption">{st('fill')}</span>)}
+        {slot(<span className="type-caption">{st('line')}</span>)}
       </Row>
-      {ROLES.map((role) => (
-        <div key={role} data-style-token-role={role} title={usage(`roles.${role}.fill`, `roles.${role}.line`, `roles.${role}.stroke`)}>
-          <Row
-            label={st(`roles.${role}`)}
-            labelWidth={INSPECTOR_LABEL_W}
-            status={roleOverridden(values, role) ? restore([`roles.${role}.fill`, `roles.${role}.line`, `roles.${role}.stroke`]) : undefined}
-          >
-            <span className="flex min-w-0 flex-1">
-              <ColorField ariaLabel={`${st(`roles.${role}`)} ${st('fill')}`} value={String(eff[`roles.${role}.fill`])} onChange={(v) => set(`roles.${role}.fill`, v)} onGestureEnd={g.end} />
-            </span>
-            <span className="flex min-w-0 flex-1">
-              <ColorField ariaLabel={`${st(`roles.${role}`)} ${st('line')}`} value={String(eff[`roles.${role}.line`])} onChange={(v) => set(`roles.${role}.line`, v)} onGestureEnd={g.end} />
-            </span>
-          </Row>
-        </div>
-      ))}
+      {ROLES.map((role) => {
+        const paths = [`roles.${role}.fill`, `roles.${role}.line`, `roles.${role}.stroke`]
+        return (
+          <div key={role} data-style-token-role={role} title={usage(...paths)}>
+            <Row label={st(`roles.${role}`)} labelWidth={INSPECTOR_LABEL_W}>
+              {slot(<ColorField ariaLabel={`${st(`roles.${role}`)} ${st('fill')}`} value={String(eff[paths[0]])} onChange={(v) => set(paths[0], v)} onGestureEnd={g.end} />)}
+              {slot(<ColorField ariaLabel={`${st(`roles.${role}`)} ${st('line')}`} value={String(eff[paths[1]])} onChange={(v) => set(paths[1], v)} onGestureEnd={g.end} />)}
+              {restore(paths, roleOverridden(values, role))}
+            </Row>
+          </div>
+        )
+      })}
+      {divider}
+      {/* 第二段：五个单色（文字 / 箭头 / 容器线） */}
       {NEUTRALS.map((path) => (
         <div key={path} data-style-token={path} title={usage(path)}>
-          <Row label={st(`neutral.${path}`)} labelWidth={INSPECTOR_LABEL_W} status={path in values ? restore([path]) : undefined}>
-            <ColorField ariaLabel={st(`neutral.${path}`)} value={String(eff[path])} onChange={(v) => set(path, v)} onGestureEnd={g.end} />
+          <Row label={st(`neutral.${path}`)} labelWidth={INSPECTOR_LABEL_W}>
+            {slot(<ColorField ariaLabel={st(`neutral.${path}`)} value={String(eff[path])} onChange={(v) => set(path, v)} onGestureEnd={g.end} />)}
+            {slot(null)}
+            {restore([path], path in values)}
           </Row>
         </div>
       ))}
+      {divider}
+      {/* 第三段：三档线宽（三个数字框合起来与两列色块同宽） */}
       <div data-style-token-strokes title={usage(...STROKES.map(([p]) => p), ...ROLES.map((r) => `roles.${r}.stroke`))}>
-        <Row
-          label={st('stroke')}
-          labelWidth={INSPECTOR_LABEL_W}
-          status={STROKES.some(([p]) => p in values) ? restore(STROKES.map(([p]) => p)) : undefined}
-        >
-          {STROKES.map(([path, key]) => (
-            <NumberField
-              key={path}
-              className="min-w-0 flex-1"
-              ariaLabel={`${st('stroke')} ${st(key)}`}
-              title={st(key)}
-              value={Number(eff[path])}
-              min={0.05}
-              max={20}
-              step={0.05}
-              precision={2}
-              onChange={(v) => set(path, Math.round(v * 100) / 100)}
-              onScrubEnd={g.end}
-            />
-          ))}
+        <Row label={st('stroke')} labelWidth={INSPECTOR_LABEL_W}>
+          <span className="flex w-[var(--style-token-cols)] shrink-0 gap-1">
+            {STROKES.map(([path, key]) => (
+              <NumberField
+                key={path}
+                className="min-w-0 flex-1"
+                ariaLabel={`${st('stroke')} ${st(key)}`}
+                title={st(key)}
+                value={Number(eff[path])}
+                min={0.05}
+                max={20}
+                step={0.05}
+                precision={2}
+                onChange={(v) => set(path, Math.round(v * 100) / 100)}
+                onScrubEnd={g.end}
+              />
+            ))}
+          </span>
+          {restore(STROKES.map(([p]) => p), STROKES.some(([p]) => p in values))}
         </Row>
       </div>
     </div>

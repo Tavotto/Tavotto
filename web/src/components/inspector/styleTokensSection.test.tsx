@@ -114,6 +114,24 @@ describe('画布页「样式变量」面板', () => {
     expect(byId('a').fill).toBe('#DA7452')
   })
 
+  it('分三段（角色 / 单色 / 线宽），段间一条细分隔线；色块不低于 24px 且描边用实一档的 ink-3', () => {
+    act(() => fold().click())
+    expect(panel().querySelectorAll('[data-style-token-divider]')).toHaveLength(3) // 预设 | 角色 | 单色 | 线宽
+    expect(panel().className).toContain('[&_[data-color-field]>div]:size-6')
+    expect(panel().className).toContain('[&_[data-color-field]>div]:border-ink-3')
+  })
+
+  it('「恢复缺省」各行同一个位置：没改过的行也占着位，改过的行才出现按钮（含线宽行）', () => {
+    act(() => fold().click())
+    const rows = [...panel().querySelectorAll('[data-style-token-role], [data-style-token], [data-style-token-strokes]')]
+    expect(rows).toHaveLength(12) // 6 角色 + 5 单色 + 1 线宽
+    const sizes = new Set(rows.map((r) => r.querySelectorAll('[data-style-token-reset], span[aria-hidden].w-6').length))
+    expect(sizes).toEqual(new Set([1])) // 每行恰好一个：按钮或同宽占位
+    act(() => panel().querySelector<HTMLButtonElement>('[data-value="gray"]')!.click())
+    // 切灰阶只改预设、不写具体变量值：没有行出现恢复钮
+    expect(panel().querySelectorAll('[data-style-token-reset]')).toHaveLength(0)
+  })
+
   it('每个角色行的 title 写有多少对象在用（解释放 title，不堆文案）', () => {
     act(() => fold().click())
     const accent = container.querySelector<HTMLElement>('[data-style-token-role="accent"]')!
