@@ -77,8 +77,10 @@ describe('夹具与当前产品的 store 对得上（对不上 = 该重抓了）
     } catch {
       throw new Error(`夹具里的 store 文件 src/${file} 不在了——重抓夹具`)
     }
-    expect(new RegExp(`export (const|function|let) ${name}\\b`).test(text), `src/${file} 不再导出 ${name}——重抓夹具`).toBe(true)
-    const missing = (ks as string[]).filter((k) => !new RegExp(`\\b${k.replace(/[$]/g, '\\$')}\\b`).test(text))
+    // 名字原样进正则：正则元字符（含反斜杠）一律转义
+    const lit = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    expect(new RegExp(`export (const|function|let) ${lit(name!)}\\b`).test(text), `src/${file} 不再导出 ${name}——重抓夹具`).toBe(true)
+    const missing = (ks as string[]).filter((k) => !new RegExp(`\\b${lit(k)}\\b`).test(text))
     expect(missing, `src/${file} 里找不到这些状态键：${missing.join(', ')}——store 改了形状，重抓夹具`).toEqual([])
   })
 })

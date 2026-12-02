@@ -66,8 +66,10 @@ export async function loadStory(key: string): Promise<boolean> {
   if (storyCache.has(key)) return true
   const cut = key.lastIndexOf('-')
   if (cut <= 0) return false
-  const load = STORY[`./fixtures/story-${key.slice(0, cut)}.json`]
-  if (!load) return false
+  // key 来自外层消息：只认 glob 表里自己有的那几份夹具（不走原型链），且取到的确实是加载函数
+  const file = `./fixtures/story-${key.slice(0, cut)}.json`
+  const load = Object.hasOwn(STORY, file) ? STORY[file] : undefined
+  if (typeof load !== 'function') return false
   const story = decodeStory((await load()).default, key.slice(cut + 1))
   if (!story) return false
   storyCache.set(key, story)
