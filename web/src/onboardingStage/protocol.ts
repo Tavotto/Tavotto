@@ -79,6 +79,17 @@ export const STAGE_TEMPLATES: readonly StageTemplate[] = ['line_band', 'scatter_
 export type StageLocale = 'zh-CN' | 'en-US'
 export const STAGE_LOCALES: readonly StageLocale[] = ['zh-CN', 'en-US']
 
+/**
+ * 舞台一开始用哪种语言：外层把它放进 iframe 地址（`/?stage=1&locale=en-US`），舞台在挂任何界面之前就定下，
+ * 首条命令（带 `locale`）到达之前也不会先画一帧别的语言。不认识 / 没给 → 命令里的缺省值（之后的命令照常可以再换）。
+ * 只读地址，不读存储里的语言偏好（隔离层下那是内存副本）。
+ */
+const IDLE_LOCALE: StageLocale = 'zh-CN'
+export function initialLocaleOf(search: string): StageLocale {
+  const v = new URLSearchParams(search).get('locale')
+  return (STAGE_LOCALES as readonly string[]).includes(v ?? '') ? (v as StageLocale) : IDLE_LOCALE
+}
+
 export interface StageCommand {
   type: typeof STAGE_COMMAND
   moment: Moment
@@ -289,5 +300,5 @@ export const IDLE_COMMAND: StageCommand = {
   finale: false,
   prefetch: false,
   // 第一条真命令到来之前的占位：舞台启动时按它初始化（与 i18n 的默认语言相同），外层的第一条命令随即换成外层的语言
-  locale: 'zh-CN',
+  locale: IDLE_LOCALE,
 }

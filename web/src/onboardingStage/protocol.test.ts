@@ -81,3 +81,13 @@ describe('舞台 → 外层', () => {
     expect(isStageMessage(null)).toBe(false)
   })
 })
+
+describe('舞台一开始的语言（iframe 地址里的 locale）', () => {
+  it('认得的语言照用；没给、不认识的回缺省（不读存储里的偏好）', async () => {
+    const { initialLocaleOf } = await import('./protocol')
+    expect(initialLocaleOf('?stage=1&locale=en-US')).toBe('en-US')
+    expect(initialLocaleOf('?stage=1&locale=zh-CN')).toBe('zh-CN')
+    expect(initialLocaleOf('?stage=1')).toBe(IDLE_COMMAND.locale)
+    expect(initialLocaleOf('?stage=1&locale=fr')).toBe(IDLE_COMMAND.locale)
+  })
+})

@@ -12,7 +12,7 @@ import { initI18n } from '@/i18n'
 import { EngineError } from '@/lib/api'
 import { setEngineTransport } from '@/lib/engineTransport'
 import { applyTheme, isThemePref } from '@/lib/theme'
-import { IDLE_COMMAND } from './protocol'
+import { IDLE_COMMAND, initialLocaleOf } from './protocol'
 import { StageApp } from './StageApp'
 import { applyMoment } from './seed'
 import '@/index.css'
@@ -20,8 +20,10 @@ import './stage.css'
 
 const q = new URLSearchParams(window.location.search)
 // 语言不按存储里的偏好探测（隔离层下读到的是内存副本）：先按占位命令的语言起，外层的命令带着它此刻的界面语言来，`StageApp` 随即切过去
-initI18n(IDLE_COMMAND.locale)
-document.documentElement.lang = IDLE_COMMAND.locale
+// 语言在挂任何界面之前按地址定下（外层放在 iframe 地址里），首条命令到达前不会先画一帧别的语言
+const initial = { ...IDLE_COMMAND, locale: initialLocaleOf(window.location.search) }
+initI18n(initial.locale)
+document.documentElement.lang = initial.locale
 const theme = q.get('theme')
 applyTheme(isThemePref(theme) ? theme : 'system')
 
@@ -43,7 +45,7 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <TooltipProvider>
       <IconProvider>
-        <StageApp initial={IDLE_COMMAND} />
+        <StageApp initial={initial} />
       </IconProvider>
     </TooltipProvider>
   </StrictMode>,
