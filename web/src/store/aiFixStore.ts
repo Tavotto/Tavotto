@@ -25,6 +25,8 @@ import {
   cancelAiFix,
   fetchAiFix,
   requestAiFix,
+  requestAiFixR,
+  type AiFixRRequest,
   hasConnectionView,
   hasUsableAi,
   type AiFixCard,
@@ -36,6 +38,7 @@ import { useAiStore } from '@/store/aiStore'
 import { useConvertStore } from '@/store/convertStore'
 import { requestConnectAi, useConnectAiStore } from '@/store/connectAiStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
+import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { scriptTarget, useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useScriptArgvStore } from '@/store/scriptArgvStore'
 import { useUiStore } from '@/store/uiStore'
@@ -54,6 +57,12 @@ export interface AiFixRef {
   script: string
   /** 点的那一刻报告里当前尝试的 id：之后又跑了一次（新尝试）就不再沿用旧的「暂时不会修」 */
   attemptId: string | null
+  /**
+   * R 修复会话（「用 R 运行」失败，ADR 0221 修订 §十二）：原样发给 `/api/ai/fix/r`。此时 `session_id` 是后端给这次修复记的
+   * 引用 `r:<脚本>`（执行记录按它查），`nativeSession` 是失败的那条 R 会话——修好后按原参数重新运行它
+   */
+  r?: Omit<AiFixRRequest, 'script'>
+  nativeSession?: string
 }
 
 export interface AiFixEntry {
@@ -158,6 +167,12 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
       void useConvertStore.getState().start(script, library, path, 'python')
       return
     }
+    if (st.outcome === 'fixed' && entry.ref.r) {
+      // R 环境修好了（R 自检通过）：按原来的启动参数重新运行那条 R 会话，图照常回到画布
+      get().clear(key)
+      if (still() && entry.ref.nativeSession) void useNativeSessionStore.getState().rerunGgplot(entry.ref.nativeSession)
+      return
+    }
     if (st.outcome === 'fixed') {
       get().clear(key)
       // 重跑准备会话：这一次是验证，不是用户新点的「运行」之外的东西——只重新检查并按报告说话
@@ -219,7 +234,9 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
         return
       }
       try {
-        const res = await requestAiFix({ session_id: ref.session_id, script: ref.script })
+        const res = ref.r
+          ? await requestAiFixR({ script: ref.script, ...ref.r })
+          : await requestAiFix({ session_id: ref.session_id, script: ref.script })
         if (!guard.still()) {
           // 请求在途时用户切走了项目：这份结果不属于现在的项目，绝不落进 store；已经起来的修复取消掉（别在后台白跑）
           if (res.ok) void cancelAiFix(res.fix_id, guard.pj).catch(() => {})

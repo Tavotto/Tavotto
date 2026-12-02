@@ -366,8 +366,12 @@ def test_wrong_kid_rejected(env, rel_key, kid):
         ({"pro_api": 99}, "unsupported_api"),
         ({"pro_api": "1"}, "unsupported_api"),
         ({"pro_api": True}, "unsupported_api"),
-        ({"features": ["quick-layout", "free-stuff"]}, "bad_features"),
         ({"features": "quick-layout"}, "bad_features"),
+        ({"features": ["quick-layout", 3]}, "bad_features"),
+        ({"features": ["quick-layout", "../x"]}, "bad_features"),
+        ({"features": ["Quick-Layout"]}, "bad_features"),
+        ({"features": [""]}, "bad_features"),
+        ({"features": ["k%d" % i for i in range(proinstall.MAX_FEATURE_KEYS + 1)]}, "bad_features"),
         ({"sha256": "A" * 64}, "bad_hash"),
         ({"sha256": "a" * 63}, "bad_hash"),
         ({"size": 0}, "bad_size"),
@@ -387,6 +391,16 @@ def test_release_field_checks(env, rel_key, over, code):
     with pytest.raises(proinstall.ProInstallError) as exc:
         proinstall.verify_release(sign_release(rel_key, payload))
     assert exc.value.code == code
+
+
+def test_unknown_feature_keys_are_tolerated(env, rel_key):
+    """向前兼容（ADR 0198 修订 2026-12-02）：新组件清单带本版不认识的功能键也照收，键原样保留；
+    认不出的键开不了任何功能（`license.has` 只认闭集 `FEATURES`）。"""
+    payload = release_payload(zip_bytes=b"abc")
+    payload["features"] = ["quick-layout", "future-thing"]
+    got = proinstall.verify_release(sign_release(rel_key, payload))
+    assert got["features"] == ["quick-layout", "future-thing"]
+    assert "future-thing" not in lic.FEATURES
 
 
 def test_malformed_envelopes(env, rel_key):

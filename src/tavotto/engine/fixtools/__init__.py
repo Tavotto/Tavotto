@@ -21,6 +21,7 @@ from .base import (
     FixContext,
     FixTool,
     drop_empty_optionals,
+    offered,
 )
 from .candidate import CANDIDATE_TOOLS
 from .change import CHANGE_TOOLS
@@ -31,6 +32,7 @@ from .observe import OBSERVE_TOOLS
 from .packagecheck import PACKAGE_CHECK_TOOLS
 from .readscope import scrub
 from .reference import REFERENCE_TOOLS
+from .rtools import R_TOOLS
 from .syscomponents import SYSTEM_COMPONENT_TOOLS
 from .trial import TRIAL_TOOLS
 
@@ -47,6 +49,7 @@ REGISTRY: dict[str, FixTool] = {
         *IMPORT_PATH_TOOLS,
         *COMMAND_TOOLS,
         *SYSTEM_COMPONENT_TOOLS,
+        *R_TOOLS,
         *ASK_TOOLS,
     )
 }
@@ -70,6 +73,8 @@ STAGE_OF_TOOL: dict[str, str] = {
         )
     },
     **{t.name: "verify" for t in TRIAL_TOOLS},
+    "read_r_environment": "diagnose",
+    "run_r_selftest": "verify",
     "propose_fix": "fix",
     "finish": "finish",
 }
@@ -201,7 +206,7 @@ def run_tool(
         attributes={"tool": tool.name, "tier": tool.tier},
     )
     ctx.trace_tool_span = span
-    if tool.tier not in ctx.allowed_tiers:
+    if tool.tier not in ctx.allowed_tiers or not offered(tool.name, ctx):
         result = _failed(
             tool.name, "tier_not_allowed", "This tool is not available in this session."
         )
@@ -300,11 +305,16 @@ def run_tool(
     return result
 
 
+def tools_for(ctx: FixContext) -> list[FixTool]:
+    """本会话给模型的工具（注册表顺序）：R 修复会话只给 `R_SESSION_TOOLS`，Python 修复会话不给 R 工具。内置执行器与 CLI 经 MCP 同口径。"""
+    return [t for t in REGISTRY.values() if offered(t.name, ctx)]
+
+
 def build_agent_tools(ctx: FixContext, audit: AuditLog | None = None) -> list[Tool]:
     """注册表 → 内置执行器的工具（`agent_runner.tools.Tool`）。tier 随工具带上，但不会发给模型。"""
     audit = audit if audit is not None else AuditLog()
     tools: list[Tool] = []
-    for ft in REGISTRY.values():
+    for ft in tools_for(ctx):
 
         def handler(args: dict, _ft: FixTool = ft) -> ToolResult:
             return run_tool(_ft, ctx, args, audit)
@@ -330,5 +340,6 @@ __all__ = [
     "FixContext",
     "FixTool",
     "build_agent_tools",
+    "tools_for",
     "run_tool",
 ]

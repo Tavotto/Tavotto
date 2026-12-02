@@ -32,6 +32,35 @@ READ_ONLY_OUTWARD: frozenset[str] = frozenset(
     {"check_package_availability", "search_fix_references", "read_reference"}
 )
 
+#: R 修复会话（`ctx.r_runtime` 非空，ADR 0221 修订 §十二）只开放这些：读报告 / 读文件、两个 R 工具、问与报。
+#: Python 的试运行 / 装包 / 换环境 / 跑命令一律不给——它们会拿 Python 跑 `.R` 或改 Python 环境。
+R_SESSION_TOOLS: frozenset[str] = frozenset(
+    {
+        "read_run_report",
+        "read_file",
+        "list_dir",
+        "find_files",
+        "grep_files",
+        "read_logs",
+        "read_r_environment",
+        "run_r_selftest",
+        "propose_fix",
+        "ask_user",
+        "prepare_diagnostics",
+        "finish",
+    }
+)
+#: 只在 R 修复会话里出现的工具（`rtools.R_TOOLS` 的名字；`tests/test_fix_rtools.py` 对拍）
+R_ONLY_TOOLS: frozenset[str] = frozenset({"read_r_environment", "run_r_selftest"})
+
+
+def offered(name: str, ctx) -> bool:
+    """这个工具在本会话里给不给模型（与档位放行是两件事：档位管「能不能做」，这里管「这类会话用不用得上」）。"""
+    if getattr(ctx, "r_runtime", None) is not None:
+        return name in R_SESSION_TOOLS
+    return name not in R_ONLY_TOOLS
+
+
 #: 这些错误码 = 「被拦」：审计里记 approved_by=blocked
 BLOCKED_CODES = frozenset(
     {
@@ -41,6 +70,7 @@ BLOCKED_CODES = frozenset(
         "env_unknown",
         "needs_approval",  # 需要用户点头而没拿到（没有界面 / 用户说不 / 超时）
         "hard_blocked",  # `run_command` 的硬拦表：问也不给
+        "use_install_tools",  # `run_command` 的装包 / 建环境 / 改 wheel 形状拦截（`installguard`）：这些只走 install_packages / change_python
     }
 )
 
@@ -55,6 +85,11 @@ class FixContext:
     #: 真生效的改动（工具名，按时间；回滚清空）与 AI 第一个动手装 / 钉的包 `(规范名, 版本约束)`：同样只供匿名统计，名字过名单才出去
     fix_tools: list = field(default_factory=list)
     fix_package: tuple | None = None
+    #: R 修复会话（ADR 0221 修订 §十二）：`{"rscript": 绝对路径, "library": 包库目录或 None}`，由「让 AI 修复」的请求带来、
+    #: 已过 `nativeggplot.resolve_rscript` / `check_library`。非 None 时会话只开放 `R_SESSION_TOOLS`；None = Python 修复会话，看不到 R 工具
+    r_runtime: dict | None = None
+    #: R 探测的执行器 `(command, timeout) -> stdout 文本 | None（超时）`；None = `nativeggplot_setup._run`。测试注入假的，绝不起真 R
+    r_runner: Callable[[list[str], int], str | None] | None = None
     #: 用户主目录；测试里一律给 tmp_path 假主目录，不碰真实的
     home: Path = field(default_factory=Path.home)
     #: 当前项目所用 Python 环境的前缀（可能在主目录外）

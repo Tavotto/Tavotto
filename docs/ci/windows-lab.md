@@ -258,6 +258,26 @@ python3 scripts/winlab/winlab.py reports --id <run_id>
 Lab 在中国大陆，convert-live 只走国内合规的 DeepSeek、只用 `direct` 出口；不提供 Anthropic / OpenAI 官方模型的模式，
 经代理出口调用也不行（见 `docs/rules/ci/windows-lab.md`「地区政策」，授权不改变）。
 
+### 兼容性修复评测（fix-compat）
+
+在真 Windows 上跑 `scripts/eval/fix_compat`（题库见该目录 README）：真 sidecar（桌面来源）对每题跑准备会话，`--mode A` 再叫 Tavotto 内置 AI 修复（DeepSeek，
+`deepseek/deepseek-flash`）；`--mode baseline` 只判、不叫模型、不要 key。脚本题每题 1 次、环境题每题 3 次（与 Mac 上一致）。
+Lab 不跑 B（opencode）/ C（Codex）组，也不跑 Anthropic / OpenAI 官方模型（地区政策）。
+
+```sh
+python3 scripts/winlab/winlab.py test fix-compat --mode baseline --ref HEAD                      # 不叫模型
+python3 scripts/winlab/winlab.py test fix-compat --mode A --ref HEAD                             # 全题库；要先 secret-init deepseek
+python3 scripts/winlab/winlab.py test fix-compat --mode A --tests argv-unpack env-selftest-blocked --ref HEAD   # 只跑指定题（--tests 在这里是题库 id）
+python3 scripts/winlab/winlab.py reports --id <run_id>
+```
+
+- 改了 `agent.py` 要先 `admin deploy-agent` 才生效；harness 本身随 `prepare` 的提交走，不另部署。
+- 密钥规则同 `hosts-live`：stdin → 子进程环境 `EVAL_A_API_KEY`，不落盘、不进 argv；证据与 run 工作树收尾前整体抹一遍。
+- 结果：`passed` = 评测跑完且 `harness.py report` 生成了汇总（题目成败是数据，不是通过判据）；基础设施故障（`INFRA_ERROR`）、模型额度用完、harness 非 0 退出、超时一律 `error`，不聚合成 passed。
+  报告 `counts.<组>` 有 `runs / success / already_ok / control / control_fixed`；`evidence\fix-compat\results\*.jsonl` 是逐次轨迹，`report.stdout.log` 是汇总表。
+- 单次 A 运行最长 900 s，环境题还要联网装 matplotlib（清华镜像，直连）；全题库 A 总时限 4 小时，费用按次计，先小范围（`--tests`）试。
+- 题库条目可带 `platforms`（见该 README），当前平台不支持的题自动跳过。
+
 ### 应用内托管安装 Codex（managed-cli）
 
 按 `managed_cli_lock.json` 从指定来源真下载、校验、解包、`--version`，不登录、不调模型（#1739）。调的是仓库里的

@@ -250,6 +250,15 @@ def test_a_crashing_ask_is_not_consent(box):
         "a b",
         "x;y",
         "",
+        "numpy-1.26.4-cp312-cp312-macosx_11_0_arm64.whl",
+        "numpy.whl",
+        "./numpy-1.0-py3-none-any.whl",
+        "/abs/numpy.whl",
+        "C:\\dist\\numpy.whl",
+        "file:///tmp/numpy.whl",
+        "pkg==1.0.whl",
+        "pkg.tar.gz",
+        "pkg.zip",
     ],
 )
 def test_requirement_shapes_outside_the_narrow_grammar_never_reach_the_installer(box, bad):
