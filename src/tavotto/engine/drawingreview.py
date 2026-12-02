@@ -428,13 +428,18 @@ def run(
             sent,
         )
         ops2, unhandled2 = proposal["ops"], proposal["unhandled"]
-        coverage = proposal.get("coverage")
-        if ops2 == ops:
+        # 这一轮有操作被 `validate_ops` 丢掉（带码的：无效 / 未授权 / 条数太多）= 模型想画的有一部分没落下来：它的逐项交代说的是它**以为**画出来的，不采信；
+        # 「过滤后与第一版相同」也不能当成模型确认过的「没变」。模型自己写的只有 `reason` 的 unhandled 不算丢操作
+        dropped = any(isinstance(u, dict) and u.get("code") for u in unhandled2)
+        coverage = None if dropped else proposal.get("coverage")
+        if ops2 == ops and not dropped:
             return done_with(
                 {**first, **sent_flags(), **({"coverage": coverage} if coverage else {})},
                 ds.status(key),
                 "unchanged",
             )
+        if ops2 == ops:  # 只是被丢的操作造成的「相同」：不是确认，用第一版、不带逐项交代
+            return done_with({**first, **sent_flags()}, ds.status(key), "revise_dropped")
         plan2 = plan_fn(ops2)
     except Exception as exc:  # noqa: BLE001 - 修正那一轮失败 / 超时：用第一版
         LOG.info("看图修正没成：%s", type(exc).__name__)

@@ -277,3 +277,43 @@ def test_frame_palette_guidance_is_in_the_reference_block():
         "keep_reference_palette" in block and "tokens.values" in block and "没有看到附图" in block
     )
     assert copy.deepcopy(block) == block
+
+
+# ------------------------------------------------------------------ 对照轮里有操作被丢掉：不采信它的逐项交代
+
+
+GLYPH_ADD = {
+    "op": "add",
+    "items": [{"kind": "glyph", "name": "m", "glyph": "membrane", "at_mm": [10, 20]}],
+}
+ALL_DONE = [{"part": "膜", "status": "replicated"}, {"part": "受体", "status": "replicated"}]
+
+
+def test_a_dropped_op_in_the_review_round_voids_the_models_coverage(rig, monkeypatch):
+    from tavotto.engine import license as engine_license
+
+    monkeypatch.setattr(
+        engine_license, "has", lambda feature: False
+    )  # 未授权：glyph 那条会被丢进 unhandled（pro_required）
+    _m, client, _tmp, use = rig
+    # A：过滤后与第一版相同——不是「模型确认没变」，不能带回它的逐项交代
+    use(FIRST, {"ops": [ADD1, GLYPH_ADD], "coverage": ALL_DONE, "unhandled": []})
+    a = _post(client)["plan"]
+    assert a["review"]["reason"] == "revise_dropped" and a["review"]["version"] == "first"
+    assert a["reference"]["coverage_verified"] is False
+    assert a["reference"]["replicated"] == 0 and "都画出来了" not in a["reference"]["honesty_note"]
+    assert (
+        any(u.get("code") == "pro_required" for u in a["unhandled"]) is False
+    )  # 用的是第一版，第一版没有这条
+    # B：部分修订（留下的那条与第一版不同）——同样不采信它说「全都复刻了」
+    use(FIRST, {"ops": [ADD2, GLYPH_ADD], "coverage": ALL_DONE, "unhandled": []})
+    b = _post(client)["plan"]
+    assert b["reference"]["coverage_verified"] is False and b["reference"]["replicated"] == 0
+    assert any(u.get("code") == "pro_required" for u in b["unhandled"])
+
+
+def test_the_models_own_unhandled_reasons_are_not_dropped_ops(rig):
+    _m, client, _tmp, use = rig
+    use(FIRST, {**SECOND, "unhandled": [{"reason": "细胞核画不出来"}]})
+    plan = _post(client)["plan"]
+    assert plan["reference"]["coverage_verified"] is True and plan["review"]["version"] == "revised"
