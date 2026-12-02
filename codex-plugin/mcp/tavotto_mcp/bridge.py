@@ -7679,6 +7679,7 @@ def layout_commit(
         ds.record_write(
             dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, items)
         )
+        _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
     return out
@@ -7884,6 +7885,7 @@ def layout_edit_commit(
         ds.record_write(
             dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, ops)
         )
+        _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
     return out
@@ -8026,6 +8028,19 @@ def _pro_kw(ds, payload: object) -> dict:
     return {"used_pro": True} if "used_pro" in params else {}
 
 
+def _note_touched(ds, dkey, out: dict) -> None:
+    """挂着参考图时，把这次写入动过的对象 id 记进账本（旧引擎没有这个函数就不记，交付说明里的配色核对会回「没法核对」）。"""
+    if not hasattr(ds, "note_touched"):
+        return
+    ids: list = []
+    # 两条写入路径回包的形状不同：编辑（`tavotto_layout_edit_apply`）给 `changed`（动过的 id），
+    # 标注（`tavotto_layout_annotate_apply`）给 `added`（新对象的 id）——都要记，否则新建的示意图框进不了账本
+    for key in ("added", "changed"):
+        for x in out.get(key) or []:
+            ids.append(x.get("id") if isinstance(x, dict) else x)
+    ds.note_touched(dkey, ids)
+
+
 def _attach_reference(out: dict, ds, dkey) -> None:
     """有参考图就把摘要（含结构清单）放进回包，作为后续每一轮的对照基准；没有参考图时回包原样、不出现这个键。"""
     if ds is None or not hasattr(ds, "reference_view"):
@@ -8146,6 +8161,17 @@ def reference_outline(
         raise BridgeError(
             "这幅图还没有接收参考图：先调 tavotto_reference_attach。", code="reference_not_attached"
         )
+    # 样式映射（接 3a / 3b 样式变量）：旧引擎没有 `style_plan` 也不认这三个新键——去掉它们、只把风格线索记在清单里，其余流程照旧
+    style_mapped = hasattr(ri, "style_plan")
+    if not style_mapped and isinstance(outline, dict) and isinstance(outline.get("style"), dict):
+        outline = {
+            **outline,
+            "style": {
+                k: v
+                for k, v in outline["style"].items()
+                if k not in ("palette_map", "line_weight", "corner_size")
+            },
+        }
     clean, problems = ri.validate_outline(outline)
     if problems:
         raise BridgeError(
@@ -8154,7 +8180,19 @@ def reference_outline(
             problems=problems[:20],
         )
     view = ds.set_outline(dkey, clean)
-    return {"reference": view, "drawing": _drawing_status(ds, dkey)}
+    out = {"reference": view, "drawing": _drawing_status(ds, dkey)}
+    if style_mapped:
+        try:
+            out["style_plan"] = ri.style_plan(clean)
+        except Exception as exc:  # noqa: BLE001 — 样式变量表读不了 / 值不合：清单照记，映射退回「只记在清单里」，如实说
+            out["style_plan"] = {
+                "palette": "canvas",
+                "frame_tokens": None,
+                "unavailable": str(exc.__class__.__name__),
+            }
+    else:
+        out["style_plan"] = {"palette": "canvas", "frame_tokens": None, "recorded_only": True}
+    return out
 
 
 def reference_finish(
@@ -8192,6 +8230,19 @@ def reference_finish(
         _raise_reference(exc)
     out["outline"] = outline
     out["drawing"] = st
+    if hasattr(ri, "style_report"):
+        try:
+            la = _optional_engine("layoutannotate")
+            canvas = la._canvas(la.open_layout(project, layout).doc, canvas_id) if la else None  # noqa: SLF001
+            if "touched_ids" in inspect.signature(ri.style_report).parameters and hasattr(
+                ds, "touched_ids"
+            ):
+                out["style"] = ri.style_report(outline, canvas, ds.touched_ids(dkey))
+            else:
+                out["style"] = ri.style_report(outline, canvas)
+            out["honesty_note"] = out["honesty_note"] + out["style"]["note"]
+        except Exception:  # noqa: BLE001 — 样式说明是补充：读不出来就不写，不让交付失败
+            pass
     return out
 
 

@@ -54,6 +54,9 @@ class _Ledger:
     reference: dict | None = None  # 参考图复刻（§四）：只在内存；`png` 是去过元数据的字节
     outline: dict | None = None  # Agent 写的结构清单（形状已核）
     used_pro: bool = False  # 本幅图写入过的条目里有没有高级版条目（glyph / graph）
+    touched: set = field(
+        default_factory=set
+    )  # 挂着参考图期间写入动过的对象 id（核「保留配色是否落在这次复刻的框上」用）
 
 
 class BudgetExhausted(Exception):
@@ -397,6 +400,7 @@ def set_reference(key: Key, ref: dict) -> dict:
         assert led is not None
         led.reference = {**ref, "reference_id": secrets.token_hex(4)}
         led.outline = None
+        led.touched_objs = set()  # 换一张参考图 = 新的一单活，之前写入动过的对象不算它的
         return _reference_view(led)
 
 
@@ -428,6 +432,26 @@ def clear_reference(key: Key) -> None:
         if led is not None:
             led.reference = None
             led.outline = None
+
+
+MAX_TOUCHED = 2000
+
+
+def note_touched(key: Key, ids: object) -> None:
+    """挂着参考图时的每次真写入，记下它动过的对象 id（没有参考图 / 不是字符串的忽略）。"""
+    with _lock:
+        led = _get(key, create=False)
+        if led is None or not led.reference or not isinstance(ids, list | tuple | set):
+            return
+        for i in ids:
+            if isinstance(i, str) and len(led.touched_objs) < MAX_TOUCHED:
+                led.touched_objs.add(i)
+
+
+def touched_ids(key: Key) -> list[str]:
+    with _lock:
+        led = _get(key, create=False)
+        return sorted(led.touched_objs) if led is not None else []
 
 
 def used_pro(key: Key) -> bool:
