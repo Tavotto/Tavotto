@@ -643,3 +643,14 @@ def test_close_while_the_copy_is_prewarming_still_collects_its_worker(
         time.sleep(0.05)
     assert shut.count(copy) >= 2
     assert engine_prewarm.PREWARM.in_flight() is None
+
+
+def test_startup_sweep_drops_settings_a_killed_process_left_for_its_copy(client, tmp_path):
+    copy = st.copy_path("script")
+    engine_config.set_project_settings(str(copy), {"python_env": {"automatic": False}})
+    mine = _user_project(tmp_path)
+    engine_config.set_project_settings(str(mine), {"python_env": {"automatic": True}})
+    m._sweep_onboarding_stage()
+    projects = engine_config.load()["projects"]
+    assert str(Path(copy)) not in projects
+    assert projects[str(Path(mine))] == {"python_env": {"automatic": True}}
