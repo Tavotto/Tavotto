@@ -733,20 +733,50 @@ def test_script_needs_arguments_points_at_run_settings_not_a_substitute_script()
     step = _next(
         "script_needs_arguments",
         "tavotto_open_figure",
-        {"project_path": "/p", "script_path": "fig.py"},
+        {"script_path": "/abs/p/fig.py"},
+        settings_target={"project_path": "/abs/p", "script": "fig.py"},
     )
     assert step["tool"] == "tavotto_run_settings_plan"
-    assert step["args"]["project_path"] == "/p" and step["args"]["script"] == "fig.py"
+    # 绝对的入参 script_path 不抄进 args：只用桥解析出的项目相对脚本
+    assert step["args"]["project_path"] == "/abs/p" and step["args"]["script"] == "fig.py"
     assert "argv" in step["args"]
     assert "tavotto_run_settings_apply" in step["why"] and "替身脚本" in step["why"]
+
+
+def test_unresolvable_settings_target_gives_placeholders_never_the_artifact_or_absolute_path():
+    step = _next(
+        "script_needs_arguments", "tavotto_open_figure", {"script_path": "/abs/p/out/fig.pdf"}
+    )
+    assert step["args"]["script"].startswith("<") and "/abs" not in json.dumps(step["args"])
+
+
+def test_bridge_resolves_settings_target_for_absolute_script_open(tmp_path):
+    from tavotto.engine import pool as engine_pool
+
+    proj = tmp_path / "p"
+    (proj / "sub").mkdir(parents=True)
+    (proj / "sub" / "fig.py").write_text("import sys\n", encoding="utf-8")
+    exc = engine_pool.WorkerError("needs args", code="script_needs_arguments")
+    err = bridge._bridge_error_from_worker(exc, project=str(proj), script="sub/fig.py")
+    payload = nextstep.attach(
+        err.payload(), "tavotto_open_figure", {"script_path": str(proj / "sub" / "fig.py")}
+    )
+    step = payload["next"]
+    assert step["args"]["script"] == "sub/fig.py"  # 项目相对，plan 收得下
+    assert bridge._run_settings_script(str(proj), step["args"]["script"]) == "sub/fig.py"
+    # 产物（非 .py / 不存在的脚本）解析不出来 → 没有 settings_target，next 里是占位
+    exc2 = engine_pool.WorkerError("needs args", code="script_needs_arguments")
+    err2 = bridge._bridge_error_from_worker(exc2, project=str(proj), script="out/fig.pdf")
+    assert "settings_target" not in err2.payload()
 
 
 def test_script_needs_input_points_at_stdin_text_but_passwords_stay_with_the_user():
     step = _next(
         "script_needs_input",
         "tavotto_open_figure",
-        {"project_path": "/p", "script_path": "fig.py"},
+        {"project_path": "/p"},
         input={"reason": "no_interactive_client", "secret": False},
+        settings_target={"project_path": "/p", "script": "fig.py"},
     )
     assert step["tool"] == "tavotto_run_settings_plan" and "stdin_text" in step["args"]
     assert "tavotto_run_settings_apply" in step["why"] and "替身脚本" in step["why"]
@@ -763,7 +793,8 @@ def test_render_failed_on_missing_env_var_points_at_env_set_other_failures_uncha
     step = _next(
         "render_failed",
         "tavotto_open_figure",
-        {"project_path": "/p", "script_path": "fig.py"},
+        {"project_path": "/p"},
+        settings_target={"project_path": "/p", "script": "fig.py"},
         error="Traceback ... os.environ['DATA_DIR'] ... KeyError: 'DATA_DIR'",
     )
     assert step["tool"] == "tavotto_run_settings_plan" and "env_set" in step["args"]

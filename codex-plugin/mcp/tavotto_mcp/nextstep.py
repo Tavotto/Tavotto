@@ -223,16 +223,21 @@ def _script(why: str) -> Callable[[Ctx], dict]:
 
 
 def _settings_step(ctx: Ctx, extra: dict, why: str) -> dict:
-    """缺参数 / 缺环境变量 / 要键盘输入：指向 `tavotto_run_settings_plan`（项目 / 脚本取自当次入参，取不到写占位）。"""
-    project = ctx.args.get("project_path")
-    script = ctx.args.get("script_path")
+    """缺参数 / 缺环境变量 / 要键盘输入：指向 `tavotto_run_settings_plan`。
+
+    项目与脚本只取桥解析过的 `settings_target`（项目相对的 .py）；解析不出来（产物路径、绝对路径落不到脚本）
+    就写占位——绝对路径 / 产物路径会被 plan 拒绝，不往 args 里抄。"""
+    target = ctx.extra("settings_target")
+    target = target if isinstance(target, dict) else {}
+    project = target.get("project_path") or ctx.args.get("project_path")
+    script = target.get("script")
     return tool_step(
         "tavotto_run_settings_plan",
         {
             "project_path": project if isinstance(project, str) and project else "<项目目录>",
-            "script": "<脚本，相对项目目录>"
-            if not isinstance(script, str) or not script
-            else script,
+            "script": script
+            if isinstance(script, str) and script
+            else "<出问题的脚本，相对项目目录的 .py 路径>",
             **extra,
         },
         why,

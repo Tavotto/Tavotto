@@ -171,6 +171,7 @@ OPTIONAL_ENGINE_MODULES = (
     "mechanism",
     "nativeedit",
     "nativefallback",
+    "pkgentry",
     "reviewinbox",
     "reviewshare",
     "runconfig",
@@ -1692,6 +1693,23 @@ def _bridge_error_from_worker(
         # native 回退里脚本跑完、截图失败的那条真实原因（nativefallback._stem_missing）
         extra["capture_failure"] = capture_failure
     _project_needs(code, exc, extra, project=project, script=script)
+    env_shaped = code == "render_failed" and (
+        "KeyError" in f"{exc} {exc.traceback_text}"
+        and "environ" in f"{exc} {exc.traceback_text}".lower()
+    )
+    if (
+        project
+        and script
+        and (code in ("script_needs_arguments", "script_needs_input") or env_shaped)
+    ):
+        # 只在会指向运行设置的几种失败上带（别的失败回包一个字节不变）。给 `next` 用的运行设置目标：项目相对的 .py 脚本（open 用绝对路径 / 产物路径时调用方入参里没有这份）
+        try:
+            extra["settings_target"] = {
+                "project_path": project,
+                "script": _run_settings_script(project, script),
+            }
+        except BridgeError:
+            pass
     extra["requirements"] = _requirements(code, extra)
     if not extra["requirements"]:
         del extra["requirements"]
@@ -8257,11 +8275,35 @@ def _run_settings_script(project: str, script: object) -> str:
 #: （`engine/launchscript`，ADR 0194）。这里只生成一段固定的胶水（首行标记认得出是自己写的）、走同一个 `launchscript.write`；
 #: 用户 / 修复工具自己写的启动脚本不碰（`launcher_foreign`）。
 STDIN_MAX_BYTES = 4096
+#: 会话的 `script_sha1` 换成它 = 下次调用按新启动脚本重跑（真 sha1 是十六进制，撞不上）
+LAUNCHER_CHANGED_MARK = "launcher-changed"
 STDIN_MARK = "# tavotto:run-settings stdin v1"
 _STDIN_LINE = "_TAVOTTO_STDIN = "
 
 
-def _stdin_launcher_code(text: str) -> str:
+def _stdin_package_glue(project: str, script: str) -> str:
+    """包里的脚本用相对导入时的包上下文（ADR 0196）：有启动脚本时 `execspec.safe_spec` 不再按模块运行，包上下文归启动脚本。
+
+    判据唯一出处 `pkgentry.resolve`；胶水按 `__file__` 往上爬回包根（不写死绝对路径，项目挪走仍对），再设 `sys.path[0]` 与 `__package__`
+    （与内置修复写启动脚本的做法一致）。不是包里的脚本 / 引擎没有 `pkgentry` 就什么都不加。"""
+    pk = _optional_engine("pkgentry")
+    try:
+        entry = pk.resolve(project, script, "__main__") if pk is not None else None
+    except Exception:  # noqa: BLE001 — 判不出来就不加：与没有这段一样，不猜
+        entry = None
+    if entry is None:
+        return ""
+    parts = str(entry.module).split(".")
+    return (
+        "import os as _os\n\n"
+        "_root = _os.path.abspath(__file__)\n"
+        f"for _ in range({len(parts)}):\n    _root = _os.path.dirname(_root)\n"
+        "if _root not in _sys.path:\n    _sys.path.insert(0, _root)\n"
+        f"__package__ = {'.'.join(parts[:-1])!r}\n\n"
+    )
+
+
+def _stdin_launcher_code(text: str, package_glue: str = "") -> str:
     return (
         f'{STDIN_MARK} (written by tavotto_run_settings_apply; clear it with stdin_text="")\n'
         "import builtins as _b\nimport io as _io\nimport sys as _sys\n\n"
@@ -8273,7 +8315,9 @@ def _stdin_launcher_code(text: str) -> str:
         "    if not line:\n"
         '        raise EOFError("EOF when reading a line")\n'
         '    return line.rstrip("\\r\\n")\n\n\n'
-        "_b.input = _tavotto_input\nrun_original()\n"
+        "_b.input = _tavotto_input\n"
+        f"{package_glue}"
+        "run_original()\n"
     )
 
 
@@ -8300,9 +8344,33 @@ def _write_stdin_launcher(project: str, script: str, text: str) -> None:
     """写 / 删我们的那份启动脚本：与修复工具 `write_launcher` 同一个 `launchscript.write`（符号链接目录、大小、语法检查都在里面）。"""
     ls = _optional_engine("launchscript")
     if text:
-        ls.write(project, script, _stdin_launcher_code(text))
+        ls.write(project, script, _stdin_launcher_code(text, _stdin_package_glue(project, script)))
     else:
         ls.remove(project, script)
+
+
+def _invalidate_script_runs(project: str, script: str) -> None:
+    """启动脚本变了（apply / undo 写或删了它）：这个脚本的旧 worker 与热会话都不能再用——池键和 `script_changed` 都只认原脚本字节。
+
+    走已有的两条通道：`engine_pool.invalidate`（不给 run = 这个脚本的全部变体，同步退役）作废池里的 worker；
+    MCP 会话（含 native）收掉旧进程，并把 `script_sha1` 标成「启动脚本已变」——下一次任何调用经 `_sync_script_render`
+    按新启动脚本重跑**同一个会话**（保留 patches），不会拿旧结果给人看。池里退役失败不拦已经写好的设置：会话重跑时会再试并报错。"""
+    kwargs: dict = {"force": True}
+    roots = _tripwire_roots(project)
+    if roots is not None:
+        kwargs["write_roots"] = roots
+    try:
+        engine_pool.invalidate(script, project, **kwargs)
+    except Exception:  # noqa: BLE001
+        pass
+    ident = engine_config.normalize_path_identity(project)
+    for s in list(_SESSIONS.values()):
+        if s.script != script or engine_config.normalize_path_identity(s.project) != ident:
+            continue
+        if s.native is not None:
+            _end_native(s)
+        s.script_sha1 = LAUNCHER_CHANGED_MARK
+        s.apply_receipt = None
 
 
 def _restore_stdin_launcher(project: str, script: str, raw: str | None) -> None:
@@ -8492,6 +8560,8 @@ def run_settings_apply(target: str, echo_digest: object) -> dict:
         raise _run_config_error(exc) from exc
     except (OSError, ValueError) as exc:
         raise BridgeError("运行设置没能保存。", code="run_settings_not_saved") from exc
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
     token = "rs_" + uuid.uuid4().hex[:16]
     _RUN_UNDO[token] = undo
     _RUN_PLANS.pop(echo_digest, None)
@@ -8551,6 +8621,8 @@ def run_settings_undo(undo_token: object) -> dict:
         # 几项要么一起恢复、要么都留在 apply 之后：否则同一个 token 再试会被判「又被改过」（#2484 Codex P2）
         _redo_run_settings(rc, re_, project, script, undo, done)
         raise BridgeError("运行设置没能恢复。", code="run_settings_not_saved") from exc
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
     _RUN_UNDO.pop(undo_token, None)
     return {
         "ok": True,
