@@ -6206,6 +6206,7 @@ export default interface Resources {
           "organelle": "细胞器",
           "soluble": "可溶分子"
         },
+        "sameAsArrow": "线宽与箭头相同",
         "strokeArrow": "箭头与强调箭头的线宽（pt）",
         "strokeContainer": "容器线的线宽（pt）",
         "strokeRole": "该角色外框的线宽（pt）",

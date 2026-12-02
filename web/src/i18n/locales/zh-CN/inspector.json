@@ -106,6 +106,7 @@
       "fill": "填充",
       "line": "外框",
       "width": "线宽",
+      "sameAsArrow": "线宽与箭头相同",
       "strokeArrow": "箭头与强调箭头的线宽（pt）",
       "strokeContainer": "容器线的线宽（pt）",
       "strokeRole": "该角色外框的线宽（pt）",

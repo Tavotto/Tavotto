@@ -64,20 +64,20 @@ function useTokenGesture() {
 
 /**
  * 色块：24px（可点区域不低于 24）、描边用比普通边框更实的 `ink-3`——深色下近黑的「文字」「箭头」与浅色下纯白的「核酸」才看得清边界；
- * 两列色块各 40px 定宽、其后一列 52px 放线宽数字框（各行对齐），「恢复缺省」在最后同一位置。
+ * 三列（46 + 46 + 44 px，列距 6）合起来与上方「预设」分段控件同宽、左右边缘对齐，「恢复缺省」在行尾状态槽里紧随第三列。
  */
 const SWATCH = '[&_[data-color-field]]:h-6 [&_[data-color-field]>div]:size-6 [&_[data-color-field]>div]:border-ink-3'
-const COL = 'flex w-10 shrink-0 justify-center'
-const NUM = 'flex w-[3.25rem] shrink-0'
+const COL = 'flex w-[2.875rem] shrink-0 justify-center'
+const NUM = 'flex w-11 shrink-0'
 /**
  * 「外框」列的色块做成方环：外形、圆角、24px 与实心块一致。**环就是色块容器自己的 4px `border`**（颜色取 `--ring`）——浏览器按
  * 「内圈圆角半径 = 外圈圆角半径 − 边宽」画，四边和四个转角的环宽完全一致，中间镂空透出面板底色。外侧那圈 1px 细线是不带模糊的
- * 扩散阴影（`0 0 0 1px ink-3`），与环同心、不叠出更粗的角（深色下近黑的线色也看得见外沿）。取色盘用负内边距撑满整个 24×24 点击区域
+ * 扩散阴影（`0 0 0 1px border-strong`，比实心块的 ink-3 描边淡，近黑的环在深色下不再出灰白光晕），与环同心、不叠出更粗的角（深色下近黑的线色也看得见外沿）。取色盘用负内边距撑满整个 24×24 点击区域
  * （容器 `overflow` 放开，否则只剩中间镂空那一块可点）。
  */
 // 类名必须是完整的字面串（Tailwind 按源码文本扫描，拼接出来的类名不会生成）
 const RING =
-  '[&_[data-color-field]>div]:border-4! [&_[data-color-field]>div]:border-[color:var(--ring)]! [&_[data-color-field]>div]:shadow-[0_0_0_1px_var(--color-ink-3)] [&_[data-color-field]>div]:overflow-visible! [&_[data-color-field]>div>div:first-child]:bg-transparent! [&_[data-color-field]>div>input]:-inset-1!'
+  '[&_[data-color-field]>div]:border-4! [&_[data-color-field]>div]:border-[color:var(--ring)]! [&_[data-color-field]>div]:shadow-[0_0_0_1px_var(--color-border-strong)] [&_[data-color-field]>div]:overflow-visible! [&_[data-color-field]>div>div:first-child]:bg-transparent! [&_[data-color-field]>div>input]:-inset-1!'
 
 const roleOverridden = (values: Record<string, unknown>, role: string) => ['fill', 'line', 'stroke'].some((k) => `roles.${role}.${k}` in values)
 
@@ -162,11 +162,10 @@ export function StyleTokensRows() {
         const paths = [`roles.${role}.fill`, `roles.${role}.line`, `roles.${role}.stroke`]
         return (
           <div key={role} data-style-token-role={role} title={usage(...paths)}>
-            <Row label={st(`roles.${role}`)} labelWidth={INSPECTOR_LABEL_W}>
+            <Row label={st(`roles.${role}`)} labelWidth={INSPECTOR_LABEL_W} status={restore(paths, roleOverridden(values, role))}>
               {slot(<ColorField ariaLabel={`${st(`roles.${role}`)} ${st('fill')}`} value={String(eff[paths[0]])} onChange={(v) => set(paths[0], v)} onGestureEnd={g.end} />)}
               {ring(String(eff[paths[1]]), <ColorField ariaLabel={`${st(`roles.${role}`)} ${st('line')}`} value={String(eff[paths[1]])} onChange={(v) => set(paths[1], v)} onGestureEnd={g.end} />)}
               {num(paths[2], st(`roles.${role}`), st('strokeRole'))}
-              {restore(paths, roleOverridden(values, role))}
             </Row>
           </div>
         )
@@ -177,12 +176,11 @@ export function StyleTokensRows() {
         const stroke = NEUTRAL_STROKE[path]
         const paths = stroke ? [path, stroke] : [path]
         return (
-          <div key={path} data-style-token={path} title={usage(...paths)}>
-            <Row label={st(`neutral.${path}`)} labelWidth={INSPECTOR_LABEL_W}>
+          <div key={path} data-style-token={path} title={path === 'arrow.accent' ? `${usage(...paths)} · ${st('sameAsArrow')}` : usage(...paths)}>
+            <Row label={st(`neutral.${path}`)} labelWidth={INSPECTOR_LABEL_W} status={restore(paths, paths.some((p) => p in values))}>
               {slot(<ColorField ariaLabel={st(`neutral.${path}`)} value={String(eff[path])} onChange={(v) => set(path, v)} onGestureEnd={g.end} />)}
               {slot(null)}
               {num(stroke, st(`neutral.${path}`), stroke ? st(NEUTRAL_STROKE_TITLE[stroke]) : '')}
-              {restore(paths, paths.some((p) => p in values))}
             </Row>
           </div>
         )

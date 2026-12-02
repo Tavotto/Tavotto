@@ -133,7 +133,7 @@ describe('画布页「样式变量」面板', () => {
     // 环 = 容器自己的 4px border（内圈圆角由浏览器按「外半径 − 边宽」算，处处等宽）；不是嵌套 div / outline / 模糊阴影
     expect(rings[0].className).toContain('border-4!')
     expect(rings[0].className).toContain('border-[color:var(--ring)]!')
-    expect(rings[0].className).toContain('shadow-[0_0_0_1px_var(--color-ink-3)]') // 外侧同心细线：不带模糊的 1px 扩散阴影
+    expect(rings[0].className).toContain('shadow-[0_0_0_1px_var(--color-border-strong)]') // 外侧同心细线：不带模糊的 1px 扩散阴影
     expect(rings[0].className).not.toMatch(/inset_0_0_0_4px|blur|outline/)
     expect(rings[0].className).toContain('bg-transparent!') // 中间镂空：不画实心底
     expect(rings[0].className).toContain('>input]:-inset-1!') // 取色盘撑满整个 24×24（含 4px 环）
@@ -164,6 +164,7 @@ describe('画布页「样式变量」面板', () => {
     expect(container.querySelector('[data-style-token="arrow.line"] [title="箭头与强调箭头的线宽（pt）"]')).not.toBeNull()
     expect(inputs('[data-style-token="container.line"]')).toHaveLength(1)
     expect(container.querySelector('[data-style-token="container.line"] [title="容器线的线宽（pt）"]')).not.toBeNull()
+    expect(container.querySelector<HTMLElement>('[data-style-token="arrow.accent"]')!.getAttribute('title')).toContain('线宽与箭头相同') // 强调箭头没有自己的线宽，第三列留空，title 说明
     for (const p of ['text.color', 'text.muted', 'arrow.accent']) expect(inputs(`[data-style-token="${p}"]`)).toHaveLength(0)
   })
 
