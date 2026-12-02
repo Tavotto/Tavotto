@@ -182,7 +182,7 @@ describe('applied 标记成立（G：采用之后）', () => {
           expect(doneEntry, '快照 G 里没有已应用的卡').toBeDefined()
           expect(ds.past.length).toBeGreaterThan(0)
           act(() => {
-            useChangePlanStore.setState((s) => ({ entries: { ...s.entries, [doneEntry!.key]: { ...doneEntry!, appliedEntry: ds.past.at(-1), appliedPatches: panel?.overrides ?? [] } as typeof doneEntry } }))
+            useChangePlanStore.setState((s) => ({ entries: { ...s.entries, [doneEntry!.key]: { ...doneEntry!, appliedEntry: ds.past.at(-1), appliedPatches: panel?.overrides ?? [] } as NonNullable<typeof doneEntry> } }))
           })
           const undo = findUndoButton(host)
           expect(undo, `${locale}：改好的卡上认不出「撤销」`).not.toBeNull()
