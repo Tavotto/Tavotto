@@ -48,6 +48,9 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   `agent.py` 的 `TASKS`，每条写 `claim` 与 `unverified`；`winlab.py` 导入同一份做参数预检。
 - 参数可审计、没有透传通道：`--tests` 只收 `tests/…\.py(::节点)?`，`--shard` 只收 `N/M`，
   网络模式只收登记值。新增任务就是在 `TASKS` 加一条，argv 只调仓库里已有的验证器。
+- `fix-compat`（`--mode baseline|A`）在 Lab 上跑 `scripts/eval/fix_compat/harness.py`：解释器是 Lab venv，所有工作目录在 run 目录里，
+  `--tests` 在这里是题库条目 id（形状 `[a-z0-9-]`，不是 pytest 选择器）；只有 A 要模型凭据（`Task.model_conf_modes`），经 stdin 只进子进程环境
+  `EVAL_A_API_KEY`，模型只有 DeepSeek 内置连接（不跑 Anthropic / OpenAI 官方模型，B / C 组不在 Lab 上跑）；题目成败是数据，`passed` 只表示评测跑完且汇总生成。
 - `render-bench` 是只读测量任务：解释器与项目位置只能由 `--mode` 在登记值里选（WindowsApps 别名入口的 Python、P: 盘都是写死的常量），
   不收自由路径；驱动只起 Tavotto 后端打 `/api/engine/render`，不起模型、不联网、不装包，测量用的项目目录与一次性数据目录任务结束即删。
   它依赖的两个夹具由 **`winlab admin perf-fixtures`（用户在场时执行的一次性管理员动作，`--remove` 可撤销）** 建：`C:\TavottoLab\perf\` 下的 4 GB VHDX
