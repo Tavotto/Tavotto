@@ -282,6 +282,8 @@ def test_probe_script_runs_on_real_r(tmp_path, mode):
         [REAL_R, "--vanilla", str(_probe_script()), mode, "ggplot2,notapkgxyz", str(tmp_path)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=120,
         check=False,
     ).stdout
