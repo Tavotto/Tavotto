@@ -139,6 +139,14 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
    - **`run_r_selftest` 的结果形状**：与 `run_environment_selftest` 不同——R 这一侧只有「逐包加载」与「Cairo PDF 能否打开」两件事，结果是 `passed` + 失败的包（带 R 的原话）+ `cairo_pdf`，不套 Python 自检的账本形状。
    - **入口**：只在 R 环境类失败（`nativeggplot_setup.R_ENVIRONMENT_FAILURES`，与界面严格同源）的会话卡上给「让 AI 修复」，放第二行作次按钮（维护者 2026-12-02 选）；脚本自己的问题不给。「用 R 运行」对话框里起不来 R（还没有会话卡）的入口留到第 15 期与「请你来装」R 一起做。
    - **第 13 期只看、只自检**：动手的三件（装包、记住 Rscript 与包库、清锁）随第 14、15 期加入，提示词同步加。
+8. **第 14 期落地时定下的细节**（2026-12-02）：
+   - **两张卡的原文**经维护者当面确认（2026-12-02「可以」）：装包卡「AI 需要向你的 R 包库安装以下 R 包，是否允许？」，详情列将要安装的包、安装位置、只发包名给 CRAN 镜像、撤销的边界、本次修复不再询问；记住 R 的卡「以后运行这个脚本时，改用下面的 Rscript 和 R 包库，是否允许？」，详情列两条路径与「只修改 Tavotto 的设置，不改动你的 R，可以撤销」。标题与正文由前端按语言出（`template: r_install / r_runtime`），后端英文 `summary` 只是兜底。
+   - **记住在哪**：项目设置的 `r_runtime` 键（`engine/rruntime.py`），按脚本的项目相对路径存 `{rscript, library?}`；进修复快照的设置键，回滚精确恢复。「用 R 运行」的启动 / 找图对象端点在请求**没给**时用它（给了以请求为准），对话框打开时经 `GET /api/native/ggplot2/runtime` 预填，用户看得见、改得了；修好后的状态带 `r_runtime`，界面按它重跑，而不是按失败那次的启动参数。
+   - **装包的快照**：装前记目标包库的条目名，回滚只删「快照里没有、真目录、带 DESCRIPTION、名字合 CRAN 规则」的条目（依赖一并卸掉）；被升级的已有包在结果里列出旧 → 新版本，回滚不还原。装进哪个库在弹卡之前就问清（选了包库就是它，否则 R 的 `R_LIBS_USER`）；问不出来回 `r_library_unknown`，不弹卡。
+   - **自检名单**：`run_r_selftest` 加载的包 = 三个必需包 + 这次失败点名缺的包 + 本会话装过（或没装上）的包，否则装了 patchwork 却不验，`finish(fixed)` 的判据是空的。
+   - **时间上限**：经 CLI / MCP 时一次工具调用要容得下卡片等待 + 找库 + 30 分钟装包 + 超时后逐包核实（`fixsession.R_INSTALL_BUDGET_S`），`CLI_TOOL_TIMEOUT_S` 与 `fixmcp.CALL_TIMEOUT` 随之放宽，关系由 `tests/test_fixtools_source_build.py` 钉。
+   - R 修复会话加开 `rollback`；清锁仍留第 15 期（提示词让模型在锁是 Tavotto 自己留下时再装一次，`install_packages` 会先清）。
+   - 隐私说明补上 CRAN 镜像一段（「用 R 运行」的缺包卡上线时漏写了），原文待维护者确认。
 
 ### 修订分期
 

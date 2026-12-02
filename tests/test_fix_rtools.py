@@ -863,3 +863,20 @@ def test_install_and_rollback_on_real_r_from_a_local_repository(tmp_path, monkey
     back = run_tool(REGISTRY["rollback"], ctx, {"snapshot": body["snapshot"]})
     assert not back.is_error, back.content
     assert list(lib.iterdir()) == []
+
+
+def test_fixed_state_hands_the_remembered_runtime_to_the_rerun(tmp_path):
+    from types import SimpleNamespace
+
+    ctx = _ctx(tmp_path)
+    base = dict(
+        activity=None, card=None, id="fx", next_stage=None, prep_session_id="r:plot.R", reason="",
+        repair_token=None, scope="p", script="plot.R", seq=1, stage=None, stage_round=0,
+        stalled=None, state="finished", steps=3, summary="ok", outcome="fixed", ctx=ctx,
+    )  # fmt: skip
+    assert "r_runtime" not in fixsession.FixSessions.public(SimpleNamespace(**base))
+    ctx.r_runtime.update({"rscript": "/new/Rscript", "library": None, "changed": True})
+    state = fixsession.FixSessions.public(SimpleNamespace(**base))
+    assert state["r_runtime"] == {"rscript": "/new/Rscript", "library": None}
+    base["outcome"] = "not_fixed"
+    assert "r_runtime" not in fixsession.FixSessions.public(SimpleNamespace(**base))

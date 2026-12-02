@@ -807,6 +807,21 @@ class FixSessions:
                 if s.outcome == OUTCOME_FIXED and getattr(s.ctx, "run_arguments_changed", False)
                 else {}
             ),
+            #: 仅 outcome == fixed 且 R 修复会话里 `set_r_runtime` 改过（且没被回滚掉）：之后用的 Rscript / 包库（本机绝对路径，
+            #: 只给本机页面）。界面按它重跑那条 R 会话，而不是按失败那次的启动参数
+            **(
+                {
+                    "r_runtime": {
+                        "rscript": s.ctx.r_runtime.get("rscript"),
+                        "library": s.ctx.r_runtime.get("library"),
+                    }
+                }
+                if s.outcome == OUTCOME_FIXED
+                and s.ctx is not None
+                and isinstance(s.ctx.r_runtime, dict)
+                and s.ctx.r_runtime.get("changed")
+                else {}
+            ),
             "steps": s.steps,
             "seq": s.seq,
             #: 最近一次工具活动 `{tool, phase: start|end|denied, detail, at_ms}`（界面按 tool 映射成一句话）；还没有 = None

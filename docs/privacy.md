@@ -190,6 +190,8 @@ names, private index URLs and package-manager logs are not telemetry properties.
 The installed desktop rendering runtime is bundled; describing package downloads
 does not mean that every desktop startup downloads that runtime.
 
+When you install missing R packages from a "Run with R" card, or approve the card in which the AI fix asks to install R packages, R itself downloads them from a CRAN mirror: the Tsinghua University mirror in mainland China, cloud.r-project.org elsewhere. The mirror receives the package names and ordinary request metadata; no project content is sent. Packages go into your own R package library, never the system library.
+
 When "Fix it with your AI" finds that a Windows system component is missing (the
 Microsoft Visual C++ runtime), it can download Microsoft's official installer, but
 only from a fixed address built into Tavotto and only after you approve a card that

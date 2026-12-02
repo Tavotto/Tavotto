@@ -465,6 +465,26 @@ describe('NativeSessionCards 让 AI 修复 R 环境', () => {
     expect(fixButton()).toBeNull()
   })
 
+  it('修好后重跑：AI 记住了另一个 Rscript / 包库就用它（library: null = 不指定），没记就按原启动参数', async () => {
+    vi.mocked(startNativeGgplot).mockReset()
+    vi.mocked(startNativeGgplot).mockResolvedValue({ session: session({ session_id: 'native-9' }) } as never)
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    await act(async () => {
+      await useNativeSessionStore.getState().rerunGgplot('native-1', { rscript: '/usr/local/bin/Rscript', library: null })
+    })
+    expect(vi.mocked(startNativeGgplot).mock.calls[0]![0]).toEqual({
+      script: 'fig.R',
+      object: 'p',
+      frame_pt: [432, 288],
+      rscript: '/usr/local/bin/Rscript',
+    })
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    await act(async () => {
+      await useNativeSessionStore.getState().rerunGgplot('native-1')
+    })
+    expect(vi.mocked(startNativeGgplot).mock.calls[1]![0]).toEqual(launch)
+  })
+
   it('Rscript 起不来（terminal_error）也给', () => {
     put(failedR({ terminal_error: { code: 'interpreter_not_executable', message: 'no R' } }))
     useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })

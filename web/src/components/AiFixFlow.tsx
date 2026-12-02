@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { t as translate } from '@/i18n'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { isDesktop, pickAnyFile, pickDirectory } from '@/lib/desktop'
 import { useAiFixStore, type AiFixEntry } from '@/store/aiFixStore'
 import { cn } from '@/lib/utils'
@@ -321,6 +322,43 @@ function buildAiFixFlow(
             </Button>
           ),
           ghost: skip(ft('sysManualSkip'), 'no'),
+        }
+      }
+      if (card.template === 'r_install' || card.template === 'r_runtime') {
+        // R 修复会话的两张卡（ADR 0221 修订 §十二-2）：原文经维护者确认；可见区只有一句问话，其余折进「详情」
+        const install = card.template === 'r_install'
+        const line = (key: string, text: string) => (
+          <p data-ai-fix-r-line={key} className="m-0 break-words">
+            {text}
+          </p>
+        )
+        return {
+          title: install ? ft('rInstallTitle') : ft('rRuntimeTitle'),
+          details: install ? (
+            <>
+              {card.packages?.length ? (
+                <p data-ai-fix-packages className="m-0 break-words font-medium text-ink">
+                  {ft('rInstallPackages', { packages: card.packages.join(ft('listSep')) })}
+                </p>
+              ) : null}
+              {card.library ? line('library', ft('rInstallLibrary', { library: card.library })) : null}
+              {line('mirror', ft('rInstallMirror'))}
+              {line('undo', ft('rInstallUndo'))}
+              {line('once', ft('rInstallOnce'))}
+            </>
+          ) : (
+            <>
+              {card.rscript ? line('rscript', ft('rRuntimeRscript', { rscript: card.rscript })) : null}
+              {card.library ? line('library', ft('rRuntimeLibrary', { library: card.library })) : null}
+              {line('note', ft('rRuntimeNote', { product: PRODUCT_NAME }))}
+            </>
+          ),
+          primary: (
+            <Button variant="primary" size="md" data-ai-fix-confirm loading={busy} disabled={busy} onClick={() => void store.answer(fixKey, 'yes')}>
+              {install ? ft('sysInstallConfirm') : ft('rRuntimeConfirm')}
+            </Button>
+          ),
+          ghost: skip(ft('decline'), 'no'),
         }
       }
       const isCommand = card.tool === 'run_command' && !!card.command

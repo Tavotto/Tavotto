@@ -170,7 +170,8 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
     if (st.outcome === 'fixed' && entry.ref.r) {
       // R 环境修好了（R 自检通过）：按原来的启动参数重新运行那条 R 会话，图照常回到画布
       get().clear(key)
-      if (still() && entry.ref.nativeSession) void useNativeSessionStore.getState().rerunGgplot(entry.ref.nativeSession)
+      // AI 记住了另一个 Rscript / 包库（set_r_runtime）：重跑用它，不用失败那次的
+      if (still() && entry.ref.nativeSession) void useNativeSessionStore.getState().rerunGgplot(entry.ref.nativeSession, st.r_runtime)
       return
     }
     if (st.outcome === 'fixed') {
