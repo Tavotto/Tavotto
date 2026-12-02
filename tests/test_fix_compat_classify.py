@@ -61,6 +61,8 @@ def test_report_subcommand_reads_eval_results_and_exits_zero(tmp_path):
         [sys.executable, str(EVAL / "harness.py"), "report"],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         env=env,
         timeout=120,
     )
