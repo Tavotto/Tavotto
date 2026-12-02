@@ -10338,6 +10338,7 @@ def api_onboarding_stage_open():
     name = body.get("template") if isinstance(body, dict) else None
     with _STAGE_LOCK:
         try:
+            name = engine_onboardingstage.canonical(name)
             engine_onboardingstage.template_dir(name)
             if engine_onboardingstage.busy():
                 raise engine_onboardingstage.StageError("stage_busy")

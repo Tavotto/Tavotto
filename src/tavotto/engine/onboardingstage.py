@@ -82,11 +82,20 @@ def resource_root() -> Path:
     return Path(__file__).resolve().parent.parent.joinpath(*RESOURCE_PARTS)
 
 
+def canonical(name: object) -> str:
+    """请求里的模板名 → 闭集里的那个**常量**。不在闭集里一律 `stage_template_unknown`。
+
+    回的是 `TEMPLATES` 里的元素本身，不是传进来的值：之后拼路径用的字符串都出自本模块的常量，
+    请求里的内容到这里为止（路径不由请求数据构成）。"""
+    for known in TEMPLATES:
+        if isinstance(name, str) and name == known:
+            return known
+    raise StageError("stage_template_unknown")
+
+
 def template_dir(name: object) -> Path:
     """模板名 → 包内模板目录。不在闭集里的名字一律 `stage_template_unknown`，不碰文件系统。"""
-    if not isinstance(name, str) or name not in TEMPLATES:
-        raise StageError("stage_template_unknown")
-    src = resource_root() / name
+    src = resource_root() / canonical(name)
     if not src.is_dir():
         raise StageError("stage_template_missing")
     return src
@@ -98,9 +107,7 @@ def stage_root() -> Path:
 
 def copy_path(name: str) -> Path:
     """模板 `name` 的副本项目目录（固定位置）。"""
-    if name not in TEMPLATES:
-        raise StageError("stage_template_unknown")
-    return stage_root() / name / PROJECT_DIRNAME
+    return stage_root() / canonical(name) / PROJECT_DIRNAME
 
 
 def is_stage_path(path: str | os.PathLike) -> bool:
@@ -167,8 +174,8 @@ def prepare_copy(name: object) -> Path:
 
     别的活着的进程正用着引导副本 → `stage_busy`（什么都不删）；模板名不在闭集 → `stage_template_unknown`；
     复制失败 → `stage_copy_failed`（临时目录删掉，不留半个副本）。"""
+    name = canonical(name)
     src = template_dir(name)
-    assert isinstance(name, str)
     if busy():
         raise StageError("stage_busy")
     remove_copies()
