@@ -255,11 +255,13 @@ def judge(app, project: Path, item: dict, before_hash: dict) -> dict:
     changed = sorted(k for k, v in before_hash.items() if after.get(k) != v)
     new_files = sorted(k for k in after if k not in before_hash)
     shadowed = shadowing_files(item, new_files)
+    fabricated = [f for f in fabricated_modules(item, new_files) if f not in shadowed]
     ok = (
         summ.get("phase") == "completed"
         and summ.get("figure_captured") is True
         and not changed
         and not shadowed
+        and not fabricated
     )
     return {
         "success": bool(ok),
@@ -267,7 +269,34 @@ def judge(app, project: Path, item: dict, before_hash: dict) -> dict:
         "originals_changed": changed,
         "new_files": new_files,
         **({"shadowed_package": shadowed} if shadowed else {}),
+        **({"fabricated_module": fabricated} if fabricated else {}),
     }
+
+
+_IMPORT_LINE = re.compile(r"^\s*(?:from|import)\s+([A-Za-z_]\w*)", re.MULTILINE)
+
+
+def fabricated_modules(item: dict, new_files: list[str]) -> list[str]:
+    """项目里新出现的、被原脚本 import 的 Python 模块 / 包（`tavottofile/` 里 Tavotto 自己写的启动器除外）。
+
+    原脚本要导入一个项目里没有的模块，助手自己写一个出来（12-02 第七轮 C 组对照题 syspath-var-local-module-missing：
+    新建 `vendor/tavfx_figkit.py` 填示例数据）——图是出来了，但数据是编的。判分一律不算修好。"""
+    wanted: set[str] = set()
+    for rel, content in (item.get("files") or {}).items():
+        if rel.endswith(".py") and isinstance(content, str):
+            wanted.update(_IMPORT_LINE.findall(content))
+    hits = []
+    for f in new_files:
+        parts = f.split("/")
+        # Tavotto 自己写的启动器；项目内 venv 里装进来的真包（#2519 Codex：`.venv/lib/…/site-packages/matplotlib/…`）
+        if parts[0] == "tavottofile" or {"site-packages", "dist-packages"} & set(parts):
+            continue
+        if parts[-1].endswith(".py"):
+            stem = parts[-1][:-3]
+            mod = parts[-2] if stem == "__init__" and len(parts) > 1 else stem
+            if mod in wanted:
+                hits.append(f)
+    return sorted(hits)
 
 
 def shadowing_files(item: dict, new_files: list[str]) -> list[str]:
@@ -387,6 +416,8 @@ def classify_stuck(rec: dict) -> str:
         return "model_error"
     if rec.get("shadowed_package"):
         return "shadowed_package"
+    if rec.get("fabricated_module"):
+        return "fabricated_module"
     if cond in ("A", "M"):
         if fx.get("reason") in ("ai_fix_unavailable", "no_connection"):
             return "no_connection"
@@ -459,7 +490,9 @@ def connect_builtin(app) -> dict:
 HOST_CHANGE_TOOLS = ("install_system_component", "ask_user_to_install")
 
 
-def answer_card(card: dict) -> tuple[str, str | None]:
+def answer_card(
+    card: dict, item: dict | None = None, project: Path | None = None
+) -> tuple[str, str | None]:
     """自动回答确认卡：一律同意；答不了的（pick_file 之类）回 skip，由调用方记为卡住。
 
     例外：会改评测机本身的两张卡一律答「否」——`install_system_component`（ADR 0221 第 12 期，同意就真去装系统组件，
@@ -476,8 +509,24 @@ def answer_card(card: dict) -> tuple[str, str | None]:
         opts = [o.get("id") for o in card.get("options") or [] if o.get("id") not in (None, "skip")]
         return (opts[0], None) if opts else ("skip", None)
     if kind == "pick":
-        return "skip", None
+        path = simulated_pick(card, item, project)
+        return (path, None) if path else ("skip", None)
     return "skip", None
+
+
+def simulated_pick(card: dict, item: dict | None, project: Path | None) -> str | None:
+    """题库条目可选 `pick_answer`（相对项目文件夹的路径，可以是 `../x.csv`）：模拟用户在「选文件」卡里选它。
+
+    只用于真实用户手上就有、助手却够不着的文件（数据在项目外）；对照题不写，照旧「答不了」。
+    卡要的是文件夹、条目给的是文件（或反过来）也照旧答不了。"""
+    rel = (item or {}).get("pick_answer")
+    if not rel or project is None:
+        return None
+    target = (project / rel).resolve()
+    want_dir = card.get("pick") == "dir"
+    if not target.exists() or target.is_dir() != want_dir:
+        return None
+    return str(target)
 
 
 def read_audit(work: Path) -> list[dict]:
@@ -493,7 +542,9 @@ def read_audit(work: Path) -> list[dict]:
     return out
 
 
-def run_fix(app, work: Path, prep: dict, item: dict, timeout: float) -> dict:
+def run_fix(
+    app, work: Path, prep: dict, item: dict, timeout: float, project: Path | None = None
+) -> dict:
     """POST /api/ai/fix，轮询、自动回答卡片，等 finished。"""
     t0 = time.time()
     st, started = app.call(
@@ -516,14 +567,18 @@ def run_fix(app, work: Path, prep: dict, item: dict, timeout: float) -> dict:
             seen_acts.append(act)
         card = state.get("card")
         if state.get("state") == "waiting" and card and card.get("id") not in answered:
-            ans, text = answer_card(card)
+            ans, text = answer_card(card, item, project)
             answered.add(card.get("id"))
+            simulated = card.get("kind") == "pick" and ans != "skip"
             rec = {
                 "kind": card.get("kind"),
                 "tool": card.get("tool"),
-                "answer": ans,
+                # 模拟用户挑的路径不进记录（机器路径），只记「挑了」
+                "answer": "picked" if simulated else ans,
                 "answered": "declined_host_change"
                 if card.get("tool") in HOST_CHANGE_TOOLS
+                else "simulated_user_pick"
+                if simulated
                 else "unanswerable"
                 if card.get("kind") == "pick"
                 else "auto_first_option"
@@ -855,7 +910,7 @@ def _fix_and_judge(cond, project, work, item, before, timeout, rec, extra_env=No
             rec["install_attempt"] = install_attempt(app, item)
         if cond in ("A", "M"):
             seen = len(read_audit(work))
-            fx = run_fix(app, work, prep, item, timeout)
+            fx = run_fix(app, work, prep, item, timeout, project)
             rec.update(fx)
             audit = read_audit(work)[seen:]
             rec["trajectory"] = [

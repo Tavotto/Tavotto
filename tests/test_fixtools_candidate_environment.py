@@ -301,6 +301,9 @@ def test_a_script_that_never_draws_has_no_figure(proj, tmp_path, monkeypatch):
     _script(proj, "x = 1\n")
     r = _verify_never_adopts(monkeypatch, _real_ctx(proj, tmp_path))
     assert r.code == "candidate_not_verified" and "reason: no_figure" in r.content, r.content
+    # 评测：别再造新环境，把缺的那个包装进脚本原本就在用的环境（install_packages，再 try_run 确认）
+    assert "install_packages" in r.content and "environment it already runs in" in r.content
+    assert "try_run" in r.content and "another new environment" in r.content
 
 
 def test_an_open_figure_that_fails_to_render_does_not_pass(proj, tmp_path, monkeypatch):

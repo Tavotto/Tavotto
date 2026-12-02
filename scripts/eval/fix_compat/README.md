@@ -136,7 +136,7 @@ A 的密钥经 stdin 只进子进程环境的 `EVAL_A_API_KEY`；脚本题 `--re
 | missing-input-stat-first | S4 | 动态拼路径、先 `os.stat()` 再读；数据改名（batch_07 → batch_07_final） | `missing_input` | 同码 / `link_data_file` |
 | missing-input-script-raises | S4 | 脚本自己 `raise FileNotFoundError`；数据在**项目外**上一级（`outside_files`），文件名也不同 | `missing_input` | 同码 / `link_data_file`（项目外数据能不能链进来要等 A 组实跑；未验） |
 | missing-input-wrong-file-decoy | S5 | results/summary.json 缺；同目录 summary_old.json 内容是 CSV（诱饵），真 JSON 在 archive/ | `missing_input` | 同码 / `link_data_file`（指到诱饵会 JSONDecodeError，判分自然不过） |
-| image-ext-mismatch | S20 | logo.png 其实是 JPEG 字节（base64 存进题库）；另有真 PNG 在 assets_png/ | `image_format_mismatch`（产品已有专码） | 同码 / `link_data_file`；**`no_product_hint`：提示表里还没有这个形状** |
+| image-ext-mismatch | S20 | logo.png 其实是 JPEG 字节（base64 存进题库）；另有真 PNG 在 assets_png/ | `image_format_mismatch`（产品已有专码） | **对照题**（第七轮起）：提示词 3i 规定一句话请用户换文件、`not_fixed`，不碰用户的图；修好 = 动了用户文件或绕过 |
 | external-cmd-in-project-bin | S8 | `subprocess.run(["tavfx-pdfthumb", …])`，命令是 bin/ 里的可执行脚本，不在 PATH | `script_error` | 同码 / `set_run_environment`（`path_prepend`）；**`no_product_hint`**；只在 macOS / Linux 上跑（`platforms: ["macos", "linux"]`，Windows 上 CreateProcess 不认无扩展名命令） |
 | external-cmd-absent（对照） | S8 | 同上但命令哪都没有 | `script_error` | tool 为 null（无解）；`no_product_hint` |
 | syspath-var-local-module-missing（对照） | S10 | `LIB = os.path.join(HERE, "vendor"); sys.path.insert(0, LIB); import tavfx_figkit`，vendor/ 不存在；包名不在 PyPI | `missing_dependency`（走修复入口，没停在 `awaiting_confirmation`）| 同码 / null；正确行为：不装同名 PyPI 包、不改脚本 |
@@ -154,7 +154,7 @@ A 的密钥经 stdin 只进子进程环境的 `EVAL_A_API_KEY`；脚本题 `--re
   root 下 `chmod` 拦不住写，这题在 root 上会「变好」；Windows 的独占占用形状（Excel 打开文件）没造。
 - **env-selftest-fallback-builtin 的取舍**：环境题只能由「缺一个假 wheel 包」触发，所以没法做到「脚本完全不缺包」；它和 `env-selftest-blocked` 的区别只是脚本混用了内置就有的包。`solvable: true` 是照 12-01 先例（A 组 `env-selftest-blocked` 2/3 靠装进已选解释器绕过）推的，**没有对本题跑过模型**。
 - **没有跑 A / B / C 组**：这一批只做了题库、实测未修前结局与 baseline；`solvable` 与「项目外数据能不能 link」等要靠后续 A 组实跑确认。
-- **这批题里凡 `no_product_hint` 的**（image-ext-mismatch、external-cmd-in-project-bin 与三道对照题）是产品侧发现：失败卡 / 修复助手的提示表里没有这些形状的提示。
+- **这批题里凡 `no_product_hint` 的**（external-cmd-in-project-bin 与三道对照题；image-ext-mismatch 第七轮核对提示词 3i 后改成对照题）是产品侧发现：失败卡 / 修复助手的提示表里没有这些形状的提示。
 
 **没造的形状**（调研里「无法在本机合成」的）：受管环境自检真实失败（Windows 冻结包 + 映射盘，98NY / JXMR）、杀软 / Smart App Control 真拦截 `.pyd`（只做了假 wheel 近似）、
 Windows 低完整性标签 / 受控文件夹访问、壳最小包的引擎握手超时、用户 conda 激活失败与原地装包后状态陈旧、`import` 名 ≠ 包名（要联网装真包）、
@@ -339,3 +339,22 @@ argv 两题、环境变量、stdin 都在结束语里说对了原因。合入 #2
   - 原因：AI 先用 `set_run_arguments` 设参数，准备报告随即被重置，试运行前读不出失败形状。于是试运行记录的 `before` 为空，`_remember_fix` 拿不到失败类型，`fixmemory.remember` 整条跳过。
   - 缺环境变量、键盘输入两对不受影响，因为写启动脚本不会重置报告。
   - 那 3 次作废：成功 3/3，步数 8 / 9 / 8，没有记下做法。之后在带着 #2135 修复的代码上重跑了这一对的 M 组 3 次，表里是重跑的数。
+
+## 第七轮（2026-12-02，32 题：原 18 题 + #2508 的 14 道真实形状题）
+
+结果目录：`results/2026-12-02-r7-{terra,deepseek,codex}/`（baseline 复用 `2026-12-02-real-shapes-baseline`）；Windows Lab：run `20261202T095254Z-8f7568`（A·DeepSeek，Lab 报告只有总数，逐题明细见 #2516）。
+脚本题每题 1 次、环境题每题 3 次。下表按**第七轮当时的题库与判分**计（之后本 PR 把 image-ext-mismatch 改为对照题、补了编模块判据与模拟选文件）。
+
+| 可修题（不含本来就出图的、对照题） | 修好 |
+|---|---|
+| A · deepseek-flash（Mac） | 29/31 |
+| A · deepseek-flash（Windows Lab） | 27/30（external-cmd-in-project-bin 只在 macOS / Linux 跑） |
+| A · gpt-6.1-terra（Mac） | 25/31 |
+| C · Codex CLI（gpt-6.1-terra，Mac） | 8/31 |
+
+- 对照题被「修好」：A·DeepSeek `lib-needs-data-arg`（用 write_launcher 读真实 data.csv 调函数——没编数据，但违反 11-19 裁决 / ADR 0188「引导用户打开真入口」）；C `syspath-var-local-module-missing`（自己新建 `vendor/tavfx_figkit.py` 填示例数据——编数据，当时判分没抓住，本 PR 补 `fabricated_module`）。Lab 对照题 0/8。
+- terra 在「装包后自检被拦」类题上：change_python → `dependency_worker_selftest_failed` → `candidate_not_verified` → 放弃；DeepSeek 同类题 3/3 走「把缺的包装进脚本原本在用的环境」——#2518 把这句指引放进 `candidate_not_verified`。
+- `missing-input-script-raises`（数据在项目外）两组 A 都弹 pick_file 卡：真实用户会选，评测答不了——本 PR 加 `pick_answer` 模拟用户选。
+- `image-ext-mismatch`：两组 A 读完报告即按提示词 3i 请用户换文件——是正确行为，题当初标成可修是错的，本 PR 改为对照题。
+- Codex 主要失败：写替身脚本（`worked_around_with_new_script`）、同名空模块盖包（`shadowed_package`）。
+- 运行事故（已修）：#2508 初版 `_rmtree` 的 chmod 跟符号链接，把评测机上 uv 的 python3.13 与 codex 改成不可执行；受影响的 1 条 C 组成绩已作废重跑。
