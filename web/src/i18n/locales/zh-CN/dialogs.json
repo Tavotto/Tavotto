@@ -2206,7 +2206,9 @@
       "starter": {
         "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
         "key": "没有订阅：填一个 API Key",
-        "other": "其他方式"
+        "other": "其他方式",
+        "otherLayered": "OpenAI、Claude 或其他接口",
+        "keyShort": "API Key"
       },
       "step": {
         "notInstalled": "没装 {{product}}",
@@ -2759,13 +2761,32 @@
         "opt1Hint": "坐标区内下方中部的空白处"
       },
       "assistant": {
-        "lead": "接入自己的 AI 后，助手可以按要求修改这张图。",
-        "rest": "右侧为一段示例。",
-        "restNarrow": "加宽窗口后可查看示例演示。",
+        "lead": "接入自己的 AI 后，这些工作可以交给助手。",
+        "rest": "右侧为其中一项的示例。",
+        "restNarrow": "加宽窗口后可查看其中一项的示例。",
         "exampleTodo": "坐标轴标题改为常规字重",
         "replay": "重播示例",
         "playing": "示例播放中",
-        "exampleShort": "标题常规字重"
+        "exampleShort": "标题常规字重",
+        "tasksLabel": "助手可以接手的工作",
+        "task": {
+          "data": {
+            "name": "分析数据并出图",
+            "hint": "读懂数据表，给出合适的画法并画出图。"
+          },
+          "env": {
+            "name": "修复运行环境",
+            "hint": "脚本或依赖出错时，找出原因并修复。"
+          },
+          "review": {
+            "name": "按审阅意见修改",
+            "hint": "把导师或合作者的批注逐条改到图上。"
+          },
+          "edit": {
+            "name": "按一句话改图",
+            "hint": "用自然语言说明要求，直接改这张图。"
+          }
+        }
       },
       "export": {
         "lead": "导出投稿所需的文件。",
@@ -2823,6 +2844,14 @@
         "scriptDoneLead": "图例已移开。",
         "lostTool": "请先在画布下方工具条里切回「选择」工具。",
         "lostExited": "已退出图内编辑，请双击图重新进入。"
+      },
+      "connect": {
+        "later": "稍后",
+        "connectedLine": "已连接 {{name}}",
+        "change": "更换",
+        "pro": "没有 AI：用 {{product}} Agent（高级版）",
+        "proTitle": "{{product}} Agent（高级版）",
+        "proHint": "输入激活码即可使用；没有激活码时可先购买。"
       }
     }
   },

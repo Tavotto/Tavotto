@@ -90,6 +90,18 @@ function ChatgptRow({ vendor, onConnected, icon }: { vendor: AiVendor; onConnect
 }
 
 /**
+ * 「有订阅」那一行（`<li data-connect-starter="subscription">`）：有「Continue with ChatGPT」的走 SIWC，否则走 codex 登录。
+ * 首屏三行里的第一行就是它；新手引导左栏的分层连接（`LayeredConnect`）也直接用这一行，不另写一份登录逻辑。
+ */
+export function SubscriptionStarterRow({ vendor, onConnected, icon }: { vendor: AiVendor; onConnected: (c: AiConnection) => void; icon?: React.ReactNode }) {
+  return methodsOf(vendor).some((m) => m.kind === 'siwc') ? (
+    <SiwcStarterRow vendor={vendor} onConnected={onConnected} icon={icon} />
+  ) : (
+    <ChatgptRow vendor={vendor} onConnected={onConnected} icon={icon} />
+  )
+}
+
+/**
  * 新手首屏（还没有任何连接）：只有两条路——有 ChatGPT 订阅就登录；没有订阅就填一个 Key（点开才展开 Key 类厂商）。
  * 其余（Claude、兼容接口、账号登录…）收进「其他方式」。
  */
@@ -116,11 +128,7 @@ export function StarterChoices({
   return (
     <>
       <ul className="-mx-4 flex flex-col">
-        {methodsOf(chatgpt).some((m) => m.kind === 'siwc') ? (
-          <SiwcStarterRow vendor={chatgpt} onConnected={onConnected} icon={icons?.subscription} />
-        ) : (
-          <ChatgptRow vendor={chatgpt} onConnected={onConnected} icon={icons?.subscription} />
-        )}
+        <SubscriptionStarterRow vendor={chatgpt} onConnected={onConnected} icon={icons?.subscription} />
         <li data-connect-starter="key" className="flex flex-col px-4 py-2">
           <div className="flex min-h-9 items-center gap-3">
             {icons?.key != null && (

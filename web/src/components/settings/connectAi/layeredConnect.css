@@ -1,0 +1,45 @@
+/*
+ * 连接 AI 的分层编排（`LayeredConnect`，新手引导左栏用）：层与层整块替换——进入向左滑入、返回向右滑入，约 200ms；
+ * 行与行之间一道很淡的细线（不是卡片、不加底色）；内容放不下时在这一块里滚动，还能往下滚时底部渐隐（只淡最后 20px，淡到 35%）。
+ */
+[data-connect-layered] [data-connect-layer-body] > li + li,
+[data-connect-layered] [data-connect-layer-body] > ul > li + li {
+  border-top: 1px solid color-mix(in oklab, var(--color-border) 70%, transparent);
+}
+/* 「有订阅」那一行在这里与其余几行同高（44px） */
+[data-connect-layered] li[data-connect-starter='subscription'] {
+  padding-block: 0.25rem;
+}
+.connect-layer-in {
+  animation: connect-layer-in 200ms var(--ease-pop) both;
+}
+.connect-layer-back {
+  animation: connect-layer-back 200ms var(--ease-pop) both;
+}
+@keyframes connect-layer-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+}
+@keyframes connect-layer-back {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+.connect-layer-scroll {
+  scrollbar-width: none;
+}
+.connect-layer-scroll::-webkit-scrollbar {
+  display: none;
+}
+.connect-layer-scroll[data-more] {
+  mask-image: linear-gradient(to bottom, black calc(100% - 20px), rgba(0, 0, 0, 0.35));
+}
+@media (prefers-reduced-motion: reduce) {
+  .connect-layer-in,
+  .connect-layer-back {
+    animation: none;
+  }
+}

@@ -2236,7 +2236,9 @@
       "starter": {
         "subscription": "Have a ChatGPT plan: sign in with ChatGPT",
         "key": "No plan: enter an API key",
-        "other": "Other ways"
+        "other": "Other ways",
+        "otherLayered": "OpenAI, Claude or another endpoint",
+        "keyShort": "API Key"
       },
       "step": {
         "notInstalled": "{{product}} isn't installed",
@@ -2793,13 +2795,32 @@
         "opt1Hint": "The empty lower-center area inside the axes"
       },
       "assistant": {
-        "lead": "With your own AI connected, the assistant can edit this figure as you ask.",
-        "rest": "An example plays on the right.",
-        "restNarrow": "Widen the window to watch the example.",
+        "lead": "With your own AI connected, the assistant can take on this work.",
+        "rest": "One of them is shown on the right.",
+        "restNarrow": "Widen the window to see an example of one of them.",
         "exampleTodo": "Set axis titles to regular weight",
         "replay": "Replay the example",
         "playing": "Playing the example",
-        "exampleShort": "Regular-weight titles"
+        "exampleShort": "Regular-weight titles",
+        "tasksLabel": "Work the assistant can take on",
+        "task": {
+          "data": {
+            "name": "Analyze data and plot",
+            "hint": "Reads the data table, suggests a suitable chart and draws it."
+          },
+          "env": {
+            "name": "Repair the environment",
+            "hint": "Finds and fixes the cause when a script or dependency fails."
+          },
+          "review": {
+            "name": "Apply review comments",
+            "hint": "Applies each comment from your advisor or collaborators to the figure."
+          },
+          "edit": {
+            "name": "Edit in one sentence",
+            "hint": "Describe the change in plain language to edit this figure directly."
+          }
+        }
       },
       "export": {
         "lead": "Export the files for submission.",
@@ -2857,6 +2878,14 @@
         "scriptDoneLead": "The legend is out of the way.",
         "lostTool": "Switch back to the Select tool in the toolbar below the canvas.",
         "lostExited": "You left in-figure editing. Double-click the figure to return."
+      },
+      "connect": {
+        "later": "Later",
+        "connectedLine": "Connected to {{name}}",
+        "change": "Change",
+        "pro": "No AI: use {{product}} Agent (Premium)",
+        "proTitle": "{{product}} Agent (Premium)",
+        "proHint": "Enter an activation code to start, or buy one first."
       }
     }
   },

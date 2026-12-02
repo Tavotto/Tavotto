@@ -1,6 +1,7 @@
 /**
  * 故事线引导的外层组件（`StoryOnboarding`）：舞台画框换成一个记录器（只记它收到的命令），按左栏的锚点（`data-story-*`）点一遍。
- * 判据的主语：组件交给外层的回调（走完 / 离开 / 回到原项目）、关副本的两个出口、发给舞台的演示号、窄窗时左栏显示的话。
+ * 判据的主语：组件交给外层的回调（走完 / 离开 / 回到原项目）、关副本的两个出口、发给舞台的演示号、窄窗时左栏显示的话；
+ * 助手站左栏渲染出的四件事（列哪几格、哪一格点亮、各高度档出现哪些元素）、连接区（未连 / 已连收起 / 更换展开、高级版那一行）与主按钮。
  * 舞台本身（真工作台、取景）不在这里测：取景与左栏选择在 `stageCamera.test.ts` / `storyModel.test.ts`，舞台在 `onboardingStage/`。
  */
 import { act } from 'react'
@@ -9,6 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@/i18n'
 import { t } from '@/i18n'
 import type { StageProgress } from '@/onboardingStage/protocol'
+import { connectCapsOf, connection } from '@/components/settings/testCaps'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import type { LicenseStatus } from '@/lib/api'
+import { useAiStore } from '@/store/aiStore'
+import { useLicenseStore } from '@/store/licenseStore'
+import { TASK_TIER_QUERY } from './storyModel'
 import type { StageFrame as RealStageFrame } from './StageFrame'
 
 declare global {
@@ -31,7 +38,13 @@ vi.mock('@/lib/api', async (orig) => ({
   closeOnboardingStage: api.close,
   closeOnboardingStageOnUnload: api.beacon,
 }))
-vi.mock('@/components/settings/connectAi/useCapsWatch', () => ({ refreshCaps: () => Promise.resolve() }))
+const watch = vi.hoisted(() => ({ refresh: vi.fn(() => Promise.resolve()), active: [] as boolean[] }))
+vi.mock('@/components/settings/connectAi/useCapsWatch', () => ({
+  refreshCaps: watch.refresh,
+  useCapsWatch: (active: boolean) => {
+    watch.active.push(active)
+  },
+}))
 // 减少动态效果：按下主按钮、导出第一拍都直接落到之后那一刻，不走计时
 vi.mock('@/lib/motion', async (orig) => ({ ...(await orig<typeof import('@/lib/motion')>()), prefersReducedMotion: () => true }))
 
@@ -72,10 +85,23 @@ const PROGRESS: StageProgress = {
 const report = (over: Partial<StageProgress>) => act(async () => last().onProgress?.({ ...PROGRESS, ...over }))
 
 const props = { onFinish: vi.fn(), onLeave: vi.fn(), onReturn: vi.fn() }
-const mount = (extra: Partial<Parameters<typeof StoryOnboarding>[0]> = {}) => act(async () => root.render(<StoryOnboarding {...props} {...extra} />))
+const mount = (extra: Partial<Parameters<typeof StoryOnboarding>[0]> = {}) =>
+  act(async () =>
+    root.render(
+      <TooltipProvider>
+        <StoryOnboarding {...props} {...extra} />
+      </TooltipProvider>,
+    ),
+  )
+const LICENSE_ON: LicenseStatus = { enabled: true, licensed: false, state: 'none', features: [], exp: null, email_hint: '', needs_refresh: false }
 
 beforeEach(() => {
   frames.length = 0
+  watch.refresh.mockClear()
+  watch.active.length = 0
+  useAiStore.setState({ caps: null })
+  // 许可入口默认不出现（正式安装、上线开关关着）；要看高级版那一行的用例自己打开
+  useLicenseStore.setState({ status: { enabled: false }, failure: null, busy: false })
   for (const f of [api.close, api.beacon, props.onFinish, props.onLeave, props.onReturn]) f.mockReset()
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -150,15 +176,116 @@ describe('收尾与离开交给外层', () => {
   })
 })
 
+const toAssistant = async () => {
+  await mount()
+  await dataToRefineDone()
+  await next()
+  expect(step()).toBe('assistant')
+}
+const tasks = () => [...host.querySelectorAll<HTMLElement>('[data-story-task]')].map((x) => x.getAttribute('data-story-task'))
+const later = () => t('onboarding.story.connect.later', { ns: 'dialogs' })
+const cont = () => t('onboarding.story.continue', { ns: 'dialogs' })
+
 describe('助手站', () => {
-  it('没有连接区、没有「稍后」：只有一颗主按钮「继续」', async () => {
-    await mount()
-    await dataToRefineDone()
-    await next()
-    expect(step()).toBe('assistant')
-    expect(q('[data-story-connect]')).toBeNull()
+  it('没连 AI：四件事（「从数据到图」没开时三格）、分层连接区第一层、主按钮「稍后」（文字样式）；进站刷新一次能力表并开始轮询', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    expect(watch.refresh).toHaveBeenCalled()
+    expect(watch.active.at(-1)).toBe(true)
+    expect(tasks()).toEqual(['env', 'review', 'edit'])
+    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('1')
+    expect(q('[data-story-connect] [data-connect-layered="root"]')).not.toBeNull()
+    expect(q('[data-connect-starter="subscription"]')).not.toBeNull()
+    expect(q('[data-connect-starter="key"]')).not.toBeNull()
+    expect(q('[data-connect-starter="other"]')).not.toBeNull()
+    // 许可不可用：高级版那一行不出现、不占位
+    expect(q('[data-connect-starter="extra"]')).toBeNull()
+    expect(q('[data-story-connected]')).toBeNull()
     expect(host.querySelectorAll('[data-story-next]').length).toBe(1)
-    expect(q('[data-story-next]')!.textContent).toContain(t('onboarding.story.continue', { ns: 'dialogs' }))
+    expect(q('[data-story-next]')!.textContent).toContain(later())
+    expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('ghost')
+    // 离开助手站：停止轮询
+    await next()
+    expect(watch.active.at(-1)).toBe(false)
+  })
+
+  it('「从数据到图」开着：四格两两成行，第一格是「分析数据并出图」', async () => {
+    useAiStore.setState({ caps: connectCapsOf([], { data_figure_enabled: true }) })
+    await toAssistant()
+    expect(tasks()).toEqual(['data', 'env', 'review', 'edit'])
+    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
+    expect(q('[data-story-task="data"] [data-story-task-name]')!.textContent).toBe(t('onboarding.story.assistant.task.data.name', { ns: 'dialogs' }))
+  })
+
+  it('示例播放时第四格点亮，播完熄灭；四格都不是按钮', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    expect(q('[data-story-task="edit"]')!.hasAttribute('data-active')).toBe(true)
+    expect(host.querySelectorAll('[data-story-task][data-active]').length).toBe(1)
+    expect(q('[data-story-tasks] button')).toBeNull()
+    await report({ ylabel: 'Conversion (–)', demo: 'done' })
+    expect(host.querySelectorAll('[data-story-task][data-active]').length).toBe(0)
+  })
+
+  it('第一层点「填一个 API Key」进第二层（Key 类厂商），「←」回到第一层', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    await click('[data-connect-layer-open="key"]')
+    expect(q('[data-connect-layered="keys"]')).not.toBeNull()
+    expect(q('[data-connect-outbound]')).not.toBeNull()
+    await click('[data-connect-layer-back]')
+    expect(q('[data-connect-layered="root"]')).not.toBeNull()
+    await click('[data-connect-layer-open="other"]')
+    expect(q('[data-connect-layered="all"]')).not.toBeNull()
+    expect(q('[data-connect-other]')).not.toBeNull()
+  })
+
+  it('已连接：连接区收成一行「已连接 〈名称〉  更换」，主按钮「继续」；点「更换」展开分层连接，「← 已连接 …」收回', async () => {
+    useAiStore.setState({ caps: connectCapsOf([connection('deepseek', { label: 'DeepSeek' })]) })
+    await toAssistant()
+    expect(q('[data-story-connected]')!.textContent).toContain(t('onboarding.story.connect.connectedLine', { ns: 'dialogs', name: 'DeepSeek' }))
+    expect(q('[data-story-connect]')).toBeNull()
+    expect(q('[data-story-next]')!.textContent).toContain(cont())
+    expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('primary')
+    // 已连接时四件事仍在
+    expect(tasks()).toEqual(['env', 'review', 'edit'])
+    await click('[data-story-connect-change]')
+    expect(q('[data-story-connect] [data-connect-layered="root"]')).not.toBeNull()
+    expect(q('[data-connect-layer-back]')!.textContent).toContain('DeepSeek')
+    await click('[data-connect-layer-back]')
+    expect(q('[data-story-connected]')).not.toBeNull()
+  })
+
+  it('在助手站期间连上（能力表轮询到新的可用连接）：收成「已连接」一行，「稍后」换成「继续」', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    expect(q('[data-story-next]')!.textContent).toContain(later())
+    await act(async () => useAiStore.setState({ caps: connectCapsOf([connection('kimi', { label: 'Kimi' })]) }))
+    expect(q('[data-story-connected]')!.textContent).toContain('Kimi')
+    expect(q('[data-story-next]')!.textContent).toContain(cont())
+  })
+
+  it('许可可用：第一层第 4 行是高级版，进去是激活码胶囊与「购买」，不出现价格', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    useLicenseStore.setState({ status: LICENSE_ON })
+    await toAssistant()
+    const rows = [...host.querySelectorAll('[data-connect-layered="root"] [data-connect-starter]')].map((x) => x.getAttribute('data-connect-starter'))
+    expect(rows).toEqual(['subscription', 'key', 'other', 'extra'])
+    expect(q('[data-connect-starter="extra"]')!.textContent).toContain(t('onboarding.story.connect.pro', { ns: 'dialogs', product: 'Tavotto' }))
+    await click('[data-connect-layer-open="extra"]')
+    expect(q('[data-connect-layered="extra"] [data-story-pro]')).not.toBeNull()
+    expect(q('[data-license-capsule]')).not.toBeNull()
+    expect(q('[data-license-action="buy"]')).not.toBeNull()
+    expect(q('[data-story-pro]')!.textContent).not.toMatch(/[¥$￥]|\d+\s*元/)
+  })
+
+  it('还没读过许可状态：进助手站时读一次', async () => {
+    const load = vi.fn(async () => useLicenseStore.setState({ status: LICENSE_ON }))
+    useLicenseStore.setState({ status: null, load })
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(q('[data-connect-starter="extra"]')).not.toBeNull()
   })
 
   it('演示号只增不减：每次进助手站、重播、重来、换路之后再进，发给舞台的号都比之前任何一个大', async () => {
@@ -222,6 +349,10 @@ describe('窄窗（< 960）只留左栏', () => {
     expect(step()).toBe('assistant')
     expect(heading()).toContain(t('onboarding.story.assistant.restNarrow', { ns: 'dialogs' }))
     expect(q('[data-story-demo-playing]')).toBeNull()
+    // 窄窗：四件事与连接区照常在，右侧看不到示例，第四格不点亮
+    expect(host.querySelectorAll('[data-story-task]').length).toBeGreaterThanOrEqual(3)
+    expect(host.querySelectorAll('[data-story-task][data-active]').length).toBe(0)
+    expect(q('[data-story-connect]')).not.toBeNull()
     await report({ demo: 'done' })
     expect(q('[data-story-replay]')).toBeNull()
     expect(q('[data-story]')!.hasAttribute('data-story-narrow')).toBe(true)
@@ -253,5 +384,43 @@ describe('不接引擎的一站收到 off：上一条路的进度不再算数', 
     expect(step()).toBe('refine')
     // 新一轮：还没改，主按钮不可按
     expect((q('[data-story-next]') as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
+describe('四件事随窗口高度降级（左栏不出滚动）', () => {
+  const stubHeight = (hit: string[]) =>
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: hit.includes(query),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+  const enter = async () => {
+    useAiStore.setState({ caps: connectCapsOf([], { data_figure_enabled: true }) })
+    await toAssistant()
+  }
+  it('够高：每格图标 + 名称 + 说明，两两成行', async () => {
+    stubHeight([])
+    await enter()
+    expect(q('[data-story-tasks]')!.getAttribute('data-tier')).toBe('full')
+    expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(4)
+    expect(host.querySelectorAll('[data-story-task] [data-story-glyph]').length).toBe(4)
+  })
+  it('矮一档：先藏说明，只留名称，仍两两成行', async () => {
+    stubHeight([TASK_TIER_QUERY.names])
+    await enter()
+    expect(q('[data-story-tasks]')!.getAttribute('data-tier')).toBe('names')
+    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
+    expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(0)
+    expect(host.querySelectorAll('[data-story-task-name]').length).toBe(4)
+  })
+  it('再矮：收成一行四个，只留名称；连接区与主按钮照常在', async () => {
+    stubHeight([TASK_TIER_QUERY.names, TASK_TIER_QUERY.row])
+    await enter()
+    expect(q('[data-story-tasks]')!.getAttribute('data-tier')).toBe('row')
+    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('4')
+    expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(0)
+    expect(q('[data-story-connect]')).not.toBeNull()
+    expect(q('[data-story-next]')).not.toBeNull()
   })
 })

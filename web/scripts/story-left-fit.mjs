@@ -1,0 +1,118 @@
+// 新手引导（ADR 0229）助手站左栏的真实排版检查：在几种窗口尺寸下走到助手站，量左栏有没有出滚动、四件事用的是哪一档、
+// 各档该出现的元素在不在、主按钮有没有被挤出左栏。依赖真实布局（字体、换行、媒体查询），jsdom 判不了，所以是一个本地脚本，不进 CI。
+// 各高度档的「该用哪一档、该出现哪些元素」另在 vitest（storyModel.test.ts / storyOnboarding.test.tsx）里看护。
+//
+// 用法（在 web/ 下，先起一个开发服务器，例如 `pnpm vite --port 5631 --strictPort`）：
+//   STORY_URL=http://127.0.0.1:5631 node scripts/story-left-fit.mjs
+// 环境变量：
+//   STORY_URL    开发服务器地址（必填；页面默认 /story-preview.html，只在 vite 开发服务器上可达）
+//   STORY_PAGE   页面路径（默认 /story-preview.html）
+//   STORY_SIZES  逗号分隔的 宽x高（默认 1024x680,1280x800,1440x900,1024x600,900x680）
+//   STORY_THEME  light / dark（默认 light）
+// 退出码：0 = 全部尺寸都过；1 = 有尺寸不过（逐条打印原因）；2 = 走不到助手站 / 页面打不开。
+//
+// 不发模型请求、不点登录、不填 Key：只点引导自己的「继续」「跳过这一步」。没有后端时精修站会在约 8 秒后退回离线版，脚本照样能走过去。
+// 高级版那一行只在许可可用时出现，开发预览默认没有——要量它，请在一个许可入口开着的隔离实例上跑。
+import { chromium } from '@playwright/test'
+
+const BASE = process.env.STORY_URL
+if (!BASE) {
+  console.error('STORY_URL 未设置：指向一个 vite 开发服务器（例如 http://127.0.0.1:5631）')
+  process.exit(2)
+}
+const PAGE = process.env.STORY_PAGE ?? '/story-preview.html'
+const THEME = process.env.STORY_THEME === 'dark' ? 'dark' : 'light'
+const SIZES = (process.env.STORY_SIZES ?? '1024x680,1280x800,1440x900,1024x600,900x680').split(',').map((s) => {
+  const [w, h] = s.trim().split('x').map(Number)
+  return { w, h }
+})
+/** 与 `storyModel.ts` 的 TASK_TIER_QUERY 同一组阈值 */
+const tierFor = (h) => (h <= 599 ? 'row' : h <= 759 ? 'names' : 'full')
+
+async function walkToAssistant(page) {
+  const deadline = Date.now() + 60_000
+  await page.click('[data-story-option="data"]')
+  while (Date.now() < deadline) {
+    const step = await page.getAttribute('[data-story-step]', 'data-story-step')
+    if (step === 'assistant') return true
+    const skip = page.locator('[data-story-skip-step]')
+    if (await skip.isVisible().catch(() => false)) {
+      await skip.click()
+      continue
+    }
+    const next = page.locator('[data-story-next]')
+    if (await next.isEnabled().catch(() => false)) {
+      await next.click()
+      await page.waitForTimeout(700)
+      continue
+    }
+    await page.waitForTimeout(500)
+  }
+  return false
+}
+
+async function measure(page) {
+  return page.evaluate(() => {
+    const q = (s) => document.querySelector(s)
+    const left = q('[data-story-left]')
+    const stepEl = q('[data-story-step]')
+    const tasks = q('[data-story-tasks]')
+    const next = q('[data-story-next]')
+    const leftBox = left.getBoundingClientRect()
+    const nextBox = next?.getBoundingClientRect()
+    const overflowX = [...document.querySelectorAll('[data-story-task-name], [data-story-task-hint]')].filter((el) => el.scrollWidth > el.clientWidth + 1).length
+    return {
+      leftScroll: left.scrollHeight - left.clientHeight,
+      stepScroll: stepEl.scrollHeight - stepEl.clientHeight,
+      tier: tasks?.getAttribute('data-tier') ?? null,
+      cols: tasks?.getAttribute('data-cols') ?? null,
+      taskCount: document.querySelectorAll('[data-story-task]').length,
+      hints: document.querySelectorAll('[data-story-task-hint]').length,
+      connect: !!q('[data-story-connect]') || !!q('[data-story-connected]'),
+      nextInside: !!nextBox && nextBox.bottom <= leftBox.bottom + 0.5 && nextBox.top >= leftBox.top,
+      overflowX,
+    }
+  })
+}
+
+const browser = await chromium.launch()
+let failed = 0
+try {
+  for (const { w, h } of SIZES) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: THEME, reducedMotion: 'reduce' })
+    const page = await ctx.newPage()
+    const url = new URL(PAGE, BASE)
+    url.searchParams.set('theme', THEME)
+    try {
+      await page.goto(url.toString(), { waitUntil: 'domcontentloaded' })
+      await page.waitForSelector('[data-story-option="data"]', { timeout: 20_000 })
+    } catch (e) {
+      console.error(`${w}x${h}：页面打不开（${e.message}）`)
+      await browser.close()
+      process.exit(2)
+    }
+    if (!(await walkToAssistant(page))) {
+      console.error(`${w}x${h}：60 秒内没走到助手站`)
+      await browser.close()
+      process.exit(2)
+    }
+    await page.waitForTimeout(400)
+    const m = await measure(page)
+    const problems = []
+    if (m.stepScroll > 1) problems.push(`左栏内容出滚动（多 ${m.stepScroll}px）`)
+    if (m.leftScroll > 1) problems.push(`左栏整体出滚动（多 ${m.leftScroll}px）`)
+    if (m.tier !== tierFor(h)) problems.push(`四件事用了 ${m.tier} 档，按高度应为 ${tierFor(h)}`)
+    if (m.tier === 'full' && m.hints !== m.taskCount) problems.push(`full 档应每格都有说明（${m.hints}/${m.taskCount}）`)
+    if (m.tier !== 'full' && m.hints !== 0) problems.push(`${m.tier} 档不应有说明行（有 ${m.hints} 行）`)
+    if (m.tier === 'row' && Number(m.cols) !== m.taskCount) problems.push(`row 档应一行排开（${m.cols} 列 / ${m.taskCount} 格）`)
+    if (!m.connect) problems.push('连接区不在')
+    if (!m.nextInside) problems.push('主按钮不在左栏可见范围内')
+    if (m.overflowX) problems.push(`${m.overflowX} 处名称 / 说明横向溢出`)
+    console.log(`${w}x${h}  tier=${m.tier} cols=${m.cols} tasks=${m.taskCount} hints=${m.hints}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`)
+    if (problems.length) failed++
+    await ctx.close()
+  }
+} finally {
+  await browser.close()
+}
+process.exit(failed ? 1 : 0)

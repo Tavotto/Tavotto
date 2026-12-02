@@ -2161,13 +2161,40 @@ export default interface Resources {
         "assistant": {
           "exampleShort": "标题常规字重",
           "exampleTodo": "坐标轴标题改为常规字重",
-          "lead": "接入自己的 AI 后，助手可以按要求修改这张图。",
+          "lead": "接入自己的 AI 后，这些工作可以交给助手。",
           "playing": "示例播放中",
           "replay": "重播示例",
-          "rest": "右侧为一段示例。",
-          "restNarrow": "加宽窗口后可查看示例演示。"
+          "rest": "右侧为其中一项的示例。",
+          "restNarrow": "加宽窗口后可查看其中一项的示例。",
+          "task": {
+            "data": {
+              "hint": "读懂数据表，给出合适的画法并画出图。",
+              "name": "分析数据并出图"
+            },
+            "edit": {
+              "hint": "用自然语言说明要求，直接改这张图。",
+              "name": "按一句话改图"
+            },
+            "env": {
+              "hint": "脚本或依赖出错时，找出原因并修复。",
+              "name": "修复运行环境"
+            },
+            "review": {
+              "hint": "把导师或合作者的批注逐条改到图上。",
+              "name": "按审阅意见修改"
+            }
+          },
+          "tasksLabel": "助手可以接手的工作"
         },
         "back": "返回",
+        "connect": {
+          "change": "更换",
+          "connectedLine": "已连接 {{name}}",
+          "later": "稍后",
+          "pro": "没有 AI：用 {{product}} Agent（高级版）",
+          "proHint": "输入激活码即可使用；没有激活码时可先购买。",
+          "proTitle": "{{product}} Agent（高级版）"
+        },
         "continue": "继续",
         "data": {
           "lead": "请先选择已有的材料。",
@@ -3736,7 +3763,9 @@ export default interface Resources {
         },
         "starter": {
           "key": "没有订阅：填一个 API Key",
+          "keyShort": "API Key",
           "other": "其他方式",
+          "otherLayered": "OpenAI、Claude 或其他接口",
           "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录"
         },
         "step": {

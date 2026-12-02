@@ -1,7 +1,8 @@
 import './story.css'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
-import { refreshCaps } from '@/components/settings/connectAi/useCapsWatch'
+import { LayeredConnect } from '@/components/settings/connectAi/LayeredConnect'
+import { refreshCaps, useCapsWatch } from '@/components/settings/connectAi/useCapsWatch'
 import { ArrowLeft, ArrowRight, Check, Copy } from '@/components/ui/icons'
 import { ICON_SIZE, ICON_STROKE } from '@/components/ui/Icon'
 import { useFormatMessage } from '@/i18n/react'
@@ -12,13 +13,16 @@ import { prefersReducedMotion } from '@/lib/motion'
 import { DEMO_FIGURE } from '@/lib/onboarding/demoFigure'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
+import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from '@/onboardingStage/candidates'
 import type { StageLiveState, StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
 import { Button } from '../../ui/Button'
 import { StageFrame } from './StageFrame'
-import { DataIcon, LegendIcon, RecapCheck, ScriptIcon } from './StoryIcons'
+import { DataIcon, LegendIcon, RecapCheck, ScriptIcon, StoryGlyph } from './StoryIcons'
+import { StoryPro } from './StoryPro'
 import {
+  assistantTasksOf,
   clip,
   LATER_STEPS,
   livePhaseOf,
@@ -30,6 +34,9 @@ import {
   stationOf,
   stepAfter,
   stepBefore,
+  TASK_TIER_QUERY,
+  taskLayoutOf,
+  taskTierOf,
   templateFor,
   todoText,
   typedText,
@@ -38,6 +45,8 @@ import {
   type Station,
   type Step,
   type StoryState,
+  type AssistantTaskId,
+  type TaskTier,
 } from './storyModel'
 
 /**
@@ -52,7 +61,8 @@ import {
  * 舞台的出口由隔离层接管（`onboardingStage/isolation.ts`）；精修、助手、导出三站对随包示例的临时副本跑真引擎（ADR 0229 §3a），
  * 引擎没就绪 / 出错 / 太慢一律静默退回离线快照版。离开引导（走完、跳过、页面卸载）时关掉副本。
  *
- * 连接 AI 区（ADR 0229 §3b）尚未接入：助手站左栏此刻只有标题与主按钮，连接状态只读（`readyConnections`）。
+ * 助手站左栏（ADR 0229 §3b）：标题、「四件事」（助手能接手的几类工作，第四格对应右侧正在播的示例）、连接区（分层的真连接卡，
+ * `LayeredConnect`；连上后收成一行「已连接 …  更换」）、主按钮（没连「稍后」、连上「继续」）。连接状态一律读真能力表。
  */
 
 /** 按下一颗会在右边触发真动作的主按钮：指示先落在右边那颗真按钮上、按钮按下，停这么久再换成之后的那一刻 */
@@ -313,13 +323,21 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
     }
   }, [liveOn, liveState, render?.error, livePhase])
 
-  // 用户此刻真的 AI 连接状态（只读）：进助手站时重读一次；舞台里的助手栏据此刷新
+  // 用户此刻真的 AI 连接状态：进助手站时重读一次、在助手站期间轮询（在别处连好了也跟上）；舞台里的助手栏据此刷新
   const caps = useAiStore((st) => st.caps)
   const connected = readyConnections(caps)[0]?.label ?? null
   useEffect(() => {
     if (step === 'assistant') void refreshCaps()
   }, [step])
+  useCapsWatch(step === 'assistant')
   const capsRev = connected ?? ''
+  // 高级版那一行：与左轨 / 设置里高级版入口同一个判据（`licenseVisible`）；进助手站时还没读过许可状态就读一次（纯本机读取）
+  const licenseStatus = useLicenseStore((st) => st.status)
+  const proVisible = licenseVisible(licenseStatus)
+  useEffect(() => {
+    if (step === 'assistant' && useLicenseStore.getState().status === null) void useLicenseStore.getState().load()
+  }, [step])
+  const taskTier = useTaskTier()
 
   const state: StoryState = {
     step,
@@ -341,6 +359,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
     exportPhase,
     liveLater,
     returnTo: returnTo?.name ?? null,
+    connected: connected != null,
   }
   const screen = screenOf(state)
   const stage = stageShapeOf(state)
@@ -502,40 +521,48 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
           {/* 数据路：怎样算改对，直接给出可粘贴的写法（一行文字 + 复制，不是状态块，也不是第二颗主按钮） */}
           {screen.answer && <AnswerLine value={STAGE_YLABELS[0]} />}
 
-          <Actions onBack={screen.back ? back : undefined}>
-            <Primary label={fmt(p.label)} disabled={p.disabled} pressed={p.pressed} onClick={primaryAction[p.action]} />
-          </Actions>
+          {/* 助手站：四件事 + 连接区。连接区以下（连接区、主按钮、重播）这一段最少占「连接区展开」时的高度：
+              连上后连接区收成一行、主按钮上移，但标题与四件事的位置不变 */}
+          {screen.tasks && <AssistantTasks active={screen.tasks.active} tier={taskTier} dataFigure={caps?.data_figure_enabled === true} />}
 
-          {screen.links.length > 0 && (
-            <div className="mt-4 flex items-center gap-4 text-base">
-              {screen.links.includes('redo') && (
-                <button type="button" data-story-redo="" onClick={redo} className="rounded-sm text-(--story-back) outline-none hover:text-ink focus-visible:focus-ring">
-                  {t('onboarding.story.note.redo')}
-                </button>
-              )}
-              {screen.links.includes('skipStep') && (
-                <button type="button" data-story-skip-step="" onClick={next} className="rounded-sm text-(--story-skip) outline-none hover:text-ink-2 focus-visible:focus-ring">
-                  {t('onboarding.story.note.skipStep')}
-                </button>
-              )}
-            </div>
-          )}
+          <div data-story-below="" className={cn('flex flex-col', screen.tasks && 'min-h-[var(--story-connect-block)]')}>
+            {screen.tasks && <ConnectArea connected={connected} pro={proVisible} />}
 
-          {/* 助手站：重播一直占位（播完才出现文字），不让下面的高度在播完那一刻变；窄窗下看不到演示，整行不出 */}
-          {screen.demoLine && (
-            <div className="mt-4 h-5 text-base">
-              {screen.demoLine === 'replay' ? (
-                <button type="button" data-story-replay="" onClick={bumpDemo} className="animate-fade-in rounded-sm text-(--story-back) outline-none hover:text-ink focus-visible:focus-ring">
-                  {t('onboarding.story.assistant.replay')}
-                </button>
-              ) : (
-                // 演示进行中：同一位置一行很轻的灰字（不加底色），播完换成「重播示例」
-                <span data-story-demo-playing="" className="text-(--story-skip)">
-                  {t('onboarding.story.assistant.playing')}
-                </span>
-              )}
-            </div>
-          )}
+            <Actions onBack={screen.back ? back : undefined} tight={screen.tasks != null}>
+              <Primary label={fmt(p.label)} disabled={p.disabled} pressed={p.pressed} quiet={p.quiet} onClick={primaryAction[p.action]} />
+            </Actions>
+
+            {screen.links.length > 0 && (
+              <div className="mt-4 flex items-center gap-4 text-base">
+                {screen.links.includes('redo') && (
+                  <button type="button" data-story-redo="" onClick={redo} className="rounded-sm text-(--story-back) outline-none hover:text-ink focus-visible:focus-ring">
+                    {t('onboarding.story.note.redo')}
+                  </button>
+                )}
+                {screen.links.includes('skipStep') && (
+                  <button type="button" data-story-skip-step="" onClick={next} className="rounded-sm text-(--story-skip) outline-none hover:text-ink-2 focus-visible:focus-ring">
+                    {t('onboarding.story.note.skipStep')}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {/* 助手站：重播一直占位（播完才出现文字），不让下面的高度在播完那一刻变；窄窗下看不到演示，整行不出 */}
+            {screen.demoLine && (
+              <div className="mt-3 h-5 text-base">
+                {screen.demoLine === 'replay' ? (
+                  <button type="button" data-story-replay="" onClick={bumpDemo} className="animate-fade-in rounded-sm text-(--story-back) outline-none hover:text-ink focus-visible:focus-ring">
+                    {t('onboarding.story.assistant.replay')}
+                  </button>
+                ) : (
+                  // 演示进行中：同一位置一行很轻的灰字（不加底色），播完换成「重播示例」
+                  <span data-story-demo-playing="" className="text-(--story-skip)">
+                    {t('onboarding.story.assistant.playing')}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         <div>
@@ -763,6 +790,110 @@ function OptionRow({
   )
 }
 
+/**
+ * 助手站的「四件事」：助手能接手的几类工作，每格一枚引导图标 + 名称 +（高度够时）一句说明；四格不可点。
+ * 第四格对应右侧正在播的示例，播放时点亮（`active`）。排法随窗口高度降级（`taskTierOf` / `taskLayoutOf`）：
+ * 先藏说明，再收成一行；第一格只在「从数据到图」开着时列出，三格时排成一列（一行档排成一行），不留空洞。
+ */
+function AssistantTasks({ active, tier, dataFigure }: { active: AssistantTaskId | null; tier: TaskTier; dataFigure: boolean }) {
+  const { t } = useTranslation('dialogs')
+  const tasks = assistantTasksOf({ data_figure: dataFigure })
+  const { cols, hint } = taskLayoutOf(tier, tasks.length)
+  return (
+    <ul
+      data-story-tasks=""
+      data-tier={tier}
+      data-cols={cols}
+      aria-label={t('onboarding.story.assistant.tasksLabel')}
+      className={cn('mt-5 grid', tier === 'row' ? 'gap-x-3' : 'gap-x-5 gap-y-3 [@media(max-height:759px)]:gap-y-2')}
+      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+    >
+      {tasks.map((x) => (
+        <li key={x.id} data-story-task={x.id} data-active={active === x.id || undefined} className={cn('flex min-w-0', tier === 'row' ? 'flex-col items-start gap-1' : 'items-start gap-3')}>
+          <StoryGlyph kind={`task-${x.id}`} size="task" />
+          <span className="flex min-w-0 flex-col gap-0.5">
+            <span data-story-task-name="" className={cn('font-medium text-ink', tier === 'row' ? 'text-sm leading-[1.35]' : 'text-base leading-[1.5]')}>
+              {t(`onboarding.story.assistant.task.${x.id}.name`)}
+            </span>
+            {hint && (
+              <span data-story-task-hint="" className="line-clamp-2 text-sm leading-[1.5] text-ink-3">
+                {t(`onboarding.story.assistant.task.${x.id}.hint`)}
+              </span>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * 助手站的连接区：分层的真连接卡（`LayeredConnect`），每行前面是引导那一套线性图标；高级版那一行只在许可可用时给出。
+ * 已连接时整块收成一行「✓ 已连接 〈名称〉  更换」，点「更换」展开分层连接（顶部「← 已连接 …」可取消）；连上后又收回那一行。
+ * 展开时这一块固定高度（`--story-connect-h`），第二、三层在里面滚动，不把主按钮挤走、不撑破左栏。
+ */
+function ConnectArea({ connected, pro }: { connected: string | null; pro: boolean }) {
+  const { t } = useTranslation('dialogs')
+  const [changing, setChanging] = useState(false)
+  const collapsed = connected != null && !changing
+  if (collapsed)
+    return (
+      <p data-story-connected="" className="mt-4 flex min-h-11 animate-fade-in items-center gap-2.5 text-lg text-ink-2">
+        <RecapCheck index={0} />
+        <span className="min-w-0 flex-1 truncate">{t('onboarding.story.connect.connectedLine', { name: connected })}</span>
+        <button
+          type="button"
+          data-story-connect-change=""
+          onClick={() => setChanging(true)}
+          className="shrink-0 rounded-sm text-base text-ink-3 outline-none hover:text-ink focus-visible:focus-ring"
+        >
+          {t('onboarding.story.connect.change')}
+        </button>
+      </p>
+    )
+  return (
+    <div data-story-connect="" className="mt-4 flex h-(--story-connect-h) min-h-0 flex-col">
+      <LayeredConnect
+        onConnected={() => setChanging(false)}
+        icons={{
+          subscription: <StoryGlyph kind="subscription" />,
+          key: <StoryGlyph kind="key" />,
+          other: <StoryGlyph kind="other" />,
+          extra: <StoryGlyph kind="pro" />,
+        }}
+        rootBack={connected != null ? { label: t('onboarding.story.connect.connectedLine', { name: connected }), onBack: () => setChanging(false) } : undefined}
+        extra={
+          pro
+            ? {
+                label: t('onboarding.story.connect.pro', { product: PRODUCT_NAME }),
+                title: t('onboarding.story.connect.proTitle', { product: PRODUCT_NAME }),
+                render: () => <StoryPro />,
+              }
+            : null
+        }
+      />
+    </div>
+  )
+}
+
+/** 四件事的高度档：按窗口高度（媒体查询）。没有 `matchMedia` 的环境（老内核、jsdom）按最高一档处理 */
+function useTaskTier(): TaskTier {
+  const read = () => {
+    const mm = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null
+    return taskTierOf((q) => mm?.(q).matches ?? false)
+  }
+  const [tier, setTier] = useState<TaskTier>(read)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const on = () => setTier(read())
+    on()
+    const lists = [window.matchMedia(TASK_TIER_QUERY.names), window.matchMedia(TASK_TIER_QUERY.row)]
+    lists.forEach((l) => l.addEventListener?.('change', on))
+    return () => lists.forEach((l) => l.removeEventListener?.('change', on))
+  }, [])
+  return tier
+}
+
 /** 窗口窄于 960px：只留左栏（见舞台那段的注释）。没有 `matchMedia` 的环境（老内核、jsdom）按宽窗处理 */
 const NARROW_MQ = '(max-width: 959px)'
 const narrowQuery = (): MediaQueryList | null => (typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia(NARROW_MQ) : null)
@@ -818,10 +949,10 @@ function Primary({ disabled, onClick, label, title, pressed = false, quiet = fal
   )
 }
 
-function Actions({ children, onBack }: { children: ReactNode; onBack?: () => void }) {
+function Actions({ children, onBack, tight = false }: { children: ReactNode; onBack?: () => void; tight?: boolean }) {
   const { t } = useTranslation('dialogs')
   return (
-    <div className="mt-8 flex items-center gap-2">
+    <div className={cn('flex items-center gap-2', tight ? 'mt-5' : 'mt-8')}>
       {children}
       {onBack && (
         <Button variant="ghost" size="md" className="gap-1 text-(--story-back)" data-story-back="" onClick={onBack}>

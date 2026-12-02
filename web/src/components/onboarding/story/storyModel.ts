@@ -134,6 +134,8 @@ export interface StoryState {
   liveLater: boolean
   /** 进引导前已开着的项目（老用户再看一次）：收尾的主按钮回到它 */
   returnTo: string | null
+  /** 此刻真有一条可用的 AI 连接（`readyConnections(caps)` 非空）：助手站主按钮在「继续」与「稍后」之间换 */
+  connected: boolean
 }
 
 export type PrimaryAction = 'leaveStart' | 'run' | 'useFigure' | 'next' | 'export' | 'finish' | 'return'
@@ -147,11 +149,14 @@ export interface Screen {
   options: OptionBlock
   /** 数据路精修：给出可直接粘贴的写法 */
   answer: boolean
-  primary: { label: UiMessage; disabled: boolean; pressed: boolean; action: PrimaryAction }
+  /** `quiet`：降为文字样式（助手站还没连 AI 时的「稍后」：连接区里的按钮才是这一屏要点的） */
+  primary: { label: UiMessage; disabled: boolean; pressed: boolean; action: PrimaryAction; quiet?: boolean }
   back: boolean
   links: readonly StoryLink[]
   /** 助手站：示例播放中 / 重播示例（窄窗下都不显示） */
   demoLine: 'playing' | 'replay' | null
+  /** 助手站的「四件事」：出不出、哪一格点亮（与右侧正在播的示例对应；窄窗与播完后都不点亮） */
+  tasks: { active: AssistantTaskId | null } | null
 }
 
 const CONTINUE = sk('continue')
@@ -206,7 +211,7 @@ function refineScreen(s: StoryState): Pick<Screen, 'lead' | 'rest' | 'options' |
 /** 这一屏左栏放什么 */
 export function screenOf(s: StoryState): Screen {
   const script = s.source === 'script'
-  const base = { options: null, answer: false, back: true, links: [], demoLine: null } as const
+  const base = { options: null, answer: false, back: true, links: [], demoLine: null, tasks: null } as const
   const next = { label: CONTINUE, disabled: false, pressed: false, action: 'next' as const }
   switch (s.step) {
     case 'start':
@@ -237,14 +242,18 @@ export function screenOf(s: StoryState): Screen {
       return { ...base, lead: sk(s.narrow ? 'open.leadNarrow' : 'open.lead'), rest: sk('open.rest'), primary: next }
     case 'refine':
       return { ...base, ...refineScreen(s) }
-    case 'assistant':
+    case 'assistant': {
+      const demoLine = s.narrow ? null : s.demoPhase === 'done' ? 'replay' : 'playing'
       return {
         ...base,
         lead: sk('assistant.lead'),
         rest: sk(s.narrow ? 'assistant.restNarrow' : 'assistant.rest'),
-        primary: next,
-        demoLine: s.narrow ? null : s.demoPhase === 'done' ? 'replay' : 'playing',
+        // 已连接：「继续」；没连：「稍后」降为文字样式（连接区里的那几行才是这一屏要点的）
+        primary: s.connected ? next : { label: sk('connect.later'), disabled: false, pressed: false, action: 'next', quiet: true },
+        demoLine,
+        tasks: { active: demoLine === 'playing' ? DEMO_TASK : null },
       }
+    }
     case 'export': {
       const rest =
         s.exportAt === 'button'
@@ -275,6 +284,45 @@ export function screenOf(s: StoryState): Screen {
             : { label: sk(script ? 'finish.primaryScript' : 'finish.primaryData'), disabled: false, pressed: false, action: 'finish' },
       }
   }
+}
+
+// ------------------------------------------------------------------ 助手站的「四件事」
+export type AssistantTaskId = 'data' | 'env' | 'review' | 'edit'
+/** 只在某项能力开着时才列出的格：`data_figure` = 「从数据到图」（后端能力表 `data_figure_enabled`，缺省 = 关） */
+export type AssistantTaskRequires = 'data_figure'
+export interface AssistantTask {
+  id: AssistantTaskId
+  requires?: AssistantTaskRequires
+}
+/**
+ * 四件事，按显示顺序。第一格「分析数据并出图」这项能力在 main 上默认仍关（等负责人确认是否随 1.0 打开），
+ * 由 `requires: 'data_figure'` 按能力表决定是否列出；其余三格总在。文案在 `onboarding.story.assistant.task.<id>.{name,hint}`。
+ */
+export const ASSISTANT_TASKS: readonly AssistantTask[] = [{ id: 'data', requires: 'data_figure' }, { id: 'env' }, { id: 'review' }, { id: 'edit' }]
+/** 右侧示例演示的是哪一件（演示播放时这一格点亮） */
+export const DEMO_TASK: AssistantTaskId = 'edit'
+
+/** 按能力开关筛出这一刻要列出的几格（顺序不变） */
+export function assistantTasksOf(enabled: Readonly<Record<AssistantTaskRequires, boolean>>): AssistantTask[] {
+  return ASSISTANT_TASKS.filter((x) => x.requires == null || enabled[x.requires])
+}
+
+/**
+ * 四件事随窗口高度降级（左栏不出滚动）：先藏每格的说明行只留名称，再把各格收成一行。
+ * `full` = 图标 + 名称 + 说明；`names` = 图标 + 名称；`row` = 一行排开（图标在上、名称在下）。
+ * 阈值按 1024 × 680（桌面窗口的最小尺寸）下左栏的排版算：标题三行、连接区四行（高级版开着时）、主按钮与重播一行。
+ */
+export type TaskTier = 'full' | 'names' | 'row'
+export const TASK_TIER_QUERY = { names: '(max-height: 759px)', row: '(max-height: 599px)' } as const
+export function taskTierOf(matches: (query: string) => boolean): TaskTier {
+  if (matches(TASK_TIER_QUERY.row)) return 'row'
+  if (matches(TASK_TIER_QUERY.names)) return 'names'
+  return 'full'
+}
+/** 这一档怎么排：几列、带不带说明。四格两两成行；三格（第一格不列时）排成一列（`row` 档排成一行），都不留空洞 */
+export function taskLayoutOf(tier: TaskTier, count: number): { cols: number; hint: boolean } {
+  if (tier === 'row') return { cols: count, hint: false }
+  return { cols: count === 4 ? 2 : 1, hint: tier === 'full' }
 }
 
 // ------------------------------------------------------------------ 舞台取景

@@ -322,3 +322,53 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
     zoom: 1.3;
   }
 }
+
+/*
+ * 助手站左栏：连接区展开时的固定高度（四行 × 44px），以及「连接区 + 主按钮 + 重播」这一段的最小高度——
+ * 连上后连接区收成一行、主按钮上移，标题与四件事不跟着动。
+ */
+[data-story] {
+  --story-connect-h: 11rem;
+  --story-connect-block: calc(var(--story-connect-h) + 6rem);
+}
+
+/* 四件事与连接区的小图标：所在的格 / 行悬停（或第四格的示例正在播）时琥珀色点亮，并做一次小动作；不循环 */
+.story-glyph {
+  animation: si-fade 320ms var(--ease-pop) both;
+}
+.story-glyph .si-lift {
+  transition: transform 260ms var(--ease-pop);
+}
+.story-glyph .si-twist {
+  transform-box: fill-box;
+  transform-origin: 20% 50%;
+}
+[data-story-task]:hover .story-glyph .si-amber,
+[data-story-task][data-active] .story-glyph .si-amber,
+[data-connect-starter]:hover .story-glyph .si-amber,
+[data-connect-starter]:focus-within .story-glyph .si-amber {
+  opacity: 1;
+}
+[data-story-task]:hover .story-glyph .si-lift,
+[data-story-task][data-active] .story-glyph .si-lift,
+[data-connect-starter]:hover .story-glyph .si-lift {
+  transform: translateY(-1px);
+}
+[data-story-task]:hover .story-glyph .si-redraw,
+[data-story-task][data-active] .story-glyph .si-redraw,
+[data-connect-starter]:hover .story-glyph .si-redraw {
+  animation: si-draw 420ms var(--ease-pop) both;
+}
+[data-connect-starter]:hover .story-glyph .si-twist {
+  animation: si-twist 420ms var(--ease-pop) both;
+}
+@keyframes si-twist {
+  40% {
+    transform: rotate(-10deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-glyph .si-lift {
+    transition: none;
+  }
+}
