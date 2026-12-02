@@ -82,3 +82,13 @@ describe('夹具每一刻放回真 store 后，真工作台挂得起来', () => 
     error.mockRestore()
   })
 })
+
+describe('放回快照不带回抓取窗口的视口几何', () => {
+  it('可视区宽高与原点保持这扇窗量到的值（之后的「适应」按它算）', async () => {
+    const { useViewportStore } = await import('@/store/viewportStore')
+    useViewportStore.setState({ viewW: 1234, viewH: 567, originX: 11, originY: 22 })
+    applyMoment('E', 'line_band-1')
+    const v = useViewportStore.getState()
+    expect([v.viewW, v.viewH, v.originX, v.originY]).toEqual([1234, 567, 11, 22])
+  })
+})

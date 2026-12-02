@@ -113,14 +113,26 @@ function revive(v: unknown): unknown {
 
 const missing = new Set<string>()
 
+/**
+ * 不随快照放回的状态：视口（缩放、平移、适应模式、可视区宽高与原点）都是抓取窗口的，放回它们会让图缩到一角或被右栏切掉，
+ * 而且与之后的「适应」抢时序；舞台的取景只由 `fitStageNow` 按这扇窗做。
+ */
+const LIVE_KEYS: Readonly<Record<string, readonly string[] | 'all'>> = {
+  // 视口整份都不放回：缩放 / 平移 / 适应模式与可视区宽高一样，是抓取窗口的；取景只由舞台按这扇窗做（`fitStageNow`）
+  'store/viewportStore.ts#useViewportStore': 'all',
+}
+
 function put(snap: Snapshot) {
   for (const [key, state] of Object.entries(snap)) {
+    if (LIVE_KEYS[key] === 'all') continue
     const store = storeOf(key)
     if (!store) {
       missing.add(key)
       continue
     }
     const next = revive(state) as Record<string, unknown>
+    const drop = LIVE_KEYS[key]
+    if (Array.isArray(drop)) for (const k of drop) delete next[k]
     store.setState(key.startsWith('store/changePlanStore.ts#') ? (planImage(next) as Record<string, unknown>) : next)
   }
 }

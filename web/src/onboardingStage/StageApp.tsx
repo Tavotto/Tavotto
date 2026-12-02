@@ -71,9 +71,13 @@ const RECT_SELECTOR: Record<keyof StageRects, string> = {
   preview: '[data-export-preview]',
 }
 
+/** 精修之后、画布上仍是同一张图的几刻 */
+const LATER_MOMENTS: ReadonlySet<string> = new Set(['F', 'G', 'H', 'I', 'J'])
 export function StageApp({ initial }: { initial: StageCommand }) {
   const [cmd, setCmd] = useState<StageCommand>(initial)
   const applied = useRef<string | null>(null)
+  // 上一次放快照时的那条路（精修之后的几站沿用它的镜头）
+  const viewStory = useRef<string | null>(null)
   // 从接真引擎的几站退回快照的几站（如精修 → 出图）：关副本那一下会把项目、数据出图这些状态清掉（真产品换项目的行为），
   // 清完之后把这一刻的快照再放一次，退回来看到的和往前走时同一画面
   const wasLive = useRef(false)
@@ -118,11 +122,15 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     const key = liveBase ? `live|${liveBase}|${cmd.reset}` : `${cmd.moment}|${story ?? ''}|${cmd.reset}|${cmd.finale ? 'f' : ''}`
     if (story && loaded !== story) return
     if (applied.current !== key) {
+      // 精修之后的几站（助手 / 连接 AI / 导出 / 收尾）画布上还是同一张图：沿用精修站的镜头（缩放 / 平移），与接真引擎时一样不重新取景，
+      // 换站时图不跳缩放。其余时刻按这扇窗重新取景（与「适应」同一个动作）：快照是在另一个窗口尺寸下抓的
+      const keepView = !!story && LATER_MOMENTS.has(cmd.moment) && viewStory.current === story
       applyMoment(liveBase ?? cmd.moment, story)
       // 快照里的 AI 连接状态是新用户的；助手那一站起换回用户此刻真的连接状态（已读到的话当帧就换，不闪）
       if (cmd.realCaps && realCaps.current) useAiStore.setState({ caps: realCaps.current })
-      // 画布按舞台这扇窗重新取景（与「适应」同一个动作）：快照是在另一个窗口高度下抓的
-      if (story) fitStageNow()
+      // 快照不带视口（见 seed 的 LIVE_KEYS）：精修之后的几站什么都不做，镜头保持精修站的样子
+      if (story && !keepView) fitStageNow()
+      viewStory.current = story
       // 点中纵轴标题 / 图例都是在元素树里点的：焦点在树上，右栏不抢焦点、不出浮动格式条。舞台里没有那次点击，
       // 右栏会按「选中即可打字」把焦点放进内容框——这里和抓取时一样让它失焦，格式条收起；之后选中仍是文字的几刻同理
       if (story && ['D', 'E', 'F', 'G', 'S2', 'S3'].includes(cmd.moment))
@@ -336,6 +344,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       }
       // 上一遍留下的卡（撤销后对不上原图的、没采用的）一并收起：助手栏里只留这一遍的结果
       dismissLeftoverCards()
+      // 离线版直接放快照（快照不带视口，镜头保持不动）
       if (!useLive) applyMoment('F', story)
       // 方案先请着（精修做完时备好的那份对得上就直接用），打字慢、出方案快慢不定，谁后到等谁；失败自动再请一次
       const ask = (): Promise<StageExample> => {
@@ -407,6 +416,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
           await wait(150)
         }
       } else {
+        // 演示前后取景不跳：快照不带视口，「改好」那一刻只换图上的内容
         applyMoment('G', story)
         await wait(600)
       }
