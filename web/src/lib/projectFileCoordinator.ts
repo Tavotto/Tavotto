@@ -24,6 +24,9 @@ interface Ports {
   confirm: (address: ProjectFileAddress, ticket: ProjectFileTicket, revision: string) => Promise<ProjectFileResult>
   cancel: (address: ProjectFileAddress, sequence: number) => Promise<unknown>
   apply: (session: BindingSession, binding: ProjectFileBinding | null) => void
+  /** 读失败是否只是暂时的（超时 / 断连 / 5xx）：是的话保存前按 `retryDelays` 退避重读，不直接判这次保存失败 */
+  retryable?: (error: unknown) => boolean
+  retryDelays?: readonly number[]
 }
 
 const keyOf = (a: ProjectFileAddress) => JSON.stringify([a.projectId, a.documentId])
@@ -39,6 +42,7 @@ export function createProjectFileCoordinator(ports: Ports) {
   const operations = new Map<BindingSession, number>()
   const failures = new Map<BindingSession, unknown>()
   const current = (s: BindingSession) => sessions.get(keyOf(s.address)) === s
+  const retryDelays = ports.retryDelays ?? [1000, 2000, 4000]
 
   function install(address: ProjectFileAddress, loadSeq: number): BindingSession {
     const key = keyOf(address)
@@ -84,17 +88,34 @@ export function createProjectFileCoordinator(ports: Ports) {
     return request
   }
 
+  /**
+   * 保存前的元信息读：一次超时不是结论。Windows 冷启动首次渲染时这条读会被挤过 5 s 上限，
+   * 正文 PUT 本身没有上限、等得到；这里不退避重读的话，这次保存直接判失败、之后再没人重试
+   * （guarded-png 依赖修复 e2e 在 Windows 上：采纳后零次自动保存）。仍只在同一安装代次内重试。
+   */
+  async function readForSave(s: BindingSession, force = false): Promise<ProjectFileRead> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await read(s, force)
+      } catch (error) {
+        if (attempt >= retryDelays.length || !current(s) || !ports.retryable?.(error)) throw error
+        await new Promise(resolve => setTimeout(resolve, retryDelays[attempt]))
+        if (!current(s)) throw unavailable()
+      }
+    }
+  }
+
   function capture(s: BindingSession): BindingWrite {
     return { session: s, capture: editor.capture(s.address) }
   }
 
   async function prepare(write: BindingWrite, revision: string | null, recovery?: ProjectFileRecovery) {
     const s = write.session
-    let view = await read(s)
+    let view = await readForSave(s)
     // A stale cached view is worth one forced re-read only when the server does claim a
     // different revision. `null` means "never recorded", which a re-read cannot change.
     if (view.status === 'ok' && view.edit.autosave_revision !== null && view.edit.autosave_revision !== revision) {
-      view = await read(s, true)
+      view = await readForSave(s, true)
     }
     if (!current(s)) throw unavailable()
     if (view.status === 'unsupported') return undefined

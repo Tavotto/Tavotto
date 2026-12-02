@@ -1783,6 +1783,10 @@ const bindingCoordinator = createProjectFileCoordinator({
       && currentProjectId() === session.address.projectId
   },
   read: (a) => fetchProjectFile(a.documentId, a.projectId),
+  // 自己判的「会话已失效」不重试；超时 / 断连（TypeError）/ 服务端 5xx 是暂时的
+  retryable: (error) => error instanceof ApiError
+    ? error.status >= 500 && error.body?.code !== 'session_unavailable'
+    : error instanceof TypeError || (error instanceof Error && error.message === 'project_file_timeout'),
   reserve: (a, view, name) => reserveProjectFile(a.documentId, a.projectId, {
     name, autosave_revision: view.edit.autosave_revision, axis: view.edit.axis,
     expected_binding_sequence: view.binding?.sequence ?? null,

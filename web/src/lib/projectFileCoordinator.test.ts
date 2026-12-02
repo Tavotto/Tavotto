@@ -156,3 +156,45 @@ describe('production binding coordination', () => {
     expect(c.hasPending(s)).toBe(true)
   })
 })
+
+describe('保存前的元信息读：暂时失败退避重读', () => {
+  const ports = (read: () => Promise<ProjectFileView>, retryable: (e: unknown) => boolean) => createProjectFileCoordinator({
+    read, retryable, retryDelays: [1, 1, 1],
+    reserve: vi.fn(), confirm: vi.fn(), cancel: vi.fn(async () => ({})), apply: vi.fn(), active: () => true,
+  })
+
+  it('读超时一次后重读成功，这次保存照常带上元信息（不直接判失败）', async () => {
+    const read = vi.fn<() => Promise<ProjectFileView>>()
+      .mockRejectedValueOnce(new Error('project_file_timeout'))
+      .mockResolvedValue(view())
+    const c = ports(read, e => e instanceof Error && e.message === 'project_file_timeout')
+    const s = c.install(address, 1)
+    const opts = await c.prepare(c.capture(s), null)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(opts?.projectFileEdit).toBeDefined()
+  })
+
+  it('不是暂时的失败不重试；重试用尽仍失败就照旧抛出', async () => {
+    const fatal = vi.fn<() => Promise<ProjectFileView>>().mockRejectedValue(new Error('bad_request'))
+    const c1 = ports(fatal, () => false)
+    await expect(c1.prepare(c1.capture(c1.install(address, 1)), null)).rejects.toThrow('bad_request')
+    expect(fatal).toHaveBeenCalledTimes(1)
+
+    const slow = vi.fn<() => Promise<ProjectFileView>>().mockRejectedValue(new Error('project_file_timeout'))
+    const c2 = ports(slow, () => true)
+    await expect(c2.prepare(c2.capture(c2.install(address, 1)), null)).rejects.toThrow('project_file_timeout')
+    expect(slow).toHaveBeenCalledTimes(4)
+  })
+
+  it('等待期间文档换了一代就不再重读', async () => {
+    let c!: ReturnType<typeof ports>
+    const read = vi.fn<() => Promise<ProjectFileView>>().mockImplementation(async () => {
+      c.install(address, 2)
+      throw new Error('project_file_timeout')
+    })
+    c = ports(read, () => true)
+    const s = c.install(address, 1)
+    await expect(c.prepare(c.capture(s), null)).rejects.toThrow()
+    expect(read).toHaveBeenCalledTimes(1)
+  })
+})
