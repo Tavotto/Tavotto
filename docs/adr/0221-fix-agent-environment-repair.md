@@ -133,6 +133,12 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
 4. **已知问题表加 R 条目**（按稳定 `error_code` 匹配，随版本发）：Homebrew R 源码编译慢、macOS 缺 XQuartz 时 Cairo 打不开、系统包库不可写、安装中断后的 `00LOCK`、Windows 非 ASCII 用户名下的用户库路径。
 5. **评测**：`scripts/eval/fix_compat` 的 environment 家族加 R 题（缺包 / 残留锁 / Rscript 无效），只用开发期故障注入。
 6. **不变的边界**：不执行模型拟的 R 代码——Tavotto 只跑随版本发行的固定探测 / 自检 / 安装片段（参数以数据传入），用户脚本只在用户发起的运行里跑；不写系统库；不提权；包名只认白名单正则；出站只有包名到 CRAN 镜像。
+7. **第 13 期落地时定下的细节**（2026-12-02）：
+   - **R 修复会话是一种会话**，不是在 Python 修复会话里多两个工具：`POST /api/ai/fix/r` 起的会话 `FixContext.r_runtime` 非空，只给 `R_SESSION_TOOLS`（读报告 / 读文件 / 两个 R 工具 / 问与报），Python 的试运行、装包、换环境、跑命令一律不给（它们会拿 Python 跑 `.R` 或改 Python 环境）；Python 修复会话也看不到 R 工具。内置循环与 CLI 经 MCP 同口径（`fixtools.tools_for`）。R 修复会话不开服务端联网搜索。
+   - **修好的判据**：`finish(fixed)` 只认最后一次改动之后通过的 `run_r_selftest`；修好后界面按原启动参数重新运行那条 R 会话。
+   - **`run_r_selftest` 的结果形状**：与 `run_environment_selftest` 不同——R 这一侧只有「逐包加载」与「Cairo PDF 能否打开」两件事，结果是 `passed` + 失败的包（带 R 的原话）+ `cairo_pdf`，不套 Python 自检的账本形状。
+   - **入口**：只在 R 环境类失败（`nativeggplot_setup.R_ENVIRONMENT_FAILURES`，与界面严格同源）的会话卡上给「让 AI 修复」，放第二行作次按钮（维护者 2026-12-02 选）；脚本自己的问题不给。「用 R 运行」对话框里起不来 R（还没有会话卡）的入口留到第 15 期与「请你来装」R 一起做。
+   - **第 13 期只看、只自检**：动手的三件（装包、记住 Rscript 与包库、清锁）随第 14、15 期加入，提示词同步加。
 
 ### 修订分期
 
@@ -165,6 +171,7 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
    - `tavotto_run_settings_apply(project_path, echo_digest)`：照计划写入，回 `undo_token`；`tavotto_run_settings_undo(undo_token)` 恢复写入前的值。用户把运行参数标成敏感的脚本一律拒绝（`run_arguments_sensitive`），与修复工具同口径。
    - 同意由 AI 编辑器自己的工具审批承担（MCP 工具调用本来就逐次经宿主批准）；plan → apply 两步让 agent 有机会先把对照给用户看。Tavotto 界面里这些设置照常显示、可改可清。
    - `tavotto_open_figure` 的 `argv` 仍只作用于那一次会话；工具说明里点名「要让以后每次运行都带上，用 `tavotto_run_settings_*`」。启动脚本 / 改入口照旧走项目登记表（`tavotto_registry.json`），本条不新增。
+   - **标准输入**（2026-12-02 第六轮评测后补，维护者同日「就按你的建议把这些做完」）：`tavotto_run_settings_plan` 加 `stdin_text`（UTF-8 ≤ 4096 字节、不含 NUL；`""` = 清除）。产品里没有运行配置的 stdin 字段，内置修复靠 `write_launcher` 写启动脚本替换 `input`——这里复用同一个 `launchscript.write / read / remove`，写一段带标记 `# tavotto:run-settings stdin v1` 的固定胶水（答案以 `repr` 存、读回 `ast.literal_eval`，不拼代码）；没有标记的启动脚本（用户或修复工具写的）一律不覆盖，回 `launcher_foreign`。同一套 digest / undo / 敏感参数规则。`tavotto_open_figure` 结局为缺参数 / 要键盘输入 / 缺环境变量时，下一步直接指向 `tavotto_run_settings_plan`，并写明「不要写替身脚本：Tavotto 判的是原脚本」。
 7. **修复会话统计上传**（1.0 豁免；并入现有匿名统计）：只对已同意匿名统计的用户，修复会话结束时发一条 `ai_fix_session` 事件，属性只有闭集枚举与有界整数——结局（`fixed` / `not_fixed` / `failed` / `cancelled` / `convert`）与收尾原因码、步数、每个工具的调用次数与结果码计数（工具名取 `fixtools.REGISTRY` 闭集，结果码取各工具的稳定错误码闭集，闭集外的一律记 `other`）、是否触发 §十三-3 的纠正提示、连接的提供方（`ai_catalog` 厂商 id 闭集，自填接口记 `custom`）。**修复经验**（维护者 2026-12-02 选 A）：问题类型（失败形状码，与本机修复记忆 `fixmemory` 同一闭集）、修好的做法（同一闭集的 `kind`）、试运行次数与回滚次数；出问题的包**只有在随版本发布的公开包名单里**才带包名与受控版本串（PEP 440 形、有界长度），名单外一律记 `other`、不带版本——私有包的名字发不出去。**没有**文件名、路径、脚本、报错原文、模型或用户写的任何文字、会话 id。`telemetry.CONSENT_VERSION` +1：已保存的同意当场失效、界面重新征求一次。应用内匿名统计说明、`docs/privacy.md`、官网技术页各补一句，维护者 2026-12-02 认可原文、逐字不改：「用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。」/ "If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote."
 
 ### 第二轮分期

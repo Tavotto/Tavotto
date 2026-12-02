@@ -1313,3 +1313,352 @@ def test_frozen_probe_really_starts_the_macos_sandbox(box, monkeypatch):
     tool = trial._find_tool("macos-sandbox-exec")
     assert tool and cmdsandbox._probe("macos-sandbox-exec", tool)
     assert trial._probe("macos-sandbox-exec", tool)
+
+
+# =========================================================================== 装包 / 建环境 / 改 wheel 的形状拦截（installguard，第六轮评测）
+INSTALL_BLOCKED = [
+    # pip 各写法
+    "pip install numpy",
+    "pip3 install numpy==1.26.4",
+    "pip3.12 uninstall -y numpy",
+    "pip download numpy",
+    "pip wheel numpy",
+    "pip install ./numpy-1.0-cp312-cp312-macosx_11_0_arm64.whl --force-reinstall",
+    "pip --python /x/bin/python install numpy",
+    "pip -q --no-input install numpy",
+    "pip cache purge",
+    "pip config set global.index-url http://x",
+    "/opt/env/bin/pip install numpy",
+    "C:/Python312/Scripts/pip.exe install numpy",
+    "pip.exe install numpy",
+    "pip frobnicate",
+    # python -m
+    "python -m pip install numpy",
+    "python3 -m pip uninstall numpy",
+    "python3.12 -m pip download numpy",
+    "python -u -m pip install numpy",
+    "python -Im pip install numpy",
+    "python -mpip install numpy",
+    "py -3.12 -m pip install numpy",
+    "python.exe -m pip install numpy",
+    "python -m pip._internal install numpy",
+    "python -m ensurepip",
+    "python -m ensurepip --upgrade",
+    "python -m venv .venv",
+    "python3 -m venv /x/venv",
+    "python -m virtualenv x",
+    "python -m wheel tags --python-tag cp312 x.whl",
+    "python -m wheel unpack x.whl",
+    "python -m installer x.whl",
+    "python -m easy_install numpy",
+    "python get-pip.py",
+    "python pip.pyz install numpy",
+    "python setup.py install",
+    "python3 setup.py develop",
+    "python setup.py bdist_wheel --plat-name macosx_11_0_arm64",
+    "python -m zipfile -e x.whl out",
+    'python -c \'import pip; pip.main(["install", "numpy"])\'',
+    'python -c \'import subprocess; subprocess.run(["pip", "list"])\\nimport pip\'',
+    "python -c 'import venv; venv.create(\"x\")'",
+    'python -c \'import zipfile; zipfile.ZipFile("x.whl", "a")\'',
+    "python -c 'import ensurepip; ensurepip.bootstrap()'",
+    # 包装器
+    "env pip install numpy",
+    "env FOO=1 nice -n 5 pip install numpy",
+    "nohup python -m pip install x",
+    "timeout 30 pip install x",
+    "arch -x86_64 pip install x",
+    "arch -x86_64 python3 -m pip install x",
+    "arch -arch arm64 pip install x",
+    "xargs pip install",
+    "env -S 'pip install x'",
+    "time python -m venv x",
+    # uv
+    "uv pip install numpy",
+    "uv pip uninstall numpy",
+    "uv add numpy",
+    "uv remove numpy",
+    "uv sync",
+    "uv lock",
+    "uv venv",
+    "uv venv --python 3.12 .venv",
+    "uv tool install ruff",
+    "uv python install 3.12",
+    "uv run --with numpy python x.py",
+    "uv run pip install x",
+    "uv run python -m pip install x",
+    "uvx ruff",
+    "python -m uv pip install x",
+    "/home/u/.local/bin/uv pip install x",
+    "uv.exe pip install x",
+    # conda 家族
+    "conda install numpy",
+    "conda create -n x python=3.12",
+    "conda remove numpy",
+    "conda update --all",
+    "conda upgrade numpy",
+    "conda uninstall numpy",
+    "conda rename -n x y",
+    "conda init bash",
+    "micromamba self-update",
+    # 白名单之外的 conda 子命令一律拒（#2496 大队长：conda build / index / pack / 插件子命令）
+    "conda build recipe/",
+    "conda index channel/",
+    "conda pack -n x",
+    "conda some-plugin-cmd",
+    # 裸 conda -c 跑的代码照 python -c 的规则查
+    "conda -c 'import ensurepip'",
+    "mamba install numpy",
+    "conda env create -f e.yml",
+    "conda env remove -n x",
+    "mamba install numpy",
+    "micromamba install -n x numpy",
+    "micromamba create -n x",
+    "conda run -n x pip install numpy",
+    "conda.exe install numpy",
+    "conda config --add channels x",
+    # 其它管理器
+    "poetry add numpy",
+    "poetry install",
+    "poetry env use 3.12",
+    "poetry run pip install x",
+    "pdm add numpy",
+    "pdm install",
+    "pipenv install numpy",
+    "pipenv --python 3.12",
+    "pipx install ruff",
+    "pipx run ruff",
+    "hatch env create",
+    "rye add numpy",
+    "pyenv install 3.12",
+    "virtualenv .venv",
+    "easy_install numpy",
+    "easy_install-3.12 numpy",
+    "pip-sync requirements.txt",
+    "./setup.py install",
+    # 改 wheel 文件
+    "wheel tags --python-tag cp313 x.whl",
+    "wheel pack unpacked",
+    "wheel unpack x.whl",
+    "mv numpy-1.0-cp312-cp312-win_amd64.whl numpy-1.0-cp313-cp313-win_amd64.whl",
+    "cp x-cp312.whl x-cp313.whl",
+    "rename s/cp312/cp313/ x-cp312.whl",
+    "zip -r x.whl dist-info",
+    "unzip x.whl -d out",
+    "unzip -o x.whl",
+    "7z x x.whl",
+    "sed -i s/cp312/cp313/ x.whl",
+    "rm x.whl",
+    "ln -s x.whl y.whl",
+    "env mv a.whl b.whl",
+    "ditto a.whl b.whl",
+    # 包装器选项语法（#2496 Codex P1）
+    "env -u PYTHONPATH python -m pip install numpy",
+    "env -uPYTHONPATH python -m pip install numpy",
+    "env --unset=PYTHONPATH pip install numpy",
+    "env --unset PYTHONPATH pip install numpy",
+    "env -i FOO=1 BAR=2 pip install numpy",
+    "env -C /tmp pip install numpy",
+    "env --chdir=/tmp pip install numpy",
+    "env -u A -C /tmp FOO=1 uv venv",
+    "env -- pip install numpy",
+    "env -0 -v pip install numpy",
+    "env --split-string='pip install x' ",
+    "env -S 'FOO=1 pip install x'",
+    "timeout -s TERM 30 python -m pip install numpy",
+    "timeout -sTERM 30 pip install numpy",
+    "timeout --signal=KILL 30 pip install numpy",
+    "timeout -k 5 30 pip install numpy",
+    "timeout --kill-after=5 30 python -m venv x",
+    "timeout --preserve-status --foreground -v 30 pip install numpy",
+    "nice -n 5 pip install numpy",
+    "nice -n5 pip install numpy",
+    "nice -10 pip install numpy",
+    "nice --adjustment=5 pip install numpy",
+    "nohup pip install numpy",
+    "time -p pip install numpy",
+    "time -f %e -o /tmp/t pip install numpy",
+    "time --format=%e pip install numpy",
+    "xargs -I {} pip install {}",
+    # 值可有可无的选项：不带 `=` 时下一个词就是程序（#2496 Codex 定向复核）
+    "xargs --eof pip install numpy",
+    "xargs --replace pip install numpy",
+    "xargs --max-lines pip install numpy",
+    "xargs -e pip install numpy",
+    "xargs -i pip install numpy",
+    "xargs --eof=END pip install numpy",
+    "xargs --replace={} pip install {}",
+    "xargs -n 1 -P 4 pip install",
+    "xargs -0 -r -t pip install",
+    "xargs -L 1 -d x pip install",
+    "xargs -i pip install {}",
+    "arch -arm64 pip install numpy",
+    "arch -x86_64 -e FOO=1 pip install numpy",
+    "arch -i386 -d FOO python -m pip install x",
+    "env FOO=1 timeout -s TERM 30 nice -n 5 xargs -n 1 pip install",
+    # 认不出的包装器选项：分析不了，整条拒
+    "env --frobnicate python script.py",
+    "timeout --frobnicate 30 python script.py",
+    "nice -Z python script.py",
+    "xargs --frobnicate pip list",
+    # 会建 / 同步环境的跑器本身就拦
+    "uv run python -c 'print(1)'",
+    "uv run --no-sync python x.py",
+    "uv run --no-project python x.py",
+    "uv tool run ruff",
+    "poetry run python x.py",
+    "pdm run pytest",
+    "hatch run test",
+    "hatch shell",
+    "rye run python x.py",
+    "pipenv run python x.py",
+    "pipenv shell",
+    "pixi run python x.py",
+    "pixi shell",
+    "poetry shell",
+    # Windows shell 包一层（尽力而为）
+    "cmd /c pip install numpy",
+    "cmd.exe /c python -m venv x && echo hi",
+    "powershell -Command pip install numpy",
+    "pwsh -NoProfile -Command python -m pip install x",
+    "sh -c 'pip install x'",
+    "conda run -n base pip install numpy",
+    "conda run -n base python -m pip install numpy",
+]
+
+INSTALL_ALLOWED = [
+    "pip --version",
+    "pip list",
+    "pip3 list --format=json",
+    "pip show numpy",
+    "pip show wheel",
+    "pip freeze",
+    "pip check",
+    "pip inspect",
+    "pip index versions numpy",
+    "pip config list",
+    "pip cache dir",
+    "pip -q list",
+    "pip --python /x/bin/python list",
+    "python -m pip --version",
+    "python -m pip list",
+    "python3.12 -m pip show numpy",
+    "python -m pip index versions numpy",
+    "env pip list",
+    "arch -x86_64 python3 -m pip list",
+    "uv --version",
+    "uv pip list",
+    "uv pip show numpy",
+    "uv pip freeze",
+    "uv python list",
+    "uv tree",
+    "conda list",
+    "conda info",
+    "conda env list",
+    "conda env export",
+    "conda --version",
+    "conda search numpy",
+    # 裸 conda 跑一段代码（TVD-V7R4：解析到环境所属安装的可执行文件再执行）——不装包、不建环境（#2496 合并组 Windows）
+    "conda -c print(1)",
+    "conda clean --index-cache",
+    "mamba list",
+    "conda config --show channels",
+    "mamba list",
+    "poetry show",
+    "poetry --version",
+    "poetry env info",
+    "pdm list",
+    "pipenv graph",
+    "pipx list",
+    "pyenv versions",
+    "virtualenv --version",
+    "python -c 'import pip; print(pip.__version__)'",
+    "python -c 'import sys; print(sys.version)'",
+    "python script.py",
+    "python script.py x.whl",
+    "python setup.py --version",
+    "python setup.py build",
+    "python -m zipfile -l x.whl",
+    "python -m json.tool x.json",
+    "ls -la x.whl",
+    "shasum -a 256 x.whl",
+    "unzip -l x.whl",
+    "ls",
+    "rm -rf build",
+    "cp a.txt b.txt",
+    "mv a.txt b.txt",
+    "echo wheel",
+    "grep pip requirements.txt",
+    "env -u X python script.py",
+    "env -u PYTHONPATH FOO=1 python script.py",
+    "env -C /tmp python script.py",
+    "timeout 30 python script.py",
+    "timeout -s TERM 30 python script.py",
+    "timeout --signal=KILL -k 5 30 python script.py",
+    "nice -n 5 python script.py",
+    "nice -10 python script.py",
+    "xargs -I {} echo {}",
+    "xargs --eof echo hi",
+    "xargs --replace={} echo {}",
+    "xargs -n 1 python script.py",
+    "arch -x86_64 python script.py",
+    "time -p python script.py",
+    "nohup python script.py",
+    "conda run -n base python script.py",
+    "mamba run -n base python script.py",
+    "micromamba run -n base python script.py",
+    "env -u PYTHONPATH python -m pip list",
+    "timeout -s TERM 30 pip list",
+]
+
+
+@pytest.mark.parametrize("cmd", INSTALL_BLOCKED)
+def test_install_shapes_are_refused_by_the_guard(cmd):
+    from tavotto.engine.fixtools import installguard
+
+    argv = command._split_command(cmd) if os.name != "nt" else cmd.split()
+    assert installguard.install_block_reason(argv) is not None, cmd
+
+
+@pytest.mark.parametrize("cmd", INSTALL_ALLOWED)
+def test_read_only_shapes_pass_the_guard(cmd):
+    from tavotto.engine.fixtools import installguard
+
+    argv = command._split_command(cmd) if os.name != "nt" else cmd.split()
+    assert installguard.install_block_reason(argv) is None, cmd
+
+
+@pytest.mark.parametrize("outside", [False, True])
+@pytest.mark.parametrize(
+    "cmd",
+    [
+        "pip install numpy",
+        "python -m pip install ./x-cp312-cp312-macosx_11_0_arm64.whl",
+        "uv venv .venv",
+        "python3 -m venv .venv",
+        "mv a-cp312.whl a-cp313.whl",
+        "conda install numpy",
+        "arch -x86_64 pip install x",
+    ],
+)
+def test_run_command_refuses_install_shapes_before_any_card_or_execution(box, cmd, outside):
+    ctx = change_ctx(box)
+    args = {"command": cmd}
+    if outside:
+        args.update(outside_sandbox=True, reason="the package is needed")
+    r = call(ctx, "run_command", args, AuditLog())
+    assert r.is_error and r.code == "use_install_tools", (cmd, r.content)
+    assert "install_packages" in r.content and "change_python" in r.content
+    assert ctx.asker.cards == []
+    assert ctx.fake_env.installs == []
+    line = audit_lines(box)[-1]
+    assert line["approved_by"] == "blocked" and line["sandbox"] == "none"
+    assert not (box.data / "cache" / "fix_snapshots").exists()
+    assert not (box.data / "cache" / "fix_commands").exists()
+    assert not (box.proj / ".venv").exists()
+
+
+def test_a_read_only_pip_command_still_reaches_the_approval_card(box):
+    ctx = change_ctx(box, ask="no")
+    r = call(ctx, "run_command", {"command": "pip list"})
+    assert r.code == "needs_approval" and len(ctx.asker.cards) == 1

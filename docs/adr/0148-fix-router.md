@@ -144,3 +144,23 @@ AI 环境修复任务本身（PR D）；`change_python` 的执行（PR B）；AI
 6. **跑完没出图 + 缺数据**：后端 `preparation._stem_missing` 以前只带 `workdir_hint`、丢了 `pool.missing_stem_error` 算好的 `missing_input`，
    所以准备会话里 `no_figures_captured*` 没有 `input_location` 需求；现在一并带上（载荷与渲染入口同一份），卡片走与 `missing_data` 相同的指认出口。
    「只复制现成图片」「位图脚本」两种提示仍排在前面（#1823 不回退）。
+
+## 修订 2026-12-01：Windows 系统安全策略拦下编译扩展不再走必败的修法（TVD-4H2M）
+
+开着「智能应用控制」（或 WDAC / AppLocker / 组策略）的 Windows 拒绝装载没有签名的 `.pyd`，CPython 报
+`ImportError: DLL load failed while importing <名字>: <系统文案>`。此前它是普通 `script_error`：路由给 AI，AI 提议换 Python、装包
+（新环境里 pip 装出来的 `.pyd` 同样没签名、同样被拦），提示词 3k 还把 `DLL load failed` 当缺 VC++ 运行库的信号——全是必败的修法。
+
+1. **事实**：识别只有一处 `bridgeboot.os_policy_block_facts`（safe worker 与 native bridge 共用，纯标准库）。异常链里的 `ImportError` 消息是
+   CPython 加载器的形状，且系统文案等于**本进程** `ctypes.FormatError(号)` 对闭集 `{4551 应用程序控制, 1260 组策略}` 的结果（两边都用
+   FormatMessageW 的默认语言，与界面语言无关，不匹配任何字面量）；另认 `DLL load failed with error code <号>` 的回退形状。公开事实
+   `os_policy_block = {winerror, policy, module?}`，不带路径与系统文案；`module` 取被拦文件相对所在 `sys.path` 目录的顶层段，敏感运行与
+   缺依赖模块名同一条带出纪律。父进程 `pool.os_policy_block_error` → 稳定码 **`module_blocked_by_os_policy`**（先于缺依赖判）。
+2. **路由**：与 `interpreter_cache_denied` 同一条出口——`change_python`（`to: null, env: null`），排在 AI 之前；失败的是 Tavotto 自己的解释器时
+   `preparation` 给不出要清的选择层，主按钮按修订 2026-11-10 第 4 条落到「发给我们看看」。**新增一条**：`change_python` 这次运行已走过仍是这个码，
+   直接 `feedback`，不落进 AI（`interpreter_cache_denied` 的既有行为不变）。golden 向量多两条，闭集与字段表不变。
+3. **呈现**：失败卡（`os_policy`）只说 `errors:backend.module_blocked_by_os_policy*` 那一句（按策略类别与有无模块名四选一，`api.backendTextKey`
+   唯一出处），不摆 AI 次入口；不建议用户关闭任何系统安全功能。
+4. **修复 Agent**：提示词 3k 收窄（`DLL load failed` 只有点名 VCRUNTIME140 / MSVCP140 / VCOMP140 或带 `needs_system_component` 才算缺系统组件），
+   新增 3l：报告码是 `module_blocked_by_os_policy` 时什么都不改、一句话说明后 `not_fixed`；`change_python` 工具对这个码硬拒绝。
+5. 不在本修订内：`.pyd` / 安装包的签名（另一个 PR）；装包后的导入核验（`deprepair.probe_imports`）暂不产出这条事实。

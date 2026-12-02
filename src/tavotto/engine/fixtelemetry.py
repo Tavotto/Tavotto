@@ -87,6 +87,8 @@ TOOLS = (
     "run_command",
     "install_system_component",
     "ask_user_to_install",
+    "read_r_environment",
+    "run_r_selftest",
     "propose_fix",
     "ask_user",
     "pick_file",
@@ -129,6 +131,7 @@ CODES = (
     "ignore_rejected",
     "input_remap_changed",
     "inspect_failed",
+    "interpreter_not_executable",
     "launcher_not_saved",
     "launcher_not_text",
     "launcher_syntax_error",
@@ -154,6 +157,8 @@ CODES = (
     "outside_project",
     "python_change_not_applicable",
     "python_unresolved",
+    "r_probe_failed",
+    "r_setup_timeout",
     "read_failed",
     "registry_not_saved",
     "requested_unknown",
@@ -192,6 +197,7 @@ CODES = (
     "trial_unguarded",
     "unavailable",
     "url_not_allowed",
+    "use_install_tools",
     "wrong_kind",
 )
 

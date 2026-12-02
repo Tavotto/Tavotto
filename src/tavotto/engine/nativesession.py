@@ -459,6 +459,8 @@ class NativeSession:
         # 「图片内容与扩展名不符」：只随 exit 带来（没到屏障时 script_error 不经屏障上报）；私有，不进事件历史。
         # 校验与换成稳定码在 `pool.image_format_error`
         self._image_format_mismatch: dict | None = None
+        # 「系统安全策略拦下了编译扩展」（TVD-4H2M）：同上只随 exit 带来；校验与换成稳定码在 `pool.os_policy_block_error`
+        self._os_policy_block: dict | None = None
         self.terminal_error: dict | None = None
         self.exit_code: int | None = None
         self.figures_captured = 0
@@ -666,6 +668,10 @@ class NativeSession:
             if isinstance(mismatch, dict):
                 with self._lock:
                     self._image_format_mismatch = dict(mismatch)
+            blocked = frame.get("os_policy_block")
+            if isinstance(blocked, dict):
+                with self._lock:
+                    self._os_policy_block = dict(blocked)
             with self._lock:
                 self._barrier_snapshot_epoch = None
                 if self.ggplot_target is not None and isinstance(frame.get("script_error"), dict):
@@ -712,6 +718,11 @@ class NativeSession:
     def image_format_mismatch(self) -> dict | None:
         with self._lock:
             fact = self._image_format_mismatch
+            return dict(fact) if fact is not None else None
+
+    def os_policy_block(self) -> dict | None:
+        with self._lock:
+            fact = self._os_policy_block
             return dict(fact) if fact is not None else None
 
     def take_missing_read(self) -> dict | None:

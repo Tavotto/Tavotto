@@ -229,10 +229,10 @@ def environment_family(data: dict[str, list[dict]]) -> str:
     return "\n".join(lines) if n_rows else "（没有环境家族的运行）"
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--results", default=str(HERE / "results"))
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     data = load(Path(a.results))
     if not data:
         print("没有结果")

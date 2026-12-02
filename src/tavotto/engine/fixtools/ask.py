@@ -387,7 +387,14 @@ def finish(ctx: FixContext, args: dict) -> ToolResult:
             "bad_arguments",
             "`convert` is only valid after convert_script succeeded; otherwise finish with `fixed` or `not_fixed`.",
         )
-    if outcome == "fixed" and ctx.application_runner is not None:
+    if outcome == "fixed" and ctx.r_runtime is not None:
+        # R 修复会话（ADR 0221 修订 §十二）：只认最后一次改动之后通过的 `run_r_selftest`（会改执行的工具会清掉它）
+        if not (isinstance(ctx.verification, dict) and "r_selftest" in ctx.verification):
+            return err(
+                "application_verification_required",
+                "Run run_r_selftest after the last change. Only a passing R self-test verifies an R repair.",
+            )
+    elif outcome == "fixed" and ctx.application_runner is not None:
         from ..fixverification import evidence
 
         current = ctx.application_check() if ctx.application_check else None

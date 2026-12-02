@@ -1164,6 +1164,14 @@ def cases() -> list[dict]:
                 panel=panel,
             )
         )
+    # manifest 是显示回退借来的（面板没有 override、unapplied_overrides 为 0 也拦得住）
+    out.append(
+        _rel_case(
+            "relation-borrowed-manifest-skipped",
+            [_finding("condition-style-mismatch", LINE)],
+            panel={"manifest_borrowed": True},
+        )
+    )
     for label, rel in (
         ("not-a-dict", [1, 2]),
         ("findings-not-a-list", {"version": 1, "status": "ok", "findings": {"check": "x"}}),

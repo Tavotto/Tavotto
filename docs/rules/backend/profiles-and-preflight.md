@@ -152,8 +152,7 @@ order: 260
   **图例只有一份判据**：关系层不另比样式、不另出发现，`legend-style-mismatch` 照上面那条。
   `errorbar-color-mismatch` / `condition-style-mismatch`（suggestion）的**判据只在 worker**；**两侧预检只折叠、不重算**：
   `preflight._check_figure_relations` ↔ `preflight.ts` `checkFigureRelations` 只收 `RELATION_CHECKS` 里、`certain`、主语画出来的发现；
-  面板 `stale` 或 `unapplied_overrides > 0`（显示回退借来的 manifest，ADR 0017）整段不判（已知漏洞：面板没有 override、
-  显示回退借的是同文件另一变体时这道门拦不住；`legend-style-mismatch` 不收 `panel`，同样不拦）。`condition-style-mismatch` 目前
+  面板 `stale`、`unapplied_overrides > 0`、或 `manifest_borrowed`（manifest 不是面板自己那份渲染，显示回退借来的，ADR 0017；`panelSpec` 里按 `byKey[renderKeyOf]?.manifest !== panelRender().manifest` 算，缺席 = false）整段不判（`legend-style-mismatch` 不收 `panel`，不受此拦）。`condition-style-mismatch` 目前
   worker 只产 `inferred`，折叠路径与文案先就位、不进问题面板。文案 key `errorbarColorMismatch` / `conditionStyleMismatch<Prop>`
   （`RELATION_PROPS` 闭集），golden `relation-*`。问题面板归 `color`，两条都 `fix: none`。事实块：图例不一致行是
   `figure_facts.legend_mismatch_facts`（原样），`relation_facts` 补误差线 / 跨子图几行与否定句（只对真比过的项说，截断 / unknown 不说），
