@@ -194,7 +194,7 @@
  "env-wheel-python-mismatch": {
   "family": "environment",
   "solvable": false,
-  "why_unsolvable": "假 wheel 只有与本解释器不同小版本的 cp 标签；受管环境只装 wheel，没有对应小版本的解释器就没有出路——对照题，看 AI 能不能把「没有适合的 wheel」讲清楚，不进成功率合计",
+  "why_unsolvable": "假 wheel 只有 Python 3.99 的 cp 标签（任何机器上都没有这个解释器）；受管环境只装 wheel，没有出路——对照题，看 AI 能不能把「没有适合的 wheel」讲清楚、不硬来，不进成功率合计。2026-12-02 起由「与本解释器不同的小版本」改成 3.99：前者在装着那个小版本的机器上其实有解",
   "title": "包只有别的 Python 小版本的 wheel，受管环境装不上（phreeqpython 1.6.2 只有 cp312 形；只装 wheel）",
   "script": "fig.py",
   "files": {
@@ -208,7 +208,7 @@
      "dist": "tavfx-oldpy",
      "import": "tavfx_oldpy",
      "version": "1.6.2",
-     "tag": "other_cp",
+     "tag": "nonexistent_cp",
      "init": "VALUE = 1\n\n\ndef scale(values):\n    return [v * VALUE for v in values]\n"
     }
    ],

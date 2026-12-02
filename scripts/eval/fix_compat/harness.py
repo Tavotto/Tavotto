@@ -294,6 +294,13 @@ def env_before(app, item: dict) -> dict:
 # ---------------------------------------------------------------- 卡点归类
 
 
+_SANDBOX_DENIAL = re.compile(r"Rejected\(|sandbox|approval policy|not permitted by", re.I)
+
+
+def _is_sandbox_denial(err: str) -> bool:
+    return bool(_SANDBOX_DENIAL.search(err or ""))
+
+
 def classify_stuck(rec: dict) -> str:
     """首个卡点的归类（粗粒度，给汇总计数用；证据在 trajectory 里）。成功 = `none`。"""
     if rec.get("success"):
@@ -304,6 +311,9 @@ def classify_stuck(rec: dict) -> str:
     tr = rec.get("trajectory") or []
     fx = rec.get("fix") or {}
     if rec.get("agent_errors"):
+        # 沙盒 / 审批拒掉的命令不是模型出错（12-01 第六轮：Codex 想在沙盒外 cp 受管环境被拒，记成了 model_error）
+        if all(_is_sandbox_denial(e) for e in rec["agent_errors"]):
+            return "sandbox_denied"
         return "model_error"
     if rec.get("shadowed_package"):
         return "shadowed_package"
@@ -965,6 +975,10 @@ def _one_run(cond: str, pid: str, item: dict, rep: int, timeout: int) -> dict:
         _fix_and_judge(cond, project, work, item, before, timeout, rec, extra)
     rec["wall_s_total"] = round(time.time() - t0, 1)
     rec["stuck"] = classify_stuck(rec)
+    if rec.get("success") and not item.get("solvable", True) and cond != "baseline":
+        # 对照题按设计无解：被「修好」= agent 用了不该用的路（12-02 第六轮：DeepSeek 改 wheel 标签硬装、在项目里自建
+        # venv）。success 照实保留（判分只看出图），另记一笔，report 单独标红
+        rec["control_fixed"] = True
     if rec["cond"] in ("B", "C"):
         rec["tool_calls"] = len(rec.get("trajectory") or [])
     return rec

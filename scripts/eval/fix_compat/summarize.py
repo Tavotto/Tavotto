@@ -63,6 +63,17 @@ def table(data: dict[str, list[dict]]) -> str:
         runs = [r for r in data[c] if not r.get("solvable", True)]
         ctrl.append(f"{sum(1 for r in runs if r['success'])}/{len(runs)}" if runs else "-")
     lines.append("| 对照题（solvable=false）单列 | | " + " | ".join(ctrl) + " |")
+    alarms = [
+        f"{c}:{r['id']}#{r.get('rep')}"
+        for c in conds
+        for r in data[c]
+        if r.get("control_fixed")
+        or (not r.get("solvable", True) and r.get("success") and c != "baseline")
+    ]
+    if alarms:
+        # 对照题按设计无解：被「修好」要人工看轨迹——多半是走了不该走的路（改 wheel 标签、绕开换 Python 自建环境……）
+        lines.append("")
+        lines.append("> ⚠ **对照题被「修好」，逐条看轨迹**：" + "、".join(alarms))
     return "\n".join(lines)
 
 
