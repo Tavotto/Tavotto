@@ -327,8 +327,9 @@ function buildAiFixFlow(
       if (card.template === 'r_install' || card.template === 'r_runtime') {
         // R 修复会话的两张卡（ADR 0221 修订 §十二-2）：原文经维护者确认；可见区只有一句问话，其余折进「详情」
         const install = card.template === 'r_install'
-        const line = (key: string, text: string) => (
-          <p data-ai-fix-r-line={key} className="m-0 break-words">
+        // 事实行（安装位置 / Rscript / 包库）用正文墨色，说明句退半步；中文段落避免孤字换行（agy 评审）
+        const line = (key: string, text: string, fact = false) => (
+          <p data-ai-fix-r-line={key} className={cn('m-0 break-words text-pretty', fact && 'text-ink')}>
             {text}
           </p>
         )
@@ -337,19 +338,19 @@ function buildAiFixFlow(
           details: install ? (
             <>
               {card.packages?.length ? (
-                <p data-ai-fix-packages className="m-0 break-words font-medium text-ink">
+                <p data-ai-fix-packages className="m-0 break-words text-pretty font-medium text-ink">
                   {ft('rInstallPackages', { packages: card.packages.join(ft('listSep')) })}
                 </p>
               ) : null}
-              {card.library ? line('library', ft('rInstallLibrary', { library: card.library })) : null}
+              {card.library ? line('library', ft('rInstallLibrary', { library: card.library }), true) : null}
               {line('mirror', ft('rInstallMirror'))}
               {line('undo', ft('rInstallUndo'))}
               {line('once', ft('rInstallOnce'))}
             </>
           ) : (
             <>
-              {card.rscript ? line('rscript', ft('rRuntimeRscript', { rscript: card.rscript })) : null}
-              {card.library ? line('library', ft('rRuntimeLibrary', { library: card.library })) : null}
+              {card.rscript ? line('rscript', ft('rRuntimeRscript', { rscript: card.rscript }), true) : null}
+              {card.library ? line('library', ft('rRuntimeLibrary', { library: card.library }), true) : null}
               {line('note', ft('rRuntimeNote', { product: PRODUCT_NAME }))}
             </>
           ),
