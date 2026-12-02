@@ -7,7 +7,8 @@
  *   `theme=light|dark`；`returnTo=<项目名>` 模拟老用户（收尾主按钮回原项目）；
  *   `ai=none|connected`：把本页读到的能力表改成「一个 AI 都没连」/「已连上一个 Key 连接」（不传 = 后端原样）；
  *   `dataFigure=0|1`：本页读到的「从数据到图」开关（不传 = 后端原样）；
- *   `pro=0|1`：本页读到的许可状态是否「入口可见」（不传 = 后端原样）。
+ *   `pro=0|1`：本页读到的许可状态是否「入口可见」（不传 = 后端原样）；
+ *   `locale=en-US|zh-CN`：本页的界面语言（不写偏好）。
  * 这三项只改**本页**读到的响应（包一层 `fetch`），不碰后端、不改任何设置与连接；舞台 iframe 是另一扇窗，不受影响。
  */
 import { StrictMode } from 'react'
@@ -22,7 +23,9 @@ import '@/index.css'
 if (!import.meta.env.DEV) throw new Error('story preview is dev-only')
 
 const q = new URLSearchParams(window.location.search)
-initI18n()
+// `locale=en-US|zh-CN`：只给这一页定界面语言（不写偏好）；不传 = 产品自己的判定
+const locale = q.get('locale')
+initI18n(locale === 'en-US' || locale === 'zh-CN' ? locale : undefined)
 document.documentElement.lang = currentLocale()
 const theme = q.get('theme')
 applyTheme(isThemePref(theme) ? theme : 'system')

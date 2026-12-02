@@ -30,7 +30,7 @@ if (!BASE) {
   console.error('STORY_URL 未设置：指向一个 vite 开发服务器（例如 http://127.0.0.1:5631）')
   process.exit(2)
 }
-const PAGE = process.env.STORY_PAGE ?? '/story-preview.html'
+const PAGE = (process.env.STORY_PAGE ?? '/story-preview.html') + (process.env.STORY_LOCALE === 'en-US' ? '?locale=en-US' : '')
 const THEME = process.env.STORY_THEME === 'dark' ? 'dark' : 'light'
 const LOCALE = process.env.STORY_LOCALE ?? 'zh-CN'
 const FAKE = process.env.STORY_FAKE !== '0'
