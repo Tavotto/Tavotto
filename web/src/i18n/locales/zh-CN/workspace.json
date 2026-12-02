@@ -547,6 +547,7 @@
     "row": "行布局"
   },
   "nativeSession": {
+    "aiFix": "让 AI 修复",
     "allowMcpEditing": "允许 MCP 编辑",
     "mcpEditingReady": "可从 MCP 打开这张 R 图。授权在一小时后或返回 R 时失效。",
     "mcpEditingFailed": "未能授权 MCP。请确认 R 图仍在 Tavotto 中打开。",
@@ -1849,6 +1850,8 @@
         "read_run_report": "正在查看运行报告",
         "read_environment_checks": "正在查看环境自检记录",
         "run_environment_selftest": "正在重做环境自检",
+        "read_r_environment": "正在查看 R 环境",
+        "run_r_selftest": "正在检查 R 能否加载所需的包",
         "read_file": "正在查看文件",
         "list_dir": "正在查看文件夹",
         "find_files": "正在查找文件",

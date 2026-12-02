@@ -441,6 +441,18 @@ def _probe_error(err) -> HandoffError:
             "在 Tavotto 界面里打开这张图并选“跳过这个文件夹重跑”即可，不需要换 Python"
         )
         return HandoffError(message, "import_folder_abi_mismatch", **{**extra, "probe_code": code})
+    if code == "module_blocked_by_os_policy":
+        # Windows 的系统安全策略拒绝装载编译扩展（TVD-4H2M）：换 Python、装包、改脚本都没用，别落成「项目要它自己的环境」
+        extra.update(
+            {k: params[k] for k in ("policy", "winerror") if isinstance(params.get(k), str)}
+        )
+        which = "组策略" if params.get("policy") == "group_policy" else "应用程序控制策略"
+        shown = f"“{params['module']}”" if isinstance(params.get("module"), str) else "一个组件"
+        message = (
+            f"Windows 的{which}阻止了{shown}的加载，脚本因此无法运行。"
+            "换 Python、安装依赖或修改脚本都无法解决"
+        )
+        return HandoffError(message, "module_blocked_by_os_policy", **{**extra, "probe_code": code})
     if code == "image_format_mismatch" and isinstance(params.get("actual"), str):
         # 图片内容与扩展名不符（TVD-3MWS）：直接用 Python 跑同样失败，换环境 / 换运行方式都没用
         extra.update(

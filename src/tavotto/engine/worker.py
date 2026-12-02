@@ -1846,6 +1846,8 @@ class Worker(wireproto.V1Handler):
                     "missing_dependency",
                     "missing_command",
                     "image_format_mismatch",
+                    # 系统安全策略拦下了编译扩展（TVD-4H2M）：错误号 + 闭集 + 已按敏感纪律清洗过的模块名，不含路径与文案
+                    "os_policy_block",
                     "execution_id",
                 )
                 if k in err
@@ -3005,6 +3007,7 @@ class Worker(wireproto.V1Handler):
             facts.update(self._missing_module_fact(exc))
             facts.update(self._unreadable_folder_fact(exc))
             facts.update(self._foreign_abi_fact(exc))
+            facts.update(self._os_policy_fact(exc))
             facts.update(self._image_format_fact(exc))
             facts.update(self._missing_command_fact(exc))
             raise ProtocolError(
@@ -3108,6 +3111,18 @@ class Worker(wireproto.V1Handler):
         except Exception:  # noqa: BLE001 — 绝不盖掉原来的脚本错误
             return {}
         return {"foreign_abi_folder": fact, "foreign_abi_folder_private": private} if fact else {}
+
+    def _os_policy_fact(self, exc: BaseException) -> dict:
+        """失败是「Windows 的系统安全策略拒绝装载一个编译扩展」（智能应用控制 / WDAC / AppLocker，TVD-4H2M）：
+        `{"os_policy_block": {"winerror", "policy", "module"?}}`。判据在 `bridgeboot.os_policy_block_facts`（native 同一份）；
+        不带路径与系统文案。敏感运行里模块名的带出纪律与 `_missing_module_fact` 完全一致（`_module_attributable_to_script`）。"""
+        try:
+            fact = bridgeboot.os_policy_block_facts(
+                exc, None if not self.sensitive_argv else self._module_attributable_to_script
+            )
+        except Exception:  # noqa: BLE001 — 绝不盖掉原来的脚本错误
+            return {}
+        return {"os_policy_block": fact} if fact else {}
 
     def _image_format_fact(self, exc: BaseException) -> dict:
         """失败是「图片内容与扩展名不符」（JPEG 存成 `.png`，TVD-3MWS）：`{"image_format_mismatch": {...}}`。

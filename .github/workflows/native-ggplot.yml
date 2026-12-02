@@ -19,6 +19,7 @@ on:
       - "tests/test_native_ggplot_details.py"
       - "tests/test_native_ggplot_hatching.py"
       - "tests/test_core_v02_release_candidate.py"
+      - "tests/test_fix_rtools.py"
       - "tests/support/foundation_app.py"
       - "pyproject.toml"
 
@@ -118,7 +119,8 @@ jobs:
           source_replays="test_native_r_ or test_borrowed_r_source"
           source_view="test_native_r_coordinate_writeback or test_native_r_minor_locators"
           scoped_view="test_native_r_independent_facet_views or test_native_r_individual_frame_sides or test_native_r_hidden_grid_paint"
-          detail_files=(tests/test_native_ggplot_details.py tests/test_native_ggplot_hatching.py)
+          # test_fix_rtools.py：修复 Agent 的 R 探测脚本在真 R 上跑一遍（ADR 0221 修订 §十二）；只进 details 这一组
+          detail_files=(tests/test_native_ggplot_details.py tests/test_native_ggplot_hatching.py tests/test_fix_rtools.py)
           detail_writebacks="test_data_label or mapped_bar_category or test_native_bar_member_style or test_style_writeback_combines_category_bar_fill or test_binned_ or test_native_r_errorbar_visibility or test_native_r_linerange_edits_keep_endpoints_and_source"
           # Keep statistical layer and line source replays off the canvas shard.
           detail_writebacks+=" or test_native_boxplot_components or test_native_violin_body or test_statistical_layers_share_axis_scale or test_curve_markers or test_mapped_curve_markers or test_native_segments or test_density_fill"

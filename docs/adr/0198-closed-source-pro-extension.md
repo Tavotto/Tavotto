@@ -71,10 +71,11 @@ license.py          has(feature)（0193，已合入）
 | `pro_version` | 高级版版本号（与主程序版本无关） |
 | `platform` | `macos-arm64` \| `macos-x86_64` \| `windows-x64` |
 | `pro_api` | 这个版本说的协议版本 |
-| `features` | 这个版本提供的功能键（必须在 0193 §一 的闭集里） |
+| `features` | 这个版本提供的功能键（**发布侧**必须在 0193 §一 的闭集里；**客户端**只核形状，见下方修订） |
 | `sha256` · `size` | zip 的摘要与字节数 |
 | `released_at` | 发布时刻（UTC 秒） |
 
+- **修订（2026-12-02，向前兼容）**：客户端 `proinstall.verify_release` 对 `features` 只核形状（字符串列表、每项 `[a-z0-9][a-z0-9-]{0,47}`、至多 64 项），**不再要求是本版 `license.FEATURES` 里的键**。原因：新组件带上旧版还没有的键（1.0 的 `mechanism-diagram`）时，旧版会以 `bad_features` 整包拒装，连已有功能一起失去，迫使「新键的组件只能等新版应用铺开后再发」。认不出的键在旧版里开不了任何功能——功能开关仍只经 `license.has()` 的闭集；闭集约束留在发布侧（私有仓库 `PRO_FEATURES` 与签名白名单）。`prohost` 的「`hello.features` 与 `release.json` 一致」照旧逐项比对，不受影响。
 - 格式与授权令牌同形：`{"payload": base64(JSON), "sig": base64(Ed25519), "kid"}`。签名用**新的一对发布密钥**（`kid` 前缀 `pro-`），不与授权令牌、期刊目录共用。私钥只在私有仓库发布任务的受保护环境里，由维护者本人放入；公钥按 `kid` 内置在 `proinstall.RELEASE_KEYS`。**服务端被攻破也推不了恶意二进制**，因为它拿不到发布私钥。2026-11-27 维护者委托生成第一把（kid `pro-2026-11`，Ed25519，PyNaCl）：私钥放进私有仓库发布环境的密钥与维护者本机，公钥进 `RELEASE_KEYS`。
 - **服务端新接口**（0193 §三 接口表里加了一行指向这里；设备签名与 0193 §五 同形；`op` 用 `pro_manifest`，实现 PR 同步改 0193 §五 的闭集与 `license.OPS`）：
 

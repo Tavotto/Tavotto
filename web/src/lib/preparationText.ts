@@ -16,6 +16,7 @@
  */
 import {
   JOINT_BLOCK_CODES,
+  backendTextKey,
   type ConvertSourceLanguage,
   type EnvCandidate,
   type GuiDialogPayload,
@@ -330,6 +331,7 @@ function withRemedy(view: PrepView, report: PreparationReport | null | undefined
     view.state === 'folder_unreadable' ||
     view.state === 'folder_abi' ||
     view.state === 'cache_denied' ||
+    view.state === 'os_policy' ||
     view.state === 'tex_missing'
   ) {
     return { ...view, remedy, aiFix: false }
@@ -836,6 +838,17 @@ function needsSomething(report: PreparationReport, script: string, ctx: PrepCont
             ? { kind: 'use_builtin_python', scope: sw }
             : (sendUs(ctx) ?? runPrimary(report, 'retry') ?? fallback)
         return view('cache_denied', 'cacheDenied', v, primary, { tone: 'bad', step: 1 })
+      }
+      if (code === 'module_blocked_by_os_policy') {
+        // Windows 的系统安全策略拒绝装载编译扩展（TVD-4H2M）：如实说这一句，不引向装包 / AI。出口与 interpreter_cache_denied 同一条：
+        // 后端说得出该清哪一层选择就给「改用自带的 Python」；失败的本来就是 Tavotto 自己的解释器时「再试一次」必败，改成发给我们看看
+        const params = report.result?.error?.params
+        const sw = params?.switch
+        const primary: PrepPrimary | null =
+          sw === 'global' || sw === 'project' || sw === 'both'
+            ? { kind: 'use_builtin_python', scope: sw }
+            : (sendUs(ctx) ?? runPrimary(report, 'retry') ?? fallback)
+        return view('os_policy', 'errorText', { ...v, ...params, textKey: backendTextKey(code, params) }, primary, { tone: 'bad', step: 1 })
       }
       if (code === 'import_folder_unreadable') {
         // 有令牌 = 后端认定这台机器上能一键修（只有 Windows 才发）：主按钮「修复权限」；没有令牌保持原来的通用失败卡

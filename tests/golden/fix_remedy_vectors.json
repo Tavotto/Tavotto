@@ -110,6 +110,26 @@
       "remedy": { "kind": "change_python", "from": "3.12.14", "to": null, "env": null }
     },
     {
+      "name": "Windows security policy blocked a compiled module -> change python (no target), not AI (even with AI connected)",
+      "failure": "module_blocked_by_os_policy",
+      "ctx": { "ai_connected": true, "python_from": "3.12.10" },
+      "remedy": { "kind": "change_python", "from": "3.12.10", "to": null, "env": null }
+    },
+    {
+      "name": "Windows security policy still blocks after changing python -> feedback, never AI or installs",
+      "failure": "module_blocked_by_os_policy",
+      "ctx": {
+        "ai_connected": true,
+        "missing_installable": true,
+        "packages": ["pandas"],
+        "history": [
+          { "run": 1, "seq": 1, "changed": [] },
+          { "run": 1, "seq": 2, "changed": ["interpreter"] }
+        ]
+      },
+      "remedy": { "kind": "feedback", "tried": ["change_python"] }
+    },
+    {
       "name": "python out of range with a discovered environment that fits -> change python to that environment (the user clicks)",
       "failure": "project_env_unsupported_python",
       "ctx": {
