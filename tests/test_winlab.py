@@ -4298,8 +4298,8 @@ def test_fix_compat_runs_harness_with_run_dir_paths_reps_and_key_only_in_child_e
         prefix = Path(f"{prefix}")
         prefix.parent.mkdir(parents=True, exist_ok=True)
         # 模拟 harness：把 key 回显进日志（执行器必须抹掉）、写一行结果
-        Path(f"{prefix}.stdout.log").write_text(f"hello {env.get('EVAL_A_API_KEY', '')}\n")
-        Path(f"{prefix}.stderr.log").write_text("")
+        Path(f"{prefix}.stdout.log").write_text(f"hello {env.get('EVAL_A_API_KEY', '')}\n", encoding="utf-8")
+        Path(f"{prefix}.stderr.log").write_text("", encoding="utf-8")
         if argv[2] == "run":
             res = Path(env["EVAL_RESULTS"])
             with (res / f"{argv[3]}.jsonl").open("a", encoding="utf-8") as fh:
@@ -4334,7 +4334,7 @@ def test_fix_compat_baseline_never_puts_the_key_in_the_environment(tmp_path, mon
 
     def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
         envs.append(env)
-        Path(f"{prefix}.stdout.log").write_text("ok\n")
+        Path(f"{prefix}.stdout.log").write_text("ok\n", encoding="utf-8")
         return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
 
     monkeypatch.setattr(A, "_run_logged", fake_run)
@@ -4356,7 +4356,7 @@ def test_fix_compat_incomplete_runs_are_errors_never_passed(tmp_path, monkeypatc
     lab, run_dir = _fake_fix_compat_lab(tmp_path)
 
     def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
-        Path(f"{prefix}.stdout.log").write_text(log)
+        Path(f"{prefix}.stdout.log").write_text(log, encoding="utf-8")
         return {**step, "duration_s": 0.1} if argv[2] == "run" else {"exit_code": 0}
 
     monkeypatch.setattr(A, "_run_logged", fake_run)
@@ -4375,6 +4375,6 @@ def test_fix_compat_without_venv_or_key_or_checkout_is_environment_unavailable(t
     assert out["result"] == "environment_unavailable"
     lab2 = A.Lab(root=tmp_path / "empty")
     lab2.venv_python().parent.mkdir(parents=True)
-    lab2.venv_python().write_text("")
+    lab2.venv_python().write_text("", encoding="utf-8")
     out = A.run_fix_compat_task(lab2, run_dir, {}, None, "baseline", [])
     assert out["result"] == "environment_unavailable"
