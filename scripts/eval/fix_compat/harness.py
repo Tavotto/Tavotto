@@ -294,7 +294,14 @@ def env_before(app, item: dict) -> dict:
 # ---------------------------------------------------------------- 卡点归类
 
 
-_SANDBOX_DENIAL = re.compile(r"Rejected\(|sandbox|approval policy|not permitted by", re.I)
+#: 只认「被策略拒绝」的措辞，不认 `Rejected(...)` 这层壳——同一层壳也包「找不到可执行文件 / 工作目录」
+#: （`Rejected("Failed to create unified exec process: No such file or directory")`，#2494 Codex P2）。
+#: 样本：Codex CLI 的命令安全策略 `` `…` rejected: rm -f style commands are not permitted. Use a safer approach``；
+#: 审批策略 `requires approval, but approval policy is never`
+_SANDBOX_DENIAL = re.compile(
+    r"rejected: [^\n]{0,200}not permitted|approval policy is never|blocked by (?:the )?sandbox",
+    re.I,
+)
 
 
 def _is_sandbox_denial(err: str) -> bool:
