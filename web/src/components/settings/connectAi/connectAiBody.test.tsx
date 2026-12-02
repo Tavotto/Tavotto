@@ -53,7 +53,7 @@ const q = (sel: string) => document.body.querySelector<HTMLElement>(sel)
 describe('ConnectAiBody 脱离对话框单独使用', () => {
   it('新手首屏三行、外发说明都在；首层显示调用方给的开头；「其他方式」进完整列表，「其他兼容接口…」交给外壳', async () => {
     const onManual = vi.fn()
-    await render(<ConnectAiBody intro={<p data-test-intro>开头</p>} onConnected={() => {}} onManual={onManual} />)
+    await render(<ConnectAiBody intro={<p data-test-intro />} onConnected={() => {}} onManual={onManual} />)
     expect(q('[data-test-intro]')).not.toBeNull()
     expect(q('[data-connect-starter="subscription"]')).not.toBeNull()
     expect(q('[data-connect-starter="key"]')).not.toBeNull()
