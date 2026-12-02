@@ -57,9 +57,10 @@ export function findUndoButton(root: ParentNode = document): HTMLButtonElement |
 }
 
 /**
- * 上一遍演示留下的卡上「收起 / 先不改」这一类按钮（与原来按「收起」「先不改」两句文字点到的是同一组）：
- * 收起（`card.dismiss`：失败卡的收起、失败卡主动作为收起时、过期的 Agent 卡）与先不改（`todo.notNow`、两种确认问句里的「先不改」）。
- * 顺序同原来：先收起，后先不改。
+ * 上一遍演示留下的卡上「收起 / 先不改」这一类按钮（与原来按「收起」「先不改」两句文字点到的是同一组），分两组依次点：
+ * 1. 直接收起这张卡的（店里的 `dismiss`）：失败卡旁边的收起（`data-change-plan-dismiss`）、失败卡主动作就是收起时
+ *    （`data-change-plan-failed-action="dismiss"`）、Agent 卡上的收起 / 先不改（`data-suggestion-dismiss`，过期时文字是「收起」，平时是「先不改」）；
+ * 2. 两种确认问句里答「先不改」的（`data-change-plan-confirm-log="no"` / `data-change-plan-confirm-data="no"`）。
  */
 export const LEFTOVER_DISMISS: readonly string[] = [
   '[data-change-plan-card] [data-change-plan-dismiss], [data-change-plan-card] [data-change-plan-failed-action="dismiss"], [data-change-plan-card] [data-suggestion-dismiss]',
@@ -67,6 +68,10 @@ export const LEFTOVER_DISMISS: readonly string[] = [
 ]
 export function leftoverDismissButtons(root: ParentNode = document): HTMLButtonElement[][] {
   return LEFTOVER_DISMISS.map((sel) => [...root.querySelectorAll<HTMLButtonElement>(sel)])
+}
+/** 按组依次点（每一组点之前重新找一遍：前一组点完，界面可能已经变了） */
+export function dismissLeftoverCards(root: ParentNode = document): void {
+  for (const sel of LEFTOVER_DISMISS) root.querySelectorAll<HTMLButtonElement>(sel).forEach((b) => b.click())
 }
 
 /** 卡上真点过之后右栏出现的「已按建议改了 N 项」那一行（改图助手的卡已落定） */

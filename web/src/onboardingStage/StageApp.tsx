@@ -18,7 +18,7 @@ import { useRenderStore } from '@/store/renderStore'
 import { startValidation, useValidationStore } from '@/store/validationStore'
 import { applyLocale, currentLocale } from '@/i18n'
 import { createStageExample, exampleKey, showStageExample, type StageExample } from './example'
-import { EXPORT_RESULT, EXPORT_START, editsAxisTitles, findApplyButton, findLayoutPreviewButton, findTarget, findUndoButton, isApplied, isLayoutPreviewOn, leftoverDismissButtons } from './anchors'
+import { EXPORT_RESULT, EXPORT_START, editsAxisTitles, findApplyButton, findLayoutPreviewButton, findTarget, dismissLeftoverCards, findUndoButton, isApplied, isLayoutPreviewOn } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import { useViewportStore } from '@/store/viewportStore'
@@ -335,7 +335,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
         await wait(900)
       }
       // 上一遍留下的卡（撤销后对不上原图的、没采用的）一并收起：助手栏里只留这一遍的结果
-      for (const group of leftoverDismissButtons()) group.forEach((b) => b.click())
+      dismissLeftoverCards()
       if (!useLive) applyMoment('F', story)
       // 方案先请着（精修做完时备好的那份对得上就直接用），打字慢、出方案快慢不定，谁后到等谁；失败自动再请一次
       const ask = (): Promise<StageExample> => {
