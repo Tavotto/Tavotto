@@ -1929,7 +1929,10 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     for it in items:
         if not isinstance(it, dict):
             raise EditError("bad_item", i, "items")
-    # 全局样式变量：`role` / `style.<字段>: {ref}` 在这里解析成字面值（`styleRefs` 记引用 + 写入时的值），后面的求解 / 校验只见字面值
+    # 全局样式变量：`role` / `style.<字段>: {ref}` 在这里解析成字面值（引用表**每个 add 操作重新开始**：条目名只在一个 add 里有意义，
+    # 前面的 add 里同名条目的引用不能被后面写字面值的同名条目继承）
+    # （`styleRefs` 记引用 + 写入时的值），后面的求解 / 校验只见字面值
+    s.refmap = {}
     for n, it in enumerate(items):
         try:
             items[n], refs = styletokens.expand(it, s.eff)

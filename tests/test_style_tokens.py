@@ -399,3 +399,32 @@ def test_agent_additions_reports_the_changed_tokens_so_the_desktop_can_merge_the
     assert (
         not diff["added"] and not diff["changed"]
     )  # 没有对象引用它：只有变量本身变了，也算一次可并的改动
+
+
+def test_references_do_not_leak_from_one_add_to_a_later_add_with_the_same_item_name(tool, project):
+    """Codex P1：`refmap` 曾跨 add 残留——第二个 add 里同名条目写了字面值 fill，却继承了第一个的 role 引用。"""
+    second_item = {
+        "kind": "shape",
+        "name": "red",  # 与第一个 add 里的形状同名
+        "shape": "rect",
+        "at": {"anchor": {"item": {"name": "示意图框 · 丙", "point": "nw"}}, "offset_mm": [2, 20]},
+        "size_mm": [4, 4],
+        "attach": "nw",
+        "fill": "#00FF00",
+        "color": "#000000",
+    }
+    ops = [{"op": "add", "items": _roles_items()}, {"op": "add", "items": [second_item]}]
+    plan, _ = _plan(tool, ops)
+    sc = plan["structuredContent"]
+    assert sc["ok"], sc.get("errors") or sc.get("failed")
+    first, second = [
+        o for o in sc["changed"] if o["type"] == "shape" and o.get("name") != "示意图框 · 丙"
+    ][:2]
+    assert first["styleRefs"]["fill"]["ref"] == "roles.accent.fill"
+    assert second["fill"] == "#00FF00" and "fill" not in (second.get("styleRefs") or {})
+    # 改变量不能动第二个（它的 fill 是字面值）
+    again = ve.apply_ops(
+        [first, second], [{"op": "set_tokens", "tokens": {"roles.accent.fill": "#112233"}}]
+    )
+    by_id = {o["id"]: o for o in again["objects"]}
+    assert by_id[second["id"]]["fill"] == "#00FF00" and by_id[first["id"]]["fill"] == "#112233"

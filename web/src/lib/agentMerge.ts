@@ -21,7 +21,7 @@ import { sameFigureInputs } from '@/lib/figureSnapshot'
 import { msg } from '@/i18n'
 import { activeProjectFile, setProjectFile, useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import type { CanvasObject, LayoutGroup, PanelObject } from '@/types/document'
+import type { CanvasObject, LayoutGroup, PanelObject, StyleTokens } from '@/types/document'
 
 export interface MergeableAdditions {
   name: string

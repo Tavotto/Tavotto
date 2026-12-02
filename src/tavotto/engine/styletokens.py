@@ -222,6 +222,23 @@ def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[d
     return it, refs
 
 
+def lighten(hexcolor: object, fallback: str = "#f8eddf") -> str:
+    """往白里混 40 %（疏水核心底带色）；不是 `#rrggbb` 用 `fallback`。图元里**派生色**的唯一算法：引用记录带 `derive: "lighten"` 时，改变量按它重算。"""
+    if isinstance(hexcolor, str) and _HEX.fullmatch(hexcolor):
+        rgb = [int(hexcolor[i : i + 2], 16) for i in (1, 3, 5)]
+        return "#" + "".join(f"{round(c + (255 - c) * 0.40):02x}" for c in rgb)
+    return fallback
+
+
+_DERIVE = {"lighten": lighten}
+
+
+def derived(rec: dict, token_value: object) -> object:
+    """引用记录里 token 值 → 对象字段值：没有 `derive` 就是它本身；有就套那个函数（派生色随变量一起重算）。"""
+    fn = _DERIVE.get(rec.get("derive")) if isinstance(rec, dict) else None
+    return fn(token_value) if fn else token_value
+
+
 def apply_token_change(objects: list[dict], old: dict, new: dict) -> dict:
     """token 变了：重写引用它的对象（**原地改 `objects`**）。回 `{"changes": [...], "rewritten": 个数, "kept": [{id, field}]}`。
 
@@ -237,18 +254,17 @@ def apply_token_change(objects: list[dict], old: dict, new: dict) -> dict:
             if not isinstance(rec, dict) or rec.get("ref") not in new:
                 continue
             path = rec["ref"]
-            if new[path] == old.get(path):
-                continue  # 这个 token 没变
+            new_v = derived(rec, new[path])
+            if new_v == derived(rec, old.get(path)):
+                continue  # 这个 token 没变（派生色按派生后的值比）
             if o.get(field) != rec.get("v"):
                 del refs[field]  # 被手改过：不冲掉，断开
                 kept.append({"id": o.get("id"), "field": field})
                 continue
             before = o.get(field)
-            o[field] = new[path]
-            rec["v"] = new[path]
-            changes.append(
-                {"id": o.get("id"), "field": field, "before": before, "after": new[path]}
-            )
+            o[field] = new_v
+            rec["v"] = new_v
+            changes.append({"id": o.get("id"), "field": field, "before": before, "after": new_v})
             rewritten += 1
         if not refs:
             o.pop("styleRefs", None)

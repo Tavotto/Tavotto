@@ -1432,6 +1432,43 @@ def test_glyph_defaults_become_style_refs_and_what_the_user_styled_stays_a_liter
     assert mechanism.prepare(items, ask=_real_ask()).style_refs["mem"]["fill"]["v"] == "#F6D5A6"
 
 
+def test_the_hydrophobic_core_follows_the_membrane_tokens_and_a_hand_edit_is_kept(lic):
+    """Codex P2：底带色由膜填充派生、线色照抄膜——它们也得随样式变量重算（切灰阶预设后不能还是米色）；被手改过的不冲掉。"""
+    from tavotto.engine import styletokens
+
+    items = [{"kind": "glyph", "name": "mem", "glyph": "membrane", "at_mm": [0, 20]}]
+    default = styletokens.effective(None)
+    prep = mechanism.prepare(items, ask=_real_ask(), tokens=default)
+    core = _core(prep)
+    assert core["fill"] == mechanism._lighten("#F6D5A6")  # noqa: SLF001
+    final = mechanism.finish(prep, {"objects": prep.objects, "id_map": {}})
+    core_obj = final[core["id"]]
+    assert core_obj["styleRefs"]["fill"] == {
+        "ref": "roles.membrane.fill",
+        "v": core["fill"],
+        "derive": "lighten",
+    }
+    assert core_obj["styleRefs"]["color"]["ref"] == "roles.membrane.line"
+    membrane = copy.deepcopy(final["mem"])
+    gray = styletokens.effective({"preset": "gray"})
+    objs = [membrane, copy.deepcopy(core_obj)]
+    rep = styletokens.apply_token_change(objs, default, gray)
+    assert objs[0]["fill"] == "#E4E4E4"
+    assert objs[1]["fill"] == mechanism._lighten("#E4E4E4") != core["fill"]  # noqa: SLF001
+    assert objs[1]["color"] == "#5C5C5C" and rep["kept"] == []
+    # 底带被手改过（旧版本 App 改了字面值）：不动、断开；膜本身照常跟着变
+    objs = [copy.deepcopy(membrane), copy.deepcopy(core_obj)]
+    objs[1]["fill"] = "#00FF00"
+    rep = styletokens.apply_token_change(objs, default, gray)
+    assert objs[1]["fill"] == "#00FF00" and "fill" not in objs[1]["styleRefs"]
+    assert rep["kept"] == [{"id": core["id"], "field": "fill"}] and objs[0]["fill"] == "#E4E4E4"
+    # 膜的填充是用户写的字面值：底带仍由它派生（算法不变），但不是引用
+    own = mechanism.prepare(
+        [{**items[0], "style": {"fill": "#ffffff"}}], ask=_real_ask(), tokens=default
+    )
+    assert "fill" not in own.style_refs[_core(own)["id"]]
+
+
 def test_core_band_follows_a_stretched_membrane_not_the_natural_size(lic):
     """Codex #2384 P1：膜给了 `size_mm` 拉伸后，底带的中线要跟着缩放（40×8 拉到 80×16：底带约 80 mm 长、居中在 y = 8）。"""
     prep = mechanism.prepare(

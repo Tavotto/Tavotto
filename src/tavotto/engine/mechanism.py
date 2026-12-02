@@ -1043,14 +1043,8 @@ CORE_FILL = "#f8eddf"
 
 
 def _lighten(hexcolor: object) -> str:
-    """头部填色往白里混 40 % 当底带色；不是 `#rrggbb` 就用缺省的极浅暖色。"""
-    if isinstance(hexcolor, str) and len(hexcolor) == 7 and hexcolor[0] == "#":
-        try:
-            rgb = [int(hexcolor[i : i + 2], 16) for i in (1, 3, 5)]
-        except ValueError:
-            return CORE_FILL
-        return "#" + "".join(f"{round(c + (255 - c) * 0.40):02x}" for c in rgb)
-    return CORE_FILL
+    """头部填色往白里混 40 % 当底带色；不是 `#rrggbb` 就用缺省的极浅暖色（算法在 `styletokens.lighten`，改变量时派生色同一个函数重算）。"""
+    return styletokens.lighten(hexcolor, CORE_FILL)
 
 
 def _core_object(g: _G, size: list, style: dict, path: list, out: Prepared, loc: str):
@@ -1167,6 +1161,15 @@ def _emit(g: _G, out: Prepared, loc: str) -> None:
         core = _core_object(g, size, style, path, out, loc)
         if core is not None:
             out.objects.append(core[0])  # 叠在磷脂下面：先放
+            #: 底带色是膜填充派生的（淡化 40 %），线色照抄膜：膜的这两个字段来自样式变量时，底带也落成引用（填充带 `derive`），
+            #: 改变量 / 切预设时跟着重算；膜用户写了字面值的字段，底带照旧是字面值
+            core_refs = {}
+            if "fill" in refs:
+                core_refs["fill"] = {**refs["fill"], "v": core[0]["fill"], "derive": "lighten"}
+            if "color" in refs:
+                core_refs["color"] = dict(refs["color"])
+            if core_refs:
+                out.style_refs[core[0]["id"]] = core_refs
             out.glyph_meta[core[0]["id"]] = core[1]
     obj = {
         "id": g.name,
