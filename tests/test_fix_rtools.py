@@ -673,16 +673,32 @@ def _put_package(library: Path, name: str, version: str = "1.0") -> None:
 class FakeInstall:
     """替 `nativeggplot_setup.install_packages`：往库里放包目录（含一个依赖），或抛给定的 SetupError。"""
 
-    def __init__(self, library: Path, *, deps=("rlang",), error=None, upgrade=None):
+    def __init__(self, library: Path, *, deps=("rlang",), error=None, upgrade=None, meanwhile=()):
         self.library, self.deps, self.error, self.upgrade = library, deps, error, upgrade or {}
+        self.meanwhile = meanwhile
         self.calls = []
 
-    def __call__(self, rscript, packages, library):
+    def __call__(self, rscript, packages, library, cancel=None):
         self.calls.append((rscript, list(packages), library))
+        self.cancel = cancel
         if self.error is not None:
             raise self.error
-        for name in [*packages, *self.deps]:
+        for name in packages:
             _put_package(self.library, name, self.upgrade.get(name, "1.0"))
+            if self.deps:
+                # 依赖写进 DESCRIPTION：回滚只认沿依赖能走到的新包
+                path = self.library / name / "DESCRIPTION"
+                path.write_text(
+                    path.read_text(encoding="utf-8")
+                    + "Imports: "
+                    + ",\n    ".join(f"{d} (>= 1.0)" for d in self.deps)
+                    + "\n",
+                    encoding="utf-8",
+                )
+        for name in self.deps:
+            _put_package(self.library, name)
+        for name in self.meanwhile:
+            _put_package(self.library, name)  # 装的同时用户在 RStudio 里装进同一个库的
         return {"installed": list(packages), "failed": []}
 
 
@@ -748,6 +764,19 @@ def test_install_reports_new_and_upgraded_packages_and_rollback_removes_only_new
     assert not result.is_error, result.content
     assert sorted(p.name for p in lib.iterdir()) == ["ggplot2", "keepme", "notapackage"]
     assert "upgraded keep their new version" in result.content
+
+
+def test_packages_installed_elsewhere_during_the_install_are_not_claimed(tmp_path, monkeypatch):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    fake = FakeInstall(lib, meanwhile=("fromrstudio",))
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", fake)
+    body = _json(run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]}))
+    assert body["newly_added_to_library"] == ["rlang", "svglite"]
+    run_tool(REGISTRY["rollback"], ctx, {"snapshot": body["snapshot"]})
+    assert sorted(p.name for p in lib.iterdir()) == ["fromrstudio"]
+    assert fake.cancel is ctx.cancel, "停止修复的信号交到装包子进程"
 
 
 @pytest.mark.parametrize(
@@ -976,3 +1005,17 @@ def test_fixed_state_hands_the_remembered_runtime_to_the_rerun(tmp_path):
     assert "r_runtime" in fixsession.FixSessions.public(SimpleNamespace(**base)), "没修好也已记住"
     base["state"] = "running"
     assert "r_runtime" not in fixsession.FixSessions.public(SimpleNamespace(**base))
+
+
+def test_stopping_the_repair_ends_a_running_r_command_quickly():
+    import sys
+    import threading
+    import time
+
+    cancel = threading.Event()
+    threading.Timer(0.3, cancel.set).start()
+    started = time.monotonic()
+    out = nativeggplot_setup._run(
+        [sys.executable, "-c", "import time; time.sleep(60)"], None, 120, cancel
+    )
+    assert out is None and time.monotonic() - started < 15

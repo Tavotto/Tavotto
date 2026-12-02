@@ -264,6 +264,47 @@ def _package_version(library: str, name: str) -> str | None:
     return None
 
 
+_DEP_FIELDS = ("Depends", "Imports", "LinkingTo")
+
+
+def _dependencies(library: str, name: str) -> set[str]:
+    """包的 DESCRIPTION 里 Depends / Imports / LinkingTo 点名的包（去掉版本约束与 R 本身）。"""
+    try:
+        text = (Path(library) / name / "DESCRIPTION").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return set()
+    fields: dict[str, str] = {}
+    key = None
+    for line in text.splitlines():
+        if line[:1] in (" ", "\t") and key:
+            fields[key] += " " + line.strip()
+        elif ":" in line:
+            key, _, value = line.partition(":")
+            fields[key] = value.strip()
+    names: set[str] = set()
+    for field in _DEP_FIELDS:
+        for part in fields.get(field, "").split(","):
+            dep = part.split("(")[0].strip()
+            if dep and dep != "R":
+                names.add(dep)
+    return names
+
+
+def _owned_by_this_install(library: str, requested: list[str], appeared: set[str]) -> list[str]:
+    """新出现的条目里，哪些是**这次安装**带进来的：要装的包本身，加上沿 DESCRIPTION 依赖能走到的新包。
+
+    安装进行中用户在 RStudio 里往同一个库装的无关包也会「新出现」，但不在这棵依赖树上，回滚不能删它（Codex #2510 P1）。"""
+    owned: set[str] = set()
+    stack = [name for name in requested if name in appeared]
+    while stack:
+        name = stack.pop()
+        if name in owned:
+            continue
+        owned.add(name)
+        stack.extend(dep for dep in _dependencies(library, name) if dep in appeared)
+    return sorted(owned)
+
+
 def _install_target(ctx: FixContext, rscript: str) -> str | None:
     """这次装进哪个库：用户选的包库，否则 R 自己的用户库（`R_LIBS_USER`，不存在 R 会建）。问不出来回 None。"""
     from .. import nativeggplot_setup
@@ -331,7 +372,8 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
     failure = None
     r_says: list[str] = []
     try:
-        done = nativeggplot_setup.install_packages(rscript, packages, library)
+        # 用户停止修复：装包子进程（含编译）一并结束，不拖到 30 分钟超时（Codex #2510 P2）
+        done = nativeggplot_setup.install_packages(rscript, packages, library, ctx.cancel)
         installed, failed = list(done.get("installed") or []), []
     except nativeggplot_setup.SetupError as exc:
         failure = exc
@@ -341,7 +383,8 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
     listing = snapshots.r_library_listing(target) or []
     saved = snapshots.load(ctx, snap) or {}
     already = set((saved.get("r_library") or {}).get("entries") or [])
-    added = [n for n in listing if n not in already and not n.startswith("00LOCK")]
+    appeared = {n for n in listing if n not in already and not n.startswith("00LOCK")}
+    added = _owned_by_this_install(target, packages, appeared)
     upgraded = [
         {"package": n, "from": before[n], "to": _package_version(target, n)}
         for n in installed

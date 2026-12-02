@@ -208,10 +208,10 @@ def _kill_install(monkeypatch):
     """只让「装包」那一次超时（被杀），别的 R 调用（核对）照常跑。"""
     real = nativeggplot_setup._run
 
-    def run(command, cwd, timeout):
+    def run(command, cwd, timeout, cancel=None):
         if "ggplot_install_packages.R" in " ".join(command):
             return None
-        return real(command, cwd, timeout)
+        return real(command, cwd, timeout, cancel)
 
     monkeypatch.setattr(nativeggplot_setup, "_run", run)
 

@@ -18,6 +18,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -103,8 +104,33 @@ def validate_packages(value: object) -> list[str]:
     return out
 
 
-def _run(command: list[str], cwd: Path | None, timeout: int) -> str | None:
-    """跑一条 R 命令，返回 stdout 文本；超时（连同它起的编译器等子进程）杀掉返回 None。"""
+def _kill_tree(process: subprocess.Popen) -> None:
+    """连同它起的子进程（R CMD INSTALL、编译器）一起结束。"""
+    if os.name == "nt":
+        with suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(  # noqa: S603, S607 - 固定命令，参数是我们自己的 pid
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW,
+                timeout=15,
+                check=False,
+            )
+        with suppress(OSError):
+            process.kill()
+    else:
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+
+
+def _run(
+    command: list[str],
+    cwd: Path | None,
+    timeout: int,
+    cancel: threading.Event | None = None,
+) -> str | None:
+    """跑一条 R 命令，返回 stdout 文本；超时或 `cancel` 被置位（修复会话被停止）时连同子进程杀掉，返回 None。"""
     process = subprocess.Popen(  # noqa: S603 - Rscript was validated by `resolve_rscript`
         command,
         cwd=cwd,
@@ -114,16 +140,18 @@ def _run(command: list[str], cwd: Path | None, timeout: int) -> str | None:
         creationflags=CREATE_NO_WINDOW,
         start_new_session=os.name != "nt",
     )
+    deadline = time.monotonic() + timeout
     try:
-        out, _ = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        if os.name == "nt":
-            process.kill()
-        else:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-        process.communicate()
-        return None
+        while True:
+            left = deadline - time.monotonic()
+            try:
+                out, _ = process.communicate(timeout=max(0.05, min(1.0, left)))
+                break
+            except subprocess.TimeoutExpired:
+                if left <= 0 or (cancel is not None and cancel.is_set()):
+                    _kill_tree(process)
+                    process.communicate()
+                    return None
     finally:
         if os.name != "nt":
             with suppress(ProcessLookupError, PermissionError):
@@ -262,7 +290,12 @@ def _clear_stale_locks(rscript: str, library: str | None) -> None:
         path.unlink()
 
 
-def install_packages(rscript: str, packages: list[str], library: str | None) -> dict:
+def install_packages(
+    rscript: str,
+    packages: list[str],
+    library: str | None,
+    cancel: threading.Event | None = None,
+) -> dict:
     """装进用户自己的库并逐个核实：`{installed, failed}`。
 
     有没装上的包就抛带这两张表的 `SetupError`：超时 `r_install_timeout`、没网 `r_install_offline`、
@@ -278,7 +311,7 @@ def install_packages(rscript: str, packages: list[str], library: str | None) -> 
     ]
     if library:
         command.append(library)
-    text = _run(command, None, INSTALL_TIMEOUT_SECONDS)
+    text = _run(command, None, INSTALL_TIMEOUT_SECONDS, cancel)
     if text is None:
         # 被杀了：不把全部包算失败，再起短 R 如实分出装上的和没装上的；库里留下的锁下次装之前清
         target, installed, failed = _check(rscript, packages, library)
