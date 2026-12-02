@@ -38,11 +38,11 @@ def test_materialize_writes_text_binary_outside_readonly_and_executable(tmp_path
     harness.materialize(item, dest)
     assert (dest / "a.txt").read_text(encoding="utf-8") == "你好\n"
     assert (dest / "img" / "b.bin").read_bytes() == b"\xff\xd8\xff\x00"
-    assert (dest.parent / "sibling.csv").read_text() == "y\n"
+    assert (dest.parent / "sibling.csv").read_text(encoding="utf-8") == "y\n"
     assert not os.access(dest / "ro.csv", os.W_OK) or os.geteuid() == 0  # root 下 chmod 拦不住
     assert not (dest / "ro.csv").stat().st_mode & stat.S_IWUSR
     if os.name != "nt":
-        assert (dest / "bin" / "tool").stat().st_mode & stat.S_IXUSR
+        assert os.access(dest / "bin" / "tool", os.X_OK)
     # 重新落盘：只读文件不挡清空
     harness.materialize(item, dest)
     assert (dest / "ro.csv").exists()
