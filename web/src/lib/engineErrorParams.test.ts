@@ -59,6 +59,26 @@ describe('engineErrorMsg 带结构化 params', () => {
   })
 })
 
+describe('系统安全策略拦下编译扩展（TVD-4H2M）', () => {
+  it('四句按策略类别与有无模块名挑，都不露占位符', () => {
+    const cases: [Record<string, string>, string][] = [
+      [{ policy: 'app_control', winerror: '4551', module: 'pandas' }, 'pandas'],
+      [{ policy: 'app_control', winerror: '4551' }, '一个组件'],
+      [{ policy: 'group_policy', winerror: '1260', module: 'pandas' }, '组策略'],
+      [{ policy: 'group_policy', winerror: '1260' }, '组策略'],
+    ]
+    const seen = new Set<string>()
+    for (const [params, needle] of cases) {
+      const text = formatMessage(engineErrorMsg(TEX('module_blocked_by_os_policy', params, 'ImportError: DLL load failed')))
+      expect(text).toContain(needle)
+      expect(text).not.toContain('{{')
+      expect(text).not.toContain('DLL load failed')
+      seen.add(text)
+    }
+    expect(seen.size).toBe(4)
+  })
+})
+
 describe('进程级失败不再把内部原话直出（SIGKILL / 退出码 / request_id）', () => {
   const raw = '渲染进程退出了：被信号 SIGKILL 结束（0xC0000005）。request_id=r-123'
   it.each(['session_dead', 'protocol_mismatch', 'workerd_dead', 'workerd_unavailable', 'non_finite_response', 'preview_poisoned'])(

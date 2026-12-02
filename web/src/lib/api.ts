@@ -297,6 +297,15 @@ function artifactErrorMsg(err: unknown): UiMessage {
  * 用「这张图片」那一句——同一个码两句话，占位符各自对得上后端给的参数。
  */
 export function backendTextKey(code: string, params?: Record<string, unknown>): string {
+  if (code === 'module_blocked_by_os_policy') {
+    // Windows 的系统安全策略拦下了编译扩展（TVD-4H2M）：组策略与应用程序控制策略各一句，认得出模块名时点名（`_module`）
+    // 四个键都写成完整字面量：拼出来的键在源码里搜不到，死键扫描（tests/test_i18n_dead_keys.py）也认不出它有发射点
+    const named = typeof params?.module === 'string' && !!params.module
+    if (params?.policy === 'group_policy') {
+      return named ? 'backend.module_blocked_by_os_policy_group_module' : 'backend.module_blocked_by_os_policy_group'
+    }
+    return named ? 'backend.module_blocked_by_os_policy_module' : 'backend.module_blocked_by_os_policy'
+  }
   return code === 'image_format_mismatch' && typeof params?.file === 'string' && params.file
     ? 'backend.image_format_mismatch_file'
     : `backend.${code}`
@@ -10232,7 +10241,11 @@ export interface PreparationResultError {
     claimed?: string
     actual?: string
     ext?: string
-    /** `interpreter_cache_denied`（TVD-B6MR）：一键「改用自带的 Python」要清哪一层选择；没有 = 失败的就是 Tavotto 自己的解释器，不给按钮 */
+    /** `module_blocked_by_os_policy`（TVD-4H2M）：哪一类系统策略（闭集）、Windows 错误号（字符串）、认得出时的顶层模块名 */
+    policy?: 'app_control' | 'group_policy' | string
+    winerror?: string
+    module?: string
+    /** `interpreter_cache_denied`（TVD-B6MR）/ `module_blocked_by_os_policy`：一键「改用自带的 Python」要清哪一层选择；没有 = 失败的就是 Tavotto 自己的解释器，不给按钮 */
     switch?: 'global' | 'project' | 'both' | string
     /** `tex_*`（TeX 工具链，`texdiag.params_of`）：缺的命令 / 宏包文件名 / LaTeX 报错那一行，有才带 */
     command?: string

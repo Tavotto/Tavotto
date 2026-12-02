@@ -947,6 +947,7 @@ def _worker_error_payload(exc, stage: str = "", *, figure_snapshot_invalidation=
         engine_pool.IMPORT_FOLDER_UNREADABLE_CODE,
         engine_pool.IMPORT_FOLDER_ABI_CODE,
         engine_pool.IMAGE_FORMAT_MISMATCH_CODE,
+        engine_pool.OS_POLICY_BLOCKED_CODE,
         engine_figcapture.EXPORT_RASTER_TOO_LARGE_CODE,
         engine_pool.SCRIPT_SOURCE_MISSING_CODE,
     ):
@@ -12583,6 +12584,7 @@ _OBSERVED_RENDER_ERRORS = frozenset(
         "script_input_timeout",
         "output_folder_read_only",
         "interpreter_cache_denied",
+        "module_blocked_by_os_policy",
         "safe_file_operation_blocked",
     }
 )
@@ -19327,6 +19329,14 @@ def _native_preparation_runner(pl, before_retry=None):
         )
         if foreign is not None:
             raise foreign
+        # Windows 的系统安全策略拦下了编译扩展（TVD-4H2M）：与 safe 同一个稳定码
+        blocked = engine_pool.os_policy_block_error(
+            str(error.get("message") or "脚本运行出错"),
+            str(error.get("traceback") or ""),
+            error,
+        )
+        if blocked is not None:
+            raise blocked
         unreadable = engine_pool.unreadable_folder_error(
             str(error.get("message") or "脚本运行出错"),
             str(error.get("traceback") or ""),
@@ -19421,6 +19431,14 @@ def _native_run_error(session):
         )
         if mismatch is not None:
             return mismatch
+        # 脚本开头的 import 就被系统安全策略拦下（TVD-4H2M）：同样到不了屏障，事实随 exit 带来，与屏障出口同一个稳定码
+        getter = getattr(session, "os_policy_block", None)
+        fact = getter() if callable(getter) else None
+        blocked = engine_pool.os_policy_block_error(
+            str(failure), tail, {"os_policy_block": fact} if fact else None
+        )
+        if blocked is not None:
+            return blocked
     category = getattr(session, "exception_category", None)
     if failure.code == engine_pool.SCRIPT_ERROR_CODE and category:
         failure.extra["exception_category"] = category

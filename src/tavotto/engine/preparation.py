@@ -1340,14 +1340,7 @@ class PreparationService:
             _attach_local_detail(
                 error, exc, sensitive=bool(plan.run is not None and plan.run.sensitive)
             )
-            if error["code"] == pool.INTERPRETER_CACHE_DENIED_CODE:
-                switch = cache_denied_switch(
-                    (plan.environment or {}).get("source", ""),
-                    project_root=plan.project_root,
-                    python=plan.interpreter,
-                )
-                if switch:
-                    error.setdefault("params", {})["switch"] = switch
+            attach_builtin_switch(error, plan)
             # 诊断包的「最近缺依赖现场」：准备路径把 WorkerError 接在这里，不经 `app._worker_error`
             # 修复 offer 与试运行路径（probe.py）同一个函数、同样的入参：只读判断，不起解释器、不联网，
             # 复用异常里已体检好的 project_env；算不出来不许盖掉原始错误（线程里不能抛）
@@ -1895,7 +1888,7 @@ def _elapsed_ms(started_at, finished_at) -> int | None:
     return None
 
 
-#: `interpreter_cache_denied`（TVD-B6MR）的一键出口要清掉哪一层选择：失败的解释器是计划那一刻按什么来源选中的。
+#: `interpreter_cache_denied`（TVD-B6MR）与 `module_blocked_by_os_policy`（TVD-4H2M）的一键出口要清掉哪一层选择：失败的解释器是计划那一刻按什么来源选中的。
 #: 全局设置里指定的（`configured`）→ 清全局；为这个项目挑的 / 记住的用户环境 → 项目改用默认链条（`remember_default`）。
 #: Tavotto 自己的解释器（内置 / 自身 / 自建）与环境变量不在表里：清掉选择换不出别的，失败卡不给这个按钮。
 _CACHE_DENIED_SWITCH = {
@@ -1903,6 +1896,24 @@ _CACHE_DENIED_SWITCH = {
     pool.SOURCE_SYSTEM: "project",
     pool.SOURCE_PROJECT_VENV: "project",
 }
+
+
+#: 失败卡的一键出口是「改用自带的 Python」的失败码：解释器写不了缓存（TVD-B6MR）、系统安全策略拦下编译扩展（TVD-4H2M）
+BUILTIN_SWITCH_CODES = frozenset({pool.INTERPRETER_CACHE_DENIED_CODE, pool.OS_POLICY_BLOCKED_CODE})
+
+
+def attach_builtin_switch(error: dict, plan) -> None:
+    """失败码在 `BUILTIN_SWITCH_CODES` 里时，把要清的那一层选择（`cache_denied_switch`）挂到 `error.params.switch`；
+    失败的就是 Tavotto 自己的解释器（清掉选择换不出别的）时不挂，失败卡不给按钮。"""
+    if error.get("code") not in BUILTIN_SWITCH_CODES:
+        return
+    switch = cache_denied_switch(
+        (plan.environment or {}).get("source", ""),
+        project_root=plan.project_root,
+        python=plan.interpreter,
+    )
+    if switch:
+        error.setdefault("params", {})["switch"] = switch
 
 
 def cache_denied_switch(source: str, *, project_root: str = "", python: str = "") -> str:
