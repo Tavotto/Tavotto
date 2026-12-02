@@ -9,20 +9,20 @@ type Preview = { url: string | null; loading: boolean; failed: boolean }
 const IDLE: Preview = { url: null, loading: false, failed: false }
 
 /** Archived SVG stays in image context; it is never an editable inline manifest. */
-export function useFigureSnapshotPreview(panel: PanelObject, enabled: boolean, capturedOwner?: PreviewOwner): Preview {
+export function useFigureSnapshotPreview(panel: PanelObject | undefined, enabled: boolean, capturedOwner?: PreviewOwner): Preview {
   const owner = useDocumentPreviewOwner(panel, capturedOwner)
-  const wanted = enabled && hasFigureSnapshotPreview(panel)
-  const reference = figureSnapshotPreviewIdentity(panel.figureSnapshot)
+  const wanted = enabled && !!panel && hasFigureSnapshotPreview(panel)
+  const reference = figureSnapshotPreviewIdentity(panel?.figureSnapshot)
   const active = owner.still()
   // 请求按**正文归属项目**发（`owner.pj`），不要求它就是此刻认领的项目：在 B 里打开
   // 仍然开着的 A 的最近排版时，服务端能从 A 取到归档。A 真关掉了的 409 由 API 层按
   // 请求项目判定（`noteProjectGone` 只认当前项目），不会把 B 甩回选择器；hook 落
   // `failed`，画布给「近似预览」角标。
-  const key = JSON.stringify([owner.key, panel.fileId, panel.overrides, reference])
+  const key = JSON.stringify([owner.key, panel?.fileId, panel?.overrides, reference])
   const [state, setState] = useState<Preview & { key: string | null }>({ ...IDLE, key: null })
 
   useEffect(() => {
-    if (!wanted || !active || reference === null) return
+    if (!panel || !wanted || !active || reference === null) return
     const input = structuredClone({ id: panel.fileId, patches: panel.overrides, reference: panel.figureSnapshot as FigureSnapshot })
     const controller = new AbortController()
     let url: string | null = null

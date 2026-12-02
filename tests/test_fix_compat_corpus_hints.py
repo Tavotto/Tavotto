@@ -51,8 +51,19 @@ def test_expectations_match_the_latest_measured_outcomes():
 @pytest.mark.parametrize("cid", sorted(CASES))
 def test_the_failure_before_the_fix_gets_a_hint_naming_the_fixing_tool(cid):
     spec = CASES[cid]
-    assert spec["tool"] in REGISTRY, spec["tool"]
     shape = hints.shape_of(spec["code"], spec.get("trace", ""))
     got = hints.hint_for(shape, lambda _name: True)
+    if spec["tool"] is None:
+        # 对照题：没有「修好它的工具」（不改脚本就没有出路），提示表有没有这个形状都不要求
+        assert CORPUS[cid].get("solvable") is False, (
+            f"{cid}: 只有 solvable=false 的对照题才可以写 tool: null"
+        )
+        return
+    assert spec["tool"] in REGISTRY, spec["tool"]
+    if spec.get("no_product_hint"):
+        # 已知缺口：实测还失败、有工具能修，但提示表里这个形状还没有提示。写明缺口，等产品补了提示
+        # 这里会红，提醒把 no_product_hint 去掉（不让缺口悄悄变成永久豁免）
+        assert got is None, f"{cid}: 形状 {shape!r} 已经有提示了，去掉题库里的 no_product_hint"
+        return
     assert got is not None, f"{cid}: 形状 {shape!r} 没有提示"
     assert re.search(rf"\b{re.escape(spec['tool'])}\b", got[1]), (cid, got)

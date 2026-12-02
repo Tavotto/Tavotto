@@ -1,7 +1,7 @@
 import { effectiveFillGradient, effectiveStrokeGradient, type ReadGradient } from './gradient'
-import { figureSnapshotFor } from './figureSnapshot'
-import { artifactRequestFields } from './artifactValidation'
 import { chartSourceFields } from './chartSource'
+import { figureOriginFields, figureOriginFor, figureSnapshotFor } from './figureSnapshot'
+import { artifactRequestFields } from './artifactValidation'
 import type { ExportClipPath, ExportObject } from './api'
 import { clipEntriesOf, groupMasks, groupNameMap, groupPathOf, isActiveMask } from './groupTree'
 import { maskAsPath } from './clipMask'
@@ -125,12 +125,17 @@ function toExportObject(o: CanvasObject, includePanelTitles: boolean): ExportObj
       return {
         ...box,
         type: 'panel',
-        ...(o.chart ? {
-          chart: o.chart,
-          chart_render_profile: o.chartFrame?.renderProfile ?? 'native-manifest/1' as const,
-        } : artifactRequestFields(o)),
-        ...chartSourceFields(o.chartSource),
+        ...(figureOriginFor(o) === undefined ? artifactRequestFields(o) : {}),
         id: o.fileId,
+        ...(o.chart
+          ? {
+              chart: structuredClone(o.chart),
+              // 坐标合同随面板走（/2 的 chartFrame）；/1 面板发既有字面量
+              chart_render_profile: o.chartFrame?.renderProfile ?? 'native-manifest/1',
+            }
+          : {}),
+        ...chartSourceFields(o.chartSource),
+        ...figureOriginFields(o),
         ...(includePanelTitles && o.name ? { bookmark_title: o.name } : {}),
         ...(figureSnapshotFor(o) ? { figure_snapshot: figureSnapshotFor(o) } : {}),
         overrides: o.overrides.length ? o.overrides : undefined,

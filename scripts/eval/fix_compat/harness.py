@@ -28,11 +28,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -94,6 +96,35 @@ def load_corpus() -> dict:
     return json.loads(CORPUS_JSON.read_text(encoding="utf-8"))
 
 
+def _rmtree(path: Path) -> None:
+    """先把只读文件（题库的 `readonly`）放开再删：Windows 上只读属性会让 rmtree 失败。
+
+    **符号链接一律跳过、只加写位**：chmod 会跟着链接走。被测项目里常有模型建的 venv（`.venv/bin/python` → uv / Homebrew 的
+    解释器）或指向 codex 的链接；旧写法 `chmod(0o644)` 曾把评测机上共用的 python3.13 与 codex 改成不可执行（2026-12-02 第七轮）。"""
+    if path.is_symlink():
+        path.unlink()
+        return
+    for p in path.rglob("*") if path.exists() else ():
+        if p.is_symlink() or not p.is_file():
+            continue
+        try:
+            mode = p.stat().st_mode
+            if not mode & stat.S_IWUSR:
+                p.chmod(mode | stat.S_IWUSR)
+        except OSError:
+            pass
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _write_file(p: Path, content) -> None:
+    """题库文件内容：字符串 = 文本；`{"base64": "..."}` = 二进制（图片等，题库里只存文本所以用 base64）。"""
+    p.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(content, dict):
+        p.write_bytes(base64.b64decode(content["base64"]))
+    else:
+        p.write_text(content, encoding="utf-8")
+
+
 def current_platform() -> str:
     """题库 `platforms` 用的平台名：windows / macos / linux。"""
     return {"win32": "windows", "darwin": "macos"}.get(sys.platform, "linux")
@@ -121,19 +152,22 @@ def skip_unsupported(corpus: dict, ids: list[str]) -> list[str]:
 
 
 def materialize(item: dict, dest: Path) -> None:
-    """题库条目 → 项目目录 dest（先清空）。"""
-    shutil.rmtree(dest, ignore_errors=True)
+    """题库条目 → 项目目录 dest（先清空）。
+
+    可选键：`executable`（相对路径列表，加可执行位；posix）、`readonly`（相对路径列表，只读：`chmod 0o444`，
+    Windows 上同样落成只读属性；root 下 chmod 拦不住写，对照题 output-file-readonly 在 root 下会「变好」）。"""
+    _rmtree(dest)
     dest.mkdir(parents=True)
-    for rel, text in item["files"].items():
-        p = dest / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding="utf-8")
-    for rel, text in (
+    for rel, content in item["files"].items():
+        _write_file(dest / rel, content)
+    for rel, content in (
         item.get("outside_files") or {}
     ).items():  # 项目文件夹之外的兄弟文件（不进哈希）
-        p = dest.parent / rel
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(text, encoding="utf-8")
+        _write_file(dest.parent / rel, content)
+    for rel in item.get("executable") or []:
+        (dest / rel).chmod(0o755)
+    for rel in item.get("readonly") or []:
+        (dest / rel).chmod(stat.S_IREAD)
 
 
 def hash_tree(root: Path) -> dict[str, str]:
@@ -924,9 +958,9 @@ def _one_run(cond: str, pid: str, item: dict, rep: int, timeout: int) -> dict:
     base = RUNS / cond / f"{pid}__{rep}"
     scratch = SCRATCH / f"{cond}-{pid}-{rep}"
     project = scratch / "project"
-    shutil.rmtree(scratch, ignore_errors=True)
+    _rmtree(scratch)
     work = base / "work"
-    shutil.rmtree(base, ignore_errors=True)
+    _rmtree(base)
     work.mkdir(parents=True)
     materialize(item, project)
     before = hash_tree(project)
@@ -1087,7 +1121,7 @@ def cmd_probe(args) -> None:
     for pid in ids:
         it = corpus[pid]
         base = RUNS / "probe" / pid
-        shutil.rmtree(base, ignore_errors=True)
+        _rmtree(base)
         (base / "work").mkdir(parents=True)
         materialize(it, base / "project")
         extra = fault_env(it, base / "wheelhouse")

@@ -746,8 +746,9 @@ the plan step has said so.
 * **What is sent for the plan.** To the AI connection you chose: the text of your
   instruction, which element you had selected (if any), and the same table of the
   figure's elements as above (labels, editable properties with their current values,
-  positions). Scripts, data, project files, paths and computer details are not sent
-  in this step. Instructions with attached reference images skip the plan step.
+  positions). Scripts, data values, project files, paths and computer details are not sent
+  in this step (apart from the short description of the data below). Instructions with attached reference images skip the plan step.
+* **What the data means.** To help the assistant check that the figure says what the data is, the plan request also carries a short description of the data behind each curve, worked out on your computer from the figure's script and the data files it reads: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values (for example, divides by the maximum). The data values themselves are not sent.
 * **Notes on the "After" picture (Premium).** When you write notes on the "After" picture of a plan and press *Redo with notes*, the text of each note and the element, area or whole figure it points at, the table of elements as they look after the previous version, and a short list of what the previous version changed are sent to the AI connection you chose. If the plan edits the script, that figure's script (as the previous version left it) is sent with them, the same as asking the assistant to edit the script. Nothing is sent until you press the button.
 * **Editing drawn objects on the canvas.** When the assistant edits the text, arrows,
   shapes and paths drawn on the canvas (not the figures inside it), it sends the AI

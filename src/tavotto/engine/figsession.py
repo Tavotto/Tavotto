@@ -877,10 +877,11 @@ def _svg_pair_owned(method, depth=0, cache=None) -> bool:
             return True
         # Tavotto 自己装的 `FigureBase.colorbar` 观察包装（`figcapture.install_colorbar_capture`）：`@wraps` 会把
         # `__module__` / `__qualname__` 抄成 matplotlib 的，所以按代码出处认，并核它闭包里的原方法。
-        # `Legend._init_legend_box` 的句柄观察包装（`figcapture.install_legend_capture`）同理
+        # `Legend._init_legend_box` 的句柄观察包装（`figcapture.install_legend_capture`）同理；`Axes.plot` 等的
+        # 「数据含义」观察包装（`figcapture.install_data_meaning_capture`，包装函数 `axes_call`）也一样
         if (
             method.__globals__ is vars(figcapture)
-            and method.__code__.co_name in ("colorbar", "init_legend_box")
+            and method.__code__.co_name in ("colorbar", "init_legend_box", "axes_call")
             and "original" in method.__code__.co_freevars
         ):
             cells = dict(zip(method.__code__.co_freevars, method.__closure__ or ()))
@@ -1882,6 +1883,7 @@ class LiveFigureSession:
         # 有效预览。临时名不以 `.svg` 结尾，任何按后缀找预览的人都看不到它。
         svg_part = self.out_dir / f".{stem}.svg.part"
         man_part = self.out_dir / f".{stem}.json.part"
+        meaning_part = self.out_dir / f".{stem}{figcapture.DATA_MEANING_SUFFIX}.part"
         dpi = preview_dpi or self.preview_dpi
 
         def _save(_plan) -> int:
@@ -1906,6 +1908,7 @@ class LiveFigureSession:
         except BaseException:
             self._discard_parts(svg_part, man_part)
             raise
+        self._stage_data_meaning(state, man, meaning_part)
         if timings is not None:
             # 保留 manifest_ms 的既有语义（准备 + 最终 SVG 几何，包括作用域退出）；
             # 新键只增加诊断，不改变协议版本或图形/布局的任何流程。
@@ -1937,8 +1940,28 @@ class LiveFigureSession:
             )
             return man, svg_part, man_part, svg_part.stat().st_size
         except BaseException:
-            self._discard_parts(svg_part, man_part)
+            self._discard_parts(svg_part, man_part, meaning_part)
             raise
+
+    @staticmethod
+    def _stage_data_meaning(state, man, part: Path) -> None:
+        """「数据含义」单独文件（ADR 0219 §九）：认出了才写临时件，**什么都没认出就不留任何东西**（上一次留下的临时件也撤掉）。
+        不进 manifest；观察失败只是没有这个文件，不拖垮出图。"""
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        try:
+            payload = figcapture.data_meaning_payload(state, man)
+            if payload is not None:
+                part.write_text(
+                    json.dumps(payload, ensure_ascii=False, sort_keys=True), encoding="utf-8"
+                )
+        except Exception:  # noqa: BLE001 — 事实只是辅助
+            try:
+                part.unlink()
+            except OSError:
+                pass
 
     def _publish_staged(self, stem, staged) -> dict:
         """发布段：SVG、manifest、完成记录同一代（`figcapture.publish_preview`），最后返回 manifest。
@@ -1947,6 +1970,8 @@ class LiveFigureSession:
         原封不动，这里只清掉自己的临时件。
         """
         man, svg_part, man_part, svg_bytes = staged
+        meaning_part = self.out_dir / f".{stem}{figcapture.DATA_MEANING_SUFFIX}.part"
+        extra = {figcapture.DATA_MEANING_SUFFIX: meaning_part} if meaning_part.exists() else None
         try:
             with self.real_output():
                 figcapture.publish_preview(
@@ -1956,9 +1981,10 @@ class LiveFigureSession:
                     man_part,
                     svg_bytes,
                     capabilities=PREVIEW_CAPABILITIES,
+                    extra_parts=extra,
                 )
         except BaseException:
-            self._discard_parts(svg_part, man_part)
+            self._discard_parts(svg_part, man_part, meaning_part)
             raise
         self._manifest_cache[stem] = man
         return man

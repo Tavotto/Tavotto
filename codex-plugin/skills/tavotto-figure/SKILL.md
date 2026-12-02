@@ -28,8 +28,7 @@ description: 画 matplotlib 论文级图表，并用 Tavotto 继续微调（拖�
    **不要默认让所有人执行 `codex plugin add`**），然后要求**新开会话**（或按宿主要求重载 MCP），然后**停止**；
    不要在旧会话里继续假装工具可用。
 5. 发现更新（回包带 `update`，或交接 JSON 带 `update`）：当前任务照常完成，只在收尾提醒一次，按
-   `update.message` 转述（Codex：`codex plugin marketplace upgrade tavotto`），不自动升级、不反复提醒；
-   其他宿主的升级命令见 `references/first-run-and-recovery.md`。
+   `update.message` 转述（Codex：`codex plugin marketplace upgrade tavotto`），不自动升级、不反复提醒。
 6. 检查或恢复失败：报告结构化错误与下一步，不循环重试，不退回源码构建。
 
 ## 什么情况下读哪份 reference
@@ -46,6 +45,7 @@ description: 画 matplotlib 论文级图表，并用 Tavotto 继续微调（拖�
 | 用户要改的东西鼠标改不了、大图 / 多图打开、改过脚本之后刷新 | `references/compatibility.md`（能改 / 必须回代码改） |
 | 往组图排版上加标注、改已有的箭头 / 文字 / 形状 | `references/layout-annotate.md` |
 | 画机理示意图 | `references/mechanism-diagram.md` |
+| 给了参考图、要照着画 | `references/reference-replicate.md` |
 | 「按你的建议改」 | `references/suggest-todos.md` |
 
 普通画图任务只读前一行；故障与交接文档**用到才读**。

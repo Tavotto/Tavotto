@@ -158,6 +158,8 @@ class Msg:
     results: list[ToolResult] = field(default_factory=list)
     # Interrupted reasoning is temporary handoff state, never a tool operation.
     recovery_state: bool = False
+    #: 随这条 user 消息一起发的图片（只有 `role == "user"` 用；默认空 = 与以前逐字相同）。图只在这一次请求里，不落盘
+    images: list[Image] = field(default_factory=list)
 
 
 def truncated_continuation(wire: str, turn: Turn) -> Turn | None:
@@ -421,7 +423,23 @@ class AnthropicWire:
         msgs: list[dict] = []
         for m in history:
             if m.role == "user":
-                msgs.append({"role": "user", "content": [{"type": "text", "text": m.text}]})
+                msgs.append(
+                    {
+                        "role": "user",
+                        "content": [{"type": "text", "text": m.text}]
+                        + [
+                            {
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": img.mime_type,
+                                    "data": img.data,
+                                },
+                            }
+                            for img in m.images
+                        ],
+                    }
+                )
             elif m.role == "assistant" and m.turn is not None:
                 msgs.append(
                     {"role": "assistant", "content": _replay_items(m.turn, "tool_use", "input")}
@@ -597,7 +615,20 @@ class OpenAIChatWire:
         msgs: list[dict] = [{"role": "system", "content": system}]
         for m in history:
             if m.role == "user":
-                msgs.append({"role": "user", "content": m.text})
+                msgs.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            [{"type": "text", "text": m.text}]
+                            + [
+                                {"type": "image_url", "image_url": {"url": img.url}}
+                                for img in m.images
+                            ]
+                            if m.images
+                            else m.text
+                        ),
+                    }
+                )
             elif m.role == "assistant" and m.turn is not None:
                 a: dict[str, Any] = {
                     "role": "assistant",
@@ -756,7 +787,20 @@ class OpenAIResponsesWire:
         items: list[Any] = []
         for m in history:
             if m.role == "user":
-                items.append({"role": "user", "content": m.text})
+                items.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            [{"type": "input_text", "text": m.text}]
+                            + [
+                                {"type": "input_image", "image_url": img.url, "detail": "auto"}
+                                for img in m.images
+                            ]
+                            if m.images
+                            else m.text
+                        ),
+                    }
+                )
             elif m.role == "assistant" and m.turn is not None:
                 items += _replay_items(m.turn, "function_call", "arguments")
             elif m.role == "tool":
