@@ -52,7 +52,8 @@ _HELP_ONLY = frozenset({"--version", "-V", "-h", "--help", "help", "version"})
 
 #: 包装器的选项语法：`flags` 不带值的短选项（整词匹配），`values` 带值的短选项（值在下一个词，或贴在后面写 `-n5` 当 `attach` 里有它），
 #: `long_flags` / `long_values`（`--x=V` 或 `--x V`），`numeric`：`-10` 这种数字选项，`positional`：选项之后、程序之前固定的位置参数个数，
-#: `assign`：之后可有任意个 `NAME=VALUE`。**认不出的选项一律按「分析不了」处理 → 整条拒**（宁可对带冷门选项的包装器多拦一次）。
+#: `assign`：之后可有任意个 `NAME=VALUE`；`long_optional`：值可有可无的长选项（GNU `--eof[=END]`），**只有写成 `--x=V` 才带值**，
+#: 不带 `=` 时下一个词就是程序（#2496 Codex：`xargs --eof pip install numpy` 曾把 pip 当成 --eof 的值吞掉）。**认不出的选项一律按「分析不了」处理 → 整条拒**（宁可对带冷门选项的包装器多拦一次）。
 _WRAP: dict[str, dict] = {
     "env": {
         "flags": {"-i", "-0", "-v", "-"},
@@ -80,7 +81,8 @@ _WRAP: dict[str, dict] = {
         "long_values": {"--format", "--output"},
     },
     "xargs": {
-        "flags": {"-0", "-r", "-t", "-p", "-x", "-o"},
+        # `-i` / `-e` / `-l` 是值可有可无的短选项（GNU `-i[R]` `-e[END]` `-l[N]`）：单写就是无值，值只能贴在后面
+        "flags": {"-0", "-r", "-t", "-p", "-x", "-o", "-i", "-e", "-l"},
         "values": {"-I", "-n", "-L", "-P", "-d", "-E", "-s", "-a"},
         "attach": {"-I", "-i", "-n", "-L", "-P", "-d", "-E", "-e", "-l", "-s", "-a"},
         "long_flags": {
@@ -92,15 +94,13 @@ _WRAP: dict[str, dict] = {
             "--open-tty",
         },
         "long_values": {
-            "--replace",
             "--max-args",
-            "--max-lines",
             "--max-procs",
             "--delimiter",
-            "--eof",
             "--max-chars",
             "--arg-file",
         },
+        "long_optional": {"--replace", "--eof", "--max-lines"},
     },
     "arch": {
         "flags": {
@@ -232,6 +232,7 @@ def _skip_wrapper(cur: list[str]) -> list[str] | None:
     flags, values = spec.get("flags", set()), spec.get("values", set())
     attach, numeric = spec.get("attach", set()), spec.get("numeric", False)
     long_flags, long_values = spec.get("long_flags", set()), spec.get("long_values", set())
+    long_optional = spec.get("long_optional", set())
     i = 1
     while i < len(cur):
         tok = cur[i]
@@ -242,6 +243,8 @@ def _skip_wrapper(cur: list[str]) -> list[str] | None:
             name, eq, _ = tok.partition("=")
             if name in long_flags and not eq:
                 i += 1
+            elif name in long_optional:
+                i += 1  # 值只能用 `=` 贴着写；没有 `=` 时下一个词就是程序
             elif name in long_values:
                 if prog == "env" and name == "--split-string":
                     value = (
