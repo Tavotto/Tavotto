@@ -7,9 +7,9 @@
 <!-- agents-route
 sheet: packaging/AGENTS.md
 order: 30
-改到: `scripts/build_worker_runtime.py`、`scripts/codesign_macos.py`、`packaging/tavotto.spec`、`scripts/smoke_app.py`、`tavotto-cli`
-主题: 内置 runtime 的构建链、macOS 签名、CLI 双入口、冒烟 → `bundled-runtime-build-and-signing.md`
-必守要点: 构建三道闸漏一道就发出不能渲染的包；签名验收只走 `codesign_macos.py`；GUI exe 不当 CLI 调；冒烟不许借解释器
+改到: `scripts/build_worker_runtime.py`、`scripts/codesign_macos.py`、`scripts/ci/windows_pe_signing.py`、`packaging/tavotto.spec`、`scripts/smoke_app.py`、`tavotto-cli`
+主题: runtime 构建链、macOS / Windows 逐个签名、CLI 双入口、冒烟 → `bundled-runtime-build-and-signing.md`
+必守要点: 三道闸漏一道就发不能渲染的包；验签只走 `codesign_macos.py` / `windows_pe_signing.py`；GUI exe 不当 CLI；冒烟不借解释器
 -->
 
 - **构建链的三道闸**（漏一道就会安静地发出「装完不能渲染」的包）：
@@ -26,6 +26,13 @@ order: 30
   最终再展开验同 sidecar Team ID、timestamp/runtime、架构/minOS；生成固定资源 manifest 后才能封 .app
   （ADR 0111 2026-10-04 修订）。原产品锁不改，重试原料仍核原 SHA / size。最终 .app 冒烟还必须从 frozen
   sidecar 真供应这份归档并建 managed venv / ensurepip，不能拿内置渲染 runtime 的冒烟替它交差。
+- **Windows 签名（ADR 0228）**：智能应用控制逐个检查进程装载的原生文件，只签外层安装包挡不住内置 runtime 的
+  `.pyd` 被拦（TVD-4H2M）。最终安装树里每一个 PE 要么带上游闭集（PSF、微软运行库）的有效签名，要么由本项目证书签名；
+  判据的主语是文件字节（PE 头 + 证书表），不看扩展名。`desktop-tauri.yml` 的 Windows 腿：`dist/Tavotto` 在冒烟**之前**签（S1）并
+  逐个复验，冒烟跑在签过名的字节上；**只在签名路径上**把 `tauri build` 拆成编译 / 打包两步（其余构建照旧单步，两边 if 互补），中间预热签名会话（S2），打包器经 signCommand
+  （`windows_pe_signing.py sign-one`）签壳、NSIS 插件、卸载程序与安装包；最后 7z 解开要上传的安装包、逐个 PE 再判一遍。
+  种子只进 S1 / S2 两步，打包那一步只拿会话目录路径。上游闭集与豁免表都是脚本常量，改它们 = 放宽判据，交维护者。
+  看护：`tests/test_windows_pe_signing.py`、`tests/test_release_workflow_contract.py`（Windows Authenticode 一组）。
 - **macOS .app 里不许有 Tauri 复制出来的重复二进制**：PyInstaller 的 `dist/Tavotto` 用相对符号链接让同一份库只存一次
   （Python 解释器库 ×3、libqpdf ×2、PIL `.dylibs` ×2……），`tauri build` 搬 `bundle.resources` 时把文件链接解引用成真拷贝、
   目录链接（`Versions/Current`）丢掉。`scripts/relink_macos_symlinks.py relink` 在 tauri build 之后、**签名之前**把链接还原

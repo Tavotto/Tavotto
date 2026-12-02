@@ -21,6 +21,8 @@ Windows 安装包一直没有 Authenticode 签名。原计划的 SignPath Founda
 
 ## 决定
 
+> 2026-12-01：签名范围与拓扑由 [ADR 0228](0228-windows-inner-binary-signing.md) 修订（签内层、安装包经 signCommand 签）；本节其余（工具、环境、开关与豁免）不变。
+
 ### 一、工具：ssign 0.1.11（从 crates.io 源码按锁文件编）
 
 [ssign](https://github.com/Le-Syl21/ssign)（MIT，作者与 Certum 无关）直接走 HTTPS 调 SimplySign 云接口：登录、取证书、把 Authenticode
@@ -60,6 +62,8 @@ release.yml ─workflow_call→ desktop-tauri.yml::build（matrix）
   `vars.WINDOWS_UNSIGNED_WAIVER_TAG` 按 tag 点名的豁免**保留**（二维码或种子没到位时，下一版仍可按老办法发未签名版）。开关关着时本 PR 是空操作。
 - **签名范围**：只签用户下载的 NSIS 外层安装包，与原 SignPath 配置（只签 `Tavotto-${version}-Windows-Setup.exe`）一致。
   壳、sidecar、workerd 等内层 exe 不签：要签就得在 Tauri 打包**之前**签，是另一种拓扑，另立决定。
+  **2026-12-01 修订：由 [ADR 0228](0228-windows-inner-binary-signing.md) 取代**——最终安装树里每一个 PE 要么带上游闭集内发布者的有效签名、要么由本证书签名；
+  安装包改由 Tauri 打包器经 signCommand 签，上面拓扑图里打包之后的「签名」一步随之删掉（S1 / S2 两步拿种子，见 0228）。
 - **Release 正文**：`release-publish.yml` 的签名披露按 `vars.CERTUM_SIGNING_ENABLED` 分岔，开着才写「已签名」。
 
 ### 三、高级版（0198）
