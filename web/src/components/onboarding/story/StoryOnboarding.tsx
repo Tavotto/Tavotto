@@ -36,6 +36,7 @@ import {
   stationOf,
   stepAfter,
   stepBefore,
+  TASK_ROW_NARROW_QUERY,
   TASK_TIER_QUERY,
   taskLayoutOf,
   taskTierOf,
@@ -369,9 +370,10 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
   // 高级版那一行：与左轨 / 设置里高级版入口同一个判据（`licenseVisible`）；进助手站时还没读过许可状态就读一次（纯本机读取）
   const licenseStatus = useLicenseStore((st) => st.status)
   const proVisible = licenseVisible(licenseStatus)
+  // 进引导时就读一次许可状态（纯本机读取）：到助手站时第一层的行数（3 或 4）与四件事的档位已经定了，不在首帧之后跳一行
   useEffect(() => {
-    if (step === 'assistant' && useLicenseStore.getState().status === null) void useLicenseStore.getState().load()
-  }, [step])
+    if (useLicenseStore.getState().status === null) void useLicenseStore.getState().load()
+  }, [])
   const taskTier = useTaskTier(proVisible)
   // 连接区此刻在哪一层（收起成「已连接」一行时算第一层）：第三层里表单的「连接」是唯一实心按钮，主按钮让位；高级版那一层不出外发说明
   const [connectLayer, setConnectLayer] = useState<LayerKind>('root')
@@ -600,7 +602,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
         </div>
 
         {/* 最底一行：左边「跳过，直接进入工作台」，右边（助手站）「示例播放中 / 重播示例」，同一基线左右对位 */}
-        <div className="flex items-baseline justify-between gap-4">
+        <div data-story-bottom="" className="mt-3 flex items-baseline justify-between gap-4">
           <button
             type="button"
             data-story-leave=""
@@ -718,7 +720,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
     }
   }, [station, key, finished, stations]) // eslint-disable-line react-hooks/exhaustive-deps -- `shown` 每次渲染新建，它读的结果已折进 `key`
   return (
-    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-1 items-start pb-4 text-sm whitespace-nowrap [@media(max-height:600px)]:pb-3">
+    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-1 items-start pb-4 text-sm whitespace-nowrap [@media(max-height:859px)]:pb-6">
       {stations.map((s, i) => {
         const past = i < cur
         const now = i === cur
@@ -849,16 +851,17 @@ function OptionRow({
 function AssistantTasks({ active, tier, dataFigure }: { active: AssistantTaskId | null; tier: TaskTier; dataFigure: boolean }) {
   const { t } = useTranslation('dialogs')
   const tasks = assistantTasksOf({ data_figure: dataFigure })
-  const { cols, hint } = taskLayoutOf(tier, tasks.length)
+  const narrowRow = useMediaQuery(TASK_ROW_NARROW_QUERY)
+  const { cols, hint } = taskLayoutOf(tier, tasks.length, narrowRow)
   return (
     <ul
       data-story-tasks=""
       data-tier={tier}
       data-cols={cols}
       aria-label={t('onboarding.story.assistant.tasksLabel')}
-      // 一行档：各格的名称顺着排成一行（不拆开名称），窄到放不下时整格换到下一行
-      className={cn('mt-5 [@media(max-height:720px)]:mt-2', tier === 'row' ? 'flex flex-wrap gap-x-4 gap-y-0.5' : 'grid gap-x-4 gap-y-3 [@media(max-height:859px)]:gap-y-2')}
-      style={tier === 'row' ? undefined : { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
+      // 一行档：一行排开、名称不拆；左栏窄到放不下四个时是 2×2 的纯名称（`taskLayoutOf`），不折成 3 + 1
+      className={cn('mt-5 grid [@media(max-height:720px)]:mt-2', tier === 'row' ? 'gap-x-4 gap-y-0.5' : 'gap-x-4 gap-y-3 [@media(max-height:859px)]:gap-y-2')}
+      style={{ gridTemplateColumns: tier === 'row' && cols === tasks.length ? `repeat(${cols}, auto)` : `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {tasks.map((x) => (
         <li key={x.id} data-story-task={x.id} data-active={active === x.id || undefined} className={cn('flex min-w-0', tier === 'row' ? 'shrink-0' : 'items-start gap-2.5')}>
@@ -941,6 +944,21 @@ function ConnectArea({ connected, pro, onLayerChange }: { connected: string | nu
 }
 
 /** 四件事的高度档：按窗口高度（媒体查询）。没有 `matchMedia` 的环境（老内核、jsdom）按最高一档处理 */
+/** 一条媒体查询此刻是否成立（没有 `matchMedia` 的环境按不成立） */
+function useMediaQuery(query: string): boolean {
+  const read = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(query).matches
+  const [on, setOn] = useState(read)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const mq = window.matchMedia(query)
+    const sync = () => setOn(mq.matches)
+    sync()
+    mq.addEventListener?.('change', sync)
+    return () => mq.removeEventListener?.('change', sync)
+  }, [query])
+  return on
+}
+
 function useTaskTier(proRow: boolean): TaskTier {
   const read = () => {
     const mm = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null

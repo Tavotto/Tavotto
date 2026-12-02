@@ -349,8 +349,10 @@ export function taskTierOf(matches: (query: string) => boolean, proRow = false):
   return 'full'
 }
 /** 这一档怎么排：几列、带不带说明。四格两两成行；三格（第一格不列时）也是两列（2 + 1，不排成与连接区同构的一列）；`row` 档排成一行 */
-export function taskLayoutOf(tier: TaskTier, count: number): { cols: number; hint: boolean } {
-  if (tier === 'row') return { cols: count, hint: false }
+/** 左栏窄到「一行四个」名称放不下的窗口宽度（左栏 36%、最小 380px 时）：这时最矮一档改成 2×2 的纯名称，不折成 3 + 1 */
+export const TASK_ROW_NARROW_QUERY = '(max-width: 1100px)'
+export function taskLayoutOf(tier: TaskTier, count: number, narrowRow = false): { cols: number; hint: boolean } {
+  if (tier === 'row') return { cols: narrowRow && count === 4 ? 2 : count, hint: false }
   return { cols: Math.min(2, count), hint: tier === 'full' }
 }
 

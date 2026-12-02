@@ -52,13 +52,14 @@ function SubscriptionRow({
       </li>
     )
   return (
-    <li data-connect-starter="subscription" className="flex gap-3 px-4 py-2">
+    <li data-connect-starter="subscription" className="flex gap-3 px-4 py-2 [@media(max-height:720px)]:py-1">
       <span aria-hidden className="flex min-h-9 shrink-0 items-center">
         {icon}
       </span>
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex min-h-9 items-center gap-3">
-          <span className="min-w-0 flex-1 text-base font-medium text-ink">{label}</span>
+        {/* 一行放不下「短句 + 按钮」时按钮换到第二行、与短句起点左对齐；短句与按钮文字都不改、不折 */}
+        <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="min-w-0 flex-1 text-base font-medium whitespace-nowrap text-ink">{label}</span>
           <span className="flex shrink-0 items-center gap-2">{button}</span>
         </div>
         {hint && <div className="pt-1">{hint}</div>}

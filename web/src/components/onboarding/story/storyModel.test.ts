@@ -343,6 +343,9 @@ describe('助手站：主按钮、四件事、高度档', () => {
     expect(taskLayoutOf('full', 3)).toEqual({ cols: 2, hint: true })
     expect(taskLayoutOf('names', 3)).toEqual({ cols: 2, hint: false })
     expect(taskLayoutOf('row', 3)).toEqual({ cols: 3, hint: false })
+    // 左栏窄（窗宽 ≤1100）时一行放不下四个：2×2 的纯名称，不折成 3 + 1；三格仍一行
+    expect(taskLayoutOf('row', 4, true)).toEqual({ cols: 2, hint: false })
+    expect(taskLayoutOf('row', 3, true)).toEqual({ cols: 3, hint: false })
   })
   it('第一层的外发说明优先：1024 × 680 收成一行（只留名称）；没有高级版行时 1280 × 800 起带说明，有高级版行时 860 起', () => {
     const at = (h: number, pro = false) => taskTierOf((q) => h <= Number(/max-height: (\d+)px/.exec(q)![1]), pro)

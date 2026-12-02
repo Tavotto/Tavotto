@@ -48,7 +48,14 @@ async function fakeCaps(page, connected = false) {
   return page
     .evaluate(async (withConn) => {
       const m = await import('/src/components/settings/testCaps.ts')
-      return m.connectCapsOf(withConn ? [m.connection('deepseek', { label: 'DeepSeek' })] : [], { data_figure_enabled: true })
+      const caps = m.connectCapsOf(withConn ? [m.connection('deepseek', { label: 'DeepSeek' })] : [], { data_figure_enabled: true })
+      // 1.0 默认（SIWC 开）：ChatGPT 那一家走「Continue with ChatGPT」（夹具里那一家是旧的命令行登录，按钮文字是「登录」）
+      caps.vendors = caps.vendors.map((v) =>
+        v.id === 'chatgpt'
+          ? { ...v, connect: 'siwc', methods: [{ id: 'chatgpt:siwc', kind: 'siwc', label_key: 'method.chatgptPlan', connection_id: 'siwc:chatgpt', available: true }] }
+          : v,
+      )
+      return caps
     }, connected)
     .then((caps) => ({ ...caps, data_figure_enabled: process.env.STORY_DATA_FIGURE !== '0' }))
 }
@@ -57,15 +64,67 @@ let TIER_NAMES = 799
 let TIER_NAMES_PRO = 859
 let TIER_ROW = 719
 
+/**
+ * 舞台里那张图：画布坐标下的大小（即画布缩放），以及在屏幕上是否完整落在画布可见区（画布减去右栏）与舞台画框里
+ */
+async function stageFigure(page) {
+  const f = page.frames().find((x) => x.url().includes('stage=1'))
+  if (!f) return null
+  const inner = await f.evaluate(() => {
+    const st = document.querySelector('[data-canvas-stage]')?.getBoundingClientRect()
+    // 画布上最大的那个对象就是那张图（离线版的精修会在图上放一段文字，它也是一个对象）
+    const fig = [...document.querySelectorAll('[data-canvas-stage] [data-object-id]')]
+      .map((e) => e.getBoundingClientRect())
+      .sort((a, b) => b.width * b.height - a.width * a.height)[0]
+    const insp = document.querySelector('[data-inspector-panel]')?.getBoundingClientRect()
+    if (!st || !fig) return null
+    const right = Math.min(st.right, insp ? insp.left : st.right)
+    return { inside: fig.left >= st.left - 1 && fig.top >= st.top - 1 && fig.right <= right + 1 && fig.bottom <= st.bottom + 1, fig: [fig.left, fig.top, fig.right, fig.bottom] }
+  })
+  if (!inner) return null
+  return page.evaluate((r) => {
+    const ifr = document.querySelector('[data-story-window] iframe')
+    const box = ifr.getBoundingClientRect()
+    const k = box.width / ifr.offsetWidth
+    const frame = document.querySelector('[data-story-frame]')?.getBoundingClientRect() ?? box
+    const [l, t, rr, b] = r.fig.map((v, i) => (i % 2 === 0 ? box.left : box.top) + v * k)
+    const inFrame = l >= frame.left - 1 && t >= frame.top - 1 && rr <= frame.right + 1 && b <= frame.bottom + 1 && rr <= window.innerWidth + 1 && b <= window.innerHeight + 1
+    // 大小按画布自己的坐标比（镜头会改 iframe 的显示比例，那是取景，不是图的缩放）；可见性按屏幕上的画框判
+    return { inside: r.inside && inFrame, w: Math.round(r.fig[2] - r.fig[0]), h: Math.round(r.fig[3] - r.fig[1]) }
+  }, inner)
+}
+
+/** 等图停稳（连续两次量到同样大小）再量：换站时镜头有一段过渡 */
+async function settledFigure(page) {
+  let last = null
+  for (let i = 0; i < 30; i++) {
+    await page.waitForTimeout(300)
+    const now = await stageFigure(page)
+    if (now && last && now.w === last.w && now.h === last.h && now.inside === last.inside) return now
+    last = now
+  }
+  return last
+}
+
+let refineFigure = null
 async function walkToAssistant(page) {
+  refineFigure = null
   const deadline = Date.now() + 60_000
   // 「从数据到图」关着时第一站没有两选一（只有脚本路）
   if (await page.locator('[data-story-option="data"]').count()) await page.click('[data-story-option="data"]')
   while (Date.now() < deadline) {
     const step = await page.getAttribute('[data-story-step]', 'data-story-step')
     if (step === 'assistant') return true
+    // 精修站：记下那张图的大小（助手站演示前后要与它一致）
     const skip = page.locator('[data-story-skip-step]')
     if (await skip.isVisible().catch(() => false)) {
+      // 精修站（离线版，「跳过这一步」出现了）：先记下那张图停稳后的大小，助手站演示前后要与它一致
+      if (step === 'refine' && !refineFigure) {
+        // 退回离线版之后精修站的镜头还要对齐一阵（图平移 / 缩进镜头里的画布那一段）：等它走完再量
+        await page.waitForTimeout(6000)
+        refineFigure = await settledFigure(page)
+        if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${page.viewportSize().width}x${page.viewportSize().height}-refine.png` })
+      }
       await skip.click()
       continue
     }
@@ -90,6 +149,7 @@ async function walkToAssistant(page) {
 async function measure(page) {
   return page.evaluate(() => {
     const q = (s) => document.querySelector(s)
+    const rectOf = (s) => q(s)?.getBoundingClientRect() ?? null
     const story = q('[data-story]')
     const layerScroll = q('[data-connect-layered="root"] [data-connect-layer-scroll]')
     const left = q('[data-story-left]')
@@ -149,6 +209,20 @@ async function measure(page) {
         noteBox.bottom <= stepBox.bottom + 1 &&
         noteBox.bottom <= leftBox.bottom + 1 &&
         noteBox.bottom <= window.innerHeight,
+      // 标题与站名线路下的小字（各站结果）：标题上沿要在最低的那行小字下面（不重叠）
+      titleGap: (() => {
+        const h1 = rectOf('[data-story-step] h1')
+        const results = [...document.querySelectorAll('[data-story-station-result]')].map((e) => e.getBoundingClientRect().bottom)
+        if (!h1 || results.length === 0) return null
+        return Math.round(h1.top - Math.max(...results))
+      })(),
+      // 最底一行与它上面的脚注之间的空隙
+      bottomGap: (() => {
+        const bottom = rectOf('[data-story-bottom]')
+        const notes = [...document.querySelectorAll('[data-connect-outbound]')].map((e) => e.getBoundingClientRect()).filter((r) => r.height > 0)
+        if (!bottom || notes.length === 0) return null
+        return Math.round(bottom.top - Math.max(...notes.map((r) => r.bottom)))
+      })(),
       outboundH: Math.round(noteBox?.height ?? 0),
       leftScroll: left.scrollHeight - left.clientHeight,
       stepScroll: stepEl.scrollHeight - stepEl.clientHeight,
@@ -229,6 +303,25 @@ try {
       process.exit(2)
     }
     const big = w >= 1024 && h >= 680
+    if (m.titleGap != null && m.titleGap < 6) problems.push(`标题与站名下的小字之间不足 6px（${m.titleGap}px）`)
+    if (big && m.bottomGap != null && m.bottomGap < 12) problems.push(`最底一行与脚注之间不足 12px（${m.bottomGap}px）`)
+    // 助手站舞台：图完整落在画布可见区里，缩放与精修站一致；演示放完之后再量一次（演示前后不跳缩放）
+    {
+      await page.waitForTimeout(1500)
+      const start = await settledFigure(page)
+      if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-assistant-start.png` })
+      await page.waitForTimeout(Number(process.env.STORY_DEMO_WAIT ?? 16000))
+      const done = await stageFigure(page)
+      if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-assistant-done.png` })
+      for (const [tag, fig] of [['演示开始', start], ['演示之后', done]]) {
+        if (!fig) problems.push(`助手站${tag}：量不到舞台里的图`)
+        else {
+          if (!fig.inside) problems.push(`助手站${tag}：图没有完整落在画布可见区里`)
+          if (refineFigure && (Math.abs(fig.w - refineFigure.w) > 2 || Math.abs(fig.h - refineFigure.h) > 2))
+            problems.push(`助手站${tag}：图的大小与精修站不一致（${fig.w}×${fig.h} vs ${refineFigure.w}×${refineFigure.h}）`)
+        }
+      }
+    }
     const wantRows = process.env.STORY_PRO === '0' ? 3 : 4
     const wantTasks = process.env.STORY_DATA_FIGURE === '0' ? 3 : 4
     if (FAKE && m.rootRows !== wantRows) problems.push(`连接区第一层应有 ${wantRows} 行（有 ${m.rootRows} 行）`)
@@ -241,7 +334,9 @@ try {
     if (m.tier !== tierFor(h)) problems.push(`四件事用了 ${m.tier} 档，按高度应为 ${tierFor(h)}`)
     if (m.tier === 'full' && m.hints !== m.taskCount) problems.push(`full 档应每格都有说明（${m.hints}/${m.taskCount}）`)
     if (m.tier !== 'full' && m.hints !== 0) problems.push(`${m.tier} 档不应有说明行（有 ${m.hints} 行）`)
-    if (m.tier === 'row' && Number(m.cols) !== m.taskCount) problems.push(`row 档应一行排开（${m.cols} 列 / ${m.taskCount} 格）`)
+    // 最矮一档：一行排开；左栏窄（窗宽 ≤1100）时四格改成 2×2 的纯名称（不折成 3 + 1）
+    const rowCols = w <= 1100 && m.taskCount === 4 ? 2 : m.taskCount
+    if (m.tier === 'row' && Number(m.cols) !== rowCols) problems.push(`row 档应为 ${rowCols} 列（${m.cols} 列 / ${m.taskCount} 格）`)
     if (m.tier !== 'row' && Number(m.cols) !== 2) problems.push(`${m.tier} 档应两列（${m.cols} 列）`)
     if (m.hintBad.length) problems.push(`四件事说明没落在两行内或末行太短：${m.hintBad.join('；')}`)
     if (LOCALE.startsWith('zh') && m.splitJiaoGei) problems.push(`标题把「交给」拆到两行（${m.h1Lines.join(' / ')}）`)
@@ -305,7 +400,7 @@ try {
     }
 
     console.log(
-      `${w}x${h}  tier=${m.tier} cols=${m.cols} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
+      `${w}x${h}  tier=${m.tier} cols=${m.cols} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
     )
     if (problems.length) failed++
     await ctx.close()

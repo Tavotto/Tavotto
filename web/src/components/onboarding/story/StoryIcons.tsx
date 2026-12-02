@@ -232,7 +232,7 @@ export function StoryGlyph({ kind, size = 'row' }: { kind: StoryGlyphKind; size?
     <svg
       viewBox="0 0 48 36"
       data-story-glyph={kind}
-      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-9 w-12' : 'h-[22px] w-[29px]'}`}
+      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-9 w-12 max-[1100px]:h-7 max-[1100px]:w-9' : 'h-[22px] w-[29px]'}`}
       fill="none"
       aria-hidden
     >
