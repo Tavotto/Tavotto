@@ -74,6 +74,27 @@ def write(root: Path, rel: str, data: bytes) -> Path:
 # ── 盘点 ────────────────────────────────────────────────────────────────────
 
 
+def _say(text: str) -> None:
+    """把诊断行写到真实 stdout，非 ASCII 一律转义。
+
+    托管 Windows runner 的 stdout 是 cp1252：`capsys.disabled()` 下直接 print 中文（或简体中文系统上的签名者主题、
+    路径）会以 UnicodeEncodeError 收场——断言还没跑，用例就红了（#2504 的合并组就是这样被踢的；Lab 的控制台是
+    UTF-8，所以那里看不出来）。"""
+    sys.stdout.write(text.encode("ascii", "backslashreplace").decode("ascii") + "\n")
+
+
+def test_say_survives_a_cp1252_stdout(monkeypatch):
+    """`_say` 的看护：英文区域的 Windows runner 上 stdout 是 cp1252，中文与简体中文系统的签名者主题都要能写出去。"""
+    import io
+
+    raw = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(raw, encoding="cp1252", errors="strict"))
+    _say("[必跑] 样本 CN=万佳奇, S=湖北省")
+    sys.stdout.flush()
+    out = raw.getvalue().decode("ascii")
+    assert out.startswith("[\\u5fc5\\u8dd1]") and "CN=" in out and out.endswith("\n")
+
+
 def test_inventory_reads_bytes_not_extensions(tmp_path):
     write(tmp_path, "a/core.pyd", make_pe(bits=64))
     write(tmp_path, "a/legacy.dll", make_pe(bits=32))
@@ -774,9 +795,9 @@ def test_embedded_verdicts_really_runs_wintrust_on_a_damaged_certificate_table(t
     b = write(tmp_path / "b", sample.name, _damage_certificate_table(data))
     got = wps.embedded_verdicts([a, b])
     with capsys.disabled():
-        print(f"\n[必跑] 样本 {sample}")
-        print(f"  a 原样：{got.get(str(a))}")
-        print(f"  b 证书表被改：{got.get(str(b))}")
+        _say(f"\n[must-run] sample {sample}")
+        _say(f"  a original: {got.get(str(a))}")
+        _say(f"  b certificate table damaged: {got.get(str(b))}")
     status_a, signer_a = got[str(a)]
     status_b, signer_b = got[str(b)]
     assert status_a == "Valid", got
@@ -844,9 +865,9 @@ def test_catalog_file_with_a_damaged_certificate_table_is_rejected_on_windows(tm
         pes = wps.inventory(root)
         recs = wps.collect_signatures(root.resolve(), pes)
         with capsys.disabled():
-            print(f"\n[{label}] 样本 {sample}")
+            _say(f"\n[{label}] sample {sample}")
             for r in recs:
-                print(f"  {r}")
+                _say(f"  {r}")
         verdicts[label] = (recs, wps.judge(pes, recs, OWN, 0))
 
     recs_a, v_a = verdicts["a 原样"]
