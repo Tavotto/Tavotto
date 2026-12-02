@@ -1401,6 +1401,13 @@ INSTALL_BLOCKED = [
     "conda rename -n x y",
     "conda init bash",
     "micromamba self-update",
+    # 白名单之外的 conda 子命令一律拒（#2496 大队长：conda build / index / pack / 插件子命令）
+    "conda build recipe/",
+    "conda index channel/",
+    "conda pack -n x",
+    "conda some-plugin-cmd",
+    # 裸 conda -c 跑的代码照 python -c 的规则查
+    "conda -c 'import ensurepip'",
     "mamba install numpy",
     "conda env create -f e.yml",
     "conda env remove -n x",

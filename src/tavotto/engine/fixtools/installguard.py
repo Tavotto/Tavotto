@@ -15,8 +15,8 @@
 * **`setup.py install|develop|easy_install|bdist_wheel|bdist_egg`**（`python setup.py …` 或直接执行）。
 * **uv**：只放行 `--version` / `version` / `help` / `tree` / `pip list|show|freeze|check|tree` / `python list|find|dir` / `tool list|dir` / `cache dir`；
   `add` `sync` `venv` `lock` `remove` `pip install` `tool install` `python install` `run --with …` 等拒。
-* **conda / mamba / micromamba**：按名拒会改环境的子命令（`install create remove uninstall update upgrade rename develop init self-update`）、
-  `env`（`list` / `export` 除外）、`config`（`--show…` 除外）；其余（`list info search`、裸 `conda -c CODE` 等）放行。
+* **conda / mamba / micromamba**：白名单——只放行 `list info search repoquery help clean --version`、`config --show…`、`env list|export`，
+  以及裸 `conda -c CODE`（TVD-V7R4，代码照 `python -c` 的规则查）；其余（`install create remove update build index pack`、插件子命令……）一律拒。
 * **poetry / pdm / pipenv / hatch / rye / pyenv / pipx**：只放行各自的只读查询（`show` / `list` / `info` / `graph` / `versions` / `--version`…）；`add install remove update lock sync env use`、`pyenv install` 等拒。
 * **会建 / 同步环境的跑器本身就是安装器，不看后面跟的命令**：`uv run`（含 `uv tool run` / `uvx`）、`poetry run|shell`、`pdm run|shell`、`hatch run|shell`、`rye run`、`pipenv run|shell`、`pixi run|shell`
   （uv 文档：`run` 会在执行前建 / 更新环境）。**`conda|mamba|micromamba run` 只在已有环境里执行、不建环境**，放行，但后面跟的命令每个起点都再查一遍（`conda run pip install x` 拒）。
@@ -367,41 +367,31 @@ def _uv_blocked(args: list[str], depth: int) -> bool:
     return True  # `run`（含 `tool run`）会先建 / 同步项目环境，本身就是安装器：不看后面跟的命令
 
 
-#: conda / mamba / micromamba 里**会改环境或安装**的子命令（闭集，按名拒）。不是白名单：裸 `conda -c CODE`
-#: （TVD-V7R4，`run_command` 把裸 conda 解析到环境所属安装的可执行文件再执行一段代码）这类既不装包也不建环境，
-#: 白名单会误拒（#2496 合并组 Windows 真红）。conda 改环境的入口就这几个，按名拒不漏
-_CONDA_MUTATING = frozenset(
-    {
-        "install",
-        "create",
-        "remove",
-        "uninstall",
-        "update",
-        "upgrade",
-        "rename",
-        "develop",
-        "init",
-        "self-update",
-        "activate",
-        "deactivate",
-    }
-)
+#: conda / mamba / micromamba 的只读子命令（白名单；认不出的一律拒——`build` / `index` / `pack` / 插件子命令都不在这里）。
+#: `clean` 只删缓存、不改任何环境
+_CONDA_READONLY = frozenset({"list", "info", "search", "repoquery", "help", "clean"})
 
 
 def _conda_blocked(args: list[str], depth: int) -> bool:
     if _only_help(args):
         return False
+    if args and args[0] in ("-c", "--command"):
+        # 裸 `conda -c CODE`（TVD-V7R4）：`run_command` 把裸 conda 解析到环境所属安装的可执行文件再执行一段代码，
+        # 既不装包也不建环境（#2496 合并组 Windows 真红）。代码本身照 `python -c` 的规则查
+        return _code_blocked(" ".join(args[1:]))
     sub, i = _first_sub(args)
     if sub is None:
         return False
     rest = args[i + 1 :]
+    if sub in _CONDA_READONLY:
+        return False
     if sub == "config":
         return not any(t.startswith("--show") for t in rest)
     if sub == "env":
         return not (rest and rest[0] in ("list", "export"))
     if sub == "run":
         return _tails_blocked(rest, depth)
-    return sub in _CONDA_MUTATING
+    return True
 
 
 def _simple_tool_blocked(prog: str, args: list[str], depth: int) -> bool:
@@ -457,10 +447,11 @@ def _python_blocked(args: list[str], depth: int) -> bool:
         if tok.startswith("-m") and len(tok) > 2:
             return _module_blocked(tok[2:], args[i + 1 :], depth)
         if tok == "-c" or re.fullmatch(r"-[A-Za-z]*c", tok):
-            code = args[i + 1] if i + 1 < len(args) else ""
-            return _code_blocked(code)
+            # `-c` 之后的**所有**词一起查：Windows 的拆词不认单引号，`python -c 'import pip; …'` 会拆成好几个词，
+            # 只看下一个词就漏了（#2496 Windows Lab）
+            return _code_blocked(" ".join(args[i + 1 :]))
         if tok.startswith("-c") and len(tok) > 2:
-            return _code_blocked(tok[2:])
+            return _code_blocked(" ".join([tok[2:], *args[i + 1 :]]))
         i += 1
     if i >= len(args):
         return False
