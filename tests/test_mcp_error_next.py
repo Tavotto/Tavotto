@@ -726,3 +726,57 @@ def test_copy_of_payload_is_not_shared(_env):
     nextstep.attach(exc.payload(), "t", {})
     assert "next" not in exc.extra
     assert copy.deepcopy(exc.payload()) == exc.payload()
+
+
+# ----------------------------- 缺参数 / 要键盘输入 / 缺环境变量：指向运行设置（第六轮评测） -----------------------------
+def test_script_needs_arguments_points_at_run_settings_not_a_substitute_script():
+    step = _next(
+        "script_needs_arguments",
+        "tavotto_open_figure",
+        {"project_path": "/p", "script_path": "fig.py"},
+    )
+    assert step["tool"] == "tavotto_run_settings_plan"
+    assert step["args"]["project_path"] == "/p" and step["args"]["script"] == "fig.py"
+    assert "argv" in step["args"]
+    assert "tavotto_run_settings_apply" in step["why"] and "替身脚本" in step["why"]
+
+
+def test_script_needs_input_points_at_stdin_text_but_passwords_stay_with_the_user():
+    step = _next(
+        "script_needs_input",
+        "tavotto_open_figure",
+        {"project_path": "/p", "script_path": "fig.py"},
+        input={"reason": "no_interactive_client", "secret": False},
+    )
+    assert step["tool"] == "tavotto_run_settings_plan" and "stdin_text" in step["args"]
+    assert "tavotto_run_settings_apply" in step["why"] and "替身脚本" in step["why"]
+    secret = _next(
+        "script_needs_input",
+        "tavotto_open_figure",
+        {"project_path": "/p"},
+        input={"reason": "no_interactive_client", "secret": True},
+    )
+    assert secret["action"] == "ask_user"
+
+
+def test_render_failed_on_missing_env_var_points_at_env_set_other_failures_unchanged():
+    step = _next(
+        "render_failed",
+        "tavotto_open_figure",
+        {"project_path": "/p", "script_path": "fig.py"},
+        error="Traceback ... os.environ['DATA_DIR'] ... KeyError: 'DATA_DIR'",
+    )
+    assert step["tool"] == "tavotto_run_settings_plan" and "env_set" in step["args"]
+    plain = _next("render_failed", "tavotto_open_figure", {}, error="ValueError: x")
+    assert plain["action"] == "edit_script"
+
+
+def test_open_figure_recovery_and_description_mention_run_settings():
+    tools = {t["name"]: t for t in server._tools()}
+    assert "tavotto_run_settings_plan" in tools["tavotto_open_figure"]["description"]
+    extra: dict = {}
+    bridge._project_needs("script_needs_arguments", Exception(), extra, project=None, script=None)
+    assert "tavotto_run_settings_plan" in extra["recovery"]
+    extra = {}
+    bridge._project_needs("script_needs_input", Exception(), extra, project=None, script=None)
+    assert "stdin_text" in extra["recovery"]

@@ -238,6 +238,8 @@ def _tools() -> list[dict]:
                 "R 图需在桌面会话卡上允许 MCP 编辑；绑定子图时须已保存这一次捕获的图。"
                 "若宿主支持 MCP elicitation 且没有传工作区根，第一次请传绝对路径；"
                 "Tavotto 会让宿主显示精确目录并请用户确认，本次连接内有效。"
+                "回 script_needs_arguments / script_needs_input 或缺环境变量时，别写替身脚本（Tavotto 判的是原脚本）："
+                "用 tavotto_run_settings_plan / apply 把参数、环境变量、标准输入存进项目设置再重开。"
             ),
             "inputSchema": {
                 "type": "object",
@@ -874,7 +876,8 @@ def _run_settings_tools() -> list[dict]:
             "description": (
                 "不写盘：对照项目设置里这个脚本的运行参数 / 项目的环境变量「现在 → 将要」，回 echo_digest。"
                 "把对照告诉用户再 tavotto_run_settings_apply。argv 整串替换（[] = 清空）；env_set 并入、env_clear 删除；"
-                "危险变量名与口令类名字拒绝。不给的不动。tavotto_open_figure 的 argv 只管那一次。"
+                'stdin_text = 给 input() 的答案（每行一个、至多 4 KB，"" 清除）。危险变量名与口令类名字拒绝。'
+                "不给的不动。脚本缺参数 / 缺环境变量 / 要键盘输入时用它存，别写替身脚本。tavotto_open_figure 的 argv 只管那一次。"
             ),
             "inputSchema": {
                 "type": "object",
@@ -896,6 +899,11 @@ def _run_settings_tools() -> list[dict]:
                         "type": "array",
                         "items": {"type": "string"},
                         "description": "要删掉的环境变量名。",
+                    },
+                    "stdin_text": {
+                        "type": "string",
+                        "maxLength": 4096,
+                        "description": '脚本 input() / sys.stdin 要读的内容，一行一个答案；"" = 清除。不放口令。',
                     },
                 },
                 "required": ["project_path", "script"],
@@ -2849,6 +2857,8 @@ def _call_layout_undo(args: dict) -> dict:
 
 
 def _fmt_run_value(v) -> str:
+    if isinstance(v, str):
+        return repr(v) if v else "（无）"
     if isinstance(v, dict):
         return "、".join(f"{k}={x}" for k, x in v.items()) or "（无）"
     return " ".join(repr(t) for t in v) if v else "（无）"
@@ -2861,6 +2871,7 @@ def _call_run_settings_plan(args: dict) -> dict:
         argv=args.get("argv"),
         env_set=args.get("env_set"),
         env_clear=args.get("env_clear"),
+        stdin_text=args.get("stdin_text"),
     )
     if not out["changed"]:
         return {
@@ -2868,7 +2879,7 @@ def _call_run_settings_plan(args: dict) -> dict:
             "structuredContent": out,
         }
     lines = [f"「{out['script']}」运行设置方案（还没写入）："]
-    for key, title in (("argv", "运行参数"), ("env_set", "环境变量")):
+    for key, title in (("argv", "运行参数"), ("env_set", "环境变量"), ("stdin_text", "标准输入")):
         ch = out["changes"].get(key)
         if ch:
             lines.append(

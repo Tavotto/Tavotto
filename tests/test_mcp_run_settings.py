@@ -236,3 +236,154 @@ def test_undo_is_all_or_nothing_when_env_write_fails(project, monkeypatch):
         runconfig.default_selection(root, "fig1.py").argv
     )
     assert runenv.for_project(root)["set"] == {}
+
+
+# ----------------------------- 标准输入（第六轮评测：Codex 写替身脚本） -----------------------------
+def _run_launcher(path, monkeypatch, prompts):
+    """像 worker 那样执行启动脚本：`run_original()` 由调用方注入，这里用它依次调 `input()` 并记下结果。"""
+    import builtins
+    import io
+
+    got: list = []
+
+    def run_original():
+        for p in prompts:
+            try:
+                got.append(input(p))
+            except EOFError:
+                got.append("<EOF>")
+
+    monkeypatch.setattr(sys, "stdin", sys.stdin)
+    monkeypatch.setattr(sys, "stdout", io.StringIO())
+    monkeypatch.setattr(builtins, "input", builtins.input)
+    exec(
+        compile(Path(path).read_text(encoding="utf-8"), str(path), "exec"),
+        {"run_original": run_original},
+    )
+    return got
+
+
+def test_stdin_plan_apply_is_read_by_launchscript_and_feeds_input(project, monkeypatch):
+    from tavotto.engine import launchscript
+
+    root = _root(project)
+    text = "3\n你好 é\n"
+    body = _body(_plan(project, stdin_text=text))
+    assert body["changes"]["stdin_text"] == {"current": "", "proposed": text}
+    assert launchscript.source_for(root, "fig1.py") is None  # plan 不写
+    out = _body(_apply(project, body["echo_digest"]))
+    assert out["applied"] == ["stdin"]
+    src = launchscript.source_for(root, "fig1.py")
+    assert src is not None  # worker / 修复工具用的同一个读取函数认得到
+    assert _body(_plan(project, stdin_text=text))["changed"] is False
+    assert _run_launcher(src, monkeypatch, ["a: ", "b: ", "c: "]) == ["3", "你好 é", "<EOF>"]
+
+
+def test_stdin_undo_removes_or_restores_launcher(project):
+    from tavotto.engine import launchscript
+
+    root = _root(project)
+    token = _body(_apply(project, _body(_plan(project, stdin_text="1\n"))["echo_digest"]))[
+        "undo_token"
+    ]
+    first = launchscript.read(root, "fig1.py")
+    token2 = _body(_apply(project, _body(_plan(project, stdin_text="2\n"))["echo_digest"]))[
+        "undo_token"
+    ]
+    assert launchscript.read(root, "fig1.py") != first
+    assert _body(_call("tavotto_run_settings_undo", {"undo_token": token2}))["restored"] == [
+        "stdin"
+    ]
+    assert launchscript.read(root, "fig1.py") == first
+    assert _body(_call("tavotto_run_settings_undo", {"undo_token": token}))["ok"] is True
+    assert launchscript.source_for(root, "fig1.py") is None
+
+
+def test_stdin_empty_string_clears_and_noop_when_nothing(project):
+    from tavotto.engine import launchscript
+
+    assert _body(_plan(project, stdin_text=""))["changed"] is False
+    _apply(project, _body(_plan(project, stdin_text="x\n"))["echo_digest"])
+    _apply(project, _body(_plan(project, stdin_text=""))["echo_digest"])
+    assert launchscript.source_for(_root(project), "fig1.py") is None
+
+
+def test_stdin_with_argv_and_env_in_one_apply(project):
+    digest = _body(_plan(project, argv=["--n", "2"], env_set={"A": "1"}, stdin_text="y\n"))[
+        "echo_digest"
+    ]
+    assert set(_body(_apply(project, digest))["applied"]) == {"argv", "env", "stdin"}
+
+
+@pytest.mark.parametrize("bad", ["x" * 4097, "a\x00b", "é" * 2049])
+def test_stdin_limits(project, bad):
+    assert _code(_plan(project, stdin_text=bad)) == "bad_arguments"
+    assert not bridge._RUN_PLANS
+
+
+def test_stdin_at_limit_accepted(project):
+    assert _body(_plan(project, stdin_text="x" * 4096))["changed"] is True
+
+
+def test_stdin_does_not_overwrite_foreign_launcher(project):
+    """反证：修复工具 / 用户写的启动脚本不是我们的，不能被盖掉。"""
+    from tavotto.engine import launchscript
+
+    root = _root(project)
+    launchscript.write(root, "fig1.py", "import os\nos.environ['A'] = '1'\nrun_original()\n")
+    before = launchscript.read(root, "fig1.py")
+    assert _code(_plan(project, stdin_text="1\n")) == "launcher_foreign"
+    assert launchscript.read(root, "fig1.py") == before
+    # 只存别的项不受影响
+    assert _body(_plan(project, argv=["--n", "1"]))["changed"] is True
+
+
+def test_stdin_refused_for_sensitive_scripts(project):
+    cfg = runconfig.put(_root(project), "fig1.py", ["--token", "s3cret"], sensitive=True)
+    runconfig.set_default(_root(project), "fig1.py", cfg.id)
+    assert _code(_plan(project, stdin_text="1\n")) == "run_arguments_sensitive"
+
+
+def test_stdin_apply_refused_when_launcher_changed_after_plan(project):
+    from tavotto.engine import launchscript
+
+    digest = _body(_plan(project, stdin_text="1\n"))["echo_digest"]
+    launchscript.write(_root(project), "fig1.py", "run_original()\n")
+    assert _code(_apply(project, digest)) == "run_settings_changed"
+    assert launchscript.read(_root(project), "fig1.py") == "run_original()\n"
+
+
+def test_stdin_undo_refused_after_launcher_changed(project):
+    from tavotto.engine import launchscript
+
+    token = _body(_apply(project, _body(_plan(project, stdin_text="1\n"))["echo_digest"]))[
+        "undo_token"
+    ]
+    launchscript.write(_root(project), "fig1.py", "run_original()\n")
+    assert _code(_call("tavotto_run_settings_undo", {"undo_token": token})) == (
+        "run_settings_changed"
+    )
+    assert launchscript.read(_root(project), "fig1.py") == "run_original()\n"
+
+
+def test_stdin_write_failure_rolls_back_argv_and_env(project, monkeypatch):
+    from tavotto.engine import launchscript
+
+    def broken(*a, **k):
+        raise launchscript.LauncherError("unsafe_dir", "no")
+
+    digest = _body(_plan(project, argv=["--n", "2"], env_set={"A": "1"}, stdin_text="y\n"))[
+        "echo_digest"
+    ]
+    monkeypatch.setattr(launchscript, "write", broken)
+    assert _code(_apply(project, digest)) == "run_settings_not_saved"
+    assert runconfig.default_selection(_root(project), "fig1.py") is None
+    assert runenv.for_project(_root(project))["set"] == {}
+
+
+def test_plan_text_shows_stdin_and_tool_schema_has_it(project):
+    tools = {t["name"]: t for t in server._tools()}
+    prop = tools["tavotto_run_settings_plan"]["inputSchema"]["properties"]["stdin_text"]
+    assert prop["maxLength"] == 4096
+    res = _plan(project, stdin_text="1\n")
+    assert "标准输入" in res["content"][0]["text"]
