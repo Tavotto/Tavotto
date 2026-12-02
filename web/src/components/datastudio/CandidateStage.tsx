@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { basisOf, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataPreparedInfo } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
-import { reducedNumbers } from '@/lib/dataFigure'
+import { noteJoin, reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
 import { FigureThumb } from './FigureThumb'
 
@@ -91,6 +91,7 @@ export function CandidateStage({
   onThumb,
   purposeCode,
   prepared,
+  xNotes,
 }: {
   /** 当前看图目的（响应的 `purpose.code`）：「你选的是……」那句要写它的文案 */
   purposeCode?: string | null
@@ -109,6 +110,8 @@ export function CandidateStage({
   onThumb: (id: string, ok: boolean) => void
   /** 这批候选读的是 AI 整理好的表（B 档）：「依据」那一行如实写明，来源证明的数放在它的 title 里 */
   prepared?: AiDataPreparedInfo | null
+  /** 点名的横轴没被采用的说明（编号列 / 只有一个取值）：接在「依据」那一行最后；没有依据的数时这一行只有它 */
+  xNotes?: { column: string; why: 'id_like' | 'single_valued' }[]
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -191,14 +194,16 @@ export function CandidateStage({
       <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
         <p data-candidate-why className="text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column)}</p>
-        {(basis || prepared) && (
+        {(basis || prepared || (xNotes?.length ?? 0) > 0) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
             className="mt-1 text-xs text-ink-3"
             title={[prepared ? t('dataFigureV2.prepare.facts', { read: prepared.rows_read, written: prepared.rows_written, dropped: prepared.rows_dropped }) : null, missingTip].filter(Boolean).join('\n') || undefined}
           >
-            {t('dataFigureV2.basis.line', {
+            {[
+              (basis || prepared) &&
+              t('dataFigureV2.basis.line', {
               text: [
                 prepared ? t('dataFigureV2.prepare.basisB') : null,
                 // 旧的多 y 响应没有数可写：主句是空的，不留空段
@@ -209,7 +214,9 @@ export function CandidateStage({
                   : basis && (basis.errColumn ?? basis.errGap) && sentenceText((basis.errColumn ?? basis.errGap)!),
                 ...(basis ? [basis.skipped, basis.errMissing].map((b) => b && sentenceText(b)) : []),
               ].filter((x) => x != null).join(t('dataFigureV2.basis.join')),
-            })}
+              }),
+              ...(xNotes ?? []).map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column })),
+            ].filter(Boolean).join(noteJoin(i18n.language))}
           </p>
         )}
         {/* 为什么不是这张：只有当前预览的这张带 `why_not` 才出现，独立一行、不带开头、同样的小灰字；没有就不占位 */}

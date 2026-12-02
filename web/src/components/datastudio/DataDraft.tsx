@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/Button'
 import { Segmented } from '@/components/ui/Segmented'
 import { canRevealInFileManager, revealProjectFile } from '@/lib/desktop'
 import { feedbackAction } from '@/lib/canvasFileIntake'
-import { DATA_READ_FAILURE_CODES, KNOWN_NOTHING_REASONS, isLargeFile } from '@/lib/dataFigure'
+import { DATA_READ_FAILURE_CODES, KNOWN_NOTHING_REASONS, isLargeFile, noteJoin } from '@/lib/dataFigure'
 import { useFormatMessage } from '@/i18n/react'
 import { useDataBatchStore } from '@/store/dataBatchStore'
 import '@/lib/dataFigureHost'
@@ -68,7 +68,7 @@ function LargeReadLine({ lead }: { lead?: boolean }) {
  * Esc 关临时标签；切到别的画布标签时临时标签留着但不激活。
  */
 export function DataDraft() {
-  const { t } = useTranslation('ai')
+  const { t, i18n } = useTranslation('ai')
   const fm = useFormatMessage()
   useConnectAiWatch() // 连接变化的观察（常驻宿主；重跑「读懂数据」不依赖右栏 / 抽屉是否开着）
   const open = useDataFigureStore((s) => s.draftOpen)
@@ -101,6 +101,7 @@ export function DataDraft() {
   const unitsRow = useDataFigureStore((s) => s.unitsRow)
   const reasons = useDataFigureStore((s) => s.nothingReasons)
   const nothingN = useDataFigureStore((s) => s.nothingN)
+  const xNotes = useDataFigureStore((s) => s.xNotes)
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
@@ -273,7 +274,9 @@ export function DataDraft() {
           </button>
         </p>
       ) : (
-        <Line anchor="data-studio-nothing">{first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic')}</Line>
+        <Line anchor="data-studio-nothing">
+          {[first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic'), ...xNotes.map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column }))].join(noteJoin(i18n.language))}
+        </Line>
       )
   } else if (phase === 'cancelled') {
     top = (
@@ -299,7 +302,7 @@ export function DataDraft() {
             {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
           </p>
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} />
       </>
     )
   }

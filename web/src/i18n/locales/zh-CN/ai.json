@@ -779,6 +779,8 @@
       "listJoin": "、",
       "etc": "等",
       "line": "依据：{{text}}。",
+      "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
+      "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
       "then": "，",
       "join": "；",
       "points": "按 {{drawn}} 个点绘制，每行一个点",

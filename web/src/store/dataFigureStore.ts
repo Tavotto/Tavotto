@@ -5,6 +5,7 @@ import {
   aiDataFigureDiscard,
   aiDataProgressCancel,
   aiDataFigurePropose,
+  type AiDataDropped,
   type AiDataPreparedInfo,
   aiDataChoiceGet,
   aiDataChoiceSet,
@@ -179,6 +180,8 @@ interface DataFigureStore {
   nothingReasons: string[]
   /** `too_few_points` 的行数（响应 `params.n`）；别的原因 / 没有 = null */
   nothingN: number | null
+  /** 点名的横轴（`answers.x`，含 AI 建议）没被采用的说明（响应 `dropped[]` 里的 `x_not_usable`）：依据那一行 / 没有可画的那句话接着写 */
+  xNotes: { column: string; why: 'id_like' | 'single_valued' }[]
   /** 出候选失败时后端说过的话（没有就只有标题那一句） */
   error: UiMessage | null
   /** `failed` 时后端的稳定码（没有 = 不是 HTTP 错误 / 码没传）：备选区据此区分「数据本身读不成」与别的失败 */
@@ -321,6 +324,13 @@ const PREPARED_LOST_CODES = ['prepare_not_found', 'prepare_candidate_changed', '
 
 const reasonOf = (e: unknown): UiMessage | null => (e instanceof ApiError ? backendErrorMsg(e) : null)
 
+/** 响应 `dropped[]` 里「点名的横轴没被采用」（`x_not_usable`）的几项：列名 + 原因（编号列 / 只有一个取值）；形状不对的丢掉 */
+function xNotesOf(dropped: AiDataDropped[] | undefined): { column: string; why: 'id_like' | 'single_valued' }[] {
+  return (dropped ?? []).flatMap((d) =>
+    d.reason_code === 'x_not_usable' && typeof d.params?.column === 'string' && (d.params.why === 'id_like' || d.params.why === 'single_valued') ? [{ column: d.params.column, why: d.params.why }] : [],
+  )
+}
+
 function codeOf(e: unknown): string {
   return e instanceof ApiError && typeof e.body?.code === 'string' ? e.body.code : ''
 }
@@ -348,6 +358,7 @@ const initial = {
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
   nothingN: null as number | null,
+  xNotes: [] as { column: string; why: 'id_like' | 'single_valued' }[],
   error: null as UiMessage | null,
   errorCode: null as string | null,
   drawingId: null as string | null,
@@ -389,6 +400,7 @@ const idleDraft = {
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
   nothingN: null as number | null,
+  xNotes: [] as { column: string; why: 'id_like' | 'single_valued' }[],
   error: null as UiMessage | null,
   errorCode: null as string | null,
   drawingId: null as string | null,
@@ -435,7 +447,7 @@ export const setKeepClock = (f: () => number): void => {
   keepClock = f
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -824,6 +836,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     }
     const mixedCols = mixedFromResponse(res)
     const common = {
+      xNotes: xNotesOf(res.dropped),
       roles: rolesFromResponse(res) ?? get().roles,
       headerRowUsed: headerRowFromResponse(res),
       unitsRow: unitsRowFromResponse(res),

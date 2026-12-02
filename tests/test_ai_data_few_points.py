@@ -192,22 +192,54 @@ def test_three_rows_with_the_switch_are_unchanged_and_carry_no_marker(tmp_path):
 
 
 # =========================================================================== 合画与已汇总的表
-def test_a_two_row_summarised_table_is_covered_by_the_same_gate(tmp_path):
-    """已汇总的表（每个位置一行 + 现成误差列）只有 2 行时同样只有两个点：先说明；`_summarised_shape` 本身没动。三行的汇总表照旧出误差线图。"""
-    two = _put(
-        tmp_path / "a",
-        0,
-        header=["dose", "mean_resp", "sd"],
-        rows=[["ctrl", 3.1, 0.4], ["drug", 5.2, 0.6]],
+def _summ(tmp_path, header, rows):
+    return _put(tmp_path, 0, header=header, rows=rows)
+
+
+@pytest.mark.parametrize(
+    "header,rows",
+    [
+        (["group", "mean_resp", "sd"], [["ctrl", 3.1, 0.4], ["drug", 5.2, 0.6]]),
+        (["group", "mean_resp", "sd", "n"], [["ctrl", 3.1, 0.4, 12], ["drug", 5.2, 0.6, 11]]),
+    ],
+)
+def test_a_two_row_summarised_table_is_not_stopped_and_draws_error_bars(tmp_path, header, rows):
+    """已汇总的表（每个位置一行 + 配得上的误差列）：两组各一行是常见的图，每一行背后是许多观测——这道门让路，照常出带误差线的备选，与改动前一致。"""
+    out = _propose(_summ(tmp_path, header, rows))
+    assert out["kind"] == "candidates"
+    assert out["items"][0]["title_code"] in ("points_err", "bar_err")
+    assert "few_points" not in out and "params" not in out
+
+
+def test_a_two_row_table_with_an_invalid_error_column_is_still_stopped(tmp_path):
+    """误差列过不了 `_summarised_shape`（名字认不出是误差量）：不是已汇总形状，仍是「只有 2 个点」。"""
+    out = _propose(
+        _summ(tmp_path, ["group", "mean_resp", "other"], [["ctrl", 3.1, 0.4], ["drug", 5.2, 0.6]])
     )
-    out = _propose(two)
     assert (out["kind"], out["reasons"], out["params"]) == ("nothing", ["too_few_points"], {"n": 2})
-    three = _put(
-        tmp_path / "b",
-        0,
-        header=["dose", "mean_resp", "sd"],
-        rows=[["ctrl", 3.1, 0.4], ["low", 4.0, 0.5], ["high", 5.2, 0.6]],
+
+
+def test_a_one_row_summarised_table_is_still_stopped(tmp_path):
+    """1 行的汇总表：一组没有可比的第二组，仍拦。"""
+    out = _propose(_summ(tmp_path, ["group", "mean_resp", "sd"], [["ctrl", 3.1, 0.4]]))
+    assert (out["kind"], out["reasons"], out["params"]) == ("nothing", ["too_few_points"], {"n": 1})
+
+
+def test_a_two_row_ranking_table_is_still_stopped(tmp_path):
+    """2 行的排序表（一个类别一个值、没有误差列）不是已汇总形状：仍拦。"""
+    out = _propose(_summ(tmp_path, ["city", "population"], [["a", 10], ["b", 20]]))
+    assert (out["kind"], out["reasons"]) == ("nothing", ["too_few_points"])
+
+
+def test_a_three_row_summarised_table_is_unchanged(tmp_path):
+    out = _propose(
+        _summ(
+            tmp_path,
+            ["dose", "mean_resp", "sd"],
+            [["ctrl", 3.1, 0.4], ["low", 4.0, 0.5], ["high", 5.2, 0.6]],
+        )
     )
-    out3 = _propose(three)
-    assert out3["kind"] == "candidates"
-    assert out3["items"][0]["title_code"] in ("points_err", "bar_err")
+    assert out["kind"] == "candidates" and out["items"][0]["title_code"] in (
+        "points_err",
+        "bar_err",
+    )

@@ -496,6 +496,8 @@ export default interface Resources {
         "skippedOther": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
         "xAlso": "横轴有 {{x}} 个不同取值",
+        "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
+        "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
         "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值"
       },
       "batch": {

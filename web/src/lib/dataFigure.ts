@@ -187,3 +187,6 @@ export const KNOWN_NOTHING_REASONS: readonly string[] = [
 
 /** 这张表里有没有能画的数值：数值列或「混有文字」的列（后者会先问怎么处理）。没有就不给「看看怎么画」 */
 export const hasNumericColumn = (ov: AiDataOverview): boolean => ov.fields.some((f) => f.kind === 'numeric' || f.kind === 'mixed')
+
+/** 依据 / 「没有可画的」那句话后面接「指定的横轴未采用」说明的分隔：中文句号后直接接，其余语言空一格 */
+export const noteJoin = (lang: string): string => (lang.startsWith('zh') ? '' : ' ')

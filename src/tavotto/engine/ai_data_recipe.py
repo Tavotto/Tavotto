@@ -2835,19 +2835,34 @@ def default_candidates(
     roles = _resolve_roles(entry, hint, picks)
     if isinstance(roles, str):
         return Candidates(entry.path, entry.sheet, (), reasons=(roles,), confirmed=confirmed)
-    # G-068：数据行太少（< `MIN_POINTS`）不直接出图。**判据的主语是选中这张表的数据行数**（`row_count` / `len(rows)`：表头之后、去掉纯空行的行；合画是拼好的那张表的总行数，
-    # 已汇总的表也按它的行数——两行汇总表同样只有两个点）；不看某一列去掉缺失后还剩几个（行数够而 y 缺失太多不在这条里），也不看分组。放在「列角色挑不出 / 要不要问」之前：
-    # 只有一两行的表不该先被问一道题再被告知画不了；放在「本来就画不了」（上面的原因码）之后：那种表「仍要画」也画不了，不给死路。
+    # G-068：数据行太少（< `MIN_POINTS`）不直接出图。**判据的主语是选中这张表的数据行数**（`row_count` / `len(rows)`：表头之后、去掉纯空行的行；合画是拼好的那张表的总行数）；
+    # 不看某一列去掉缺失后还剩几个（行数够而 y 缺失太多不在这条里），也不看分组。放在「列角色挑不出 / 要不要问」之前：只有一两行的表不该先被问一道题再被告知画不了；
+    # 放在「本来就画不了」（上面的原因码）之后：那种表「仍要画」也画不了，不给死路。
+    # **已汇总的表让路**：每一行是一个汇总（均值 ± 误差，两组各一行是最常见的图之一），背后是许多观测，不是「只有 N 个数据点」。表被 `_summarised_shape` 认定为已汇总形状
+    # （配得上的误差列、每个位置恰好一行）且至少 2 行时，这道门不拦；`_summarised_shape` 本身一个字没动，这里只是它成立时让路。1 行的汇总表仍拦（没有可比的第二组），
+    # 2 行但误差列不合法（过不了 `_summarised_shape`）的表也仍拦。
     n_rows = s.row_count if s.row_count is not None else len(s.rows)
     if n_rows < MIN_POINTS and picks.get("few_points") != "draw":
-        return Candidates(
-            entry.path,
-            entry.sheet,
-            (),
-            reasons=("too_few_points",),
-            confirmed=confirmed,
-            params={"n": n_rows},
+        summarised = (
+            n_rows >= 2
+            and isinstance(roles, _Roles)
+            and _summarised_shape(
+                entry,
+                values,
+                roles,
+                confirmed.unit_col if confirmed.design == "repeated" else None,
+            )
+            is not None
         )
+        if not summarised:
+            return Candidates(
+                entry.path,
+                entry.sheet,
+                (),
+                reasons=("too_few_points",),
+                confirmed=confirmed,
+                params={"n": n_rows},
+            )
     if isinstance(roles, NeedsChoice):
         return roles
     # 重复测量：只有用户确认过才带编号列
