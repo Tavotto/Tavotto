@@ -110,7 +110,7 @@ export function HomeView({
   const [dragging, setDragging] = useState(false)
   const currentOpen = useProjectStore((s) => s.project?.open === true)
   const switching = useProjectStore((s) => s.switching)
-  // 实验开关 `ai.taf.enabled`（「从数据到图」）：先按本机记的上一次画，后台问一次、不一样才换版（见 `tafFlagStore`）
+  // 「从数据到图」开关（`ai.data_figure.enabled`）：先按本机记的上一次画（没有记录按产品缺省「开」），后台问一次、不一样才换版（见 `tafFlagStore`）
   const taf = useTafFlagStore((s) => s.enabled)
   useEffect(() => {
     void useTafFlagStore.getState().refresh()
@@ -778,7 +778,7 @@ function SampleLink() {
  */
 function Wordmark({ size = 'md' }: { size?: 'sm' | 'md' }) {
   return (
-    <span className="flex items-center justify-center gap-3">
+    <span data-home-wordmark className="flex items-center justify-center gap-3">
       <BrandMark size={size === 'md' ? 40 : 32} tone="paper" />
       <span className={size === 'md' ? 'type-display' : 'type-heading'}>{PRODUCT_NAME}</span>
     </span>

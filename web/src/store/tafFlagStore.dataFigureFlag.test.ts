@@ -20,7 +20,7 @@ beforeEach(() => {
   useAiStore.setState({ caps: null })
   useTafFlagStore.setState({ enabled: true, settled: false })
   try {
-    window.localStorage.removeItem('tavotto.taf-enabled')
+    window.localStorage.removeItem('tavotto.data-figure-enabled')
   } catch {
     /* 没有存储也行 */
   }
@@ -37,7 +37,7 @@ describe('tafFlagStore 读 data_figure_enabled', () => {
     vi.mocked(fetchAiCapabilities).mockResolvedValue(caps as unknown as Caps)
     await useTafFlagStore.getState().refresh()
     expect(useTafFlagStore.getState()).toMatchObject({ enabled: want, settled: true })
-    expect(window.localStorage.getItem('tavotto.taf-enabled')).toBe(want ? '1' : '0')
+    expect(window.localStorage.getItem('tavotto.data-figure-enabled')).toBe(want ? '1' : '0')
   })
 
   it('助手面板已探测过：直接用它的 data_figure_enabled，不再多问', async () => {
