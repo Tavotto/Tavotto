@@ -424,6 +424,29 @@ def test_judge_rejects_a_catalog_valid_file_without_embedded_signature():
     assert not v.ok and "没有内嵌签名" in v.failures[0]
 
 
+def test_judge_accepts_an_upstream_original_that_windows_reports_by_catalog():
+    """首次真签演练（2026-12-02）：构建机装着同一份微软运行库，Windows 对 VCRUNTIME140.dll 报的类型是
+    Catalog，而文件字节里带着微软的内嵌签名。这是上游原件，随文件走的是内嵌签名——放行。"""
+    v = wps.judge([_pe("VCRUNTIME140.dll")], [_rec("VCRUNTIME140.dll", MS, kind="Catalog")], OWN, 0)
+    assert v.ok, v.failures
+
+
+def test_judge_rejects_our_own_signature_when_windows_judges_by_catalog():
+    """本项目签的文件必须由内嵌签名判 Valid：报成 Catalog 说明 Windows 认的不是我们嵌进去的那份。"""
+    v = wps.judge([_pe("x.pyd")], [_rec("x.pyd", OWN, kind="Catalog")], OWN, 0)
+    assert not v.ok and "Catalog" in v.failures[0] and "不在上游闭集" in v.failures[0]
+
+
+def test_judge_rejects_a_catalog_verdict_from_outside_the_closed_set():
+    v = wps.judge(
+        [_pe("x.dll")],
+        [_rec("x.dll", "CN=Someone Else, O=Someone Else, C=US", kind="Catalog")],
+        OWN,
+        0,
+    )
+    assert not v.ok and "Catalog" in v.failures[0]
+
+
 def test_judge_zero_pes_is_not_a_pass():
     v = wps.judge([], [], OWN, min_own=0)
     assert not v.ok and any("一个 PE 都没盘点到" in f for f in v.failures)

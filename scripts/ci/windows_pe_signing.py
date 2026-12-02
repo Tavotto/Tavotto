@@ -543,8 +543,11 @@ def judge(
     规则（全部满足才通过）：
     * 盘点出的每个 PE 恰有一条判定，判定里没有盘点之外的文件（两边对不上 = PowerShell 漏判或读错了文件）；
     * 每个 PE 的 Status 都是 Valid，唯一例外是豁免表点名、且确实没签名（NotSigned）的那几个；
-    * Valid 必须来自**文件里的内嵌签名**：Get-AuthenticodeSignature 对本机目录（catalog）覆盖的文件
-      也报 Valid，可那份签名在用户机器上不存在——字节里没有证书表、或类型是 Catalog，一律不算；
+    * Valid 的文件**字节里必须带证书表**（内嵌签名）：Get-AuthenticodeSignature 对本机目录（catalog）覆盖的文件
+      也报 Valid，可那份目录签名在用户机器上不存在——字节里没有证书表的一律不算。
+      「字节里有证书表、Windows 报的类型却是 Catalog」是另一回事：构建机装着同一份微软运行库时，Windows 对
+      VCRUNTIME140.dll 这类文件优先报目录签名（2026-12-02 首次真签演练实测，4 个文件）。目录命中说明字节就是
+      发布者的原件，内嵌签名随文件走——这种只对上游闭集里的签名者放行；本项目自己签的必须报内嵌（Authenticode）；
     * 签名者等于期望主题的必须带时间戳；其余签名者必须落在上游闭集里；
     * 本项目签的个数 ≥ min_own（防根目录给错、一个也没扫到也算通过——空集不是通过）；
     * 豁免表里每一条都必须真的命中一个未签名的 PE（过期的豁免要删）。
@@ -573,9 +576,16 @@ def judge(
         if r is None:
             failures.append(f"{p.rel}：没有拿到 Windows 的判定")
             continue
-        if r.status == "Valid" and (not p.signed or r.kind == "Catalog"):
+        if r.status == "Valid" and not p.signed:
             failures.append(
                 f"{p.rel}：Windows 判 Valid，但文件里没有内嵌签名（{r.kind or '目录签名'}）"
+            )
+            continue
+        if r.status == "Valid" and r.kind == "Catalog" and upstream_match(r.signer) is None:
+            # 字节里有证书表、Windows 却按本机目录判：只有上游闭集的原件可以这样（见上面的规则），
+            # 本项目证书与闭集外的签名者必须由内嵌签名判 Valid
+            failures.append(
+                f"{p.rel}：Windows 按本机目录（Catalog）判 Valid，签名者不在上游闭集里：{r.signer}"
             )
             continue
         if r.status != "Valid":
