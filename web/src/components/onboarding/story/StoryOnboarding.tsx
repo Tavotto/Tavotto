@@ -403,7 +403,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
         <div className="flex min-h-9 flex-wrap items-start justify-between gap-x-6 gap-y-4 [@media(max-height:600px)]:gap-y-2">
           <div className="flex h-9 shrink-0 items-center gap-2">
             <BrandMark size={20} />
-            <span className="text-[15px] font-medium tracking-[-0.01em] text-ink">{PRODUCT_NAME}</span>
+            <span className="text-xl font-medium tracking-[-0.01em] text-ink">{PRODUCT_NAME}</span>
           </div>
           {/* 窄于约 1200px：站名条自己换到品牌下面一行（flex-wrap），不和品牌挤 */}
           <Route stations={route} station={station} finished={finished} results={results} />
@@ -453,7 +453,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
                   onClick={() => pickFigure(c.title_code)}
                   icon={
                     // 和右边舞台同一张后端真画的缩略图，放在纸上（真产品的备选小图两套主题都是纸底）
-                    <span className="block h-[54px] w-[72px] overflow-hidden rounded-[6px] bg-paper inset-ring inset-ring-border [@media(max-height:720px)]:h-[44px]">
+                    <span className="block h-[54px] w-[72px] overflow-hidden rounded-sm bg-paper inset-ring inset-ring-border [@media(max-height:720px)]:h-[44px]">
                       <img src={c.thumb} alt="" draggable={false} className="h-full w-full object-contain" />
                     </span>
                   }
@@ -491,7 +491,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
               {recap
                 .filter((x): x is string => typeof x === 'string')
                 .map((x, i) => (
-                  <li key={x} className="flex items-center gap-2.5 text-[14px] text-ink-2">
+                  <li key={x} className="flex items-center gap-2.5 text-lg text-ink-2">
                     <RecapCheck index={i} />
                     {x}
                   </li>
@@ -507,7 +507,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
           </Actions>
 
           {screen.links.length > 0 && (
-            <div className="mt-4 flex items-center gap-4 text-[13px]">
+            <div className="mt-4 flex items-center gap-4 text-base">
               {screen.links.includes('redo') && (
                 <button type="button" data-story-redo="" onClick={redo} className="rounded-sm text-(--story-back) outline-none hover:text-ink focus-visible:focus-ring">
                   {t('onboarding.story.note.redo')}
@@ -523,7 +523,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
 
           {/* 助手站：重播一直占位（播完才出现文字），不让下面的高度在播完那一刻变；窄窗下看不到演示，整行不出 */}
           {screen.demoLine && (
-            <div className="mt-4 h-5 text-[13px]">
+            <div className="mt-4 h-5 text-base">
               {screen.demoLine === 'replay' ? (
                 <button type="button" data-story-replay="" onClick={bumpDemo} className="animate-fade-in rounded-sm text-(--story-back) outline-none hover:text-ink focus-visible:focus-ring">
                   {t('onboarding.story.assistant.replay')}
@@ -543,7 +543,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
             type="button"
             data-story-leave=""
             onClick={leave}
-            className="rounded-sm text-[13px] text-(--story-skip) outline-none hover:text-ink-2 focus-visible:focus-ring"
+            className="rounded-sm text-base text-(--story-skip) outline-none hover:text-ink-2 focus-visible:focus-ring"
           >
             {t(finished ? 'onboarding.story.skipAllDone' : 'onboarding.story.skipAll')}
           </button>
@@ -641,7 +641,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
     }
   }, [station, key, finished, stations]) // eslint-disable-line react-hooks/exhaustive-deps -- `shown` 每次渲染新建，它读的结果已折进 `key`
   return (
-    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-1 items-start pb-4 text-[12.5px] whitespace-nowrap [@media(max-height:600px)]:pb-3">
+    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-1 items-start pb-4 text-sm whitespace-nowrap [@media(max-height:600px)]:pb-3">
       {stations.map((s, i) => {
         const past = i < cur
         const now = i === cur
@@ -657,7 +657,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
               {/* 做过的站带一行它的结果（这一站留下了什么）；没到的站只有站名。结果行绝对定位、不占站名条的宽度，
                   能用到下一站站名之前的整段（`room`），真放不下才截短：做完几站之后也不会换行、不跳位置 */}
               {result && (
-                <span data-story-station-result="" className="absolute top-full left-0 mt-0.5 w-max animate-fade-in truncate text-[11px] leading-4 text-ink-3" style={{ maxWidth: room[i] ?? 64 }} title={result}>
+                <span data-story-station-result="" className="absolute top-full left-0 mt-0.5 w-max animate-fade-in truncate text-xs leading-4 text-ink-3" style={{ maxWidth: room[i] ?? 64 }} title={result}>
                   {result}
                 </span>
               )}
@@ -696,9 +696,9 @@ function AnswerLine({ value }: { value: string }) {
     setCopied(true)
   }
   return (
-    <p data-story-answer="" className="mt-5 flex items-baseline gap-3 text-[13px]">
+    <p data-story-answer="" className="mt-5 flex items-baseline gap-3 text-base">
       <span className="text-ink-3">{t('onboarding.story.live.answer')}</span>
-      <span className="font-doc text-[16px] text-ink select-all">{value}</span>
+      <span className="font-doc text-xl text-ink select-all">{value}</span>
       <button
         type="button"
         data-story-copy=""
@@ -736,7 +736,7 @@ function OptionRow({
         {...rest}
         style={selected ? { boxShadow: 'var(--story-option-lift)' } : undefined}
         className={cn(
-          'flex w-full items-center gap-3.5 rounded-[10px] py-3 pr-4 pl-3 [@media(max-height:720px)]:py-2 [@media(max-height:600px)]:py-1.5 text-left outline-none transition-[box-shadow,background-color,transform] duration-base focus-visible:focus-ring active:scale-[0.995]',
+          'flex w-full items-center gap-3.5 rounded-lg py-3 pr-4 pl-3 [@media(max-height:720px)]:py-2 [@media(max-height:600px)]:py-1.5 text-left outline-none transition-[box-shadow,background-color] duration-base focus-visible:focus-ring',
           // 未选：贴着背景、极细边；选中：浮成一张干净的面，1px 深墨灰细边 + 很柔的投影
           selected ? 'bg-surface inset-ring inset-ring-ink-2/60' : 'bg-transparent inset-ring inset-ring-border hover:bg-surface/55',
         )}
@@ -746,8 +746,8 @@ function OptionRow({
           {icon}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
-          <span className="text-[14.5px] leading-[1.35] font-medium text-ink">{title}</span>
-          <span title={hint} className="text-[12.5px] leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">{hint}</span>
+          <span className="text-lg leading-[1.35] font-medium text-ink">{title}</span>
+          <span title={hint} className="text-sm leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">{hint}</span>
         </span>
         <span
           aria-hidden
@@ -784,7 +784,7 @@ function useNarrow(): boolean {
  * 必须是模块级组件：以前写在 StoryOnboarding 里面（每次渲染都是新的组件类型），舞台每报一次进展外层就重渲染，
  * 标题整块卸载重挂、后半句的淡入每次都重播——这是左栏「偶尔闪」的主因
  */
-const HEADING_CLS = 'text-[23px] [@media(max-height:720px)]:text-[21px] leading-[1.45] font-medium tracking-[-0.012em] text-ink text-balance outline-none'
+const HEADING_CLS = 'type-story text-balance outline-none'
 function StoryHeading({ lead, rest, hRef }: { lead: string; rest: string; hRef: Ref<HTMLHeadingElement> }) {
   return (
     <h1 ref={hRef} tabIndex={-1} className={HEADING_CLS}>
@@ -798,7 +798,7 @@ function StoryHeading({ lead, rest, hRef }: { lead: string; rest: string; hRef: 
   )
 }
 
-/** 主按钮：禁用时浅而轻、低对比（不是深中灰）；按下时有一下回弹 */
+/** 主按钮：产品的 Button（按下、禁用都是它自己的样子）；舞台里那颗真按钮被按下时（`pressed`）同步显示按下态 */
 function Primary({ disabled, onClick, label, title, pressed = false, quiet = false }: { disabled?: boolean; onClick: () => void; label: string; title?: string; pressed?: boolean; quiet?: boolean }) {
   return (
     <Button
@@ -808,11 +808,9 @@ function Primary({ disabled, onClick, label, title, pressed = false, quiet = fal
       disabled={disabled}
       title={title}
       onClick={onClick}
-      className={cn(
-        // 可用 / 不可用之间颜色过渡（做完这一步时主按钮缓缓亮起，不是一下跳亮）
-        'gap-1.5 transition-[transform,background-color,color] duration-slow active:scale-[0.97] disabled:bg-surface-active disabled:text-(--story-disabled-ink) disabled:opacity-100',
-        pressed && 'scale-[0.97]',
-      )}
+      active={pressed}
+      // 可用 / 不可用之间颜色过渡（做完这一步时主按钮缓缓亮起，不是一下跳亮）；按下与禁用都用 Button 自己的样子
+      className="gap-1.5 transition-[background-color,color] duration-slow"
     >
       {label}
       <ArrowRight size={ICON_SIZE.sm} />

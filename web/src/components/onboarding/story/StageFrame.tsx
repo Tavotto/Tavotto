@@ -218,7 +218,7 @@ export function StageFrame({
     <div
       ref={clip}
       data-story-frame=""
-      className="absolute right-0 bottom-0 overflow-hidden rounded-tl-[14px] bg-bg"
+      className="absolute right-0 bottom-0 overflow-hidden rounded-tl-panel bg-bg"
       style={{ top: inset.t, left: inset.l, boxShadow: 'var(--story-window-shadow)' }}
     >
       {cam && (

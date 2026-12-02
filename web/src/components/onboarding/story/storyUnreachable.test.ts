@@ -57,4 +57,11 @@ describe('故事线引导不可达（入口切换前）', () => {
     expect(files).toContain('App.tsx')
     expect(files.filter((f) => f.startsWith(STORY))).toEqual([])
   })
+
+  // 引导只属于桌面版 / 浏览器里的完整应用：试用页（Pyodide playground）与 Codex 画布（MCP）的入口永远带不上它
+  it.each([['playground/main.tsx'], ['mcp/main.tsx']])('内嵌宿主 %s 的导入闭包里没有 components/onboarding/story/', (entry) => {
+    const files = closure(entry)
+    expect(files.length).toBeGreaterThan(200)
+    expect(files.filter((f) => f.startsWith(STORY))).toEqual([])
+  })
 })
