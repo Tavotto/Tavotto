@@ -162,7 +162,9 @@ def sidecar(project: Path, work: Path, extra_env: dict | None = None):
     from support import foundation_app as fa
 
     # 夹具用 sys.executable 起服务：这里让它就是 PYTHON（用 PYTHON 重新执行本脚本，见 main）
-    return fa.sidecar_app(project, work, env_overrides={**SIDECAR_ENV, **(extra_env or {})})
+    # 夹具只设 HOME；Windows 上 `Path.home()` 认的是 USERPROFILE，不改的话 sidecar 会读写 Lab 账号真实的用户目录
+    home = {"USERPROFILE": str(work / "home")} if os.name == "nt" else {}
+    return fa.sidecar_app(project, work, env_overrides={**SIDECAR_ENV, **home, **(extra_env or {})})
 
 
 def report_of(app, sid: str) -> dict:
