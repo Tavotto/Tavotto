@@ -362,6 +362,17 @@ def set_project_settings(path: str, patch: dict) -> dict:
         return merged
 
 
+def drop_project_settings(path: str) -> bool:
+    """删掉一个项目路径名下的整条项目设置（新手引导副本关掉时用：副本用后即弃，它的设置不该留在配置里）；
+    回删了没有。别的项目一概不碰。"""
+    with _LOCK:
+        cfg = load()
+        if cfg["projects"].pop(str(Path(path)), None) is None:
+            return False
+        save(cfg)
+        return True
+
+
 #: 素材区的视图范围（ADR 0184 §三）：`folder` = 整个文件夹（缺省、今天的行为）；`scripts` = 只看这些脚本的图
 VIEW_SCOPE_MODES = ("folder", "scripts")
 #: 范围里最多记多少个脚本（超出丢最早加进来的）：一个文件夹里真用到的脚本不会这么多，上限只防配置无界增长

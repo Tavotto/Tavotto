@@ -4380,3 +4380,92 @@ def test_fix_compat_without_venv_or_key_or_checkout_is_environment_unavailable(t
     lab2.venv_python().write_text("", encoding="utf-8")
     out = A.run_fix_compat_task(lab2, run_dir, {}, None, "baseline", [])
     assert out["result"] == "environment_unavailable"
+
+
+def test_fix_compat_nonzero_exit_puts_scrubbed_reason_in_summary_and_stderr_tail(
+    tmp_path, monkeypatch
+):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    reason = "deepseek 连接没存成 / 不可用，A 组中止：{'error': 'key rejected'}"
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        if argv[2] != "run":
+            return {"exit_code": 0}
+        # harness 把 key 与 Lab 路径回显进 stderr：必须在报告里抹掉
+        Path(f"{prefix}.stderr.log").write_text(
+            f"Traceback: {lab.root}\\x\n{env['EVAL_A_API_KEY']}\n{reason}\n", encoding="utf-8"
+        )
+        Path(f"{prefix}.stdout.log").write_text("", encoding="utf-8")
+        return {"exit_code": 1, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, {"api_key": KEY}, "A", [])
+    assert rep["result"] == "error"
+    assert rep["summary"].endswith(f"harness exit 1: {reason}"), rep["summary"]
+    tail = rep["steps"][0]["stderr_tail"]
+    assert reason in tail and "<redacted>" in tail and "<lab>" in tail
+    blob = json.dumps(rep, ensure_ascii=False)
+    assert KEY not in blob and str(lab.root) not in blob
+
+
+def test_fix_compat_stderr_tail_falls_back_to_stdout_and_is_capped(tmp_path, monkeypatch):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        if argv[2] != "run":
+            return {"exit_code": 0}
+        Path(f"{prefix}.stderr.log").write_text("", encoding="utf-8")
+        Path(f"{prefix}.stdout.log").write_text("x" * 5000 + "\nlast line\n", encoding="utf-8")
+        return {"exit_code": 2, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, None, "baseline", ["s1"])
+    assert rep["summary"].endswith("harness exit 2: last line")
+    assert len(rep["steps"][0]["stderr_tail"]) <= A.FIX_COMPAT_TAIL_CHARS
+
+
+def test_fix_compat_report_has_compact_per_item_breakdown_with_controls(tmp_path, monkeypatch):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    (lab.repo / A.FIX_COMPAT_DIR / "corpus.json").write_text(
+        json.dumps(
+            {
+                "s1": {"family": "f"},
+                "e1": {"family": "environment"},
+                "c1": {"family": "environment", "solvable": False},
+            }
+        ),
+        encoding="utf-8",
+    )
+    rows = [
+        {"id": "e1", "rep": 1, "success": True, "stuck": "none", "trajectory": ["SECRET-TEXT"]},
+        {"id": "e1", "rep": 2, "success": False, "stuck": "gave_up_not_fixed"},
+        {"id": "e1", "rep": 3, "success": False, "stuck": "gave_up_not_fixed"},
+        {"id": "c1", "rep": 1, "success": False, "stuck": "no_connection"},
+    ]
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        Path(f"{prefix}.stdout.log").write_text("ok\n", encoding="utf-8")
+        if argv[2] == "run" and argv[argv.index("--only") + 1] == "e1":
+            with (Path(env["EVAL_RESULTS"]) / "A.jsonl").open("a", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(r) + "\n" for r in rows)
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, {"api_key": KEY}, "A", ["e1", "c1"])
+    assert rep["result"] == "passed", rep
+    assert rep["per_item"] == {
+        "c1": {
+            "runs": 1,
+            "success": 0,
+            "stuck": ["no_connection"],
+            "family": "environment",
+            "control": True,
+        },
+        "e1": {
+            "runs": 3,
+            "success": 1,
+            "stuck": ["gave_up_not_fixed"],
+            "family": "environment",
+        },
+    }
+    assert "SECRET-TEXT" not in json.dumps(rep)

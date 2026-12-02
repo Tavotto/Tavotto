@@ -21,7 +21,7 @@ import { sameFigureInputs } from '@/lib/figureSnapshot'
 import { msg } from '@/i18n'
 import { activeProjectFile, setProjectFile, useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
-import type { CanvasObject, LayoutGroup, PanelObject } from '@/types/document'
+import type { CanvasObject, LayoutGroup, PanelObject, StyleTokens } from '@/types/document'
 
 export interface MergeableAdditions {
   name: string
@@ -104,6 +104,8 @@ function weave(base: string[], extra: string[], ref: string[]): string[] {
 export interface MergedCanvas {
   objects: CanvasObject[]
   layoutGroups: LayoutGroup[] | null
+  /** Agent 改了画布级样式变量时合并后的值（`null` = 去掉字段）；Agent 没改 = `undefined`，桌面原样 */
+  styleTokens?: StyleTokens | null
   /** 子图 `overrides` 里两边都改了、留下桌面那份的条：`panel` 是子图 id，`keys` 是 `gid|prop` */
   overrideConflicts: { panel: string; keys: string[] }[]
 }
@@ -159,6 +161,7 @@ export function planAgentMerge(
   objects: readonly CanvasObject[],
   layoutGroups: LayoutGroup[] | null | undefined,
   diff: AgentCanvasDiff,
+  styleTokens?: StyleTokens | null,
 ): MergedCanvas | null {
   const mem = new Map(objects.map((o) => [o.id, o]))
   const next = new Map<string, CanvasObject>()
@@ -229,7 +232,18 @@ export function planAgentMerge(
     groups = groupsOf(diff.layout_groups.after)
     groups = groups ? structuredClone(groups) : null
   }
-  return { objects: order.map((id) => next.get(id) ?? mem.get(id)!), layoutGroups: groups, overrideConflicts }
+  let tokens: StyleTokens | null | undefined
+  if (diff.style_tokens) {
+    // 样式变量同样三方合并：桌面这边还是基线的值才并；桌面也改过变量 → 冲突，不并
+    if (!same(styleTokens ?? null, diff.style_tokens.before ?? null)) return null
+    tokens = diff.style_tokens.after ? structuredClone(diff.style_tokens.after) : null
+  }
+  return {
+    objects: order.map((id) => next.get(id) ?? mem.get(id)!),
+    layoutGroups: groups,
+    ...(tokens !== undefined ? { styleTokens: tokens } : {}),
+    overrideConflicts,
+  }
 }
 
 /** 当前绑定的项目排版有没有可并的 Agent 改动；没有绑定 / 不只是 Agent 写的 / 不在当前画布 / 桌面碰过 → null */
@@ -248,8 +262,8 @@ export function toMergeable(name: string, got: AgentAdditions, ctx: MergeContext
   if (got.canvases.length !== 1 || got.canvases[0].id !== ctx.canvasId) return null
   const diff = got.canvases[0]
   const s = useDocumentStore.getState()
-  if (!planAgentMerge(s.doc.objects, s.doc.layoutGroups, diff)) return null
-  const onlyAdded = !diff.changed.length && !diff.deleted.length && !diff.reordered && !diff.layout_groups
+  if (!planAgentMerge(s.doc.objects, s.doc.layoutGroups, diff, s.doc.styleTokens)) return null
+  const onlyAdded = !diff.changed.length && !diff.deleted.length && !diff.reordered && !diff.layout_groups && !diff.style_tokens
   const count = diff.added.length + diff.changed.length + diff.deleted.length
   return { name, revision: got.revision, count, onlyAdded, diff, ctx }
 }
@@ -261,7 +275,7 @@ export function mergeAgentAdditions(m: MergeableAdditions): boolean {
   const s = useDocumentStore.getState()
   // 手势进行中（拖动等）：commit 会并进那次手势的事务，取消手势就把改动一起撤掉——等手势结束，下一次再并
   if (s.txn) return false
-  const plan = planAgentMerge(s.doc.objects, s.doc.layoutGroups, m.diff)
+  const plan = planAgentMerge(s.doc.objects, s.doc.layoutGroups, m.diff, s.doc.styleTokens)
   if (!plan) return false
   const label = m.onlyAdded
     ? msg('agentMerge.commit', { count: m.count }, 'workspace')
@@ -270,10 +284,15 @@ export function mergeAgentAdditions(m: MergeableAdditions): boolean {
     d.objects = structuredClone(plan.objects)
     if (plan.layoutGroups) d.layoutGroups = structuredClone(plan.layoutGroups)
     else delete d.layoutGroups
+    if (plan.styleTokens !== undefined) {
+      if (plan.styleTokens) d.styleTokens = structuredClone(plan.styleTokens)
+      else delete d.styleTokens
+    }
   }, { overrides: 'restored', pairedFigureSnapshots: true })
   // **真的进了文档**才推进基线：只读 / 被接管的窗口里 commit 什么都不做，推了基线下一次保存就会把改动静默抹掉
   const now = useDocumentStore.getState().doc
   if (!same(now.objects, plan.objects) || !same(groupsOf(now.layoutGroups), plan.layoutGroups)) return false
+  if (plan.styleTokens !== undefined && !same(now.styleTokens ?? null, plan.styleTokens)) return false
   const after = activeProjectFile()
   if (after) setProjectFile({ ...after, revision: m.revision, dirty: true })
   return true

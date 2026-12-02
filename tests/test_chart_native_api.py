@@ -793,7 +793,8 @@ def test_original_chart_export_preserves_edits_and_reports_unsupported_formats(p
     assert response.status_code == 200 and body["status"] == "partial", body
     outputs = {output["format"]: output for output in body["outputs"]}
     assert outputs["pdf"]["status"] == outputs["svg"]["status"] == "done", outputs
-    assert outputs["eps"]["status"] == "failed"
+    # 计算图的 EPS 由同一份完整场景封装（#2451），不再逐项失败；脚本仍不可交付
+    assert outputs["eps"]["status"] == "done", outputs
     assert outputs["script"]["status"] == "failed"
     target = Path(body["export_dir"])
     with pypdfium2.PdfDocument(target / outputs["pdf"]["name"]) as pdf:

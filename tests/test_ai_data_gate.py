@@ -1,8 +1,8 @@
 """「从数据到图」v2 自己的开关 `ai.data_figure.enabled`（engine/ai_data_gate.py）。
 
 判据的主语：量的是**每个接口 / 函数在给定配置下的实际响应**（404 + `taf_disabled` 或不是），不是读开关的函数有没有被调用。
-本 PR 的承诺是「行为不变」：键不存在或不是布尔值时跟随旧开关 `ai.taf.enabled`；显式布尔值时以新开关为准，
-而旧表单（`POST /api/ai/data-figure`）与 `ai_bridge._taf_enabled` 仍只认旧开关。
+1.0 起的语义：`ai.data_figure.enabled` 是显式布尔值时以它为准，键不存在或不是布尔值时缺省为开；
+旧开关 `ai.taf.enabled` 不再影响 `enabled()`，它只管旧表单（`POST /api/ai/data-figure`）与 `ai_bridge._taf_enabled`（默认关）。
 """
 
 from __future__ import annotations
@@ -53,24 +53,25 @@ def flags(monkeypatch):
 @pytest.mark.parametrize(
     ("ai", "expected"),
     [
-        (_settings(), False),  # 缺省 + 旧关
-        (_settings(taf=True), True),  # 缺省 + 旧开
-        (_settings(taf=False), False),
+        (_settings(), True),  # 缺省：开
+        (_settings(taf=True), True),  # 缺省 + 旧开：旧开关不影响
+        (_settings(taf=False), True),  # 缺省 + 旧关：旧开关不影响
         (_settings(taf=True, data_figure=True), True),
         (_settings(taf=False, data_figure=True), True),  # 显式 True + 旧关
-        (_settings(taf=True, data_figure=False), False),  # 显式 False + 旧开
+        (_settings(taf=True, data_figure=False), False),  # 显式 False + 旧开：以新开关为准
         (_settings(taf=False, data_figure=False), False),
         (_settings(data_figure=True), True),
         (_settings(data_figure=False), False),
-        # 非布尔当缺省（跟随旧开关）
+        # 非布尔当缺省（缺省为开），与旧开关取值无关
         (_settings(taf=True, data_figure="true"), True),
-        (_settings(taf=False, data_figure="true"), False),
-        (_settings(taf=True, data_figure=1), True),
-        (_settings(taf=False, data_figure=1), False),
+        (_settings(taf=False, data_figure="true"), True),
+        (_settings(taf=True, data_figure="false"), True),
+        (_settings(taf=False, data_figure=1), True),
         (_settings(taf=True, data_figure=0), True),
         ({"taf": {"enabled": True}, "data_figure": "x"}, True),
-        ({"taf": {"enabled": True}, "data_figure": {}}, True),
-        ({"taf": {"enabled": "true"}}, False),
+        ({"data_figure": {}}, True),
+        ({"data_figure": {"enabled": None}}, True),
+        ({"taf": {"enabled": "true"}}, True),
     ],
 )
 def test_enabled_truth_table(flags, ai, expected):
@@ -78,10 +79,14 @@ def test_enabled_truth_table(flags, ai, expected):
     assert ai_data_gate.enabled() is expected
 
 
-def test_default_is_the_single_place_that_follows_the_old_switch(flags, monkeypatch):
+def test_default_is_the_single_place_the_missing_key_falls_back_to(flags, monkeypatch):
     flags["ai"] = {}
+    assert ai_data_gate.default() is True
+    monkeypatch.setattr(ai_data_gate, "default", lambda: False)
+    assert ai_data_gate.enabled() is False  # 缺省只从 default() 来
+    flags["ai"] = _settings(data_figure=True)
+    assert ai_data_gate.enabled() is True  # 显式值不受 default() 影响
     monkeypatch.setattr(ai_data_gate, "default", lambda: True)
-    assert ai_data_gate.enabled() is True
     flags["ai"] = _settings(data_figure=False)
     assert ai_data_gate.enabled() is False
 
@@ -177,10 +182,13 @@ def test_new_on_old_off_old_form_and_bridge_stay_off(project):
 def test_capabilities_reports_both_fields_independently(project):
     _, client, figs, flags = project
     for taf, df, want_taf, want_df in [
-        (True, False, True, False),
-        (False, True, False, True),
-        (True, None, True, True),
-        (None, None, False, False),
+        (True, False, True, False),  # 旧开新显式关
+        (False, True, False, True),  # 旧关新显式开
+        (True, None, True, True),  # 旧开新缺省（开）
+        (None, None, False, True),  # 都不写：旧关新开
+        (False, None, False, True),  # 旧显式关、新缺省
+        (True, True, True, True),
+        (False, False, False, False),
     ]:
         flags["ai"] = _settings(taf=taf, data_figure=df)
         caps = client.get("/api/ai/capabilities").get_json()

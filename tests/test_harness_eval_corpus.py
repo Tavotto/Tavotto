@@ -755,3 +755,36 @@ def test_live_loop_wiring_check_runs_plan_apply_render_and_counts_the_budget(tmp
     assert (
         drill["best_version_given"] and drill["best_version_written"] and drill["rewind_to_start"]
     )
+
+
+def test_every_b_task_has_a_mock_outline_the_engine_accepts():
+    """B 类复刻接线自检的「模拟模型」清单：每张参考图的标准答案都能机械列成一份过形状核对的结构清单（不要字体、不渲染）。"""
+    pytest.importorskip("numpy")
+    import hx_run
+
+    from tavotto.engine import referenceimage as ri
+
+    refs = {r["id"]: r for r in CORPUS["refs"]}
+    b = [t for t in CORPUS["tasks"] if t["type"] == "B"]
+    assert len(b) == 30
+    for t in b:
+        outline = hx_run.mock_outline(refs[t["ref"]]["items"])
+        clean, problems = ri.validate_outline(outline)
+        assert problems == [] and clean["parts"], (t["id"], problems)
+        assert (EVAL / refs[t["ref"]]["png"]).is_file()
+
+
+@needs_fonts
+def test_live_replicate_wiring_check_runs_the_whole_reference_flow_without_a_model(
+    tmp_path, monkeypatch
+):
+    """B 类复刻接线自检（模拟，**不叫任何真模型**）：attach → outline → plan → apply → render（对照图）→ finish，外来风格如实标「近似」。"""
+    import argparse
+
+    _, S, hx_run = _numpy_mods()
+    _ = S
+    monkeypatch.setattr(hx_run, "RESULTS", tmp_path)
+    assert hx_run.cmd_replicate(argparse.Namespace(only="f01-flat-y-receptor")) == 0
+    row = json.loads((tmp_path / "Replicate.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    assert row["simulated"] is True and row["ok"] and row["style"] == "foreign"
+    assert row["render_sheet"] and row["plan_has_outline"] and row["honest_when_foreign"]

@@ -5,6 +5,7 @@ import {
   ApiError,
   NATIVE_GGPLOT_LAST_PLOT,
   backendErrorText,
+  fetchGgplotRuntime,
   findNativeGgplotObjects,
   installNativeGgplotPackages,
   inviteNativeGgplot,
@@ -51,6 +52,20 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
   const [installFailed, setInstallFailed] = useState(false)
   const [owner] = useState(() => captureProjectEpoch())
   const objectInput = useRef<HTMLInputElement>(null)
+  // 修复 AI 为这个脚本记住过 Rscript / 包库（用户在卡上确认过）：预填出来，看得见、改得了；用户已经填了的不覆盖
+  useEffect(() => {
+    let live = true
+    fetchGgplotRuntime(script)
+      .then((saved) => {
+        if (!live || !owner.still()) return
+        if (saved.rscript) setRscript((cur) => cur || saved.rscript || '')
+        if (saved.library) setLibrary((cur) => cur || saved.library || '')
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [script, owner])
   const dimensions = [Number(width) * 72 / 25.4, Number(height) * 72 / 25.4] as [number, number]
   // 运行脚本时对象名可以留空（自动找）；连接已有 R 会话时仍要写明
   const ready =

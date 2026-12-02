@@ -35,6 +35,7 @@ from . import (
     fixtelemetry,
     fixtools,
     folderrepair,
+    nativeggplot_setup,
     pool,
     telemetry,
 )
@@ -52,7 +53,14 @@ ASK_TIMEOUT = 600.0
 #: 经 CLI / MCP 接法时一次工具调用最长等多久（秒）：要容得下「等用户点卡」+ 最长的一次装包。最长的是源码构建
 #: （`deprepair.SOURCE_BUILD_TIMEOUT_S` = 1200 s，ADR 0221 修订 §九-1）——比它短，CLI 会在编译中途放弃这次调用、结果丢了而 pip 还在跑。
 #: `fixmcp.CALL_TIMEOUT`（MCP 桥到应用的那一跳）要比它略短，两者的关系由 `tests/test_fixtools_source_build.py` 钉。
-CLI_TOOL_TIMEOUT_S = int(ASK_TIMEOUT) + int(deprepair.SOURCE_BUILD_TIMEOUT_S) + 120
+#: R 修复会话的 `install_r_packages`（ADR 0221 修订 §十二-2）更长：找目标库的短 R + 装包（`nativeggplot_setup`
+#: 1800 s）+ 超时后逐包核实的短 R。取两者较长的那个。
+R_INSTALL_BUDGET_S = (
+    nativeggplot_setup.INSTALL_TIMEOUT_SECONDS + 2 * nativeggplot_setup.CHECK_TIMEOUT_SECONDS
+)
+CLI_TOOL_TIMEOUT_S = (
+    int(ASK_TIMEOUT) + max(int(deprepair.SOURCE_BUILD_TIMEOUT_S), R_INSTALL_BUDGET_S) + 120
+)
 #: 一次会话的预算。墙钟含用户读卡片、点按钮的时间，所以给得宽
 FIX_LIMITS = Limits(
     max_turns=80, max_total_tokens=1_200_000, max_seconds=3600.0, max_output_tokens=4096
@@ -282,25 +290,31 @@ which package library, which required packages are missing, leftover install loc
 list_dir, find_files, grep_files and read_logs only when they help. Do not guess. When any result has a \
 `known_issue`, it is a defect already known in Tavotto: tell the user in one plain sentence and follow its `workaround`.
 2. CHECK with run_r_selftest: it really loads the packages and opens the PDF device, and shows R's own error text.
-3. You cannot install R packages, change which R is used, or remove install locks in this version. Explain in ONE \
-plain sentence what the user should do, choosing from what Tavotto already offers:
-   - missing packages: the R failure card and the R dialog offer "Install these packages", which installs them into the \
-user's own library;
-   - the package library is not writable or does not exist: choose another "R package library folder" in the R dialog;
-   - `pkg_type` is `source` (common with Homebrew R on macOS): installing compiles packages and can take ten minutes \
-or more; installing the CRAN build of R avoids that;
+3. FIX only what the evidence shows, with the smallest change:
+   - missing packages, or a package that fails to load: install_r_packages with the plain CRAN names (the user is \
+asked once per repair; only the package names go to a CRAN mirror; it can take many minutes when `pkg_type` is \
+`source`). It installs into the library this script uses; never ask the user to install them by hand first;
+   - another installed R works, or the chosen package library folder is the problem: set_r_runtime with that Rscript \
+and library (the user confirms; only Tavotto's setting changes). Use only paths that read_r_environment or the user \
+gave you;
+   - the package library is not writable and no other folder is known: ask the user which folder to use (ask_user), \
+then set_r_runtime;
+   - leftover `00LOCK` install locks: you cannot remove them in this version; if `install_locks_left_by_tavotto` is \
+true, installing again clears them, otherwise tell the user in one sentence that another install may still be running;
    - Cairo PDF unavailable: this R was built without Cairo (on macOS usually XQuartz is missing); the CRAN build of R \
-includes it;
-   - Rscript cannot be started or R is not installed: ask where R is (ask_user), or tell the user to install R from \
-CRAN (cran.r-project.org) and run again.
-   Use ask_user when you need to know something only the user knows. Never ask for a password, key or token.
+includes it. Tell the user; you cannot fix it;
+   - Rscript cannot be started or R is not installed: ask where R is (ask_user) and set_r_runtime, or tell the user \
+to install R from CRAN (cran.r-project.org) and run again.
+   If a change made things worse, rollback with the snapshot id it returned. Use ask_user when you need to know \
+something only the user knows. Never ask for a password, key or token.
 4. If the evidence points to a defect in Tavotto itself rather than the user's R, call prepare_diagnostics with an \
 issue draft (title, reproduction, expected, actual, evidence, attempts, product_reason; under 1000 characters).
-5. ALWAYS end by calling finish exactly once: outcome `fixed` only if run_r_selftest passed after the last change \
-(for example the user installed the packages while you waited), otherwise `not_fixed`, plus one plain sentence.
+5. VERIFY and finish: after the last change call run_r_selftest. ALWAYS end by calling finish exactly once: outcome \
+`fixed` only if run_r_selftest passed after the last change, otherwise `not_fixed`, plus one plain sentence.
 
 Hard rules: never edit or delete the user's scripts or data; never run R code of your own; never read credential \
-locations (they are blocked anyway); you have no network access; do not repeat a failed step more than twice.
+locations (they are blocked anyway); never install into R's system library; the only network access is the CRAN \
+mirror inside install_r_packages; do not repeat a failed step more than twice.
 """
 
 
@@ -369,7 +383,7 @@ _TRUNCATED = "\n[truncated; call read_run_report for the full report]"
 #: R 修复会话的 CLI 说明：工具列表只点名 R 会话给的那些（`R_SESSION_TOOLS`）
 R_CLI_ADDENDUM = CLI_ADDENDUM.replace(
     "(read_run_report, read_file, try_run, propose_fix, finish, ...)",
-    "(read_run_report, read_r_environment, run_r_selftest, ask_user, finish, ...)",
+    "(read_run_report, read_r_environment, install_r_packages, run_r_selftest, finish, ...)",
 )
 
 
@@ -791,6 +805,20 @@ class FixSessions:
             **(
                 {"run_argv": list(getattr(s.ctx, "run_arguments", None) or ())}
                 if s.outcome == OUTCOME_FIXED and getattr(s.ctx, "run_arguments_changed", False)
+                else {}
+            ),
+            #: 会话结束、且 R 修复会话里 `set_r_runtime` 改过（且没被回滚掉）：之后用的 Rscript / 包库（本机绝对路径，只给本机页面）。
+            #: 不论结局都给——设置已经记住了，界面要据此改写那张卡记的启动参数（修好了再按它重跑），不然「重试」还用旧的
+            **(
+                {
+                    "r_runtime": {
+                        "rscript": s.ctx.r_runtime.get("rscript"),
+                        "library": s.ctx.r_runtime.get("library"),
+                    }
+                }
+                if s.state == STATE_FINISHED
+                and isinstance(getattr(s.ctx, "r_runtime", None), dict)
+                and s.ctx.r_runtime.get("changed")
                 else {}
             ),
             "steps": s.steps,

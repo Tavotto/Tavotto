@@ -89,3 +89,10 @@ python scripts/eval/harness/hx_build_corpus.py [--check]
 每张参考图的标准答案经插件的**真工具层**走 `tavotto_layout_scene → edit_plan → edit_apply → tavotto_layout_render`，核对额度随回包减少（方案 −1、写入 −1、截图 −1）、截图是一张真 PNG、`facts` 里有对象；
 再对一张图做「额度用完」演练：第 7 轮方案、第 13 张截图被结构化拒绝；再演练「交付最好的一版」（best_version 原样交现有 edit_apply 写入）与会话级回到开始（逐字节回去）（`drawing_budget_exhausted`），回包里给出下一步。**不叫任何模型、不起 Chrome**，结果记 `simulated: true`（`results/2026-12-01-loop/Loop.jsonl`：30 张全过 + 演练过）。
 
+
+## 参考图复刻接线自检（`run Replicate`，ADR 0223 第 4 期）
+
+每道 B 题走插件的**真工具层** `tavotto_reference_attach → tavotto_reference_outline → tavotto_layout_edit_plan → tavotto_layout_edit_apply → tavotto_layout_render（对照图）→ tavotto_reference_finish`：
+参考图从 `refs/<id>.png` 拷进临时项目目录（评测结束整个目录删掉），「模型」是**模拟**的——用标准答案条目批，结构清单由 `hx_run.mock_outline` 机械地从条目列出（不看图、不是真识别）；
+外来风格（`style: foreign`）的清单项如实标 `approximated`，原生题标 `replicated`。逐项核：接收不扣额度、回包带清单、对照图在、交付说明点名了近似项，再把同一份条目批过原评分（核对门 / 硬失败）。
+**不叫任何真模型**，记 `simulated: true`（`results/2026-12-02-replicate/Replicate.jsonl`：30 题全过）。它证明的是接线与「核对通过率不降」——复刻流程没有绕开任何核对；**真模型的复刻质量（结构相似度、认得出）要等维护者批额度后再测**。

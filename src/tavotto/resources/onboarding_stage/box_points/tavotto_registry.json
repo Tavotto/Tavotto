@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "scripts": {
+  "tavotto_figures/kinetics_figure.py": {
+   "entry": "main",
+   "cost": "medium",
+   "notes": "",
+   "stems": [
+    "kinetics_figure"
+   ],
+   "sha256": "2aa5fcfbe14f5e8da1a75a7d76e4fbbd68e8a4840a31e8f163557b22e82573d2"
+  }
+ }
+}

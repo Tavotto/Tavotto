@@ -51,9 +51,10 @@ CONVERT_TOOL = {
     },
 }
 #: 一次工具调用最长等多久（秒）：比卡片超时（`fixsession.ASK_TIMEOUT`）长，让「用户没点」先由应用端报 timeout；
-#: 还要容得下卡片等待 + 最长的一次装包（源码构建 1200 s，`deprepair.SOURCE_BUILD_TIMEOUT_S`）：= ASK_TIMEOUT + 1200 + 60，
+#: 还要容得下卡片等待 + 最长的一次装包（R 修复会话装 R 包 1920 s，`fixsession.R_INSTALL_BUDGET_S`；源码构建 1200 s）：
+#: = ASK_TIMEOUT + 1920 + 60，
 #: 比 `fixsession.CLI_TOOL_TIMEOUT_S`（CLI 端的上限）略短，桥先于 CLI 报错。本进程不 import 引擎，数值靠测试钉死关系。
-CALL_TIMEOUT = 1860.0
+CALL_TIMEOUT = 2580.0
 LIST_TIMEOUT = 30.0
 _MAX_RESPONSE = 1024 * 1024
 

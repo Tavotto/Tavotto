@@ -14,6 +14,7 @@ import { useForeignScriptStore } from '@/store/foreignScriptStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useTutorialStore } from '@/lib/onboarding/tutorial'
 import { useUiStore } from '@/store/uiStore'
+import { useTafFlagStore } from '@/store/tafFlagStore'
 import { PRODUCT_NAME } from '@/lib/brand'
 
 declare global {
@@ -120,6 +121,8 @@ const click = async (el: HTMLElement) => {
 
 beforeEach(() => {
   tutorialApi = 'ok'
+  // 本文件看护的是「开关关着」的正式主页版式（叙事句 + 单拖放区）；1.0 起缺省为开，这里显式钉成关（开着的版式见 HomeView.taf.test.tsx）
+  useTafFlagStore.setState({ enabled: false, settled: true })
   configureOnboardingPersistence(null)
   useOnboardingStore.getState().resetOnboarding()
   useTutorialStore.setState({ status: null, meta: null, busy: null, failure: null })

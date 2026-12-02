@@ -6,11 +6,14 @@ import { IconProvider } from '@/components/ui/Icon'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { initI18n, readStoredLocale, systemLocale, t as translate, urlLocale } from '@/i18n'
 import { PRODUCT_NAME, RELEASES_LATEST_URL } from '@/lib/brand'
+import { pinTafFlagOff } from '@/store/tafFlagStore'
 import { PlaygroundApp } from './PlaygroundApp'
 import '@/index.css'
 
 // 图标微动效（ADR 0156）与桌面应用同一份委托
 installIconMotion()
+// 没有后端：「从数据到图」恒为关（缺省的「开」只属于有后端的主界面，见 tafFlagStore）
+pinTafFlagOff()
 
 /**
  * 浏览器 playground 的入口（`/try`，产物由 scripts/build_browser_playground.py

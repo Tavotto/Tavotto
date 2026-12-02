@@ -17,6 +17,7 @@ import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
 import { expect, test } from './fixtures'
+import { gotoHome } from './home-settle'
 
 const REPO = path.resolve(import.meta.dirname, '..', '..')
 
@@ -199,7 +200,7 @@ test('纯键盘走完核心闭环：开项目 → 编辑元素 → undo/redo →
   copyTree(path.join(REPO, 'examples', 'figures'), dir)
 
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   await expect(page.getByRole('main', { name: '选择项目' })).toBeVisible()
 
   // ── 1. 打开项目：主页 Tab 到「其他打开方式」进全部项目，Tab 到路径输入框，粘路径，Enter 提交 ──
@@ -367,7 +368,7 @@ test('纯键盘走完核心闭环：开项目 → 编辑元素 → undo/redo →
 
 test('键盘错误恢复：路径打不开报错，改对路径后继续', async ({ app, page }) => {
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   await expect(page.getByRole('main', { name: '选择项目' })).toBeVisible()
 
   await tabTo(page, 'css=[data-home-all]')

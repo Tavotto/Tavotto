@@ -75,6 +75,8 @@ STAGE_OF_TOOL: dict[str, str] = {
     **{t.name: "verify" for t in TRIAL_TOOLS},
     "read_r_environment": "diagnose",
     "run_r_selftest": "verify",
+    "install_r_packages": "fix",
+    "set_r_runtime": "fix",
     "propose_fix": "fix",
     "finish": "finish",
 }

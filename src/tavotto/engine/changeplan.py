@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import (
+    ai_attachments,
     ai_structured,
     config,
     figure_facts as facts_mod,
@@ -2827,11 +2828,36 @@ def _default_precheck(conn_id: str | None = None) -> tuple[bool, str]:
 _PRECHECK: Callable[..., tuple[bool, str]] = _default_precheck
 
 
+def images_possible(selection: dict | None = None) -> bool:
+    """这次选的连接**可能**收图（只看已知：订阅登录走 CLI 发不了图、确定不收图的型号不发）；判不出按「可能」。
+    真发不发在 `_structured` 里按解析出的连接再判一次，这里只是省一次白渲染。"""
+    from . import ai_connections
+
+    sel = selection or {}
+    if sel.get("connection") in ai_connections.SUBSCRIPTIONS:
+        return False
+    return not ai_attachments.known_text_only(sel.get("model"))
+
+
 def connection_failure(selection: dict | None = None) -> str | None:
     """同步预检：**判得定**没有可用连接时回稳定码，否则 None（判不了的也放行，由后台线程里的真解析落成失败码）。"""
     conn_id = (selection or {}).get("connection")
     ok, reason = _PRECHECK(conn_id) if conn_id else _PRECHECK()
     return None if ok else MODEL_FAILURE_CODES.get(reason, "change_plan_model_failed")
+
+
+_HTTP_4XX = re.compile(r"^http_4\d\d$")
+
+
+def _image_rejected(res) -> bool:
+    """带图请求被服务端**明确拒绝**（`refused`，或 4xx 但不是限流 / 超时 / 鉴权）。超时、断网、5xx、限流都不是：那些直接按失败走（看图那轮用第一版）。"""
+    if res.reason == "refused":
+        return True
+    return (
+        res.reason == "transport"
+        and bool(_HTTP_4XX.match(res.detail or ""))
+        and res.detail not in ("http_408", "http_429")
+    )
 
 
 def _structured(
@@ -2841,9 +2867,15 @@ def _structured(
     selection: dict | None,
     *,
     max_output_tokens: int = MODEL_MAX_OUTPUT_TOKENS,
+    images: list | None = None,
+    images_sent: list | None = None,
 ) -> dict:
     """方案类调用共用的一次无工具结构化调用 → 已过 `validate` 的 dict；失败抛 `PlanFailure(稳定码)`。
-    连接与型号用用户在输入框选的那条（没选 = 旧的挑法）。"""
+    连接与型号用用户在输入框选的那条（没选 = 旧的挑法）。
+
+    `images`（ADR 0223 §3.6 的「看」）：随用户消息发给**用户自己连的模型**的图片，只在这次请求里。**订阅登录（CLI）连接与确定看不了图的型号**
+    （`ai_attachments.known_text_only`）不发、照常无图调用；带图的请求被服务端明确拒了（`refused` / 4xx，不含限流与超时）就**静默无图重发一次**（超时、断网、5xx 不重发），不报错卡住用户。
+    `images_sent` 是调用方给的空列表：**只有带图的那次请求真的回了合格结果**才往里放 `True`（上面几种退路一律不放）。"""
     sel = selection or {}
     if sel.get("connection"):
         conn, reason, detail = _RESOLVE(
@@ -2854,23 +2886,45 @@ def _structured(
     if conn is None:
         raise PlanFailure(MODEL_FAILURE_CODES.get(reason, "change_plan_model_failed"), detail)
     cli = ai_structured.is_cli_conn(conn)
-    res = _CALL(
-        system=system,
-        user=user,
-        validate=validate,
-        limits=ai_structured.Limits(
-            max_input_chars=MODEL_MAX_INPUT_CHARS,
-            max_output_tokens=max_output_tokens,
-            timeout_s=ai_structured.CLI_TIMEOUT_S if cli else MODEL_TIMEOUT_S,
-        ),
-        conn=conn,
-        **({"effort": sel["effort"]} if sel.get("effort") and not cli else {}),
-    )
+    if images and (cli or ai_attachments.known_text_only(conn.get("model"))):
+        images = None
+
+    def call(imgs: list | None):
+        return _CALL(
+            system=system,
+            user=user,
+            validate=validate,
+            limits=ai_structured.Limits(
+                max_input_chars=MODEL_MAX_INPUT_CHARS,
+                max_output_tokens=max_output_tokens,
+                timeout_s=ai_structured.CLI_TIMEOUT_S if cli else MODEL_TIMEOUT_S,
+            ),
+            conn=conn,
+            **({"effort": sel["effort"]} if sel.get("effort") and not cli else {}),
+            **({"images": imgs} if imgs else {}),
+        )
+
+    res = call(images)
+    if images and res.ok and images_sent is not None:
+        images_sent.append(True)
+    elif images and not res.ok and _image_rejected(res):
+        res = call(
+            None
+        )  # 端点不收图（或拒了这次带图的请求）：静默改发无图版本，不报错、不算「发过图」
     if not res.ok or not isinstance(res.value, dict):
         raise PlanFailure(
             MODEL_FAILURE_CODES.get(res.reason, "change_plan_model_failed"), res.detail
         )
     return res.value
+
+
+def wants_data_meaning(source: object, prev: object = None) -> bool:
+    """这次方案请求带不带「数据含义」（ADR 0219 §九）：只有**助手来源**的方案——首版（`source == "assistant"`），
+    或它的批注重改 / 再加一条（线程以 "review" 起，来源记在上一版 `prev["source"]` 上）。审阅来源的方案（含它的重改）、脚本方案
+    一律不带：那一节承诺不发脚本与数据。`app._change_plan_compute` 是唯一调用方。"""
+    if source == "assistant":
+        return True
+    return isinstance(prev, dict) and prev.get("source") == "assistant"
 
 
 def ask_model(
@@ -2883,10 +2937,13 @@ def ask_model(
     intent: str | None = None,
     id_start: int | None = None,
     standard: dict | None = None,
+    data_meaning: dict | None = None,
 ) -> dict:
     """问一次模型 → 已过 `validate_proposal` 的提议；失败抛 `PlanFailure(稳定码)`。`previous_turn`（助手来源，`clean_previous_turn` 的结果）
     = 本图对话的上一轮，只进提示词的数据块。`previous` 给了 = 续改（批注重改）：
-    `manifest` 是上一版改完之后的渲染，`previous` 是上一版的改动摘要（`previous_summary`）。"""
+    `manifest` 是上一版改完之后的渲染，`previous` 是上一版的改动摘要（`previous_summary`）。
+    `data_meaning`（ADR 0219 §九）= 数据含义（`figcapture.read_data_meaning`）：**只由调用方在「助手来源的方案（含它的批注重改）」时传**，
+    它不在 manifest 里，审阅来源与别的出口一律不传（这里不按 `source` 判：批注重改线程以 "review" 起）。"""
     rows, over = partition(comments)
     if not rows:
         raise PlanFailure("change_plan_no_comments")
@@ -2897,7 +2954,7 @@ def ask_model(
         if c["anchor"].get("kind") == "element" and isinstance(c["anchor"].get("gid"), str)
     )
     try:
-        facts = facts_mod.figure_facts(manifest)
+        facts = facts_mod.figure_facts(manifest, data_meaning)
     except Exception:  # noqa: BLE001  事实只是辅助，算不出就不带
         LOG.warning("figure_facts failed", exc_info=True)
         facts = []
@@ -2960,10 +3017,15 @@ def ask_vector_edits(
     locale: str | None = None,
     measure=None,
     measured: dict | None = None,
+    review: str | None = None,
+    images: list | None = None,
+    images_sent: list | None = None,
 ) -> dict:
     """改图助手改 / 加画布矢量对象（ADR 0212 第 6 期、0208 第 ③ 期）：问一次模型 → `{ops, unhandled, unmeasured, scene_fingerprint}`
     （ops 已逐条过 `apply_ops` 干跑，不合格的进 `unhandled`）；失败抛 `PlanFailure(稳定码)`。`canvas` 是前端给的内存画布，不读盘。
-    `measure`（桌面量子图的函数，带缓存与时限）给了就先量一遍子图、把量过的场景放进提示，让模型能把标注锚在数据点 / 图内元素上。"""
+    `measure`（桌面量子图的函数，带缓存与时限）给了就先量一遍子图、把量过的场景放进提示，让模型能把标注锚在数据点 / 图内元素上。
+    `review` / `images` / `images_sent`：画-看-改闭环的「看图修正」那一轮（`drawingreview`，ADR 0223 §3.6）：`review` 是接在用户内容后的一段
+    （第一版补丁 + 核对事实）、`images` 是改后画布的截图；语义见 `_structured`。不给 = 与以前逐字相同。"""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)
     system, user = vectorplan.build_prompt(
@@ -2974,12 +3036,16 @@ def ask_vector_edits(
         locale=locale,
         measured=measured,
     )
+    if review:
+        user = f"{user}\n{review}"
     out = _structured(
         system,
         user,
         lambda obj: _validate_vector_ops(obj, canvas, instruction, measure),
         selection,
         max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+        images=images,
+        images_sent=images_sent,
     )
     return out
 
@@ -3052,6 +3118,22 @@ def forget_task(task: Task) -> None:
         for table in (_BY_FIGURE, _BY_RID):
             for k in [k for k, v in table.items() if v == task.id]:
                 table.pop(k, None)
+
+
+def cancel_project(project: str, purge=None) -> int:
+    """作废并忘掉某个项目名下的全部方案任务（新手引导副本关掉 / 重开 / 启动清扫时，ADR 0229）→ 作废了几个。
+
+    运行中的任务标 `cancelled`（它的线程晚到的 `publish()` 在同一把锁里看到标记就什么都不写），并从 `_TASKS` /
+    `_BY_FIGURE` / `_BY_RID` 里去掉——同一路径重开的副本项目 id 相同，不去掉的话下一次方案会一直回 `change_plan_busy`。
+    `purge`（删这个项目的方案目录等）给了就在**同一把锁里**调：删除与晚到的发布不会交错。"""
+    with _LOCK:
+        hits = [t for t in _TASKS.values() if t.project == project]
+        for t in hits:
+            t.cancelled = True
+            forget_task(t)
+        if purge is not None:
+            purge()
+        return len(hits)
 
 
 def _sweep_tasks(now: float | None = None) -> None:

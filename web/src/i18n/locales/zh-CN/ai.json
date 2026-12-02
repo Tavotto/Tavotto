@@ -830,6 +830,12 @@
       "current": "当前：{{name}}",
       "chosen": "你选的模型"
     },
+    "understandingNotice": {
+      "ack": "已了解",
+      "ackHint": "不再显示此说明",
+      "stop": "停用",
+      "stopHint": "不再使用 AI 读懂数据，可在左下角的 AI 菜单中重新开启"
+    },
     "privacy": {
       "entry": "发送给 AI 的内容",
       "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。",
@@ -947,6 +953,8 @@
       "confirmButton": "还是加上",
       "screenshotSent": "截图会发给你连接的 AI，Tavotto 不保存。",
       "screenshotSentTitle": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
+      "referenceSent": "参考图和截图会发给你连接的 AI，Tavotto 不保存。",
+      "referenceSentTitle": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。",
       "unmeasured": "{{panels}}这次没量成，标注先按图框放",
       "unmeasuredFrozen": "{{panels}}量不了（冻结或没有脚本），标注先按图框放",
       "none": "无",

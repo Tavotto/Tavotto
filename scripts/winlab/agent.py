@@ -2539,6 +2539,63 @@ def fix_compat_counts(results: Path) -> dict:
     return out
 
 
+FIX_COMPAT_TAIL_CHARS = 1500
+FIX_COMPAT_REASON_CHARS = 300
+
+
+def fix_compat_per_item(results_file: Path, corpus: dict) -> dict:
+    """逐题一行：runs / success / 卡点类（stuck != none 的去重）/ 对照题标记。只取 id、success、stuck 与题库的
+    family / solvable——不带轨迹、参数、文件名与任何模型文字。"""
+    rows = []
+    with contextlib.suppress(OSError, ValueError):
+        rows = [
+            json.loads(x)
+            for x in results_file.read_text(encoding="utf-8").splitlines()
+            if x.strip()
+        ]
+    out: dict[str, dict] = {}
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str):
+            continue
+        item = out.setdefault(r["id"], {"runs": 0, "success": 0, "stuck": []})
+        item["runs"] += 1
+        item["success"] += 1 if r.get("success") else 0
+        st = r.get("stuck")
+        if isinstance(st, str) and st and st != "none" and st not in item["stuck"]:
+            item["stuck"].append(st)
+    for iid, item in out.items():
+        item["stuck"].sort()
+        meta = corpus.get(iid) if isinstance(corpus.get(iid), dict) else {}
+        if meta.get("family"):
+            item["family"] = str(meta["family"])[:40]
+        if meta.get("solvable") is False:
+            item["control"] = True
+    return dict(sorted(out.items()))
+
+
+def fix_compat_failure_tail(prefix: Path, secrets: list[str], lab_root: Path) -> str:
+    """harness 非零退出时的尾部：先 stderr，空则 stdout；key 与 Lab 根路径抹掉。"""
+    text = ""
+    for suffix in ("stderr", "stdout"):
+        text = _tail_text(Path(f"{prefix}.{suffix}.log"), FIX_COMPAT_TAIL_CHARS).strip()
+        if text:
+            break
+    for r in {str(lab_root), str(lab_root).replace("\\", "\\\\"), lab_root.as_posix()}:
+        text = text.replace(r, "<lab>")
+    for sec in secrets:
+        if len(sec or "") >= 8:
+            text = text.replace(sec, "<redacted>")
+    return text
+
+
+def fix_compat_reason_line(tail: str) -> str:
+    """尾部里最后一个非空行（SystemExit 文案 / traceback 末行），一行、截断。"""
+    for line in reversed(tail.splitlines()):
+        if line.strip():
+            return " ".join(line.split())[:FIX_COMPAT_REASON_CHARS]
+    return ""
+
+
 def run_fix_compat_task(
     lab: Lab,
     run_dir: Path,
@@ -2632,6 +2689,7 @@ def run_fix_compat_task(
     finally:
         unscrubbed = _scrub(ev, key) + _scrub(work, key)
     counts = fix_compat_counts(results)
+    per_item = fix_compat_per_item(results / f"{mode}.jsonl", corpus)
     infra = 0
     quota_stop = False
     for p in ev.glob("run-*.stdout.log"):
@@ -2651,6 +2709,10 @@ def run_fix_compat_task(
             "counts": counts,
         }
     bad = [s for s in steps if s.get("spawn_error") or s.get("timed_out") or s.get("exit_code")]
+    for s in bad:
+        s["stderr_tail"] = fix_compat_failure_tail(
+            ev / f"run-{mode}-{s.get('group')}", [key], lab.root
+        )
     if bad or infra or quota_stop or not report_ok:
         why = (
             "spawn error"
@@ -2658,6 +2720,7 @@ def run_fix_compat_task(
             else "timed out"
             if any(s.get("timed_out") for s in bad)
             else f"harness exit {bad[0].get('exit_code')}"
+            + (f": {r}" if (r := fix_compat_reason_line(bad[0]["stderr_tail"])) else "")
             if bad
             else f"{infra} infra error(s)"
             if infra
@@ -2671,6 +2734,7 @@ def run_fix_compat_task(
             "mode": mode,
             "counts": counts,
             "infra_errors": infra,
+            "per_item": per_item,
             "steps": steps,
         }
     cond = counts.get(mode, {})
@@ -2683,6 +2747,7 @@ def run_fix_compat_task(
         "model": FIX_COMPAT_MODEL if mode == "A" else None,
         "items": {"scripts": script_ids, "environment": env_ids},
         "counts": counts,
+        "per_item": per_item,
         "steps": steps,
     }
 

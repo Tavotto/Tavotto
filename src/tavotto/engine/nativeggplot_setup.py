@@ -18,6 +18,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from contextlib import suppress
 from pathlib import Path
@@ -80,6 +81,10 @@ class SetupError(Exception):
         self.code = code
         self.params = params or {}
         self.extra = extra
+        self.notes: list[str] = []
+        #: 装包：R 报的「顺带装的依赖」；`interrupted` = 被杀了、R 的输出没了
+        self.dependencies: list[str] = []
+        self.interrupted = False
 
     def payload(self) -> dict:
         return {"code": self.code, "error": str(self), "params": self.params, **self.extra}
@@ -102,8 +107,33 @@ def validate_packages(value: object) -> list[str]:
     return out
 
 
-def _run(command: list[str], cwd: Path | None, timeout: int) -> str | None:
-    """跑一条 R 命令，返回 stdout 文本；超时（连同它起的编译器等子进程）杀掉返回 None。"""
+def _kill_tree(process: subprocess.Popen) -> None:
+    """连同它起的子进程（R CMD INSTALL、编译器）一起结束。"""
+    if os.name == "nt":
+        with suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(  # noqa: S603, S607 - 固定命令，参数是我们自己的 pid
+                ["taskkill", "/F", "/T", "/PID", str(process.pid)],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=CREATE_NO_WINDOW,
+                timeout=15,
+                check=False,
+            )
+        with suppress(OSError):
+            process.kill()
+    else:
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+
+
+def _run(
+    command: list[str],
+    cwd: Path | None,
+    timeout: int,
+    cancel: threading.Event | None = None,
+) -> str | None:
+    """跑一条 R 命令，返回 stdout 文本；超时或 `cancel` 被置位（修复会话被停止）时连同子进程杀掉，返回 None。"""
     process = subprocess.Popen(  # noqa: S603 - Rscript was validated by `resolve_rscript`
         command,
         cwd=cwd,
@@ -113,16 +143,18 @@ def _run(command: list[str], cwd: Path | None, timeout: int) -> str | None:
         creationflags=CREATE_NO_WINDOW,
         start_new_session=os.name != "nt",
     )
+    deadline = time.monotonic() + timeout
     try:
-        out, _ = process.communicate(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        if os.name == "nt":
-            process.kill()
-        else:
-            with suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-        process.communicate()
-        return None
+        while True:
+            left = deadline - time.monotonic()
+            try:
+                out, _ = process.communicate(timeout=max(0.05, min(1.0, left)))
+                break
+            except subprocess.TimeoutExpired:
+                if left <= 0 or (cancel is not None and cancel.is_set()):
+                    _kill_tree(process)
+                    process.communicate()
+                    return None
     finally:
         if os.name != "nt":
             with suppress(ProcessLookupError, PermissionError):
@@ -195,6 +227,20 @@ def _classify(notes: list[str], failed: list[str]) -> tuple[str, list[str]]:
     return "r_install_failed", failed
 
 
+_ALSO = re.compile(r"also installing the dependenc(?:y|ies)\s+(.+)", re.IGNORECASE)
+_QUOTED = re.compile(r"['\u2018\"]([A-Za-z][A-Za-z0-9.]*[A-Za-z0-9])['\u2019\"]")
+
+
+def _dependencies_named(notes: list[str]) -> list[str]:
+    """`install.packages` 自己报的「also installing the dependencies ‘a’, ‘b’」：这次顺带要装的依赖。"""
+    names: list[str] = []
+    for note in notes:
+        found = _ALSO.search(note)
+        if found:
+            names.extend(n for n in _QUOTED.findall(found.group(1)) if n not in names)
+    return names
+
+
 def _marker_path() -> Path:
     return config.data_dir() / INTERRUPTED_MARKER
 
@@ -261,7 +307,12 @@ def _clear_stale_locks(rscript: str, library: str | None) -> None:
         path.unlink()
 
 
-def install_packages(rscript: str, packages: list[str], library: str | None) -> dict:
+def install_packages(
+    rscript: str,
+    packages: list[str],
+    library: str | None,
+    cancel: threading.Event | None = None,
+) -> dict:
     """装进用户自己的库并逐个核实：`{installed, failed}`。
 
     有没装上的包就抛带这两张表的 `SetupError`：超时 `r_install_timeout`、没网 `r_install_offline`、
@@ -277,20 +328,23 @@ def install_packages(rscript: str, packages: list[str], library: str | None) -> 
     ]
     if library:
         command.append(library)
-    text = _run(command, None, INSTALL_TIMEOUT_SECONDS)
+    text = _run(command, None, INSTALL_TIMEOUT_SECONDS, cancel)
     if text is None:
         # 被杀了：不把全部包算失败，再起短 R 如实分出装上的和没装上的；库里留下的锁下次装之前清
         target, installed, failed = _check(rscript, packages, library)
         _record_interruption(target)
         if not failed:
-            return {"installed": installed, "failed": []}
-        raise SetupError(
+            # 被杀时 R 的输出没了：顺带装了哪些依赖说不清（`interrupted` 让调用方如实说）
+            return {"installed": installed, "failed": [], "interrupted": True}
+        error = SetupError(
             "r_install_timeout",
             f"Installing took too long; not installed yet: {', '.join(failed)}",
             {"packages": ", ".join(failed)},
             installed=installed,
             failed=failed,
         )
+        error.interrupted = True
+        raise error
     installed = []
     failed = []
     for _, status, name in (row for row in _lines(text, "TAVOTTO_INSTALL") if len(row) == 3):
@@ -298,14 +352,19 @@ def install_packages(rscript: str, packages: list[str], library: str | None) -> 
             (installed if status == "OK" else failed).append(name)
     # 没有逐个回报的（R 没起来 / 库不可用）一律算没装上
     failed.extend(name for name in packages if name not in installed and name not in failed)
+    notes = [row[1] for row in _lines(text, "TAVOTTO_NOTE") if len(row) >= 2]
+    dependencies = _dependencies_named(notes)
     if failed:
-        notes = [row[1] for row in _lines(text, "TAVOTTO_NOTE") if len(row) >= 2]
         code, named = _classify(notes, failed)
-        raise SetupError(
+        error = SetupError(
             code,
             f"These R packages could not be installed: {', '.join(named)}",
             {} if code == "r_install_offline" else {"packages": ", ".join(named)},
             installed=installed,
             failed=failed,
         )
-    return {"installed": installed, "failed": failed}
+        # R 自己的原话（修复 AI 要看；不进 HTTP 回包，`payload` 只带 extra）
+        error.notes = notes[-6:]
+        error.dependencies = dependencies
+        raise error
+    return {"installed": installed, "failed": failed, "dependencies": dependencies}

@@ -2061,7 +2061,7 @@ def _propose(
         **basics(),
     }
     if auto and understand is not False and not hrows and not user_took_over and prepared is None:
-        # 第 1 步「读懂数据」：有可用的 Key 连接才起后台任务、响应里才多这一个键；没有时响应与从前逐字相同
+        # 第 1 步「读懂数据」：有可用的连接才起后台任务、响应里才多这一个键（`auto` 只认用户在 Tavotto 里连接的 Key / 账号登录，或他在菜单里指定的那一个）；没有时响应与从前逐字相同
         und = roles_mod.start(
             project=project,
             entry=chosen,

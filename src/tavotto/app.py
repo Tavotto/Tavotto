@@ -115,6 +115,8 @@ from .engine import (
     doclock as engine_doclock,
     documentformat as engine_documentformat,
     documents as engine_documents,
+    drawingreview as engine_drawingreview,
+    drawingsession as engine_drawingsession,
     enginesession as engine_enginesession,
     entryfresh as engine_entryfresh,
     envadvice as engine_envadvice,
@@ -163,6 +165,7 @@ from .engine import (
     nativeperm as engine_nativeperm,
     nativesession as engine_nativesession,
     notebookscript as engine_notebookscript,
+    onboardingstage as engine_onboardingstage,
     originalspec as engine_originalspec,
     originrecord as engine_originrecord,
     patchspec as engine_patchspec,
@@ -223,6 +226,7 @@ from .engine import (
     workdir as engine_workdir,
     writetripwire as engine_writetripwire,
 )
+from .rendercore.epscontainer import SceneEPSError as _SceneEPSError
 
 PKG_ROOT = Path(__file__).resolve().parent  # 只读：包自带资源（前端构建产物）
 DATA_ROOT = engine_config.data_dir()  # 可写：运行时产物（装成包后 site-packages 不可写）
@@ -2368,6 +2372,7 @@ def _resolve_panel_source(
             dpi,
             sink,
             out_dir,
+            existing_only=True,
             **_artifact_kwargs(artifact_source),
         )
     try:
@@ -2388,6 +2393,7 @@ def _resolve_panel_source(
             dpi,
             sink,
             out_dir,
+            existing_only=True,
             **_artifact_kwargs(artifact_source),
         )
         if rendered is not None:
@@ -2881,6 +2887,8 @@ def _serialize_figure_with_worker(
             )
         worker, stem, script = origin_session.worker, origin_session.stem, origin_session.script
     elif include_svg or existing_only:
+        if not engine_runtimeasset.is_runtime_id(rel_id) and not _has_runnable_script(rel_id):
+            return None
         worker, stem = _engine_worker(
             rel_id,
             existing_only=True,
@@ -3125,6 +3133,7 @@ def _execution_source(
     snapshot_only: bool = False,
     with_text_svg: bool = False,
     execution_profile: str | None = None,
+    existing_only: bool = False,
 ):
     """候选后端的执行侧源：带 override / runtime 素材的面板 → 当次权威 worker 现画的 PDF +
     **回执**（`origin=execution`，`receipt_id` / `receipt_identity` / `patch_hash` 进 RenderPlan 的
@@ -3179,6 +3188,7 @@ def _execution_source(
             **({"svg_text": True} if include_svg and with_text_svg else {}),
             **({"figure_origin": origin} if origin is not None else {}),
             **({"execution_profile": execution_profile} if execution_profile is not None else {}),
+            **({"existing_only": True} if existing_only else {}),
         )
     except engine_pool.WorkerError as exc:
         if origin is not None:
@@ -4408,7 +4418,9 @@ def _original_svg_result(path, artifact, receipt):
     )
 
 
-def _export_produce_original_annotated(job, tmp_dir: Path, *, artifact_sources=None) -> list:
+def _export_produce_original_annotated(
+    job, tmp_dir: Path, *, artifact_sources=None, frozen_sources=None
+) -> list:
     """`scope=original` 且带画布标注（QA-WIN-20）：图 + 标注由**整版导出那条 RenderCore 合成路径**画。
 
     构造一份「页面 = 原图图幅、面板在 (0,0)、再叠标注」的画布请求，交给 `_export_produce_rendercore`——标注怎么画
@@ -4421,27 +4433,31 @@ def _export_produce_original_annotated(job, tmp_dir: Path, *, artifact_sources=N
 
     req = job.request
     src = req.original
-    frozen_chart = None
-    if src.chart is not None:
-        from .engine import chartprofile
-
-        snapshot = _capture_export_chart(
+    if src.chart is not None and not src.objects and not src.clip:
+        # 没有标注与剪切蒙版时，原图页面按计算图捕获的显示框取尺寸（不信请求里的图幅）；有标注时标注坐标
+        # 与剪切蒙版几何都落在请求的面板尺寸上，保持请求尺寸。快照进作业缓存，后面合成与 EPS 复用同一份。
+        snapshot = _export_chart_snapshot(
             job,
             src.figure_id,
             src.chart,
-            render_profile=src.chart_render_profile or chartprofile.LEGACY_PROFILE,
+            render_profile=src.chart_render_profile,
             overrides=src.overrides,
-            chart_source=src.chart_source if src.chart_source is not None else _CHART_SOURCE_UNSET,
+            **({"chart_source": src.chart_source} if src.chart_source is not None else {}),
         )
         width, height = _chart_frame_pt(snapshot)
         src = dataclasses.replace(
             src, w_mm=width * 25.4 / 72, h_mm=height * 25.4 / 72, source_kind="vector"
         )
-        frozen_chart, notes = _chart_canonical(snapshot, tmp_dir)
-        job.warnings.extend(notes)
     # 单图留白（ADR 0161 §3）：页面 = 图幅 + 留白，面板落在 (l, t)；无留白时 pad = 0，与从前逐字节相同
     pad_l, pad_t, _pad_r, _pad_b = src.pad_mm or (0.0, 0.0, 0.0, 0.0)
     panel = {
+        **({"chart": src.chart} if src.chart is not None else {}),
+        **(
+            {"chart_render_profile": src.chart_render_profile}
+            if src.chart_render_profile is not None
+            else {}
+        ),
+        **({"chart_source": src.chart_source} if src.chart_source is not None else {}),
         "type": "panel",
         "id": src.figure_id,
         "x_mm": pad_l,
@@ -4470,9 +4486,11 @@ def _export_produce_original_annotated(job, tmp_dir: Path, *, artifact_sources=N
     wants_eps = engine_exportreq.FORMAT_EPS in req.formats
     formats = tuple(f for f in req.formats if f != engine_exportreq.FORMAT_EPS)
     raster_formats = tuple(f for f in formats if f in engine_exportreq.RASTER_FORMATS)
-    vector_formats = tuple(f for f in formats if f not in raster_formats)
-    # 同一张图所有格式出自同一个来源（与无标注的原图导出同一个判定）：要 EPS（且不要 SVG）时，有脚本的磁盘图
-    # 也由 worker 现画，PDF / PNG / TIFF 与 EPS 的内层就出自同一次运行；没有脚本的图仍取磁盘文件（EPS 自己报 eps_needs_script）
+    internal_svg = (
+        wants_eps and src.chart is not None and engine_exportreq.FORMAT_SVG not in formats
+    )
+    scene_formats = (*formats, engine_exportreq.FORMAT_SVG) if internal_svg else formats
+    # EPS 与其他格式共享已有 Figure；捕获回执贯穿后续 EPS 序列化，不启动脚本。
     rerender_ids = frozenset(
         {src.figure_id}
         if src.figure_origin is not None
@@ -4484,11 +4502,13 @@ def _export_produce_original_annotated(job, tmp_dir: Path, *, artifact_sources=N
         else ()
     )
     produced: list = []
+    execution_sources = {}
     dir_arg = {"artifact_sources": artifact_sources} if artifact_sources else {}
+    dir_arg["execution_sources"] = execution_sources
+    if frozen_sources:
+        dir_arg["frozen_sources"] = frozen_sources
     if rerender_ids:
         dir_arg["rerender_ids"] = rerender_ids
-    if frozen_chart is not None:
-        dir_arg["frozen_chart"] = frozen_chart
 
     def run(fmts, objects, w_mm, h_mm, ppi, sub, target=None):
         # 各自的子目录：两次合成都写 out.pdf，同目录会互相覆盖
@@ -4507,13 +4527,9 @@ def _export_produce_original_annotated(job, tmp_dir: Path, *, artifact_sources=N
         return _export_produce_rendercore(_PageJob(job, canvas_req), work, **dir_arg, **extra)
 
     w_mm, h_mm = src.page_mm  # 页面尺寸（无留白 = 图幅）
-    if vector_formats:
-        produced += run(
-            vector_formats, stacked(list(src.objects), panel), w_mm, h_mm, req.ppi, "ann_vec"
-        )
+    ppi = req.ppi
+    target = None
     if raster_formats:
-        ppi = req.ppi
-        target = None
         if src.source_kind == "raster" and src.px_w:
             # 密度按**图幅**（面板）算：源的像素网格与图幅一一对应；留白只是在四周多出的页面
             fig_w, fig_h = float(src.w_mm), float(src.h_mm)
@@ -4534,22 +4550,78 @@ def _export_produce_original_annotated(job, tmp_dir: Path, *, artifact_sources=N
                         )
                     else:
                         target = (int(src.px_w), int(src.px_h), dpi_x, dpi_y)
+    if scene_formats:
+        # 只编译/冻结一次：PDF/SVG 与栅格消费同一场景及 Canonical PDF。
+        # ppi/target 仍只决定栅格网格，矢量图幅与标注保持逻辑 mm。
         produced += run(
-            raster_formats, stacked(list(src.objects), panel), w_mm, h_mm, ppi, "ann_ras", target
+            scene_formats, stacked(list(src.objects), panel), w_mm, h_mm, ppi, "ann_scene", target
         )
     if wants_eps:
-        if frozen_chart is None:
-            produced.append(_produce_annotated_eps(job, req, tmp_dir, artifact_sources))
+        if src.chart is not None:
+            # 完整合成页面承担缩放、标注z序和留白；同一份SVG再交EPS契约，
+            # 不把未缩放的原图EPS嵌到另一尺寸的页面上。
+            scene = next(item for item in produced if item.format == engine_exportreq.FORMAT_SVG)
+            if scene.tmp_path is None:
+                produced.append(dataclasses.replace(scene, format=engine_exportreq.FORMAT_EPS))
+            else:
+                try:
+                    target = _export_scene_eps(
+                        job,
+                        Path(scene.tmp_path).read_bytes(),
+                        (w_mm * 72.0 / 25.4, h_mm * 72.0 / 25.4),
+                        tmp_dir / "out_annotated.eps",
+                    )
+                    produced.append(
+                        engine_exportjob.Produced(
+                            format=engine_exportreq.FORMAT_EPS,
+                            tmp_path=target,
+                            width_mm=w_mm,
+                            height_mm=h_mm,
+                            vector=True,
+                            basis=scene.basis,
+                            manifest=scene.manifest,
+                        )
+                    )
+                except (_SceneEPSError, engine_pool.WorkerError) as exc:
+                    produced.append(_chart_conversion_failure(exc, engine_exportreq.FORMAT_EPS))
         else:
-            produced.append(
-                engine_exportjob.Produced(
-                    format=engine_exportreq.FORMAT_EPS, error_code="svg_asset_export_unsupported"
+            captured = execution_sources.get(src.figure_id)
+            if (
+                formats
+                and captured is None
+                and Path(src.figure_id).suffix.lower() not in SVG_EXT
+                and _has_runnable_script(src.figure_id)
+            ):
+                produced.append(
+                    engine_exportjob.Produced(
+                        format=engine_exportreq.FORMAT_EPS,
+                        error_code="eps_needs_live_figure"
+                        if rerender_ids
+                        else "eps_source_unverified",
+                        error_params={"figure": src.figure_id},
+                    )
                 )
-            )
-    return produced
+                return produced
+            try:
+                eps = _produce_annotated_eps(
+                    job,
+                    req,
+                    tmp_dir,
+                    artifact_sources,
+                    expect_receipt_id=captured.artifact.receipt_id if captured else None,
+                )
+            except (engine_pool.WorkerError, engine_exportreq.ExportRequestError) as exc:
+                eps = _chart_conversion_failure(exc, engine_exportreq.FORMAT_EPS)
+            produced.append(eps)
+    # EPS 的内部表示不增加用户未选择的 SVG 产物。
+    return [
+        item for item in produced if not internal_svg or item.format != engine_exportreq.FORMAT_SVG
+    ]
 
 
-def _produce_annotated_eps(job, req, tmp_dir: Path, artifact_sources=None):
+def _produce_annotated_eps(
+    job, req, tmp_dir: Path, artifact_sources=None, *, expect_receipt_id=None
+):
     """带标注的 EPS（自写叠加，ADR 0046 补记）：worker 的 matplotlib 照旧出原图 EPS，再由 `engine/epsoverlay`
     把它原样嵌进外层 EPS，叠上 RenderCore 为**同一组标注**编出的 IR（`rendercore/epswriter` 写成 PostScript 运算符）。
     PostScript 没有透明：标注含 alpha<1 / 位图等 PS 表达不了的东西时，这一项逐项失败（`eps_annotations_unsupported`），
@@ -4573,7 +4645,8 @@ def _produce_annotated_eps(job, req, tmp_dir: Path, artifact_sources=None):
             dpi,
             tmp_dir,
             artifact_source=source_ctx,
-            **({"existing_only": True} if engine_exportreq.FORMAT_SVG in req.formats else {}),
+            existing_only=True,
+            expect_receipt_id=expect_receipt_id,
             **({"figure_origin": src.figure_origin} if src.figure_origin is not None else {}),
         )
     if inner.tmp_path is None or not Path(inner.tmp_path).is_file():
@@ -4668,22 +4741,85 @@ def _produce_annotated_eps(job, req, tmp_dir: Path, artifact_sources=None):
     )
 
 
-def _capture_export_chart(job, file_id, chart, *, render_profile, overrides, chart_source):
-    job.check_cancelled()
-    snapshot = _render_chart_snapshot(
-        file_id,
-        chart,
-        render_profile=render_profile,
-        overrides=overrides,
-        chart_source=chart_source,
-    )
-    dependencies = job._chart_source_dependencies
-    previous = dependencies.setdefault(snapshot.path, snapshot.source_sha256)
-    if previous != snapshot.source_sha256:
-        raise engine_exportreq.ExportRequestError(
-            "chart_source_changed", "source changed between chart variants", {}
+def _export_job_owner(job):
+    while isinstance(job, _PageJob):
+        job = job._job
+    return job
+
+
+def _export_chart_snapshot(
+    job,
+    file_id: str,
+    chart: dict,
+    *,
+    render_profile: str | None = None,
+    overrides: object = (),
+    chart_source: object = _CHART_SOURCE_UNSET,
+) -> _ChartSnapshot:
+    from .engine import chartmodel, chartprofile
+
+    owner = _export_job_owner(job)
+    cache = getattr(owner, "_chart_snapshots", None)
+    if cache is None:
+        owner._chart_snapshots = cache = {}
+        owner._chart_source_dependencies = {}
+    try:
+        profile = chartprofile.validate_profile(
+            chartprofile.LEGACY_PROFILE if render_profile is None else render_profile
         )
-    return snapshot
+        edits = chartprofile.validate_overrides(overrides, render_profile=profile)
+        key = (file_id, chartprofile.identity(chartmodel.digest_of(chart), profile, edits))
+        dependency_key = file_id
+        source_kwargs = {}
+        if chart_source is not _CHART_SOURCE_UNSET:
+            source_key = chartmodel.digest_of(chart_source)
+            key = (*key, source_key)
+            dependency_key = (file_id, source_key)
+            source_kwargs["chart_source"] = chart_source
+    except chartprofile.ChartProfileError as exc:
+        raise engine_exportreq.ExportRequestError(exc.code, exc.detail, {}) from exc
+    if key not in cache:
+        job.check_cancelled()
+        snapshot = (
+            _render_chart_snapshot(file_id, chart, **source_kwargs)
+            if profile == chartprofile.LEGACY_PROFILE
+            else _render_chart_snapshot(
+                file_id, chart, render_profile=profile, overrides=edits, **source_kwargs
+            )
+        )
+        previous = owner._chart_source_dependencies.get(dependency_key)
+        if previous is not None and previous[1] != snapshot.source_sha256:
+            raise engine_exportreq.ExportRequestError(
+                "chart_source_changed", "source changed between chart variants", {}
+            )
+        owner._chart_source_dependencies[dependency_key] = (snapshot.path, snapshot.source_sha256)
+        cache[key] = snapshot
+    return cache[key]
+
+
+def _export_chart_canonical(job, snapshot: _ChartSnapshot, tmp_dir: Path):
+    """同一快照只转换一次；直接SVG不依赖此转换成功。"""
+    owner = _export_job_owner(job)
+    cache = getattr(owner, "_chart_canonical", None)
+    if cache is None:
+        owner._chart_canonical = cache = {}
+    # 源字节哈希直接进键：不依赖 _export_chart_snapshot 先拦下来源变化
+    key = (snapshot.file_id, snapshot.render_revision, snapshot.source_sha256)
+    cached = cache.get(key)
+    if isinstance(cached, Exception):
+        raise cached
+    if cached is not None:
+        return cached
+    try:
+        canonical, notes = _chart_canonical(snapshot, tmp_dir)
+        for note in notes:
+            if note not in job.warnings:
+                job.warnings.append(note)
+        cache[key] = canonical
+        return canonical
+    except Exception as exc:
+        cache[key] = exc
+        raise
 
 
 def _chart_frame_pt(snapshot: _ChartSnapshot) -> tuple[float, float]:
@@ -4727,120 +4863,316 @@ def _chart_canonical(snapshot: _ChartSnapshot, tmp_dir: Path):
     return canonical, notes
 
 
+def _export_scene_eps(job, svg: bytes, page_pt: tuple[float, float], target: Path) -> Path:
+    """完整冻结SVG经RenderCore内部准备PS，由原owned worker固定动作封EPS。"""
+    import base64
+
+    from .engine import chartprocess
+
+    job.check_cancelled()
+    from .rendercore import facade as rc_facade, originaleps, svgir
+    from .rendercore.epswriter import OverlayError
+
+    try:
+        prepared = originaleps.prepare_scene_ps(svg, *page_pt, faces=rc_facade.provider())
+    except (svgir.SVGIRError, OverlayError) as exc:
+        raise _SceneEPSError(exc.code, str(exc), getattr(exc, "params", {})) from exc
+    for note in prepared.notes:
+        if note not in job.warnings:
+            job.warnings.append(note)
+    response = chartprocess.run_request(
+        require_project(),
+        {"action": "pack_eps", "prepared": prepared.to_payload()},
+        timeout=_CHART_SPAWN_TIMEOUT_S,
+    )
+    if not response["ok"]:
+        raise _SceneEPSError(
+            response.get("code") or "native_eps_backend",
+            response.get("error") or "EPS container failed",
+            response.get("params"),
+        )
+    job.check_cancelled()
+    target.write_bytes(base64.b64decode(response["eps_b64"], validate=True))
+    return target
+
+
 def _chart_conversion_failure(exc, fmt):
     return engine_exportjob.Produced(
         format=fmt,
         error_code=exc.code,
-        error_params={"detail": str(exc), **getattr(exc, "params", {})},
+        error_params={"detail": str(exc), **(getattr(exc, "params", None) or {})},
     )
 
 
-def _export_produce_chart_original(job, src, tmp_dir: Path) -> list:
-    """原图格式消费同一次计算与来源冻结；SVG 保留模型、绑定与完整 edits。"""
+def _export_produce_chart_original(job, src, req, tmp_dir: Path):
+    """原图所有格式消费同一计算快照；不可表达的格式逐项失败。"""
     from . import chartbundle
     from .engine import chartprofile
     from .rendercore.pdfwriter import WriterError
     from .rendercore.renderhost import RenderChildError
     from .rendercore.svgir import SVGIRError
 
-    req = job.request
-    snapshot = _capture_export_chart(
-        job,
-        src.figure_id,
-        src.chart,
-        render_profile=src.chart_render_profile or chartprofile.LEGACY_PROFILE,
-        overrides=src.overrides,
-        chart_source=src.chart_source if src.chart_source is not None else _CHART_SOURCE_UNSET,
-    )
-    width_mm, height_mm = (v * 25.4 / 72 for v in _chart_frame_pt(snapshot))
+    try:
+        snapshot = _export_chart_snapshot(
+            job,
+            src.figure_id,
+            src.chart,
+            render_profile=src.chart_render_profile,
+            overrides=src.overrides,
+            **({"chart_source": src.chart_source} if src.chart_source is not None else {}),
+        )
+    except (engine_exportreq.ExportRequestError, engine_pool.WorkerError) as exc:
+        return [
+            engine_exportjob.Produced(
+                format=fmt, error_code=exc.code, error_params={"detail": str(exc)}
+            )
+            for fmt in req.formats
+        ]
     manifest = {
         "chart_render_revision": snapshot.render_revision,
         "scene_digest": snapshot.scene["scene_digest"],
     }
+    # /2 的产出与页面都是 F（display frame）；scene 仍是 S（科学坐标）。尺寸门
+    # 与 EPS 页面一律按 F 走，/1 与 legacy 保持 scene（N5 第 5 步：各 scope 同一合同）。
+    frame_pt = (
+        tuple(snapshot.render_frame["rect_pt"][2:])
+        if snapshot.render_frame is not None
+        else (snapshot.scene["w_pt"], snapshot.scene["h_pt"])
+    )
+    frame_mm = [value * 25.4 / 72 for value in frame_pt]
     basis = engine_exportjob.Basis(engine_exportjob.BASIS_CONVERT, snapshot.source_sha256)
-    canonical = None
-    canonical_error = None
-    if engine_exportreq.FORMAT_PDF in req.formats or engine_exportreq.RASTER_FORMATS.intersection(
-        req.formats
-    ):
-        try:
-            canonical, notes = _chart_canonical(snapshot, tmp_dir)
-            job.warnings.extend(notes)
-        except (SVGIRError, WriterError, RenderChildError) as exc:
-            canonical_error = exc
-
     produced = []
     for fmt in req.formats:
         job.check_cancelled()
-        target = tmp_dir / f"original.{fmt}"
-        facts = {}
         try:
             if fmt == engine_exportreq.FORMAT_SVG:
-                native = snapshot.render_profile != chartprofile.LEGACY_PROFILE
+                target = tmp_dir / "original.svg"
                 target.write_bytes(
-                    chartbundle.embed_chart(
+                    chartbundle.embed_chart(snapshot.svg, snapshot.source_svg, snapshot.chart)
+                    if snapshot.render_profile == chartprofile.LEGACY_PROFILE
+                    else chartbundle.embed_chart(
                         snapshot.svg,
                         snapshot.source_svg,
                         snapshot.chart,
-                        **(
-                            {
-                                "render_profile": snapshot.render_profile,
-                                "overrides": snapshot.overrides,
-                            }
-                            if native
-                            else {}
-                        ),
+                        render_profile=snapshot.render_profile,
+                        overrides=snapshot.overrides,
                     )
                 )
-                vector = engine_artifactinspect.svg_vector(target)
-            elif fmt == engine_exportreq.FORMAT_EPS:
-                produced.append(
-                    engine_exportjob.Produced(format=fmt, error_code="svg_asset_export_unsupported")
-                )
-                continue
-            else:
-                if canonical_error is not None:
-                    raise canonical_error
-                assert canonical is not None
-                vector = fmt == engine_exportreq.FORMAT_PDF
-                if vector:
+            elif fmt in (
+                engine_exportreq.FORMAT_PDF,
+                engine_exportreq.FORMAT_PNG,
+                engine_exportreq.FORMAT_TIFF,
+            ):
+                canonical = _export_chart_canonical(job, snapshot, tmp_dir)
+                if fmt == engine_exportreq.FORMAT_PDF:
                     target = canonical.path
                 else:
+                    target = tmp_dir / ("original." + fmt)
                     writer = (
                         pdfbackend.original_png
                         if fmt == engine_exportreq.FORMAT_PNG
                         else pdfbackend.original_tiff
                     )
-                    facts = writer(
+                    writer(
                         canonical.path,
                         target,
-                        req.ppi or engine_exportreq.PPI_DEFAULT,
-                        transparent=req.background == engine_exportreq.BACKGROUND_TRANSPARENT,
+                        ppi=req.ppi or engine_exportreq.PPI_DEFAULT,
+                        transparent=req.background == "transparent",
                     )
-        except (SVGIRError, chartbundle.ChartBundleError) as exc:
-            produced.append(_chart_conversion_failure(exc, fmt))
-            continue
-        except (WriterError, RenderChildError) as exc:
+            elif fmt == engine_exportreq.FORMAT_EPS:
+                target = _export_scene_eps(
+                    job,
+                    snapshot.svg,
+                    frame_pt,
+                    tmp_dir / "original.eps",
+                )
+            else:
+                produced.append(
+                    engine_exportjob.Produced(
+                        format=fmt,
+                        error_code="svg_asset_export_unsupported",
+                        error_params={},
+                    )
+                )
+                continue
             produced.append(
                 engine_exportjob.Produced(
-                    format=fmt, error_code="format_failed", error_params={"reason": exc.code}
+                    format=fmt,
+                    tmp_path=target,
+                    width_mm=frame_mm[0],
+                    height_mm=frame_mm[1],
+                    vector=engine_artifactinspect.svg_vector(target)
+                    if fmt == engine_exportreq.FORMAT_SVG
+                    else fmt in (engine_exportreq.FORMAT_PDF, engine_exportreq.FORMAT_EPS),
+                    basis=basis,
+                    manifest=manifest,
                 )
             )
-            continue
-        produced.append(
-            engine_exportjob.Produced(
-                format=fmt,
-                tmp_path=target,
-                width_mm=width_mm,
-                height_mm=height_mm,
-                width_px=facts.get("px_w"),
-                height_px=facts.get("px_h"),
-                vector=vector,
-                basis=basis,
-                manifest=manifest,
+        except (_SceneEPSError, engine_pool.WorkerError) as exc:
+            produced.append(_chart_conversion_failure(exc, fmt))
+        except (SVGIRError, chartbundle.ChartBundleError) as exc:
+            produced.append(
+                engine_exportjob.Produced(
+                    format=fmt, error_code=exc.code, error_params={"detail": str(exc)}
+                )
             )
-        )
+        except (RenderChildError, WriterError) as exc:
+            produced.append(
+                engine_exportjob.Produced(
+                    format=fmt,
+                    error_code="format_failed",
+                    error_params={"detail": str(exc), "reason": exc.code},
+                )
+            )
     return engine_exportjob.enforce_one_basis(produced, snapshot.source_sha256)
+
+
+def _export_produce_static_svg_original(job, tmp_dir: Path, *, artifact_sources=None) -> list:
+    """All original formats consume one frozen raw SVG and intrinsic physical frame."""
+    from . import svgasset
+
+    req, src = job.request, job.request.original
+    raw, data, probe = svgasset.snapshot(safe_resolve(src.figure_id))
+    source_sha = hashlib.sha256(raw).hexdigest()
+    artifact = engine_figcapture.SourceArtifact(
+        source_id=src.figure_id,
+        origin=engine_figcapture.ORIGIN_STATIC,
+        kind="svg",
+        bytes_sha256=source_sha,
+        size_bytes=len(raw),
+    )
+    manifest = {"provenance": {"sources": [artifact.to_payload()]}}
+    convert = engine_exportjob.Basis(engine_exportjob.BASIS_CONVERT, source_sha)
+    canonical = tmp_dir / "canonical.pdf"
+    conversion_error = None
+    if any(fmt in req.formats for fmt in ("pdf", "png", "tiff")):
+        job.check_cancelled()
+        try:
+            from .rendercore import facade as rc_facade
+            from .rendercore.pdfwriter import write_pdf
+            from .rendercore.svgir import svg_to_ir
+
+            files = {}
+            page, notes = svg_to_ir(
+                data, probe["w_pt"], probe["h_pt"], rc_facade.provider(), files=files
+            )
+            write_pdf(page, canonical, rc_facade.provider(), files=files)
+            facts = {"notes": notes}
+            for note in facts.get("notes", []):
+                if note not in job.warnings:
+                    job.warnings.append(note)
+        except engine_exportjob.Cancelled:
+            raise
+        except Exception as exc:  # noqa: BLE001 -- conversion is a per-format result
+            conversion_error = {
+                "error": str(exc)[:200],
+                "reason": getattr(exc, "code", "format_failed"),
+                **getattr(exc, "params", {}),
+            }
+    produced = []
+    for fmt in req.formats:
+        job.check_cancelled()
+        target = tmp_dir / f"original.{fmt}"
+        if fmt == engine_exportreq.FORMAT_SVG:
+            target.write_bytes(data)
+            produced.append(
+                engine_exportjob.Produced(
+                    format=fmt,
+                    tmp_path=target,
+                    width_mm=probe["w_pt"] * 25.4 / 72,
+                    height_mm=probe["h_pt"] * 25.4 / 72,
+                    vector=engine_artifactinspect.svg_vector(target),
+                    basis=engine_exportjob.Basis(engine_exportjob.BASIS_COPY, source_sha),
+                    manifest=manifest,
+                )
+            )
+        elif fmt == engine_exportreq.FORMAT_EPS:
+            produced.append(
+                _produce_svg_asset_eps(
+                    job,
+                    src,
+                    req.ppi or engine_exportreq.PPI_DEFAULT,
+                    tmp_dir,
+                    artifact_source=(artifact_sources or {}).get(src.figure_id),
+                )
+            )
+        elif conversion_error is not None:
+            produced.append(
+                engine_exportjob.Produced(
+                    format=fmt, error_code="format_failed", error_params=conversion_error
+                )
+            )
+        else:
+            try:
+                if fmt == engine_exportreq.FORMAT_PDF:
+                    target = canonical
+                    px_w = px_h = None
+                else:
+                    transparent = req.background == engine_exportreq.BACKGROUND_TRANSPARENT
+                    method = (
+                        pdfbackend.original_tiff
+                        if fmt == engine_exportreq.FORMAT_TIFF
+                        else pdfbackend.original_png
+                    )
+                    facts = method(
+                        canonical,
+                        target,
+                        req.ppi or engine_exportreq.PPI_DEFAULT,
+                        transparent=transparent,
+                    )
+                    px_w, px_h = facts["px_w"], facts["px_h"]
+                produced.append(
+                    engine_exportjob.Produced(
+                        format=fmt,
+                        tmp_path=target,
+                        width_px=px_w,
+                        height_px=px_h,
+                        width_mm=probe["w_pt"] * 25.4 / 72,
+                        height_mm=probe["h_pt"] * 25.4 / 72,
+                        vector=fmt == engine_exportreq.FORMAT_PDF,
+                        basis=convert,
+                        manifest=manifest,
+                    )
+                )
+            except Exception as exc:  # noqa: BLE001 -- other formats remain deliverable
+                produced.append(
+                    engine_exportjob.Produced(
+                        format=fmt,
+                        error_code="format_failed",
+                        error_params={"error": str(exc)[:200], **getattr(exc, "params", {})},
+                    )
+                )
+    return engine_exportjob.enforce_one_basis(produced, source_sha)
+
+
+def _freeze_original_source(source_path: Path, source_id: str, tmp_dir: Path):
+    """Stage source bytes once before any original format consumes them."""
+    from .rendercore import job as rc_job, sources as rc_sources
+
+    try:
+        frozen = rc_sources.FrozenSource(
+            rc_sources.static_artifact(source_path, source_id), source_path
+        )
+        # Same sum+max read peak as the scene consumer, before read_frozen allocates.
+        peak = 2 * frozen.artifact.size_bytes
+        if peak > rc_job.SOURCE_BYTES_BUDGET:
+            raise engine_exportreq.ExportRequestError(
+                "export_render_failed",
+                "Frozen source exceeds the scene source budget",
+                {
+                    "id": source_id,
+                    "reason": "source_budget_exceeded",
+                    "peak_bytes": peak,
+                    "budget": rc_job.SOURCE_BYTES_BUDGET,
+                },
+            )
+        target = tmp_dir / ("source-frozen" + source_path.suffix.lower())
+        target.write_bytes(rc_sources.read_frozen(frozen))
+        return dataclasses.replace(frozen, path=target)
+    except rc_sources.SourceError as exc:
+        raise engine_exportreq.ExportRequestError(
+            "export_render_failed", str(exc), {"id": source_id, "reason": exc.code}
+        ) from exc
 
 
 def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> list:
@@ -4855,56 +5187,17 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
     """
     req = job.request
     src = req.original
-    if src.chart is not None and not (src.objects or src.pad_mm or src.clip):
-        return _export_produce_chart_original(job, src, tmp_dir)
     if src.objects or src.pad_mm or src.clip:
         return _export_produce_original_annotated(job, tmp_dir, artifact_sources=artifact_sources)
+    if src.chart is not None:
+        return _export_produce_chart_original(job, src, req, tmp_dir)
     if (
         Path(src.figure_id).suffix.lower() in SVG_EXT
         and not src.overrides
         and src.figure_snapshot is None
         and src.figure_origin is None
     ):
-        from . import svgasset
-
-        data, probe = svgasset.read(safe_resolve(src.figure_id))
-        # 一张图一个基准（#1185 / #1209）：SVG 素材的基准就是这份文件的字节。svg = 这份字节；
-        # eps 只有「活 Figure 被证明出自这份字节」才给（`_produce_svg_asset_eps`），否则逐项失败，
-        # **绝不**为 eps 重新执行脚本换一个来源。最后由 `enforce_one_basis` 对作业结果再断言一遍。
-        source_sha = engine_figcapture.hash_file(safe_resolve(src.figure_id))[0]
-        produced = []
-        for fmt in req.formats:
-            job.check_cancelled()
-            if fmt == engine_exportreq.FORMAT_SVG:
-                target = tmp_dir / "original.svg"
-                target.write_bytes(data)
-                produced.append(
-                    engine_exportjob.Produced(
-                        format=fmt,
-                        tmp_path=target,
-                        width_mm=probe["w_pt"] * 25.4 / 72,
-                        height_mm=probe["h_pt"] * 25.4 / 72,
-                        vector=engine_artifactinspect.svg_vector(target),
-                        basis=engine_exportjob.Basis(engine_exportjob.BASIS_COPY, source_sha),
-                    )
-                )
-            elif fmt == engine_exportreq.FORMAT_EPS:
-                produced.append(
-                    _produce_svg_asset_eps(
-                        job,
-                        src,
-                        req.ppi or engine_exportreq.PPI_DEFAULT,
-                        tmp_dir,
-                        artifact_source=(artifact_sources or {}).get(src.figure_id),
-                    )
-                )
-            else:
-                produced.append(
-                    engine_exportjob.Produced(
-                        format=fmt, error_code="svg_asset_export_unsupported", error_params={}
-                    )
-                )
-        return engine_exportjob.enforce_one_basis(produced, source_sha)
+        return _export_produce_static_svg_original(job, tmp_dir, artifact_sources=artifact_sources)
     dpi = req.ppi or engine_exportreq.PPI_DEFAULT
     job.check_cancelled()
     if (
@@ -4914,6 +5207,7 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         and (
             engine_runtimeasset.is_runtime_id(src.figure_id)
             or src.overrides
+            or src.figure_origin is not None
             or (artifact_sources or {}).get(src.figure_id) is not None
         )
     ):
@@ -4931,8 +5225,13 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                 existing_only=True,
                 svg_text=True,
                 **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
+                **({"figure_origin": src.figure_origin} if src.figure_origin is not None else {}),
             )
         except engine_pool.WorkerError as exc:
+            if src.figure_origin is not None:
+                raise engine_exportreq.ExportRequestError(
+                    exc.code, str(exc), {"id": src.figure_id}
+                ) from exc
             if getattr(exc, "code", None) != "svg_source_unavailable":
                 raise
             rendered = None
@@ -4946,12 +5245,13 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                 patch_hash=engine_patchspec.patch_hash(src.overrides),
             )
             return [_original_svg_result(path, artifact, rcpt.public_facts())]
-    # 要 EPS 时 PDF/PNG/TIFF 也让 worker 现画（`rerender`），四个格式才出自同一次
-    # 脚本运行；没有脚本的图退回磁盘文件，EPS 那一项下面自己报 `eps_needs_script`
+    # EPS 可序列化已有 Figure，不能因此执行脚本。活 Figure 的所有格式绑定
+    # 同一回执；没有活 Figure 时保留磁盘格式，由 EPS 单独报告缺少执行资格。
     svg_source = None
     svg_text_source = None
     wants_svg = engine_exportreq.FORMAT_SVG in req.formats
     wants_snapshot = wants_svg or src.figure_snapshot is not None
+    execution_receipt_id = None
     origin = src.figure_origin
     execution_source = (
         engine_exportroute.wants_execution(
@@ -4959,21 +5259,38 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
         )
         or origin is not None
     )
-    if (wants_snapshot or origin is not None) and execution_source:
-        frozen = _execution_source(
-            {
-                "id": src.figure_id,
-                "overrides": src.overrides,
-                "figure_snapshot": src.figure_snapshot,
-                **({"figure_origin": origin} if origin is not None else {}),
-            },
-            dpi,
-            job.warnings,
-            tmp_dir,
-            include_svg=True,
-            with_text_svg=True,
-            **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
-        )
+    frozen = None
+    try_live = execution_source or (
+        _original_rerender(req.formats) and _has_runnable_script(src.figure_id)
+    )
+    if try_live:
+        from .rendercore import sources as rc_sources
+
+        try:
+            frozen = _execution_source(
+                {
+                    "id": src.figure_id,
+                    "overrides": src.overrides,
+                    "figure_snapshot": src.figure_snapshot,
+                    **({"figure_origin": origin} if origin is not None else {}),
+                },
+                dpi,
+                job.warnings,
+                tmp_dir,
+                include_svg=wants_svg,
+                with_text_svg=wants_svg,
+                # 既有编辑/runtime 导出保留惰性重建与来源准入；SVG 配对和
+                # 仅为 EPS 寻找现成 Figure 的路径仍不启动冷会话。
+                existing_only=wants_svg or not execution_source,
+                **_artifact_kwargs((artifact_sources or {}).get(src.figure_id)),
+            )
+        except rc_sources.SourceError as exc:
+            if execution_source or exc.code != "source_needs_execution":
+                raise engine_exportreq.ExportRequestError(
+                    "export_render_failed", str(exc), {"id": src.figure_id, "reason": exc.code}
+                ) from exc
+    if frozen is not None:
+        execution_receipt_id = frozen.artifact.receipt_id
         source_path = frozen.path
         svg_source = frozen.svg_representation()
         svg_text_source = frozen.svg_text_representation()
@@ -4983,7 +5300,7 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
             dpi,
             job.warnings,
             tmp_dir,
-            rerender=_original_rerender(req.formats),
+            rerender=False,
             **(
                 {"artifact_source": artifact_sources[src.figure_id]}
                 if src.source_policy and artifact_sources
@@ -5013,30 +5330,58 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
             # 此刻同名的磁盘文件（`layout-versions-and-documents.md` 的引用一节）。
             source_path = saved.path
             svg_source = saved.svg_representation()
+            frozen = saved
+            execution_receipt_id = saved.artifact.receipt_id
         elif src.figure_snapshot is not None:
             raise engine_exportreq.ExportRequestError(
                 "svg_source_unsupported",
                 "Saved Figure snapshot no longer matches the static source",
                 {"id": src.figure_id},
             )
+    # Every format reads a staged copy, including static PDFs; replacement between
+    # formats must not alter either content or dimensions within this job.
+    pdf_frozen = None
+    if source_path.suffix.lower() == ".pdf":
+        pdf_frozen = _freeze_original_source(source_path, src.figure_id, tmp_dir)
+        source_path = pdf_frozen.path
     # 有明确快照引用时，source_path 是存档那一页；位图格式的回报尺寸也必须来自它，
     # 不能沿用请求里替换文件的 w/h（存档可能经 `_execution_source` 或上面的手工分支加载）。
     page_mm_override = None
-    if src.figure_snapshot is not None and source_path.suffix.lower() == ".pdf":
+    if source_path.suffix.lower() == ".pdf":
         archived_page = pdfbackend.probe_asset(source_path, "pdf")
         page_mm_override = (
             round(archived_page["w_pt"] * 25.4 / 72.0, 3),
             round(archived_page["h_pt"] * 25.4 / 72.0, 3),
         )
     raster_source = source_path.suffix.lower() != ".pdf"
+    raster_frozen = None
+    if raster_source:
+        raster_frozen = _freeze_original_source(source_path, src.figure_id, tmp_dir)
+        source_path = raster_frozen.path
     page_pt = _original_page_pt(source_path, src) if raster_source else None
-    disk_source = _original_disk_source_manifest(src, source_path)
+    captured_source = frozen or raster_frozen or pdf_frozen
+    disk_source = (
+        {"provenance": {"sources": [captured_source.artifact.to_payload()]}}
+        if captured_source is not None
+        else _original_disk_source_manifest(src, source_path)
+    )
     produced: list = []
     for fmt in req.formats:
         job.check_cancelled()
         tmp = tmp_dir / f"out.{fmt}"
         try:
             if fmt == engine_exportreq.FORMAT_EPS:
+                if execution_receipt_id is None and _has_runnable_script(src.figure_id):
+                    produced.append(
+                        engine_exportjob.Produced(
+                            format=fmt,
+                            error_code="eps_needs_live_figure"
+                            if try_live
+                            else "eps_source_unverified",
+                            error_params={"figure": src.figure_id},
+                        )
+                    )
+                    continue
                 produced.append(
                     _produce_original_eps(
                         job,
@@ -5044,12 +5389,34 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                         dpi,
                         tmp_dir,
                         artifact_source=(artifact_sources or {}).get(src.figure_id),
-                        **({"existing_only": True} if wants_svg else {}),
+                        **(
+                            {"expect_receipt_id": execution_receipt_id}
+                            if execution_receipt_id
+                            else {}
+                        ),
+                        existing_only=True,
                         **({"figure_origin": origin} if origin is not None else {}),
                     )
                 )
             elif fmt == engine_exportreq.FORMAT_SVG:
-                if svg_source is None:
+                if raster_frozen is not None:
+                    # A raster's SVG is the same Image IR used by annotated/padded
+                    # originals. It keeps the native pixel grid and source alpha;
+                    # an original's disabled background option must not flatten it.
+                    svg_req = dataclasses.replace(
+                        req,
+                        formats=(engine_exportreq.FORMAT_SVG,),
+                        background=engine_exportreq.BACKGROUND_TRANSPARENT,
+                        original=dataclasses.replace(
+                            src, w_mm=page_pt[0] * MM_PER_PT, h_mm=page_pt[1] * MM_PER_PT
+                        ),
+                    )
+                    produced += _export_produce_original_annotated(
+                        _PageJob(job, svg_req),
+                        tmp_dir / "original_svg",
+                        frozen_sources={src.figure_id: raster_frozen},
+                    )
+                elif svg_source is None:
                     produced.append(
                         engine_exportjob.Produced(
                             format=fmt,
@@ -5118,6 +5485,17 @@ def _export_produce_original(job, tmp_dir: Path, *, artifact_sources=None) -> li
                     format=fmt, error_code="format_failed", error_params={"error": str(exc)[:200]}
                 )
             )
+    if raster_frozen is not None:
+        for item in produced:
+            if item.tmp_path is not None and item.format != engine_exportreq.FORMAT_EPS:
+                how = (
+                    engine_exportjob.BASIS_COPY
+                    if item.format == engine_exportreq.FORMAT_PNG
+                    and raster_frozen.artifact.kind == "png"
+                    else engine_exportjob.BASIS_CONVERT
+                )
+                item.basis = engine_exportjob.Basis(how, raster_frozen.artifact.bytes_sha256)
+                item.manifest = {**(item.manifest or {}), **disk_source}
     produced = _keep_disk_source_only_if_unchanged(produced, src, source_path, disk_source)
     if disk_source is not None:
         # 这次 PDF 嵌的就是磁盘上那份原件（不是现画）；它是位图、又有脚本 → 自检留意「可以重画成矢量」
@@ -5226,18 +5604,28 @@ def _produce_original_eps(
     交付。尺寸事实从 EPS 自己的 `%%BoundingBox` 读（`engine/epsfile`），不拿
     请求里的 mm 数冒充测量值。
     """
-    path = _serialize_figure(
-        src.figure_id,
-        src.overrides,
-        "eps",
-        dpi,
-        job.warnings,
-        tmp_dir,
-        **_artifact_kwargs(artifact_source),
-        **({"existing_only": True} if existing_only else {}),
-        **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
-        **({"figure_origin": figure_origin} if figure_origin is not None else {}),
-    )
+    if src.figure_snapshot is not None:
+        existing_only = True
+        expect_receipt_id = src.figure_snapshot["receiptId"]
+    try:
+        path = _serialize_figure(
+            src.figure_id,
+            src.overrides,
+            "eps",
+            dpi,
+            job.warnings,
+            tmp_dir,
+            **_artifact_kwargs(artifact_source),
+            **({"existing_only": True} if existing_only else {}),
+            **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
+            **({"figure_origin": figure_origin} if figure_origin is not None else {}),
+        )
+    except FigureIdentityChanged:
+        return engine_exportjob.Produced(
+            format=engine_exportreq.FORMAT_EPS,
+            error_code="eps_source_unverified",
+            error_params={"figure": src.figure_id},
+        )
     if path is None or not path.is_file():
         # `existing_only` 下 `None` 有两种成因：没有脚本，或脚本在但没有活 Figure（冷 worker）。
         # 后者不是「没有脚本」——文案要让用户知道先打开这张图（A3b）
@@ -5334,7 +5722,8 @@ def _export_produce_rendercore(
     artifact_sources=None,
     rerender_ids=frozenset(),
     raster_target=None,
-    frozen_chart=None,
+    frozen_sources=None,
+    execution_sources=None,
 ) -> list:
     """`scope=canvas` 的 `produce`：RenderPlan → Canonical PDF → child 栅格（U08 候选、U10 起默认，ADR 0067 / 0072）。
 
@@ -5349,21 +5738,21 @@ def _export_produce_rendercore(
     from .rendercore import facade as rc_facade, job as rc_job, sources as rc_sources
 
     dpi = job.request.ppi or engine_exportreq.PPI_DEFAULT
-    chart_sources = {}
 
     class _StaticInProject:
         """项目根在**第一个面板**要解析时才问（`require_project()`）：只有文字 / 形状的画布不需要
         项目——与旧路 `safe_resolve` 只在碰面板时才要项目同一语义。"""
 
         def resolve(self, obj: dict):
-            if Path(str(obj.get("id", ""))).suffix.lower() in SVG_EXT:
-                safe_resolve(obj["id"])
-                raise engine_exportreq.ExportRequestError(
-                    "svg_asset_export_unsupported",
-                    "Static SVG canvas conversion is not available",
-                    {},
+            fs = (frozen_sources or {}).get(obj["id"])
+            if fs is None:
+                fs = rc_sources.StaticSourceResolver(require_project()).resolve(obj)
+            elif fs.artifact.source_id != obj["id"]:
+                raise rc_sources.SourceError(
+                    "source_changed",
+                    "Frozen source does not match the placed object",
+                    {"figure": obj["id"]},
                 )
-            fs = rc_sources.StaticSourceResolver(require_project()).resolve(obj)
             # 这条路不经 `safe_resolve`（它自己做包含检查与存在性），TIFF 的支持范围得在这里补上：
             # 漏掉它，范围之外的 TIFF 在候选后端下会被画成一张错图交付（issue #534）。先让解析器把
             # 路径核进项目根，再读它的头
@@ -5380,6 +5769,8 @@ def _export_produce_rendercore(
                     obj["id"], [], tmp_dir, static_source=fs, reference=obj.get("figure_snapshot")
                 )
                 if saved is not None:
+                    if execution_sources is not None:
+                        execution_sources[str(obj["id"])] = saved
                     return saved
                 if obj.get("figure_snapshot") is not None:
                     raise engine_exportreq.ExportRequestError(
@@ -5394,38 +5785,46 @@ def _export_produce_rendercore(
         与 `_resolve_panel_source(rerender=True)` 同一判定）。"""
 
         def resolve(self, obj: dict):
-            if frozen_chart is not None and obj["id"] == frozen_chart.artifact.source_id:
-                return frozen_chart
             if obj.get("chart") is not None:
-                from .engine import chartmodel, chartprofile
+                from .rendercore.svgir import SVGIRError
 
-                source_id = obj["id"]
-                # ExportRequest 已校验闭集，并保留了原序的全量覆盖列表。
-                profile = _document_panel_render_profile(obj) or chartprofile.LEGACY_PROFILE
-                overrides = obj.get("overrides", [])
-                key = (
-                    source_id,
-                    chartmodel.digest_of(
-                        [obj["chart"], profile, overrides, obj.get("chart_source")]
-                    ),
+                snapshot = _export_chart_snapshot(
+                    job,
+                    str(obj["id"]),
+                    obj["chart"],
+                    render_profile=_document_panel_render_profile(obj),
+                    overrides=obj.get("overrides", ()),
+                    **({"chart_source": obj["chart_source"]} if "chart_source" in obj else {}),
                 )
-                if key not in chart_sources:
-                    snapshot = _capture_export_chart(
-                        job,
-                        source_id,
-                        obj["chart"],
-                        render_profile=profile,
-                        overrides=overrides,
-                        chart_source=obj.get("chart_source", _CHART_SOURCE_UNSET),
+                try:
+                    return _export_chart_canonical(job, snapshot, tmp_dir)
+                except SVGIRError as exc:
+                    # SVG 原生仍可完整交付。PDF 消费者会针对这份真实 SVG 资源
+                    # 明确拒绝；不制造空白PDF冒充 canonical，也不影响SVG格式。
+                    note = f"{obj['id']}: {exc.code}"
+                    if note not in job.warnings:
+                        job.warnings.append(note)
+                    svg_path = tmp_dir / ("chart-native-" + snapshot.render_revision + ".svg")
+                    svg_path.write_bytes(snapshot.svg)
+                    artifact = engine_figcapture.source_artifact_from_file(
+                        svg_path,
+                        source_id=snapshot.file_id,
+                        origin=engine_figcapture.ORIGIN_DECLARATIVE,
+                        render_revision=snapshot.render_revision,
                     )
-                    canonical, notes = _chart_canonical(snapshot, tmp_dir)
-                    for note in notes:
-                        if note not in job.warnings:
-                            job.warnings.append(note)
-                    chart_sources[key] = canonical
-                return chart_sources[key]
+                    return rc_sources.FrozenSource(artifact=artifact, path=svg_path)
             if str(obj.get("id", "")) in rerender_ids:
-                fs = self.execute(obj)
+                try:
+                    fs = self.execute(obj)
+                except rc_sources.SourceError as exc:
+                    if (
+                        exc.code != "source_needs_execution"
+                        or obj.get("overrides")
+                        or obj.get("figure_origin") is not None
+                        or engine_runtimeasset.is_runtime_id(str(obj.get("id", "")))
+                    ):
+                        raise
+                    return super().resolve(obj)
                 if fs.artifact.origin != engine_figcapture.ORIGIN_EXECUTION:
                     raise rc_sources.SourceError(
                         "source_needs_execution",
@@ -5433,11 +5832,12 @@ def _export_produce_rendercore(
                         {"figure": str(obj.get("id", ""))},
                     )
                 return fs
+            if obj.get("figure_snapshot") is not None or obj.get("figure_origin") is not None:
+                return self.execute(obj)
             return super().resolve(obj)
 
-    resolver = _Resolver(
-        static=_StaticInProject(),
-        execute=lambda obj: _execution_source(
+    def execute(obj):
+        frozen = _execution_source(
             obj,
             dpi,
             job.warnings,
@@ -5445,13 +5845,22 @@ def _export_produce_rendercore(
             include_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
             # 画布里的 live Figure 面板也要 matplotlib 自己的 <text>（ADR 0144）；旧 worker / 已存快照回退 path 版
             with_text_svg=engine_exportreq.FORMAT_SVG in job.request.formats,
+            existing_only=engine_exportreq.FORMAT_SVG in job.request.formats
+            or not engine_exportroute.wants_execution(
+                runtime=engine_runtimeasset.is_runtime_id(str(obj["id"])),
+                overrides=obj.get("overrides"),
+            ),
             **(
                 {"artifact_source": artifact_sources[obj["id"]]}
                 if obj.get("source_policy") and artifact_sources
                 else {}
             ),
-        ),
-    )
+        )
+        if execution_sources is not None:
+            execution_sources[str(obj["id"])] = frozen
+        return frozen
+
+    resolver = _Resolver(static=_StaticInProject(), execute=execute)
     # 标注里的公式先排好（子进程、按内容缓存，ADR 0152 PR 4）：RenderCore 只读结果，不起进程
     canvas = job.request.canvas
     math = (
@@ -5514,11 +5923,12 @@ def _export_produce_merged_pdf(job, tmp_dir: Path, *, artifact_sources=None) -> 
     page_products: list = []
     for i, src in enumerate(pages):
         job.check_cancelled()
-        key = json.dumps(
-            [src.figure_id, src.overrides, src.figure_snapshot, src.figure_origin],
-            sort_keys=True,
-            default=str,
+        sub = dataclasses.replace(
+            req, formats=(engine_exportreq.FORMAT_PDF,), original=src, merge_pdf=None
         )
+        # This is a private in-job cache, not a public semantic identity:
+        # retain execution references as well as the full request fields.
+        key = json.dumps(dataclasses.asdict(src), sort_keys=True, default=str)
         path = done.get(key)
         if path is None:
             page_dir = tmp_dir / f"page-{i + 1}"
@@ -6057,6 +6467,8 @@ def _legacy_export_response(job) -> tuple:
 def _classify_export_error(exc: BaseException):
     """导出作业里冒出的「渲染后端此刻不可用」→ 稳定码 `backend_unavailable`，不再笼统地记 `export_failed`
     （Codex #539）。判据归契约层（`pdfbackend.is_backend_unavailable`），这里只翻译。"""
+    if isinstance(exc, _FigureOriginError):
+        return exc.code, {}
     if isinstance(exc, engine_artifactcontext.ArtifactContextError):
         return exc.code, {**exc.params, "retryable": exc.retryable}
     if pdfbackend.is_backend_unavailable(exc):
@@ -6068,6 +6480,8 @@ def _classify_export_error(exc: BaseException):
 
 
 def _artifact_object(src) -> dict:
+    if src.figure_origin is not None:
+        return {"id": src.figure_id, "overrides": src.overrides, "figure_origin": src.figure_origin}
     return {
         "id": src.figure_id,
         "source_policy": src.source_policy,
@@ -6119,12 +6533,13 @@ def _export_commit_guard(root, artifact_sources=None, *, job=None):
         with engine_inputremap.landing(root, start) if root else contextlib.nullcontext():
             for path, context in sources:
                 engine_artifactcontext.assert_current(path, context)
-            if job is not None:
-                for path, expected in job._chart_source_dependencies.items():
-                    _assert_chart_source(path, expected)
+            for path, expected in getattr(
+                _export_job_owner(job), "_chart_source_dependencies", {}
+            ).values():
+                _assert_chart_source(path, expected)
             yield
 
-    return guard if root or sources or job is not None else None
+    return guard if root or sources or job else None
 
 
 def _prepare_export_job(spec: dict, out_dir: Path | None = None):
@@ -6680,7 +7095,7 @@ def _export_route_panels(req) -> list[dict]:
                 "id": req.original.figure_id,
                 "overrides": req.original.overrides,
                 "has_snapshot": req.original.figure_snapshot is not None,
-                "has_chart": req.original.chart is not None,
+                **({"has_chart": True} if req.original.chart is not None else {}),
             }
         ]
     else:
@@ -6689,7 +7104,7 @@ def _export_route_panels(req) -> list[dict]:
                 "id": str(o.get("id", "")),
                 "overrides": o.get("overrides"),
                 "has_snapshot": o.get("figure_snapshot") is not None,
-                "has_chart": o.get("chart") is not None,
+                **({"has_chart": True} if o.get("chart") is not None else {}),
             }
             for o in (req.canvas.objects if req.canvas is not None else [])
             if o.get("type") == "panel" and not o.get("hidden")
@@ -8086,6 +8501,9 @@ def _open_project(path: Path, make_default: bool) -> dict:
     if not path.is_dir():
         raise RuntimeError(f"目录不存在: {path}")
     pid = _project_id(path)
+    # 新手引导的示例副本（`engine/onboardingstage.py`）：照常打开，但**永不**成为默认项目、不进最近列表——
+    # 不带 pj 的请求（含下次打开应用）落不到这份临时副本上，用户自己的项目与最近列表一个字节不变
+    ephemeral = engine_onboardingstage.is_stage_path(path)
     with _PROJECT_LOCK:
         opening = PROJECTS.get(pid)
 
@@ -8123,11 +8541,12 @@ def _open_project(path: Path, make_default: bool) -> dict:
         existing = PROJECTS.get(pid)
     if existing is not None:
         # 配置落盘失败时前端仍留在旧项目；成功后才发布后端的默认身份。
-        engine_config.touch_recent(str(path))
+        if not ephemeral:
+            engine_config.touch_recent(str(path))
         with _PROJECT_LOCK:
             if PROJECTS.get(pid) is not existing:
                 raise RuntimeError("项目已关闭，请重新打开")
-            if make_default:
+            if make_default and not ephemeral:
                 DEFAULT_PROJECT = pid
         return {**project_status(existing), "drafted": False, "conflicts": [], "reused": True}
 
@@ -8157,12 +8576,13 @@ def _open_project(path: Path, make_default: bool) -> dict:
     # 第一次刷新只能报「什么都没变」——而用户按刷新正是因为他刚在外面加了
     # 一张图（`engine/project_refresh.seed_state`）。
     engine_refresh.seed_state(ctx)
-    engine_config.touch_recent(str(path))
+    if not ephemeral:
+        engine_config.touch_recent(str(path))
     with _PROJECT_LOCK:
         existing = PROJECTS.get(pid)
         if existing is None:
             initializing, ready = _OPENING_PROJECTS.setdefault(pid, (ctx, threading.Event()))
-        elif make_default or DEFAULT_PROJECT is None:
+        elif not ephemeral and (make_default or DEFAULT_PROJECT is None):
             DEFAULT_PROJECT = pid
     if existing is not None:
         return {**project_status(existing), "drafted": False, "conflicts": [], "reused": True}
@@ -8172,7 +8592,7 @@ def _open_project(path: Path, make_default: bool) -> dict:
         with _PROJECT_LOCK:
             if PROJECTS.get(pid) is not initializing:
                 raise RuntimeError("项目打开失败或已关闭，请重新打开")
-            if make_default or DEFAULT_PROJECT is None:
+            if not ephemeral and (make_default or DEFAULT_PROJECT is None):
                 DEFAULT_PROJECT = pid
         return {**project_status(initializing), "drafted": False, "conflicts": [], "reused": True}
     try:
@@ -8184,7 +8604,7 @@ def _open_project(path: Path, make_default: bool) -> dict:
             raise
         with _PROJECT_LOCK:
             PROJECTS[pid] = ctx
-            if make_default or DEFAULT_PROJECT is None:
+            if not ephemeral and (make_default or DEFAULT_PROJECT is None):
                 DEFAULT_PROJECT = pid
             _OPENING_PROJECTS.pop(pid)
             ready.set()
@@ -8216,7 +8636,15 @@ def close_project(pid: str, wait: bool = False) -> bool:
     with _PROJECT_LOCK:
         ctx = PROJECTS.pop(pid, None)
         if ctx is not None and DEFAULT_PROJECT == pid:
-            DEFAULT_PROJECT = next(iter(PROJECTS), None)
+            # 接任的默认项目不能是新手引导的示例副本（同 `_open_project` 的 ephemeral）
+            DEFAULT_PROJECT = next(
+                (
+                    k
+                    for k, c in PROJECTS.items()
+                    if not engine_onboardingstage.is_stage_path(c.path)
+                ),
+                None,
+            )
         if ctx is not None:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
@@ -10226,6 +10654,285 @@ def api_tutorial_reset():
     return jsonify({"project": status, "tutorial": tp.metadata, "reset": True, "cleared": cleared})
 
 
+# ---- 新手引导舞台的示例副本（`engine/onboardingstage.py`）
+# 引导右侧的舞台在精修、助手、导出三站对随包示例项目的一份副本跑真引擎。副本固定放在
+# `<data_dir>/onboarding_stage/<模板>/kinetics/`，照常经 `open_project()` 打开，但永不成为默认项目、
+# 不进最近列表（`_open_project` 的 ephemeral）。三个端点只认这份副本：`open` 只读包内模板、只写
+# `onboarding_stage/`；`close` 关掉副本并清掉按它的项目 id 存的派生物；`suggest` 对副本出一份写死的示例建议，
+# 走改图助手同一条方案流水线、不经模型。启动时 `_sweep_onboarding_stage()` 清掉上次没关的副本。
+
+#: 串行化「关旧副本 → 重建 → 打开」：两个标签页 / 连点同时 open，不在对方建了一半的目录上动手
+_STAGE_LOCK = threading.Lock()
+
+#: 引导副本端点的稳定码 → 状态码（未列 = 500）
+_STAGE_STATUS = {
+    "stage_template_unknown": 400,
+    "stage_not_copy": 403,
+    "stage_busy": 409,
+    "stage_disabled": 503,
+}
+
+
+def _stage_error(code: str):
+    return jsonify({"error": code, "code": code}), _STAGE_STATUS.get(code, 500)
+
+
+def _stage_ctxs() -> list:
+    """此刻开着的引导副本（可能不止一份：上一次没关掉的）。"""
+    with _PROJECT_LOCK:
+        ctxs = list(PROJECTS.values())
+    return [c for c in ctxs if engine_onboardingstage.is_stage_path(c.path)]
+
+
+def _purge_stage_project_data(pid: str) -> None:
+    """引导副本的项目 id 名下、存在数据目录里的派生物：修改方案、脚本备份、写回基线。
+
+    副本位置固定，项目 id 也固定，这些东西不清也只会被下一遍覆盖；关副本时清掉，是为了不让示例的方案 / 备份
+    在用户的数据目录里留着。只按这个 id 删，别的项目一概不碰；删不掉的留着（下一遍同 id 覆盖）。"""
+    if engine_changeplan.PROJECT_ID.match(pid) is None:
+        return
+    # 先作废并忘掉这个 id 名下还在算的示例方案任务，再删它的方案目录——两件事在方案登记的同一把锁里做：
+    # 旧任务的线程晚到的 `publish()` 看到作废标记就不写，删掉的目录不会被它建回来；重开同一模板后（项目 id 相同）
+    # 下一次示例方案也不会因旧任务还挂着而回 `change_plan_busy`
+    engine_changeplan.cancel_project(
+        pid, purge=lambda: shutil.rmtree(engine_changeplan.root() / pid, ignore_errors=True)
+    )
+    shutil.rmtree(engine_config.data_dir() / "script_backups" / pid, ignore_errors=True)
+    try:
+        (BAKED_DIR / f"{pid}.json").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+#: 副本的「代」：每次关副本加一。开副本时起的后台热身线程带着开时的代，落环境决定 / 登记预热之前在 `_STAGE_LOCK`
+#: 里核一次——副本在这期间被关掉（代变了）就什么都不做，不给已删掉的副本写记录、起 worker。
+_STAGE_GEN = [0]
+#: 关副本时等正在跑的那一路预热收尾的上限（秒）：等到了，它取到的 worker 由 `close_project` 一并收掉；等不到就交给
+#: 收尾线程，在预热结束后再收这个路径的 worker
+_STAGE_PREWARM_JOIN_S = 10.0
+
+
+def _stage_settle_environment(path: Path) -> bool:
+    """把**副本自己的**环境决定落成内置运行时（默认链条此刻挑中的那条，装好的应用里就是内置 runtime）。
+
+    只写副本路径名下的项目设置（`projectenv.remember`，`automatic=False`：副本的环境由产品定，不让自动检测替它换），
+    全局设置、用户项目的记录一概不碰。全局显式选择（环境变量 / 设置里指定的）在生效时它压过项目级决定，副本就跟着它走、
+    这里不写。回写了没有。"""
+    if not engine_pool.machine_chosen_interpreter(path):
+        return False
+    python = engine_runtime.bundled_python() or engine_pool.select_worker_python()[0]
+    return engine_projectenv.remember(
+        path,
+        python,
+        automatic=False,
+        trigger=engine_onboardingstage.ENV_TRIGGER,
+        only_if=lambda record: record is None,
+    )
+
+
+def _stage_warm_up(ctx, name: str, gen: int) -> None:
+    """开副本之后的后台热身（不挡 open 的返回，任何失败只记日志）：落副本自己的环境决定 → 为模板那张图预热渲染会话。"""
+    try:
+        if engine_onboardingstage.disabled():
+            return
+        with _STAGE_LOCK:
+            if _STAGE_GEN[0] != gen:
+                return
+        # 选默认链条可能要体检解释器（起子进程）：在锁外做；写记录与登记预热回到锁里，与关副本互斥
+        if engine_runtime.bundled_python() is None:
+            engine_pool.select_worker_python()  # 结果有进程内缓存，下面落决定时再取是现成的
+        with _STAGE_LOCK:
+            if _STAGE_GEN[0] != gen:
+                return
+            # 路径取自模板名对应的固定位置（常量），不取 ctx.path：写设置的键不由请求数据构成
+            _stage_settle_environment(engine_onboardingstage.copy_path(name).resolve())
+            with bound_project(ctx):
+                result = _prewarm_figure(ctx, engine_onboardingstage.PREWARM_FIGURE[name])
+        LOG.info("新手引导副本预热: %s %s", name, result)
+    except Exception:  # noqa: BLE001 —— 热身是旁路：失败了第一次渲染照常冷启动
+        LOG.info("新手引导副本预热失败（已忽略）", exc_info=True)
+
+
+def _start_stage_warm_up(ctx, name: str) -> None:
+    threading.Thread(
+        target=_stage_warm_up,
+        args=(ctx, name, _STAGE_GEN[0]),
+        daemon=True,
+        name="tavotto-stage-warm",
+    ).start()
+
+
+def _settle_stage_prewarm(paths: list[str]) -> None:
+    """关副本前：正在为副本跑的那一路预热先等它收尾（它取到的 worker 随后由 `close_project` 收掉）；等不到就交给收尾线程，
+    预热结束后再收这个路径的 worker。之后忘掉副本路径的「已预热」记录，下一次打开同一个固定路径还能重新预热。"""
+    flight = engine_prewarm.PREWARM.in_flight()
+    if flight is not None and flight[0] and flight[0][0] in paths:
+        key, thread = flight
+        thread.join(_STAGE_PREWARM_JOIN_S)
+        if thread.is_alive():
+
+            def reap() -> None:
+                thread.join()
+                engine_pool.shutdown_all(key[0], wait=True)
+
+            threading.Thread(target=reap, daemon=True, name="tavotto-stage-reap").start()
+    engine_prewarm.PREWARM.forget(lambda key: engine_onboardingstage.is_stage_path(key[0]))
+
+
+def _close_stage_copies() -> int:
+    """关掉全部引导副本项目、清它们的派生物与副本自己的项目设置（含环境决定）、删副本目录（别的活着的进程的副本不动）。
+    回关掉的项目数。调用方持 `_STAGE_LOCK`。"""
+    _STAGE_GEN[0] += 1
+    ctxs = _stage_ctxs()
+    _settle_stage_prewarm([str(c.path) for c in ctxs])
+    closed = 0
+    for ctx in ctxs:
+        if close_project(ctx.id):
+            closed += 1
+        _purge_stage_project_data(ctx.id)
+        engine_projectenv.forget(ctx.path)
+        engine_config.drop_project_settings(str(ctx.path))
+    engine_onboardingstage.remove_copies()
+    return closed
+
+
+def _sweep_onboarding_stage() -> None:
+    """启动清扫：上一个进程被杀 / 崩溃留下的副本目录（属主已不在的）删掉。永不抛、不挡启动。
+
+    派生物按固定的项目 id 清：副本位置固定，项目 id 可由路径直接算出，不必等副本被打开。"""
+    try:
+        # 共用数据目录的另一个 Tavotto 进程正用着引导副本：它的派生物（同一个固定 id）不动，只清无主的目录
+        if not engine_onboardingstage.busy():
+            for name in engine_onboardingstage.TEMPLATES:
+                copy = engine_onboardingstage.copy_path(name)
+                _purge_stage_project_data(_project_id(copy))
+                engine_config.drop_project_settings(str(copy))
+        engine_onboardingstage.remove_copies()
+    except Exception:  # noqa: BLE001 —— 清扫失败不挡启动
+        LOG.warning("清理新手引导副本失败", exc_info=True)
+
+
+def _require_stage_ctx():
+    """这次请求认领的项目必须是引导副本；否则 None（端点回 403 `stage_not_copy`，绝不落到用户的项目上）。"""
+    try:
+        ctx = current_ctx()
+    except Exception:  # noqa: BLE001 —— 没开项目 / pj 指名不存在：一律当「不是副本」
+        return None
+    return ctx if engine_onboardingstage.is_stage_path(ctx.path) else None
+
+
+@app.post("/api/onboarding-stage/open")
+def api_onboarding_stage_open():
+    """把随包示例模板复制成副本并打开：`{template}` → `{project}`（`project_status`，前端用它的 id 当 pj）。
+
+    关掉之前开着的副本（「重来」= 丢弃重建）；打开不设默认项目、不进最近列表，外层窗口的当前项目、默认项目与
+    最近列表都不变。不跑脚本：脚本只在之后的渲染请求里由 worker 照常跑。别的活着的 Tavotto 进程正用着引导副本
+    → 409 `stage_busy`（前端退回离线快照）。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1` → 503 `stage_disabled`。"""
+    if engine_onboardingstage.disabled():
+        return _stage_error("stage_disabled")
+    body = request.get_json(silent=True) or {}
+    name = body.get("template") if isinstance(body, dict) else None
+    with _STAGE_LOCK:
+        try:
+            name = engine_onboardingstage.canonical(name)
+            engine_onboardingstage.template_dir(name)
+            if engine_onboardingstage.busy():
+                raise engine_onboardingstage.StageError("stage_busy")
+            _close_stage_copies()
+            dst = engine_onboardingstage.prepare_copy(name)
+        except engine_onboardingstage.StageError as exc:
+            return _stage_error(exc.code)
+        try:
+            status = open_project(str(dst), make_default=False)
+        except (RuntimeError, OSError):
+            LOG.warning("打开新手引导副本失败", exc_info=True)
+            _close_stage_copies()
+            return _stage_error("stage_open_failed")
+        # 副本自己的环境决定 + 为模板那张图预热：后台做，不挡这次返回；失败只记日志
+        try:
+            ctx = next(iter(_stage_ctxs()), None)  # 之前开着的副本刚被关掉，此刻只有这一份
+            if ctx is not None:
+                _start_stage_warm_up(ctx, name)
+        except Exception:  # noqa: BLE001
+            LOG.info("新手引导副本预热未能启动（已忽略）", exc_info=True)
+    resp = jsonify({"project": status})
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.post("/api/onboarding-stage/close")
+def api_onboarding_stage_close():
+    """引导结束 / 离开 / 页面收起（前端 `pagehide` 用 sendBeacon 发，请求体可以为空）：关掉全部引导副本、
+    清它们的派生物、删副本目录。只动 `onboarding_stage/` 这一棵树与副本 id 名下的派生物；幂等。逃生口打开时照常可用。"""
+    with _STAGE_LOCK:
+        closed = _close_stage_copies()
+    return jsonify({"closed": closed})
+
+
+def _stage_propose(manifest):
+    """助手站的示例建议：按副本此刻的图挑一条仍然成立的示例 → 与模型输出同一份校验之后的提议 + 意见。"""
+    ex = engine_onboardingstage.pick_example(manifest)
+    todo = {k: ex[k] for k in ("label", "why", "kind", "changes")}
+    return engine_changeplan.host_proposal([todo], manifest, ex["label"])
+
+
+@app.post("/api/onboarding-stage/suggest")
+def api_onboarding_stage_suggest():
+    """助手站：对引导副本里的一张图出一份**写死的示例**建议方案（不经模型）。请求 `{id, patches, client_request_id?}`，
+    `pj` 必须指向引导副本（否则 403 `stage_not_copy`）。
+
+    与 `POST /api/change-plans`（`source: "assistant"`）同一条流水线、同一种方案：B0 出图 → 示例提议（`_stage_propose`
+    代替模型）→ 候选渲染 → 现算有效改动 → 落盘；回 202 `{plan_id, state: "running"}`，前端用
+    `GET /api/change-plans/<plan_id>` 轮询、按改图助手的方案卡显示与应用。同步拒绝的码与创建方案相同
+    （native / 没有脚本 / 这张图已有方案任务）。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1` → 503 `stage_disabled`。"""
+    if engine_onboardingstage.disabled():
+        return _stage_error("stage_disabled")
+    ctx = _require_stage_ctx()
+    if ctx is None:
+        return _stage_error("stage_not_copy")
+    body = request.get_json(force=True, silent=True)
+    if not isinstance(body, dict):
+        return _change_plan_error("invalid_change_plan")
+    rel_id, base, rid = body.get("id"), body.get("patches"), body.get("client_request_id")
+    if (
+        not isinstance(rel_id, str)
+        or not rel_id
+        or not isinstance(base, list)
+        or (
+            rid is not None
+            and not (isinstance(rid, str) and engine_changeplan.REQUEST_ID.match(rid))
+        )
+    ):
+        return _change_plan_error("invalid_change_plan")
+    if engine_patchspec.canonicalize_with_diagnostics(base)[1]:
+        return jsonify({"error": "patches 含无效条目", "code": "invalid_patches"}), 400
+    if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
+        return _change_plan_error("change_plan_native_unsupported")
+    try:
+        _engine_worker(rel_id, safe_only=True)
+    except NativeWorkerRefused:
+        return _change_plan_error("change_plan_native_unsupported")
+    except NotFound:
+        return _change_plan_error("change_plan_not_editable")
+    try:
+        task, created = engine_changeplan.begin(ctx.id, rel_id, rid)
+    except engine_changeplan.PlanFailure as exc:
+        return _change_plan_error(exc.code)
+    if created:
+        threading.Thread(
+            target=_change_plan_thread,
+            args=(ctx, task, rel_id, list(base), [], "assistant"),
+            kwargs={"propose": _stage_propose},
+            name=f"stage-example-{task.id[:8]}",
+            daemon=True,
+        ).start()
+    state = "running" if created else task.state
+    resp = jsonify({"plan_id": task.id, "state": state, "phase": task.phase})
+    resp.status_code = 202 if state == "running" else 200
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/api/project/refresh")
 def api_project_refresh():
     """显式刷新当前项目的派生事实：registry 合并重载 + 素材快照 + 结构化 diff。
@@ -11556,6 +12263,36 @@ def api_native_ggplot2_objects():
     return jsonify({"ok": True, **found})
 
 
+@app.get("/api/native/ggplot2/runtime")
+def api_native_ggplot2_runtime():
+    """对话框预填：修复 AI 为这个脚本记住的 Rscript / 包库（用户在卡上确认过）。
+
+    只预填、不在启动时替用户补：用户清空了就用 R 默认。记住的路径已经失效（R 升级换了目录、包库被删）就不给，
+    免得把一个起不来的 R 预填回去。本机自己的页面，路径原样给（要再交回启动端点）。"""
+    from .engine import nativeggplot, rruntime
+
+    if not _desktop_initiated() or not _page_authenticated():
+        return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED))
+    root = str(require_project())
+    script = _ggplot_project_script(root, request.args.get("script"))
+    if script is None:
+        return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
+    rel = Path(os.path.relpath(script, os.path.realpath(root))).as_posix()
+    saved = rruntime.remembered(root, rel) or {}
+    rscript = saved.get("rscript")
+    library = saved.get("library")
+    try:
+        rscript = nativeggplot.resolve_rscript(rscript) if rscript else None
+    except engine_runcodes.RunError:
+        rscript = None
+    try:
+        if library:
+            nativeggplot.check_library(library)
+    except ValueError:
+        library = None
+    return jsonify({"ok": True, "rscript": rscript, "library": library or None})
+
+
 @app.post("/api/native/ggplot2/install")
 def api_native_ggplot2_install():
     """Install missing CRAN packages into the user's own R library. The click is the consent."""
@@ -11576,7 +12313,7 @@ def api_native_ggplot2_install():
         done = nativeggplot_setup.install_packages(interpreter, packages, body.get("library"))
     except nativeggplot_setup.SetupError as exc:
         return jsonify(exc.payload()), 502
-    return jsonify({"ok": True, **done})
+    return jsonify({"ok": True, "installed": done["installed"], "failed": done["failed"]})
 
 
 @app.post("/api/native/ggplot2/invitation")
@@ -12932,33 +13669,38 @@ def api_engine_prewarm():
     rel_id = body.get("id", "")
     if not isinstance(rel_id, str) or not rel_id:
         return jsonify({"status": "skipped", "reason": "no_id"})
-    ctx = current_ctx()
+    return jsonify(_prewarm_figure(current_ctx(), rel_id))
+
+
+def _prewarm_figure(ctx, rel_id: str) -> dict:
+    """为 `ctx` 这个项目里的 `rel_id` 这张图登记一次后台预热（`/api/engine/prewarm` 与新手引导副本共用）。
+    判定同步做（只读、不起进程），取会话在后台线程里；任何失败静默。回 `{status[, reason]}`。"""
     try:
         # 项目的解释器还没定下来时不预热：取会话会先走「换不换解释器」的决定（体检候选、记住 / 采用项目环境），
         # 那是写用户配置的动作，不该发生在用户什么都没点的时候。已定的项目取会话只复用这个决定。
         if engine_pool.peek_project_resolution(str(ctx.path)) is None:
-            return jsonify({"status": "skipped", "reason": "environment_undecided"})
+            return {"status": "skipped", "reason": "environment_undecided"}
         if engine_runtimeasset.is_runtime_id(rel_id):
             info = _resolve_runtime_asset(rel_id)
             if info is None:
-                return jsonify({"status": "skipped", "reason": "unknown"})
+                return {"status": "skipped", "reason": "unknown"}
             if (
                 engine_enginesession.profile_of(str(ctx.path), rel_id)
                 != engine_enginesession.PROFILE_SAFE
             ):
-                return jsonify({"status": "skipped", "reason": "native"})
+                return {"status": "skipped", "reason": "native"}
             script = info["script"]
         else:
             panel = _disk_panel(safe_resolve(rel_id))[1]
             if panel is None:
-                return jsonify({"status": "skipped", "reason": "not_script"})
+                return {"status": "skipped", "reason": "not_script"}
             script = panel["script"]
         # 环境决定必须是纯空操作（只读判据）：真决定会体检候选、跑项目自带的解释器、写项目记录。
         # 池里 `PURPOSE_PREWARM` 在跑 deciders 之前还有一道同判据的硬挡，这里只是让响应早点说明
         if not engine_pool.environment_decision_is_noop(str(ctx.path), script):
-            return jsonify({"status": "skipped", "reason": "environment_needs_decision"})
+            return {"status": "skipped", "reason": "environment_needs_decision"}
     except Exception:  # noqa: BLE001 —— 预热是旁路，解析不了就不预热
-        return jsonify({"status": "skipped", "reason": "unresolvable"})
+        return {"status": "skipped", "reason": "unresolvable"}
 
     def work():
         with bound_project(ctx), engine_pool.acquire_purpose(engine_pool.PURPOSE_PREWARM):
@@ -12971,7 +13713,7 @@ def api_engine_prewarm():
         # 上限唯一出处 `max_alive()`（ADR 0159，按内存自适应）；它不能在持 `_lock` 时调——这里在锁外
         cap=engine_pool.max_alive() - 1,
     )
-    return jsonify({"status": status})
+    return {"status": status}
 
 
 @app.post("/api/engine/render")
@@ -14310,6 +15052,7 @@ def _change_plan_thread(
     intent=None,
     add_start=None,
     standard=None,
+    propose=None,
 ) -> None:
     """后台线程：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
     code, detail = "", ""
@@ -14327,6 +15070,7 @@ def _change_plan_thread(
                 intent,
                 add_start,
                 standard,
+                propose=propose,
             )
             engine_changeplan.publish(task, ctx.id, plan, before_png, after_png)
     except engine_changeplan.PlanFailure as exc:
@@ -14801,8 +15545,13 @@ def _change_plan_compute(
     intent: str | None = None,
     add_start: int | None = None,
     standard: dict | None = None,
+    propose=None,
 ):
     """渲染 B0 → 问模型 → 候选渲染 → 现算有效改动 → 方案。→ `(plan, before_png, after_png)`；失败抛 `PlanFailure`。
+
+    `propose`（给了 = 不问模型）：`propose(B0 的 manifest) → (提议, 意见)`，提议已过与模型输出同一份校验
+    （`changeplan.host_proposal`）。新手引导助手站的示例建议走这条：其余步骤（候选渲染、有效改动、warning 门、方案落盘）
+    与改图助手完全相同，**全程不发模型请求**。
 
     B0 / 候选的图与 manifest 都走**状态中立**的 `preview_png_snapshot`（应用 → 出图 → 还原）。它不回 warnings，所以另走 specfix 式的
     `override`（带 warnings）两次：`override(B0)` 取基线 warning → `override(候选)`。候选比基线**多出来**的 warning = 不出方案。
@@ -14859,18 +15608,29 @@ def _change_plan_compute(
             start_png, start_man = snapshot(start)
             previous = None if adding else ec.previous_summary(prev)
         task.phase = "model"
-        # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
-        proposal = ec.ask_model(
-            comments,
-            start_man,
-            source if adding else ("review" if prev is not None else source),
-            previous,
-            selection,
-            previous_turn if prev is None else None,
-            "todos" if adding else intent,
-            add_start if adding else None,
-            standard,
-        )
+        # 数据含义（ADR 0219 §九）：只给助手来源的方案（含它的批注重改，那条线程以 "review" 起、来源记在 `prev` 上）；
+        # 审阅来源的方案一律不带（那一节承诺不发脚本与数据）。读的是这张图当前发布那一代旁边的单独文件
+        data_meaning = None
+        if ec.wants_data_meaning(source, prev):
+            data_meaning = engine_figcapture.read_data_meaning(
+                getattr(state["worker"], "out_dir", None), state["stem"]
+            )
+        if propose is not None:
+            proposal, comments = propose(start_man)
+        else:
+            # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
+            proposal = ec.ask_model(
+                comments,
+                start_man,
+                source if adding else ("review" if prev is not None else source),
+                previous,
+                selection,
+                previous_turn if prev is None else None,
+                "todos" if adding else intent,
+                add_start if adding else None,
+                standard,
+                data_meaning,
+            )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它
         reply, todos = proposal.get("reply"), proposal.get("todos")
@@ -15492,6 +16252,29 @@ def api_vector_edit_plan():
     return resp
 
 
+def _vector_review_render(canvas: dict):
+    """看图修正用的渲染：`(改后画布, 长边像素) -> {"png": 字节} | None`，走导出管线（与整版预览同一处 `_export_png_bytes`），不写项目导出目录、不落盘。"""
+    page = canvas.get("page") or {}
+
+    def render(after: dict, long_edge: int):
+        w, h = float(page.get("w") or 0), float(page.get("h") or 0)
+        if w <= 0 or h <= 0:
+            return None
+        # 文档对象 → 导出载荷（`drawingreview.export_objects`）：导出管线不认 `x / sizePt / fileId` 这套文档字段
+        holders: list = []  # 换不成导出载荷的子图（计算图表 / 图快照 …）：画浅灰占位框，名字告诉模型「别动它」
+        seg = {
+            "page_w_mm": w,
+            "page_h_mm": h,
+            "objects": engine_drawingreview.export_objects(after.get("objects") or [], holders),
+        }
+        spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": seg}
+        pdfbackend.selected()
+        data, _job = _export_png_bytes(spec, max(w, h), long_edge)
+        return {"png": data, "placeholders": holders}
+
+    return render
+
+
 def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, locale=None) -> None:
     """后台线程：量子图 → 问模型 → 算方案 → 放进内存；任何结局都落成终态并放掉互斥。
 
@@ -15503,22 +16286,57 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
             measure = _vector_measure_for(ctx) if _has_measurable_panel(canvas) else None
             measured = engine_vectorplan.measure_scene(canvas, measure) if measure else None
             task.phase = "model"
+            dkey = engine_drawingreview.begin(
+                ctx.id, canvas
+            )  # 一条指令 = 一次绘图会话（ADR 0223 §3.6）
+            engine_drawingsession.charge(dkey, "rounds")
             proposal = engine_changeplan.ask_vector_edits(
                 instruction, canvas, selected, selection, locale, measure=measure, measured=measured
             )
             task.phase = "plan"
             ops, unhandled = proposal["ops"], proposal["unhandled"]
             unmeasured = proposal.get("unmeasured") or {}
+            review = None
+            screenshots_sent = False
             if ops:
                 engine_vectormeasure.new_pass(
                     measure
                 )  # 干跑之后到出方案之间数据也可能变：重新取这一刻的输入状态
-                result = engine_vectorplan.plan(
-                    canvas,
-                    ops,
-                    context=engine_vectorplan.plan_context(instruction, None),
-                    measure=measure,
+                plan_context = engine_vectorplan.plan_context(instruction, None)
+
+                def plan_fn(the_ops, canvas=canvas, measure=measure, plan_context=plan_context):
+                    return engine_vectorplan.plan(
+                        canvas, the_ops, context=plan_context, measure=measure
+                    )
+
+                result = plan_fn(ops)
+                # 画-看-改：核对没过 / 没能确认 / 含新增时，把改后画布的截图发给用户连的模型再修正一轮（最多 1 轮，失败用第一版）
+                task.phase = "model"  # 前端只认 measure / model / plan：看图修正那轮仍是「问模型」
+                looked = engine_drawingreview.run(
+                    key=dkey,
+                    canvas=canvas,
+                    ops=ops,
+                    unhandled=unhandled,
+                    first_plan=result,
+                    ask=lambda text, images, sent: engine_changeplan.ask_vector_edits(
+                        instruction,
+                        canvas,
+                        selected,
+                        selection,
+                        locale,
+                        measure=measure,
+                        measured=measured,
+                        review=text,
+                        images=images,
+                        images_sent=sent,
+                    ),
+                    plan_fn=plan_fn,
+                    render=_vector_review_render(canvas),
+                    can_see=engine_changeplan.images_possible(selection),
                 )
+                ops, unhandled, result = looked["ops"], looked["unhandled"], looked["plan"]
+                review, screenshots_sent = looked["review"], looked["screenshots_sent"]
+                task.phase = "plan"
                 # 量与出方案之间图被改过（脚本重跑、子图覆盖项变了 → 新的 manifest）：方案作废，不落一份对不上的
                 seen = measured["fingerprint"] if measured else None
                 if seen and result.get("scene_fingerprint") not in (None, seen):
@@ -15533,6 +16351,12 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                     "changes": [],
                 }
             result = {**result, "ops": ops, "unhandled": unhandled, "unmeasured": unmeasured}
+            if review is not None:
+                result["review"] = review
+            if screenshots_sent:
+                result["screenshots_sent"] = (
+                    True  # 只在真把截图发给了模型时给（方案卡灰字据此出现）
+                )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
     except engine_changeplan.PlanFailure as exc:
@@ -17845,6 +18669,16 @@ def _r_fix_codes() -> dict[str, tuple[str, ...]]:
     return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
 
 
+def _r_failure_packages(params: dict) -> list[str]:
+    """失败点名的包（`packages` 逗号分隔 / `package`）：进 R 修复会话的自检名单，名字过 CRAN 名正则。"""
+    from .engine import nativeggplot_setup
+
+    raw = ",".join(params[k] for k in ("packages", "package") if isinstance(params.get(k), str))
+    names = [n.strip() for n in raw.split(",")]
+    good = [n for n in names if nativeggplot_setup.PACKAGE_NAME.fullmatch(n)]
+    return list(dict.fromkeys(good))[: nativeggplot_setup.MAX_PACKAGES]
+
+
 @app.post("/api/ai/fix/r")
 def api_ai_fix_r():
     """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
@@ -17935,7 +18769,13 @@ def api_ai_fix_r():
             audit=engine_fixsession.AuditLog(),
             script_path=Path(script_abs),
             locale=body.get("locale"),
-            ctx_kwargs={"r_runtime": {"rscript": rscript, "library": library}},
+            ctx_kwargs={
+                "r_runtime": {
+                    "rscript": rscript,
+                    "library": library,
+                    "packages": _r_failure_packages(report_error.get("params") or {}),
+                }
+            },
         )
     except engine_fixsession.FixError as exc:
         if exc.code == "fix_busy":
@@ -23141,8 +23981,9 @@ def api_ai_data_figure_discard():
 # 与本功能自己的子开关 `ai.data_figure.prepare`（只认显式 True、默认关）——模型写的代码能不能执行有独立的闸。
 # 所有错误都是稳定码 `{error: <码>, code: <码>}`；用户的话 / 文件名 / 路径 / 列名不进日志与遥测。
 def _data_prepare_master_enabled() -> bool:
-    """总开关（`_data_prepare_gate` 与能力接口的 `data_prepare_available` 同源；翻默认值换成 `engine_ai_data_gate.enabled()` 只改这一处，见 issue #2443）。"""
-    return engine_ai_figure_edit.enabled()
+    """总开关（`_data_prepare_gate` 与能力接口的 `data_prepare_available` 同源）：与数据出图 v2 的其它接口读同一个 `ai.data_figure.enabled`
+    （issue #2443：翻默认值之前这里读的是旧开关 `ai.taf.enabled`，翻了之后会出现「数据出图开着、整理的总闸却关着」）。"""
+    return engine_ai_data_gate.enabled()
 
 
 def _data_prepare_available() -> bool:
@@ -27636,6 +28477,8 @@ def main():
         LOG.warning("清理数据整理候选目录失败", exc_info=True)
     # 执行追踪（ADR 0151）：属主已不在的运行中记录收成 interrupted、过期的清掉；永不抛、不挡启动
     engine_exectrace.recover_on_startup()
+    # 新手引导的示例副本：上个进程被杀 / 崩溃没关掉的删掉（属主还活着的不动）；永不抛、不挡启动
+    _sweep_onboarding_stage()
     # 选中的 PDF 后端在起服务前装载好（契约层是惰性装载的）：第一次 probe 不再多付一次
     # import 的延迟；选了装不上的后端在这里就报出来，不静默回退（ADR 0067 / 0072）
     if args.desktop_sidecar:

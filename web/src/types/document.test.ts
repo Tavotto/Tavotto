@@ -257,3 +257,15 @@ describe('isVectorFileKind', () => {
     ])
   })
 })
+
+describe('styleTokens（ADR 0223 §五）：画布级样式变量随画布走', () => {
+  it('canvasToDoc / docToCanvas 往返保留；没有 = 不写这个键（旧文档逐字不变）', () => {
+    const base = emptyProject().canvases[0]
+    expect('styleTokens' in canvasToDoc(base)).toBe(false)
+    const tuned = { ...base, styleTokens: { preset: 'gray' as const, values: { 'roles.accent.fill': '#112233' } } }
+    const doc = canvasToDoc(tuned)
+    expect(doc.styleTokens).toEqual(tuned.styleTokens)
+    expect(docToCanvas(doc, base.id).styleTokens).toEqual(tuned.styleTokens)
+    expect('styleTokens' in docToCanvas(canvasToDoc(base), base.id)).toBe(false)
+  })
+})

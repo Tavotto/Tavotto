@@ -1,0 +1,1602 @@
+{
+ "_doc": "样式变量前后端对拍样本（ADR 0223 §五）：由后端实现跑一次、人工核过期望（框里盖掉的变量不跟画布级走、手改过的保留、派生色随膜填充）后固定；Python `tests/test_style_token_golden.py` 与前端 `web/src/lib/styleTokens.golden.test.ts` 读同一份，改一边的规则另一边立刻红。",
+ "effective": [
+  {
+   "layers": [
+    null
+   ],
+   "expect": {
+    "roles.membrane.fill": "#F6D5A6",
+    "canvas": "#FFFFFF",
+    "stroke.bold": 1.5
+   }
+  },
+  {
+   "layers": [
+    {
+     "preset": "gray"
+    }
+   ],
+   "expect": {
+    "roles.membrane.fill": "#E4E4E4",
+    "roles.accent.line": "#1A1A1A",
+    "stroke.normal": 0.85
+   }
+  },
+  {
+   "layers": [
+    {
+     "preset": "gray"
+    },
+    {
+     "values": {
+      "roles.accent.fill": "#112233"
+     }
+    }
+   ],
+   "expect": {
+    "roles.accent.fill": "#112233",
+    "roles.soluble.fill": "#F2F2F2"
+   }
+  },
+  {
+   "layers": [
+    {
+     "values": {
+      "roles.accent.fill": "#112233"
+     }
+    },
+    {
+     "preset": "gray"
+    }
+   ],
+   "expect": {
+    "roles.accent.fill": "#112233",
+    "roles.soluble.fill": "#F2F2F2"
+   }
+  },
+  {
+   "layers": [
+    {
+     "preset": "neon",
+     "values": {
+      "stroke.bold": 99,
+      "roles.accent.fill": "red",
+      "nope": 1,
+      "stroke.thin": 1
+     }
+    }
+   ],
+   "expect": {
+    "stroke.bold": 1.5,
+    "roles.accent.fill": "#DA7452",
+    "stroke.thin": 1
+   }
+  },
+  {
+   "layers": [
+    "not a dict"
+   ],
+   "expect": {
+    "roles.membrane.fill": "#F6D5A6"
+   }
+  },
+  {
+   "layers": [
+    {
+     "preset": "gray"
+    },
+    {
+     "preset": "color"
+    }
+   ],
+   "expect": {
+    "roles.accent.line": "#752415",
+    "roles.membrane.fill": "#F6D5A6"
+   }
+  },
+  {
+   "layers": [
+    {
+     "preset": "gray"
+    },
+    {}
+   ],
+   "expect": {
+    "roles.accent.line": "#1A1A1A"
+   }
+  },
+  {
+   "layers": [
+    {
+     "preset": "color"
+    },
+    {
+     "preset": "gray"
+    }
+   ],
+   "expect": {
+    "roles.accent.line": "#1A1A1A"
+   }
+  }
+ ],
+ "lighten": [
+  [
+   "#F6D5A6",
+   "#fae6ca"
+  ],
+  [
+   "#E4E4E4",
+   "#efefef"
+  ],
+  [
+   "#000000",
+   "#666666"
+  ],
+  [
+   "#FFFFFF",
+   "#ffffff"
+  ],
+  [
+   "#91b5cf",
+   "#bdd3e2"
+  ],
+  [
+   "red",
+   "#f8eddf"
+  ],
+  [
+   "#abc",
+   "#f8eddf"
+  ],
+  [
+   null,
+   "#f8eddf"
+  ]
+ ],
+ "applyChange": [
+  {
+   "name": "accent fill changes: untouched rewritten, hand edit kept and disconnected, literal untouched",
+   "objects": [
+    {
+     "id": "a",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "b",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#FFFFFF",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "c",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452"
+    },
+    {
+     "id": "core",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#fae6ca",
+     "color": "#935F21",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#fae6ca",
+       "derive": "lighten"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      }
+     }
+    }
+   ],
+   "old": null,
+   "new": {
+    "values": {
+     "roles.accent.fill": "#112233"
+    }
+   },
+   "expect": {
+    "objects": [
+     {
+      "id": "a",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#112233",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#112233"
+       }
+      }
+     },
+     {
+      "id": "b",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#FFFFFF"
+     },
+     {
+      "id": "c",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452"
+     },
+     {
+      "id": "core",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#fae6ca",
+      "color": "#935F21",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.membrane.fill",
+        "v": "#fae6ca",
+        "derive": "lighten"
+       },
+       "color": {
+        "ref": "roles.membrane.line",
+        "v": "#935F21"
+       }
+      }
+     }
+    ],
+    "kept": [
+     {
+      "id": "b",
+      "field": "fill"
+     }
+    ],
+    "rewritten": 1
+   }
+  },
+  {
+   "name": "gray preset: derived core follows the membrane fill",
+   "objects": [
+    {
+     "id": "a",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "b",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#FFFFFF",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "c",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452"
+    },
+    {
+     "id": "core",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#fae6ca",
+     "color": "#935F21",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#fae6ca",
+       "derive": "lighten"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      }
+     }
+    }
+   ],
+   "old": null,
+   "new": {
+    "preset": "gray"
+   },
+   "expect": {
+    "objects": [
+     {
+      "id": "a",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#9A9A9A",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#9A9A9A"
+       }
+      }
+     },
+     {
+      "id": "b",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#FFFFFF"
+     },
+     {
+      "id": "c",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452"
+     },
+     {
+      "id": "core",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#efefef",
+      "color": "#5C5C5C",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.membrane.fill",
+        "v": "#efefef",
+        "derive": "lighten"
+       },
+       "color": {
+        "ref": "roles.membrane.line",
+        "v": "#5C5C5C"
+       }
+      }
+     }
+    ],
+    "kept": [
+     {
+      "id": "b",
+      "field": "fill"
+     }
+    ],
+    "rewritten": 3
+   }
+  },
+  {
+   "name": "unrelated token changes touch nothing",
+   "objects": [
+    {
+     "id": "a",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "b",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#FFFFFF",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "c",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452"
+    },
+    {
+     "id": "core",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#fae6ca",
+     "color": "#935F21",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#fae6ca",
+       "derive": "lighten"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      }
+     }
+    }
+   ],
+   "old": null,
+   "new": {
+    "values": {
+     "stroke.bold": 2
+    }
+   },
+   "expect": {
+    "objects": [
+     {
+      "id": "a",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#DA7452"
+       }
+      }
+     },
+     {
+      "id": "b",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#FFFFFF",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#DA7452"
+       }
+      }
+     },
+     {
+      "id": "c",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452"
+     },
+     {
+      "id": "core",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#fae6ca",
+      "color": "#935F21",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.membrane.fill",
+        "v": "#fae6ca",
+        "derive": "lighten"
+       },
+       "color": {
+        "ref": "roles.membrane.line",
+        "v": "#935F21"
+       }
+      }
+     }
+    ],
+    "kept": [],
+    "rewritten": 0
+   }
+  }
+ ],
+ "canvasChange": [
+  {
+   "name": "canvas-level change respects frame-level overrides",
+   "objects": [
+    {
+     "id": "box",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 50,
+     "h": 30,
+     "name": "示意图框 · 甲",
+     "groupId": "g1",
+     "styleTokens": {
+      "values": {
+       "roles.accent.fill": "#ABCDEF"
+      }
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      }
+     },
+     "color": "#8C8C8C"
+    },
+    {
+     "id": "in",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#ABCDEF",
+     "groupId": "g1",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#ABCDEF"
+      }
+     }
+    },
+    {
+     "id": "out",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "box2",
+     "type": "shape",
+     "shape": "rect",
+     "x": 60,
+     "y": 0,
+     "w": 50,
+     "h": 30,
+     "name": "示意图框 · 乙",
+     "groupId": "g2",
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      }
+     },
+     "color": "#8C8C8C"
+    },
+    {
+     "id": "in2",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "groupId": "g2",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    }
+   ],
+   "old": null,
+   "new": {
+    "values": {
+     "roles.accent.fill": "#112233",
+     "container.line": "#445566"
+    }
+   },
+   "expect": {
+    "objects": [
+     {
+      "id": "box",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 50,
+      "h": 30,
+      "name": "示意图框 · 甲",
+      "groupId": "g1",
+      "styleTokens": {
+       "values": {
+        "roles.accent.fill": "#ABCDEF"
+       }
+      },
+      "styleRefs": {
+       "color": {
+        "ref": "container.line",
+        "v": "#445566"
+       }
+      },
+      "color": "#445566"
+     },
+     {
+      "id": "in",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#ABCDEF",
+      "groupId": "g1",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#ABCDEF"
+       }
+      }
+     },
+     {
+      "id": "out",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#112233",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#112233"
+       }
+      }
+     },
+     {
+      "id": "box2",
+      "type": "shape",
+      "shape": "rect",
+      "x": 60,
+      "y": 0,
+      "w": 50,
+      "h": 30,
+      "name": "示意图框 · 乙",
+      "groupId": "g2",
+      "styleRefs": {
+       "color": {
+        "ref": "container.line",
+        "v": "#445566"
+       }
+      },
+      "color": "#445566"
+     },
+     {
+      "id": "in2",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#112233",
+      "groupId": "g2",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#112233"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "two grouped frames: frame A override holds, B and loose follow",
+   "objects": [
+    {
+     "id": "boxA",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "name": "示意图框 · A",
+     "frameBox": true,
+     "groupId": "gA",
+     "groupPath": [
+      "outer",
+      "gA"
+     ],
+     "styleTokens": {
+      "values": {
+       "roles.accent.fill": "#112233"
+      }
+     }
+    },
+    {
+     "id": "inA",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#112233",
+     "groupId": "gA",
+     "groupPath": [
+      "outer",
+      "gA"
+     ],
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#112233"
+      }
+     }
+    },
+    {
+     "id": "boxB",
+     "type": "shape",
+     "shape": "rect",
+     "x": 60,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "name": "示意图框 · B",
+     "frameBox": true,
+     "groupId": "gB",
+     "groupPath": [
+      "outer",
+      "gB"
+     ]
+    },
+    {
+     "id": "inB",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "groupId": "gB",
+     "groupPath": [
+      "outer",
+      "gB"
+     ],
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "loose",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    }
+   ],
+   "old": null,
+   "new": {
+    "values": {
+     "roles.accent.fill": "#ABCDEF"
+    }
+   },
+   "expect": {
+    "objects": [
+     {
+      "id": "boxA",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "name": "示意图框 · A",
+      "frameBox": true,
+      "groupId": "gA",
+      "groupPath": [
+       "outer",
+       "gA"
+      ],
+      "styleTokens": {
+       "values": {
+        "roles.accent.fill": "#112233"
+       }
+      }
+     },
+     {
+      "id": "inA",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#112233",
+      "groupId": "gA",
+      "groupPath": [
+       "outer",
+       "gA"
+      ],
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#112233"
+       }
+      }
+     },
+     {
+      "id": "boxB",
+      "type": "shape",
+      "shape": "rect",
+      "x": 60,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "name": "示意图框 · B",
+      "frameBox": true,
+      "groupId": "gB",
+      "groupPath": [
+       "outer",
+       "gB"
+      ]
+     },
+     {
+      "id": "inB",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#ABCDEF",
+      "groupId": "gB",
+      "groupPath": [
+       "outer",
+       "gB"
+      ],
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#ABCDEF"
+       }
+      }
+     },
+     {
+      "id": "loose",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#ABCDEF",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#ABCDEF"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "renamed frame keeps its override by styleTokens, not by display name",
+   "objects": [
+    {
+     "id": "boxA",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "name": "Cell A",
+     "frameBox": true,
+     "groupId": "gA",
+     "groupPath": [
+      "outer",
+      "gA"
+     ],
+     "styleTokens": {
+      "values": {
+       "roles.accent.fill": "#112233"
+      }
+     }
+    },
+    {
+     "id": "inA",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#112233",
+     "groupId": "gA",
+     "groupPath": [
+      "outer",
+      "gA"
+     ],
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#112233"
+      }
+     }
+    },
+    {
+     "id": "boxB",
+     "type": "shape",
+     "shape": "rect",
+     "x": 60,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "name": "示意图框 · B",
+     "frameBox": true,
+     "groupId": "gB",
+     "groupPath": [
+      "outer",
+      "gB"
+     ]
+    },
+    {
+     "id": "inB",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "groupId": "gB",
+     "groupPath": [
+      "outer",
+      "gB"
+     ],
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "loose",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    }
+   ],
+   "old": null,
+   "new": {
+    "values": {
+     "roles.accent.fill": "#ABCDEF"
+    }
+   },
+   "expect": {
+    "objects": [
+     {
+      "id": "boxA",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "name": "Cell A",
+      "frameBox": true,
+      "groupId": "gA",
+      "groupPath": [
+       "outer",
+       "gA"
+      ],
+      "styleTokens": {
+       "values": {
+        "roles.accent.fill": "#112233"
+       }
+      }
+     },
+     {
+      "id": "inA",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#112233",
+      "groupId": "gA",
+      "groupPath": [
+       "outer",
+       "gA"
+      ],
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#112233"
+       }
+      }
+     },
+     {
+      "id": "boxB",
+      "type": "shape",
+      "shape": "rect",
+      "x": 60,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "name": "示意图框 · B",
+      "frameBox": true,
+      "groupId": "gB",
+      "groupPath": [
+       "outer",
+       "gB"
+      ]
+     },
+     {
+      "id": "inB",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#ABCDEF",
+      "groupId": "gB",
+      "groupPath": [
+       "outer",
+       "gB"
+      ],
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#ABCDEF"
+       }
+      }
+     },
+     {
+      "id": "loose",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#ABCDEF",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#ABCDEF"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "frameChange": [
+  {
+   "name": "change one of two grouped frames: only its members move",
+   "objects": [
+    {
+     "id": "boxA",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "name": "示意图框 · A",
+     "frameBox": true,
+     "groupId": "gA",
+     "groupPath": [
+      "outer",
+      "gA"
+     ]
+    },
+    {
+     "id": "inA",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "groupId": "gA",
+     "groupPath": [
+      "outer",
+      "gA"
+     ],
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "boxB",
+     "type": "shape",
+     "shape": "rect",
+     "x": 60,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "name": "示意图框 · B",
+     "frameBox": true,
+     "groupId": "gB",
+     "groupPath": [
+      "outer",
+      "gB"
+     ]
+    },
+    {
+     "id": "inB",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "groupId": "gB",
+     "groupPath": [
+      "outer",
+      "gB"
+     ],
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "loose",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    }
+   ],
+   "outlineId": "boxA",
+   "canvas": null,
+   "newOver": {
+    "values": {
+     "roles.accent.fill": "#112233"
+    }
+   },
+   "expect": {
+    "objects": [
+     {
+      "id": "boxA",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "name": "示意图框 · A",
+      "frameBox": true,
+      "groupId": "gA",
+      "groupPath": [
+       "outer",
+       "gA"
+      ],
+      "styleTokens": {
+       "values": {
+        "roles.accent.fill": "#112233"
+       }
+      }
+     },
+     {
+      "id": "inA",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#112233",
+      "groupId": "gA",
+      "groupPath": [
+       "outer",
+       "gA"
+      ],
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#112233"
+       }
+      }
+     },
+     {
+      "id": "boxB",
+      "type": "shape",
+      "shape": "rect",
+      "x": 60,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "name": "示意图框 · B",
+      "frameBox": true,
+      "groupId": "gB",
+      "groupPath": [
+       "outer",
+       "gB"
+      ]
+     },
+     {
+      "id": "inB",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452",
+      "groupId": "gB",
+      "groupPath": [
+       "outer",
+       "gB"
+      ],
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#DA7452"
+       }
+      }
+     },
+     {
+      "id": "loose",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#DA7452"
+       }
+      }
+     }
+    ]
+   }
+  },
+  {
+   "name": "explicit color preset on a gray canvas is kept and recolors the frame",
+   "objects": [
+    {
+     "id": "boxA",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "name": "示意图框 · A",
+     "frameBox": true,
+     "groupId": "gA",
+     "groupPath": [
+      "outer",
+      "gA"
+     ]
+    },
+    {
+     "id": "inA",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "groupId": "gA",
+     "groupPath": [
+      "outer",
+      "gA"
+     ],
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "boxB",
+     "type": "shape",
+     "shape": "rect",
+     "x": 60,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "name": "示意图框 · B",
+     "frameBox": true,
+     "groupId": "gB",
+     "groupPath": [
+      "outer",
+      "gB"
+     ]
+    },
+    {
+     "id": "inB",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "groupId": "gB",
+     "groupPath": [
+      "outer",
+      "gB"
+     ],
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    },
+    {
+     "id": "loose",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0,
+     "y": 0,
+     "w": 5,
+     "h": 5,
+     "fill": "#DA7452",
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      }
+     }
+    }
+   ],
+   "outlineId": "boxB",
+   "canvas": {
+    "preset": "gray"
+   },
+   "newOver": {
+    "preset": "color"
+   },
+   "expect": {
+    "objects": [
+     {
+      "id": "boxA",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "name": "示意图框 · A",
+      "frameBox": true,
+      "groupId": "gA",
+      "groupPath": [
+       "outer",
+       "gA"
+      ]
+     },
+     {
+      "id": "inA",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452",
+      "groupId": "gA",
+      "groupPath": [
+       "outer",
+       "gA"
+      ],
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#DA7452"
+       }
+      }
+     },
+     {
+      "id": "boxB",
+      "type": "shape",
+      "shape": "rect",
+      "x": 60,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "name": "示意图框 · B",
+      "frameBox": true,
+      "groupId": "gB",
+      "groupPath": [
+       "outer",
+       "gB"
+      ],
+      "styleTokens": {
+       "preset": "color"
+      }
+     },
+     {
+      "id": "inB",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452",
+      "groupId": "gB",
+      "groupPath": [
+       "outer",
+       "gB"
+      ],
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#DA7452"
+       }
+      }
+     },
+     {
+      "id": "loose",
+      "type": "shape",
+      "shape": "rect",
+      "x": 0,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "fill": "#DA7452",
+      "styleRefs": {
+       "fill": {
+        "ref": "roles.accent.fill",
+        "v": "#DA7452"
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

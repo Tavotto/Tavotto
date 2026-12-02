@@ -219,7 +219,13 @@ def _import_in(
         encoding="utf-8",
         errors="replace",
         timeout=60,
-        env={**os.environ, "PYTHONPATH": str(target), **(env_extra or {})},
+        # 子进程 stderr 钉 utf-8：英文区域 Windows 默认 cp1252，注入的中文策略文本会被转成 \uXXXX（#2508 合并组）
+        env={
+            **os.environ,
+            "PYTHONPATH": str(target),
+            "PYTHONIOENCODING": "utf-8",
+            **(env_extra or {}),
+        },
     )
 
 
@@ -266,6 +272,23 @@ def test_import_dll_fail_installs_then_fails_on_import(tmp_path):
     assert _import_in(tmp_path / "t2", "tavfx_dll").returncode == 0
 
 
+def test_import_policy_blocked_keeps_the_policy_text_and_older_release_is_good(tmp_path):
+    house, _ = _build(tmp_path, "env-import-policy-blocked")
+    _unpack(house, tmp_path / "t", "tavfx_pol-2.0")
+    bad = _import_in(tmp_path / "t", "tavfx_pol")
+    assert bad.returncode != 0 and "应用程序控制策略已阻止此文件" in bad.stderr
+    _unpack(house, tmp_path / "t2", "tavfx_pol-1.9")
+    assert _import_in(tmp_path / "t2", "tavfx_pol").returncode == 0
+
+
+def test_selftest_fallback_item_uses_the_same_dev_fault_as_the_selftest_item(tmp_path):
+    house, env = _build(tmp_path, "env-selftest-fallback-builtin")
+    assert env == {"PIP_FIND_LINKS": str(house), "TAVOTTO_DEV": "1", FAULT_VAR: "1"}
+    # 脚本除假包外只用 numpy / matplotlib（内置运行环境本来就有的）
+    src = ENV_ITEMS["env-selftest-fallback-builtin"]["files"]["fig.py"]
+    assert "import numpy" in src and "import tavfx_okb" in src
+
+
 def test_permission_denied_item_is_fixed_by_pointing_the_cache_somewhere_writable(tmp_path):
     house, _ = _build(tmp_path, "env-permission-denied")
     _unpack(house, tmp_path / "t", "tavfx_perm")
@@ -282,6 +305,8 @@ def test_every_environment_item_is_well_formed():
         "env-wheel-python-mismatch",
         "env-import-dll-fail",
         "env-permission-denied",
+        "env-import-policy-blocked",
+        "env-selftest-fallback-builtin",
     }
     for cid, it in ENV_ITEMS.items():
         assert it["script"] in it["files"], cid

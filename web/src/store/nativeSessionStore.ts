@@ -200,6 +200,8 @@ interface NativeSessionStore {
   installGgplotPackages: (sessionId: string) => Promise<void>
   /** 用记住的参数重新运行；没记住就请脚本库打开对话框 */
   rerunGgplot: (sessionId: string) => Promise<void>
+  /** R 修复会话记住了另一个 Rscript / 包库：改写这张卡记的启动参数（`null` = 不指定，用 R 默认），之后「重试」「重新运行」都用它 */
+  setGgplotRuntime: (sessionId: string, runtime: { rscript: string | null; library: string | null }) => void
   requestGgplotDialog: (script: string | null) => void
   clear: () => void
 }
@@ -610,6 +612,18 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     get().settleInstalledPackages(packages, launch, sessionId)
     setup({ phase: 'running', packages })
     await get().rerunGgplot(sessionId)
+  },
+
+  setGgplotRuntime: (sessionId, runtime) => {
+    const original = get().ggplotLaunches[sessionId]
+    if (!original) return
+    const { rscript: _r, library: _l, ...rest } = original
+    const launch = {
+      ...rest,
+      ...(runtime.rscript ? { rscript: runtime.rscript } : {}),
+      ...(runtime.library ? { library: runtime.library } : {}),
+    }
+    set((s) => ({ ggplotLaunches: { ...s.ggplotLaunches, [sessionId]: launch } }))
   },
 
   rerunGgplot: async (sessionId) => {

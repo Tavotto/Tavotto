@@ -82,7 +82,7 @@ TaskResult 里三者各有字段，任务结局（completed / partial / needs_in
 范围是本 ADR 与 `docs/implementation/ai-foundation/` 的 Phase 3–6（改图接入、有界修正、数据出图、Harness Lab）。
 理由与边界：
 
-- 产品接入全部在开关 `ai.taf.enabled` 后面，**默认关闭**；开关关时 `/api/ai/run` 走旧路径、逐字不变，
+- 产品接入全部在开关 `ai.taf.enabled` 后面，**默认关闭**（「从数据到图」v2 自 2026-11-30 起改由 `ai.data_figure.enabled` 管、1.0 起默认打开，见 [0178](0178-data-to-figure-v2.md) 文末 2026-12-01 修订；v1 表单与候选副本仍在 `ai.taf.enabled` 后面）；开关关时 `/api/ai/run` 走旧路径、逐字不变，
   `ADAPTERS` 为空（`tests/test_ai_figure_edit.py` 钉住）。
 - 不重写稳定模块：会话、历史库、执行、写回、安全档全部复用现有权威（第一节），只加列、加入口、加只读事实。
 - 例外不放宽任何门禁：每个阶段仍按风险档评审、跑 CI，新增核心判据提交前手工反证。

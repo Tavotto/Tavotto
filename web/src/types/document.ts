@@ -7,7 +7,33 @@ import { displayText, type TextFormat } from '@/lib/richText'
 import { migrateFigureFrames } from '@/lib/figureFrameMigration'
 import { sanitizeRasterKinds, type RasterKind } from '@/lib/rasterKind'
 
+/**
+ * 样式引用记录（ADR 0223 §五，写入时解析 + 记引用）：对象某个样式字段是从哪个样式变量解析来的，以及**写入时的解析值**。
+ * 改样式变量时只重写「当前字面值 == `v`」的字段；不相等 = 被手改过，保留并断开。旧构建不认识它，原样保留、不会因它出错。
+ */
+export interface StyleRef {
+  ref: string
+  v: unknown
+}
+export type StyleRefs = Record<string, StyleRef>
+
+/**
+ * 画布级样式变量：只存改过的值，缺省来自 `profiles/style_tokens.json`（配色 C）。`preset: 'gray'` = 灰阶预设。
+ * 缺省 = 没有改过任何变量，旧文档逐字不变。
+ */
+export interface StyleTokens {
+  /** 画布级：只有 `gray`（缺省配色不写）；框级：`color` / `gray` 都是显式选择，`color` 压过画布上的灰阶，没有 = 跟画布走 */
+  preset?: 'color' | 'gray'
+  values?: Record<string, number | string>
+}
+
 export interface ObjectBase {
+  /** 样式引用（见 `StyleRefs`）；没有 = 这个对象的样式都是字面值 */
+  styleRefs?: StyleRefs
+  /** 示意图框的外框线（引擎 `add` 新建时写）：框的持久化身份，改名后仍认得出；没有 = 不是（或更早的文档没有标记，退到显示名） */
+  frameBox?: boolean
+  /** 框级样式变量覆盖（只在示意图框外框线上）：只影响框里的对象，叠在画布级之上；`preset: 'color'` 是显式选缺省配色（压过画布的灰阶） */
+  styleTokens?: StyleTokens
   id: string
   type: string
   x: number
@@ -966,6 +992,8 @@ export interface FigureDocument {
   quickLayout?: QuickLayoutMemo
   /** 推荐配色的色键表（ADR 0210）；缺省 = 这张画布没用过推荐配色，旧文档逐字不变 */
   colorKeys?: ColorKeyTable
+  /** 画布级样式变量（ADR 0223 §五）：只存改过的值；缺省 = 全按缺省表，旧文档逐字不变 */
+  styleTokens?: StyleTokens
 }
 
 /**
@@ -1006,6 +1034,8 @@ export interface CanvasData {
   quickLayout?: QuickLayoutMemo
   /** 每张画布各自的推荐配色色键表（ADR 0210）；缺省 = 没用过 */
   colorKeys?: ColorKeyTable
+  /** 每张画布各自的样式变量（ADR 0223 §五）；缺省 = 没改过 */
+  styleTokens?: StyleTokens
 }
 
 /**
@@ -1043,6 +1073,7 @@ export function canvasToDoc(c: CanvasData): FigureDocument {
     ...(c.framePadTight?.length ? { framePadTight: c.framePadTight } : {}),
     ...(c.quickLayout ? { quickLayout: c.quickLayout } : {}),
     ...(c.colorKeys ? { colorKeys: c.colorKeys } : {}),
+    ...(c.styleTokens ? { styleTokens: c.styleTokens } : {}),
   }
 }
 
@@ -1060,6 +1091,7 @@ export function docToCanvas(doc: FigureDocument, id: string): CanvasData {
     ...(doc.framePadTight?.length ? { framePadTight: doc.framePadTight } : {}),
     ...(doc.quickLayout ? { quickLayout: doc.quickLayout } : {}),
     ...(doc.colorKeys ? { colorKeys: doc.colorKeys } : {}),
+    ...(doc.styleTokens ? { styleTokens: doc.styleTokens } : {}),
   }
 }
 

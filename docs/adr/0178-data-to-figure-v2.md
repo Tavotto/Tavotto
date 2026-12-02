@@ -24,7 +24,7 @@ v1（ADR 0138 Phase 5）只读**一个 CSV**，只会折线 / 柱两种图，列
 2. **Agent 可只读整个数据文件**（范围钉在用户选的文件夹内，单次读取有大小上限），没有写文件、shell、网络工具（0147 §一）。
 3. **新脚本放数据文件夹下的 `tavotto_figures/`**；用户的数据文件永不改写、不移动、不复制进项目。
 4. **第一版不做显著性检验**：图上只放描述性汇总（均值 ± SD / SEM / 95% CI、中位数 IQR、拟合线）；助手不替用户下统计结论，不引入 scipy。
-5. **全部在实验开关 `ai.taf.enabled` 后面，默认关**；打开默认另行决定。界面不出现「配方」「图族」「执行器」这些词，用户只看到提问、备选、图。
+5. **全部在实验开关 `ai.taf.enabled` 后面，默认关**；打开默认另行决定。（2026-11-30 起拆成两个开关、1.0 起 v2 默认打开，见文末 2026-12-01 修订。）界面不出现「配方」「图族」「执行器」这些词，用户只看到提问、备选、图。
 
 ## 配方与资格判定（本 PR：`ai_data_recipe.py`）
 
@@ -101,7 +101,7 @@ worker 以项目里的显示路径为 `__file__`），这里不能照搬——�
 结局口径（沿用 v1 并扩展）：全部可核层对上 → `completed` + `data_check: "verified"`；有行画不出（横轴空 / 非数）→ `partial` 并逐行报告；指纹对不上 → `failed` + `data_check: "mismatch"` + `can_delete_script`（脚本已落盘，由用户决定）；
 **没有任何可核层（只有箱 / 小提琴 / 误差线）→ `data.verifiable` 记 unknown（`data_not_verifiable`），`data_check: "unverifiable"`，结局最高 `partial`，绝不写成 verified**。`ai_tasks.run_task` 只为「确定性执行器只新建文件」放行写入的规则原样保持，没有放宽。
 
-**端点**（都在 `ai.taf.enabled` 后面，关着 404 `taf_disabled`；都过会话认证 guard；项目指名不存在 409；路径只经 `normalize_rel`（字符串层，反斜杠 / 盘符 / `..` 拒绝）与 `projectenv.contained_path`）：
+**端点**（都在 `ai.taf.enabled` 后面（现为 `ai.data_figure.enabled`，见文末 2026-12-01 修订），关着 404 `taf_disabled`；都过会话认证 guard；项目指名不存在 409；路径只经 `normalize_rel`（字符串层，反斜杠 / 盘符 / `..` 拒绝）与 `projectenv.contained_path`）：
 `POST /api/ai/data-figure/propose`（`{folder?, table?, sheet?, hint?, answers?, client_request_id?}` → `ask` / `candidates` / `nothing` 三选一）、`GET /api/ai/data-figure/thumbnail/<session>/<id>`（只读缓存里我们自己写的 PNG，
 id 是服务端登记的不透明串）、`POST /api/ai/data-figure/commit`（`{session, id, client_request_id?}`）、`POST /api/ai/data-figure/discard`（放弃会话，幂等）；`/api/ai/data-files` 扩到
 `.csv / .tsv / .tab / .xlsx`，XLSX 带 `sheets: [{name, hidden}]`。旧的 `POST /api/ai/data-figure`（v1）不变。遥测不新增事件（本 PR 不改 `CONSENT_VERSION`）。
@@ -223,7 +223,7 @@ id 是服务端登记的不透明串）、`POST /api/ai/data-figure/commit`（`{
 
 ## 前端：首页入口与数据页（第一个前端 PR：一张表的整条链；`web/src/components/datastudio/`、`store/dataFigureStore.ts`）
 
-整件事在 `ai.taf.enabled` 后面；**开关关着时首页、左轨与全部文案逐字不变**（`HomeView.taf.test.tsx` 把关着时的 DOM 与合入前主干上取的摘要逐字对拍）。前端只翻译后端的话，不判断、不编造读取进度 / 步骤。
+整件事在 `ai.taf.enabled` 后面（现为 `ai.data_figure.enabled`，见文末 2026-12-01 修订）；**开关关着时首页、左轨与全部文案逐字不变**（`HomeView.taf.test.tsx` 把关着时的 DOM 与合入前主干上取的摘要逐字对拍）。前端只翻译后端的话，不判断、不编造读取进度 / 步骤。
 
 * **开关怎么拿**：后端只有 `GET /api/ai/capabilities` 带 `taf_enabled`，它第一次调用要探测本机编码助手、可能很慢。首页不等它：`tafFlagStore` 先按本机记的上一次（`localStorage`，读写都不假设可用）画，后台问一次，回来不一样才换版；读不到当没变。助手面板已探测过就直接用它的结果。
 * **首页**：开关开着时，大拖放卡拆成并排两张入口卡——左「只有数据，还没有图」只做点击（`useProjectEntry` 选一个文件夹，`entry:'folder'` 打开，成功后进数据页；打开期间 `view: 'entering'` 先占住数据页，不闪一帧画布），不收拖入（整页的拖放处理仍只认脚本 / 项目文件夹）；右卡就是原来的拖放 / 选脚本入口。老手版没有叙事句、示例脚本退成灰字链接；新手版同样换成两张卡（否则新用户没有入口）。
@@ -811,7 +811,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 2. **助手面板旧的「从数据出图」表单**（`POST /api/ai/data-figure`，v1；前端 `AiPanel` 的 `tafEnabled` 读 `taf_enabled`）→ 仍是 `ai.taf.enabled`。
 3. **改图助手用外部命令行时走候选副本**（`ai_bridge._taf_enabled`）→ 仍是 `ai.taf.enabled`。
 
-**语义**：`ai.data_figure.enabled` 是显式布尔值时以它为准；键不存在或不是布尔值（"true"、1 都不算）时取 `ai_data_gate.default()`——本次它就是 `ai.taf.enabled`，所以所有用户的行为逐字不变（没开实验开关的仍是关，开了的仍是开）。缺省值从哪里来只在 `default()` 这一处，将来改默认只改它。本机缓存键 `tavotto.taf-enabled` 不改名（缺省期两个开关同值，升级用户不会多闪一次）。
+**语义**：`ai.data_figure.enabled` 是显式布尔值时以它为准；键不存在或不是布尔值（"true"、1 都不算）时取 `ai_data_gate.default()`——本次它就是 `ai.taf.enabled`，所以所有用户的行为逐字不变（没开实验开关的仍是关，开了的仍是开）。缺省值从哪里来只在 `default()` 这一处，将来改默认只改它（已于 2026-12-01 改为 `True`，见文末 2026-12-01 修订）。本机缓存键 `tavotto.taf-enabled` 不改名（缺省期两个开关同值，升级用户不会多闪一次）。（2026-12-02 起此处已改：缓存键换成 `tavotto.data-figure-enabled`、旧键不再读、没有记录时初值按产品缺省「开」，见 2026-12-01 修订节末「首页首次启动不换版」。）
 
 ## 修订（2026-11-30）：按文件**内容**认数据文件，不只看后缀（`ai_data_figure.table_kind` / `walk_data_files`）
 
@@ -863,6 +863,35 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 现在单位前面那一节本身也像单位时——在闭集 `UNITS` 里、是常见的额外单位记号（`S` / `N` / `mL` …，只用来认「这是复合单位」）、或是 `m2` / `cm3` 这类幂次写法——整个不认：
 轴标题原样显示列名（哪个是分子、是乘是除，列名里没有，不猜）。「同单位才画在一根轴上」「把列当分组」的比较另用 `unit_key`：复合单位以末尾那几节的原样写法当键（`mg_kg`、`m2_g`、`g_cm3`），只和一模一样的写法相等——`a_m2_g` 与 `b_g` 不再被当成同单位，`dose_mg_kg` 与 `voltage_mV` 照样拦得住（**不能**把复合单位当成「没有单位」：那样会绕过不同单位不同轴的判定，评审里指出过），同一个复合单位的两列可以画在一起。
 单一单位的列名（`voltage_mV`）与此前逐字相同。**单个字母**当前一节时只认 `S` `N` `T` `F` `V` `W` `J` `L` `m` `s` `g` `h`：`A` / `B` / `C` / `D` / `K` / `M` 更常是系列的名字（`conc_A_mM`、`conc_B_mM`、`conc_C_mM` 是三条同单位的线——第一版把它们当成复合单位，考卷 DF-10 因此红过），照旧按单一单位处理。误差列的单位解析（`_declared_error_unit`）另有自己的复合单位写法，不在本次范围。
+
+
+## 修订（2026-12-01）：1.0 起默认打开
+
+维护者 2026-11-30 拍板：1.0「从数据到图」默认打开、拆开关；改图助手那条路仍默认关。
+
+* **默认值**：`ai_data_gate.default()` 返回 `True`（以前返回 `ai.taf.enabled`）。`ai.data_figure.enabled` 是显式布尔值时以它为准；键不存在或不是布尔值时为开。能力接口 `data_figure_enabled` 随之缺省为 `true`；前端 `tafFlagStore` 读它，仍是「字段缺失（老后端）当关」。
+* **如何关闭**：在 AI 设置里把 `ai.data_figure.enabled` 显式写成 `false`。关着时 v2 的全部接口仍回 404 + `taf_disabled`（码不改名），入口不出现。
+* **旧开关 `ai.taf.enabled` 现在只管两件事，仍默认关**：助手面板旧的「从数据出图」表单（`POST /api/ai/data-figure`，v1）与改图助手用外部命令行时走候选副本（`ai_bridge._taf_enabled`）。它的取值不再影响 `ai_data_gate.enabled()`；能力接口里 `taf_enabled` 与 `data_figure_enabled` 互相独立。
+* **「让 AI 整理数据」仍需子开关且默认关**：[0215](0215-data-figure-model-written-scripts.md) 的 `ai.data_figure.prepare` 只认显式 `true`，缺省仍回 404 `prepare_disabled`，能力接口的 `data_prepare_available` 在子开关没开时为 `false` 且不探测连接。默认打开的是「从数据到图」，不是模型写脚本。
+* **整理的总闸换了读法（issue #2443）**：`app._data_prepare_master_enabled()` 原先读旧开关（`ai_figure_edit.enabled()`），翻默认值后会出现「数据出图开着、整理的总闸却关着」；现改读 `ai_data_gate.enabled()`，与 v2 其它接口同源。`_data_prepare_gate` 与能力接口的 `data_prepare_available` 仍共用这一处。总闸关着回 404 `taf_disabled`，子开关没开回 404 `prepare_disabled`，两个码不变。
+* 本文前面写「在 `ai.taf.enabled` 后面」「默认关」的段落，凡指 v2 的入口与接口，均以本节为准；指 v1 表单与候选副本的，仍照原文。
+* **首页首次启动不换版（2026-12-02）**：`tafFlagStore` 的本机缓存键换成 `tavotto.data-figure-enabled`，旧键 `tavotto.taf-enabled` 不再读（那里的 '0' 多半是上一版「缺省关」顺手记下的，不代表用户关过）；没有记录时初值按产品缺省「开」画，所以新装与升级用户在能力请求回来之前首页就是入口卡版，不再先按关画、约 1.3 s 后整体下移再换版。只有显式关了开关的人，在改完设置后的那一次启动会换一次版。浏览器试用版（playground）与 Codex 内嵌画布没有首页，但画布 / 属性页共用的组件会读该 store、又没有后端：两个入口文件在挂载前调 `pinTafFlagOff()` 把它钉成「关、已定」，不请求、不写缓存，行为与以前一致。老后端（字段缺失）仍当关，会在回来后换一次版（前端与后端同包发布，不是常态）；显式关了开关的用户升级后的第一次启动（旧键里是 '0'、新键还没有）同样先按开画、回来后换成关一次，之后缓存记着。
+* **外发口径不变**：默认打开不新增任何发给 AI 的内容。没连接 AI 时数据不出本机；连接了 AI 才会有「读懂数据」的请求，其范围仍是 0215 里批准的那一句。
+
+**默认打开后「读懂数据」的外发口径（维护者 2026-12-02 当面选定）**
+
+*发什么*：表名、列名、每列的类型与统计摘要、每列最多 20 条文字样本，发给用户的 AI；**数据行本身不发**；不经过 Tavotto 的服务器。`ai.taf.understanding` 缺省仍是 `auto`。
+
+*`auto` 用哪些 AI*（原话「B2」）：**只用用户自己在 Tavotto 里连接的 AI**——Key / 账号登录连接（`first_key_connection`）。本机自动识别到的订阅命令行（已登录的 Claude Code / Codex）**不再自动用**：
+此前 `auto` 在没有 Key 时会顺延到它，等于一个从没在 Tavotto 里连过 AI、只是装了命令行的用户，一点开数据文件就把上面那些信息经他的订阅发出去（真实 Key 冒烟时在全新数据目录里发现）。
+现在订阅仍列在 AI 菜单里，用户**自己选它**（`mode: connection` + `sub:*`）之后才用；改回 `auto` 就又不用。实现上 `ai_data_roles._auto_connection` 去掉了订阅这一档，并且 `start` 挑中的连接一路显式传给 `call_structured`（`auto` 也钉住），后台线程里不会再挑一次、顺延到订阅。
+没连 AI、只有识别到的订阅、或已在菜单里关闭的用户：什么都不发，状态是 `none` / `off`。
+
+*要不要先问*（原话「选B」）：摆给他的两个选项是「A 第一次先问、点了使用才发」与「B 自动发，第一次真的用到时把隐私说明显示一次」，他选 B（当时我的建议是 A）。
+落实：出备选的响应表明这次确实起了读懂数据（`understanding` 存在且不是 `off`，含随后失败的）且本机还没确认过时，数据页右栏文件名下显示一次已批的隐私原文（复用 `dataFigureV2.privacy.read`，一字不改），后跟「已了解」（本机记下、不再显示）与「停用」（等同在 AI 菜单里选不用 AI 分析；关成功才收起）。「是否显示过」只记在本机 `localStorage`，不含用户数据。AI 菜单里的隐私入口保留。说明行的真页面他看过后回「可以」。
+
+*更正记录*：我第一次向他解释 A / B 时把范围说成「连了 Key 的用户」，漏了订阅命令行这一档；冒烟发现后如实告知并请他重定，才有上面的 B2。
+**后续**：合入并发版后同步官网隐私页（默认状态与这段外发说明）。
 
 
 ## 修订（2026-12-02）：常数列不当横轴、少于 3 个点先说明（`ai_data_recipe.single_valued` / `MIN_POINTS`、`ai_data_figure.constant_columns`、`ai_data_propose.dropped_entry`）

@@ -12,6 +12,20 @@ order: 210
 必守要点: 五端点一服务；文件名严格同源
 -->
 
+- **计算图表与静态 SVG 的统一导出**：原图和画布都消费请求里的图表模型、来源引用、有序编辑与渲染 profile。
+  `_export_chart_snapshot` 按完整来源与计算身份冻结一次，`_export_chart_canonical` 复用同一配对；`native-manifest/2`
+  的页面尺寸来自完整显示框 F。提交前仍核来源未被替换。静态 SVG 先冻结原始字节，经既有 SVGIR/PDFWriter 转换，
+  PDF、PNG、TIFF 共用该 Canonical PDF；SVG 保留同一来源，EPS 沿用字节绑定的活 Figure 资格。
+  磁盘 PDF 与位图也先暂存再逐格式消费。合并 PDF 的作业内缓存包含完整 OriginalSource（含私有历史引用），
+  不能用不含私有引用的公开 plan identity 代替它。看护 `test_chart_export_pipeline.py`、`test_chart_native_export.py`、
+  `test_static_svg_original.py`、`test_raster_svg_original.py`、`test_export_svg.py`。
+  SVG 配对与仅为 EPS 查找现成 Figure 时才限制已有执行；既有 PDF/位图的编辑与 runtime 来源仍走原惰性重建及来源确认链。
+  看护 `test_rendercore_app.py`、`test_foundation_script_first_run.py`、`test_selected_artifact_api.py`。
+- **计算原图 EPS**：`rendercore/originaleps.py` 复用 SVGIR 与既有字形/路径 PS 写入器准备完整场景，
+  既有 chart worker 的固定 `pack_eps` 动作封装 EPS；不扩展 pdfbackend 公共合同，不新增 PDF→SVG 转换。
+  透明度、图片或超过展开预算等不可表达情况只让 EPS 失败；其余格式保留成功结果。
+  看护 `test_native_scene_eps.py`、`test_chart_eps_export.py`（独立 Ghostscript 不在时像素比对明确跳过）。
+
 - **修改后的 .py（ADR 0171）**：`include_edited_script` → `ExportRequest.include_script`，产物是 `outputs[]` 里 `format: "script"` 的一项（`exportjob.SCRIPT_KEY`，不进 `FORMATS`），名字 `<基名>_edited.py`。**原脚本一字节不动，不写项目目录**。`app._produce_edited_script`：`engine/scriptadjust.build` 生成 → `_verify_edited_script` 用写回同一把尺重放（影子脚本 + 隔离模式）→ 不一致或像素没比成都报 `script_export_diverged`、不交付，图片格式照常；目标与原脚本是同一个文件报 `script_export_same_file`。只对单张图；`WRITES` / `NOT_WRITABLE` 必须覆盖 `overrides.HANDLERS` 全部键；`WRITES` 的每个键要么在夹具图上真写进脚本并过验证、要么在 `_DEDICATED` 点名专用用例（`test_every_writable_key_is_swept_or_named`，2026-11-16），导出脚本要的夹具图只追加在 `tests/support/scriptadjust_figures.py`。看护 `tests/test_script_adjust*.py`。
 - **计算 SVG（ADR 0182）**：原图及画布按模型、绑定、编辑列表和来源引用取计算快照。画布内相同来源的实例各取自己的编辑。
   原图物理尺寸取快照显示框，原图 SVG 携带复算所需的 ChartBundle。PDF 和位图用同一份 RenderCore 转译结果。
@@ -75,10 +89,9 @@ order: 210
     `pdfbackend.original_tiff`），编码器是纯标准库的 `tavotto/tiffwrite.py`
     （Deflate 无损；父进程没有 Pillow，**别为它引进 Pillow**；条带经 `tavotto/deflate.py` 并行压、产物逐字节同串行，ADR 0077）；位图源的分辨率
     标签只写源文件自己声明过的密度。EPS **只有 worker 的 matplotlib 写得出**
-    （父进程没有 PostScript 写入器）：`scope=canvas` 逐项报 `eps_not_for_canvas`，
-    没有脚本的图报 `eps_needs_script`（有脚本但没有活 Figure 另报 `eps_needs_live_figure`），其余格式照常交付；要了 EPS 时 PDF/PNG/TIFF
-    也让 worker 现画（`_resolve_panel_source(rerender=True)`），四个格式出自同一次
-    脚本运行。**不许**用 `Pixmap.save(…, "ps")` 之类把位图裹成 PS 冒充矢量。
+    （计算原图的场景准备见上文）：`scope=canvas` 逐项报 `eps_not_for_canvas`，
+    没有脚本的图报 `eps_needs_script`（有脚本但没有活 Figure 另报 `eps_needs_live_figure`），其余格式照常交付；已有活 Figure 时，EPS 与 PDF/PNG/TIFF
+    按同一冻结回执序列化；冷 worker 不自动执行脚本，磁盘来源的格式可继续交付。**不许**用 `Pixmap.save(…, "ps")` 之类把位图裹成 PS 冒充矢量。
     **原图导出带画布标注（QA-WIN-20，2026-10-31）**：`original.objects`（`OriginalSource.objects`，仅 text / arrow / shape，坐标已由前端换算到原图图幅、
     图幅外由页面裁掉；非空时 `w_mm` / `h_mm` 必填，否则 `bad_objects`）。非空时 `app._export_produce_original_annotated` 构造「页面 = 图幅、面板在 (0,0) + 标注」的
     画布请求交给 `_export_produce_rendercore`——标注绘制只有 RenderCore 一份。PDF / SVG / PNG / TIFF 直接出自这份合成（SVG 能力与整版一致：同一个源整版给不出 SVG 时这里给同一个稳定码）；
@@ -216,3 +229,5 @@ order: 210
   `require_built=True`，不需要 PDF 配对 guard。无修改静态文件仍须同源 hash 绑定；
   不把单份原生 SVG 写入配对存储，不启动或重建 worker。
 - Figure 引用的约束同样覆盖 PDF-only 导出（见 `layout-versions-and-documents.md` 的引用一节）
+- 导出取活 Figure 一律要求已有执行，不因勾选 EPS 或只选 PDF 启动冷 worker。无编辑磁盘源仍可交付；
+  EPS 缺少活 Figure 单独失败，带编辑而无可兑现来源则拒绝，不退回未编辑原图。

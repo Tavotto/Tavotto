@@ -39,6 +39,7 @@ class Prewarmer:
         self._running = False
         self._foreground = 0
         self._thread: threading.Thread | None = None
+        self._current: tuple = ()
 
     @contextlib.contextmanager
     def foreground(self) -> Iterator[None]:
@@ -64,6 +65,7 @@ class Prewarmer:
                 return POOL_FULL
             self._attempted.add(key)
             self._running = True
+            self._current = key
             thread = threading.Thread(
                 target=self._run, args=(key, work), daemon=True, name="tavotto-prewarm"
             )
@@ -84,6 +86,18 @@ class Prewarmer:
         finally:
             with self._lock:
                 self._running = False
+
+    def in_flight(self) -> tuple[tuple, threading.Thread] | None:
+        """正在跑的那一路（键与线程）；没有回 None。关项目的调用方据此等它收尾，再收这个项目的 worker。"""
+        with self._lock:
+            if not self._running or self._thread is None:
+                return None
+            return self._current, self._thread
+
+    def forget(self, match: Callable[[tuple], bool]) -> None:
+        """忘掉匹配的「已预热」记录：同一路径的项目被删掉重建（新手引导副本）后，下一次打开要能重新预热。"""
+        with self._lock:
+            self._attempted = {k for k in self._attempted if not match(k)}
 
     def join(self, timeout: float = 5.0) -> None:
         """测试用：等当前这一路结束。"""
