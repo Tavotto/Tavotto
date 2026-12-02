@@ -945,6 +945,26 @@ def render_facts(canvas: dict, region: list[float]) -> dict:
     }
 
 
+def clamp_render_px(max_px: object = None) -> int:
+    """截图的长边像素：缺省 `RENDER_DEFAULT_PX`，夹进 `[RENDER_MIN_PX, RENDER_MAX_PX]`；不是数 → `LayoutError(bad_region)`。
+    插件的 `tavotto_layout_render` 与内置改图助手的看图（`drawingreview`）**共用这一处**，别各写一份。"""
+    px = RENDER_DEFAULT_PX if max_px is None else max_px
+    if isinstance(px, bool) or not isinstance(px, (int, float)) or px != px:
+        raise LayoutError("bad_region", field="max_px")
+    return int(min(RENDER_MAX_PX, max(RENDER_MIN_PX, px)))
+
+
+def render_bounded(draw: Callable[[int], dict | None], px: int) -> tuple[dict | None, int, bool]:
+    """按 `px`（长边）画一次；PNG 超过 `RENDER_MAX_BYTES` 且还能降就降到 `RENDER_FALLBACK_PX` 再画一次。
+    `draw(长边像素) -> {"png": 字节, …} | None`（None = 没画出来）→ `(结果, 实际长边像素, 是否降过)`。"""
+    pv = draw(px)
+    if pv is not None and len(pv["png"]) > RENDER_MAX_BYTES and px > RENDER_FALLBACK_PX:
+        smaller = draw(RENDER_FALLBACK_PX)
+        if smaller is not None:
+            return smaller, RENDER_FALLBACK_PX, True
+    return pv, px, False
+
+
 def render(
     project: str | Path,
     name: str,
@@ -961,10 +981,7 @@ def render(
 
     `panel_pdfs` 由 `measure` 在量子图时填（子图对象 id → 这次导出的 PDF），与方案的局部图同一条真合成路径（`preview`）。
     回 `{revision, region_mm, region, width_px（长边像素）, png（字节；None = 没画出来）, missing_panels, downscaled, facts}`。"""
-    px = RENDER_DEFAULT_PX if max_px is None else max_px
-    if isinstance(px, bool) or not isinstance(px, (int, float)) or px != px:
-        raise LayoutError("bad_region", field="max_px")
-    px = int(min(RENDER_MAX_PX, max(RENDER_MIN_PX, px)))
+    px = clamp_render_px(max_px)
     lay = open_layout(project, name)
     canvas = _canvas(lay.doc, canvas_id)
     box, note = resolve_region(canvas, region, frame=frame, region_mm=region_mm)
@@ -977,19 +994,12 @@ def render(
     def wpx(long_edge: int) -> float:  # `preview` 的 width_px 是区域的**宽**；`max_px` 说的是长边
         return long_edge * rw / max(rw, rh)
 
-    pv = preview(canvas, [], panel_pdfs, margin_mm=0.0, width_px=wpx(px), focus=focus)
-    downscaled = False
-    if pv is not None and len(pv["png"]) > RENDER_MAX_BYTES and px > RENDER_FALLBACK_PX:
-        smaller = preview(
-            canvas,
-            [],
-            panel_pdfs,
-            margin_mm=0.0,
-            width_px=wpx(RENDER_FALLBACK_PX),
-            focus=focus,
-        )
-        if smaller is not None:
-            pv, px, downscaled = smaller, RENDER_FALLBACK_PX, True
+    pv, px, downscaled = render_bounded(
+        lambda long_edge: preview(
+            canvas, [], panel_pdfs, margin_mm=0.0, width_px=wpx(long_edge), focus=focus
+        ),
+        px,
+    )
     return {
         "revision": lay.revision,
         "region_mm": [round(v, 2) for v in box],
