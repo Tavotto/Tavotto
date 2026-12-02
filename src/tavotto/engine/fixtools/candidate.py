@@ -131,7 +131,10 @@ def verify_candidate_environment(ctx: FixContext, args: dict) -> ToolResult:
             "The user's script did not pass in the candidate environment, so it is not offered to the user.\n"
             f"reason: {reason}; figures: {figures if figures is not None else 'unknown'}"
             + (f"\n--- last lines of the error output ---\n{scrub(tail)}" if tail else "")
-            + "\nThe candidate is removed when this repair ends.",
+            + "\nThe candidate is removed when this repair ends."
+            "\nIf the script only needs packages that the environment it already runs in has or can get, do not build "
+            "another new environment: after propose_fix, install the missing package into THAT environment with "
+            "install_packages, then confirm with try_run.",
         )
     denied = approve(
         ctx,
