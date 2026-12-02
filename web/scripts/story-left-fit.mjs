@@ -10,7 +10,7 @@
 //   STORY_SIZES  逗号分隔的 宽x高（默认 1024x680,1280x800,1440x900,1024x600,1024x560,900x680）
 //   STORY_THEME  light / dark（默认 light）
 //   STORY_LOCALE 浏览器语言（默认 zh-CN）
-//   STORY_FAKE   默认 1：拦下能力表与许可状态两个接口，换成「最满」的一份（厂商齐全、「从数据到图」开着、许可可用，
+//   STORY_FAKE   默认 1：拦下能力表与许可状态两个接口、不让舞台接引擎（精修按离线版走过去），换成「最满」的一份（厂商齐全、「从数据到图」开着、许可可用，
 //                即四件事四格 + 连接区四行），量的是最紧的情形；设 0 则用真实后端（或没有后端）的样子
 //   STORY_DATA_FIGURE  默认 1；设 0 时假能力表里「从数据到图」关着（四件事三格、排成一列，比两两成行更高）
 // 退出码：0 = 全部尺寸都过；1 = 有尺寸不过（逐条打印原因）；2 = 走不到助手站 / 页面打不开。
@@ -84,6 +84,18 @@ async function measure(page) {
       fills: Math.abs(story.getBoundingClientRect().height - window.innerHeight) <= 1,
       rootRows: document.querySelectorAll('[data-connect-layered="root"] [data-connect-starter]').length,
       rootScroll: layerScroll ? layerScroll.scrollHeight - layerScroll.clientHeight : 0,
+      // 第一层的几行（含高级版那一行）必须不滚动就整行可见；外发说明跟在行后面，矮窗口里可以滚到（与连接弹窗「随列表滚动」一致）
+      rowsCut: (() => {
+        const rows = [...document.querySelectorAll('[data-connect-layered="root"] [data-connect-starter]')]
+        if (!layerScroll || rows.length === 0) return 0
+        const box = layerScroll.getBoundingClientRect()
+        return Math.max(0, Math.round(Math.max(...rows.map((r) => r.getBoundingClientRect().bottom)) - box.bottom))
+      })(),
+      outboundVisible: (() => {
+        const o = document.querySelector('[data-connect-layered="root"] [data-connect-outbound]')
+        if (!o || !layerScroll) return false
+        return o.getBoundingClientRect().bottom <= layerScroll.getBoundingClientRect().bottom + 1
+      })(),
       leftScroll: left.scrollHeight - left.clientHeight,
       stepScroll: stepEl.scrollHeight - stepEl.clientHeight,
       tier: tasks?.getAttribute('data-tier') ?? null,
@@ -112,6 +124,8 @@ try {
         const caps = await fakeCaps(page)
         await page.route('**/api/ai/capabilities**', (r) => r.fulfill({ json: caps }))
         await page.route('**/api/license/status', (r) => r.fulfill({ json: LICENSE_ON }))
+        // 不接引擎：精修一站接上真引擎后要用户亲手改完才放行；这里只量助手站，让它按离线版走过去（舞台 iframe 也受 page.route 管）
+        await page.route('**/api/onboarding-stage/open', (r) => r.abort())
         await page.reload({ waitUntil: 'domcontentloaded' })
         await page.waitForSelector('[data-story-option="data"]', { timeout: 20_000 })
       }
@@ -135,7 +149,7 @@ try {
     }
     if (FAKE && m.rootRows !== 4) problems.push(`连接区第一层应有四行（有 ${m.rootRows} 行）`)
     if (FAKE && process.env.STORY_DATA_FIGURE !== '0' && m.taskCount !== 4) problems.push(`四件事应有四格（有 ${m.taskCount} 格）`)
-    if (m.rootScroll > 1) problems.push(`连接区第一层在内部滚动（多 ${m.rootScroll}px）`)
+    if (m.rowsCut > 1) problems.push(`连接区第一层的行被截掉（多 ${m.rowsCut}px）`)
     if (m.stepScroll > 1) problems.push(`左栏内容出滚动（多 ${m.stepScroll}px）`)
     if (m.leftScroll > 1) problems.push(`左栏整体出滚动（多 ${m.leftScroll}px）`)
     if (m.tier !== tierFor(h)) problems.push(`四件事用了 ${m.tier} 档，按高度应为 ${tierFor(h)}`)
@@ -162,7 +176,7 @@ try {
         if (!vis) problems.push('第二层 Key 表单的「连接」滚到底仍不在连接区可见范围内')
       }
     }
-    console.log(`${w}x${h}  tier=${m.tier} cols=${m.cols} tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`)
+    console.log(`${w}x${h}  tier=${m.tier} cols=${m.cols} outbound=${m.outboundVisible ? '可见' : '需滚到'} tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`)
     if (problems.length) failed++
     await ctx.close()
   }

@@ -151,11 +151,13 @@ export function LayeredConnect({
             </div>
           )}
           {layer.kind === 'extra' && extra && <div data-connect-layer-body="">{extra.render()}</div>}
-          {/* 外发说明（ADR 0223 §4.3，维护者批准原文）：与连接弹窗同一句，跟在第二、三层的列表后面滚动 */}
-          {(layer.kind === 'keys' || layer.kind === 'all' || layer.kind === 'vendor') && (
-            <p data-connect-outbound="" className="mt-3 border-t border-border pt-3 pb-2 text-xs leading-[1.6] text-ink-3">
-              {cx('outbound.drawing')}
-            </p>
+          {/* 外发说明（ADR 0223 §4.3，维护者批准原文，两句逐字不改）：与连接弹窗一样每一层都有，跟在这一层的列表后面滚动——
+              第一层就能直接发起订阅登录。高级版那一层（`extra`）没有：那一层的动作是把激活码发给许可服务，不向任何模型外发 */}
+          {layer.kind !== 'extra' && (
+            <div data-connect-outbound="" className="mt-3 space-y-1.5 border-t border-border pt-3 pb-2 text-xs leading-[1.6] text-ink-3">
+              <p>{cx('outbound.reference')}</p>
+              <p>{cx('outbound.drawing')}</p>
+            </div>
           )}
         </LayerScroll>
       </div>

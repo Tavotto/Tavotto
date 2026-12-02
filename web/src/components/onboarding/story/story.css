@@ -328,9 +328,15 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
  * 连上后连接区收成一行、主按钮上移，标题与四件事不跟着动。
  */
 [data-story] {
-  /* 四行 × 44px + 行间三道 1px 细线 */
-  --story-connect-h: calc(4 * 2.75rem + 3px);
+  /* 四行 × 44px + 行间三道 1px 细线 + 外发说明（两句）。窗口不够高时外发说明不占固定高度：几行仍整行可见，说明跟在后面滚到（与连接弹窗「随列表滚动」一致） */
+  --story-outbound-h: 0rem;
+  --story-connect-h: calc(4 * 2.75rem + 3px + var(--story-outbound-h));
   --story-connect-block: calc(var(--story-connect-h) + 6rem);
+}
+@media (min-height: 860px) {
+  [data-story] {
+    --story-outbound-h: 7.5rem;
+  }
 }
 
 /* 四件事与连接区的小图标：所在的格 / 行悬停（或第四格的示例正在播）时琥珀色点亮，并做一次小动作；不循环 */

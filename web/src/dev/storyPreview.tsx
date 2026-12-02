@@ -3,7 +3,12 @@
  * （`/story-preview.html`）：生产构建的入口只有 `index.html`，这个页面与本模块都不进产物（构建后的产物检查与
  * `storyUnreachable.test.ts` 看护）。预览只是把组件挂上，不改任何应用状态：「完成 / 离开 / 回到原项目」只记在页面标题上。
  *
- * 查询参数：`theme=light|dark`；`returnTo=<项目名>` 模拟老用户（收尾主按钮回原项目）。
+ * 查询参数：
+ *   `theme=light|dark`；`returnTo=<项目名>` 模拟老用户（收尾主按钮回原项目）；
+ *   `ai=none|connected`：把本页读到的能力表改成「一个 AI 都没连」/「已连上一个 Key 连接」（不传 = 后端原样）；
+ *   `dataFigure=0|1`：本页读到的「从数据到图」开关（不传 = 后端原样）；
+ *   `pro=0|1`：本页读到的许可状态是否「入口可见」（不传 = 后端原样）。
+ * 这三项只改**本页**读到的响应（包一层 `fetch`），不碰后端、不改任何设置与连接；舞台 iframe 是另一扇窗，不受影响。
  */
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -22,6 +27,36 @@ document.documentElement.lang = currentLocale()
 const theme = q.get('theme')
 applyTheme(isThemePref(theme) ? theme : 'system')
 const returnName = q.get('returnTo')
+
+const aiMode = q.get('ai')
+const dataFigure = q.get('dataFigure')
+const pro = q.get('pro')
+if (aiMode || dataFigure || pro) {
+  const realFetch = window.fetch.bind(window)
+  const pathOf = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : String(input), location.href).pathname
+  window.fetch = async (input, init) => {
+    const path = pathOf(input)
+    if (path === '/api/ai/capabilities' && (aiMode || dataFigure)) {
+      const res = await realFetch(input, init)
+      const caps = (await res.json()) as Record<string, unknown>
+      if (aiMode === 'none') caps.connections = []
+      if (aiMode === 'connected')
+        caps.connections = [
+          { id: 'preview-deepseek', vendor: 'deepseek', label: 'DeepSeek', logo: 'deepseek', state: 'ready', models: ['deepseek-chat'], default_model: 'deepseek-chat', route: 'builtin' },
+        ]
+      if (dataFigure) caps.data_figure_enabled = dataFigure === '1'
+      return new Response(JSON.stringify(caps), { status: res.status, headers: { 'content-type': 'application/json' } })
+    }
+    if (path === '/api/license/status' && pro) {
+      const status =
+        pro === '1'
+          ? { enabled: true, licensed: false, state: 'none', features: [], exp: null, email_hint: '', needs_refresh: false }
+          : { enabled: false }
+      return new Response(JSON.stringify(status), { headers: { 'content-type': 'application/json' } })
+    }
+    return realFetch(input, init)
+  }
+}
 const note = (what: string) => {
   document.title = `story preview · ${what}`
 }
