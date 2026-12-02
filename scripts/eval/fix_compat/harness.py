@@ -1181,7 +1181,9 @@ def main() -> None:
     if a.cmd == "report":
         import summarize
 
-        summarize.main()
+        # 只把结果目录交过去：`report` 这个子命令词留在 sys.argv 里，summarize 的 argparse 会当成未知参数退出 2
+        # （#2500 Codex P1）；也让 `EVAL_RESULTS` 指的那一轮生效，不再总是读默认 results/
+        summarize.main(["--results", str(RESULTS)])
         return
     {"list": cmd_list, "probe": cmd_probe, "run": cmd_run, "reparse": cmd_reparse}[a.cmd](a)
 
