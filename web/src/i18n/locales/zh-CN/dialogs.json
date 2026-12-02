@@ -2851,7 +2851,7 @@
         "change": "更换",
         "pro": "没有 AI：用 {{product}} Agent（高级版）",
         "proTitle": "{{product}} Agent（高级版）",
-        "proHint": "输入激活码即可使用；没有激活码时可先购买。"
+        "proHint": "输入激活码以激活高级版；没有激活码时可先购买。"
       },
       "start": {
         "scriptOnlyLead": "这份示例从一个绘图脚本开始。",

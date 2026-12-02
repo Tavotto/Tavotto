@@ -328,16 +328,31 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
  * 连上后连接区收成一行、主按钮上移，标题与四件事不跟着动。
  */
 [data-story] {
-  /* 四行 × 44px + 行间三道 1px 细线 + 外发说明（两句）。窗口不够高时外发说明不占固定高度：几行仍整行可见，说明跟在后面滚到（与连接弹窗「随列表滚动」一致） */
-  --story-outbound-h: 0rem;
-  --story-connect-h: calc(4 * 2.75rem + 3px + var(--story-outbound-h));
-  --story-connect-block: calc(var(--story-connect-h) + 6rem);
+  /* 四行 × 44px + 行间三道 1px 细线 + 第一层的外发说明（两句，ADR 0223 §4.3）。说明的可见性优先于四件事的说明文字：
+     它的高度按左栏宽度（换行多少）留足，窗口不够高时让四件事先降档（见 storyModel 的 TASK_TIER_QUERY） */
+  --story-outbound-h: 7rem;
+  --story-connect-row: 2.75rem;
+  --story-connect-h: calc(4 * var(--story-connect-row) + 3px + var(--story-outbound-h));
+  --story-below-h: 6rem;
+  --story-connect-block: calc(var(--story-connect-h) + var(--story-below-h));
 }
-@media (min-height: 860px) {
+@media (max-width: 1366px) {
   [data-story] {
-    --story-outbound-h: 7.5rem;
+    --story-outbound-h: 8.25rem;
   }
 }
+@media (max-width: 1100px) {
+  [data-story] {
+    --story-outbound-h: 9.25rem;
+  }
+}
+/* 矮窗口（≤720）：连接区下面那一段（主按钮 + 示例那一行）按收紧后的留白算 */
+@media (max-height: 720px) {
+  [data-story] {
+    --story-below-h: 5rem;
+  }
+}
+
 
 /* 四件事与连接区的小图标：所在的格 / 行悬停（或第四格的示例正在播）时琥珀色点亮，并做一次小动作；不循环 */
 .story-glyph {

@@ -2885,7 +2885,7 @@
         "change": "Change",
         "pro": "No AI: use {{product}} Agent (Premium)",
         "proTitle": "{{product}} Agent (Premium)",
-        "proHint": "Enter an activation code to start, or buy one first."
+        "proHint": "Enter an activation code to activate the premium edition, or buy one first."
       },
       "start": {
         "scriptOnlyLead": "This example starts from a plotting script.",

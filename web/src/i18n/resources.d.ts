@@ -2192,7 +2192,7 @@ export default interface Resources {
           "connectedLine": "已连接 {{name}}",
           "later": "稍后",
           "pro": "没有 AI：用 {{product}} Agent（高级版）",
-          "proHint": "输入激活码即可使用；没有激活码时可先购买。",
+          "proHint": "输入激活码以激活高级版；没有激活码时可先购买。",
           "proTitle": "{{product}} Agent（高级版）"
         },
         "continue": "继续",

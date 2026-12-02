@@ -330,7 +330,7 @@ export function assistantTasksOf(enabled: Readonly<Record<AssistantTaskRequires,
  * 阈值按 1024 × 680（桌面窗口的最小尺寸）下左栏的排版算：标题三行、连接区四行（高级版开着时）、主按钮与重播一行。
  */
 export type TaskTier = 'full' | 'names' | 'row'
-export const TASK_TIER_QUERY = { names: '(max-height: 759px)', row: '(max-height: 599px)' } as const
+export const TASK_TIER_QUERY = { names: '(max-height: 859px)', row: '(max-height: 719px)' } as const
 export function taskTierOf(matches: (query: string) => boolean): TaskTier {
   if (matches(TASK_TIER_QUERY.row)) return 'row'
   if (matches(TASK_TIER_QUERY.names)) return 'names'

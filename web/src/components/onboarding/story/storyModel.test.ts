@@ -339,12 +339,15 @@ describe('助手站：主按钮、四件事、高度档', () => {
     expect(taskLayoutOf('row', 3)).toEqual({ cols: 3, hint: false })
     for (const t of ['full', 'names', 'row'] as const) for (const n of [3, 4]) expect(n % taskLayoutOf(t, n).cols, `${t}/${n}`).toBe(0)
   })
-  it('1024 × 680（桌面窗口的最小尺寸）落在「只留名称」一档，更高的常见窗口带说明', () => {
+  it('第一层的外发说明优先：1024 × 680 收成一行四个（只留名称），768–800 高只留名称，900 高才带说明', () => {
     const at = (h: number) => taskTierOf((q) => h <= Number(/max-height: (\d+)px/.exec(q)![1]))
-    expect(at(680)).toBe('names')
-    expect(at(800)).toBe('full')
+    expect(at(680)).toBe('row')
+    expect(at(720)).toBe('names')
+    expect(at(768)).toBe('names')
+    expect(at(800)).toBe('names')
+    expect(at(860)).toBe('full')
     expect(at(900)).toBe('full')
-    expect(at(560)).toBe('row')
+    expect(at(600)).toBe('row')
   })
 })
 

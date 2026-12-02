@@ -841,12 +841,13 @@ function AssistantTasks({ active, tier, dataFigure }: { active: AssistantTaskId 
       data-tier={tier}
       data-cols={cols}
       aria-label={t('onboarding.story.assistant.tasksLabel')}
-      className={cn('mt-5 grid [@media(max-height:600px)]:mt-3', tier === 'row' ? 'gap-x-3' : 'gap-x-5 gap-y-3 [@media(max-height:759px)]:gap-y-2')}
+      className={cn('mt-5 grid [@media(max-height:720px)]:mt-3', tier === 'row' ? 'gap-x-3' : 'gap-x-5 gap-y-3 [@media(max-height:859px)]:gap-y-2')}
       style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {tasks.map((x) => (
         <li key={x.id} data-story-task={x.id} data-active={active === x.id || undefined} className={cn('flex min-w-0', tier === 'row' ? 'flex-col items-start gap-1' : 'items-start gap-3')}>
-          <StoryGlyph kind={`task-${x.id}`} size="task" />
+          {/* 最矮一档（一行四个）只留名称：图标让位给第一层的外发说明（隐私说明的可见性优先） */}
+          {tier !== 'row' && <StoryGlyph kind={`task-${x.id}`} size="task" />}
           <span className="flex min-w-0 flex-col gap-0.5">
             <span data-story-task-name="" className={cn('font-medium text-ink', tier === 'row' ? 'text-sm leading-[1.35]' : 'text-base leading-[1.5]')}>
               {t(`onboarding.story.assistant.task.${x.id}.name`)}
@@ -888,7 +889,7 @@ function ConnectArea({ connected, pro }: { connected: string | null; pro: boolea
       </p>
     )
   return (
-    <div data-story-connect="" className="mt-4 flex h-(--story-connect-h) min-h-0 flex-col">
+    <div data-story-connect="" className="mt-4 flex h-(--story-connect-h) min-h-0 flex-col [@media(max-height:720px)]:mt-2.5">
       <LayeredConnect
         onConnected={() => setChanging(false)}
         icons={{
