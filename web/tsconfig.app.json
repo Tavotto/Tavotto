@@ -29,6 +29,7 @@
       "@profiles": ["../src/tavotto/profiles/publication.json"],
       "@journals": ["../src/tavotto/profiles/journals.json"],
       "@agentObjects": ["../src/tavotto/profiles/agent_objects.json"],
+      "@styleTokens": ["../src/tavotto/profiles/style_tokens.json"],
       "@palettes": ["../src/tavotto/profiles/palettes.json"],
       "@palettesCopyleft": ["../src/tavotto/profiles/palettes_copyleft.json"],
       "@glyphcoverage": ["../src/tavotto/pdfbackend/canvas_coverage.json"],

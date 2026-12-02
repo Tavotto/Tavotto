@@ -194,6 +194,11 @@ def _doc_objects(project):
     }
 
 
+def _accent_shape(project):
+    """accent 角色的形状（外框线也是带引用的形状——它只引用线色 / 线宽，没有 fill 引用）。"""
+    return next(o for o in _by_type(project, "shape") if "fill" in (o.get("styleRefs") or {}))
+
+
 def _by_type(project, type_):
     return [
         o
@@ -207,7 +212,7 @@ def test_add_with_a_role_writes_literals_plus_style_refs_and_nothing_for_old_sty
 ):
     done = _apply(tool, [{"op": "add", "items": _roles_items()}])
     assert done["written"]
-    shape = next(o for o in _by_type(project, "shape") if o.get("styleRefs"))
+    shape = _accent_shape(project)
     assert shape["fill"] == "#DA7452" and shape["color"] == "#752415" and shape["strokePt"] == 0.85
     assert shape["styleRefs"] == {
         "fill": {"ref": "roles.accent.fill", "v": "#DA7452"},
@@ -239,7 +244,7 @@ def test_set_tokens_rewrites_every_referencing_object_in_one_write_and_one_undo_
     assert lay.doc["canvases"][0]["styleTokens"] == {
         "values": {"roles.accent.fill": "#112233", "text.color": "#202020"}
     }
-    shape = next(o for o in _by_type(project, "shape") if o.get("styleRefs"))
+    shape = _accent_shape(project)
     text = next(o for o in _by_type(project, "text") if o.get("styleRefs"))
     assert (
         shape["fill"] == "#112233" and shape["color"] == "#752415"
@@ -256,19 +261,19 @@ def test_set_tokens_rewrites_every_referencing_object_in_one_write_and_one_undo_
 def test_tokens_set_earlier_apply_to_later_adds_and_reset_goes_back_to_the_default(tool, project):
     _apply(tool, [{"op": "set_tokens", "tokens": {"roles.accent.fill": "#112233"}}])
     _apply(tool, [{"op": "add", "items": _roles_items()}])
-    shape = next(o for o in _by_type(project, "shape") if o.get("styleRefs"))
+    shape = _accent_shape(project)
     assert shape["fill"] == "#112233"  # 新对象按画布上改过的值落
     done = _apply(tool, [{"op": "set_tokens", "reset": ["roles.accent.fill"]}])
     assert done["plan"]["style_tokens"] is None  # 全回缺省：画布上去掉字段
     assert "styleTokens" not in la.open_layout(project, "组图").doc["canvases"][0]
-    shape = next(o for o in _by_type(project, "shape") if o.get("styleRefs"))
+    shape = _accent_shape(project)
     assert shape["fill"] == "#DA7452"
 
 
 def test_the_gray_preset_switches_the_whole_figure(tool, project):
     _apply(tool, [{"op": "add", "items": _roles_items()}])
     _apply(tool, [{"op": "set_tokens", "preset": "gray"}])
-    shape = next(o for o in _by_type(project, "shape") if o.get("styleRefs"))
+    shape = _accent_shape(project)
     assert (shape["fill"], shape["color"]) == ("#9A9A9A", "#1A1A1A") and shape["strokePt"] == 0.85
     assert la.open_layout(project, "组图").doc["canvases"][0]["styleTokens"] == {"preset": "gray"}
 
@@ -280,7 +285,7 @@ def test_a_literal_changed_behind_our_back_is_kept_and_disconnected_not_overwrit
 
     def hand_edit(c):
         for o in c["objects"]:
-            if o.get("styleRefs"):
+            if "fill" in (o.get("styleRefs") or {}):
                 if o["type"] == "shape":
                     o["fill"] = "#00FF00"  # 旧版本里用户把填充改成绿色（styleRefs 原封不动）
 
@@ -289,11 +294,7 @@ def test_a_literal_changed_behind_our_back_is_kept_and_disconnected_not_overwrit
         tool,
         [{"op": "set_tokens", "tokens": {"roles.accent.fill": "#112233", "text.color": "#202020"}}],
     )
-    shape = next(
-        o
-        for o in _by_type(project, "shape")
-        if o.get("styleRefs") is not None or o.get("fill") == "#00FF00"
-    )
+    shape = next(o for o in _by_type(project, "shape") if o.get("fill") == "#00FF00")
     assert shape["fill"] == "#00FF00"  # 手改的值还在
     assert "fill" not in shape.get("styleRefs", {})  # 这个字段断开了
     assert set(shape.get("styleRefs", {})) == {"color", "strokePt"}  # 没被手改的字段仍跟着变量走
@@ -318,15 +319,15 @@ def test_unchanged_tokens_do_not_touch_hand_edited_objects(tool, project):
             if o.get("styleRefs") and o["type"] == "shape"
         ],
     )
-    before = copy.deepcopy(next(o for o in _by_type(project, "shape") if o.get("styleRefs")))
+    before = copy.deepcopy(_accent_shape(project))
     _apply(tool, [{"op": "set_tokens", "tokens": {"roles.organelle.fill": "#112233"}}])
-    after = next(o for o in _by_type(project, "shape") if o.get("styleRefs"))
+    after = _accent_shape(project)
     assert after == before
 
 
 def test_set_on_a_bound_field_disconnects_and_ref_value_rebinds(tool, project):
     _apply(tool, [{"op": "add", "items": _roles_items()}])
-    shape = next(o for o in _by_type(project, "shape") if o.get("styleRefs"))
+    shape = _accent_shape(project)
     _apply(tool, [{"op": "set", "id": shape["id"], "set": {"fill": "#00FF00"}}])
     shape = next(o for o in _by_type(project, "shape") if o["id"] == shape["id"])
     assert (
@@ -428,3 +429,160 @@ def test_references_do_not_leak_from_one_add_to_a_later_add_with_the_same_item_n
     )
     by_id = {o["id"]: o for o in again["objects"]}
     assert by_id[second["id"]]["fill"] == "#00FF00" and by_id[first["id"]]["fill"] == "#112233"
+
+
+# ------------------------------------------------------------------ 3b：示意图框 / 容器角色、框级覆盖
+
+FRAME = "示意图框 · 丙"
+
+
+def _frame_outline(project):
+    return next(o for o in _by_type(project, "shape") if o.get("name") == FRAME)
+
+
+def test_a_frame_outline_is_a_container_bound_to_the_tokens_and_its_fill_stays_unpainted(
+    tool, project
+):
+    _apply(tool, [{"op": "add", "items": _roles_items()}])
+    box = _frame_outline(project)
+    assert (box["color"], box["strokePt"]) == ("#8C8C8C", 0.75) and box.get(
+        "fill"
+    ) is None  # 不涂底：外观与以前一致（色去暖）
+    assert box["styleRefs"] == {
+        "color": {"ref": "container.line", "v": "#8C8C8C"},
+        "strokePt": {"ref": "container.stroke", "v": 0.75},
+    }
+    _apply(
+        tool,
+        [{"op": "set_tokens", "tokens": {"container.line": "#445566", "container.stroke": 1.0}}],
+    )
+    box = _frame_outline(project)
+    assert (box["color"], box["strokePt"]) == ("#445566", 1.0)
+
+
+def test_frame_literals_beat_the_container_role_and_a_fill_ref_is_taken(tool, project):
+    items = _roles_items()
+    items[0]["color"] = "#123456"  # 直接写的线色压过缺省角色
+    items[0]["style"] = {"fill": {"ref": "container.fill"}}  # 要涂底就明说
+    _apply(tool, [{"op": "add", "items": items}])
+    box = _frame_outline(project)
+    assert box["color"] == "#123456" and box["fill"] == "#FFFFFF"
+    assert set(box["styleRefs"]) == {"strokePt", "fill"}  # 线色是字面值，不记引用
+
+
+def test_container_role_on_shapes_and_the_frame_only_takes_container(tool, project):
+    items = _roles_items()
+    items[1]["role"] = "container"
+    _apply(tool, [{"op": "add", "items": items}])
+    red = next(
+        o
+        for o in _by_type(project, "shape")
+        if o.get("name") == "形状 · red" and o["fill"] == "#FFFFFF"
+    )
+    assert (red["fill"], red["color"], red["strokePt"]) == ("#FFFFFF", "#8C8C8C", 0.75)
+    bad = _roles_items()
+    bad[0]["role"] = "membrane"
+    plan, _ = _plan(tool, [{"op": "add", "items": bad}])
+    assert plan["structuredContent"]["errors"][0]["code"] == "unknown_role"
+    bad = _roles_items()
+    bad[2]["role"] = "container"  # 文字没有 container
+    plan, _ = _plan(tool, [{"op": "add", "items": bad}])
+    assert plan["structuredContent"]["errors"][0]["code"] == "unknown_role"
+
+
+def _scoped_items(frame_tokens):
+    items = _roles_items("丁", (60, 5))
+    items[0]["tokens"] = frame_tokens
+    return items
+
+
+def test_a_frame_can_carry_its_own_tokens_that_win_inside_it_only(tool, project):
+    """这一幅按另一套样式：框里的 accent 形状用框级值；框外（同一画布）的仍按画布级。"""
+    outside = {
+        "kind": "shape",
+        "name": "out",
+        "shape": "rect",
+        "at": {"anchor": {"item": {"name": "frm", "point": "e"}}, "offset_mm": [3, 0]},
+        "size_mm": [4, 4],
+        "attach": "w",
+        "role": "accent",
+    }
+    items = [*_scoped_items({"values": {"roles.accent.fill": "#112233"}}), outside]
+    _apply(tool, [{"op": "add", "items": items}])
+    box = next(o for o in _by_type(project, "shape") if o.get("name") == "示意图框 · 丁")
+    assert box["styleTokens"] == {"values": {"roles.accent.fill": "#112233"}}
+    inside = next(o for o in _by_type(project, "shape") if o.get("fill") == "#112233")
+    out = next(
+        o for o in _by_type(project, "shape") if o.get("fill") == "#DA7452"
+    )  # 框外的那个：画布级的值
+    assert inside["styleRefs"]["fill"]["v"] == "#112233" and out["fill"] == "#DA7452"
+    assert "styleTokens" not in la.open_layout(project, "组图").doc["canvases"][0]  # 画布级没动
+
+
+def test_set_tokens_with_a_frame_rewrites_only_that_frames_objects_and_reset_restores(
+    tool, project
+):
+    _apply(tool, [{"op": "add", "items": _roles_items()}])
+    done = _apply(
+        tool,
+        [{"op": "set_tokens", "frame": FRAME, "tokens": {"roles.accent.fill": "#112233"}}],
+    )
+    assert done["plan"].get("style_tokens_changed") is None  # 框级改动落在外框线对象上，不是画布级
+    assert "示意图框「" in " ".join(done["plan"]["echo"]) and "跟着变" in " ".join(
+        done["plan"]["echo"]
+    )
+    assert _frame_outline(project)["styleTokens"] == {"values": {"roles.accent.fill": "#112233"}}
+    assert _accent_shape(project)["fill"] == "#112233"
+    assert "styleTokens" not in la.open_layout(project, "组图").doc["canvases"][0]
+    # 画布级再改同一个变量：框里已经有自己的值，框里的对象不跟
+    _apply(tool, [{"op": "set_tokens", "tokens": {"roles.accent.fill": "#ABCDEF"}}])
+    assert _accent_shape(project)["fill"] == "#112233"
+    # 框级 reset：回到画布级的值，对象跟着回去
+    _apply(tool, [{"op": "set_tokens", "frame": FRAME, "reset": ["roles.accent.fill"]}])
+    assert "styleTokens" not in _frame_outline(project)
+    assert _accent_shape(project)["fill"] == "#ABCDEF"
+
+
+def test_a_canvas_level_change_still_reaches_objects_outside_every_frame_and_inside_without_an_override(
+    tool, project
+):
+    _apply(tool, [{"op": "add", "items": _roles_items()}])
+    _apply(tool, [{"op": "set_tokens", "tokens": {"roles.accent.fill": "#112233"}}])
+    assert _accent_shape(project)["fill"] == "#112233"  # 框里没有覆盖：跟画布级
+    _apply(tool, [{"op": "set_tokens", "frame": FRAME, "preset": "gray"}])
+    assert (
+        _accent_shape(project)["fill"] == "#112233"
+    )  # 框级灰阶预设：画布级自定义的值仍垫在下面（只有框里没盖掉的才变）
+    assert _accent_shape(project)["color"] == "#1A1A1A"  # 预设改变的变量（accent.line）框里跟着灰阶
+
+
+def test_frame_scope_errors_name_the_offender(tool, project):
+    _apply(tool, [{"op": "add", "items": _roles_items()}])
+
+    def err(ops):
+        plan, _ = _plan(tool, ops)
+        e = plan["structuredContent"]["errors"][0]
+        return e["code"], e.get("field")
+
+    assert (
+        err([{"op": "set_tokens", "frame": "不存在的框", "tokens": {"canvas": "#FFFFFF"}}])[0]
+        == "unknown_object"
+    )
+    assert err([{"op": "set_tokens", "frame": "", "tokens": {"canvas": "#FFFFFF"}}])[0] == "bad_op"
+    bad = _roles_items("丁", (60, 5))
+    bad[0]["tokens"] = {"values": {"roles.accent.fill": "red"}}
+    assert err([{"op": "add", "items": bad}]) == ("bad_value", "roles.accent.fill")
+    bad[0]["tokens"] = {"preset": "neon"}
+    assert err([{"op": "add", "items": bad}]) == ("bad_value", "preset")
+    bad[0]["tokens"] = {"colour": {}}
+    assert err([{"op": "add", "items": bad}]) == ("bad_value", "tokens")
+
+
+def test_agent_additions_carries_a_frame_level_change_as_a_plain_object_change(tool, project):
+    _apply(tool, [{"op": "add", "items": _roles_items()}])
+    base = la.open_layout(project, "组图").revision
+    _apply(tool, [{"op": "set_tokens", "frame": FRAME, "tokens": {"roles.accent.fill": "#112233"}}])
+    diff = la.agent_additions(project, "组图", base)["canvases"][0]
+    changed = {c["after"]["name"]: c["after"] for c in diff["changed"]}
+    assert changed[FRAME]["styleTokens"] == {"values": {"roles.accent.fill": "#112233"}}
+    assert changed["形状 · red"]["fill"] == "#112233" and "style_tokens" not in diff

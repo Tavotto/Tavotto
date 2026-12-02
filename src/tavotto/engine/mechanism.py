@@ -47,7 +47,7 @@ FRAME_STROKE_PT = 0.75
 FRAME_COLOR = "#8a8780"
 LEARN_MORE = {"zh": "了解高级版", "en": "Learn about Premium"}
 
-_FRAME_KEYS = {"kind", "name", "title", "at_mm", "size_mm", "fill"}
+_FRAME_KEYS = {"kind", "name", "title", "at_mm", "size_mm", "fill", "color", "strokePt"}
 _GLYPH_KEYS = {
     "embed",
     "recipe",
@@ -451,6 +451,13 @@ class Prepared:
     frame_group: str | None = None
     #: 此刻生效的样式变量（缺省表叠画布上改过的值）；`finish` 按它给没写 `style` 的图元落缺省样式
     tokens: dict = field(default_factory=lambda: styletokens.effective(None))
+    frame_tokens: dict | None = (
+        None  # 框级覆盖叠上之后的生效表；没有框级覆盖 = None（框里的图元同画布）
+    )
+    frame_overrides: dict | None = None  # 要写到外框线上的 `styleTokens`
+    style_extra: dict = field(
+        default_factory=dict
+    )  # 局部 id → 校验之后才挂的额外字段（`styleTokens`）
     anchor_ids: dict = field(
         default_factory=dict
     )  # 条目名 → 它落成的对象局部 id（框 / 图元）：免费条目的 `item` 锚点按它查，不靠名字后缀
@@ -466,7 +473,13 @@ class Prepared:
 
 
 def prepare(
-    items: list, *, locale: str = "zh", ask: Ask | None = None, tokens: dict | None = None
+    items: list,
+    *,
+    locale: str = "zh",
+    ask: Ask | None = None,
+    tokens: dict | None = None,
+    frame_tokens: dict | None = None,
+    frame_overrides: dict | None = None,
 ) -> Prepared:
     """把一批 `add` 条目里的 `frame` / `glyph` / `graph` 拆出来处理，其余原样还给 0208 求解器。
 
@@ -487,6 +500,9 @@ def prepare(
     out = Prepared(free_items=[])
     if tokens is not None:
         out.tokens = tokens
+    #: 示意图框级样式变量（ADR 0223 §5.3）：框里的图元按它（画布级 + 框级覆盖）落缺省样式；框级覆盖本身存在外框线对象的 `styleTokens` 上
+    out.frame_tokens = frame_tokens
+    out.frame_overrides = frame_overrides
     loc = mechgroup.locale_of(locale)
     frames = [it for it in mech if it["kind"] == "frame"]
     glyphs = [it for it in mech if it["kind"] == "glyph"]
@@ -523,6 +539,12 @@ def prepare(
         fill = fr.get("fill")
         if fill is not None and not isinstance(fill, str):
             raise MechanismError("bad_item", name)
+        for key, ok in (
+            ("color", isinstance(fr.get("color"), str)),
+            ("strokePt", _finite(fr.get("strokePt")) and not isinstance(fr.get("strokePt"), bool)),
+        ):
+            if key in fr and not ok:
+                raise MechanismError("bad_item", name)
         frame_name = name
         frame_group = mechgroup.name_for("frame", title or name, loc)
         out.has_frame = True
@@ -536,13 +558,15 @@ def prepare(
                 "y": at[1],
                 "w": size[0],
                 "h": size[1],
-                "strokePt": FRAME_STROKE_PT,
-                "color": FRAME_COLOR,
+                "strokePt": fr.get("strokePt", FRAME_STROKE_PT),
+                "color": fr.get("color", FRAME_COLOR),
                 "fill": fill,
                 "name": out.names.unique(mechgroup.name_for("frame_box", title or name, loc)),
                 "groupPath": [frame_group],
             }
         )
+        if frame_overrides:
+            out.style_extra[f"{name}__box"] = {"styleTokens": copy.deepcopy(frame_overrides)}
         out.echo.append(
             f"示意图框「{title or name}」{size[0]:g}×{size[1]:g} mm，在 ({at[0]:g}, {at[1]:g})"
         )
@@ -1148,12 +1172,15 @@ def _emit(g: _G, out: Prepared, loc: str) -> None:
         *([out.frame_group] if out.frame_group and g.frame else []),
         *([g.block] if g.block else []),
     ]
-    preset = {} if g.recipe is not None else default_style(g.kind, out.tokens)
+    tokens = (
+        out.frame_tokens if (out.frame_tokens and g.frame) else out.tokens
+    )  # 框里的图元按框级样式变量
+    preset = {} if g.recipe is not None else default_style(g.kind, tokens)
     style = {**preset, **g.style}  # 样式预设：用户给的永远压过它
     #: 没被用户 `style` 盖掉的字段落成样式变量的**引用**（写入时的值一起记，改变量时靠它判「有没有被手改过」）
     role = None if g.recipe is not None else ROLE_OF_KIND.get(g.kind)
     refs = {
-        f: {"ref": path, "v": out.tokens[path]}
+        f: {"ref": path, "v": tokens[path]}
         for f, path in (styletokens.role_refs(role, "glyph").items() if role else ())
         if f not in g.style
     }
@@ -1271,5 +1298,7 @@ def finish(prep: Prepared, checked: dict) -> dict:
             new["glyph"] = copy.deepcopy(prep.glyph_meta[local])
         if local in prep.style_refs:
             new["styleRefs"] = copy.deepcopy(prep.style_refs[local])
+        if local in prep.style_extra:
+            new.update(copy.deepcopy(prep.style_extra[local]))
         by_local[local] = new
     return by_local

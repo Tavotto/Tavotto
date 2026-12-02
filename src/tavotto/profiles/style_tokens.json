@@ -33,6 +33,7 @@
     "arrow.line": "#2B2B2B",
     "arrow.accent": "#752415",
     "container.line": "#8C8C8C",
+    "container.stroke": 0.75,
     "container.fill": "#FFFFFF",
     "canvas": "#FFFFFF"
   },

@@ -23,7 +23,7 @@ _TABLE = Path(__file__).resolve().parent.parent / "profiles" / "style_tokens.jso
 PRESETS = ("color", "gray")
 ROLES = ("membrane", "membrane_protein", "soluble", "nucleic", "organelle", "accent")
 #: 条目的 `role` 简写除了上面的角色，还认这几个中性槽（只给文字 / 箭头用）
-NEUTRAL_ROLES = ("text", "text.muted", "arrow", "arrow_accent")
+NEUTRAL_ROLES = ("text", "text.muted", "arrow", "arrow_accent", "container")
 
 #: 对象 / 条目的样式字段 → 它能引用哪一类 token
 FIELD_KINDS = {"fill": "color", "color": "color", "strokePt": "stroke", "sizePt": "size"}
@@ -110,12 +110,33 @@ def clean_overrides(raw: object) -> dict:
     return out
 
 
-def effective(overrides: object) -> dict[str, Any]:
-    """缺省表（含预设）叠上画布上改过的值 = 此刻生效的全部 token。"""
-    o = clean_overrides(overrides)
-    eff = defaults(o.get("preset", "color"))
-    eff.update(o.get("values") or {})
+def effective(overrides: object, *more: object) -> dict[str, Any]:
+    """缺省表（含预设）叠上画布上改过的值 = 此刻生效的全部 token。
+
+    再给的层（示意图框级覆盖，ADR 0223 §5.3）依次叠在后面、后面的赢：预设取最靠后给了预设的那一层，值逐条叠加（框里的值压过画布的值）。"""
+    layers = [clean_overrides(o) for o in (overrides, *more)]
+    preset = "color"
+    for lay in layers:
+        preset = lay.get("preset", preset)
+    eff = defaults(preset)
+    for lay in layers:
+        eff.update(lay.get("values") or {})
     return eff
+
+
+def check_overrides(raw: object) -> dict:
+    """**严格**校验一份覆盖（框级 `tokens` / Agent 写的）：只许 `preset` / `values`，值要合这一类；不合抛 `TokenError`（点名）。回清洗后的覆盖。"""
+    if not isinstance(raw, dict) or set(raw) - {"preset", "values"}:
+        raise TokenError("bad_value", "tokens")
+    if "preset" in raw and raw["preset"] not in PRESETS:
+        raise TokenError("bad_value", "preset")
+    vals = raw.get("values")
+    if vals is not None:
+        if not isinstance(vals, dict):
+            raise TokenError("bad_value", "values")
+        for k, v in vals.items():
+            check_value(k, v)
+    return clean_overrides(raw)
 
 
 def resolve(ref: object, eff: dict) -> Any:
@@ -140,7 +161,20 @@ def bind(field: str, path: object, eff: dict) -> tuple[Any, dict]:
 
 
 def role_refs(role: object, item_kind: str) -> dict[str, str]:
-    """`role` 简写 → {字段: token 路径}。形状 / 图元用「填充 + 线色 + 线宽」，文字只管颜色，箭头 / 连线管线色 + 线宽。"""
+    """`role` 简写 → {字段: token 路径}。形状 / 图元用「填充 + 线色 + 线宽」，文字只管颜色，箭头 / 连线管线色 + 线宽。
+    `container`（容器：示意图框外框、细胞外壳这类包住别的东西的框）：示意图框只管线色 + 线宽（填充缺省不涂，要涂另写引用）；形状三项都管。"""
+    if role == "container":
+        if item_kind == "frame":
+            return {"color": "container.line", "strokePt": "container.stroke"}
+        if item_kind in ("shape", "glyph"):
+            return {
+                "fill": "container.fill",
+                "color": "container.line",
+                "strokePt": "container.stroke",
+            }
+        raise TokenError("unknown_role", "container")
+    if item_kind == "frame":
+        raise TokenError("unknown_role", str(role))  # 示意图框只有 container 一个角色
     if item_kind == "text":
         if role == "text":
             return {"color": "text.color"}
@@ -166,7 +200,7 @@ def role_refs(role: object, item_kind: str) -> dict[str, str]:
 
 #: 条目里「写了就管用」的样式字段所在：图元（glyph）的样式在 `style` 里，其余条目在顶层
 _STYLE_HOME_IN_STYLE = ("glyph",)
-EXPAND_KINDS = ("glyph", "shape", "text", "arrow", "connector", "bracket")
+EXPAND_KINDS = ("glyph", "shape", "text", "arrow", "connector", "bracket", "frame")
 
 
 def expand(item: dict, eff: dict, *, default_role: str | None = None) -> tuple[dict, dict]:

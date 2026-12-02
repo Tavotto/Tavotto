@@ -147,11 +147,13 @@ OPS_DOC = (
     "样式变量（全局样式，按角色而不是逐对象写死颜色）：条目写 role（形状 / 图元：membrane、membrane_protein、soluble、nucleic、organelle、accent；文字另有 text / text.muted；箭头另有 arrow / arrow_accent）"
     "或 style: {fill | color | strokePt | sizePt: {ref: 变量路径}}，服务端解析成字面值并记下引用；直接写字面值永远压过 role；"
     "set 里字段值写 {ref: 路径} = 把它挂回样式变量，写字面值 = 断开。"
+    "示意图框 frame 默认就是 container 角色（线色 container.line、线宽 container.stroke，不涂底；要涂底写 style: {fill: {ref: container.fill}}）；"
+    "frame 可带 tokens: {preset?, values?}（框级覆盖：只对这个框和框里的条目生效，叠在画布级之上）。"
 )
 #: 只给**读写排版文件**的入口（插件 `tavotto_layout_edit_*`）的补充说明：画布级样式变量要落到文件里，桌面内存里的改图助手没有这条路（`propose_memory` 拒收）
 OPS_DOC_TOKENS = (
-    "set_tokens {tokens?: {路径: 值}, preset?: color | gray, reset?: [路径]}（改画布级样式变量：引用它的对象全部跟着变，一次写入、一步撤销；"
-    "被手动改过的对象保留原值并在复述里列出）。"
+    "set_tokens {tokens?: {路径: 值}, preset?: color | gray, reset?: [路径], frame?: 示意图框名}（改画布级样式变量：引用它的对象全部跟着变，一次写入、一步撤销；"
+    "被手动改过的对象保留原值并在复述里列出；带 frame = 只改这个示意图框的框级覆盖，框外不受影响，frame 写外框线显示名或框的组名）。"
 )
 
 
@@ -1933,15 +1935,35 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     # 前面的 add 里同名条目的引用不能被后面写字面值的同名条目继承）
     # （`styleRefs` 记引用 + 写入时的值），后面的求解 / 校验只见字面值
     s.refmap = {}
-    for n, it in enumerate(items):
+    # 示意图框级样式变量（ADR 0223 §5.3）：框条目可带 `tokens: {preset?, values?}`——只对这个框和框里的条目生效（叠在画布级之上），存在外框线对象上
+    frame_items = [it for it in items if it.get("kind") == "frame"]
+    frame_name = str(frame_items[0].get("name")) if frame_items else None
+    frame_over: dict | None = None
+    if frame_items and "tokens" in frame_items[0]:
         try:
-            items[n], refs = styletokens.expand(it, s.eff)
+            frame_over = styletokens.check_overrides(frame_items[0].pop("tokens")) or None
+        except styletokens.TokenError as exc:
+            raise EditError(
+                exc.code if exc.code in ERROR_CODES else "bad_value", i, exc.field
+            ) from None
+    frame_eff = styletokens.effective(s.tokens, frame_over) if frame_over else None
+    for n, it in enumerate(items):
+        in_frame = frame_name is not None and (
+            it.get("kind") == "frame" or it.get("frame") == frame_name
+        )
+        try:
+            items[n], refs = styletokens.expand(
+                it,
+                frame_eff if (in_frame and frame_eff) else s.eff,
+                default_role="container" if it.get("kind") == "frame" else None,
+            )
         except styletokens.TokenError as exc:
             raise EditError(
                 exc.code if exc.code in ERROR_CODES else "bad_ref", i, exc.field
             ) from None
         if refs:
-            s.refmap[str(items[n].get("name"))] = refs
+            key = str(items[n].get("name"))
+            s.refmap[f"{key}__box" if items[n].get("kind") == "frame" else key] = refs
     # 机理图（ADR 0220）：frame / glyph / graph 三种条目在这里拆出来由 `mechanism` 处理（权益在那里判，整批拒），其余照旧
     try:
         prep = mechanism.prepare(
@@ -1949,6 +1971,8 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             locale=(s.context or {}).get("locale") or "zh",
             ask=(s.context or {}).get("mechanism_ask"),
             tokens=s.eff,
+            frame_tokens=frame_eff,
+            frame_overrides=frame_over,
         )
     except mechanism.MechanismError as exc:
         if exc.code == "not_licensed":
@@ -2099,18 +2123,67 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         s.echo.append(f"统计标注「{st['item']}」按你的话加（来源：{st.get('provenance')}）")
 
 
+def _gid_path(o: dict) -> list[str]:
+    path = o.get("groupPath")
+    if isinstance(path, list) and path:
+        return [g for g in path if isinstance(g, str)]
+    gid = o.get("groupId")
+    return [gid] if isinstance(gid, str) else []
+
+
+def _frame_outlines(objs: list[dict]) -> list[dict]:
+    """画布上的示意图框外框线（形状，显示名以「示意图框」词开头）——框级样式变量存在它的 `styleTokens` 上。"""
+    words = la._frame_words()  # noqa: SLF001
+    return [
+        o
+        for o in objs
+        if isinstance(o, dict)
+        and o.get("type") == "shape"
+        and str(o.get("name") or "").startswith(words)
+        and _gid_path(o)
+    ]
+
+
+def _frame_of(o: dict, outlines: list[dict]) -> dict | None:
+    """对象所在的示意图框（外框线自己也算在框里）；不在任何框里 = None。"""
+    path = _gid_path(o)
+    for f in outlines:
+        if _gid_path(f)[0] in path:
+            return f
+    return None
+
+
+def _find_frame(s: _State, i: int, ref: object) -> dict:
+    """`set_tokens.frame`：外框线 id / 外框线显示名 / 框的组名。找不到或不止一个点名拒绝。"""
+    if not isinstance(ref, str) or not ref:
+        raise EditError("bad_op", i, "frame")
+    outlines = _frame_outlines(s.live())
+    names = {f["id"]: {f["id"], f.get("name")} for f in outlines}
+    for f in outlines:
+        for gid, gname in (f.get("groupNames") or {}).items():
+            if gid in _gid_path(f):
+                names[f["id"]].add(gname)
+    hit = [f for f in outlines if ref in names[f["id"]]]
+    if len(hit) != 1:
+        raise EditError("unknown_object" if not hit else "bad_op", i, ref)
+    return hit[0]
+
+
 def _op_set_tokens(s: _State, i: int, op: dict) -> None:
-    """`set_tokens`：改画布级样式变量（ADR 0223 §五）——`tokens: {路径: 值}`、`preset: color | gray`、`reset: [路径]`（去掉改动回到缺省）。
+    """`set_tokens`：改样式变量（ADR 0223 §五）——`tokens: {路径: 值}`、`preset: color | gray`、`reset: [路径]`（去掉改动回到缺省）。
+    不带 `frame` = 画布级；带 `frame`（示意图框的外框线 id / 显示名 / 组名）= 只改这个框的框级覆盖（叠在画布级之上，只影响框里的对象）。
 
     引用这些 token 的对象（`styleRefs`）跟着重写，一次修改 = 一步（同一次写入、同一个 undo_token）。只重写「当前字面值 == 记录的写入时的值」的字段；
     被手动改过的保留字面值并断开引用，复述里如实列出。"""
-    if set(op) - {"op", "tokens", "preset", "reset"} or not (
+    if set(op) - {"op", "tokens", "preset", "reset", "frame"} or not (
         set(op) & {"tokens", "preset", "reset"}
     ):
         raise EditError("bad_op", i)
-    if s.memory:  # 桌面内存路径（改图助手）：画布级变量不走这条路（3b 面板里改）
+    if s.memory:  # 桌面内存路径（改图助手）：画布级变量不走这条路（面板里改）
         raise EditError("bad_op", i, "set_tokens")
-    over = copy.deepcopy(s.tokens)
+    frame = _find_frame(s, i, op["frame"]) if "frame" in op else None
+    base = frame.get("styleTokens") if frame is not None else s.tokens
+    over = copy.deepcopy(styletokens.clean_overrides(base))
     vals = dict(over.get("values") or {})
     if "preset" in op:
         if op["preset"] not in styletokens.PRESETS:
@@ -2141,28 +2214,69 @@ def _op_set_tokens(s: _State, i: int, op: dict) -> None:
         over["values"] = vals
     else:
         over.pop("values", None)
-    new_eff = styletokens.effective(over)
-    old_eff = s.eff
-    s.tokens, s.eff = over, new_eff
-    s.token_changed = True
+    outlines = _frame_outlines(s.live())
+    # 这次改动前后，每个分区（画布级 / 各个框）的生效表：改画布级 = 不在框里的对象与框里没盖掉的变量；改框级 = 只有这个框里的对象
+    old_canvas, new_canvas = s.tokens, (over if frame is None else s.tokens)
+    parts: dict[object, tuple[dict, dict]] = {}
+    for o in s.live():
+        f = _frame_of(o, outlines)
+        key = f["id"] if f is not None else None
+        if key in parts:
+            continue
+        f_old = f.get("styleTokens") if f is not None else None
+        f_new = over if (f is not None and frame is not None and f["id"] == frame["id"]) else f_old
+        parts[key] = (
+            styletokens.effective(old_canvas, f_old),
+            styletokens.effective(new_canvas, f_new),
+        )
+    shown_old = styletokens.effective(old_canvas, base if frame is not None else None)
+    shown_new = styletokens.effective(new_canvas, over if frame is not None else None)
+    if frame is None:
+        s.tokens = over
+        s.token_changed = True
+        s.eff = styletokens.effective(over)
+    else:
+        before = frame.get("styleTokens")
+        if over:
+            frame["styleTokens"] = over
+        else:
+            frame.pop("styleTokens", None)
+        if before != frame.get("styleTokens"):
+            s.changes.append(
+                {"id": frame["id"], "field": "styleTokens", "before": before, "after": over or None}
+            )
+            s.touched.add(frame["id"])
     said = [
-        f"样式变量 {p}：{_fmt(old_eff.get(p))} → {_fmt(new_eff.get(p))}"
-        for p in new_eff
-        if new_eff[p] != old_eff.get(p)
+        f"样式变量 {p}：{_fmt(shown_old.get(p))} → {_fmt(shown_new.get(p))}"
+        for p in shown_new
+        if shown_new[p] != shown_old.get(p)
     ]
-    rep_ = styletokens.apply_token_change(s.live(), old_eff, new_eff)
-    for c in rep_["changes"]:
-        s.changes.append(c)
-        s.touched.add(c["id"])
-    for k in rep_["kept"]:
-        s.touched.add(k["id"])
-    s.token_rewritten += rep_["rewritten"]
-    s.token_kept.extend(rep_["kept"])
+    rewritten = 0
+    kept: list[dict] = []
+    by_part: dict[object, list[dict]] = {k: [] for k in parts}
+    for o in s.live():
+        f = _frame_of(o, outlines)
+        by_part[f["id"] if f is not None else None].append(o)
+    for key, objs in by_part.items():
+        old_e, new_e = parts[key]
+        if old_e == new_e:
+            continue
+        rep_ = styletokens.apply_token_change(objs, old_e, new_e)
+        for c in rep_["changes"]:
+            s.changes.append(c)
+            s.touched.add(c["id"])
+        for k in rep_["kept"]:
+            s.touched.add(k["id"])
+        rewritten += rep_["rewritten"]
+        kept.extend(rep_["kept"])
+    s.token_rewritten += rewritten
+    s.token_kept.extend(kept)
     if said:
-        tail = f"，{rep_['rewritten']} 处引用它的样式跟着变"
-        if rep_["kept"]:
-            tail += f"，{len(rep_['kept'])} 处因为被手动改过而保留原值（已不再跟样式变量走）"
-        s.echo.append("；".join(said) + tail)
+        scope = f"示意图框「{frame.get('name')}」的" if frame is not None else ""
+        tail = f"，{rewritten} 处引用它的样式跟着变"
+        if kept:
+            tail += f"，{len(kept)} 处因为被手动改过而保留原值（已不再跟样式变量走）"
+        s.echo.append(scope + "；".join(said) + tail)
     else:
         s.echo.append("样式变量没有变化")
 

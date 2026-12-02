@@ -95,6 +95,40 @@
   "assistantRunningTip": "助手运行中",
   "autoHideAria": "右栏自动收起中，点击改为常驻",
   "canvas": {
+    "styleTokens": {
+      "label": "样式变量",
+      "preset": "预设",
+      "presetDefault": "缺省",
+      "presetGray": "灰阶",
+      "summaryDefault": "缺省",
+      "summaryGray": "灰阶",
+      "summaryChanged_other": "已修改 {{count}} 项",
+      "fill": "填充",
+      "line": "线色",
+      "stroke": "线宽",
+      "strokeThin": "细",
+      "strokeNormal": "常规",
+      "strokeBold": "粗",
+      "restore": "恢复缺省",
+      "usage_other": "{{count}} 个对象在用",
+      "usageNone": "暂无对象在用",
+      "hint": "修改后，引用该变量的对象会一同更新；手动改过的对象保持不变。",
+      "roles": {
+        "membrane": "膜",
+        "membrane_protein": "膜蛋白",
+        "soluble": "可溶分子",
+        "nucleic": "核酸",
+        "organelle": "细胞器",
+        "accent": "强调"
+      },
+      "neutral": {
+        "text.color": "文字",
+        "text.muted": "次要文字",
+        "arrow.line": "箭头",
+        "arrow.accent": "强调箭头",
+        "container.line": "容器线"
+      }
+    },
     "allOff": "全部关闭",
     "background": "背景",
     "bgColor": "背景色",

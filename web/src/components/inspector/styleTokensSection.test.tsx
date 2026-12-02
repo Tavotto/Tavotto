@@ -1,0 +1,124 @@
+/**
+ * 画布页的「样式变量」面板（ADR 0223 §五，3b）：预设切换 / 改一个角色的颜色 / 改线宽 / 恢复缺省——一次修改 = 一步历史（撤销一步，
+ * 变量与被重写的对象一起回去）；手动改过的对象保持不变；每行 title 写有多少对象在用。文案按书面语、一句话，解释放 title。
+ */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import { useDocumentStore } from '@/store/documentStore'
+import { emptyProject, type CanvasObject } from '@/types/document'
+import { CanvasPage } from './CanvasPage'
+
+globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+declare global {
+  // eslint-disable-next-line no-var
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+Element.prototype.hasPointerCapture ??= () => false
+
+let container: HTMLDivElement
+let root: Root
+
+const shape = (id: string, extra: Record<string, unknown>) => ({ id, type: 'shape', shape: 'rect', x: 0, y: 0, w: 5, h: 5, strokePt: 0.85, color: '#004D84', ...extra }) as unknown as CanvasObject
+const refs = (v = '#DA7452') => ({ fill: { ref: 'roles.accent.fill', v } })
+const objectsNow = () => useDocumentStore.getState().doc.objects
+const byId = (id: string) => objectsNow().find((o) => o.id === id) as unknown as Record<string, unknown>
+const fold = () => container.querySelector<HTMLButtonElement>('[data-fold="canvas-style-tokens"] button')!
+const panel = () => container.querySelector<HTMLElement>('[data-style-tokens]')!
+
+const mount = () =>
+  act(() =>
+    root.render(
+      <TooltipProvider>
+        <CanvasPage />
+      </TooltipProvider>,
+    ),
+  )
+
+beforeEach(async () => {
+  localStorage.clear()
+  await useDocumentStore.getState().switchDocument(emptyProject(), 'd_styletokens')
+  act(() =>
+    useDocumentStore.getState().commit({ key: 'literal', ns: 'common', values: { text: '准备' } }, (d) => {
+      d.objects.push(
+        shape('a', { fill: '#DA7452', styleRefs: refs() }),
+        shape('hand', { fill: '#00FF00', styleRefs: refs() }), // 手改过（旧版本不会断开引用）
+        shape('plain', { fill: '#DA7452' }), // 字面值，没有引用
+      )
+    }),
+  )
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  root = createRoot(container)
+  mount()
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  container.remove()
+})
+
+describe('画布页「样式变量」面板', () => {
+  it('收起时只有一行摘要：没改过 = 缺省；展开后有预设与六个角色、五个中性色、三档线宽', () => {
+    const row = container.querySelector('[data-fold="canvas-style-tokens"]')!
+    expect(row.textContent).toContain('样式变量')
+    expect(row.textContent).toContain('缺省')
+    act(() => fold().click())
+    expect(container.querySelectorAll('[data-style-token-role]')).toHaveLength(6)
+    expect(container.querySelectorAll('[data-style-token]')).toHaveLength(5)
+    expect(container.querySelectorAll('[data-style-token-strokes] input').length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('切到灰阶：变量与引用它的对象在同一步里一起变；手改的与字面值的不动；撤销一步全部回去', () => {
+    act(() => fold().click())
+    const gray = panel().querySelector<HTMLButtonElement>('[data-value="gray"]')!
+    act(() => gray.click())
+    const state = () => useDocumentStore.getState().doc
+    expect(state().styleTokens).toEqual({ preset: 'gray' })
+    expect(byId('a').fill).toBe('#9A9A9A')
+    expect((byId('a').styleRefs as Record<string, { v: string }>).fill.v).toBe('#9A9A9A')
+    expect(byId('hand').fill).toBe('#00FF00') // 手改过的不冲掉
+    expect(byId('hand').styleRefs).toBeUndefined() // 并且断开了引用
+    expect(byId('plain').fill).toBe('#DA7452')
+    act(() => useDocumentStore.getState().undo())
+    expect(state().styleTokens).toBeUndefined()
+    expect(byId('a').fill).toBe('#DA7452')
+    expect(byId('hand').styleRefs).toBeDefined() // 引用记录也回来
+    expect(container.querySelector('[data-fold="canvas-style-tokens"]')!.textContent).toContain('缺省')
+  })
+
+  it('改一个角色的填充：只重写引用它的对象；摘要变成「已修改 1 项」；该行出现「恢复缺省」，点一下回到缺省', () => {
+    act(() => fold().click())
+    const role = () => container.querySelector<HTMLElement>('[data-style-token-role="accent"]')!
+    const hex = role().querySelector<HTMLInputElement>('input[type="color"]')!  // 第一个色块 = 填充
+    act(() => {
+      const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(hex), 'value')!.set!
+      set.call(hex, '#112233')
+      hex.dispatchEvent(new Event('input', { bubbles: true }))
+      hex.dispatchEvent(new Event('change', { bubbles: true }))
+      hex.blur()
+    })
+    expect(useDocumentStore.getState().doc.styleTokens).toEqual({ values: { 'roles.accent.fill': '#112233' } })
+    expect(byId('a').fill).toBe('#112233')
+    act(() => fold().click()) // 收起后摘要读数
+    expect(container.querySelector('[data-fold="canvas-style-tokens"]')!.textContent).toContain('已修改 1 项')
+    act(() => fold().click())
+    const reset = role().querySelector<HTMLButtonElement>('[data-style-token-reset]')!
+    expect(reset).not.toBeNull()
+    act(() => reset.click())
+    expect(useDocumentStore.getState().doc.styleTokens).toBeUndefined()
+    expect(byId('a').fill).toBe('#DA7452')
+  })
+
+  it('每个角色行的 title 写有多少对象在用（解释放 title，不堆文案）', () => {
+    act(() => fold().click())
+    const accent = container.querySelector<HTMLElement>('[data-style-token-role="accent"]')!
+    expect(accent.getAttribute('title')).toBe('2 个对象在用')
+    expect(container.querySelector<HTMLElement>('[data-style-token-role="organelle"]')!.getAttribute('title')).toBe('暂无对象在用')
+    expect(panel().getAttribute('title')).toContain('手动改过的对象保持不变')
+  })
+})
