@@ -10875,17 +10875,19 @@ def api_onboarding_stage_close():
     return jsonify({"closed": closed})
 
 
-def _stage_propose(manifest):
-    """助手站的示例建议：按副本此刻的图挑一条仍然成立的示例 → 与模型输出同一份校验之后的提议 + 意见。"""
-    ex = engine_onboardingstage.pick_example(manifest)
+def _stage_propose(manifest, locale: str = engine_onboardingstage.DEFAULT_LOCALE):
+    """助手站的示例建议：按副本此刻的图挑一条仍然成立的示例 → 与模型输出同一份校验之后的提议 + 意见。
+    文字按舞台此刻的界面语言（`locale`，由请求带来）取那一套。"""
+    ex = engine_onboardingstage.pick_example(manifest, locale)
     todo = {k: ex[k] for k in ("label", "why", "kind", "changes")}
     return engine_changeplan.host_proposal([todo], manifest, ex["label"])
 
 
 @app.post("/api/onboarding-stage/suggest")
 def api_onboarding_stage_suggest():
-    """助手站：对引导副本里的一张图出一份**写死的示例**建议方案（不经模型）。请求 `{id, patches, client_request_id?}`，
-    `pj` 必须指向引导副本（否则 403 `stage_not_copy`）。
+    """助手站：对引导副本里的一张图出一份**写死的示例**建议方案（不经模型）。请求 `{id, patches, client_request_id?, locale?}`，
+    `pj` 必须指向引导副本（否则 403 `stage_not_copy`）。`locale` 是舞台此刻的界面语言，只认 zh-CN / en-US（其他按
+    zh-CN）：示例方案的标题 / 理由与回包里的 `examples` 都按它取那一套原文。
 
     与 `POST /api/change-plans`（`source: "assistant"`）同一条流水线、同一种方案：B0 出图 → 示例提议（`_stage_propose`
     代替模型）→ 候选渲染 → 现算有效改动 → 落盘；回 202 `{plan_id, state: "running"}`，前端用
@@ -10900,6 +10902,7 @@ def api_onboarding_stage_suggest():
     if not isinstance(body, dict):
         return _change_plan_error("invalid_change_plan")
     rel_id, base, rid = body.get("id"), body.get("patches"), body.get("client_request_id")
+    locale = engine_onboardingstage.locale_of(body.get("locale"))
     if (
         not isinstance(rel_id, str)
         or not rel_id
@@ -10928,7 +10931,7 @@ def api_onboarding_stage_suggest():
         threading.Thread(
             target=_change_plan_thread,
             args=(ctx, task, rel_id, list(base), [], "assistant"),
-            kwargs={"propose": _stage_propose},
+            kwargs={"propose": functools.partial(_stage_propose, locale=locale)},
             name=f"stage-example-{task.id[:8]}",
             daemon=True,
         ).start()
@@ -10939,7 +10942,7 @@ def api_onboarding_stage_suggest():
             "plan_id": task.id,
             "state": state,
             "phase": task.phase,
-            "examples": engine_onboardingstage.example_shorts(),
+            "examples": engine_onboardingstage.example_shorts(locale),
         }
     )
     resp.status_code = 202 if state == "running" else 200

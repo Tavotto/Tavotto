@@ -234,11 +234,25 @@ def prepare_copy(name: object) -> Path:
 #: 助手站演示用的几条**示例**建议（都标「示例」、都不经模型）。按副本此刻的图挑第一条**仍然成立**的
 #: （用户在精修站已经自己改掉的那一项不再出）。改动写成紧凑的 `(gid, 属性, 值)`，取用时由 `_changes()` 转成
 #: `changeplan.host_proposal` 收的补丁记录——它们是演示用的补丁，不是 manifest 字段，所以不写成字段字面量。
+#: 卡上的标题 / 简称 / 理由按舞台此刻的界面语言给（`text[<语言>]`，只认 `LOCALES`，其他按 zh-CN）：
+#: 示例方案是写死的演示内容，不经前端的翻译表；请求带上舞台的语言，后端照着挑那一套原文。
+LOCALES: tuple[str, ...] = ("zh-CN", "en-US")
+DEFAULT_LOCALE = "zh-CN"
+
 EXAMPLES: tuple[dict, ...] = (
     {
-        "label": "示例：坐标轴标题改为常规字重",
-        "short": "标题常规字重",
-        "why": "多数期刊的坐标轴标题不加粗，与正文字重一致。",
+        "text": {
+            "zh-CN": {
+                "label": "示例：坐标轴标题改为常规字重",
+                "short": "标题常规字重",
+                "why": "多数期刊的坐标轴标题不加粗，与正文字重一致。",
+            },
+            "en-US": {
+                "label": "Example: set axis titles to regular weight",
+                "short": "Regular-weight titles",
+                "why": "Most journals set axis titles in the same weight as body text, not bold.",
+            },
+        },
         "kind": "figure",
         "edits": (
             ("axes_0.xlabel", "weight", "normal"),
@@ -246,9 +260,18 @@ EXAMPLES: tuple[dict, ...] = (
         ),
     },
     {
-        "label": "示例：刻度线改为朝外",
-        "short": "刻度朝外",
-        "why": "刻度线朝外不压数据点，靠近坐标轴的点更容易看清。",
+        "text": {
+            "zh-CN": {
+                "label": "示例：刻度线改为朝外",
+                "short": "刻度朝外",
+                "why": "刻度线朝外不压数据点，靠近坐标轴的点更容易看清。",
+            },
+            "en-US": {
+                "label": "Example: point tick marks outward",
+                "short": "Outward ticks",
+                "why": "Outward ticks stay clear of the data, so points near the axes are easier to see.",
+            },
+        },
         "kind": "figure",
         "edits": (
             ("axes_0.xticks", "direction", "out"),
@@ -256,18 +279,36 @@ EXAMPLES: tuple[dict, ...] = (
         ),
     },
     {
-        "label": "示例：图例字号与刻度数字一致",
-        "short": "图例字号统一",
-        "why": "图中文字字号统一，排版更整齐。",
+        "text": {
+            "zh-CN": {
+                "label": "示例：图例字号与刻度数字一致",
+                "short": "图例字号统一",
+                "why": "图中文字字号统一，排版更整齐。",
+            },
+            "en-US": {
+                "label": "Example: match legend text size to tick labels",
+                "short": "Matched legend size",
+                "why": "Consistent text sizes keep the figure tidy.",
+            },
+        },
         "kind": "figure",
         "edits": (("axes_0.legend", "fontsize", 9.0),),
     },
 )
 
 
-def example_shorts() -> list[dict]:
-    """示例的标题与简称（`{label, short}`，按 EXAMPLES 顺序）：前端按方案标题对上简称，放进站名下那一行结果与收尾回顾。"""
-    return [{"label": ex["label"], "short": ex["short"]} for ex in EXAMPLES]
+def locale_of(value: object) -> str:
+    """请求里的 `locale`：只认 `LOCALES` 里的值，缺省 / 不认识的一律按 zh-CN。"""
+    return value if isinstance(value, str) and value in LOCALES else DEFAULT_LOCALE
+
+
+def example_shorts(locale: object = DEFAULT_LOCALE) -> list[dict]:
+    """示例的标题与简称（`{label, short}`，按 EXAMPLES 顺序、按 `locale` 取那一套）：前端按方案标题对上简称，
+    放进站名下那一行结果与收尾回顾。"""
+    lang = locale_of(locale)
+    return [
+        {"label": ex["text"][lang]["label"], "short": ex["text"][lang]["short"]} for ex in EXAMPLES
+    ]
 
 
 def _changes(edits) -> list[dict]:
@@ -275,17 +316,16 @@ def _changes(edits) -> list[dict]:
     return [dict(zip(("gid", "prop", "value"), e, strict=True)) for e in edits]
 
 
-def _todo(ex: dict, edits) -> dict:
-    out = {k: v for k, v in ex.items() if k != "edits"}
-    out["changes"] = _changes(edits)
-    return out
+def _todo(ex: dict, edits, lang: str) -> dict:
+    return {**ex["text"][lang], "kind": ex["kind"], "changes": _changes(edits)}
 
 
-def pick_example(manifest: object) -> dict:
+def pick_example(manifest: object, locale: object = DEFAULT_LOCALE) -> dict:
     """按这张图此刻的 manifest 挑一条示例：第一条至少有一处改动在图上**可编辑且值确实不同**的。
 
-    回 `{label, short, why, kind, changes}`（`changes` 只留真会改的那几处）；一条都不成立时回第一条原样
-    （`host_proposal` 的校验会把不成立的改动落进「未处理」，卡片照样能说清）。"""
+    回 `{label, short, why, kind, changes}`（文字按 `locale` 取那一套；`changes` 只留真会改的那几处）；
+    一条都不成立时回第一条原样（`host_proposal` 的校验会把不成立的改动落进「未处理」，卡片照样能说清）。"""
+    lang = locale_of(locale)
     current: dict[tuple[object, object], object] = {}
     elements = manifest.get("elements") if isinstance(manifest, dict) else None
     for e in elements if isinstance(elements, list) else []:
@@ -297,5 +337,5 @@ def pick_example(manifest: object) -> dict:
     for ex in EXAMPLES:
         live = [e for e in ex["edits"] if (e[0], e[1]) in current and current[(e[0], e[1])] != e[2]]
         if live:
-            return _todo(ex, live)
-    return _todo(EXAMPLES[0], EXAMPLES[0]["edits"])
+            return _todo(ex, live, lang)
+    return _todo(EXAMPLES[0], EXAMPLES[0]["edits"], lang)

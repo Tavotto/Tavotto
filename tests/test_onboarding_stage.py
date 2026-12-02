@@ -405,6 +405,58 @@ def test_suggest_builds_the_example_plan_without_any_model_call(client, stage):
     assert plan["replay_required"] is True
 
 
+def test_suggest_follows_the_stage_locale_for_the_plan_and_the_examples(client, stage):
+    """请求带 `locale: en-US`：方案的待办标题与回包里的 `examples` 都是英文那一套，且两边原文一致（前端按原文对简称）。"""
+    pid, _worker, model_calls = stage
+    resp = _suggest(client, pid, locale="en-US")
+    assert resp.status_code == 202, resp.get_json()
+    examples = resp.get_json()["examples"]
+    assert examples[0] == {
+        "label": "Example: set axis titles to regular weight",
+        "short": "Regular-weight titles",
+    }
+    assert [e["short"] for e in examples] == [
+        "Regular-weight titles",
+        "Outward ticks",
+        "Matched legend size",
+    ]
+    out = _wait(client, pid, resp.get_json()["plan_id"])
+    assert out["state"] == "ready", out
+    labels = [t["label"] for t in out["plan"]["todos"]]
+    assert labels == ["Example: set axis titles to regular weight"]
+    assert labels[0] in {e["label"] for e in examples}
+    assert model_calls == []
+
+
+@pytest.mark.parametrize("locale", [None, "zh-CN", "fr-FR", 3, ""])
+def test_suggest_falls_back_to_chinese_for_missing_or_unknown_locales(client, stage, locale):
+    pid, _worker, _calls = stage
+    over = {} if locale is None else {"locale": locale}
+    resp = _suggest(client, pid, **over)
+    assert resp.status_code == 202, resp.get_json()
+    assert resp.get_json()["examples"][0] == {
+        "label": "示例：坐标轴标题改为常规字重",
+        "short": "标题常规字重",
+    }
+    out = _wait(client, pid, resp.get_json()["plan_id"])
+    assert [t["label"] for t in out["plan"]["todos"]] == ["示例：坐标轴标题改为常规字重"]
+
+
+def test_examples_have_both_locales_with_the_same_fields():
+    for ex in st.EXAMPLES:
+        assert set(ex["text"]) == set(st.LOCALES)
+        for lang in st.LOCALES:
+            assert set(ex["text"][lang]) == {"label", "short", "why"}
+            assert all(isinstance(v, str) and v.strip() for v in ex["text"][lang].values())
+    assert [e["short"] for e in st.example_shorts("en-US")] == [
+        "Regular-weight titles",
+        "Outward ticks",
+        "Matched legend size",
+    ]
+    assert st.example_shorts("de-DE") == st.example_shorts()
+    assert st.example_shorts()[1] == {"label": "示例：刻度线改为朝外", "short": "刻度朝外"}
+
+
 def test_suggest_picks_the_next_example_when_the_first_no_longer_holds():
     man = _manifest(weight="normal")
     man["elements"].append(
@@ -422,6 +474,13 @@ def test_suggest_picks_the_next_example_when_the_first_no_longer_holds():
         )
     )
     assert st.pick_example(man)["label"] == "示例：刻度线改为朝外"
+    en = st.pick_example(man, "en-US")
+    assert (en["label"], en["short"], en["why"]) == (
+        "Example: point tick marks outward",
+        "Outward ticks",
+        "Outward ticks stay clear of the data, so points near the axes are easier to see.",
+    )
+    assert en["changes"] == st.pick_example(man)["changes"]
     assert st.pick_example(_manifest("bold"))["changes"] == [
         {"gid": "axes_0.xlabel", "prop": "weight", "value": "normal"},
         {"gid": "axes_0.ylabel", "prop": "weight", "value": "normal"},
@@ -754,7 +813,10 @@ def test_suggest_also_returns_the_short_names_of_the_examples(client, stage):
     resp = _suggest(client, pid)
     assert resp.status_code == 202
     body = resp.get_json()
-    assert body["examples"] == [{"label": ex["label"], "short": ex["short"]} for ex in st.EXAMPLES]
+    assert body["examples"] == [
+        {"label": ex["text"]["zh-CN"]["label"], "short": ex["text"]["zh-CN"]["short"]}
+        for ex in st.EXAMPLES
+    ]
     out = _wait(client, pid, body["plan_id"])
     # 前端按方案的标题对上简称
     label = out["plan"]["todos"][0]["label"]
