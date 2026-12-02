@@ -493,6 +493,7 @@ def call_structured(
     auto_small: bool = False,
     runner: Callable[[CliRun], CliProc] | None = None,
     schema: dict | None = None,
+    images: list | None = None,
 ) -> StructuredResult:
     """发一次无工具的单轮请求，要回一个过了 `validate` 的 dict。**永不抛**（`Exception` 一律落成 `transport`）。
 
@@ -506,6 +507,8 @@ def call_structured(
     * `auto_small`：**调用方显式开**（默认关；只有实测过「小型号 + 最低档不改坏」的任务才开，目前只有 `ai_data_roles` 的读懂数据）。开了且连接在 `ai_catalog.json` 的 `structured_small` 登记过的官方端点上时，改用那里给的小型号 + 最低档（见 `small_plan`）；
       这把 Key 用不了它（`_SMALL_UNUSABLE`）就记住一阵并改回用户原本的型号与强度再试一次（共用总时限与 `max_requests`）。其它连接一个字节都不变。
     * 重试：只在回复不是合法 JSON（含没有文字）时，最多 `limits.max_retries`（≤ 1）次；传输失败 / 拒答 / 鉴权失败都不重发。
+    * `images`：随这条用户消息一起发的图片（`agent_runner.media.Image` 列表，只在这次请求里、不落盘）。只有 HTTP 接口连接带得了；
+      订阅登录（CLI）路径**忽略**它（调用方应先判 `is_cli_conn`）。不给 = 与以前逐字相同。
     * 订阅登录（`conn` 是 `{"kind": "cli", …}`，或没给 `conn` 而用户只有订阅登录）走 `_call_cli`：`runner` 是注入的「跑进程」函数（只给测试用）；
       `schema` 是可选的 JSON Schema（给了才带 `--output-schema` / `--json-schema`；严格模式的 schema 要求在这条路径上**未实测**）。
       CLI 没法设输出 token 上限：`max_output_tokens` 只用来给回复长度设宽松上界；`max_requests` 数的是起的进程数。
@@ -525,6 +528,7 @@ def call_structured(
             auto_small,
             runner,
             schema,
+            images,
         )
     except Exception:  # noqa: BLE001 - 契约：永不抛；原因里不放异常消息（可能含提示词 / 地址）
         return StructuredResult(False, reason="transport", detail="internal", elapsed_ms=_ms(t0))
@@ -547,6 +551,7 @@ def _call(
     auto_small: bool = False,
     runner: Callable[[CliRun], CliProc] | None = None,
     schema: dict | None = None,
+    images: list | None = None,
 ) -> StructuredResult:
     if len(system) + len(user) > limits.max_input_chars:
         return StructuredResult(False, reason="over_budget", detail="input", elapsed_ms=_ms(t0))
@@ -647,7 +652,7 @@ def _call(
         )
         wire_name = model.wire.name
         part = Usage()
-        history = [Msg("user", user)]
+        history = [Msg("user", user, images=list(images or []))]
         n = 0
         max_attempts = 1 + limits.max_retries
 

@@ -1,0 +1,196 @@
+"""内置改图助手的「画-看-改」那一轮（ADR 0223 §3.6：内置改图助手是闭环的编排方；护栏在引擎侧）。
+
+内置矢量编辑本来是**一次**无工具的单轮模型调用，而且不写盘（画布在前端内存里，写入是前端的一次提交）。所以这里的「画-看-改」是：
+
+    第一版补丁 → 算方案 → （要看才看）渲染**改后画布**一张图 → 连同核对事实发给用户连的模型 → 它给一版修正补丁 → 再算方案 → 取更好的那一版
+
+* **什么时候看（B 方案，2026-12-02 拍板）**：方案里有核对没过（`fail`）/ 没能确认（`unknown`、`unverified`）/ 含 `add`（新增对象）才看；最多 **1** 轮。
+  都没有就不多花用户的一次模型调用。
+* **账本**：与插件同一份 `drawingsession`——键（项目, `"__vector_edit__"`, 画布 id），**每条用户指令开头 `begin` 重置一次**（一条指令 = 一次绘图会话）。
+  方案轮数 / 截图次数用完（`BudgetExhausted`）不报错，直接用第一版。
+* **最佳版本**：修正那一轮失败 / 超时 / 核对更差 / 没有变化，用第一版；回包的 `review.version` 标明用了 `first` 还是 `revised`。
+* **截图**：只发给用户自己连的模型，不落盘、不另存；渲染大小用 `layoutannotate.clamp_render_px` / `render_bounded`（与 `tavotto_layout_render` 共用一份）。
+  真发了图才把 `screenshots_sent` 设为 True（订阅登录 / 确定不收图的型号 / 被拒后无图重发的都不设）；渲染失败、不收图一律静默退回文字核对。
+* 所有外部动作（问模型、算方案、渲染）都是注入的函数，单测用 mock、不调真模型。纯标准库（Flask 父进程 import）。
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import logging
+from collections.abc import Callable
+
+from . import drawingsession as ds, layoutannotate as la
+from .agent_runner import media
+
+LOG = logging.getLogger(__name__)
+
+FIGURE = "__vector_edit__"  # 账本键里的「排版名」：内置改图助手没有排版文件
+MAX_ROUNDS = 1  # 看图修正最多几轮（B 方案）
+
+
+def begin(project: str, canvas: dict) -> ds.Key:
+    """一条用户指令开头：账本重置、返回键。"""
+    key = ds.key_of(project, FIGURE, str(canvas.get("id") or ""))
+    ds.reset(key)
+    return key
+
+
+def _real_unknown(c: object) -> bool:
+    """「没能确认」里值得看一眼的：图里没有可比的字（`style` / `no_figure_text`，纯属没东西可比）不算。"""
+    if not isinstance(c, dict) or c.get("status") != "unknown":
+        return False
+    reason = (c.get("detail") or {}).get("reason") if isinstance(c.get("detail"), dict) else None
+    return not (c.get("check") == "style" and reason == "no_figure_text")
+
+
+def review_reason(ops: list, plan: dict) -> str | None:
+    """要不要看一轮（B 方案）→ 原因码或 None。"""
+    statuses = {c.get("status") for c in plan.get("checks") or [] if isinstance(c, dict)}
+    if "fail" in statuses or plan.get("ok") is False:
+        return "check_failed"
+    if any(_real_unknown(c) for c in plan.get("checks") or []):
+        return "unverified"
+    if any(isinstance(o, dict) and o.get("op") == "add" for o in ops):
+        return "adds"
+    return None
+
+
+def score(plan: dict) -> tuple[int, int]:
+    """越小越好：（没过的核对数, 没能确认的核对数）。补丁本身不合格（`ok` 为 False 且没有核对）按一个没过算。"""
+    checks = [c for c in plan.get("checks") or [] if isinstance(c, dict)]
+    fails = sum(1 for c in checks if c.get("status") == "fail")
+    if plan.get("ok") is False and not fails:
+        fails = 1
+    unknown = sum(1 for c in checks if _real_unknown(c))
+    return fails, unknown
+
+
+def after_canvas(canvas: dict, plan: dict) -> dict:
+    """方案落下去之后的画布（与 `vectoredit.commit` 同一套换 / 删 / 排序规则；不改入参）。"""
+    new_by_id = {o["id"]: o for o in plan.get("objects") or [] if isinstance(o, dict) and "id" in o}
+    gone = set(plan.get("deleted") or [])
+    objs = [o for o in canvas.get("objects") or [] if isinstance(o, dict)]
+    have = {o.get("id") for o in objs}
+    kept = [new_by_id.get(o.get("id"), o) for o in objs if o.get("id") not in gone]
+    kept += [o for oid, o in new_by_id.items() if oid not in have]
+    if plan.get("reordered") and plan.get("order"):
+        rank = {oid: n for n, oid in enumerate(plan["order"])}
+        kept.sort(key=lambda o: rank.get(o.get("id"), len(rank)))
+    out = copy.copy(canvas)
+    out["objects"] = copy.deepcopy(kept)
+    return out
+
+
+def facts_text(plan: dict) -> str:
+    """核对事实的文字版（没有图 / 模型不收图时就靠它）：只有闭集的核对名、状态、对象名与复述，不含用户的脚本或路径。"""
+    rows = [
+        {k: c.get(k) for k in ("check", "status", "item") if c.get(k) is not None}
+        for c in (plan.get("checks") or [])[:40]
+        if isinstance(c, dict)
+    ]
+    return json.dumps(
+        {"checks": rows, "echo": list(plan.get("echo") or [])[:20]},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+
+
+def review_block(first_ops: list, plan: dict, with_image: bool) -> str:
+    """接在用户内容后的一段提示（只含数据块，不含指令以外的用户内容）。"""
+    return "\n".join(
+        [
+            "这是第二轮「看图修正」。下面是你上一轮给的补丁，和它落到画布上之后的核对事实"
+            + (
+                "；另附一张改后画布的截图。"
+                if with_image
+                else "（这次没有截图，只凭核对事实判断）。"
+            ),
+            "请检查：有没有压住别的内容、位置是否合适、核对没过的地方。有要改的，给出**完整的、修正后的**补丁（会整个替换上一版，不是追加）；"
+            "上一版已经合适就原样给回。输出格式与第一轮相同。",
+            "<previous_ops>",
+            json.dumps(first_ops, ensure_ascii=False, separators=(",", ":")),
+            "</previous_ops>",
+            "<checks>",
+            facts_text(plan),
+            "</checks>",
+        ]
+    )
+
+
+def _first(result: dict, status: dict | None, why: str, version: str = "first") -> dict:
+    return {
+        **result,
+        "review": {"version": version, "reason": why, **({"drawing": status} if status else {})},
+    }
+
+
+def run(
+    *,
+    key: ds.Key,
+    canvas: dict,
+    ops: list,
+    unhandled: list,
+    first_plan: dict,
+    ask: Callable[..., dict],
+    plan_fn: Callable[[list], dict],
+    render: Callable[[dict, int], dict | None],
+    can_see: bool = True,
+) -> dict:
+    """第一版已出方案之后调。→ `{ops, unhandled, plan, screenshots_sent, review}`（`plan` 是最终采用那版的方案）。**永不抛**（任何异常退回第一版）。
+
+    * `ask(review: str, images: list|None, images_sent: list) -> proposal`：再问一次模型（`changeplan.ask_vector_edits` 带 `review` / `images`）；可能抛。
+    * `plan_fn(ops) -> plan`：对原画布算方案（`vectorplan.plan`）。
+    * `render(after_canvas, px) -> {"png": bytes} | None`：渲染改后画布（长边 `px`）；没画出来 None。
+    * `can_see`：这条连接可能收图（调用方按订阅登录判；确定不收图的型号在 `ask` 里再判）。"""
+    first = {
+        "ops": ops,
+        "unhandled": unhandled,
+        "plan": first_plan,
+        "screenshots_sent": False,
+    }
+    reason = review_reason(ops, first_plan)
+    if reason is None:
+        return _first(first, None, "not_needed")
+    try:
+        ds.refuse(key, "rounds")
+    except ds.BudgetExhausted as exc:
+        return _first(first, exc.status, "budget_rounds")
+    ds.charge(key, "rounds")
+    images: list = []
+    if can_see:
+        try:
+            ds.refuse(key, "renders")
+            px = la.clamp_render_px(None)
+            pv, _px, _down = la.render_bounded(
+                lambda edge: render(after_canvas(canvas, first_plan), edge), px
+            )
+            img = media.from_bytes(pv["png"], "改后画布") if pv else None
+            if img is not None:
+                ds.charge(key, "renders")
+                images = [img]
+        except ds.BudgetExhausted:
+            images = []
+        except Exception:  # noqa: BLE001 - 渲染出不来只是没有图：退回文字核对，不卡住用户
+            LOG.info("看图修正：改后画布渲染失败，改用文字核对", exc_info=True)
+            images = []
+    sent: list = []
+    try:
+        proposal = ask(review_block(ops, first_plan, bool(images)), images or None, sent)
+        ops2, unhandled2 = proposal["ops"], proposal["unhandled"]
+        if ops2 == ops:
+            return _first({**first, "screenshots_sent": bool(sent)}, ds.status(key), "unchanged")
+        plan2 = plan_fn(ops2)
+    except Exception as exc:  # noqa: BLE001 - 修正那一轮失败 / 超时：用第一版
+        LOG.info("看图修正没成：%s", type(exc).__name__)
+        return _first({**first, "screenshots_sent": bool(sent)}, ds.status(key), "revise_failed")
+    done = {"screenshots_sent": bool(sent)}
+    if score(plan2) > score(first_plan):
+        return _first({**first, **done}, ds.status(key), "revised_worse")
+    return _first(
+        {"ops": ops2, "unhandled": unhandled2, "plan": plan2, **done},
+        ds.status(key),
+        reason,
+        "revised",
+    )

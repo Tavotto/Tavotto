@@ -115,6 +115,8 @@ from .engine import (
     doclock as engine_doclock,
     documentformat as engine_documentformat,
     documents as engine_documents,
+    drawingreview as engine_drawingreview,
+    drawingsession as engine_drawingsession,
     enginesession as engine_enginesession,
     entryfresh as engine_entryfresh,
     envadvice as engine_envadvice,
@@ -15490,6 +15492,23 @@ def api_vector_edit_plan():
     return resp
 
 
+def _vector_review_render(canvas: dict):
+    """看图修正用的渲染：`(改后画布, 长边像素) -> {"png": 字节} | None`，走导出管线（与整版预览同一处 `_export_png_bytes`），不写项目导出目录、不落盘。"""
+    page = canvas.get("page") or {}
+
+    def render(after: dict, long_edge: int):
+        w, h = float(page.get("w") or 0), float(page.get("h") or 0)
+        if w <= 0 or h <= 0:
+            return None
+        seg = {"page_w_mm": w, "page_h_mm": h, "objects": after.get("objects") or []}
+        spec = {"scope": engine_exportreq.SCOPE_CANVAS, "canvas": seg}
+        pdfbackend.selected()
+        data, _job = _export_png_bytes(spec, max(w, h), long_edge)
+        return {"png": data}
+
+    return render
+
+
 def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, locale=None) -> None:
     """后台线程：量子图 → 问模型 → 算方案 → 放进内存；任何结局都落成终态并放掉互斥。
 
@@ -15501,22 +15520,57 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
             measure = _vector_measure_for(ctx) if _has_measurable_panel(canvas) else None
             measured = engine_vectorplan.measure_scene(canvas, measure) if measure else None
             task.phase = "model"
+            dkey = engine_drawingreview.begin(
+                ctx.id, canvas
+            )  # 一条指令 = 一次绘图会话（ADR 0223 §3.6）
+            engine_drawingsession.charge(dkey, "rounds")
             proposal = engine_changeplan.ask_vector_edits(
                 instruction, canvas, selected, selection, locale, measure=measure, measured=measured
             )
             task.phase = "plan"
             ops, unhandled = proposal["ops"], proposal["unhandled"]
             unmeasured = proposal.get("unmeasured") or {}
+            review = None
+            screenshots_sent = False
             if ops:
                 engine_vectormeasure.new_pass(
                     measure
                 )  # 干跑之后到出方案之间数据也可能变：重新取这一刻的输入状态
-                result = engine_vectorplan.plan(
-                    canvas,
-                    ops,
-                    context=engine_vectorplan.plan_context(instruction, None),
-                    measure=measure,
+                plan_context = engine_vectorplan.plan_context(instruction, None)
+
+                def plan_fn(the_ops, canvas=canvas, measure=measure, plan_context=plan_context):
+                    return engine_vectorplan.plan(
+                        canvas, the_ops, context=plan_context, measure=measure
+                    )
+
+                result = plan_fn(ops)
+                # 画-看-改：核对没过 / 没能确认 / 含新增时，把改后画布的截图发给用户连的模型再修正一轮（最多 1 轮，失败用第一版）
+                task.phase = "model"  # 前端只认 measure / model / plan：看图修正那轮仍是「问模型」
+                looked = engine_drawingreview.run(
+                    key=dkey,
+                    canvas=canvas,
+                    ops=ops,
+                    unhandled=unhandled,
+                    first_plan=result,
+                    ask=lambda text, images, sent: engine_changeplan.ask_vector_edits(
+                        instruction,
+                        canvas,
+                        selected,
+                        selection,
+                        locale,
+                        measure=measure,
+                        measured=measured,
+                        review=text,
+                        images=images,
+                        images_sent=sent,
+                    ),
+                    plan_fn=plan_fn,
+                    render=_vector_review_render(canvas),
+                    can_see=engine_changeplan.images_possible(selection),
                 )
+                ops, unhandled, result = looked["ops"], looked["unhandled"], looked["plan"]
+                review, screenshots_sent = looked["review"], looked["screenshots_sent"]
+                task.phase = "plan"
                 # 量与出方案之间图被改过（脚本重跑、子图覆盖项变了 → 新的 manifest）：方案作废，不落一份对不上的
                 seen = measured["fingerprint"] if measured else None
                 if seen and result.get("scene_fingerprint") not in (None, seen):
@@ -15531,6 +15585,12 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                     "changes": [],
                 }
             result = {**result, "ops": ops, "unhandled": unhandled, "unmeasured": unmeasured}
+            if review is not None:
+                result["review"] = review
+            if screenshots_sent:
+                result["screenshots_sent"] = (
+                    True  # 只在真把截图发给了模型时给（方案卡灰字据此出现）
+                )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
     except engine_changeplan.PlanFailure as exc:

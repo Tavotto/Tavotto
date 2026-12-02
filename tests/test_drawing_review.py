@@ -1,0 +1,438 @@
+"""内置改图助手的「画-看-改」那一轮（`engine/drawingreview`、`changeplan._structured` 的图片退路、四条 wire 的 user 图片、`/api/vector-edit/plan` 接线；ADR 0223 §3.6）。
+
+判据的主语：
+
+* 「发了截图」量的是假模型**真收到**的 `images` 与结果里的 `screenshots_sent`；没发就一个字段都不能有；
+* 「模型不收图」三种：订阅登录 / 确定不收图的型号 / 带图请求被拒（静默无图重发）——都不报错、不设 `screenshots_sent`、第二轮仍用文字核对；
+* 「预算用完」量的是账本的轮数满额后**不再问第二次模型**、用第一版、不抛；
+* 「最佳版本」量的是修正那轮失败 / 更差 / 没变化时回包的 `review.version == "first"`；
+* 全部用假模型与假渲染，**不调任何真模型**。
+"""
+
+from __future__ import annotations
+
+import copy
+import struct
+import zlib
+
+import pytest
+
+from tavotto.engine import (
+    ai_structured,
+    changeplan as cp,
+    drawingreview as dr,
+    drawingsession as ds,
+    layoutannotate as la,
+)
+from tavotto.engine.agent_runner import media, wires
+from test_vector_edit_plan import _FRAME, Model, _canvas, _poll, env  # noqa: F401
+
+
+def _png(w=2, h=2) -> bytes:
+    def chunk(tag, data):
+        c = struct.pack(">I", len(data)) + tag + data
+        return c + struct.pack(">I", zlib.crc32(tag + data))
+
+    raw = b"".join(b"\x00" + b"\xff\x00\x00" * w for _ in range(h))
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(raw))
+        + chunk(b"IEND", b"")
+    )
+
+
+# ------------------------------------------------------------------ 纯逻辑
+
+ADD = [{"op": "add", "items": [{"kind": "text", "name": "a"}]}]
+SET = [{"op": "set", "id": "t1", "set": {"sizePt": 10}}]
+PLAN_OK = {"ok": True, "checks": [{"check": "text", "status": "pass"}]}
+PLAN_FAIL = {"ok": False, "checks": [{"check": "text", "status": "fail", "item": "a"}]}
+PLAN_UNK = {"ok": True, "checks": [{"check": "data", "status": "unknown"}]}
+
+
+def test_review_reason_follows_the_b_rule():
+    assert dr.review_reason(SET, PLAN_OK) is None
+    assert dr.review_reason(ADD, PLAN_OK) == "adds"
+    assert dr.review_reason(SET, PLAN_FAIL) == "check_failed"
+    assert dr.review_reason(SET, PLAN_UNK) == "unverified"
+    benign = {
+        "ok": True,
+        "checks": [{"check": "style", "status": "unknown", "detail": {"reason": "no_figure_text"}}],
+    }
+    assert dr.review_reason(SET, benign) is None  # 图里没有可比的字：不值得多花一次模型调用
+
+
+def test_score_orders_fewer_failures_first():
+    assert dr.score(PLAN_OK) < dr.score(PLAN_UNK) < dr.score(PLAN_FAIL)
+    assert dr.score({"ok": False, "errors": [{"code": "x"}]}) == (1, 0)
+
+
+def test_after_canvas_replaces_deletes_adds_and_reorders_without_touching_the_input():
+    canvas = {
+        "id": "c",
+        "page": {"w": 10, "h": 10},
+        "objects": [{"id": "a", "v": 1}, {"id": "b"}, {"id": "c"}],
+    }
+    snap = copy.deepcopy(canvas)
+    plan = {
+        "objects": [{"id": "a", "v": 2}, {"id": "n"}],
+        "deleted": ["b"],
+        "reordered": True,
+        "order": ["n", "c", "a"],
+    }
+    out = dr.after_canvas(canvas, plan)
+    assert [o["id"] for o in out["objects"]] == ["n", "c", "a"]
+    assert out["objects"][2]["v"] == 2
+    assert canvas == snap
+
+
+class Rig:
+    """假的 ask / plan_fn / render：记下每次调用，按剧本回。"""
+
+    def __init__(self, *, ops2=None, plan2=None, ask_error=None, png=_png(), ask_sends=True):
+        self.ops2, self.plan2, self.ask_error, self.png, self.ask_sends = (
+            ops2,
+            plan2,
+            ask_error,
+            png,
+            ask_sends,
+        )
+        self.asked: list[tuple] = []
+        self.rendered: list[int] = []
+
+    def ask(self, text, images, sent):
+        self.asked.append((text, images))
+        if self.ask_error:
+            raise self.ask_error
+        if images and self.ask_sends:
+            sent.append(True)
+        return {"ops": self.ops2, "unhandled": [{"reason": "r"}]}
+
+    def plan_fn(self, ops):
+        return self.plan2
+
+    def render(self, after, edge):
+        self.rendered.append(edge)
+        return None if self.png is None else {"png": self.png}
+
+
+KEY = ds.key_of("/p", dr.FIGURE, "c1")
+
+
+@pytest.fixture(autouse=True)
+def _clean():
+    ds.reset()
+    yield
+    ds.reset()
+
+
+def _run(rig, ops=ADD, plan=PLAN_UNK, can_see=True):
+    return dr.run(
+        key=KEY,
+        canvas={"id": "c1", "page": {"w": 100, "h": 60}, "objects": []},
+        ops=ops,
+        unhandled=[],
+        first_plan=plan,
+        ask=rig.ask,
+        plan_fn=rig.plan_fn,
+        render=rig.render,
+        can_see=can_see,
+    )
+
+
+def test_screenshot_path_sends_the_image_to_the_model_and_marks_it():
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    out = _run(rig)
+    assert out["screenshots_sent"] is True and out["review"]["version"] == "revised"
+    assert out["ops"] == SET and out["plan"] is PLAN_OK
+    text, images = rig.asked[0]
+    assert len(images) == 1 and images[0].mime_type == "image/png"
+    assert "截图" in text and "<previous_ops>" in text
+    assert rig.rendered == [la.RENDER_DEFAULT_PX]  # 与 `tavotto_layout_render` 同一个缺省长边
+    st = ds.status(KEY)
+    assert (st["rounds_left"], st["renders_left"]) == (ds.ROUNDS_MAX - 1, ds.RENDERS_MAX - 1)
+
+
+def test_model_that_cannot_see_falls_back_to_facts_and_never_marks_screenshots():
+    # 模型这头没收下图（订阅登录 / 型号不收 / 被拒后无图重发）：`ask` 不往 sent 里放
+    rig = Rig(ops2=SET, plan2=PLAN_OK, ask_sends=False)
+    out = _run(rig)
+    assert out["screenshots_sent"] is False and out["review"]["version"] == "revised"
+    # 连接本身就发不了图：连渲染都不做，文字核对
+    rig2 = Rig(ops2=SET, plan2=PLAN_OK)
+    out2 = _run(rig2, can_see=False)
+    assert rig2.rendered == [] and rig2.asked[0][1] is None
+    assert "没有截图" in rig2.asked[0][0] and out2["screenshots_sent"] is False
+
+
+def test_render_failure_is_silent_and_the_round_still_runs_on_facts():
+    for rig in (
+        Rig(ops2=SET, plan2=PLAN_OK, png=None),
+        Rig(ops2=SET, plan2=PLAN_OK, png=b"not a png"),
+    ):
+        out = _run(rig)
+        assert rig.asked[0][1] is None and out["screenshots_sent"] is False
+    boom = Rig(ops2=SET, plan2=PLAN_OK)
+    boom.render = lambda after, edge: (_ for _ in ()).throw(RuntimeError("x"))
+    assert _run(boom)["review"]["version"] == "revised"
+
+
+def test_budget_exhausted_uses_the_first_version_and_never_asks_again():
+    for _ in range(ds.ROUNDS_MAX):
+        ds.charge(KEY, "rounds")
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    out = _run(rig)
+    assert rig.asked == [] and rig.rendered == []
+    assert out["ops"] == ADD and out["plan"] is PLAN_UNK
+    assert out["review"]["version"] == "first" and out["review"]["reason"] == "budget_rounds"
+    assert out["review"]["drawing"]["rounds_left"] == 0 and out["screenshots_sent"] is False
+
+
+def test_render_budget_exhausted_skips_the_image_only():
+    for _ in range(ds.RENDERS_MAX):
+        ds.charge(KEY, "renders")
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    out = _run(rig)
+    assert rig.rendered == [] and rig.asked[0][1] is None and out["screenshots_sent"] is False
+
+
+def test_first_version_wins_when_the_revision_fails_is_worse_or_unchanged():
+    err = _run(Rig(ask_error=RuntimeError("timeout")))
+    assert err["ops"] == ADD and err["review"]["reason"] == "revise_failed"
+    worse = _run(Rig(ops2=SET, plan2=PLAN_FAIL), plan=PLAN_UNK)
+    assert worse["ops"] == ADD and worse["review"]["reason"] == "revised_worse"
+    same = _run(Rig(ops2=ADD, plan2=PLAN_OK))
+    assert same["review"]["reason"] == "unchanged" and same["plan"] is PLAN_UNK
+    # 没有要看的理由：一次都不多问
+    rig = Rig(ops2=SET, plan2=PLAN_OK)
+    assert _run(rig, ops=SET, plan=PLAN_OK)["review"]["reason"] == "not_needed" and rig.asked == []
+
+
+def test_begin_resets_the_ledger_per_instruction():
+    key = dr.begin("/p", {"id": "c1"})
+    for _ in range(ds.ROUNDS_MAX):
+        ds.charge(key, "rounds")
+    assert ds.status(key)["rounds_left"] == 0
+    dr.begin("/p", {"id": "c1"})
+    assert ds.status(key)["rounds_left"] == ds.ROUNDS_MAX
+
+
+# ------------------------------------------------------------------ 共用的截图大小逻辑
+
+
+def test_clamp_and_downscale_are_shared_with_the_plugin_render():
+    assert la.clamp_render_px(None) == 1000
+    assert la.clamp_render_px(50) == 200 and la.clamp_render_px(99999) == 1600
+    with pytest.raises(la.LayoutError):
+        la.clamp_render_px("x")
+    calls = []
+
+    def draw(edge):
+        calls.append(edge)
+        return {"png": b"x" * (la.RENDER_MAX_BYTES + 1 if edge > la.RENDER_FALLBACK_PX else 10)}
+
+    pv, px, down = la.render_bounded(draw, 1000)
+    assert calls == [1000, la.RENDER_FALLBACK_PX] and px == la.RENDER_FALLBACK_PX and down is True
+    assert la.render_bounded(lambda e: None, 1000) == (None, 1000, False)
+
+
+# ------------------------------------------------------------------ `_structured` 的图片退路
+
+
+class Seq:
+    def __init__(self, *results):
+        self.results, self.calls = list(results), []
+
+    def __call__(self, **kw):
+        self.calls.append(kw)
+        r = self.results.pop(0)
+        return r(kw) if callable(r) else r
+
+
+def _ok(kw):
+    return ai_structured.StructuredResult(True, value=kw["validate"]({"ops": [], "unhandled": []}))
+
+
+def _rejected(kw):
+    return ai_structured.StructuredResult(False, reason="transport", detail="400")
+
+
+IMG = [media.from_bytes(_png(), "x")]
+
+
+def _structured(monkeypatch, seq, conn, images=IMG):
+    monkeypatch.setattr(cp, "_CALL", seq)
+    monkeypatch.setattr(cp, "_RESOLVE", lambda budget=None, **kw: (conn, "", ""))
+    sent: list = []
+    out = cp._structured("s", "u", lambda o: o, {}, images=images, images_sent=sent)
+    return out, sent
+
+
+def test_structured_sends_images_and_reports_it(monkeypatch):
+    seq = Seq(_ok)
+    _out, sent = _structured(monkeypatch, seq, {"kind": "key", "model": "gpt-5"})
+    assert sent == [True] and seq.calls[0]["images"] == IMG
+
+
+def test_structured_rejection_resends_without_images_and_does_not_report(monkeypatch):
+    seq = Seq(_rejected, _ok)
+    _out, sent = _structured(monkeypatch, seq, {"kind": "key", "model": "gpt-5"})
+    assert sent == [] and "images" in seq.calls[0] and "images" not in seq.calls[1]
+
+
+def test_structured_never_sends_to_cli_or_text_only_models(monkeypatch):
+    for conn in ({"kind": "cli", "agent": "codex"}, {"kind": "key", "model": "deepseek-v4"}):
+        seq = Seq(_ok)
+        _out, sent = _structured(monkeypatch, seq, conn)
+        assert sent == [] and "images" not in seq.calls[0]
+
+
+def test_images_possible_knows_subscriptions_and_text_only_models():
+    from tavotto.engine import ai_connections
+
+    sub = next(iter(ai_connections.SUBSCRIPTIONS))
+    assert cp.images_possible({"connection": sub}) is False
+    assert cp.images_possible({"connection": "k1", "model": "deepseek-chat"}) is False
+    assert cp.images_possible({"connection": "k1", "model": "gpt-5"}) is True
+    assert cp.images_possible(None) is True
+
+
+# ------------------------------------------------------------------ wire：user 消息带图
+
+
+def _build(wire, history):
+    return (
+        wires.WIRES[wire]
+        .build(
+            base_url="https://example.com",
+            api_key="x",
+            model="m",
+            system="s",
+            tools=[],
+            history=history,
+            effort=None,
+            max_output_tokens=100,
+        )
+        .body
+    )
+
+
+@pytest.mark.parametrize("wire", sorted(wires.WIRES))
+def test_user_images_reach_every_wire_and_text_only_is_unchanged(wire):
+    plain = _build(wire, [wires.Msg("user", "hello")])
+    assert "image" not in repr(plain) and "hello" in repr(plain)
+    with_img = _build(wire, [wires.Msg("user", "hello", images=list(IMG))])
+    assert IMG[0].data in repr(with_img) and "hello" in repr(with_img)
+    # 默认（不带图）的 body 与加字段之前逐字相同：同一份历史两次构造相等
+    assert plain == _build(wire, [wires.Msg("user", "hello", images=[])])
+
+
+# ------------------------------------------------------------------ 接线：`/api/vector-edit/plan`
+
+
+class SeqModel(Model):
+    """第 n 次调用回第 n 个剧本；每次带上收到的 `images`。"""
+
+    def __init__(self, *results):
+        super().__init__()
+        self.script = list(results)
+
+    def __call__(self, **kw):
+        self.calls.append(kw)
+        if self.script:
+            r = self.script.pop(0)
+            if callable(r):
+                return r(kw)
+            return ai_structured.StructuredResult(True, value=kw["validate"](r))
+        return ai_structured.StructuredResult(
+            True, value=kw["validate"]({"ops": [], "unhandled": []})
+        )
+
+
+FIRST = {"ops": [{"op": "add", "items": [_FRAME]}], "unhandled": []}
+REVISED = {
+    "ops": [{"op": "add", "items": [{**_FRAME, "name": "frame2"}]}],
+    "unhandled": [],
+}
+
+
+def _post(client, canvas=None):
+    r = client.post(
+        "/api/vector-edit/plan",
+        json={"canvas": canvas or _canvas(), "instruction": "给图 1 加框"},
+    )
+    assert r.status_code == 202
+    return _poll(client, r.get_json()["plan_id"])
+
+
+def test_endpoint_sends_a_screenshot_and_lights_the_card_field(env, monkeypatch):  # noqa: F811
+    m, client, _proj, model, _tmp = env
+    model.script = []
+    seq = SeqModel(FIRST, REVISED)
+    monkeypatch.setattr(cp, "_CALL", seq)
+    monkeypatch.setattr(m, "_export_png_bytes", lambda spec, long_mm, edge: (_png(), None))
+    got = _post(client)
+    assert got["state"] == "ready"
+    plan = got["plan"]
+    assert len(seq.calls) == 2 and seq.calls[1]["images"][0].mime_type == "image/png"
+    assert "images" not in seq.calls[0]
+    assert plan["screenshots_sent"] is True and plan["review"]["version"] == "revised"
+    assert plan["ops"] == REVISED["ops"]
+    assert "<previous_ops>" in seq.calls[1]["user"]
+
+
+def test_endpoint_text_only_model_gets_no_image_and_no_field(env, monkeypatch):  # noqa: F811
+    m, client, _proj, _model, _tmp = env
+    seq = SeqModel(FIRST, REVISED)
+    monkeypatch.setattr(cp, "_CALL", seq)
+    monkeypatch.setattr(
+        cp, "_RESOLVE", lambda budget=None, **kw: ({"kind": "key", "model": "deepseek-v4"}, "", "")
+    )
+    monkeypatch.setattr(m, "_export_png_bytes", lambda *a: (_png(), None))
+    plan = _post(client)["plan"]
+    assert len(seq.calls) == 2 and "images" not in seq.calls[1]
+    assert "screenshots_sent" not in plan and plan["review"]["version"] == "revised"
+
+
+def test_endpoint_render_crash_is_silent(env, monkeypatch):  # noqa: F811
+    m, client, _proj, _model, _tmp = env
+    seq = SeqModel(FIRST, REVISED)
+    monkeypatch.setattr(cp, "_CALL", seq)
+
+    def boom(*a):
+        raise RuntimeError("no render")
+
+    monkeypatch.setattr(m, "_export_png_bytes", boom)
+    got = _post(client)
+    assert got["state"] == "ready" and "screenshots_sent" not in got["plan"]
+    assert "images" not in seq.calls[1]
+
+
+def test_endpoint_second_round_failure_keeps_the_first_version(env, monkeypatch):  # noqa: F811
+    m, client, _proj, _model, _tmp = env
+
+    def timeout(kw):
+        return ai_structured.StructuredResult(False, reason="timeout", detail="time")
+
+    seq = SeqModel(FIRST, timeout)
+    monkeypatch.setattr(cp, "_CALL", seq)
+    monkeypatch.setattr(m, "_export_png_bytes", lambda *a: (_png(), None))
+    got = _post(client)
+    assert got["state"] == "ready"
+    assert got["plan"]["ops"] == FIRST["ops"] and got["plan"]["review"]["version"] == "first"
+    assert "screenshots_sent" not in got["plan"]
+
+
+def test_endpoint_plain_set_costs_exactly_one_model_call(env):  # noqa: F811
+    _m, client, _proj, model, _tmp = env
+    model.result = {
+        "ops": [{"op": "set", "id": "t_user0001", "set": {"sizePt": 10}}],
+        "unhandled": [],
+    }
+    got = _post(client)
+    assert (
+        len(model.calls) == 1
+        and "review" in got["plan"]
+        and got["plan"]["review"]["reason"] == "not_needed"
+    )
