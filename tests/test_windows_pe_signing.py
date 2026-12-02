@@ -385,9 +385,19 @@ def _pe(rel: str, signed: bool = True) -> wps.PEInfo:
 
 
 def _rec(
-    rel: str, signer: str = OWN, ts: str = TS, status: str = "Valid", kind: str = "Authenticode"
+    rel: str,
+    signer: str = OWN,
+    ts: str = TS,
+    status: str = "Valid",
+    kind: str = "Authenticode",
+    embedded_status: str | None = None,
+    embedded_signer: str = "",
 ):
-    return wps.SigRecord(rel, status, signer, ts, "", kind)
+    return wps.SigRecord(rel, status, signer, ts, "", kind, embedded_status, embedded_signer)
+
+
+#: 目录的签名者（Get-AuthenticodeSignature 在 Catalog 时报的是它，不是内嵌签名的签名者）
+MS_CATALOG = "CN=Microsoft Windows, O=Microsoft Corporation, L=Redmond, S=Washington, C=US"
 
 
 def test_judge_passes_own_and_upstream_and_counts_by_signer():
@@ -427,24 +437,73 @@ def test_judge_rejects_a_catalog_valid_file_without_embedded_signature():
 def test_judge_accepts_an_upstream_original_that_windows_reports_by_catalog():
     """首次真签演练（2026-12-02）：构建机装着同一份微软运行库，Windows 对 VCRUNTIME140.dll 报的类型是
     Catalog，而文件字节里带着微软的内嵌签名。这是上游原件，随文件走的是内嵌签名——放行。"""
-    v = wps.judge([_pe("VCRUNTIME140.dll")], [_rec("VCRUNTIME140.dll", MS, kind="Catalog")], OWN, 0)
+    rec = _rec(
+        "VCRUNTIME140.dll", MS_CATALOG, kind="Catalog", embedded_status="Valid", embedded_signer=MS
+    )
+    v = wps.judge([_pe("VCRUNTIME140.dll")], [rec], OWN, 0)
     assert v.ok, v.failures
+    assert v.by_signer == Counter({MS: 1}), "计数记在内嵌签名者名下，不是目录的签名者"
 
 
 def test_judge_rejects_our_own_signature_when_windows_judges_by_catalog():
     """本项目签的文件必须由内嵌签名判 Valid：报成 Catalog 说明 Windows 认的不是我们嵌进去的那份。"""
-    v = wps.judge([_pe("x.pyd")], [_rec("x.pyd", OWN, kind="Catalog")], OWN, 0)
+    rec = _rec("x.pyd", OWN, kind="Catalog", embedded_status="Valid", embedded_signer=OWN)
+    v = wps.judge([_pe("x.pyd")], [rec], OWN, 0)
     assert not v.ok and "Catalog" in v.failures[0] and "不在上游闭集" in v.failures[0]
 
 
 def test_judge_rejects_a_catalog_verdict_from_outside_the_closed_set():
     v = wps.judge(
         [_pe("x.dll")],
-        [_rec("x.dll", "CN=Someone Else, O=Someone Else, C=US", kind="Catalog")],
+        [
+            _rec(
+                "x.dll",
+                "CN=Someone Else, O=Someone Else, C=US",
+                kind="Catalog",
+                embedded_status="Valid",
+                embedded_signer="CN=Someone Else, O=Someone Else, C=US",
+            )
+        ],
         OWN,
         0,
     )
-    assert not v.ok and "Catalog" in v.failures[0]
+    assert not v.ok and "Catalog" in v.failures[0] and "内嵌签名者不在上游闭集" in v.failures[0]
+
+
+def test_judge_rejects_a_catalog_verdict_whose_embedded_signature_is_invalid():
+    """Codex P1：目录只证明映像哈希，证书表坏了它照样 Valid——到用户机器上就是签名无效。"""
+    rec = _rec(
+        "VCRUNTIME140.dll",
+        MS_CATALOG,
+        kind="Catalog",
+        embedded_status="0x80096010",
+        embedded_signer=MS,
+    )
+    v = wps.judge([_pe("VCRUNTIME140.dll")], [rec], OWN, 0)
+    assert not v.ok and "内嵌签名无效（0x80096010）" in v.failures[0]
+
+
+def test_judge_rejects_a_catalog_verdict_whose_embedded_signer_is_outside_the_closed_set():
+    """目录的签名者是微软，内嵌签名者却是别人：以随文件走的那份为准。"""
+    rec = _rec(
+        "x.dll",
+        MS_CATALOG,
+        kind="Catalog",
+        embedded_status="Valid",
+        embedded_signer="CN=Someone Else, O=Someone Else, C=US",
+    )
+    v = wps.judge([_pe("x.dll")], [rec], OWN, 0)
+    assert not v.ok and "内嵌签名者不在上游闭集" in v.failures[0]
+    rec = _rec("x.dll", MS_CATALOG, kind="Catalog", embedded_status="Valid", embedded_signer="")
+    assert not wps.judge([_pe("x.dll")], [rec], OWN, 0).ok, "取不到内嵌签名者也拒绝"
+
+
+@pytest.mark.parametrize("missing", [None, ""])
+def test_judge_rejects_a_catalog_verdict_without_the_embedded_check(missing):
+    """旧格式记录 / P/Invoke 失败：没拿到内嵌判定 = 拒绝（fail-closed）。"""
+    rec = _rec("VCRUNTIME140.dll", MS, kind="Catalog", embedded_status=missing, embedded_signer=MS)
+    v = wps.judge([_pe("VCRUNTIME140.dll")], [rec], OWN, 0)
+    assert not v.ok and "没拿到内嵌签名的独立判定" in v.failures[0]
 
 
 def test_judge_zero_pes_is_not_a_pass():
@@ -553,11 +612,32 @@ def test_parse_ps_output_relativises_and_accepts_a_single_object(tmp_path):
         "message": "ok",
         "kind": "Authenticode",
     }
+    catalog = dict(row, kind="Catalog", embedded_status="Valid", embedded_signer=MS)
+    (crec,) = wps.parse_ps_output(json.dumps(catalog), root)
+    assert (crec.embedded_status, crec.embedded_signer) == ("Valid", MS)
+    (old,) = wps.parse_ps_output(json.dumps(row), root)
+    assert old.embedded_status is None, "旧格式（没有这两个字段）必须解析成「没采到」"
     recs = wps.parse_ps_output("\ufeff" + json.dumps(row), root)
     assert recs == [wps.SigRecord("$PLUGINSDIR/System.dll", "Valid", OWN, TS, "ok", "Authenticode")]
     assert len(wps.parse_ps_output(json.dumps([row, row]), root)) == 2
     with pytest.raises(ValueError):
         wps.parse_ps_output('"oops"', root)
+
+
+def test_ps_script_checks_the_embedded_signature_of_catalog_files_without_catalogs():
+    ps, cs = wps._PS_SCRIPT, wps._WVT_CSHARP
+    assert "if ($kind -eq 'Catalog')" in ps and "[TavottoWvt]::Verify($p)" in ps
+    assert "CreateFromSignedFile($p)" in ps and "embedded_status = $es" in ps
+    assert "00AAC56B-CD44-11d0-8CC2-00C04FC295EE" in cs, "WINTRUST_ACTION_GENERIC_VERIFY_V2"
+    for line in (
+        "d.dwUnionChoice = 1;",  # WTD_CHOICE_FILE：不查目录
+        "d.dwUIChoice = 2;",
+        "d.fdwRevocationChecks = 0;",
+        "d.dwProvFlags = 0x1000;",
+        "d.dwStateAction = 2;",
+    ):
+        assert line in cs, line
+    assert "signtool" not in ps.lower()
 
 
 def test_ps_script_reads_paths_literally_and_reports_the_signature_type():
@@ -572,6 +652,82 @@ def test_verify_on_windows_flags_an_unsigned_pe(tmp_path, capsys):
     write(tmp_path, "x.dll", make_pe())
     assert wps.main(["verify", str(tmp_path), "--expected-subject", OWN, "--min-own", "0"]) == 1
     assert "  x.dll：" in capsys.readouterr().out
+
+
+def _cert_table(data: bytes) -> tuple[int, int]:
+    lf = struct.unpack_from("<I", data, 0x3C)[0]
+    magic = struct.unpack_from("<H", data, lf + 24)[0]
+    dd = lf + 24 + (96 if magic == 0x10B else 112) + 4 * 8
+    return struct.unpack_from("<II", data, dd)
+
+
+def _find_catalog_sample() -> Path | None:
+    """系统里「字节带内嵌签名、Windows 报 Catalog、内嵌签名有效且签名者在上游闭集」的真文件。"""
+    sysdir = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+    names = ["vcruntime140.dll", "vcruntime140_1.dll", "msvcp140.dll", "ucrtbase.dll"]
+    names += sorted(p.name for p in sysdir.glob("*.dll") if p.name.lower() not in names)
+    pes = []
+    for name in names:
+        info = wps.read_pe(sysdir / name, name)
+        if info is not None and info.signed and not info.malformed:
+            pes.append(info)
+        if len(pes) >= 150:
+            break
+    if not pes:
+        return None
+    for r in wps.collect_signatures(sysdir, pes):
+        if (
+            r.kind == "Catalog"
+            and r.embedded_status == "Valid"
+            and wps.upstream_match(r.embedded_signer)
+        ):
+            return sysdir / r.rel
+    return None
+
+
+@pytest.mark.skipif(os.name != "nt", reason="verify 只在 Windows 上起 PowerShell")
+def test_catalog_file_with_a_damaged_certificate_table_is_rejected_on_windows(tmp_path, capsys):
+    """Codex P1 的核心看护：目录命中只证明映像哈希，证书表坏了 Windows 照样可能报 Catalog Valid。
+
+    a) 原样复制：kind=Catalog、内嵌签名有效、内嵌签名者在闭集 → judge 通过；
+    b) 只改证书表范围内的字节（映像不动）→ 内嵌签名必须判无效 → judge 拒绝。
+    """
+    sample = _find_catalog_sample()
+    if sample is None:
+        pytest.skip(
+            "环境前置：System32 里没找到「带内嵌签名、Windows 报 Catalog、内嵌签名者在上游闭集」的样本"
+        )
+    data = sample.read_bytes()
+    off, size = _cert_table(data)
+    assert size > 64 and off + size <= len(data)
+
+    good = tmp_path / "good"
+    write(good, sample.name, data)
+    bad_bytes = bytearray(data)
+    mid = off + size // 2  # 证书表中段：落在内嵌证书或签名内容里，不是末尾的对齐填充
+    for i in range(mid, mid + 16):
+        bad_bytes[i] ^= 0xFF
+    assert bad_bytes[:off] == data[:off], "映像（证书表之前的字节）一个都不许动"
+    bad = tmp_path / "bad"
+    write(bad, sample.name, bytes(bad_bytes))
+
+    verdicts = {}
+    for label, root in (("a 原样", good), ("b 证书表被改", bad)):
+        pes = wps.inventory(root)
+        recs = wps.collect_signatures(root.resolve(), pes)
+        with capsys.disabled():
+            print(f"\n[{label}] 样本 {sample}")
+            for r in recs:
+                print(f"  {r}")
+        verdicts[label] = (recs, wps.judge(pes, recs, OWN, 0))
+
+    recs_a, v_a = verdicts["a 原样"]
+    assert recs_a[0].kind == "Catalog" and recs_a[0].embedded_status == "Valid", recs_a
+    assert v_a.ok, v_a.failures
+    recs_b, v_b = verdicts["b 证书表被改"]
+    assert not v_b.ok, recs_b
+    if recs_b[0].kind == "Catalog":
+        assert recs_b[0].embedded_status != "Valid", recs_b
 
 
 def test_signcommand_config_is_an_object_with_an_absolute_forward_slash_script(tmp_path):

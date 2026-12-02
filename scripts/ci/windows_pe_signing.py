@@ -520,6 +520,10 @@ class SigRecord:
     timestamper: str
     message: str = ""
     kind: str = ""  # SignatureType：Authenticode（内嵌）/ Catalog（本机目录，不随文件走）
+    # 只对 kind == Catalog 的文件采：**随文件走的那份内嵌签名**的独立判定（WinVerifyTrust + WTD_CHOICE_FILE，
+    # 不查目录）与它的签名者。None = 没采到（旧格式记录 / P/Invoke 失败）；"Valid" = 有效，其余是错误码。
+    embedded_status: str | None = None
+    embedded_signer: str = ""
 
 
 @dataclass
@@ -546,8 +550,11 @@ def judge(
     * Valid 的文件**字节里必须带证书表**（内嵌签名）：Get-AuthenticodeSignature 对本机目录（catalog）覆盖的文件
       也报 Valid，可那份目录签名在用户机器上不存在——字节里没有证书表的一律不算。
       「字节里有证书表、Windows 报的类型却是 Catalog」是另一回事：构建机装着同一份微软运行库时，Windows 对
-      VCRUNTIME140.dll 这类文件优先报目录签名（2026-12-02 首次真签演练实测，4 个文件）。目录命中说明字节就是
-      发布者的原件，内嵌签名随文件走——这种只对上游闭集里的签名者放行；本项目自己签的必须报内嵌（Authenticode）；
+      VCRUNTIME140.dll 这类文件优先报目录签名（2026-12-02 首次真签演练实测，4 个文件）。目录命中只证明**映像
+      哈希**（不含证书表）与目录一致、签名者是**目录**的签名者——证书表坏了或被换掉它照样 Valid，到没有那份
+      目录的用户机器上就是签名无效。所以这种文件要**独立验内嵌签名**：`embedded_status` 必须是 Valid
+      （WinVerifyTrust 只验文件里的签名、不查目录），且 `embedded_signer`（内嵌签名的签名者）落在上游闭集里；
+      没采到 = 拒绝。计数记在内嵌签名者名下。本项目自己签的必须报内嵌（Authenticode），报成 Catalog 一律拒绝；
     * 签名者等于期望主题的必须带时间戳；其余签名者必须落在上游闭集里；
     * 本项目签的个数 ≥ min_own（防根目录给错、一个也没扫到也算通过——空集不是通过）；
     * 豁免表里每一条都必须真的命中一个未签名的 PE（过期的豁免要删）。
@@ -581,12 +588,23 @@ def judge(
                 f"{p.rel}：Windows 判 Valid，但文件里没有内嵌签名（{r.kind or '目录签名'}）"
             )
             continue
-        if r.status == "Valid" and r.kind == "Catalog" and upstream_match(r.signer) is None:
-            # 字节里有证书表、Windows 却按本机目录判：只有上游闭集的原件可以这样（见上面的规则），
-            # 本项目证书与闭集外的签名者必须由内嵌签名判 Valid
-            failures.append(
-                f"{p.rel}：Windows 按本机目录（Catalog）判 Valid，签名者不在上游闭集里：{r.signer}"
-            )
+        if r.status == "Valid" and r.kind == "Catalog":
+            # 字节里有证书表、Windows 却按本机目录判：判据的主语换成随文件走的那份内嵌签名（见上面的规则）
+            if not r.embedded_status:
+                failures.append(
+                    f"{p.rel}：Windows 按本机目录（Catalog）判 Valid，没拿到内嵌签名的独立判定"
+                )
+            elif r.embedded_status != "Valid":
+                failures.append(
+                    f"{p.rel}：Windows 按本机目录（Catalog）判 Valid，但内嵌签名无效（{r.embedded_status}）"
+                )
+            elif upstream_match(r.embedded_signer) is None:
+                failures.append(
+                    f"{p.rel}：Windows 按本机目录（Catalog）判 Valid，内嵌签名者不在上游闭集里："
+                    f"{r.embedded_signer or '（取不到）'}"
+                )
+            else:
+                by_signer[r.embedded_signer] += 1
             continue
         if r.status != "Valid":
             if p.rel in exemptions and r.status == "NotSigned" and not p.signed:
@@ -618,9 +636,73 @@ def judge(
     return Verdict(not failures, failures, by_signer, own, exempted)
 
 
-_PS_SCRIPT = r"""
+#: Catalog 文件的内嵌签名独立判定：WinVerifyTrust（WINTRUST_ACTION_GENERIC_VERIFY_V2 + WTD_CHOICE_FILE，
+#: 不查目录、不联网查吊销）。结构体按 Sequential 布局、指针字段一律 IntPtr，64 位下由运行时补齐对齐。
+#: 不用 signtool.exe：Lab 与用户机器未必装 Windows SDK。
+_WVT_CSHARP = r"""
+using System;
+using System.Runtime.InteropServices;
+public static class TavottoWvt {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WINTRUST_FILE_INFO {
+    public uint cbStruct;
+    public IntPtr pcwszFilePath;
+    public IntPtr hFile;
+    public IntPtr pgKnownSubject;
+  }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WINTRUST_DATA {
+    public uint cbStruct;
+    public IntPtr pPolicyCallbackData;
+    public IntPtr pSIPClientData;
+    public uint dwUIChoice;
+    public uint fdwRevocationChecks;
+    public uint dwUnionChoice;
+    public IntPtr pFile;
+    public uint dwStateAction;
+    public IntPtr hWVTStateData;
+    public IntPtr pwszURLReference;
+    public uint dwProvFlags;
+    public uint dwUIContext;
+    public IntPtr pSignatureSettings;
+  }
+  [DllImport("wintrust.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+  static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid action, ref WINTRUST_DATA data);
+  static readonly Guid GenericVerifyV2 = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+  // 0 = 内嵌签名有效；其余是 HRESULT（TRUST_E_NOSIGNATURE 0x800B0100、TRUST_E_BAD_DIGEST 0x80096010 ……）
+  public static int Verify(string path) {
+    IntPtr pPath = Marshal.StringToHGlobalUni(path);
+    WINTRUST_FILE_INFO fi = new WINTRUST_FILE_INFO();
+    fi.cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_FILE_INFO));
+    fi.pcwszFilePath = pPath;
+    IntPtr pFi = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)));
+    try {
+      Marshal.StructureToPtr(fi, pFi, false);
+      WINTRUST_DATA d = new WINTRUST_DATA();
+      d.cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_DATA));
+      d.dwUIChoice = 2;            // WTD_UI_NONE
+      d.fdwRevocationChecks = 0;   // WTD_REVOKE_NONE
+      d.dwUnionChoice = 1;         // WTD_CHOICE_FILE：只验文件里的签名
+      d.pFile = pFi;
+      d.dwStateAction = 1;         // WTD_STATEACTION_VERIFY
+      d.dwProvFlags = 0x1000;      // WTD_CACHE_ONLY_URL_RETRIEVAL：不联网
+      int rc = WinVerifyTrust(IntPtr.Zero, GenericVerifyV2, ref d);
+      d.dwStateAction = 2;         // WTD_STATEACTION_CLOSE
+      WinVerifyTrust(IntPtr.Zero, GenericVerifyV2, ref d);
+      return rc;
+    } finally {
+      Marshal.FreeHGlobal(pFi);
+      Marshal.FreeHGlobal(pPath);
+    }
+  }
+}
+"""
+
+_PS_SCRIPT = (
+    r"""
 param([string]$ListFile, [string]$OutFile)
 $ErrorActionPreference = 'Stop'
+$wvt = $null  # $null = 还没编；$false = 编不出（之后的 Catalog 文件 embedded_status 留空 → judge 拒绝）
 $rows = New-Object System.Collections.Generic.List[object]
 foreach ($p in [System.IO.File]::ReadAllLines($ListFile, [System.Text.UTF8Encoding]::new($false))) {
   if (-not $p) { continue }
@@ -629,12 +711,37 @@ foreach ($p in [System.IO.File]::ReadAllLines($ListFile, [System.Text.UTF8Encodi
   if ($s.SignerCertificate) { $signer = $s.SignerCertificate.Subject }
   $ts = ''
   if ($s.TimeStamperCertificate) { $ts = $s.TimeStamperCertificate.Subject }
-  $rows.Add([pscustomobject]@{ path = $p; status = [string]$s.Status; signer = $signer; timestamper = $ts; message = [string]$s.StatusMessage; kind = [string]$s.SignatureType })
+  $kind = [string]$s.SignatureType
+  $es = $null
+  $esigner = ''
+  if ($kind -eq 'Catalog') {
+    # 目录命中不证明证书表完好：独立验随文件走的那份内嵌签名（只对 Catalog 的采，其余已由上面那次判过）
+    if ($null -eq $wvt) {
+      try { Add-Type -TypeDefinition @'
+"""
+    + _WVT_CSHARP
+    + r"""
+'@ -ErrorAction Stop; $wvt = $true } catch { $wvt = $false; [Console]::Error.WriteLine("WinVerifyTrust 定义失败：$_") }
+    }
+    $es = ''
+    if ($wvt) {
+      try {
+        $rc = [TavottoWvt]::Verify($p)
+        if ($rc -eq 0) { $es = 'Valid' } else { $es = ('0x{0:X8}' -f $rc) }
+      } catch { $es = '' }
+    }
+    try {
+      $esigner = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+        [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($p)).Subject
+    } catch { $esigner = '' }
+  }
+  $rows.Add([pscustomobject]@{ path = $p; status = [string]$s.Status; signer = $signer; timestamper = $ts; message = [string]$s.StatusMessage; kind = $kind; embedded_status = $es; embedded_signer = $esigner })
 }
 $json = ConvertTo-Json -InputObject $rows.ToArray() -Depth 3 -Compress
 [System.IO.File]::WriteAllText($OutFile, $json, [System.Text.UTF8Encoding]::new($false))
 exit 0
 """
+)
 
 
 def parse_ps_output(text: str, root: Path) -> list[SigRecord]:
@@ -659,6 +766,10 @@ def parse_ps_output(text: str, root: Path) -> list[SigRecord]:
                 timestamper=str(row.get("timestamper") or ""),
                 message=str(row.get("message") or ""),
                 kind=str(row.get("kind") or ""),
+                embedded_status=(
+                    None if row.get("embedded_status") is None else str(row["embedded_status"])
+                ),
+                embedded_signer=str(row.get("embedded_signer") or ""),
             )
         )
     return out

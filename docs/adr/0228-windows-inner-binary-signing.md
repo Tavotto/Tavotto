@@ -45,7 +45,7 @@ markupsafe、nacl、pikepdf、pypdfium2_raw、uharfbuzz 等约 20 个，外加 `
   这些文件本项目一个字节都不改，所以签名仍有效；被改过 Windows 会判 HashMismatch，复验照样红。
 - **其余一律由本项目证书签名**，包括第三方开源组件的原生文件。这份签名表示「这份字节是本次构建从锁定的版本取来、未经改动地随 Tavotto 发出」，
   **不表示这些组件是本项目写的**（`docs/code-signing-policy.md` 同步改了措辞）。
-- **验收 fail-closed**：每个 PE 必须 `Valid`，且文件字节里必须带证书表（内嵌签名；`Get-AuthenticodeSignature` 对只有本机目录签名的文件也报 Valid，那份签名不随文件走，不算）。字节里有证书表而 Windows 报的类型是 Catalog 时，只对上游闭集的签名者放行（见「首次真签演练」）；
+- **验收 fail-closed**：每个 PE 必须 `Valid`，且文件字节里必须带证书表（内嵌签名；`Get-AuthenticodeSignature` 对只有本机目录签名的文件也报 Valid，那份签名不随文件走，不算）。字节里有证书表而 Windows 报的类型是 Catalog 时，另行独立验内嵌签名，有效且内嵌签名者在上游闭集里才放行（见「首次真签演练」）；
   签名者等于 `vars.CERTUM_SIGNER_SUBJECT` 的必须带 RFC 3161 时间戳；其余签名者必须落在上游闭集里；本项目签名的个数不低于下限（防「根目录给错、一个 PE 都没扫到也算通过」）。
 - **显式豁免**（`UNSIGNED_EXEMPTIONS`，只在复验解开的安装包时生效，按相对路径精确点名、只豁免 NotSigned）：`$PLUGINSDIR/nsExec.dll`，理由见「已知缺口」。
   点名的文件不存在或已带签名都判红——过期的豁免必须删。
@@ -126,6 +126,9 @@ markupsafe、nacl、pikepdf、pypdfium2_raw、uharfbuzz 等约 20 个，外加 `
   （Python Software Foundation 52、Microsoft Corporation 43、Microsoft Windows Software Compatibility Publisher 3）。
 - **「验内层签名」红在判据上，不在签名上**：`VCRUNTIME140.dll` / `VCRUNTIME140_1.dll`（sidecar 与内置 runtime 各一份，共 4 个）字节里带微软的内嵌签名，
   但托管 runner 上装着同一份运行库，`Get-AuthenticodeSignature` 报的 `SignatureType` 是 Catalog。原判据把「类型是 Catalog」一律当作没有内嵌签名。
-  改为：字节里没有证书表仍然不算；字节里有证书表而类型报 Catalog 的，只对上游闭集的签名者放行，本项目证书与闭集外的签名者必须由内嵌签名判 Valid。
+  改为：字节里没有证书表仍然不算；字节里有证书表而类型报 Catalog 的，**独立验随文件走的那份内嵌签名**——目录命中只证明不含证书表的映像哈希、
+  报的签名者也是目录的签名者，证书表坏了或被换掉它照样 Valid，到没有那份目录的用户机器上就是签名无效。所以对这类文件另用 `WinVerifyTrust`
+  （`WTD_CHOICE_FILE`，不查目录、不联网查吊销）判内嵌签名，并取内嵌签名者：内嵌签名有效且内嵌签名者在上游闭集里才放行，没采到就拒绝；
+  本项目证书被报成 Catalog 一律拒绝（Codex 在 #2504 上的 P1）。
 - 冒烟、打包（signCommand）、安装树复验这几步本次没有走到，仍未验证。
 
