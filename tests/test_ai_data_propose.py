@@ -68,9 +68,11 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(ai_figure_edit, "CANDIDATE_DIR", tmp_path / "cand")
     monkeypatch.setattr(P, "CANDIDATE_ROOT", tmp_path / "propose")
     monkeypatch.setattr(ai_history, "DB_PATH", tmp_path / "hist.sqlite3")
+    # `state["taf"]` 是历史键名：现在它控制的是「从数据到图」自己的开关 `ai.data_figure.enabled`（1.0 起缺省为开，
+    # 所以「关」必须写成显式 False）。旧开关 `ai.taf.enabled` 不开：v2 接口不应依赖它（旧表单 / 候选副本的看护在 test_ai_data_gate.py）。
     state = {"taf": True}
     monkeypatch.setattr(
-        config, "ai_settings", lambda: {"taf": {"enabled": True}} if state["taf"] else {}
+        config, "ai_settings", lambda: {"data_figure": {"enabled": bool(state["taf"])}}
     )
     figs = tmp_path / "figures"
     figs.mkdir()

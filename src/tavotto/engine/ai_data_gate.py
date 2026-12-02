@@ -11,13 +11,13 @@
 
 from __future__ import annotations
 
-from . import ai_figure_edit, config
+from . import config
 
 
 def default() -> bool:
-    """`ai.data_figure.enabled` 缺省时的值。**缺省值从哪里来的唯一出处**：本 PR 跟随旧开关 `ai.taf.enabled`（所有用户行为不变）；
-    1.0 把这一处改成 `True` 即「数据出图默认开、旧表单与候选副本仍由旧开关管、默认关」。"""
-    return ai_figure_edit.enabled()
+    """`ai.data_figure.enabled` 缺省时的值，**缺省值的唯一出处**。1.0 起为 `True`：「从数据到图」默认打开（维护者 2026-11-30 拍板）；
+    要关掉就把 `ai.data_figure.enabled` 显式设成 `false`。旧表单（v1）与改图助手的候选副本仍由旧开关 `ai.taf.enabled` 管、默认关，不受这里影响。"""
+    return True
 
 
 def enabled() -> bool:

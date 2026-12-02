@@ -23627,8 +23627,9 @@ def api_ai_data_figure_discard():
 # 与本功能自己的子开关 `ai.data_figure.prepare`（只认显式 True、默认关）——模型写的代码能不能执行有独立的闸。
 # 所有错误都是稳定码 `{error: <码>, code: <码>}`；用户的话 / 文件名 / 路径 / 列名不进日志与遥测。
 def _data_prepare_master_enabled() -> bool:
-    """总开关（`_data_prepare_gate` 与能力接口的 `data_prepare_available` 同源；翻默认值换成 `engine_ai_data_gate.enabled()` 只改这一处，见 issue #2443）。"""
-    return engine_ai_figure_edit.enabled()
+    """总开关（`_data_prepare_gate` 与能力接口的 `data_prepare_available` 同源）：与数据出图 v2 的其它接口读同一个 `ai.data_figure.enabled`
+    （issue #2443：翻默认值之前这里读的是旧开关 `ai.taf.enabled`，翻了之后会出现「数据出图开着、整理的总闸却关着」）。"""
+    return engine_ai_data_gate.enabled()
 
 
 def _data_prepare_available() -> bool:

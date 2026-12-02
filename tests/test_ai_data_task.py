@@ -44,9 +44,17 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(m, "EXPORT_DIR", tmp_path / "exports")
     monkeypatch.setattr(ai_figure_edit, "CANDIDATE_DIR", tmp_path / "cand")
     monkeypatch.setattr(ai_history, "DB_PATH", tmp_path / "hist.sqlite3")
+    # 这里测的是 v1 表单（`POST /api/ai/data-figure`，只认旧开关 `ai.taf.enabled`）加上 v2 的 `data-files`（认 `ai.data_figure.enabled`）。
+    # `state["taf"]` 因此同时驱动两个开关：开 = 旧开关开 + 新开关显式开；关 = 旧开关不写 + 新开关显式 False（1.0 起缺省为开，所以「关」必须显式）。
     state = {"taf": True}
     monkeypatch.setattr(
-        config, "ai_settings", lambda: {"taf": {"enabled": True}} if state["taf"] else {}
+        config,
+        "ai_settings",
+        lambda: (
+            {"taf": {"enabled": True}, "data_figure": {"enabled": True}}
+            if state["taf"]
+            else {"data_figure": {"enabled": False}}
+        ),
     )
     figs = tmp_path / "figures"
     (figs / "data").mkdir(parents=True)

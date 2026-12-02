@@ -812,6 +812,12 @@ export default interface Resources {
         "connectHint": "连上后会帮你看懂每一列，选对横轴、纵轴和分组",
         "reading": "正在看各列…"
       },
+      "understandingNotice": {
+        "ack": "已了解",
+        "ackHint": "不再显示此说明",
+        "stop": "停用",
+        "stopHint": "不再使用 AI 读懂数据，可在左下角的 AI 菜单中重新开启"
+      },
       "variant": {
         "by_file": "只按文件分组",
         "split": "按文件 +「{{column}}」分组"
