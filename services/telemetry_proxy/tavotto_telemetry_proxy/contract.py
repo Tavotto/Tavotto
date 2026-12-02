@@ -229,6 +229,7 @@ _FIX_CODES = (
     "trial_unguarded",
     "unavailable",
     "url_not_allowed",
+    "use_install_tools",
     "wrong_kind",
 )
 _FIX_PROVIDERS = (

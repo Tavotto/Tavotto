@@ -41,6 +41,7 @@ BLOCKED_CODES = frozenset(
         "env_unknown",
         "needs_approval",  # 需要用户点头而没拿到（没有界面 / 用户说不 / 超时）
         "hard_blocked",  # `run_command` 的硬拦表：问也不给
+        "use_install_tools",  # `run_command` 的装包 / 建环境 / 改 wheel 形状拦截（`installguard`）：这些只走 install_packages / change_python
     }
 )
 

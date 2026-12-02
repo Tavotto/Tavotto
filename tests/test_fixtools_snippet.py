@@ -104,6 +104,32 @@ def test_cannot_start_processes(box):
     assert not r.is_error and "blocked_spawns" in r.content
 
 
+@pytest.mark.parametrize(
+    ("code", "marker"),
+    [
+        (
+            "import subprocess, sys\nsubprocess.run([sys.executable, '-m', 'pip', 'install', 'six'])\n",
+            "blocked_spawns",
+        ),
+        ("import os\nos.system('pip install six')\n", "blocked_spawns"),
+        (
+            "import os, sys\nos.execv(sys.executable, [sys.executable, '-m', 'pip', 'install', 'six'])\n",
+            "blocked_spawns",
+        ),
+        ("import venv\nvenv.create('v')\n", "blocked_writes"),
+        (
+            "import pip._internal.cli.main as m\nraise SystemExit(m.main(['download', 'six', '-d', 'dl']))\n",
+            "exit 1",
+        ),
+    ],
+)
+def test_a_snippet_cannot_launch_pip_or_build_an_environment(box, code, marker):
+    """评测第六轮：安装 / 建环境只走 install_packages / change_python；小实验里起不了 pip（起进程审计钩子 + 写入绊线 + 断网）。"""
+    r = call(_ctx(box), "run_snippet", {"env": "e", "code": code})
+    assert marker in r.content, r.content
+    assert not (box.proj / "v").exists() and not (box.proj / "dl").exists()
+
+
 def test_an_experiment_is_not_a_change(box):
     """`run` 不在 CHANGE_TIERS：实验不解开「先动手才能起草缺陷」的闸（ADR 0149 修订 #2053）。"""
     ctx = _ctx(box)

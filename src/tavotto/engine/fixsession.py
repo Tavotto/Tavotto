@@ -144,7 +144,7 @@ unless you know one is needed), then install_packages for anything still missing
 change_python returned, then try_run to check, then finish with outcome `fixed`. Only if that path fails call \
 prepare_diagnostics and finish with `not_fixed`.
 3c. ARBITRARY COMMANDS. Prefer the dedicated tools: install_packages, change_python, select_environment, \
-switch_execution, switch_workdir, fix_entry, set_run_arguments, set_run_environment, write_launcher, convert_script. Only when none of them can do it, use run_command. By default it runs in a \
+switch_execution, switch_workdir, fix_entry, set_run_arguments, set_run_environment, write_launcher, convert_script. Only when none of them can do it, use run_command. Never install or remove packages, create environments or edit package files (wheels) with run_command or run_snippet; use install_packages / change_python (run_command refuses those commands). By default it runs in a \
 protective sandbox (the project is read-only for it; it can write only to its own scratch folder, this project's \
 Python environment and pip/conda caches; it has network access). Only if the command must write somewhere else, \
 call it again with `outside_sandbox: true` and a one-sentence `reason` in plain words: the user is asked in a \
