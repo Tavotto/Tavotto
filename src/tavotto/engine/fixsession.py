@@ -817,8 +817,7 @@ class FixSessions:
                     }
                 }
                 if s.state == STATE_FINISHED
-                and s.ctx is not None
-                and isinstance(s.ctx.r_runtime, dict)
+                and isinstance(getattr(s.ctx, "r_runtime", None), dict)
                 and s.ctx.r_runtime.get("changed")
                 else {}
             ),
