@@ -44,3 +44,20 @@ def test_canvas_change_vectors_with_frame_partitions():
         )
         by_id = {o["id"]: o for o in res["objects"]}
         assert [by_id[o["id"]] for o in case["objects"]] == case["expect"]["objects"], case["name"]
+
+
+def test_frame_change_vectors():
+    for case in VEC["frameChange"]:
+        op = {"op": "set_tokens", "frame": case["outlineId"]}
+        new = case["newOver"]
+        if new is None:
+            outline = next(o for o in case["objects"] if o["id"] == case["outlineId"])
+            op["reset"] = list((outline.get("styleTokens") or {}).get("values") or {})
+        else:
+            if new.get("preset"):
+                op["preset"] = new["preset"]
+            if new.get("values"):
+                op["tokens"] = new["values"]
+        res = ve.apply_ops(copy.deepcopy(case["objects"]), [op], tokens=case["canvas"])
+        by_id = {o["id"]: o for o in res["objects"]}
+        assert [by_id[o["id"]] for o in case["objects"]] == case["expect"]["objects"], case["name"]

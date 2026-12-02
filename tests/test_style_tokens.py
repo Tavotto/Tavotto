@@ -586,3 +586,170 @@ def test_agent_additions_carries_a_frame_level_change_as_a_plain_object_change(t
     changed = {c["after"]["name"]: c["after"] for c in diff["changed"]}
     assert changed[FRAME]["styleTokens"] == {"values": {"roles.accent.fill": "#112233"}}
     assert changed["形状 · red"]["fill"] == "#112233" and "style_tokens" not in diff
+
+
+# ------------------------------------------------------------------ Codex #2520：框的身份 / 归属 / 显式 color 预设 / set 按框解析
+
+
+def _o(oid, **kw):
+    return {"id": oid, "type": "shape", "shape": "rect", "x": 0, "y": 0, "w": 5, "h": 5, **kw}
+
+
+def _accent(v="#DA7452"):
+    return {"fill": {"ref": "roles.accent.fill", "v": v}}
+
+
+def _two_grouped_frames():
+    """两个示意图框被编组进同一个外层组：成员路径是 [outer, frameA] / [outer, frameB]（P1：不能把两个框都归到最外层）。"""
+    return [
+        _o(
+            "boxA", name="示意图框 · A", frameBox=True, groupId="gA", groupPath=["outer", "gA"], x=0
+        ),
+        _o("inA", fill="#DA7452", groupId="gA", groupPath=["outer", "gA"], styleRefs=_accent()),
+        _o(
+            "boxB",
+            name="示意图框 · B",
+            frameBox=True,
+            groupId="gB",
+            groupPath=["outer", "gB"],
+            x=60,
+        ),
+        _o("inB", fill="#DA7452", groupId="gB", groupPath=["outer", "gB"], styleRefs=_accent()),
+        _o("loose", fill="#DA7452", styleRefs=_accent()),
+    ]
+
+
+def _fills(res):
+    return {o["id"]: o.get("fill") for o in res["objects"]}
+
+
+def test_set_tokens_on_one_of_two_grouped_frames_does_not_touch_the_other():
+    res = ve.apply_ops(
+        _two_grouped_frames(),
+        [{"op": "set_tokens", "frame": "示意图框 · A", "tokens": {"roles.accent.fill": "#112233"}}],
+    )
+    assert _fills(res)["inA"] == "#112233"
+    assert _fills(res)["inB"] == "#DA7452" and _fills(res)["loose"] == "#DA7452"  # B 与框外都不动
+    # 反过来：改 B，A 不动
+    res = ve.apply_ops(
+        _two_grouped_frames(),
+        [{"op": "set_tokens", "frame": "示意图框 · B", "tokens": {"roles.accent.fill": "#445566"}}],
+    )
+    assert _fills(res)["inB"] == "#445566" and _fills(res)["inA"] == "#DA7452"
+    # 画布级改动：两个框各自有覆盖时，框里的对象都不跟
+    objs = _two_grouped_frames()
+    objs[0]["styleTokens"] = {"values": {"roles.accent.fill": "#112233"}}
+    objs[1]["fill"] = "#112233"
+    objs[1]["styleRefs"] = _accent("#112233")
+    res = ve.apply_ops(objs, [{"op": "set_tokens", "tokens": {"roles.accent.fill": "#ABCDEF"}}])
+    assert (
+        _fills(res)["inA"] == "#112233"
+        and _fills(res)["inB"] == "#ABCDEF"
+        and _fills(res)["loose"] == "#ABCDEF"
+    )
+
+
+def test_a_frame_level_color_preset_is_kept_and_wins_over_a_gray_canvas():
+    canvas = {
+        "id": "c",
+        "name": "x",
+        "page": {"w": 120, "h": 80},
+        "objects": [],
+        "guides": [],
+        "styleTokens": {"preset": "gray"},
+    }
+    items = _roles_items()
+    items[0]["tokens"] = {"preset": "color"}  # 这一幅显式要缺省配色
+    outside = {
+        "kind": "shape", "name": "out", "shape": "rect", "role": "accent", "size_mm": [4, 4], "attach": "nw",
+        "at": {"anchor": {"item": {"name": "frm", "point": "e"}}, "offset_mm": [3, 0]},
+    }  # fmt: skip
+    out = ve.propose_memory(canvas, [{"op": "add", "items": [*items, outside]}])
+    assert out["ok"], out.get("errors") or out.get("failed")
+    box = next(o for o in out["changed"] if o.get("frameBox"))
+    assert box["styleTokens"] == {"preset": "color"}  # 显式 color 没被当缺省剥掉
+    fills = sorted(o["fill"] for o in out["changed"] if o.get("styleRefs", {}).get("fill"))
+    assert fills == ["#9A9A9A", "#DA7452"]  # 框外跟画布灰阶，框里是缺省配色
+    # set_tokens 对框：color 显式保留、inherit 回到跟画布走；画布级不许 inherit
+    objs = out["changed"]
+    kept = ve.apply_ops(
+        copy.deepcopy(objs),
+        [{"op": "set_tokens", "frame": box["name"], "preset": "color"}],
+        tokens=canvas["styleTokens"],
+    )
+    assert next(o for o in kept["objects"] if o.get("frameBox"))["styleTokens"] == {
+        "preset": "color"
+    }
+    gone = ve.apply_ops(
+        copy.deepcopy(objs),
+        [{"op": "set_tokens", "frame": box["name"], "preset": "inherit"}],
+        tokens=canvas["styleTokens"],
+    )
+    assert "styleTokens" not in next(o for o in gone["objects"] if o.get("frameBox"))
+    assert sorted(o["fill"] for o in gone["objects"] if o.get("styleRefs", {}).get("fill")) == [
+        "#9A9A9A",
+        "#9A9A9A",
+    ]
+    with pytest.raises(ve.EditError) as e:
+        ve.apply_ops(
+            copy.deepcopy(objs),
+            [{"op": "set_tokens", "preset": "inherit"}],
+            tokens=canvas["styleTokens"],
+        )
+    assert e.value.code == "bad_value"
+    assert st.effective({"preset": "gray"}, {"preset": "color"})["roles.accent.line"] == "#752415"
+    assert st.effective({"preset": "gray"}, {})["roles.accent.line"] == "#1A1A1A"
+
+
+def test_set_ref_inside_a_frame_resolves_against_the_frames_own_tokens():
+    objs = _two_grouped_frames()
+    objs[0]["styleTokens"] = {"values": {"roles.soluble.fill": "#123456"}}
+    objs[1]["fill"] = "#00FF00"  # inA 的填充是字面值，现在挂回 soluble
+    res = ve.apply_ops(
+        copy.deepcopy(objs),
+        [{"op": "set", "id": "inA", "set": {"fill": {"ref": "roles.soluble.fill"}}}],
+    )
+    a = next(o for o in res["objects"] if o["id"] == "inA")
+    assert a["fill"] == "#123456" and a["styleRefs"]["fill"] == {
+        "ref": "roles.soluble.fill",
+        "v": "#123456",
+    }  # 框里的值
+    b = ve.apply_ops(
+        copy.deepcopy(objs),
+        [{"op": "set", "id": "inB", "set": {"fill": {"ref": "roles.soluble.fill"}}}],
+    )
+    assert (
+        next(o for o in b["objects"] if o["id"] == "inB")["fill"] == "#FFEBF4"
+    )  # 另一个框没有覆盖：画布级
+
+
+def test_a_renamed_frame_is_still_a_frame_by_its_persisted_identity():
+    objs = _two_grouped_frames()
+    objs[0]["name"] = "Cell A"  # 用户改名：显示名不再以「示意图框」开头
+    objs[0]["styleTokens"] = {"values": {"roles.accent.fill": "#112233"}}
+    objs[1]["fill"] = "#112233"
+    objs[1]["styleRefs"] = _accent("#112233")
+    # 画布级改动不冲掉框覆盖
+    res = ve.apply_ops(
+        copy.deepcopy(objs), [{"op": "set_tokens", "tokens": {"roles.accent.fill": "#ABCDEF"}}]
+    )
+    assert _fills(res)["inA"] == "#112233"
+    # 按 id / 新名字都能指到它（有 frameBox 标记 / 有框级覆盖）
+    for ref in ("boxA", "Cell A"):
+        res = ve.apply_ops(
+            copy.deepcopy(objs),
+            [{"op": "set_tokens", "frame": ref, "tokens": {"roles.accent.fill": "#445566"}}],
+        )
+        assert _fills(res)["inA"] == "#445566", ref
+    # 没有框级覆盖、只有标记的框改名后也认得
+    plain = _two_grouped_frames()
+    plain[2]["name"] = "Cell B"
+    res = ve.apply_ops(
+        plain, [{"op": "set_tokens", "frame": "boxB", "tokens": {"roles.accent.fill": "#778899"}}]
+    )
+    assert _fills(res)["inB"] == "#778899" and _fills(res)["inA"] == "#DA7452"
+
+
+def test_new_frames_carry_the_persisted_frame_identity(tool, project):
+    _apply(tool, [{"op": "add", "items": _roles_items()}])
+    assert _frame_outline(project).get("frameBox") is True

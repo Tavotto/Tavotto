@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { checkValue, effective, usageCount } from '@/lib/styleTokens'
 import { setStyleTokens } from '@/store/styleTokenActions'
 import { useDocumentStore } from '@/store/documentStore'
+import { finishActiveGesture, registerGesture } from '@/store/gestureCoordinator'
 import { getHistoryMode } from '@/store/svgPreviewStore'
 import type { StyleTokens } from '@/types/document'
 import { Button } from '../ui/Button'
@@ -39,9 +40,13 @@ export function styleTokensSummary(over: StyleTokens | undefined): string {
 function useTokenGesture() {
   const open = useRef(false)
   const timer = useRef<number | undefined>(undefined)
+  /** gestureCoordinator 的注销函数：收尾时一起解掉，否则登记表挂着野引用 */
+  const unregister = useRef<(() => void) | null>(null)
   const end = useCallback(() => {
     window.clearTimeout(timer.current)
     timer.current = undefined
+    unregister.current?.()
+    unregister.current = null
     if (!open.current) return
     open.current = false
     if (getHistoryMode() === 'gesture') useDocumentStore.getState().endTxn()
@@ -51,6 +56,9 @@ function useTokenGesture() {
       if (!open.current) {
         open.current = true
         if (getHistoryMode() === 'gesture') useDocumentStore.getState().beginTxn(msg('history.setStyleTokens', undefined, 'workspace'))
+        // 登记给 gestureCoordinator（web/AGENTS.md「撤销防线」）：之后任何离散动作（切预设、撤销、对齐…）先喊 finishActiveGesture()，
+        // 走的正是这里的 end()——数字框回车不报「拖动结束」，没有这一步事务会再开 700 ms，紧接着的动作会被并进同一步撤销
+        unregister.current = registerGesture(end)
       }
       fn()
       window.clearTimeout(timer.current)
@@ -91,6 +99,11 @@ export function StyleTokensRows() {
   const eff = effective(over)
   const values = (over?.values ?? {}) as Record<string, unknown>
   const g = useTokenGesture()
+  /** 离散动作（切预设、恢复缺省）：先收掉进行中的手势（数字框回车后事务还开着），再各自成一步撤销 */
+  const once = (change: Parameters<typeof setStyleTokens>[0]) => {
+    finishActiveGesture()
+    void setStyleTokens(change)
+  }
   const set = (path: string, v: string | number) => {
     if (checkValue(path, v)) g.run(() => setStyleTokens({ tokens: { [path]: v } }))
   }
@@ -101,7 +114,7 @@ export function StyleTokensRows() {
   const restore = (paths: string[], on: boolean) =>
     on ? (
       <Tip label={st('restore')} side="left">
-        <Button size="icon-xs" data-style-token-reset className="shrink-0 text-ink-2" aria-label={st('restore')} onClick={() => void setStyleTokens({ reset: paths })}>
+        <Button size="icon-xs" data-style-token-reset className="shrink-0 text-ink-2" aria-label={st('restore')} onClick={() => once({ reset: paths })}>
           <RotateCcw size={ICON_SIZE.xs} />
         </Button>
       </Tip>
@@ -142,7 +155,7 @@ export function StyleTokensRows() {
         <Segmented
           ariaLabel={st('preset')}
           value={over?.preset === 'gray' ? 'gray' : 'color'}
-          onChange={(v) => void setStyleTokens({ preset: v === 'gray' ? 'gray' : 'color' })}
+          onChange={(v) => once({ preset: v === 'gray' ? 'gray' : 'color' })}
           items={[
             { value: 'color', label: st('presetDefault') },
             { value: 'gray', label: st('presetGray') },

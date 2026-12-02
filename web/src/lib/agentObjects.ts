@@ -34,6 +34,8 @@ const BASE: Coverage<ObjectBase> = {
   rotationDeg: 'accept',
   anchor: 'reserved',
   styleRefs: 'reserved', // 样式引用（ADR 0223 §五）由引擎按 `role` / 引用写，Agent 不直接写
+  frameBox: 'reserved', // 示意图框外框线的身份标记：引擎写
+  styleTokens: 'reserved', // 框级样式变量：Agent 经 `tokens` / `set_tokens.frame` 改，不直接写字段
 }
 
 const TEXT: Coverage<Omit<TextObject, keyof ObjectBase>> = {

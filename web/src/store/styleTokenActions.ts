@@ -15,7 +15,7 @@ import { useDocumentStore } from './documentStore'
 
 const hist = (key: string) => msg(`history.${key}`, undefined, 'workspace')
 
-/** 改画布级样式变量；回这次重写了几处、几处因被手改过而保留。什么都没变 / 文档只读时回 null */
+/** 改画布级样式变量（离散动作——切预设、恢复缺省——调用前先 `finishActiveGesture()`；连续改动由调用方的手势事务包住，别在里面收手势）；回这次重写了几处、几处因被手改过而保留。什么都没变 / 文档只读时回 null */
 export function setStyleTokens(change: TokenChange): TokenChangeReport | null {
   let report: TokenChangeReport | null = null
   useDocumentStore.getState().commit(hist('setStyleTokens'), (d) => {
@@ -35,7 +35,7 @@ export function setFrameStyleTokens(outlineId: string, change: TokenChange): Tok
   useDocumentStore.getState().commit(hist('setFrameStyleTokens'), (d) => {
     const outline = d.objects.find((o) => o.id === outlineId) as unknown as { styleTokens?: unknown } | undefined
     if (!outline) return
-    const over = nextOverrides(outline.styleTokens, change)
+    const over = nextOverrides(outline.styleTokens, change, true)
     if (JSON.stringify(over) === JSON.stringify(outline.styleTokens ?? null)) return
     report = applyFrameTokenChange(d.objects, outlineId, d.styleTokens, over)
   })

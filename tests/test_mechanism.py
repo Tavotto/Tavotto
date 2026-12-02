@@ -1490,9 +1490,11 @@ def test_glyphs_inside_a_frame_take_the_frame_level_tokens_and_the_outline_store
     assert next(o for o in prep.objects if o["id"] == "in")["fill"] == "#112233"
     assert prep.style_refs["in"]["fill"] == {"ref": "roles.membrane.fill", "v": "#112233"}
     assert next(o for o in prep.objects if o["id"] == "out")["fill"] == "#F6D5A6"
-    assert prep.style_extra == {"fr__box": {"styleTokens": over}}
+    assert prep.style_extra == {
+        "fr__box": {"frameBox": True, "styleTokens": over}
+    }  # 外框线带持久化的框身份标记
     final = mechanism.finish(prep, {"objects": prep.objects, "id_map": {}})
-    assert final["fr__box"]["styleTokens"] == over
+    assert final["fr__box"]["styleTokens"] == over and final["fr__box"]["frameBox"] is True
 
 
 def test_core_band_follows_a_stretched_membrane_not_the_natural_size(lic):

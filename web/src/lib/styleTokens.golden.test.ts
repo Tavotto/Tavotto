@@ -5,14 +5,15 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import type { CanvasObject } from '@/types/document'
-import { applyCanvasTokenChange, applyTokenChange, effective, lighten } from './styleTokens'
+import type { CanvasObject, StyleTokens } from '@/types/document'
+import { applyCanvasTokenChange, applyFrameTokenChange, applyTokenChange, effective, lighten } from './styleTokens'
 
 const VEC = JSON.parse(readFileSync(path.resolve(__dirname, '../../../tests/golden/style_token_vectors.json'), 'utf-8')) as {
   effective: { layers: unknown[]; expect: Record<string, unknown> }[]
   lighten: [unknown, string][]
   applyChange: { name: string; objects: unknown[]; old: unknown; new: unknown; expect: { objects: unknown[]; kept: unknown[]; rewritten: number } }[]
   canvasChange: { name: string; objects: unknown[]; old: unknown; new: unknown; expect: { objects: unknown[] } }[]
+  frameChange: { name: string; objects: unknown[]; outlineId: string; canvas: unknown; newOver: StyleTokens | null; expect: { objects: unknown[] } }[]
 }
 const clone = <T,>(v: T): T => structuredClone(v)
 
@@ -42,6 +43,14 @@ describe('样式变量对拍（与后端同一份样本）', () => {
     for (const c of VEC.canvasChange) {
       const objs = clone(c.objects) as CanvasObject[]
       applyCanvasTokenChange(objs, c.old, c.new)
+      expect(objs, c.name).toEqual(c.expect.objects)
+    }
+  })
+
+  it('改一个示意图框的框级覆盖：只重写这个框里的对象（编组嵌套的两个框互不牵连）；显式 color 预设压过画布灰阶', () => {
+    for (const c of VEC.frameChange) {
+      const objs = clone(c.objects) as CanvasObject[]
+      applyFrameTokenChange(objs, c.outlineId, c.canvas, c.newOver)
       expect(objs, c.name).toEqual(c.expect.objects)
     }
   })

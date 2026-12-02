@@ -565,8 +565,11 @@ def prepare(
                 "groupPath": [frame_group],
             }
         )
-        if frame_overrides:
-            out.style_extra[f"{name}__box"] = {"styleTokens": copy.deepcopy(frame_overrides)}
+        #: 外框线的持久化身份：`frameBox` 标记（改名后仍认得出是示意图框）+ 框级样式变量覆盖（有就带）。校验之后才挂（字段表里没有它们）
+        out.style_extra[f"{name}__box"] = {
+            "frameBox": True,
+            **({"styleTokens": copy.deepcopy(frame_overrides)} if frame_overrides else {}),
+        }
         out.echo.append(
             f"示意图框「{title or name}」{size[0]:g}×{size[1]:g} mm，在 ({at[0]:g}, {at[1]:g})"
         )

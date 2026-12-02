@@ -186,6 +186,27 @@ describe('画布页「样式变量」面板', () => {
     expect(byId('weight').strokePt).toBe(0.85)
   })
 
+  it('数字框回车后立刻切预设：两步撤销（手势登记到 gestureCoordinator，离散动作先收掉它），不并成一步', () => {
+    act(() => fold().click())
+    const field = container.querySelector<HTMLInputElement>('[data-style-token-role="accent"] input[type="text"], [data-style-token-role="accent"] input:not([type])')!
+    act(() => {
+      const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!
+      field.focus()
+      set.call(field, '1.5')
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) // 回车：NumberField 只报 onChange，不报「拖动结束」
+    })
+    expect(useDocumentStore.getState().doc.styleTokens).toEqual({ values: { 'roles.accent.stroke': 1.5 } })
+    act(() => panel().querySelector<HTMLButtonElement>('[data-value="gray"]')!.click()) // 紧接着的离散动作
+    expect(useDocumentStore.getState().doc.styleTokens).toEqual({ preset: 'gray', values: { 'roles.accent.stroke': 1.5 } })
+    act(() => useDocumentStore.getState().undo()) // 第一步撤销：只退回灰阶，线宽还在
+    expect(useDocumentStore.getState().doc.styleTokens).toEqual({ values: { 'roles.accent.stroke': 1.5 } })
+    expect(byId('weight').strokePt).toBe(1.5)
+    act(() => useDocumentStore.getState().undo()) // 第二步：线宽
+    expect(useDocumentStore.getState().doc.styleTokens).toBeUndefined()
+    expect(byId('weight').strokePt).toBe(0.85)
+  })
+
   it('每个角色行的 title 写有多少对象在用（解释放 title，不堆文案）', () => {
     act(() => fold().click())
     const accent = container.querySelector<HTMLElement>('[data-style-token-role="accent"]')!

@@ -2132,25 +2132,45 @@ def _gid_path(o: dict) -> list[str]:
 
 
 def _frame_outlines(objs: list[dict]) -> list[dict]:
-    """画布上的示意图框外框线（形状，显示名以「示意图框」词开头）——框级样式变量存在它的 `styleTokens` 上。"""
+    """画布上的示意图框外框线：**按持久化的身份认**——带 `frameBox` 标记（`add` 新建时写）或带框级覆盖 `styleTokens` 的形状；
+    更早的文档没有标记，退到显示名以「示意图框」词开头（只在找框时用，改名后认不出就按 id 指）。改名不影响有标记 / 有覆盖的框。"""
     words = la._frame_words()  # noqa: SLF001
     return [
         o
         for o in objs
         if isinstance(o, dict)
         and o.get("type") == "shape"
-        and str(o.get("name") or "").startswith(words)
         and _gid_path(o)
+        and (
+            o.get("frameBox") is True
+            or o.get("styleTokens") is not None
+            or str(o.get("name") or "").startswith(words)
+        )
     ]
+
+
+def _frame_gid(f: dict) -> str:
+    """框自己的组：外框线所在的**最内层**组（框被编组进更大的组后，路径是 [外层…, 框]，不能取最外层）。"""
+    return _gid_path(f)[-1]
 
 
 def _frame_of(o: dict, outlines: list[dict]) -> dict | None:
     """对象所在的示意图框（外框线自己也算在框里）；不在任何框里 = None。"""
     path = _gid_path(o)
     for f in outlines:
-        if _gid_path(f)[0] in path:
+        if _frame_gid(f) in path:
             return f
     return None
+
+
+def _eff_for(s: _State, o: dict) -> dict:
+    """对象此刻适用的生效变量：画布级叠上它所在示意图框的框级覆盖（`set` 把字段挂回 `{ref}` 用）。"""
+    f = _frame_of(o, _frame_outlines(s.live()))
+    return (
+        styletokens.effective(s.tokens, f.get("styleTokens"))
+        if f is not None and f.get("styleTokens") is not None
+        else s.eff
+    )
 
 
 def _find_frame(s: _State, i: int, ref: object) -> dict:
@@ -2183,12 +2203,13 @@ def _op_set_tokens(s: _State, i: int, op: dict) -> None:
         raise EditError("bad_op", i, "set_tokens")
     frame = _find_frame(s, i, op["frame"]) if "frame" in op else None
     base = frame.get("styleTokens") if frame is not None else s.tokens
-    over = copy.deepcopy(styletokens.clean_overrides(base))
+    over = copy.deepcopy(styletokens.clean_overrides(base, explicit_color=frame is not None))
     vals = dict(over.get("values") or {})
     if "preset" in op:
-        if op["preset"] not in styletokens.PRESETS:
+        # 画布级 `color` = 缺省（去掉字段）；框级 `color` = 显式选缺省配色（压过画布上的灰阶，要保留）；框级 `inherit` = 回到跟画布走
+        if op["preset"] not in (*styletokens.PRESETS, *(("inherit",) if frame is not None else ())):
             raise EditError("bad_value", i, "preset")
-        if op["preset"] == "color":
+        if op["preset"] == "inherit" or (op["preset"] == "color" and frame is None):
             over.pop("preset", None)
         else:
             over["preset"] = op["preset"]
@@ -2430,7 +2451,7 @@ def apply_ops(
                     v
                 ):  # `{ref: 路径}`：解析成字面值 + 记引用（把这个字段（重新）挂回样式变量）
                     try:
-                        v, bound = styletokens.bind(k, v["ref"], s.eff)
+                        v, bound = styletokens.bind(k, v["ref"], _eff_for(s, o))
                     except styletokens.TokenError as exc:
                         raise EditError(
                             exc.code if exc.code in ERROR_CODES else "bad_ref", i, exc.field or k

@@ -39,11 +39,12 @@ export function checkValue(path: string, v: unknown): boolean {
 }
 
 /** 读画布上的 `styleTokens`：形状不对 / 值不合的条目一律当没有（文档是用户的，绝不因为一个坏值出错） */
-export function cleanOverrides(raw: unknown): StyleTokens {
+/** `explicitColor`：框级覆盖里的 `preset: 'color'` 是显式选了缺省配色（压过画布上的灰阶），要保留；画布级的 `color` 就是缺省，当没有 */
+export function cleanOverrides(raw: unknown, explicitColor = false): StyleTokens {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const r = raw as { preset?: unknown; values?: unknown }
   const out: StyleTokens = {}
-  if (r.preset === 'gray') out.preset = 'gray'
+  if (r.preset === 'gray' || (explicitColor && r.preset === 'color')) out.preset = r.preset
   if (r.values && typeof r.values === 'object' && !Array.isArray(r.values)) {
     const good: Record<string, TokenValue> = {}
     for (const [k, v] of Object.entries(r.values)) if (checkValue(k, v)) good[k] = v as TokenValue
@@ -54,7 +55,7 @@ export function cleanOverrides(raw: unknown): StyleTokens {
 
 /** 缺省表（含预设）叠上画布上改过的值；后面再给的层（示意图框级覆盖）依次叠上去、后面的赢 */
 export function effective(...layers: unknown[]): Record<string, TokenValue> {
-  const cleaned = layers.map(cleanOverrides)
+  const cleaned = layers.map((l, i) => cleanOverrides(l, i > 0)) // 第一层是画布级，其后的层是框级
   let preset: 'color' | 'gray' = 'color'
   for (const l of cleaned) preset = l.preset ?? preset
   const eff: Record<string, TokenValue> = { ...TABLE.color, ...(preset === 'gray' ? TABLE.gray : {}) }
@@ -134,11 +135,14 @@ const gidPath = (o: Record<string, unknown>): string[] => {
 export function frameOutlineOf(o: CanvasObject, outlines: readonly CanvasObject[]): CanvasObject | null {
   const path = gidPath(o as unknown as Record<string, unknown>)
   for (const f of outlines) {
-    const head = gidPath(f as unknown as Record<string, unknown>)[0]
-    if (head && path.includes(head)) return f
+    const own = frameGid(f)
+    if (own && path.includes(own)) return f
   }
   return null
 }
+
+/** 框自己的组：外框线所在的**最内层**组（框被编组进更大的组后路径是 [外层…, 框]，不能取最外层） */
+const frameGid = (f: CanvasObject): string | undefined => gidPath(f as unknown as Record<string, unknown>).at(-1)
 
 /** 画布上带框级覆盖的外框线（`styleTokens` 存在它上面） */
 export function frameOutlines(objects: readonly CanvasObject[]): CanvasObject[] {
@@ -174,16 +178,20 @@ export function applyCanvasTokenChange(objects: CanvasObject[], oldOver: unknown
 /** 一次改动：`tokens` 逐条设值、`preset` 切预设、`reset` 回缺省（与 `set_tokens` 补丁同一套） */
 export interface TokenChange {
   tokens?: Record<string, TokenValue>
-  preset?: 'color' | 'gray'
+  /** 画布级：`color` = 去掉预设；框级：`color` / `gray` 显式选择，`inherit` = 回到跟画布走 */
+  preset?: 'color' | 'gray' | 'inherit'
   reset?: string[]
 }
 
 /** 在已有覆盖上落一次改动；空覆盖返回 null（= 去掉这个字段，旧文档逐字不变）。不合规矩的值静默跳过（面板只会给合规的） */
-export function nextOverrides(base: unknown, change: TokenChange): StyleTokens | null {
-  const over = cleanOverrides(base)
+export function nextOverrides(base: unknown, change: TokenChange, frame = false): StyleTokens | null {
+  const over = cleanOverrides(base, frame)
   const values = { ...(over.values ?? {}) }
   if (change.preset === 'gray') over.preset = 'gray'
-  else if (change.preset === 'color') delete over.preset
+  else if (change.preset === 'color') {
+    if (frame) over.preset = 'color'
+    else delete over.preset
+  } else if (change.preset === 'inherit' && frame) delete over.preset
   for (const [k, v] of Object.entries(change.tokens ?? {})) if (checkValue(k, v)) values[k] = v
   for (const k of change.reset ?? []) delete values[k]
   if (Object.keys(values).length) over.values = values
@@ -193,7 +201,7 @@ export function nextOverrides(base: unknown, change: TokenChange): StyleTokens |
 
 /** 示意图框外框线所在的组里的全部对象（含外框线自己） */
 export function frameMembers(objects: readonly CanvasObject[], outline: CanvasObject): CanvasObject[] {
-  const head = gidPath(outline as unknown as Record<string, unknown>)[0]
+  const head = frameGid(outline)
   return head ? objects.filter((o) => gidPath(o as unknown as Record<string, unknown>).includes(head)) : [outline]
 }
 
