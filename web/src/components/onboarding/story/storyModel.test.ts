@@ -39,6 +39,7 @@ import {
   type Screen,
   type Source,
   type StoryState,
+  initialSourceOf,
 } from './storyModel'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
@@ -46,6 +47,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const BASE: StoryState = {
   step: 'start',
   source: null,
+  dataFigure: true,
   narrow: false,
   pressing: null,
   preview: null,
@@ -343,6 +345,41 @@ describe('助手站：主按钮、四件事、高度档', () => {
     expect(at(800)).toBe('full')
     expect(at(900)).toBe('full')
     expect(at(560)).toBe('row')
+  })
+})
+
+describe('「从数据到图」关着：只有脚本路', () => {
+  const off = (over: Partial<StoryState> = {}) => st({ dataFigure: false, source: initialSourceOf(false), ...over })
+
+  it('来源一开始就是脚本路；开着时还没选', () => {
+    expect(initialSourceOf(false)).toBe('script')
+    expect(initialSourceOf(true)).toBeNull()
+  })
+
+  it('站序与站名线路按脚本路', () => {
+    expect(stepsFor(off().source)).toEqual(['start', 'run', 'open', 'refine', 'assistant', 'export', 'finish'])
+    expect(routeFor(off().source)[0]).toBe('script')
+    expect(stepAfter('start', off().source)).toBe('run')
+  })
+
+  it('第一站：一句话 + 一颗可按的主按钮，没有两选一', () => {
+    const on = screenOf(st({}))
+    expect(on.options).toBe('source')
+    expect(on.primary.disabled).toBe(true)
+    const sc = screenOf(off())
+    expect(sc.options).toBeNull()
+    expect(sc.lead.key).toBe('onboarding.story.start.scriptOnlyLead')
+    expect(sc.primary).toMatchObject({ disabled: false, action: 'leaveStart' })
+  })
+
+  it('四件事：开着四格、关着三格（没有「分析数据并出图」）', () => {
+    expect(assistantTasksOf({ data_figure: true }).map((x) => x.id)).toEqual(['data', 'env', 'review', 'edit'])
+    expect(assistantTasksOf({ data_figure: false }).map((x) => x.id)).toEqual(['env', 'review', 'edit'])
+  })
+
+  it('收尾主按钮：关着时是「导入我的脚本」，不出现「选择数据文件夹」', () => {
+    expect(screenOf(off({ step: 'finish' })).primary.label.key).toBe('onboarding.story.finish.primaryScript')
+    expect(screenOf(st({ step: 'finish', source: 'data' })).primary.label.key).toBe('onboarding.story.finish.primaryData')
   })
 })
 

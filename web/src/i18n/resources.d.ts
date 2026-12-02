@@ -2288,6 +2288,10 @@ export default interface Resources {
         },
         "skipAll": "跳过，直接进入工作台",
         "skipAllDone": "直接进入工作台",
+        "start": {
+          "scriptOnlyLead": "这份示例从一个绘图脚本开始。",
+          "scriptOnlyRest": "后续每一步都围绕它画出的那张图展开，直到可以投稿。"
+        },
         "station": {
           "assistant": "助手",
           "data": "数据",

@@ -13,6 +13,7 @@ import type { StageProgress } from '@/onboardingStage/protocol'
 import { connectCapsOf, connection } from '@/components/settings/testCaps'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { LicenseStatus } from '@/lib/api'
+import { useTafFlagStore } from '@/store/tafFlagStore'
 import { useAiStore } from '@/store/aiStore'
 import { useLicenseStore } from '@/store/licenseStore'
 import { TASK_TIER_QUERY } from './storyModel'
@@ -89,7 +90,7 @@ const mount = (extra: Partial<Parameters<typeof StoryOnboarding>[0]> = {}) =>
   act(async () =>
     root.render(
       <TooltipProvider>
-        <StoryOnboarding {...props} {...extra} />
+        <StoryOnboarding {...props} dataFigure {...extra} />
       </TooltipProvider>,
     ),
   )
@@ -186,14 +187,53 @@ const tasks = () => [...host.querySelectorAll<HTMLElement>('[data-story-task]')]
 const later = () => t('onboarding.story.connect.later', { ns: 'dialogs' })
 const cont = () => t('onboarding.story.continue', { ns: 'dialogs' })
 
+describe('「从数据到图」关着（进引导时固定）：只有脚本路', () => {
+  it('第一站直接讲脚本路、没有两选一；站名线路按脚本路；助手站三格；收尾是「导入我的脚本」', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await mount({ dataFigure: false })
+    expect(q('[data-story-option]')).toBeNull()
+    expect(q('[data-story-step] h1')!.textContent).toContain(t('onboarding.story.start.scriptOnlyLead', { ns: 'dialogs' }))
+    expect(q('[data-story-next]')!.hasAttribute('disabled')).toBe(false)
+    expect(q('[data-story-route] li')!.textContent).toContain(t('onboarding.story.station.script', { ns: 'dialogs' }))
+    await next() // → 运行
+    expect(step()).toBe('run')
+    await next() // → 打开
+    await next() // → 精修
+    expect(last().live).toBe('script')
+    await report({ legendMoved: true, selected: [] })
+    await next() // → 助手
+    expect(tasks()).toEqual(['env', 'review', 'edit'])
+    await next() // → 导出
+    await next() // 导出
+    await report({ legendMoved: true, exported: true })
+    await next() // → 收尾
+    expect(q('[data-story-next]')!.textContent).toContain(t('onboarding.story.finish.primaryScript', { ns: 'dialogs' }))
+    expect(host.textContent).not.toContain(t('onboarding.story.finish.primaryData', { ns: 'dialogs' }))
+    await next()
+    expect(props.onFinish).toHaveBeenCalledWith('script')
+    // 舞台从头到尾没被要过数据路的快照
+    expect(frames.some((f) => f.story != null && !String(f.story).startsWith('script'))).toBe(false)
+  })
+
+  it('没传开关：等产品自己的读法落定后取一次，落定前只铺底色；之后开关再变也不跳', async () => {
+    useTafFlagStore.setState({ enabled: true, settled: false, refresh: () => Promise.resolve() })
+    await mount({ dataFigure: undefined })
+    expect(q('[data-story-pending]')).not.toBeNull()
+    await act(async () => useTafFlagStore.setState({ enabled: false, settled: true }))
+    expect(q('[data-story-option]')).toBeNull()
+    await act(async () => useTafFlagStore.setState({ enabled: true }))
+    expect(q('[data-story-option]')).toBeNull()
+  })
+})
+
 describe('助手站', () => {
-  it('没连 AI：四件事（「从数据到图」没开时三格）、分层连接区第一层、主按钮「稍后」（文字样式）；进站刷新一次能力表并开始轮询', async () => {
+  it('没连 AI：四件事、分层连接区第一层、主按钮「稍后」（文字样式）；进站刷新一次能力表并开始轮询', async () => {
     useAiStore.setState({ caps: connectCapsOf([]) })
     await toAssistant()
     expect(watch.refresh).toHaveBeenCalled()
     expect(watch.active.at(-1)).toBe(true)
-    expect(tasks()).toEqual(['env', 'review', 'edit'])
-    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('1')
+    expect(tasks()).toEqual(['data', 'env', 'review', 'edit'])
+    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
     expect(q('[data-story-connect] [data-connect-layered="root"]')).not.toBeNull()
     expect(q('[data-connect-starter="subscription"]')).not.toBeNull()
     expect(q('[data-connect-starter="key"]')).not.toBeNull()
@@ -248,7 +288,7 @@ describe('助手站', () => {
     expect(q('[data-story-next]')!.textContent).toContain(cont())
     expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('primary')
     // 已连接时四件事仍在
-    expect(tasks()).toEqual(['env', 'review', 'edit'])
+    expect(tasks()).toEqual(['data', 'env', 'review', 'edit'])
     await click('[data-story-connect-change]')
     expect(q('[data-story-connect] [data-connect-layered="root"]')).not.toBeNull()
     expect(q('[data-connect-layer-back]')!.textContent).toContain('DeepSeek')

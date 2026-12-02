@@ -107,9 +107,17 @@ export const clip = (x: string): string => (Array.from(x).length > 24 ? `${Array
 export const todoText = (todo: string | null | undefined): string | null => todo?.replace(/^示例：/, '') ?? null
 
 // ------------------------------------------------------------------ 一屏的状态
+/**
+ * 「从数据到图」开着没有（`ai.data_figure.enabled`，进引导那一刻取一次并固定）。关着时数据路整条不出现：
+ * 第一站直接讲脚本路（没有两选一）、四件事只列三格、收尾不出现「选择数据文件夹」。来源一开始就定成脚本路。
+ */
+export const initialSourceOf = (dataFigure: boolean): Source | null => (dataFigure ? null : 'script')
+
 export interface StoryState {
   step: Step
   source: Source | null
+  /** 「从数据到图」开着（进引导时固定）；关着 = 只有脚本路 */
+  dataFigure: boolean
   /** 窗口宽 < 960：只留左栏 */
   narrow: boolean
   /** 正在按的那颗主按钮（指示落在右边对应的真按钮上） */
@@ -215,6 +223,15 @@ export function screenOf(s: StoryState): Screen {
   const next = { label: CONTINUE, disabled: false, pressed: false, action: 'next' as const }
   switch (s.step) {
     case 'start':
+      // 只有一条路时不让用户做单选：第一站直接讲脚本路
+      if (!s.dataFigure)
+        return {
+          ...base,
+          lead: sk('start.scriptOnlyLead'),
+          rest: sk('start.scriptOnlyRest'),
+          back: false,
+          primary: { label: CONTINUE, disabled: false, pressed: false, action: 'leaveStart' },
+        }
       return {
         ...base,
         lead: sk('data.lead'),

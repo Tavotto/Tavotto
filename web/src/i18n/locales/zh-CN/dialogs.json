@@ -2852,6 +2852,10 @@
         "pro": "没有 AI：用 {{product}} Agent（高级版）",
         "proTitle": "{{product}} Agent（高级版）",
         "proHint": "输入激活码即可使用；没有激活码时可先购买。"
+      },
+      "start": {
+        "scriptOnlyLead": "这份示例从一个绘图脚本开始。",
+        "scriptOnlyRest": "后续每一步都围绕它画出的那张图展开，直到可以投稿。"
       }
     }
   },

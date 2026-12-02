@@ -14,6 +14,7 @@ import { DEMO_FIGURE } from '@/lib/onboarding/demoFigure'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
 import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import { useTafFlagStore } from '@/store/tafFlagStore'
 import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from '@/onboardingStage/candidates'
 import type { StageLiveState, StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
@@ -23,6 +24,7 @@ import { DataIcon, LegendIcon, RecapCheck, ScriptIcon, StoryGlyph } from './Stor
 import { StoryPro } from './StoryPro'
 import {
   assistantTasksOf,
+  initialSourceOf,
   clip,
   LATER_STEPS,
   livePhaseOf,
@@ -90,14 +92,47 @@ export interface StoryOnboardingProps {
   returnTo?: { name: string } | null
   /** 「回到〈项目名〉」：外层回到原项目，不改写外层排版的本机索引 */
   onReturn?: () => void
+  /** 「从数据到图」开着没有：外层已取定就传进来；不传则在这里等产品自己的读法（`tafFlagStore`）落定后取一次 */
+  dataFigure?: boolean
 }
 
-export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }: StoryOnboardingProps) {
+/** 等「从数据到图」开关落定（`tafFlagStore.settled`）最多这么久；问不回来按关 */
+const DATA_FIGURE_SETTLE_MS = 5000
+
+/**
+ * 进引导那一刻的「从数据到图」开关，取一次就固定（引导过程中开关再变也不跳）。不能用落定之前的本机缓存值
+ * （首次启动时那份缓存可能是旧的「关」）：没传进来就等 `tafFlagStore` 向后端问过一次；问不回来 / 超时按关。
+ */
+function useEntryDataFigure(given?: boolean): boolean | null {
+  const settled = useTafFlagStore((st) => st.settled)
+  const enabled = useTafFlagStore((st) => st.enabled)
+  const [fixed, setFixed] = useState<boolean | null>(given ?? null)
+  useEffect(() => {
+    if (fixed !== null) return
+    if (settled) {
+      setFixed(enabled)
+      return
+    }
+    void useTafFlagStore.getState().refresh()
+    const id = window.setTimeout(() => setFixed((v) => v ?? false), DATA_FIGURE_SETTLE_MS)
+    return () => window.clearTimeout(id)
+  }, [fixed, settled, enabled])
+  return fixed
+}
+
+export function StoryOnboarding(props: StoryOnboardingProps) {
+  const dataFigure = useEntryDataFigure(props.dataFigure)
+  // 开关落定之前只铺底色（通常不到一秒）：不先按某一种画、再跳成另一种
+  if (dataFigure === null) return <div data-story-pending="" className="flex-1 bg-bg" />
+  return <StoryFlow {...props} dataFigure={dataFigure} />
+}
+
+function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }: StoryOnboardingProps & { dataFigure: boolean }) {
   const { t } = useTranslation('dialogs')
   const { t: ta } = useTranslation('ai')
   const fmt = useFormatMessage()
   const [step, setStep] = useState<Step>('start')
-  const [source, setSource] = useState<Source | null>(null)
+  const [source, setSource] = useState<Source | null>(() => initialSourceOf(dataFigure))
   const [preview, setPreview] = useState<string | null>(null)
   const [pressing, setPressing] = useState<Step | null>(null)
   // 离线脚本路：用户挑的图例位置与「正在选中」那一拍
@@ -342,6 +377,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
   const state: StoryState = {
     step,
     source,
+    dataFigure,
     narrow,
     pressing,
     preview,
@@ -523,7 +559,7 @@ export function StoryOnboarding({ onFinish, onLeave, returnTo = null, onReturn }
 
           {/* 助手站：四件事 + 连接区。连接区以下（连接区、主按钮、重播）这一段最少占「连接区展开」时的高度：
               连上后连接区收成一行、主按钮上移，但标题与四件事的位置不变 */}
-          {screen.tasks && <AssistantTasks active={screen.tasks.active} tier={taskTier} dataFigure={caps?.data_figure_enabled === true} />}
+          {screen.tasks && <AssistantTasks active={screen.tasks.active} tier={taskTier} dataFigure={dataFigure} />}
 
           <div data-story-below="" className={cn('flex flex-col', screen.tasks && 'min-h-[var(--story-connect-block)]')}>
             {screen.tasks && <ConnectArea connected={connected} pro={proVisible} />}
