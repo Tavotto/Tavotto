@@ -373,7 +373,7 @@ it('没有高级版时画语义图元：没能照做的一行人话（pro_requir
     render(<Live k={key} />)
     const rows = qa('[data-change-plan-unhandled]')
     expect(rows).toHaveLength(1)
-    expect(rows[0].textContent).toContain('高级版功能')
+    expect(rows[0].textContent).toContain('需要高级版')
     expect(rows[0].textContent).not.toContain('示意图框……')
     // 链接在同一行的原因末尾（行内，不另起一行）
     const link = rows[0].querySelector('[data-change-plan-learn-premium]') as HTMLButtonElement
