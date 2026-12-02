@@ -1164,6 +1164,7 @@
       "column": "改成{{name}}宽 {{mm}} mm",
       "columnMax": "改成{{name}}（最大 {{mm}} mm）",
       "double": "改成双栏宽 {{mm}} mm",
+      "legendFollowSource": "让图例跟随曲线",
       "single": "改成单栏宽 {{mm}} mm"
     },
     "fixing": "正在修复…",

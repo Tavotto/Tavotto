@@ -1168,6 +1168,7 @@
       "column": "Set to {{name}} width {{mm}} mm",
       "columnMax": "Set to {{name}} (max {{mm}} mm)",
       "double": "Set to double-column width {{mm}} mm",
+      "legendFollowSource": "Make the legend follow the curve",
       "single": "Set to single-column width {{mm}} mm"
     },
     "fixing": "Fixing…",

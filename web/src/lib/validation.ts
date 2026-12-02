@@ -33,7 +33,8 @@ import { formatMessage, msg, type UiMessage } from '@/i18n'
 import type { Manifest, PanelInfo } from './api'
 import type { PanelRender } from '@/store/renderStore'
 import { figuresOf } from './figuresOf'
-import { fixOptions, fixRoute, planFix } from './issueFix'
+import { fixOptions, fixRoute, LEGEND_FOLLOW_RULE, planFix } from './issueFix'
+import { legendFollowTarget } from './legendModel'
 import { severityOf, type PublicationProfile, type Severity } from './profile'
 import {
   buildOriginalSpec,
@@ -178,9 +179,11 @@ const RULES: Record<
   'log-axis-nonpositive': { category: 'lines', context: 'document', fix: 'none' },
   // V-002 线性轴上柱的基线被截掉：绝不自动修（从 0 起还是改成点图是作者的决定）
   'bar-baseline-truncated': { category: 'lines', context: 'document', fix: 'none' },
-  // 图例示意与它代表的曲线 / 柱样式不一致：只报不修——标记填充 / 描边的显式颜色没有对应的 handle_* 属性，
-  // 已有 handle_* override 的项也不能靠「恢复跟随」一步修好，没有对所有情形都成立的安全目标值；点击定位到那一项
-  'legend-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
+  // 图例示意与它代表的曲线 / 柱样式不一致：没有对所有情形都成立的安全目标值，所以不进 safe_auto（不进「全部修复」）。
+  // 给一颗用户逐条点的单项按钮「让图例跟随曲线」（`user_choice`，ADR 0219 §四）：删图例项上的 handle_* 并写 binding = follow_source
+  // （只写 binding 修不好），与检查器「恢复跟随」共用 `legendModel.followSourcePlan`；只在写入后绑定指向这次核实的同一条曲线时
+  // 才有（`buildIssue` 校验，不满足回 none，点击仍定位到那一项）
+  'legend-style-mismatch': { category: 'color', context: 'document', fix: 'user_choice' },
   // ADR 0219 关系层（结论在 worker，预检只折叠）：「以哪边为准」由作者定，不给一键修复
   'errorbar-color-mismatch': { category: 'color', context: 'document', fix: 'none' },
   'condition-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
@@ -377,6 +380,7 @@ function resultOf(input: CanvasInput, documentId: string, spec: PreflightSpec): 
           subjectOf(doc, occ, manifestOf),
           profile,
           doc,
+          occ.objectId ? manifestOf(occ.objectId) : null,
         ),
       )
     }
@@ -391,6 +395,7 @@ function buildIssue(
   subject: IssueSubject,
   profile: PublicationProfile,
   doc: FigureDocument,
+  manifest: Manifest | null = null,
 ): ValidationIssue {
   const entry = ruleEntry(item.id)
   const base: ValidationIssue = {
@@ -404,6 +409,12 @@ function buildIssue(
     message: occ.message,
     technicalDetails: occ.detail,
     fixKind: 'none',
+  }
+  if (item.id === LEGEND_FOLLOW_RULE) {
+    // 「让图例跟随曲线」只在写入后图例项跟随的曲线就是这次核实的那一条时才有（ADR 0219 §四）：
+    // 0034 的编辑绑定可能是猜的，不能代替目标校验。通过了才把脚本原样的绑定带进详情，计划据此写
+    const target = legendFollowTarget(manifest, occ.gid ?? '', occ.detail.source_gid)
+    if (target) base.technicalDetails = { ...occ.detail, binding_default: target.bindingDefault }
   }
   // 目录说这条**可能**能修时才去算计划；算不出来就老实回 none——
   // 一颗按了没反应的「修复」按钮比没有按钮更坏
