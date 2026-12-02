@@ -1,0 +1,14 @@
+{
+ "version": 1,
+ "scripts": {
+  "fig1_kinetics.py": {
+   "entry": "main",
+   "cost": "medium",
+   "notes": "",
+   "stems": [
+    "Fig1_kinetics"
+   ],
+   "sha256": "7981861c591bd761aa633132dbd4ec19b6e4c522ab45e80ebfaab9e7bec282f1"
+  }
+ }
+}
