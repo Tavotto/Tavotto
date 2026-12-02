@@ -291,6 +291,19 @@ def _review_gone(ctx: Ctx) -> dict:
     )
 
 
+def _reference_attach_step(ctx: Ctx) -> dict | None:
+    """还没接收参考图 / 还没写结构清单：先接收参考图（路径让用户给，不编造）。"""
+    args = {k: ctx.args[k] for k in ("project_path", "layout", "canvas_id") if ctx.args.get(k)}
+    args.setdefault("project_path", "<项目目录>")
+    args.setdefault("layout", "<排版名>")
+    args["path"] = "<参考图文件路径>"
+    return tool_step(
+        "tavotto_reference_attach",
+        args,
+        "先接收参考图（用户给的文件，路径要在授权范围内），再写结构清单。",
+    )
+
+
 _WORKSPACE_ASK = "需要用户给出可用的工作区目录：请用户确认要用的目录（或在宿主里授权）后再试。"
 
 #: 码 → 构造器。构造器返回 None 表示「这次拿不到足够的上下文，不给 next」（比给错的好）。
@@ -304,6 +317,7 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
         "请在 Tavotto 打开对应的 R 图，在会话卡上点「允许 MCP 编辑」，完成后再重新打开这张图。"
     ),
     "no_project": _reopen,
+    "reference_not_attached": _reference_attach_step,
     "workspace_root_changed": _workspace_changed,
     "ambiguous_project": _session_choice,
     "stem_required": _stem_choice,
@@ -420,6 +434,14 @@ NO_NEXT: dict[str, str] = {
     "suggest_plan_applied": "这份方案已经应用过，要再改就重新出一份方案。",
     "suggest_native_unsupported": "这张图跑在真实 Python 里，不能先试渲染建议；逐条问过用户后直接 tavotto_apply_overrides。",
     "suggest_unavailable": "装着的 Tavotto 还没有建议待办能力，要用户升级后新开会话。",
+    # 参考图复刻（ADR 0223 §四）
+    "reference_unavailable": "装着的 Tavotto 还没有参考图复刻能力，要用户升级后新开会话。",
+    "reference_too_large": "参考图超过 10 MB 或像素太多；请用户先缩小（如导出成 1600 像素宽的 PNG）再给。",
+    "reference_unsupported": "参考图只收 PNG / JPG / WebP / SVG / PDF 首页；请用户换格式导出。",
+    "reference_unreadable": "这个文件读不出来（损坏、加密或太复杂），不是 Agent 能修的事；请用户换一张。",
+    "reference_svg_unsafe": "这个 SVG 含脚本、外链或不受支持的写法，引擎不执行也没打开；请用户换 PNG / JPG。",
+    "reference_outline_invalid": "结构清单写法不对，problems 逐条指出了哪一处；照工具说明改了再交。",
+    "reference_coverage_invalid": "交付说明没写全：每个组成部分都要交代状态，近似 / 没画要写原因；error 点名了缺的。",
     # 绘图会话「回到开始」（ADR 0223 §3.4）
     "nothing_to_rewind": "这次绘图会话里没写入过任何东西，没有可退的；不用回退。",
     "rewind_unavailable": "装着的 Tavotto 还没有绘图会话账本，要用户升级后新开会话；单步撤销仍可用 undo_token。",
