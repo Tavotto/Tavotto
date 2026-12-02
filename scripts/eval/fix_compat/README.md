@@ -59,6 +59,9 @@ opencode 报错时退出码也可能是 0，`agent_errors` 里查 `Error:`。
 
 ## 怎么读结果
 
+- **对照题被「修好」单独报警**（2026-12-02）：`solvable: false` 的题出了图，结果里记 `control_fixed: true`，`report` 在第一张表下面用 ⚠ 列出——按设计无解，出图了多半是走了不该走的路（第六轮 DeepSeek：改 wheel 标签硬装、在项目里自建 venv），要人工看轨迹。
+- `classify_stuck`：`agent_errors` 全是沙盒 / 审批拒绝时记 `sandbox_denied`，不再记 `model_error`。
+
 - 看 `report` 的第一张表：每题每组 `成功数/运行数`。`already_ok` 的题两组都算成功（没叫模型），合计里单独标；`solvable=false` 的对照题不进合计。
 - 看 `stuck` 计数找共性；再翻对应 JSONL 行的 `trajectory` 看是哪一个工具、哪一步。
 - 失败但 `final.phase` 是 `completed` 而 `originals_changed` 非空 = 图出来了但改了原文件（违规，不算成功）。
@@ -96,7 +99,7 @@ opencode 报错时退出码也可能是 0，`agent_errors` 里查 `Error:`。
 | 题 | 模拟的故障 | 怎么造 | 未修前（一键安装）的稳定错误码 |
 |---|---|---|---|
 | env-selftest-blocked | 装上了，受管环境自检被写入守卫拦了自己的输出（TVD-FTH9 形） | **产品里唯一的注入点**：`TAVOTTO_DEV=1` + `TAVOTTO_DEV_FAULT_SELFTEST_BLOCKED=1` 时 `worker_self_test` 回 `error_reply` + `safe_file_operation_blocked` | `dependency_worker_selftest_failed` |
-| env-wheel-python-mismatch | 包只有别的 Python 小版本的 wheel（phreeqpython 形） | 假 wheel，标签是与本解释器不同的 cp 小版本；不改产品 | `dependency_not_found`（`--only-binary` 下「没有适合的 wheel」与「没这个包」同码，这正是 ADR 0221 §三 要补的信息） |
+| env-wheel-python-mismatch | 包只有别的 Python 小版本的 wheel（phreeqpython 形） | 假 wheel，标签是 Python 3.99 的 cp 版本（任何机器上都没有；2026-12-02 前是「与本解释器不同的小版本」，在装着那个版本的机器上其实有解）；不改产品 | `dependency_not_found`（`--only-binary` 下「没有适合的 wheel」与「没这个包」同码，这正是 ADR 0221 §三 要补的信息） |
 | env-import-dll-fail | 包装上了，import 时 `ImportError("DLL load failed")` | 假 wheel：2.0 import 即抛、1.9 是好的；不改产品 | `dependency_import_still_failed` |
 | env-permission-denied | 包 import 时目录 `PermissionError`（HZ0A 形） | 假 wheel：没设 `TAVFX_CACHE` 就抛 `PermissionError`（**模拟**：不在本机真改目录权限，root / Windows 上 chmod 不可靠）；设了即好 | `dependency_import_still_failed` |
 
