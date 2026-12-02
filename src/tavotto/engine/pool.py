@@ -1204,6 +1204,13 @@ def recovery_params(exc: "WorkerError") -> dict:
         if fact.get("file"):
             params = {"file": str(fact["file"]), **params}
         return params
+    if exc.code == OS_POLICY_BLOCKED_CODE:
+        # 错误号 + 策略类别（闭集）+ 已过形状关的顶层模块名（可能没有）；不是路径、不是系统文案
+        fact = extra["os_policy_block"]
+        params = {"policy": str(fact["policy"]), "winerror": str(int(fact["winerror"]))}
+        if fact.get("module"):
+            params["module"] = str(fact["module"])
+        return params
     if exc.code == IMPORT_FOLDER_UNREADABLE_CODE:
         # 只有目录名（不是路径）；缺了就不发这个码（`unreadable_folder_error`）。`repair_token` 是不透明的服务端令牌
         # （`folderrepair`，仅 Windows 才有），前端凭它请求「修复权限」；它不是路径、也推不出路径
@@ -1859,6 +1866,30 @@ def foreign_abi_error(
             fact["ignore_token"] = token
     err = WorkerError(message, traceback_text, code=IMPORT_FOLDER_ABI_CODE)
     err.extra = {"foreign_abi_folder": fact}
+    return err
+
+
+def os_policy_block_error(message: str, traceback_text: str, extra=None) -> "WorkerError | None":
+    """worker / bridge 报来的结构化事实 `os_policy_block` → 错误；没有或畸形回 None（TVD-4H2M）。
+
+    Windows 的系统安全策略（智能应用控制 / WDAC / AppLocker）拒绝装载一个编译扩展：换 Python、装包（新装的同样没签名）、
+    装 VC++ 运行库、改脚本都必败。错误号必须在 `bridgeboot.OS_POLICY_WINERRORS` 里且 `policy` 与它对得上；模块名过形状关，
+    不合就不带（不因此丢掉整条事实）。原始消息与 traceback 原样保留。"""
+    given = extra.get("os_policy_block") if isinstance(extra, dict) else None
+    if not isinstance(given, dict):
+        return None
+    winerror = given.get("winerror")
+    if isinstance(winerror, bool) or not isinstance(winerror, int):
+        return None
+    policy = bridgeboot.OS_POLICY_WINERRORS.get(winerror)
+    if policy is None or given.get("policy") != policy:
+        return None
+    fact: dict = {"winerror": winerror, "policy": policy}
+    module = given.get("module")
+    if isinstance(module, str) and projectenv.valid_module_name(module):
+        fact["module"] = module
+    err = WorkerError(message, traceback_text, code=OS_POLICY_BLOCKED_CODE)
+    err.extra = {"os_policy_block": fact}
     return err
 
 
@@ -2521,6 +2552,9 @@ IMPORT_FOLDER_ABI_CODE = "import_folder_abi_mismatch"
 #: 脚本读的图片文件内容与扩展名不符（JPEG 存成了 `.png`，TVD-3MWS）：解码器按扩展名选、不嗅探内容，直接用 Python 跑同样失败。
 #: 不是运行方式 / 环境的问题，也不改脚本和图片：失败卡只说这条事实，用户换成真正的文件。
 IMAGE_FORMAT_MISMATCH_CODE = "image_format_mismatch"
+#: Windows 的系统安全策略（智能应用控制 / WDAC / AppLocker）拒绝装载脚本要用的编译扩展（TVD-4H2M，`bridgeboot.os_policy_block_facts`）。
+#: 换 Python / 装包 / 装系统组件 / 改脚本都必败：失败卡只如实说这一句，不再引向必败的修法。
+OS_POLICY_BLOCKED_CODE = "module_blocked_by_os_policy"
 
 #: 显式为**这个项目**挑的解释器失效时的稳定 code（U03，FO15 / FO16）。与
 #: `EXPLICIT_UNUSABLE_CODE` 分开：那条是全局设置 / 环境变量，这条是项目级（用户在依赖修复
@@ -2544,6 +2578,7 @@ ERROR_CODES = (
     IMPORT_FOLDER_UNREADABLE_CODE,
     IMPORT_FOLDER_ABI_CODE,
     IMAGE_FORMAT_MISMATCH_CODE,
+    OS_POLICY_BLOCKED_CODE,
     WRITE_OUTSIDE_ROOTS_CODE,
     # worker 直出位图超像素预算（`figcapture.check_export_raster`）：写回事务的 PNG 目标走到这里
     figcapture.EXPORT_RASTER_TOO_LARGE_CODE,
@@ -3798,6 +3833,11 @@ class EngineWorker:
             foreign.script_name = self.script_name
             foreign.python_source = getattr(self, "python_source", "") or ""
             return foreign
+        blocked = os_policy_block_error(msg, tb, err if isinstance(err, dict) else None)
+        if blocked is not None:
+            blocked.script_name = self.script_name
+            blocked.python_source = getattr(self, "python_source", "") or ""
+            return blocked
         unreadable = unreadable_folder_error(
             msg,
             tb,
@@ -4436,6 +4476,9 @@ def _worker_error(
     foreign = foreign_abi_error(message, traceback_text, extra, project=project)
     if foreign is not None:
         return foreign
+    blocked = os_policy_block_error(message, traceback_text, extra)
+    if blocked is not None:
+        return blocked
     unreadable = unreadable_folder_error(
         message, traceback_text, extra, project=project, python=python
     )

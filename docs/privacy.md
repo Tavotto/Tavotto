@@ -748,6 +748,7 @@ the plan step has said so.
   figure's elements as above (labels, editable properties with their current values,
   positions). Scripts, data, project files, paths and computer details are not sent
   in this step. Instructions with attached reference images skip the plan step.
+* **Notes on the "After" picture (Premium).** When you write notes on the "After" picture of a plan and press *Redo with notes*, the text of each note and the element, area or whole figure it points at, the table of elements as they look after the previous version, and a short list of what the previous version changed are sent to the AI connection you chose. If the plan edits the script, that figure's script (as the previous version left it) is sent with them, the same as asking the assistant to edit the script. Nothing is sent until you press the button.
 * **Editing drawn objects on the canvas.** When the assistant edits the text, arrows,
   shapes and paths drawn on the canvas (not the figures inside it), it sends the AI
   connection you chose a summary of those objects on the canvas: their text, positions,
