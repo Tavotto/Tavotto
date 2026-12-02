@@ -47,10 +47,12 @@ class Rendered:
         return rows if gid is None else next(r for r in rows if r["gid"] == gid)
 
 
-def _render(tmp: Path, body: str, files: dict | None = None, stem: str = "fig") -> Rendered:
+def _render(
+    tmp: Path, body: str, files: dict | None = None, stem: str = "fig", head: str = HEAD
+) -> Rendered:
     for name, text in (files or {}).items():
         (tmp / name).write_text(text, encoding="utf-8")
-    (tmp / "figure.py").write_text(HEAD + body, encoding="utf-8")
+    (tmp / "figure.py").write_text(head + body, encoding="utf-8")
     w = pool.one_shot("figure.py", str(tmp), "main")
     try:
         resp = w.ensure_built()
@@ -145,6 +147,41 @@ def test_barh_swaps_axes_and_step_goes_through_plot(tmp_path):
     assert bar["y"]["name"] == "Dose" and bar["x"]["name"] == "Effect"
     step = next(x for x in r.series() if "lines" in x["gid"])
     assert step["x"]["name"] == "Dose" and step["y"]["name"] == "Effect"
+
+
+@needs_worker
+def test_dict_data_keys_without_pandas(tmp_path):
+    """`data=` 字典的列名不依赖 pandas / xarray（Codex P2）：脚本不 import pandas 也认得出。"""
+    head = (
+        "import matplotlib\nmatplotlib.use('Agg')\nimport matplotlib.pyplot as plt\n"
+        "import numpy as np\n\n\ndef main():\n"
+    )
+    body = (
+        "    d = {'Time (s)': np.arange(4.0), 'Signal (mV)': np.arange(4.0) ** 2}\n"
+        "    fig, ax = plt.subplots()\n    ax.plot('Time (s)', 'Signal (mV)', data=d)\n" + SAVE
+    )
+    r = _render(tmp_path, body, head=head)
+    row = r.series("axes_0.lines_0")
+    assert row["x"]["name"] == "Time" and row["x"]["unit"] == "s"
+    assert row["y"]["name"] == "Signal" and row["y"]["unit"] == "mV"
+
+
+@needs_worker
+def test_single_series_with_format_string(tmp_path):
+    """`plot(series, "r--")` 是 (y, fmt) 单参数形式，照样认（Codex P2）；后面再跟一组 (x, y) 也对得上。"""
+    body = (
+        "    s = pd.Series([1.0, 3.0, 2.0], name='Signal (mV)')\n"
+        "    x = pd.Series([0.0, 1.0, 2.0], name='Time (s)'); y = pd.Series([2.0, 1.0, 0.0], name='Ref')\n"
+        "    fig, ax = plt.subplots()\n    ax.plot(s, 'r--')\n    ax.plot(x, y, 'k-', x, s)\n"
+        + SAVE
+    )
+    r = _render(tmp_path, body)
+    first = r.series("axes_0.lines_0")
+    assert "x" not in first or not first.get("x")
+    assert first["y"] == {"name": "Signal", "unit": "mV"}
+    assert r.series("axes_0.lines_1")["y"]["name"] == "Ref"
+    assert r.series("axes_0.lines_2")["y"]["name"] == "Signal"
+    assert r.series("axes_0.lines_2")["x"]["name"] == "Time"
 
 
 @needs_worker

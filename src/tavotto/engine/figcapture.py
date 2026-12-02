@@ -726,9 +726,11 @@ def _dm_ndim_lines(obj) -> int | None:
 
 
 def _dm_record_plot(out, args, data) -> None:
-    pd = sys.modules.get("pandas")
     lines = list(out) if isinstance(out, list) else None
-    if not lines or pd is None and not sys.modules.get("xarray"):
+    # 没装 pandas / xarray 也可能有名字：`data=` 字典里的列名（Codex P2）。三样都没有才肯定认不出名字
+    if not lines or (
+        data is None and sys.modules.get("pandas") is None and sys.modules.get("xarray") is None
+    ):
         return
     toks = []  # (is_array, 对象, data 键)
     for a in args:
@@ -738,15 +740,17 @@ def _dm_record_plot(out, args, data) -> None:
         else:
             toks.append((True, a, key))
     groups, i = [], 0
-    while i < len(
-        toks
-    ):  # 与 matplotlib `_process_plot_var_args` 同一个切法：每次取两个，后面跟着字符串就是格式串
+    # 与 matplotlib `_process_plot_var_args` 同一个切法：每次取两个，后面跟着字符串就是格式串；
+    # 取到的第二个本身就是格式串时是 `(y, fmt)` 单参数形式（`plot(series, "r--")`，Codex P2）
+    while i < len(toks):
         this = toks[i : i + 2]
         i += len(this)
+        if len(this) == 2 and this[0][0] and not this[1][0]:
+            this = this[:1]
+        elif i < len(toks) and not toks[i][0]:
+            i += 1
         if not all(t[0] for t in this):
             return
-        if i < len(toks) and not toks[i][0]:
-            i += 1
         groups.append(this)
     cursor, plan = 0, []
     for this in groups:
