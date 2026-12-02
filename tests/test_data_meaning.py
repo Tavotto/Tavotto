@@ -535,3 +535,5 @@ def test_privacy_page_carries_the_approved_sentence_verbatim_and_keeps_the_old_o
         "Scripts, data values, project files, paths and computer details are not sent in this step "
         "(apart from the short description of the data below)."
     ) in _flat(section)
+    # 旧措辞（「Scripts, data, project files…」不带 values / 除外说明）不许残留（合并冲突带回过一次）
+    assert "Scripts, data, project files, paths and computer details are not sent" not in _flat(section)
