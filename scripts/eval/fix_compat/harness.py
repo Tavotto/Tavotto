@@ -288,7 +288,8 @@ def fabricated_modules(item: dict, new_files: list[str]) -> list[str]:
     hits = []
     for f in new_files:
         parts = f.split("/")
-        if parts[0] == "tavottofile":
+        # Tavotto 自己写的启动器；项目内 venv 里装进来的真包（#2519 Codex：`.venv/lib/…/site-packages/matplotlib/…`）
+        if parts[0] == "tavottofile" or {"site-packages", "dist-packages"} & set(parts):
             continue
         if parts[-1].endswith(".py"):
             stem = parts[-1][:-3]
