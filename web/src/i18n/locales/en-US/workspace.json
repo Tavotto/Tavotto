@@ -1931,6 +1931,8 @@
         "read_run_report": "Reading the run report",
         "read_environment_checks": "Reading environment checks",
         "run_environment_selftest": "Re-running the environment check",
+        "read_r_environment": "Checking the R setup",
+        "run_r_selftest": "Checking that R can load the required packages",
         "read_file": "Reading a file",
         "list_dir": "Reading a folder",
         "find_files": "Finding files",

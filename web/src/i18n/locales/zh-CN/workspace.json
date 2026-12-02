@@ -1850,6 +1850,8 @@
         "read_run_report": "正在查看运行报告",
         "read_environment_checks": "正在查看环境自检记录",
         "run_environment_selftest": "正在重做环境自检",
+        "read_r_environment": "正在查看 R 环境",
+        "run_r_selftest": "正在检查 R 能否加载所需的包",
         "read_file": "正在查看文件",
         "list_dir": "正在查看文件夹",
         "find_files": "正在查找文件",
