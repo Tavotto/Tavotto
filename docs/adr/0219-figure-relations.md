@@ -152,7 +152,7 @@
 
 > * **What the data means.** To help the assistant check that the figure says what the data is, the plan request also carries a short description of the data behind each curve, worked out on your computer from the figure's script and the data files it reads: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values (for example, divides by the maximum). The data values themselves are not sent.
 
-同节 *What is sent for the plan* 里「Scripts, data, project files, paths and computer details are not sent in this step」与上条矛盾，改动措辞须先给维护者看。
+同节 *What is sent for the plan* 那句相应改为（维护者 2026-12-02 批准）：「Scripts, data values, project files, paths and computer details are not sent in this step (apart from the short description of the data below).」
 
 ## 后果
 

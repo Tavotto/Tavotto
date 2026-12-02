@@ -529,9 +529,9 @@ def test_privacy_page_carries_the_approved_sentence_verbatim_and_keeps_the_old_o
     privacy = (ROOT / "docs/privacy.md").read_text(encoding="utf-8")
     section = privacy.split("## Change plans in the assistant", 1)[1].split("\n## ", 1)[0]
     assert approved in _flat(section)
-    # 放在 *What is sent for the plan* 之后；那一条自己不改
+    # 放在 *What is sent for the plan* 之后；那一条的措辞维护者 2026-12-02 批过（「数据的数值」+ 除外说明）
     assert section.index("What the data means") > section.index("What is sent for the plan")
     assert (
-        "Scripts, data, project files, paths and computer details are not sent in this step."
-        in _flat(section)
-    )
+        "Scripts, data values, project files, paths and computer details are not sent in this step "
+        "(apart from the short description of the data below)."
+    ) in _flat(section)
