@@ -3110,6 +3110,20 @@ def test_index_busts_the_poisoned_asset_cache(client, tmp_path, monkeypatch):
     assert r.headers.get("Cache-Control") == "no-cache"
 
 
+def test_index_for_the_onboarding_stage_does_not_clear_the_cache(client, tmp_path, monkeypatch):
+    """新手引导的舞台（`/?stage=1`，ADR 0229 §2）是外层已经开着的页面嵌进来的同一份 index：它不发 Clear-Site-Data，
+    否则每开一次舞台就把外层与舞台的资产缓存一起清掉。只认 `stage=1`；别的查询串照旧清。"""
+    (tmp_path / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    monkeypatch.setattr(m, "WEB_DIST", tmp_path)
+
+    r = client.get("/?stage=1")
+    assert r.status_code == 200
+    assert "Clear-Site-Data" not in r.headers
+    assert r.headers.get("Cache-Control") == "no-cache"
+    for q in ("/?stage=0", "/?stage=true", "/?pj=abc"):
+        assert client.get(q).headers.get("Clear-Site-Data") == '"cache"', q
+
+
 # ---------------- 一次性 replay worker：kill 之后没 reap，目录就删不掉 --------
 # run 32937999297（merge_group / windows-latest / 3.13）：Windows 全量 pytest
 # 里四条写回用例集体炸在 `_replay-…-fig_cbar.py` 上——那是**上一个测试文件**

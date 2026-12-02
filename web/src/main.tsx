@@ -1,115 +1,12 @@
-import { StrictMode } from 'react'
-import { createRoot } from 'react-dom/client'
-import { App } from './App'
-import { installConsoleCapture } from './diagnostics/detail'
-import { installUnexpectedErrorCapture } from './lib/unexpectedErrors'
-import { ErrorBoundary } from './components/ErrorBoundary'
-import { WindowControls } from './components/WindowControls'
-import { IconProvider } from './components/ui/Icon'
-import { installIconMotion } from './components/ui/iconMotion'
-import { bootstrapDesktopSession, dragRegionProps, setDesktopMenuLocale, windowChrome } from './lib/desktop'
-import { currentLocale, i18n, initI18n, t } from './i18n'
-import { installInputModality } from './lib/inputModality'
-import { applyTheme } from './lib/theme'
-import { useUiStore } from './store/uiStore'
+/**
+ * 主入口只做分流（ADR 0229 §2）：
+ * - `/?stage=1`：新手引导右侧的舞台（同源 iframe）。`onboardingStage/entry` 先同步装隔离层、再动态加载舞台；
+ * - 其余：应用本身（`appMain.tsx`）。
+ * 两边都是动态加载：正常打开应用时，舞台的代码与夹具一个字节都不下载；舞台里也不会先求值应用入口的副作用
+ * （会话交换、遥测、桌面菜单……）。
+ */
+// 全局样式随入口本身链接在 index.html 上（应用与舞台都用它，首帧之前就位；只是 CSS，不求值任何应用模块）
 import './index.css'
 
-// i18n 必须在挂载 React **之前**就位：下面那个「桌面会话建立失败」的页面
-// 根本走不到 React，它也得有翻译。
-// 「发送问题反馈」的 console 环（ADR 0118 修订）：越早装越好，启动期的报错也要进环。只写内存。
-installConsoleCapture()
-// 意外错误卡的来源（订阅上面那一份 window 监听 + 引擎 500 出口）；卡片只在「发送问题反馈」开着时才会出现
-installUnexpectedErrorCapture()
-// 图标微动效（ADR 0156）：点按钮 / 指针进按钮时播按钮里那枚图标的动作，委托在 document 上只装一次
-installIconMotion()
-initI18n()
-document.documentElement.lang = currentLocale()
-
-// 外观（设置 › 通用 › 外观）：首帧之前的那一次落点在 index.html <head> 的同步脚本里（这个模块是延迟执行的，
-// 跑到这里时浏览器可能已经画过一帧）；这里是对账——以 uiStore 读出的偏好为准再落一次。
-// 下面那个不经 React 的「会话建立失败」页也读同一套 CSS 变量（宪法第二十八节）
-applyTheme(useUiStore.getState().theme)
-// 输入方式：指针操作之后程序化挪焦点不画键盘焦点环（`lib/inputModality`、index.css）
-installInputModality()
-
-// 原生菜单的文案在壳里另有一份（Rust 在 webview 起来之前就要建菜单）。
-// 这条通知**放在这儿而不是放进 `@/i18n`**：i18n 模块被 store / lib / 单测到处
-// import，让它反过来依赖 `lib/desktop` 会绕成环。浏览器模式下这两句都是 no-op。
-// 头一次是**汇报**当前生效的语言（可能只是跟随系统），后面每一次
-// languageChanged 都来自用户在设置里换语言（`setLocale` 是唯一入口）——
-// 只有后者算「亲手选的」，壳据此决定要不要把它记成跨重启的偏好。
-void setDesktopMenuLocale(currentLocale())
-i18n.on('languageChanged', (lng) => void setDesktopMenuLocale(lng, true))
-
-const rootEl = document.getElementById('root')!
-
-// Windows 无框窗口（窗框 menu-button）右上角的窗口按钮：单独一个根——会话失败页 / 崩溃页取代
-// #root 里的整棵树时，最小化 / 关闭也得还在
-if (windowChrome() === 'menu-button') {
-  const controlsEl = document.createElement('div')
-  document.body.append(controlsEl)
-  createRoot(controlsEl).render(
-    <StrictMode>
-      <IconProvider>
-        <WindowControls />
-      </IconProvider>
-    </StrictMode>,
-  )
-}
-
-// 桌面模式先换会话（fragment nonce → HttpOnly cookie）再挂载：store 一挂载就会
-// 发 API，会话没建立时全是 401。浏览器模式下 bootstrap 立即返回 skipped。
-void bootstrapDesktopSession().then((r) => {
-  if (r === 'failed' || r === 'unauthenticated') {
-    // 极少数情况（nonce 被吃掉/重复使用，或没有会话的手敲地址）：
-    // 给出可操作的提示而不是白屏 + 一串 401
-    // 不经 React（会话都没有，React 树里的 store 一挂上就是一串 401），但外观照样走 token：
-    // 与崩溃页同一副——panel 圆角、对话框投影、17 / 600 标题、13 正文、一颗主按钮「重新加载」
-    const div = document.createElement('div')
-    div.setAttribute('data-boot-failure', '')
-    // 桌面主窗口没有可拖的系统标题栏（窗框 overlay / menu-button）：这一页取代了整棵树，空白处得是拖动区，否则窗口拖不动（Codex #994）
-    for (const [k, v] of Object.entries(dragRegionProps('self'))) div.setAttribute(k, v)
-    div.setAttribute(
-      'style',
-      'display:flex;height:100%;align-items:center;justify-content:center;padding:16px;' +
-        'background:var(--color-bg);font-family:var(--font-sans)',
-    )
-    const card = document.createElement('div')
-    card.setAttribute('role', 'alert')
-    card.setAttribute(
-      'style',
-      'display:flex;flex-direction:column;gap:16px;width:420px;max-width:100%;padding:20px;' +
-        'border-radius:var(--radius-panel);background:var(--color-surface);box-shadow:var(--shadow-dialog)',
-    )
-    const body = document.createElement('p')
-    body.setAttribute('style', 'margin:0;font-size:13px;line-height:1.6;color:var(--color-ink-2)')
-    body.textContent =
-      r === 'unauthenticated'
-        ? t('boot.sessionUnauthenticated', { ns: 'workspace' })
-        : t('boot.desktopSessionFailed', { ns: 'workspace' })
-    const reload = document.createElement('button')
-    reload.type = 'button'
-    reload.setAttribute('data-boot-reload', '')
-    reload.textContent = t('actions.reload')
-    reload.setAttribute(
-      'style',
-      'align-self:flex-end;height:32px;padding:0 14px;border:0;border-radius:9999px;' +
-        'font:13px var(--font-sans);background:var(--color-ink);color:var(--color-surface)',
-    )
-    reload.addEventListener('click', () => location.reload())
-    card.append(body, reload)
-    div.append(card)
-    rootEl.replaceChildren(div)
-    return
-  }
-  createRoot(rootEl).render(
-    <StrictMode>
-      <ErrorBoundary diagnostics>
-        {/* 图标默认档在根上给（Icon.tsx）：不写 size 的图标拿到 14px / 1.75 描边 */}
-        <IconProvider>
-          <App />
-        </IconProvider>
-      </ErrorBoundary>
-    </StrictMode>,
-  )
-})
+if (new URLSearchParams(window.location.search).get('stage') === '1') void import('./onboardingStage/entry')
+else void import('./appMain')

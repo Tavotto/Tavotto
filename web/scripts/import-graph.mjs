@@ -206,7 +206,7 @@ export function cycles(graph) {
 
 /** 层按目录认；规则：(from 层, to 层) 不许有运行时边。 */
 export const LAYERS = {
-  entry: (n) => n === 'src/main.tsx' || n === 'src/App.tsx' || n === 'src/playground/main.tsx' || n === 'src/mcp/main.tsx',
+  entry: (n) => n === 'src/main.tsx' || n === 'src/appMain.tsx' || n === 'src/App.tsx' || n === 'src/playground/main.tsx' || n === 'src/mcp/main.tsx',
   types: (n) => n.startsWith('src/types/'),
   lib: (n) => n.startsWith('src/lib/'),
   store: (n) => n.startsWith('src/store/'),
