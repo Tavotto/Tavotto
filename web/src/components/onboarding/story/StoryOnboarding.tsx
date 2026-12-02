@@ -372,7 +372,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure }:
   useEffect(() => {
     if (step === 'assistant' && useLicenseStore.getState().status === null) void useLicenseStore.getState().load()
   }, [step])
-  const taskTier = useTaskTier()
+  const taskTier = useTaskTier(proVisible)
   // 连接区此刻在哪一层（收起成「已连接」一行时算第一层）：第三层里表单的「连接」是唯一实心按钮，主按钮让位；高级版那一层不出外发说明
   const [connectLayer, setConnectLayer] = useState<LayerKind>('root')
 
@@ -941,20 +941,20 @@ function ConnectArea({ connected, pro, onLayerChange }: { connected: string | nu
 }
 
 /** 四件事的高度档：按窗口高度（媒体查询）。没有 `matchMedia` 的环境（老内核、jsdom）按最高一档处理 */
-function useTaskTier(): TaskTier {
+function useTaskTier(proRow: boolean): TaskTier {
   const read = () => {
     const mm = typeof window !== 'undefined' && typeof window.matchMedia === 'function' ? window.matchMedia.bind(window) : null
-    return taskTierOf((q) => mm?.(q).matches ?? false)
+    return taskTierOf((q) => mm?.(q).matches ?? false, proRow)
   }
   const [tier, setTier] = useState<TaskTier>(read)
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return
     const on = () => setTier(read())
     on()
-    const lists = [window.matchMedia(TASK_TIER_QUERY.names), window.matchMedia(TASK_TIER_QUERY.row)]
+    const lists = [TASK_TIER_QUERY.names, TASK_TIER_QUERY.namesPro, TASK_TIER_QUERY.row].map((q) => window.matchMedia(q))
     lists.forEach((l) => l.addEventListener?.('change', on))
     return () => lists.forEach((l) => l.removeEventListener?.('change', on))
-  }, [])
+  }, [proRow]) // eslint-disable-line react-hooks/exhaustive-deps
   return tier
 }
 

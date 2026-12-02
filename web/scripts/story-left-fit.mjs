@@ -39,7 +39,7 @@ const SIZES = (process.env.STORY_SIZES ?? '1024x680,1280x800,1440x900,1024x600,1
   return { w, h }
 })
 /** 与 `storyModel.ts` 的 TASK_TIER_QUERY 同一组阈值 */
-const tierFor = (h) => (h <= TIER_ROW ? 'row' : h <= TIER_NAMES ? 'names' : 'full')
+const tierFor = (h) => (h <= TIER_ROW ? 'row' : h <= (process.env.STORY_PRO === '0' || !FAKE ? TIER_NAMES : TIER_NAMES_PRO) ? 'names' : 'full')
 
 const LICENSE_ON = process.env.STORY_PRO === '0' ? { enabled: false } : { enabled: true, licensed: false, state: 'none', features: [], exp: null, email_hint: '', needs_refresh: false }
 
@@ -53,7 +53,8 @@ async function fakeCaps(page, connected = false) {
     .then((caps) => ({ ...caps, data_figure_enabled: process.env.STORY_DATA_FIGURE !== '0' }))
 }
 /** 阈值从源码里读（`storyModel.ts` 的 TASK_TIER_QUERY），不在这里抄第二份 */
-let TIER_NAMES = 859
+let TIER_NAMES = 799
+let TIER_NAMES_PRO = 859
 let TIER_ROW = 719
 
 async function walkToAssistant(page) {
@@ -177,13 +178,14 @@ async function measure(page) {
 {
   const { readFileSync } = await import('node:fs')
   const src = readFileSync(new URL('../src/components/onboarding/story/storyModel.ts', import.meta.url), 'utf8')
-  const m = /TASK_TIER_QUERY\s*=\s*\{\s*names:\s*'\(max-height:\s*(\d+)px\)',\s*row:\s*'\(max-height:\s*(\d+)px\)'/.exec(src)
+  const m = /TASK_TIER_QUERY\s*=\s*\{\s*names:\s*'\(max-height:\s*(\d+)px\)',\s*namesPro:\s*'\(max-height:\s*(\d+)px\)',\s*row:\s*'\(max-height:\s*(\d+)px\)'/.exec(src)
   if (!m) {
     console.error('读不到 storyModel.ts 的 TASK_TIER_QUERY')
     process.exit(2)
   }
   TIER_NAMES = Number(m[1])
-  TIER_ROW = Number(m[2])
+  TIER_NAMES_PRO = Number(m[2])
+  TIER_ROW = Number(m[3])
 }
 
 const browser = await chromium.launch()

@@ -337,10 +337,15 @@ export function assistantTasksOf(enabled: Readonly<Record<AssistantTaskRequires,
  * 阈值按 1024 × 680（桌面窗口的最小尺寸）下左栏的排版算：标题三行、连接区四行（高级版开着时）、主按钮与重播一行。
  */
 export type TaskTier = 'full' | 'names' | 'row'
-export const TASK_TIER_QUERY = { names: '(max-height: 859px)', row: '(max-height: 719px)' } as const
-export function taskTierOf(matches: (query: string) => boolean): TaskTier {
+/**
+ * 四件事的高度档（第一层的外发说明可见优先，四件事让位）：窗口高度 ≤ `names` 时藏说明只留名称，≤ `row` 时收成一行。
+ * 连接区第一层多出高级版那一行（收款入口打开时）要多让一行的高度：`namesPro` 代替 `names`。
+ * 阈值由 `web/scripts/story-left-fit.mjs` 实测定：默认窗口 1280×860 与 1280×800（没有高级版行）都带说明。
+ */
+export const TASK_TIER_QUERY = { names: '(max-height: 799px)', namesPro: '(max-height: 859px)', row: '(max-height: 719px)' } as const
+export function taskTierOf(matches: (query: string) => boolean, proRow = false): TaskTier {
   if (matches(TASK_TIER_QUERY.row)) return 'row'
-  if (matches(TASK_TIER_QUERY.names)) return 'names'
+  if (matches(proRow ? TASK_TIER_QUERY.namesPro : TASK_TIER_QUERY.names)) return 'names'
   return 'full'
 }
 /** 这一档怎么排：几列、带不带说明。四格两两成行；三格（第一格不列时）也是两列（2 + 1，不排成与连接区同构的一列）；`row` 档排成一行 */
