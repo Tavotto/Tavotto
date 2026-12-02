@@ -25,9 +25,14 @@
 - 免费：示意图框 + 文字 + 箭头 / 形状。复刻免费用户的参考图，只能得到这些的近似——**如实说**（`edition.scope` 有现成的话）。
 - 用到部件语法图元（`glyph` / 现写配方 / `embed`）的算高级版：没有授权时 plan 整批回 `pro_required`（和平时一样，不绕过、也不改用一堆椭圆「冒充」图元，除非用户明说只要免费的）。
 
-## 风格（样式变量还没上）
+## 风格：统一成画布的样式变量（缺省），或保留参考配色
 
-「映射到当前画布的样式变量」「保留参考配色」这一层要等第 3 期样式变量合入。现在：把风格线索（线宽、颜色、填充、圆角、有没有渐变）写进清单的 `style`，画的时候用你已经会用的缺省调色板；参考图里没复刻出来的风格（渐变、手绘感……）写进 `style_gaps`，不要假装复刻了。
+- **缺省**：对象逐个写 `role`（`membrane` / `membrane_protein` / `soluble` / `nucleic` / `organelle` / `accent`，箭头 `arrow`，文字 `text`，示意图框 `container`），或 `style: {字段: {"ref": "路径"}}`，**不写死颜色**；
+  这样复刻结果的颜色、线宽、圆角、字号都跟当前画布 / 示意图框的样式变量一致，改变量全图跟着变。清单 `style.line_weight`（`thin` / `normal` / `bold`）与 `style.corner_size`（`small` / `medium`）只用来**挑 token**（`stroke.thin` …、`radius.small` …），**不要**因为参考图线更粗就去改变量或写字面值。
+- **保留参考图的配色**（用户明说才用）：清单里 `style.keep_reference_palette: true`，并给 `style.palette_map`：`[{role, fill?, line?, stroke?}]`（你从参考图里挑出的主色，对应到哪个角色；`palette` 列出参考图里看到的主色，没对上角色的会在交付说明里点名）。
+  `tavotto_reference_outline` 回包的 `style_plan.frame_tokens` 就是落成**示意图框级覆盖**的值：新建框时放进框条目的 `tokens`，已有的框用 `set_tokens {frame: 框名, tokens: frame_tokens.values}`。**只改这个框**：框外与画布的样式变量不受影响，画布之后改变量，这个框也不跟着变；对象仍逐个写 `role`。不要把颜色写死到对象上。
+- 交付回包 `style` 与 `honesty_note` 会写明实际用了哪套（`palette_used`: `canvas` / `reference`）、框级覆盖是否真的落到了画布上（`frame_override_applied`）、哪些颜色没对上角色（`unmatched_colors`）。要保留配色却没写框级覆盖，如实回 `canvas`，别说成保留了。
+- 渐变、手绘感这类样式变量表达不了的，仍写进 `style_gaps`，不要假装复刻了。
 
 ## 不做的事
 

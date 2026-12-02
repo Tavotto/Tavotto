@@ -8146,6 +8146,17 @@ def reference_outline(
         raise BridgeError(
             "这幅图还没有接收参考图：先调 tavotto_reference_attach。", code="reference_not_attached"
         )
+    # 样式映射（接 3a / 3b 样式变量）：旧引擎没有 `style_plan` 也不认这三个新键——去掉它们、只把风格线索记在清单里，其余流程照旧
+    style_mapped = hasattr(ri, "style_plan")
+    if not style_mapped and isinstance(outline, dict) and isinstance(outline.get("style"), dict):
+        outline = {
+            **outline,
+            "style": {
+                k: v
+                for k, v in outline["style"].items()
+                if k not in ("palette_map", "line_weight", "corner_size")
+            },
+        }
     clean, problems = ri.validate_outline(outline)
     if problems:
         raise BridgeError(
@@ -8154,7 +8165,19 @@ def reference_outline(
             problems=problems[:20],
         )
     view = ds.set_outline(dkey, clean)
-    return {"reference": view, "drawing": _drawing_status(ds, dkey)}
+    out = {"reference": view, "drawing": _drawing_status(ds, dkey)}
+    if style_mapped:
+        try:
+            out["style_plan"] = ri.style_plan(clean)
+        except Exception as exc:  # noqa: BLE001 — 样式变量表读不了 / 值不合：清单照记，映射退回「只记在清单里」，如实说
+            out["style_plan"] = {
+                "palette": "canvas",
+                "frame_tokens": None,
+                "unavailable": str(exc.__class__.__name__),
+            }
+    else:
+        out["style_plan"] = {"palette": "canvas", "frame_tokens": None, "recorded_only": True}
+    return out
 
 
 def reference_finish(
@@ -8192,6 +8215,14 @@ def reference_finish(
         _raise_reference(exc)
     out["outline"] = outline
     out["drawing"] = st
+    if hasattr(ri, "style_report"):
+        try:
+            la = _optional_engine("layoutannotate")
+            canvas = la._canvas(la.open_layout(project, layout).doc, canvas_id) if la else None  # noqa: SLF001
+            out["style"] = ri.style_report(outline, canvas)
+            out["honesty_note"] = out["honesty_note"] + out["style"]["note"]
+        except Exception:  # noqa: BLE001 — 样式说明是补充：读不出来就不写，不让交付失败
+            pass
     return out
 
 

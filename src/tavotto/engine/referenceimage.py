@@ -15,8 +15,10 @@
   产出 `not_replicated` 与一句人话 `honesty_note`，另带免费 / 高级版口径（沿用 `mechanism.licensed()`，不新造判定）。
 - **不做位图描摹 / 自动矢量化**（§4.2）：这里没有任何把图转成路径的东西。
 
-样式映射（「默认映射到当前画布的样式变量 / 保留参考配色」，§4.1 第 6 步）依赖第 3 期样式变量，尚未合入：清单的 `style` 里先记下风格线索与
-`keep_reference_palette` 的选择，样式变量合入后再接一层薄的映射；现在不碰样式变量。
+**样式映射**（§4.1 第 6 步，接第 3 期样式变量，`style_plan` / `style_report`）：缺省**不改任何样式变量**——复刻产物按角色写（`role` / `{ref}`），颜色、线宽、圆角、字号都跟当前画布 / 示意图框的样式变量一致；
+清单 `style.line_weight` / `corner_size` 只是挑 token（`stroke.thin|normal|bold`、`radius.small|medium`），不写逐对象字面值。用户要「保留参考图的配色」（`keep_reference_palette: true`）时，
+Agent 在 `style.palette_map` 里给出「角色 → 参考图里的色值」，引擎只校验（路径与值都过 `styletokens.check_value`）并落成**示意图框级覆盖**（框条目的 `tokens` 或 `set_tokens.frame`），
+对象仍逐个引用角色；`style.palette` 里列了却没对上任何角色的颜色，在交付说明里点名。
 """
 
 from __future__ import annotations
@@ -455,16 +457,100 @@ def compose_sheet(ref_png: bytes, render_png: bytes, cell: int = SHEET_CELL) -> 
 MAX_PARTS = 60
 MAX_CONNECTIONS = 80
 MAX_TEXTS = 60
-_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+_HEX = re.compile(r"#[0-9a-fA-F]{6}")
 _PART_KEYS = {"name", "count", "position", "inside", "note"}
 _CONN_KEYS = {"from", "to", "kind", "label"}
 _TEXT_KEYS = {"text", "near"}
-_STYLE_KEYS = {"line", "fill", "palette", "corner", "gradient", "keep_reference_palette", "note"}
+_STYLE_KEYS = {
+    "line",
+    "fill",
+    "palette",
+    "corner",
+    "gradient",
+    "keep_reference_palette",
+    "note",
+    "palette_map",
+    "line_weight",
+    "corner_size",
+}
+LINE_WEIGHTS = ("thin", "normal", "bold")
+CORNER_SIZES = ("small", "medium")
+MAX_PALETTE_MAP = 12
 _TOP_KEYS = {"parts", "connections", "texts", "style"}
 
 
 def _s(v: object, limit: int) -> str | None:
     return v.strip() if isinstance(v, str) and 0 < len(v.strip()) <= limit else None
+
+
+#: 清单里 `palette_map` 能写的角色 → {字段: 样式变量路径}（引擎的 `styletokens` 里的角色与中性槽）
+_NEUTRAL_PATHS = {
+    "arrow": {"line": "arrow.line"},
+    "arrow_accent": {"line": "arrow.accent"},
+    "text": {"line": "text.color"},
+    "container": {
+        "fill": "container.fill",
+        "line": "container.line",
+        "stroke": "container.stroke",
+    },
+}
+_BASE_ROLES = ("membrane", "membrane_protein", "soluble", "nucleic", "organelle", "accent")
+
+
+def _role_paths(role: str) -> dict[str, str] | None:
+    if role in _BASE_ROLES:
+        return {
+            "fill": f"roles.{role}.fill",
+            "line": f"roles.{role}.line",
+            "stroke": f"roles.{role}.stroke",
+        }
+    return _NEUTRAL_PATHS.get(role)
+
+
+def _check_palette_map(raw: object) -> tuple[list[dict], list[str]]:
+    """`style.palette_map`：`[{role, fill?, line?, stroke?}]`——角色必须是已知角色，颜色 `#RRGGBB`，线宽 pt 在样式变量允许的范围，至少给一项；角色不重复。"""
+    if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_PALETTE_MAP:
+        return [], [
+            f"style.palette_map 要是 1–{MAX_PALETTE_MAP} 条 {{role, fill?, line?, stroke?}}"
+        ]
+    problems: list[str] = []
+    out: list[dict] = []
+    seen: set[str] = set()
+    for i, e in enumerate(raw):
+        if not isinstance(e, dict) or set(e) - {"role", "fill", "line", "stroke"}:
+            problems.append(f"style.palette_map[{i}] 只许 role / fill / line / stroke")
+            continue
+        role = e.get("role")
+        paths = _role_paths(role) if isinstance(role, str) else None
+        if paths is None:
+            problems.append(f"style.palette_map[{i}].role「{role}」不是已知角色")
+            continue
+        if role in seen:
+            problems.append(f"style.palette_map 里角色「{role}」重复")
+            continue
+        seen.add(role)
+        item: dict = {"role": role}
+        for field in ("fill", "line", "stroke"):
+            if field not in e:
+                continue
+            v = e[field]
+            if field not in paths:
+                problems.append(f"style.palette_map[{i}]：角色「{role}」没有 {field}")
+            elif field == "stroke":
+                if isinstance(v, bool) or not isinstance(v, int | float) or not 0.05 <= v <= 20.0:
+                    problems.append(f"style.palette_map[{i}].stroke 要是 0.05–20 的线宽（pt）")
+                else:
+                    item[field] = float(v)
+            elif isinstance(v, str) and _HEX.fullmatch(v):
+                item[field] = v.upper()
+            else:
+                problems.append(f"style.palette_map[{i}].{field} 要是 #RRGGBB 颜色")
+        if len(item) == 1:
+            problems.append(
+                f"style.palette_map[{i}]：角色「{role}」要至少给 fill / line / stroke 一项"
+            )
+        out.append(item)
+    return out, problems
 
 
 def validate_outline(raw: object) -> tuple[dict, list[str]]:
@@ -589,11 +675,27 @@ def validate_outline(raw: object) -> tuple[dict, list[str]]:
                 style[k] = v
             else:
                 problems.append(f"style.{k} 要是 true / false")
+        elif k == "palette_map":
+            clean_map, map_problems = _check_palette_map(v)
+            if map_problems:
+                problems.extend(map_problems)
+            else:
+                style[k] = clean_map
+        elif k == "line_weight":
+            if v in LINE_WEIGHTS:
+                style[k] = v
+            else:
+                problems.append("style.line_weight 要是 thin / normal / bold")
+        elif k == "corner_size":
+            if v in CORNER_SIZES:
+                style[k] = v
+            else:
+                problems.append("style.corner_size 要是 small / medium")
         elif k == "palette":
             if (
                 isinstance(v, list)
                 and 1 <= len(v) <= 8
-                and all(isinstance(c, str) and _HEX.match(c) for c in v)
+                and all(isinstance(c, str) and _HEX.fullmatch(c) for c in v)
             ):
                 style[k] = [c.upper() for c in v]
             else:
@@ -728,3 +830,91 @@ def edition(*, licensed: bool, used_pro: bool) -> dict:
     else:
         scope = "免费版只能得到示意图框、文字和箭头的近似；参考图里的细胞器、蛋白等要用图元才画得像，那是高级版功能。"
     return {"licensed": bool(licensed), "used_pro_parts": bool(used_pro), "scope": scope}
+
+
+# ------------------------------------------------------------------ 样式映射（ADR 0223 §4.1 第 6 步，接 3a / 3b 样式变量）
+
+
+def style_plan(outline: dict) -> dict:
+    """结构清单的 `style` → 怎么落到样式变量上（只算、不写）。
+
+    - 缺省（没要保留参考配色）：`palette = "canvas"`，`frame_tokens = None`——对象按角色写，颜色线宽圆角字号全跟画布 / 框的样式变量；
+    - `keep_reference_palette: true` 且给了 `palette_map`：`palette = "reference"`，`frame_tokens = {"values": {路径: 值}}`——Agent 把它放进示意图框条目的 `tokens`
+      （新框）或 `set_tokens {frame, tokens}`（已有的框），**只写框级覆盖**，对象仍引用角色；每个值都再过 `styletokens.check_value`；
+    - `line_weight` / `corner_size` 只给 token 提示（`stroke.thin|normal|bold`、`radius.small|medium`），不覆盖变量；
+    - `unmatched_colors`：`style.palette` 里列了、却没出现在任何 `palette_map` 里的颜色。"""
+    from . import styletokens
+
+    st = outline.get("style") or {}
+    keep = bool(st.get("keep_reference_palette"))
+    mapped = st.get("palette_map") or []
+    values: dict[str, object] = {}
+    used: set[str] = set()
+    if keep:
+        for e in mapped:
+            paths = _role_paths(e["role"]) or {}
+            for field, path in paths.items():
+                if field in e:
+                    styletokens.check_value(path, e[field])
+                    values[path] = e[field]
+                    if isinstance(e[field], str):
+                        used.add(e[field].upper())
+    unmatched = [c for c in st.get("palette", []) if c.upper() not in used] if keep else []
+    hints: dict[str, str] = {}
+    if st.get("line_weight"):
+        hints["strokePt"] = f"stroke.{st['line_weight']}"
+    if st.get("corner_size"):
+        hints["radius"] = f"radius.{st['corner_size']}"
+    plan: dict = {
+        "palette": "reference" if keep and values else "canvas",
+        "frame_tokens": {"values": values} if keep and values else None,
+        "item_hints": hints,
+        "unmatched_colors": unmatched,
+    }
+    if keep and not values:
+        plan["warning"] = (
+            "keep_reference_palette 为 true 但 style.palette_map 没给任何「角色 → 色值」，这次仍按画布样式变量。"
+        )
+    if mapped and not keep:
+        plan["warning"] = (
+            "style.palette_map 只在 keep_reference_palette 为 true 时才用；这次按画布样式变量。"
+        )
+    plan["how"] = "对象逐个写 role（或 style 里的 {ref}），不要写死颜色。" + (
+        "保留参考配色：把 frame_tokens 作为示意图框条目的 tokens（新框），或用 set_tokens {frame: 框名, tokens: frame_tokens.values}（已有的框）——只改这个框，框外与画布不受影响。"
+        if plan["frame_tokens"]
+        else "颜色、线宽、圆角、字号都跟当前画布 / 示意图框的样式变量一致。"
+    )
+    return plan
+
+
+def _frame_override_present(canvas: dict | None, values: dict) -> bool:
+    for o in (canvas or {}).get("objects") or []:
+        have = ((o.get("styleTokens") or {}) if isinstance(o, dict) else {}).get("values") or {}
+        if have and all(have.get(k) == v for k, v in values.items()):
+            return True
+    return False
+
+
+def style_report(outline: dict, canvas: dict | None) -> dict:
+    """交付时的样式说明：用了哪套（画布样式 / 参考配色）、框级覆盖是不是真落到了画布上、哪些颜色没对上角色。"""
+    plan = style_plan(outline)
+    values = (plan["frame_tokens"] or {}).get("values") or {}
+    applied = bool(values) and _frame_override_present(canvas, values)
+    if plan["palette"] == "reference" and applied:
+        used = "reference"
+        note = "配色用了参考图提取的一套，只写在示意图框的样式变量覆盖里，对象仍引用角色；框外与画布的样式变量不受影响。"
+    elif plan["palette"] == "reference":
+        used = "canvas"
+        note = "你要保留参考图的配色，但画布上没有找到对应的示意图框级覆盖，所以实际用的是画布的样式变量。"
+    else:
+        used = "canvas"
+        note = "颜色、线宽、圆角、字号按当前画布的样式变量，没有照参考图改色。"
+    if plan["unmatched_colors"]:
+        note += "参考图里没对上角色的颜色：" + "、".join(plan["unmatched_colors"]) + "。"
+    return {
+        "palette_requested": plan["palette"],
+        "palette_used": used,
+        "frame_override_applied": applied,
+        "unmatched_colors": plan["unmatched_colors"],
+        "note": note,
+    }
