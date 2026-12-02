@@ -29,6 +29,7 @@ from support import procprobe
 from tavotto import app as appmod, security
 from tavotto.engine import fixmcp, fixsession
 from tavotto.engine.fixtools import REGISTRY, AuditLog
+from tavotto.engine.fixtools.base import R_ONLY_TOOLS
 
 TOKEN_ENV = fixmcp.ENV_TOKEN
 
@@ -155,8 +156,10 @@ def test_tools_list_equals_the_registry_and_never_carries_tier(box, served):
     status, out = http(f"{served.url}/api/ai/fix/{s.id}/tools", token)
     assert status == 200
     listed = {t["name"]: t for t in out["tools"]}
-    assert set(listed) == set(REGISTRY) and len(listed) == len(out["tools"])
-    for name, ft in REGISTRY.items():
+    # Python 修复会话：不含只给 R 修复会话的工具（R 会话的工具集见 tests/test_fix_rtools.py）
+    expected = {n: t for n, t in REGISTRY.items() if n not in R_ONLY_TOOLS}
+    assert set(listed) == set(expected) and len(listed) == len(out["tools"])
+    for name, ft in expected.items():
         assert listed[name] == {
             "name": name,
             "description": ft.description,
@@ -166,7 +169,7 @@ def test_tools_list_equals_the_registry_and_never_carries_tier(box, served):
     assert "tier" not in blob and "waits_for_user" not in blob
     # MCP 服务把它原样翻成 tools/list 的结果
     cb = fixmcp.Callback(served.url, s.id, token)
-    assert [t["name"] for t in cb.tools()] == list(REGISTRY)
+    assert [t["name"] for t in cb.tools()] == list(expected)
 
 
 # =========================================================================== 认证
