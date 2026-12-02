@@ -82,6 +82,9 @@ PACKAGE_DIR = "tavotto-pro"
 RELEASE_FILE = "release.json"
 
 _SAFE_VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z._+-]{0,31}")
+#: 清单里功能键的形状（向前兼容：认不认识都收，只拦畸形）与个数上限。
+_FEATURE_KEY = re.compile(r"[a-z0-9][a-z0-9-]{0,47}")
+MAX_FEATURE_KEYS = 64
 _VERSION_DIR = re.compile(
     r"[0-9A-Za-z][0-9A-Za-z._+-]{0,31}-(?:macos-arm64|macos-x86_64|windows-x64)"
 )
@@ -265,10 +268,13 @@ def verify_release(envelope: object) -> dict:
     if not _is_int(api) or api not in SUPPORTED_PRO_API:
         raise ProInstallError("unsupported_api")
     feats = payload.get("features")
+    # 向前兼容（ADR 0198 修订 2026-12-02）：只核形状，**不要求是本版认识的键**。清单是签过名的，新组件多带一个
+    # 这版还没有的功能键（如 1.0 加的 mechanism-diagram）不该让旧版整包拒装、连已有功能一起没了；
+    # 认不出的键不会被用到——功能开不开仍只看 `license.has()` 的闭集 `FEATURES`。
     if (
         not isinstance(feats, list)
-        or not all(isinstance(f, str) for f in feats)
-        or not set(feats) <= engine_license.FEATURES
+        or len(feats) > MAX_FEATURE_KEYS
+        or not all(isinstance(f, str) and _FEATURE_KEY.fullmatch(f) for f in feats)
     ):
         raise ProInstallError("bad_features")
     sha = payload.get("sha256")
