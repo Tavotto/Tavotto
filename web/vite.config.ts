@@ -25,6 +25,9 @@ export default defineConfig({
       '@agentObjects': fileURLToPath(
         new URL('../src/tavotto/profiles/agent_objects.json', import.meta.url),
       ),
+      '@styleTokens': fileURLToPath(
+        new URL('../src/tavotto/profiles/style_tokens.json', import.meta.url),
+      ),
       // 推荐配色目录（ADR 0210）：色值的唯一权威同在 Python 包里。GPL 的期刊风格色板单独一份；
       // TAVOTTO_NO_COPYLEFT_PALETTES=1 构建时 `noCopyleftPalettes` 插件加载成空表，产物里就没有那些色值（闭源组件用，ADR 0198）
       '@palettes': fileURLToPath(

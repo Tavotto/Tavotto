@@ -31,6 +31,9 @@ export default defineConfig({
       '@agentObjects': fileURLToPath(
         new URL('../src/tavotto/profiles/agent_objects.json', import.meta.url),
       ),
+      '@styleTokens': fileURLToPath(
+        new URL('../src/tavotto/profiles/style_tokens.json', import.meta.url),
+      ),
       '@palettes': fileURLToPath(
         new URL('../src/tavotto/profiles/palettes.json', import.meta.url),
       ),

@@ -1469,6 +1469,34 @@ def test_the_hydrophobic_core_follows_the_membrane_tokens_and_a_hand_edit_is_kep
     assert "fill" not in own.style_refs[_core(own)["id"]]
 
 
+def test_glyphs_inside_a_frame_take_the_frame_level_tokens_and_the_outline_stores_them(lic):
+    """框级样式变量（ADR 0223 §5.3）：框里的图元按「画布级 + 框级覆盖」落缺省样式、记的引用值也是框级的；框外的图元仍按画布级；覆盖存在外框线上。"""
+    from tavotto.engine import styletokens
+
+    canvas_eff = styletokens.effective(None)
+    over = {"values": {"roles.membrane.fill": "#112233"}}
+    items = [
+        {"kind": "frame", "name": "fr", "at_mm": [0, 0], "size_mm": [80, 40]},
+        {"kind": "glyph", "name": "in", "glyph": "membrane", "at_mm": [0, 20], "frame": "fr"},
+        {"kind": "glyph", "name": "out", "glyph": "membrane", "at_mm": [0, 30]},
+    ]
+    prep = mechanism.prepare(
+        items,
+        ask=_real_ask(),
+        tokens=canvas_eff,
+        frame_tokens=styletokens.effective(None, over),
+        frame_overrides=over,
+    )
+    assert next(o for o in prep.objects if o["id"] == "in")["fill"] == "#112233"
+    assert prep.style_refs["in"]["fill"] == {"ref": "roles.membrane.fill", "v": "#112233"}
+    assert next(o for o in prep.objects if o["id"] == "out")["fill"] == "#F6D5A6"
+    assert prep.style_extra == {
+        "fr__box": {"frameBox": True, "styleTokens": over}
+    }  # 外框线带持久化的框身份标记
+    final = mechanism.finish(prep, {"objects": prep.objects, "id_map": {}})
+    assert final["fr__box"]["styleTokens"] == over and final["fr__box"]["frameBox"] is True
+
+
 def test_core_band_follows_a_stretched_membrane_not_the_natural_size(lic):
     """Codex #2384 P1：膜给了 `size_mm` 拉伸后，底带的中线要跟着缩放（40×8 拉到 80×16：底带约 80 mm 长、居中在 y = 8）。"""
     prep = mechanism.prepare(

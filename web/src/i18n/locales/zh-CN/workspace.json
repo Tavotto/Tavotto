@@ -334,6 +334,8 @@
     "untitled": "未命名排版"
   },
   "history": {
+    "setFrameStyleTokens": "修改示意图框的样式变量",
+    "setStyleTokens": "修改样式变量",
     "addArrow": "添加箭头",
     "addGuide": "添加参考线",
     "addPanel": "加入图 {{name}}",

@@ -28,6 +28,7 @@ import { Tip } from '../ui/Tooltip'
 import { INSPECTOR_LABEL_COL, INSPECTOR_LABEL_W } from './layout'
 import { MmField } from './MmField'
 import { usePagePresetState } from './pagePreset'
+import { StyleTokensRows, styleTokensSummary } from './StyleTokensSection'
 
 /** 下拉里「自定义」那一项的取值：尺寸对不上任何预设时它就是当前值 */
 const CUSTOM = 'custom'
@@ -78,6 +79,7 @@ export function CanvasPage() {
   const page = useDocumentStore((s) => s.doc.page)
   const name = useDocumentStore((s) => s.doc.name)
   const guides = useDocumentStore((s) => s.doc.guides)
+  const styleTokens = useDocumentStore((s) => s.doc.styleTokens)
   // 单图编辑（画布上恰好一张图）按原图尺寸导出：页面尺寸这时不生效，这一页改讲「导出多大」（ADR 0028）
   const singleId = useWorkspaceStore(fastEditPanelOf)
   const singlePanel = useDocumentStore((s) => {
@@ -299,6 +301,19 @@ export function CanvasPage() {
             />
           </Row>
         </div>
+      </SummaryRow>
+
+      <div aria-hidden className="mx-3 my-1 h-px bg-border/70" />
+
+      {/* 样式变量（ADR 0223 §五）：按角色的填充 / 线色 / 线宽；改一个值，引用它的对象一起更新 */}
+      <SummaryRow
+        label={cv('styleTokens.label')}
+        open={open('tokens')}
+        onToggle={() => toggle('tokens')}
+        data-fold="canvas-style-tokens"
+        value={styleTokensSummary(styleTokens)}
+      >
+        <StyleTokensRows />
       </SummaryRow>
 
       <div aria-hidden className="mx-3 my-1 h-px bg-border/70" />

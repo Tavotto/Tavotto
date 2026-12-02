@@ -348,6 +348,8 @@
     "untitled": "Untitled layout"
   },
   "history": {
+    "setFrameStyleTokens": "Edit frame style variables",
+    "setStyleTokens": "Edit style variables",
     "addArrow": "Add arrow",
     "addGuide": "Add guide",
     "addPanel": "Add figure {{name}}",
