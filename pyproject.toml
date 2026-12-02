@@ -330,6 +330,11 @@ select = ["E4", "E7", "E9", "F", "I"]
 # 了，必须红。这里只关掉「排版」这一维。
 "examples/**/*.py" = ["I001"]
 "tests/compat/cases/**/*.py" = ["I001"]
+# 新手引导的示例项目模板（`src/tavotto/resources/onboarding_stage/`）里的出图脚本是**数据出图生成器的原样产物**
+# （`tavotto-source` 头里记着 `generator: data_to_figure/v2`）：import 前先接 `sys.path`、助手模块在同目录，
+# 正是生成器给用户写出来的形状；引导副本要与模板里的画布快照一一对应，按我们的风格重排就不再是「生成器写的那一份」。
+# 与上面同理只关排版（E402 / I001），F / E9 照常生效。
+"src/tavotto/resources/onboarding_stage/**/*.py" = ["E402", "I001"]
 
 # 上面三处共有的那一条是 **I001**：import 怎么排属于示例 / 语料的**内容**，
 # 不是我们的代码风格。playground 那条**另外**还豁免 `E731`——`peak = lambda c,
@@ -375,6 +380,8 @@ exclude = [
     "examples/**/*.py",
     "web/src/playground/examples/**/*.py",
     "tests/compat/cases/**/*.py",
+    # 新手引导示例模板里的出图脚本：数据出图生成器的原样产物（理由同 lint 的 per-file-ignores 那条）
+    "src/tavotto/resources/onboarding_stage/**/*.py",
 ]
 # **显式关掉，即使当前版本默认就是关的。** docstring 里的代码片段不该因为将来
 # 某次 ruff 升版而自动触发第二轮全仓迁移——真想开的话单独一个 PR 评估。
