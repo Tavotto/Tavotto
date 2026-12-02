@@ -6,9 +6,11 @@
  *   文件还在、还导出这个名字、源码里还出现这个状态键（store 的状态键都写在 `create` 的初值 / 接口里）。对不上 = 该重抓了
  *   （`web/scripts/onboarding-stage-capture*.cjs` + `scripts/gen_onboarding_stage_fixture.py`）；
  * - 「压紧可解」量的是 `decodeStory` 对每份 story 每个写法解出来的时刻齐不齐；
- * - 「体积」量的是夹具文件的字节数，对着 ADR 0229 实现时定的预算。
+ * - 「体积」量的是夹具文件的字节数，对着 ADR 0229 实现时定的预算；
+ * - 「脱敏」量的是夹具文件的**原始字节**（JSON 全文、PNG 里的文本块）：不许有本机路径、用户名、邮箱、真实连接信息或任何 Key。
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { homedir, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
@@ -92,5 +94,69 @@ describe('体积预算', () => {
     expect(size('responses.json')).toBeLessThanOrEqual(20 * 1024)
     const png = readdirSync(FIX).filter((f) => f.endsWith('.png')).reduce((n, f) => n + size(f), 0)
     expect(png).toBeLessThanOrEqual(1.3 * 1024 * 1024)
+  })
+})
+
+describe('脱敏：夹具里没有本机路径、用户名、邮箱、真实连接信息、Key', () => {
+  const files = readdirSync(FIX).filter((f) => /\.(json|png)$/.test(f))
+  // PNG 按 latin1 读：文本块（matplotlib 写的 Software / 来源路径之类）原样可见
+  const text = (f: string) => readFileSync(join(FIX, f), f.endsWith('.png') ? 'latin1' : 'utf8')
+  const me = (() => {
+    try {
+      return userInfo().username
+    } catch {
+      return ''
+    }
+  })()
+  const home = homedir()
+
+  it.each(files)('%s：没有本机路径 / 用户名 / 邮箱 / Key 形状的字符串', (f) => {
+    const t = text(f)
+    const bad: string[] = []
+    for (const m of t.matchAll(/\/Users\/([^/"\\\s]+)/g)) if (m[1] !== 'you') bad.push(m[0])
+    for (const s of ['/Volumes/', '/home/', 'C:\\\\Users', 'C:/Users', '/opt/homebrew', '/private/var/', '/private/tmp/', '/tmp/']) if (t.includes(s)) bad.push(s)
+    if (home && home !== '/Users/you' && t.includes(home)) bad.push('<本机主目录>')
+    if (me && me.length >= 3 && me !== 'you' && new RegExp(`(^|[^A-Za-z0-9])${me}([^A-Za-z0-9]|$)`).test(t)) bad.push('<本机用户名>')
+    for (const m of t.matchAll(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g)) bad.push(`邮箱 ${m[0]}`)
+    for (const m of t.matchAll(/sk-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]+|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{20,}|xox[abp]-[A-Za-z0-9-]{10,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g))
+      bad.push(`Key 形状 ${m[0].slice(0, 8)}…`)
+    expect(bad, `${f} 里有不该出现的内容——重抓前检查 gen_onboarding_stage_fixture.py 的脱敏`).toEqual([])
+  })
+
+  /** JSON 里所有「键 → 值」（store 快照、回放表、压紧的 story 池全都在里面） */
+  const pairs: [string, unknown][] = []
+  const walk = (v: unknown) => {
+    if (Array.isArray(v)) v.forEach(walk)
+    else if (v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) {
+        pairs.push([k, x])
+        walk(x)
+      }
+  }
+  for (const f of files.filter((f) => f.endsWith('.json'))) walk(read(f))
+
+  it('凭据类字段一律为空', () => {
+    const SECRET = /^(api_?key|apiKey|secret|client_secret|password|access_token|refresh_token|id_token|cookie|authorization|login_account|account|email)$/i
+    const filled = pairs.filter(([k, v]) => SECRET.test(k) && v != null && v !== '' && v !== false)
+    expect(filled.map(([k]) => k)).toEqual([])
+  })
+
+  it('AI 连接：没有已建的连接 / 自填接口，Agent 一律当作没装、没登录', () => {
+    const caps = pairs.filter(([k]) => k === 'caps').map(([, v]) => v as Record<string, unknown>)
+    expect(caps.length).toBeGreaterThan(0)
+    for (const c of caps) {
+      if (!c || typeof c !== 'object') continue
+      expect(c.connections ?? []).toEqual([])
+      expect(c.endpoints ?? []).toEqual([])
+      for (const a of (c.agents as Record<string, unknown>[] | undefined) ?? []) {
+        expect([a.installed === true, a.executable_path ?? null, a.login_account ?? null, a.endpoint ?? null, a.active_endpoint_id ?? null]).toEqual([false, null, null, null, null])
+      }
+    }
+  })
+
+  it('出现的接口地址都是产品自带目录（ai_catalog.json）里的公开地址', () => {
+    const catalog = readFileSync(resolve(SRC, '../../src/tavotto/engine/ai_catalog.json'), 'utf8')
+    const urls = [...new Set(pairs.filter(([k, v]) => /^(base_url|baseUrl|endpoint_url)$/.test(k) && typeof v === 'string' && /^https?:/.test(v)).map(([, v]) => v as string))]
+    expect(urls.filter((u) => !catalog.includes(u) && !/^https?:\/\/127\.0\.0\.1/.test(u))).toEqual([])
   })
 })

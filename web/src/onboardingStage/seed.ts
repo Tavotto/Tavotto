@@ -22,7 +22,7 @@ type Snapshot = Record<string, Record<string, unknown>>
 const FIXTURE = fixture as unknown as { base: Snapshot; moments: Record<'A' | 'B', Snapshot> }
 
 const MODULES = import.meta.glob<Record<string, unknown>>(
-  ['/src/store/*.ts', '/src/lib/onboarding/*.ts', '/src/lib/clipboard.ts', '/src/components/CommandPalette.tsx', '/src/components/left/styleScope.ts', '!/src/**/*.test.ts', '!/src/**/*.test.tsx'],
+  ['/src/store/*.ts', '/src/lib/onboarding/*.ts', '/src/lib/clipboard.ts', '/src/lib/vecops/kernel.ts', '/src/components/CommandPalette.tsx', '/src/components/left/styleScope.ts', '!/src/**/*.test.ts', '!/src/**/*.test.tsx'],
   { eager: true },
 )
 const STORY = import.meta.glob<{ default: CompactStory }>('./fixtures/story-*.json')
