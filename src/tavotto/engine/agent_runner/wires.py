@@ -390,7 +390,7 @@ class AnthropicWire:
       Tavotto 要执行的调用（`parse` 只认 `tool_use`），也**不能丢**——文档要求把 assistant 块（含 `encrypted_content`）原样带回，
       少了会 400，所以它们随 `Turn.native` 整体回放；查询原文只在这些块里、不出内存。`stop_reason: pause_turn` = 服务端循环被暂停，
       `Turn.stop == "pause"`，由 loop 原样回放后继续（不追加 user 消息）。用量见 `usage.server_tool_use.web_search_requests`。
-      **文档核对，未用真服务验证**。
+      2026-12-01 真服务冒烟通过（含原样回放），`pause_turn` 分支未在真服务上触发过。
     """
 
     name = "anthropic"

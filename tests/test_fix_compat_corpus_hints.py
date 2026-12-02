@@ -29,7 +29,12 @@ def _latest_baseline() -> tuple[str, dict[str, dict]]:
     runs = sorted(p for p in EVAL.glob("results/20*/baseline.jsonl"))
     assert runs, "results/ 下没有带日期的 baseline.jsonl"
     rows = [json.loads(line) for line in runs[-1].read_text(encoding="utf-8").splitlines() if line]
-    return runs[-1].parent.name, {r["id"]: r.get("before") or {} for r in rows}
+    # 环境题（`harness.py run baseline` 从 12-01 起也跑它们）不在这里的口径里，见 CORPUS 上方说明
+    return runs[-1].parent.name, {
+        r["id"]: r.get("before") or {}
+        for r in rows
+        if (_ALL.get(r["id"]) or {}).get("family") != "environment"
+    }
 
 
 def test_expectations_match_the_latest_measured_outcomes():

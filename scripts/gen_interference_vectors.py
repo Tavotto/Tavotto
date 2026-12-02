@@ -560,6 +560,29 @@ def cases() -> list[dict]:
             ),
         ),
     )
+    add(
+        "legend-shared-box-measured-once",
+        _m(
+            _el("legend.right", "legend", [0.50, 0.20, 0.35, 0.45]),
+            {
+                **_el("legend.right.1", "legend", [0.53, 0.21, 0.29, 0.20]),
+                "parent_gid": "legend.right",
+            },
+            {
+                **_el("legend.right.2", "legend", [0.53, 0.42, 0.29, 0.20]),
+                "parent_gid": "legend.right",
+            },
+            {
+                **_el("legend.right.1.title", "legend_text", [0.55, 0.23, 0.10, 0.08]),
+                "parent_gid": "legend.right.1",
+            },
+            {
+                **_el("legend.right.2.entry.1.2", "legend_text", [0.55, 0.52, 0.12, 0.08]),
+                "parent_gid": "legend.right.2",
+            },
+            _el("note", "text", [0.70, 0.31, 0.20, 0.10]),
+        ),
+    )
     # 不同子图的数据、看不见的数据、figure 级图例：一律不报
     add(
         "legend-over-data-scope",

@@ -37,6 +37,7 @@ export const TELEMETRY_DISCLOSED_EVENTS = [
   'document_saved',
   'recovery_action',
   'package_action',
+  'ai_fix_session',
 ] as const
 
 export type TelemetryDisclosedEvent = (typeof TELEMETRY_DISCLOSED_EVENTS)[number]

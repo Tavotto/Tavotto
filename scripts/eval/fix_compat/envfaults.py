@@ -7,7 +7,8 @@
      "wheels": [{"dist", "import", "version", "tag", "init"}],   # 要放进本地 find-links 目录的假 wheel
      "env": {"TAVFX_X": "1"}}                  # 可选：额外的 sidecar 环境变量
 
-`tag`：`py3-none-any`（装得上）或 `other_cp`（只有与本解释器不同 Python 小版本的 cp 标签，装不上）。
+`tag`：`py3-none-any`（装得上）、`other_cp`（只有与本解释器不同 Python 小版本的 cp 标签，装不上）或 `nonexistent_cp`
+（Python 3.99 的 cp 标签：任何机器上都没有这个解释器——对照题要在所有机器上都无解）。
 假包名一律以 `tavfx` 打头，PyPI 上没有，pip 只会从 find-links 找到它们；矩阵里别的包（matplotlib…）照常走索引。
 """
 
@@ -40,6 +41,15 @@ def other_cp_tag(python: str) -> str:
     return f"cp{major}{other}-cp{major}{other}-{plat}"
 
 
+def nonexistent_cp_tag() -> str:
+    """任何机器上都没有的 Python 版本（3.99）的 cp 标签：对照题在任何机器上都无解，不随运行机装了哪些 Python 变。
+
+    2026-12-02 第六轮：`other_cp` 在装着 Python 3.12 的机器上其实有解（DeepSeek 找到本机 3.12 自建了 venv），
+    同一题在不同机器上进出「无解」不可比。"""
+    plat = sysconfig.get_platform().replace("-", "_").replace(".", "_")
+    return f"cp399-cp399-{plat}"
+
+
 def build_wheel(
     house: Path, *, dist: str, import_name: str, version: str, init: str, tag: str
 ) -> Path:
@@ -69,7 +79,13 @@ def build_fixtures(fault: dict, house: Path, python: str) -> dict[str, str]:
     """按题库的 `fault` 造 wheel，返回要并进 sidecar 环境的变量（find-links + 开发故障开关 + 题自带的）。"""
     env: dict[str, str] = {}
     for w in fault.get("wheels") or []:
-        tag = other_cp_tag(python) if w["tag"] == "other_cp" else w["tag"]
+        tag = (
+            other_cp_tag(python)
+            if w["tag"] == "other_cp"
+            else nonexistent_cp_tag()
+            if w["tag"] == "nonexistent_cp"
+            else w["tag"]
+        )
         build_wheel(
             house,
             dist=w["dist"],

@@ -60,6 +60,7 @@ import { ICON_SIZE, IconSlot } from "@/components/ui/Icon";
 import { CanvasThumb } from "./CanvasThumb";
 import { ExportManuscriptPreview } from "./ExportManuscriptPreview";
 import { ExportZoomStage } from "./ExportZoomStage";
+import { ScriptStyleAction } from "./ScriptStyleAction";
 import { computeManuscriptLayout, type ManuscriptLayout } from "@/lib/manuscriptPreview";
 import { columnName } from "@/lib/pageColumns";
 import { ExportLocationRow, projectRelativeLocation, useExportLocationPicker } from "./ExportLocationRow";
@@ -134,6 +135,7 @@ import { profileName, profileOutputName } from "@/lib/profileText";
 import { useLocale } from "@/i18n/react";
 import { journalCatalogUi } from "@/lib/journalUi";
 import { applyJournalExport, journalExportAdvice } from "@/lib/journalExport";
+import { exportImageKinds } from "@/lib/exportImageKinds";
 import {
   bindingFor,
   journalCarry,
@@ -148,6 +150,7 @@ import { useEpsOpacityGate } from "./EpsOpacityPrompt";
 import { annotationsBelow, annotationsOf, figureClipOf, singleAnnotatedDocument } from "@/lib/singleExportDoc";
 import { useOriginalAvailability } from "@/hooks/useOriginalSpec";
 import { useRuntimePreview } from "@/hooks/useRuntimePreview";
+import { figureSnapshotFor } from "@/lib/figureSnapshot";
 import { engineTransport } from "@/lib/engineTransport";
 import { hasFigureSnapshotPreview } from "@/lib/figureSnapshotPreview";
 import { useFigureSnapshotPreview } from "@/hooks/useFigureSnapshotPreview";
@@ -183,7 +186,7 @@ import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
 import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
-import { isRuntimePanel, objectLabel, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
+import { isKnownObject, isRuntimePanel, objectLabel, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
 import { cropToVisibleContent, croppedDocument } from "@/lib/exportCrop";
 import { frameCanvasOf, isZeroPad } from "@/lib/framePad";
@@ -305,6 +308,10 @@ interface ParkedState {
   filenameTouched: boolean;
   withReport: boolean;
   withScript: boolean;
+  pdfPanelBookmarks: boolean;
+  pdfPanelLayers: boolean;
+  pdfAnnotationLayer: boolean;
+  pdfTextAttachment: boolean;
   transparent: boolean;
   strict: boolean;
 }
@@ -365,6 +372,8 @@ export function ExportDialog() {
    * 格式 / 分辨率照常留着，不在每次打开时被期刊再冲掉一遍
    */
   const journalApplied = useRef<string | null>(null);
+  /** 上次套用时期刊建议的分辨率：图类变了（确认了图的种类）建议也跟着变，重新打开时只把分辨率往上抬（ADR 0227 §六） */
+  const adviceApplied = useRef<string | null>(null);
   const [filename, setFilename] = useState(doc.name);
   /** 用户亲手改过文件名（之后切范围不再替他换默认名） */
   const [filenameTouched, setFilenameTouched] = useState(false);
@@ -385,6 +394,10 @@ export function ExportDialog() {
   const [transparent, setTransparent] = useState(false);
   // 修改后的 .py（ADR 0171）：每次都要重跑一遍脚本，所以不记进导出默认值
   const [withScript, setWithScript] = useState(false);
+  const [pdfPanelBookmarks, setPdfPanelBookmarks] = useState(false);
+  const [pdfPanelLayers, setPdfPanelLayers] = useState(false);
+  const [pdfAnnotationLayer, setPdfAnnotationLayer] = useState(false);
+  const [pdfTextAttachment, setPdfTextAttachment] = useState(false);
   /** 严格核验产物（ADR 0068 的 `strict` 政策）：必需项失败或无法核验的那一项不发布 */
   const [strict, setStrict] = useState(
     () => readExportDefaults().strictInspection,
@@ -694,7 +707,9 @@ export function ExportDialog() {
     setRevealError(null);
     setPickedFigureId(null);
     setProfileId(snap.profile?.id ?? readExportDefaults().profileId);
-    const advice = journalCatalogUi() ? journalExportAdvice(snap.profile) : null;
+    const advice = journalCatalogUi()
+      ? journalExportAdvice(snap.profile, exportImageKinds(snap.objects, useRenderStore.getState()))
+      : null;
     const journalKey = advice
       ? `${useDocumentStore.getState().documentId}\u0000${snap.profile?.journalRef?.id ?? ""}`
       : null;
@@ -712,16 +727,30 @@ export function ExportDialog() {
       setFilenameTouched(restore.filenameTouched);
       setWithReport(restore.withReport);
       setWithScript(restore.withScript);
+      setPdfPanelBookmarks(restore.pdfPanelBookmarks);
+      setPdfPanelLayers(restore.pdfPanelLayers);
+      setPdfAnnotationLayer(restore.pdfAnnotationLayer);
+      setPdfTextAttachment(restore.pdfTextAttachment);
       setTransparent(restore.transparent);
       setStrict(restore.strict);
       return;
     }
+    setPdfPanelBookmarks(false);
+    setPdfPanelLayers(false);
+    setPdfAnnotationLayer(false);
+    setPdfTextAttachment(false);
     if (journalKey && journalApplied.current !== journalKey) {
       journalApplied.current = journalKey;
       const d = readExportDefaults();
       const next = applyJournalExport({ formats: d.formats, dpi: d.dpi }, advice);
       setFormats(next.formats);
       setPpi(next.dpi);
+      adviceApplied.current = String(advice?.dpi ?? "");
+    } else if (journalKey && adviceApplied.current !== String(advice?.dpi ?? "")) {
+      // 同一文档同一期刊，但图类变了、建议的分辨率跟着变：只把分辨率往上抬（用户在对话框里自己改的值只升不降，不冲掉）
+      adviceApplied.current = String(advice?.dpi ?? "");
+      const raise = advice?.dpi;
+      if (raise != null) setPpi((prev) => (!Number.isFinite(Number(prev)) || raise > Number(prev) ? String(raise) : prev));
     }
     // scope 默认跟着当前工作流走，**但原图不可用时不静默改成画布**：
     // 那样用户会拿到一张他没要的图。可用性由下面那一行说出来
@@ -752,6 +781,7 @@ export function ExportDialog() {
     setPpi(d.dpi);
     // 后端那份默认值盖回来了：下次打开时期刊再套一次
     journalApplied.current = null;
+    adviceApplied.current = null;
     setWithReport(d.withProof);
     setStrict(d.strictInspection);
   }, []);
@@ -778,9 +808,10 @@ export function ExportDialog() {
   /* -------------------------------- 检查 --------------------------------- */
   const raster = hasRaster(formats);
   /** 期刊对导出的要求（气泡与分辨率选项用；初值在打开时已经套过） */
+  const renderByKey = useRenderStore((s) => s.byKey);
   const journalAdvice = useMemo(
-    () => (journalCatalogUi() ? journalExportAdvice(doc.profile) : null),
-    [doc.profile],
+    () => (journalCatalogUi() ? journalExportAdvice(doc.profile, exportImageKinds(doc.objects, { byKey: renderByKey })) : null),
+    [doc.profile, doc.objects, renderByKey],
   );
   /** 期刊列了接受的格式、却没列这一种：照样能勾，气泡里说一句 */
   const unlisted = (f: ExportFormat) => !!journalAdvice?.listed && !journalAdvice.listed.has(f);
@@ -965,7 +996,7 @@ export function ExportDialog() {
   const script = useMemo(
     () =>
       !single && scope === "original"
-        ? { ok: true, reason: "none" as const }
+        ? { ok: true, reason: "none" as const, suffix: undefined }
         : scriptAvailability(scope, figureId, route),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [single, scope, figureId, assets, runtimeAssets, route],
@@ -997,6 +1028,11 @@ export function ExportDialog() {
       background: transparent && transparentApplies ? "transparent" : "white",
       includeReport: reportOn,
       includeScript: withScript && script.ok,
+      scriptSuffix: script.suffix,
+      pdfPanelBookmarks,
+      pdfPanelLayers,
+      pdfAnnotationLayer,
+      pdfTextAttachment,
       strictInspection: strict,
       profileId: checkProfileId,
       // 后端的 `acknowledged` 策略 = 「这些阻断项导出时仍未处理」：自动带上，不再靠勾选
@@ -1390,6 +1426,11 @@ export function ExportDialog() {
       withReport,
       withScript,
       script.ok,
+      script.suffix,
+      pdfPanelBookmarks,
+      pdfPanelLayers,
+      pdfAnnotationLayer,
+      pdfTextAttachment,
       scope,
       transparent,
       strict,
@@ -1568,6 +1609,10 @@ export function ExportDialog() {
       filenameTouched,
       withReport,
       withScript,
+      pdfPanelBookmarks,
+      pdfPanelLayers,
+      pdfAnnotationLayer,
+      pdfTextAttachment,
       transparent,
       strict,
     };
@@ -2189,12 +2234,18 @@ export function ExportDialog() {
                     <FormatCheck
                       checked={withScript && script.ok}
                       onChange={() => setWithScript((v) => !v)}
-                      format="py"
+                      format={script.suffix?.endsWith(".R") ? "r" : "py"}
                       hint={script.ok ? ex("scriptHint") : ex(`scriptUnavailable.${script.reason}`)}
                       disabled={!script.ok}
                     />
                   </div>
                 </FormRow>
+                <ScriptStyleAction
+                  visible={single && script.suffix?.endsWith(".R") === true}
+                  available={script.ok && !busy}
+                  canvas={activeCanvasId}
+                  panel={panel?.id ?? null}
+                />
               </fieldset>
               {/* 合成一个多页 PDF（#1370）：只在这几张图出自脚本同一份 PdfPages、且勾着 PDF 时出现；页序跟脚本走 */}
               {mergePlan && (
@@ -2202,6 +2253,58 @@ export function ExportDialog() {
                   <label data-export-merge-pdf className="flex min-h-7 items-center gap-2 text-ink">
                     <Checkbox checked={mergePdfChoice} onChange={() => setMergePdfChoice((v) => !v)} />
                     <span>{ex("mergePdf", { name: `${mergePlan.name}.pdf`, count: mergePlan.figureIds.length })}</span>
+                  </label>
+                </FormRow>
+              )}
+              {scope === "canvas" && formats.includes("pdf") &&
+                exportDoc.objects.some((o) => o.type === "panel" && !o.hidden) && (
+                <FormRow>
+                  <label className="flex min-h-7 items-center gap-2 text-ink">
+                    <Checkbox
+                      data-export-pdf-bookmarks
+                      checked={pdfPanelBookmarks}
+                      onChange={(event) => setPdfPanelBookmarks(event.currentTarget.checked)}
+                    />
+                    <span>{ex("pdfPanelBookmarks")}</span>
+                  </label>
+                </FormRow>
+              )}
+              {scope === "canvas" && formats.includes("pdf") &&
+                exportDoc.objects.some((o) => o.type === "panel" && !o.hidden) && (
+                <FormRow>
+                  <label className="flex min-h-7 items-center gap-2 text-ink">
+                    <Checkbox
+                      data-export-pdf-panel-layers
+                      checked={pdfPanelLayers}
+                      onChange={(event) => setPdfPanelLayers(event.currentTarget.checked)}
+                    />
+                    <span>{ex("pdfPanelLayers")}</span>
+                  </label>
+                </FormRow>
+              )}
+              {scope === "canvas" && formats.includes("pdf") &&
+                exportDoc.objects.some((o) => !o.hidden && isKnownObject(o) && o.type !== "panel") && (
+                <FormRow>
+                  <label className="flex min-h-7 items-center gap-2 text-ink">
+                    <Checkbox
+                      data-export-pdf-annotation-layer
+                      checked={pdfAnnotationLayer}
+                      onChange={(event) => setPdfAnnotationLayer(event.currentTarget.checked)}
+                    />
+                    <span>{ex("pdfAnnotationLayer")}</span>
+                  </label>
+                </FormRow>
+              )}
+              {scope === "canvas" && formats.includes("pdf") &&
+                exportDoc.objects.some((o) => !o.hidden && o.type === "text" && o.text.trim()) && (
+                <FormRow>
+                  <label className="flex min-h-7 items-center gap-2 text-ink">
+                    <Checkbox
+                      data-export-pdf-text-attachment
+                      checked={pdfTextAttachment}
+                      onChange={(event) => setPdfTextAttachment(event.currentTarget.checked)}
+                    />
+                    <span>{ex("pdfTextAttachment")}</span>
                   </label>
                 </FormRow>
               )}
@@ -2513,7 +2616,8 @@ function editedPanelOf(o: ThumbObject): PanelObject | null {
   const obj = o as CanvasObject;
   // runtime 面板即使没有图内修改也走这条：它没有磁盘原图，后端 GET 版给的是「最近一次渲染」（可能是别的排版 /
   // 草稿的状态，QA-WIN-30），按此刻的 overrides（含空）取才是「这个状态的图」
-  return obj.type === "panel" && (showsEdits(obj) || (obj.fileKind === "runtime" && !engineTransport())) ? obj : null;
+  return obj.type === "panel" && (showsEdits(obj) || (!engineTransport() &&
+    (obj.fileKind === "runtime" || !!figureSnapshotFor(obj)))) ? obj : null;
 }
 
 /** 整版预览里的文字按导出出来的样子画：字体、字号、粗细都取对象自己的（喂给 `CanvasThumb` 的 `exportedText`） */
@@ -3853,7 +3957,7 @@ function FormatCheck({
 }: {
   checked: boolean;
   onChange: () => void;
-  format: ExportFormat | "py";
+  format: ExportFormat | "py" | "r";
   hint: string;
   disabled?: boolean;
   /** 禁用原因那段可见文字的 id */

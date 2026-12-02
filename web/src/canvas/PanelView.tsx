@@ -127,7 +127,7 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   const bakedCurrent = useAssetStore((s) => s.byId[obj.fileId]?.baked_current)
   void bakedCurrent
   const editing = useUiStore((s) => s.elementPanelId === obj.id)
-  const archiveDisplay = !editing && hasFigureSnapshotPreview(obj)
+  const archiveDisplay = !editing && !engineTransport() && hasFigureSnapshotPreview(obj)
   const archivePreview = useFigureSnapshotPreview(obj, archiveDisplay)
   // 正文归属：A 的排版在 B 里打开时，渲染 store 里同 fileId / 同 overrides 的
   // B 渲染与 A 共用一个键。显示只能收**正文所属项目**发出的那份——否则 A 的画布
@@ -1283,7 +1283,9 @@ const RUNTIME_BADGE: Record<string, { key: string; tone: 'error' | 'stale' }> = 
  */
 function useNativePanelState(obj: PanelObject): NativePanelState {
   const profile = useRuntimeAssetStore((s) =>
-    panelKind(obj) === 'runtime' ? s.byId[obj.fileId]?.profile : undefined,
+    panelKind(obj) === 'runtime'
+      ? obj.source?.captureSource === 'ggplot2' ? 'native' : s.byId[obj.fileId]?.profile
+      : undefined,
   )
   const sessions = useNativeSessionStore((s) => s.sessions)
   const inconsistent = useRenderStore((s) => !!s.inconsistent[obj.fileId])

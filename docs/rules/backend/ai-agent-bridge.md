@@ -307,6 +307,7 @@ order: 240
 - **Figure Verifier（`engine/figureverify.py`）与数据指纹**：判据只读 Tavotto worker 的 manifest（`editable` 当前值、`bbox`、
   只读的 `data_fingerprint`），断言闭集与 FigureBench 同名（`figureverify.KINDS` == 基准的 `ASSERTION_KINDS`，用例钉住）；
   manifest 说不出的事实列在 `NOT_OBSERVABLE`、判 unknown，对象改前在改后没了是 failed、改前就不在是 unknown。
+  `shared_x` 读取当前捕获的 `autoscale.peers.x`。空列表表示实际观测到没有共享 X 的已登记轴，缺键表示证据不足。
   `manifest.data_fingerprint` 只给数据类元素（线 / 3D 线、集合、柱组「底 + 高」、误差棒「点 + 误差线」、图像、stem），
   规则 `canonical_digest`（形状 + 小端 float64、掩码 = NaN）与基准探针 / 标准库镜像逐字同一份；每张图 `FINGERPRINT_BUDGET`
   个数值，超出的元素记 `over_budget`（不截断、不扣配额）。指纹不进 `editable`、不参与 gid / identity（ADR 0083）、不进文档。
@@ -592,7 +593,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
   anthropic `stop_reason=refusal`、responses `status:incomplete` 且原因不是 `max_output_tokens`，`detail` 如 `incomplete_content_filter`）；
   responses 顶层 `status` 为 `failed`（`detail=failed_<error.code>`）或 `cancelled / queued / in_progress`（`status_<名>`）→ `network`，不再当作空的 end 轮。
   重试等待 = min(退避, Retry-After, 30 s, 距总时限的剩余)，剩余 ≤ 0 不再发请求 → `budget`（`detail=time`）；单次请求超时也不超过剩余时间。**等响应时也看总时限**：服务端以小于 socket 超时的间隔慢慢吐字节时每次 read 都成功，所以等待循环（与取消同一处、每 50 ms）同时判 deadline，到点即 `budget/time`，在途请求丢弃、回复不接受。
-  **`stop == end` 且无工具调用，或转换任务的显式最终校验实际通过，才算 `completed`**；最终校验见下，不从模型文字推断成功。其它停止值（未知 `stop_reason` / `finish_reason`，或 `tool_calls` / `tool_use` 结束却没有可用调用）→ `network`，`detail=bad_stop_<值>`（值只留小写字母数字下划线、≤ 24 字符）；`max_tokens` 的有界续写规则见本节末，耗尽后为 `budget/output_truncated`。同一工具、同一参数、同一错误码连续 3 次 → `tool_error_loop`。
+  **`stop == end` 且无工具调用，或转换任务的显式最终校验实际通过，才算 `completed`**；最终校验见下，不从模型文字推断成功。其它停止值（未知 `stop_reason` / `finish_reason`，或 `tool_calls` / `tool_use` 结束却没有可用调用）→ `network`，`detail=bad_stop_<值>`（值只留小写字母数字下划线、≤ 24 字符）；`max_tokens` 的有界续写规则见本节末，耗尽后为 `budget/output_truncated`。同一工具、同一参数、同一错误码连续 3 次 → 会话内第一次不停：往失败那条工具结果末尾追加一句纠正提示（只含工具名与错误码，不新增消息，三种 wire 通用）并清零计数、`done.loop_nudges=1`，修复会话另在审计记一行 `loop_nudge`（`_session`，只有码）；第二次再满足才 `tool_error_loop`。轮数 / token / 时间预算照常约束。
   SIGTERM / SIGINT / Ctrl-Break → `cancelled`。
 - **预算与账本**：轮数、token（input+output）、秒数三道上限。每轮 input / output / 耗时入账，结束时核「合计 == 各轮之和」，不等记
   `done.ledger_mismatch=true`（不抛）。每轮记账后立刻复查 token：**终止答复**（`end` 且无工具调用）累计 `>` 上限才拒，恰好用满上限仍 `completed`；带工具调用 / 要开下一轮的答复累计 `>=` 上限即 `budget/tokens`，工具不执行、不开新轮。估计上下文超阈值时把早先的 `read_file` 结果换成「已读过 X（第 a–b 行，sha 前缀）」。
@@ -715,6 +716,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 
 脚本跑不起来时让 AI 去查的工具集。**一张注册表、两种接法**：`REGISTRY: dict[str, FixTool]`（`__init__.py`）与接法无关，内置执行器经
 `build_agent_tools(ctx)`，CLI 经 MCP（D3）都走同一个 `run_tool`（档位检查 → handler → 脱敏 → 审计）。看护 `tests/test_fixtools.py`。
+  **可选参数的空值**（`null` / `""` / `[]` / `{}`）在 `run_tool` 里一律按没传处理（`base.drop_empty_optionals`，必填键不动；审计仍记模型原样发来的）；唯一例外 `set_run_environment` 的 `set` / `path_prepend` / `dll_dirs`（`[]` = 清空该项，`base.EMPTY_IS_A_VALUE`）。看护 `tests/test_fixtools_optional_empty_args.py`。
 
 - **边界**：本包 import `agent_runner.tools / wires`（取 `Tool` / `ToolResult`），**`agent_runner` 不 import 本包**（它是独立子进程，保持纯标准库）。
   不 import app / Flask：工具拿注入的 `FixContext`（`base.py`：项目根、主目录、环境 id → 解释器表、报告回调、环境清单回调、日志路径、脚本、执行器、`reads`）。
@@ -1004,7 +1006,7 @@ capabilities 的 agent 与订阅连接加字段 `cli_update: {current, seen, sou
 只有**修复会话**（`fix_environment`）、**内置循环**、提供方在**官方端点 + 协议**上支持时才有；其余路径（改图、`ai_structured`、CLI 连接）请求体逐字不变。
 
 - **能力登记的唯一出处**：`ai_catalog.json` 顶层 `server_tools`（origin + wire + 能力名 + 必填 `source` 出处）；`ai_catalog.server_tools(base_url, wire)` 是唯一的读取点（坏行 = `CatalogError`）。目前两行：`https://api.anthropic.com` × `anthropic`、`https://api.openai.com` × `openai-responses`，能力名只有 `web_search`。**中转站 / 自填接口 / 兼容网关 / Chat Completions / siwc / 账号登录（Bearer）一律不登记也不开**——无法确认它们转发该工具，也没有依据。加一家 = 加一行 + 官方文档出处 + 该 wire 能翻译这个能力名。
-- **`verified`**：每行必填布尔 `verified` + `verified_note`；`ai_catalog.server_tools` **只返回 `verified: true` 的行**（真服务冒烟过才开放，note 写日期与结论），缺字段 = `CatalogError`。2026-11-30：OpenAI 行 `true`（gpt-6-luna、Responses、`store=false`，两轮通过含原样回放 `web_search_call`）；Anthropic 行 `false`（没有 key 未测，待冒烟后再开）。
+- **`verified`**：每行必填布尔 `verified` + `verified_note`；`ai_catalog.server_tools` **只返回 `verified: true` 的行**（真服务冒烟过才开放，note 写日期与结论），缺字段 = `CatalogError`。2026-11-30：OpenAI 行 `true`（gpt-6-luna、Responses、`store=false`，两轮通过含原样回放 `web_search_call`）。2026-12-01：Anthropic 行 `true`（claude-haiku-5-5 与 claude-sonnet-5-5，Messages API，各两轮通过含原样回放 `server_tool_use` / `web_search_tool_result`；`pause_turn` 未在真服务上触发过）。
 - **wire 层**：`AnthropicWire` / `OpenAIResponsesWire` 的 `build(..., server_tools=())`。能力名由 wire 翻成自己协议的工具定义，标识是 `wires.py` 里的常量（`ANTHROPIC_WEB_SEARCH_TYPE`、`ANTHROPIC_WEB_SEARCH_MAX_USES`、`RESPONSES_WEB_SEARCH_TYPE`，出处写在常量旁）。`HttpModel` 只在**非空**时才传这个参数（照 `reader` 的写法），所以 chat / siwc 的调用形状不变、关时请求体与以前**逐字节**相同。服务端工具排在本地工具之后，缓存断点仍在最后一个本地工具上。
 - **回复块不是本地调用**：Anthropic 的 `server_tool_use` / `web_search_tool_result`、Responses 的 `web_search_call` 不进 `Turn.tool_calls`（不会被执行、不要求回 `tool_result`），但**必须随 `Turn.native` 原样回放**（Anthropic 文档：少了 `encrypted_content` 会 400）。次数记在 `Usage.server_searches`（Anthropic 取 `usage.server_tool_use.web_search_requests`，缺则数块；Responses 数 `web_search_call` 条目）。`stop_reason: pause_turn` → `Turn.stop == "pause"`，loop 把这一轮原样入历史后**不追加 user 消息**直接续接，连续超过 `MAX_PAUSE_CONTINUATIONS` = 失败 `pause_turn_limit`。Responses 的截断续接遇到含 `web_search_call` 的轮不留 `reasoning`（缺配对项会被拒）。
 - **查询原文只存在于内存的 `Turn.native`**：它不是 `ToolResult`，所以不会进 `ctx.transcript`（诊断包「修复经过」）；审计 / usage 事件只有次数；不请求 `include: web_search_call.action.sources`。**别把 `Turn.native` 序列化到任何地方。**
@@ -1195,6 +1197,7 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
 - **出备选读候选表 + 采用与出图提交合成一步（接线第 2 期，`engine/ai_data_prepare_figure.py`；ADR 0215「接线第 2 期」一节有全文）**：`propose(prepared=<sid>)` 与 `table/tables/sheet/header_rows` 互斥、不起「读懂数据」、候选目录里放 `out.csv` 副本；
   提交 = `SESSIONS.begin_use`（采用门）→ `ai_data_prepare.plan_adopt`（纯读、每次重新选名字）→ `TemplateExecutorV2` 在项目锁内新建 准备脚本 → 表 → 公共模块 → 画图脚本（`PreparedV2.extra_files`，任一步失败全撤）。
   `*_prepare.py`（`tavotto_figures/` 之下）不进静态起草（`discover.is_prepare_script`）；`ai_history.HIDDEN_TASK_TYPES` 让 `data_prepare` 行不进历史列表 / 变更流。采用后同一个 sid 仍可 `propose(prepared=…)`：表取自会话记下的那条项目内路径（核普通文件 / 无链接 / sha256，否则 `data_changed`），提交只新建画图脚本；进程重启后 sid 不存在 = `prepare_not_found`。看护 `tests/test_ai_data_prepare_figure.py`。
+- **给界面的三处只读能力（接线第 3 期后端，ADR 0215 同名一节有全文）**：能力接口 `data_prepare_available`（布尔：两道开关 + `pick_connection()` 有内置循环能用的连接，异常 = false，总开关与 `_data_prepare_gate` 共用 `_data_prepare_master_enabled`）；`GET /api/ai/data-prepare/<sid>/script`（`ready` / `adopted` 只读看准备脚本原文，不跟随链接、核 sha256 与 `SCRIPT_MAX_BYTES`，不执行 / 不落盘 / 不进日志遥测，不新增码）；`GET /api/ai/data-prepare?data=…`（`{session: public | null}`，只查进程内会话表、`data` 不碰文件系统，重启后找不回）。看护 `tests/test_ai_data_prepare_readonly.py`。
 - **会话层与接口（接线第 1 期，`engine/ai_data_prepare_session.py`、`app.py` 的 `/api/ai/data-prepare/*`；ADR 0215「接线第 1 期」一节有全文）**：
   **两个开关都要显式 true**：总开关（现读 `engine_ai_figure_edit.enabled()`，只在 `app._data_prepare_gate` 一处；#2422 合入后与 `/api/ai/data-*` 一起改成 `ai_data_gate.enabled()`）
   与子开关 `ai.data_figure.prepare`（`prepare_enabled()`，默认关；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，

@@ -1327,6 +1327,20 @@ def candidate_table(sid: str) -> Path | None:
         return None
 
 
+def candidate_script_dir(sid: str, project: str | Path, expected_sha: str) -> Path:
+    """**只读入口**：这份 `ready` 候选的目录，给界面「采用前先看脚本」用；只回目录、不读文件（读的人自己绑定目录句柄、不跟随链接地读，并核字节与会话核过的哈希一致）。
+    `expected_sha` 必须来自**会话内存里已核的候选**（`PrepareSessions.ready_script`），磁盘上的 `meta.json` 只用来对照：两者不一致（脚本与 `meta.json` 被一起改过）
+    `prepare_candidate_changed`。候选不在 / 不是 ready / 别的项目 `prepare_not_found`；候选目录本身是链接 `prepare_candidate_changed`。"""
+    cdir, meta = _load_meta(sid)
+    if os.path.realpath(Path(project)) != meta.get("project"):
+        raise PrepareError("prepare_not_found", 404)
+    if os.path.islink(cdir) or not _under_prepare_dir(cdir):
+        raise PrepareError("prepare_candidate_changed", 409)
+    if not isinstance(expected_sha, str) or meta.get("script_sha256") != expected_sha:
+        raise PrepareError("prepare_candidate_changed", 409)
+    return cdir
+
+
 def candidate_roles(sid: str) -> dict:
     """**只读入口**：这份候选的模型建议画法 `{"y": [列], "x"?: 列, "group"?: 列}`（列名都在 `out.csv` 的表头里，已核过）；
     没有建议 / 候选不在 / 不是 ready = `{}`。只是出图时的默认值——用户选了别的就以用户的为准。"""
@@ -1416,23 +1430,65 @@ class AdoptPlan:
         return self.figures_dir / self.table_name
 
 
-def plan_adopt(sid: str, project: str | Path) -> AdoptPlan:
+#: `expected_of` 从会话内存里核过的事实取出、拿来对照磁盘 `meta.json` 的那几项（除两个哈希外，都是来源证明要写进表头 / 回给界面的）
+_EXPECTED_FACTS = ("report", "columns", "numeric_columns", "rows_out", "determinism", "accounting")
+
+
+def expected_of(checked: dict | None) -> dict | None:
+    """会话内存里已核的候选事实（`PrepareCandidate.checked`）→ `plan_adopt(expected=…)` 的期望值。没有事实 = None。
+    过一遍 JSON（元组 → 列表）好与磁盘上的 `meta.json` 逐项相等地比。"""
+    if not isinstance(checked, dict):
+        return None
+    out = {
+        "script_sha256": checked["script_sha256"],
+        "out_sha256": checked["out_sha256"],
+        "source_sha256": checked["source_sha256"],
+    }
+    for key in _EXPECTED_FACTS:
+        out[key] = json.loads(json.dumps(checked[key]))
+    return out
+
+
+def _meta_matches(meta: dict, expected: dict) -> bool:
+    try:
+        if (
+            meta["script_sha256"] != expected["script_sha256"]
+            or meta["out"]["sha256"] != expected["out_sha256"]
+        ):
+            return False
+        if "source_sha256" in expected and meta["source"]["sha256"] != expected["source_sha256"]:
+            return False
+        return all(meta[k] == expected[k] for k in _EXPECTED_FACTS if k in expected)
+    except (KeyError, TypeError):
+        return False
+
+
+def plan_adopt(sid: str, project: str | Path, *, expected: dict | None = None) -> AdoptPlan:
     """采用的「准备」一半：核候选字节（`prepare_candidate_changed`）、核原始数据没变（`data_changed`）、选空闲的名字、算出要写的字节。
-    只读；与出图提交合并时由 `ai_data_prepare_figure` 调用，名字每次提交尝试时重新选（赛跑失败后再试不会撞同一个名字）。"""
+    只读；与出图提交合并时由 `ai_data_prepare_figure` 调用，名字每次提交尝试时重新选（赛跑失败后再试不会撞同一个名字）。
+
+    `expected`（issue #2452）：调用方**在内存里**持有的已核事实（会话的 `expected_of(cand.checked)`，或出备选时已按它核过、留在候选会话里的两个哈希）。
+    给了就以它为准：磁盘上的 `meta.json` 与它不一致 = `prepare_candidate_changed`，候选字节也按它比——表 / 脚本与 `meta.json` 被**一起**改成彼此一致不放行。
+    会话路径一律要给；不给只剩「候选字节与磁盘 meta 自洽」（没有会话的直接调用 / 测试）。
+    读法：两份文件各**只读一次**，核的与之后写出去的是同一份字节；文件或候选目录是链接一律拒绝。"""
     cdir, meta = _load_meta(sid)
     root = Path(project)
     if os.path.realpath(root) != meta.get("project"):
         raise PrepareError("prepare_not_found", 404)
+    if expected is not None and not _meta_matches(meta, expected):
+        raise PrepareError("prepare_candidate_changed", 409)
     script_p, out_p = cdir / SCRIPT_NAME, cdir / OUT_NAME
     try:
+        if cdir.is_symlink() or script_p.is_symlink() or out_p.is_symlink():
+            raise PrepareError("prepare_candidate_changed", 409)
         script_bytes = script_p.read_bytes()
+        table_bytes = out_p.read_bytes()
         if (
             _sha256_bytes(script_bytes) != meta["script_sha256"]
-            or out_p.stat().st_size != meta["out"]["size"]
-            or file_sha256(out_p) != meta["out"]["sha256"]
+            or len(table_bytes) != meta["out"]["size"]
+            or _sha256_bytes(table_bytes) != meta["out"]["sha256"]
         ):
             raise PrepareError("prepare_candidate_changed", 409)
-        table_bytes = out_p.read_bytes()
     except OSError:
         raise PrepareError("prepare_candidate_changed", 409) from None
     src = meta["source"]
@@ -1459,11 +1515,13 @@ def plan_adopt(sid: str, project: str | Path) -> AdoptPlan:
     )
 
 
-def adopt(sid: str, project: str | Path, *, info: dict | None = None) -> dict:
+def adopt(
+    sid: str, project: str | Path, *, info: dict | None = None, expected: dict | None = None
+) -> dict:
     """用户采用：把准备脚本（候选字节原样）与整理好的表新建进 `<数据文件夹>/tavotto_figures/`。只新建、永不覆盖；
     任一件已存在 / 写失败就回滚本次已建的（字节仍是自己的才删）。回项目相对 POSIX 路径。画图脚本不在这里（与出图合并的采用见 `ai_data_prepare_figure`）。
     `info`（可选）：给了就往里填 `{table_sha256, table_size, facts}`（落盘的那张表的字节身份与来源证明事实），供会话记下「已采用的表」。"""
-    plan = plan_adopt(sid, project)
+    plan = plan_adopt(sid, project, expected=expected)
     if info is not None:
         info.update(
             table_sha256=_sha256_bytes(plan.table_bytes),

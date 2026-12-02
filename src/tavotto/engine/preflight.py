@@ -37,6 +37,8 @@ figure spec（两侧同源的规范化输入）：
      "scale": float,                 # 最终尺寸 / 原生尺寸，字号线宽都乘它
      "manifest": {...}|null,         # 引擎 manifest（矢量面板才有）
      "px_w": int|null,               # 位图源的像素宽
+     "raster_kind": {"status": "line_art"|"photo"|"combination"|"unknown",
+                     "basis": "user"|"auto"}|null,  # 位图的图类（ADR 0227；缺席 / 形状不对 = unknown，按今天判）
      "missing": bool, "stale": bool,
      "render_error": str|null,
      "unapplied_overrides": int,
@@ -336,12 +338,42 @@ def _check_panel_state(panel: dict, sink: _Sink) -> None:
         )
 
 
+#: 图类取值闭集与它在规范里的下限键（ADR 0227）。严格同源对：`preflight.ts` 的 `RASTER_KIND_FLOOR_KEYS`。
+RASTER_KIND_FLOOR_KEYS = {
+    "line_art": "min_raster_dpi_line_art",
+    "photo": "min_raster_dpi_photo",
+    "combination": "min_raster_dpi_combination",
+}
+
+
+def _panel_raster_kind(panel: dict) -> tuple[str, str] | None:
+    """面板的位图图类 `(status, basis)`；缺席、形状不对、取值在闭集外、`unknown` 一律 None（按今天判）。"""
+    fact = panel.get("raster_kind")
+    if not isinstance(fact, dict):
+        return None
+    status, basis = fact.get("status"), fact.get("basis")
+    if status not in RASTER_KIND_FLOOR_KEYS or basis not in ("user", "auto"):
+        return None
+    return status, basis
+
+
 def _check_panel_raster(panel: dict, profile: dict, sink: _Sink) -> None:
     pid = panel.get("id", "")
     rect = panel.get("rect_mm") or [0, 0, 0, 0]
     w_mm = _num_or(rect[2], 0.0)
     px_w = panel.get("px_w")
     min_dpi = _num_or(profile.get("min_raster_dpi"), 300)
+    # 图类（ADR 0227 §四）：用户确认了的，按该类下限判（没有就还是 min_raster_dpi）；只是自动识别的，
+    # 判据与今天逐字相同，仅当「看起来是线条图」且低于线条图下限时多一条建议级提示
+    kind = _panel_raster_kind(panel)
+    kind_floor = (
+        _num(profile.get(RASTER_KIND_FLOOR_KEYS[kind[0]])) or 0.0 if kind is not None else 0.0
+    )
+    # 阈值是哪条规则路径定的：只有按图类的那条才写进 detail（缺席 = `min_raster_dpi`），出处卡据此只引那一条
+    rule_path = None
+    if kind is not None and kind[1] == "user" and kind_floor > 0:
+        min_dpi = kind_floor
+        rule_path = RASTER_KIND_FLOOR_KEYS[kind[0]]
     if px_w and w_mm > 0:
         dpi = float(px_w) / (w_mm / 25.4)
         if dpi < min_dpi:
@@ -353,7 +385,23 @@ def _check_panel_raster(panel: dict, profile: dict, sink: _Sink) -> None:
                 # 显示格式跟 JS 走（+0.5 截断 = 正数的半数进位）。
                 message=("rasterDpi", {"dpi": str(int(dpi + 0.5)), "min": f"{min_dpi:g}"}),
                 object_ids=[pid],
-                detail={"dpi": _r2(dpi), "min_dpi": min_dpi},
+                detail={
+                    "dpi": _r2(dpi),
+                    "min_dpi": min_dpi,
+                    **({"rule_path": rule_path} if rule_path else {}),
+                },
+                worse=-dpi,
+            )
+        elif kind is not None and kind[0] == "line_art" and kind[1] == "auto" and dpi < kind_floor:
+            sink.add(
+                "raster-dpi-kind-hint",
+                f"这张位图看起来是线条图，等效分辨率 {dpi:.0f}dpi 低于线条图的 {kind_floor:g}dpi",
+                message=(
+                    "rasterDpiKindHint",
+                    {"dpi": str(int(dpi + 0.5)), "min": f"{kind_floor:g}"},
+                ),
+                object_ids=[pid],
+                detail={"dpi": _r2(dpi), "min_dpi": kind_floor},
                 worse=-dpi,
             )
     # 外部位图内部的文字字号无法可靠判定：如实报 not_verifiable，绝不假装通过
@@ -932,9 +980,20 @@ def _check_legend_style_mismatch(
 
 #: ADR 0219 关系层里进问题面板的发现（与 `engine/figrelations.ISSUE_CHECKS`、`preflight.ts` 的 `RELATION_CHECKS` 同值）。
 #: 图例 ↔ 系列不在这里：它只有一份，即上面的 `legend-style-mismatch`（只认 worker 确证的来源）
-RELATION_CHECKS = ("errorbar-color-mismatch", "condition-style-mismatch")
+RELATION_CHECKS = (
+    "errorbar-color-mismatch",
+    "condition-style-mismatch",
+    "colorbar-range-clipped",
+    "twin-axis-color-mismatch",
+    "annotation-target-outside",
+)
 #: 每条检查认的属性闭集（也是文案 key 的后缀；顺序 = 关系层报告的先后）
-RELATION_PROPS = {"condition-style-mismatch": ("color", "marker")}
+RELATION_PROPS = {
+    "condition-style-mismatch": ("color", "marker"),
+    "colorbar-range-clipped": ("min", "max"),
+    "twin-axis-color-mismatch": ("label", "ticks"),
+    "annotation-target-outside": ("hidden", "outside"),
+}
 _RELATION_KEY_SUFFIX = {"color": "Color", "marker": "Marker"}
 
 
@@ -996,6 +1055,73 @@ def _check_figure_relations(
             )
             continue
         allowed = RELATION_PROPS[check]
+        if check == "colorbar-range-clipped":
+            props = [p for p in f.get("props") or [] if p in allowed]
+            rng = {k: raw_values.get(k) for k in ("vmin", "vmax", "data_min", "data_max")}
+            if not props or not all(isinstance(v, str) for v in rng.values()):
+                continue
+            # 文案按侧（字面量 key，i18n 死键检查看得到）：只说没画箭头的那一端
+            if len(props) == 2:
+                key = "colorbarRangeClippedBoth"
+            elif props[0] == "min":
+                key = "colorbarRangeClippedMin"
+            else:
+                key = "colorbarRangeClippedMax"
+            sink.add(
+                check,
+                f"色标范围是 {rng['vmin']}–{rng['vmax']}，数据是 {rng['data_min']}–{rng['data_max']}，"
+                f"超出部分画成端点颜色、色条{'两端' if len(props) == 2 else '那一端'}没有延伸箭头",
+                message=(
+                    key,
+                    {
+                        "vmin": rng["vmin"],
+                        "vmax": rng["vmax"],
+                        "dataMin": rng["data_min"],
+                        "dataMax": rng["data_max"],
+                    },
+                ),
+                object_ids=[pid],
+                gids=[subject],
+                detail={"other": other, "props": props, "values": rng},
+                worse=len(props),
+            )
+            continue
+        if check == "twin-axis-color-mismatch":
+            props = [p for p in f.get("props") or [] if p in allowed]
+            axis_c = raw_values.get("axis")
+            own = raw_values.get("series")
+            if not props or not isinstance(axis_c, str) or not isinstance(own, str):
+                continue
+            sink.add(
+                check,
+                f"这根坐标轴着了 {axis_c}，是另一根轴上数据的颜色，而它自己的数据是 {own}",
+                message=("twinAxisColorMismatch", {"axis": axis_c, "series": own}),
+                object_ids=[pid],
+                gids=[subject],
+                detail={"other": other, "props": props, "values": {"axis": axis_c, "series": own}},
+                worse=len(props),
+            )
+            continue
+        if check == "annotation-target-outside":
+            props = [p for p in f.get("props") or [] if p in allowed]
+            if len(props) != 1:
+                continue
+            # hidden：matplotlib 按 annotation_clip 整条没画；outside：画了，箭头伸出坐标区
+            hidden = props[0] == "hidden"
+            label = raw_detail.get("text") if isinstance(raw_detail.get("text"), str) else ""
+            sink.add(
+                check,
+                "标注指向的位置超出了坐标范围，该标注没有画出来"
+                if hidden
+                else "箭头指向坐标范围之外，没有指向图中的数据",
+                message=("annotationTargetHidden" if hidden else "annotationTargetOutside", {}),
+                object_ids=[pid],
+                gids=[subject],
+                detail={"other": other, "props": props, "text": label},
+                # 同一面板两种都有时并成一条：没画出来的那种更严重，文案取它
+                worse=2 if hidden else 1,
+            )
+            continue
         props = [p for p in f.get("props") or [] if p in allowed and _pair(raw_values.get(p))]
         if not props:
             continue

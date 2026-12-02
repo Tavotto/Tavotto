@@ -187,6 +187,10 @@ export function ConnectAiDialog({
                 </>
                 )
               )}
+              {/* 外发说明（ADR 0223 §4.3，维护者批准原文）：随列表滚动的两段灰字，不占固定高度 */}
+              <div data-connect-outbound className="mt-[18px] space-y-2 border-t border-border pb-5 pt-3.5 text-xs leading-[1.6] text-ink-3">
+                <p>{cx('outbound.drawing')}</p>
+              </div>
             </div>
             <div className="flex shrink-0 justify-end px-6 pb-4 pt-2">
               <Button variant="secondary" size="lg" data-connect-later onClick={onClose}>

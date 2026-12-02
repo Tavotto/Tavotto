@@ -212,10 +212,14 @@ def test_tools_list_shape():
         "tavotto_layout_annotate_undo",
         "tavotto_layout_edit_plan",  # 改已有矢量对象（ADR 0212 第 5 期）
         "tavotto_layout_edit_apply",
+        "tavotto_layout_render",  # 渲染截图（ADR 0223 §3.2）：只读，同样缺省开
         "tavotto_suggest_plan",  # 建议待办（ADR 0214 第 3 期）
         "tavotto_suggest_apply",
         "tavotto_mechanism_catalog",  # 机理图图元清单（ADR 0220 6.D）
         "tavotto_suggest_status",
+        "tavotto_run_settings_plan",  # 运行设置（ADR 0221 §十三-6）
+        "tavotto_run_settings_apply",
+        "tavotto_run_settings_undo",
     ]
     for t in tools:
         assert t["description"] and t["inputSchema"]["type"] == "object"

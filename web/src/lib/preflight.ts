@@ -17,6 +17,7 @@ import { mathBoxOf } from './mathtext'
 import { isSourceFont } from './sourceFont'
 import { sourceFontState } from './sourceFontCache'
 import { parseRuns } from './richText'
+import { isRasterKind } from './rasterKind'
 import { embedsDiskBitmap, type ExportRoute, type ExportRouteScope } from './exportRoute'
 import {
   CERTAIN_RANK,
@@ -168,6 +169,11 @@ export interface PreflightPanelSpec {
   scale: number
   manifest: Manifest | null
   px_w: number | null
+  /**
+   * 位图的图类（ADR 0227）：`basis: 'user'` = 用户在面板上确认的，`'auto'` = 后端自动识别（只是「看起来」）。
+   * 缺席 = 不知道，按没有图类判。同源对：`engine/preflight.py` 的 `_panel_raster_kind`
+   */
+  raster_kind?: { status: 'line_art' | 'photo' | 'combination'; basis: 'user' | 'auto' }
   missing: boolean
   stale: boolean
   render_error: string | null
@@ -446,6 +452,25 @@ function checkPanelState(panel: PreflightPanelSpec, sink: Sink): void {
   }
 }
 
+/** 图类 → 规范里它的下限键（ADR 0227）。同源对：`engine/preflight.py` 的 `RASTER_KIND_FLOOR_KEYS` */
+const RASTER_KIND_FLOOR_KEYS = {
+  line_art: 'min_raster_dpi_line_art',
+  photo: 'min_raster_dpi_photo',
+  combination: 'min_raster_dpi_combination',
+} as const
+
+/** 面板的位图图类；缺席、形状不对、取值在闭集外一律 null（按今天判）。同源对：`_panel_raster_kind` */
+function panelRasterKind(
+  panel: PreflightPanelSpec,
+): { status: keyof typeof RASTER_KIND_FLOOR_KEYS; basis: 'user' | 'auto' } | null {
+  const fact = panel.raster_kind as unknown
+  if (typeof fact !== 'object' || fact === null || Array.isArray(fact)) return null
+  const { status, basis } = fact as Record<string, unknown>
+  if (typeof status !== 'string' || !Object.hasOwn(RASTER_KIND_FLOOR_KEYS, status)) return null
+  if (basis !== 'user' && basis !== 'auto') return null
+  return { status: status as keyof typeof RASTER_KIND_FLOOR_KEYS, basis }
+}
+
 function checkPanelRaster(
   panel: PreflightPanelSpec,
   profile: PublicationProfile,
@@ -453,14 +478,34 @@ function checkPanelRaster(
 ): void {
   const pid = panel.id
   const wMm = num(panel.rect_mm[2]) ?? 0
-  const minDpi = profile.min_raster_dpi ?? 300
+  let minDpi = profile.min_raster_dpi ?? 300
+  // 图类（ADR 0227 §四）：用户确认了的，按该类下限判（没有就还是 min_raster_dpi）；只是自动识别的，
+  // 判据与今天逐字相同，仅当「看起来是线条图」且低于线条图下限时多一条建议级提示
+  const kind = panelRasterKind(panel)
+  const kindFloor = kind ? (num(profile[RASTER_KIND_FLOOR_KEYS[kind.status]]) ?? 0) : 0
+  // 阈值是哪条规则路径定的：只有按图类的那条才写进 detail（缺席 = `min_raster_dpi`），出处卡据此只引那一条
+  let rulePath: string | null = null
+  if (kind && kind.basis === 'user' && kindFloor > 0) {
+    minDpi = kindFloor
+    rulePath = RASTER_KIND_FLOOR_KEYS[kind.status]
+  }
   if (panel.px_w && wMm > 0) {
     const dpi = panel.px_w / (wMm / 25.4)
     if (dpi < minDpi) {
       sink.add(
         'raster-dpi',
         pf('rasterDpi', { dpi: dpi.toFixed(0), min: g(minDpi) }),
-        { objectIds: [pid], detail: { dpi: r2(dpi), min_dpi: minDpi }, worse: -dpi },
+        {
+          objectIds: [pid],
+          detail: { dpi: r2(dpi), min_dpi: minDpi, ...(rulePath ? { rule_path: rulePath } : {}) },
+          worse: -dpi,
+        },
+      )
+    } else if (kind && kind.status === 'line_art' && kind.basis === 'auto' && dpi < kindFloor) {
+      sink.add(
+        'raster-dpi-kind-hint',
+        pf('rasterDpiKindHint', { dpi: dpi.toFixed(0), min: g(kindFloor) }),
+        { objectIds: [pid], detail: { dpi: r2(dpi), min_dpi: kindFloor }, worse: -dpi },
       )
     }
   }
@@ -917,10 +962,19 @@ function checkLegendStyleMismatch(
  * ADR 0219 关系层里进问题面板的发现（与 `engine/preflight.py` 的 `RELATION_CHECKS`、`engine/figrelations.ISSUE_CHECKS` 同值）。
  * 图例 ↔ 系列不在这里：它只有一份，即上面的 `legend-style-mismatch`（只认 worker 确证的来源）。
  */
-export const RELATION_CHECKS = ['errorbar-color-mismatch', 'condition-style-mismatch'] as const
+export const RELATION_CHECKS = [
+  'errorbar-color-mismatch',
+  'condition-style-mismatch',
+  'colorbar-range-clipped',
+  'twin-axis-color-mismatch',
+  'annotation-target-outside',
+] as const
 /** 每条检查认的属性闭集（也是文案 key 的后缀；与 `preflight.py` 的 `RELATION_PROPS` 同值） */
 export const RELATION_PROPS: Record<string, readonly string[]> = {
   'condition-style-mismatch': ['color', 'marker'],
+  'colorbar-range-clipped': ['min', 'max'],
+  'twin-axis-color-mismatch': ['label', 'ticks'],
+  'annotation-target-outside': ['hidden', 'outside'],
 }
 // 跨子图同一条件的文案键写成字面量（不拼接）：i18n 死键检查要能看到发射点
 const CONDITION_MISMATCH_KEY: Record<string, 'conditionStyleMismatchColor' | 'conditionStyleMismatchMarker'> = {
@@ -984,6 +1038,60 @@ function checkFigureRelations(
     }
     const allowed = RELATION_PROPS[check]
     const rawProps = Array.isArray(f.props) ? f.props : []
+    if (check === 'colorbar-range-clipped') {
+      const props = rawProps.filter((p): p is string => typeof p === 'string' && allowed.includes(p))
+      const { vmin, vmax, data_min: dataMin, data_max: dataMax } = rawValues
+      if (
+        !props.length ||
+        typeof vmin !== 'string' ||
+        typeof vmax !== 'string' ||
+        typeof dataMin !== 'string' ||
+        typeof dataMax !== 'string'
+      )
+        continue
+      // 文案按侧（字面量 key）：只说没画箭头的那一端
+      const key =
+        props.length === 2
+          ? 'colorbarRangeClippedBoth'
+          : props[0] === 'min'
+            ? 'colorbarRangeClippedMin'
+            : 'colorbarRangeClippedMax'
+      sink.add(check, pf(key, { vmin, vmax, dataMin, dataMax }), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, props, values: { vmin, vmax, data_min: dataMin, data_max: dataMax } },
+        worse: props.length,
+      })
+      continue
+    }
+    if (check === 'twin-axis-color-mismatch') {
+      const props = rawProps.filter((p): p is string => typeof p === 'string' && allowed.includes(p))
+      const axis = rawValues.axis
+      const own = rawValues.series
+      if (!props.length || typeof axis !== 'string' || typeof own !== 'string') continue
+      sink.add(check, pf('twinAxisColorMismatch', { axis, series: own }), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, props, values: { axis, series: own } },
+        worse: props.length,
+      })
+      continue
+    }
+    if (check === 'annotation-target-outside') {
+      const props = rawProps.filter((p): p is string => typeof p === 'string' && allowed.includes(p))
+      if (props.length !== 1) continue
+      // hidden：matplotlib 按 annotation_clip 整条没画；outside：画了，箭头伸出坐标区
+      const hidden = props[0] === 'hidden'
+      const label = typeof rawDetail.text === 'string' ? rawDetail.text : ''
+      sink.add(check, pf(hidden ? 'annotationTargetHidden' : 'annotationTargetOutside', {}), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, props, text: label },
+        // 同一面板两种都有时并成一条：没画出来的那种更严重，文案取它
+        worse: hidden ? 2 : 1,
+      })
+      continue
+    }
     const props = rawProps.filter(
       (p): p is string => typeof p === 'string' && allowed.includes(p) && relationPair(rawValues[p]) != null,
     )
@@ -1727,6 +1835,19 @@ export function scaledFontPt(scriptPt: number, panel: PanelObject): number {
 }
 
 /**
+ * 面板的图类事实（ADR 0227）：用户确认的优先（`basis: 'user'`），否则取后端素材条目上自动识别的三类结论
+ * （`basis: 'auto'`）；`unknown` / 没算完（条目上没有 `raster_kind`）都不写这个键。
+ */
+function rasterKindFact(
+  o: PanelObject,
+  assets: Record<string, PanelInfo>,
+): Pick<PreflightPanelSpec, 'raster_kind'> {
+  if (isRasterKind(o.rasterKind)) return { raster_kind: { status: o.rasterKind, basis: 'user' } }
+  const auto = assets[o.fileId]?.raster_kind?.status
+  return isRasterKind(auto) ? { raster_kind: { status: auto, basis: 'auto' } } : {}
+}
+
+/**
  * 一张面板 → 求值器的面板输入。画布范围（`buildSpec`）与原图范围（`buildOriginalSpec`）
  * **共用这一份**：两者只在「落位」与「缩放」上不同，面板自己的状态（缺失 / 过期 /
  * 渲染失败 / 未应用的 override）是同一件事，不许各写一份。
@@ -1759,6 +1880,7 @@ function panelSpec(
     scale,
     manifest: r?.manifest ?? null,
     px_w: o.pxW ?? null,
+    ...rasterKindFact(o, assets),
     // runtime 素材不在磁盘素材表里，这不是「缺失」——它的可用性由
     // stale/rerun 那套状态表达
     missing: archived ? !verifiedArchive

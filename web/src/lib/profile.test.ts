@@ -14,7 +14,10 @@ import {
   listProfiles,
   loadProfile,
   profileStamp,
+  RASTER_DPI_KIND_KEYS,
   severityOf,
+  UNREGISTERED_SEVERITY,
+  validateSpecShape,
 } from './profile'
 import { readExportDefaults, writeExportDefaults } from './exportDefaults'
 import { migrateToProject, type FigureDocument } from '@/types/document'
@@ -113,6 +116,15 @@ describe('等级', () => {
     expect(severityOf(p, 'raster-text-not-verifiable')).toBe('not_verifiable')
   })
 
+  it('旧快照里没登记的 raster-dpi-kind-hint 仍是建议；显式登记的照用（Codex #2461）', () => {
+    const p = loadProfile()
+    const { 'raster-dpi-kind-hint': _drop, ...rest } = p.severity ?? {}
+    const old = { ...p, severity: rest }
+    expect(severityOf(old, 'raster-dpi-kind-hint')).toBe('suggestion')
+    expect(severityOf({ ...old, severity: { ...rest, 'raster-dpi-kind-hint': 'warn' } }, 'raster-dpi-kind-hint')).toBe('warn')
+    expect(Object.keys(UNREGISTERED_SEVERITY)).toEqual(['raster-dpi-kind-hint'])
+  })
+
   it('free-form 把版式类降级，技术性检查照旧', () => {
     const p = loadProfile('free-form-v1')
     expect(severityOf(p, 'page-width')).toBe('suggestion')
@@ -129,4 +141,30 @@ it('new stamps neutralize only the exact old journal base label without changing
     expect(profileStamp(p).label).toBe(expected)
     expect(p).toEqual(saved)
   }
+})
+
+describe('按图类的分辨率下限（ADR 0227）：可选数字键，同源对 profiles.py', () => {
+  it('journal-base-v1 带三个键，值是 0（= 没规定）；别的规范不带', () => {
+    const base = loadProfile('journal-base-v1') as unknown as Record<string, unknown>
+    for (const k of RASTER_DPI_KIND_KEYS) expect(base[k]).toBe(0)
+    const lab = loadProfile('lab-publication-v1') as unknown as Record<string, unknown>
+    for (const k of RASTER_DPI_KIND_KEYS) expect(k in lab).toBe(false)
+  })
+
+  it('缺席 / null / 数字都过形状检查；字符串、布尔不过', () => {
+    const base = loadProfile('lab-publication-v1')
+    for (const k of RASTER_DPI_KIND_KEYS) {
+      expect(validateSpecShape({ ...base })).toBeNull()
+      expect(validateSpecShape({ ...base, [k]: null })).toBeNull()
+      expect(validateSpecShape({ ...base, [k]: 600 })).toBeNull()
+      expect(validateSpecShape({ ...base, [k]: '600' })).toContain(k)
+      expect(validateSpecShape({ ...base, [k]: true })).toContain(k)
+    }
+  })
+
+  it('新检查项在三套规范里都登记成 suggestion（旧存档没有它时才会落到默认 warn）', () => {
+    for (const id of ['lab-publication-v1', 'free-form-v1', 'journal-base-v1']) {
+      expect(severityOf(loadProfile(id), 'raster-dpi-kind-hint')).toBe('suggestion')
+    }
+  })
 })

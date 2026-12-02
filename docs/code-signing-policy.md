@@ -8,21 +8,37 @@ code signing certificate ("Standard Code Signing in the Cloud", issued by
 Certum Code Signing 2021 CA) once signing is enabled for releases. The private
 key stays in Certum's cloud HSM and cannot be exported. Earlier releases were
 published unsigned under the per-tag waiver below; the notes of every release
-state whether its Windows installer is signed. The decision record is
-[ADR 0202](adr/0202-windows-signing-certum-ssign.md).
+state whether its Windows installer is signed. The decision records are
+[ADR 0202](adr/0202-windows-signing-certum-ssign.md) (tool and environment) and
+[ADR 0228](adr/0228-windows-inner-binary-signing.md) (which files are signed).
 
 ## Project and scope
 
 Tavotto is an open-source scientific-figure layout and editing application for
 Matplotlib. The project is released under AGPL-3.0-only. The certificate is
-used only for Tavotto artifacts built from this repository, currently the Windows
-NSIS installer named `Tavotto-<version>-Windows-Setup.exe`, and for the
-maintainer's own Tavotto add-on components.
+used only for Tavotto artifacts built from this repository — the Windows NSIS
+installer named `Tavotto-<version>-Windows-Setup.exe` and the executable files
+it installs — and for the maintainer's own Tavotto add-on components.
 
-The project does not sign binaries from other projects or binaries built from a
-source tree that is not this repository. Third-party open-source components may
-be included in the installer, but they are not presented as Tavotto-authored
-source and are not independently signed.
+Since ADR 0228, every executable file (PE) in the Windows installation is
+signed: files that already carry a valid signature from their original
+publisher (the Python Software Foundation for the Python runtime, Microsoft for
+the Visual C++ and Universal C runtime libraries) keep that signature unchanged,
+and every other executable file is signed with this certificate. Windows
+security features such as Smart App Control check each native file a process
+loads, so an unsigned extension module can be blocked even when the installer
+itself is signed.
+The known exceptions (an installer plugin the packager does not sign, and
+the files inside the compressed private Python archive) are listed in ADR 0228.
+
+That includes the native modules of third-party open-source components bundled
+with Tavotto (for example NumPy, SciPy, pandas, Pillow and pikepdf), which are
+built by their own projects and taken unchanged at the versions pinned in this
+repository. A Tavotto signature on such a file states where the file was
+distributed from and that it has not been altered since this build; it does not
+claim that the component was written by the Tavotto project. The project does
+not sign binaries for other projects, nor binaries built outside this
+repository's release workflow.
 
 ## Build and release process
 
@@ -37,13 +53,22 @@ source and are not independently signed.
    start until the project approver approves it, and the environment only accepts
    runs from `main` and `v*` tags. The signing credentials are secrets of that
    environment and are passed to the single signing step only.
-4. The installer is signed with [ssign](https://github.com/Le-Syl21/ssign), a
-   pinned open-source client for the SimplySign cloud, built from source on the
-   runner. Every signature carries an RFC 3161 timestamp from Certum.
-5. Windows itself then checks the result: the signature must be `Valid`, the
-   signer must match the expected certificate subject, and a timestamp must be
-   present. Only then are the update package, provenance attestation and
-   artifact manifest produced from the signed installer.
+4. Signing uses [ssign](https://github.com/Le-Syl21/ssign), a pinned
+   open-source client for the SimplySign cloud, built from source on the
+   runner. Every signature carries an RFC 3161 timestamp from Certum. The
+   files of the application are signed before they are packaged; the Tauri
+   packager then signs the desktop shell, the installer plugins, the
+   uninstaller and the installer itself. The signing credentials reach two
+   steps only, and the packaging step receives a short-lived signing session,
+   not the credentials.
+5. Windows itself then checks the result: the installer signature must be
+   `Valid`, the signer must match the expected certificate subject, and a
+   timestamp must be present. The installer is then unpacked and every
+   executable file in it is checked the same way: it must carry a valid
+   embedded signature that is either ours (with a timestamp) or from one of
+   the original publishers listed above. Only then are the update package,
+   provenance attestation and artifact manifest produced from the signed
+   installer.
 
 A release build with signing enabled that cannot produce a valid, timestamped
 signature from the expected signer fails rather than attaching an unsigned file.
@@ -110,7 +135,7 @@ maintainers. The complete project privacy policy is available at
 
 ## Verification
 
-Users can verify the Windows installer with Windows Authenticode tools such as
-PowerShell's `Get-AuthenticodeSignature`. The corresponding source revision,
+Users can verify the Windows installer, and any executable file it installs,
+with Windows Authenticode tools such as PowerShell's `Get-AuthenticodeSignature`. The corresponding source revision,
 workflow run and release are linked from GitHub so that the signed artifact can
 be traced back to this repository.

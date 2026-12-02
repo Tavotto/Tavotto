@@ -110,12 +110,19 @@ export function ChartBindDialog() {
     .map(c => ({ value: c, label: c }))
   const rows = dataRows(s.form.datasetText)
   const seriesDone = s.form.series.every(sr => sr.node && (sr.kind === 'image' || (sr.xCol && sr.yCol)))
-  const axesReal = axesTouched || s.draftSource !== 'new'
+  const axisReal = (axis: 'x' | 'y') => axesTouched || s.draftSource !== 'new' || s.axesGuessed[axis]
+  const axesReal = axisReal('y') && (s.form.xKind !== 'numeric' || axisReal('x'))
+  // 只有画面上每一条数值轴都读出来了才这么说；只读出一条时另一条仍是灰的默认值，提示照旧让用户填
+  const axesRead = !axesTouched && s.draftSource === 'new' && s.axesGuessed.y && (s.form.xKind !== 'numeric' || s.axesGuessed.x)
+  // 只读出一条：点名哪条读出了、哪条还要填
+  const axesReadOne = !axesTouched && s.draftSource === 'new' && !axesRead && s.form.xKind === 'numeric' && s.axesGuessed.x !== s.axesGuessed.y
+    ? { read: s.axesGuessed.x ? 'X' : 'Y', todo: s.axesGuessed.x ? 'Y' : 'X' } : null
   // 数据和列都没选好时不让点「预览效果」；已有预览时改任何一步都会作废预览、按钮自动回到「预览效果」
   const canPreview = !!s.scene && (ready || (rows > 0 && columns.length > 0 && seriesDone))
-  const step = (n: number, title: string, done = false) => (
+  // quiet：自动读出、用户还没碰的那一步——打勾但不抢前面没做完的步骤
+  const step = (n: number, title: string, done = false, quiet = false) => (
     <div className="flex items-baseline gap-2">
-      <span className={cn('grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums', done ? 'bg-ink text-surface' : 'bg-surface-2 text-ink-2')}>{done ? <Check size={ICON_SIZE.xs} aria-hidden /> : n}</span>
+      <span data-chart-step={n} data-chart-step-state={done ? (quiet ? 'read' : 'done') : 'todo'} className={cn('grid size-5 shrink-0 place-items-center rounded-full text-xs font-medium tabular-nums', done && !quiet ? 'bg-ink text-surface' : 'bg-surface-2 text-ink-2')}>{done ? <Check size={ICON_SIZE.xs} aria-hidden /> : n}</span>
       <h3 className="type-title">{title}</h3>
     </div>
   )
@@ -123,8 +130,8 @@ export function ChartBindDialog() {
     <TextInput aria-label={label} type="number" value={value} className={cn('w-full tabular-nums', muted && 'text-ink-3')}
       onChange={e => onChange(Number(e.target.value))} {...attrs} />
   )
-  const axisCell = (label: string, value: number, onChange: (v: number) => void, attrs: Record<string, string>) =>
-    numberCell(label, value, v => { setAxesTouched(true); onChange(v) }, attrs, !axesReal)
+  const axisCell = (axis: 'x' | 'y', label: string, value: number, onChange: (v: number) => void, attrs: Record<string, string>) =>
+    numberCell(label, value, v => { setAxesTouched(true); onChange(v) }, attrs, !axisReal(axis))
   return (
     <Dialog open={s.open} onOpenChange={o => { if (!o) s.close() }}
       title={t('chartBind.title')} size="xl"
@@ -180,8 +187,8 @@ export function ChartBindDialog() {
               {s.form.series.map((sr, i) => (
                 <div key={i} data-chart-series={i} className="space-y-2 rounded-lg border border-border p-2.5">
                   <div className={cn('grid items-center gap-2', s.form.series.length > 1 ? 'grid-cols-[minmax(0,1fr)_7rem_auto]' : 'grid-cols-[minmax(0,1fr)_7rem]')}>
-                    <Select ariaLabel={t('chartBind.seriesNode')} value={sr.node} placeholder={t('chartBind.seriesNode')}
-                      options={graphicOptions} onChange={node => s.patchSeries(i, { node })} />
+                    <div data-chart-series-field="node" className="min-w-0"><Select ariaLabel={t('chartBind.seriesNode')} value={sr.node} placeholder={t('chartBind.seriesNode')}
+                      options={graphicOptions} onChange={node => s.patchSeries(i, { node })} /></div>
                     <Select ariaLabel={t('chartBind.seriesType')} value={sr.kind} options={kinds}
                       onChange={kind => s.patchSeries(i, { kind })} />
                     {s.form.series.length > 1 ? <Button variant="ghost" size="sm" data-chart-series-remove={i}
@@ -192,12 +199,12 @@ export function ChartBindDialog() {
                     list="chart-bind-nodes" value={sr.cbarNode ?? ''} placeholder={t('chartBind.colorbarNode')}
                     onChange={e => s.patchSeries(i, { cbarNode: e.target.value })} />
                     : <div className="grid grid-cols-2 gap-2">
-                      <Select ariaLabel={t('chartBind.xColumn')} value={sr.xCol} options={columnOptions(sr.xCol)}
+                      <div data-chart-series-field="x" className="min-w-0"><Select ariaLabel={t('chartBind.xColumn')} value={sr.xCol} options={columnOptions(sr.xCol)}
                         prefix="X" placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')} disabled={columns.length === 0 && !sr.xCol}
-                        onChange={xCol => s.patchSeries(i, { xCol })} />
-                      <Select ariaLabel={t('chartBind.yColumn')} value={sr.yCol} options={columnOptions(sr.yCol)}
+                        onChange={xCol => s.patchSeries(i, { xCol })} /></div>
+                      <div data-chart-series-field="y" className="min-w-0"><Select ariaLabel={t('chartBind.yColumn')} value={sr.yCol} options={columnOptions(sr.yCol)}
                         prefix="Y" placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')} disabled={columns.length === 0 && !sr.yCol}
-                        onChange={yCol => s.patchSeries(i, { yCol })} />
+                        onChange={yCol => s.patchSeries(i, { yCol })} /></div>
                       {(sr.kind === 'bar' || sr.kind === 'errorbar') && <Select ariaLabel={t('chartBind.errorColumn')}
                         className="col-span-2" value={sr.yerrCol ?? ''} options={columnOptions(sr.yerrCol ?? '')}
                         prefix={t('chartBind.errorColumn')} placeholder={columns.length ? t('chartBind.pickColumn') : t('chartBind.pasteFirst')}
@@ -209,14 +216,15 @@ export function ChartBindDialog() {
             </section>
 
             <section className="space-y-2">
-              {step(3, t('chartBind.stepAxes'), axesReal)}
-              <p className="text-xs text-ink-3">{t('chartBind.axesHint')}</p>
+              {step(3, t('chartBind.stepAxes'), axesReal, axesRead && !(rows > 0 && seriesDone))}
+              <p className="text-xs text-ink-3" data-chart-axes-read={axesRead ? 'all' : axesReadOne ? 'one' : undefined}>
+                {axesRead ? t('chartBind.axesRead') : axesReadOne ? t('chartBind.axesReadOne', axesReadOne) : t('chartBind.axesHint')}</p>
               {(['x', 'y'] as const).filter(axis => axis !== 'x' || s.form.xKind === 'numeric').map(axis => (
                 <div key={axis} data-chart-axis={axis} className="grid grid-cols-[1.5rem_minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2">
                   <span className="text-sm font-medium text-ink-2">{axis.toUpperCase()}</span>
-                  {axisCell(t('chartBind.firstValue'), s.form[axis].p1_value, v => s.patchForm({ [axis]: { ...s.form[axis], p1_value: v } }), { 'data-chart-axis-field': 'p1_value' })}
+                  {axisCell(axis, t('chartBind.firstValue'), s.form[axis].p1_value, v => s.patchForm({ [axis]: { ...s.form[axis], p1_value: v } }), { 'data-chart-axis-field': 'p1_value' })}
                   <span className="text-xs text-ink-3">{t('chartBind.to')}</span>
-                  {axisCell(t('chartBind.secondValue'), s.form[axis].p2_value, v => s.patchForm({ [axis]: { ...s.form[axis], p2_value: v } }), { 'data-chart-axis-field': 'p2_value' })}
+                  {axisCell(axis, t('chartBind.secondValue'), s.form[axis].p2_value, v => s.patchForm({ [axis]: { ...s.form[axis], p2_value: v } }), { 'data-chart-axis-field': 'p2_value' })}
                   <Segmented compact ariaLabel={t('chartBind.scale')} value={s.form[axis].scale} items={scaleItems}
                     onChange={scale => { setAxesTouched(true); s.patchForm({ [axis]: { ...s.form[axis], scale } }) }} />
                 </div>

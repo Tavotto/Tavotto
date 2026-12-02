@@ -856,3 +856,11 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 **连带**：`CANDIDATE_CODES` 加两个码；看图目的归 `compare_groups`（`FAMILY_PURPOSE` 本就按族）：`ranking_points` 进 `_RAW_COMPARE`（与 `points_err` 同属排前的点类画法）、`ranking_bar` 进「也回答」（不上提）；`WHY_NOT` 不加码，没有适用理由时 `why_not` 为 None。依据句复用 `points_err` / `bar_err` 的主句「按 N 行绘制，每行一个点 / 一根柱」，不带「误差线取自…」那半句（`web/src/lib/dataBasis.ts`，`RANKED`）；后端 `facts` / `unplotted` / 指纹核验不变。推荐考卷 harness（`tests/support/data_figure_recommend.py`，判据路径，改动压到最小）：考卷早就预留了 `ranking_bar` / `ranking_points` 这两个名字，所以备选码直接叫这两个名字；它们在 `METHODS` 里从 `no_template`（族 `ranking`）变成 `coded`（族 `comparison`——画在 comparison 族里，`ranking` 族仍没有模板、`RENDERABLE` 不动）；`classify` 把「comparison + `order` 排序」归到它们；`legal_universe` 像 `*_err` 一样直接取规则给的那份配方；响应的 `values` 不带 `order`，`rules_run` 按码认。考卷 json 的答案一个字没改。实测（41 条、规则臂）：第一名命中 28 → 30（RC-P05B、RC-H08），任一备选命中 31 → 33，违规推荐 3 → 3、违规出现 6 → 6；RC-P05A / RC-H04 第一名从 `ecdf` 变 `ranking_points`，两者前后都不在标准答案里、也不是违规。`test_ai_data_purpose` 里钉死的 28 / 31 随之改成 30 / 33。右栏「分组」一行没有改（备选里的分布类仍是不分组的单组画法）。
 
 **没做**：「保持表里的顺序」的切换（控件位置要先给维护者看页面）；每类一个值但有两个以上数值列、多个分组列、大表、合画的排序图；类别多于 30 个时的「只取前后若干」。
+
+## 修订（2026-11-30）：列名里的复合单位不拆（`ai_data_figure.unit_suffix`）
+
+`比表面积_m2_g` 的轴标题以前是「比表面积_m2 (g)」、`电导率_S_m` 是「电导率_S (m)」：闭集单位后缀只看最后一节，把 m²/g 说成了 g（排序卡片的真页面评审里看出来的；规则是原有的）。
+现在单位前面那一节本身也像单位时——在闭集 `UNITS` 里、是常见的额外单位记号（`S` / `N` / `mL` …，只用来认「这是复合单位」）、或是 `m2` / `cm3` 这类幂次写法——整个不认：
+轴标题原样显示列名（哪个是分子、是乘是除，列名里没有，不猜）。「同单位才画在一根轴上」「把列当分组」的比较另用 `unit_key`：复合单位以末尾那几节的原样写法当键（`mg_kg`、`m2_g`、`g_cm3`），只和一模一样的写法相等——`a_m2_g` 与 `b_g` 不再被当成同单位，`dose_mg_kg` 与 `voltage_mV` 照样拦得住（**不能**把复合单位当成「没有单位」：那样会绕过不同单位不同轴的判定，评审里指出过），同一个复合单位的两列可以画在一起。
+单一单位的列名（`voltage_mV`）与此前逐字相同。**单个字母**当前一节时只认 `S` `N` `T` `F` `V` `W` `J` `L` `m` `s` `g` `h`：`A` / `B` / `C` / `D` / `K` / `M` 更常是系列的名字（`conc_A_mM`、`conc_B_mM`、`conc_C_mM` 是三条同单位的线——第一版把它们当成复合单位，考卷 DF-10 因此红过），照旧按单一单位处理。误差列的单位解析（`_declared_error_unit`）另有自己的复合单位写法，不在本次范围。
+

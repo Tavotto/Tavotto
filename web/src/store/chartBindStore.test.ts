@@ -163,6 +163,33 @@ describe('chartBindStore', () => {
     expect(s.form.rect).toEqual([0, 0, 360, 252])
   })
 
+  it('a fresh chart takes the plot area and tick values read from the original', async () => {
+    const x = { p1_user: 0.05, p1_value: 0, p2_user: 0.95, p2_value: 10, scale: 'linear' }
+    vi.mocked(chartInspect).mockResolvedValue({ ...SCENE, axes_guess: { rect: [51, 26, 297, 183], x } })
+    useChartBindStore.getState().openFor(panel())
+    await vi.waitFor(() => expect(useChartBindStore.getState().busy).toBe(false))
+    const s = useChartBindStore.getState()
+    expect(s.form.rect).toEqual([51, 26, 297, 183])
+    expect(s.form.x).toEqual(x)
+    expect(s.form.y.p2_value).toBe(100) // y 没读出来：保持默认，等用户填
+    expect(s.axesGuessed).toEqual({ x: true, y: false })
+  })
+
+  it('never lets a guess overwrite the axes of a chart the panel already has', async () => {
+    const p = panel()
+    p.chart = structuredClone(CHART) as unknown as PanelChartState
+    p.chart.model.axes = [{ id: 'ax1', rect: [20, 30, 200, 150], xlim: [1, 9], ylim: [2, 8],
+      xscale: 'linear', yscale: 'linear', invert_x: false, invert_y: false }] as never
+    vi.mocked(chartInspect).mockResolvedValue({ ...SCENE, axes_guess: { rect: [1, 2, 3, 4],
+      x: { p1_user: 0, p1_value: 5, p2_user: 1, p2_value: 6, scale: 'linear' } } })
+    useChartBindStore.getState().openFor(p)
+    await vi.waitFor(() => expect(useChartBindStore.getState().busy).toBe(false))
+    const s = useChartBindStore.getState()
+    expect(s.form.rect).toEqual([20, 30, 200, 150])
+    expect(s.form.x.p1_value).toBe(1)
+    expect(s.axesGuessed).toEqual({ x: false, y: false })
+  })
+
   it('inspect failure surfaces the stable code and stays open', async () => {
     vi.mocked(chartInspect).mockRejectedValue(
       Object.assign(new Error('nope'), { code: 'svg_dtd_forbidden' }),

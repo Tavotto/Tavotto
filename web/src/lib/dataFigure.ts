@@ -157,6 +157,16 @@ export const MAX_MERGE_TABLES = 8
  */
 export const MERGE_FAILURE_CODES: readonly string[] = ['tables_columns_differ', 'tables_percent_scale_mismatch', 'tables_limit_exceeded', 'tables_labels_collide']
 
+/**
+ * 读表失败的稳定码闭集（`errors.json` 里「这份数据本身读不成」的那一组）：备选区失败态的标题据此不再说「数据没问题」。
+ * 不含整理 / 保存类（`data_changed`、`data_folder_not_writable`）与备选对不上数据（`data_figure_*`）。
+ */
+export const DATA_READ_FAILURE_CODES: readonly string[] = [
+  'data_path_outside_project', 'data_not_found', 'data_not_csv', 'data_too_large', 'data_too_long', 'data_too_wide', 'data_unreadable', 'data_decode_error',
+  'data_malformed', 'data_empty', 'data_header_invalid', 'data_ragged', 'data_format_unsupported', 'data_binary', 'data_not_table', 'data_header_row_invalid',
+  'data_excel_unsupported', 'data_xlsx_invalid', 'data_xlsx_too_large', 'data_xlsx_unsafe', 'data_sheet_not_found',
+]
+
 export const KNOWN_NOTHING_REASONS: readonly string[] = [
   'no_usable_table',
   'value_column_mixed',

@@ -235,6 +235,7 @@ def _tools() -> list[dict]:
                 "这张图放在项目某份排版的子图里时，会话会绑定那个子图（回包 binding）：此后读到的是用户在桌面上的修改，"
                 "桌面改了会重渲染（回包 layout_sync）；在多个子图里就回 binding.state=ambiguous，问用户是哪一个，"
                 "再带 layout（排版名）+ panel（子图 id 或 tavotto_layout_scene 的短号 P1）重开。"
+                "R 图需在桌面会话卡上允许 MCP 编辑；绑定子图时须已保存这一次捕获的图。"
                 "若宿主支持 MCP elicitation 且没有传工作区根，第一次请传绝对路径；"
                 "Tavotto 会让宿主显示精确目录并请用户确认，本次连接内有效。"
             ),
@@ -345,7 +346,8 @@ def _tools() -> list[dict]:
                             "不要把整条命令按空格拆，不要写管道 / 重定向）。上一次 open 以 "
                             "script_needs_arguments 回来时，按 structuredContent.arguments.schema 向用户确认每个"
                             "值再传；值不知道就问用户，不要猜。[] = 明确不带参数；不传 = 沿用这个脚本最近一次在 "
-                            "Tavotto 里明确运行的参数（没有就是不带参数）。与 run_config 二选一；批量不接受。"
+                            "Tavotto 里明确运行的参数（没有就是不带参数）。只管这一次会话；要让以后每次运行都带上，用 "
+                            "tavotto_run_settings_plan / apply。与 run_config 二选一；批量不接受。"
                         ),
                     },
                     "run_config": {
@@ -689,8 +691,12 @@ def _tools() -> list[dict]:
         tools.extend(_layout_annotate_tools())
     if bridge.layout_edit_available():
         tools.extend(_layout_edit_tools())
+    if bridge.layout_render_available():
+        tools.append(_layout_render_tool())
     if bridge.suggest_available():
         tools.extend(_suggest_tools())
+    if bridge.run_settings_available():
+        tools.extend(_run_settings_tools())
     return tools
 
 
@@ -830,6 +836,8 @@ def _layout_annotate_tools() -> list[dict]:
             "description": (
                 "把排版恢复到那次写入之前（加标注、tavotto_layout_edit_apply 的编辑、绑定会话的图内修改写回（layout_written.undo_token）都用它撤销）。"
                 "只在排版文件还是那次写下的那一份时才恢复；之后被桌面或别人改过就拒绝（不替用户覆盖）。"
+                "session=true 是**会话级「回到开始」**：不用 undo_token，由新到旧把这次绘图会话里自己写入的几步全部撤掉；"
+                "撤到某一步发现排版被别人改过就停在那里，回包里写明已撤几步、停在哪、为什么。"
             ),
             "inputSchema": {
                 "type": "object",
@@ -838,15 +846,144 @@ def _layout_annotate_tools() -> list[dict]:
                         "undo_token",
                         {
                             "type": "string",
-                            "description": "tavotto_layout_annotate_apply 回的 undo_token。",
+                            "description": "tavotto_layout_annotate_apply 回的 undo_token（session=true 时不用给）。",
                         },
-                    )
+                    ),
+                    (
+                        "session",
+                        {
+                            "type": "boolean",
+                            "description": "true = 回到这次绘图会话开始前（撤掉会话里自己写入的全部几步）。",
+                        },
+                    ),
                 ),
-                "required": ["project_path", "layout", "undo_token"],
+                "required": ["project_path", "layout"],
                 "additionalProperties": False,
             },
         },
     ]
+
+
+def _run_settings_tools() -> list[dict]:
+    """把运行参数 / 环境变量存进项目设置（ADR 0221 修订 §十三-6）：与界面「运行参数」、修复工具同一份设置。"""
+    project = {"type": "string", "description": "项目目录（要在已授权的工作区内）。"}
+    return [
+        {
+            "name": "tavotto_run_settings_plan",
+            "title": "出运行设置方案（不写入）",
+            "description": (
+                "不写盘：对照项目设置里这个脚本的运行参数 / 项目的环境变量「现在 → 将要」，回 echo_digest。"
+                "把对照告诉用户再 tavotto_run_settings_apply。argv 整串替换（[] = 清空）；env_set 并入、env_clear 删除；"
+                'stdin_text = 给 input() 的答案（每行一个、至多 4 KB，"" 清除）。危险变量名与口令类名字拒绝。'
+                "不给的不动。脚本缺参数 / 缺环境变量 / 要键盘输入时用它存，别写替身脚本。tavotto_open_figure 的 argv 只管那一次。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_path": project,
+                    "script": {"type": "string", "description": "脚本，相对项目目录的路径。"},
+                    "argv": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "maxItems": 256,
+                        "description": "运行参数，一项一个 token，原样。",
+                    },
+                    "env_set": {
+                        "type": "object",
+                        "additionalProperties": {"type": "string"},
+                        "description": "要设的环境变量 {名: 值}。",
+                    },
+                    "env_clear": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": "要删掉的环境变量名。",
+                    },
+                    "stdin_text": {
+                        "type": "string",
+                        "maxLength": 4096,
+                        "description": '脚本 input() / sys.stdin 要读的内容，一行一个答案；"" = 清除。不放口令。',
+                    },
+                },
+                "required": ["project_path", "script"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_run_settings_apply",
+            "title": "写入运行设置",
+            "description": (
+                "照 tavotto_run_settings_plan 的方案写进项目设置（以后每次运行都带上），回 undo_token。"
+                "出方案之后设置被改过就拒绝；用户标成敏感的运行参数不改。"
+            ),
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_path": project,
+                    "echo_digest": {
+                        "type": "string",
+                        "description": "tavotto_run_settings_plan 回的 echo_digest。",
+                    },
+                },
+                "required": ["project_path", "echo_digest"],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "tavotto_run_settings_undo",
+            "title": "撤销运行设置",
+            "description": "恢复 tavotto_run_settings_apply 写入之前的值；之后被改过就拒绝。",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "undo_token": {
+                        "type": "string",
+                        "description": "tavotto_run_settings_apply 回的 undo_token。",
+                    }
+                },
+                "required": ["undo_token"],
+                "additionalProperties": False,
+            },
+        },
+    ]
+
+
+def _layout_render_tool() -> dict:
+    """渲染排版的一块给 Agent 看（ADR 0223 §3.2）：只读、免费、写入前后都能用，不占方案轮数、有自己的次数上限。"""
+    return {
+        "name": "tavotto_layout_render",
+        "title": "看排版的一块（截图）",
+        "description": (
+            "只读：把排版**此刻的样子**（写入之后的真画布，不是方案时的模拟）的一块渲染成 PNG 图给你看，不改文档、图只在这次会话里，不落盘。"
+            '区域三选一：region="frame"（缺省：最新的示意图框，可再用 frame 点名一个；画布上没有框就退回整页）、region="page"（整页）、'
+            "region_mm=[x, y, w, h]（画布毫米）。max_px 是长边像素，缺省 1000、最大 1600；图超过 1.5 MB 会自动降到 800 并在回包里写明。"
+            "回包另带 facts（这一块里每个对象的类型 / 名字 / 毫米外接框 / 组 + 互相交叠的对）——看不了图的宿主靠它。"
+            "**每张截图都会发给用户连接的 AI**，所以每幅图有次数上限（回包里的 drawing.renders_left），不占方案轮数；"
+            "不要为了「再看一眼」反复截图：改完一处再看，别每改一个参数就看。"
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": _layout_props(
+                ("region", {"type": "string", "enum": ["frame", "page"]}),
+                (
+                    "frame",
+                    {"type": "string", "description": "示意图框的名字（外框线显示名或组名）。"},
+                ),
+                (
+                    "region_mm",
+                    {
+                        "type": "array",
+                        "items": {"type": "number"},
+                        "minItems": 4,
+                        "maxItems": 4,
+                        "description": "[x, y, w, h]，画布毫米；写了它就不看 region。",
+                    },
+                ),
+                ("max_px", {"type": "integer", "minimum": 200, "maximum": 1600}),
+            ),
+            "required": ["project_path", "layout"],
+            "additionalProperties": False,
+        },
+    }
 
 
 def _layout_edit_tools() -> list[dict]:
@@ -2620,11 +2757,150 @@ def _call_layout_edit_apply(args: dict) -> dict:
     return {"content": _text(*lines), "structuredContent": out}
 
 
+def _drawing_line(st: object) -> str | None:
+    """回包末尾一句：这幅图还剩多少轮 / 写入 / 截图，临近用完时附「收敛」提醒（额度在引擎的 `drawingsession`，这里只转述）。"""
+    if not isinstance(st, dict) or "rounds_left" not in st:
+        return None
+    line = (
+        f"这幅图（会话 {st.get('drawing_session_id')}）还剩：方案 {st['rounds_left']} 轮、写入 {st['writes_left']} 次、"
+        f"截图 {st['renders_left']} 张。"
+    )
+    ds = bridge._optional_engine("drawingsession")  # noqa: SLF001
+    hint = ds.converge_hint(st) if ds is not None and hasattr(ds, "converge_hint") else None
+    return line + (" " + hint if hint else "")
+
+
+def _with_drawing(fn):
+    """方案 / 写入 / 截图的工具结果末尾补一句额度（结构化的 `drawing` 本来就在 structuredContent 里）。"""
+
+    def wrapped(args: dict) -> dict:
+        res = fn(args)
+        line = _drawing_line((res.get("structuredContent") or {}).get("drawing"))
+        if line and res.get("content"):
+            first = res["content"][0]
+            if first.get("type") == "text":
+                first["text"] = first["text"] + "\n" + line
+        return res
+
+    wrapped.__name__ = getattr(fn, "__name__", "wrapped")
+    return wrapped
+
+
+def _call_layout_render(args: dict) -> dict:
+    bridge.require_layout_annotate()
+    project, layout, canvas_id = _layout_args(args)
+    region = args.get("region", "frame")
+    out = bridge.layout_render(
+        project,
+        layout,
+        canvas_id=canvas_id,
+        region=region,
+        frame=args.get("frame") if isinstance(args.get("frame"), str) else None,
+        region_mm=args.get("region_mm"),
+        max_px=args.get("max_px"),
+    )
+    pv = out.pop("preview", None)
+    where = out.get("region") or {}
+    reg = out["region_mm"]
+    lines = [
+        f"「{layout}」{'整页' if where.get('by') == 'page' else '这一块'}（{reg[0]}, {reg[1]} → {reg[2]}, {reg[3]} mm），长边 {out['width_px']} px。"
+    ]
+    if where.get("fell_back") == "page":
+        lines.append("画布上还没有示意图框，给的是整页。")
+    if out.get("downscaled"):
+        lines.append("图太大，自动降到了 800 px。")
+    if out.get("missing_panels"):
+        lines.append(
+            "这几处没画进图里（量不到 / 蒙版）：" + "、".join(str(m) for m in out["missing_panels"])
+        )
+    f = out["facts"]
+    lines.append(
+        f"facts：这一块里 {f['objects_total']} 个对象、{f['overlaps_total']} 对交叠"
+        + ("（只列了前面一部分）" if f["truncated"] else "")
+        + "，明细在 structuredContent.facts。"
+    )
+    content = _text(*lines)
+    if pv is not None:
+        content.append({"type": "image", "data": pv["png_base64"], "mimeType": "image/png"})
+    else:
+        content[0]["text"] += "\n这次没画出图（渲染失败）：凭 facts 继续，不要重复截图。"
+    return {"content": content, "structuredContent": out}
+
+
 def _call_layout_undo(args: dict) -> dict:
     bridge.require_layout_annotate()
-    project, layout, _canvas = _layout_args(args)
+    project, layout, canvas_id = _layout_args(args)
+    if args.get("session") is True:
+        out = bridge.layout_rewind(project, layout, canvas_id=canvas_id)
+        n = len(out["undone"])
+        if out["stopped"] and out["stopped"].get("code") == "undo_backup_unavailable":
+            lines = [
+                f"只退了 {n} 步就停下了：下一步的撤销备份已经不可用（被清理或读不到），没法自动退回，账本和额度都没动。"
+                f"还有 {out['remaining']} 步没退。请把这件事如实告诉用户：可以在编辑器里手动撤销（⌘Z），或者说『把 X 改成 Y』。"
+            ]
+        elif out["stopped"]:
+            lines = [
+                f"只退了 {n} 步就停下了：「{layout}」在那之后被别人（桌面或用户）改过（{out['stopped'].get('code')}），再退会盖掉他们的改动。"
+                f"还有 {out['remaining']} 步没退。请把这件事如实告诉用户，由用户决定。"
+            ]
+        else:
+            lines = [f"已回到这次绘图开始前：「{layout}」撤掉了会话里的 {n} 次写入。"]
+        return {"content": _text(*lines), "structuredContent": out}
+    if not args.get("undo_token"):
+        raise bridge.BridgeError(
+            "要么给 undo_token，要么 session=true。", code="undo_token_required"
+        )
     out = bridge.layout_undo(project, layout, str(args.get("undo_token") or ""))
     return {"content": _text(f"已撤销：「{layout}」恢复到那次写入之前。"), "structuredContent": out}
+
+
+def _fmt_run_value(v) -> str:
+    if isinstance(v, str):
+        return repr(v) if v else "（无）"
+    if isinstance(v, dict):
+        return "、".join(f"{k}={x}" for k, x in v.items()) or "（无）"
+    return " ".join(repr(t) for t in v) if v else "（无）"
+
+
+def _call_run_settings_plan(args: dict) -> dict:
+    out = bridge.run_settings_plan(
+        str(args.get("project_path") or ""),
+        args.get("script"),
+        argv=args.get("argv"),
+        env_set=args.get("env_set"),
+        env_clear=args.get("env_clear"),
+        stdin_text=args.get("stdin_text"),
+    )
+    if not out["changed"]:
+        return {
+            "content": _text("这些设置已经是现在的样子，没有要改的。"),
+            "structuredContent": out,
+        }
+    lines = [f"「{out['script']}」运行设置方案（还没写入）："]
+    for key, title in (("argv", "运行参数"), ("env_set", "环境变量"), ("stdin_text", "标准输入")):
+        ch = out["changes"].get(key)
+        if ch:
+            lines.append(
+                f"{title}：{_fmt_run_value(ch['current'])} → {_fmt_run_value(ch['proposed'])}"
+            )
+    lines.append("把对照告诉用户，再用 tavotto_run_settings_apply 写入（带上 echo_digest）。")
+    return {"content": _text(*lines), "structuredContent": out}
+
+
+def _call_run_settings_apply(args: dict) -> dict:
+    out = bridge.run_settings_apply(str(args.get("project_path") or ""), args.get("echo_digest"))
+    return {
+        "content": _text(
+            f"已写入项目设置（{'、'.join(out['applied'])}），以后每次运行都带上；"
+            "undo_token 能用 tavotto_run_settings_undo 一步撤销。"
+        ),
+        "structuredContent": out,
+    }
+
+
+def _call_run_settings_undo(args: dict) -> dict:
+    out = bridge.run_settings_undo(args.get("undo_token"))
+    return {"content": _text("已恢复到那次写入之前的运行设置。"), "structuredContent": out}
 
 
 def _call_fix_to_journal(args: dict) -> dict:
@@ -3434,17 +3710,23 @@ HANDLERS = {
     # 排版标注（ADR 0208 第 2 期）：引擎没有 `layoutannotate` 时不出现、调用回 `layout_annotate_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_layout_scene": _call_layout_scene,
-    "tavotto_layout_annotate_plan": _call_layout_plan,
-    "tavotto_layout_annotate_apply": _call_layout_apply,
-    "tavotto_layout_annotate_undo": _call_layout_undo,
-    "tavotto_layout_edit_plan": _call_layout_edit_plan,
-    "tavotto_layout_edit_apply": _call_layout_edit_apply,
+    "tavotto_layout_annotate_plan": _with_drawing(_call_layout_plan),
+    "tavotto_layout_annotate_apply": _with_drawing(_call_layout_apply),
+    "tavotto_layout_annotate_undo": _with_drawing(_call_layout_undo),
+    "tavotto_layout_edit_plan": _with_drawing(_call_layout_edit_plan),
+    "tavotto_layout_edit_apply": _with_drawing(_call_layout_edit_apply),
+    "tavotto_layout_render": _with_drawing(_call_layout_render),
     # 建议待办（ADR 0214 第 3 期）：引擎没有这条流程时不出现、调用回 `suggest_unavailable`；
     # 同样**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）
     "tavotto_suggest_plan": _call_suggest_plan,
     "tavotto_suggest_apply": _call_suggest_apply,
     "tavotto_suggest_status": _call_suggest_status,
     "tavotto_mechanism_catalog": _call_mechanism_catalog,
+    # 运行设置（ADR 0221 修订 §十三-6）：引擎没有 runconfig / runenv 的新接口时不出现、调用回 `run_settings_unavailable`；
+    # 同样**不进** `usage.TOOLS`（走 `other` 桶）
+    "tavotto_run_settings_plan": _call_run_settings_plan,
+    "tavotto_run_settings_apply": _call_run_settings_apply,
+    "tavotto_run_settings_undo": _call_run_settings_undo,
 }
 
 #: 结果里挂 UI 的工具（与 `_tools()` 的 `_meta` 一致）

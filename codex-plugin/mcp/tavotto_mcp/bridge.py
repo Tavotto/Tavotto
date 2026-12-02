@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import copy
 import difflib
@@ -156,6 +157,7 @@ OPTIONAL_ENGINE_MODULES = (
     "capabilities",
     "changeplan",
     "contactsend",
+    "drawingsession",
     "envadvice",
     "envlease",
     "execspec",
@@ -164,12 +166,16 @@ OPTIONAL_ENGINE_MODULES = (
     "journalfacts_fold",
     "journalfacts_remote",
     "journals",
+    "launchscript",
     "layoutannotate",
     "mechanism",
+    "nativeedit",
     "nativefallback",
+    "pkgentry",
     "reviewinbox",
     "reviewshare",
     "runconfig",
+    "runenv",
     "scriptargs",
     "specfix",
     "vecops",
@@ -1289,6 +1295,15 @@ class Session:
         回退到 native 的会话（`self.native`）**不进池**：真实 Python 进程停在屏障上，就是这张图本身；
         进程已经不在了（脚本被结束、崩溃）就如实说，不悄悄换回 safe（那会又被同一个守卫拦下）。
         """
+        if _is_r_source(self.script):
+            try:
+                if self.native is None:
+                    self.native = _capture_worker(self.project, self.script, self.stem)
+                if not self.native.alive():
+                    raise _optional_engine("nativeedit").unavailable()
+                return self.native
+            except engine_pool.WorkerError as exc:
+                raise BridgeError(str(exc), code=exc.code) from exc
         if self.native is not None:
             if self.native.alive():
                 return self.native
@@ -1359,12 +1374,32 @@ def _execution_fields(session: "Session") -> dict:
     """回包里如实说这条会话是怎么跑的：只有回退到 native 才带（safe 是默认，不多加字段）。"""
     if session.native is None:
         return {}
+    if _is_r_source(session.script):
+        return {"execution": "native", "capture_source": "ggplot2"}
     fallback = _optional_engine("nativefallback")
     return {
         "execution": "native",
         "fallback": {"from": "safe", "reason": FILE_OPERATION_BLOCKED},
         "execution_note": getattr(fallback, "NOTE", ""),
     }
+
+
+def _capture_worker(project: str, script: str, stem: str):
+    nativeedit = _optional_engine("nativeedit")
+    if nativeedit is None:
+        raise BridgeError("Update Tavotto to connect to an R capture.", code=CAPABILITY_MISSING)
+    try:
+        return nativeedit.Worker(project, script, stem)
+    except engine_pool.WorkerError as exc:
+        raise BridgeError(str(exc), code=exc.code) from exc
+
+
+def _capture_layout_target(worker) -> dict:
+    lookup = getattr(worker, "layout_target", None)
+    try:
+        return lookup() if lookup else {}
+    except engine_pool.WorkerError as exc:
+        raise BridgeError(str(exc), code=exc.code) from exc
 
 
 def _spawn_worker(session: "Session", *, one_shot: bool):
@@ -1374,6 +1409,11 @@ def _spawn_worker(session: "Session", *, one_shot: bool):
     进程创建前**先**对会话冻结的运行配置按当下的真实 cwd 重查范围（`_recheck_run`）：worker 被池淘汰 / 死掉后重建、
     一次性重放，都是「再跑一遍脚本」，登记之后符号链接可能已改指根外（Codex #818 r4221289223）。新增任何
     取 worker 的入口都必须走这里，不许直接调池。"""
+    if _is_r_source(session.script):
+        raise BridgeError(
+            "Open the captured R figure through Tavotto.",
+            code="native_edit_connection_required",
+        )
     run = session.run
     _recheck_run(run, session.project, session.script)
     # 无配置时调用形状与旧版一致（旧引擎的池函数不认识 `run=`）
@@ -1653,6 +1693,23 @@ def _bridge_error_from_worker(
         # native 回退里脚本跑完、截图失败的那条真实原因（nativefallback._stem_missing）
         extra["capture_failure"] = capture_failure
     _project_needs(code, exc, extra, project=project, script=script)
+    env_shaped = code == "render_failed" and (
+        "KeyError" in f"{exc} {exc.traceback_text}"
+        and "environ" in f"{exc} {exc.traceback_text}".lower()
+    )
+    if (
+        project
+        and script
+        and (code in ("script_needs_arguments", "script_needs_input") or env_shaped)
+    ):
+        # 只在会指向运行设置的几种失败上带（别的失败回包一个字节不变）。给 `next` 用的运行设置目标：项目相对的 .py 脚本（open 用绝对路径 / 产物路径时调用方入参里没有这份）
+        try:
+            extra["settings_target"] = {
+                "project_path": project,
+                "script": _run_settings_script(project, script),
+            }
+        except BridgeError:
+            pass
     extra["requirements"] = _requirements(code, extra)
     if not extra["requirements"]:
         del extra["requirements"]
@@ -1737,17 +1794,17 @@ def _project_needs(code: str, exc, extra: dict, *, project: str | None, script: 
         # 引擎带出的读取方式 `input_kind == "getpass"` 同样算口令；旧引擎没有这个字段就只认 reason
         secret = reason == "secret_required" or worker_extra.get("input_kind") == "getpass"
         extra["input"] = {"reason": reason, "secret": secret}
-        extra["recovery"] = (
-            "脚本运行到一半要用户输入"
-            + ("口令" if secret else "")
-            + "，而这里没有能答题的界面：请用户在 Tavotto 窗口里打开这张图并作答（同一次运行内回答），"
-            + "之后再调 tavotto_open_figure。"
-            + (
-                "不要让用户把口令发给你，也不要替用户编一个答案。"
-                if secret
-                else "不要替用户编一个答案。"
+        if secret:
+            extra["recovery"] = (
+                "脚本运行到一半要用户输入口令，而这里没有能答题的界面：请用户在 Tavotto 窗口里打开这张图并作答"
+                "（同一次运行内回答），之后再调 tavotto_open_figure。不要让用户把口令发给你，也不要替用户编一个答案。"
             )
-        )
+        else:
+            extra["recovery"] = (
+                "脚本运行到一半要读键盘输入：读脚本的 input() 看要答什么，答案取自项目里的说明与默认值（取不到就问用户，"
+                "不要编），用 tavotto_run_settings_plan 的 stdin_text（一行一个答案）存起来、"
+                "再 tavotto_run_settings_apply，然后重开。不要写替身脚本：Tavotto 判的是原脚本。"
+            )
     elif code == "script_needs_arguments":
         arguments = {
             k: worker_extra[k]
@@ -1762,7 +1819,8 @@ def _project_needs(code: str, exc, extra: dict, *, project: str | None, script: 
         extra["recovery"] = (
             "脚本要命令行参数：请向用户确认每个参数的值（数据文件、单位、取值都要用户说了算，不要猜），"
             "再调一次 tavotto_open_figure 并带 argv（一项一个 token，原样传入，例如 "
-            '["--freq", "2"]）。schema 只是从源码静态读出的建议，脚本自己的解析器才是裁判。'
+            '["--freq", "2"]）；要以后每次运行都带上，用 tavotto_run_settings_plan 的 argv 存、再 apply。'
+            "不要写替身脚本：Tavotto 判的是原脚本。schema 只是从源码静态读出的建议，脚本自己的解析器才是裁判。"
         )
     elif code in ("missing_dependency", "dependency_preparation_required") and project:
         # 确认模式（T05，ADR 0114）：项目里有用户自己的环境，用不用它是用户的决定——MCP 没有「使用它」那个按钮，
@@ -1843,6 +1901,8 @@ def _session_record(session: Session) -> dict:
     }
     if getattr(session, "binding", None):
         record["binding"] = dict(session.binding)
+    if getattr(session, "native", None) is not None and _is_r_source(session.script):
+        record["capture_execution"] = session.native.capture_execution
     if session.run_config_id is not None:
         # 只存不透明引用（参数原文在本机运行配置登记里，敏感值从不落盘）；带配置的记录用新版本号：
         # 旧插件读到它当作不存在（`unknown_session`），不会把它当成无参数会话复活（C26）
@@ -1988,6 +2048,14 @@ def _restore_session(session_id: str) -> Session | None:
         session.created = float(record["created"])
     if isinstance(record.get("exported_hash"), str):
         session.exported_hash = record["exported_hash"]
+    if _is_r_source(session.script) and (
+        session.acquire().capture_execution != record.get("capture_execution")
+    ):
+        raise BridgeError(
+            "The desktop captured a different R figure. Open the current capture explicitly.",
+            code="session_restore_failed",
+            reason="native_capture_changed",
+        )
     # 绑定只当线索：形状不对就当没有；有效性（排版 / 子图还在、仍是这张图）在每次调用前由 `_sync_binding` 重新核
     session.binding = _clean_binding(record.get("binding"))
     # 先渲染成功，再登记（与 open 同一条纪律）；渲染失败时记录留着，下次还能再试
@@ -2255,6 +2323,10 @@ class _ProjectCtx:
     target_stem: str | None
 
 
+def _is_r_source(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() == ".r"
+
+
 def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     """`target`（产物 / 脚本 / 图库目录）→ 已授权的项目 + 注册表。
 
@@ -2264,8 +2336,9 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     real = check_scope(target)
     if not os.path.exists(real):
         raise BridgeError(f"路径不存在: {real}", code="not_found")
+    r_source = _is_r_source(real) and os.path.isfile(real)
     try:
-        found = engine_handoff.resolve_target(real)
+        found = engine_handoff.resolve_target(os.path.dirname(real) if r_source else real)
     except engine_handoff.HandoffError as exc:
         raise BridgeError(str(exc), code="handoff_failed") from exc
 
@@ -2276,12 +2349,21 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
     # 调用照样改了范围外的文件，边界就形同虚设了。
     project = check_scope(found.project)
     try:
-        reg_info = engine_handoff.ensure_registered(project, found.stem or stem)
+        reg_info = (
+            {"parameterizable": True}
+            if r_source
+            else engine_handoff.ensure_registered(project, found.stem or stem)
+        )
     except engine_handoff.HandoffError as exc:
         raise BridgeError(str(exc), code="handoff_failed") from exc
     try:
         registry = engine_registry.open_registry(project)
     except FileNotFoundError as exc:
+        if r_source:
+            raise BridgeError(
+                "Open the R figure in Tavotto and allow MCP editing.",
+                code="native_edit_connection_required",
+            ) from exc
         raise BridgeError(
             f"{project} 里没有脚本注册表（tavotto_registry.json），"
             "这个目录还不是一个 Tavotto 图库。",
@@ -2289,8 +2371,24 @@ def _resolve_project(target: str, stem: str | None) -> _ProjectCtx:
         ) from exc
     except RuntimeError as exc:  # 注册表损坏 / 重复 stem
         raise BridgeError(f"注册表无法加载: {exc}", code="bad_registry") from exc
+    target_stem = found.stem
+    if r_source:
+        script = Path(real).relative_to(project).as_posix()
+        stems = (registry.entries().get(script) or {}).get("stems") or []
+        if not stems:
+            raise BridgeError(
+                "Open the R figure in Tavotto and allow MCP editing.",
+                code="native_edit_connection_required",
+            )
+        if stem is not None and stem not in stems or stem is None and len(stems) != 1:
+            raise BridgeError(
+                "Choose the registered stem for this R script.",
+                code="stem_required",
+                stems=stems,
+            )
+        target_stem = stem or stems[0]
     return _ProjectCtx(
-        project=project, reg_info=reg_info, registry=registry, target_stem=found.stem
+        project=project, reg_info=reg_info, registry=registry, target_stem=target_stem
     )
 
 
@@ -2447,15 +2545,22 @@ def open_figure(
     """
     ctx = _resolve_project(target, stem)
     project, reg_info, registry = ctx.project, ctx.reg_info, ctx.registry
-    if workdir is not None:
-        _answer_workdir(project, workdir)
-
     want = stem or ctx.target_stem
     chosen = _pick_stem(project, want, registry)
     info = registry.for_stem(chosen)
     assert info is not None
+    from_r_capture = _is_r_source(info["script"])
+    if from_r_capture and any(
+        option is not None
+        for option in (workdir, argv, run_config, adopt_environment, prepare_dependencies)
+    ):
+        raise BridgeError("R capture uses its existing session.", code=NATIVE_UNSUPPORTED)
+    if workdir is not None:
+        _answer_workdir(project, workdir)
     # 先定运行配置（校验 / 能力协商都在任何副作用之前），再采用环境、准备依赖
-    run, run_source = _choose_run(project, info["script"], argv, run_config)
+    run, run_source = (
+        (None, None) if from_r_capture else _choose_run(project, info["script"], argv, run_config)
+    )
     adopted = None
     if adopt_environment is not None:
         adopted = _answer_adopt_environment(
@@ -2501,7 +2606,15 @@ def open_figure(
     )
     # `bind=False`：批量打开与排版的「量子图」（`_layout_measure`）不绑——它们要的是这张图本身 / 调用方自己带的修改
     if not keep_binding and bind:
-        resolved = _resolve_binding(project, chosen, layout, panel)
+        capture_target = None
+        if from_r_capture:
+            capture = (
+                session.acquire()
+                if session is not None
+                else _capture_worker(project, info["script"], chosen)
+            )
+            capture_target = _capture_layout_target(capture)
+        resolved = _resolve_binding(project, chosen, layout, panel, capture_target=capture_target)
     bound = resolved if resolved is not None and resolved["state"] == "bound" else None
     seed = list(bound["overrides"]) if bound is not None else None
     superseded = False
@@ -3229,7 +3342,7 @@ def script_changed(session: Session) -> bool:
     """会话上次渲染时的脚本与磁盘上此刻的不一样（两边都读得到才算；只读，不运行脚本）。"""
     # getattr：测试替身 / 旧会话对象可能没有这个字段——没有就当没法比
     spawned = getattr(session, "script_sha1", "")
-    if not spawned:
+    if not spawned or _is_r_source(session.script):
         return False
     now = _disk_script_sha1(session)
     return bool(now) and now != spawned
@@ -3392,7 +3505,22 @@ def _mismatch(message: str, reason: str, **extra) -> BridgeError:
     return BridgeError(message, code=LAYOUT_BINDING_MISMATCH, reason=reason, **extra)
 
 
-def _resolve_binding(project: str, stem: str, layout: str | None, panel: str | None) -> dict | None:
+def _binding_panel_script(obj: dict, registry, capture_target: dict | None):
+    if capture_target is None:
+        return _panel_script(obj, registry)
+    if capture_target and _optional_engine("nativeedit").matches_layout_panel(obj, capture_target):
+        return {"stem": capture_target["stem"]}, None
+    return None, "other_capture"
+
+
+def _resolve_binding(
+    project: str,
+    stem: str,
+    layout: str | None,
+    panel: str | None,
+    *,
+    capture_target: dict | None = None,
+) -> dict | None:
     """这张图能绑到哪个子图。回 `{state, binding?, overrides?, locked?, ref?, candidates?, count?}`；
     引擎没有排版读取能力且没显式要求时回 None（回包里就没有 `binding`）。
 
@@ -3423,7 +3551,7 @@ def _resolve_binding(project: str, stem: str, layout: str | None, panel: str | N
                 obj.get("id") == panel or (ref == panel and canvas.get("id") == active)
             ):
                 continue
-            info, why = _panel_script(obj, registry)
+            info, why = _binding_panel_script(obj, registry, capture_target)
             if why is None and info["stem"] != stem:
                 why = "other_figure"
             if why is not None:
@@ -3571,20 +3699,23 @@ def _write_layout_back(session: Session, before: list) -> dict | None:
         raise la.LayoutError("layout_changed")  # 子图在这期间没了：当作排版变了，让宿主重读
 
     try:
-        lay = la.open_layout(session.project, binding["layout"])
-        base = la.Layout(lay.project, lay.name, lay.path, binding["revision"], lay.doc)
-        revision, token = la.write_canvas(
-            session.project, binding["layout"], base, binding.get("canvas_id") or None, mutate
-        )
-    except la.LayoutError as exc:
+        if _is_r_source(session.script):
+            revision, token = session.acquire().write_layout(binding, canonical)
+        else:
+            lay = la.open_layout(session.project, binding["layout"])
+            base = la.Layout(lay.project, lay.name, lay.path, binding["revision"], lay.doc)
+            revision, token = la.write_canvas(
+                session.project, binding["layout"], base, binding.get("canvas_id") or None, mutate
+            )
+    except (la.LayoutError, engine_pool.WorkerError) as exc:
         raise BridgeError(
             "排版在你上次读它之后变了（用户在桌面改过）；这次修改没有写进排版、会话也没改。"
             "重新读一次（任一工具调用都会先对齐桌面）再改。"
             if exc.code == "layout_changed"
-            else str(exc.code),
+            else str(exc),
             code=exc.code,
             layout=binding["layout"],
-            **exc.detail,
+            **(exc.detail if isinstance(exc, la.LayoutError) else exc.extra),
         ) from exc
     old = {(str(p["gid"]), str(p["prop"])): p for p in before}
     written: dict[str, str] = {}
@@ -3669,7 +3800,10 @@ def _sync_binding(session: Session) -> tuple[dict | None, dict | None]:
     if hit is None:
         return None, _unbind(session, "panel_gone")
     canvas, obj = hit
-    info, why = _panel_script(obj, _open_registry_quiet(session.project))
+    capture_target = (
+        _capture_layout_target(session.acquire()) if _is_r_source(session.script) else None
+    )
+    info, why = _binding_panel_script(obj, _open_registry_quiet(session.project), capture_target)
     if why is not None or info["stem"] != session.stem:
         return None, _unbind(session, why or "other_figure")
     new_binding, canonical, locked = _panel_state(lay, canvas, obj)
@@ -3951,7 +4085,7 @@ def preview_png(session: Session, patches: list, width_px: int) -> str:
             str(exc), code=exc.code or "preview_failed", traceback=exc.traceback_text
         ) from exc
     try:
-        data = Path(path).read_bytes()
+        data = path if isinstance(path, bytes) else Path(path).read_bytes()
     except OSError as exc:
         # worker 说成了、文件却读不出来（被杀毒隔离、磁盘满、缓存目录被清）。
         # 这一步以前在 try 之外，裸 OSError 会绕过所有 BridgeError 处理——
@@ -7274,6 +7408,134 @@ def _layout_measure(project: str, registry, la, opened: list, pdfs: dict):
     return measure
 
 
+# ------------------------ 绘图会话账本（ADR 0223 §3.4：每幅图的轮数 / 写入 / 截图上限） ------------------------
+
+
+def _drawing_key(project: str, layout: str, canvas_id: str | None):
+    """账本的键 + 账本模块；旧引擎没有 `drawingsession` 就都是 `None`（不计数、不拒绝，行为同以前）。"""
+    ds = _optional_engine("drawingsession")
+    if ds is None or not hasattr(ds, "refuse"):
+        return None, None
+    la = _optional_engine("layoutannotate")
+    if la is not None and hasattr(la, "effective_canvas_id"):
+        canvas_id = la.effective_canvas_id(project, layout, canvas_id)  # 键按实际生效的画布 id 记
+    return ds, ds.key_of(project, layout, canvas_id)
+
+
+def _drawing_refuse(ds, key, kind: str) -> None:
+    """额度用完：抛带结构化回包的 `BridgeError`（code = drawing_budget_exhausted，含原因 / 下一步 / 剩余额度）。"""
+    if ds is None:
+        return
+    try:
+        ds.refuse(key, kind)
+    except ds.BudgetExhausted as exc:
+        pl = dict(exc.payload)
+        raise BridgeError(
+            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
+        ) from exc
+
+
+def _drawing_gate(ds, key, tool: str, payload, *, best=None) -> bool:
+    """出方案之前的额度闸：还有额度就过（`False`）；轮数用完且还没写入过时，**额外放行恰好一次**只含示意图框 / 文字 / 箭头的退路方案（`True`，不扣轮数）；
+    其它情况按额度结构化拒绝（退路里有不许的类型就点名，`fallback_rejected`）。"""
+    if ds is None:
+        return False
+    try:
+        ds.refuse(key, "rounds")
+        return False
+    except ds.BudgetExhausted:
+        pass
+    bad = ds.take_fallback(key, tool, payload)
+    if bad == []:
+        return True
+    try:
+        ds.refuse(key, "rounds")
+    except ds.BudgetExhausted as exc:
+        pl = dict(exc.payload)
+        bv = None
+        if best is not None and not exc.status["written"]:
+            try:
+                bv = best()
+            except Exception:  # noqa: BLE001 — 找最佳版本是尽力而为，不能把「额度用完」这条拒绝吞掉
+                bv = None
+        if bv is not None:
+            pl["best_version"] = bv
+            pl["next_step"] = ds.best_next_step(bv)
+            pl["drawing"] = ds.status(key)  # 简化版会占掉退路名额：回包里的额度要是占用之后的
+        elif not exc.status["written"] and not ds.status(key)["fallback_left"]:
+            pl["next_step"] = ds.best_next_step(None)  # 退路名额也没了：什么都不要写
+        if bad:
+            pl["fallback_rejected"] = bad
+            pl["reason"] += (
+                f" 退路方案里有不许的内容：{'、'.join(bad)}（只能画示意图框、文字、箭头）。"
+            )
+        raise BridgeError(
+            f"{pl.pop('reason')} {pl['next_step']}", code=pl.pop("code"), **pl
+        ) from exc
+    return False
+
+
+def _best_version(
+    ds, dkey, tool: str, project, layout: str, canvas_id, *, propose, apply_tool: dict
+) -> dict | None:
+    """方案轮数用完时的「交付最好的一版」（ADR 0223 §3.5）：先看候选（核对全过 > 相似度 > 轮次靠后），基线修订号对不上了就作废；
+    一份候选都没有就把最近一次输入削成示意图框 / 文字 / 箭头再核一遍（免费退路），核不过就不给。
+    返回的都是**能直接交给现有 apply 工具的**输入 + 摘要，写入仍由 apply 重算、重核。"""
+    la = _optional_engine("layoutannotate")
+    cand = ds.pick_best(dkey)
+    if cand is not None and la is not None:
+        if la.open_layout(project, layout).revision != cand["base_revision"]:
+            ds.drop_candidates(
+                dkey
+            )  # 排版在这期间被改过（用户 / 桌面）：这些候选的基线已经不是现在的图
+            cand = None
+    if cand is not None:
+        return {
+            "source": "candidate",
+            "round": cand["round"],
+            "verified": cand["verified"],
+            "apply_tool": apply_tool[cand["tool"]],
+            apply_tool["field"][cand["tool"]]: cand["payload"],
+            "base_revision": cand["base_revision"],
+            "echo_digest": cand["echo_digest"],
+            "echo": cand["echo"],
+            "note_draft": ds.note_draft(cand["verified"], cand["echo"]),
+        }
+    for att in reversed(ds.last_attempts(dkey)):
+        simp = ds.simplify(att["tool"], att["payload"])
+        if simp is None:
+            continue
+        plan = propose(att["tool"], simp)
+        if not plan.get("ok") or not plan.get("echo_digest"):
+            continue  # 简化版也过不了核对（比如被丢的条目还被留下的当锚点）：不给，不悄悄改锚
+        if ds.take_fallback(dkey, att["tool"], simp) != []:
+            return None  # 退路名额已经用过 / 不是退路场景：不再给（名额只有一个，引擎替 Agent 出简化版也算它）
+        return {
+            "source": "simplified",
+            "verified": not plan.get("unverified"),
+            "apply_tool": apply_tool[att["tool"]],
+            apply_tool["field"][att["tool"]]: simp,
+            "base_revision": plan["base_revision"],
+            "echo_digest": plan["echo_digest"],
+            "echo": list(plan.get("echo") or [])[:12],
+            "note_draft": ds.note_draft(False, []).replace(
+                "最接近的一版", "简化版（只有示意图框、文字和箭头）"
+            ),
+        }
+    return None
+
+
+_APPLY_TOOLS = {
+    "edit": "tavotto_layout_edit_apply",
+    "annotate": "tavotto_layout_annotate_apply",
+    "field": {"edit": "ops", "annotate": "items"},
+}
+
+
+def _drawing_status(ds, key) -> dict | None:
+    return ds.status(key) if ds is not None else None
+
+
 def layout_scene(
     target: str, layout: str, *, canvas_id: str | None = None, select: dict | None = None
 ) -> dict:
@@ -7321,6 +7583,26 @@ def layout_propose(
 ) -> dict:
     la = require_layout_annotate()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+
+    def _replan(tool, payload):  # 免费退路：不扣账，只重算 + 重核
+        if tool == "annotate":
+            return la.propose(
+                project, layout, payload, _layout_measure(project, registry, la, [], {}),
+                base_revision=base_revision, fingerprint=fingerprint, canvas_id=canvas_id,
+            )  # fmt: skip
+        ve = _optional_engine("vectoredit")
+        return ve.propose(
+            project, layout, payload, _layout_measure(project, registry, la, [], {}),
+            base_revision=base_revision, canvas_id=canvas_id,
+        )  # fmt: skip
+
+    fallback = _drawing_gate(
+        ds, dkey, "annotate", items,
+        best=lambda: _best_version(ds, dkey, "annotate", project, layout, canvas_id, propose=_replan, apply_tool=_APPLY_TOOLS),
+    )  # fmt: skip
+    if ds is not None and not fallback:
+        ds.charge(dkey, "rounds")  # 方案每出一次算一轮，含失败的（模型调用与渲染都花了）
     opened: list = []
     pdfs: dict = {}
     try:
@@ -7337,8 +7619,15 @@ def layout_propose(
         lay = la.open_layout(project, layout)
         canvas = la._canvas(lay.doc, canvas_id)  # noqa: SLF001 — 同一份画布选择
     except la.LayoutError as exc:
+        if ds is not None:
+            ds.record_plan(dkey, "annotate", items, {})  # 没出方案也留下这次的输入（免费退路要用）
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    if ds is not None:
+        ds.record_plan(dkey, "annotate", items, plan)
     plan["opened_sessions"] = opened
+    plan["drawing"] = _drawing_status(ds, dkey)
+    if fallback:
+        plan["fallback"] = True
     if with_preview and plan.get("objects"):
         pv = la.preview(canvas, plan["objects"], pdfs)
         if pv is not None:
@@ -7365,6 +7654,8 @@ def layout_commit(
 ) -> dict:
     la = require_layout_annotate()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "writes")
     opened: list = []
     try:
         out = la.commit(
@@ -7381,6 +7672,10 @@ def layout_commit(
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     out["opened_sessions"] = opened
+    if ds is not None and out.get("undo_token"):
+        ds.charge(dkey, "writes")  # 真写进去才算一次写入
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
+    out["drawing"] = _drawing_status(ds, dkey)
     return out
 
 
@@ -7402,6 +7697,52 @@ def layout_undo(target: str, layout: str, undo_token: str) -> dict:
         ):
             sess.binding = {k: v for k, v in b.items() if k != "written"}
     return out
+
+
+def layout_rewind(target: str, layout: str, *, canvas_id: str | None = None) -> dict:
+    """会话级「回到开始」（ADR 0223 §3.4）：按账本里记的 `undo_token` 链由最新往最早逐个撤（撤销本身核「磁盘上还是那次写下的那一份」）。
+
+    撤到一半发现被用户 / 桌面改过（`undo_stale`）就停在那一步，如实回报已撤掉几步、停在哪、为什么，不覆盖别人的改动。"""
+    project, _registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    if ds is None:
+        raise BridgeError("rewind_unavailable", code="rewind_unavailable")
+    chain = ds.undo_chain(dkey)
+    if not chain:
+        raise BridgeError(
+            "这幅图在这次绘图会话里没有写入过任何东西，没有可退的。",
+            code="nothing_to_rewind",
+            drawing=ds.status(dkey),
+        )
+    undone: list = []
+    stopped = None
+    out: dict = {}
+    for link in chain:
+        try:
+            out = layout_undo(target, layout, link["undo_token"])
+        except BridgeError as exc:
+            if exc.code == "undo_unknown":
+                # 「撤销备份找不到」不等于「已经撤掉」（备份可能被清理 / 读不到）：只有当前修订号正好等于这次写入之前的，
+                # 才能正面证明这一步已经不在磁盘上（被手动撤过）；证明不了就停下，不删账本条目、不还额度
+                la = _optional_engine("layoutannotate")
+                now = la.open_layout(project, layout).revision if la is not None else None
+                if link.get("before") and now == link["before"]:
+                    ds.forget_undone(dkey, link["undo_token"])
+                    continue
+                stopped = {"code": "undo_backup_unavailable", "undo_token": link["undo_token"]}
+                break
+            stopped = {"code": exc.code, **exc.extra}
+            break
+        ds.forget_undone(dkey, link["undo_token"])
+        undone.append(link["undo_token"])
+    status = ds.status(dkey)
+    return {
+        "undone": undone,
+        "remaining": len(ds.undo_chain(dkey)),
+        "stopped": stopped,
+        "revision": out.get("revision"),
+        "drawing": status,
+    }
 
 
 # ---------------------------------------------------------------- 改已有矢量对象（ADR 0212 第 5 期）
@@ -7442,6 +7783,25 @@ def layout_edit_propose(
 ) -> dict:
     la, ve = require_layout_edit()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+
+    def _replan(tool, payload):  # 免费退路：不扣账，只重算 + 重核
+        if tool == "annotate":
+            return la.propose(
+                project, layout, payload, _layout_measure(project, registry, la, [], {}),
+                base_revision=base_revision, canvas_id=canvas_id,
+            )  # fmt: skip
+        return ve.propose(
+            project, layout, payload, _layout_measure(project, registry, la, [], {}),
+            base_revision=base_revision, canvas_id=canvas_id,
+        )  # fmt: skip
+
+    fallback = _drawing_gate(
+        ds, dkey, "edit", ops,
+        best=lambda: _best_version(ds, dkey, "edit", project, layout, canvas_id, propose=_replan, apply_tool=_APPLY_TOOLS),
+    )  # fmt: skip
+    if ds is not None and not fallback:
+        ds.charge(dkey, "rounds")
     opened: list = []
     pdfs: dict = {}
     try:
@@ -7457,8 +7817,15 @@ def layout_edit_propose(
             profile=_layout_profile(profile_id, journal, journal_id),
         )
     except la.LayoutError as exc:
+        if ds is not None:
+            ds.record_plan(dkey, "edit", ops, {})
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    if ds is not None:
+        ds.record_plan(dkey, "edit", ops, plan)
     plan["opened_sessions"] = opened
+    plan["drawing"] = _drawing_status(ds, dkey)
+    if fallback:
+        plan["fallback"] = True
     # 局部图要的是方案所依据的那一份画布：读到的修订号与方案的不同（中途被改）就不画，免得拿别的版本给 Agent 比
     if (
         with_preview
@@ -7489,6 +7856,8 @@ def layout_edit_commit(
 ) -> dict:
     la, ve = require_layout_edit()
     project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "writes")
     opened: list = []
     try:
         out = ve.commit(
@@ -7504,6 +7873,62 @@ def layout_edit_commit(
     except la.LayoutError as exc:
         raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
     out["opened_sessions"] = opened
+    if ds is not None and out.get("undo_token"):
+        ds.charge(dkey, "writes")
+        ds.record_write(dkey, out["undo_token"], out.get("revision"), base_revision)
+    out["drawing"] = _drawing_status(ds, dkey)
+    return out
+
+
+def layout_render_available() -> bool:
+    la = _optional_engine("layoutannotate")
+    return layout_annotate_available() and la is not None and hasattr(la, "render")
+
+
+def layout_render(
+    target: str,
+    layout: str,
+    *,
+    canvas_id: str | None = None,
+    region: object = "frame",
+    frame: str | None = None,
+    region_mm: object = None,
+    max_px: object = None,
+) -> dict:
+    """只读：渲染排版的一块给 Agent 看（ADR 0223 §3.2）。不改文档、不写盘——PNG 只在返回值里（base64），不落临时文件。
+    每张截图都会发给用户连接的 AI，所以有自己的次数上限（不占方案轮数）；用完回 `drawing_budget_exhausted`。"""
+    la = require_layout_annotate()
+    if not hasattr(la, "render"):
+        raise BridgeError(
+            "这个 Tavotto 版本还不能渲染排版截图；升级 Tavotto 后新开会话再试。",
+            code="layout_annotate_unavailable",
+        )
+    project, registry = _layout_project(target)
+    ds, dkey = _drawing_key(project, layout, canvas_id)
+    _drawing_refuse(ds, dkey, "renders")
+    opened: list = []
+    pdfs: dict = {}
+    try:
+        out = la.render(
+            project,
+            layout,
+            _layout_measure(project, registry, la, opened, pdfs),
+            pdfs,
+            canvas_id=canvas_id,
+            region=region,
+            frame=frame,
+            region_mm=region_mm,
+            max_px=max_px,
+        )
+    except la.LayoutError as exc:
+        raise BridgeError(str(exc.code), code=exc.code, **exc.detail) from exc
+    out["opened_sessions"] = opened
+    if ds is not None:
+        ds.charge(dkey, "renders")  # 画成功了才扣（区域写错 / 排版读不了不算）
+    out["drawing"] = _drawing_status(ds, dkey)
+    png = out.pop("png", None)
+    if png is not None:
+        out["preview"] = {"png_base64": base64.b64encode(png).decode("ascii")}
     return out
 
 
@@ -7641,6 +8066,9 @@ def suggest_plan(session_id: str, todos: object, *, user_request: object = None)
         before_png, before_man = snapshot(base)
         reply, raw = proposal.get("reply"), proposal.get("todos")
         proposal = cp.require_log_lower_limits(proposal, before_man)
+        # 改图联动（ADR 0219 §五）；旧引擎没有就不联动（不进 SUGGEST_ENGINE_API，不因此藏工具）
+        if hasattr(cp, "link_changes"):
+            proposal = cp.link_changes(proposal, before_man)
         cand, proposal = cp.candidate_patches(base, proposal, before_man)
         groups, unhandled, after_png = cp.realize(
             proposal,
@@ -7752,7 +8180,11 @@ def suggest_apply(
     scripts = [{"key": t["key"], "label": t["label"]} for t in chosen if t["kind"] == "script"]
     out: dict = {"ok": True, "plan_id": plan["id"], "applied": [], "script_todos": scripts}
     if groups:
-        patches = cp.apply_groups(plan["base_patches"], plan["groups"], set(groups))
+        # 联动行（ADR 0219 §五）按默认勾选带上：确定的随组写，按名字对上的默认不写（与桌面卡默认状态一致）
+        keys = set(groups)
+        if hasattr(cp, "default_link_keys"):  # 只补联动行的 key，不补没选的组
+            keys |= cp.default_link_keys(plan["groups"])
+        patches = cp.apply_groups(plan["base_patches"], plan["groups"], keys)
         res = apply_overrides(session.id, patches, user_authorized=user_authorized)
         out["applied"] = [t["key"] for t in chosen if t["kind"] == "figure"]
         out["contract_released"] = bool(res.get("contract_released"))
@@ -7795,4 +8227,405 @@ def suggest_status(session_id: str, plan_id: object) -> dict:
         "chosen": list(applied.get("keys") or []) if applied else [],
         "by": applied.get("by") if applied else None,
         "stale": not applied and not _suggest_fresh(cp, session, plan),
+    }
+
+
+# --------------------------------------------------------------------------- 运行设置（ADR 0221 修订 §十三-6）
+#: 与界面 / 修复工具 `set_run_arguments` / `set_run_environment` 同一份项目设置：运行参数 = `runconfig` 里这个脚本的默认配置
+#: （磁盘面板与以后每次不带 argv 的打开都读它），运行环境 = `runenv`（项目设置 `run_environment`）。
+RUN_SETTINGS_PLAN_LIMIT = 32
+_RUN_PLANS: dict[str, dict] = {}
+_RUN_UNDO: dict[str, dict] = {}
+
+
+def run_settings_available() -> bool:
+    rc, re_ = _optional_engine("runconfig"), _optional_engine("runenv")
+    return (
+        rc is not None
+        and re_ is not None
+        and all(hasattr(rc, n) for n in ("put", "set_default", "default_config", "validate_argv"))
+        and all(hasattr(re_, n) for n in ("clean", "for_project", "write"))
+    )
+
+
+def _require_run_settings():
+    if not run_settings_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能把运行参数存进项目设置；升级 Tavotto 后新开会话再试。",
+            code="run_settings_unavailable",
+        )
+    return _optional_engine("runconfig"), _optional_engine("runenv")
+
+
+def _run_settings_script(project: str, script: object) -> str:
+    try:
+        rel = engine_figcapture.normalize_relative_script(script)  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise BridgeError(str(exc), code="bad_arguments") from exc
+    full = os.path.realpath(os.path.join(project, rel))
+    root = os.path.realpath(project)
+    if not (_within(full, root) and os.path.isfile(full)):
+        raise BridgeError(
+            "项目里没有这个脚本（script 要写相对项目目录的路径）。", code="script_not_found"
+        )
+    return rel
+
+
+#: 标准输入（给 `input()` / `sys.stdin` 的答案）：产品里没有运行配置字段，唯一的机制是修复工具 `write_launcher` 写的启动脚本
+#: （`engine/launchscript`，ADR 0194）。这里只生成一段固定的胶水（首行标记认得出是自己写的）、走同一个 `launchscript.write`；
+#: 用户 / 修复工具自己写的启动脚本不碰（`launcher_foreign`）。
+STDIN_MAX_BYTES = 4096
+#: 会话的 `script_sha1` 换成它 = 下次调用按新启动脚本重跑（真 sha1 是十六进制，撞不上）
+LAUNCHER_CHANGED_MARK = "launcher-changed"
+STDIN_MARK = "# tavotto:run-settings stdin v1"
+_STDIN_LINE = "_TAVOTTO_STDIN = "
+
+
+def _stdin_package_glue(project: str, script: str) -> str:
+    """包里的脚本用相对导入时的包上下文（ADR 0196）：有启动脚本时 `execspec.safe_spec` 不再按模块运行，包上下文归启动脚本。
+
+    判据唯一出处 `pkgentry.resolve`；胶水按 `__file__` 往上爬回包根（不写死绝对路径，项目挪走仍对），再设 `sys.path[0]` 与 `__package__`
+    （与内置修复写启动脚本的做法一致）。不是包里的脚本 / 引擎没有 `pkgentry` 就什么都不加。"""
+    pk = _optional_engine("pkgentry")
+    try:
+        entry = pk.resolve(project, script, "__main__") if pk is not None else None
+    except Exception:  # noqa: BLE001 — 判不出来就不加：与没有这段一样，不猜
+        entry = None
+    if entry is None:
+        return ""
+    parts = str(entry.module).split(".")
+    return (
+        "import os as _os\n\n"
+        "_root = _os.path.abspath(__file__)\n"
+        f"for _ in range({len(parts)}):\n    _root = _os.path.dirname(_root)\n"
+        "if _root not in _sys.path:\n    _sys.path.insert(0, _root)\n"
+        f"__package__ = {'.'.join(parts[:-1])!r}\n\n"
+    )
+
+
+def _stdin_launcher_code(text: str, package_glue: str = "") -> str:
+    return (
+        f'{STDIN_MARK} (written by tavotto_run_settings_apply; clear it with stdin_text="")\n'
+        "import builtins as _b\nimport io as _io\nimport sys as _sys\n\n"
+        f"{_STDIN_LINE}{text!r}\n"
+        "_buf = _io.StringIO(_TAVOTTO_STDIN)\n_sys.stdin = _buf\n\n\n"
+        'def _tavotto_input(prompt=""):\n'
+        "    _sys.stdout.write(str(prompt))\n"
+        "    line = _buf.readline()\n"
+        "    if not line:\n"
+        '        raise EOFError("EOF when reading a line")\n'
+        '    return line.rstrip("\\r\\n")\n\n\n'
+        "_b.input = _tavotto_input\n"
+        f"{package_glue}"
+        "run_original()\n"
+    )
+
+
+def _stdin_state(project: str, script: str) -> dict:
+    """这个脚本现在的启动脚本：`raw` 原文（没有 None）、`text` 是我们写的那份里的答案（不是我们写的 None）、`foreign`。"""
+    ls = _optional_engine("launchscript")
+    raw = ls.read(project, script) if ls is not None else None
+    if raw is None:
+        return {"raw": None, "text": "", "foreign": False}
+    first, _, _rest = raw.partition("\n")
+    if first.startswith(STDIN_MARK):
+        for line in raw.splitlines():
+            if line.startswith(_STDIN_LINE):
+                try:
+                    val = ast.literal_eval(line[len(_STDIN_LINE) :])
+                except (ValueError, SyntaxError):
+                    break
+                if isinstance(val, str):
+                    return {"raw": raw, "text": val, "foreign": False}
+    return {"raw": raw, "text": "", "foreign": True}
+
+
+def _write_stdin_launcher(project: str, script: str, text: str) -> None:
+    """写 / 删我们的那份启动脚本：与修复工具 `write_launcher` 同一个 `launchscript.write`（符号链接目录、大小、语法检查都在里面）。"""
+    ls = _optional_engine("launchscript")
+    if text:
+        ls.write(project, script, _stdin_launcher_code(text, _stdin_package_glue(project, script)))
+    else:
+        ls.remove(project, script)
+
+
+def _invalidate_script_runs(project: str, script: str) -> None:
+    """启动脚本变了（apply / undo 写或删了它）：这个脚本的旧 worker 与热会话都不能再用——池键和 `script_changed` 都只认原脚本字节。
+
+    走已有的两条通道：`engine_pool.invalidate`（不给 run = 这个脚本的全部变体，同步退役）作废池里的 worker；
+    MCP 会话（含 native）收掉旧进程，并把 `script_sha1` 标成「启动脚本已变」——下一次任何调用经 `_sync_script_render`
+    按新启动脚本重跑**同一个会话**（保留 patches），不会拿旧结果给人看。池里退役失败不拦已经写好的设置：会话重跑时会再试并报错。"""
+    kwargs: dict = {"force": True}
+    roots = _tripwire_roots(project)
+    if roots is not None:
+        kwargs["write_roots"] = roots
+    try:
+        engine_pool.invalidate(script, project, **kwargs)
+    except Exception:  # noqa: BLE001
+        pass
+    ident = engine_config.normalize_path_identity(project)
+    for s in list(_SESSIONS.values()):
+        if s.script != script or engine_config.normalize_path_identity(s.project) != ident:
+            continue
+        if s.native is not None:
+            _end_native(s)
+        s.script_sha1 = LAUNCHER_CHANGED_MARK
+        s.apply_receipt = None
+
+
+def _restore_stdin_launcher(project: str, script: str, raw: str | None) -> None:
+    ls = _optional_engine("launchscript")
+    if raw is None:
+        ls.remove(project, script)
+    else:
+        ls.write(project, script, raw)
+
+
+def _run_settings_state(rc, re_, project: str, script: str) -> dict:
+    try:
+        cfg = rc.default_config(project, script)
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    return {
+        "config_id": cfg.id if cfg else None,
+        "argv": list(cfg.argv) if cfg and cfg.argv is not None else [],
+        "sensitive": bool(cfg and cfg.sensitive),
+        "env": re_.for_project(project),
+        "stdin": _stdin_state(project, script),
+    }
+
+
+def _run_settings_digest(project: str, script: str, current: dict, proposed: dict) -> str:
+    body = json.dumps(
+        {
+            "project": engine_config.normalize_path_identity(project),
+            "script": script,
+            "current": {k: current[k] for k in ("config_id", "argv", "env")},
+            "launcher": (current.get("stdin") or {}).get("raw"),
+            "proposed": proposed,
+        },
+        sort_keys=True,
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:32]
+
+
+def _sensitive_refusal() -> BridgeError:
+    return BridgeError(
+        "用户把这个脚本的运行参数标成了敏感（口令 / 令牌），不能经插件改。",
+        code="run_arguments_sensitive",
+        recovery="请用户在 Tavotto 窗口的「运行参数」框里自己改；不要让用户把口令发给你。",
+    )
+
+
+def run_settings_plan(
+    target: str,
+    script: object,
+    *,
+    argv: object = None,
+    env_set: object = None,
+    env_clear: object = None,
+    stdin_text: object = None,
+) -> dict:
+    rc, re_ = _require_run_settings()
+    project = check_scope(target)
+    if not os.path.isdir(project):
+        raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+    rel = _run_settings_script(project, script)
+    if argv is None and env_set is None and env_clear is None and stdin_text is None:
+        raise BridgeError(
+            "至少给 argv、env_set、env_clear、stdin_text 之一。", code="bad_arguments"
+        )
+    cur = _run_settings_state(rc, re_, project, rel)
+    proposed: dict = {}
+    if argv is not None:
+        _require_feature(SCRIPT_ARGV_FEATURE, "按精确参数运行脚本")
+        try:
+            tokens = list(rc.validate_argv(argv))
+        except rc.RunConfigError as exc:
+            raise _run_config_error(exc) from exc
+        if cur["sensitive"]:
+            raise _sensitive_refusal()
+        _check_argv_scope(tokens, project, rel)
+        proposed["argv"] = tokens
+    if env_set is not None or env_clear is not None:
+        clear = [] if env_clear is None else env_clear
+        if not isinstance(clear, list) or not all(isinstance(n, str) and n for n in clear):
+            raise BridgeError("env_clear 必须是变量名数组。", code="bad_arguments")
+        try:
+            wanted = re_.clean(set_vars=env_set)
+            set_names = {n.upper() for n in wanted.get("set", {})}
+            if {n.upper() for n in clear} & set_names:
+                raise BridgeError("同一个变量不能既设置又清除。", code="bad_arguments")
+            gone = {n.upper() for n in clear} | set_names
+            merged = {k: v for k, v in cur["env"]["set"].items() if k.upper() not in gone}
+            merged.update(wanted.get("set", {}))
+            re_.clean(set_vars=merged)  # 合并后整体再核一遍（个数上限、重名）
+        except re_.RunEnvError as exc:
+            raise BridgeError(str(exc), code=exc.code) from exc
+        proposed["env_set"] = merged
+    if stdin_text is not None:
+        ls = _optional_engine("launchscript")
+        if ls is None or not all(hasattr(ls, n) for n in ("read", "write", "remove")):
+            raise BridgeError(
+                "这个 Tavotto 版本还不能存标准输入；升级 Tavotto 后新开会话再试。",
+                code="run_settings_unavailable",
+            )
+        if not isinstance(stdin_text, str):
+            raise BridgeError('stdin_text 必须是字符串（"" = 清除）。', code="bad_arguments")
+        if "\x00" in stdin_text:
+            raise BridgeError("stdin_text 不能含 NUL 字符。", code="bad_arguments")
+        if len(stdin_text.encode("utf-8")) > STDIN_MAX_BYTES:
+            raise BridgeError(
+                f"stdin_text 超过 {STDIN_MAX_BYTES // 1024} KB；标准输入只放脚本要的几行答案。",
+                code="bad_arguments",
+            )
+        if cur["sensitive"]:
+            raise _sensitive_refusal()
+        if cur["stdin"]["foreign"]:
+            raise BridgeError(
+                "这个脚本已经有一份别人写的启动脚本（修复工具或用户的），不能在它上面改标准输入。",
+                code="launcher_foreign",
+            )
+        proposed["stdin_text"] = stdin_text
+    changes: dict = {}
+    if "argv" in proposed and proposed["argv"] != cur["argv"]:
+        changes["argv"] = {"current": cur["argv"], "proposed": proposed["argv"]}
+    if "env_set" in proposed and proposed["env_set"] != cur["env"]["set"]:
+        changes["env_set"] = {"current": cur["env"]["set"], "proposed": proposed["env_set"]}
+    if "stdin_text" in proposed and proposed["stdin_text"] != cur["stdin"]["text"]:
+        changes["stdin_text"] = {
+            "current": cur["stdin"]["text"],
+            "proposed": proposed["stdin_text"],
+        }
+    out: dict = {"ok": True, "script": rel, "changed": bool(changes), "changes": changes}
+    if not changes:
+        out["echo_digest"] = None
+        return out
+    digest = _run_settings_digest(project, rel, cur, proposed)
+    _RUN_PLANS.pop(digest, None)
+    _RUN_PLANS[digest] = {"project": project, "script": rel, "proposed": proposed}
+    while len(_RUN_PLANS) > RUN_SETTINGS_PLAN_LIMIT:
+        _RUN_PLANS.pop(next(iter(_RUN_PLANS)))
+    out["echo_digest"] = digest
+    return out
+
+
+def run_settings_apply(target: str, echo_digest: object) -> dict:
+    rc, re_ = _require_run_settings()
+    project = check_scope(target)
+    plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
+    if plan is None or plan["project"] != project:
+        raise BridgeError(
+            "没有这份运行设置方案（不是这个项目的、已过期或进程重启过）；重新调 tavotto_run_settings_plan。",
+            code="run_settings_plan_unknown",
+        )
+    script, proposed = plan["script"], plan["proposed"]
+    cur = _run_settings_state(rc, re_, project, script)
+    if _run_settings_digest(project, script, cur, proposed) != echo_digest:
+        raise BridgeError(
+            "出方案之后这个项目的运行设置被改过了（桌面或别人）；没有写入。重新调 tavotto_run_settings_plan 再对照。",
+            code="run_settings_changed",
+        )
+    if ("argv" in proposed or "stdin_text" in proposed) and cur["sensitive"]:
+        raise _sensitive_refusal()
+    undo: dict = {"project": project, "script": script}
+    try:
+        if "argv" in proposed:
+            cfg = rc.put(project, script, proposed["argv"], source="mcp")
+            new_id = cfg.id if cfg else None
+            rc.set_default(project, script, new_id)
+            undo["argv"] = {"before": cur["config_id"], "after": new_id}
+        try:
+            if "env_set" in proposed:
+                before = cur["env"]
+                after = {**before, "set": proposed["env_set"]}
+                re_.write(project, after)
+                undo["env"] = {"before": before, "after": re_.for_project(project)}
+            if "stdin_text" in proposed and proposed["stdin_text"] != cur["stdin"]["text"]:
+                _write_stdin_launcher(project, script, proposed["stdin_text"])
+                undo["stdin"] = {
+                    "before": cur["stdin"]["raw"],
+                    "after": _stdin_state(project, script)["raw"],
+                }
+        except Exception:
+            # 整体提交或整体不动：前面已写的一项退回去
+            if "env" in undo:
+                re_.write(project, undo["env"]["before"])
+            if "argv" in undo:
+                rc.set_default(project, script, cur["config_id"])
+            raise
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    except (OSError, ValueError) as exc:
+        raise BridgeError("运行设置没能保存。", code="run_settings_not_saved") from exc
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    token = "rs_" + uuid.uuid4().hex[:16]
+    _RUN_UNDO[token] = undo
+    _RUN_PLANS.pop(echo_digest, None)
+    return {
+        "ok": True,
+        "script": script,
+        "applied": [k for k in ("argv", "env", "stdin") if k in undo],
+        "undo_token": token,
+    }
+
+
+def _redo_run_settings(rc, re_, project: str, script: str, undo: dict, done: list[str]) -> None:
+    """撤销中途失败：把已经恢复的几项再写回 apply 之后的样子（尽力而为，再失败也不盖掉原来的错误）。"""
+    try:
+        if "stdin" in done:
+            _restore_stdin_launcher(project, script, undo["stdin"]["after"])
+        if "env" in done:
+            re_.write(project, undo["env"]["after"])
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def run_settings_undo(undo_token: object) -> dict:
+    rc, re_ = _require_run_settings()
+    undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
+    if undo is None:
+        raise BridgeError(
+            "没有这个 undo_token（已用过、不是这次进程里写的，或写错了）。",
+            code="run_settings_undo_unknown",
+        )
+    script = undo["script"]
+    # 授权按**现在**的根重新核对：宿主在 apply 之后收回了这个项目的访问，旧 token 不能绕过（#2484 Codex P1）
+    project = check_scope(undo["project"])
+    cur = _run_settings_state(rc, re_, project, script)
+    if (
+        ("argv" in undo and cur["config_id"] != undo["argv"]["after"])
+        or ("env" in undo and cur["env"] != undo["env"]["after"])
+        or ("stdin" in undo and cur["stdin"]["raw"] != undo["stdin"]["after"])
+    ):
+        raise BridgeError(
+            "那次写入之后运行设置又被改过，没有撤销（不替用户覆盖）。", code="run_settings_changed"
+        )
+    done: list[str] = []
+    try:
+        if "stdin" in undo:
+            _restore_stdin_launcher(project, script, undo["stdin"]["before"])
+            done.append("stdin")
+        if "env" in undo:
+            re_.write(project, undo["env"]["before"])
+            done.append("env")
+        if "argv" in undo:
+            rc.set_default(project, script, undo["argv"]["before"])
+    except rc.RunConfigError as exc:
+        _redo_run_settings(rc, re_, project, script, undo, done)
+        raise _run_config_error(exc) from exc
+    except (OSError, ValueError) as exc:
+        # 几项要么一起恢复、要么都留在 apply 之后：否则同一个 token 再试会被判「又被改过」（#2484 Codex P2）
+        _redo_run_settings(rc, re_, project, script, undo, done)
+        raise BridgeError("运行设置没能恢复。", code="run_settings_not_saved") from exc
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    _RUN_UNDO.pop(undo_token, None)
+    return {
+        "ok": True,
+        "script": script,
+        "restored": [k for k in ("argv", "env", "stdin") if k in undo],
     }

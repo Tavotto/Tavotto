@@ -1,5 +1,5 @@
 import type { RasterKind } from '@/lib/rasterKind'
-import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
+import { adoptionGuardOf, adoptionOf, clearAdoption, isAdoptedPanel, SCRIPT_BACKED_SOURCE_POLICY, sourceBackedGuard, verdictFromResponse, verifiedSource, type AdoptionGuard, type SourceBackedFigure, type SourceBackedVerdict, artifactBackgroundOriginal, artifactRequestFields, isUnadoptedPngSource, artifactValidationIssue, ArtifactValidationError, FIGSIZE_SOURCE_POLICY, validationFromSource, beginArtifactEntry, artifactEntryCurrent, artifactEntryPending, cancelArtifactEntry, deferArtifactEntry, refuseArtifactOperation, rememberArtifactEdit } from '@/lib/artifactValidation'
 import { pdfFontProblem, pdfRedrawCandidate, REDRAW_FRAME_OVERRIDE, redrawOffered } from '@/lib/scriptedBitmaps'
 import { currentProjectId } from '@/lib/session'
 import { isCanvasCovered } from '@/store/canvasCover'
@@ -35,10 +35,12 @@ import {
   LEGACY_FRAME_OVERRIDE,
 } from '@/lib/figureFrame'
 import { modKey } from '@/lib/utils'
+import { rememberLayoutRevision } from '@/lib/layoutRevision'
 import { captureTelemetry } from '@/lib/telemetry'
 import {
   engineInvalidate,
   engineRender,
+  fetchLayout,
   enginePreviewPngSnapshot,
   fetchScriptBackedEnabled,
   panelSrc,
@@ -72,7 +74,10 @@ import type {
   ShapeObject,
   TextObject,
 } from '@/types/document'
-import { arrowHeads, emptyProject, isKnownObject, legacyHead, migrateToProject, objectLabel, objectRotation, type ArrowHeadType, type PathTextObject, type ProjectDocument } from '@/types/document'
+import {
+  arrowHeads, emptyProject, isKnownObject, legacyHead, migrateToProject, objectLabel, objectRotation,
+  type ArrowHeadType, type PathTextObject, type ProjectDocument,
+} from '@/types/document'
 import { findDocumentsForProjectFile, bindingForReuse, type ProjectFileBinding } from '@/lib/projectFile'
 import { isDocHeldElsewhere } from '@/lib/docPresence'
 import { useAssetStore } from './assetStore'
@@ -82,8 +87,10 @@ import {
   activeProjectFile,
   adoptSlotBaseline,
   dropRecentEntry,
+  getWindowHold,
   markProjectFileDirty,
   readAutosaveDoc,
+  reloadFromDisk,
   saveNowWithResult,
   isProjectConflictActive,
   setProjectFile,
@@ -100,7 +107,7 @@ import { alwaysSavedEnabled } from '@/lib/autosaveProject'
 import { captureSaveContext, reportSaveSkipped, stillCurrent, type SaveContext } from './saveContext'
 import { AUTOSAVE_FAILURE_OWNER, reloadLatestAction, retrySaveAction } from './saveFailureActions'
 import { useInteractionStore } from './interactionStore'
-import { aliasClearPlan } from '@/lib/aliasOverrides'
+import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
 import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
@@ -1048,12 +1055,28 @@ export async function openLayoutDocument(
   }
   const installed = await useDocumentStore
     .getState()
-    .switchDocument(doc, reuse ?? newId('d'), confirmLoss, { beforeInstall })
+    .switchDocument(doc, reuse ?? newId('d'), confirmLoss, { beforeInstall, fromProjectFile: !!projectFile })
   if (!installed) return aborted ? skipped() : false
   if (projectFile) setProjectFile(projectFile)
   afterSwitch()
   const s = useDocumentStore.getState()
   status(note('documentLoaded', { name: s.projectMeta.name, count: s.canvases.length }), 'done')
+  return true
+}
+
+/** Install the exact committed version while its original, clean binding is still current. */
+export async function reloadEditedProjectLayout(
+  ctx: SaveContext, name: string, expected: string, workingRevision: string | null,
+): Promise<boolean> {
+  if (!ctx.pj || !workingRevision) return false
+  const { file, revision } = await fetchLayout(name, ctx.pj)
+  const canInstall = () => stillCurrent(ctx) && activeProjectFile()?.dirty === false && !getWindowHold()
+  if (file !== ctx.file || !file || revision !== expected || !canInstall()) return false
+  // The commit already updated autosave. Reload it directly so switching layouts
+  // cannot flush the previously open copy over that revision.
+  if (!(await reloadFromDisk({ keepMine: false, expectedRevision: workingRevision, canInstall }))) return false
+  rememberLayoutRevision(name, revision, ctx.pj)
+  setProjectFile({ projectId: ctx.pj, name, file, revision, dirty: false }, ctx.documentId)
   return true
 }
 
@@ -1822,7 +1845,8 @@ export function clearOverrides(
   finishActiveGesture()
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return
-  const hit = targets.filter((t) =>
+  const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  const hit = sharedOverrideAddresses(manifest, targets).filter((t) =>
     !(isAdoptedPanel(panel) && t.gid === 'figure' && t.prop === 'frame') &&
     panel.overrides.some((p) => p.gid === t.gid && p.prop === t.prop),
   )
@@ -2192,6 +2216,16 @@ function pendingAliasClears(panel: PanelObject, patches: { gid: string; prop: st
   return aliasClearPlan(panel.overrides, structuralPanelManifest(useRenderStore.getState(), panel), patches)
 }
 
+export function readPanelOverride(panel: PanelObject, gid: string, prop: string) {
+  const local = effectiveOverride(panel.overrides, gid, prop)
+  if (local || !panel.overrides.some((override) => override.prop === prop)) return local
+  const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  const addresses = sharedOverrideAddresses(manifest, [{ gid, prop }])
+  return panel.overrides.findLast((override) =>
+    override.prop === prop && addresses.some((address) => address.gid === override.gid),
+  )
+}
+
 function upsertOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
@@ -2468,6 +2502,42 @@ function showAdmissionFailure(panel: PanelObject, failure: ArtifactFailure): voi
  * 准入一张 PNG 源图（ADR 0139）。`redraw`：用户点的是「用脚本重画」（T-005）而不是进图内编辑——
  * 准入与对照确认完全相同，成功后不进编辑，来源驱动采用的面板记 `showsRedraw`（零编辑也显示重画）。
  */
+/**
+ * 同一张 PNG、同一时刻的「进图内编辑」只发一次准入（QA-WIN-22）。
+ *
+ * 一次按键可能经两条入口各调一次 `enterElementEdit`（Windows 桌面上实测两次请求相隔 4 ms）。两路并发准入时，
+ * 第一路被拒会关掉 workerd 会话，第二路在同一会话上拿到 `unknown_session`，被换成可重试的 `source_changed`——
+ * 而后一路又让前一路的尝试作废，于是界面只剩一句没有出路的「源文件已变化」，丢了「重建为可编辑图」。
+ * 这里在**状态完全没变**（项目、渲染纪元、文档 / 撤销栈、画布、选区、这块面板）时复用在飞的那一次；
+ * 任何一项变了就照旧新开一次，不把过时的结果交给用户的新动作。
+ */
+const inflightPngEntry = new Map<string, { promise: Promise<boolean>; leftTab: 'elements' | 'keep'; same: () => boolean }>()
+
+function admitPngEntrySingleFlight(panel: PanelObject, leftTab: 'elements' | 'keep'): Promise<boolean> {
+  const prev = inflightPngEntry.get(panel.id)
+  if (prev && prev.leftTab === leftTab && prev.same()) return prev.promise
+  const promise = admitPngEntry(panel, leftTab).finally(() => {
+    if (inflightPngEntry.get(panel.id)?.promise === promise) inflightPngEntry.delete(panel.id)
+  })
+  // 在 admitPngEntry 同步段（收尾手势等）跑完之后取状态：第二次调用比的是第一次真正发请求时的那一刻
+  const started = useDocumentStore.getState()
+  const epoch = renderEpoch()
+  const pj = currentProjectId()
+  const selection = useSelectionStore.getState().ids
+  const snapshot = JSON.stringify(findObject(panel.id))
+  const same = () => {
+    const now = useDocumentStore.getState()
+    // 在飞的那次尝试被别处撤销（如问题面板跳到页面级问题时 `cancelArtifactEntry`）就不复用：它会返回 false 而什么都不做
+    return artifactEntryPending(panel.id) && renderEpoch() === epoch && currentProjectId() === pj && useSelectionStore.getState().ids === selection &&
+      now.documentId === started.documentId && now.loadSeq === started.loadSeq &&
+      now.activeCanvasId === started.activeCanvasId && now.doc === started.doc &&
+      now.past === started.past && now.future === started.future && !now.txn &&
+      JSON.stringify(findObject(panel.id)) === snapshot
+  }
+  inflightPngEntry.set(panel.id, { promise, leftTab, same })
+  return promise
+}
+
 async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', redraw = false): Promise<boolean> {
   finishActiveGesture()
   const initial = useDocumentStore.getState()
@@ -2932,7 +3002,7 @@ export function enterElementEdit(
       showAdmissionFailure(panel, refused.failure)
       return false
     }
-    return admitPngEntry(panel, leftTab)
+    return admitPngEntrySingleFlight(panel, leftTab)
   }
   const entered = finishElementEntry(panelId, leftTab)
   if (panel.fileKind === 'raster' && /\.png$/i.test(panel.fileId) && panel.overrides.length) {

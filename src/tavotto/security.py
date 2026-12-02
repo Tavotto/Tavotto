@@ -50,7 +50,7 @@ import time
 
 from flask import jsonify, request
 
-from .engine import session_client
+from .engine import nativeedit, session_client
 
 LOG = logging.getLogger("tavotto.security")
 
@@ -112,6 +112,7 @@ class SessionState:
         # 只读交接状态 token：与 nonce / api_secret 无关的独立随机值，只对 HANDOFF_STATUS_PATH 有效。
         # 桌面 sidecar 把它发布到 0600 文件里（engine/session_client.publish_status_token）
         self.status_token = _secrets.token_urlsafe(32)
+        self.native_edit_grants = nativeedit.Grants()
         self.api_secret = api_secret
         self.persistent_cookie = persistent_cookie
 
@@ -241,6 +242,12 @@ def install(flask_app) -> None:
             p == HANDOFF_STATUS_PATH
             and request.method == "GET"
             and state.valid_status_token(request.headers.get(session_client.AUTH_HEADER))
+        ):
+            return None
+        if (
+            p == nativeedit.PATH
+            and request.method == "POST"
+            and state.native_edit_grants.get(request.headers.get(nativeedit.TOKEN_HEADER))
         ):
             return None
         # AI 修复的 MCP 回调：scoped token，只认「该会话的 tools（GET）/ tool（POST）」两个路径，其它路径一律不认

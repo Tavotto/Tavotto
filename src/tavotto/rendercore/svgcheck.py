@@ -362,11 +362,20 @@ _REPAIR_SELECTOR_ID = re.compile(r"#([^\s,>+~.#:\[\]*{}()]+)")
 
 
 class _BoundedBuilder(ET.TreeBuilder):
-    def __init__(self, budget: SVGBudget, deadline: float = math.inf):
+    def __init__(
+        self,
+        budget: SVGBudget,
+        deadline: float = math.inf,
+        comments: list[tuple[ET.Element | None, str]] | None = None,
+    ):
         super().__init__()
         self.budget = budget
         self.deadline = deadline
         self.depth = self.elements = self.attribute_chars = self.text_chars = 0
+        # 注释**不进树**（节点 id 按兄弟序号生成，树里多一个注释节点就会改掉别人的 id）：
+        # 只在调用方要时旁录 (所在父元素, 文本)；文本照样计入 max_text_chars。
+        self.comments = comments
+        self._open: list[ET.Element] = []
 
     def start(self, tag, attrs):
         self.depth += 1
@@ -381,11 +390,24 @@ class _BoundedBuilder(ET.TreeBuilder):
             raise SVGError("svg_resource_limit")
         if not self.elements & 0x3FF:
             _check_deadline(self.deadline)
-        return super().start(tag, attrs)
+        element = super().start(tag, attrs)
+        self._open.append(element)
+        return element
 
     def end(self, tag):
         self.depth -= 1
+        if self._open:
+            self._open.pop()
         return super().end(tag)
+
+    def comment(self, text):
+        if self.comments is None:
+            return None
+        self.text_chars += len(text)
+        if self.text_chars > self.budget.max_text_chars:
+            raise SVGError("svg_resource_limit")
+        self.comments.append((self._open[-1] if self._open else None, text))
+        return None
 
     def data(self, data):
         self.text_chars += len(data)
@@ -644,6 +666,7 @@ def parse_svg(
     tolerant: bool = False,
     deadline: float = math.inf,
     unicode_ids: bool = False,
+    comments: list[tuple[ET.Element | None, str]] | None = None,
 ) -> ET.Element:
     """Parse a bounded safe static SVG, validating every local resource reference.
 
@@ -652,7 +675,11 @@ def parse_svg(
     其它调用方（worker 输出、场景解析）里 `面板` 之类仍是 `svg_invalid_id`。
 
     `tolerant`（外部 SVG 导入，ADR 0189）：先删掉公共 SVG DTD 声明（没有内部子集）、编辑器私有命名空间、metadata 与对画面没作用的
-    CSS 声明，再做与严格模式**完全相同**的验证。实体、外链、脚本、事件属性、引用环、预算不放宽。"""
+    CSS 声明，再做与严格模式**完全相同**的验证。实体、外链、脚本、事件属性、引用环、预算不放宽。
+
+    `comments`（只读旁录，缺省不收）：传一个空列表，解析时把每条 XML 注释按 ``(所在父元素, 文本)``
+    追加进去——matplotlib 把文字转轮廓后，刻度数字只剩在注释里（`svgaxes` 读它）。注释不进树、
+    不改任何验证；文本计入同一份 `max_text_chars` 预算。验证失败时列表内容作废。"""
     budget = budget or SVGBudget()
     _check_deadline(deadline)
     if len(data) > budget.max_bytes:
@@ -671,7 +698,9 @@ def parse_svg(
     if encoding and encoding.group(2).lower().replace("-", "") != "utf8":
         raise SVGError("svg_encoding_unsupported")
     try:
-        root = ET.fromstring(text, parser=ET.XMLParser(target=_BoundedBuilder(budget, deadline)))
+        root = ET.fromstring(
+            text, parser=ET.XMLParser(target=_BoundedBuilder(budget, deadline, comments))
+        )
     except (ET.ParseError, LookupError) as exc:
         raise SVGError("svg_unparseable") from exc
     _check_deadline(deadline)

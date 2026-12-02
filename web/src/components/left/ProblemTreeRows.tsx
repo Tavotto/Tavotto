@@ -20,13 +20,14 @@ import {
   subjectName,
   technicalDetailLines,
 } from '@/lib/validationText'
+import { setPanelRasterKind } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button, IconButton } from '../ui/Button'
 import { Popover } from '../ui/Popover'
 import { FixButton, runBatchFix, useBatchable } from './IssueFixButton'
 import { SourceButton, SourceCardBody } from '../journal/SourceButton'
-import { dpiSourceMatches, fieldLabel, sourcesForCheck, valueText } from '@/lib/journalPick'
+import { dpiRulePath, dpiSourceMatches, dpiThresholdHasSource, fieldLabel, sourcesForCheck, valueText } from '@/lib/journalPick'
 import { confirmEntries, v2StrengthNote, type V2ConfirmRow } from '@/lib/journalV2'
 import { useJournalV2Store } from '@/store/journalV2Store'
 import { journalCatalogUi } from '@/lib/journalUi'
@@ -154,7 +155,10 @@ export function GroupNode({
 }) {
   const title = issueTitle(group.issues[0])
   // 同组要求一致：组头说一次，对象行只剩当前值
-  const target = sharedTarget(group.issues)
+  const sharedHead = sharedTarget(group.issues)
+  // 「位图可能是线条图」组：副标题写「线条图需 ≥ 600 dpi」（不是「→ ≥ 600 dpi」：这条只是提示，要求只对线条图成立）
+  const kindHint = group.ruleCode === 'raster-dpi-kind-hint'
+  const target = sharedHead != null && kindHint ? pr('rasterKindNeeds', { target: sharedHead }) : sharedHead
   // 组的「修复 N」是用户点名这一组：建议档的组也照修（顶上的「全部修复」才不带建议档）
   const fixable = useBatchable(group.issues, activeCanvasId, { includeSuggestions: true })
   const { hot, bind } = useHot()
@@ -202,9 +206,11 @@ export function GroupNode({
               <>
                 {' '}
                 <span data-issue-group-target className="inline-block max-w-full whitespace-nowrap align-bottom font-normal tabular-nums text-ink-2">
-                  <span aria-hidden className="text-ink-faint">
-                    {'→ '}
-                  </span>
+                  {!kindHint && (
+                    <span aria-hidden className="text-ink-faint">
+                      {'→ '}
+                    </span>
+                  )}
                   {target}
                 </span>
               </>
@@ -286,7 +292,7 @@ export function IssueRow({
     issue.objectRef.canvasId === s.activeCanvasId ? s.doc.profile : s.canvases.find((c) => c.id === issue.objectRef.canvasId)?.profile,
   )
   const dpiSourceUnknown = issue.ruleCode === 'raster-dpi' && !!binding?.journalRef &&
-    !dpiSourceMatches(binding.journalSources?.min_raster_dpi, issue.message.values?.min)
+    !dpiThresholdHasSource(binding.journalSources, issue.message.values?.min, dpiRulePath(issue.technicalDetails))
   const attribution = dpiSourceUnknown ? pr('dpiJournalSourceUnverified') : ''
   const canvasName = useDocumentStore(
     (s) => s.canvases.find((c) => c.id === issue.objectRef.canvasId)?.name ?? null,
@@ -376,12 +382,34 @@ export function IssueRow({
         action={
           <>
             <IssueJournalSource issue={issue} />
+            <RasterKindConfirm issue={issue} activeCanvasId={activeCanvasId} />
             <FixButton issue={issue} variant="ghost" />
             <TechPopover issue={issue} open={techOpen} onOpenChange={setTechOpen} />
           </>
         }
       />
     </li>
+  )
+}
+
+/**
+ * 「位图可能是线条图」那一行的就地确认（ADR 0227）：两颗小按钮直接把面板的图的种类设成线条图 / 照片
+ * （用户确认，一次一步撤销，与属性页「诊断」里的下拉同一个动作 `setPanelRasterKind`）。
+ * 提示是自动识别的结论，确认后它自己重算：线条图 → 变成位图分辨率偏低的警告；照片 → 提示消失。
+ * 只在这条问题所在的就是当前活动画布时出现（动作作用于活动画布的面板）。
+ */
+function RasterKindConfirm({ issue, activeCanvasId }: { issue: ValidationIssue; activeCanvasId: string }) {
+  const id = issue.objectRef.objectId
+  if (issue.ruleCode !== 'raster-dpi-kind-hint' || !id || issue.objectRef.canvasId !== activeCanvasId) return null
+  return (
+    <>
+      <Button size="sm" variant="ghost" data-raster-kind-confirm="line_art" className="shrink-0 px-1.5" onClick={() => setPanelRasterKind(id, 'line_art')}>
+        {pr('rasterKindIsLineArt')}
+      </Button>
+      <Button size="sm" variant="ghost" data-raster-kind-confirm="photo" className="shrink-0 px-1.5" onClick={() => setPanelRasterKind(id, 'photo')}>
+        {pr('rasterKindIsPhoto')}
+      </Button>
+    </>
   )
 }
 
@@ -399,7 +427,7 @@ export function IssueJournalSource({ issue }: { issue: ValidationIssue }) {
   const sources = binding?.journalSources
   const matching = sourcesForCheck(issue.ruleCode, sources)
   const entries = issue.ruleCode === 'raster-dpi'
-    ? matching.filter(([, source]) => dpiSourceMatches(source, issue.message.values?.min))
+    ? matching.filter(([path, source]) => path === dpiRulePath(issue.technicalDetails) && dpiSourceMatches(source, issue.message.values?.min))
     : matching
   if (!journalCatalogUi() || !ref || !entries.length) return null
   return <SourceButton compact journal={ref.label} journalId={ref.id} entries={entries} name={issueTitle(issue)} />

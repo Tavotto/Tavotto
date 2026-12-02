@@ -245,7 +245,11 @@ const asyncProp = <T extends unknown[]>(arbs: { [K in keyof T]: fc.Arbitrary<T[K
 
 /* ------------------------------ 性质 --------------------------------------- */
 
-describe('历史栈（真实 documentStore）：撤销 / 重做与文档几何', () => {
+// 每条异步属性都是上千次真实 documentStore 启动 + 操作序列：单跑约 0.5–1.3 s，合并组 frontend 全量 vitest
+// 并发下曾两次撞默认 5000 ms 超时（12-01、12-02）。种子固定、工作量确定，放宽超时不放过任何反例；不减样本数。
+const PROP_TIMEOUT = { timeout: 20_000 }
+
+describe('历史栈（真实 documentStore）：撤销 / 重做与文档几何', PROP_TIMEOUT, () => {
   beforeEach(() => {
     seq = 0
   })
@@ -409,7 +413,7 @@ describe('lib/history 纯算法：补丁压缩与栈', () => {
 
 /* ------------------------------ 序列化往返 --------------------------------- */
 
-describe('序列化往返：buildProject → JSON → migrateToProject → 读档，几何不变', () => {
+describe('序列化往返：buildProject → JSON → migrateToProject → 读档，几何不变', PROP_TIMEOUT, () => {
   const geom = (o: CanvasObject) => ({
     id: o.id,
     type: o.type,

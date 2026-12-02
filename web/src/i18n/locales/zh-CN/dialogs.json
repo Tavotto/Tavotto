@@ -199,11 +199,27 @@
     "batchProgress": "第 {{k}}/{{n}} 张 · {{name}} · {{phase}}",
     "scriptHint": "修改后的脚本，原脚本不动",
     "scriptSkipped": "未写入：{{items}}",
+    "sourceStyle": {
+      "open": "将样式写入 R 脚本…",
+      "title": "将样式写入 R 脚本",
+      "saveFirst": "请先把当前排版保存到项目，再写入脚本。",
+      "verifying": "正在重放拟写入的 R 源码，并与当前图形比对…",
+      "count": "{{written}} 项写入脚本，{{remaining}} 项继续保留在排版中。",
+      "commit": "修改脚本",
+      "restore": "恢复脚本和排版",
+      "done": "脚本和项目排版已更新，两处备份均已保存。",
+      "reopen": "重新打开已保存的排版即可查看新版本。"
+    },
     "scriptUnavailable": {
-      "canvas_scope": "整版不能导出 .py，要选「每张图单独导出」",
-      "no_script": "这张图没有脚本"
+      "canvas_scope": "选择「每张图单独导出」即可导出修改后的脚本",
+      "no_script": "这张图没有脚本",
+      "native": "这张 R 图暂时无法在隔离环境中重放源码。"
     },
     "mergePdf": "合成一个多页 PDF：{{name}}（{{count}} 页）",
+    "pdfPanelBookmarks": "为图面板添加 PDF 书签",
+    "pdfPanelLayers": "将每个图面板放入独立的 PDF 图层",
+    "pdfAnnotationLayer": "将画布标注放入可开关的 PDF 图层",
+    "pdfTextAttachment": "将画布文字标注作为 JSON 附件嵌入 PDF",
     "batchNames": "每张图用各自的名字",
     "exportAgain": "再次导出",
     "newerObjects_other": "有 {{count}} 个对象来自更新的版本，更新后才能导出",
@@ -1253,6 +1269,7 @@
         "sends": {
           "ai_assistant_invoked": "调用改图助手：用的是 Codex、Claude 还是其他 Agent。",
           "mcp_tool_call": "AI Agent 调用 Tavotto 工具：哪个工具、成功与否、错误的大类、耗时分档、宿主是 Codex、Claude 还是其他；不含工具的参数与返回内容（路径、脚本名、图内文字）。",
+          "ai_fix_session": "用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
           "app_started": "应用启动：桌面版还是浏览器版。",
           "canvas_created": "新建画布：空白、来自项目还是复制。",
           "context_bar_multi_used": "多选浮动栏：按钮类型与选中数量档位。",
@@ -2162,6 +2179,9 @@
         "no_model": "没有这个模型",
         "unreachable": "连不上这个地址"
       },
+      "outbound": {
+        "drawing": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。"
+      },
       "subtitle": "连接一个 AI，用于改图或修复环境。",
       "method": {
         "subscription": "订阅登录",
@@ -2417,7 +2437,7 @@
     "neverScripts": "脚本与源码",
     "neverTitle": "绝不发送",
     "policy": "隐私政策",
-    "reconsentDelta": "比上次多了一项：AI 编辑器查期刊列表的次数（只记查过，不含搜了什么、查的是哪本）。",
+    "reconsentDelta": "比上次多了一项：用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
     "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
     "sendsFeatures": "你使用了哪些功能",
     "sendsOutcome": "投稿前检查和导出的结果",
@@ -2864,6 +2884,9 @@
       "max_font_size_pt": "最大字号",
       "min_script_font_size_pt": "上下标最小字号",
       "min_raster_dpi": "位图分辨率",
+      "min_raster_dpi_line_art": "线条图分辨率",
+      "min_raster_dpi_photo": "照片分辨率",
+      "min_raster_dpi_combination": "组合图分辨率",
       "min_line_width_pt": "最小线宽",
       "line_widths_pt": "线宽",
       "font_family_latin_accepted": "字体",
@@ -2944,6 +2967,12 @@
     "editorEmail": "核实后回信到这里"
   },
   "packageInstall": {
+    "frozenPanels": "项目包保留了这些图的已确认画面。要继续图内编辑，请在本机运行原脚本。",
+    "skippedConflict": "有 {{conflict}} 条运行参数和本机冲突，保留了本机的。",
+    "skippedCapacity": "有 {{capacity}} 条运行参数超过本机上限，已跳过。",
+    "skippedBoth": "有 {{conflict}} 条运行参数和本机冲突，保留了本机的，另有 {{capacity}} 条超出上限。",
+    "importEntry": "导入项目包…",
+    "remapRelink": "包内 Figure 快照来自另一台机器的数据改指表；打开项目后请重新找到这些图的原始文件，旧路径不会被沿用。",
     "entry": "安装项目包到新目录…",
     "title": "安装计算图表项目包",
     "description": "先检视资源，再安装到新项目；打开时保留原来的排版。",

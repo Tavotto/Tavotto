@@ -90,11 +90,15 @@ schema 4，既有版本历史保留。**升级前必须先**把整份项目文�
 
 ### 4. 项目包封存、检视与安装
 
-建议封存多画布、普通资源、Figure 配对及已声明的实际输入字节。检视只核验资源关系，
+便携项目包封存多画布、普通资源、Figure 配对及已声明的实际输入字节。检视只核验资源关系，
 向用户明确选择的新目录安装时先验证预算和成员身份，再排他发布，不覆盖既有目标。
 安装不执行包内脚本，不继承其他机器的授权；后续运行仍经现有批准、解释器和资源租约链。
 
-**维护者要求修改，待独立落实**（[#1921](https://github.com/Tavotto/Tavotto/issues/1921)、[#1922](https://github.com/Tavotto/Tavotto/issues/1922)）：共用项目包入口并按内容分流；运行参数本机优先、冲突跳过计数，发布目录前完成校验。合同修订及对应实现不属于本轮 worker 接入。
+共用项目包入口并按内容分流（[#1921](https://github.com/Tavotto/Tavotto/issues/1921)）。
+schema 4 的新包带 `document_format: "v4"`，该标记仅属于项目包清单。`/api/package/inspect` 只核验，
+`/api/package/install` 在独占发布前校验所有成员和运行参数。配置导入以本机为准，冲突和超容量分别计数。
+用户选择打开已安装的项目后，正文经现有写入路径保存。旧的无标记包继续走原导入路径。
+归档图可冷恢复。随包采用执行配置或恢复原生 R 图内编辑仍各有条件。 [运行参数合同](https://github.com/Tavotto/Tavotto/issues/1922)
 
 ## `chartprocess` 复用现有 worker
 
@@ -114,6 +118,16 @@ chart 与脚本会话共用 `pool.max_alive()`、LRU/租约、环境代次及退
 JSON/SVG/EPS 的既有预算保留在 `chartwire`；共享传输层有界读写，Python 产生的帧预算交给
 workerd 消费。workerd 通过 `bounded_chart_tasks` 能力握手；旧二进制回退到现有 Python 池，
 没有池外 chart 回退路径。格式合同与 ADR 0178 接入按各自议题的维护者决定继续独立落实，本节不替代那些工作。
+
+## 自动识别坐标轴（2026-12 补充）
+
+全新草稿打开时，检视端点对新图附带 `axes_guess`：`svgaxes.guess_axes` 只认 matplotlib 单个 `axes_N`
+（链上无 transform）、第一个 `patch_N` 是轴对齐矩形、每轴至少 3 个数字刻度且落在同一线性 / 对数直线上、
+轴上没有偏移或乘数文字；任一条不满足就整轴不给，宁可让用户手填。刻度数字在文字转轮廓的 SVG 里只剩
+XML 注释，所以 `svgcheck.parse_svg` 加了缺省关闭的 `comments` 旁录：注释不进树（节点 id 按兄弟序号生成）、
+不放宽任何验证、文本计入同一份 `max_text_chars` 预算（2026-12-01 用户批准）。前端只在草稿全新且未改动时
+预填 rect 与两轴证据，已有模型或恢复的草稿一律不覆盖。验收是往返：猜测 → 范围 → 脚手架映射回原线顶点
+（`tests/test_svg_axes_guess.py`）。
 
 ## 保存、导出与安全不变量
 

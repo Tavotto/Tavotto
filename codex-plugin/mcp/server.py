@@ -1391,10 +1391,14 @@ NORMAL_TOOLS = (
     "tavotto_layout_annotate_undo",
     "tavotto_layout_edit_plan",
     "tavotto_layout_edit_apply",
+    "tavotto_layout_render",
     "tavotto_suggest_plan",
     "tavotto_suggest_apply",
     "tavotto_suggest_status",
     "tavotto_mechanism_catalog",
+    "tavotto_run_settings_plan",
+    "tavotto_run_settings_apply",
+    "tavotto_run_settings_undo",
 )
 
 

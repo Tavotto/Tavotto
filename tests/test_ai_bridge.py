@@ -54,6 +54,8 @@ def test_capabilities_shape(client, monkeypatch):
         "checked_at_ms",
         "taf_enabled",
         "data_figure_enabled",
+        # 「让 AI 整理数据」此刻能不能用（ADR 0215 接线第 3 期，只在 app 层并入；两道开关 + 有整理能用的连接）
+        "data_prepare_available",
         "ai_fix_available",
         # 「改图前先给我看修改方案」开关（ADR 0206 PR 4，只在 app 层并入；默认开）
         "change_plan_enabled",
@@ -63,6 +65,7 @@ def test_capabilities_shape(client, monkeypatch):
     assert body["ai_fix_available"] is True  # 上面装了（假的）Codex / Claude Code：D3 起 CLI 也能修
     assert body["taf_enabled"] is False
     assert body["data_figure_enabled"] is False
+    assert body["data_prepare_available"] is False
     assert body["change_plan_enabled"] is True
     assert isinstance(body["checked_at_ms"], int) and body["checked_at_ms"] > 0
     codex = _agent(body, "codex")

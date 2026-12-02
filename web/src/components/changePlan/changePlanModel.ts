@@ -54,6 +54,36 @@ export interface GroupView {
    * `gid`：哪个元素（第 2 版起「修改前」换成上一版时按它取上一版里的位置）；`room`：这一处只是自动留边距挪了子图，悬停不画整块大框
    */
   boxes: { after: PlanBox; before?: PlanBox; gid?: string; room?: boolean }[]
+  /** 改图联动（ADR 0219 §五）：跟着这一组某个系列一起改的元素，组下面一行一个、各自可取消；`byName` = 只按名字对上的（默认不勾） */
+  links?: LinkView[]
+}
+
+export interface LinkView {
+  key: string
+  label: string
+  title?: string
+  byName: boolean
+}
+
+/** 一组里的联动行 → 子行文案（元素名取不到就只说是哪一类） */
+export function linkViews(changes: readonly ChangePlanChange[], labelOf: LabelOf): LinkView[] {
+  const out: LinkView[] = []
+  for (const c of changes) {
+    if (!c.link || typeof c.key !== 'string') continue
+    const name = labelOf(c.target_gid)
+    const after = changeValue(c.prop, c.after)
+    const title = [name, after ? `${propLabel(c.prop)} → ${after.text}` : ''].filter(Boolean).join('\n')
+    const label =
+      c.link.via === 'legend'
+        ? cp('dialog.linkLegend')
+        : c.link.via === 'errorbar'
+          ? cp('dialog.linkErrorbar')
+          : name
+            ? cp('dialog.linkSameName', { el: name })
+            : cp('dialog.linkSameNameBare')
+    out.push({ key: c.key, label, byName: !c.link.certain, ...(title ? { title } : {}) })
+  }
+  return out
 }
 
 export interface UnhandledView {
@@ -88,8 +118,10 @@ export function groupViews(e: PlanEntry, labelOf?: LabelOf): GroupView[] {
     if (e.answers?.[g.key] === 'no') return []
     const v = groupView(e, g, i)
     const inFigure = e.kind !== 'vector' && g.kind !== 'script'
-    const lines = inFigure && labelOf ? changeLines(g.changes, labelOf) : undefined
-    return [{ ...v, room: g.changes.some((c) => c.auto === 'room'), ...(inFigure ? { boxes: v.boxes.map((b) => ({ ...b, room: !!b.gid && roomOnly(g, b.gid) })) } : {}), ...(lines?.length ? { lines } : {}) }]
+    // 联动行不进主行（主行说用户 / 模型要改的），在组下面单列成可取消的子行
+    const lines = inFigure && labelOf ? changeLines(g.changes.filter((c) => !c.link), labelOf) : undefined
+    const links = inFigure && labelOf ? linkViews(g.changes, labelOf) : []
+    return [{ ...v, room: g.changes.some((c) => c.auto === 'room'), ...(inFigure ? { boxes: v.boxes.map((b) => ({ ...b, room: !!b.gid && roomOnly(g, b.gid) })) } : {}), ...(lines?.length ? { lines } : {}), ...(links.length ? { links } : {}) }]
   })
 }
 
@@ -353,6 +385,47 @@ export function vectorUnmeasuredLine(e: Pick<PlanEntry, 'vector'>): string | nul
   if (!um.length) return null
   const panels = listJoin(um.map(([ref]) => cp('vector.panelN', { n: Number(ref.replace(/\D/g, '')) || 0 })))
   return cp(um.every(([, code]) => FROZEN_CODES.has(code)) ? 'vector.unmeasuredFrozen' : 'vector.unmeasured', { panels })
+}
+
+/** 提示「截图会发给你连接的 AI」是否已经出现过的记号（跨会话只出现一次；存储不可用时退到本页面生命周期内一次） */
+const SHOT_NOTE_KEY = 'tavotto.note.screenshotSent'
+let shotNoteOwner: string | null = null
+let shotNoteMemo = false
+
+/**
+ * 矢量编辑方案卡的一行灰字：只在这次方案**真的**把画布截图发给了 AI（后端给 `screenshots_sent`）时出现，
+ * 而且只出现一次（同一张卡重绘不闪没；之后别的卡不再出现）。不是弹窗、不要确认。
+ */
+export function vectorScreenshotLine(e: Pick<PlanEntry, 'key' | 'vector'>): string | null {
+  if (!e.vector?.result?.screenshots_sent) return null
+  if (shotNoteOwner !== e.key) {
+    let seen = shotNoteMemo
+    try {
+      seen = seen || localStorage.getItem(SHOT_NOTE_KEY) === '1'
+    } catch {
+      /* 存储不可用：只按本页面内记 */
+    }
+    if (seen) return null
+    shotNoteOwner = e.key
+    shotNoteMemo = true
+    try {
+      localStorage.setItem(SHOT_NOTE_KEY, '1')
+    } catch {
+      /* 同上 */
+    }
+  }
+  return cp('vector.screenshotSent')
+}
+
+/** 测试用：清掉「已提示过」的记号 */
+export function resetScreenshotNote() {
+  shotNoteOwner = null
+  shotNoteMemo = false
+  try {
+    localStorage.removeItem(SHOT_NOTE_KEY)
+  } catch {
+    /* 同上 */
+  }
 }
 
 /** 一版方案里勾选的改动：处理了几条意见、改了几处；没改的几条里有几条是要改脚本的 */
