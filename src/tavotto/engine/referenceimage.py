@@ -16,7 +16,7 @@
 - **不做位图描摹 / 自动矢量化**（§4.2）：这里没有任何把图转成路径的东西。
 
 **样式映射**（§4.1 第 6 步，接第 3 期样式变量，`style_plan` / `style_report`）：缺省**不改任何样式变量**——复刻产物按角色写（`role` / `{ref}`），颜色、线宽、圆角、字号都跟当前画布 / 示意图框的样式变量一致；
-清单 `style.line_weight` / `corner_size` 只是挑 token（`stroke.thin|normal|bold`、`radius.small|medium`），不写逐对象字面值。用户要「保留参考图的配色」（`keep_reference_palette: true`）时，
+清单 `style.line_weight` 只是挑线宽 token（`stroke.thin|normal|bold`），不写逐对象字面值；`corner_size` 目前只记在清单里（圆角还没有 token 绑定，不发提示）。用户要「保留参考图的配色」（`keep_reference_palette: true`）时，
 Agent 在 `style.palette_map` 里给出「角色 → 参考图里的色值」，引擎只校验（路径与值都过 `styletokens.check_value`）并落成**示意图框级覆盖**（框条目的 `tokens` 或 `set_tokens.frame`），
 对象仍逐个引用角色；`style.palette` 里列了却没对上任何角色的颜色，在交付说明里点名。
 """
@@ -841,7 +841,7 @@ def style_plan(outline: dict) -> dict:
     - 缺省（没要保留参考配色）：`palette = "canvas"`，`frame_tokens = None`——对象按角色写，颜色线宽圆角字号全跟画布 / 框的样式变量；
     - `keep_reference_palette: true` 且给了 `palette_map`：`palette = "reference"`，`frame_tokens = {"values": {路径: 值}}`——Agent 把它放进示意图框条目的 `tokens`
       （新框）或 `set_tokens {frame, tokens}`（已有的框），**只写框级覆盖**，对象仍引用角色；每个值都再过 `styletokens.check_value`；
-    - `line_weight` / `corner_size` 只给 token 提示（`stroke.thin|normal|bold`、`radius.small|medium`），不覆盖变量；
+    - `line_weight` 只给线宽 token 提示（`stroke.thin|normal|bold`），不覆盖变量；`corner_size` 只记录、不发提示（`styletokens` 里圆角还没有字段绑定）；
     - `unmatched_colors`：`style.palette` 里列了、却没出现在任何 `palette_map` 里的颜色。"""
     from . import styletokens
 
@@ -863,8 +863,6 @@ def style_plan(outline: dict) -> dict:
     hints: dict[str, str] = {}
     if st.get("line_weight"):
         hints["strokePt"] = f"stroke.{st['line_weight']}"
-    if st.get("corner_size"):
-        hints["radius"] = f"radius.{st['corner_size']}"
     plan: dict = {
         "palette": "reference" if keep and values else "canvas",
         "frame_tokens": {"values": values} if keep and values else None,
@@ -887,25 +885,46 @@ def style_plan(outline: dict) -> dict:
     return plan
 
 
-def _frame_override_present(canvas: dict | None, values: dict) -> bool:
-    for o in (canvas or {}).get("objects") or []:
-        have = ((o.get("styleTokens") or {}) if isinstance(o, dict) else {}).get("values") or {}
+def _session_frames(canvas: dict | None, touched_ids: object) -> list[dict]:
+    """这次复刻写入动过的示意图框外框线（有 `frameBox` 标记或带框级覆盖、且 id 在挂着参考图期间被写入动过）。"""
+    ids = set(touched_ids) if isinstance(touched_ids, list | tuple | set) else set()
+    return [
+        o
+        for o in (canvas or {}).get("objects") or []
+        if isinstance(o, dict)
+        and o.get("id") in ids
+        and o.get("type") == "shape"
+        and (o.get("frameBox") is True or o.get("styleTokens") is not None)
+    ]
+
+
+def _frame_override_present(frames: list[dict], values: dict) -> bool:
+    for o in frames:
+        have = (o.get("styleTokens") or {}).get("values") or {}
         if have and all(have.get(k) == v for k, v in values.items()):
             return True
     return False
 
 
-def style_report(outline: dict, canvas: dict | None) -> dict:
-    """交付时的样式说明：用了哪套（画布样式 / 参考配色）、框级覆盖是不是真落到了画布上、哪些颜色没对上角色。"""
+def style_report(outline: dict, canvas: dict | None, touched_ids: object = None) -> dict:
+    """交付时的样式说明：用了哪套（画布样式 / 参考配色 / 没法核对）、框级覆盖是不是真落在**这次复刻的示意图框**上、哪些颜色没对上角色。
+
+    只看挂着参考图期间写入动过的框（`touched_ids`），别的框恰好有同样的值不算；一个这样的框都找不到时不声称用了参考配色（`palette_used: "unverified"`）。"""
     plan = style_plan(outline)
     values = (plan["frame_tokens"] or {}).get("values") or {}
-    applied = bool(values) and _frame_override_present(canvas, values)
+    frames = _session_frames(canvas, touched_ids)
+    applied: bool | None = _frame_override_present(frames, values) if values else False
+    if values and not frames:
+        applied = None
     if plan["palette"] == "reference" and applied:
         used = "reference"
-        note = "配色用了参考图提取的一套，只写在示意图框的样式变量覆盖里，对象仍引用角色；框外与画布的样式变量不受影响。"
+        note = "配色用了参考图提取的一套，只写在这次复刻的示意图框的样式变量覆盖里，对象仍引用角色；框外与画布的样式变量不受影响。"
+    elif plan["palette"] == "reference" and applied is None:
+        used = "unverified"
+        note = "你要保留参考图的配色，但没能找到这次复刻写下的示意图框，没法核对配色是否真的落到了框上（不能说已经保留）。"
     elif plan["palette"] == "reference":
         used = "canvas"
-        note = "你要保留参考图的配色，但画布上没有找到对应的示意图框级覆盖，所以实际用的是画布的样式变量。"
+        note = "你要保留参考图的配色，但这次复刻的示意图框上没有找到对应的框级覆盖，所以实际用的是画布的样式变量。"
     else:
         used = "canvas"
         note = "颜色、线宽、圆角、字号按当前画布的样式变量，没有照参考图改色。"

@@ -28,10 +28,10 @@
 ## 风格：统一成画布的样式变量（缺省），或保留参考配色
 
 - **缺省**：对象逐个写 `role`（`membrane` / `membrane_protein` / `soluble` / `nucleic` / `organelle` / `accent`，箭头 `arrow`，文字 `text`，示意图框 `container`），或 `style: {字段: {"ref": "路径"}}`，**不写死颜色**；
-  这样复刻结果的颜色、线宽、圆角、字号都跟当前画布 / 示意图框的样式变量一致，改变量全图跟着变。清单 `style.line_weight`（`thin` / `normal` / `bold`）与 `style.corner_size`（`small` / `medium`）只用来**挑 token**（`stroke.thin` …、`radius.small` …），**不要**因为参考图线更粗就去改变量或写字面值。
+  这样复刻结果的颜色、线宽、圆角、字号都跟当前画布 / 示意图框的样式变量一致，改变量全图跟着变。清单 `style.line_weight`（`thin` / `normal` / `bold`）只用来**挑线宽 token**（`stroke.thin` …），`style.corner_size`（`small` / `medium`）目前**只记录**（圆角还没有 token 绑定，不会给提示）；**不要**因为参考图线更粗就去改变量或写字面值。
 - **保留参考图的配色**（用户明说才用）：清单里 `style.keep_reference_palette: true`，并给 `style.palette_map`：`[{role, fill?, line?, stroke?}]`（你从参考图里挑出的主色，对应到哪个角色；`palette` 列出参考图里看到的主色，没对上角色的会在交付说明里点名）。
   `tavotto_reference_outline` 回包的 `style_plan.frame_tokens` 就是落成**示意图框级覆盖**的值：新建框时放进框条目的 `tokens`，已有的框用 `set_tokens {frame: 框名, tokens: frame_tokens.values}`。**只改这个框**：框外与画布的样式变量不受影响，画布之后改变量，这个框也不跟着变；对象仍逐个写 `role`。不要把颜色写死到对象上。
-- 交付回包 `style` 与 `honesty_note` 会写明实际用了哪套（`palette_used`: `canvas` / `reference`）、框级覆盖是否真的落到了画布上（`frame_override_applied`）、哪些颜色没对上角色（`unmatched_colors`）。要保留配色却没写框级覆盖，如实回 `canvas`，别说成保留了。
+- 交付回包 `style` 与 `honesty_note` 会写明实际用了哪套（`palette_used`: `canvas` / `reference`）、框级覆盖是否真的落在**这次复刻写下 / 改过的示意图框**上（`frame_override_applied`；别的框恰好有同样的值不算，找不到这次复刻的框就是 `palette_used: "unverified"`，不能说已保留）、哪些颜色没对上角色（`unmatched_colors`）。要保留配色却没写框级覆盖，如实回 `canvas`，别说成保留了。
 - 渐变、手绘感这类样式变量表达不了的，仍写进 `style_gaps`，不要假装复刻了。
 
 ## 不做的事

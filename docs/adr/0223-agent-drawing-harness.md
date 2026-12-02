@@ -289,9 +289,9 @@ Agent 画一幅机理图不是一次写完的：它写配方与条目 → 看渲
 - **已做**：接收（`engine/referenceimage.py`：按内容认 PNG / JPEG / WebP / SVG / PDF 首页、10 MB 上限、重新生成无 EXIF / GPS / ICC 的 PNG、SVG 走 0189 受限解析只当图片看、参考图只在 `drawingsession` 账本内存里，不写进文档、项目目录或数据目录；渲染的临时交换文件用完即删，崩溃遗留的由下次接收 / 渲染清掉；入参 `path`（授权范围内）或 `data_base64`）；
   三个工具 `tavotto_reference_attach` / `_outline` / `_finish`（结构清单随每个 plan / apply / render 回包带回；`tavotto_layout_render` 有参考图时缺省回左参考右渲染的对照图；交付回包带 `not_replicated` 与 `honesty_note`，清单里每个组成部分都必须交代、近似 / 没画要写原因）；
   免费 / 高级版沿用现有判定（`mechanism.licensed()` 与 `PAID_KINDS`，不新造）；「连接 AI」页补回复刻那一句（原文逐字）；插件技能 `references/reference-replicate.md`；评测 `run Replicate`（B 类接线，模拟，30 题全过）。
-- **样式映射（第 4 期补，接 3a #2505 / 3b #2520）**：缺省不改任何样式变量，复刻产物按角色写（`role` / `{ref}`），颜色线宽圆角字号跟画布 / 框的样式变量一致；清单 `style.line_weight` / `corner_size` 只挑 token。
+- **样式映射（第 4 期补，接 3a #2505 / 3b #2520）**：缺省不改任何样式变量，复刻产物按角色写（`role` / `{ref}`），颜色线宽圆角字号跟画布 / 框的样式变量一致；清单 `style.line_weight` 只挑线宽 token，`corner_size` 只记录（圆角 token 绑定不在这期）。
   「保留参考配色」= `style.keep_reference_palette` + Agent 给的 `style.palette_map`（角色 → 色值），引擎只校验并落成**示意图框级覆盖**（`style_plan.frame_tokens` → 框条目 `tokens` / `set_tokens.frame`），对象仍引用角色；
-  交付回包的 `style` / `honesty_note` 写明用了哪套、框级覆盖有没有真落到画布、哪些颜色没对上角色。插件对没有这层的旧引擎退回「只把风格线索记在清单里」。
+  交付回包的 `style` / `honesty_note` 写明用了哪套、框级覆盖有没有真落在这次复刻写下 / 改过的框上（账本记挂着参考图期间写入动过的对象 id；找不到这样的框回 `unverified`）、哪些颜色没对上角色。插件对没有这层的旧引擎退回「只把风格线索记在清单里」。
 - **未做 / 后接**：①验收 ① B 类相对基线提升、④人评与模型评审一致率——都要真模型，等维护者批额度；②确定性相似度指标（`similarity` 钩子在账本里已留，现为空）未做；
   ③方案卡灰字已按用户批准的原文分两句（`reference_sent`），其生产方在改图助手一侧。
 

@@ -7679,6 +7679,7 @@ def layout_commit(
         ds.record_write(
             dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, items)
         )
+        _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
     return out
@@ -7884,6 +7885,7 @@ def layout_edit_commit(
         ds.record_write(
             dkey, out["undo_token"], out.get("revision"), base_revision, **_pro_kw(ds, ops)
         )
+        _note_touched(ds, dkey, out)
     out["drawing"] = _drawing_status(ds, dkey)
     _attach_reference(out, ds, dkey)
     return out
@@ -8024,6 +8026,12 @@ def _pro_kw(ds, payload: object) -> dict:
     except (TypeError, ValueError):
         return {}
     return {"used_pro": True} if "used_pro" in params else {}
+
+
+def _note_touched(ds, dkey, out: dict) -> None:
+    """挂着参考图时，把这次写入动过的对象 id 记进账本（旧引擎没有这个函数就不记，交付说明里的配色核对会回「没法核对」）。"""
+    if hasattr(ds, "note_touched"):
+        ds.note_touched(dkey, out.get("changed"))
 
 
 def _attach_reference(out: dict, ds, dkey) -> None:
@@ -8219,7 +8227,12 @@ def reference_finish(
         try:
             la = _optional_engine("layoutannotate")
             canvas = la._canvas(la.open_layout(project, layout).doc, canvas_id) if la else None  # noqa: SLF001
-            out["style"] = ri.style_report(outline, canvas)
+            if "touched_ids" in inspect.signature(ri.style_report).parameters and hasattr(
+                ds, "touched_ids"
+            ):
+                out["style"] = ri.style_report(outline, canvas, ds.touched_ids(dkey))
+            else:
+                out["style"] = ri.style_report(outline, canvas)
             out["honesty_note"] = out["honesty_note"] + out["style"]["note"]
         except Exception:  # noqa: BLE001 — 样式说明是补充：读不出来就不写，不让交付失败
             pass
