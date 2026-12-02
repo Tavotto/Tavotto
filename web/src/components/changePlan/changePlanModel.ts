@@ -387,44 +387,61 @@ export function vectorUnmeasuredLine(e: Pick<PlanEntry, 'vector'>): string | nul
   return cp(um.every(([, code]) => FROZEN_CODES.has(code)) ? 'vector.unmeasuredFrozen' : 'vector.unmeasured', { panels })
 }
 
-/** 提示「截图会发给你连接的 AI」是否已经出现过的记号（跨会话只出现一次；存储不可用时退到本页面生命周期内一次） */
+/** 提示「截图（带参考图时还有参考图）会发给你连接的 AI」是否已经出现过的记号：两句各出现一次（跨会话；存储不可用时退到本页面生命周期内一次） */
 const SHOT_NOTE_KEY = 'tavotto.note.screenshotSent'
-let shotNoteOwner: string | null = null
-let shotNoteMemo = false
+const REF_NOTE_KEY = 'tavotto.note.referenceSent'
+interface NoteMemo { owner: string | null; memo: boolean }
+const shotNote: NoteMemo = { owner: null, memo: false }
+const refNote: NoteMemo = { owner: null, memo: false }
 
-/**
- * 矢量编辑方案卡的一行灰字：只在这次方案**真的**把画布截图发给了 AI（后端给 `screenshots_sent`）时出现，
- * 而且只出现一次（同一张卡重绘不闪没；之后别的卡不再出现）。不是弹窗、不要确认。
- */
-export function vectorScreenshotLine(e: Pick<PlanEntry, 'key' | 'vector'>): string | null {
-  if (!e.vector?.result?.screenshots_sent) return null
-  if (shotNoteOwner !== e.key) {
-    let seen = shotNoteMemo
+/** 这一张卡轮到出现这行字吗：同一张卡重绘仍在；之后别的卡不再出现；出现过就记下（存储取不到时只按本页面内记） */
+function noteOnce(m: NoteMemo, storeKey: string, cardKey: string): boolean {
+  if (m.owner !== cardKey) {
+    let seen = m.memo
     try {
-      seen = seen || localStorage.getItem(SHOT_NOTE_KEY) === '1'
+      seen = seen || localStorage.getItem(storeKey) === '1'
     } catch {
       /* 存储不可用：只按本页面内记 */
     }
-    if (seen) return null
-    shotNoteOwner = e.key
-    shotNoteMemo = true
+    if (seen) return false
+    m.owner = cardKey
+    m.memo = true
     try {
-      localStorage.setItem(SHOT_NOTE_KEY, '1')
+      localStorage.setItem(storeKey, '1')
     } catch {
       /* 同上 */
     }
   }
-  return cp('vector.screenshotSent')
+  return true
+}
+
+/**
+ * 矢量编辑方案卡的一行灰字：只在这次方案**真的**把画布截图发给了 AI（后端给 `screenshots_sent`）时出现，
+ * 而且只出现一次（同一张卡重绘不闪没；之后别的卡不再出现）。不是弹窗、不要确认。
+ * 这次会话挂着参考图、且参考图也真发出了（`reference_sent`）时换成带「参考图」的那句（用户批准，ADR 0223 §4.3），它自己也只出现一次。
+ */
+export function vectorScreenshotLine(e: Pick<PlanEntry, 'key' | 'vector'>): string | null {
+  const r = e.vector?.result
+  if (!r?.screenshots_sent) return null
+  if (r.reference_sent) return noteOnce(refNote, REF_NOTE_KEY, e.key) ? cp('vector.referenceSent') : null
+  return noteOnce(shotNote, SHOT_NOTE_KEY, e.key) ? cp('vector.screenshotSent') : null
+}
+
+/** 悬停给的完整说明：带参考图那句对应「连接 AI」页的复刻说明 */
+export function vectorScreenshotTitle(e: Pick<PlanEntry, 'vector'>): string {
+  return cp(e.vector?.result?.reference_sent ? 'vector.referenceSentTitle' : 'vector.screenshotSentTitle')
 }
 
 /** 测试用：清掉「已提示过」的记号 */
 export function resetScreenshotNote() {
-  shotNoteOwner = null
-  shotNoteMemo = false
-  try {
-    localStorage.removeItem(SHOT_NOTE_KEY)
-  } catch {
-    /* 同上 */
+  for (const [m, key] of [[shotNote, SHOT_NOTE_KEY], [refNote, REF_NOTE_KEY]] as const) {
+    m.owner = null
+    m.memo = false
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      /* 同上 */
+    }
   }
 }
 

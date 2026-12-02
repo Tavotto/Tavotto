@@ -943,6 +943,8 @@
       "confirmButton": "还是加上",
       "screenshotSent": "截图会发给你连接的 AI，Tavotto 不保存。",
       "screenshotSentTitle": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
+      "referenceSent": "参考图和截图会发给你连接的 AI，Tavotto 不保存。",
+      "referenceSentTitle": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。",
       "unmeasured": "{{panels}}这次没量成，标注先按图框放",
       "unmeasuredFrozen": "{{panels}}量不了（冻结或没有脚本），标注先按图框放",
       "none": "无",

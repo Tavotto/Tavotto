@@ -385,6 +385,8 @@ export default interface Resources {
         },
         "provenanceData": "「{{text}}」是统计结果的标注，这里没有数据可核，这次没加",
         "provenanceDataPlain": "这条统计标注要有数据才能核，这里没有，这次没加",
+        "referenceSent": "参考图和截图会发给你连接的 AI，Tavotto 不保存。",
+        "referenceSentTitle": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。",
         "replaced": "{{subject}}换成了新的",
         "screenshotSent": "截图会发给你连接的 AI，Tavotto 不保存。",
         "screenshotSentTitle": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",

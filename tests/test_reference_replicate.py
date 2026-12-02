@@ -1043,8 +1043,12 @@ def test_tool_descriptions_state_the_privacy_facts_the_limits_and_no_tracing(too
     ):
         assert needle in att, needle
     assert "honesty_note" in tools["tavotto_reference_finish"]["description"]
+    doc = (
+        Path(__file__).resolve().parents[1]
+        / "codex-plugin/skills/tavotto-figure/references/reference-replicate.md"
+    ).read_text(encoding="utf-8")
     assert (
-        "免费版只能得到示意图框 + 文字 + 箭头" in tools["tavotto_reference_finish"]["description"]
+        "示意图框 + 文字 + 箭头" in doc and "connections" in doc and "keep_reference_palette" in doc
     )
     assert "with_reference" in tools["tavotto_layout_render"]["inputSchema"]["properties"]
 

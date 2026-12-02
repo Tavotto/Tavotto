@@ -1023,9 +1023,7 @@ def _reference_tools() -> list[dict]:
             "name": "tavotto_reference_outline",
             "title": "写参考图的结构清单",
             "description": (
-                "看完参考图写结构清单，之后每轮回包都带回、作对照基准：{parts: [{name, count?, position?, inside?, note?}], "
-                "connections?: [{from, to, kind?, label?}], texts?: [{text, near?}], style?: {line?, fill?, palette?, corner?, gradient?, note?}}。"
-                "名字唯一，看不清的写 note、不要编；重调 = 替换。"
+                "看完参考图写结构清单（parts 必填，connections / texts / style 可选，形状见 reference-replicate.md），之后每轮回包都带回、作对照基准。名字唯一，看不清的写 note、不要编；重调 = 替换。"
             ),
             "inputSchema": {
                 "type": "object",
@@ -1040,8 +1038,7 @@ def _reference_tools() -> list[dict]:
             "name": "tavotto_reference_finish",
             "title": "交付参考图复刻（诚实说明）",
             "description": (
-                "交付时调：每个组成部分交代 coverage [{part, status: replicated | approximated | missing, note?}]，近似 / 没画写原因。"
-                "回包带 not_replicated、honesty_note（可润色、不能删没复刻的项）和 edition：免费版只能得到示意图框 + 文字 + 箭头的近似，用图元算高级版。"
+                "交付时调：每个组成部分交代 coverage [{part, status: replicated | approximated | missing, note?}]，近似 / 没画写原因。回包带 not_replicated、honesty_note（可润色、不能删没复刻的项）和 edition（免费 / 高级版口径，照实说）。"
             ),
             "inputSchema": {
                 "type": "object",
