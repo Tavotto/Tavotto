@@ -146,7 +146,7 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
    - **自检名单**：`run_r_selftest` 加载的包 = 三个必需包 + 这次失败点名缺的包 + 本会话真装上的包（没装上的不进，拼错的包名会让之后每次自检都失败），否则装了 patchwork 却不验，`finish(fixed)` 的判据是空的。
    - **时间上限**：经 CLI / MCP 时一次工具调用要容得下卡片等待 + 找库 + 30 分钟装包 + 超时后逐包核实（`fixsession.R_INSTALL_BUDGET_S`），`CLI_TOOL_TIMEOUT_S` 与 `fixmcp.CALL_TIMEOUT` 随之放宽，关系由 `tests/test_fixtools_source_build.py` 钉。
    - R 修复会话加开 `rollback`；清锁仍留第 15 期（提示词让模型在锁是 Tavotto 自己留下时再装一次，`install_packages` 会先清）。
-   - 隐私说明补上 CRAN 镜像一段（「用 R 运行」的缺包卡上线时漏写了），原文待维护者确认。
+   - 隐私说明补上 CRAN 镜像一段（「用 R 运行」的缺包卡上线时漏写了），原文经维护者确认（2026-12-02「能用」）；两张卡的拒绝按钮沿用修复卡现有的「取消」（维护者同日定）。
 
 ### 修订分期
 
