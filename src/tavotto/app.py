@@ -157,6 +157,7 @@ from .engine import (
     logsafe as engine_logsafe,
     managedenv as engine_managedenv,
     mathtypeset as engine_mathtypeset,
+    mechanism as engine_mechanism,
     msixmigrate as engine_msixmigrate,
     nativeedit as engine_nativeedit,
     nativeggplot as engine_nativeggplot,
@@ -190,6 +191,7 @@ from .engine import (
     rasterkind as engine_rasterkind,
     readiness as engine_readiness,
     receipt as engine_receipt,
+    referenceimage as engine_referenceimage,
     registry as engine_registry,
     reinstall_marker as engine_reinstall_marker,
     reviewinbox as engine_reviewinbox,
@@ -226,6 +228,7 @@ from .engine import (
     workdir as engine_workdir,
     writetripwire as engine_writetripwire,
 )
+from .engine.agent_runner import media as engine_media
 from .rendercore.epscontainer import SceneEPSError as _SceneEPSError
 
 PKG_ROOT = Path(__file__).resolve().parent  # 只读：包自带资源（前端构建产物）
@@ -16221,6 +16224,14 @@ def api_vector_edit_plan():
         if comments is None:
             raise engine_vectorplan.PlanInputError("instruction")
         selected = engine_vectorplan.check_selection(body.get("selection"), canvas)
+        # 参考图复刻（ADR 0223 §四）：`reference: {data_base64}`——图只在这次请求的内存里（不走 ADR 0175 的暂存端点：那条会落盘），不收就是普通指令
+        reference_b64 = body.get("reference")
+        if reference_b64 is not None:
+            if not isinstance(reference_b64, dict) or not isinstance(
+                reference_b64.get("data_base64"), str
+            ):
+                raise engine_vectorplan.PlanInputError("reference")
+            reference_b64 = reference_b64["data_base64"]
     except engine_vectorplan.PlanInputError:
         return _change_plan_error("invalid_change_plan")
     rid = body.get("client_request_id")
@@ -16242,6 +16253,7 @@ def api_vector_edit_plan():
         threading.Thread(
             target=_vector_edit_thread,
             args=(ctx, task, canvas, comments[0]["text"], selected, selection, body.get("locale")),
+            kwargs={"reference_b64": reference_b64},
             name=f"vector-edit-{task.id[:8]}",
             daemon=True,
         ).start()
@@ -16275,12 +16287,33 @@ def _vector_review_render(canvas: dict):
     return render
 
 
-def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, locale=None) -> None:
+def _vector_reference_intake(dkey, reference_b64):
+    """参考图复刻的接收（只在内存，`referenceimage.intake_bytes` 去元数据 / 受限 SVG / 10 MB 上限）→ `(参考图记录 | None, 没能用的原因 | None)`。
+    接不下来不卡住用户：照普通指令画，原因（`too_large` / `unreadable`）回给方案卡说一句。"""
+    if reference_b64 is None:
+        return None, None
+    ri = engine_referenceimage
+    try:
+        got = ri.intake_bytes(ri.decode_base64(reference_b64))
+    except ri.ReferenceImageError as exc:
+        return None, "too_large" if exc.code == ri.CODE_TOO_LARGE else "unreadable"
+    except Exception:  # noqa: BLE001 - 渲染子进程等意外：同样当没能用，不让整条指令失败
+        LOG.warning("参考图接收失败", exc_info=True)
+        return None, "unreadable"
+    ref = {**got, "png": got.pop("png")}
+    engine_drawingsession.set_reference(dkey, ref)
+    return ref, None
+
+
+def _vector_edit_thread(
+    ctx, task, canvas, instruction, selected, selection, locale=None, *, reference_b64=None
+) -> None:
     """后台线程：量子图 → 问模型 → 算方案 → 放进内存；任何结局都落成终态并放掉互斥。
 
     钉在发起请求的项目上（`bound_project`，与 `_change_plan_thread` 同一个做法）：量子图要取桌面引擎会话，后台线程没有请求上下文。"""
     code, detail = "", ""
     measure = None
+    dkey = None
     try:
         with bound_project(ctx):
             measure = _vector_measure_for(ctx) if _has_measurable_panel(canvas) else None
@@ -16290,14 +16323,38 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                 ctx.id, canvas
             )  # 一条指令 = 一次绘图会话（ADR 0223 §3.6）
             engine_drawingsession.charge(dkey, "rounds")
+            ref, reference_unseen = _vector_reference_intake(dkey, reference_b64)
+            ref_images = [engine_media.from_bytes(ref["png"], "参考图")] if ref else None
+            sent1: list = []
+            unseen1: list = []
             proposal = engine_changeplan.ask_vector_edits(
-                instruction, canvas, selected, selection, locale, measure=measure, measured=measured
+                instruction,
+                canvas,
+                selected,
+                selection,
+                locale,
+                measure=measure,
+                measured=measured,
+                images=ref_images,
+                images_sent=sent1,
+                images_unseen=unseen1,
+                reference=bool(ref),
             )
+            ref_seen = bool(
+                ref and sent1
+            )  # 参考图真的发给了模型（订阅登录 / 不收图的型号 / 被拒后无图重发都不算）
+            if ref and not ref_seen:
+                reference_unseen = (unseen1 or ["rejected"])[0]
+            outline = proposal.get("outline") if ref_seen else None
+            if outline:
+                engine_drawingsession.set_outline(dkey, outline)
             task.phase = "plan"
             ops, unhandled = proposal["ops"], proposal["unhandled"]
             unmeasured = proposal.get("unmeasured") or {}
             review = None
             screenshots_sent = False
+            reference_sent = ref_seen
+            coverage = None
             if ops:
                 engine_vectormeasure.new_pass(
                     measure
@@ -16329,13 +16386,18 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                         review=text,
                         images=images,
                         images_sent=sent,
+                        reference=ref_seen,
                     ),
                     plan_fn=plan_fn,
                     render=_vector_review_render(canvas),
                     can_see=engine_changeplan.images_possible(selection),
+                    reference=ref if ref_seen else None,
+                    outline=outline,
+                    reference_sent_first=ref_seen,
                 )
                 ops, unhandled, result = looked["ops"], looked["unhandled"], looked["plan"]
                 review, screenshots_sent = looked["review"], looked["screenshots_sent"]
+                reference_sent, coverage = looked["reference_sent"], looked.get("coverage")
                 task.phase = "plan"
                 # 量与出方案之间图被改过（脚本重跑、子图覆盖项变了 → 新的 manifest）：方案作废，不落一份对不上的
                 seen = measured["fingerprint"] if measured else None
@@ -16357,6 +16419,18 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                 result["screenshots_sent"] = (
                     True  # 只在真把截图发给了模型时给（方案卡灰字据此出现）
                 )
+            if reference_sent:
+                result["reference_sent"] = (
+                    True  # 只在参考图真的发给了模型时给（方案卡灰字换成带「参考图」的那句）
+                )
+            if reference_unseen:
+                result["reference_unseen"] = (
+                    reference_unseen  # unsupported / rejected / too_large / unreadable：卡上说一句这次没能参照
+                )
+            if ref_seen:
+                result["reference"] = engine_drawingreview.delivery(
+                    outline, coverage, ops, licensed=engine_mechanism.licensed()
+                )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
     except engine_changeplan.PlanFailure as exc:
@@ -16367,6 +16441,8 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
         LOG.exception("矢量编辑方案任务异常")
     finally:
         engine_vectormeasure.close(measure)  # 一次性 worker 收掉（不碰画布的热会话）
+        if dkey is not None:
+            engine_drawingsession.clear_reference(dkey)  # 参考图用完即丢：不等账本闲置过期
         engine_changeplan.finish(task, code=code, detail=detail)
         if task.cancelled:
             engine_changeplan.forget_task(task)
