@@ -14857,6 +14857,13 @@ def _change_plan_compute(
             start_png, start_man = snapshot(start)
             previous = None if adding else ec.previous_summary(prev)
         task.phase = "model"
+        # 数据含义（ADR 0219 §九）：只给助手来源的方案（含它的批注重改，那条线程以 "review" 起、来源记在 `prev` 上）；
+        # 审阅来源的方案一律不带（那一节承诺不发脚本与数据）。读的是这张图当前发布那一代旁边的单独文件
+        data_meaning = None
+        if ec.wants_data_meaning(source, prev):
+            data_meaning = engine_figcapture.read_data_meaning(
+                getattr(state["worker"], "out_dir", None), state["stem"]
+            )
         # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
         proposal = ec.ask_model(
             comments,
@@ -14868,6 +14875,7 @@ def _change_plan_compute(
             "todos" if adding else intent,
             add_start if adding else None,
             standard,
+            data_meaning,
         )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它

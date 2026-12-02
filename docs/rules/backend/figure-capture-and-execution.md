@@ -68,6 +68,18 @@ order: 50
     pool 把 build 响应的 `pdf_pages` 存成 `last_build_pdf_pages`（`EngineWorker` / `WorkerdWorker`），写回守卫读它
     （`writeback-transaction.md`「不写多页 PDF」）。不改描述符、stem 取法与指纹，`DESCRIPTOR_VERSION` 不升。
     看护 `tests/test_pdfpages_record_pages.py`、`tests/bridge/test_bridge_pdfpages_pages.py`。
+  * **数据本身的含义只观察、单独存放、只有助手的方案请求读（ADR 0219 §九，第 4 期）**：`figcapture.install_data_meaning_capture`
+    （safe worker 每次 build 装，bridge / 浏览器不装）包 `Axes.plot` 等画图调用，把**实际收到的** x / y 参数的名字（pandas
+    `Series.name`、xarray `name` + `attrs["units"]`、`data=` 的列名字符串）记成字符串挂在产出的 artist 上；`install_pandas_read_capture`
+    （import 钩子，pandas 载入后才包、用完即摘）包 `read_csv` / `read_excel` / `read_table`，对每个**字符串**列名留一份数值摘要
+    （不留 DataFrame、不留数值——原地归一化 `df["y"] /= max` 之后 DataFrame 已被改过，只有读入时的摘要比得出「变换过」）。
+    观察失败只是没有记录，画图调用的返回值与异常原样；包装函数叫 `axes_call` 且闭包里有 `original`（`figsession._svg_pair_owned` 按这个形状放行，
+    改名要同步，否则每张图都丢单次绘制配对且不报错）。**不进 manifest**：`figsession._stage_data_meaning` 把 `figcapture.data_meaning_payload`
+    写成 `.<stem>.datameaning.part`，`publish_preview(extra_parts=)` 与 SVG / manifest 同一次移进代目录 `<stem>.datameaning`，随代际轮换与清理；
+    什么都没认出（或 `TAVOTTO_NO_FIGURE_RELATIONS=1`）就不产生这个文件，所有输出与今天逐字节相同。读取只有一处：`app._change_plan_compute`
+    在 `changeplan.wants_data_meaning(source, prev)` 为真时调 `figcapture.read_data_meaning`，经 `ask_model(data_meaning=)` 进
+    `figure_facts(manifest, data_meaning)` 的 `<figure_facts>`；审阅来源、插件宿主 Agent、画布对象编辑摘要、预检、诊断包、审阅分享都不碰它
+    （`tests/test_data_meaning.py` 的 AST / 源码扫描逐个看护）。
   * **fallback stem 按「本次捕获里的第几张」编号**（`<脚本名>`、`-2`、`-3`），
     **不按 `plt.get_fignums()` 的 figure 号**：脚本中途 `plt.close()` 过一次
     号就跳，用户的 override 于是挂在一个不存在的 stem 上，表现是「打开是

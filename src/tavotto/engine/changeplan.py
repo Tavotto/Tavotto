@@ -2873,6 +2873,15 @@ def _structured(
     return res.value
 
 
+def wants_data_meaning(source: object, prev: object = None) -> bool:
+    """这次方案请求带不带「数据含义」（ADR 0219 §九）：只有**助手来源**的方案——首版（`source == "assistant"`），
+    或它的批注重改 / 再加一条（线程以 "review" 起，来源记在上一版 `prev["source"]` 上）。审阅来源的方案（含它的重改）、脚本方案
+    一律不带：那一节承诺不发脚本与数据。`app._change_plan_compute` 是唯一调用方。"""
+    if source == "assistant":
+        return True
+    return isinstance(prev, dict) and prev.get("source") == "assistant"
+
+
 def ask_model(
     comments: object,
     manifest: object,
@@ -2883,10 +2892,13 @@ def ask_model(
     intent: str | None = None,
     id_start: int | None = None,
     standard: dict | None = None,
+    data_meaning: dict | None = None,
 ) -> dict:
     """问一次模型 → 已过 `validate_proposal` 的提议；失败抛 `PlanFailure(稳定码)`。`previous_turn`（助手来源，`clean_previous_turn` 的结果）
     = 本图对话的上一轮，只进提示词的数据块。`previous` 给了 = 续改（批注重改）：
-    `manifest` 是上一版改完之后的渲染，`previous` 是上一版的改动摘要（`previous_summary`）。"""
+    `manifest` 是上一版改完之后的渲染，`previous` 是上一版的改动摘要（`previous_summary`）。
+    `data_meaning`（ADR 0219 §九）= 数据含义（`figcapture.read_data_meaning`）：**只由调用方在「助手来源的方案（含它的批注重改）」时传**，
+    它不在 manifest 里，审阅来源与别的出口一律不传（这里不按 `source` 判：批注重改线程以 "review" 起）。"""
     rows, over = partition(comments)
     if not rows:
         raise PlanFailure("change_plan_no_comments")
@@ -2897,7 +2909,7 @@ def ask_model(
         if c["anchor"].get("kind") == "element" and isinstance(c["anchor"].get("gid"), str)
     )
     try:
-        facts = facts_mod.figure_facts(manifest)
+        facts = facts_mod.figure_facts(manifest, data_meaning)
     except Exception:  # noqa: BLE001  事实只是辅助，算不出就不带
         LOG.warning("figure_facts failed", exc_info=True)
         facts = []

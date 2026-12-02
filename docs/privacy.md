@@ -748,6 +748,7 @@ the plan step has said so.
   figure's elements as above (labels, editable properties with their current values,
   positions). Scripts, data, project files, paths and computer details are not sent
   in this step. Instructions with attached reference images skip the plan step.
+* **What the data means.** To help the assistant check that the figure says what the data is, the plan request also carries a short description of the data behind each curve, worked out on your computer from the figure's script and the data files it reads: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values (for example, divides by the maximum). The data values themselves are not sent.
 * **Editing drawn objects on the canvas.** When the assistant edits the text, arrows,
   shapes and paths drawn on the canvas (not the figures inside it), it sends the AI
   connection you chose a summary of those objects on the canvas: their text, positions,

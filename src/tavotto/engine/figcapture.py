@@ -225,6 +225,13 @@ __all__ = [
     "PREVIEW_LEDGER",
     "publish_preview",
     "usable_preview_generation",
+    "install_data_meaning_capture",
+    "install_pandas_read_capture",
+    "reset_data_meaning",
+    "data_meaning_payload",
+    "read_data_meaning",
+    "clean_data_name",
+    "DATA_MEANING_SUFFIX",
     "open_preview_pair",
     "PreviewLedgerUnreadable",
     "published_preview_stems",
@@ -404,6 +411,517 @@ def install_legend_capture(mlegend) -> None:
     mlegend.Legend._init_legend_box = init_legend_box  # noqa: SLF001
 
 
+# ---------------------------------------------------------------- 数据本身的含义（ADR 0219 §九，第 4 期）
+#
+# 只在 safe worker 里装：画图调用（`plot` / `scatter` / `errorbar` / `bar` / `barh` / `fill_between` /
+# `fill_betweenx`；`step` 内部转调 `plot`）**实际收到的** x / y 参数——pandas `Series.name`、xarray
+# `DataArray.name` 与 `attrs["units"]`、`data=` 形式的列名字符串——记成一小串字符串挂在产出的 artist 上；
+# pandas 的 `read_csv` / `read_excel` / `read_table` 读进来的每一列留一份**摘要**（不留数值、不留 DataFrame），
+# 画图时拿被画的那一列比摘要，得到「与文件里该列一致 / 经脚本变换过 / 不说」。
+# 只观察：画图调用的返回值与异常原样、任何观察异常吞掉；不凭取值落在 [0, 1] 猜归一化；
+# 记录不进 manifest，由 `data_meaning_payload` 在发布时写成同代目录里的单独文件（`DATA_MEANING_SUFFIX`）。
+
+#: 与 `figrelations.DISABLE_ENV` 同一个逃生口（figcapture 是叶子模块，不能 import 它；`tests/test_data_meaning.py` 核两处相等）
+DATA_MEANING_DISABLE_ENV = "TAVOTTO_NO_FIGURE_RELATIONS"
+#: 单独文件的后缀：`<stem>` + 它，放在 manifest 同一代目录里（无 `.svg` / `.json` 结尾，撞不上任何 stem 的产物名）
+DATA_MEANING_SUFFIX = ".datameaning"
+DATA_MEANING_VERSION = 1
+#: 每个名字截到这么多字、单位截到这么多字；每图至多记这么多条系列
+DM_MAX_NAME_CHARS = 40
+DM_MAX_UNIT_CHARS = 20
+DM_MAX_SERIES = 24
+#: 摘要账的上限：表数、每表列数、每名字下的摘要数、本次 build 总共哈希的元素数、字符串列的最大长度
+_DM_MAX_TABLES = 64
+_DM_MAX_COLUMNS = 256
+_DM_MAX_PER_NAME = 8
+_DM_MAX_HASHED = 20_000_000
+_DM_MAX_STRING_ROWS = 100_000
+
+_DM_ATTR = "_tavotto_data_meaning"
+_DM_CALLS = ("plot", "scatter", "errorbar", "bar", "barh", "fill_between", "fill_betweenx")
+
+#: 列名 → [(长度, 摘要)]；每次 build 重置（`reset_data_meaning`）
+_DM_COLUMNS: dict = {}
+_DM_STATE = {"tables": 0, "hashed": 0}
+
+_DM_NUMBER = re.compile(r"^[-+]?\.?\d")
+_DM_DATE = re.compile(
+    r"^(?:\d{1,4}[-/.]\d{1,2}(?:[-/.]\d{1,4})?|\d{1,2}:\d{2}(?::\d{2})?"
+    r"|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?[\s\-./]*\d{0,4})$",
+    re.I,
+)
+_DM_UNIT = re.compile(r"^(.*?)\s*[(\[]([^()\[\]]{1,%d})[)\]]\s*$" % (DM_MAX_UNIT_CHARS * 2))
+
+
+def reset_data_meaning() -> None:
+    """每次 build 开始时清空摘要账（复用的 worker 重跑，上一次的表不许带进这一次）。"""
+    _DM_COLUMNS.clear()
+    _DM_STATE["tables"] = 0
+    _DM_STATE["hashed"] = 0
+
+
+def _dm_looks_like_data(text: str) -> bool:
+    """名字能解析成数字或日期、或以数字 / 符号加数字开头（时间点、剂量当列名）→ 它是数据不是变量名。"""
+    s = text.strip()
+    if not s or _DM_NUMBER.match(s):
+        return True
+    try:
+        float(s.replace(",", ""))
+        return True
+    except ValueError:
+        pass
+    if _DM_DATE.match(s):
+        return True
+    try:
+        import datetime  # noqa: PLC0415
+
+        datetime.datetime.fromisoformat(s)
+        return True
+    except ValueError:
+        return False
+
+
+def clean_data_name(raw, unit=None) -> dict | None:
+    """画图参数的名字 → `{"name", "unit"?}`；不是字符串、解析得出数字 / 日期、取不出像样的名字 → None（宁可不说）。
+
+    单位从名字末尾的 `(…)` / `[…]` 取（名字里不再带它）；没有就用调用方给的（xarray `attrs["units"]`）。
+    名字截 `DM_MAX_NAME_CHARS` 字、单位截 `DM_MAX_UNIT_CHARS` 字；控制字符与换行折成空格。"""
+    if not isinstance(raw, str):
+        return None
+    text = " ".join("".join(c if c.isprintable() else " " for c in raw).split())
+    if not text or _dm_looks_like_data_safe(text):
+        return None
+    base, found = text, None
+    m = _DM_UNIT.match(text)
+    if m is not None:
+        base, found = m.group(1).strip(), m.group(2).strip()
+        if not base or _dm_looks_like_data_safe(base):
+            return None
+    if not found and isinstance(unit, str):
+        found = " ".join("".join(c if c.isprintable() else " " for c in unit).split())
+    out = {"name": base[:DM_MAX_NAME_CHARS].strip()}
+    if not out["name"]:
+        return None
+    if found:
+        out["unit"] = found[:DM_MAX_UNIT_CHARS].strip()
+        if not out["unit"]:
+            del out["unit"]
+    return out
+
+
+def _dm_looks_like_data_safe(text: str) -> bool:
+    try:
+        return _dm_looks_like_data(text)
+    except Exception:  # noqa: BLE001 — 判不了就当它是数据，不说
+        return True
+
+
+def _dm_digest(series) -> bytes | None:
+    """一列数值的摘要（blake2b）；整型 / 浮点 / 布尔按 float64 + 缺失位图（`-0.0` 并入 `0.0`），日期按纳秒，字符串逐个转文本。
+    取不出（别的 dtype、太长、任何异常）→ None：这一列不参与「是否变换」的比较。"""
+    pd, np = sys.modules.get("pandas"), sys.modules.get("numpy")
+    if pd is None or np is None:
+        return None
+    try:
+        types = pd.api.types
+        h = hashlib.blake2b(digest_size=16)
+        if types.is_bool_dtype(series) or (
+            types.is_numeric_dtype(series) and not types.is_complex_dtype(series)
+        ):
+            arr = series.to_numpy(dtype="float64", na_value=np.nan)
+            miss = np.isnan(arr)
+            h.update(b"n")
+            h.update((np.where(miss, 0.0, arr) + 0.0).tobytes())
+            h.update(np.packbits(miss).tobytes())
+        elif types.is_datetime64_any_dtype(series):
+            arr = series.to_numpy(dtype="datetime64[ns]")
+            h.update(b"d")
+            h.update(arr.view("int64").tobytes())
+        elif len(series) <= _DM_MAX_STRING_ROWS and (
+            types.is_object_dtype(series) or types.is_string_dtype(series)
+        ):
+            h.update(b"s")
+            h.update("\x1f".join(map(str, series.tolist())).encode("utf-8", "replace"))
+        else:
+            return None
+        return h.digest()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _dm_note_tables(out) -> None:
+    pd = sys.modules.get("pandas")
+    if pd is None:
+        return
+    frames = [out] if isinstance(out, pd.DataFrame) else []
+    if type(out) is dict:  # read_excel(sheet_name=None)
+        frames = [v for v in out.values() if isinstance(v, pd.DataFrame)]
+    for frame in frames:
+        if _DM_STATE["tables"] >= _DM_MAX_TABLES:
+            return
+        _DM_STATE["tables"] += 1
+        rows = len(frame)
+        for pos, name in enumerate(list(frame.columns)[:_DM_MAX_COLUMNS]):
+            # 只记字符串列名：无表头（整数列名）、时间点 / 剂量当列名的宽表本来就不说
+            if type(name) is not str or _DM_STATE["hashed"] + rows > _DM_MAX_HASHED:
+                continue
+            _DM_STATE["hashed"] += rows
+            digest = _dm_digest(frame.iloc[:, pos])
+            if digest is None:
+                continue
+            slot = _DM_COLUMNS.setdefault(name, [])
+            if len(slot) < _DM_MAX_PER_NAME:
+                slot.append((rows, digest))
+
+
+def _dm_wrap_reader(original):
+    from functools import wraps
+
+    @wraps(original)
+    def table_reader(*args, **kwargs):
+        out = original(*args, **kwargs)
+        try:
+            _dm_note_tables(out)
+        except Exception:  # noqa: BLE001 — 观察失败 = 这张表没记，不拦脚本
+            pass
+        return out
+
+    table_reader._tavotto_data_meaning = True  # noqa: SLF001
+    return table_reader
+
+
+def _dm_patch_pandas(pandas_module) -> None:
+    for name in ("read_csv", "read_excel", "read_table"):
+        original = getattr(pandas_module, name, None)
+        if callable(original) and not getattr(original, "_tavotto_data_meaning", False):
+            setattr(pandas_module, name, _dm_wrap_reader(original))
+
+
+def install_pandas_read_capture() -> None:
+    """包 `pandas.read_csv` / `read_excel` / `read_table`（记每一列的摘要）。pandas 已载入就立即包（幂等）；
+    还没载入就挂一个一次性的 import 钩子，等脚本自己 import 它的那一刻才包——`from pandas import read_csv` 也在包完之后才绑定，
+    且不替脚本 import pandas（白付几百毫秒）。钩子用完即摘。"""
+    existing = sys.modules.get("pandas")
+    if existing is not None:
+        try:
+            _dm_patch_pandas(existing)
+        except Exception:  # noqa: BLE001
+            pass
+        return
+    import importlib.abc  # noqa: PLC0415
+    import importlib.util  # noqa: PLC0415
+
+    class _PandasFinder(importlib.abc.MetaPathFinder):
+        def find_spec(self, name, path, target=None):
+            if name != "pandas":
+                return None
+            try:
+                sys.meta_path.remove(self)
+            except ValueError:
+                return None
+            spec = importlib.util.find_spec(name)
+            loader = getattr(spec, "loader", None)
+            if loader is None or not hasattr(loader, "exec_module"):
+                return spec
+            real_exec = loader.exec_module
+
+            def exec_module(module):
+                real_exec(module)
+                try:
+                    _dm_patch_pandas(module)
+                except Exception:  # noqa: BLE001
+                    pass
+
+            loader.exec_module = exec_module
+            return spec
+
+    sys.meta_path.insert(0, _PandasFinder())
+
+
+def _dm_is_series(obj) -> bool:
+    pd = sys.modules.get("pandas")
+    return pd is not None and isinstance(obj, pd.Series)
+
+
+def _dm_is_data_array(obj) -> bool:
+    xr = sys.modules.get("xarray")
+    return xr is not None and isinstance(xr.DataArray, type) and isinstance(obj, xr.DataArray)
+
+
+def _dm_relation(series, name: str) -> str | None:
+    """被画的这一列与脚本读进来的同名、同长的列比：相同 `same`、不同 `changed`；没有可比的表 / 摘要取不出 → None。"""
+    cands = [d for n, d in _DM_COLUMNS.get(name, ()) if n == len(series)]
+    if not cands:
+        return None
+    digest = _dm_digest(series)
+    if digest is None:
+        return None
+    return "same" if digest in cands else "changed"
+
+
+def _dm_axis(arg, data=None, key=None):
+    """一个画图参数 → `(名字, 单位, 关系)`；认不出名字 → None。`key` 给了 = `data=` 形式（名字就是这个键）。"""
+    if key is not None:
+        series = None
+        pd = sys.modules.get("pandas")
+        if pd is not None and isinstance(data, pd.DataFrame):
+            col = data[key] if key in data.columns else None
+            series = col if isinstance(col, pd.Series) else None
+        rel = _dm_relation(series, key) if series is not None else None
+        return key, None, rel
+    if _dm_is_series(arg):
+        name = arg.name
+        return name, None, _dm_relation(arg, name) if isinstance(name, str) else None
+    if _dm_is_data_array(arg):
+        units = arg.attrs.get("units") if isinstance(arg.attrs, dict) else None
+        return arg.name, units if isinstance(units, str) else None, None
+    return None
+
+
+def _dm_pack(axis) -> tuple | None:
+    """`(名字, 单位, 关系)` → 过滤后的 `(名字, 单位或 "", 关系或 "")`（全是字符串、可 pickle）；认不出 → None。"""
+    if axis is None:
+        return None
+    cleaned = clean_data_name(axis[0], axis[1])
+    if cleaned is None:
+        return None
+    return (cleaned["name"], cleaned.get("unit", ""), axis[2] or "")
+
+
+def _dm_data_key(arg, data) -> str | None:
+    """`data=` 形式下，位置参数里的字符串是不是 data 里的键（matplotlib 的 `_preprocess_data` 同一判法，只认 dict / DataFrame）。"""
+    pd = sys.modules.get("pandas")
+    if not isinstance(arg, str):
+        return None
+    if type(data) is dict:
+        return arg if arg in data else None
+    if pd is not None and isinstance(data, pd.DataFrame):
+        return arg if arg in data.columns else None
+    return None
+
+
+def _dm_attach(artist, x, y) -> None:
+    packed = (("x", _dm_pack(x)), ("y", _dm_pack(y)))
+    if all(p is None for _, p in packed):
+        return
+    try:
+        setattr(artist, _DM_ATTR, packed)
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def _dm_ndim_lines(obj) -> int | None:
+    """这个 x / y 参数在 `plot` 里会出几条线：一维 / 标量 1；二维 = 列数；认不出 → None（整次不认）。"""
+    np = sys.modules.get("numpy")
+    if _dm_is_series(obj) or (_dm_is_data_array(obj) and getattr(obj, "ndim", None) == 1):
+        return 1
+    if isinstance(obj, (int, float)):
+        return 1
+    if np is not None and isinstance(obj, np.ndarray):
+        return 1 if obj.ndim <= 1 else (obj.shape[1] if obj.ndim == 2 else None)
+    if isinstance(obj, (list, tuple)):
+        return 1 if all(isinstance(v, (int, float)) for v in obj) else None
+    return None
+
+
+def _dm_record_plot(out, args, data) -> None:
+    pd = sys.modules.get("pandas")
+    lines = list(out) if isinstance(out, list) else None
+    if not lines or pd is None and not sys.modules.get("xarray"):
+        return
+    toks = []  # (is_array, 对象, data 键)
+    for a in args:
+        key = _dm_data_key(a, data) if data is not None else None
+        if isinstance(a, str) and key is None:
+            toks.append((False, a, None))
+        else:
+            toks.append((True, a, key))
+    groups, i = [], 0
+    while i < len(
+        toks
+    ):  # 与 matplotlib `_process_plot_var_args` 同一个切法：每次取两个，后面跟着字符串就是格式串
+        this = toks[i : i + 2]
+        i += len(this)
+        if not all(t[0] for t in this):
+            return
+        if i < len(toks) and not toks[i][0]:
+            i += 1
+        groups.append(this)
+    cursor, plan = 0, []
+    for this in groups:
+        counts = []
+        for _, obj, key in this:
+            if key is not None:
+                counts.append(1)  # data 里取出来的列：一维
+            else:
+                n = _dm_ndim_lines(obj)
+                if n is None:
+                    return
+                counts.append(n)
+        n_lines = max(counts)
+        plan.append((this, n_lines, cursor))
+        cursor += n_lines
+    if cursor != len(lines):
+        return  # 数不对得上就整次不认
+    for this, n_lines, start in plan:
+        if n_lines != 1:
+            continue
+        if len(this) == 2:
+            x = _dm_axis(this[0][1], data, this[0][2])
+            y = _dm_axis(this[1][1], data, this[1][2])
+        else:
+            x, y = None, _dm_axis(this[0][1], data, this[0][2])
+        _dm_attach(lines[start], x, y)
+
+
+def _dm_pick(args, kwargs, names, index):
+    """位置参数 `index` 或同名关键字参数。"""
+    if len(args) > index:
+        return args[index]
+    return kwargs.get(names)
+
+
+def _dm_observe(method: str, out, args, kwargs) -> None:
+    data = kwargs.get("data")
+    if method == "plot":
+        _dm_record_plot(out, args, data)
+        return
+    slots = {
+        "scatter": ("x", "y"),
+        "errorbar": ("x", "y"),
+        "bar": ("x", "height"),
+        "barh": ("y", "width"),
+        "fill_between": ("x", "y1"),
+        "fill_betweenx": ("y", "x1"),
+    }[method]
+    got = []
+    for pos, name in enumerate(slots):
+        arg = _dm_pick(args, kwargs, name, pos)
+        key = _dm_data_key(arg, data) if data is not None else None
+        got.append(_dm_axis(arg, data, key))
+    # 位置 0 / 1 对应哪根轴：barh / fill_betweenx 的第一个参数在 y 轴
+    if method in ("barh", "fill_betweenx"):
+        x_axis, y_axis = got[1], got[0]
+    else:
+        x_axis, y_axis = got[0], got[1]
+    _dm_attach(out, x_axis, y_axis)
+
+
+def install_data_meaning_capture() -> None:
+    """包 `Axes.plot` 等画图调用，记下实际收到的 x / y 参数的名字（见本节开头）。幂等；每次 build 另调 `reset_data_meaning()`。
+    返回值与异常原样透传；观察失败只是没有记录。包装函数叫 `axes_call`、闭包里有 `original`——`figsession._svg_pair_owned`
+    按这个形状认「Tavotto 自己装的、核过闭包的包装」。"""
+    from functools import wraps
+
+    try:
+        from matplotlib.axes import Axes  # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        return
+    for method in _DM_CALLS:
+        original = getattr(Axes, method, None)
+        if original is None or getattr(original, "_tavotto_data_meaning", False):
+            continue
+
+        def make(original=original, method=method):
+            @wraps(original)
+            def axes_call(self, *args, **kwargs):
+                out = original(self, *args, **kwargs)
+                try:
+                    _dm_observe(method, out, args, kwargs)
+                except Exception:  # noqa: BLE001 — 观察失败 = 没有记录，不拦脚本
+                    pass
+                return out
+
+            axes_call._tavotto_data_meaning = True  # noqa: SLF001
+            return axes_call
+
+        setattr(Axes, method, make())
+
+
+def _dm_record_of(artist):
+    """artist（或系列组 / 容器）上记下的名字；没有 → None。"""
+    for obj in (artist, getattr(artist, "container", None)):
+        rec = getattr(obj, _DM_ATTR, None) if obj is not None else None
+        if isinstance(rec, tuple):
+            return rec
+    return None
+
+
+def data_meaning_payload(state, manifest) -> dict | None:
+    """这一代 manifest 的「数据含义」单独文件内容：`{"version", "series": [{"gid", "x"?, "y"?}]}`，按 manifest 里的元素顺序、
+    至多 `DM_MAX_SERIES` 条；什么都没认出 → None（不写文件，所有输出与今天逐字节相同）。逃生口见 `DATA_MEANING_DISABLE_ENV`。"""
+    if os.environ.get(DATA_MEANING_DISABLE_ENV) == "1":
+        return None
+    roles = ("line", "scatter", "fill", "patch", "bar_series", "errorbar", "collection")
+    order = {}
+    for el in (manifest or {}).get("elements") or []:
+        if isinstance(el, dict) and isinstance(el.get("gid"), str):
+            order.setdefault(el["gid"], len(order))
+    found = []
+    for el in getattr(state, "elements", ()):
+        gid = el.get("gid")
+        if gid not in order or el.get("role") not in roles:
+            continue
+        rec = _dm_record_of(el.get("artist"))
+        if rec is None:
+            continue
+        row = {"gid": gid}
+        for axis, packed in rec:
+            if packed is None:
+                continue
+            item = {"name": packed[0]}
+            if packed[1]:
+                item["unit"] = packed[1]
+            if packed[2] in ("same", "changed"):
+                item["rel"] = packed[2]
+            row[axis] = item
+        if len(row) > 1:
+            found.append((order[gid], row))
+    if not found:
+        return None
+    found.sort(key=lambda t: t[0])
+    return {"version": DATA_MEANING_VERSION, "series": [r for _, r in found[:DM_MAX_SERIES]]}
+
+
+def read_data_meaning(out_dir, stem: str) -> dict | None:
+    """改图助手的方案请求读它：`stem` 当前发布那一代目录里的单独文件，经 `usable_preview_generation` 与 manifest 同一代。
+    没有 / 读不出 / 形状不对 → None。读回来的内容按同一套过滤再洗一遍（文件在本机，但提示词是出口，不信任它）。"""
+    if out_dir is None or os.environ.get(DATA_MEANING_DISABLE_ENV) == "1":
+        return None
+    try:
+        gen = usable_preview_generation(out_dir, stem)
+        if gen is None:
+            return None
+        path = os.path.join(os.path.dirname(gen[1]), f"{stem}{DATA_MEANING_SUFFIX}")
+        with open(path, encoding="utf-8") as fh:
+            raw = json.load(fh)
+        if not isinstance(raw, dict) or raw.get("version") != DATA_MEANING_VERSION:
+            return None
+        series = []
+        for row in raw.get("series") or []:
+            if not isinstance(row, dict) or not isinstance(row.get("gid"), str):
+                continue
+            out = {"gid": row["gid"][:200]}
+            for axis in ("x", "y"):
+                item = row.get(axis)
+                if not isinstance(item, dict):
+                    continue
+                cleaned = clean_data_name(item.get("name"), item.get("unit"))
+                if cleaned is None:
+                    continue
+                if item.get("rel") in ("same", "changed"):
+                    cleaned["rel"] = item["rel"]
+                out[axis] = cleaned
+            if len(out) > 1:
+                series.append(out)
+        return (
+            {"version": DATA_MEANING_VERSION, "series": series[:DM_MAX_SERIES]} if series else None
+        )
+    except Exception:  # noqa: BLE001 — 读不出就少说
+        return None
+
+
 def _is_ft_glyph_load_error(exc: BaseException) -> bool:
     """FreeType 载入字形失败（ft2font 抛的 RuntimeError）：`failed to load glyph` / `FT_Load_Glyph ... failed`。"""
     if type(exc) is not RuntimeError:
@@ -573,13 +1091,18 @@ def _write_preview_ledger(out_dir: str, ledger: dict) -> None:
         raise
 
 
-def publish_preview(out_dir, stem: str, svg_part, man_part, svg_bytes: int, capabilities=()) -> int:
+def publish_preview(
+    out_dir, stem: str, svg_part, man_part, svg_bytes: int, capabilities=(), extra_parts=None
+) -> int:
     """把已写完的临时 SVG / manifest 发布成 `stem` 的新一代，返回发布序号（单调递增）。
 
     **同代发布**：两个文件先落进这一版独有的新目录（不覆盖任何读方看得见的文件），最后一次
     账本替换把指针切过去——要么读方看到整套新版，要么整套旧版。任何一步失败：新目录撤掉，
     账本不动，上一版预览与它的完成记录原封不动。账本存在但读不出来时同样失败，**不**当空账本重建
     （#969：重建会丢掉已发布的其它图）；账本不存在才是首次发布。
+
+    `extra_parts`：`{后缀: 临时文件}`，与两个文件同一次移进这一代目录、命名 `<stem><后缀>`（目前只有
+    `DATA_MEANING_SUFFIX`，ADR 0219 §九）——它们不进 manifest，随代际轮换与清理。
     """
     out_dir = os.fspath(out_dir)
     committed = False
@@ -593,6 +1116,8 @@ def publish_preview(out_dir, stem: str, svg_part, man_part, svg_bytes: int, capa
             os.makedirs(gen)
             os.replace(os.fspath(svg_part), os.path.join(gen, f"{stem}.svg"))
             os.replace(os.fspath(man_part), os.path.join(gen, f"{stem}.json"))
+            for suffix, part in (extra_parts or {}).items():
+                os.replace(os.fspath(part), os.path.join(gen, f"{stem}{suffix}"))
             stems = dict(ledger["stems"])
             # 完成描述符：指针所在的这条记录就是这一代的完成事实，能力只按实际完成的工作声明；
             # `at` 是发布时刻（作废审计在序号下限未知时靠它判新旧）
