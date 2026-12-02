@@ -8426,6 +8426,7 @@ export default interface Resources {
       "row": "行布局"
     },
     "nativeSession": {
+      "aiFix": "让 AI 修复",
       "allowMcpEditing": "允许 MCP 编辑",
       "assetConflict": "这些图属于另一条正在运行的会话，本次运行没有接管：{{stems}}",
       "cardAria": "Tavotto Run 会话：{{target}}",

@@ -570,6 +570,7 @@
     "row": "row layout"
   },
   "nativeSession": {
+    "aiFix": "Fix with AI",
     "allowMcpEditing": "Allow MCP editing",
     "mcpEditingReady": "MCP can open this R figure for one hour or until you return to R.",
     "mcpEditingFailed": "Could not enable MCP editing. Check that the R figure is still open in Tavotto.",

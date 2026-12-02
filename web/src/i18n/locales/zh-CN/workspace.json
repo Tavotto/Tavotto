@@ -547,6 +547,7 @@
     "row": "行布局"
   },
   "nativeSession": {
+    "aiFix": "让 AI 修复",
     "allowMcpEditing": "允许 MCP 编辑",
     "mcpEditingReady": "可从 MCP 打开这张 R 图。授权在一小时后或返回 R 时失效。",
     "mcpEditingFailed": "未能授权 MCP。请确认 R 图仍在 Tavotto 中打开。",
