@@ -924,6 +924,21 @@ def _local_cran(tmp_path: Path) -> str:
             tar.add(src, arcname=name)
         index.append(f"Package: {name}\nVersion: 0.1.0\n{imports}")
     (contrib / "PACKAGES").write_text("\n".join(index), encoding="utf-8")
+    # CRAN 版的 macOS / Windows R 默认 pkgType 是 both：先读二进制索引，读不到就报「cannot open URL」
+    # （产品按它判成没网）。给一份空的二进制索引，让它照常落回源码包——真 CRAN 上两种索引都有
+    binary = subprocess.run(
+        [REAL_R, "--vanilla", "-e", 'cat(contrib.url("REPO", "binary"))'],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    ).stdout.strip()
+    if binary.startswith("REPO/") and binary != "REPO/src/contrib":
+        folder = tmp_path / "repo" / binary.removeprefix("REPO/")
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "PACKAGES").write_text("", encoding="utf-8")
     return (tmp_path / "repo").as_uri()
 
 

@@ -329,11 +329,13 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
         )
     library = (ctx.r_runtime or {}).get("library") or None
     failure = None
+    r_says: list[str] = []
     try:
         done = nativeggplot_setup.install_packages(rscript, packages, library)
         installed, failed = list(done.get("installed") or []), []
     except nativeggplot_setup.SetupError as exc:
         failure = exc
+        r_says = [str(n)[:300] for n in getattr(exc, "notes", [])][-6:]
         installed = list(exc.extra.get("installed") or [])
         failed = list(exc.extra.get("failed") or [])
     listing = snapshots.r_library_listing(target) or []
@@ -355,6 +357,7 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
         "failed": failed,
         "newly_added_to_library": added[:50],
         **({"upgraded": upgraded} if upgraded else {}),
+        **({"r_says": r_says} if r_says else {}),
         "snapshot": snap,
         "undo": "rollback removes the newly added packages; upgraded packages keep their new version",
     }

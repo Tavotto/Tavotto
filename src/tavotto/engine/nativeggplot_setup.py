@@ -80,6 +80,7 @@ class SetupError(Exception):
         self.code = code
         self.params = params or {}
         self.extra = extra
+        self.notes: list[str] = []
 
     def payload(self) -> dict:
         return {"code": self.code, "error": str(self), "params": self.params, **self.extra}
@@ -301,11 +302,14 @@ def install_packages(rscript: str, packages: list[str], library: str | None) -> 
     if failed:
         notes = [row[1] for row in _lines(text, "TAVOTTO_NOTE") if len(row) >= 2]
         code, named = _classify(notes, failed)
-        raise SetupError(
+        error = SetupError(
             code,
             f"These R packages could not be installed: {', '.join(named)}",
             {} if code == "r_install_offline" else {"packages": ", ".join(named)},
             installed=installed,
             failed=failed,
         )
+        # R 自己的原话（修复 AI 要看；不进 HTTP 回包，`payload` 只带 extra）
+        error.notes = notes[-6:]
+        raise error
     return {"installed": installed, "failed": failed}
