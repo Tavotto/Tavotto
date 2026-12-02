@@ -720,7 +720,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
     }
   }, [station, key, finished, stations]) // eslint-disable-line react-hooks/exhaustive-deps -- `shown` 每次渲染新建，它读的结果已折进 `key`
   return (
-    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-1 items-start pb-4 text-sm whitespace-nowrap [@media(max-height:859px)]:pb-6">
+    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-1 items-start pb-4 text-sm whitespace-nowrap [@media(max-height:899px)]:pb-7">
       {stations.map((s, i) => {
         const past = i < cur
         const now = i === cur
@@ -860,7 +860,7 @@ function AssistantTasks({ active, tier, dataFigure }: { active: AssistantTaskId 
       data-cols={cols}
       aria-label={t('onboarding.story.assistant.tasksLabel')}
       // 一行档：一行排开、名称不拆；左栏窄到放不下四个时是 2×2 的纯名称（`taskLayoutOf`），不折成 3 + 1
-      className={cn('mt-5 grid [@media(max-height:720px)]:mt-2', tier === 'row' ? 'gap-x-4 gap-y-0.5' : 'gap-x-4 gap-y-3 [@media(max-height:859px)]:gap-y-2')}
+      className={cn('mt-5 grid [@media(min-height:721px)_and_(max-height:859px)]:mt-3 [@media(max-height:720px)]:mt-2', tier === 'row' ? 'gap-x-4 gap-y-0.5' : 'gap-x-4 gap-y-3 [@media(max-height:859px)]:gap-y-2')}
       style={{ gridTemplateColumns: tier === 'row' && cols === tasks.length ? `repeat(${cols}, auto)` : `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {tasks.map((x) => (

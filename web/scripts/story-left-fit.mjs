@@ -303,7 +303,7 @@ try {
       process.exit(2)
     }
     const big = w >= 1024 && h >= 680
-    if (m.titleGap != null && m.titleGap < 6) problems.push(`标题与站名下的小字之间不足 6px（${m.titleGap}px）`)
+    if (m.titleGap != null && m.titleGap < 8) problems.push(`标题与站名下的小字之间不足 8px（${m.titleGap}px）`)
     if (big && m.bottomGap != null && m.bottomGap < 12) problems.push(`最底一行与脚注之间不足 12px（${m.bottomGap}px）`)
     // 助手站舞台：图完整落在画布可见区里，缩放与精修站一致；演示放完之后再量一次（演示前后不跳缩放）
     {
