@@ -1,6 +1,6 @@
 import type { PanelInfo } from './api'
 import { originalArtifactOverrides } from './artifactValidation'
-import { figureOriginFor } from './figureSnapshot'
+import { figureOriginFor, figureSnapshotFor } from './figureSnapshot'
 import type { PanelObject } from '@/types/document'
 
 /** 这次导出落在哪个范围：画布合成，还是单图「原图」导出。 */
@@ -41,6 +41,8 @@ function legacyEmbedsDiskBitmap(
   // A historical input is re-rendered from its own execution, never copied
   // from whatever same-name file the current source resolves to.
   if (figureOriginFor(o) !== undefined) return false
+  // 引用了历史快照的面板由那次执行的归档出图（后端 source=snapshot），不嵌入磁盘位图
+  if (figureSnapshotFor(o) !== undefined) return false
   if (o.fileKind !== 'raster') return false
   if (scope === 'canvas') return o.overrides.length === 0
   let sent = o.overrides

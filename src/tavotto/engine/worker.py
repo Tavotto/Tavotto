@@ -92,7 +92,19 @@ _FIXED_CHART_TASK = "--task" in sys.argv and sys.argv[
     sys.argv.index("--task") + 1 : sys.argv.index("--task") + 2
 ] == ["chart"]
 if _FIXED_CHART_TASK:
-    sys.path.insert(0, str(HERE.parent.parent))
+    # `svgchart` / `chartwire` 用的是绝对包 import（`from tavotto.engine import …`），
+    # 往 `sys.path` 上放的必须是**包含 `tavotto/` 的那一层**。两种布局今天恰好一样深
+    # （源码 `<src>/tavotto/engine/` 与冻结 `_internal/tavotto/engine/` 都是三级），
+    # 所以 `HERE.parent.parent` 现在两边都对；但不写死它是这条链上最省事的保障——
+    # 只认「下面真有 `tavotto/__init__.py`」的那一层，布局再变也不会静默指错。
+    # 包骨架本身必须进 datas（packaging/tavotto.spec 的 chart_source 那段），否则这里
+    # 一个候选都不成立、`import tavotto` 落成命名空间包。
+    _FIXED_CHART_ROOT = HERE.parent.parent
+    for _candidate in (HERE.parent.parent, HERE.parent.parent.parent):
+        if (_candidate / "tavotto" / "__init__.py").is_file():
+            _FIXED_CHART_ROOT = _candidate
+            break
+    sys.path.insert(0, str(_FIXED_CHART_ROOT))
 
 
 def _inside(path: str, roots: tuple[str, ...]) -> bool:
@@ -210,7 +222,7 @@ def _startup_bytecode_guard() -> None:
 
 _startup_bytecode_guard()
 if _FIXED_CHART_TASK:
-    _suppress_project_bytecode((str(HERE.parent.parent),))
+    _suppress_project_bytecode((str(_FIXED_CHART_ROOT),))
 
 
 #: 叠加的 ROOT 的 DLL 目录（`rootenv.DLL_DIR_ENV` 的镜像，`tests/test_root_env_overlay.py` 对拍；worker 是平铺 import、

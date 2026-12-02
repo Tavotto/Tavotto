@@ -12,6 +12,12 @@ order: 250
 必守要点: 载荷只由 `buildExportRequest()` 构造；文件名规则严格同源对；产物核验的解读只有 `inspectionState()` 一处
 -->
 
+- **来源完整性**：`exportPayload` 与原图请求都传图表模型、`chart_source`、`figure_origin`、有序编辑与 profile；
+  `/2` 使用面板的完整显示框。`exportRouteStore` 的来源键包含项目、来源引用、图表状态与素材资格，
+  格式计划另含格式集合；EPS offer 只按来源事实取，勾选 EPS 不使已确认 offer 失效。不同项目或迟到响应不能串用。
+  导出预览的计算面板走相同图表参数，历史面板读取归档，不以同名磁盘图替代。看护 `exportRouteStore.test.ts`、
+  `exportRequest.test.ts` 与 `e2e/unified-export.spec.ts`（真实保存回执 → 生产界面 → 导出 HTTP → 实际文件）。
+
 ```text
 prepareExport(input)   请求成形 + 就地校验（**不发网络**，输入框每敲一个字都能调）
 validateExport(input)  真的开始之前能看出来的：重名 / 目录写不写得了
@@ -217,3 +223,7 @@ refusal，不能在常驻导出对话框的 React render 中抛出并弄坏文�
 同 stem PDF 可让仍存在的 PNG 不出现在素材清单；合法且匹配的 PNG guard 可进入既有导出
 预检，由后端校验文件/策略/字节，不能把清单去重当成原件丢失。无 guard 的旧路径不放宽。
 清单缺席时保留文档像素网格、derived 密度与未知透明度，不冒充新读到的磁盘元数据。
+
+预检来源由 `validationStore.prepareValidationSources` 只读取证：历史 Figure 核完整引用与原序编辑，
+图表只认当前完整请求的成功渲染。`preflight` 与原图检查消费同一份 `PanelSourceEvidence`；
+报告冻结前等待取证，并核对项目、文档安装代次和正文引用，旧查询不授予新文档来源资格。

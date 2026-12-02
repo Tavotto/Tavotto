@@ -18,6 +18,7 @@ import pytest
 from support.registrystub import stem_registry
 from tavotto import app as m
 from tavotto.engine import exportjob, exportreq, originalspec as engine_originalspec
+from tavotto.rendercore import sources as rc_sources
 
 # 源图：200 × 150 pt 的矢量 PDF。**这个尺寸是判据的一部分**——原图导出必须
 # 出来 200 × 150，无论它在画布上被摆成多大
@@ -1137,10 +1138,14 @@ def test_a_requested_report_with_no_payload_fails_loudly(env):
 def test_a_raster_panel_with_overrides_is_re_rendered_not_copied(env, tmp_path, monkeypatch):
     """带 override 的位图面板会被引擎**重画**，拿到的是一份 PDF。
 
-    这条用例钉的是后端行为本身（`_resolve_panel_source` 回的是 worker 出的
+    这条用例钉的是后端行为本身（`_execution_source` 回的是 worker 出的
     临时 PDF，于是走矢量那条路、ppi 说了算）。界面那一半在
     `exportRequest.test.ts`：**它不许对着一张即将被重画的图报源像素网格**
     （PR #214 第四轮评审）。
+
+    带 override 就意味着**要真重画**，所以 `existing_only` 必须是假：置真会限制成
+    「只许已有执行」，冷 worker 上这张位图就画不出新图（`export-pipeline.md`
+    「既有 PDF/位图的编辑与 runtime 来源仍走原惰性重建及来源确认链」）。
     """
     client, figs = env
     rendered = tmp_path / "worker-out.pdf"
@@ -1149,12 +1154,15 @@ def test_a_raster_panel_with_overrides_is_re_rendered_not_copied(env, tmp_path, 
     doc.save(rendered)
     doc.close()
 
-    def fake_resolve(o, dpi, sink=None, out_dir=None, *, rerender=False):
+    def fake_resolve(o, dpi, sink=None, out_dir=None, **kwargs):
         assert o["id"] == "r1.png" and o["overrides"], "这条用例要走的是「带 override」那一支"
         assert out_dir is not None, "导出路径必须把作业私有的临时目录传下来"
-        return rendered
+        assert kwargs["existing_only"] is False, (
+            "带 override 的面板要真重画；限制成只许已有执行会让冷态位图拿不到新图"
+        )
+        return rc_sources.FrozenSource(rc_sources.static_artifact(rendered, o["id"]), rendered)
 
-    monkeypatch.setattr(m, "_resolve_panel_source", fake_resolve)
+    monkeypatch.setattr(m, "_execution_source", fake_resolve)
     _, body = _post(
         client,
         _original(
@@ -1193,7 +1201,7 @@ def test_two_concurrent_override_renders_do_not_share_one_intermediate_file(env,
     class FakeWorker:
         export_dir = figs
 
-        def export(self, stem, patches, path, fmt="pdf", dpi=600):
+        def export(self, stem, patches, path, fmt="pdf", dpi=600, **kwargs):
             seen.append(Path(path))
             doc = pymupdf.open()
             doc.new_page(width=SRC_W_PT, height=SRC_H_PT)
@@ -1202,6 +1210,20 @@ def test_two_concurrent_override_renders_do_not_share_one_intermediate_file(env,
             return {"warnings": []}
 
     monkeypatch.setattr(m, "_safe_worker", lambda *a, **kw: FakeWorker())
+    monkeypatch.setattr(m, "_engine_worker", lambda *a, **kw: (FakeWorker(), "p1"))
+    receipt = m.engine_receipt.ExecutionReceipt(
+        profile=m.engine_execspec.PROFILE_SAFE,
+        control_plane="python_pool",
+        python_source="test",
+        generation=1,
+        source_revision="test",
+        spec_stable={},
+        launch_context={},
+        interpreter="test",
+        project_root=str(figs),
+        runtime=None,
+    )
+    monkeypatch.setattr(m, "_execution_receipt", lambda *a: receipt)
     monkeypatch.setattr(
         m,
         "current_registry",
@@ -1217,8 +1239,9 @@ def test_two_concurrent_override_renders_do_not_share_one_intermediate_file(env,
             "overrides": [{"gid": "axes_0", "prop": "fontsize", "value": 9}],
         },
     )
-    _post(client, {**spec, "filename": "A"})
-    _post(
+    _, first = _post(client, {**spec, "filename": "A"})
+    assert first["status"] == "done", first
+    _, second = _post(
         client,
         {
             **spec,
@@ -1230,6 +1253,7 @@ def test_two_concurrent_override_renders_do_not_share_one_intermediate_file(env,
         },
     )
 
+    assert second["status"] == "done", second
     assert len(seen) == 2, f"两次导出都该触发一次重渲染：{seen}"
     assert seen[0] != seen[1], "两次导出共用了同一个中间路径 —— 后一次会覆盖前一次正在读的文件"
     # 中间产物落在作业自己的临时目录里，而且**作业结束后一个都不留**
@@ -1491,7 +1515,7 @@ def test_original_eps_comes_from_the_worker_and_the_pdf_is_rerendered_in_the_sam
     class FakeWorker:
         export_dir = figs
 
-        def export(self, stem, patches, path, fmt="pdf", dpi=600):
+        def export(self, stem, patches, path, fmt="pdf", dpi=600, **kwargs):
             calls.append((fmt, list(patches)))
             if fmt == "eps":
                 Path(path).write_bytes(_FAKE_EPS)
@@ -1503,6 +1527,20 @@ def test_original_eps_comes_from_the_worker_and_the_pdf_is_rerendered_in_the_sam
             return {"warnings": [f"fake-{fmt}"]}
 
     monkeypatch.setattr(m, "_safe_worker", lambda *a, **kw: FakeWorker())
+    monkeypatch.setattr(m, "_engine_worker", lambda *a, **kw: (FakeWorker(), "p1"))
+    receipt = m.engine_receipt.ExecutionReceipt(
+        profile=m.engine_execspec.PROFILE_SAFE,
+        control_plane="python_pool",
+        python_source="test",
+        generation=1,
+        source_revision="test",
+        spec_stable={},
+        launch_context={},
+        interpreter="test",
+        project_root=str(figs),
+        runtime=None,
+    )
+    monkeypatch.setattr(m, "_execution_receipt", lambda *a: receipt)
     monkeypatch.setattr(
         m,
         "current_registry",
@@ -1530,11 +1568,25 @@ def test_pdf_alone_still_uses_the_disk_file_when_nothing_forces_a_rerender(env, 
     class FakeWorker:
         export_dir = figs
 
-        def export(self, stem, patches, path, fmt="pdf", dpi=600):
+        def export(self, stem, patches, path, fmt="pdf", dpi=600, **kwargs):
             calls.append(fmt)
             return {"warnings": []}
 
     monkeypatch.setattr(m, "_safe_worker", lambda *a, **kw: FakeWorker())
+    monkeypatch.setattr(m, "_engine_worker", lambda *a, **kw: (FakeWorker(), "p1"))
+    receipt = m.engine_receipt.ExecutionReceipt(
+        profile=m.engine_execspec.PROFILE_SAFE,
+        control_plane="python_pool",
+        python_source="test",
+        generation=1,
+        source_revision="test",
+        spec_stable={},
+        launch_context={},
+        interpreter="test",
+        project_root=str(figs),
+        runtime=None,
+    )
+    monkeypatch.setattr(m, "_execution_receipt", lambda *a: receipt)
     monkeypatch.setattr(
         m,
         "current_registry",
