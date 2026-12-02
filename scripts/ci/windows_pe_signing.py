@@ -38,7 +38,7 @@ import subprocess
 import sys
 import tempfile
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 # 打包器经管道起本脚本（signCommand），Windows 上管道默认是系统区域编码（cp1252 / cp936）：
@@ -520,6 +520,10 @@ class SigRecord:
     timestamper: str
     message: str = ""
     kind: str = ""  # SignatureType：Authenticode（内嵌）/ Catalog（本机目录，不随文件走）
+    # 只对 kind == Catalog 的文件采：**随文件走的那份内嵌签名**的独立判定（WinVerifyTrust + WTD_CHOICE_FILE，
+    # 不查目录）与它的签名者。None = 没采到（旧格式记录 / P/Invoke 失败）；"Valid" = 有效，其余是错误码。
+    embedded_status: str | None = None
+    embedded_signer: str = ""
 
 
 @dataclass
@@ -543,8 +547,14 @@ def judge(
     规则（全部满足才通过）：
     * 盘点出的每个 PE 恰有一条判定，判定里没有盘点之外的文件（两边对不上 = PowerShell 漏判或读错了文件）；
     * 每个 PE 的 Status 都是 Valid，唯一例外是豁免表点名、且确实没签名（NotSigned）的那几个；
-    * Valid 必须来自**文件里的内嵌签名**：Get-AuthenticodeSignature 对本机目录（catalog）覆盖的文件
-      也报 Valid，可那份签名在用户机器上不存在——字节里没有证书表、或类型是 Catalog，一律不算；
+    * Valid 的文件**字节里必须带证书表**（内嵌签名）：Get-AuthenticodeSignature 对本机目录（catalog）覆盖的文件
+      也报 Valid，可那份目录签名在用户机器上不存在——字节里没有证书表的一律不算。
+      「字节里有证书表、Windows 报的类型却是 Catalog」是另一回事：构建机装着同一份微软运行库时，Windows 对
+      VCRUNTIME140.dll 这类文件优先报目录签名（2026-12-02 首次真签演练实测，4 个文件）。目录命中只证明**映像
+      哈希**（不含证书表）与目录一致、签名者是**目录**的签名者——证书表坏了或被换掉它照样 Valid，到没有那份
+      目录的用户机器上就是签名无效。所以这种文件要**独立验内嵌签名**：`embedded_status` 必须是 Valid
+      （WinVerifyTrust 只验文件里的签名、不查目录），且 `embedded_signer`（内嵌签名的签名者）落在上游闭集里；
+      没采到 = 拒绝。计数记在内嵌签名者名下。本项目自己签的必须报内嵌（Authenticode），报成 Catalog 一律拒绝；
     * 签名者等于期望主题的必须带时间戳；其余签名者必须落在上游闭集里；
     * 本项目签的个数 ≥ min_own（防根目录给错、一个也没扫到也算通过——空集不是通过）；
     * 豁免表里每一条都必须真的命中一个未签名的 PE（过期的豁免要删）。
@@ -573,10 +583,28 @@ def judge(
         if r is None:
             failures.append(f"{p.rel}：没有拿到 Windows 的判定")
             continue
-        if r.status == "Valid" and (not p.signed or r.kind == "Catalog"):
+        if r.status == "Valid" and not p.signed:
             failures.append(
                 f"{p.rel}：Windows 判 Valid，但文件里没有内嵌签名（{r.kind or '目录签名'}）"
             )
+            continue
+        if r.status == "Valid" and r.kind == "Catalog":
+            # 字节里有证书表、Windows 却按本机目录判：判据的主语换成随文件走的那份内嵌签名（见上面的规则）
+            if not r.embedded_status:
+                failures.append(
+                    f"{p.rel}：Windows 按本机目录（Catalog）判 Valid，没拿到内嵌签名的独立判定"
+                )
+            elif r.embedded_status != "Valid":
+                failures.append(
+                    f"{p.rel}：Windows 按本机目录（Catalog）判 Valid，但内嵌签名无效（{r.embedded_status}）"
+                )
+            elif upstream_match(r.embedded_signer) is None:
+                failures.append(
+                    f"{p.rel}：Windows 按本机目录（Catalog）判 Valid，内嵌签名者不在上游闭集里："
+                    f"{r.embedded_signer or '（取不到）'}"
+                )
+            else:
+                by_signer[r.embedded_signer] += 1
             continue
         if r.status != "Valid":
             if p.rel in exemptions and r.status == "NotSigned" and not p.signed:
@@ -608,6 +636,68 @@ def judge(
     return Verdict(not failures, failures, by_signer, own, exempted)
 
 
+#: Catalog 文件的内嵌签名独立判定：WinVerifyTrust（WINTRUST_ACTION_GENERIC_VERIFY_V2 + WTD_CHOICE_FILE，
+#: 不查目录、不联网查吊销）。结构体按 Sequential 布局、指针字段一律 IntPtr，64 位下由运行时补齐对齐。
+#: 不用 signtool.exe：Lab 与用户机器未必装 Windows SDK。
+_WVT_CSHARP = r"""
+using System;
+using System.Runtime.InteropServices;
+public static class TavottoWvt {
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WINTRUST_FILE_INFO {
+    public uint cbStruct;
+    public IntPtr pcwszFilePath;
+    public IntPtr hFile;
+    public IntPtr pgKnownSubject;
+  }
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+  struct WINTRUST_DATA {
+    public uint cbStruct;
+    public IntPtr pPolicyCallbackData;
+    public IntPtr pSIPClientData;
+    public uint dwUIChoice;
+    public uint fdwRevocationChecks;
+    public uint dwUnionChoice;
+    public IntPtr pFile;
+    public uint dwStateAction;
+    public IntPtr hWVTStateData;
+    public IntPtr pwszURLReference;
+    public uint dwProvFlags;
+    public uint dwUIContext;
+    public IntPtr pSignatureSettings;
+  }
+  [DllImport("wintrust.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+  static extern int WinVerifyTrust(IntPtr hwnd, [MarshalAs(UnmanagedType.LPStruct)] Guid action, ref WINTRUST_DATA data);
+  static readonly Guid GenericVerifyV2 = new Guid("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+  // 0 = 内嵌签名有效；其余是 HRESULT（TRUST_E_NOSIGNATURE 0x800B0100、TRUST_E_BAD_DIGEST 0x80096010 ……）
+  public static int Verify(string path) {
+    IntPtr pPath = Marshal.StringToHGlobalUni(path);
+    WINTRUST_FILE_INFO fi = new WINTRUST_FILE_INFO();
+    fi.cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_FILE_INFO));
+    fi.pcwszFilePath = pPath;
+    IntPtr pFi = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(WINTRUST_FILE_INFO)));
+    try {
+      Marshal.StructureToPtr(fi, pFi, false);
+      WINTRUST_DATA d = new WINTRUST_DATA();
+      d.cbStruct = (uint)Marshal.SizeOf(typeof(WINTRUST_DATA));
+      d.dwUIChoice = 2;            // WTD_UI_NONE
+      d.fdwRevocationChecks = 0;   // WTD_REVOKE_NONE
+      d.dwUnionChoice = 1;         // WTD_CHOICE_FILE：只验文件里的签名
+      d.pFile = pFi;
+      d.dwStateAction = 1;         // WTD_STATEACTION_VERIFY
+      d.dwProvFlags = 0x1000;      // WTD_CACHE_ONLY_URL_RETRIEVAL：不联网
+      int rc = WinVerifyTrust(IntPtr.Zero, GenericVerifyV2, ref d);
+      d.dwStateAction = 2;         // WTD_STATEACTION_CLOSE
+      WinVerifyTrust(IntPtr.Zero, GenericVerifyV2, ref d);
+      return rc;
+    } finally {
+      Marshal.FreeHGlobal(pFi);
+      Marshal.FreeHGlobal(pPath);
+    }
+  }
+}
+"""
+
 _PS_SCRIPT = r"""
 param([string]$ListFile, [string]$OutFile)
 $ErrorActionPreference = 'Stop'
@@ -625,6 +715,42 @@ $json = ConvertTo-Json -InputObject $rows.ToArray() -Depth 3 -Compress
 [System.IO.File]::WriteAllText($OutFile, $json, [System.Text.UTF8Encoding]::new($false))
 exit 0
 """
+
+#: 只验**随文件走的那份内嵌签名**（不查目录）：WinVerifyTrust + CreateFromSignedFile。与 Catalog 无关，
+#: 可以对任意文件调用（`embedded_verdicts()`）。编不出 P/Invoke 定义、单个文件出异常都只把那一项留空
+#: （judge 当「没拿到内嵌判定」拒绝），不让整批失败。
+_EMBEDDED_PS_SCRIPT = (
+    r"""
+param([string]$ListFile, [string]$OutFile)
+$ErrorActionPreference = 'Stop'
+$wvt = $false
+try { Add-Type -TypeDefinition @'
+"""
+    + _WVT_CSHARP
+    + r"""
+'@ -ErrorAction Stop; $wvt = $true } catch { [Console]::Error.WriteLine("WinVerifyTrust 定义失败：$_") }
+$rows = New-Object System.Collections.Generic.List[object]
+foreach ($p in [System.IO.File]::ReadAllLines($ListFile, [System.Text.UTF8Encoding]::new($false))) {
+  if (-not $p) { continue }
+  $es = ''
+  if ($wvt) {
+    try {
+      $rc = [TavottoWvt]::Verify($p)
+      if ($rc -eq 0) { $es = 'Valid' } else { $es = ('0x{0:X8}' -f $rc) }
+    } catch { $es = '' }
+  }
+  $esigner = ''
+  try {
+    $esigner = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+      [System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($p)).Subject
+  } catch { $esigner = '' }
+  $rows.Add([pscustomobject]@{ path = $p; embedded_status = $es; embedded_signer = $esigner })
+}
+$json = ConvertTo-Json -InputObject $rows.ToArray() -Depth 3 -Compress
+[System.IO.File]::WriteAllText($OutFile, $json, [System.Text.UTF8Encoding]::new($false))
+exit 0
+"""
+)
 
 
 def parse_ps_output(text: str, root: Path) -> list[SigRecord]:
@@ -649,6 +775,10 @@ def parse_ps_output(text: str, root: Path) -> list[SigRecord]:
                 timestamper=str(row.get("timestamper") or ""),
                 message=str(row.get("message") or ""),
                 kind=str(row.get("kind") or ""),
+                embedded_status=(
+                    None if row.get("embedded_status") is None else str(row["embedded_status"])
+                ),
+                embedded_signer=str(row.get("embedded_signer") or ""),
             )
         )
     return out
@@ -662,14 +792,12 @@ def _powershell() -> str:
     raise SystemExit("找不到 PowerShell（verify 只能在 Windows 上跑：签名由 Windows 自己判）")
 
 
-def collect_signatures(root: Path, pes: list[PEInfo]) -> list[SigRecord]:
-    """一次起一个 PowerShell 进程，批量 Get-AuthenticodeSignature。路径经 UTF-8 文件传（含 `$`、中文）。"""
+def _run_ps(script: str, paths: list[str]) -> str:
+    """起一个 PowerShell 进程跑 script；路径经 UTF-8 文件传（含 `$`、中文），结果读回 JSON 文本。"""
     with tempfile.TemporaryDirectory(prefix="tavotto-verify-") as tmp:
         t = Path(tmp)
-        (t / "check.ps1").write_text(_PS_SCRIPT, encoding="utf-8-sig")
-        (t / "list.txt").write_text(
-            "\n".join(str(root / p.rel) for p in pes) + "\n", encoding="utf-8"
-        )
+        (t / "check.ps1").write_text(script, encoding="utf-8-sig")
+        (t / "list.txt").write_text("\n".join(paths) + "\n", encoding="utf-8")
         argv = [
             _powershell(),
             "-NoProfile",
@@ -686,7 +814,46 @@ def collect_signatures(root: Path, pes: list[PEInfo]) -> list[SigRecord]:
         rc = subprocess.run(argv).returncode
         if rc != 0:
             raise SystemExit(f"PowerShell 判签名失败（退出码 {rc}）")
-        return parse_ps_output((t / "out.json").read_text(encoding="utf-8-sig"), root)
+        return (t / "out.json").read_text(encoding="utf-8-sig")
+
+
+def parse_embedded_output(text: str) -> dict[str, tuple[str, str]]:
+    """`_EMBEDDED_PS_SCRIPT` 的 JSON → {路径: (embedded_status, embedded_signer)}。"""
+    data = json.loads(text.lstrip("\ufeff") or "[]")
+    if isinstance(data, dict):
+        data = [data]
+    if not isinstance(data, list):
+        raise ValueError(f"PowerShell 输出不是数组：{type(data).__name__}")
+    return {
+        str(row["path"]): (
+            str(row.get("embedded_status") or ""),
+            str(row.get("embedded_signer") or ""),
+        )
+        for row in data
+    }
+
+
+def embedded_verdicts(paths: list[Path]) -> dict[str, tuple[str, str]]:
+    """只验内嵌签名（不查目录），键是传入路径的 `str()`。status：Valid / HRESULT 十六进制 / 空串（没采到）。"""
+    if not paths:
+        return {}
+    return parse_embedded_output(_run_ps(_EMBEDDED_PS_SCRIPT, [str(p) for p in paths]))
+
+
+def collect_signatures(root: Path, pes: list[PEInfo]) -> list[SigRecord]:
+    """批量 Get-AuthenticodeSignature；Windows 报 Catalog 的再经 `embedded_verdicts()` 独立验内嵌签名。"""
+    records = parse_ps_output(_run_ps(_PS_SCRIPT, [str(root / p.rel) for p in pes]), root)
+    catalog = [r for r in records if r.kind == "Catalog"]
+    if not catalog:
+        return records
+    emb = embedded_verdicts([root / r.rel for r in catalog])
+    out = []
+    for r in records:
+        if r.kind == "Catalog":
+            status, signer = emb.get(str(root / r.rel), ("", ""))
+            r = replace(r, embedded_status=status, embedded_signer=signer)
+        out.append(r)
+    return out
 
 
 def cmd_verify(args: argparse.Namespace) -> int:

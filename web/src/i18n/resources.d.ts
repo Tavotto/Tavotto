@@ -5874,6 +5874,7 @@ export default interface Resources {
         "column": "改成{{name}}宽 {{mm}} mm",
         "columnMax": "改成{{name}}（最大 {{mm}} mm）",
         "double": "改成双栏宽 {{mm}} mm",
+        "legendFollowSource": "让图例跟随曲线",
         "single": "改成单栏宽 {{mm}} mm"
       },
       "fixedPartial_other": "已修复 {{count}} 项，可撤销。另有 {{failed}} 项没改：{{why}}",
