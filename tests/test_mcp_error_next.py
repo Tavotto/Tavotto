@@ -803,8 +803,10 @@ def test_render_failed_on_missing_env_var_points_at_env_set_other_failures_uncha
 
 
 def test_open_figure_recovery_and_description_mention_run_settings():
+    # open 的描述已贴着 1200 字上限（test_descriptions_stay_short），引导放在失败回包的 recovery / next 与
+    # run_settings_plan 自己的描述里——agent 出错后读到的正是这两处
     tools = {t["name"]: t for t in server._tools()}
-    assert "tavotto_run_settings_plan" in tools["tavotto_open_figure"]["description"]
+    assert "替身脚本" in tools["tavotto_run_settings_plan"]["description"]
     extra: dict = {}
     bridge._project_needs("script_needs_arguments", Exception(), extra, project=None, script=None)
     assert "tavotto_run_settings_plan" in extra["recovery"]

@@ -238,8 +238,6 @@ def _tools() -> list[dict]:
                 "R 图需在桌面会话卡上允许 MCP 编辑；绑定子图时须已保存这一次捕获的图。"
                 "若宿主支持 MCP elicitation 且没有传工作区根，第一次请传绝对路径；"
                 "Tavotto 会让宿主显示精确目录并请用户确认，本次连接内有效。"
-                "回 script_needs_arguments / script_needs_input 或缺环境变量时，别写替身脚本（Tavotto 判的是原脚本）："
-                "用 tavotto_run_settings_plan / apply 把参数、环境变量、标准输入存进项目设置再重开。"
             ),
             "inputSchema": {
                 "type": "object",
