@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, ONBOARDING_FLOW_VERSION, showAllProjects, test } from './fixtures'
+import { gotoHome, homeSettled, watchCapabilities } from './home-settle'
 import { horizontalOffenders } from './overflow'
 
 /**
@@ -28,24 +29,6 @@ const COMPLETED = JSON.stringify({
 
 async function asReturningUser(page: Page) {
   await page.addInitScript((blob) => window.localStorage.setItem('tavotto.onboarding', blob), COMPLETED)
-}
-
-/**
- * 「从数据到图」默认开（1.0）：首页先按本机缓存（缺省当关）画一版旧的，后台问到能力后再换成带「只有数据，还没有图」入口卡的版（`tafFlagStore`）。
- * 量版式之前必须等这次换版落定——开着：等入口卡出现；显式关着：等那次能力请求回来，且没有入口卡冒出来（不用 sleep，只等可观测的条件）。
- * `caps` 要在触发首页挂载的动作之前用 `watchCapabilities` 登记，免得响应已经过去才开始等。
- */
-const watchCapabilities = (page: Page) =>
-  page.waitForResponse((r) => r.url().includes('/api/ai/capabilities'), { timeout: 20_000 }).catch(() => null)
-
-async function homeSettled(page: Page, dataFigure: boolean, caps: Promise<unknown>) {
-  if (dataFigure) {
-    await expect(page.locator('[data-home-entry="data"]')).toBeVisible()
-    await expect(page.locator('[data-home-narrative]')).toHaveCount(0)
-    return
-  }
-  await caps
-  await expect(page.locator('[data-home-entry]')).toHaveCount(0)
 }
 
 /** 两种首页：缺省（数据出图开着，产品默认）与显式关掉（`ai.data_figure.enabled=false`）；每条首页用例两种都看护 */
@@ -89,7 +72,7 @@ test('老手版「使用示例脚本试试看」：打开示例项目，不弹�
   await asReturningUser(page)
   await page.setViewportSize({ width: 1400, height: 900 })
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   await page.locator('[data-home-sample]').click()
   await expect(page.getByRole('button', { name: '导出', exact: true })).toBeVisible({ timeout: 60_000 })
   await expect(page.locator('[data-card="Fig1_kinetics.pdf"]')).toBeVisible({ timeout: 30_000 })
@@ -102,7 +85,7 @@ test('老手版「使用示例脚本试试看」：打开示例项目，不弹�
 test('拖放一个 .py（浏览器不给路径）：说清是哪个文件，退回「选择脚本所在的文件夹」', async ({ app, page }) => {
   await asReturningUser(page)
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   const zone = page.locator('[data-home-dropzone]')
   await expect(zone).toBeVisible()
   const dt = await page.evaluateHandle(() => {
@@ -122,7 +105,7 @@ test('拖放一个 .py（浏览器不给路径）：说清是哪个文件，退�
 test('拖放的不是 .py：报错，不开任何窗口', async ({ app, page }) => {
   await asReturningUser(page)
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   const dt = await page.evaluateHandle(() => {
     const d = new DataTransfer()
     d.items.add(new File(['%PDF'], 'fig.pdf', { type: 'application/pdf' }))
@@ -135,7 +118,7 @@ test('拖放的不是 .py：报错，不开任何窗口', async ({ app, page }) 
 
 test('「全部项目」与返回主页', async ({ app, page }) => {
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   await showAllProjects(page)
   await expect(page.getByRole('button', { name: '新建项目' })).toBeVisible()
   await expect(page.locator('[data-onboarding-anchor="tutorial-entry"]')).toHaveCount(1)
@@ -149,11 +132,20 @@ test('「全部项目」与返回主页', async ({ app, page }) => {
  * 兄弟卡与自己的布局盒一动不动（transform 不影响布局，这里量出来而不是信），
  * reduced-motion 下不位移只换阴影，切换项目中（置灰）不浮起。
  */
-test('最近项目卡 lift：hover/聚焦 -2px + scale 1.015 + 阴影升档、按下回落、兄弟零位移、reduced-motion 只换阴影、置灰不浮起', async ({
+// 能力请求慢（真机上第一次探测本机编码助手可达数秒）= 首页晚换版：量之前不等换版落定的话，量到的 li 布局盒会在换版时整体下移（#2479 windows-exe-smoke 红过）。
+// 0 = 本机常态；2500 = 人为拖慢能力请求（用例自己的故障注入，不是 sleep）
+for (const capsDelay of [0, 2500])
+test(`最近项目卡 lift（能力请求延迟 ${capsDelay}ms）：hover/聚焦 -2px + scale 1.015 + 阴影升档、按下回落、兄弟零位移、reduced-motion 只换阴影、置灰不浮起`, async ({
   app,
   page,
   browserName,
 }) => {
+  if (capsDelay > 0) {
+    await page.route('**/api/ai/capabilities**', async (r) => {
+      await new Promise((done) => setTimeout(done, capsDelay))
+      await r.continue()
+    })
+  }
   const now = Date.now()
   const recent = ['kinetics', 'poster', 'thesis-ch3'].map((n, i) => ({
     path: `/Users/me/Documents/${n}`,
@@ -169,7 +161,7 @@ test('最近项目卡 lift：hover/聚焦 -2px + scale 1.015 + 阴影升档、�
   })
   await page.setViewportSize({ width: 1200, height: 800 })
   const a = await app({ noProject: true })
-  await page.goto(a.baseURL)
+  await gotoHome(page, a.baseURL)
   const cards = page.locator('[data-home-recent] [data-card]')
   await expect(cards).toHaveCount(3)
   await page.mouse.move(2, 2)
