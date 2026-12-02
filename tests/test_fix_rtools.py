@@ -537,6 +537,53 @@ def test_r_session_end_to_end_ends_fixed_only_after_a_passing_selftest(live):
     assert model.tools_seen[0] == sorted(R_SESSION_TOOLS)
 
 
+def test_r_session_end_to_end_cards_reach_the_page_and_the_runtime_is_handed_back(live):
+    import time
+
+    client, runner, tmp_path, monkeypatch = live
+    lib = tmp_path / "newlib"
+    lib.mkdir()
+    other = _other_rscript(tmp_path)
+    model = Scripted(
+        [("install_r_packages", {"packages": ["svglite"]})],
+        [("set_r_runtime", {"rscript": other, "library": str(lib)})],
+        [("run_r_selftest", {})],
+        [("finish", {"outcome": "fixed", "summary": "R works now."})],
+    )
+    monkeypatch.setattr(fixsession, "build_model", lambda _c: (model, fixsession.NO_REDACTION))
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", FakeInstall(lib, deps=()))
+    from tavotto.engine.fixtools import rtools
+
+    monkeypatch.setattr(
+        rtools, "_default_runner", lambda command, timeout: _out("selftest", cairo="OK")
+    )
+    monkeypatch.setattr(nativeggplot_setup, "_check", lambda *a: (str(lib), [], []))
+    fix_id = client.post(
+        "/api/ai/fix/r", json={"script": "plot.R", "rscript": _rscript(tmp_path)}
+    ).get_json()["fix_id"]
+    cards = []
+    end = time.monotonic() + 15
+    while time.monotonic() < end:
+        body = client.get(f"/api/ai/fix/{fix_id}").get_json()
+        if body["state"] == "finished":
+            break
+        card = body.get("card")
+        if body["state"] == "waiting" and card and card["id"] not in {c["id"] for c in cards}:
+            cards.append(card)
+            client.post(
+                f"/api/ai/fix/{fix_id}/answer", json={"card_id": card["id"], "answer": "yes"}
+            )
+        time.sleep(0.02)
+    install, runtime = cards
+    # 卡片的模板字段原样到了页面（否则界面只能显示后端那句英文兜底，而不是维护者确认的原文）
+    assert install["template"] == "r_install" and install["packages"] == ["svglite"]
+    assert install["library"].endswith("newlib") and install["mirror"] in {"cn", "global"}
+    assert runtime["template"] == "r_runtime" and runtime["rscript"].endswith(Path(other).name)
+    assert runtime["library"].endswith("newlib")
+    assert body["outcome"] == "fixed"
+    assert body["r_runtime"] == {"rscript": other, "library": os.path.realpath(lib)}
+
+
 def test_prepare_diagnostics_works_in_an_r_session(tmp_path):
     ctx = _ctx(tmp_path, FakeR(None))
     ctx.report = lambda: {
@@ -796,7 +843,7 @@ def test_r_sessions_offer_install_runtime_and_rollback_but_python_sessions_do_no
     assert not {"install_r_packages", "set_r_runtime"} & py_names
 
 
-def test_remembered_runtime_feeds_the_dialog_and_the_start_endpoint(desktop, monkeypatch):
+def test_remembered_runtime_only_prefills_the_dialog_and_drops_stale_paths(desktop, monkeypatch):
     from tavotto.engine import nativeggplot, rruntime
 
     client, service, _started, tmp_path = desktop
@@ -807,17 +854,49 @@ def test_remembered_runtime_feeds_the_dialog_and_the_start_endpoint(desktop, mon
     rruntime.remember(root, "plot.R", rscript, str(lib))
     got = client.get("/api/native/ggplot2/runtime?script=plot.R").get_json()
     assert got == {"ok": True, "rscript": rscript, "library": str(lib)}
+    # 记住的路径失效了（R 升级换目录、包库被删）：不预填，免得把起不来的 R 填回去
+    Path(rscript).unlink()
+    shutil.rmtree(lib)
+    got = client.get("/api/native/ggplot2/runtime?script=plot.R").get_json()
+    assert got == {"ok": True, "rscript": None, "library": None}
+    # 启动 / 找图端点不替请求补值：用户清空了就是 R 默认
     seen = []
+    monkeypatch.setattr(nativeggplot, "resolve_rscript", lambda value: seen.append(value) or "R")
     monkeypatch.setattr(
         nativeggplot_setup, "find_objects", lambda *a: seen.append(a[2]) or {"objects": []}
     )
-    monkeypatch.setattr(nativeggplot, "resolve_rscript", lambda value: seen.append(value) or value)
     client.post("/api/native/ggplot2/objects", json={"script": "plot.R"})
-    assert seen == [rscript, str(lib)], "请求没给时用记住的那一对"
-    seen.clear()
-    explicit = _other_rscript(tmp_path)
-    client.post("/api/native/ggplot2/objects", json={"script": "plot.R", "rscript": explicit})
-    assert seen[0] == explicit, "请求给了的以请求为准"
+    assert seen == [None, None]
+
+
+def test_failed_package_names_do_not_poison_the_selftest(tmp_path, monkeypatch):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    error = nativeggplot_setup.SetupError(
+        "r_package_unavailable", "x", {}, installed=[], failed=["ggplto2"]
+    )
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", FakeInstall(lib, error=error))
+    run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["ggplto2"]})
+    runner = FakeR(_out("selftest", cairo="OK"))
+    ctx.r_runner = runner
+    assert _json(run_tool(REGISTRY["run_r_selftest"], ctx, {}))["passed"] is True
+    assert "ggplto2" not in runner.calls[0][0][4]
+
+
+def test_rollback_leaves_packages_installed_elsewhere_meanwhile(tmp_path, monkeypatch):
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", FakeInstall(lib, deps=()))
+    first = _json(run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]}))
+    _put_package(lib, "fromrstudio")  # 用户其间在 RStudio 里往同一个库装的
+    _json(run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["patchwork"]}))
+    result = run_tool(REGISTRY["rollback"], ctx, {"snapshot": first["snapshot"]})
+    assert not result.is_error, result.content
+    assert sorted(p.name for p in lib.iterdir()) == ["fromrstudio"], (
+        "回到第一份快照：两次装的都撤，别人装的留着"
+    )
 
 
 REAL_R_INSTALL_DESCRIPTION = (
@@ -879,4 +958,6 @@ def test_fixed_state_hands_the_remembered_runtime_to_the_rerun(tmp_path):
     state = fixsession.FixSessions.public(SimpleNamespace(**base))
     assert state["r_runtime"] == {"rscript": "/new/Rscript", "library": None}
     base["outcome"] = "not_fixed"
+    assert "r_runtime" in fixsession.FixSessions.public(SimpleNamespace(**base)), "没修好也已记住"
+    base["state"] = "running"
     assert "r_runtime" not in fixsession.FixSessions.public(SimpleNamespace(**base))

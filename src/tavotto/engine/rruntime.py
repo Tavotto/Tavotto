@@ -2,7 +2,8 @@
 
 存在项目设置的 `r_runtime` 键里：`{脚本项目相对路径（POSIX）: {"rscript": 绝对路径, "library": 绝对路径 | 无}}`。
 只记 Tavotto 自己的设置，不动用户的 R。写的人只有修复 Agent 的 `set_r_runtime`（用户在卡上点了确认）；
-读的人是「用 R 运行」的启动 / 找图对象端点（请求里没给时用它）、对话框预填，以及修复后的自动重跑。
+读的人是「用 R 运行」对话框的预填（`GET /api/native/ggplot2/runtime`，失效的路径不给）；启动端点**不**替请求补值，
+用户清空了就是 R 默认。修复会话结束时界面用状态里的 `r_runtime` 改写那张卡记的启动参数，再重跑。
 修复快照把整个键原样存下（`fixtools.snapshots.settings_keys`），回滚精确恢复。
 """
 

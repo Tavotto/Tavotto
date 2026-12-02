@@ -5946,7 +5946,7 @@ export interface AiFixState {
   handoff?: { kind: 'convert'; script: string; library: string; path: string | null }
   /** 仅 `outcome === 'fixed'` 且 AI 改过运行参数：它定下的参数（填进脚本的「运行参数」再重跑验证；空数组 = 清掉） */
   run_argv?: string[]
-  /** 仅 `outcome === 'fixed'` 的 R 修复会话、且 AI 记住了另一个 Rscript / 包库（`set_r_runtime`）：重跑用它（`library: null` = R 默认库） */
+  /** 结束了的 R 修复会话、且 AI 记住了另一个 Rscript / 包库（`set_r_runtime`）：改写那张卡的启动参数（`library: null` = R 默认库） */
   r_runtime?: { rscript: string | null; library: string | null }
   summary: string
   /** 没修好、而最后的错误是「项目外文件夹读不了」（仅 Windows）：结果卡上「修复权限」的一次性不透明令牌（ADR 0153 修订）；没有就不出 */

@@ -346,9 +346,9 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
         if n in before and before[n] != _package_version(target, n)
     ]
     runtime = ctx.r_runtime if ctx.r_runtime is not None else {}
-    runtime["packages"] = list(
-        dict.fromkeys([*(runtime.get("packages") or []), *installed, *failed])
-    )
+    # 只把真装上的并进自检名单：拼错的包名（r_package_unavailable）并进去，之后每次自检都失败，本会话再也到不了 fixed
+    runtime["packages"] = list(dict.fromkeys([*(runtime.get("packages") or []), *installed]))
+    snapshots.note_r_added(ctx, snap, added)
     out = {
         "library": _shown(ctx, target),
         "installed": installed,

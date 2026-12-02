@@ -465,12 +465,13 @@ describe('NativeSessionCards 让 AI 修复 R 环境', () => {
     expect(fixButton()).toBeNull()
   })
 
-  it('修好后重跑：AI 记住了另一个 Rscript / 包库就用它（library: null = 不指定），没记就按原启动参数', async () => {
+  it('AI 记住了另一个 Rscript / 包库：改写这张卡的启动参数（library: null = 不指定），之后重跑都用它', async () => {
     vi.mocked(startNativeGgplot).mockReset()
     vi.mocked(startNativeGgplot).mockResolvedValue({ session: session({ session_id: 'native-9' }) } as never)
     useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    useNativeSessionStore.getState().setGgplotRuntime('native-1', { rscript: '/usr/local/bin/Rscript', library: null })
     await act(async () => {
-      await useNativeSessionStore.getState().rerunGgplot('native-1', { rscript: '/usr/local/bin/Rscript', library: null })
+      await useNativeSessionStore.getState().rerunGgplot('native-1')
     })
     expect(vi.mocked(startNativeGgplot).mock.calls[0]![0]).toEqual({
       script: 'fig.R',
@@ -478,11 +479,25 @@ describe('NativeSessionCards 让 AI 修复 R 环境', () => {
       frame_pt: [432, 288],
       rscript: '/usr/local/bin/Rscript',
     })
+  })
+
+  it('修复结束（没修好也算）时状态带 r_runtime：卡片的启动参数跟着改', async () => {
+    put(failedR({ script_error: { message: 'x', code: 'r_library_unavailable', params: {} } }))
     useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
-    await act(async () => {
-      await useNativeSessionStore.getState().rerunGgplot('native-1')
+    vi.mocked(requestAiFixR).mockResolvedValue({ ok: true, fix_id: 'fx_1' })
+    vi.mocked(fetchAiFix).mockResolvedValue({
+      fix_id: 'fx_1', state: 'finished', outcome: 'not_fixed', summary: 'x', reason: '', card: null, steps: 1, seq: 1,
+      r_runtime: { rscript: '/usr/local/bin/Rscript', library: '/home/me/R2' },
+    } as never)
+    render()
+    await act(async () => { fixButton()!.click() })
+    await flush()
+    await act(async () => { await useAiFixStore.getState().refresh('r:native-1') })
+    expect(useNativeSessionStore.getState().ggplotLaunches['native-1']).toEqual({
+      ...launch,
+      rscript: '/usr/local/bin/Rscript',
+      library: '/home/me/R2',
     })
-    expect(vi.mocked(startNativeGgplot).mock.calls[1]![0]).toEqual(launch)
   })
 
   it('Rscript 起不来（terminal_error）也给', () => {

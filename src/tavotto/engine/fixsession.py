@@ -807,8 +807,8 @@ class FixSessions:
                 if s.outcome == OUTCOME_FIXED and getattr(s.ctx, "run_arguments_changed", False)
                 else {}
             ),
-            #: 仅 outcome == fixed 且 R 修复会话里 `set_r_runtime` 改过（且没被回滚掉）：之后用的 Rscript / 包库（本机绝对路径，
-            #: 只给本机页面）。界面按它重跑那条 R 会话，而不是按失败那次的启动参数
+            #: 会话结束、且 R 修复会话里 `set_r_runtime` 改过（且没被回滚掉）：之后用的 Rscript / 包库（本机绝对路径，只给本机页面）。
+            #: 不论结局都给——设置已经记住了，界面要据此改写那张卡记的启动参数（修好了再按它重跑），不然「重试」还用旧的
             **(
                 {
                     "r_runtime": {
@@ -816,7 +816,7 @@ class FixSessions:
                         "library": s.ctx.r_runtime.get("library"),
                     }
                 }
-                if s.outcome == OUTCOME_FIXED
+                if s.state == STATE_FINISHED
                 and s.ctx is not None
                 and isinstance(s.ctx.r_runtime, dict)
                 and s.ctx.r_runtime.get("changed")

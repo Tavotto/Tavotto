@@ -11468,20 +11468,6 @@ def _ggplot_project_script(root: str, relative: object) -> str | None:
     return script
 
 
-def _ggplot_remembered(root: str, script: str, body: dict) -> dict:
-    """请求没给 Rscript / 包库时，用修复 Agent 为这个脚本记住的那一对（`engine.rruntime`，用户在卡上确认过）。
-
-    请求里给了的照用请求的：对话框会把记住的值预填出来，用户改了就以改的为准。"""
-    from .engine import rruntime
-
-    rel = Path(os.path.relpath(script, os.path.realpath(root))).as_posix()
-    saved = rruntime.remembered(root, rel) or {}
-    return {
-        "rscript": body.get("rscript") or saved.get("rscript"),
-        "library": body.get("library") or saved.get("library"),
-    }
-
-
 def _ggplot_setup_gate(allowed: set[str]):
     """The one door for every desktop-only ggplot2 endpoint: (error response, body)."""
     if not _desktop_initiated() or not _page_authenticated():
@@ -11515,14 +11501,13 @@ def api_native_ggplot2_start():
     script = _ggplot_project_script(root, body.get("script"))
     if script is None:
         return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
-    runtime = _ggplot_remembered(root, script, body)
     try:
-        interpreter = nativeggplot.resolve_rscript(runtime["rscript"])
+        interpreter = nativeggplot.resolve_rscript(body.get("rscript"))
     except engine_runcodes.RunError as exc:
         return _native_error(exc)
     try:
         target = nativeggplot.GgplotTarget(
-            body.get("object"), tuple(body.get("frame_pt") or ()), runtime["library"]
+            body.get("object"), tuple(body.get("frame_pt") or ()), body.get("library")
         )
         spec = engine_execspec.desktop_native_spec(
             script, interpreter=interpreter, cwd=os.fspath(Path(script).parent), project_root=root
@@ -11557,16 +11542,15 @@ def api_native_ggplot2_objects():
     script = _ggplot_project_script(root, body.get("script"))
     if script is None:
         return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
-    runtime = _ggplot_remembered(root, script, body)
     try:
-        nativeggplot.check_library(runtime["library"])
-        interpreter = nativeggplot.resolve_rscript(runtime["rscript"])
+        nativeggplot.check_library(body.get("library"))
+        interpreter = nativeggplot.resolve_rscript(body.get("rscript"))
     except ValueError as exc:
         return jsonify({"code": "bad_request", "error": str(exc)}), 400
     except engine_runcodes.RunError as exc:
         return _native_error(exc)
     try:
-        found = nativeggplot_setup.find_objects(interpreter, Path(script), runtime["library"])
+        found = nativeggplot_setup.find_objects(interpreter, Path(script), body.get("library"))
     except nativeggplot_setup.SetupError as exc:
         return jsonify(exc.payload()), 422
     return jsonify({"ok": True, **found})
@@ -11574,15 +11558,32 @@ def api_native_ggplot2_objects():
 
 @app.get("/api/native/ggplot2/runtime")
 def api_native_ggplot2_runtime():
-    """对话框预填：这个脚本记住的 Rscript / 包库（主目录写法不转换：本机自己的页面要原路径才能再交回来）。"""
+    """对话框预填：修复 AI 为这个脚本记住的 Rscript / 包库（用户在卡上确认过）。
+
+    只预填、不在启动时替用户补：用户清空了就用 R 默认。记住的路径已经失效（R 升级换了目录、包库被删）就不给，
+    免得把一个起不来的 R 预填回去。本机自己的页面，路径原样给（要再交回启动端点）。"""
+    from .engine import nativeggplot, rruntime
+
     if not _desktop_initiated() or not _page_authenticated():
         return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED))
     root = str(require_project())
     script = _ggplot_project_script(root, request.args.get("script"))
     if script is None:
         return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
-    runtime = _ggplot_remembered(root, script, {})
-    return jsonify({"ok": True, "rscript": runtime["rscript"], "library": runtime["library"]})
+    rel = Path(os.path.relpath(script, os.path.realpath(root))).as_posix()
+    saved = rruntime.remembered(root, rel) or {}
+    rscript = saved.get("rscript")
+    library = saved.get("library")
+    try:
+        rscript = nativeggplot.resolve_rscript(rscript) if rscript else None
+    except engine_runcodes.RunError:
+        rscript = None
+    try:
+        if library:
+            nativeggplot.check_library(library)
+    except ValueError:
+        library = None
+    return jsonify({"ok": True, "rscript": rscript, "library": library or None})
 
 
 @app.post("/api/native/ggplot2/install")

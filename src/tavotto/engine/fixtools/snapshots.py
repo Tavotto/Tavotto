@@ -257,6 +257,21 @@ def take(
     return snap_id
 
 
+def note_r_added(ctx: FixContext, snap_id: str, added: list[str]) -> None:
+    """装完把**这次**新进包库的条目名记进那份快照：回滚只删这些（用户其间在 RStudio 里装的不碰）。"""
+    doc = load(ctx, snap_id)
+    if doc is None or not isinstance(doc.get("r_library"), dict):
+        return
+    doc["r_library"]["added"] = sorted(set(added))
+    root = snapshot_root(ctx.session_id)
+    try:
+        tmp = root / f"{snap_id}.json.tmp"
+        tmp.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, root / f"{snap_id}.json")
+    except OSError:
+        pass
+
+
 def load(ctx: FixContext, snap_id: object) -> dict | None:
     if not isinstance(snap_id, str) or not SNAP_ID_RE.fullmatch(snap_id):
         return None
@@ -511,25 +526,65 @@ def _restore_r_runtime_in_session(ctx: FixContext) -> None:
         runtime.pop("changed", None)
 
 
-def _restore_r_library(saved: object, lines: list[str]) -> bool:
-    """卸掉快照之后装进这个 R 包库的包：只删「快照里没有、是真目录（不跟符号链接）、带 DESCRIPTION、名字合 CRAN 规则」的条目。
+def _r_installs_since(ctx: FixContext, snap_id: str) -> list[dict]:
+    """本会话里从这份快照起（含）每次 `install_r_packages` 记下的 `{path, entries, added}`：回到这份快照要把它们都撤掉。"""
+    start = load(ctx, snap_id)
+    since = start.get("ts") if start else None
+    if not isinstance(since, (int, float)):
+        return []
+    out = []
+    # 按快照里记的时刻比，不按 id：同一秒里的两份快照 id 只差随机后缀，字典序说明不了先后
+    for sid in list_ids(ctx):
+        doc = load(ctx, sid)
+        ts = doc.get("ts") if doc else None
+        if (
+            doc is not None
+            and isinstance(ts, (int, float))
+            and (sid == snap_id or ts >= since)
+            and isinstance(doc.get("r_library"), dict)
+        ):
+            out.append(doc["r_library"])
+    return out
 
-    被升级的已有包回不到旧版本（CRAN 默认装不到旧版），如实说。"""
-    if not isinstance(saved, dict):
-        return True
-    from .. import nativeggplot_setup
 
-    library = saved.get("path")
-    before = saved.get("entries")
-    if not isinstance(library, str) or not isinstance(before, list):
+def _restore_r_library(installs: list[dict], lines: list[str]) -> bool:
+    """卸掉这些安装**自己记下的**新包（`added`）：仍要「快照里没有、是真目录（不跟符号链接）、带 DESCRIPTION、名字合 CRAN 规则」。
+
+    用户其间在别处装进同一个库的包不在 `added` 里，不碰。被升级的已有包回不到旧版本（CRAN 默认装不到旧版），如实说。"""
+    if not installs:
         return True
-    now = r_library_listing(library) if os.path.isdir(library) else []
-    if now is None:
-        lines.append("the R package library could not be read, so no R packages were removed")
-        return False
+
     removed: list[str] = []
     good = True
-    for name in sorted(set(now) - set(before)):
+    for saved in installs:
+        library = saved.get("path")
+        before = saved.get("entries")
+        added = saved.get("added")
+        if not isinstance(library, str) or not isinstance(before, list):
+            continue
+        if not isinstance(added, list):
+            lines.append(
+                "an R install was interrupted before its new packages were recorded; none removed"
+            )
+            good = False
+            continue
+        good &= _remove_r_packages(library, set(added) - set(before), removed, lines)
+    lines.append(
+        f"removed R packages installed after the snapshot: {', '.join(removed)}"
+        if removed
+        else "no R packages had been added after the snapshot"
+    )
+    lines.append(
+        "R packages that were upgraded keep their new version (CRAN does not offer the old one)"
+    )
+    return good
+
+
+def _remove_r_packages(library: str, names: set[str], removed: list[str], lines: list[str]) -> bool:
+    from .. import nativeggplot_setup
+
+    good = True
+    for name in sorted(names):
         path = Path(library) / name
         if (
             not nativeggplot_setup.PACKAGE_NAME.fullmatch(name)
@@ -544,14 +599,6 @@ def _restore_r_library(saved: object, lines: list[str]) -> bool:
         except OSError:
             good = False
             lines.append(f"R package {name} could not be removed")
-    lines.append(
-        f"removed R packages installed after the snapshot: {', '.join(removed)}"
-        if removed
-        else "no R packages had been added after the snapshot"
-    )
-    lines.append(
-        "R packages that were upgraded keep their new version (CRAN does not offer the old one)"
-    )
     return good
 
 
@@ -585,7 +632,7 @@ def rollback(ctx: FixContext, args: dict) -> ToolResult:
         if isinstance(saved, dict):
             good &= _restore_packages(ctx, str(eid), saved, lines)
     good &= _restore_launcher(ctx, doc.get("launcher"), lines)
-    good &= _restore_r_library(doc.get("r_library"), lines)
+    good &= _restore_r_library(_r_installs_since(ctx, str(snap_id)), lines)
     if ctx.r_runtime is not None:
         _restore_r_runtime_in_session(ctx)
     good &= _restore_run_arguments(ctx, doc, lines)
