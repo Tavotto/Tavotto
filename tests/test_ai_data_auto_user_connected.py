@@ -22,7 +22,6 @@ from tests.test_ai_data_understanding_choice import (
     with_sub,
 )
 
-
 CLI_CONN = {"kind": "cli", "agent": "codex", "model": "gpt-x", "conn_id": "sub:codex"}
 
 
