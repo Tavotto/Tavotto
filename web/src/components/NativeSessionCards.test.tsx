@@ -25,8 +25,13 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   cancelNativeSession: vi.fn(),
   installNativeGgplotPackages: vi.fn(),
   startNativeGgplot: vi.fn(),
+  requestAiFixR: vi.fn(),
+  fetchAiFix: vi.fn(),
+  hasUsableAi: () => true,
 }))
-import { ApiError, cancelNativeSession, installNativeGgplotPackages, startNativeGgplot } from '@/lib/api'
+import { ApiError, cancelNativeSession, fetchAiFix, installNativeGgplotPackages, requestAiFixR, startNativeGgplot } from '@/lib/api'
+import { useAiFixStore } from '@/store/aiFixStore'
+import { useAiStore } from '@/store/aiStore'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -417,5 +422,90 @@ describe('NativeSessionCards 缺 R 包', () => {
     expect(line.textContent).toContain('还缺 ggplot2 等 3 个包')
     expect(line.title).toBe('ggplot2、svglite、jsonlite')
     expect(document.body.querySelectorAll('button[aria-label="关闭"]')).toHaveLength(1)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// R 环境类失败：第二行次按钮「让 AI 修复」开一次 R 修复会话（ADR 0221 修订 §十二-1；用户 2026-12-02 选第二行次按钮）
+// ---------------------------------------------------------------------------
+describe('NativeSessionCards 让 AI 修复 R 环境', () => {
+  const launch = { script: 'fig.R', object: 'p', frame_pt: [432, 288] as [number, number], rscript: '/opt/R/bin/Rscript', library: '/home/me/Rlib' }
+  const failedR = (over: Partial<NativeSessionInfo> = {}) =>
+    session({ target_display: 'fig.R', capture_source: 'ggplot2', owner: 'desktop', state: 'failed', ...over })
+  const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve() })
+  const fixButton = () => document.body.querySelector('[data-native-ai-fix]') as HTMLButtonElement | null
+
+  beforeEach(() => {
+    vi.mocked(requestAiFixR).mockReset()
+    vi.mocked(fetchAiFix).mockReset()
+    vi.mocked(fetchAiFix).mockResolvedValue({ state: 'running' } as never)
+    useAiStore.setState({ caps: { ai_fix_available: true } as never })
+    useAiFixStore.setState({ entries: {} })
+  })
+  afterEach(() => {
+    for (const key of Object.keys(useAiFixStore.getState().entries)) useAiFixStore.getState().clear(key)
+  })
+
+  it('包库打不开：原因一行右侧出现「让 AI 修复」，点了带上启动时的 Rscript / 包库与失败码', async () => {
+    put(failedR({ script_error: { message: 'cannot open library', code: 'r_library_unavailable', params: {} } }))
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    vi.mocked(requestAiFixR).mockResolvedValue({ ok: true, fix_id: 'fx_1' })
+    render()
+    expect(fixButton()?.textContent).toBe('让 AI 修复')
+    await act(async () => { fixButton()!.click() })
+    await flush()
+    expect(vi.mocked(requestAiFixR).mock.calls[0]![0]).toEqual({
+      script: 'fig.R',
+      rscript: '/opt/R/bin/Rscript',
+      library: '/home/me/Rlib',
+      error: { code: 'r_library_unavailable', message: 'cannot open library', params: {} },
+    })
+    expect(useAiFixStore.getState().entries['r:native-1']?.fixId).toBe('fx_1')
+    expect(document.body.querySelector('[data-ai-fix-phase]'), '同一张卡换成修复流程').not.toBeNull()
+    expect(fixButton()).toBeNull()
+  })
+
+  it('Rscript 起不来（terminal_error）也给', () => {
+    put(failedR({ terminal_error: { code: 'interpreter_not_executable', message: 'no R' } }))
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    render()
+    expect(fixButton()).not.toBeNull()
+  })
+
+  it('脚本自己的问题（找不到对象 / 未知码）、终端拥有的会话、拿不到启动参数：都不给', () => {
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    const overs: Partial<NativeSessionInfo>[] = [
+      { script_error: { message: 'x', code: 'r_object_absent', params: { object: 'p' } } },
+      { script_error: { message: 'boom', code: 'r_new_unknown' } },
+      { owner: 'terminal' as const, script_error: { message: 'x', code: 'r_library_unavailable', params: {} } },
+    ]
+    for (const over of overs) {
+      put(failedR(over))
+      render()
+      expect(fixButton(), JSON.stringify(over)).toBeNull()
+      act(() => root.unmount())
+      root = createRoot(host)
+      useNativeSessionStore.setState({ sessions: {} })
+    }
+    useNativeSessionStore.setState({ ggplotLaunches: {} })
+    put(failedR({ script_error: { message: 'x', code: 'r_library_unavailable', params: {} } }))
+    render()
+    expect(fixButton(), '不知道当初用的哪套 R').toBeNull()
+  })
+
+  it('缺包卡：没装过不给（主按钮是「安装这些包」）；装包失败后出现在「重试」左边', async () => {
+    put(failedR({ script_error: { message: 'x', code: 'r_packages_missing', params: { packages: 'ggplot2' } } }))
+    useNativeSessionStore.setState({ ggplotLaunches: { 'native-1': launch } })
+    vi.mocked(installNativeGgplotPackages).mockRejectedValueOnce(
+      new ApiError('x', 502, { code: 'r_install_offline', params: {} }),
+    )
+    render()
+    expect(fixButton()).toBeNull()
+    await act(async () => {
+      Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.trim() === '安装这些包')!.click()
+    })
+    await flush()
+    const buttons = Array.from(document.body.querySelectorAll('[data-native-setup="failed"] ~ button')).map((b) => b.textContent)
+    expect(buttons).toEqual(['让 AI 修复', '重试'])
   })
 })

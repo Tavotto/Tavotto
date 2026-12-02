@@ -5872,6 +5872,22 @@ export const requestAiFix = (body: { session_id: string; script: string }) =>
     body: JSON.stringify({ ...body, locale: i18n.language }),
   })
 
+/** R 修复会话发起时带的东西（ADR 0221 修订 §十二）：项目相对的 R 脚本、对话框里选的 Rscript / 包库、失败的稳定码与原文 */
+export interface AiFixRRequest {
+  script: string
+  rscript?: string
+  library?: string
+  error?: { code?: string; message?: string; params?: Record<string, string> }
+}
+
+/** 「用 R 运行」失败后请求 AI 修 R 环境（`POST /api/ai/fix/r`）；响应形状同 `requestAiFix` */
+export const requestAiFixR = (body: AiFixRRequest) =>
+  jsonFetch<AiFixResponse>('/api/ai/fix/r', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, locale: i18n.language }),
+  })
+
 /**
  * 修复会话等用户点的那张卡（ADR 0149「问与报」）。`kind`：`approve` 一句话方案 + 确认 / `choice` 选择题 / `pick` 选文件或文件夹 /
  * `send` 发送诊断包。内容都是后端已脱敏的文字；`reads` 是主目录写法（`~/…`）的相对路径，不带本机用户名。

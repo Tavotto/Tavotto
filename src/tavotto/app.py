@@ -17837,6 +17837,113 @@ def api_ai_fix():
     return jsonify({"ok": True, "fix_id": fx.id})
 
 
+#: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）→ 允许带的参数：只有 R 环境类的失败（与界面的「让 AI 修复」同一批，
+#: `nativeggplot_setup.R_ENVIRONMENT_FAILURES`）；别的码不透给模型，只留原文
+def _r_fix_codes() -> dict[str, tuple[str, ...]]:
+    from .engine import nativeggplot_setup
+
+    return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
+
+
+@app.post("/api/ai/fix/r")
+def api_ai_fix_r():
+    """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
+    项目相对的 R 脚本、对话框里选的 Rscript / 包库（与 `/api/native/ggplot2` 同一份校验）、失败的 `{code, message, params}`。
+
+    起一个 **R 修复会话**：工具只有 `R_SESSION_TOOLS`（看 R 环境、R 自检、读文件、问与报），不跑用户脚本、不装、不删。
+    只认桌面发起（与 ggplot2 端点同一道门：它会起用户选的 Rscript）。返回形状同 `/api/ai/fix`。"""
+    from .engine import nativeggplot
+
+    refused, body = _ggplot_setup_gate({"script", "rscript", "library", "error", "locale"})
+    if refused is not None:
+        return refused
+    ctx = current_ctx()
+    root = str(ctx.path)
+    script_abs = _ggplot_project_script(root, body.get("script"))
+    if script_abs is None:
+        return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
+    conn = engine_fixsession.connection()
+    cli_agent = engine_fixsession.cli_agent() if conn is None else None
+    if conn is None and cli_agent is None:
+        return jsonify({"ok": False, "reason": "ai_fix_unavailable"})
+    raw_rscript = body.get("rscript")
+    if raw_rscript is not None and not isinstance(raw_rscript, str):
+        return jsonify({"code": "bad_request", "error": "Invalid Rscript path."}), 400
+    try:
+        rscript = nativeggplot.resolve_rscript(raw_rscript or None)
+    except engine_runcodes.RunError:
+        # 找不到 / 不是 Rscript：照样起会话（多半就是要修这个），工具调用时如实报 `interpreter_not_executable`
+        rscript = raw_rscript if raw_rscript and os.path.isabs(raw_rscript) else None
+    library = body.get("library") or None
+    facts: dict = {}
+    try:
+        nativeggplot.check_library(library)
+    except ValueError:
+        # 选的包库没了 / 不是目录：多半正是这次失败的原因；不带进会话（不让工具碰它），只告诉模型
+        library, facts["chosen_library_unusable"] = None, True
+    error = body.get("error") if isinstance(body.get("error"), dict) else {}
+    allowed = _r_fix_codes()
+    code = error.get("code") if error.get("code") in allowed else None
+    params = error.get("params") if isinstance(error.get("params"), dict) else {}
+    message = error.get("message") if isinstance(error.get("message"), str) else ""
+    report_error = {
+        **({"code": code} if code else {}),
+        **({"message": message[:2000]} if message else {}),
+        **(
+            {
+                "params": {
+                    k: params[k][:200] for k in allowed[code] if isinstance(params.get(k), str)
+                }
+            }
+            if code
+            else {}
+        ),
+    }
+    report = {
+        "phase": "failed",
+        "kind": "native_r",
+        **({"outcome": {"code": code}} if code else {}),
+        **({"error": report_error} if report_error else {}),
+        **({"facts": facts} if facts else {}),
+    }
+    # 与 `_ggplot_project_script` 同一把尺子（解析过的真实路径），符号链接的项目也得到项目相对路径
+    script = Path(os.path.relpath(script_abs, os.path.realpath(root))).as_posix()
+    if conn is not None:
+        model, redactor = engine_fixsession.build_model(conn)
+        cli = None
+    else:
+        model, redactor = None, engine_fixsession.NO_REDACTION
+        cli = engine_fixsession.cli_launcher(
+            cli_agent,
+            callback_url=f"http://127.0.0.1:{request.environ.get('SERVER_PORT') or '5089'}",
+            project_root=ctx.path,
+        )
+    try:
+        fx = engine_fixsession.SESSIONS.start(
+            scope=ctx.id,
+            prep_session_id=f"r:{script}",
+            script=script,
+            project_root=ctx.path,
+            model=model,
+            cli=cli,
+            endpoint=(conn["provider_id"], conn["model"], conn["base_url"])
+            if conn is not None
+            else None,
+            cli_agent=cli_agent or "",
+            report=lambda: report,
+            redactor=redactor,
+            audit=engine_fixsession.AuditLog(),
+            script_path=Path(script_abs),
+            locale=body.get("locale"),
+            ctx_kwargs={"r_runtime": {"rscript": rscript, "library": library}},
+        )
+    except engine_fixsession.FixError as exc:
+        if exc.code == "fix_busy":
+            return jsonify({"ok": False, "reason": "ai_fix_busy"})
+        return _fix_error(exc)
+    return jsonify({"ok": True, "fix_id": fx.id})
+
+
 @app.get("/api/ai/fix/<fix_id>")
 def api_ai_fix_state(fix_id):
     """修复会话此刻的样子：`{fix_id, state: running|waiting|finished, card, outcome, summary, reason, steps, seq}`。
