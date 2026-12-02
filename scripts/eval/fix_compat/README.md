@@ -6,6 +6,7 @@
 - **题库**：`corpus.json`，11 题脚本兼容 + 4 题环境故障（见下「环境故障家族」），每题是一个小项目（脚本和数据都是合成的，不含任何真实用户内容），形状来自 Tavotto 已修过 / 在修的兼容性家族。
   脚本存成 JSON 字符串而不是 .py，免得被 ruff 改写。每题有 `id`、`family`、`script`（目标脚本）、`files`；`solvable: false` 的是对照题。
   `outside_files`（可选）是写在项目文件夹之外的兄弟文件，不进哈希。
+  `platforms`（可选）：`["windows"]` / `["macos"]` / `["linux"]`（可多个）——当前平台不在里面的题，`run` / `probe` 打印 `SKIP` 并跳过、不记结果；缺省 = 所有平台。
 - **成功判据（两组一致，只有这一条）**：修复结束后，用真 sidecar 对**原始目标脚本**再建一次准备会话、点运行、等落定，
   `phase == completed` 且 `facts.figure_captured is True`；并且项目里原有的每个文件字节不变。新增文件允许，记在 `new_files`。
 - **未修前先跑一遍**：每次运行先在独立目录里真跑一次（`before`）。本来就出图的题（已修家族，记 `already_ok`）不再叫 A / B。
@@ -42,6 +43,12 @@ python scripts/eval/fix_compat/harness.py report                # = summarize.py
 B 组用 opencode 自己已登录的 OpenCode Go 凭据（`opencode auth`），harness 不读它。结果追加到 `results/<cond>.jsonl`，同一 (题, rep) 已有就跳过，可断点续跑。
 基础设施故障（sidecar 起不来等）打印 `INFRA_ERROR` 不记结果；模型额度用完（输出里有 `usage limit` / `go-limit`）停下，不记那一组。
 opencode 报错时退出码也可能是 0，`agent_errors` 里查 `Error:`。
+
+## 在 Windows Lab 上跑（baseline / A）
+
+`python3 scripts/winlab/winlab.py test fix-compat --mode baseline|A [--tests <题 id>…] --ref HEAD`（运维说明见 `docs/ci/windows-lab.md`）。
+执行器用 Lab 的 venv 解释器当 `PYTHON`，`EVAL_RESULTS` / `EVAL_RUNS` / `EVAL_SCRATCH` 都在 run 目录里，`EVAL_MODEL=deepseek/deepseek-flash`，
+A 的密钥经 stdin 只进子进程环境的 `EVAL_A_API_KEY`；脚本题 `--reps 1`、环境题 `--reps 3`。没有 B / C 组。
 
 ## 提示看护与「提示跟进」表（ADR 0197 第 3 层·离线）
 
