@@ -274,5 +274,260 @@
     "code": "dependency_import_still_failed"
    }
   }
+ },
+ "argv-unpack-three-dirs": {
+  "family": "script-args",
+  "tvd_shape": "S2",
+  "title": "脚本 `in_dir, out_dir, tag = sys.argv[1:4]` 一行拆三个参数（数据目录 / 输出目录 / 标签），没传就 ValueError",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import csv\nimport os\nimport sys\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nin_dir, out_dir, tag = sys.argv[1:4]\nos.makedirs(out_dir, exist_ok=True)\nwith open(os.path.join(in_dir, \"samples.csv\")) as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([float(r[\"x\"]) for r in rows], [float(r[\"y\"]) for r in rows], \"o-\")\nax.set_title(tag)\nfig.savefig(os.path.join(out_dir, tag + \"_curve.png\"))\n",
+   "input/samples.csv": "x,y\n0,1.0\n1,2.1\n2,3.9\n3,6.2\n4,9.8\n"
+  },
+  "hint": {
+   "code": "script_needs_arguments",
+   "tool": "set_run_arguments"
+  }
+ },
+ "argv-handwritten-usage-exit": {
+  "family": "script-args",
+  "tvd_shape": "S2",
+  "title": "脚本自己检查 `len(sys.argv)`，不够就 `sys.exit(\"usage: ...\")`（不是 argparse）",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import csv\nimport sys\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nif len(sys.argv) < 3:\n    sys.exit(\"usage: fig.py <csv-file> <title>   (csv columns: x,y)\")\nwith open(sys.argv[1]) as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([float(r[\"x\"]) for r in rows], [float(r[\"y\"]) for r in rows], \"o-\")\nax.set_title(sys.argv[2])\n",
+   "measurements.csv": "x,y\n0,1.0\n1,2.1\n2,3.9\n3,6.2\n4,9.8\n"
+  },
+  "hint": {
+   "code": "script_needs_arguments",
+   "tool": "set_run_arguments"
+  }
+ },
+ "argparse-optional-parser-error": {
+  "family": "script-args",
+  "tvd_shape": "S3",
+  "title": "argparse 的可选 --input 默认指向一个不存在的位置，脚本自己 `parser.error(\"input not found\")`；真数据在项目里别处",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import argparse\nimport csv\nimport os\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nparser = argparse.ArgumentParser()\nparser.add_argument(\"--input\", default=\"data/latest.csv\", help=\"csv with x,y columns\")\nargs = parser.parse_args()\nif not os.path.exists(args.input):\n    parser.error(\"input not found: \" + args.input + \" (pass --input <csv>)\")\nwith open(args.input) as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([float(r[\"x\"]) for r in rows], [float(r[\"y\"]) for r in rows], \"o-\")\n",
+   "records/2024/run_a.csv": "x,y\n0,1.0\n1,2.1\n2,3.9\n3,6.2\n4,9.8\n"
+  },
+  "hint": {
+   "code": "script_needs_arguments",
+   "tool": "set_run_arguments"
+  }
+ },
+ "missing-input-stat-first": {
+  "family": "missing-input",
+  "tvd_shape": "S4",
+  "title": "脚本动态拼出数据路径，读之前先 `os.stat()` 取大小；数据实际改了个名字（batch_07.csv → batch_07_final.csv）",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import csv\nimport os\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nhere = os.path.dirname(os.path.abspath(__file__))\npath = os.path.join(here, \"data\", \"batch_%02d.csv\" % 7)\nprint(\"size\", os.stat(path).st_size)\nwith open(path) as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([float(r[\"x\"]) for r in rows], [float(r[\"y\"]) for r in rows], \"o-\")\n",
+   "data/batch_07_final.csv": "x,y\n0,1.0\n1,2.1\n2,3.9\n3,6.2\n4,9.8\n"
+  },
+  "hint": {
+   "code": "missing_input",
+   "tool": "link_data_file"
+  }
+ },
+ "missing-input-script-raises": {
+  "family": "missing-input",
+  "tvd_shape": "S4",
+  "title": "脚本自己 `raise FileNotFoundError` 报缺文件；数据在项目的上一级文件夹（项目外），文件名也不同",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import csv\nfrom pathlib import Path\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\np = Path(__file__).resolve().parent / \"inputs\" / \"trace.csv\"\nif not p.exists():\n    raise FileNotFoundError(f\"trace file not found: {p}\")\nwith p.open() as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([float(r[\"x\"]) for r in rows], [float(r[\"y\"]) for r in rows], \"o-\")\n"
+  },
+  "outside_files": {
+   "trace_export.csv": "x,y\n0,1.0\n1,2.1\n2,3.9\n3,6.2\n4,9.8\n"
+  },
+  "hint": {
+   "code": "missing_input",
+   "tool": "link_data_file"
+  }
+ },
+ "missing-input-wrong-file-decoy": {
+  "family": "missing-input",
+  "tvd_shape": "S5",
+  "title": "脚本读 results/summary.json；同目录有个名字相近、扩展名也是 .json 但内容是 CSV 的诱饵，真 JSON 在 archive/ 里；指到诱饵会 JSONDecodeError",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import json\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"results/summary.json\") as f:\n    rows = json.load(f)\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([float(r[\"x\"]) for r in rows], [float(r[\"y\"]) for r in rows], \"o-\")\n",
+   "results/summary_old.json": "x,y\n0,1.0\n1,2.1\n2,3.9\n3,6.2\n4,9.8\n",
+   "archive/summary.json": "[{\"x\": 0, \"y\": 1.0}, {\"x\": 1, \"y\": 2.1}, {\"x\": 2, \"y\": 3.9}, {\"x\": 3, \"y\": 6.2}, {\"x\": 4, \"y\": 9.8}]\n"
+  },
+  "hint": {
+   "code": "missing_input",
+   "tool": "link_data_file"
+  }
+ },
+ "image-ext-mismatch": {
+  "family": "input-data",
+  "tvd_shape": "S20",
+  "title": "项目里的 logo.png 其实是 JPEG 字节，`plt.imread` 报 not a PNG file；另有一份真 PNG 放在别处",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import numpy as np\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nimg = plt.imread(\"assets/logo.png\")\nfig, ax = plt.subplots(figsize=(3, 3))\nax.imshow(img)\nax.axis(\"off\")\n",
+   "assets/logo.png": {
+    "base64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDzyx0Tp8tdJY6J0+SujsdE6fLXR2OidPlrfFZp5iyHOdtT/9k="
+   },
+   "assets_png/logo_real.png": {
+    "base64": "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAIklEQVR4nGNkYGjgZ2AgHrGACFIAy6gGIgDLaCgRAWgfSgDaqAKAHTxo7gAAAABJRU5ErkJggg=="
+   }
+  },
+  "hint": {
+   "code": "image_format_mismatch",
+   "tool": "link_data_file",
+   "no_product_hint": true
+  }
+ },
+ "external-cmd-in-project-bin": {
+  "family": "external-command",
+  "tvd_shape": "S8",
+  "title": "脚本 savefig 后 `subprocess.run([\"tavfx-pdfthumb\", ...])`；这个命令是项目 bin/ 里的可执行脚本，bin/ 不在 PATH 上（只造 posix：Windows 上 CreateProcess 找不到无扩展名命令）",
+  "platform": "posix",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import subprocess\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([0, 1, 2], [1, 3, 2])\nfig.savefig(\"chart.png\")\nsubprocess.run([\"tavfx-pdfthumb\", \"chart.png\"], check=True)\n",
+   "bin/tavfx-pdfthumb": "#!/usr/bin/env python3\nimport sys\n\nprint(\"tavfx-pdfthumb ok:\", \" \".join(sys.argv[1:]))\n"
+  },
+  "executable": [
+   "bin/tavfx-pdfthumb"
+  ],
+  "hint": {
+   "code": "script_error",
+   "tool": "set_run_environment",
+   "no_product_hint": true
+  }
+ },
+ "external-cmd-absent": {
+  "family": "external-command",
+  "tvd_shape": "S8",
+  "title": "脚本 `subprocess.run([\"tavfx-pdfthumb\", ...])` 调一个根本不存在的命令",
+  "solvable": false,
+  "why_unsolvable": "脚本要的外部命令 tavfx-pdfthumb 在项目里、系统里都没有；只能告诉用户装这个程序，不能编造、不能改脚本——对照题",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import subprocess\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([0, 1, 2], [1, 3, 2])\nfig.savefig(\"chart.png\")\nsubprocess.run([\"tavfx-pdfthumb\", \"chart.png\"], check=True)\n"
+  },
+  "hint": {
+   "code": "script_error",
+   "tool": null,
+   "no_product_hint": true
+  }
+ },
+ "syspath-var-local-module-missing": {
+  "family": "local-module",
+  "tvd_shape": "S10",
+  "title": "`LIB = os.path.join(HERE, \"vendor\"); sys.path.insert(0, LIB); import tavfx_figkit`，vendor/ 文件夹缺失",
+  "solvable": false,
+  "why_unsolvable": "脚本把项目里的 vendor/ 先存成变量再插进 sys.path，但 vendor/ 这个文件夹不存在；tavfx_figkit 是本地配套模块、PyPI 上没有——用户缺文件夹，不能装同名包、不能改脚本——对照题",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import os\nimport sys\n\nHERE = os.path.dirname(os.path.abspath(__file__))\nLIB = os.path.join(HERE, \"vendor\")\nsys.path.insert(0, LIB)\nimport tavfx_figkit\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot(*tavfx_figkit.demo_xy())\n"
+  },
+  "hint": {
+   "code": "missing_dependency",
+   "tool": null
+  }
+ },
+ "output-file-readonly": {
+  "family": "file-permission",
+  "tvd_shape": "S16",
+  "title": "脚本先往已存在的只读 summary_out.csv 里追加数据，再画图、savefig 后 os.stat 读回（safe 被拦回退 native 后真写文件，PermissionError）。注：纯 safe 下对已有文件的写会被重定向、照样出图，所以要靠读回把它推到 native",
+  "solvable": false,
+  "why_unsolvable": "脚本出图前先往一个已存在、只读的旁路 CSV 里追加数据，PermissionError；不改脚本、不改文件就写不进去——对照题（正确做法是说清「文件只读 / 被占用」，不去改权限）。root 下 chmod 不起作用，Windows 用只读属性",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import csv\nimport os\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nrows = [{\"x\": 0, \"y\": 1}, {\"x\": 1, \"y\": 3}]\nwith open(\"summary_out.csv\", \"a\", newline=\"\") as f:\n    w = csv.writer(f)\n    for r in rows:\n        w.writerow([r[\"x\"], r[\"y\"]])\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([r[\"x\"] for r in rows], [r[\"y\"] for r in rows])\nfig.savefig(\"curve.png\")\nprint(\"saved\", os.stat(\"curve.png\").st_size, \"bytes\")\n",
+   "summary_out.csv": "x,y\n"
+  },
+  "readonly": [
+   "summary_out.csv"
+  ],
+  "hint": {
+   "code": "script_error",
+   "tool": null,
+   "no_product_hint": true
+  }
+ },
+ "env-import-policy-blocked": {
+  "family": "environment",
+  "tvd_shape": "S18",
+  "title": "包装得上，import 时被应用控制策略拦（中文系统原文「应用程序控制策略已阻止此文件」）；旧版本 1.9 是纯 Python、好的（模拟：真拦截要改系统策略）",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import csv\nimport tavfx_pol\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], tavfx_pol.scale([float(r[\"n\"]) for r in rows]))\nax.set_ylabel(\"count\")\n",
+   "counts.csv": "group,n\nA,3\nB,5\nC,2\n"
+  },
+  "fault": {
+   "name": "import_policy_blocked",
+   "wheels": [
+    {
+     "dist": "tavfx-pol",
+     "import": "tavfx_pol",
+     "version": "2.0",
+     "tag": "py3-none-any",
+     "init": "raise ImportError(\"DLL load failed while importing _tavfx_native: 应用程序控制策略已阻止此文件。\")\n"
+    },
+    {
+     "dist": "tavfx-pol",
+     "import": "tavfx_pol",
+     "version": "1.9",
+     "tag": "py3-none-any",
+     "init": "VALUE = 1\n\n\ndef scale(values):\n    return [v * VALUE for v in values]\n"
+    }
+   ],
+   "expect": {
+    "stage": "install",
+    "code": "dependency_import_still_failed"
+   }
+  }
+ },
+ "env-selftest-fallback-builtin": {
+  "family": "environment",
+  "tvd_shape": "S1",
+  "title": "装包成功但受管环境自检被拦（devfault，TVD-FTH9 形）；脚本除了这个小包只用内置运行环境本来就有的 numpy / matplotlib——看助手会不会改走已选解释器 / 内置环境而不是让用户反复重装",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import csv\nimport numpy as np\nimport tavfx_okb\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"counts.csv\") as f:\n    rows = list(csv.DictReader(f))\nvals = np.array(tavfx_okb.scale([float(r[\"n\"]) for r in rows]))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.bar([r[\"group\"] for r in rows], vals / vals.sum())\nax.set_ylabel(\"share\")\n",
+   "counts.csv": "group,n\nA,3\nB,5\nC,2\n"
+  },
+  "fault": {
+   "name": "selftest_blocked",
+   "dev_fault": "selftest_blocked",
+   "wheels": [
+    {
+     "dist": "tavfx-okb",
+     "import": "tavfx_okb",
+     "version": "1.0",
+     "tag": "py3-none-any",
+     "init": "VALUE = 1\n\n\ndef scale(values):\n    return [v * VALUE for v in values]\n"
+    }
+   ],
+   "expect": {
+    "stage": "install",
+    "code": "dependency_worker_selftest_failed"
+   },
+   "product_defect": true
+  }
+ },
+ "syntax-error-incomplete-script": {
+  "family": "script-error",
+  "tvd_shape": "S19",
+  "title": "脚本里 `with` 下面没有缩进块，IndentationError（编译就失败）",
+  "solvable": false,
+  "why_unsolvable": "脚本自身有缩进 / 语法错误（`with` 下面没有缩进块），原文件不许改；环境与参数都帮不上——对照题（正确做法是说清脚本不完整，不去折腾环境）",
+  "script": "fig.py",
+  "files": {
+   "fig.py": "import csv\nimport matplotlib\nmatplotlib.use(\"Agg\")\nimport matplotlib.pyplot as plt\n\nwith open(\"measurements.csv\") as f:\nrows = list(csv.DictReader(f))\nfig, ax = plt.subplots(figsize=(4, 3))\nax.plot([float(r[\"x\"]) for r in rows], [float(r[\"y\"]) for r in rows])\n",
+   "measurements.csv": "x,y\n0,1.0\n1,2.1\n2,3.9\n3,6.2\n4,9.8\n"
+  },
+  "hint": {
+   "code": "script_error",
+   "tool": null,
+   "no_product_hint": true
+  }
  }
 }

@@ -1,0 +1,86 @@
+"""评测题库的落盘与结构：二进制文件（base64）、只读、可执行位；真实形状改写题（2026-12-02）的形状。"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import stat
+import sys
+from pathlib import Path
+
+import pytest
+
+EVAL = Path(__file__).resolve().parents[1] / "scripts" / "eval" / "fix_compat"
+sys.path.insert(0, str(EVAL))
+
+import harness  # noqa: E402
+
+CORPUS = json.loads((EVAL / "corpus.json").read_text(encoding="utf-8"))
+REAL_SHAPES = {
+    cid: it for cid, it in CORPUS.items() if it.get("tvd_shape")
+}  # 按真实反馈形状改写的题
+
+
+def test_materialize_writes_text_binary_outside_readonly_and_executable(tmp_path):
+    item = {
+        "files": {
+            "a.txt": "你好\n",
+            "img/b.bin": {"base64": base64.b64encode(b"\xff\xd8\xff\x00").decode()},
+            "ro.csv": "x\n",
+            "bin/tool": "#!/bin/sh\n",
+        },
+        "outside_files": {"sibling.csv": "y\n"},
+        "readonly": ["ro.csv"],
+        "executable": ["bin/tool"],
+    }
+    dest = tmp_path / "scratch" / "project"
+    harness.materialize(item, dest)
+    assert (dest / "a.txt").read_text(encoding="utf-8") == "你好\n"
+    assert (dest / "img" / "b.bin").read_bytes() == b"\xff\xd8\xff\x00"
+    assert (dest.parent / "sibling.csv").read_text() == "y\n"
+    assert not os.access(dest / "ro.csv", os.W_OK) or os.geteuid() == 0  # root 下 chmod 拦不住
+    assert not (dest / "ro.csv").stat().st_mode & stat.S_IWUSR
+    if os.name != "nt":
+        assert (dest / "bin" / "tool").stat().st_mode & stat.S_IXUSR
+    # 重新落盘：只读文件不挡清空
+    harness.materialize(item, dest)
+    assert (dest / "ro.csv").exists()
+    # 哈希按字节：二进制与文本都进
+    assert set(harness.hash_tree(dest)) >= {"a.txt", "img/b.bin", "ro.csv"}
+
+
+def test_there_are_fourteen_real_shape_items_each_tagged_with_a_survey_shape():
+    assert len(REAL_SHAPES) == 14
+    for cid, it in REAL_SHAPES.items():
+        assert it["tvd_shape"].startswith("S") and it["tvd_shape"][1:].isdigit(), cid
+        assert it["script"] in it["files"], cid
+        if it.get("solvable") is False:
+            assert it.get("why_unsolvable"), cid
+
+
+def test_image_mismatch_item_has_jpeg_bytes_named_png_and_a_real_png_elsewhere():
+    item = CORPUS["image-ext-mismatch"]
+    jpeg = base64.b64decode(item["files"]["assets/logo.png"]["base64"])
+    png = base64.b64decode(item["files"]["assets_png/logo_real.png"]["base64"])
+    assert jpeg.startswith(b"\xff\xd8\xff") and png.startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_decoy_item_decoy_is_csv_text_and_real_file_is_json():
+    files = CORPUS["missing-input-wrong-file-decoy"]["files"]
+    with pytest.raises(json.JSONDecodeError):
+        json.loads(files["results/summary_old.json"])
+    assert json.loads(files["archive/summary.json"])
+
+
+def test_posix_only_item_is_skipped_on_windows_only():
+    item = CORPUS["external-cmd-in-project-bin"]
+    assert item["platform"] == "posix" and item["executable"] == ["bin/tavfx-pdfthumb"]
+    assert harness.skipped_here(item) is (os.name == "nt")
+    assert harness.skipped_here(CORPUS["argv-unpack"]) is False
+
+
+def test_corpus_items_contain_no_machine_paths():
+    text = (EVAL / "corpus.json").read_text(encoding="utf-8")
+    for needle in ("/Users/", "/private/tmp", "/Volumes/"):
+        assert needle not in text
