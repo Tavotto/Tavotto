@@ -705,6 +705,21 @@ def _shard_file_of(item, rootpath) -> str:
         raise _shard.ShardError(f"{path} 不在 rootdir {rootpath} 之下") from exc
 
 
+def _shard_unit_of(item, rootpath) -> str:
+    """item → 分片单位：一般就是文件；`_shard.SPLIT_UNITS` 里的文件按组拆（`<文件>::<组>`）。"""
+    file = _shard_file_of(item, rootpath)
+    if file not in _shard.SPLIT_UNITS:
+        return file
+    callspec = getattr(item, "callspec", None)
+    stem = callspec.params.get("stem") if callspec is not None else None
+    rest = item.get_closest_marker("invariant_rest") is not None
+    try:
+        group = _shard.invariant_group_of(stem, rest)
+    except _shard.ShardError as exc:
+        raise _shard.ShardError(f"{item.nodeid}：{exc}") from exc
+    return _shard.unit_key(file, group)
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(session, config, items):
     spec = config.getoption("--shard")
@@ -717,11 +732,17 @@ def pytest_collection_modifyitems(session, config, items):
         return
     try:
         shard, shards = _shard.parse_spec(spec)
-        weights = _shard.load_weights()
-        by_file: dict[str, list[str]] = {}
+        file_weights = _shard.load_weights()
+        by_unit: dict[str, list[str]] = {}
         for item in items:
-            by_file.setdefault(_shard_file_of(item, config.rootpath), []).append(item.nodeid)
-        plan = _shard.plan(by_file, weights, shard, shards)
+            by_unit.setdefault(_shard_unit_of(item, config.rootpath), []).append(item.nodeid)
+        plan = _shard.plan(
+            by_unit,
+            _shard.unit_weights(file_weights),
+            shard,
+            shards,
+            default=_shard.default_weight(file_weights),
+        )
         _shard.verify(plan, [item.nodeid for item in items])
     except _shard.ShardError as exc:
         raise pytest.UsageError(f"--shard {spec}：{exc}") from exc
