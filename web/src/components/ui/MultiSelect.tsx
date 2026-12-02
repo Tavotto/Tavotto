@@ -1,5 +1,4 @@
 import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
-import { Button } from './Button'
 import { Check, ChevronDown } from './icons'
 import { ICON_SIZE } from './Icon'
 import { Popover } from './Popover'
@@ -26,15 +25,22 @@ const norm = (s: string) => s.toLocaleLowerCase().replace(/\s+/g, '')
 interface MultiSelectProps {
   /** 已确认的选择（顺序无关）；打开时拿它当草稿的起点 */
   values: string[]
-  /** 关闭浮层时选择有变化才调用，参数按 `options` 的顺序；点浮层里的 `action` 不走这里 */
-  onCommit: (values: string[]) => void
+  /**
+   * 关闭浮层时选择有变化才调用，参数按 `options` 的顺序；浮层里当前的勾选正好是 `defaultValues` 而提交前不是缺省（`isDefault` 为假）时参数是 `null`
+   * （= 恢复默认，调用方去掉自己的选择）
+   */
+  onCommit: (values: string[] | null) => void
+  /** 缺省选中的那一组（顺序无关）：浮层里当前的勾选与它相同时「恢复默认」置灰 */
+  defaultValues: string[]
+  /** 已确认的选择此刻就是缺省（不是用户选的） */
+  isDefault: boolean
   options: MultiSelectOption[]
   /** 最多选几个：到了之后未选项置灰 */
   max: number
   /** 至少选几个（默认 1）：只剩这么多时它们不可取消 */
   min?: number
-  /** 收起时触发器里的文字 */
-  triggerLabel: ReactNode
+  /** 收起时触发器里的文字：参数是此刻的已选个数（浮层打开期间是浮层里当前勾选的个数，关闭才提交） */
+  triggerLabel: (count: number) => ReactNode
   /** 触发器的原生 title */
   title?: string
   ariaLabel: string
@@ -48,8 +54,10 @@ interface MultiSelectProps {
   minTitle?: string
   /** 列表下方左侧的一句次级灰字（如「最多 8 个」） */
   note?: string
-  /** 列表下方右侧的一个操作（如「恢复默认」）：点了直接生效并关闭，不看草稿 */
-  action?: { label: string; disabled?: boolean; onClick: () => void }
+  /** 列表下方右侧的「恢复默认」：点了浮层里的勾选立刻回到 `defaultValues`（不关浮层、不发请求），关闭时才提交；已经是缺省时置灰 */
+  resetLabel?: string
+  /** 行右侧那一列（`hint`）的列头，固定在列表上方、右对齐；没有 hint 的列表不给 */
+  hintHeader?: string
   disabled?: boolean
   /** 请求进行中：只给读屏（`aria-busy`），不改外观，免得这一行跳 */
   busy?: boolean
@@ -80,28 +88,35 @@ export function MultiSelect({
   searchMin = 12,
   minTitle,
   note,
-  action,
+  resetLabel,
+  hintHeader,
+  defaultValues,
+  isDefault,
   disabled,
   busy,
   className,
   dataAnchor,
 }: MultiSelectProps) {
   const [open, setOpen] = useState(false)
-  // 草稿住在 ref 里：关闭那一刻要读到最新的，而浮层内容（列表）关闭时已在卸载
+  // 草稿住在 ref 里：关闭那一刻要读到最新的，而浮层内容（列表）关闭时已在卸载；`bump` 让触发器与「恢复默认」跟着草稿即时变
   const draft = useRef<Set<string>>(new Set(values))
-  const skipCommit = useRef(false)
+  const [, bump] = useState(0)
+  const sameSet = (a: Set<string>, b: string[]) => a.size === b.length && b.every((x) => a.has(x))
 
   const onOpenChange = (v: boolean) => {
     if (v) {
       draft.current = new Set(values)
-      skipCommit.current = false
-    } else if (!skipCommit.current) {
+    } else {
       const next = options.filter((o) => draft.current.has(o.value)).map((o) => o.value)
-      const same = next.length === values.length && values.every((x) => draft.current.has(x))
-      if (!same && next.length >= min) onCommit(next)
+      if (next.length >= min) {
+        if (sameSet(draft.current, defaultValues)) {
+          if (!isDefault) onCommit(null)
+        } else if (!sameSet(draft.current, values)) onCommit(next)
+      }
     }
     setOpen(v)
   }
+  const shownCount = open ? draft.current.size : values.length
 
   return (
     <Popover
@@ -110,6 +125,9 @@ export function MultiSelect({
       align="start"
       width="trigger"
       ariaLabel={ariaLabel}
+      // 浮层紧贴触发器、圆角收到 md：下一行（「目的」）的框只隔 4px，6px 的间距加 12px 的圆角会在浮层上缘两侧露出它的角
+      offset={2}
+      className="rounded-md"
       trigger={
         <button
           type="button"
@@ -124,7 +142,7 @@ export function MultiSelect({
           title={title}
           className={cn(SELECT_TRIGGER, className)}
         >
-          <span className="min-w-0 flex-1 truncate text-left">{triggerLabel}</span>
+          <span className="min-w-0 flex-1 truncate text-left tabular-nums">{triggerLabel(shownCount)}</span>
           <ChevronDown size={ICON_SIZE.xs} className={SELECT_CHEVRON} />
         </button>
       }
@@ -132,6 +150,9 @@ export function MultiSelect({
       <MultiList
         options={options}
         draft={draft}
+        onDraft={() => bump((n) => n + 1)}
+        defaultValues={defaultValues}
+        hintHeader={hintHeader}
         max={max}
         min={min}
         ariaLabel={ariaLabel}
@@ -140,18 +161,7 @@ export function MultiSelect({
         searchMin={searchMin}
         minTitle={minTitle}
         note={note}
-        action={
-          action
-            ? {
-                ...action,
-                onClick: () => {
-                  skipCommit.current = true
-                  setOpen(false)
-                  action.onClick()
-                },
-              }
-            : undefined
-        }
+        resetLabel={resetLabel}
       />
     </Popover>
   )
@@ -169,10 +179,16 @@ function MultiList({
   searchMin,
   minTitle,
   note,
-  action,
+  resetLabel,
+  hintHeader,
+  defaultValues,
+  onDraft,
 }: {
   options: MultiSelectOption[]
   draft: RefObject<Set<string>>
+  onDraft: () => void
+  defaultValues: string[]
+  hintHeader?: string
   max: number
   min: number
   ariaLabel: string
@@ -181,11 +197,10 @@ function MultiList({
   searchMin: number
   minTitle?: string
   note?: string
-  action?: { label: string; disabled?: boolean; onClick: () => void }
+  resetLabel?: string
 }) {
   const uid = useId()
   const [query, setQuery] = useState('')
-  const [, bump] = useState(0)
   const shown = useMemo(() => {
     const q = norm(query)
     if (!q) return options
@@ -210,7 +225,13 @@ function MultiList({
       if (o.disabled || set.size >= max) return
       set.add(o.value)
     }
-    bump((n) => n + 1)
+    onDraft()
+  }
+  const atDefault = draft.current.size === defaultValues.length && defaultValues.every((x) => draft.current.has(x))
+  const resetDraft = () => {
+    draft.current.clear()
+    for (const x of defaultValues) draft.current.add(x)
+    onDraft()
   }
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -254,6 +275,12 @@ function MultiList({
           spellCheck={false}
         />
       )}
+      {hintHeader && (
+        // 列头固定在列表上方（不随列表滚动）：右缘与行右侧数字列的右缘对齐（同为 pr-2）
+        <div aria-hidden data-multi-select-hint-header className="flex h-5 items-center justify-end pr-2 text-xs text-ink-3">
+          {hintHeader}
+        </div>
+      )}
       <div
         ref={listRef}
         role="listbox"
@@ -261,7 +288,7 @@ function MultiList({
         aria-label={ariaLabel}
         aria-activedescendant={activeId}
         tabIndex={0}
-        className="max-h-72 overflow-y-auto outline-none"
+        className="max-h-66 overflow-y-auto outline-none"
       >
         {shown.map((o, i) => {
           const on = draft.current.has(o.value)
@@ -282,7 +309,7 @@ function MultiList({
               onMouseDown={(e) => e.preventDefault()}
               onPointerMove={() => setActive(i)}
               onClick={() => toggle(o)}
-              className={cn(SELECT_ROW, 'data-[active]:bg-surface-hover', on && 'font-medium', blocked && 'opacity-40')}
+              className={cn(SELECT_ROW, 'data-[active]:bg-surface-hover', on && 'font-medium', blocked && 'text-ink-3')}
             >
               {on && (
                 <span className="absolute left-1.5 flex items-center">
@@ -290,19 +317,26 @@ function MultiList({
                 </span>
               )}
               <span className="min-w-0 flex-1 truncate">{o.label}</span>
-              {o.hint && <span className="shrink-0 pl-2 text-xs font-normal tabular-nums text-ink-3">{o.hint}</span>}
+              {o.hint && <span data-multi-hint className="min-w-8 shrink-0 pl-2 text-right text-xs font-normal tabular-nums text-ink-3">{o.hint}</span>}
             </div>
           )
         })}
         {shown.length === 0 && <div className="px-2 py-1.5 text-sm text-ink-3">{emptyLabel}</div>}
       </div>
-      {(note || action) && (
-        <div className="flex h-7 items-center justify-between gap-2 pl-2">
-          <span className="min-w-0 truncate text-xs text-ink-3">{note}</span>
-          {action && (
-            <Button size="sm" data-multi-select-action disabled={action.disabled} onClick={action.onClick} className="-mr-1 shrink-0">
-              {action.label}
-            </Button>
+      {(note || resetLabel) && (
+        // 底栏：定高 36、与列表之间一条发丝线（出血到浮层两侧）；左右同一字号 text-xs，垂直居中；右侧文字右缘与行右侧数字列右缘对齐（都在浮层内缩 16px 处）
+        <div data-multi-select-footer className="-mx-2 -mb-2 mt-1 flex h-9 items-center justify-between gap-2 border-t border-border px-2">
+          <span className="min-w-0 truncate pl-2 text-xs text-ink-3">{note}</span>
+          {resetLabel && (
+            <button
+              type="button"
+              data-multi-select-action
+              disabled={atDefault}
+              onClick={resetDraft}
+              className="h-6 shrink-0 rounded-md px-2 text-xs text-ink outline-none hover:bg-surface-hover focus-visible:focus-ring disabled:cursor-not-allowed disabled:text-ink-3 disabled:hover:bg-transparent"
+            >
+              {resetLabel}
+            </button>
           )}
         </div>
       )}

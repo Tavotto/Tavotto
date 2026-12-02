@@ -659,7 +659,7 @@ export default interface Resources {
         "listLabel": "选择要显示的取值",
         "max": "最多 {{max}} 个",
         "noMatch": "没有匹配的取值",
-        "peak": "峰值 {{peak}}",
+        "peak": "峰值",
         "reset": "恢复默认",
         "selected": "已选 {{shown}} / 共 {{total}}",
         "tooLong": "名称过长，无法选择"

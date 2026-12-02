@@ -53,7 +53,7 @@ afterEach(async () => {
 const names = (n: number) => Array.from({ length: n }, (_, i) => `S${i}`)
 const subset = (n: number, keep: string[], mode: 'default' | 'chosen' = 'default', over: Partial<{ selectable: (i: number) => boolean }> = {}): AiDataGroupLevels => ({
   column: 'species', status: 'subset', mode, total: n, shown: keep.length, max_shown: 8, truncated: false, keep,
-  levels: names(n).map((name, i) => ({ name, rows: 100, peak: i === 3 ? null : 100 - i * 5, selectable: over.selectable?.(i) ?? true })),
+  levels: names(n).map((name, i) => ({ name, rows: 100, peak: i === 12 ? null : 100 - i * 5, selectable: over.selectable?.(i) ?? true })),
   basis: { code: mode === 'chosen' ? 'group_subset_chosen' : 'group_subset_peak', params: { total: n, shown: keep.length } },
 })
 const roles = { x: 'step', y: 'v', yAll: ['v'], group: 'species', stack: false, yExtra: 0, options: { x: ['step'], y: ['v'], group: ['species'] } }
@@ -115,8 +115,11 @@ describe('右栏「显示」一行', () => {
     expect(on()).toEqual(names(8))
     expect(q('[role=listbox]')!.getAttribute('aria-multiselectable')).toBe('true')
     expect(q('[role=popover], [data-popover] input[type=checkbox]')).toBeNull()
-    expect(opts()[0]!.textContent).toBe('S0峰值 100')
-    expect(opts()[3]!.textContent).toBe('S3') // 没有有限值：不写峰值
+    expect(opts()[0]!.textContent).toBe('S0100') // 行右侧只有数字
+    expect(q('[data-multi-select-hint-header]')!.textContent).toBe('峰值') // 列头固定在列表外（不随列表滚动）
+    expect(q('[data-multi-select-hint-header]')!.parentElement).toBe(q('[role=listbox]')!.parentElement)
+    expect(q('[data-multi-select-hint-header]')!.nextElementSibling).toBe(q('[role=listbox]'))
+    expect(opts()[12]!.textContent).toBe('S12') // 没有有限值：右侧留空
     expect(q('[data-popover]')!.textContent).toContain('最多 8 个')
   })
 
@@ -126,10 +129,11 @@ describe('右栏「显示」一行', () => {
     await open()
     const s9 = () => q('[data-multi-option="S9"]')!
     expect(s9().getAttribute('aria-disabled')).toBe('true')
-    expect(s9().className).toContain('opacity-40')
+    expect(s9().className).toContain('text-ink-3') // 不叠整行 opacity
+    expect(s9().className).not.toContain('opacity')
     await click('S9')
     expect(on()).toEqual(names(8))
-    expect(q('[data-multi-option="S0"]')!.className).not.toContain('opacity-40')
+    expect(q('[data-multi-option="S0"]')!.className).not.toContain('text-ink-3')
     await click('S0')
     expect(on()).toEqual(names(8).slice(1))
     expect(s9().getAttribute('aria-disabled')).toBeNull()
@@ -156,7 +160,7 @@ describe('右栏「显示」一行', () => {
     await open()
     await click('S1') // 先腾一个位置，排除「到上限」的干扰
     const el = q('[data-multi-option="S10"]')!
-    expect(el.className).toContain('opacity-40')
+    expect(el.className).toContain('text-ink-3')
     expect(el.getAttribute('title')).toBe('名称过长，无法选择')
     await click('S10')
     expect(on()).not.toContain('S10')
@@ -198,26 +202,66 @@ describe('右栏「显示」一行', () => {
     expect(trigger()!.getAttribute('aria-busy')).toBeNull()
   })
 
-  it('恢复默认：只在用户选过（chosen）时可用；点了不带 group_keep 重新出', async () => {
+  it('浮层打开期间：触发器的「已选 N / 共 M」与「恢复默认」的可用态跟着浮层里当前的勾选即时变；不发请求', async () => {
     seed(subset(17, names(8)))
     await mount(<DataPanel />)
     await open()
-    expect(q<HTMLButtonElement>('[data-multi-select-action]')!.disabled).toBe(true)
-    await esc()
-    await act(async () => root.unmount())
-    host.remove()
+    const reset = () => q<HTMLButtonElement>('[data-multi-select-action]')!
+    expect(reset().disabled).toBe(true) // 与缺省相同
+    await click('S7')
+    await click('S6')
+    expect(trigger()!.textContent).toBe('已选 6 / 共 17')
+    expect(reset().disabled).toBe(false)
+    await click('S6')
+    await click('S7')
+    expect(trigger()!.textContent).toBe('已选 8 / 共 17')
+    expect(reset().disabled).toBe(true) // 点回缺省集合又置灰
+    expect(propose).not.toHaveBeenCalled()
+  })
+
+  it('已确认的是用户选的：浮层里勾成缺省的 8 个时「恢复默认」置灰、勾成别的时可用', async () => {
+    seed(subset(17, ['S1', 'S2', 'S3'], 'chosen'), { group: 'species', group_keep: ['S1', 'S2', 'S3'] })
+    await mount(<DataPanel />)
+    await open()
+    const reset = () => q<HTMLButtonElement>('[data-multi-select-action]')!
+    expect(reset().disabled).toBe(false)
+    for (const n of ['S0', 'S4', 'S5', 'S6', 'S7']) await click(n)
+    await click('S1')
+    await click('S2')
+    await click('S3') // 现在是 S0 S4–S7：只有 5 个，再补三个到缺省 S0–S7
+    expect(on()).toEqual(['S0', 'S4', 'S5', 'S6', 'S7'])
+    for (const n of ['S1', 'S2', 'S3']) await click(n)
+    expect(on()).toEqual(names(8))
+    expect(reset().disabled).toBe(true)
+  })
+
+  it('恢复默认：浮层里的勾选立刻回到缺省集合（不关浮层、不发请求），关闭时与提交前不同才提交，且不带 group_keep', async () => {
     seed(subset(17, ['S1', 'S2'], 'chosen'), { group: 'species', group_keep: ['S1', 'S2'] })
     propose.mockResolvedValue(okResp(subset(17, names(8))))
     await mount(<DataPanel />)
     await open()
-    const reset = q<HTMLButtonElement>('[data-multi-select-action]')!
-    expect(reset.disabled).toBe(false)
-    expect(reset.textContent).toBe('恢复默认')
-    await click('S5') // 草稿动过，但点「恢复默认」不看草稿
-    await act(async () => reset.click())
+    await click('S5')
+    await act(async () => q<HTMLButtonElement>('[data-multi-select-action]')!.click())
+    expect(q('[role=listbox]')).not.toBeNull() // 没关
+    expect(on()).toEqual(names(8))
+    expect(trigger()!.textContent).toBe('已选 8 / 共 17')
+    expect(propose).not.toHaveBeenCalled()
+    await esc()
     await flush()
     expect(propose).toHaveBeenCalledTimes(1)
     expect(propose.mock.calls[0]![0].answers).toEqual({ group: 'species' })
+  })
+
+  it('恢复默认之后又手动改回提交前的选择再关闭：没有变化，不发', async () => {
+    seed(subset(17, ['S1', 'S2'], 'chosen'), { group: 'species', group_keep: ['S1', 'S2'] })
+    await mount(<DataPanel />)
+    await open()
+    await act(async () => q<HTMLButtonElement>('[data-multi-select-action]')!.click())
+    for (const n of names(8).filter((x) => x !== 'S1' && x !== 'S2')) await click(n)
+    expect(on()).toEqual(['S1', 'S2'])
+    await esc()
+    await flush()
+    expect(propose).not.toHaveBeenCalled()
   })
 
   it('水平多：超过 12 个有筛选框（占位「筛选」），筛选按名字；列表有固定最大高度并可滚动', async () => {
@@ -226,7 +270,7 @@ describe('右栏「显示」一行', () => {
     await open()
     const search = q<HTMLInputElement>('[data-multi-select-search]')!
     expect(search.placeholder).toBe('筛选')
-    expect(q('[role=listbox]')!.className).toContain('max-h-72')
+    expect(q('[role=listbox]')!.className).toContain('max-h-66')
     expect(q('[role=listbox]')!.className).toContain('overflow-y-auto')
     expect(opts()).toHaveLength(150)
     await act(async () => {

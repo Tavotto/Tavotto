@@ -642,7 +642,7 @@
       "label": "显示",
       "selected": "已选 {{shown}} / 共 {{total}}",
       "listLabel": "选择要显示的取值",
-      "peak": "峰值 {{peak}}",
+      "peak": "峰值",
       "max": "最多 {{max}} 个",
       "reset": "恢复默认",
       "filter": "筛选",

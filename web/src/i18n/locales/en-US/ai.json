@@ -653,7 +653,7 @@
       "label": "Show",
       "selected": "{{shown}} of {{total}} selected",
       "listLabel": "Values to show",
-      "peak": "Peak {{peak}}",
+      "peak": "Peak",
       "max": "Up to {{max}}",
       "reset": "Reset to default",
       "filter": "Filter",
