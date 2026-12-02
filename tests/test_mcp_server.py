@@ -213,6 +213,9 @@ def test_tools_list_shape():
         "tavotto_layout_edit_plan",  # 改已有矢量对象（ADR 0212 第 5 期）
         "tavotto_layout_edit_apply",
         "tavotto_layout_render",  # 渲染截图（ADR 0223 §3.2）：只读，同样缺省开
+        "tavotto_reference_attach",  # 参考图复刻（ADR 0223 §四）
+        "tavotto_reference_outline",
+        "tavotto_reference_finish",
         "tavotto_suggest_plan",  # 建议待办（ADR 0214 第 3 期）
         "tavotto_suggest_apply",
         "tavotto_mechanism_catalog",  # 机理图图元清单（ADR 0220 6.D）

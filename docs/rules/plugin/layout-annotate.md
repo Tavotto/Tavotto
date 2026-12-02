@@ -9,7 +9,7 @@
 <!-- agents-route
 sheet: codex-plugin/AGENTS.md
 order: 135
-改到: `tavotto_layout_*`、`bridge.layout_*()`
+改到: `tavotto_(layout|reference)_*`
 主题: 标注/待办/绑定 → `layout-annotate.md` `suggest-todos.md` `layout-binding.md`
 必守要点: 量子图同成品；写入带 echo_digest
 -->
@@ -35,6 +35,11 @@ order: 135
   核对的锚定端（尖端余量）取对象上落盘的 0208 锚点与本批 `move` 的锚点，**只认补丁跑完仍成立的**（端点离锚点解出的位置
   ≤ 锚点残差限；数据锚点为此现量）。只改了颜色 / 名字 / 锁定这类不改占地的字段（`vectoredit.PAINT_ONLY`）时，改之前就失败的
   同一项标 `preexisting`、不挡写入、照实说；挪了、改了形就按改后完整核对。
+- **参考图复刻**（ADR 0223 第 4 期；`tavotto_reference_attach` / `_outline` / `_finish`，引擎 `engine/referenceimage.py`，细则给 Agent 的在 `references/reference-replicate.md`）：
+  入参二选一：`path` 过 `check_scope`（越界照常拒，回包 `next` 指向 `data_base64`）、`data_base64`（同一个 10 MB 上限，编码前先按长度挡）；图经引擎重新生成一张**无元数据的 PNG**（EXIF / GPS / ICC 结构上带不出去）、SVG 只经 `svgcheck.parse_svg(tolerant=True)`（ADR 0189 受限解析，与导入同一个）再画、渐变压成纯色、PDF 只取首页；
+  参考图与结构清单**只存在 `drawingsession` 账本的内存里**（随账本过期，不写进文档、项目目录或数据目录；SVG / 传内容的 PDF 的临时 PDF 用 `TemporaryDirectory`，出来就删；渲染子进程的 `render-*.rgba` 用完即删，崩溃遗留的由 `sweep_stale` 在下次接收 / 渲染时清掉，只清自己的前缀且超过 10 分钟）。回包里 `reference` 键**只在有参考图时才出现**
+  （没有参考图的绘图会话，plan / apply / render 回包与以前逐字段一致）。接收不扣方案 / 写入 / 截图额度；有参考图时 `tavotto_layout_render` 缺省回对照图（同样占一张截图额度）。
+  免费 / 高级版不新造判定：`edition` 读 `mechanism.licensed()`、`used_pro` 读写入时 `mechanism.PAID_KINDS` 的命中；plan 阶段的 `pro_required` 照旧。样式变量的映射层等第 3 期合入后再接。
 - 六个工具同 `tavotto_share_review` 处置：**不进** `usage.TOOLS`（走 `other` 桶，不升同意版本）；引擎没有
   `layoutannotate`（旧引擎）时不出现在 tools/list，调用回 `layout_annotate_unavailable`；有它没有 `vectoredit` 时
   只缺两个编辑工具，`select` 参数同样回这个码。
