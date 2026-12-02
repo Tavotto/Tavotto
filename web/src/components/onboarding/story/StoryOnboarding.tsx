@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { useTranslation } from 'react-i18next'
 import { refreshCaps } from '@/components/settings/connectAi/useCapsWatch'
 import { ArrowLeft, ArrowRight, Check, Copy } from '@/components/ui/icons'
-import { ICON_SIZE } from '@/components/ui/Icon'
+import { ICON_SIZE, ICON_STROKE } from '@/components/ui/Icon'
 import { useFormatMessage } from '@/i18n/react'
 import { closeOnboardingStage, closeOnboardingStageOnUnload, readyConnections } from '@/lib/api'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -651,7 +651,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
             {i > 0 && <span aria-hidden className={cn('mx-1.5 mt-[9px] h-px min-w-2 flex-1 transition-colors duration-slow', i <= cur ? 'bg-ink-3' : 'bg-border-strong')} />}
             <span className="relative flex min-w-0 flex-col">
               <span data-story-station-name="" className={cn('flex items-center gap-0.5 transition-colors duration-slow', now ? 'font-medium text-ink' : past ? 'text-ink-2' : 'text-(--story-todo)')}>
-                {past && <Check size={10} strokeWidth={2.2} aria-hidden className="text-ink-3" />}
+                {past && <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} aria-hidden className="text-ink-3" />}
                 {t(STATION_LABEL[s])}
               </span>
               {/* 做过的站带一行它的结果（这一站留下了什么）；没到的站只有站名。结果行绝对定位、不占站名条的宽度，
@@ -705,7 +705,7 @@ function AnswerLine({ value }: { value: string }) {
         onClick={() => void copy()}
         className="inline-flex items-center gap-1 rounded-sm text-ink-3 outline-none transition-colors duration-fast hover:text-ink focus-visible:focus-ring"
       >
-        {copied ? <Check size={12} strokeWidth={2.2} aria-hidden className="animate-fade-in" /> : <Copy size={12} strokeWidth={1.8} aria-hidden />}
+        {copied ? <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} aria-hidden className="animate-fade-in" /> : <Copy size={ICON_SIZE.sm} aria-hidden />}
         <span aria-live="polite">{t(copied ? 'onboarding.story.live.copied' : 'onboarding.story.live.copy')}</span>
       </button>
     </p>
@@ -756,7 +756,7 @@ function OptionRow({
             selected ? 'scale-100 bg-ink text-surface opacity-100' : 'scale-75 opacity-0',
           )}
         >
-          <Check size={10} strokeWidth={2.4} />
+          <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} />
         </span>
       </button>
     </li>
