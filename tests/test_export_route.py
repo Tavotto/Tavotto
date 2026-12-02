@@ -324,3 +324,18 @@ def test_build_route_keeps_legacy_call_shape_and_only_passes_true_chart_fact(mon
     assert set(result["panels"]) == {"scene.svg", "scene.svg#2"}
     assert result["panels"]["scene.svg"]["offers"]["eps"]["reason"] == "eps_needs_script"
     assert result["panels"]["scene.svg#2"]["offers"]["eps"] == {"how": "convert"}
+
+
+def test_computed_chart_never_offers_an_edited_script():
+    """计算图表由声明式模型出图：即使同名素材登记过脚本，也不提供「改后脚本」。"""
+    route = er.panel_route(
+        scope="original",
+        formats=["pdf"],
+        file_kind="svg",
+        overrides=[],
+        has_script=True,
+        has_chart=True,
+    )
+    script = route["offers"]["script"]
+    assert script["how"] == "unavailable", script
+    assert script["reason"] == "script_export_no_script", script

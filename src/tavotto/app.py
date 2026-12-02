@@ -4429,9 +4429,9 @@ def _export_produce_original_annotated(
 
     req = job.request
     src = req.original
-    if src.chart is not None and not src.objects:
-        # 没有标注时，原图页面按计算图捕获的显示框取尺寸（不信请求里的图幅）；有标注时标注坐标
-        # 落在请求的面板尺寸上，保持请求尺寸。快照进作业缓存，后面合成与 EPS 复用同一份。
+    if src.chart is not None and not src.objects and not src.clip:
+        # 没有标注与剪切蒙版时，原图页面按计算图捕获的显示框取尺寸（不信请求里的图幅）；有标注时标注坐标
+        # 与剪切蒙版几何都落在请求的面板尺寸上，保持请求尺寸。快照进作业缓存，后面合成与 EPS 复用同一份。
         snapshot = _export_chart_snapshot(
             job,
             src.figure_id,
@@ -4799,7 +4799,8 @@ def _export_chart_canonical(job, snapshot: _ChartSnapshot, tmp_dir: Path):
     cache = getattr(owner, "_chart_canonical", None)
     if cache is None:
         owner._chart_canonical = cache = {}
-    key = (snapshot.file_id, snapshot.render_revision)
+    # 源字节哈希直接进键：不依赖 _export_chart_snapshot 先拦下来源变化
+    key = (snapshot.file_id, snapshot.render_revision, snapshot.source_sha256)
     cached = cache.get(key)
     if isinstance(cached, Exception):
         raise cached
@@ -5041,10 +5042,8 @@ def _export_produce_static_svg_original(job, tmp_dir: Path, *, artifact_sources=
     canonical = tmp_dir / "canonical.pdf"
     conversion_error = None
     if any(fmt in req.formats for fmt in ("pdf", "png", "tiff")):
-        frozen = tmp_dir / "source.svg"
-        frozen.write_bytes(raw)
+        job.check_cancelled()
         try:
-            job.check_cancelled()
             from .rendercore import facade as rc_facade
             from .rendercore.pdfwriter import write_pdf
             from .rendercore.svgir import svg_to_ir
@@ -5058,6 +5057,8 @@ def _export_produce_static_svg_original(job, tmp_dir: Path, *, artifact_sources=
             for note in facts.get("notes", []):
                 if note not in job.warnings:
                     job.warnings.append(note)
+        except engine_exportjob.Cancelled:
+            raise
         except Exception as exc:  # noqa: BLE001 -- conversion is a per-format result
             conversion_error = {
                 "error": str(exc)[:200],

@@ -99,7 +99,8 @@ def panel_route(
     svg_asset = file_kind == KIND_SVG
     rerender = (not canvas) and original_rerender(formats)
     executes = wants_execution(runtime=runtime, overrides=overrides, rerender=rerender)
-    can_draw = runtime or has_script
+    # 计算图表由声明式模型出图，不提供「改后脚本」（与 main 的语义一致）
+    can_draw = (runtime or has_script) and not has_chart
     if has_chart:
         source = SOURCE_DECLARATIVE
     elif executes_from_snapshot(has_reference=has_snapshot):

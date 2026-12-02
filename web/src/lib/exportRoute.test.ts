@@ -194,3 +194,18 @@ describe('EPS 可用性读 route.offers', () => {
     expect(epsFromOffers(ambiguous, 'original', 'chart.svg')).toBeNull()
   })
 })
+
+describe('embedsDiskBitmap：历史快照面板（route 缺失时的退路）', () => {
+  it('引用了历史快照的位图面板不当作嵌入磁盘位图（与后端 source=snapshot 一致）', () => {
+    const o = {
+      id: 'p1', type: 'panel', fileId: 'r1.png', fileKind: 'raster', nativeW: 160, nativeH: 120,
+      overrides: [], x: 0, y: 0, w: 160, h: 120,
+      figureSnapshot: { version: 1, sourceId: 'r1.png', patchHash: 'P', receiptId: 'A', snapshotId: 'archive-A' },
+    } as unknown as PanelObject
+    const assets = { 'r1.png': { id: 'r1.png', mtime: 1, script: 's.py' } as unknown as PanelInfo }
+    expect(embedsDiskBitmap(o, assets, 'original', ['png'])).toBe(false)
+    expect(embedsDiskBitmap(o, assets, 'canvas', ['pdf'])).toBe(false)
+    const plain = { ...o, figureSnapshot: undefined } as unknown as PanelObject
+    expect(embedsDiskBitmap(plain, assets, 'canvas', ['pdf'])).toBe(true)
+  })
+})
