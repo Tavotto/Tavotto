@@ -77,7 +77,7 @@ inside_ticks = all(t.get_window_extent().x0 >= -1 and t.get_window_extent().x1 <
 lab = ax.yaxis.label; lb = lab.get_window_extent()
 clear = min([(ax.bbox.y0 - t.get_window_extent().y1) * 72 / fig.dpi for t in ticks] or [99.0])
 print(json.dumps({
-    "axes_h": ax.bbox.height, "ylabel_spacing": lab.get_linespacing(), "clear_pt": clear,
+    "axes_h": ax.bbox.height, "ylabel_spacing": getattr(lab, "get_linespacing", lambda: lab._linespacing)(), "clear_pt": clear,
     "ylabel": lab.get_text(), "ylabel_size": lab.get_fontsize(), "ylabel_box": [lb.x0, lb.y0, lb.x1, lb.y1], "canvas": [W, H],
     "ticks": [t.get_text() for t in ticks], "rotation": sorted({t.get_rotation() for t in ticks}), "tick_size": sorted({t.get_fontsize() for t in ticks}),
     "clash": clash, "inside_ticks": inside_ticks, "model_err": model_err,

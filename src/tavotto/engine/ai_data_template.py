@@ -1309,7 +1309,12 @@ def fit_ylabels(fig, floor=None):
         label._tavotto_text = text
         base = getattr(label, "_tavotto_size", None) or label.get_fontsize()
         label._tavotto_size = base
-        spacing = getattr(label, "_tavotto_spacing", None) or label.get_linespacing()
+        # `Text.get_linespacing` 是 matplotlib 3.11 才有的；更早的版本只有私有属性（默认 1.2）
+        spacing = getattr(label, "_tavotto_spacing", None) or (
+            label.get_linespacing()
+            if hasattr(label, "get_linespacing")
+            else getattr(label, "_linespacing", 1.2)
+        )
         label._tavotto_spacing = spacing
 
         def fits(strict):
