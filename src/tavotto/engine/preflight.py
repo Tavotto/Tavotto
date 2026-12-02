@@ -42,6 +42,7 @@ figure spec（两侧同源的规范化输入）：
      "missing": bool, "stale": bool,
      "render_error": str|null,
      "unapplied_overrides": int,
+     "manifest_borrowed": bool,      # manifest 不是这张面板自己那份渲染（显示回退借来的，ADR 0017；缺席 = false）
      "hidden": bool
   }],
   "texts":   [{"id": str, "text": str, "size_pt": float, "bold": bool,
@@ -1011,12 +1012,17 @@ def _check_figure_relations(
 
     只收 `relations.status == "ok"`、`check` 在 `RELATION_CHECKS` 里、`confidence == "certain"` 的；`inferred` 只给改图助手。
     主语（`subject`）必须是这张 manifest 里画出来的元素。**只认这张面板自己那份渲染**（ADR 0017）：面板过期、或文档里的
-    override 还没画进这份 manifest（`unapplied_overrides`）时整段不判——显示回退借来的 manifest 不产生发现。
+    override 还没画进这份 manifest（`unapplied_overrides`），或 manifest 根本不是自己那份渲染（`manifest_borrowed`）时整段
+    不判——显示回退借来的 manifest 不产生发现。
     与 `preflight.ts` 的 `checkFigureRelations` 同源（golden `relation-*`）。"""
     rel = manifest.get("relations")
     if not isinstance(rel, dict) or rel.get("status") != "ok":
         return
-    if panel.get("stale") or (_num(panel.get("unapplied_overrides")) or 0) > 0:
+    if (
+        panel.get("stale")
+        or panel.get("manifest_borrowed") is True
+        or (_num(panel.get("unapplied_overrides")) or 0) > 0
+    ):
         return
     findings = rel.get("findings")
     if not isinstance(findings, list):
