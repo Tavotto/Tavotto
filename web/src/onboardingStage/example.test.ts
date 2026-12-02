@@ -11,9 +11,9 @@ const EXAMPLES = [
 ]
 
 describe('示例方案的简称', () => {
-  it('按方案第一条待办的标签对上简称；去掉「示例：」前缀也能对上', () => {
+  it('按方案第一条待办的标签原文对上简称（后端给的标签与方案里是同一份原文）', () => {
     expect(shortOf(EXAMPLES, '示例：刻度线改为朝外')).toBe('刻度朝外')
-    expect(shortOf(EXAMPLES, '坐标轴标题改为常规字重')).toBe('标题常规字重')
+    expect(shortOf(EXAMPLES, '坐标轴标题改为常规字重')).toBeNull()
   })
 
   it('对不上、没有清单（旧后端）、没有标签：一律 null（外面退回标题）', () => {

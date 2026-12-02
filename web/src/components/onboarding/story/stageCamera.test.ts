@@ -98,3 +98,13 @@ describe('辅助计算', () => {
     expect(BASE_W).toBe(1280)
   })
 })
+
+describe('舞台地址与语言（StageFrame）', () => {
+  it('地址里带主题与语言；外层语言映射到舞台认得的两套', async () => {
+    const { stageSrc, stageLocaleOf } = await import('./StageFrame')
+    expect(stageSrc('dark', 'en-US')).toBe('/?stage=1&theme=dark&locale=en-US')
+    expect(stageLocaleOf('zh-CN')).toBe('zh-CN')
+    expect(stageLocaleOf('en-US')).toBe('en-US')
+    expect(stageLocaleOf('fr')).toBe('en-US')
+  })
+})

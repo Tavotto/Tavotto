@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { prefersReducedMotion } from '@/lib/motion'
+import { currentLocale } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/store/uiStore'
 import {
@@ -14,7 +16,9 @@ import {
   type Box,
   type Moment,
   type StageCommand,
+  STAGE_LOCALES,
   type StageFocus,
+  type StageLocale,
   type StageProgress,
   type StageTarget,
   type StageTemplate,
@@ -28,7 +32,12 @@ const CAP_W = 1500
 
 
 /** 舞台页地址：同源、同一份构建产物（主入口按查询参数分流，ADR 0229 §2）；外观跟着外面这一扇窗 */
-const stageSrc = (theme: string): string => `/?stage=1&theme=${encodeURIComponent(theme)}`
+/** 舞台的地址：主题与界面语言都放在地址里，舞台在挂界面之前就定下（首条命令到达前不先画一帧别的语言） */
+export const stageSrc = (theme: string, locale: StageLocale): string =>
+  `/?stage=1&theme=${encodeURIComponent(theme)}&locale=${encodeURIComponent(locale)}`
+
+/** 外层此刻的界面语言 → 舞台认得的语言（舞台只有这两套；别的一律按英文） */
+export const stageLocaleOf = (locale: string): StageLocale => ((STAGE_LOCALES as readonly string[]).includes(locale) ? (locale as StageLocale) : 'en-US')
 
 /**
  * 舞台里那扇窗：一个同源 iframe，里面跑的是**真工作台本身**（`/?stage=1` → `onboardingStage/`），不是照着画的一份。
@@ -92,7 +101,10 @@ export function StageFrame({
   // 导出对话框的真位置（舞台报上来的，虚拟坐标）：导出与收尾的镜头按它取景
   const [dialogRect, setDialogRect] = useState<Box | null>(null)
   // 外观跟着外面这一扇窗（深 / 浅 / 跟随系统）；只在挂载时取一次
-  const [src] = useState(() => stageSrc(useUiStore.getState().theme))
+  // 订阅语言变化（引导途中换语言时重新渲染、把新语言带进下一条命令）
+  useTranslation()
+  const locale = stageLocaleOf(currentLocale())
+  const [src] = useState(() => stageSrc(useUiStore.getState().theme, locale))
 
   // 量的是舞台区（画框的父元素）：画框的上、左留白随它算，画框自己的尺寸 = 舞台区 − 留白
   const [inset, setInset] = useState({ l: FRAME, t: FRAME })
@@ -185,9 +197,10 @@ export function StageFrame({
 
   useEffect(() => {
     if (!ready || frozen) return
-    const cmd: StageCommand = { type: STAGE_COMMAND, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, demo, capsRev, realCaps, finale, prefetch }
+    // 每条命令都带外层此刻的语言：引导途中换了界面语言，舞台跟着换
+    const cmd: StageCommand = { type: STAGE_COMMAND, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, demo, capsRev, realCaps, finale, prefetch, locale }
     postToStage(frame.current?.contentWindow, cmd)
-  }, [ready, frozen, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, demo, capsRev, realCaps, finale, prefetch])
+  }, [ready, frozen, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, demo, capsRev, realCaps, finale, prefetch, locale])
 
   // 从对准对话框的镜头退回别的镜头（例如导出 → 助手往回走）：对话框正按它自己的动效收起，镜头先停在原处，
   // 等舞台报对话框已经不在了（最多等 450ms）再移过去；不然对话框会边收边被镜头甩到一边、露出被切掉的半个对话框

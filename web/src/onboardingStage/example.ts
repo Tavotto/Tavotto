@@ -36,12 +36,10 @@ export function exampleKey(): string | null {
   return panel && pj ? `${pj}|${panel.id}|${JSON.stringify(panel.overrides ?? [])}` : null
 }
 
-/** 按方案第一条待办的标签对上示例的简称：先按原文，再按去掉「示例：」前缀之后对；对不上 = null */
+/** 按方案第一条待办的标签对上示例的简称（后端给的标签与方案里的同一份原文，按原文对）；对不上 = null */
 export function shortOf(examples: readonly { label: string; short: string }[] | undefined, label: string | null): string | null {
   if (!examples?.length || !label) return null
-  const bare = (s: string) => s.replace(/^示例[：:]\s*/, '').trim()
-  const hit = examples.find((e) => e.label === label) ?? examples.find((e) => bare(e.label) === bare(label))
-  return hit?.short.trim() || null
+  return examples.find((e) => e.label === label)?.short.trim() || null
 }
 
 const sleep = (ms: number) => new Promise<void>((ok) => window.setTimeout(ok, ms))
