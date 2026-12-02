@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Inspector } from '@/components/inspector/Inspector'
 import { ProjectPicker } from '@/components/ProjectPicker'
 import { useOnboardingStore } from '@/store/onboardingStore'
+import { useTafFlagStore } from '@/store/tafFlagStore'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { TopBar } from '@/components/TopBar'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -96,6 +97,8 @@ const switchTo = async (locale: Locale) => {
 
 describe('ProjectPicker', () => {
   beforeEach(() => {
+    // 本组看护的是「开关关着」的主页文案（叙事句 / 拖放区）；1.0 起缺省为开，这里显式钉成关（开着的版式见 HomeView.taf.test.tsx）
+    useTafFlagStore.setState({ enabled: false, settled: true })
     useProjectStore.setState({ recent: [], project: null })
     useOnboardingStore.setState({ status: 'not_started' })
   })

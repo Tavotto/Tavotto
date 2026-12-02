@@ -9,6 +9,7 @@ import { resolveToolResult, WAITING_NOTICE_MS } from './boot'
 import { McpApp } from './McpApp'
 import { McpProviders } from './McpProviders'
 import { installMcpTransport, seedSession, type OpenFigureResult } from './session'
+import { pinTafFlagOff } from '@/store/tafFlagStore'
 import '@/index.css'
 
 // 图标微动效（ADR 0156）与桌面应用同一份委托
@@ -199,6 +200,8 @@ function Splash({
   )
 }
 
+// 没有后端：「从数据到图」恒为关（缺省的「开」只属于有后端的主界面，见 tafFlagStore）
+pinTafFlagOff()
 createRoot(rootEl).render(
   <StrictMode>
     <ErrorBoundary>
