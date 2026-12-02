@@ -183,6 +183,7 @@ fast gate 关键路径 150 分钟，正好等于 `check_response_timeout`(180) �
 改动另在 Lab 整文件跑相关测试。为什么：六个不同日子各被合并组踢一次，每次白烧约一小时
 （#214、#296、#314、#317、#319、#360、#725、#1587、#1604）。看护：只靠人记。
 2026-11-21 再犯：小实验的新用例按 `/` 比路径尾部，合并组 Windows 分片红、被踢一次，修成两种分隔符都认（#2064）。
+2026-12-01 再犯：新用例用文本模式写数据文件、再按字节比原文，Windows 上换行被写成 `\r\n`，PR 阶段没跑 Windows 后端，合并组 Windows 分片红、被踢一次（#2425）；要按字节比的夹具用 `write_bytes` 或 `newline=""` 写。
 
 **合并组里没有任何 failure 的裸 cancelled，先核 job 时长是否贴着 `timeout-minutes`（错题本 L-114 升级，
 2026-11-24）。** 先读两个 Gate summary 的 `root_failures`（fast gate 的可能为空、根因只在 integration gate 里，

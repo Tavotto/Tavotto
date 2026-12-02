@@ -32,6 +32,35 @@ READ_ONLY_OUTWARD: frozenset[str] = frozenset(
     {"check_package_availability", "search_fix_references", "read_reference"}
 )
 
+#: R 修复会话（`ctx.r_runtime` 非空，ADR 0221 修订 §十二）只开放这些：读报告 / 读文件、两个 R 工具、问与报。
+#: Python 的试运行 / 装包 / 换环境 / 跑命令一律不给——它们会拿 Python 跑 `.R` 或改 Python 环境。
+R_SESSION_TOOLS: frozenset[str] = frozenset(
+    {
+        "read_run_report",
+        "read_file",
+        "list_dir",
+        "find_files",
+        "grep_files",
+        "read_logs",
+        "read_r_environment",
+        "run_r_selftest",
+        "propose_fix",
+        "ask_user",
+        "prepare_diagnostics",
+        "finish",
+    }
+)
+#: 只在 R 修复会话里出现的工具（`rtools.R_TOOLS` 的名字；`tests/test_fix_rtools.py` 对拍）
+R_ONLY_TOOLS: frozenset[str] = frozenset({"read_r_environment", "run_r_selftest"})
+
+
+def offered(name: str, ctx) -> bool:
+    """这个工具在本会话里给不给模型（与档位放行是两件事：档位管「能不能做」，这里管「这类会话用不用得上」）。"""
+    if getattr(ctx, "r_runtime", None) is not None:
+        return name in R_SESSION_TOOLS
+    return name not in R_ONLY_TOOLS
+
+
 #: 这些错误码 = 「被拦」：审计里记 approved_by=blocked
 BLOCKED_CODES = frozenset(
     {
@@ -41,6 +70,7 @@ BLOCKED_CODES = frozenset(
         "env_unknown",
         "needs_approval",  # 需要用户点头而没拿到（没有界面 / 用户说不 / 超时）
         "hard_blocked",  # `run_command` 的硬拦表：问也不给
+        "use_install_tools",  # `run_command` 的装包 / 建环境 / 改 wheel 形状拦截（`installguard`）：这些只走 install_packages / change_python
     }
 )
 
@@ -49,6 +79,17 @@ BLOCKED_CODES = frozenset(
 class FixContext:
     session_id: str
     project_root: Path
+    #: 匿名统计 `ai_fix_session` 的内存计数 `{(工具名, 闭集结果码或 "ok"): 次数}` 与最后一次出错的 `(工具, 码)`（`engine/fixtelemetry`）；不含任何文字
+    tool_tally: dict = field(default_factory=dict)
+    last_error: tuple | None = None
+    #: 真生效的改动（工具名，按时间；回滚清空）与 AI 第一个动手装 / 钉的包 `(规范名, 版本约束)`：同样只供匿名统计，名字过名单才出去
+    fix_tools: list = field(default_factory=list)
+    fix_package: tuple | None = None
+    #: R 修复会话（ADR 0221 修订 §十二）：`{"rscript": 绝对路径, "library": 包库目录或 None}`，由「让 AI 修复」的请求带来、
+    #: 已过 `nativeggplot.resolve_rscript` / `check_library`。非 None 时会话只开放 `R_SESSION_TOOLS`；None = Python 修复会话，看不到 R 工具
+    r_runtime: dict | None = None
+    #: R 探测的执行器 `(command, timeout) -> stdout 文本 | None（超时）`；None = `nativeggplot_setup._run`。测试注入假的，绝不起真 R
+    r_runner: Callable[[list[str], int], str | None] | None = None
     #: 用户主目录；测试里一律给 tmp_path 假主目录，不碰真实的
     home: Path = field(default_factory=Path.home)
     #: 当前项目所用 Python 环境的前缀（可能在主目录外）
@@ -124,6 +165,9 @@ class FixContext:
     #: 环境 id -> 本会话里经用户同意源码构建装上的规范包名（闭集：只由 `install_packages` 的 source_build 成功路径写入）。
     #: 快照把它按环境抄一份，`rollback` 撤回到「用户同意过源码构建的那个版本」时对这些包用同一套授权（不再弹卡）
     source_built: dict = field(default_factory=dict)
+    #: 本会话 install_packages 成功装过 / 升过的包：环境 id → {规范化发行包名}。「刚装的包导入失败 → 试更旧的版本」提示只对它们说；
+    #: 回滚后清空（环境已回到装之前，失败不再算刚装的）。只在内存
+    installed_here: dict = field(default_factory=dict)
     #: `check_package_availability`（outward）：用户本会话已同意过出站查包，之后同会话不再问（ADR 0221 §三）
     package_check_approved: bool = False
     #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
@@ -156,6 +200,8 @@ class FixContext:
     #: 本次调用里用户对卡片的决定（`user` / `denied`），只给执行追踪用；`run_tool` 读完即清
     trace_wait_decision: str | None = None
     step: int = 0
+    #: 本会话里循环是否拉过一次「连续同错」的纠正提示（`FixToolset.on_loop_nudge` 置位；修复会话统计读它）
+    loop_nudged: bool = False
     #: 本会话里真正尝试过的改动次数（会改变执行的档、且没被策略挡下；`prepare_diagnostics` 的闸门读它）
     changes_attempted: int = 0
     #: 试运行记录（ADR 0197 第 1 层）：每次应用试运行一条 `{n, before, after, hint, changes}`，只有形状码与工具名，没有内容
@@ -234,6 +280,31 @@ class FixTool:
     handler: Callable[[FixContext, dict], ToolResult]
     tier: Tier = "observe"
     waits_for_user: bool = False
+
+
+#: 「空值 = 没传」的例外：这些工具的这些可选参数里，显式的空值有独立含义，不能当没传。
+#: `set_run_environment` 的 `set` / `path_prepend` / `dll_dirs`：「给出的字段整个替换该字段，没给的不动」，
+#: 所以 `[]` 是「把这一项清空」（见 `change.set_run_environment`），而不是没传。
+EMPTY_IS_A_VALUE: dict[str, frozenset[str]] = {
+    "set_run_environment": frozenset({"set", "path_prepend", "dll_dirs"}),
+}
+
+
+def _is_empty_value(value: object) -> bool:
+    return (
+        value is None
+        or (isinstance(value, str) and not value.strip())
+        or (isinstance(value, (list, dict)) and not value)
+    )
+
+
+def drop_empty_optionals(tool: FixTool, args: dict) -> dict:
+    """可选参数传了空值（`null` / `""` / `[]` / `{}`）一律按没传处理（评测 2026-12-01：模型常给可选项填空值，
+    `install_packages(allow_source_build=[])` 被逐次拒成 `bad_arguments` 直至 `tool_error_loop`）。
+    必填键不动（空的必填值要走工具自己的校验）；`0` / `false` 不算空。返回新 dict，不改入参。"""
+    required = set(tool.schema.get("required") or ())
+    keep = EMPTY_IS_A_VALUE.get(tool.name, frozenset())
+    return {k: v for k, v in args.items() if k in required or k in keep or not _is_empty_value(v)}
 
 
 def ok(text: str, summary: str = "", *, compact: str | None = None) -> ToolResult:

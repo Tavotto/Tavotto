@@ -1164,6 +1164,14 @@ def cases() -> list[dict]:
                 panel=panel,
             )
         )
+    # manifest 是显示回退借来的（面板没有 override、unapplied_overrides 为 0 也拦得住）
+    out.append(
+        _rel_case(
+            "relation-borrowed-manifest-skipped",
+            [_finding("condition-style-mismatch", LINE)],
+            panel={"manifest_borrowed": True},
+        )
+    )
     for label, rel in (
         ("not-a-dict", [1, 2]),
         ("findings-not-a-list", {"version": 1, "status": "ok", "findings": {"check": "x"}}),
@@ -1322,6 +1330,92 @@ def cases() -> list[dict]:
                     ),
                 ],
                 extra=[cbar, _el("axes_1", "axes"), ylab],
+                profile_id=pid,
+            )
+        )
+
+    # 9n（第 3 期）：标注越界一条 certain 进面板（hidden / outside 两种文案，props 恰好一个才收）；
+    #     指向空白、显著性错位只给助手——即使标成 certain 也不在 RELATION_CHECKS 里，不折叠
+    arrow = _el("axes_0.texts_2.arrow", "arrow_patch")
+    xy_vals = {"x": "10", "y": "4"}
+    out.append(
+        _rel_case(
+            "relation-annotation-outside-certain",
+            [
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0",
+                    other="axes_0.texts_1.arrow",
+                    props=("hidden",),
+                    values=xy_vals,
+                    text="peak",
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("outside",),
+                    values=xy_vals,
+                    text="",
+                ),
+                # 两种都写了、或不在闭集：不收
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("hidden", "outside"),
+                    values=xy_vals,
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("far",),
+                    values=xy_vals,
+                ),
+                _finding(
+                    "annotation-target-outside",
+                    "axes_0.texts_2.arrow",
+                    props=("outside",),
+                    values=xy_vals,
+                    conf="inferred",
+                ),
+            ],
+            extra=[arrow],
+        )
+    )
+    out.append(
+        _rel_case(
+            "relation-phase3-facts-no-report",
+            [
+                _finding(
+                    "annotation-target-blank",
+                    "axes_0.texts_2.arrow",
+                    props=(),
+                    values={**xy_vals, "gap": 0.3},
+                    conf="certain",
+                ),
+                _finding(
+                    "significance-marker-misplaced",
+                    "axes_0.texts_2.arrow",
+                    props=("off_group", "below_line"),
+                    values={},
+                    conf="certain",
+                ),
+            ],
+            extra=[arrow],
+        )
+    )
+    for pid in ("free-form-v1", "journal-base-v1"):
+        out.append(
+            _rel_case(
+                f"relation-phase3-severity-{pid}",
+                [
+                    _finding(
+                        "annotation-target-outside",
+                        "axes_0.texts_2.arrow",
+                        props=("outside",),
+                        values=xy_vals,
+                    ),
+                ],
+                extra=[arrow],
                 profile_id=pid,
             )
         )

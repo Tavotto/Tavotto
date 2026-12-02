@@ -190,8 +190,8 @@ SYSTEM_COMPONENT_TOOLS: tuple[FixTool, ...] = (
         "install_system_component",
         "Install ONE system component from Tavotto's built-in, fixed list (never anything else): the Microsoft Visual C++ "
         "runtime on Windows (`vcredist_x64`) or Apple's Command Line Tools on macOS (`xcode_clt`). Use it when a build or "
-        "an import fails because such a component is missing (a result with `needs_system_component`, `DLL load failed` "
-        "naming VCRUNTIME140 / MSVCP140, a missing C compiler on macOS) - NEVER try to install system components with "
+        "an import fails because such a component is missing (a result with `needs_system_component`, an import error "
+        "naming VCRUNTIME140 / MSVCP140, a missing C compiler on macOS; NOT `module_blocked_by_os_policy`) - NEVER try to install system components with "
         "run_command. The only argument is the `id`. The user is asked EVERY time in a prominent card (what, from where, "
         "why, and that the system will show its own authorization dialog); the operating system does the authorization, "
         "Tavotto never sees a password. On Windows the installer is downloaded from Microsoft, its digital signature is "

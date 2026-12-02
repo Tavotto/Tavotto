@@ -93,7 +93,7 @@ order: 260
   （含仓库里其它含柱真脚本的防误报扫描），它重出的 `tests/golden/bar_baseline_real.json`（带那几个 editable 字段）由
   `web/src/lib/preflight.barBaseline.test.ts` 消费。已知会报、规格未裁决的写法（维护者待定，不加特例）：inset 放大图、
   断轴图的上半幅、逐柱循环画的瀑布 / 甘特图（每个容器只有一根柱，天然有「共同基线」）。
-- **`legend-style-mismatch`（图例示意与它代表的曲线 / 柱看得见的样式不一致；维护者 2026-11-28 真机提出，严重度 / 归类 / 1.0 豁免待维护者定，暂登记 warn、`fix: none`、问题面板归 `color`）**：
+- **`legend-style-mismatch`（图例示意与它代表的曲线 / 柱看得见的样式不一致；维护者 2026-11-28 真机提出，严重度 / 归类 / 1.0 豁免待维护者定，暂登记 warn、问题面板归 `color`；`fix: user_choice`——单项按钮「让图例跟随曲线」（ADR 0219 §四）：删该项 `handle_*` 并写 `binding = follow_source`，与检查器「恢复跟随」共用 `legendModel.followSourcePlan`，只在 `legend_entry.source_gid` == `legend_style_source`（写入后跟随的就是核实的那条曲线）且该项有 `binding` 字段时给，由 `validation.buildIssue` 校验；不进批量）**：
   **只在确证来源时判**（ADR 0219 §一「两档把握」，#2342 维护者实测：独立设计的绿色 `Blank` 代理图例被当成错、建议跟随蓝色曲线）：
   确证 = `figcapture.install_legend_capture` 在图例创建时记下这一项**实际传入**的 handle 对象，且它按对象身份恰好是同一坐标轴（`fig.legend` 为所属 (Sub)Figure）里已登记、
   确实画在坐标轴上的系列（`legendmodel.bind_verified_sources`，写 `verified_sources` / `verified_gids`）。`legend_entry.source_gid` /
@@ -152,8 +152,7 @@ order: 260
   **图例只有一份判据**：关系层不另比样式、不另出发现，`legend-style-mismatch` 照上面那条。
   `errorbar-color-mismatch` / `condition-style-mismatch`（suggestion）的**判据只在 worker**；**两侧预检只折叠、不重算**：
   `preflight._check_figure_relations` ↔ `preflight.ts` `checkFigureRelations` 只收 `RELATION_CHECKS` 里、`certain`、主语画出来的发现；
-  面板 `stale` 或 `unapplied_overrides > 0`（显示回退借来的 manifest，ADR 0017）整段不判（已知漏洞：面板没有 override、
-  显示回退借的是同文件另一变体时这道门拦不住；`legend-style-mismatch` 不收 `panel`，同样不拦）。`condition-style-mismatch` 目前
+  面板 `stale`、`unapplied_overrides > 0`、或 `manifest_borrowed`（manifest 不是面板自己那份渲染，显示回退借来的，ADR 0017；`panelSpec` 里按 `byKey[renderKeyOf]?.manifest !== panelRender().manifest` 算，缺席 = false）整段不判（`legend-style-mismatch` 不收 `panel`，不受此拦）。`condition-style-mismatch` 目前
   worker 只产 `inferred`，折叠路径与文案先就位、不进问题面板。文案 key `errorbarColorMismatch` / `conditionStyleMismatch<Prop>`
   （`RELATION_PROPS` 闭集），golden `relation-*`。问题面板归 `color`，两条都 `fix: none`。事实块：图例不一致行是
   `figure_facts.legend_mismatch_facts`（原样），`relation_facts` 补误差线 / 跨子图几行与否定句（只对真比过的项说，截断 / unknown 不说），
@@ -167,6 +166,12 @@ order: 260
   同样只折叠、golden `relation-colorbar-*` / `relation-twin-*` / `relation-phase2-*`。`colorbar-range-differs`（同名色条范围不一）、
   `axis-unit-missing`、`panel-label-inconsistent` 只给事实块：前两类不一致进关系段，双轴归属（`figure_facts.twin_axis_facts`）是中性事实，
   排在版面事实**之后**、额度不够先省它；色条全部比过且都覆盖数据时关系段说一句否定事实。
+- **关系层第 3 期（ADR 0219，V-017）**：`figrelations.build` 再认两种——标注箭头 ↔ 目标（只看有箭头、`xycoords="data"`、直角坐标轴的注释）与
+  显著性标记 ↔ 组。进问题面板的只有 `annotation-target-outside`（`certain`，suggestion，`RELATION_PROPS` = `hidden` / `outside` 恰好一个；
+  `hidden` 用 Matplotlib 自己的 `_check_xy`，主语是所在子图、箭头记 `other`；文案 key `annotationTarget{Hidden,Outside}`，同面板并条时取 hidden），
+  golden `relation-annotation-*` / `relation-phase3-*`。`annotation-target-blank`（指向空白）与 `significance-marker-misplaced`（`off_group` / `below_line`）
+  只给事实块；推断关系 `annotation->target`、`significance->groups`（带 `side`）只进 `relations`，不联动、不进面板。像素距离共用 `MAX_MATCH_POINTS` 预算，
+  量不了的坐标区（图像、网格、等值线）不判空白。
 - 文档里存**绑定 + 绑定那一刻的规则全文快照**（`FigureDocument.profile`，可选，
   schema 仍是 2）：`{id, journal?, snapshot?, snapshotVersion?, follow?}`。ADR 0029
   之前这里只存 `{id, journal}`，于是改一次全局规范，上个月定稿的图会**悄悄换一套

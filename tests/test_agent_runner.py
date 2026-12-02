@@ -1054,11 +1054,58 @@ class TestBudgets:
         res, _ = run_demo(cand, {"turns": [{"text": "x"}]}, limits=tools.Limits(max_seconds=-1))
         assert (res.reason, res.detail, res.turns) == ("budget", "time", 0)
 
-    def test_same_tool_error_three_times_stops(self, cand):
+    def test_same_tool_error_six_times_stops_after_one_nudge(self, cand):
         bad = {"tool_calls": [{"name": "read_file", "args": {"path": "../secret.txt"}}]}
-        res, events = run_demo(cand, {"turns": [bad] * 5})
-        assert (res.reason, res.detail, res.turns) == ("tool_error_loop", "path_outside", 3)
+        res, events = run_demo(cand, {"turns": [bad] * 9})
+        # 第 3 次连错 → 拉一把（不停）；清零后再连错 3 次 → 才停
+        assert (res.reason, res.detail, res.turns) == ("tool_error_loop", "path_outside", 6)
+        assert res.loop_nudges == 1 and done(events)["loop_nudges"] == 1
         assert done(events)["ok"] is False
+
+    def test_first_loop_condition_nudges_and_model_recovers(self, cand):
+        bad = {"tool_calls": [{"name": "read_file", "args": {"path": "../secret.txt"}}]}
+        good = {"tool_calls": [{"name": "list_dir", "args": {}}]}
+        seen: list[list[str]] = []
+
+        class Spy(loop.DemoModel):
+            def complete(self, *, history, **kw):
+                seen.append([r.content for m in history if m.role == "tool" for r in m.results])
+                return super().complete(history=history, **kw)
+
+        model = Spy({"turns": [bad, bad, bad, good, {"text": "done"}]})
+        res, events = run_demo(cand, {}, model=model)
+        assert (res.ok, res.reason, res.turns, res.loop_nudges) == (True, "completed", 5, 1)
+        nudged = [c for c in seen[-1] if "Tavotto runtime: the same call" in c]
+        assert len(nudged) == 1
+        # 提示只含工具名 + 错误码 + 固定指引，不含模型给的参数 / 路径
+        text = nudged[0].split("\n\n")[-1]
+        assert text.startswith(
+            "Tavotto runtime: the same call to read_file keeps failing with error code path_outside"
+        )
+        assert "secret.txt" not in text and FILE_CANARY not in text
+        # 提示接在第 3 次失败那条结果上，前两条没有
+        assert sum("Tavotto runtime: the same call" in c for c in seen[2]) == 0
+        assert PROMPT_CANARY not in json.dumps(events)
+
+    def test_unknown_tool_name_is_not_echoed_in_nudge(self, cand):
+        bad = {"tool_calls": [{"name": "SECRET_TOOL_NAME", "args": {}}]}
+        seen: list[str] = []
+
+        class Spy(loop.DemoModel):
+            def complete(self, *, history, **kw):
+                seen.extend(r.content for m in history if m.role == "tool" for r in m.results)
+                return super().complete(history=history, **kw)
+
+        run_demo(cand, {}, model=Spy({"turns": [bad] * 4 + [{"text": "x"}]}))
+        assert any(
+            "same call to unknown keeps failing with error code unknown_tool" in c for c in seen
+        )
+        assert not any("SECRET_TOOL_NAME" in c for c in seen)
+
+    def test_nudge_does_not_lift_turn_budget(self, cand):
+        bad = {"tool_calls": [{"name": "read_file", "args": {"path": "../secret.txt"}}]}
+        res, _ = run_demo(cand, {"turns": [bad] * 20}, limits=tools.Limits(max_turns=4))
+        assert (res.reason, res.turns) == ("max_turns", 4)
 
     def test_different_or_interrupted_errors_do_not_count(self, cand):
         bad = {"tool_calls": [{"name": "read_file", "args": {"path": "../secret.txt"}}]}

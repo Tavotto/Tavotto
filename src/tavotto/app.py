@@ -947,6 +947,7 @@ def _worker_error_payload(exc, stage: str = "", *, figure_snapshot_invalidation=
         engine_pool.IMPORT_FOLDER_UNREADABLE_CODE,
         engine_pool.IMPORT_FOLDER_ABI_CODE,
         engine_pool.IMAGE_FORMAT_MISMATCH_CODE,
+        engine_pool.OS_POLICY_BLOCKED_CODE,
         engine_figcapture.EXPORT_RASTER_TOO_LARGE_CODE,
         engine_pool.SCRIPT_SOURCE_MISSING_CODE,
     ):
@@ -11934,6 +11935,49 @@ def api_native_edit():
         return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_EDIT_RENDER_FAILED))
 
 
+#: Windows 上「目标正被别的句柄打开」的三种错误码：5 拒绝访问 / 32 共享冲突 / 33 锁冲突。
+_NATIVE_REGISTER_SHARING_WINERRORS = (5, 32, 33)
+_NATIVE_REGISTER_ATTEMPTS = 12
+
+
+def _register_native_capture(figures_dir, script: str, stems) -> None:
+    """把这次 R 取图登记进 `tavotto_registry.json`；Windows 共享冲突时有界重试（#2464）。
+
+    注册表随图库放在项目目录里，Windows 上杀毒扫描、另一个 Tavotto 进程读它时，`os.replace`
+    会短暂被拒（WinError 5/32/33）。旧文件不坏，但这一次取图会整次失败、会话被关掉。
+
+    重试的是**整段读-改-写**，不是只重放那次 replace：每次都在项目锁里重新读注册表、重新并入
+    本次的图再写——中间若有别的进程改过注册表，它的改动会被并进来，不会被这次重试盖掉
+    （ADR 0140 §九 不许共享层盲目重试的原因正在这里）。只认这三种错误码，总时长约 1 秒，
+    仍失败就把最后那个错误原样抛出去。这里只管 `/build` 的这一处登记，不改 `atomicio`。
+    """
+    delay = 0.005
+    for attempt in range(1, _NATIVE_REGISTER_ATTEMPTS + 1):
+        try:
+            engine_discover.register(figures_dir, script, stems, entry="__main__", append=True)
+            return
+        except engine_atomicio.AtomicWriteError as exc:
+            winerror = getattr(exc.__cause__, "winerror", None)
+            if (
+                exc.code != "replace_failed"
+                or not isinstance(exc.__cause__, PermissionError)
+                or winerror not in _NATIVE_REGISTER_SHARING_WINERRORS
+                or attempt == _NATIVE_REGISTER_ATTEMPTS
+            ):
+                LOG.error(
+                    "原生取图登记写入失败（第 %d 次，winerror=%s）: %s",
+                    attempt,
+                    winerror,
+                    exc.message,
+                )
+                raise
+            LOG.warning(
+                "原生取图登记被占用（第 %d 次，winerror=%s），重读注册表后重试", attempt, winerror
+            )
+            time.sleep(delay)
+            delay = min(delay * 1.6, 0.15)
+
+
 def _build_native_session(session, *, register_ggplot=False):
     try:
         resp = session.ensure_built()
@@ -11956,9 +12000,7 @@ def _build_native_session(session, *, register_ggplot=False):
         if register_ggplot:
             try:
                 ctx = current_ctx()
-                engine_discover.register(
-                    ctx.path, session.target_display, session.stems, entry="__main__", append=True
-                )
+                _register_native_capture(ctx.path, session.target_display, session.stems)
                 refresh_project(ctx, reason="probe", allow_static_merge=False)
             except (OSError, ValueError, engine_refresh.RefreshError):
                 if session.owned is None:
@@ -12542,6 +12584,7 @@ _OBSERVED_RENDER_ERRORS = frozenset(
         "script_input_timeout",
         "output_folder_read_only",
         "interpreter_cache_denied",
+        "module_blocked_by_os_policy",
         "safe_file_operation_blocked",
     }
 )
@@ -14837,6 +14880,8 @@ def _change_plan_compute(
             raise ec.PlanFailure("change_plan_figure_changed")
         # 改成对数轴而下限 ≤ 0：候选里一并把下限改成正数（卡片再问用户要不要），免得出一张坍掉的图
         proposal = ec.require_log_lower_limits(proposal, start_man)
+        # 改一个系列的颜色 / 标记 / 线型：图例示意、误差线、同名系列作为联动行并进同一组（ADR 0219 §五）
+        proposal = ec.link_changes(proposal, start_man)
         cand, proposal = ec.candidate_patches(start, proposal, start_man)
         # 上一版没被批注改掉的组带进来，再与批注的组一起相对 B0 现算（`realize` 里合并：批注的改动因 warning 被拿掉时，被它顶掉的上一版那条要回来）
         carry = (lambda p: ec.carried_groups(prev, p)) if prev is not None else None
@@ -17773,6 +17818,7 @@ def api_ai_fix():
             endpoint=(conn["provider_id"], conn["model"], conn["base_url"])
             if conn is not None
             else None,
+            cli_agent=cli_agent or "",
             report=lambda: _session_report(ctx, fix_box["sess"]),
             redactor=redactor,
             audit=engine_fixsession.AuditLog(),
@@ -17783,6 +17829,113 @@ def api_ai_fix():
                 **_fix_application_verification(ctx, fix_box, desktop=_desktop_initiated()),
                 "on_input_remap_changed": _fix_remap_notifier(ctx),
             },
+        )
+    except engine_fixsession.FixError as exc:
+        if exc.code == "fix_busy":
+            return jsonify({"ok": False, "reason": "ai_fix_busy"})
+        return _fix_error(exc)
+    return jsonify({"ok": True, "fix_id": fx.id})
+
+
+#: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）→ 允许带的参数：只有 R 环境类的失败（与界面的「让 AI 修复」同一批，
+#: `nativeggplot_setup.R_ENVIRONMENT_FAILURES`）；别的码不透给模型，只留原文
+def _r_fix_codes() -> dict[str, tuple[str, ...]]:
+    from .engine import nativeggplot_setup
+
+    return dict(nativeggplot_setup.R_ENVIRONMENT_FAILURES)
+
+
+@app.post("/api/ai/fix/r")
+def api_ai_fix_r():
+    """「用 R 运行」失败后的「让 AI 修复」（ADR 0221 修订 §十二-1）。body：`{script, rscript?, library?, error?, locale?}`——
+    项目相对的 R 脚本、对话框里选的 Rscript / 包库（与 `/api/native/ggplot2` 同一份校验）、失败的 `{code, message, params}`。
+
+    起一个 **R 修复会话**：工具只有 `R_SESSION_TOOLS`（看 R 环境、R 自检、读文件、问与报），不跑用户脚本、不装、不删。
+    只认桌面发起（与 ggplot2 端点同一道门：它会起用户选的 Rscript）。返回形状同 `/api/ai/fix`。"""
+    from .engine import nativeggplot
+
+    refused, body = _ggplot_setup_gate({"script", "rscript", "library", "error", "locale"})
+    if refused is not None:
+        return refused
+    ctx = current_ctx()
+    root = str(ctx.path)
+    script_abs = _ggplot_project_script(root, body.get("script"))
+    if script_abs is None:
+        return jsonify({"code": "bad_request", "error": "Select a project R script."}), 400
+    conn = engine_fixsession.connection()
+    cli_agent = engine_fixsession.cli_agent() if conn is None else None
+    if conn is None and cli_agent is None:
+        return jsonify({"ok": False, "reason": "ai_fix_unavailable"})
+    raw_rscript = body.get("rscript")
+    if raw_rscript is not None and not isinstance(raw_rscript, str):
+        return jsonify({"code": "bad_request", "error": "Invalid Rscript path."}), 400
+    try:
+        rscript = nativeggplot.resolve_rscript(raw_rscript or None)
+    except engine_runcodes.RunError:
+        # 找不到 / 不是 Rscript：照样起会话（多半就是要修这个），工具调用时如实报 `interpreter_not_executable`
+        rscript = raw_rscript if raw_rscript and os.path.isabs(raw_rscript) else None
+    library = body.get("library") or None
+    facts: dict = {}
+    try:
+        nativeggplot.check_library(library)
+    except ValueError:
+        # 选的包库没了 / 不是目录：多半正是这次失败的原因；不带进会话（不让工具碰它），只告诉模型
+        library, facts["chosen_library_unusable"] = None, True
+    error = body.get("error") if isinstance(body.get("error"), dict) else {}
+    allowed = _r_fix_codes()
+    code = error.get("code") if error.get("code") in allowed else None
+    params = error.get("params") if isinstance(error.get("params"), dict) else {}
+    message = error.get("message") if isinstance(error.get("message"), str) else ""
+    report_error = {
+        **({"code": code} if code else {}),
+        **({"message": message[:2000]} if message else {}),
+        **(
+            {
+                "params": {
+                    k: params[k][:200] for k in allowed[code] if isinstance(params.get(k), str)
+                }
+            }
+            if code
+            else {}
+        ),
+    }
+    report = {
+        "phase": "failed",
+        "kind": "native_r",
+        **({"outcome": {"code": code}} if code else {}),
+        **({"error": report_error} if report_error else {}),
+        **({"facts": facts} if facts else {}),
+    }
+    # 与 `_ggplot_project_script` 同一把尺子（解析过的真实路径），符号链接的项目也得到项目相对路径
+    script = Path(os.path.relpath(script_abs, os.path.realpath(root))).as_posix()
+    if conn is not None:
+        model, redactor = engine_fixsession.build_model(conn)
+        cli = None
+    else:
+        model, redactor = None, engine_fixsession.NO_REDACTION
+        cli = engine_fixsession.cli_launcher(
+            cli_agent,
+            callback_url=f"http://127.0.0.1:{request.environ.get('SERVER_PORT') or '5089'}",
+            project_root=ctx.path,
+        )
+    try:
+        fx = engine_fixsession.SESSIONS.start(
+            scope=ctx.id,
+            prep_session_id=f"r:{script}",
+            script=script,
+            project_root=ctx.path,
+            model=model,
+            cli=cli,
+            endpoint=(conn["provider_id"], conn["model"], conn["base_url"])
+            if conn is not None
+            else None,
+            cli_agent=cli_agent or "",
+            report=lambda: report,
+            redactor=redactor,
+            audit=engine_fixsession.AuditLog(),
+            script_path=Path(script_abs),
+            locale=body.get("locale"),
+            ctx_kwargs={"r_runtime": {"rscript": rscript, "library": library}},
         )
     except engine_fixsession.FixError as exc:
         if exc.code == "fix_busy":
@@ -19283,6 +19436,14 @@ def _native_preparation_runner(pl, before_retry=None):
         )
         if foreign is not None:
             raise foreign
+        # Windows 的系统安全策略拦下了编译扩展（TVD-4H2M）：与 safe 同一个稳定码
+        blocked = engine_pool.os_policy_block_error(
+            str(error.get("message") or "脚本运行出错"),
+            str(error.get("traceback") or ""),
+            error,
+        )
+        if blocked is not None:
+            raise blocked
         unreadable = engine_pool.unreadable_folder_error(
             str(error.get("message") or "脚本运行出错"),
             str(error.get("traceback") or ""),
@@ -19377,6 +19538,14 @@ def _native_run_error(session):
         )
         if mismatch is not None:
             return mismatch
+        # 脚本开头的 import 就被系统安全策略拦下（TVD-4H2M）：同样到不了屏障，事实随 exit 带来，与屏障出口同一个稳定码
+        getter = getattr(session, "os_policy_block", None)
+        fact = getter() if callable(getter) else None
+        blocked = engine_pool.os_policy_block_error(
+            str(failure), tail, {"os_policy_block": fact} if fact else None
+        )
+        if blocked is not None:
+            return blocked
     category = getattr(session, "exception_category", None)
     if failure.code == engine_pool.SCRIPT_ERROR_CODE and category:
         failure.extra["exception_category"] = category

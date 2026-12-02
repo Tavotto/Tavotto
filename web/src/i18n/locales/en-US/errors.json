@@ -379,6 +379,10 @@
     "import_folder_unreadable": "The script loads a folder outside the project, “{{folder}}”, that this account can’t read. Grant this account read access to it, or take it off the script’s search path, then try again; switching Python environments won’t help.",
     "image_format_mismatch": "This image is really a {{actual}} image that was saved with a .{{ext}} name. Replace it with a real {{claimed}} file and run again.",
     "image_format_mismatch_file": "{{file}} is really a {{actual}} image that was saved with a .{{ext}} name. Replace it with a real {{claimed}} file and run again.",
+    "module_blocked_by_os_policy": "A Windows application control policy blocked a component from loading, so the script cannot run.",
+    "module_blocked_by_os_policy_module": "A Windows application control policy blocked “{{module}}” from loading, so the script cannot run.",
+    "module_blocked_by_os_policy_group": "A Windows Group Policy blocked a component from loading, so the script cannot run.",
+    "module_blocked_by_os_policy_group_module": "A Windows Group Policy blocked “{{module}}” from loading, so the script cannot run.",
     "import_folder_abi_mismatch": "The script’s own “{{folder}}” folder was installed for Python {{abi}}, which doesn’t match this environment (Python {{current}}). Choose “Skip this folder and rerun”; there’s no need to change Python.",
     "path_ignore_token_invalid": "This request has expired. Run the script again.",
     "path_ignore_rejected": "Tavotto can’t skip this folder. Nothing was changed.",
@@ -1117,7 +1121,9 @@
     "colorbarRangeClippedBoth": "The color scale spans {{vmin}}–{{vmax}}, but the data span {{dataMin}}–{{dataMax}}; values beyond it take the end colors and the colorbar has no arrows at either end, so readers cannot tell the data are clipped.",
     "colorbarRangeClippedMax": "The data reach {{dataMax}}, above the color scale maximum of {{vmax}}; values beyond it take the end color and the colorbar has no arrow at the top, so readers cannot tell the data are clipped.",
     "colorbarRangeClippedMin": "The data go down to {{dataMin}}, below the color scale minimum of {{vmin}}; values beyond it take the end color and the colorbar has no arrow at the bottom, so readers cannot tell the data are clipped.",
-    "twinAxisColorMismatch": "This axis is {{axis}}, the same as data on the other axis, while its own data is {{series}}; readers may read the other series against this axis."
+    "twinAxisColorMismatch": "This axis is {{axis}}, the same as data on the other axis, while its own data is {{series}}; readers may read the other series against this axis.",
+    "annotationTargetHidden": "The annotation points outside the axis range, so it (text and arrow) is not drawn.",
+    "annotationTargetOutside": "The arrow points outside the axis range, not at any data in the plot."
   },
   "problems": {
     "dpiJournalSourceUnverified": "The journal source for this threshold is not verified in the current snapshot",
@@ -1166,6 +1172,7 @@
       "column": "Set to {{name}} width {{mm}} mm",
       "columnMax": "Set to {{name}} (max {{mm}} mm)",
       "double": "Set to double-column width {{mm}} mm",
+      "legendFollowSource": "Make the legend follow the curve",
       "single": "Set to single-column width {{mm}} mm"
     },
     "fixing": "Fixing…",
@@ -1270,6 +1277,7 @@
       "tick-direction": "Tick direction off spec",
       "tick-label-count": "Too many tick labels",
       "twin-axis-color-mismatch": "Axis color doesn't match its data",
+      "annotation-target-outside": "Annotation points outside the axes",
       "unapplied-override": "Edits not applied"
     },
     "unit": {

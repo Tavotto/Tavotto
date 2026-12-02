@@ -1,5 +1,5 @@
 import type { PanelInfo } from './api'
-import { matchesRequestIdentity, panelRender, type PanelRender } from '@/store/renderStore'
+import { matchesRequestIdentity, panelRender, renderKeyOf, type PanelRender } from '@/store/renderStore'
 import { formatMessage, msg, type UiMessage } from '@/i18n'
 import { PROOF_KIND } from './brand'
 import {
@@ -177,6 +177,12 @@ export interface PreflightPanelSpec {
   stale: boolean
   render_error: string | null
   unapplied_overrides: number
+  /**
+   * `manifest` 不是这张面板自己那份渲染，而是显示回退借来的（同文件另一变体 / 另一个面板，ADR 0017）。
+   * 与 `unapplied_overrides` 互补：面板没有 override 时后者恒为 0，拦不住借来的。缺席 = false（旧输入兼容）。
+   * 目前只有关系发现（`checkFigureRelations`）读它；同源对：`engine/preflight.py` 的 `_check_figure_relations`。
+   */
+  manifest_borrowed?: boolean
   hidden: boolean
 }
 
@@ -966,12 +972,14 @@ export const RELATION_CHECKS = [
   'condition-style-mismatch',
   'colorbar-range-clipped',
   'twin-axis-color-mismatch',
+  'annotation-target-outside',
 ] as const
 /** 每条检查认的属性闭集（也是文案 key 的后缀；与 `preflight.py` 的 `RELATION_PROPS` 同值） */
 export const RELATION_PROPS: Record<string, readonly string[]> = {
   'condition-style-mismatch': ['color', 'marker'],
   'colorbar-range-clipped': ['min', 'max'],
   'twin-axis-color-mismatch': ['label', 'ticks'],
+  'annotation-target-outside': ['hidden', 'outside'],
 }
 // 跨子图同一条件的文案键写成字面量（不拼接）：i18n 死键检查要能看到发射点
 const CONDITION_MISMATCH_KEY: Record<string, 'conditionStyleMismatchColor' | 'conditionStyleMismatchMarker'> = {
@@ -993,7 +1001,8 @@ function relationPair(v: unknown): [string, string] | null {
  * ADR 0219：图的科研关系层的发现**只折叠、不重算**——判据在 worker（`engine/figrelations.py`），前端不移植认关系的逻辑。
  * 只收 `relations.status === 'ok'`、`check` 在 `RELATION_CHECKS` 里、`confidence === 'certain'` 的；主语必须是这张
  * manifest 里画出来的元素。**只认这张面板自己那份渲染**（ADR 0017）：面板过期、或文档里的 override 还没画进这份
- * manifest（`unapplied_overrides`，显示回退借来的就是这样）时整段不判。与 `engine/preflight.py`
+ * manifest（`unapplied_overrides`），或 manifest 根本不是自己那份渲染（`manifest_borrowed`，显示回退借来的
+ * 就是这样）时整段不判。与 `engine/preflight.py`
  * `_check_figure_relations` 同源（golden `relation-*`）。
  */
 function checkFigureRelations(
@@ -1005,7 +1014,7 @@ function checkFigureRelations(
 ): void {
   const rel: unknown = manifest.relations
   if (!isRecord(rel) || rel.status !== 'ok') return
-  if (panel.stale || (num(panel.unapplied_overrides) ?? 0) > 0) return
+  if (panel.stale || panel.manifest_borrowed === true || (num(panel.unapplied_overrides) ?? 0) > 0) return
   const findings = rel.findings
   if (!Array.isArray(findings)) return
   const byGid = new Map<string, ManifestElement>()
@@ -1071,6 +1080,21 @@ function checkFigureRelations(
         gids: [subject],
         detail: { other, props, values: { axis, series: own } },
         worse: props.length,
+      })
+      continue
+    }
+    if (check === 'annotation-target-outside') {
+      const props = rawProps.filter((p): p is string => typeof p === 'string' && allowed.includes(p))
+      if (props.length !== 1) continue
+      // hidden：matplotlib 按 annotation_clip 整条没画；outside：画了，箭头伸出坐标区
+      const hidden = props[0] === 'hidden'
+      const label = typeof rawDetail.text === 'string' ? rawDetail.text : ''
+      sink.add(check, pf(hidden ? 'annotationTargetHidden' : 'annotationTargetOutside', {}), {
+        objectIds: [pid],
+        gids: [subject],
+        detail: { other, props, text: label },
+        // 同一面板两种都有时并成一条：没画出来的那种更严重，文案取它
+        worse: hidden ? 2 : 1,
       })
       continue
     }
@@ -1845,6 +1869,9 @@ function panelSpec(
   route?: ExportRoute | null,
 ): PreflightPanelSpec {
   const r = panelRender(render, o)
+  // manifest 是借来的：自己那份还没画出（或没有 manifest），显示回退给了别的变体 / 面板的那份。
+  // 与 unapplied_overrides 互补——后者在面板没有 override 时恒为 0（ADR 0017）
+  const manifest_borrowed = !!r?.manifest && r.manifest !== render.byKey[renderKeyOf(o)]?.manifest
   return {
     id: o.id,
     name: o.name ?? o.fileId,
@@ -1871,6 +1898,8 @@ function panelSpec(
       o.overrides.length > 0 && !matchesRequestIdentity(o, r?.lastPatches)
         ? o.overrides.length
         : 0,
+    // 只在为真时写键：旧输入 / golden 形状不变
+    ...(manifest_borrowed ? { manifest_borrowed } : {}),
     hidden: !!o.hidden,
   }
 }

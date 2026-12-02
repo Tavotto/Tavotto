@@ -297,6 +297,15 @@ function artifactErrorMsg(err: unknown): UiMessage {
  * 用「这张图片」那一句——同一个码两句话，占位符各自对得上后端给的参数。
  */
 export function backendTextKey(code: string, params?: Record<string, unknown>): string {
+  if (code === 'module_blocked_by_os_policy') {
+    // Windows 的系统安全策略拦下了编译扩展（TVD-4H2M）：组策略与应用程序控制策略各一句，认得出模块名时点名（`_module`）
+    // 四个键都写成完整字面量：拼出来的键在源码里搜不到，死键扫描（tests/test_i18n_dead_keys.py）也认不出它有发射点
+    const named = typeof params?.module === 'string' && !!params.module
+    if (params?.policy === 'group_policy') {
+      return named ? 'backend.module_blocked_by_os_policy_group_module' : 'backend.module_blocked_by_os_policy_group'
+    }
+    return named ? 'backend.module_blocked_by_os_policy_module' : 'backend.module_blocked_by_os_policy'
+  }
   return code === 'image_format_mismatch' && typeof params?.file === 'string' && params.file
     ? 'backend.image_format_mismatch_file'
     : `backend.${code}`
@@ -3769,7 +3778,7 @@ export interface FigureRelations {
     check?: 'consistent' | 'mismatch' | 'mismatch_other_series' | 'differs' | 'clipped' | 'extended' | 'unchecked'
     checked?: boolean
     label?: string
-    /** 双轴（`series->axis`）：这根轴在哪一侧 */
+    /** 双轴（`series->axis`）：这根轴在哪一侧；显著性（`significance->groups`）：横线的左端 / 右端 */
     side?: 'left' | 'right' | 'top' | 'bottom'
   }[]
   findings?: FigureRelationFinding[]
@@ -4710,6 +4719,14 @@ export interface ChangePlanChange {
   after: unknown
   /** 后端自动补的改动（不是模型提的）：`room` = 改完有元素探出图幅，把子图往里挪腾出边距；跟着造成出界的那一组走 */
   auto?: 'room'
+  /**
+   * 改图联动（ADR 0219 §五）：这一行是跟着 `from` 那个系列的 `prop` 一起改的。`via`：`legend` 图例示意、`errorbar` 误差线、
+   * `same_name` 另一子图的同名系列（只按名字对上，`certain: false`）。联动行有自己的勾选 `key`（`g1.l1`），组与它都勾上才写；
+   * `default_off` 的默认不勾（不在 `candidate_patches` 里）。
+   */
+  link?: { from: string; prop: string; via: 'legend' | 'errorbar' | 'same_name'; certain: boolean }
+  key?: string
+  default_off?: boolean
   /** 应用时写进文档的那条 override（进入候选列表、规范化之后） */
   patch: ChangePlanPatch
 }
@@ -5850,6 +5867,22 @@ export type AiFixResponse = { ok: true; fix_id: string } | { ok: false; reason: 
 /** 请求 AI 环境修复（ADR 0148 / 0149）。body：准备会话 id 与脚本（项目相对路径）；带上界面语言，AI 写给用户的话用它 */
 export const requestAiFix = (body: { session_id: string; script: string }) =>
   jsonFetch<AiFixResponse>('/api/ai/fix', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, locale: i18n.language }),
+  })
+
+/** R 修复会话发起时带的东西（ADR 0221 修订 §十二）：项目相对的 R 脚本、对话框里选的 Rscript / 包库、失败的稳定码与原文 */
+export interface AiFixRRequest {
+  script: string
+  rscript?: string
+  library?: string
+  error?: { code?: string; message?: string; params?: Record<string, string> }
+}
+
+/** 「用 R 运行」失败后请求 AI 修 R 环境（`POST /api/ai/fix/r`）；响应形状同 `requestAiFix` */
+export const requestAiFixR = (body: AiFixRRequest) =>
+  jsonFetch<AiFixResponse>('/api/ai/fix/r', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...body, locale: i18n.language }),
@@ -10224,7 +10257,11 @@ export interface PreparationResultError {
     claimed?: string
     actual?: string
     ext?: string
-    /** `interpreter_cache_denied`（TVD-B6MR）：一键「改用自带的 Python」要清哪一层选择；没有 = 失败的就是 Tavotto 自己的解释器，不给按钮 */
+    /** `module_blocked_by_os_policy`（TVD-4H2M）：哪一类系统策略（闭集）、Windows 错误号（字符串）、认得出时的顶层模块名 */
+    policy?: 'app_control' | 'group_policy' | string
+    winerror?: string
+    module?: string
+    /** `interpreter_cache_denied`（TVD-B6MR）/ `module_blocked_by_os_policy`：一键「改用自带的 Python」要清哪一层选择；没有 = 失败的就是 Tavotto 自己的解释器，不给按钮 */
     switch?: 'global' | 'project' | 'both' | string
     /** `tex_*`（TeX 工具链，`texdiag.params_of`）：缺的命令 / 宏包文件名 / LaTeX 报错那一行，有才带 */
     command?: string

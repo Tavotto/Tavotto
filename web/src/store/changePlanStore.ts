@@ -21,7 +21,7 @@ import {
 } from '@/lib/api'
 import { currentStandard } from '@/lib/changePlanStandard'
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
-import { applyGroups, canonicalPatches, effectiveStatus, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
+import { applyGroups, canonicalPatches, checkedKeys, effectiveStatus, initialUnchecked, isDefaultSelection, seedUnchecked, samePatches, toOverrides, type PlanSource } from '@/lib/changePlanApply'
 import { effectiveOverride } from '@/lib/effectiveOverride'
 import { writeChangePlanCache } from '@/lib/changePlanSwitch'
 import type { ChangeGroup } from '@/lib/vectorChanges'
@@ -734,8 +734,9 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         // 再加一条：新一版并进同一张卡（`planId` / `plan` / 两张图换成新版，勾选与已有待办的 key 不变）；回答没有变，卡片不跳
         const e0 = get().entries[key] ?? e
         const prev = versionsOf(e).map((v) => (v.planId === e.planId ? { ...v, unchecked: e.unchecked, answers: e.answers } : v))
-        const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: e0.unchecked, answers: e0.answers }
-        patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, adding: undefined, addingText: undefined, addError: undefined, notice: undefined })
+        const unchecked = seedUnchecked(e0.unchecked, e0.plan, plan)
+        const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked, answers: e0.answers }
+        patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked, adding: undefined, addingText: undefined, addError: undefined, notice: undefined })
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         return
       }
@@ -756,14 +757,14 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           }
           const e0 = get().entries[key] ?? e
           const prev = versionsOf(e0).map((v) => (v.planId === e0.planId ? { ...v, unchecked: e0.unchecked, answers: e0.answers } : v))
-          const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: {}, answers: {}, ...(e0.revisingNotes?.length ? { fromNotes: e0.revisingNotes } : {}) }
-          patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked: {}, answers: {}, notes: notesOf(e0).filter((n) => e0.sentNotes?.[n.id] !== n.text), sentNotes: undefined, revising: undefined, revisingNotes: undefined, reviseError: undefined, notice: stale ? 'revise_stale' : undefined, ...(e.status === 'applied' ? { status: scriptPlan && stale ? ('stale' as const) : ('ready' as const), appliedPartial: undefined, appliedSrc: undefined } : {}) })
+          const rec: PlanVersionRec = { planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan), answers: {}, ...(e0.revisingNotes?.length ? { fromNotes: e0.revisingNotes } : {}) }
+          patch(key, { versions: [...prev, rec], planId, plan, beforeSrc: rec.beforeSrc, afterSrc: rec.afterSrc, unchecked: rec.unchecked, answers: {}, notes: notesOf(e0).filter((n) => e0.sentNotes?.[n.id] !== n.text), sentNotes: undefined, revising: undefined, revisingNotes: undefined, reviseError: undefined, notice: stale ? 'revise_stale' : undefined, ...(e.status === 'applied' ? { status: scriptPlan && stale ? ('stale' as const) : ('ready' as const), appliedPartial: undefined, appliedSrc: undefined } : {}) })
         }
         if ((view as { replay_required?: boolean }).replay_required) replay(e)
         return
       }
       const todoPlan = e.from === 'assistant' && !!plan.todos?.length
-      const records = { versions: [{ planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: {} }], plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after) }
+      const records = { versions: [{ planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan) }], plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after) }
       // 助手来源只给了一段回答（建议、评价，没有可勾的待办）：画成助手正文，不出卡、不落回改脚本 / 聊天（ADR 0214）
       if (e.from === 'assistant' && e.request.mode !== 'script' && adviceOnly(plan)) {
         patch(key, { ...records, status: 'answered', failure: undefined })
@@ -786,8 +787,9 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         return
       }
       patch(key, {
-        versions: [{ planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: {} }],
+        versions: [{ planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan) }],
         plan,
+        unchecked: initialUnchecked(plan),
         beforeSrc: src(plan.preview.before),
         afterSrc: src(plan.preview.after),
         ...(view.code === 'change_plan_empty' && !todoPlan
@@ -1339,11 +1341,14 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         return 'stale'
       }
       if (st !== 'ready' || !panel) return 'failed'
-      const keys = plan.groups.filter((g) => !e.unchecked[g.key]).map((g) => g.key)
-      if (!keys.length) return 'nothing'
-      const target: ChangePlanPatch[] =
-        keys.length === plan.groups.length ? plan.candidate_patches : applyGroups(plan.base_patches, plan.groups, keys)
-      writeOverrides(e.panelId, target, hist('applyChangePlan', { count: keys.length }))
+      const groupsOn = plan.groups.filter((g) => !e.unchecked[g.key]).length
+      if (!groupsOn) return 'nothing'
+      // 联动行（ADR 0219 §五）按自己的勾选：默认勾选 = 方案的 candidate_patches
+      const partial = !isDefaultSelection(plan.groups, e.unchecked)
+      const target: ChangePlanPatch[] = !partial
+        ? plan.candidate_patches
+        : applyGroups(plan.base_patches, plan.groups, checkedKeys(plan.groups, e.unchecked))
+      writeOverrides(e.panelId, target, hist('applyChangePlan', { count: groupsOn }))
       const after = panelOf(e)
       // 写没落下（写入被挡 / 这张图已不在）：不装作应用了
       if (!after || !samePatches(after.overrides, target)) {
@@ -1354,8 +1359,8 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         status: 'applied',
         appliedPatches: canonicalPatches(after.overrides),
         appliedEntry: useDocumentStore.getState().past.at(-1),
-        appliedPartial: keys.length !== plan.groups.length,
-        appliedSrc: keys.length !== plan.groups.length ? opts?.previewSrc : undefined,
+        appliedPartial: partial,
+        appliedSrc: partial ? opts?.previewSrc : undefined,
         notice: undefined,
       })
       set({ dialogKey: null })

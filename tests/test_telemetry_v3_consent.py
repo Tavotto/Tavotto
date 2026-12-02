@@ -165,8 +165,8 @@ def _saved_v3(consent: str) -> None:
     )
 
 
-def test_the_version_is_4_and_the_new_tool_name_is_in_the_closed_set():
-    assert telemetry.CONSENT_VERSION == 4
+def test_the_new_tool_name_is_in_the_closed_set():
+    assert telemetry.CONSENT_VERSION >= 4
     assert "tavotto_list_journals" in telemetry.EVENTS["mcp_tool_call"]["tool"]["values"]
 
 
@@ -195,3 +195,58 @@ def test_a_user_who_declined_at_v3_is_not_reprompted_at_v4(sent):
     pub = telemetry.public_settings()
     assert pub["needs_reconsent"] is False and pub["consent"] == "disabled"
     assert telemetry.capture("mcp_tool_call", LIST_JOURNALS_CALL) is False
+
+
+# ---------------- CONSENT_VERSION 4 -> 5（ADR 0221 修订 §十三-7：ai_fix_session）----------------
+V4_ID = "77777777-8888-4999-8aaa-000000000000"
+FIX_SESSION = {
+    "outcome": "fixed",
+    "reason": "none",
+    "steps": 3,
+    "loop_nudged": False,
+    "provider": "other",
+}
+
+
+def _saved_v4(consent: str) -> None:
+    telemetry._save(
+        {
+            "consent": consent,
+            "consent_version": 4,
+            "ever_enabled": consent == "enabled",
+            "install_id": V4_ID,
+        }
+    )
+
+
+def test_the_version_is_5():
+    assert telemetry.CONSENT_VERSION == 5
+
+
+def test_v4_consent_authorizes_nothing_after_the_v5_upgrade(sent):
+    _saved_v4("enabled")
+    assert telemetry.enabled() is False
+    assert telemetry.capture("ai_fix_session", FIX_SESSION) is False
+    _flush()
+    assert sent == []
+    pub = telemetry.public_settings()
+    assert pub["needs_reconsent"] is True and pub["saved_consent_version"] == 4
+
+
+def test_v5_reconsent_keeps_the_id_and_sends_the_fix_session(sent):
+    _saved_v4("enabled")
+    telemetry.set_consent(telemetry.CONSENT_ENABLED, source="first_run")
+    assert telemetry.install_id() == V4_ID
+    assert telemetry.capture("ai_fix_session", FIX_SESSION) is True
+    _flush()
+    assert [p["event"] for p in sent if p["event"] == "telemetry_enabled"] == [], "不是新用户"
+    assert {p["distinct_id"] for p in sent} == {V4_ID}
+
+
+def test_a_user_who_declined_at_v4_is_not_reprompted_at_v5(sent):
+    _saved_v4("disabled")
+    pub = telemetry.public_settings()
+    assert pub["needs_reconsent"] is False and pub["consent"] == "disabled"
+    assert telemetry.capture("ai_fix_session", FIX_SESSION) is False
+    _flush()
+    assert sent == []

@@ -52,7 +52,11 @@ def free_port() -> int:
 
 class HttpError(Exception):
     def __init__(self, status: int, body: dict):
-        super().__init__(f"HTTP {status}: {body.get('code') or body.get('error')}")
+        # 带上 error 正文：原子写失败的正文里有 WinError 和目标文件，偶发失败只靠一个 code 定位不了（#2464）
+        code, detail = body.get("code"), body.get("error")
+        super().__init__(
+            f"HTTP {status}: {code or detail}" + (f" ({detail})" if code and detail else "")
+        )
         self.status = status
         self.body = body
 

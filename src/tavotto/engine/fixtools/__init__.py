@@ -7,7 +7,7 @@ D1 登记「看」「试」两组；D2a 加「改」组（change.py：装包 / �
 
 from __future__ import annotations
 
-from .. import exectrace, fixmemory as _fixmemory
+from .. import exectrace, fixmemory as _fixmemory, fixtelemetry as _fixtelemetry
 from ..agent_runner.tools import Tool
 from ..agent_runner.wires import ToolResult
 from . import runreport as _runreport
@@ -20,6 +20,8 @@ from .base import (
     TIERS,
     FixContext,
     FixTool,
+    drop_empty_optionals,
+    offered,
 )
 from .candidate import CANDIDATE_TOOLS
 from .change import CHANGE_TOOLS
@@ -30,6 +32,7 @@ from .observe import OBSERVE_TOOLS
 from .packagecheck import PACKAGE_CHECK_TOOLS
 from .readscope import scrub
 from .reference import REFERENCE_TOOLS
+from .rtools import R_TOOLS
 from .syscomponents import SYSTEM_COMPONENT_TOOLS
 from .trial import TRIAL_TOOLS
 
@@ -46,6 +49,7 @@ REGISTRY: dict[str, FixTool] = {
         *IMPORT_PATH_TOOLS,
         *COMMAND_TOOLS,
         *SYSTEM_COMPONENT_TOOLS,
+        *R_TOOLS,
         *ASK_TOOLS,
     )
 }
@@ -69,6 +73,8 @@ STAGE_OF_TOOL: dict[str, str] = {
         )
     },
     **{t.name: "verify" for t in TRIAL_TOOLS},
+    "read_r_environment": "diagnose",
+    "run_r_selftest": "verify",
     "propose_fix": "fix",
     "finish": "finish",
 }
@@ -189,6 +195,7 @@ def run_tool(
     """所有接法共用的调用入口：档位检查 → handler → 脱敏 → 审计。不抛。
 
     执行追踪的 tool_call **只在这里记**（内置执行器与 CLI 经 MCP 都走这一个入口）：父层「等工具返回」不另记一次调用。"""
+    raw_args = args
     ctx.step += 1
     ctx.call_meta = {}
     trace = getattr(ctx, "trace", None) or exectrace.NullTrace()
@@ -199,13 +206,15 @@ def run_tool(
         attributes={"tool": tool.name, "tier": tool.tier},
     )
     ctx.trace_tool_span = span
-    if tool.tier not in ctx.allowed_tiers:
+    if tool.tier not in ctx.allowed_tiers or not offered(tool.name, ctx):
         result = _failed(
             tool.name, "tier_not_allowed", "This tool is not available in this session."
         )
     elif not isinstance(args, dict):
         result = _failed(tool.name, "bad_arguments", "Arguments must be a JSON object.")
     else:
+        # 审计记模型原样发来的（`raw_args`），handler 与后面的「记住做法」读去掉空可选值后的
+        args = drop_empty_optionals(tool, args)
         changes_execution = (
             tool.tier in {"tavotto", "listed", "user_env", "outward"}
             and tool.name not in READ_ONLY_OUTWARD
@@ -234,6 +243,7 @@ def run_tool(
     if result.transcript_content is not None:
         result.transcript_content = scrub(result.transcript_content)
     _remember(ctx, tool.name, result)
+    _fixtelemetry.note_result(ctx, tool.name, result.code if result.is_error else "")
     ctx.trace_tool_span = None
     approved_by = _approved_by(result, ctx)
     if (
@@ -249,7 +259,9 @@ def run_tool(
         if tool.name == "rollback":
             # 回滚撤掉了快照之后的改动：哪些还生效说不准，宁可都不记（Codex #2100 P2）
             ctx.fixes_made.clear()
+            ctx.fix_tools.clear()
         else:
+            ctx.fix_tools.append(tool.name)
             made = _fix_made(tool.name, args)
             if made is not None and made[0] == "launcher" and isinstance(made[1].get("text"), str):
                 ctx.fix_secrets |= _fixmemory.launcher_secrets(made[1]["text"])
@@ -281,7 +293,7 @@ def run_tool(
             step=ctx.step,
             tool=tool.name,
             tier=tool.tier,
-            args=args,
+            args=raw_args,
             approved_by=_approved_by(result, ctx),
             result={"ok": not result.is_error, "code": result.code, "summary": result.summary},
             snapshot=ctx.call_meta.get("snapshot"),
@@ -293,11 +305,16 @@ def run_tool(
     return result
 
 
+def tools_for(ctx: FixContext) -> list[FixTool]:
+    """本会话给模型的工具（注册表顺序）：R 修复会话只给 `R_SESSION_TOOLS`，Python 修复会话不给 R 工具。内置执行器与 CLI 经 MCP 同口径。"""
+    return [t for t in REGISTRY.values() if offered(t.name, ctx)]
+
+
 def build_agent_tools(ctx: FixContext, audit: AuditLog | None = None) -> list[Tool]:
     """注册表 → 内置执行器的工具（`agent_runner.tools.Tool`）。tier 随工具带上，但不会发给模型。"""
     audit = audit if audit is not None else AuditLog()
     tools: list[Tool] = []
-    for ft in REGISTRY.values():
+    for ft in tools_for(ctx):
 
         def handler(args: dict, _ft: FixTool = ft) -> ToolResult:
             return run_tool(_ft, ctx, args, audit)
@@ -323,5 +340,6 @@ __all__ = [
     "FixContext",
     "FixTool",
     "build_agent_tools",
+    "tools_for",
     "run_tool",
 ]

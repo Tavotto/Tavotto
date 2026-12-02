@@ -31,9 +31,10 @@
 import type { ExportRoute } from './exportRoute'
 import { formatMessage, msg, type UiMessage } from '@/i18n'
 import type { Manifest, PanelInfo } from './api'
-import type { PanelRender } from '@/store/renderStore'
+import { exactPanelRender, type PanelRender } from '@/store/renderStore'
 import { figuresOf } from './figuresOf'
-import { fixOptions, fixRoute, planFix } from './issueFix'
+import { fixOptions, fixRoute, LEGEND_FOLLOW_RULE, planFix } from './issueFix'
+import { legendFollowTarget } from './legendModel'
 import { severityOf, type PublicationProfile, type Severity } from './profile'
 import {
   buildOriginalSpec,
@@ -178,14 +179,17 @@ const RULES: Record<
   'log-axis-nonpositive': { category: 'lines', context: 'document', fix: 'none' },
   // V-002 线性轴上柱的基线被截掉：绝不自动修（从 0 起还是改成点图是作者的决定）
   'bar-baseline-truncated': { category: 'lines', context: 'document', fix: 'none' },
-  // 图例示意与它代表的曲线 / 柱样式不一致：只报不修——标记填充 / 描边的显式颜色没有对应的 handle_* 属性，
-  // 已有 handle_* override 的项也不能靠「恢复跟随」一步修好，没有对所有情形都成立的安全目标值；点击定位到那一项
-  'legend-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
+  // 图例示意与它代表的曲线 / 柱样式不一致：没有对所有情形都成立的安全目标值，所以不进 safe_auto（不进「全部修复」）。
+  // 给一颗用户逐条点的单项按钮「让图例跟随曲线」（`user_choice`，ADR 0219 §四）：删图例项上的 handle_* 并写 binding = follow_source
+  // （只写 binding 修不好），与检查器「恢复跟随」共用 `legendModel.followSourcePlan`；只在写入后绑定指向这次核实的同一条曲线时
+  // 才有（`buildIssue` 校验，不满足回 none，点击仍定位到那一项）
+  'legend-style-mismatch': { category: 'color', context: 'document', fix: 'user_choice' },
   // ADR 0219 关系层（结论在 worker，预检只折叠）：「以哪边为准」由作者定，不给一键修复
   'errorbar-color-mismatch': { category: 'color', context: 'document', fix: 'none' },
   'condition-style-mismatch': { category: 'color', context: 'document', fix: 'none' },
   'colorbar-range-clipped': { category: 'color', context: 'document', fix: 'none' },
   'twin-axis-color-mismatch': { category: 'color', context: 'document', fix: 'none' },
+  'annotation-target-outside': { category: 'layout', context: 'document', fix: 'none' },
   // V-011 干涉（真实渲染几何上撞上了）：修法是挪图例 / 重排外边距，要真实渲染裁决、可能放不下
   // （ADR 0051 的保留式规范化），目标值不唯一，不进 safe_auto；`specfix.FIXABLE_RULES` 也不含它们
   'text-overlap': { category: 'layout', context: 'document', fix: 'none' },
@@ -309,7 +313,7 @@ export function validateCanvas(
   assets: Record<string, PanelInfo>,
   render: { byKey: Record<string, PanelRender>; latest: Record<string, string> },
 ): CanvasResult {
-  const result = resultOf(input, documentId, buildSpec(input.doc, assets, render))
+  const result = resultOf(input, documentId, buildSpec(input.doc, assets, render), render)
   // 单图编辑（画布上恰好一张图，隐藏的也计）没有页面：舞台不画页面纸、导出是图本身（ADR 0028 / 0031 §original），
   // 文档里留着的页面尺寸（默认 150 × 100…）与这张图比没有意义——画布摆放类规则（越界 / 页边距 / 重叠）不判，
   // 否则一张没动过的大图一打开就被「超出页面范围」阻断。第二张图进来就是排版，规则原样回来。
@@ -356,15 +360,29 @@ export function validateOriginal(
     input,
     documentId,
     buildOriginalSpec(panel, assets, render, { widthMm: target.widthMm, heightMm: target.heightMm }, target.formats, target.route, target.pad),
+    render,
   )
 }
 
 /** 一份 spec 的求值结果 → 可定位问题。画布范围与原图范围共用，接法只有这一份 */
-function resultOf(input: CanvasInput, documentId: string, spec: PreflightSpec): CanvasResult {
+function resultOf(
+  input: CanvasInput,
+  documentId: string,
+  spec: PreflightSpec,
+  render: { byKey: Record<string, PanelRender>; latest: Record<string, string> },
+): CanvasResult {
   const { doc, canvasId, canvasName, profile } = input
   const raw = runSpec(spec, profile)
   const manifests = new Map(spec.panels.map((p) => [p.id, p.manifest]))
   const manifestOf = (objectId: string) => manifests.get(objectId) ?? null
+  // 修复按钮的目标校验只认**这张面板自己那份渲染**（与文档此刻的 override 对得上）：显示回退借来的别的变体的
+  // manifest 说的是另一张图，据它判「写入后跟随谁」没有意义（ADR 0017）
+  const ownManifestOf = (objectId: string) => {
+    const panel = doc.objects.find((o) => o.id === objectId)
+    const exact = panel?.type === 'panel' ? exactPanelRender(render, panel) : null
+    const m = manifestOf(objectId)
+    return exact && m && exact.manifest === m ? m : null
+  }
   const issues: ValidationIssue[] = []
   for (const item of raw) {
     for (const occ of item.occurrences) {
@@ -376,6 +394,7 @@ function resultOf(input: CanvasInput, documentId: string, spec: PreflightSpec): 
           subjectOf(doc, occ, manifestOf),
           profile,
           doc,
+          occ.objectId ? ownManifestOf(occ.objectId) : null,
         ),
       )
     }
@@ -390,6 +409,7 @@ function buildIssue(
   subject: IssueSubject,
   profile: PublicationProfile,
   doc: FigureDocument,
+  manifest: Manifest | null = null,
 ): ValidationIssue {
   const entry = ruleEntry(item.id)
   const base: ValidationIssue = {
@@ -403,6 +423,12 @@ function buildIssue(
     message: occ.message,
     technicalDetails: occ.detail,
     fixKind: 'none',
+  }
+  if (item.id === LEGEND_FOLLOW_RULE) {
+    // 「让图例跟随曲线」只在写入后图例项跟随的曲线就是这次核实的那一条时才有（ADR 0219 §四）：
+    // 0034 的编辑绑定可能是猜的，不能代替目标校验。通过了才把脚本原样的绑定带进详情，计划据此写
+    const target = legendFollowTarget(manifest, occ.gid ?? '', occ.detail.source_gid)
+    if (target) base.technicalDetails = { ...occ.detail, binding_default: target.bindingDefault }
   }
   // 目录说这条**可能**能修时才去算计划；算不出来就老实回 none——
   // 一颗按了没反应的「修复」按钮比没有按钮更坏

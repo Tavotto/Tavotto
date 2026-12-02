@@ -21,6 +21,7 @@
 | `condition-style-mismatch` | visual | —（V-014，ADR 0219；worker 只产 inferred，暂不进问题面板） |
 | `colorbar-range-clipped` | encoding | —（V-015，ADR 0219 第 2 期） |
 | `twin-axis-color-mismatch` | encoding | —（V-016，ADR 0219 第 2 期） |
+| `annotation-target-outside` | encoding | —（V-017，ADR 0219 第 3 期） |
 
 ### V-001 对数轴上有画不出来的数据
 
@@ -351,6 +352,29 @@
   且读着不像无量纲量（计数、比例、转化率、吸光度、编号……）时作事实；量级对不对单位不判，**不凭取值落在 [0, 1] 猜归一化**。一张图最多 6 根。
 - **子图编号**（`panel-label-inconsistent`）：整张图坐标或轴坐标里的单个字母（可带括号 / 句点）算编号，数据坐标里的不算；≥ 2 个子图、≥ 2 个编号时看
   跳号、重号、顺序与阅读顺序不符（先上后下、先左后右）、大小写 / 括号 / 字号 / 字重不统一。认编号靠文字与位置，所以只给助手；画布编号归一键排版。
+
+### V-017 标注箭头指向坐标范围之外
+
+- **预检 id**：`annotation-target-outside` · **basis**：encoding · **状态**：已实现（ADR 0219 第 3 期）。看护：`tests/test_figure_relations.py`、golden `relation-annotation-*`。
+- **依据**：箭头的作用是把文字连到一个数据点上；目标不在坐标范围里，箭头指不到任何数据。Matplotlib 在默认的 `annotation_clip` 下对目标在坐标区外的数据坐标注释**整条不画**——作者写了标注、图上却没有，且不报错 [推导；Matplotlib `Annotation` 文档 `annotation_clip`]。
+- **两档把握**：`certain`——目标是 `Annotation.xy`、范围是坐标区，都是 Matplotlib 给的；「画没画」直接用它自己的 `_check_xy`（与 manifest 量框同一处判据）。
+- **检测逻辑**：只看有箭头（`arrowprops`）、目标在数据坐标（`xycoords="data"`）、直角坐标轴上的注释。两种（`props` 恰好一个）：
+  `hidden`——默认 clip 下目标在坐标区外，整条没画，主语是所在子图（箭头 / 文字的框是上一次的残影，定位不到），箭头记在另一方；
+  `outside`——`annotation_clip=False` 画出来了，目标超出坐标区 2% 以上，主语是箭头。同一面板两种都有时并成一条，文案取 `hidden`。
+- **不报**：没有箭头的文字注释；目标是别的元素 / 轴分数 / 像素坐标；非直角坐标轴；目标换算不出有限坐标；压在边上 2% 以内（标最后一个点很常见）。独立的 `FancyArrowPatch`（`ax.add_patch`）没有 `Annotation.xy`，不认。
+- **严重度**：suggestion（ADR 0219 §二 的表；升 warn 前过埋缺陷图集评测）· **修复**：none（改 xy 还是放宽范围由作者定；事实块给两种改法，以及确要指到范围外时的 `annotation_clip=False`）。问题面板归 `layout`。
+- **测试**：正常：指在曲线上、压在边上、无箭头、轴分数坐标；错误：默认 clip 越界（hidden）、`annotation_clip=False` 越界（outside）；边界：坐标区里有图像时越界照报、空白不判。
+
+### 只给助手的两类（ADR 0219 第 3 期，`inferred`，不出 issue）
+
+- **标注箭头指向空白**（`annotation-target-blank`）：只问头在目标那端的箭头（`->`、`-|>`、`simple`、`fancy`、`wedge`、只给 `facecolor` / `shrink` 的默认样式）；
+  无头 / 双头 / 括号样式（`-`、`<->`、`|-|`、`]-[`）是标尺、显著性横线，不问。目标点（像素）到坐标区里画出来的东西——线（按线段）、散点（减去标记半径）、
+  柱与形状（在里面算 0）、填充、别的文字——的最近距离超过坐标区短边的 8%（且 ≥ 12 px）、目标又不贴坐标区边时作事实。坐标区里有图像 / 网格 / 等值线 /
+  PatchCollection 这类量不了的东西就不判（整片都可能是数据）。最近的系列明显比第二近的近（≤ 短边 3%、且不到第二近的一半）时另记推断关系 `annotation->target`。
+- **显著性标记错位**（`significance-marker-misplaced`）：`*`–`****`、`ns` / `n.s.`、`p < 0.05` 这类文字，正下方 1.5 个字高内**恰好一条**显著性横线
+  （无图例标签的 2 点水平线、4 点倒 U 括号、或无头 / 括号样式的水平注释箭头）才配对；配不上 / 有歧义不说。两种：`off_group`——坐标区里有 ≥ 2 根竖直柱时，
+  横线有一端没落在任何一根柱上（容差为柱宽的 10%）；`below_line`——文字中心低于横线 0.25 个字高以上（如 `va="top"` 挂在横线下）。两端落在同一根柱上的是柱顶的帽，
+  不是比较横线。箱线图 / 小提琴图 / 散点的「组」认不准，只看 `below_line`。位置按锚点与对齐方式推，不量字形。端点落在柱上的另记推断关系 `significance->groups`（带 `side`）。
 
 ## 评测方法：人为埋缺陷的图集（2026-11-23 立，思路借自 ARS）
 

@@ -31,6 +31,7 @@ from tavotto.engine.fixtools import (
     run_tool,
     trial,
 )
+from tavotto.engine.fixtools.base import R_ONLY_TOOLS
 
 SECRET = "sk-ant-api03-CANARYsecretValue1234567890"
 
@@ -786,6 +787,9 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         # ADR 0221 §九-3：清单内系统组件（细节见 tests/test_system_components.py）
         "install_system_component",
         "ask_user_to_install",
+        # ADR 0221 修订 §十二：只在 R 修复会话里给（细节见 tests/test_fix_rtools.py）
+        "read_r_environment",
+        "run_r_selftest",
         # D2b 的「问与报」组（细节见 tests/test_fixasks.py）
         "propose_fix",
         "ask_user",
@@ -799,6 +803,8 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "try_import",
         "try_run",
         "run_snippet",
+        # 起用户选的 Rscript 跑随应用发行的探测脚本（ADR 0221 修订 §十二）
+        "run_r_selftest",
     }
     assert {t.tier for t in REGISTRY.values()} == {
         "observe",
@@ -844,7 +850,8 @@ def test_build_agent_tools_adapts_registry_and_audits(box):
     audit = AuditLog(box.data / "ai" / "fix_audit.jsonl")
     ctx = make_ctx(box)
     agent_tools = build_agent_tools(ctx, audit)
-    assert [t.name for t in agent_tools] == list(REGISTRY)
+    # Python 修复会话：注册表去掉只给 R 修复会话的工具（R 会话那一套见 tests/test_fix_rtools.py）
+    assert [t.name for t in agent_tools] == [n for n in REGISTRY if n not in R_ONLY_TOOLS]
     assert all(
         isinstance(t, runner_tools.Tool) and t.tier == REGISTRY[t.name].tier for t in agent_tools
     )
@@ -884,7 +891,7 @@ def test_tier_is_never_sent_to_the_model(box):
     specs = [t.spec() for t in build_agent_tools(make_ctx(box), AuditLog(box.data / "a.jsonl"))]
     assert {s.tier for s in specs} == {t.tier for t in REGISTRY.values()}
     assert {s.name: s.waits_for_user for s in specs} == {
-        n: t.waits_for_user for n, t in REGISTRY.items()
+        n: t.waits_for_user for n, t in REGISTRY.items() if n not in R_ONLY_TOOLS
     }
     for name, wire in wires.WIRES.items():
         if name == "demo":

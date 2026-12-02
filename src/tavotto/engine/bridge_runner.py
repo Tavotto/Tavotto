@@ -1782,6 +1782,19 @@ def _foreign_abi_extra(exc: BaseException, args) -> dict:
     return {"foreign_abi_folder": fact, "foreign_abi_folder_private": private} if fact else {}
 
 
+def _os_policy_extra(exc: BaseException, args) -> dict:
+    """脚本失败是不是「Windows 的系统安全策略拒绝装载一个编译扩展」（TVD-4H2M）：是则 `{"os_policy_block": {...}}`。
+    判据在 `bridgeboot.os_policy_block_facts`（与 safe worker 同一份）。带参数运行时模块名可能由 argv 变形而来，
+    这里没有 worker 那份「入口脚本静态 import」的归因，所以带参数就一律不带模块名（只多不少地收）；任何意外都当没有。"""
+    try:
+        fact = bridgeboot.os_policy_block_facts(
+            exc, (lambda _name: False) if args.user_argv else None
+        )
+    except Exception:  # noqa: BLE001
+        return {}
+    return {"os_policy_block": fact} if fact else {}
+
+
 def _image_format_extra(exc: BaseException, args) -> dict:
     """脚本失败是不是「图片内容与扩展名不符」（JPEG 存成 `.png`，TVD-3MWS）。判据在 `bridgeboot.image_format_facts`
     （与 safe worker 同一份）；带参数运行时文件名可能由 argv 变形而来，口径同 worker 的敏感运行；任何意外都当没有。"""
@@ -1908,6 +1921,7 @@ def main(argv: list | None = None) -> int:
             # 跳过之后仍失败、而失败是脚本加进 sys.path 的项目外目录读不了（ADR 0153）：只带目录名
             **_unreadable_folder_extra(exc, args),
             **_foreign_abi_extra(exc, args),
+            **_os_policy_extra(exc, args),
             **_image_format_extra(exc, args),
             **_missing_command_extra(exc, args),
         }
@@ -1969,6 +1983,12 @@ def main(argv: list | None = None) -> int:
             **(
                 {"image_format_mismatch": run.script_error["image_format_mismatch"]}
                 if run.script_error and run.script_error.get("image_format_mismatch")
+                else {}
+            ),
+            # 系统安全策略拦下了编译扩展（TVD-4H2M）：多半是脚本开头的 import，同样到不了屏障，只能随 exit 带走
+            **(
+                {"os_policy_block": run.script_error["os_policy_block"]}
+                if run.script_error and run.script_error.get("os_policy_block")
                 else {}
             ),
         )

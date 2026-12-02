@@ -379,6 +379,10 @@
     "import_folder_unreadable": "脚本加载的项目外文件夹“{{folder}}”读不了（当前账户没有读取权限）。给这个账户开放读取权限，或把它移出脚本的加载路径后重试；换 Python 环境没有用。",
     "image_format_mismatch": "这张图片其实是 {{actual}} 图片，只是扩展名写成了 .{{ext}}，换成真正的 {{claimed}} 文件后再运行。",
     "image_format_mismatch_file": "{{file}} 其实是 {{actual}} 图片，只是扩展名写成了 .{{ext}}，换成真正的 {{claimed}} 文件后再运行。",
+    "module_blocked_by_os_policy": "Windows 的应用程序控制策略阻止了一个组件的加载，脚本因此无法运行。",
+    "module_blocked_by_os_policy_module": "Windows 的应用程序控制策略阻止了“{{module}}”的加载，脚本因此无法运行。",
+    "module_blocked_by_os_policy_group": "Windows 的组策略阻止了一个组件的加载，脚本因此无法运行。",
+    "module_blocked_by_os_policy_group_module": "Windows 的组策略阻止了“{{module}}”的加载，脚本因此无法运行。",
     "import_folder_abi_mismatch": "脚本自带的“{{folder}}”文件夹是为 Python {{abi}} 装的，和当前环境（Python {{current}}）不兼容。选“跳过这个文件夹重跑”即可，不需要换 Python。",
     "path_ignore_token_invalid": "这个请求已经失效，请重新运行一次脚本。",
     "path_ignore_rejected": "Tavotto 不能跳过这个文件夹，没有做任何改动。",
@@ -1114,7 +1118,9 @@
     "colorbarRangeClippedBoth": "色标范围为 {{vmin}}–{{vmax}}，而数据范围为 {{dataMin}}–{{dataMax}}；超出部分显示为端点颜色，色条两端未标出延伸箭头，读者无法看出数据被截断。",
     "colorbarRangeClippedMax": "数据最大值为 {{dataMax}}，高于色标上限 {{vmax}}；超出部分显示为端点颜色，色条上端未标出延伸箭头，读者无法看出数据被截断。",
     "colorbarRangeClippedMin": "数据最小值为 {{dataMin}}，低于色标下限 {{vmin}}；超出部分显示为端点颜色，色条下端未标出延伸箭头，读者无法看出数据被截断。",
-    "twinAxisColorMismatch": "该坐标轴为{{axis}}，与另一坐标轴上的数据相同，而本轴所属数据为{{series}}，可能被误读为另一组数据的坐标轴。"
+    "twinAxisColorMismatch": "该坐标轴为{{axis}}，与另一坐标轴上的数据相同，而本轴所属数据为{{series}}，可能被误读为另一组数据的坐标轴。",
+    "annotationTargetHidden": "标注指向的位置超出了坐标范围，该标注（文字与箭头）因此未被绘制。",
+    "annotationTargetOutside": "箭头指向坐标范围之外的位置，未指向图中的任何数据。"
   },
   "problems": {
     "dpiJournalSourceUnverified": "此阈值的期刊出处未在当前快照中核实",
@@ -1162,6 +1168,7 @@
       "column": "改成{{name}}宽 {{mm}} mm",
       "columnMax": "改成{{name}}（最大 {{mm}} mm）",
       "double": "改成双栏宽 {{mm}} mm",
+      "legendFollowSource": "让图例跟随曲线",
       "single": "改成单栏宽 {{mm}} mm"
     },
     "fixing": "正在修复…",
@@ -1260,6 +1267,7 @@
       "tick-direction": "刻度朝向不符规范",
       "tick-label-count": "刻度标签过多",
       "twin-axis-color-mismatch": "坐标轴颜色与所属数据不一致",
+      "annotation-target-outside": "标注指向坐标范围之外",
       "unapplied-override": "修改还没应用"
     },
     "unit": {

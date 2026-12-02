@@ -42,6 +42,7 @@ figure spec（两侧同源的规范化输入）：
      "missing": bool, "stale": bool,
      "render_error": str|null,
      "unapplied_overrides": int,
+     "manifest_borrowed": bool,      # manifest 不是这张面板自己那份渲染（显示回退借来的，ADR 0017；缺席 = false）
      "hidden": bool
   }],
   "texts":   [{"id": str, "text": str, "size_pt": float, "bold": bool,
@@ -985,12 +986,14 @@ RELATION_CHECKS = (
     "condition-style-mismatch",
     "colorbar-range-clipped",
     "twin-axis-color-mismatch",
+    "annotation-target-outside",
 )
 #: 每条检查认的属性闭集（也是文案 key 的后缀；顺序 = 关系层报告的先后）
 RELATION_PROPS = {
     "condition-style-mismatch": ("color", "marker"),
     "colorbar-range-clipped": ("min", "max"),
     "twin-axis-color-mismatch": ("label", "ticks"),
+    "annotation-target-outside": ("hidden", "outside"),
 }
 _RELATION_KEY_SUFFIX = {"color": "Color", "marker": "Marker"}
 
@@ -1009,12 +1012,17 @@ def _check_figure_relations(
 
     只收 `relations.status == "ok"`、`check` 在 `RELATION_CHECKS` 里、`confidence == "certain"` 的；`inferred` 只给改图助手。
     主语（`subject`）必须是这张 manifest 里画出来的元素。**只认这张面板自己那份渲染**（ADR 0017）：面板过期、或文档里的
-    override 还没画进这份 manifest（`unapplied_overrides`）时整段不判——显示回退借来的 manifest 不产生发现。
+    override 还没画进这份 manifest（`unapplied_overrides`），或 manifest 根本不是自己那份渲染（`manifest_borrowed`）时整段
+    不判——显示回退借来的 manifest 不产生发现。
     与 `preflight.ts` 的 `checkFigureRelations` 同源（golden `relation-*`）。"""
     rel = manifest.get("relations")
     if not isinstance(rel, dict) or rel.get("status") != "ok":
         return
-    if panel.get("stale") or (_num(panel.get("unapplied_overrides")) or 0) > 0:
+    if (
+        panel.get("stale")
+        or panel.get("manifest_borrowed") is True
+        or (_num(panel.get("unapplied_overrides")) or 0) > 0
+    ):
         return
     findings = rel.get("findings")
     if not isinstance(findings, list):
@@ -1098,6 +1106,26 @@ def _check_figure_relations(
                 gids=[subject],
                 detail={"other": other, "props": props, "values": {"axis": axis_c, "series": own}},
                 worse=len(props),
+            )
+            continue
+        if check == "annotation-target-outside":
+            props = [p for p in f.get("props") or [] if p in allowed]
+            if len(props) != 1:
+                continue
+            # hidden：matplotlib 按 annotation_clip 整条没画；outside：画了，箭头伸出坐标区
+            hidden = props[0] == "hidden"
+            label = raw_detail.get("text") if isinstance(raw_detail.get("text"), str) else ""
+            sink.add(
+                check,
+                "标注指向的位置超出了坐标范围，该标注没有画出来"
+                if hidden
+                else "箭头指向坐标范围之外，没有指向图中的数据",
+                message=("annotationTargetHidden" if hidden else "annotationTargetOutside", {}),
+                object_ids=[pid],
+                gids=[subject],
+                detail={"other": other, "props": props, "text": label},
+                # 同一面板两种都有时并成一条：没画出来的那种更严重，文案取它
+                worse=2 if hidden else 1,
             )
             continue
         props = [p for p in f.get("props") or [] if p in allowed and _pair(raw_values.get(p))]

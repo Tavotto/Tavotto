@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import ast
 import base64
 import copy
 import difflib
@@ -165,13 +166,16 @@ OPTIONAL_ENGINE_MODULES = (
     "journalfacts_fold",
     "journalfacts_remote",
     "journals",
+    "launchscript",
     "layoutannotate",
     "mechanism",
     "nativeedit",
     "nativefallback",
+    "pkgentry",
     "reviewinbox",
     "reviewshare",
     "runconfig",
+    "runenv",
     "scriptargs",
     "specfix",
     "vecops",
@@ -1689,6 +1693,23 @@ def _bridge_error_from_worker(
         # native 回退里脚本跑完、截图失败的那条真实原因（nativefallback._stem_missing）
         extra["capture_failure"] = capture_failure
     _project_needs(code, exc, extra, project=project, script=script)
+    env_shaped = code == "render_failed" and (
+        "KeyError" in f"{exc} {exc.traceback_text}"
+        and "environ" in f"{exc} {exc.traceback_text}".lower()
+    )
+    if (
+        project
+        and script
+        and (code in ("script_needs_arguments", "script_needs_input") or env_shaped)
+    ):
+        # 只在会指向运行设置的几种失败上带（别的失败回包一个字节不变）。给 `next` 用的运行设置目标：项目相对的 .py 脚本（open 用绝对路径 / 产物路径时调用方入参里没有这份）
+        try:
+            extra["settings_target"] = {
+                "project_path": project,
+                "script": _run_settings_script(project, script),
+            }
+        except BridgeError:
+            pass
     extra["requirements"] = _requirements(code, extra)
     if not extra["requirements"]:
         del extra["requirements"]
@@ -1773,17 +1794,17 @@ def _project_needs(code: str, exc, extra: dict, *, project: str | None, script: 
         # 引擎带出的读取方式 `input_kind == "getpass"` 同样算口令；旧引擎没有这个字段就只认 reason
         secret = reason == "secret_required" or worker_extra.get("input_kind") == "getpass"
         extra["input"] = {"reason": reason, "secret": secret}
-        extra["recovery"] = (
-            "脚本运行到一半要用户输入"
-            + ("口令" if secret else "")
-            + "，而这里没有能答题的界面：请用户在 Tavotto 窗口里打开这张图并作答（同一次运行内回答），"
-            + "之后再调 tavotto_open_figure。"
-            + (
-                "不要让用户把口令发给你，也不要替用户编一个答案。"
-                if secret
-                else "不要替用户编一个答案。"
+        if secret:
+            extra["recovery"] = (
+                "脚本运行到一半要用户输入口令，而这里没有能答题的界面：请用户在 Tavotto 窗口里打开这张图并作答"
+                "（同一次运行内回答），之后再调 tavotto_open_figure。不要让用户把口令发给你，也不要替用户编一个答案。"
             )
-        )
+        else:
+            extra["recovery"] = (
+                "脚本运行到一半要读键盘输入：读脚本的 input() 看要答什么，答案取自项目里的说明与默认值（取不到就问用户，"
+                "不要编），用 tavotto_run_settings_plan 的 stdin_text（一行一个答案）存起来、"
+                "再 tavotto_run_settings_apply，然后重开。不要写替身脚本：Tavotto 判的是原脚本。"
+            )
     elif code == "script_needs_arguments":
         arguments = {
             k: worker_extra[k]
@@ -1798,7 +1819,8 @@ def _project_needs(code: str, exc, extra: dict, *, project: str | None, script: 
         extra["recovery"] = (
             "脚本要命令行参数：请向用户确认每个参数的值（数据文件、单位、取值都要用户说了算，不要猜），"
             "再调一次 tavotto_open_figure 并带 argv（一项一个 token，原样传入，例如 "
-            '["--freq", "2"]）。schema 只是从源码静态读出的建议，脚本自己的解析器才是裁判。'
+            '["--freq", "2"]）；要以后每次运行都带上，用 tavotto_run_settings_plan 的 argv 存、再 apply。'
+            "不要写替身脚本：Tavotto 判的是原脚本。schema 只是从源码静态读出的建议，脚本自己的解析器才是裁判。"
         )
     elif code in ("missing_dependency", "dependency_preparation_required") and project:
         # 确认模式（T05，ADR 0114）：项目里有用户自己的环境，用不用它是用户的决定——MCP 没有「使用它」那个按钮，
@@ -8044,6 +8066,9 @@ def suggest_plan(session_id: str, todos: object, *, user_request: object = None)
         before_png, before_man = snapshot(base)
         reply, raw = proposal.get("reply"), proposal.get("todos")
         proposal = cp.require_log_lower_limits(proposal, before_man)
+        # 改图联动（ADR 0219 §五）；旧引擎没有就不联动（不进 SUGGEST_ENGINE_API，不因此藏工具）
+        if hasattr(cp, "link_changes"):
+            proposal = cp.link_changes(proposal, before_man)
         cand, proposal = cp.candidate_patches(base, proposal, before_man)
         groups, unhandled, after_png = cp.realize(
             proposal,
@@ -8155,7 +8180,11 @@ def suggest_apply(
     scripts = [{"key": t["key"], "label": t["label"]} for t in chosen if t["kind"] == "script"]
     out: dict = {"ok": True, "plan_id": plan["id"], "applied": [], "script_todos": scripts}
     if groups:
-        patches = cp.apply_groups(plan["base_patches"], plan["groups"], set(groups))
+        # 联动行（ADR 0219 §五）按默认勾选带上：确定的随组写，按名字对上的默认不写（与桌面卡默认状态一致）
+        keys = set(groups)
+        if hasattr(cp, "default_link_keys"):  # 只补联动行的 key，不补没选的组
+            keys |= cp.default_link_keys(plan["groups"])
+        patches = cp.apply_groups(plan["base_patches"], plan["groups"], keys)
         res = apply_overrides(session.id, patches, user_authorized=user_authorized)
         out["applied"] = [t["key"] for t in chosen if t["kind"] == "figure"]
         out["contract_released"] = bool(res.get("contract_released"))
@@ -8198,4 +8227,405 @@ def suggest_status(session_id: str, plan_id: object) -> dict:
         "chosen": list(applied.get("keys") or []) if applied else [],
         "by": applied.get("by") if applied else None,
         "stale": not applied and not _suggest_fresh(cp, session, plan),
+    }
+
+
+# --------------------------------------------------------------------------- 运行设置（ADR 0221 修订 §十三-6）
+#: 与界面 / 修复工具 `set_run_arguments` / `set_run_environment` 同一份项目设置：运行参数 = `runconfig` 里这个脚本的默认配置
+#: （磁盘面板与以后每次不带 argv 的打开都读它），运行环境 = `runenv`（项目设置 `run_environment`）。
+RUN_SETTINGS_PLAN_LIMIT = 32
+_RUN_PLANS: dict[str, dict] = {}
+_RUN_UNDO: dict[str, dict] = {}
+
+
+def run_settings_available() -> bool:
+    rc, re_ = _optional_engine("runconfig"), _optional_engine("runenv")
+    return (
+        rc is not None
+        and re_ is not None
+        and all(hasattr(rc, n) for n in ("put", "set_default", "default_config", "validate_argv"))
+        and all(hasattr(re_, n) for n in ("clean", "for_project", "write"))
+    )
+
+
+def _require_run_settings():
+    if not run_settings_available():
+        raise BridgeError(
+            "这个 Tavotto 版本还不能把运行参数存进项目设置；升级 Tavotto 后新开会话再试。",
+            code="run_settings_unavailable",
+        )
+    return _optional_engine("runconfig"), _optional_engine("runenv")
+
+
+def _run_settings_script(project: str, script: object) -> str:
+    try:
+        rel = engine_figcapture.normalize_relative_script(script)  # type: ignore[arg-type]
+    except ValueError as exc:
+        raise BridgeError(str(exc), code="bad_arguments") from exc
+    full = os.path.realpath(os.path.join(project, rel))
+    root = os.path.realpath(project)
+    if not (_within(full, root) and os.path.isfile(full)):
+        raise BridgeError(
+            "项目里没有这个脚本（script 要写相对项目目录的路径）。", code="script_not_found"
+        )
+    return rel
+
+
+#: 标准输入（给 `input()` / `sys.stdin` 的答案）：产品里没有运行配置字段，唯一的机制是修复工具 `write_launcher` 写的启动脚本
+#: （`engine/launchscript`，ADR 0194）。这里只生成一段固定的胶水（首行标记认得出是自己写的）、走同一个 `launchscript.write`；
+#: 用户 / 修复工具自己写的启动脚本不碰（`launcher_foreign`）。
+STDIN_MAX_BYTES = 4096
+#: 会话的 `script_sha1` 换成它 = 下次调用按新启动脚本重跑（真 sha1 是十六进制，撞不上）
+LAUNCHER_CHANGED_MARK = "launcher-changed"
+STDIN_MARK = "# tavotto:run-settings stdin v1"
+_STDIN_LINE = "_TAVOTTO_STDIN = "
+
+
+def _stdin_package_glue(project: str, script: str) -> str:
+    """包里的脚本用相对导入时的包上下文（ADR 0196）：有启动脚本时 `execspec.safe_spec` 不再按模块运行，包上下文归启动脚本。
+
+    判据唯一出处 `pkgentry.resolve`；胶水按 `__file__` 往上爬回包根（不写死绝对路径，项目挪走仍对），再设 `sys.path[0]` 与 `__package__`
+    （与内置修复写启动脚本的做法一致）。不是包里的脚本 / 引擎没有 `pkgentry` 就什么都不加。"""
+    pk = _optional_engine("pkgentry")
+    try:
+        entry = pk.resolve(project, script, "__main__") if pk is not None else None
+    except Exception:  # noqa: BLE001 — 判不出来就不加：与没有这段一样，不猜
+        entry = None
+    if entry is None:
+        return ""
+    parts = str(entry.module).split(".")
+    return (
+        "import os as _os\n\n"
+        "_root = _os.path.abspath(__file__)\n"
+        f"for _ in range({len(parts)}):\n    _root = _os.path.dirname(_root)\n"
+        "if _root not in _sys.path:\n    _sys.path.insert(0, _root)\n"
+        f"__package__ = {'.'.join(parts[:-1])!r}\n\n"
+    )
+
+
+def _stdin_launcher_code(text: str, package_glue: str = "") -> str:
+    return (
+        f'{STDIN_MARK} (written by tavotto_run_settings_apply; clear it with stdin_text="")\n'
+        "import builtins as _b\nimport io as _io\nimport sys as _sys\n\n"
+        f"{_STDIN_LINE}{text!r}\n"
+        "_buf = _io.StringIO(_TAVOTTO_STDIN)\n_sys.stdin = _buf\n\n\n"
+        'def _tavotto_input(prompt=""):\n'
+        "    _sys.stdout.write(str(prompt))\n"
+        "    line = _buf.readline()\n"
+        "    if not line:\n"
+        '        raise EOFError("EOF when reading a line")\n'
+        '    return line.rstrip("\\r\\n")\n\n\n'
+        "_b.input = _tavotto_input\n"
+        f"{package_glue}"
+        "run_original()\n"
+    )
+
+
+def _stdin_state(project: str, script: str) -> dict:
+    """这个脚本现在的启动脚本：`raw` 原文（没有 None）、`text` 是我们写的那份里的答案（不是我们写的 None）、`foreign`。"""
+    ls = _optional_engine("launchscript")
+    raw = ls.read(project, script) if ls is not None else None
+    if raw is None:
+        return {"raw": None, "text": "", "foreign": False}
+    first, _, _rest = raw.partition("\n")
+    if first.startswith(STDIN_MARK):
+        for line in raw.splitlines():
+            if line.startswith(_STDIN_LINE):
+                try:
+                    val = ast.literal_eval(line[len(_STDIN_LINE) :])
+                except (ValueError, SyntaxError):
+                    break
+                if isinstance(val, str):
+                    return {"raw": raw, "text": val, "foreign": False}
+    return {"raw": raw, "text": "", "foreign": True}
+
+
+def _write_stdin_launcher(project: str, script: str, text: str) -> None:
+    """写 / 删我们的那份启动脚本：与修复工具 `write_launcher` 同一个 `launchscript.write`（符号链接目录、大小、语法检查都在里面）。"""
+    ls = _optional_engine("launchscript")
+    if text:
+        ls.write(project, script, _stdin_launcher_code(text, _stdin_package_glue(project, script)))
+    else:
+        ls.remove(project, script)
+
+
+def _invalidate_script_runs(project: str, script: str) -> None:
+    """启动脚本变了（apply / undo 写或删了它）：这个脚本的旧 worker 与热会话都不能再用——池键和 `script_changed` 都只认原脚本字节。
+
+    走已有的两条通道：`engine_pool.invalidate`（不给 run = 这个脚本的全部变体，同步退役）作废池里的 worker；
+    MCP 会话（含 native）收掉旧进程，并把 `script_sha1` 标成「启动脚本已变」——下一次任何调用经 `_sync_script_render`
+    按新启动脚本重跑**同一个会话**（保留 patches），不会拿旧结果给人看。池里退役失败不拦已经写好的设置：会话重跑时会再试并报错。"""
+    kwargs: dict = {"force": True}
+    roots = _tripwire_roots(project)
+    if roots is not None:
+        kwargs["write_roots"] = roots
+    try:
+        engine_pool.invalidate(script, project, **kwargs)
+    except Exception:  # noqa: BLE001
+        pass
+    ident = engine_config.normalize_path_identity(project)
+    for s in list(_SESSIONS.values()):
+        if s.script != script or engine_config.normalize_path_identity(s.project) != ident:
+            continue
+        if s.native is not None:
+            _end_native(s)
+        s.script_sha1 = LAUNCHER_CHANGED_MARK
+        s.apply_receipt = None
+
+
+def _restore_stdin_launcher(project: str, script: str, raw: str | None) -> None:
+    ls = _optional_engine("launchscript")
+    if raw is None:
+        ls.remove(project, script)
+    else:
+        ls.write(project, script, raw)
+
+
+def _run_settings_state(rc, re_, project: str, script: str) -> dict:
+    try:
+        cfg = rc.default_config(project, script)
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    return {
+        "config_id": cfg.id if cfg else None,
+        "argv": list(cfg.argv) if cfg and cfg.argv is not None else [],
+        "sensitive": bool(cfg and cfg.sensitive),
+        "env": re_.for_project(project),
+        "stdin": _stdin_state(project, script),
+    }
+
+
+def _run_settings_digest(project: str, script: str, current: dict, proposed: dict) -> str:
+    body = json.dumps(
+        {
+            "project": engine_config.normalize_path_identity(project),
+            "script": script,
+            "current": {k: current[k] for k in ("config_id", "argv", "env")},
+            "launcher": (current.get("stdin") or {}).get("raw"),
+            "proposed": proposed,
+        },
+        sort_keys=True,
+        ensure_ascii=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(body.encode("utf-8")).hexdigest()[:32]
+
+
+def _sensitive_refusal() -> BridgeError:
+    return BridgeError(
+        "用户把这个脚本的运行参数标成了敏感（口令 / 令牌），不能经插件改。",
+        code="run_arguments_sensitive",
+        recovery="请用户在 Tavotto 窗口的「运行参数」框里自己改；不要让用户把口令发给你。",
+    )
+
+
+def run_settings_plan(
+    target: str,
+    script: object,
+    *,
+    argv: object = None,
+    env_set: object = None,
+    env_clear: object = None,
+    stdin_text: object = None,
+) -> dict:
+    rc, re_ = _require_run_settings()
+    project = check_scope(target)
+    if not os.path.isdir(project):
+        raise BridgeError(f"不是一个项目目录: {project}", code="not_found")
+    rel = _run_settings_script(project, script)
+    if argv is None and env_set is None and env_clear is None and stdin_text is None:
+        raise BridgeError(
+            "至少给 argv、env_set、env_clear、stdin_text 之一。", code="bad_arguments"
+        )
+    cur = _run_settings_state(rc, re_, project, rel)
+    proposed: dict = {}
+    if argv is not None:
+        _require_feature(SCRIPT_ARGV_FEATURE, "按精确参数运行脚本")
+        try:
+            tokens = list(rc.validate_argv(argv))
+        except rc.RunConfigError as exc:
+            raise _run_config_error(exc) from exc
+        if cur["sensitive"]:
+            raise _sensitive_refusal()
+        _check_argv_scope(tokens, project, rel)
+        proposed["argv"] = tokens
+    if env_set is not None or env_clear is not None:
+        clear = [] if env_clear is None else env_clear
+        if not isinstance(clear, list) or not all(isinstance(n, str) and n for n in clear):
+            raise BridgeError("env_clear 必须是变量名数组。", code="bad_arguments")
+        try:
+            wanted = re_.clean(set_vars=env_set)
+            set_names = {n.upper() for n in wanted.get("set", {})}
+            if {n.upper() for n in clear} & set_names:
+                raise BridgeError("同一个变量不能既设置又清除。", code="bad_arguments")
+            gone = {n.upper() for n in clear} | set_names
+            merged = {k: v for k, v in cur["env"]["set"].items() if k.upper() not in gone}
+            merged.update(wanted.get("set", {}))
+            re_.clean(set_vars=merged)  # 合并后整体再核一遍（个数上限、重名）
+        except re_.RunEnvError as exc:
+            raise BridgeError(str(exc), code=exc.code) from exc
+        proposed["env_set"] = merged
+    if stdin_text is not None:
+        ls = _optional_engine("launchscript")
+        if ls is None or not all(hasattr(ls, n) for n in ("read", "write", "remove")):
+            raise BridgeError(
+                "这个 Tavotto 版本还不能存标准输入；升级 Tavotto 后新开会话再试。",
+                code="run_settings_unavailable",
+            )
+        if not isinstance(stdin_text, str):
+            raise BridgeError('stdin_text 必须是字符串（"" = 清除）。', code="bad_arguments")
+        if "\x00" in stdin_text:
+            raise BridgeError("stdin_text 不能含 NUL 字符。", code="bad_arguments")
+        if len(stdin_text.encode("utf-8")) > STDIN_MAX_BYTES:
+            raise BridgeError(
+                f"stdin_text 超过 {STDIN_MAX_BYTES // 1024} KB；标准输入只放脚本要的几行答案。",
+                code="bad_arguments",
+            )
+        if cur["sensitive"]:
+            raise _sensitive_refusal()
+        if cur["stdin"]["foreign"]:
+            raise BridgeError(
+                "这个脚本已经有一份别人写的启动脚本（修复工具或用户的），不能在它上面改标准输入。",
+                code="launcher_foreign",
+            )
+        proposed["stdin_text"] = stdin_text
+    changes: dict = {}
+    if "argv" in proposed and proposed["argv"] != cur["argv"]:
+        changes["argv"] = {"current": cur["argv"], "proposed": proposed["argv"]}
+    if "env_set" in proposed and proposed["env_set"] != cur["env"]["set"]:
+        changes["env_set"] = {"current": cur["env"]["set"], "proposed": proposed["env_set"]}
+    if "stdin_text" in proposed and proposed["stdin_text"] != cur["stdin"]["text"]:
+        changes["stdin_text"] = {
+            "current": cur["stdin"]["text"],
+            "proposed": proposed["stdin_text"],
+        }
+    out: dict = {"ok": True, "script": rel, "changed": bool(changes), "changes": changes}
+    if not changes:
+        out["echo_digest"] = None
+        return out
+    digest = _run_settings_digest(project, rel, cur, proposed)
+    _RUN_PLANS.pop(digest, None)
+    _RUN_PLANS[digest] = {"project": project, "script": rel, "proposed": proposed}
+    while len(_RUN_PLANS) > RUN_SETTINGS_PLAN_LIMIT:
+        _RUN_PLANS.pop(next(iter(_RUN_PLANS)))
+    out["echo_digest"] = digest
+    return out
+
+
+def run_settings_apply(target: str, echo_digest: object) -> dict:
+    rc, re_ = _require_run_settings()
+    project = check_scope(target)
+    plan = _RUN_PLANS.get(echo_digest) if isinstance(echo_digest, str) else None
+    if plan is None or plan["project"] != project:
+        raise BridgeError(
+            "没有这份运行设置方案（不是这个项目的、已过期或进程重启过）；重新调 tavotto_run_settings_plan。",
+            code="run_settings_plan_unknown",
+        )
+    script, proposed = plan["script"], plan["proposed"]
+    cur = _run_settings_state(rc, re_, project, script)
+    if _run_settings_digest(project, script, cur, proposed) != echo_digest:
+        raise BridgeError(
+            "出方案之后这个项目的运行设置被改过了（桌面或别人）；没有写入。重新调 tavotto_run_settings_plan 再对照。",
+            code="run_settings_changed",
+        )
+    if ("argv" in proposed or "stdin_text" in proposed) and cur["sensitive"]:
+        raise _sensitive_refusal()
+    undo: dict = {"project": project, "script": script}
+    try:
+        if "argv" in proposed:
+            cfg = rc.put(project, script, proposed["argv"], source="mcp")
+            new_id = cfg.id if cfg else None
+            rc.set_default(project, script, new_id)
+            undo["argv"] = {"before": cur["config_id"], "after": new_id}
+        try:
+            if "env_set" in proposed:
+                before = cur["env"]
+                after = {**before, "set": proposed["env_set"]}
+                re_.write(project, after)
+                undo["env"] = {"before": before, "after": re_.for_project(project)}
+            if "stdin_text" in proposed and proposed["stdin_text"] != cur["stdin"]["text"]:
+                _write_stdin_launcher(project, script, proposed["stdin_text"])
+                undo["stdin"] = {
+                    "before": cur["stdin"]["raw"],
+                    "after": _stdin_state(project, script)["raw"],
+                }
+        except Exception:
+            # 整体提交或整体不动：前面已写的一项退回去
+            if "env" in undo:
+                re_.write(project, undo["env"]["before"])
+            if "argv" in undo:
+                rc.set_default(project, script, cur["config_id"])
+            raise
+    except rc.RunConfigError as exc:
+        raise _run_config_error(exc) from exc
+    except (OSError, ValueError) as exc:
+        raise BridgeError("运行设置没能保存。", code="run_settings_not_saved") from exc
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    token = "rs_" + uuid.uuid4().hex[:16]
+    _RUN_UNDO[token] = undo
+    _RUN_PLANS.pop(echo_digest, None)
+    return {
+        "ok": True,
+        "script": script,
+        "applied": [k for k in ("argv", "env", "stdin") if k in undo],
+        "undo_token": token,
+    }
+
+
+def _redo_run_settings(rc, re_, project: str, script: str, undo: dict, done: list[str]) -> None:
+    """撤销中途失败：把已经恢复的几项再写回 apply 之后的样子（尽力而为，再失败也不盖掉原来的错误）。"""
+    try:
+        if "stdin" in done:
+            _restore_stdin_launcher(project, script, undo["stdin"]["after"])
+        if "env" in done:
+            re_.write(project, undo["env"]["after"])
+    except Exception:  # noqa: BLE001
+        pass
+
+
+def run_settings_undo(undo_token: object) -> dict:
+    rc, re_ = _require_run_settings()
+    undo = _RUN_UNDO.get(undo_token) if isinstance(undo_token, str) else None
+    if undo is None:
+        raise BridgeError(
+            "没有这个 undo_token（已用过、不是这次进程里写的，或写错了）。",
+            code="run_settings_undo_unknown",
+        )
+    script = undo["script"]
+    # 授权按**现在**的根重新核对：宿主在 apply 之后收回了这个项目的访问，旧 token 不能绕过（#2484 Codex P1）
+    project = check_scope(undo["project"])
+    cur = _run_settings_state(rc, re_, project, script)
+    if (
+        ("argv" in undo and cur["config_id"] != undo["argv"]["after"])
+        or ("env" in undo and cur["env"] != undo["env"]["after"])
+        or ("stdin" in undo and cur["stdin"]["raw"] != undo["stdin"]["after"])
+    ):
+        raise BridgeError(
+            "那次写入之后运行设置又被改过，没有撤销（不替用户覆盖）。", code="run_settings_changed"
+        )
+    done: list[str] = []
+    try:
+        if "stdin" in undo:
+            _restore_stdin_launcher(project, script, undo["stdin"]["before"])
+            done.append("stdin")
+        if "env" in undo:
+            re_.write(project, undo["env"]["before"])
+            done.append("env")
+        if "argv" in undo:
+            rc.set_default(project, script, undo["argv"]["before"])
+    except rc.RunConfigError as exc:
+        _redo_run_settings(rc, re_, project, script, undo, done)
+        raise _run_config_error(exc) from exc
+    except (OSError, ValueError) as exc:
+        # 几项要么一起恢复、要么都留在 apply 之后：否则同一个 token 再试会被判「又被改过」（#2484 Codex P2）
+        _redo_run_settings(rc, re_, project, script, undo, done)
+        raise BridgeError("运行设置没能恢复。", code="run_settings_not_saved") from exc
+    if "stdin" in undo:
+        _invalidate_script_runs(project, script)
+    _RUN_UNDO.pop(undo_token, None)
+    return {
+        "ok": True,
+        "script": script,
+        "restored": [k for k in ("argv", "env", "stdin") if k in undo],
     }
