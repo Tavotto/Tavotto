@@ -1254,7 +1254,10 @@ def index():
     # 哈希不变时升级后浏览器根本不再发请求，服务端改什么都到不了。"cache"
     # 只清本 origin 的 HTTP 缓存（sessionStorage 的 pj、localStorage 的
     # autosave 兜底都不碰）；127.0.0.1 是 trustworthy origin，无 HTTPS 也生效。
-    resp.headers["Clear-Site-Data"] = '"cache"'
+    # 新手引导的舞台（`/?stage=1`，同源 iframe，ADR 0229 §2）不发：它是外层已经开着的那个页面嵌进来的，
+    # 每开一次舞台就把本源的 HTTP 缓存清一遍只会让外层与舞台都重新下载全部资产，治不了任何东西
+    if request.args.get("stage") != "1":
+        resp.headers["Clear-Site-Data"] = '"cache"'
     return resp
 
 

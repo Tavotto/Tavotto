@@ -1,0 +1,70 @@
+/**
+ * 舞台消息协议（`protocol.ts`）：收消息先验来源（同源 + 预期的那一扇窗）再验形状，形状不对的整条丢掉。
+ * 判据的主语：`commandFrom` / `messageFrom` 对**一条 MessageEvent**（来源、源、数据）的取舍。
+ */
+import { describe, expect, it } from 'vitest'
+import { commandFrom, IDLE_COMMAND, isStageCommand, isStageMessage, messageFrom, STAGE_PROGRESS, STAGE_RECTS, STAGE_SETTLED } from './protocol'
+
+const ORIGIN = 'http://127.0.0.1:5089'
+const parent = {} as Window
+const frame = {} as Window
+const ev = (data: unknown, source: unknown, origin = ORIGIN) => ({ data, source, origin }) as unknown as MessageEvent
+
+describe('外层 → 舞台：StageCommand', () => {
+  it('同源、来自上级窗口、形状对才收', () => {
+    expect(commandFrom(ev(IDLE_COMMAND, parent), ORIGIN, parent)).toEqual(IDLE_COMMAND)
+    expect(commandFrom(ev(IDLE_COMMAND, parent, 'http://evil.example'), ORIGIN, parent)).toBeNull()
+    expect(commandFrom(ev(IDLE_COMMAND, frame), ORIGIN, parent)).toBeNull()
+  })
+
+  it.each([
+    ['未知时刻', { moment: 'Z' }],
+    ['未知模板', { live: '../tutorial' }],
+    ['未知指示目标', { target: 'everything' }],
+    ['类型不对', { reset: '1' }],
+    ['缺字段', { prefetch: undefined }],
+  ])('%s：整条丢掉', (_name, patch) => {
+    expect(isStageCommand({ ...IDLE_COMMAND, ...patch })).toBe(false)
+  })
+})
+
+describe('舞台 → 外层', () => {
+  const progress = {
+    type: STAGE_PROGRESS,
+    tool: 'select',
+    texts: [],
+    live: 'ready',
+    render: null,
+    selected: [],
+    issues: [],
+    ylabel: null,
+    legendMoved: false,
+    suggest: 'idle',
+    todo: null,
+    applied: false,
+    exported: false,
+    demo: 'idle',
+    elementEdit: false,
+    checked: true,
+  }
+
+  it('只收自己那一扇 iframe 发来的、同源的', () => {
+    expect(messageFrom(ev(progress, frame), frame, ORIGIN)).toEqual(progress)
+    expect(messageFrom(ev(progress, parent), frame, ORIGIN)).toBeNull()
+    expect(messageFrom(ev(progress, frame, 'http://evil.example'), frame, ORIGIN)).toBeNull()
+    expect(messageFrom(ev(progress, frame), null, ORIGIN)).toBeNull()
+  })
+
+  it('形状校验：未知种类、坏矩形、坏时刻、坏进展一律丢', () => {
+    expect(isStageMessage({ type: 'tavotto-stage-ready' })).toBe(true)
+    expect(isStageMessage({ type: STAGE_SETTLED, moment: 'J' })).toBe(true)
+    expect(isStageMessage({ type: STAGE_SETTLED, moment: 'K' })).toBe(false)
+    expect(isStageMessage({ type: STAGE_RECTS, rects: { dialog: { x: 1, y: 2, w: 3, h: 4 } } })).toBe(true)
+    expect(isStageMessage({ type: STAGE_RECTS, rects: { dialog: { x: 1, y: 2, w: 3 } } })).toBe(false)
+    expect(isStageMessage({ type: STAGE_RECTS, rects: { anything: { x: 1, y: 2, w: 3, h: 4 } } })).toBe(false)
+    expect(isStageMessage({ ...progress, demo: 'dancing' })).toBe(false)
+    expect(isStageMessage({ ...progress, suggest: undefined })).toBe(false)
+    expect(isStageMessage({ type: 'tavotto-stage-hack' })).toBe(false)
+    expect(isStageMessage(null)).toBe(false)
+  })
+})

@@ -1,0 +1,49 @@
+/**
+ * 舞台的应用部分（由 `entry.ts` 在隔离层装好之后动态加载）：语言、外观、引擎出口，然后挂上 `StageApp`。
+ *
+ * 引擎出口默认不出门：画布上的图是快照里那一刻引擎真画出来的 SVG，没有可寻址的图片地址（`panelSrc` 回 null，画布照它的约定
+ * 退回 SVG 显示），要重画 / 要位图一律不给。接示例副本那几站由 `StageApp` 临时换回真出口（只对副本放行，见 `isolation.ts`）。
+ */
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { IconProvider } from '@/components/ui/Icon'
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import { currentLocale, initI18n } from '@/i18n'
+import { EngineError } from '@/lib/api'
+import { setEngineTransport } from '@/lib/engineTransport'
+import { applyTheme, isThemePref } from '@/lib/theme'
+import { IDLE_COMMAND } from './protocol'
+import { StageApp } from './StageApp'
+import { applyMoment } from './seed'
+import '@/index.css'
+import './stage.css'
+
+const q = new URLSearchParams(window.location.search)
+initI18n()
+document.documentElement.lang = currentLocale()
+const theme = q.get('theme')
+applyTheme(isThemePref(theme) ? theme : 'system')
+
+setEngineTransport({
+  render: (id) => {
+    window.__stageBlocked?.push({ kind: 'fetch', url: `engine:render ${id}`, verdict: 'blocked' })
+    return new Promise(() => {})
+  },
+  previewPngUrl: (id) => {
+    window.__stageBlocked?.push({ kind: 'fetch', url: `engine:png ${id}`, verdict: 'blocked' })
+    return Promise.reject(new EngineError('stage has no engine'))
+  },
+  panelSrc: () => null,
+})
+
+applyMoment(IDLE_COMMAND.moment)
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <TooltipProvider>
+      <IconProvider>
+        <StageApp initial={IDLE_COMMAND} />
+      </IconProvider>
+    </TooltipProvider>
+  </StrictMode>,
+)
