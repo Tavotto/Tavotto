@@ -684,10 +684,13 @@ test('guarded PNG: a dependency gate opens one-click repair and completion resum
   // single click and the real SSE handler, selected-source validation/render use the real worker.
   let repaired = false
   const events: string[] = []
+  // 每次响应即结束、浏览器按 retry 重连；每次重连前端都会重新同步几条状态端点。150 ms 会让它们
+  // 每秒二十多个请求、把每主机 6 条连接占满（Windows 上到 ERR_INSUFFICIENT_RESOURCES），保存链路上
+  // 的请求排不上队。1 s 仍足够把「修好了」的事件及时送到。
   await page.route('**/api/events**', async route => {
     await route.fulfill({
       status: 200, headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' },
-      body: `retry: 150\n\n${events.splice(0).join('')}`,
+      body: `retry: 1000\n\n${events.splice(0).join('')}`,
     })
   })
   await page.route(/\/api\/engine\/render(\?|$)/, async route => {
