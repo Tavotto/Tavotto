@@ -30,12 +30,15 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <IconProvider>
       <TooltipProvider>
-        <StoryOnboarding
-          onFinish={(intent) => note(`finish:${intent}`)}
-          onLeave={() => note('leave')}
-          returnTo={returnName ? { name: returnName } : null}
-          onReturn={() => note('return')}
-        />
+        {/* 应用里引导层铺满整个窗口（第 5 层接入口时同样是一层全窗的覆盖） */}
+        <div className="fixed inset-0">
+          <StoryOnboarding
+            onFinish={(intent) => note(`finish:${intent}`)}
+            onLeave={() => note('leave')}
+            returnTo={returnName ? { name: returnName } : null}
+            onReturn={() => note('return')}
+          />
+        </div>
       </TooltipProvider>
     </IconProvider>
   </StrictMode>,

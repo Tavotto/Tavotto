@@ -17,7 +17,8 @@ import { useProjectStore } from '@/store/projectStore'
 import { useRenderStore } from '@/store/renderStore'
 import { startValidation, useValidationStore } from '@/store/validationStore'
 import { applyLocale, currentLocale } from '@/i18n'
-import { createStageExample, exampleKey, showStageExample, type StageExample } from './example'
+import { createStageExample, exampleKey, showStageExample, stagePanel, type StageExample } from './example'
+import { requestRender } from '@/store/renderScheduler'
 import { EXPORT_RESULT, EXPORT_START, editsAxisTitles, findApplyButton, findLayoutPreviewButton, findTarget, dismissLeftoverCards, findUndoButton, isApplied, isLayoutPreviewOn } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
 import { useUiStore } from '@/store/uiStore'
@@ -808,6 +809,12 @@ function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; fl
 function LiveEngine() {
   useEngineDocumentSync()
   useEffect(() => startValidation(), [])
+  // 副本是新复制出来的：运行时图的缓存还没物化（`/api/runtime/preview` 回 404 cache_missing），画布上只有「双击即可编辑」的占位，
+  // 产品对用户自己的脚本按约定不自动跑。随包示例是我们自己的脚本：接上引擎就立刻画一次，精修一站一进来就是真图
+  useEffect(() => {
+    const p = stagePanel()
+    if (p) requestRender(p, true)
+  }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
