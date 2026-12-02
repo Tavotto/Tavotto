@@ -219,7 +219,13 @@ def _import_in(
         encoding="utf-8",
         errors="replace",
         timeout=60,
-        env={**os.environ, "PYTHONPATH": str(target), **(env_extra or {})},
+        # 子进程 stderr 钉 utf-8：英文区域 Windows 默认 cp1252，注入的中文策略文本会被转成 \uXXXX（#2508 合并组）
+        env={
+            **os.environ,
+            "PYTHONPATH": str(target),
+            "PYTHONIOENCODING": "utf-8",
+            **(env_extra or {}),
+        },
     )
 
 
