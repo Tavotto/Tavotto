@@ -1736,7 +1736,10 @@ function afterWriteOk(
   savedAt: number,
   meta?: WrittenInfo,
 ): void {
-  if (meta?.bindingWrite) bindingCoordinator.accepted(meta.bindingWrite, meta.projectFile)
+  if (meta?.bindingWrite) {
+    bindingCoordinator.accepted(meta.bindingWrite, meta.projectFile)
+    bindingReceipts.set(meta.bindingWrite, meta.projectFile)
+  }
   // 打开时轴还是 `known:false` 的那次打开一直没确认：这一笔槽位 PUT 用恢复 CAS 把轴修好了（回执 accepted /
   // bound），现在补完那次打开；没补完之前 `restoreMetaIssue` 不能被这次回执清掉（下面）
   const openSession = meta?.bindingWrite?.session
@@ -1783,6 +1786,8 @@ function afterWriteOk(
   emitActivity({ kind: 'document.saved' })
 }
 
+/** 这一笔槽位 PUT 的绑定回执（`afterProjectLayout` 要知道元信息有没有落下；同一次回包里 onWritten 先于 onProjectLayout） */
+const bindingReceipts = new WeakMap<BindingWrite, ProjectFileResult | undefined>()
 const forkBindingOwners = new Map<string, { documentId: string; loadSeq: number; pj: string }>()
 const unconfirmedOpens = new Map<BindingSession, ProjectFileBinding>()
 const bindingCoordinator = createProjectFileCoordinator({
@@ -2086,12 +2091,20 @@ function afterProjectLayout(id: string, pj: string | null, result: ProjectLayout
     if (useDocumentStore.getState().projectWriteFailedDoc === id) useDocumentStore.setState({ projectWriteFailedDoc: null })
   }
   if (result.state === 'saved') {
-    if (bindingWrite && !bindingCoordinator.unsupported(bindingWrite.session)) return
+    // 有绑定回执的保存：服务端绑定（bound）已由 `afterWriteOk` 推进本机基线，这里不重复。
+    // 例外：正文已经写成（saved，带修订 L2）而元信息没落下（unavailable / unconfirmed）——
+    // 本机基线若停在旧修订，下一次写项目带着旧基线撞自己刚写下的 L2，报 external_change 并把
+    // 之后的项目写入压在冲突状态下。此时基线跟到 L2；服务端绑定还停在旧修订，登记「对账」让
+    // 之后读回来的旧绑定不把它退回去（与 Agent 并入同一机制），服务端下次写成后自然赶上。
+    const receipt = bindingWrite ? bindingReceipts.get(bindingWrite) : undefined
+    const metaMissed = receipt?.state === 'unavailable' || receipt?.state === 'unconfirmed'
+    if (bindingWrite && !bindingCoordinator.unsupported(bindingWrite.session) && !metaMissed) return
     const current = readProjectFile(id)
     // 写的途中被另存为改绑到了别的文件：新绑定是用户更晚的决定，这次的回执只属于旧文件
     if (current && current.file !== result.file) return
     if (pj === null) return
     const behind = gen !== undefined && editGenerationOf(id) !== gen
+    if (metaMissed && current?.revision) noteReconciledRevision(id, current.revision, result.revision)
     setProjectFile(
       { projectId: pj, name: result.name, file: result.file, revision: result.revision, dirty: behind },
       id,

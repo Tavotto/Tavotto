@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { literal } from '@/i18n'
 import { setProjectWriteCapability } from '@/lib/autosaveProject'
 import { forgetLayoutRevisions } from '@/lib/layoutRevision'
+import { readProjectFile } from '@/lib/projectFile'
 import { setCurrentProjectId } from '@/lib/session'
 import { emptyProject, type TextObject } from '@/types/document'
 import { saveNowWithResult, startAutosave, useDocumentStore } from './documentStore'
@@ -22,7 +23,7 @@ type Axis = { editor_id: string; sequence: number } | null
 const server = {
   known: false, axis: null as Axis, revision: 'legacy' as string | null,
   binding: null as null | { sequence: number; name: string; file: string; revision: string | null; dirty: boolean },
-  intent: 0, confirms: 0, failConfirm: false,
+  intent: 0, confirms: 0, failConfirm: false, layoutUnavailable: false,
   puts: [] as { projectWrite: string | null; recovery: boolean }[],
 }
 const view = () => ({
@@ -43,6 +44,12 @@ globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
     const revision = revisionOf(body)
     if (!edit) return json({ ok: true, saved_at: 1, revision, metadata: 'ok' })
     server.known = true; server.axis = edit.axis; server.revision = revision
+    if (server.layoutUnavailable && u.searchParams.has('project_write')) {
+      // 项目里的工作副本写成了（L2），但 commit_project_layout 的元信息没落下
+      return json({ ok: true, saved_at: 1, revision, metadata: 'ok',
+        project_layout: { state: 'saved', name: '排版一', file: 'tavottofile/排版一.json', revision: 'L2' },
+        project_file: { state: 'unavailable' } })
+    }
     return json({ ok: true, saved_at: 1, revision, metadata: 'ok', project_file: { state: 'accepted', ...view() } })
   }
   if (u.pathname.startsWith('/api/autosave/')) return json({}, 404)
@@ -74,7 +81,7 @@ beforeEach(async () => {
   await s().switchDocument({ ...emptyProject(), project: { id: 'p0', name: '空白' } }, 'd_blank')
   await settle()
   localStorage.clear()
-  Object.assign(server, { known: false, axis: null, revision: 'legacy', binding: null, intent: 0, confirms: 0, failConfirm: false, puts: [] })
+  Object.assign(server, { known: false, axis: null, revision: 'legacy', binding: null, intent: 0, confirms: 0, failConfirm: false, layoutUnavailable: false, puts: [] })
   forgetLayoutRevisions()
   setCurrentProjectId('pjA')
   setProjectWriteCapability(true)
@@ -122,5 +129,33 @@ describe('未确认的打开：轴被槽位 PUT 修好之后', () => {
     await settle()
     expect(server.confirms).toBeGreaterThan(tried)
     expect(s().restoreMetaIssue).toBeNull()
+  })
+})
+
+describe('项目文件写成、元信息没落下', () => {
+  /** 轴已知的旧槽位：打开一次就确认成功，绑定基线是 named1 */
+  async function reopenWithKnownAxis() {
+    await s().switchDocument({ ...emptyProject(), project: { id: 'p0', name: '空白' } }, 'd_blank')
+    await settle()
+    Object.assign(server, { known: true, axis: { editor_id: 'editor_x', sequence: 1 }, revision: null, binding: null, intent: 0, puts: [] })
+    await s().switchDocument({ ...emptyProject(), project: { id: 'p1', name: '排版一' } }, 'd_open', undefined, {
+      projectFileOpen: { projectId: 'pjA', name: '排版一', file: 'tavottofile/排版一.json', revision: 'named1', dirty: false },
+    })
+    await settle()
+  }
+
+  it('project_layout 回 saved(L2) 而 project_file 是 unavailable：本机基线跟到 L2，下一次写项目不自撞 external_change', async () => {
+    await reopenWithKnownAxis()
+    expect(server.binding?.revision).toBe('named1')
+    server.layoutUnavailable = true
+    edit('a')
+    await saveNowWithResult()
+    await settle()
+    expect(JSON.parse(server.puts.at(-1)!.projectWrite!).base).toBe('named1')
+    expect(readProjectFile('d_open')?.revision).toBe('L2')
+    server.layoutUnavailable = false
+    edit('b')
+    await saveNowWithResult()
+    expect(JSON.parse(server.puts.at(-1)!.projectWrite!).base).toBe('L2')
   })
 })
