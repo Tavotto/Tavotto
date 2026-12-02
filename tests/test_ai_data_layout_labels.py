@@ -44,8 +44,9 @@ def rect(t):
     ax_px = t.get_transform().transform(t.get_position())
     th = math.radians(rot); u = (math.cos(th), math.sin(th)); v = (-math.sin(th), math.cos(th))
     pts = []
+    lo, hi = (-h / 2, h / 2) if abs(rot) == 90 else (-h, 0.0)  # 竖放：竖直居中；斜放：顶端贴锚点
     for s in (0.0, -w):
-        for k in (-h / 2, h / 2):
+        for k in (lo, hi):
             pts.append((ax_px[0] + s * u[0] + k * v[0], ax_px[1] + s * u[1] + k * v[1]))
     return [pts[0], pts[2], pts[3], pts[1]]
 
@@ -74,7 +75,9 @@ for t, p in zip(ticks, polys):
     model_err = max(model_err, abs(min(xs) - b.x0), abs(max(xs) - b.x1), abs(min(ys) - b.y0), abs(max(ys) - b.y1))
 inside_ticks = all(t.get_window_extent().x0 >= -1 and t.get_window_extent().x1 <= W + 1 and t.get_window_extent().y0 >= -1 and t.get_window_extent().y1 <= H + 1 for t in ticks)
 lab = ax.yaxis.label; lb = lab.get_window_extent()
+clear = min([(ax.bbox.y0 - t.get_window_extent().y1) * 72 / fig.dpi for t in ticks] or [99.0])
 print(json.dumps({
+    "axes_h": ax.bbox.height, "ylabel_spacing": lab.get_linespacing(), "clear_pt": clear,
     "ylabel": lab.get_text(), "ylabel_size": lab.get_fontsize(), "ylabel_box": [lb.x0, lb.y0, lb.x1, lb.y1], "canvas": [W, H],
     "ticks": [t.get_text() for t in ticks], "rotation": sorted({t.get_rotation() for t in ticks}), "tick_size": sorted({t.get_fontsize() for t in ticks}),
     "clash": clash, "inside_ticks": inside_ticks, "model_err": model_err,
@@ -127,6 +130,12 @@ def _measure(script: Path, tmp_path: Path) -> dict:
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
+def _ylabel_fits(m) -> bool:
+    """第二轮的口径：竖排标题不比坐标区高 5% 以上，或已退到字号下限（6 pt）；任何时候都不伸出画布。"""
+    x0, y0, x1, y1 = m["ylabel_box"]
+    return _ylabel_inside(m) and ((y1 - y0) <= 1.05 * m["axes_h"] or m["ylabel_size"] <= 6.0)
+
+
 def _ylabel_inside(m) -> bool:
     x0, y0, x1, y1 = m["ylabel_box"]
     w, h = m["canvas"]
@@ -159,7 +168,9 @@ def test_same_unit_axes_get_one_shared_title_not_a_list_of_names(tmp_path, names
         answers={"y": names, "x": "time_fs"},
     )
     m = _measure(scripts["line_points"], tmp_path)
-    assert m["ylabel"] in {"temperature (K)", "hydrogen_bond_lifetime (ns)"}, m["ylabel"]
+    assert m["ylabel"].replace("\n", "") in {"temperature (K)", "hydrogen_bond_lifetime (ns)"}, m[
+        "ylabel"
+    ]
     assert not any(n.split("_")[0] in m["ylabel"] for n in ("carbon", "titanium", "average"))
     assert _ylabel_inside(m), m
 
@@ -200,8 +211,10 @@ def test_listed_axis_titles_are_wrapped_or_shrunk_never_cut(tmp_path, cols, spec
     text = m["ylabel"]
     flat = text.replace("\n", "")
     assert all(adf.axis_label(c) in flat for c in cols), text
-    assert _ylabel_inside(m), m
+    assert _ylabel_fits(m), m
     assert "\n" in text or m["ylabel_size"] < 9.0  # 一行放不下才动：折了行或退了字号
+    if "\n" in text:
+        assert m["ylabel_spacing"] == 1.18  # 多行竖排标题的行距
 
 
 def test_a_single_very_long_column_name_is_wrapped_not_cut(tmp_path):
@@ -212,7 +225,10 @@ def test_a_single_very_long_column_name_is_wrapped_not_cut(tmp_path):
     )
     m = _measure(scripts["line_points"], tmp_path)
     assert m["ylabel"].replace("\n", "") == name
-    assert "\n" in m["ylabel"] and _ylabel_inside(m), m
+    assert "\n" in m["ylabel"] and _ylabel_fits(m), m
+    assert m["ylabel_spacing"] == 1.18
+    lens = [len(x) for x in m["ylabel"].split("\n")]
+    assert max(lens) - min(lens) <= 0.35 * max(lens), lens  # 各行长度均衡，不头轻脚重
 
 
 def test_a_label_that_fits_is_left_alone(tmp_path):
@@ -225,6 +241,7 @@ def test_a_label_that_fits_is_left_alone(tmp_path):
     )
     m = _measure(scripts["line_points"], tmp_path)
     assert m["ylabel"] == "temperature (K)" and m["ylabel_size"] == 9.0
+    assert m["ylabel_spacing"] != 1.18  # 单行不设行距：与改前一致
 
 
 # =========================================================================== A 的纯函数：共同量名
@@ -312,6 +329,24 @@ def test_short_names_that_fit_are_not_touched_and_the_script_has_no_layout_code(
     m = _measure(scripts["points_mean"], tmp_path)
     assert m["rotation"] == [0.0] and m["tick_size"] == [9.0]
     assert all("\n(n = " in t for t in m["ticks"]), m["ticks"]
+
+
+def test_rotated_45_names_keep_clear_of_the_axis_and_the_axes_stay_tall(tmp_path):
+    """斜放的名字顶端离轴线 ≥ 2.5 pt；坐标区高度 ≥ 图高 45%（或标签已退到字号下限）；≤ 12 个、旋转后不相碰时字号不动。"""
+    scripts = _scripts(
+        tmp_path,
+        ["group", "value"],
+        _cat_rows(CATS12, 5, 9),
+        answers={"y": "value", "x": "none", "group": "group"},
+    )
+    m = _measure(scripts["points_mean"], tmp_path)
+    assert m["rotation"] == [45.0] and m["clear_pt"] >= 2.5, m
+    assert m["axes_h"] >= 0.45 * m["canvas"][1] or min(m["tick_size"]) <= 5.0, m
+    rows = [[f"catalyst-{i:02d}", 10 + 3 * i] for i in range(8)]
+    scripts = _scripts(tmp_path / "r", ["name", "value"], rows)
+    m = _measure(scripts["ranking_points"], tmp_path)
+    assert m["rotation"] == [45.0] and m["clear_pt"] >= 2.5, m
+    assert m["tick_size"] == [9.0], m  # 转了不等于缩字号：不相碰就保持原字号
 
 
 def test_ranked_charts_keep_their_own_two_lines_and_share_the_turning_code(tmp_path):
@@ -421,6 +456,23 @@ def test_blank_category_names_do_not_break_the_merge():
     fig, ax = _fig(names)
     tpl.fit_category_ticks(fig, None)
     assert len(ax.get_xticklabels()) == 14
+    plt.close(fig)
+
+
+def test_axes_height_is_protected_when_labels_take_too_much_room():
+    """给标签让位后坐标区高度 ≥ 图高 45%；做不到（已退到字号下限）才允许更矮。"""
+    pytest.importorskip("matplotlib")
+    import matplotlib.pyplot as plt
+
+    names = [f"a_rather_long_category_name_{i:02d}" for i in range(11)]
+    fig, ax = _fig(names, width=4.2, height=2.2)
+    tpl.fit_category_ticks(fig, None)
+    fig.draw_without_rendering()
+    size = ax.get_xticklabels()[0].get_fontsize()
+    assert ax.get_window_extent().height >= 0.45 * fig.bbox.height or size <= 5.0, (
+        ax.get_window_extent().height,
+        size,
+    )
     plt.close(fig)
 
 
