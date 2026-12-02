@@ -25,6 +25,7 @@ import { useViewportStore } from '@/store/viewportStore'
 import { fitStageNow } from '@/store/zoomToSelection'
 import { applyMoment, candidateIdFor, loadStory, STORY_MOMENTS } from './seed'
 import { stageLive } from './isolation'
+import { reportedLive, useLiveOffNotice } from './liveReport'
 import {
   commandFrom,
   postToParent,
@@ -506,6 +507,10 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     return () => document.removeEventListener('scroll', reset, true)
   }, [])
 
+  // 外层不再要接引擎：报一条空进度，外层据此清掉上一条路的进度（见 `liveReport.ts`）
+  const reporting = cmd.interactive || cmd.live != null || cmd.demo > 0
+  useLiveOffNotice(cmd.live, reporting)
+
   // 第一帧画完再告诉外面：外面等它才淡入，用户看不到任何加载过程
   useEffect(() => {
     const id = requestAnimationFrame(() => requestAnimationFrame(() => postToParent({ type: STAGE_READY })))
@@ -522,7 +527,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       <Indicator target={demoTarget ?? cmd.target} pressing={cmd.pressing} />
       {(demoTarget ?? cmd.target) === 'axis-titles' && <FollowRing selector='[data-canvas-stage] g[id="axes_0.xlabel"]' />}
       <RectReporter />
-      {(cmd.interactive || cmd.live || cmd.demo > 0) && <ProgressReporter live={liveState} flags={liveFlags} demoPhase={demoPhase} />}
+      {reporting && <ProgressReporter live={reportedLive(cmd.live, liveState)} flags={liveFlags} demoPhase={demoPhase} />}
       {liveState === 'ready' && <LiveEngine />}
     </div>
   )
@@ -736,8 +741,11 @@ const PREVIEW_SETTLE_MS = 450
 function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; flags: LiveFlags; demoPhase: DemoPhase }) {
   useEffect(() => {
     let last = ''
+    // 卸载 / 换一轮之后，还排着的那几次上报（`queueMicrotask`、订阅回调）不再发：不然会在外层收到新状态之后又报一次旧的
+    let alive = true
     // 最近一次画好（status = ready 且 rev 变了）的时刻：真检查要在这之后跑完一轮，结论才算这张图的
     const report = () => {
+      if (!alive) return
       const doc = useDocumentStore.getState().doc
       const texts = doc.objects
         .filter((o) => o.type === 'text')
@@ -784,6 +792,7 @@ function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; fl
     const subs = [useDocumentStore.subscribe(report), useUiStore.subscribe(report), useRenderStore.subscribe(() => queueMicrotask(report)), useValidationStore.subscribe(report)]
     const poll = window.setInterval(report, 400)
     return () => {
+      alive = false
       subs.forEach((u) => u())
       window.clearInterval(poll)
     }
