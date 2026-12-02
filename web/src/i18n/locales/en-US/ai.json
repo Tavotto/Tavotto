@@ -642,11 +642,21 @@
         "why": "One way to draw this data."
       }
     },
+    "groupLevels": {
+      "group_subset_peak": "{{total}} in total; showing the {{shown}} with the highest peaks.",
+      "group_subset_chosen": "{{total}} in total; showing the {{shown}} you selected.",
+      "group_levels_too_many_levels": "Column “{{column}}” has more than {{max}} distinct values, so it was not used for grouping.",
+      "group_levels_one_row_per_level": "Column “{{column}}” has {{levels}} distinct values with fewer than two rows each on average; it looks like labels or IDs, so it was not used for grouping.",
+      "group_levels_large_table": "Column “{{column}}” has more than 12 distinct values; large files cannot yet show a subset of them, so it was not used for grouping.",
+      "group_levels_merged_tables": "Column “{{column}}” has more than 12 distinct values; merged files cannot yet show a subset of them, so it was not used for grouping.",
+      "group_levels_no_values": "No level of column “{{column}}” has a plottable value, so it was not used for grouping."
+    },
     "reason": {
       "no_usable_table": "There is no table in this folder that can be plotted.",
       "value_column_mixed": "A value column mixes in text (like “<0.1”). Tidy it up first, then try again.",
       "table_not_found": "The table you chose can’t be found.",
       "no_numeric_column": "This table has no numeric column.",
+      "group_limit_exceeded": "Column “{{column}}” has {{levels}} distinct values, more than the {{max}} one figure can tell apart, so it was not used for grouping.",
       "matrix_unsupported": "Square matrix tables can’t be plotted yet.",
       "no_renderable_family": "There is no way to plot this table yet.",
       "all_candidates_rejected": "None of the options passed the checks.",

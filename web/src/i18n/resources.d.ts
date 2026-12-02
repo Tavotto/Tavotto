@@ -645,6 +645,15 @@ export default interface Resources {
         "sd": "标准差",
         "sem": "标准误"
       },
+      "groupLevels": {
+        "group_levels_large_table": "分组列「{{column}}」的取值多于 12 个；大文件暂不支持只画其中几个，未按它分组。",
+        "group_levels_merged_tables": "分组列「{{column}}」的取值多于 12 个；合并多个文件时暂不支持只画其中几个，未按它分组。",
+        "group_levels_no_values": "分组列「{{column}}」的各个取值下都没有可画的数值，未按它分组。",
+        "group_levels_one_row_per_level": "分组列「{{column}}」有 {{levels}} 个取值，平均每个取值不足两行，更像标签或编号，未按它分组。",
+        "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
+        "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
+        "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。"
+      },
       "list": {
         "empty": "这个文件夹里没找到数据文件。",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
@@ -775,6 +784,7 @@ export default interface Resources {
         "data_folder_not_writable": "这个数据文件夹不让写入（只读或没有权限），没有生成。",
         "disk_full": "磁盘空间不够，没有生成。",
         "figures_dir_unusable": "tavotto_figures 不是普通文件夹，没有生成。",
+        "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
         "matrix_unsupported": "这种方阵形式的表暂时画不了。",
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
@@ -4941,6 +4951,7 @@ export default interface Resources {
       "file_locked": "文件被其他程序占用，请关闭正在打开它的程序后重试。",
       "fit_line_n_small": "点太少（不到 6 个），不画拟合线。",
       "format_failed": "无法导出该格式：{{error}}。",
+      "group_keep_invalid": "所选的分组水平有误：水平必须是该列里真有的取值，1 至 8 个，且不能重复。",
       "group_limit_exceeded": "分组太多了（最多 8 组），颜色会分不清。",
       "hist_density_n_small": "有的组数据太少（不到 10 个），不画直方图和密度曲线。",
       "image_format_mismatch": "这张图片其实是 {{actual}} 图片，只是扩展名写成了 .{{ext}}，换成真正的 {{claimed}} 文件后再运行。",

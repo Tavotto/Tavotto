@@ -52,6 +52,7 @@ from .ai_data_figure import (
     _tagged_table,
     _trim_tail,
     apply_cells,
+    apply_group_keep,
     apply_numcat,
     apply_stack,
     apply_tags,
@@ -1290,6 +1291,7 @@ RUNTIME_FUNCTIONS = (
     apply_cells,
     apply_numcat,
     apply_stack,
+    apply_group_keep,
     group_key,
     merge_tables,
     distinct,
@@ -1536,6 +1538,15 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         ):
             raise TemplateError("template_option_unsupported", "stack")
         cols = recipe_mod.stack_view(entry.summary, recipe.stack).per_column
+    if recipe.keep_levels and (
+        recipe.stack
+        or recipe.numcat
+        or entry.summary.large is not None
+        or _merge_of(entry) is not None
+        or recipe.keep_column not in cols
+        or recipe.keep_column not in (recipe.group, recipe.x)
+    ):
+        raise TemplateError("template_option_unsupported", "keep")
     named = [recipe.x, *recipe.y, recipe.group, recipe.facet, recipe.unit, *recipe.err_cols]
     if any(c is not None and c not in cols for c in named):
         raise TemplateError("template_recipe_mismatch", "column")
@@ -1771,6 +1782,8 @@ def _read_lines(recipe, reader: str) -> list[str]:
         out.append("    rows, _cell_notes, _cell_stats = apply_cells(header, rows, CELLS)")
     if recipe.numcat:
         out.append("    rows = apply_numcat(header, rows, NUMCATS)")
+    if recipe.keep_levels:  # 只画分组列的几个水平（ADR 0178 修订 2026-12-03）：别的水平的行不画，没画的行数在响应里如实报（`group_not_selected`）
+        out.append("    rows = apply_group_keep(header, rows, KEEP_COLUMN, KEEP)")
     if recipe.stack:  # 把列当分组：宽表转长表（只剩 值 / 类别 两列），之后与别的长表一样画
         out.append("    header, rows = apply_stack(header, rows, STACK, *STACK_NAMES)")
     return out
@@ -1810,6 +1823,9 @@ def _header(entry, recipe, data_rel, title, is_xlsx):
     cells = [f"CELLS = {[c.args() for c in recipe.cells]!r}"] if recipe.cells else []
     if recipe.numcat:  # 整数编码的类别列（读表后规范成整数写法，类别按数值升序）
         cells.append(f"NUMCATS = {list(recipe.numcat)!r}")
+    if recipe.keep_levels:  # 只画这几个水平（要改画哪几个，改这里的 KEEP；写的是分组列里的原文）
+        cells.append(f"KEEP_COLUMN = {recipe.keep_column!r}")
+        cells.append(f"KEEP = {list(recipe.keep_levels)!r}")
     if (
         recipe.stack
     ):  # 把这几列当分组：被转成长表的列（顺序 = 类别顺序）与转换后「值 / 类别」两列的名字
