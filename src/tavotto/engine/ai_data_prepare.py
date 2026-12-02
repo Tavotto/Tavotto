@@ -98,6 +98,8 @@ DROPPED_MAX = 50
 OUTPUT_CLIP_CHARS = 6000
 #: 模型建议的默认纵轴最多几列（与「读懂数据」对 `picks.y` 的上限同一个量级）
 SUGGEST_MAX_Y = 8
+#: `finish(plot.x_kind)` 的闭集（ADR 0215 修订 2026-12-03）：`ordered` = 横轴是有先后的自变量（点之间连线有意义）；`measure` = 横轴是每个个体量到的值（该画散点）。闭集外的值丢掉
+X_KINDS = ("ordered", "measure")
 PREVIEW_LINES = 6
 PREVIEW_CHARS = 2000
 FIGURES_DIR = ai_data_task.FIGURES_DIR
@@ -1001,6 +1003,11 @@ class Checker:
         x = plot.get("x")
         if isinstance(x, str) and x in columns and x not in ys:
             out["x"] = x
+            kind = plot.get("x_kind")
+            if (
+                isinstance(kind, str) and kind in X_KINDS
+            ):  # 没有合法的 x 就没有 x_kind；闭集外的值丢掉（不影响其余建议）
+                out["x_kind"] = kind
         g = plot.get("group")
         if isinstance(g, str) and g in columns and g not in ys and g != out.get("x"):
             out["group"] = g
@@ -1342,7 +1349,7 @@ def candidate_script_dir(sid: str, project: str | Path, expected_sha: str) -> Pa
 
 
 def candidate_roles(sid: str) -> dict:
-    """**只读入口**：这份候选的模型建议画法 `{"y": [列], "x"?: 列, "group"?: 列}`（列名都在 `out.csv` 的表头里，已核过）；
+    """**只读入口**：这份候选的模型建议画法 `{"y": [列], "x"?: 列, "x_kind"?: "ordered" | "measure", "group"?: 列}`（列名都在 `out.csv` 的表头里，已核过）；
     没有建议 / 候选不在 / 不是 ready = `{}`。只是出图时的默认值——用户选了别的就以用户的为准。"""
     try:
         _cdir, meta = _load_meta(sid)

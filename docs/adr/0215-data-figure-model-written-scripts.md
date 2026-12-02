@@ -341,3 +341,19 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 「从数据到图」自 1.0 起默认打开（[0178](0178-data-to-figure-v2.md) 2026-12-01 修订）。本功能的总闸随之由旧开关 `ai.taf.enabled` 改读 `ai.data_figure.enabled`（`app._data_prepare_master_enabled()`，`_data_prepare_gate` 与能力接口的 `data_prepare_available` 仍共用这一处）：显式 `false` 回 404 `taf_disabled`，缺省与显式 `true` 放行总闸。
 子开关 `ai.data_figure.prepare` 不变：只认显式 `true`、默认关，没开回 404 `prepare_disabled`，此时 `data_prepare_available` 为 `false` 且不探测连接。所以默认状态下「让 AI 整理数据」仍不可用；上文「两个都显式 `true` 才可用」「`ai.taf.enabled` 与子开关都显式为 true 才可达」现为「`ai.data_figure.enabled` 不是显式 `false`，且子开关显式为 `true`」。
 隐私两句原文不变，外发范围不变。
+
+## 修订（2026-12-03）：建议的画法带上「横轴是顺序还是测量值」（`prepare_tools.finish` / `ai_data_prepare.Checker.suggest` / `ai_data_propose.suggested_answers`、`merge_suggested`）
+
+**起因**（合成表复现）。整理出「一行一个个体」的表（每个原子一行：`atom_id, atom_type, charge, x, y, z`，几千到几万行），模型收尾时建议 `x = z`——一个坐标，是每个个体量到的**测量值**，不单调、大量重复。出图规则却把任何数值横轴当作有序自变量，趋势类排第一：`line_points` 因同一个 x 有重复被拒，`line_band`（每个 x 取均值 ± SD 再连线）成了推荐，画出来是一团连线。规则里本来有「横轴是测量值」这条路（`answers.x_measure`，[0178](0178-data-to-figure-v2.md) 2026-11-22 修订，令 `roles.x_independent` 成立、趋势类被拿掉、散点排前），但它只有「读懂数据」一个来源；`finish(plot)` 这条建议路径没有对应字段，整理表给出的 x 一律被当成有序。
+
+**维护者批准的做法（2026-12-02，「这些都按建议做」）**：让 AI 整理完给建议时多填一项「横轴是顺序还是测量值」，是测量值就推荐散点。**不做**「规则自己猜横轴是不是测量值」——此前的决定（0178 同一修订：单调性、重复数都找得到反例）不变，也没有证据说新的猜法没有反例；所以不看单调性、不看重复数、不看行数来改推荐。
+
+* **字段**：`finish.plot.x_kind`，闭集 `"ordered" | "measure"`（`ai_data_prepare.X_KINDS`）。`ordered` = 横轴是有先后的自变量（时间、步数、剂量、位置扫描；点之间连线有意义）；`measure` = 横轴本身是对每个个体 / 每条记录量到的值（一个原子的坐标、一个样本的另一项指标；该画成散点看关系）。工具说明与系统提示各加一两句固定英文说明何时用哪个（one row per time step / dose level → `ordered`；one row per atom / per sample → `measure`；拿不准就不给）。
+* **校验（`Checker.suggest`）**：只收闭集里的值，别的（`"scatter"`、数字、空串、列表、大小写不同）丢掉；`x` 没给 / 不是表里的列 / 就是纵轴时，`x_kind` 没有意义、一并丢。建议本来就是「不合法就丢、不影响任务结果」，这里照旧；存进候选的 `suggested`（`meta.json`），`candidate_roles` 原样给出，采用时随 `adopted_table.roles` 一起记下，所以采用之后再出备选照样生效。
+* **转换（`ai_data_propose.suggested_answers` + `merge_suggested`）**：`x_kind == "measure"` 且建议的 x 是数值列时，`suggested_answers` 多给 `x_measure = <那一列的列名>`；`merge_suggested` 只在**那个 x 真的被采用**（用户没给 x、也没因撞列被丢）、用户自己也没给 `x_measure` 时才把它补进 `answers`。转出来的就是既有的 `answers.x_measure`，经 `confirmed_from` 进 `picks.x_measure`，`default_candidates` 里的 `x_independent` 照旧只在 `roles.x_ord == picks.x_measure` 时生效——不新造第二条路。`ordered` / 缺省 / 非法值：不设，行为与从前逐字相同。日期横轴不转（`x_independent` 要数值横轴）。
+* **与用户回答的优先级**：用户显式回答永远优先（`merge_suggested` 既有规则）。用户自己选了别的横轴（含 `x: none`）时，建议的 x 不进 `answers`，`x_measure` 随之不设，**不会落到用户选的那一列上**。
+* **与「读懂数据」的关系**：`ai_data_roles` 不改。整理好的表本来就不再起读懂数据（`prepared is None` 才起），所以同一次出图里两个来源不会同时存在；若请求里已带 `x_measure`（前端把读懂数据的建议并回），以请求里的为准、建议里的不覆盖。
+* **为什么不做规则启发式**：见上；这次的变化只发生在模型明确说了 `measure` 时，走的是既有机制，不是判据放宽。`ai_data_recipe.py` 没有改。规则臂评测（`data_figure_bench.py --suite recommend --arm rules`）改前改后逐行相同。
+* **隐私**：`x_kind` 是模型返回的内容，不是外发内容；提示里多出的两句话是发给模型的固定文字，不含用户数据，已批的外发说明（两句原文）不需要改、也没有改。`x_kind` 与列名一样不进任务历史、遥测与日志（同其余建议字段）。
+* **没验的**：模型会不会真的填这个字段、填得对不对，只有真模型才看得出——本期全程剧本模型，之后用真实文件重跑评测来验。
+看护 `tests/test_ai_data_prepare_x_kind.py`。
