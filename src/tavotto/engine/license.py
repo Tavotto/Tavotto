@@ -682,7 +682,9 @@ def _target() -> diagsend.Target:
 
 
 def _accept_token(raw: object, *, lid: str | None) -> dict:
-    """服务端给的令牌：验签、`device` 是本机、`lid` 对得上（刷新时）、没过期，才落盘。不合格 = `server`（契约漂移 / 被篡改）。"""
+    """服务端给的令牌：验签、`device` 是本机、`lid` 对得上（刷新时）、没过期，才落盘。不合格 = `server`（契约漂移 / 被篡改）。
+    买断（ADR 0230）在线期过后服务端照常签发、`exp` 已过：带非空 `perpetual.features` 的照收——在线期后重装 / 换机再激活、
+    长期断网后第一次刷新，都是靠这一张恢复永久本地功能。"""
     payload = _open_token(raw)
     mine = _device_hash()
     if (
@@ -690,7 +692,7 @@ def _accept_token(raw: object, *, lid: str | None) -> dict:
         or mine is None
         or payload["device"] != mine
         or (lid is not None and payload["lid"] != lid)
-        or _now() >= payload["exp"]
+        or (_now() >= payload["exp"] and not (_perpetual_of(payload) or {}).get("features"))
     ):
         raise _Failure("server")
     assert isinstance(raw, dict)

@@ -1262,3 +1262,35 @@ def test_pass_without_perpetual_still_expires(server, clock):
     clock["now"] = server.exp + 5
     assert lic.has("quick-layout") is False
     assert lic.status()["state"] == "expired"
+
+
+def test_activation_after_the_online_year_accepts_a_lifetime_token(server, clock):
+    # 在线期过后重装 / 换机：服务端签的令牌 exp 已过，但带 perpetual，要能落盘（Codex #2552 P1）
+    _perpetual_server(server)
+    server.exp = int(clock["now"]) - 10
+    lic.activate(CODE)
+    assert lic.has("quick-layout") is True
+    assert lic.has("hosted-ai") is False
+    assert lic.status()["state"] == "perpetual"
+
+
+def test_refresh_after_the_online_year_saves_the_lifetime_token(server, clock):
+    activated(server)  # 退款期内激活：令牌还不带 perpetual
+    clock["now"] = server.exp + 400 * 86400  # 断网到在线期与维护期都过了
+    assert lic.has("quick-layout") is False
+    _perpetual_server(server)
+    server.exp = int(clock["now"]) - 10
+    lic.refresh(force=True)
+    assert lic.has("quick-layout") is True
+
+
+def test_expired_token_without_perpetual_is_still_rejected(server, clock):
+    # 反证：放宽只为带 perpetual 的；过期的普通令牌照旧是 server、不落盘
+    server.exp = int(clock["now"]) - 10
+    with pytest.raises(lic.LicenseError) as e:
+        lic.activate(CODE)
+    assert e.value.code == "server"
+    assert not lic._token_path().exists()
+    server.extra = {"perpetual": {"features": [], "maint_until": 1}}
+    with pytest.raises(lic.LicenseError):
+        lic.activate(CODE)
