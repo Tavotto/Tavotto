@@ -179,10 +179,10 @@
 
 ### L-161 判改动有没有落盘看保存结果，dirty 清了不算
 - 类: 别这样
-- 触发: web/src/store/projectSave.ts, web/src/components/DocWindowCard.tsx, web/src/store/saveFailureActions.ts
-- Seen: 2026-11-13
-- 为什么: 两窗口接管时让出方保存失败，「拿回来编辑」仍按 dirty 为假、摘要相同判成没有改动，重新加载把这个窗口没存进去的改动丢掉、也不进恢复；自动保存写完本地兜底就清 dirty，磁盘请求还没成功。评审报 P1。丢弃前的保护判断带上 save_error / conflict 这类未成功的持久化状态，用例先摆一次保存失败再走丢弃路径。
-- 证据: #1870
+- 触发: web/src/store/projectSave.ts, web/src/components/DocWindowCard.tsx, web/src/store/saveFailureActions.ts, web/src/store/documentStore.ts, web/src/lib/projectFileCoordinator.ts
+- Seen: 2026-11-13, 2026-12-03
+- 为什么: 两窗口接管时让出方保存失败，「拿回来编辑」仍按 dirty 为假、摘要相同判成没有改动，重新加载把这个窗口没存进去的改动丢掉、也不进恢复；自动保存写完本地兜底就清 dirty，磁盘请求还没成功。评审报 P1。丢弃前的保护判断带上 save_error / conflict 这类未成功的持久化状态，用例先摆一次保存失败再走丢弃路径。12-03 项目文件绑定把等待期间的新编辑记成「已同步到旧修订」、元数据没写成后恢复不重试，两轮五条 P1；每条恢复路径摆一次「写成了一半」。
+- 证据: #1870, #2450
 
 ### L-172 设计内的拒绝码（如会话已结束的 409）显式排除出失败档，角标相邻两档写排序用例
 - 类: 别这样
