@@ -151,12 +151,16 @@ def win32():
 
 
 @pytest.fixture
-def desktop_app(request, msedgedriver, tmp_path):
+def desktop_app(request, msedgedriver):
+    import tempfile
+
     from _app import DesktopApp
 
-    app = DesktopApp(
-        Path(os.environ["TAVOTTO_DESKTOP_EXE"]), msedgedriver, _port(), tmp_path / "home"
-    )
+    # 数据 / 配置目录放在 %TEMP% 下一个短目录里，不放 pytest 的 tmp_path（`…\pytest-of-<用户>\pytest-N\<用例名>0\`
+    # 本身一百多字符）：Lab 没开长路径，数据目录太深时新手引导的示例副本（最深的图快照一百五十多字符）超过 260 字符
+    # 上限，被预检挡下、整程离线——那是测试目录太深，不是产品数据目录（`%LOCALAPPDATA%\Tavotto`）的样子
+    home = Path(tempfile.mkdtemp(prefix="tvdw"))
+    app = DesktopApp(Path(os.environ["TAVOTTO_DESKTOP_EXE"]), msedgedriver, _port(), home)
     inject = os.environ.get("TAVOTTO_DW_INJECT_JS")
     if inject:
         app.inject_js = Path(inject).read_text(encoding="utf-8")
@@ -179,6 +183,7 @@ def desktop_app(request, msedgedriver, tmp_path):
     if failed is not None and failed.failed:
         _dump_evidence(app, request.node.name)
     app.stop()
+    shutil.rmtree(home, ignore_errors=True)
 
 
 def _dump_evidence(app, name: str) -> None:
