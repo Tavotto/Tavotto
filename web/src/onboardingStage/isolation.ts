@@ -12,16 +12,13 @@
  * 本模块不 import 任何应用模块（否则它们会先于它求值）。放行规则是纯函数 `decide()`，单测逐类覆盖。
  */
 
-/** 放行到示例副本上的端点：渲染、图内编辑、修改方案（示例建议与轮询、前后对比图）、导出。**不含**会问模型的 `POST /api/change-plans`。 */
+/** 放行到示例副本上的端点：渲染、图内编辑、导出。**不含**会问模型的 `POST /api/change-plans`。 */
 export const LIVE_PATHS: readonly { method: 'GET' | 'POST' | 'ANY'; path: RegExp }[] = [
   { method: 'ANY', path: /^\/api\/render$/ },
   { method: 'ANY', path: /^\/api\/engine\/(render|manifest|preview|png|prewarm|session|environment|workdir)(\/|$)/ },
   { method: 'ANY', path: /^\/api\/runtime\/(preview|status|assets)$/ },
   { method: 'GET', path: /^\/api\/panels$/ },
   { method: 'ANY', path: /^\/api\/figure-snapshots?(\/|$)/ },
-  { method: 'POST', path: /^\/api\/onboarding-stage\/suggest$/ },
-  { method: 'GET', path: /^\/api\/change-plans\/[0-9a-f]{24}(\/(before|after)\.png|\/manifest)?$/ },
-  { method: 'POST', path: /^\/api\/change-plans\/[0-9a-f]{24}\/discard$/ },
   { method: 'ANY', path: /^\/api\/export(\/(validate|start|state|cancel))?$/ },
 ]
 
@@ -40,11 +37,15 @@ export type StageResponses = Record<string, { status: number; body: unknown }>
  * - `pj`：示例副本的项目 id。只有**带着这个 pj**（查询参数或 `X-Tavotto-Project` 请求头）、命中 `LIVE_PATHS` 的请求才放行；
  *   没带 pj 的（会落到外层窗口的默认项目上）、别的项目的一律拦住；
  * - `caps`：助手那一站起只读放行 `GET /api/ai/capabilities`（右栏按用户此刻真的连接状态显示）。连接 AI 本身只在外层做。
+ * - `closing`：允许发出那一次「关掉舞台自己开过、已经不用的那份副本」（`POST /api/onboarding-stage/close`：换了新副本 / 提前备好的没用上）；
+ * - `onLost`：放行出门的副本请求回 409 `no_project`（这份副本已被关掉 / 回收）时调一次：舞台据此立即静默退回离线，不等超时。
  */
 export interface StageLive {
   arming: boolean
   pj: string | null
   caps: boolean
+  closing?: boolean
+  onLost?: (() => void) | null
 }
 
 export interface StageBlocked {
@@ -87,6 +88,7 @@ export function decide(req: StageRequest, live: StageLive, responses: StageRespo
   const path = u.pathname
   const pj = u.searchParams.get('pj') ?? req.headerPj
   if (live.arming && method === 'POST' && path === '/api/onboarding-stage/open') return { kind: 'live' }
+  if (live.closing && method === 'POST' && path === '/api/onboarding-stage/close') return { kind: 'live' }
   if (live.pj && pj === live.pj) {
     if (LIVE_PATHS.some((r) => (r.method === 'ANY' || r.method === method) && r.path.test(path))) return { kind: 'live' }
     if (method === 'GET' && path in LIVE_LOCAL) return { kind: 'local', body: LIVE_LOCAL[path] }
@@ -174,7 +176,23 @@ export function installStageIsolation(responses: StageResponses = {}): void {
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET')
     const v = decide({ method, url, headerPj: headerPjOf(input, init) }, live, responses, origin)
     blocked.push({ kind: 'fetch', url: `${method.toUpperCase()} ${new URL(url).pathname}`, verdict: v.kind })
-    if (v.kind === 'live') return realFetch(input, init)
+    if (v.kind === 'live') {
+      const pj = new URL(url).searchParams.get('pj') ?? headerPjOf(input, init)
+      const sent = realFetch(input, init)
+      // 带着副本 pj 出门的请求回 409 `no_project`：这份副本已被关掉 / 回收了，告诉舞台（它立即静默退回离线）
+      if (pj && pj === live.pj && live.onLost)
+        void sent.then((res) => {
+          if (res.status === 409)
+            void res
+              .clone()
+              .json()
+              .then((b: { code?: unknown }) => {
+                if (b?.code === 'no_project' && pj === live.pj) live.onLost?.()
+              })
+              .catch(() => undefined)
+        }, () => undefined)
+      return sent
+    }
     if (v.kind === 'served') return Promise.resolve(json(v.body, v.status))
     if (v.kind === 'local') return Promise.resolve(json(v.body))
     return new Promise<Response>(() => {})

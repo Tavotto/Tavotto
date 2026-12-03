@@ -93,6 +93,7 @@ R_SCRIPT_ERROR_PARAMS: dict[str, tuple[str, ...]] = {
     "r_packages_missing": ("packages",),
     "r_package_missing": ("package",),
     "r_library_unavailable": (),
+    "r_cairo_unavailable": (),
 }
 
 

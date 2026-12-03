@@ -131,7 +131,11 @@ ggplot_serve <- function(spec, token, plot_for) {
     palettes <- jsonlite::fromJSON(file.path(dirname(native), "color_palettes.json"), simplifyVector = FALSE)
     probe <- file.path(spec$out_dir, "cairo-device-check.pdf")
     previous <- grDevices::dev.cur()
-    device <- adapter$open_ggplot_pdf(spec$frame_pt, probe)
+    # An R that cannot open Cairo PDF (on macOS usually XQuartz is missing) is an R setup
+    # problem, not the script's: give it a stable code so AI repair is offered.
+    device <- tryCatch(adapter$open_ggplot_pdf(spec$frame_pt, probe), error = function(error) {
+      stop(ggplot_user_error("r_cairo_unavailable", conditionMessage(error)))
+    })
     adapter$close_ggplot_device(device, previous)
     unlink(probe)
     start_execution <- function() {

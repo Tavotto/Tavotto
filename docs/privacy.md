@@ -675,7 +675,7 @@ sends nothing.
   may keep working for up to about 10 minutes.
 * **Where it is stored.** A service operated by the Tavotto maintainers on
   Tencent Cloud CloudBase (mainland China), reached at `review.tavotto.cn`. No
-  other host is contacted for this feature.
+  other host is contacted for this feature (with Pro, see *Pro daily limit* below).
 * **How long it is kept.** 30 days after the last update. *Stop sharing* deletes
   the pictures, comments and verdicts at once; expired links are deleted the same
   way.
@@ -683,6 +683,14 @@ sends nothing.
   day; updating an existing link is not limited) the app creates a random device key on first
   use and signs its requests with it. The key identifies this installation only,
   is not linked to usage statistics and is not used for anything else.
+* **Pro daily limit.** With Pro activated (and within its online-services period),
+  Tavotto sends this anonymous review device key to the license service about once
+  a day, to obtain Pro's review allowance (20 new links per day). The key contains
+  no name, email address, figure or review content. The license service returns a
+  short-lived pass that is sent with new links, new versions and the remaining-links
+  query; the review service sees only a one-way hash of the license, never the
+  license number or your email address. Without Pro nothing is sent to the license
+  service and the free limit applies.
 * **What stays on your computer.** The link's number, a secret management token,
   thumbnails of the versions you shared and a copy of the comments, in the app's
   data folder (readable by your user only, where the platform supports it), so

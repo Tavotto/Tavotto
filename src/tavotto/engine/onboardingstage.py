@@ -1,7 +1,7 @@
-"""新手引导舞台的示例副本：随包模板、数据目录里的固定位置副本、属主与清扫、助手站的示例建议。
+"""新手引导舞台的示例副本：随包模板、数据目录里的固定位置副本、属主与清扫。
 
 新手引导右侧的「舞台」在精修、助手、导出三站对一份**示例项目的副本**跑真引擎（用户在精修站亲手改，
-助手站演示一条示例建议，导出站真导出）。本模块只管这份副本从哪来、放在哪、什么时候删；打开 / 关闭项目、
+导出站真导出）。本模块只管这份副本从哪来、放在哪、什么时候删；打开 / 关闭项目、
 出方案、渲染都走 `app.py` 的既有路径（`open_project` / `close_project` / 修改方案流水线）。
 
 ### 三个位置
@@ -9,14 +9,15 @@
 * **包内模板** `tavotto/resources/onboarding_stage/<模板>/`：只读、随 wheel / 桌面包分发，经
   `importlib.resources` 访问（同 `engine/tutorial.resource_root()` 的纪律）。**绝不在这里写任何东西**。
   模板名是闭集 `TEMPLATES`（数据路四种画法 + 脚本路），请求里的名字只在这张表里查。
-* **副本** `<data_dir>/onboarding_stage/<模板>/kinetics/`：位置固定（不带随机段），于是项目 id（路径的
-  稳定哈希）也固定——按项目 id 存在数据目录里的派生物（修改方案、脚本备份、写回基线）每次被同一个
-  id 覆盖或清掉，不会一遍一遍地累积。重开 = 丢弃旧副本、从模板重建。
+* **副本** `<data_dir>/onboarding_stage/<模板>-<短 id>/kinetics/`：每个舞台实例一份（同时开着几个引导窗口 / 标签页时各用各的，
+  互不关掉对方的）。短 id 由后端在打开时生成（`new_token()`，8 位十六进制），**不由请求数据构成**；前端只把它原样带回来关自己那一份，
+  后端在已开副本登记表里查，查不到就当已关。项目 id 是路径的稳定哈希，随短 id 各不相同；关副本时按这个 id 清掉派生物
+  （修改方案、脚本备份、写回基线），不会累积。
 * **用户自己的项目**：本模块碰都不碰。`is_stage_path()` 只认数据目录下 `onboarding_stage/` 这一棵树。
 
 ### 属主
 
-两个 Tavotto 进程可能共用一个数据目录。每份副本在模板目录旁记一份属主（进程号 + 建立时刻）：
+两个 Tavotto 进程可能共用一个数据目录。每份副本在 `<模板>-<短 id>/` 这一层记一份属主（进程号 + 建立时刻）：
 别的**活着的**进程正在用的副本，本进程不删、也不在它上面重建（`StageError("stage_busy")`，前端据此退回
 离线快照）；属主已不在的（进程被杀、崩溃）在下一次打开或启动清扫时删掉。进程号会被复用，所以属主记录
 另有年龄上限 `OWNER_MAX_AGE_S`，超龄即按无主处理。
@@ -120,9 +121,31 @@ def stage_root() -> Path:
     return config.data_dir() / "onboarding_stage"
 
 
-def copy_path(name: str) -> Path:
-    """模板 `name` 的副本项目目录（固定位置）。"""
-    return stage_root() / canonical(name) / PROJECT_DIRNAME
+#: 副本短 id 的形状（`new_token()` 生成的那种）：登记表之外，只有启动清扫按目录名认它
+_TOKEN = re.compile(r"^[0-9a-f]{8}$")
+
+
+def new_token() -> str:
+    """一份副本的短 id（后端生成，不来自请求）。"""
+    return secrets.token_hex(4)
+
+
+def copy_path(name: str, token: str) -> Path:
+    """模板 `name`、短 id `token` 那一份副本的项目目录。`token` 只能是 `new_token()` 生成的形状（否则 ValueError）：
+    路径只由模板名常量与后端生成的短 id 拼成。"""
+    if not _TOKEN.match(token):
+        raise ValueError("bad stage token")
+    return stage_root() / f"{canonical(name)}-{token}" / PROJECT_DIRNAME
+
+
+def copy_paths_on_disk() -> list[Path]:
+    """数据目录里此刻有的副本项目目录（`<模板>-<短 id>/kinetics`，不含复制中的临时目录）：启动清扫按它们算项目 id 清派生物。"""
+    out: list[Path] = []
+    for slot in _slots():
+        name, _, token = slot.name.rpartition("-")
+        if name in TEMPLATES and _TOKEN.match(token):
+            out.append(slot / PROJECT_DIRNAME)
+    return out
 
 
 def is_stage_path(path: str | os.PathLike) -> bool:
@@ -180,6 +203,35 @@ def busy() -> bool:
     return any(_owned_by_other_live_process(p) for p in _slots())
 
 
+def remove_copy(project_dir: Path) -> bool:
+    """删掉一份副本（`project_dir` = 这份副本的项目目录，`<模板>-<短 id>/kinetics`）。只认 `onboarding_stage/` 下面、
+    不属于别的活着的进程的；回删掉没有。调用方负责先关掉指向它的项目。"""
+    slot = Path(project_dir).parent
+    try:
+        if slot.resolve().parent != stage_root().resolve() or slot.is_symlink():
+            return False
+    except OSError:
+        return False
+    if _owned_by_other_live_process(slot):
+        return False
+    shutil.rmtree(slot, ignore_errors=True)
+    return not slot.exists()
+
+
+def remove_stale(keep: set[Path]) -> list[Path]:
+    """删掉不在 `keep`（本进程登记着、正开着的副本的 `<模板>-<短 id>/` 目录）里、也不属于别的活着的进程的副本目录：
+    上次没删干净的、属主已死的、超龄的、崩溃留下的临时目录。回删掉的目录。开新副本时顺手调。"""
+    keep = {p.resolve() for p in keep}
+    removed: list[Path] = []
+    for slot in _slots():
+        if slot.resolve() in keep or _owned_by_other_live_process(slot):
+            continue
+        shutil.rmtree(slot, ignore_errors=True)
+        if not slot.exists():
+            removed.append(slot)
+    return removed
+
+
 def remove_copies() -> list[Path]:
     """删掉不属于别的活着的进程的全部副本目录（含上次没删干净的临时目录）。回删掉的 `<模板>/` 目录。
 
@@ -195,30 +247,31 @@ def remove_copies() -> list[Path]:
     return removed
 
 
-def prepare_copy(name: object) -> Path:
-    """丢弃旧副本、从模板 `name` 重建一份，回副本项目目录。
+def prepare_copy(name: object) -> tuple[str, Path]:
+    """从模板 `name` 新建一份副本（不动别的副本），回 `(短 id, 副本项目目录)`。
 
-    别的活着的进程正用着引导副本 → `stage_busy`（什么都不删）；模板名不在闭集 → `stage_template_unknown`；
+    别的活着的进程正用着引导副本 → `stage_busy`（什么都不建）；模板名不在闭集 → `stage_template_unknown`；
     复制失败 → `stage_copy_failed`（临时目录删掉，不留半个副本）。"""
     name = canonical(name)
     src = template_dir(name)
     if busy():
         raise StageError("stage_busy")
-    remove_copies()
+    token = new_token()
+    project_dir = copy_path(name, token)
+    slot = project_dir.parent
     root = stage_root()
-    slot = root / name
     tmp = root / f".{name}-{secrets.token_hex(4)}.tmp"
     try:
         root.mkdir(parents=True, exist_ok=True)
         tmp.mkdir()
         # 属主在复制**之前**写进临时目录：复制要一阵子，共用数据目录的另一个进程这时清扫 / 打开 / 关闭，
-        # 看到的是「别人正在建」，不会把它当无主目录删掉（改名成 `<模板>/` 时属主记录随目录一起过去）
+        # 看到的是「别人正在建」，不会把它当无主目录删掉（改名成 `<模板>-<短 id>/` 时属主记录随目录一起过去）
         (tmp / OWNER_FILE).write_text(
             json.dumps({"pid": os.getpid(), "at": time.time()}), encoding="utf-8"
         )
         shutil.copytree(src, tmp / PROJECT_DIRNAME)
         if slot.exists():
-            # remove_copies 没删掉（被占着）：这一次不建，前端退回离线快照
+            # 短 id 撞上了已有的目录（几乎不可能）：这一次不建，前端退回离线快照
             raise StageError("stage_copy_failed")
         os.replace(tmp, slot)
     except StageError:
@@ -227,70 +280,4 @@ def prepare_copy(name: object) -> Path:
     except OSError as exc:
         shutil.rmtree(tmp, ignore_errors=True)
         raise StageError("stage_copy_failed", str(exc)) from None
-    return slot / PROJECT_DIRNAME
-
-
-# ---------------------------------------------------------------- 助手站的示例建议
-#: 助手站演示用的几条**示例**建议（都标「示例」、都不经模型）。按副本此刻的图挑第一条**仍然成立**的
-#: （用户在精修站已经自己改掉的那一项不再出）。改动写成紧凑的 `(gid, 属性, 值)`，取用时由 `_changes()` 转成
-#: `changeplan.host_proposal` 收的补丁记录——它们是演示用的补丁，不是 manifest 字段，所以不写成字段字面量。
-EXAMPLES: tuple[dict, ...] = (
-    {
-        "label": "示例：坐标轴标题改为常规字重",
-        "short": "标题常规字重",
-        "why": "多数期刊的坐标轴标题不加粗，与正文字重一致。",
-        "kind": "figure",
-        "edits": (
-            ("axes_0.xlabel", "weight", "normal"),
-            ("axes_0.ylabel", "weight", "normal"),
-        ),
-    },
-    {
-        "label": "示例：刻度线改为朝外",
-        "short": "刻度朝外",
-        "why": "刻度线朝外不压数据点，靠近坐标轴的点更容易看清。",
-        "kind": "figure",
-        "edits": (
-            ("axes_0.xticks", "direction", "out"),
-            ("axes_0.yticks", "direction", "out"),
-        ),
-    },
-    {
-        "label": "示例：图例字号与刻度数字一致",
-        "short": "图例字号统一",
-        "why": "图中文字字号统一，排版更整齐。",
-        "kind": "figure",
-        "edits": (("axes_0.legend", "fontsize", 9.0),),
-    },
-)
-
-
-def _changes(edits) -> list[dict]:
-    """紧凑的 `(gid, 属性, 值)` → `host_proposal` 收的补丁记录。"""
-    return [dict(zip(("gid", "prop", "value"), e, strict=True)) for e in edits]
-
-
-def _todo(ex: dict, edits) -> dict:
-    out = {k: v for k, v in ex.items() if k != "edits"}
-    out["changes"] = _changes(edits)
-    return out
-
-
-def pick_example(manifest: object) -> dict:
-    """按这张图此刻的 manifest 挑一条示例：第一条至少有一处改动在图上**可编辑且值确实不同**的。
-
-    回 `{label, short, why, kind, changes}`（`changes` 只留真会改的那几处）；一条都不成立时回第一条原样
-    （`host_proposal` 的校验会把不成立的改动落进「未处理」，卡片照样能说清）。"""
-    current: dict[tuple[object, object], object] = {}
-    elements = manifest.get("elements") if isinstance(manifest, dict) else None
-    for e in elements if isinstance(elements, list) else []:
-        if not isinstance(e, dict):
-            continue
-        for f in e.get("editable") or []:
-            if isinstance(f, dict):
-                current[(e.get("gid"), f.get("prop"))] = f.get("value")
-    for ex in EXAMPLES:
-        live = [e for e in ex["edits"] if (e[0], e[1]) in current and current[(e[0], e[1])] != e[2]]
-        if live:
-            return _todo(ex, live)
-    return _todo(EXAMPLES[0], EXAMPLES[0]["edits"])
+    return token, project_dir

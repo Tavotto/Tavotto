@@ -5,7 +5,7 @@
  * 方向与种类：
  * - 外层 → 舞台：`StageCommand`（这一刻是哪个时刻、预览哪一张、压淡哪块、指示落在哪……，每次整份发）；
  * - 舞台 → 外层：`ready`（第一帧画好）、`settled`（这一刻已放好）、`rects`（镜头要用的几块的真实矩形）、`progress`（用户亲手
- *   操作 / 演示 / 导出的进展）。
+ *   操作 / 导出的进展）。
  *
  * 收消息一律先验来源再验形状：来源必须与本页**同源**、且是预期的那一扇窗（外层只认自己那个 iframe，舞台只认自己的上级窗口）；
  * 形状不对的消息直接丢掉，不抛、不半截使用。本模块不 import 任何应用模块（舞台入口在隔离层装好之前就会用到它）。
@@ -16,10 +16,11 @@ export const STAGE_READY = 'tavotto-stage-ready'
 export const STAGE_SETTLED = 'tavotto-stage-settled'
 export const STAGE_RECTS = 'tavotto-stage-rects'
 export const STAGE_PROGRESS = 'tavotto-stage-progress'
+export const STAGE_COPIES = 'tavotto-stage-copies'
 
-/** 舞台的时刻：快照里抓下的真工作台某一刻（`0` 空项目、`A` 读数据、`B` 备选图、`C`–`J` 出图之后各站，`S0`–`S3` 脚本路） */
-export type Moment = '0' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'S0' | 'S1' | 'S2' | 'S3'
-export const MOMENTS: readonly Moment[] = ['0', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'S0', 'S1', 'S2', 'S3']
+/** 舞台的时刻：快照里抓下的真工作台某一刻（`0` 空项目、`A` 读数据、`B` 备选图、`C`–`E` 数据路精修、`S0`–`S3` 脚本路、`G` / `I` / `J` 导出） */
+export type Moment = '0' | 'A' | 'B' | 'C' | 'D' | 'E' | 'G' | 'I' | 'J' | 'S0' | 'S1' | 'S2' | 'S3'
+export const MOMENTS: readonly Moment[] = ['0', 'A', 'B', 'C', 'D', 'E', 'G', 'I', 'J', 'S0', 'S1', 'S2', 'S3']
 
 export type StageFocus = 'none' | 'rail-data' | 'rail-assets' | 'main' | 'canvas' | 'dialog'
 export const STAGE_FOCI: readonly StageFocus[] = ['none', 'rail-data', 'rail-assets', 'main', 'canvas', 'dialog']
@@ -34,7 +35,6 @@ export type StageTarget =
   | 'prep-run'
   | 'legend-0'
   | 'legend-1'
-  | 'card-apply'
   | 'export-run'
   | 'tool-text'
   | 'tool-select'
@@ -43,8 +43,6 @@ export type StageTarget =
   | 'text-field'
   | 'ylabel'
   | 'legend'
-  | 'ai-input'
-  | 'axis-titles'
   | null
 export const STAGE_TARGETS: readonly Exclude<StageTarget, null>[] = [
   'rail-data',
@@ -56,7 +54,6 @@ export const STAGE_TARGETS: readonly Exclude<StageTarget, null>[] = [
   'prep-run',
   'legend-0',
   'legend-1',
-  'card-apply',
   'export-run',
   'tool-text',
   'tool-select',
@@ -65,8 +62,6 @@ export const STAGE_TARGETS: readonly Exclude<StageTarget, null>[] = [
   'text-field',
   'ylabel',
   'legend',
-  'ai-input',
-  'axis-titles',
 ]
 
 /** 随包示例模板（与后端 `engine/onboardingstage.TEMPLATES` 同一个闭集） */
@@ -108,16 +103,17 @@ export interface StageCommand {
   reset: number
   /** 接引擎：随包示例的哪一份模板；null = 不接，只放快照 */
   live: StageTemplate | null
-  /** 助手站示例演示：数字一变就（重新）播一遍；0 = 不播 */
-  demo: number
+  /**
+   * 提前备好：下一站（精修）多半要接引擎的那份模板。舞台在后台先把副本开好、后端顺手预热（不换画面、不接引擎出口），
+   * 真到 `live` 是同一份模板时直接用它，进精修站时已经就绪。null = 不备
+   */
+  warm: StageTemplate | null
   /** 外层连接状态的指纹：一变就重读能力表 */
   capsRev: string
   /** 助手那一站起：右栏按用户此刻真的 AI 连接状态显示（只读） */
   realCaps: boolean
   /** 收尾 */
   finale: boolean
-  /** 精修已在真引擎上做完：先把助手站的示例方案备好 */
-  prefetch: boolean
   /**
    * 外层此刻的界面语言：舞台按它切语言（不写偏好），与外层始终同一门语言。舞台不自己读语言偏好——隔离层下它读到的是开局复制的
    * 内存副本，外层的语言若来自桌面壳的 `?lang=` / 系统语言、或引导途中被换过，两边会对不上
@@ -126,8 +122,6 @@ export interface StageCommand {
 }
 
 export type StageLiveState = 'off' | 'opening' | 'ready' | 'failed'
-export type DemoPhase = 'idle' | 'typing' | 'thinking' | 'card' | 'applying' | 'done'
-export type SuggestState = 'idle' | 'pending' | 'ready' | 'failed'
 
 export interface Box {
   x: number
@@ -174,23 +168,30 @@ export interface StageProgress {
   /** 画布上每段文字此刻的内容（用户看到的那串字） */
   texts: { id: string; text: string }[]
   live: StageLiveState
+  /** 舞台此刻用着的那份示例副本的短 id（后端开副本时给的；没接引擎 = null）：外层离开引导 / 换了新副本时据此关掉旧的 */
+  copy: string | null
   render: { status: string; error: boolean; rev: number } | null
   selected: string[]
   issues: { rule: string; gid: string | null }[]
   /** 图上纵轴标题此刻的覆盖值（没改过 = null） */
   ylabel: string | null
   legendMoved: boolean
-  suggest: SuggestState
-  /** 示例建议的那一条（卡上的待办标签） */
-  todo: string | null
-  applied: boolean
   exported: boolean
-  demo: DemoPhase
   elementEdit: boolean
   /** 真检查是不是已经对最新一次画好的图跑过了 */
   checked: boolean
 }
-export type StageMessage = StageReady | StageSettled | StageRectsMessage | StageProgress
+/**
+ * 舞台此刻开着的全部示例副本（短 id）：提前备好的（出图 / 打开站）与正接着引擎的都算，开好一份、关掉一份都重报一次。
+ * 外层离开引导 / 页面卸载时据此关掉它们——提前备好、还没进精修站的那份也不漏（#2556 Codex P2）
+ */
+export interface StageCopies {
+  type: typeof STAGE_COPIES
+  copies: string[]
+}
+/** 一次最多报这么多份（后端同时开着的上限是 4，留余量） */
+export const STAGE_COPIES_MAX = 8
+export type StageMessage = StageReady | StageSettled | StageRectsMessage | StageProgress | StageCopies
 
 // ------------------------------------------------------------------ 形状校验
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -214,11 +215,10 @@ export function isStageCommand(d: unknown): d is StageCommand {
     isBool(d.interactive) &&
     isNum(d.reset) &&
     (d.live === null || oneOf(STAGE_TEMPLATES, d.live)) &&
-    isNum(d.demo) &&
+    (d.warm === null || oneOf(STAGE_TEMPLATES, d.warm)) &&
     isStr(d.capsRev) &&
     isBool(d.realCaps) &&
     isBool(d.finale) &&
-    isBool(d.prefetch) &&
     oneOf(STAGE_LOCALES, d.locale)
   )
 }
@@ -234,6 +234,8 @@ export function isStageMessage(d: unknown): d is StageMessage {
       return oneOf(MOMENTS, d.moment)
     case STAGE_RECTS:
       return isObj(d.rects) && Object.entries(d.rects).every(([k, v]) => oneOf(RECT_KEYS, k) && isBox(v))
+    case STAGE_COPIES:
+      return Array.isArray(d.copies) && d.copies.length <= STAGE_COPIES_MAX && d.copies.every(isStr)
     case STAGE_PROGRESS:
       return (
         isStr(d.tool) &&
@@ -243,12 +245,9 @@ export function isStageMessage(d: unknown): d is StageMessage {
         Array.isArray(d.selected) &&
         Array.isArray(d.issues) &&
         strOrNull(d.ylabel) &&
+        strOrNull(d.copy) &&
         isBool(d.legendMoved) &&
-        oneOf(['idle', 'pending', 'ready', 'failed'], d.suggest) &&
-        strOrNull(d.todo) &&
-        isBool(d.applied) &&
         isBool(d.exported) &&
-        oneOf(['idle', 'typing', 'thinking', 'card', 'applying', 'done'], d.demo) &&
         isBool(d.elementEdit) &&
         isBool(d.checked)
       )
@@ -294,11 +293,10 @@ export const IDLE_COMMAND: StageCommand = {
   interactive: false,
   reset: 0,
   live: null,
-  demo: 0,
+  warm: null,
   capsRev: '',
   realCaps: false,
   finale: false,
-  prefetch: false,
   // 第一条真命令到来之前的占位：舞台启动时按它初始化（与 i18n 的默认语言相同），外层的第一条命令随即换成外层的语言
   locale: IDLE_LOCALE,
 }

@@ -4922,19 +4922,28 @@ export async function createChangePlan(body: CreateChangePlanBody): Promise<Chan
 }
 
 /**
- * 新手引导助手站的示例建议（ADR 0229 §3a，`POST /api/onboarding-stage/suggest`）：只对引导的示例副本（当前认领的项目必须是它），
- * 后端写死一条示例、走改图助手同一条方案流水线，**不经模型**。回包与 `createChangePlan` 同形，之后用 `getChangePlan` 轮询。
+ * 新手引导结束 / 离开时关掉并删掉引导的示例副本（ADR 0229 §3a，`POST /api/onboarding-stage/close`）：只关 `copies` 点名的那几份
+ * （舞台报上来的副本短 id；几个引导窗口 / 标签页各用各的副本，不关别人的）。没有要关的就不发。副本与用户的项目无关，
+ * 不带项目头；不等结果、失败静默（后端启动时还会再清扫一次）。
  */
-export async function createOnboardingExample(body: { id: string; patches: unknown[]; client_request_id?: string }): Promise<ChangePlanTask> {
-  const out = await changePlanFetch('/api/onboarding-stage/suggest', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
-    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+const ONBOARDING_STAGE_CLOSE = '/api/onboarding-stage/close'
+export function closeOnboardingStage(copies: readonly string[]): void {
+  if (!copies.length) return
+  try {
+    void fetch(ONBOARDING_STAGE_CLOSE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copies }) }).catch(() => undefined)
+  } catch {
+    /* 没有 fetch 的环境：交给后端启动清扫 */
   }
-  return out as unknown as ChangePlanTask
+}
+
+/** 页面卸载（`pagehide`）时尽力关一次副本：卸载中的页面只能用 `sendBeacon`，发不出去就算了 */
+export function closeOnboardingStageOnUnload(copies: readonly string[]): void {
+  if (!copies.length) return
+  try {
+    navigator.sendBeacon?.(ONBOARDING_STAGE_CLOSE, new Blob([JSON.stringify({ copies })], { type: 'application/json' }))
+  } catch {
+    /* 同上 */
+  }
 }
 
 /**
