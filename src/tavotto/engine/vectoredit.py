@@ -2105,12 +2105,22 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     if prep.active:
         # 可编辑性核对（ADR 0208 §七之二 / ADR 0220 §六）：fail 不落地，warn / unknown 如实写进复述。
         # **只核机理图成员**：框、图元、被放进框里的免费条目；不在框里的普通标注照 0208 原规则走（它们没有「角色 + 身份」名字，不归这里管）
-        members = [n for local, n in minted if local in prep.member_locals]
-        verdict = mechcheck.check(
-            members,
-            [*s.live(), *[n for _l, n in minted]],
-            catalog=prep.catalog,
-        )
+        # 归入画布上不同框的成员按框分开核（`group_tree` 只认一个顶层组；各框本来就是各自的顶层组）
+        parts: dict = {}
+        for local, n in minted:
+            if local in prep.member_locals:
+                key = (
+                    str(prep.canvas_members[local].get("id"))
+                    if local in prep.canvas_members
+                    else None
+                )
+                parts.setdefault(key, []).append(n)
+        everything = [*s.live(), *[n for _l, n in minted]]
+        verdict: dict = {"failed": [], "warned": [], "unknown": []}
+        for members in parts.values() or [[]]:
+            part = mechcheck.check(members, everything, catalog=prep.catalog)
+            for k in verdict:
+                verdict[k] += part[k]
         if verdict["failed"]:
             f = verdict["failed"][0]
             raise EditError("not_editable", i, f"{f['check']}:{f.get('item')}")

@@ -656,6 +656,10 @@ def infer_membership(
             if isinstance(name, str):
                 declared.add(name)
             continue
+        if frames and isinstance(name, str) and it.get("frame") == fname:
+            member.add(
+                name
+            )  # 显式归框的免费条目也是成员：锚在它上面的条目跟着归（几何以显式归属为准）
         refs = None if ("frame" in it or "block" in it) else _item_refs(it)
         if isinstance(name, str) and refs:
             if frames:

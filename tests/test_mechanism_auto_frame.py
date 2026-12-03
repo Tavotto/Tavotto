@@ -378,3 +378,42 @@ def test_geometry_cross_batch_landing_outside_the_canvas_frame_is_not_joined(lic
     assert res["ok"], res
     assert _by_text(res, "FAR").get("groupId") is None
     assert _by_text(res, "NEAR").get("groupId") == _frame_obj(first)["groupId"]
+
+
+def test_cross_batch_items_joining_two_different_canvas_frames_pass_the_checks(licensed):
+    canvas, _first = _with_frame()
+    other = ve.propose_memory(
+        canvas,
+        [
+            _add(
+                {**FRAME, "name": "other", "title": "其他", "at_mm": [70, 50], "size_mm": [40, 25]},
+                _shape("o1", _anc("other", "nw", (3, 3)), frame="other"),
+            )
+        ],
+    )
+    assert other["ok"], other
+    canvas["objects"] = copy.deepcopy(other["objects"])
+    shapes = [
+        o
+        for o in canvas["objects"]
+        if o.get("shape") == "rect" and not o.get("frameBox") and o.get("groupId")
+    ]
+    assert len(shapes) == 2
+    a, b = shapes
+    res = _second(
+        canvas,
+        _text("t_a", _anc(a["name"], "e", (6, 0)), "TA", attach="w"),
+        _text("t_b", _anc(b["name"], "s", (0, 1)), "TB", attach="n"),
+    )
+    assert res["ok"], res
+    assert _by_text(res, "TA")["groupId"] == a["groupId"]
+    assert _by_text(res, "TB")["groupId"] == b["groupId"]
+
+
+def test_free_item_with_explicit_frame_is_a_member_for_transitive_joining(licensed):
+    explicit = _shape("s1", _anc("egf", "nw", (4, 4)), frame="egf")
+    after = _text("t1", _anc("s1", "e", (4, 0)), "AFTER", attach="w")
+    res = _plan(FRAME, explicit, after)
+    assert res["ok"], res
+    assert _by_text(res, "AFTER").get("groupId") == _frame_obj(res)["groupId"]
+    assert _echo_has(res, 1), res["echo"]
