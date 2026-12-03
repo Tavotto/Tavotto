@@ -192,9 +192,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   const finished = step === 'finish'
 
   const title = (code: string) => ta(`dataFigureV2.candidate.${code}.title`)
-  // 每种画法那句「为什么」是产品真实输出的原话，不改写
-  const why = (code: string, error?: string | null) =>
-    ta(`dataFigureV2.candidate.${code}.why`, { error: ta(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: '' })
   const recommended = STAGE_RECOMMENDED ?? 'line_band'
   const legendName = (i: number) => t(LEGEND_OPTS[i === 1 ? 1 : 0].name)
 
@@ -535,9 +532,11 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
                   key={c.id}
                   selected={preview === c.title_code}
                   onClick={() => pickFigure(c.title_code)}
+                  // 只有名称 + 一枚小缩略图（12-03 晚减量：说明句去掉，完整的说明在工作台里那张图下面）
+                  small
                   icon={
                     // 和右边舞台同一张后端真画的缩略图，放在纸上（真产品的备选小图两套主题都是纸底）
-                    <span className="block h-[54px] w-[72px] overflow-hidden rounded-sm bg-paper inset-ring inset-ring-border [@media(max-height:720px)]:h-[44px]">
+                    <span className="block h-[30px] w-[40px] overflow-hidden rounded-xs bg-paper inset-ring inset-ring-border">
                       <img src={c.thumb} alt="" draggable={false} className="h-full w-full object-contain" />
                     </span>
                   }
@@ -547,7 +546,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
                       {c.title_code === recommended && <span className="font-normal text-ink-3"> · {ta('dataFigureV2.pick.recommended')}</span>}
                     </>
                   }
-                  hint={why(c.why_code, c.error)}
                   data-story-option={c.title_code}
                 />
               ))}
@@ -823,13 +821,17 @@ function OptionRow({
   icon,
   title,
   hint,
+  small = false,
   ...rest
 }: {
   selected: boolean
   onClick: () => void
   icon: ReactNode
   title: ReactNode
-  hint: string
+  /** 名称下面的一句说明；`small` 的行没有 */
+  hint?: string
+  /** 只有名称 + 一枚小图标的一行（出图站）：图标位 48 宽、上下内边距收紧 */
+  small?: boolean
   'data-story-option'?: string
 }) {
   return (
@@ -841,18 +843,23 @@ function OptionRow({
         {...rest}
         style={selected ? { boxShadow: 'var(--story-option-lift)' } : undefined}
         className={cn(
-          'flex w-full items-center gap-3.5 rounded-lg py-3 pr-4 pl-3 [@media(max-height:720px)]:py-2 [@media(max-height:600px)]:py-1.5 text-left outline-none transition-[box-shadow,background-color] duration-base focus-visible:focus-ring',
+          'flex w-full items-center gap-3.5 rounded-lg pr-4 pl-3 text-left outline-none transition-[box-shadow,background-color] duration-base focus-visible:focus-ring',
           // 未选：贴着背景、极细边；选中：浮成一张干净的面，1px 深墨灰细边 + 很柔的投影
+          small ? 'py-2.5 [@media(max-height:600px)]:py-1.5' : 'py-3 [@media(max-height:720px)]:py-2 [@media(max-height:600px)]:py-1.5',
           selected ? 'bg-surface inset-ring inset-ring-ink-2/60' : 'bg-transparent inset-ring inset-ring-border hover:bg-surface/55',
         )}
       >
         {/* 图标位 72 × 54（第 1 站图标与出图站缩略图同一个位）：卡片上下内边距不变，高度随它加到能舒服容纳 */}
-        <span aria-hidden className="flex w-[72px] shrink-0 items-center justify-center">
+        <span aria-hidden className={cn('flex shrink-0 items-center justify-center', small ? 'w-12' : 'w-[72px]')}>
           {icon}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           <span className="text-lg leading-[1.35] font-medium text-ink">{title}</span>
-          <span title={hint} className="text-sm leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">{hint}</span>
+          {hint != null && (
+            <span title={hint} className="text-sm leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">
+              {hint}
+            </span>
+          )}
         </span>
         <span
           aria-hidden

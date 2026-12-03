@@ -297,7 +297,10 @@ async function checkWall(url, w, h, problems) {
         }
         const ids = [...new Set([...host.querySelectorAll('[data-emph]')].map((b) => b.dataset.storyBubble))]
         const seen = ids.filter((id) => [...host.querySelectorAll(`[data-emph][data-story-bubble="${id}"]`)].some(inView)).length
-        return { rows: host.querySelectorAll('[data-story-bubble-row]').length, xs, emph: ids.length, seen }
+        // 同屏看得见的气泡（中心落在两侧渐隐以内）：总数与有没有同一句出现两次
+        const visible = [...host.querySelectorAll('[data-story-bubble]')].filter(inView).map((b) => b.dataset.storyBubble)
+        const dup = visible.length - new Set(visible).size
+        return { rows: host.querySelectorAll('[data-story-bubble-row]').length, xs, emph: ids.length, seen, visible: visible.length, dup }
       })
     const a = await read()
     await page.waitForTimeout(600)
@@ -311,8 +314,13 @@ async function checkWall(url, w, h, problems) {
     const wantEmph = process.env.STORY_DATA_FIGURE === '0' ? 3 : 4
     if (a.emph !== wantEmph) problems.push(`点名的强调气泡应有 ${wantEmph} 条（有 ${a.emph} 条）`)
     if (a.seen < a.emph) problems.push(`点名的强调气泡进站时有 ${a.emph - a.seen} 条不在可见处`)
+    // 12-03 晚减量：同屏可读的十来个（宽松到 8–16，窗口大小不同），同一句不同屏出现两次（两次取样都看）
+    for (const x of [a, b]) {
+      if (x.visible < 8 || x.visible > 16) problems.push(`同屏看得见的气泡 ${x.visible} 个（应在 8–16）`)
+      if (x.dup > 0) problems.push(`同一句气泡同屏出现了两次（${x.dup} 处）`)
+    }
     if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-5-wall.png` })
-    return `墙=${a.rows}行/动${moving}行/强调${a.seen}/${a.emph} 精修按钮=${actions ? `${actions.count}颗/${actions.rows}行/挤出${actions.overflow}` : '-'}`
+    return `墙=${a.rows}行/动${moving}行/强调${a.seen}/${a.emph}/可见${a.visible}→${b.visible}/重复${a.dup + b.dup} 精修按钮=${actions ? `${actions.count}颗/${actions.rows}行/挤出${actions.overflow}` : '-'}`
   } finally {
     await ctx.close()
   }

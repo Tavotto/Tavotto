@@ -19,9 +19,21 @@ describe('缩放不出 [下限, 1]（导出第一拍为装下整条顶栏会再�
   })
 })
 
-describe('第 1–2 站：画面 = 窗口左缘到右栏左边界', () => {
+describe('出图站：只留工作面板（左轨、顶栏出画），右边落在右栏左边界', () => {
   it.each(WIDTHS)('画框宽 %i', (w) => {
-    for (const c of ['overview', 'data', 'figure', 'press'] as const) {
+    for (const c of ['figure', 'press'] as const) {
+      const cam = cameraFor(c, w, HEIGHT)
+      expect([cam.x, cam.y]).toEqual([RAIL_W, TOPBAR_H])
+      expect(Math.abs(RAIL_W + w / cam.s - (cam.vw - INSP_W))).toBeLessThanOrEqual(1)
+      // 窗口高 = 画面高 + 顶栏（不向下出血）
+      expect(windowHeight(cam, w, HEIGHT)).toBe(Math.ceil(HEIGHT / cam.s + TOPBAR_H))
+    }
+  })
+})
+
+describe('第 1 站：画面 = 窗口左缘到右栏左边界', () => {
+  it.each(WIDTHS)('画框宽 %i', (w) => {
+    for (const c of ['overview', 'data'] as const) {
       const cam = cameraFor(c, w, HEIGHT)
       expect([cam.x, cam.y]).toEqual([0, 0])
       // 画面右缘（换算到真窗口坐标）正好落在右栏左边界上：视口 − 右栏宽

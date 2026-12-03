@@ -125,6 +125,20 @@ nav:has([data-rail]) [data-rail],
   opacity: 0.42;
 }
 
+/* 出图站（moment B，12-03 晚减量）：一眼只看「几张备选图 + 选中的那一张」。这张图的说明句、依据、为什么不是这张、缩减说明、
+   变体行与下方的数据条都不画；画布标签行压得更淡（左轨与顶栏已在镜头外）。只在舞台里，产品组件不动 */
+:root[data-stage-moment='B'] [data-candidate-why],
+:root[data-stage-moment='B'] [data-candidate-basis],
+:root[data-stage-moment='B'] [data-candidate-whynot],
+:root[data-stage-moment='B'] [data-candidate-reduced],
+:root[data-stage-moment='B'] [data-candidate-variant],
+:root[data-stage-moment='B'] [data-data-strip] {
+  display: none !important;
+}
+:root[data-stage-moment='B'] [data-canvas-tabs] {
+  opacity: 0.35;
+}
+
 /* 只看不点的时刻：真组件的悬停 / 聚焦提示气泡一律不画（镜头边上会露出被裁掉的半个气泡） */
 :root[data-stage-interactive='0'] [data-tooltip] {
   display: none !important;

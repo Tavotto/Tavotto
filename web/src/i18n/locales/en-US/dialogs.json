@@ -2769,7 +2769,6 @@
       },
       "figure": {
         "lead": "Choose a chart type.",
-        "rest": "One dataset, four ways to present it.",
         "use": "Use this figure"
       },
       "continue": "Continue",
@@ -2800,34 +2799,20 @@
         "bubble": {
           "data": "Plot from your data",
           "understand": "Read table columns",
-          "roles": "Pick x, y and groups",
-          "header": "Find the header row",
           "edit": "Edit with one sentence",
-          "plan": "Preview, then apply",
           "review": "Address review comments",
           "journal": "Revise to journal rules",
-          "suggest": "Suggest improvements",
           "fix": "Hand script errors to AI",
-          "packages": "Install missing packages",
-          "rEnv": "Fix the R environment",
-          "python": "Switch to a working Python",
           "unify": "Unify fonts and line widths",
           "palette": "Use a distinct palette",
           "legendOverlap": "Fix legend overlap",
           "annotate": "Add arrows and labels",
-          "convert": "R or MATLAB to Matplotlib",
           "ticksGrid": "Adjust ticks and grid",
-          "selectThen": "Select, then ask",
-          "attach": "Attach images or data",
           "askLegend": "“Legend to the upper left”",
-          "askLegendCols": "“Two-column legend, no frame”",
           "askFont": "“Axis titles at 8 pt”",
           "askColormap": "“Colormap to viridis”",
-          "askTicks": "“Ticks pointing outward”",
           "askAdvice": "“How can this figure improve?”",
-          "askArrow": "“Add an arrow at the peak”",
-          "askYTitle": "“Y-axis title: Time (min)”",
-          "askLineWidth": "“All lines at 1.5 pt”"
+          "askYTitle": "“Y-axis title: Time (min)”"
         }
       },
       "export": {

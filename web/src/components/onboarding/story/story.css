@@ -460,11 +460,11 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 [data-story] {
   --bubble-bg-a: #ece4d7;
   --bubble-bg-b: #e6dfd4;
-  --bubble-grain-opacity: 0.05;
+  --bubble-grain-opacity: 0.035;
   /* 斜面墙四边渐隐：从边缘起到半透明、到全不透明两段 */
   --wall-fade-a: 6%;
   --wall-fade-b: 13%;
-  --bubble-glow: rgba(232, 196, 130, 0.22);
+  --bubble-glow: rgba(232, 196, 130, 0.16);
   --bubble-ink: var(--color-ink);
   --bubble-ask-face: linear-gradient(180deg, #ffffff 0%, #fcf9f4 100%);
   --bubble-skill-face: linear-gradient(180deg, #fffdf9 0%, #f8f3ea 100%);
@@ -484,11 +484,11 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   :root:not([data-theme='light']) [data-story] {
     --bubble-bg-a: #1a1713;
     --bubble-bg-b: #121113;
-    --bubble-grain-opacity: 0.06;
+    --bubble-grain-opacity: 0.045;
     /* 深色下四边渐隐收窄约三成（暗角不压得太宽） */
     --wall-fade-a: 4%;
     --wall-fade-b: 9%;
-    --bubble-glow: rgba(190, 140, 62, 0.12);
+    --bubble-glow: rgba(190, 140, 62, 0.09);
     --bubble-ask-face: linear-gradient(180deg, #38332c 0%, #302b25 100%);
     --bubble-skill-face: linear-gradient(180deg, #322d27 0%, #2b2722 100%);
     --bubble-edge: rgba(255, 240, 218, 0.11);
@@ -503,11 +503,11 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 :root[data-theme='dark'] [data-story] {
 --bubble-bg-a: #1a1713;
   --bubble-bg-b: #121113;
-  --bubble-grain-opacity: 0.06;
+  --bubble-grain-opacity: 0.045;
     /* 深色下四边渐隐收窄约三成（暗角不压得太宽） */
     --wall-fade-a: 4%;
     --wall-fade-b: 9%;
-  --bubble-glow: rgba(190, 140, 62, 0.12);
+  --bubble-glow: rgba(190, 140, 62, 0.09);
   --bubble-ask-face: linear-gradient(180deg, #38332c 0%, #302b25 100%);
   --bubble-skill-face: linear-gradient(180deg, #322d27 0%, #2b2722 100%);
   --bubble-edge: rgba(255, 240, 218, 0.11);
@@ -619,8 +619,9 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 22px;
-  transform: rotateX(22deg) rotateZ(-8deg);
+  gap: 54px;
+  /* 透视略收（12-03 晚）：远处不再堆出一片密密的小字 */
+  transform: rotateX(16deg) rotateZ(-6deg);
   transform-origin: 50% 50%;
 }
 
@@ -661,48 +662,51 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
     transform: translate3d(calc(var(--bubble-loop) * -1), 0, 0);
   }
 }
+/* 一份内容至少和这一行一样宽（脚本里设 min-width）：气泡之间均匀留白（space-around），接缝处与行内同样宽，墙面留出大块空白 */
 .story-bubble-copy {
   display: flex;
   align-items: center;
-  gap: 18px;
-  padding-right: 18px;
+  justify-content: space-around;
+  gap: 72px;
+  padding: 0 36px;
 }
-/* 静止（减少动态效果）：每行居中放两三个完整的气泡，相邻行左右错开一点 */
+/* 静止（减少动态效果）：每行居中放一两个完整的气泡，相邻行左右错开一点 */
 .story-bubble-track.is-still {
   width: 100%;
   justify-content: center;
   align-items: center;
-  gap: 18px;
+  gap: 40px;
   transform: translateX(var(--bubble-stagger, 0));
   will-change: auto;
 }
 
-/* 气泡：白实的瓷面（细边、顶部一线高光、底部极轻的内阴影、带方向的落影）；指令更白，能力略带暖 */
+/* 气泡只分两级（12-03 晚）：点名的四件清楚、够大；其余是背景氛围——小一号、对比更低、不带图标，不要求读 */
 .story-bubble {
   display: inline-flex;
   flex: none;
   align-items: center;
   gap: 10px;
-  height: 52px;
-  padding: 0 22px 0 12px;
+  height: 42px;
+  padding: 0 18px;
   border-radius: 9999px;
-  font-size: 15px;
+  font-size: 13.5px;
   line-height: 1;
   color: var(--bubble-ink);
   background: var(--bubble-skill-face);
   box-shadow: var(--bubble-shadow);
+  opacity: 0.5;
 }
 .story-bubble[data-kind='ask'] {
-  padding-left: 22px;
   background: var(--bubble-ask-face);
   font-feature-settings: 'halt';
 }
 /* 用户点名的四件：大一号，暖金细描边，光晕只贴着边 */
 .story-bubble[data-emph] {
-  height: 62px;
-  padding: 0 26px 0 14px;
-  font-size: 16px;
+  height: 64px;
+  padding: 0 28px 0 14px;
+  font-size: 17px;
   font-weight: 500;
+  opacity: 1;
   background: var(--bubble-ask-face);
   box-shadow: var(--bubble-emph-shadow);
 }
@@ -728,18 +732,18 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 
 /* 静止排布（减少动态效果）的三层景深：中间最大最实；次外略小略淡；最外最小最淡、不要落影 */
 .story-bubble-row[data-depth='1'] {
-  opacity: 0.75;
+  opacity: 0.85;
 }
-.story-bubble-row[data-depth='1'] .story-bubble {
-  height: 46px;
-  font-size: 14px;
-}
-.story-bubble-row[data-depth='2'] {
-  opacity: 0.5;
-}
-.story-bubble-row[data-depth='2'] .story-bubble {
+.story-bubble-row[data-depth='1'] .story-bubble:not([data-emph]) {
   height: 40px;
   font-size: 13px;
+}
+.story-bubble-row[data-depth='2'] {
+  opacity: 0.7;
+}
+.story-bubble-row[data-depth='2'] .story-bubble {
+  height: 38px;
+  font-size: 12.5px;
   box-shadow: 0 0 0 1px var(--bubble-edge);
 }
 .story-bubble-row[data-depth='1'] .story-bubble-icon,
@@ -749,12 +753,15 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 }
 @media (max-height: 759px) {
   .story-bubble {
-    height: 46px;
-    font-size: 14px;
+    height: 38px;
+    font-size: 13px;
   }
   .story-bubble[data-emph] {
-    height: 54px;
-    font-size: 15px;
+    height: 56px;
+    font-size: 15.5px;
+  }
+  .story-wall-plane {
+    gap: 40px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

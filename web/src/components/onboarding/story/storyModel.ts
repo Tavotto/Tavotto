@@ -267,7 +267,7 @@ export function screenOf(s: StoryState): Screen {
       return {
         ...base,
         lead: sk('figure.lead'),
-        rest: sk('figure.rest'),
+        rest: null,
         options: 'figure',
         primary: { label: sk('figure.use'), disabled: s.preview == null, pressed: s.pressing === 'figure', action: 'useFigure' },
       }
