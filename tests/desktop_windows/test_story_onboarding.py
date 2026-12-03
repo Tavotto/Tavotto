@@ -147,6 +147,8 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
     def settle_and_measure(sid: str) -> dict:
         nonlocal shot
         d.wait_js(SETTLED, sid, timeout=STEP_TIMEOUT_S, what=f"「{sid}」站进场完毕、主按钮在")
+        if sid == "assistant":
+            _wait_connect_rows(d)
         time.sleep(0.3)  # 右边镜头的过渡（不影响左栏的量值，只为截图）
         m = d.js(MEASURE)
         m["id"] = sid
@@ -231,6 +233,22 @@ fetch('/api/ai/capabilities').then((r) => r.json().then((j) => ({ status: r.stat
   keys: Object.keys(j),
 }), (e) => done({ rows, error: String(e) }))
 """
+
+
+#: 助手站截图前等连接区第一层出现至少两行（能力表到了）的上限：超时不判红，只记日志
+CONNECT_WAIT_S = 6.0
+CONNECT_ROWS = (
+    "return document.querySelectorAll('[data-story-connect] [data-connect-starter]').length"
+)
+
+
+def _wait_connect_rows(d) -> None:
+    """能力表要探测本机的编码助手，慢机器上进站时可能还没到：截图前等第一层至少两行，最多 `CONNECT_WAIT_S` 秒。"""
+    try:
+        d.wait_js(f"{CONNECT_ROWS} >= 2", timeout=CONNECT_WAIT_S, what="助手站连接区第一层至少两行")
+    except TimeoutError:
+        n = d.js(CONNECT_ROWS)
+        print(f"[story-onboarding] 助手站连接区等了 {CONNECT_WAIT_S:.0f} s 仍只有 {n} 行（不判红）")
 
 
 def _log_connect_rows(d, out: Path | None, tag: str) -> None:
