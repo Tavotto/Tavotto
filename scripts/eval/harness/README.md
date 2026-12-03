@@ -104,10 +104,14 @@ python scripts/eval/harness/hx_build_corpus.py [--check]
 
 ```
 python scripts/eval/harness/hx_agent.py run --only A-s01-single-receptor,… [--timeout 600] [--budget-in 1500000]
-python scripts/eval/harness/hx_agent.py rescore     # 不重跑模型：用已存的日志 + 临时项目重新评分（评分口径改了就跑它）
+python scripts/eval/harness/hx_agent.py rescore     # 不重跑模型：每行用自己的产物（runs/<run_id>/）重新评分；产物不在就报错退出
 python scripts/eval/harness/hx_agent.py sheet       # 总览拼图（`overview.png`）：每题最终图；B 题左参考图、右成品
 python scripts/eval/harness/hx_agent.py probe-image # 看图探测
 ```
+
+**产物与运行号**：每次运行有不可变的 `run_id`（`<UTC 时间戳>-<题号>-r<第几次>`），agent 日志与最终项目放 `EVAL_RESULTS/runs/<run_id>/`（随结果入库，不放 /tmp）；结果行记 `run_id` 与 `artifacts`。同一题再跑、或换结果目录，都不会覆盖旧产物；`rescore` / `sheet` 只读各行自己的产物，缺了就报错，不回退到别的运行。本目录 12 行的 `run_id` 由当时的临时产物回填（每题只跑过一次，日志里的 token / 步数与结果行逐项对得上，回填后重评分与原行完全一致）。
+
+**C 题这一版不支持**：`run` 遇到 C 题直接拒绝（退出码 2）。C 要「起点用对应参考图的原条目批」和「评分看被原地改动的已有对象」两条路径，`hx_predicates` 又只吃条目批，这两件都还没做；先明确不支持，不在口径不对时硬跑出数。
 
 每题一个临时项目 + `opencode run --standalone` + Tavotto MCP；agent 的 shell / 编辑 / 联网权限全关，只能走 MCP 工具（opencode 的 `read` 权限没关，和 `scripts/eval/vector_edit` 的 B 组一致，轨迹里记了每题读 `排版.json` 的次数）。独立进程组、不给 stdin、超时只结束自己起的进程；**额度 / 限流只认 opencode 的错误事件与 `Error:` 行**（第一版整份日志搜 `429` 误中了 token 计数，已改，`detect_limit`）。
 

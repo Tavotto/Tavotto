@@ -30,6 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -39,6 +40,7 @@ sys.path.insert(0, str(TREE / "src"))
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "vector_edit"))
 RESULTS = Path(os.environ.get("EVAL_RESULTS") or (HERE / "results"))
+#: 只放**临时**的东西（agent 的 data / config / home、MCP 启动脚本）；证据产物（agent.log + 最终项目）在 `RESULTS/runs/<run_id>/`，不放 /tmp
 RUNS = Path(os.environ.get("EVAL_RUNS", "/tmp/tavotto-hx-agent-runs"))
 SCRATCH = Path(os.environ.get("EVAL_SCRATCH", "/tmp/tavotto-hx-agent-scratch"))
 PYTHON = os.environ.get("PYTHON") or sys.executable
@@ -119,22 +121,31 @@ def load_corpus() -> dict:
     return json.loads((HERE / "corpus.json").read_text(encoding="utf-8"))
 
 
+def new_run_id(task_id: str) -> str:
+    """不可变的运行号：`<UTC 时间戳>-<题号>-r<第几次>`；同一题在这个结果目录里跑第几次由已有产物目录数出来。"""
+    runs = RESULTS / "runs"
+    n = len(list(runs.glob(f"*-{task_id}-r*"))) if runs.is_dir() else 0
+    return f"{time.strftime('%Y%m%dT%H%M%S', time.gmtime())}-{task_id}-r{n + 1}"
+
+
+def artifacts_of(rec: dict) -> Path:
+    """这一行**自己的**产物目录（`RESULTS/runs/<run_id>/`）。行里没记 run_id / artifacts 就报错——不按题号去找「最新的」。"""
+    rel, run_id = rec.get("artifacts"), rec.get("run_id")
+    if not rel or not run_id:
+        raise SystemExit(
+            f"{rec.get('id')}: 这一行没有 run_id / artifacts，无法绑定到某一次运行的产物（不回退到按题号找）"
+        )
+    return RESULTS / rel
+
+
 def make_project(corpus: dict, task: dict, dest: Path) -> tuple[Path, list[str]]:
-    """临时项目：排版文件（画布 = 语料的画布；C 类先把参考条目批落上）。回（项目目录, 初始对象 id）。"""
+    """项目：排版文件（画布 = 语料的画布）。C 题（改参数）这一版不支持（`cmd_run` 直接拒绝）。回（项目目录, 初始对象 id）。"""
     from tavotto.engine import atomicio
 
     shutil.rmtree(dest, ignore_errors=True)
     store = dest / "tavottofile"
     store.mkdir(parents=True)
     canvas = copy.deepcopy(corpus["canvas"])
-    if task["type"] == "C":
-        res = C.propose(canvas, task["reference"])
-        canvas["objects"] = [*canvas["objects"], *(res.get("objects") or [])]
-        canvas["objects"] = [
-            o
-            for i, o in enumerate(canvas["objects"])
-            if o.get("id") not in {x.get("id") for x in canvas["objects"][:i]}
-        ]
     if task["type"] == "B":  # 参考图复刻：参考图放进临时项目目录（结束整个目录删掉）
         ref = next(r for r in corpus["refs"] if r["id"] == task["ref"])
         shutil.copyfile(HERE / ref["png"], dest / "参考图.png")
@@ -336,7 +347,7 @@ def score_live(
     refs = {r["id"]: r for r in corpus["refs"]}
     ref = refs[task["ref"]]
     canvas = corpus["canvas"]
-    truth = task["reference"] if task["type"] == "C" else ref["items"]
+    truth = ref["items"]
     rec: dict = {
         "task": task["id"],
         "type": task["type"],
@@ -350,12 +361,8 @@ def score_live(
     if not rec["gate"]["ok"]:
         rec["success"] = False
         return rec
-    foreign = ref.get("style") == "foreign" and task["type"] != "C"
-    if task["type"] == "C":
-        rec["composition"] = na
-        rec["predicates"] = {"not_applicable": True, "why": "判据吃条目批，这里只有改过的最终对象"}
-        tgray = None
-    elif items is None:
+    foreign = ref.get("style") == "foreign"
+    if items is None:
         rec["composition"] = na
         tgray = (
             S.png_gray(HERE / ref["png"])
@@ -476,12 +483,14 @@ def assess(
 
 
 def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
-    base = RUNS / task["id"]
-    shutil.rmtree(base, ignore_errors=True)
-    work = base / "work"
+    run_id = new_run_id(task["id"])
+    art = RESULTS / "runs" / run_id  # 证据产物：agent.log + 最终项目（含排版文件），随结果一起留档
+    tmp = RUNS / run_id  # 临时：agent 的 data / config / home
+    work = tmp / "work"
     for d in ("data", "config", "home"):
         (work / d).mkdir(parents=True)
-    project, orig_ids = make_project(corpus, task, SCRATCH / task["id"] / "project")
+    art.mkdir(parents=True)
+    project, orig_ids = make_project(corpus, task, art / "project")
     fmt = PROMPT_B if task["type"] == "B" else PROMPT
     prompt = fmt.format(
         instruction=task["instruction"],
@@ -490,36 +499,44 @@ def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
         canvas=CANVAS_ID,
         png=project / "参考图.png",
     )
-    cfg = mcp_config(SCRATCH / "_mcp" / task["id"], project, work)
+    cfg = mcp_config(SCRATCH / "_mcp" / run_id, project, work)
     rec: dict = {
         "simulated": False,
         "model": MODEL,
         "tavotto_commit": commit,
         "prompt_rev": PROMPT_REV,
         "id": task["id"],
+        "run_id": run_id,
+        "artifacts": f"runs/{run_id}",
     }
     try:
-        run = run_opencode(project, prompt, timeout, cfg, base / "agent.log")
+        run = run_opencode(project, prompt, timeout, cfg, art / "agent.log")
     except Exception as exc:  # noqa: BLE001
         return {**rec, "status": "INFRA_ERROR", "error": str(exc)[:300]}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
     return assess(corpus, task, run, project, orig_ids, rec)
 
 
 def cmd_rescore(_a) -> int:
-    """不重跑模型：用已存的 agent.log（`RUNS`）+ 临时项目里的最终排版（`SCRATCH`）重新解析、重新评分，按行原位替换结果文件里的那一行。"""
+    """不重跑模型：用**每一行自己的**产物（`RESULTS/runs/<run_id>/agent.log` + `project/`）重新解析、重新评分，按行原位替换。
+    行里没有 run_id、或它的产物不在了，一律报错退出、结果文件原样不动——不回退到别的运行（同一题跑过两次时那会把最新产物套到历史行上）。"""
     c = load_corpus()
     path = RESULTS / "Agent.jsonl"
     rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
     tasks = {t["id"]: t for t in c["tasks"]}
-    out = []
-    for rec in rows:
-        t = tasks[rec["id"]]
-        log = RUNS / t["id"] / "agent.log"
-        project = SCRATCH / t["id"] / "project"
+    plan = []
+    for rec in rows:  # 先全部核一遍产物都在，再动手：半途报错不留下改了一半的结果文件
+        art = artifacts_of(rec)
+        log, project = art / "agent.log", art / "project"
         if not (log.is_file() and project.is_dir()):
-            print(f"{rec['id']}: 日志或项目不在了，保持原样")
-            out.append(rec)
-            continue
+            raise SystemExit(
+                f"{rec['id']}（{rec['run_id']}）：产物不在 {art}（agent.log / project/），无法重评分"
+            )
+        plan.append((rec, log, project))
+    out = []
+    for rec, log, project in plan:
+        t = tasks[rec["id"]]
         text = log.read_text(encoding="utf-8", errors="replace")
         run = {
             **parse_events(text),
@@ -528,11 +545,18 @@ def cmd_rescore(_a) -> int:
             "limit_hit": detect_limit(text),
         }
         orig = [o["id"] for o in c["canvas"]["objects"]]
-        if t["type"] == "C":
-            orig += [
-                o.get("id") for o in (C.propose(c["canvas"], t["reference"]).get("objects") or [])
-            ]
-        base = {k: rec[k] for k in ("simulated", "model", "tavotto_commit", "prompt_rev", "id")}
+        base = {
+            k: rec[k]
+            for k in (
+                "simulated",
+                "model",
+                "tavotto_commit",
+                "prompt_rev",
+                "id",
+                "run_id",
+                "artifacts",
+            )
+        }
         rec = assess(c, t, run, project, orig, base)
         print(line(rec), flush=True)
         out.append(rec)
@@ -564,6 +588,11 @@ def cmd_run(a) -> int:
     c = load_corpus()
     want = a.only.split(",") if a.only else None
     tasks = [t for t in c["tasks"] if (want is None or t["id"] in want)]
+    if any(t["type"] == "C" for t in tasks):
+        print(
+            "这一版不支持 C 题（改参数）：起点要用对应参考图的原条目批、评分要看被改动的已有对象，两条路径都还没做。请用 --only 去掉 C 题。"
+        )
+        return 2
     commit = commit_id()
     total_in = total_out = 0
     for t in tasks:
@@ -646,7 +675,7 @@ def cmd_probe_image(_a) -> int:
 
 
 def cmd_sheet(a) -> int:
-    """总览拼图：每题最终排版渲染一格（写题号 + F1 / IoU）；B 题左参考图、右成品。读 `RESULTS/Agent.jsonl` 与 `SCRATCH` 里各题的临时项目
+    """总览拼图：每题最终排版渲染一格（写题号 + F1 / IoU）；B 题左参考图、右成品。读 `RESULTS/Agent.jsonl`，每行用**自己的**产物目录里的最终项目
     （项目目录没了就跳过那一格）。输出 `--out`（缺省 `RESULTS/overview.png`）。"""
     import io
 
@@ -666,8 +695,8 @@ def cmd_sheet(a) -> int:
     font = ImageFont.truetype(str(fonts), 16) if fonts.is_file() else ImageFont.load_default()
     w, h = 480, 320
 
-    def result_img(tid: str):
-        proj = SCRATCH / tid / "project"
+    def result_img(row: dict):
+        proj = artifacts_of(row) / "project"
         if not proj.is_dir():
             return None
         out = la.render(proj, LAYOUT, lambda *_a, **_k: None, {}, region="page", max_px=w * 2)
@@ -688,7 +717,7 @@ def cmd_sheet(a) -> int:
         sc = r.get("score") or {}
         return f"{r['id']}  F1={(sc.get('composition') or {}).get('f1', 'n/a')} IoU={(sc.get('shape') or {}).get('edge_iou', 'n/a')}{extra}"
 
-    tiles = [tile(result_img(r["id"]), cap(r)) for r in rows if r["id"].startswith("A")]
+    tiles = [tile(result_img(r), cap(r)) for r in rows if r["id"].startswith("A")]
     sheet = []
     for i in range(0, len(tiles), 2):
         row = Image.new("RGB", (2 * w + 10, h + 26), "white")
@@ -701,7 +730,7 @@ def cmd_sheet(a) -> int:
         ri.thumbnail((w, h))
         row = Image.new("RGB", (2 * w + 10, h + 26), "white")
         row.paste(tile(ri, f"{r['id']}  参考图（{ref.get('style', 'native')}）"), (0, 0))
-        row.paste(tile(result_img(r["id"]), cap(r, "  成品")), (w + 10, 0))
+        row.paste(tile(result_img(r), cap(r, "  成品")), (w + 10, 0))
         sheet.append(row)
     total = Image.new("RGB", (2 * w + 10, sum(x.height + 10 for x in sheet)), "white")
     y = 0
