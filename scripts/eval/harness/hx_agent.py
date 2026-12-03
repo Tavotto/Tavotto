@@ -67,6 +67,65 @@ PERMISSION = {
     "opencode_session_move": "deny",
     "task": "deny",
 }
+READ_TOOLS = ("read", "list", "glob", "grep")
+
+
+def permission_for(project: Path) -> dict:
+    """agent 的权限：写 / 命令 / 联网全拒，项目目录之外一律拒（`external_directory: deny`，实测 `read` / `grep` / `glob` 读项目外的绝对路径都被拒）。
+    这一条只在项目目录**不在 git 工作树里**时才拦：opencode 把 git 根当边界，项目在仓库里就等于整个仓库可读（r2 的污染）；
+    所以项目目录必须放在仓库之外（`scratch_project_dir`）。不再给 `read` 另写路径规则：实测 opencode 拿相对路径去匹配，绝对路径的放行规则反而把项目内的读也拒了。"""
+    return dict(PERMISSION)
+
+
+def scratch_project_dir(run_id: str) -> Path:
+    """agent 运行时的项目目录：**必须在被测仓库之外**（`SCRATCH` 默认在 /tmp）。跑完整个复制进 `RESULTS/runs/<run_id>/project`。"""
+    p = SCRATCH / "_projects" / run_id / "project"
+    for root in (TREE, ROOT):
+        if p.resolve().is_relative_to(root.resolve()):
+            raise SystemExit(
+                f"EVAL_SCRATCH 不能在被测仓库里（{root}）：agent 会顺着路径读到源码和评测答案"
+            )
+    return p
+
+
+_PROJECT_RE = re.compile(r'"project_path"\s*:\s*"([^"]+)"')
+_PATH_RE = re.compile(r'"(?:path|filePath|file_path)"\s*:\s*"([^"]*)"')
+
+
+def outside_project_reads(traj: list[dict]) -> list[dict]:
+    """轨迹里 `read` / `list` / `glob` / `grep` 碰到项目目录之外的调用（参数里的绝对路径，或结果里列出的绝对路径）。"""
+    project = next((m.group(1) for r in traj if (m := _PROJECT_RE.search(r.get("args", "")))), None)
+    if project is None:
+        return []
+    root = Path(project)
+
+    def outside(p: str) -> bool:
+        return os.path.isabs(p) and not Path(p).is_relative_to(root)
+
+    hits = []
+    for r in traj:
+        if r["tool"] not in READ_TOOLS:
+            continue
+        paths = _PATH_RE.findall(r.get("args", ""))
+        listed = [x.rstrip(":") for x in (r.get("result") or "").splitlines() if x.startswith("/")]
+        if any(outside(p) for p in paths) or (
+            not any(os.path.isabs(p) for p in paths) and any(outside(p) for p in listed)
+        ):
+            hits.append({"tool": r["tool"], "args": r.get("args", "")[:160]})
+    return hits
+
+
+def mark_contamination(rec: dict) -> dict:
+    hits = outside_project_reads(rec.get("trajectory") or [])
+    if hits:
+        rec["contaminated"] = True
+        rec["contamination"] = (
+            f"agent 读过项目目录之外的仓库文件（{len(hits)} 次：{'、'.join(sorted({h['tool'] for h in hits}))}）；"
+            "运行时项目目录在仓库工作树内。步数 / tokens / 成败不能与项目在仓库之外的运行比。"
+        )
+    return rec
+
+
 #: 提示词版本：改了就加一（结果行里记着，不同版本的数不能混着比）
 PROMPT_REV = 1
 PROMPT = """{instruction}
@@ -185,7 +244,7 @@ def mcp_config(wrapper_dir: Path, project: Path, work: Path) -> str:
     return json.dumps(
         {
             "$schema": "https://opencode.ai/config.json",
-            "permission": PERMISSION,
+            "permission": permission_for(project),
             "mcp": {"tavotto": {"type": "local", "command": ["/bin/sh", str(sh)], "enabled": True}},
         }
     )
@@ -484,13 +543,14 @@ def assess(
 
 def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
     run_id = new_run_id(task["id"])
-    art = RESULTS / "runs" / run_id  # 证据产物：agent.log + 最终项目（含排版文件），随结果一起留档
+    art = RESULTS / "runs" / run_id  # 证据产物：agent.log + 最终项目，随结果一起留档
     tmp = RUNS / run_id  # 临时：agent 的 data / config / home
     work = tmp / "work"
     for d in ("data", "config", "home"):
         (work / d).mkdir(parents=True)
     art.mkdir(parents=True)
-    project, orig_ids = make_project(corpus, task, art / "project")
+    scratch = scratch_project_dir(run_id)  # agent 在仓库之外的目录里干活
+    project, orig_ids = make_project(corpus, task, scratch)
     fmt = PROMPT_B if task["type"] == "B" else PROMPT
     prompt = fmt.format(
         instruction=task["instruction"],
@@ -514,8 +574,10 @@ def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
     except Exception as exc:  # noqa: BLE001
         return {**rec, "status": "INFRA_ERROR", "error": str(exc)[:300]}
     finally:
+        shutil.copytree(project, art / "project", dirs_exist_ok=True)  # 跑完整个复制进产物目录
+        shutil.rmtree(scratch.parent, ignore_errors=True)
         shutil.rmtree(tmp, ignore_errors=True)
-    return assess(corpus, task, run, project, orig_ids, rec)
+    return mark_contamination(assess(corpus, task, run, art / "project", orig_ids, rec))
 
 
 def cmd_rescore(_a) -> int:
@@ -545,23 +607,28 @@ def cmd_rescore(_a) -> int:
             "limit_hit": detect_limit(text),
         }
         orig = [o["id"] for o in c["canvas"]["objects"]]
-        base = {
-            k: rec[k]
-            for k in (
-                "simulated",
-                "model",
-                "tavotto_commit",
-                "prompt_rev",
-                "id",
-                "run_id",
-                "artifacts",
-            )
-        }
+        keep = ("simulated", "model", "tavotto_commit", "prompt_rev", "id", "run_id", "artifacts")
+        base = {k: rec[k] for k in (*keep, "contaminated", "contamination") if k in rec}
         rec = assess(c, t, run, project, orig, base)
         print(line(rec), flush=True)
         out.append(rec)
     path.write_text(
         "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out), encoding="utf-8"
+    )
+    return 0
+
+
+def cmd_audit_reads(_a) -> int:
+    """给结果文件里每一行查一遍：`read` / `list` / `glob` / `grep` 有没有碰项目目录之外的文件；有的标 `contaminated` + `contamination`（不删别的字段）。"""
+    path = RESULTS / "Agent.jsonl"
+    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    for rec in rows:
+        mark_contamination(rec)
+        print(
+            f"{rec['id']:34s} {'污染：' + rec['contamination'][:60] if rec.get('contaminated') else '干净'}"
+        )
+    path.write_text(
+        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
     )
     return 0
 
@@ -772,6 +839,7 @@ def main() -> int:
     )
     sub.add_parser("list-tools")
     sub.add_parser("rescore")
+    sub.add_parser("audit-reads")
     sh = sub.add_parser("sheet")
     sh.add_argument("--out")
     sub.add_parser("probe-image")
@@ -781,6 +849,7 @@ def main() -> int:
         "list-tools": cmd_list_tools,
         "probe-image": cmd_probe_image,
         "rescore": cmd_rescore,
+        "audit-reads": cmd_audit_reads,
         "sheet": cmd_sheet,
     }[a.cmd](a)
 
