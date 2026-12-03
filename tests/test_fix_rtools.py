@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from tavotto.engine.fixtools import (
     REGISTRY,
     STAGE_OF_TOOL,
     FixContext,
+    rtools,
     run_tool,
     tools_for,
 )
@@ -1182,16 +1184,44 @@ def test_clear_lock_without_consent_removes_nothing(tmp_path, monkeypatch, answe
     assert nativeggplot_setup.interrupted_library() is not None
 
 
-@pytest.mark.skipif(os.name == "nt", reason="符号链接在 Windows 上要特权")
-def test_clear_lock_never_follows_a_symlinked_lock(tmp_path, monkeypatch):
+def _dir_link(target: Path, link: Path) -> None:
+    """指向目录的链接：Windows 用目录联接（junction，不要特权），别处用符号链接。"""
+    if os.name == "nt":
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def test_clear_lock_never_follows_a_linked_lock(tmp_path, monkeypatch):
+    """名叫 00LOCK-* 的符号链接 / 目录联接不算锁：不列、不删、不走进它指向的目录。"""
     ctx, _ask, lib = _r15(tmp_path, monkeypatch)
     precious = tmp_path / "precious"
     precious.mkdir()
     (precious / "keep.txt").write_text("keep", encoding="utf-8")
-    (lib / "00LOCK-evil").symlink_to(precious, target_is_directory=True)
+    _dir_link(precious, lib / "00LOCK-evil")
+    assert nativeggplot_setup.is_link_like(lib / "00LOCK-evil")
+    assert nativeggplot_setup.install_locks(lib) == []
     result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
     assert not result.is_error and "nothing to remove" in result.content
-    assert (precious / "keep.txt").exists() and (lib / "00LOCK-evil").is_symlink()
+    assert (precious / "keep.txt").exists() and os.path.lexists(lib / "00LOCK-evil")
+
+
+def test_lock_quiet_check_does_not_walk_into_a_linked_folder(tmp_path):
+    """锁里有指向别处的链接：算安静与否只看锁自己的树，不被链接那头刚改过的文件拖住。"""
+    lock = tmp_path / "00LOCK-pkg"
+    (lock / "pkg").mkdir(parents=True)
+    old = time.time() - 3600
+    os.utime(lock / "pkg", (old, old))
+    os.utime(lock, (old, old))
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "fresh.txt").write_text("now", encoding="utf-8")
+    _dir_link(elsewhere, lock / "pkg" / "link")
+    os.utime(lock / "pkg", (old, old))
+    newest = rtools._newest_change(lock)
+    assert newest is not None and newest < time.time() - 1800
 
 
 def test_clear_lock_with_no_locks_left_just_forgets_the_marker(tmp_path, monkeypatch):

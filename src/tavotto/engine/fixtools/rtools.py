@@ -540,13 +540,19 @@ LOCK_NAMES_SHOWN = 20
 
 
 def _newest_change(root: Path) -> float | None:
-    """锁目录**整棵树**里最新的修改时间（顶层目录的时间在深处写文件时不变）。不跟符号链接；条目太多 / 读不了回 None。"""
+    """锁目录**整棵树**里最新的修改时间（顶层目录的时间在深处写文件时不变）。不跟符号链接 / 目录联接；条目太多 / 读不了回 None。"""
+    from .. import nativeggplot_setup
+
     try:
         newest = root.lstat().st_mtime
     except OSError:
         return None
     seen = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        # `followlinks=False` 在 Windows 上仍会走进目录联接：自己剪掉
+        dirnames[:] = [
+            d for d in dirnames if not nativeggplot_setup.is_link_like(os.path.join(dirpath, d))
+        ]
         for name in (*dirnames, *filenames):
             seen += 1
             if seen > LOCK_WALK_MAX:

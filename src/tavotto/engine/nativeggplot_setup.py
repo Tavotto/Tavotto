@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -290,15 +291,30 @@ def forget_interruption() -> None:
         _marker_path().unlink()
 
 
+#: Windows 的重解析点（符号链接、目录联接 junction 都是）；`is_symlink` 在 3.12 前认不出 junction
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+
+def is_link_like(path: str | Path) -> bool:
+    """符号链接，或 Windows 上任何重解析点（目录联接也算）。读不了就当是——宁可不碰。"""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return True
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT)
+
+
 def install_locks(library: str | Path) -> list[Path]:
-    """包库里**直属**的 `00LOCK` / `00LOCK-*` 真目录（不跟符号链接）。读不了库就是空表。"""
+    """包库里**直属**的 `00LOCK` / `00LOCK-*` 真目录（不跟符号链接 / 目录联接）。读不了库就是空表。"""
     found: list[Path] = []
     with suppress(OSError):
         for entry in Path(library).iterdir():
             if (
                 (entry.name == "00LOCK" or entry.name.startswith("00LOCK-"))
                 and entry.is_dir()
-                and not entry.is_symlink()
+                and not is_link_like(entry)
             ):
                 found.append(entry)
     return sorted(found)
