@@ -1,0 +1,29 @@
+{
+ "table": "kinetics.csv",
+ "candidates": [
+  {
+   "id": "2112273bf202",
+   "title_code": "line_band",
+   "why_code": "line_band",
+   "error": "sd"
+  },
+  {
+   "id": "46a305261bf5",
+   "title_code": "scatter_fit",
+   "why_code": "scatter_fit",
+   "error": null
+  },
+  {
+   "id": "dfbb632692fb",
+   "title_code": "points_mean",
+   "why_code": "points_mean",
+   "error": null
+  },
+  {
+   "id": "799b77e4da12",
+   "title_code": "box_points",
+   "why_code": "box_points",
+   "error": null
+  }
+ ]
+}

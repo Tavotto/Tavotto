@@ -163,7 +163,7 @@ describe('successful executions survive document restoration', () => {
     await app.doc.useDocumentStore.getState().switchDocument(savedDocument(), 'historical-a')
     await Promise.resolve()
     expect((app.doc.useDocumentStore.getState().doc.objects[0] as PanelObject).figureSnapshot).toEqual(snapshot('Fig1.png'))
-    expect(app.doc.useDocumentStore.getState().saveState).toBe('clean')
+    await vi.waitFor(() => expect(app.doc.useDocumentStore.getState().saveState).toBe('clean'), { timeout: 2200 })
     // A new explicit run still affects that historical document even though gate.docId names the
     // earlier restoration. Only replay of the already-consumed old run was suppressed above.
     await completeRun(app, 'script')

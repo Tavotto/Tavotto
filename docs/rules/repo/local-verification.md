@@ -32,7 +32,7 @@
 - **子进程与假脚本显式钉 UTF-8，判据量字节而非父进程解码结果（错题本 L-010 升级，2026-11-06）。**
   捕获文本用 `encoding="utf-8"`，不用仅有 `text=True` 的平台默认编码；假脚本读写中文材料也显式给编码。
   为什么：Windows 默认 cp1252 把破折号写成 0x97，父进程解码失败使 stderr 变 None；假脚本按默认编码读中文
-  JSON，10 条用例在合并组连红五轮（#253、#725）。11-06 导出脚本用例再漏显式编码，被源码规范扫描拦下（#1790）。2026-12-01 用例探针里 `Path.write_text` 写中文没带 `encoding`：托管的 Windows runner 是 cp1252、一写就抛，Windows Lab 是 cp936、写得进去，Lab 整文件绿而合并组 Windows 分片红，抛出的异常还把一条真缺陷的证据盖掉了（#2433）。测试里写文件一律 `encoding="utf-8"` 或 `write_bytes`；缺省编码的问题 Lab 测不出，Lab 绿不等于合并组的 Windows 腿会绿。看护：只靠人记。
+  JSON，10 条用例在合并组连红五轮（#253、#725）。11-06 导出脚本用例再漏显式编码，被源码规范扫描拦下（#1790）。2026-12-01 用例探针里 `Path.write_text` 写中文没带 `encoding`：托管的 Windows runner 是 cp1252、一写就抛，Windows Lab 是 cp936、写得进去，Lab 整文件绿而合并组 Windows 分片红，抛出的异常还把一条真缺陷的证据盖掉了（#2433）。测试里写文件一律 `encoding="utf-8"` 或 `write_bytes`；缺省编码的问题 Lab 测不出，Lab 绿不等于合并组的 Windows 腿会绿。2026-12-02 同一个错一天三个 PR 被踢：测试写模拟日志 `write_text` 没给编码（#2500）、用例在 `capsys.disabled()` 里 `print` 中文样本路径（#2504）、假包导入子进程没钉 `PYTHONIOENCODING`（#2508），都在英文区域的托管 Windows 上 cp1252 抛错，Lab 上全绿。本机提前拦：`python -X warn_default_encoding -m pytest <相关文件> -W error::EncodingWarning`，落到缺省编码的 open / read_text / write_text / text=True 子进程全变红；向真实 stdout 打诊断先 `encode("ascii", "backslashreplace")`。看护：只靠人记。
 - **变基或合并零冲突不等于对（错题本 L-004 升级，2026-11-05）。** 重放后先数提交数、diff 关键文件，再扫顶层
   重名、读双方 hunk 查语义交互。为什么：`rebase --onto` 起点误写成 HEAD，重放范围为空，10 个提交全部脱落而 git
   报成功（#177、#186）。2026-11-24 rebase 报 `MERGE_RR.lock` 停在半截（HEAD 已是 origin/main、提交没重放），解完冲突直接强推 HEAD，PR 分支被推成 main、GitHub 自动关闭 PR（#2161）：强推前核 `git status` 不在 rebase 中、`git diff --stat origin/main..HEAD` 非空、`log -1` 是自己的提交，报锁就 abort 重来。看护：只靠人记。

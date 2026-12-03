@@ -365,13 +365,15 @@ def test_intake_writes_nothing_persistent_anywhere(tmp_path, monkeypatch, kind):
     assert _tree(src_dir) == before  # 原文件所在目录零变化（没有缓存、没有副本）
     # 栅格路径一个文件都不写；SVG 只经一份临时 PDF（出来就删，不留在任何持久目录里）
     allowed_tmp = os.path.realpath(tempfile.gettempdir())
-    for w in spy.paths:
+    for w in (
+        p for p in spy.paths if p != os.devnull
+    ):  # 后台线程 / 子进程偶尔以写模式开 /dev/null，不是落盘
         assert os.path.realpath(w).startswith(allowed_tmp), w
         assert not os.path.exists(w), (
             f"临时文件没删：{w}"
         )  # 渲染子进程的交换文件 / 临时 PDF 都是出来就删
     if kind in ("png", "jpeg"):
-        assert spy.paths == []
+        assert [p for p in spy.paths if p != os.devnull] == []
     leftover = set(os.listdir(tempfile.gettempdir())) - tmp_before
     assert not [n for n in leftover if n.startswith(("tavotto-refimg-", "render-"))], leftover
 
@@ -1027,6 +1029,439 @@ def test_a_free_only_write_is_not_counted_as_pro(tool, project, monkeypatch):
         echo_digest="x",
     )
     assert ds.used_pro(next(iter(ds._ledgers))) is False  # noqa: SLF001
+
+
+# ------------------------------------------------------------------ 样式映射（接 3a / 3b 样式变量）
+
+
+KEEP_OUTLINE = {
+    "parts": [{"name": "膜"}, {"name": "受体"}],
+    "style": {
+        "keep_reference_palette": True,
+        "palette": ["#112233", "#445566", "#778899"],
+        "palette_map": [
+            {"role": "accent", "fill": "#112233", "line": "#445566"},
+            {"role": "arrow", "line": "#112233"},
+        ],
+        "line_weight": "thin",
+        "corner_size": "small",
+    },
+}
+
+
+def test_palette_map_and_token_hints_are_validated_by_shape():
+    clean, problems = ri.validate_outline(KEEP_OUTLINE)
+    assert problems == [] and clean["style"]["palette_map"][0] == {
+        "role": "accent",
+        "fill": "#112233",
+        "line": "#445566",
+    }
+    bad = copy.deepcopy(KEEP_OUTLINE)
+    bad["style"]["palette_map"] = [
+        {"role": "不存在", "fill": "#112233"},
+        {"role": "accent"},  # 一项都没给
+        {"role": "organelle", "fill": "red"},
+        {"role": "arrow", "fill": "#112233"},  # 箭头没有 fill
+        {"role": "text", "line": "#112233", "extra": 1},
+        {"role": "container", "stroke": 99},
+    ]
+    bad["style"]["line_weight"] = "huge"
+    bad["style"]["corner_size"] = "round"
+    _, problems = ri.validate_outline(bad)
+    text = "；".join(problems)
+    for needle in (
+        "不是已知角色",
+        "至少给",
+        "#RRGGBB",
+        "没有 fill",
+        "只许 role",
+        "线宽",
+        "line_weight",
+        "corner_size",
+    ):
+        assert needle in text, needle
+    dup = copy.deepcopy(KEEP_OUTLINE)
+    dup["style"]["palette_map"].append({"role": "accent", "fill": "#ABCDEF"})
+    assert "重复" in "；".join(ri.validate_outline(dup)[1])
+    # palette 里不再接受 `#RRGGBB` 后面拖着别的字符
+    junk = {"parts": [{"name": "a"}], "style": {"palette": ["#112233zzz"]}}
+    assert ri.validate_outline(junk)[1]
+
+
+def test_the_default_plan_leaves_every_token_alone_and_only_hints_which_token_to_use():
+    outline, _ = ri.validate_outline(
+        {
+            "parts": [{"name": "a"}],
+            "style": {"line_weight": "bold", "corner_size": "medium", "palette": ["#112233"]},
+        }
+    )
+    plan = ri.style_plan(outline)
+    assert plan["palette"] == "canvas" and plan["frame_tokens"] is None
+    assert plan["item_hints"] == {
+        "strokePt": "stroke.bold"
+    }  # 圆角还没有 token 绑定：只记录、不发提示
+    assert "radius" not in str(plan["item_hints"]) and outline["style"]["corner_size"] == "medium"
+    assert "不要写死颜色" in plan["how"] and "跟当前画布" in plan["how"]
+    assert ri.style_plan(ri.validate_outline({"parts": [{"name": "a"}]})[0])["item_hints"] == {}
+
+
+def test_keeping_the_reference_palette_becomes_a_frame_level_override_with_unmatched_named():
+    outline, _ = ri.validate_outline(KEEP_OUTLINE)
+    plan = ri.style_plan(outline)
+    assert plan["palette"] == "reference"
+    assert plan["frame_tokens"] == {
+        "values": {
+            "roles.accent.fill": "#112233",
+            "roles.accent.line": "#445566",
+            "arrow.line": "#112233",
+        }
+    }
+    assert plan["unmatched_colors"] == ["#778899"]  # 列了却没对上任何角色
+    # 每个值都过样式变量自己的校验（框条目的 tokens 会被引擎严格再核一次）
+    from tavotto.engine import styletokens
+
+    styletokens.check_overrides(plan["frame_tokens"])
+    no_map = ri.validate_outline(
+        {"parts": [{"name": "a"}], "style": {"keep_reference_palette": True}}
+    )[0]
+    assert (
+        ri.style_plan(no_map)["frame_tokens"] is None
+        and "palette_map" in ri.style_plan(no_map)["warning"]
+    )
+    not_keep = copy.deepcopy(KEEP_OUTLINE)
+    not_keep["style"]["keep_reference_palette"] = False
+    p2 = ri.style_plan(ri.validate_outline(not_keep)[0])
+    assert p2["frame_tokens"] is None and "keep_reference_palette" in p2["warning"]
+
+
+def _role_items(frame_tokens=None, title="复刻"):
+    items = _items(title)
+    del items[1:]  # 只留框
+    if frame_tokens:
+        items[0]["tokens"] = frame_tokens
+    items += [
+        {
+            "kind": "shape",
+            "name": "inside",
+            "shape": "rect",
+            "role": "accent",
+            "at": A("frm", "nw", (4, 4)),
+            "size_mm": [6, 6],
+            "attach": "nw",
+            "frame": "frm",
+        },
+        {
+            "kind": "shape",
+            "name": "beyond",
+            "shape": "rect",
+            "role": "accent",
+            "at": A("frm", "e", (5, 0)),
+            "size_mm": [6, 6],
+            "attach": "w",
+        },
+    ]
+    return items
+
+
+def _fills(project):
+    """落地后对象的名字由引擎按「角色 + 身份」生成：框里那个按 x 最靠左认、框外那个最靠右。"""
+    from tavotto.engine import layoutannotate as la
+
+    objs = la.open_layout(project, "组图").doc["canvases"][0]["objects"]
+    shapes = [
+        o
+        for o in objs
+        if o.get("type") == "shape" and not str(o.get("name") or "").startswith("示意图框")
+    ]
+    shapes.sort(key=lambda o: o["x"])
+    assert len(shapes) == 2, [o.get("name") for o in shapes]
+    return {"inside": shapes[0], "beyond": shapes[1]}
+
+
+def _add(tool, items):
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    ops = [{"op": "add", "items": items}]
+    plan = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    assert "isError" not in plan and plan["structuredContent"]["ok"], plan
+    done = tool(
+        "tavotto_layout_edit_apply",
+        ops=ops,
+        base_revision=scene["base_revision"],
+        echo_digest=plan["structuredContent"]["echo_digest"],
+    )
+    assert done["structuredContent"]["written"]
+    return done
+
+
+def _canvas_tokens(tool, tokens):
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    ops = [{"op": "set_tokens", "tokens": tokens}]
+    plan = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    tool(
+        "tavotto_layout_edit_apply",
+        ops=ops,
+        base_revision=scene["base_revision"],
+        echo_digest=plan["structuredContent"]["echo_digest"],
+    )
+
+
+@needs_fonts
+def test_default_replication_writes_roles_so_the_result_follows_the_canvas_tokens(tool, project):
+    _attach(tool, project)
+    out = tool(
+        "tavotto_reference_outline",
+        outline={"parts": [{"name": "膜"}], "style": {"line_weight": "thin"}},
+    )
+    assert out["structuredContent"]["style_plan"]["palette"] == "canvas"
+    _add(tool, _role_items())
+    f = _fills(project)
+    assert f["inside"]["fill"] == f["beyond"]["fill"] == "#DA7452"  # 缺省调色板的 accent
+    assert f["inside"]["styleRefs"]["fill"]["ref"] == "roles.accent.fill"  # 记的是引用，不是写死
+    _canvas_tokens(tool, {"roles.accent.fill": "#ABCDEF"})
+    f = _fills(project)
+    assert f["inside"]["fill"] == f["beyond"]["fill"] == "#ABCDEF"  # 改画布变量，复刻产物全跟着变
+    fin = tool("tavotto_reference_finish", coverage=[{"part": "膜", "status": "replicated"}])
+    st = fin["structuredContent"]["style"]
+    assert st["palette_used"] == "canvas" and st["frame_override_applied"] is False
+    assert "按当前画布的样式变量" in fin["structuredContent"]["honesty_note"]
+
+
+@needs_fonts
+def test_kept_palette_lives_in_the_frame_override_only_and_canvas_changes_do_not_move_it(
+    tool, project
+):
+    _attach(tool, project)
+    out = tool("tavotto_reference_outline", outline=KEEP_OUTLINE)
+    ft = out["structuredContent"]["style_plan"]["frame_tokens"]
+    assert (
+        ft["values"]["roles.accent.fill"] == "#112233"
+        and "style_plan.frame_tokens" in out["content"][0]["text"]
+    )
+    _add(tool, _role_items(frame_tokens=ft))
+    f = _fills(project)
+    assert f["inside"]["fill"] == "#112233" and f["inside"]["color"] == "#445566"  # 框里：参考配色
+    assert f["beyond"]["fill"] == "#DA7452"  # 框外不受影响
+    assert f["inside"]["styleRefs"]["fill"]["ref"] == "roles.accent.fill"  # 仍是角色引用，没写死
+    _canvas_tokens(tool, {"roles.accent.fill": "#ABCDEF"})
+    f = _fills(project)
+    assert f["inside"]["fill"] == "#112233"  # 保留配色的框不跟着画布变
+    assert f["beyond"]["fill"] == "#ABCDEF"  # 框外照常跟画布
+    fin = tool(
+        "tavotto_reference_finish",
+        coverage=[{"part": "膜", "status": "replicated"}, {"part": "受体", "status": "replicated"}],
+    )
+    sc = fin["structuredContent"]
+    assert sc["style"] == {
+        "palette_requested": "reference",
+        "palette_used": "reference",
+        "frame_override_applied": True,
+        "unmatched_colors": ["#778899"],
+        "note": sc["style"]["note"],
+    }
+    assert "参考图提取的一套" in sc["honesty_note"] and "#778899" in sc["honesty_note"]
+
+
+@needs_fonts
+def test_asking_to_keep_the_palette_but_not_writing_the_override_is_reported_honestly(
+    tool, project
+):
+    _attach(tool, project)
+    tool("tavotto_reference_outline", outline=KEEP_OUTLINE)
+    _add(tool, _role_items())  # 没把 frame_tokens 写进框
+    fin = tool(
+        "tavotto_reference_finish",
+        coverage=[{"part": "膜", "status": "replicated"}, {"part": "受体", "status": "replicated"}],
+    )
+    sc = fin["structuredContent"]
+    assert (
+        sc["style"]["palette_requested"] == "reference" and sc["style"]["palette_used"] == "canvas"
+    )
+    assert sc["style"]["frame_override_applied"] is False
+    assert "实际用的是画布的样式变量" in sc["honesty_note"]
+
+
+def _finish_all(tool):
+    return tool(
+        "tavotto_reference_finish",
+        coverage=[{"part": "膜", "status": "replicated"}, {"part": "受体", "status": "replicated"}],
+    )["structuredContent"]
+
+
+@needs_fonts
+def test_another_frame_with_the_same_tokens_does_not_count_as_this_replications_frame(
+    tool, project
+):
+    """Codex P2：别的框恰好有同样的 token 值，不能让「保留配色」被误报成已落地。"""
+    decoy = _role_items(
+        frame_tokens={
+            "values": ri.style_plan(ri.validate_outline(KEEP_OUTLINE)[0])["frame_tokens"]["values"]
+        },
+        title="别人的框",
+    )
+    _add(tool, decoy)  # 挂参考图之前写的、带同样值的框
+    _attach(tool, project)
+    tool("tavotto_reference_outline", outline=KEEP_OUTLINE)
+    # 参考图挂上之后什么都没写：找不到这次复刻的框，不能声称用了参考配色
+    sc = _finish_all(tool)["style"]
+    assert sc["palette_used"] == "unverified" and sc["frame_override_applied"] is None
+    assert "不能说已经保留" in sc["note"]
+    # 之后写了自己的框、却没带覆盖：只看自己的框 → 没落地（决不因为 decoy 而报 reference）
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    own = _role_items(title="我的框")
+    for it in own:
+        if it.get("name") in ("inside", "beyond"):
+            it["name"] = it["name"] + "2"
+    own[0]["at_mm"] = [5, 45]
+    own[0]["name"] = "frm"
+    ops = [{"op": "add", "items": own}]
+    plan = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    assert plan["structuredContent"]["ok"], plan["structuredContent"]
+    tool(
+        "tavotto_layout_edit_apply",
+        ops=ops,
+        base_revision=scene["base_revision"],
+        echo_digest=plan["structuredContent"]["echo_digest"],
+    )
+    sc = _finish_all(tool)["style"]
+    assert sc["palette_used"] == "canvas" and sc["frame_override_applied"] is False
+
+
+@needs_fonts
+def test_set_tokens_on_an_older_frame_after_attaching_counts_as_this_replications_frame(
+    tool, project
+):
+    _add(tool, _role_items(title="早先的框"))  # 挂参考图之前就有的框
+    _attach(tool, project)
+    out = tool("tavotto_reference_outline", outline=KEEP_OUTLINE)
+    values = out["structuredContent"]["style_plan"]["frame_tokens"]["values"]
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    ops = [{"op": "set_tokens", "frame": "示意图框 · 早先的框", "tokens": values}]
+    plan = tool("tavotto_layout_edit_plan", ops=ops, base_revision=scene["base_revision"])
+    assert plan["structuredContent"]["ok"], plan["structuredContent"]
+    tool(
+        "tavotto_layout_edit_apply",
+        ops=ops,
+        base_revision=scene["base_revision"],
+        echo_digest=plan["structuredContent"]["echo_digest"],
+    )
+    sc = _finish_all(tool)["style"]
+    assert sc["palette_used"] == "reference" and sc["frame_override_applied"] is True
+
+
+@needs_fonts
+def test_a_kept_palette_frame_reported_in_added_by_the_annotate_path_is_counted(
+    tool, project, monkeypatch
+):
+    """Codex P2：标注写入（`tavotto_layout_annotate_apply`）回的是 `added`、没有 `changed`——这条路径回报的新对象也要进账本，交付说明才核得到。
+    （标注路径本身不收 `frame` 条目，所以这里用已有的带框级配色的框 + 假的 `commit` 回包，验的是桥对回包形状的接线。）"""
+    from tavotto.engine import layoutannotate as la
+
+    # 一个已经带框级参考配色的框（挂参考图之前写好；它本身不算这次复刻的）
+    values = ri.style_plan(ri.validate_outline(KEEP_OUTLINE)[0])["frame_tokens"]
+    _add(tool, _role_items(frame_tokens=values, title="已有"))
+    frame_id = next(
+        o["id"]
+        for o in la.open_layout(project, "组图").doc["canvases"][0]["objects"]
+        if o.get("styleTokens")
+    )
+    _attach(tool, project)
+    tool("tavotto_reference_outline", outline=KEEP_OUTLINE)
+    scene = tool("tavotto_layout_scene")["structuredContent"]
+    monkeypatch.setattr(
+        la,
+        "commit",
+        lambda *a, **k: {
+            "written": True,
+            "undo_token": "tokA",
+            "revision": "r9",
+            "added": [frame_id],
+        },
+    )
+    done = tool(
+        "tavotto_layout_annotate_apply",
+        items=[{"kind": "text", "name": "t", "text": "x"}],
+        base_revision=scene["base_revision"],
+        echo_digest="x",
+    )
+    assert "isError" not in done, done
+    assert "changed" not in done["structuredContent"]
+    sc = _finish_all(tool)["style"]
+    assert sc["palette_used"] == "reference" and sc["frame_override_applied"] is True
+
+
+def test_note_touched_takes_both_added_and_changed_ids_in_any_shape(monkeypatch):
+    from tavotto_mcp import bridge
+
+    got = []
+    fake = type("D", (), {"note_touched": staticmethod(lambda k, ids: got.append(ids))})
+    bridge._note_touched(fake, "k", {"added": ["a1"], "changed": ["c1", {"id": "c2"}]})  # noqa: SLF001
+    assert sorted(got[0]) == ["a1", "c1", "c2"]
+    got.clear()
+    bridge._note_touched(fake, "k", {"added": None})  # noqa: SLF001
+    assert got == [[]]
+    bridge._note_touched(object(), "k", {"added": ["x"]})  # noqa: SLF001 — 旧引擎没有这个函数：不动、不抛
+
+
+def test_touched_ids_are_only_recorded_while_a_reference_is_attached_and_reset_with_a_new_one():
+    key = ("/p", "组图", "touch")
+    ds.reset()
+    ds.note_touched(key, ["a"])  # 没有参考图：不记
+    assert ds.touched_ids(key) == []
+    ds.set_reference(key, {"png": b"x", "width": 1, "height": 1, "source_kind": "png"})
+    ds.note_touched(key, ["a", 5, "b"])
+    assert ds.touched_ids(key) == ["a", "b"]
+    ds.set_reference(key, {"png": b"y", "width": 1, "height": 1, "source_kind": "png"})
+    assert ds.touched_ids(key) == []  # 换参考图 = 新一单活
+    ds.reset()
+
+
+def test_an_old_engine_without_style_mapping_keeps_the_clues_in_the_outline_only(
+    tool, project, monkeypatch
+):
+    """旧引擎：没有 `style_plan` / `style_report`，`validate_outline` 也不认三个新键——桥去掉它们、清单照记、不报错，交付没有 style 键。"""
+    real = ri.validate_outline
+
+    def old_validate(raw):
+        st = (raw or {}).get("style") or {}
+        if set(st) & {"palette_map", "line_weight", "corner_size"}:
+            return {}, ["style 未知字段"]
+        return real(raw)
+
+    monkeypatch.delattr(ri, "style_plan")
+    monkeypatch.delattr(ri, "style_report")
+    monkeypatch.setattr(ri, "validate_outline", old_validate)
+    _attach(tool, project)
+    out = tool("tavotto_reference_outline", outline=KEEP_OUTLINE)
+    assert "isError" not in out, out
+    sc = out["structuredContent"]
+    assert sc["style_plan"] == {"palette": "canvas", "frame_tokens": None, "recorded_only": True}
+    assert sc["reference"]["outline"]["style"]["keep_reference_palette"] is True
+    assert "palette_map" not in sc["reference"]["outline"]["style"]
+    fin = tool(
+        "tavotto_reference_finish",
+        coverage=[{"part": "膜", "status": "replicated"}, {"part": "受体", "status": "replicated"}],
+    )
+    assert "isError" not in fin and "style" not in fin["structuredContent"]
+
+
+def test_without_the_strip_an_old_engine_would_reject_the_new_style_keys(
+    tool, project, monkeypatch
+):
+    """反证：旧引擎的校验确实会拒新键（上一条的假引擎有牙齿）。"""
+    real = ri.validate_outline
+    monkeypatch.setattr(
+        ri,
+        "validate_outline",
+        lambda raw: (
+            ({}, ["style 未知字段"])
+            if "palette_map" in ((raw or {}).get("style") or {})
+            else real(raw)
+        ),
+    )
+    monkeypatch.setattr(ri, "style_plan", ri.style_plan, raising=True)  # 新引擎：不剥，直接给旧校验
+    _attach(tool, project)
+    out = tool("tavotto_reference_outline", outline=KEEP_OUTLINE)
+    assert out["isError"] and out["structuredContent"]["code"] == "reference_outline_invalid"
 
 
 # ------------------------------------------------------------------ 新插件 + 旧引擎（能力探测）

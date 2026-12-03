@@ -2969,10 +2969,20 @@ def _call_reference_outline(args: dict) -> dict:
     project, layout, canvas_id = _layout_args(args)
     out = bridge.reference_outline(project, layout, args.get("outline"), canvas_id=canvas_id)
     n = len(out["reference"]["outline"]["parts"])
+    sp = out.get("style_plan") or {}
+    lines = [
+        f"已记下结构清单（{n} 个组成部分）：之后每一轮 plan / apply / render 的回包都会带回它，作为对照基准。"
+    ]
+    if sp.get("frame_tokens"):
+        lines.append(
+            "保留参考配色：把 style_plan.frame_tokens 作为示意图框的 tokens（或 set_tokens.frame），对象仍逐个写 role。"
+        )
+    elif sp.get("how"):
+        lines.append(sp["how"])
+    if sp.get("warning"):
+        lines.append(sp["warning"])
     return {
-        "content": _text(
-            f"已记下结构清单（{n} 个组成部分）：之后每一轮 plan / apply / render 的回包都会带回它，作为对照基准。"
-        ),
+        "content": _text(*lines),
         "structuredContent": out,
     }
 

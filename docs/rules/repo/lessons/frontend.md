@@ -191,12 +191,7 @@
 - 为什么: 角标优先级用例只量了 native 与 stale 的排序，没量 failure 与 native；选中面板会发渲染、拿到设计内的 409，失败档排在前面，把「运行已结束」顶成「渲染失败」，一份用户反馈才暴露。每档各自有用例，两档同时成立没人测；再补一条「该码不落失败档」的负向用例。
 - 证据: #2020
 
-### L-173 新增或改 e2e spec 后跑 cd web && npx tsc -b，build 红时不信 e2e 结论
-- 类: 别这样
-- 触发: web/e2e/, web/tsconfig.e2e.json, web/tsconfig.json
-- Seen: 2026-11-18, 2026-11-30
-- 为什么: Playwright 用 esbuild 不查类型，新 spec 在 playwright 里跑得过；pnpm build 的 tsc -b 把 web/e2e 一起类型检查，在 SVGElement | HTMLElement 上取 ownerSVGElement 报 TS2339，整层前端构建红；之后跑的 e2e 用的是旧前端产物，假红一片。逐层跑 e2e 先看 build 的退出码。11-30 解冲突后在 web 根下跑 `npx tsc --noEmit -p .` 零输出就当通过：根 tsconfig 是 `files: []` 加 references，这条命令一个源文件都不查，换 `-p tsconfig.app.json` 报 28 个错。类型检查只认 `tsc -b` 或点名 app / e2e 那两份配置。
-- 证据: （会话记录，无编号）
+### L-173 新增或改 e2e spec 后跑 cd web && npx tsc -b，build 红时不信 e2e 结论 → docs/rules/frontend/verification.md
 
 ### L-175 e2e 等到「可见过一次」不算稳定，会重挂载的视图在每次动作前重新展开、点击带短超时
 - 类: 别这样

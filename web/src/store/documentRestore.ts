@@ -60,6 +60,7 @@ import {
   relabelReadyGate,
   saveNowWithResult,
   setProjectFile,
+  bindOpenedProjectFile,
   resetRestoreGateForTests,
   settleRestore,
   supersedeRestore,
@@ -753,6 +754,11 @@ async function installFromWorkingCopy(
   }
   settleRestore(token, { state: 'ready', reason })
   // 没有可撤销的那一步：当场落盘，下次打开按 last 恢复
+  if (mode === 'node' && token.pj && fetched.file) {
+    const installedLoadSeq = useDocumentStore.getState().loadSeq
+    await bindOpenedProjectFile({ projectId: token.pj, name: work.name, file: fetched.file, revision: fetched.revision, dirty: false })
+    if (useDocumentStore.getState().documentId !== id || useDocumentStore.getState().loadSeq !== installedLoadSeq || currentProjectId() !== token.pj) return { kind: 'superseded' }
+  }
   void saveNowWithResult(true, { withProject: mode !== 'node' })
   return { kind: 'restored', id }
 }

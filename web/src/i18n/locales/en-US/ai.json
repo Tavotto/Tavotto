@@ -1235,6 +1235,9 @@
         "anchor_unresolvable": "Couldn’t work out where this mark goes, so nothing changed",
         "panel_transformed": "This figure is rotated or flipped, so marks can only go by its outline, and nothing changed",
         "bad_point": "The position of this mark isn’t valid, so nothing changed",
+        "pro_required": "Glyphs and pathway diagrams require Premium and were not drawn. Frames, arrows and text marks are unaffected.",
+        "pro_unavailable": "The Premium glyph component is not installed or is out of date, so nothing was drawn. Frames, arrows and text marks still work.",
+        "not_editable": "This diagram would be difficult to edit once drawn (split apart or inconsistently named), so no changes were made.",
         "kernel_unavailable": "This computer is missing a component, so this kind of change can’t be done here. Nothing was changed",
         "too_many_steps": "At most {{max}} steps per plan; the other {{count}} were left unchanged"
       }

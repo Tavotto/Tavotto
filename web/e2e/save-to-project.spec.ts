@@ -45,8 +45,58 @@ async function nameVersion(page: Page, name: string) {
   await expect(quick).toHaveCount(0)
 }
 
+for (const automatic of [true, false]) {
+  test(`另存为在新文档身份上绑定，原排版保持不变（项目自动写入${automatic ? '开启' : '关闭'}）`, async ({ app, page }) => {
+    const a = await app({ env: automatic ? {} : { TAVOTTO_LAYOUT_DIR_WRITER: '0' } })
+    await page.goto(a.baseURL)
+    await waitForDocumentReady(page)
+    await addText(page, '保留原排版', 380, 220)
+    await page.keyboard.press('ControlOrMeta+s')
+    if (automatic) {
+      await expect(page.locator('[data-timeline-quick-name-input]')).toBeFocused()
+      await page.keyboard.press('Escape')
+    } else {
+      await page.locator('[data-layout-save-name]').fill('Original')
+      await page.locator('[data-layout-save-name]').press('Enter')
+      await expect(page.locator('[data-dialog="layout"]')).toBeHidden()
+    }
+    const originalId = await page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))
+    const project = await (await page.request.get(`${a.baseURL}/api/project`)).json()
+    const originalURL = `${a.baseURL}/api/layout-session/project-file/${originalId}?pj=${project.id}`
+    const original = await (await page.request.get(originalURL)).json()
+    const originalLayoutURL = `${a.baseURL}/api/layouts/${encodeURIComponent(original.binding.name)}?pj=${project.id}`
+    const originalBody = await (await page.request.get(originalLayoutURL)).text()
+    // Request and response both come from the production Save As entry.
+    const written = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/layouts/Copy' && r.ok())
+    await page.keyboard.press('ControlOrMeta+Shift+s')
+    await page.locator('[data-layout-save-name]').fill('Copy')
+    await page.locator('[data-layout-save-name]').press('Enter')
+    const response = await written
+    const receipt = await response.json()
+    await expect(page.locator('[data-dialog="layout"]')).toBeHidden()
+    const copyId = await page.evaluate(() => localStorage.getItem('tavotto.currentDoc'))
+    const query = new URL(response.url()).searchParams
+    expect(copyId).not.toBe(originalId)
+    expect(query.get('working_doc_id')).toBe(copyId)
+    expect(Number(query.get('binding_intent'))).toBe(receipt.project_file.binding.sequence)
+    expect(receipt.project_file.state).toBe('bound')
+    const binding = await page.request.get(`${a.baseURL}/api/layout-session/project-file/${copyId}?pj=${query.get('pj')}`)
+    expect(binding.ok()).toBe(true)
+    expect((await binding.json()).binding.name).toBe('Copy')
+    expect((await (await page.request.get(originalURL)).json()).binding).toEqual(original.binding)
+    expect(await (await page.request.get(originalLayoutURL)).text()).toBe(originalBody)
+    await expect(page.locator('[data-canvas-stage]').getByText('保留原排版', { exact: true })).toBeVisible()
+  })
+}
+
 test('⌘S 给这一版起名字：先冲刷写进项目、再命名；时间线里有命名节点；刷新后从项目里打开一致', { tag: '@feature:file.name-version' }, async ({ app, page }) => {
   const a = await app()
+  const bindingResponses: { url: string; body: Record<string, any> }[] = []
+  page.on('response', async response => {
+    if (response.url().includes('/api/layout-session/project-file/') && response.ok()) {
+      bindingResponses.push({ url: response.url(), body: await response.json() })
+    }
+  })
   await page.goto(a.baseURL)
   await waitForDocumentReady(page)
 
@@ -93,6 +143,15 @@ test('⌘S 给这一版起名字：先冲刷写进项目、再命名；时间线
   await expect(label).toHaveAttribute('data-save-destination', 'project')
   await expect(label).toHaveAttribute('title', new RegExp(`tavottofile/${name}\\.json`))
   await expect(page.getByText('未存进项目')).toHaveCount(0)
+  // Real HTTP receipts consumed through the production open action, not a mocked coordinator.
+  await expect.poll(() => bindingResponses.filter(r => r.url.includes('/confirm') && r.body.state === 'bound').length).toBeGreaterThan(0)
+  const reserved = bindingResponses.filter(r => r.url.includes('/reserve')).at(-1)!.body
+  const confirmed = bindingResponses.filter(r => r.url.includes('/confirm')).at(-1)!.body
+  expect(reserved.state).toBe('reserved')
+  expect(confirmed.binding.sequence).toBe(reserved.ticket.sequence)
+  expect(confirmed.binding.name).toBe(name)
+  expect(confirmed.binding.dirty).toBe(false)
+  expect(bindingResponses.some(r => r.body.status === 'ok' && r.body.edit.known)).toBe(true)
 })
 
 test('画布文字仍在编辑时按 ⌘S，先提交文字、冲刷写进项目，再弹命名小框', { tag: '@feature:file.name-version' }, async ({ app, page }) => {

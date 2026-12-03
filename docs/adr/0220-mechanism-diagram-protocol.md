@@ -150,7 +150,7 @@ sidecar 只收「几何结构 + 毫米尺寸 + 短号」；节点 / 边 / 区带
 | 6.C | pro 仓库：`mechanism.catalog / glyph` + `membrane`、`receptor_rtk`、黄金向量、`GATED` 登记 | 闭源 |
 | 6.D | 最小端到端演示（不含 `graph`）+ 评测第一轮 | 本地已做：同批免费条目可用 `item` 锚点贴框 / 图元、含机理图条目的 `add` 放宽到 24 条、`bad_item` 点名参数与范围、`ITEMS_DOC` 列图元与参数、插件 `references/mechanism-diagram.md`；评测 `scripts/eval/mechanism/`（接线 / 判据自检已跑，真模型未跑） |
 | 6.E / 6.F | 其余图元 / `graph` 协议与布局 | |
-| 6.G / 6.H / 6.I | 属性栏重生成与「已手动修改」提示 / `sciviz_guidance` 条目与 SBGN 来源登记 / 改图助手接三种 `kind` | 桌面改图助手这一版遇到三种 `kind` 会把该条丢进 `unhandled`（不崩） |
+| 6.G / 6.H / 6.I | 属性栏重生成与「已手动修改」提示 / `sciviz_guidance` 条目与 SBGN 来源登记 / 改图助手接三种 `kind` | **6.I 已接（2026-12-02）**：内置改图助手走同一套 `vectoredit` / `mechanism`（内存画布路径）：`frame` 免费照收；`glyph` 未授权时那一条（含同条里的 `frame`）进 `unhandled`、码 `pro_required`；`graph` 仍 `not_ready`。没有工具，所以图元清单（`mechanism.catalog_prompt`，仅已授权、≤ 7000 字）放进提示词的 `<mechanism_catalog>`；界面语言随请求带给 `mechanism`（框标题 / 块名固化）。一批上限不变（含机理图条目 24 条、一次回包 60 步） |
 
 ### 十一之二、图元清单只读入口（6.D，维护者 11-29 同意）
 

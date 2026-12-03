@@ -157,6 +157,7 @@ from .engine import (
     logsafe as engine_logsafe,
     managedenv as engine_managedenv,
     mathtypeset as engine_mathtypeset,
+    mechanism as engine_mechanism,
     msixmigrate as engine_msixmigrate,
     nativeedit as engine_nativeedit,
     nativeggplot as engine_nativeggplot,
@@ -190,6 +191,7 @@ from .engine import (
     rasterkind as engine_rasterkind,
     readiness as engine_readiness,
     receipt as engine_receipt,
+    referenceimage as engine_referenceimage,
     registry as engine_registry,
     reinstall_marker as engine_reinstall_marker,
     reviewinbox as engine_reviewinbox,
@@ -226,6 +228,7 @@ from .engine import (
     workdir as engine_workdir,
     writetripwire as engine_writetripwire,
 )
+from .engine.agent_runner import media as engine_media
 from .rendercore.epscontainer import SceneEPSError as _SceneEPSError
 
 PKG_ROOT = Path(__file__).resolve().parent  # 只读：包自带资源（前端构建产物）
@@ -1255,7 +1258,10 @@ def index():
     # 哈希不变时升级后浏览器根本不再发请求，服务端改什么都到不了。"cache"
     # 只清本 origin 的 HTTP 缓存（sessionStorage 的 pj、localStorage 的
     # autosave 兜底都不碰）；127.0.0.1 是 trustworthy origin，无 HTTPS 也生效。
-    resp.headers["Clear-Site-Data"] = '"cache"'
+    # 新手引导的舞台（`/?stage=1`，同源 iframe，ADR 0229 §2）不发：它是外层已经开着的那个页面嵌进来的，
+    # 每开一次舞台就把本源的 HTTP 缓存清一遍只会让外层与舞台都重新下载全部资产，治不了任何东西
+    if request.args.get("stage") != "1":
+        resp.headers["Clear-Site-Data"] = '"cache"'
     return resp
 
 
@@ -16206,7 +16212,7 @@ def api_vector_edit_plan():
         if "ops" in body:
             ops = engine_vectorplan.check_ops(body.get("ops"))
             context = engine_vectorplan.plan_context(
-                body.get("instruction_text"), body.get("confirmed")
+                body.get("instruction_text"), body.get("confirmed"), body.get("locale")
             )
             # 子图带着量的输入（`fileId` / `overrides`）才量；量不了的退外框、码在 `unmeasured` 里
             measure = _vector_measure_for(current_ctx()) if _has_measurable_panel(canvas) else None
@@ -16221,6 +16227,14 @@ def api_vector_edit_plan():
         if comments is None:
             raise engine_vectorplan.PlanInputError("instruction")
         selected = engine_vectorplan.check_selection(body.get("selection"), canvas)
+        # 参考图复刻（ADR 0223 §四）：`reference: {data_base64}`——图只在这次请求的内存里（不走 ADR 0175 的暂存端点：那条会落盘），不收就是普通指令
+        reference_b64 = body.get("reference")
+        if reference_b64 is not None:
+            if not isinstance(reference_b64, dict) or not isinstance(
+                reference_b64.get("data_base64"), str
+            ):
+                raise engine_vectorplan.PlanInputError("reference")
+            reference_b64 = reference_b64["data_base64"]
     except engine_vectorplan.PlanInputError:
         return _change_plan_error("invalid_change_plan")
     rid = body.get("client_request_id")
@@ -16242,6 +16256,7 @@ def api_vector_edit_plan():
         threading.Thread(
             target=_vector_edit_thread,
             args=(ctx, task, canvas, comments[0]["text"], selected, selection, body.get("locale")),
+            kwargs={"reference_b64": reference_b64},
             name=f"vector-edit-{task.id[:8]}",
             daemon=True,
         ).start()
@@ -16275,12 +16290,33 @@ def _vector_review_render(canvas: dict):
     return render
 
 
-def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, locale=None) -> None:
+def _vector_reference_intake(dkey, reference_b64):
+    """参考图复刻的接收（只在内存，`referenceimage.intake_bytes` 去元数据 / 受限 SVG / 10 MB 上限）→ `(参考图记录 | None, 没能用的原因 | None)`。
+    接不下来不卡住用户：照普通指令画，原因（`too_large` / `unreadable`）回给方案卡说一句。"""
+    if reference_b64 is None:
+        return None, None
+    ri = engine_referenceimage
+    try:
+        got = ri.intake_bytes(ri.decode_base64(reference_b64))
+    except ri.ReferenceImageError as exc:
+        return None, "too_large" if exc.code == ri.CODE_TOO_LARGE else "unreadable"
+    except Exception:  # noqa: BLE001 - 渲染子进程等意外：同样当没能用，不让整条指令失败
+        LOG.warning("参考图接收失败", exc_info=True)
+        return None, "unreadable"
+    ref = {**got, "png": got.pop("png")}
+    engine_drawingsession.set_reference(dkey, ref)
+    return ref, None
+
+
+def _vector_edit_thread(
+    ctx, task, canvas, instruction, selected, selection, locale=None, *, reference_b64=None
+) -> None:
     """后台线程：量子图 → 问模型 → 算方案 → 放进内存；任何结局都落成终态并放掉互斥。
 
     钉在发起请求的项目上（`bound_project`，与 `_change_plan_thread` 同一个做法）：量子图要取桌面引擎会话，后台线程没有请求上下文。"""
     code, detail = "", ""
     measure = None
+    dkey = None
     try:
         with bound_project(ctx):
             measure = _vector_measure_for(ctx) if _has_measurable_panel(canvas) else None
@@ -16290,19 +16326,43 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                 ctx.id, canvas
             )  # 一条指令 = 一次绘图会话（ADR 0223 §3.6）
             engine_drawingsession.charge(dkey, "rounds")
+            ref, reference_unseen = _vector_reference_intake(dkey, reference_b64)
+            ref_images = [engine_media.from_bytes(ref["png"], "参考图")] if ref else None
+            sent1: list = []
+            unseen1: list = []
             proposal = engine_changeplan.ask_vector_edits(
-                instruction, canvas, selected, selection, locale, measure=measure, measured=measured
+                instruction,
+                canvas,
+                selected,
+                selection,
+                locale,
+                measure=measure,
+                measured=measured,
+                images=ref_images,
+                images_sent=sent1,
+                images_unseen=unseen1,
+                reference=bool(ref),
             )
+            ref_seen = bool(
+                ref and sent1
+            )  # 参考图真的发给了模型（订阅登录 / 不收图的型号 / 被拒后无图重发都不算）
+            if ref and not ref_seen:
+                reference_unseen = (unseen1 or ["rejected"])[0]
+            outline = proposal.get("outline") if ref_seen else None
+            if outline:
+                engine_drawingsession.set_outline(dkey, outline)
             task.phase = "plan"
             ops, unhandled = proposal["ops"], proposal["unhandled"]
             unmeasured = proposal.get("unmeasured") or {}
             review = None
             screenshots_sent = False
+            reference_sent = ref_seen
+            coverage = None
             if ops:
                 engine_vectormeasure.new_pass(
                     measure
                 )  # 干跑之后到出方案之间数据也可能变：重新取这一刻的输入状态
-                plan_context = engine_vectorplan.plan_context(instruction, None)
+                plan_context = engine_vectorplan.plan_context(instruction, None, locale)
 
                 def plan_fn(the_ops, canvas=canvas, measure=measure, plan_context=plan_context):
                     return engine_vectorplan.plan(
@@ -16329,13 +16389,18 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                         review=text,
                         images=images,
                         images_sent=sent,
+                        reference=ref_seen,
                     ),
                     plan_fn=plan_fn,
                     render=_vector_review_render(canvas),
                     can_see=engine_changeplan.images_possible(selection),
+                    reference=ref if ref_seen else None,
+                    outline=outline,
+                    reference_sent_first=ref_seen,
                 )
                 ops, unhandled, result = looked["ops"], looked["unhandled"], looked["plan"]
                 review, screenshots_sent = looked["review"], looked["screenshots_sent"]
+                reference_sent, coverage = looked["reference_sent"], looked.get("coverage")
                 task.phase = "plan"
                 # 量与出方案之间图被改过（脚本重跑、子图覆盖项变了 → 新的 manifest）：方案作废，不落一份对不上的
                 seen = measured["fingerprint"] if measured else None
@@ -16357,6 +16422,18 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
                 result["screenshots_sent"] = (
                     True  # 只在真把截图发给了模型时给（方案卡灰字据此出现）
                 )
+            if reference_sent:
+                result["reference_sent"] = (
+                    True  # 只在参考图真的发给了模型时给（方案卡灰字换成带「参考图」的那句）
+                )
+            if reference_unseen:
+                result["reference_unseen"] = (
+                    reference_unseen  # unsupported / rejected / too_large / unreadable：卡上说一句这次没能参照
+                )
+            if ref_seen:
+                result["reference"] = engine_drawingreview.delivery(
+                    outline, coverage, ops, licensed=engine_mechanism.licensed()
+                )
             if not task.cancelled:
                 engine_vectorplan.keep_result(ctx.id, task.id, result)
     except engine_changeplan.PlanFailure as exc:
@@ -16367,6 +16444,8 @@ def _vector_edit_thread(ctx, task, canvas, instruction, selected, selection, loc
         LOG.exception("矢量编辑方案任务异常")
     finally:
         engine_vectormeasure.close(measure)  # 一次性 worker 收掉（不碰画布的热会话）
+        if dkey is not None:
+            engine_drawingsession.clear_reference(dkey)  # 参考图用完即丢：不等账本闲置过期
         engine_changeplan.finish(task, code=code, detail=detail)
         if task.cancelled:
             engine_changeplan.forget_task(task)
@@ -25511,7 +25590,14 @@ def api_autosave_put(doc_id):
         )
     # 槽位（本机崩溃缓冲）已经落盘：项目里的工作副本在它**之后**写，写不成它也还在。
     # 放在槽位锁**外**：文档锁不可重入，两个路径的条带可能相同。
-    project_layout = _autosave_into_project(doc_id, body, request.args.get("project_write"))
+    project_layout = _autosave_into_project(
+        doc_id,
+        body,
+        request.args.get("project_write"),
+        binding_view=project_file if project_file.get("state") == "accepted" else None,
+    )
+    if project_layout is not None and "project_file" in project_layout:
+        project_file = project_layout.pop("project_file")
     # 清理放在锁**外**：`_document_lock` 不可重入，而清理要去锁别的路径。
     _prune_autosave_slots(p)
     return jsonify(
@@ -25540,7 +25626,9 @@ def _same_layout_content(a: dict, b: dict) -> bool:
         return False
 
 
-def _autosave_into_project(doc_id: str, body: dict, raw_spec: str | None) -> dict | None:
+def _autosave_into_project(
+    doc_id: str, body: dict, raw_spec: str | None, *, binding_view: dict | None = None
+) -> dict | None:
     """自动保存把工作副本写进项目的 `tavottofile/<名>.tavotto/layout.json`（ADR 0211 第二期 PR 2；写入端开关后面）。
 
     **只有前端明说要写（`project_write`）、开关开着、开着项目、归属是这个项目、文档有内容时才写**；其余回 `None`
@@ -25592,6 +25680,29 @@ def _autosave_into_project(doc_id: str, body: dict, raw_spec: str | None) -> dic
     target = _project_layout_target(stem, ctx)
     if target is None:
         return {"state": "refused"}
+
+    def saved(revision: str) -> dict:
+        result = {
+            "state": "saved",
+            "name": stem,
+            "file": target.relative_to(ctx.path).as_posix(),
+            "revision": revision,
+        }
+        if binding_view is not None:
+            try:
+                result["project_file"] = engine_layoutsession.commit_project_layout(
+                    engine_layoutsession.project_key(ctx.path),
+                    doc_id,
+                    binding_view,
+                    name=stem,
+                    file=result["file"],
+                    revision=revision,
+                )
+            except OSError:
+                # 正文已经写成，元信息失败不能触发一次覆盖重试。
+                result["project_file"] = {"state": "unavailable"}
+        return result
+
     try:
         with _document_lock(target):
             located = engine_layoutdir.locate(store, stem)
@@ -25619,14 +25730,10 @@ def _autosave_into_project(doc_id: str, body: dict, raw_spec: str | None) -> dic
                 except (OSError, ValueError):
                     on_disk = None
                 if isinstance(on_disk, dict) and _same_layout_content(on_disk, body):
-                    return {
-                        "state": "saved",
-                        "name": stem,
-                        "file": target.relative_to(ctx.path).as_posix(),
-                        "revision": current,
-                    }
+                    return saved(current)
             _named_layout_dir(ctx, create=True)
             revision = engine_layoutdir.write_retrying(store, stem, body, doc_id=doc_id)
+            return saved(revision)
     except engine_layoutsession.SessionStateUnavailable:
         return {"state": "busy"}
     except engine_layoutdir.LayoutDirError:
@@ -25636,12 +25743,6 @@ def _autosave_into_project(doc_id: str, body: dict, raw_spec: str | None) -> dic
     ) as exc:  # `AtomicWriteError` 与暂存目录 `mkdir` 直接抛的 PermissionError 一并分档
         kind = engine_layoutdir.classify_write_failure(exc)
         return {"state": {"read_only": "read_only", "transient": "busy"}.get(kind, "failed")}
-    return {
-        "state": "saved",
-        "name": stem,
-        "file": target.relative_to(ctx.path).as_posix(),
-        "revision": revision,
-    }
 
 
 _OWNER_UNKNOWN = object()

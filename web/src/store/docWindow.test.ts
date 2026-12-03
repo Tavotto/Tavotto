@@ -3,7 +3,7 @@
  * 两个「窗口」在一个 JS 上下文里用一条假的 BroadcastChannel 对话：假频道把本窗口发的消息收进 `sent`，
  * 用例用 `deliver` 扮演对面窗口发来的消息，并让假对面按需回 ack。
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import {
   __setPresenceChannelFactory,
@@ -497,6 +497,7 @@ describe('存成副本没成也要说', () => {
     let release!: () => void
     layoutGate = new Promise<void>((r) => (release = r))
     const done = saveCopyHere()
+    await vi.waitFor(() => expect(posts).toHaveLength(1))
     await s().switchDocument(emptyProject(), 'd_y')
     release()
     expect(await done).toBe(false)
