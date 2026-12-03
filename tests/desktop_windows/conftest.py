@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import socket
@@ -214,3 +215,40 @@ def project_dir(tmp_path) -> Path:
     for p in pdfs:
         shutil.copy2(p, proj / p.name)
     return proj
+
+
+# ---------------------------------------------------------------- 窗口状态
+
+
+#: 壳的 window-state 插件存窗口尺寸 / 位置的文件：全机一份（不随 TAVOTTO_CONFIG_DIR），关窗时写入
+STATE_NAME = ".window-state.json"
+
+
+def _state_file() -> Path:
+    # Tauri 的 app_config_dir（identifier = com.tavotto.tavotto），window-state 插件存在这里
+    return Path(os.environ["APPDATA"]) / "com.tavotto.tavotto" / STATE_NAME
+
+
+@pytest.fixture
+def window_state():
+    """把壳的窗口状态文件换成这条用例要的内容，用完原样还回去（排在 desktop_app 之前 = 它停了之后才还）。
+
+    改了窗口尺寸的用例都要带上它：不然关窗时插件把改过的尺寸存下来，后面的用例起来就是那个尺寸。"""
+    path = _state_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    backup = path.with_suffix(".json.bak-dwtest")
+    had = path.exists()
+    if had:
+        shutil.copy2(path, backup)
+        path.unlink()
+
+    def write(state: dict | None) -> None:
+        if state is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(json.dumps({"main": state}), encoding="utf-8")
+
+    yield write
+    path.unlink(missing_ok=True)
+    if had:
+        shutil.move(backup, path)

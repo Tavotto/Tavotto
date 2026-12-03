@@ -1,0 +1,233 @@
+"""新手引导（ADR 0229 故事线）在真壳 WebView2 里走一遍：每一站的布局判据 + 每一站的整窗截图。
+
+`web/e2e/story-onboarding.spec.ts` 用 Playwright 起的浏览器量同样的布局；这里量的是**装好的桌面版**：
+WebView2 的字体回退、Windows 的滚动条宽度、壳的最小窗口，以及舞台接上内置引擎（这条腿是「无 Python」档，
+舞台副本由安装包自带的运行时出图）时的真实样子。
+
+* 全新配置目录：引导自己出现（不点任何入口）；
+* 数据路逐站走到收尾：精修站用「跳过这一步」（舞台接没接上引擎都不判红——接不上时引导自己退回快照），
+  收尾站点「跳过，直接进入工作台」离开——**不按**收尾主按钮：那会当场弹系统的选文件夹对话框；
+* 每一站：左栏不横向溢出；主按钮不用滚动就在视口里、在左栏以内；各站的站名线路上缘一致，内容区上缘一致
+  （收尾站的内容区另排，不计）；
+* 默认尺寸走一遍，再按句柄把窗口拖到最小（壳的最小窗口 = 1024×680 逻辑像素）重新走一遍；
+* `TAVOTTO_DW_ARTIFACTS` 设了就把每一站截下来（文件名带语言、视口尺寸、站序与站名），助手站多一张深色。
+
+输入照本目录的约定：点按经 WebDriver 进这个 WebView 的渲染进程，改尺寸按窗口句柄 `SetWindowPos`，
+深色是 CDP `Emulation.setEmulatedMedia`（只进渲染进程），**不注入任何全局输入**。截图是 WebDriver 的
+视口截图——WebView 铺满壳的客户区，不含系统标题栏。
+"""
+
+from __future__ import annotations
+
+import base64
+import os
+import time
+from pathlib import Path
+
+#: 一站里能停多久（舞台接引擎时最慢的一拍是导出：真引擎导出，最多 15 s 后退回快照）
+STEP_TIMEOUT_S = 45
+#: 站数上限（数据路是 开始 → 数据 → 出图 → 精修 → 助手 → 导出 → 收尾）；超过就是走不到头
+MAX_STATIONS = 12
+
+STEP = "const s = document.querySelector('[data-story-step]'); return s ? s.getAttribute('data-story-step') : null"
+#: 进场动画放完（`data-entered` 落在当前这一站）且主按钮在；`arguments[1]` 为真时还要它可按
+#: （第一站没选路之前主按钮是灰的）
+SETTLED = """
+const s = document.querySelector('[data-story-step]')
+if (!s || s.getAttribute('data-story-step') !== arguments[0] || !s.hasAttribute('data-entered')) return false
+const b = document.querySelector('[data-story-next]')
+return !!b && (!arguments[1] || (!b.disabled && b.getAttribute('aria-disabled') !== 'true'))
+"""
+MEASURE = """
+const r = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null }
+const left = document.querySelector('[data-story-left]')
+const l = left.getBoundingClientRect()
+const btn = r('[data-story-next]')
+return {
+  route: r('[data-story-route]') ? Math.round(r('[data-story-route]').top) : -1,
+  content: Math.round(r('[data-story-step]').top),
+  overflowX: left.scrollWidth - left.clientWidth,
+  btn: btn && [Math.round(btn.left), Math.round(btn.top), Math.round(btn.right), Math.round(btn.bottom)],
+  leftRight: Math.round(l.right),
+  vw: window.innerWidth,
+  vh: window.innerHeight,
+}
+"""
+
+
+def _artifacts() -> Path | None:
+    out = os.environ.get("TAVOTTO_DW_ARTIFACTS")
+    if not out:
+        return None
+    d = Path(out) / "story-onboarding"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _shot(d, out: Path | None, name: str) -> None:
+    if out is None:
+        return
+    png = d._call("GET", "/screenshot")
+    (out / f"{name}.png").write_bytes(base64.b64decode(png))
+
+
+def _press(d, css: str) -> None:
+    d.click(d.find(css))
+
+
+def _wait_step_change(d, before: str | None) -> str:
+    return d.wait_js(
+        "const s = document.querySelector('[data-story-step]');"
+        " const id = s && s.getAttribute('data-story-step'); return id && id !== arguments[0] ? id : null",
+        before,
+        timeout=STEP_TIMEOUT_S,
+        what=f"引导从「{before}」换到下一站",
+    )
+
+
+def _walk(d, out: Path | None, size_label: str) -> list[dict]:
+    """从第一站走数据路到收尾站（停在收尾站，不离开）。返回每一站的量值。"""
+    d.wait_js(
+        "return document.querySelector('[data-story-step]')?.getAttribute('data-story-step') === 'start'",
+        timeout=60,
+        what="引导第一站（start）",
+    )
+    lang = d.js("return document.documentElement.lang || 'und'")
+    seen: list[dict] = []
+    shot = 0
+
+    def settle_and_measure(sid: str) -> dict:
+        nonlocal shot
+        enabled = sid != "start"
+        d.wait_js(
+            SETTLED,
+            sid,
+            enabled,
+            timeout=STEP_TIMEOUT_S,
+            what=f"「{sid}」站进场完毕、主按钮在（且可按）",
+        )
+        time.sleep(0.3)  # 右边镜头的过渡（不影响左栏的量值，只为截图）
+        m = d.js(MEASURE)
+        m["id"] = sid
+        seen.append(m)
+        _shot(d, out, f"{lang}-{size_label}-{m['vw']}x{m['vh']}-{shot:02d}-{sid}")
+        shot += 1
+        # 每一站当场判，失败信息带上站名与尺寸
+        where = f"{size_label} {m['vw']}×{m['vh']}「{sid}」站"
+        assert m["overflowX"] <= 1, f"{where}：左栏横向溢出 {m['overflowX']} px"
+        bx0, by0, bx1, by1 = m["btn"]
+        assert by0 >= 0 and by1 <= m["vh"], (
+            f"{where}：主按钮 {m['btn']} 不在视口 0..{m['vh']} 以内（要滚动才看得见）"
+        )
+        assert bx0 >= 0 and bx1 <= m["leftRight"] + 1, (
+            f"{where}：主按钮 {m['btn']} 超出左栏右缘 {m['leftRight']}"
+        )
+        return m
+
+    settle_and_measure("start")
+    _press(d, '[data-story-option="data"]')  # 选路只是选中；主按钮「继续」才换站
+    d.wait_js(SETTLED, "start", True, timeout=STEP_TIMEOUT_S, what="第一站选了数据路、主按钮可按")
+    _press(d, "[data-story-next]")
+    sid = _wait_step_change(d, "start")
+    for _ in range(MAX_STATIONS):
+        settle_and_measure(sid)
+        if sid == "finish":
+            break
+        if sid == "assistant" and out is not None and size_label == "default":
+            _dark_shot(
+                d, out, f"{lang}-{size_label}-{seen[-1]['vw']}x{seen[-1]['vh']}-assistant-dark"
+            )
+        if sid == "refine":
+            _press(d, "[data-story-skip-step]")
+        elif sid == "export":
+            _press(d, "[data-story-next]")  # 「导出」：按下后主按钮换成「继续」
+            d.wait_js(
+                "const b = document.querySelector('[data-story-next]');"
+                " return !!b && !b.disabled && /继续|Continue/.test(b.innerText)",
+                timeout=STEP_TIMEOUT_S,
+                what="导出站：主按钮换成「继续」",
+            )
+            _press(d, "[data-story-next]")
+        else:
+            _press(d, "[data-story-next]")
+        sid = _wait_step_change(d, sid)
+    else:
+        raise AssertionError(f"{MAX_STATIONS} 站内没走到收尾：{[m['id'] for m in seen]}")
+
+    # 同一窗口、同一语言下各站的站名线路排法一致；内容区上缘一致（收尾站另排）
+    routes = {m["id"]: m["route"] for m in seen}
+    assert len(set(routes.values())) == 1, f"{size_label}：各站站名线路上缘不一致 {routes}"
+    contents = {m["id"]: m["content"] for m in seen if m["id"] != "finish"}
+    assert len(set(contents.values())) == 1, f"{size_label}：各站内容区上缘不一致 {contents}"
+    return seen
+
+
+def _dark_shot(d, out: Path, name: str) -> None:
+    """助手站的深色截图（跟系统走的深色：只在渲染进程里模拟 prefers-color-scheme）。拍完还原。"""
+    d.cdp(
+        "Emulation.setEmulatedMedia",
+        {"features": [{"name": "prefers-color-scheme", "value": "dark"}]},
+    )
+    try:
+        dark = d.wait_js(
+            "return getComputedStyle(document.documentElement).colorScheme.includes('dark') || null",
+            timeout=5,
+            what="深色生效",
+        )
+        if dark:
+            time.sleep(0.3)
+            _shot(d, out, name)
+    except TimeoutError:
+        pass  # 界面设成了固定浅色：没有深色可拍，不判红（这张图是取证，不是判据）
+    finally:
+        d.cdp("Emulation.setEmulatedMedia", {"features": []})
+
+
+def _leave(d) -> None:
+    """收尾站点「跳过，直接进入工作台」：引导收起、主页露出来（不做收尾的真实第一步，不弹系统对话框）。"""
+    _press(d, "[data-story-leave]")
+    d.wait_js("return !document.querySelector('[data-story-host]')", timeout=30, what="引导收起")
+    d.wait_js(
+        "return !!document.querySelector('[data-home-variant]')", timeout=30, what="主页露出来"
+    )
+
+
+def test_story_onboarding_walks_station_by_station_and_fits_at_default_and_minimum_size(
+    window_state, desktop_app, win32
+):
+    win32.make_dpi_aware()
+    window_state(None)  # 没有保存的状态：走建窗时的默认尺寸（1280×860，工作区放不下时按工作区夹）
+    out = _artifacts()
+
+    d = desktop_app.launch(expect="home")  # 主页在引导底下（#root inert），照样挂着
+    d.wait_js(
+        "return !!document.querySelector('[data-story-host]')",
+        timeout=60,
+        what="全新配置目录：新手引导自己出现（没点任何入口）",
+    )
+    _walk(d, out, "default")
+    _leave(d)
+
+    # 按句柄把窗口拖到最小：系统按壳的最小尺寸（1024×680 逻辑像素）夹住
+    hwnd = desktop_app.hwnd()
+    win32.resize_window(hwnd, 200, 200)
+    d.wait_js(
+        "return window.innerWidth <= 1040 && window.innerHeight <= 700 ? [window.innerWidth, window.innerHeight] : null",
+        timeout=15,
+        what="窗口拖到最小后视口落到约 1024×680",
+    )
+    # 重新当一次新手：清掉引导状态再载入（与全新安装同一个起点）；pagehide 上再清一次，
+    # 免得应用自己的 beforeunload 冲刷把内存里的「已看过」写回去
+    d.js(
+        "localStorage.removeItem('tavotto.onboarding');"
+        " addEventListener('pagehide', () => localStorage.removeItem('tavotto.onboarding'), { once: true });"
+        " location.reload()"
+    )
+    desktop_app.ready("home", timeout=60)
+    d.wait_js(
+        "return !!document.querySelector('[data-story-host]')",
+        timeout=60,
+        what="清掉引导状态后重新载入：新手引导再次自己出现",
+    )
+    _walk(d, out, "min")
+    _leave(d)
