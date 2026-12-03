@@ -28,8 +28,10 @@ export function ProLinkRow() {
   if (!licenseVisible(status)) return null
   const line =
     status.state === 'active' && status.exp
-      ? st('until', { date: formatDate(status.exp * 1000) })
-      : status.state === 'expired' && status.exp
+      ? st(status.perpetual ? 'untilOnline' : 'until', { date: formatDate(status.exp * 1000) })
+      : status.state === 'perpetual'
+        ? st('state.perpetual')
+        : status.state === 'expired' && status.exp
         ? st('state.expired', { date: formatDate(status.exp * 1000) })
         : status.state === 'revoked'
           ? st('state.revoked')

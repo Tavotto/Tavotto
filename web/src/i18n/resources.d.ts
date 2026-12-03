@@ -2690,6 +2690,7 @@ export default interface Resources {
     "pro": {
       "days": {
         "label": "剩余天数",
+        "onlineLabel": "在线服务剩余",
         "value": "{{count}} 天"
       },
       "devices": {
@@ -2707,6 +2708,7 @@ export default interface Resources {
       },
       "tier": {
         "label": "类型",
+        "perpetual": "买断",
         "season": "投稿季通行证",
         "sprint": "冲刺月通行证",
         "team": "课题组通行证",
@@ -2717,6 +2719,7 @@ export default interface Resources {
         "agentBar": "{{name}} 本期已用",
         "expired": "续费后恢复",
         "nearEnd": "快用完了，用完后会改用你自己的连接",
+        "onlineEnded": "在线服务已到期",
         "title": "用量",
         "unknown": "用量暂不可用",
         "used": "已用 {{pct}}%"
@@ -3936,6 +3939,7 @@ export default interface Resources {
         "codeLabel": "激活码",
         "failure": {
           "client_error": "没能完成，请稍后再试",
+          "device_cooldown": "买断授权每 30 天只能更换一次电脑，请稍后再试",
           "device_limit": "这份授权的电脑已经满了，先在另一台上解绑",
           "expired": "这份授权已经到期",
           "invalid_code": "激活码不对，核对一下再试",
@@ -3966,9 +3970,11 @@ export default interface Resources {
         "state": {
           "expired": "已于 {{date}} 到期",
           "lapsed": "需要联网确认一下授权",
+          "perpetual": "本地功能永久可用，在线服务已到期",
           "revoked": "这份授权已失效"
         },
         "until": "有效期至 {{date}}",
+        "untilOnline": "在线服务至 {{date}}",
         "verifying": "正在验证"
       },
       "navGroup": {

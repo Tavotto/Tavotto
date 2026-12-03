@@ -695,7 +695,7 @@ def test_checkout_url_with_stripe_fragment_is_accepted(server):
 
 def test_failure_codes_are_the_adr_closed_set():
     assert set(lic.FAILURES) == {
-        "invalid_code", "device_limit", "revoked", "expired", "price_unavailable",
+        "invalid_code", "device_limit", "device_cooldown", "revoked", "expired", "price_unavailable",
         "rate_limited", "network", "server", "client_error",
     }  # fmt: skip
     assert set(lic.HTTP_STATUS) == set(lic.FAILURES)
@@ -1164,3 +1164,101 @@ def test_pro_name_is_one_constant_on_both_sides():
     )
     (ts,) = re.findall(r"^export const PRO_NAME = '([^']+)'$", brand_ts, re.M)
     assert engine_brand.PRO_NAME == ts == "Pro"
+
+
+# ---------------------------------------------------------------------------
+# 买断（ADR 0230 §四）：令牌可选字段 perpetual
+# ---------------------------------------------------------------------------
+LOCAL = ["change-plan-rerun", "quick-layout"]
+
+
+def _perpetual_server(server):
+    server.features = ["hosted-ai", *LOCAL]
+    server.extra = {
+        "perpetual": {"features": LOCAL, "maint_until": int(server.now()) + 365 * 86400}
+    }
+
+
+def test_perpetual_features_survive_exp_and_offline_grace(server, clock):
+    _perpetual_server(server)
+    activated(server)
+    clock["now"] = server.exp + 10 * 365 * 86400  # 在线期过后多年、常年断网
+    assert lic.has("quick-layout") is True
+    assert lic.has("hosted-ai") is False  # 在线服务照常到期
+    st = lic.status()
+    assert st["state"] == "perpetual" and st["licensed"] is True
+    assert st["features"] == LOCAL and st["perpetual"]["features"] == LOCAL
+
+
+def test_perpetual_during_the_online_year_is_merged_into_features(server):
+    _perpetual_server(server)
+    activated(server)
+    st = lic.status()
+    assert st["state"] == "active" and st["features"] == [
+        "change-plan-rerun",
+        "hosted-ai",
+        "quick-layout",
+    ]
+
+
+def test_perpetual_lapsed_offline_keeps_local_features(server, clock):
+    _perpetual_server(server)
+    activated(server)
+    clock["now"] += 14 * 86400 + 5  # 过了断网宽限、在线期内
+    assert lic.has("hosted-ai") is False
+    assert lic.has("quick-layout") is True
+    st = lic.status()
+    assert st["state"] == "lapsed" and st["licensed"] and "hosted-ai" not in st["features"]
+
+
+def test_perpetual_needs_this_device_and_not_revoked(server, clock):
+    _perpetual_server(server)
+    activated(server)
+    clock["now"] = server.exp + 5
+    lic._mark("expired")
+    assert lic.has("quick-layout") is True  # 服务端标的 expired 不挡买断
+    lic._mark("revoked")
+    assert lic.has("quick-layout") is False
+    assert "perpetual" not in lic.status()
+
+
+def test_perpetual_for_another_device_fails(server, clock):
+    _perpetual_server(server)
+    activated(server)
+
+    def other_device(env):
+        payload = json.loads(base64.b64decode(env["payload"]))
+        payload["device"] = "0" * 64
+        raw = json.dumps(payload, separators=(",", ":")).encode()
+        env["payload"] = _b64(raw)
+        env["sig"] = _b64(server.signing.sign(raw).signature)
+
+    _rewrite(other_device)
+    clock["now"] = server.exp + 5
+    assert lic.has("quick-layout") is False
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"features": "quick-layout", "maint_until": 1},
+        {"features": ["quick-layout"]},
+        ["quick-layout"],
+        {"features": ["time-travel"], "maint_until": 1},
+    ],
+)
+def test_malformed_perpetual_grants_nothing(server, clock, bad):
+    server.extra = {"perpetual": bad}
+    activated(server)
+    clock["now"] = server.exp + 5
+    assert lic.has("quick-layout") is False
+    assert lic.has("time-travel") is False
+
+
+def test_pass_without_perpetual_still_expires(server, clock):
+    # 反证：第二条路径只认 perpetual，通行证照旧在 exp 后置灰
+    server.features = LOCAL
+    activated(server)
+    clock["now"] = server.exp + 5
+    assert lic.has("quick-layout") is False
+    assert lic.status()["state"] == "expired"

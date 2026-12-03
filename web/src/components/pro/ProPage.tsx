@@ -19,7 +19,7 @@ const ps = (key: string, values?: Record<string, unknown>) =>
 
 const DAY_MS = 86_400_000
 /** 档名 → 文案 key；不认识的档不显示这一行（不臆造名字） */
-const TIER_KEYS = new Set(['year', 'season', 'sprint', 'team'])
+const TIER_KEYS = new Set(['year', 'season', 'sprint', 'team', 'perpetual'])
 
 /** 80% 起给一行灰字（ADR 0200 §二）；比例是 0–1 的已用量 */
 const NEAR_END = 0.8
@@ -47,21 +47,32 @@ export function ProPage() {
     if (status === null) void load()
   }, [status, load])
   useEffect(() => {
-    if (state === 'active' || state === 'expired') void loadAccount()
+    if (state === 'active' || state === 'expired' || state === 'perpetual') void loadAccount()
     if (state === 'active') void loadUsage()
   }, [state, loadAccount, loadUsage])
 
   if (!licenseVisible(status)) return null
   const active = state === 'active'
   const expired = state === 'expired'
+  // 买断（ADR 0230）：在线期内照 active 显示、剩余天数指在线服务；在线期过后是 perpetual：本地功能照用，用量两行写「在线服务已到期」
+  const perpetual = state === 'perpetual'
+  const buyout = status.perpetual !== undefined
+  const shown = active || expired || perpetual
   const daysLeft = status.exp ? Math.max(0, Math.ceil((status.exp * 1000 - Date.now()) / DAY_MS)) : null
 
-  const tierName = (active || expired) && account && TIER_KEYS.has(account.tier.key) ? ps(`tier.${account.tier.key}`) : undefined
+  const tierName = shown && account && TIER_KEYS.has(account.tier.key) ? ps(`tier.${account.tier.key}`) : undefined
   const rows: ReactNode[] = []
   if (active && daysLeft !== null) {
-    rows.push(<SettingValueRow key="days" data-pro-row="days" label={ps('days.label')} value={ps('days.value', { count: daysLeft })} />)
+    rows.push(
+      <SettingValueRow
+        key="days"
+        data-pro-row="days"
+        label={ps(buyout ? 'days.onlineLabel' : 'days.label')}
+        value={ps('days.value', { count: daysLeft })}
+      />,
+    )
   }
-  if ((active || expired) && account) {
+  if (shown && account) {
     rows.push(
       <SettingValueRow
         key="devices"
@@ -75,7 +86,7 @@ export function ProPage() {
   const agentName = `${PRODUCT_NAME} Agent`
   const used = usage?.agent_used ?? null
   const reviewLeft = usage?.review_new_left ?? null
-  const lockedNote = () => ps('usage.expired')
+  const lockedNote = () => ps(perpetual ? 'usage.onlineEnded' : 'usage.expired')
 
   return (
     <div className="flex flex-col gap-6" data-pro-page data-pro-state={state}>
@@ -91,7 +102,7 @@ export function ProPage() {
         plate={false}
         title={state === 'none' ? undefined : ps('pass')}
         label={tierName ?? (state === 'none' ? ps('pass') : undefined)}
-        renewable={active}
+        renewable={active && !buyout}
         autoEnter
         extra={rows.length ? rows : undefined}
       />
