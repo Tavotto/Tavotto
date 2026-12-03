@@ -1942,7 +1942,9 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     # （`styleRefs` 记引用 + 写入时的值），后面的求解 / 校验只见字面值
     s.refmap = {}
     # 自动归框（ADR 0223 后续）：没写 `frame` 的免费条目，锚点全落在示意图框里就当作写了——先于样式变量展开，框级样式变量才套得到它们
-    items, auto = mechanism.infer_membership(items, _canvas_frame_resolver(s.live()))
+    items, auto = mechanism.infer_membership(
+        items, _canvas_frame_resolver(s.live()), _canvas_box_resolver(s.live())
+    )
     # 示意图框级样式变量（ADR 0223 §5.3）：框条目可带 `tokens: {preset?, values?}`——只对这个框和框里的条目生效（叠在画布级之上），存在外框线对象上
     frame_items = [it for it in items if it.get("kind") == "frame"]
     frame_name = str(frame_items[0].get("name")) if frame_items else None
@@ -2168,6 +2170,17 @@ def _frame_outlines(objs: list[dict]) -> list[dict]:
             or str(o.get("name") or "").startswith(words)
         )
     ]
+
+
+def _canvas_box_resolver(live: list[dict]):
+    """画布上 `item` 锚点名 → 外接框（口径同求解器的 `canvas_name_table`；重名 / 不存在 = None）。"""
+    table = vectorgeom.canvas_name_table(live)
+
+    def box(name: str):
+        b = table.get(name)
+        return None if b is None or b == vectorgeom.AMBIGUOUS else b
+
+    return box
 
 
 def _canvas_frame_resolver(live: list[dict]):

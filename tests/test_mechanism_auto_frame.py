@@ -334,3 +334,47 @@ def test_frame_null_opts_out_of_auto_membership_and_is_not_a_stray_frame(license
     # 没有框的批里，`frame: null` 不算点名了不存在的框
     bare = _second(_canvas(), _text("t_plain", PANEL_NW, "PLAIN", frame=None))
     assert bare["ok"], bare
+
+
+def test_geometry_text_anchored_on_the_frame_but_landing_outside_is_not_joined(licensed):
+    # 框 (5,5)-(65,45)：锚在 s 边（y=45）再向下 5 mm = 落在框外
+    below = _text("t_below", _anc("egf", "s", (0, 5)), "BELOW", attach="n")
+    inside = _text("t_in", _anc("egf", "s", (0, -3)), "INSIDE", attach="s")
+    res = _plan(FRAME, below, inside)
+    assert res["ok"], res
+    assert _by_text(res, "BELOW").get("groupId") is None
+    assert _by_text(res, "INSIDE").get("groupId") == _frame_obj(res)["groupId"]
+    assert _echo_has(res, 1), res["echo"]
+
+
+def test_geometry_arrow_with_one_end_landing_outside_is_not_joined(licensed):
+    arrow = _arrow("a1", _anc("egf", "nw", (4, 4)), _anc("egf", "e", (6, 0)))
+    res = _plan(FRAME, arrow)
+    assert res["ok"], res
+    assert _new_arrow(res).get("groupId") is None
+    both = _arrow("a2", _anc("egf", "nw", (4, 4)), _anc("egf", "e", (-6, 0)))
+    res = _plan(FRAME, both)
+    assert res["ok"], res
+    assert _new_arrow(res).get("groupId") == _frame_obj(res)["groupId"]
+
+
+def test_geometry_tolerance_is_half_a_millimetre(licensed):
+    edge = _text("t_edge", _anc("egf", "e", (0.4, 0)), "EDGE", attach="w")
+    res = _plan(FRAME, edge)
+    assert res["ok"], res
+    assert _by_text(res, "EDGE").get("groupId") == _frame_obj(res)["groupId"]
+
+
+def test_geometry_cross_batch_landing_outside_the_canvas_frame_is_not_joined(licensed):
+    canvas, first = _with_frame()
+    s1 = next(
+        o
+        for o in first["objects"]
+        if o.get("shape") == "rect" and not o.get("frameBox") and o.get("groupId")
+    )
+    far = _text("t_far", _anc(s1["name"], "e", (60, 0)), "FAR", attach="w")  # 框右缘约 x=65
+    near = _text("t_near", _anc(s1["name"], "e", (10, 0)), "NEAR", attach="w")
+    res = _second(canvas, far, near)
+    assert res["ok"], res
+    assert _by_text(res, "FAR").get("groupId") is None
+    assert _by_text(res, "NEAR").get("groupId") == _frame_obj(first)["groupId"]

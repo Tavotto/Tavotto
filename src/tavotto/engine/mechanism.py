@@ -27,6 +27,7 @@ from . import (
     prohost,
     styletokens,
     vectorgeom,
+    vectorscene,
 )
 
 FEATURE = "mechanism-diagram"
@@ -537,16 +538,20 @@ def _opted_out(it: dict) -> bool:
     return "frame" in it and it["frame"] is None and "block" not in it
 
 
-def _item_refs(it: dict) -> list[str] | None:
-    """条目所有位置锚点（`at` / `from` / `to` / `between`，`box` 的 `fit`）指到的 `item` 名，按出现顺序；
+def _item_refs(it: dict) -> list[tuple] | None:
+    """条目所有位置锚点（`at` / `from` / `to` / `between`，`box` 的 `fit`）指到的 `(item 名, 方位点, 偏移)`，按出现顺序（`fit` 没有方位点 / 偏移，给 None）；
     有任何一个位置不是 `item` 锚点（子图 / 图内元素 / 数据点 / 写坏了）或根本没有位置 = None（这样的条目不自动归框）。"""
-    refs: list[str] = []
+    refs: list[tuple] = []
 
-    def one(spec: object) -> bool:
+    def one(spec: object, pos: object = None) -> bool:
         if isinstance(spec, dict) and set(spec) == {"item"} and isinstance(spec["item"], dict):
             name = spec["item"].get("name")
             if isinstance(name, str) and name:
-                refs.append(name)
+                if pos is None:
+                    refs.append((name, None, None))
+                else:
+                    off = pos.get("offset_mm") if isinstance(pos, dict) else None
+                    refs.append((name, spec["item"].get("point", "center"), off))
                 return True
         return False
 
@@ -557,7 +562,7 @@ def _item_refs(it: dict) -> list[str] | None:
         poses += it["between"]
     for pos in poses:
         anchor = pos.get("anchor") if isinstance(pos, dict) else None
-        if not one(anchor):
+        if not one(anchor, pos):
             return None
     if "fit" in it:
         if not isinstance(it["fit"], list):
@@ -566,6 +571,26 @@ def _item_refs(it: dict) -> list[str] | None:
             if not one(target):
                 return None
     return refs or None
+
+
+#: 落点判框内的容差（毫米）
+_INSIDE_TOL_MM = 0.5
+
+
+def _lands_inside(ref: tuple, target_box: tuple | None, rect: tuple | None) -> bool:
+    """直接锚在框（或画布上框内对象）上的位置：「方位点 + offset_mm」算出的落点在框矩形里（容差 0.5 mm）。
+    没有方位点（`box` 的 `fit`）、偏移写坏了、几何未知 = 不拦（保持按锚点判）。"""
+    _name, point, off = ref
+    if point is None or target_box is None or rect is None:
+        return True
+    try:
+        px, py = vectorscene._box_point(target_box, point, None)  # noqa: SLF001
+        dx, dy = (float(off[0]), float(off[1])) if isinstance(off, (list, tuple)) else (0.0, 0.0)
+    except (vectorscene.SceneError, TypeError, ValueError, IndexError):
+        return True
+    x, y, w, h = rect
+    t = _INSIDE_TOL_MM
+    return x - t <= px + dx <= x + w + t and y - t <= py + dy <= y + h + t
 
 
 def _canvas_frame_title(outline: dict) -> str:
@@ -592,7 +617,9 @@ def canvas_group_fields(outline: dict) -> dict:
 
 
 def infer_membership(
-    items: list, canvas_frame_of: Callable[[str], dict | None] | None = None
+    items: list,
+    canvas_frame_of: Callable[[str], dict | None] | None = None,
+    canvas_box_of: Callable[[str], tuple | None] | None = None,
 ) -> tuple[list, AutoMembership]:
     """没写 `frame` / `block` 的免费条目，位置锚点**全部**是 `item` 锚点、且全都落在示意图框里，就当作写了 `frame`。
 
@@ -601,6 +628,8 @@ def infer_membership(
     - 本批没有框：`canvas_frame_of(名字)` 认画布上已有的对象（显示名 / 组名）属于哪个示意图框（外框线对象），
       锚点全落在同一个框里（或已按此归入的本批条目上）→ 记进 `AutoMembership.canvas`，由调用方沿用那个框的组。
     - 任何一个锚点落在别处（子图 / 图内元素 / 数据点 / 框外的画布对象或本批条目）= 不归，行为与不推断时完全一样。
+    - 几何：直接锚在框上（跨批：画布上框内对象上）的位置，落点（方位点 + `offset_mm`）要在框矩形内（容差 0.5 mm），
+      否则不归——锚在框边外的图例 / 说明自然不归；锚在已归入的本批条目上的沿用它的归属，不重算。
     显式写了 `frame` / `block` 的不碰。"""
     auto = AutoMembership()
     frames = [it for it in items if isinstance(it, dict) and it.get("kind") == "frame"]
@@ -609,6 +638,10 @@ def infer_membership(
         return items, auto
     if not frames and canvas_frame_of is None:
         return items, auto
+    frect = None
+    if frames:
+        at, size = _pair(frames[0].get("at_mm")), _pair(frames[0].get("size_mm"), positive=True)
+        frect = (at[0], at[1], size[0], size[1]) if at and size else None
     member: set[str] = {fname} if frames else set()  # 同批：框和已归入框的条目名
     where: dict[str, dict] = {}  # 跨批：已归入某个画布框的本批条目名 → 外框线
     declared: set[str] = set()  # 已声明的本批条目名（同名时本批优先于画布）
@@ -626,13 +659,17 @@ def infer_membership(
         refs = None if ("frame" in it or "block" in it) else _item_refs(it)
         if isinstance(name, str) and refs:
             if frames:
-                if all(r in member for r in refs):
+                if all(
+                    r[0] in member and (r[0] != fname or _lands_inside(r, frect, frect))
+                    for r in refs
+                ):
                     out[n] = {**it, "frame": fname}
                     member.add(name)
                     auto.names.append(name)
             else:
                 found = []
-                for r in refs:
+                for ref in refs:
+                    r = ref[0]
                     if r in where:
                         found.append(where[r])
                     elif r in declared:
@@ -640,7 +677,9 @@ def infer_membership(
                         break
                     else:
                         o = canvas_frame_of(r)  # type: ignore[misc]
-                        if o is None:
+                        rect = vectorgeom.rotated_box(o) if o is not None else None
+                        box = canvas_box_of(r) if canvas_box_of else None
+                        if o is None or not _lands_inside(ref, box, rect):
                             found = []
                             break
                         found.append(o)
@@ -660,6 +699,7 @@ def prepare(
     frame_tokens: dict | None = None,
     frame_overrides: dict | None = None,
     canvas_frame_of: Callable[[str], dict | None] | None = None,
+    canvas_box_of: Callable[[str], tuple | None] | None = None,
     auto: AutoMembership | None = None,
 ) -> Prepared:
     """把一批 `add` 条目里的 `frame` / `glyph` / `graph` 拆出来处理，其余原样还给 0208 求解器。
@@ -667,7 +707,7 @@ def prepare(
     没有三种新 `kind` = 零开销、不判权益。有 = 先判权益（整批拒），再校验、问组件。
     没写 `frame` 的免费条目按锚点自动归框（`infer_membership`；调用方已经推断过就传 `auto`，这里不再算第二遍）。"""
     if auto is None:
-        items, auto = infer_membership(items, canvas_frame_of)
+        items, auto = infer_membership(items, canvas_frame_of, canvas_box_of)
     mech = [it for it in items if is_mechanism_item(it)]
     stray = [
         it
