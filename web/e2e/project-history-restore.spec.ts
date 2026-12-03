@@ -119,8 +119,19 @@ test('整夹挪走 / 复制之后从项目自己的时间线找回排版，加�
     expect(((await nodeRes.json()) as { version?: unknown }).version, '第一个节点应当真的写进了时间线').toBeTruthy()
     const docId = decodeURIComponent(new URL(nodeRes.url()).pathname.split('/').pop()!)
     expect(docId).toMatch(/^d_/)
+    // 要等的是「请求体里已经有 2 个 panel」的那次自动保存，不是任意一次 PUT：第一张图那次保存也是同一路径的 PUT，
+    // 等待器在加第二张图之前注册，会被它满足，随后 page.close() 抢在第二张图的防抖保存之前（#2563：新路径只有 1 个对象）
     const saved = page.waitForResponse(
-      (r) => r.request().method() === 'PUT' && r.url().includes(`/api/autosave/${docId}`) && ok(r),
+      (r) => {
+        if (r.request().method() !== 'PUT' || !ok(r) || new URL(r.url()).pathname !== `/api/autosave/${docId}`) return false
+        try {
+          const body = r.request().postDataJSON() as { canvases?: { objects?: { type?: unknown }[] }[] } | null
+          const objects = (body?.canvases ?? []).flatMap((c) => c.objects ?? [])
+          return objects.filter((o) => o?.type === 'panel').length >= 2
+        } catch {
+          return false
+        }
+      },
       { timeout: 30_000 },
     )
     await addSecondFigure(page)
