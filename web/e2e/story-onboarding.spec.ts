@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, ONBOARDING_FLOW_VERSION, test } from './fixtures'
-import type { Page, Request } from '@playwright/test'
+import type { Page, Request, Route } from '@playwright/test'
 
 /**
  * 故事线新手引导（ADR 0229，替换三步原生教程的 `tutorial.spec.ts`）——只有真浏览器 + 真后端才能回答的那几件：
@@ -193,6 +193,49 @@ test('浏览器里打开的完整应用（开着会话认证）：舞台 iframe�
   await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
   expect(stageStatuses.length).toBeGreaterThan(0)
   expect(stageStatuses.every((s) => s === 200), JSON.stringify(stageStatuses)).toBe(true)
+})
+
+test('精修站接引擎那一拍：渲染慢时画布上一直是图（快照那张钉住，直到副本的图画出来），不露「双击即可编辑」的占位', async ({ app, page }) => {
+  test.setTimeout(240_000)
+  // 舞台页里每 25 ms 看一次：占位框可见、或者画布上既没有画好的图也没有钉住的那一帧，都记下来（`__armed` 之后才算）
+  await page.addInitScript(() => {
+    if (!location.search.includes('stage=1')) return
+    const w = window as unknown as { __gaps: string[]; __armed: boolean }
+    w.__gaps = []
+    w.__armed = false
+    setInterval(() => {
+      if (!w.__armed) return
+      const visible = [...document.querySelectorAll('[data-runtime-placeholder]')].some((e) => getComputedStyle(e).visibility !== 'hidden')
+      if (visible) w.__gaps.push('placeholder')
+      const hold = !!document.querySelector('[data-stage-figure-hold]')
+      const shown = [...document.querySelectorAll<HTMLElement>('[data-object-id] [data-display]')].some(
+        (d) => !!d.querySelector('[data-element-svg], img') && !d.querySelector('[data-runtime-placeholder]') && (d.firstElementChild as HTMLElement | null)?.style.opacity !== '0',
+      )
+      if (!shown && !hold) w.__gaps.push('blank')
+    }, 25)
+  })
+  const a = await app({ noProject: true })
+  // Windows 上冷启动的样子：副本开得慢一点、引擎出图慢 1.5 s
+  const slow = (ms: number) => (r: Route) => setTimeout(() => void r.continue().catch(() => undefined), ms)
+  await page.route('**/api/onboarding-stage/open', slow(1500))
+  await page.route(/\/api\/(engine|runtime)\//, slow(1500))
+  await page.goto(a.baseURL)
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  await page.locator('[data-story-option="data"]').click()
+  await advance(page) // → 出图
+  const opened = page.waitForResponse((r) => r.url().includes('/api/onboarding-stage/open') && r.status() === 200, { timeout: 60_000 })
+  await advance(page) // → 精修
+  const stageFrame = () => page.frames().find((f) => f.url().includes('stage=1'))!
+  const stage = page.frameLocator('iframe[src*="stage=1"]')
+  // 快照那张图上屏之后开始看（副本还在开：上面压慢了 1.5 s）
+  await expect(stage.locator('[data-object-id] [data-element-svg]').first()).toBeVisible({ timeout: 30_000 })
+  await stageFrame().evaluate(() => ((window as unknown as { __armed: boolean }).__armed = true))
+  await opened
+  // 副本的图画出来：纵轴标题是真引擎画的那一份（可点）
+  await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
+  await expect(stage.locator('[data-stage-figure-hold]')).toHaveCount(0, { timeout: 10_000 })
+  const gaps = await stageFrame().evaluate(() => (window as unknown as { __gaps: string[] }).__gaps)
+  expect([...new Set(gaps)], `出现过 ${gaps.length} 次`).toEqual([])
 })
 
 test.describe('真实布局：1024×680 + 减少动态效果', () => {
