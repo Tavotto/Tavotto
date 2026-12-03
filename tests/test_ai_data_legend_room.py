@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import copy
 import csv
 import json
 import os
@@ -21,7 +22,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import ai_data_propose as P
+from tavotto.engine import ai_data_propose as P, profiles
 
 #: 与 `relieve_legend` 的 `least` 同值：绘图区高度占画布高度的下限
 LEAST = 0.40
@@ -32,11 +33,15 @@ _MEASURE = r"""
 import importlib, json, runpy, sys
 sys.path.insert(0, sys.argv[2])
 import matplotlib.pyplot as plt
-if sys.argv[3] == "1":
+if sys.argv[3] in ("1", "2"):
     import glob, os
     name = os.path.basename(glob.glob(os.path.join(sys.argv[2], "tavotto_plot_*.py"))[0])[:-3]
     tp = importlib.import_module(name)
-    tp.relieve_legend = lambda fig, ax, floor=None, least=0.4: ax
+    if sys.argv[3] == "1":
+        tp.relieve_legend = lambda fig, ax, floor=None, least=0.4, max_width=None: ax
+    else:  # 只去掉宽度上限（反证：没有上限时带期刊规范的图也会被加宽到超出）
+        _orig = tp.fit_fonts
+        tp.fit_fonts = lambda fig, floor=None, step=0.5, max_width=None: _orig(fig, floor, step)
 runpy.run_path(sys.argv[1], run_name="__main__")
 fig = plt.gcf(); fig.draw_without_rendering()
 W, H = fig.bbox.width, fig.bbox.height
@@ -82,12 +87,16 @@ def _trend_table(groups: list[str], ys: list[str], facets: list[str] | None = No
     return header, rows
 
 
-def _script(tmp_path: Path, header, rows, *, answers=None, font_range=None, code="line_points"):
+def _script(
+    tmp_path: Path, header, rows, *, answers=None, font_range=None, code="line_points", spec=None
+):
     root = tmp_path / "proj"
     (root / "data").mkdir(parents=True, exist_ok=True)
     with open(root / "data" / "t.csv", "w", newline="", encoding="utf-8") as fh:
         csv.writer(fh).writerows([header, *rows])
     kw = {"font_range": font_range} if font_range is not None else {}
+    if spec is not None:
+        kw["spec"] = spec
     resp = P.propose(
         root, project="p", folder="data", render="lazy", understand=False, answers=answers, **kw
     )
@@ -97,7 +106,7 @@ def _script(tmp_path: Path, header, rows, *, answers=None, font_range=None, code
     return sess.dir / "tavotto_figures" / f"{item.stem}.py"
 
 
-def _measure(script: Path, tmp_path: Path, neutralise: bool = False) -> dict:
+def _measure(script: Path, tmp_path: Path, neutralise: bool | str = False) -> dict:
     pytest.importorskip("matplotlib")
     proc = subprocess.run(
         [
@@ -106,7 +115,7 @@ def _measure(script: Path, tmp_path: Path, neutralise: bool = False) -> dict:
             _MEASURE,
             str(script),
             str(script.parent),
-            "1" if neutralise else "0",
+            ("2" if neutralise == "cap" else "1") if neutralise else "0",
         ],
         cwd=script.parent,
         capture_output=True,
@@ -284,3 +293,74 @@ def test_a_tiny_figure_whose_top_legend_squashes_the_plot_moves_right():
         assert ax.bbox.height / fig.bbox.height >= LEAST
         assert [t.get_text() for t in leg.get_texts()] == list(names)
         plt.close("all")
+
+
+def _journal(single_mm: float, double_mm: float) -> dict:
+    """期刊中性底 + 这本「期刊」写了的图宽与字号范围（前端按画布绑定解析出来交给后端的就是这种并好的规范）。"""
+    spec = copy.deepcopy(profiles.load("journal-base-v1"))
+    spec["widths_mm"] = {
+        "single": single_mm,
+        "double": double_mm,
+        "tolerance_mm": 0.5,
+        "allow_custom": True,
+    }
+    spec["min_effective_font_size_pt"] = 6.0
+    spec["max_font_size_pt"] = 8.0
+    return spec
+
+
+FONT = (6.0, 8.0)
+
+
+def _capped(tmp_path, single=60.0, double=90.0, neutralise=False):
+    header, rows = _trend_table(LONG_GROUPS, YS3)
+    script = _script(
+        tmp_path,
+        header,
+        rows,
+        answers={"y": YS3, "x": "time_ps"},
+        spec=_journal(single, double),
+        font_range=FONT,
+    )
+    return _measure(script, tmp_path, neutralise)
+
+
+def test_with_a_journal_spec_the_canvas_never_exceeds_the_widest_width(tmp_path):
+    """期刊规范写了最宽 90 mm（双栏）：图例要换到右侧，也只能加宽到 90 mm 以内；坐标区让出之后仍放不下就退回上方并退字号（不低于期刊下限 6 pt）。"""
+    cap_px = 90.0 / 25.4 * 100  # fig.dpi = 100
+    m = _capped(tmp_path)
+    assert m["canvas"][0] <= cap_px + 1
+    assert _legend_clear(m)
+    assert m["legends"][0]["size"] >= 6.0 and m["ylabel_size"] >= 6.0
+    assert len(m["legends"][0]["texts"]) == len(LONG_GROUPS) + len(YS3)
+
+
+def test_a_roomy_spec_stays_within_its_width_and_keeps_the_plot_tall(tmp_path):
+    cap_px = 183.0 / 25.4 * 100
+    m = _capped(tmp_path, single=89.0, double=183.0)
+    assert m["canvas"][0] <= cap_px + 1
+    assert _share(m) >= LEAST and _legend_clear(m)
+    assert m["legends"][0]["size"] >= 6.0
+
+
+def test_without_a_spec_nothing_changes(tmp_path):
+    """不带规范（内置默认）：不设上限，与上一版相同——同一张表照旧加宽到 80 mm 之外。"""
+    m = _measure(_eval_shaped(tmp_path), tmp_path)
+    assert m["canvas"][0] > 90.0 / 25.4 * 100
+    assert _share(m) >= LEAST and _legend_clear(m)
+
+
+def test_counter_proof_without_the_cap_the_narrow_spec_is_exceeded(tmp_path):
+    """反证：去掉宽度上限（`fit_fonts` 不收 `max_width`），同一张带窄规范的图被加宽到超出 90 mm。"""
+    m = _capped(tmp_path, neutralise="cap")
+    assert m["canvas"][0] > 90.0 / 25.4 * 100 + 1
+
+
+def test_when_even_the_capped_width_cannot_hold_the_legend_it_falls_back_to_above(tmp_path):
+    """上限只比原画布宽一点（65 mm）：右侧放不下（坐标区让出后太窄），退回图例在上方；画布仍不超过上限、图例在画布内、字号不低于期刊下限。"""
+    cap_px = 65.0 / 25.4 * 100
+    m = _capped(tmp_path, single=60.0, double=65.0)
+    assert m["canvas"][0] <= cap_px + 1
+    assert _legend_clear(m)
+    assert m["legends"][0]["box"][1] >= m["axes"][0][3] - 1  # 在坐标区上方
+    assert m["legends"][0]["size"] >= 6.0

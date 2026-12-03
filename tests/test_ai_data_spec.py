@@ -150,7 +150,8 @@ def test_propose_with_spec_draws_at_journal_width_and_font(project):
         "width_double_mm": 183.0,
         "font_pt": 7.0,
     }
-    assert "tp.fit_fonts(fig)\n" in cand_script(body)  # 没带期刊字号范围：只摆图例，不退字号
+    # 没带期刊字号范围：只摆图例，不退字号；期刊写了图宽（最宽 183 mm），收尾调用带上宽度上限（图例换到右侧加宽画布时不超过它）
+    assert f"tp.fit_fonts(fig, None, max_width={183.0 / 25.4!r})\n" in cand_script(body)
     script = cand_script(body)
     assert figsize_single_mm(script) == 89.0
     assert '"font.size": 7.0' in script and '"legend.fontsize": 5.0' in script
@@ -250,7 +251,7 @@ def test_propose_with_font_range_starts_at_the_maximum_and_fits(project):
     }
     script = cand_script(body)
     assert '"font.size": 7.0' in script and '"legend.fontsize": 7.0' in script
-    assert "tp.fit_fonts(fig, 5.0)" in script
+    assert f"tp.fit_fonts(fig, 5.0, max_width={183.0 / 25.4!r})" in script
     # 范围进幂等键：同一请求号换了范围要重新出图
     a = propose(
         client,
