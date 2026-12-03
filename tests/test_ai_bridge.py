@@ -57,6 +57,8 @@ def test_capabilities_shape(client, monkeypatch):
         "data_figure_enabled",
         # 「让 AI 整理数据」此刻能不能用（ADR 0215 接线第 3 期，只在 app 层并入；两道开关 + 有整理能用的连接）
         "data_prepare_available",
+        # 数据页「反馈绘图问题」入口开关（ADR 0231 一期，`ai.data_figure.feedback`，只在 app 层并入；默认关）
+        "data_feedback_available",
         "ai_fix_available",
         # 「改图前先给我看修改方案」开关（ADR 0206 PR 4，只在 app 层并入；默认开）
         "change_plan_enabled",
@@ -67,6 +69,7 @@ def test_capabilities_shape(client, monkeypatch):
     assert body["taf_enabled"] is False
     assert body["data_figure_enabled"] is True  # 1.0 起缺省打开（与 taf_enabled 互相独立）
     assert body["data_prepare_available"] is False
+    assert body["data_feedback_available"] is False  # 默认关
     assert body["change_plan_enabled"] is True
     assert isinstance(body["checked_at_ms"], int) and body["checked_at_ms"] > 0
     codex = _agent(body, "codex")
