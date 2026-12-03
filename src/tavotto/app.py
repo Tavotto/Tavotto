@@ -10705,13 +10705,16 @@ def _touch_stage_copy() -> None:
     """请求带的项目（`pj`）是某份引导副本：记一下它最后一次有请求的时刻（闲置回收按它算）。只读一张小字典，不挡请求。"""
     if not _STAGE_COPIES:
         return
-    pj = request.args.get("pj") or request.headers.get("X-Tavotto-Project")
-    if not pj:
-        return
-    for entry in list(_STAGE_COPIES.values()):
-        if entry["pid"] == pj:
-            entry["used"] = time.monotonic()
+    try:
+        pj = request.args.get("pj") or request.headers.get("X-Tavotto-Project")
+        if not pj:
             return
+        for entry in tuple(_STAGE_COPIES.values()):
+            if entry["pid"] == pj:
+                entry["used"] = time.monotonic()
+                return
+    except Exception:  # noqa: BLE001 —— 这个钩子挂在每一个请求上：登记表正被别的线程改也好、别的什么也好，都不许让无关请求失败
+        return
 
 
 app.before_request(_touch_stage_copy)
