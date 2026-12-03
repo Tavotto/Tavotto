@@ -4816,27 +4816,38 @@ def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_viola
 
 
 # --- 新手引导副本：Windows 260 字符路径上限（ADR 0229；Lab 2026-12-03 源码直跑 38/59 红、真窗口全程离线）------
-def test_onboarding_stage_copy_fits_windows_max_path_under_a_typical_data_dir():
-    """没开长路径的 Windows 上一条路径最多 259 字符。副本里最深的是图快照（`tavottofile/figure_snapshots/snapshots/
-    <64 位十六进制>.json`），整条 = 数据目录 + `onboarding_stage\\<模板>-<短 id>\\kinetics\\` + 模板里的相对路径。
-    真实的数据目录 `%LOCALAPPDATA%\\Tavotto`（用户名按 32 字符算，Windows 本地账户名的上限之外再放宽）加上最深那条
-    至少还要留 24 字符余量；临时目录名不比最终目录名长（最深那条由最终位置决定），复制前要先量（`_path_limit`）。
+#: 真实数据目录的长度按这么多字符算：`%LOCALAPPDATA%\Tavotto` = `C:\Users\<用户名>\AppData\Local\Tavotto`，31 + 用户名；
+#: 80 = 用户名 49 字符（Windows 本地账户名上限 20，域账户 / 重定向的配置文件更长，这里再放宽）
+TYPICAL_DATA_DIR_CHARS = 80
 
-    结构性断言，非 Windows 上照样跑：模板加深一层、文件名变长、布局多一层，这里先红。"""
+
+def test_onboarding_stage_copy_fits_windows_max_path_under_a_typical_data_dir():
+    """没开长路径的 Windows 上一条路径最多 259 字符（Lab 实测：旧布局下最深那条 278 / 280 字符，WinError 3）。
+
+    副本里最深的是图快照（`tavottofile\\figure_snapshots\\<子目录>\\<64 位十六进制>.json`，108 字符）；开出来之后引擎还会在
+    同一层写原子写临时名（再加 `WRITE_SUFFIX_CHARS`）。整条 = 数据目录 + `\\onb\\<短 id>\\kinetics\\` + 最深那条 + 临时名后缀：
+    数据目录按 80 字符算仍要低于 259（现在 80 + 151 = 231，余量 28；能容下的数据目录最长 108 字符）。临时目录名
+    只比最终目录名多一个点；`prepare_copy` 先按真实根目录量（超了回 `stage_path_too_long`），再复制。
+
+    结构性断言，非 Windows 上照样跑：模板加深一层、文件名变长、布局多一层或某段变长，这里先红。"""
     from tavotto.engine import onboardingstage as st
 
-    data_dir = PureWindowsPath("C:/Users") / ("u" * 32) / "AppData" / "Local" / "Tavotto"
+    data_dir = PureWindowsPath("C:/" + "x" * (TYPICAL_DATA_DIR_CHARS - 3))
+    assert len(str(data_dir)) == TYPICAL_DATA_DIR_CHARS
     for name in st.TEMPLATES:
         src = st.template_dir(name)
         deepest = max(
             (PureWindowsPath(*p.relative_to(src).parts) for p in src.rglob("*")),
             key=lambda p: len(str(p)),
         )
-        final = data_dir / "onboarding_stage" / f"{name}-0123abcd" / st.PROJECT_DIRNAME / deepest
-        assert len(str(final)) + 24 <= st.MAX_PATH_CHARS, (name, len(str(final)), str(deepest))
-        assert len(".0123abcd.tmp") <= len(f"{name}-0123abcd")
+        final = data_dir / st.STAGE_DIRNAME / "0123abcd" / st.PROJECT_DIRNAME / deepest
+        total = len(str(final)) + st.WRITE_SUFFIX_CHARS
+        assert total < st.MAX_PATH_CHARS, (name, total, str(deepest))
+    assert st.WRITE_SUFFIX_CHARS >= len(".4294967295.9999.tmp")
+    assert st._TMP_NAME.match(".0123abcd") and len(".0123abcd") == len("0123abcd") + 1
     src = Path(st.__file__).read_text(encoding="utf-8")
     body = src[src.index("def prepare_copy(") :]
     assert body.index("_path_limit()") < body.index("shutil.copytree("), (
         "prepare_copy 要在复制之前量路径长度（超限时不建、日志写明），不能等复制半途失败"
     )
+    assert '"stage_path_too_long"' in body

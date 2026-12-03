@@ -93,7 +93,7 @@ def _stage_pid(resp) -> str:
 
 
 def _copy_dir(resp) -> Path:
-    """这一份副本的项目目录（`<data>/onboarding_stage/<模板>-<短 id>/kinetics`）。"""
+    """这一份副本的项目目录（`<data>/onb/<短 id>/kinetics`）。"""
     return Path(resp.get_json()["project"]["figures_dir"])
 
 
@@ -116,7 +116,7 @@ def test_only_the_five_template_names_are_accepted(client, data_dir, name):
     resp = client.post("/api/onboarding-stage/open", json={"template": name})
     assert resp.status_code == 400
     assert resp.get_json()["code"] == "stage_template_unknown"
-    assert not (data_dir / "onboarding_stage").exists()
+    assert not (data_dir / st.STAGE_DIRNAME).exists()
     assert m.PROJECTS == {}
 
 
@@ -128,7 +128,7 @@ def test_open_copies_the_template_to_its_own_slot_and_opens_it(client, data_dir,
     token = body["copy"]
     # 短 id 由后端生成：8 位十六进制
     assert isinstance(token, str) and len(token) == 8 and int(token, 16) >= 0
-    copy = data_dir / "onboarding_stage" / f"{name}-{token}" / "kinetics"
+    copy = data_dir / st.STAGE_DIRNAME / token / "kinetics"
     assert (copy / "tavotto_registry.json").is_file()
     assert Path(body["project"]["figures_dir"]).resolve() == copy.resolve()
     assert body["project"]["id"] == m._project_id(copy)
@@ -145,7 +145,7 @@ def test_each_open_gets_its_own_copy_and_leaves_the_others_open(client, data_dir
     pids = {_stage_pid(r) for r in (a, b, c)}
     assert len(pids) == 3 and pids <= set(m.PROJECTS)
     assert len({r.get_json()["copy"] for r in (a, b, c)}) == 3
-    assert len(list((data_dir / "onboarding_stage").iterdir())) == 3
+    assert len(list((data_dir / st.STAGE_DIRNAME).iterdir())) == 3
 
 
 def test_copy_path_only_takes_a_backend_shaped_token():
@@ -202,7 +202,7 @@ def test_close_closes_the_copy_removes_it_and_purges_its_derived_data(client, da
     out = _close(client, resp.get_json()["copy"])
     assert out.status_code == 200 and out.get_json() == {"closed": 1}
     assert pid not in m.PROJECTS
-    assert list((data_dir / "onboarding_stage").iterdir()) == []
+    assert list((data_dir / st.STAGE_DIRNAME).iterdir()) == []
     assert not (cp.root() / pid).exists()
     assert not backups.exists()
     assert not baked.exists()
@@ -275,7 +275,7 @@ def test_concurrent_opens_each_get_an_intact_copy_within_the_cap(client, data_di
     assert results == [200] * len(st.TEMPLATES)
     stage = [c for c in m.PROJECTS.values() if st.is_stage_path(c.path)]
     assert len(stage) == len(m._STAGE_COPIES) == m._STAGE_MAX_COPIES
-    slots = [p for p in (data_dir / "onboarding_stage").iterdir()]
+    slots = [p for p in (data_dir / st.STAGE_DIRNAME).iterdir()]
     assert len(slots) == m._STAGE_MAX_COPIES and not any(p.name.startswith(".") for p in slots)
     assert all((p / "kinetics" / "tavotto_registry.json").is_file() for p in slots)
 
@@ -304,8 +304,15 @@ def test_a_copy_idle_for_too_long_is_cleaned_on_the_next_open(client, data_dir, 
     assert _stage_pid(first) not in m.PROJECTS and not _copy_dir(first).exists()
 
 
-def _leftover(data_dir: Path, name: str, pid: int, at: float | None = None) -> Path:
-    slot = data_dir / "onboarding_stage" / f"{name}-0123abcd"
+def _leftover(
+    data_dir: Path, name: str, pid: int, at: float | None = None, *, legacy: bool = False
+) -> Path:
+    """别的进程留下的一份副本：现行布局 `onb/<短 id>/`；`legacy=True` 时是第 5 层之前的 `onboarding_stage/<模板>-<短 id>/`。"""
+    slot = (
+        data_dir / st.LEGACY_STAGE_DIRNAME / f"{name}-0123abcd"
+        if legacy
+        else data_dir / st.STAGE_DIRNAME / "0123abcd"
+    )
     (slot / "kinetics").mkdir(parents=True)
     (slot / "kinetics" / "tavotto_registry.json").write_text("{}")
     (slot / st.OWNER_FILE).write_text(json.dumps({"pid": pid, "at": at or time.time()}))
@@ -357,36 +364,64 @@ def test_a_failed_copy_leaves_no_half_copy(client, data_dir, monkeypatch):
     monkeypatch.setattr(st.shutil, "copytree", boom)
     resp = _open(client)
     assert resp.status_code == 500 and resp.get_json()["code"] == "stage_copy_failed"
-    assert list((data_dir / "onboarding_stage").iterdir()) == []
+    assert list((data_dir / st.STAGE_DIRNAME).iterdir()) == []
     assert m.PROJECTS == {}
 
 
-def test_a_too_long_path_is_refused_before_copying_and_logged(
-    client, data_dir, monkeypatch, caplog
-):
-    """Windows 没开长路径、数据目录又很深：复制前就量出最深那条超过上限，不建任何东西、日志写明（前端退回离线快照）。"""
-    monkeypatch.setattr(st, "_path_limit", lambda: 60)
+def test_a_too_long_data_dir_is_refused_before_copying_and_logged(tmp_path, monkeypatch, caplog):
+    """数据目录故意很深（Windows 没开长路径时一条路径最多 259 字符）：开副本前按真实的副本根目录量最深那条，超了回
+    `stage_path_too_long`，什么都不建（不留半截目录、不打开项目），日志写明长度。前端对任何非 200 都静默退回离线快照。"""
+    deep = tmp_path.joinpath(*(["d" * 30] * 4), "data")  # 比 tmp_path 再深 125 字符
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(deep))
+    monkeypatch.setattr(m, "AUTOSAVE_DIR", deep / "layouts" / "_autosave")
+    monkeypatch.setattr(m, "BAKED_DIR", deep / "baked_overrides")
+    # 本机若不是「Windows 且没开长路径」，按那种机器的上限量；上限取成「这个数据目录下必超、短目录下不超」
+    limit = len(str(deep)) + 100
+    monkeypatch.setattr(st, "_path_limit", lambda: limit)
+    m.app.config["TESTING"] = True
+    m.reset_projects()
     copied: list[str] = []
     monkeypatch.setattr(st.shutil, "copytree", lambda *a, **k: copied.append("x"))
-    with caplog.at_level("WARNING"):
-        resp = _open(client)
-    assert resp.status_code == 500 and resp.get_json()["code"] == "stage_copy_failed"
+    try:
+        with caplog.at_level("WARNING"):
+            resp = _open(m.app.test_client())
+    finally:
+        projects_after, copies_after = dict(m.PROJECTS), dict(m._STAGE_COPIES)
+        m.reset_projects()
+    assert resp.status_code == 500 and resp.get_json() == {
+        "code": "stage_path_too_long",
+        "error": "stage_path_too_long",
+    }
     assert copied == []
-    root = data_dir / "onboarding_stage"
+    root = deep / st.STAGE_DIRNAME
     assert not root.exists() or list(root.iterdir()) == []
-    assert "path_too_long" in "\n".join(r.getMessage() for r in caplog.records)
+    assert projects_after == {} and copies_after == {}
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "stage_path_too_long" in logged and f"> {limit}" in logged
 
 
-def test_the_temp_dir_is_never_longer_than_the_final_copy_dir():
-    """临时目录名（`.<随机>.tmp`）不比最终的 `<模板>-<短 id>` 长：最深那条路径由最终位置决定，量一次就够。"""
-    for name in st.TEMPLATES:
-        assert len(".0123abcd.tmp") <= len(f"{name}-0123abcd")
-    assert st._TMP_NAME.match(".0123abcd.tmp") and st._TMP_NAME.match(".line_band-0123abcd.tmp")
+def test_the_temp_dir_is_at_most_one_char_longer_than_the_final_copy_dir():
+    """临时目录名 `.<随机>` 只比最终的 `<短 id>` 多一个点；新旧两种临时名都认（旧数据目录里崩溃留下的照样清）。"""
+    assert len(".0123abcd") == len("0123abcd") + 1
+    assert st._TMP_NAME.match(".0123abcd") and st._TMP_NAME.match(".line_band-0123abcd.tmp")
+    assert not st._TMP_NAME.match("0123abcd") and not st._TMP_NAME.match(".0123abcd.json")
 
 
 def test_the_path_limit_only_applies_on_windows_without_long_paths(monkeypatch):
     if os.name != "nt":
         assert st._path_limit() is None
+
+
+def test_leftovers_under_the_legacy_root_name_are_still_swept(client, data_dir):
+    """第 5 层之前的副本根目录 `onboarding_stage/<模板>-<短 id>/`：属主已死的残留，启动清扫照样删；新副本不往旧名里建。"""
+    slot = _leftover(data_dir, "line_band", _dead_pid(), legacy=True)
+    assert st.copy_paths_on_disk() == [slot / "kinetics"]
+    assert st.is_stage_path(slot / "kinetics")
+    m._sweep_onboarding_stage()
+    assert not slot.exists()
+    assert _open(client).status_code == 200
+    legacy = data_dir / st.LEGACY_STAGE_DIRNAME
+    assert not legacy.exists() or list(legacy.iterdir()) == []
 
 
 def test_a_failed_copy_logs_the_real_cause_but_does_not_return_it(
@@ -417,13 +452,11 @@ def test_escape_hatch_makes_open_unavailable_but_close_still_works(client, data_
     resp = _open(client, "script")
     assert resp.status_code == 503 and resp.get_json()["code"] == "stage_disabled"
     # 不可用的请求什么都没动：原来那份副本还在、没有新建
-    assert [p.name.rpartition("-")[0] for p in (data_dir / "onboarding_stage").iterdir()] == [
-        "line_band"
-    ]
+    assert [p.name for p in (data_dir / st.STAGE_DIRNAME).iterdir()] == list(m._STAGE_COPIES)
 
     resp = _close(client, *list(m._STAGE_COPIES))
     assert resp.status_code == 200 and resp.get_json() == {"closed": 1}
-    assert list((data_dir / "onboarding_stage").iterdir()) == []
+    assert list((data_dir / st.STAGE_DIRNAME).iterdir()) == []
 
 
 @pytest.mark.parametrize("value", ["", "0", "true", "yes"])
@@ -618,7 +651,7 @@ def test_startup_sweep_drops_settings_a_killed_process_left_for_its_copy(client,
 
 def _copy_in_progress(data_dir: Path, owner: int | None, age: float = 0.0) -> Path:
     """另一个进程正在复制的临时目录：属主已写（或还没写）、项目只复制了一半。"""
-    tmp = data_dir / "onboarding_stage" / ".0123abcd.tmp"
+    tmp = data_dir / st.STAGE_DIRNAME / ".0123abcd"
     (tmp / "kinetics").mkdir(parents=True)
     (tmp / "kinetics" / "kinetics.csv").write_text("t,x\n")
     if owner is not None:

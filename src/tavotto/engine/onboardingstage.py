@@ -9,15 +9,16 @@
 * **包内模板** `tavotto/resources/onboarding_stage/<模板>/`：只读、随 wheel / 桌面包分发，经
   `importlib.resources` 访问（同 `engine/tutorial.resource_root()` 的纪律）。**绝不在这里写任何东西**。
   模板名是闭集 `TEMPLATES`（数据路四种画法 + 脚本路），请求里的名字只在这张表里查。
-* **副本** `<data_dir>/onboarding_stage/<模板>-<短 id>/kinetics/`：每个舞台实例一份（同时开着几个引导窗口 / 标签页时各用各的，
+* **副本** `<data_dir>/onb/<短 id>/kinetics/`（每一段都尽量短：Windows 没开长路径时一条路径最多 259 字符，副本里最深的
+  图快照本身就一百一十多字符，见 `MAX_PATH_CHARS`；第 5 层之前是 `onboarding_stage/<模板>-<短 id>/`，清扫照样认）：每个舞台实例一份（同时开着几个引导窗口 / 标签页时各用各的，
   互不关掉对方的）。短 id 由后端在打开时生成（`new_token()`，8 位十六进制），**不由请求数据构成**；前端只把它原样带回来关自己那一份，
   后端在已开副本登记表里查，查不到就当已关。项目 id 是路径的稳定哈希，随短 id 各不相同；关副本时按这个 id 清掉派生物
   （修改方案、脚本备份、写回基线），不会累积。
-* **用户自己的项目**：本模块碰都不碰。`is_stage_path()` 只认数据目录下 `onboarding_stage/` 这一棵树。
+* **用户自己的项目**：本模块碰都不碰。`is_stage_path()` 只认数据目录下副本根目录（`onb/`，以及旧名 `onboarding_stage/`）这两棵树。
 
 ### 属主
 
-两个 Tavotto 进程可能共用一个数据目录。每份副本在 `<模板>-<短 id>/` 这一层记一份属主（进程号 + 建立时刻）：
+两个 Tavotto 进程可能共用一个数据目录。每份副本在 `<短 id>/` 这一层记一份属主（进程号 + 建立时刻）：
 别的**活着的**进程正在用的副本，本进程不删、也不在它上面重建（`StageError("stage_busy")`，前端据此退回
 离线快照）；属主已不在的（进程被杀、崩溃）在下一次打开或启动清扫时删掉。进程号会被复用，所以属主记录
 另有年龄上限 `OWNER_MAX_AGE_S`，超龄即按无主处理。
@@ -65,13 +66,16 @@ OWNER_MAX_AGE_S = 12 * 3600.0
 #: 复制中的临时目录（`.<随机>.tmp`）在「建目录」与「写属主」之间有一瞬没有属主：这么新的无主临时目录按
 #: 「别人正在建」对待，不删、算忙；超过这个年龄还无主的是崩溃留下的，照旧清掉
 TMP_GRACE_S = 60.0
-#: 临时目录名：`.<随机>.tmp`——不带模板名，比改名后的 `<模板>-<短 id>/` 短，最长的那条路径由最终位置决定
-#: （Windows 260 字符上限，见 `MAX_PATH_CHARS`）。旧版的 `.<模板>-<随机>.tmp` 也认，崩溃留下的照样清
-_TMP_NAME = re.compile(r"^\.(?:[a-z_]+-)?[0-9a-f]{8}\.tmp$")
+#: 临时目录名：`.<随机 8 位十六进制>`——只比最终的 `<短 id>/` 多一个点（Windows 260 字符上限，见 `MAX_PATH_CHARS`）。
+#: 旧版的 `.<模板>-<随机>.tmp` 也认，崩溃留下的照样清
+_TMP_NAME = re.compile(r"^\.(?:[0-9a-f]{8}|[a-z_]+-[0-9a-f]{8}\.tmp)$")
 #: Windows 没开长路径（注册表 `LongPathsEnabled`）时一条路径最多这么多字符（MAX_PATH 260 含结尾的 NUL）。
 #: 副本里最深的是图快照（`tavottofile/figure_snapshots/snapshots/<64 位十六进制>.json`）：数据目录很深时整条超限，
 #: 复制会半途失败，打开之后读快照也会失败——复制前先量，超了就不建（前端退回离线快照），日志里写明
 MAX_PATH_CHARS = 259
+#: 副本开出来之后引擎在最深那一层还会写的东西比模板里的文件名长多少：图快照的原子写临时名
+#: `<64 位十六进制>.json.<pid>.<序号>.tmp`（`engine/atomicio._next_tmp`；pid 按 10 位、序号按 4 位算）
+WRITE_SUFFIX_CHARS = len(".4294967295.9999.tmp")
 
 
 #: 逃生口（ADR 0229）：设成 "1" 时引导不碰引擎——open / suggest 一律回「不可用」，前端整程走离线快照版；
@@ -123,8 +127,19 @@ def template_dir(name: object) -> Path:
     return src
 
 
+#: 副本根目录名（数据目录下）：短，给 Windows 260 字符上限留余量（见 `MAX_PATH_CHARS`）
+STAGE_DIRNAME = "onb"
+#: 第 5 层之前的根目录名：已有数据目录里可能留着它下面的副本（`<模板>-<短 id>/`）——清扫照样认、照样删，不再往里建
+LEGACY_STAGE_DIRNAME = "onboarding_stage"
+
+
 def stage_root() -> Path:
-    return config.data_dir() / "onboarding_stage"
+    return config.data_dir() / STAGE_DIRNAME
+
+
+def _roots() -> list[Path]:
+    """副本可能在的根目录：现行的在前，旧名的在后（只清不建）。"""
+    return [stage_root(), config.data_dir() / LEGACY_STAGE_DIRNAME]
 
 
 #: 副本短 id 的形状（`new_token()` 生成的那种）：登记表之外，只有启动清扫按目录名认它
@@ -141,13 +156,20 @@ def copy_path(name: str, token: str) -> Path:
     路径只由模板名常量与后端生成的短 id 拼成。"""
     if not _TOKEN.match(token):
         raise ValueError("bad stage token")
-    return stage_root() / f"{canonical(name)}-{token}" / PROJECT_DIRNAME
+    canonical(name)  # 模板名照旧只认闭集；目录名只用短 id（短，见 `STAGE_DIRNAME`）
+    return stage_root() / token / PROJECT_DIRNAME
 
 
 def copy_paths_on_disk() -> list[Path]:
-    """数据目录里此刻有的副本项目目录（`<模板>-<短 id>/kinetics`，不含复制中的临时目录）：启动清扫按它们算项目 id 清派生物。"""
+    """数据目录里此刻有的副本项目目录（`<短 id>/kinetics`，旧名根目录下是 `<模板>-<短 id>/kinetics`；不含复制中的临时目录）：
+    启动清扫按它们算项目 id 清派生物。"""
     out: list[Path] = []
+    current = stage_root()
     for slot in _slots():
+        if slot.parent == current:
+            if _TOKEN.match(slot.name):
+                out.append(slot / PROJECT_DIRNAME)
+            continue
         name, _, token = slot.name.rpartition("-")
         if name in TEMPLATES and _TOKEN.match(token):
             out.append(slot / PROJECT_DIRNAME)
@@ -155,13 +177,14 @@ def copy_paths_on_disk() -> list[Path]:
 
 
 def is_stage_path(path: str | os.PathLike) -> bool:
-    """这个路径是不是引导副本（或在副本里面）：按真实路径比，只认数据目录下 `onboarding_stage/` 这一棵树。"""
+    """这个路径是不是引导副本（或在副本里面）：按真实路径比，只认数据目录下副本根目录（现行的 `onb/` 与旧名的
+    `onboarding_stage/`）这两棵树。"""
     try:
         target = Path(path).resolve()
-        root = stage_root().resolve()
+        roots = [r.resolve() for r in _roots()]
     except OSError:
         return False
-    return target != root and target.is_relative_to(root)
+    return any(target != root and target.is_relative_to(root) for root in roots)
 
 
 def _read_owner(slot: Path) -> dict | None:
@@ -198,10 +221,11 @@ def _owned_by_other_live_process(slot: Path) -> bool:
 
 
 def _slots() -> list[Path]:
-    root = stage_root()
-    if not root.is_dir():
-        return []
-    return [p for p in root.iterdir() if p.is_dir() and not p.is_symlink()]
+    out: list[Path] = []
+    for root in _roots():
+        if root.is_dir():
+            out += [p for p in root.iterdir() if p.is_dir() and not p.is_symlink()]
+    return out
 
 
 def busy() -> bool:
@@ -210,11 +234,11 @@ def busy() -> bool:
 
 
 def remove_copy(project_dir: Path) -> bool:
-    """删掉一份副本（`project_dir` = 这份副本的项目目录，`<模板>-<短 id>/kinetics`）。只认 `onboarding_stage/` 下面、
+    """删掉一份副本（`project_dir` = 这份副本的项目目录，`<短 id>/kinetics`）。只认副本根目录（现行与旧名）下面、
     不属于别的活着的进程的；回删掉没有。调用方负责先关掉指向它的项目。"""
     slot = Path(project_dir).parent
     try:
-        if slot.resolve().parent != stage_root().resolve() or slot.is_symlink():
+        if slot.resolve().parent not in {r.resolve() for r in _roots()} or slot.is_symlink():
             return False
     except OSError:
         return False
@@ -225,7 +249,7 @@ def remove_copy(project_dir: Path) -> bool:
 
 
 def remove_stale(keep: set[Path]) -> list[Path]:
-    """删掉不在 `keep`（本进程登记着、正开着的副本的 `<模板>-<短 id>/` 目录）里、也不属于别的活着的进程的副本目录：
+    """删掉不在 `keep`（本进程登记着、正开着的副本的 `<短 id>/` 目录）里、也不属于别的活着的进程的副本目录：
     上次没删干净的、属主已死的、超龄的、崩溃留下的临时目录。回删掉的目录。开新副本时顺手调。"""
     keep = {p.resolve() for p in keep}
     removed: list[Path] = []
@@ -241,7 +265,7 @@ def remove_stale(keep: set[Path]) -> list[Path]:
 def remove_copies() -> list[Path]:
     """删掉不属于别的活着的进程的全部副本目录（含上次没删干净的临时目录）。回删掉的 `<模板>/` 目录。
 
-    只动 `onboarding_stage/` 下面的东西；删不掉的（Windows 上文件被占着）留到下一次。调用方负责先关掉
+    只动副本根目录（现行与旧名）下面的东西；删不掉的（Windows 上文件被占着）留到下一次。调用方负责先关掉
     指向这些目录的项目（`app.close_project`），本模块不认识项目。"""
     removed: list[Path] = []
     for slot in _slots():
@@ -266,20 +290,21 @@ def prepare_copy(name: object) -> tuple[str, Path]:
     project_dir = copy_path(name, token)
     slot = project_dir.parent
     root = stage_root()
-    tmp = root / f".{secrets.token_hex(4)}.tmp"
+    tmp = root / f".{secrets.token_hex(4)}"
     limit = _path_limit()
     if limit is not None:
-        longest = max(_longest_target(src, tmp), _longest_target(src, slot))
+        # 按真实的副本根目录量：模板里最深那条，加上引擎之后在同一深度写的临时文件后缀（`WRITE_SUFFIX_CHARS`）
+        longest = max(_longest_target(src, tmp), _longest_target(src, slot)) + WRITE_SUFFIX_CHARS
         if longest > limit:
             raise StageError(
-                "stage_copy_failed",
-                f"path_too_long: longest_target={longest} > {limit}（Windows 未开长路径）",
+                "stage_path_too_long",
+                f"longest_target={longest} > {limit}（Windows 未开长路径）",
             )
     try:
         root.mkdir(parents=True, exist_ok=True)
         tmp.mkdir()
         # 属主在复制**之前**写进临时目录：复制要一阵子，共用数据目录的另一个进程这时清扫 / 打开 / 关闭，
-        # 看到的是「别人正在建」，不会把它当无主目录删掉（改名成 `<模板>-<短 id>/` 时属主记录随目录一起过去）
+        # 看到的是「别人正在建」，不会把它当无主目录删掉（改名成 `<短 id>/` 时属主记录随目录一起过去）
         (tmp / OWNER_FILE).write_text(
             json.dumps({"pid": os.getpid(), "at": time.time()}), encoding="utf-8"
         )
@@ -318,7 +343,7 @@ def _path_limit() -> int | None:
 
 
 def _longest_target(src: Path, tmp: Path) -> int:
-    """把模板复制进 `tmp`（临时目录或最终的 `<模板>-<短 id>/`）时最长的那条目标路径有多少字符。量不了回 -1。"""
+    """把模板复制进 `tmp`（临时目录或最终的 `<短 id>/`）时最长的那条目标路径有多少字符。量不了回 -1。"""
     try:
         rel = max((len(str(p.relative_to(src))) for p in src.rglob("*")), default=0)
     except OSError:
