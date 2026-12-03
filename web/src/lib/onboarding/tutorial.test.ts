@@ -219,6 +219,29 @@ describe('引导遥测（ADR 0041）：开始 / 完成', () => {
     expect(telemetryEvents()).toEqual([])
   })
 
+  it('每一站在点「继续」离开时记一次完成（step_id = 站名），同一站只记一次；收尾记 done', () => {
+    setTelemetryEnabled(true)
+    runTutorialEntry('picker')
+    calls = []
+    for (const st of ['data', 'figure', 'refine', 'figure', 'assistant', 'export']) storyStationDone(st)
+    finishStory('data')
+    const steps = telemetryEvents()
+      .filter((e) => e.event === 'tutorial_step_completed')
+      .map((e) => e.properties)
+    expect(steps).toEqual(
+      ['data', 'figure', 'refine', 'assistant', 'export', 'done'].map((step_id) => ({ step_id, tutorial_version: ONBOARDING_FLOW_VERSION })),
+    )
+  })
+
+  it('不在闭集里的站名不发（闭集就是 stepIds.STEP_IDS，与引擎 / 代理的枚举同源）', () => {
+    setTelemetryEnabled(true)
+    runTutorialEntry('picker')
+    calls = []
+    storyStationDone('start')
+    storyStationDone('finish')
+    expect(telemetryEvents().filter((e) => e.event === 'tutorial_step_completed')).toEqual([])
+  })
+
   it('收尾记 done + tutorial_completed；跳过什么都不记', () => {
     setTelemetryEnabled(true)
     runTutorialEntry('picker')

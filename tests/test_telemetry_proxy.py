@@ -530,6 +530,10 @@ def test_client_and_proxy_contracts_match():
                 "add_to_layout",
                 "multi_select_align",
                 "export_canvas",
+                # flow v3 / v4 三步原生教程（ADR 0136），2026-12 换成故事线新手引导（ADR 0229）后只收不发
+                "demo_import",
+                "demo_move_legend",
+                "demo_change_title",
             )
         }
     }
@@ -593,7 +597,7 @@ def test_every_client_event_is_accepted_end_to_end(upstream):
         "project_refresh_completed": {"source": "codex", "changed_bucket": "one"},
         "project_readiness_opened": {"source": "palette", "status_bucket": "mixed"},
         "tutorial_started": {"source": "picker", "tutorial_version": 1},
-        "tutorial_step_completed": {"step_id": "demo_import", "tutorial_version": 3},
+        "tutorial_step_completed": {"step_id": "figure", "tutorial_version": 5},
         "tutorial_completed": {"tutorial_version": 1},
         "context_bar_multi_used": {"action_id": "distribute_h", "selection_size_bucket": "3_5"},
         "document_saved": {"trigger": "autosave", "outcome": "ok"},

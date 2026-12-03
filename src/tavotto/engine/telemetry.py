@@ -228,9 +228,11 @@ EVENTS: dict[str, dict[str, dict]] = {
         "tutorial_version": _int(1000),
     },
     "tutorial_step_completed": {
-        # 2026-10-19（ADR 0136）：三步原生教程；v2 的八个 coachmark 步骤只在代理侧作为
-        # LEGACY 收（已发布的旧客户端还会发），客户端不再发
-        "step_id": _enum("demo_import", "demo_move_legend", "demo_change_title", "done"),
+        # 2026-12（ADR 0229，flow v5）：故事线新手引导，step_id = 站名（与 web/src/lib/onboarding/stepIds.ts 逐字同源）；
+        # v2 的八个 coachmark 步骤与 v3 三步教程的 demo_* 只在代理侧作为 LEGACY 收（已发布的旧客户端还会发），客户端不再发
+        "step_id": _enum(
+            "data", "script", "figure", "open", "refine", "assistant", "export", "done"
+        ),
         "tutorial_version": _int(1000),
     },
     "tutorial_completed": {"tutorial_version": _int(1000)},

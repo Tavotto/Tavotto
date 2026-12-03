@@ -44,6 +44,7 @@ import {
 } from '@/store/documentStore'
 import { ONBOARDING_FLOW_VERSION, type OnboardingStatus, useOnboardingStore } from '@/store/onboardingStore'
 
+import { isStepId } from './stepIds'
 import { useProjectStore, type ProjectState } from '@/store/projectStore'
 import { retryOrFeedback } from '@/store/failureExit'
 import { useUiStore, askConfirm } from '@/store/uiStore'
@@ -430,12 +431,20 @@ export function runTutorialEntry(source: TutorialEntrySource): 'started' | 'resu
 /**
  * 引导里点「继续」离开了一站：头一次（自动弹出、还没开始）就记成开始了这一轮——开始就是一次选择（之后不再自动弹），
  * 记 `tutorial_started`（来源与旧欢迎页「开始」相同：`picker`）。从帮助菜单等入口进来的已经开始过，不重记。
+ * 每一站在这一轮里只记一次完成（`tutorial_step_completed`，step_id = 站名）：返回再走一遍不算又完成了一站；
+ * 精修站「跳过这一步」、返回、整程跳过都不走这里，不补发。
  */
-export function storyStationDone(_station: string): void {
+export function storyStationDone(station: string): void {
   const ob = useOnboardingStore.getState()
-  if (ob.status === 'active') return
-  ob.start()
-  captureTelemetry('tutorial_started', { source: 'picker', tutorial_version: ONBOARDING_FLOW_VERSION })
+  if (ob.status !== 'active') {
+    ob.start()
+    captureTelemetry('tutorial_started', { source: 'picker', tutorial_version: ONBOARDING_FLOW_VERSION })
+  }
+  if (!isStepId(station) || station === 'done') return
+  const now = useOnboardingStore.getState()
+  if (now.completedSteps.includes(station)) return
+  now.markStep(station)
+  captureTelemetry('tutorial_step_completed', { step_id: station, tutorial_version: ONBOARDING_FLOW_VERSION })
 }
 
 /**

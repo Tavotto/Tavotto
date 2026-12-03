@@ -89,7 +89,7 @@ def snapshot(**extra):
         "onboarding": {
             "status": "paused",
             "flow_version": 3,
-            "completed_steps": ["demo_import"],
+            "completed_steps": ["figure"],
             "welcome_seen": True,
             "hint_seen_keys": ["panel_editable", "multi_select"],
         },
@@ -448,7 +448,7 @@ def test_onboarding_summary_survives_the_backend_sanitiser_and_stays_closed():
     assert out["onboarding"] == {
         "status": "paused",
         "flow_version": 3,
-        "completed_steps": ["demo_import"],
+        "completed_steps": ["figure"],
         "welcome_seen": True,
         "hint_seen_keys": ["panel_editable", "multi_select"],
     }
@@ -461,10 +461,10 @@ def test_onboarding_summary_survives_the_backend_sanitiser_and_stays_closed():
     assert SECRET_TITLE not in json.dumps(out, ensure_ascii=False)
     # 长得像技术标识、但不在闭集里的串（`patient_123`）也挡住；闭集内的保留
     sneaky = snapshot()
-    sneaky["onboarding"]["completed_steps"] = ["patient_123", "demo_import", 7, None]
+    sneaky["onboarding"]["completed_steps"] = ["patient_123", "figure", 7, None]
     sneaky["onboarding"]["hint_seen_keys"] = ["secret_codename", "multi_select"]
     out = dfe.sanitize_snapshot(sneaky, _redact)
-    assert out["onboarding"]["completed_steps"] == ["demo_import"]
+    assert out["onboarding"]["completed_steps"] == ["figure"]
     assert out["onboarding"]["hint_seen_keys"] == ["multi_select"]
     # 老前端不带这一段：整段退化成空值，不抛
     old = snapshot()

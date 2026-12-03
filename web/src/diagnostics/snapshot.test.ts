@@ -96,7 +96,7 @@ describe('onboarding 摘要', () => {
     useOnboardingStore.setState({
       ...ONBOARDING_DEFAULTS,
       status: 'paused',
-      completedSteps: ['demo_import'],
+      completedSteps: ['figure'],
       welcomeSeenAt: 1_760_000_000_000,
       hintSeen: { panel_editable: 1_760_000_000_001, multi_select: 1_760_000_000_002 },
       tutorialProjectId: 'secret-project-id',
@@ -105,7 +105,7 @@ describe('onboarding 摘要', () => {
     expect(snap.onboarding).toEqual({
       status: 'paused',
       flow_version: ONBOARDING_DEFAULTS.flowVersion,
-      completed_steps: ['demo_import'],
+      completed_steps: ['figure'],
       welcome_seen: true,
       hint_seen_keys: ['panel_editable', 'multi_select'],
     })

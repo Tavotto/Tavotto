@@ -10,11 +10,15 @@
  * 就升 `ONBOARDING_FLOW_VERSION`，不要换 id。
  *
  * 2026-10-19（flow v3，ADR 0136）：八步的工作台 coachmark 教程换成三步的原生演示教程
- * （拖入示例脚本 → 拖动图例 → 改标题字号）。旧 id 不复用：迁移把它们滤掉，进行中 /
- * 暂停的用户落到新的第一步，已完成 / 已跳过的用户不被重新打扰。欢迎页与完成页不是
- * 步骤——欢迎页是入口视图，`done` 是完成页（「开始使用」之前的那一屏）。
+ * （`demo_import` / `demo_move_legend` / `demo_change_title`）。
+ *
+ * 2026-12（flow v5，ADR 0229）：换成故事线新手引导，步骤 id = 引导的**站名**（`components/onboarding/story/storyModel` 的
+ * `Station`）：数据路 data → figure → refine → assistant → export，脚本路 script → open → refine → assistant → export，
+ * 两条路共用后三站；`done` = 走到收尾页。两条路是二选一，这张表是闭集、不是一条线性顺序。
+ * v3 的 demo_* 不复用：迁移把它们滤掉（flow v5 的迁移本就把所有旧状态回到新手态）；遥测代理把它们登记为只收不发的旧值。
+ * **遥测的 `tutorial_step_completed.step_id` 与这张表逐字同源**（`engine/telemetry.py`、代理契约，`tests/test_telemetry_integrations.py` 看护）。
  */
-export const STEP_IDS = ['demo_import', 'demo_move_legend', 'demo_change_title', 'done'] as const
+export const STEP_IDS = ['data', 'script', 'figure', 'open', 'refine', 'assistant', 'export', 'done'] as const
 
 export type StepId = (typeof STEP_IDS)[number]
 

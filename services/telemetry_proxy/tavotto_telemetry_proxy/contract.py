@@ -47,7 +47,9 @@ AUTO_PROPS: dict[str, dict] = {
 LEGACY_ENUM_VALUES: dict[str, dict[str, tuple[str, ...]]] = {
     # 2026-09-30 教程取消欢迎步骤；0.17.0 及更早的客户端仍会发 welcome。
     # 2026-10-19（ADR 0136）八步 coachmark 教程换成三步原生教程：flow v2 的八个步骤 id
-    # 已发布的客户端仍会发（tutorial_version=2），代理照收；新客户端只发 demo_* 与 done
+    # 已发布的客户端仍会发（tutorial_version=2），代理照收。
+    # 2026-12（ADR 0229，flow v5）三步原生教程换成故事线新手引导：flow v3 / v4 的三个 demo_* 已发布的客户端
+    # 仍会发（tutorial_version=3 / 4），代理照收；新客户端只发站名与 done
     "tutorial_step_completed": {
         "step_id": (
             "welcome",
@@ -59,6 +61,9 @@ LEGACY_ENUM_VALUES: dict[str, dict[str, tuple[str, ...]]] = {
             "add_to_layout",
             "multi_select_align",
             "export_canvas",
+            "demo_import",
+            "demo_move_legend",
+            "demo_change_title",
         )
     },
 }
@@ -514,8 +519,8 @@ EVENTS: dict[str, dict[str, dict]] = {
     "tutorial_step_completed": {
         "step_id": enum(
             # 只收不发：客户端自 2026-09-30 起没有欢迎步骤（不再发 welcome）、自 2026-10-19 起
-            # 没有八步 coachmark 教程（ADR 0136），但代理要服务已发布的旧客户端，删掉它们的教程
-            # 漏斗数据会一直被丢到升级为止。见 LEGACY_ENUM_VALUES；跨侧对拍只放行那张显式清单
+            # 没有八步 coachmark 教程（ADR 0136）、自 2026-12 起没有三步原生教程（ADR 0229），但代理要服务
+            # 已发布的旧客户端，删掉它们的教程漏斗数据会一直被丢到升级为止。见 LEGACY_ENUM_VALUES；跨侧对拍只放行那张显式清单
             "welcome",
             "open_fast_edit",
             "select_text",
@@ -525,10 +530,17 @@ EVENTS: dict[str, dict[str, dict]] = {
             "add_to_layout",
             "multi_select_align",
             "export_canvas",
-            # 当前客户端（flow v3，ADR 0136）
             "demo_import",
             "demo_move_legend",
             "demo_change_title",
+            # 当前客户端（flow v5，ADR 0229）：故事线新手引导的站名 + 收尾
+            "data",
+            "script",
+            "figure",
+            "open",
+            "refine",
+            "assistant",
+            "export",
             "done",
         ),
         "tutorial_version": integer(1000),

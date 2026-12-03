@@ -64,7 +64,7 @@ afterEach(() => {
 const finishedUser = () =>
   useOnboardingStore.setState({
     status: 'completed',
-    completedSteps: ['demo_import'],
+    completedSteps: ['figure'],
     welcomeSeenAt: 111,
     hintSeen: { layout_page_bounds: 5 },
   } as never)

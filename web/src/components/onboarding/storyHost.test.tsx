@@ -111,10 +111,14 @@ describe('什么时候自己出现', () => {
     await click(q('[data-stub-next]'))
     expect(ob().status).toBe('active')
     expect(ob().welcomeSeenAt).toBeTypeOf('number')
-    expect(events()).toEqual([['tutorial_started', { source: 'picker', tutorial_version: ONBOARDING_FLOW_VERSION }]])
-    // 再点「继续」不重复记开始
+    // 开始 + 这一站完成（step_id = 站名）
+    expect(events()).toEqual([
+      ['tutorial_started', { source: 'picker', tutorial_version: ONBOARDING_FLOW_VERSION }],
+      ['tutorial_step_completed', { step_id: 'data', tutorial_version: ONBOARDING_FLOW_VERSION }],
+    ])
+    // 同一站再点「继续」：不重复记开始、也不重复记这一站
     await click(q('[data-stub-next]'))
-    expect(events()).toHaveLength(1)
+    expect(events()).toHaveLength(2)
   })
 
   it('启动时项目就开着：不弹，也不记「做过选择」（顶栏胶囊接手）', async () => {
