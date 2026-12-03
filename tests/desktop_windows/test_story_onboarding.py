@@ -257,17 +257,62 @@ return ok ? st.live : null
 """
 
 
+#: 精修站的取景轨迹（只进日志，用来分清取景为什么拖到图画出来才落定）：舞台缩放胶囊、舞台状态、外层舞台窗口是否已淡入、
+#: 画布上图的屏幕宽度、右栏左缘、有没有钉住的那一帧
+REFINE_TRACE = """
+const f = document.querySelector('iframe[src*="stage=1"]')
+const doc = f && f.contentDocument
+const win = document.querySelector('[data-story-window]')
+const st = window.__dwStage || {}
+const zoom = doc && ((doc.querySelector('[data-zoom-menu]') || {}).textContent || '').match(/(\\d+)%/)
+const objs = doc ? [...doc.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => Math.round(e.getBoundingClientRect().width)).join('/') : ''
+const ins = doc && doc.querySelector('[data-inspector-panel]')
+return [
+  'z=' + (zoom ? zoom[1] : '-'),
+  'live=' + st.live,
+  'shown=' + (win ? win.style.opacity !== '0' : '-'),
+  'figW=' + objs,
+  'insL=' + (ins ? Math.round(ins.getBoundingClientRect().left) : '-'),
+  'hold=' + !!(doc && doc.querySelector('[data-stage-figure-hold]')),
+].join(' ')
+"""
+
+
 def _wait_refine_figure(d) -> None:
+    """等精修站舞台的图画出来（最多 `REFINE_FIGURE_WAIT_S` 秒，超时只记日志）；途中按约 100 ms 一次记下取景轨迹的每一次变化。"""
     started = time.monotonic()
-    try:
-        live = d.wait_js(REFINE_FIGURE, timeout=REFINE_FIGURE_WAIT_S, what="精修站舞台的图画出来")
+    trace: list[str] = []
+    last = None
+    live = None
+    while time.monotonic() - started < REFINE_FIGURE_WAIT_S:
+        try:
+            line = d.js(REFINE_TRACE)
+            live = d.js(REFINE_FIGURE)
+        except Exception as e:  # noqa: BLE001 - 只是取证
+            line, live = f"<js 出错 {e!r}>", None
+        if line != last:
+            trace.append(f"{time.monotonic() - started:5.2f}s {line}")
+            last = line
+        if live:
+            break
+        time.sleep(0.1)
+    print("[story-onboarding] 精修站取景轨迹：\n  " + "\n  ".join(trace))
+    if live:
         print(
             f"[story-onboarding] 精修站舞台的图 {time.monotonic() - started:.1f} s 后画出来（舞台 {STAGE_LABEL.get(live, live)}）"
         )
-    except TimeoutError:
+    else:
         print(
             f"[story-onboarding] 精修站等了 {REFINE_FIGURE_WAIT_S:.0f} s 舞台的图仍没画出来（不判红）"
         )
+    # 画出来之后再看 1.5 s：取景若还在落定后变（缩一下 / 挪一下），轨迹里会多出几行
+    end = time.monotonic() + 1.5
+    while time.monotonic() < end:
+        line = d.js(REFINE_TRACE)
+        if line != last:
+            print(f"[story-onboarding]   +{time.monotonic() - started:5.2f}s {line}")
+            last = line
+        time.sleep(0.1)
 
 
 #: 助手站截图前等连接区第一层出现至少两行（能力表到了）的上限：超时不判红，只记日志
