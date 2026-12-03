@@ -9,7 +9,7 @@ import type { Page, Request } from '@playwright/test'
  *   * 升级的老用户（v4 三步教程已完成）被迁回新手态，同样自动出现一次；
  *   * 数据路从头走到收尾（舞台副本掐断 → 离线快照退路）：收尾主按钮做真实的第一步（浏览器里是目录浏览器），
  *     期间没有打开用户项目 / 示例项目的请求，最近列表不变；
- *   * 接引擎的精修：舞台开出示例副本，改纵轴标题后真重画，左栏换成「已补全单位」；
+ *   * 接引擎的精修：舞台开出示例副本，改纵轴标题后真重画，左栏换成「已补全单位」；浏览器里开着会话认证时舞台同样接得上；
  *   * 真实布局：1024×680 + 减少动态效果下每一站的主按钮不用滚动就看得见，左栏不横向溢出，切站时站名线路与内容区不上下跳；
  *   * axe：第一站与助手站无 critical / serious。
  */
@@ -152,6 +152,25 @@ test('接引擎的精修：舞台开出示例副本，改纵轴标题后真重�
   await rendered
   await expect(page.locator('[data-story-step] h1')).toContainText('已补全单位', { timeout: 30_000 })
   await expect(next(page)).toBeEnabled()
+})
+
+test('浏览器里打开的完整应用（开着会话认证）：舞台 iframe、会话 cookie 与副本端点都正常，精修接上引擎', async ({ app, page }) => {
+  test.setTimeout(240_000)
+  const a = await app({ noProject: true, auth: true })
+  const stageStatuses: number[] = []
+  page.on('response', (r) => {
+    if (r.url().includes('/api/onboarding-stage/')) stageStatuses.push(r.status())
+  })
+  await page.goto(a.loginURL!)
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  await page.locator('[data-story-option="data"]').click()
+  await advance(page) // → 出图
+  await advance(page) // → 精修
+  // 舞台 iframe 与外层同源，带着同一份会话 cookie：副本开得出来，画布上真画出了那张图
+  const stage = page.frameLocator('iframe[src*="stage=1"]')
+  await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
+  expect(stageStatuses.length).toBeGreaterThan(0)
+  expect(stageStatuses.every((s) => s === 200), JSON.stringify(stageStatuses)).toBe(true)
 })
 
 test.describe('真实布局：1024×680 + 减少动态效果', () => {
