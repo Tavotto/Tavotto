@@ -54,7 +54,7 @@ order: 150
   引导本身 `components/onboarding/story/`。开始 = 第一站点「继续」（`storyStationDone`，头一次记 `tutorial_started`）；
   收尾主按钮 `finishStory(intent)` 记完成（`done` + `tutorial_completed`）并做真实的第一步，进引导前开着项目的走「回到〈项目名〉」
   （`finishStory(null)`，项目原样开着）；「跳过，直接进入工作台」`leaveStory()`。三步教程的演示层（`demoFigure.json`、生成脚本
-  `gen_tutorial_demo_figure.py`、同源看护 `test_tutorial_demo_figure.py`、Demo*Step / Tutorial* 组件）已删。
+  `gen_tutorial_demo_figure.py`、它的同源看护用例、Demo*Step / Tutorial* 组件）已删。
 * **按任务触发的提示 `layout_page_bounds`（P04，2026-10-20）**：第一次因第二张图进来而**进入多图排版**
   （`store/workspace.startWorkspaceModeSync` 发唯一一枪 `workspace.entered_layout`，无 payload；换文档 / 切画布 / 删光 / 启动恢复
   的切换不发，所以「启动时恢复到 layout」不触发）→ 一条非模态说明「白色纸面就是导出的
