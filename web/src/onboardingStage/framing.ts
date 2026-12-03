@@ -55,38 +55,84 @@ function apply(f: Frame): void {
   useViewportStore.setState({ zoom: f.zoom, panX: f.panX, panY: f.panY, readoutZoom: f.zoom, readoutRolls: false, fitted: false, tweening: false })
 }
 
+/** 复核的容差：新目标与此刻视口的缩放相差不到 1%、平移相差不到 2px，就当同一个取景、不再设（不产生肉眼可见的第二次变化） */
+export const RECHECK_ZOOM = 0.01
+export const RECHECK_PAN_PX = 2
+function sameFrame(a: Frame, b: { zoom: number; panX: number; panY: number }): boolean {
+  return Math.abs(a.zoom - b.zoom) <= RECHECK_ZOOM * b.zoom && Math.abs(a.panX - b.panX) <= RECHECK_PAN_PX && Math.abs(a.panY - b.panY) <= RECHECK_PAN_PX
+}
+
+/** 按此刻的几何量一次、算一次目标（量不到回 null） */
+function measureTarget(region: () => Box | null): Frame | null {
+  const r = region()
+  const fig = figureRect()
+  const stage = document.querySelector('[data-canvas-stage]')?.getBoundingClientRect()
+  if (!r || !fig || !stage) return null
+  const { zoom, panX, panY } = useViewportStore.getState()
+  const world = { x: (fig.left - stage.left - panX) / zoom, y: (fig.top - stage.top - panY) / zoom, w: fig.width / zoom, h: fig.height / zoom }
+  return frameTarget(world, r)
+}
+
 /**
  * 等可视区尺寸停止变化（`quietMs` 内没有变化）后量一次、算一次、设上，然后回调 `done`。返回取消函数。
  * 量的是图此刻在屏幕上的外框，按此刻的视口换算回世界坐标（只量一次，不跟着动画追）。
+ *
+ * `eager`（精修那几刻）：不等落定——一开始、以及可视区每变一次，都按此刻的几何当场设上目标：画布一直就在精修站的取景上，
+ * 不先停在「适应」那一档、落定（或外层 1.6 s 兜底淡入）之后再缩一下（Lab 打包版 Windows 实测进站 177%、几秒后 142%）。
+ * 落定那一次是复核：与此刻视口差不到 1%（`RECHECK_ZOOM` / `RECHECK_PAN_PX`）就不再设。
  */
-export function frameWhenSettled(region: () => Box | null, done?: () => void, quietMs = 150): () => void {
+export function frameWhenSettled(
+  region: () => Box | null,
+  done?: () => void,
+  quietMs = 150,
+  opts: { eager?: boolean } = {},
+): () => void {
   let timer = 0
+  let frame = 0
   let alive = true
+  // 落定之前每一帧都按这一帧排好的 DOM 量一次、跟上（右栏展开、镜头换段时可视区与右栏的外框一帧帧在变，store 里的可视区尺寸
+  // 不一定每帧都报；只在它变时量会落后，慢机器上外层 1.6 s 兜底淡入时正好露出落后的那一档）。落定（`settle`）之后停
+  let settled = false
+  const eagerly = () => {
+    if (!opts.eager || settled) return
+    cancelAnimationFrame(frame)
+    frame = requestAnimationFrame(() => {
+      if (!alive || settled) return
+      const f = measureTarget(region)
+      if (f && !sameFrame(f, useViewportStore.getState())) apply(f)
+      eagerly()
+    })
+  }
   const settle = () => {
     window.clearTimeout(timer)
     timer = window.setTimeout(() => {
       if (!alive) return
-      const r = region()
-      const fig = figureRect()
-      const stage = document.querySelector('[data-canvas-stage]')?.getBoundingClientRect()
-      if (!r || !fig || !stage) {
+      const f = measureTarget(region)
+      if (!f) {
         settle()
         return
       }
-      const { zoom, panX, panY } = useViewportStore.getState()
-      const world = { x: (fig.left - stage.left - panX) / zoom, y: (fig.top - stage.top - panY) / zoom, w: fig.width / zoom, h: fig.height / zoom }
-      apply(frameTarget(world, r))
+      if (current === null || !sameFrame(f, useViewportStore.getState())) apply(f)
+      settled = true
+      cancelAnimationFrame(frame)
       done?.()
     }, quietMs)
   }
-  // 可视区尺寸每变一次重新计时（右栏展开、镜头换段时它会连续变化一阵）
+  // 可视区尺寸每变一次重新计时（右栏展开、镜头换段时它会连续变化一阵）；`eager` 时当场先按此刻的几何设上
   const off = useViewportStore.subscribe((st, prev) => {
-    if (st.viewW !== prev.viewW || st.viewH !== prev.viewH) settle()
+    if (st.viewW !== prev.viewW || st.viewH !== prev.viewH) {
+      // 落定之后可视区又变了（慢机器上右栏晚一拍才展开）：重新逐帧跟上，直到再次落定
+      settled = false
+      eagerly()
+      settle()
+    }
   })
+  eagerly()
   settle()
   return () => {
     alive = false
     window.clearTimeout(timer)
+    cancelAnimationFrame(frame)
     off()
   }
 }

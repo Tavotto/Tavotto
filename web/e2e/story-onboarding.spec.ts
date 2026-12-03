@@ -238,6 +238,51 @@ test('精修站接引擎那一拍：渲染慢时画布上一直是图（快照�
   expect([...new Set(gaps)], `出现过 ${gaps.length} 次`).toEqual([])
 })
 
+test('精修站从淡入起缩放不变：舞台按精修站的目标逐帧取景，不先停在「适应」那一档、几秒后再缩一下（引擎压慢）', async ({ app, page }) => {
+  test.setTimeout(240_000)
+  await page.setViewportSize({ width: 1024, height: 688 })
+  // 舞台页每 20 ms 记一次缩放胶囊；外层记精修站舞台窗口淡入（不再是透明）的时刻。两边同一台机器的 Date.now()
+  await page.addInitScript(() => {
+    const w = window as unknown as { __z: [number, number][]; __vis: number | null }
+    if (location.search.includes('stage=1')) {
+      w.__z = []
+      setInterval(() => {
+        const z = (document.querySelector('[data-zoom-menu]')?.textContent ?? '').match(/(\d+)%/)?.[1]
+        if (z) w.__z.push([Date.now(), Number(z)])
+      }, 20)
+      return
+    }
+    w.__vis = null
+    setInterval(() => {
+      const win = document.querySelector<HTMLElement>('[data-story-window]')
+      const step = document.querySelector('[data-story-step]')?.getAttribute('data-story-step')
+      if (w.__vis == null && step === 'refine' && win && win.style.opacity !== '0') w.__vis = Date.now()
+    }, 10)
+  })
+  const a = await app({ noProject: true })
+  const slow = (ms: number) => (r: Route) => setTimeout(() => void r.continue().catch(() => undefined), ms)
+  await page.route('**/api/onboarding-stage/open', slow(1500))
+  await page.route(/\/api\/(engine|runtime)\//, slow(1500))
+  await page.goto(a.baseURL)
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  await page.locator('[data-story-option="data"]').click()
+  await advance(page) // → 出图
+  await advance(page) // → 精修
+  const stage = page.frameLocator('iframe[src*="stage=1"]')
+  // 副本的图画出来（纵轴标题是真引擎画的那一份）之后再看一会儿
+  await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
+  await expect(stage.locator('[data-stage-figure-hold]')).toHaveCount(0, { timeout: 10_000 })
+  await page.waitForTimeout(1000)
+  const vis = await page.evaluate(() => (window as unknown as { __vis: number | null }).__vis)
+  expect(vis, '精修站的舞台窗口淡入了').not.toBeNull()
+  const frame = page.frames().find((f) => f.url().includes('stage=1'))!
+  const zs = (await frame.evaluate(() => (window as unknown as { __z: [number, number][] }).__z)).filter(([t]) => t >= vis!).map(([, z]) => z)
+  expect(zs.length).toBeGreaterThan(10)
+  const last = zs.at(-1)!
+  // 读数是取整的百分比：容 2%（落定复核的容差是 1%，读数取整再多 1 档）
+  expect([...new Set(zs.filter((z) => Math.abs(z - last) > last * 0.02))], `淡入之后的缩放：${[...new Set(zs)].join(' → ')}`).toEqual([])
+})
+
 test.describe('真实布局：1024×680 + 减少动态效果', () => {
   test.use({ viewport: { width: 1024, height: 680 }, contextOptions: { reducedMotion: 'reduce' } })
 
