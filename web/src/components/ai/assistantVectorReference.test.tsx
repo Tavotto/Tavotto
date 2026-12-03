@@ -121,6 +121,38 @@ afterEach(async () => {
 })
 
 describe('矢量助手的参考图', () => {
+  it('MIME 为空的 PNG / JPEG 照样收（按文件头认）；GIF / SVG / 文本不收', async () => {
+    await mount()
+    await drop([new File([PNG], 'blank-type.png', { type: '' })])
+    expect(qa('[data-ai-vector-ref] [data-ai-attach-chip]')).toHaveLength(1)
+    await act(async () => q<HTMLElement>('[data-ai-attach-remove]')!.click())
+    await drop([new File(['GIF89a....'], 'a.gif', { type: 'image/gif' }), new File(['<svg xmlns="http://www.w3.org/2000/svg"/>'], 'a.svg', { type: 'image/svg+xml' }), csv()])
+    expect(q('[data-ai-vector-ref]')).toBeNull()
+  })
+
+  it('选中矢量对象时附图、再取消选择而画布上只有一个脚本子图（目标回落到它）：不再停在参考图模式，输入框与发送走同一个分支', async () => {
+    useDocumentStore.setState((s) => ({
+      doc: {
+        ...s.doc,
+        objects: [
+          { id: 'p1', type: 'panel', x: 0, y: 0, w: 100, h: 75, fileId: 'Fig1.pdf', fileKind: 'pdf', nativeW: 100, nativeH: 75, name: 'Fig1.pdf', script: 'p1.py', overrides: [] },
+          { id: 't1', type: 'text', x: 5, y: 5, w: 20, h: 5, text: 'A', sizePt: 8, bold: false, align: 'left', color: '#000000' },
+        ],
+      },
+    }) as never)
+    useSelectionStore.setState({ ids: ['t1'] } as never)
+    await mount()
+    await drop([png()])
+    await typeText('这是矢量助手的话')
+    expect(qa('[data-ai-vector-ref]')).toHaveLength(1)
+    await act(async () => useSelectionStore.setState({ ids: [] } as never))
+    await settle()
+    // 目标回落到脚本子图：输入框显示的是脚本改图的草稿（不是矢量助手那句），参考图卡不画，也不在矢量请求里带图
+    expect(q<HTMLTextAreaElement>('[data-ai-input]')!.value).not.toBe('这是矢量助手的话')
+    expect(q('[data-ai-vector-ref]')).toBeNull()
+    expect(createVectorEditPlan).not.toHaveBeenCalled()
+  })
+
   it('已附参考图：上方空状态整块隐藏、焦点进输入框；去掉附件后（没选对象）空状态回来', async () => {
     await mount()
     expect(host.textContent).toContain('选中一张可编辑的图')

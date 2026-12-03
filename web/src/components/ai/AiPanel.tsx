@@ -44,7 +44,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { attachTargetKey, useAiAttachStore, type AddSummary, type AttachItem } from '@/store/aiAttachStore'
 import { AttachPreviewCard } from './AttachCards'
 import { findSightedChoice, modelSeesNothing } from '@/lib/aiVision'
-import { ATTACH_MAX, prepareAttachment } from '@/lib/aiAttachments'
+import { ATTACH_MAX, prepareAttachment, sniffImageMime } from '@/lib/aiAttachments'
 import { cp } from '@/components/changePlan/changePlanModel'
 import { dropZoneClass } from '../ui/dropZone'
 import { usePanelDisplayManifest } from '@/store/renderStore'
@@ -378,10 +378,13 @@ function AssistantPanelBody() {
   /** 矢量助手收参考图：只取第一张图片（其余的、非图片的一律不收）；已有一张就换成新的并说一句。读不了的说一句、不改现有的 */
   const addVectorRef = (files: File[]) => {
     if (!vectorAssistantOn || files.length === 0) return
-    const image = files.find((f) => f.type.startsWith('image/'))
-    if (!image) return
     const ticket = ++vrefSeq.current
     void (async () => {
+      // 按**文件头**认位图（PNG / JPEG / WebP），不信 `File.type`（拖入 / 粘贴的 MIME 可能是空的）；GIF / SVG / PDF / 其它文件不收
+      const rasters: File[] = []
+      for (const f of files) if (await isReferenceRaster(f)) rasters.push(f)
+      const image = rasters[0]
+      if (!image) return
       let got: { b64: string; item: AttachItem } | null = null
       try {
         const prepared = await prepareAttachment(image)
@@ -398,7 +401,7 @@ function AssistantPanelBody() {
         return
       }
       // 换图（原来就有一张），或这次拖进来不止一张：只参照一张，说一句
-      setVrefNote(vref || files.filter((f) => f.type.startsWith('image/')).length > 1 ? 'replaced' : null)
+      setVrefNote(vref || rasters.length > 1 ? 'replaced' : null)
       setVref(got)
     })()
   }
@@ -437,7 +440,8 @@ function AssistantPanelBody() {
   // 矢量助手的参考图：**只认一张**，只活在页面内存里（不走 ADR 0175 的暂存端点——那条会落盘）；发送时随这一次请求带过去，发完就丢
   const [vref, setVref] = useState<{ b64: string; item: AttachItem } | null>(null)
   const [vrefNote, setVrefNote] = useState<'replaced' | 'unreadable' | null>(null)
-  const vmode = (vectorSel.length > 0 || !!vref) && changePlanEnabled(caps) && !engineTransport()
+  // 有目标图（含回落到画布上唯一的可编辑面板）时就是脚本改图：留着的参考图不让 `vmode` 为真——输入框显示的与 `send()` 走的必须是同一个分支
+  const vmode = (vectorSel.length > 0 || (!panel && !!vref)) && changePlanEnabled(caps) && !engineTransport()
   // 发起这条请求的图已不在画布上（删了 / 换了图）：仍要显示、仍能查询结果，只是说明一句来源不在了
   const sourceGone =
     !!submission && !docObjects.some((o) => o.type === 'panel' && (o as PanelObject).fileId === submission.fileId)
@@ -1295,6 +1299,16 @@ function SendStopGlyph({ stop, busy }: { stop: boolean; busy: boolean }) {
 const NO_REFS: readonly AttachItem[] = []
 
 /** 一次加文件的结局 → 至多一句话（没有任何一种结局会卡住发送）；非图片的文件静默忽略 */
+/** 参考图只收位图（后端 `referenceimage` 认 PNG / JPEG / WebP 位图）：按文件头判，不看 `File.type` / 后缀 */
+async function isReferenceRaster(file: File): Promise<boolean> {
+  try {
+    const mime = sniffImageMime(new Uint8Array(await file.slice(0, 16).arrayBuffer()))
+    return mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/webp'
+  } catch {
+    return false
+  }
+}
+
 /** Blob → base64 文字（不带 `data:` 头）；读不了就抛 */
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
