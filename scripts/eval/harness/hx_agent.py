@@ -3,6 +3,9 @@
     TAVOTTO_FONTS_DIR=<批准字体目录> PYTHON=<带 matplotlib / numpy 的解释器> EVAL_RESULTS=results/<日期-标签> \\
     python scripts/eval/harness/hx_agent.py run [--only 题号[,题号…]] [--timeout 600]
     python scripts/eval/harness/hx_agent.py list-tools      # 起一次 MCP，列出模型此刻看得到的 tavotto_* 工具
+    python scripts/eval/harness/hx_agent.py probe-image     # 看图探测：模型经 opencode 收不收得到 render 回的图
+    python scripts/eval/harness/hx_agent.py rescore         # 不重跑模型：用已存的日志 + 临时项目重新评分
+    python scripts/eval/harness/hx_agent.py sheet [--out 图.png]   # 总览拼图（每题最终图；B 题参考图 | 成品）
 
 纪律（沿用 `scripts/eval/vector_edit`）：
 * 凭据走 opencode 自己的登录（`opencode auth`），这里**不读任何密钥**，进程环境里的相关变量名一律摘掉；
@@ -642,6 +645,75 @@ def cmd_probe_image(_a) -> int:
     return 0
 
 
+def cmd_sheet(a) -> int:
+    """总览拼图：每题最终排版渲染一格（写题号 + F1 / IoU）；B 题左参考图、右成品。读 `RESULTS/Agent.jsonl` 与 `SCRATCH` 里各题的临时项目
+    （项目目录没了就跳过那一格）。输出 `--out`（缺省 `RESULTS/overview.png`）。"""
+    import io
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    from tavotto.engine import layoutannotate as la
+
+    rows = [
+        json.loads(x)
+        for x in (RESULTS / "Agent.jsonl").read_text(encoding="utf-8").splitlines()
+        if x.strip()
+    ]
+    corpus = load_corpus()
+    tasks = {t["id"]: t for t in corpus["tasks"]}
+    refs = {r["id"]: r for r in corpus["refs"]}
+    fonts = Path(os.environ.get("TAVOTTO_FONTS_DIR", "")) / "noto" / "NotoSansSC-Regular.otf"
+    font = ImageFont.truetype(str(fonts), 16) if fonts.is_file() else ImageFont.load_default()
+    w, h = 480, 320
+
+    def result_img(tid: str):
+        proj = SCRATCH / tid / "project"
+        if not proj.is_dir():
+            return None
+        out = la.render(proj, LAYOUT, lambda *_a, **_k: None, {}, region="page", max_px=w * 2)
+        im = Image.open(io.BytesIO(out["png"])).convert("RGB")
+        im.thumbnail((w, h))
+        return im
+
+    def tile(im, caption: str):
+        t = Image.new("RGB", (w, h + 26), "white")
+        if im is not None:
+            t.paste(im, ((w - im.width) // 2, 0))
+        d = ImageDraw.Draw(t)
+        d.text((6, h + 3), caption, fill="black", font=font)
+        d.rectangle([0, 0, w - 1, h + 25], outline="#cccccc")
+        return t
+
+    def cap(r: dict, extra: str = "") -> str:
+        sc = r.get("score") or {}
+        return f"{r['id']}  F1={(sc.get('composition') or {}).get('f1', 'n/a')} IoU={(sc.get('shape') or {}).get('edge_iou', 'n/a')}{extra}"
+
+    tiles = [tile(result_img(r["id"]), cap(r)) for r in rows if r["id"].startswith("A")]
+    sheet = []
+    for i in range(0, len(tiles), 2):
+        row = Image.new("RGB", (2 * w + 10, h + 26), "white")
+        for j, t in enumerate(tiles[i : i + 2]):
+            row.paste(t, (j * (w + 10), 0))
+        sheet.append(row)
+    for r in (x for x in rows if x["id"].startswith("B")):
+        ref = refs[tasks[r["id"]]["ref"]]
+        ri = Image.open(HERE / ref["png"]).convert("RGB")
+        ri.thumbnail((w, h))
+        row = Image.new("RGB", (2 * w + 10, h + 26), "white")
+        row.paste(tile(ri, f"{r['id']}  参考图（{ref.get('style', 'native')}）"), (0, 0))
+        row.paste(tile(result_img(r["id"]), cap(r, "  成品")), (w + 10, 0))
+        sheet.append(row)
+    total = Image.new("RGB", (2 * w + 10, sum(x.height + 10 for x in sheet)), "white")
+    y = 0
+    for x in sheet:
+        total.paste(x, (0, y))
+        y += x.height + 10
+    out = Path(a.out) if a.out else RESULTS / "overview.png"
+    total.save(out)
+    print(out, total.size)
+    return 0
+
+
 def cmd_list_tools(_a) -> int:
     import tempfile
 
@@ -671,6 +743,8 @@ def main() -> int:
     )
     sub.add_parser("list-tools")
     sub.add_parser("rescore")
+    sh = sub.add_parser("sheet")
+    sh.add_argument("--out")
     sub.add_parser("probe-image")
     a = ap.parse_args()
     return {
@@ -678,6 +752,7 @@ def main() -> int:
         "list-tools": cmd_list_tools,
         "probe-image": cmd_probe_image,
         "rescore": cmd_rescore,
+        "sheet": cmd_sheet,
     }[a.cmd](a)
 
 
