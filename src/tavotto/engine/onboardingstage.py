@@ -62,10 +62,16 @@ ENV_TRIGGER = "onboarding_stage"
 OWNER_FILE = ".owner.json"
 #: 属主记录的年龄上限：超过就当无主（进程号会被复用；一次引导走不了这么久）
 OWNER_MAX_AGE_S = 12 * 3600.0
-#: 复制中的临时目录（`.<模板>-<随机>.tmp`）在「建目录」与「写属主」之间有一瞬没有属主：这么新的无主临时目录按
+#: 复制中的临时目录（`.<随机>.tmp`）在「建目录」与「写属主」之间有一瞬没有属主：这么新的无主临时目录按
 #: 「别人正在建」对待，不删、算忙；超过这个年龄还无主的是崩溃留下的，照旧清掉
 TMP_GRACE_S = 60.0
-_TMP_NAME = re.compile(r"^\.[a-z_]+-[0-9a-f]{8}\.tmp$")
+#: 临时目录名：`.<随机>.tmp`——不带模板名，比改名后的 `<模板>-<短 id>/` 短，最长的那条路径由最终位置决定
+#: （Windows 260 字符上限，见 `MAX_PATH_CHARS`）。旧版的 `.<模板>-<随机>.tmp` 也认，崩溃留下的照样清
+_TMP_NAME = re.compile(r"^\.(?:[a-z_]+-)?[0-9a-f]{8}\.tmp$")
+#: Windows 没开长路径（注册表 `LongPathsEnabled`）时一条路径最多这么多字符（MAX_PATH 260 含结尾的 NUL）。
+#: 副本里最深的是图快照（`tavottofile/figure_snapshots/snapshots/<64 位十六进制>.json`）：数据目录很深时整条超限，
+#: 复制会半途失败，打开之后读快照也会失败——复制前先量，超了就不建（前端退回离线快照），日志里写明
+MAX_PATH_CHARS = 259
 
 
 #: 逃生口（ADR 0229）：设成 "1" 时引导不碰引擎——open / suggest 一律回「不可用」，前端整程走离线快照版；
@@ -260,7 +266,15 @@ def prepare_copy(name: object) -> tuple[str, Path]:
     project_dir = copy_path(name, token)
     slot = project_dir.parent
     root = stage_root()
-    tmp = root / f".{name}-{secrets.token_hex(4)}.tmp"
+    tmp = root / f".{secrets.token_hex(4)}.tmp"
+    limit = _path_limit()
+    if limit is not None:
+        longest = max(_longest_target(src, tmp), _longest_target(src, slot))
+        if longest > limit:
+            raise StageError(
+                "stage_copy_failed",
+                f"path_too_long: longest_target={longest} > {limit}（Windows 未开长路径）",
+            )
     try:
         root.mkdir(parents=True, exist_ok=True)
         tmp.mkdir()
@@ -287,8 +301,24 @@ def prepare_copy(name: object) -> tuple[str, Path]:
     return token, project_dir
 
 
+def _path_limit() -> int | None:
+    """这台机器上一条路径最多多少字符：Windows 且没开长路径 → `MAX_PATH_CHARS`；别的（含开了长路径）→ None（不量）。"""
+    if os.name != "nt":
+        return None
+    try:
+        import winreg
+
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem"
+        ) as k:
+            enabled, _ = winreg.QueryValueEx(k, "LongPathsEnabled")
+    except OSError:
+        enabled = 0
+    return None if enabled == 1 else MAX_PATH_CHARS
+
+
 def _longest_target(src: Path, tmp: Path) -> int:
-    """把模板复制进 `tmp` 时最长的那条目标路径有多少字符（排查 Windows 的 260 字符上限用）。量不了回 -1。"""
+    """把模板复制进 `tmp`（临时目录或最终的 `<模板>-<短 id>/`）时最长的那条目标路径有多少字符。量不了回 -1。"""
     try:
         rel = max((len(str(p.relative_to(src))) for p in src.rglob("*")), default=0)
     except OSError:

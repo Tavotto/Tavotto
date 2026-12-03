@@ -4813,3 +4813,30 @@ def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_viola
         appmod._register_native_capture(tmp_path, "fig.R", ["plot"])
     assert calls["n"] == 1
     monkeypatch.setattr(atomicio.os, "replace", real_replace)
+
+
+# --- 新手引导副本：Windows 260 字符路径上限（ADR 0229；Lab 2026-12-03 源码直跑 38/59 红、真窗口全程离线）------
+def test_onboarding_stage_copy_fits_windows_max_path_under_a_typical_data_dir():
+    """没开长路径的 Windows 上一条路径最多 259 字符。副本里最深的是图快照（`tavottofile/figure_snapshots/snapshots/
+    <64 位十六进制>.json`），整条 = 数据目录 + `onboarding_stage\\<模板>-<短 id>\\kinetics\\` + 模板里的相对路径。
+    真实的数据目录 `%LOCALAPPDATA%\\Tavotto`（用户名按 32 字符算，Windows 本地账户名的上限之外再放宽）加上最深那条
+    至少还要留 24 字符余量；临时目录名不比最终目录名长（最深那条由最终位置决定），复制前要先量（`_path_limit`）。
+
+    结构性断言，非 Windows 上照样跑：模板加深一层、文件名变长、布局多一层，这里先红。"""
+    from tavotto.engine import onboardingstage as st
+
+    data_dir = PureWindowsPath("C:/Users") / ("u" * 32) / "AppData" / "Local" / "Tavotto"
+    for name in st.TEMPLATES:
+        src = st.template_dir(name)
+        deepest = max(
+            (PureWindowsPath(*p.relative_to(src).parts) for p in src.rglob("*")),
+            key=lambda p: len(str(p)),
+        )
+        final = data_dir / "onboarding_stage" / f"{name}-0123abcd" / st.PROJECT_DIRNAME / deepest
+        assert len(str(final)) + 24 <= st.MAX_PATH_CHARS, (name, len(str(final)), str(deepest))
+        assert len(".0123abcd.tmp") <= len(f"{name}-0123abcd")
+    src = Path(st.__file__).read_text(encoding="utf-8")
+    body = src[src.index("def prepare_copy(") :]
+    assert body.index("_path_limit()") < body.index("shutil.copytree("), (
+        "prepare_copy 要在复制之前量路径长度（超限时不建、日志写明），不能等复制半途失败"
+    )

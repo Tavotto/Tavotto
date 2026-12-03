@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import threading
 import time
 from pathlib import Path
@@ -33,12 +34,25 @@ from tavotto.engine import (
 
 @pytest.fixture
 def data_dir(tmp_path, monkeypatch):
-    """数据目录按用例隔离；app 里 import 时算好的常量一并指过来（同 `tests/test_tutorial.py`）。"""
-    d = tmp_path / "data"
+    """数据目录按用例隔离；app 里 import 时算好的常量一并指过来（同 `tests/test_tutorial.py`）。
+
+    Windows：pytest 的 tmp_path（`…\\Temp\\pytest-of-<用户>\\pytest-N\\<用例名>0\\`）本身就有一百多字符，副本里最深的图快照
+    再加一百五十多字符就过了 260 字符上限（没开长路径的机器）——那是测试目录太深，不是产品的数据目录。这里换到
+    %TEMP% 下一个短目录，长度与真实的 `%LOCALAPPDATA%\\Tavotto` 同一量级；路径超限本身由 `test_a_too_long_path_*` 用例覆盖。"""
+    short = None
+    if os.name == "nt":
+        import tempfile
+
+        short = Path(tempfile.mkdtemp(prefix="tvs"))
+        d = short / "data"
+    else:
+        d = tmp_path / "data"
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(d))
     monkeypatch.setattr(m, "AUTOSAVE_DIR", d / "layouts" / "_autosave")
     monkeypatch.setattr(m, "BAKED_DIR", d / "baked_overrides")
-    return d
+    yield d
+    if short is not None:
+        shutil.rmtree(short, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)
@@ -347,6 +361,34 @@ def test_a_failed_copy_leaves_no_half_copy(client, data_dir, monkeypatch):
     assert m.PROJECTS == {}
 
 
+def test_a_too_long_path_is_refused_before_copying_and_logged(
+    client, data_dir, monkeypatch, caplog
+):
+    """Windows 没开长路径、数据目录又很深：复制前就量出最深那条超过上限，不建任何东西、日志写明（前端退回离线快照）。"""
+    monkeypatch.setattr(st, "_path_limit", lambda: 60)
+    copied: list[str] = []
+    monkeypatch.setattr(st.shutil, "copytree", lambda *a, **k: copied.append("x"))
+    with caplog.at_level("WARNING"):
+        resp = _open(client)
+    assert resp.status_code == 500 and resp.get_json()["code"] == "stage_copy_failed"
+    assert copied == []
+    root = data_dir / "onboarding_stage"
+    assert not root.exists() or list(root.iterdir()) == []
+    assert "path_too_long" in "\n".join(r.getMessage() for r in caplog.records)
+
+
+def test_the_temp_dir_is_never_longer_than_the_final_copy_dir():
+    """临时目录名（`.<随机>.tmp`）不比最终的 `<模板>-<短 id>` 长：最深那条路径由最终位置决定，量一次就够。"""
+    for name in st.TEMPLATES:
+        assert len(".0123abcd.tmp") <= len(f"{name}-0123abcd")
+    assert st._TMP_NAME.match(".0123abcd.tmp") and st._TMP_NAME.match(".line_band-0123abcd.tmp")
+
+
+def test_the_path_limit_only_applies_on_windows_without_long_paths(monkeypatch):
+    if os.name != "nt":
+        assert st._path_limit() is None
+
+
 def test_a_failed_copy_logs_the_real_cause_but_does_not_return_it(
     client, data_dir, monkeypatch, caplog
 ):
@@ -576,7 +618,7 @@ def test_startup_sweep_drops_settings_a_killed_process_left_for_its_copy(client,
 
 def _copy_in_progress(data_dir: Path, owner: int | None, age: float = 0.0) -> Path:
     """另一个进程正在复制的临时目录：属主已写（或还没写）、项目只复制了一半。"""
-    tmp = data_dir / "onboarding_stage" / ".line_band-0123abcd.tmp"
+    tmp = data_dir / "onboarding_stage" / ".0123abcd.tmp"
     (tmp / "kinetics").mkdir(parents=True)
     (tmp / "kinetics" / "kinetics.csv").write_text("t,x\n")
     if owner is not None:
