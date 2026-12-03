@@ -83,7 +83,7 @@ ITEMS_DOC = (
     "params 里没写的取缺省，超范围回 bad_item 并点名参数与范围。"
     "同一个 add 里的箭头 / 文字 / 形状可以用 `item` 锚点贴到示意图框或图元上（{anchor: {item: {name: 框或图元的 name, point: nw|n|ne|w|center|e|sw|s|se}}, offset_mm?}）；"
     "文字不能压在别的对象上，要贴着放；含示意图框 / 机理图条目的 add 最多 80 条（其余 12 条）。"
-    "graph（通路图，尚未开放）。免费条目（箭头 / 文字 / 括号 / 外框…）也可带 frame / block 进同一个示意图框。"
+    "graph（通路图，尚未开放）。免费条目（箭头 / 文字 / 括号 / 外框…）也可带 frame / block 进同一个示意图框；位置全锚在框或框内条目上的，frame 可省，自动归入（frame: null = 不归）。"
     "名字由引擎按「角色 + 身份」生成并固化，同批重名自动加序号；落地后过可编辑性核对，不过整批不落地（not_editable）。"
 )
 
@@ -504,15 +504,151 @@ class Prepared:
     anchor_ids: dict = field(
         default_factory=dict
     )  # 条目名 → 它落成的对象局部 id（框 / 图元）：免费条目的 `item` 锚点按它查，不靠名字后缀
+    auto_members: list = field(
+        default_factory=list
+    )  # 没写 `frame`、按锚点自动归入本批示意图框的免费条目名（已并进 `free_groups`）
+    canvas_members: dict = field(
+        default_factory=dict
+    )  # 条目名 → 画布上已有的示意图外框线对象：锚点全落在那个框里的条目按它归组（跨批；组 id 沿用画布上的）
+    auto_echo: list = field(
+        default_factory=list
+    )  # 自动归框的复述行（「N 个条目按锚点归入示意图框「…」」）
 
     @property
     def member_locals(self) -> set[str]:
         """机理图成员的局部 id：框线、图元、放进框里的免费条目（可编辑性核对只作用于它们）。"""
-        return {o["id"] for o in self.objects} | set(self.free_groups)
+        return {o["id"] for o in self.objects} | set(self.free_groups) | set(self.canvas_members)
 
     @property
     def active(self) -> bool:
-        return bool(self.objects or self.free_groups or self.has_frame)
+        return bool(self.objects or self.free_groups or self.has_frame or self.canvas_members)
+
+
+@dataclass
+class AutoMembership:
+    """`infer_membership` 的结果：同批归框的条目名（已在返回的条目里写上 `frame`）与跨批归框的条目名 → 画布上的外框线对象。"""
+
+    names: list = field(default_factory=list)
+    canvas: dict = field(default_factory=dict)
+
+
+def _opted_out(it: dict) -> bool:
+    """`frame: null`（且没写 `block`）= Agent 明确说这个条目不归示意图框：不自动归框，也不当作点名了框。"""
+    return "frame" in it and it["frame"] is None and "block" not in it
+
+
+def _item_refs(it: dict) -> list[str] | None:
+    """条目所有位置锚点（`at` / `from` / `to` / `between`，`box` 的 `fit`）指到的 `item` 名，按出现顺序；
+    有任何一个位置不是 `item` 锚点（子图 / 图内元素 / 数据点 / 写坏了）或根本没有位置 = None（这样的条目不自动归框）。"""
+    refs: list[str] = []
+
+    def one(spec: object) -> bool:
+        if isinstance(spec, dict) and set(spec) == {"item"} and isinstance(spec["item"], dict):
+            name = spec["item"].get("name")
+            if isinstance(name, str) and name:
+                refs.append(name)
+                return True
+        return False
+
+    poses = [it[k] for k in ("at", "from", "to") if k in it]
+    if "between" in it:
+        if not isinstance(it["between"], list):
+            return None
+        poses += it["between"]
+    for pos in poses:
+        anchor = pos.get("anchor") if isinstance(pos, dict) else None
+        if not one(anchor):
+            return None
+    if "fit" in it:
+        if not isinstance(it["fit"], list):
+            return None
+        for target in it["fit"]:
+            if not one(target):
+                return None
+    return refs or None
+
+
+def _canvas_frame_title(outline: dict) -> str:
+    """画布上框的标题：外框线所在最内层组的名字去掉「示意图 · 」这样的角色词前缀（认不出前缀就整个名字）。"""
+    chain = agentobjects._group_path_of(outline)  # noqa: SLF001
+    gname = str((outline.get("groupNames") or {}).get(chain[-1] if chain else "", "") or "")
+    for loc in ("zh", "en"):
+        prefix = mechgroup.name_for("frame", None, loc) + mechgroup.vocabulary()["separator"]
+        if gname.startswith(prefix) and len(gname) > len(prefix):
+            return gname[len(prefix) :]
+    return gname or str(outline.get("name") or "")
+
+
+def canvas_group_fields(outline: dict) -> dict:
+    """进了画布上已有的框，新对象带的组字段：沿用外框线自己的组链与组名（不新铸组）。"""
+    out: dict = {}
+    if outline.get("groupId"):
+        out["groupId"] = outline["groupId"]
+    if outline.get("groupPath"):
+        out["groupPath"] = list(outline["groupPath"])
+    if outline.get("groupNames"):
+        out["groupNames"] = copy.deepcopy(outline["groupNames"])
+    return out
+
+
+def infer_membership(
+    items: list, canvas_frame_of: Callable[[str], dict | None] | None = None
+) -> tuple[list, AutoMembership]:
+    """没写 `frame` / `block` 的免费条目，位置锚点**全部**是 `item` 锚点、且全都落在示意图框里，就当作写了 `frame`。
+
+    - 本批有框：锚点全落在框本身、已归入框的本批条目（含 `frame` 指向这个框的 glyph）上 → 返回的条目里补上 `frame: <框名>`。
+      条目按声明顺序引用（求解器也只认先声明的），一遍就够；递归闭包自然成立（归入的条目马上算框的成员）。
+    - 本批没有框：`canvas_frame_of(名字)` 认画布上已有的对象（显示名 / 组名）属于哪个示意图框（外框线对象），
+      锚点全落在同一个框里（或已按此归入的本批条目上）→ 记进 `AutoMembership.canvas`，由调用方沿用那个框的组。
+    - 任何一个锚点落在别处（子图 / 图内元素 / 数据点 / 框外的画布对象或本批条目）= 不归，行为与不推断时完全一样。
+    显式写了 `frame` / `block` 的不碰。"""
+    auto = AutoMembership()
+    frames = [it for it in items if isinstance(it, dict) and it.get("kind") == "frame"]
+    fname = frames[0].get("name") if frames else None
+    if frames and not (isinstance(fname, str) and fname):
+        return items, auto
+    if not frames and canvas_frame_of is None:
+        return items, auto
+    member: set[str] = {fname} if frames else set()  # 同批：框和已归入框的条目名
+    where: dict[str, dict] = {}  # 跨批：已归入某个画布框的本批条目名 → 外框线
+    declared: set[str] = set()  # 已声明的本批条目名（同名时本批优先于画布）
+    out = list(items)
+    for n, it in enumerate(items):
+        if not isinstance(it, dict):
+            continue
+        name = it.get("name")
+        if is_mechanism_item(it):
+            if frames and it.get("kind") == "glyph" and it.get("frame") == fname:
+                member.add(name)
+            if isinstance(name, str):
+                declared.add(name)
+            continue
+        refs = None if ("frame" in it or "block" in it) else _item_refs(it)
+        if isinstance(name, str) and refs:
+            if frames:
+                if all(r in member for r in refs):
+                    out[n] = {**it, "frame": fname}
+                    member.add(name)
+                    auto.names.append(name)
+            else:
+                found = []
+                for r in refs:
+                    if r in where:
+                        found.append(where[r])
+                    elif r in declared:
+                        found = []
+                        break
+                    else:
+                        o = canvas_frame_of(r)  # type: ignore[misc]
+                        if o is None:
+                            found = []
+                            break
+                        found.append(o)
+                if found and len({str(o.get("id")) for o in found}) == 1:
+                    where[name] = auto.canvas[name] = found[0]
+        if isinstance(name, str):
+            declared.add(name)
+    return out, auto
 
 
 def prepare(
@@ -523,20 +659,37 @@ def prepare(
     tokens: dict | None = None,
     frame_tokens: dict | None = None,
     frame_overrides: dict | None = None,
+    canvas_frame_of: Callable[[str], dict | None] | None = None,
+    auto: AutoMembership | None = None,
 ) -> Prepared:
     """把一批 `add` 条目里的 `frame` / `glyph` / `graph` 拆出来处理，其余原样还给 0208 求解器。
 
-    没有三种新 `kind` = 零开销、不判权益。有 = 先判权益（整批拒），再校验、问组件。"""
+    没有三种新 `kind` = 零开销、不判权益。有 = 先判权益（整批拒），再校验、问组件。
+    没写 `frame` 的免费条目按锚点自动归框（`infer_membership`；调用方已经推断过就传 `auto`，这里不再算第二遍）。"""
+    if auto is None:
+        items, auto = infer_membership(items, canvas_frame_of)
     mech = [it for it in items if is_mechanism_item(it)]
     stray = [
         it
         for it in items
-        if not is_mechanism_item(it) and isinstance(it, dict) and ("frame" in it or "block" in it)
+        if not is_mechanism_item(it)
+        and isinstance(it, dict)
+        and ("block" in it or ("frame" in it and not _opted_out(it)))
     ]
     if not mech:
         if stray:
             raise MechanismError("bad_item", str(stray[0].get("name")))  # 点名了框，却没有框
-        return Prepared(free_items=items)
+        bare = Prepared(
+            free_items=[
+                {k: v for k, v in it.items() if k != "frame"}
+                if isinstance(it, dict) and _opted_out(it)
+                else it
+                for it in items
+            ],
+            canvas_members=dict(auto.canvas),
+        )
+        _auto_echo(bare, auto, None)
+        return bare
     # 维护者 2026-11-28 定：示意图框 `frame` 免费；`glyph` / `graph` 算高级版。只有它们触发权益判断与整批拒
     if any(it["kind"] in PAID_KINDS for it in mech) and not licensed():
         raise MechanismError("not_licensed")
@@ -621,7 +774,11 @@ def prepare(
             continue
         ref = it.get("frame") if isinstance(it, dict) else None
         block = it.get("block") if isinstance(it, dict) else None
-        if isinstance(it, dict) and ("frame" in it or "block" in it):
+        if isinstance(it, dict) and _opted_out(
+            it
+        ):  # `frame: null`：明确不归框（框边上的图例 / 说明）
+            out.free_items.append({k: v for k, v in it.items() if k != "frame"})
+        elif isinstance(it, dict) and ("frame" in it or "block" in it):
             if (
                 ref != frame_name
                 or frame_group is None
@@ -638,7 +795,22 @@ def prepare(
     out.frame_group = frame_group
     if glyphs:
         _glyphs(glyphs, out, ask, loc, frame_name, frame_group)
+    out.auto_members = list(auto.names)
+    _auto_echo(out, auto, (frames[0].get("title") or frame_name) if frames else None)
     return out
+
+
+def _auto_echo(prep: Prepared, auto: AutoMembership, title: str | None) -> None:
+    """复述「N 个条目按锚点归入示意图框「…」」（Agent 没写 `frame` 而被归框的条目；同批一行，跨批按画布上的框各一行）。"""
+    if auto.names and title is not None:
+        prep.auto_echo.append(f"{len(auto.names)} 个条目按锚点归入示意图框「{title}」")
+    by_frame: dict[str, list] = {}
+    for _name, o in auto.canvas.items():
+        by_frame.setdefault(str(o.get("id")), []).append(o)
+    for objs in by_frame.values():
+        prep.auto_echo.append(
+            f"{len(objs)} 个条目按锚点归入示意图框「{_canvas_frame_title(objs[0])}」"
+        )
 
 
 @dataclass
@@ -1317,10 +1489,12 @@ def place_free_groups(prep: Prepared, free_objects: list[dict], locale: str = "z
     out = []
     for o in free_objects:
         chain = prep.free_groups.get(o.get("id"))
-        if not chain:
+        if not chain and o.get("id") not in prep.canvas_members:
             out.append(o)
             continue
-        new = {**o, "groupPath": list(chain)}
+        new = (
+            {**o, "groupPath": list(chain)} if chain else dict(o)
+        )  # 画布上的框：组沿用，铸 id 之后再挂
         if not (isinstance(o.get("name"), str) and o["name"].strip()):
             ident = (
                 str(o.get("text"))[:24]

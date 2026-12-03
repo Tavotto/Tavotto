@@ -1158,6 +1158,7 @@ def _role_items(frame_tokens=None, title="复刻"):
             "at": A("frm", "e", (5, 0)),
             "size_mm": [6, 6],
             "attach": "w",
+            "frame": None,  # 锚在框边上、放在框外：锚点全在框上会被自动归框，`frame: null` 明确不归
         },
     ]
     return items
