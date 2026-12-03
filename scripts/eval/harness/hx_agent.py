@@ -67,6 +67,42 @@ PERMISSION = {
     "opencode_session_move": "deny",
     "task": "deny",
 }
+
+
+def _forms(p: Path) -> list[str]:
+    """一个本机目录的各种写法（原样、解析符号链接后——macOS 的 /tmp 是 /private/tmp——、正斜杠写法），长的在前；JSON 文本里还要再加转义过的一份（Windows 的反斜杠）。"""
+    raw = {str(p), str(p.resolve()), p.as_posix(), p.resolve().as_posix()}
+    raw |= {json.dumps(x, ensure_ascii=False)[1:-1] for x in list(raw)}
+    return sorted(raw, key=len, reverse=True)
+
+
+def scrub(text: str) -> str:
+    """入库前把本机绝对路径换成占位符：被测仓库根 → `<TREE>`、暂存目录 → `<SCRATCH>`（先换长的、再换短的；幂等）。"""
+    for name, root in (("<SCRATCH>", SCRATCH), ("<TREE>", TREE)):
+        for form in _forms(root):
+            text = text.replace(form, name)
+    return text
+
+
+def unscrub(text: str) -> str:
+    """读回时把占位符还原成**当前机器**上的路径（按 JSON 文本转义，所以只用于 JSON / 日志文本）。"""
+    for name, root in (("<SCRATCH>", SCRATCH), ("<TREE>", TREE)):
+        text = text.replace(name, json.dumps(str(root), ensure_ascii=False)[1:-1])
+    return text
+
+
+def read_rows(path: Path) -> list[dict]:
+    return [
+        json.loads(unscrub(x)) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()
+    ]
+
+
+def write_rows(path: Path, rows: list[dict]) -> None:
+    path.write_text(
+        "".join(scrub(json.dumps(r, ensure_ascii=False)) + "\n" for r in rows), encoding="utf-8"
+    )
+
+
 READ_TOOLS = ("read", "list", "glob", "grep")
 
 
@@ -605,6 +641,11 @@ def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
         return {**rec, "status": "INFRA_ERROR", "error": str(exc)[:300]}
     finally:
         shutil.copytree(project, art / "project", dirs_exist_ok=True)  # 跑完整个复制进产物目录
+        log_file = art / "agent.log"
+        if log_file.is_file():  # 日志入库前把本机绝对路径换成占位符（读回时 `unscrub`）
+            log_file.write_text(
+                scrub(log_file.read_text(encoding="utf-8", errors="replace")), encoding="utf-8"
+            )
         shutil.rmtree(scratch.parent, ignore_errors=True)
         shutil.rmtree(tmp, ignore_errors=True)
     return mark_contamination(assess(corpus, task, run, art / "project", orig_ids, rec))
@@ -615,7 +656,7 @@ def cmd_rescore(_a) -> int:
     行里没有 run_id、或它的产物不在了，一律报错退出、结果文件原样不动——不回退到别的运行（同一题跑过两次时那会把最新产物套到历史行上）。"""
     c = load_corpus()
     path = RESULTS / "Agent.jsonl"
-    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    rows = read_rows(path)
     tasks = {t["id"]: t for t in c["tasks"]}
     plan = []
     for rec in rows:  # 先全部核一遍产物都在，再动手：半途报错不留下改了一半的结果文件
@@ -629,7 +670,7 @@ def cmd_rescore(_a) -> int:
     out = []
     for rec, log, project in plan:
         t = tasks[rec["id"]]
-        text = log.read_text(encoding="utf-8", errors="replace")
+        text = unscrub(log.read_text(encoding="utf-8", errors="replace"))
         run = {
             **parse_events(text),
             "wall_s": rec.get("wall_s"),
@@ -642,31 +683,27 @@ def cmd_rescore(_a) -> int:
         rec = assess(c, t, run, project, orig, base)
         print(line(rec), flush=True)
         out.append(rec)
-    path.write_text(
-        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in out), encoding="utf-8"
-    )
+    write_rows(path, out)
     return 0
 
 
 def cmd_audit_reads(_a) -> int:
     """给结果文件里每一行查一遍：`read` / `list` / `glob` / `grep` 有没有碰项目目录之外的文件；有的标 `contaminated` + `contamination`（不删别的字段）。"""
     path = RESULTS / "Agent.jsonl"
-    rows = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
+    rows = read_rows(path)
     for rec in rows:
         mark_contamination(rec)
         print(
             f"{rec['id']:34s} {'污染：' + rec['contamination'][:60] if rec.get('contaminated') else '干净'}"
         )
-    path.write_text(
-        "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
-    )
+    write_rows(path, rows)
     return 0
 
 
 def append(rec: dict) -> None:
     RESULTS.mkdir(parents=True, exist_ok=True)
     with (RESULTS / "Agent.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        fh.write(scrub(json.dumps(rec, ensure_ascii=False)) + "\n")
 
 
 def line(rec: dict) -> str:

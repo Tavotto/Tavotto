@@ -1,0 +1,900 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_jr7o1smc",
+     "type": "shape",
+     "shape": "rect",
+     "x": 5.0,
+     "y": 8.0,
+     "w": 110.0,
+     "h": 66.0,
+     "strokePt": 0.75,
+     "color": "#8C8C8C",
+     "fill": null,
+     "name": "示意图框 · GPCR 信号通路",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "frameBox": true,
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      },
+      "strokePt": {
+       "ref": "container.stroke",
+       "v": 0.75
+      }
+     }
+    },
+    {
+     "id": "t_gnwvb5hc",
+     "type": "text",
+     "x": 9.0,
+     "y": 9.125868055555555,
+     "w": 23.84996885850694,
+     "h": 3.7482638888888884,
+     "text": "GPCR 信号通路",
+     "sizePt": 8.5,
+     "bold": false,
+     "color": "#1F1F1F",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · GPCR 信号通路",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         4,
+         3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "s_djwk148f",
+     "type": "shape",
+     "x": 18.0,
+     "y": 30.2,
+     "w": 84.0,
+     "h": 2.4,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · mem_upper",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         23.4
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      }
+     }
+    },
+    {
+     "id": "s_8f11083h",
+     "type": "shape",
+     "x": 18.0,
+     "y": 33.8,
+     "w": 84.0,
+     "h": 2.4,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · mem_lower",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         27
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      }
+     }
+    },
+    {
+     "id": "s_aqsygi1o",
+     "type": "shape",
+     "x": 55.5,
+     "y": 12.5,
+     "w": 9.0,
+     "h": 9.0,
+     "shape": "ellipse",
+     "strokePt": 0.9,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "name": "形状 · ligand",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         9
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      }
+     }
+    },
+    {
+     "id": "s_c58yxasm",
+     "type": "shape",
+     "x": 52.0,
+     "y": 26.0,
+     "w": 16.0,
+     "h": 14.0,
+     "shape": "rect",
+     "strokePt": 1.0,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · gpcr",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         25
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      }
+     }
+    },
+    {
+     "id": "s_naaf6yg6",
+     "type": "shape",
+     "x": 47.0,
+     "y": 45.0,
+     "w": 26.0,
+     "h": 10.0,
+     "shape": "ellipse",
+     "strokePt": 1.0,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · gprot",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         42
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      }
+     }
+    },
+    {
+     "id": "s_qecoo471",
+     "type": "shape",
+     "x": 47.0,
+     "y": 59.5,
+     "w": 26.0,
+     "h": 11.0,
+     "shape": "rect",
+     "strokePt": 1.0,
+     "color": "#752415",
+     "fill": "#DA7452",
+     "name": "形状 · kinase",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         57
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      },
+      "color": {
+       "ref": "roles.accent.line",
+       "v": "#752415"
+      }
+     }
+    },
+    {
+     "id": "a_pxfnjp0k",
+     "type": "arrow",
+     "x": 60.0,
+     "y": 21.5,
+     "w": 0.0,
+     "h": 4.5,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 1.0,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "name": "箭头 · arr_bind",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         13.5
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         18
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      }
+     }
+    },
+    {
+     "id": "a_w7f3k28u",
+     "type": "arrow",
+     "x": 60.0,
+     "y": 40.0,
+     "w": 0.0,
+     "h": 5.0,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 1.0,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "name": "箭头 · arr_gpcr",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         32
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         37
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      }
+     }
+    },
+    {
+     "id": "a_3wtqz8pt",
+     "type": "arrow",
+     "x": 60.0,
+     "y": 55.0,
+     "w": 0.0,
+     "h": 4.5,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 1.0,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "name": "箭头 · arr_kinase",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         47
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55,
+         51.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      }
+     }
+    },
+    {
+     "id": "t_qjdes9yn",
+     "type": "text",
+     "x": 67.5,
+     "y": 15.23611111111111,
+     "w": 18.865563368055554,
+     "h": 3.5277777777777777,
+     "text": "配体 (Ligand)",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#1F1F1F",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 配体 (Ligand)",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "ligand",
+         "point": "e",
+         "local_id": "s_aqsygi1o"
+        },
+        "offset_mm": [
+         3,
+         0
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "t_qdn1a62c",
+     "type": "text",
+     "x": 40.1088828125,
+     "y": 26.23611111111111,
+     "w": 9.8911171875,
+     "h": 3.5277777777777777,
+     "text": "GPCR",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#1F1F1F",
+     "align": "right",
+     "fontFamily": "sans-serif",
+     "name": "标签 · GPCR",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "gpcr",
+         "point": "w",
+         "local_id": "s_c58yxasm"
+        },
+        "offset_mm": [
+         -2,
+         -5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "t_vo1yl5a7",
+     "type": "text",
+     "x": 18.0,
+     "y": 37.14635416666666,
+     "w": 9.577916666666665,
+     "h": 3.3072916666666665,
+     "text": "细胞膜",
+     "sizePt": 7.5,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 细胞膜",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "mem_lower",
+         "point": "w",
+         "local_id": "s_8f11083h"
+        },
+        "offset_mm": [
+         0,
+         3.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_4l3kw5ii",
+     "type": "text",
+     "x": 76.0,
+     "y": 48.236111111111114,
+     "w": 23.384315972222222,
+     "h": 3.5277777777777777,
+     "text": "G 蛋白 (Gα/Gβγ)",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#1F1F1F",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · G 蛋白 (Gα/Gβγ)",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "gprot",
+         "point": "e",
+         "local_id": "s_naaf6yg6"
+        },
+        "offset_mm": [
+         3,
+         0
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "t_7mch7b2w",
+     "type": "text",
+     "x": 76.0,
+     "y": 63.236111111111114,
+     "w": 19.026077256944443,
+     "h": 3.5277777777777777,
+     "text": "激酶 (Kinase)",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#1F1F1F",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 激酶 (Kinase)",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "kinase",
+         "point": "e",
+         "local_id": "s_qecoo471"
+        },
+        "offset_mm": [
+         3,
+         0
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "t_a4bo8a58",
+     "type": "text",
+     "x": 61.5,
+     "y": 22.20659722222222,
+     "w": 6.3711666666666655,
+     "h": 3.0868055555555554,
+     "text": "结合",
+     "sizePt": 7.0,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 结合",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "arr_bind",
+         "point": "e",
+         "local_id": "a_pxfnjp0k"
+        },
+        "offset_mm": [
+         1.5,
+         0
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_8kgl5jg6",
+     "type": "text",
+     "x": 61.5,
+     "y": 40.95659722222222,
+     "w": 6.3711666666666655,
+     "h": 3.0868055555555554,
+     "text": "激活",
+     "sizePt": 7.0,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 激活",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "arr_gpcr",
+         "point": "e",
+         "local_id": "a_w7f3k28u"
+        },
+        "offset_mm": [
+         1.5,
+         0
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_f7s20br4",
+     "type": "text",
+     "x": 61.5,
+     "y": 55.70659722222222,
+     "w": 6.3711666666666655,
+     "h": 3.0868055555555554,
+     "text": "激活",
+     "sizePt": 7.0,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 激活 2",
+     "groupId": "g_i5mveak2",
+     "groupNames": {
+      "g_i5mveak2": "示意图 · GPCR 信号通路"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "arr_kinase",
+         "point": "e",
+         "local_id": "a_3wtqz8pt"
+        },
+        "offset_mm": [
+         1.5,
+         0
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}
