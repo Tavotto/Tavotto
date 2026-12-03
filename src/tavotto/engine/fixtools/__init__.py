@@ -77,6 +77,7 @@ STAGE_OF_TOOL: dict[str, str] = {
     "run_r_selftest": "verify",
     "install_r_packages": "fix",
     "set_r_runtime": "fix",
+    "clear_r_install_lock": "fix",
     "propose_fix": "fix",
     "finish": "finish",
 }

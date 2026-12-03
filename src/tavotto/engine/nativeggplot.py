@@ -6,14 +6,13 @@ import hashlib
 import json
 import math
 import os
-import shutil
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import execspec, executionfact, figcapture, projectenv, runcodes
+from . import execspec, executionfact, figcapture, projectenv, rlocate, runcodes
 from .manifest_fields import (
     axes_position_field,
     axis_aspect_field,
@@ -151,11 +150,12 @@ def _write_ggplot_svg(path: Path, raw: str) -> bytes:
 
 
 def resolve_rscript(value: object) -> str:
-    """用户给的（或 PATH 上的）Rscript：必须是绝对路径、文件名是 Rscript、真的存在。
+    """用户给的 Rscript（没给就是 `rlocate.find_rscript` 找到的：PATH、Windows 注册表与默认安装目录、macOS 的
+    R.framework / Homebrew）：必须是绝对路径、文件名是 Rscript、真的存在。
 
     「运行」「识别对象」「安装包」三处共用这一份校验，不各抄一遍。
     """
-    interpreter = shutil.which("Rscript") if value is None else value
+    interpreter = rlocate.find_rscript() if value is None else value
     if (
         not isinstance(interpreter, str)
         or not os.path.isabs(interpreter)

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "_comment": "ADR 0221 §九-3：修复 Agent 能请用户装的系统组件，随版本内置的闭集；install_system_component / ask_user_to_install 只认这里的 id。mode=auto 才会下载 + 提权；mode=manual 只给「请你来装」卡。id 与 engine/sourcebuild.py 的 needs_system_component 闭集对齐。官方地址 / 签名者 / 根证书名由维护者逐项核对（见 PR 说明），变更须过评审。",
+  "_comment": "ADR 0221 §九-3：修复 Agent 能请用户装的系统组件，随版本内置的闭集；install_system_component / ask_user_to_install 只认这里的 id。mode=auto 才会下载 + 提权；mode=manual 只给「请你来装」卡。id 与 engine/sourcebuild.py 的 needs_system_component 闭集对齐；r_runtime（R 本身，ADR 0221 修订 §十二-3）例外：只给 R 修复会话，不是源码构建缺的组件。官方地址 / 签名者 / 根证书名由维护者逐项核对（见 PR 说明），变更须过评审。",
   "components": [
     {
       "id": "vcredist_x64",
@@ -165,6 +165,29 @@
         },
         "generic_zh": "用你的发行版的包管理器装 Python 开发头文件（常见包名：python3-dev 或 python3-devel）",
         "generic_en": "Use your distribution's package manager to install the Python development headers (usual package names: python3-dev or python3-devel)"
+      }
+    },
+    {
+      "id": "r_runtime",
+      "platforms": [
+        "windows",
+        "macos",
+        "linux"
+      ],
+      "mode": "manual",
+      "title_zh": "R",
+      "title_en": "R",
+      "why_zh": "这台电脑上没有找到 R，请从 CRAN 官方网站下载并安装。",
+      "why_en": "R was not found on this computer. Please download and install it from the official CRAN website.",
+      "source": {
+        "label_zh": "CRAN 官方网站 cran.r-project.org",
+        "label_en": "The official CRAN website, cran.r-project.org"
+      },
+      "verify": {
+        "kind": "rscript"
+      },
+      "manual": {
+        "url": "https://cran.r-project.org/"
       }
     }
   ]

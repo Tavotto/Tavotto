@@ -1,5 +1,6 @@
 """修复 Agent 的 R 环境工具（ADR 0221 修订 §十二）：第 13 期 `read_r_environment`（observe）与 `run_r_selftest`（run）；
-第 14 期 `install_r_packages`（user_env，每会话第一次弹卡）与 `set_r_runtime`（tavotto，每次弹卡），两者都先打快照。
+第 14 期 `install_r_packages`（user_env，每会话第一次弹卡）与 `set_r_runtime`（tavotto，每次弹卡），两者都先打快照；
+第 15 期 `clear_r_install_lock`（tavotto，每次弹卡；只清 Tavotto 自己中断安装留下、且 10 分钟没动过的锁，删了回不去，不打快照）。
 
 都经 `Rscript --vanilla` 跑**随应用发行的** `resources/native/r_environment_probe.R`：包名与目录以 argv 数据传入，
 不拼进 R 代码；用户的 R 脚本一行都不执行。装包走 `nativeggplot_setup.install_packages`（与「用 R 运行」的缺包卡同一条路）。只在 R 修复会话（`ctx.r_runtime` 非空）里出现
@@ -13,6 +14,7 @@ from __future__ import annotations
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
 from ..agent_runner.wires import ToolResult
@@ -69,13 +71,21 @@ def _rscript(ctx: FixContext) -> str | ToolResult:
     from .. import nativeggplot, runcodes
 
     runtime = ctx.r_runtime or {}
+    chosen = runtime.get("rscript")
     try:
-        return nativeggplot.resolve_rscript(runtime.get("rscript"))
+        return nativeggplot.resolve_rscript(chosen)
     except runcodes.RunError:
+        if not chosen:
+            return err(
+                "interpreter_not_executable",
+                "No Rscript can be found on this computer, so R is most likely not installed. "
+                "Call ask_user_to_install with id `r_runtime`.",
+            )
         return err(
             "interpreter_not_executable",
             "The selected Rscript cannot be started (missing, moved, or not an Rscript). "
-            "Ask the user whether R is installed and where (ask_user).",
+            "Ask the user whether R is installed and where (ask_user); if R is not installed at all, "
+            "call ask_user_to_install with id `r_runtime`.",
         )
 
 
@@ -156,16 +166,8 @@ def _locks_left_by_tavotto(target: str | None) -> bool:
         return False
     from .. import nativeggplot_setup
 
-    try:
-        marker = json.loads(nativeggplot_setup._marker_path().read_text(encoding="utf-8"))
-        marked = marker["library"]
-        return (
-            isinstance(marked, str)
-            and bool(marked)
-            and nativeggplot_setup._same_dir(marked, target)
-        )
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
+    marked = nativeggplot_setup.interrupted_library()
+    return marked is not None and nativeggplot_setup._same_dir(marked, target)
 
 
 def _common(ctx: FixContext, facts: dict) -> dict:
@@ -529,6 +531,132 @@ def set_r_runtime(ctx: FixContext, args: dict) -> ToolResult:
     return res
 
 
+# --------------------------------------------------------------------------- clear_r_install_lock
+#: 锁目录里最近一次改动距今至少这么久，才当作没有安装在写它（ADR 0221 修订 §十二-2）
+LOCK_QUIET_SECONDS = 600
+#: 看锁目录里最新改动时最多走这么多条目；超了说不清，按「可能还在装」拒绝
+LOCK_WALK_MAX = 50_000
+LOCK_NAMES_SHOWN = 20
+
+
+def _newest_change(root: Path) -> float | None:
+    """锁目录**整棵树**里最新的修改时间（顶层目录的时间在深处写文件时不变）。不跟符号链接 / 目录联接；条目太多 / 读不了回 None。"""
+    from .. import nativeggplot_setup
+
+    try:
+        newest = root.lstat().st_mtime
+    except OSError:
+        return None
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        # `followlinks=False` 在 Windows 上仍会走进目录联接：自己剪掉
+        dirnames[:] = [
+            d for d in dirnames if not nativeggplot_setup.is_link_like(os.path.join(dirpath, d))
+        ]
+        for name in (*dirnames, *filenames):
+            seen += 1
+            if seen > LOCK_WALK_MAX:
+                return None
+            try:
+                newest = max(newest, os.lstat(os.path.join(dirpath, name)).st_mtime)
+            except OSError:
+                continue
+    return newest
+
+
+def _quiet_locks(library: str, now: float) -> tuple[list[Path], bool]:
+    """库里的锁，以及它们是不是都已经安静了 `LOCK_QUIET_SECONDS`。"""
+    from .. import nativeggplot_setup
+
+    locks = nativeggplot_setup.install_locks(library)
+    for lock in locks:
+        newest = _newest_change(lock)
+        if newest is None or now - newest < LOCK_QUIET_SECONDS:
+            return locks, False
+    return locks, True
+
+
+def clear_r_install_lock(ctx: FixContext, args: dict) -> ToolResult:
+    from .. import nativeggplot_setup
+    from .change import approve
+
+    raw = args.get("library")
+    if set(args) - {"library"} or not isinstance(raw, str) or not raw.strip():
+        return err(
+            "bad_arguments",
+            "`library` (the package library folder that read_r_environment reported) is required.",
+        )
+    library = os.path.realpath(os.path.expanduser(raw.strip()))
+    marked = nativeggplot_setup.interrupted_library()
+    if marked is None or not nativeggplot_setup._same_dir(marked, library):
+        return err(
+            "r_lock_not_ours",
+            "Tavotto has no record of an install of its own being interrupted in this library, so these locks may "
+            "belong to an install that is still running (for example in RStudio). Do not remove them; tell the user "
+            "in one plain sentence to wait for that install to finish or to restart R.",
+        )
+    rscript = _rscript(ctx)
+    if isinstance(rscript, ToolResult):
+        return rscript
+    target = _install_target(ctx, rscript)
+    if target is None:
+        return err(
+            "r_library_unknown",
+            "R did not say which package library this script uses, so Tavotto cannot tell whether these locks "
+            "are in it. Run read_r_environment to see why.",
+        )
+    if not nativeggplot_setup._same_dir(target, library):
+        return err(
+            "r_lock_not_ours",
+            "That is not the package library this script uses; only locks in the script's own library are cleared.",
+        )
+    locks, quiet = _quiet_locks(library, time.time())
+    if not locks:
+        nativeggplot_setup.forget_interruption()
+        return ok("There are no install locks in this library; nothing to remove.", "no locks")
+    recent = (
+        "A lock changed within the last 10 minutes (or is too large to check), so an install may still be "
+        "running. Do not remove it now; tell the user in one plain sentence and try again later."
+    )
+    if not quiet:
+        return err("r_lock_recent", recent)
+    names = [lock.name for lock in locks]
+    denied = approve(
+        ctx,
+        "clear_r_install_lock",
+        f"Remove the install locks an interrupted Tavotto install left in {_shown(ctx, library)}: "
+        + ", ".join(names[:LOCK_NAMES_SHOWN]),
+        template="r_lock",
+        library=_shown(ctx, library),
+        locks=names[:LOCK_NAMES_SHOWN],
+    )
+    if denied is not None:
+        return denied
+    # 卡片可能等了很久：删之前再看一次，期间有安装开始写就不删
+    locks, quiet = _quiet_locks(library, time.time())
+    if not quiet:
+        return err("r_lock_recent", recent)
+    removed = nativeggplot_setup.remove_install_locks(locks)
+    left = [lock.name for lock in locks if lock.name not in removed]
+    if left:
+        res = err(
+            "r_lock_not_removed",
+            "Some locks could not be removed (they may be in use or not writable): "
+            + ", ".join(left[:LOCK_NAMES_SHOWN])
+            + ". Tell the user in one plain sentence; do not retry.",
+        )
+        res.mutated = bool(removed)
+        return res
+    nativeggplot_setup.forget_interruption()
+    res = ok(
+        "Removed " + ", ".join(removed[:LOCK_NAMES_SHOWN]) + ". This cannot be rolled back. "
+        "Install the packages again with install_r_packages if they are still missing, then run run_r_selftest.",
+        f"removed {len(removed)} lock(s)",
+    )
+    res.mutated = True
+    return res
+
+
 # --------------------------------------------------------------------------- 登记
 R_TOOLS: tuple[FixTool, ...] = (
     FixTool(
@@ -590,6 +718,25 @@ R_TOOLS: tuple[FixTool, ...] = (
             ["rscript"],
         ),
         set_r_runtime,
+        "tavotto",
+    ),
+    FixTool(
+        "clear_r_install_lock",
+        "Remove the `00LOCK` folders that an interrupted install left in the package library this script uses. "
+        "Only works when Tavotto itself interrupted an install in that library (read_r_environment reports "
+        "`install_locks_left_by_tavotto: true`) and the locks have not changed for 10 minutes; any other lock may "
+        "belong to an install still running elsewhere and is refused. The user confirms; it cannot be rolled back. "
+        "`library`: the library folder read_r_environment reported as `target_library`.",
+        obj(
+            {
+                "library": {
+                    "type": "string",
+                    "description": "The package library folder that holds the locks.",
+                }
+            },
+            ["library"],
+        ),
+        clear_r_install_lock,
         "tavotto",
     ),
 )

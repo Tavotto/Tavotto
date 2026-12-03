@@ -5943,7 +5943,7 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate' | 'r_install' | 'r_runtime'
+  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
@@ -5952,6 +5952,8 @@ export interface AiFixCard {
   rscript?: string
   library?: string
   mirror?: 'cn' | 'global'
+  /** `r_lock`（第 15 期 `clear_r_install_lock`）：将要删除的锁目录名（只是名字，`library` 是它们所在的包库） */
+  locks?: string[]
   /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */
   source_build?: boolean
   /** 系统组件的卡（ADR 0221 §九-3，`install_system_component` / `ask_user_to_install`）：清单里的 id 与按界面语言选好的名称 / 理由 /

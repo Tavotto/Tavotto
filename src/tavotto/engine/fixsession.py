@@ -278,7 +278,7 @@ more than twice.
 
 
 #: R 修复会话（`ctx.r_runtime` 非空，ADR 0221 修订 §十二）的系统提示：工具只有 `R_SESSION_TOOLS`，所以不提 Python 那一套。
-#: 第 13 期只有「看」与「自检」；装 R 包、记住 Rscript 与包库、清安装锁随第 14、15 期加进来，提示同步加。
+#: 第 13 期「看」与「自检」，第 14 期装 R 包、记住 Rscript 与包库，第 15 期清安装锁、请用户装 R；提示随工具同步。
 R_SYSTEM_PROMPT = """\
 You are the repair assistant built into Tavotto, a desktop editor for scientific figures. The user ran an R (ggplot2) \
 script in Tavotto with R and it failed because of the R installation around it, not because of the script. The user \
@@ -295,16 +295,20 @@ list_dir, find_files, grep_files and read_logs only when they help. Do not guess
 asked once per repair; only the package names go to a CRAN mirror; it can take many minutes when `pkg_type` is \
 `source`). It installs into the library this script uses; never ask the user to install them by hand first;
    - another installed R works, or the chosen package library folder is the problem: set_r_runtime with that Rscript \
-and library (the user confirms; only Tavotto's setting changes). Use only paths that read_r_environment or the user \
-gave you;
+and library (the user confirms; only Tavotto's setting changes). Use only paths that read_r_environment, \
+ask_user_to_install (`rscript_found`) or the user gave you;
    - the package library is not writable and no other folder is known: ask the user which folder to use (ask_user), \
 then set_r_runtime;
-   - leftover `00LOCK` install locks: you cannot remove them in this version; if `install_locks_left_by_tavotto` is \
-true, installing again clears them, otherwise tell the user in one sentence that another install may still be running;
+   - leftover `00LOCK` install locks: only if `install_locks_left_by_tavotto` is true, call clear_r_install_lock with \
+the `target_library` (the user confirms), then install again; otherwise do not touch them and tell the user in one \
+sentence that another install may still be running;
    - Cairo PDF unavailable: this R was built without Cairo (on macOS usually XQuartz is missing); the CRAN build of R \
 includes it. Tell the user; you cannot fix it;
-   - Rscript cannot be started or R is not installed: ask where R is (ask_user) and set_r_runtime, or tell the user \
-to install R from CRAN (cran.r-project.org) and run again.
+   - R is not installed (no Rscript can be found): ask_user_to_install with id `r_runtime`; after it returns \
+`installed`, call read_r_environment; if the session still uses another, broken Rscript, set_r_runtime with \
+`rscript_found`;
+   - an Rscript path was chosen but cannot be started while R is installed elsewhere: ask where R is (ask_user), \
+then set_r_runtime.
    If a change made things worse, rollback with the snapshot id it returned. Use ask_user when you need to know \
 something only the user knows. Never ask for a password, key or token.
 4. If the evidence points to a defect in Tavotto itself rather than the user's R, call prepare_diagnostics with an \

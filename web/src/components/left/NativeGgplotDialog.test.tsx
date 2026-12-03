@@ -17,6 +17,7 @@ import { ApiError, findNativeGgplotObjects, installNativeGgplotPackages, startNa
 import { NativeGgplotDialog } from '@/components/left/NativeGgplotDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
+import { useAiFixStore } from '@/store/aiFixStore'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -218,5 +219,105 @@ describe('NativeGgplotDialog 缺包态与按钮', () => {
     await click('安装这些包')
     expect(useNativeSessionStore.getState().sessions.a).toBeUndefined()
     expect(useNativeSessionStore.getState().sessions.elsewhere, '装进的是默认库，另一个包库照旧缺包').toBeDefined()
+  })
+})
+
+describe('NativeGgplotDialog 起不来 R：对话框里的「让 AI 修复」（ADR 0221 修订 §十二-1，第 15 期）', () => {
+  const request = vi.fn()
+  const notFound = () =>
+    vi.mocked(findNativeGgplotObjects).mockRejectedValue(
+      new ApiError('Rscript cannot run', 400, { code: 'interpreter_not_executable', params: { interpreter: 'Rscript' } }),
+    )
+  beforeEach(() => {
+    request.mockReset()
+    useAiFixStore.setState({ entries: {}, rDialogResults: {}, request: request as never })
+  })
+
+  it('R 环境类失败：报错那一行末尾给「让 AI 修复」，点了按失败码起 R 修复，修复显示在对话框里', async () => {
+    notFound()
+    await click('运行并捕获')
+    const link = document.body.querySelector('[data-native-ggplot-ai-fix]') as HTMLButtonElement
+    expect(link.textContent).toBe('让 AI 修复')
+    expect(link.closest('[role="alert"]')).not.toBeNull()
+    request.mockImplementation(async (key: string, ref: unknown) => {
+      useAiFixStore.setState((s) => ({ entries: { ...s.entries, [key]: { phase: 'running', ref } as never } }))
+    })
+    await act(async () => { link.click(); await Promise.resolve() })
+    expect(request).toHaveBeenCalledWith('r-dialog:plot.R', {
+      session_id: 'r:plot.R',
+      script: 'plot.R',
+      attemptId: null,
+      r: { error: { code: 'interpreter_not_executable', message: 'Rscript cannot run', params: { interpreter: 'Rscript' } } },
+    })
+    expect(document.body.querySelector('[data-native-ggplot-fix] [data-ai-fix-phase="running"]')).not.toBeNull()
+    expect(button('运行并捕获'), '修复这一屏不显示表单的按钮').toBeUndefined()
+  })
+
+  it('条目落下前（先探测本机 AI）仍停在修复这一屏、显示正在开始；落下后接着显示修复', async () => {
+    notFound()
+    await click('运行并捕获')
+    let land: () => void = () => {}
+    request.mockImplementation((key: string, ref: unknown) => new Promise<void>((r) => {
+      land = () => {
+        useAiFixStore.setState((s) => ({ entries: { ...s.entries, [key]: { phase: 'running', ref } as never } }))
+        r()
+      }
+    }))
+    await act(async () => { (document.body.querySelector('[data-native-ggplot-ai-fix]') as HTMLButtonElement).click(); await Promise.resolve() })
+    expect(document.body.querySelector('[data-native-ggplot-fix] [data-ai-fix-phase="starting"]'), '没有条目也不弹回表单').not.toBeNull()
+    expect(button('运行并捕获')).toBeUndefined()
+    await act(async () => { land(); await Promise.resolve() })
+    expect(document.body.querySelector('[data-native-ggplot-fix] [data-ai-fix-phase="running"]')).not.toBeNull()
+  })
+
+  it('请求回来却没落条目（被作废）：回到表单', async () => {
+    notFound()
+    await click('运行并捕获')
+    request.mockImplementation(async () => {})
+    await act(async () => { (document.body.querySelector('[data-native-ggplot-ai-fix]') as HTMLButtonElement).click(); await Promise.resolve() })
+    await act(async () => { await Promise.resolve() })
+    expect(button('运行并捕获')).toBeDefined()
+  })
+
+  it('关掉对话框时修复请求还在途：条目照样被收起（在途的请求回来不再落条目）', async () => {
+    notFound()
+    await click('运行并捕获')
+    request.mockImplementation(() => new Promise<void>(() => {}))
+    await act(async () => { (document.body.querySelector('[data-native-ggplot-ai-fix]') as HTMLButtonElement).click(); await Promise.resolve() })
+    const clear = vi.fn()
+    const realClear = useAiFixStore.getState().clear
+    useAiFixStore.setState({ clear } as never)
+    await act(async () => { root.unmount() })
+    root = createRoot(host) // 交给 afterEach 再卸一次
+    useAiFixStore.setState({ clear: realClear } as never)
+    expect(clear).toHaveBeenCalledWith('r-dialog:plot.R')
+  })
+
+  it('脚本自己的问题不给「让 AI 修复」', async () => {
+    vi.mocked(findNativeGgplotObjects).mockRejectedValue(new ApiError('parse error', 400, { code: 'r_script_parse_failed' }))
+    await click('运行并捕获')
+    expect(document.body.querySelector('[role="alert"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-native-ggplot-ai-fix]')).toBeNull()
+  })
+
+  it('修好了：AI 记住的 Rscript / 包库写回表单，回到表单并按新值接着运行', async () => {
+    notFound()
+    await click('运行并捕获')
+    request.mockImplementation(async (key: string, ref: unknown) => {
+      useAiFixStore.setState((s) => ({ entries: { ...s.entries, [key]: { phase: 'running', ref } as never } }))
+    })
+    await act(async () => { (document.body.querySelector('[data-native-ggplot-ai-fix]') as HTMLButtonElement).click() })
+    finds([{ name: 'p', line: 3 }])
+    await act(async () => {
+      useAiFixStore.setState({
+        entries: {},
+        rDialogResults: { 'r-dialog:plot.R': { fixed: true, runtime: { rscript: '/opt/R/bin/Rscript', library: null } } },
+      })
+      await Promise.resolve()
+    })
+    await act(async () => { await Promise.resolve() })
+    expect(findNativeGgplotObjects).toHaveBeenLastCalledWith({ script: 'plot.R', rscript: '/opt/R/bin/Rscript' })
+    expect(vi.mocked(startNativeGgplot).mock.calls.at(-1)![0]).toMatchObject({ object: 'p', rscript: '/opt/R/bin/Rscript' })
+    expect(useAiFixStore.getState().rDialogResults, '结果被对话框取走').toEqual({})
   })
 })

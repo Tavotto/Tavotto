@@ -145,8 +145,15 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
    - **装包的快照**：装前记目标包库的条目名，装完把**这次**新进库的条目名（含依赖）记回同一份快照；回滚只删这些名字里「快照里没有、真目录、带 DESCRIPTION、名字合 CRAN 规则」的条目，用户其间在 RStudio 里往同一个库装的包不碰。回到更早的快照时，本会话之后每次装包记下的都撤掉（按快照时刻比先后）。被升级的已有包在结果里列出旧 → 新版本，回滚不还原。装进哪个库在弹卡之前就问清（选了包库就是它，否则 R 的 `R_LIBS_USER`）；问不出来回 `r_library_unknown`，不弹卡。
    - **自检名单**：`run_r_selftest` 加载的包 = 三个必需包 + 这次失败点名缺的包 + 本会话真装上的包（没装上的不进，拼错的包名会让之后每次自检都失败），否则装了 patchwork 却不验，`finish(fixed)` 的判据是空的。
    - **时间上限**：经 CLI / MCP 时一次工具调用要容得下卡片等待 + 找库 + 30 分钟装包 + 超时后逐包核实（`fixsession.R_INSTALL_BUDGET_S`），`CLI_TOOL_TIMEOUT_S` 与 `fixmcp.CALL_TIMEOUT` 随之放宽，关系由 `tests/test_fixtools_source_build.py` 钉。
-   - R 修复会话加开 `rollback`；清锁仍留第 15 期（提示词让模型在锁是 Tavotto 自己留下时再装一次，`install_packages` 会先清）。
+   - R 修复会话加开 `rollback`；清锁仍留第 15 期（提示词让模型在锁是 Tavotto 自己留下时再装一次，`install_packages` 会先清）——第 15 期已加 `clear_r_install_lock`，见 §十二-9。
    - 隐私说明补上 CRAN 镜像一段（「用 R 运行」的缺包卡上线时漏写了），原文经维护者确认（2026-12-02「能用」）；两张卡的拒绝按钮沿用修复卡现有的「取消」（维护者同日定）。
+
+9. **第 15 期落地时定下的细节**（2026-12-03）：
+   - **找 Rscript 只有一份**：§十二-3 说「复用 ADR 0224 找 Rscript 的同一段逻辑」，落地时发现「用 R 运行」原先只查 PATH（`shutil.which`），没有注册表 / 默认目录 / 框架路径。于是新建叶子模块 `engine/rlocate.py`（纯标准库、不起子进程）：先 PATH，再 Windows 注册表 `SOFTWARE\R-core\R`（与 `R64`）的 `InstallPath`、`%ProgramFiles%\R\R-*` 与 `%LOCALAPPDATA%\Programs\R\R-*`（版本高的优先），macOS 的 CRAN `R.framework` 与 Homebrew 的 `/opt/homebrew/bin`、`/usr/local/bin`（从访达启动拿不到 shell 的 PATH），Linux 的 `/usr/bin`、`/usr/local/bin`。`nativeggplot.resolve_rscript(None)`（用户没填 Rscript 时的默认 R：运行、找图、装包三处）与清单 `verify.kind = "rscript"` 都调它，所以「装好了」复验通过，运行就一定找得到同一个 R。这改变了 ADR 0224「用 R 运行」的默认 R：不在 PATH 上的 R 现在也能直接用。
+   - **「请你来装」R**：清单加 `r_runtime`（三平台、`manual`，链接 `https://cran.r-project.org/`），卡片原文 2026-12-03 拿给维护者确认。`ask_user_to_install` 进 `R_SESSION_TOOLS`（`install_system_component` 不进）；按会话分：R 修复会话只认 `r_runtime`，Python 修复会话不认它（都回 `unknown_component`，不弹卡）。装好后结果带 `rscript_found`（主目录写法），会话里定的若是别处一个失效的路径，模型用它 `set_r_runtime`。
+   - **`clear_r_install_lock(library)`**（`tavotto` 档，每次弹卡 `template: r_lock`，原文同日拿给维护者确认）：四道关都过才删——中断标记（`nativeggplot_setup.interrupted_library`）在、标记的库 = 参数的库 = 这个脚本此刻的目标库（`_install_target`）、每把锁**整棵树**里最新的修改时间（顶层目录的时间在深处写文件时不变；走超过 5 万个条目说不清，按「还新」拒绝）都超过 10 分钟；卡片等待之后删之前再核一次。只删包库直属的 `00LOCK` / `00LOCK-*` 真目录，不跟符号链接；删完忘掉标记。删了回不去，不打快照、结果不提回滚；`mutated`，作废之前的自检通过。新错误码 `r_lock_not_ours` / `r_lock_recent` / `r_lock_not_removed`。被取消（停止修复）的安装与超时一样记中断标记（第 14 期 `_run` 的 cancel 路径返回 None，走同一处）。装包前清锁与这个工具共用 `install_locks` / `remove_install_locks`。
+   - **对话框入口**：「用 R 运行」对话框里起不来 R / 包库有问题 / 装包失败（失败码在 `R_ENV_FAILURES`，与会话卡同一张，挪到 `web/src/components/RFix.tsx`）时，报错那一行末尾给「让 AI 修复」（沿用会话卡按钮的文字，不撑大对话框）；修复过程在对话框里显示（与会话卡同一个 `RFixBody`）。结束时修好没有与 AI 记住的 Rscript / 包库交回对话框（`aiFixStore.rDialogResults`）：写回表单，修好了回到表单按新值接着运行。对话框关掉时修复还在跑就停下。
+   - 提示词：清锁那一条改为「`install_locks_left_by_tavotto` 为真时 `clear_r_install_lock` 再装」，没装 R 那一条改为 `ask_user_to_install` + `read_r_environment`。
 
 ### 修订分期
 

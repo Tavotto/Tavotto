@@ -175,11 +175,17 @@ def test_the_bundled_manifest_is_closed_and_valid():
         "msvc_build_tools",
         "c_compiler",
         "python_headers",
+        "r_runtime",
     }
     assert {i for i, c in m.items() if c.mode == "auto"} == {"vcredist_x64", "xcode_clt"}
     assert m["vcredist_x64"].platforms == ("windows",)
     assert m["xcode_clt"].platforms == ("macos",)
     assert m["c_compiler"].platforms == m["python_headers"].platforms == ("linux",)
+    # R 本身（ADR 0221 修订 §十二-3）：三个平台都只请用户来装，复验与「用 R 运行」找 Rscript 同一个函数
+    r = m["r_runtime"]
+    assert r.mode == sc.MODE_MANUAL and set(r.platforms) == {"windows", "macos", "linux"}
+    assert r.verify == {"kind": "rscript"}
+    assert r.manual == {"url": "https://cran.r-project.org/"}
     v = m["vcredist_x64"]
     assert v.source["url"].startswith("https://")
     assert v.source["signer"]["subject_cn"] == "Microsoft Corporation"

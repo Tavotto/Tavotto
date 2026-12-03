@@ -792,6 +792,7 @@ def test_registry_contains_the_look_and_try_groups_with_run_tier_for_code_runnin
         "run_r_selftest",
         "install_r_packages",
         "set_r_runtime",
+        "clear_r_install_lock",
         # D2b 的「问与报」组（细节见 tests/test_fixasks.py）
         "propose_fix",
         "ask_user",
