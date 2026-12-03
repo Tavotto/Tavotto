@@ -126,13 +126,13 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   const liveBase: Moment | null = cmd.live ? (cmd.live === 'script' ? 'S1' : 'C') : null
   useLayoutEffect(() => {
     // 收尾也算一刻（从收尾退回导出时，导出对话框按快照重新放回来）
-    const key = liveBase ? `live|${liveBase}|${cmd.reset}` : `${cmd.moment}|${story ?? ''}|${cmd.reset}|${cmd.finale ? 'f' : ''}`
+    const key = liveBase ? `live|${liveBase}|${cmd.reset}` : `${cmd.moment}|${story ?? ''}|${cmd.reset}|${cmd.finale ? 'f' : ''}|${cmd.locale}`
     if (story && loaded !== story) return
     if (applied.current !== key) {
       // 精修之后的几站（助手 / 连接 AI / 导出 / 收尾）画布上还是同一张图：沿用精修站的镜头（缩放 / 平移），与接真引擎时一样不重新取景，
       // 换站时图不跳缩放。其余时刻按这扇窗重新取景（与「适应」同一个动作）：快照是在另一个窗口尺寸下抓的
       const keepView = !!story && LATER_MOMENTS.has(cmd.moment) && viewStory.current === story
-      applyMoment(liveBase ?? cmd.moment, story)
+      applyMoment(liveBase ?? cmd.moment, story, cmd.locale)
       // 快照里的 AI 连接状态是新用户的；助手那一站起换回用户此刻真的连接状态（已读到的话当帧就换，不闪）
       if (cmd.realCaps && realCaps.current) useAiStore.setState({ caps: realCaps.current })
       // 快照不带视口（见 seed 的 LIVE_KEYS）：精修之后的几站什么都不做，镜头保持精修站的样子
@@ -352,7 +352,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       // 上一遍留下的卡（撤销后对不上原图的、没采用的）一并收起：助手栏里只留这一遍的结果
       dismissLeftoverCards()
       // 离线版直接放快照（快照不带视口，镜头保持不动）
-      if (!useLive) applyMoment('F', story)
+      if (!useLive) applyMoment('F', story, localeRef.current)
       // 方案先请着（精修做完时备好的那份对得上就直接用），打字慢、出方案快慢不定，谁后到等谁；失败自动再请一次
       const ask = (): Promise<StageExample> => {
         const key = exampleKey(localeRef.current)
@@ -424,7 +424,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
         }
       } else {
         // 演示前后取景不跳：快照不带视口，「改好」那一刻只换图上的内容
-        applyMoment('G', story)
+        applyMoment('G', story, localeRef.current)
         await wait(600)
       }
       if (!alive()) return

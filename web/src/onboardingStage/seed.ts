@@ -13,7 +13,8 @@
 import type { StoreApi, UseBoundStore } from 'zustand'
 import fixture from './fixtures/stage.json'
 
-import type { Moment } from './protocol'
+import { localizeExampleText } from './exampleText'
+import type { Moment, StageLocale } from './protocol'
 export type { Moment }
 /** 按路 / 画法 / 写法取快照的那些时刻 */
 export const STORY_MOMENTS: readonly Moment[] = ['C', 'D', 'E', 'S0', 'S1', 'S2', 'S3', 'F', 'G', 'H', 'I', 'J']
@@ -122,7 +123,7 @@ const LIVE_KEYS: Readonly<Record<string, readonly string[] | 'all'>> = {
   'store/viewportStore.ts#useViewportStore': 'all',
 }
 
-function put(snap: Snapshot) {
+function put(snap: Snapshot, locale: StageLocale) {
   for (const [key, state] of Object.entries(snap)) {
     if (LIVE_KEYS[key] === 'all') continue
     const store = storeOf(key)
@@ -133,18 +134,19 @@ function put(snap: Snapshot) {
     const next = revive(state) as Record<string, unknown>
     const drop = LIVE_KEYS[key]
     if (Array.isArray(drop)) for (const k of drop) delete next[k]
-    store.setState(key.startsWith('store/changePlanStore.ts#') ? (planImage(next) as Record<string, unknown>) : next)
+    // 助手卡上的示例方案：前后对比图换成随包的文件；标题与理由按舞台语言换成那一套原文（快照是按中文抓的）
+    store.setState(key.startsWith('store/changePlanStore.ts#') ? localizeExampleText(planImage(next) as Record<string, unknown>, locale) : next)
   }
 }
 
-/** 放回某一时刻；按路取的时刻要先 `loadStory(key)` 过（没加载到就停在 B） */
-export function applyMoment(m: Moment, key?: string | null): void {
-  put(FIXTURE.base)
+/** 放回某一时刻；按路取的时刻要先 `loadStory(key)` 过（没加载到就停在 B）。`locale` = 舞台此刻的语言（示例方案的文字按它换） */
+export function applyMoment(m: Moment, key?: string | null, locale: StageLocale = 'zh-CN'): void {
+  put(FIXTURE.base, locale)
   const story = key ? storyCache.get(key) : undefined
-  if (m === 'A' || m === 'B') put(FIXTURE.moments[m])
+  if (m === 'A' || m === 'B') put(FIXTURE.moments[m], locale)
   else if (m !== '0') {
-    if (story?.[m]) put(story[m])
-    else put(FIXTURE.moments.B)
+    if (story?.[m]) put(story[m], locale)
+    else put(FIXTURE.moments.B, locale)
   }
   const df = storeOf('store/dataFigureStore.ts#useDataFigureStore')
   if (df) {

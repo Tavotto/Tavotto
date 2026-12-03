@@ -1,0 +1,41 @@
+[
+ {
+  "id": "weight",
+  "text": {
+   "zh-CN": {
+    "label": "示例：坐标轴标题改为常规字重",
+    "why": "多数期刊的坐标轴标题不加粗，与正文字重一致。"
+   },
+   "en-US": {
+    "label": "Example: set axis titles to regular weight",
+    "why": "Most journals set axis titles in the same weight as body text, not bold."
+   }
+  }
+ },
+ {
+  "id": "ticks",
+  "text": {
+   "zh-CN": {
+    "label": "示例：刻度线改为朝外",
+    "why": "刻度线朝外不压数据点，靠近坐标轴的点更容易看清。"
+   },
+   "en-US": {
+    "label": "Example: point tick marks outward",
+    "why": "Outward ticks stay clear of the data, so points near the axes are easier to see."
+   }
+  }
+ },
+ {
+  "id": "legend",
+  "text": {
+   "zh-CN": {
+    "label": "示例：图例字号与刻度数字一致",
+    "why": "图中文字字号统一，排版更整齐。"
+   },
+   "en-US": {
+    "label": "Example: match legend text size to tick labels",
+    "why": "Consistent text sizes keep the figure tidy."
+   }
+  }
+ }
+]

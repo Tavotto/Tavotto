@@ -451,6 +451,21 @@ def test_examples_have_stable_ids_and_both_locales_with_the_same_fields():
     assert st.example_ids()[1] == {"id": "ticks", "label": "示例：刻度线改为朝外"}
 
 
+def test_stage_fixture_example_table_matches_the_examples():
+    """前端离线快照换文字用的对照表（`gen_onboarding_stage_fixture.py --examples` 生成）与 EXAMPLES 同步：改了示例文字要重生成。"""
+    path = Path(__file__).resolve().parent.parent / "web/src/onboardingStage/fixtures/examples.json"
+    table = json.loads(path.read_text(encoding="utf-8"))
+    assert table == [
+        {
+            "id": ex["id"],
+            "text": {
+                lang: {k: ex["text"][lang][k] for k in ("label", "why")} for lang in st.LOCALES
+            },
+        }
+        for ex in st.EXAMPLES
+    ]
+
+
 def test_suggest_picks_the_next_example_when_the_first_no_longer_holds():
     man = _manifest(weight="normal")
     man["elements"].append(
