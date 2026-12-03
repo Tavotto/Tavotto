@@ -117,8 +117,12 @@ export function ChartBindDialog() {
   // 只读出一条：点名哪条读出了、哪条还要填
   const axesReadOne = !axesTouched && s.draftSource === 'new' && !axesRead && s.form.xKind === 'numeric' && s.axesGuessed.x !== s.axesGuessed.y
     ? { read: s.axesGuessed.x ? 'X' : 'Y', todo: s.axesGuessed.x ? 'Y' : 'X' } : null
+  const hasGridSeries = s.form.series.some(sr => sr.kind === 'image')
+  const hasTableSeries = s.form.series.some(sr => sr.kind !== 'image')
+  const dataDone = (!hasTableSeries || (columns.length > 0 && rows > 0))
+    && (!hasGridSeries || s.form.gridText.trim().length > 0)
   // 数据和列都没选好时不让点「预览效果」；已有预览时改任何一步都会作废预览、按钮自动回到「预览效果」
-  const canPreview = !!s.scene && (ready || (rows > 0 && columns.length > 0 && seriesDone))
+  const canPreview = !!s.scene && (ready || (dataDone && seriesDone))
   // quiet：自动读出、用户还没碰的那一步——打勾但不抢前面没做完的步骤
   const step = (n: number, title: string, done = false, quiet = false) => (
     <div className="flex items-baseline gap-2">
@@ -138,7 +142,7 @@ export function ChartBindDialog() {
       footer={{
         secondary: <Button onClick={s.close}>{t('chartBind.cancel')}</Button>,
         primary: <Button variant="primary" data-chart-bind-action={ready ? 'confirm' : 'preview'}
-          disabled={s.busy || !canPreview} title={canPreview ? undefined : t('chartBind.previewNeeds')}
+          disabled={s.busy || !canPreview} title={!canPreview && hasTableSeries && !hasGridSeries ? t('chartBind.previewNeeds') : undefined}
           onClick={ready ? () => { void confirm() } : () => { void s.confirmBinding() }}>
           {s.busy ? t('chartBind.generating') : ready ? t('chartBind.confirm') : t('chartBind.preview')}
         </Button>,
@@ -172,12 +176,12 @@ export function ChartBindDialog() {
           {!s.scene && s.error && <Button onClick={() => { void s.loadScene() }}>{t('chartBind.retryScene')}</Button>}
           <fieldset disabled={!s.scene} className="space-y-6">
             <section className="space-y-2">
-              {step(1, t('chartBind.stepData'), columns.length > 0 && rows > 0)}
+              {step(1, t('chartBind.stepData'), dataDone)}
               <TextArea aria-label={t('chartBind.data')} data-chart-data rows={5} maxRows={10}
                 className="font-mono text-xs" value={s.form.datasetText} placeholder={t('chartBind.dataPlaceholder')}
                 onChange={e => s.patchForm({ datasetText: e.target.value })} />
               {columns.length > 0 && <p className="truncate text-xs text-ink-3">{t('chartBind.columnsFound', { count: rows, columns: columns.join('、') })}</p>}
-              {s.form.series.some(sr => sr.kind === 'image') && <TextArea aria-label={t('chartBind.gridData')} data-chart-grid rows={4}
+              {hasGridSeries && <TextArea aria-label={t('chartBind.gridData')} data-chart-grid rows={4}
                 className="font-mono text-xs" placeholder={t('chartBind.gridData')}
                 value={s.form.gridText} onChange={e => s.patchForm({ gridText: e.target.value })} />}
             </section>
@@ -216,7 +220,7 @@ export function ChartBindDialog() {
             </section>
 
             <section className="space-y-2">
-              {step(3, t('chartBind.stepAxes'), axesReal, axesRead && !(rows > 0 && seriesDone))}
+              {step(3, t('chartBind.stepAxes'), axesReal, axesRead && !(dataDone && seriesDone))}
               <p className="text-xs text-ink-3" data-chart-axes-read={axesRead ? 'all' : axesReadOne ? 'one' : undefined}>
                 {axesRead ? t('chartBind.axesRead') : axesReadOne ? t('chartBind.axesReadOne', axesReadOne) : t('chartBind.axesHint')}</p>
               {(['x', 'y'] as const).filter(axis => axis !== 'x' || s.form.xKind === 'numeric').map(axis => (
