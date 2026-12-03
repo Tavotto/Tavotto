@@ -707,6 +707,7 @@ def test_failure_codes_are_the_adr_closed_set():
         "pro_manifest",  # ADR 0198 §五
         "me",
         "ai_usage",  # Pro 页的两个只读接口
+        "review_pass",  # 外部审阅加量凭证（ADR 0187 修订 2026-12-03）
     }
     assert (
         lic.FEATURES
@@ -1294,3 +1295,65 @@ def test_expired_token_without_perpetual_is_still_rejected(server, clock):
     server.extra = {"perpetual": {"features": [], "maint_until": 1}}
     with pytest.raises(lic.LicenseError):
         lic.activate(CODE)
+
+
+# ---------------------------------------------------------------------------
+# 外部审阅加量凭证（ADR 0187 修订 2026-12-03）：Pro 在线期内向授权服务换；其余一律 None、不报错
+# ---------------------------------------------------------------------------
+RPUB = "A" * 43
+
+
+def _pass_reply(exp: int):
+    inner = base64.b64encode(
+        json.dumps({"v": 1, "kind": "review_pass", "exp": exp}).encode()
+    ).decode()
+    return (200, {"pass": {"payload": inner, "sig": "c2ln", "kid": KID}})
+
+
+def test_review_pass_fetched_once_and_cached_until_near_expiry(server, clock):
+    activated(server)
+    server.script = [_pass_reply(int(clock["now"]) + 26 * 3600)]
+    h = lic.review_pass(RPUB)
+    env = json.loads(base64.urlsafe_b64decode(h + "=" * (-len(h) % 4)))
+    assert env["kid"] == KID and env["sig"] == "c2ln"
+    path, body = server.calls[-1]
+    assert path == "/v1/review/pass" and body["op"] == "review_pass"
+    assert body["review_pub"] == RPUB and body["license_id"] == LID
+    assert lic.review_pass(RPUB) == h
+    assert len(server.calls) == 1  # 第二次走缓存
+    clock["now"] += 25.5 * 3600  # 距到期不足 1 小时：换新的
+    server.script = [_pass_reply(int(clock["now"]) + 26 * 3600)]
+    lic.review_pass(RPUB)
+    assert len(server.calls) == 2
+
+
+@pytest.mark.parametrize("features", [["hosted-ai"], []])
+def test_review_pass_needs_review_plus(server, features):
+    server.features = features
+    activated(server)
+    assert lic.review_pass(RPUB) is None
+    assert server.calls == []
+
+
+def test_review_pass_none_after_online_year_and_without_token(server, clock):
+    assert lic.review_pass(RPUB) is None  # 没激活：零网络
+    activated(server)
+    clock["now"] = server.exp + 10
+    assert lic.review_pass(RPUB) is None
+    assert server.calls == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        err(403, "not_entitled"),
+        (200, {"pass": "x"}),
+        (200, {"pass": {"payload": "!!", "sig": "s", "kid": "k"}}),
+        (200, {"pass": {"payload": base64.b64encode(b"{}").decode(), "sig": "s", "kid": "k"}}),
+        diagsend._Failure("network"),
+    ],
+)
+def test_review_pass_failures_are_silent(server, reply):
+    activated(server)
+    server.script = [(reply, None) if isinstance(reply, Exception) else reply]
+    assert lic.review_pass(RPUB) is None
