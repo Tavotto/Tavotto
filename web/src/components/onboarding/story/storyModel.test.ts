@@ -163,7 +163,16 @@ describe('精修站的进展判读', () => {
     expect(livePhaseOf(prog({ legendMoved: true, issues: [{ rule: 'legend-over-data', gid: null }] }), true)).toBe('still')
     expect(livePhaseOf(prog({ legendMoved: true, issues: [] }), true)).toBe('done')
     expect(livePhaseOf(prog({ legendMoved: true, issues: [{ rule: 'unapplied-override', gid: null }] }), true)).toBe('render')
-    expect(livePhaseOf(null, true)).toBe('pick')
+    expect(livePhaseOf(null, true)).toBe('opening')
+  })
+  it('副本还没开好 / 图还没画出来：opening，左边先不说「点哪里」（右边还是空的）', () => {
+    expect(livePhaseOf(prog({ live: 'opening' }), false)).toBe('opening')
+    expect(livePhaseOf(prog({ render: { status: 'rendering', error: false, rev: 0 } }), true)).toBe('opening')
+    expect(livePhaseOf(prog({}), false)).toBe('pick')
+    const s = screenOf(st({ source: 'data', step: 'refine', liveOn: true, livePhase: 'opening' }))
+    expect(s.rest).toBeNull()
+    expect(s.answer).toBe(true)
+    expect(screenOf(st({ source: 'script', step: 'refine', liveOn: true, livePhase: 'opening' })).rest).toBeNull()
   })
   it('丢了（换了工具 / 退出图内编辑）只在可操作的阶段、引擎就绪、宽窗时才说', () => {
     expect(lostOf(prog({ tool: 'text' }), 'pick', false)).toBe('tool')

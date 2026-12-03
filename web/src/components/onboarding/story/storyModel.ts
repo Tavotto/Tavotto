@@ -71,11 +71,13 @@ export function typedText(texts: readonly { id: string; text: string }[], first:
 }
 
 /** 接真引擎：没改 → 改了在重画 / 检查还没对新图跑完 → 检查仍报 → 做完 */
-export type LivePhase = 'pick' | 'type' | 'render' | 'still' | 'done'
+export type LivePhase = 'opening' | 'pick' | 'type' | 'render' | 'still' | 'done'
 export function livePhaseOf(progress: StageProgress | null, script: boolean): LivePhase {
   const issues = progress?.issues ?? []
   const ylabel = progress?.ylabel?.trim() || null
   const edited = script ? (progress?.legendMoved ?? false) : ylabel != null
+  // 副本还没开好 / 图还没画出来：右边还是空的，先不说「点哪里」（不然用户照着点，点的是一块空白）
+  if (!edited && (progress?.live !== 'ready' || progress?.render?.status !== 'ready')) return 'opening'
   if (!edited) return script || !(progress?.selected ?? []).includes('axes_0.ylabel') ? 'pick' : 'type'
   // 「重画中」包括：图还在画，或画好了但真检查还没对这张新图跑完（这时 issues 仍是上一张图的结论）。
   // 只看前者的话，画好到检查跑完之间那一下会按旧结论显示「检查仍提示…」再翻回来，左栏标题来回换
@@ -174,11 +176,14 @@ function refineScreen(s: StoryState): Pick<Screen, 'lead' | 'rest' | 'options' |
     let rest: UiMessage | null
     if (done) rest = script ? null : sk('live.dataDone', { text: clip(s.ylabel ?? '') })
     else if (s.lost) rest = sk(s.lost === 'tool' ? 'live.lostTool' : 'live.lostExited')
-    else if (script) rest = p === 'render' ? sk('live.scriptRender') : p === 'still' ? sk('live.scriptStill') : sk(s.narrow ? 'live.scriptMoveNarrow' : 'live.scriptMove')
+    else if (script)
+      rest =
+        p === 'render' ? sk('live.scriptRender') : p === 'still' ? sk('live.scriptStill') : s.narrow ? sk('live.scriptMoveNarrow') : p === 'opening' ? null : sk('live.scriptMove')
     else if (p === 'render') rest = sk('live.dataRender')
     else if (p === 'still') rest = sk('live.dataStill')
     // 窄窗：「选中纵轴标题」与「粘贴进内容框」并成一句
     else if (s.narrow) rest = sk('live.dataPickNarrow')
+    else if (p === 'opening') rest = null
     else rest = sk(p === 'type' ? 'live.dataType' : 'live.dataPick')
     return {
       lead: done ? sk(script ? 'live.scriptDoneLead' : 'live.dataDoneLead') : sk(script ? 'live.scriptLead' : 'live.dataLead'),
