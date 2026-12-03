@@ -45,25 +45,6 @@
   --story-option-lift: 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
-/* 小图：浅色主题用深轴线那份，深色主题用浅轴线那份 */
-[data-story] .story-dark-only {
-  display: none;
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) [data-story] .story-dark-only {
-    display: block;
-  }
-  :root:not([data-theme='light']) [data-story] .story-light-only {
-    display: none;
-  }
-}
-:root[data-theme='dark'] [data-story] .story-dark-only {
-  display: block;
-}
-:root[data-theme='dark'] [data-story] .story-light-only {
-  display: none;
-}
-
 [data-story-route-bar] {
   transition: left 360ms var(--ease-pop), top 360ms var(--ease-pop), width 360ms var(--ease-pop);
 }
@@ -330,24 +311,20 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
  */
 [data-story] {
   --story-connect-row: 2.75rem;
-  /* 次要说明的墨色（四件事的说明、外发说明、行尾「›」、「已连接」）与行间细线；深色下各提一档 */
+  /* 次要说明的墨色（行尾「›」、「已连接」）与行间细线；深色下各提一档 */
   --story-meta: var(--color-ink-3);
   --connect-layer-meta: var(--story-meta);
   --connect-layer-rule: color-mix(in oklab, var(--color-border) 70%, transparent);
-  /* 四件事的小图标比连接区的图标淡一档（它们是导览，不是可点的行） */
-  --story-task-ink: var(--color-ink-3);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) [data-story] {
     --story-meta: var(--color-ink-2);
     --connect-layer-rule: var(--color-border-strong);
-    --story-task-ink: var(--color-ink-2);
   }
 }
 :root[data-theme='dark'] [data-story] {
   --story-meta: var(--color-ink-2);
   --connect-layer-rule: var(--color-border-strong);
-  --story-task-ink: var(--color-ink-2);
 }
 /* 紧凑档（实测放不下时才用，见 storyModel.ts 的 LEFT_FITS）：第一层每行收紧到 36px，订阅那一行（带按钮）44px：按 36px 一行、再给第一行多留 8px */
 [data-story][data-story-compact] {
@@ -366,9 +343,6 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 }
 [data-story-connect][data-rows='3'] {
   --story-connect-rows: 3;
-}
-[data-story-tasks] .story-icon {
-  color: var(--story-task-ink);
 }
 
 /* 连接区里的焦点（行的焦点环、Key 输入框的聚焦边）用墨色，不用冷蓝：只在引导的连接区里把 accent 改指墨色（连接弹窗不受影响） */
@@ -400,9 +374,8 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 .story-glyph {
   animation: si-fade 320ms var(--ease-pop) both;
 }
-/* 四件事的小一号图标（29 × 22 / 24 × 18，按 48 × 36 缩小，线条随之变细）：墨色深一档，小尺寸下线条不发虚 */
-.story-glyph[data-size='task'],
-.story-glyph[data-size='task-compact'] {
+/* 气泡墙强调气泡里的小一号图标（29 × 22，按 48 × 36 缩小，线条随之变细）：墨色深一档，小尺寸下线条不发虚 */
+.story-glyph[data-size='task'] {
   color: var(--color-ink);
 }
 .story-glyph .si-lift {
@@ -412,19 +385,15 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   transform-box: fill-box;
   transform-origin: 20% 50%;
 }
-[data-story-task]:hover .story-glyph .si-amber,
-[data-story-task][data-active] .story-glyph .si-amber,
+/* 气泡墙里点名的四件：图标的琥珀色点缀常亮（暖金点题） */
+[data-emph] .story-glyph .si-amber,
 [data-connect-starter]:hover .story-glyph .si-amber,
 [data-connect-starter]:focus-within .story-glyph .si-amber {
   opacity: 1;
 }
-[data-story-task]:hover .story-glyph .si-lift,
-[data-story-task][data-active] .story-glyph .si-lift,
 [data-connect-starter]:hover .story-glyph .si-lift {
   transform: translateY(-1px);
 }
-[data-story-task]:hover .story-glyph .si-redraw,
-[data-story-task][data-active] .story-glyph .si-redraw,
 [data-connect-starter]:hover .story-glyph .si-redraw {
   animation: si-draw 420ms var(--ease-pop) both;
 }

@@ -226,17 +226,14 @@ function glyphBody(kind: StoryGlyphKind) {
   }
 }
 
-/**
- * 助手站左栏的小图标：连接区的行（`row`，48 × 36）与「四件事」的格（`task`，29 × 22：导览用，小一号；`task-compact`，24 × 18：
- * 只留名称且连接区收紧的那一档，名称行随之矮一截）
- */
-export function StoryGlyph({ kind, size = 'row' }: { kind: StoryGlyphKind; size?: 'row' | 'task' | 'task-compact' }) {
+/** 助手站的小图标：连接区的行（`row`，48 × 36）与气泡墙强调气泡（`task`，29 × 22，小一号） */
+export function StoryGlyph({ kind, size = 'row' }: { kind: StoryGlyphKind; size?: 'row' | 'task' }) {
   return (
     <svg
       viewBox="0 0 48 36"
       data-story-glyph={kind}
       data-size={size}
-      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-9 w-12 max-[1100px]:h-7 max-[1100px]:w-9' : size === 'task' ? 'h-[22px] w-[29px]' : 'h-[18px] w-6'}`}
+      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-9 w-12 max-[1100px]:h-7 max-[1100px]:w-9' : 'h-[22px] w-[29px]'}`}
       fill="none"
       aria-hidden
     >
