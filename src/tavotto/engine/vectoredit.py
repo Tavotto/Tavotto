@@ -2225,7 +2225,10 @@ def _canvas_frame_resolver(live: list[dict]):
             _frame_of(o, outlines) for o in live if isinstance(o, dict) and gid in _gid_path(o)
         ]
         ids = {str(f.get("id")) for f in frames if f is not None}
-        return frames[0] if frames and None not in frames and len(ids) == 1 else None
+        if not (frames and None not in frames and len(ids) == 1):
+            return None
+        # 锚在整个示意图框的组上（组名 = 框的组）：标签会被放到组外面，不是框里的内容，不自动归框
+        return None if gid == _frame_gid(frames[0]) else frames[0]
 
     return resolve
 

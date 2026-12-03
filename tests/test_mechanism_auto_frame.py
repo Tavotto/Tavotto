@@ -417,3 +417,12 @@ def test_free_item_with_explicit_frame_is_a_member_for_transitive_joining(licens
     assert res["ok"], res
     assert _by_text(res, "AFTER").get("groupId") == _frame_obj(res)["groupId"]
     assert _echo_has(res, 1), res["echo"]
+
+
+def test_cross_batch_label_anchored_on_the_whole_frame_group_is_not_joined(licensed):
+    canvas, first = _with_frame()
+    frame = _frame_obj(first)
+    group = next(iter(frame["groupNames"].values()))
+    res = _second(canvas, _text("t_g", _anc(group, "ne"), "GROUP"))
+    assert res["ok"], res.get("errors") or res.get("failed")
+    assert _by_text(res, "GROUP").get("groupId") is None
