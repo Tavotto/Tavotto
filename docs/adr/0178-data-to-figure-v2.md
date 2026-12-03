@@ -977,7 +977,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 * `suggested_answers`：文字 x **原样**写进 `x`（不再 `none` + 换分组）。
 * `_resolve_roles_raw`：点名的是文字横轴时不再挑数值 / 日期当横轴（`x_ord` 为空，趋势 / 关系类不出）。结果按情形：
   * 列在 `groups` 里（≤ 12 个水平、不像编号）→ 比较类图，该列做类别横轴；点名了别的分组列（且它在表里能当分组）→ 它做颜色分组（`cats = [x, 分组]`），没点名分组时规则自己的补法不变（恰好再有一个分组列时它当颜色分组），点名 `none` 就没有；
-  * 列不在 `groups` 里（取值多于 12 个、或名字像编号，或是「每行一个名字」的标签列）→ 先不挑别的横轴，出完备选后看：有备选用到它（排序图 / 已汇总的表用标签列当类别轴，与改前相同）就照出；**没有任何备选用到它** → `kind: "nothing"`，`reasons: ["x_not_categorical"]`（新稳定码，进 `NOTHING_REASONS`），响应仍带 `roles`（横轴一栏「无」，下拉照常给）。不另挑横轴、不连线。右栏能走出这个状态：改选「无」（`x: none`）或另一列——用户显式给的 `answers.x` 优先于建议；只改分组则建议的文字横轴仍在、仍是画不出。
+  * 列不在 `groups` 里（取值多于 12 个、或名字像编号，或是「每行一个名字」的标签列）→ 先不挑别的横轴，出完备选后看：有备选用到它（排序图 / 已汇总的表用标签列当类别轴，与改前相同）就照出；**没有任何备选用到它** → `kind: "nothing"`，`reasons: ["x_not_categorical"]`（新稳定码，进 `NOTHING_REASONS`），响应仍带 `roles`（横轴一栏「不要横轴」，下拉照常给）。不另挑横轴、不连线。右栏能走出这个状态：改选「不要横轴」（`x: none`）或另一列——用户显式给的 `answers.x` 优先于建议；只改分组则建议的文字横轴仍在、仍是画不出。
   * 数值 / 日期横轴 + `measure`（对照）一个字不变。
 * 工具说明（`prepare_tools.py` 的 `finish.plot`）补一句：`x_kind` 只对数值 / 日期的 `x` 有意义，`x` 是文字列时不要填（文字列当类别画，不会是测量值）。提示词包的哈希 / 钉值随之更新。
 * 对准则：G-018（折线只用于有序横轴）。看护 `tests/test_ai_data_text_x.py`；反证把 `x_text_pick` 打成恒 None 后「画不出」那条变红（编号列折线回来）。
@@ -996,7 +996,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
   量级比（中位数绝对值的最大 / 最小）**不能**当判据：物种计数表的 8 个缺省水平就有 44.5 倍，同一种单位下的差异本来就大；而真正量纲各异的表 B、C 缺省 8 个只差 5–8 倍（离群的 1e4 在表 A 里，不在表 B / C 的前 8 个里）。阈值卡在 44.5 与 297 之间没有依据，也会随物种丰度翻车。「每个水平行数少且横轴不共享」同样量不准：物种表每个水平 100 行，但别的重复测量表每水平也只有十来行。表 B、C 没有任何表内证据能说明各水平量纲不同，所以**不判**（误触发风险高于收益）；只对有单位列的表收紧。
 * **触发后的行为**（只收紧、不猜）：不默认画「峰值最高的 8 个」；响应 `kind: "nothing"`，`reasons: ["group_units_differ"]`（新稳定码，进 `NOTHING_REASONS`），`group_levels.mode == "unselected"`（`status` 仍是 `subset`，`keep` 为空、全部水平照列，`basis.code == "group_subset_unselected"`），并带 `roles`。用户在右栏的「显示」多选里选定若干个（`answers.group_keep`）后照常画（`mode == "chosen"`，不再拦——用户点名的水平，混不混单位是他的决定）。没有触发的（同单位、没有单位列、单位只写了一种）与 #2547 逐项相同。
-* **前端**：只加词条与类型（`KNOWN_NOTHING_REASONS`、`GroupBasisCode`、`mode` 联合类型），没有新的界面元素。未在真页面里验过「nothing 状态下右栏的多选行是否照常出现」——后端响应带了 `roles` 与 `group_levels`，前端 `DataPanel` 的条件是「有 roles 且 groupLevels 是 subset」，按读代码应出现；**交维护者真机确认**。
+* **前端**：只加词条与类型（`KNOWN_NOTHING_REASONS`、`GroupBasisCode`、`mode` 联合类型），没有新的界面元素。前端用例 `web/src/components/datastudio/groupUnselected.test.tsx` 验了：`nothing` 状态下右栏「显示」多选行照常出现（「已选 0 / 共 N」）、选定后请求带 `group` 与 `group_keep`；`x_not_categorical` 时「横轴」下拉仍在、改选后请求带 `x`。产品代码不用改。
 * 看护 `tests/test_ai_data_mixed_units.py`（量纲各异触发、同量纲多物种不触发、没有单位列不触发、用户选定后照常画、只判缺省水平；反证把 `mixed_units` 打成恒 False 后第一条变红）。
 
 **新文案（建议稿，待维护者批准，书面语一句话）**：
@@ -1008,4 +1008,4 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 **对 ADR 0215 修订 2026-11-28 的修改**：那条写的「文字的 x → `x: "none"` + `group: <列>`」换成「文字的 x → `x` 原样（类别横轴）」；`suggested_answers` 的两处旧断言（`tests/test_ai_data_prepare_x_kind.py`、`tests/test_ai_data_prepare_figure.py`）随之更新，是有意的行为变化。
 
-**没做**：按数量级判；按「各水平行数少 / 横轴不共享」判；按「分组列嵌套在另一个类别列里」判（样品嵌套在处理里的表会误触发）；文字 x 取值太多时改成「放宽到更多水平」（比较类图的类别上限不动）；对大表 / 合画（本来就没有子集）。规则臂 bench（`--suite recommend --arm rules`）改前改后逐行相同。
+**没做**：模型没给 `group` 时规则自己补分组（`_resolve_roles_raw` 第 2 步 + `default_candidates` 的 `gx`；#3 的图例问题与它有关）本次不改，留给维护者定；按数量级判；按「各水平行数少 / 横轴不共享」判；按「分组列嵌套在另一个类别列里」判（样品嵌套在处理里的表会误触发）；文字 x 取值太多时改成「放宽到更多水平」（比较类图的类别上限不动）；对大表 / 合画（本来就没有子集）。规则臂 bench（`--suite recommend --arm rules`）改前改后逐行相同。
