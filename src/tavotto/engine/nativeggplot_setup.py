@@ -71,6 +71,8 @@ R_ENVIRONMENT_FAILURES: dict[str, tuple[str, ...]] = {
     "r_install_offline": (),
     "r_package_unavailable": ("packages",),
     "r_setup_timeout": (),
+    #: 适配器打不开 Cairo PDF 设备（macOS 上多半缺 XQuartz）：`ggplot_bridge.R` 的设备检查发出
+    "r_cairo_unavailable": (),
 }
 
 

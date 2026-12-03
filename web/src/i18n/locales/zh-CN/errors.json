@@ -589,6 +589,7 @@
     "r_packages_missing": "这个 R 还缺这些包：{{packages}}",
     "r_package_missing": "脚本要用的 R 包 {{package}} 还没装。在 R 里运行 install.packages(\"{{package}}\") 后再试。",
     "r_library_unavailable": "选的 R 包库目录打不开。换一个目录，或留空用默认库。",
+    "r_cairo_unavailable": "所选的 R 无法生成 Cairo PDF，在 Mac 上通常是缺少 XQuartz。",
     "r_install_failed": "这些 R 包没装上：{{packages}}。点「我自己装」复制命令，到 R 里装能看到具体原因。",
     "r_install_timeout": "还没装完（可能在编译），点「重试」接着装。",
     "r_install_offline": "没连上 R 包镜像，检查网络后点「重试」。",

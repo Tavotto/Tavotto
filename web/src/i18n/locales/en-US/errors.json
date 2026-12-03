@@ -589,6 +589,7 @@
     "r_packages_missing": "This R is missing these packages: {{packages}}",
     "r_package_missing": "The script needs the R package {{package}}, which is not installed. Run install.packages(\"{{package}}\") in R and try again.",
     "r_library_unavailable": "The selected R package library cannot be opened. Choose another folder, or leave it empty to use the default library.",
+    "r_cairo_unavailable": "The selected R cannot produce Cairo PDF; on a Mac this usually means XQuartz is missing.",
     "r_install_failed": "These R packages could not be installed: {{packages}}. Choose \"Install them myself\" to copy the command and run it in R to see the exact reason.",
     "r_install_timeout": "Not finished yet (it may still be compiling). Choose \"Retry\" to continue.",
     "r_install_offline": "Could not reach the R package mirror. Check your network and choose \"Retry\".",
