@@ -10663,9 +10663,8 @@ def api_tutorial_reset():
 # ---- 新手引导舞台的示例副本（`engine/onboardingstage.py`）
 # 引导右侧的舞台在精修、助手、导出三站对随包示例项目的一份副本跑真引擎。副本固定放在
 # `<data_dir>/onboarding_stage/<模板>/kinetics/`，照常经 `open_project()` 打开，但永不成为默认项目、
-# 不进最近列表（`_open_project` 的 ephemeral）。三个端点只认这份副本：`open` 只读包内模板、只写
-# `onboarding_stage/`；`close` 关掉副本并清掉按它的项目 id 存的派生物；`suggest` 对副本出一份写死的示例建议，
-# 走改图助手同一条方案流水线、不经模型。启动时 `_sweep_onboarding_stage()` 清掉上次没关的副本。
+# 不进最近列表（`_open_project` 的 ephemeral）。两个端点只认这份副本：`open` 只读包内模板、只写
+# `onboarding_stage/`；`close` 关掉副本并清掉按它的项目 id 存的派生物。启动时 `_sweep_onboarding_stage()` 清掉上次没关的副本。
 
 #: 串行化「关旧副本 → 重建 → 打开」：两个标签页 / 连点同时 open，不在对方建了一半的目录上动手
 _STAGE_LOCK = threading.Lock()
@@ -10673,7 +10672,6 @@ _STAGE_LOCK = threading.Lock()
 #: 引导副本端点的稳定码 → 状态码（未列 = 500）
 _STAGE_STATUS = {
     "stage_template_unknown": 400,
-    "stage_not_copy": 403,
     "stage_busy": 409,
     "stage_disabled": 503,
 }
@@ -10818,15 +10816,6 @@ def _sweep_onboarding_stage() -> None:
         LOG.warning("清理新手引导副本失败", exc_info=True)
 
 
-def _require_stage_ctx():
-    """这次请求认领的项目必须是引导副本；否则 None（端点回 403 `stage_not_copy`，绝不落到用户的项目上）。"""
-    try:
-        ctx = current_ctx()
-    except Exception:  # noqa: BLE001 —— 没开项目 / pj 指名不存在：一律当「不是副本」
-        return None
-    return ctx if engine_onboardingstage.is_stage_path(ctx.path) else None
-
-
 @app.post("/api/onboarding-stage/open")
 def api_onboarding_stage_open():
     """把随包示例模板复制成副本并打开：`{template}` → `{project}`（`project_status`，前端用它的 id 当 pj）。
@@ -10873,82 +10862,6 @@ def api_onboarding_stage_close():
     with _STAGE_LOCK:
         closed = _close_stage_copies()
     return jsonify({"closed": closed})
-
-
-def _stage_propose(manifest, locale: str = engine_onboardingstage.DEFAULT_LOCALE):
-    """助手站的示例建议：按副本此刻的图挑一条仍然成立的示例 → 与模型输出同一份校验之后的提议 + 意见。
-    文字按舞台此刻的界面语言（`locale`，由请求带来）取那一套。"""
-    ex = engine_onboardingstage.pick_example(manifest, locale)
-    todo = {k: ex[k] for k in ("label", "why", "kind", "changes")}
-    return engine_changeplan.host_proposal([todo], manifest, ex["label"])
-
-
-@app.post("/api/onboarding-stage/suggest")
-def api_onboarding_stage_suggest():
-    """助手站：对引导副本里的一张图出一份**写死的示例**建议方案（不经模型）。请求 `{id, patches, client_request_id?, locale?}`，
-    `pj` 必须指向引导副本（否则 403 `stage_not_copy`）。`locale` 是舞台此刻的界面语言，只认 zh-CN / en-US（其他按
-    zh-CN）：示例方案的标题 / 理由（写进方案的内容数据）按它取那一套原文；回包里的 `examples` 是 `[{id, label}]`，
-    前端把方案标题对回示例 id、按 id 出界面文字（后端不给界面文字）。
-
-    与 `POST /api/change-plans`（`source: "assistant"`）同一条流水线、同一种方案：B0 出图 → 示例提议（`_stage_propose`
-    代替模型）→ 候选渲染 → 现算有效改动 → 落盘；回 202 `{plan_id, state: "running"}`，前端用
-    `GET /api/change-plans/<plan_id>` 轮询、按改图助手的方案卡显示与应用。同步拒绝的码与创建方案相同
-    （native / 没有脚本 / 这张图已有方案任务）。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1` → 503 `stage_disabled`。"""
-    if engine_onboardingstage.disabled():
-        return _stage_error("stage_disabled")
-    ctx = _require_stage_ctx()
-    if ctx is None:
-        return _stage_error("stage_not_copy")
-    body = request.get_json(force=True, silent=True)
-    if not isinstance(body, dict):
-        return _change_plan_error("invalid_change_plan")
-    rel_id, base, rid = body.get("id"), body.get("patches"), body.get("client_request_id")
-    locale = engine_onboardingstage.locale_of(body.get("locale"))
-    if (
-        not isinstance(rel_id, str)
-        or not rel_id
-        or not isinstance(base, list)
-        or (
-            rid is not None
-            and not (isinstance(rid, str) and engine_changeplan.REQUEST_ID.match(rid))
-        )
-    ):
-        return _change_plan_error("invalid_change_plan")
-    if engine_patchspec.canonicalize_with_diagnostics(base)[1]:
-        return jsonify({"error": "patches 含无效条目", "code": "invalid_patches"}), 400
-    if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
-        return _change_plan_error("change_plan_native_unsupported")
-    try:
-        _engine_worker(rel_id, safe_only=True)
-    except NativeWorkerRefused:
-        return _change_plan_error("change_plan_native_unsupported")
-    except NotFound:
-        return _change_plan_error("change_plan_not_editable")
-    try:
-        task, created = engine_changeplan.begin(ctx.id, rel_id, rid)
-    except engine_changeplan.PlanFailure as exc:
-        return _change_plan_error(exc.code)
-    if created:
-        threading.Thread(
-            target=_change_plan_thread,
-            args=(ctx, task, rel_id, list(base), [], "assistant"),
-            kwargs={"propose": functools.partial(_stage_propose, locale=locale)},
-            name=f"stage-example-{task.id[:8]}",
-            daemon=True,
-        ).start()
-    state = "running" if created else task.state
-    # 各条示例的 id 与标题一并给出（方案本身只带标题）：前端按标题对回 id，站名下的结果与收尾回顾按 id 出字
-    resp = jsonify(
-        {
-            "plan_id": task.id,
-            "state": state,
-            "phase": task.phase,
-            "examples": engine_onboardingstage.example_ids(locale),
-        }
-    )
-    resp.status_code = 202 if state == "running" else 200
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
 
 
 @app.post("/api/project/refresh")

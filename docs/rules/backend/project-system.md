@@ -149,12 +149,11 @@ order: 220
   `<data_dir>/onboarding_stage/<模板>/kinetics/`——**位置固定**，项目 id 因此固定，按 id 存的派生物不随
   一遍遍引导累积。副本照常经 `open_project()` 打开，但 `_open_project` 按 `is_stage_path()` 判为 ephemeral：
   **永不成为默认项目**（含 `close_project` 接任默认时跳过它）、**不进最近列表**——不带 pj 的请求与下次打开应用
-  都落不到这份临时副本上。三个端点 `POST /api/onboarding-stage/open|close|suggest`：open 关旧副本、从模板原子
-  重建再打开；close 关副本、删目录并清掉副本 id 名下的修改方案 / 脚本备份 / 写回基线（只按这个 id）；suggest
-  只认 pj 指向副本的请求（否则 403 `stage_not_copy`），对它出一份**写死的示例建议**，走改图助手同一条方案流水线
-  （`_change_plan_compute(propose=…)`），**全程不经模型**。每份副本记属主（进程号 + 时刻，有年龄上限）：别的
+  都落不到这份临时副本上。两个端点 `POST /api/onboarding-stage/open|close`：open 关旧副本、从模板原子
+  重建再打开；close 关副本、删目录并清掉副本 id 名下的修改方案 / 脚本备份 / 写回基线（只按这个 id）。
+  （助手站的示例建议 `suggest` 已删：助手站不再演示，2026-12-03。）每份副本记属主（进程号 + 时刻，有年龄上限）：别的
   活着的进程的副本不删（open 回 409 `stage_busy`）；属主已不在的在下一次 open 或启动清扫
-  （`_sweep_onboarding_stage`）时删掉。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1`（ADR 0229）：open / suggest 回 503
+  （`_sweep_onboarding_stage`）时删掉。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1`（ADR 0229）：open 回 503
   `stage_disabled`、前端整程走离线快照版，close 照常可用。看护 `tests/test_onboarding_stage.py`。
 - 前端侧（sessionStorage 的 pj、schema 3、画布会话、自动保存、剪贴板、撤销
   防线等）见 `web/AGENTS.md`。

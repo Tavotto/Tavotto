@@ -1,17 +1,14 @@
-"""新手引导舞台的示例副本（`engine/onboardingstage.py` + `/api/onboarding-stage/open|close|suggest`）。
+"""新手引导舞台的示例副本（`engine/onboardingstage.py` + `/api/onboarding-stage/open|close`）。
 
 判据的主语：
 
 * 「只认五个模板名」量的是**请求里的名字** → 状态码与数据目录里有没有多出东西；
 * 「副本永不成为默认项目、不进最近列表」量的是**后端进程的** `DEFAULT_PROJECT` 与配置里的最近列表（不是前端的显示）；
-* 「非副本 pj 一律 403」量的是请求**认领的项目**（`pj` 请求头 / 不带 pj 时的默认项目）；
-* 「全程不经模型」量的是方案流水线里**模型入口被调用的次数**（`changeplan.ask_model` / `_CALL` 打桩成一调用就抛）；
 * 「中途被杀」量的是**数据目录里的副本目录与派生物**在下一次打开 / 启动清扫之后还在不在，以及属主还活着时不动。
 """
 
 from __future__ import annotations
 
-import base64
 import json
 import os
 import threading
@@ -30,10 +27,6 @@ from tavotto.engine import (
     project_watch as engine_watch,
     projectenv as engine_projectenv,
     runtime as engine_runtime,
-)
-
-PNG = base64.b64decode(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
 )
 
 
@@ -277,254 +270,12 @@ def test_a_failed_copy_leaves_no_half_copy(client, data_dir, monkeypatch):
     assert m.PROJECTS == {}
 
 
-# --------------------------------------------------------------------------- 示例建议（不经模型）
-def _el(gid, role, fields):
-    return {
-        "gid": gid,
-        "role": role,
-        "label": gid,
-        "bbox": [0.1, 0.2, 0.3, 0.1],
-        "editable": fields,
-    }
-
-
-def _weight(value):
-    return {"prop": "weight", "type": "enum", "value": value, "options": ["normal", "bold"]}
-
-
-def _manifest(weight="bold"):
-    return {
-        "elements": [
-            _el(
-                "axes_0.xlabel",
-                "xlabel",
-                [{"prop": "text", "type": "text", "value": "time (min)"}, _weight(weight)],
-            ),
-            _el(
-                "axes_0.ylabel",
-                "ylabel",
-                [{"prop": "text", "type": "text", "value": "Conversion (–)"}, _weight(weight)],
-            ),
-        ]
-    }
-
-
-class FakeWorker:
-    """只会出图（状态中立的快照）和 override 的假 worker：manifest 跟着 patches 变。"""
-
-    script_name = "tavotto_figures/kinetics_figure.py"
-    figures_dir = "/stage-test"
-    execution_replaces_current = False
-
-    def __init__(self, weight="bold"):
-        self.weight = weight
-        self.calls: list[tuple[str, list]] = []
-
-    def _man(self, patches):
-        man = _manifest(self.weight)
-        for p in patches:
-            for e in man["elements"]:
-                if e["gid"] == p["gid"]:
-                    for f in e["editable"]:
-                        if f["prop"] == p["prop"]:
-                            f["value"] = p["value"]
-        return man
-
-    def preview_png_snapshot(self, stem, patches, width, **_kw):
-        self.calls.append(("snap", list(patches)))
-        return {"png": base64.b64encode(PNG).decode(), "manifest": self._man(patches)}
-
-    def override(self, stem, patches, preview_dpi=None, inline_svg=False):
-        self.calls.append(("override", list(patches)))
-        return {"manifest": self._man(patches), "warnings": []}
-
-
-@pytest.fixture
-def stage(client, monkeypatch):
-    """开好副本；渲染换成假 worker；方案任务表按用例隔离；**模型入口一碰就炸**。"""
-    pid = _stage_pid(_open(client))
-    worker = FakeWorker()
-    monkeypatch.setattr(
-        m, "_resolve_engine_worker", lambda rel_id, **kw: (worker, "kinetics_figure")
-    )
-    monkeypatch.setattr(m.engine_pool, "invalidate", lambda *a, **k: None)
-    monkeypatch.setattr(cp, "_TASKS", {})
-    monkeypatch.setattr(cp, "_BY_FIGURE", {})
-    monkeypatch.setattr(cp, "_BY_RID", {})
-    model_calls: list[str] = []
-
-    def no_model(*a, **k):
-        model_calls.append("called")
-        raise AssertionError("示例建议不许经模型")
-
-    monkeypatch.setattr(cp, "ask_model", no_model)
-    monkeypatch.setattr(cp, "_CALL", no_model)
-    monkeypatch.setattr(cp, "_PRECHECK", no_model)
-    monkeypatch.setattr(cp, "_RESOLVE", no_model)
-    return pid, worker, model_calls
-
-
-def _suggest(client, pid, **over):
-    body = {"id": "tavotto_figures/kinetics_figure.pdf", "patches": [], **over}
-    return client.post(
-        "/api/onboarding-stage/suggest", json=body, headers={"X-Tavotto-Project": pid}
-    )
-
-
-def _wait(client, pid, plan_id, timeout=10.0):
-    end = time.time() + timeout
-    while time.time() < end:
-        out = client.get(
-            f"/api/change-plans/{plan_id}", headers={"X-Tavotto-Project": pid}
-        ).get_json()
-        if out.get("state") != "running":
-            return out
-        time.sleep(0.01)
-    raise AssertionError("示例方案没有在时限内结束")
-
-
-def test_suggest_builds_the_example_plan_without_any_model_call(client, stage):
-    pid, worker, model_calls = stage
-    resp = _suggest(client, pid)
-    assert resp.status_code == 202, resp.get_json()
-    out = _wait(client, pid, resp.get_json()["plan_id"])
-    assert out["state"] == "ready", out
-    plan = out["plan"]
-    assert model_calls == []
-    assert plan["source"] == "assistant"
-    assert [t["label"] for t in plan["todos"]] == ["示例：坐标轴标题改为常规字重"]
-    changes = sorted(
-        (c["target_gid"], c["prop"], c["after"]) for g in plan["groups"] for c in g["changes"]
-    )
-    assert changes == [
-        ("axes_0.xlabel", "weight", "normal"),
-        ("axes_0.ylabel", "weight", "normal"),
-    ]
-    # 与改图助手同一条流水线：对热 worker 做过 override 就作废会话、不还原，方案标「需要重放」（前端按全量列表冷重放）
-    assert any(c[0] == "override" for c in worker.calls)
-    assert plan["replay_required"] is True
-
-
-def test_suggest_follows_the_stage_locale_for_the_plan_and_the_examples(client, stage):
-    """请求带 `locale: en-US`：方案的待办标题（内容数据）是英文那一套；回包里的 `examples` 只给 id 与同一份标题（前端按标题对回 id）。"""
-    pid, _worker, model_calls = stage
-    resp = _suggest(client, pid, locale="en-US")
-    assert resp.status_code == 202, resp.get_json()
-    examples = resp.get_json()["examples"]
-    assert examples == [
-        {"id": "weight", "label": "Example: set axis titles to regular weight"},
-        {"id": "ticks", "label": "Example: point tick marks outward"},
-        {"id": "legend", "label": "Example: match legend text size to tick labels"},
-    ]
-    out = _wait(client, pid, resp.get_json()["plan_id"])
-    assert out["state"] == "ready", out
-    labels = [t["label"] for t in out["plan"]["todos"]]
-    assert labels == ["Example: set axis titles to regular weight"]
-    assert labels[0] in {e["label"] for e in examples}
-    assert model_calls == []
-
-
-@pytest.mark.parametrize("locale", [None, "zh-CN", "fr-FR", 3, ""])
-def test_suggest_falls_back_to_chinese_for_missing_or_unknown_locales(client, stage, locale):
-    pid, _worker, _calls = stage
-    over = {} if locale is None else {"locale": locale}
-    resp = _suggest(client, pid, **over)
-    assert resp.status_code == 202, resp.get_json()
-    assert resp.get_json()["examples"][0] == {
-        "id": "weight",
-        "label": "示例：坐标轴标题改为常规字重",
-    }
-    out = _wait(client, pid, resp.get_json()["plan_id"])
-    assert [t["label"] for t in out["plan"]["todos"]] == ["示例：坐标轴标题改为常规字重"]
-
-
-def test_examples_have_stable_ids_and_both_locales_with_the_same_fields():
-    """id 是前端 i18n 词条的键（`onboarding.story.assistant.example.<id>.*`），发布后不改名；界面文字（简称）不在后端。"""
-    assert [ex["id"] for ex in st.EXAMPLES] == ["weight", "ticks", "legend"]
-    for ex in st.EXAMPLES:
-        assert set(ex["text"]) == set(st.LOCALES)
-        for lang in st.LOCALES:
-            assert set(ex["text"][lang]) == {"label", "why"}
-            assert all(isinstance(v, str) and v.strip() for v in ex["text"][lang].values())
-    assert [e["id"] for e in st.example_ids("en-US")] == ["weight", "ticks", "legend"]
-    assert st.example_ids("de-DE") == st.example_ids()
-    assert st.example_ids()[1] == {"id": "ticks", "label": "示例：刻度线改为朝外"}
-
-
-def test_suggest_picks_the_next_example_when_the_first_no_longer_holds():
-    man = _manifest(weight="normal")
-    man["elements"].append(
-        _el(
-            "axes_0.xticks",
-            "xticks",
-            [
-                {
-                    "prop": "direction",
-                    "type": "enum",
-                    "value": "in",
-                    "options": ["in", "out", "inout"],
-                }
-            ],
-        )
-    )
-    assert st.pick_example(man)["label"] == "示例：刻度线改为朝外"
-    en = st.pick_example(man, "en-US")
-    assert (en["label"], en["why"]) == (
-        "Example: point tick marks outward",
-        "Outward ticks stay clear of the data, so points near the axes are easier to see.",
-    )
-    assert en["changes"] == st.pick_example(man)["changes"]
-    assert st.pick_example(_manifest("bold"))["changes"] == [
-        {"gid": "axes_0.xlabel", "prop": "weight", "value": "normal"},
-        {"gid": "axes_0.ylabel", "prop": "weight", "value": "normal"},
-    ]
-
-
-def test_suggest_refuses_a_project_that_is_not_the_copy(client, stage, tmp_path):
-    mine = _user_project(tmp_path)
-    user_pid = m.open_project(str(mine))["id"]
-    resp = _suggest(client, user_pid)
-    assert resp.status_code == 403 and resp.get_json()["code"] == "stage_not_copy"
-    # 不带 pj：落到默认项目（用户的）上，同样拒绝
-    resp = client.post("/api/onboarding-stage/suggest", json={"id": "x.pdf", "patches": []})
-    assert resp.status_code == 403 and resp.get_json()["code"] == "stage_not_copy"
-
-
-def test_suggest_refuses_when_no_copy_is_open(client):
-    resp = client.post("/api/onboarding-stage/suggest", json={"id": "x.pdf", "patches": []})
-    assert resp.status_code == 403 and resp.get_json()["code"] == "stage_not_copy"
-
-
-@pytest.mark.parametrize(
-    "body",
-    [
-        {"id": "", "patches": []},
-        {"id": "a.pdf", "patches": "nope"},
-        {"id": "a.pdf", "patches": [], "client_request_id": "bad id!"},
-    ],
-)
-def test_suggest_rejects_malformed_requests(client, stage, body):
-    pid = stage[0]
-    resp = client.post(
-        "/api/onboarding-stage/suggest", json=body, headers={"X-Tavotto-Project": pid}
-    )
-    assert resp.status_code == 400
-
-
 # --------------------------------------------------------------------------- 逃生口
-def test_escape_hatch_makes_open_and_suggest_unavailable_but_close_still_works(
-    client, data_dir, monkeypatch
-):
-    pid = _stage_pid(_open(client))  # 逃生口打开之前就有的一份副本
+def test_escape_hatch_makes_open_unavailable_but_close_still_works(client, data_dir, monkeypatch):
+    assert _open(client).status_code == 200  # 逃生口打开之前就有的一份副本
     monkeypatch.setenv(st.DISABLE_ENV, "1")
 
     resp = _open(client, "script")
-    assert resp.status_code == 503 and resp.get_json()["code"] == "stage_disabled"
-    resp = client.post(
-        "/api/onboarding-stage/suggest",
-        json={"id": "x.pdf", "patches": []},
-        headers={"X-Tavotto-Project": pid},
-    )
     assert resp.status_code == 503 and resp.get_json()["code"] == "stage_disabled"
     # 不可用的请求什么都没动：原来那份副本还在、没有新建
     assert sorted(p.name for p in (data_dir / "onboarding_stage").iterdir()) == ["line_band"]
@@ -708,48 +459,6 @@ def test_startup_sweep_drops_settings_a_killed_process_left_for_its_copy(client,
     assert projects[str(Path(mine))] == {"python_env": {"automatic": True}}
 
 
-def test_close_while_the_example_plan_is_running_cancels_it_and_reopen_can_suggest_again(
-    client, stage
-):
-    """示例方案还在算时关副本、再开同一模板（项目 id 相同）：新的示例方案立刻能出（不回 change_plan_busy）；
-    旧任务的线程晚到的发布不把已删掉的方案目录建回来。"""
-    pid, worker, _ = stage
-    release, entered = threading.Event(), threading.Event()
-    real_snap = worker.preview_png_snapshot
-    first = [True]
-
-    def slow_snap(*a, **k):
-        if first[0]:
-            first[0] = False
-            entered.set()
-            assert release.wait(10)
-        return real_snap(*a, **k)
-
-    worker.preview_png_snapshot = slow_snap
-    old = _suggest(client, pid)
-    assert old.status_code == 202, old.get_json()
-    old_id = old.get_json()["plan_id"]
-    assert entered.wait(5)
-
-    assert client.post("/api/onboarding-stage/close").get_json() == {"closed": 1}
-    assert _stage_pid(_open(client)) == pid  # 固定路径 → 同一个项目 id
-    new = _suggest(client, pid)
-    assert new.status_code == 202, new.get_json()
-    assert new.get_json()["plan_id"] != old_id
-
-    release.set()
-    assert _wait(client, pid, new.get_json()["plan_id"])["state"] == "ready"
-    # 旧任务线程跑完（发布被作废标记挡下）：它的方案目录不出现，查询也查不到它
-    end = time.time() + 5
-    while time.time() < end and any(
-        t.is_alive() for t in threading.enumerate() if "change" in t.name.lower()
-    ):
-        time.sleep(0.05)
-    time.sleep(0.2)
-    assert not cp.plan_dir(pid, old_id).exists()
-    assert cp.task_of(pid, old_id) is None
-
-
 def _copy_in_progress(data_dir: Path, owner: int | None, age: float = 0.0) -> Path:
     """另一个进程正在复制的临时目录：属主已写（或还没写）、项目只复制了一半。"""
     tmp = data_dir / "onboarding_stage" / ".line_band-0123abcd.tmp"
@@ -799,17 +508,3 @@ def test_an_ownerless_temp_dir_is_left_alone_only_while_young(client, data_dir):
     os.utime(tmp, (old, old))
     assert _open(client, "script").status_code == 200
     assert not tmp.exists()
-
-
-def test_suggest_also_returns_the_ids_of_the_examples(client, stage):
-    pid, _, _ = stage
-    resp = _suggest(client, pid)
-    assert resp.status_code == 202
-    body = resp.get_json()
-    assert body["examples"] == [
-        {"id": ex["id"], "label": ex["text"]["zh-CN"]["label"]} for ex in st.EXAMPLES
-    ]
-    out = _wait(client, pid, body["plan_id"])
-    # 前端按方案的标题对回示例 id
-    label = out["plan"]["todos"][0]["label"]
-    assert label in {e["label"] for e in body["examples"]}
