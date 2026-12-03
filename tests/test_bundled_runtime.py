@@ -55,7 +55,7 @@ MANIFEST = {
     },
     "platform": _host_platform_block(),
     "top_level": ["numpy", "matplotlib", "pillow"],
-    "packages": {"numpy": "2.5.2", "matplotlib": "3.11.1", "pillow": "12.3.0"},
+    "packages": {"numpy": "2.5.2", "matplotlib": "3.11.1", "pillow": "13.0.0"},
     "build": {"id": "test", "built_at": "2026-08-17T00:00:00Z", "smoke": "passed"},
 }
 
