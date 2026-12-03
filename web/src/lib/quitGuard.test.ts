@@ -13,6 +13,7 @@ import { literal } from '@/i18n'
 import type { CanvasData, TextObject } from '@/types/document'
 import { canvasToDoc } from '@/types/document'
 import { startAutosave, useDocumentStore } from '@/store/documentStore'
+import { registerGesture, resetGestureCoordinator } from '@/store/gestureCoordinator'
 import { answerQuitRequest } from './quitGuard'
 
 const DOC_ID = 'd_quit'
@@ -39,11 +40,14 @@ vi.mock('@/lib/desktop', async (importOriginal) => ({
 /* 假磁盘：写得进 / 写不进 / 挂住不回 */
 let putMode: 'ok' | 'fail' | 'hang' = 'ok'
 const puts: number[] = []
+/** 每笔 PUT 里那个文字对象的正文 */
+const putTexts: string[] = []
 globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
   const m = String(url).match(/\/api\/autosave\/([^/?]+)/)
   if (!m || init?.method !== 'PUT') return new Response('{}', { status: 404 })
   const pd = JSON.parse(String(init.body)) as { canvases?: { objects: TextObject[] }[] }
   puts.push(pd.canvases?.[0]?.objects[0]?.x ?? -1)
+  putTexts.push(pd.canvases?.[0]?.objects[0]?.text ?? '')
   if (putMode === 'hang') return new Promise<Response>(() => {})
   return putMode === 'ok'
     ? new Response('{"ok":true,"saved_at":1,"revision":"r1"}', { status: 200 })
@@ -91,6 +95,7 @@ let stopAutosave: () => void
 beforeEach(() => {
   said.length = 0
   puts.length = 0
+  putTexts.length = 0
   putMode = 'ok'
   localStorage.clear()
   seed()
@@ -100,7 +105,16 @@ beforeEach(() => {
 afterEach(() => {
   stopAutosave()
   localStorage.clear()
+  resetGestureCoordinator()
+  document.body.innerHTML = ''
 })
+
+/** 与 `canvas/TextView.tsx` 同形：打字只记在暂存里，失焦（onBlur）或手势收尾器才整段提交成一条历史 */
+const commitText = (text: string) =>
+  s().commit(literal('改文字'), (d) => {
+    const o = d.objects[0]
+    if (o.type === 'text') o.text = text
+  })
 
 describe('⌘Q：防抖窗口里的最后一次编辑', () => {
   it('先同步写本机副本，再答 hold，等磁盘写完，再答 done', async () => {
@@ -134,13 +148,45 @@ describe('⌘Q：防抖窗口里的最后一次编辑', () => {
     expect(localX()).toBeNull()
   })
 
-  it('防抖那笔已写完、项目写入（5 s 节奏）还在排队：退出前补上这一笔', async () => {
+  it('防抖那笔已经存完：退出时一个字节都不写（防抖句柄到点即清，不再算待写）', async () => {
     editInDebounceWindow(5)
     await vi.waitFor(() => expect(s().saveState).toBe('saved'), { timeout: 3000 })
     const before = puts.length
+    const local = localStorage.getItem('tavotto.autosave.d_quit')
     await answerQuitRequest()
     expect(said.map((x) => x.decision)).toEqual(['hold', 'done'])
-    expect(puts.length).toBe(before + 1)
+    expect(puts.length).toBe(before)
+    expect(localStorage.getItem('tavotto.autosave.d_quit')).toBe(local)
+  })
+
+  it('正在画布上打字（焦点还在编辑器里）就退出：落盘的是新文字', async () => {
+    let pending: string | null = null
+    const editor = document.createElement('div')
+    editor.setAttribute('data-rich-text', '')
+    editor.contentEditable = 'true'
+    editor.tabIndex = 0
+    editor.addEventListener('blur', () => {
+      if (pending !== null) commitText(pending)
+      pending = null
+    })
+    document.body.appendChild(editor)
+    editor.focus()
+    expect(document.activeElement).toBe(editor)
+    pending = '新文字'
+    await answerQuitRequest()
+    expect(said.map((x) => x.decision)).toEqual(['hold', 'done'])
+    expect(putTexts).toEqual(['新文字'])
+  })
+
+  it('编辑器已失焦但手势还开着（收尾器才提交）就退出：落盘的是新文字', async () => {
+    let pending: string | null = '收尾器里的字'
+    registerGesture(() => {
+      if (pending !== null) commitText(pending)
+      pending = null
+    })
+    await answerQuitRequest()
+    expect(said.map((x) => x.decision)).toEqual(['hold', 'done'])
+    expect(putTexts).toEqual(['收尾器里的字'])
   })
 
   // 放最后：挂住的那笔留在模块级的写盘队列里，排在它后面的用例的 whenIdle 都会被它拖住

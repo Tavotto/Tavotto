@@ -12,6 +12,7 @@
  */
 
 import { flushAutosaveBeforeQuit } from '@/store/documentStore'
+import { finishFocusedRichText, runDiscreteAction } from '@/store/gestureCoordinator'
 import { armDesktopQuitGuard, onDesktopQuitRequested, resolveDesktopQuitRequest } from './desktop'
 
 /**
@@ -34,8 +35,12 @@ export async function answerQuitRequest(budgetMs = QUIT_FLUSH_BUDGET_MS): Promis
   try {
     let idle: Promise<void> = Promise.resolve()
     try {
+      // 先收尾正在进行的编辑，与手动保存（⌘S / 菜单「保存」）同一套：正在画布上打字时新文字只在
+      // 编辑器的暂存里（失焦或手势收尾器才提交），不收的话快照拍到的是旧文字，甚至把文档判成干净。
+      // 退出是应用级动作（`app` 作用域：不看焦点、总是先 `finishActiveGesture()` 再执行）。
+      finishFocusedRichText()
       // 同步的那一段：本机副本此刻已写好，磁盘那笔排进了队列
-      idle = flushAutosaveBeforeQuit()
+      idle = runDiscreteAction('app', document.activeElement, flushAutosaveBeforeQuit) ?? idle
     } catch {
       // 冲刷本身抛了（构建快照失败之类）：照样退出，别让壳等到看门狗
     }

@@ -215,9 +215,13 @@ def test_the_quit_flush_writes_the_local_copy_before_answering():
     body = src[src.index("export async function answerQuitRequest") :]
     body = body[: body.index("\n}\n")]
     # 第一次通知那条路（`flushing = true` 之后）：先冲刷、后答 hold
+    # 先收尾正在进行的编辑（与手动保存同一套），再冲刷——不然打字中的新文字不在快照里
     first = body[body.index("flushing = true") :]
-    assert first.index("flushAutosaveBeforeQuit()") < first.index(
-        "resolveDesktopQuitRequest('hold')"
+    assert (
+        first.index("finishFocusedRichText()")
+        < first.index("runDiscreteAction('app'")
+        < first.index("flushAutosaveBeforeQuit")
+        < first.index("resolveDesktopQuitRequest('hold')")
     )
     fin = body[body.index("} finally {") :]
     assert "resolveDesktopQuitRequest('done')" in fin

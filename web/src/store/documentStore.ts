@@ -2058,8 +2058,17 @@ function markProjectWriteScheduled(): void {
 function noteProjectEdit(): void {
   if (!projectWriteEnabled()) return
   window.clearTimeout(projectQuietTimer)
-  projectQuietTimer = window.setTimeout(() => flushAutosave(), PROJECT_QUIET_MS)
-  if (projectMaxTimer === undefined) projectMaxTimer = window.setTimeout(() => flushAutosave(), PROJECT_MAX_MS)
+  // 到点先清句柄：句柄只代表「还挂着没触发」，退出冲刷（`flushAutosaveBeforeQuit`）按它判有没有待写
+  projectQuietTimer = window.setTimeout(() => {
+    projectQuietTimer = undefined
+    flushAutosave()
+  }, PROJECT_QUIET_MS)
+  if (projectMaxTimer === undefined) {
+    projectMaxTimer = window.setTimeout(() => {
+      projectMaxTimer = undefined
+      flushAutosave()
+    }, PROJECT_MAX_MS)
+  }
 }
 
 function cancelProjectTimers(): void {
@@ -3279,7 +3288,11 @@ export function startAutosave(): () => void {
     if (!derived) claimDocumentOnEdit()
     cancelPendingAutosave()
     // 1 s 的这一笔只写本机槽位（`withProject=false`）；项目里那份走自己的 5 s / 30 s 节奏
-    autosaveTimer = window.setTimeout(() => flushAutosave(false, false), DEBOUNCE_MS)
+    // 到点先清句柄：句柄只代表「还挂着没触发」，退出冲刷按它判有没有待写（不清的话存完了仍算待写）
+    autosaveTimer = window.setTimeout(() => {
+      autosaveTimer = undefined
+      flushAutosave(false, false)
+    }, DEBOUNCE_MS)
     noteProjectEdit()
   })
   // 防抖窗口内刷新/关页也不丢最后一次改动
