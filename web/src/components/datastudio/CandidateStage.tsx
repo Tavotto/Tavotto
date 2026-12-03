@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { basisOf, groupBasisOf, joinBasisSentences, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataGroupLevels, AiDataPreparedInfo } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
-import { noteJoin, reducedNumbers } from '@/lib/dataFigure'
+import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
 import { FigureThumb } from './FigureThumb'
 
