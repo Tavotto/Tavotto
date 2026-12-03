@@ -18,6 +18,7 @@ import {
   type AiDataFigureStyle,
   type AiDataPurpose,
   type AiDataFileEntry,
+  type AiDataGroupLevels,
   type AiDataOverview,
   type AiDataUnderstanding,
   type AiDataUnderstandingChoice,
@@ -26,7 +27,7 @@ import { setCanvasCovered } from '@/store/canvasCover'
 import { runExclusive } from '@/lib/dataCommitQueue'
 import { isCommitInProgress, pollCommit } from '@/lib/dataCommitPoll'
 import { currentProjectId } from '@/lib/session'
-import { candidateIdentity, candidatesFromResponse, sameDrawing, headerRowFromResponse, mixedFromResponse, rolesFromResponse, sourcesFromResponse, unitsRowFromResponse, type Candidate, type GroupSource, type ColumnRoles, type MixedColumn, type ThumbState } from '@/lib/dataFigureAdapter'
+import { candidateIdentity, candidatesFromResponse, sameDrawing, groupLevelsFromResponse, headerRowFromResponse, mixedFromResponse, rolesFromResponse, sourcesFromResponse, unitsRowFromResponse, type Candidate, type GroupSource, type ColumnRoles, type MixedColumn, type ThumbState } from '@/lib/dataFigureAdapter'
 import { MERGE_FAILURE_CODES, fileRows, hasNumericColumn, isStaleProposeCode, sameTable, tableKey, type CellMode, type TableRef } from '@/lib/dataFigure'
 import { SUGGEST_KEYS, diffSuggestion, suggestionFrom, type Suggestion, type SuggestionDiff } from '@/lib/dataUnderstanding'
 import { fontRangeOf, sameDraftBinding } from '@/lib/dataFigureSpec'
@@ -166,6 +167,8 @@ interface DataFigureStore {
   mixed: MixedInfo | null
   /** 这次用了哪几列、每个角色可换成哪些列（右栏的下拉），来自响应的 `roles`；重新出候选期间保持上一次的，下拉不卸载 */
   roles: ColumnRoles | null
+  /** 响应的 `group_levels`：被点名的分组列水平很多时的子集 / 被拒说明（右栏「显示」那一行与图下的句子读它）；没有 = null。用户选的水平放在 `answers.group_keep`，不在这里 */
+  groupLevels: AiDataGroupLevels | null
   /** 这次实际用的表头物理行号（响应的 `header_row`；XLSX / 还没出 = null） */
   headerRowUsed: number | null
   /** 表头后紧跟的是单位行（`headerRowUsed + 1`），数据条里置灰 */
@@ -232,6 +235,8 @@ interface DataFigureStore {
   setMixedMode: (mode: CellMode) => void
   /** 右栏换了某个角色的列（`value` = 列名；`'none'` = 不要横轴 / 不分组）：带着它重新出候选 */
   setRole: (key: RoleKey, value: string) => void
+  /** 右栏「显示」：换成这几个水平（1–8 个，`answers.group_keep`）重新出候选；`null` = 恢复默认（去掉 `group_keep`）。失败时回到上一次成功的选择 */
+  setGroupKeep: (names: string[] | null) => void
   /** 「该表只有 N 个数据点」那句话旁的「仍然绘图」：带 `answers.few_points = 'draw'` 重出候选（后端只放开「少于 3 行」这一条，别的判据照旧） */
   drawAnyway: () => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
@@ -300,6 +305,11 @@ let filesSeq = 0
 let filesDirty = false
 let proposeSeq = 0
 let runSeq = 0
+/**
+ * 右栏「显示」改选水平的那一次请求：失败了要回到上一次成功的选择（`prev` = 改选前的 `answers.group_keep`，没有 = undefined），
+ * 否则「再试一次」会反复撞同一个失败的选择。只在 `setGroupKeep` 之后、那一次请求落定之前有值；别的重出（`reask` / `run`）一律作废它。
+ */
+let keepRollback: { prev: unknown } | null = null
 let commitSeq = 0
 const overviewSeq = new Map<string, number>()
 /** 此刻这一轮「读表 + 出候选」的请求共用一个中止信号：`cancelRead` 用它让浏览器不再等（`run` / `reask` 各开新的一个，不中止上一轮） */
@@ -352,6 +362,7 @@ const initial = {
   answers: {} as Record<string, unknown>,
   mixed: null as MixedInfo | null,
   roles: null as ColumnRoles | null,
+  groupLevels: null as AiDataGroupLevels | null,
   headerRowUsed: null as number | null,
   unitsRow: false,
   thumbs: {} as Record<string, ThumbState>,
@@ -451,7 +462,17 @@ export const setKeepClock = (f: () => number): void => {
   keepClock = f
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
+/**
+ * 此刻实际生效的分组列：用户（或自动套用）写进 `answers.group` 的那一列；没写过（如 AI 整理出的表、建议的分组列只由后端 `suggested_answers` 给，
+ * `applyPrepared` 又清空了 `answers`）就是响应里 `roles.group`；`none` / `unsure` / 都没有 = null。「显示」多选与 `group_keep` 的核对都按它，不按 `answers.group` 本身。
+ */
+export function effectiveGroupOf(answers: Record<string, unknown>, roles: { group: string | null } | null): string | null {
+  const g = answers.group
+  if (g === undefined) return roles?.group ?? null
+  return typeof g === 'string' && g !== 'none' && g !== 'unsure' ? g : null
+}
+
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -789,6 +810,12 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     const group = get().group
     const prepared = group ? null : get().prepared
     set({ phase: 'loading', error: null, candidates: [], session: null, thumbs: {} })
+    // `answers.group_keep` 只在「分组列就是上一次响应里水平很多的那一列」时才带：换了分组列 / 不分组 / 合画都不带（后端对不成立的 `group_keep` 回 400）
+    if ('group_keep' in get().answers) {
+      const gl = get().groupLevels
+      const ok = !group && gl?.status === 'subset' && effectiveGroupOf(get().answers, get().roles) === gl.column
+      if (!ok) set((st) => ({ answers: Object.fromEntries(Object.entries(st.answers).filter(([k]) => k !== 'group_keep')) }))
+    }
     const answers = get().answers
     const hasHeaders = Object.keys(get().headerRows).length > 0
     let res
@@ -820,9 +847,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (get().readRid === rid) set({ readRid: null })
       // 后端按「取消」中止了这次出候选：回到可重读的状态（不是失败）
       if (codeOf(e) === 'propose_cancelled') {
+        settleKeep(false)
         markCancelled()
         return
       }
+      settleKeep(false)
       // 合画失败的稳定码（`MERGE_FAILURE_CODES`）各有出路：临时标签里显示后端那一句 + 「分别作图」，不当成「再试一次就行」的失败
       const code = e instanceof ApiError && typeof e.body?.code === 'string' ? e.body.code : ''
       // 整理好的表已经读不了（会话过期 / 被改动）：放下它，「再试一次」回到读原文件，不会反复撞同一个错
@@ -835,13 +864,16 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     if (get().readRid === rid) set({ readRid: null })
     if (res.kind === 'ask') {
       // 懒模式不会问；万一问了按失败处理（不替用户答）
+      settleKeep(false)
       set({ phase: 'failed', error: null })
       return
     }
+    settleKeep(true)
     const mixedCols = mixedFromResponse(res)
     const common = {
       xNotes: xNotesOf(res.dropped),
       roles: rolesFromResponse(res) ?? get().roles,
+      groupLevels: groupLevelsFromResponse(res),
       headerRowUsed: headerRowFromResponse(res),
       unitsRow: unitsRowFromResponse(res),
       sources: group ? sourcesFromResponse(res) : null,
@@ -876,6 +908,19 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 形状不对按失败处理（不当成拿到了空的）
       set({ phase: 'failed', error: null })
     }
+  }
+
+  /** 改选水平那一次请求落定：成功 = 作废回退点；失败 = `answers.group_keep` 回到改选前（没有就去掉），「再试一次」不会反复撞同一个失败 */
+  function settleKeep(ok: boolean): void {
+    const rb = keepRollback
+    keepRollback = null
+    if (ok || !rb) return
+    set((st) => {
+      const a = { ...st.answers }
+      if (rb.prev === undefined) delete a.group_keep
+      else a.group_keep = rb.prev
+      return { answers: a }
+    })
   }
 
   /** 读表 / 出候选被取消之后的收尾：概览回到取消前的样子（有旧内容还它，没有就当没读过），临时标签回到可重读的 `cancelled` */
@@ -925,6 +970,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
    * （`answers` / 列角色 / 非数字格的处理），别回到后端默认；新选一张表 / 改表头行才清。
    */
   async function run(opts: { keepChoices?: boolean } = {}): Promise<void> {
+    keepRollback = null
     const sel = get().selected
     if (!sel) return
     restoredSession = null
@@ -1137,6 +1183,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
 
   /** 右栏改了东西：改 `answers`（可同时改别的字段），放弃上一份候选，带着重新出；右栏的下拉保持挂着（`roles` / `mixed` 不清） */
   function reask(fn: (a: Record<string, unknown>) => Record<string, unknown>, extra: Partial<typeof initial> = {}, fromSpec = false): void {
+    keepRollback = null
     discardSession()
     commitRid = null
     const seq = { current: () => runSeq }
@@ -1318,6 +1365,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // 用户改了哪一项，就清掉与那一项绑定的自动键：改横轴 → 清 `x_measure`（它说的就是「原来那个横轴」）；原来是「不要横轴 + 多列纵轴」
       // （把列当分组）而用户选了真横轴 → 纵轴收回第一列（数组只在没有横轴时才是分组）；用户选单列纵轴 → 放掉那个「不要横轴」的绑定。
       const a = { ...get().answers, [key]: value }
+      // 换了分组列（或不分组）：原来选的水平属于另一列，一并清掉
+      if (key === 'group') delete a.group_keep
       const auto = { ...get().autoPicks }
       delete auto[key]
       const was = get().answers
@@ -1334,6 +1383,28 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         delete auto.x
       }
       reask(() => a, { autoPicks: auto })
+    },
+
+    setGroupKeep: (names) => {
+      const gl = get().groupLevels
+      if (get().drawingId || !gl || gl.status !== 'subset') return
+      const prev = get().answers.group_keep
+      // 分组列是后端建议的（`answers.group` 没有、响应的 `roles.group` 有）：把它钉进 `answers`（同时记进 `autoPicks`，仍算自动套用、不算用户动了下拉），
+      // 后续请求才继续作用在同一列上；建议的纵轴 / 横轴仍由后端 `suggested_answers` 给，不丢
+      const pin = get().answers.group === undefined && effectiveGroupOf(get().answers, get().roles) === gl.column ? gl.column : null
+      // 与「目的」「误差类型」同一条路：不是用户在看数据的重出（`fromSpec`），不再为这份响应多起一轮「读懂数据」
+      reask(
+        (a) => {
+          const o = { ...a }
+          if (pin) o.group = pin
+          if (names && names.length > 0) o.group_keep = [...names]
+          else delete o.group_keep
+          return o
+        },
+        pin ? { autoPicks: { ...get().autoPicks, group: pin } } : {},
+        true,
+      )
+      keepRollback = { prev }
     },
 
     thumbSettled: (session, id, ok) => {

@@ -145,3 +145,23 @@ function missingOf(labels: string[], band: boolean): BasisSentence | null {
   if (labels.length === 1) return { key: band ? 'bandMissingOne' : 'errMissingOne', values: { label: labels[0] } }
   return { key: band ? 'bandMissing' : 'errMissing', values: { count: labels.length } }
 }
+
+/**
+ * 依据行末尾可以接多句各自成句的话（水平很多时「共 N 个，显示峰值最高的 8 个。」等）：每句自带句末标点，中文句号后直接连、英文空一格。
+ * 空串 / null 的句子跳过；一句都没有 = null。接句的人只往 `parts` 里加，不自己拼连接符。
+ */
+export function joinBasisSentences(parts: (string | null | undefined)[], lng: string): string | null {
+  const ok = parts.filter((p): p is string => typeof p === 'string' && p !== '')
+  return ok.length ? ok.join(lng.toLowerCase().startsWith('zh') ? '' : ' ') : null
+}
+
+/** `group_levels.basis.code` 里界面认得的码（子集：缺省 / 用户选的；被拒：五种原因）：不认得的码不写句子，免得露出键名 */
+const GROUP_BASIS_CODES = ['group_subset_peak', 'group_subset_chosen', 'group_levels_too_many_levels', 'group_levels_one_row_per_level', 'group_levels_large_table', 'group_levels_merged_tables', 'group_levels_no_values'] as const
+export type GroupBasisCode = (typeof GROUP_BASIS_CODES)[number]
+
+/** 图下那句话的翻译键与参数（`t('ai:' + key, params)`）；没有 `group_levels` / 码不认得 = null。句子本身后端不写，只给码 + 参数 */
+export function groupBasisOf(g: { basis: { code: string; params: Record<string, string | number | null> } } | null | undefined): { key: `dataFigureV2.groupLevels.${GroupBasisCode}`; params: Record<string, string | number | null> } | null {
+  if (!g) return null
+  const code = (GROUP_BASIS_CODES as readonly string[]).includes(g.basis.code) ? (g.basis.code as GroupBasisCode) : null
+  return code ? { key: `dataFigureV2.groupLevels.${code}`, params: g.basis.params } : null
+}

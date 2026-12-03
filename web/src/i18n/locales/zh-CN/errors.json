@@ -540,6 +540,7 @@
     "dual_axis_unsupported": "不支持左右两个纵轴，单位不同的量请分开成几个小图。",
     "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",
     "group_limit_exceeded": "分组太多了（最多 8 组），颜色会分不清。",
+    "group_keep_invalid": "所选的分组水平有误：水平必须是该列里真有的取值，1 至 8 个，且不能重复。",
     "coord_not_allowed": "只有按角度排布的数据才能用极坐标。",
     "x_single_valued": "横轴整列只有一个取值，点会落在一条竖线上，画不成散点图。",
     "x_not_usable": "指定的横轴没有采用：编号列和整列取值相同的列都不能当横轴。",

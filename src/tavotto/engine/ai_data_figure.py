@@ -313,6 +313,15 @@ class ColumnSummary:
 #: 分组列：不同取值个数的上限（>12 个取值的类别列不当分组，多半是标签 / 名字）
 MAX_GROUP_LEVELS = 12
 
+#: 「水平很多的分组列」（`many_levels`，ADR 0178 修订 2026-12-03）：不同取值个数的硬上限。再多的文字列（样品编号、文件名一类）不当分组，也不给子集选择。
+MAX_MANY_LEVELS = 200
+#: 水平很多的分组列：平均每个水平至少几行（`文字格数 >= 它 × 水平数`）。每个水平只有一行的文字列是标签 / 编号，不是「物种 / 菌株 / 样品名」那种分组。
+MANY_MIN_ROWS_PER_LEVEL = 2
+#: 一张图上同时画出的分组水平数的上限（= `ai_data_recipe.MAX_GROUP_LEVELS`，颜色分不清）；默认选中与自选个数都以它封顶。
+MAX_KEEP_LEVELS = 8
+#: 能进「只画这几个水平」的水平名：1 到这么多个字符、没有控制字符（它要写进配方、脚本里的 `KEEP` 字面量与来源注释，来源注释有 4096 字符的上限）。
+MAX_KEEP_NAME = 40
+
 #: 整数编码的分组列（`knockout` 0 / 1、`treatment` 1 / 2 / 3）：不同取值个数的上限。比文字分组的 12 更严——数值本身有大小意义，
 #: 取值一多（剂量 / 时间点 / 计数）它更像横轴或测量值而不是类别；6 以内的整数编码才有「几个组互相比较」的读法（见 `numcat_levels`）。
 NUMCAT_MAX_LEVELS = 6
@@ -365,6 +374,10 @@ class DataSummary:
     #: 整数编码的类别列（`numcat_levels`）：列名 → 不同取值个数。**不是 `groups`**：规则从不把它当分组，只有用户 / 模型点名、配方带上
     #: `FigureRecipe.numcat` 时才按类别用；不进 `to_dict`（对外响应与历史库逐字不变）。大表与合画是空的（这两条路暂不支持）。
     numcat: dict[str, int] = field(default_factory=dict)
+    #: 水平很多的文字分组列（`many_levels`）：列名 → 不同取值个数（`MAX_GROUP_LEVELS` < 个数 <= `MAX_MANY_LEVELS`、平均每水平至少 `MANY_MIN_ROWS_PER_LEVEL` 行）。
+    #: **不是 `groups`**：规则从不自己拿它分组，只有用户 / 整理建议点名当分组、配方带 `keep_column` / `keep_levels`（只画其中几个水平）时才用；
+    #: 不进 `to_dict`、不进「读懂数据」外发的摘要（对外响应、历史库、模型提示逐字不变）。大表与合画是空的（这两条路暂不支持，点名了会被如实说明）。
+    many: dict[str, int] = field(default_factory=dict)
     id_like: list[str] = field(default_factory=list)
     #: 数值列取值结构的「像条件 / 顺序」线索（`design_kinds`）：列名 → `block`（连续块内按行不减、块间重置：重复测量里的时间）/ `monotone_levels`（少量取值且按行排好序）/
     #: `levels`（2–`DESIGN_MAX_LEVELS` 个取值、每个都重复出现：剂量）。没有的列是「像测量」。只看小表 v2 的行数据；大表 / 合画 / v1 是空（保持现有行为）；不进 `to_dict`。
@@ -2414,6 +2427,7 @@ def _summarize(
         layout=layout,
         groups=groups,
         numcat=numcat_levels(header, rows, per, id_like) if parse is parse_cell else {},
+        many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
         id_like=id_like,
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
@@ -3123,6 +3137,96 @@ def apply_cells(header, rows, rules):
         if parts:
             notes.append(f"{col}: " + ", ".join(parts))
     return out, notes, stats
+
+
+# --------------------------------------------------------------------------- 水平很多的分组列（子集）
+def many_levels(header, rows, per, levels) -> dict[str, int]:
+    """水平很多的文字分组列 → 不同取值个数（**客观条件的唯一实现**：摘要、配方校验、列角色挑选都读 `DataSummary.many`）。
+
+    条件（全部满足才算）：列 kind 是 `text`（没有数、没有日期、没有 `nan`）、不同取值（去首尾空白、区分大小写）个数 `k` 满足
+    `MAX_GROUP_LEVELS < k <= MAX_MANY_LEVELS`、文字格数 >= `MANY_MIN_ROWS_PER_LEVEL` × `k`（平均每个水平至少两行：物种 / 菌株 / 样品名有这样的重复；
+    样品编号 / 文件名每个水平一行，是标签不是分组）。`levels` 是 `_summarize` 收的水平集合（最多收到 `MAX_GROUP_LEVELS + 1` 个，长度超过上限即「多」），
+    只对已经「多」的列再数一遍，数到超过 `MAX_MANY_LEVELS` 就停。只看小表的行数据；大表没有行数据，得到空。规则从不用它——只有被点名才进。"""
+    out: dict[str, int] = {}
+    if not rows:
+        return out
+    for j, h in enumerate(header):
+        s = per[h]
+        if s.kind != "text" or s.nan or len(levels[h]) <= MAX_GROUP_LEVELS:
+            continue
+        seen: set[str] = set()
+        n = 0
+        for r in rows:
+            cell = r[j]
+            if parse_cell(cell)[0] != "text":
+                continue
+            n += 1
+            seen.add(cell.strip())
+            if len(seen) > MAX_MANY_LEVELS:
+                break
+        k = len(seen)
+        if k <= MAX_MANY_LEVELS and n >= MANY_MIN_ROWS_PER_LEVEL * k:
+            out[h] = k
+    return out
+
+
+def keep_name_ok(name) -> bool:
+    """这个水平名能不能进「只画这几个水平」：非空字符串、不超过 `MAX_KEEP_NAME` 个字符、没有控制字符、首尾没有空白（单元格比较前先 `strip`）。"""
+    return (
+        isinstance(name, str)
+        and 0 < len(name) <= MAX_KEEP_NAME
+        and name == name.strip()
+        and not any(unicodedata.category(c).startswith("C") for c in name)
+    )
+
+
+def level_stats(columns, rows, group: str, y: str) -> list[dict]:
+    """被点名的分组列每个水平的统计，**按缺省顺序**排好（「峰值最大的前 8 个」的唯一实现；父进程算默认选中与响应里的清单都读它）：
+    `[{name, rows, peak, selectable}]`。`rows` = 该水平在表里的行数（分组格去首尾空白后相同的算同一水平；空格子不是水平）；`peak` = 该水平在 `y` 列上的
+    最大**有限**数值（`parse_cell` 判，空 / NaN / 文字格不计；全是负数就是最不负的那个；一个有限值都没有 = None）；`selectable` = 水平名能进配方（`keep_name_ok`）。
+    缺省顺序：有峰值的在前（峰值降序）→ 行数降序 → 水平名 `casefold` 字典序 → 原样字符串（决定性）；没有峰值的排在最后，同样按行数 / 名字。
+    多个 y 时调用方传第一条 y。"""
+    gi, yi = columns.index(group), columns.index(y)
+    count: dict[str, int] = {}
+    peak: dict[str, float | None] = {}
+    for r in rows:
+        name = r[gi].strip()
+        if not name:
+            continue
+        count[name] = count.get(name, 0) + 1
+        kind, v = parse_cell(r[yi])
+        if kind == "numeric":
+            cur = peak.get(name)
+            peak[name] = v if cur is None or v > cur else cur
+        else:
+            peak.setdefault(name, None)
+    out = [
+        {"name": n, "rows": count[n], "peak": peak.get(n), "selectable": keep_name_ok(n)}
+        for n in count
+    ]
+    out.sort(
+        key=lambda d: (
+            d["peak"] is None,
+            -(d["peak"] if d["peak"] is not None else 0.0),
+            -d["rows"],
+            d["name"].casefold(),
+            d["name"],
+        )
+    )
+    return out
+
+
+def default_group_keep(stats: list[dict], limit: int = MAX_KEEP_LEVELS) -> list[str]:
+    """缺省画哪几个水平：`level_stats` 的顺序里前 `limit` 个**有峰值、水平名能进配方**的（没有任何有限值的水平没东西可画，不进缺省选中）。"""
+    return [d["name"] for d in stats if d["peak"] is not None and d["selectable"]][:limit]
+
+
+def apply_group_keep(header, rows, col, keep):
+    """「只画分组列的这几个水平」读表后的处理：只留下 `col` 那一格（去首尾空白）在 `keep` 里的行，原来的顺序不变；空格子 / 别的水平的行都不留。
+    只在这次读到的内存里的副本上做，不碰文件。**这是运行时函数**：父进程算期望值 / 校验与生成的脚本调用同一份源码。"""
+    i = list(header).index(col)
+    wanted = set(keep)
+    return [r for r in rows if r[i].strip() in wanted]
 
 
 # --------------------------------------------------------------------------- 整数编码的类别列

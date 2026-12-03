@@ -204,6 +204,7 @@ REJECTIONS: dict[str, str] = {
     "dual_axis_unsupported": "不支持双 y 轴：两个量纲不同的量要分面，各画各的坐标轴。",
     "facet_limit_exceeded": f"分面最多 {MAX_FACETS} 格。",
     "group_limit_exceeded": f"颜色分组最多 {MAX_GROUP_LEVELS} 组。",
+    "group_keep_invalid": f"只画分组列的几个水平没给对：必须是分组列里真有的水平、1–{adf.MAX_KEEP_LEVELS} 个、互不相同，且该列在这份配方里做分组或类别横轴。",
     "coord_not_allowed": "极坐标只用于沿角度或方位的剖面；其它问题一律用直角坐标。",
     "x_single_valued": "横轴只有一个取值（整列相同，或横纵都有值的那些行里只有一个）时，点全落在一条竖线上；关系图画出来的点至少要有 2 个不同的横坐标。",
     "x_not_usable": "点名的横轴没有被采用：编号列（每行一个编号）和取值全相同的列都不能当横轴。",
@@ -589,6 +590,8 @@ _RECIPE_KEYS = (
     "stack",
     "err",
     "err_kind",
+    "keep_column",
+    "keep_levels",
 )
 _CELL_KEYS = ("column", "mode", "map", "rest")
 _RECIPE_REQUIRED = ("table", "family", "layers", "y", "why")
@@ -741,6 +744,11 @@ class FigureRecipe:
     #: 用户点选的（`answers.error`）覆盖名字。`err` 给了就必须有它（G-065：误差线必须写明是哪一种）。
     #: 多个 y 时同样是与 `err` 等长的数组（每个 y 一个种类，可以不同）。
     err_kind: str | tuple[str, ...] | None = None
+    #: 「只画分组列的这几个水平」（ADR 0178 修订 2026-12-03）：被点名的、水平很多的文字分组列（`DataSummary.many`，或 `groups` 里水平数 > `MAX_GROUP_LEVELS` 的列）
+    #: 与要画的水平（1–`adf.MAX_KEEP_LEVELS` 个、按缺省顺序）。列必须在这份配方里做 `group` 或比较类的 `x`。这一条事实贯穿校验（`validate_recipe` 按只剩这几个水平的表看）→
+    #: 脚本（读表后 `apply_group_keep`，脚本里是 `KEEP_COLUMN` / `KEEP` 字面量）→ 期望指纹 → 没画的行（`group_not_selected`）。空 = 与从前逐字相同；规则永远不写它。
+    keep_column: str | None = None
+    keep_levels: tuple[str, ...] = ()
 
     @property
     def err_cols(self) -> tuple[str, ...]:
@@ -800,6 +808,8 @@ class FigureRecipe:
         if not isinstance(paired, bool):
             raise RecipeError("recipe_malformed", "paired")
         sheet = data.get("sheet")
+        if (data.get("keep_column") is None) != (not data.get("keep_levels")):
+            raise RecipeError("recipe_malformed", "keep_levels")
         return cls(
             table=_name(data["table"], "table"),
             family=_choice(data["family"], FAMILY_KEYS, "family"),
@@ -820,6 +830,8 @@ class FigureRecipe:
             stack=_names(data.get("stack", []), "stack", STACK_MAX_COLUMNS),
             err=_err_field(data.get("err")),
             err_kind=_err_kind_field(data.get("err_kind")),
+            keep_column=_name(data.get("keep_column"), "keep_column", optional=True),
+            keep_levels=_names(data.get("keep_levels", []), "keep_levels", adf.MAX_KEEP_LEVELS),
         )
 
     def to_dict(self) -> dict:
@@ -843,6 +855,8 @@ class FigureRecipe:
             **({"stack": list(self.stack)} if self.stack else {}),
             **({"err": _listed(self.err)} if self.err is not None else {}),
             **({"err_kind": _listed(self.err_kind)} if self.err_kind is not None else {}),
+            **({"keep_column": self.keep_column} if self.keep_column is not None else {}),
+            **({"keep_levels": list(self.keep_levels)} if self.keep_levels else {}),
         }
 
 
@@ -977,6 +991,62 @@ def numcat_view(s: adf.DataSummary, cols) -> adf.DataSummary:
     都读 `groups`，这样不必每处都分叉。`cols` 为空原样返回。"""
     extra = {c: s.numcat[c] for c in cols if c in s.numcat and c not in s.groups}
     return replace(s, groups={**s.groups, **extra}) if extra else s
+
+
+def subset_pick_ok(s: adf.DataSummary, col: str) -> bool:
+    """用户 / 整理建议点名的列能不能当「水平很多的分组列」、按子集画（`_resolve_roles` / `validate_recipe` / `suggested_answers` 共用这一处）：
+    它得是 `DataSummary.many`（文字、13–`MAX_MANY_LEVELS` 个水平、平均每水平至少两行——客观条件的唯一实现 `adf.many_levels`），
+    或是 `s.groups` 里水平数超过 `MAX_GROUP_LEVELS`（8）的文字分组列（9–12 个水平，原来只会报 `group_limit_exceeded`）。"""
+    return col in s.many or (col in s.groups and s.groups[col] > MAX_GROUP_LEVELS)
+
+
+def subset_view(s: adf.DataSummary, col: str, keep) -> adf.DataSummary:
+    """只画 `keep` 里这几个水平时的摘要：分组列的水平数就是留下的个数（配方校验 / 资格判定里所有「是不是类别列」「有几个取值」的判据都读 `groups`）。"""
+    many = {c: n for c, n in s.many.items() if c != col}
+    return replace(s, groups={**s.groups, col: len(keep)}, many=many)
+
+
+def levels_kept(values: adf.DataSummary, col: str, keep) -> adf.DataSummary:
+    """只留 `col` 那一格在 `keep` 里的行（与脚本读表后的 `apply_group_keep` 同一份源码）。`row_numbers` / `row_sources` 同步裁——
+    行与行的对应不能因过滤错位（`unplotted_rows` 与「依据」按文件行号认行）；没有 `row_numbers` 时按「下标 + 2」补全再裁。"""
+    idx = {c: i for i, c in enumerate(values.columns)}[col]
+    wanted = set(keep)
+    kept = [n for n, r in enumerate(values.rows) if r[idx].strip() in wanted]
+    rows = adf.apply_group_keep(values.columns, values.rows, col, keep)
+    return replace(
+        values,
+        rows=rows,
+        row_numbers=[values.row_number(n) for n in kept],
+        row_sources=[values.row_sources[n] for n in kept] if values.row_sources else [],
+    )
+
+
+def keep_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
+    """`keep_column` / `keep_levels` 的结构校验（`s` 是原表摘要；水平是否真在表里要行数据，在取值那一步判）：两样同时给、与 `stack` / `numcat` 互斥、大表不支持、
+    列要存在且是「水平很多的分组列」（`subset_pick_ok`）、这份配方里它做 `group` 或比较类的 `x`、水平 1–`MAX_KEEP_LEVELS` 个互不相同、水平名合格（`adf.keep_name_ok`）。
+    `detail` 是闭集（`pair` / `exclusive` / `not_a_group` / `role` / `count` / `duplicate` / `name`），不放用户数据。有问题就不再往下判。"""
+    bad = lambda detail: [Problem("group_keep_invalid", "keep_levels", detail)]  # noqa: E731
+    if recipe.keep_column is None or not recipe.keep_levels:
+        return bad("pair")
+    if recipe.stack or recipe.numcat or recipe.paired:
+        return bad("exclusive")
+    if s.large is not None:
+        return [Problem("mark_not_allowed", "keep_column", "large")]
+    if recipe.keep_column not in s.per_column:
+        return [Problem("column_not_found", "keep_column")]
+    if not subset_pick_ok(s, recipe.keep_column):
+        return bad("not_a_group")
+    if recipe.keep_column != recipe.group and not (
+        recipe.family == "comparison" and recipe.keep_column == recipe.x
+    ):
+        return bad("role")
+    if not 1 <= len(recipe.keep_levels) <= adf.MAX_KEEP_LEVELS:
+        return bad("count")
+    if len(set(recipe.keep_levels)) != len(recipe.keep_levels):
+        return bad("duplicate")
+    if not all(adf.keep_name_ok(v) for v in recipe.keep_levels):
+        return bad("name")
+    return []
 
 
 def stack_names(cols) -> tuple[str, str]:
@@ -1353,7 +1423,8 @@ def _err_value_problems(
 # --------------------------------------------------------------------------- 夹着文字格的数值列：规则校验与套用
 def with_cells_applied(values: adf.DataSummary, recipe: FigureRecipe) -> adf.DataSummary:
     """套上配方的处理规则（夹着文字格的 `cells`、整数编码的 `numcat`、把列当分组的 `stack`）之后的带行数据摘要（取值规则、期望指纹都按「处理后的数据」算）；没有规则原样返回。
-    `stack` 与前两者互斥（`validate_recipe` 判），转换后是只有 `[值, 类别]` 两列的长表摘要（`stack_view`）。"""
+    `stack` 与前两者互斥（`validate_recipe` 判），转换后是只有 `[值, 类别]` 两列的长表摘要（`stack_view`）。
+    `keep_levels`（只画分组列的几个水平）最后套：只留被选水平的行。"""
     if recipe.stack:
         return stack_view(values, recipe.stack)
     rows = values.rows
@@ -1363,7 +1434,12 @@ def with_cells_applied(values: adf.DataSummary, recipe: FigureRecipe) -> adf.Dat
         )
     if recipe.numcat:  # 整数编码的类别列：规范成整数写法（脚本读表后套的同一份 `apply_numcat`）
         rows = adf.apply_numcat(values.columns, rows, list(recipe.numcat))
-    return values if rows is values.rows else replace(values, rows=rows)
+    out = values if rows is values.rows else replace(values, rows=rows)
+    if recipe.keep_levels and recipe.keep_column in out.columns:
+        # 只画分组列的几个水平：与脚本读表后 `apply_group_keep` 同一份；行数变了，`row_numbers` / `row_sources` 同步裁（这是唯一会改变行数的一步，
+        # 所以按「处理后的行」逐行对齐的调用方要用处理后的摘要自己的行号，别拿原表的下标去对）
+        out = levels_kept(out, recipe.keep_column, recipe.keep_levels)
+    return out
 
 
 def mixed_columns(s: adf.DataSummary, used: tuple[str, ...]) -> list[str]:
@@ -1507,6 +1583,24 @@ def validate_recipe(
     spec = FAMILIES[recipe.family]
     P: list[Problem] = []
     rule_cols = {c.column for c in recipe.cells}
+    if recipe.keep_levels or recipe.keep_column is not None:
+        bad = keep_problems(recipe, s)
+        if bad:
+            return bad
+        s = subset_view(
+            s, recipe.keep_column, recipe.keep_levels
+        )  # 分组列只剩被选的水平：下面的上限 / 类别判据读它
+        if values is not None and values.rows and values.columns == s.columns:
+            # 常数列也只看被选水平的行（与 `constant_with_cells` 先套规则再判同一思路）：整表横轴有变化、但被选的水平里只有一个取值时，关系图的点会全落在一条竖线上
+            kept_rows = adf.apply_group_keep(
+                values.columns, values.rows, recipe.keep_column, recipe.keep_levels
+            )
+            s = replace(
+                s,
+                constant=adf.constant_columns(
+                    s.columns, kept_rows, s.per_column, adf.parse_cell, adf.parse_when
+                ),
+            )
     if recipe.stack:
         bad = _stack_problems(recipe, s)
         if bad:
@@ -1687,7 +1781,13 @@ def validate_recipe(
     if values is not None and values.rows and cols_ok:
         if values.columns != s0.columns or values.sheet != s0.sheet:
             raise ValueError("values 与 profile 里那张表的列 / 工作表对不上")
-        if (recipe.cells or recipe.numcat or recipe.stack) and not any(
+        if recipe.keep_levels:  # 点名的水平得真在表里（比的是去首尾空白后的整格文字）
+            col_at = values.columns.index(recipe.keep_column)
+            present = {r[col_at].strip() for r in values.rows}
+            if any(v not in present for v in recipe.keep_levels):
+                P.append(Problem("group_keep_invalid", "keep_levels", "unknown_level"))
+                return P
+        if (recipe.cells or recipe.numcat or recipe.stack or recipe.keep_levels) and not any(
             p.code.startswith("cell_") for p in P
         ):
             values = with_cells_applied(values, recipe)
@@ -2219,6 +2319,8 @@ class _Roles:
     numcat: tuple[str, ...] = ()
     #: 「把这几列当分组」（`FigureRecipe.stack`）：被点名的宽表列（表里的列顺序）；这时 `ys` 就是它们（真列名）、`cats` 空、没有横轴。没有 = 空
     stack: tuple[str, ...] = ()
+    #: 被点名的「水平很多的分组列」（`subset_pick_ok`；配方的 `keep_column` 来源）：它在 `cats` 的最前面。没人点名 = None
+    subset: str | None = None
     #: 用户 / 模型点名（`picks.x`）却没被采用的横轴：`(原因, 列名)`，原因 `id_like`（编号列）/ `single_valued`（整列同一个取值）。`default_candidates` 把它记进 `dropped`
     #: （`x_not_usable`），响应里说清楚，不再静默忽略
     x_rejected: tuple[tuple[str, str], ...] = ()
@@ -2549,6 +2651,15 @@ def _resolve_roles_raw(
     if nc is not None:
         cats = [nc] + cats
         cats_all = [c for c in cols if c in cats_all or c == nc]
+    # 水平很多的分组列（物种 / 菌株 / 样品名，`subset_pick_ok`）：只有被点名才进，进了就是分组列里最前面的那一个（配方只画它的几个水平，`keep_column`）；
+    # 规则（没有点名）永远不拿它分组。9–12 个水平的列本来就在 `cats` 里，点名时同样走这条路
+    sub: str | None = None
+    gk = picks.get("group")
+    if isinstance(gk, str) and gk != "none" and gk not in nums_all and subset_pick_ok(s, gk):
+        sub = gk
+        if sub not in cats:
+            cats = [sub] + cats
+            cats_all = [c for c in cols if c in cats_all or c == sub]
     if picks.get("group") == "none":
         cats = []
     elif len(cats) > 1:
@@ -2610,7 +2721,9 @@ def _resolve_roles_raw(
     # 下拉里的分组：文字分组列，再加上客观上能当整数编码分组的列（不含此刻的测量值）。没有模型时默认选择不变，只是多一个可选项
     options = {
         "y": nums_all,
-        "group": [c for c in cols if c in cats_all or (c in s.numcat and c not in ys)],
+        "group": [
+            c for c in cols if c in cats_all or (c in s.numcat and c not in ys) or c in s.many
+        ],
         "x": [c for c in cols if c in xs or (c in errs_and_sizes and c not in ys)],
     }
     return _Roles(
@@ -2620,6 +2733,7 @@ def _resolve_roles_raw(
         bool(x_ord and numeric_like(s.per_column[x_ord])),
         options,
         (nc,) if nc is not None and nc in cats else (),
+        subset=sub if sub in cats else None,
         x_rejected=tuple(x_rejected),
     )
 
@@ -2918,6 +3032,37 @@ def default_candidates(
             )
     if isinstance(roles, NeedsChoice):
         return roles
+    # 点名了「水平很多的分组列」：要有行数据才能算默认画哪几个；没有行数据（只判结构的调用）就不拿它分组
+    keep: tuple[str, ...] = ()
+    keep_stats: list[dict] = []
+    keep_mode = "default"
+    no_values: dict | None = None
+    if roles.subset is not None:
+        if values is None or not values.rows or roles.stack:
+            roles = replace(
+                roles, cats=tuple(c for c in roles.cats if c != roles.subset), subset=None
+            )
+        else:
+            keep_stats = adf.level_stats(values.columns, values.rows, roles.subset, roles.ys[0])
+            chosen_keep = picks.get("group_keep")
+            known = {d["name"] for d in keep_stats}
+            if (
+                isinstance(chosen_keep, list)
+                and chosen_keep
+                and all(isinstance(v, str) and v in known for v in chosen_keep)
+            ):
+                keep, keep_mode = tuple(chosen_keep), "chosen"
+                order = {d["name"]: i for i, d in enumerate(keep_stats)}
+                keep = tuple(sorted(dict.fromkeys(keep), key=order.__getitem__))
+            else:
+                keep = tuple(adf.default_group_keep(keep_stats))
+            if (
+                not keep
+            ):  # 每个水平都没有一个有限的纵轴值：没有东西可画，不拿它分组（响应里如实说明）
+                no_values = group_rejection_info(roles.subset, "no_values", len(keep_stats), True)
+                roles = replace(
+                    roles, cats=tuple(c for c in roles.cats if c != roles.subset), subset=None
+                )
     # 重复测量：只有用户确认过才带编号列
     eff = confirmed
     if (
@@ -2975,6 +3120,16 @@ def default_candidates(
         # 「把列当分组」：`y` 就是被当分组的那几列（与每个备选实际画的列一致），没有横轴、没有分组；只有这时才多这一项（其余响应逐字不变）
         **({"stack": True} if roles.stack else {}),
     }
+    if no_values is not None:
+        role_info["group_levels"] = no_values
+    if roles.subset is not None:
+        role_info["group_levels"] = group_levels_info(
+            roles.subset,
+            keep_stats,
+            keep,
+            keep_mode,
+            s.groups.get(roles.subset) or s.many[roles.subset],
+        )
     # 「把列当分组」之后，后面的备选 / 资格都按转换后的长表（`stack_view`）来：一个值列加一个类别列，类别列像文字分组列一样做比较的横轴 / 分布的颜色分组
     view_entry, view_values = entry, values
     if roles.stack:
@@ -2997,9 +3152,14 @@ def default_candidates(
             dict.fromkeys([*(roles.cats[:2]), *([roles.x_ord] if roles.x_ord else []), *roles.ys])
         )
         return mixed_cells_question(values, pending, context)
+    el_entry, el_values = view_entry, view_values
+    if keep:  # 只画几个水平：资格按「分组列只剩被选水平」的表判（与 `validate_recipe` 同一个视图）
+        el_entry = replace(view_entry, summary=subset_view(view_entry.summary, roles.subset, keep))
+        if view_values is not None and view_values.rows:
+            el_values = levels_kept(view_values, roles.subset, keep)
     ok_families = {
         e.family
-        for e in eligible(view_entry, eff, values=view_values, numcat=roles.numcat)
+        for e in eligible(el_entry, eff, values=el_values, numcat=roles.numcat)
         if e.status in ("ok", "partial") and e.renderable
     }
     x_independent = x_independent and "relationship" in ok_families
@@ -3316,6 +3476,11 @@ def default_candidates(
                 rec = replace(rec, cells=rules)
             if roles.stack:  # 把列当分组：每个备选都带这条事实（y / 类别列已是长表里的两列）
                 rec = replace(rec, stack=roles.stack)
+            if keep and (
+                rec.group == roles.subset or (rec.family == "comparison" and rec.x == roles.subset)
+            ):
+                # 点名的多水平分组列：用到它的配方都只画被选的几个水平（做颜色分组，或做比较的类别横轴）
+                rec = replace(rec, keep_column=roles.subset, keep_levels=keep)
             if (
                 roles.numcat
             ):  # 点名的整数编码列：配方里这一列带上「按类别用」的事实（只对它真在类别角色里的配方）
@@ -3394,6 +3559,90 @@ def default_candidates(
             role_info,
         )
     return Candidates(entry.path, entry.sheet, items, tuple(dropped), (), eff, role_info)
+
+
+GROUP_LEVEL_REJECTIONS = (
+    "too_many_levels",
+    "one_row_per_level",
+    "large_table",
+    "merged_tables",
+    "no_values",
+)
+GROUP_BASIS_CODES = ("group_subset_peak", "group_subset_chosen")
+
+
+def group_levels_info(
+    col: str, stats: list[dict], keep: tuple[str, ...], mode: str, total: int
+) -> dict:
+    """响应里的 `group_levels`（子集成立时）：分组列、全部水平（名字 / 行数 / 峰值，按缺省顺序，至多 `MAX_MANY_LEVELS` 个）、此刻画哪几个、一句「依据」的稳定码与参数。
+    水平名是用户的数据：只进本机响应，不进日志 / 遥测 / 任务历史。"""
+    shown = len(keep)
+    return {
+        "column": col,
+        "status": "subset",
+        "mode": mode,
+        "total": total,
+        "shown": shown,
+        "max_shown": adf.MAX_KEEP_LEVELS,
+        "truncated": len(stats) > adf.MAX_MANY_LEVELS,
+        "keep": list(keep),
+        "levels": [dict(d) for d in stats[: adf.MAX_MANY_LEVELS]],
+        "basis": {
+            "code": "group_subset_chosen" if mode == "chosen" else "group_subset_peak",
+            "params": {"total": total, "shown": shown},
+        },
+    }
+
+
+def group_rejection(
+    s: adf.DataSummary, values: adf.DataSummary | None, col, *, merged: bool = False
+) -> dict | None:
+    """被点名当分组的列**不能**按分组也不能按子集画时，响应里要如实说（不静默丢）：`{column, status: "rejected", reason, levels, levels_exact, max, basis}`。
+    只管文字列且它本来不在 `groups` / `many` / `numcat` 里（也就是原来静默丢掉的那些）：`merged_tables` 合画不支持、`large_table` 大表没有水平清单、
+    `too_many_levels` 超过 `MAX_MANY_LEVELS`、`one_row_per_level` 平均每个水平不足两行（标签 / 编号）。没有这样的问题 = None。"""
+    if not isinstance(col, str) or col not in s.per_column:
+        return None
+    if col in s.groups or col in s.numcat or (col in s.many and not merged):
+        return None
+    c = s.per_column[col]
+    if c.kind != "text" or c.nan:
+        return None
+    levels: int | None = None
+    exact = True
+    if s.large is not None:
+        reason, exact = "large_table", False
+        levels = adf.MAX_GROUP_LEVELS + 1
+    elif values is None or not values.rows:
+        return None
+    else:
+        at = values.columns.index(col)
+        seen = {r[at].strip() for r in values.rows if adf.parse_cell(r[at])[0] == "text"}
+        levels = len(seen)
+        if levels < 2:
+            return None
+        reason = (
+            "merged_tables"
+            if merged
+            else "too_many_levels"
+            if levels > adf.MAX_MANY_LEVELS
+            else "one_row_per_level"
+        )
+    return group_rejection_info(col, reason, levels, exact)
+
+
+def group_rejection_info(col: str, reason: str, levels: int | None, exact: bool) -> dict:
+    return {
+        "column": col,
+        "status": "rejected",
+        "reason": reason,
+        "levels": levels,
+        "levels_exact": exact,
+        "max": adf.MAX_MANY_LEVELS,
+        "basis": {
+            "code": f"group_levels_{reason}",
+            "params": {"column": col, "levels": levels, "max": adf.MAX_MANY_LEVELS},
+        },
+    }
 
 
 def _large_fallback_x(
