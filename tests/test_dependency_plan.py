@@ -357,6 +357,21 @@ class TestPyprojectAndPep723:
             intents = depresolve.declared_intents(tmp_path, script)
             assert [(i.group, i.name) for i in intents] == [(f"pep723:{script}", "tabulate")]
 
+    def test_import_scan_still_refuses_an_oversized_script_without_reading_it(
+        self, tmp_path, monkeypatch
+    ):
+        """导入即扫描（no_follow）有自己的预算：超大脚本照旧在 fstat 就拒（unreadable，报告 partial），不流式整读。"""
+        monkeypatch.setattr(depresolve, "MAX_DECL_BYTES", 256)
+        (tmp_path / "plain.py").write_text("P = '" + "x" * 4096 + "'\n", encoding="utf-8")
+
+        def forbidden(*_a, **_k):
+            raise AssertionError("导入即扫描不该流式整读脚本")
+
+        monkeypatch.setattr(scanbudget, "read_regular_comment_lines", forbidden)
+        assert _kinds(depresolve.declared_intents(tmp_path, "plain.py", no_follow=True)) == [
+            (U, "unreadable", "", "plain.py")
+        ]
+
     def test_script_comment_lines_or_whole_script_over_their_limits_stay_unreadable(
         self, tmp_path, monkeypatch
     ):

@@ -484,10 +484,11 @@ def _read_declaration(
 ) -> tuple[str | None, str]:
     """无损读法用的：回 `(文本, "")` 或 `(None, 原因)`——读不了不是「没有依赖」。
 
-    读法唯一出处 `scanbudget.read_regular_text`：只认普通文件、有 `MAX_DECL_BYTES` 上限、不阻塞在 FIFO 上。
+    读法出处 `scanbudget.read_regular_text`（声明文件）/ `read_regular_comment_lines`（脚本，见下）：只认普通文件、
+    有 `MAX_DECL_BYTES` 上限、不阻塞在 FIFO 上。
     `no_follow_root`（导入即扫描传，已 realpath 的项目根）：根之下每一级先 `lstat`，符号链接 / 路径替身
     不探目标（UNC 目标会触发 SMB 访问）；默认形态（准备 / 依赖门）仍跟随用户自己的符号链接。
-    `comment_lines`（脚本的 PEP 723 传）：只取行首 `#` 的行（`scanbudget.read_regular_comment_lines`，同一套打开
+    `comment_lines`（准备 / 依赖门读脚本的 PEP 723 时传；导入即扫描不传）：只取行首 `#` 的行（`scanbudget.read_regular_comment_lines`，同一套打开
     纪律），`MAX_DECL_BYTES` 限注释行、整份脚本另有 `MAX_SCRIPT_SCAN_BYTES`——脚本大不等于声明读不了。"""
     if comment_lines:
         limits: dict = {"max_bytes": MAX_DECL_BYTES, "max_scan_bytes": MAX_SCRIPT_SCAN_BYTES}
@@ -1332,8 +1333,9 @@ def declared_intents(
                 and walk.inside(Path(safe_script))
                 and os.path.isfile(safe_script)
             ):
-                # PEP 723 块只能写在注释行里：只取注释行，脚本里内嵌的大数据不算进声明上限
-                text, why = walk.read(Path(safe_script), comment_lines=True)
+                # PEP 723 块只能写在注释行里：只取注释行，脚本里内嵌的大数据不算进声明上限。导入即扫描
+                # （no_follow）不走这条——它有自己的字节 / 时间预算，超大脚本照旧在 fstat 就拒、不整份读
+                text, why = walk.read(Path(safe_script), comment_lines=not walk.no_follow)
                 rel = Path(script).as_posix()
                 if text is None:
                     out.append(
