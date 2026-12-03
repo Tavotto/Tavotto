@@ -19,10 +19,10 @@ describe('e2e 的 onboarding flowVersion', () => {
     expect(Number(m![1])).toBe(ONBOARDING_FLOW_VERSION)
   })
 
-  it('除 tutorial.spec.ts（有意测旧版迁移）外，e2e 不手写 flowVersion 数字字面量', () => {
+  it('除 story-onboarding.spec.ts（有意测旧版迁移）外，e2e 不手写 flowVersion 数字字面量', () => {
     const offenders: string[] = []
     for (const f of readdirSync(E2E_DIR)) {
-      if (!/\.ts$/.test(f) || f === 'tutorial.spec.ts') continue
+      if (!/\.ts$/.test(f) || f === 'story-onboarding.spec.ts') continue
       const lines = readFileSync(path.join(E2E_DIR, f), 'utf-8').split('\n')
       lines.forEach((l, i) => {
         if (/flowVersion:\s*\d+/.test(l)) offenders.push(`${f}:${i + 1}`)

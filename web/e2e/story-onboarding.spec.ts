@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright'
-import { expect, test } from './fixtures'
+import { expect, ONBOARDING_FLOW_VERSION, test } from './fixtures'
 import type { Page, Request } from '@playwright/test'
 
 /**
@@ -104,7 +104,7 @@ test('升级的老用户（v4 三步教程已完成）：迁回新手态，自�
   // 做了选择之后写回的是当前流程版本，不再迁移
   await page.locator('[data-story-leave]').click()
   await expect(host(page)).toHaveCount(0)
-  expect((await onboarding(page)).flowVersion).toBe(5)
+  expect((await onboarding(page)).flowVersion).toBe(ONBOARDING_FLOW_VERSION)
 })
 
 test('数据路走到收尾（离线快照）：收尾「选择数据文件夹」打开目录浏览器；期间不开用户项目、不碰示例项目，最近列表不变', async ({ app, page }) => {
