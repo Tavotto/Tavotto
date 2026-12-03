@@ -411,11 +411,13 @@ export function PanelView({ obj }: { obj: PanelObject }) {
   // runtime 面板另有自己的 stale 语义角标，不在此重复。
   // runtime 例外：挂的若是 cache 里**别的状态**的预览（变体被淘汰 / 旧 cache 配有 overrides / 取预览失败退回
   // 「最近一次」），同样要说出来——否则就是 QA-WIN-21 的无提示旧图。
+  // 挂着已保存的 Figure 快照（`archiveDisplay`）时不问 cache 这条路：那张图是按这组 overrides 冻结的，
+  // 取不到才算近似（第一项）；`runtimePreview` 此时没启用、`exact` 恒为 null，不能拿它判。
   const approxPreview =
     (archiveDisplay && archivePreview.failed) ||
     (!showSvg && imageLoadFailed) ||
     (!runtime && needsEngine && !showSvg && !(useEnginePng && enginePng) && !!fileSrc) ||
-    (runtime && !transport && !showSvg && !(useEnginePng && enginePng) && !!fileSrc &&
+    (runtime && !archiveDisplay && !transport && !showSvg && !(useEnginePng && enginePng) && !!fileSrc &&
       runtimePreview.exact !== true)
 
   const figureFramePending = useInteractionStore((s) => s.figureFramePending?.id === panelId)
