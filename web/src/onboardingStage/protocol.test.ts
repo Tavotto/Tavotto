@@ -23,7 +23,7 @@ describe('外层 → 舞台：StageCommand', () => {
     ['未知模板', { live: '../tutorial' }],
     ['未知指示目标', { target: 'everything' }],
     ['类型不对', { reset: '1' }],
-    ['缺字段', { prefetch: undefined }],
+    ['缺字段', { finale: undefined }],
     ['缺语言', { locale: undefined }],
     ['不支持的语言', { locale: 'ja-JP' }],
     ['语言写法不规范', { locale: 'en' }],
@@ -47,16 +47,13 @@ describe('舞台 → 外层', () => {
     tool: 'select',
     texts: [],
     live: 'ready',
+    copy: null,
     render: null,
     selected: [],
     issues: [],
     ylabel: null,
     legendMoved: false,
-    suggest: 'idle',
-    todo: null,
-    applied: false,
     exported: false,
-    demo: 'idle',
     elementEdit: false,
     checked: true,
   }
@@ -75,8 +72,8 @@ describe('舞台 → 外层', () => {
     expect(isStageMessage({ type: STAGE_RECTS, rects: { dialog: { x: 1, y: 2, w: 3, h: 4 } } })).toBe(true)
     expect(isStageMessage({ type: STAGE_RECTS, rects: { dialog: { x: 1, y: 2, w: 3 } } })).toBe(false)
     expect(isStageMessage({ type: STAGE_RECTS, rects: { anything: { x: 1, y: 2, w: 3, h: 4 } } })).toBe(false)
-    expect(isStageMessage({ ...progress, demo: 'dancing' })).toBe(false)
-    expect(isStageMessage({ ...progress, suggest: undefined })).toBe(false)
+    expect(isStageMessage({ ...progress, exported: 'yes' })).toBe(false)
+    expect(isStageMessage({ ...progress, checked: undefined })).toBe(false)
     expect(isStageMessage({ type: 'tavotto-stage-hack' })).toBe(false)
     expect(isStageMessage(null)).toBe(false)
   })

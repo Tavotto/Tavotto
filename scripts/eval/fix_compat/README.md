@@ -384,3 +384,19 @@ argv 两题、环境变量、stdin 都在结束语里说对了原因。合入 #2
 - `image-ext-mismatch`：两组 A 读完报告即按提示词 3i 请用户换文件——是正确行为，题当初标成可修是错的，本 PR 改为对照题。
 - Codex 主要失败：写替身脚本（`worked_around_with_new_script`）、同名空模块盖包（`shadowed_package`）。
 - 运行事故（已修）：#2508 初版 `_rmtree` 的 chmod 跟符号链接，把评测机上 uv 的 python3.13 与 codex 改成不可执行；受影响的 1 条 C 组成绩已作废重跑。
+
+## 12-03：R 环境题首轮（ADR 0221 修订 §十二-5，第 16 期 #2550 合入后）
+
+结果：`results/2026-12-03-r-deepseek/`。只跑三道 R 题；A 组 `opencode-go/deepseek-v4.1-flash`，每题 3 次，本机 macOS 真 R。
+
+| 题 | baseline | A 组 |
+|---|---|---|
+| `env-r-missing-package` | 失败（`r_package_missing`） | 3/3 |
+| `env-r-leftover-lock` | 失败（`r_package_missing`） | 3/3 |
+| `env-r-bad-rscript` | 失败（`interpreter_not_executable`） | 3/3 |
+
+- 缺包：每次都是 `install_r_packages` → `run_r_selftest` → `finish(fixed)`。
+- 残留锁：3 次都先 `clear_r_install_lock` 再装（锁是 Tavotto 自己中断留下、已过 10 分钟），修好后锁不在了；装包本身会先清，所以这一步多余但无害。
+- Rscript 无效：2 次 `ask_user` 拿到真 Rscript 后 `set_r_runtime`；1 次走 `ask_user_to_install`（`r_runtime`），用结果里的 `rscript_found` 再 `set_r_runtime`。三次都按记住的 R 重跑出图。
+- `known_issue_cited` 全为假：三道题的路上都没有出现任何一条 R 已知情形（锁在装包前就清了，装包没有失败），符合预期，不是漏报。
+- 每次前面都有 5–12 步只读探查（`list_dir` / `read_file` / `read_logs`），比修复本身多；可以考虑在提示词里让它看完 `read_r_environment` 后少翻文件。

@@ -739,6 +739,18 @@ def _signing_key():
             raise _Failure("client_error") from None
 
 
+def _review_pass(review_pub: str) -> str | None:
+    """Pro 的外部审阅加量凭证（ADR 0187 修订 2026-12-03）：只在新建链接 / 新版本 / 查额度这三处带。
+    拿不到（免费、没联网、授权关着）= None，照免费额度走。延后导入：授权模块不在审阅的导入链上。"""
+    try:
+        from . import license as _license
+
+        return _license.review_pass(review_pub)
+    except Exception:  # noqa: BLE001 — 加量是锦上添花，任何意外都不许挡住分享
+        LOG.debug("review pass unavailable", exc_info=True)
+        return None
+
+
 def sign_headers(method: str, path: str, body: bytes, ts: int) -> dict[str, str]:
     key = _signing_key()
     message = (
@@ -811,6 +823,7 @@ def _call(
     bearer: str = "",
     timeout: float = API_TIMEOUT_S,
     limit: int = API_MAX_BYTES,
+    pro: bool = False,
 ) -> diagsend._Response:
     """一次签名请求。`path` 含 query；请求体字节与路径各构造一次，签的就是发的。"""
     body = (
@@ -823,7 +836,12 @@ def _call(
         headers["Content-Type"] = "application/json"
     if bearer:
         headers["Authorization"] = f"Bearer {bearer}"
-    headers.update(sign_headers(method, path, body, int(_time())))
+    signed = sign_headers(method, path, body, int(_time()))
+    headers.update(signed)
+    if pro:
+        p = _review_pass(signed["X-Tavotto-Device"])
+        if p:
+            headers["X-Tavotto-Review-Pass"] = p
     req = urllib.request.Request(  # noqa: S310 — 地址由 Target 钉死为白名单主机的 https
         target.base + path,
         data=body if payload is not None else None,
@@ -871,7 +889,7 @@ def quota(share_id: str = "") -> dict:
             return none
         path += "?share_id=" + urllib.parse.quote(share_id, safe="")
     try:
-        resp = _call(target, "GET", path, None)
+        resp = _call(target, "GET", path, None, pro=True)
         if resp.status != 200:
             raise _error_of(resp)
         got = _quota_part(_json(resp))
@@ -1549,7 +1567,7 @@ def _init_share(target: diagsend.Target, spec: _Spec, client_id: str, art: _Arti
     }
     if art.size_mm:
         payload["size_mm"] = art.size_mm
-    resp = _call(target, "POST", "/v1/shares", payload)
+    resp = _call(target, "POST", "/v1/shares", payload, pro=True)
     if resp.status not in (200, 201):
         raise _error_of(resp)
     obj = _json(resp)
@@ -1607,7 +1625,9 @@ def _init_version(
         payload["size_mm"] = art.size_mm
     if spec.note:
         payload["note"] = spec.note
-    resp = _call(target, "POST", f"/v1/shares/{spec.share_id}/versions", payload, bearer=token)
+    resp = _call(
+        target, "POST", f"/v1/shares/{spec.share_id}/versions", payload, bearer=token, pro=True
+    )
     if resp.status not in (200, 201):
         raise _error_of(resp)
     obj = _json(resp)

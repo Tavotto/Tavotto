@@ -7569,6 +7569,33 @@ def _layout_profile(profile_id, journal, journal_id) -> dict | None:
     return resolve_profile(profile_id, journal, journal_id)
 
 
+#: 整幅示意图的条目种类：属于 `tavotto_layout_edit_plan` 的 `add`，标注类工具（annotate_plan / annotate_apply）不收
+SCENE_ITEM_KINDS = ("frame", "glyph", "graph")
+
+
+def _refuse_scene_items(items: object) -> None:
+    """标注类工具收到整幅示意图的条目：照旧拒，但给稳定码 + 明确的下一步（`nextstep` 登记 `scene_needs_edit_plan`）。
+    这是**用法错误**：在额度账本之前拒，不占方案轮数（以前是吃一个 bad_item、还多占一轮）。"""
+    kinds = sorted(
+        {
+            str(it.get("kind"))
+            for it in items
+            if isinstance(it, dict) and it.get("kind") in SCENE_ITEM_KINDS
+        }
+        if isinstance(items, list)
+        else set()
+    )
+    if kinds:
+        raise BridgeError(
+            f"这个工具只收箭头、文字等标注条目；{'、'.join(kinds)} 属于整幅示意图，请改用 tavotto_layout_edit_plan，"
+            '在 ops 里写 {"op": "add", "items": [...]}，条目原样搬过去。 '
+            "Use tavotto_layout_edit_plan with an add op for whole diagrams (frame / glyph / graph items); "
+            "this tool only takes annotations such as arrows and text.",
+            code="scene_needs_edit_plan",
+            kinds=kinds,
+        )
+
+
 def layout_propose(
     target: str,
     layout: str,
@@ -7583,6 +7610,7 @@ def layout_propose(
     with_preview: bool = True,
 ) -> dict:
     la = require_layout_annotate()
+    _refuse_scene_items(items)
     project, registry = _layout_project(target)
     ds, dkey = _drawing_key(project, layout, canvas_id)
 
@@ -7655,6 +7683,7 @@ def layout_commit(
     journal_id: str | None = None,
 ) -> dict:
     la = require_layout_annotate()
+    _refuse_scene_items(items)
     project, registry = _layout_project(target)
     ds, dkey = _drawing_key(project, layout, canvas_id)
     _drawing_refuse(ds, dkey, "writes")

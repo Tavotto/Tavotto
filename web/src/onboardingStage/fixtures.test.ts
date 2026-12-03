@@ -13,6 +13,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { inflateSync } from 'node:zlib'
 import { describe, expect, it } from 'vitest'
 import { decodeStory } from './seed'
 
@@ -27,8 +28,8 @@ const stage = read('stage.json') as { base: Snapshot; moments: Record<string, Sn
 const storyFiles = readdirSync(FIX).filter((f) => /^story-.+\.json$/.test(f))
 const stories = storyFiles.map((f) => ({ file: f, doc: read(f) }))
 
-const DATA_MOMENTS = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']
-const SCRIPT_MOMENTS = ['S0', 'S1', 'S2', 'S3', 'F', 'G', 'H', 'I', 'J']
+const DATA_MOMENTS = ['C', 'D', 'E', 'G', 'I', 'J']
+const SCRIPT_MOMENTS = ['S0', 'S1', 'S2', 'S3', 'G', 'I', 'J']
 
 describe('压紧的 story 夹具解得开、时刻齐', () => {
   it('五条路都在', () => {
@@ -36,7 +37,7 @@ describe('压紧的 story 夹具解得开、时刻齐', () => {
   })
   it.each(stories.map((s) => [s.file, s.doc]))('%s：两种写法、每一刻都解得出来', (file, doc) => {
     const want = file === 'story-script.json' ? SCRIPT_MOMENTS : DATA_MOMENTS
-    for (const variant of ['0', '1']) {
+    for (const variant of ['0', '1', 'skip']) {
       const story = decodeStory(doc, variant)
       expect(story, `${file} 写法 ${variant}`).not.toBeNull()
       expect(Object.keys(story!).sort()).toEqual([...want].sort())
@@ -44,6 +45,13 @@ describe('压紧的 story 夹具解得开、时刻齐', () => {
       expect(JSON.stringify(story)).not.toContain('$stage-ref')
     }
     expect(decodeStory(doc, '9')).toBeNull()
+  })
+  it.each(stories.map((s) => [s.file, s.doc]))('%s：渲染记录不带抓取窗口的项目 id（舞台离线没有项目，带着它画布只出占位框）', (file, doc) => {
+    for (const variant of ['0', '1', 'skip'])
+      for (const [m, snap] of Object.entries(decodeStory(doc, variant) ?? {})) {
+        const byKey = (snap['store/renderStore.ts#useRenderStore']?.byKey ?? {}) as Record<string, Record<string, unknown>>
+        for (const [k, entry] of Object.entries(byKey)) expect('projectId' in entry, `${file} ${variant} ${m} ${k}`).toBe(false)
+      }
   })
 })
 
@@ -59,7 +67,7 @@ function storeKeys(): Map<string, Set<string>> {
   }
   add(stage.base)
   Object.values(stage.moments).forEach(add)
-  for (const { doc } of stories) for (const v of ['0', '1']) Object.values(decodeStory(doc, v) ?? {}).forEach(add)
+  for (const { doc } of stories) for (const v of ['0', '1', 'skip']) Object.values(decodeStory(doc, v) ?? {}).forEach(add)
   return out
 }
 
@@ -101,8 +109,24 @@ describe('体积预算', () => {
 
 describe('脱敏：夹具里没有本机路径、用户名、邮箱、真实连接信息、Key', () => {
   const files = readdirSync(FIX).filter((f) => /\.(json|png)$/.test(f))
-  // PNG 按 latin1 读：文本块（matplotlib 写的 Software / 来源路径之类）原样可见
-  const text = (f: string) => readFileSync(join(FIX, f), f.endsWith('.png') ? 'latin1' : 'utf8')
+  // PNG 只查文本块（tEXt / iTXt 原样、zTXt 解压后；matplotlib 写的 Software / 来源路径之类都在这里）：压缩的像素数据（IDAT）是
+  // 随机字节，整份按文本扫会偶然拼出邮箱形状的串
+  const pngText = (buf: Buffer): string => {
+    const out: string[] = []
+    for (let at = 8; at + 8 <= buf.length; ) {
+      const len = buf.readUInt32BE(at)
+      const type = buf.toString('latin1', at + 4, at + 8)
+      const data = buf.subarray(at + 8, at + 8 + len)
+      if (type === 'tEXt' || type === 'iTXt') out.push(data.toString('latin1'))
+      if (type === 'zTXt') {
+        const nul = data.indexOf(0)
+        out.push(data.toString('latin1', 0, nul), inflateSync(data.subarray(nul + 2)).toString('latin1'))
+      }
+      at += 12 + len
+    }
+    return out.join('\n')
+  }
+  const text = (f: string) => (f.endsWith('.png') ? pngText(readFileSync(join(FIX, f))) : readFileSync(join(FIX, f), 'utf8'))
   const me = (() => {
     try {
       return userInfo().username
@@ -111,6 +135,12 @@ describe('脱敏：夹具里没有本机路径、用户名、邮箱、真实连�
     }
   })()
   const home = homedir()
+
+  it('PNG 的文本块读得到（matplotlib 写的 Software 一项在）：只查文本块不等于什么都没查', () => {
+    const pngs = files.filter((f) => f.endsWith('.png'))
+    expect(pngs.length).toBeGreaterThan(0)
+    expect(pngs.some((f) => /matplotlib/i.test(text(f)))).toBe(true)
+  })
 
   it.each(files)('%s：没有本机路径 / 用户名 / 邮箱 / Key 形状的字符串', (f) => {
     const t = text(f)

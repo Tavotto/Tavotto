@@ -1556,3 +1556,43 @@ def test_layout_arrow_endpoints_are_cut_at_the_panel_frame():
     arrow["arrow_endpoints"] = [[0.6, 0.5], [0.9, 0.5]]  # 整根在被裁掉的那半边
     out = reviewshare.layout_elements(100, 50, objs, {"pA": {"elements": [arrow]}})
     assert all("arrow_endpoints" not in e for e in out)
+
+
+def test_pro_review_pass_header_only_on_new_link_version_and_quota(on, renders, monkeypatch):
+    # ADR 0187 修订 2026-12-03：Pro 加量凭证只随「新建链接 / 新版本 / 查额度」带；用的是审阅设备公钥
+    from tavotto.engine import license as lic
+
+    asked: list[str] = []
+    monkeypatch.setattr(lic, "review_pass", lambda pub: asked.append(pub) or "PASS")
+    st = share_ok()
+    sid = st["share"]["share_id"]
+    reviewshare.dismiss()
+    update_ok(sid)
+    reviewshare.quota()
+    tagged = {
+        (c["method"], c["path"].split("?")[0].rsplit("/", 1)[-1])
+        for c in on.calls
+        if c["headers"].get("X-Tavotto-Review-Pass") == "PASS"
+    }
+    assert tagged == {("POST", "shares"), ("POST", "versions"), ("GET", "quota")}
+    others = [
+        c
+        for c in on.calls
+        if "X-Tavotto-Review-Pass" in c["headers"] and c["path"].startswith("/upload/")
+    ]
+    assert others == []
+    dev = {
+        c["headers"]["X-Tavotto-Device"] for c in on.calls if not c["path"].startswith("/upload/")
+    }
+    assert set(asked) == dev
+
+
+def test_pro_review_pass_failure_never_blocks_sharing(on, renders, monkeypatch):
+    from tavotto.engine import license as lic
+
+    def boom(_pub):
+        raise RuntimeError("x")
+
+    monkeypatch.setattr(lic, "review_pass", boom)
+    assert share_ok()["stage"] == "done"
+    assert not [c for c in on.calls if "X-Tavotto-Review-Pass" in c["headers"]]

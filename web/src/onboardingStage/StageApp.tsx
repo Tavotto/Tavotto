@@ -9,7 +9,6 @@ import { EngineRenderSync, useEngineDocumentSync } from '@/hooks/useEngineSync'
 import { runUndoRedo } from '@/hooks/useKeyboard'
 import { PrewarmSync } from '@/hooks/usePrewarm'
 import { setEngineTransport } from '@/lib/engineTransport'
-import { prefersReducedMotion } from '@/lib/motion'
 import { figureTextCodec } from '@/lib/richEditor'
 import { parseRuns } from '@/lib/richText'
 import { setCurrentProjectId } from '@/lib/session'
@@ -17,29 +16,31 @@ import { useProjectStore } from '@/store/projectStore'
 import { useRenderStore } from '@/store/renderStore'
 import { startValidation, useValidationStore } from '@/store/validationStore'
 import { applyLocale, currentLocale } from '@/i18n'
-import { createStageExample, exampleKey, showStageExample, type StageExample } from './example'
-import { EXPORT_RESULT, EXPORT_START, editsAxisTitles, findApplyButton, findLayoutPreviewButton, findTarget, dismissLeftoverCards, findUndoButton, isApplied, isLayoutPreviewOn } from './anchors'
+import { requestRender } from '@/store/renderScheduler'
+import { EXPORT_RESULT, EXPORT_START, findLayoutPreviewButton, findTarget, isLayoutPreviewOn } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
+import type { PanelObject } from '@/types/document'
 import { useUiStore } from '@/store/uiStore'
-import { useViewportStore } from '@/store/viewportStore'
+import { frameWhenSettled, holdFraming, regionOf } from './framing'
 import { fitStageNow } from '@/store/zoomToSelection'
 import { applyMoment, candidateIdFor, loadStory, STORY_MOMENTS } from './seed'
 import { stageLive } from './isolation'
+import { reportedLive, useLiveOffNotice } from './liveReport'
 import {
   commandFrom,
   postToParent,
+  STAGE_COPIES,
   STAGE_PROGRESS,
   STAGE_READY,
   STAGE_RECTS,
   STAGE_SETTLED,
-  type DemoPhase,
   type Moment,
   type StageCommand,
   type StageLiveState,
   type StageProgress,
   type StageRects,
   type StageTarget,
-  type SuggestState,
+  type StageTemplate,
 } from './protocol'
 
 /**
@@ -48,7 +49,7 @@ import {
  *
  * 外层（引导的舞台画框）只发一种消息（`protocol.ts` 的 `StageCommand`）：此刻是哪个时刻、预览哪一张、哪一块压淡、指示落在哪里。
  * 这里对真组件只做四件事：换 store 状态（真动作 `selectPreview` 换预览）、按区域压淡（`stage.css`）、在目标的真实位置上画一圈指示、
- * 在接引擎的几站上做真界面上的动作（像用户那样点真按钮）。
+ * 在接引擎的导出站上做真界面上的动作（像用户那样点真按钮）。
  */
 
 const RECT_SELECTOR: Record<keyof StageRects, string> = {
@@ -72,7 +73,57 @@ const RECT_SELECTOR: Record<keyof StageRects, string> = {
 }
 
 /** 精修之后、画布上仍是同一张图的几刻 */
-const LATER_MOMENTS: ReadonlySet<string> = new Set(['F', 'G', 'H', 'I', 'J'])
+const LATER_MOMENTS: ReadonlySet<string> = new Set(['G', 'I', 'J'])
+/** 提前备副本的停顿：外层画法停在同一种上这么久才开（来回点画法时不一份份地开） */
+const WARM_DELAY_MS = 600
+
+/**
+ * 开一份随包示例的临时副本（后端同时在后台为它预热）：只这一个请求放行出门（隔离层认 `arming`）。回副本的项目状态；开不出来就抛
+ */
+function openStageCopy(template: StageTemplate): Promise<{ project: { id: string }; copy: string | null }> {
+  const live = stageLive()
+  live.arming = true
+  return fetch('/api/onboarding-stage/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ template }) })
+    .then(async (r) => {
+      if (!r.ok) throw new Error(`open ${r.status}`)
+      const out = (await r.json()) as { project: { id: string }; copy?: unknown }
+      return { project: out.project, copy: typeof out.copy === 'string' ? out.copy : null }
+    })
+    .finally(() => {
+      live.arming = false
+    })
+}
+
+/** 关掉舞台自己开过、已经不用的那份副本（换了新副本 / 提前备好的没用上）：只这一个请求放行（隔离层认 `closing`），失败不管（上限回收与闲置清理会收） */
+/**
+ * 舞台此刻开着的副本（提前备好的与正接引擎的）：变了就报给外层（`STAGE_COPIES`），外层离开引导 / 页面卸载时关掉它们。
+ * 舞台自己关掉的（换了新副本、备好的没用上）从这里移出
+ */
+const openCopies = new Set<string>()
+function reportCopies(): void {
+  postToParent({ type: STAGE_COPIES, copies: [...openCopies] })
+}
+function trackCopy(copy: string | null): void {
+  if (!copy || openCopies.has(copy)) return
+  openCopies.add(copy)
+  reportCopies()
+}
+
+/** 舞台自己已经发过关闭的副本：同一份只关一次（换掉的与回包时发现没用上的两条路可能都走到它） */
+const closedCopies = new Set<string>()
+function closeStageCopy(copy: string): void {
+  if (closedCopies.has(copy)) return
+  closedCopies.add(copy)
+  if (openCopies.delete(copy)) reportCopies()
+  const live = stageLive()
+  live.closing = true
+  void fetch('/api/onboarding-stage/close', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ copies: [copy] }) })
+    .catch(() => undefined)
+    .finally(() => {
+      live.closing = false
+    })
+}
+
 export function StageApp({ initial }: { initial: StageCommand }) {
   const [cmd, setCmd] = useState<StageCommand>(initial)
   const applied = useRef<string | null>(null)
@@ -113,7 +164,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       live = false
     }
   }, [story, loaded])
-  const canvasMoment = story != null && (!['S0', 'H', 'I', 'J'].includes(cmd.moment) || cmd.finale)
+  const canvasMoment = story != null && (!['S0', 'I', 'J'].includes(cmd.moment) || cmd.finale)
   // 接真引擎时（精修起直到收尾）只放一次那一站的起点快照（数据路 C / 脚本路 S1），之后几站不再放快照：
   // 文档、渲染、检查都是这份副本的真状态，换站只做真界面上的动作（`LiveStations`）
   const liveBase: Moment | null = cmd.live ? (cmd.live === 'script' ? 'S1' : 'C') : null
@@ -133,7 +184,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       viewStory.current = story
       // 点中纵轴标题 / 图例都是在元素树里点的：焦点在树上，右栏不抢焦点、不出浮动格式条。舞台里没有那次点击，
       // 右栏会按「选中即可打字」把焦点放进内容框——这里和抓取时一样让它失焦，格式条收起；之后选中仍是文字的几刻同理
-      if (story && ['D', 'E', 'F', 'G', 'S2', 'S3'].includes(cmd.moment))
+      if (story && ['D', 'E', 'G', 'S2', 'S3'].includes(cmd.moment))
         requestAnimationFrame(() => {
           const box = document.querySelector<HTMLElement>('[data-inspector-panel] [contenteditable="true"]')
           box?.focus({ preventScroll: true })
@@ -165,25 +216,69 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     }
   }, [cmd.moment, cmd.preview, story, loaded, cmd.reset, liveBase, cmd.realCaps, cmd.finale, reapply])
 
-  // 精修：把画布上那张图平移（必要时缩小）进镜头里画布那一段，贴着右栏；和用户拖动 / 缩放画布是同一组动作
-  useLayoutEffect(() => {
+  // 精修：把画布上那张图放进镜头里画布那一段（贴着右栏）。取景只有舞台一个主人（见 `framing.ts`）：
+  // 等可视区尺寸停止变化（右栏 / 镜头的过渡走完）之后算一次目标并直接设上；之后画布若自行「适应」（产品在换图内编辑框、
+  // 打开项目、可视区变化时会这样做），守卫当场改回舞台的目标——不再有每帧对齐与适应互抢
+  useEffect(() => {
     if (!canvasMoment || loaded !== story || cmd.refineLeft == null) return
-    // 取景（适应）可能在之后的几帧才按视口尺寸落定：这几帧里一直对齐，直到图停在框里（已在框里就什么都不做）
-    let n = 0
-    let id = 0
-    const tick = () => {
-      placeFigure(cmd.refineLeft!)
-      // 摆了约半秒（图已到位）就告诉外面这一刻落定了：换视口时外面一直盖着旧画面，等到这时才淡入新画面
-      if (n === 30) postToParent({ type: STAGE_SETTLED, moment: cmd.moment })
-      if (++n < 90) id = requestAnimationFrame(tick) // 约 1.5 s：镜头与窗口宽度的过渡（620ms）走完之后再落定一次
-    }
-    id = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(id)
+    const left = cmd.refineLeft
+    const moment = cmd.moment
+    return frameWhenSettled(() => regionOf(left), () => postToParent({ type: STAGE_SETTLED, moment }))
   }, [canvasMoment, loaded, story, cmd.moment, cmd.refineLeft, cmd.reset, cmd.finale, liveState])
+
+  // 守卫：舞台定过取景之后（精修起），画布任何一次自行「适应」都当场改回舞台的目标；离开这条路（换故事 / 回到精修之前）就解除
+  useEffect(() => {
+    if (!story || !(cmd.refineLeft != null || LATER_MOMENTS.has(cmd.moment))) return
+    return holdFraming()
+  }, [story, cmd.moment, cmd.refineLeft])
 
   // 精修那一站接真引擎：建一份随包示例的临时副本并打开（只这一站、只这份副本放行引擎请求），快照里的项目换成这份副本。
   // 离开这一站 / 「重来」：放行收回、引擎出口换回不出门的那一份，下一次进来重建副本
   const storyReady = loaded != null
+  // 提前备好（`warm`）：在出图站就把副本开好、后端顺手预热，进精修站时直接用这一份（不换画面、不接引擎出口）。
+  // 外层改选了别的画法就丢掉旧的（下一次打开会把它关掉）；短暂停顿后才开，免得来回点画法时一份份地开
+  // 此刻用着的那份副本的短 id（报给外面，外面离开引导时关它）
+  const liveCopy = useRef<string | null>(null)
+  const [copyId, setCopyId] = useState<string | null>(null)
+  const warmed = useRef<{ template: StageTemplate; project: ReturnType<typeof openStageCopy> } | null>(null)
+  // 被精修站接手了的那份提前备好的副本（它的回包到时不能当成「没用上」关掉）
+  const [takenWarm] = useState(() => new WeakSet<ReturnType<typeof openStageCopy>>())
+  // 舞台还挂着没有：卸载之后才回来的副本当场关掉
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      // 舞台卸载（换故事 / 外层收起）：提前备好、还没被接手的那份关掉；接着引擎的那份由外层按报上去的 id 关
+      const w = warmed.current
+      warmed.current = null
+      if (w && !takenWarm.has(w.project)) void w.project.then((o) => o.copy && closeStageCopy(o.copy), () => undefined)
+    }
+  }, [takenWarm])
+  useEffect(() => {
+    if (!cmd.warm || cmd.live || warmed.current?.template === cmd.warm) return
+    const template = cmd.warm
+    const id = window.setTimeout(() => {
+      const prev = warmed.current
+      const project = openStageCopy(template)
+      warmed.current = { template, project }
+      if (prev) void prev.project.then((o) => o.copy && closeStageCopy(o.copy), () => undefined)
+      // 一开好就报给外层（还没进精修站也要报：用户可能在这一站就跳过引导 / 关掉页面）；回包到时这份已经被换掉了
+      // （改选了别的画法），或舞台已经卸载，就当场关掉
+      void project.then(
+        (o) => {
+          // 舞台已卸载：卸载时的清理已经替它挂了关闭
+          if (!o.copy || !mounted.current) return
+          if (warmed.current?.project !== project && !takenWarm.has(project)) closeStageCopy(o.copy)
+          else trackCopy(o.copy)
+        },
+        () => {
+          if (warmed.current?.project === project) warmed.current = null
+        },
+      )
+    }, WARM_DELAY_MS)
+    return () => window.clearTimeout(id)
+  }, [cmd.warm, cmd.live])
   useEffect(() => {
     if (!cmd.live || !storyReady) {
       if (wasLive.current) {
@@ -207,13 +302,26 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     live.arming = true
     live.pj = null
     let restoreTransport: (() => void) | null = null
-    void fetch('/api/onboarding-stage/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ template: cmd.live }) })
-      .then(async (r) => {
+    // 出图站已经备好同一份模板的副本：直接用（「重来」之后 reset 变了，备好的那份已用过，重开一份新的）
+    const pre = warmed.current?.template === cmd.live ? warmed.current.project : null
+    if (pre) takenWarm.add(pre)
+    warmed.current = null
+    void (pre ?? openStageCopy(cmd.live))
+      .then(({ project, copy }) => {
         live.arming = false
-        if (!alive) return
-        if (!r.ok) throw new Error(`open ${r.status}`)
-        const { project } = (await r.json()) as { project: { id: string } }
-        if (!alive) return
+        if (!alive) {
+          if (copy) closeStageCopy(copy)
+          return
+        }
+        trackCopy(copy)
+        // 「重来」换了新副本：旧的那份关掉
+        if (liveCopy.current && liveCopy.current !== copy) closeStageCopy(liveCopy.current)
+        liveCopy.current = copy
+        setCopyId(copy)
+        // 这份副本被关掉 / 回收了（之后的请求回 409 no_project）：立即静默退回离线，不等超时
+        live.onLost = () => {
+          if (alive) setLiveState('failed')
+        }
         live.pj = project.id
         setCurrentProjectId(project.id)
         useProjectStore.setState({ project: project as never, phase: 'open' })
@@ -227,20 +335,17 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     return () => {
       alive = false
       live.arming = false
+      live.onLost = null
       live.pj = null
       restoreTransport?.()
       setCurrentProjectId(null)
     }
   }, [cmd.live, cmd.reset, storyReady])
 
-  // 接真引擎之后的几站（助手 / 连接 AI / 导出）：在这份副本的真界面上做真动作，每样只做一次
-  const [liveFlags, setLiveFlags] = useState<LiveFlags>(NO_FLAGS)
-  const done = useRef({ suggest: false, apply: false, export: false })
+  // 接真引擎之后的导出站：在这份副本的真界面上做真动作（点「导出」只做一次）
+  const done = useRef({ export: false })
   useEffect(() => {
-    if (liveState !== 'ready') {
-      done.current = { suggest: false, apply: false, export: false }
-      setLiveFlags(NO_FLAGS)
-    }
+    if (liveState !== 'ready') done.current = { export: false }
   }, [liveState, cmd.reset])
   useEffect(() => {
     if (liveState !== 'ready') return
@@ -249,14 +354,10 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     // 精修时留在内容框里的焦点放掉（选中与浮动格式条照快照版这几刻保留）
     const box = document.activeElement
     if (box instanceof HTMLElement && box.closest('[data-inspector-panel], [data-canvas-stage]')) box.blur()
-    // 从助手退回精修：右栏回到「属性」页签（往前走时精修就在这一页上），对话框收起
-    if (!['F', 'G', 'H', 'I', 'J'].includes(m)) {
+    // 导出对话框之外的几刻（精修、助手、导出第一拍；从导出往回走）：对话框收起，右栏停在「属性」页签（精修就在这一页上）
+    if (m !== 'I' && m !== 'J') {
       if (ui.exportOpen) ui.setExportOpen(false)
       if (ui.rightTab !== 'properties') ui.setRightTab('properties')
-    }
-    if (m === 'F' || m === 'G') {
-      if (ui.exportOpen) ui.setExportOpen(false)
-      if (ui.rightTab !== 'assistant') ui.setRightTab('assistant')
     }
     if (m === 'I' || m === 'J') {
       // 像用户那样点顶栏右上角那颗真「导出」按钮（对话框按它自己的动效打开）；按钮不在了才直接打开
@@ -280,163 +381,6 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       return () => window.clearInterval(id)
     }
   }, [liveState, cmd.moment, cmd.finale])
-
-  // 助手站右边的示例演示（你说一句，它来改）：在真组件上播一遍，停在结果上。
-  // 接真引擎时：输入框里打出一句示例指令 → 清空（像发出去了）→ 后端对副本出一份写死的示例方案（不经模型）、真窗口的方案发现
-  // 把它读成卡 → 在卡上点「改这 1 项」→ 真引擎重画。没接引擎（快照版）时：打字 → 卡出现（快照 F）→ 改好的图（快照 G）。
-  // 重播：先在已改好的卡上点「撤销」（真按钮），再播一遍
-  const [demoPhase, setDemoPhaseState] = useState<DemoPhase>('idle')
-  // 上报用的是同步记下的这一份：店里的变化（点「改这 1 项」）会在 React 重渲染之前就触发上报，读 state 会报出上一拍
-  const setDemoPhase = (v: DemoPhase) => {
-    demoPhaseNow = v
-    setDemoPhaseState(v)
-  }
-  // 演示进行中指示圈落在哪（依次：输入框 → 方案卡上的「改这 1 项」→ 图上被改的那处），优先于外面给的指示
-  const [demoTarget, setDemoTarget] = useState<StageTarget>(null)
-  const demoRun = useRef(0)
-  // 每个「演示号 + 播法（接引擎 / 快照）」只播一次：进出这一站、引擎状态变化都不会再起一份方案；
-  // 接引擎那一遍播不成（方案出不来）外面会退回快照，播法变了，这一号会按快照版再播一遍——不会静默跳过
-  const demoPlayed = useRef('')
-  const live = liveState === 'ready'
-  // 接引擎时副本迟迟没开好（或开失败）：最多等 4 s，这一遍按快照版播，不让左边那句「右侧为一段示例」悬空
-  const [liveSlow, setLiveSlow] = useState(false)
-  useEffect(() => {
-    setLiveSlow(false)
-    if (cmd.moment !== 'F' || !cmd.live || live) return
-    const id = window.setTimeout(() => setLiveSlow(true), 4000)
-    return () => window.clearTimeout(id)
-  }, [cmd.moment, cmd.live, live])
-  const snapDemo = !cmd.live || liveState === 'failed' || liveSlow
-  const canDemo = cmd.moment === 'F' && (live || (snapDemo && loaded === story))
-  const demoKey = `${cmd.demo}|${live ? 'live' : 'snap'}`
-  // 精修做完那一刻外面就让这里先把示例方案备好（出方案要跑一遍真引擎，进了助手站再请，中间会空等好几秒）
-  const prefetched = useRef<{ key: string; plan: Promise<StageExample> } | null>(null)
-  useEffect(() => {
-    if (!cmd.prefetch || !live) return
-    const key = exampleKey()
-    if (!key || prefetched.current?.key === key) return
-    const plan = createStageExample()
-    plan.catch(() => {
-      if (prefetched.current?.plan === plan) prefetched.current = null
-    })
-    prefetched.current = { key, plan }
-  }, [cmd.prefetch, live])
-  useEffect(() => {
-    if (!cmd.demo || !canDemo || demoPlayed.current === demoKey) return
-    demoPlayed.current = demoKey
-    // 一开播就离开「播完」：外面的「重播示例」随即收起，不会在撤销上一遍的那一拍里被再点一次
-    setDemoPhase('typing')
-    const run = ++demoRun.current
-    const alive = () => demoRun.current === run
-    const reduce = prefersReducedMotion()
-    const wait = (ms: number) => new Promise<void>((ok) => window.setTimeout(ok, reduce ? 0 : ms))
-    const root = document.documentElement
-    const useLive = live
-    void (async () => {
-      const ui = useUiStore.getState()
-      if (ui.exportOpen) ui.setExportOpen(false)
-      if (ui.rightTab !== 'assistant') ui.setRightTab('assistant')
-      // 重播 / 再次进站：撤掉上一遍改的
-      const undo = findUndoButton()
-      if (undo) {
-        undo.click()
-        await wait(900)
-      }
-      // 上一遍留下的卡（撤销后对不上原图的、没采用的）一并收起：助手栏里只留这一遍的结果
-      dismissLeftoverCards()
-      // 离线版直接放快照（快照不带视口，镜头保持不动）
-      if (!useLive) applyMoment('F', story)
-      // 方案先请着（精修做完时备好的那份对得上就直接用），打字慢、出方案快慢不定，谁后到等谁；失败自动再请一次
-      const ask = (): Promise<StageExample> => {
-        const key = exampleKey()
-        const pre = prefetched.current
-        prefetched.current = null
-        return pre && pre.key === key ? pre.plan : createStageExample()
-      }
-      let plan = useLive ? ask() : null
-      plan?.catch(() => undefined)
-      // 第 0 拍：进站先停一下，让人读完左边那句话；方案还没出来就在输入框上停着等一会儿（最多约 4 s），
-      // 让打字 → 出卡 → 改图连成一气，等待尽量落在开头，而不是打完字之后右边长时间什么都不发生
-      setDemoTarget('ai-input')
-      await wait(900)
-      if (plan) {
-        let ready = false
-        plan.then(
-          () => (ready = true),
-          () => (ready = true),
-        )
-        for (let i = 0; i < 20 && !ready && alive(); i++) await wait(150)
-      }
-      if (!alive()) return
-      // 第 1 拍：在助手输入框里打出一句要求（看得清的速度）
-      setDemoPhase('typing')
-      root.dataset.stageDemo = 'typing'
-      setDemoTarget('ai-input')
-      await typeInto(DEMO_INSTRUCTION, reduce, alive, 95)
-      await wait(800)
-      if (!alive()) return
-      typeInto('', true, alive)
-      setDemoPhase('thinking')
-      setDemoTarget(null)
-      let info: StageExample | null = null
-      if (plan) {
-        try {
-          info = await plan
-          await showSuggestion(info)
-        } catch {
-          try {
-            if (!alive()) return
-            plan = createStageExample()
-            info = await plan
-            await showSuggestion(info)
-          } catch {
-            // 两次都出不来：报给外面，外面退回快照；播法一变，这一号按快照版重播
-            if (alive()) setLiveFlags((f) => ({ ...f, suggest: 'failed' }))
-            delete root.dataset.stageDemo
-            return
-          }
-        }
-      } else await wait(700)
-      if (!alive()) return
-      delete root.dataset.stageDemo
-      if (useLive) setLiveFlags((f) => ({ ...f, suggest: 'ready', todo: info?.todo ?? null }))
-      // 第 2 拍：方案卡出来，圈落在「改这 1 项」上停一拍
-      setDemoPhase('card')
-      setDemoTarget('card-apply')
-      await wait(2000)
-      if (!alive()) return
-      // 第 3 拍：点「改这 1 项」，图重画
-      setDemoPhase('applying')
-      setDemoTarget(null)
-      if (useLive) {
-        findApplyButton()?.click()
-        await wait(600)
-        for (let i = 0; i < 40 && alive(); i++) {
-          if (!Object.values(useRenderStore.getState().byKey).some((x) => x?.status === 'rendering')) break
-          await wait(150)
-        }
-      } else {
-        // 演示前后取景不跳：快照不带视口，「改好」那一刻只换图上的内容
-        applyMoment('G', story)
-        await wait(600)
-      }
-      if (!alive()) return
-      // 第 4 拍：圈在图上被改的那处停一拍（示例改的是坐标轴标题；万一挑中的是别的一条，就圈整张图）
-      setDemoTarget(editsAxisTitles(info?.plan) ? 'axis-titles' : 'figure')
-      await wait(1700)
-      if (!alive()) return
-      setDemoTarget(null)
-      setDemoPhase('done')
-    })()
-    return () => {
-      demoRun.current++
-      setDemoTarget(null)
-      delete root.dataset.stageDemo
-    }
-  }, [cmd.demo, canDemo, demoKey]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!cmd.demo) setDemoPhase('idle')
-  }, [cmd.demo])
 
   // 导出完成（结果行出现）后，像用户那样在预览框上方点「版面预览」（真按钮）：图放进期刊样张里。收尾沿用这一拍，不再换页签。
   // 结果行一出现就在同一拍点（MutationObserver，不再隔 150 ms 轮询）；切好之后再过一小段才向外报「导出完成」，
@@ -506,6 +450,10 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     return () => document.removeEventListener('scroll', reset, true)
   }, [])
 
+  // 外层不再要接引擎：报一条空进度，外层据此清掉上一条路的进度（见 `liveReport.ts`）
+  const reporting = cmd.interactive || cmd.live != null
+  useLiveOffNotice(cmd.live, reporting)
+
   // 第一帧画完再告诉外面：外面等它才淡入，用户看不到任何加载过程
   useEffect(() => {
     const id = requestAnimationFrame(() => requestAnimationFrame(() => postToParent({ type: STAGE_READY })))
@@ -519,10 +467,9 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       <ConnectAiHost />
       <ExportDialog />
       <FileMarker />
-      <Indicator target={demoTarget ?? cmd.target} pressing={cmd.pressing} />
-      {(demoTarget ?? cmd.target) === 'axis-titles' && <FollowRing selector='[data-canvas-stage] g[id="axes_0.xlabel"]' />}
+      <Indicator target={cmd.target} pressing={cmd.pressing} />
       <RectReporter />
-      {(cmd.interactive || cmd.live || cmd.demo > 0) && <ProgressReporter live={liveState} flags={liveFlags} demoPhase={demoPhase} />}
+      {reporting && <ProgressReporter live={reportedLive(cmd.live, liveState)} copy={copyId} />}
       {liveState === 'ready' && <LiveEngine />}
     </div>
   )
@@ -649,32 +596,6 @@ function Indicator({ target, pressing }: { target: StageTarget; pressing: boolea
   )
 }
 
-/** 跟着某个元素的第二个指示圈（与主圈同一外观；每帧贴目标，目标不在就藏着） */
-function FollowRing({ selector }: { selector: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    let raf = 0
-    const place = () => {
-      const r = document.querySelector(selector)?.getBoundingClientRect()
-      const box = ref.current
-      if (box) {
-        const found = !!r && r.width > 0
-        if (found) {
-          box.style.left = `${r.left - 5}px`
-          box.style.top = `${r.top - 5}px`
-          box.style.width = `${r.width + 10}px`
-          box.style.height = `${r.height + 10}px`
-        }
-        box.style.visibility = found ? '' : 'hidden'
-      }
-      raf = requestAnimationFrame(place)
-    }
-    place()
-    return () => cancelAnimationFrame(raf)
-  }, [selector])
-  return <div ref={ref} aria-hidden data-stage-indicator="" data-ring-follow="" className="pointer-events-none fixed z-onboarding rounded-lg border-2 border-warn" style={{ visibility: 'hidden' }} />
-}
-
 /** 把镜头要用的几块位置报给外面（变了才报）：外面据此把镜头对准这一站要用的那一块 */
 function RectReporter() {
   useEffect(() => {
@@ -699,45 +620,19 @@ function RectReporter() {
   return null
 }
 
-/** 让画布上那张图（连同贴在选中元素旁边的那条浮动工具条）落在 [left + 28, 右栏左边界 − 28] 里、贴右、竖直居中
- * （只用视口的平移与缩放，和用户拖动 / 缩放画布一样） */
-function placeFigure(left: number) {
-  const stage = document.querySelector('[data-canvas-stage]')?.getBoundingClientRect()
-  const insp = document.querySelector('[data-inspector-panel]')?.getBoundingClientRect()
-  const panel = () => {
-    const r = document.querySelector('[data-canvas-stage] [data-object-id]')?.getBoundingClientRect()
-    return r && r.width > 0 ? r : null
-  }
-  if (!stage || !insp) return
-  const boxL = left + 28
-  const boxR = insp.left - 28
-  const vp = useViewportStore.getState()
-  let p = panel()
-  if (!p) return
-  // 精修到收尾每一刻同一个倍率、同一个位置（换站时图不缩放抖动）：只按这张图自己的外框算，不随浮动格式条有没有、宽窄变。
-  // 图宽取框宽的 82%，大屏上不超过 720（画布很宽时图不被放得过大），在框里水平居中、垂直居中
-  const want = Math.min((boxR - boxL - 40) * 0.82, 720)
-  if (Math.abs(p.width - want) > 1) vp.zoomAt(want / p.width, p.left + p.width / 2 - stage.left, p.top + p.height / 2 - stage.top)
-  p = panel()
-  if (!p) return
-  const dx = (boxL + boxR) / 2 - (p.left + p.width / 2)
-  const dy = stage.top + stage.height / 2 - (p.top + p.height / 2)
-  if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) vp.panBy(dx, dy)
-}
-
-/** 演示此刻在哪一拍（同步记下，上报读它） */
-let demoPhaseNow: DemoPhase = 'idle'
-
 /** 导出站切到「版面预览」完成的时刻（0 = 还没切好）；之后再等这么久才报「导出完成」 */
 let previewDoneAt = 0
 const PREVIEW_SETTLE_MS = 450
 
 /** 用户亲手操作时把进展报给外面（变了才报）：外面据此换左边那句话、决定主按钮能不能按 */
-function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; flags: LiveFlags; demoPhase: DemoPhase }) {
+function ProgressReporter({ live, copy }: { live: StageLiveState; copy: string | null }) {
   useEffect(() => {
     let last = ''
+    // 卸载 / 换一轮之后，还排着的那几次上报（`queueMicrotask`、订阅回调）不再发：不然会在外层收到新状态之后又报一次旧的
+    let alive = true
     // 最近一次画好（status = ready 且 rev 变了）的时刻：真检查要在这之后跑完一轮，结论才算这张图的
     const report = () => {
+      if (!alive) return
       const doc = useDocumentStore.getState().doc
       const texts = doc.objects
         .filter((o) => o.type === 'text')
@@ -757,19 +652,15 @@ function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; fl
         tool: useUiStore.getState().tool,
         texts,
         live,
+        copy,
         render: r ? { status: r.status, error: r.error != null, rev: r.rev } : null,
         selected: useUiStore.getState().selectedGids,
         issues: useValidationStore.getState().issues.map((x) => ({ rule: x.ruleCode, gid: x.objectRef.gid })),
         // 图内文字存成 mathtext：报给外面的是用户看到的那串字（同一个解析器还原，`\$` 不会原样露出来）
         ylabel: typeof ylabel === 'string' ? figureTextCodec.parse(ylabel).map((r) => r.text).join('') : null,
         legendMoved: ov.some((x) => x.gid === 'axes_0.legend'),
-        suggest: flags.suggest,
-        todo: flags.todo,
-        // 卡上真点过之后右栏那张卡落定成「已按建议改了…」那一行（按锚点判，不认文字）
-        applied: isApplied(),
         // 「导出完成」= 结果行在 + 已切到「版面预览」并停了一小段（镜头跟上），见上面 moment J 那段
         exported: document.querySelector(EXPORT_RESULT) != null && previewDoneAt > 0 && performance.now() - previewDoneAt >= PREVIEW_SETTLE_MS,
-        demo: demoPhaseNow,
         elementEdit: document.querySelector('[data-exit-element-edit]') != null,
         // 图一变（画好一张新的），统一检查同步排上一轮（queued）；排着或正在跑时 issues 还是上一张图的结论
         checked: !useValidationStore.getState().queued && !useValidationStore.getState().running,
@@ -784,11 +675,17 @@ function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; fl
     const subs = [useDocumentStore.subscribe(report), useUiStore.subscribe(report), useRenderStore.subscribe(() => queueMicrotask(report)), useValidationStore.subscribe(report)]
     const poll = window.setInterval(report, 400)
     return () => {
+      alive = false
       subs.forEach((u) => u())
       window.clearInterval(poll)
     }
-  }, [live, flags, demoPhase])
+  }, [live, copy])
   return null
+}
+
+/** 示例副本里那张图（舞台只有一张） */
+function stagePanel(): PanelObject | null {
+  return useDocumentStore.getState().doc.objects.find((o): o is PanelObject => o.type === 'panel') ?? null
 }
 
 /**
@@ -799,6 +696,12 @@ function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; fl
 function LiveEngine() {
   useEngineDocumentSync()
   useEffect(() => startValidation(), [])
+  // 副本是新复制出来的：运行时图的缓存还没物化（`/api/runtime/preview` 回 404 cache_missing），画布上只有「双击即可编辑」的占位，
+  // 产品对用户自己的脚本按约定不自动跑。随包示例是我们自己的脚本：接上引擎就立刻画一次，精修一站一进来就是真图
+  useEffect(() => {
+    const p = stagePanel()
+    if (p) requestRender(p, true)
+  }, [])
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return
@@ -816,45 +719,4 @@ function LiveEngine() {
       <PrewarmSync />
     </>
   )
-}
-
-/** 接真引擎之后几站的进展：示例方案出没出来、出的是哪一条 */
-interface LiveFlags {
-  suggest: SuggestState
-  todo: string | null
-}
-const NO_FLAGS: LiveFlags = { suggest: 'idle', todo: null }
-
-/** 演示里打进输入框的那句示例指令（与写死的第一条示例方案同一件事） */
-const DEMO_INSTRUCTION = '把坐标轴标题改为常规字重'
-
-/** 往助手输入框里一个字一个字地打（走输入框自己的 onChange，和用户打字同一条路）；`text` 为空 = 清空 */
-async function typeInto(text: string, instant: boolean, alive: () => boolean, perChar = 55): Promise<void> {
-  const box = () => document.querySelector<HTMLTextAreaElement>('[data-ai-input]')
-  const set = (v: string) => {
-    const el = box()
-    if (!el) return
-    // 没连 AI 时输入框是禁用的（产品行为）：演示打字那几拍临时放开，打完照旧禁用（React 的 disabled 属性没变，不会被重置）
-    const was = el.disabled
-    el.disabled = false
-    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, v)
-    el.dispatchEvent(new Event('input', { bubbles: true }))
-    el.disabled = was
-  }
-  if (instant || !text) return set(text)
-  const chars = Array.from(text)
-  for (let i = 1; i <= chars.length && alive(); i++) {
-    set(chars.slice(0, i).join(''))
-    await new Promise((ok) => setTimeout(ok, perChar))
-  }
-}
-
-/** 示例方案入列成卡，等卡上的「改这 1 项」出现（最多约 6 s）；没入列 / 没出现就抛（演示改走快照版） */
-async function showSuggestion(ex: StageExample): Promise<void> {
-  if (!showStageExample(ex)) throw new Error('example not shown')
-  for (let i = 0; i < 40; i++) {
-    if (findApplyButton()) return
-    await new Promise((ok) => setTimeout(ok, 150))
-  }
-  throw new Error('card not shown')
 }
