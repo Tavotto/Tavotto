@@ -84,7 +84,7 @@ export function formFor(chart?: PanelChartState): ChartBindForm {
   if (!chart || !ax) return form
   const columns = chart.model.dataset.columns
   const names = Object.keys(columns)
-  const quote = (v: string | number) => /[\t\r\n"]/.test(String(v))
+  const quote = (v: string | number) => /[,;\t\r\n"]/.test(String(v)) || String(v) !== String(v).trim()
     ? `"${String(v).replaceAll('"', '""')}"` : String(v)
   form.datasetText = [names, ...Array.from(
     { length: Math.max(0, ...Object.values(columns).map(c => c.length)) },

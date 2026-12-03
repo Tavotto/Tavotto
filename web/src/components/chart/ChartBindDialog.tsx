@@ -12,6 +12,7 @@ import { Segmented } from '@/components/ui/Segmented'
 import { msg } from '@/i18n/message'
 import { formatTime } from '@/i18n/format'
 import { backendErrorText, fileUrl } from '@/lib/api'
+import { chartTable, type ChartTableSummary } from '@/lib/chartApi'
 import { cn } from '@/lib/utils'
 import { applyComputedFrameDraft } from '@/lib/chartFrame'
 import { graphicRank, inkOf } from '@/lib/chartSceneNodes'
@@ -88,8 +89,25 @@ export function ChartBindDialog() {
     { value: 'linear' as const, label: t('chartBind.scaleLinear') },
     { value: 'log' as const, label: t('chartBind.scaleLog') },
   ]
-  // 粘贴的表格第一行就是列名：给列名输入当候选，免得用户自己对照着敲
-  const columns = dataColumns(s.form.datasetText)
+  const datasetText = s.form.datasetText
+  const [table, setTable] = useState<{ text: string, summary?: ChartTableSummary, error?: string } | null>(null)
+  useEffect(() => {
+    if (!s.open || !datasetText.trim()) return
+    const controller = new AbortController()
+    void chartTable(datasetText, controller.signal).then(summary => {
+      if (!controller.signal.aborted) setTable({ text: datasetText, summary })
+    }).catch(error => {
+      if (!controller.signal.aborted) setTable({ text: datasetText, error: backendErrorText(error) })
+    })
+    return () => controller.abort()
+  }, [datasetText, s.open, s.openSeq])
+  const currentTable = table?.text === datasetText ? table : null
+  const columns = currentTable?.summary?.columns ?? []
+  const rows = currentTable?.summary?.rows ?? 0
+  const tableIssue = currentTable?.summary?.issue
+  const tableError = currentTable?.error ?? (tableIssue
+    ? backendErrorText({ code: tableIssue.code, message: tableIssue.detail })
+    : null)
   // 能当「曲线」的图元：容器 <g> 放最后，真正画出来的线 / 点 / 柱排前面
   const graphics = (s.scene?.nodes ?? [])
     .filter(n => GRAPHIC_TAGS.includes(n.tag) && !['figure_1', 'patch_1'].includes(n.id))
@@ -108,7 +126,6 @@ export function ChartBindDialog() {
   })
   const columnOptions = (current: string) => [...new Set([...columns, ...(current ? [current] : [])])]
     .map(c => ({ value: c, label: c }))
-  const rows = dataRows(s.form.datasetText)
   const seriesDone = s.form.series.every(sr => sr.node && (sr.kind === 'image' || (sr.xCol && sr.yCol)))
   const axisReal = (axis: 'x' | 'y') => axesTouched || s.draftSource !== 'new' || s.axesGuessed[axis]
   const axesReal = axisReal('y') && (s.form.xKind !== 'numeric' || axisReal('x'))
@@ -308,6 +325,7 @@ export function ChartBindDialog() {
             <datalist id="chart-bind-nodes">{s.scene?.nodes.map(n => <option key={n.id} value={n.id}>{n.text ?? n.tag}</option>)}</datalist>
             <datalist id="chart-bind-columns">{columns.map(c => <option key={c} value={c} />)}</datalist>
           </fieldset>
+          {tableError && !s.error && <p className="text-sm text-danger-content">{tableError}</p>}
           {s.error && <p className="text-sm text-danger-content">{s.error.message}</p>}
           {confirmError && <p className="text-sm text-danger-content" data-chart-confirm-error>{confirmError}</p>}
         </div>
@@ -317,18 +335,6 @@ export function ChartBindDialog() {
 }
 
 const GRAPHIC_TAGS = ['path', 'rect', 'circle', 'ellipse', 'line', 'polygon', 'polyline', 'image', 'use', 'g']
-
-/** 列名下面有几行数据（空行不算）。 */
-function dataRows(text: string): number {
-  return Math.max(0, text.split(/\r?\n/).filter(line => line.trim()).length - 1)
-}
-
-/** 表格第一行（逗号 / 制表符分隔）当列名。 */
-function dataColumns(text: string): string[] {
-  const first = text.split(/\r?\n/).find(line => line.trim()) ?? ''
-  const sep = first.includes('\t') ? '\t' : ','
-  return first.split(sep).map(c => c.trim().replace(/^"|"$/g, '')).filter(Boolean)
-}
 
 function tagLabel(n: { id: string, tag: string }, t: (key: string) => string): string {
   const tag = n.tag

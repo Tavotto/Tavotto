@@ -131,20 +131,8 @@ def _text_issue(raw: str, row: int, col: int, column: str | None = None) -> dict
     return {**issue, "code": "data_not_numeric", "detail": detail}
 
 
-def parse_table(text: str) -> dict:
-    """解析表格文本 → ``{"columns": {...}, "issues": [...]}``。
-
-    列名取第一个 CSV 记录；分隔符只按表头引号外的候选定一次。
-    引号、双写引号和跨行单元格由标准库解析；格地址使用记录的物理起始行。
-    返回的 columns 只含**全数值**的列；含问题的列缺席并记 issues。
-    超过 0178 的列/行上限时整表拒绝，不返回部分列。
-    """
-    if not text.strip():
-        return {
-            "columns": {},
-            "issues": [{"code": "data_missing", "row": 1, "col": 1, "detail": "empty table"}],
-        }
-
+def _table_records(text: str) -> tuple[list[str], list[tuple[int, list[str]]], list[dict]]:
+    """Read delimited records once through the shared header and shape rules."""
     stream = io.StringIO(text, newline="")
     reader = csv.reader(stream, delimiter=_table_delimiter(text), strict=True)
     header: list[str] | None = None
@@ -172,10 +160,10 @@ def parse_table(text: str) -> dict:
         if header is None:
             header = _header_names(cells or [""], record)
             if len(header) > MAX_COLUMNS:
-                return {
-                    "columns": {},
-                    "text_columns": {},
-                    "issues": [
+                return (
+                    [],
+                    [],
+                    [
                         {
                             "code": "data_too_wide",
                             "row": 1,
@@ -183,15 +171,15 @@ def parse_table(text: str) -> dict:
                             "detail": f"table has {len(header)} columns (max {MAX_COLUMNS})",
                         }
                     ],
-                }
+                )
             header_names = [name or f"col{i + 1}" for i, name in enumerate(header)]
             seen: set[str] = set()
             for i, col_name in enumerate(header_names):
                 if col_name in seen:
-                    return {
-                        "columns": {},
-                        "text_columns": {},
-                        "issues": [
+                    return (
+                        [],
+                        [],
+                        [
                             {
                                 "code": "data_header_invalid",
                                 "row": 1,
@@ -199,17 +187,17 @@ def parse_table(text: str) -> dict:
                                 "detail": f"duplicate column name {col_name!r}",
                             }
                         ],
-                    }
+                    )
                 seen.add(col_name)
             continue
         if not record.strip():
             continue
         data_rows += 1
         if data_rows > MAX_ROWS:
-            return {
-                "columns": {},
-                "text_columns": {},
-                "issues": [
+            return (
+                [],
+                [],
+                [
                     {
                         "code": "data_too_long",
                         "row": 1,
@@ -217,7 +205,7 @@ def parse_table(text: str) -> dict:
                         "detail": f"table has more than {MAX_ROWS} rows",
                     }
                 ],
-            }
+            )
         if len(cells) != len(header):
             issues.append(
                 {
@@ -229,6 +217,30 @@ def parse_table(text: str) -> dict:
             )
             continue
         rows.append((start_row, cells))
+    return header_names, rows, issues
+
+
+def table_summary(text: str) -> dict:
+    """Exact column keys and row count for choosing axes before binding."""
+    names, rows, issues = _table_records(text) if text.strip() else ([], [], [])
+    return {"columns": names, "rows": len(rows), "issue": issues[0] if issues else None}
+
+
+def parse_table(text: str) -> dict:
+    """解析表格文本 → ``{"columns": {...}, "issues": [...]}``。
+
+    列名取第一个 CSV 记录；分隔符只按表头引号外的候选定一次。
+    引号、双写引号和跨行单元格由标准库解析；格地址使用记录的物理起始行。
+    返回的 columns 只含**全数值**的列；含问题的列缺席并记 issues。
+    超过 0178 的列/行上限时整表拒绝，不返回部分列。
+    """
+    if not text.strip():
+        return {
+            "columns": {},
+            "issues": [{"code": "data_missing", "row": 1, "col": 1, "detail": "empty table"}],
+        }
+
+    header_names, rows, issues = _table_records(text)
 
     columns: dict[str, list[float]] = {}
     text_columns: dict[str, list[str]] = {}
