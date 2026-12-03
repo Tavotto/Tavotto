@@ -167,6 +167,8 @@ export interface StageProgress {
   /** 画布上每段文字此刻的内容（用户看到的那串字） */
   texts: { id: string; text: string }[]
   live: StageLiveState
+  /** 舞台此刻用着的那份示例副本的短 id（后端开副本时给的；没接引擎 = null）：外层离开引导 / 换了新副本时据此关掉旧的 */
+  copy: string | null
   render: { status: string; error: boolean; rev: number } | null
   selected: string[]
   issues: { rule: string; gid: string | null }[]
@@ -230,6 +232,7 @@ export function isStageMessage(d: unknown): d is StageMessage {
         Array.isArray(d.selected) &&
         Array.isArray(d.issues) &&
         strOrNull(d.ylabel) &&
+        strOrNull(d.copy) &&
         isBool(d.legendMoved) &&
         isBool(d.exported) &&
         isBool(d.elementEdit) &&

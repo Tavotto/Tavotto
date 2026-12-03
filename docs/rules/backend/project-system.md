@@ -146,11 +146,15 @@ order: 220
   不得再从仓库根 `examples/` 读文件。
 - **新手引导的示例副本（ADR 0229，2026-12-02）**：模板在包内 `tavotto/resources/onboarding_stage/<模板>/`
   （闭集 `engine/onboardingstage.TEMPLATES`，经 `resource_root()`，同教程的纪律），副本在
-  `<data_dir>/onboarding_stage/<模板>/kinetics/`——**位置固定**，项目 id 因此固定，按 id 存的派生物不随
-  一遍遍引导累积。副本照常经 `open_project()` 打开，但 `_open_project` 按 `is_stage_path()` 判为 ephemeral：
+  `<data_dir>/onboarding_stage/<模板>-<短 id>/kinetics/`——**每个舞台实例一份**（几个引导窗口 / 标签页各用各的，
+  2026-12-03 起；之前是固定位置、开一份关掉其它的，别的窗口的 close 会关掉正在用的副本）。短 id 由后端在 open 时
+  生成（`new_token()`）并随回包返回，前端只原样带回来关自己那份；**请求里的字符串只用来查进程内登记表 `_STAGE_COPIES`、
+  从不拼路径**，查不到当已关、静默成功。副本照常经 `open_project()` 打开，但 `_open_project` 按 `is_stage_path()` 判为 ephemeral：
   **永不成为默认项目**（含 `close_project` 接任默认时跳过它）、**不进最近列表**——不带 pj 的请求与下次打开应用
-  都落不到这份临时副本上。两个端点 `POST /api/onboarding-stage/open|close`：open 关旧副本、从模板原子
-  重建再打开；close 关副本、删目录并清掉副本 id 名下的修改方案 / 脚本备份 / 写回基线（只按这个 id）。
+  都落不到这份临时副本上。两个端点 `POST /api/onboarding-stage/open|close`：open 不关别人的副本，同时开着的上限
+  `_STAGE_MAX_COPIES`（4），到上限回收最久没有请求的那份（被回收页之后的请求回 409 `no_project`，前端立即静默退回离线、
+  保留进度），超过 `_STAGE_IDLE_S`（20 分钟）没有任何请求的副本在下一次 open 时清掉；close（`{copies: [短 id…]}`）
+  只关点名的那几份、删目录并清掉它们 id 名下的修改方案 / 脚本备份 / 写回基线。
   （助手站的示例建议 `suggest` 已删：助手站不再演示，2026-12-03。）每份副本记属主（进程号 + 时刻，有年龄上限）：别的
   活着的进程的副本不删（open 回 409 `stage_busy`）；属主已不在的在下一次 open 或启动清扫
   （`_sweep_onboarding_stage`）时删掉。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1`（ADR 0229）：open 回 503

@@ -4,7 +4,8 @@
 
 * 「只认五个模板名」量的是**请求里的名字** → 状态码与数据目录里有没有多出东西；
 * 「副本永不成为默认项目、不进最近列表」量的是**后端进程的** `DEFAULT_PROJECT` 与配置里的最近列表（不是前端的显示）；
-* 「中途被杀」量的是**数据目录里的副本目录与派生物**在下一次打开 / 启动清扫之后还在不在，以及属主还活着时不动。
+* 「中途被杀」量的是**数据目录里的副本目录与派生物**在下一次打开 / 启动清扫之后还在不在，以及属主还活着时不动；
+* 「几个窗口各用各的副本」量的是**后端登记表与数据目录**：打开不关别人的、关只关点名的、到上限回收最久没动的、闲置太久的被清。
 """
 
 from __future__ import annotations
@@ -46,7 +47,7 @@ def warm_ups(monkeypatch):
     热身本身由下面「预热」那一节的用例按需同步调用 `m._stage_warm_up` 来量。"""
     calls: list[tuple] = []
     monkeypatch.setattr(
-        m, "_start_stage_warm_up", lambda ctx, name: calls.append((ctx, name, m._STAGE_GEN[0]))
+        m, "_start_stage_warm_up", lambda ctx, name, token: calls.append((ctx, name, token))
     )
     engine_prewarm.PREWARM.reset()
     yield calls
@@ -77,6 +78,15 @@ def _stage_pid(resp) -> str:
     return resp.get_json()["project"]["id"]
 
 
+def _copy_dir(resp) -> Path:
+    """这一份副本的项目目录（`<data>/onboarding_stage/<模板>-<短 id>/kinetics`）。"""
+    return Path(resp.get_json()["project"]["figures_dir"])
+
+
+def _close(client, *tokens):
+    return client.post("/api/onboarding-stage/close", json={"copies": list(tokens)})
+
+
 # --------------------------------------------------------------------------- 模板与打开
 def test_every_template_in_the_closed_set_ships_with_the_package():
     root = st.resource_root()
@@ -97,26 +107,37 @@ def test_only_the_five_template_names_are_accepted(client, data_dir, name):
 
 
 @pytest.mark.parametrize("name", st.TEMPLATES)
-def test_open_copies_the_template_to_a_fixed_place_and_opens_it(client, data_dir, name):
+def test_open_copies_the_template_to_its_own_slot_and_opens_it(client, data_dir, name):
     resp = _open(client, name)
     assert resp.status_code == 200, resp.get_json()
-    project = resp.get_json()["project"]
-    copy = data_dir / "onboarding_stage" / name / "kinetics"
+    body = resp.get_json()
+    token = body["copy"]
+    # 短 id 由后端生成：8 位十六进制
+    assert isinstance(token, str) and len(token) == 8 and int(token, 16) >= 0
+    copy = data_dir / "onboarding_stage" / f"{name}-{token}" / "kinetics"
     assert (copy / "tavotto_registry.json").is_file()
-    assert Path(project["figures_dir"]).resolve() == copy.resolve()
-    # 固定位置 = 固定项目 id
-    assert project["id"] == m._project_id(copy)
+    assert Path(body["project"]["figures_dir"]).resolve() == copy.resolve()
+    assert body["project"]["id"] == m._project_id(copy)
+    assert st.copy_path(name, token) == copy
     # 包内模板一个字节不改
     assert (st.resource_root() / name / "tavotto_registry.json").is_file()
 
 
-def test_open_again_discards_the_previous_copy(client, data_dir):
-    first = _stage_pid(_open(client, "line_band"))
-    (data_dir / "onboarding_stage" / "line_band" / "kinetics" / "scratch.txt").write_text("x")
-    second = _stage_pid(_open(client, "script"))
-    assert first not in m.PROJECTS
-    assert list(m.PROJECTS) == [second]
-    assert sorted(p.name for p in (data_dir / "onboarding_stage").iterdir()) == ["script"]
+def test_each_open_gets_its_own_copy_and_leaves_the_others_open(client, data_dir):
+    """几个引导窗口 / 标签页各用各的副本：后开的不关掉先开的（同模板也是两份）。"""
+    a = _open(client, "line_band")
+    b = _open(client, "line_band")
+    c = _open(client, "script")
+    pids = {_stage_pid(r) for r in (a, b, c)}
+    assert len(pids) == 3 and pids <= set(m.PROJECTS)
+    assert len({r.get_json()["copy"] for r in (a, b, c)}) == 3
+    assert len(list((data_dir / "onboarding_stage").iterdir())) == 3
+
+
+def test_copy_path_only_takes_a_backend_shaped_token():
+    for bad in ["", "../x", "0123abcd/../../etc", "ABCDEF01", "0123abc", "0123abcde"]:
+        with pytest.raises(ValueError):
+            st.copy_path("line_band", bad)
 
 
 # --------------------------------------------------------------------------- 默认项目与最近列表
@@ -142,16 +163,17 @@ def test_existing_user_project_stays_default_and_recent_is_untouched(client, tmp
 
 
 def test_opening_the_copy_path_through_the_normal_entry_is_still_ephemeral(client, data_dir):
-    pid = _stage_pid(_open(client))
-    m.close_project(pid)
-    m.open_project(str(data_dir / "onboarding_stage" / "line_band" / "kinetics"))
+    resp = _open(client)
+    m.close_project(_stage_pid(resp))
+    m.open_project(str(_copy_dir(resp)))
     assert m.DEFAULT_PROJECT is None
     assert engine_config.load().get("recent_projects", []) == []
 
 
 # --------------------------------------------------------------------------- 关闭与派生物
 def test_close_closes_the_copy_removes_it_and_purges_its_derived_data(client, data_dir):
-    pid = _stage_pid(_open(client))
+    resp = _open(client)
+    pid = _stage_pid(resp)
     plans = cp.root() / pid / "deadbeefdeadbeefdeadbeef"
     plans.mkdir(parents=True)
     backups = data_dir / "script_backups" / pid
@@ -163,8 +185,8 @@ def test_close_closes_the_copy_removes_it_and_purges_its_derived_data(client, da
     other = cp.root() / "0123456789ab"
     other.mkdir(parents=True)
 
-    resp = client.post("/api/onboarding-stage/close")
-    assert resp.status_code == 200 and resp.get_json() == {"closed": 1}
+    out = _close(client, resp.get_json()["copy"])
+    assert out.status_code == 200 and out.get_json() == {"closed": 1}
     assert pid not in m.PROJECTS
     assert list((data_dir / "onboarding_stage").iterdir()) == []
     assert not (cp.root() / pid).exists()
@@ -173,27 +195,58 @@ def test_close_closes_the_copy_removes_it_and_purges_its_derived_data(client, da
     assert other.is_dir()
 
 
-def test_close_accepts_an_empty_beacon_body_and_is_idempotent(client):
-    _open(client)
-    assert (
-        client.post("/api/onboarding-stage/close", data=b"", content_type="text/plain").status_code
-        == 200
-    )
-    resp = client.post("/api/onboarding-stage/close", data=b"", content_type="text/plain")
-    assert resp.status_code == 200 and resp.get_json() == {"closed": 0}
+def test_close_only_closes_the_named_copy_and_is_idempotent(client, data_dir):
+    a = _open(client, "line_band")
+    b = _open(client, "script")
+    assert _close(client, a.get_json()["copy"]).get_json() == {"closed": 1}
+    assert _stage_pid(a) not in m.PROJECTS and _stage_pid(b) in m.PROJECTS
+    assert _copy_dir(b).is_dir() and not _copy_dir(a).exists()
+    # 再关一次同一份：已关，静默算成功
+    assert _close(client, a.get_json()["copy"]).get_json() == {"closed": 0}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        None,
+        b"",
+        {"copies": ["../../etc", "0123abcd", 3, None]},
+        {"copies": "line_band"},
+        {"copy": "x"},
+        [],
+    ],
+)
+def test_close_with_unknown_or_malformed_copies_touches_nothing(client, data_dir, body):
+    """请求里的字符串只用来查登记表：查不到的（含路径形状的）静默算成功，从不拼路径、不碰任何目录。"""
+    resp = _open(client)
+    if body is None or isinstance(body, bytes):
+        out = client.post(
+            "/api/onboarding-stage/close", data=body or b"", content_type="text/plain"
+        )
+    else:
+        out = client.post("/api/onboarding-stage/close", json=body)
+    assert out.status_code == 200 and out.get_json() == {"closed": 0}
+    assert _stage_pid(resp) in m.PROJECTS and _copy_dir(resp).is_dir()
+
+
+def test_beacon_with_a_json_blob_closes_the_named_copy(client):
+    resp = _open(client)
+    data = json.dumps({"copies": [resp.get_json()["copy"]]}).encode()
+    out = client.post("/api/onboarding-stage/close", data=data, content_type="application/json")
+    assert out.get_json() == {"closed": 1}
 
 
 def test_close_leaves_the_user_project_alone(client, tmp_path):
     mine = _user_project(tmp_path)
     m.open_project(str(mine))
-    _open(client)
-    client.post("/api/onboarding-stage/close")
+    resp = _open(client)
+    _close(client, resp.get_json()["copy"])
     assert [c.path.resolve() for c in m.PROJECTS.values()] == [mine.resolve()]
     assert (mine / "fig.py").read_text(encoding="utf-8") == "print('mine')\n"
 
 
 # --------------------------------------------------------------------------- 并发与中途被杀
-def test_concurrent_opens_end_with_exactly_one_intact_copy(client, data_dir):
+def test_concurrent_opens_each_get_an_intact_copy_within_the_cap(client, data_dir):
     results: list[int] = []
 
     def go(name):
@@ -207,14 +260,38 @@ def test_concurrent_opens_end_with_exactly_one_intact_copy(client, data_dir):
         t.join(30)
     assert results == [200] * len(st.TEMPLATES)
     stage = [c for c in m.PROJECTS.values() if st.is_stage_path(c.path)]
-    assert len(stage) == 1
+    assert len(stage) == len(m._STAGE_COPIES) == m._STAGE_MAX_COPIES
     slots = [p for p in (data_dir / "onboarding_stage").iterdir()]
-    assert len(slots) == 1 and not slots[0].name.startswith(".")
-    assert (slots[0] / "kinetics" / "tavotto_registry.json").is_file()
+    assert len(slots) == m._STAGE_MAX_COPIES and not any(p.name.startswith(".") for p in slots)
+    assert all((p / "kinetics" / "tavotto_registry.json").is_file() for p in slots)
+
+
+def test_over_the_cap_the_least_recently_used_copy_is_reclaimed(client, data_dir):
+    opened = [_open(client, "line_band") for _ in range(m._STAGE_MAX_COPIES)]
+    # 第二份最近有过请求（不是最久没动的那份）
+    client.get(f"/api/project?pj={_stage_pid(opened[0])}")
+    fifth = _open(client, "script")
+    assert fifth.status_code == 200
+    assert len(m._STAGE_COPIES) == m._STAGE_MAX_COPIES
+    gone = opened[1]
+    assert _stage_pid(gone) not in m.PROJECTS and not _copy_dir(gone).exists()
+    assert _stage_pid(opened[0]) in m.PROJECTS
+    # 被回收的那一页之后的请求：409 no_project（前端据此立即静默退回离线）
+    out = client.post(f"/api/engine/render?pj={_stage_pid(gone)}", json={"id": "x"})
+    assert out.status_code == 409 and out.get_json()["code"] == "no_project"
+
+
+def test_a_copy_idle_for_too_long_is_cleaned_on_the_next_open(client, data_dir, monkeypatch):
+    first = _open(client, "line_band")
+    token = first.get_json()["copy"]
+    m._STAGE_COPIES[token]["used"] -= m._STAGE_IDLE_S + 1
+    _open(client, "script")
+    assert token not in m._STAGE_COPIES
+    assert _stage_pid(first) not in m.PROJECTS and not _copy_dir(first).exists()
 
 
 def _leftover(data_dir: Path, name: str, pid: int, at: float | None = None) -> Path:
-    slot = data_dir / "onboarding_stage" / name
+    slot = data_dir / "onboarding_stage" / f"{name}-0123abcd"
     (slot / "kinetics").mkdir(parents=True)
     (slot / "kinetics" / "tavotto_registry.json").write_text("{}")
     (slot / st.OWNER_FILE).write_text(json.dumps({"pid": pid, "at": at or time.time()}))
@@ -278,9 +355,11 @@ def test_escape_hatch_makes_open_unavailable_but_close_still_works(client, data_
     resp = _open(client, "script")
     assert resp.status_code == 503 and resp.get_json()["code"] == "stage_disabled"
     # 不可用的请求什么都没动：原来那份副本还在、没有新建
-    assert sorted(p.name for p in (data_dir / "onboarding_stage").iterdir()) == ["line_band"]
+    assert [p.name.rpartition("-")[0] for p in (data_dir / "onboarding_stage").iterdir()] == [
+        "line_band"
+    ]
 
-    resp = client.post("/api/onboarding-stage/close")
+    resp = _close(client, *list(m._STAGE_COPIES))
     assert resp.status_code == 200 and resp.get_json() == {"closed": 1}
     assert list((data_dir / "onboarding_stage").iterdir()) == []
 
@@ -333,11 +412,11 @@ def test_open_settles_only_the_copys_own_environment_and_prewarms_its_figure(
 
     resp = _open(client, "script")
     assert resp.status_code == 200
-    copy = st.copy_path("script")
+    copy = _copy_dir(resp)
     before = _config_without(copy)
-    [(ctx, name, gen)] = warm_ups
+    [(ctx, name, token)] = warm_ups
     assert name == "script" and Path(ctx.path) == copy
-    m._stage_warm_up(ctx, name, gen)
+    m._stage_warm_up(ctx, name, token)
 
     record = engine_projectenv.remembered_record(copy)
     assert record is not None and record["path"] == sys.executable
@@ -352,16 +431,17 @@ def test_a_global_explicit_interpreter_wins_and_the_copy_gets_no_record(
     client, warm_ups, warm_env, monkeypatch
 ):
     monkeypatch.setattr(engine_pool, "machine_chosen_interpreter", lambda path: False)
-    assert _open(client).status_code == 200
+    resp = _open(client)
+    assert resp.status_code == 200
     before = engine_config.load()
-    [(ctx, name, gen)] = warm_ups
-    m._stage_warm_up(ctx, name, gen)
-    assert engine_projectenv.remembered_record(st.copy_path("line_band")) is None
+    [(ctx, name, token)] = warm_ups
+    m._stage_warm_up(ctx, name, token)
+    assert engine_projectenv.remembered_record(_copy_dir(resp)) is None
     assert engine_config.load() == before
 
 
 def test_warm_up_failures_never_reach_open(client, monkeypatch):
-    def boom(ctx, name):
+    def boom(ctx, name, token):
         raise RuntimeError("warm-up exploded")
 
     monkeypatch.setattr(m, "_start_stage_warm_up", boom)
@@ -374,41 +454,54 @@ def test_a_failing_prewarm_is_swallowed(client, warm_ups, warm_env, monkeypatch)
 
     monkeypatch.setattr(m, "_prewarm_figure", boom)
     assert _open(client).status_code == 200
-    [(ctx, name, gen)] = warm_ups
-    m._stage_warm_up(ctx, name, gen)  # 不抛
+    [(ctx, name, token)] = warm_ups
+    m._stage_warm_up(ctx, name, token)  # 不抛
 
 
 def test_escape_hatch_never_warms_up(client, warm_ups, warm_env, monkeypatch):
-    assert _open(client).status_code == 200
-    [(ctx, name, gen)] = warm_ups
+    resp = _open(client)
+    assert resp.status_code == 200
+    [(ctx, name, token)] = warm_ups
     monkeypatch.setenv(st.DISABLE_ENV, "1")
     assert _open(client, "script").status_code == 503
     assert len(warm_ups) == 1  # 不可用的 open 不起热身
-    m._stage_warm_up(ctx, name, gen)  # 逃生口在热身开始前打开：什么都不做
+    m._stage_warm_up(ctx, name, token)  # 逃生口在热身开始前打开：什么都不做
     assert warm_env == []
-    assert engine_projectenv.remembered_record(st.copy_path("line_band")) is None
+    assert engine_projectenv.remembered_record(_copy_dir(resp)) is None
 
 
 def test_a_warm_up_that_outlives_its_copy_does_nothing(client, warm_ups, warm_env):
-    assert _open(client).status_code == 200
-    [(ctx, name, gen)] = warm_ups
-    assert client.post("/api/onboarding-stage/close").status_code == 200
-    m._stage_warm_up(ctx, name, gen)  # 副本已关：代变了
+    resp = _open(client)
+    assert resp.status_code == 200
+    [(ctx, name, token)] = warm_ups
+    assert _close(client, token).status_code == 200
+    m._stage_warm_up(ctx, name, token)  # 副本已关：不在登记表里了
     assert warm_env == []
-    assert str(Path(st.copy_path("line_band"))) not in engine_config.load()["projects"]
+    assert str(_copy_dir(resp)) not in engine_config.load()["projects"]
+
+
+def test_closing_one_copy_does_not_stop_another_copys_warm_up(client, warm_ups, warm_env):
+    a = _open(client, "line_band")
+    b = _open(client, "script")
+    (_, _, ta), (ctx_b, name_b, tb) = warm_ups
+    assert _close(client, ta).get_json() == {"closed": 1}
+    m._stage_warm_up(ctx_b, name_b, tb)
+    assert warm_env == [(str(_copy_dir(b)), st.PREWARM_FIGURE["script"])]
+    assert _stage_pid(a) not in m.PROJECTS
 
 
 def test_close_drops_the_copys_settings_and_lets_the_next_copy_prewarm_again(
     client, warm_ups, warm_env
 ):
-    assert _open(client).status_code == 200
-    copy = st.copy_path("line_band")
-    [(ctx, name, gen)] = warm_ups
-    m._stage_warm_up(ctx, name, gen)
+    resp = _open(client)
+    assert resp.status_code == 200
+    copy = _copy_dir(resp)
+    [(ctx, name, token)] = warm_ups
+    m._stage_warm_up(ctx, name, token)
     assert str(Path(copy)) in engine_config.load()["projects"]
     engine_prewarm.PREWARM._attempted.add((str(copy), st.PREWARM_FIGURE["line_band"]))
 
-    assert client.post("/api/onboarding-stage/close").status_code == 200
+    assert _close(client, token).status_code == 200
     assert str(Path(copy)) not in engine_config.load()["projects"]
     assert engine_projectenv.remembered_record(copy) is None
     assert engine_prewarm.PREWARM._attempted == set()
@@ -418,8 +511,9 @@ def test_close_while_the_copy_is_prewarming_still_collects_its_worker(
     client, warm_ups, monkeypatch
 ):
     """预热正在取会话时关副本：等它收尾；等不到就在它结束之后再收这个路径的 worker（不留孤儿进程）。"""
-    assert _open(client).status_code == 200
-    copy = str(st.copy_path("line_band"))
+    resp = _open(client)
+    assert resp.status_code == 200
+    copy = str(_copy_dir(resp))
     release = threading.Event()
     started = threading.Event()
 
@@ -438,7 +532,7 @@ def test_close_while_the_copy_is_prewarming_still_collects_its_worker(
     )
     monkeypatch.setattr(m, "_STAGE_PREWARM_JOIN_S", 0.05)
 
-    assert client.post("/api/onboarding-stage/close").get_json() == {"closed": 1}
+    assert _close(client, resp.get_json()["copy"]).get_json() == {"closed": 1}
     release.set()
     for _ in range(100):
         if shut.count(copy) >= 2:  # close_project 收一次 + 预热结束后收尾线程再收一次
@@ -449,7 +543,8 @@ def test_close_while_the_copy_is_prewarming_still_collects_its_worker(
 
 
 def test_startup_sweep_drops_settings_a_killed_process_left_for_its_copy(client, tmp_path):
-    copy = st.copy_path("script")
+    copy = st.copy_path("script", "0123abcd")
+    copy.mkdir(parents=True)
     engine_config.set_project_settings(str(copy), {"python_env": {"automatic": False}})
     mine = _user_project(tmp_path)
     engine_config.set_project_settings(str(mine), {"python_env": {"automatic": True}})

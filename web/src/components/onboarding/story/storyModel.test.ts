@@ -73,6 +73,7 @@ const PROGRESS: StageProgress = {
   tool: 'select',
   texts: [],
   live: 'ready',
+  copy: null,
   render: { status: 'ready', error: false, rev: 1 },
   selected: [],
   issues: [{ rule: 'axis-label-format', gid: 'axes_0.ylabel' }],

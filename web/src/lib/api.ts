@@ -4922,22 +4922,25 @@ export async function createChangePlan(body: CreateChangePlanBody): Promise<Chan
 }
 
 /**
- * 新手引导结束 / 离开时关掉并删掉引导的示例副本（ADR 0229 §3a，`POST /api/onboarding-stage/close`）。副本与用户的项目无关，
+ * 新手引导结束 / 离开时关掉并删掉引导的示例副本（ADR 0229 §3a，`POST /api/onboarding-stage/close`）：只关 `copies` 点名的那几份
+ * （舞台报上来的副本短 id；几个引导窗口 / 标签页各用各的副本，不关别人的）。没有要关的就不发。副本与用户的项目无关，
  * 不带项目头；不等结果、失败静默（后端启动时还会再清扫一次）。
  */
 const ONBOARDING_STAGE_CLOSE = '/api/onboarding-stage/close'
-export function closeOnboardingStage(): void {
+export function closeOnboardingStage(copies: readonly string[]): void {
+  if (!copies.length) return
   try {
-    void fetch(ONBOARDING_STAGE_CLOSE, { method: 'POST' }).catch(() => undefined)
+    void fetch(ONBOARDING_STAGE_CLOSE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copies }) }).catch(() => undefined)
   } catch {
     /* 没有 fetch 的环境：交给后端启动清扫 */
   }
 }
 
 /** 页面卸载（`pagehide`）时尽力关一次副本：卸载中的页面只能用 `sendBeacon`，发不出去就算了 */
-export function closeOnboardingStageOnUnload(): void {
+export function closeOnboardingStageOnUnload(copies: readonly string[]): void {
+  if (!copies.length) return
   try {
-    navigator.sendBeacon?.(ONBOARDING_STAGE_CLOSE)
+    navigator.sendBeacon?.(ONBOARDING_STAGE_CLOSE, new Blob([JSON.stringify({ copies })], { type: 'application/json' }))
   } catch {
     /* 同上 */
   }

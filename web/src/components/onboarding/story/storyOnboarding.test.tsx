@@ -70,6 +70,7 @@ const PROGRESS: StageProgress = {
   tool: 'select',
   texts: [],
   live: 'ready',
+  copy: null,
   render: { status: 'ready', error: false, rev: 2 },
   selected: ['axes_0.ylabel'],
   issues: [],
@@ -184,11 +185,22 @@ describe('收尾与离开交给外层', () => {
     expect(api.close).toHaveBeenCalledTimes(1)
   })
 
-  it('页面卸载时用 sendBeacon 那一条出口关一次副本', async () => {
+  it('页面卸载时用 sendBeacon 那一条出口关一次副本（只关舞台报上来的那一份）', async () => {
     await mount()
     await act(async () => window.dispatchEvent(new Event('pagehide')))
     expect(api.beacon).toHaveBeenCalledTimes(1)
+    expect(api.beacon).toHaveBeenLastCalledWith([])
     expect(api.close).not.toHaveBeenCalled()
+  })
+
+  it('舞台报过副本短 id：离开引导与页面卸载都只关这一份', async () => {
+    await mount()
+    await dataToRefineDone()
+    await report({ copy: '0123abcd' })
+    await act(async () => window.dispatchEvent(new Event('pagehide')))
+    expect(api.beacon).toHaveBeenLastCalledWith(['0123abcd'])
+    await click('[data-story-leave]')
+    expect(api.close).toHaveBeenLastCalledWith(['0123abcd'])
   })
 })
 

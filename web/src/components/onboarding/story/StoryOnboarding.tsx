@@ -164,14 +164,22 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     },
     [],
   )
+  // 舞台此刻用着的那份副本（短 id，舞台随进展报上来）：离开引导、页面卸载时只关它（几个引导窗口 / 标签页各用各的副本）
+  const stageCopy = useRef<string | null>(null)
+  const closeStage = useCallback(() => {
+    const copy = stageCopy.current
+    stageCopy.current = null
+    closeOnboardingStage(copy ? [copy] : [])
+  }, [])
   // 页面卸载（关窗口、刷新）时尽力关一次副本
   useEffect(() => {
-    const onHide = () => closeOnboardingStageOnUnload()
+    const onHide = () => closeOnboardingStageOnUnload(stageCopy.current ? [stageCopy.current] : [])
     window.addEventListener('pagehide', onHide)
     return () => window.removeEventListener('pagehide', onHide)
   }, [])
 
   const onProgress = useCallback((p: StageProgress) => {
+    if (p.copy) stageCopy.current = p.copy
     // 舞台不再接引擎（从接引擎的一站走到不接的一站）：上一条路在副本上留下的文字不再算数
     if (p.live === 'off' && lastLive.current !== 'off') firstText.current = {}
     lastLive.current = p.live
@@ -420,7 +428,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   const storyKey = script ? `script-${skippedAsIs ? 'skip' : (label ?? 0)}` : preview ? `${preview}-${skippedAsIs ? 'skip' : liveResult != null ? liveLabel : 0}` : null
 
   const leave = () => {
-    closeOnboardingStage()
+    closeStage()
     onLeave()
   }
   const primaryAction: Record<PrimaryAction, () => void> = {
@@ -430,11 +438,11 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     next,
     export: () => press('export', () => setExported(true)),
     finish: () => {
-      closeOnboardingStage()
+      closeStage()
       onFinish(script ? 'script' : 'data')
     },
     return: () => {
-      closeOnboardingStage()
+      closeStage()
       onReturn?.()
     },
   }

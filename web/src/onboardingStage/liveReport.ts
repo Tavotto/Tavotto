@@ -25,6 +25,7 @@ export const OFF_PROGRESS: StageProgress = {
   selected: [],
   issues: [],
   ylabel: null,
+  copy: null,
   legendMoved: false,
   exported: false,
   elementEdit: false,

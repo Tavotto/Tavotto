@@ -79,16 +79,28 @@ const WARM_DELAY_MS = 600
 /**
  * 开一份随包示例的临时副本（后端同时在后台为它预热）：只这一个请求放行出门（隔离层认 `arming`）。回副本的项目状态；开不出来就抛
  */
-function openStageCopy(template: StageTemplate): Promise<{ id: string }> {
+function openStageCopy(template: StageTemplate): Promise<{ project: { id: string }; copy: string | null }> {
   const live = stageLive()
   live.arming = true
   return fetch('/api/onboarding-stage/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ template }) })
     .then(async (r) => {
       if (!r.ok) throw new Error(`open ${r.status}`)
-      return ((await r.json()) as { project: { id: string } }).project
+      const out = (await r.json()) as { project: { id: string }; copy?: unknown }
+      return { project: out.project, copy: typeof out.copy === 'string' ? out.copy : null }
     })
     .finally(() => {
       live.arming = false
+    })
+}
+
+/** 关掉舞台自己开过、已经不用的那份副本（换了新副本 / 提前备好的没用上）：只这一个请求放行（隔离层认 `closing`），失败不管（上限回收与闲置清理会收） */
+function closeStageCopy(copy: string): void {
+  const live = stageLive()
+  live.closing = true
+  void fetch('/api/onboarding-stage/close', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ copies: [copy] }) })
+    .catch(() => undefined)
+    .finally(() => {
+      live.closing = false
     })
 }
 
@@ -205,16 +217,22 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   const storyReady = loaded != null
   // 提前备好（`warm`）：在出图站就把副本开好、后端顺手预热，进精修站时直接用这一份（不换画面、不接引擎出口）。
   // 外层改选了别的画法就丢掉旧的（下一次打开会把它关掉）；短暂停顿后才开，免得来回点画法时一份份地开
-  const warmed = useRef<{ template: StageTemplate; project: Promise<{ id: string }> } | null>(null)
+  // 此刻用着的那份副本的短 id（报给外面，外面离开引导时关它）
+  const liveCopy = useRef<string | null>(null)
+  const [copyId, setCopyId] = useState<string | null>(null)
+  const warmed = useRef<{ template: StageTemplate; project: ReturnType<typeof openStageCopy> } | null>(null)
   useEffect(() => {
     if (!cmd.warm || cmd.live || warmed.current?.template === cmd.warm) return
     const template = cmd.warm
     const id = window.setTimeout(() => {
+      const prev = warmed.current
       const project = openStageCopy(template)
       warmed.current = { template, project }
+      if (prev) void prev.project.then((o) => o.copy && closeStageCopy(o.copy), () => undefined)
       project.catch(() => {
         if (warmed.current?.project === project) warmed.current = null
       })
+
     }, WARM_DELAY_MS)
     return () => window.clearTimeout(id)
   }, [cmd.warm, cmd.live])
@@ -245,9 +263,20 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     const pre = warmed.current?.template === cmd.live ? warmed.current.project : null
     warmed.current = null
     void (pre ?? openStageCopy(cmd.live))
-      .then((project) => {
+      .then(({ project, copy }) => {
         live.arming = false
-        if (!alive) return
+        if (!alive) {
+          if (copy) closeStageCopy(copy)
+          return
+        }
+        // 「重来」换了新副本：旧的那份关掉
+        if (liveCopy.current && liveCopy.current !== copy) closeStageCopy(liveCopy.current)
+        liveCopy.current = copy
+        setCopyId(copy)
+        // 这份副本被关掉 / 回收了（之后的请求回 409 no_project）：立即静默退回离线，不等超时
+        live.onLost = () => {
+          if (alive) setLiveState('failed')
+        }
         live.pj = project.id
         setCurrentProjectId(project.id)
         useProjectStore.setState({ project: project as never, phase: 'open' })
@@ -261,6 +290,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     return () => {
       alive = false
       live.arming = false
+      live.onLost = null
       live.pj = null
       restoreTransport?.()
       setCurrentProjectId(null)
@@ -394,7 +424,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       <FileMarker />
       <Indicator target={cmd.target} pressing={cmd.pressing} />
       <RectReporter />
-      {reporting && <ProgressReporter live={reportedLive(cmd.live, liveState)} />}
+      {reporting && <ProgressReporter live={reportedLive(cmd.live, liveState)} copy={copyId} />}
       {liveState === 'ready' && <LiveEngine />}
     </div>
   )
@@ -550,7 +580,7 @@ let previewDoneAt = 0
 const PREVIEW_SETTLE_MS = 450
 
 /** 用户亲手操作时把进展报给外面（变了才报）：外面据此换左边那句话、决定主按钮能不能按 */
-function ProgressReporter({ live }: { live: StageLiveState }) {
+function ProgressReporter({ live, copy }: { live: StageLiveState; copy: string | null }) {
   useEffect(() => {
     let last = ''
     // 卸载 / 换一轮之后，还排着的那几次上报（`queueMicrotask`、订阅回调）不再发：不然会在外层收到新状态之后又报一次旧的
@@ -577,6 +607,7 @@ function ProgressReporter({ live }: { live: StageLiveState }) {
         tool: useUiStore.getState().tool,
         texts,
         live,
+        copy,
         render: r ? { status: r.status, error: r.error != null, rev: r.rev } : null,
         selected: useUiStore.getState().selectedGids,
         issues: useValidationStore.getState().issues.map((x) => ({ rule: x.ruleCode, gid: x.objectRef.gid })),
@@ -603,7 +634,7 @@ function ProgressReporter({ live }: { live: StageLiveState }) {
       subs.forEach((u) => u())
       window.clearInterval(poll)
     }
-  }, [live])
+  }, [live, copy])
   return null
 }
 

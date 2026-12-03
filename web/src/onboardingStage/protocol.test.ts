@@ -47,6 +47,7 @@ describe('舞台 → 外层', () => {
     tool: 'select',
     texts: [],
     live: 'ready',
+    copy: null,
     render: null,
     selected: [],
     issues: [],
