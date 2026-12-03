@@ -211,6 +211,19 @@ describe('新手版', () => {
     }
   })
 
+  it('新手引导脚本路收尾交过来「导入我的脚本」（ADR 0229）：引导层收起后主页照自己的入口做一次，取走即清', async () => {
+    useOnboardingStore.setState({ surface: 'story' })
+    useOnboardingStore.getState().requestFirstStep('script')
+    await mount()
+    // 引导层还盖着：不动
+    expect(desktop.pickScriptFile).not.toHaveBeenCalled()
+    await act(async () => useOnboardingStore.setState({ surface: 'none' }))
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(desktop.pickScriptFile).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledWith('/Users/me/paper', false, { entry: 'script', script: 'plot.py' })
+    expect(useOnboardingStore.getState().firstStep).toBeNull()
+  })
+
   it('「导入我的脚本」：桌面壳原生选 .py → 打开它所在的目录', async () => {
     await mount()
     await click(host.querySelector<HTMLButtonElement>('[data-home-import]')!)

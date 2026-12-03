@@ -461,11 +461,17 @@ export function finishStory(intent: 'data' | 'script' | null): void {
   ob.complete()
   captureTelemetry('tutorial_completed', { tutorial_version: ONBOARDING_FLOW_VERSION })
   ob.markWelcomeSeen()
-  if (intent) void firstRealStep(intent)
+  if (intent) firstRealStep(intent)
 }
 
-/** 收尾之后的真实第一步：先占位，第 5 层后续提交接上（数据路选文件夹并打开第一张表、脚本路导入脚本） */
-async function firstRealStep(_intent: 'data' | 'script'): Promise<void> {}
+/**
+ * 收尾之后的真实第一步：交给主页去做（`onboardingStore.firstStep`，主页取走即清）——数据路是主页左卡同一条「选数据文件夹」，
+ * 进项目后直接打开第一张表；脚本路是主页「导入我的脚本」。系统选择器、浏览器里的目录浏览器、打不开时的提示都用主页原样的。
+ * 用户在选择器里取消 = 停在主页，不算失败
+ */
+function firstRealStep(intent: 'data' | 'script'): void {
+  useOnboardingStore.getState().requestFirstStep(intent)
+}
 
 /** 打开示例项目失败那条提示的主人：点「再试一次」先收掉自己那一条 */
 const SAMPLE_OPEN_FAILURE_OWNER = 'tutorial.sampleOpenFailure'

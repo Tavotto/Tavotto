@@ -155,6 +155,24 @@ describe('临时标签：开 / 复用 / 关', () => {
     await flush()
     expect(st().draftOpen).toBe(false)
   })
+
+  it('enter({ openFirst })（新手引导收尾「选择数据文件夹」，ADR 0229）：几张表都直接开第一张；没有可读的表就只开抽屉', async () => {
+    withNumbers()
+    configureDataFigureHost({ openDrawer: () => {}, openScript: async () => {}, projectWritable: () => true, activeCanvasId: () => null, notify, dismissAddedNote: () => {} })
+    const okf = (path: string) => ({ path, size: 1, table: { status: 'ok' as const, code: null, delimiter: 'comma' as const, header_row: 1, columns: 2, rows: 3 } })
+    files.mockResolvedValue({ files: [okf('a.csv'), okf('b.csv')], truncated: false })
+    propose.mockResolvedValue(cands('S1'))
+    st().enter({ openFirst: true })
+    await flush()
+    await flush()
+    expect(st()).toMatchObject({ draftOpen: true, selected: ref('a.csv') })
+    st().clear()
+    files.mockResolvedValue({ files: [{ path: 'bad.dat', size: 1, table: { status: 'unreadable', code: 'data_binary', delimiter: null, header_row: null, columns: null, rows: null, preview: [] } }], truncated: false })
+    st().enter({ openFirst: true })
+    await flush()
+    await flush()
+    expect(st().draftOpen).toBe(false)
+  })
 })
 
 describe('出图的各结局', () => {

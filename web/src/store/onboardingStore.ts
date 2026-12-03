@@ -367,9 +367,19 @@ export function migratePersisted(raw: unknown): OnboardingPersisted {
 
 /* --------------------------------- store ---------------------------------- */
 
+/** 新手引导收尾之后要做的真实第一步（ADR 0229）：数据路选数据文件夹并打开第一张表、脚本路导入脚本 */
+export type FirstStep = 'data' | 'script'
+
 interface OnboardingState extends OnboardingPersisted {
-  /** 教程层此刻显示哪一屏（不持久化：重启之后由 `NativeTutorial` 按状态重新判） */
+  /** 引导层此刻显不显示（不持久化：重启之后由 `StoryHost` 的自动出现按状态重新判） */
   surface: OnboardingSurface
+  /**
+   * 收尾主按钮交给主页的那一步（不持久化）：主页（`HomeView`）看到就取走并照它自己的入口做（系统选择器 / 浏览器里的目录浏览器、
+   * 失败的提示都是主页原样的）。取走即清，只做一次
+   */
+  firstStep: FirstStep | null
+  requestFirstStep: (step: FirstStep) => void
+  takeFirstStep: () => FirstStep | null
   /** 从头开始一轮教程：第一步、清进度与演示改动。提示看过的记录不动 */
   start: () => void
   /**
@@ -442,6 +452,13 @@ const freshRun = (): Partial<OnboardingPersisted> => ({
 export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   ...readPersisted(),
   surface: 'none',
+  firstStep: null,
+  requestFirstStep: (step) => set({ firstStep: step }),
+  takeFirstStep: () => {
+    const step = get().firstStep
+    if (step !== null) set({ firstStep: null })
+    return step
+  },
 
   // 开始一轮教程就是选择：欢迎页「开始」、各入口、顶栏胶囊都经这里
   start: () => commitState({ ...freshRun(), welcomeSeenAt: get().welcomeSeenAt ?? Date.now() }),

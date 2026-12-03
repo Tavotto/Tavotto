@@ -85,6 +85,12 @@ export function ProjectPicker() {
       if (ok) useDataFigureStore.getState().enter()
     })
   })
+  // 新手引导数据路收尾「选择数据文件夹」（ADR 0229）：同一条入口，进项目后有几张表都直接开第一张，不停在空画布
+  const firstDataEntry = useProjectEntry((path) => {
+    void openPath(path, false, { entry: 'folder' }).then((ok) => {
+      if (ok) useDataFigureStore.getState().enter({ openFirst: true })
+    })
+  })
 
   // 选择器不在工作台的 TooltipProvider 里（App 在没有项目时只渲染这一屏）：行的「⋯」与 Windows 桌面版
   // 左上角的「菜单」按钮都是带气泡的 IconButton，主页与「全部项目」两个视图都要有这一层
@@ -107,6 +113,7 @@ export function ProjectPicker() {
           busyPath={busyPath}
           openPath={(path, entry) => openPath(path, false, entry)}
           onOpenData={dataEntry.startOpen}
+          onOpenDataFirstTable={firstDataEntry.startOpen}
           onShowAll={() => {
             setError(null)
             setView('all')
@@ -124,6 +131,7 @@ export function ProjectPicker() {
         />
       )}
       {dataEntry.dialogs}
+      {firstDataEntry.dialogs}
     </TooltipProvider>
   )
 }
