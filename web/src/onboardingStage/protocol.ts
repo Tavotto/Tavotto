@@ -5,7 +5,7 @@
  * 方向与种类：
  * - 外层 → 舞台：`StageCommand`（这一刻是哪个时刻、预览哪一张、压淡哪块、指示落在哪……，每次整份发）；
  * - 舞台 → 外层：`ready`（第一帧画好）、`settled`（这一刻已放好）、`rects`（镜头要用的几块的真实矩形）、`progress`（用户亲手
- *   操作 / 演示 / 导出的进展）。
+ *   操作 / 导出的进展）。
  *
  * 收消息一律先验来源再验形状：来源必须与本页**同源**、且是预期的那一扇窗（外层只认自己那个 iframe，舞台只认自己的上级窗口）；
  * 形状不对的消息直接丢掉，不抛、不半截使用。本模块不 import 任何应用模块（舞台入口在隔离层装好之前就会用到它）。
@@ -34,7 +34,6 @@ export type StageTarget =
   | 'prep-run'
   | 'legend-0'
   | 'legend-1'
-  | 'card-apply'
   | 'export-run'
   | 'tool-text'
   | 'tool-select'
@@ -43,8 +42,6 @@ export type StageTarget =
   | 'text-field'
   | 'ylabel'
   | 'legend'
-  | 'ai-input'
-  | 'axis-titles'
   | null
 export const STAGE_TARGETS: readonly Exclude<StageTarget, null>[] = [
   'rail-data',
@@ -56,7 +53,6 @@ export const STAGE_TARGETS: readonly Exclude<StageTarget, null>[] = [
   'prep-run',
   'legend-0',
   'legend-1',
-  'card-apply',
   'export-run',
   'tool-text',
   'tool-select',
@@ -65,8 +61,6 @@ export const STAGE_TARGETS: readonly Exclude<StageTarget, null>[] = [
   'text-field',
   'ylabel',
   'legend',
-  'ai-input',
-  'axis-titles',
 ]
 
 /** 随包示例模板（与后端 `engine/onboardingstage.TEMPLATES` 同一个闭集） */
@@ -78,15 +72,6 @@ export const STAGE_TEMPLATES: readonly StageTemplate[] = ['line_band', 'scatter_
  */
 export type StageLocale = 'zh-CN' | 'en-US'
 export const STAGE_LOCALES: readonly StageLocale[] = ['zh-CN', 'en-US']
-
-/**
- * 助手站示例建议的稳定 id（与后端 `engine/onboardingstage.EXAMPLES` 的 `id` 同一组，发布后不改名）。界面上的示例名由前端按 id
- * 查 `onboarding.story.assistant.example.<id>.*` 出字；后端只给 id 与写进方案的标题（内容数据）。
- */
-export type StageExampleId = 'weight' | 'ticks' | 'legend'
-export const STAGE_EXAMPLE_IDS: readonly StageExampleId[] = ['weight', 'ticks', 'legend']
-/** 没出过示例（离线快照）时演示的那一条 */
-export const DEFAULT_EXAMPLE: StageExampleId = 'weight'
 
 /**
  * 舞台一开始用哪种语言：外层把它放进 iframe 地址（`/?stage=1&locale=en-US`），舞台在挂任何界面之前就定下，
@@ -117,16 +102,12 @@ export interface StageCommand {
   reset: number
   /** 接引擎：随包示例的哪一份模板；null = 不接，只放快照 */
   live: StageTemplate | null
-  /** 助手站示例演示：数字一变就（重新）播一遍；0 = 不播 */
-  demo: number
   /** 外层连接状态的指纹：一变就重读能力表 */
   capsRev: string
   /** 助手那一站起：右栏按用户此刻真的 AI 连接状态显示（只读） */
   realCaps: boolean
   /** 收尾 */
   finale: boolean
-  /** 精修已在真引擎上做完：先把助手站的示例方案备好 */
-  prefetch: boolean
   /**
    * 外层此刻的界面语言：舞台按它切语言（不写偏好），与外层始终同一门语言。舞台不自己读语言偏好——隔离层下它读到的是开局复制的
    * 内存副本，外层的语言若来自桌面壳的 `?lang=` / 系统语言、或引导途中被换过，两边会对不上
@@ -135,8 +116,6 @@ export interface StageCommand {
 }
 
 export type StageLiveState = 'off' | 'opening' | 'ready' | 'failed'
-export type DemoPhase = 'idle' | 'typing' | 'thinking' | 'card' | 'applying' | 'done'
-export type SuggestState = 'idle' | 'pending' | 'ready' | 'failed'
 
 export interface Box {
   x: number
@@ -189,12 +168,7 @@ export interface StageProgress {
   /** 图上纵轴标题此刻的覆盖值（没改过 = null） */
   ylabel: string | null
   legendMoved: boolean
-  suggest: SuggestState
-  /** 示例建议出的是哪一条（按方案标题对回的 id；还没出 / 对不上 = null） */
-  example: StageExampleId | null
-  applied: boolean
   exported: boolean
-  demo: DemoPhase
   elementEdit: boolean
   /** 真检查是不是已经对最新一次画好的图跑过了 */
   checked: boolean
@@ -223,11 +197,9 @@ export function isStageCommand(d: unknown): d is StageCommand {
     isBool(d.interactive) &&
     isNum(d.reset) &&
     (d.live === null || oneOf(STAGE_TEMPLATES, d.live)) &&
-    isNum(d.demo) &&
     isStr(d.capsRev) &&
     isBool(d.realCaps) &&
     isBool(d.finale) &&
-    isBool(d.prefetch) &&
     oneOf(STAGE_LOCALES, d.locale)
   )
 }
@@ -253,11 +225,7 @@ export function isStageMessage(d: unknown): d is StageMessage {
         Array.isArray(d.issues) &&
         strOrNull(d.ylabel) &&
         isBool(d.legendMoved) &&
-        oneOf(['idle', 'pending', 'ready', 'failed'], d.suggest) &&
-        (d.example === null || oneOf(STAGE_EXAMPLE_IDS, d.example)) &&
-        isBool(d.applied) &&
         isBool(d.exported) &&
-        oneOf(['idle', 'typing', 'thinking', 'card', 'applying', 'done'], d.demo) &&
         isBool(d.elementEdit) &&
         isBool(d.checked)
       )
@@ -303,11 +271,9 @@ export const IDLE_COMMAND: StageCommand = {
   interactive: false,
   reset: 0,
   live: null,
-  demo: 0,
   capsRev: '',
   realCaps: false,
   finale: false,
-  prefetch: false,
   // 第一条真命令到来之前的占位：舞台启动时按它初始化（与 i18n 的默认语言相同），外层的第一条命令随即换成外层的语言
   locale: IDLE_LOCALE,
 }

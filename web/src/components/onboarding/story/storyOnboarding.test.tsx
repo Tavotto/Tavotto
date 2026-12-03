@@ -1,7 +1,7 @@
 /**
  * 故事线引导的外层组件（`StoryOnboarding`）：舞台画框换成一个记录器（只记它收到的命令），按左栏的锚点（`data-story-*`）点一遍。
- * 判据的主语：组件交给外层的回调（走完 / 离开 / 回到原项目）、关副本的两个出口、发给舞台的演示号、窄窗时左栏显示的话；
- * 助手站左栏渲染出的四件事（列哪几格、哪一格点亮、各高度档出现哪些元素）、连接区（未连 / 已连收起 / 更换展开、高级版那一行）与主按钮。
+ * 判据的主语：组件交给外层的回调（走完 / 离开 / 回到原项目）、关副本的两个出口、窄窗时左栏显示的话、收尾回顾列出的几行；
+ * 助手站左栏渲染出的块（短标题、连接区：未连 / 已连收起 / 更换展开、高级版那一行；各排版档）、主按钮与右侧的气泡。
  * 舞台本身（真工作台、取景）不在这里测：取景与左栏选择在 `stageCamera.test.ts` / `storyModel.test.ts`，舞台在 `onboardingStage/`。
  */
 import { act } from 'react'
@@ -9,6 +9,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@/i18n'
 import { i18n, t } from '@/i18n'
+import { STAGE_TABLE } from '@/onboardingStage/candidates'
 import type { StageProgress } from '@/onboardingStage/protocol'
 import { connectCapsOf, connection } from '@/components/settings/testCaps'
 import { TooltipProvider } from '@/components/ui/Tooltip'
@@ -74,11 +75,7 @@ const PROGRESS: StageProgress = {
   issues: [],
   ylabel: null,
   legendMoved: false,
-  suggest: 'idle',
-  example: null,
-  applied: false,
   exported: false,
-  demo: 'idle',
   elementEdit: true,
   checked: true,
 }
@@ -161,28 +158,24 @@ describe('收尾与离开交给外层', () => {
     expect(api.close).toHaveBeenCalledTimes(1)
   })
 
-  it('助手示例的结果：站名下与收尾回顾按舞台报来的示例 id 出字；没报 id（没出成 / 离线）按默认那一条', async () => {
-    const demoDone = { ylabel: 'Conversion (–)', demo: 'done' as const, suggest: 'ready' as const }
-    const result = () => q('[data-story-station="assistant"] [data-story-station-result]')?.textContent
-    for (const example of ['ticks', null] as const) {
-      const id = example ?? 'weight'
-      await mount()
-      await dataToRefineDone()
-      await next() // → 助手
-      await report({ ...demoDone, example })
-      await next() // → 导出
-      expect(result()).toBe(t(`onboarding.story.assistant.example.${id}.short`, { ns: 'dialogs' }))
-      await click('[data-story-next]') // 导出
-      await report({ ...demoDone, example, exported: true })
-      await next() // → 收尾
-      expect(q('[data-story-recap]')!.textContent).toContain(
-        t('onboarding.story.finish.doneAssistantDemo', { ns: 'dialogs', todo: t(`onboarding.story.assistant.example.${id}.todo`, { ns: 'dialogs' }) }),
-      )
-      await act(async () => root.unmount())
-      root = createRoot(host)
-    }
+  it('助手站不留结果：站名下没有结果行，收尾回顾只列做过的几件（没有连 AI 时不出连接那一行）', async () => {
+    await mount()
+    await dataToRefineDone()
+    await next() // → 助手
+    await next() // → 导出
+    expect(q('[data-story-station="assistant"] [data-story-station-result]')).toBeNull()
+    await click('[data-story-next]') // 导出
+    await report({ ylabel: 'Conversion (–)', exported: true })
+    await next() // → 收尾
+    const dlg = (key: string, values: Record<string, unknown> = {}) => t(key, { ns: 'dialogs', ...values })
+    const preview = last().preview!
+    expect([...host.querySelectorAll('[data-story-recap] li')].map((x) => x.textContent)).toEqual([
+      dlg('onboarding.story.finish.doneData', { name: STAGE_TABLE }),
+      dlg('onboarding.story.finish.doneFigure', { name: t(`dataFigureV2.candidate.${preview}.title`, { ns: 'ai' }) }),
+      dlg('onboarding.story.finish.doneYlabel', { text: 'Conversion (–)' }),
+      dlg('onboarding.story.finish.doneExport'),
+    ])
   })
-
 
   it('跳过：关副本，外层 onLeave', async () => {
     await mount()
@@ -205,12 +198,12 @@ const toAssistant = async () => {
   await next()
   expect(step()).toBe('assistant')
 }
-const tasks = () => [...host.querySelectorAll<HTMLElement>('[data-story-task]')].map((x) => x.getAttribute('data-story-task'))
+const bubble = (id: string) => q(`[data-story-bubbles] [data-story-bubble="${id}"]`)
 const later = () => t('onboarding.story.connect.later', { ns: 'dialogs' })
 const cont = () => t('onboarding.story.continue', { ns: 'dialogs' })
 
 describe('「从数据到图」关着（进引导时固定）：只有脚本路', () => {
-  it('第一站直接讲脚本路、没有两选一；站名线路按脚本路；助手站三格；收尾是「导入我的脚本」', async () => {
+  it('第一站直接讲脚本路、没有两选一；站名线路按脚本路；助手站右侧没有数据相关的气泡；收尾是「导入我的脚本」', async () => {
     useAiStore.setState({ caps: connectCapsOf([]) })
     await mount({ dataFigure: false })
     expect(q('[data-story-option]')).toBeNull()
@@ -224,9 +217,8 @@ describe('「从数据到图」关着（进引导时固定）：只有脚本路'
     expect(last().live).toBe('script')
     await report({ legendMoved: true, selected: [] })
     await next() // → 助手
-    expect(tasks()).toEqual(['env', 'review', 'edit'])
-    // 三格仍是两列（2 + 1）
-    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
+    expect(bubble('fix')).not.toBeNull()
+    expect(bubble('data')).toBeNull()
     await next() // → 导出
     await next() // 导出
     await report({ legendMoved: true, exported: true })
@@ -251,13 +243,17 @@ describe('「从数据到图」关着（进引导时固定）：只有脚本路'
 })
 
 describe('助手站', () => {
-  it('没连 AI：四件事、分层连接区第一层、主按钮「稍后」（文字样式）；进站刷新一次能力表并开始轮询', async () => {
+  it('没连 AI：左栏只有短标题 + 分层连接区第一层 + 主按钮「稍后」（文字样式），没有外发说明；进站刷新一次能力表并开始轮询', async () => {
     useAiStore.setState({ caps: connectCapsOf([]) })
     await toAssistant()
     expect(watch.refresh).toHaveBeenCalled()
     expect(watch.active.at(-1)).toBe(true)
-    expect(tasks()).toEqual(['data', 'env', 'review', 'edit'])
-    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
+    expect(heading()).toBe(`${t('onboarding.story.assistant.lead', { ns: 'dialogs' })} `)
+    expect(q('[data-story-heading-rest]')).toBeNull()
+    // 内容区只有标题与「连接区 + 按钮」两块：没有四件事、选项、可粘贴的写法
+    expect([...q('[data-story-step]')!.children].map((x) => x.tagName === 'H1' || x.hasAttribute('data-story-below'))).toEqual([true, true])
+    expect(q('[data-story-tasks]')).toBeNull()
+    expect(q('[data-connect-outbound]')).toBeNull()
     expect(q('[data-story-connect] [data-connect-layered="root"]')).not.toBeNull()
     expect(q('[data-connect-starter="subscription"]')).not.toBeNull()
     expect(q('[data-connect-starter="key"]')).not.toBeNull()
@@ -273,22 +269,15 @@ describe('助手站', () => {
     expect(watch.active.at(-1)).toBe(false)
   })
 
-  it('「从数据到图」开着：四格两两成行，第一格是「分析数据并出图」', async () => {
+  it('右侧是气泡矩阵（「从数据到图」开着时有「分析数据并出图」）；舞台这一站淡出', async () => {
     useAiStore.setState({ caps: connectCapsOf([], { data_figure_enabled: true }) })
     await toAssistant()
-    expect(tasks()).toEqual(['data', 'env', 'review', 'edit'])
-    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
-    expect(q('[data-story-task="data"] [data-story-task-name]')!.textContent).toBe(t('onboarding.story.assistant.task.data.name', { ns: 'dialogs' }))
-  })
-
-  it('示例播放时第四格点亮，播完熄灭；四格都不是按钮', async () => {
-    useAiStore.setState({ caps: connectCapsOf([]) })
-    await toAssistant()
-    expect(q('[data-story-task="edit"]')!.hasAttribute('data-active')).toBe(true)
-    expect(host.querySelectorAll('[data-story-task][data-active]').length).toBe(1)
-    expect(q('[data-story-tasks] button')).toBeNull()
-    await report({ ylabel: 'Conversion (–)', demo: 'done' })
-    expect(host.querySelectorAll('[data-story-task][data-active]').length).toBe(0)
+    expect(q('[data-story-bubbles]')).not.toBeNull()
+    expect(bubble('data')).not.toBeNull()
+    expect(last().hidden).toBe(true)
+    await next() // → 导出
+    expect(q('[data-story-bubbles]')).toBeNull()
+    expect(last().hidden).toBe(false)
   })
 
   it('第一层点「填一个 API Key」进第二层（Key 类厂商），「←」回到第一层', async () => {
@@ -296,7 +285,7 @@ describe('助手站', () => {
     await toAssistant()
     await click('[data-connect-layer-open="key"]')
     expect(q('[data-connect-layered="keys"]')).not.toBeNull()
-    expect(q('[data-connect-outbound]')).not.toBeNull()
+    expect(q('[data-connect-outbound]')).toBeNull()
     await click('[data-connect-layer-back]')
     expect(q('[data-connect-layered="root"]')).not.toBeNull()
     await click('[data-connect-layer-open="other"]')
@@ -311,12 +300,8 @@ describe('助手站', () => {
     // 收起成一行：仍在同一个固定高度的槽里（主按钮不跳位），里面没有分层连接
     expect(q('[data-story-connect]')!.hasAttribute('data-collapsed')).toBe(true)
     expect(q('[data-connect-layered]')).toBeNull()
-    // 已连接收起时外发说明照样在、不隐去
-    expect(q('[data-connect-outbound]')!.hasAttribute('data-hidden')).toBe(false)
     expect(q('[data-story-next]')!.textContent).toContain(cont())
     expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('primary')
-    // 已连接时四件事仍在
-    expect(tasks()).toEqual(['data', 'env', 'review', 'edit'])
     await click('[data-story-connect-change]')
     expect(q('[data-story-connect] [data-connect-layered="root"]')).not.toBeNull()
     expect(q('[data-connect-layer-back]')!.textContent).toContain('DeepSeek')
@@ -359,9 +344,8 @@ describe('助手站', () => {
     // 未连接：全页唯一的实心按钮就是表单的「连接」，「稍后」仍是文字样式
     expect([...host.querySelectorAll('[data-story-left] [data-variant="primary"]')].length).toBe(1)
     expect(q('[data-story-next]')!.getAttribute('data-variant')).toBe('ghost')
-    // 外发说明在连接区下方同一个位置
-    expect(q('[data-connect-layered] [data-connect-outbound]')).toBeNull()
-    expect(q('[data-story-below] > [data-connect-outbound]')).not.toBeNull()
+    // 第三层也没有外发说明（只在真连接弹窗里）
+    expect(q('[data-connect-outbound]')).toBeNull()
   })
 
   it('第一行左侧是分层专用的短句「有 ChatGPT 订阅」；未连接时全页没有实心主按钮', async () => {
@@ -371,32 +355,6 @@ describe('助手站', () => {
     expect(row.textContent).toContain(t('settings.connectAi.starter.subscriptionLayered', { ns: 'dialogs' }))
     expect(row.textContent).not.toContain(t('settings.connectAi.starter.subscription', { ns: 'dialogs' }))
     expect(q('[data-story-left] [data-variant="primary"]')).toBeNull()
-  })
-
-  it('外发说明：第一层、第二层、已连接都在连接区下方；高级版那一层只隐去、仍占位（主按钮不跳位）', async () => {
-    useAiStore.setState({ caps: connectCapsOf([]) })
-    useLicenseStore.setState({ status: LICENSE_ON })
-    await toAssistant()
-    const note = () => q('[data-story-below] > [data-connect-outbound]')
-    expect(note()!.textContent).toContain(t('settings.connectAi.outbound.reference', { ns: 'dialogs' }))
-    expect(note()!.textContent).toContain(t('settings.connectAi.outbound.drawing', { ns: 'dialogs' }))
-    expect(note()!.hasAttribute('data-hidden')).toBe(false)
-    await click('[data-connect-layer-open="extra"]')
-    expect(note()).not.toBeNull()
-    expect(note()!.hasAttribute('data-hidden')).toBe(true)
-    expect(note()!.getAttribute('aria-hidden')).toBe('true')
-    await click('[data-connect-layer-back]')
-    expect(note()!.hasAttribute('data-hidden')).toBe(false)
-  })
-
-  it('「示例播放中 / 重播示例」在左栏最底一行，与「跳过，直接进入工作台」同一行', async () => {
-    useAiStore.setState({ caps: connectCapsOf([]) })
-    await toAssistant()
-    const leave = q('[data-story-leave]')!
-    expect(leave.parentElement!.querySelector('[data-story-demo-playing]')).not.toBeNull()
-    expect(q('[data-story-below] [data-story-demo-playing]')).toBeNull()
-    await report({ ylabel: 'Conversion (–)', demo: 'done' })
-    expect(leave.parentElement!.querySelector('[data-story-replay]')).not.toBeNull()
   })
 
   it('在助手站期间连上（能力表轮询到新的可用连接）：收成「已连接」一行，「稍后」换成「继续」', async () => {
@@ -431,43 +389,6 @@ describe('助手站', () => {
     expect(q('[data-connect-starter="extra"]')).not.toBeNull()
   })
 
-  it('演示号只增不减：每次进助手站、重播、重来、换路之后再进，发给舞台的号都比之前任何一个大', async () => {
-    await mount()
-    const sent = () => frames.map((f) => f.demo ?? 0).filter((n) => n > 0)
-    const expectFresh = (before: number[]) => {
-      const now = last().demo ?? 0
-      expect(now).toBeGreaterThan(Math.max(0, ...before))
-    }
-    await dataToRefineDone()
-    let before = sent()
-    await next()
-    expectFresh(before)
-    // 重播
-    await report({ ylabel: 'Conversion (–)', demo: 'done' })
-    before = sent()
-    await click('[data-story-replay]')
-    expectFresh(before)
-    // 退回精修、「重来」、再进
-    await click('[data-story-back]')
-    expect(last().demo).toBe(0)
-    before = sent()
-    await next()
-    expectFresh(before)
-    // 换路之后再进
-    await click('[data-story-back]')
-    await click('[data-story-back]')
-    await click('[data-story-back]')
-    expect(step()).toBe('start')
-    await click('[data-story-option="script"]')
-    await click('[data-story-option="data"]')
-    await next()
-    await next()
-    await report({ ylabel: 'Conversion (–)' })
-    before = sent()
-    await next()
-    expect(step()).toBe('assistant')
-    expectFresh(before)
-  })
 })
 
 describe('窄窗（< 960）只留左栏', () => {
@@ -478,7 +399,7 @@ describe('窄窗（< 960）只留左栏', () => {
       addEventListener: () => {},
       removeEventListener: () => {},
     }))
-  it('助手站换用不提右侧的说法，「示例播放中」「重播示例」都不出', async () => {
+  it('助手站：左栏同宽窗（短标题 + 连接区 + 按钮），右侧不挂气泡', async () => {
     stubMatchMedia(true)
     await mount()
     await click('[data-story-option="data"]')
@@ -490,23 +411,10 @@ describe('窄窗（< 960）只留左栏', () => {
     expect(q('[data-story-answer]')).not.toBeNull()
     await next()
     expect(step()).toBe('assistant')
-    expect(heading()).toContain(t('onboarding.story.assistant.restNarrow', { ns: 'dialogs' }))
-    expect(q('[data-story-demo-playing]')).toBeNull()
-    // 窄窗：四件事与连接区照常在，右侧看不到示例，第四格不点亮
-    expect(host.querySelectorAll('[data-story-task]').length).toBeGreaterThanOrEqual(3)
-    expect(host.querySelectorAll('[data-story-task][data-active]').length).toBe(0)
+    expect(heading()).toBe(`${t('onboarding.story.assistant.lead', { ns: 'dialogs' })} `)
     expect(q('[data-story-connect]')).not.toBeNull()
-    await report({ demo: 'done' })
-    expect(q('[data-story-replay]')).toBeNull()
+    expect(q('[data-story-bubbles]')).toBeNull()
     expect(q('[data-story]')!.hasAttribute('data-story-narrow')).toBe(true)
-  })
-  it('宽窗：助手站仍是原文与「示例播放中」', async () => {
-    stubMatchMedia(false)
-    await mount()
-    await dataToRefineDone()
-    await next()
-    expect(heading()).toContain(t('onboarding.story.assistant.rest', { ns: 'dialogs' }))
-    expect(q('[data-story-demo-playing]')).not.toBeNull()
   })
   it('没有 matchMedia 的环境按宽窗处理，不抛', async () => {
     vi.stubGlobal('matchMedia', undefined)
@@ -531,13 +439,12 @@ describe('不接引擎的一站收到 off：上一条路的进度不再算数', 
 })
 
 describe('助手站左栏实测降档（LEFT_FITS：挂上之后量，取放得下的最高一档）', () => {
-  // jsdom 没有布局：按元素桩出各块的高度——标题 100、连接区及以下 300、四件事按它此刻的档（带说明 200 / 只留名称 120 /
-  // 只留名称且收紧 90），内容区可用高度 = ROOM。各档要的高度：full 600、names 520、names + compact 490
+  // jsdom 没有布局：按元素桩出各块的高度——标题 100、连接区及以下按档（正常 400 / 收紧 340），内容区可用高度 = ROOM。
+  // 各档要的高度：正常 500、收紧 440
   let room = 1000
   const height = (el: HTMLElement): number => {
-    if (el.hasAttribute('data-story-tasks')) return el.closest('[data-story-compact]') ? 90 : { full: 200, names: 120 }[el.getAttribute('data-tier') as 'full' | 'names']
     if (el.tagName === 'H1') return 100
-    if (el.hasAttribute('data-story-below')) return 300
+    if (el.hasAttribute('data-story-below')) return el.closest('[data-story-compact]') ? 340 : 400
     return 0
   }
   beforeEach(() => {
@@ -550,52 +457,36 @@ describe('助手站左栏实测降档（LEFT_FITS：挂上之后量，取放得�
   })
   afterEach(() => vi.restoreAllMocks())
   const enter = async () => {
-    useAiStore.setState({ caps: connectCapsOf([], { data_figure_enabled: true }) })
+    useAiStore.setState({ caps: connectCapsOf([]) })
     await toAssistant()
   }
-  const tier = () => q('[data-story-tasks]')!.getAttribute('data-tier')
-  it('放得下：每格图标 + 名称 + 说明，两两成行（最高一档）', async () => {
+  const fit = () => q('[data-story-step]')!.getAttribute('data-story-fit')
+  it('放得下：最高一档（连接区不收紧），不滚动', async () => {
     room = 1000
     await enter()
-    expect(tier()).toBe('full')
-    expect(q('[data-story-step]')!.getAttribute('data-story-fit')).toBe('0')
-    expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(4)
-    expect(host.querySelectorAll('[data-story-task] [data-story-glyph]').length).toBe(4)
+    expect(fit()).toBe('0')
     expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(false)
+    expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(false)
   })
-  it('带说明放不下：先藏说明，只留名称，仍两两成行', async () => {
-    room = 560
+  it('正常一档放不下：连接区收紧，不滚动；主按钮仍在', async () => {
+    room = 460
     await enter()
-    expect(tier()).toBe('names')
-    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
-    expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(0)
-    expect(host.querySelectorAll('[data-story-task-name]').length).toBe(4)
-  })
-  it('名称也放不下：连接区收紧、四件事仍是两列带图标（不收成一排纯文字），不滚动', async () => {
-    room = 495
-    await enter()
-    expect(tier()).toBe('names')
-    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
-    expect(host.querySelectorAll('[data-story-task] [data-story-glyph]').length).toBe(4)
-    expect([...host.querySelectorAll('[data-story-task-name]')].map((x) => x.textContent)).toEqual(['分析数据并出图', '修复运行环境', '按审阅意见修改', '按一句话改图'])
+    expect(fit()).toBe('1')
     expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(true)
     expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(false)
     expect(q('[data-story-fit-fade]')).toBeNull()
     expect(q('[data-story-next]')).not.toBeNull()
   })
-  it('最低一档仍放不下：左栏内容区可滚动、底部渐隐；外发说明仍在、不隐去', async () => {
+  it('收紧一档仍放不下：左栏内容区可滚动、底部渐隐', async () => {
     room = 300
     await enter()
-    expect(tier()).toBe('names')
+    expect(fit()).toBe('1')
     expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(true)
     expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(true)
     expect(q('[data-story-fit-fade]')).not.toBeNull()
-    const note = q('[data-story-below] > [data-connect-outbound]')!
-    expect(note.hasAttribute('data-hidden')).toBe(false)
-    expect(note.textContent).toContain(t('settings.connectAi.outbound.drawing', { ns: 'dialogs' }))
   })
   it('窗口变高后（内容区尺寸变了）从最高一档重量', async () => {
-    room = 450
+    room = 300
     await enter()
     expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(true)
     room = 1000
@@ -603,7 +494,8 @@ describe('助手站左栏实测降档（LEFT_FITS：挂上之后量，取放得�
     await act(async () => {
       await i18n.changeLanguage('en-US')
     })
-    expect(tier()).toBe('full')
+    expect(fit()).toBe('0')
+    expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(false)
     await act(async () => {
       await i18n.changeLanguage('zh-CN')
     })

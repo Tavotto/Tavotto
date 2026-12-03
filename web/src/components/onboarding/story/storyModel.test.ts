@@ -3,7 +3,8 @@
  * 与 `stageShapeOf` 选出的舞台时刻 / 指示 / 镜头——不渲染、不读 DOM。
  *
  * 看护几件在原型里靠浏览器脚本看的事：每一屏每个阶段左栏的块与主按钮稳定（阶段之间标题不来回换、主按钮不换成别的）、
- * 窄窗换用不提右侧的说法、老用户收尾回到原项目、用到的文案键中英两套都在、`onboarding.story` 下没有没人用的键。
+ * 窄窗换用不提右侧的说法、老用户收尾回到原项目、助手站左栏只有短标题 + 连接区 + 按钮、用到的文案键中英两套都在、
+ * `onboarding.story` 下没有没人用的键。
  */
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -13,12 +14,11 @@ import en from '@/i18n/locales/en-US/dialogs.json'
 import zh from '@/i18n/locales/zh-CN/dialogs.json'
 import type { UiMessage } from '@/i18n/message'
 import { STAGE_CANDIDATES } from '@/onboardingStage/candidates'
-import { MOMENTS, STAGE_EXAMPLE_IDS, STAGE_TEMPLATES, type StageProgress } from '@/onboardingStage/protocol'
+import { MOMENTS, STAGE_TEMPLATES, type StageProgress } from '@/onboardingStage/protocol'
+import { BUBBLE_ROWS } from './AssistantBubbles'
 import { STAGE_CAMERAS } from './stageCamera'
 import {
-  ASSISTANT_TASKS,
-  assistantTasksOf,
-  DEMO_TASK,
+  assistantBubblesOf,
   livePhaseOf,
   lostOf,
   notePhaseOf,
@@ -32,7 +32,6 @@ import {
   LEFT_FITS,
   leftFitOf,
   leftFits,
-  taskLayoutOf,
   templateFor,
   typedText,
   type LivePhase,
@@ -60,7 +59,6 @@ const BASE: StoryState = {
   typed: null,
   label: null,
   selecting: false,
-  demoPhase: 'idle',
   exportAt: 'button',
   exported: false,
   exportPhase: 'ready',
@@ -80,11 +78,7 @@ const PROGRESS: StageProgress = {
   issues: [{ rule: 'axis-label-format', gid: 'axes_0.ylabel' }],
   ylabel: null,
   legendMoved: false,
-  suggest: 'idle',
-  example: null,
-  applied: false,
   exported: false,
-  demo: 'idle',
   elementEdit: true,
   checked: true,
 }
@@ -106,8 +100,7 @@ function* allStates(): Generator<StoryState> {
             for (const notePhase of notes) yield st({ ...s, step, notePhase, typed: notePhase === 'done' ? 'n = 3' : null })
             for (const label of [null, 0, 1]) for (const selecting of [false, true]) yield st({ ...s, step, label, selecting })
           } else if (step === 'assistant') {
-            for (const connected of [false, true])
-              for (const demoPhase of ['idle', 'typing', 'thinking', 'card', 'applying', 'done'] as const) yield st({ ...s, step, demoPhase, connected })
+            for (const connected of [false, true]) for (const connectForm of [false, true]) yield st({ ...s, step, connected, connectForm })
           } else if (step === 'export') {
             yield st({ ...s, step, exportAt: 'button' })
             yield st({ ...s, step, exportAt: 'dialog' })
@@ -253,8 +246,7 @@ describe('左栏每一屏', () => {
 describe('窄窗（只留左栏）换用不提右侧的说法', () => {
   const rest = (over: Partial<StoryState>) => keyOf(screenOf(st({ narrow: true, ...over })).rest)
   const wideRest = (over: Partial<StoryState>) => keyOf(screenOf(st(over)).rest)
-  it('九处都换了', () => {
-    expect(rest({ source: 'data', step: 'assistant' })).toBe('onboarding.story.assistant.restNarrow')
+  it('八处都换了', () => {
     expect(rest({ source: 'data', step: 'refine', liveOn: true, livePhase: 'pick' })).toBe('onboarding.story.live.dataPickNarrow')
     // dataType 与上一条合并
     expect(rest({ source: 'data', step: 'refine', liveOn: true, livePhase: 'type' })).toBe('onboarding.story.live.dataPickNarrow')
@@ -264,13 +256,18 @@ describe('窄窗（只留左栏）换用不提右侧的说法', () => {
     expect(screenOf(st({ narrow: true, source: 'script', step: 'open' })).lead.key).toBe('onboarding.story.open.leadNarrow')
     expect(keyOf(screenOf(st({ narrow: true, source: 'script', step: 'open' })).rest)).toBe('onboarding.story.open.rest')
     expect(rest({ source: 'data', step: 'export', exportAt: 'button' })).toBe('onboarding.story.export.whereNarrow')
-    for (const demoPhase of ['typing', 'done'] as const) expect(screenOf(st({ narrow: true, source: 'data', step: 'assistant', demoPhase })).demoLine).toBeNull()
+  })
+  it('助手站宽窄窗同一屏：只有短标题，没有提右侧的后半句', () => {
+    for (const narrow of [false, true]) {
+      const sc = screenOf(st({ narrow, source: 'data', step: 'assistant' }))
+      expect(sc.lead.key).toBe('onboarding.story.assistant.lead')
+      expect(sc.rest).toBeNull()
+    }
   })
   it('数据路窄窗下「可直接使用」那一行保留', () => {
     expect(screenOf(st({ narrow: true, source: 'data', step: 'refine', liveOn: true, livePhase: 'pick' })).answer).toBe(true)
   })
   it('宽窗文案不变', () => {
-    expect(wideRest({ source: 'data', step: 'assistant' })).toBe('onboarding.story.assistant.rest')
     expect(wideRest({ source: 'data', step: 'refine', liveOn: true, livePhase: 'pick' })).toBe('onboarding.story.live.dataPick')
     expect(wideRest({ source: 'data', step: 'refine', liveOn: true, livePhase: 'type' })).toBe('onboarding.story.live.dataType')
     expect(wideRest({ source: 'script', step: 'refine', liveOn: true, livePhase: 'pick' })).toBe('onboarding.story.live.scriptMove')
@@ -278,8 +275,6 @@ describe('窄窗（只留左栏）换用不提右侧的说法', () => {
     expect(wideRest({ source: 'script', step: 'run' })).toBe('onboarding.story.script.rest')
     expect(screenOf(st({ source: 'script', step: 'open' })).lead.key).toBe('onboarding.story.open.lead')
     expect(wideRest({ source: 'data', step: 'export', exportAt: 'button' })).toBe('onboarding.story.export.where')
-    expect(screenOf(st({ source: 'data', step: 'assistant', demoPhase: 'typing' })).demoLine).toBe('playing')
-    expect(screenOf(st({ source: 'data', step: 'assistant', demoPhase: 'done' })).demoLine).toBe('replay')
   })
 })
 
@@ -295,7 +290,7 @@ describe('收尾', () => {
   })
 })
 
-describe('助手站：主按钮、四件事、高度档', () => {
+describe('助手站：左栏、主按钮、右侧气泡、排版档', () => {
   it('没连 AI：主按钮「稍后」且降为文字样式；连上：「继续」、正常样式；两种都往下一站走', () => {
     for (const narrow of [false, true]) {
       expect(screenOf(st({ source: 'data', step: 'assistant', narrow })).primary).toMatchObject({ action: 'next', label: { key: 'onboarding.story.connect.later' }, quiet: true, disabled: false })
@@ -309,35 +304,27 @@ describe('助手站：主按钮、四件事、高度档', () => {
       expect(screenOf(st({ source: 'data', step: 'assistant', narrow, connectForm: true })).primary).toMatchObject({ label: { key: 'onboarding.story.connect.later' }, quiet: true })
     }
   })
-  it('四件事只在助手站出现（宽窗、窄窗、连没连都在）；示例播放时第四格点亮，播完与窄窗下都不点亮', () => {
+  it('左栏只有短标题 + 连接区 + 按钮：没有后半句、没有选项、没有可粘贴的写法、没有退路链接；连接区只在这一站出现', () => {
     for (const s of allStates()) {
       const sc = screenOf(s)
-      if (s.step !== 'assistant') expect(sc.tasks, s.step).toBeNull()
-      else {
-        expect(sc.tasks).not.toBeNull()
-        expect(sc.tasks!.active).toBe(sc.demoLine === 'playing' ? DEMO_TASK : null)
+      if (s.step !== 'assistant') {
+        expect(sc.connect, s.step).toBe(false)
+        continue
       }
+      expect(sc).toMatchObject({ lead: { key: 'onboarding.story.assistant.lead' }, rest: null, options: null, answer: false, links: [], connect: true, back: true })
     }
-    expect(DEMO_TASK).toBe('edit')
-    expect(screenOf(st({ source: 'data', step: 'assistant', demoPhase: 'typing' })).tasks!.active).toBe('edit')
-    expect(screenOf(st({ source: 'data', step: 'assistant', demoPhase: 'done' })).tasks!.active).toBeNull()
-    expect(screenOf(st({ source: 'data', step: 'assistant', demoPhase: 'typing', narrow: true })).tasks!.active).toBeNull()
   })
-  it('四件事的有序表：第一格「分析数据并出图」按能力表开关决定是否列出，其余三格总在、顺序不变', () => {
-    expect(ASSISTANT_TASKS.map((x) => x.id)).toEqual(['data', 'env', 'review', 'edit'])
-    expect(ASSISTANT_TASKS.filter((x) => x.requires).map((x) => [x.id, x.requires])).toEqual([['data', 'data_figure']])
-    expect(assistantTasksOf({ data_figure: false }).map((x) => x.id)).toEqual(['env', 'review', 'edit'])
-    expect(assistantTasksOf({ data_figure: true }).map((x) => x.id)).toEqual(['data', 'env', 'review', 'edit'])
+  it('右侧气泡：按「从数据到图」开关筛，关着时数据相关的几条不出，其余顺序不变；每条 id 不重复', () => {
+    const all = BUBBLE_ROWS.flat()
+    expect(new Set(all.map((b) => b.id)).size).toBe(all.length)
+    expect(all.some((b) => b.requires === 'data_figure')).toBe(true)
+    expect(assistantBubblesOf(all, { data_figure: true })).toEqual(all)
+    const off = assistantBubblesOf(all, { data_figure: false })
+    expect(off.every((b) => b.requires == null)).toBe(true)
+    expect(off.map((b) => b.id)).toEqual(all.filter((b) => b.requires == null).map((b) => b.id))
   })
-  it('排版档的降级顺序：先藏说明（始终两列带图标、不收成一排纯文字），最后才收紧连接区；不按窗口高度写死阈值', () => {
-    expect(LEFT_FITS.map((f) => `${f.tier}${f.dense ? '/dense' : ''}${f.compact ? '/compact' : ''}`)).toEqual(['full', 'full/dense', 'names/dense', 'names/dense/compact'])
-    const [full, , names, namesCompact] = LEFT_FITS
-    expect(taskLayoutOf(full!, 4)).toEqual({ cols: 2, hint: true })
-    expect(taskLayoutOf(names!, 4)).toEqual({ cols: 2, hint: false })
-    expect(taskLayoutOf(namesCompact!, 4)).toEqual({ cols: 2, hint: false })
-    // 三格（第一格不列）：仍是两列（2 + 1），不排成与下面连接区同构的一列
-    expect(taskLayoutOf(full!, 3)).toEqual({ cols: 2, hint: true })
-    expect(taskLayoutOf(names!, 3)).toEqual({ cols: 2, hint: false })
+  it('排版档只有一级可降：连接区收紧（compact）；不按窗口高度写死阈值', () => {
+    expect(LEFT_FITS).toEqual([{ compact: false }, { compact: true }])
   })
   it('各块高度与可用高度 → 档：第一档放得下的；都放不下停在最后一档并可滚动；没量到的档先挂上再量', () => {
     const sample = (blocks: number[], room: number, clipped = false) => ({ padding: 20, blocks, room, clipped })
@@ -350,14 +337,14 @@ describe('助手站：主按钮、四件事、高度档', () => {
     expect(leftFits(sample([100, 200, 300], 900, true))).toBe(false)
     // 最高一档放得下
     expect(leftFitOf([sample([100, 200, 300], 700)])).toEqual({ level: 0, scroll: false, pending: false })
-    // 前两档放不下、第三档还没量：挂第三档再量
-    expect(leftFitOf([sample([100, 200, 300], 500), sample([100, 190, 300], 500)])).toEqual({ level: 2, scroll: false, pending: true })
-    // 第三档放得下（后面的档不用量）
-    expect(leftFitOf([sample([100, 200, 300], 500), sample([100, 190, 300], 500), sample([100, 80, 300], 500)])).toEqual({ level: 2, scroll: false, pending: false })
-    // 高度够但横向放不下（clipped）的档跳过，取下一档放得下的
-    const rows = [sample([100, 200, 300], 480), sample([100, 190, 300], 480), sample([100, 60, 300], 480, true), sample([100, 50, 300], 480)]
-    expect(leftFitOf(rows)).toEqual({ level: 3, scroll: false, pending: false })
-    // 全都放不下：停在最后一档、可滚动（说明照样完整出现，不裁不藏）
+    // 第一档放不下、第二档还没量：挂第二档再量
+    expect(leftFitOf([sample([100, 200, 300], 500)])).toEqual({ level: 1, scroll: false, pending: true })
+    // 第二档（连接区收紧）放得下
+    const rows = [sample([100, 200, 300], 580), sample([100, 160, 300], 580)]
+    expect(leftFitOf(rows)).toEqual({ level: 1, scroll: false, pending: false })
+    // 高度够但横向放不下（clipped）的档不算放得下：两档都不行就停在最后一档并可滚动
+    expect(leftFitOf([sample([100, 200, 300], 580), sample([100, 160, 300], 580, true)])).toEqual({ level: 1, scroll: true, pending: false })
+    // 全都放不下：停在最后一档、可滚动
     const none = LEFT_FITS.map(() => sample([100, 200, 300], 300))
     expect(leftFitOf(none)).toEqual({ level: LEFT_FITS.length - 1, scroll: true, pending: false })
     // 量过的档：同样的输入同样的结果（纯函数）
@@ -389,9 +376,10 @@ describe('「从数据到图」关着：只有脚本路', () => {
     expect(sc.primary).toMatchObject({ disabled: false, action: 'leaveStart' })
   })
 
-  it('四件事：开着四格、关着三格（没有「分析数据并出图」）', () => {
-    expect(assistantTasksOf({ data_figure: true }).map((x) => x.id)).toEqual(['data', 'env', 'review', 'edit'])
-    expect(assistantTasksOf({ data_figure: false }).map((x) => x.id)).toEqual(['env', 'review', 'edit'])
+  it('助手站右侧气泡：关着时没有「分析数据并出图」那一条', () => {
+    const ids = (on: boolean) => assistantBubblesOf(BUBBLE_ROWS.flat(), { data_figure: on }).map((x) => x.id)
+    expect(ids(true)).toContain('data')
+    expect(ids(false)).not.toContain('data')
   })
 
   it('收尾主按钮：关着时是「导入我的脚本」，不出现「选择数据文件夹」', () => {
@@ -408,10 +396,11 @@ describe('舞台取景', () => {
       expect(STAGE_CAMERAS).toContain(shape.camera)
     }
   })
-  it('精修之后几屏共用精修那一组镜头；导出先指顶栏的按钮再到对话框', () => {
+  it('精修之后几屏共用精修那一组镜头（助手站舞台淡出、不指任何地方）；导出先指顶栏的按钮再到对话框', () => {
     const groupOf = (s: Partial<StoryState>) => stageShapeOf(st({ source: 'data', ...s })).camera
     expect(groupOf({ step: 'refine' })).toBe('refine')
     expect(groupOf({ step: 'assistant' })).toBe('refine')
+    for (const source of ['data', 'script'] as const) expect(stageShapeOf(st({ source, step: 'assistant' })).target).toBeNull()
     expect(groupOf({ step: 'export', exportAt: 'button' })).toBe('topbar')
     expect(stageShapeOf(st({ source: 'data', step: 'export', exportAt: 'button' })).target).toBe('export-button')
     expect(groupOf({ step: 'export', exportAt: 'dialog' })).toBe('export')
@@ -431,12 +420,10 @@ describe('舞台取景', () => {
 describe('onboarding.story 下没有没人用的键', () => {
   // 文案经 `storyModel` 的描述符助手取用，i18n 检查脚本只记得到动态前缀、查不到这一片的多余键，这里补上
   const sources = ['StoryOnboarding.tsx', 'storyModel.ts', 'StageFrame.tsx', 'StoryPro.tsx', '../../../onboardingStage/StageApp.tsx'].map((f) => readFileSync(resolve(HERE, f), 'utf8')).join('\n')
-  // 四件事的文案按表里的 id 拼出来（`assistant.task.<id>.name / hint`）、示例名按示例 id 拼出来（`assistant.example.<id>.todo / short`）：
-  // 表里有这个 id 就算用到
-  const taskKey = (k: string) => {
-    const m = /^assistant\.task\.(\w+)\.(name|hint)$/.exec(k)
-    const e = /^assistant\.example\.(\w+)\.(todo|short)$/.exec(k)
-    return (m != null && ASSISTANT_TASKS.some((x) => x.id === m[1])) || (e != null && (STAGE_EXAMPLE_IDS as readonly string[]).includes(e[1]!))
+  // 助手站气泡的文案按气泡表里的 id 拼出来（`assistant.bubble.<id>`）：表里有这个 id 就算用到
+  const bubbleKey = (k: string) => {
+    const m = /^assistant\.bubble\.(\w+)$/.exec(k)
+    return m != null && BUBBLE_ROWS.some((row) => row.some((b) => b.id === m[1]))
   }
   const leaves = (o: unknown, pre = ''): string[] =>
     o && typeof o === 'object' ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => leaves(v, pre ? `${pre}.${k}` : k)) : [pre]
@@ -446,7 +433,7 @@ describe('onboarding.story 下没有没人用的键', () => {
   ])('%s', (_, res) => {
     const keys = leaves(lookup(res, 'onboarding.story'))
     expect(keys.length).toBeGreaterThan(50)
-    const unused = keys.filter((k) => !taskKey(k) && !sources.includes(`'${k}'`) && !sources.includes(`'onboarding.story.${k}'`))
+    const unused = keys.filter((k) => !bubbleKey(k) && !sources.includes(`'${k}'`) && !sources.includes(`'onboarding.story.${k}'`))
     expect(unused).toEqual([])
   })
 })

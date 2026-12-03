@@ -12,16 +12,13 @@
  * 本模块不 import 任何应用模块（否则它们会先于它求值）。放行规则是纯函数 `decide()`，单测逐类覆盖。
  */
 
-/** 放行到示例副本上的端点：渲染、图内编辑、修改方案（示例建议与轮询、前后对比图）、导出。**不含**会问模型的 `POST /api/change-plans`。 */
+/** 放行到示例副本上的端点：渲染、图内编辑、导出。**不含**会问模型的 `POST /api/change-plans`。 */
 export const LIVE_PATHS: readonly { method: 'GET' | 'POST' | 'ANY'; path: RegExp }[] = [
   { method: 'ANY', path: /^\/api\/render$/ },
   { method: 'ANY', path: /^\/api\/engine\/(render|manifest|preview|png|prewarm|session|environment|workdir)(\/|$)/ },
   { method: 'ANY', path: /^\/api\/runtime\/(preview|status|assets)$/ },
   { method: 'GET', path: /^\/api\/panels$/ },
   { method: 'ANY', path: /^\/api\/figure-snapshots?(\/|$)/ },
-  { method: 'POST', path: /^\/api\/onboarding-stage\/suggest$/ },
-  { method: 'GET', path: /^\/api\/change-plans\/[0-9a-f]{24}(\/(before|after)\.png|\/manifest)?$/ },
-  { method: 'POST', path: /^\/api\/change-plans\/[0-9a-f]{24}\/discard$/ },
   { method: 'ANY', path: /^\/api\/export(\/(validate|start|state|cancel))?$/ },
 ]
 

@@ -26,11 +26,7 @@ export const OFF_PROGRESS: StageProgress = {
   issues: [],
   ylabel: null,
   legendMoved: false,
-  suggest: 'idle',
-  example: null,
-  applied: false,
   exported: false,
-  demo: 'idle',
   elementEdit: false,
   checked: true,
 }

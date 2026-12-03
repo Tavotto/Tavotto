@@ -2797,21 +2797,6 @@
       },
       "assistant": {
         "lead": "Connect your own AI.",
-        "demoInstruction": "Set the axis titles to regular weight",
-        "example": {
-          "weight": {
-            "todo": "Set axis titles to regular weight",
-            "short": "Regular-weight titles"
-          },
-          "ticks": {
-            "todo": "Point tick marks outward",
-            "short": "Outward ticks"
-          },
-          "legend": {
-            "todo": "Match legend text size to tick labels",
-            "short": "Matched legend size"
-          }
-        },
         "bubble": {
           "data": "Plot from your data",
           "understand": "Read table columns",
@@ -2864,7 +2849,6 @@
         "doneScript": "Opened and ran {{name}}",
         "doneLegend": "Legend moved to {{spot}}",
         "doneExport": "Exported PDF and PNG",
-        "doneAssistantDemo": "Assistant example: {{todo}}",
         "doneConnect": "Connected to {{name}}"
       },
       "note": {

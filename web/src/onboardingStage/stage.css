@@ -90,12 +90,6 @@ nav:has([data-rail]) [data-rail],
   display: none;
 }
 
-/* 助手建议卡卡头的「来自插件」：舞台里的示例方案不来自任何插件，这一小段连同前面的分隔点不出现（只在舞台里） */
-[data-suggestion-from-agent],
-span:has(+ [data-suggestion-from-agent]) {
-  display: none !important;
-}
-
 /* 助手那一站起（助手 / 连接 AI / 导出）：精修时选中元素留下的浮动格式条和这几步无关、又很抢眼，舞台里不画（只在舞台里） */
 :root[data-stage-moment='F'] [data-context-bar],
 :root[data-stage-moment='G'] [data-context-bar],
@@ -131,11 +125,6 @@ span:has(+ [data-suggestion-from-agent]) {
 :root[data-theme='dark'][data-stage-moment='A'] [data-canvas-stage],
 :root[data-theme='dark'][data-stage-moment='S0'] [data-canvas-stage] {
   opacity: 0.42;
-}
-
-/* 助手站示例演示：打字那一拍还没「发出去」，右栏里上一遍（或快照里）的建议卡先不出现 */
-:root[data-stage-demo='typing'] [data-change-plan-card] {
-  visibility: hidden;
 }
 
 /* 只看不点的时刻：真组件的悬停 / 聚焦提示气泡一律不画（镜头边上会露出被裁掉的半个气泡） */

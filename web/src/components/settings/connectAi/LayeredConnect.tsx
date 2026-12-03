@@ -54,7 +54,7 @@ export type LayerKind = Layer['kind']
  * - 第三层：只有这一家（`VendorLayer`）——单一 Key 方式就是 Key 表单（输入框 + 唯一一颗「连接」+「去 … 获取」+ 失败提示，`VendorKeyForm`），
  *   多种方式是真连接卡的方式列表（`MethodList`）。
  * 一次只显示一层，层与层整块替换，非第一层顶部同一位置是「← 上一层」（点它或按 Esc 返回）。当前在哪一层经 `onLayerChange` 报给外面
- * （外面据此决定主按钮的轻重与外发说明的显隐）。外发说明不在这里面：由调用方放在连接区下方（`ConnectOutbound`）。
+ * （外面据此决定主按钮的轻重）。
  */
 export function LayeredConnect({
   onConnected,
@@ -187,21 +187,6 @@ export function LayeredConnect({
           }}
         />
       )}
-    </div>
-  )
-}
-
-/**
- * 外发说明（ADR 0223 §4.3，维护者批准原文，两句逐字不改、不删）：分层编排里不跟在列表后面，由调用方放在连接区下方作脚注
- * （与连接弹窗同一份原文）。`hidden`：这一刻不该出现（高级版那一层——那一层的动作是把激活码发给许可服务，不向任何模型外发），
- * 只隐去、仍占位，上面的主按钮不因它跳位。
- */
-export function ConnectOutbound({ hidden = false, className }: { hidden?: boolean; className?: string }) {
-  useTranslation('dialogs')
-  return (
-    <div data-connect-outbound="" data-hidden={hidden || undefined} aria-hidden={hidden || undefined} className={cn(hidden && 'invisible', className)}>
-      <p>{cx('outbound.reference')}</p>
-      <p>{cx('outbound.drawing')}</p>
     </div>
   )
 }

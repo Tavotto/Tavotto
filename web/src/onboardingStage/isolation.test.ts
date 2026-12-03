@@ -24,12 +24,6 @@ describe('放行表：带着示例副本 pj 的白名单请求才出门', () => 
     ['GET', '/api/engine/manifest/x'],
     ['POST', '/api/runtime/preview'],
     ['GET', '/api/panels'],
-    ['POST', '/api/onboarding-stage/suggest'],
-    ['GET', `/api/change-plans/${PLAN}`],
-    ['GET', `/api/change-plans/${PLAN}/before.png`],
-    ['GET', `/api/change-plans/${PLAN}/after.png`],
-    ['GET', `/api/change-plans/${PLAN}/manifest`],
-    ['POST', `/api/change-plans/${PLAN}/discard`],
     ['POST', '/api/export/start'],
     ['GET', '/api/export/state'],
   ])('%s %s：带副本 pj（请求头或查询参数）放行', (method, path) => {
@@ -39,8 +33,6 @@ describe('放行表：带着示例副本 pj 的白名单请求才出门', () => 
 
   it.each([
     ['POST', '/api/engine/render'],
-    ['POST', '/api/onboarding-stage/suggest'],
-    ['GET', `/api/change-plans/${PLAN}`],
     ['POST', '/api/export/start'],
   ])('%s %s：不带 pj（会落到外层的默认项目上）、别的项目的 pj、还没开副本时一律拦住', (method, path) => {
     expect(run(method, path, opened)).toBe('blocked')
@@ -52,6 +44,11 @@ describe('放行表：带着示例副本 pj 的白名单请求才出门', () => 
     ['POST', '/api/change-plans'], // 会问模型的改图助手方案：舞台里永远不发
     ['POST', `/api/change-plans/${PLAN}/revise`],
     ['POST', `/api/change-plans/${PLAN}/apply-script`],
+    // 助手站不再演示：修改方案的轮询 / 前后对比图 / 收起、示例建议一律不放行
+    ['GET', `/api/change-plans/${PLAN}`],
+    ['GET', `/api/change-plans/${PLAN}/before.png`],
+    ['POST', `/api/change-plans/${PLAN}/discard`],
+    ['POST', '/api/onboarding-stage/suggest'],
     ['POST', '/api/onboarding-stage/open'], // 只在 arming 那一次
     ['POST', '/api/onboarding-stage/close'],
     ['POST', '/api/projects/open'],

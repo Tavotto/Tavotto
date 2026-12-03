@@ -6,7 +6,7 @@
  * 文案一律返回描述符（`UiMessage`），由组件按当前语言成文；窄窗（< 960，只留左栏）时换成不提右侧的说法。
  */
 import { msg, type UiMessage } from '@/i18n/message'
-import { STAGE_TEMPLATES, type DemoPhase, type Moment, type StageFocus, type StageProgress, type StageTarget, type StageTemplate } from '@/onboardingStage/protocol'
+import { STAGE_TEMPLATES, type Moment, type StageFocus, type StageProgress, type StageTarget, type StageTemplate } from '@/onboardingStage/protocol'
 import type { StageCamera } from './stageCamera'
 
 /** `onboarding.story.<key>` 的描述符 */
@@ -103,11 +103,10 @@ export function lostOf(progress: StageProgress | null, phase: LivePhase, narrow:
 /** 左边只回显开头一小段（用户可能写得很长），全文在右边 */
 export const clip = (x: string): string => (Array.from(x).length > 24 ? `${Array.from(x).slice(0, 24).join('')}…` : x)
 
-/** 后端示例建议的待办标签带「示例：」/「Example: 」前缀（卡上要标示例，随舞台语言）；左栏回显时去掉 */
 // ------------------------------------------------------------------ 一屏的状态
 /**
  * 「从数据到图」开着没有（`ai.data_figure.enabled`，进引导那一刻取一次并固定）。关着时数据路整条不出现：
- * 第一站直接讲脚本路（没有两选一）、四件事只列三格、收尾不出现「选择数据文件夹」。来源一开始就定成脚本路。
+ * 第一站直接讲脚本路（没有两选一）、助手站不出数据相关的气泡、收尾不出现「选择数据文件夹」。来源一开始就定成脚本路。
  */
 export const initialSourceOf = (dataFigure: boolean): Source | null => (dataFigure ? null : 'script')
 
@@ -132,7 +131,6 @@ export interface StoryState {
   /** 离线脚本路挑的图例位置 */
   label: number | null
   selecting: boolean
-  demoPhase: DemoPhase
   exportAt: 'button' | 'dialog'
   exported: boolean
   exportPhase: 'ready' | 'running' | 'done'
@@ -331,7 +329,7 @@ export interface LeftFit {
 export const LEFT_FITS: readonly LeftFit[] = [{ compact: false }, { compact: true }]
 
 /**
- * 某一档挂上之后量到的左栏：内容区上下内边距与里面各块（标题、四件事、连接区及以下）的外高，内容区的可用高度（`room`），
+ * 某一档挂上之后量到的左栏：内容区上下内边距与里面各块（标题、连接区及以下）的外高，内容区的可用高度（`room`），
  * 以及这一档有没有横向放不下的地方（`clipped`：说明被截、名称横向溢出）。高度一律是元素自己坐标里的 CSS 像素（`offset*`，
  * 不受进场动画的位移与大屏 `zoom` 影响）。
  */
@@ -412,7 +410,7 @@ export function stageShapeOf(s: StoryState): StageShape {
       return { moment: s.selecting ? 'S2' : s.label == null ? 'S1' : 'S3', focus: 'canvas', target: s.selecting ? null : target, camera: 'refine' }
     }
     case 'assistant':
-      // 右边自己播「你说一句，它来改」的示例
+      // 右侧换成气泡矩阵，舞台这一站淡出（照常挂着）
       return { moment: 'F', focus: 'canvas', target: null, camera: 'refine' }
     case 'export':
       // 第一拍：镜头平移到顶栏右上角那颗真「导出」按钮；然后真的点它，对话框按自己的动效打开、镜头跟过去

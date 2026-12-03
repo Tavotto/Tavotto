@@ -17,7 +17,7 @@ import { useAiStore } from '@/store/aiStore'
 import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useTafFlagStore } from '@/store/tafFlagStore'
 import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from '@/onboardingStage/candidates'
-import { DEFAULT_EXAMPLE, type StageLiveState, type StageProgress } from '@/onboardingStage/protocol'
+import type { StageLiveState, StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
 import { Button } from '../../ui/Button'
 import { AssistantBubbles } from './AssistantBubbles'
@@ -62,8 +62,8 @@ import {
  * 舞台的出口由隔离层接管（`onboardingStage/isolation.ts`）；精修、助手、导出三站对随包示例的临时副本跑真引擎（ADR 0229 §3a），
  * 引擎没就绪 / 出错 / 太慢一律静默退回离线快照版。离开引导（走完、跳过、页面卸载）时关掉副本。
  *
- * 助手站左栏（ADR 0229 §3b）：标题、「四件事」（助手能接手的几类工作，第四格对应右侧正在播的示例）、连接区（分层的真连接卡，
- * `LayeredConnect`；连上后收成一行「已连接 …  更换」）、主按钮（没连「稍后」、连上「继续」）。连接状态一律读真能力表。
+ * 助手站左栏（ADR 0229 §3b）：一句短标题、连接区（分层的真连接卡，`LayeredConnect`；连上后收成一行「已连接 …  更换」）、
+ * 主按钮（没连「稍后」、连上「继续」）；右侧是连上之后能做的事（`AssistantBubbles`）。连接状态一律读真能力表。
  */
 
 /** 按下一颗会在右边触发真动作的主按钮：指示先落在右边那颗真按钮上、按钮按下，停这么久再换成之后的那一刻 */
@@ -142,7 +142,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   // 离线脚本路：用户挑的图例位置与「正在选中」那一拍
   const [label, setLabel] = useState<number | null>(null)
   const [selecting, setSelecting] = useState(false)
-  const [applied, setApplied] = useState(false)
   const [exported, setExported] = useState(false)
   const narrow = useNarrow()
   const [enteredStep, setEnteredStep] = useState<Step | null>(null)
@@ -205,7 +204,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     setSource(s)
     // 换了路，后面几站的结果都作废
     setLabel(null)
-    setApplied(false)
     setExported(false)
   }
   const leaveStart = () => {
@@ -217,7 +215,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     setPreview(code)
     // 换了画法，后面那张图就换了：之后几站重新来
     setLabel(null)
-    setApplied(false)
     setExported(false)
   }
   /** 主按钮触发右边真动作的那一下：先按下（指示落在真按钮上），再换到之后那一刻 */
@@ -232,7 +229,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   }
   const pickLabel = (i: number) => {
     if (i === label || selecting) return
-    setApplied(false)
     setExported(false)
     // 第一次改：右边先「点中」（真选中、右栏出现对应控件），再落成改好的图；之后换写法直接换
     if (label == null && !prefersReducedMotion()) {
@@ -295,12 +291,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     else if (step === 'assistant' && liveResult != null && !liveFallback && liveSession == null && !laterFallback) setLiveSession(template)
   }, [step]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 后面几站在真引擎上的进展
-  const suggest = progress?.suggest ?? 'idle'
-  const demoPhase = progress?.demo ?? 'idle'
-  useEffect(() => {
-    if (step === 'assistant' && demoPhase === 'done') setApplied(true)
-  }, [step, demoPhase])
+  // 导出站在真引擎上的进展
   const exportedLive = progress?.exported ?? false
   // 导出站分两拍：先指到顶栏的「导出」按钮，再打开对话框；减少动态效果时直接是对话框
   // （在进这一站之前就备好「第一拍」，进站的第一帧就是指向按钮，不会先闪一下对话框）
@@ -315,23 +306,22 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     return () => window.clearTimeout(id)
   }, [step, exported]) // eslint-disable-line react-hooks/exhaustive-deps
   const exportPhase: 'ready' | 'running' | 'done' = !exported ? 'ready' : !liveLater || exportedLive ? 'done' : 'running'
-  // 后面几站的退路：示例方案出不来、演示里重画 / 导出等太久（与精修同一个 15 秒），静默换成快照
+  // 后面几站的退路：副本出错、渲染出错、导出等太久（与精修同一个 15 秒），静默换成快照
   useEffect(() => {
     if (!liveLater) return
-    if (suggest === 'failed' || render?.error || liveState === 'failed') {
+    if (render?.error || liveState === 'failed') {
       setLaterFallback(true)
       return
     }
-    // 助手站副本迟迟没开好：舞台那边 4 s 后已按快照版播示例，这边稍后也退回快照（后面几站不连引擎）
+    // 助手站时副本迟迟没就绪：稍后退回快照（后面几站不连引擎）
     if (step === 'assistant' && liveState !== 'ready') {
       const id = window.setTimeout(() => setLaterFallback(true), LIVE_OPEN_MS)
       return () => window.clearTimeout(id)
     }
-    const waiting = (step === 'assistant' && demoPhase !== 'done' && demoPhase !== 'idle') || (step === 'export' && exportPhase === 'running')
-    if (!waiting) return
+    if (!(step === 'export' && exportPhase === 'running')) return
     const id = window.setTimeout(() => setLaterFallback(true), LIVE_RENDER_MS)
     return () => window.clearTimeout(id)
-  }, [liveLater, suggest, render?.error, step, demoPhase, exportPhase, liveState])
+  }, [liveLater, render?.error, step, exportPhase, liveState])
   // 精修的退路：副本开不出来、渲染出错、等太久。退回时把这一刻的快照重新放回去（做了一半的改动、挂着的「渲染中」一并清掉）
   useEffect(() => {
     if (!liveOn) return
@@ -367,7 +357,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   // 高级版那一行：与左轨 / 设置里高级版入口同一个判据（`licenseVisible`）；进助手站时还没读过许可状态就读一次（纯本机读取）
   const licenseStatus = useLicenseStore((st) => st.status)
   const proVisible = licenseVisible(licenseStatus)
-  // 进引导时就读一次许可状态（纯本机读取）：到助手站时第一层的行数（3 或 4）与四件事的档位已经定了，不在首帧之后跳一行
+  // 进引导时就读一次许可状态（纯本机读取）：到助手站时第一层的行数（3 或 4）已经定了，不在首帧之后跳一行
   useEffect(() => {
     if (useLicenseStore.getState().status === null) void useLicenseStore.getState().load()
   }, [])
@@ -393,7 +383,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     typed,
     label,
     selecting,
-    demoPhase,
     exportAt,
     exported,
     exportPhase,
@@ -428,19 +417,14 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     },
   }
 
-  // 站名下的结果与收尾回顾里的示例名：按舞台报来的示例 id 出字（后端只给 id）；接真引擎没出成 / 离线快照演示的是默认那一条
-  const demoExample = (liveLater && progress?.example) || DEFAULT_EXAMPLE
-  const assistantResult = applied ? t(`onboarding.story.assistant.example.${demoExample}.short`) : null
   const refineResult = script ? (liveResult != null ? t('onboarding.story.live.legendMoved') : label != null ? legendName(label) : null) : (liveResult ?? noteText)
   const results: Partial<Record<Station, string | null>> = script
-    ? { script: DEMO_FIGURE.script, open: null, refine: refineResult, assistant: assistantResult }
-    : { data: STAGE_TABLE, figure: preview ? title(preview) : null, refine: refineResult, assistant: assistantResult }
-  const assistantLine = applied && t('onboarding.story.finish.doneAssistantDemo', { todo: t(`onboarding.story.assistant.example.${demoExample}.todo`) })
+    ? { script: DEMO_FIGURE.script, open: null, refine: refineResult }
+    : { data: STAGE_TABLE, figure: preview ? title(preview) : null, refine: refineResult }
   const recap = script
     ? [
         t('onboarding.story.finish.doneScript', { name: DEMO_FIGURE.script }),
         liveResult != null ? t('onboarding.story.live.legendMoved') : label != null && t('onboarding.story.finish.doneLegend', { spot: legendName(label) }),
-        assistantLine,
         connected && t('onboarding.story.finish.doneConnect', { name: connected }),
         exported && t('onboarding.story.finish.doneExport'),
       ]
@@ -448,7 +432,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
         t('onboarding.story.finish.doneData', { name: STAGE_TABLE }),
         preview && t('onboarding.story.finish.doneFigure', { name: title(preview) }),
         liveResult ? t('onboarding.story.finish.doneYlabel', { text: clip(liveResult) }) : noteText && t('onboarding.story.note.doneNote', { text: clip(noteText) }),
-        assistantLine,
         connected && t('onboarding.story.finish.doneConnect', { name: connected }),
         exported && t('onboarding.story.finish.doneExport'),
       ]
@@ -641,11 +624,9 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           camera={stage.camera}
           interactive={step === 'refine' && (liveOn || !script)}
           live={liveTemplate}
-          demo={0}
           capsRev={capsRev}
           realCaps={LATER_STEPS.includes(step)}
           finale={step === 'finish'}
-          prefetch={false}
           reset={reset}
           onProgress={onProgress}
         />
@@ -976,7 +957,7 @@ function measureFit(el: HTMLElement): LeftFitSample {
  * 助手站左栏的排版档（`LEFT_FITS`）：挂上之后实测、取放得下的最高一档。每次重量都从最高一档起，挂一档量一次、放不下就挂下一档——
  * 全在 `useLayoutEffect` 里同步走完（浏览器绘制之前），用户只看到最后那一档，不看到跳档；换站时这一屏本身也正从透明淡入
  * （`story-step-in`）。重量的时机：进助手站、`inputs` 变了（语言、行数、连接区的层……）、内容区尺寸变了（窗口缩放，
- * `ResizeObserver` 里 `flushSync`，不先画一帧旧档）、字体加载完。只看这些「输入」，不看四件事自己的尺寸（否则来回跳）。
+ * `ResizeObserver` 里 `flushSync`，不先画一帧旧档）、字体加载完。只看这些「输入」，不看各块自己的尺寸（否则来回跳）。
  * 没有布局的环境（jsdom）各块量出来都是 0，停在最高一档。
  */
 function useLeftFit(active: boolean, box: RefObject<HTMLDivElement | null>, inputs: string, pin: number | null): { on: boolean; fit: LeftFit; level: number; scroll: boolean } {

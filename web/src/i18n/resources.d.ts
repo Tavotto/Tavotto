@@ -2191,21 +2191,6 @@ export default interface Resources {
             "understand": "读懂数据表各列",
             "unify": "统一全图字体与线宽"
           },
-          "demoInstruction": "把坐标轴标题改为常规字重",
-          "example": {
-            "legend": {
-              "short": "图例字号统一",
-              "todo": "图例字号与刻度数字一致"
-            },
-            "ticks": {
-              "short": "刻度朝外",
-              "todo": "刻度线改为朝外"
-            },
-            "weight": {
-              "short": "标题常规字重",
-              "todo": "坐标轴标题改为常规字重"
-            }
-          },
           "lead": "接入自己的 AI。"
         },
         "back": "返回",
@@ -2238,7 +2223,6 @@ export default interface Resources {
           "use": "使用此图"
         },
         "finish": {
-          "doneAssistantDemo": "助手示例：{{todo}}",
           "doneConnect": "已连接 {{name}}",
           "doneData": "读入 {{name}}",
           "doneExport": "导出 PDF 与 PNG",

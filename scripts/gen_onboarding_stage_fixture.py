@@ -18,7 +18,6 @@
                   序列化后不小于 `INTERN_MIN` 字节的子树（对象 / 数组 / 长字符串）按内容只存一份进 `pool`，原处写
                   `{"$stage-ref": 下标}`（池里的条目也可以引用更早的条目）。前端 `seed.ts` 的 `decodeStory` 是唯一的解码。
   plan-<方案 id>-{before,after}.png  助手卡上那份示例方案的前后对比图
-  examples.json   示例方案标题 / 理由的中英两套（取自 engine/onboardingstage.EXAMPLES；舞台英文下放回快照时换文字用）
 
 脱敏：本机路径换成通用的 `/Users/you/...`，最近项目清单清空，AI 能力里的本机探测细节（搜索路径、可执行文件、登录账号）去掉、
 都当作没装；写完再扫一遍，残留任何本机路径 / 用户名 / 邮箱就失败退出。
@@ -26,7 +25,6 @@
 用法：
   STAGE_DATA_ROOT=<抓取用的隔离目录> python scripts/gen_onboarding_stage_fixture.py <capture-dir> [theme]
   python scripts/gen_onboarding_stage_fixture.py --recompact   # 只把已有的 story 夹具重新压紧（不需要抓取产物）
-  python scripts/gen_onboarding_stage_fixture.py --examples    # 只重写 examples.json（改了 EXAMPLES 的文字之后）
 """
 
 from __future__ import annotations
@@ -260,34 +258,10 @@ def _force_utf8() -> None:
                 pass
 
 
-def write_examples() -> None:
-    """`examples.json`：示例方案写进方案里的标题与理由（内容数据）的中英两套，取自 `engine/onboardingstage.EXAMPLES`（唯一出处）。
-    快照是按中文抓的：舞台在英文下放回快照时，按它把方案里那几处原文换成英文那一套（`onboardingStage/exampleText.ts`）。"""
-    sys.path.insert(0, str(ROOT / "src"))
-    from tavotto.engine import onboardingstage
-
-    table = [
-        {
-            "id": ex["id"],
-            "text": {
-                lang: {k: ex["text"][lang][k] for k in ("label", "why")}
-                for lang in onboardingstage.LOCALES
-            },
-        }
-        for ex in onboardingstage.EXAMPLES
-    ]
-    (OUT / "examples.json").write_text(
-        json.dumps(table, ensure_ascii=False, indent=1) + "\n", encoding="utf-8"
-    )
-
-
 def main() -> int:
     _force_utf8()
     if sys.argv[1:2] == ["--recompact"]:
         return recompact()
-    if sys.argv[1:2] == ["--examples"]:
-        write_examples()
-        return 0
     cap = Path(sys.argv[1])
     theme = sys.argv[2] if len(sys.argv) > 2 else "light"
     snaps = {m: prune_unknown(load_snap(cap / f"snap{m}-{theme}.json")) for m in ("0", "A", "B")}
@@ -357,7 +331,6 @@ def main() -> int:
             variants[str(lab)] = story
         if variants:
             stories.append(write_story(path_code, variants))
-    write_examples()
     print(f"stories: {stories}")
     print(f"stage.json {len(text)} bytes; thumbs {sorted(written)}")
     return 0
