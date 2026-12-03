@@ -13,6 +13,7 @@ import os
 import re
 import stat
 import tempfile
+import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -250,6 +251,20 @@ class PreparedChartPackage:
         return tuple(plan)
 
 
+class _InspectionStage(tempfile.TemporaryDirectory):
+    def cleanup(self) -> None:
+        # Windows can leave a just-deleted child pending briefly, so the parent
+        # rmdir reports ERROR_DIR_NOT_EMPTY. Retry the same owned stage only.
+        for attempt in range(5):
+            try:
+                super().cleanup()
+                return
+            except OSError as exc:
+                if getattr(exc, "winerror", None) != 145 or attempt == 4:
+                    raise
+                time.sleep(0.05)
+
+
 @contextmanager
 def inspect_chart_package(
     source: bytes | BinaryIO, *, budget: PackageBudget
@@ -260,9 +275,7 @@ def inspect_chart_package(
     data_root.mkdir(parents=True, exist_ok=True)
     # Resolve the configured scratch root before allocating the owned stage.
     # Its resource paths must pass the same no-alias check as declared inputs.
-    with tempfile.TemporaryDirectory(
-        prefix="chart-package-", dir=data_root.resolve(strict=True)
-    ) as temporary:
+    with _InspectionStage(prefix="chart-package-", dir=data_root.resolve(strict=True)) as temporary:
         stage = Path(temporary)
         storage_root = stage / "storage"
         storage_root.mkdir()

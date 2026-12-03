@@ -49,6 +49,40 @@ from tavotto.engine import (
 )
 
 
+def test_chart_package_publishes_after_transient_windows_directory_not_empty(tmp_path, monkeypatch):
+    from tempfile import TemporaryDirectory
+
+    from tavotto.engine import chartpackage, packagebudget
+    from test_chart_document_assets import document, freeze
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "app-data"))
+    storage = tmp_path / "project"
+    doc = document(freeze(storage))
+    destination = tmp_path / "visible.tavotto"
+    original_cleanup = TemporaryDirectory.cleanup
+    attempts = []
+
+    def delayed_remove(directory):
+        if Path(directory.name).name.startswith("chart-package-"):
+            attempts.append(directory.name)
+            if len(attempts) == 1:
+                exc = OSError("directory not empty")
+                exc.winerror = 145
+                raise exc
+        original_cleanup(directory)
+
+    monkeypatch.setattr(TemporaryDirectory, "cleanup", delayed_remove)
+    budget = packagebudget.input_budget()
+    chartpackage.write_chart_package(destination, doc, storage, budget=budget)
+
+    assert len(attempts) == 2
+    assert attempts[0] == attempts[1]
+    assert not Path(attempts[0]).exists()
+    assert destination.is_file()
+    with chartpackage.inspect_chart_package(destination.read_bytes(), budget=budget) as prepared:
+        assert prepared.document == doc
+
+
 def test_windows_file_drop_reads_the_string_message_without_json_double_encoding():
     """0.21.0 拖 .py 仍弹选择器：发送端必须能经过 wry 的字符串消息读取。
 
