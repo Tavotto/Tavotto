@@ -526,29 +526,44 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           )}
 
           {screen.options === 'figure' && (
-            <ul className="mt-7 flex flex-col gap-2">
-              {STAGE_CANDIDATES.map((c) => (
-                <OptionRow
-                  key={c.id}
-                  selected={preview === c.title_code}
-                  onClick={() => pickFigure(c.title_code)}
-                  // 只有名称 + 一枚小缩略图（12-03 晚减量：说明句去掉，完整的说明在工作台里那张图下面）
-                  small
-                  icon={
-                    // 和右边舞台同一张后端真画的缩略图，放在纸上（真产品的备选小图两套主题都是纸底）
-                    <span className="block h-[30px] w-[40px] overflow-hidden rounded-xs bg-paper inset-ring inset-ring-border">
-                      <img src={c.thumb} alt="" draggable={false} className="h-full w-full object-contain" />
-                    </span>
-                  }
-                  title={
-                    <>
-                      {title(c.title_code)}
-                      {c.title_code === recommended && <span className="font-normal text-ink-3"> · {ta('dataFigureV2.pick.recommended')}</span>}
-                    </>
-                  }
-                  data-story-option={c.title_code}
-                />
-              ))}
+            // 只有「小缩略图 + 名称」的细线列表（12-03 晚减量：不要大卡片外框、不要说明句；完整说明在工作台里那张图下面）。
+            // 行高约 56、行间一条细线（同连接区），选中 = 很轻的底 + 一个对勾；「推荐」只在名称后留两个字
+            <ul data-story-figure-list="" className="mt-7 flex flex-col divide-y divide-border border-y border-border">
+              {STAGE_CANDIDATES.map((c) => {
+                const on = preview === c.title_code
+                return (
+                  <li key={c.id}>
+                    <button
+                      type="button"
+                      aria-pressed={on}
+                      onClick={() => pickFigure(c.title_code)}
+                      data-story-option={c.title_code}
+                      className={cn(
+                        'flex h-14 w-full items-center gap-3.5 px-2 text-left outline-none transition-colors duration-base focus-visible:focus-ring [@media(max-height:600px)]:h-12',
+                        on ? 'bg-surface/70' : 'hover:bg-surface/40',
+                      )}
+                    >
+                      {/* 和右边舞台同一张后端真画的缩略图，放在纸上（真产品的备选小图两套主题都是纸底） */}
+                      <span aria-hidden className="block h-[30px] w-[40px] shrink-0 overflow-hidden rounded-xs bg-paper inset-ring inset-ring-border">
+                        <img src={c.thumb} alt="" draggable={false} className="h-full w-full object-contain" />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-lg font-medium text-ink">
+                        {title(c.title_code)}
+                        {c.title_code === recommended && <span className="ml-2 text-sm font-normal text-ink-3">{ta('dataFigureV2.pick.recommended')}</span>}
+                      </span>
+                      <span
+                        aria-hidden
+                        className={cn(
+                          'grid size-4 shrink-0 place-items-center rounded-full transition-[opacity,transform] duration-fast',
+                          on ? 'scale-100 bg-ink text-surface opacity-100' : 'scale-75 opacity-0',
+                        )}
+                      >
+                        <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} />
+                      </span>
+                    </button>
+                  </li>
+                )
+              })}
             </ul>
           )}
 
@@ -821,17 +836,13 @@ function OptionRow({
   icon,
   title,
   hint,
-  small = false,
   ...rest
 }: {
   selected: boolean
   onClick: () => void
   icon: ReactNode
   title: ReactNode
-  /** 名称下面的一句说明；`small` 的行没有 */
-  hint?: string
-  /** 只有名称 + 一枚小图标的一行（出图站）：图标位 48 宽、上下内边距收紧 */
-  small?: boolean
+  hint: string
   'data-story-option'?: string
 }) {
   return (
@@ -845,21 +856,19 @@ function OptionRow({
         className={cn(
           'flex w-full items-center gap-3.5 rounded-lg pr-4 pl-3 text-left outline-none transition-[box-shadow,background-color] duration-base focus-visible:focus-ring',
           // 未选：贴着背景、极细边；选中：浮成一张干净的面，1px 深墨灰细边 + 很柔的投影
-          small ? 'py-2.5 [@media(max-height:600px)]:py-1.5' : 'py-3 [@media(max-height:720px)]:py-2 [@media(max-height:600px)]:py-1.5',
+          'py-3 [@media(max-height:720px)]:py-2 [@media(max-height:600px)]:py-1.5',
           selected ? 'bg-surface inset-ring inset-ring-ink-2/60' : 'bg-transparent inset-ring inset-ring-border hover:bg-surface/55',
         )}
       >
         {/* 图标位 72 × 54（第 1 站图标与出图站缩略图同一个位）：卡片上下内边距不变，高度随它加到能舒服容纳 */}
-        <span aria-hidden className={cn('flex shrink-0 items-center justify-center', small ? 'w-12' : 'w-[72px]')}>
+        <span aria-hidden className="flex w-[72px] shrink-0 items-center justify-center">
           {icon}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           <span className="text-lg leading-[1.35] font-medium text-ink">{title}</span>
-          {hint != null && (
-            <span title={hint} className="text-sm leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">
-              {hint}
-            </span>
-          )}
+          <span title={hint} className="text-sm leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">
+            {hint}
+          </span>
         </span>
         <span
           aria-hidden

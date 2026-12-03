@@ -3,7 +3,7 @@
  * 只看纯计算，不看真实布局（那要真浏览器，留在本地脚本）。
  */
 import { describe, expect, it } from 'vitest'
-import { BASE_W, cameraFor, FIT_MIN, INSP_W, isDialogCamera, MIN_CANVAS, MIN_S, moveDuration, MOVE_MS, quantizeBox, RAIL_W, STAGE_CAMERAS, TOPBAR_H, windowHeight } from './stageCamera'
+import { BASE_W, cameraFor, FIT_MIN, INSP_W, isDialogCamera, MIN_CANVAS, MIN_S, moveDuration, MOVE_MS, quantizeBox, RAIL_W, STAGE_CAMERAS, TABS_H, TOPBAR_H, windowHeight } from './stageCamera'
 
 /** 1024×680 最小窗口减去左栏（约 380）到 2560 宽的大屏，舞台画框会落在这些宽度上 */
 const WIDTHS = [560, 640, 760, 900, 1100, 1300, 1500]
@@ -19,14 +19,14 @@ describe('缩放不出 [下限, 1]（导出第一拍为装下整条顶栏会再�
   })
 })
 
-describe('出图站：只留工作面板（左轨、顶栏出画），右边落在右栏左边界', () => {
+describe('出图站：只留工作面板（左轨、顶栏、标签行出画），右边落在右栏左边界', () => {
   it.each(WIDTHS)('画框宽 %i', (w) => {
     for (const c of ['figure', 'press'] as const) {
       const cam = cameraFor(c, w, HEIGHT)
-      expect([cam.x, cam.y]).toEqual([RAIL_W, TOPBAR_H])
+      expect([cam.x, cam.y]).toEqual([RAIL_W, TOPBAR_H + TABS_H])
       expect(Math.abs(RAIL_W + w / cam.s - (cam.vw - INSP_W))).toBeLessThanOrEqual(1)
-      // 窗口高 = 画面高 + 顶栏（不向下出血）
-      expect(windowHeight(cam, w, HEIGHT)).toBe(Math.ceil(HEIGHT / cam.s + TOPBAR_H))
+      // 窗口高 = 画面高 + 顶栏 + 标签行（不向下出血）
+      expect(windowHeight(cam, w, HEIGHT)).toBe(Math.ceil(HEIGHT / cam.s + TOPBAR_H + TABS_H))
     }
   })
 })

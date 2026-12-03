@@ -8,7 +8,7 @@
  *   画框小了不缩到 0.85 以下，而是让真窗口的视口变窄。
  * - 第 1 站（开场 / 数据）：主角 = 左轨 + 抽屉 + 画布，右栏整个出画；画面左、上两边是窗口自己的边，右边落在右栏左边界。
  * - 出图站（含按下「使用此图」那一拍）：只留工作面板——左边落在左轨右边界（左轨出画）、上边落在顶栏下沿（顶栏出画），
- *   右边落在右栏左边界（12-03 晚减量：这一站一眼只看「几张备选图 + 选中的那一张」）。
+ *   上边落在画布标签行下沿（顶栏、标签行出画），右边落在右栏左边界（12-03 晚减量：这一站一眼只看「选中的那张大图 + 下面一排备选图」）。
  * - 精修 → 助手 → 导出 → 收尾：主角 = 画布 + 右栏；左边落在左轨右边界（左轨出画），上边落在顶栏下沿（顶栏出画），
  *   右边是窗口右缘。这一组共用同一个视口宽度，镜头框不动，画布上的图位置、大小也不变（舞台按同一个框摆图）。
  * - 导出对话框：沿用精修那一组的视口（不重排），镜头只平移到对话框居中；只有画框太窄、对话框装不下时才收窄视口。
@@ -20,6 +20,8 @@ export const BASE_W = 1280
 export const INSP_W = 368
 export const RAIL_W = 72
 export const TOPBAR_H = 44
+/** 画布标签行（`CanvasTabs`，h-11 含底边线）：出图站镜头的上边落在它的下沿 */
+export const TABS_H = 44
 /** 精修那一组画布的最小宽度（虚拟像素）：路径胶囊（最长约 420）与缩放比例（约 80）各自完整、互不相撞 */
 export const MIN_CANVAS = 620
 /** 缩放下限：正文 13px × 0.85 ≈ 11px。画面不够时不再继续缩小，而是让舞台里的真窗口换一个更窄的视口（真布局自己重排） */
@@ -70,10 +72,10 @@ export function cameraFor(cam: StageCamera, clipW: number, clipH = 0, dialog?: B
     const vw = Math.round(clipW / FIT_MIN)
     return { s: FIT_MIN, x: 0, y: Math.round(Math.max(0, (H - h) / 2 + h / 2 - (clipH > 0 ? clipH / FIT_MIN : 0) / 2)), vw }
   }
-  // 出图站：画面 = [左轨右边界, 右栏左边界] × [顶栏下沿, …]
+  // 出图站：画面 = [左轨右边界, 右栏左边界] × [标签行下沿, …]
   if (cam === 'figure' || cam === 'press') {
     const s = clampS(clipW / (BASE_W - INSP_W - RAIL_W))
-    return { s, x: RAIL_W, y: TOPBAR_H, vw: Math.round(clipW / s + RAIL_W + INSP_W) }
+    return { s, x: RAIL_W, y: TOPBAR_H + TABS_H, vw: Math.round(clipW / s + RAIL_W + INSP_W) }
   }
   // 第 1 站：画面 = [窗口左缘, 右栏左边界]
   const s = clampS(clipW / (BASE_W - INSP_W))

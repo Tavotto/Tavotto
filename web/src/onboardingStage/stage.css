@@ -125,8 +125,9 @@ nav:has([data-rail]) [data-rail],
   opacity: 0.42;
 }
 
-/* 出图站（moment B，12-03 晚减量）：一眼只看「几张备选图 + 选中的那一张」。这张图的说明句、依据、为什么不是这张、缩减说明、
-   变体行与下方的数据条都不画；画布标签行压得更淡（左轨与顶栏已在镜头外）。只在舞台里，产品组件不动 */
+/* 出图站（moment B，12-03 晚减量）：一眼只看「选中的那张大图 + 下面一排备选图」。这张图的说明句、依据、为什么不是这张、缩减说明、
+   变体行与下方的数据条都不画；「创建可编辑图」在这一站不是主角，压淡（按下「使用此图」那一拍它是指示目标，恢复）；
+   左轨、顶栏、标签行已在镜头外，标签行再压淡一层兜底。只在舞台里，产品组件不动 */
 :root[data-stage-moment='B'] [data-candidate-why],
 :root[data-stage-moment='B'] [data-candidate-basis],
 :root[data-stage-moment='B'] [data-candidate-whynot],
@@ -136,6 +137,9 @@ nav:has([data-rail]) [data-rail],
   display: none !important;
 }
 :root[data-stage-moment='B'] [data-canvas-tabs] {
+  opacity: 0.35;
+}
+:root[data-stage-moment='B']:not([data-stage-pressing='1']) [data-candidate-create] {
   opacity: 0.35;
 }
 
