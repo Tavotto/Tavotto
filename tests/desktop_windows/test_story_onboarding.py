@@ -201,6 +201,9 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
             )
             _press(d, "[data-story-next]")
         else:
+            if sid == "figure":
+                # 精修站的取景轨迹从按下出图站的主按钮之前开始记（页面里自己逐帧记，外层淡入那一瞬也抓得到）
+                d.js(TRACE_RECORDER, REFINE_TRACE)
             _press_when_clickable(d, "[data-story-next]", f"「{sid}」站主按钮可按")
         sid = _wait_step_change(d, sid)
     else:
@@ -264,10 +267,12 @@ const f = document.querySelector('iframe[src*="stage=1"]')
 const doc = f && f.contentDocument
 const win = document.querySelector('[data-story-window]')
 const st = window.__dwStage || {}
+const step = document.querySelector('[data-story-step]')
 const zoom = doc && ((doc.querySelector('[data-zoom-menu]') || {}).textContent || '').match(/(\\d+)%/)
 const objs = doc ? [...doc.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => Math.round(e.getBoundingClientRect().width)).join('/') : ''
 const ins = doc && doc.querySelector('[data-inspector-panel]')
 return [
+  'step=' + (step ? step.getAttribute('data-story-step') + (step.hasAttribute('data-entered') ? '*' : '') : '-'),
   'z=' + (zoom ? zoom[1] : '-'),
   'live=' + st.live,
   'shown=' + (win ? win.style.opacity !== '0' : '-'),
@@ -278,25 +283,39 @@ return [
 """
 
 
+#: 页面里自己逐帧（16 ms）记取景轨迹的每一次变化，带毫秒时刻（从按下出图站主按钮之前起）；30 s 后自停。
+#: `arguments[0]` 是一帧的取样脚本（`REFINE_TRACE`）
+TRACE_RECORDER = """
+const sample = new Function(arguments[0])
+if (window.__dwTrace) clearInterval(window.__dwTrace.id)
+const t0 = performance.now()
+const tr = { lines: [], last: '' }
+tr.id = setInterval(() => {
+  let line
+  try { line = sample() } catch (e) { line = 'err ' + e }
+  if (line !== tr.last) { tr.lines.push(Math.round(performance.now() - t0) + 'ms ' + line); tr.last = line }
+  if (performance.now() - t0 > 30000) clearInterval(tr.id)
+}, 16)
+window.__dwTrace = tr
+return true
+"""
+TRACE_DUMP = (
+    "const tr = window.__dwTrace; if (!tr) return null; clearInterval(tr.id); return tr.lines"
+)
+
+
 def _wait_refine_figure(d) -> None:
-    """等精修站舞台的图画出来（最多 `REFINE_FIGURE_WAIT_S` 秒，超时只记日志）；途中按约 100 ms 一次记下取景轨迹的每一次变化。"""
+    """等精修站舞台的图画出来（最多 `REFINE_FIGURE_WAIT_S` 秒，超时只记日志），再看 1.5 s，然后把页面里记下的取景轨迹打进日志。"""
     started = time.monotonic()
-    trace: list[str] = []
-    last = None
     live = None
     while time.monotonic() - started < REFINE_FIGURE_WAIT_S:
         try:
-            line = d.js(REFINE_TRACE)
             live = d.js(REFINE_FIGURE)
-        except Exception as e:  # noqa: BLE001 - 只是取证
-            line, live = f"<js 出错 {e!r}>", None
-        if line != last:
-            trace.append(f"{time.monotonic() - started:5.2f}s {line}")
-            last = line
+        except Exception:  # noqa: BLE001 - 只是取证
+            live = None
         if live:
             break
         time.sleep(0.1)
-    print("[story-onboarding] 精修站取景轨迹：\n  " + "\n  ".join(trace))
     if live:
         print(
             f"[story-onboarding] 精修站舞台的图 {time.monotonic() - started:.1f} s 后画出来（舞台 {STAGE_LABEL.get(live, live)}）"
@@ -305,14 +324,12 @@ def _wait_refine_figure(d) -> None:
         print(
             f"[story-onboarding] 精修站等了 {REFINE_FIGURE_WAIT_S:.0f} s 舞台的图仍没画出来（不判红）"
         )
-    # 画出来之后再看 1.5 s：取景若还在落定后变（缩一下 / 挪一下），轨迹里会多出几行
-    end = time.monotonic() + 1.5
-    while time.monotonic() < end:
-        line = d.js(REFINE_TRACE)
-        if line != last:
-            print(f"[story-onboarding]   +{time.monotonic() - started:5.2f}s {line}")
-            last = line
-        time.sleep(0.1)
+    # 画出来之后再看 1.5 s：取景若还在落定后变，轨迹里会多出几行
+    time.sleep(1.5)
+    lines = d.js(TRACE_DUMP) or ["（没有记到：轨迹记录器没装上）"]
+    print(
+        "[story-onboarding] 精修站取景轨迹（从按下出图站主按钮之前起）：\n  " + "\n  ".join(lines)
+    )
 
 
 #: 助手站截图前等连接区第一层出现至少两行（能力表到了）的上限：超时不判红，只记日志
