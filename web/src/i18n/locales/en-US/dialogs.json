@@ -2761,11 +2761,8 @@
       },
       "data": {
         "lead": "Choose what you already have.",
-        "rest": "It stays with you until it's the figure you submit.",
         "optData": "Only data, no figure yet",
-        "optDataHint": "Try the full workflow with the sample data {{name}}",
-        "optScript": "I have a plotting script to refine",
-        "optScriptHint": "Try the full workflow with the sample script {{name}}"
+        "optScript": "I have a plotting script to refine"
       },
       "figure": {
         "lead": "Choose a chart type.",

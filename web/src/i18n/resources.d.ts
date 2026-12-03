@@ -2192,10 +2192,7 @@ export default interface Resources {
         "data": {
           "lead": "请先选择已有的材料。",
           "optData": "只有数据，还没有图",
-          "optDataHint": "以示例数据 {{name}} 体验完整流程",
-          "optScript": "已有绘图脚本，需要精修",
-          "optScriptHint": "以示例脚本 {{name}} 体验完整流程",
-          "rest": "后续每一步都围绕同一张图展开，直到可以投稿。"
+          "optScript": "已有绘图脚本，需要精修"
         },
         "export": {
           "lead": "导出投稿所需的文件。",

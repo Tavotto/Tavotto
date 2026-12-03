@@ -92,12 +92,29 @@ async function measureRefineActions(page) {
   })
 }
 
-async function walkToAssistant(page, onRefine) {
+/** 站名线路与这一站内容区的上沿：同一窗口、同一语言下每一站都应一样（线路要么都和品牌并在一行、要么都另起一行） */
+async function headTops(page) {
+  return page.evaluate(() => {
+    const top = (s) => {
+      const r = document.querySelector(s)?.getBoundingClientRect()
+      return r ? Math.round(r.top) : null
+    }
+    return { route: top('[data-story-route]'), content: top('[data-story-step]') }
+  })
+}
+
+async function walkToAssistant(page, onRefine, tops) {
   const deadline = Date.now() + 60_000
+  let last = null
   // 「从数据到图」关着时第一站没有两选一（只有脚本路）
   if (await page.locator('[data-story-option="data"]').count()) await page.click('[data-story-option="data"]')
   while (Date.now() < deadline) {
     const step = await page.getAttribute('[data-story-step]', 'data-story-step')
+    if (tops && step !== last) {
+      last = step
+      await page.waitForTimeout(450)
+      tops.push({ step, ...(await headTops(page)) })
+    }
     if (step === 'assistant') return true
     // 精修站（离线版，「跳过这一步」出现了）：跳过
     const skip = page.locator('[data-story-skip-step]')
@@ -267,9 +284,16 @@ async function checkWall(url, w, h, problems) {
       actions = await measureRefineActions(page)
       if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-6-refine.png` })
     }
-    if (!(await walkToAssistant(page, onRefine))) {
+    const tops = []
+    if (!(await walkToAssistant(page, onRefine, tops))) {
       problems.push('正常动效下没走到助手站')
       return '墙=-'
+    }
+    // 切站时左栏的站名线路与内容区不上下跳（12-03 晚：英文 1280 下出图站一行、助手站两行，标题整体下跳 28px）
+    for (let i = 1; i < tops.length; i++) {
+      const [p0, p1] = [tops[i - 1], tops[i]]
+      if (p0.route !== p1.route || p0.content !== p1.content)
+        problems.push(`从${p0.step}到${p1.step}左栏上下跳了：线路 ${p0.route}→${p1.route}、内容区 ${p0.content}→${p1.content}`)
     }
     if (!actions) problems.push('精修站没量到「继续 / 返回 / 跳过这一步」那一行')
     else {
@@ -288,7 +312,8 @@ async function checkWall(url, w, h, problems) {
         const box = host.getBoundingClientRect()
         const xs = [...host.querySelectorAll('.story-bubble-track')].map((t) => new DOMMatrixReadOnly(getComputedStyle(t).transform).m41)
         // 每一条点名的（按 id 算，轨道上有好几份）：只要有一份的中心落在右侧可见范围内（两侧渐隐那一段不算）就算看得见
-        const edge = Math.min(160, Math.max(72, box.width * 0.18))
+        // 两侧渐隐（story.css 的 --wall-fade-xa，12-03 晚加宽到约 20%）：中心落在渐隐以内才算看得见
+        const edge = box.width * (Number.parseFloat(getComputedStyle(host).getPropertyValue('--wall-fade-xa')) || 18) / 100
         const inView = (el) => {
           const r = el.getBoundingClientRect()
           const cx = (r.left + r.right) / 2
@@ -314,13 +339,14 @@ async function checkWall(url, w, h, problems) {
     const wantEmph = process.env.STORY_DATA_FIGURE === '0' ? 3 : 4
     if (a.emph !== wantEmph) problems.push(`点名的强调气泡应有 ${wantEmph} 条（有 ${a.emph} 条）`)
     if (a.seen < a.emph) problems.push(`点名的强调气泡进站时有 ${a.emph - a.seen} 条不在可见处`)
-    // 12-03 晚减量：同屏可读的十来个（宽松到 8–16，窗口大小不同），同一句不同屏出现两次（两次取样都看）
+    // 12-03 晚减量：同屏可读的十来个（宽松到 7–16，窗口大小不同；1024 宽时右侧窄，九个左右），同一句不同屏出现两次（两次取样都看）
     for (const x of [a, b]) {
-      if (x.visible < 8 || x.visible > 16) problems.push(`同屏看得见的气泡 ${x.visible} 个（应在 8–16）`)
+      if (x.visible < 7 || x.visible > 16) problems.push(`同屏看得见的气泡 ${x.visible} 个（应在 7–16）`)
       if (x.dup > 0) problems.push(`同一句气泡同屏出现了两次（${x.dup} 处）`)
     }
     if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-5-wall.png` })
-    return `墙=${a.rows}行/动${moving}行/强调${a.seen}/${a.emph}/可见${a.visible}→${b.visible}/重复${a.dup + b.dup} 精修按钮=${actions ? `${actions.count}颗/${actions.rows}行/挤出${actions.overflow}` : '-'}`
+    const head = tops.length ? `线路=${[...new Set(tops.map((t) => t.route))].join('/')} 内容区=${[...new Set(tops.map((t) => t.content))].join('/')} ` : ''
+    return `${head}墙=${a.rows}行/动${moving}行/强调${a.seen}/${a.emph}/可见${a.visible}→${b.visible}/重复${a.dup + b.dup} 精修按钮=${actions ? `${actions.count}颗/${actions.rows}行/挤出${actions.overflow}` : '-'}`
   } finally {
     await ctx.close()
   }

@@ -205,11 +205,11 @@ function BubbleRow({ row, index, depth, speed, still }: { row: readonly Bubble[]
         </span>
       </span>
     ))
-  // 起始相位：打头那一条一进站就在可见处（往左走的行放得靠右些，停留得久；往右走的行靠左）
+  // 起始相位：打头那一条一进站就在可见处、避开两侧渐隐（往右走的行稍靠左，往左走的行稍靠右，停留得久）
   let motion: CSSProperties = {}
   if (geo && geo.loop > 0) {
     const duration = geo.loop / speed
-    const start = geo.view * (reverse ? 0.18 + 0.02 * (index % 4) : 0.34 + 0.02 * (index % 4))
+    const start = geo.view * (reverse ? 0.32 + 0.02 * (index % 4) : 0.36 + 0.02 * (index % 4))
     const phase = reverse ? start / geo.loop : (geo.loop - start) / geo.loop
     motion = {
       '--bubble-loop': `${geo.loop.toFixed(3)}px`,

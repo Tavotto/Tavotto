@@ -504,6 +504,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
         >
           <StoryHeading hRef={heading} lead={fmt(screen.lead)} rest={screen.rest ? fmt(screen.rest) : ''} keepWords={screen.connect} />
 
+          {/* 两个来源只有名称（12-03 晚减量：说明行去掉，用的是哪份示例在站名线路的结果行里） */}
           {screen.options === 'source' && (
             <ul className="mt-7 flex flex-col gap-2">
               <OptionRow
@@ -511,7 +512,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
                 onClick={() => pickSource('data')}
                 icon={<DataIcon />}
                 title={t('onboarding.story.data.optData')}
-                hint={t('onboarding.story.data.optDataHint', { name: STAGE_TABLE })}
                 data-story-option="data"
               />
               <OptionRow
@@ -519,7 +519,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
                 onClick={() => pickSource('script')}
                 icon={<ScriptIcon />}
                 title={t('onboarding.story.data.optScript')}
-                hint={t('onboarding.story.data.optScriptHint', { name: DEMO_FIGURE.script })}
                 data-story-option="script"
               />
             </ul>
@@ -708,6 +707,28 @@ function Route({ stations, station, finished, results }: { stations: readonly St
   const [bar, setBar] = useState<{ left: number; top: number; width: number } | null>(null)
   // 结果行整排出或整排不出：任一行在自己那段宽度里放不下（会被截成半个词）就整排都不出，不截字
   const [resultsFit, setResultsFit] = useState(true)
+  // 站名条是和品牌并在一行、还是另起一行：按它最宽的样子（每个站名都带对勾、都粗一档，量一份看不见的影子）定，
+  // 不按此刻这一站的样子定——窗口与语言不变时每一站排法都一样，切站时标题不跳（12-03 晚：英文 1280 下出图站一行、助手站两行）
+  const ghost = useRef<HTMLOListElement>(null)
+  const [ownLine, setOwnLine] = useState(false)
+  useLayoutEffect(() => {
+    const row = host.current?.parentElement
+    const decide = () => {
+      const brand = row?.firstElementChild as HTMLElement | null
+      const g = ghost.current
+      if (!row || !brand || !g || row.clientWidth === 0) return
+      const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0
+      setOwnLine(brand.offsetWidth + gap + g.scrollWidth > row.clientWidth)
+    }
+    decide()
+    const ro = typeof ResizeObserver === 'undefined' || !row ? null : new ResizeObserver(decide)
+    if (row) ro?.observe(row)
+    document.fonts?.addEventListener?.('loadingdone', decide)
+    return () => {
+      ro?.disconnect()
+      document.fonts?.removeEventListener?.('loadingdone', decide)
+    }
+  }, [stations])
   const cur = finished ? stations.length : stations.indexOf(station)
   const shown = (s: Station, i: number) => (i < cur ? (results[s] ?? null) : null)
   const key = stations.map((s, i) => shown(s, i) ?? '').join('|')
@@ -747,7 +768,24 @@ function Route({ stations, station, finished, results }: { stations: readonly St
     }
   }, [station, key, finished, stations]) // eslint-disable-line react-hooks/exhaustive-deps -- `shown` 每次渲染新建，它读的结果已折进 `key`
   return (
-    <ol ref={host} data-story-route={station} aria-label={t('onboarding.story.routeLabel')} className="relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-[1_1_auto] items-start pb-7 text-sm whitespace-nowrap">
+    <>
+    {/* 影子：每个站名都带对勾、都粗一档的样子，看不见、不占位，只用来量最宽时的天然宽度 */}
+    <ol ref={ghost} aria-hidden data-story-route-ghost="" className="pointer-events-none invisible absolute top-0 left-0 flex h-0 max-w-0 overflow-hidden text-sm whitespace-nowrap">
+      {stations.map((s, i) => (
+        <li key={s} className="flex items-center font-medium">
+          {i > 0 && <span className="mx-1.5 w-2" />}
+          <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} />
+          {t(STATION_LABEL[s])}
+        </li>
+      ))}
+    </ol>
+    <ol
+      ref={host}
+      data-story-route={station}
+      data-story-route-own-line={ownLine || undefined}
+      aria-label={t('onboarding.story.routeLabel')}
+      className={cn('relative mt-[9px] flex max-w-[36rem] min-w-[17.5rem] flex-[1_1_auto] items-start pb-7 text-sm whitespace-nowrap', ownLine && 'basis-full')}
+    >
       {stations.map((s, i) => {
         const past = i < cur
         const now = i === cur
@@ -780,6 +818,7 @@ function Route({ stations, station, finished, results }: { stations: readonly St
       })}
       {bar && <span aria-hidden data-story-route-bar="" className="absolute h-[1.5px] rounded-full bg-ink" style={{ left: bar.left, top: bar.top, width: bar.width }} />}
     </ol>
+    </>
   )
 }
 
@@ -842,7 +881,8 @@ function OptionRow({
   onClick: () => void
   icon: ReactNode
   title: ReactNode
-  hint: string
+  /** 名称下面的一句说明（精修站的图例位置有；第 1 站两个来源没有） */
+  hint?: string
   'data-story-option'?: string
 }) {
   return (
@@ -866,9 +906,11 @@ function OptionRow({
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-[3px]">
           <span className="text-lg leading-[1.35] font-medium text-ink">{title}</span>
-          <span title={hint} className="text-sm leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">
-            {hint}
-          </span>
+          {hint != null && (
+            <span title={hint} className="text-sm leading-[1.5] text-ink-3 [@media(max-height:720px)]:line-clamp-1">
+              {hint}
+            </span>
+          )}
         </span>
         <span
           aria-hidden

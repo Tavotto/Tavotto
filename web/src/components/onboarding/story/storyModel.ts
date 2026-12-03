@@ -251,7 +251,7 @@ export function screenOf(s: StoryState): Screen {
       return {
         ...base,
         lead: sk('data.lead'),
-        rest: sk('data.rest'),
+        rest: null,
         options: 'source',
         back: false,
         primary: { label: CONTINUE, disabled: s.source == null, pressed: false, action: 'leaveStart' },

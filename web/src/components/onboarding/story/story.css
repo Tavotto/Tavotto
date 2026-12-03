@@ -464,6 +464,9 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   /* 斜面墙四边渐隐：从边缘起到半透明、到全不透明两段 */
   --wall-fade-a: 6%;
   --wall-fade-b: 13%;
+  /* 左右两边的渐隐更宽（12-03 晚：减量后边缘被切的半截气泡更显眼），边缘不留可读的半截字 */
+  --wall-fade-xa: 20%;
+  --wall-fade-xb: 33%;
   --bubble-glow: rgba(232, 196, 130, 0.16);
   --bubble-ink: var(--color-ink);
   --bubble-ask-face: linear-gradient(180deg, #ffffff 0%, #fcf9f4 100%);
@@ -488,6 +491,8 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
     /* 深色下四边渐隐收窄约三成（暗角不压得太宽） */
     --wall-fade-a: 4%;
     --wall-fade-b: 9%;
+    --wall-fade-xa: 19%;
+    --wall-fade-xb: 32%;
     --bubble-glow: rgba(190, 140, 62, 0.09);
     --bubble-ask-face: linear-gradient(180deg, #38332c 0%, #302b25 100%);
     --bubble-skill-face: linear-gradient(180deg, #322d27 0%, #2b2722 100%);
@@ -507,6 +512,8 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
     /* 深色下四边渐隐收窄约三成（暗角不压得太宽） */
     --wall-fade-a: 4%;
     --wall-fade-b: 9%;
+    --wall-fade-xa: 19%;
+    --wall-fade-xb: 32%;
   --bubble-glow: rgba(190, 140, 62, 0.09);
   --bubble-ask-face: linear-gradient(180deg, #38332c 0%, #302b25 100%);
   --bubble-skill-face: linear-gradient(180deg, #322d27 0%, #2b2722 100%);
@@ -605,9 +612,9 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 .story-wall {
   perspective: 1500px;
   perspective-origin: 50% 40%;
-  -webkit-mask-image: linear-gradient(to right, transparent 0, rgb(0 0 0 / 0.5) var(--wall-fade-a), #000 var(--wall-fade-b), #000 calc(100% - var(--wall-fade-b)), rgb(0 0 0 / 0.5) calc(100% - var(--wall-fade-a)), transparent 100%), linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.5) var(--wall-fade-a), #000 var(--wall-fade-b), #000 calc(100% - var(--wall-fade-b)), rgb(0 0 0 / 0.5) calc(100% - var(--wall-fade-a)), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, transparent calc(var(--wall-fade-xa) * 0.85), rgb(0 0 0 / 0.2) var(--wall-fade-xa), #000 var(--wall-fade-xb), #000 calc(100% - var(--wall-fade-xb)), rgb(0 0 0 / 0.2) calc(100% - var(--wall-fade-xa)), transparent calc(100% - var(--wall-fade-xa) * 0.85), transparent 100%), linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.5) var(--wall-fade-a), #000 var(--wall-fade-b), #000 calc(100% - var(--wall-fade-b)), rgb(0 0 0 / 0.5) calc(100% - var(--wall-fade-a)), transparent 100%);
   -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(to right, transparent 0, rgb(0 0 0 / 0.5) var(--wall-fade-a), #000 var(--wall-fade-b), #000 calc(100% - var(--wall-fade-b)), rgb(0 0 0 / 0.5) calc(100% - var(--wall-fade-a)), transparent 100%), linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.5) var(--wall-fade-a), #000 var(--wall-fade-b), #000 calc(100% - var(--wall-fade-b)), rgb(0 0 0 / 0.5) calc(100% - var(--wall-fade-a)), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, transparent calc(var(--wall-fade-xa) * 0.85), rgb(0 0 0 / 0.2) var(--wall-fade-xa), #000 var(--wall-fade-xb), #000 calc(100% - var(--wall-fade-xb)), rgb(0 0 0 / 0.2) calc(100% - var(--wall-fade-xa)), transparent calc(100% - var(--wall-fade-xa) * 0.85), transparent 100%), linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.5) var(--wall-fade-a), #000 var(--wall-fade-b), #000 calc(100% - var(--wall-fade-b)), rgb(0 0 0 / 0.5) calc(100% - var(--wall-fade-a)), transparent 100%);
   mask-composite: intersect;
 }
 .story-wall-plane {

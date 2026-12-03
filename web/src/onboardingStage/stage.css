@@ -111,6 +111,37 @@ nav:has([data-rail]) [data-rail],
   display: none !important;
 }
 
+/* 数据站（moment 0 / A，12-03 晚减量）：画布这时是空的，标尺和空网格只是背景，压淡（浅色同样压；深色下面另有更低的一档） */
+:root[data-stage-moment='0'] [data-ruler],
+:root[data-stage-moment='A'] [data-ruler] {
+  opacity: 0.35;
+}
+:root[data-stage-moment='0'] [data-canvas-stage],
+:root[data-stage-moment='A'] [data-canvas-stage] {
+  opacity: 0.55;
+}
+
+/* 脚本路「打开并运行」那一站（moment S0）：素材抽屉里只留那份绘图脚本——「工具与配置脚本」一组、「没跑过」标签、
+   「项目里还没有图」那一行都不画（只在舞台里） */
+:root[data-stage-moment='S0'] section:has(> [data-script-group='infra']),
+:root[data-stage-moment='S0'] [data-script-note],
+:root[data-stage-moment='S0'] [data-asset-empty] {
+  display: none !important;
+}
+
+/* 数据路精修（moment C / D / E）：右栏只有「内容」那一行是这一步要用的，其余各行、「更多」「源文件」压淡（只压最外一层的行，不叠两层） */
+:root:is([data-stage-moment='C'], [data-stage-moment='D'], [data-stage-moment='E'])
+  [data-inspector-panel]
+  :is([data-row-grid], [data-prop]):not([data-prop='text']):not([data-prop='text'] *):not(:is([data-row-grid], [data-prop]) *),
+:root:is([data-stage-moment='C'], [data-stage-moment='D'], [data-stage-moment='E']) [data-inspector-panel] :is([data-summary-rows], [data-source-advanced]) {
+  opacity: 0.35;
+}
+
+/* 导出站（moment I / J）：这一步只关心「导出」按钮与结果；「检查」一组与「高级」压淡 */
+:root:is([data-stage-moment='I'], [data-stage-moment='J']) :is([data-export-group='checks'], [data-export-advanced]:not([data-export-group='checks'] *)) {
+  opacity: 0.35;
+}
+
 /* 深色下第 1 站：画布上那一整块空白纸面太刺眼，这一刻适度压淡（只在舞台里） */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light'])[data-stage-moment='0'] [data-canvas-stage],
