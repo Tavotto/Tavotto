@@ -24,6 +24,7 @@ import { premiumPageUrl } from '@/lib/brand'
 const FAILURE_CODES: ReadonlySet<string> = new Set([
   'invalid_code',
   'device_limit',
+  'device_cooldown',
   'revoked',
   'expired',
   'price_unavailable',

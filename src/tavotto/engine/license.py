@@ -75,6 +75,7 @@ PUBLIC_KEYS: dict[str, bytes] = {
 FAILURES: dict[str, bool] = {
     "invalid_code": False,
     "device_limit": False,
+    "device_cooldown": False,
     "revoked": False,
     "expired": False,
     "price_unavailable": False,
@@ -87,6 +88,7 @@ FAILURES: dict[str, bool] = {
 HTTP_STATUS: dict[str, int] = {
     "invalid_code": 400,
     "device_limit": 409,
+    "device_cooldown": 409,
     "revoked": 403,
     "expired": 403,
     "price_unavailable": 422,
@@ -435,9 +437,35 @@ def _usable(payload: dict, state: str, now: float) -> bool:
     )
 
 
+def _perpetual_of(payload: dict) -> dict | None:
+    """令牌的可选字段 `perpetual`（买断的永久本地权益，ADR 0230 §四）→ `{features, maint_until}`；没有 / 形状不对 = None，永不抛。"""
+    perp = payload.get("perpetual")
+    if not isinstance(perp, dict) or not _is_int(perp.get("maint_until")):
+        return None
+    feats = perp.get("features")
+    if not isinstance(feats, list) or not all(isinstance(f, str) for f in feats):
+        return None
+    return {
+        "features": sorted(f for f in feats if f in FEATURES),
+        "maint_until": perp["maint_until"],
+    }
+
+
+def _perpetual_usable(payload: dict, state: str) -> dict | None:
+    """买断这条成立路径（ADR 0230 §四，组件 `entitlement.check` 同一条规则）：设备是本机、状态不是 revoked，
+    不看 `exp`、`offline_until`，也不看状态是否为 expired。成立 → `_perpetual_of` 的结果。"""
+    if state == "revoked":
+        return None
+    mine = _device_hash()
+    if mine is None or payload["device"] != mine:
+        return None
+    return _perpetual_of(payload)
+
+
 def has(feature: str) -> bool:
     """**唯一的权益判断入口**（ADR 0193 §一：只许新功能模块调用，`test_license_callsites` 看护）。
-    签名有效、kid 已知、`device` 是本机、`now < offline_until`、`now < exp`、功能键在闭集且在令牌里。任何异常返回 False，绝不抛。"""
+    签名有效、kid 已知、`device` 是本机、`now < offline_until`、`now < exp`、功能键在闭集且在令牌里；
+    或者功能键在买断的 `perpetual.features` 里（`_perpetual_usable`，ADR 0230 §四）。任何异常返回 False，绝不抛。"""
     try:
         if feature not in FEATURES or not enabled():
             return False
@@ -445,7 +473,12 @@ def has(feature: str) -> bool:
         if env is None:
             return False
         payload = _open_token(env)
-        if payload is None or not _usable(payload, state, _now()):
+        if payload is None:
+            return False
+        perp = _perpetual_usable(payload, state)
+        if perp is not None and feature in perp["features"]:
+            return True
+        if not _usable(payload, state, _now()):
             return False
         return feature in payload["features"]
     except Exception:  # noqa: BLE001 — 授权判断永远不许把调用方带下水
@@ -524,7 +557,8 @@ def set_plate_name(name: object) -> dict:
 
 def status() -> dict:
     """给前端的摘要（**不联网**）；不含令牌原文与设备密钥。`state`：none / active / expired / revoked / lapsed（过了断网宽限或
-    令牌对不上，需要联网刷新）。创始会员另带 `founding: {no, since}`（吊销时没有）。"""
+    令牌对不上，需要联网刷新）/ perpetual（买断：在线服务已到期，本地功能永久可用）。创始会员另带 `founding: {no, since}`
+    （吊销时没有）；买断另带 `perpetual: {features, maint_until}`，这些键并进 `features`，`licensed` 为真（吊销时没有）。"""
     if not enabled():
         return {"enabled": False}
     out = {
@@ -559,6 +593,13 @@ def status() -> dict:
             out["state"] = "active"
             out["licensed"] = True
             out["features"] = sorted(f for f in payload["features"] if f in FEATURES)
+        perp = _perpetual_usable(payload, state)
+        if perp is not None:
+            out["perpetual"] = perp
+            out["licensed"] = True
+            out["features"] = sorted(set(out["features"]) | set(perp["features"]))
+            if out["state"] == "expired":
+                out["state"] = "perpetual"
         if state == "ok" and now >= payload["refresh_after"]:
             out["needs_refresh"] = True
     except Exception:  # noqa: BLE001 — 摘要出错就当没有授权
@@ -641,7 +682,9 @@ def _target() -> diagsend.Target:
 
 
 def _accept_token(raw: object, *, lid: str | None) -> dict:
-    """服务端给的令牌：验签、`device` 是本机、`lid` 对得上（刷新时）、没过期，才落盘。不合格 = `server`（契约漂移 / 被篡改）。"""
+    """服务端给的令牌：验签、`device` 是本机、`lid` 对得上（刷新时）、没过期，才落盘。不合格 = `server`（契约漂移 / 被篡改）。
+    买断（ADR 0230）在线期过后服务端照常签发、`exp` 已过：带非空 `perpetual.features` 的照收——在线期后重装 / 换机再激活、
+    长期断网后第一次刷新，都是靠这一张恢复永久本地功能。"""
     payload = _open_token(raw)
     mine = _device_hash()
     if (
@@ -649,7 +692,7 @@ def _accept_token(raw: object, *, lid: str | None) -> dict:
         or mine is None
         or payload["device"] != mine
         or (lid is not None and payload["lid"] != lid)
-        or _now() >= payload["exp"]
+        or (_now() >= payload["exp"] and not (_perpetual_of(payload) or {}).get("features"))
     ):
         raise _Failure("server")
     assert isinstance(raw, dict)
@@ -846,7 +889,7 @@ _READ_CACHE: dict[str, tuple[str, float, dict]] = {}
 
 
 def _tier_key(lookup_key: object) -> str:
-    """Stripe Price 的 lookup_key → 界面认的档名：year / season / sprint / other（创始年度也归 year，创始身份看令牌）。"""
+    """Stripe Price 的 lookup_key → 界面认的档名：year / season / sprint / perpetual（买断） / other（创始年度也归 year，创始身份看令牌）。"""
     k = lookup_key if isinstance(lookup_key, str) else ""
     if k.startswith(("founding_year_", "year_")):
         return "year"
@@ -854,6 +897,8 @@ def _tier_key(lookup_key: object) -> str:
         return "season"
     if k.startswith("sprint_30_"):
         return "sprint"
+    if k.startswith("perpetual_"):
+        return "perpetual"
     return "other"
 
 
@@ -886,7 +931,7 @@ def account() -> dict:
             return {"ok": False}
         dev = got.get("devices")
         ok = (
-            got.get("state") in ("active", "expired")
+            got.get("state") in ("active", "expired", "perpetual")
             and isinstance(got.get("tier"), str)
             and _is_int(got.get("term_days"))
             and got["term_days"] > 0
@@ -908,6 +953,8 @@ def account() -> dict:
             "paid_at": got["paid_at"],
             "exp": got["exp"],
         }
+        if got.get("kind") == "perpetual" and _is_int(got.get("maint_until")):
+            out["maint_until"] = got["maint_until"]  # 买断（ADR 0230）：维护期末；档名见 _tier_key
         _READ_CACHE["account"] = (payload["lid"], _now(), out)
         _log("me", "ok")
         return out

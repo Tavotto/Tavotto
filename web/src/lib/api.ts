@@ -11116,6 +11116,7 @@ export const fetchReviewUnread = () => jsonFetch<ReviewUnread>('/api/review/unre
 export type LicenseFailureCode =
   | 'invalid_code'
   | 'device_limit'
+  | 'device_cooldown'
   | 'revoked'
   | 'expired'
   | 'price_unavailable'
@@ -11124,7 +11125,8 @@ export type LicenseFailureCode =
   | 'server'
   | 'client_error'
 
-export type LicenseState = 'none' | 'active' | 'expired' | 'revoked' | 'lapsed'
+/** `perpetual` = 买断：在线服务已到期、本地功能永久可用（ADR 0230） */
+export type LicenseState = 'none' | 'active' | 'expired' | 'revoked' | 'lapsed' | 'perpetual'
 
 export type LicenseStatus =
   | { enabled: false }
@@ -11140,6 +11142,8 @@ export type LicenseStatus =
       needs_refresh: boolean
       /** 创始会员（令牌里签了席位号）：永久身份，过期也在，吊销时没有；常规授权没有这个键 */
       founding?: { no: number; since: number; /** 刻在铭牌上的名字（只存本机；没刻 = 空串） */ name: string }
+      /** 买断（ADR 0230）：永久可用的本地功能键与维护期末（UTC 秒）；通行证没有这个键，吊销时也没有 */
+      perpetual?: { features: string[]; maint_until: number }
     }
 
 const licenseBody = (body?: unknown): RequestInit => ({
@@ -11164,7 +11168,15 @@ export const licenseCheckout = (lookupKey: string, locale: string, renew = false
  * `devices` 是这份授权的设备名额，`paid_at` / `exp` 是秒。拿不到 = 这几行不显示。
  */
 export type LicenseAccount =
-  | { ok: true; tier: { key: string; term_days: number }; devices: { used: number; limit: number }; paid_at: number; exp: number }
+  | {
+      ok: true
+      tier: { key: string; term_days: number }
+      devices: { used: number; limit: number }
+      paid_at: number
+      exp: number
+      /** 买断（`tier.key === 'perpetual'`）的维护期末，UTC 秒 */
+      maint_until?: number
+    }
   | { ok: false }
 export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license/account')
 
