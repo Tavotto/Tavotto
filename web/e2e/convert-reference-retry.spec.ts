@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { expect, test } from './fixtures'
+import { COMPLETED_ONBOARDING, expect, test } from './fixtures'
 
 // Real built UI and project import; deterministic model responses at the HTTP
 // boundary. API reference validation and actual model runs have separate gates.
@@ -11,10 +11,9 @@ test('转换缺少输入：确认前不发送参考，更正错误路径后能�
   writeFileSync(path.join(root, 'plot.R'), 'plot(1:3)\n')
   writeFileSync(path.join(root, 'colors.csv'), '1,0,0\n0,1,0\n')
   const posts: Record<string, unknown>[] = []
-  await page.addInitScript(() => localStorage.setItem('tavotto.onboarding', JSON.stringify({
-    status: 'completed', currentStep: null, completedSteps: [], skippedSteps: [], hintSeen: {},
-    startedAt: 1, completedAt: 2, tutorialProjectId: null, tutorialDocumentId: null, pausedBy: null,
-  })))
+  // 老手（新手引导走完过）：完整、合法的一格（带 schemaVersion 与当前流程版本，取 fixtures 的常量）。
+  // 以前这格缺 schemaVersion，读回来是「新手态」，用例靠点掉首启欢迎页才走得下去（ADR 0229 换成新引导后点不到了）
+  await page.addInitScript((blob) => localStorage.setItem('tavotto.onboarding', blob), COMPLETED_ONBOARDING)
   // 转换前现在会先看有没有可用的 AI（没有就先打开「连接 AI」、不发请求）；CI 机器没装任何 CLI，
   // 所以这里把 capabilities 换成「有一个已连接的 Codex」，本用例测的是参考文件重试，不是连接流程
   await page.route('**/api/ai/capabilities*', async (route) => {
@@ -54,8 +53,7 @@ test('转换缺少输入：确认前不发送参考，更正错误路径后能�
     await zone.dispatchEvent('drop', { dataTransfer: dt })
     const card = page.locator('[data-foreign-card="r"]')
     await expect(card).toBeVisible()
-    await page.getByRole('button', { name: '直接进入工作台', exact: true }).click()
-    await card.locator('[data-foreign-start]').click()
+      await card.locator('[data-foreign-start]').click()
     const input = card.locator('[data-convert-references]')
     await expect(input).toBeVisible()
     await input.fill('missing.csv')

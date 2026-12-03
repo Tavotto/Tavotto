@@ -30,6 +30,21 @@ describe('e2e 的 onboarding flowVersion', () => {
     }
     expect(offenders).toEqual([])
   })
+
+  // #2564：两条转换用例自己写了一格没有 schemaVersion / flowVersion 的 onboarding 状态——上面那条只认「写了数字字面量」，
+  // 没写版本号的那格照样漏过去；读回来是新手态，首启的引导盖住页面，用例只能靠点掉欢迎页往下走，换成新引导后整条超时
+  it('自己写 tavotto.onboarding 的 e2e 文件：要么用 fixtures 的 COMPLETED_ONBOARDING，要么那格带 schemaVersion 与 ONBOARDING_FLOW_VERSION', () => {
+    const offenders: string[] = []
+    for (const f of readdirSync(E2E_DIR)) {
+      if (!/\.ts$/.test(f) || f === 'fixtures.ts') continue
+      const src = readFileSync(path.join(E2E_DIR, f), 'utf-8')
+      if (!/setItem\(\s*['"]tavotto\.onboarding['"]/.test(src)) continue
+      const viaConstant = src.includes('COMPLETED_ONBOARDING')
+      const ownBlob = src.includes('schemaVersion') && src.includes('ONBOARDING_FLOW_VERSION')
+      if (!viaConstant && !ownBlob) offenders.push(f)
+    }
+    expect(offenders).toEqual([])
+  })
 })
 
 describe('e2e 默认把动画卡提示记成学会了（ADR 0177）', () => {
