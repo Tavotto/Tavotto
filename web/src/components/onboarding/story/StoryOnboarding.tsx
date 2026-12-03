@@ -624,7 +624,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
 
         {/* 滚动档：内容区底部、固定底栏之上一小段与底色一致的渐隐，表明下面还有内容（不是被底栏切掉） */}
         {fit.on && fit.scroll && (
-          <div aria-hidden data-story-fit-fade="" className="pointer-events-none relative z-10 -mt-6 h-6 shrink-0" style={{ background: 'linear-gradient(to top, var(--color-bg), transparent)' }} />
+          <div aria-hidden data-story-fit-fade="" className="pointer-events-none relative -mt-6 h-6 shrink-0" style={{ background: 'linear-gradient(to top, var(--color-bg), transparent)' }} />
         )}
 
         {/* 最底一行：左边「跳过，直接进入工作台」，右边（助手站）「示例播放中 / 重播示例」，同一基线左右对位 */}
