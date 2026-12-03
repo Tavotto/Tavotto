@@ -5659,7 +5659,7 @@ export interface AiCapabilities {
   taf_enabled?: boolean
   /** 「从数据到图」v2 的开关（`ai.data_figure.enabled`，缺省跟随 `ai.taf.enabled`）；首页 / 工作台的数据入口只认它。老后端没有，缺省 = 关 */
   data_figure_enabled?: boolean
-  /** 数据页的「反馈这次出图」入口（`ai.data_figure.feedback`，默认关；ADR 0231）；老后端没有，缺省 = 关 */
+  /** 数据页的「反馈绘图问题」入口（`ai.data_figure.feedback`，默认关；ADR 0231）；老后端没有，缺省 = 关 */
   data_feedback_available?: boolean
   /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
   change_plan_enabled?: boolean

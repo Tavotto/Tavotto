@@ -110,7 +110,7 @@ order: 170
 - 看护：`diagnostics/detail.test.ts`、`DiagnosticsSendDialog.test.tsx`「诊断包扩充」一组。
 
 
-## 数据页的「反馈这次出图」入口（ADR 0231 一期）
+## 数据页的「反馈绘图问题」入口（ADR 0231 一期）
 
 `components/datastudio/DataFeedbackLink.tsx`：行内文字按钮（与「仍然绘图」「取消」同一种：无底色块、无图标、`h-6` 圆角、灰字悬停变深，不用手型光标），文案 `ai:dataFigureV2.feedback.entry`。
 挂两处且**都在已有的一行里、不新增行也不撑高**：失败 / 画不出的那一句（`DataDraft` 的 `Line withFeedback`：`phase === 'failed'` 与 `nothing`）、候选图下方「为什么推荐」那一行的行末（`CandidateStage`，那一行是图下唯一一行单行说明，入口 `shrink-0` 靠右，文字 `min-w-0 flex-1` 先让）。

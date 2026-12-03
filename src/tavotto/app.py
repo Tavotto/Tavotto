@@ -18369,7 +18369,7 @@ def api_ai_capabilities():
             "data_figure_enabled": engine_ai_data_gate.enabled(),
             # 「让 AI 整理数据」此刻能不能用（ADR 0215 接线第 3 期）：两道开关都开且有整理能用的连接才 true；只有布尔，不透露连接的任何信息
             "data_prepare_available": _data_prepare_available(),
-            # 数据页的「反馈这次出图」入口与诊断包的数据出图一节（ADR 0231 一期；`ai.data_figure.feedback`，默认关）
+            # 数据页的「反馈绘图问题」入口与诊断包的数据出图一节（ADR 0231 一期；`ai.data_figure.feedback`，默认关）
             "data_feedback_available": engine_ai_data_gate.feedback_enabled(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),

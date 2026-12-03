@@ -15,14 +15,14 @@ import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { CandidateStage, useDrawingLine } from './CandidateStage'
 import { useConnectAiWatch } from './useConnectAi'
-import { DataFeedbackLink } from './DataFeedbackLink'
+import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
 import { usePrepareAvailable } from './usePrepareAvailable'
 
 /** 正文字号、左对齐、没有底色块和图标的一句话（失败 / 说明都用它） */
 function Line({ children, anchor, withFeedback }: { children: React.ReactNode; anchor?: string; withFeedback?: boolean }) {
-  // 失败 / 画不出的那一行：行末多一个行内的「反馈这次出图」（开关关着时不渲染，行与原来逐像素相同）
+  // 失败 / 画不出的那一行：行末多一个行内的「反馈绘图问题」（开关关着时不渲染，行与原来逐像素相同）
   if (withFeedback)
     return (
       <p {...(anchor ? { [anchor]: '' } : {})} className="flex items-baseline justify-center gap-2.5 text-base text-ink">
@@ -277,10 +277,11 @@ export function DataDraft() {
             type="button"
             data-studio-draw-anyway
             onClick={() => useDataFigureStore.getState().drawAnyway()}
-            className="-my-0.5 h-6 shrink-0 rounded-full px-2.5 text-sm text-ink-2 outline-none hover:bg-surface-hover hover:text-ink focus-visible:focus-ring"
+            className={cn('-my-0.5', INLINE_TEXT_BUTTON)}
           >
             {t('dataFigureV2.nothing.drawAnyway')}
           </button>
+          <DataFeedbackLink />
         </p>
       ) : (
         <Line anchor="data-studio-nothing" withFeedback>

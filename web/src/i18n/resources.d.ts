@@ -652,7 +652,7 @@ export default interface Resources {
         "sem": "标准误"
       },
       "feedback": {
-        "entry": "反馈这次出图"
+        "entry": "反馈绘图问题"
       },
       "list": {
         "empty": "这个文件夹里没找到数据文件。",
@@ -3751,7 +3751,7 @@ export default interface Resources {
             "detail_console": "界面控制台的最近报错与警告",
             "detail_corrupt_sessions": "会话损坏副本的内容（你勾选了）",
             "detail_crash_reports": "系统崩溃报告（你勾选了）",
-            "detail_data_figure": "数据出图的这次尝试：列名、各列的类型与统计、结果代码",
+            "detail_data_figure": "数据出图的结果摘要（列名、各列的类型与统计、结果状态；不含单元格内容）",
             "detail_display": "显示环境（缩放、窗口、语言、主题）",
             "detail_errors": "报错原文与完整调用栈（引擎、渲染进程、界面）",
             "detail_logs": "应用 / sidecar / 渲染进程日志的末尾（原文）",

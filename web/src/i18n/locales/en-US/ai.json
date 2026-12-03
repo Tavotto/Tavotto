@@ -719,7 +719,7 @@
       "drawAnyway": "Draw anyway"
     },
     "feedback": {
-      "entry": "Report this result"
+      "entry": "Report a plotting problem"
     },
     "problem": {
       "retry": "Try again",

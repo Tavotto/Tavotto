@@ -487,7 +487,7 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
 
 ## 数据出图一节 `detail-data-figure.json`（ADR 0231 一期；子开关 `ai.data_figure.feedback`，默认关，bundle schema 20）
 
-数据页「反馈这次出图」的后端取材：`engine/datafigfeedback.py` 在**进程内存**里按「项目 + 表」覆盖写最近一次出图尝试（每项目最近 8 张表、最多 16 个项目、LRU；不写盘、不进日志、一期没有任何出站），
+数据页「反馈绘图问题」的后端取材：`engine/datafigfeedback.py` 在**进程内存**里按「项目 + 表」覆盖写最近一次出图尝试（每项目最近 8 张表、最多 16 个项目、LRU；不写盘、不进日志、一期没有任何出站），
 写入点三处：`ai_data_propose._propose` 的 `remember` 收口（nothing / ask / candidates）、`app._data_figure_commit_run` 的采用结局（`_note_data_feedback_commit`，去重的重发不记）、
 `ai_data_prepare_session._finish_round` 的整理失败 / 取消。`collect_data_figure` 把它交给发送包（**只发送路径**，导出包没有；开关关着或没有尝试就不出这个文件）。
 

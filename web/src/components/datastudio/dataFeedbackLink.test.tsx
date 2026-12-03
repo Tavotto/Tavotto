@@ -1,5 +1,5 @@
 /**
- * 数据页的「反馈这次出图」入口（ADR 0231 一期）：后端开关（能力字段 `data_feedback_available`）与「发送问题反馈」都开着才出现；
+ * 数据页的「反馈绘图问题」入口（ADR 0231 一期）：后端开关（能力字段 `data_feedback_available`）与「发送问题反馈」都开着才出现；
  * 点它只打开现有的发送确认框，不预选任何东西。接口全 mock，不发网络请求。
  */
 import { act } from 'react'
@@ -9,7 +9,7 @@ import { i18n } from '@/i18n'
 import { fetchAiCapabilities } from '@/lib/api'
 import { useAiStore } from '@/store/aiStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
-import { DataFeedbackLink } from './DataFeedbackLink'
+import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { resetDataFeedbackProbe } from './useDataFeedbackAvailable'
 
 declare global {
@@ -90,5 +90,16 @@ describe('DataFeedbackLink', () => {
     await mount()
     const cls = q()!.className
     expect(cls).not.toMatch(/cursor-pointer|border-l|bg-warn|bg-amber|bg-yellow/)
+  })
+
+  it('与「仍然绘图」共用同一组行内按钮 class（不换行、不被挤走）；结果行右端的 flush 才带 -mr-2.5', async () => {
+    caps.mockResolvedValue({ data_feedback_available: true } as never)
+    await mount()
+    const cls = q()!.className.split(/\s+/)
+    for (const c of INLINE_TEXT_BUTTON.split(/\s+/)) expect(cls).toContain(c)
+    expect(INLINE_TEXT_BUTTON).toMatch(/whitespace-nowrap/)
+    expect(cls).not.toContain('-mr-2.5')
+    await act(async () => root.render(<DataFeedbackLink flush />))
+    expect(q()!.className.split(/\s+/)).toContain('-mr-2.5')
   })
 })

@@ -1702,7 +1702,7 @@
           "manifest": "Bundle version notes",
           "readme": "Readme inside the bundle",
           "other": "Other diagnostic files",
-          "detail_data_figure": "Your latest data-to-figure attempt: column names, each column's type and counts, result codes",
+          "detail_data_figure": "Data-to-figure result summary (column names, each column's type and counts, result status; no cell contents)",
           "detail_errors": "Error messages with full stack traces (engine, render process, interface)",
           "detail_logs": "Tails of the app, sidecar and render-process logs (verbatim)",
           "detail_state": "Session state files (with a list of corrupted copies)",

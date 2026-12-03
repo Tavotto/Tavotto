@@ -12,7 +12,7 @@ export function resetDataFeedbackProbe(): void {
 }
 
 /**
- * 「反馈这次出图」入口此刻该不该出现（ADR 0231 一期；后端 `ai.data_figure.feedback`，默认关，能力字段 `data_feedback_available`）。
+ * 「反馈绘图问题」入口此刻该不该出现（ADR 0231 一期；后端 `ai.data_figure.feedback`，默认关，能力字段 `data_feedback_available`）。
  * 助手面板已经探测过就直接用它的结果；否则问一次能力接口。老后端 / 读不到 = 关，不报错。
  */
 export function useDataFeedbackAvailable(): boolean {
