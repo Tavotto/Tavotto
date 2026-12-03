@@ -337,7 +337,11 @@ order: 160
   marker / 约束剥掉偷偷继续。加一条 reason 就要在 ADR §三的「下一步」表与前端文案里说清用户该做什么。
 - **`-r` / `-c` 只在项目根内有界跟进**（`MAX_DECL_FILES`；resolve 后仍在根下，软链接跳出去算越界）；缺失 / 越界 /
   环 / 超限各是一条 unsupported **留在引用它的那一行的位置**，不是忽略；读不了 / 超过 `MAX_DECL_BYTES` 的文件是
-  `unreadable`（不是空）。被 include 的条目归引用它的组；同一文件按 (文件, 组, kind) 只读一次——换组或换成约束再
+  `unreadable`（不是空）。**脚本的 PEP 723 上限的主语是注释行**：块只能写在行首 `#` 的注释里，所以脚本只取注释行
+  （`scanbudget.read_regular_comment_lines`，流式、同一套打开纪律），`MAX_DECL_BYTES` 限的是注释行、整份脚本另有
+  `MAX_SCRIPT_SCAN_BYTES`——内嵌几十 MB 数据字面量的脚本不是「声明读不了」（TVD-AJB2：被判 `blocked` 且没有出路）。
+  只在准备 / 依赖门这条路上：导入即扫描（`no_follow`）有自己的预算，超大脚本照旧在 `fstat` 就拒、不整份读。
+  被 include 的条目归引用它的组；同一文件按 (文件, 组, kind) 只读一次——换组或换成约束再
   include 是另一份条目。
 - **组与默认选中**：文件组 id = 相对项目根的路径；pyproject 的是 `pyproject.toml:<段>`；脚本的 PEP 723 是
   `pep723:<脚本>`。默认只选任何层级的 `requirements.txt`、pyproject 主依赖、PEP 723（`default_group`）；其余组

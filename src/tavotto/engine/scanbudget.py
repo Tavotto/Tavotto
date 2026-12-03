@@ -315,21 +315,9 @@ def _contained_lexical(base, parts: tuple[str, ...]) -> str:
     return cur
 
 
-def read_regular_text(
-    base,
-    *parts: str,
-    no_follow: bool = False,
-    max_bytes: int | None = MAX_FILE_BYTES,
-    python_source: bool = False,
-) -> str:
-    """读一个文件的文本：只认**普通文件**、有字节上限、绝不阻塞在 FIFO 上；读不了一律 `OSError`。
-
-    导入即扫描里「读用户项目里的文件」的唯一读法（环境线索文件与依赖声明共用，不另造第二套）。
-    `no_follow=True`：`base`（已 realpath、钉在项目内的目录）之下的每一级都先 `lstat`，符号链接 /
-    Windows 路径替身（junction 等）不探目标；打开用 `O_NOFOLLOW`（有的平台）并在打开后 `fstat` 复核
-    仍是普通文件。这是元数据先行的防御，不声称对并发替换有原子保证。默认形态保持跟随用户自己的符号
-    链接（准备 / 依赖门），但同样只读普通文件、有上限。`max_bytes=None` = 不设字节上限（仍只认普通文件）。
-    """
+def _open_regular(base, parts: tuple[str, ...], *, no_follow: bool) -> int:
+    """`read_regular_text` / `read_regular_comment_lines` 共用的打开：路径守卫、no_follow 下逐级 `lstat`、
+    非阻塞只读。回 fd（调用方 `fstat` 复核是普通文件并负责关闭）。"""
     safe = _contained_lexical(base, parts)
     if no_follow:
         # 逐级 lstat：层级全从守卫过的 `safe` 往上取 dirname（不拿 base / parts 原串重拼）
@@ -348,7 +336,25 @@ def read_regular_text(
     flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0)
     if no_follow:
         flags |= getattr(os, "O_NOFOLLOW", 0)
-    fd = os.open(safe, flags)
+    return os.open(safe, flags)
+
+
+def read_regular_text(
+    base,
+    *parts: str,
+    no_follow: bool = False,
+    max_bytes: int | None = MAX_FILE_BYTES,
+    python_source: bool = False,
+) -> str:
+    """读一个文件的文本：只认**普通文件**、有字节上限、绝不阻塞在 FIFO 上；读不了一律 `OSError`。
+
+    导入即扫描里「读用户项目里的文件」的唯一读法（环境线索文件与依赖声明共用，不另造第二套）。
+    `no_follow=True`：`base`（已 realpath、钉在项目内的目录）之下的每一级都先 `lstat`，符号链接 /
+    Windows 路径替身（junction 等）不探目标；打开用 `O_NOFOLLOW`（有的平台）并在打开后 `fstat` 复核
+    仍是普通文件。这是元数据先行的防御，不声称对并发替换有原子保证。默认形态保持跟随用户自己的符号
+    链接（准备 / 依赖门），但同样只读普通文件、有上限。`max_bytes=None` = 不设字节上限（仍只认普通文件）。
+    """
+    fd = _open_regular(base, parts, no_follow=no_follow)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode) or (max_bytes is not None and st.st_size > max_bytes):
@@ -374,6 +380,60 @@ def read_regular_text(
         except (SyntaxError, UnicodeDecodeError, LookupError) as exc:
             raise OSError(f"source decode failed: {type(exc).__name__}") from exc
     return data.decode("utf-8", errors="replace")
+
+
+def read_regular_comment_lines(
+    base,
+    *parts: str,
+    no_follow: bool = False,
+    max_bytes: int = MAX_FILE_BYTES,
+    max_scan_bytes: int,
+) -> str:
+    """只取一个文件里**行首是 `#` 的行**的文本（给「元数据写在注释块里」的读法用：PEP 723）。
+
+    与 `read_regular_text` 同一套打开纪律（普通文件、路径守卫、`no_follow`、不阻塞在 FIFO 上），区别在上限的主语：
+    `max_bytes` 限的是**留下来的注释行**字节数，不是文件大小——脚本里内嵌几十 MB 数据字面量是常态，那不等于
+    「声明读不了」。文件按块流式读，内存只随留下的注释行增长；`max_scan_bytes` 是整份文件的扫描上限（墙钟兜底）。
+    注释行原样保留（含行尾）；相邻两段注释行之间的非注释行折成**一个空行**，所以「连续的注释行」这个关系与原文
+    逐字相同，行号不保留。超过任一上限 / 读不了一律 `OSError`。
+    """
+    fd = _open_regular(base, parts, no_follow=no_follow)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode) or st.st_size > max_scan_bytes:
+            raise OSError("not a bounded regular file")
+        kept: list[bytes] = []
+        kept_bytes = scanned = 0
+        line_start, keeping, gap = True, False, False
+        while True:
+            chunk = os.read(fd, 1024 * 1024)
+            if not chunk:
+                break
+            scanned += len(chunk)
+            if scanned > max_scan_bytes:  # 打开之后又长大了：同样不读
+                raise OSError("file grew past the limit")
+            pos = 0
+            while pos < len(chunk):
+                if line_start:
+                    line_start = False
+                    keeping = chunk[pos] == 0x23  # b"#"
+                    if not keeping:
+                        gap = True
+                    elif gap:
+                        kept.append(b"\n")
+                        gap = False
+                newline = chunk.find(b"\n", pos)
+                end = len(chunk) if newline < 0 else newline + 1
+                if keeping:
+                    kept_bytes += end - pos
+                    if kept_bytes > max_bytes:
+                        raise OSError("comment lines exceed the limit")
+                    kept.append(chunk[pos:end])
+                pos = end
+                line_start = newline >= 0
+    finally:
+        os.close(fd)
+    return b"".join(kept).decode("utf-8", errors="replace")
 
 
 def is_placeholder(st) -> bool:

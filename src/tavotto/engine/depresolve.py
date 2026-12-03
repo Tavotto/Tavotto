@@ -362,6 +362,9 @@ PYPROJECT_NAME = "pyproject.toml"
 #: 文件不该让渲染错误响应卡住（这段代码跑在**出错响应**那条路上）。
 MAX_DECL_FILES = 12
 MAX_DECL_BYTES = 512 * 1024
+#: 找脚本的 PEP 723 块时整份脚本最多扫多少字节。`MAX_DECL_BYTES` 在脚本上限的是**注释行**（块只能写在注释里），
+#: 不是脚本大小：内嵌几十 MB 数据字面量的脚本不是「声明读不了」（TVD-AJB2：78 MB 的脚本被判 blocked、没有出路）。
+MAX_SCRIPT_SCAN_BYTES = 512 * 1024 * 1024
 
 
 #: 项目标志：声明文件的向上遍历到最近的含其一的目录为止（含该目录）。ADR 0061 修订（2026-10-21）
@@ -476,22 +479,31 @@ def _read_text(path: Path) -> str:
     return text or ""
 
 
-def _read_declaration(path: Path, *, no_follow_root: Path | None = None) -> tuple[str | None, str]:
+def _read_declaration(
+    path: Path, *, no_follow_root: Path | None = None, comment_lines: bool = False
+) -> tuple[str | None, str]:
     """无损读法用的：回 `(文本, "")` 或 `(None, 原因)`——读不了不是「没有依赖」。
 
-    读法唯一出处 `scanbudget.read_regular_text`：只认普通文件、有 `MAX_DECL_BYTES` 上限、不阻塞在 FIFO 上。
+    读法出处 `scanbudget.read_regular_text`（声明文件）/ `read_regular_comment_lines`（脚本，见下）：只认普通文件、
+    有 `MAX_DECL_BYTES` 上限、不阻塞在 FIFO 上。
     `no_follow_root`（导入即扫描传，已 realpath 的项目根）：根之下每一级先 `lstat`，符号链接 / 路径替身
-    不探目标（UNC 目标会触发 SMB 访问）；默认形态（准备 / 依赖门）仍跟随用户自己的符号链接。"""
+    不探目标（UNC 目标会触发 SMB 访问）；默认形态（准备 / 依赖门）仍跟随用户自己的符号链接。
+    `comment_lines`（准备 / 依赖门读脚本的 PEP 723 时传；导入即扫描不传）：只取行首 `#` 的行（`scanbudget.read_regular_comment_lines`，同一套打开
+    纪律），`MAX_DECL_BYTES` 限注释行、整份脚本另有 `MAX_SCRIPT_SCAN_BYTES`——脚本大不等于声明读不了。"""
+    if comment_lines:
+        limits: dict = {"max_bytes": MAX_DECL_BYTES, "max_scan_bytes": MAX_SCRIPT_SCAN_BYTES}
+        reader = scanbudget.read_regular_comment_lines
+    else:
+        limits = {"max_bytes": MAX_DECL_BYTES}
+        reader = scanbudget.read_regular_text
     try:
         if no_follow_root is not None:
             rel = _lexical_rel(no_follow_root, path)
             if rel is None:
                 return None, "outside project root"
-            text = scanbudget.read_regular_text(
-                no_follow_root, *rel, no_follow=True, max_bytes=MAX_DECL_BYTES
-            )
+            text = reader(no_follow_root, *rel, no_follow=True, **limits)
         else:
-            text = scanbudget.read_regular_text(path.parent, path.name, max_bytes=MAX_DECL_BYTES)
+            text = reader(path.parent, path.name, **limits)
         return text, ""
     except OSError as exc:
         return None, str(exc)[:200]
@@ -1186,8 +1198,12 @@ class _Walk:
         """no_follow 下这个路径是不是被拒读（链接 / 替身 / 根外）。先于任何 resolve / stat 调用。"""
         return self.no_follow and not self.inside(path)
 
-    def read(self, path: Path) -> tuple[str | None, str]:
-        return _read_declaration(path, no_follow_root=self.root_real if self.no_follow else None)
+    def read(self, path: Path, *, comment_lines: bool = False) -> tuple[str | None, str]:
+        return _read_declaration(
+            path,
+            no_follow_root=self.root_real if self.no_follow else None,
+            comment_lines=comment_lines,
+        )
 
 
 def _read_declaration_file(
@@ -1317,7 +1333,9 @@ def declared_intents(
                 and walk.inside(Path(safe_script))
                 and os.path.isfile(safe_script)
             ):
-                text, why = walk.read(Path(safe_script))
+                # PEP 723 块只能写在注释行里：只取注释行，脚本里内嵌的大数据不算进声明上限。导入即扫描
+                # （no_follow）不走这条——它有自己的字节 / 时间预算，超大脚本照旧在 fstat 就拒、不整份读
+                text, why = walk.read(Path(safe_script), comment_lines=not walk.no_follow)
                 rel = Path(script).as_posix()
                 if text is None:
                     out.append(
