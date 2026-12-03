@@ -3140,8 +3140,15 @@ def default_candidates(
     role_info = {
         "x": roles.x_ord,
         "y": list(roles.ys),
-        "group": roles.cats[0] if roles.cats else None,
-        "facet": roles.cats[1] if len(roles.cats) == 2 else None,
+        # 比较类图没有有序横轴时 `group` 历来是 `cats[0]`（类别横轴那一列）。例外：点名的文字类别横轴（`cats[0]`）+ 水平很多的分组列（`roles.subset`，
+        # 在 `cats[1]`）——`group` 报分组列、`facet` 空：`group_levels.column` 就是它，前端按 `effectiveGroupOf(answers, roles) === group_levels.column`
+        # 判「显示」行该不该出现，两处口径必须一致（类别横轴那一列仍由每个备选的 `x` 给）
+        "group": roles.subset
+        if roles.subset is not None and roles.cats and roles.cats[0] != roles.subset
+        else (roles.cats[0] if roles.cats else None),
+        "facet": None
+        if roles.subset is not None and roles.cats and roles.cats[0] != roles.subset
+        else (roles.cats[1] if len(roles.cats) == 2 else None),
         "unit": unit,
         "options": {k: list(v) for k, v in roles.options.items()},
         # 「把列当分组」：`y` 就是被当分组的那几列（与每个备选实际画的列一致），没有横轴、没有分组；只有这时才多这一项（其余响应逐字不变）

@@ -229,3 +229,32 @@ def test_the_panel_can_leave_the_unusable_text_x_by_choosing_none_or_another_col
     assert run({"x": "none"})["kind"] == "candidates"
     assert run({"x": "slot"})["kind"] == "candidates"
     assert run({"group": "kind"})["reasons"] == ["x_not_categorical"]
+
+
+# =========================================================================== 文字类别横轴 + 取值很多的颜色分组：roles 与 group_levels 口径一致（Codex P2）
+def test_roles_group_points_at_the_subset_column_when_a_text_x_is_the_category_axis(tmp_path):
+    """建议 `x = kind`（文字类别横轴）+ `group = param`（24 个水平，按子集画）：响应里 `roles.group` 必须就是 `group_levels.column`（`param`），
+    否则前端按 `effectiveGroupOf(answers, roles) === group_levels.column` 判「显示」行该不该出现，会把它藏起来。横轴列仍是 `kind`（备选的 x），不是 `roles.x`（有序横轴，没有）。"""
+    _ans, out = _plot(
+        tmp_path, {"y": ["value"], "x": "kind", "x_kind": "measure", "group": "param"}
+    )
+    assert out["group_levels"]["column"] == "param" and out["group_levels"]["status"] == "subset"
+    assert out["roles"]["group"] == out["group_levels"]["column"]
+    assert out["roles"]["x"] is None
+    assert _shapes(out)[0] == ("points_mean", "kind", "param")  # 画的仍是 x = kind、颜色 = param
+
+
+def test_user_choice_of_levels_keeps_the_suggested_text_x(tmp_path):
+    """右栏改选取值发出的请求只有 `{group, group_keep}`（没有 x）：建议的文字横轴由 `merge_suggested` 补回，图仍是 x = kind、颜色 = param、只画所选水平。"""
+    f = _param_table(tmp_path)
+    values = adf.inspect_data_source(f / "t.csv", None, v2=True)
+    sug = P.suggested_answers(
+        values, {"y": ["value"], "x": "kind", "x_kind": "measure", "group": "param"}
+    )
+    explicit = {"group": "param", "group_keep": ["param_01", "param_04"]}
+    ans = {**explicit, **P.merge_suggested(explicit, sug)}
+    out = P.propose(f.parent, project="p", folder="g", render="lazy", understand=False, answers=ans)
+    assert out["kind"] == "candidates"
+    assert _shapes(out)[0] == ("points_mean", "kind", "param")
+    assert sorted(out["group_levels"]["keep"]) == ["param_01", "param_04"]
+    assert out["roles"]["group"] == "param"

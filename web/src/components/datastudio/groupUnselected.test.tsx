@@ -96,6 +96,19 @@ describe('nothing + group_units_differ（先请用户选取值）', () => {
     expect(propose.mock.calls[0]![0].answers).toEqual({ group: 'param', group_keep: ['param_02'] })
   })
 
+  it('文字类别横轴 + 水平很多的分组（建议带来、answers 为空）：后端 roles.group 与 group_levels.column 同为分组列，「显示」行出现；口径不一致时才会被藏起来', async () => {
+    const textXRoles = { ...roles, x: null, group: 'param', options: { x: [], y: ['value'], group: ['kind', 'param'] } }
+    seed({ nothingReasons: ['group_units_differ'], roles: textXRoles as never, groupLevels: unselected(), answers: {} })
+    await mount(<DataPanel />)
+    expect(trigger()).not.toBeNull()
+    await act(async () => root.unmount())
+    host.remove()
+    // 对照：roles.group 指向横轴那一列（修复前后端的口径）时行被藏起来——所以口径由后端保证一致
+    seed({ nothingReasons: ['group_units_differ'], roles: { ...textXRoles, group: 'kind' } as never, groupLevels: unselected(), answers: {} })
+    await mount(<DataPanel />)
+    expect(trigger()).toBeNull()
+  })
+
   it('「没有可画的」那一句是 reason.group_units_differ', async () => {
     seed({ nothingReasons: ['group_units_differ'], roles: roles as never, groupLevels: unselected(), answers: { group: 'param' } })
     await mount(<DataDraft />)

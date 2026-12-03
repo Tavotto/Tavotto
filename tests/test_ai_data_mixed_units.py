@@ -143,3 +143,26 @@ def test_counter_proof_without_the_unit_rule_the_mixed_chart_is_drawn(tmp_path, 
     out = _run(tmp_path, HEADER, _parameters(), PLOT)
     assert out["kind"] == "candidates"
     assert out["group_levels"]["mode"] == "default" and out["group_levels"]["shown"] == 8
+
+
+def test_text_category_x_plus_units_differ_group_can_be_chosen_and_drawn(tmp_path):
+    """组合情形：建议 `x = family`（文字类别横轴）+ `group = param`（20 个单位不一的水平）→ `nothing` + `unselected`，且 `roles.group` 就是
+    `group_levels.column`（前端据此显示「显示」行）；用户只发 `{group, group_keep}`，建议的文字横轴被补回，选定后照常画（x = family、颜色 = param）。"""
+    rows = [[*r, ["a", "b", "c"][int(r[0][-2:]) % 3]] for r in _parameters()]
+    header = [*HEADER, "family"]
+    plot = {"y": ["value"], "x": "family", "x_kind": "measure", "group": "param"}
+    out = _run(tmp_path, header, rows, plot)
+    assert out["kind"] == "nothing" and out["reasons"] == ["group_units_differ"]
+    assert out["roles"]["group"] == out["group_levels"]["column"] == "param"
+    (tmp_path / "again").mkdir()
+    f = tmp_path / "proj" / "g"
+    values = adf.inspect_data_source(f / "t.csv", None, v2=True)
+    sug = P.suggested_answers(values, plot)
+    explicit = {"group": "param", "group_keep": ["param_00", "param_03"]}
+    ans = {**explicit, **P.merge_suggested(explicit, sug)}
+    drawn = P.propose(
+        f.parent, project="p", folder="g", render="lazy", understand=False, answers=ans
+    )
+    assert drawn["kind"] == "candidates"
+    first = drawn["items"][0]
+    assert first["values"].get("x") == "family" and first["values"].get("group") == "param"
