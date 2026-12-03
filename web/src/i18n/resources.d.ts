@@ -5154,6 +5154,7 @@ export default interface Resources {
       "protocol_mismatch": "渲染出了点问题，已经自动重启。再操作一次就行。",
       "publish_failed": "文件已写入，但无法移入导出目录：{{error}}。",
       "python_missing": "本机没有可用的 Python。请安装 Python 3.10 或更高版本后重试。",
+      "r_cairo_unavailable": "所选的 R 无法生成 Cairo PDF，在 Mac 上通常是缺少 XQuartz。",
       "r_install_failed": "这些 R 包没装上：{{packages}}。点「我自己装」复制命令，到 R 里装能看到具体原因。",
       "r_install_offline": "没连上 R 包镜像，检查网络后点「重试」。",
       "r_install_timeout": "还没装完（可能在编译），点「重试」接着装。",

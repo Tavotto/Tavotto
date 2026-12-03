@@ -14,6 +14,7 @@ export const R_ENV_FAILURES = new Set([
   'r_packages_missing',
   'r_package_missing',
   'r_library_unavailable',
+  'r_cairo_unavailable',
   'interpreter_not_executable',
   'r_install_failed',
   'r_install_timeout',

@@ -159,6 +159,7 @@ FTH9 用户开了 AI 修复：约 4 分钟里建了两代受管环境、换 Pyth
    - **挂在哪**：`read_r_environment`、没通过的 `run_r_selftest`（码取这次修复起头的失败码，即 `read_run_report` 的码）、`install_r_packages` 失败（码取这次装包的失败码；「只能源码装」沿用最近一次探测记在会话上的事实 `FixContext.r_facts`，其余现看包库）。命中放在结果最前。`read_run_report` 只有码、没有 R 事实，所以带 `r_fact` 的条目在那里不命中。
    - **五条**（顺序即优先级，同时命中取第一条）：`r-install-lock-left`（`r_install_failed` + `install_locks`）、`r-windows-non-ascii-library`（`r_install_failed` + `library_path_non_ascii`，windows）、`r-library-not-writable`（`r_install_failed` + `library_not_writable`）、`r-source-build-slow`（`r_install_timeout` + `source_packages`，macos）、`r-cairo-needs-xquartz`（`cairo_unavailable`，macos）。都不是 Tavotto 的缺陷，不写 `fixed_in` / `versions`；`workaround.tools` 只用 R 修复会话有的工具。R 修复会话的提示词改为：`known_issue` 带 `fixed_in` 是 Tavotto 已修的缺陷，不带是这套 R 的已知情形，按 `summary` 一句话告诉用户、照 `workaround` 做，不为它写反馈说明。
    - **评测 R 题**：见 `scripts/eval/fix_compat/README.md` 环境故障家族；只用开发期故障注入，要本机有 R（`rlocate.find_rscript()` 为空就跳过），只跑 baseline 与 A 组。
+11. **缺 Cairo 的稳定失败码**（2026-12-03，§十二-10 记的后续）：`ggplot_bridge.R` 在运行前的 Cairo PDF 设备检查里，适配器打不开设备（`capabilities("cairo")` 为假，或 `cairo_pdf` 打开失败）时改发 `r_cairo_unavailable`（R 的原话留在 message），进 `nativesession.R_SCRIPT_ERROR_PARAMS` 与 `nativeggplot_setup.R_ENVIRONMENT_FAILURES`（界面 `R_ENV_FAILURES` 严格同源），所以会话卡与对话框都给「让 AI 修复」。界面那句原文经维护者确认。修复会话里 `read_r_environment` / `run_r_selftest` 照旧按 `cairo_unavailable` 事实认出 `r-cairo-needs-xquartz`。
 
 ### 修订分期
 
