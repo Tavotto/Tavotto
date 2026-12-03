@@ -441,3 +441,73 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
     transition: none;
   }
 }
+
+/* 助手站右侧的气泡矩阵（AssistantBubbles）：各行匀速横移、无缝循环；悬停这一行停住；两侧遮罩渐隐收口 */
+.story-bubbles {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent);
+}
+.story-bubble-row {
+  display: flex;
+  overflow: visible;
+}
+.story-bubble-track {
+  display: flex;
+  width: max-content;
+  animation: story-bubble-drift var(--bubble-duration, 60s) linear infinite;
+  will-change: transform;
+}
+.story-bubble-track[data-reverse] {
+  animation-direction: reverse;
+}
+.story-bubble-row:hover .story-bubble-track {
+  animation-play-state: paused;
+}
+.story-bubble-track.is-still {
+  animation: none;
+  transform: translateX(var(--bubble-offset, 0));
+}
+.story-bubble-half {
+  display: flex;
+  gap: 14px;
+  padding-right: 14px;
+}
+@keyframes story-bubble-drift {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.story-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 18px 0 15px;
+  border-radius: 9999px;
+  background: var(--color-surface);
+  box-shadow: var(--story-option-lift), inset 0 0 0 1px var(--color-border);
+  color: var(--color-ink);
+  font-size: 15px;
+  line-height: 1;
+}
+.story-bubble[data-kind='ask'] {
+  color: var(--color-ink-2);
+}
+.story-bubble-icon {
+  display: flex;
+  color: var(--color-ink-3);
+}
+@media (max-height: 720px) {
+  .story-bubble {
+    height: 38px;
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-bubble-track {
+    animation: none;
+  }
+}

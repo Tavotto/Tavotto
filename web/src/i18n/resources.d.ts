@@ -2159,6 +2159,30 @@ export default interface Resources {
       },
       "story": {
         "assistant": {
+          "bubble": {
+            "annotate": "在图上添加箭头与标注",
+            "askAdvice": "「这张图还能怎么改进？」",
+            "askArrow": "「在峰值处加一个箭头」",
+            "askColormap": "「色图换成 viridis」",
+            "askFont": "「轴标题字号统一为 8 pt」",
+            "askLegend": "「把图例移到左上角」",
+            "askLegendCols": "「图例分两列，去掉边框」",
+            "askLineWidth": "「线宽统一为 0.75 pt」",
+            "askPalette": "「换成色盲友好的配色」",
+            "askTicks": "「刻度线朝外，关闭网格」",
+            "askWeight": "「坐标轴标题不要加粗」",
+            "convert": "R、MATLAB 脚本转为 Matplotlib",
+            "data": "分析数据并出图",
+            "edit": "按一句话改图",
+            "env": "修复脚本运行报错",
+            "journal": "对照期刊规范修改",
+            "packages": "查找并安装缺少的包",
+            "rEnv": "修复 R 运行环境",
+            "review": "按审阅意见修改",
+            "roles": "自动选定横轴、纵轴与分组",
+            "suggest": "给出改进建议清单",
+            "understand": "读懂数据表各列"
+          },
           "demoInstruction": "把坐标轴标题改为常规字重",
           "example": {
             "legend": {
@@ -2174,30 +2198,7 @@ export default interface Resources {
               "todo": "坐标轴标题改为常规字重"
             }
           },
-          "lead": "接入自己的 AI 后，这些工作可以交给助手。",
-          "playing": "示例播放中",
-          "replay": "重播示例",
-          "rest": "右侧为其中一项的示例。",
-          "restNarrow": "加宽窗口后可查看其中一项的示例。",
-          "task": {
-            "data": {
-              "hint": "读懂数据表，选定合适的画法并出图。",
-              "name": "分析数据并出图"
-            },
-            "edit": {
-              "hint": "用自然语言说明要求，直接改这张图。",
-              "name": "按一句话改图"
-            },
-            "env": {
-              "hint": "脚本或依赖出错时，找出原因并修复。",
-              "name": "修复运行环境"
-            },
-            "review": {
-              "hint": "把导师或合作者的批注逐条改到图上。",
-              "name": "按审阅意见修改"
-            }
-          },
-          "tasksLabel": "助手可以接手的工作"
+          "lead": "接入自己的 AI。"
         },
         "back": "返回",
         "connect": {

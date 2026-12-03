@@ -2796,11 +2796,7 @@
         "opt1Hint": "The empty lower-center area inside the axes"
       },
       "assistant": {
-        "lead": "With your own AI connected, the assistant handles these tasks.",
-        "rest": "An example is shown on the right.",
-        "restNarrow": "Widen the window to see an example.",
-        "replay": "Replay the example",
-        "playing": "Playing the example",
+        "lead": "Connect your own AI.",
         "demoInstruction": "Set the axis titles to regular weight",
         "example": {
           "weight": {
@@ -2816,24 +2812,29 @@
             "short": "Matched legend size"
           }
         },
-        "tasksLabel": "Work the assistant can take on",
-        "task": {
-          "data": {
-            "name": "Plot from data",
-            "hint": "Reads the data table and creates a suitable plot."
-          },
-          "env": {
-            "name": "Fix environment issues",
-            "hint": "Diagnoses and fixes script or package errors."
-          },
-          "review": {
-            "name": "Address review comments",
-            "hint": "Applies advisors' or co-authors' comments to the figure."
-          },
-          "edit": {
-            "name": "Edit in plain language",
-            "hint": "Updates the figure from a brief written request."
-          }
+        "bubble": {
+          "data": "Plot from data",
+          "askLegend": "“Move the legend to the upper left”",
+          "env": "Fix script errors",
+          "askWeight": "“Don’t bold the axis titles”",
+          "review": "Address review comments",
+          "askTicks": "“Ticks outward, grid off”",
+          "understand": "Read every column of a table",
+          "askFont": "“Set axis titles to 8 pt”",
+          "suggest": "Suggest a list of improvements",
+          "askPalette": "“Use a colorblind-safe palette”",
+          "packages": "Find and install missing packages",
+          "askColormap": "“Switch the colormap to viridis”",
+          "rEnv": "Fix the R environment",
+          "askLegendCols": "“Two-column legend, no frame”",
+          "edit": "Edit in plain language",
+          "askAdvice": "“How could this figure be better?”",
+          "journal": "Revise to journal rules",
+          "askArrow": "“Add an arrow at the peak”",
+          "annotate": "Add arrows and annotations",
+          "askLineWidth": "“Set all line widths to 0.75 pt”",
+          "roles": "Pick x, y and groups automatically",
+          "convert": "Convert R or MATLAB to Matplotlib"
         }
       },
       "export": {

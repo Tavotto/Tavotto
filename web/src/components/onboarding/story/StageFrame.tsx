@@ -65,6 +65,7 @@ export function StageFrame({
   realCaps = false,
   finale = false,
   prefetch = false,
+  hidden = false,
   onProgress,
 }: {
   moment: Moment
@@ -90,6 +91,8 @@ export function StageFrame({
   finale?: boolean
   /** 精修已在真引擎上做完：先把助手站的示例方案备好 */
   prefetch?: boolean
+  /** 这一站右侧不看舞台（助手站换成气泡矩阵）：淡出、不接点击，但照常挂着、照常跑（后面几站还要用） */
+  hidden?: boolean
   onProgress?: (p: StageProgress) => void
 }) {
   const progressRef = useRef(onProgress)
@@ -231,7 +234,9 @@ export function StageFrame({
     <div
       ref={clip}
       data-story-frame=""
-      className="absolute right-0 bottom-0 overflow-hidden rounded-tl-panel bg-bg"
+      data-hidden={hidden || undefined}
+      aria-hidden={hidden || undefined}
+      className={cn('absolute right-0 bottom-0 overflow-hidden rounded-tl-panel bg-bg transition-opacity duration-slow', hidden && 'pointer-events-none opacity-0')}
       style={{ top: inset.t, left: inset.l, boxShadow: 'var(--story-window-shadow)' }}
     >
       {cam && (

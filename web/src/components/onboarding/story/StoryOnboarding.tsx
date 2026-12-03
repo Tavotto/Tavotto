@@ -2,7 +2,7 @@ import './story.css'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { ConnectOutbound, LayeredConnect, LayeredSubscriptionProbe, type LayerKind } from '@/components/settings/connectAi/LayeredConnect'
+import { LayeredConnect, LayeredSubscriptionProbe, type LayerKind } from '@/components/settings/connectAi/LayeredConnect'
 import { refreshCaps, useCapsWatch } from '@/components/settings/connectAi/useCapsWatch'
 import { ArrowLeft, ArrowRight, Check, Copy } from '@/components/ui/icons'
 import { ICON_SIZE, ICON_STROKE } from '@/components/ui/Icon'
@@ -20,11 +20,11 @@ import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from 
 import { DEFAULT_EXAMPLE, type StageLiveState, type StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
 import { Button } from '../../ui/Button'
+import { AssistantBubbles } from './AssistantBubbles'
 import { StageFrame } from './StageFrame'
 import { DataIcon, LegendIcon, RecapCheck, ScriptIcon, StoryGlyph } from './StoryIcons'
 import { StoryPro } from './StoryPro'
 import {
-  assistantTasksOf,
   initialSourceOf,
   clip,
   LATER_STEPS,
@@ -39,7 +39,6 @@ import {
   stepBefore,
   LEFT_FITS,
   leftFitOf,
-  taskLayoutOf,
   templateFor,
   typedText,
   type PrimaryAction,
@@ -47,7 +46,6 @@ import {
   type Station,
   type Step,
   type StoryState,
-  type AssistantTaskId,
   type LeftFit,
   type LeftFitSample,
 } from './storyModel'
@@ -151,9 +149,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   // 舞台报上来的进展、「重来」计数
   const [progress, setProgress] = useState<StageProgress | null>(null)
   const [reset, setReset] = useState(0)
-  // 助手站示例演示的号：舞台按「号变了才重播」处理，所以每次要重播都换一个新号，只增不减（进助手站、重播、重来、换路）
-  const [demo, setDemo] = useState(0)
-  const bumpDemo = () => setDemo((n) => n + 1)
   const firstText = useRef<Record<string, string>>({})
   const lastLive = useRef<StageLiveState>('off')
   const timer = useRef<number | null>(null)
@@ -200,7 +195,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     }, ms)
   }
   const go = (to: Step) => {
-    if (to === 'assistant') bumpDemo()
     setStep(to)
   }
   const next = () => go(stepAfter(step, source))
@@ -213,7 +207,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     setLabel(null)
     setApplied(false)
     setExported(false)
-    bumpDemo()
   }
   const leaveStart = () => {
     if (!script && !preview) setPreview(recommended) // 和真产品一样，推荐的那张先出现在主图位置
@@ -275,7 +268,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     setNoteText(null)
     setLiveResult(null)
     setReset((n) => n + 1)
-    bumpDemo()
   }
   // 精修在真引擎上做完的用户，助手、导出、收尾几屏继续用这份副本的真状态（用户写的标题 / 挪过的图例原样带下去）；
   // 跳过这一步、精修退回离线版、或后面任一站出错 / 超时的，后面几屏用快照（与用户写法最接近的那份），不连引擎
@@ -486,7 +478,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           // 助手站：间距收紧的几档把下方用来视觉居中的留白一并收小（它也计入放不放得下）
           className={cn(
             'story-step-in flex min-h-0 flex-1 flex-col overflow-y-auto pb-[10vh] [@media(max-height:720px)]:pb-1',
-            fit.on && fit.fit.dense && 'pb-[4vh]',
             fit.on && fit.fit.compact && 'pb-1',
             // 滚动档：底部留出渐隐那一段的高度，滚到底时最后一行完整露在渐隐之上
             fit.on && fit.scroll && 'pb-6',
@@ -501,7 +492,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
             if (e.animationName === 'story-step-in' && e.target === e.currentTarget.lastElementChild) setEnteredStep(step)
           }}
         >
-          <StoryHeading hRef={heading} lead={fmt(screen.lead)} rest={screen.rest ? fmt(screen.rest) : ''} keepWords={screen.tasks != null} />
+          <StoryHeading hRef={heading} lead={fmt(screen.lead)} rest={screen.rest ? fmt(screen.rest) : ''} keepWords={screen.connect} />
 
           {screen.options === 'source' && (
             <ul className="mt-7 flex flex-col gap-2">
@@ -582,14 +573,12 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           {/* 数据路：怎样算改对，直接给出可粘贴的写法（一行文字 + 复制，不是状态块，也不是第二颗主按钮） */}
           {screen.answer && <AnswerLine value={STAGE_YLABELS[0]} />}
 
-          {/* 助手站：四件事 + 连接区（固定高度的槽，见 story.css）+ 主按钮 + 外发说明（脚注）。连上后连接区收成一行、
-              槽的高度不变：标题、四件事、主按钮都不跟着动 */}
-          {screen.tasks && <AssistantTasks active={screen.tasks.active} fit={fit.fit} dataFigure={dataFigure} />}
-
+          {/* 助手站：一句短标题下面直接是连接区（固定高度的槽，见 story.css）+ 主按钮。连上后连接区收成一行、槽的高度不变：
+              标题、主按钮都不跟着动 */}
           <div data-story-below="" className="flex flex-col">
-            {screen.tasks && <ConnectArea connected={connected} pro={proVisible} compact={fit.fit.compact} onLayerChange={setConnectLayer} onWrapChange={setConnectWrap} />}
+            {screen.connect && <ConnectArea connected={connected} pro={proVisible} compact={fit.fit.compact} onLayerChange={setConnectLayer} onWrapChange={setConnectWrap} />}
 
-            <Actions onBack={screen.back ? back : undefined} tight={screen.tasks != null} compact={fit.on && fit.fit.compact}>
+            <Actions onBack={screen.back ? back : undefined} tight={screen.connect} compact={fit.on && fit.fit.compact}>
               <Primary label={fmt(p.label)} disabled={p.disabled} pressed={p.pressed} quiet={p.quiet} onClick={primaryAction[p.action]} />
             </Actions>
 
@@ -608,17 +597,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
               </div>
             )}
 
-            {/* 外发说明（原文两句，逐字不改）：连接区下方的脚注，与上方一道很淡的细线隔开。已连接收起时也在；
-                高级版那一层不向模型外发，只隐去、仍占位 */}
-            {screen.tasks && (
-              <ConnectOutbound
-                hidden={connectLayer === 'extra'}
-                className={cn(
-                  'space-y-2 border-t border-(--connect-layer-rule) text-sm text-(--story-meta)',
-                  fit.fit.compact ? 'mt-3 pt-2 leading-[1.5]' : 'mt-5 pt-3 leading-[1.6]',
-                )}
-              />
-            )}
           </div>
         </div>
 
@@ -627,7 +605,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           <div aria-hidden data-story-fit-fade="" className="pointer-events-none relative -mt-6 h-6 shrink-0" style={{ background: 'linear-gradient(to top, var(--color-bg), transparent)' }} />
         )}
 
-        {/* 最底一行：左边「跳过，直接进入工作台」，右边（助手站）「示例播放中 / 重播示例」，同一基线左右对位 */}
+        {/* 最底一行：「跳过，直接进入工作台」 */}
         <div data-story-bottom="" className="mt-3 flex items-baseline justify-between gap-4">
           <button
             type="button"
@@ -637,21 +615,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           >
             {t(finished ? 'onboarding.story.skipAllDone' : 'onboarding.story.skipAll')}
           </button>
-          {/* 重播的位置一直占着（播完才换成按钮），窄窗下看不到演示，不出 */}
-          {screen.demoLine && (
-            <span data-story-demo-line="" className="text-base">
-              {screen.demoLine === 'replay' ? (
-                <button type="button" data-story-replay="" onClick={bumpDemo} className="animate-fade-in rounded-sm text-(--story-skip) outline-none hover:text-ink-2 focus-visible:focus-ring">
-                  {t('onboarding.story.assistant.replay')}
-                </button>
-              ) : (
-                // 演示进行中：一行很轻的灰字（不加底色），播完换成「重播示例」
-                <span data-story-demo-playing="" className="text-(--story-skip)">
-                  {t('onboarding.story.assistant.playing')}
-                </span>
-              )}
-            </span>
-          )}
         </div>
       </section>
 
@@ -665,7 +628,10 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
         className="relative min-w-0 flex-1 overflow-hidden rounded-tl-[26px] max-[959px]:fixed max-[959px]:top-0 max-[959px]:left-[200vw] max-[959px]:h-[600px] max-[959px]:w-[800px] max-[959px]:flex-none"
         style={{ background: 'linear-gradient(152deg, var(--story-glow-a) 0%, var(--story-glow-a) 14%, var(--story-glow-b) 72%)' }}
       >
+        {/* 助手站：右侧换成「连上之后能做的事」气泡矩阵；舞台照常挂着（导出等站还要用它），只是这一站淡出、不接点击 */}
+        {step === 'assistant' && !narrow && <AssistantBubbles dataFigure={dataFigure} />}
         <StageFrame
+          hidden={step === 'assistant'}
           moment={stage.moment}
           preview={step === 'start' ? null : preview}
           story={storyKey}
@@ -675,11 +641,11 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           camera={stage.camera}
           interactive={step === 'refine' && (liveOn || !script)}
           live={liveTemplate}
-          demo={step === 'assistant' ? demo : 0}
+          demo={0}
           capsRev={capsRev}
           realCaps={LATER_STEPS.includes(step)}
           finale={step === 'finish'}
-          prefetch={liveOn && livePhase === 'done'}
+          prefetch={false}
           reset={reset}
           onProgress={onProgress}
         />
@@ -879,46 +845,6 @@ function OptionRow({
 }
 
 /**
- * 助手站的「四件事」：助手能接手的几类工作，每格一枚引导图标 + 名称 +（放得下时）一句说明；四格不可点，读起来是一段导览
- * （图标小一号、墨色淡一档、名称常规字重），不与下面连接区那几行可点的行抢。第四格对应右侧正在播的示例，播放时点亮（`active`）。
- * 排法随实测的档（`LEFT_FITS` / `taskLayoutOf`）：放不下时只藏说明，始终两列带图标（不收成一排纯文字）；名称各档同一份。
- * 第一格只在「从数据到图」开着时列出，三格时仍是两列（2 + 1）。
- */
-function AssistantTasks({ active, fit, dataFigure }: { active: AssistantTaskId | null; fit: LeftFit; dataFigure: boolean }) {
-  const { t } = useTranslation('dialogs')
-  const tasks = assistantTasksOf({ data_figure: dataFigure })
-  const { cols, hint } = taskLayoutOf(fit, tasks.length)
-  return (
-    <ul
-      data-story-tasks=""
-      data-tier={fit.tier}
-      data-cols={cols}
-      aria-label={t('onboarding.story.assistant.tasksLabel')}
-      // 收紧档（只留名称 + 连接区收紧）：图标小一号、名称小一号、行距与上方间距都收紧，四件事整块矮一截
-      className={cn('grid gap-x-4', fit.compact ? 'mt-1 gap-y-1' : fit.dense ? 'mt-3 gap-y-2' : 'mt-5 gap-y-3')}
-      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
-    >
-      {tasks.map((x) => (
-        <li key={x.id} data-story-task={x.id} data-active={active === x.id || undefined} className={cn('flex min-w-0 items-start', fit.compact ? 'gap-2' : 'gap-2.5')}>
-          <StoryGlyph kind={`task-${x.id}`} size={fit.compact ? 'task-compact' : 'task'} />
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span data-story-task-name="" className={cn('font-normal text-ink', fit.compact ? 'text-sm leading-[18px]' : 'text-base leading-[1.5]')}>
-              {t(`onboarding.story.assistant.task.${x.id}.name`)}
-            </span>
-            {/* 说明折成两行时两行均分（text-balance），末行不留一两个字 */}
-            {hint && (
-              <span data-story-task-hint="" className="line-clamp-2 text-sm leading-[1.5] text-balance text-(--story-meta)">
-                {t(`onboarding.story.assistant.task.${x.id}.hint`)}
-              </span>
-            )}
-          </span>
-        </li>
-      ))}
-    </ul>
-  )
-}
-
-/**
  * 助手站的连接区：分层的真连接卡（`LayeredConnect`），每行前面是引导那一套线性图标；高级版那一行只在许可可用时给出。
  * 已连接时整块收成一行「✓ 已连接 〈名称〉  更换」，点「更换」展开分层连接（顶部「← 已连接 …」可取消）；连上后又收回那一行。
  * 这一块是固定高度的槽（story.css 按 `data-rows` 算，行数 = 第一层的行数）：收起、展开、第二、三层都在槽里，主按钮不跳位；第二、三层在槽里滚动。
@@ -1043,14 +969,7 @@ function measureFit(el: HTMLElement): LeftFitSample {
     const st = getComputedStyle(c)
     return (c as HTMLElement).offsetHeight + px(st.marginTop) + px(st.marginBottom)
   })
-  const tasks = el.querySelector<HTMLElement>('[data-story-tasks]')
-  const over = (x: Element, axis: 'x' | 'y') => (axis === 'x' ? x.scrollWidth > x.clientWidth + 1 : x.scrollHeight > x.clientHeight + 1)
-  const clipped =
-    !!tasks &&
-    (over(tasks, 'x') ||
-      [...tasks.querySelectorAll('[data-story-task-name]')].some((x) => over(x, 'x')) ||
-      [...tasks.querySelectorAll('[data-story-task-hint]')].some((x) => over(x, 'y')))
-  return { padding: px(cs.paddingTop) + px(cs.paddingBottom), blocks, room: el.clientHeight, clipped }
+  return { padding: px(cs.paddingTop) + px(cs.paddingBottom), blocks, room: el.clientHeight, clipped: false }
 }
 
 /**

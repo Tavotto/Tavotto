@@ -161,10 +161,8 @@ export interface Screen {
   primary: { label: UiMessage; disabled: boolean; pressed: boolean; action: PrimaryAction; quiet?: boolean }
   back: boolean
   links: readonly StoryLink[]
-  /** 助手站：示例播放中 / 重播示例（窄窗下都不显示） */
-  demoLine: 'playing' | 'replay' | null
-  /** 助手站的「四件事」：出不出、哪一格点亮（与右侧正在播的示例对应；窄窗与播完后都不点亮） */
-  tasks: { active: AssistantTaskId | null } | null
+  /** 助手站：左栏出分层连接区（右侧换成气泡矩阵） */
+  connect: boolean
 }
 
 const CONTINUE = sk('continue')
@@ -219,7 +217,7 @@ function refineScreen(s: StoryState): Pick<Screen, 'lead' | 'rest' | 'options' |
 /** 这一屏左栏放什么 */
 export function screenOf(s: StoryState): Screen {
   const script = s.source === 'script'
-  const base = { options: null, answer: false, back: true, links: [], demoLine: null, tasks: null } as const
+  const base = { options: null, answer: false, back: true, links: [], connect: false } as const
   const next = { label: CONTINUE, disabled: false, pressed: false, action: 'next' as const }
   switch (s.step) {
     case 'start':
@@ -259,12 +257,12 @@ export function screenOf(s: StoryState): Screen {
       return { ...base, lead: sk(s.narrow ? 'open.leadNarrow' : 'open.lead'), rest: sk('open.rest'), primary: next }
     case 'refine':
       return { ...base, ...refineScreen(s) }
-    case 'assistant': {
-      const demoLine = s.narrow ? null : s.demoPhase === 'done' ? 'replay' : 'playing'
+    case 'assistant':
+      // 左栏只有一句短标题 + 连接区 + 按钮（不加说明文字）；右侧是连接之后能做的事（气泡矩阵）
       return {
         ...base,
         lead: sk('assistant.lead'),
-        rest: sk(s.narrow ? 'assistant.restNarrow' : 'assistant.rest'),
+        rest: null,
         // 已连接：「继续」；没连：「稍后」降为文字样式（连接区里的那几行才是这一屏要点的）。
         // 已连接后点「更换」走到某一家的第三层：那里表单的「连接」是唯一实心按钮，「继续」也让位为文字样式
         primary: s.connected
@@ -272,10 +270,8 @@ export function screenOf(s: StoryState): Screen {
             ? { ...next, quiet: true }
             : next
           : { label: sk('connect.later'), disabled: false, pressed: false, action: 'next', quiet: true },
-        demoLine,
-        tasks: { active: demoLine === 'playing' ? DEMO_TASK : null },
+        connect: true,
       }
-    }
     case 'export': {
       const rest =
         s.exportAt === 'button'
@@ -308,48 +304,40 @@ export function screenOf(s: StoryState): Screen {
   }
 }
 
-// ------------------------------------------------------------------ 助手站的「四件事」
-export type AssistantTaskId = 'data' | 'env' | 'review' | 'edit'
-/** 只在某项能力开着时才列出的格：`data_figure` = 「从数据到图」（后端能力表 `data_figure_enabled`，缺省 = 关） */
-export type AssistantTaskRequires = 'data_figure'
-export interface AssistantTask {
-  id: AssistantTaskId
-  requires?: AssistantTaskRequires
+// ------------------------------------------------------------------ 助手站右侧的气泡
+/** 只在某项能力开着时才出的气泡：`data_figure` = 「从数据到图」（进引导那一刻取一次并固定） */
+export type BubbleRequires = 'data_figure'
+/** 气泡讲的是一项能力（`skill`）还是一句用户会说的指令（`ask`，带引号、更有画面感） */
+export type BubbleKind = 'skill' | 'ask'
+export interface AssistantBubble {
+  id: string
+  kind: BubbleKind
+  requires?: BubbleRequires
 }
+
+/** 按能力开关筛出这一刻要出的气泡（顺序不变） */
+export function assistantBubblesOf<T extends { requires?: BubbleRequires }>(all: readonly T[], enabled: Readonly<Record<BubbleRequires, boolean>>): T[] {
+  return all.filter((x) => x.requires == null || enabled[x.requires])
+}
+
 /**
- * 四件事，按显示顺序。第一格「分析数据并出图」这项能力在 main 上默认仍关（等负责人确认是否随 1.0 打开），
- * 由 `requires: 'data_figure'` 按能力表决定是否列出；其余三格总在。文案在 `onboarding.story.assistant.task.<id>.{name,hint}`。
+ * 气泡排成几行：按顺序轮流放进各行，每轮错开一行起放（清单里能力与指令交替排，行数是偶数时
+ * 不错开就会一行全是能力、一行全是指令）
  */
-export const ASSISTANT_TASKS: readonly AssistantTask[] = [{ id: 'data', requires: 'data_figure' }, { id: 'env' }, { id: 'review' }, { id: 'edit' }]
-/** 右侧示例演示的是哪一件（演示播放时这一格点亮） */
-export const DEMO_TASK: AssistantTaskId = 'edit'
-
-/** 按能力开关筛出这一刻要列出的几格（顺序不变） */
-export function assistantTasksOf(enabled: Readonly<Record<AssistantTaskRequires, boolean>>): AssistantTask[] {
-  return ASSISTANT_TASKS.filter((x) => x.requires == null || enabled[x.requires])
+export function bubbleRows<T>(items: readonly T[], rows: number): T[][] {
+  const out: T[][] = Array.from({ length: Math.max(1, rows) }, () => [])
+  items.forEach((x, i) => out[(i + Math.floor(i / out.length)) % out.length]!.push(x))
+  return out
 }
 
-/** 四件事的两档：`full` = 图标 + 名称 + 说明；`names` = 图标 + 名称（两列，四格 2×2，三格 2 + 1）。名称各档同一份，不另设简称 */
-export type TaskTier = 'full' | 'names'
-
 /**
- * 助手站左栏的排版档（ADR 0229 §3b）：不按窗口高度写死阈值，而是挂上之后实测——从最宽松的一档起依次试，取第一档放得下的。
- * 放得下 = 左栏内容区不出滚动（外发说明因此整块可见）、四件事的说明没被截、名称不横向溢出。降级顺序：
- * 四件事先降（带说明 → 只留名称，始终两列带图标、不排成一排纯文字），再把连接区各行与上下间距收到矮窗那一档（`compact`）；
- * 仍放不下时停在最后一档、左栏内容区可滚动（`scroll`，底部渐隐），外发说明照样完整、不裁不藏。
- * `dense` = 四件事上方与格间的间距收紧一档。
+ * 助手站左栏的排版档（ADR 0229 §3b）：挂上之后实测，取第一档放得下的。左栏只有标题、连接区与按钮，只剩一级可降：
+ * 连接区各行与上下间距收到矮窗那一档（`compact`）；仍放不下时停在最后一档、左栏内容区可滚动（`scroll`，底部渐隐）。
  */
 export interface LeftFit {
-  tier: TaskTier
-  dense: boolean
   compact: boolean
 }
-export const LEFT_FITS: readonly LeftFit[] = [
-  { tier: 'full', dense: false, compact: false },
-  { tier: 'full', dense: true, compact: false },
-  { tier: 'names', dense: true, compact: false },
-  { tier: 'names', dense: true, compact: true },
-]
+export const LEFT_FITS: readonly LeftFit[] = [{ compact: false }, { compact: true }]
 
 /**
  * 某一档挂上之后量到的左栏：内容区上下内边距与里面各块（标题、四件事、连接区及以下）的外高，内容区的可用高度（`room`），
@@ -378,11 +366,6 @@ export function leftFitOf(samples: readonly (LeftFitSample | undefined)[]): { le
     if (leftFits(s)) return { level: i, scroll: false, pending: false }
   }
   return { level: last, scroll: true, pending: false }
-}
-
-/** 这一档怎么排：两列（四格 2×2；三格——第一格不列时——2 + 1），只在 `full` 档带说明 */
-export function taskLayoutOf(fit: Pick<LeftFit, 'tier'>, count: number): { cols: number; hint: boolean } {
-  return { cols: Math.min(2, count), hint: fit.tier === 'full' }
 }
 
 // ------------------------------------------------------------------ 舞台取景

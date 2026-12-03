@@ -2762,11 +2762,7 @@
         "opt1Hint": "坐标区内下方中部的空白处"
       },
       "assistant": {
-        "lead": "接入自己的 AI 后，这些工作可以交给助手。",
-        "rest": "右侧为其中一项的示例。",
-        "restNarrow": "加宽窗口后可查看其中一项的示例。",
-        "replay": "重播示例",
-        "playing": "示例播放中",
+        "lead": "接入自己的 AI。",
         "demoInstruction": "把坐标轴标题改为常规字重",
         "example": {
           "weight": {
@@ -2782,24 +2778,29 @@
             "short": "图例字号统一"
           }
         },
-        "tasksLabel": "助手可以接手的工作",
-        "task": {
-          "data": {
-            "name": "分析数据并出图",
-            "hint": "读懂数据表，选定合适的画法并出图。"
-          },
-          "env": {
-            "name": "修复运行环境",
-            "hint": "脚本或依赖出错时，找出原因并修复。"
-          },
-          "review": {
-            "name": "按审阅意见修改",
-            "hint": "把导师或合作者的批注逐条改到图上。"
-          },
-          "edit": {
-            "name": "按一句话改图",
-            "hint": "用自然语言说明要求，直接改这张图。"
-          }
+        "bubble": {
+          "data": "分析数据并出图",
+          "askLegend": "「把图例移到左上角」",
+          "env": "修复脚本运行报错",
+          "askWeight": "「坐标轴标题不要加粗」",
+          "review": "按审阅意见修改",
+          "askTicks": "「刻度线朝外，关闭网格」",
+          "understand": "读懂数据表各列",
+          "askFont": "「轴标题字号统一为 8 pt」",
+          "suggest": "给出改进建议清单",
+          "askPalette": "「换成色盲友好的配色」",
+          "packages": "查找并安装缺少的包",
+          "askColormap": "「色图换成 viridis」",
+          "rEnv": "修复 R 运行环境",
+          "askLegendCols": "「图例分两列，去掉边框」",
+          "edit": "按一句话改图",
+          "askAdvice": "「这张图还能怎么改进？」",
+          "journal": "对照期刊规范修改",
+          "askArrow": "「在峰值处加一个箭头」",
+          "annotate": "在图上添加箭头与标注",
+          "askLineWidth": "「线宽统一为 0.75 pt」",
+          "roles": "自动选定横轴、纵轴与分组",
+          "convert": "R、MATLAB 脚本转为 Matplotlib"
         }
       },
       "export": {
