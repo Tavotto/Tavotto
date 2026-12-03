@@ -160,6 +160,23 @@ describe('「发送」卡', () => {
 })
 
 describe('结束', () => {
+  it.each([
+    ['fixed', { fixed: true, runtime: { rscript: '/opt/R/bin/Rscript', library: null } }, undefined],
+    ['not_fixed', { fixed: false, runtime: { rscript: '/opt/R/bin/Rscript', library: null } }, 'done'],
+  ] as const)('「用 R 运行」对话框发起的 R 修复（没有会话卡）%s：结果与记住的 R 交回对话框', async (outcome, result, phase) => {
+    const key = 'r-dialog:plot.R'
+    useAiFixStore.setState({
+      entries: { [key]: { phase: 'running', fixId: 'fx_1', ref: { session_id: 'r:plot.R', script: 'plot.R', attemptId: null, r: { error: { code: 'interpreter_not_executable' } } } } },
+    })
+    vi.mocked(fetchAiFix).mockResolvedValue(
+      state({ state: 'finished', outcome, r_runtime: { rscript: '/opt/R/bin/Rscript', library: null } }),
+    )
+    await useAiFixStore.getState().refresh(key)
+    expect(useAiFixStore.getState().entries[key]?.phase).toBe(phase)
+    expect(useAiFixStore.getState().takeRDialogResult(key)).toEqual(result)
+    expect(useAiFixStore.getState().rDialogResults).toEqual({})
+  })
+
   it('fixed：清掉条目并重跑准备会话验证（不信 AI 的一面之词）', async () => {
     await start()
     const open = vi.fn(async () => {})

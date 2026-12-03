@@ -98,11 +98,7 @@ def test_required_packages_match_the_bridge_default():
 
 def test_frontend_r_environment_failures_match_the_backend():
     source = (
-        Path(__file__).resolve().parent.parent
-        / "web"
-        / "src"
-        / "components"
-        / "NativeSessionCards.tsx"
+        Path(__file__).resolve().parent.parent / "web" / "src" / "components" / "RFix.tsx"
     ).read_text(encoding="utf-8")
     found = re.search(r"const R_ENV_FAILURES = new Set\(\[([^\]]*)\]\)", source)
     assert found, "读不出 R_ENV_FAILURES：写法改了，这里要跟着改"
@@ -1080,3 +1076,212 @@ def test_r_announced_dependencies_are_read_from_its_own_message():
         "trying URL 'https://cloud.r-project.org/x.tgz'",
     ]
     assert nativeggplot_setup._dependencies_named(notes) == ["systemfonts", "textshaping", "rlang"]
+
+
+# =========================================================================== 第 15 期：清安装锁、请用户装 R
+def _lock(library: Path, name: str = "00LOCK-ggplot2", *, age: float = 3600.0) -> Path:
+    """库里一把锁（带一层深处的文件），整棵树的修改时间都拨到 `age` 秒前。"""
+    import time
+
+    lock = library / name
+    (lock / "ggplot2" / "R").mkdir(parents=True, exist_ok=True)
+    (lock / "ggplot2" / "R" / "ggplot2.rdb").write_bytes(b"x")
+    then = time.time() - age
+    for path in (
+        lock,
+        lock / "ggplot2",
+        lock / "ggplot2" / "R",
+        lock / "ggplot2" / "R" / "ggplot2.rdb",
+    ):
+        os.utime(path, (then, then))
+    return lock
+
+
+def _r15(tmp_path, monkeypatch, *, answer="yes", marked=True, target=None):
+    lib = tmp_path / "Rlib"
+    lib.mkdir(exist_ok=True)
+    ask = Asker(answer)
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=ask)
+    monkeypatch.setattr(nativeggplot_setup, "_check", lambda *a: (str(target or lib), [], []))
+    if marked:
+        nativeggplot_setup._record_interruption(str(lib))
+    return ctx, ask, lib
+
+
+def test_clear_lock_removes_only_quiet_locks_tavotto_left_after_asking(tmp_path, monkeypatch):
+    ctx, ask, lib = _r15(tmp_path, monkeypatch)
+    lock = _lock(lib)
+    _put_package(lib, "ggplot2")
+    ctx.verification = {"r_selftest": ["x", None]}
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert not result.is_error, result.content
+    assert not lock.exists() and (lib / "ggplot2").is_dir(), "只删锁，不碰库里的包"
+    assert nativeggplot_setup.interrupted_library() is None, "清完就忘掉中断标记"
+    [card] = ask.cards
+    assert card["tool"] == "clear_r_install_lock" and card["template"] == "r_lock"
+    assert card["locks"] == ["00LOCK-ggplot2"] and card["library"] == "~/Rlib"
+    assert ctx.verification is None, "清锁之后旧的自检通过不再算数"
+    assert "rollback" not in result.content.replace("rolled back", ""), "删了回不去，不提回滚"
+
+
+def test_clear_lock_refuses_without_tavottos_own_marker(tmp_path, monkeypatch):
+    ctx, ask, lib = _r15(tmp_path, monkeypatch, marked=False)
+    lock = _lock(lib)
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert result.code == "r_lock_not_ours" and ask.cards == [] and lock.exists()
+
+
+def test_clear_lock_refuses_a_library_other_than_the_marked_or_the_scripts_own(
+    tmp_path, monkeypatch
+):
+    ctx, ask, lib = _r15(tmp_path, monkeypatch)
+    other = tmp_path / "other"
+    other.mkdir()
+    lock = _lock(other)
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(other)})
+    assert result.code == "r_lock_not_ours" and lock.exists()
+    # 标记的是这个库，但脚本用的是另一个库：也不删
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    ctx2, ask2, lib2 = _r15(tmp_path, monkeypatch, target=elsewhere)
+    lock2 = _lock(lib2)
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx2, {"library": str(lib2)})
+    assert result.code == "r_lock_not_ours" and lock2.exists()
+    assert ask.cards == ask2.cards == []
+
+
+def test_clear_lock_refuses_a_lock_written_to_in_the_last_ten_minutes(tmp_path, monkeypatch):
+    ctx, ask, lib = _r15(tmp_path, monkeypatch)
+    lock = _lock(lib)
+    # 顶层目录很旧，但深处刚写过一个文件：安装可能还在进行
+    deep = lock / "ggplot2" / "R" / "ggplot2.rdb"
+    os.utime(deep, None)
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert result.code == "r_lock_recent" and ask.cards == [] and lock.exists()
+
+
+def test_clear_lock_rechecks_after_the_card_and_keeps_a_lock_that_came_alive(tmp_path, monkeypatch):
+    ctx, _ask, lib = _r15(tmp_path, monkeypatch)
+    lock = _lock(lib)
+
+    def ask(card):
+        os.utime(lock / "ggplot2", None)  # 用户看卡时另一个安装开始写这把锁
+        return {"answer": "yes"}
+
+    ctx.ask = ask
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert result.code == "r_lock_recent" and lock.exists()
+
+
+@pytest.mark.parametrize("answer", ["no", None])
+def test_clear_lock_without_consent_removes_nothing(tmp_path, monkeypatch, answer):
+    ctx, ask, lib = _r15(tmp_path, monkeypatch, answer=answer)
+    lock = _lock(lib)
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert result.is_error and lock.exists() and len(ask.cards) == 1
+    assert nativeggplot_setup.interrupted_library() is not None
+
+
+@pytest.mark.skipif(os.name == "nt", reason="符号链接在 Windows 上要特权")
+def test_clear_lock_never_follows_a_symlinked_lock(tmp_path, monkeypatch):
+    ctx, _ask, lib = _r15(tmp_path, monkeypatch)
+    precious = tmp_path / "precious"
+    precious.mkdir()
+    (precious / "keep.txt").write_text("keep", encoding="utf-8")
+    (lib / "00LOCK-evil").symlink_to(precious, target_is_directory=True)
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert not result.is_error and "nothing to remove" in result.content
+    assert (precious / "keep.txt").exists() and (lib / "00LOCK-evil").is_symlink()
+
+
+def test_clear_lock_with_no_locks_left_just_forgets_the_marker(tmp_path, monkeypatch):
+    ctx, ask, lib = _r15(tmp_path, monkeypatch)
+    result = run_tool(REGISTRY["clear_r_install_lock"], ctx, {"library": str(lib)})
+    assert not result.is_error and ask.cards == []
+    assert nativeggplot_setup.interrupted_library() is None
+
+
+def test_install_path_still_clears_its_own_locks_through_the_shared_helpers(tmp_path, monkeypatch):
+    """`install_packages` 装前清锁与 `clear_r_install_lock` 用同一组函数：标记的库 = 目标库才删，删完忘掉标记。"""
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    lib = tmp_path / "Rlib"
+    lib.mkdir()
+    lock = _lock(lib, "00LOCK", age=0)
+    nativeggplot_setup._record_interruption(str(tmp_path / "another"))
+    nativeggplot_setup._clear_stale_locks("Rscript", str(lib))
+    assert lock.exists(), "标记的不是这个库：不删"
+    nativeggplot_setup._record_interruption(str(lib))
+    nativeggplot_setup._clear_stale_locks("Rscript", str(lib))
+    assert not lock.exists() and nativeggplot_setup.interrupted_library() is None
+
+
+def test_r_session_offers_lock_clearing_and_asking_for_r_but_not_installing_components(tmp_path):
+    r_names = {t.name for t in tools_for(_ctx(tmp_path))}
+    assert {"clear_r_install_lock", "ask_user_to_install"} <= r_names
+    assert "install_system_component" not in r_names
+    py_names = {t.name for t in tools_for(_ctx(tmp_path, r=False))}
+    assert "clear_r_install_lock" not in py_names and "ask_user_to_install" in py_names
+
+
+def test_r_prompt_tells_the_model_how_to_clear_locks_and_ask_for_r():
+    prompt = fixsession.R_SYSTEM_PROMPT
+    assert "clear_r_install_lock" in prompt and "you cannot remove them" not in prompt
+    assert "ask_user_to_install with id `r_runtime`" in prompt
+
+
+def _ask_r(tmp_path, monkeypatch, *, r=True, found="/opt/R/bin/Rscript", answer="yes"):
+    from tavotto.engine import rlocate
+
+    ask = Asker(answer)
+    state = {"found": None}
+    monkeypatch.setattr(rlocate, "find_rscript", lambda: state["found"])
+    ctx = _ctx(tmp_path, r=r)
+    ctx.ask = ask
+
+    def answered(card):
+        ask.cards.append(card)
+        state["found"] = found  # 用户点「装好了」时 R 已经装上（或还没有，found=None）
+        return {"answer": answer}
+
+    ctx.ask = answered
+    return ctx, ask
+
+
+def test_asking_for_r_verifies_with_the_shared_finder_and_names_the_rscript(tmp_path, monkeypatch):
+    ctx, ask = _ask_r(tmp_path, monkeypatch)
+    result = run_tool(REGISTRY["ask_user_to_install"], ctx, {"id": "r_runtime"})
+    assert not result.is_error, result.content
+    assert (
+        "status: installed" in result.content
+        and "rscript_found: /opt/R/bin/Rscript" in result.content
+    )
+    assert "read_r_environment" in result.content and "try_run" not in result.content
+    [card] = ask.cards
+    assert card["component"] == "r_runtime" and card["link"] == "https://cran.r-project.org/"
+    assert card["manual"] is True
+
+
+def test_asking_for_r_does_not_take_the_users_word_for_it(tmp_path, monkeypatch):
+    ctx, _ask = _ask_r(tmp_path, monkeypatch, found=None)
+    result = run_tool(REGISTRY["ask_user_to_install"], ctx, {"id": "r_runtime"})
+    assert result.code == "not_verified"
+
+
+def test_each_session_kind_asks_only_for_its_own_components(tmp_path, monkeypatch):
+    ctx, ask = _ask_r(tmp_path, monkeypatch)
+    result = run_tool(REGISTRY["ask_user_to_install"], ctx, {"id": "c_compiler"})
+    assert result.code == "unknown_component" and ask.cards == []
+    py, ask_py = _ask_r(tmp_path, monkeypatch, r=False)
+    result = run_tool(REGISTRY["ask_user_to_install"], py, {"id": "r_runtime"})
+    assert result.code == "unknown_component" and ask_py.cards == []
+
+
+def test_without_any_rscript_the_tools_point_to_asking_for_r(tmp_path, monkeypatch):
+    from tavotto.engine import rlocate
+
+    monkeypatch.setattr(rlocate, "find_rscript", lambda: None)
+    ctx = _ctx(tmp_path, FakeR(_out("read")))
+    ctx.r_runtime["rscript"] = None
+    result = run_tool(REGISTRY["read_r_environment"], ctx, {})
+    assert result.code == "interpreter_not_executable"
+    assert "ask_user_to_install with id `r_runtime`" in result.content

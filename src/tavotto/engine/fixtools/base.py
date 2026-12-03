@@ -47,6 +47,9 @@ R_SESSION_TOOLS: frozenset[str] = frozenset(
         # 第 14 期：装 R 包（每会话第一次弹卡）、记住 Rscript 与包库（每次弹卡）；两者都打快照，回滚撤销
         "install_r_packages",
         "set_r_runtime",
+        # 第 15 期：清 Tavotto 自己中断安装留下的锁（每次弹卡）；没装 R 时请用户来装（清单里只认 `r_runtime`）
+        "clear_r_install_lock",
+        "ask_user_to_install",
         "rollback",
         "propose_fix",
         "ask_user",
@@ -56,7 +59,13 @@ R_SESSION_TOOLS: frozenset[str] = frozenset(
 )
 #: 只在 R 修复会话里出现的工具（`rtools.R_TOOLS` 的名字；`tests/test_fix_rtools.py` 对拍）
 R_ONLY_TOOLS: frozenset[str] = frozenset(
-    {"read_r_environment", "run_r_selftest", "install_r_packages", "set_r_runtime"}
+    {
+        "read_r_environment",
+        "run_r_selftest",
+        "install_r_packages",
+        "set_r_runtime",
+        "clear_r_install_lock",
+    }
 )
 
 

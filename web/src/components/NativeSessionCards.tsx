@@ -1,7 +1,7 @@
 import { NativeGgplotDialogHost } from './left/NativeGgplotDialog'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Box, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Pause, Play, Sparkles, TriangleAlert, Unplug, X } from '@/components/ui/icons'
+import { Box, CircleAlert, CircleCheck, Pause, Play, TriangleAlert, Unplug, X } from '@/components/ui/icons'
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { Spinner } from '@/components/ui/Spinner'
 import {
@@ -15,8 +15,9 @@ import { msg, t as translate, type UiMessage } from '@/i18n'
 import { useFormatMessage } from '@/i18n/react'
 import { askConfirm } from '@/store/uiStore'
 import { missingRPackages, type NativeGgplotSetup, rInstallCommand, sortSessions, useNativeSessionStore } from '@/store/nativeSessionStore'
-import { type AiFixEntry, useAiFixStore } from '@/store/aiFixStore'
-import { aiFixFlow, type AiFixFlowUi } from './AiFixFlow'
+import { useAiFixStore } from '@/store/aiFixStore'
+import { aiFixFlow } from './AiFixFlow'
+import { R_ENV_FAILURES, type RFailure, RFixBody } from './RFix'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { InlineWarning } from './settings/SettingRow'
@@ -27,23 +28,6 @@ import { cn } from '@/lib/utils'
 const ns = (key: string, values?: Record<string, unknown>) =>
   translate(`nativeSession.${key}`, { ns: 'workspace', ...(values ?? {}) })
 
-/**
- * R 环境类的失败（ADR 0221 修订 §十二-1）：缺包 / 包库打不开 / Rscript 起不来 / 装包失败——这些给「让 AI 修复」，
- * 开一次 R 修复会话；脚本自己的问题（找不到对象、没画图、R 报错）不给。与后端 `nativeggplot_setup.R_ENVIRONMENT_FAILURES` 严格同源（`tests/test_fix_rtools.py` 对拍）。
- */
-const R_ENV_FAILURES = new Set([
-  'r_packages_missing',
-  'r_package_missing',
-  'r_library_unavailable',
-  'interpreter_not_executable',
-  'r_install_failed',
-  'r_install_timeout',
-  'r_install_offline',
-  'r_package_unavailable',
-  'r_setup_timeout',
-])
-
-type RFailure = { code: string; message?: string; params?: Record<string, string> }
 
 /** 这张卡上可以交给 AI 的 R 环境失败；没有就是 null。装包失败优先（它比当初缺包的那句更新） */
 function rEnvironmentFailure(session: NativeSessionInfo, setup: NativeGgplotSetup | null): RFailure | null {
@@ -96,47 +80,6 @@ function RFixButton({ session, failure }: { session: NativeSessionInfo; failure:
   )
 }
 
-/** R 修复会话进行中 / 等用户 / 结束：同一张卡换成修复流程的内容（与准备卡的修复同一套 `aiFixFlow`） */
-function RFixBody({ fix, ui, onClose }: { fix: AiFixEntry; ui: AiFixFlowUi; onClose: () => void }) {
-  const [open, setOpen] = useState(false)
-  return (
-    <div data-ai-fix-phase={fix.phase} data-ai-fix-card={fix.card?.kind ?? ''}>
-      <header className="flex items-start gap-2.5">
-        {/* 进行中的转圈由下面的任务清单负责，标题这里不再转第二个；没修好 / 修复出错与失败卡同一颗提示图标 */}
-        <IconSlot className="text-sm">
-          {fix.phase === 'done' || fix.phase === 'busy' || fix.phase === 'unavailable'
-            ? <CircleAlert size={ICON_SIZE.sm} className="shrink-0 text-danger" />
-            : <Sparkles size={ICON_SIZE.sm} className="shrink-0 text-accent" />}
-        </IconSlot>
-        <p className="min-w-0 flex-1 break-words text-sm font-medium text-ink" aria-live="polite">{ui.title}</p>
-        <Button variant="ghost" size="icon-sm" className="-mr-1.5 -mt-1" aria-label={translate('actions.close')} onClick={onClose}>
-          <X size={ICON_SIZE.sm} />
-        </Button>
-      </header>
-      {ui.slot && <div className="mt-2 pl-[26px]">{ui.slot}</div>}
-      {ui.details && open && <div className="mt-2 flex flex-col gap-1.5 border-t border-border pt-2 pl-[26px] text-xs text-ink-2">{ui.details}</div>}
-      {(ui.details || ui.ghost || ui.primary) && (
-        <div className="mt-2 flex items-center gap-2 pl-[26px]">
-          {ui.details && (
-            // 与准备卡的「详情」同一副：与右侧按钮同字号，带展开箭头
-            <button
-              type="button"
-              className="flex items-center gap-0.5 rounded-sm text-sm text-ink-3 outline-none hover:text-ink-2 focus-visible:focus-ring"
-              aria-expanded={open}
-              onClick={() => setOpen((v) => !v)}
-            >
-              {translate('prep.card.details', { ns: 'workspace' })}
-              {open ? <ChevronUp size={ICON_SIZE.sm} /> : <ChevronDown size={ICON_SIZE.sm} />}
-            </button>
-          )}
-          <span className="flex-1" />
-          {ui.ghost}
-          {ui.primary}
-        </div>
-      )}
-    </div>
-  )
-}
 
 /**
  * `tavotto run` 会话的状态浮层（ADR 0021 §5.1 / §8 / §9）。

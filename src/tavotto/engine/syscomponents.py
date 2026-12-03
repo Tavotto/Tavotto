@@ -47,7 +47,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import brand, config, runtime, tlstrust
+from . import brand, config, rlocate, runtime, tlstrust
 
 LOG = logging.getLogger("tavotto.syscomponents")
 
@@ -97,6 +97,8 @@ VERIFY_KINDS = {
     "vswhere": frozenset({"kind"}),
     "which_any": frozenset({"kind", "names"}),
     "python_h": frozenset({"kind"}),
+    # 「请你来装」R 之后的复验（ADR 0221 修订 §十二-3）：与「用 R 运行」找默认 Rscript 同一个 `rlocate.find_rscript`
+    "rscript": frozenset({"kind"}),
 }
 _MANUAL_KEYS = frozenset({"url", "commands", "generic_zh", "generic_en"})
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,40}$")
@@ -484,6 +486,8 @@ def _verify_real(comp: Component, hooks: SystemComponentHooks, python: str | Non
         return _vswhere(hooks)
     if kind == "python_h":
         return _python_h(hooks, python)
+    if kind == "rscript":
+        return rlocate.find_rscript() is not None
     return False
 
 

@@ -65,6 +65,12 @@ export interface AiFixRef {
   nativeSession?: string
 }
 
+/** 「用 R 运行」对话框里发起的 R 修复（还没有会话卡）结束时交回对话框的东西：修好没有、AI 记住的 Rscript / 包库 */
+export interface AiFixRDialogResult {
+  fixed: boolean
+  runtime?: { rscript: string | null; library: string | null }
+}
+
 export interface AiFixEntry {
   phase: AiFixPhase
   ref: AiFixRef
@@ -101,6 +107,9 @@ interface AiFixStoreState {
   entries: Record<string, AiFixEntry>
   /** 准备卡 entry key → 交接记录；对应的转换记录消失 / 切项目时清掉 */
   handoffs: Record<string, AiFixHandoff>
+  /** 对话框发起的 R 修复（`ref.r` 且没有 `nativeSession`）结束：entry key → 结果，对话框取走（`takeRDialogResult`） */
+  rDialogResults: Record<string, AiFixRDialogResult>
+  takeRDialogResult: (key: string) => AiFixRDialogResult | undefined
   /** 点「✦ 使用你的 AI 来修复」：没连 AI 去设置里连，已连就开始修复 */
   request: (key: string, ref: AiFixRef) => Promise<void>
   /** 已连 AI：开始修复（`ai_fix_available === false` 或端点回 `ai_fix_unavailable` 都落成 `unavailable`） */
@@ -161,6 +170,11 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
     if (entry.ref.r && entry.ref.nativeSession && st.r_runtime) {
       if (still()) useNativeSessionStore.getState().setGgplotRuntime(entry.ref.nativeSession, st.r_runtime)
     }
+    // 对话框里发起的（还没有会话卡）：修好没有与记住的 R 交回对话框，由它改写表单、修好了接着运行
+    if (entry.ref.r && !entry.ref.nativeSession && still() && (st.outcome === 'fixed' || st.r_runtime)) {
+      const result: AiFixRDialogResult = { fixed: st.outcome === 'fixed', ...(st.r_runtime ? { runtime: st.r_runtime } : {}) }
+      set((s) => ({ rDialogResults: { ...s.rDialogResults, [key]: result } }))
+    }
     if (st.outcome === 'cancelled') return get().clear(key)
     if (st.outcome === 'convert' && st.handoff) {
       const { script, library } = st.handoff
@@ -172,7 +186,7 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
       return
     }
     if (st.outcome === 'fixed' && entry.ref.r) {
-      // R 环境修好了（R 自检通过）：按原来的启动参数重新运行那条 R 会话，图照常回到画布
+      // R 环境修好了（R 自检通过）：按原来的启动参数重新运行那条 R 会话，图照常回到画布（对话框发起的由对话框接着运行）
       get().clear(key)
       if (still() && entry.ref.nativeSession) void useNativeSessionStore.getState().rerunGgplot(entry.ref.nativeSession)
       return
@@ -205,6 +219,18 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
   return {
     entries: {},
     handoffs: {},
+    rDialogResults: {},
+
+    takeRDialogResult: (key) => {
+      const result = get().rDialogResults[key]
+      if (result) {
+        set((s) => {
+          const { [key]: _drop, ...rest } = s.rDialogResults
+          return { rDialogResults: rest }
+        })
+      }
+      return result
+    },
 
     request: async (key, ref) => {
       const guard = captureProjectEpoch()
@@ -331,7 +357,7 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
 
     reset: () => {
       for (const key of [...timers.keys()]) stop(key)
-      set({ entries: {}, handoffs: {} })
+      set({ entries: {}, handoffs: {}, rDialogResults: {} })
     },
   }
 })
