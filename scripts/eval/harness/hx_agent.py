@@ -31,7 +31,7 @@ import shutil
 import subprocess
 import sys
 import time
-from pathlib import Path
+from pathlib import Path, PurePath, PurePosixPath, PureWindowsPath
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -88,20 +88,44 @@ def scratch_project_dir(run_id: str) -> Path:
     return p
 
 
-_PROJECT_RE = re.compile(r'"project_path"\s*:\s*"([^"]+)"')
-_PATH_RE = re.compile(r'"(?:path|filePath|file_path)"\s*:\s*"([^"]*)"')
+_PROJECT_RE = re.compile(r'"project_path"\s*:\s*"((?:[^"\\]|\\.)+)"')
+_PATH_RE = re.compile(r'"(?:path|filePath|file_path)"\s*:\s*"((?:[^"\\]|\\.)*)"')
+_WIN_ABS = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+
+
+def _unjson(s: str) -> str:
+    """参数 JSON 里抠出来的字符串还带着转义（Windows 路径的反斜杠是 `\\\\`）：还原成真实路径。"""
+    try:
+        return json.loads(f'"{s}"')
+    except ValueError:
+        return s
+
+
+def _is_abs(p: str) -> bool:
+    """绝对路径：POSIX 的 `/…` 或 Windows 的 `D:\\…` / `\\\\主机\\…`——日志里是哪种写法由运行它的平台决定，不能用本机的 `os.path.isabs`。"""
+    return p.startswith("/") or bool(_WIN_ABS.match(p))
+
+
+def _pure(p: str) -> PurePath:
+    return PureWindowsPath(p) if _WIN_ABS.match(p) else PurePosixPath(p)
+
+
+def _outside(p: str, root: str) -> bool:
+    """`p` 是不是绝对路径且不在 `root` 之下（纯字符串路径比较、不碰磁盘：日志可能来自别的平台；Windows 写法不分大小写、不分斜杠方向）。
+    两边写法不是同一种（Windows 项目里出现 POSIX 路径，或反过来）按「在外面」算。"""
+    if not _is_abs(p):
+        return False
+    a, b = _pure(p), _pure(root)
+    return type(a) is not type(b) or not a.is_relative_to(b)
 
 
 def outside_project_reads(traj: list[dict]) -> list[dict]:
     """轨迹里 `read` / `list` / `glob` / `grep` 碰到项目目录之外的调用（参数里的绝对路径，或结果里列出的绝对路径）。"""
-    project = next((m.group(1) for r in traj if (m := _PROJECT_RE.search(r.get("args", "")))), None)
+    project = next(
+        (_unjson(m.group(1)) for r in traj if (m := _PROJECT_RE.search(r.get("args", "")))), None
+    )
     if project is None:
         return []
-    root = Path(project)
-
-    def outside(p: str) -> bool:
-        return os.path.isabs(p) and not Path(p).is_relative_to(root)
-
     hits = []
     for r in traj:
         if (
@@ -110,10 +134,12 @@ def outside_project_reads(traj: list[dict]) -> list[dict]:
             or r.get("status") not in (None, "completed")
         ):
             continue  # 被拦下的读（权限拒绝 / 出错）没读到东西，不算污染
-        paths = _PATH_RE.findall(r.get("args", ""))
-        listed = [x.rstrip(":") for x in (r.get("result") or "").splitlines() if x.startswith("/")]
-        if any(outside(p) for p in paths) or (
-            not any(os.path.isabs(p) for p in paths) and any(outside(p) for p in listed)
+        paths = [_unjson(x) for x in _PATH_RE.findall(r.get("args", ""))]
+        listed = [
+            x.rstrip(":") for x in (r.get("result") or "").splitlines() if _is_abs(x.rstrip(":"))
+        ]
+        if any(_outside(p, project) for p in paths) or (
+            not any(_is_abs(p) for p in paths) and any(_outside(p, project) for p in listed)
         ):
             hits.append({"tool": r["tool"], "args": r.get("args", "")[:160]})
     return hits

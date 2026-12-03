@@ -180,44 +180,84 @@ def _call(tool, args, result=""):
     return {"tool": tool, "args": json.dumps(args), "result": result, "error": False}
 
 
-def test_outside_project_reads_flags_repo_reads_only():
-    proj = "/repo/results/runs/r1/project"
+def _repo_and_project(tmp_path):
+    """仓库与项目目录都从 tmp_path 构造（各平台的绝对路径写法不同，不写死 `/tmp/…`）。"""
+    repo = tmp_path / "repo"
+    return repo, repo / "results" / "runs" / "r1" / "project"
+
+
+def test_outside_project_reads_flags_repo_reads_only(tmp_path):
+    repo, proj = _repo_and_project(tmp_path)
     traj = [
-        _call("tavotto_tavotto_layout_scene", {"project_path": proj}),
-        _call("read", {"path": f"{proj}/tavottofile/排版.json"}),  # 项目内：不算
+        _call("tavotto_tavotto_layout_scene", {"project_path": str(proj)}),
+        _call("read", {"path": str(proj / "tavottofile" / "排版.json")}),  # 项目内：不算
         _call(
             "grep",
             {"path": "src", "pattern": "x"},
-            "Found 2 matches\n/repo/src/tavotto/engine/a.py:\n  Line 1: x",
+            f"Found 2 matches\n{repo / 'src' / 'tavotto' / 'engine' / 'a.py'}:\n  Line 1: x",
         ),
-        _call("read", {"path": "/repo/scripts/eval/harness/hx_palette.py"}),
-        _call("glob", {"pattern": "*.py", "path": "/repo"}),
+        _call("read", {"path": str(repo / "scripts" / "eval" / "harness" / "hx_palette.py")}),
+        _call("glob", {"pattern": "*.py", "path": str(repo)}),
     ]
     got = hx_agent.outside_project_reads(traj)
     assert [g["tool"] for g in got] == ["grep", "read", "glob"]
     assert hx_agent.outside_project_reads(traj[:2]) == []
 
 
-def test_denied_reads_do_not_count_as_contamination():
-    proj = "/tmp/scratch/r1/project"
-    denied = {**_call("read", {"path": "/repo/src/a.py"}), "error": True, "status": "error"}
-    denied2 = {**_call("grep", {"path": "/repo/src"}), "status": "error"}  # 只有 status 标了失败
-    ok = {**_call("read", {"path": "/repo/src/a.py"}), "status": "completed"}
-    base = _call("tavotto_tavotto_layout_scene", {"project_path": proj})
+def test_denied_reads_do_not_count_as_contamination(tmp_path):
+    repo, _ = _repo_and_project(tmp_path)
+    proj = tmp_path / "scratch" / "r1" / "project"
+    denied = {
+        **_call("read", {"path": str(repo / "src" / "a.py")}),
+        "error": True,
+        "status": "error",
+    }
+    denied2 = {
+        **_call("grep", {"path": str(repo / "src")}),
+        "status": "error",
+    }  # 只有 status 标了失败
+    ok = {**_call("read", {"path": str(repo / "src" / "a.py")}), "status": "completed"}
+    base = _call("tavotto_tavotto_layout_scene", {"project_path": str(proj)})
     assert (
         hx_agent.outside_project_reads([base, denied, denied2]) == []
     )  # 被 external_directory 拦下的不算
     assert [h["tool"] for h in hx_agent.outside_project_reads([base, denied, ok])] == ["read"]
 
 
-def test_audit_reads_marks_contaminated_rows_and_rescore_keeps_the_mark(results):
+@pytest.mark.parametrize(
+    ("proj", "inside", "outside"),
+    [
+        # opencode 日志里的路径写法由运行它的平台决定，审计要在任何平台上都认得（不靠本机的 os.path）
+        (
+            "D:\\repo\\results\\runs\\r1\\project",
+            "d:/REPO/results/runs/r1/project/a.txt",
+            "D:\\repo\\src\\a.py",
+        ),
+        ("/repo/results/runs/r1/project", "/repo/results/runs/r1/project/a.txt", "/repo/src/a.py"),
+    ],
+)
+def test_path_audit_understands_windows_and_posix_paths_on_any_platform(proj, inside, outside):
+    base = _call("tavotto_tavotto_layout_scene", {"project_path": proj})
+    assert hx_agent.outside_project_reads([base, _call("read", {"path": inside})]) == []
+    assert [
+        h["tool"] for h in hx_agent.outside_project_reads([base, _call("read", {"path": outside})])
+    ] == ["read"]
+    listed = _call("grep", {"path": "src"}, f"Found 1 matches\n{outside}:\n  Line 1: x")
+    assert [h["tool"] for h in hx_agent.outside_project_reads([base, listed])] == ["grep"]
+    cross = _call(
+        "read", {"path": "C:\\Windows\\win.ini" if proj.startswith("/") else "/etc/hosts"}
+    )
+    assert [h["tool"] for h in hx_agent.outside_project_reads([base, cross])] == ["read"]
+
+
+def test_audit_reads_marks_contaminated_rows_and_rescore_keeps_the_mark(results, tmp_path):
     _artifacts(results, "20261203T100000-A-s01-single-receptor-r1", 111)
-    proj = "/repo/runs/r1/project"
+    repo, proj = _repo_and_project(tmp_path)
     dirty = _row(
         "20261203T100000-A-s01-single-receptor-r1",
         trajectory=[
-            _call("tavotto_tavotto_layout_scene", {"project_path": proj}),
-            _call("read", {"path": "/repo/src/tavotto/engine/mechanism.py"}),
+            _call("tavotto_tavotto_layout_scene", {"project_path": str(proj)}),
+            _call("read", {"path": str(repo / "src" / "tavotto" / "engine" / "mechanism.py")}),
         ],
     )
     (results / "Agent.jsonl").write_text(json.dumps(dirty) + "\n", encoding="utf-8")
