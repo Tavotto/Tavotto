@@ -51,7 +51,8 @@ REPLACE = [
     (STAGE_DATA_ROOT, "/Users/you/Documents"),
     (HOME, "/Users/you"),
 ]
-PY = re.compile(r"/opt/homebrew/[^\"]*python[0-9.]*")
+#: 抓取后端用的解释器：Homebrew 的，或仓库自己的虚拟环境（后端直接从工作树跑时）——一律写成通用的系统 Python
+PY = re.compile(r"(?:/opt/homebrew/[^\"]*|" + re.escape(str(ROOT)) + r"/[^\"]*?/bin/)python[0-9.]*")
 DROP_KEYS = {
     "searched",
     "executable_path",
@@ -111,6 +112,11 @@ def load_snap(path: Path) -> dict:
     if rs and isinstance(rs.get("byKey"), dict) and isinstance(rs.get("latest"), dict):
         keep = set(rs["latest"].values())
         rs["byKey"] = {k: v for k, v in rs["byKey"].items() if k in keep}
+        # 每份渲染记着它属于哪个项目（`projectId`，画布只显示正文所属项目的那份）：那是抓取窗口里的项目 id，
+        # 舞台离线时没有项目（当前项目 = null），带着它画布只出占位框。去掉 = 「当前项目自己的种子」，与舞台对得上
+        for entry in rs["byKey"].values():
+            if isinstance(entry, dict):
+                entry.pop("projectId", None)
     return snap
 
 
