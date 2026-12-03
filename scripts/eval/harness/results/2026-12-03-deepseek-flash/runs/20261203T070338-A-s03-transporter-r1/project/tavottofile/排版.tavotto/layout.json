@@ -1,0 +1,623 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_eall3db7",
+     "type": "shape",
+     "shape": "rect",
+     "x": 6.0,
+     "y": 8.0,
+     "w": 108.0,
+     "h": 66.0,
+     "strokePt": 0.75,
+     "color": "#8C8C8C",
+     "fill": null,
+     "name": "示意图框 · 转运蛋白介导的底物跨膜转运",
+     "groupId": "g_wrwp6u20",
+     "groupNames": {
+      "g_wrwp6u20": "示意图 · 转运蛋白介导的底物跨膜转运"
+     },
+     "frameBox": true,
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      },
+      "strokePt": {
+       "ref": "container.stroke",
+       "v": 0.75
+      }
+     }
+    },
+    {
+     "id": "s_vydmlkpf",
+     "type": "shape",
+     "x": 8.0,
+     "y": 35.0,
+     "w": 104.0,
+     "h": 5.4,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frm",
+         "point": "center",
+         "local_id": "s_eall3db7"
+        },
+        "offset_mm": [
+         0,
+         -3.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_up1lstib",
+     "type": "shape",
+     "x": 8.0,
+     "y": 41.599999999999994,
+     "w": 104.0,
+     "h": 5.4,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frm",
+         "point": "center",
+         "local_id": "s_eall3db7"
+        },
+        "offset_mm": [
+         0,
+         3.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_8us52iwb",
+     "type": "shape",
+     "x": 50.0,
+     "y": 25.0,
+     "w": 20.0,
+     "h": 30.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frm",
+         "point": "center",
+         "local_id": "s_eall3db7"
+        },
+        "offset_mm": [
+         0,
+         -1
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_rcg6rxxt",
+     "type": "shape",
+     "x": 58.5,
+     "y": 27.0,
+     "w": 3.0,
+     "h": 27.0,
+     "shape": "rect",
+     "strokePt": 0.25,
+     "color": "#ffffff",
+     "fill": "#ffffff",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frm",
+         "point": "center",
+         "local_id": "s_eall3db7"
+        },
+        "offset_mm": [
+         0,
+         -0.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "s_bktjctdr",
+     "type": "shape",
+     "x": 26.4,
+     "y": 19.4,
+     "w": 3.2,
+     "h": 3.2,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frm",
+         "point": "center",
+         "local_id": "s_eall3db7"
+        },
+        "offset_mm": [
+         -32,
+         -20
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_rci2kh3i",
+     "type": "shape",
+     "x": 90.4,
+     "y": 56.4,
+     "w": 3.2,
+     "h": 3.2,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frm",
+         "point": "center",
+         "local_id": "s_eall3db7"
+        },
+        "offset_mm": [
+         32,
+         17
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "t_xumhubvv",
+     "type": "text",
+     "x": 72.5,
+     "y": 29.79513888888889,
+     "w": 16.439444444444444,
+     "h": 4.409722222222221,
+     "text": "转运蛋白",
+     "sizePt": 10.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "protein",
+         "point": "e",
+         "local_id": "s_8us52iwb"
+        },
+        "offset_mm": [
+         2.5,
+         -8
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_j8ncpp3f",
+     "type": "text",
+     "x": 23.449166666666667,
+     "y": 13.790277777777778,
+     "w": 9.101666666666667,
+     "h": 4.409722222222221,
+     "text": "底物",
+     "sizePt": 10.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "sub_out",
+         "point": "n",
+         "local_id": "s_bktjctdr"
+        },
+        "offset_mm": [
+         0,
+         -1.2
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_wzlma65c",
+     "type": "text",
+     "x": 11.0,
+     "y": 12.0,
+     "w": 8.1915,
+     "h": 3.9687499999999996,
+     "text": "胞外",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frm",
+         "point": "nw",
+         "local_id": "s_eall3db7"
+        },
+        "offset_mm": [
+         5,
+         4
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_4twj4kan",
+     "type": "text",
+     "x": 11.0,
+     "y": 66.03125,
+     "w": 8.1915,
+     "h": 3.9687499999999996,
+     "text": "胞内",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frm",
+         "point": "sw",
+         "local_id": "s_eall3db7"
+        },
+        "offset_mm": [
+         5,
+         -4
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "a_u0mwsb4q",
+     "type": "arrow",
+     "x": 30.599999999999998,
+     "y": 21.0,
+     "w": 29.400000000000002,
+     "h": 6.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "strokePt": 1.5,
+     "color": "#2B2B2B",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "sub_out",
+         "point": "e",
+         "local_id": "s_bktjctdr"
+        },
+        "offset_mm": [
+         1,
+         0
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "pore",
+         "point": "n",
+         "local_id": "s_rcg6rxxt"
+        }
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      },
+      "strokePt": {
+       "ref": "stroke.bold",
+       "v": 1.5
+      }
+     }
+    },
+    {
+     "id": "a_udio3gj6",
+     "type": "arrow",
+     "x": 60.0,
+     "y": 29.0,
+     "w": 0.0,
+     "h": 24.0,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 1.5,
+     "color": "#752415",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "pore",
+         "point": "n",
+         "local_id": "s_rcg6rxxt"
+        },
+        "offset_mm": [
+         0,
+         2
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "pore",
+         "point": "s",
+         "local_id": "s_rcg6rxxt"
+        },
+        "offset_mm": [
+         0,
+         -1
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.accent",
+       "v": "#752415"
+      },
+      "strokePt": {
+       "ref": "stroke.bold",
+       "v": 1.5
+      }
+     }
+    },
+    {
+     "id": "a_4uor9uam",
+     "type": "arrow",
+     "x": 60.0,
+     "y": 55.0,
+     "w": 28.80000000000001,
+     "h": 3.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "strokePt": 1.5,
+     "color": "#2B2B2B",
+     "head": "end",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "pore",
+         "point": "s",
+         "local_id": "s_rcg6rxxt"
+        },
+        "offset_mm": [
+         0,
+         1
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "sub_in",
+         "point": "w",
+         "local_id": "s_rci2kh3i"
+        },
+        "offset_mm": [
+         -1.6,
+         0
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      },
+      "strokePt": {
+       "ref": "stroke.bold",
+       "v": 1.5
+      }
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

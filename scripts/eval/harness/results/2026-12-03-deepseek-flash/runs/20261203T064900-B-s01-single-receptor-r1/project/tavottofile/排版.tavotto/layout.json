@@ -1,0 +1,234 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_jr7o1smc",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10.5,
+     "y": 37.08,
+     "w": 99.0,
+     "h": 8.25,
+     "strokePt": 0.8,
+     "color": "#B98F45",
+     "fill": "#E8CBA3",
+     "name": "示意图框 · frame",
+     "groupId": "g_74o2wc87",
+     "groupNames": {
+      "g_74o2wc87": "示意图 · frame"
+     },
+     "frameBox": true
+    },
+    {
+     "id": "s_52x995cw",
+     "type": "shape",
+     "x": 12.15,
+     "y": 39.28,
+     "w": 95.7,
+     "h": 3.85,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#C79B62",
+     "fill": "#FDF5E6",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         1.65,
+         2.2
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "s_gdj07j6f",
+     "type": "shape",
+     "x": 57.8,
+     "y": 30.479999999999997,
+     "w": 3.85,
+     "h": 23.1,
+     "shape": "rect",
+     "strokePt": 1.6,
+     "color": "#143D63",
+     "fill": "#A9C4DB",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         47.3,
+         -6.6
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "s_7fw6sqqm",
+     "type": "shape",
+     "x": 55.82,
+     "y": 22.449999999999996,
+     "w": 8.36,
+     "h": 8.36,
+     "shape": "ellipse",
+     "strokePt": 1.6,
+     "color": "#143D63",
+     "fill": "#A9C4DB",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         45.32,
+         -14.63
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "s_i3x3b0cz",
+     "type": "shape",
+     "x": 55.82,
+     "y": 49.18,
+     "w": 8.36,
+     "h": 8.36,
+     "shape": "ellipse",
+     "strokePt": 1.6,
+     "color": "#143D63",
+     "fill": "#A9C4DB",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         45.32,
+         12.1
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_2uisec25",
+     "type": "text",
+     "x": 69.35,
+     "y": 23.32270833333333,
+     "w": 13.6525,
+     "h": 6.614583333333333,
+     "text": "受体",
+     "sizePt": 15.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         58.85,
+         -10.45
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_0ok0hwz5",
+     "type": "text",
+     "x": 12.48,
+     "y": 48.622708333333335,
+     "w": 19.15583333333333,
+     "h": 6.614583333333333,
+     "text": "细胞膜",
+     "sizePt": 15.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         1.98,
+         14.85
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

@@ -1,0 +1,11 @@
+{
+ "format": "tavotto-layout-dir",
+ "container_version": 1,
+ "doc_id": null,
+ "layout_revision": "ad7c820990fd1ef9d0d19f34e7b7a974",
+ "placeholder_revision": "2486597a24a6049c9bcee684c6140a13",
+ "legacy": {
+  "file": "legacy/排版.json",
+  "revision": "59613ac28f4339a94cdb445d6c7f3c1c"
+ }
+}

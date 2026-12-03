@@ -1,0 +1,542 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_iqdrnap4",
+     "type": "shape",
+     "shape": "rect",
+     "x": 8.0,
+     "y": 8.0,
+     "w": 104.0,
+     "h": 64.0,
+     "strokePt": 0.4,
+     "color": "#ffffff",
+     "fill": null,
+     "name": "示意图框 · diagram",
+     "groupId": "g_157mondg",
+     "groupNames": {
+      "g_157mondg": "示意图 · diagram"
+     },
+     "frameBox": true
+    },
+    {
+     "id": "s_vkxeac6o",
+     "type": "shape",
+     "x": 14.0,
+     "y": 39.0,
+     "w": 92.0,
+     "h": 6.0,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#eef6fb",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         6,
+         31
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_6vexe2gd",
+     "type": "shape",
+     "x": 14.0,
+     "y": 34.0,
+     "w": 92.0,
+     "h": 5.0,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#b7d3e3",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         6,
+         26
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_d4yztiz2",
+     "type": "shape",
+     "x": 14.0,
+     "y": 45.0,
+     "w": 92.0,
+     "h": 5.0,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#b7d3e3",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         6,
+         37
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_8128g30x",
+     "type": "shape",
+     "x": 56.0,
+     "y": 30.0,
+     "w": 5.0,
+     "h": 24.0,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         48,
+         22
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_qwa04zfb",
+     "type": "shape",
+     "x": 62.2,
+     "y": 30.0,
+     "w": 5.0,
+     "h": 24.0,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         54.2,
+         22
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_aptqvd69",
+     "type": "shape",
+     "x": 52.6,
+     "y": 20.0,
+     "w": 18.0,
+     "h": 12.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         44.6,
+         12
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_vjqolr9p",
+     "type": "shape",
+     "x": 53.6,
+     "y": 54.0,
+     "w": 16.0,
+     "h": 9.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         45.6,
+         46
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "t_0ok0hwz5",
+     "type": "text",
+     "x": 20.0,
+     "y": 22.015625,
+     "w": 11.4935,
+     "h": 3.9687499999999996,
+     "text": "细胞膜",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#1F1F1F",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         12,
+         16
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "a_l423w9pr",
+     "type": "arrow",
+     "x": 24.8,
+     "y": 28.0,
+     "w": 0.0,
+     "h": 5.600000000000001,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 1.5,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         16.8,
+         20
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         16.8,
+         25.6
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      },
+      "strokePt": {
+       "ref": "stroke.bold",
+       "v": 1.5
+      }
+     }
+    },
+    {
+     "id": "t_2uisec25",
+     "type": "text",
+     "x": 78.0,
+     "y": 24.015625,
+     "w": 8.1915,
+     "h": 3.9687499999999996,
+     "text": "受体",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#1F1F1F",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         70,
+         18
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "a_bwnoi698",
+     "type": "arrow",
+     "x": 71.2,
+     "y": 26.0,
+     "w": 5.799999999999997,
+     "h": 0.0,
+     "start": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "strokePt": 1.5,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         69,
+         18
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "diagram",
+         "point": "nw",
+         "local_id": "s_iqdrnap4"
+        },
+        "offset_mm": [
+         63.2,
+         18
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      },
+      "strokePt": {
+       "ref": "stroke.bold",
+       "v": 1.5
+      }
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

@@ -1,0 +1,763 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_jr7o1smc",
+     "type": "shape",
+     "shape": "rect",
+     "x": 2.0,
+     "y": 6.0,
+     "w": 116.0,
+     "h": 67.0,
+     "strokePt": 0.75,
+     "color": "#8C8C8C",
+     "fill": null,
+     "name": "示意图框 · frame",
+     "groupId": "g_hxsq9td1",
+     "groupNames": {
+      "g_hxsq9td1": "示意图 · frame"
+     },
+     "frameBox": true,
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      },
+      "strokePt": {
+       "ref": "container.stroke",
+       "v": 0.75
+      }
+     }
+    },
+    {
+     "id": "s_0do7ny09",
+     "type": "shape",
+     "x": 10.0,
+     "y": 61.5,
+     "w": 100.0,
+     "h": 5.0,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "sw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         58,
+         -9
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_e66gtsec",
+     "type": "shape",
+     "x": 24.0,
+     "y": 48.0,
+     "w": 6.0,
+     "h": 20.0,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "sw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         25,
+         -15
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_vzoem20l",
+     "type": "shape",
+     "x": 31.5,
+     "y": 48.0,
+     "w": 6.0,
+     "h": 20.0,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "sw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         32.5,
+         -15
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_aqsygi1o",
+     "type": "shape",
+     "x": 22.75,
+     "y": 37.0,
+     "w": 16.0,
+     "h": 6.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "sw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         28.75,
+         -33
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_qecoo471",
+     "type": "shape",
+     "x": 42.0,
+     "y": 43.0,
+     "w": 20.0,
+     "h": 10.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#752415",
+     "fill": "#DA7452",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "sw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         50,
+         -25
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.accent.fill",
+       "v": "#DA7452"
+      },
+      "color": {
+       "ref": "roles.accent.line",
+       "v": "#752415"
+      },
+      "strokePt": {
+       "ref": "roles.accent.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_zayptyj6",
+     "type": "shape",
+     "x": 68.0,
+     "y": 16.0,
+     "w": 40.0,
+     "h": 26.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#1B654C",
+     "fill": "#A2C9BB",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "sw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         86,
+         -44
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.organelle.fill",
+       "v": "#A2C9BB"
+      },
+      "color": {
+       "ref": "roles.organelle.line",
+       "v": "#1B654C"
+      },
+      "strokePt": {
+       "ref": "roles.organelle.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_ldliytor",
+     "type": "shape",
+     "x": 75.0,
+     "y": 23.0,
+     "w": 26.0,
+     "h": 12.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "sw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         86,
+         -44
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "a_ejj76ngm",
+     "type": "arrow",
+     "x": 30.75,
+     "y": 43.0,
+     "w": 3.75,
+     "h": 5.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "headEnd": "triangle",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "ligand",
+         "point": "s",
+         "local_id": "s_aqsygi1o"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "receptor2",
+         "point": "n",
+         "local_id": "s_vzoem20l"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_fhto53qa",
+     "type": "arrow",
+     "x": 34.5,
+     "y": 48.0,
+     "w": 7.5,
+     "h": 0.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "headEnd": "triangle",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "receptor2",
+         "point": "n",
+         "local_id": "s_vzoem20l"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "kinase",
+         "point": "w",
+         "local_id": "s_qecoo471"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_rv64bkek",
+     "type": "arrow",
+     "x": 62.0,
+     "y": 29.0,
+     "w": 13.0,
+     "h": 19.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.0
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "headEnd": "triangle",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "kinase",
+         "point": "e",
+         "local_id": "s_qecoo471"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "tf",
+         "point": "w",
+         "local_id": "s_ldliytor"
+        }
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_stenhw7t",
+     "type": "text",
+     "x": 6.0,
+     "y": 11.0,
+     "w": 49.459444444444436,
+     "h": 4.409722222222221,
+     "text": "从细胞膜到细胞核的信号通路",
+     "sizePt": 10.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         4,
+         5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_3hpwc97d",
+     "type": "text",
+     "x": 26.65425,
+     "y": 31.53125,
+     "w": 8.1915,
+     "h": 3.9687499999999996,
+     "text": "配体",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "ligand",
+         "point": "n",
+         "local_id": "s_aqsygi1o"
+        },
+        "offset_mm": [
+         0.0,
+         -1.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_2uisec25",
+     "type": "text",
+     "x": 4.402500000000003,
+     "y": 56.015625,
+     "w": 18.097499999999997,
+     "h": 3.9687499999999996,
+     "text": "受体二聚体",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "right",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "receptor1",
+         "point": "w",
+         "local_id": "s_e66gtsec"
+        },
+        "offset_mm": [
+         -1.5,
+         0.0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_b5f3obxz",
+     "type": "text",
+     "x": 47.90425,
+     "y": 37.53125,
+     "w": 8.1915,
+     "h": 3.9687499999999996,
+     "text": "激酶",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "kinase",
+         "point": "n",
+         "local_id": "s_qecoo471"
+        },
+        "offset_mm": [
+         0.0,
+         -1.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_zjb73raf",
+     "type": "text",
+     "x": 82.25325,
+     "y": 10.53125,
+     "w": 11.4935,
+     "h": 3.9687499999999996,
+     "text": "细胞核",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "nucleus",
+         "point": "n",
+         "local_id": "s_zayptyj6"
+        },
+        "offset_mm": [
+         0.0,
+         -1.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_gc7hzu78",
+     "type": "text",
+     "x": 80.60225,
+     "y": 43.0,
+     "w": 14.7955,
+     "h": 3.9687499999999996,
+     "text": "转录因子",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "tf",
+         "point": "s",
+         "local_id": "s_ldliytor"
+        },
+        "offset_mm": [
+         0.0,
+         8.0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_rdo2pv1n",
+     "type": "arrow",
+     "x": 88.0,
+     "y": 35.0,
+     "w": 0.0,
+     "h": 7.5,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "none",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "tf",
+         "point": "s",
+         "local_id": "s_ldliytor"
+        }
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "label_tf",
+         "point": "n",
+         "local_id": "t_gc7hzu78"
+        },
+        "offset_mm": [
+         -0.0,
+         -0.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_0ok0hwz5",
+     "type": "text",
+     "x": 54.25325,
+     "y": 68.0,
+     "w": 11.4935,
+     "h": 3.9687499999999996,
+     "text": "细胞膜",
+     "sizePt": 9.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "membrane",
+         "point": "s",
+         "local_id": "s_0do7ny09"
+        },
+        "offset_mm": [
+         0.0,
+         1.5
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

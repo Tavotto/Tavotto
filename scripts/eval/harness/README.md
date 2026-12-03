@@ -26,6 +26,7 @@
 | `hx_score.py` | 评分指标（见下） |
 | `hx_render.py` | 评测用渲染器（matplotlib Agg）：画布对象 → PNG / 灰度。**不是产品渲染**（`tavotto_layout_render` 是第 2 期的事） |
 | `hx_run.py` | `list` / `run Aref` / `run Mut` / `judge <jsonl>` / `report` |
+| `hx_agent.py` | **真模型试跑**（`opencode run` + Tavotto MCP）：`run` / `rescore` / `sheet` / `probe-image` / `list-tools`（见文末「2026-12-03 第一次真模型试跑」） |
 | `results/2026-11-30-local/` | 本次的 `Aref.jsonl`、`Mut.jsonl` |
 
 ## 题怎么出
@@ -96,3 +97,32 @@ python scripts/eval/harness/hx_build_corpus.py [--check]
 参考图从 `refs/<id>.png` 拷进临时项目目录（评测结束整个目录删掉），「模型」是**模拟**的——用标准答案条目批，结构清单由 `hx_run.mock_outline` 机械地从条目列出（不看图、不是真识别）；
 外来风格（`style: foreign`）的清单项如实标 `approximated`，原生题标 `replicated`。逐项核：接收不扣额度、回包带清单、对照图在、交付说明点名了近似项，再把同一份条目批过原评分（核对门 / 硬失败）。
 **不叫任何真模型**，记 `simulated: true`（`results/2026-12-02-replicate/Replicate.jsonl`：30 题全过）。它证明的是接线与「核对通过率不降」——复刻流程没有绕开任何核对；**真模型的复刻质量（结构相似度、认得出）要等维护者批额度后再测**。
+
+## 2026-12-03 第一次真模型试跑（`results/2026-12-03-deepseek-flash/`）
+
+**规模与口径**：模型 `opencode-go/deepseek-v4.1-flash`（经 opencode，凭据走 opencode 自己的登录，harness 不读密钥），被测提交 `542b6d484`，**12 题各 1 次**：A 9 道（simple 3 / medium 3 / complex 3）+ B 3 道（原生简单 `B-s01`、原生中等 `B-m01`、外来风格 `B-f01`）。AG（要高级版组件）与 C（改参数）这次没跑。入口是 `hx_agent.py`（与 `Aref` / `Mut` 不同，**结果行标 `simulated: false`**，并带模型 id、Tavotto 提交号、`prompt_rev`）：
+
+```
+python scripts/eval/harness/hx_agent.py run --only A-s01-single-receptor,… [--timeout 600] [--budget-in 1500000]
+python scripts/eval/harness/hx_agent.py rescore     # 不重跑模型：每行用自己的产物（runs/<run_id>/）重新评分；产物不在就报错退出
+python scripts/eval/harness/hx_agent.py sheet       # 总览拼图（`overview.png`）：每题最终图；B 题左参考图、右成品
+python scripts/eval/harness/hx_agent.py probe-image # 看图探测
+```
+
+**产物与运行号**：每次运行有不可变的 `run_id`（`<UTC 时间戳>-<题号>-r<第几次>`），agent 日志与最终项目放 `EVAL_RESULTS/runs/<run_id>/`（随结果入库，不放 /tmp）；结果行记 `run_id` 与 `artifacts`。同一题再跑、或换结果目录，都不会覆盖旧产物；`rescore` / `sheet` 只读各行自己的产物，缺了就报错，不回退到别的运行。本目录 12 行的 `run_id` 由当时的临时产物回填（每题只跑过一次，日志里的 token / 步数与结果行逐项对得上，回填后重评分与原行完全一致）。
+
+**C 题这一版不支持**：`run` 遇到 C 题直接拒绝（退出码 2）。C 要「起点用对应参考图的原条目批」和「评分看被原地改动的已有对象」两条路径，`hx_predicates` 又只吃条目批，这两件都还没做；先明确不支持，不在口径不对时硬跑出数。
+
+每题一个临时项目 + `opencode run --standalone` + Tavotto MCP；agent 的 shell / 编辑 / 联网权限全关，只能走 MCP 工具（opencode 的 `read` 权限没关，和 `scripts/eval/vector_edit` 的 B 组一致，轨迹里记了每题读 `排版.json` 的次数）。独立进程组、不给 stdin、超时只结束自己起的进程；**额度 / 限流只认 opencode 的错误事件与 `Error:` 行**（第一版整份日志搜 `429` 误中了 token 计数，已改，`detect_limit`）。
+
+**评分桥接**（`hx_run.score` 吃条目批，真模型留下的是排版）：对象类指标（审计 / 轮廓 IoU / 图元占比 / 易编辑的对象指标 / 样式变量引用占比）取最终排版里**相对初始画布新增**的对象；条目批类指标（组成 F1 / 相对锚点占比）只在「恰好一次成功应用、且是单个 `add`」时给——多次应用（比如先 add 再 set / move）一律记 `not_applicable`，不编数。样式变量引用占比按最终对象上的 `styleRefs` 统计。
+
+**结果**：12 题核对门全过、硬失败 0；总 token 入 1,430,747 / 出 294,734 / cache 读 7,393,536（入只算 opencode 的 `input` 字段，不含 cache 读）；B 三题都走完 `attach → outline → apply → render（with_reference 对照图）→ finish`。看图探测答对了颜色，所以「看」的那一轮能量；opencode 的 JSON 事件流里看不到 image 块，只能靠行为探测判断。
+
+**怎么读这些数**：
+- **轮廓 IoU 不能当「像不像」用。** `B-m01` 的成品图肉眼和参考图几乎一致，IoU 却只有 0.13（`B-f01` 0.66）：它比的是细边缘（小膨胀）的位置重合，差几毫米就掉得很低。看「像不像」以组成指标和人评为主，IoU 需要校准（这不是模型的问题）。
+- **`frame_rooted` 与 `sibling`（相对锚点占比的口径）**：`sibling` = 锚在**同批其它条目**上的位置（改一个零件，旁边的跟着走）；`frame_rooted` = 锚在**示意图框的角上**（可编辑，但零件之间互不牵连）；`absolute` = 绝对毫米坐标。`relative_share` 只算 `sibling`，所以 `A-c03`（20 个条目全锚在框上）是 0.0——**不是**写了绝对坐标，而是结构全挂在框上。
+- **`unnamed`**：最终对象没有 `name`。条目没写 `frame: <框名>` 时，对象不进示意图框的组、也不起「形状 · xx」的显示名（12 题里 8 题如此，`A-m03` 71 个新对象里 70 个无名）；写了 `frame:` 的几题是 0。
+
+**已知边界**：每题 1 次、模型 1 个、提示词 `prompt_rev=1`，只能看趋势，不能当成绩单；`tool_image_events` 恒为 0（见上），不是「没收到图」的证据。
+
