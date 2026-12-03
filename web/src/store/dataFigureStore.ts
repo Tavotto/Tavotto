@@ -462,6 +462,16 @@ export const setKeepClock = (f: () => number): void => {
   keepClock = f
 }
 
+/**
+ * 此刻实际生效的分组列：用户（或自动套用）写进 `answers.group` 的那一列；没写过（如 AI 整理出的表、建议的分组列只由后端 `suggested_answers` 给，
+ * `applyPrepared` 又清空了 `answers`）就是响应里 `roles.group`；`none` / `unsure` / 都没有 = null。「显示」多选与 `group_keep` 的核对都按它，不按 `answers.group` 本身。
+ */
+export function effectiveGroupOf(answers: Record<string, unknown>, roles: { group: string | null } | null): string | null {
+  const g = answers.group
+  if (g === undefined) return roles?.group ?? null
+  return typeof g === 'string' && g !== 'none' && g !== 'unsure' ? g : null
+}
+
 const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
@@ -803,7 +813,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     // `answers.group_keep` 只在「分组列就是上一次响应里水平很多的那一列」时才带：换了分组列 / 不分组 / 合画都不带（后端对不成立的 `group_keep` 回 400）
     if ('group_keep' in get().answers) {
       const gl = get().groupLevels
-      const ok = !group && gl?.status === 'subset' && get().answers.group === gl.column
+      const ok = !group && gl?.status === 'subset' && effectiveGroupOf(get().answers, get().roles) === gl.column
       if (!ok) set((st) => ({ answers: Object.fromEntries(Object.entries(st.answers).filter(([k]) => k !== 'group_keep')) }))
     }
     const answers = get().answers
@@ -1379,15 +1389,19 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       const gl = get().groupLevels
       if (get().drawingId || !gl || gl.status !== 'subset') return
       const prev = get().answers.group_keep
+      // 分组列是后端建议的（`answers.group` 没有、响应的 `roles.group` 有）：把它钉进 `answers`（同时记进 `autoPicks`，仍算自动套用、不算用户动了下拉），
+      // 后续请求才继续作用在同一列上；建议的纵轴 / 横轴仍由后端 `suggested_answers` 给，不丢
+      const pin = get().answers.group === undefined && effectiveGroupOf(get().answers, get().roles) === gl.column ? gl.column : null
       // 与「目的」「误差类型」同一条路：不是用户在看数据的重出（`fromSpec`），不再为这份响应多起一轮「读懂数据」
       reask(
         (a) => {
           const o = { ...a }
+          if (pin) o.group = pin
           if (names && names.length > 0) o.group_keep = [...names]
           else delete o.group_keep
           return o
         },
-        {},
+        pin ? { autoPicks: { ...get().autoPicks, group: pin } } : {},
         true,
       )
       keepRollback = { prev }

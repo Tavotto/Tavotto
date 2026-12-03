@@ -135,6 +135,25 @@ describe('answers.group_keep', () => {
     expect('group_keep' in last).toBe(false)
   })
 
+  it('分组列是后端建议的（answers 里没有 group、响应 roles.group 有）：改选水平的请求把同一分组列钉进 answers，不丢 group_keep', async () => {
+    // 与 applyPrepared 之后的状态相同：answers 被清空，分组列只在响应里
+    propose.mockResolvedValueOnce(resp('S0', levels(D8)))
+    await st().loadFiles()
+    st().select(ref('a.csv'))
+    await flush()
+    await flush()
+    expect(st().answers.group).toBeUndefined()
+    expect(st().groupLevels?.status).toBe('subset')
+    const pick = ['S3', 'S9']
+    propose.mockResolvedValueOnce(resp('S1', levels(pick, 'species', 'chosen')))
+    st().setGroupKeep(pick)
+    await flush()
+    expect(bodyOf(1).answers).toEqual({ group: 'species', group_keep: pick })
+    expect(st().groupLevels).toMatchObject({ mode: 'chosen', shown: 2 })
+    // 钉进去的分组仍算自动套用：不当成用户动过下拉
+    expect(st().autoPicks.group).toBe('species')
+  })
+
   it('切到别的文件再回来：所选的水平还在', async () => {
     await startGrouped()
     propose.mockResolvedValueOnce(resp('S2', levels(['S3', 'S9'], 'species', 'chosen')))

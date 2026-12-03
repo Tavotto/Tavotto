@@ -97,7 +97,7 @@ describe('右栏「显示」一行', () => {
       [null, { group: 'species' }],
       [{ column: 'sample_id', status: 'rejected', reason: 'one_row_per_level', levels: 40, max: 200, basis: { code: 'group_levels_one_row_per_level', params: { column: 'sample_id', levels: 40, max: 200 } } }, { group: 'sample_id' }],
       [subset(17, names(8)), { group: 'other' }],
-      [subset(17, names(8)), {}],
+      [subset(17, names(8)), { group: 'none' }],
     ] as [AiDataGroupLevels | null, Record<string, unknown>][]) {
       seed(gl, answers)
       await mount(<DataPanel />)
@@ -105,6 +105,19 @@ describe('右栏「显示」一行', () => {
       await act(async () => root.unmount())
       host.remove()
     }
+  })
+
+  it('分组列由后端建议（answers 没有 group、响应 roles.group 是它）：照样有这一行，改选后请求带同一分组列与 group_keep', async () => {
+    seed(subset(17, names(8)), {})
+    propose.mockResolvedValue(okResp(subset(17, ['S1', 'S2'], 'chosen')))
+    await mount(<DataPanel />)
+    expect(trigger()).not.toBeNull()
+    await open()
+    for (const n of ['S0', 'S3', 'S4', 'S5', 'S6', 'S7']) await click(n)
+    await esc()
+    await flush()
+    expect(propose).toHaveBeenCalledTimes(1)
+    expect(propose.mock.calls[0]![0].answers).toEqual({ group: 'species', group_keep: ['S1', 'S2'] })
   })
 
   it('浮层：全部水平按后端顺序、已选是对勾（aria-selected）、峰值是次级灰字、没有复选框；listbox 是 aria-multiselectable', async () => {
@@ -250,6 +263,21 @@ describe('右栏「显示」一行', () => {
     await flush()
     expect(propose).toHaveBeenCalledTimes(1)
     expect(propose.mock.calls[0]![0].answers).toEqual({ group: 'species' })
+  })
+
+  it('键盘焦点在「恢复默认」上按回车 / 空格：不拦原生激活（没有 preventDefault）、不切换高亮的选项', async () => {
+    seed(subset(17, ['S1', 'S2'], 'chosen'), { group: 'species', group_keep: ['S1', 'S2'] })
+    await mount(<DataPanel />)
+    await open()
+    const reset = q<HTMLButtonElement>('[data-multi-select-action]')!
+    for (const k of ['Enter', ' ']) {
+      const ev = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })
+      await act(async () => { reset.dispatchEvent(ev) })
+      expect(ev.defaultPrevented, k).toBe(false)
+      expect(on(), k).toEqual(['S1', 'S2'])
+    }
+    await act(async () => reset.click()) // 原生激活（回车 / 空格最终就是这一下）：回到缺省
+    expect(on()).toEqual(names(8))
   })
 
   it('恢复默认之后又手动改回提交前的选择再关闭：没有变化，不发', async () => {

@@ -248,6 +248,8 @@ function MultiList({
       e.preventDefault()
       setActive(Math.max(0, n - 1))
     } else if (e.key === 'Enter' || (e.key === ' ' && e.target === listRef.current)) {
+      // 底栏的「恢复默认」等按钮：回车 / 空格是它自己的原生激活，别拦下来改成切换高亮项
+      if (e.target instanceof Element && e.target.closest('button')) return
       e.preventDefault()
       toggle(shown[Math.min(active, n - 1)])
     }

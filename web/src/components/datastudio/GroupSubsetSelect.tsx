@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next'
 import { MultiSelect } from '@/components/ui/MultiSelect'
 import { peakNumber } from '@/lib/dataFigure'
-import { useDataFigureStore } from '@/store/dataFigureStore'
+import { effectiveGroupOf, useDataFigureStore } from '@/store/dataFigureStore'
 
 /**
  * 右栏「显示」那一行的控件：分组列的水平很多、按子集画时，选画哪几个（`group_levels`，ADR 0178 修订 2026-12-03）。
@@ -9,9 +9,9 @@ import { useDataFigureStore } from '@/store/dataFigureStore'
  * 关闭浮层时选择有变化才带 `answers.group_keep` 重新出候选（`setGroupKeep`），「恢复默认」去掉它。
  * 没有子集（没有 `group_levels` / 被拒 / 分组列已不是它说的那一列）= 不渲染，调用方连同那一行一起不画。
  */
-export function groupSubsetOf(state: Pick<ReturnType<typeof useDataFigureStore.getState>, 'groupLevels' | 'answers'>) {
+export function groupSubsetOf(state: Pick<ReturnType<typeof useDataFigureStore.getState>, 'groupLevels' | 'answers' | 'roles'>) {
   const gl = state.groupLevels
-  return gl && gl.status === 'subset' && state.answers.group === gl.column ? gl : null
+  return gl && gl.status === 'subset' && effectiveGroupOf(state.answers, state.roles) === gl.column ? gl : null
 }
 
 export function GroupSubsetSelect({ disabled }: { disabled?: boolean }) {
