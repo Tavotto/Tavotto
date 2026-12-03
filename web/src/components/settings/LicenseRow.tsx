@@ -176,7 +176,7 @@ export function LicenseRow({
   else if (active)
     line = (
       <>
-        {st(buyout ? 'untilOnline' : 'until', { date })}
+        {buyout ? st('buyoutLocal') : st('until', { date })}
         {hint && <span className="font-mono text-ink-3"> · {hint}</span>}
       </>
     )

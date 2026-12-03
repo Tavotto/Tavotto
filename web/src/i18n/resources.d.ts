@@ -2719,7 +2719,6 @@ export default interface Resources {
         "agentBar": "{{name}} 本期已用",
         "expired": "续费后恢复",
         "nearEnd": "快用完了，用完后会改用你自己的连接",
-        "onlineEnded": "在线服务已到期",
         "title": "用量",
         "unknown": "用量暂不可用",
         "used": "已用 {{pct}}%"
@@ -3936,10 +3935,11 @@ export default interface Resources {
           "retry": "再试一次"
         },
         "activated": "已激活 {{pro}}",
+        "buyoutLocal": "本地功能永久可用",
         "codeLabel": "激活码",
         "failure": {
           "client_error": "没能完成，请稍后再试",
-          "device_cooldown": "买断授权每 30 天只能更换一次电脑，请稍后再试",
+          "device_cooldown": "买断授权每 30 天只能更换一次电脑，等待期内无法在其他电脑上激活",
           "device_limit": "这份授权的电脑已经满了，先在另一台上解绑",
           "expired": "这份授权已经到期",
           "invalid_code": "激活码不对，核对一下再试",
@@ -3970,7 +3970,7 @@ export default interface Resources {
         "state": {
           "expired": "已于 {{date}} 到期",
           "lapsed": "需要联网确认一下授权",
-          "perpetual": "本地功能永久可用，在线服务已到期",
+          "perpetual": "本地功能永久可用 · 在线服务已到期",
           "revoked": "这份授权已失效"
         },
         "until": "有效期至 {{date}}",

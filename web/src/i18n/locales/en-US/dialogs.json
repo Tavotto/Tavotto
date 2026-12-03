@@ -2337,6 +2337,7 @@
       "none": "Not activated",
       "until": "Valid until {{date}}",
       "untilOnline": "Online services until {{date}}",
+      "buyoutLocal": "Local features are yours to keep",
       "codeLabel": "Activation code",
       "verifying": "Verifying",
       "activated": "{{pro}} activated",
@@ -2344,7 +2345,7 @@
         "expired": "Expired on {{date}}",
         "revoked": "This license is no longer valid",
         "lapsed": "Needs a quick online check",
-        "perpetual": "Local features are yours to keep; online services have ended"
+        "perpetual": "Local features are yours to keep · Online services have ended"
       },
       "action": {
         "enter": "Enter code",
@@ -2360,7 +2361,7 @@
       "failure": {
         "invalid_code": "That code isn't right. Check it and try again",
         "device_limit": "This license is already on its maximum number of computers. Unbind one of them first",
-        "device_cooldown": "A lifetime license can move to a new computer once every 30 days. Please try again later",
+        "device_cooldown": "A lifetime license can move to a new computer once every 30 days. It cannot be activated on another computer until that period ends",
         "revoked": "This license is no longer valid",
         "expired": "This license has expired",
         "price_unavailable": "Can't buy right now. Please try again later",
@@ -3151,8 +3152,7 @@
       "unknown": "Usage is unavailable for now",
       "nearEnd": "Almost used up. It will switch to your own connection when it runs out",
       "agentBar": "{{name}} used this period",
-      "used": "{{pct}}% used",
-      "onlineEnded": "Online services have ended"
+      "used": "{{pct}}% used"
     },
     "review": {
       "label": "External review",

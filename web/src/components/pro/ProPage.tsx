@@ -54,7 +54,8 @@ export function ProPage() {
   if (!licenseVisible(status)) return null
   const active = state === 'active'
   const expired = state === 'expired'
-  // 买断（ADR 0230）：在线期内照 active 显示、剩余天数指在线服务；在线期过后是 perpetual：本地功能照用，用量两行写「在线服务已到期」
+  // 买断（ADR 0230）：在线期内照 active 显示、剩余天数指在线服务；在线期过后是 perpetual：本地功能照用，在线服务回到免费套餐——
+  // 「在线服务已到期」只在通行证那一句里说一次，不出用量段（agy 审：三处复读、且「已到期」会被读成功能停用）
   const perpetual = state === 'perpetual'
   const buyout = status.perpetual !== undefined
   const shown = active || expired || perpetual
@@ -86,7 +87,6 @@ export function ProPage() {
   const agentName = `${PRODUCT_NAME} Agent`
   const used = usage?.agent_used ?? null
   const reviewLeft = usage?.review_new_left ?? null
-  const lockedNote = () => ps(perpetual ? 'usage.onlineEnded' : 'usage.expired')
 
   return (
     <div className="flex flex-col gap-6" data-pro-page data-pro-state={state}>
@@ -118,14 +118,14 @@ export function ProPage() {
             <ExternalLink size={ICON_SIZE.xs} className="ml-1 inline" aria-hidden />
           </button>
         </p>
-      ) : (
+      ) : perpetual ? null : (
       <FormSection title={ps('usage.title')}>
         <FieldGroup>
           <SettingRow
             label={agentName}
             description={
               !active ? (
-                <span data-pro-usage-note>{lockedNote()}</span>
+                <span data-pro-usage-note>{ps('usage.expired')}</span>
               ) : used === null ? (
                 <span data-pro-usage-note>{ps('usage.unknown')}</span>
               ) : used >= NEAR_END ? (
@@ -146,7 +146,7 @@ export function ProPage() {
           </SettingRow>
           <SettingRow
             label={ps('review.label')}
-            description={!active ? <span data-pro-usage-note>{lockedNote()}</span> : undefined}
+            description={!active ? <span data-pro-usage-note>{ps('usage.expired')}</span> : undefined}
             data-pro-usage="review"
           >
             {active && (

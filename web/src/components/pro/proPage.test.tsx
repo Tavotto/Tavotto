@@ -142,10 +142,10 @@ describe('Pro 页', () => {
     expect(q('[data-pro-row="devices"]')?.textContent).toContain('1 / 1')
     expect(q('[data-license-action="renew"]')).toBeNull()
     expect(q('[data-license-action="release"]')).not.toBeNull()
-    expect(q('[data-license-line]')?.textContent).toContain('在线服务至')
+    expect(q('[data-license-line]')?.textContent).toContain('本地功能永久可用')
   })
 
-  it('买断（在线期过后，state = perpetual）：一句「本地功能永久可用」；用量两行写「在线服务已到期」；没有续费', async () => {
+  it('买断（在线期过后，state = perpetual）：一句「本地功能永久可用 · 在线服务已到期」；不出用量段（在线服务回到免费套餐）也不出「了解 Pro」；没有续费', async () => {
     const perp = { features: ['quick-layout'], maint_until: EXP }
     mockApi({ ...ACTIVE, state: 'perpetual', features: ['quick-layout'], perpetual: perp }, null, {
       ...ACCOUNT,
@@ -159,8 +159,10 @@ describe('Pro 页', () => {
     expect(q('[data-pro-row="devices"]')).not.toBeNull()
     expect(q('[data-license-action="renew"]')).toBeNull()
     expect(q('[data-license-action="release"]')).not.toBeNull()
-    const notes = [...document.querySelectorAll('[data-pro-usage-note]')].map((e) => e.textContent)
-    expect(notes).toEqual(['在线服务已到期', '在线服务已到期'])
+    expect(q('[data-license-line]')?.textContent).toContain('在线服务已到期')
+    expect(q('[data-pro-usage]')).toBeNull()
+    expect(q('[data-pro-learn]')).toBeNull()
+    expect(document.body.textContent?.split('在线服务已到期').length).toBe(2)
   })
 
   it('服务端没给类型 / 设备名额（现在就是这样）：电脑行不出现，不臆造', async () => {

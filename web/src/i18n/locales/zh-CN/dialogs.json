@@ -2307,6 +2307,7 @@
       "none": "还没激活",
       "until": "有效期至 {{date}}",
       "untilOnline": "在线服务至 {{date}}",
+      "buyoutLocal": "本地功能永久可用",
       "codeLabel": "激活码",
       "verifying": "正在验证",
       "activated": "已激活 {{pro}}",
@@ -2314,7 +2315,7 @@
         "expired": "已于 {{date}} 到期",
         "revoked": "这份授权已失效",
         "lapsed": "需要联网确认一下授权",
-        "perpetual": "本地功能永久可用，在线服务已到期"
+        "perpetual": "本地功能永久可用 · 在线服务已到期"
       },
       "action": {
         "enter": "输入激活码",
@@ -2330,7 +2331,7 @@
       "failure": {
         "invalid_code": "激活码不对，核对一下再试",
         "device_limit": "这份授权的电脑已经满了，先在另一台上解绑",
-        "device_cooldown": "买断授权每 30 天只能更换一次电脑，请稍后再试",
+        "device_cooldown": "买断授权每 30 天只能更换一次电脑，等待期内无法在其他电脑上激活",
         "revoked": "这份授权已失效",
         "expired": "这份授权已经到期",
         "price_unavailable": "现在还不能购买，请稍后再试",
@@ -3115,8 +3116,7 @@
       "unknown": "用量暂不可用",
       "nearEnd": "快用完了，用完后会改用你自己的连接",
       "agentBar": "{{name}} 本期已用",
-      "used": "已用 {{pct}}%",
-      "onlineEnded": "在线服务已到期"
+      "used": "已用 {{pct}}%"
     },
     "review": {
       "label": "外部审阅",
