@@ -52,6 +52,7 @@ from . import (
     ai_data_template as tpl,
     ai_figure_edit,
     config,
+    datafigfeedback as feedback_mod,
     figcapture,
     figureverify,
     pool,
@@ -1556,6 +1557,44 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     }
 
 
+def feedback_key(sess: "Session") -> str:
+    """候选会话对应的「表标识」（与 `_note_feedback` 同一公式；只作内存里的键）。"""
+    if sess.prepared is not None:
+        return feedback_mod.table_key("prepared", sess.prepared.session, sess.prepared.cand_sid)
+    return feedback_mod.table_key(sess.folder_rel, sess.table, sess.sheet)
+
+
+def _note_feedback(project, folder_rel, response, seen, prepared, merged) -> None:
+    """把这一次 `propose` 的结局记进「最近一次出图尝试」（ADR 0231；开关关着或任何意外都当没发生）。
+    表标识 = 文件夹 + 表路径 + 工作表的哈希，只作内存里的键。"""
+    try:
+        if not feedback_mod.enabled():
+            return
+        chosen, values, res = seen.get("chosen"), seen.get("values"), seen.get("res")
+        if prepared is not None:
+            key = feedback_mod.table_key("prepared", prepared.session, prepared.cand_sid)
+        elif chosen is not None:
+            key = feedback_mod.table_key(folder_rel, chosen.path, chosen.sheet)
+        else:
+            key = feedback_mod.table_key(folder_rel, "*")
+        items = getattr(res, "items", None) or ()
+        recipe = items[0].recipe if items else None
+        first_nothing = feedback_mod.note_propose(
+            project,
+            key,
+            response,
+            values,
+            recipe=recipe,
+            prepared=prepared is not None,
+            merged=merged,
+        )
+        if prepared is not None:
+            feedback_mod.ai_prepared(project, key)
+        seen["first_nothing"] = first_nothing
+    except Exception:  # noqa: BLE001 - 记不下不影响出备选
+        LOG.debug("data feedback record failed", exc_info=True)
+
+
 def propose(*args, **kwargs) -> dict:
     """出备选（说明见 `_propose`）。读**已采用的表**（`prepared.table_bytes`）时，先把核验过的那份字节写进一个临时目录（`CANDIDATE_ROOT` 下、用完即删），
     出备选只读 / 复制这份，不再按项目里的路径读（路径可能在核验之后被换成链接）。"""
@@ -1664,8 +1703,15 @@ def _propose(
         if hit is not None and (hit[2] is None or hit[2] in _SESSIONS):
             return hit[1]
 
+    #: 「最近一次出图尝试记录」（ADR 0231）要的现场：读到的表与排第一的配方；循环里随读随记，`remember` 收口时一并交出
+    seen: dict = {}
+
     def remember(response: dict, session_id: str | None = None) -> dict:
+        _note_feedback(project, folder_rel_hint(), response, seen, prepared, tabs is not None)
         return _remember(project, client_request_id, response, session_id, digest)
+
+    def folder_rel_hint() -> str:
+        return seen.get("folder_rel") or folder or ""
 
     if prepared is not None:
         table, sheet = PREVIEW_TABLE, None  # 请求里 `answers` 的 table / sheet 在这里没有意义
@@ -1684,6 +1730,7 @@ def _propose(
         raise adf.DataSourceError("data_not_found")
     root_real = Path(os.path.realpath(root))
     folder_rel = folder_path.relative_to(root_real).as_posix() if folder_path != root_real else ""
+    seen["folder_rel"] = folder_rel
     merged: merge_mod.MergedEntry | None = None
     merged_values: adf.DataSummary | None = None
     prepared_values: adf.DataSummary | None = None
@@ -1791,6 +1838,7 @@ def _propose(
                 else _table_for_values(folder_path, chosen)
             )
             values_key = (chosen.path, chosen.sheet)
+            seen["chosen"], seen["values"] = chosen, values
         if rules:
             bad = recipe_mod.check_cell_rules(list(rules.values()), chosen.summary, values)
             if bad:
@@ -1807,6 +1855,7 @@ def _propose(
             picks=picks,
             cells=rules,
         )
+        seen["res"] = res
         if not isinstance(res, (recipe_mod.NeedsChoice, recipe_mod.MixedCells)):
             break
         if not auto:

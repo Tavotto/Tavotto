@@ -1675,6 +1675,7 @@
           "manifest": "包的版本说明",
           "readme": "包内说明文件",
           "other": "其他诊断文件",
+          "detail_data_figure": "数据出图的这次尝试：列名、各列的类型与统计、结果代码",
           "detail_errors": "报错原文与完整调用栈（引擎、渲染进程、界面）",
           "detail_logs": "应用 / sidecar / 渲染进程日志的末尾（原文）",
           "detail_state": "会话状态文件（含损坏副本清单）",
@@ -1784,6 +1785,7 @@
         "truncated": "体积超过上限，已按优先级截短：{{kinds}}。",
         "listSeparator": "、",
         "short": {
+          "data_figure": "数据出图",
           "errors": "报错原文",
           "logs": "日志",
           "state": "会话状态",

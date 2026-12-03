@@ -1065,12 +1065,13 @@ describe('诊断包扩充（detail-…、勾选项）', () => {
     const py = readFileSync(resolve(__dirname, '../../../../src/tavotto/engine/diagdetail.py'), 'utf-8')
     const block = py.slice(py.indexOf('PRIORITY: dict[str, int] = {'), py.indexOf('#: 每类的原始字节份额'))
     const kinds = [...block.matchAll(/^\s+"([a-z_]+)": \d+,/gm)].map((m) => m[1])
-    expect(kinds).toHaveLength(15)
+    expect(kinds).toHaveLength(16)
     const opts = [...py.slice(py.indexOf('OPTION_KEYS = ('), py.indexOf('OPTION_KEYS = (') + 120).matchAll(/"([a-z_]+)"/g)].map((m) => m[1])
     expect(opts).toEqual(['source', 'crash_reports', 'corrupt_sessions'])
     for (const d of [zhDialogs, enDialogs]) {
       const send = (d as any).settings.diagnostics.send
       for (const k of kinds) expect(Object.keys(send.short), k).toContain(k)
+      expect(send.kind.detail_data_figure).toBeTruthy() // ENTRY_KINDS 里新增的「数据出图」一节（ADR 0231）
       for (const k of opts) expect(send.extra[k]).toBeTruthy()
       // 脚本源码不出隐私提示（用户 2026-11-04 裁决），其余两项有
       expect(Object.keys(send.extraHint).sort()).toEqual(['corrupt_sessions', 'crash_reports'])

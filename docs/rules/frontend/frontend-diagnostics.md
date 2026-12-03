@@ -110,6 +110,13 @@ order: 170
 - 看护：`diagnostics/detail.test.ts`、`DiagnosticsSendDialog.test.tsx`「诊断包扩充」一组。
 
 
+## 数据页的「反馈这次出图」入口（ADR 0231 一期）
+
+`components/datastudio/DataFeedbackLink.tsx`：行内文字按钮（与「仍然绘图」「取消」同一种：无底色块、无图标、`h-6` 圆角、灰字悬停变深，不用手型光标），文案 `ai:dataFigureV2.feedback.entry`。
+挂两处且**都在已有的一行里、不新增行也不撑高**：失败 / 画不出的那一句（`DataDraft` 的 `Line withFeedback`：`phase === 'failed'` 与 `nothing`）、候选图下方「为什么推荐」那一行的行末（`CandidateStage`，那一行是图下唯一一行单行说明，入口 `shrink-0` 靠右，文字 `min-w-0 flex-1` 先让）。
+出现条件：能力字段 `data_feedback_available`（`useDataFeedbackAvailable`，后端 `ai.data_figure.feedback`，默认关；老后端 / 读不到 = 关）**且**「发送问题反馈」本身开着；点击只 `useDiagSendStore.setOpen(true)`，不预选任何项、不另开窗口。
+「会发送哪几类内容」清单里的新一行来自 `settings.diagnostics.send.kind.detail_data_figure`（`short.data_figure` 同步，`DiagnosticsSendDialog.test.tsx` 对拍 `PRIORITY`）。看护：`datastudio/dataFeedbackLink.test.tsx`。
+
 ## 意外错误入口（PR A，ADR 0118 补充 2026-10-14）
 
 - **唯一汇聚点** `lib/unexpectedErrors.ts` + 纯内存 `store/unexpectedErrorStore.ts`。来源：`diagnostics/detail.ts` 的 `onUncaughtError`（window error / unhandledrejection 全应用只有那一份监听，**不得再装第二个**）、`ErrorBoundary.componentDidCatch`、`lib/api.ts` 的 `setEngine500Handler`（`status >= 500` 且 `code === 'internal_error'`，只认兜底码；回调注册制避免 api ↔ store 成环）。`main.tsx` 调 `installUnexpectedErrorCapture()`。

@@ -116,6 +116,7 @@ ENTRY_KINDS = {
     "exec-traces.json": "exec_traces",
     # ---- 发送包独有的内容（ADR 0118 修订 2026-10-13）。条目名一律**扁平**（服务端 ZIP 检查不许目录 / 斜杠），
     # 多文件的类别各打成一个内层 zip ----
+    "detail-data-figure.json": "detail_data_figure",
     "detail-errors.json": "detail_errors",
     "detail-app-log.txt": "detail_logs",
     "detail-sidecar-log.txt": "detail_logs",

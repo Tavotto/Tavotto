@@ -58,6 +58,8 @@ DETAIL_SCHEMA = 1
 # ---------------------------------------------------------------------------
 #: kind id → 优先级。1–12 是默认项（与 lead 的编号一致），13–15 是勾选项：A 源码 > B 崩溃报告 > C 损坏副本
 PRIORITY: dict[str, int] = {
+    # 数据出图的最近一次尝试（ADR 0231）：很小（≤ 256 KiB）、只有列名与统计，排在最前＝最后才会被截
+    "data_figure": 0,
     "errors": 1,
     "logs": 2,
     "state": 3,
@@ -92,6 +94,7 @@ MiB = 1024 * 1024
 
 #: 每类的原始字节份额（解压后）。总量超限时才会进一步截断；份额本身是「每类最多收这么多」
 SHARE: dict[str, int] = {
+    "data_figure": 256 * 1024,
     "errors": 1 * MiB,
     "logs": 8 * MiB,
     "state": 2 * MiB,
@@ -212,6 +215,8 @@ class Sources:
     #: 本机记住修好的做法（`fixmemory.entries()`，ADR 0197 第 3 层·在线）：维护者 11-21「修好的做法要进诊断包，这样我们才能改」。
     #: 与 `fix_sessions` 同口径：不论勾没勾「脚本源码」都收，整段过 `Scrubber`
     fix_memory: list[dict] | None = None
+    #: 本项目「最近一次数据出图尝试」（`datafigfeedback.attempts_for`；开关关着 / 没有尝试 = None）。只有列名、类型与计数、分档、闭集码
+    data_figure: list[dict] | None = None
     #: 脚本（项目相对路径）→ 它运行时从项目外加载过的本地 `.py` 模块的**候选**绝对路径（`diagexternal.modules_for`，
     #: 持久记录）。不信：`collect_source` 在父进程里逐个重新校验才收
     external_lookup: Callable[[str], list[str]] | None = None
@@ -2233,6 +2238,37 @@ def collect_runs(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[Ite
 
 
 # ---------------------------------------------------------------------------
+# 数据出图的最近一次尝试（ADR 0231 一期）
+# ---------------------------------------------------------------------------
+def collect_data_figure(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[Item]:
+    """「从数据到图」最近几张表的最近一次尝试：列名（作为**值**，不作键——键名命中秘密词表会把整段统计抹掉）、每列类型与各类计数、
+    分档与闭集码。**没有**单元格内容、文字样本、文件名 / 工作表名 / 路径、预览行、对话记录、脚本（进程内记录里本来就没有，见 `datafigfeedback`）。
+    开关关着或没有尝试 = 不出这个文件。"""
+    attempts = [dict(a) for a in (src.data_figure or [])]
+    if not attempts:
+        return []
+
+    def build(recs: list) -> bytes:
+        doc = {
+            "schema": DETAIL_SCHEMA,
+            "note": "latest data-to-figure attempts (newest first): column names, per-column type and counts, "
+            "size / row / column bands and closed status codes only; no cell values, file or sheet names, paths, "
+            "previews, conversation or scripts",
+            "attempts": recs,
+        }
+        return _dumps(scrub.obj(doc))
+
+    return [
+        Item(
+            "data_figure",
+            "detail-data-figure.json",
+            build(attempts),
+            shrink=_list_shrinker(build, attempts, newest_last=False),
+        )
+    ]
+
+
+# ---------------------------------------------------------------------------
 # 8 桌面壳与安装信息
 # ---------------------------------------------------------------------------
 def _channel_of(version: str) -> str:
@@ -3387,6 +3423,7 @@ def collect_crash_reports(
 # 汇总、截断
 # ---------------------------------------------------------------------------
 DEFAULT_COLLECTORS: list[tuple[str, str, Callable]] = [
+    ("data_figure", "detail-data-figure.json", collect_data_figure),
     ("errors", "detail-errors.json", collect_errors),
     ("logs", "detail-app-log.txt", collect_logs),
     ("state", "detail-state.zip", collect_state),

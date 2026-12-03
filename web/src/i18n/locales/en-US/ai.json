@@ -718,6 +718,9 @@
       "generic": "Couldn’t draw anything from this table.",
       "drawAnyway": "Draw anyway"
     },
+    "feedback": {
+      "entry": "Report this result"
+    },
     "problem": {
       "retry": "Try again",
       "unwritable": "This folder can’t be written to, so the figure has nowhere to go.",
