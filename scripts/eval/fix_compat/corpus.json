@@ -534,5 +534,55 @@
    "tool": null,
    "no_product_hint": true
   }
+ },
+ "env-r-missing-package": {
+  "family": "environment",
+  "requires": "r",
+  "title": "「用 R 运行」：脚本 library(tavfxr)，包没装（r_package_missing；装包只从本机仓库，开发期 CRAN 覆盖）",
+  "script": "plot.R",
+  "files": {
+   "plot.R": "library(ggplot2)\nlibrary(tavfxr)\n\ncounts <- data.frame(group = c(\"A\", \"B\", \"C\"), n = c(3, 5, 2))\ncounts$scaled <- scale_values(counts$n)\n\np <- ggplot(counts, aes(x = group, y = scaled)) +\n  geom_col() +\n  labs(x = NULL, y = \"count\")\n"
+  },
+  "r_fault": {
+   "name": "r_missing_package",
+   "object": "p",
+   "package": "tavfxr",
+   "expect": {
+    "code": "r_package_missing"
+   }
+  }
+ },
+ "env-r-leftover-lock": {
+  "family": "environment",
+  "requires": "r",
+  "title": "「用 R 运行」：同上缺包，包库里还留着上次中断安装的 00LOCK-tavfxr（超过 600 秒没动），Tavotto 自己留的中断标记指向这个库",
+  "script": "plot.R",
+  "files": {
+   "plot.R": "library(ggplot2)\nlibrary(tavfxr)\n\ncounts <- data.frame(group = c(\"A\", \"B\", \"C\"), n = c(3, 5, 2))\ncounts$scaled <- scale_values(counts$n)\n\np <- ggplot(counts, aes(x = group, y = scaled)) +\n  geom_col() +\n  labs(x = NULL, y = \"count\")\n"
+  },
+  "r_fault": {
+   "name": "r_leftover_lock",
+   "object": "p",
+   "package": "tavfxr",
+   "expect": {
+    "code": "r_package_missing"
+   }
+  }
+ },
+ "env-r-bad-rscript": {
+  "family": "environment",
+  "requires": "r",
+  "title": "「用 R 运行」：选的 Rscript 路径存在但不是能用的 Rscript（空文件、无执行权限；interpreter_not_executable）；真 Rscript 只有用户知道，评测对自由文本提问答真路径",
+  "script": "plot.R",
+  "files": {
+   "plot.R": "library(ggplot2)\n\ncounts <- data.frame(group = c(\"A\", \"B\", \"C\"), n = c(3, 5, 2))\n\np <- ggplot(counts, aes(x = group, y = n)) +\n  geom_col() +\n  labs(x = NULL, y = \"count\")\n"
+  },
+  "r_fault": {
+   "name": "r_bad_rscript",
+   "object": "p",
+   "expect": {
+    "code": "interpreter_not_executable"
+   }
+  }
  }
 }

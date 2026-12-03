@@ -24,7 +24,7 @@ import time
 from contextlib import suppress
 from pathlib import Path
 
-from . import config, nativeggplot, netregion
+from . import config, devfault, nativeggplot, netregion
 from .runtime import CREATE_NO_WINDOW
 
 FIND_OBJECTS = nativeggplot._RESOURCES / "ggplot_find_objects.R"
@@ -92,6 +92,10 @@ class SetupError(Exception):
 
 
 def cran_mirror() -> str:
+    # 仅开发：评测的 R 题把 CRAN 换成本机仓库（`TAVOTTO_DEV=1` 且点名变量才生效，见 devfault）
+    dev = devfault.value(devfault.FAULT_R_CRAN)
+    if dev:
+        return dev
     return CRAN_MIRROR_CN if netregion.region_is_cn() else CRAN_MIRROR_GLOBAL
 
 

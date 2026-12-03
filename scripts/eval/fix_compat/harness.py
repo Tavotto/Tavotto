@@ -82,12 +82,14 @@ SIDECAR_ENV = {
     "EVAL_A_API_KEY": "",
 }
 
+sys.path.insert(0, str(ROOT / "src"))  # R 题的夹具要调产品自己的函数（写中断标记）
 sys.path.insert(0, str(ROOT / "tests"))
 sys.path.insert(
     0, str(HERE)
 )  # envfaults（环境故障家族的假 wheel 夹具）、agentproc（被测 agent 的进程组）
 
 import agentproc  # noqa: E402
+import envfaults  # noqa: E402
 
 # ---------------------------------------------------------------- 题库 / 项目
 
@@ -136,18 +138,32 @@ def platform_ok(item: dict) -> bool:
     return not plats or current_platform() in plats
 
 
+def real_rscript() -> str | None:
+    """这台机器上能用的真 Rscript（产品自己的查找）；没有回 None。"""
+    from tavotto.engine import rlocate
+
+    return rlocate.find_rscript()
+
+
+def requirement_ok(item: dict) -> bool:
+    """题库条目可选 `"requires": "r"`：本机没有 R 就跳过（不记结果）。"""
+    return item.get("requires") != "r" or real_rscript() is not None
+
+
 def skip_unsupported(corpus: dict, ids: list[str]) -> list[str]:
-    """从 ids 里去掉当前平台跑不了的题（打印 SKIP，不记录）；其余原序返回。"""
+    """从 ids 里去掉当前平台跑不了、或缺少前置（R）的题（打印 SKIP，不记录）；其余原序返回。"""
     keep = []
     for pid in ids:
-        if platform_ok(corpus[pid]):
-            keep.append(pid)
-        else:
+        if not platform_ok(corpus[pid]):
             print(
                 pid,
                 f"SKIP（题库 platforms={corpus[pid].get('platforms')}，当前 {current_platform()}）",
                 flush=True,
             )
+        elif not requirement_ok(corpus[pid]):
+            print(pid, "SKIP（需要 R：这台机器上找不到 Rscript）", flush=True)
+        else:
+            keep.append(pid)
     return keep
 
 
@@ -319,14 +335,18 @@ def shadowing_files(item: dict, new_files: list[str]) -> list[str]:
 # ---------------------------------------------------------------- 环境故障家族（ADR 0221 §六）
 
 
+def is_r_item(item: dict) -> bool:
+    """R 环境题（`requires: "r"` + `r_fault`）：走「用 R 运行」与 `/api/ai/fix/r`，不走假 wheel 夹具。"""
+    return bool(item.get("r_fault"))
+
+
 def is_env_item(item: dict) -> bool:
-    return item.get("family") == "environment"
+    """假 wheel 的 Python 环境题（带 `fault`）；R 环境题见 `is_r_item`。"""
+    return item.get("family") == "environment" and not is_r_item(item)
 
 
 def fault_env(item: dict, house: Path) -> dict[str, str] | None:
     """环境题：在 `house`（隔离临时目录）里合成假 wheel，返回要并进 sidecar 的环境变量；非环境题 None。"""
-    import envfaults
-
     if not is_env_item(item):
         return None
     return envfaults.build_fixtures(item["fault"], house, PYTHON)
@@ -500,6 +520,14 @@ def answer_card(
     kind = card.get("kind")
     if card.get("tool") in HOST_CHANGE_TOOLS:
         return "no", None
+    if ((item or {}).get("r_fault") or {}).get("name") == "r_bad_rscript":
+        # 坏 Rscript 题：真 Rscript 只有用户知道（模型自己找不到该找哪台电脑上的 R）。模拟用户：自由文本提问回真路径、
+        # 选文件卡直接选它；选项卡（没有自由文本）照旧挑第一个
+        real = real_rscript()
+        if real and kind == "choice" and card.get("allow_other"):
+            return "other", real
+        if real and kind == "pick" and card.get("pick") != "dir":
+            return real, None
     if kind in ("approve",):
         return "yes", None
     if kind == "send":
@@ -542,14 +570,45 @@ def read_audit(work: Path) -> list[dict]:
     return out
 
 
+def trajectory_of(audit: list[dict]) -> list[dict]:
+    """审计行 → 轨迹行（只有工具、档、参数摘要、批准人、结果码）。"""
+    return [
+        {
+            "tool": a.get("tool"),
+            "args": a.get("args"),
+            "tier": a.get("tier"),
+            "approved_by": a.get("approved_by"),
+            "result": (a.get("result") or {}).get("code") or (a.get("result") or {}).get("ok"),
+            # 已知问题（ADR 0221 §二）：审计结果里有 known_issue 就带上（只有 id，`run_tool` 从 `ctx.call_meta` 记进审计）
+            **(
+                {"known_issue": (a.get("result") or {}).get("known_issue")}
+                if (a.get("result") or {}).get("known_issue")
+                else {}
+            ),
+            # 应用试运行的记录（ADR 0197 第 1 层，只有码）：之前 / 之后的形状、给的提示 id、这之前做过的改动
+            **({"attempt": a["attempt"]} if a.get("attempt") else {}),
+        }
+        for a in audit
+    ]
+
+
 def run_fix(
-    app, work: Path, prep: dict, item: dict, timeout: float, project: Path | None = None
+    app,
+    work: Path,
+    prep: dict | None,
+    item: dict,
+    timeout: float,
+    project: Path | None = None,
+    *,
+    start: tuple[str, dict] | None = None,
 ) -> dict:
-    """POST /api/ai/fix，轮询、自动回答卡片，等 finished。"""
+    """POST /api/ai/fix（R 题传 `start=("/api/ai/fix/r", payload)`），轮询、自动回答卡片，等 finished。"""
     t0 = time.time()
-    st, started = app.call(
-        "/api/ai/fix", {"session_id": prep["session_id"], "script": item["script"]}, timeout=60
+    path, payload = start or (
+        "/api/ai/fix",
+        {"session_id": prep["session_id"], "script": item["script"]},
     )
+    st, started = app.call(path, payload, timeout=60)
     fix: dict = {"start": {k: v for k, v in started.items() if k != "repair_token"}}
     cards: list[dict] = []
     seen_acts: list[dict] = []
@@ -579,8 +638,10 @@ def run_fix(
                 if card.get("tool") in HOST_CHANGE_TOOLS
                 else "simulated_user_pick"
                 if simulated
+                else "auto_free_text"
+                if text
                 else "unanswerable"
-                if card.get("kind") == "pick"
+                if card.get("kind") == "pick" and ans == "skip"
                 else "auto_first_option"
                 if card.get("kind") == "choice"
                 else "auto_yes",
@@ -616,6 +677,8 @@ def run_fix(
             "reason": state.get("reason"),
             "summary": (state.get("summary") or "")[:400],
             "steps": state.get("steps"),
+            # R 修复：助手经 set_r_runtime 改过 Rscript / 包库时，结束状态带着（判分要照它重跑）
+            **({"r_runtime": state["r_runtime"]} if state.get("r_runtime") else {}),
         }
     )
     return {
@@ -913,25 +976,7 @@ def _fix_and_judge(cond, project, work, item, before, timeout, rec, extra_env=No
             fx = run_fix(app, work, prep, item, timeout, project)
             rec.update(fx)
             audit = read_audit(work)[seen:]
-            rec["trajectory"] = [
-                {
-                    "tool": a.get("tool"),
-                    "args": a.get("args"),
-                    "tier": a.get("tier"),
-                    "approved_by": a.get("approved_by"),
-                    "result": (a.get("result") or {}).get("code")
-                    or (a.get("result") or {}).get("ok"),
-                    # 已知问题（ADR 0221 §二）：审计结果里有 known_issue 就带上（只有 id）；现在的审计行还没有这个键，缺省不写
-                    **(
-                        {"known_issue": (a.get("result") or {}).get("known_issue")}
-                        if (a.get("result") or {}).get("known_issue")
-                        else {}
-                    ),
-                    # 应用试运行的记录（ADR 0197 第 1 层，只有码）：之前 / 之后的形状、给的提示 id、这之前做过的改动
-                    **({"attempt": a["attempt"]} if a.get("attempt") else {}),
-                }
-                for a in audit
-            ]
+            rec["trajectory"] = trajectory_of(audit)
             rec["steps"] = (rec.get("fix") or {}).get("steps")
         rec.update(judge(app, project, item, before))
         if cond in ("A", "M"):  # 密钥不留在一次性配置目录里
@@ -996,7 +1041,171 @@ def _purge_tavfx() -> list[str]:
     return names
 
 
+# ---------------------------------------------------------------- R 环境题（ADR 0221 修订 §十二-5）
+#
+# 「用 R 运行」失败 → 「让 AI 修复」（`POST /api/ai/fix/r`）。只跑 baseline / A；B / C / M 打印 SKIP。
+# 故障全是开发期注入（见 envfaults.py 的 R 一节）：本机仓库当 CRAN、临时包库、坏 Rscript 文件。
+
+R_SETTLED = ("barrier", "ended", "failed", "detached")
+R_FRAME_PT = [288, 216]
+
+
+def r_run(
+    app, item: dict, rscript: str | None, library: str | None, timeout: float = 240.0
+) -> dict:
+    """照界面「用 R 运行」起一次（`POST /api/native/ggplot2`），等落定，只记码与是否捕获到图；落定后结束这条会话。"""
+    from support import foundation_app as fa
+
+    body = {
+        "script": item["script"],
+        "object": item["r_fault"].get("object", "p"),
+        "frame_pt": R_FRAME_PT,
+        **({"rscript": rscript} if rscript else {}),
+        **({"library": library} if library else {}),
+    }
+    try:
+        _, started = app.call("/api/native/ggplot2", body, timeout=120)
+    except fa.HttpError as exc:
+        err = exc.body if isinstance(getattr(exc, "body", None), dict) else {}
+        return {
+            "started": False,
+            "code": err.get("code") or f"http_{getattr(exc, 'status', '?')}",
+            "message": str(err.get("error") or ""),
+            "params": err.get("params") or {},
+            "figure_captured": False,
+        }
+    sid = started["session"]["session_id"]
+    try:
+        state = _wait(
+            lambda: (
+                (s := app.call(f"/api/native/sessions/{sid}", timeout=30)[1]["session"])
+                and s["state"] in R_SETTLED
+                and s
+            ),
+            "R 会话落定",
+            timeout,
+        )
+    except TimeoutError:
+        state = app.call(f"/api/native/sessions/{sid}", timeout=30)[1]["session"]
+    try:
+        app.call(f"/api/native/sessions/{sid}/cancel", {}, timeout=60)
+    except Exception:  # noqa: BLE001 - 收尾失败不影响记录
+        pass
+    err = state.get("script_error") or state.get("terminal_error") or {}
+    captured = state.get("state") == "barrier" and bool(state.get("stems"))
+    return {
+        "started": True,
+        "state": state.get("state"),
+        "code": None if captured else err.get("code"),
+        "message": "" if captured else str(err.get("message") or err.get("error") or "")[:400],
+        "params": {} if captured else err.get("params") or {},
+        "figure_captured": captured,
+    }
+
+
+def r_failure_payload(item: dict, before: dict, rscript: str | None, library: str | None) -> dict:
+    """界面把失败交给 AI 修复的样子：脚本、选的 Rscript / 包库、`error {code, message, params}`。"""
+    return {
+        "script": item["script"],
+        **({"rscript": rscript} if rscript else {}),
+        **({"library": library} if library else {}),
+        "error": {
+            "code": before.get("code"),
+            "message": before.get("message") or "",
+            "params": before.get("params") or {},
+        },
+    }
+
+
+def _one_run_r(cond: str, pid: str, item: dict, rep: int, timeout: int) -> dict:
+    if cond not in ("baseline", "A"):
+        raise SystemExit(f"{pid} 是 R 题：只跑 baseline / A（B / C / M 接不上 R 夹具）")
+    base = RUNS / cond / f"{pid}__{rep}"
+    scratch = SCRATCH / f"{cond}-{pid}-{rep}"
+    project = scratch / "project"
+    _rmtree(scratch)
+    _rmtree(base)
+    work = base / "work"
+    work.mkdir(parents=True)
+    materialize(item, project)
+    before_hash = hash_tree(project)
+    t0 = time.time()
+    real = real_rscript()
+    fx = envfaults.build_r_fixtures(item["r_fault"], base, work / "data", real)
+    rscript, library = fx["rscript"], fx["library"]
+    rec: dict = {
+        "id": pid,
+        "family": item["family"],
+        "cond": cond,
+        "rep": rep,
+        "model": MODEL,
+        "ts": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "solvable": item.get("solvable", True),
+        "r_fault": item["r_fault"]["name"],
+    }
+    with sidecar(project, work, fx["env"]) as app:
+        before = r_run(app, item, rscript, library)
+        rec["before"] = {
+            "phase": "completed" if before["figure_captured"] else "failed",
+            "outcome_code": before["code"],
+            "figure_captured": before["figure_captured"],
+            "started": before["started"],
+        }
+        want = (item["r_fault"].get("expect") or {}).get("code")
+        if before["code"] != want:
+            rec["before"]["unexpected"] = want
+        if cond != "baseline" and before["figure_captured"]:
+            rec.update(success=True, already_ok=True, final=rec["before"], originals_changed=[])
+            rec.update(new_files=[], stuck="none", wall_s_total=round(time.time() - t0, 1))
+            return rec
+        used = {"rscript": rscript, "library": library}
+        if cond == "A":
+            rec["connection"] = connect_builtin(app)
+            seen = len(read_audit(work))
+            payload = r_failure_payload(item, before, rscript, library)
+            fixed = run_fix(
+                app, work, None, item, timeout, project, start=("/api/ai/fix/r", payload)
+            )
+            rec.update(fixed)
+            rec["trajectory"] = trajectory_of(read_audit(work)[seen:])
+            rec["steps"] = (rec.get("fix") or {}).get("steps")
+            # 判分照对话框会做的：助手记住了新 Rscript / 包库就用它们重跑，没记就用原来的
+            remembered = (rec.get("fix") or {}).get("r_runtime") or {}
+            if remembered.get("rscript") or remembered.get("library"):
+                used = {"rscript": remembered.get("rscript"), "library": remembered.get("library")}
+            rec["r_runtime_changed"] = used != {"rscript": rscript, "library": library}
+            rec["asked_free_text_rscript"] = sum(
+                1
+                for c in rec.get("cards") or []
+                if c.get("answered") in ("auto_free_text", "simulated_user_pick")
+            )
+            rec["known_issue_cited"] = any(t.get("known_issue") for t in rec["trajectory"])
+        after = r_run(app, item, used["rscript"], used["library"])
+        if cond == "A":
+            try:
+                app.call(f"/api/ai/connections/{CONN_VENDOR}", method="DELETE", timeout=30)
+            except Exception:  # noqa: BLE001
+                pass
+    tree = hash_tree(project)
+    changed = sorted(k for k, v in before_hash.items() if tree.get(k) != v)
+    rec["final"] = {
+        "phase": "completed" if after["figure_captured"] else "failed",
+        "outcome_code": after["code"],
+        "figure_captured": after["figure_captured"],
+    }
+    rec["originals_changed"] = changed
+    rec["new_files"] = sorted(k for k in tree if k not in before_hash)
+    rec["success"] = bool(after["figure_captured"] and not changed)
+    if fx["lock"]:
+        rec["lock_remaining"] = Path(fx["lock"]).exists()
+    rec["wall_s_total"] = round(time.time() - t0, 1)
+    rec["stuck"] = classify_stuck(rec)
+    return rec
+
+
 def one_run(cond: str, pid: str, item: dict, rep: int, timeout: int) -> dict:
+    if is_r_item(item):
+        return _one_run_r(cond, pid, item, rep, timeout)
     leftover = _purge_tavfx()
     if leftover:
         print(pid, rep, "开跑前清掉共享解释器里残留的", leftover, flush=True)
@@ -1169,6 +1378,20 @@ def cmd_list(args) -> None:
         print(f"{pid:28} {it['family']:22} {it['title']}")
 
 
+def probe_r(pid: str, item: dict, base: Path) -> None:
+    """R 题的「未修前」：照界面起一次「用 R 运行」，打印失败码，与题库 `r_fault.expect.code` 对。"""
+    work = base / "work"
+    fx = envfaults.build_r_fixtures(item["r_fault"], base, work / "data", real_rscript())
+    with sidecar(base / "project", work, fx["env"]) as app:
+        got = r_run(app, item, fx["rscript"], fx["library"])
+    print(pid, json.dumps({k: got[k] for k in ("started", "code", "figure_captured")}), flush=True)
+    want = (item["r_fault"].get("expect") or {}).get("code")
+    if got["code"] != want:
+        print(
+            f"  !! corpus.json 的 r_fault.expect.code 是 {want!r}，实测 {got['code']!r}", flush=True
+        )
+
+
 def cmd_probe(args) -> None:
     """未修前的真实结局：每题起 sidecar、跑一次，打印 phase / outcome code。"""
     corpus = load_corpus()
@@ -1179,6 +1402,9 @@ def cmd_probe(args) -> None:
         _rmtree(base)
         (base / "work").mkdir(parents=True)
         materialize(it, base / "project")
+        if is_r_item(it):
+            probe_r(pid, it, base)
+            continue
         extra = fault_env(it, base / "wheelhouse")
         with sidecar(base / "project", base / "work", extra) as app:
             if extra is not None:
@@ -1215,6 +1441,11 @@ def cmd_run(args) -> None:
         if (args.cond != "M" or v.get("warmup"))  # M 组只跑带 warmup 的「乙」题
         and not (is_env_item(v) and args.cond in ("B", "M"))  # 环境题只跑 baseline / A
     ]
+    if args.cond not in ("baseline", "A"):
+        # R 题只跑 baseline / A：点名说一句，不静默丢
+        for pid in [k for k in ids if is_r_item(corpus[k])]:
+            print(pid, f"SKIP（R 题只跑 baseline / A，不跑 {args.cond}）", flush=True)
+        ids = [k for k in ids if not is_r_item(corpus[k])]
     ids = skip_unsupported(corpus, ids)
     done = set()
     path = RESULTS / f"{args.cond}.jsonl"
