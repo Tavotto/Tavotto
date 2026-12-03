@@ -75,8 +75,7 @@ const PROGRESS: StageProgress = {
   ylabel: null,
   legendMoved: false,
   suggest: 'idle',
-  todo: null,
-  short: null,
+  example: null,
   applied: false,
   exported: false,
   demo: 'idle',
@@ -162,27 +161,28 @@ describe('收尾与离开交给外层', () => {
     expect(api.close).toHaveBeenCalledTimes(1)
   })
 
-  it('助手示例的结果：站名下与收尾回顾用简称；舞台没报简称（旧后端）时退回方案的标题', async () => {
-    const demoDone = { ylabel: 'Conversion (–)', demo: 'done' as const, suggest: 'ready' as const, todo: '示例：刻度线改为朝外' }
+  it('助手示例的结果：站名下与收尾回顾按舞台报来的示例 id 出字；没报 id（没出成 / 离线）按默认那一条', async () => {
+    const demoDone = { ylabel: 'Conversion (–)', demo: 'done' as const, suggest: 'ready' as const }
     const result = () => q('[data-story-station="assistant"] [data-story-station-result]')?.textContent
-    for (const [short, want] of [
-      ['刻度朝外', '刻度朝外'],
-      [null, '刻度线改为朝外'],
-    ] as const) {
+    for (const example of ['ticks', null] as const) {
+      const id = example ?? 'weight'
       await mount()
       await dataToRefineDone()
       await next() // → 助手
-      await report({ ...demoDone, short })
+      await report({ ...demoDone, example })
       await next() // → 导出
-      expect(result()).toBe(want)
+      expect(result()).toBe(t(`onboarding.story.assistant.example.${id}.short`, { ns: 'dialogs' }))
       await click('[data-story-next]') // 导出
-      await report({ ...demoDone, short, exported: true })
+      await report({ ...demoDone, example, exported: true })
       await next() // → 收尾
-      expect(q('[data-story-recap]')!.textContent).toContain(t('onboarding.story.finish.doneAssistantDemo', { ns: 'dialogs', todo: want }))
+      expect(q('[data-story-recap]')!.textContent).toContain(
+        t('onboarding.story.finish.doneAssistantDemo', { ns: 'dialogs', todo: t(`onboarding.story.assistant.example.${id}.todo`, { ns: 'dialogs' }) }),
+      )
       await act(async () => root.unmount())
       root = createRoot(host)
     }
   })
+
 
   it('跳过：关副本，外层 onLeave', async () => {
     await mount()
@@ -531,11 +531,11 @@ describe('不接引擎的一站收到 off：上一条路的进度不再算数', 
 })
 
 describe('助手站左栏实测降档（LEFT_FITS：挂上之后量，取放得下的最高一档）', () => {
-  // jsdom 没有布局：按元素桩出各块的高度——标题 100、连接区及以下 300、四件事按它此刻的档（带说明 200 / 只留名称 120 / 一行 30），
-  // 内容区可用高度 = ROOM。各档要的高度：full 600、names 520、row 430
+  // jsdom 没有布局：按元素桩出各块的高度——标题 100、连接区及以下 300、四件事按它此刻的档（带说明 200 / 只留名称 120 /
+  // 只留名称且收紧 90），内容区可用高度 = ROOM。各档要的高度：full 600、names 520、names + compact 490
   let room = 1000
   const height = (el: HTMLElement): number => {
-    if (el.hasAttribute('data-story-tasks')) return { full: 200, names: 120, row: 30 }[el.getAttribute('data-tier') as 'full' | 'names' | 'row']
+    if (el.hasAttribute('data-story-tasks')) return el.closest('[data-story-compact]') ? 90 : { full: 200, names: 120 }[el.getAttribute('data-tier') as 'full' | 'names']
     if (el.tagName === 'H1') return 100
     if (el.hasAttribute('data-story-below')) return 300
     return 0
@@ -571,23 +571,25 @@ describe('助手站左栏实测降档（LEFT_FITS：挂上之后量，取放得�
     expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(0)
     expect(host.querySelectorAll('[data-story-task-name]').length).toBe(4)
   })
-  it('名称也放不下：收成一行四个（用简称）；连接区仍是常规行高，主按钮照常在', async () => {
-    room = 450
+  it('名称也放不下：连接区收紧、四件事仍是两列带图标（不收成一排纯文字），不滚动', async () => {
+    room = 495
     await enter()
-    expect(tier()).toBe('row')
-    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('4')
-    expect(host.querySelectorAll('[data-story-task-hint]').length).toBe(0)
+    expect(tier()).toBe('names')
+    expect(q('[data-story-tasks]')!.getAttribute('data-cols')).toBe('2')
+    expect(host.querySelectorAll('[data-story-task] [data-story-glyph]').length).toBe(4)
     expect([...host.querySelectorAll('[data-story-task-name]')].map((x) => x.textContent)).toEqual(['分析数据并出图', '修复运行环境', '按审阅意见修改', '按一句话改图'])
-    expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(false)
-    expect(q('[data-story-connect]')).not.toBeNull()
+    expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(true)
+    expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(false)
+    expect(q('[data-story-fit-fade]')).toBeNull()
     expect(q('[data-story-next]')).not.toBeNull()
   })
-  it('最低一档仍放不下：连接区收紧、左栏内容区可滚动；外发说明仍在、不隐去', async () => {
+  it('最低一档仍放不下：左栏内容区可滚动、底部渐隐；外发说明仍在、不隐去', async () => {
     room = 300
     await enter()
-    expect(tier()).toBe('row')
+    expect(tier()).toBe('names')
     expect(q('[data-story]')!.hasAttribute('data-story-compact')).toBe(true)
     expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(true)
+    expect(q('[data-story-fit-fade]')).not.toBeNull()
     const note = q('[data-story-below] > [data-connect-outbound]')!
     expect(note.hasAttribute('data-hidden')).toBe(false)
     expect(note.textContent).toContain(t('settings.connectAi.outbound.drawing', { ns: 'dialogs' }))
@@ -595,7 +597,7 @@ describe('助手站左栏实测降档（LEFT_FITS：挂上之后量，取放得�
   it('窗口变高后（内容区尺寸变了）从最高一档重量', async () => {
     room = 450
     await enter()
-    expect(tier()).toBe('row')
+    expect(q('[data-story-step]')!.hasAttribute('data-story-fit-scroll')).toBe(true)
     room = 1000
     // 内容区尺寸变化由 ResizeObserver 报（jsdom 没有，就直接换语言触发同一条重量）
     await act(async () => {

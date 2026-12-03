@@ -10887,7 +10887,8 @@ def _stage_propose(manifest, locale: str = engine_onboardingstage.DEFAULT_LOCALE
 def api_onboarding_stage_suggest():
     """助手站：对引导副本里的一张图出一份**写死的示例**建议方案（不经模型）。请求 `{id, patches, client_request_id?, locale?}`，
     `pj` 必须指向引导副本（否则 403 `stage_not_copy`）。`locale` 是舞台此刻的界面语言，只认 zh-CN / en-US（其他按
-    zh-CN）：示例方案的标题 / 理由与回包里的 `examples` 都按它取那一套原文。
+    zh-CN）：示例方案的标题 / 理由（写进方案的内容数据）按它取那一套原文；回包里的 `examples` 是 `[{id, label}]`，
+    前端把方案标题对回示例 id、按 id 出界面文字（后端不给界面文字）。
 
     与 `POST /api/change-plans`（`source: "assistant"`）同一条流水线、同一种方案：B0 出图 → 示例提议（`_stage_propose`
     代替模型）→ 候选渲染 → 现算有效改动 → 落盘；回 202 `{plan_id, state: "running"}`，前端用
@@ -10936,13 +10937,13 @@ def api_onboarding_stage_suggest():
             daemon=True,
         ).start()
     state = "running" if created else task.state
-    # 示例的简称一并给出（方案本身只带标题）：前端按方案标题对上，站名下的结果与收尾回顾用简称
+    # 各条示例的 id 与标题一并给出（方案本身只带标题）：前端按标题对回 id，站名下的结果与收尾回顾按 id 出字
     resp = jsonify(
         {
             "plan_id": task.id,
             "state": state,
             "phase": task.phase,
-            "examples": engine_onboardingstage.example_shorts(locale),
+            "examples": engine_onboardingstage.example_ids(locale),
         }
     )
     resp.status_code = 202 if state == "running" else 200

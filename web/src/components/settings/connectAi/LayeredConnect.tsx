@@ -16,6 +16,24 @@ import { VendorKeyForm } from './VendorKeyForm'
 import { VendorRow } from './VendorRow'
 import { connectionOf, connectionsOf, customConnections, customVendorOf, listedVendors, methodsOf, vendorName } from './vendors'
 
+/**
+ * 第一层「有订阅」那一行的一份不可见的副本，只供调用方量排版（新手引导连接区收起时也要知道这一行展开后会不会换行，
+ * 免得点「更换」时槽才长高、主按钮跳一下）。只在 ChatGPT 走 SIWC 时给出：SIWC 那一行挂上时没有任何副作用（不请求、不轮询），
+ * 命令行登录那一行会挂安装后自动登录的监听，不复制它（没有副本 = 调用方沿用上次量到的值）。
+ */
+export function LayeredSubscriptionProbe({ icon }: { icon?: ReactNode }) {
+  const caps = useAiStore((s) => s.caps)
+  const chatgpt = chatgptVendorOf(listedVendors(caps))
+  if (!chatgpt || !methodsOf(chatgpt).some((m) => m.kind === 'siwc')) return null
+  return (
+    <div aria-hidden inert data-connect-layered-probe="" className="pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden">
+      <ul className="-mx-4 flex flex-col">
+        <SubscriptionStarterRow vendor={chatgpt} onConnected={() => {}} icon={icon} label={cx('starter.subscriptionLayered')} />
+      </ul>
+    </div>
+  )
+}
+
 /** 第一层末尾由调用方给的一行（例如新手引导的高级版）：点进去是它自己的一层，返回行同一套 */
 export interface LayeredExtra {
   /** 第一层那一行的文字 */

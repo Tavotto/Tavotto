@@ -80,6 +80,15 @@ export type StageLocale = 'zh-CN' | 'en-US'
 export const STAGE_LOCALES: readonly StageLocale[] = ['zh-CN', 'en-US']
 
 /**
+ * 助手站示例建议的稳定 id（与后端 `engine/onboardingstage.EXAMPLES` 的 `id` 同一组，发布后不改名）。界面上的示例名由前端按 id
+ * 查 `onboarding.story.assistant.example.<id>.*` 出字；后端只给 id 与写进方案的标题（内容数据）。
+ */
+export type StageExampleId = 'weight' | 'ticks' | 'legend'
+export const STAGE_EXAMPLE_IDS: readonly StageExampleId[] = ['weight', 'ticks', 'legend']
+/** 没出过示例（离线快照）时演示的那一条 */
+export const DEFAULT_EXAMPLE: StageExampleId = 'weight'
+
+/**
  * 舞台一开始用哪种语言：外层把它放进 iframe 地址（`/?stage=1&locale=en-US`），舞台在挂任何界面之前就定下，
  * 首条命令（带 `locale`）到达之前也不会先画一帧别的语言。不认识 / 没给 → 命令里的缺省值（之后的命令照常可以再换）。
  * 只读地址，不读存储里的语言偏好（隔离层下那是内存副本）。
@@ -181,10 +190,8 @@ export interface StageProgress {
   ylabel: string | null
   legendMoved: boolean
   suggest: SuggestState
-  /** 示例建议的那一条（卡上的待办标签） */
-  todo: string | null
-  /** 那一条的简称（站名下的结果、收尾回顾用；后端没给 = null，外面退回 `todo`） */
-  short: string | null
+  /** 示例建议出的是哪一条（按方案标题对回的 id；还没出 / 对不上 = null） */
+  example: StageExampleId | null
   applied: boolean
   exported: boolean
   demo: DemoPhase
@@ -247,8 +254,7 @@ export function isStageMessage(d: unknown): d is StageMessage {
         strOrNull(d.ylabel) &&
         isBool(d.legendMoved) &&
         oneOf(['idle', 'pending', 'ready', 'failed'], d.suggest) &&
-        strOrNull(d.todo) &&
-        strOrNull(d.short) &&
+        (d.example === null || oneOf(STAGE_EXAMPLE_IDS, d.example)) &&
         isBool(d.applied) &&
         isBool(d.exported) &&
         oneOf(['idle', 'typing', 'thinking', 'card', 'applying', 'done'], d.demo) &&

@@ -10,17 +10,15 @@ import { initialUnchecked } from '@/lib/changePlanApply'
 import { apiUrlFor, currentProjectId } from '@/lib/session'
 import type { PanelObject } from '@/types/document'
 import { newRequestId } from '@/store/aiStore'
-import type { StageLocale } from './protocol'
+import { STAGE_EXAMPLE_IDS, type StageExampleId, type StageLocale } from './protocol'
 import { sourceOf, useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { requestRender } from '@/store/renderScheduler'
 
 export interface StageExample {
   plan: ChangePlan
-  /** 卡上那一条待办的标签（「示例：…」） */
-  todo: string | null
-  /** 那一条的简称（后端 202 响应里 `examples` 按标签对上的 `short`；旧后端没给 / 对不上 = null） */
-  short: string | null
+  /** 出的是哪一条示例（后端 202 响应里 `examples` 按方案标题对回的 id；对不上 = null） */
+  example: StageExampleId | null
   /** 出方案那一刻的图（项目、子图、语言、修改列表）：入列时图已改过就不入 */
   key: string
   /** 出方案时用的语言 */
@@ -42,17 +40,18 @@ export function exampleKey(locale: StageLocale): string | null {
   return panel && pj ? `${pj}|${panel.id}|${locale}|${JSON.stringify(panel.overrides ?? [])}` : null
 }
 
-/** 按方案第一条待办的标签对上示例的简称（后端给的标签与方案里的同一份原文，按原文对）；对不上 = null */
-export function shortOf(examples: readonly { label: string; short: string }[] | undefined, label: string | null): string | null {
+/** 按方案第一条待办的标题（后端写进方案的同一份原文）对回示例 id；对不上、不是已知的 id = null */
+export function exampleIdOf(examples: readonly { id: string; label: string }[] | undefined, label: string | null): StageExampleId | null {
   if (!examples?.length || !label) return null
-  return examples.find((e) => e.label === label)?.short.trim() || null
+  const id = examples.find((e) => e.label === label)?.id
+  return id != null && (STAGE_EXAMPLE_IDS as readonly string[]).includes(id) ? (id as StageExampleId) : null
 }
 
 const sleep = (ms: number) => new Promise<void>((ok) => window.setTimeout(ok, ms))
 
 /**
  * 出一份示例方案并等它落定（最多 `timeoutMs`）。出不来（副本不在、后端失败、超时）一律抛。
- * `locale` = 舞台此刻的语言（外层命令里的 `locale`）：后端按它给方案标题、理由与各示例的简称
+ * `locale` = 舞台此刻的语言（外层命令里的 `locale`）：后端按它写方案的标题与理由（内容数据）
  */
 export async function createStageExample(locale: StageLocale, timeoutMs = 30_000): Promise<StageExample> {
   const panel = stagePanel()
@@ -71,8 +70,7 @@ export async function createStageExample(locale: StageLocale, timeoutMs = 30_000
     }
     if (view.state === 'ready') {
       if (!view.plan.todos?.length) throw new Error('empty example')
-      const todo = view.plan.todos[0]?.label ?? null
-      return { plan: view.plan, todo, short: shortOf(task.examples, todo), key, locale }
+      return { plan: view.plan, example: exampleIdOf(task.examples, view.plan.todos[0]?.label ?? null), key, locale }
     }
     if (view.state === 'failed') throw new Error(view.code)
     if (Date.now() > end) throw new Error('example timeout')

@@ -53,8 +53,7 @@ describe('舞台 → 外层', () => {
     ylabel: null,
     legendMoved: false,
     suggest: 'idle',
-    todo: null,
-    short: null,
+    example: null,
     applied: false,
     exported: false,
     demo: 'idle',
@@ -78,10 +77,11 @@ describe('舞台 → 外层', () => {
     expect(isStageMessage({ type: STAGE_RECTS, rects: { anything: { x: 1, y: 2, w: 3, h: 4 } } })).toBe(false)
     expect(isStageMessage({ ...progress, demo: 'dancing' })).toBe(false)
     expect(isStageMessage({ ...progress, suggest: undefined })).toBe(false)
-    // 简称：字符串或 null；缺了（旧舞台）或类型不对都整条丢
-    expect(isStageMessage({ ...progress, short: '标题常规字重' })).toBe(true)
-    expect(isStageMessage({ ...progress, short: undefined })).toBe(false)
-    expect(isStageMessage({ ...progress, short: 3 })).toBe(false)
+    // 示例 id：已知的 id 或 null；缺了、不认识的 id、界面文字都整条丢
+    expect(isStageMessage({ ...progress, example: 'ticks' })).toBe(true)
+    expect(isStageMessage({ ...progress, example: undefined })).toBe(false)
+    expect(isStageMessage({ ...progress, example: 'other' })).toBe(false)
+    expect(isStageMessage({ ...progress, example: 3 })).toBe(false)
     expect(isStageMessage({ type: 'tavotto-stage-hack' })).toBe(false)
     expect(isStageMessage(null)).toBe(false)
   })

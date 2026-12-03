@@ -406,19 +406,15 @@ def test_suggest_builds_the_example_plan_without_any_model_call(client, stage):
 
 
 def test_suggest_follows_the_stage_locale_for_the_plan_and_the_examples(client, stage):
-    """请求带 `locale: en-US`：方案的待办标题与回包里的 `examples` 都是英文那一套，且两边原文一致（前端按原文对简称）。"""
+    """请求带 `locale: en-US`：方案的待办标题（内容数据）是英文那一套；回包里的 `examples` 只给 id 与同一份标题（前端按标题对回 id）。"""
     pid, _worker, model_calls = stage
     resp = _suggest(client, pid, locale="en-US")
     assert resp.status_code == 202, resp.get_json()
     examples = resp.get_json()["examples"]
-    assert examples[0] == {
-        "label": "Example: set axis titles to regular weight",
-        "short": "Regular-weight titles",
-    }
-    assert [e["short"] for e in examples] == [
-        "Regular-weight titles",
-        "Outward ticks",
-        "Matched legend size",
+    assert examples == [
+        {"id": "weight", "label": "Example: set axis titles to regular weight"},
+        {"id": "ticks", "label": "Example: point tick marks outward"},
+        {"id": "legend", "label": "Example: match legend text size to tick labels"},
     ]
     out = _wait(client, pid, resp.get_json()["plan_id"])
     assert out["state"] == "ready", out
@@ -435,26 +431,24 @@ def test_suggest_falls_back_to_chinese_for_missing_or_unknown_locales(client, st
     resp = _suggest(client, pid, **over)
     assert resp.status_code == 202, resp.get_json()
     assert resp.get_json()["examples"][0] == {
+        "id": "weight",
         "label": "示例：坐标轴标题改为常规字重",
-        "short": "标题常规字重",
     }
     out = _wait(client, pid, resp.get_json()["plan_id"])
     assert [t["label"] for t in out["plan"]["todos"]] == ["示例：坐标轴标题改为常规字重"]
 
 
-def test_examples_have_both_locales_with_the_same_fields():
+def test_examples_have_stable_ids_and_both_locales_with_the_same_fields():
+    """id 是前端 i18n 词条的键（`onboarding.story.assistant.example.<id>.*`），发布后不改名；界面文字（简称）不在后端。"""
+    assert [ex["id"] for ex in st.EXAMPLES] == ["weight", "ticks", "legend"]
     for ex in st.EXAMPLES:
         assert set(ex["text"]) == set(st.LOCALES)
         for lang in st.LOCALES:
-            assert set(ex["text"][lang]) == {"label", "short", "why"}
+            assert set(ex["text"][lang]) == {"label", "why"}
             assert all(isinstance(v, str) and v.strip() for v in ex["text"][lang].values())
-    assert [e["short"] for e in st.example_shorts("en-US")] == [
-        "Regular-weight titles",
-        "Outward ticks",
-        "Matched legend size",
-    ]
-    assert st.example_shorts("de-DE") == st.example_shorts()
-    assert st.example_shorts()[1] == {"label": "示例：刻度线改为朝外", "short": "刻度朝外"}
+    assert [e["id"] for e in st.example_ids("en-US")] == ["weight", "ticks", "legend"]
+    assert st.example_ids("de-DE") == st.example_ids()
+    assert st.example_ids()[1] == {"id": "ticks", "label": "示例：刻度线改为朝外"}
 
 
 def test_suggest_picks_the_next_example_when_the_first_no_longer_holds():
@@ -475,9 +469,8 @@ def test_suggest_picks_the_next_example_when_the_first_no_longer_holds():
     )
     assert st.pick_example(man)["label"] == "示例：刻度线改为朝外"
     en = st.pick_example(man, "en-US")
-    assert (en["label"], en["short"], en["why"]) == (
+    assert (en["label"], en["why"]) == (
         "Example: point tick marks outward",
-        "Outward ticks",
         "Outward ticks stay clear of the data, so points near the axes are easier to see.",
     )
     assert en["changes"] == st.pick_example(man)["changes"]
@@ -808,16 +801,15 @@ def test_an_ownerless_temp_dir_is_left_alone_only_while_young(client, data_dir):
     assert not tmp.exists()
 
 
-def test_suggest_also_returns_the_short_names_of_the_examples(client, stage):
+def test_suggest_also_returns_the_ids_of_the_examples(client, stage):
     pid, _, _ = stage
     resp = _suggest(client, pid)
     assert resp.status_code == 202
     body = resp.get_json()
     assert body["examples"] == [
-        {"label": ex["text"]["zh-CN"]["label"], "short": ex["text"]["zh-CN"]["short"]}
-        for ex in st.EXAMPLES
+        {"id": ex["id"], "label": ex["text"]["zh-CN"]["label"]} for ex in st.EXAMPLES
     ]
     out = _wait(client, pid, body["plan_id"])
-    # 前端按方案的标题对上简称
+    # 前端按方案的标题对回示例 id
     label = out["plan"]["todos"][0]["label"]
     assert label in {e["label"] for e in body["examples"]}

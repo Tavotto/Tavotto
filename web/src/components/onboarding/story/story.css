@@ -400,6 +400,11 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 .story-glyph {
   animation: si-fade 320ms var(--ease-pop) both;
 }
+/* 四件事的小一号图标（29 × 22 / 24 × 18，按 48 × 36 缩小，线条随之变细）：墨色深一档，小尺寸下线条不发虚 */
+.story-glyph[data-size='task'],
+.story-glyph[data-size='task-compact'] {
+  color: var(--color-ink);
+}
 .story-glyph .si-lift {
   transition: transform 260ms var(--ease-pop);
 }

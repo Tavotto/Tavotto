@@ -104,8 +104,6 @@ export function lostOf(progress: StageProgress | null, phase: LivePhase, narrow:
 export const clip = (x: string): string => (Array.from(x).length > 24 ? `${Array.from(x).slice(0, 24).join('')}…` : x)
 
 /** 后端示例建议的待办标签带「示例：」/「Example: 」前缀（卡上要标示例，随舞台语言）；左栏回显时去掉 */
-export const todoText = (todo: string | null | undefined): string | null => todo?.replace(/^(示例：|Example:\s*)/, '') ?? null
-
 // ------------------------------------------------------------------ 一屏的状态
 /**
  * 「从数据到图」开着没有（`ai.data_figure.enabled`，进引导那一刻取一次并固定）。关着时数据路整条不出现：
@@ -331,33 +329,26 @@ export function assistantTasksOf(enabled: Readonly<Record<AssistantTaskRequires,
   return ASSISTANT_TASKS.filter((x) => x.requires == null || enabled[x.requires])
 }
 
-/**
- * 四件事的三档：`full` = 图标 + 名称 + 说明；`names` = 图标 + 名称；`row` = 只留名称（用简称）排成一行，左栏窄到一行放不下时排成
- * 两列（`grid`，四格时 2×2，不折成 3 + 1）。
- */
-export type TaskTier = 'full' | 'names' | 'row'
+/** 四件事的两档：`full` = 图标 + 名称 + 说明；`names` = 图标 + 名称（两列，四格 2×2，三格 2 + 1）。名称各档同一份，不另设简称 */
+export type TaskTier = 'full' | 'names'
 
 /**
  * 助手站左栏的排版档（ADR 0229 §3b）：不按窗口高度写死阈值，而是挂上之后实测——从最宽松的一档起依次试，取第一档放得下的。
  * 放得下 = 左栏内容区不出滚动（外发说明因此整块可见）、四件事的说明没被截、名称不横向溢出。降级顺序：
- * 四件事先降（带说明 → 只留名称 → 一行 / 2×2），再把连接区各行与上下间距收到矮窗那一档（`compact`）；仍放不下时停在最后一档、
- * 左栏内容区可滚动（`scroll`），外发说明照样完整、不裁不藏。`dense` = 四件事上方与格间的间距收紧一档。
+ * 四件事先降（带说明 → 只留名称，始终两列带图标、不排成一排纯文字），再把连接区各行与上下间距收到矮窗那一档（`compact`）；
+ * 仍放不下时停在最后一档、左栏内容区可滚动（`scroll`，底部渐隐），外发说明照样完整、不裁不藏。
+ * `dense` = 四件事上方与格间的间距收紧一档。
  */
 export interface LeftFit {
   tier: TaskTier
-  /** 一行档：排成两列（左栏窄、一行放不下时） */
-  grid: boolean
   dense: boolean
   compact: boolean
 }
 export const LEFT_FITS: readonly LeftFit[] = [
-  { tier: 'full', grid: false, dense: false, compact: false },
-  { tier: 'full', grid: false, dense: true, compact: false },
-  { tier: 'names', grid: false, dense: true, compact: false },
-  { tier: 'row', grid: false, dense: true, compact: false },
-  { tier: 'row', grid: true, dense: true, compact: false },
-  { tier: 'row', grid: false, dense: true, compact: true },
-  { tier: 'row', grid: true, dense: true, compact: true },
+  { tier: 'full', dense: false, compact: false },
+  { tier: 'full', dense: true, compact: false },
+  { tier: 'names', dense: true, compact: false },
+  { tier: 'names', dense: true, compact: true },
 ]
 
 /**
@@ -389,10 +380,9 @@ export function leftFitOf(samples: readonly (LeftFitSample | undefined)[]): { le
   return { level: last, scroll: true, pending: false }
 }
 
-/** 这一档怎么排：几列、带不带说明、名称用不用简称。四格两两成行；三格（第一格不列时）也是两列（2 + 1）；一行档排成一行或两列 */
-export function taskLayoutOf(fit: Pick<LeftFit, 'tier' | 'grid'>, count: number): { cols: number; hint: boolean; short: boolean } {
-  if (fit.tier === 'row') return { cols: fit.grid ? Math.min(2, count) : count, hint: false, short: true }
-  return { cols: Math.min(2, count), hint: fit.tier === 'full', short: false }
+/** 这一档怎么排：两列（四格 2×2；三格——第一格不列时——2 + 1），只在 `full` 档带说明 */
+export function taskLayoutOf(fit: Pick<LeftFit, 'tier'>, count: number): { cols: number; hint: boolean } {
+  return { cols: Math.min(2, count), hint: fit.tier === 'full' }
 }
 
 // ------------------------------------------------------------------ 舞台取景

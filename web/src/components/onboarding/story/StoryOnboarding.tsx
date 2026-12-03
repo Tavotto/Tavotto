@@ -2,7 +2,7 @@ import './story.css'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { ConnectOutbound, LayeredConnect, type LayerKind } from '@/components/settings/connectAi/LayeredConnect'
+import { ConnectOutbound, LayeredConnect, LayeredSubscriptionProbe, type LayerKind } from '@/components/settings/connectAi/LayeredConnect'
 import { refreshCaps, useCapsWatch } from '@/components/settings/connectAi/useCapsWatch'
 import { ArrowLeft, ArrowRight, Check, Copy } from '@/components/ui/icons'
 import { ICON_SIZE, ICON_STROKE } from '@/components/ui/Icon'
@@ -17,7 +17,7 @@ import { useAiStore } from '@/store/aiStore'
 import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useTafFlagStore } from '@/store/tafFlagStore'
 import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from '@/onboardingStage/candidates'
-import type { StageLiveState, StageProgress } from '@/onboardingStage/protocol'
+import { DEFAULT_EXAMPLE, type StageLiveState, type StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
 import { Button } from '../../ui/Button'
 import { StageFrame } from './StageFrame'
@@ -41,7 +41,6 @@ import {
   leftFitOf,
   taskLayoutOf,
   templateFor,
-  todoText,
   typedText,
   type PrimaryAction,
   type Source,
@@ -306,7 +305,6 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
 
   // 后面几站在真引擎上的进展
   const suggest = progress?.suggest ?? 'idle'
-  const todo = todoText(progress?.todo)
   const demoPhase = progress?.demo ?? 'idle'
   useEffect(() => {
     if (step === 'assistant' && demoPhase === 'done') setApplied(true)
@@ -438,14 +436,14 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     },
   }
 
-  // 站名下的结果与收尾回顾用示例的简称（后端随方案给出）；取不到简称（旧后端）退回方案的标题
-  const demoName = progress?.short ?? todo
-  const assistantResult = applied ? (liveLater && demoName ? demoName : t('onboarding.story.assistant.exampleShort')) : null
+  // 站名下的结果与收尾回顾里的示例名：按舞台报来的示例 id 出字（后端只给 id）；接真引擎没出成 / 离线快照演示的是默认那一条
+  const demoExample = (liveLater && progress?.example) || DEFAULT_EXAMPLE
+  const assistantResult = applied ? t(`onboarding.story.assistant.example.${demoExample}.short`) : null
   const refineResult = script ? (liveResult != null ? t('onboarding.story.live.legendMoved') : label != null ? legendName(label) : null) : (liveResult ?? noteText)
   const results: Partial<Record<Station, string | null>> = script
     ? { script: DEMO_FIGURE.script, open: null, refine: refineResult, assistant: assistantResult }
     : { data: STAGE_TABLE, figure: preview ? title(preview) : null, refine: refineResult, assistant: assistantResult }
-  const assistantLine = applied && t('onboarding.story.finish.doneAssistantDemo', { todo: liveLater && demoName ? demoName : t('onboarding.story.assistant.exampleTodo') })
+  const assistantLine = applied && t('onboarding.story.finish.doneAssistantDemo', { todo: t(`onboarding.story.assistant.example.${demoExample}.todo`) })
   const recap = script
     ? [
         t('onboarding.story.finish.doneScript', { name: DEMO_FIGURE.script }),
@@ -490,6 +488,8 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
             'story-step-in flex min-h-0 flex-1 flex-col overflow-y-auto pb-[10vh] [@media(max-height:720px)]:pb-1',
             fit.on && fit.fit.dense && 'pb-[4vh]',
             fit.on && fit.fit.compact && 'pb-1',
+            // 滚动档：底部留出渐隐那一段的高度，滚到底时最后一行完整露在渐隐之上
+            fit.on && fit.scroll && 'pb-6',
           )}
           style={{ justifyContent: 'safe center' }}
           data-story-step={step}
@@ -614,13 +614,18 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
               <ConnectOutbound
                 hidden={connectLayer === 'extra'}
                 className={cn(
-                  'max-w-[34em] space-y-2 border-t border-(--connect-layer-rule) text-sm text-(--story-meta)',
+                  'space-y-2 border-t border-(--connect-layer-rule) text-sm text-(--story-meta)',
                   fit.fit.compact ? 'mt-3 pt-2 leading-[1.5]' : 'mt-5 pt-3 leading-[1.6]',
                 )}
               />
             )}
           </div>
         </div>
+
+        {/* 滚动档：内容区底部、固定底栏之上一小段与底色一致的渐隐，表明下面还有内容（不是被底栏切掉） */}
+        {fit.on && fit.scroll && (
+          <div aria-hidden data-story-fit-fade="" className="pointer-events-none relative z-10 -mt-6 h-6 shrink-0" style={{ background: 'linear-gradient(to top, var(--color-bg), transparent)' }} />
+        )}
 
         {/* 最底一行：左边「跳过，直接进入工作台」，右边（助手站）「示例播放中 / 重播示例」，同一基线左右对位 */}
         <div data-story-bottom="" className="mt-3 flex items-baseline justify-between gap-4">
@@ -636,7 +641,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           {screen.demoLine && (
             <span data-story-demo-line="" className="text-base">
               {screen.demoLine === 'replay' ? (
-                <button type="button" data-story-replay="" onClick={bumpDemo} className="animate-fade-in rounded-sm text-(--story-back) outline-none hover:text-ink focus-visible:focus-ring">
+                <button type="button" data-story-replay="" onClick={bumpDemo} className="animate-fade-in rounded-sm text-(--story-skip) outline-none hover:text-ink-2 focus-visible:focus-ring">
                   {t('onboarding.story.assistant.replay')}
                 </button>
               ) : (
@@ -695,9 +700,6 @@ const STATION_LABEL = {
   export: 'onboarding.story.station.export',
 } as const satisfies Record<Station, string>
 
-/** 站名下结果行至少要有这么宽（约三四个字）才出；更窄时截短也读不出什么，不出 */
-const RESULT_MIN_ROOM = 40
-
 /**
  * 排版式的站名条：数据、出图、精修、助手、导出，站与站之间一道极短的细线（不用破折号）。
  * 做过的深灰带极小的勾，当前的墨色加重、下面一道短横，没到的浅灰。换站时那道短横从上一站滑到这一站（往前走），不只是变色。
@@ -706,8 +708,8 @@ function Route({ stations, station, finished, results }: { stations: readonly St
   const { t } = useTranslation('dialogs')
   const host = useRef<HTMLOListElement>(null)
   const [bar, setBar] = useState<{ left: number; top: number; width: number } | null>(null)
-  // 每站结果行能用的宽度 = 到下一站站名起点（最后一站到整条的右端）的距离：站与站的间距随可用宽度分配，结果行不撑站名条
-  const [room, setRoom] = useState<number[]>([])
+  // 结果行整排出或整排不出：任一行在自己那段宽度里放不下（会被截成半个词）就整排都不出，不截字
+  const [resultsFit, setResultsFit] = useState(true)
   const cur = finished ? stations.length : stations.indexOf(station)
   const shown = (s: Station, i: number) => (i < cur ? (results[s] ?? null) : null)
   const key = stations.map((s, i) => shown(s, i) ?? '').join('|')
@@ -726,12 +728,14 @@ function Route({ stations, station, finished, results }: { stations: readonly St
         const lefts = [...(host.current?.querySelectorAll<HTMLElement>('[data-story-station-name]') ?? [])].map((n) => n.getBoundingClientRect().left)
         // 结果行可以伸到下一处「有结果的站」或「当前站」（当前站下面有那道短横）之前，不和短横重叠
         const has = stations.map((s, i) => shown(s, i) != null || (!finished && s === station))
-        setRoom(
-          lefts.map((l, i) => {
-            const j = has.findIndex((h, k) => k > i && h)
-            return Math.floor(((j >= 0 ? lefts[j]! : box.right) - l) / z - (j >= 0 ? 10 : 0))
-          }),
-        )
+        // 每站结果行能用的宽度 = 到下一站站名起点（最后一站到整条的右端）的距离：站与站的间距随可用宽度分配，结果行不撑站名条
+        const rooms = lefts.map((l, i) => {
+          const j = has.findIndex((h, k) => k > i && h)
+          return Math.floor(((j >= 0 ? lefts[j]! : box.right) - l) / z - (j >= 0 ? 10 : 0))
+        })
+        // 结果行按自身宽度排（不限宽），scrollWidth 是放大前的 CSS 像素，与 `rooms` 同一单位
+        const widths = [...(host.current?.querySelectorAll<HTMLElement>('[data-story-station-result]') ?? [])].map((n) => [Number(n.dataset.i), n.scrollWidth] as const)
+        setResultsFit(widths.every(([i, w]) => w <= (rooms[i] ?? 0)))
       }
     }
     measure()
@@ -759,10 +763,16 @@ function Route({ stations, station, finished, results }: { stations: readonly St
                 {t(STATION_LABEL[s])}
               </span>
               {/* 做过的站带一行它的结果（这一站留下了什么）；没到的站只有站名。结果行绝对定位、不占站名条的宽度，
-                  能用到下一站站名之前的整段（`room`），真放不下才截短：做完几站之后也不会换行、不跳位置 */}
-              {/* 线路放不下（英文站名更长、窄左栏）：结果行先截短；能用的宽度连几个字都放不下时整行不出 */}
-              {result && (room[i] ?? RESULT_MIN_ROOM) >= RESULT_MIN_ROOM && (
-                <span data-story-station-result="" className="absolute top-full left-0 mt-0.5 w-max animate-fade-in truncate text-xs leading-4 text-ink-3" style={{ maxWidth: room[i] ?? 64 }} title={result}>
+                  能用到下一站站名之前的整段（`room`）。线路放不下（英文站名更长、窄左栏）时整排结果都不出（只隐去、仍在
+                  文档里供量宽），不截成半个词：做完几站之后也不会换行、不跳位置 */}
+              {result && (
+                <span
+                  data-story-station-result=""
+                  data-i={i}
+                  aria-hidden={!resultsFit || undefined}
+                  className={cn('absolute top-full left-0 mt-0.5 w-max animate-fade-in text-xs leading-4 whitespace-nowrap text-ink-3', !resultsFit && 'invisible')}
+                  title={result}
+                >
                   {result}
                 </span>
               )}
@@ -871,32 +881,29 @@ function OptionRow({
 /**
  * 助手站的「四件事」：助手能接手的几类工作，每格一枚引导图标 + 名称 +（放得下时）一句说明；四格不可点，读起来是一段导览
  * （图标小一号、墨色淡一档、名称常规字重），不与下面连接区那几行可点的行抢。第四格对应右侧正在播的示例，播放时点亮（`active`）。
- * 排法随实测的档（`LEFT_FITS` / `taskLayoutOf`）：先藏说明，再收成一行（只留简称）；第一格只在「从数据到图」开着时列出，
- * 三格时仍是两列（2 + 1）。
+ * 排法随实测的档（`LEFT_FITS` / `taskLayoutOf`）：放不下时只藏说明，始终两列带图标（不收成一排纯文字）；名称各档同一份。
+ * 第一格只在「从数据到图」开着时列出，三格时仍是两列（2 + 1）。
  */
 function AssistantTasks({ active, fit, dataFigure }: { active: AssistantTaskId | null; fit: LeftFit; dataFigure: boolean }) {
   const { t } = useTranslation('dialogs')
   const tasks = assistantTasksOf({ data_figure: dataFigure })
-  const { cols, hint, short } = taskLayoutOf(fit, tasks.length)
-  const row = fit.tier === 'row'
+  const { cols, hint } = taskLayoutOf(fit, tasks.length)
   return (
     <ul
       data-story-tasks=""
       data-tier={fit.tier}
       data-cols={cols}
       aria-label={t('onboarding.story.assistant.tasksLabel')}
-      // 一行档：一行排开、名称不拆；左栏窄到一行放不下时两列（四格 2×2，不折成 3 + 1）
-      className={cn('grid gap-x-4', fit.compact ? 'mt-2' : fit.dense ? 'mt-3' : 'mt-5', row ? 'gap-y-0.5' : fit.dense ? 'gap-y-2' : 'gap-y-3')}
-      style={{ gridTemplateColumns: row && cols === tasks.length ? `repeat(${cols}, auto)` : `repeat(${cols}, minmax(0, 1fr))` }}
+      // 收紧档（只留名称 + 连接区收紧）：图标小一号、名称小一号、行距与上方间距都收紧，四件事整块矮一截
+      className={cn('grid gap-x-4', fit.compact ? 'mt-1 gap-y-1' : fit.dense ? 'mt-3 gap-y-2' : 'mt-5 gap-y-3')}
+      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
     >
       {tasks.map((x) => (
-        <li key={x.id} data-story-task={x.id} data-active={active === x.id || undefined} className={cn('flex min-w-0', row ? 'shrink-0' : 'items-start gap-2.5')}>
-          {/* 最矮一档只留名称：图标让位给外发说明（隐私说明的可见性优先） */}
-          {!row && <StoryGlyph kind={`task-${x.id}`} size="task" />}
+        <li key={x.id} data-story-task={x.id} data-active={active === x.id || undefined} className={cn('flex min-w-0 items-start', fit.compact ? 'gap-2' : 'gap-2.5')}>
+          <StoryGlyph kind={`task-${x.id}`} size={fit.compact ? 'task-compact' : 'task'} />
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span data-story-task-name="" className={cn('font-normal text-ink', row ? 'text-sm leading-[1.5] whitespace-nowrap' : 'text-base leading-[1.5]')}>
-              {/* 一行档用简称（英文名称较长；中文简称与名称同字） */}
-              {t(short ? `onboarding.story.assistant.task.${x.id}.short` : `onboarding.story.assistant.task.${x.id}.name`)}
+            <span data-story-task-name="" className={cn('font-normal text-ink', fit.compact ? 'text-sm leading-[18px]' : 'text-base leading-[1.5]')}>
+              {t(`onboarding.story.assistant.task.${x.id}.name`)}
             </span>
             {/* 说明折成两行时两行均分（text-balance），末行不留一两个字 */}
             {hint && (
@@ -936,14 +943,16 @@ function ConnectArea({
   useEffect(() => {
     if (collapsed) onLayerChange('root')
   }, [collapsed, onLayerChange])
-  // 「有订阅」那一行左栏窄时放不下「短句 + 按钮」（英文「Continue with ChatGPT」较长），按钮换到第二行：槽要多留这一截，
-  // 第一层的几行才不被截。只在第一层看得到那一行时量；收起 / 第二、三层时沿用上次的值（槽高不变、主按钮不跳）
+  // 「有订阅」那一行左栏窄时放不下「短句 + 按钮」，按钮换到第二行：槽要多留这一截，第一层的几行才不被截。
+  // 第一层看得到那一行时量它；收起成「已连接」一行时量那一行的不可见副本（`LayeredSubscriptionProbe`）——进引导时已经连着 AI、
+  // 从没见过第一层的人点「更换」，槽也不会这时才长高、主按钮不跳；第二、三层时沿用上次的值
   const slot = useRef<HTMLDivElement>(null)
   const [wrap, setWrap] = useState(0)
   const measureWrap = useCallback(() => {
     const el = slot.current
-    const label = el?.querySelector<HTMLElement>('[data-connect-layered="root"] [data-connect-starter-label]')
-    const action = el?.querySelector<HTMLElement>('[data-connect-layered="root"] [data-connect-starter-action]')
+    const scope = el?.querySelector<HTMLElement>('[data-connect-layered="root"]') ?? el?.querySelector<HTMLElement>('[data-connect-layered-probe]')
+    const label = scope?.querySelector<HTMLElement>('[data-connect-starter-label]')
+    const action = scope?.querySelector<HTMLElement>('[data-connect-starter-action]')
     if (!label || !action) return
     // 换行 = 按钮的上沿落到短句下面（offsetTop 同一个定位上下文，不受进场位移影响）。多出的高度 = 两行（短句 + 4px 行距 + 按钮）
     // 减去不换行时那一行的高度（短句、按钮、最小行高 36px 三者取大）
@@ -973,9 +982,10 @@ function ConnectArea({
       data-collapsed={collapsed || undefined}
       data-rows={pro ? 4 : 3}
       data-wrap={wrap || undefined}
-      className={cn('flex min-h-0 flex-col', compact ? 'mt-4' : 'mt-7')}
+      className={cn('relative flex min-h-0 flex-col', compact ? 'mt-4' : 'mt-7')}
       style={wrap ? ({ '--story-connect-wrap': `${wrap}px` } as CSSProperties) : undefined}
     >
+      {collapsed && <LayeredSubscriptionProbe icon={<StoryGlyph kind="subscription" />} />}
       {collapsed ? (
         <p data-story-connected="" className="flex min-h-11 animate-fade-in items-center gap-2.5 border-t border-(--connect-layer-rule) text-lg text-ink-2">
           <RecapCheck index={0} />
@@ -1113,13 +1123,16 @@ function useNarrow(): boolean {
  * 标题整块卸载重挂、后半句的淡入每次都重播——这是左栏「偶尔闪」的主因
  */
 const HEADING_CLS = 'type-story text-balance outline-none'
-/** `keepWords`：只在标点与空格处折行（助手站的标题不把「交给」这样的词拆到两行） */
+/**
+ * `keepWords`（助手站）：只在标点与空格处折行（不把「交给」这样的词拆到两行），后半句固定另起一行（中英同样；字号字重不变）
+ */
 function StoryHeading({ lead, rest, hRef, keepWords = false }: { lead: string; rest: string; hRef: Ref<HTMLHeadingElement>; keepWords?: boolean }) {
   return (
-    <h1 ref={hRef} tabIndex={-1} className={cn(HEADING_CLS, keepWords && 'break-keep')}>
+    // 助手站不做 text-balance：与 break-keep 一起会把前半句拆成「接入自己的 AI / 后，…」这样的两截，按原样从左往右排满
+    <h1 ref={hRef} tabIndex={-1} className={cn(HEADING_CLS, keepWords && 'break-keep text-wrap')}>
       {lead}{' '}
       {rest && (
-        <span key={rest} className="text-ink-3 animate-fade-in">
+        <span key={rest} data-story-heading-rest="" className={cn('text-ink-3 animate-fade-in', keepWords && 'block')}>
           {rest}
         </span>
       )}

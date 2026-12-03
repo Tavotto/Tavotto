@@ -248,6 +248,15 @@ async function measure(page) {
       // 站名线路：不横向溢出、不伸出左栏的内容区
       routeOver: !!route && (route.scrollWidth > route.clientWidth + 1 || routeBox.right > leftInner + 1),
       results: document.querySelectorAll('[data-story-station-result]').length,
+      // 站名下的结果行整排出或整排不出（不截字）：出了几行
+      resultsShown: [...document.querySelectorAll('[data-story-station-result]')].filter((e) => getComputedStyle(e).visibility !== 'hidden').length,
+      // 外发说明与连接区右边界对齐
+      outboundAlign: (() => {
+        const c = q('[data-story-connect]')?.getBoundingClientRect()
+        return c && noteBox ? Math.round(Math.abs(c.right - noteBox.right)) : null
+      })(),
+      fade: !!q('[data-story-fit-fade]'),
+      wrap: Number(q('[data-story-connect]')?.getAttribute('data-wrap') ?? 0),
       cols: tasks?.getAttribute('data-cols') ?? null,
       taskCount: document.querySelectorAll('[data-story-task]').length,
       hints: hints.length,
@@ -314,13 +323,22 @@ try {
       await page.goto(url.toString(), { waitUntil: 'domcontentloaded' })
       await page.waitForSelector('[data-story-step="start"] [data-story-next]', { timeout: 20_000 })
       if (FAKE) {
-        capsNow = await fakeCaps(page)
+        // STORY_CONNECTED_FIRST=1：进引导时已经连着 AI（连接区一开始就是收起的那一行），再点「更换」
+        capsNow = await fakeCaps(page, process.env.STORY_CONNECTED_FIRST === '1')
         await page.route('**/api/ai/capabilities**', (r) => r.fulfill({ json: capsNow }))
         await page.route('**/api/license/status', (r) => r.fulfill({ json: LICENSE_ON }))
         // 不接引擎：精修一站接上真引擎后要用户亲手改完才放行；这里只量助手站，让它按离线版走过去（舞台 iframe 也受 page.route 管）
         await page.route('**/api/onboarding-stage/open', (r) => r.abort())
         await page.reload({ waitUntil: 'domcontentloaded' })
         await page.waitForSelector('[data-story-step="start"] [data-story-next]', { timeout: 20_000 })
+      }
+      // STORY_SUB_LABEL=<文字>：把第一行左侧短句换成一句更长的（只改这一页的词条），用来核对「按钮换到第二行」时槽的高度
+      if (process.env.STORY_SUB_LABEL) {
+        await page.evaluate(async (text) => {
+          const i18n = (await import('/src/i18n/index.ts')).initI18n()
+          for (const lng of ['zh-CN', 'en-US']) i18n.addResource(lng, 'dialogs', 'settings.connectAi.starter.subscriptionLayered', text)
+          await i18n.changeLanguage(i18n.language)
+        }, process.env.STORY_SUB_LABEL)
       }
     } catch (e) {
       console.error(`${w}x${h}：页面打不开（${e.message}）`)
@@ -363,7 +381,7 @@ try {
     }
     const wantRows = process.env.STORY_PRO === '0' ? 3 : 4
     const wantTasks = process.env.STORY_DATA_FIGURE === '0' ? 3 : 4
-    if (FAKE && m.rootRows !== wantRows) problems.push(`连接区第一层应有 ${wantRows} 行（有 ${m.rootRows} 行）`)
+    if (FAKE && process.env.STORY_CONNECTED_FIRST !== '1' && m.rootRows !== wantRows) problems.push(`连接区第一层应有 ${wantRows} 行（有 ${m.rootRows} 行）`)
     if (FAKE && m.taskCount !== wantTasks) problems.push(`四件事应有 ${wantTasks} 格（有 ${m.taskCount} 格）`)
     if (m.rowsCut > 1) problems.push(`连接区第一层的行被截掉（多 ${m.rowsCut}px）`)
     // 隐私说明优先：≥1024×680 的窗口里外发说明必须不滚动就整块可见（更矮的窗口只报告，不判不过）
@@ -401,10 +419,12 @@ try {
     if (fit && m.compact !== fit.compact) problems.push(`连接区紧凑与实测档 ${m.level} 不一致`)
     if (m.tier === 'full' && m.hints !== m.taskCount) problems.push(`full 档应每格都有说明（${m.hints}/${m.taskCount}）`)
     if (m.tier !== 'full' && m.hints !== 0) problems.push(`${m.tier} 档不应有说明行（有 ${m.hints} 行）`)
-    // 一行档：一行排开，或（一行放不下时）两列；三格时仍是两列（2 + 1）
-    const rowCols = fit?.grid ? Math.min(2, m.taskCount) : m.taskCount
-    if (m.tier === 'row' && Number(m.cols) !== rowCols) problems.push(`row 档应为 ${rowCols} 列（${m.cols} 列 / ${m.taskCount} 格）`)
-    if (m.tier !== 'row' && Number(m.cols) !== 2) problems.push(`${m.tier} 档应两列（${m.cols} 列）`)
+    // 各档都是两列带图标（四格 2×2，三格 2 + 1），不排成一排纯文字
+    if (Number(m.cols) !== 2) problems.push(`${m.tier} 档应两列（${m.cols} 列）`)
+    if (m.resultsShown !== 0 && m.resultsShown !== m.results) problems.push(`站名下的结果行只出了一部分（${m.resultsShown}/${m.results}）`)
+    if (m.outboundAlign != null && m.outboundAlign > 1) problems.push(`外发说明与连接区右边界没对齐（差 ${m.outboundAlign}px）`)
+    if (m.fitScroll && !m.fade) problems.push('滚动档缺底部渐隐')
+    if (!m.fitScroll && m.fade) problems.push('不滚动时不应有底部渐隐')
     if (m.routeOver) problems.push('站名线路横向溢出左栏')
     // 是能放下的最高一档：把每一个更高的档都钉上量一遍，确实都放不下
     let higher = '—'
@@ -417,6 +437,11 @@ try {
       }
       higher = ups.join(',')
     }
+    // 实测档自己钉上量一次（滚动档看差多少）
+    if (m.level != null && m.fitScroll) {
+      const self = await pinnedFits(page, m.level)
+      higher += ` 本档:${self.fits ? '放得下' : `溢出${self.overflow}${self.clipped ? '截字' : ''}`}`
+    }
     if (m.hintBad.length) problems.push(`四件事说明没落在两行内或末行太短：${m.hintBad.join('；')}`)
     if (zh && m.splitJiaoGei) problems.push(`标题把「交给」拆到两行（${m.h1Lines.join(' / ')}）`)
     if (m.subLines !== 1) problems.push(`第一行左侧的短句折成 ${m.subLines} 行`)
@@ -424,6 +449,7 @@ try {
     if (!m.nextInside) problems.push('主按钮不在左栏可见范围内')
     if (m.overflowX) problems.push(`${m.overflowX} 处名称 / 说明横向溢出`)
     if (m.demoBaseline != null && m.demoBaseline > 1) problems.push(`「示例播放中」与「跳过」不在同一基线（差 ${m.demoBaseline}px）`)
+    await page.mouse.move(1, 1)
     if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-1-root.png` })
 
     // 第二、三层：点「填一个 API Key」→ 第一家整行进第三层；第三层只有一颗实心「连接」，且在连接区可见范围内；外发说明仍在同一位置
@@ -475,12 +501,22 @@ try {
         if (!c.fitScroll && c.stepScroll > 1) problems.push(`已连接收起态左栏内容出滚动（多 ${c.stepScroll}px）`)
         if (c.level !== m.level) problems.push(`已连接收起态换了档（${m.level} → ${c.level}）`)
         connNote = `已连接 top=${c.nextTop} level=${c.level} 说明=${c.outboundVisible ? '可见' : c.fitScroll ? '滚动可见' : '不可见'}`
+        await page.mouse.move(1, 1)
         if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-3-connected.png` })
+        // 点「更换」展开分层连接：连接区的槽不长高、主按钮不跳；再点顶部「← 已连接 …」收回
+        await page.click('[data-story-connect-change]')
+        await page.waitForTimeout(400)
+        const ch = await measure(page)
+        if (ch.nextTop == null || Math.abs(ch.nextTop - c.nextTop) > 1) problems.push(`点「更换」后主按钮跳位（${c.nextTop} → ${ch.nextTop}）`)
+        if (ch.level !== c.level) problems.push(`点「更换」后换了档（${c.level} → ${ch.level}）`)
+        connNote += ` 更换 top=${ch.nextTop} wrap=${ch.wrap}`
+        await page.mouse.move(1, 1)
+        if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-4-change.png` })
       }
     }
 
     console.log(
-      `${w}x${h}  ${LOCALE} level=${m.level} tier=${m.tier} cols=${m.cols} compact=${m.compact ? 1 : 0} scroll=${m.fitScroll ? 1 : 0} 更高档=${higher} results=${m.results} fig=${refineFigure ? refineFigure.w + 'x' + refineFigure.h : '-'} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
+      `${w}x${h}  ${LOCALE} level=${m.level} tier=${m.tier} cols=${m.cols} compact=${m.compact ? 1 : 0} scroll=${m.fitScroll ? `1(多${m.stepScroll}px)` : 0} 更高档=${higher} results=${m.results} fig=${refineFigure ? refineFigure.w + 'x' + refineFigure.h : '-'} titleGap=${m.titleGap} bottomGap=${m.bottomGap} outbound=${m.outboundVisible ? '可见' : '不可见'}(${m.outboundH}px) tasks=${m.taskCount} hints=${m.hints} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
     )
     if (problems.length) failed++
     await ctx.close()

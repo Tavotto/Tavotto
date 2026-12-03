@@ -2235,7 +2235,7 @@
       "subtitleConvert": "Converting {{name}} to an editable version needs an AI. It starts automatically once connected.",
       "starter": {
         "subscription": "Have a ChatGPT plan: sign in with ChatGPT",
-        "subscriptionLayered": "Have a ChatGPT plan",
+        "subscriptionLayered": "ChatGPT plan",
         "key": "No plan: enter an API key",
         "other": "Other ways",
         "otherLayered": "OpenAI, Claude or another endpoint",
@@ -2796,35 +2796,43 @@
         "opt1Hint": "The empty lower-center area inside the axes"
       },
       "assistant": {
-        "lead": "With your own AI connected, the assistant can take on this work.",
-        "rest": "One of them is shown on the right.",
-        "restNarrow": "Widen the window to see an example of one of them.",
-        "exampleTodo": "Set axis titles to regular weight",
+        "lead": "With your own AI connected, the assistant handles these tasks.",
+        "rest": "An example is shown on the right.",
+        "restNarrow": "Widen the window to see an example.",
         "replay": "Replay the example",
         "playing": "Playing the example",
-        "exampleShort": "Regular-weight titles",
         "demoInstruction": "Set the axis titles to regular weight",
+        "example": {
+          "weight": {
+            "todo": "Set axis titles to regular weight",
+            "short": "Regular-weight titles"
+          },
+          "ticks": {
+            "todo": "Point tick marks outward",
+            "short": "Outward ticks"
+          },
+          "legend": {
+            "todo": "Match legend text size to tick labels",
+            "short": "Matched legend size"
+          }
+        },
         "tasksLabel": "Work the assistant can take on",
         "task": {
           "data": {
-            "name": "Analyze data and plot",
-            "hint": "Reads the table and draws a fitting chart.",
-            "short": "Plot data"
+            "name": "Plot from data",
+            "hint": "Reads the data table and creates a suitable plot."
           },
           "env": {
-            "name": "Fix the environment",
-            "hint": "Finds and fixes script or package errors.",
-            "short": "Fix environment"
+            "name": "Fix environment issues",
+            "hint": "Diagnoses and fixes script or package errors."
           },
           "review": {
-            "name": "Apply review comments",
-            "hint": "Applies reviewers' notes to the figure.",
-            "short": "Apply reviews"
+            "name": "Address review comments",
+            "hint": "Applies advisors' or co-authors' comments to the figure."
           },
           "edit": {
-            "name": "Edit by instruction",
-            "hint": "Say what to change; it edits the figure.",
-            "short": "Edit by prompt"
+            "name": "Edit in plain language",
+            "hint": "Updates the figure from a brief written request."
           }
         }
       },

@@ -37,6 +37,7 @@ import {
   type DemoPhase,
   type Moment,
   type StageCommand,
+  type StageExampleId,
   type StageLiveState,
   type StageLocale,
   type StageProgress,
@@ -405,7 +406,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       } else await wait(700)
       if (!alive()) return
       delete root.dataset.stageDemo
-      if (useLive) setLiveFlags((f) => ({ ...f, suggest: 'ready', todo: info?.todo ?? null, short: info?.short ?? null }))
+      if (useLive) setLiveFlags((f) => ({ ...f, suggest: 'ready', example: info?.example ?? null }))
       // 第 2 拍：方案卡出来，圈落在「改这 1 项」上停一拍
       setDemoPhase('card')
       setDemoTarget('card-apply')
@@ -753,8 +754,7 @@ function ProgressReporter({ live, flags, demoPhase }: { live: StageLiveState; fl
         ylabel: typeof ylabel === 'string' ? figureTextCodec.parse(ylabel).map((r) => r.text).join('') : null,
         legendMoved: ov.some((x) => x.gid === 'axes_0.legend'),
         suggest: flags.suggest,
-        todo: flags.todo,
-        short: flags.short,
+        example: flags.example,
         // 卡上真点过之后右栏那张卡落定成「已按建议改了…」那一行（按锚点判，不认文字）
         applied: isApplied(),
         // 「导出完成」= 结果行在 + 已切到「版面预览」并停了一小段（镜头跟上），见上面 moment J 那段
@@ -818,11 +818,10 @@ function LiveEngine() {
 /** 接真引擎之后几站的进展：示例方案出没出来、出的是哪一条 */
 interface LiveFlags {
   suggest: SuggestState
-  todo: string | null
-  /** 那一条的简称（后端随方案给出；旧后端 = null） */
-  short: string | null
+  /** 出的是哪一条示例（id；对不上 = null） */
+  example: StageExampleId | null
 }
-const NO_FLAGS: LiveFlags = { suggest: 'idle', todo: null, short: null }
+const NO_FLAGS: LiveFlags = { suggest: 'idle', example: null }
 
 /**
  * 演示里打进输入框的那句示例指令（与写死的第一条示例方案同一件事）。按舞台的语言显式取词（`lng`），

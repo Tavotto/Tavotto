@@ -13,7 +13,7 @@ import en from '@/i18n/locales/en-US/dialogs.json'
 import zh from '@/i18n/locales/zh-CN/dialogs.json'
 import type { UiMessage } from '@/i18n/message'
 import { STAGE_CANDIDATES } from '@/onboardingStage/candidates'
-import { MOMENTS, STAGE_TEMPLATES, type StageProgress } from '@/onboardingStage/protocol'
+import { MOMENTS, STAGE_EXAMPLE_IDS, STAGE_TEMPLATES, type StageProgress } from '@/onboardingStage/protocol'
 import { STAGE_CAMERAS } from './stageCamera'
 import {
   ASSISTANT_TASKS,
@@ -33,7 +33,6 @@ import {
   leftFitOf,
   leftFits,
   taskLayoutOf,
-  todoText,
   templateFor,
   typedText,
   type LivePhase,
@@ -82,8 +81,7 @@ const PROGRESS: StageProgress = {
   ylabel: null,
   legendMoved: false,
   suggest: 'idle',
-  todo: null,
-  short: null,
+  example: null,
   applied: false,
   exported: false,
   demo: 'idle',
@@ -331,27 +329,15 @@ describe('助手站：主按钮、四件事、高度档', () => {
     expect(assistantTasksOf({ data_figure: false }).map((x) => x.id)).toEqual(['env', 'review', 'edit'])
     expect(assistantTasksOf({ data_figure: true }).map((x) => x.id)).toEqual(['data', 'env', 'review', 'edit'])
   })
-  it('排版档的降级顺序：先藏说明、再收成一行（只留简称）、一行放不下时两列，最后才收紧连接区；不按窗口高度写死阈值', () => {
-    expect(LEFT_FITS.map((f) => `${f.tier}${f.grid ? '/grid' : ''}${f.dense ? '/dense' : ''}${f.compact ? '/compact' : ''}`)).toEqual([
-      'full',
-      'full/dense',
-      'names/dense',
-      'row/dense',
-      'row/grid/dense',
-      'row/dense/compact',
-      'row/grid/dense/compact',
-    ])
-    const [full, , names, row, rowGrid] = LEFT_FITS
-    expect(taskLayoutOf(full!, 4)).toEqual({ cols: 2, hint: true, short: false })
-    expect(taskLayoutOf(names!, 4)).toEqual({ cols: 2, hint: false, short: false })
-    expect(taskLayoutOf(row!, 4)).toEqual({ cols: 4, hint: false, short: true })
-    // 左栏窄到一行放不下：2×2 的纯名称，不折成 3 + 1
-    expect(taskLayoutOf(rowGrid!, 4)).toEqual({ cols: 2, hint: false, short: true })
-    // 三格（第一格不列）：仍是两列（2 + 1），不排成与下面连接区同构的一列；一行档排成一行
-    expect(taskLayoutOf(full!, 3)).toEqual({ cols: 2, hint: true, short: false })
-    expect(taskLayoutOf(names!, 3)).toEqual({ cols: 2, hint: false, short: false })
-    expect(taskLayoutOf(row!, 3)).toEqual({ cols: 3, hint: false, short: true })
-    expect(taskLayoutOf(rowGrid!, 3)).toEqual({ cols: 2, hint: false, short: true })
+  it('排版档的降级顺序：先藏说明（始终两列带图标、不收成一排纯文字），最后才收紧连接区；不按窗口高度写死阈值', () => {
+    expect(LEFT_FITS.map((f) => `${f.tier}${f.dense ? '/dense' : ''}${f.compact ? '/compact' : ''}`)).toEqual(['full', 'full/dense', 'names/dense', 'names/dense/compact'])
+    const [full, , names, namesCompact] = LEFT_FITS
+    expect(taskLayoutOf(full!, 4)).toEqual({ cols: 2, hint: true })
+    expect(taskLayoutOf(names!, 4)).toEqual({ cols: 2, hint: false })
+    expect(taskLayoutOf(namesCompact!, 4)).toEqual({ cols: 2, hint: false })
+    // 三格（第一格不列）：仍是两列（2 + 1），不排成与下面连接区同构的一列
+    expect(taskLayoutOf(full!, 3)).toEqual({ cols: 2, hint: true })
+    expect(taskLayoutOf(names!, 3)).toEqual({ cols: 2, hint: false })
   })
   it('各块高度与可用高度 → 档：第一档放得下的；都放不下停在最后一档并可滚动；没量到的档先挂上再量', () => {
     const sample = (blocks: number[], room: number, clipped = false) => ({ padding: 20, blocks, room, clipped })
@@ -368,19 +354,14 @@ describe('助手站：主按钮、四件事、高度档', () => {
     expect(leftFitOf([sample([100, 200, 300], 500), sample([100, 190, 300], 500)])).toEqual({ level: 2, scroll: false, pending: true })
     // 第三档放得下（后面的档不用量）
     expect(leftFitOf([sample([100, 200, 300], 500), sample([100, 190, 300], 500), sample([100, 80, 300], 500)])).toEqual({ level: 2, scroll: false, pending: false })
-    // 一行档横向放不下（clipped）而两列放得下：用两列
-    const rows = [sample([100, 200, 300], 480), sample([100, 190, 300], 480), sample([100, 120, 300], 480), sample([100, 24, 300], 480, true), sample([100, 50, 300], 480)]
-    expect(leftFitOf(rows)).toEqual({ level: 4, scroll: false, pending: false })
+    // 高度够但横向放不下（clipped）的档跳过，取下一档放得下的
+    const rows = [sample([100, 200, 300], 480), sample([100, 190, 300], 480), sample([100, 60, 300], 480, true), sample([100, 50, 300], 480)]
+    expect(leftFitOf(rows)).toEqual({ level: 3, scroll: false, pending: false })
     // 全都放不下：停在最后一档、可滚动（说明照样完整出现，不裁不藏）
     const none = LEFT_FITS.map(() => sample([100, 200, 300], 300))
     expect(leftFitOf(none)).toEqual({ level: LEFT_FITS.length - 1, scroll: true, pending: false })
     // 量过的档：同样的输入同样的结果（纯函数）
     expect(leftFitOf(rows)).toEqual(leftFitOf([...rows]))
-  })
-  it('示例待办回显去掉「示例：」/「Example: 」前缀', () => {
-    expect(todoText('示例：坐标轴标题改为常规字重')).toBe('坐标轴标题改为常规字重')
-    expect(todoText('Example: set axis titles to regular weight')).toBe('set axis titles to regular weight')
-    expect(todoText(null)).toBeNull()
   })
 })
 
@@ -450,10 +431,12 @@ describe('舞台取景', () => {
 describe('onboarding.story 下没有没人用的键', () => {
   // 文案经 `storyModel` 的描述符助手取用，i18n 检查脚本只记得到动态前缀、查不到这一片的多余键，这里补上
   const sources = ['StoryOnboarding.tsx', 'storyModel.ts', 'StageFrame.tsx', 'StoryPro.tsx', '../../../onboardingStage/StageApp.tsx'].map((f) => readFileSync(resolve(HERE, f), 'utf8')).join('\n')
-  // 四件事的文案按表里的 id 拼出来（`assistant.task.<id>.name / hint / short`）：表里有这个 id 就算用到
+  // 四件事的文案按表里的 id 拼出来（`assistant.task.<id>.name / hint`）、示例名按示例 id 拼出来（`assistant.example.<id>.todo / short`）：
+  // 表里有这个 id 就算用到
   const taskKey = (k: string) => {
-    const m = /^assistant\.task\.(\w+)\.(name|hint|short)$/.exec(k)
-    return m != null && ASSISTANT_TASKS.some((x) => x.id === m[1])
+    const m = /^assistant\.task\.(\w+)\.(name|hint)$/.exec(k)
+    const e = /^assistant\.example\.(\w+)\.(todo|short)$/.exec(k)
+    return (m != null && ASSISTANT_TASKS.some((x) => x.id === m[1])) || (e != null && (STAGE_EXAMPLE_IDS as readonly string[]).includes(e[1]!))
   }
   const leaves = (o: unknown, pre = ''): string[] =>
     o && typeof o === 'object' ? Object.entries(o as Record<string, unknown>).flatMap(([k, v]) => leaves(v, pre ? `${pre}.${k}` : k)) : [pre]
