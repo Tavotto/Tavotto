@@ -44,7 +44,8 @@ import { useDocumentStore } from '@/store/documentStore'
 import { attachTargetKey, useAiAttachStore, type AddSummary, type AttachItem } from '@/store/aiAttachStore'
 import { AttachPreviewCard } from './AttachCards'
 import { findSightedChoice, modelSeesNothing } from '@/lib/aiVision'
-import { ATTACH_MAX } from '@/lib/aiAttachments'
+import { ATTACH_MAX, prepareAttachment, sniffImageMime } from '@/lib/aiAttachments'
+import { cp } from '@/components/changePlan/changePlanModel'
 import { dropZoneClass } from '../ui/dropZone'
 import { usePanelDisplayManifest } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
@@ -373,6 +374,37 @@ function AssistantPanelBody() {
       .add(refKey, claimedProject, files)
       .then((r) => noteRefAdd(r))
   }
+  const vrefSeq = useRef(0)
+  /** 矢量助手收参考图：只取第一张图片（其余的、非图片的一律不收）；已有一张就换成新的并说一句。读不了的说一句、不改现有的 */
+  const addVectorRef = (files: File[]) => {
+    if (!vectorAssistantOn || files.length === 0) return
+    const ticket = ++vrefSeq.current
+    void (async () => {
+      // 按**文件头**认位图（PNG / JPEG / WebP），不信 `File.type`（拖入 / 粘贴的 MIME 可能是空的）；GIF / SVG / PDF / 其它文件不收
+      const rasters: File[] = []
+      for (const f of files) if (await isReferenceRaster(f)) rasters.push(f)
+      const image = rasters[0]
+      if (!image) return
+      let got: { b64: string; item: AttachItem } | null = null
+      try {
+        const prepared = await prepareAttachment(image)
+        if (prepared.ok && prepared.item.kind === 'image') {
+          const p = prepared.item
+          got = { b64: await blobToBase64(p.blob), item: { key: `vref${ticket}`, kind: 'image', name: p.name, ext: p.ext, size: p.size, thumb: p.thumb, status: 'ready' } }
+        }
+      } catch {
+        got = null
+      }
+      if (ticket !== vrefSeq.current) return // 途中又加了一张：以后加的那张为准
+      if (!got) {
+        setVrefNote('unreadable')
+        return
+      }
+      // 换图（原来就有一张），或这次拖进来不止一张：只参照一张，说一句
+      setVrefNote(vref || rasters.length > 1 ? 'replaced' : null)
+      setVref(got)
+    })()
+  }
   const sendRef = useRef<(req?: SendRequest) => Promise<void>>(async () => {})
   const retrySessionRef = useRef<(t: AiSession) => Promise<void>>(async () => {})
   const [error, setError] = useState<{
@@ -402,8 +434,14 @@ function AssistantPanelBody() {
   // 有目标图（含图内编辑中）的指令照旧；开关关着 / 内嵌画布没有后端事务，这条路不开
   const selectedIds = useSelectionStore((s) => s.ids)
   const vectorSel = useMemo(() => (panel ? [] : vectorSelectionOf(docObjects, selectedIds)), [panel, docObjects, selectedIds])
-  const vmode = vectorSel.length > 0 && changePlanEnabled(caps) && !engineTransport()
+  // 矢量助手可用（开关开着、不是内嵌画布）：空选区时也认「拖入 / 选一张图」——附上图就进矢量助手（参考图复刻，ADR 0223 §四）
+  const vectorAssistantOn = !panel && changePlanEnabled(caps) && !engineTransport()
   const [vprompt, setVprompt] = useState('')
+  // 矢量助手的参考图：**只认一张**，只活在页面内存里（不走 ADR 0175 的暂存端点——那条会落盘）；发送时随这一次请求带过去，发完就丢
+  const [vref, setVref] = useState<{ b64: string; item: AttachItem } | null>(null)
+  const [vrefNote, setVrefNote] = useState<'replaced' | 'unreadable' | null>(null)
+  // 有目标图（含回落到画布上唯一的可编辑面板）时就是脚本改图：留着的参考图不让 `vmode` 为真——输入框显示的与 `send()` 走的必须是同一个分支
+  const vmode = (vectorSel.length > 0 || (!panel && !!vref)) && changePlanEnabled(caps) && !engineTransport()
   // 发起这条请求的图已不在画布上（删了 / 换了图）：仍要显示、仍能查询结果，只是说明一句来源不在了
   const sourceGone =
     !!submission && !docObjects.some((o) => o.type === 'panel' && (o as PanelObject).fileId === submission.fileId)
@@ -415,6 +453,10 @@ function AssistantPanelBody() {
   const [checkNote, setCheckNote] = useState<'unreachable' | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // 附上参考图（拖入 / 回形针 / 替换）后把焦点放进输入框：接着就是写要求
+  useEffect(() => {
+    if (vref) inputRef.current?.focus()
+  }, [vref?.item.key]) // eslint-disable-line react-hooks/exhaustive-deps
   // 贴底跟随（ChatGPT / Claude 的约定）：只在用户本来就看着底部时才跟着新内容滚（判据在下面的
   // syncStick）。pin 是唯一的「滚到底」出口——**盯的是内容尺寸，不只是 store**（2026-09-16，学 beUI
   // MessageScroller）：底边会长的来源有三个——新 delta（store）、过程 Reveal 展开（内容长高 180 ms）、
@@ -494,7 +536,7 @@ function AssistantPanelBody() {
   const noAgent = caps !== null && !hasUsableAi(caps)
   // 拖文件靠近输入框时的弹性边（ADR 0175 修订）：收不收文件的条件与下面 onDragOver 同一个
   const inputBoxRef = useRef<HTMLDivElement>(null)
-  const elastic = useElasticComposerEdge({ hostRef: inputBoxRef, enabled: !!panel && !noAgent, accepting: dropping })
+  const elastic = useElasticComposerEdge({ hostRef: inputBoxRef, enabled: (!!panel || vectorAssistantOn) && !noAgent, accepting: dropping })
   // 老用户升级（维护者 2026-11-26 选 a）：本机装了 Codex、ChatGPT 登录默认开、还没用它登录 → 这一行的按钮直接是「Continue with ChatGPT」
   const siwcUpgradeVendor = noAgent ? siwcUpgradeVendorOf(caps) : undefined
   // 有一条提交还没落定（在路上 / 未确认 / 没收到待重发）= 不许再发新的：未确认时后端可能已经在执行它
@@ -544,7 +586,12 @@ function AssistantPanelBody() {
     if (!text || noAgent || planBusy || text.length > MAX_ASSISTANT_INSTRUCTION) return
     jumpToBottom()
     // 卡片立刻出现在对话里（生成中），输入框随即清空；失败有失败卡与下一步，不丢这句话
-    if (runVectorEdit(text, vectorSel)) setVprompt('')
+    // 附了参考图而空选区：直接从空白画布照图画（`allowEmpty`）；图随这一次请求带过去
+    if (runVectorEdit(text, vectorSel, vref ? { allowEmpty: vectorSel.length === 0, reference: vref.b64 } : {})) {
+      setVprompt('')
+      setVref(null) // 参考图用完即丢：只活在这一次请求里
+      setVrefNote(null)
+    }
   }
 
   /**
@@ -835,7 +882,7 @@ function AssistantPanelBody() {
           className="h-full overflow-y-auto px-3 pt-2"
           style={{ paddingBottom: 'calc(var(--composer-h, 0px) + 8px)' }}
         >
-          {vmode && turns.length === 0 && !hasPlans ? (
+          {vmode && vectorSel.length > 0 && turns.length === 0 && !hasPlans ? (
             <div data-ai-empty="vector" className="flex min-h-full flex-col items-center justify-center pb-4">
               <div className="w-full">
                 <EmptyState
@@ -846,6 +893,9 @@ function AssistantPanelBody() {
                 />
               </div>
             </div>
+          ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans ? (
+            // 已附参考图、还没发：上方什么都不画（不再说「选中一张可编辑的图」）；去掉附件后又没选对象才回到那个空态
+            <div data-ai-vector-ref-blank className="min-h-full" />
           ) : !panel && dataTurns.length === 0 && !hasPlans ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间 */
             <NoPanelState />
@@ -1073,6 +1123,23 @@ function AssistantPanelBody() {
             </p>
           )}
           {panel && refItems.some((x) => x.kind === 'image') && <NoVisionNote />}
+          {!panel && vref && (
+            <>
+              {vrefNote && (
+                <p data-ai-vector-ref-note={vrefNote} className="mb-0.5 ml-[15px] text-xs text-ink-3">
+                  {cp(vrefNote === 'replaced' ? 'vector.referenceReplaced' : 'vector.referenceUnreadable')}
+                </p>
+              )}
+              <div data-ai-attach-row data-ai-vector-ref className="mb-1.5 ml-[15px] flex flex-wrap items-end gap-y-3 pt-1">
+                <AttachPreviewCard pinned view={vref.item} index={0} onRemove={() => { vrefSeq.current += 1; setVref(null); setVrefNote(null) }} />
+              </div>
+            </>
+          )}
+          {!panel && !vref && vrefNote === 'unreadable' && (
+            <p data-ai-vector-ref-note="unreadable" className="mb-1.5 ml-[15px] text-xs text-ink-3">
+              {cp('vector.referenceUnreadable')}
+            </p>
+          )}
           {panel && refItems.length > 0 && (
             <div data-ai-attach-row className="mx-3 mb-1 flex flex-wrap items-end gap-y-3 px-2 pb-1.5 pt-2">
               {refItems.map((it, i) => (
@@ -1099,7 +1166,7 @@ function AssistantPanelBody() {
             data-ai-composer
             data-elastic={elastic.active || undefined}
             onDragOver={(e) => {
-              if (!panel || noAgent || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
+              if ((!panel && !vectorAssistantOn) || noAgent || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
               e.preventDefault()
               e.stopPropagation() // 拖进输入框的图只归输入框，不让外层的拖放处理接走
               setDropping(true)
@@ -1108,13 +1175,14 @@ function AssistantPanelBody() {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
             }}
             onDrop={(e) => {
-              if (!panel || noAgent) return
+              if ((!panel && !vectorAssistantOn) || noAgent) return
               const files = Array.from(e.dataTransfer?.files ?? [])
               if (files.length === 0) return
               e.preventDefault()
               e.stopPropagation()
               setDropping(false)
-              addRefFiles(files)
+              if (panel) addRefFiles(files)
+              else addVectorRef(files)
             }}
             className={cn(
               dropZoneClass(dropping && !elastic.active),
@@ -1134,7 +1202,7 @@ function AssistantPanelBody() {
               rows={1}
               disabled={(!panel && !vmode) || noAgent}
               readOnly={!vmode && draftLoading}
-              placeholder={vmode ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : undefined}
+              placeholder={vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : undefined}
               aria-label={ai('panel.inputAria')}
               onChange={(e) => {
                 if (vmode) setVprompt(e.target.value)
@@ -1149,7 +1217,8 @@ function AssistantPanelBody() {
                 if (hasText && files.every((f) => f.type.startsWith('image/'))) return
                 e.preventDefault()
                 e.stopPropagation()
-                addRefFiles(files)
+                if (panel) addRefFiles(files)
+                else addVectorRef(files)
               }}
               onKeyDown={(e) => {
                 e.stopPropagation()
@@ -1165,7 +1234,7 @@ function AssistantPanelBody() {
               )}
             />
             <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
-              <AttachButton disabled={!panel || noAgent || refItems.length >= ATTACH_MAX} onFiles={addRefFiles} />
+              <AttachButton disabled={(!panel && !vectorAssistantOn) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addVectorRef} />
               <AgentPills panel={panel} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
             <div className="relative flex items-center self-end [grid-area:end]">
@@ -1230,6 +1299,26 @@ function SendStopGlyph({ stop, busy }: { stop: boolean; busy: boolean }) {
 const NO_REFS: readonly AttachItem[] = []
 
 /** 一次加文件的结局 → 至多一句话（没有任何一种结局会卡住发送）；非图片的文件静默忽略 */
+/** 参考图只收位图（后端 `referenceimage` 认 PNG / JPEG / WebP 位图）：按文件头判，不看 `File.type` / 后缀 */
+async function isReferenceRaster(file: File): Promise<boolean> {
+  try {
+    const mime = sniffImageMime(new Uint8Array(await file.slice(0, 16).arrayBuffer()))
+    return mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/webp'
+  } catch {
+    return false
+  }
+}
+
+/** Blob → base64 文字（不带 `data:` 头）；读不了就抛 */
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '')
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(blob)
+  })
+}
+
 function noteRefAdd(r: AddSummary): void {
   const key = r.tooLarge ? 'attachTooLarge' : r.uploadFailed ? 'attachUploadFailed' : r.overflow ? 'attachOverflow' : null
   if (key) useUiStore.getState().setStatus(msg(`status.${key}`, undefined, 'ai'), 'info')
