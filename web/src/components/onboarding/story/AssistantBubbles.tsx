@@ -7,63 +7,62 @@
  * 各行速度一致量级、略有差别。鼠标停在某一行上这一行停住；「减少动态效果」下不动，各行错开一点排成矩阵。
  * 两侧用遮罩渐隐收口（跟着底下的渐变底色走，不另画一层底色）。
  */
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BookOpen, ChartLine, Layers, Lightbulb, ListChecks, MessageSquare, Shapes, Sparkles, Spline, Type, Wrench } from '@/components/ui/icons'
+import { BookOpen, ChartLine, Eye, FileCodeCorner, Layers, Lightbulb, MessageSquare, Pipette, RotateCcw, Sparkles, Spline, Type, Wrench } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { prefersReducedMotion } from '@/lib/motion'
-import { assistantBubblesOf, bubbleRows, type AssistantBubble } from './storyModel'
+import { StoryGlyph } from './StoryIcons'
+import { assistantBubblesOf, type AssistantBubble } from './storyModel'
 
 type Bubble = AssistantBubble & { icon: ReactNode }
 
 const I = (C: typeof Sparkles) => <C size={ICON_SIZE.sm} aria-hidden />
+/** 引导自己的四枚图标（助手站原先「四件事」那一套），小一号用在用户点名的四条上 */
+const G = (kind: 'task-data' | 'task-env' | 'task-review' | 'task-edit') => <StoryGlyph kind={kind} size="task-compact" />
+const ASK = I(MessageSquare)
 
 /**
- * 气泡清单（顺序即轮流分行的顺序：能力与指令交错）。文案在 `onboarding.story.assistant.bubble.<id>`。
- * 每一条都核过：应用内可达、用连接的 AI 做、不在付费键后面、没有默认关闭的实验开关（依据逐条写在右边）。
- * 不列：参考图复刻 / 发送审阅 / 机理图工具（只在外部 Agent 插件里）、批注重改与一键排版（高级版）、
- * 问题面板的一键修复与备选图（不调模型）。
+ * 气泡排布（负责人 12-03 定稿的清单，文案在 `onboarding.story.assistant.bubble.<id>`）：四行，能力与指令交错；
+ * 用户点名的四件（分析数据并出图、脚本报错时自动修复、按审阅意见修改、按一句话改图）各在一行的最前面。
+ * 数据相关的三条分在不同行，「从数据到图」关着时各行只少一条。
+ * 依据（下级代理调研、逐条核过：应用内可达、用连接的 AI、不在付费键后面、没有默认关闭的实验开关）写在每条右边。
+ * 不列：参考图复刻 / 发送审阅（只在外部 Agent 插件里）、投稿核对 / 批注再改 / 一键排版 / 托管 AI（高级版）、让 AI 整理数据（默认关）。
  */
-export const BUBBLES: readonly Bubble[] = [
-  { id: 'data', kind: 'skill', requires: 'data_figure', icon: I(ChartLine) }, // 数据出图：AI 读表 + 配方出图（ai_data_roles.py、DataPanel.tsx）
-  { id: 'askLegend', kind: 'ask', icon: I(MessageSquare) }, // manifest.py 图例 loc；助手输入框占位示例（ai.json panel.placeholder）
-  { id: 'env', kind: 'skill', icon: I(Wrench) }, // 脚本报错交给 AI 修（PreparationCard.tsx、/api/ai/fix，ADR 0148 / 0221）
-  { id: 'askWeight', kind: 'ask', icon: I(MessageSquare) }, // 坐标轴标题 weight（onboardingstage.EXAMPLES 同一处）
-  { id: 'review', kind: 'skill', icon: I(ListChecks) }, // 审阅意见「交给 Agent 修改」（useReviewPill.ts、ADR 0206 §二，免费）
-  { id: 'askTicks', kind: 'ask', icon: I(MessageSquare) }, // manifest.py 刻度 direction、grid_visible
-  { id: 'understand', kind: 'skill', requires: 'data_figure', icon: I(Sparkles) }, // 读懂数据表各列（ai_data_roles.py）
-  { id: 'askFont', kind: 'ask', icon: I(MessageSquare) }, // manifest.py fontsize；助手 chip unifyAxisFont
-  { id: 'suggest', kind: 'skill', icon: I(Lightbulb) }, // 问建议得待办卡（ADR 0214，SuggestionCard.tsx）
-  { id: 'askPalette', kind: 'ask', icon: I(MessageSquare) }, // 助手 chip distinguishablePalette；color
-  { id: 'packages', kind: 'skill', icon: I(Wrench) }, // 缺依赖查询并安装（ADR 0221 §三，先征得同意）
-  { id: 'askColormap', kind: 'ask', icon: I(MessageSquare) }, // manifest.py cmap / vmin / vmax
-  { id: 'rEnv', kind: 'skill', icon: I(Wrench) }, // 修 R 运行环境（/api/ai/fix/r，ADR 0221 / 0224）
-  { id: 'askLegendCols', kind: 'ask', icon: I(MessageSquare) }, // manifest_fields.py ncol、manifest.py frameon
-  { id: 'edit', kind: 'skill', icon: I(Type) }, // 改图助手一句话改图（changeplan.py、ADR 0206）
-  { id: 'askAdvice', kind: 'ask', icon: I(MessageSquare) }, // 问建议（ADR 0214）
-  { id: 'journal', kind: 'skill', icon: I(BookOpen) }, // 对照期刊规范修改（changeplan.py _STANDARD_RULES）
-  { id: 'askArrow', kind: 'ask', icon: I(MessageSquare) }, // 改在画布上加（ChangePlanCard.tsx canvasAnnotate、vectoredit.py）
-  { id: 'annotate', kind: 'skill', icon: I(Spline) }, // 在图上加箭头与标注（vectoredit.py add，ADR 0212）
-  { id: 'askLineWidth', kind: 'ask', icon: I(MessageSquare) }, // 选中画布对象改线宽（ai.json panel.vectorEmptyHint）
-  { id: 'roles', kind: 'skill', requires: 'data_figure', icon: I(Layers) }, // 自动选横纵轴与分组（DataPanel.tsx suggest.apply）
-  { id: 'convert', kind: 'skill', icon: I(Shapes) }, // R、MATLAB 脚本转 Matplotlib（ADR 0143 修订，ai_convert.py）
+export const BUBBLE_ROWS: readonly (readonly Bubble[])[] = [
+  [
+    { id: 'data', kind: 'skill', requires: 'data_figure', icon: G('task-data') }, // ai_data_roles.py、DataPanel.tsx
+    { id: 'askLegend', kind: 'ask', icon: ASK }, // manifest.py 图例 loc；助手输入框占位示例
+    { id: 'plan', kind: 'skill', icon: I(Eye) }, // ChangePlanCard.tsx，ADR 0206（先出方案再应用）
+    { id: 'askTicks', kind: 'ask', icon: ASK }, // manifest.py 刻度 direction
+    { id: 'palette', kind: 'skill', icon: I(Pipette) }, // 助手快捷项 distinguishablePalette（AiPanel.tsx）
+    { id: 'rollback', kind: 'skill', icon: I(RotateCcw) }, // ai.json panel.revert「回滚此次修改」、卡片撤销
+  ],
+  [
+    { id: 'fix', kind: 'skill', icon: G('task-env') }, // PreparationCard.tsx「使用你的 AI 来修复」、/api/ai/fix，ADR 0148 / 0221
+    { id: 'askLegendCols', kind: 'ask', icon: ASK }, // manifest_fields.py ncol、manifest.py frameon
+    { id: 'understand', kind: 'skill', requires: 'data_figure', icon: I(Sparkles) }, // ai_data_roles.py
+    { id: 'packages', kind: 'skill', icon: I(Wrench) }, // ADR 0221 §三，先征得同意
+    { id: 'askAdvice', kind: 'ask', icon: ASK }, // ADR 0214
+    { id: 'rEnv', kind: 'skill', icon: I(Wrench) }, // /api/ai/fix/r，ADR 0221 / 0224
+  ],
+  [
+    { id: 'review', kind: 'skill', icon: G('task-review') }, // useReviewPill.ts「交给 Agent 修改」，ADR 0206 §二
+    { id: 'askFont', kind: 'ask', icon: ASK }, // manifest.py fontsize；助手快捷项 unifyAxisFont
+    { id: 'journal', kind: 'skill', icon: I(BookOpen) }, // changeplan.py _STANDARD_RULES
+    { id: 'legendOverlap', kind: 'skill', icon: I(Layers) }, // 助手快捷项 fixLegendOverlap；changeplan.py _FACTS_RULES
+    { id: 'askArrow', kind: 'ask', icon: ASK }, // ChangePlanCard.tsx「改在画布上加」、vectoredit.py
+    { id: 'roles', kind: 'skill', requires: 'data_figure', icon: I(ChartLine) }, // DataPanel.tsx suggest.apply
+  ],
+  [
+    { id: 'edit', kind: 'skill', icon: G('task-edit') }, // 改图助手（changeplan.py，ADR 0206）
+    { id: 'askColormap', kind: 'ask', icon: ASK }, // manifest.py cmap
+    { id: 'suggest', kind: 'skill', icon: I(Lightbulb) }, // ADR 0214，SuggestionCard.tsx
+    { id: 'unify', kind: 'skill', icon: I(Type) }, // 助手快捷项 unifyFont / unifyLineWidth
+    { id: 'annotate', kind: 'skill', icon: I(Spline) }, // vectoredit.py add，ADR 0212
+    { id: 'convert', kind: 'skill', icon: I(FileCodeCorner) }, // ai_convert.py，ADR 0143 修订
+  ],
 ]
-
-/**
- * 几行：按窗口高度定（矮窗少一行），但每行至少五条不同的气泡——一行要比右侧可见宽度长，同一句话才不会在同一屏里出现两次
- */
-function rowsFor(height: number, count: number): number {
-  return Math.max(3, Math.min(Math.round((height - 300) / 80), Math.floor(count / 5)))
-}
-function useWindowHeight(): number {
-  const [h, setH] = useState(() => (typeof window === 'undefined' ? 860 : window.innerHeight))
-  useEffect(() => {
-    const on = () => setH(window.innerHeight)
-    window.addEventListener('resize', on)
-    return () => window.removeEventListener('resize', on)
-  }, [])
-  return h
-}
 
 /** 匀速：每秒走多少像素（一圈几十秒） */
 const SPEED = 22
@@ -71,8 +70,7 @@ const SPEED = 22
 const ROW_PACE = [1, 0.82, 1.12, 0.9, 1.05, 0.86, 1.08]
 
 export function AssistantBubbles({ dataFigure }: { dataFigure: boolean }) {
-  const items = assistantBubblesOf(BUBBLES, { data_figure: dataFigure })
-  const rows = bubbleRows(items, rowsFor(useWindowHeight(), items.length))
+  const rows = BUBBLE_ROWS.map((row) => assistantBubblesOf(row, { data_figure: dataFigure }))
   const still = prefersReducedMotion()
   return (
     <div
@@ -92,11 +90,16 @@ function BubbleRow({ row, index, still }: { row: readonly Bubble[]; index: numbe
   const track = useRef<HTMLDivElement>(null)
   // 一份气泡的宽度（轨道上放了两份）：时长 = 宽度 / 速度，语言一换、字体一载入宽度就变，重量
   const [half, setHalf] = useState(0)
+  // 这一行露出来的宽度：起始相位按它定，让每行打头的那一条（用户点名的四件在各行最前）一进站就在可见处
+  const [view, setView] = useState(0)
   const { i18n } = useTranslation()
   useLayoutEffect(() => {
     const el = track.current
     if (!el) return
-    const measure = () => setHalf(el.scrollWidth / 2)
+    const measure = () => {
+      setHalf(el.scrollWidth / 2)
+      setView(el.parentElement?.clientWidth ?? 0)
+    }
     measure()
     const fonts = typeof document !== 'undefined' ? document.fonts : undefined
     fonts?.addEventListener?.('loadingdone', measure)
@@ -104,10 +107,16 @@ function BubbleRow({ row, index, still }: { row: readonly Bubble[]; index: numbe
   }, [i18n.language, row])
   const reverse = index % 2 === 1
   const pace = ROW_PACE[index % ROW_PACE.length]!
+  const duration = half > 0 ? Math.round(half / (SPEED * pace)) : 60
+  // 打头那一条（第二份的第一个）一开始落在离左缘多远：往左走的行放得靠右一些（走得出去之前停留得久），往右走的行靠左；
+  // 静止时同样按这个位置错开，排成错落的矩阵
+  const start = view > 0 ? Math.round(view * (reverse ? 0.1 + 0.04 * index : 0.32 + 0.04 * index)) : 0
+  // 位移 = start - half 时打头那一条在 start 处：往左走（0 → -half）是走了 (half - start) 那一刻，往右走（-half → 0）是走了 start 那一刻
+  const phase = half > 0 ? (reverse ? start / half : (half - start) / half) : 0
   const style = {
-    '--bubble-duration': `${half > 0 ? Math.round(half / (SPEED * pace)) : 60}s`,
-    // 静止时各行错开一点，排成错落的矩阵
-    '--bubble-offset': `${-((index * 37) % 120)}px`,
+    '--bubble-duration': `${duration}s`,
+    '--bubble-delay': `${-(phase * duration).toFixed(2)}s`,
+    '--bubble-offset': `${start - half}px`,
   } as CSSProperties
   // 一份里这一行的气泡放两遍：一份的宽度要大于右侧可见宽度，接缝才不会露出空白
   const one = [...row, ...row].map((b, k) => (

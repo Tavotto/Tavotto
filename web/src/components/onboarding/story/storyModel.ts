@@ -320,15 +320,6 @@ export function assistantBubblesOf<T extends { requires?: BubbleRequires }>(all:
   return all.filter((x) => x.requires == null || enabled[x.requires])
 }
 
-/**
- * 气泡排成几行：按顺序轮流放进各行，每轮错开一行起放（清单里能力与指令交替排，行数是偶数时
- * 不错开就会一行全是能力、一行全是指令）
- */
-export function bubbleRows<T>(items: readonly T[], rows: number): T[][] {
-  const out: T[][] = Array.from({ length: Math.max(1, rows) }, () => [])
-  items.forEach((x, i) => out[(i + Math.floor(i / out.length)) % out.length]!.push(x))
-  return out
-}
 
 /**
  * 助手站左栏的排版档（ADR 0229 §3b）：挂上之后实测，取第一档放得下的。左栏只有标题、连接区与按钮，只剩一级可降：

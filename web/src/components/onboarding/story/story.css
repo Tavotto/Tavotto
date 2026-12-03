@@ -454,7 +454,7 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 .story-bubble-track {
   display: flex;
   width: max-content;
-  animation: story-bubble-drift var(--bubble-duration, 60s) linear infinite;
+  animation: story-bubble-drift var(--bubble-duration, 60s) linear var(--bubble-delay, 0s) infinite;
   will-change: transform;
 }
 .story-bubble-track[data-reverse] {
