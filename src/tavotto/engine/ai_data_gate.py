@@ -25,3 +25,12 @@ def enabled() -> bool:
     if isinstance(block, dict) and isinstance(block.get("enabled"), bool):
         return block["enabled"]
     return default()
+
+
+def feedback_enabled() -> bool:
+    """子开关 `ai.data_figure.feedback`（ADR 0231 一期）：只认显式的 `True`，缺省关。关着时不记「最近一次出图尝试」、诊断包没有数据出图一节、数据页没有反馈入口。
+    还要「从数据到图」本身开着才算开（`enabled()`）。"""
+    if not enabled():
+        return False
+    block = config.ai_settings().get("data_figure")
+    return isinstance(block, dict) and block.get("feedback") is True
