@@ -1814,7 +1814,13 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
             point=(px, py),
             point_name=str(spec.get("point", "center")),
             order=labelavoid.order_for(it.get("place"), str(spec.get("point", "center"))),
-            bounds=frame_bounds if str(it["name"]) in prep.free_groups else page_box,
+            bounds=(
+                frame_bounds
+                if str(it["name"]) in prep.free_groups
+                else vectorgeom.rotated_box(prep.canvas_members[str(it["name"])])
+                if str(it["name"]) in prep.canvas_members
+                else page_box
+            ),
             skip={str(it["name"]), *refs},
             # 容器目标缺省先试内侧；但标签被箭头 / 连线引用着（作者已经用引线把它连到目标上）、或 `place` 明写了列表时，按作者的意思放外面
             inside_first=not isinstance(it.get("place"), list) and not refs,
@@ -1935,6 +1941,10 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     # 前面的 add 里同名条目的引用不能被后面写字面值的同名条目继承）
     # （`styleRefs` 记引用 + 写入时的值），后面的求解 / 校验只见字面值
     s.refmap = {}
+    # 自动归框（ADR 0223 后续）：没写 `frame` 的免费条目，锚点全落在示意图框里就当作写了——先于样式变量展开，框级样式变量才套得到它们
+    items, auto = mechanism.infer_membership(
+        items, _canvas_frame_resolver(s.live()), _canvas_box_resolver(s.live())
+    )
     # 示意图框级样式变量（ADR 0223 §5.3）：框条目可带 `tokens: {preset?, values?}`——只对这个框和框里的条目生效（叠在画布级之上），存在外框线对象上
     frame_items = [it for it in items if it.get("kind") == "frame"]
     frame_name = str(frame_items[0].get("name")) if frame_items else None
@@ -1951,10 +1961,19 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         in_frame = frame_name is not None and (
             it.get("kind") == "frame" or it.get("frame") == frame_name
         )
+        canvas_frame = auto.canvas.get(
+            str(it.get("name"))
+        )  # 跨批归入画布上的框：按那个框的框级覆盖展开
         try:
             items[n], refs = styletokens.expand(
                 it,
-                frame_eff if (in_frame and frame_eff) else s.eff,
+                frame_eff
+                if (in_frame and frame_eff)
+                else (
+                    styletokens.effective(s.tokens, canvas_frame["styleTokens"])
+                    if canvas_frame is not None and canvas_frame.get("styleTokens") is not None
+                    else s.eff
+                ),
                 default_role="container" if it.get("kind") == "frame" else None,
             )
         except styletokens.TokenError as exc:
@@ -1973,6 +1992,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
             tokens=s.eff,
             frame_tokens=frame_eff,
             frame_overrides=frame_over,
+            auto=auto,
         )
     except mechanism.MechanismError as exc:
         if exc.code == "not_licensed":
@@ -2076,6 +2096,8 @@ def _op_add(s: _State, i: int, op: dict) -> None:
                     if tid:
                         spec["local_id"] = tid
         made = {**final.get(local, obj), "id": nid, **({"anchor": anchor} if anchor else {})}
+        if local in prep.canvas_members:  # 跨批归入画布上已有的示意图框：沿用那个框的组链与组名
+            made.update(mechanism.canvas_group_fields(prep.canvas_members[local]))
         refs_here = {**(made.get("styleRefs") or {}), **s.refmap.get(local, {})}
         if refs_here:
             made["styleRefs"] = refs_here  # 校验之后才挂：字段表里没有它，Agent 不能直接写
@@ -2083,17 +2105,28 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     if prep.active:
         # 可编辑性核对（ADR 0208 §七之二 / ADR 0220 §六）：fail 不落地，warn / unknown 如实写进复述。
         # **只核机理图成员**：框、图元、被放进框里的免费条目；不在框里的普通标注照 0208 原规则走（它们没有「角色 + 身份」名字，不归这里管）
-        members = [n for local, n in minted if local in prep.member_locals]
-        verdict = mechcheck.check(
-            members,
-            [*s.live(), *[n for _l, n in minted]],
-            catalog=prep.catalog,
-        )
+        # 归入画布上不同框的成员按框分开核（`group_tree` 只认一个顶层组；各框本来就是各自的顶层组）
+        parts: dict = {}
+        for local, n in minted:
+            if local in prep.member_locals:
+                key = (
+                    str(prep.canvas_members[local].get("id"))
+                    if local in prep.canvas_members
+                    else None
+                )
+                parts.setdefault(key, []).append(n)
+        everything = [*s.live(), *[n for _l, n in minted]]
+        verdict: dict = {"failed": [], "warned": [], "unknown": []}
+        for members in parts.values() or [[]]:
+            part = mechcheck.check(members, everything, catalog=prep.catalog)
+            for k in verdict:
+                verdict[k] += part[k]
         if verdict["failed"]:
             f = verdict["failed"][0]
             raise EditError("not_editable", i, f"{f['check']}:{f.get('item')}")
         for line in prep.echo:
             s.echo.append(f"新增 {line}")
+        s.echo.extend(prep.auto_echo)
         for w in verdict["warned"] + verdict["unknown"]:
             s.echo.append(f"提示 {w['check']}：{w['detail'].get('reason')}")
     for local, new in minted:
@@ -2147,6 +2180,57 @@ def _frame_outlines(objs: list[dict]) -> list[dict]:
             or str(o.get("name") or "").startswith(words)
         )
     ]
+
+
+def _canvas_box_resolver(live: list[dict]):
+    """画布上 `item` 锚点名 → 外接框（口径同求解器的 `canvas_name_table`；重名 / 不存在 = None）。"""
+    table = vectorgeom.canvas_name_table(live)
+
+    def box(name: str):
+        b = table.get(name)
+        return None if b is None or b == vectorgeom.AMBIGUOUS else b
+
+    return box
+
+
+def _canvas_frame_resolver(live: list[dict]):
+    """画布上的 `item` 锚点名（对象显示名 / 组名，口径同 `vectorgeom.canvas_name_table`）→ 它所在的示意图框外框线对象；
+    不在框里 / 重名 / 跨了不止一个框 / 画布上没有框 = None。没有框时回 None（自动归框整个跳过）。"""
+    outlines = _frame_outlines(live)
+    if not outlines:
+        return None
+    table = vectorgeom.canvas_name_table(live)
+    by_name: dict[str, list[dict]] = {}
+    for o in live:
+        if isinstance(o, dict) and isinstance(o.get("name"), str):
+            by_name.setdefault(o["name"], []).append(o)
+
+    def resolve(name: str) -> dict | None:
+        if table.get(name) in (None, vectorgeom.AMBIGUOUS):
+            return None
+        objs = by_name.get(name, [])
+        if len(objs) == 1:
+            return _frame_of(objs[0], outlines)
+        gids = {
+            gid
+            for o in live
+            if isinstance(o, dict)
+            for gid, gname in (o.get("groupNames") or {}).items()
+            if gname == name and gid in _gid_path(o)
+        }
+        if len(gids) != 1:
+            return None
+        gid = next(iter(gids))
+        frames = [
+            _frame_of(o, outlines) for o in live if isinstance(o, dict) and gid in _gid_path(o)
+        ]
+        ids = {str(f.get("id")) for f in frames if f is not None}
+        if not (frames and None not in frames and len(ids) == 1):
+            return None
+        # 锚在整个示意图框的组上（组名 = 框的组）：标签会被放到组外面，不是框里的内容，不自动归框
+        return None if gid == _frame_gid(frames[0]) else frames[0]
+
+    return resolve
 
 
 def _frame_gid(f: dict) -> str:
