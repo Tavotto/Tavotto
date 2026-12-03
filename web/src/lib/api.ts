@@ -4990,6 +4990,8 @@ export interface VectorEditResult {
   screenshots_sent?: boolean
   /** 这次会话挂着参考图、且参考图也真的发给了用户连的 AI（只在真发了才给 true；复刻，ADR 0223 §4.3）：卡上换成带「参考图」的那句灰字 */
   reference_sent?: boolean
+  /** 参考图没能给到模型（后端只在附了图而没发成时给）：unsupported = 订阅登录 / 不收图的型号，rejected = 带图请求被拒后无图重发，too_large / unreadable = 图没接收下来；方案照常出，卡上说一句 */
+  reference_unseen?: 'unsupported' | 'rejected' | 'too_large' | 'unreadable'
 }
 
 export interface VectorEditBody {
@@ -5001,6 +5003,8 @@ export interface VectorEditBody {
   effort?: string
   /** 界面语言：模型写的没能照做的原因跟着它走 */
   locale?: string
+  /** 参考图复刻（ADR 0223 §四）：图的 base64。只放进这一次请求的内存里，不走暂存端点（那条会落盘）；不附 = 普通指令 */
+  reference?: { data_base64: string }
   client_request_id: string
 }
 

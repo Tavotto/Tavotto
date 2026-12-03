@@ -425,9 +425,20 @@ function noteOnce(m: NoteMemo, storeKey: string, cardKey: string): boolean {
  */
 export function vectorScreenshotLine(e: Pick<PlanEntry, 'key' | 'vector'>): string | null {
   const r = e.vector?.result
-  if (!r?.screenshots_sent) return null
+  // 截图或参考图任一真的发给了 AI 就出现（只带参考图没带截图——截图没画成——也要说，图确实发出去了）
+  if (!r?.screenshots_sent && !r?.reference_sent) return null
   if (r.reference_sent) return noteOnce(refNote, REF_NOTE_KEY, e.key) ? cp('vector.referenceSent') : null
   return noteOnce(shotNote, SHOT_NOTE_KEY, e.key) ? cp('vector.screenshotSent') : null
+}
+
+/**
+ * 附了参考图、却没能给到模型时的一句灰字（后端给 `reference_unseen`）：每次都出现（不是「只出现一次」的外发说明——这是这一次的结果）。
+ * `rejected`（带图请求被拒、已无图重发）与 `unsupported` 同一句（模型看不了图）；`unreadable` 只指格式不支持 / 文件损坏 / SVG 不安全。
+ */
+export function vectorReferenceUnseenLine(e: Pick<PlanEntry, 'vector'>): string | null {
+  const why = e.vector?.result?.reference_unseen
+  if (!why) return null
+  return cp(why === 'unsupported' || why === 'rejected' ? 'vector.referenceUnseenUnsupported' : why === 'too_large' ? 'vector.referenceTooLarge' : 'vector.referenceUnreadable')
 }
 
 /** 悬停给的完整说明：带参考图那句对应「连接 AI」页的复刻说明 */
