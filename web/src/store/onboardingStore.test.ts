@@ -1,18 +1,15 @@
 /**
- * onboardingStore（ADR 0040；三步原生教程 ADR 0136）：状态机、持久化、迁移、提示记录、adapter。
+ * onboardingStore（ADR 0040；三步原生教程 ADR 0136；故事线新手引导 ADR 0229）：状态机、持久化、迁移、提示记录、adapter。
  *
  * 守的是「坏数据回安全默认、升版本不抹历史也不把老用户拽回教程、embedded 能关掉持久化、
  * 『下一步』不能替用户声称完成」这几件靠读代码证明不了的事。
  */
 import { beforeEach, describe, expect, it } from 'vitest'
-import { clampLegendOffset, TITLE_SIZE } from '@/lib/onboarding/demoFigure'
 import { homeVariant } from '@/lib/onboarding/tutorial'
 import { REAL_STEP_IDS, STEP_IDS } from '@/lib/onboarding/stepIds'
 import {
   configureOnboardingPersistence,
-  DEMO_EDITS_EMPTY,
   hintSeen,
-  migrateDemo,
   migratePersisted,
   ONBOARDING_DEFAULTS,
   ONBOARDING_FLOW_VERSION,
@@ -42,17 +39,15 @@ describe('状态机', () => {
     expect(REAL_STEP_IDS).toEqual(['demo_import', 'demo_move_legend', 'demo_change_title'])
   })
 
-  it('start → active、第一步、清进度与演示改动；不清提示；不绑任何项目', () => {
+  it('start → active、第一步、清进度；不清提示；不绑任何项目', () => {
     s().markHintSeen('multi_select')
     s().start()
     s().markStep('demo_import')
-    s().setDemo({ legendOffset: [3, -4], titleSizePt: 11 })
     s().goTo('demo_change_title')
     s().start()
     expect(s().status).toBe('active')
     expect(s().currentStep).toBe('demo_import')
     expect(s().completedSteps).toEqual([])
-    expect(s().demo).toEqual(DEMO_EDITS_EMPTY)
     expect(s().tutorialProjectId).toBeNull()
     expect(s().tutorialDocumentId).toBeNull()
     expect(s().startedAt).toBeTypeOf('number')
@@ -78,19 +73,17 @@ describe('状态机', () => {
     expect(s().currentStep).toBe('done')
   })
 
-  it('back 只挪指针：不撤完成、不清演示改动；第一步 back 是 no-op', () => {
+  it('back 只挪指针：不撤完成；第一步 back 是 no-op', () => {
     s().start()
     s().back()
     expect(s().currentStep).toBe('demo_import')
     s().markStep('demo_import')
     s().markStep('demo_import')
     s().next()
-    s().setDemo({ legendOffset: [0, -30] })
     s().markStep('demo_move_legend')
     s().back()
     expect(s().currentStep).toBe('demo_import')
     expect(s().completedSteps).toEqual(['demo_import', 'demo_move_legend'])
-    expect(s().demo.legendOffset).toEqual([0, -30])
     // 回来时「下一步」照样亮（做过的事仍然做过）
     s().next()
     expect(s().currentStep).toBe('demo_move_legend')
@@ -98,7 +91,7 @@ describe('状态机', () => {
 
   it('openTutorial：没开始 / 终态 → 从头；进行中 / 暂停 → 接着那一步（暂停的恢复成进行中）', () => {
     expect(s().openTutorial()).toBe('started')
-    expect(s().surface).toBe('tutorial')
+    expect(s().surface).toBe('story')
     s().markStep('demo_import')
     s().next()
     s().closeSurface()
@@ -114,9 +107,10 @@ describe('状态机', () => {
     expect(s().currentStep).toBe('demo_import')
   })
 
-  it('openWelcome 只显示、不记「看过」：关窗 / 退出应用后下次仍自动弹一次（2026-10-30 裁决）', () => {
-    s().openWelcome()
-    expect(s().surface).toBe('welcome')
+  it('openStory 只显示、不改状态、不记「看过」：关窗 / 退出应用后下次仍自动出现一次（2026-10-30 裁决，ADR 0229 沿用）', () => {
+    s().openStory()
+    expect(s().surface).toBe('story')
+    expect(s().status).toBe('not_started')
     expect(s().welcomeSeenAt).toBeNull()
     expect(stored()?.welcomeSeenAt ?? null).toBeNull()
     s().closeSurface() // 关窗 / Esc 一类：不是选择
@@ -172,9 +166,8 @@ describe('状态机', () => {
     expect(s().completedSteps).toEqual(['demo_import'])
   })
 
-  it('resetOnboarding 清状态、提示、演示改动，删掉那格存储；resetHints 只清提示', () => {
+  it('resetOnboarding 清状态、提示，删掉那格存储；resetHints 只清提示', () => {
     s().start()
-    s().setDemo({ titleSizePt: 12 })
     s().markHintSeen('panel_editable')
     s().resetHints()
     expect(s().hintSeen).toEqual({})
@@ -183,7 +176,6 @@ describe('状态机', () => {
     s().resetOnboarding()
     expect(s().status).toBe('not_started')
     expect(s().hintSeen).toEqual({})
-    expect(s().demo).toEqual(DEMO_EDITS_EMPTY)
     expect(s().surface).toBe('none')
     expect(localStorage.getItem(ONBOARDING_KEY)).toBeNull()
   })
@@ -192,7 +184,6 @@ describe('状态机', () => {
 describe('持久化与迁移', () => {
   it('写进本机的是白名单字段，没有 DOM / 文案 / 路径；surface 不落盘', () => {
     s().openTutorial()
-    s().setDemo({ legendOffset: [1.5, -20], titleSizePt: 10.5 })
     const raw = stored()
     expect(Object.keys(raw).sort()).toEqual(
       [
@@ -213,23 +204,11 @@ describe('持久化与迁移', () => {
         'tutorialDocumentId',
         'pausedBy',
         'welcomeSeenAt',
-        'demo',
       ].sort(),
     )
     expect(raw.schemaVersion).toBe(ONBOARDING_SCHEMA_VERSION)
     expect(raw.flowVersion).toBe(ONBOARDING_FLOW_VERSION)
-    expect(raw.demo).toEqual({ legendOffset: [1.5, -20], titleSizePt: 10.5 })
-  })
-
-  it('重启之后演示改动按模型坐标原样回来（不是 DOM 坐标）', () => {
-    s().start()
-    s().setDemo({ legendOffset: [0, -25.5], titleSizePt: 11 })
-    configureOnboardingPersistence({
-      read: () => localStorage.getItem(ONBOARDING_KEY),
-      write: (raw) => localStorage.setItem(ONBOARDING_KEY, raw),
-      remove: () => localStorage.removeItem(ONBOARDING_KEY),
-    })
-    expect(s().demo).toEqual({ legendOffset: [0, -25.5], titleSizePt: 11 })
+    expect(raw.demo).toBeUndefined()
   })
 
   it('坏 blob / 非对象 / schema 不认识 → 安全默认，不抛', () => {
@@ -245,41 +224,16 @@ describe('持久化与迁移', () => {
     expect(s().status).toBe('not_started')
   })
 
-  it('持久化的标题字号只认控件真实区间（TITLE_SIZE）：区间外丢掉，区间内吸附 0.5pt', () => {
-    // 12 / 100 曾被宽松范围收下，第三步会把它当「进入时字号」而永远调不大
-    for (const bad of [TITLE_SIZE.max + 1, 12, 100, TITLE_SIZE.min - 0.5, 1]) {
-      expect(migrateDemo({ titleSizePt: bad }).titleSizePt, String(bad)).toBeNull()
-    }
-    expect(migrateDemo({ titleSizePt: TITLE_SIZE.max }).titleSizePt).toBe(TITLE_SIZE.max)
-    expect(migrateDemo({ titleSizePt: TITLE_SIZE.min }).titleSizePt).toBe(TITLE_SIZE.min)
-    expect(migrateDemo({ titleSizePt: 9.3 }).titleSizePt).toBe(9.5)
-  })
-
-  it('持久化的图例位移夹进拖动控件的边界（clampLegendOffset）：图例不会被画到指针够不着的地方', () => {
-    const out = migrateDemo({ legendOffset: [400, 400] }).legendOffset
-    expect(out).toEqual(clampLegendOffset([400, 400]))
-    expect(out).not.toEqual([400, 400])
-    expect(migrateDemo({ legendOffset: [-400, -400] }).legendOffset).toEqual(clampLegendOffset([-400, -400]))
-    expect(migrateDemo({ legendOffset: [0, -20] }).legendOffset).toEqual([0, -20])
-  })
-
-  it('演示改动逐项校验：NaN / Infinity / 字符串 / 离谱的数一律丢掉，好的那项保住', () => {
-    expect(migrateDemo({ legendOffset: [1, 2], titleSizePt: 11 })).toEqual({ legendOffset: [1, 2], titleSizePt: 11 })
-    expect(migrateDemo({ legendOffset: [Number.NaN, 2], titleSizePt: 11 })).toEqual({ legendOffset: null, titleSizePt: 11 })
-    expect(migrateDemo({ legendOffset: [1, 2, 3], titleSizePt: Number.POSITIVE_INFINITY })).toEqual(DEMO_EDITS_EMPTY)
-    expect(migrateDemo({ legendOffset: ['1', 2], titleSizePt: -3 })).toEqual(DEMO_EDITS_EMPTY)
-    expect(migrateDemo({ legendOffset: [1e9, 0], titleSizePt: 1e9 })).toEqual(DEMO_EDITS_EMPTY)
-    expect(migrateDemo('x')).toEqual(DEMO_EDITS_EMPTY)
+  it('v3 三步教程留下的演示改动（demo）读时丢掉，其余进度照常', () => {
     const m = migratePersisted({
       schemaVersion: 1,
       flowVersion: ONBOARDING_FLOW_VERSION,
-      status: 'active',
-      currentStep: 'demo_change_title',
-      completedSteps: ['demo_import', 'demo_move_legend'],
-      demo: { legendOffset: [0, -20], titleSizePt: 'big' },
+      status: 'completed',
+      completedSteps: ['done'],
+      demo: { legendOffset: [0, -20], titleSizePt: 11 },
     })
-    expect(m.demo).toEqual({ legendOffset: [0, -20], titleSizePt: null })
-    expect(m.currentStep).toBe('demo_change_title')
+    expect('demo' in m).toBe(false)
+    expect(m.status).toBe('completed')
   })
 
   it('逐字段校验：坏的那几个字段丢掉，能保住的进度保住', () => {
@@ -475,7 +429,6 @@ describe('持久化与迁移', () => {
   it('embedded：persistence 为 null 时纯内存，localStorage 一个字节不写', () => {
     configureOnboardingPersistence(null)
     s().start()
-    s().setDemo({ titleSizePt: 10 })
     s().markHintSeen('fast_edit_entered')
     expect(s().status).toBe('active')
     expect(localStorage.getItem(ONBOARDING_KEY)).toBeNull()
@@ -494,8 +447,7 @@ describe('持久化与迁移', () => {
     }
     configureOnboardingPersistence(adapter)
     s().start()
-    s().setDemo({ titleSizePt: 10 })
-    expect(JSON.parse(blob!).demo.titleSizePt).toBe(10)
+    expect(JSON.parse(blob!).status).toBe('active')
     expect(localStorage.getItem(ONBOARDING_KEY)).toBeNull()
     s().resetOnboarding()
     expect(blob).toBeNull()

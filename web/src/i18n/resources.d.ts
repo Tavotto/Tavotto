@@ -2103,59 +2103,10 @@ export default interface Resources {
         "open_failed": "示例项目打不开。再试一次，或打开自己的项目。",
         "unavailable": "示例项目资源不完整。请重新安装 Tavotto。"
       },
-      "figureFailed": {
-        "body": "示例图没有显示出来。可以重新加载，或者先跳过教程。",
-        "retry": "重新加载示例"
-      },
-      "finish": {
-        "after": "你的调整成果",
-        "afterAlt": "你的调整成果：同一组数据，图例换了位置，标题 {{size}} pt",
-        "afterAltUnmoved": "你的调整成果：同一组数据，标题 {{size}} pt",
-        "before": "调整前",
-        "beforeAlt": "调整前：脚本原样画出的图，图例在右下角，标题 {{size}} pt",
-        "compareLabel": "调整前后对比",
-        "demoNote": "教程里的改动只在这个演示中，不会写进任何文件。",
-        "nextHint": "现在，导入你自己的 Python 绘图脚本试试看。",
-        "replay": "重新体验",
-        "start": "开始使用 {{product}}",
-        "title": "{{product}}，直接在图上改"
-      },
       "hintsReset": "情境提示已重置，会再各出现一次",
-      "import": {
-        "builtin": "内置示例",
-        "cancelled": "已取消，卡片放回原处。",
-        "cardHint": "内置示例，无需准备文件",
-        "cardLabel": "拖动 {{name}} 到投放框",
-        "figureLabel": "{{name}} 画出的反应动力学图",
-        "keyboardHelp": "按空格拿起卡片，方向键移动，回车放下，Esc 取消。",
-        "leftZone": "离开了投放框。",
-        "missed": "没有放进投放框，卡片已放回。再试一次。",
-        "overZone": "在投放框上方，回车放下。",
-        "picked": "已拿起 {{name}}，用方向键移到投放框上，回车放下。",
-        "renderProgress": "示例图渲染进度",
-        "rendering": "正在渲染图表…",
-        "renderingTitle": "正在生成示例图…",
-        "success": "图已就绪，点任意元素试试",
-        "task": "第一步：把示例脚本拖进来",
-        "zoneBody": "{{product}} 会打开它画出的图",
-        "zoneLabel": "脚本投放框",
-        "zoneTitle": "拖拽脚本到这里"
-      },
       "landed": {
         "opened": "已打开示例项目",
         "restarted": "示例项目已重置"
-      },
-      "legend": {
-        "cancelled": "已取消，图例回到原处。",
-        "dropped": "图例已放下。",
-        "farther": "再拖远一点试试。",
-        "figureLabel": "反应动力学图，图例可以拖动",
-        "keyboardHelp": "按空格拿起图例，方向键移动（按住 Shift 微调），回车放下，Esc 取消。",
-        "legendLabel": "图例：{{entries}}。拖动它，或按空格拿起",
-        "picked": "已拿起图例，用方向键移动，回车放下。",
-        "success": "位置已更新，图内元素可直接拖动。",
-        "task": "拖动图例，换个位置",
-        "tip": "拖动这里"
       },
       "reset": {
         "body": "示例项目恢复成刚安装的样子，你在里面的改动和写回的图都会清除，别的项目不受影响。",
@@ -2164,18 +2115,8 @@ export default interface Resources {
         "title": "重置示例项目？"
       },
       "shell": {
-        "back": "返回上一步",
-        "backToWelcome": "返回欢迎页",
-        "count": "{{n}} / {{total}}",
         "externalFile": "当前为示例教程，完成后可以导入自己的脚本。",
-        "finish": "完成教程",
-        "label": "{{product}} 新手教程",
-        "next": "下一步",
-        "progress": "教程进度：第 {{n}} 步，共 {{total}} 步",
-        "skip": "跳过教程",
-        "waitImport": "拖入脚本后继续",
-        "waitLegend": "拖动图例后继续",
-        "waitTitle": "调大标题字号后继续"
+        "label": "{{product}} 新手教程"
       },
       "story": {
         "assistant": {
@@ -2309,35 +2250,6 @@ export default interface Resources {
           "refine": "精修",
           "script": "脚本"
         }
-      },
-      "title": {
-        "controlTip": "点 + 或输入更大的字号",
-        "controlsLabel": "标题字号",
-        "decrease": "减小字号",
-        "figureLabel": "反应动力学图，标题可以选中",
-        "increase": "增大字号",
-        "sizeAria": "标题字号（{{min}} 到 {{max}} pt）",
-        "sizeLabel": "字号",
-        "success": "字号已更新，源脚本一字未动。",
-        "task": "点击标题，把文字调大一点",
-        "taskSelected": "把字号调大一点",
-        "tip": "点击标题",
-        "titleLabel": "图标题「{{text}}」，{{size}} pt。点击选中后可以改字号"
-      },
-      "welcome": {
-        "begin": "开始新手教程",
-        "callout": {
-          "legend": "调整图例",
-          "position": "拖动位置",
-          "title": "修改文字"
-        },
-        "codeLabel": "示例脚本 {{name}}（节选）",
-        "demoLabel": "从绘图脚本到可以直接调整的科研图",
-        "features": "图例、坐标轴、色条、文字、对齐、整体布局都能直接改",
-        "figureLabel": "这份脚本画出的反应动力学图：标题、图例和位置都可以直接调整",
-        "openWorkspace": "直接进入工作台",
-        "subtitle": "导入绘图脚本或已有图表，点选、拖动，在纸面上从容微调元素与版式。",
-        "title": "直接在图上改"
       }
     },
     "packageInstall": {

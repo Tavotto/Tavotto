@@ -3,9 +3,10 @@
  * 状态逻辑只有这一份（Prompt 21 §十）。两件事，互不牵连：
  *
  * ```text
- * runTutorialEntry()   三步原生教程（ADR 0136）：只改 onboardingStore、打开教程层——不开项目、不跑脚本、不发请求
- * markDemoStep()       教程里一步的任务真的做到了：记完成 + 遥测（只记一次）
- * finishTutorial()     完成页「开始使用」：记完成、收起教程层
+ * runTutorialEntry()   故事线新手引导（ADR 0229）：只改 onboardingStore、打开引导层——不开用户的项目（舞台另用示例副本）
+ * storyStationDone()   引导里点「继续」离开一站：头一次记成开始
+ * leaveStory()         「跳过，直接进入工作台」：开始过的记跳过，没开始的只收起；都记下做过选择
+ * finishStory()        收尾主按钮：记完成、收起引导层，接着做真实的第一步（或回到原项目）
  * openSampleProject()  示例项目（ADR 0039）：POST /api/tutorial/open → 认领项目 → 装示例画布；onboarding 一个字段都不碰
  * resetTutorial()      「重置示例项目」：确认 → POST /api/tutorial/reset → 忘掉本机那格 autosave → 重新装
  * tutorialEntry()      入口该显示「开始 / 继续 / 重新开始」哪一个（纯读）
@@ -17,8 +18,8 @@
  *   * 示例画布的 documentId **必须**是 `metadata.document_id`（T-106）；
  *   * 打开不执行脚本——这里只调既有的项目打开链路（T-107）。
  *
- * 三步教程的硬约束（ADR 0136）：完成教程**不调用任何后端接口**——没有 Python、没有依赖准备、
- * 没有联网；那张图是 `lib/onboarding/demoFigure` 的受控演示，不是图内编辑。
+ * 引导入口的硬约束（ADR 0229）：这里的入口动作本身**不调用任何后端接口**；接引擎的舞台由引导自己经
+ * `/api/onboarding-stage/*` 打开示例副本，不碰用户的项目、最近列表、默认项目与已有连接。
  */
 import { create } from 'zustand'
 import { captureTelemetry } from '@/lib/telemetry'
@@ -42,7 +43,7 @@ import {
   useDocumentStore,
 } from '@/store/documentStore'
 import { ONBOARDING_FLOW_VERSION, type OnboardingStatus, useOnboardingStore } from '@/store/onboardingStore'
-import type { StepId } from './stepIds'
+
 import { useProjectStore, type ProjectState } from '@/store/projectStore'
 import { retryOrFeedback } from '@/store/failureExit'
 import { useUiStore, askConfirm } from '@/store/uiStore'
@@ -397,7 +398,7 @@ export type TutorialEntryKind = 'start' | 'resume' | 'restart'
 /**
  * 入口该说什么。**纯读**：
  *   * 进行中 / 暂停 → 「继续教程」；
- *   * 已完成 / 已跳过 → 「再看一遍教程」（三步从头；与「重置示例项目」是两件事，后者换的是
+ *   * 已完成 / 已跳过 → 「再看一遍教程」（从头；与「重置示例项目」是两件事，后者换的是
  *     磁盘上的示例项目副本）；
  *   * 没开始过 → 「开始教程」。
  */
@@ -411,8 +412,8 @@ export function tutorialEntry(
 }
 
 /**
- * 入口点下去：打开三步原生教程。进行中 / 暂停的接着上次那一步，已完成 / 已跳过 / 没开始的
- * 从头开始（「再看一遍」就是从头，演示改动清空）。**不打开项目、不发请求**。
+ * 入口点下去：打开新手引导（从第一站开始；舞台副本不跨次保留）。进行中 / 暂停的算继续（不重记开始），
+ * 已完成 / 已跳过 / 没开始的是一次新的开始。**不打开项目、不发请求**。
  *
  * 遥测只记**真的开始了**的那一次；继续不是开始。
  */
@@ -424,50 +425,47 @@ export function runTutorialEntry(source: TutorialEntrySource): 'started' | 'resu
   return kind
 }
 
+/* ------------------------------ 故事线新手引导（ADR 0229） ------------------------------ */
+
 /**
- * 教程里一步的任务**真的做到了**（拖放成功落进投放区 / 图例真的挪开了 / 字号真的变大了）——
- * 由教程界面在那次交互成功的那一刻调，不由「下一步」按钮调。同一步只记一次遥测：
- * 返回上一步再做一遍不是又完成了一步。
+ * 引导里点「继续」离开了一站：头一次（自动弹出、还没开始）就记成开始了这一轮——开始就是一次选择（之后不再自动弹），
+ * 记 `tutorial_started`（来源与旧欢迎页「开始」相同：`picker`）。从帮助菜单等入口进来的已经开始过，不重记。
  */
-export function markDemoStep(id: Exclude<StepId, 'done'>): void {
+export function storyStationDone(_station: string): void {
   const ob = useOnboardingStore.getState()
-  if (ob.status !== 'active' || ob.completedSteps.includes(id)) return
-  ob.markStep(id)
-  captureTelemetry('tutorial_step_completed', { step_id: id, tutorial_version: ONBOARDING_FLOW_VERSION })
+  if (ob.status === 'active') return
+  ob.start()
+  captureTelemetry('tutorial_started', { source: 'picker', tutorial_version: ONBOARDING_FLOW_VERSION })
 }
 
-/** 完成页「开始使用 Tavotto」：记完成、收起教程层，落回此刻底下的主页 / 工作台 */
-export function finishTutorial(): void {
+/**
+ * 「跳过，直接进入工作台」：开始过的记成跳过（下次不再自己弹）；还没开始的只收起，同样记下做过选择。
+ * 关窗 / 退出应用不走这里（没有选择，下次停在主页仍自动出现一次）。
+ */
+export function leaveStory(): void {
   const ob = useOnboardingStore.getState()
-  if (ob.status !== 'active' || ob.currentStep !== 'done') return
+  if (ob.status === 'active' || ob.status === 'paused') ob.skip()
+  else ob.closeSurface()
+  ob.markWelcomeSeen()
+}
+
+/**
+ * 收尾页的主按钮：记完成（与旧教程同一组遥测：最后一步 `done` + `tutorial_completed`），收起引导层。
+ * `intent` = 新用户接着要做的真实第一步（数据路选数据文件夹、脚本路导入脚本）；`null` = 回到进引导前开着的项目（什么都不动）。
+ */
+export function finishStory(intent: 'data' | 'script' | null): void {
+  const ob = useOnboardingStore.getState()
+  if (ob.status !== 'active') ob.start()
   ob.markStep('done')
   captureTelemetry('tutorial_step_completed', { step_id: 'done', tutorial_version: ONBOARDING_FLOW_VERSION })
   ob.complete()
   captureTelemetry('tutorial_completed', { tutorial_version: ONBOARDING_FLOW_VERSION })
-}
-
-/** 顶栏「跳过教程」：跳过不是完成（不记遥测），教程层收起 */
-export function skipTutorial(): void {
-  useOnboardingStore.getState().skip()
-}
-
-/** 完成页「重新体验」：从第一步重来，演示改动清空；是一次新的开始，记 `tutorial_started`（来源 `replay`） */
-export function restartTutorial(): void {
-  useOnboardingStore.getState().start()
-  captureTelemetry('tutorial_started', { source: 'replay', tutorial_version: ONBOARDING_FLOW_VERSION })
-}
-
-/**
- * 欢迎页「直接进入工作台」：没开始过的只是收起欢迎页（状态不动，入口还在）；从第一步退回
- * 欢迎页、再选进工作台的，是明确不走这一轮了——记成跳过，下次启动不再自己弹出来。
- */
-export function leaveFromWelcome(): void {
-  const ob = useOnboardingStore.getState()
-  if (ob.status === 'active' || ob.status === 'paused') ob.skip()
-  else ob.closeSurface()
-  // 明确点了「直接进入工作台」是一次选择：以后不再自动弹（关窗 / Esc / 退出应用不走这里）
   ob.markWelcomeSeen()
+  if (intent) void firstRealStep(intent)
 }
+
+/** 收尾之后的真实第一步：先占位，第 5 层后续提交接上（数据路选文件夹并打开第一张表、脚本路导入脚本） */
+async function firstRealStep(_intent: 'data' | 'script'): Promise<void> {}
 
 /** 打开示例项目失败那条提示的主人：点「再试一次」先收掉自己那一条 */
 const SAMPLE_OPEN_FAILURE_OWNER = 'tutorial.sampleOpenFailure'
@@ -497,7 +495,7 @@ export async function openSampleProject(attempt = 0): Promise<TutorialOutcome> {
 
 /**
  * 示例项目的副本在不在（「重置示例项目」只在有东西可重置时出现）：后端探测说有，或者它在
- * 最近列表里 / 此刻就开着。三步教程不碰它（ADR 0136）。
+ * 最近列表里 / 此刻就开着。新手引导不碰它（舞台用的是另一份随包示例，ADR 0229）。
  */
 export function hasSampleProject(
   tutorial: Pick<TutorialState, 'status'> = useTutorialStore.getState(),

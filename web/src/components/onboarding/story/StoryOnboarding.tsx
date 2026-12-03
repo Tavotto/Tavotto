@@ -11,12 +11,11 @@ import { closeOnboardingStage, closeOnboardingStageOnUnload, readyConnections } 
 import { PRODUCT_NAME } from '@/lib/brand'
 import { dragRegionProps } from '@/lib/desktop'
 import { prefersReducedMotion } from '@/lib/motion'
-import { DEMO_FIGURE } from '@/lib/onboarding/demoFigure'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
 import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useTafFlagStore } from '@/store/tafFlagStore'
-import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from '@/onboardingStage/candidates'
+import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_SCRIPT, STAGE_TABLE, STAGE_YLABELS } from '@/onboardingStage/candidates'
 import type { StageLiveState, StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
 import { Button } from '../../ui/Button'
@@ -95,6 +94,8 @@ export interface StoryOnboardingProps {
   returnTo?: { name: string } | null
   /** 「回到〈项目名〉」：外层回到原项目，不改写外层排版的本机索引 */
   onReturn?: () => void
+  /** 用户点主按钮「继续」离开了一站（精修站「跳过这一步」、返回不算）：外层据此记开始 / 遥测 */
+  onStationDone?: (station: Station) => void
   /** 「从数据到图」开着没有：外层已取定就传进来；不传则在这里等产品自己的读法（`tafFlagStore`）落定后取一次 */
   dataFigure?: boolean
   /**
@@ -135,7 +136,7 @@ export function StoryOnboarding(props: StoryOnboardingProps) {
   return <StoryFlow {...props} dataFigure={dataFigure} />
 }
 
-function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, pinFit = null }: StoryOnboardingProps & { dataFigure: boolean }) {
+function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone, dataFigure, pinFit = null }: StoryOnboardingProps & { dataFigure: boolean }) {
   const { t, i18n } = useTranslation('dialogs')
   const { t: ta } = useTranslation('ai')
   const fmt = useFormatMessage()
@@ -212,11 +213,15 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   const go = (to: Step) => {
     setStep(to)
   }
-  const next = () => go(stepAfter(step, source))
-  /** 精修站「跳过这一步」：不改图直接往后走（不清掉别的进度；回到精修站再做也照常） */
+  const advance = () => go(stepAfter(step, source))
+  const next = () => {
+    onStationDone?.(stationOf(step, source))
+    advance()
+  }
+  /** 精修站「跳过这一步」：不改图直接往后走（不清掉别的进度；回到精修站再做也照常）；不算做完这一站 */
   const skipRefine = () => {
     setRefineSkipped(true)
-    next()
+    advance()
   }
   const back = () => go(stepBefore(step, source))
 
@@ -453,11 +458,11 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
 
   const refineResult = script ? (liveResult != null ? t('onboarding.story.live.legendMoved') : label != null ? legendName(label) : null) : (liveResult ?? noteText)
   const results: Partial<Record<Station, string | null>> = script
-    ? { script: DEMO_FIGURE.script, open: null, refine: refineResult }
+    ? { script: STAGE_SCRIPT, open: null, refine: refineResult }
     : { data: STAGE_TABLE, figure: preview ? title(preview) : null, refine: refineResult }
   const recap = script
     ? [
-        t('onboarding.story.finish.doneScript', { name: DEMO_FIGURE.script }),
+        t('onboarding.story.finish.doneScript', { name: STAGE_SCRIPT }),
         liveResult != null ? t('onboarding.story.live.legendMoved') : label != null && t('onboarding.story.finish.doneLegend', { spot: legendName(label) }),
         connected && t('onboarding.story.finish.doneConnect', { name: connected }),
         exported && t('onboarding.story.finish.doneExport'),

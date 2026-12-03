@@ -284,7 +284,7 @@ export function writeRuntimeNamedProject(dir: string): void {
  * （e2e 的 Node 侧不引应用源码；`src/lib/onboarding/e2eFlowVersion.test.ts` 看护两者相等）。
  * 低于它的预置状态会被迁回新手态——要测旧版迁移的用例才写旧值。
  */
-export const ONBOARDING_FLOW_VERSION = 4
+export const ONBOARDING_FLOW_VERSION = 5
 
 /**
  * 动画卡提示（ADR 0177）的种类，必须等于 `web/src/lib/onboarding/hints.ts` 的 `CARD_HINTS`
