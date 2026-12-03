@@ -19,7 +19,7 @@ const { chromium } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { snap, routeNewUser, understandingOff, openProject, trackInflight } = require('./onboarding-stage-lib.cjs');
+const { APP_READY, welcomeSeen, snap, routeNewUser, understandingOff, openProject, trackInflight } = require('./onboarding-stage-lib.cjs');
 
 const out = process.argv[2];
 const code = process.argv[3];
@@ -29,7 +29,8 @@ const BASE = process.env.STAGE_URL;
 if (!BASE) throw new Error('STAGE_URL 未设置：指向隔离开发实例（数据目录 / 配置目录在 STAGE_DATA_ROOT 下）');
 const ROOT = process.env.STAGE_SRC_ROOT;
 const REPO = path.join(__dirname, '..', '..');
-const TUTORIAL = path.join(REPO, 'src/tavotto/resources/tutorial_project');
+/** 抓取用的示例文件取自随包的舞台模板（脚本路那份含 kinetics.csv / fig1_kinetics.py / paper_style.py），与舞台运行时同一份 */
+const TUTORIAL = path.join(REPO, 'src/tavotto/resources/onboarding_stage/script');
 const TITLES = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/i18n/locales/zh-CN/ai.json'), 'utf8')).dataFigureV2.candidate;
 /** 精修的两种写法：数据路是纵轴标题（与 candidates.ts 的 STAGE_YLABELS 同序）；脚本路是图例位置（与 STAGE_LEGEND_SPOTS 同序） */
 const LABELS = ['Conversion (–)', 'Conversion α (–)'];
@@ -61,6 +62,7 @@ const PY = process.env.STAGE_PYTHON || path.join(REPO, '.venv/bin/python');
   const c = await b.newContext({ viewport: { width: 1280, height: 860 }, locale: 'zh-CN', colorScheme: theme });
   const p = await c.newPage();
   await p.addInitScript(() => performance.setResourceTimingBufferSize(100000));
+  await welcomeSeen(p);
   await routeNewUser(p);
   const settle = trackInflight(p);
   const restore = await understandingOff(c, BASE);
@@ -95,7 +97,7 @@ const PY = process.env.STAGE_PYTHON || path.join(REPO, '.venv/bin/python');
   const blur = () => p.evaluate(() => (document.activeElement instanceof HTMLElement ? document.activeElement.blur() : undefined));
   try {
     await p.goto(BASE + '/');
-    await p.waitForSelector('[data-rail]', { timeout: 60000 });
+    await p.waitForSelector(APP_READY, { timeout: 60000 });
     await settle();
     await openProject(p, dir);
     await settle(2000);
