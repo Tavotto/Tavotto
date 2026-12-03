@@ -1,0 +1,206 @@
+import AxeBuilder from '@axe-core/playwright'
+import { expect, test } from './fixtures'
+import type { Page, Request } from '@playwright/test'
+
+/**
+ * 故事线新手引导（ADR 0229，替换三步原生教程的 `tutorial.spec.ts`）——只有真浏览器 + 真后端才能回答的那几件：
+ *
+ *   * 全新用户停在主页时引导自己出现；「跳过，直接进入工作台」之后主页露出来，刷新不再出现；
+ *   * 升级的老用户（v4 三步教程已完成）被迁回新手态，同样自动出现一次；
+ *   * 数据路从头走到收尾（舞台副本掐断 → 离线快照退路）：收尾主按钮做真实的第一步（浏览器里是目录浏览器），
+ *     期间没有打开用户项目 / 示例项目的请求，最近列表不变；
+ *   * 接引擎的精修：舞台开出示例副本，改纵轴标题后真重画，左栏换成「已补全单位」；
+ *   * 真实布局：1024×680 + 减少动态效果下每一站的主按钮不用滚动就看得见，左栏不横向溢出，切站时站名线路与内容区不上下跳；
+ *   * axe：第一站与助手站无 critical / serious。
+ */
+
+test.use({ firstRunWelcome: true })
+
+const host = (page: Page) => page.locator('[data-story-host]')
+const step = (page: Page) => page.locator('[data-story-step]')
+const next = (page: Page) => page.locator('[data-story-next]')
+const onboarding = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('tavotto.onboarding') ?? '{}'))
+const stepId = (page: Page) => step(page).getAttribute('data-story-step')
+
+/** 引导期间不许出现的请求：打开用户的项目、示例项目（旧教程资源）、运行用户的脚本。舞台自己的副本走 `/api/onboarding-stage/*` 与带副本 pj 的引擎请求，不在主语里 */
+const FORBIDDEN = /\/api\/(?:projects\/open|tutorial|run\b|native|prepare)/
+function watchRequests(page: Page) {
+  const seen: string[] = []
+  const on = (r: Request) => {
+    const u = new URL(r.url())
+    if (u.pathname.startsWith('/api/')) seen.push(`${r.method()} ${u.pathname}`)
+  }
+  page.on('request', on)
+  return { forbidden: () => seen.filter((s) => FORBIDDEN.test(s)), all: () => [...seen], stop: () => page.off('request', on) }
+}
+
+/** 掐断舞台副本：引导整程走离线快照（与副本开不出来、逃生口打开时同一条退路） */
+const offlineStage = (page: Page) => page.route('**/api/onboarding-stage/open', (r) => r.abort())
+
+/** 在当前站按主按钮，等它换到下一站 */
+async function advance(page: Page) {
+  const before = await stepId(page)
+  await expect(next(page)).toBeEnabled({ timeout: 20_000 })
+  await next(page).click()
+  await expect.poll(() => stepId(page), { timeout: 20_000 }).not.toBe(before)
+}
+
+/** 数据路走到收尾（离线快照）：数据 → 出图 → 精修（跳过这一步）→ 助手（稍后）→ 导出（导出、继续） */
+async function walkDataToFinish(page: Page, onStep?: (id: string | null) => Promise<void>) {
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  await page.locator('[data-story-option="data"]').click()
+  for (let guard = 0; guard < 12; guard++) {
+    const id = await stepId(page)
+    await onStep?.(id)
+    if (id === 'finish') return
+    if (id === 'refine') {
+      await page.locator('[data-story-skip-step]').click()
+      await expect.poll(() => stepId(page)).toBe('assistant')
+      continue
+    }
+    if (id === 'export') {
+      await next(page).click() // 「导出」
+      // 按下「导出」有一小段按下态（主按钮还是「导出」）；等它换成「继续」并可按，再走
+      await expect(next(page)).toContainText('继续', { timeout: 20_000 })
+      await advance(page) // 「继续」
+      continue
+    }
+    await advance(page)
+  }
+  throw new Error('没有走到收尾')
+}
+
+test('第一次打开：主页上自动出现新手引导；「跳过，直接进入工作台」后主页露出来，刷新不再出现', async ({ app, page }) => {
+  const a = await app({ noProject: true })
+  await page.goto(a.baseURL)
+  await expect(host(page)).toBeVisible({ timeout: 30_000 })
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  // 只显示不记「做过选择」
+  expect((await onboarding(page)).welcomeSeenAt ?? null).toBeNull()
+  await page.locator('[data-story-leave]').click()
+  await expect(host(page)).toHaveCount(0)
+  await expect(page.locator('[data-home-variant]')).toBeVisible()
+  expect(typeof (await onboarding(page)).welcomeSeenAt).toBe('number')
+  await page.reload()
+  await expect(page.locator('[data-home-variant]')).toBeVisible()
+  await page.waitForTimeout(1500)
+  await expect(host(page)).toHaveCount(0)
+})
+
+test('升级的老用户（v4 三步教程已完成）：迁回新手态，自动出现一次新引导', async ({ app, page }) => {
+  const a = await app({ noProject: true })
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded')) return
+    sessionStorage.setItem('seeded', '1')
+    localStorage.setItem(
+      'tavotto.onboarding',
+      JSON.stringify({ schemaVersion: 1, flowVersion: 4, status: 'completed', completedSteps: ['done'], welcomeSeenAt: 5, completedAt: 9 }),
+    )
+  })
+  await page.goto(a.baseURL)
+  // 迁移只在内存里做（读到旧 blob 当场迁回新手态，下一次写入才落盘）：判据是引导真的自己出现了，且停在第一站
+  await expect(host(page)).toBeVisible({ timeout: 30_000 })
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  // 做了选择之后写回的是当前流程版本，不再迁移
+  await page.locator('[data-story-leave]').click()
+  await expect(host(page)).toHaveCount(0)
+  expect((await onboarding(page)).flowVersion).toBe(5)
+})
+
+test('数据路走到收尾（离线快照）：收尾「选择数据文件夹」打开目录浏览器；期间不开用户项目、不碰示例项目，最近列表不变', async ({ app, page }) => {
+  test.setTimeout(180_000)
+  const a = await app({ noProject: true })
+  await offlineStage(page)
+  await page.goto(a.baseURL)
+  const recentBefore = await page.evaluate(async () => (await (await fetch('/api/projects')).json()) as unknown)
+  const req = watchRequests(page)
+  await walkDataToFinish(page)
+  // 引导期间（到收尾页为止）的请求：不开用户项目、不碰示例项目、不跑脚本。收尾之后回到主页，主页自己的请求不在主语里
+  req.stop()
+  expect(req.forbidden()).toEqual([])
+  // 收尾：主按钮是「选择数据文件夹」；点下去引导收起，主页的目录浏览器接着出现（浏览器模式；桌面壳是系统选择器）
+  await next(page).click()
+  await expect(host(page)).toHaveCount(0)
+  await expect(page.locator('[data-dialog="dir-browser"]')).toBeVisible({ timeout: 15_000 })
+  const ob = await onboarding(page)
+  expect(ob.status).toBe('completed')
+  const recentAfter = await page.evaluate(async () => (await (await fetch('/api/projects')).json()) as unknown)
+  expect(recentAfter).toEqual(recentBefore)
+})
+
+test('接引擎的精修：舞台开出示例副本，改纵轴标题后真重画，左栏换成「已补全单位」', async ({ app, page }) => {
+  test.setTimeout(240_000)
+  const a = await app({ noProject: true })
+  await page.goto(a.baseURL)
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  await page.locator('[data-story-option="data"]').click()
+  await advance(page) // → 出图
+  const opened = page.waitForResponse((r) => r.url().includes('/api/onboarding-stage/open') && r.status() === 200, { timeout: 60_000 })
+  await advance(page) // → 精修
+  await opened
+  const stage = page.frameLocator('iframe[src*="stage=1"]')
+  const ylabel = stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')
+  await expect(ylabel).toBeVisible({ timeout: 120_000 })
+  await ylabel.click({ force: true })
+  const field = stage.locator('[data-inspector-panel] [data-prop="text"] [contenteditable="true"]').first()
+  await expect(field).toBeVisible({ timeout: 30_000 })
+  await field.click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.insertText('Conversion (–)')
+  const rendered = page.waitForResponse((r) => r.url().includes('/api/engine/render') && r.request().method() === 'POST', { timeout: 60_000 })
+  await field.evaluate((el) => (el as HTMLElement).blur())
+  await rendered
+  await expect(page.locator('[data-story-step] h1')).toContainText('已补全单位', { timeout: 30_000 })
+  await expect(next(page)).toBeEnabled()
+})
+
+test.describe('真实布局：1024×680 + 减少动态效果', () => {
+  test.use({ viewport: { width: 1024, height: 680 }, contextOptions: { reducedMotion: 'reduce' } })
+
+  test('每一站的主按钮不用滚动就看得见，左栏不横向溢出；切站时站名线路与内容区不上下跳', async ({ app, page }) => {
+    test.setTimeout(180_000)
+    const a = await app({ noProject: true })
+    await offlineStage(page)
+    await page.goto(a.baseURL)
+    const tops: { id: string | null; route: number; content: number }[] = []
+    await walkDataToFinish(page, async (id) => {
+      await page.waitForTimeout(300)
+      const m = await page.evaluate(() => {
+        const r = (s: string) => document.querySelector(s)?.getBoundingClientRect() ?? null
+        const left = document.querySelector<HTMLElement>('[data-story-left]')!
+        const btn = r('[data-story-next]')
+        return {
+          route: Math.round(r('[data-story-route]')?.top ?? -1),
+          content: Math.round(r('[data-story-step]')?.top ?? -1),
+          btnInView: !!btn && btn.top >= 0 && btn.bottom <= window.innerHeight && btn.right <= left.getBoundingClientRect().right + 1,
+          overflowX: left.scrollWidth - left.clientWidth,
+        }
+      })
+      expect(m.btnInView, `${id}：主按钮不用滚动就看得见`).toBe(true)
+      expect(m.overflowX, `${id}：左栏不横向溢出`).toBeLessThanOrEqual(1)
+      tops.push({ id, route: m.route, content: m.content })
+    })
+    // 同一窗口、同一语言下各站的站名线路排法一致（ADR 0229 修订：按最宽的样子定）
+    expect(new Set(tops.map((t) => t.route)).size, JSON.stringify(tops)).toBe(1)
+    expect(new Set(tops.filter((t) => t.id !== 'finish').map((t) => t.content)).size, JSON.stringify(tops)).toBe(1)
+  })
+})
+
+test('axe：第一站与助手站无 critical / serious', async ({ app, page }) => {
+  test.setTimeout(180_000)
+  const a = await app({ noProject: true })
+  await offlineStage(page)
+  await page.goto(a.baseURL)
+  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+  const scan = async (label: string) => {
+    // 进场动画（逐项淡入）放完再扫：半透明的那几帧会被算成对比度不够
+    await expect(step(page)).toHaveAttribute('data-entered', /.*/, { timeout: 10_000 })
+    const r = await new AxeBuilder({ page }).include('[data-story-host]').exclude('iframe').analyze()
+    const bad = r.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')
+    expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`), label).toEqual([])
+  }
+  await scan('第一站')
+  await walkDataToFinish(page, async (id) => {
+    if (id === 'assistant') await scan('助手站')
+  })
+})

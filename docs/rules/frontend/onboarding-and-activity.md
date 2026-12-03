@@ -2,7 +2,7 @@
 
 > 原文出自 `web/AGENTS.md`「交互式 Onboarding 与本地活动信号（2026-09-02，ADR 0040）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`web/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`onboardingStore.test.ts`、`lib/onboarding/hintCards.test.ts`、`e2e/hint-cards.spec.ts`、`activity.test.ts`、`lib/onboarding/*.test.ts`、`storyHost.test.tsx`、`story/storyOnboarding.test.tsx`、`lib/liveRegionSelector.test.ts`、`e2e/tutorial.spec.ts`
+> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`onboardingStore.test.ts`、`lib/onboarding/hintCards.test.ts`、`e2e/hint-cards.spec.ts`、`activity.test.ts`、`lib/onboarding/*.test.ts`、`storyHost.test.tsx`、`story/storyOnboarding.test.tsx`、`lib/liveRegionSelector.test.ts`、`e2e/story-onboarding.spec.ts`
 
 <!-- agents-route
 sheet: web/AGENTS.md
@@ -96,7 +96,7 @@ order: 150
   `data-status-live`、`data-fast-edit-live`、`data-dialog[="<名字>"]`、`data-dialog-close`、
   `data-overlay-svg`、`data-inspector-panel`、`data-prop`。
   **aria-label / 文案 / class / ARIA role 都不能当选择器。**
-  改了引导这些属性要同步 `components/onboarding/storyHost.test.tsx`、`story/storyOnboarding.test.tsx` 与引导的 e2e（`data-world-transform` 同步的是
+  改了引导这些属性要同步 `components/onboarding/storyHost.test.tsx`、`story/storyOnboarding.test.tsx` 与 `e2e/story-onboarding.spec.ts`（`data-world-transform` 同步的是
   `nav-audit.spec.ts`）。
 * **指代一个具体单例，就不许用「取第一个匹配」（issue #307）**：`querySelector` / `.first()`
   配一个不唯一的语义（role / class / 裸标签 / 本地化文案），赌的是「以后不会有人在它前面插一个
@@ -152,7 +152,7 @@ order: 150
 * 看护：`onboardingStore.test.ts` / `activity.test.ts` / `selectionStore.test.ts` /
   `lib/onboarding/{tutorial,hints}.test.ts` / `components/onboarding/storyHost.test.tsx` / `story/*.test.ts(x)` /
   `components/home/HomeView.test.tsx`（两版判据、示例入口不改状态、教程入口不依赖资源）/ `e2e/home.spec.ts` /
-  引导的 e2e（真实布局）。jsdom 里所有盒子都是 0×0：依赖布局的判据放 e2e。
+  `e2e/story-onboarding.spec.ts`（首启自动出现与跳过、v4 老用户迁移、数据路走到收尾并做真实第一步、接引擎的精修、1024×680 + reduced-motion 的布局、axe）。jsdom 里所有盒子都是 0×0：依赖布局的判据放 e2e。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

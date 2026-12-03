@@ -11,8 +11,9 @@
   --story-glow-b: #e9ecf0;
   --story-window-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 18px 48px -12px rgba(40, 30, 18, 0.16), 0 2px 6px rgba(40, 30, 18, 0.05);
   --story-option-lift: 0 4px 16px rgba(28, 22, 14, 0.07), 0 1px 2px rgba(28, 22, 14, 0.04);
-  /* 次要文字的三档：没到的站名、「返回」、「跳过」（深色下各提一档，免得沉进底色） */
-  --story-todo: var(--color-ink-faint);
+  /* 次要文字的三档：没到的站名、「返回」、「跳过」（深色下各提一档，免得沉进底色）。没到的站名原用 ink-faint，
+     在纸色底上只有约 2.4:1，axe 判 color-contrast serious（第 5 层 e2e）；改用 ink-3（约 5:1），靠「没有对勾、不加粗」与做过的站区分 */
+  --story-todo: var(--color-ink-3);
   --story-back: var(--color-ink-2);
   --story-skip: var(--color-ink-3);
   /* 大卡片图标的墨色：浅色 ink-2；深色提一档到 ink，辅线不发闷 */
