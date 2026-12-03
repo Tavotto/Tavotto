@@ -584,7 +584,9 @@ def parse_spec(raw, font_range=None) -> tuple[dict | None, str | None, bool]:
         if len(text.encode("utf-8")) > SPEC_MAX_BYTES:
             raise profiles.ProfileError("spec")
         fonts = parse_font_range(font_range)
-        style = tpl.style_from_profile(profiles.validate_spec(json.loads(text)), fonts)
+        style = tpl.style_from_profile(
+            profiles.validate_spec(json.loads(text)), fonts, journal=True
+        )
     except (profiles.ProfileError, TypeError, ValueError, RecursionError):
         return None, "invalid", True
     digest = hashlib.sha256((text + json.dumps(fonts)).encode("utf-8")).hexdigest()

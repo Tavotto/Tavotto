@@ -117,6 +117,16 @@ it('recovered SVG data remains a visible draft until preview and one explicit un
   expect(currentPanel().chart).toEqual(restoredChart)
 })
 
+it('previews a heatmap with only its grid data', async () => {
+  const gridText = '1,2\n3,4'
+  await act(async () => useChartBindStore.getState().patchSeries(0, { kind: 'image', node: 'curve-a' }))
+  expect(button('preview').disabled).toBe(true)
+  await act(async () => useChartBindStore.getState().patchForm({ gridText }))
+  expect(button('preview').disabled).toBe(false)
+  await act(async () => button('preview').click())
+  expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({ grid_text: gridText, dataset_text: undefined }))
+})
+
 it('cancelling a recovered chart leaves its SVG panel unchanged', async () => {
   const history = useDocumentStore.getState().past.length
   vi.mocked(chartInspect).mockResolvedValue({ scene_digest: restoredChart.model.scene_digest,
@@ -349,6 +359,29 @@ it('cancelling while the pre-upgrade checkpoint is pending never commits the cha
   await act(async () => { settle(); await Promise.resolve(); await Promise.resolve() })
   expect(currentPanel().chart).toBeUndefined()
   expect(useDocumentStore.getState().past.length).toBe(history)
+})
+
+it('requires fresh confirmation if a new preview replaces the one awaiting a checkpoint', async () => {
+  let finishCheckpoint!: () => void
+  vi.mocked(takeProjectCheckpoint).mockImplementationOnce(() => new Promise(resolve => {
+    finishCheckpoint = () => resolve({ version: { id: 'v-delayed' } })
+  }) as never)
+  const history = useDocumentStore.getState().past.length
+  await fillMinimal()
+  await act(async () => button('preview').click())
+  await act(async () => { button('confirm').click() })
+
+  vi.mocked(chartBind).mockResolvedValueOnce(restoredChart)
+  await act(async () => useChartBindStore.getState().patchForm({ datasetText: 'x,y\n1,2\n3,8' }))
+  await act(async () => button('preview').click())
+  expect(button('confirm').disabled).toBe(false)
+  await act(async () => finishCheckpoint())
+
+  expect(currentPanel().chart).toBeUndefined()
+  expect(useDocumentStore.getState().past.length).toBe(history)
+  await act(async () => button('confirm').click())
+  expect(currentPanel().chart).toEqual(restoredChart)
+  expect(useDocumentStore.getState().past.length).toBe(history + 1)
 })
 
 it('aborts the confirmation with zero document writes when the pre-upgrade backup fails', async () => {

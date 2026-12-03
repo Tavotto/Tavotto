@@ -346,6 +346,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         set({ result: { ...result, formRev: s.formRev }, resultRender: render, busy: false, step: 'confirm' })
         await get().runPreview()
       } catch (err) {
+        if (!ownsRequest(s)) return drop(s)
         fail(s, err)
         // ADR 0182 §1：源字节已变（409 chart_source_changed）就重新盘点场景，让用户对着新场景重新校准；
         // 失败原因不静默吞掉——重查落定后把码回填到界面上。
@@ -358,9 +359,10 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
             formRev: 0, draftSource: 'new', axesGuessed: { ...NO_GUESS }, draftChart: null, draftRender: null,
             ...invalidPreview,
           })
-          void get().loadScene().then(() => {
-            const cur = get()
-            if (cur.open && cur.openSeq === s.openSeq) {
+          const reload = get().loadScene()
+          const reloadRequest = get()
+          void reload.then(() => {
+            if (ownsRequest(reloadRequest)) {
               set({ error: { code: 'chart_source_changed', message: backendErrorText(err) } })
             }
           })

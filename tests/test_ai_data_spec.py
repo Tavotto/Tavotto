@@ -150,7 +150,8 @@ def test_propose_with_spec_draws_at_journal_width_and_font(project):
         "width_double_mm": 183.0,
         "font_pt": 7.0,
     }
-    assert "tp.fit_fonts(fig)\n" in cand_script(body)  # 没带期刊字号范围：只摆图例，不退字号
+    # 没带期刊字号范围：只摆图例，不退字号；期刊写了图宽（最宽 183 mm），收尾调用带上宽度上限（图例换到右侧加宽画布时不超过它）
+    assert f"tp.fit_fonts(fig, None, max_width={183.0 / 25.4!r})\n" in cand_script(body)
     script = cand_script(body)
     assert figsize_single_mm(script) == 89.0
     assert '"font.size": 7.0' in script and '"legend.fontsize": 5.0' in script
@@ -250,7 +251,7 @@ def test_propose_with_font_range_starts_at_the_maximum_and_fits(project):
     }
     script = cand_script(body)
     assert '"font.size": 7.0' in script and '"legend.fontsize": 7.0' in script
-    assert "tp.fit_fonts(fig, 5.0)" in script
+    assert f"tp.fit_fonts(fig, 5.0, max_width={183.0 / 25.4!r})" in script
     # 范围进幂等键：同一请求号换了范围要重新出图
     a = propose(
         client,
@@ -332,6 +333,8 @@ def _outside(ax):
 
 
 def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data():
+    # 「图外 = 正上方」这一档要在上方图例放得下的尺寸里验（66 mm 宽：绘图区仍占画布高度 50%）；
+    # 更小的图（57 mm）上方放不下，会再换到右侧，由 test_ai_data_legend_room.py 覆盖
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
     import warnings
@@ -347,7 +350,7 @@ def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data():
         assert not _outside(ax) and not tpl.legend_hits_data(ax, ax.get_legend())
         assert ax.get_legend() is before  # 不压数据：原样不动
 
-        narrow, ax = _ecdf(57)
+        narrow, ax = _ecdf(66)
         tpl.fit_fonts(narrow)
         narrow.draw_without_rendering()
         leg = ax.get_legend()
@@ -357,7 +360,7 @@ def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data():
         assert [t.get_text() for t in leg.get_texts()] == ["control", "low", "high"]
         assert {t.get_fontsize() for t in leg.get_texts()} == {9.0}  # 没给下限：不退字号
 
-        fitted, ax = _ecdf(57)
+        fitted, ax = _ecdf(66)
         tpl.fit_fonts(fitted, 5.0)
         fitted.draw_without_rendering()
         leg = ax.get_legend()

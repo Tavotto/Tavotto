@@ -1,0 +1,1158 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_jr7o1smc",
+     "type": "shape",
+     "shape": "rect",
+     "x": 8.0,
+     "y": 8.0,
+     "w": 104.0,
+     "h": 66.0,
+     "strokePt": 0.75,
+     "color": "#8C8C8C",
+     "fill": null,
+     "name": "示意图框 · frame",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "frameBox": true,
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      },
+      "strokePt": {
+       "ref": "container.stroke",
+       "v": 0.75
+      }
+     }
+    },
+    {
+     "id": "s_0do7ny09",
+     "type": "shape",
+     "x": 16.0,
+     "y": 37.5,
+     "w": 88.0,
+     "h": 5.0,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · membrane",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         8,
+         29.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_cp6boam0",
+     "type": "shape",
+     "x": 49.5,
+     "y": 24.5,
+     "w": 9.0,
+     "h": 13.5,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · ecd_l",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         41.5,
+         16.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_9yrrnqp1",
+     "type": "shape",
+     "x": 52.8,
+     "y": 37.4,
+     "w": 2.4,
+     "h": 5.2,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · tm_l",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         44.8,
+         29.4
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_xqnz11qs",
+     "type": "shape",
+     "x": 52.8,
+     "y": 42.4,
+     "w": 2.4,
+     "h": 8.0,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · icd_l",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         44.8,
+         34.4
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_94mbuzzo",
+     "type": "shape",
+     "x": 60.5,
+     "y": 24.5,
+     "w": 9.0,
+     "h": 13.5,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · ecd_r",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         52.5,
+         16.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_x0m0gbsp",
+     "type": "shape",
+     "x": 63.8,
+     "y": 37.4,
+     "w": 2.4,
+     "h": 5.2,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · tm_r",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55.8,
+         29.4
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_bvs6oivy",
+     "type": "shape",
+     "x": 63.8,
+     "y": 42.4,
+     "w": 2.4,
+     "h": 8.0,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · icd_r",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55.8,
+         34.4
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_o1ux92bp",
+     "type": "shape",
+     "x": 51.5,
+     "y": 20.5,
+     "w": 5.0,
+     "h": 5.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "name": "形状 · egf_l",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         43.5,
+         12.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_08iul40n",
+     "type": "shape",
+     "x": 62.5,
+     "y": 20.5,
+     "w": 5.0,
+     "h": 5.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "name": "形状 · egf_r",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         54.5,
+         12.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "t_q5nvllwy",
+     "type": "text",
+     "x": 47.69449544270833,
+     "y": 43.795138888888886,
+     "w": 4.211009114583334,
+     "h": 4.409722222222221,
+     "text": "P",
+     "sizePt": 10.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "name": "标签 · P",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         41.8,
+         38
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_roe3io5a",
+     "type": "text",
+     "x": 66.89449544270833,
+     "y": 43.795138888888886,
+     "w": 4.211009114583334,
+     "h": 4.409722222222221,
+     "text": "P",
+     "sizePt": 10.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "name": "标签 · P 2",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         61,
+         38
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_1p1ik0x4",
+     "type": "text",
+     "x": 11.0,
+     "y": 11.0,
+     "w": 7.2813333333333325,
+     "h": 3.5277777777777777,
+     "text": "胞外",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 胞外",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         3,
+         3
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_jr2483m3",
+     "type": "text",
+     "x": 11.0,
+     "y": 60.0,
+     "w": 7.2813333333333325,
+     "h": 3.5277777777777777,
+     "text": "胞内",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 胞内",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         3,
+         52
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_bea7tcjo",
+     "type": "text",
+     "x": 52.92422222222222,
+     "y": 12.73611111111111,
+     "w": 13.151555555555555,
+     "h": 3.5277777777777777,
+     "text": "配体结合",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 配体结合",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         51.5,
+         6.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_qh3fgv5o",
+     "type": "text",
+     "x": 29.28355555555556,
+     "y": 28.23611111111111,
+     "w": 10.216444444444443,
+     "h": 3.5277777777777777,
+     "text": "二聚化",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "right",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 二聚化",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         31.5,
+         22
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_i0jso8ef",
+     "type": "text",
+     "x": 51.45666666666666,
+     "y": 58.736111111111114,
+     "w": 16.086666666666666,
+     "h": 3.5277777777777777,
+     "text": "胞内磷酸化",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 胞内磷酸化",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         51.5,
+         52.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_v6tv6kkj",
+     "type": "text",
+     "x": 43.98587565104167,
+     "y": 21.45659722222222,
+     "w": 6.514124348958333,
+     "h": 3.0868055555555554,
+     "text": "EGF",
+     "sizePt": 7.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "right",
+     "fontFamily": "sans-serif",
+     "name": "标签 · EGF",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "egf_l",
+         "point": "w",
+         "local_id": "s_o1ux92bp"
+        },
+        "offset_mm": [
+         -1,
+         0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_jluen6r2",
+     "type": "text",
+     "x": 68.5,
+     "y": 21.45659722222222,
+     "w": 6.514124348958333,
+     "h": 3.0868055555555554,
+     "text": "EGF",
+     "sizePt": 7.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · EGF 2",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "egf_r",
+         "point": "e",
+         "local_id": "s_08iul40n"
+        },
+        "offset_mm": [
+         1,
+         0
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_3l3570uy",
+     "type": "arrow",
+     "x": 54.0,
+     "y": 17.0,
+     "w": 0.0,
+     "h": 3.1999999999999993,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "name": "箭头 · arr_bind_l",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         46,
+         9
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         46,
+         12.2
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_e61k9rqo",
+     "type": "arrow",
+     "x": 65.0,
+     "y": 17.0,
+     "w": 0.0,
+     "h": 3.1999999999999993,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "name": "箭头 · arr_bind_r",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         57,
+         9
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         57,
+         12.2
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_p89satcs",
+     "type": "arrow",
+     "x": 41.0,
+     "y": 30.0,
+     "w": 7.899999999999999,
+     "h": 0.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "name": "箭头 · arr_dim_l",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         33,
+         22
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         40.9,
+         22
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_hm9jj1fi",
+     "type": "arrow",
+     "x": 70.1,
+     "y": 30.0,
+     "w": 8.900000000000006,
+     "h": 0.0,
+     "start": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "name": "箭头 · arr_dim_r",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         71,
+         22
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         62.1,
+         22
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_1oomnhw0",
+     "type": "arrow",
+     "x": 49.8,
+     "y": 49.4,
+     "w": 5.700000000000003,
+     "h": 8.200000000000003,
+     "start": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "name": "箭头 · arr_phos_l",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         47.5,
+         49.6
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         41.8,
+         41.4
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_e8paffwo",
+     "type": "arrow",
+     "x": 63.5,
+     "y": 49.4,
+     "w": 5.5,
+     "h": 8.200000000000003,
+     "start": {
+      "rx": 0.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.0
+     },
+     "strokePt": 0.75,
+     "color": "#000000",
+     "head": "end",
+     "name": "箭头 · arr_phos_r",
+     "groupId": "g_m6aqax18",
+     "groupNames": {
+      "g_m6aqax18": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         55.5,
+         49.6
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         61,
+         41.4
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}
