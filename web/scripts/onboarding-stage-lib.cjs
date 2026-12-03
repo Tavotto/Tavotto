@@ -85,7 +85,25 @@ async function openProject(p, dir) {
     const m = await import(url);
     await m.useProjectStore.getState().open(d);
   }, dir);
+  await p.waitForSelector('[data-rail]', { timeout: 60000 });
 }
+
+/**
+ * 抓取窗口是全新的浏览器上下文（本机存储为空）：旧版欢迎页会自动盖住工作台。先在本机存储里记「欢迎页已看过、教程未开始」，
+ * 与现有夹具里 onboardingStore 的状态同一口径（只写这一页自己的存储，不碰任何真实配置）
+ */
+async function welcomeSeen(p) {
+  // flowVersion 取源码里的当前值：低于它会被当成旧版流程迁回新手态、欢迎页照弹
+  const flowVersion = Number(/export const ONBOARDING_FLOW_VERSION = (\d+)/.exec(fs.readFileSync(path.join(SRC_ROOT, 'store/onboardingStore.ts'), 'utf8'))[1]);
+  await p.addInitScript((fv) => {
+    try {
+      if (!localStorage.getItem('tavotto.onboarding')) localStorage.setItem('tavotto.onboarding', JSON.stringify({ schemaVersion: 1, flowVersion: fv, status: 'not_started', welcomeSeenAt: Date.now() }));
+    } catch {}
+  }, flowVersion);
+}
+
+/** 全新的隔离数据目录没有上次的项目，先落在首页（入口卡）；有上次的项目则直接进工作台（左轨）：两者之一出现即可 */
+const APP_READY = '[data-rail], [data-home-entry]';
 
 /** 等后端请求都回来（SSE、长轮询不算；挂了 15 秒以上的也不再算——那是后台慢任务，不是这一步的画面），再多等一拍让画面落定 */
 function trackInflight(p) {
@@ -105,4 +123,4 @@ function trackInflight(p) {
   };
 }
 
-module.exports = { STORE_FILES, snap, routeNewUser, understandingOff, openProject, trackInflight };
+module.exports = { APP_READY, welcomeSeen, STORE_FILES, snap, routeNewUser, understandingOff, openProject, trackInflight };

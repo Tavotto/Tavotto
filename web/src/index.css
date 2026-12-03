@@ -1192,6 +1192,7 @@
    对应 docs/ux/DESIGN_CONSTITUTION.md 第六节（2026-10-07 设计审计 §2 增补 display / heading / reading，
    title 升 600、caption 升 12 / ink-3）。
      type-hero     新手教程欢迎页那一句     44px 650 0.02em ink（宽高窗口 56 / 矮窗口 36；只此一处，ADR 0136）
+     type-story    新手引导左栏每一屏的那句标题  23px 500 -0.012em 行距 1.45 ink（矮窗口 ≤720 缩到 21；只此一处，ADR 0229）
      type-display  首页 / 空态大标题        24px 600 -0.02em ink
      type-heading  属性栏对象名、设置页头    17px 600 -0.01em ink
      type-title    对话框 / 分区级标题      15px 600 ink
@@ -1207,6 +1208,20 @@
    body 上显式 no-autospace（初始值是 normal），再由这些角色类打开——输入框、代码、脚本名 / 路径是字面数据，显示的字符数与复制出来的必须一致（「图A.py」不能显示成「图 A.py」），
    也不能改变截断位置。control / number / meta 不开（控件值、读数、元数据常夹着单位与文件名）。
    字面数据的兜底在文件末尾：无层规则压过任何工具类（`type-body font-mono` 也不会被带上）。 */
+@utility type-story {
+  text-autospace: normal;
+  font-size: 23px;
+  line-height: 1.45;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  color: var(--color-ink);
+}
+/* 矮窗口（≤720）要一屏放下：只缩这一句 */
+@media (max-height: 720px) {
+  .type-story {
+    font-size: 21px;
+  }
+}
 @utility type-display {
   text-autospace: normal;
   font-size: 24px;

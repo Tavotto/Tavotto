@@ -2235,8 +2235,11 @@
       "subtitleConvert": "Converting {{name}} to an editable version needs an AI. It starts automatically once connected.",
       "starter": {
         "subscription": "Have a ChatGPT plan: sign in with ChatGPT",
+        "subscriptionLayered": "ChatGPT plan",
         "key": "No plan: enter an API key",
-        "other": "Other ways"
+        "other": "Other ways",
+        "otherLayered": "OpenAI, Claude or another endpoint",
+        "keyShort": "API Key"
       },
       "step": {
         "notInstalled": "{{product}} isn't installed",
@@ -2748,6 +2751,139 @@
     "figureFailed": {
       "body": "The sample figure didn’t show up. Reload it, or skip the tutorial for now.",
       "retry": "Reload the sample"
+    },
+    "story": {
+      "routeLabel": "Five stops from data to submission",
+      "station": {
+        "data": "Data",
+        "figure": "Plot",
+        "refine": "Refine",
+        "assistant": "Assistant",
+        "export": "Export",
+        "script": "Script",
+        "open": "Open"
+      },
+      "data": {
+        "lead": "Choose what you already have.",
+        "optData": "Only data, no figure yet",
+        "optScript": "I have a plotting script to refine"
+      },
+      "figure": {
+        "lead": "Choose a chart type.",
+        "use": "Use this figure"
+      },
+      "continue": "Continue",
+      "back": "Back",
+      "skipAll": "Skip and open the workspace",
+      "skipAllDone": "Go to the workspace",
+      "script": {
+        "lead": "Tavotto found your plotting script in the project.",
+        "rest": "Open and run it to show the figure on the canvas.",
+        "restNarrow": "Once it has run, you can edit this figure in the workspace.",
+        "run": "Open and run"
+      },
+      "open": {
+        "lead": "The script has run and the figure is on the canvas.",
+        "leadNarrow": "The script has run and the figure is ready.",
+        "rest": "Later edits are saved in the layout; the script itself is not changed."
+      },
+      "legend": {
+        "lead": "The legend covers the data curves.",
+        "rest": "Choose a position that keeps the data visible.",
+        "opt0": "Lower right",
+        "opt0Hint": "The empty lower-right corner inside the axes",
+        "opt1": "Lower center",
+        "opt1Hint": "The empty lower-center area inside the axes"
+      },
+      "assistant": {
+        "lead": "Connect your own AI.",
+        "bubble": {
+          "data": "Plot from your data",
+          "understand": "Read table columns",
+          "edit": "Edit with one sentence",
+          "review": "Address review comments",
+          "journal": "Revise to journal rules",
+          "fix": "Hand script errors to AI",
+          "unify": "Unify fonts and line widths",
+          "palette": "Use a distinct palette",
+          "legendOverlap": "Fix legend overlap",
+          "annotate": "Add arrows and labels",
+          "ticksGrid": "Adjust ticks and grid",
+          "askLegend": "“Legend to the upper left”",
+          "askFont": "“Axis titles at 8 pt”",
+          "askColormap": "“Colormap to viridis”",
+          "askAdvice": "“How can this figure improve?”",
+          "askYTitle": "“Y-axis title: Time (min)”"
+        }
+      },
+      "export": {
+        "lead": "Export the files for submission.",
+        "run": "Export",
+        "where": "Export starts from the Export button at the top right.",
+        "whereNarrow": "In your own work, Export is at the top right of the workspace."
+      },
+      "finish": {
+        "lead": "The example is complete.",
+        "restData": "Next, use your own data.",
+        "restScript": "Next, import your own script.",
+        "primaryData": "Choose a data folder",
+        "primaryScript": "Import my script",
+        "primaryReturn": "Back to {{name}}",
+        "doneData": "Read {{name}}",
+        "doneFigure": "Chart type: {{name}}",
+        "doneYlabel": "Y-axis title set to {{text}}",
+        "doneScript": "Opened and ran {{name}}",
+        "doneLegend": "Legend moved to {{spot}}",
+        "doneExport": "Exported PDF and PNG",
+        "doneConnect": "Connected to {{name}}"
+      },
+      "note": {
+        "lead": "Add a text note to this figure.",
+        "phaseTool": "First click “T” in the toolbar below the canvas.",
+        "phaseToolNarrow": "In your own work, add text with “T” in the toolbar below the canvas.",
+        "phasePlace": "Then click on the figure where the text should go.",
+        "phaseType": "Type the note in the “Text” box on the right, for example n = 3.",
+        "phaseDone": "Added “{{text}}”; you can keep editing it on the right.",
+        "redo": "Start over",
+        "skipStep": "Skip this step",
+        "doneNote": "Added the note “{{text}}”"
+      },
+      "live": {
+        "dataPick": "Select the y-axis title on the figure.",
+        "dataPickNarrow": "In your own work, select the y-axis title in the figure and change it to the text below.",
+        "dataType": "Paste the text below into the Content field on the right.",
+        "dataRender": "Redrawing with the new title.",
+        "dataStill": "The check still reports a missing unit. Use the text below.",
+        "dataDone": "Changed to “{{text}}”.",
+        "dataLead": "The y-axis title has no unit.",
+        "scriptLead": "The legend covers the data curves.",
+        "scriptMove": "Drag the legend to the empty area at the lower right.",
+        "scriptMoveNarrow": "In your own work, drag the legend to the empty area at the lower right.",
+        "scriptRender": "Redrawing with the new position.",
+        "scriptStill": "The legend still covers a curve. Drag it to the empty area at the lower right.",
+        "legendMoved": "Legend moved",
+        "exportRunning": "Exporting.",
+        "exportDone": "Exported to the example project’s export folder.",
+        "answer": "Ready to use",
+        "copy": "Copy",
+        "copied": "Copied",
+        "dataDoneLead": "The y-axis title now has a unit.",
+        "scriptDoneLead": "The legend is out of the way.",
+        "lostTool": "Switch back to the Select tool in the toolbar below the canvas.",
+        "lostExited": "You left in-figure editing. Double-click the figure to return."
+      },
+      "connect": {
+        "later": "Later",
+        "connectedLine": "Connected to {{name}}",
+        "change": "Change",
+        "pro": "No AI: use {{product}} Agent (Premium)",
+        "proTitle": "{{product}} Agent (Premium)",
+        "proHint": "Enter an activation code to activate the premium edition, or buy one first."
+      },
+      "start": {
+        "scriptOnlyLead": "This example starts from a plotting script.",
+        "scriptOnlyRest": "Each step that follows works on the figure it draws, up to submission."
+      }
     }
   },
   "perfProbe": {
