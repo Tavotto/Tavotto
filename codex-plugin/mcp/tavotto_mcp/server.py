@@ -1027,7 +1027,7 @@ def _reference_tools() -> list[dict]:
             "name": "tavotto_reference_outline",
             "title": "写参考图的结构清单",
             "description": (
-                "看完参考图写结构清单（parts 必填，connections / texts / style 可选，形状见 reference-replicate.md），之后每轮回包都带回、作对照基准。名字唯一，看不清的写 note、不要编；重调 = 替换。"
+                "看完参考图写结构清单（parts 必填，connections / texts / style 可选，形状见 reference-replicate.md）。名字唯一，看不清的写 note；重调 = 替换。缺省照搬参考图配色（给 palette_map）。"
             ),
             "inputSchema": {
                 "type": "object",

@@ -838,16 +838,18 @@ def edition(*, licensed: bool, used_pro: bool) -> dict:
 def style_plan(outline: dict) -> dict:
     """结构清单的 `style` → 怎么落到样式变量上（只算、不写）。
 
-    - 缺省（没要保留参考配色）：`palette = "canvas"`，`frame_tokens = None`——对象按角色写，颜色线宽圆角字号全跟画布 / 框的样式变量；
-    - `keep_reference_palette: true` 且给了 `palette_map`：`palette = "reference"`，`frame_tokens = {"values": {路径: 值}}`——Agent 把它放进示意图框条目的 `tokens`
+    - 缺省**照搬参考图配色**（2026-12-04 用户定）：清单给了 `palette_map` 而没写 `keep_reference_palette`，按 true 处理；**明写 `false` 才**走画布样式变量
+      （`palette = "canvas"`，`frame_tokens = None`——对象按角色写，颜色线宽圆角字号全跟画布 / 框的样式变量）；
+    - 照搬（`keep_reference_palette` 为 true 或没写、且给了 `palette_map`）：`palette = "reference"`，`frame_tokens = {"values": {路径: 值}}`——Agent 把它放进示意图框条目的 `tokens`
       （新框）或 `set_tokens {frame, tokens}`（已有的框），**只写框级覆盖**，对象仍引用角色；每个值都再过 `styletokens.check_value`；
     - `line_weight` 只给线宽 token 提示（`stroke.thin|normal|bold`），不覆盖变量；`corner_size` 只记录、不发提示（`styletokens` 里圆角还没有字段绑定）；
     - `unmatched_colors`：`style.palette` 里列了、却没出现在任何 `palette_map` 里的颜色。"""
     from . import styletokens
 
     st = outline.get("style") or {}
-    keep = bool(st.get("keep_reference_palette"))
     mapped = st.get("palette_map") or []
+    explicit = st.get("keep_reference_palette")
+    keep = bool(explicit) if explicit is not None else bool(mapped)  # 没写：给了色值对应就照搬
     values: dict[str, object] = {}
     used: set[str] = set()
     if keep:
@@ -873,9 +875,14 @@ def style_plan(outline: dict) -> dict:
         plan["warning"] = (
             "keep_reference_palette 为 true 但 style.palette_map 没给任何「角色 → 色值」，这次仍按画布样式变量。"
         )
-    if mapped and not keep:
+    elif explicit is None and not mapped and st.get("palette"):
         plan["warning"] = (
-            "style.palette_map 只在 keep_reference_palette 为 true 时才用；这次按画布样式变量。"
+            "style.palette 只列了参考图的颜色，没给 palette_map（角色 → 色值），没法照搬，这次按画布样式变量；"
+            "要照搬参考图配色，请补上 palette_map 再调一次 tavotto_reference_outline。"
+        )
+    if mapped and explicit is False:
+        plan["warning"] = (
+            "style.keep_reference_palette 明写了 false，palette_map 不用；这次按画布样式变量（要照搬参考图配色就去掉它或写 true）。"
         )
     plan["how"] = "对象逐个写 role（或 style 里的 {ref}），不要写死颜色。" + (
         "保留参考配色：把 frame_tokens 作为示意图框条目的 tokens（新框），或用 set_tokens {frame: 框名, tokens: frame_tokens.values}（已有的框）——只改这个框，框外与画布不受影响。"
@@ -928,6 +935,8 @@ def style_report(outline: dict, canvas: dict | None, touched_ids: object = None)
     else:
         used = "canvas"
         note = "颜色、线宽、圆角、字号按当前画布的样式变量，没有照参考图改色。"
+        if outline.get("style", {}).get("palette") and not plan["frame_tokens"]:
+            note += "要照搬参考图配色，清单里要给 palette_map（角色 → 色值），且不要写 keep_reference_palette: false。"
     if plan["unmatched_colors"]:
         note += "参考图里没对上角色的颜色：" + "、".join(plan["unmatched_colors"]) + "。"
     return {
