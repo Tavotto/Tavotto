@@ -351,6 +351,29 @@ it('cancelling while the pre-upgrade checkpoint is pending never commits the cha
   expect(useDocumentStore.getState().past.length).toBe(history)
 })
 
+it('requires fresh confirmation if a new preview replaces the one awaiting a checkpoint', async () => {
+  let finishCheckpoint!: () => void
+  vi.mocked(takeProjectCheckpoint).mockImplementationOnce(() => new Promise(resolve => {
+    finishCheckpoint = () => resolve({ version: { id: 'v-delayed' } })
+  }) as never)
+  const history = useDocumentStore.getState().past.length
+  await fillMinimal()
+  await act(async () => button('preview').click())
+  await act(async () => { button('confirm').click() })
+
+  vi.mocked(chartBind).mockResolvedValueOnce(restoredChart)
+  await act(async () => useChartBindStore.getState().patchForm({ datasetText: 'x,y\n1,2\n3,8' }))
+  await act(async () => button('preview').click())
+  expect(button('confirm').disabled).toBe(false)
+  await act(async () => finishCheckpoint())
+
+  expect(currentPanel().chart).toBeUndefined()
+  expect(useDocumentStore.getState().past.length).toBe(history)
+  await act(async () => button('confirm').click())
+  expect(currentPanel().chart).toEqual(restoredChart)
+  expect(useDocumentStore.getState().past.length).toBe(history + 1)
+})
+
 it('aborts the confirmation with zero document writes when the pre-upgrade backup fails', async () => {
   vi.mocked(takeProjectCheckpoint).mockRejectedValueOnce(new Error('timeline offline'))
   const history = useDocumentStore.getState().past.length

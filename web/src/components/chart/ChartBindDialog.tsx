@@ -52,7 +52,8 @@ export function ChartBindDialog() {
         // await 之后上下文可能已变（L-123）：对话框被取消 / 重新打开，或表单、预览已作废，
         // 都不能让备份回来之后继续提交——取消的绑定绝不能借备份完成落盘。
         const after = useChartBindStore.getState()
-        if (after.openSeq !== current.openSeq || !chartBindConfirmReady(after)) return
+        if (after.openSeq !== current.openSeq || after.requestSeq !== current.requestSeq
+          || !chartBindConfirmReady(after)) return
         // 面板被编辑过就放弃这次确认
         const panelAfter = useDocumentStore.getState().doc.objects.find(o => o.id === current.panelId)
         if (panelAfter?.type !== 'panel' || !chartBindPanelUnchanged(current, panelAfter)) return
