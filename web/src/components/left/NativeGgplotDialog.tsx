@@ -443,11 +443,11 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
 function FixAction({ onClick }: { onClick: () => void }) {
   return (
     <>
-      <span aria-hidden className="mx-1 text-ink-faint">·</span>
+      <span aria-hidden className="mr-1 text-ink-faint">·</span>
       <button
         type="button"
         data-native-ggplot-ai-fix
-        className="whitespace-nowrap text-ink-3 underline-offset-2 hover:text-ink hover:underline focus-visible:text-ink"
+        className="whitespace-nowrap font-medium text-ink underline decoration-ink/40 underline-offset-[3px] hover:decoration-ink/90 focus-visible:decoration-ink/90"
         onClick={onClick}
       >
         {translate('nativeSession.aiFix', { ns: 'workspace' })}
