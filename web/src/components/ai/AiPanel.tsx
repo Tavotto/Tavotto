@@ -449,6 +449,10 @@ function AssistantPanelBody() {
   const [checkNote, setCheckNote] = useState<'unreachable' | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // 附上参考图（拖入 / 回形针 / 替换）后把焦点放进输入框：接着就是写要求
+  useEffect(() => {
+    if (vref) inputRef.current?.focus()
+  }, [vref?.item.key]) // eslint-disable-line react-hooks/exhaustive-deps
   // 贴底跟随（ChatGPT / Claude 的约定）：只在用户本来就看着底部时才跟着新内容滚（判据在下面的
   // syncStick）。pin 是唯一的「滚到底」出口——**盯的是内容尺寸，不只是 store**（2026-09-16，学 beUI
   // MessageScroller）：底边会长的来源有三个——新 delta（store）、过程 Reveal 展开（内容长高 180 ms）、
@@ -885,6 +889,9 @@ function AssistantPanelBody() {
                 />
               </div>
             </div>
+          ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans ? (
+            // 已附参考图、还没发：上方什么都不画（不再说「选中一张可编辑的图」）；去掉附件后又没选对象才回到那个空态
+            <div data-ai-vector-ref-blank className="min-h-full" />
           ) : !panel && dataTurns.length === 0 && !hasPlans ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间 */
             <NoPanelState />
@@ -1115,17 +1122,17 @@ function AssistantPanelBody() {
           {!panel && vref && (
             <>
               {vrefNote && (
-                <p data-ai-vector-ref-note={vrefNote} className="mb-1.5 px-1 text-xs text-ink-3">
+                <p data-ai-vector-ref-note={vrefNote} className="mb-0.5 ml-[15px] text-xs text-ink-3">
                   {cp(vrefNote === 'replaced' ? 'vector.referenceReplaced' : 'vector.referenceUnreadable')}
                 </p>
               )}
-              <div data-ai-attach-row data-ai-vector-ref className="mx-3 mb-1 flex flex-wrap items-end gap-y-3 px-2 pb-1.5 pt-2">
-                <AttachPreviewCard view={vref.item} index={0} onRemove={() => { vrefSeq.current += 1; setVref(null); setVrefNote(null) }} />
+              <div data-ai-attach-row data-ai-vector-ref className="mb-1.5 ml-[15px] flex flex-wrap items-end gap-y-3 pt-1">
+                <AttachPreviewCard pinned view={vref.item} index={0} onRemove={() => { vrefSeq.current += 1; setVref(null); setVrefNote(null) }} />
               </div>
             </>
           )}
           {!panel && !vref && vrefNote === 'unreadable' && (
-            <p data-ai-vector-ref-note="unreadable" className="mb-1.5 px-1 text-xs text-ink-3">
+            <p data-ai-vector-ref-note="unreadable" className="mb-1.5 ml-[15px] text-xs text-ink-3">
               {cp('vector.referenceUnreadable')}
             </p>
           )}

@@ -121,6 +121,25 @@ afterEach(async () => {
 })
 
 describe('矢量助手的参考图', () => {
+  it('已附参考图：上方空状态整块隐藏、焦点进输入框；去掉附件后（没选对象）空状态回来', async () => {
+    await mount()
+    expect(host.textContent).toContain('选中一张可编辑的图')
+    await drop([png()])
+    expect(host.textContent).not.toContain('选中一张可编辑的图')
+    expect(document.activeElement).toBe(q('[data-ai-input]'))
+    await act(async () => q<HTMLElement>('[data-ai-attach-remove]')!.click())
+    expect(host.textContent).toContain('选中一张可编辑的图')
+  })
+
+  it('参考图卡的去掉钮常驻（低对比）、带一圈描边；别处的附件卡默认仍是悬停才出现', async () => {
+    await mount()
+    await drop([png()])
+    const chip = q('[data-ai-vector-ref] [data-ai-attach-chip]')!
+    expect(chip.className).toContain('ring-border')
+    expect(q('[data-ai-attach-remove]')!.className).toContain('opacity-70')
+    expect(q('[data-ai-attach-remove]')!.className).not.toContain('opacity-0')
+  })
+
   it('空选区：拖入一张图 → 附件卡出现、输入框可用；没附图时什么都不多', async () => {
     await mount()
     expect(q('[data-ai-vector-ref]')).toBeNull()
