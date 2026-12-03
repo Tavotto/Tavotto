@@ -5,6 +5,7 @@ import {
   aiDataFigureDiscard,
   aiDataProgressCancel,
   aiDataFigurePropose,
+  type AiDataDropped,
   type AiDataPreparedInfo,
   aiDataChoiceGet,
   aiDataChoiceSet,
@@ -180,6 +181,10 @@ interface DataFigureStore {
   candidates: Candidate[]
   /** 后端说画不出的原因码 */
   nothingReasons: string[]
+  /** `too_few_points` 的行数（响应 `params.n`）；别的原因 / 没有 = null */
+  nothingN: number | null
+  /** 点名的横轴（`answers.x`，含 AI 建议）没被采用的说明（响应 `dropped[]` 里的 `x_not_usable`）：依据那一行 / 没有可画的那句话接着写 */
+  xNotes: { column: string; why: 'id_like' | 'single_valued' }[]
   /** 出候选失败时后端说过的话（没有就只有标题那一句） */
   error: UiMessage | null
   /** `failed` 时后端的稳定码（没有 = 不是 HTTP 错误 / 码没传）：备选区据此区分「数据本身读不成」与别的失败 */
@@ -232,6 +237,8 @@ interface DataFigureStore {
   setRole: (key: RoleKey, value: string) => void
   /** 右栏「显示」：换成这几个水平（1–8 个，`answers.group_keep`）重新出候选；`null` = 恢复默认（去掉 `group_keep`）。失败时回到上一次成功的选择 */
   setGroupKeep: (names: string[] | null) => void
+  /** 「该表只有 N 个数据点」那句话旁的「仍然绘图」：带 `answers.few_points = 'draw'` 重出候选（后端只放开「少于 3 行」这一条，别的判据照旧） */
+  drawAnyway: () => void
   /** 一张缩略图取到了 / 取不到（422）：就绪状态 + 全部都画不出来时走「没画出来」 */
   thumbSettled: (session: string, id: string, ok: boolean) => void
   draw: (id: string) => Promise<void>
@@ -329,6 +336,13 @@ const PREPARED_LOST_CODES = ['prepare_not_found', 'prepare_candidate_changed', '
 
 const reasonOf = (e: unknown): UiMessage | null => (e instanceof ApiError ? backendErrorMsg(e) : null)
 
+/** 响应 `dropped[]` 里「点名的横轴没被采用」（`x_not_usable`）的几项：列名 + 原因（编号列 / 只有一个取值）；形状不对的丢掉 */
+function xNotesOf(dropped: AiDataDropped[] | undefined): { column: string; why: 'id_like' | 'single_valued' }[] {
+  return (dropped ?? []).flatMap((d) =>
+    d.reason_code === 'x_not_usable' && typeof d.params?.column === 'string' && (d.params.why === 'id_like' || d.params.why === 'single_valued') ? [{ column: d.params.column, why: d.params.why }] : [],
+  )
+}
+
 function codeOf(e: unknown): string {
   return e instanceof ApiError && typeof e.body?.code === 'string' ? e.body.code : ''
 }
@@ -356,6 +370,8 @@ const initial = {
   session: null as string | null,
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
+  nothingN: null as number | null,
+  xNotes: [] as { column: string; why: 'id_like' | 'single_valued' }[],
   error: null as UiMessage | null,
   errorCode: null as string | null,
   drawingId: null as string | null,
@@ -397,6 +413,8 @@ const idleDraft = {
   session: null as string | null,
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
+  nothingN: null as number | null,
+  xNotes: [] as { column: string; why: 'id_like' | 'single_valued' }[],
   error: null as UiMessage | null,
   errorCode: null as string | null,
   drawingId: null as string | null,
@@ -444,7 +462,7 @@ export const setKeepClock = (f: () => number): void => {
   keepClock = f
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -805,6 +823,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
           render: 'lazy',
           ...(group ? {} : { client_request_id: rid }), // 合画永远是小表：不跟踪
           ...(Object.keys(answers).length ? { answers } : {}),
+          // 只有一两行的表：用户点「仍然绘图」重出时不起「读懂数据」（为这样的表多发一次模型出站没有意义）
+          ...(answers.few_points === 'draw' ? { understand: false } : {}),
           ...(hasHeaders && !prepared ? { header_rows: get().headerRows } : {}),
           ...(spec ? { spec } : {}),
           ...(fontRange ? { font_range: fontRange } : {}),
@@ -841,6 +861,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     settleKeep(true)
     const mixedCols = mixedFromResponse(res)
     const common = {
+      xNotes: xNotesOf(res.dropped),
       roles: rolesFromResponse(res) ?? get().roles,
       groupLevels: groupLevelsFromResponse(res),
       headerRowUsed: headerRowFromResponse(res),
@@ -867,10 +888,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         candidates: candidatesFromResponse(res.items, pj),
         thumbs: Object.fromEntries(res.items.map((i) => [i.id, 'pending' as ThumbState])),
         nothingReasons: [],
+        nothingN: null,
       })
       if (res.understanding && gen === choiceGen && !(fromSpec && understandingTracked)) trackUnderstanding(res.understanding, pj)
     } else if (res.kind === 'nothing') {
-      set({ ...common, phase: 'nothing', nothingReasons: [...(res.reasons ?? [])], candidates: [], session: null })
+      set({ ...common, phase: 'nothing', nothingReasons: [...(res.reasons ?? [])], nothingN: typeof res.params?.n === 'number' ? res.params.n : null, candidates: [], session: null })
       if (res.understanding && gen === choiceGen && !(fromSpec && understandingTracked)) trackUnderstanding(res.understanding, pj)
     } else {
       // 形状不对按失败处理（不当成拿到了空的）
@@ -1321,6 +1343,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (!m || m.mode === mode || get().drawingId) return
       // 每一列都带上同一个 mode
       reask((a) => ({ ...a, cells: Object.fromEntries(m.columns.map((c) => [c.column, { mode }])) }), { mixed: { ...m, mode } })
+    },
+
+    drawAnyway: () => {
+      if (get().drawingId || get().phase !== 'nothing') return
+      reask((a) => ({ ...a, few_points: 'draw' }))
     },
 
     setRole: (key, value) => {

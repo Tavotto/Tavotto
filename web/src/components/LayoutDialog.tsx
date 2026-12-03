@@ -19,6 +19,9 @@ import {
   rememberLayoutRevision,
 } from '@/lib/layoutRevision'
 import { normalizeLayout, tooNewSchema } from '@/lib/migrate'
+import { newId } from '@/lib/id'
+import type { BindingIntent } from '@/lib/projectFileCoordinator'
+import { prepareProjectFileFork, prepareProjectFileSave, projectFileSaveOptions, acceptProjectFileSave, cancelProjectFileSave, finishProjectFileFork } from '@/store/documentStore'
 import { cn } from '@/lib/utils'
 import { openLayoutDocument } from '@/store/actions'
 import { activeProjectFile, captureFigureSnapshotSave, mergeSavedDocumentSources, projectFileSnapshot, getWindowHold, saveNow, setProjectFile, suspendAutosaveFor, useDocumentStore } from '@/store/documentStore'
@@ -169,11 +172,18 @@ export function LayoutDialog() {
     const pj = ctx.pj
     /** 已经换成了新排版：之后哪一步再出错都不是「这次另存没成」，不再拿旧上下文去判（它已不是当前了） */
     let forkedDone = false
+    const forkId = fork ? newId('d') : undefined
+    let intent: BindingIntent | null = null
     try {
       // 保存整份文档（schema 3，含全部画布）；文件名即文档名
       // 另存为（`save`）是真分叉：写好这个名字下的文件，再换成一份新排版（新 documentId），**原排版一个字节不动**——
       // 所以不在原排版上改名。存进项目（`saveToProject`，⌘S 第一次）仍是给当前排版起名并绑定
       if (!overwrite && !fork) useDocumentStore.getState().renameProject(stem)
+      if (fork) suspendAutosaveFor(ctx.documentId)
+      if (pj) {
+        intent = forkId ? await prepareProjectFileFork(stem, forkId) : await prepareProjectFileSave(stem)
+        if (!stillCurrent(ctx)) { await cancelProjectFileSave(intent); return }
+      }
       const edited = projectFileSnapshot()
       const baseRevision = overwrite?.revision ?? knownLayoutRevision(stem, pj) ?? REVISION_ABSENT
       const built = useDocumentStore.getState().buildProject()
@@ -186,7 +196,7 @@ export function LayoutDialog() {
         stem,
         pd,
         baseRevision,
-        toProject ? { target: 'project' } : undefined,
+        toProject ? { target: 'project', pj, ...projectFileSaveOptions(intent) } : { pj, ...projectFileSaveOptions(intent) },
       )
       // 分叉时合并留到换走之前、且先把原排版摘出自动保存（见下）：这次合并不能把原排版写回盘
       if (!fork) mergeSavedDocumentSources(snapshots, res)
@@ -198,6 +208,7 @@ export function LayoutDialog() {
       // await 之后（清单见 saveContext.ts）：对话框是此刻界面上的东西，切走了就不替别人关——
       // 先判，下面记账会改绑定，改完之后 ctx 本来就不再「当前」
       ifStillCurrent(ctx, () => setOpen(false))
+      acceptProjectFileSave(intent, res.project_file, res.revision)
       // 写成了是事实：照样记在 ctx 名下
       // 后端净化过的名字（空格 → `_`）：之后按输入名查修订号也要落到同一份上
       rememberLayoutName(stem, res.name)
@@ -209,7 +220,7 @@ export function LayoutDialog() {
         suspendAutosaveFor(ctx.documentId)
         mergeSavedDocumentSources(snapshots, res)
         const latest = useDocumentStore.getState().buildProject()
-        const id = await installFork({ ...latest, project: { ...latest.project, name: forkTitle } })
+        const id = await installFork({ ...latest, project: { ...latest.project, name: forkTitle } }, undefined, forkId, edited())
         if (id) {
           boundId = id
           forked = true
@@ -217,7 +228,7 @@ export function LayoutDialog() {
         }
       }
       // 存进了项目（后端交回了项目里的相对路径）→ 绑定，之后 ⌘S 写回这个文件
-      if (pj && res.file && (!fork || forked)) {
+      if (!intent && pj && res.file && (!fork || forked)) {
         setProjectFile(
           {
             projectId: pj,
@@ -239,6 +250,8 @@ export function LayoutDialog() {
           'done',
         )
     } catch (e) {
+      await cancelProjectFileSave(intent)
+      if (forkId) finishProjectFileFork(forkId)
       if (forkedDone) return
       if (fork) resumeAutosaveAfterFork(ctx.documentId)
       const revision =
@@ -269,6 +282,7 @@ export function LayoutDialog() {
           )
       }
     } finally {
+      if (forkId) finishProjectFileFork(forkId)
       inFlight.current = false
       setBusy(false)
     }

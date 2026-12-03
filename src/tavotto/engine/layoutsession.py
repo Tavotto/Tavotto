@@ -1214,6 +1214,53 @@ def pending_project_file(key: str, doc_id: str, sequence: int, *, name: str, fil
         return {"state": "pending", "ticket": copy.deepcopy(ticket)}
 
 
+def commit_project_layout(
+    key: str, doc_id: str, expected: dict, *, name: str, file: str, revision: str
+) -> dict:
+    """项目工作副本已写成；只推进同一次槽位保存的绑定，不越过较晚的显式意图。"""
+    _project_file_address(key, doc_id)
+    if not _target_names({"name": name, "file": file}) or not _revision_value(revision):
+        raise ValueError("无效的项目工作副本回执")
+    with _LOCK:
+        state, _status = _read()
+        row = _project_file_row(state, key, doc_id)
+        if row is None or row["pending"] is not None:
+            return {"state": "superseded"}
+        view = _project_file_view(state, key, doc_id)
+        # `binding` 与 `intent_sequence` 挡住「越过更晚的显式意图」（另存为 / 重新绑定）。
+        # `edit` 不比：那是**写槽位那一刻**的编辑轴，而项目文件是在槽位锁**之外**写的，
+        # 这中间用户完全可能又改了一笔（axis 前进了）。正文已经写成 `revision` 是事实，
+        # 用户又编辑一笔只是让新 target 立刻落后——不是「这次推进该作废」。
+        # 比了 `edit` 的后果是 target 停在旧版：下一次保存带着旧基线撞自己刚写下的那份，
+        # 409 之后合并判据又看不到「只有 Agent 写过」而弹冲突框（2026-12-01 CI：agent-merge）。
+        if any(view[k] != expected.get(k) for k in ("intent_sequence", "binding")):
+            return {"state": "superseded"}
+        if not view["edit"]["known"]:
+            return {"state": "unconfirmed"}
+        # 写进命名文件的是**写槽位那一刻**的那份正文，所以 `synced_axis` 记 `expected` 里的轴（服务端
+        # `commit_slot` 在同一次保存里算出的视图，不是客户端给的），**不是**此刻的 `row["axis"]`：
+        # 若这段空档里另一次槽位 PUT 把轴从 A 推到 B，记成 B 会让权威绑定对 B 报 `dirty: false`，
+        # 持有 B 的客户端据此发布干净绑定，`bindingForReuse()` 就可能把较旧的命名文件重新载入、
+        # 盖掉较新的工作副本。记 A 则 row["axis"] (B) != synced_axis (A)，后来的编辑保持 dirty。
+        written = expected.get("edit")
+        written_axis = written.get("axis", _DROP) if isinstance(written, dict) else _DROP
+        if written_axis is _DROP or not _axis_value(written_axis):
+            return {"state": "unconfirmed"}
+        sequence = row["intent_sequence"] + 1
+        if sequence > _MAX_INTENT_SEQUENCE:
+            raise SessionStateUnavailable("项目文件关联序号已耗尽")
+        row["intent_sequence"] = sequence
+        row["target"] = {
+            "sequence": sequence,
+            "name": name,
+            "file": file,
+            "revision": revision,
+            "synced_axis": copy.deepcopy(written_axis),
+        }
+        _write(state)
+        return {"state": "bound", **_project_file_view(state, key, doc_id)}
+
+
 def _cancel_project_file_pending(state: dict, row: dict | None, ticket: object) -> dict:
     if row is None or ticket is None or row["pending"] != ticket:
         return {"state": "superseded"}
@@ -1597,13 +1644,18 @@ def commit_slot(
                     actual_base_revision,
                     recovery=project_file_recovery,
                 )
+                # 编辑轴这次没被采纳**不等于**正文不属于这个项目：归属与归属对应的 revision
+                # 仍然要记（它决定这份槽位下次归谁、以及 `project_file` 视图的 known）。
+                # 以前在这里整段 return，于是正文写成了、`binding_view` 却是 None，
+                # `commit_project_layout` 根本不会被调用，项目的 target 永远停在旧版：
+                # 下一次保存带着旧基线撞自己刚写下的那份（2026-12-01 CI：agent-merge）。
+                # 轴不采纳时下面只跳过轴字段，不跳过 ownership。
                 if project_file_state != "accepted":
-                    return {
-                        "owner": "skipped",
-                        "promoted": False,
-                        "project_file": {"state": project_file_state},
-                    }
-            binding_row = _project_file_row(state, key, doc_id, create=has_edit)
+                    binding_row = None
+                else:
+                    binding_row = _project_file_row(state, key, doc_id, create=True)
+            else:
+                binding_row = _project_file_row(state, key, doc_id)
         owners_ = state["owners"]
         revisions = state["owner_revisions"]
         changed = False

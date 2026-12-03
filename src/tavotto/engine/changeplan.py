@@ -2870,13 +2870,15 @@ def _structured(
     max_output_tokens: int = MODEL_MAX_OUTPUT_TOKENS,
     images: list | None = None,
     images_sent: list | None = None,
+    images_unseen: list | None = None,
 ) -> dict:
     """方案类调用共用的一次无工具结构化调用 → 已过 `validate` 的 dict；失败抛 `PlanFailure(稳定码)`。
     连接与型号用用户在输入框选的那条（没选 = 旧的挑法）。
 
     `images`（ADR 0223 §3.6 的「看」）：随用户消息发给**用户自己连的模型**的图片，只在这次请求里。**订阅登录（CLI）连接与确定看不了图的型号**
     （`ai_attachments.known_text_only`）不发、照常无图调用；带图的请求被服务端明确拒了（`refused` / 4xx，不含限流与超时）就**静默无图重发一次**（超时、断网、5xx 不重发），不报错卡住用户。
-    `images_sent` 是调用方给的空列表：**只有带图的那次请求真的回了合格结果**才往里放 `True`（上面几种退路一律不放）。"""
+    `images_sent` 是调用方给的空列表：**只有带图的那次请求真的回了合格结果**才往里放 `True`（上面几种退路一律不放）。
+    `images_unseen`（可缺省的空列表）：图**没能**给到模型时放一个原因：`"unsupported"`（订阅登录 / 确定不收图的型号，根本没发）或 `"rejected"`（服务端拒了带图请求、已无图重发）。"""
     sel = selection or {}
     if sel.get("connection"):
         conn, reason, detail = _RESOLVE(
@@ -2889,6 +2891,8 @@ def _structured(
     cli = ai_structured.is_cli_conn(conn)
     if images and (cli or ai_attachments.known_text_only(conn.get("model"))):
         images = None
+        if images_unseen is not None:
+            images_unseen.append("unsupported")
 
     def call(imgs: list | None):
         return _CALL(
@@ -2909,9 +2913,9 @@ def _structured(
     if images and res.ok and images_sent is not None:
         images_sent.append(True)
     elif images and not res.ok and _image_rejected(res):
-        res = call(
-            None
-        )  # 端点不收图（或拒了这次带图的请求）：静默改发无图版本，不报错、不算「发过图」
+        res = call(None)  # 服务端明确拒了这次带图的请求：静默改发无图版本，不报错、不算「发过图」
+        if images_unseen is not None:
+            images_unseen.append("rejected")
     if not res.ok or not isinstance(res.value, dict):
         raise PlanFailure(
             MODEL_FAILURE_CODES.get(res.reason, "change_plan_model_failed"), res.detail
@@ -3006,10 +3010,15 @@ def ask_model(
 
 
 def _validate_vector_ops(
-    obj: dict, canvas: dict, instruction: str, measure, locale: str | None = None
+    obj: dict,
+    canvas: dict,
+    instruction: str,
+    measure,
+    locale: str | None = None,
+    reference: bool = False,
 ) -> dict:
     vectormeasure.new_pass(measure)  # 模型答题期间数据可能变了：干跑重新取输入状态，不沿用答题前的
-    return vectorplan.validate_ops(obj, canvas, instruction, measure, locale)
+    return vectorplan.validate_ops(obj, canvas, instruction, measure, locale, reference)
 
 
 def _mechanism_catalog() -> str | None:
@@ -3031,12 +3040,16 @@ def ask_vector_edits(
     review: str | None = None,
     images: list | None = None,
     images_sent: list | None = None,
+    images_unseen: list | None = None,
+    reference: bool = False,
 ) -> dict:
     """改图助手改 / 加画布矢量对象（ADR 0212 第 6 期、0208 第 ③ 期）：问一次模型 → `{ops, unhandled, unmeasured, scene_fingerprint}`
     （ops 已逐条过 `apply_ops` 干跑，不合格的进 `unhandled`）；失败抛 `PlanFailure(稳定码)`。`canvas` 是前端给的内存画布，不读盘。
     `measure`（桌面量子图的函数，带缓存与时限）给了就先量一遍子图、把量过的场景放进提示，让模型能把标注锚在数据点 / 图内元素上。
     `review` / `images` / `images_sent`：画-看-改闭环的「看图修正」那一轮（`drawingreview`，ADR 0223 §3.6）：`review` 是接在用户内容后的一段
-    （第一版补丁 + 核对事实）、`images` 是改后画布的截图；语义见 `_structured`。不给 = 与以前逐字相同。"""
+    （第一版补丁 + 核对事实）、`images` 是改后画布的截图；语义见 `_structured`。不给 = 与以前逐字相同。
+    `reference`（ADR 0223 §四，参考图复刻）：这次附了参考图（`images` 里就是它；第二轮是「参考图 | 改后截图」对照图）——提示词多一段「先写结构清单 `outline`」的说明，
+    回包多 `outline` / `coverage`（形状核对过的；写得不对只丢掉那一项，不拖垮整个方案）。"""
     if measured is None and measure is not None:
         measured = vectorplan.measure_scene(canvas, measure)
     system, user = vectorplan.build_prompt(
@@ -3048,16 +3061,19 @@ def ask_vector_edits(
         measured=measured,
         catalog=_mechanism_catalog(),
     )
+    if reference and not review:
+        user = f"{user}\n{vectorplan.reference_block()}"
     if review:
         user = f"{user}\n{review}"
     out = _structured(
         system,
         user,
-        lambda obj: _validate_vector_ops(obj, canvas, instruction, measure, locale),
+        lambda obj: _validate_vector_ops(obj, canvas, instruction, measure, locale, reference),
         selection,
         max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
         images=images,
         images_sent=images_sent,
+        images_unseen=images_unseen,
     )
     return out
 

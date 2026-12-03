@@ -175,6 +175,7 @@ export const KNOWN_NOTHING_REASONS: readonly string[] = [
   'matrix_unsupported',
   'no_renderable_family',
   'all_candidates_rejected',
+  'too_few_points',
   'candidate_template_unsupported',
   'candidate_render_failed',
   'candidate_timeout',
@@ -194,3 +195,5 @@ export function peakNumber(n: number | null | undefined, lng: string): string | 
   if (abs >= 10_000) return new Intl.NumberFormat(lng, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
   return new Intl.NumberFormat(lng, abs >= 100 ? { maximumFractionDigits: 0 } : { maximumSignificantDigits: 3 }).format(n)
 }
+/** 依据 / 「没有可画的」那句话后面接「指定的横轴未采用」说明的分隔：中文句号后直接接，其余语言空一格 */
+export const noteJoin = (lang: string): string => (lang.startsWith('zh') ? '' : ' ')

@@ -128,7 +128,8 @@ How to work:
 3. run_python on a prefix first (sample_bytes), fix errors, then call check. check runs the script on the whole file
    and verifies the contract. When it passes and the script is complete, call finish with a short summary in the
    language of the user's request (what the table contains, what was dropped and why) and with `plot`: which columns
-   of your output table answer the request (y, x, group; exact header names). Failed checks let you fix and retry;
+   of your output table answer the request (y, x, group; exact header names), and for `x` whether it is an
+   "ordered" sequence (time step, dose, position) or a "measure" taken per row (one row per atom / sample). Failed checks let you fix and retry;
    check and finish share a small number of calls.
 
 If you cannot make the table without the user (see ask_user), ask instead of guessing or giving up. Never end a turn
@@ -887,11 +888,16 @@ class DataPrepareToolset:
                             "description": "Optional. Which columns of YOUR OUTPUT TABLE to draw by default, using the "
                             "exact header names you wrote: `y` = the measured column(s) (same unit; at most 8), `x` = the "
                             "column for the horizontal axis (time, dose, position ...) or null, `group` = the column to "
-                            "colour / compare by or null. A suggestion only; the user can change it.",
+                            'colour / compare by or null. `x_kind` (only with `x`): "ordered" when the x values are a sequence the points '
+                            "follow (one row per time step / dose level / scan position: connecting the points means something), "
+                            '"measure" when x is itself a value measured for each row (one row per atom / per sample / per '
+                            "particle: a coordinate or another property; the points should be drawn as a scatter). Leave it out "
+                            "when unsure. A suggestion only; the user can change it.",
                             "properties": {
                                 "y": {"type": "array", "items": {"type": "string"}},
                                 "x": {"type": ["string", "null"]},
                                 "group": {"type": ["string", "null"]},
+                                "x_kind": {"type": "string", "enum": ["ordered", "measure"]},
                             },
                         },
                     },

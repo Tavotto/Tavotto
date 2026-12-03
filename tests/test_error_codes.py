@@ -544,6 +544,9 @@ USER_VISIBLE_CODES = {
     "facet_limit_exceeded": set(),
     "group_limit_exceeded": set(),
     "coord_not_allowed": set(),
+    # 数据出图 v2（ADR 0178 修订 2026-12-02）：关系图横轴整列同值；点名的横轴（编号列 / 常数列）没被采用
+    "x_single_valued": set(),
+    "x_not_usable": set(),
     "bar_before_raw_points": set(),
     "duplicate_candidate": set(),
     "too_many_candidates": set(),

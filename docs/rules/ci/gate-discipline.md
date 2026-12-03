@@ -59,7 +59,7 @@ order: 20
   归还焦点又把气泡打开，鼠标点开必现、键盘打开不现，加个 await 能让用例绿，缺陷原样留在产品里（#311、#315）；
   2026-11-02 合并组红在与本 PR 无关的桌面壳握手超时用例（实为 spawn 失败），一分钟内重新入队、没记 issue（#1603）。
   2026-11-11 合并组除两个 Gate 外全是 cancelled，被当成机器故障连排两次；
-  快速失败下先红的腿自己也显示 cancelled，Gate summary 的 `root_failures` 早已点名 posix-e2e 里一条钉旧行为的用例，check-run 注解里也有「本腿失败」（#1828）；同日另一 PR 的 summary `root_failures` 为空、被踢四次，要按 completedAt 找最早结束的非 success 腿、看它注解里有没有「本腿失败，merge_group 快速失败」（#1846）。2026-11-16 合并组 backend-fast / backend-platforms / windows-exe-smoke 全显示 cancelled，被判成队列侧取消；真红的是一条腿 pytest 步骤（step 结论 failure、job 结论被覆写成 cancelled），聚合判定 JSON 的 `root_failures` 早已点名（#1940）。2026-11-18 至 19 日，`windows-exe-smoke (1)` 的 `coding-agents.spec.ts` 一天踢出合并队列 8 次以上，各 PR 重排即过、前一晚复盘记为「待查，未归因」；读出根因（能力接口 1 秒内刷新多次、重挂载视图把「高级」收回）后一个测试侧 PR 就止住了（#2059）。2026-11-24 合并组几十个 job 同秒 cancelled、只有两个聚合门红，被当成 GitHub 侧整轮取消原样重排；真红藏在 Windows 分片一个 cancelled job 的 pytest 步骤里（golden 浮点末位跨平台不同），同一个 PR 又被踢一次（#2140）。2026-11-27、2026-11-28 同一个错又四次：按 `jobs[].conclusion == "failure"` 筛只剩两道聚合门，就报「整组被外部取消、没有真红」；真红都在显示 cancelled 的 job 的步骤里——打包版 e2e 分片的 Playwright 步骤、Windows 后端分片的 pytest 步骤（收尾门禁抓到没退出的非 daemon 线程）（#2327、#2333、#2367、#2380）。判被踢原因一律按 `steps[].conclusion` 筛，不先按 job 结论过滤。
+  快速失败下先红的腿自己也显示 cancelled，Gate summary 的 `root_failures` 早已点名 posix-e2e 里一条钉旧行为的用例，check-run 注解里也有「本腿失败」（#1828）；同日另一 PR 的 summary `root_failures` 为空、被踢四次，要按 completedAt 找最早结束的非 success 腿、看它注解里有没有「本腿失败，merge_group 快速失败」（#1846）。2026-11-16 合并组 backend-fast / backend-platforms / windows-exe-smoke 全显示 cancelled，被判成队列侧取消；真红的是一条腿 pytest 步骤（step 结论 failure、job 结论被覆写成 cancelled），聚合判定 JSON 的 `root_failures` 早已点名（#1940）。2026-11-18 至 19 日，`windows-exe-smoke (1)` 的 `coding-agents.spec.ts` 一天踢出合并队列 8 次以上，各 PR 重排即过、前一晚复盘记为「待查，未归因」；读出根因（能力接口 1 秒内刷新多次、重挂载视图把「高级」收回）后一个测试侧 PR 就止住了（#2059）。2026-11-24 合并组几十个 job 同秒 cancelled、只有两个聚合门红，被当成 GitHub 侧整轮取消原样重排；真红藏在 Windows 分片一个 cancelled job 的 pytest 步骤里（golden 浮点末位跨平台不同），同一个 PR 又被踢一次（#2140）。2026-11-27、2026-11-28 同一个错又四次：按 `jobs[].conclusion == "failure"` 筛只剩两道聚合门，就报「整组被外部取消、没有真红」；真红都在显示 cancelled 的 job 的步骤里——打包版 e2e 分片的 Playwright 步骤、Windows 后端分片的 pytest 步骤（收尾门禁抓到没退出的非 daemon 线程）（#2327、#2333、#2367、#2380）。判被踢原因一律按 `steps[].conclusion` 筛，不先按 job 结论过滤。2026-12-02 又一次：56 个 cancelled 加两道聚合门红、fast gate 的 `root_failures` 为空，被判成平台取消并原样重排；真红是 Windows 分片 pytest 两条失败（#2504）。2026-12-03 同形：判成队列重建导致取消，真红在 macOS 分片的 pytest 步骤（#2522）。2026-12-02 首页 e2e 在默认开关翻转后不稳，先加了「等换版落定」的等待让用例绿，用户看得见的首次启动换版跳动留在产品里，另开 PR 才修掉（#2479、#2523）。
 - **并发、进度与「正忙」用例用栅栏或事件摆出时序，别断言墙钟上限、别靠 sleep 或后台线程采样（错题本 L-177 升级，2026-11-27）。**
   顺序用 `threading.Barrier` / `Event` / hold 放行或假时钟钉住；往下走之前等前提显式成立（真进了 build、拿到锁、请求在途）；
   工作线程里的异常带回主线程断言为空；超时只作防挂死且放宽；采样断言改读服务端记下的阶段序列；测某一道限额时把别的限额调开。
@@ -70,7 +70,7 @@ order: 20
 - **入队前验按队列次序累积 merge 出的树，不只是自己的分支（错题本 L-113 升级，2026-11-27）。** 改过回退顺序、夹具默认值、golden 或共享文档体积的 PR，
   把已在队列里、碰同一批 spec / golden / 文件的 PR 依次 merge 后本地跑那几条。为什么：并行 PR 的 hunk 原样插进重排后的文件，两两验过不等于组合验过（#175、#177、#186）；
   11-22 两个 PR 各给根 AGENTS.md 加一段，叠加后超体积上限（#2105）；2026-11-25 分支基点没跟上改了夹具元素框缺省的 PR，preflight golden 过期，三条腿红（#2195）；
-  2026-11-26 新加的脚本方案卡与刚合入的「连接不适用就落回改脚本」e2e 组合冲突，各自 CI 都绿（#2202 与 #2240）。看护：只靠人记。
+  2026-11-26 新加的脚本方案卡与刚合入的「连接不适用就落回改脚本」e2e 组合冲突，各自 CI 都绿（#2202 与 #2240）。2026-12-02 一个 PR 给修复提示加了新形状，刚合入的另一个 PR 加了「形状闭集须覆盖提示表」的用例，组合后后端分片在三个 Python 版本与 Windows 上齐红，连坐排在后面的两个 PR（#2480 与 #2483）。看护：只靠人记。
 - **叫 Codex 前先看 risk 标签、数这个 PR 上已叫过几次，超出档位预算就只回线程（错题本 L-183 升级，2026-12-01）。** 预算按档给
   （`docs/ci/pr-review-tiers.md`）：中档一次完整评审，只有修了 P1 且改了控制流才另给一次定向复核；高档一次完整评审加最多一次定向复核。
   中档修完 P2 直接回线程，不再叫。叫之前先读标签、数这个 PR 上自己发过的 `@codex` 评论。为什么：2026-11-22 一个高档 PR 先后五次裸叫

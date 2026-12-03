@@ -470,6 +470,8 @@ interval / trajectories / dose_response / profile）。批次 2 / 3 在本 PR �
 
 **G-052（同一个 x 有重复观测时不逐点连线）**：规则一直有——`line_duplicate_x_unconfirmed`（逐点连线按「分组 + x」查重复，没有确认的个体编号就剔除，只剩汇总线 + 误差带 + 原始点）。核对考卷 P09A / P09B / P10B / P08A 与 N03、P04B：P09B 的候选是 `line_band`、`scatter_fit`，`line_points` 在 `dropped`；没有需要改的代码，只补了看护。
 
+**另一个来源（2026-12-03）**：「让 AI 整理数据」收尾时模型也能在 `finish(plot)` 里用 `x_kind: "measure"` 说明横轴是测量值，转成同一个 `answers.x_measure`，见 [0215](0215-data-figure-model-written-scripts.md) 2026-12-03 修订；规则自己不猜，这里的结论不变。
+
 **前端依赖（必须另做）**：现有前端（`web/src/lib/dataUnderstanding.ts`，origin/main 与 d2f-roles-ui 一致）的 `suggestionFrom` 只拷 `x` / `y` / `group` 三个键，`diffSuggestion` 在三项无差别时返回 null 不再出候选——P03B、P04B、N03、H01 正好是模型与规则的 x / y 一致、只有角色不同。所以本修订在**产品里还没有效果**：旧前端不会出错（多出的键被忽略），但要前端把 `answers.x_measure` 并回 `propose` 才生效（建议 `Suggestion` 多带这一个键，「与当前 `answers.x_measure` 不同」算一处差别，且不计入「用户动过下拉」）。
 
 **度量**（`scripts/dev/data_figure_bench.py --suite recommend --arm rules [--ideal-roles]`；`--ideal-roles` 把标准答案里每列的角色当「理想模型」走真的 `interpret` 回放，只打印、不写回）：
@@ -893,6 +895,50 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 *更正记录*：我第一次向他解释 A / B 时把范围说成「连了 Key 的用户」，漏了订阅命令行这一档；冒烟发现后如实告知并请他重定，才有上面的 B2。
 **后续**：合入并发版后同步官网隐私页（默认状态与这段外发说明）。
 
+## 修订（2026-12-03）：纵轴标题与类别刻度不截断、不重叠（`ai_data_figure.shared_axis_label`、`ai_data_template.fit_ylabels` / `fit_category_ticks` / `ticks_touch`）
+
+**起因**（合成表复现，纯版面问题，不碰任何判据）：① 三条同单位的趋势线（`temperature_K`、`carbon_temperature_K`、`titanium_temperature_K`）画在一根轴上时，纵轴标题是把各列的轴标题用 `, ` 连起来竖排，比图还长，两头被截掉，而图例里本来就写着每条线的名字；② 比较类图类别多、各类 n 不同时，刻度文字是「类别名 + 换行 + `(n = k)`」，12 个这样的名字横着摆全叠在一起。#2413 给排序图做过防重叠，但那段只写在排序配方（`_is_ranked`）的脚本里。`ai_data_recipe.py` 没有改：哪些图、什么顺序、能不能画，一个字节不变。
+
+**A. 纵轴标题**（只有趋势族有多条纵轴；每一档只在上一档不适用时才用）：
+1. **共用量名 + 单位**（`adf.shared_axis_label`，生成脚本时在父进程算，写进 `YLABEL` 字面量，脚本里没有新代码）：几条纵轴的 `unit_key` 相同且非空、每列都认得出单一单位（复合单位不拆，与轴标题一致），且列名去掉单位后有共同的结尾词（先）或开头词（后；整词、按 `_` / 空格切，至少 3 个字符、不全是数字）时，标题是「共同部分 (单位)」，如 `temperature (K)`。图例仍逐条写名字。
+2. **逐列罗列，放得下才一行**（`fit_ylabels`，在公共模块里）：没有共同的词、没有单位或单位认不出时仍是 `列 A, 列 B, 列 C`。「放不下」的基准是**坐标区高度**（评审后改，原先只看画布）：竖排的标题比坐标区高 5% 以上（共用 y 的几个子图取最矮的那个），或伸出了画布；放得下一个字不改。放不下：在逗号处折成 2–3 行（不拆列名），仍放不下按 0.5 pt 往下退字号。
+3. **单条纵轴、列名很长**：同一个函数，在 `_`、再在空格处折成 2–4 行（不拆「(单位)」），再退字号。
+折行取**各行字数最均衡**的断法（各行字数平方和最小）；多行（2 行及以上）竖排标题的行距设 1.18，单行不设（与改前逐像素一致）。折行都从原文重来，所以刻度转向让坐标区变矮之后会再量一次。
+字号下限：纵轴标题取 max(期刊字号下限, 6 pt)（没有期刊规范时 6 pt；刻度类别名的下限仍是 5 pt 与期刊下限取大）。退到下限仍比坐标区长就保持下限、允许略超坐标区，但伸出画布的继续退（不低于 3 pt），绝不截断。不同单位的列本来就画不到一根轴上（`multi_y_ok`：认得出的单位至多一种），所以「单位不同」的罗列在实际中出现在「没有单位 / 同单位但没有共同量名」的列上。
+
+**B. 类别刻度**（`fit_category_ticks`，所有「固定位置 + 写死文字」的横轴类别：points_mean、box、bar、bar_err、points_err、排序图……共用这一份，原来写在排序图脚本里的那段已删，不留第二份）：先画、量相邻两个名字，**相碰才动**，不碰的图一个字不改、也不多一次 `tight_layout`。量法（`ticks_touch`）：横着摆的，间距不足三分之一个行高就算碰（行高按单行算，带 `(n = k)` 的两行名字不因为行数多而加大留白）；斜放 / 竖放的外接框天然相交，改量相邻两行字之间垂直于字的距离 = 刻度步长 × sin 转角，够不够文字的高度。分面时所有格一起判、一起动（同一个转角、同一个字号、同样并不并 n），不会一格转了一格没转。相碰时依次：① 转——不多于 12 个斜放 45°（右对齐、绕锚点，顶端对齐锚点），更多的竖放，并把字号收到「一个类别的宽度放得下一行字」（排序图原有的公式）；② 带第二行 `(n = k)` 的把 n 并到名字同一行（如 `control (n = 12)`），并行后相邻名字的净空不足半个字高时再退至多 1 pt；③ 还相碰就一次 0.5 pt 往下退字号，不低于下限；④ 不多于 12 个的、斜放退到下限仍相碰，才改竖放。**转了不等于缩字号**：不相碰就保持原字号。转过之后（评审后加）：斜放的名字顶端（外接框）离轴线至少 2.5 pt——量到不够就调 x 刻度的 `pad`，不写死——并整体向右挪 0.25 个字号，让末端对准刻度线（原先竖直居中，顶端离轴线只有约 0.8 pt、视觉上挂在刻度线左边）；坐标区高度不足图高 45% 时优先退标签字号（不低于下限）。这些只在「旋转了」时生效，没转的图不动。**排序图同样受益**，所以排序图不再与改前逐像素相同（原来也贴线）。
+数值轴（自动定位器）不动，它们相碰仍由 `fit_fonts` 退字号处理。
+
+**与 `fit_fonts` 的先后**：`fit_fonts(fig, floor)` 本来就是每个脚本的收尾一步，两个新函数从它内部调用，所以脚本里的调用文本不变（`tp.fit_fonts(fig)` / `tp.fit_fonts(fig, 5.0)`）。顺序：摆图例（图例挪到图外会改坐标区宽度）→ `fit_ylabels`（折行会加宽左边距，所以先于刻度；动了就 `tight_layout`）→ `fit_category_ticks`（动了就 `tight_layout`，让出旋转后的高度）→ 原来的「按类退字号」循环。循环里「刻度相碰」的判断对斜放 / 竖放的刻度改按行距量（`ticks_touch`），否则旋转后的外接框总是相交、整类刻度会被无谓地退到下限。这样旋转 / 折行靠版面解决、字号是最后一步，两者不打架；期刊字号下限在两处都不被突破。
+
+**对脚本文本 / 钉值的影响**：生成脚本自己（公共模块之外）只在两处变——多条纵轴同单位有共同量名时 `YLABEL` 字面量不同；**排序图**脚本不再内联防重叠那段（行为由公共函数接手；转角与相碰判定不变，但字号公式改在最终布局上量，旋转的名字另有顶端净空与对齐，所以排序图的画面与改前不同，属预期改善）。4 个短名字这类放得下的比较图，脚本文本与改动前逐字相同。公共模块多了 `ticks_touch` / `fit_category_ticks` / `fit_ylabels` 三个函数并改了 `fit_fonts`，所以**每个**脚本 import 的公共模块文件名（内容寻址）都变了：`PINNED_RUNTIME_NAME` 与几处按文件名 / 源码钉死的用例随之更新，原因都是「公共模块多了一个函数」，图不变（视觉回归见 PR 说明：不相碰、放得下的图逐像素相同）。公共模块仍只用标准库与传进来的 `fig`，不 import Tavotto 的任何东西，脚本脱离 Tavotto 照常运行。
+
+**没做**：G-049 说长类别名更宜横向条形——那是换图类（改判据与推荐），不在这次范围；类别名超过 30 个、或转 / 并 / 缩之后仍放不下时只做到字号下限，不省略、不隔一个标一个；横轴标题（`xlabel`）过长不在这次范围；比较类图的类别列至多 12 个水平，更多类别只有排序图能到 30 个。
+
+
+## 修订（2026-12-02）：常数列不当横轴、少于 3 个点先说明（`ai_data_recipe.single_valued` / `MIN_POINTS`、`ai_data_figure.constant_columns`、`ai_data_propose.dropped_entry`）
+
+**起因**：用真实科研文件做的一次评测里出了两类错图（下面都用合成表复现，不涉及任何真实文件）。① 一张分子动力学式的表 `timestep, atom_id, atom_type, charge, fx, fy, fz, force_magnitude`（`timestep` 整列同值），模型建议 `x = atom_id`；`atom_id` 因 `id_like` 不在横轴候选里，`picks.x` 被**静默忽略**，随后宽表首列 `wide_x = cols[0]` 不查是不是常数就被当了横轴，关系族（散点 / 散点加拟合线）又没有「横轴至少 2 个不同取值」的判据，画成一条竖线；只有大表退路 `_large_fallback_x` 排除常数列。② 整理结果只有 1 行时推荐散点 / ECDF，图上只有一个点：箱线 / 直方 / 拟合 / 趋势各有最少点数，散点、ECDF、单组点图、比较类没有；准则 G-068（少于 3 个点先建议文字 / 表格，用户仍要画就画并标数值）没有落成判据。维护者 2026-12-02 对两条建议回「这些都按建议做」。
+
+**常数列不当横轴**（准则 G-018 / G-038）：
+* **事实**：`DataSummary.constant`（`ai_data_figure.constant_columns`，大表在 `_scan_summary` 里用精确最小 / 最大与至多两个不同日期）——数值列（含夹着少量文字的）的有限数值格、或日期列的日期格**恰好 1 个不同取值**；缺失 / NaN / 文字格不算取值，一个有限取值都没有的列不算。不进 `to_dict`（对外响应逐字不变）；`stack_view` 转换后清空；不碰任何生成脚本用的运行时函数（`RUNTIME_FUNCTIONS` 没变）。
+* **谓词只有一个**：`ai_data_recipe.single_valued(s, col)`。横轴候选 `xs` 与宽表首列 `wide_x`（`_resolve_roles_raw`）、关系图资格（`validate_recipe`）、大表退路 `_large_fallback_x`（原来的 `lo < hi` 换成它，日期列同理）都读它。宽表首列是常数时它仍不是 y 的系列（y 的挑法照旧只看 `wide_first`），只是不当横轴；于是首列常数的宽表自然落到比较 / 分布类备选，不报错。
+* **关系图资格**：新稳定码 `x_single_valued`（归 `relationship` 族的 `rejects`）——横轴是 `single_valued` 的散点 / 散点加拟合线配方过不了 `validate_recipe`（结构事实，不需要行数据，大表也判）。趋势族不加新码：它的「不同横轴取值至少 `MIN_X_TREND`（3）个」（`trend_too_few_x`）已经覆盖 0 / 1 / 2 个，不重复报第二个码。判的是整张表这一列的取值；**不**按每个（分组, 分面）取最小——某组只有一个点的正常分组散点不在这条里，也不去判「x 有取值、但只落在 y 缺失的行上」这种更窄的情形。
+* **点名的横轴没被采用要说明**：`picks.x`（`answers.x`，含模型 `finish(plot=…)` 的建议经 `suggested_answers` 换算进来的）是编号列（`id_like`，原因 `id_like`）或常数列（原因 `single_valued`）时，`default_candidates` 在 `dropped` 里加一项新码 `x_not_usable`（`Problem.detail` = `<原因>:<列名>`）；响应的 `dropped[]` 里这一项多带 `params: {column, why}`，别的条目仍只有 `reason_code`。只对 `picks.x` 点名记，话里按词点名（`hint`）不记（那样会让 `_large_fallback_x`「每条被拒原因都是大表限制」的前提多出一条）。`"none"` / `"unsure"` 不算点名。**让用户看得到**：前端把 `x_not_usable` 记在草稿里（`xNotes`），有备选时接在备选下面现有的「依据」那一行（`data-candidate-basis`）最后——「指定的横轴「{{column}}」未采用：编号列不能作为横轴。」/「…：该列只有一个取值。」（英文 `The requested x axis "{{column}}" was not used: an ID column cannot serve as the x axis.` / `…: the column holds a single value.`）；没有备选（`nothing`）时接在「没有可画的」原因那句话后面，同一处文字。不新增界面元素；列名是用户自己表里的，只显示在本机界面，不进遥测 / 日志。`errors:backend.x_not_usable` 仍登记（`REJECTIONS` 里的码必须有两种语言的文案，`test_error_codes` 看护）。
+
+**少于 3 个点先说明**（G-068）：
+* **口径**：`ai_data_recipe.MIN_POINTS = 3`。**主语是选中这张表的数据行数**（`row_count` / `len(rows)`：表头之后、去掉纯空行的行；合画是拼好那张表的总行数），整张表 `< 3` 行就不出备选。不看某一列去掉缺失后还剩几个（3 行里纵轴只有 1 个有效值不在这条判据里），不看分组数。门放在 `default_candidates` 里「列角色挑不出（`no_numeric_column` 等原因码）」之后、「要问选择题」之前：本来就画不了的表仍报原来的原因（否则「仍要画」是死路），只有一两行的表也不先被问一道题再被告知画不了。**已汇总的表让路**：每一行是一个汇总（均值 ± 误差，对照 / 处理两组各一行是最常见的图之一），背后是许多观测，不是「只有 N 个数据点」。表被 `_summarised_shape` 认定为已汇总形状（配得上的误差列、每个位置恰好一行）且至少 2 行时，这道门不拦，照常出带误差线的备选；`_summarised_shape` / `_one_row_per_cell` / 误差列校验 / `paired_error` 一个字没动，门只是在它成立时让路。其余仍拦：1 行的任何表（含 1 行汇总表：一组没有可比的第二组）、2 行的原始观测、2 行的排序表、2 行但误差列过不了 `_summarised_shape` 的表。
+* **响应**：`{"kind": "nothing", "reasons": ["too_few_points"], "params": {"n": N}}`；新码 `too_few_points` 进 `NOTHING_REASONS`（前端文案 `ai:dataFigureV2.reason.too_few_points`）。
+* **仍要画**：闭集回答 `answers.few_points == "draw"`（`parse_answers` 只认 `draw`，别的值丢弃）→ `confirmed_from` 放进 `picks` → 只放开「少于 3 行」这一条，别的判据一个不放宽（拟合线每组 ≥ 6、箱线每组 ≥ 5、直方图 / 密度每组 ≥ 10、趋势 ≥ 3 个不同横轴……）；不算接管列角色（不进 `_user_took_over`，与 `purpose` / `error` 同理），进幂等键。响应多一项 `few_points: {"n": N}`，备选的 `facts.rows` / `drawn` 是真实点数。1 行的表加上 A 之后每个数值列都是常数，没有横轴可用，备选只会是单列的分布类（如 ECDF）；2 行的表照常能出散点。
+* **前端（最小接线）**：`nothing` 且原因码是 `too_few_points` 时，数据页现有的「没有可画的」位置显示「该表只有 {{n}} 个数据点，不足以绘图。」，同一行里一个行内文字按钮「仍然绘图」（英文 `Draw anyway`；与大文件读表那行的「取消」同一种行内文字按钮，没有底色块 / 图标 / 横幅）；点了带 `answers.few_points = "draw"` 与 `understand: false`（不为这样的表多发一次「读懂数据」的模型出站）重出候选。N 取自响应的 `params.n`，随草稿一起记住（`nothingN`）；批量各画一张里这一句同样用 N。
+
+**评审后补两处**：① 点名的横轴被拒的说明由 `ai_data_propose` 这一层统一判（`ai_data_recipe.x_rejection`，在自动补默认答案的几轮之前记下 `answers.x` 点名的是什么），出备选 / 出题（`kind: "ask"` 的响应也带 `dropped`）/ `nothing` 都挂上，规则那一轮自己发现的同一条在 propose 层去重，只出现一次；懒模式不出题，所以前端看到的是备选下面「依据」那一行或 `nothing` 那句话。非懒模式的第二次请求里 `answers.x` 已被用户的回答覆盖，说明只在第一次（出题）的响应里。② 常数判定以**套用用户已确认的文字格规则之后实际会画的值**为准：`DataSummary.constant` 只记纯数值 / 日期列（夹着文字格的列不表态），`constant_with_cells` 对带规则的 mixed 列按 `apply_cells` 之后的值现算（`extract` 可能让原始值只有一个的列有两个取值，`skip` 可能让它只剩一个）；`default_candidates` 与 `validate_recipe` 都先过它；大表没有行数据，带规则的 mixed 列一律不算常数（保守）。
+
+**对应准则**：G-018（折线 / 关系只用于有序、有变化的横轴）、G-038（横轴要能区分各个点）、G-068（少于 3 个点先建议文字 / 表格，仍要画就画并标数值）。
+
+**对推荐考卷的影响**（`scripts/dev/data_figure_bench.py --suite recommend --arm rules`，41 条）：改前后输出逐行相同，第一名命中 30/41 → 30/41，任一备选命中、违规推荐 / 出现数都不变；`recommend_cases.json` / `roles_cases.json` 的答案、各类最少点数阈值一个字没改。新增用例：`tests/test_ai_data_x_constant.py`、`tests/test_ai_data_few_points.py`、前端 `web/src/components/datastudio/dataFewPoints.test.tsx`。
+
+**没做**：趋势图的新码（已有 `trend_too_few_x`）；「横轴只落在 y 缺失的行上」的细判；按「去掉缺失后实际能画的点」算点数（口径是整表行数，见上）；行内按钮的真页面截图 / 真机评审（交维护者看）。
 ## 修订（2026-12-03）：分组水平很多时按子集画，用户可选（`ai_data_figure.many_levels` / `level_stats` / `apply_group_keep`、`FigureRecipe.keep_column` / `keep_levels`、`answers.group_keep`、响应 `group_levels`）
 
 **起因**：一张合成的长表（`step, species, molecule_count`：100 步 × 17 个物种，每个物种一条随步数变化的曲线）被点名按 `species` 分组时，`ai_data_figure.MAX_GROUP_LEVELS`（12）让这一列连水平名都没记住，`suggested_answers` 把分组静默丢掉，17 个物种混成一条带状图，响应里没有任何说明；9–12 个水平的分组列则被 `group_limit_exceeded`（颜色上限 8）剔掉趋势 / 关系 / ECDF，只剩把它当类别横轴的比较图，说明里不指出是哪一列、几个水平。违反的准则：G-021（颜色约 8 种）、G-055（没画的要说清）、G-029。

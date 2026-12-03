@@ -501,6 +501,8 @@ export default interface Resources {
         "skippedOther": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
         "xAlso": "横轴有 {{x}} 个不同取值",
+        "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
+        "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
         "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值"
       },
       "batch": {
@@ -677,6 +679,7 @@ export default interface Resources {
         "unsureTitle": "没认准，先不用"
       },
       "nothing": {
+        "drawAnyway": "仍然绘图",
         "generic": "这张表没能画出图。"
       },
       "option": {
@@ -803,6 +806,7 @@ export default interface Resources {
         "stem_taken": "这个图名刚被占用了，请再试一次。",
         "table_not_found": "找不到你选的那张表。",
         "target_exists": "同名脚本已经存在，没有覆盖它。",
+        "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
         "value_column_mixed": "数值列里混着文字（比如「<0.1」），先整理一下再画。"
       },
       "redraw": {
@@ -5318,7 +5322,9 @@ export default interface Resources {
       "write_back_persist_failed": "无法写回：写回前的准备失败（{{reason}}）。原文件未做任何改动，请检查文件是否可读、磁盘空间与目录权限后重试。",
       "write_back_warnings": "无法写回：重放时出现了警告。",
       "write_failed": "无法写入磁盘。本机副本仍在，可重试：{{reason}}",
-      "write_outside_roots": "脚本想写已授权工作区之外的位置，所以这次没有运行完。请改成写到项目内，或在 Tavotto 窗口里自己运行这个脚本。"
+      "write_outside_roots": "脚本想写已授权工作区之外的位置，所以这次没有运行完。请改成写到项目内，或在 Tavotto 窗口里自己运行这个脚本。",
+      "x_not_usable": "指定的横轴没有采用：编号列和整列取值相同的列都不能当横轴。",
+      "x_single_valued": "横轴整列只有一个取值，点会落在一条竖线上，画不成散点图。"
     },
     "engine": {
       "apply": "应用",

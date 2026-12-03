@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { basisOf, groupBasisOf, joinBasisSentences, type BasisSentence } from '@/lib/dataBasis'
 import type { AiDataGroupLevels, AiDataPreparedInfo } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
-import { reducedNumbers } from '@/lib/dataFigure'
+import { noteJoin, reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
 import { FigureThumb } from './FigureThumb'
 
@@ -92,6 +92,7 @@ export function CandidateStage({
   purposeCode,
   prepared,
   groupLevels,
+  xNotes,
 }: {
   /** 当前看图目的（响应的 `purpose.code`）：「你选的是……」那句要写它的文案 */
   purposeCode?: string | null
@@ -112,6 +113,8 @@ export function CandidateStage({
   prepared?: AiDataPreparedInfo | null
   /** 响应的 `group_levels`：分组列水平很多时，用了子集的备选 / 被拒时的全部备选，「依据」行末尾接上它的那一句（`basis` 码 + 参数，句子在 `dataFigureV2.groupLevels.*`） */
   groupLevels?: AiDataGroupLevels | null
+  /** 点名的横轴没被采用的说明（编号列 / 只有一个取值）：接在「依据」那一行最后；没有依据的数时这一行只有它 */
+  xNotes?: { column: string; why: 'id_like' | 'single_valued' }[]
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -197,7 +200,7 @@ export function CandidateStage({
       <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
         <p data-candidate-why className="text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column)}</p>
-        {(basis || prepared || groupSentence) && (
+        {(basis || prepared || groupSentence || (xNotes?.length ?? 0) > 0) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
@@ -220,6 +223,7 @@ export function CandidateStage({
                       ].filter((x) => x != null).join(t('dataFigureV2.basis.join')),
                     })
                   : null,
+                ...(xNotes ?? []).map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column })),
                 groupSentence,
               ],
               i18n.language,
