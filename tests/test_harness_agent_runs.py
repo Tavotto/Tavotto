@@ -126,3 +126,148 @@ def test_run_refuses_c_tasks_instead_of_starting_from_the_answer(results, capsys
     assert hx_agent.cmd_run(A) == 2
     assert "C 题" in capsys.readouterr().out
     assert not (results / "runs").exists()  # 什么都没起
+
+
+# ------------------------------------------------------------------ 项目目录隔离（r2 发现：项目在仓库工作树里，agent 顺着路径读了源码）
+
+
+def _inside(child: Path, parent: Path) -> bool:
+    return Path(child).resolve().is_relative_to(Path(parent).resolve())
+
+
+def test_scratch_project_dir_is_outside_the_tested_tree(monkeypatch, tmp_path):
+    p = hx_agent.scratch_project_dir("20261203T100000-A-s01-single-receptor-r1")
+    assert not _inside(p, hx_agent.TREE) and not _inside(p, hx_agent.ROOT)
+    monkeypatch.setattr(
+        hx_agent, "SCRATCH", hx_agent.TREE / "scratch-inside"
+    )  # 谁把暂存目录配进仓库，就拒绝
+    with pytest.raises(SystemExit):
+        hx_agent.scratch_project_dir("x")
+
+
+def test_permission_denies_everything_outside_the_project_and_all_writes(tmp_path):
+    perm = hx_agent.permission_for(tmp_path / "proj")
+    for key in ("external_directory", "edit", "bash", "webfetch", "task"):
+        assert perm[key] == "deny"
+    assert "read" not in perm  # 项目内读写规则不另写：绝对路径放行规则会把项目内的读也拒了（实测）
+
+
+def test_run_task_runs_in_a_project_outside_the_tree_and_copies_it_into_the_run_artifacts(
+    results, monkeypatch
+):
+    seen = {}
+
+    def fake_run(cwd, prompt, timeout, config, log):
+        seen["cwd"], seen["config"] = Path(cwd), json.loads(config)
+        (Path(cwd) / "marker.txt").write_text("m", encoding="utf-8")  # 跑的过程中项目里留下点东西
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("", encoding="utf-8")
+        return {**hx_agent.parse_events(""), "wall_s": 1, "timed_out": False, "limit_hit": False}
+
+    monkeypatch.setattr(hx_agent, "run_opencode", fake_run)
+    corpus = hx_agent.load_corpus()
+    task = next(t for t in corpus["tasks"] if t["id"] == TASK)
+    rec = hx_agent.run_task(corpus, task, 5, "c")
+    assert not _inside(seen["cwd"], hx_agent.TREE)  # agent 的项目 / 工作目录不在仓库里
+    assert seen["config"]["permission"]["external_directory"] == "deny"
+    art = results / rec["artifacts"]
+    assert (art / "project" / "marker.txt").is_file()  # 跑完整个复制进 runs/<run_id>/
+    assert (art / "project" / "tavottofile").is_dir() and (art / "agent.log").is_file()
+    assert not seen["cwd"].exists()  # 暂存的那份清掉
+
+
+def _call(tool, args, result=""):
+    return {"tool": tool, "args": json.dumps(args), "result": result, "error": False}
+
+
+def _repo_and_project(tmp_path):
+    """仓库与项目目录都从 tmp_path 构造（各平台的绝对路径写法不同，不写死 `/tmp/…`）。"""
+    repo = tmp_path / "repo"
+    return repo, repo / "results" / "runs" / "r1" / "project"
+
+
+def test_outside_project_reads_flags_repo_reads_only(tmp_path):
+    repo, proj = _repo_and_project(tmp_path)
+    traj = [
+        _call("tavotto_tavotto_layout_scene", {"project_path": str(proj)}),
+        _call("read", {"path": str(proj / "tavottofile" / "排版.json")}),  # 项目内：不算
+        _call(
+            "grep",
+            {"path": "src", "pattern": "x"},
+            f"Found 2 matches\n{repo / 'src' / 'tavotto' / 'engine' / 'a.py'}:\n  Line 1: x",
+        ),
+        _call("read", {"path": str(repo / "scripts" / "eval" / "harness" / "hx_palette.py")}),
+        _call("glob", {"pattern": "*.py", "path": str(repo)}),
+    ]
+    got = hx_agent.outside_project_reads(traj)
+    assert [g["tool"] for g in got] == ["grep", "read", "glob"]
+    assert hx_agent.outside_project_reads(traj[:2]) == []
+
+
+def test_denied_reads_do_not_count_as_contamination(tmp_path):
+    repo, _ = _repo_and_project(tmp_path)
+    proj = tmp_path / "scratch" / "r1" / "project"
+    denied = {
+        **_call("read", {"path": str(repo / "src" / "a.py")}),
+        "error": True,
+        "status": "error",
+    }
+    denied2 = {
+        **_call("grep", {"path": str(repo / "src")}),
+        "status": "error",
+    }  # 只有 status 标了失败
+    ok = {**_call("read", {"path": str(repo / "src" / "a.py")}), "status": "completed"}
+    base = _call("tavotto_tavotto_layout_scene", {"project_path": str(proj)})
+    assert (
+        hx_agent.outside_project_reads([base, denied, denied2]) == []
+    )  # 被 external_directory 拦下的不算
+    assert [h["tool"] for h in hx_agent.outside_project_reads([base, denied, ok])] == ["read"]
+
+
+@pytest.mark.parametrize(
+    ("proj", "inside", "outside"),
+    [
+        # opencode 日志里的路径写法由运行它的平台决定，审计要在任何平台上都认得（不靠本机的 os.path）
+        (
+            "D:\\repo\\results\\runs\\r1\\project",
+            "d:/REPO/results/runs/r1/project/a.txt",
+            "D:\\repo\\src\\a.py",
+        ),
+        ("/repo/results/runs/r1/project", "/repo/results/runs/r1/project/a.txt", "/repo/src/a.py"),
+    ],
+)
+def test_path_audit_understands_windows_and_posix_paths_on_any_platform(proj, inside, outside):
+    base = _call("tavotto_tavotto_layout_scene", {"project_path": proj})
+    assert hx_agent.outside_project_reads([base, _call("read", {"path": inside})]) == []
+    assert [
+        h["tool"] for h in hx_agent.outside_project_reads([base, _call("read", {"path": outside})])
+    ] == ["read"]
+    listed = _call("grep", {"path": "src"}, f"Found 1 matches\n{outside}:\n  Line 1: x")
+    assert [h["tool"] for h in hx_agent.outside_project_reads([base, listed])] == ["grep"]
+    cross = _call(
+        "read", {"path": "C:\\Windows\\win.ini" if proj.startswith("/") else "/etc/hosts"}
+    )
+    assert [h["tool"] for h in hx_agent.outside_project_reads([base, cross])] == ["read"]
+
+
+def test_audit_reads_marks_contaminated_rows_and_rescore_keeps_the_mark(results, tmp_path):
+    _artifacts(results, "20261203T100000-A-s01-single-receptor-r1", 111)
+    repo, proj = _repo_and_project(tmp_path)
+    dirty = _row(
+        "20261203T100000-A-s01-single-receptor-r1",
+        trajectory=[
+            _call("tavotto_tavotto_layout_scene", {"project_path": str(proj)}),
+            _call("read", {"path": str(repo / "src" / "tavotto" / "engine" / "mechanism.py")}),
+        ],
+    )
+    (results / "Agent.jsonl").write_text(json.dumps(dirty) + "\n", encoding="utf-8")
+    assert hx_agent.cmd_audit_reads(None) == 0
+    row = json.loads((results / "Agent.jsonl").read_text(encoding="utf-8"))
+    assert (
+        row["contaminated"] is True
+        and "1" in row["contamination"]
+        and "仓库" in row["contamination"]
+    )
+    assert hx_agent.cmd_rescore(None) == 0  # 重评分不丢标记
+    row = json.loads((results / "Agent.jsonl").read_text(encoding="utf-8"))
+    assert row["contaminated"] is True

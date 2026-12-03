@@ -1117,8 +1117,9 @@ def legend_hits_data(ax, leg, pad=1.0):
     return False
 
 
-def build_legend(ax, loc=None, outside=False, fontsize=None):
-    """照原来的条目重建这个坐标区的图例（色块、间距跟着字号走）。`outside`：放到坐标区正上方，列数取「宽度不超过坐标区」的最大值。"""
+def build_legend(ax, loc=None, outside=False, fontsize=None, ncol=None):
+    """照原来的条目重建这个坐标区的图例（色块、间距跟着字号走）。`outside`：放到坐标区外，摆法取 `ax._tavotto_legend`（没有就是 `above`）：
+    `above` = 正上方，列数取「宽度不超过坐标区」的最大值；`right` = 坐标区右侧、顶端对齐，一列（`ncol` 给了就用它；加宽画布由 `relieve_legend` 做，这里只摆图例）。"""
     old = ax.get_legend()
     handles = getattr(old, "legend_handles", None) or old.legendHandles
     labels = [t.get_text() for t in old.get_texts()]
@@ -1126,15 +1127,26 @@ def build_legend(ax, loc=None, outside=False, fontsize=None):
     frame = old.get_frame_on()
     if not outside:
         return ax.legend(handles, labels, loc=loc or "best", fontsize=size, frameon=frame)
+    if getattr(ax, "_tavotto_legend", None) == "right":
+        return ax.legend(
+            handles,
+            labels,
+            loc="upper left",
+            bbox_to_anchor=(1.0, 1.0),
+            borderaxespad=0.8,
+            ncol=ncol or getattr(ax, "_tavotto_legend_cols", 1),
+            fontsize=size,
+            frameon=frame,
+        )
     leg = None
-    for ncol in range(len(labels), 0, -1):
+    for cols in range(len(labels), 0, -1):
         leg = ax.legend(
             handles,
             labels,
             loc="lower left",
             bbox_to_anchor=(0.0, 1.02),
             borderaxespad=0.0,
-            ncol=ncol,
+            ncol=cols,
             fontsize=size,
             frameon=frame,
         )
@@ -1144,9 +1156,82 @@ def build_legend(ax, loc=None, outside=False, fontsize=None):
     return leg
 
 
-def place_legends(fig):
+def plot_share(fig, ax):
+    """排完版（`tight_layout`）之后，绘图区占画布的比例：高度占画布高度的比例，与（每个坐标区的）宽度占画布宽度 / 坐标区个数的比例，取小的那个——
+    图例太宽把坐标区挤窄，同样算挤扁。只是量：量完把子图边距还原，图不因为这一问而变。"""
+    names = ("left", "right", "bottom", "top", "wspace", "hspace")
+    saved = {k: getattr(fig.subplotpars, k) for k in names}
+    fig.tight_layout()
+    fig.draw_without_rendering()
+    share = min(ax.bbox.height / fig.bbox.height, ax.bbox.width * len(fig.axes) / fig.bbox.width)
+    fig.subplots_adjust(**saved)
+    return share
+
+
+def relieve_legend(fig, ax, floor=None, least=0.40, max_width=None):
+    """挪到图外的图例把绘图区挤扁了（`plot_share` 不到 `least`：坐标区高度不到画布高度、或宽度不到画布宽度 / 坐标区个数的四成）才动，够高的一个字不改。动法：图例挪到**最右边那个坐标区的右侧**、顶端对齐
+    （一列；比坐标区高才加列），再把画布加宽一个图例的宽度——坐标区大小不变，图例不再占竖向的地方。图例本身宽过原画布宽度的六成（名字很长）
+    才把它的字号一次 0.5 pt 往下退，不低于 max(期刊字号下限, 6 pt)。返回图例现在所在的坐标区。
+    `max_width`（英寸，只有请求带了期刊规范、且规范写了图宽时才给）：画布加宽后的总宽度不超过它——在上限内尽量加宽，剩下的由坐标区让出，让出之后 `plot_share`
+    仍到不了 `least` 或图例伸出画布，就退回「图例在上方」那一档，再把图例字号一次 0.5 pt 往下退（不低于 max(期刊字号下限, 6 pt)）。不给 = 不设上限。"""
+    if plot_share(fig, ax) >= least:
+        return ax
+    lowest = 6.0 if floor is None else max(6.0, floor)
+    old = ax.get_legend()
+    handles = getattr(old, "legend_handles", None) or old.legendHandles
+    labels = [t.get_text() for t in old.get_texts()]
+    size0, frame = old.get_texts()[0].get_fontsize(), old.get_frame_on()
+    size = size0
+    target = max(fig.axes, key=lambda a: a.get_position().x1)
+    if target is not ax:  # 多个子图：图例随最右边那一格走，不压在别的子图上
+        old.remove()
+        target.legend(handles, labels, fontsize=size, frameon=frame)
+    target._tavotto_legend = "right"
+    width, height = fig.get_size_inches()
+    cap = None if max_width is None else max(max_width, width)
+    while True:
+        fits = False
+        for cols in range(1, len(labels) + 1):
+            fig.set_size_inches(width, height)
+            target._tavotto_legend_cols = cols
+            leg = build_legend(target, outside=True, fontsize=size)
+            fig.draw_without_rendering()
+            wide = width + leg.get_window_extent().width / fig.dpi
+            fig.set_size_inches(wide if cap is None else min(wide, cap), height)
+            fig.tight_layout()
+            fig.draw_without_rendering()
+            # 图例不比坐标区高、也没伸出画布：一列够就一列，不够才加列（画布跟着再宽一点）
+            fits = (
+                leg.get_window_extent().height <= target.bbox.height + 1
+                and leg.get_window_extent().x1 <= fig.bbox.x1 + 1
+            )
+            if fits and cap is not None:  # 有宽度上限：坐标区让出之后还得够宽、够高
+                fits = plot_share(fig, target) >= least
+            if fits:
+                break
+        if leg.get_window_extent().width <= 0.6 * width * fig.dpi or size - 0.5 < lowest - 1e-9:
+            break
+        size -= 0.5
+    if cap is None or fits:
+        return target
+    # 加宽到上限、坐标区让出之后仍放不下：退回图例在上方，再按原有顺序退字号
+    fig.set_size_inches(width, height)
+    target.get_legend().remove()
+    target._tavotto_legend = "above"
+    ax.legend(handles, labels, fontsize=size0, frameon=frame)
+    ax._tavotto_legend = "above"
+    size = size0
+    build_legend(ax, outside=True, fontsize=size)
+    while plot_share(fig, ax) < least and size - 0.5 >= lowest - 1e-9:
+        size -= 0.5
+        build_legend(ax, outside=True, fontsize=size)
+    return ax
+
+
+def place_legends(fig, floor=None, max_width=None):
     """每个坐标区的图例：**图内放得下就放图内**（现在的位置不压数据就不动；压了就把图内几个位置挨个试，第一个不压的就用），
     **都放不下才挪到图外**——坐标区正上方排成一行（一行排不下就换行，宽度不超过坐标区），之后的 `tight_layout()` 会给它让出地方。
+    挪到图外后绘图区被挤得不到画布高度的四成时再换摆法（`relieve_legend`）。
     「压到」的判法在 `legend_hits_data`（无底框时只看文字和色块，有不透明底框时看整块框）。返回挪到图外的坐标区（退字号时照同样的摆法重建）。"""
     inside = (
         "upper right",
@@ -1174,7 +1259,7 @@ def place_legends(fig):
         else:
             build_legend(ax, outside=True)
             outside.append(ax)
-    return outside
+    return [relieve_legend(fig, ax, floor, 0.40, max_width) for ax in outside]
 
 
 def ticks_touch(labels, gap=1 / 3, room=0.0):
@@ -1371,14 +1456,14 @@ def fit_ylabels(fig, floor=None):
     return moved
 
 
-def fit_fonts(fig, floor=None, step=0.5):
+def fit_fonts(fig, floor=None, step=0.5, max_width=None):
     """排完版后的收尾：先摆图例（`place_legends`：图内放得下就图内，放不下挪到图外），再在给了 `floor`（期刊的字号下限）时，
     让**同一类文字一起**往下退字号，直到互不干涉或退到下限为止。三类各自一个字号：刻度数字、轴标题（含子图标题）、图例。
     图例摆定之后、退字号之前，先处理两件靠版面就能解决的事（都是「放不下 / 相碰才动」，不放不碰就一个字不改）：纵轴标题伸出图外 → 折行（`fit_ylabels`）；
     类别名相碰 → 转向 / 并 n / 缩字（`fit_category_ticks`，不低于 `floor`）。再由下面的循环按类退字号（斜放 / 竖放的刻度按行距判相碰，不按外接框）。
     判「干涉」：相邻刻度数字的框相交；轴标题 / 图例伸出了图的边界；图外的图例比坐标区还宽，或高过坐标区的四分之一。退的是整类（所有子图一起），
     所以同一类对象的字号始终一致；一类退到下限还干涉就不再动它。每退一步重新 `tight_layout()`。"""
-    outside = place_legends(fig)
+    outside = place_legends(fig, floor, max_width)
     if outside:
         fig.tight_layout()
     # 放不下的纵轴标题、相碰的类别名：先于「退字号」处理（它们靠折行 / 转向解决，字号是最后一步），也在图例摆定之后量（图例挪到图外会改坐标区宽度）
@@ -1429,10 +1514,9 @@ def fit_fonts(fig, floor=None, step=0.5):
             leg = ax.get_legend()
             if leg is not None:
                 b = leg.get_window_extent()
-                tall = (
-                    ax in outside and b.height > 0.25 * ax.bbox.height
-                )  # 图外的图例把坐标区挤扁了
-                if beyond(b, whole) or tall or (ax in outside and b.width > ax.bbox.width + 1):
+                above = ax in outside and getattr(ax, "_tavotto_legend", None) in (None, "above")
+                tall = above and b.height > 0.25 * ax.bbox.height  # 图外的图例把坐标区挤扁了
+                if beyond(b, whole) or tall or (above and b.width > ax.bbox.width + 1):
                     bad.add("legend")
         for leg in fig.legends:
             if beyond(leg.get_window_extent(), whole):
@@ -1558,6 +1642,8 @@ RUNTIME_FUNCTIONS = (
     pick_fonts,
     legend_hits_data,
     build_legend,
+    plot_share,
+    relieve_legend,
     place_legends,
     ticks_touch,
     fit_category_ticks,
@@ -1609,16 +1695,21 @@ def _num(v) -> bool:
 
 
 def style_from_profile(
-    profile: dict | None = None, font_range: tuple[float | None, float | None] | None = None
+    profile: dict | None = None,
+    font_range: tuple[float | None, float | None] | None = None,
+    journal: bool = False,
 ) -> dict:
     """出版规范 profile → 模板要的数字。取不到的项才用具名默认（`_STYLE_DEFAULTS`）。
 
     `font_range`（期刊自己规定的字号 `(下限, 上限)`，没规定的一端是 None）：有它时字号的首要条件是落在这个范围里，并且取范围内最大的
     （只规定了下限就取默认字号与下限中较大的）；刻度、轴标题、图例三类都从这个字号起，画完后由脚本里的 `fit_fonts` 在互相干涉时
     整类往下退（`fit_floor_pt`，不低于下限）。没有它 = 从前的读法（默认字号夹进规范范围、图例用小一号），脚本逐字不变。"""
-    if profile is None:
-        from . import profiles
+    from . import profiles
 
+    explicit = (
+        journal  # 请求带了出版规范（`propose(spec=)`；不是内置默认）：只有它才给 `max_width_mm`
+    )
+    if profile is None:
         profile = profiles.load()
     d = dict(_STYLE_DEFAULTS)
 
@@ -1644,6 +1735,16 @@ def style_from_profile(
                 d["width_single_mm"] = cols[0]
             if not _num(w.get("double")):
                 d["width_double_mm"] = cols[-1]
+    if explicit:
+        # 期刊自己写了的图宽（`widths_mm` 或栏位）里最大的一档 = 图例换到右侧加宽画布时的上限；规范一个宽度都没写（中性底）= 不设上限
+        written = [float(v) for v in (w.get("single"), w.get("double")) if _num(v) and v > 0]
+        written += [
+            float(c["width_mm"])
+            for c in profiles.derive_page_columns(profile)
+            if _num(c.get("width_mm")) and c["width_mm"] > 0
+        ]
+        if written:
+            d["max_width_mm"] = max(written)
     pick("font_pt", profile.get("default_font_size_pt"))
     # 规范不一定规定「默认字号」（期刊只给上下限）：正文字号夹进规范允许的范围；下限 0 = 没规定（期刊中性底），不当成数字用
     lo, hi = profile.get("min_effective_font_size_pt"), profile.get("max_font_size_pt")
@@ -1830,6 +1931,11 @@ def _footer(recipe, style) -> list[str]:
     # 另从范围内最大的字号起，挤了才整类往下退
     floor = style.get("fit_floor_pt")
     call = f"fit_fonts(fig, {floor!r})" if floor is not None else "fit_fonts(fig)"
+    cap = style.get("max_width_mm")
+    if (
+        cap is not None
+    ):  # 带期刊规范且规范写了图宽：图例换到右侧加宽画布不超过它（不带 = 脚本文本逐字不变）
+        call = f"fit_fonts(fig, {floor!r}, max_width={cap / _MM!r})"
     return ["    fig.tight_layout()", f"    {call}"]
 
 

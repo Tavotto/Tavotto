@@ -1,0 +1,2141 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_jr7o1smc",
+     "type": "shape",
+     "shape": "rect",
+     "x": 4.0,
+     "y": 6.0,
+     "w": 112.0,
+     "h": 68.0,
+     "strokePt": 0.75,
+     "color": "#8C8C8C",
+     "fill": null,
+     "name": "示意图框 · frame",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "frameBox": true,
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      },
+      "strokePt": {
+       "ref": "container.stroke",
+       "v": 0.75
+      }
+     }
+    },
+    {
+     "id": "s_c1paqvpw",
+     "type": "shape",
+     "x": 10.0,
+     "y": 38.0,
+     "w": 100.0,
+     "h": 8.0,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · membrane_band",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         56,
+         36
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_19bg8qwl",
+     "type": "shape",
+     "x": 10.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t12",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         8,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_tdip733o",
+     "type": "shape",
+     "x": 16.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t18",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         14,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_43n4kf8e",
+     "type": "shape",
+     "x": 22.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t24",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         20,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_ae4dfgdn",
+     "type": "shape",
+     "x": 28.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t30",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         26,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_dz2u1edo",
+     "type": "shape",
+     "x": 46.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t48",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         44,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_na7hdqvs",
+     "type": "shape",
+     "x": 52.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t54",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         50,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_trtso0ai",
+     "type": "shape",
+     "x": 58.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t60",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         56,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_23jn6ege",
+     "type": "shape",
+     "x": 64.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t66",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         62,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_fft18jbc",
+     "type": "shape",
+     "x": 70.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t72",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         68,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_wmdvek8t",
+     "type": "shape",
+     "x": 94.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t96",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         92,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_wimvpjif",
+     "type": "shape",
+     "x": 100.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t102",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         98,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_dfbko8g8",
+     "type": "shape",
+     "x": 106.8,
+     "y": 38.0,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_t108",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         104,
+         33.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_0whoew8l",
+     "type": "shape",
+     "x": 10.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b12",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         8,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_omr5elzt",
+     "type": "shape",
+     "x": 16.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b18",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         14,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_evatlcb2",
+     "type": "shape",
+     "x": 22.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b24",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         20,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_cyyjuu16",
+     "type": "shape",
+     "x": 28.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b30",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         26,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_n5sausfj",
+     "type": "shape",
+     "x": 46.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b48",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         44,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_0cffcxsz",
+     "type": "shape",
+     "x": 52.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b54",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         50,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_23pu6ax0",
+     "type": "shape",
+     "x": 58.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b60",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         56,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_t7jr32pv",
+     "type": "shape",
+     "x": 64.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b66",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         62,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_p141ye2j",
+     "type": "shape",
+     "x": 70.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b72",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         68,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_011jhjxl",
+     "type": "shape",
+     "x": 94.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b96",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         92,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_6holk1x2",
+     "type": "shape",
+     "x": 100.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b102",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         98,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_0fv8msiv",
+     "type": "shape",
+     "x": 106.8,
+     "y": 43.599999999999994,
+     "w": 2.4,
+     "h": 2.4,
+     "shape": "ellipse",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "name": "形状 · head_b108",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         104,
+         38.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_nqr0hdse",
+     "type": "shape",
+     "x": 35.0,
+     "y": 34.0,
+     "w": 3.5,
+     "h": 16.0,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · channel_left",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         32.75,
+         36
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_ic531p07",
+     "type": "shape",
+     "x": 41.5,
+     "y": 34.0,
+     "w": 3.5,
+     "h": 16.0,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · channel_right",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         39.25,
+         36
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_cscls909",
+     "type": "shape",
+     "x": 76.5,
+     "y": 35.5,
+     "w": 15.0,
+     "h": 13.0,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "name": "形状 · transporter",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         80,
+         36
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "a_lpb1wdqe",
+     "type": "arrow",
+     "x": 40.0,
+     "y": 24.0,
+     "w": 0.0,
+     "h": 32.0,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 1.5,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "name": "箭头 · arrow_na_in",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         36,
+         18
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         36,
+         50
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      },
+      "strokePt": {
+       "ref": "stroke.bold",
+       "v": 1.5
+      }
+     }
+    },
+    {
+     "id": "a_v2nzuci2",
+     "type": "arrow",
+     "x": 84.0,
+     "y": 24.0,
+     "w": 0.0,
+     "h": 34.0,
+     "start": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "strokePt": 1.5,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "name": "箭头 · arrow_na_out",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         80,
+         52
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         80,
+         18
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      },
+      "strokePt": {
+       "ref": "stroke.bold",
+       "v": 1.5
+      }
+     }
+    },
+    {
+     "id": "t_1p1ik0x4",
+     "type": "text",
+     "x": 12.0,
+     "y": 9.79513888888889,
+     "w": 9.101666666666667,
+     "h": 4.409722222222221,
+     "text": "胞外",
+     "sizePt": 10.0,
+     "bold": true,
+     "color": "#1F1F1F",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 胞外",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         8,
+         6
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "t_jr2483m3",
+     "type": "text",
+     "x": 12.0,
+     "y": 61.795138888888886,
+     "w": 9.101666666666667,
+     "h": 4.409722222222221,
+     "text": "胞内",
+     "sizePt": 10.0,
+     "bold": true,
+     "color": "#1F1F1F",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 胞内",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         8,
+         58
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1F1F1F"
+      }
+     }
+    },
+    {
+     "id": "t_37pnjj2r",
+     "type": "text",
+     "x": 21.0,
+     "y": 48.736111111111114,
+     "w": 13.151555555555555,
+     "h": 3.5277777777777777,
+     "text": "离子通道",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 离子通道",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         17,
+         44.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_gga4i5er",
+     "type": "text",
+     "x": 90.0,
+     "y": 50.736111111111114,
+     "w": 13.151555555555555,
+     "h": 3.5277777777777777,
+     "text": "转运蛋白",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 转运蛋白",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         86,
+         46.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_9nblcko7",
+     "type": "text",
+     "x": 18.0,
+     "y": 14.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         14,
+         10
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_bwnj6nls",
+     "type": "text",
+     "x": 30.0,
+     "y": 19.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 2",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         26,
+         15
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_einov2td",
+     "type": "text",
+     "x": 48.0,
+     "y": 13.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 3",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         44,
+         9
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_ja790ac9",
+     "type": "text",
+     "x": 56.0,
+     "y": 23.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 4",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         52,
+         19
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_a3iwpkss",
+     "type": "text",
+     "x": 66.0,
+     "y": 15.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 5",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         62,
+         11
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_obt1faqw",
+     "type": "text",
+     "x": 72.0,
+     "y": 22.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 6",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         68,
+         18
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_5z9wu09v",
+     "type": "text",
+     "x": 96.0,
+     "y": 14.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 7",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         92,
+         10
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_mf45xcxp",
+     "type": "text",
+     "x": 106.0,
+     "y": 22.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 8",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         102,
+         18
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_xypy7iot",
+     "type": "text",
+     "x": 22.0,
+     "y": 55.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 9",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         18,
+         51
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_aoiekyog",
+     "type": "text",
+     "x": 62.0,
+     "y": 56.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 10",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         58,
+         52
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_ar6qyx31",
+     "type": "text",
+     "x": 98.0,
+     "y": 55.015625,
+     "w": 8.285013671875,
+     "h": 3.9687499999999996,
+     "text": "Na⁺",
+     "sizePt": 9.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · Na⁺ 11",
+     "groupId": "g_t35kuu6k",
+     "groupNames": {
+      "g_t35kuu6k": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         94,
+         51
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

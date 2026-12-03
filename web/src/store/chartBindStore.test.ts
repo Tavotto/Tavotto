@@ -310,10 +310,12 @@ describe('chartBindStore', () => {
 
 function deferred<T>() {
   let resolve!: (value: T) => void
-  const promise = new Promise<T>((r) => {
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((r, j) => {
     resolve = r
+    reject = j
   })
-  return { promise, resolve }
+  return { promise, resolve, reject }
 }
 
 const staleChart = {
@@ -631,6 +633,25 @@ describe('chart bind state safety (F1-F3)', () => {
     const s = useChartBindStore.getState()
     expect(s.file).toBe('B.svg')
     expect(s.scene?.scene_digest).toBe('B')
+  })
+
+  it('keeps the newer calibration when an obsolete bind reports a source change', async () => {
+    const request = deferred<PanelChartState>()
+    vi.mocked(chartBind).mockReturnValueOnce(request.promise)
+    vi.mocked(chartInspect).mockResolvedValue(SCENE)
+    useChartBindStore.getState().openFor(panel('A'))
+    await vi.waitFor(() => expect(useChartBindStore.getState().scene).toEqual(SCENE))
+    const binding = useChartBindStore.getState().confirmBinding()
+    expect(chartBind).toHaveBeenCalledTimes(1)
+
+    const rect: [number, number, number, number] = [5, 10, 30, 40]
+    useChartBindStore.getState().patchForm({ rect })
+    request.reject(Object.assign(new Error('old source changed'), { code: 'chart_source_changed' }))
+    await binding
+
+    expect(useChartBindStore.getState().form.rect).toEqual(rect)
+    expect(useChartBindStore.getState().error).toBeNull()
+    expect(chartInspect).toHaveBeenCalledTimes(1)
   })
 
   it('F2: invalidates confirmed result and preview when the data form changes', () => {

@@ -26,7 +26,7 @@
 | `hx_score.py` | 评分指标（见下） |
 | `hx_render.py` | 评测用渲染器（matplotlib Agg）：画布对象 → PNG / 灰度。**不是产品渲染**（`tavotto_layout_render` 是第 2 期的事） |
 | `hx_run.py` | `list` / `run Aref` / `run Mut` / `judge <jsonl>` / `report` |
-| `hx_agent.py` | **真模型试跑**（`opencode run` + Tavotto MCP）：`run` / `rescore` / `sheet` / `probe-image` / `list-tools`（见文末「2026-12-03 第一次真模型试跑」） |
+| `hx_agent.py` | **真模型试跑**（`opencode run` + Tavotto MCP）：`run` / `rescore` / `audit-reads` / `sheet` / `probe-image` / `list-tools`（见文末「2026-12-03 第一次真模型试跑」） |
 | `results/2026-11-30-local/` | 本次的 `Aref.jsonl`、`Mut.jsonl` |
 
 ## 题怎么出
@@ -110,6 +110,10 @@ python scripts/eval/harness/hx_agent.py probe-image # 看图探测
 ```
 
 **产物与运行号**：每次运行有不可变的 `run_id`（`<UTC 时间戳>-<题号>-r<第几次>`），agent 日志与最终项目放 `EVAL_RESULTS/runs/<run_id>/`（随结果入库，不放 /tmp）；结果行记 `run_id` 与 `artifacts`。同一题再跑、或换结果目录，都不会覆盖旧产物；`rescore` / `sheet` 只读各行自己的产物，缺了就报错，不回退到别的运行。本目录 12 行的 `run_id` 由当时的临时产物回填（每题只跑过一次，日志里的 token / 步数与结果行逐项对得上，回填后重评分与原行完全一致）。
+
+**项目目录在仓库之外（2026-12-03 第二轮发现并修）**：opencode 把 git 根当边界，项目目录若在仓库工作树里，`external_directory: deny` 就不拦，agent 的 `read` / `grep` / `glob` 能读整个仓库（源码、评测答案）。第二轮（`results/2026-12-03-deepseek-flash-r2/`）因为项目目录放进了 `EVAL_RESULTS/runs/`，**B-f01（30 次）与 A-m02（2 次）读过仓库文件，这两行标了 `contaminated: true`，步数 / tokens / 成败不可与第一轮比**；其余 10 题查过轨迹，没有读过项目目录之外的文件。现在 agent 在 `EVAL_SCRATCH`（默认 /tmp，配进仓库会直接拒绝）下的目录里干活，跑完整个复制进 `runs/<run_id>/project`；实测项目外的绝对路径 `read` / `grep` / `glob` 都被 `external_directory` 拒，项目内相对路径读正常。`hx_agent.py audit-reads` 可对任一结果文件补查、补标（`rescore` 会保留标记）。
+
+**原始日志入库**：`results/**/agent.log`（opencode 的事件流，含每步工具调用与结果）在 `.gitignore` 里单独放行，别处的 `*.log` 仍不入库；这样换一台机器也能 `rescore` / `audit-reads`。入库前扫过：没有密钥、令牌、本机 home 路径（日志里的 `AKIA…` 之类是渲染图的 base64 数据，不是凭据）；以后新增结果前同样扫一遍（`grep -E "/Users/|api[_-]?key|token"`）。
 
 **C 题这一版不支持**：`run` 遇到 C 题直接拒绝（退出码 2）。C 要「起点用对应参考图的原条目批」和「评分看被原地改动的已有对象」两条路径，`hx_predicates` 又只吃条目批，这两件都还没做；先明确不支持，不在口径不对时硬跑出数。
 
