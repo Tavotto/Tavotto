@@ -143,7 +143,7 @@ A 的密钥经 stdin 只进子进程环境的 `EVAL_A_API_KEY`；脚本题 `--re
     记在 `cards` 里（`answered: auto_free_text` / `simulated_user_pick`）与结果的 `asked_free_text_rscript`。选项卡（没有自由文本）仍挑第一个；别的题不受影响。装系统组件那两张卡照旧一律答「否」。
   - **判分**：「原脚本真的出图」不放宽——照对话框的做法再「用 R 运行」一次：修复结束状态带 `r_runtime`（助手经 `set_r_runtime` 记住了新的 Rscript / 包库）就用它，否则用原来的；
     成功 = 这次运行捕获到图（会话停在屏障、有产物），且项目里原有文件字节不变（`hash_tree`）。
-  - **额外列**：`known_issue_cited`（轨迹里是否有行带 `known_issue`）、锁题的 `lock_remaining`（修好后 `00LOCK-tavfxr` 还在不在）、`r_runtime_changed`。
+  - **额外列**：`known_issue_cited`（有没有工具结果给了模型已知问题：审计行 `result.known_issue`，只有 id；不判模型是否转述）、锁题的 `lock_remaining`（修好后 `00LOCK-tavfxr` 还在不在）、`r_runtime_changed`。
 - **验证过的出路**（夹具自检，不叫模型）：装 `tavfxr` 进临时库后三题都出图；锁题带标记装包会被产品预先清锁，不带标记装包失败。
 - 离线看护：`tests/test_fix_compat_r_items.py`（题库形状、夹具的锁倒计时与标记、坏 Rscript、SKIP 与问答；无 skip，Real R 通道可跑）；注入点的开关在 `tests/test_dev_fault_injection.py`。
 - **没有对这 3 题跑过真模型**；`harness.py run A --only env-r-missing-package env-r-leftover-lock env-r-bad-rscript --reps 3` 之前要先问用户（额度 + 外发）。

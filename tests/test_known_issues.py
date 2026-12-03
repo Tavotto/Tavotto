@@ -371,3 +371,19 @@ def test_install_failure_with_nothing_special_has_no_known_issue(tmp_path, monke
     ctx = _failing_install(tmp_path, monkeypatch, lib, "r_install_failed")
     result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
     assert result.code == "r_install_failed" and _known_in(result) is None
+
+
+def test_the_known_issue_id_lands_in_the_audit_line_and_nothing_else_does(tmp_path, monkeypatch):
+    """评测按审计统计「给了已知问题」（Codex #2550）：审计行只多一个 id，不带说明原文。"""
+    from tavotto.engine.fixtools.audit import AuditLog
+
+    _on(monkeypatch, "macos")
+    audit = AuditLog(tmp_path / "fix_audit.jsonl")
+    ctx = _ctx(tmp_path, FakeR(_out("read", cairo="UNAVAILABLE")))
+    run_tool(REGISTRY["read_r_environment"], ctx, {}, audit)
+    _on(monkeypatch, "linux")
+    run_tool(REGISTRY["read_r_environment"], ctx, {}, audit)
+    first, second = (json.loads(line) for line in audit.path.read_text("utf-8").splitlines())
+    assert first["result"]["known_issue"] == "r-cairo-needs-xquartz"
+    assert "XQuartz" not in json.dumps(first, ensure_ascii=False)
+    assert "known_issue" not in second["result"], "上一次调用的命中不串到下一次"

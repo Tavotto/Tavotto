@@ -579,7 +579,7 @@ def trajectory_of(audit: list[dict]) -> list[dict]:
             "tier": a.get("tier"),
             "approved_by": a.get("approved_by"),
             "result": (a.get("result") or {}).get("code") or (a.get("result") or {}).get("ok"),
-            # 已知问题（ADR 0221 §二）：审计结果里有 known_issue 就带上（只有 id）；现在的审计行还没有这个键，缺省不写
+            # 已知问题（ADR 0221 §二）：审计结果里有 known_issue 就带上（只有 id，`run_tool` 从 `ctx.call_meta` 记进审计）
             **(
                 {"known_issue": (a.get("result") or {}).get("known_issue")}
                 if (a.get("result") or {}).get("known_issue")

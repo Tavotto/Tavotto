@@ -19,9 +19,13 @@ def known_issue_of(
     """这个错误码（与 R 事实）是不是已知的问题（ADR 0221 §二、修订 §十二-10）：命中回 `{id, summary, fixed_in, workaround}`，语言按会话界面语言。"""
     from .. import knownissues
 
-    return knownissues.lookup(
+    fact = knownissues.lookup(
         code, ctx.project_root, locale=ctx.locale, selftest=selftest, r_facts=r_facts
     )
+    if fact is not None:
+        # 进这一次调用的审计行（只有表里的 id，闭集）：评测据此统计「给了已知问题」，不读结果正文
+        ctx.call_meta["known_issue"] = fact["id"]
+    return fact
 
 
 def known_issue_text(ctx: FixContext, code: object, selftest: dict | None = None) -> str:
