@@ -442,10 +442,73 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   }
 }
 
-/* 助手站右侧的气泡矩阵（AssistantBubbles）：各行匀速横移、无缝循环；悬停这一行停住；两侧遮罩渐隐收口 */
-.story-bubbles {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent);
-  mask-image: linear-gradient(to right, transparent, #000 9%, #000 91%, transparent);
+/* 助手站右侧的气泡矩阵（AssistantBubbles）。这一站自己的底只盖在右侧：浅色保持暖纸色（右下角不偏冷），深色沉下去、气泡比底亮一度 */
+[data-story] {
+  --bubble-bg-a: #f3e8da;
+  --bubble-bg-b: #efebe4;
+  --bubble-skill-bg: color-mix(in srgb, var(--color-surface) 55%, transparent);
+  --bubble-skill-ring: color-mix(in srgb, var(--color-border) 80%, transparent);
+  --bubble-ask-bg: var(--color-surface);
+  --bubble-ask-ring: var(--color-border);
+  --bubble-ask-shadow: 0 3px 12px rgba(40, 30, 18, 0.07), 0 1px 2px rgba(40, 30, 18, 0.05);
+  --bubble-quote: #b9925f;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story] {
+    --bubble-bg-a: #2a231c;
+    --bubble-bg-b: #1c1b1d;
+    --bubble-skill-bg: rgba(255, 246, 232, 0.045);
+    --bubble-skill-ring: rgba(255, 246, 232, 0.1);
+    --bubble-ask-bg: rgba(255, 246, 232, 0.09);
+    --bubble-ask-ring: rgba(255, 246, 232, 0.16);
+    --bubble-ask-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+    --bubble-quote: #c9a26e;
+  }
+}
+:root[data-theme='dark'] [data-story] {
+  --bubble-bg-a: #2a231c;
+  --bubble-bg-b: #1c1b1d;
+  --bubble-skill-bg: rgba(255, 246, 232, 0.045);
+  --bubble-skill-ring: rgba(255, 246, 232, 0.1);
+  --bubble-ask-bg: rgba(255, 246, 232, 0.09);
+  --bubble-ask-ring: rgba(255, 246, 232, 0.16);
+  --bubble-ask-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+  --bubble-quote: #c9a26e;
+}
+.story-bubbles-bg {
+  background: linear-gradient(152deg, var(--bubble-bg-a) 0%, var(--bubble-bg-a) 12%, var(--bubble-bg-b) 75%);
+}
+/* 两侧渐隐：各约 clamp(72px, 18%, 160px)，多段平滑收口 */
+.story-bubble-field {
+  --edge: clamp(72px, 18%, 160px);
+  gap: 19px;
+  transform: translateY(-50%);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    rgb(0 0 0 / 0.12) calc(var(--edge) * 0.25),
+    rgb(0 0 0 / 0.42) calc(var(--edge) * 0.5),
+    rgb(0 0 0 / 0.78) calc(var(--edge) * 0.75),
+    #000 var(--edge),
+    #000 calc(100% - var(--edge)),
+    rgb(0 0 0 / 0.78) calc(100% - var(--edge) * 0.75),
+    rgb(0 0 0 / 0.42) calc(100% - var(--edge) * 0.5),
+    rgb(0 0 0 / 0.12) calc(100% - var(--edge) * 0.25),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    rgb(0 0 0 / 0.12) calc(var(--edge) * 0.25),
+    rgb(0 0 0 / 0.42) calc(var(--edge) * 0.5),
+    rgb(0 0 0 / 0.78) calc(var(--edge) * 0.75),
+    #000 var(--edge),
+    #000 calc(100% - var(--edge)),
+    rgb(0 0 0 / 0.78) calc(100% - var(--edge) * 0.75),
+    rgb(0 0 0 / 0.42) calc(100% - var(--edge) * 0.5),
+    rgb(0 0 0 / 0.12) calc(100% - var(--edge) * 0.25),
+    transparent 100%
+  );
 }
 .story-bubble-row {
   display: flex;
@@ -454,60 +517,70 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 .story-bubble-track {
   display: flex;
   width: max-content;
-  animation: story-bubble-drift var(--bubble-duration, 60s) linear var(--bubble-delay, 0s) infinite;
   will-change: transform;
 }
-.story-bubble-track[data-reverse] {
-  animation-direction: reverse;
-}
-.story-bubble-row:hover .story-bubble-track {
-  animation-play-state: paused;
-}
+/* 静止：每行居中放两三个完整的气泡，相邻行左右错开一点 */
 .story-bubble-track.is-still {
-  animation: none;
-  transform: translateX(var(--bubble-offset, 0));
+  width: 100%;
+  justify-content: center;
+  gap: 15px;
+  transform: translateX(var(--bubble-stagger, 0));
+  will-change: auto;
 }
 .story-bubble-half {
   display: flex;
-  gap: 14px;
-  padding-right: 14px;
-}
-@keyframes story-bubble-drift {
-  from {
-    transform: translateX(0);
-  }
-  to {
-    transform: translateX(-50%);
-  }
+  gap: 15px;
+  padding-right: 15px;
 }
 .story-bubble {
   display: inline-flex;
   align-items: center;
   gap: 9px;
-  height: 44px;
-  padding: 0 18px 0 15px;
+  height: 46px;
+  padding: 0 19px 0 16px;
   border-radius: 9999px;
-  background: var(--color-surface);
-  box-shadow: var(--story-option-lift), inset 0 0 0 1px var(--color-border);
-  color: var(--color-ink);
-  font-size: 15px;
+  font-size: 14px;
   line-height: 1;
+  color: var(--color-ink);
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
+/* 能力：更轻更透的卡、无投影、带图标 */
+.story-bubble[data-kind='skill'] {
+  background: var(--bubble-skill-bg);
+  box-shadow: inset 0 0 0 1px var(--bubble-skill-ring);
+}
+/* 指令：暖白实卡 + 轻投影，只靠引号区分；引号本身淡一档的暖色 */
 .story-bubble[data-kind='ask'] {
+  padding-left: 19px;
+  background: var(--bubble-ask-bg);
+  box-shadow: var(--bubble-ask-shadow), inset 0 0 0 1px var(--bubble-ask-ring);
   color: var(--color-ink-2);
+}
+.story-bubble-quote {
+  color: var(--bubble-quote);
+}
+.story-bubble:hover {
+  transform: translateY(-1px);
 }
 .story-bubble-icon {
   display: flex;
   color: var(--color-ink-3);
 }
-@media (max-height: 720px) {
-  .story-bubble {
-    height: 38px;
-    font-size: 14px;
-  }
+/* 景深：中间两行最大最实；次外两行略小略淡；最外两行最小最淡、不要投影 */
+.story-bubble-row[data-depth='1'] {
+  opacity: 0.75;
 }
-@media (prefers-reduced-motion: reduce) {
-  .story-bubble-track {
-    animation: none;
-  }
+.story-bubble-row[data-depth='1'] .story-bubble {
+  height: 42px;
+  font-size: 13px;
+}
+.story-bubble-row[data-depth='2'] {
+  opacity: 0.4;
+}
+.story-bubble-row[data-depth='2'] .story-bubble {
+  height: 38px;
+  font-size: 12.5px;
+}
+.story-bubble-row[data-depth='2'] .story-bubble[data-kind='ask'] {
+  box-shadow: inset 0 0 0 1px var(--bubble-ask-ring);
 }
