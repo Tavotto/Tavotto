@@ -657,3 +657,92 @@ def test_ordinary_group_requests_are_unchanged_apart_from_the_module_name(projec
         for it in out["items"]:
             assert "group_keep" not in it["values"]
             assert "group_keep" not in recipe_of(out, it).to_dict()
+
+
+# --------------------------------------------------------------------------- 与 #2526 / #2531 / #2532 的交叉点
+def test_few_points_gate_looks_at_the_whole_table_not_the_selected_levels(project):
+    """#2526「少于 3 行不直接出图」的主语是选中那张表的行数：按子集过滤后只剩 2 个点也不触发它（现状，如实断言）。
+    这时各图自己的取值规则照旧管：趋势类 `trend_too_few_x`、拟合线 `fit_line_n_small`、箱线 `box_violin_n_small` 剔掉，剩下散点 / 分组点 / ECDF / 柱——不是死路，也不是错图。"""
+    _, client, figs, _ = project
+    rows = long_rows(17)
+    keep_rows = [r for r in rows[1:] if r[1] != "sp03" or r[0] <= 20]  # sp03 只剩 2 行
+    out = run(client, figs, [rows[0], *keep_rows], answers={**ANS, "group_keep": ["sp03"]})
+    assert out["kind"] == "candidates" and "too_few_points" not in (out.get("reasons") or [])
+    fams = {i["values"]["family"] for i in out["items"]}
+    assert "trend" not in fams and fams
+    codes = {d["reason_code"] for d in out["dropped"]}
+    assert {"trend_too_few_x", "fit_line_n_small"} <= codes
+    assert out["group_levels"]["keep"] == ["sp03"]
+
+
+def test_constant_x_is_judged_on_the_selected_levels_too(project):
+    """#2526 的常数列判定（整表）与子集：整表横轴有变化、被选水平里只有一个取值时，关系图（点落在一条竖线上）被拒（`x_single_valued`）；
+    同一张表默认选中别的水平时散点仍在。这是收紧：常数列按「过滤之后的行」判，与 `constant_with_cells` 先套规则再判同一思路。"""
+    _, client, figs, _ = project
+    rows = [["step", "species", "molecule_count"]] + [
+        [5 if k == "sp02" else s * 10, k, float(i * s + 1)]
+        for s in range(1, 31)
+        for i, k in enumerate(names(17))
+    ]
+    bad = run(client, figs, rows, answers={**ANS, "group_keep": ["sp02"]})
+    assert "relationship" not in {i["values"]["family"] for i in bad["items"]}
+    assert "x_single_valued" in {d["reason_code"] for d in bad["dropped"]}
+    good = run(client, figs, rows, answers=ANS, folder="d2")
+    assert "relationship" in {i["values"]["family"] for i in good["items"]}
+
+
+def test_x_not_usable_note_and_group_levels_coexist_without_repeats(project):
+    """#2526 的 `x_not_usable`（点名的横轴没被采用）与本功能的 `group_levels` 同时出现：各自一次、不重复，两次相同请求的响应顺序一致（前端依据行按固定顺序接句）。"""
+    _, client, figs, _ = project
+    rows = [["batch", "step", "species", "molecule_count"]] + [[1, *r] for r in long_rows(17)[1:]]
+    answers = {"y": "molecule_count", "x": "batch", "group": "species"}
+    a = run(client, figs, rows, answers=answers)
+    b = run(client, figs, rows, answers=answers, folder="d2")
+    for out in (a, b):
+        notes = [d for d in out["dropped"] if d["reason_code"] == "x_not_usable"]
+        assert len(notes) == 1 and notes[0]["params"]["column"] == "batch"
+        assert out["group_levels"]["status"] == "subset"
+    assert [d["reason_code"] for d in a["dropped"]] == [d["reason_code"] for d in b["dropped"]]
+    assert list(a) == list(b)
+
+
+def test_x_measure_and_group_keep_take_effect_together(project):
+    """#2532 的 `x_measure`（横轴是测量值：趋势类不出、散点排前）与 `group_keep`（只画 3 个水平）一起生效。"""
+    _, client, figs, _ = project
+    out = run(
+        client,
+        figs,
+        long_rows(17),
+        answers={**ANS, "x_measure": "step", "group_keep": ["sp01", "sp05", "sp09"]},
+    )
+    fams = [i["values"]["family"] for i in out["items"]]
+    assert fams[0] == "relationship" and "trend" not in fams
+    assert out["items"][0]["values"]["group_keep"] == out["group_levels"]["keep"]
+    assert len(out["group_levels"]["keep"]) == 3 and out["group_levels"]["mode"] == "chosen"
+
+
+@needs_worker
+def test_eight_long_named_levels_keep_the_new_layout_guarantees(tmp_path):
+    """#2531 的版面（类别刻度不相碰、纵轴标题不截断）对子集画出的 8 个水平仍然成立：真渲染每张带类别刻度的比较图并量刻度矩形。"""
+    from tests.test_ai_data_layout_labels import _measure, _scripts
+
+    long_names = {k: f"Saccharomyces strain {k.upper()} (clone)" for k in names(17)}
+    rows = [long_rows(17)[0]] + [[r[0], long_names[r[1]], r[2]] for r in long_rows(17)[1:]]
+    scripts = _scripts(tmp_path, rows[0], rows[1:], answers=ANS)
+    seen = 0
+    for code, script in scripts.items():
+        text = script.read_text(encoding="utf-8")
+        assert "KEEP = [" in text
+        if "category_labels" in text:
+            m = _measure(script, tmp_path)
+            assert not m["clash"] and m["inside_ticks"], (code, m)
+            assert len(m["ticks"]) == 8
+            seen += 1
+    assert seen >= 1
+    trend = next(p for c, p in scripts.items() if c.startswith("line"))
+    m = _measure(trend, tmp_path)
+    x0, y0, x1, y1 = m["ylabel_box"]
+    w, h = m["canvas"]
+    assert (
+        m["ylabel"] and x0 >= -1 and y0 >= -1 and x1 <= w + 1 and y1 <= h + 1
+    )  # 纵轴标题在画布里（数值轴的刻度名量到的是视野外的刻度，不在此判）

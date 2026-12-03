@@ -1580,6 +1580,17 @@ def validate_recipe(
         s = subset_view(
             s, recipe.keep_column, recipe.keep_levels
         )  # 分组列只剩被选的水平：下面的上限 / 类别判据读它
+        if values is not None and values.rows and values.columns == s.columns:
+            # 常数列也只看被选水平的行（与 `constant_with_cells` 先套规则再判同一思路）：整表横轴有变化、但被选的水平里只有一个取值时，关系图的点会全落在一条竖线上
+            kept_rows = adf.apply_group_keep(
+                values.columns, values.rows, recipe.keep_column, recipe.keep_levels
+            )
+            s = replace(
+                s,
+                constant=adf.constant_columns(
+                    s.columns, kept_rows, s.per_column, adf.parse_cell, adf.parse_when
+                ),
+            )
     if recipe.stack:
         bad = _stack_problems(recipe, s)
         if bad:
