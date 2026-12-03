@@ -255,5 +255,7 @@ describe('离开、走完、回到原项目', () => {
     expect(ob().status).toBe('completed')
     expect(useProjectStore.getState().project).toBe(project)
     expect(useProjectStore.getState().phase).toBe('open')
+    // 回到原项目不交接任何「第一步」（工作台里没有主页去接，也不该有）
+    expect(ob().firstStep).toBeNull()
   })
 })

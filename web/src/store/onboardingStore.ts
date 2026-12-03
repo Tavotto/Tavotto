@@ -583,7 +583,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   },
 
   resetOnboarding: () => {
-    set({ ...ONBOARDING_DEFAULTS, surface: 'none' })
+    set({ ...ONBOARDING_DEFAULTS, surface: 'none', firstStep: null })
     try {
       persistence?.remove()
     } catch {
