@@ -359,3 +359,59 @@ def test_run_stores_scrubbed_log_and_row_and_rescore_audit_read_them_back(
     again = (results / "Agent.jsonl").read_text(encoding="utf-8")
     assert str(tmp_path) not in again  # 重评分、审计写回时同样换成占位符
     assert json.loads(again)["run_id"] == rec["run_id"]
+
+
+def _escapes(p: str) -> list[str]:
+    once = json.dumps(p)[1:-1]
+    return [
+        p,
+        once,
+        json.dumps(once)[1:-1],
+    ]  # 原样 / JSON 转义一层 / 转义两层（JSON 里套 JSON 字符串）
+
+
+def test_backslash_paths_are_scrubbed_from_nested_json_strings_and_restored(
+    results, monkeypatch, tmp_path
+):
+    """Codex #2576 P2：Windows 路径里的反斜杠，在 `trajectory[*].args`（已是 JSON 字符串）再被整行序列化时转义了两层，按文本匹配会漏。"""
+    tree, scratch = _home_like_paths(monkeypatch, tmp_path)
+    proj = str(scratch / "_projects" / "r1" / "project")
+    event = {
+        "type": "tool_use",
+        "part": {
+            "type": "tool",
+            "tool": "tavotto_tavotto_layout_scene",
+            "state": {
+                "status": "completed",
+                "input": {"project_path": proj},
+                "output": json.dumps({"path": proj, "ok": True}),  # 结果也是 JSON 文本
+            },
+        },
+    }
+    traj = hx_agent.parse_events(json.dumps(event) + "\n")["trajectory"]
+    assert any(
+        e in traj[0]["args"] for e in _escapes(proj)[1:2]
+    )  # 这条轨迹的参数里确有一层转义的本机路径
+    hx_agent.append({"id": TASK, "run_id": "r", "trajectory": traj})
+    stored = (results / "Agent.jsonl").read_text(encoding="utf-8")
+    for form in _escapes(proj) + _escapes(str(scratch)):
+        assert form not in stored, form  # 文件里找不到原路径，各种转义层数都没有
+    assert "<SCRATCH>" in stored
+    back = hx_agent.read_rows(results / "Agent.jsonl")[0]["trajectory"][0]
+    assert json.loads(back["args"])["project_path"] == proj  # 读回后还原成当前机器的路径
+    assert proj in back["result"].replace("\\\\", "\\") or json.dumps(proj)[1:-1] in back["result"]
+
+
+def test_backslash_paths_are_scrubbed_from_the_event_log_too(monkeypatch, tmp_path):
+    _tree, scratch = _home_like_paths(monkeypatch, tmp_path)
+    proj = str(scratch / "p")
+    inner = json.dumps({"path": proj})  # 事件里的字符串本身是 JSON
+    line = json.dumps({"part": {"state": {"output": inner, "input": {"path": proj}}}})
+    out = hx_agent.scrub_log(line + "\nnot json " + proj + "\n")
+    for form in _escapes(proj):
+        assert form not in out, form
+    restored = hx_agent.unscrub_log(out)
+    assert (
+        json.loads(json.loads(restored.splitlines()[0])["part"]["state"]["output"])["path"] == proj
+    )
+    assert restored.splitlines()[1] == "not json " + proj

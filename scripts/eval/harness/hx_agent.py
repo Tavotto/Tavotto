@@ -91,15 +91,68 @@ def unscrub(text: str) -> str:
     return text
 
 
+def _scrub_leaf(s: str) -> str:
+    return scrub(s)
+
+
+def _unscrub_leaf(s: str) -> str:
+    """还原一个字符串叶子：它本身是 JSON 文本（`{…}` / `[…]`，如 trajectory 的 `args`）时占位符还原成转义过一层的写法，否则原样路径。"""
+    as_json = s.lstrip().startswith(("{", "["))
+    for name, root in (("<SCRATCH>", SCRATCH), ("<TREE>", TREE)):
+        s = s.replace(
+            name, json.dumps(str(root), ensure_ascii=False)[1:-1] if as_json else str(root)
+        )
+    return s
+
+
+def _walk(o, leaf):
+    """在**结构**上换：dict / list 逐层递归，只改字符串叶子。不靠整行文本匹配——Windows 路径里的反斜杠在「JSON 字符串再被整行序列化」时转义两层，文本匹配会漏。"""
+    if isinstance(o, dict):
+        return {k: _walk(v, leaf) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_walk(v, leaf) for v in o]
+    return leaf(o) if isinstance(o, str) else o
+
+
+def scrub_obj(o):
+    return _walk(o, _scrub_leaf)
+
+
+def unscrub_obj(o):
+    return _walk(o, _unscrub_leaf)
+
+
+def _map_log(text: str, obj_fn, text_fn) -> str:
+    """事件日志逐行处理：是 JSON 的走结构替换再序列化回去，不是的（`Error:` 行等）走文本替换。"""
+    out = []
+    for line in text.split("\n"):
+        try:
+            out.append(json.dumps(obj_fn(json.loads(line)), ensure_ascii=False))
+        except ValueError:
+            out.append(text_fn(line))
+    return "\n".join(out)
+
+
+def scrub_log(text: str) -> str:
+    return _map_log(text, scrub_obj, scrub)
+
+
+def unscrub_log(text: str) -> str:
+    return _map_log(text, unscrub_obj, _unscrub_leaf)
+
+
 def read_rows(path: Path) -> list[dict]:
     return [
-        json.loads(unscrub(x)) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()
+        unscrub_obj(json.loads(x))
+        for x in path.read_text(encoding="utf-8").splitlines()
+        if x.strip()
     ]
 
 
 def write_rows(path: Path, rows: list[dict]) -> None:
     path.write_text(
-        "".join(scrub(json.dumps(r, ensure_ascii=False)) + "\n" for r in rows), encoding="utf-8"
+        "".join(json.dumps(scrub_obj(r), ensure_ascii=False) + "\n" for r in rows),
+        encoding="utf-8",
     )
 
 
@@ -644,7 +697,7 @@ def run_task(corpus: dict, task: dict, timeout: int, commit: str) -> dict:
         log_file = art / "agent.log"
         if log_file.is_file():  # 日志入库前把本机绝对路径换成占位符（读回时 `unscrub`）
             log_file.write_text(
-                scrub(log_file.read_text(encoding="utf-8", errors="replace")), encoding="utf-8"
+                scrub_log(log_file.read_text(encoding="utf-8", errors="replace")), encoding="utf-8"
             )
         shutil.rmtree(scratch.parent, ignore_errors=True)
         shutil.rmtree(tmp, ignore_errors=True)
@@ -670,7 +723,7 @@ def cmd_rescore(_a) -> int:
     out = []
     for rec, log, project in plan:
         t = tasks[rec["id"]]
-        text = unscrub(log.read_text(encoding="utf-8", errors="replace"))
+        text = unscrub_log(log.read_text(encoding="utf-8", errors="replace"))
         run = {
             **parse_events(text),
             "wall_s": rec.get("wall_s"),
@@ -703,7 +756,7 @@ def cmd_audit_reads(_a) -> int:
 def append(rec: dict) -> None:
     RESULTS.mkdir(parents=True, exist_ok=True)
     with (RESULTS / "Agent.jsonl").open("a", encoding="utf-8") as fh:
-        fh.write(scrub(json.dumps(rec, ensure_ascii=False)) + "\n")
+        fh.write(json.dumps(scrub_obj(rec), ensure_ascii=False) + "\n")
 
 
 def line(rec: dict) -> str:
