@@ -128,6 +128,28 @@ test('数据路走到收尾（离线快照）：收尾「选择数据文件夹�
   expect(recentAfter).toEqual(recentBefore)
 })
 
+test.describe('从「全部项目」视图打开引导（#2564 Codex P2）', () => {
+  // 老用户（不自动出现）从「全部项目」视图里的入口进引导
+  test.use({ firstRunWelcome: false })
+
+  test('走完收尾：引导收起、切回主页，目录浏览器当场出现（不排到之后）', async ({ app, page }) => {
+    test.setTimeout(180_000)
+    const a = await app({ noProject: true })
+    await offlineStage(page)
+    await page.goto(a.baseURL)
+    await page.locator('[data-home-all]').click()
+    await expect(page.locator('[data-home-back]')).toBeVisible()
+    // 「全部项目」视图里只有它自己的那一个教程入口（主页此刻没挂着）
+    await page.locator('[data-onboarding-anchor="tutorial-entry"]').click()
+    await expect(host(page)).toBeVisible({ timeout: 30_000 })
+    await walkDataToFinish(page)
+    await next(page).click()
+    await expect(host(page)).toHaveCount(0)
+    await expect(page.locator('[data-dialog="dir-browser"]')).toBeVisible({ timeout: 15_000 })
+    await expect(page.locator('[data-home-variant]')).toBeVisible()
+  })
+})
+
 test('接引擎的精修：舞台开出示例副本，改纵轴标题后真重画，左栏换成「已补全单位」', async ({ app, page }) => {
   test.setTimeout(240_000)
   const a = await app({ noProject: true })

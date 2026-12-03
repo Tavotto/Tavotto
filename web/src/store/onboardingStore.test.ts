@@ -9,6 +9,7 @@ import { homeVariant } from '@/lib/onboarding/tutorial'
 import { REAL_STEP_IDS, STEP_IDS } from '@/lib/onboarding/stepIds'
 import {
   configureOnboardingPersistence,
+  FIRST_STEP_TTL_MS,
   hintSeen,
   migratePersisted,
   ONBOARDING_DEFAULTS,
@@ -178,6 +179,24 @@ describe('状态机', () => {
     expect(s().hintSeen).toEqual({})
     expect(s().surface).toBe('none')
     expect(localStorage.getItem(ONBOARDING_KEY)).toBeNull()
+  })
+})
+
+describe('收尾交给主页的那一步（firstStep）', () => {
+  it('取走即清；超过时效的照样清掉、回 null（不在很久之后突然弹选择器）', () => {
+    s().requestFirstStep('data')
+    const at = s().firstStep!.at
+    expect(s().takeFirstStep(at + 10)).toBe('data')
+    expect(s().firstStep).toBeNull()
+    expect(s().takeFirstStep()).toBeNull()
+    s().requestFirstStep('script')
+    expect(s().takeFirstStep(s().firstStep!.at + FIRST_STEP_TTL_MS + 1)).toBeNull()
+    expect(s().firstStep).toBeNull()
+  })
+  it('不持久化：不进本机那一格', () => {
+    s().start()
+    s().requestFirstStep('data')
+    expect('firstStep' in stored()).toBe(false)
   })
 })
 

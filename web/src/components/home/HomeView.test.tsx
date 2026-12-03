@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectStatus, RecentProject } from '@/lib/api'
 import { ProjectPicker } from '@/components/ProjectPicker'
-import { configureOnboardingPersistence, useOnboardingStore, type OnboardingStatus } from '@/store/onboardingStore'
+import { configureOnboardingPersistence, FIRST_STEP_TTL_MS, useOnboardingStore, type OnboardingStatus } from '@/store/onboardingStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useForeignScriptStore } from '@/store/foreignScriptStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
@@ -222,6 +222,35 @@ describe('新手版', () => {
     expect(desktop.pickScriptFile).toHaveBeenCalledTimes(1)
     expect(open).toHaveBeenCalledWith('/Users/me/paper', false, { entry: 'script', script: 'plot.py' })
     expect(useOnboardingStore.getState().firstStep).toBeNull()
+  })
+
+  it('从「全部项目」视图打开引导并走完（#2564 Codex P2）：选择器当场出现——切回主页、主页接走那一步', async () => {
+    await mount()
+    await click(host.querySelector<HTMLButtonElement>('[data-home-all]')!)
+    expect(host.querySelector('[data-home-back]')).not.toBeNull() // 在「全部项目」视图
+    await act(async () => useOnboardingStore.setState({ surface: 'story' }))
+    useOnboardingStore.getState().requestFirstStep('script')
+    expect(desktop.pickScriptFile).not.toHaveBeenCalled()
+    await act(async () => useOnboardingStore.setState({ surface: 'none' }))
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(host.querySelector('[data-home-back]')).toBeNull() // 回到了主页
+    expect(desktop.pickScriptFile).toHaveBeenCalledTimes(1)
+    expect(useOnboardingStore.getState().firstStep).toBeNull()
+  })
+
+  it('交过来的那一步过了时效（没被当场接走）就丢掉：之后回到主页也不突然弹选择器', async () => {
+    const realNow = Date.now
+    useOnboardingStore.getState().requestFirstStep('script')
+    // 时间往后拨过时效
+    Date.now = () => realNow() + FIRST_STEP_TTL_MS + 1
+    try {
+      await mount()
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      expect(desktop.pickScriptFile).not.toHaveBeenCalled()
+      expect(useOnboardingStore.getState().firstStep).toBeNull()
+    } finally {
+      Date.now = realNow
+    }
   })
 
   it('「导入我的脚本」：桌面壳原生选 .py → 打开它所在的目录', async () => {

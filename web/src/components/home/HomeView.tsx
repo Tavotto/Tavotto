@@ -120,7 +120,8 @@ export function HomeView({
   }, [])
   const hasRecent = useProjectStore((s) => s.recent.some((r) => r.exists))
   // 新手引导收尾交过来的真实第一步（ADR 0229）：取走即清，照主页自己的入口做——数据路选数据文件夹并打开第一张表，
-  // 脚本路「导入我的脚本」。引导层还盖着时不动（收尾那一拍先收起引导层再交过来，这里等它收起）
+  // 脚本路「导入我的脚本」。引导层还盖着时不动（收尾那一拍先收起引导层再交过来，这里等它收起）。从「全部项目」视图进的引导，
+  // 收尾时 `ProjectPicker` 先切回主页再由这里接走；过了时效（`FIRST_STEP_TTL_MS`）才取到的照样丢掉，不突然弹选择器
   const firstStep = useOnboardingStore((s) => s.firstStep)
   const storyOpen = useOnboardingStore((s) => s.surface !== 'none')
   useEffect(() => {

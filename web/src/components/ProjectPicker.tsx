@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft,
@@ -61,6 +61,15 @@ export function ProjectPicker() {
   const open = useProjectStore((s) => s.open)
   const variant = useOnboardingStore((s) => homeVariant(s.status))
   const [view, setView] = useState<'home' | 'all'>('home')
+  // 新手引导收尾交过来的真实第一步（ADR 0229）由主页（`HomeView`）照自己的入口做：从「全部项目」视图打开引导并走完时，
+  // 那一刻主页没挂着——切回主页让它当场接走（#2564 Codex P2）。等引导层收起再切，不在引导还盖着时换底下的视图
+  const firstStepPending = useOnboardingStore((s) => s.firstStep !== null && s.surface === 'none')
+  useEffect(() => {
+    if (firstStepPending && view !== 'home') {
+      setError(null)
+      setView('home')
+    }
+  }, [firstStepPending, view])
   const [error, setError] = useState<string | null>(null)
   const [busyPath, setBusyPath] = useState<string | null>(null)
 

@@ -369,6 +369,11 @@ export function migratePersisted(raw: unknown): OnboardingPersisted {
 
 /** 新手引导收尾之后要做的真实第一步（ADR 0229）：数据路选数据文件夹并打开第一张表、脚本路导入脚本 */
 export type FirstStep = 'data' | 'script'
+/**
+ * 交给主页的那一步只在收尾后这么久之内有效（毫秒）：引导一收起主页就会接走（通常几十毫秒）；过了还没人接，
+ * 再接到也丢掉——绝不在用户做别的事时突然弹出一个选择器（#2564 Codex P2）
+ */
+export const FIRST_STEP_TTL_MS = 10_000
 
 interface OnboardingState extends OnboardingPersisted {
   /** 引导层此刻显不显示（不持久化：重启之后由 `StoryHost` 的自动出现按状态重新判） */
@@ -377,9 +382,10 @@ interface OnboardingState extends OnboardingPersisted {
    * 收尾主按钮交给主页的那一步（不持久化）：主页（`HomeView`）看到就取走并照它自己的入口做（系统选择器 / 浏览器里的目录浏览器、
    * 失败的提示都是主页原样的）。取走即清，只做一次
    */
-  firstStep: FirstStep | null
+  firstStep: { step: FirstStep; at: number } | null
   requestFirstStep: (step: FirstStep) => void
-  takeFirstStep: () => FirstStep | null
+  /** 取走并清掉；超过 `FIRST_STEP_TTL_MS` 的照样清掉、回 null */
+  takeFirstStep: (now?: number) => FirstStep | null
   /** 从头开始一轮教程：第一步、清进度与演示改动。提示看过的记录不动 */
   start: () => void
   /**
@@ -453,11 +459,12 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   ...readPersisted(),
   surface: 'none',
   firstStep: null,
-  requestFirstStep: (step) => set({ firstStep: step }),
-  takeFirstStep: () => {
-    const step = get().firstStep
-    if (step !== null) set({ firstStep: null })
-    return step
+  requestFirstStep: (step) => set({ firstStep: { step, at: Date.now() } }),
+  takeFirstStep: (now = Date.now()) => {
+    const pending = get().firstStep
+    if (pending === null) return null
+    set({ firstStep: null })
+    return now - pending.at <= FIRST_STEP_TTL_MS ? pending.step : null
   },
 
   // 开始一轮教程就是选择：欢迎页「开始」、各入口、顶栏胶囊都经这里
