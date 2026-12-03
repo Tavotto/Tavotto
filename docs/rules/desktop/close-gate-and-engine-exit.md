@@ -7,7 +7,7 @@
 <!-- agents-route
 sheet: src-tauri/AGENTS.md
 order: 20
-改到: `CloseGate`、`CloseAsk`、`hold_window()`、`Sidecar::poll_exit()`、`boot_engine`、`session-state.json`、`exit_guard_tests.rs`
+改到: `CloseGate`、`CloseAsk`、`hold_window()`、`QuitGate`、`hold_app()`、`web/src/lib/quitGuard.ts`、`Sidecar::poll_exit()`、`boot_engine`、`session-state.json`、`exit_guard_tests.rs`
 主题: 关窗询问闸（issue #223）与引擎意外退出标记（ADR 0129） → `close-gate-and-engine-exit.md`
 必守要点: 关窗闸默认不拦、必须留看门狗；绕过 `RunEvent::Exit` 的退出必须先写 clean（`e2e_exit` / `updater_builder()`）
 -->

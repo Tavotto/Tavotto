@@ -127,13 +127,20 @@ describe('⌘Q：防抖窗口里的最后一次编辑', () => {
     expect(localX()).toBe(7)
   })
 
-  it('没有改动：照样答 hold / done，不多写一笔防抖', async () => {
+  it('没有改动：照样答 hold / done，但一个字节都不写（不改写项目、不留本机副本）', async () => {
     await answerQuitRequest()
     expect(said.map((x) => x.decision)).toEqual(['hold', 'done'])
-    // 防抖计时器被取消了：等过 1 s 也不会再冒出一笔写盘
+    expect(puts).toEqual([])
+    expect(localX()).toBeNull()
+  })
+
+  it('防抖那笔已写完、项目写入（5 s 节奏）还在排队：退出前补上这一笔', async () => {
+    editInDebounceWindow(5)
+    await vi.waitFor(() => expect(s().saveState).toBe('saved'), { timeout: 3000 })
     const before = puts.length
-    await new Promise((r) => setTimeout(r, 1100))
-    expect(puts.length).toBe(before)
+    await answerQuitRequest()
+    expect(said.map((x) => x.decision)).toEqual(['hold', 'done'])
+    expect(puts.length).toBe(before + 1)
   })
 
   // 放最后：挂住的那笔留在模块级的写盘队列里，排在它后面的用例的 whenIdle 都会被它拖住

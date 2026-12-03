@@ -3215,8 +3215,20 @@ export function resumeAutosave(): void {
  * 应用退出前的冲刷（桌面壳 ⌘Q / 「退出」菜单，`lib/quitGuard.ts`）：与 `beforeunload` 同一笔——
  * 取消防抖、立刻冲刷。返回时本机副本**已经同步写好**（`flushAutosave` 的第一步），磁盘那笔排进了队列；
  * 返回的 promise 在写盘队列排空时落定（写成写不成都落定，结局看 `saveState`）。
+ *
+ * **没有待写的东西就一个字节都不写**（直接返回）：干净文档退出时多写一笔，会顺带改写项目里那份
+ * 和它的 `updatedAt`；引擎已挂时还会留下一份本机副本，下次启动凭空弹恢复。「待写」三样：
+ * 防抖计时器在走、项目写入计时器在走（5 s / 30 s）、状态是 dirty / 未落盘（`hasUnsavedWork`）。
  */
 export function flushAutosaveBeforeQuit(): Promise<void> {
+  const state = useDocumentStore.getState()
+  const pending =
+    autosaveTimer !== undefined ||
+    projectQuietTimer !== undefined ||
+    projectMaxTimer !== undefined ||
+    state.dirty ||
+    hasUnsavedWork(state.saveState)
+  if (!pending) return disk.whenIdle()
   cancelPendingAutosave()
   flushAutosave()
   return disk.whenIdle()
