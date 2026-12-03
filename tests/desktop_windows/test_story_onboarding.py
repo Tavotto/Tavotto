@@ -175,6 +175,8 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
         settle_and_measure(sid)
         if sid == "finish":
             break
+        if sid == "assistant":
+            _log_connect_rows(d, out, f"{lang}-{size_label}")
         if sid == "assistant" and out is not None and size_label == "default":
             _dark_shot(
                 d, out, f"{lang}-{size_label}-{seen[-1]['vw']}x{seen[-1]['vh']}-assistant-dark"
@@ -209,6 +211,38 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
     contents = {m["id"]: m["content"] for m in seen if m["id"] != "finish"}
     assert len(set(contents.values())) == 1, f"{size_label}：各站内容区上缘不一致 {contents}"
     return seen
+
+
+#: 助手站连接区第一层的行（`data-connect-starter` / `data-connect-row` 之类的锚点）与能力表里的厂商：只进日志，不作判据
+#: （Lab 打包版里第一层只出现「其他接口」一行，查是能力表里没有厂商还是界面没画出来）
+CONNECT_PROBE = """
+const done = arguments[arguments.length - 1]
+const body = document.querySelector('[data-story-connect] [data-connect-layer-body]')
+const rows = body ? [...body.children].map((li) => {
+  const a = [...li.attributes].filter((x) => x.name.startsWith('data-')).map((x) => x.name + '=' + x.value).join(' ')
+  const b = li.querySelector('[data-connect-anchor], [data-anchor]')
+  return (a || li.tagName) + (b ? ' / ' + [...b.attributes].filter((x) => x.name.startsWith('data-')).map((x) => x.name + '=' + x.value).join(' ') : '') + ' :: ' + li.innerText.trim().slice(0, 40)
+}) : null
+fetch('/api/ai/capabilities').then((r) => r.json().then((j) => ({ status: r.status, j }))).then(({ status, j }) => done({
+  rows,
+  status,
+  vendors: (j.vendors || []).map((v) => v.id + '[' + v.region + ':' + (v.methods || []).map((m) => m.kind).join('+') + (v.available ? '' : ':unavailable') + ']'),
+  locale_region: j.locale_region,
+  keys: Object.keys(j),
+}), (e) => done({ rows, error: String(e) }))
+"""
+
+
+def _log_connect_rows(d, out: Path | None, tag: str) -> None:
+    try:
+        probe = d.js_async(CONNECT_PROBE)
+    except Exception as e:  # noqa: BLE001 - 只是取证，不盖住真正的判据
+        probe = {"error": repr(e)}
+    print(f"[story-onboarding] {tag} 助手站连接区：{json.dumps(probe, ensure_ascii=False)}")
+    if out is not None:
+        (out / f"{tag}-assistant-connect.json").write_text(
+            json.dumps(probe, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
 
 
 def _dark_shot(d, out: Path, name: str) -> None:
