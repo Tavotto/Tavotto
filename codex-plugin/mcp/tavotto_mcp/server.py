@@ -2593,8 +2593,7 @@ def _call_layout_plan(args: dict) -> dict:
     elif out.get("failed"):
         lines.insert(
             0,
-            "核对没过，不能写入："
-            + "、".join(f"{f['check']}·{f.get('item')}" for f in out["failed"]),
+            "核对没过，不能写入：" + _failed_text(out),
         )
     else:
         lines.insert(0, "方案（先对照用户的原话核一遍再写入）：")
@@ -2656,8 +2655,38 @@ def _edit_error_lines(errors: list) -> list[str]:
         where = (f"第 {e['index'] + 1} 条" if isinstance(e.get("index"), int) else "") + (
             f"（{e['field']}）" if e.get("field") else ""
         )
-        out.append(f"{where}{words.get(code, code)}：{code}")
+        hint = getattr(bridge._optional_engine("vectoredit"), "error_hint", None)  # noqa: SLF001
+        out.append(
+            f"{where}{words.get(code, code)}：{code}" + (f" {hint(e)}" if hint and hint(e) else "")
+        )
     return out
+
+
+def _failed_text(out: dict) -> str:
+    """核对没过的点名：`检查·对象`，压住它的那个对象也写在文字里（`detail.with`，结构化字段里本来就有，只是 Agent 常常只读文字）。
+    对象带上显示名（从这次回的 `changed` / `objects` 里取）；`canvas:` 开头的是画布上原有的对象。中英各一句。"""
+    names = {
+        o["id"]: o.get("name")
+        for key in ("changed", "objects")
+        for o in out.get(key) or []
+        if isinstance(o, dict) and o.get("id") and o.get("name")
+    }
+
+    def tag(oid: str) -> str:
+        bare = oid[len("canvas:") :] if oid.startswith("canvas:") else oid
+        label = f"{bare}「{names[bare]}」" if names.get(bare) else bare
+        return f"画布上原有的 {label}" if oid.startswith("canvas:") else label
+
+    parts = []
+    for f in out.get("failed") or []:
+        base = f"{f['check']}·{f.get('item')}"
+        with_ = ((f.get("detail") or {}).get("with")) or []
+        if with_:
+            zh = "、".join(tag(str(w)) for w in with_)
+            en = ", ".join(str(w) for w in with_)
+            base += f"（被 {zh} 压住 / overlapped by {en}）"
+        parts.append(base)
+    return "、".join(parts)
 
 
 _SUGGEST_REASONS = {
@@ -2786,8 +2815,7 @@ def _call_layout_edit_plan(args: dict) -> dict:
     elif out.get("failed"):
         lines.insert(
             0,
-            "核对没过，不能写入："
-            + "、".join(f"{f['check']}·{f.get('item')}" for f in out["failed"]),
+            "核对没过，不能写入：" + _failed_text(out),
         )
     else:
         lines.insert(0, "编辑方案（先对照用户的原话核一遍再写入）：")
