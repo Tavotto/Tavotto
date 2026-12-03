@@ -1134,6 +1134,72 @@ def test_keeping_the_reference_palette_becomes_a_frame_level_override_with_unmat
     assert p2["frame_tokens"] is None and "keep_reference_palette" in p2["warning"]
 
 
+def _outline_without_keep(**style):
+    out = copy.deepcopy(KEEP_OUTLINE)
+    del out["style"]["keep_reference_palette"]
+    out["style"].update(style)
+    return out
+
+
+def test_palette_map_without_keep_flag_keeps_the_reference_palette_by_default():
+    """用户 2026-12-04 定：复刻外来风格的参考图，缺省照搬参考图配色。清单给了 palette_map 而没写 keep_reference_palette 就按 true。"""
+    outline, problems = ri.validate_outline(_outline_without_keep())
+    assert not problems and "keep_reference_palette" not in outline["style"]
+    plan = ri.style_plan(outline)
+    assert plan["palette"] == "reference" and plan["frame_tokens"]["values"] == {
+        "roles.accent.fill": "#112233",
+        "roles.accent.line": "#445566",
+        "arrow.line": "#112233",
+    }  # 仍落成框级覆盖（现有机制不变），用户在样式面板一键换回统一配色
+    assert "warning" not in plan
+
+
+def test_only_an_explicit_false_goes_back_to_the_canvas_style_variables():
+    out = _outline_without_keep()
+    out["style"]["keep_reference_palette"] = False
+    plan = ri.style_plan(ri.validate_outline(out)[0])
+    assert plan["palette"] == "canvas" and plan["frame_tokens"] is None
+    assert "keep_reference_palette" in plan["warning"]
+
+
+def test_palette_without_map_cannot_be_mapped_and_says_how_to_keep_it():
+    out = _outline_without_keep()
+    del out["style"]["palette_map"]
+    plan = ri.style_plan(ri.validate_outline(out)[0])
+    assert plan["palette"] == "canvas" and plan["frame_tokens"] is None
+    assert "palette_map" in plan["warning"] and "照搬" in plan["warning"]
+
+
+def test_no_style_clues_at_all_stays_on_the_canvas_without_a_warning():
+    plan = ri.style_plan(ri.validate_outline({"parts": [{"name": "a"}]})[0])
+    assert plan["palette"] == "canvas" and "warning" not in plan
+
+
+def test_style_report_note_for_canvas_palette_tells_how_to_switch():
+    out = _outline_without_keep()
+    del out["style"]["palette_map"]
+    rep = ri.style_report(ri.validate_outline(out)[0], {"objects": []}, [])
+    assert rep["palette_used"] == "canvas" and "palette_map" in rep["note"]
+
+
+def test_guide_and_tool_description_say_default_keep_and_the_example_does_not_teach_false():
+    doc = (
+        Path(__file__).resolve().parents[1]
+        / "codex-plugin/skills/tavotto-figure/references/reference-replicate.md"
+    ).read_text(encoding="utf-8")
+    assert "缺省照搬参考图配色" in doc and "keep_reference_palette: false" in doc
+    example = doc[doc.index('"style": {"line"') : doc.index("}}", doc.index('"style": {"line"'))]
+    assert (
+        "keep_reference_palette" not in example and "palette_map" in example
+    )  # 示例照抄也不会写 false
+    from tavotto_mcp import server
+
+    outline_tool = next(
+        t for t in server._reference_tools() if t["name"] == "tavotto_reference_outline"
+    )
+    assert "缺省照搬" in outline_tool["description"]
+
+
 def _role_items(frame_tokens=None, title="复刻"):
     items = _items(title)
     del items[1:]  # 只留框

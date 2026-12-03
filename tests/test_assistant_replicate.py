@@ -276,6 +276,9 @@ def test_frame_palette_guidance_is_in_the_reference_block():
     assert (
         "keep_reference_palette" in block and "tokens.values" in block and "没有看到附图" in block
     )
+    assert (
+        "缺省照搬" in block and "keep_reference_palette: false" in block
+    )  # 缺省照搬参考图配色，写 false 才统一画布
     assert copy.deepcopy(block) == block
 
 
