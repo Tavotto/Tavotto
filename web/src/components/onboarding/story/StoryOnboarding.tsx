@@ -20,7 +20,7 @@ import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from 
 import type { StageLiveState, StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
 import { Button } from '../../ui/Button'
-import { AssistantBubbles, type BubbleWall } from './AssistantBubbles'
+import { AssistantBubbles } from './AssistantBubbles'
 import { StageFrame } from './StageFrame'
 import { DataIcon, LegendIcon, RecapCheck, ScriptIcon, StoryGlyph } from './StoryIcons'
 import { StoryPro } from './StoryPro'
@@ -98,8 +98,6 @@ export interface StoryOnboardingProps {
    * 产品入口不传
    */
   pinFit?: number | null
-  /** 助手站右侧气泡墙的两种方案（`flat` 平面墙 / `tilt` 透视斜面墙，缺省 `tilt`）：只给开发预览页切换比较，产品入口不传 */
-  wall?: BubbleWall
 }
 
 /** 等「从数据到图」开关落定（`tafFlagStore.settled`）最多这么久；问不回来按关 */
@@ -133,7 +131,7 @@ export function StoryOnboarding(props: StoryOnboardingProps) {
   return <StoryFlow {...props} dataFigure={dataFigure} />
 }
 
-function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, pinFit = null, wall }: StoryOnboardingProps & { dataFigure: boolean }) {
+function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, pinFit = null }: StoryOnboardingProps & { dataFigure: boolean }) {
   const { t, i18n } = useTranslation('dialogs')
   const { t: ta } = useTranslation('ai')
   const fmt = useFormatMessage()
@@ -614,7 +612,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
         style={{ background: 'linear-gradient(152deg, var(--story-glow-a) 0%, var(--story-glow-a) 14%, var(--story-glow-b) 72%)' }}
       >
         {/* 助手站：右侧换成「连上之后能做的事」气泡矩阵；舞台照常挂着（导出等站还要用它），只是这一站淡出、不接点击 */}
-        {step === 'assistant' && !narrow && <AssistantBubbles dataFigure={dataFigure} wall={wall} />}
+        {step === 'assistant' && !narrow && <AssistantBubbles dataFigure={dataFigure} />}
         <StageFrame
           hidden={step === 'assistant'}
           moment={stage.moment}
@@ -871,7 +869,9 @@ function ConnectArea({
     // 换行 = 按钮的上沿落到短句下面（offsetTop 同一个定位上下文，不受进场位移影响）。多出的高度 = 两行（短句 + 4px 行距 + 按钮）
     // 减去不换行时那一行的高度（短句、按钮、最小行高 36px 三者取大）
     const wrapped = action.offsetTop >= label.offsetTop + label.offsetHeight - 1
-    const next = wrapped ? Math.max(0, label.offsetHeight + 4 + action.offsetHeight - Math.max(36, label.offsetHeight, action.offsetHeight)) : 0
+    // 不换行时那一行的高度：这一行自己的最小行高（随排版档变）、短句、按钮三者取大
+    const row = Number.parseFloat(getComputedStyle(label.closest('li') ?? label).minHeight) || 36
+    const next = wrapped ? Math.max(0, label.offsetHeight + 4 + action.offsetHeight - Math.max(row, label.offsetHeight, action.offsetHeight)) : 0
     setWrap((v) => (v === next ? v : next))
   }, [])
   // 每次渲染后（换层、换语言）在绘制前量；宽度变了（窗口缩放）由 ResizeObserver 报
@@ -1047,7 +1047,12 @@ function StoryHeading({ lead, rest, hRef, keepWords = false }: { lead: string; r
   )
 }
 
-/** 主按钮：产品的 Button（按下、禁用都是它自己的样子）；舞台里那颗真按钮被按下时（`pressed`）同步显示按下态 */
+/**
+ * 主按钮：产品的 Button（按下、禁用都是它自己的样子）；舞台里那颗真按钮被按下时（`pressed`）同步显示按下态。
+ * 各站同一个尺寸：高 40px、字 14px（右侧有分量的舞台 / 气泡墙旁边，产品里 28px 的紧凑钮显得又小又轻）。
+ * `quiet`（助手站还没连 AI 时的「稍后」）：带细边的次级按钮，不是实心
+ */
+const STORY_BUTTON = 'h-10 rounded-lg px-[18px] text-lg'
 function Primary({ disabled, onClick, label, title, pressed = false, quiet = false }: { disabled?: boolean; onClick: () => void; label: string; title?: string; pressed?: boolean; quiet?: boolean }) {
   return (
     <Button
@@ -1059,7 +1064,11 @@ function Primary({ disabled, onClick, label, title, pressed = false, quiet = fal
       onClick={onClick}
       active={pressed}
       // 可用 / 不可用之间颜色过渡（做完这一步时主按钮缓缓亮起，不是一下跳亮）；按下与禁用都用 Button 自己的样子
-      className="gap-1.5 transition-[background-color,color] duration-slow"
+      className={cn(
+        STORY_BUTTON,
+        'gap-1.5 transition-[background-color,color,box-shadow] duration-slow',
+        quiet && 'bg-surface inset-ring inset-ring-border-strong hover:bg-surface hover:inset-ring-border-control',
+      )}
     >
       {label}
       <ArrowRight size={ICON_SIZE.sm} />
@@ -1073,7 +1082,7 @@ function Actions({ children, onBack, tight = false, compact = false }: { childre
     <div className={cn('flex items-center gap-2', tight ? (compact ? 'mt-3.5' : 'mt-5') : 'mt-8')}>
       {children}
       {onBack && (
-        <Button variant="ghost" size="md" className="gap-1 text-(--story-back)" data-story-back="" onClick={onBack}>
+        <Button variant="ghost" size="md" className={cn(STORY_BUTTON, 'gap-1.5 px-3.5 text-(--story-back)')} data-story-back="" onClick={onBack}>
           <ArrowLeft size={ICON_SIZE.sm} />
           {t('onboarding.story.back')}
         </Button>

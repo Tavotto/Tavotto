@@ -305,12 +305,15 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 }
 
 /*
- * 助手站左栏（ADR 0229 §3b）：连接区是一块固定高度的槽——第一层的几行（44px 一行 + 每行上方一道 1px 细线，行数
- * 由组件按有没有高级版那一行给 3 或 4，`data-rows`）；已连接收起成一行时槽的高度不变，第二、三层在槽里滚动。主按钮「稍后 / 继续」紧跟在槽下面，
- * 外发说明作为脚注跟在主按钮之后（高级版那一层只隐去、仍占位）：连没连上、展没展开、说明出不出，主按钮都在同一个高度。
+ * 助手站左栏（ADR 0229 §3b）：连接区是一块固定高度的槽——第一层的几行（58px 一行 + 每行上方一道 1px 细线，行数
+ * 由组件按有没有高级版那一行给 3 或 4，`data-rows`）；已连接收起成一行时槽的高度不变，第二、三层在槽里滚动。主按钮「稍后 / 继续」紧跟在槽下面：
+ * 连没连上、展没展开，主按钮都在同一个高度。右侧气泡墙很有分量，左栏的行、字、图标与按钮都比产品里的连接弹窗大一档。
  */
 [data-story] {
-  --story-connect-row: 2.75rem;
+  --story-connect-row: 3.625rem;
+  /* 第一层的行高与字号交给分层连接（LayeredConnect / 订阅那一行按这两个变量排） */
+  --connect-row: var(--story-connect-row);
+  --connect-row-text: 15px;
   /* 次要说明的墨色（行尾「›」、「已连接」）与行间细线；深色下各提一档 */
   --story-meta: var(--color-ink-3);
   --connect-layer-meta: var(--story-meta);
@@ -326,10 +329,26 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   --story-meta: var(--color-ink-2);
   --connect-layer-rule: var(--color-border-strong);
 }
-/* 紧凑档（实测放不下时才用，见 storyModel.ts 的 LEFT_FITS）：第一层每行收紧到 36px，订阅那一行（带按钮）44px：按 36px 一行、再给第一行多留 8px */
+/* 紧凑档（实测放不下时才用，见 storyModel.ts 的 LEFT_FITS）：退回接近产品连接弹窗的尺寸——每行 44px、正文字号 */
 [data-story][data-story-compact] {
-  --story-connect-row: 2.25rem;
-  --story-connect-first-extra: 0.5rem;
+  --story-connect-row: 2.75rem;
+  --connect-row-text: 14px;
+}
+/* 窄左栏（窗宽 ≤ 1100，左栏约 360px）：行内文字与订阅按钮小一号，「有 ChatGPT 订阅」那一行的按钮尽量不换行、高级版那一行不截字 */
+@media (max-width: 1100px) {
+  [data-story] {
+    --connect-row-text: 14px;
+  }
+  [data-story] [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+    padding-inline: 11px;
+    font-size: 13px;
+  }
+}
+/* 第一层「有订阅」那一行：与其余几行同高，内容竖直居中（按钮放不下换到第二行时照常撑高，槽高另算） */
+[data-story] [data-story-connect] li[data-connect-starter='subscription'] {
+  min-height: var(--story-connect-row);
+  align-items: center;
+  padding-block: 0;
 }
 /* 实测排版档的那一刻（`sampleOf`）：这一块不过渡，同步读到的就是这一档的终值 */
 [data-story-measuring],
@@ -355,8 +374,16 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
  * 浅色亮底（surface）+ 细边（border-strong）；深色抬一档（surface-2）+ 暖细边（border-strong 由暖墨混出）。悬停时细边加深到控件边界色（border-control）。
  */
 [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+  height: 36px;
+  padding-inline: 14px;
+  font-size: 14px;
+  border-radius: var(--radius-lg);
   background-color: var(--color-surface);
   box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+[data-story][data-story-compact] [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+  height: 30px;
+  font-size: 13px;
 }
 [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary']:hover {
   box-shadow: inset 0 0 0 1px var(--color-border-control);
@@ -412,69 +439,76 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 }
 
 /*
- * 助手站右侧的气泡墙（AssistantBubbles）。这一站自己的底只盖在右侧：浅色暖纸、深色沉下去；几团品牌暖色柔光缓慢漂移。
- * 动效全部是合成层上的 transform / opacity：轨道 translate3d 的 linear infinite，柔光的漂移，进站的错落淡入。
- * 流动的元素上不用 backdrop-filter、filter；气泡的材质（顶部高光、底部内阴影、柔和落影）用渐变与阴影画，栅格化一次后只平移。
+ * 助手站右侧的气泡墙（AssistantBubbles）。这一站自己的底只盖在右侧：干净的暖纸色（深色沉下去）、一层极淡的静态纸纹、一团很淡的光。
+ * 质感靠气泡本身与底拉开明度：气泡白实、边缘清楚（细边 + 顶部高光线 + 带方向的落影），不靠雾与大面积半透明。
+ * 动效全部是合成层上的 transform / opacity：轨道 translate3d 的 linear infinite、那团光的漂移、进站的错落淡入。
+ * 流动的元素上不用 backdrop-filter、filter；材质用渐变与阴影画，栅格化一次后只平移。
  */
 [data-story] {
-  --bubble-bg-a: #f4e9da;
-  --bubble-bg-b: #efe9e0;
-  --bubble-glow-gold: rgba(226, 178, 96, 0.34);
-  --bubble-glow-peach: rgba(238, 168, 132, 0.26);
-  --bubble-glow-cream: rgba(255, 244, 222, 0.7);
+  --bubble-bg-a: #ece4d7;
+  --bubble-bg-b: #e6dfd4;
+  --bubble-grain-opacity: 0.05;
+  --bubble-glow: rgba(232, 196, 130, 0.22);
   --bubble-ink: var(--color-ink);
-  --bubble-ask-face: linear-gradient(180deg, #fffefb 0%, #fbf6ee 100%);
-  --bubble-ask-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(120, 86, 40, 0.07), 0 0 0 1px rgba(120, 86, 40, 0.11),
-    0 1px 2px rgba(70, 48, 20, 0.06), 0 8px 20px -10px rgba(70, 48, 20, 0.28);
-  --bubble-skill-face: linear-gradient(180deg, rgba(255, 253, 248, 0.78) 0%, rgba(251, 244, 234, 0.55) 100%);
-  --bubble-skill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(120, 86, 40, 0.09), 0 6px 16px -10px rgba(70, 48, 20, 0.2);
-  --bubble-emph-ring: rgba(196, 146, 66, 0.55);
-  --bubble-emph-glow: 0 0 0 1px var(--bubble-emph-ring), 0 0 26px -6px rgba(214, 160, 70, 0.55), 0 10px 26px -12px rgba(70, 48, 20, 0.35);
-  --bubble-icon-disc: rgba(214, 166, 92, 0.16);
+  --bubble-ask-face: linear-gradient(180deg, #ffffff 0%, #fcf9f4 100%);
+  --bubble-skill-face: linear-gradient(180deg, #fffdf9 0%, #f8f3ea 100%);
+  /* 细边 + 顶部一线高光 + 底部极轻的内阴影 + 带方向（左上来光、往右下落）的柔和落影：像浮在斜面上 */
+  --bubble-edge: rgba(104, 76, 38, 0.15);
+  --bubble-shadow: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgba(104, 76, 38, 0.06), 0 0 0 1px var(--bubble-edge), 1px 1px 1px rgba(70, 48, 20, 0.07),
+    3px 7px 14px -6px rgba(70, 48, 20, 0.24);
+  --bubble-emph-ring: rgba(190, 140, 62, 0.7);
+  --bubble-emph-shadow: inset 0 1px 0 #ffffff, 0 0 0 1.5px var(--bubble-emph-ring), 0 0 12px -4px rgba(214, 160, 70, 0.45), 3px 9px 18px -7px rgba(70, 48, 20, 0.3);
+  --bubble-icon-disc: rgba(214, 166, 92, 0.15);
   --bubble-icon-ink: #8a6634;
-  --bubble-quote: #b98f57;
+  --bubble-quote: #b48a52;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) [data-story] {
-    --bubble-bg-a: #221d17;
-    --bubble-bg-b: #161517;
-    --bubble-glow-gold: rgba(196, 146, 66, 0.22);
-    --bubble-glow-peach: rgba(170, 98, 62, 0.16);
-    --bubble-glow-cream: rgba(120, 92, 52, 0.18);
-    --bubble-ask-face: linear-gradient(180deg, rgba(255, 246, 232, 0.15) 0%, rgba(255, 246, 232, 0.08) 100%);
-    --bubble-ask-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 246, 232, 0.13),
-      0 10px 24px -10px rgba(0, 0, 0, 0.7);
-    --bubble-skill-face: linear-gradient(180deg, rgba(255, 246, 232, 0.08) 0%, rgba(255, 246, 232, 0.035) 100%);
-    --bubble-skill-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.1), 0 0 0 1px rgba(255, 246, 232, 0.09), 0 8px 20px -12px rgba(0, 0, 0, 0.6);
-    --bubble-emph-ring: rgba(214, 170, 96, 0.5);
-    --bubble-emph-glow: 0 0 0 1px var(--bubble-emph-ring), 0 0 28px -6px rgba(214, 160, 70, 0.4), 0 12px 28px -12px rgba(0, 0, 0, 0.75);
-    --bubble-icon-disc: rgba(214, 166, 92, 0.16);
+    --bubble-bg-a: #1a1713;
+    --bubble-bg-b: #121113;
+    --bubble-grain-opacity: 0.06;
+    --bubble-glow: rgba(190, 140, 62, 0.12);
+    --bubble-ask-face: linear-gradient(180deg, #34302a 0%, #2c2823 100%);
+    --bubble-skill-face: linear-gradient(180deg, #2e2a25 0%, #27241f 100%);
+    --bubble-edge: rgba(255, 240, 218, 0.11);
+    --bubble-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 0 0 1px var(--bubble-edge), 1px 1px 1px rgba(0, 0, 0, 0.35),
+      3px 8px 16px -6px rgba(0, 0, 0, 0.7);
+    --bubble-emph-ring: rgba(214, 170, 96, 0.6);
+    --bubble-emph-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.12), 0 0 0 1.5px var(--bubble-emph-ring), 0 0 12px -4px rgba(214, 160, 70, 0.3), 3px 9px 18px -7px rgba(0, 0, 0, 0.75);
+    --bubble-icon-disc: rgba(214, 166, 92, 0.14);
     --bubble-icon-ink: #d9b37a;
     --bubble-quote: #c9a26e;
   }
 }
 :root[data-theme='dark'] [data-story] {
-  --bubble-bg-a: #221d17;
-  --bubble-bg-b: #161517;
-  --bubble-glow-gold: rgba(196, 146, 66, 0.22);
-  --bubble-glow-peach: rgba(170, 98, 62, 0.16);
-  --bubble-glow-cream: rgba(120, 92, 52, 0.18);
-  --bubble-ask-face: linear-gradient(180deg, rgba(255, 246, 232, 0.15) 0%, rgba(255, 246, 232, 0.08) 100%);
-  --bubble-ask-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 246, 232, 0.13),
-    0 10px 24px -10px rgba(0, 0, 0, 0.7);
-  --bubble-skill-face: linear-gradient(180deg, rgba(255, 246, 232, 0.08) 0%, rgba(255, 246, 232, 0.035) 100%);
-  --bubble-skill-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.1), 0 0 0 1px rgba(255, 246, 232, 0.09), 0 8px 20px -12px rgba(0, 0, 0, 0.6);
-  --bubble-emph-ring: rgba(214, 170, 96, 0.5);
-  --bubble-emph-glow: 0 0 0 1px var(--bubble-emph-ring), 0 0 28px -6px rgba(214, 160, 70, 0.4), 0 12px 28px -12px rgba(0, 0, 0, 0.75);
-  --bubble-icon-disc: rgba(214, 166, 92, 0.16);
+--bubble-bg-a: #1a1713;
+  --bubble-bg-b: #121113;
+  --bubble-grain-opacity: 0.06;
+  --bubble-glow: rgba(190, 140, 62, 0.12);
+  --bubble-ask-face: linear-gradient(180deg, #34302a 0%, #2c2823 100%);
+  --bubble-skill-face: linear-gradient(180deg, #2e2a25 0%, #27241f 100%);
+  --bubble-edge: rgba(255, 240, 218, 0.11);
+  --bubble-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.1), inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 0 0 1px var(--bubble-edge), 1px 1px 1px rgba(0, 0, 0, 0.35),
+    3px 8px 16px -6px rgba(0, 0, 0, 0.7);
+  --bubble-emph-ring: rgba(214, 170, 96, 0.6);
+  --bubble-emph-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.12), 0 0 0 1.5px var(--bubble-emph-ring), 0 0 12px -4px rgba(214, 160, 70, 0.3), 3px 9px 18px -7px rgba(0, 0, 0, 0.75);
+  --bubble-icon-disc: rgba(214, 166, 92, 0.14);
   --bubble-icon-ink: #d9b37a;
   --bubble-quote: #c9a26e;
 }
 
-/* 底与柔光 */
+/* 底：暖纸色 + 极淡的静态纸纹（SVG 噪点，不动）+ 一团很淡的光 */
 .story-bubbles-bg {
-  background: linear-gradient(152deg, var(--bubble-bg-a) 0%, var(--bubble-bg-a) 12%, var(--bubble-bg-b) 78%);
+  background: linear-gradient(152deg, var(--bubble-bg-a) 0%, var(--bubble-bg-b) 80%);
   animation: story-bubbles-bg-in 480ms var(--ease-standard) both;
+}
+.story-bubbles-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--bubble-grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.22 0 0 0 0 0.12 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
 }
 @keyframes story-bubbles-bg-in {
   from {
@@ -483,50 +517,22 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 }
 .story-glow {
   position: absolute;
+  left: 18%;
+  top: 22%;
+  width: 52%;
+  aspect-ratio: 1;
   border-radius: 9999px;
+  background: radial-gradient(closest-side, var(--bubble-glow), transparent);
   will-change: transform;
+  animation: story-glow-drift 53s ease-in-out infinite alternate;
 }
-.story-glow-a {
-  left: 8%;
-  top: 14%;
-  width: 62%;
-  aspect-ratio: 1;
-  background: radial-gradient(closest-side, var(--bubble-glow-gold), transparent);
-  animation: story-glow-drift-a 47s ease-in-out infinite alternate;
-}
-.story-glow-b {
-  right: -6%;
-  bottom: 2%;
-  width: 58%;
-  aspect-ratio: 1;
-  background: radial-gradient(closest-side, var(--bubble-glow-peach), transparent);
-  animation: story-glow-drift-b 61s ease-in-out infinite alternate;
-}
-.story-glow-c {
-  left: 34%;
-  top: 40%;
-  width: 44%;
-  aspect-ratio: 1;
-  background: radial-gradient(closest-side, var(--bubble-glow-cream), transparent);
-  animation: story-glow-drift-c 53s ease-in-out infinite alternate;
-}
-@keyframes story-glow-drift-a {
+@keyframes story-glow-drift {
   to {
-    transform: translate3d(14%, 10%, 0) scale(1.08);
-  }
-}
-@keyframes story-glow-drift-b {
-  to {
-    transform: translate3d(-16%, -12%, 0) scale(0.94);
-  }
-}
-@keyframes story-glow-drift-c {
-  to {
-    transform: translate3d(-10%, 14%, 0) scale(1.12);
+    transform: translate3d(12%, 10%, 0) scale(1.06);
   }
 }
 
-/* 平面墙：整块的光学中心对齐左栏；两侧多段渐隐 */
+/* 静止排布（减少动态效果）：整块的光学中心对齐左栏；两侧多段渐隐 */
 .story-bubble-field {
   --edge: clamp(72px, 18%, 160px);
   gap: 26px;
@@ -568,9 +574,9 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 .story-wall {
   perspective: 1500px;
   perspective-origin: 50% 40%;
-  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16%, #000 84%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 18%, #000 80%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent 0, rgb(0 0 0 / 0.5) 6%, #000 13%, #000 87%, rgb(0 0 0 / 0.5) 94%, transparent 100%), linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.5) 6%, #000 14%, #000 86%, rgb(0 0 0 / 0.5) 94%, transparent 100%);
   -webkit-mask-composite: source-in;
-  mask-image: linear-gradient(to right, transparent 0, #000 16%, #000 84%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 18%, #000 80%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0, rgb(0 0 0 / 0.5) 6%, #000 13%, #000 87%, rgb(0 0 0 / 0.5) 94%, transparent 100%), linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.5) 6%, #000 14%, #000 86%, rgb(0 0 0 / 0.5) 94%, transparent 100%);
   mask-composite: intersect;
 }
 .story-wall-plane {
@@ -640,7 +646,7 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   will-change: auto;
 }
 
-/* 气泡：有厚度的暖色瓷面（顶部一线高光、底部很轻的内阴影、柔和落影）；指令是亮面实卡，能力略透 */
+/* 气泡：白实的瓷面（细边、顶部一线高光、底部极轻的内阴影、带方向的落影）；指令更白，能力略带暖 */
 .story-bubble {
   display: inline-flex;
   flex: none;
@@ -653,22 +659,21 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   line-height: 1;
   color: var(--bubble-ink);
   background: var(--bubble-skill-face);
-  box-shadow: var(--bubble-skill-shadow);
+  box-shadow: var(--bubble-shadow);
 }
 .story-bubble[data-kind='ask'] {
   padding-left: 22px;
   background: var(--bubble-ask-face);
-  box-shadow: var(--bubble-ask-shadow);
   font-feature-settings: 'halt';
 }
-/* 用户点名的四件：大一号，暖金描边与光晕，用引导自己画的图标 */
+/* 用户点名的四件：大一号，暖金细描边，光晕只贴着边 */
 .story-bubble[data-emph] {
   height: 62px;
   padding: 0 26px 0 14px;
   font-size: 16px;
   font-weight: 500;
   background: var(--bubble-ask-face);
-  box-shadow: var(--bubble-emph-glow), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  box-shadow: var(--bubble-emph-shadow);
 }
 .story-bubble-icon {
   display: flex;
@@ -690,7 +695,7 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   color: var(--bubble-quote);
 }
 
-/* 平面墙的三层景深：中间最大最实；次外略小略淡；最外最小最淡、不要落影 */
+/* 静止排布（减少动态效果）的三层景深：中间最大最实；次外略小略淡；最外最小最淡、不要落影 */
 .story-bubble-row[data-depth='1'] {
   opacity: 0.75;
 }
@@ -704,7 +709,7 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 .story-bubble-row[data-depth='2'] .story-bubble {
   height: 40px;
   font-size: 13px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(120, 86, 40, 0.09);
+  box-shadow: 0 0 0 1px var(--bubble-edge);
 }
 .story-bubble-row[data-depth='1'] .story-bubble-icon,
 .story-bubble-row[data-depth='2'] .story-bubble-icon {

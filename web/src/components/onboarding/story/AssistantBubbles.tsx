@@ -8,8 +8,9 @@
  * 同一个主线程上还跑着淡出了的舞台 iframe（同源、照常渲染与轮询），主线程一忙，那一帧位移就迟到、下一帧补一大步。
  * 合成层上的 CSS 动画不受主线程忙闲影响。
  *
- * 两种方案（`wall`）：`tilt` = 透视斜面墙（整面绕 X / Z 轴轻微倾斜，近大远小、四边渐隐，铺满右侧大半）；`flat` = 平面墙
- * （六行、三层景深）。两者共用同一套材质、柔光与强调气泡。用户点名的四件做成大一号的强调气泡，分散在墙面中部。
+ * 透视斜面墙（用户 12-03 在平面墙 / 斜面墙两版里选了斜面墙）：整面绕 X / Z 轴轻微倾斜，近大远小、四边渐隐，铺满右侧大半；
+ * 远处与边缘只靠透视变小和渐隐收口，中部的气泡清楚可读。质感靠气泡本身（白实的瓷面、细边、顶部高光、带方向的落影）与略深的暖纸底拉开，
+ * 底上只有一团很淡的光。用户点名的四件做成大一号的强调气泡（暖金细描边），分散在墙面中部。
  * 进站时各行依次从流动方向滑入淡入（约 700ms），之后匀速流动。「减少动态效果」：不流动、不倾斜，每行居中放两三个完整的气泡。
  */
 import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
@@ -38,7 +39,6 @@ import { prefersReducedMotion } from '@/lib/motion'
 import { StoryGlyph } from './StoryIcons'
 import { assistantBubblesOf, type AssistantBubble } from './storyModel'
 
-export type BubbleWall = 'flat' | 'tilt'
 type Bubble = AssistantBubble & { icon?: ReactNode; emph?: boolean }
 
 const I = (C: typeof Eye) => <C size={ICON_SIZE.sm} aria-hidden />
@@ -99,20 +99,20 @@ export const BUBBLE_ROWS: readonly (readonly Bubble[])[] = [
 ]
 
 
-/** 三层景深（平面墙）：0 = 中间、1 = 次外、2 = 最外 */
+/** 静止排布（减少动态效果）的三层景深：0 = 中间、1 = 次外、2 = 最外 */
 type Depth = 0 | 1 | 2
-/** 各层每秒走多少像素：中间略快、外层更慢；取互不成整数倍的数 */
-const SPEED: Record<Depth, number> = { 0: 23.3, 1: 17.9, 2: 13.1 }
+/** 斜面墙各行每秒走多少像素：三档轮换、互不成整数倍，再按行微调 */
+const ROW_SPEED = [21.7, 17.3, 25.1]
 const ROW_NUDGE = [1, 0.93, 1.07, 0.96, 1.04, 0.91, 1.02, 0.95, 1.09, 0.89, 1.05]
 
-/** 平面墙：六行（窗高 ≥ 760）或五行（去掉最上面那一行，它的几条依次并到其余各行末尾） */
+/** 静止排布：六行（窗高 ≥ 760）或五行（去掉最上面那一行，它的几条依次并到其余各行末尾） */
 function flatRows(tall: boolean): Bubble[][] {
   if (tall) return BUBBLE_ROWS.map((r) => [...r])
   const out = BUBBLE_ROWS.slice(1).map((r) => [...r])
   BUBBLE_ROWS[0]!.forEach((b, i) => out[i % out.length]!.push(b))
   return out
 }
-/** 平面墙第 i 行（共 n 行）在第几层；五行时中间三行最实、上下两行略淡（点名的四件不落到最淡那层） */
+/** 静止排布第 i 行（共 n 行）在第几层；五行时中间三行最实、上下两行略淡（点名的四件不落到最淡那层） */
 function depthOf(i: number, n: number): Depth {
   if (n === 5) return i === 0 || i === 4 ? 1 : 0
   const d = Math.abs(i - (n - 1) / 2)
@@ -139,7 +139,7 @@ function tiltRows(): Bubble[][] {
   })
 }
 
-/** 左栏「标题 + 连接区」的竖直中心（相对右侧这块的顶边）：平面墙的光学中心对齐它；量不到 = null（居中） */
+/** 左栏「标题 + 连接区」的竖直中心（相对右侧这块的顶边）：静止排布的光学中心对齐它；量不到 = null（居中） */
 function useLeftAnchor(host: React.RefObject<HTMLDivElement | null>): number | null {
   const [y, setY] = useState<number | null>(null)
   useLayoutEffect(() => {
@@ -162,37 +162,33 @@ function useLeftAnchor(host: React.RefObject<HTMLDivElement | null>): number | n
   return y
 }
 
-export function AssistantBubbles({ dataFigure, wall = 'tilt' }: { dataFigure: boolean; wall?: BubbleWall }) {
+export function AssistantBubbles({ dataFigure }: { dataFigure: boolean }) {
   const still = prefersReducedMotion()
-  // 减少动态效果：不倾斜、不流动，按平面墙静止排布
-  const mode: BubbleWall = still ? 'flat' : wall
   const tall = typeof window === 'undefined' || window.innerHeight >= 760
   const enabled = { data_figure: dataFigure }
-  const rows = (mode === 'tilt' ? tiltRows() : flatRows(tall)).map((row) => assistantBubblesOf(row, enabled))
+  // 减少动态效果：不倾斜、不流动，每行居中放两三个完整的气泡
+  const rows = (still ? flatRows(tall) : tiltRows()).map((row) => assistantBubblesOf(row, enabled))
   const host = useRef<HTMLDivElement>(null)
   const anchor = useLeftAnchor(host)
   return (
-    <div ref={host} data-story-bubbles="" data-wall={mode} data-still={still || undefined} className="story-bubbles absolute inset-0 overflow-hidden">
-      {/* 这一站自己的底与几团缓慢漂移的柔光（只盖在右侧这一站，舞台本身的底不动） */}
+    <div ref={host} data-story-bubbles="" data-still={still || undefined} className="story-bubbles absolute inset-0 overflow-hidden">
+      {/* 这一站自己的底：暖纸色、一层极淡的静态纸纹、一团很淡的光（只盖在右侧这一站，舞台本身的底不动） */}
       <div aria-hidden className="story-bubbles-bg absolute inset-0">
-        <span className="story-glow story-glow-a" />
-        <span className="story-glow story-glow-b" />
-        <span className="story-glow story-glow-c" />
+        <span className="story-glow" />
       </div>
-      {mode === 'tilt' ? (
+      {still ? (
+        <div data-story-bubble-field="" className="story-bubble-field absolute inset-x-0 flex flex-col" style={{ top: anchor ?? '50%' }}>
+          {rows.map((row, i) => (
+            <BubbleRow key={i} row={row} index={i} depth={depthOf(i, rows.length)} speed={0} still />
+          ))}
+        </div>
+      ) : (
         <div className="story-wall absolute inset-0">
           <div data-story-bubble-field="" className="story-wall-plane">
             {rows.map((row, i) => (
-              <BubbleRow key={i} row={row} index={i} speed={(i % 3 === 0 ? 21.7 : i % 3 === 1 ? 17.3 : 25.1) * ROW_NUDGE[i % ROW_NUDGE.length]!} still={false} />
+              <BubbleRow key={i} row={row} index={i} speed={ROW_SPEED[i % 3]! * ROW_NUDGE[i % ROW_NUDGE.length]!} still={false} />
             ))}
           </div>
-        </div>
-      ) : (
-        <div data-story-bubble-field="" className="story-bubble-field absolute inset-x-0 flex flex-col" style={{ top: anchor ?? '50%' }}>
-          {rows.map((row, i) => {
-            const depth = depthOf(i, rows.length)
-            return <BubbleRow key={i} row={row} index={i} depth={depth} speed={SPEED[depth] * ROW_NUDGE[i % ROW_NUDGE.length]!} still={still} />
-          })}
         </div>
       )}
     </div>

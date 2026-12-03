@@ -60,7 +60,7 @@ function SubscriptionRow({
         {/* 一行放不下「短句 + 按钮」时按钮换到第二行、与短句起点左对齐；短句与按钮文字都不改、不折。
             短句按自身宽度占位（不按 0 宽起算），放不下才会真的换行，而不是被按钮盖住 */}
         <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
-          <span data-connect-starter-label="" className="flex-[1_0_auto] text-base font-medium whitespace-nowrap text-ink">
+          <span data-connect-starter-label="" className="flex-[1_0_auto] text-[length:var(--connect-row-text,var(--text-base))] font-medium whitespace-nowrap text-ink">
             {label}
           </span>
           <span data-connect-starter-action="" className="flex shrink-0 items-center gap-2">

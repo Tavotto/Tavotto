@@ -11,7 +11,6 @@
 //   STORY_SIZES  逗号分隔的 宽x高（默认 1024x680,1280x800,1280x860,1366x768,1440x900,1024x600）
 //   STORY_THEME  light / dark（默认 light）
 //   STORY_LOCALE 界面语言（默认 zh-CN；en-US 时预览页带 ?locale=en-US）
-//   STORY_WALL   气泡墙方案 tilt（缺省）/ flat，传给预览页的 wall 参数
 //   STORY_FAKE   默认 1：拦下能力表与许可状态两个接口、不让舞台接引擎（精修按离线版走过去），换成「最满」的一份（厂商齐全、
 //                「从数据到图」开着、许可可用，即连接区四行），量的是最紧的情形；设 0 则用真实后端（或没有后端）的样子
 //   STORY_PRO    默认 1（许可可用 → 连接区第一层有高级版那一行）；设 0 时没有那一行
@@ -21,7 +20,8 @@
 //   STORY_SUB_LABEL=<文字>   把第一行左侧短句换成一句更长的（只改这一页的词条），核对「按钮换到第二行」时槽的高度
 // 每个尺寸开两页：减少动态效果的一页量左栏三态（未连接第一层 → 第二、三层 Key 表单 → 已连接收起态 → 点「更换」）与静止的气泡；
 // 正常动效的一页只看气泡墙（舞台淡出不接点击、气泡在动、点名的四件进站就在可见处）。
-// 判：左栏整体不出滚动；内容区只在最后一档（data-story-fit-scroll）才允许滚动且有底部渐隐，中文 ≥1024×680 一律不许滚；
+// 判：左栏整体不出滚动；内容区只在最后一档（data-story-fit-scroll）才允许滚动且有底部渐隐，≥1024×680 一律不许滚（中英都是）；
+// 常规档第一层每行至少 56px、按钮（稍后 / 返回 / 继续）高 40px；
 // 左栏没有说明文字（四件事、外发说明、重播都不在）；第一层的行不被截；主按钮在未连接 / 已连接 / 更换三态的 top 一致（±1px）；
 // 是能放下的最高一档；站名线路不横向溢出、结果行整排出或整排不出；标题与站名下小字之间至少 8px；第一行左侧的短句不折行；
 // 第三层 Key 表单的「连接」在连接区可见范围内；助手站右侧舞台淡出、不接点击；静止的气泡每行至少一条、整条在右侧可见范围内（不被裁出上下左右）；
@@ -38,7 +38,6 @@ if (!BASE) {
   process.exit(2)
 }
 const PAGE = process.env.STORY_PAGE ?? '/story-preview.html'
-const WALL = process.env.STORY_WALL === 'flat' ? 'flat' : 'tilt'
 const THEME = process.env.STORY_THEME === 'dark' ? 'dark' : 'light'
 const LOCALE = process.env.STORY_LOCALE ?? 'zh-CN'
 const FAKE = process.env.STORY_FAKE !== '0'
@@ -150,6 +149,12 @@ async function measure(page) {
       })(),
       // 左栏不许出现的说明文字：四件事、外发说明、重播 / 示例播放中
       extras: ['[data-story-tasks]', '[data-connect-outbound]', '[data-story-demo-line]', '[data-story-replay]'].filter((s) => q(s)),
+      // 第一层各行的高度（不含按钮换行的那一行多出来的部分：取最矮的一行）与按钮的高度
+      rowMinH: (() => {
+        const hs = [...document.querySelectorAll('[data-connect-layered="root"] [data-connect-starter]')].map((r) => r.getBoundingClientRect().height)
+        return hs.length ? Math.round(Math.min(...hs)) : null
+      })(),
+      buttonH: [...document.querySelectorAll('[data-story-left] [data-story-next], [data-story-left] [data-story-back]')].map((b) => Math.round(b.getBoundingClientRect().height)),
       // 标题与站名线路下的小字（各站结果）：标题上沿要在最低的那行小字下面（不重叠）
       titleGap: (() => {
         const h1 = rectOf('[data-story-step] h1')
@@ -194,7 +199,7 @@ async function measure(page) {
           const r = b.getBoundingClientRect()
           return r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5 || r.left < box.left - 0.5 || r.right > box.right + 0.5
         }).length
-        return { wall: host.getAttribute('data-wall'), rows: rows.length, minPerRow: Math.min(...rows.map((r) => r.querySelectorAll('[data-story-bubble]').length)), cut }
+        return { rows: rows.length, minPerRow: Math.min(...rows.map((r) => r.querySelectorAll('[data-story-bubble]').length)), cut }
       })(),
     }
   })
@@ -254,7 +259,7 @@ async function checkWall(url, w, h, problems) {
         }
         const ids = [...new Set([...host.querySelectorAll('[data-emph]')].map((b) => b.dataset.storyBubble))]
         const seen = ids.filter((id) => [...host.querySelectorAll(`[data-emph][data-story-bubble="${id}"]`)].some(inView)).length
-        return { wall: host.getAttribute('data-wall'), rows: host.querySelectorAll('[data-story-bubble-row]').length, xs, emph: ids.length, seen }
+        return { rows: host.querySelectorAll('[data-story-bubble-row]').length, xs, emph: ids.length, seen }
       })
     const a = await read()
     await page.waitForTimeout(600)
@@ -269,7 +274,7 @@ async function checkWall(url, w, h, problems) {
     if (a.emph !== wantEmph) problems.push(`点名的强调气泡应有 ${wantEmph} 条（有 ${a.emph} 条）`)
     if (a.seen < a.emph) problems.push(`点名的强调气泡进站时有 ${a.emph - a.seen} 条不在可见处`)
     if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-5-wall.png` })
-    return `墙=${a.wall}/${a.rows}行/动${moving}行/强调${a.seen}/${a.emph}`
+    return `墙=${a.rows}行/动${moving}行/强调${a.seen}/${a.emph}`
   } finally {
     await ctx.close()
   }
@@ -283,7 +288,6 @@ try {
     const page = await ctx.newPage()
     const url = new URL(PAGE, BASE)
     url.searchParams.set('theme', THEME)
-    url.searchParams.set('wall', WALL)
     if (LOCALE === 'en-US') url.searchParams.set('locale', 'en-US')
     // 能力表接口的回包可换（量完未连接再换成已连接）
     let capsNow = null
@@ -342,10 +346,11 @@ try {
     if (m.rowsCut > 1) problems.push(`连接区第一层的行被截掉（多 ${m.rowsCut}px）`)
     const fits = await leftFits(page)
     const fit = m.level == null ? null : fits[m.level]
-    const zh = LOCALE.startsWith('zh')
     if (m.level == null || !fit) problems.push('左栏没有标出实测档（data-story-fit）')
     if (m.fitScroll && m.level !== fits.length - 1) problems.push(`只有最后一档允许滚动（此刻第 ${m.level} 档）`)
-    if (m.fitScroll && zh && big) problems.push('中文 ≥1024×680 左栏内容区不许滚动')
+    if (m.fitScroll && big) problems.push('≥1024×680 左栏内容区不许滚动')
+    if (!m.compact && m.rowMinH != null && m.rowMinH < 56) problems.push(`常规档第一层的行不足 56px（${m.rowMinH}px）`)
+    if (m.buttonH.some((x) => x !== 40)) problems.push(`按钮高度不是 40px（${m.buttonH.join('/')}）`)
     if (!m.fitScroll) {
       if (m.stepScroll > 1) problems.push(`左栏内容出滚动（多 ${m.stepScroll}px）`)
     } else {
@@ -457,7 +462,7 @@ try {
     const wallNote = await checkWall(url, w, h, problems)
 
     console.log(
-      `${w}x${h}  ${LOCALE} level=${m.level} compact=${m.compact ? 1 : 0} scroll=${m.fitScroll ? `1(多${m.stepScroll}px)` : 0} 更高档=${higher} results=${m.results} titleGap=${m.titleGap} bottomGap=${m.bottomGap} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote} 静止气泡=${m.bubbles ? `${m.bubbles.rows}行` : '-'} ${wallNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
+      `${w}x${h}  ${LOCALE} level=${m.level} compact=${m.compact ? 1 : 0} 行高=${m.rowMinH} 按钮=${m.buttonH.join('/')} scroll=${m.fitScroll ? `1(多${m.stepScroll}px)` : 0} 更高档=${higher} results=${m.results} titleGap=${m.titleGap} bottomGap=${m.bottomGap} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote} 静止气泡=${m.bubbles ? `${m.bubbles.rows}行` : '-'} ${wallNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
     )
     if (problems.length) failed++
   }

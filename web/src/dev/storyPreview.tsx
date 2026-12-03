@@ -72,8 +72,6 @@ declare global {
   }
 }
 const fitParam = q.get('fit')
-/** 助手站气泡墙：wall=flat（平面墙）| tilt（透视斜面墙，缺省） */
-const wallParam = q.get('wall') === 'flat' ? 'flat' : 'tilt'
 function Preview() {
   const [pin, setPin] = useState<number | null>(fitParam != null && /^\d+$/.test(fitParam) ? Number(fitParam) : null)
   useEffect(() => {
@@ -89,7 +87,6 @@ function Preview() {
       returnTo={returnName ? { name: returnName } : null}
       onReturn={() => note('return')}
       pinFit={pin}
-      wall={wallParam}
     />
   )
 }

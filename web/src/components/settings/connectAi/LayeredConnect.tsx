@@ -217,14 +217,15 @@ function LayeredRow({ anchor, icon, label, onOpen }: { anchor: string; icon?: Re
         type="button"
         data-connect-layer-open={anchor}
         onClick={onOpen}
-        className="-mx-2 flex min-h-11 w-[calc(100%+1rem)] items-center gap-3 [[data-story-compact]_&]:min-h-9 rounded-md px-2 text-left outline-none hover:bg-surface-hover focus-visible:focus-ring"
+        // 第一层的行高与字号由外层给（`--connect-row` / `--connect-row-text`，新手引导按排版档给）；不给时 44px、正文字号
+        className="-mx-2 flex min-h-[var(--connect-row,2.75rem)] w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 text-left outline-none hover:bg-surface-hover focus-visible:focus-ring"
       >
         {icon != null && (
           <span aria-hidden className="flex shrink-0 items-center">
             {icon}
           </span>
         )}
-        <span className="min-w-0 flex-1 truncate text-base font-medium text-ink">{label}</span>
+        <span className="min-w-0 flex-1 truncate text-[length:var(--connect-row-text,var(--text-base))] font-medium text-ink">{label}</span>
         <ChevronRight size={ICON_SIZE.sm} aria-hidden className="connect-layer-chevron shrink-0" />
       </button>
     </li>

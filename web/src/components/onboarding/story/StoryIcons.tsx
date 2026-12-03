@@ -226,14 +226,14 @@ function glyphBody(kind: StoryGlyphKind) {
   }
 }
 
-/** 助手站的小图标：连接区的行（`row`，48 × 36）与气泡墙强调气泡（`task`，29 × 22，小一号） */
+/** 助手站的小图标：连接区的行（`row`，53 × 40；窄窗与收紧档 43 × 32）与气泡墙强调气泡（`task`，29 × 22，小一号） */
 export function StoryGlyph({ kind, size = 'row' }: { kind: StoryGlyphKind; size?: 'row' | 'task' }) {
   return (
     <svg
       viewBox="0 0 48 36"
       data-story-glyph={kind}
       data-size={size}
-      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-9 w-12 max-[1100px]:h-7 max-[1100px]:w-9' : 'h-[22px] w-[29px]'}`}
+      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-10 w-[53px] max-[1100px]:h-8 max-[1100px]:w-[43px] [[data-story-compact]_&]:h-8 [[data-story-compact]_&]:w-[43px]' : 'h-[22px] w-[29px]'}`}
       fill="none"
       aria-hidden
     >
