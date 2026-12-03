@@ -271,3 +271,147 @@ def test_audit_reads_marks_contaminated_rows_and_rescore_keeps_the_mark(results,
     assert hx_agent.cmd_rescore(None) == 0  # 重评分不丢标记
     row = json.loads((results / "Agent.jsonl").read_text(encoding="utf-8"))
     assert row["contaminated"] is True
+
+
+# ------------------------------------------------------------------ 本机绝对路径换占位符（入库前）、读回时还原
+
+
+def _home_like_paths(monkeypatch, tmp_path):
+    tree, scratch = (
+        tmp_path / "my work" / "Tavotto-wt-x",
+        tmp_path / "scr\\atch",
+    )  # 一个有空格、一个有反斜杠（JSON 里会被转义）
+    tree.mkdir(parents=True)
+    scratch.mkdir(parents=True)
+    monkeypatch.setattr(hx_agent, "TREE", tree)
+    monkeypatch.setattr(hx_agent, "SCRATCH", scratch)
+    return tree, scratch
+
+
+def test_scrub_replaces_tree_and_scratch_with_placeholders_and_unscrub_restores(
+    monkeypatch, tmp_path
+):
+    tree, scratch = _home_like_paths(monkeypatch, tmp_path)
+    row = {
+        "args": {"project_path": str(scratch / "_projects" / "r1" / "project")},
+        "x": str(tree / "src" / "a.py"),
+    }
+    raw = json.dumps(row, ensure_ascii=False)
+    out = hx_agent.scrub(raw)
+    assert str(tmp_path) not in out and "<SCRATCH>" in out and "<TREE>" in out  # 一条本机路径都不剩
+    assert json.loads(out)["x"].startswith("<TREE>")
+    assert (
+        json.loads(hx_agent.unscrub(out)) == row
+    )  # 往返：还原成当前机器上的路径（含 JSON 转义过的反斜杠）
+    assert hx_agent.scrub(hx_agent.scrub(raw)) == out  # 幂等
+
+
+def test_unscrub_follows_the_current_machine(monkeypatch, tmp_path):
+    _home_like_paths(monkeypatch, tmp_path)
+    scrubbed = '{"p": "<TREE>/src/a.py", "q": "<SCRATCH>/_mcp"}'
+    other = tmp_path / "other"
+    other.mkdir()
+    monkeypatch.setattr(hx_agent, "TREE", other)  # 换一台机器 / 换一个 worktree
+    assert json.loads(hx_agent.unscrub(scrubbed))["p"] == str(other) + "/src/a.py"
+
+
+def test_run_stores_scrubbed_log_and_row_and_rescore_audit_read_them_back(
+    results, monkeypatch, tmp_path
+):
+    tree, scratch = _home_like_paths(monkeypatch, tmp_path)
+    monkeypatch.setattr(hx_agent, "RUNS", tmp_path / "runs-tmp")
+    proj_seen = {}
+
+    def fake_run(cwd, prompt, timeout, config, log):
+        proj_seen["cwd"] = Path(cwd)
+        ev = {
+            "type": "tool_use",
+            "part": {
+                "type": "tool",
+                "tool": "read",
+                "state": {
+                    "status": "completed",
+                    "input": {"path": str(tree / "src" / "a.py")},
+                    "output": "x",
+                },
+            },
+        }
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text(json.dumps(ev) + "\n" + _log(5), encoding="utf-8")
+        return {
+            **hx_agent.parse_events(log.read_text(encoding="utf-8")),
+            "wall_s": 1,
+            "timed_out": False,
+            "limit_hit": False,
+        }
+
+    monkeypatch.setattr(hx_agent, "run_opencode", fake_run)
+    corpus = hx_agent.load_corpus()
+    task = next(t for t in corpus["tasks"] if t["id"] == TASK)
+    rec = hx_agent.run_task(corpus, task, 5, "c")
+    hx_agent.append(rec)
+    stored_log = (results / rec["artifacts"] / "agent.log").read_text(encoding="utf-8")
+    stored_row = (results / "Agent.jsonl").read_text(encoding="utf-8")
+    for text in (stored_log, stored_row):
+        assert str(tmp_path) not in text and str(tmp_path).replace("\\", "\\\\") not in text
+    assert "<TREE>" in stored_log
+    assert hx_agent.cmd_rescore(None) == 0 and hx_agent.cmd_audit_reads(None) == 0
+    again = (results / "Agent.jsonl").read_text(encoding="utf-8")
+    assert str(tmp_path) not in again  # 重评分、审计写回时同样换成占位符
+    assert json.loads(again)["run_id"] == rec["run_id"]
+
+
+def _escapes(p: str) -> list[str]:
+    once = json.dumps(p)[1:-1]
+    return [
+        p,
+        once,
+        json.dumps(once)[1:-1],
+    ]  # 原样 / JSON 转义一层 / 转义两层（JSON 里套 JSON 字符串）
+
+
+def test_backslash_paths_are_scrubbed_from_nested_json_strings_and_restored(
+    results, monkeypatch, tmp_path
+):
+    """Codex #2576 P2：Windows 路径里的反斜杠，在 `trajectory[*].args`（已是 JSON 字符串）再被整行序列化时转义了两层，按文本匹配会漏。"""
+    tree, scratch = _home_like_paths(monkeypatch, tmp_path)
+    proj = str(scratch / "_projects" / "r1" / "project")
+    event = {
+        "type": "tool_use",
+        "part": {
+            "type": "tool",
+            "tool": "tavotto_tavotto_layout_scene",
+            "state": {
+                "status": "completed",
+                "input": {"project_path": proj},
+                "output": json.dumps({"path": proj, "ok": True}),  # 结果也是 JSON 文本
+            },
+        },
+    }
+    traj = hx_agent.parse_events(json.dumps(event) + "\n")["trajectory"]
+    assert any(
+        e in traj[0]["args"] for e in _escapes(proj)[1:2]
+    )  # 这条轨迹的参数里确有一层转义的本机路径
+    hx_agent.append({"id": TASK, "run_id": "r", "trajectory": traj})
+    stored = (results / "Agent.jsonl").read_text(encoding="utf-8")
+    for form in _escapes(proj) + _escapes(str(scratch)):
+        assert form not in stored, form  # 文件里找不到原路径，各种转义层数都没有
+    assert "<SCRATCH>" in stored
+    back = hx_agent.read_rows(results / "Agent.jsonl")[0]["trajectory"][0]
+    assert json.loads(back["args"])["project_path"] == proj  # 读回后还原成当前机器的路径
+    assert proj in back["result"].replace("\\\\", "\\") or json.dumps(proj)[1:-1] in back["result"]
+
+
+def test_backslash_paths_are_scrubbed_from_the_event_log_too(monkeypatch, tmp_path):
+    _tree, scratch = _home_like_paths(monkeypatch, tmp_path)
+    proj = str(scratch / "p")
+    inner = json.dumps({"path": proj})  # 事件里的字符串本身是 JSON
+    line = json.dumps({"part": {"state": {"output": inner, "input": {"path": proj}}}})
+    out = hx_agent.scrub_log(line + "\nnot json " + proj + "\n")
+    for form in _escapes(proj):
+        assert form not in out, form
+    restored = hx_agent.unscrub_log(out)
+    assert (
+        json.loads(json.loads(restored.splitlines()[0])["part"]["state"]["output"])["path"] == proj
+    )
+    assert restored.splitlines()[1] == "not json " + proj

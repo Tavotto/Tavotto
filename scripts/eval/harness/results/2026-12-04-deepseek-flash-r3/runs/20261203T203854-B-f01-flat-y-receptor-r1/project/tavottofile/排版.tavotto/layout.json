@@ -1,0 +1,439 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1",
+     "hidden": true
+    },
+    {
+     "id": "s_jr7o1smc",
+     "type": "shape",
+     "shape": "rect",
+     "x": 0.5,
+     "y": 0.5,
+     "w": 119.0,
+     "h": 79.0,
+     "strokePt": 0.2,
+     "color": "#FFFFFF",
+     "fill": null,
+     "name": "示意图框 · frame",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "frameBox": true,
+     "styleTokens": {
+      "values": {
+       "roles.membrane.fill": "#F7C15A",
+       "roles.membrane_protein.fill": "#127B96",
+       "roles.soluble.fill": "#10C9A1"
+      }
+     }
+    },
+    {
+     "id": "s_6vexe2gd",
+     "type": "shape",
+     "x": 9.350000000000001,
+     "y": 42.6,
+     "w": 101.3,
+     "h": 4.0,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#F7C15A",
+     "fill": "#F7C15A",
+     "name": "形状 · membrane_top",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         59.5,
+         44.1
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F7C15A"
+      }
+     }
+    },
+    {
+     "id": "s_vkxeac6o",
+     "type": "shape",
+     "x": 9.350000000000001,
+     "y": 46.6,
+     "w": 101.3,
+     "h": 4.2,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#FCF2D9",
+     "fill": "#FCF2D9",
+     "name": "形状 · membrane_core",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         59.5,
+         48.2
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "s_d4yztiz2",
+     "type": "shape",
+     "x": 9.350000000000001,
+     "y": 50.800000000000004,
+     "w": 101.3,
+     "h": 3.8,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#F7C15A",
+     "fill": "#F7C15A",
+     "name": "形状 · membrane_bottom",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         59.5,
+         52.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F7C15A"
+      }
+     }
+    },
+    {
+     "id": "s_gdj07j6f",
+     "type": "shape",
+     "x": 59.15,
+     "y": 28.3,
+     "w": 1.7,
+     "h": 29.1,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#127B96",
+     "fill": "#127B96",
+     "name": "形状 · receptor_stem",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         59.5,
+         42.35
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#127B96"
+      }
+     }
+    },
+    {
+     "id": "a_3juc6w0k",
+     "type": "arrow",
+     "x": 53.7,
+     "y": 15.0,
+     "w": 5.799999999999997,
+     "h": 15.600000000000001,
+     "start": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "strokePt": 11.9,
+     "color": "#127B96",
+     "head": "none",
+     "name": "箭头 · receptor_arm_left",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         59,
+         30.1
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         53.2,
+         14.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_ogk3hlyi",
+     "type": "arrow",
+     "x": 60.5,
+     "y": 15.0,
+     "w": 6.799999999999997,
+     "h": 15.600000000000001,
+     "start": {
+      "rx": 0.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.0
+     },
+     "strokePt": 11.9,
+     "color": "#127B96",
+     "head": "none",
+     "name": "箭头 · receptor_arm_right",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         60,
+         30.1
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         66.8,
+         14.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "s_zkledu9p",
+     "type": "shape",
+     "x": 56.4,
+     "y": 57.0,
+     "w": 7.2,
+     "h": 6.7,
+     "shape": "ellipse",
+     "strokePt": 0.1,
+     "color": "#10C9A1",
+     "fill": "#10C9A1",
+     "name": "形状 · intracellular_dot",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         59.5,
+         59.85
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#10C9A1"
+      }
+     }
+    },
+    {
+     "id": "t_2uisec25",
+     "type": "text",
+     "x": 74.0,
+     "y": 15.433680555555556,
+     "w": 11.832166666666666,
+     "h": 5.732638888888888,
+     "text": "受体",
+     "sizePt": 13.0,
+     "bold": false,
+     "color": "#167B96",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 受体",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         73.5,
+         17.8
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_0ok0hwz5",
+     "type": "text",
+     "x": 11.3,
+     "y": 58.73368055555556,
+     "w": 16.60172222222222,
+     "h": 5.732638888888888,
+     "text": "细胞膜",
+     "sizePt": 13.0,
+     "bold": false,
+     "color": "#A9791B",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 细胞膜",
+     "groupId": "g_drd0rbzw",
+     "groupNames": {
+      "g_drd0rbzw": "示意图 · frame"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame",
+         "point": "nw",
+         "local_id": "s_jr7o1smc"
+        },
+        "offset_mm": [
+         10.8,
+         61.1
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}
