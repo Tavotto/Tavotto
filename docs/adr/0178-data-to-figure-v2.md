@@ -939,6 +939,9 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 **对推荐考卷的影响**（`scripts/dev/data_figure_bench.py --suite recommend --arm rules`，41 条）：改前后输出逐行相同，第一名命中 30/41 → 30/41，任一备选命中、违规推荐 / 出现数都不变；`recommend_cases.json` / `roles_cases.json` 的答案、各类最少点数阈值一个字没改。新增用例：`tests/test_ai_data_x_constant.py`、`tests/test_ai_data_few_points.py`、前端 `web/src/components/datastudio/dataFewPoints.test.tsx`。
 
 **没做**：趋势图的新码（已有 `trend_too_few_x`）；「横轴只落在 y 缺失的行上」的细判；按「去掉缺失后实际能画的点」算点数（口径是整表行数，见上）；行内按钮的真页面截图 / 真机评审（交维护者看）。
+**补充（2026-12-04，Codex 在 #2526 合入后指出）：按真画出来的点再判一次。** 整列判据漏掉一种情形：横轴列整表有好几个取值，但别的取值所在的行纵轴都缺失，横纵配对后画出来的点仍全落在同一个横坐标上。`_value_problems` 对关系图按「横轴与纵轴同一行都是有限数值」的行再数一次不同的横坐标（多条纵轴把各条的点并起来），只有 1 个就同样报 `x_single_valued`；整列就是常数的不重复报。只收紧。边界：这一步要行数据，大表（只有扫描摘要）仍只按整列判；被拦之后这张表若没有别的可画备选，如实给出「画不出」与原因，不改去猜别的横轴。用例 `tests/test_ai_data_x_drawn_points.py`。
+
+
 ## 修订（2026-12-03）：分组水平很多时按子集画，用户可选（`ai_data_figure.many_levels` / `level_stats` / `apply_group_keep`、`FigureRecipe.keep_column` / `keep_levels`、`answers.group_keep`、响应 `group_levels`）
 
 **起因**：一张合成的长表（`step, species, molecule_count`：100 步 × 17 个物种，每个物种一条随步数变化的曲线）被点名按 `species` 分组时，`ai_data_figure.MAX_GROUP_LEVELS`（12）让这一列连水平名都没记住，`suggested_answers` 把分组静默丢掉，17 个物种混成一条带状图，响应里没有任何说明；9–12 个水平的分组列则被 `group_limit_exceeded`（颜色上限 8）剔掉趋势 / 关系 / ECDF，只剩把它当类别横轴的比较图，说明里不指出是哪一列、几个水平。违反的准则：G-021（颜色约 8 种）、G-055（没画的要说清）、G-029。

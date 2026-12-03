@@ -65,6 +65,12 @@ export interface AiFixRef {
   nativeSession?: string
 }
 
+/** 「用 R 运行」对话框里发起的 R 修复（还没有会话卡）结束时交回对话框的东西：修好没有、AI 记住的 Rscript / 包库 */
+export interface AiFixRDialogResult {
+  fixed: boolean
+  runtime?: { rscript: string | null; library: string | null }
+}
+
 export interface AiFixEntry {
   phase: AiFixPhase
   ref: AiFixRef
@@ -101,6 +107,9 @@ interface AiFixStoreState {
   entries: Record<string, AiFixEntry>
   /** 准备卡 entry key → 交接记录；对应的转换记录消失 / 切项目时清掉 */
   handoffs: Record<string, AiFixHandoff>
+  /** 对话框发起的 R 修复（`ref.r` 且没有 `nativeSession`）结束：entry key → 结果，对话框取走（`takeRDialogResult`） */
+  rDialogResults: Record<string, AiFixRDialogResult>
+  takeRDialogResult: (key: string) => AiFixRDialogResult | undefined
   /** 点「✦ 使用你的 AI 来修复」：没连 AI 去设置里连，已连就开始修复 */
   request: (key: string, ref: AiFixRef) => Promise<void>
   /** 已连 AI：开始修复（`ai_fix_available === false` 或端点回 `ai_fix_unavailable` 都落成 `unavailable`） */
@@ -128,6 +137,10 @@ const stop = (key: string) => {
   if (t !== undefined) clearTimeout(t)
   timers.delete(key)
 }
+
+/** 每个条目的代数：`clear` 加一。在途的 `request` / `startAiFix` 回来时代数变了 = 这次点击已被收起（对话框关了 / 停止了），不再落条目 */
+const generations = new Map<string, number>()
+const generationOf = (key: string) => generations.get(key) ?? 0
 
 export const useAiFixStore = create<AiFixStoreState>((set, get) => {
   const put = (key: string, patch: (e: AiFixEntry) => AiFixEntry | null) =>
@@ -161,6 +174,11 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
     if (entry.ref.r && entry.ref.nativeSession && st.r_runtime) {
       if (still()) useNativeSessionStore.getState().setGgplotRuntime(entry.ref.nativeSession, st.r_runtime)
     }
+    // 对话框里发起的（还没有会话卡）：修好没有与记住的 R 交回对话框，由它改写表单、修好了接着运行
+    if (entry.ref.r && !entry.ref.nativeSession && still() && (st.outcome === 'fixed' || st.r_runtime)) {
+      const result: AiFixRDialogResult = { fixed: st.outcome === 'fixed', ...(st.r_runtime ? { runtime: st.r_runtime } : {}) }
+      set((s) => ({ rDialogResults: { ...s.rDialogResults, [key]: result } }))
+    }
     if (st.outcome === 'cancelled') return get().clear(key)
     if (st.outcome === 'convert' && st.handoff) {
       const { script, library } = st.handoff
@@ -172,7 +190,7 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
       return
     }
     if (st.outcome === 'fixed' && entry.ref.r) {
-      // R 环境修好了（R 自检通过）：按原来的启动参数重新运行那条 R 会话，图照常回到画布
+      // R 环境修好了（R 自检通过）：按原来的启动参数重新运行那条 R 会话，图照常回到画布（对话框发起的由对话框接着运行）
       get().clear(key)
       if (still() && entry.ref.nativeSession) void useNativeSessionStore.getState().rerunGgplot(entry.ref.nativeSession)
       return
@@ -205,9 +223,22 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
   return {
     entries: {},
     handoffs: {},
+    rDialogResults: {},
+
+    takeRDialogResult: (key) => {
+      const result = get().rDialogResults[key]
+      if (result) {
+        set((s) => {
+          const { [key]: _drop, ...rest } = s.rDialogResults
+          return { rDialogResults: rest }
+        })
+      }
+      return result
+    },
 
     request: async (key, ref) => {
       const guard = captureProjectEpoch()
+      const generation = generationOf(key)
       let caps = useAiStore.getState().caps
       if (!caps) {
         // 还没探测过本机的 AI：先探测一次再判断（失败当作没连）
@@ -217,8 +248,8 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
           /* 探测失败：按没连处理 */
         }
         caps = useAiStore.getState().caps
-        // 探测在途时用户切走了项目：这次点击属于原项目，不落 store、不起修复（A→B→A 也算作废）
-        if (!guard.still()) return
+        // 探测在途时用户切走了项目（A→B→A 也算作废）或已收起这次修复：不落 store、不起修复
+        if (!guard.still() || generationOf(key) !== generation) return
       }
       if (!hasUsableAi(caps)) {
         set((s) => ({ entries: { ...s.entries, [key]: { phase: 'awaiting_connect', ref } } }))
@@ -232,6 +263,7 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
       const setPhase = (phase: AiFixPhase, extra: Partial<AiFixEntry> = {}) =>
         set((s) => ({ entries: { ...s.entries, [key]: { phase, ref, ...extra } } }))
       const guard = captureProjectEpoch()
+      const generation = generationOf(key)
       setPhase('starting')
       if (useAiStore.getState().caps?.ai_fix_available === false) {
         setPhase('unavailable')
@@ -241,8 +273,8 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
         const res = ref.r
           ? await requestAiFixR({ script: ref.script, ...ref.r })
           : await requestAiFix({ session_id: ref.session_id, script: ref.script })
-        if (!guard.still()) {
-          // 请求在途时用户切走了项目：这份结果不属于现在的项目，绝不落进 store；已经起来的修复取消掉（别在后台白跑）
+        if (!guard.still() || generationOf(key) !== generation) {
+          // 请求在途时用户切走了项目 / 收起了这次修复（关对话框、点停止）：结果绝不落进 store；已经起来的修复取消掉（别在后台白跑）
           if (res.ok) void cancelAiFix(res.fix_id, guard.pj).catch(() => {})
           return
         }
@@ -252,7 +284,7 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
           void get().refresh(key)
         } else setPhase(res.reason === 'ai_fix_busy' ? 'busy' : 'unavailable')
       } catch {
-        if (!guard.still()) return
+        if (!guard.still() || generationOf(key) !== generation) return
         // 请求本身失败（断线 / 老后端没有这个端点）：同样落到反馈，不让用户卡在一个转圈的按钮上
         setPhase('unavailable')
       }
@@ -326,12 +358,13 @@ export const useAiFixStore = create<AiFixStoreState>((set, get) => {
 
     clear: (key) => {
       stop(key)
+      generations.set(key, generationOf(key) + 1)
       put(key, () => null)
     },
 
     reset: () => {
       for (const key of [...timers.keys()]) stop(key)
-      set({ entries: {}, handoffs: {} })
+      set({ entries: {}, handoffs: {}, rDialogResults: {} })
     },
   }
 })

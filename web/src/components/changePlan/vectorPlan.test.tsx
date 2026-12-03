@@ -966,8 +966,9 @@ it('带参考图复刻：灰字换成带「参考图」的那句（用户批准�
   const { resetScreenshotNote, vectorScreenshotLine, vectorScreenshotTitle } = await import('./changePlanModel')
   resetScreenshotNote()
   const entry = (k: string, extra: object) => ({ key: k, vector: { result: { ...RESULT, screenshots_sent: true, ...extra } } as never })
-  // 只有 reference_sent 没有 screenshots_sent（截图没真发）：不出现
-  expect(vectorScreenshotLine({ key: 'x', vector: { result: { ...RESULT, reference_sent: true } } as never })).toBeNull()
+  // 只有 reference_sent 没有 screenshots_sent（截图没画成、参考图确实发出去了）：照样出现带「参考图」的那句——图发出去了就要说
+  expect(vectorScreenshotLine({ key: 'x', vector: { result: { ...RESULT, reference_sent: true } } as never })).toBe('参考图和截图会发给你连接的 AI，Tavotto 不保存。')
+  resetScreenshotNote()
   const key = await runToReady(addResult({ screenshots_sent: true, reference_sent: true }))
   render(<Live k={key} />)
   expect(q('[data-change-plan-screenshot]')!.textContent).toBe('参考图和截图会发给你连接的 AI，Tavotto 不保存。')
@@ -978,6 +979,25 @@ it('带参考图复刻：灰字换成带「参考图」的那句（用户批准�
   expect(vectorScreenshotLine(entry('plain', {}))).toBe('截图会发给你连接的 AI，Tavotto 不保存。')
   expect(vectorScreenshotTitle(entry('plain', {}))).toContain('画图时')
   resetScreenshotNote()
+})
+
+it('附了参考图却没能给到模型：一句灰字（用户批准的原文），每次都出现；rejected 与 unreadable 同一句；没有该字段就没有这一行', async () => {
+  const { vectorReferenceUnseenLine } = await import('./changePlanModel')
+  const line = (why?: string) => vectorReferenceUnseenLine({ vector: { result: { ...RESULT, ...(why ? { reference_unseen: why } : {}) } } as never })
+  expect(line()).toBeNull()
+  expect(line('unsupported')).toBe('当前连接的模型无法查看图片，本次未参照所附图片绘制。')
+  expect(line('too_large')).toBe('所附图片超过 10 MB，本次未参照该图绘制；请缩小后重试。')
+  expect(line('unreadable')).toBe('无法读取所附图片，本次未参照该图绘制。')
+  expect(line('rejected')).toBe('当前连接的模型无法查看图片，本次未参照所附图片绘制。') // 服务端拒收 = 模型看不了图，同一句
+  expect(line('rejected')).toBe(line('unsupported'))
+  expect(line('rejected')).not.toBe(line('unreadable'))
+  expect(line('unsupported')).toBe(line('unsupported')) // 不是「只出现一次」的外发说明：每次都说
+  const key = await runToReady(addResult({ reference_unseen: 'unsupported' }))
+  render(<Live k={key} />)
+  const row = q('[data-change-plan-reference-unseen]')!
+  expect(row.textContent).toBe('当前连接的模型无法查看图片，本次未参照所附图片绘制。')
+  expect(row.dataset.changePlanReferenceUnseen).toBe('unsupported')
+  expect(q('[data-change-plan-screenshot]')).toBeNull() // 没发图：外发说明不出现
 })
 
 it('量图阶段：生成中的清单多一步「量图」，按后端阶段勾；没有可量的子图就没有这一步', async () => {

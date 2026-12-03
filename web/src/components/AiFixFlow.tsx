@@ -324,6 +324,35 @@ function buildAiFixFlow(
           ghost: skip(ft('sysManualSkip'), 'no'),
         }
       }
+      if (card.template === 'r_lock') {
+        // 清除 Tavotto 自己中断的安装留下的锁（ADR 0221 修订 §十二-2，第 15 期）：可见区一句问话，包库与锁名折进「详情」
+        return {
+          title: ft('rLockTitle'),
+          details: (
+            <>
+              {card.library ? (
+                <p data-ai-fix-r-line="library" className="m-0 break-words text-pretty text-ink">
+                  {ft('rLockLibrary', { library: card.library })}
+                </p>
+              ) : null}
+              {card.locks?.length ? (
+                <p data-ai-fix-r-line="locks" className="m-0 break-words text-pretty text-ink">
+                  {ft('rLockNames', { locks: card.locks.join(ft('listSep')) })}
+                </p>
+              ) : null}
+              <p data-ai-fix-r-line="note" className="m-0 break-words text-pretty">
+                {ft('rLockNote', { product: PRODUCT_NAME })}
+              </p>
+            </>
+          ),
+          primary: (
+            <Button variant="primary" size="md" data-ai-fix-confirm loading={busy} disabled={busy} onClick={() => void store.answer(fixKey, 'yes')}>
+              {ft('rLockConfirm')}
+            </Button>
+          ),
+          ghost: skip(ft('decline'), 'no'),
+        }
+      }
       if (card.template === 'r_install' || card.template === 'r_runtime') {
         // R 修复会话的两张卡（ADR 0221 修订 §十二-2）：原文经维护者确认；可见区只有一句问话，其余折进「详情」
         const install = card.template === 'r_install'

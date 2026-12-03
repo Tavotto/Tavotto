@@ -15,7 +15,7 @@ import { SUBTLE_LINK_CLASS } from '../ui/subtleLink'
 import { TaskChecklist } from '../ui/TaskChecklist'
 import { ThinkingOrb } from '../ui/ThinkingOrb'
 import { formatAxisLimit } from '@/lib/logPower'
-import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
+import { CHANGE_PLAN_FEATURE, canRevise, cp, effectiveStatus, useChangePlanAccess, vectorCannotApply, vectorUnmeasuredLine, vectorScreenshotLine, vectorScreenshotTitle, vectorReferenceUnseenLine, placesPhrase, failureAction, failureText, isScriptPlan, overreachFiles, planSteps, planTally, sketchStageOf, summaryLine, unhandledViews } from './changePlanModel'
 import { FigureThumb } from './FigureThumb'
 import { SuggestionCard } from './SuggestionCard'
 import { GraphPaper, PlotSketch } from './PlotSketch'
@@ -189,7 +189,13 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
             {vectorUnmeasuredLine(entry)}
           </p>
         )}
-        {/* 矢量编辑：这次真把画布截图发给了 AI——一行灰字，只出现一次（ADR 0223 §4.3） */}
+        {/* 矢量编辑：附了参考图却没能给到模型——一行灰字，每次都说（这一次的结果） */}
+        {!generating && vectorReferenceUnseenLine(entry) && (
+          <p className="-mt-1.5 mb-1 text-xs leading-[1.55] text-ink-3 [text-wrap:pretty]" data-change-plan-reference-unseen={entry.vector?.result?.reference_unseen}>
+            {vectorReferenceUnseenLine(entry)}
+          </p>
+        )}
+        {/* 矢量编辑：这次真把画布截图 / 参考图发给了 AI——一行灰字，只出现一次（ADR 0223 §4.3） */}
         {!generating && vectorScreenshotLine(entry) && (
           <p className="-mt-1.5 mb-1 text-xs leading-[1.55] text-ink-3 [text-wrap:pretty]" data-change-plan-screenshot title={vectorScreenshotTitle(entry)}>
             {vectorScreenshotLine(entry)}

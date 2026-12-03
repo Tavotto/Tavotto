@@ -4990,6 +4990,8 @@ export interface VectorEditResult {
   screenshots_sent?: boolean
   /** 这次会话挂着参考图、且参考图也真的发给了用户连的 AI（只在真发了才给 true；复刻，ADR 0223 §4.3）：卡上换成带「参考图」的那句灰字 */
   reference_sent?: boolean
+  /** 参考图没能给到模型（后端只在附了图而没发成时给）：unsupported = 订阅登录 / 不收图的型号，rejected = 带图请求被拒后无图重发，too_large / unreadable = 图没接收下来；方案照常出，卡上说一句 */
+  reference_unseen?: 'unsupported' | 'rejected' | 'too_large' | 'unreadable'
 }
 
 export interface VectorEditBody {
@@ -5001,6 +5003,8 @@ export interface VectorEditBody {
   effort?: string
   /** 界面语言：模型写的没能照做的原因跟着它走 */
   locale?: string
+  /** 参考图复刻（ADR 0223 §四）：图的 base64。只放进这一次请求的内存里，不走暂存端点（那条会落盘）；不附 = 普通指令 */
+  reference?: { data_base64: string }
   client_request_id: string
 }
 
@@ -5943,7 +5947,7 @@ export interface AiFixCard {
   command?: string
   danger?: boolean
   /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
-  template?: 'adopt_candidate' | 'r_install' | 'r_runtime'
+  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
@@ -5952,6 +5956,8 @@ export interface AiFixCard {
   rscript?: string
   library?: string
   mirror?: 'cn' | 'global'
+  /** `r_lock`（第 15 期 `clear_r_install_lock`）：将要删除的锁目录名（只是名字，`library` 是它们所在的包库） */
+  locks?: string[]
   /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */
   source_build?: boolean
   /** 系统组件的卡（ADR 0221 §九-3，`install_system_component` / `ask_user_to_install`）：清单里的 id 与按界面语言选好的名称 / 理由 /

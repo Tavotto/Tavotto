@@ -17,7 +17,7 @@ from __future__ import annotations
 from .. import syscomponents as sc
 from ..agent_runner.wires import ToolResult
 from .ask import _NO_ANSWER, _ask, _needs_approval, _no_answer
-from .base import FixContext, FixTool, err, obj, ok
+from .base import FixContext, FixTool, err, home_relative, obj, ok
 from .change import _script_rel, approve
 
 
@@ -31,6 +31,24 @@ def _hooks(ctx: FixContext) -> sc.SystemComponentHooks | None:
 
 
 CODE_PYTHON_UNRESOLVED = "python_unresolved"
+#: 清单里「R 本身」那一项：只在 R 修复会话里能请用户装，复验种类是 `rscript`
+R_COMPONENT = "r_runtime"
+
+
+def _found(ctx: FixContext, comp: sc.Component) -> str:
+    """R 装好了：把找到的 Rscript 告诉模型（会话里定的若是别处一个失效的路径，它要 `set_r_runtime` 改过来）。"""
+    if (comp.verify or {}).get("kind") != "rscript":
+        return ""
+    from .. import rlocate
+
+    path = rlocate.find_rscript()
+    return f"\nrscript_found: {home_relative(ctx, path)}" if path else ""
+
+
+def _next_step(ctx: FixContext) -> str:
+    if ctx.r_runtime is not None:
+        return "\nNext: call read_r_environment, then run_r_selftest."
+    return "\nNext: run try_run to check the script now."
 
 
 def _python(ctx: FixContext, comp: sc.Component) -> str | None | ToolResult:
@@ -72,6 +90,17 @@ def _lookup(ctx: FixContext, args: dict, tool: str) -> sc.Component | ToolResult
         return err(
             sc.CODE_UNKNOWN,
             f"`{tool}` only accepts an id from the built-in list: {', '.join(sorted(manifest))}.",
+        )
+    # R 修复会话只请用户装 R（ADR 0221 修订 §十二-3）；Python 修复会话不认 R 这一项（装了 R 也修不好 Python）
+    if (ctx.r_runtime is not None) != (comp.id == R_COMPONENT):
+        return err(
+            sc.CODE_UNKNOWN,
+            f"`{comp.id}` is not offered in this repair."
+            + (
+                f" Only `{R_COMPONENT}` (R itself) can be asked for here."
+                if ctx.r_runtime is not None
+                else ""
+            ),
         )
     if sc.platform_of(_hooks(ctx)) not in comp.platforms:
         return err(
@@ -137,7 +166,10 @@ def ask_user_to_install(ctx: FixContext, args: dict) -> ToolResult:
     if isinstance(python, ToolResult):
         return python
     if sc.is_installed(comp, hooks, python):
-        return ok(f"component: {comp.id}\nstatus: already_installed", "already installed")
+        return ok(
+            f"component: {comp.id}\nstatus: already_installed{_found(ctx, comp)}",
+            "already installed",
+        )
     zh = _zh(ctx)
     steps = sc.manual_steps(comp, hooks, zh)
     res = _ask(
@@ -168,7 +200,7 @@ def ask_user_to_install(ctx: FixContext, args: dict) -> ToolResult:
     ctx.call_meta["approved_by"] = "user"
     if sc.is_installed(comp, hooks, python):
         done = ok(
-            f"component: {comp.id}\nstatus: installed\nNext: run try_run to check the script now.",
+            f"component: {comp.id}\nstatus: installed{_found(ctx, comp)}{_next_step(ctx)}",
             "installed",
         )
         done.mutated = True
@@ -211,7 +243,9 @@ SYSTEM_COMPONENT_TOOLS: tuple[FixTool, ...] = (
         "the one command to run all come from the list - you cannot add words to it. Shows a card with why it is needed, the "
         "link or command, and two buttons (installed / not now). After 'installed' Tavotto checks for the component "
         "itself and returns `installed` or `not_verified`. Use it for a missing C/C++ compiler or Python headers "
-        "(for example when a result says `needs_system_component`); never try to install them with run_command.",
+        "(for example when a result says `needs_system_component`); never try to install them with run_command. "
+        "In an R repair the only id is `r_runtime` (R itself, when no Rscript can be found); the result then names "
+        "the Rscript it found.",
         obj({"id": _ID_SCHEMA}, ["id"]),
         ask_user_to_install,
         waits_for_user=True,

@@ -36,11 +36,14 @@ export function AttachPreviewCard({
   index,
   uploading,
   onRemove,
+  pinned,
 }: {
   view: AttachmentView
   index: number
   uploading?: boolean
   onRemove: () => void
+  /** 去掉钮常驻（低对比）、缩略卡带一圈极细描边：只有「矢量助手的参考图」这一处传——它只有一张、没有「悬停才出现」的余地；默认（别处）不变 */
+  pinned?: boolean
 }) {
   useTranslation('ai')
   // 悬停 / 聚焦的那张提到最上层：行内 zIndex 比 class 优先，所以层级也走行内（用 --z-sticky token，高于按序号叠放的 0..5）
@@ -66,6 +69,7 @@ export function AttachPreviewCard({
         'hover:-translate-y-0.5 hover:rotate-0 hover:shadow-lift focus-within:-translate-y-0.5 focus-within:rotate-0 focus-within:shadow-lift',
         'motion-reduce:hover:translate-y-0 motion-reduce:focus-within:translate-y-0',
         uploading && 'opacity-60',
+        pinned && 'ring-1 ring-border',
       )}
     >
       <AttachFace view={view} />
@@ -76,8 +80,9 @@ export function AttachPreviewCard({
         title={ai('panel.attachRemove')}
         onClick={onRemove}
         className={cn(
-          'absolute -right-1.5 -top-1.5 grid size-4 place-items-center rounded-full bg-ink text-surface opacity-0 outline-none',
-          'transition-opacity duration-fast group-hover/card:opacity-100 focus-visible:opacity-100 focus-visible:focus-ring',
+          'absolute -right-1.5 -top-1.5 grid size-4 place-items-center rounded-full bg-ink text-surface outline-none',
+          pinned ? 'opacity-70 hover:opacity-100' : 'opacity-0 group-hover/card:opacity-100',
+          'transition-opacity duration-fast focus-visible:opacity-100 focus-visible:focus-ring',
         )}
       >
         <X size={ICON_SIZE.xs} aria-hidden />

@@ -206,7 +206,7 @@ REJECTIONS: dict[str, str] = {
     "group_limit_exceeded": f"颜色分组最多 {MAX_GROUP_LEVELS} 组。",
     "group_keep_invalid": f"只画分组列的几个水平没给对：必须是分组列里真有的水平、1–{adf.MAX_KEEP_LEVELS} 个、互不相同，且该列在这份配方里做分组或类别横轴。",
     "coord_not_allowed": "极坐标只用于沿角度或方位的剖面；其它问题一律用直角坐标。",
-    "x_single_valued": "横轴只有一个取值（整列相同）时，点全落在一条竖线上；关系图的横轴至少要有 2 个不同的取值。",
+    "x_single_valued": "横轴只有一个取值（整列相同，或横纵都有值的那些行里只有一个）时，点全落在一条竖线上；关系图画出来的点至少要有 2 个不同的横坐标。",
     "x_not_usable": "点名的横轴没有被采用：编号列（每行一个编号）和取值全相同的列都不能当横轴。",
     # 排序 / 备选
     "bar_before_raw_points": "能露出原始点时，只有柱加误差线的画法不许排在含原始点的画法前面。",
@@ -1267,6 +1267,16 @@ def _value_problems(
                 n[k] = n.get(k, 0) + 1
         if n and min(n.values()) < MIN_N_FIT:
             P.append(Problem("fit_line_n_small", "layers", f"min_n={min(n.values())}"))
+    # 关系图的横轴「至少 2 个不同取值」按**真画出来的点**再判一次：整列有好几个取值、但别的取值对应的纵轴全缺失时，
+    # 横纵配对之后点仍然全落在一条竖线上（整列判据 `single_valued` 看不出来）。一份配方有多条纵轴时把各条的点并起来算——
+    # 只要图上的点不止一个横坐标就不是竖线。整列就是常数的情形已由 `validate_recipe` 报过，这里不重复报
+    if spec.key == "relationship" and r.x is not None and not single_valued(s, r.x):
+        xs = v.nums(r.x)
+        drawn_x = {
+            xv for c in r.y for xv, yv in zip(xs, v.nums(c)) if xv is not None and yv is not None
+        }
+        if len(drawn_x) == 1:
+            P.append(Problem("x_single_valued", "x", r.x))
     if marks & BAR_MARKS:
         if r.scale in ("log_y", "log_xy") or any(y < 0 for y in finite_y):
             P.append(Problem("bar_baseline_invalid", "layers"))

@@ -98,6 +98,12 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   rRuntime: {
     card: { id: 'c1', kind: 'approve', tool: 'set_r_runtime', summary: 'x', template: 'r_runtime', rscript: '/opt/homebrew/bin/Rscript', library: '~/Library/R/arm64/4.6/library' },
   },
+  rLock: {
+    card: { id: 'c1', kind: 'approve', tool: 'clear_r_install_lock', summary: 'x', template: 'r_lock', library: '~/Library/R/arm64/4.6/library', locks: ['00LOCK-ggplot2', '00LOCK-svglite'] },
+  },
+  rManual: {
+    card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'r_runtime', title: 'R', why: '这台电脑上没有找到 R，请从 CRAN 官方网站下载并安装。', link: 'https://cran.r-project.org/', how: '', manual: true },
+  },
   choice: { card: { id: 'c1', kind: 'choice', summary: 'data.csv 在哪个文件夹？', options: [{ id: 'a', label: '桌面' }, { id: 'b', label: '文档' }], allow_other: true } },
   pick: { card: { id: 'c1', kind: 'pick', summary: '请选一下数据文件。', pick: 'file' } },
   send: { card: { id: 'c1', kind: 'send', summary: 'AI 写的说明', wants_source: true } },
@@ -152,6 +158,34 @@ describe('R 修复会话的两张卡（ADR 0221 修订 §十二-2，原文经维
     expect(card.querySelector('[data-ai-fix-confirm]')?.textContent).toBe('确认')
     card = await render(entry({ card: { ...CARDS.rRuntime.card!, library: undefined } }))
     expect(card.querySelector('[data-ai-fix-r-line="library"]')).toBeNull()
+  })
+})
+
+describe('R 修复会话第 15 期的两张卡', () => {
+  it('清除安装锁：一句问话 + 「允许删除」；详情里列包库、锁名（顿号）与不能撤销', async () => {
+    await setLocale('zh-CN')
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.rLock))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('AI 需要删除上次中断的安装在 R 包库中留下的锁，是否允许？')
+    expect(Array.from(card.querySelectorAll('[data-ai-fix-r-line]')).map((n) => n.textContent)).toEqual([
+      '包库：~/Library/R/arm64/4.6/library',
+      '将要删除：00LOCK-ggplot2、00LOCK-svglite',
+      '这些锁由 Tavotto 此前中断的安装留下，已超过 10 分钟没有变化；删除后不能撤销。',
+    ])
+    expect(card.querySelector('[data-ai-fix-confirm]')?.textContent).toBe('允许删除')
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'yes')
+    await click('[data-ai-fix-skip]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('请你来装 R：可见区是清单里那句话，下面是 CRAN 官方链接，按钮「装好了」「先不装」', async () => {
+    await setLocale('zh-CN')
+    const card = await render(entry(CARDS.rManual))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('这台电脑上没有找到 R，请从 CRAN 官方网站下载并安装。')
+    expect(card.querySelector('[data-ai-fix-link]')?.getAttribute('href')).toBe('https://cran.r-project.org/')
+    expect(card.querySelector('[data-ai-fix-installed]')?.textContent).toBe('装好了')
   })
 })
 

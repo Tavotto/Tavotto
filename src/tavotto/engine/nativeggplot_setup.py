@@ -17,6 +17,7 @@ import os
 import re
 import shutil
 import signal
+import stat
 import subprocess
 import threading
 import time
@@ -276,35 +277,74 @@ def _check(
     return target, installed, [name for name in packages if name not in installed]
 
 
+def interrupted_library() -> str | None:
+    """Tavotto 自己上次中断安装时记下的包库（`_record_interruption`）；没有标记 / 标记坏了回 None。"""
+    try:
+        marked = json.loads(_marker_path().read_text(encoding="utf-8"))["library"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return marked if isinstance(marked, str) and marked else None
+
+
+def forget_interruption() -> None:
+    with suppress(OSError):
+        _marker_path().unlink()
+
+
+#: Windows 的重解析点（符号链接、目录联接 junction 都是）；`is_symlink` 在 3.12 前认不出 junction
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+
+
+def is_link_like(path: str | Path) -> bool:
+    """符号链接，或 Windows 上任何重解析点（目录联接也算）。读不了就当是——宁可不碰。"""
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return True
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    return bool(getattr(st, "st_file_attributes", 0) & _FILE_ATTRIBUTE_REPARSE_POINT)
+
+
+def install_locks(library: str | Path) -> list[Path]:
+    """包库里**直属**的 `00LOCK` / `00LOCK-*` 真目录（不跟符号链接 / 目录联接）。读不了库就是空表。"""
+    found: list[Path] = []
+    with suppress(OSError):
+        for entry in Path(library).iterdir():
+            if (
+                (entry.name == "00LOCK" or entry.name.startswith("00LOCK-"))
+                and entry.is_dir()
+                and not is_link_like(entry)
+            ):
+                found.append(entry)
+    return sorted(found)
+
+
+def remove_install_locks(locks: list[Path]) -> list[str]:
+    """删掉这些锁目录；回真的删掉了的名字。只删 `install_locks` 给出的那种条目（调用方负责来源）。"""
+    removed: list[str] = []
+    for entry in locks:
+        shutil.rmtree(entry, ignore_errors=True)
+        if not entry.exists():
+            removed.append(entry.name)
+    return removed
+
+
 def _clear_stale_locks(rscript: str, library: str | None) -> None:
     """只在**我们自己**杀过上一次安装、且标记的库就是这次的目标库时，才删 00LOCK*。
 
     没有标记就绝不删：用户可能正在 RStudio 里往同一个库装包，那把锁是活的。
     """
-    path = _marker_path()
-    try:
-        marker = json.loads(path.read_text(encoding="utf-8"))
-        marked = marker["library"]
-    except (OSError, ValueError, KeyError, TypeError):
-        return
-    if not isinstance(marked, str) or not marked:
+    marked = interrupted_library()
+    if marked is None:
         return
     target = library
     if not target:
         target, _, _ = _check(rscript, [], None)
     if not target or not _same_dir(marked, target):
         return
-    root = Path(marked)
-    with suppress(OSError):
-        for entry in root.iterdir():
-            if (
-                entry.is_dir()
-                and not entry.is_symlink()
-                and (entry.name == "00LOCK" or entry.name.startswith("00LOCK-"))
-            ):
-                shutil.rmtree(entry, ignore_errors=True)
-    with suppress(OSError):
-        path.unlink()
+    remove_install_locks(install_locks(marked))
+    forget_interruption()
 
 
 def install_packages(
