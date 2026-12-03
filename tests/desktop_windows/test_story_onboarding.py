@@ -20,6 +20,7 @@ WebView2 的字体回退、Windows 的滚动条宽度、壳的最小窗口，以
 from __future__ import annotations
 
 import base64
+import json
 import os
 import time
 from pathlib import Path
@@ -30,14 +31,43 @@ STEP_TIMEOUT_S = 45
 MAX_STATIONS = 12
 
 STEP = "const s = document.querySelector('[data-story-step]'); return s ? s.getAttribute('data-story-step') : null"
-#: 进场动画放完（`data-entered` 落在当前这一站）且主按钮在；`arguments[1]` 为真时还要它可按
-#: （第一站没选路之前主按钮是灰的）
+#: 进场动画放完（`data-entered` 落在当前这一站）且主按钮在。**不要求主按钮可按**：有几站的主按钮按设计先灰着
+#: （第一站没选路；精修站没动手——舞台没接上引擎、退回离线时一直灰着，那一站靠「跳过这一步」走），
+#: 要按哪颗按钮时再等那一颗可按（`_press_when_clickable`）
 SETTLED = """
 const s = document.querySelector('[data-story-step]')
 if (!s || s.getAttribute('data-story-step') !== arguments[0] || !s.hasAttribute('data-entered')) return false
-const b = document.querySelector('[data-story-next]')
-return !!b && (!arguments[1] || (!b.disabled && b.getAttribute('aria-disabled') !== 'true'))
+return !!document.querySelector('[data-story-next]')
 """
+CLICKABLE = """
+const b = document.querySelector(arguments[0])
+return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true'
+"""
+#: 记下舞台报给外层的最新进展（`tavotto-stage-progress` 的 `live` / `copy`）：只进日志，不作判据——
+#: 看 Windows 冷启动时舞台落在「接引擎」还是「离线」。页面重载后要重新装
+STAGE_WATCH = """
+if (!window.__dwStage) {
+  window.__dwStage = { live: null, copy: false, n: 0 }
+  addEventListener('message', (e) => {
+    const m = e.data
+    if (m && m.type === 'tavotto-stage-progress') window.__dwStage = { live: m.live, copy: !!m.copy, n: window.__dwStage.n + 1 }
+  })
+}
+return true
+"""
+STAGE_STATE = """
+const f = document.querySelector('[data-story-frame]')
+const st = window.__dwStage || { live: null, copy: false, n: 0 }
+return { hidden: !f || f.hasAttribute('data-hidden'), live: st.live, copy: st.copy, reports: st.n }
+"""
+#: 舞台状态 → 日志里的说法
+STAGE_LABEL = {
+    "ready": "接引擎",
+    "opening": "接引擎中",
+    "failed": "接不上（退回离线）",
+    "off": "离线",
+    None: "离线（还没收到舞台进展）",
+}
 MEASURE = """
 const r = (s) => { const e = document.querySelector(s); return e ? e.getBoundingClientRect() : null }
 const left = document.querySelector('[data-story-left]')
@@ -75,6 +105,19 @@ def _press(d, css: str) -> None:
     d.click(d.find(css))
 
 
+def _press_when_clickable(d, css: str, what: str) -> None:
+    d.wait_js(CLICKABLE, css, timeout=STEP_TIMEOUT_S, what=what)
+    _press(d, css)
+
+
+def _stage_state(d) -> str:
+    st = d.js(STAGE_STATE)
+    if st["hidden"]:
+        return "关（这一站舞台淡出）"
+    label = STAGE_LABEL.get(st["live"], str(st["live"]))
+    return f"{label}{'·有副本' if st['copy'] else ''}"
+
+
 def _wait_step_change(d, before: str | None) -> str:
     return d.wait_js(
         "const s = document.querySelector('[data-story-step]');"
@@ -92,23 +135,19 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
         timeout=60,
         what="引导第一站（start）",
     )
+    d.js(STAGE_WATCH)
     lang = d.js("return document.documentElement.lang || 'und'")
     seen: list[dict] = []
     shot = 0
 
     def settle_and_measure(sid: str) -> dict:
         nonlocal shot
-        enabled = sid != "start"
-        d.wait_js(
-            SETTLED,
-            sid,
-            enabled,
-            timeout=STEP_TIMEOUT_S,
-            what=f"「{sid}」站进场完毕、主按钮在（且可按）",
-        )
+        d.wait_js(SETTLED, sid, timeout=STEP_TIMEOUT_S, what=f"「{sid}」站进场完毕、主按钮在")
         time.sleep(0.3)  # 右边镜头的过渡（不影响左栏的量值，只为截图）
         m = d.js(MEASURE)
         m["id"] = sid
+        m["stage"] = _stage_state(d)
+        print(f"[story-onboarding] {size_label} {m['vw']}x{m['vh']} {sid}: 舞台 {m['stage']}")
         seen.append(m)
         _shot(d, out, f"{lang}-{size_label}-{m['vw']}x{m['vh']}-{shot:02d}-{sid}")
         shot += 1
@@ -126,8 +165,7 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
 
     settle_and_measure("start")
     _press(d, '[data-story-option="data"]')  # 选路只是选中；主按钮「继续」才换站
-    d.wait_js(SETTLED, "start", True, timeout=STEP_TIMEOUT_S, what="第一站选了数据路、主按钮可按")
-    _press(d, "[data-story-next]")
+    _press_when_clickable(d, "[data-story-next]", "第一站选了数据路、主按钮可按")
     sid = _wait_step_change(d, "start")
     for _ in range(MAX_STATIONS):
         settle_and_measure(sid)
@@ -138,9 +176,11 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
                 d, out, f"{lang}-{size_label}-{seen[-1]['vw']}x{seen[-1]['vh']}-assistant-dark"
             )
         if sid == "refine":
-            _press(d, "[data-story-skip-step]")
+            # 不等主按钮：没接上引擎（离线）时它按设计一直灰着
+            _press_when_clickable(d, "[data-story-skip-step]", "精修站：「跳过这一步」可点")
         elif sid == "export":
-            _press(d, "[data-story-next]")  # 「导出」：按下后主按钮换成「继续」
+            # 「导出」：按下后主按钮换成「继续」
+            _press_when_clickable(d, "[data-story-next]", "导出站：「导出」可按")
             d.wait_js(
                 "const b = document.querySelector('[data-story-next]');"
                 " return !!b && !b.disabled && /继续|Continue/.test(b.innerText)",
@@ -149,11 +189,16 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
             )
             _press(d, "[data-story-next]")
         else:
-            _press(d, "[data-story-next]")
+            _press_when_clickable(d, "[data-story-next]", f"「{sid}」站主按钮可按")
         sid = _wait_step_change(d, sid)
     else:
         raise AssertionError(f"{MAX_STATIONS} 站内没走到收尾：{[m['id'] for m in seen]}")
 
+    # 各站量值与舞台状态一并留档（先写再判）
+    if out is not None:
+        (out / f"{lang}-{size_label}-stations.json").write_text(
+            json.dumps(seen, ensure_ascii=False, indent=1), encoding="utf-8"
+        )
     # 同一窗口、同一语言下各站的站名线路排法一致；内容区上缘一致（收尾站另排）
     routes = {m["id"]: m["route"] for m in seen}
     assert len(set(routes.values())) == 1, f"{size_label}：各站站名线路上缘不一致 {routes}"
