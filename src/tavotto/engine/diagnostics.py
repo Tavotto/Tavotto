@@ -111,7 +111,8 @@ WORKER_LOG_SENSITIVE_SCAN_BYTES = 16 * 1024 * 1024
 #: 时拦下的是哪类操作、账本三档摘要；只有 `figcapture.BlockedFileOps` 的闭集枚举与计数，没有路径，TVD-FTH9）。
 #: 19 = `managed_environment_jobs[]` 新增 `adopted_over_selftest`（布尔：这一代受管环境自检没过、但修复会话里用户看过
 #: 「用你的脚本在里面跑出了图」后点头采用了它；ADR 0221 §四，只有真假值，没有路径与原文）。
-BUNDLE_SCHEMA_VERSION = 19
+#: 20 = 发送包新增 `detail-data-figure.json`（数据出图最近一次尝试：列名、类型与计数、分档、闭集码；没有单元格内容、文件名、路径，ADR 0231 一期）。
+BUNDLE_SCHEMA_VERSION = 20
 #: 两个子 schema 各自独立演进（ADR 0016 §20）。读取方**忽略不认识的字段**。
 FRONTEND_SNAPSHOT_SCHEMA = 1
 TRACE_SCHEMA = 1

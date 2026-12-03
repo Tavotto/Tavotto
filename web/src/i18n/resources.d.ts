@@ -651,6 +651,9 @@ export default interface Resources {
         "sd": "标准差",
         "sem": "标准误"
       },
+      "feedback": {
+        "entry": "反馈绘图问题"
+      },
       "groupLevels": {
         "filter": "筛选",
         "group_levels_large_table": "分组列「{{column}}」的取值多于 12 个；大文件暂不支持只画其中几个，未按它分组。",
@@ -3907,6 +3910,7 @@ export default interface Resources {
             "detail_console": "界面控制台的最近报错与警告",
             "detail_corrupt_sessions": "会话损坏副本的内容（你勾选了）",
             "detail_crash_reports": "系统崩溃报告（你勾选了）",
+            "detail_data_figure": "数据出图的结果摘要（列名、各列的类型与统计、结果状态；不含单元格内容）",
             "detail_display": "显示环境（缩放、窗口、语言、主题）",
             "detail_errors": "报错原文与完整调用栈（引擎、渲染进程、界面）",
             "detail_logs": "应用 / sidecar / 渲染进程日志的末尾（原文）",
@@ -3960,12 +3964,13 @@ export default interface Resources {
           "saveFailed": "没能保存",
           "saved": "已保存",
           "send": "发送",
-          "sentence": "附报错和日志（可能含脚本打印的内容），不含脚本和数据",
+          "sentence": "附报错和日志（可能含脚本打印的内容），不含脚本和数据内容",
           "sentenceExtras": "附报错和日志（可能含脚本打印的内容）及你勾选的额外内容",
           "short": {
             "console": "控制台",
             "corrupt_sessions": "损坏副本",
             "crash_reports": "崩溃报告",
+            "data_figure": "数据出图",
             "display": "显示环境",
             "errors": "报错原文",
             "logs": "日志",
@@ -5472,7 +5477,7 @@ export default interface Resources {
       "write_failed": "无法写入磁盘。本机副本仍在，可重试：{{reason}}",
       "write_outside_roots": "脚本想写已授权工作区之外的位置，所以这次没有运行完。请改成写到项目内，或在 Tavotto 窗口里自己运行这个脚本。",
       "x_not_usable": "指定的横轴没有采用：编号列和整列取值相同的列都不能当横轴。",
-      "x_single_valued": "横轴整列只有一个取值，点会落在一条竖线上，画不成散点图。"
+      "x_single_valued": "横轴只有一个取值，点会落在一条竖线上，画不成散点图。"
     },
     "engine": {
       "apply": "应用",

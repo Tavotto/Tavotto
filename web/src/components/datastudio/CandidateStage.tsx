@@ -8,6 +8,7 @@ import type { AiDataGroupLevels, AiDataPreparedInfo } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
+import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
 
 const KNOWN_CANDIDATES = [
@@ -199,7 +200,10 @@ export function CandidateStage({
       </div>
       <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
-        <p data-candidate-why className="text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column)}</p>
+        <div className="flex items-baseline gap-3.5">
+          <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column)}</p>
+          <DataFeedbackLink flush />
+        </div>
         {(basis || prepared || groupSentence || (xNotes?.length ?? 0) > 0) && (
           <p
             data-candidate-basis

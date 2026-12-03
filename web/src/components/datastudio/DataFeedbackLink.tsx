@@ -1,0 +1,31 @@
+import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
+import { useDiagSendStore } from '@/store/diagSendStore'
+import { useDataFeedbackAvailable } from './useDataFeedbackAvailable'
+
+/** 行内文字按钮的样式（「仍然绘图」与「反馈绘图问题」共用这一组 class，两者在同一行时间距、字号、基线必然一致）：不换行、不被挤走 */
+export const INLINE_TEXT_BUTTON =
+  'h-6 shrink-0 whitespace-nowrap rounded-full px-2.5 text-sm text-ink-2 outline-none hover:bg-surface-hover hover:text-ink focus-visible:focus-ring'
+
+/**
+ * 数据页的「反馈绘图问题」（ADR 0231 一期）：与「仍然绘图」「取消」同一种行内文字按钮——没有底色块与图标、不撑高所在的行。
+ * 点击只打开**现有**的「发送问题反馈」确认框：不预选任何一项、不另开窗口；发不发仍由用户在框里决定。
+ * 后端开关关着、或「发送问题反馈」本身被关掉时整个不渲染。
+ */
+/** `flush`：按钮在一行的**右端**时，用 `-mr-2.5` 抵消按钮自带的右内边距，让文字的右缘与同一行里实心按钮（「创建可编辑图」）的右缘对齐 */
+export function DataFeedbackLink({ flush }: { flush?: boolean }) {
+  const { t } = useTranslation('ai')
+  const available = useDataFeedbackAvailable()
+  const sendOn = useDiagSendStore((s) => s.capability !== null)
+  if (!available || !sendOn) return null
+  return (
+    <button
+      type="button"
+      data-studio-feedback
+      onClick={() => useDiagSendStore.getState().setOpen(true)}
+      className={cn('-my-0.5', INLINE_TEXT_BUTTON, flush && '-mr-2.5')}
+    >
+      {t('dataFigureV2.feedback.entry')}
+    </button>
+  )
+}

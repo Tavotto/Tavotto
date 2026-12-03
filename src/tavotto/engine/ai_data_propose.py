@@ -52,6 +52,7 @@ from . import (
     ai_data_template as tpl,
     ai_figure_edit,
     config,
+    datafigfeedback as feedback_mod,
     figcapture,
     figureverify,
     pool,
@@ -207,6 +208,8 @@ class PreparedSource:
     adopted_sha256: str | None = None
     #: 已采用的表：app 层核验时读到的那份字节；出备选只用它（不再按路径读，核验之后被换成链接也读不到别的东西）
     table_bytes: bytes | None = None
+    #: 整理会话已用的轮数（`ai_data_prepare_session.SESSIONS.rounds`；只给「最近一次出图尝试」记录，ADR 0231）
+    rounds: int = 0
 
 
 @dataclass(frozen=True)
@@ -1616,6 +1619,50 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     }
 
 
+def feedback_key_of(folder_rel: str, table: str | None, sheet: str | None, prepared=None) -> str:
+    """「最近一次出图尝试」的表标识：**键的唯一定义**，出备选（`_note_feedback`）与提交（`feedback_key`）都从这里取——
+    合画改基后（`_read_merged` 把文件夹换成落点目录、表路径换成改基后的路径）两边也是同一个键。只作内存里的键。"""
+    if prepared is not None:
+        return feedback_mod.table_key("prepared", prepared.session, prepared.cand_sid)
+    return feedback_mod.table_key(folder_rel, table, sheet)
+
+
+def feedback_key(sess: "Session") -> str:
+    """候选会话（提交时）对应的表标识。"""
+    return feedback_key_of(sess.folder_rel, sess.table, sess.sheet, sess.prepared)
+
+
+def _note_feedback(project, folder_rel, response, seen, prepared, merged) -> None:
+    """把这一次 `propose` 的结局记进「最近一次出图尝试」（ADR 0231；开关关着或任何意外都当没发生）。
+    表标识 = 文件夹 + 表路径 + 工作表的哈希，只作内存里的键。"""
+    try:
+        if not feedback_mod.enabled():
+            return
+        chosen, values, res = seen.get("chosen"), seen.get("values"), seen.get("res")
+        if chosen is not None or prepared is not None:
+            key = feedback_key_of(
+                folder_rel, getattr(chosen, "path", None), getattr(chosen, "sheet", None), prepared
+            )
+        else:
+            key = feedback_mod.table_key(folder_rel, "*")
+        items = getattr(res, "items", None) or ()
+        recipe = items[0].recipe if items else None
+        first_nothing = feedback_mod.note_propose(
+            project,
+            key,
+            response,
+            values,
+            recipe=recipe,
+            prepared=prepared is not None,
+            merged=merged,
+        )
+        if prepared is not None:
+            feedback_mod.ai_prepared(project, key, rounds=prepared.rounds)
+        seen["first_nothing"] = first_nothing
+    except Exception:  # noqa: BLE001 - 记不下不影响出备选
+        LOG.debug("data feedback record failed", exc_info=True)
+
+
 def _check_group_keep(ans: dict, values: adf.DataSummary) -> None:
     """`answers.group_keep` 读了表之后的核对（形状在 `parse_answers` 判过）：必须同时点名了分组列（`answers.group`）、那一列是「水平很多的分组列」
     （`recipe_mod.subset_pick_ok`：9–12 个水平的分组列，或 13–200 个水平且平均每水平至少两行的文字列）、每个水平都真在那一列里出现（去首尾空白后整格相同）。
@@ -1749,8 +1796,15 @@ def _propose(
         if hit is not None and (hit[2] is None or hit[2] in _SESSIONS):
             return hit[1]
 
+    #: 「最近一次出图尝试记录」（ADR 0231）要的现场：读到的表与排第一的配方；循环里随读随记，`remember` 收口时一并交出
+    seen: dict = {}
+
     def remember(response: dict, session_id: str | None = None) -> dict:
+        _note_feedback(project, folder_rel_hint(), response, seen, prepared, tabs is not None)
         return _remember(project, client_request_id, response, session_id, digest)
+
+    def folder_rel_hint() -> str:
+        return seen.get("folder_rel") or folder or ""
 
     if prepared is not None:
         table, sheet = PREVIEW_TABLE, None  # 请求里 `answers` 的 table / sheet 在这里没有意义
@@ -1769,6 +1823,7 @@ def _propose(
         raise adf.DataSourceError("data_not_found")
     root_real = Path(os.path.realpath(root))
     folder_rel = folder_path.relative_to(root_real).as_posix() if folder_path != root_real else ""
+    seen["folder_rel"] = folder_rel
     merged: merge_mod.MergedEntry | None = None
     merged_values: adf.DataSummary | None = None
     prepared_values: adf.DataSummary | None = None
@@ -1876,6 +1931,7 @@ def _propose(
                 else _table_for_values(folder_path, chosen)
             )
             values_key = (chosen.path, chosen.sheet)
+            seen["chosen"], seen["values"], seen["folder_rel"] = chosen, values, folder_rel
         if "group_keep" in ans:
             _check_group_keep(ans, values)
         if rules:
@@ -1894,6 +1950,7 @@ def _propose(
             picks=picks,
             cells=rules,
         )
+        seen["res"] = res
         if not isinstance(res, (recipe_mod.NeedsChoice, recipe_mod.MixedCells)):
             break
         if not auto:

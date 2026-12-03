@@ -727,6 +727,9 @@
       "generic": "这张表没能画出图。",
       "drawAnyway": "仍然绘图"
     },
+    "feedback": {
+      "entry": "反馈绘图问题"
+    },
     "problem": {
       "retry": "再试一次",
       "unwritable": "这个文件夹写不进，图放不下。",

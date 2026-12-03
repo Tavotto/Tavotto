@@ -103,6 +103,7 @@ from .engine import (
     convertdeps as engine_convertdeps,
     convertwrite as engine_convertwrite,
     databinding as engine_databinding,
+    datafigfeedback as engine_datafigfeedback,
     depplan as engine_depplan,
     deprepair as engine_deprepair,
     desktopproc as engine_desktopproc,
@@ -9447,6 +9448,9 @@ def _build_diagnostics_bundle(
         fix_journey=engine_prepsession.SESSIONS.fix_journeys(pid) if pid else None,
         fix_sessions=engine_fixsession.SESSIONS.diagnostics_for(pid) if pid else None,
         fix_memory=_fix_memory_entries(),
+        data_figure=engine_datafigfeedback.attempts_for(str(ctx.path.resolve()))
+        if ctx is not None
+        else None,
         fix_audit=engine_fixsession.audit_tail(engine_fixsession.SESSIONS.ids_for(pid))
         if pid
         else None,
@@ -18376,6 +18380,8 @@ def api_ai_capabilities():
             "data_figure_enabled": engine_ai_data_gate.enabled(),
             # 「让 AI 整理数据」此刻能不能用（ADR 0215 接线第 3 期）：两道开关都开且有整理能用的连接才 true；只有布尔，不透露连接的任何信息
             "data_prepare_available": _data_prepare_available(),
+            # 数据页的「反馈绘图问题」入口与诊断包的数据出图一节（ADR 0231 一期；`ai.data_figure.feedback`，默认关）
+            "data_feedback_available": engine_ai_data_gate.feedback_enabled(),
             # 「改图助手先出修改方案卡」的开关（ADR 0206 §一；默认开，`ai.change_plan.enabled = false` 才关）
             "change_plan_enabled": engine_changeplan.enabled(),
             # 「使用你的 AI 来修复」的 AI 环境修复任务能不能真的跑（ADR 0148 / 0149）：有内置执行器能直接用的 API 连接，
@@ -24484,7 +24490,28 @@ def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, ri
         if prepared.prepared_info is not None and res.get("error"):
             # 读整理好的表的提交失败 = 三样都没建（原子）；稳定码取任务的 `error`（`prepare_target_exists` / `disk_full` / `data_changed` …）
             out["reason_code"] = res.get("error")
+    if not res.get("deduped"):
+        _note_data_feedback_commit(project, sess, item, out, committed)
     return jsonify(out)
+
+
+def _note_data_feedback_commit(project: str, sess, item, out: dict, committed: bool) -> None:
+    """把采用的结局记进「最近一次出图尝试」（ADR 0231；开关关着 / 任何意外都当没发生）。去重的重发不记。"""
+    try:
+        if not engine_datafigfeedback.enabled():
+            return
+        order = list(sess.items)
+        engine_datafigfeedback.note_commit(
+            project,
+            engine_ai_data_propose.feedback_key(sess),
+            committed=committed,
+            data_check=str(out.get("data_check") or ""),
+            reason=str(out.get("reason_code") or ""),
+            recipe=item.recipe,
+            chosen_rank=order.index(item.id) if item.id in order else 0,
+        )
+    except Exception:  # noqa: BLE001 - 记不下不影响采用的结果
+        LOG.debug("data feedback commit record failed", exc_info=True)
 
 
 # --- 助手草稿与待确认账本（ADR 0132）：存后端（data_dir 的 ai_history 库），不存浏览器 -----------------

@@ -16,12 +16,21 @@ import { useUiStore } from '@/store/uiStore'
 import { CandidateStage, useDrawingLine } from './CandidateStage'
 import { groupBasisOf } from '@/lib/dataBasis'
 import { useConnectAiWatch } from './useConnectAi'
+import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
 import { usePrepareAvailable } from './usePrepareAvailable'
 
 /** 正文字号、左对齐、没有底色块和图标的一句话（失败 / 说明都用它） */
-function Line({ children, anchor }: { children: React.ReactNode; anchor?: string }) {
+function Line({ children, anchor, withFeedback }: { children: React.ReactNode; anchor?: string; withFeedback?: boolean }) {
+  // 失败 / 画不出的那一行：行末多一个行内的「反馈绘图问题」（开关关着时不渲染，行与原来逐像素相同）
+  if (withFeedback)
+    return (
+      <p {...(anchor ? { [anchor]: '' } : {})} className="flex items-baseline justify-center gap-2.5 text-base text-ink">
+        <span>{children}</span>
+        <DataFeedbackLink />
+      </p>
+    )
   return (
     <p {...(anchor ? { [anchor]: '' } : {})} className="text-base text-ink">
       {children}
@@ -224,7 +233,7 @@ export function DataDraft() {
     top = (
       <div data-studio-problem className="flex flex-col items-center gap-2">
         {/* 数据本身读不成时不再说「数据没问题」；出图 / 提交失败等其余原因仍是原句 */}
-        <Line>{problem?.kind !== 'commit' && errorCode != null && DATA_READ_FAILURE_CODES.includes(errorCode) ? t('dataFigureV2.draft.failedData') : t('dataFigureV2.draft.failed')}</Line>
+        <Line withFeedback>{problem?.kind !== 'commit' && errorCode != null && DATA_READ_FAILURE_CODES.includes(errorCode) ? t('dataFigureV2.draft.failedData') : t('dataFigureV2.draft.failed')}</Line>
         {err && <p className="text-sm text-ink-2">{fm(err)}</p>}
         {canRetry && (
           <Button variant="primary" size="lg" className="mt-1" data-studio-primary data-studio-retry onClick={() => void st().retry()}>
@@ -273,14 +282,15 @@ export function DataDraft() {
             type="button"
             data-studio-draw-anyway
             onClick={() => useDataFigureStore.getState().drawAnyway()}
-            className="-my-0.5 h-6 shrink-0 rounded-full px-2.5 text-sm text-ink-2 outline-none hover:bg-surface-hover hover:text-ink focus-visible:focus-ring"
+            className={cn('-my-0.5', INLINE_TEXT_BUTTON)}
           >
             {t('dataFigureV2.nothing.drawAnyway')}
           </button>
+          <DataFeedbackLink />
         </p>
       ) : (
         <div className="flex flex-col items-center gap-2">
-          <Line anchor="data-studio-nothing">
+          <Line anchor="data-studio-nothing" withFeedback>
             {[first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic'), ...xNotes.map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column }))].join(noteJoin(i18n.language))}
           </Line>
           {groupWhy && <p data-studio-group-levels={groupLevels!.status} className="text-sm text-ink-2">{groupWhy}</p>}

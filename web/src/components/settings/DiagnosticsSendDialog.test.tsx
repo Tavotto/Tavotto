@@ -1065,12 +1065,13 @@ describe('诊断包扩充（detail-…、勾选项）', () => {
     const py = readFileSync(resolve(__dirname, '../../../../src/tavotto/engine/diagdetail.py'), 'utf-8')
     const block = py.slice(py.indexOf('PRIORITY: dict[str, int] = {'), py.indexOf('#: 每类的原始字节份额'))
     const kinds = [...block.matchAll(/^\s+"([a-z_]+)": \d+,/gm)].map((m) => m[1])
-    expect(kinds).toHaveLength(15)
+    expect(kinds).toHaveLength(16)
     const opts = [...py.slice(py.indexOf('OPTION_KEYS = ('), py.indexOf('OPTION_KEYS = (') + 120).matchAll(/"([a-z_]+)"/g)].map((m) => m[1])
     expect(opts).toEqual(['source', 'crash_reports', 'corrupt_sessions'])
     for (const d of [zhDialogs, enDialogs]) {
       const send = (d as any).settings.diagnostics.send
       for (const k of kinds) expect(Object.keys(send.short), k).toContain(k)
+      expect(send.kind.detail_data_figure).toBeTruthy() // ENTRY_KINDS 里新增的「数据出图」一节（ADR 0231）
       for (const k of opts) expect(send.extra[k]).toBeTruthy()
       // 脚本源码不出隐私提示（用户 2026-11-04 裁决），其余两项有
       expect(Object.keys(send.extraHint).sort()).toEqual(['corrupt_sessions', 'crash_reports'])
@@ -1093,6 +1094,8 @@ describe('摘要句如实说明日志里可能有脚本打印的内容（#1012 4
         lang === 'zh-CN' ? '脚本打印出的内容' : 'output printed by your script',
       )
       expect(send.sentence, lang).not.toMatch(/不含你的脚本源码|without your script source/)
+      // 数据出图一节带列名与统计，所以只能说「不含数据内容」（维护者 2026-12-05 批准的改写）
+      expect(send.sentence, lang).toMatch(lang === 'zh-CN' ? /不含脚本和数据内容$/ : /not your scripts or the contents of your data$/)
     }
   })
 

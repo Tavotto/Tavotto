@@ -256,7 +256,7 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
 
 - 先脱敏再交出、项目清单只留条数
 - 项目根在所有文本里先于主目录换成 `<project:哈希>`、项目名不出门、云盘账号与邮箱兜底抹掉（`project_roots` / `_project_section`）
-- report.json 换形必升 bundle schema（现 19；19 = `managed_environment_jobs[].adopted_over_selftest`（自检没过的候选受管环境被用户看过验证后采用，布尔，ADR 0221 §四）；18 = `managed_environment_jobs[].selftest.operations` / `.fidelity`（自检被守卫拦下的操作类别与账本摘要，闭集枚举 + 计数，TVD-FTH9）；17 = `system.msix_legacy_history`（旧包私有区历史库比真实目录多几条，闭集 state + 计数，#2282 补救 A）；16 = `managed_environment_jobs[].selftest`；15 = `project.missing_commands`（脚本拉起外部命令找不到可执行文件的闭集事实，见下，TVD-1FCJ）；14 = 顶层 `render_pool`（渲染池健康摘要，见上，TVM-Y37X）；13 = `system.msix_data_migration`（MSIX 私有区旧数据补回结果，闭集 state + 计数，#1574 善后）；10 = `ai_probe`；11 = 受管环境作业；12 = MSIX 包身份三个 bool 与壳兜底结果 `system.has_package_identity` / `system.msix_breakaway`（闭集字符串）/ `paths.data_dir_under_packages` / `paths.config_dir_under_packages`，#1574，不带用户名与包名；9；5 = 新增 task-diagnostics.json；6 = project 段新增 `recent_runs`；7 = 网址只留 origin，见下；8 = 发送包的 detail 条目；9 = 新增 `exec-traces.json` 执行追踪，ADR 0151 PR4、出门投影在 `engine/exectrace_diag.py`）
+- report.json 换形必升 bundle schema（现 20；20 = 发送包新增 `detail-data-figure.json`，见下「数据出图一节」；19 = `managed_environment_jobs[].adopted_over_selftest`（自检没过的候选受管环境被用户看过验证后采用，布尔，ADR 0221 §四）；18 = `managed_environment_jobs[].selftest.operations` / `.fidelity`（自检被守卫拦下的操作类别与账本摘要，闭集枚举 + 计数，TVD-FTH9）；17 = `system.msix_legacy_history`（旧包私有区历史库比真实目录多几条，闭集 state + 计数，#2282 补救 A）；16 = `managed_environment_jobs[].selftest`；15 = `project.missing_commands`（脚本拉起外部命令找不到可执行文件的闭集事实，见下，TVD-1FCJ）；14 = 顶层 `render_pool`（渲染池健康摘要，见上，TVM-Y37X）；13 = `system.msix_data_migration`（MSIX 私有区旧数据补回结果，闭集 state + 计数，#1574 善后）；10 = `ai_probe`；11 = 受管环境作业；12 = MSIX 包身份三个 bool 与壳兜底结果 `system.has_package_identity` / `system.msix_breakaway`（闭集字符串）/ `paths.data_dir_under_packages` / `paths.config_dir_under_packages`，#1574，不带用户名与包名；9；5 = 新增 task-diagnostics.json；6 = project 段新增 `recent_runs`；7 = 网址只留 origin，见下；8 = 发送包的 detail 条目；9 = 新增 `exec-traces.json` 执行追踪，ADR 0151 PR4、出门投影在 `engine/exectrace_diag.py`）
 - 服务端第二道校验刻意与前端判据不同
 - 坏载荷退化成不带前端文件的包、不 400
 - 不写盘不上传不进 telemetry（层级执行追踪 `exectrace` 的本地有界存储是另一条数据、经维护者裁决的登记例外，诊断包今天不带它；要带走 PR4 另做导出投影并升 schema，见 `execution-trace.md` / ADR 0151；`engine/diagexternal.py` 的「脚本运行时从项目外加载的本地模块」候选路径表是第二条登记例外：只在应用数据目录、只有路径没有内容、有界 30 天，出门仍要用户勾「脚本源码」且收集时父进程重新校验，ADR 0118 修订 2026-11-15）
@@ -485,6 +485,20 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
   常量在 `diagsend.ZIP_RULES`，出包后 `diagdetail.ratio_safe`（压缩比超限的条目改存 STORED）+ `diagsend.zip_problem`（同判据自检，`inspect_bundle` 里不合规 = `bundle_invalid` 内部错误，不发送）。`diagsend.ENTRY_KINDS` 只收精确的扁平名；`MAX_BUNDLE_ENTRIES` = 32。
   **新增顶层条目 = 同时改三处**：`ENTRY_KINDS`（+ 两份 `settings.diagnostics.send.kind.*` 文案）、infra 诊断服务的已知文件名表（漏了每个包都被打 `unknown_entry`：TVD-MYV0 漏 `detail-*`，TVD-E03P 漏 `exec-traces.json`）。`tests/test_diag_send.py::…::test_every_top_level_entry_the_writers_can_emit_is_registered` 按 AST 收源码里写得出的全部条目名，不靠某一份包碰巧带了哪些（按条件才写的文件真包往返看不见）。
 - 看护：`tests/test_diag_send_detail.py`（每类在且非空、家目录 / 用户名 / 秘密金丝雀全文 0、源码金丝雀、选项默认 false 不记忆、截断顺序与 64 MiB 上限、ZIP 规则（最大配置 ≤ 32 条且名字合规、重复日志不触发压缩比、自检）、导出路径无 detail 且忽略 detail 载荷、请求环不含查询串 / 请求体、探针失败降级、`sanitize_detail` 限界）。
+
+## 数据出图一节 `detail-data-figure.json`（ADR 0231 一期；子开关 `ai.data_figure.feedback`，默认关，bundle schema 20）
+
+数据页「反馈绘图问题」的后端取材：`engine/datafigfeedback.py` 在**进程内存**里按「项目 + 表」覆盖写最近一次出图尝试（每项目最近 8 张表、最多 16 个项目、LRU；不写盘、不进日志、一期没有任何出站），
+写入点三处：`ai_data_propose._propose` 的 `remember` 收口（nothing / ask / candidates）、`app._data_figure_commit_run` 的采用结局（`_note_data_feedback_commit`，去重的重发不记）、
+`ai_data_prepare_session._finish_round` 的整理失败 / 取消。`collect_data_figure` 把它交给发送包（**只发送路径**，导出包没有；开关关着或没有尝试就不出这个文件）。
+
+- **默认内容严格限于**（维护者 2026-12-04）：列名（作为 JSON **值**，不作键——键名命中秘密词表会让整段统计被抹）、每列 `kind` 与 `numeric` / `empty` / `nan` / `text_count` / `dates` 计数、
+  layout / 分隔符名 / 编码名 / 表头行号、分组与编号列的取值个数、文件类型类别、行数 / 列数 / 体积的**分档**、图类与首层图元（闭集）、闭集状态与稳定码形状的原因码、是否 AI 整理与轮数。
+- **绝不进**：单元格内容与每列文字样本（`ColumnSummary.text`）、文件名 / 工作表名 / 路径（连哈希记号也不带；表标识只是内存里的键）、大表预览行、对话记录、AI 写的脚本、用户的话、「读懂数据」的解读、`sha256`、精确行数与体积。
+  结构性看护：`tests/test_data_figure_feedback.py` 把哨兵放进真实尝试与整理会话，在整份 ZIP（含内层 zip）里按字节搜，列名哨兵必须找得到、其余一个都不许有；另有「硬塞进记录」的反证。
+- **登记三处**：`diagsend.ENTRY_KINDS`（`detail-data-figure.json` → `detail_data_figure`）、`diagdetail.PRIORITY` / `SHARE`（优先级 0 = 最后才被截、份额 256 KiB）、前端 `settings.diagnostics.send.kind.detail_data_figure` 与 `short.data_figure`；
+  **infra 诊断服务的已知文件名表要同步加这一行并先部署**（`scripts/ci/diag_contract.py` 发版门禁会拦；不加不影响收包，只是线上包被打 `unknown_entry`）。
+- 前端入口 `components/datastudio/DataFeedbackLink.tsx`：行内文字按钮，开关（能力字段 `data_feedback_available`）与「发送问题反馈」都开着才渲染；点击只打开现有确认框、不预选任何一项。
 
 ## 联系作者（ADR 0145；1.0 纪律下待维护者豁免的新能力）
 

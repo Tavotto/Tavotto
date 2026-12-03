@@ -1702,6 +1702,7 @@
           "manifest": "Bundle version notes",
           "readme": "Readme inside the bundle",
           "other": "Other diagnostic files",
+          "detail_data_figure": "Data-to-figure result summary (column names, each column's type and counts, result status; no cell contents)",
           "detail_errors": "Error messages with full stack traces (engine, render process, interface)",
           "detail_logs": "Tails of the app, sidecar and render-process logs (verbatim)",
           "detail_state": "Session state files (with a list of corrupted copies)",
@@ -1788,7 +1789,7 @@
           "internal": "An internal error occurred and nothing was sent. Save the bundle and report it."
         },
         "packageGone": "This bundle is no longer held by the engine (the app may have restarted). Prepare it again before sending, or use Export diagnostics in Settings to save one locally.",
-        "sentence": "Includes errors and logs (may include output printed by your script), not your scripts or data",
+        "sentence": "Includes errors and logs (may include output printed by your script), not your scripts or the contents of your data",
         "details": "Show contents",
         "bestEffort": "Redaction is best-effort, not guaranteed; you can save and inspect the bundle first.",
         "errorSummaryNote": "If you agreed to anonymous statistics, a content-free error summary is attached too.",
@@ -1813,6 +1814,7 @@
         "truncated": "The bundle was over the size limit, so these were cut short (lowest priority first): {{kinds}}.",
         "listSeparator": ", ",
         "short": {
+          "data_figure": "data to figure",
           "errors": "error messages",
           "logs": "logs",
           "state": "session state",

@@ -37,6 +37,7 @@ from . import (
     ai_data_prepare as dp,
     ai_tasks,
     config,
+    datafigfeedback as feedback_mod,
     discover,
     fixsession,
     pool,
@@ -705,6 +706,8 @@ class PrepareSessions:
         )
         for c in drop:
             dp.remove_dir(c.dir)
+        if first and job.state in (STATE_FAILED, STATE_CANCELLED):
+            self._note_feedback(job)
         LOG.info(
             "data prepare session %s round %d -> %s reason=%s turns=%d",
             job.sid,
@@ -713,6 +716,20 @@ class PrepareSessions:
             job.reason or (job.last_round or {}).get("reason", ""),
             job.used["turns"],
         )
+
+    @staticmethod
+    def _note_feedback(job: PrepareJob) -> None:
+        """整理没成 / 被取消：记进「最近一次出图尝试」（ADR 0231 一期；只有闭集状态码、原因码与轮数，对话与脚本一概不记）。"""
+        try:
+            feedback_mod.note_prepare(
+                str(Path(job.project_root).resolve()),
+                job.sid,
+                state="prepare_cancelled" if job.state == STATE_CANCELLED else "prepare_failed",
+                reason=job.reason if job.reason in REASONS else "internal",
+                rounds=job.round,
+            )
+        except Exception:  # noqa: BLE001 - 记不下不影响会话
+            LOG.debug("data feedback prepare record failed", exc_info=True)
 
     @staticmethod
     def _last_ai(job: PrepareJob) -> dict | None:
@@ -883,6 +900,10 @@ class PrepareSessions:
         if job.state != STATE_READY or job.adopting or job.cand is None:
             return {}
         return dp.candidate_roles(job.cand.sid)
+
+    def rounds(self, sid: object, scope: str) -> int:
+        """这个整理会话已用的轮数（`job.round`，每起一轮加一、没起成的退回）：给「最近一次出图尝试」记录用，只有整数，不带任何内容。"""
+        return max(0, int(self._find(sid, scope).round))
 
     # ---- 对外形状 -------------------------------------------------------------
     def public(self, job: PrepareJob) -> dict:
