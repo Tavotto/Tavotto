@@ -13,7 +13,7 @@ import {
 import { pickAnyFile, pickDirectory } from '@/lib/desktop'
 import { t as translate } from '@/i18n'
 import { rInstallCommand, useNativeSessionStore } from '@/store/nativeSessionStore'
-import { useAiFixStore } from '@/store/aiFixStore'
+import { useAiFixStore, type AiFixEntry, type AiFixRef } from '@/store/aiFixStore'
 import { aiFixFlow } from '../AiFixFlow'
 import { R_ENV_FAILURES, type RFailure, RFixBody } from '../RFix'
 import { cn } from '@/lib/utils'
@@ -63,6 +63,8 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
   const fixKey = rDialogFixKey(script)
   const fix = useAiFixStore((s) => s.entries[fixKey])
   const fixResult = useAiFixStore((s) => s.rDialogResults[fixKey])
+  // 点了「让 AI 修复」、条目还没落下（先要探测本机 AI）：这段时间仍停在修复这一屏
+  const [fixRequesting, setFixRequesting] = useState<AiFixRef | null>(null)
   const [owner] = useState(() => captureProjectEpoch())
   const objectInput = useRef<HTMLInputElement>(null)
   // 修复 AI 为这个脚本记住过 Rscript / 包库（用户在卡上确认过）：预填出来，看得见、改得了；用户已经填了的不覆盖
@@ -193,7 +195,7 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
   // 「让 AI 修复」：开一次 R 修复会话（与会话卡的同一个端点），修复过程就在这个对话框里显示
   const startFix = () => {
     if (!failure || !owner.still()) return
-    void useAiFixStore.getState().request(fixKey, {
+    const ref: AiFixRef = {
       // 与后端 `/api/ai/fix/r` 记的引用同一串（执行记录按它查）
       session_id: `r:${script}`,
       script,
@@ -203,6 +205,10 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
         ...(library.trim() ? { library: library.trim() } : {}),
         error: failure,
       },
+    }
+    setFixRequesting(ref)
+    void useAiFixStore.getState().request(fixKey, ref).finally(() => {
+      if (owner.still()) setFixRequesting(null)
     })
     setView('fix')
   }
@@ -224,22 +230,26 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
   }, [fixResult, fixKey, owner])
   // 修复记录没了（修好 / 停止后清掉）而对话框还停在修复这一屏：回到表单
   useEffect(() => {
-    if (view === 'fix' && !fix) setView('form')
-  }, [view, fix])
+    if (view === 'fix' && !fix && !fixRequesting) setView('form')
+  }, [view, fix, fixRequesting])
   useEffect(() => {
     if (!pendingRun) return
     setPendingRun(false)
     void run()
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 只在 pendingRun 置位后跑一次，用的是这一轮提交后的表单值
   }, [pendingRun])
-  // 对话框关掉时还在修：停下（结果没处显示了）
+  // 对话框关掉时还在修：停下（结果没处显示了）；在途的请求也一并作废（`clear` 让它回来时不再落条目、起了的会话取消掉）
   useEffect(() => () => {
     const cur = useAiFixStore.getState().entries[fixKey]
-    if (!cur) return
-    if (cur.phase === 'running' || cur.phase === 'waiting' || cur.phase === 'starting') void useAiFixStore.getState().cancel(fixKey)
+    if (cur && (cur.phase === 'running' || cur.phase === 'waiting' || cur.phase === 'starting')) void useAiFixStore.getState().cancel(fixKey)
     useAiFixStore.getState().clear(fixKey)
   }, [fixKey])
-  const fixUi = view === 'fix' && fix ? aiFixFlow(fixKey, fix) : null
+  // 条目落下前（探测本机 AI 那一下）按「正在开始」显示，不留空屏
+  const shownFix: AiFixEntry | undefined = fix ?? (fixRequesting ? { phase: 'starting', ref: fixRequesting } : undefined)
+  // 「正在开始」（后端还没回 fixId）按「正在修复」那一屏画：标题、步骤清单与「停止」都在，不留空屏
+  const fixUi = view === 'fix' && shownFix
+    ? aiFixFlow(fixKey, shownFix.phase === 'starting' ? { ...shownFix, phase: 'running' } : shownFix)
+    : null
   const backToForm = () => {
     setView('form')
     setError('')
@@ -293,9 +303,9 @@ export function NativeGgplotDialog({ script, onClose }: { script: string; onClos
       footer={footer}
     >
       {view === 'fix' ? (
-        fix && fixUi ? (
+        shownFix && fixUi ? (
           <div className="py-1" data-native-ggplot-fix>
-            <RFixBody fix={fix} ui={fixUi} />
+            <RFixBody fix={shownFix} ui={fixUi} />
           </div>
         ) : null
       ) : view === 'pick' ? (
