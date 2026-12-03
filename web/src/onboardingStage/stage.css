@@ -122,10 +122,11 @@ nav:has([data-rail]) [data-rail],
 }
 
 /* 脚本路「打开并运行」那一站（moment S0）：素材抽屉里只留那份绘图脚本——「工具与配置脚本」一组、「没跑过」标签、
-   「项目里还没有图」那一行都不画（只在舞台里） */
+   「项目里还没有图」那一行与它上面空着的「图」区头都不画（只在舞台里） */
 :root[data-stage-moment='S0'] section:has(> [data-script-group='infra']),
 :root[data-stage-moment='S0'] [data-script-note],
-:root[data-stage-moment='S0'] [data-asset-empty] {
+:root[data-stage-moment='S0'] [data-asset-empty],
+:root[data-stage-moment='S0'] [data-asset-section-toggle='asset-figures-section'] {
   display: none !important;
 }
 

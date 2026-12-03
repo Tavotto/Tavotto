@@ -13,7 +13,7 @@
  * 底上只有一团很淡的光。用户点名的四件做成大一号的强调气泡（暖金细描边），分散在墙面中部。
  * 进站时各行依次从流动方向滑入淡入（约 700ms），之后匀速流动。「减少动态效果」：不流动、不倾斜，每行居中放一两个完整的气泡。
  */
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { prefersReducedMotion } from '@/lib/motion'
 import { StoryGlyph } from './StoryIcons'
@@ -68,6 +68,23 @@ type Depth = 0 | 1 | 2
 /** 斜面墙各行每秒走多少像素（12-03 晚再放慢）：三档轮换、互不成整数倍，再按行微调 */
 const ROW_SPEED = [13.1, 10.7, 15.3]
 const ROW_NUDGE = [1, 0.93, 1.07, 0.96, 1.04, 0.91]
+
+/**
+ * 左右两侧不再用遮罩把气泡切成半截（12-03 晚回调：减量后半截字、只剩一个淡圆的残影都更显眼）：每个气泡按它此刻在右侧这一块里的横向位置
+ * 整体变透明——在 [FADE_L1, FADE_R1] 之间完全不透明，往外很快降到 0，要么读得清、要么几乎看不见。透明度的变化做成与这一行位移同周期、
+ * 同起点的 Web Animations（只动 opacity，同样跑在合成层上），不逐帧读写。左侧收得窄一些，点名四件的重心落在右侧这一块的中线附近。
+ */
+const FADE_L0 = 0.1
+const FADE_L1 = 0.2
+const FADE_R1 = 0.8
+const FADE_R0 = 0.9
+/** 气泡中心落在右侧这一块的第 f（0–1）处时的整体透明度 */
+export function edgeOpacity(f: number): number {
+  if (f <= FADE_L0 || f >= FADE_R0) return 0
+  if (f < FADE_L1) return (f - FADE_L0) / (FADE_L1 - FADE_L0)
+  if (f > FADE_R1) return (FADE_R0 - f) / (FADE_R0 - FADE_R1)
+  return 1
+}
 
 /** 静止排布：六行（窗高 ≥ 760）或五行（去掉最上面那一行，它的几条依次并到其余各行末尾） */
 function flatRows(tall: boolean): Bubble[][] {
@@ -189,6 +206,58 @@ function BubbleRow({ row, index, depth, speed, still }: { row: readonly Bubble[]
     }
   }, [still, row, i18n.language])
 
+  // 每个气泡的整体透明度随横向位置变（见 `edgeOpacity`）：与轨道的 CSS 动画同周期、同起点。进站那一段行本身有位移，落定后再量一次
+  useEffect(() => {
+    if (still || !geo || geo.loop <= 0) return
+    const tr = track.current
+    const panel = box.current?.closest('[data-story-bubbles]')
+    if (!tr || !panel || typeof tr.getAnimations !== 'function') return
+    let anims: Animation[] = []
+    const build = () => {
+      for (const a of anims) a.cancel()
+      anims = []
+      const base = tr.getAnimations().find((a) => (a as CSSAnimation).animationName === 'story-bubble-drift')
+      const timing = base?.effect?.getTiming()
+      if (!base || !timing || typeof timing.duration !== 'number' || timing.duration <= 0) return
+      const pr = panel.getBoundingClientRect()
+      const copyEl = copy.current
+      if (!copyEl || pr.width === 0) return
+      // 轨道此刻的位移（行自己的坐标）与这一行在屏幕上的缩放（透视下远近各行不同）
+      const t0 = new DOMMatrixReadOnly(getComputedStyle(tr).transform).m41
+      const k = copyEl.getBoundingClientRect().width / (copyEl.offsetWidth || 1)
+      const reverse = timing.direction === 'reverse'
+      for (const el of tr.querySelectorAll<HTMLElement>('[data-story-bubble]')) {
+        // 样式表里的底透明度（点名的 1、其余 0.5）：边缘透明度乘在它上面，不把背景气泡提亮
+        const baseOpacity = Number.parseFloat(getComputedStyle(el).opacity) || 1
+        const r = el.getBoundingClientRect()
+        const cx0 = (r.left + r.right) / 2
+        // 动画进度 q（效果自己的进度，0→1 时位移 0 → −loop）下，这个气泡中心在右侧这一块里的位置
+        const at = (q: number) => (cx0 + k * (-geo.loop * q - t0) - pr.left) / pr.width
+        const N = 240
+        const frames: Keyframe[] = []
+        let prev = -1
+        for (let i = 0; i <= N; i++) {
+          const q = i / N
+          const o = Math.round(edgeOpacity(at(q)) * baseOpacity * 100) / 100
+          // 同值的连续一段只留首尾两帧
+          if (o === prev && i < N && Math.round(edgeOpacity(at((i + 1) / N)) * baseOpacity * 100) / 100 === o) continue
+          frames.push({ offset: q, opacity: o })
+          prev = o
+        }
+        const a = el.animate(frames, { duration: timing.duration, delay: timing.delay, iterations: Infinity, direction: reverse ? 'reverse' : 'normal', easing: 'linear', fill: 'both' })
+        a.startTime = base.startTime
+        anims.push(a)
+      }
+    }
+    build()
+    // 进站时行有一段 720ms 的滑入（加上逐行错开）：落定后按真实位置重算一次
+    const id = window.setTimeout(build, 720 + index * 55 + 80)
+    return () => {
+      window.clearTimeout(id)
+      for (const a of anims) a.cancel()
+    }
+  }, [still, geo, index])
+
   const bubbles = (list: readonly Bubble[], copyIndex: number) =>
     list.map((b, k) => (
       <span
@@ -209,7 +278,7 @@ function BubbleRow({ row, index, depth, speed, still }: { row: readonly Bubble[]
   let motion: CSSProperties = {}
   if (geo && geo.loop > 0) {
     const duration = geo.loop / speed
-    const start = geo.view * (reverse ? 0.32 + 0.02 * (index % 4) : 0.36 + 0.02 * (index % 4))
+    const start = geo.view * (reverse ? 0.36 + 0.02 * (index % 4) : 0.4 + 0.02 * (index % 4))
     const phase = reverse ? start / geo.loop : (geo.loop - start) / geo.loop
     motion = {
       '--bubble-loop': `${geo.loop.toFixed(3)}px`,

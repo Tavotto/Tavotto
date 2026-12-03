@@ -15,7 +15,7 @@ import zh from '@/i18n/locales/zh-CN/dialogs.json'
 import type { UiMessage } from '@/i18n/message'
 import { STAGE_CANDIDATES } from '@/onboardingStage/candidates'
 import { MOMENTS, STAGE_TEMPLATES, type StageProgress } from '@/onboardingStage/protocol'
-import { BUBBLE_ROWS } from './AssistantBubbles'
+import { BUBBLE_ROWS, edgeOpacity } from './AssistantBubbles'
 import { STAGE_CAMERAS } from './stageCamera'
 import {
   assistantBubblesOf,
@@ -347,6 +347,18 @@ describe('助手站：左栏、主按钮、右侧气泡、排版档', () => {
     const off = assistantBubblesOf(all, { data_figure: false })
     expect(off.every((b) => b.requires == null)).toBe(true)
     expect(off.map((b) => b.id)).toEqual(all.filter((b) => b.requires == null).map((b) => b.id))
+  })
+  it('气泡墙两侧按位置整体淡出：中间完全不透明、两边很快降到 0，左侧比右侧窄', () => {
+    expect(edgeOpacity(0.5)).toBe(1)
+    expect(edgeOpacity(0.2)).toBe(1)
+    expect(edgeOpacity(0.8)).toBe(1)
+    expect(edgeOpacity(0.05)).toBe(0)
+    expect(edgeOpacity(0.95)).toBe(0)
+    expect(edgeOpacity(0.15)).toBeGreaterThan(0)
+    expect(edgeOpacity(0.15)).toBeLessThan(1)
+    // 单调：往外走只会更淡
+    for (let f = 0.5; f < 1; f += 0.01) expect(edgeOpacity(f + 0.01)).toBeLessThanOrEqual(edgeOpacity(f))
+    for (let f = 0.5; f > 0; f -= 0.01) expect(edgeOpacity(f - 0.01)).toBeLessThanOrEqual(edgeOpacity(f))
   })
   it('排版档只有一级可降：连接区收紧（compact）；不按窗口高度写死阈值', () => {
     expect(LEFT_FITS).toEqual([{ compact: false }, { compact: true }])

@@ -311,18 +311,16 @@ async function checkWall(url, w, h, problems) {
         if (!host) return null
         const box = host.getBoundingClientRect()
         const xs = [...host.querySelectorAll('.story-bubble-track')].map((t) => new DOMMatrixReadOnly(getComputedStyle(t).transform).m41)
-        // 每一条点名的（按 id 算，轨道上有好几份）：只要有一份的中心落在右侧可见范围内（两侧渐隐那一段不算）就算看得见
-        // 两侧渐隐（story.css 的 --wall-fade-xa，12-03 晚加宽到约 20%）：中心落在渐隐以内才算看得见
-        const edge = box.width * (Number.parseFloat(getComputedStyle(host).getPropertyValue('--wall-fade-xa')) || 18) / 100
+        // 看得见 = 中心落在右侧这一块里、且此刻的整体透明度够（两侧按位置整体淡出，见 AssistantBubbles.tsx 的 edgeOpacity）
         const inView = (el) => {
           const r = el.getBoundingClientRect()
           const cx = (r.left + r.right) / 2
           const cy = (r.top + r.bottom) / 2
-          return cx > box.left + edge && cx < box.right - edge && cy > box.top && cy < box.bottom
+          return cx > box.left && cx < box.right && cy > box.top && cy < box.bottom && Number(getComputedStyle(el).opacity) >= 0.25
         }
         const ids = [...new Set([...host.querySelectorAll('[data-emph]')].map((b) => b.dataset.storyBubble))]
         const seen = ids.filter((id) => [...host.querySelectorAll(`[data-emph][data-story-bubble="${id}"]`)].some(inView)).length
-        // 同屏看得见的气泡（中心落在两侧渐隐以内）：总数与有没有同一句出现两次
+        // 同屏看得见的气泡：总数与有没有同一句出现两次；点名的（按 id 算，轨道上有好几份）有一份看得见就算
         const visible = [...host.querySelectorAll('[data-story-bubble]')].filter(inView).map((b) => b.dataset.storyBubble)
         const dup = visible.length - new Set(visible).size
         return { rows: host.querySelectorAll('[data-story-bubble-row]').length, xs, emph: ids.length, seen, visible: visible.length, dup }
