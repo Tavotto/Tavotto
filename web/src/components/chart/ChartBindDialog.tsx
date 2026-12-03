@@ -109,10 +109,6 @@ export function ChartBindDialog() {
   const columnOptions = (current: string) => [...new Set([...columns, ...(current ? [current] : [])])]
     .map(c => ({ value: c, label: c }))
   const rows = dataRows(s.form.datasetText)
-  const hasGridSeries = s.form.series.some(sr => sr.kind === 'image')
-  const hasTableSeries = s.form.series.some(sr => sr.kind !== 'image')
-  const dataDone = (!hasTableSeries || (columns.length > 0 && rows > 0))
-    && (!hasGridSeries || s.form.gridText.trim().length > 0)
   const seriesDone = s.form.series.every(sr => sr.node && (sr.kind === 'image' || (sr.xCol && sr.yCol)))
   const axisReal = (axis: 'x' | 'y') => axesTouched || s.draftSource !== 'new' || s.axesGuessed[axis]
   const axesReal = axisReal('y') && (s.form.xKind !== 'numeric' || axisReal('x'))
@@ -121,6 +117,10 @@ export function ChartBindDialog() {
   // 只读出一条：点名哪条读出了、哪条还要填
   const axesReadOne = !axesTouched && s.draftSource === 'new' && !axesRead && s.form.xKind === 'numeric' && s.axesGuessed.x !== s.axesGuessed.y
     ? { read: s.axesGuessed.x ? 'X' : 'Y', todo: s.axesGuessed.x ? 'Y' : 'X' } : null
+  const hasGridSeries = s.form.series.some(sr => sr.kind === 'image')
+  const hasTableSeries = s.form.series.some(sr => sr.kind !== 'image')
+  const dataDone = (!hasTableSeries || (columns.length > 0 && rows > 0))
+    && (!hasGridSeries || s.form.gridText.trim().length > 0)
   // 数据和列都没选好时不让点「预览效果」；已有预览时改任何一步都会作废预览、按钮自动回到「预览效果」
   const canPreview = !!s.scene && (ready || (dataDone && seriesDone))
   // quiet：自动读出、用户还没碰的那一步——打勾但不抢前面没做完的步骤

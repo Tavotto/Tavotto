@@ -117,6 +117,16 @@ it('recovered SVG data remains a visible draft until preview and one explicit un
   expect(currentPanel().chart).toEqual(restoredChart)
 })
 
+it('previews a heatmap with only its grid data', async () => {
+  const gridText = '1,2\n3,4'
+  await act(async () => useChartBindStore.getState().patchSeries(0, { kind: 'image', node: 'curve-a' }))
+  expect(button('preview').disabled).toBe(true)
+  await act(async () => useChartBindStore.getState().patchForm({ gridText }))
+  expect(button('preview').disabled).toBe(false)
+  await act(async () => button('preview').click())
+  expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({ grid_text: gridText, dataset_text: undefined }))
+})
+
 it('cancelling a recovered chart leaves its SVG panel unchanged', async () => {
   const history = useDocumentStore.getState().past.length
   vi.mocked(chartInspect).mockResolvedValue({ scene_digest: restoredChart.model.scene_digest,
@@ -127,16 +137,6 @@ it('cancelling a recovered chart leaves its SVG panel unchanged', async () => {
   await act(async () => useChartBindStore.getState().close())
   expect(currentPanel()).toEqual(panel)
   expect(useDocumentStore.getState().past.length).toBe(history)
-})
-
-it('previews a heatmap with only its grid data', async () => {
-  const gridText = '1,2\n3,4'
-  await act(async () => useChartBindStore.getState().patchSeries(0, { kind: 'image', node: 'curve-a' }))
-  expect(button('preview').disabled).toBe(true)
-  await act(async () => useChartBindStore.getState().patchForm({ gridText }))
-  expect(button('preview').disabled).toBe(false)
-  await act(async () => button('preview').click())
-  expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({ grid_text: gridText, dataset_text: undefined }))
 })
 
 it('categorical charts offer category evidence and omit the numeric x request', async () => {
