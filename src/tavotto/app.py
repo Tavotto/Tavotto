@@ -10753,8 +10753,28 @@ def _stage_warm_up(ctx, name: str, gen: int) -> None:
             with bound_project(ctx):
                 result = _prewarm_figure(ctx, engine_onboardingstage.PREWARM_FIGURE[name])
         LOG.info("新手引导副本预热: %s %s", name, result)
+        if result.get("status") == "started":
+            _stage_prebuild(ctx, name, gen)
     except Exception:  # noqa: BLE001 —— 热身是旁路：失败了第一次渲染照常冷启动
         LOG.info("新手引导副本预热失败（已忽略）", exc_info=True)
+
+
+def _stage_prebuild(ctx, name: str, gen: int) -> None:
+    """副本那张图的会话取好之后，接着把脚本 build 一次（随包示例是我们自己的脚本，不是用户的）：前端进精修站后的第一次渲染
+    就不再是数秒的冷启动，而是几十毫秒的热渲染。副本在这期间被关掉（代次变了 / 会话被收）只记日志，第一次渲染照常冷启动。"""
+    flight = engine_prewarm.PREWARM.in_flight()
+    if flight is not None and flight[0] and engine_onboardingstage.is_stage_path(flight[0][0]):
+        flight[1].join(_STAGE_PREWARM_JOIN_S)
+    with _STAGE_LOCK:
+        if _STAGE_GEN[0] != gen:
+            return
+    t0 = time.perf_counter()
+    with bound_project(ctx), engine_pool.acquire_purpose(engine_pool.PURPOSE_PREWARM):
+        worker, _stem = _engine_worker(engine_onboardingstage.PREWARM_FIGURE[name])
+        if worker.built:
+            return
+        worker.ensure_built()
+    LOG.info("新手引导副本预构建: %s %dms", name, round((time.perf_counter() - t0) * 1000))
 
 
 def _start_stage_warm_up(ctx, name: str) -> None:

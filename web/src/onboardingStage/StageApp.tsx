@@ -39,6 +39,7 @@ import {
   type StageProgress,
   type StageRects,
   type StageTarget,
+  type StageTemplate,
 } from './protocol'
 
 /**
@@ -72,6 +73,25 @@ const RECT_SELECTOR: Record<keyof StageRects, string> = {
 
 /** 精修之后、画布上仍是同一张图的几刻 */
 const LATER_MOMENTS: ReadonlySet<string> = new Set(['G', 'I', 'J'])
+/** 提前备副本的停顿：外层画法停在同一种上这么久才开（来回点画法时不一份份地开） */
+const WARM_DELAY_MS = 600
+
+/**
+ * 开一份随包示例的临时副本（后端同时在后台为它预热）：只这一个请求放行出门（隔离层认 `arming`）。回副本的项目状态；开不出来就抛
+ */
+function openStageCopy(template: StageTemplate): Promise<{ id: string }> {
+  const live = stageLive()
+  live.arming = true
+  return fetch('/api/onboarding-stage/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ template }) })
+    .then(async (r) => {
+      if (!r.ok) throw new Error(`open ${r.status}`)
+      return ((await r.json()) as { project: { id: string } }).project
+    })
+    .finally(() => {
+      live.arming = false
+    })
+}
+
 export function StageApp({ initial }: { initial: StageCommand }) {
   const [cmd, setCmd] = useState<StageCommand>(initial)
   const applied = useRef<string | null>(null)
@@ -183,6 +203,21 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   // 精修那一站接真引擎：建一份随包示例的临时副本并打开（只这一站、只这份副本放行引擎请求），快照里的项目换成这份副本。
   // 离开这一站 / 「重来」：放行收回、引擎出口换回不出门的那一份，下一次进来重建副本
   const storyReady = loaded != null
+  // 提前备好（`warm`）：在出图站就把副本开好、后端顺手预热，进精修站时直接用这一份（不换画面、不接引擎出口）。
+  // 外层改选了别的画法就丢掉旧的（下一次打开会把它关掉）；短暂停顿后才开，免得来回点画法时一份份地开
+  const warmed = useRef<{ template: StageTemplate; project: Promise<{ id: string }> } | null>(null)
+  useEffect(() => {
+    if (!cmd.warm || cmd.live || warmed.current?.template === cmd.warm) return
+    const template = cmd.warm
+    const id = window.setTimeout(() => {
+      const project = openStageCopy(template)
+      warmed.current = { template, project }
+      project.catch(() => {
+        if (warmed.current?.project === project) warmed.current = null
+      })
+    }, WARM_DELAY_MS)
+    return () => window.clearTimeout(id)
+  }, [cmd.warm, cmd.live])
   useEffect(() => {
     if (!cmd.live || !storyReady) {
       if (wasLive.current) {
@@ -206,12 +241,12 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     live.arming = true
     live.pj = null
     let restoreTransport: (() => void) | null = null
-    void fetch('/api/onboarding-stage/open', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ template: cmd.live }) })
-      .then(async (r) => {
+    // 出图站已经备好同一份模板的副本：直接用（「重来」之后 reset 变了，备好的那份已用过，重开一份新的）
+    const pre = warmed.current?.template === cmd.live ? warmed.current.project : null
+    warmed.current = null
+    void (pre ?? openStageCopy(cmd.live))
+      .then((project) => {
         live.arming = false
-        if (!alive) return
-        if (!r.ok) throw new Error(`open ${r.status}`)
-        const { project } = (await r.json()) as { project: { id: string } }
         if (!alive) return
         live.pj = project.id
         setCurrentProjectId(project.id)

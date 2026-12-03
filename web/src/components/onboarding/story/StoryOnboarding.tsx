@@ -70,9 +70,13 @@ import {
 const PRESS_MS = 520
 /** 精修（离线脚本路）：点了一种写法，先停在「已选中、右栏控件亮着」这么久，再换成改好之后的图（真产品里就是这两步） */
 const SELECT_MS = 560
-/** 精修接真引擎：建副本到能操作最多等这么久；用户改完到重画回来最多等这么久。超了就静默退回离线版 */
-const LIVE_OPEN_MS = 8000
-const LIVE_RENDER_MS = 15000
+/**
+ * 精修接真引擎：建副本到能操作最多等这么久；用户改完到重画回来最多等这么久。超了就静默退回离线版。
+ * 按实测定（12-03，本机）：副本冷启动到可操作 p95 约 2.7 s，改完标题到「已补全单位」p95 约 0.41 s；取冷启动 p95 的两倍左右，
+ * 重画给慢机器（Windows、冷缓存）留余量，都不超过 6 秒。副本在出图站就已提前备好（`warm`），通常进站即就绪
+ */
+const LIVE_OPEN_MS = 6000
+const LIVE_RENDER_MS = 4000
 /** 导出站第一拍（指到顶栏的「导出」按钮）停多久再打开对话框 */
 const EXPORT_BUTTON_MS = 1300
 
@@ -197,6 +201,11 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     setStep(to)
   }
   const next = () => go(stepAfter(step, source))
+  /** 精修站「跳过这一步」：不改图直接往后走（不清掉别的进度；回到精修站再做也照常） */
+  const skipRefine = () => {
+    setRefineSkipped(true)
+    next()
+  }
   const back = () => go(stepBefore(step, source))
 
   const pickSource = (s: Source) => {
@@ -204,6 +213,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     setSource(s)
     // 换了路，后面几站的结果都作废
     setLabel(null)
+    setRefineSkipped(false)
     setExported(false)
   }
   const leaveStart = () => {
@@ -256,6 +266,11 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   // 引擎没就绪 / 出错 / 太慢：静默退回离线版（数据路「加文字说明」、脚本路两个图例位置），左边文案跟着换，不报错
   const template = templateFor(preview, source)
   const [liveFallback, setLiveFallback] = useState(false)
+  // 接引擎时已改完、之后才退回离线：保留进度（见 storyModel 的 liveKept）
+  const [liveKept, setLiveKept] = useState(false)
+  // 精修站点了「跳过这一步」：图保持没改的样子往后走。接引擎的副本已开好时，后面几站接着用这份没改过的副本（如实）；
+  // 没接上引擎时后面几站放「没改」的那份快照（写法 skip）
+  const [refineSkipped, setRefineSkipped] = useState(false)
   const liveOn = step === 'refine' && !liveFallback && template != null
   const [liveResult, setLiveResult] = useState<string | null>(null)
   const redo = () => {
@@ -271,7 +286,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   const [laterFallback, setLaterFallback] = useState(false)
   // 精修做完往后走的那一拍，liveSession 要等下面的 effect 才写上：这一拍先按「精修已做完」同步推出来，
   // 不然中间有一帧舞台收到「不连引擎」，会关掉副本、再进来时重开一份新的（用户在精修里做的改动丢了）
-  const sessionNow = liveSession ?? (liveResult != null && !liveFallback ? template : null)
+  const sessionNow = liveSession ?? ((liveResult != null || refineSkipped) && !liveFallback ? template : null)
   const liveLater = LATER_STEPS.includes(step) && sessionNow != null && !laterFallback
   const liveTemplate = liveOn ? template : liveLater ? sessionNow : null
   const liveState = progress?.live ?? 'off'
@@ -288,7 +303,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   // 离开精修站时定下后面几站连不连引擎：在真引擎上做完了才连
   useEffect(() => {
     if (step === 'refine') setLiveSession(null)
-    else if (step === 'assistant' && liveResult != null && !liveFallback && liveSession == null && !laterFallback) setLiveSession(template)
+    else if (step === 'assistant' && (liveResult != null || refineSkipped) && !liveFallback && liveSession == null && !laterFallback) setLiveSession(template)
   }, [step]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 导出站在真引擎上的进展
@@ -326,9 +341,12 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   useEffect(() => {
     if (!liveOn) return
     const fallBack = () => {
+      // 用户已经亲手改了（写了纵轴标题 / 挪了图例），只是重画没回来：按已做完算，右边换成与写法最接近的快照，不让人从头再做别的步骤
+      const edited = script ? (progress?.legendMoved ?? false) : ylabel != null
       firstText.current = {}
       setProgress(null)
-      setLiveResult(null)
+      setLiveResult(edited ? (script ? 'legend' : ylabel) : null)
+      setLiveKept(edited)
       setLiveFallback(true)
       setReset((n) => n + 1)
     }
@@ -344,7 +362,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
       const id = window.setTimeout(fallBack, LIVE_RENDER_MS)
       return () => window.clearTimeout(id)
     }
-  }, [liveOn, liveState, render?.error, livePhase])
+  }, [liveOn, liveState, render?.error, livePhase]) // eslint-disable-line react-hooks/exhaustive-deps -- 退回时读的进展与写法取那一刻的值
 
   // 用户此刻真的 AI 连接状态：进助手站时重读一次、在助手站期间轮询（在别处连好了也跟上）；舞台里的助手栏据此刷新
   const caps = useAiStore((st) => st.caps)
@@ -376,9 +394,11 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     pressing,
     preview,
     liveOn,
+    liveKept,
     livePhase,
     lost,
-    ylabel,
+    // 退回离线但保留了进度时，左栏回显用户写下的那句（进展已清掉）
+    ylabel: liveKept ? liveResult : ylabel,
     notePhase,
     typed,
     label,
@@ -395,7 +415,9 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   const stage = stageShapeOf(state)
   // 后面几站仍是按「画法 × 两种写法」预先抓的快照：用户亲手写的标题恰好是其中一种就用那一份，否则用写法 0
   const liveLabel = !script && liveResult != null && (liveResult === STAGE_YLABELS[1] || liveResult.includes('α')) ? 1 : 0
-  const storyKey = script ? `script-${label ?? 0}` : preview ? `${preview}-${liveResult != null ? liveLabel : 0}` : null
+  // 精修站跳过了（没改图、也没挑写法）：后面几站放「没改」的那份快照（写法 skip）
+  const skippedAsIs = refineSkipped && liveResult == null && noteText == null && (!script || label == null)
+  const storyKey = script ? `script-${skippedAsIs ? 'skip' : (label ?? 0)}` : preview ? `${preview}-${skippedAsIs ? 'skip' : liveResult != null ? liveLabel : 0}` : null
 
   const leave = () => {
     closeOnboardingStage()
@@ -561,24 +583,30 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           <div data-story-below="" className="flex flex-col">
             {screen.connect && <ConnectArea connected={connected} pro={proVisible} compact={fit.fit.compact} onLayerChange={setConnectLayer} onWrapChange={setConnectWrap} />}
 
-            <Actions onBack={screen.back ? back : undefined} tight={screen.connect} compact={fit.on && fit.fit.compact}>
+            <Actions
+              onBack={screen.back ? back : undefined}
+              tight={screen.connect}
+              compact={fit.on && fit.fit.compact}
+              // 「重来」「跳过这一步」：同一行末尾的文字按钮，不抢「继续」
+              after={
+                screen.links.length > 0 && (
+                  <>
+                    {screen.links.includes('redo') && (
+                      <Button variant="ghost" size="md" data-story-redo="" onClick={redo} className={cn(STORY_BUTTON, 'px-3 text-(--story-back)')}>
+                        {t('onboarding.story.note.redo')}
+                      </Button>
+                    )}
+                    {screen.links.includes('skipStep') && (
+                      <Button variant="ghost" size="md" data-story-skip-step="" onClick={skipRefine} className={cn(STORY_BUTTON, 'px-3 text-(--story-skip) hover:text-ink-2')}>
+                        {t('onboarding.story.note.skipStep')}
+                      </Button>
+                    )}
+                  </>
+                )
+              }
+            >
               <Primary label={fmt(p.label)} disabled={p.disabled} pressed={p.pressed} quiet={p.quiet} onClick={primaryAction[p.action]} />
             </Actions>
-
-            {screen.links.length > 0 && (
-              <div className="mt-4 flex items-center gap-4 text-base">
-                {screen.links.includes('redo') && (
-                  <button type="button" data-story-redo="" onClick={redo} className="rounded-sm text-(--story-back) outline-none hover:text-ink focus-visible:focus-ring">
-                    {t('onboarding.story.note.redo')}
-                  </button>
-                )}
-                {screen.links.includes('skipStep') && (
-                  <button type="button" data-story-skip-step="" onClick={next} className="rounded-sm text-(--story-skip) outline-none hover:text-ink-2 focus-visible:focus-ring">
-                    {t('onboarding.story.note.skipStep')}
-                  </button>
-                )}
-              </div>
-            )}
 
           </div>
         </div>
@@ -624,6 +652,8 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           camera={stage.camera}
           interactive={step === 'refine' && (liveOn || !script)}
           live={liveTemplate}
+          // 出图站 / 脚本路「打开」站就把下一站要接引擎的副本备好（后台开副本、预热，不换画面），进精修站时已就绪
+          warm={(step === 'figure' || step === 'run' || step === 'open') && !liveFallback ? template : null}
           capsRev={capsRev}
           realCaps={LATER_STEPS.includes(step)}
           finale={step === 'finish'}
@@ -1076,7 +1106,7 @@ function Primary({ disabled, onClick, label, title, pressed = false, quiet = fal
   )
 }
 
-function Actions({ children, onBack, tight = false, compact = false }: { children: ReactNode; onBack?: () => void; tight?: boolean; compact?: boolean }) {
+function Actions({ children, onBack, after, tight = false, compact = false }: { children: ReactNode; onBack?: () => void; after?: ReactNode; tight?: boolean; compact?: boolean }) {
   const { t } = useTranslation('dialogs')
   return (
     <div className={cn('flex items-center gap-2', tight ? (compact ? 'mt-3.5' : 'mt-5') : 'mt-8')}>
@@ -1087,6 +1117,7 @@ function Actions({ children, onBack, tight = false, compact = false }: { childre
           {t('onboarding.story.back')}
         </Button>
       )}
+      {after}
     </div>
   )
 }

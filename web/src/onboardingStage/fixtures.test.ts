@@ -37,7 +37,7 @@ describe('压紧的 story 夹具解得开、时刻齐', () => {
   })
   it.each(stories.map((s) => [s.file, s.doc]))('%s：两种写法、每一刻都解得出来', (file, doc) => {
     const want = file === 'story-script.json' ? SCRIPT_MOMENTS : DATA_MOMENTS
-    for (const variant of ['0', '1']) {
+    for (const variant of ['0', '1', 'skip']) {
       const story = decodeStory(doc, variant)
       expect(story, `${file} 写法 ${variant}`).not.toBeNull()
       expect(Object.keys(story!).sort()).toEqual([...want].sort())
@@ -47,7 +47,7 @@ describe('压紧的 story 夹具解得开、时刻齐', () => {
     expect(decodeStory(doc, '9')).toBeNull()
   })
   it.each(stories.map((s) => [s.file, s.doc]))('%s：渲染记录不带抓取窗口的项目 id（舞台离线没有项目，带着它画布只出占位框）', (file, doc) => {
-    for (const variant of ['0', '1'])
+    for (const variant of ['0', '1', 'skip'])
       for (const [m, snap] of Object.entries(decodeStory(doc, variant) ?? {})) {
         const byKey = (snap['store/renderStore.ts#useRenderStore']?.byKey ?? {}) as Record<string, Record<string, unknown>>
         for (const [k, entry] of Object.entries(byKey)) expect('projectId' in entry, `${file} ${variant} ${m} ${k}`).toBe(false)
@@ -67,7 +67,7 @@ function storeKeys(): Map<string, Set<string>> {
   }
   add(stage.base)
   Object.values(stage.moments).forEach(add)
-  for (const { doc } of stories) for (const v of ['0', '1']) Object.values(decodeStory(doc, v) ?? {}).forEach(add)
+  for (const { doc } of stories) for (const v of ['0', '1', 'skip']) Object.values(decodeStory(doc, v) ?? {}).forEach(add)
   return out
 }
 

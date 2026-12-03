@@ -245,10 +245,25 @@ describe('左栏每一屏', () => {
       expect(screenOf(st({ source: 'data', step: 'refine', liveOn, narrow: true })).primary.disabled).toBe(false)
     }
     expect(screenOf(st({ source: 'data', step: 'refine', liveOn: true, livePhase: 'done' })).primary.disabled).toBe(false)
-    // 退路只在检查仍报或丢了时给
-    expect(screenOf(st({ source: 'data', step: 'refine', liveOn: true, livePhase: 'pick' })).links).toEqual([])
+    // 「跳过这一步」从进站起常驻（这一步不能挡住人）；「重来」只在检查仍报或丢了时给；做完了就都不出
+    for (const livePhase of ['opening', 'pick', 'type', 'render'] as const)
+      expect(screenOf(st({ source: 'data', step: 'refine', liveOn: true, livePhase })).links).toEqual(['skipStep'])
     expect(screenOf(st({ source: 'data', step: 'refine', liveOn: true, livePhase: 'still' })).links).toEqual(['redo', 'skipStep'])
     expect(screenOf(st({ source: 'data', step: 'refine', liveOn: true, livePhase: 'pick', lost: 'tool' })).links).toEqual(['redo', 'skipStep'])
+    expect(screenOf(st({ source: 'data', step: 'refine', liveOn: true, livePhase: 'done' })).links).toEqual([])
+    // 脚本路接引擎、离线两种写法都常驻
+    expect(screenOf(st({ source: 'script', step: 'refine', liveOn: true, livePhase: 'pick' })).links).toEqual(['skipStep'])
+    expect(screenOf(st({ source: 'script', step: 'refine', liveOn: false, label: null })).links).toEqual(['skipStep'])
+    expect(screenOf(st({ source: 'data', step: 'refine', liveOn: false })).links).toContain('skipStep')
+  })
+  it('接引擎时已改完、之后退回离线：按已做完显示，「继续」可按，右边停在改好之后那一刻', () => {
+    const data = screenOf(st({ source: 'data', step: 'refine', liveOn: false, liveKept: true, ylabel: 'Conversion (–)' }))
+    expect(data.primary.disabled).toBe(false)
+    expect(keyOf(data.lead)).toBe('onboarding.story.live.dataDoneLead')
+    expect(data.links).toEqual([])
+    expect(stageShapeOf(st({ source: 'data', step: 'refine', liveKept: true })).moment).toBe('E')
+    expect(stageShapeOf(st({ source: 'script', step: 'refine', liveKept: true })).moment).toBe('S3')
+    expect(screenOf(st({ source: 'script', step: 'refine', liveOn: false, liveKept: true })).primary.disabled).toBe(false)
   })
 })
 

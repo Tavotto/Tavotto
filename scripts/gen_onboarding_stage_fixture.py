@@ -309,7 +309,8 @@ def main() -> int:
         shared = ("S0", "S1", "S2") if path_code == "script" else ("C", "D")
         own = ("S3", "G", "I", "J") if path_code == "script" else ("E", "G", "I", "J")
         variants = {}
-        for lab in (0, 1):
+        # 写法 0 / 1 是精修站两种改法；写法 2 存成 `skip` = 精修站跳过（图没改）
+        for lab in (0, 1, 2):
             files = {m: cap / f"snap-{path_code}-0-{m}-{theme}.json" for m in shared}
             files.update({m: cap / f"snap-{path_code}-{lab}-{m}-{theme}.json" for m in own})
             if not all(f.exists() for f in files.values()):
@@ -317,7 +318,7 @@ def main() -> int:
             story = {m: prune_unknown(diff_against(base, load_snap(f))) for m, f in files.items()}
             st = json.dumps(story, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
             check_leaks(st, f"story-{path_code}-{lab}")
-            variants[str(lab)] = story
+            variants["skip" if lab == 2 else str(lab)] = story
         if variants:
             stories.append(write_story(path_code, variants))
     print(f"stories: {stories}")

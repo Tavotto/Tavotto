@@ -124,6 +124,11 @@ export interface StoryState {
   preview: string | null
   /** 精修接真引擎中（没退回离线版） */
   liveOn: boolean
+  /**
+   * 接引擎那一版用户已经亲手改完（写了纵轴标题 / 挪了图例），之后引擎出错或太慢退回了离线：保留这份进度，
+   * 这一站按「已做完」显示、「继续」可按，右边换成与用户写法最接近的那份快照（不让人从头再做一遍别的步骤）
+   */
+  liveKept?: boolean
   livePhase: LivePhase
   lost: Lost
   /** 用户写的纵轴标题（数据路、接引擎） */
@@ -170,6 +175,16 @@ const CONTINUE = sk('continue')
 function refineScreen(s: StoryState): Pick<Screen, 'lead' | 'rest' | 'options' | 'answer' | 'primary' | 'links'> {
   const script = s.source === 'script'
   const next = (disabled: boolean) => ({ label: CONTINUE, disabled, pressed: false, action: 'next' as const })
+  if (s.liveKept) {
+    return {
+      lead: sk(script ? 'live.scriptDoneLead' : 'live.dataDoneLead'),
+      rest: script ? null : sk('live.dataDone', { text: clip(s.ylabel ?? '') }),
+      options: null,
+      answer: false,
+      primary: next(false),
+      links: [],
+    }
+  }
   if (s.liveOn) {
     const p = s.livePhase
     const done = p === 'done'
@@ -192,8 +207,8 @@ function refineScreen(s: StoryState): Pick<Screen, 'lead' | 'rest' | 'options' |
       answer: !script && !done,
       // 窄窗下右边不可见，这一站不要求动手
       primary: next(!s.narrow && !done),
-      // 只在真检查仍报、或用户点「丢了」的时候给退路（照着写法改一般一次就过）
-      links: p === 'still' || s.lost ? ['redo', 'skipStep'] : [],
+      // 「跳过这一步」从进站起常驻（这一步不能挡住人）；真检查仍报、或用户点「丢了」时再加「重来」
+      links: done ? [] : p === 'still' || s.lost ? ['redo', 'skipStep'] : ['skipStep'],
     }
   }
   if (!script) {
@@ -214,7 +229,7 @@ function refineScreen(s: StoryState): Pick<Screen, 'lead' | 'rest' | 'options' |
       links: n === 'tool' ? ['skipStep'] : ['redo', 'skipStep'],
     }
   }
-  return { lead: sk('legend.lead'), rest: sk('legend.rest'), options: 'legend', answer: false, primary: next(s.label == null || s.selecting), links: [] }
+  return { lead: sk('legend.lead'), rest: sk('legend.rest'), options: 'legend', answer: false, primary: next(s.label == null || s.selecting), links: s.label == null ? ['skipStep'] : [] }
 }
 
 /** 这一屏左栏放什么 */
@@ -386,6 +401,8 @@ export function stageShapeOf(s: StoryState): StageShape {
     case 'open':
       return { moment: 'S1', focus: 'canvas', target: null, camera: 'refine' }
     case 'refine': {
+      // 接引擎时已改完、之后退回离线：右边停在「改好之后」那一刻（与用户写法最接近的那份快照）
+      if (s.liveKept) return { moment: script ? 'S3' : 'E', focus: 'canvas', target: null, camera: 'refine' }
       if (s.liveOn) {
         // 真引擎：用户亲手改；指示只指「点这里」
         const p = s.livePhase

@@ -102,6 +102,11 @@ export interface StageCommand {
   reset: number
   /** 接引擎：随包示例的哪一份模板；null = 不接，只放快照 */
   live: StageTemplate | null
+  /**
+   * 提前备好：下一站（精修）多半要接引擎的那份模板。舞台在后台先把副本开好、后端顺手预热（不换画面、不接引擎出口），
+   * 真到 `live` 是同一份模板时直接用它，进精修站时已经就绪。null = 不备
+   */
+  warm: StageTemplate | null
   /** 外层连接状态的指纹：一变就重读能力表 */
   capsRev: string
   /** 助手那一站起：右栏按用户此刻真的 AI 连接状态显示（只读） */
@@ -197,6 +202,7 @@ export function isStageCommand(d: unknown): d is StageCommand {
     isBool(d.interactive) &&
     isNum(d.reset) &&
     (d.live === null || oneOf(STAGE_TEMPLATES, d.live)) &&
+    (d.warm === null || oneOf(STAGE_TEMPLATES, d.warm)) &&
     isStr(d.capsRev) &&
     isBool(d.realCaps) &&
     isBool(d.finale) &&
@@ -271,6 +277,7 @@ export const IDLE_COMMAND: StageCommand = {
   interactive: false,
   reset: 0,
   live: null,
+  warm: null,
   capsRev: '',
   realCaps: false,
   finale: false,

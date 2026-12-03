@@ -60,6 +60,7 @@ export function StageFrame({
   interactive = false,
   reset = 0,
   live = null,
+  warm = null,
   capsRev = '',
   realCaps = false,
   finale = false,
@@ -79,6 +80,8 @@ export function StageFrame({
   reset?: number
   /** 接真引擎：随包示例的哪一份模板；null = 只放快照 */
   live?: StageTemplate | null
+  /** 提前备好下一站要接引擎的那份模板（后台开副本、预热，不换画面） */
+  warm?: StageTemplate | null
   /** 外层连接状态一变，舞台里的助手栏跟着重读能力表 */
   capsRev?: string
   /** 助手那一站起：右栏按用户此刻真的 AI 连接状态显示 */
@@ -195,9 +198,9 @@ export function StageFrame({
   useEffect(() => {
     if (!ready || frozen) return
     // 每条命令都带外层此刻的语言：引导途中换了界面语言，舞台跟着换
-    const cmd: StageCommand = { type: STAGE_COMMAND, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, capsRev, realCaps, finale, locale }
+    const cmd: StageCommand = { type: STAGE_COMMAND, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, warm, capsRev, realCaps, finale, locale }
     postToStage(frame.current?.contentWindow, cmd)
-  }, [ready, frozen, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, capsRev, realCaps, finale, locale])
+  }, [ready, frozen, moment, preview, story, focus, target, pressing, refineLeft, interactive, reset, live, warm, capsRev, realCaps, finale, locale])
 
   // 从对准对话框的镜头退回别的镜头（例如导出 → 助手往回走）：对话框正按它自己的动效收起，镜头先停在原处，
   // 等舞台报对话框已经不在了（最多等 450ms）再移过去；不然对话框会边收边被镜头甩到一边、露出被切掉的半个对话框

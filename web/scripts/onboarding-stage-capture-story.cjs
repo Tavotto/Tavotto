@@ -11,7 +11,8 @@
 //   S0 打开项目（右下角真准备卡「发现绘图脚本」）  S1 点「打开并运行」、跑完出图  S2 点中图例（真检查报「图例压住数据」）
 //   S3 图例换到这种位置（右下 / 下中，都不压曲线）  之后 G / I / J 同上
 //
-// 用法（在 web/ 下）：STAGE_URL=<隔离开发实例地址> STAGE_SRC_ROOT=<目录> node scripts/onboarding-stage-capture-story.cjs <outdir> <画法|script> <写法 0|1> [light|dark]
+// 用法（在 web/ 下）：STAGE_URL=<隔离开发实例地址> STAGE_SRC_ROOT=<目录> node scripts/onboarding-stage-capture-story.cjs <outdir> <画法|script> <写法 0|1|2> [light|dark]
+//   写法 2 = 精修站「跳过这一步」：不改图，E / S3 与 G 都是改之前那一刻，之后照常 I / J（导出站如实是没改的图）
 // （STAGE_SRC_ROOT 放在后端实例的隔离目录 STAGE_DATA_ROOT 下的 stage-src/ 里：生成脚本按它脱敏路径）
 // 不发模型请求：抓之前把隔离后端的「读懂数据」关掉、结束放回；页面看到的 AI 连接一律为空。
 const { chromium } = require('@playwright/test');
@@ -36,7 +37,7 @@ const LEGEND_SPOTS = ['右下', '下中'];
 const script = code === 'script';
 
 (async () => {
-  if (!ROOT || !(script || TITLES[code]) || ![0, 1].includes(label)) throw new Error('用法见文件头');
+  if (!ROOT || !(script || TITLES[code]) || ![0, 1, 2].includes(label)) throw new Error('用法见文件头');
   const dir = path.join(ROOT, `${code}-${label}`, 'kinetics');
   if (fs.existsSync(dir)) throw new Error('项目目录已存在，换一个 STAGE_SRC_ROOT：' + dir);
   fs.mkdirSync(dir, { recursive: true });
@@ -105,7 +106,31 @@ const script = code === 'script';
       const elementsRail = await openRail().getAttribute('data-rail');
       await collapse();
       if (label === 0) await save('C');
+      // 写法 2 = 精修站跳过：图保持没改的样子，E（精修之后）与 G（导出之前）都是这一刻
+      if (label === 2) {
+        await save('E');
+        await save('G');
+      }
       // 在元素树里点中纵轴标题（焦点在树上，右栏不抢焦点），点完收起抽屉
+      if (label !== 2) await editYlabel(elementsRail);
+    } else {
+      await scriptPath();
+    }
+
+    // 导出：顶栏「导出」→ 对话框（I）→ 真点「导出」（J，写进隔离项目自己的 export 目录）
+    await p.locator('[data-topbar] button', { hasText: '导出' }).last().click();
+    await settle(1500);
+    await save('I');
+    await p.locator('[role="dialog"] button', { hasText: '开始导出' }).last().click();
+    await settle(3000);
+    await save('J');
+  } finally {
+    await restore();
+    console.log(tag, 'dropped (non-unloaded)', JSON.stringify(saved));
+    await b.close();
+  }
+
+  async function editYlabel(elementsRail) {
       await rail(elementsRail).click();
       await settle();
       await p.locator('[data-left-drawer]').getByText('Y 轴', { exact: false }).first().click();
@@ -121,7 +146,9 @@ const script = code === 'script';
       await save('E');
       // 精修做完、导出之前（导出站第一拍）：不再做任何事
       await save('G');
-    } else {
+  }
+
+  async function scriptPath() {
       // 脚本路：打开项目时右下角那张真准备卡「发现绘图脚本 fig1_kinetics.py」（S0）→ 点「打开并运行」、跑完出图（S1）
       if (label === 0) await save('S0');
       await p.getByRole('button', { name: '打开并运行' }).first().click();
@@ -131,6 +158,12 @@ const script = code === 'script';
       // 只有「撤销」（撤掉放进去的图）或换到别的画布才收起——两样都会改掉这份项目，所以照真界面原样保留
       await collapse();
       if (label === 0) await save('S1');
+      // 写法 2 = 精修站跳过：图保持没改的样子
+      if (label === 2) {
+        await save('S3');
+        await save('G');
+        return;
+      }
       // 点中图例（元素树里那一行），点完收起抽屉
       await rail('elements').click();
       await settle();
@@ -143,19 +176,6 @@ const script = code === 'script';
       await settle(2500);
       await save('S3');
       await save('G');
-    }
-
-    // 导出：顶栏「导出」→ 对话框（I）→ 真点「导出」（J，写进隔离项目自己的 export 目录）
-    await p.locator('[data-topbar] button', { hasText: '导出' }).last().click();
-    await settle(1500);
-    await save('I');
-    await p.locator('[role="dialog"] button', { hasText: '开始导出' }).last().click();
-    await settle(3000);
-    await save('J');
-  } finally {
-    await restore();
-    console.log(tag, 'dropped (non-unloaded)', JSON.stringify(saved));
-    await b.close();
   }
 })().catch((e) => {
   console.log(String(e).slice(0, 600));
