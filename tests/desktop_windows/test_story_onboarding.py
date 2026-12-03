@@ -149,6 +149,10 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
         d.wait_js(SETTLED, sid, timeout=STEP_TIMEOUT_S, what=f"「{sid}」站进场完毕、主按钮在")
         if sid == "assistant":
             _wait_connect_rows(d)
+        if sid == "refine":
+            # 进站即刻一张（对照：接引擎那一拍画布上是什么），再等副本的图真画出来后取正式那张
+            _shot(d, out, f"{lang}-{size_label}-{d.js(VIEWPORT)}-{shot:02d}-refine-enter")
+            _wait_refine_figure(d)
         time.sleep(0.3)  # 右边镜头的过渡（不影响左栏的量值，只为截图）
         m = d.js(MEASURE)
         m["id"] = sid
@@ -233,6 +237,37 @@ fetch('/api/ai/capabilities').then((r) => r.json().then((j) => ({ status: r.stat
   keys: Object.keys(j),
 }), (e) => done({ rows, error: String(e) }))
 """
+
+
+VIEWPORT = "return window.innerWidth + 'x' + window.innerHeight"
+#: 精修站正式截图前等舞台的图真画出来（接引擎时是副本的图）的上限：超时不判红，只记日志
+REFINE_FIGURE_WAIT_S = 25.0
+#: 舞台已经定了接不接引擎（不在 opening），画布上有画好的图（svg / 位图、没有占位、不在「收起旧图」那一拍），也没有
+#: 换图源时钉住的那一帧（`figureHold.ts`）→ 回舞台状态；否则 null
+REFINE_FIGURE = """
+const st = window.__dwStage || {}
+if (st.live == null || st.live === 'opening') return null
+const f = document.querySelector('iframe[src*="stage=1"]')
+const doc = f && f.contentDocument
+if (!doc || doc.querySelector('[data-stage-figure-hold]')) return null
+const ok = [...doc.querySelectorAll('[data-object-id] [data-display]')].some((d) =>
+  !!d.querySelector('[data-element-svg], img') && !d.querySelector('[data-runtime-placeholder]')
+  && (!d.firstElementChild || d.firstElementChild.style.opacity !== '0'))
+return ok ? st.live : null
+"""
+
+
+def _wait_refine_figure(d) -> None:
+    started = time.monotonic()
+    try:
+        live = d.wait_js(REFINE_FIGURE, timeout=REFINE_FIGURE_WAIT_S, what="精修站舞台的图画出来")
+        print(
+            f"[story-onboarding] 精修站舞台的图 {time.monotonic() - started:.1f} s 后画出来（舞台 {STAGE_LABEL.get(live, live)}）"
+        )
+    except TimeoutError:
+        print(
+            f"[story-onboarding] 精修站等了 {REFINE_FIGURE_WAIT_S:.0f} s 舞台的图仍没画出来（不判红）"
+        )
 
 
 #: 助手站截图前等连接区第一层出现至少两行（能力表到了）的上限：超时不判红，只记日志
