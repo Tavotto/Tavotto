@@ -197,11 +197,10 @@ def test_suggested_answers_only_converts_a_numeric_x_and_the_closed_set(tmp_path
     }
     for kind in ("ordered", "scatter", 1, None, ""):
         assert P.suggested_answers(vals, {**base, "x_kind": kind}) == {"y": "v", "x": "z"}
-    # 文字横轴换成分组：与 x_kind 无关
+    # 文字横轴：原样留着当类别横轴（2026-12-04 起不再换成分组），与 x_kind 无关、没有 x_measure（见 test_ai_data_text_x.py）
     assert P.suggested_answers(vals, {"y": ["v"], "x": "g", "x_kind": "measure"}) == {
         "y": "v",
-        "x": "none",
-        "group": "g",
+        "x": "g",
     }
 
 

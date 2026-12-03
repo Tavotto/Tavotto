@@ -645,6 +645,7 @@
     "groupLevels": {
       "group_subset_peak": "{{total}} in total; showing the {{shown}} with the highest peaks.",
       "group_subset_chosen": "{{total}} in total; showing the {{shown}} you selected.",
+      "group_subset_unselected": "{{total}} in total; choose which ones to show.",
       "group_levels_too_many_levels": "Column “{{column}}” has more than {{max}} distinct values, so it was not used for grouping.",
       "group_levels_one_row_per_level": "Column “{{column}}” has {{levels}} distinct values with fewer than two rows each on average; it looks like labels or IDs, so it was not used for grouping.",
       "group_levels_large_table": "Column “{{column}}” has more than 12 distinct values; large files cannot yet show a subset of them, so it was not used for grouping.",
@@ -671,6 +672,8 @@
       "no_renderable_family": "There is no way to plot this table yet.",
       "all_candidates_rejected": "None of the options passed the checks.",
       "too_few_points": "This table has too few data points to plot ({{n}} found).",
+      "x_not_categorical": "The selected x axis has too many distinct values, or looks like an ID, to serve as a category axis, so no figure was drawn.",
+      "group_units_differ": "The values use different units and should not share one figure. Choose which ones to show in the right panel first.",
       "candidate_template_unsupported": "This kind of plot can’t be drawn yet.",
       "candidate_render_failed": "This option couldn’t be drawn.",
       "candidate_timeout": "This option took too long and was dropped.",

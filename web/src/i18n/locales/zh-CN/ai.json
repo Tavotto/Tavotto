@@ -634,6 +634,7 @@
     "groupLevels": {
       "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
       "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
+      "group_subset_unselected": "共 {{total}} 个，请选择要显示的取值。",
       "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
       "group_levels_one_row_per_level": "分组列「{{column}}」有 {{levels}} 个取值，平均每个取值不足两行，更像标签或编号，未按它分组。",
       "group_levels_large_table": "分组列「{{column}}」的取值多于 12 个；大文件暂不支持只画其中几个，未按它分组。",
@@ -660,6 +661,8 @@
       "no_renderable_family": "这张表暂时没有能画的画法。",
       "all_candidates_rejected": "备选都没通过检查。",
       "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
+      "x_not_categorical": "所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。",
+      "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
       "candidate_template_unsupported": "这种画法暂时画不出来。",
       "candidate_render_failed": "这个备选没能画出来。",
       "candidate_timeout": "这个备选画得太久，已放弃。",

@@ -2280,8 +2280,9 @@ PREPARED_TIER = "B"
 
 def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
     """模型在 `finish(plot=…)` 里建议的画法 `{y: [列], x?, group?}` → 默认 `answers`（ADR 0215 修订 2026-11-28 的换算）：
-    纵轴只收表里的数值列（去重，至多 `SUGGEST_MAX_Y` = `MULTI_Y_MAX` 个）；数值 / 日期的 x → `x`；**文字的 x → `x: "none"` + `group: <列>`**
-    （规则里文字列当横轴是主分组而不是 x；同时另给了分组列时分组列留着、x 记 `none`）；`group` 只收文字分组列 / 整数编码的类别列。
+    纵轴只收表里的数值列（去重，至多 `SUGGEST_MAX_Y` = `MULTI_Y_MAX` 个）；数值 / 日期的 x → `x`；**文字的 x → `x: <列>` 原样（类别横轴，比较类图；
+    2026-12-04 起，原先是 `x: "none"` + 把它换成 `group`，那会让另给的分组列顶替成横轴、或在文字列取值太多时静默丢掉 x 再另挑一个数值横轴）**，`x_kind` 对它不生效；
+    `group` 只收文字分组列 / 整数编码的类别列（与 x 同一列时丢）。
     列不存在 / 不合法逐项忽略；纵轴一个都不合法 = 整份忽略（回 `{}` 走规则），不报错。纯函数，不碰文件系统。"""
     if not isinstance(roles, dict):
         return {}
@@ -2310,10 +2311,10 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
             if roles.get("x_kind") == "measure" and recipe_mod.numeric_like(c):
                 # 模型明确说「横轴是每个个体量到的值」：记下那一列的列名，`merge_suggested` 只在这个 x 真被采用时才转成 `answers.x_measure`
                 out["x_measure"] = x
-        elif x in values.groups:  # 文字列当横轴
-            out["x"] = "none"
-            if group is None:
-                group = x
+        elif recipe_mod.x_text_pick(values, x) is not None:
+            # 文字列当横轴：只能是类别横轴（比较类图）。`x_kind` 对它不生效（文字列不可能是测量值，上面的 `x_measure` 只收数值列）；原样交给
+            # 规则（`picks.x` 是文字列 = 类别轴，不再去另挑数值 / 日期当横轴）。当不了类别轴（取值太多、编号样）的由规则如实说画不出，不在这里悄悄丢掉
+            out["x"] = x
     if group is not None:
         out["group"] = group
     return out

@@ -993,3 +993,46 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 **没做（补记）**：模型没给 `group` 时规则自己补分组（`_resolve_roles_raw` 第 2 步 + `default_candidates` 的 `gx`）本次没改，留给维护者定。
 
 **交维护者定**：阈值 `least` 取 0.40；评测里 #28（4 阶段 × 2 纵轴，图例 5 条排 3 行、绘图区实测 51%）不在其内，仍在上方——嫌图例大要把阈值提到 0.55，会让这一类图也改到右侧并加宽画布。
+
+
+## 修订（2026-12-04）：建议的横轴是文字列时只当类别横轴；分组各取值单位不同时先请用户选（`ai_data_recipe.x_text_pick` / `_resolve_roles_raw`、`ai_data_propose.suggested_answers`、`ai_data_figure.mixed_units`）
+
+**起因**（真实文件评测里的三张图；下面用合成表复现，不涉及任何真实文件）。① 模型的画法建议里 `x` 是文字列、却标了 `x_kind: "measure"`。`suggested_answers` 对文字 `x` 的换算（ADR 0215 修订 2026-11-28）是 `x: "none"` + 把它换成 `group`：文字列取值很多（不在 `groups`、在 `many`）时这一步直接静默丢掉 x；文字 x 与另给的分组列并存时，分组列顶替成比较的横轴、文字 x 退成颜色。两种情形里规则都再去挑一个数值列当横轴——合成的参数长表（文字列 A、取值 16 个的文字列 B、24 个水平的分组列、整数列 `slot`、数值列）按建议 `x = B, group = 分组列` 出的推荐是 `line_points`、横轴 `slot`（编号样的整数列）并连线，没人要求；改后是「画不出」（B 当不了类别轴）；`x = kind`（4 个水平）+ 同一分组列则出 `points_mean`，横轴 `kind`、颜色 = 分组列（改前分组列顶替成横轴）。② 同一类长表分组列有几十到上百个水平（单位不同的各种参数），#2547 的「按峰值最高的 8 个画」把量纲各异的几个参数混在一张图里。
+
+**① 文字横轴**（准则 G-018：文字列不可能是测量值，只可能是类别）：
+* `ai_data_recipe.x_text_pick(s, pick)`：点名的 `picks.x` 是表里的列、不是日期、也不是数值样（`numeric_like`）的——文字（含文字占多数的混合列）。`suggested_answers` 与 `_resolve_roles_raw` 共用这一处。`x_kind` 对它不生效（`x_measure` 本来只收数值列）。
+* `suggested_answers`：文字 x **原样**写进 `x`（不再 `none` + 换分组）。
+* `_resolve_roles_raw`：点名的是文字横轴时不再挑数值 / 日期当横轴（`x_ord` 为空，趋势 / 关系类不出）。结果按情形：
+  * 列在 `groups` 里（≤ 12 个水平、不像编号）→ 比较类图，该列做类别横轴；点名了别的分组列（且它在表里能当分组）→ 它做颜色分组（`cats = [x, 分组]`），没点名分组时规则自己的补法不变（恰好再有一个分组列时它当颜色分组），点名 `none` 就没有；
+  * 列不在 `groups` 里（取值多于 12 个、或名字像编号，或是「每行一个名字」的标签列）→ 先不挑别的横轴，出完备选后看：有备选用到它（排序图 / 已汇总的表用标签列当类别轴，与改前相同）就照出；**没有任何备选用到它** → `kind: "nothing"`，`reasons: ["x_not_categorical"]`（新稳定码，进 `NOTHING_REASONS`），响应仍带 `roles`（横轴一栏「不要横轴」，下拉照常给）。不另挑横轴、不连线。右栏能走出这个状态：改选「不要横轴」（`x: none`）或另一列——用户显式给的 `answers.x` 优先于建议；只改分组则建议的文字横轴仍在、仍是画不出。
+  * 数值 / 日期横轴 + `measure`（对照）一个字不变。
+* 工具说明（`prepare_tools.py` 的 `finish.plot`）补一句：`x_kind` 只对数值 / 日期的 `x` 有意义，`x` 是文字列时不要填（文字列当类别画，不会是测量值）。提示词包的哈希 / 钉值随之更新。
+* 对准则：G-018（折线只用于有序横轴）。看护 `tests/test_ai_data_text_x.py`；反证把 `x_text_pick` 打成恒 None 后「画不出」那条变红（编号列折线回来）。
+
+**② 分组各取值单位不同**：
+* **判据**（`ai_data_figure.mixed_units`，只在水平很多的分组列被点名、用户还没点选水平时判）：表里有一列**名字明说是单位**（`unit` / `units` / `uom` / `单位` / `计量单位`，`UNIT_COLUMN_NAMES`，整词、去两端下划线、`casefold`），而缺省要画的那几个水平（前 8 个）的行（纵轴有有限数值的）上写着**至少两种不同的非空单位**。单位格是空的不算（没写就不知道，不猜）。
+* **为什么只有这一条**（用评测里存下的整理结果算过，8 个缺省水平）：
+
+| 表（形状） | 水平数 | 单位列 | 缺省 8 个里的非空单位 | 8 个的中位数量级比 | 触发 |
+|---|---|---|---|---|---|
+| 力场参数长表 A（有 `unit` 列） | 89 | 有 | `kcal/mol`、`degree`、（空） | 297 | 是（去掉建议里的文字 x 后重放：`nothing` + `group_units_differ`） |
+| 力场参数长表 B（有 `description`，无单位列） | 104 | 无 | — | 4.8 | 否 |
+| 力场参数长表 C（有 `source_note`，无单位列） | 97 | 无 | — | 7.8 | 否 |
+| 步 × 物种的计数长表（#2547 的对象） | 17 | 无 | — | 44.5 | 否 |
+| `recommend_cases.json` 41 条 | 都不进「水平很多的分组列」这条路（规则从不拿 > 8 个水平的列分组） | — | — | — | 否（bench 逐行相同） |
+
+  量级比（中位数绝对值的最大 / 最小）**不能**当判据：物种计数表的 8 个缺省水平就有 44.5 倍，同一种单位下的差异本来就大；而真正量纲各异的表 B、C 缺省 8 个只差 5–8 倍（离群的 1e4 在表 A 里，不在表 B / C 的前 8 个里）。阈值卡在 44.5 与 297 之间没有依据，也会随物种丰度翻车。「每个水平行数少且横轴不共享」同样量不准：物种表每个水平 100 行，但别的重复测量表每水平也只有十来行。表 B、C 没有任何表内证据能说明各水平量纲不同，所以**不判**（误触发风险高于收益）；只对有单位列的表收紧。
+* **触发后的行为**（只收紧、不猜）：不默认画「峰值最高的 8 个」；响应 `kind: "nothing"`，`reasons: ["group_units_differ"]`（新稳定码，进 `NOTHING_REASONS`），`group_levels.mode == "unselected"`（`status` 仍是 `subset`，`keep` 为空、全部水平照列，`basis.code == "group_subset_unselected"`），并带 `roles`。用户在右栏的「显示」多选里选定若干个（`answers.group_keep`）后照常画（`mode == "chosen"`，不再拦——用户点名的水平，混不混单位是他的决定）。没有触发的（同单位、没有单位列、单位只写了一种）与 #2547 逐项相同。
+* **前端**：只加词条与类型（`KNOWN_NOTHING_REASONS`、`GroupBasisCode`、`mode` 联合类型），没有新的界面元素。前端用例 `web/src/components/datastudio/groupUnselected.test.tsx` 验了：`nothing` 状态下右栏「显示」多选行照常出现（「已选 0 / 共 N」）、选定后请求带 `group` 与 `group_keep`；`x_not_categorical` 时「横轴」下拉仍在、改选后请求带 `x`。产品代码不用改。
+* 看护 `tests/test_ai_data_mixed_units.py`（量纲各异触发、同量纲多物种不触发、没有单位列不触发、用户选定后照常画、只判缺省水平；反证把 `mixed_units` 打成恒 False 后第一条变红）。
+
+**新文案（建议稿，待维护者批准，书面语一句话）**：
+* `ai:dataFigureV2.reason.x_not_categorical`：「所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。」/ `The selected x axis has too many distinct values, or looks like an ID, to serve as a category axis, so no figure was drawn.`
+* `ai:dataFigureV2.reason.group_units_differ`：「各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。」/ `The values use different units and should not share one figure. Choose which ones to show in the right panel first.`
+* `ai:dataFigureV2.groupLevels.group_subset_unselected`：「共 {{total}} 个，请选择要显示的取值。」/ `{{total}} in total; choose which ones to show.`
+
+**评测里三张表的结果**（用存下的整理结果离线重放，不调模型）：#12（文字 x `origin` + 分组 `role`）改后横轴 `origin`、颜色 `role`（改前两者互换）；#8（文字 x `interaction` 有 192 个水平）与 #21（文字 x `atom_types` 取值很多）改后是「画不出」`x_not_categorical`，**不再出编号列折线 / 参数混画**；#21 去掉文字 x 后触发 `group_units_differ`；**#8 与 #32 的「各参数量纲不同」没有表内证据（没有单位列），本次没有处理**，仍默认画峰值最高的 8 个——要处理需要更强的判据，见上。
+
+**对 ADR 0215 修订 2026-11-28 的修改**：那条写的「文字的 x → `x: "none"` + `group: <列>`」换成「文字的 x → `x` 原样（类别横轴）」；`suggested_answers` 的两处旧断言（`tests/test_ai_data_prepare_x_kind.py`、`tests/test_ai_data_prepare_figure.py`）随之更新，是有意的行为变化。
+
+**没做**：模型没给 `group` 时规则自己补分组（`_resolve_roles_raw` 第 2 步 + `default_candidates` 的 `gx`；#3 的图例问题与它有关）本次不改，留给维护者定；按数量级判；按「各水平行数少 / 横轴不共享」判；按「分组列嵌套在另一个类别列里」判（样品嵌套在处理里的表会误触发）；文字 x 取值太多时改成「放宽到更多水平」（比较类图的类别上限不动）；对大表 / 合画（本来就没有子集）。规则臂 bench（`--suite recommend --arm rules`）改前改后逐行相同。
