@@ -57,7 +57,7 @@ def test_a_file_that_cannot_be_executed_is_skipped(tmp_path, monkeypatch):
 
 
 def test_macos_looks_at_the_cran_framework_and_homebrew():
-    found = [str(p) for p in rlocate.candidates("darwin")]
+    found = [p.as_posix() for p in rlocate.candidates("darwin")]
     assert found[0] == "/Library/Frameworks/R.framework/Resources/bin/Rscript"
     assert "/opt/homebrew/bin/Rscript" in found and "/usr/local/bin/Rscript" in found
 
