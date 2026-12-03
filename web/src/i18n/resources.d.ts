@@ -3209,6 +3209,7 @@ export default interface Resources {
       "copyLink": "复制链接",
       "create": "生成链接",
       "dailyNew": "每天可新建 1 个",
+      "dailyNewPro": "每天可新建 20 个",
       "failure": {
         "client_error": "没有成功，再试一次。",
         "network": "连不上审阅服务，检查网络后重试。",

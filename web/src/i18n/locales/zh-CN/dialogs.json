@@ -3214,6 +3214,7 @@
     "shareNote": "拿到链接可查看和留言 · {{date}}失效",
     "privacyFoot": "只上传画面，脚本和数据不出本机",
     "dailyNew": "每天可新建 1 个",
+    "dailyNewPro": "每天可新建 20 个",
     "notePlaceholder": "给审阅者的话（选填）…",
     "changePlan": {
       "pill": "交给 Agent 修改",

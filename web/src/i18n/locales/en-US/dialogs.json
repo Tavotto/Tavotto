@@ -3250,6 +3250,7 @@
     "shareNote": "Anyone with the link can view and comment · expires {{date}}",
     "privacyFoot": "Only the picture is uploaded; scripts and data stay on this computer",
     "dailyNew": "1 new link per day",
+    "dailyNewPro": "20 new links per day",
     "notePlaceholder": "Note for reviewers (optional)…",
     "changePlan": {
       "pill": "Hand to Agent",
