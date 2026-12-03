@@ -198,6 +198,18 @@ def test_outside_project_reads_flags_repo_reads_only():
     assert hx_agent.outside_project_reads(traj[:2]) == []
 
 
+def test_denied_reads_do_not_count_as_contamination():
+    proj = "/tmp/scratch/r1/project"
+    denied = {**_call("read", {"path": "/repo/src/a.py"}), "error": True, "status": "error"}
+    denied2 = {**_call("grep", {"path": "/repo/src"}), "status": "error"}  # 只有 status 标了失败
+    ok = {**_call("read", {"path": "/repo/src/a.py"}), "status": "completed"}
+    base = _call("tavotto_tavotto_layout_scene", {"project_path": proj})
+    assert (
+        hx_agent.outside_project_reads([base, denied, denied2]) == []
+    )  # 被 external_directory 拦下的不算
+    assert [h["tool"] for h in hx_agent.outside_project_reads([base, denied, ok])] == ["read"]
+
+
 def test_audit_reads_marks_contaminated_rows_and_rescore_keeps_the_mark(results):
     _artifacts(results, "20261203T100000-A-s01-single-receptor-r1", 111)
     proj = "/repo/runs/r1/project"

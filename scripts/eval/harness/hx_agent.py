@@ -104,8 +104,12 @@ def outside_project_reads(traj: list[dict]) -> list[dict]:
 
     hits = []
     for r in traj:
-        if r["tool"] not in READ_TOOLS:
-            continue
+        if (
+            r["tool"] not in READ_TOOLS
+            or r.get("error")
+            or r.get("status") not in (None, "completed")
+        ):
+            continue  # 被拦下的读（权限拒绝 / 出错）没读到东西，不算污染
         paths = _PATH_RE.findall(r.get("args", ""))
         listed = [x.rstrip(":") for x in (r.get("result") or "").splitlines() if x.startswith("/")]
         if any(outside(p) for p in paths) or (
