@@ -122,6 +122,60 @@ ERROR_WORDS = {
     "kernel_unavailable": "这台机器上的几何内核没装上：布尔 / 偏移 / 轮廓化 / 简化用不了，其余操作照常；告诉用户可在桌面里做这一步",
 }
 
+
+def error_hint(err: dict) -> str:
+    """失败项里「具体错在哪、怎么改」的一句，中英两版（书面语）；没有可补的信息给空串。不回显输入的值，只点名条目、目标与界限。
+    插件的编辑回包与桌面改图助手的失败原因共用这一份（紧跟在 `ERROR_WORDS` 那句之后）。"""
+    code, field = err.get("code"), err.get("field")
+    if code == "unknown_ref" and err.get("target"):
+        t = err["target"]
+        if err.get("forward"):
+            return (
+                f"「{t}」在本批里排在「{field}」之后才声明：请把被引用的条目放在前面（先声明、后引用）。"
+                f' "{t}" is declared after "{field}" in this batch; put the referenced item before the items that refer to it.'
+            )
+        return (
+            f"找不到「{t}」：本批里没有这个名字，画布上也没有同名对象；请改用本批先声明的条目名，或场景里给的名字。"
+            f' "{t}" does not exist in this batch or on the canvas; use a name declared earlier in the batch, or a name from the scene.'
+        )
+    if (
+        code == "out_of_range"
+        and err.get("item")
+        and (err.get("min") is not None or err.get("max") is not None)
+    ):
+        item, lo, hi = err["item"], err.get("min"), err.get("max")
+        zh = (
+            f"不小于 {lo}"
+            if hi is None
+            else (f"不大于 {hi}" if lo is None else f"在 {lo} 到 {hi} 之间")
+        )
+        en = (
+            f"at least {lo}"
+            if hi is None
+            else (f"at most {hi}" if lo is None else f"between {lo} and {hi}")
+        )
+        return (
+            f"条目「{item}」的 {field} 超出允许范围：请改成{zh}。"
+            f' Item "{item}": {field} is out of range; it must be {en}.'
+        )
+    return ""
+
+
+def _new_object_error(e: dict, to_check: list, i: int) -> "EditError":
+    """新对象校验没过 → `EditError`：下限 / 上限没守的给 `out_of_range`（带条目名与界限），其余仍是 `bad_value`。"""
+    field, idx = e.get("field"), e.get("index")
+    if e.get("code") != "out_of_range" or not isinstance(idx, int) or idx >= len(to_check):
+        return EditError("bad_value", i, field)
+    o = to_check[idx]
+    spec = {
+        **agentobjects.table()["common"],
+        **agentobjects.table()["types"].get(o.get("type"), {}),
+    }.get(field or "", {})
+    extra = {"item": o.get("id")}
+    extra.update({k: spec[k] for k in ("min", "max") if spec.get(k) is not None})
+    return EditError("out_of_range", i, field, extra)
+
+
 #: 补丁词汇的一份说明（给模型 / Agent 看的，**只此一处**）：插件 `tavotto_layout_edit_*` 的 `ops` 参数说明、改图助手的系统提示
 #: （`engine/vectorplan.py`）都从这里取，加 / 改操作只改这里与 `apply_ops`。
 OPS_DOC = (
@@ -158,10 +212,18 @@ OPS_DOC_TOKENS = (
 
 
 class EditError(Exception):
-    def __init__(self, code: str, index: int | None = None, field: str | None = None) -> None:
+    def __init__(
+        self,
+        code: str,
+        index: int | None = None,
+        field: str | None = None,
+        extra: dict | None = None,
+    ) -> None:
         assert code in ERROR_CODES, code
         super().__init__(code)
         self.code, self.index, self.field = code, index, field
+        #: 帮 Agent 改对的定位信息（`target` / `forward` / `item` / `min` / `max`）；只放名字与界限，不回显输入的值
+        self.extra = extra or {}
 
     def as_dict(self) -> dict:
         out: dict = {"code": self.code}
@@ -169,6 +231,7 @@ class EditError(Exception):
             out["index"] = self.index
         if self.field is not None:
             out["field"] = self.field
+        out.update(self.extra)
         return out
 
 
@@ -1883,7 +1946,10 @@ def _avoid_labels(s: _State, i: int, items: list[dict], prep, solved: dict) -> t
         err = solved2["errors"][0]
         code = err.get("code")
         raise EditError(
-            code if code in ERROR_CODES else "bad_item", i, err.get("item") or err.get("detail")
+            code if code in ERROR_CODES else "bad_item",
+            i,
+            err.get("item") or err.get("detail"),
+            {k: err[k] for k in ("target", "forward") if k in err},
         )
     # 终验：重新解出来的几何下，参与的标签有没有压到东西（引用它的箭头随它移动，所以要用新几何核，不是第一次的）
     obstacles2 = _label_obstacles(
@@ -2053,7 +2119,10 @@ def _op_add(s: _State, i: int, op: dict) -> None:
         err = solved["errors"][0]
         code = err.get("code")
         raise EditError(
-            code if code in ERROR_CODES else "bad_item", i, err.get("item") or err.get("detail")
+            code if code in ERROR_CODES else "bad_item",
+            i,
+            err.get("item") or err.get("detail"),
+            {k: err[k] for k in ("target", "forward") if k in err},
         )
     free_locals = {o.get("id") for o in solved["objects"]}
     # 机理图对象在前（框 = 背景、图元 = 结构），免费条目的对象（箭头、文字）在后：叠放顺序 背景 → 结构 → 箭头 → 文字
@@ -2071,7 +2140,7 @@ def _op_add(s: _State, i: int, op: dict) -> None:
     checked = agentobjects.validate_new_objects(to_check, taken_ids=taken)
     if not checked["ok"]:
         e = checked["errors"][0]
-        raise EditError("bad_value", i, e.get("field"))
+        raise _new_object_error(e, to_check, i)
     local_of = {real: local for local, real in checked["id_map"].items()}
     final = mechanism.finish(prep, checked)
     refs = {

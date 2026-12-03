@@ -96,10 +96,20 @@ ITEMS_DOC = (
 
 
 class SceneError(Exception):
-    def __init__(self, code: str, item: str | None = None, detail: str | None = None):
+    def __init__(
+        self,
+        code: str,
+        item: str | None = None,
+        detail: str | None = None,
+        *,
+        target: str | None = None,
+        forward: bool = False,
+    ):
         assert code in ERROR_CODES, code
         super().__init__(code)
         self.code, self.item, self.detail = code, item, detail
+        #: `unknown_ref` 时缺的是哪个目标（条目名 / 子图短号）；`forward`：这个名字在本批里**后面**才声明
+        self.target, self.forward = target, forward
 
     def as_dict(self) -> dict:
         out: dict[str, Any] = {"code": self.code}
@@ -107,6 +117,10 @@ class SceneError(Exception):
             out["item"] = self.item
         if self.detail is not None:
             out["detail"] = self.detail
+        if self.target is not None:
+            out["target"] = self.target
+        if self.forward:
+            out["forward"] = True
         return out
 
 
@@ -249,6 +263,8 @@ class _Ctx:
         self.canvas_items: dict = {}
         #: 条目名 → 它的 `item` 锚点实际解析到的 `[(目标名, "batch" | "canvas")]`（`solve` 回给调用方算依赖）
         self.resolved: dict[str, list[tuple[str, str]]] = {}
+        #: 本批里全部条目的名字（含还没解到的）：`unknown_ref` 时分辨「写在后面」与「根本没有」
+        self.batch_names: set[str] = set()
 
 
 def _item_box(ctx: _Ctx, name: object, item: str) -> tuple[float, float, float, float]:
@@ -263,14 +279,20 @@ def _item_box(ctx: _Ctx, name: object, item: str) -> tuple[float, float, float, 
         if box == AMBIGUOUS:
             raise SceneError("ambiguous_ref", item, name)
     if box is None:
-        raise SceneError("unknown_ref", item, "item")
+        raise SceneError(
+            "unknown_ref",
+            item,
+            "item",
+            target=name if isinstance(name, str) else None,
+            forward=isinstance(name, str) and name in ctx.batch_names,
+        )
     ctx.resolved.setdefault(item, []).append((str(name), source))
     return box  # type: ignore[return-value]
 
 
 def _panel_of(ctx: _Ctx, pid: object, item: str) -> dict:
     if not isinstance(pid, str) or pid not in ctx.panels:
-        raise SceneError("unknown_ref", item, "panel")
+        raise SceneError("unknown_ref", item, "panel", target=pid if isinstance(pid, str) else None)
     return ctx.panels[pid]
 
 
@@ -696,6 +718,9 @@ def solve(
         }
     ctx.items.update({k: tuple(v) for k, v in (known_items or {}).items()})
     ctx.canvas_items = dict(canvas_items or {})
+    ctx.batch_names = {
+        n for it in items if isinstance(it, dict) and isinstance(n := it.get("name"), str)
+    }
     objects: list[dict] = []
     anchors: list[dict] = []
     fits: list[dict] = []
