@@ -1094,6 +1094,8 @@ describe('摘要句如实说明日志里可能有脚本打印的内容（#1012 4
         lang === 'zh-CN' ? '脚本打印出的内容' : 'output printed by your script',
       )
       expect(send.sentence, lang).not.toMatch(/不含你的脚本源码|without your script source/)
+      // 数据出图一节带列名与统计，所以只能说「不含数据内容」（维护者 2026-12-05 批准的改写）
+      expect(send.sentence, lang).toMatch(lang === 'zh-CN' ? /不含脚本和数据内容$/ : /not your scripts or the contents of your data$/)
     }
   })
 

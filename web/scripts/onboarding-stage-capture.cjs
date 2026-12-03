@@ -11,7 +11,7 @@ const theme = process.argv[3] || 'light';
 const BASE = process.env.STAGE_URL;
 if (!BASE) throw new Error('STAGE_URL 未设置：指向隔离开发实例（数据目录 / 配置目录在 STAGE_DATA_ROOT 下）');
 const VW = 1280, VH = 860;
-const { snap, routeNewUser, understandingOff, openProject } = require('./onboarding-stage-lib.cjs');
+const { APP_READY, welcomeSeen, snap, routeNewUser, understandingOff, openProject } = require('./onboarding-stage-lib.cjs');
 
 (async () => {
   const b = await chromium.launch();
@@ -22,6 +22,7 @@ const { snap, routeNewUser, understandingOff, openProject } = require('./onboard
   const reqs = [];
   p.on('request', (r) => { if (r.url().includes('/api/')) reqs.push(r.method() + ' ' + r.url().replace(/^https?:\/\/[^/]+/, '')); });
   // 新用户：没有任何已连接的 AI（只改响应里的连接列表，不发任何模型请求）
+  await welcomeSeen(p);
   await routeNewUser(p);
   const thumbs = {};
   p.on('response', async (r) => {
@@ -30,7 +31,7 @@ const { snap, routeNewUser, understandingOff, openProject } = require('./onboard
     if (u.includes('/api/ai/data-figure/thumbnail/')) { try { thumbs[new URL(u).pathname] = { type: r.headers()['content-type'], body: (await r.body()).toString('base64') }; } catch {} }
   });
   await p.goto(BASE + '/');
-  await p.waitForSelector('[data-rail]', { timeout: 20000 });
+  await p.waitForSelector(APP_READY, { timeout: 20000 });
   await p.waitForTimeout(2000);
   const SRC = process.env.STAGE_SRC;
   if (!SRC) throw new Error('STAGE_SRC 未设');

@@ -13,7 +13,19 @@ from functools import lru_cache
 from importlib import resources
 
 #: 条目 `match` 里允许出现的键（schema 测试钉住）
-MATCH_KEYS = frozenset({"error_code", "selftest_stage", "worker_code", "os", "versions"})
+MATCH_KEYS = frozenset({"error_code", "selftest_stage", "worker_code", "os", "versions", "r_fact"})
+
+#: R 环境的闭集事实（ADR 0221 修订 §十二-10）：R 修复工具从固定探测片段与目标包库算出来，给 `match.r_fact` 用。
+#: 同一个失败码（如 `r_install_failed`）背后有几种已知情形，只靠码分不开；缺 Cairo 则根本没有失败码。
+R_FACTS = frozenset(
+    {
+        "source_packages",  # 这个 R 只能从源码装包（`pkgType` 为 source，如 Homebrew 的 R）
+        "cairo_unavailable",  # 这个 R 打不开 Cairo PDF 设备
+        "library_not_writable",  # 装包的目标包库不存在或不可写
+        "install_locks",  # 目标包库里有 `00LOCK*` 安装锁
+        "library_path_non_ascii",  # 目标包库路径含非 ASCII 字符
+    }
+)
 
 
 @lru_cache(maxsize=1)
@@ -60,16 +72,24 @@ def match(
     selftest: dict | None = None,
     os_name: str | None = None,
     version: str | None = None,
+    r_facts: frozenset[str] | set[str] | None = None,
 ) -> list[dict]:
-    """(错误码, 自检闭集形状, 平台, 版本) → 命中的条目（原样，表里的顺序）。
+    """(错误码, 自检闭集形状, 平台, 版本, R 事实) → 命中的条目（原样，表里的顺序）。
 
-    条目里写了的条件都要满足；没写的不限。`selftest` 缺失时，要求自检阶段 / worker 码的条目不命中。"""
+    条目里写了的条件都要满足；没写的不限。`selftest` 缺失时，要求自检阶段 / worker 码的条目不命中；
+    `r_facts` 缺失时，要求 `r_fact` 的条目不命中。没写 `error_code` 的条目（只有 R 事实，如缺 Cairo）不看码。"""
     code = error_code if isinstance(error_code, str) else ""
     shape = selftest if isinstance(selftest, dict) else {}
+    facts = r_facts or frozenset()
     hits = []
     for entry in _table():
         m = entry.get("match") or {}
-        if not code or m.get("error_code") != code:
+        if "error_code" in m:
+            if not code or m["error_code"] != code:
+                continue
+        elif "r_fact" not in m:
+            continue  # 既没有码也没有 R 事实的条目什么都不认（schema 测试也拦）
+        if "r_fact" in m and m["r_fact"] not in facts:
             continue
         if "selftest_stage" in m and shape.get("stage") != m["selftest_stage"]:
             continue
@@ -111,13 +131,14 @@ def lookup(
     *,
     locale: object = None,
     selftest: dict | None = None,
+    r_facts: frozenset[str] | set[str] | None = None,
 ) -> dict | None:
     """修复工具用的一站式入口：补上本机平台与当前版本；没给自检形状就取项目里最近一条同码受管环境任务的。
 
     命中回 `fact(...)`，没命中回 None。`read_environment_checks`（ADR 0221 §一）可直接以它取 `known_issue`。"""
-    if not isinstance(error_code, str) or not error_code:
+    if (not isinstance(error_code, str) or not error_code) and not r_facts:
         return None
-    if selftest is None and project_root is not None:
+    if selftest is None and project_root is not None and isinstance(error_code, str) and error_code:
         try:
             from . import envdiag
 
@@ -129,8 +150,10 @@ def lookup(
             selftest = None
     from .. import __version__
 
-    hits = match(error_code, selftest=selftest, os_name=os_name(), version=__version__)
+    hits = match(
+        error_code, selftest=selftest, os_name=os_name(), version=__version__, r_facts=r_facts
+    )
     return fact(hits[0], language_of(locale)) if hits else None
 
 
-__all__ = ["fact", "language_of", "lookup", "match", "os_name"]
+__all__ = ["R_FACTS", "fact", "language_of", "lookup", "match", "os_name"]

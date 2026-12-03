@@ -106,6 +106,8 @@ MAX_AUTO_ROUNDS = 8
 MAX_REQUESTS = 64
 #: 有行没画出来时的稳定码（备选卡 `unplotted.code` 与提交结果；文案 `ai:dataFigureV2.reason.rows_not_plotted`）
 UNPLOTTED_CODE = "rows_not_plotted"
+#: 没画的行的原因之一：分组列（水平很多、只画了几个）里没被选中的水平的行（`FigureRecipe.keep_levels`）
+GROUP_NOT_SELECTED = "group_not_selected"
 
 _ID = re.compile(r"[0-9a-f]{12}")
 _SESSION_ID = re.compile(r"[0-9a-f]{24}")
@@ -124,6 +126,7 @@ _ANSWER_KEYS = (
     "x_measure",
     "error",
     "purpose",
+    "group_keep",
     "few_points",
 )
 #: `answers.few_points`：用户在「只有 N 个数据点」那句话旁点了「仍然绘图」（闭集，只认 `draw`，别的值当没给）。**不算**接管列角色（不进 `_user_took_over`），进幂等键；
@@ -726,22 +729,29 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
     """这张图是按什么数出来的——给界面那句「依据」用的**数**（只有数与列名，文案在前端按封闭句式拼）：
     `{rows: 表里的行数, drawn: 画进去的行数, groups: 组数 | None, n_min / n_max: 每组（每个类别 × 分组 × 分面格子）的观测数范围 | None,
     x_values: 不同横轴取值的个数 | None, skipped_missing: 因为缺值（某一格是空的 / NaN）没画的行数, skipped_other: 因为那一格不是数（文字）没画的行数}`。
-    两个 skipped 加起来就是 `unplotted_rows` 的总数。大表不逐行数（None）；把列当分组的也先不给。"""
+    两个 skipped 加起来就是 `unplotted_rows` 的总数（只画分组列的几个水平时，没被选中的水平的行另数在 `skipped_unselected`，三个相加才是总数）。大表不逐行数（None）；把列当分组的也先不给。"""
     if values.large is not None or recipe.stack or _multi_y_trend(recipe):
         # 多个 y 的趋势图每条线各有各的有效值：不输出一个「第一条线的数」冒充整张图的依据，改走 `series_facts`
         return None
     # 「画进去的行」与出图用同一套判据：先套用户选的处理规则（「取数字部分」取出了数的格子算数），再去掉 `unplotted_rows` 里的行
     # （横轴不是值、分组 / 分面 / 个体空、纵轴空……），剩下的行里纵轴是数的才是一个画出来的值（折线的纵轴空格是断开，不算画进去）
-    applied = recipe_mod.with_cells_applied(values, recipe) if recipe.cells else values
+    applied = (
+        recipe_mod.with_cells_applied(values, recipe)
+        if recipe.cells or recipe.keep_levels
+        else values
+    )
     idx = {c: i for i, c in enumerate(values.columns)}
     y = recipe.y[0]
     skipped = unplotted_rows(values, recipe)
+    # 只画分组列的几个水平时，没被选中的水平的行单独数（`skipped_unselected`）；它们不在 `applied` 里，下面「画进去的行」的核对用 `applied` 自己的行号认行
+    unselected = [r for r in skipped if r["reason"] == GROUP_NOT_SELECTED]
+    skipped = [r for r in skipped if r["reason"] != GROUP_NOT_SELECTED]
     # 行的身份是（来自哪一份, 该份的行号）：合画时不同文件的同一行号是不同的行
     gone = {(item.get("file"), item["row"]) for item in skipped}
     usable = [
         r
         for n, r in enumerate(applied.rows)
-        if (values.row_source(n), values.row_number(n)) not in gone
+        if (applied.row_source(n), applied.row_number(n)) not in gone
         and adf.parse_cell(r[idx[y]])[0] == "numeric"
     ]
     out: dict = {
@@ -755,6 +765,8 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         "skipped_other": 0,
     }
     out["skipped_missing"], out["skipped_other"] = _skipped_split(values, skipped, idx)
+    if recipe.keep_levels:
+        out["skipped_unselected"] = len(unselected)
     by = [c for c in (recipe.group, recipe.facet) if c]
     if recipe.family == "comparison" and recipe.x:
         by = [recipe.x, *by]
@@ -851,7 +863,9 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
             item["err_drawn"], item["err_missing"] = drawn[y], gap[y]
         series.append(item)
     idx = {c: i for i, c in enumerate(values.columns)}
-    missing_n, other_n = _skipped_split(values, unplotted_rows(values, recipe), idx)
+    skipped_all = unplotted_rows(values, recipe)
+    skipped = [r for r in skipped_all if r["reason"] != GROUP_NOT_SELECTED]
+    missing_n, other_n = _skipped_split(values, skipped, idx)
     return {
         "rows": len(values.rows),
         "eligible_rows": eligible,
@@ -859,6 +873,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
         "rows_all": all_,
         "skipped_missing": missing_n,
         "skipped_other": other_n,
+        **({"skipped_unselected": len(skipped_all) - len(skipped)} if recipe.keep_levels else {}),
         "series": series,
     }
 
@@ -873,12 +888,23 @@ def figure_style(style: dict) -> dict:
     return out
 
 
-def dropped_entry(p: recipe_mod.Problem) -> dict:
+def dropped_entry(p: recipe_mod.Problem, roles: dict | None = None) -> dict:
     """响应 `dropped[]` 的一项。只有 `x_not_usable`（点名的横轴没被采用）多带 `params`：`column`（点名的列）与 `why`（`id_like` 编号列 / `single_valued` 整列同一个取值）；
     其余逐字是 `{"reason_code": 码}`。`Problem.detail` 的形状是 `<why>:<列名>`（原因里没有冒号，列名可以有）。"""
     if p.code == "x_not_usable":
         why, _, column = p.detail.partition(":")
         return {"reason_code": p.code, "params": {"column": column, "why": why}}
+    if (
+        p.code == "group_limit_exceeded"
+    ):  # 颜色分组超过 8 组：哪一列、几个水平、上限（说明得指出是哪一列）
+        return {
+            "reason_code": p.code,
+            "params": {
+                "column": (roles or {}).get("group"),
+                "levels": int(p.detail) if p.detail.isdigit() else None,
+                "max": recipe_mod.MAX_GROUP_LEVELS,
+            },
+        }
     return {"reason_code": p.code}
 
 
@@ -891,6 +917,21 @@ def parse_answers(answers) -> dict:
     out: dict = {}
     for key in _ANSWER_KEYS:
         if key in answers:
+            if key == "group_keep":
+                # 水平很多的分组列只画哪几个水平（ADR 0178 修订 2026-12-03）：1–`MAX_KEEP_LEVELS` 个互不相同的水平名；形状不对 = 错误
+                # （「这些水平是不是真在那一列里」要读了表才知道，在 `_propose` 里判）。水平名是用户的数据，只在这条请求里用，不进日志
+                raw = answers[key]
+                if raw is None:
+                    continue
+                if (
+                    not isinstance(raw, list)
+                    or not 1 <= len(raw) <= adf.MAX_KEEP_LEVELS
+                    or not all(adf.keep_name_ok(v) for v in raw)
+                    or len(set(raw)) != len(raw)
+                ):
+                    raise ProposeError("propose_input_invalid", key)
+                out[key] = list(raw)
+                continue
             if key == "y" and isinstance(answers[key], list):
                 # 多列纵轴（读懂数据 / 用户点名）：1 到 `STACK_MAX_COLUMNS` 个列名（有有序横轴时每列一条线，至多 `MULTI_Y_MAX` 个；没有横轴时是
                 # 「把这几列当分组」，至多 `STACK_MAX_COLUMNS` 个）；形状不对 = 错误，取值合不合格由列角色规则判（不合格当没给）
@@ -925,6 +966,8 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         picks["unit"] = answers["unit"]
     if "x_measure" in answers:
         picks["x_measure"] = answers["x_measure"]
+    if "group_keep" in answers:
+        picks["group_keep"] = answers["group_keep"]
     if answers.get("few_points") in FEW_POINTS_ANSWERS:
         picks["few_points"] = answers["few_points"]
     if design == "repeated":
@@ -937,10 +980,15 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
 
 
 def unplotted_unmet(rows: list[dict]) -> int:
-    """没画的行里「有数据却没画上」的有多少（`goal.rows_plotted` 看这个数）：纵轴空着的行（`y_missing`）没有可画的点，是缺失，不算。
+    """没画的行里「有数据却没画上」的有多少（`goal.rows_plotted` 看这个数）：纵轴空着的行（`y_missing`）没有可画的点，是缺失，不算；
+    分组列里没被选中的水平的行（`group_not_selected`）是已经如实说明的选择，也不算（不让任务因此变成「部分完成」）。
     大表的清单只有前 100 个样例、不逐行分原因，这个数由缩减那一遍单独记（`Examples.unmet`）。"""
     unmet = getattr(rows, "unmet", None)
-    return unmet if unmet is not None else sum(1 for r in rows if r.get("reason") != "y_missing")
+    return (
+        unmet
+        if unmet is not None
+        else sum(1 for r in rows if r.get("reason") not in ("y_missing", GROUP_NOT_SELECTED))
+    )
 
 
 class Examples(list):
@@ -963,6 +1011,7 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     * `category_empty`：比较类的类别那一格是空的；
     * `group_empty` / `facet_empty` / `unit_empty`：分组 / 分面 / 个体那一格是空的，归不到任何一组里；
     * `not_a_number`：纵轴那一格是文字（用户还没选处理方式的）；
+    * `group_not_selected`：只画分组列的几个水平（`keep_levels`）时，没被选中的水平的行（优先于下面几项：这一行不管别的格怎样都不画；分组那一格是空的仍记 `group_empty`）；
     * `y_missing`：比较类 / 分布类 / 散点类的纵轴是空的或 NaN——这一行没有可画的点。
 
     折线的纵轴空 / NaN 是缺失（线在那里断开，看得见），不算没画；夹着文字格的数值列用户已选了处理方式（`recipe.cells`）的，
@@ -986,6 +1035,8 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         return ex
     out: list[dict] = []
     idx = {c: i for i, c in enumerate(values.columns)}
+    keep_at = idx[recipe.keep_column] if recipe.keep_levels else None
+    kept = set(recipe.keep_levels)
     x = recipe.x if recipe.family in ("trend", "relationship") else None
     category = recipe.x if recipe.family == "comparison" else None
     keys = [
@@ -1006,6 +1057,11 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         else values.rows
     )
     for n, row in enumerate(values.rows):
+        if keep_at is not None:
+            level = row[keep_at].strip()
+            if level and level not in kept:
+                out.append(_unplotted(values, n, recipe.keep_column, GROUP_NOT_SELECTED))
+                continue
         if x is not None:
             cell = applied[n][idx[x]]
             if values.per_column[x].kind == "date":
@@ -1528,6 +1584,8 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
             **({"stack": list(r.stack)} if r.stack else {}),
+            # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
+            **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
         },
         "recommended": recommended,
         "coverage": item.coverage,
@@ -1593,6 +1651,31 @@ def _note_feedback(project, folder_rel, response, seen, prepared, merged) -> Non
         seen["first_nothing"] = first_nothing
     except Exception:  # noqa: BLE001 - 记不下不影响出备选
         LOG.debug("data feedback record failed", exc_info=True)
+
+
+def _check_group_keep(ans: dict, values: adf.DataSummary) -> None:
+    """`answers.group_keep` 读了表之后的核对（形状在 `parse_answers` 判过）：必须同时点名了分组列（`answers.group`）、那一列是「水平很多的分组列」
+    （`recipe_mod.subset_pick_ok`：9–12 个水平的分组列，或 13–200 个水平且平均每水平至少两行的文字列）、每个水平都真在那一列里出现（去首尾空白后整格相同）。
+    否则 `propose_input_invalid`（`params.key = "group_keep"`，不带水平名）。"""
+    col = ans.get("group")
+    if not isinstance(col, str) or not recipe_mod.subset_pick_ok(values, col):
+        raise ProposeError("propose_input_invalid", "group_keep")
+    at = values.columns.index(col)
+    present = {r[at].strip() for r in values.rows}
+    if any(v not in present for v in ans["group_keep"]):
+        raise ProposeError("propose_input_invalid", "group_keep")
+
+
+def _group_levels_of(
+    res, values: adf.DataSummary, ans: dict, merged: bool, suggested
+) -> dict | None:
+    """响应里的 `group_levels`：子集成立（`res.roles.group_levels`，`recipe_mod.group_levels_info`）或点名的分组列被拒绝（`recipe_mod.group_rejection`：
+    点名了、又没法按分组也没法按子集画的文字列——原来在 `suggested_answers` / 规则里被静默丢掉）；没有这件事 = None（响应里没有这一项）。"""
+    got = (res.roles or {}).get("group_levels") if res is not None else None
+    if got is not None:
+        return got
+    col = ans.get("group") if ans.get("group") not in (None, "none", "unsure") else suggested
+    return recipe_mod.group_rejection(values, values, col, merged=merged)
 
 
 def propose(*args, **kwargs) -> dict:
@@ -1839,6 +1922,8 @@ def _propose(
             )
             values_key = (chosen.path, chosen.sheet)
             seen["chosen"], seen["values"] = chosen, values
+        if "group_keep" in ans:
+            _check_group_keep(ans, values)
         if rules:
             bad = recipe_mod.check_cell_rules(list(rules.values()), chosen.summary, values)
             if bad:
@@ -1912,6 +1997,21 @@ def _propose(
     if purpose is not None:
         res = replace(res, items=purpose.items)
 
+    gl = _group_levels_of(
+        res,
+        values,
+        ans,
+        merged is not None,
+        (prepared.roles or {}).get("group") if prepared is not None else None,
+    )
+    glx = {"group_levels": gl} if gl is not None else {}
+    # `roles` 里不重复放水平清单（它在顶层 `group_levels`）
+    roles_out = (
+        {k: v for k, v in res.roles.items() if k != "group_levels"}
+        if res.roles and "group_levels" in res.roles
+        else res.roles
+    )
+
     def merged_info() -> dict:
         """合画：各份是哪几份（路径与请求里一致）、各自的标签、合成的分组列名；单份没有这两项。"""
         if merged is None:
@@ -1958,7 +2058,7 @@ def _propose(
             # 这次读的那份数据文件的原始字节 sha256（单份；合画没有）：前端把它记进图的来历，之后「数据变了没有」只看它（`data_digest` 同一口径）
             **({"data_sha256": values.sha256} if merged is None and prepared is None else {}),
             "units_row": values.units_row,  # 表头后紧跟的单位行已被切掉（它是 `header_row + 1` 行）；没有 = False
-            "roles": res.roles,
+            "roles": roles_out,
             "defaults": defaults,
             "mixed_cells": mixed_auto,
             # 用户亲手点过「误差线画的是什么」才有这一项（没有 = 模板默认的均值 ± 标准差，界面把它列进「需要你确认」）
@@ -1971,12 +2071,13 @@ def _propose(
                 "kind": "nothing",
                 "reasons": list(res.reasons),
                 "dropped": [
-                    dropped_entry(p)
+                    dropped_entry(p, res.roles)
                     for d in res.dropped
                     for p in d.problems[:1]
                     if p.code != "x_not_usable"
                 ]
                 + x_notes(),
+                **glx,
                 # 原因码的插值（`too_few_points` 的 `n`）；没有就没有这一项，别的响应逐字不变
                 **({"params": dict(res.params)} if res.params else {}),
                 **basics(),
@@ -1987,7 +2088,10 @@ def _propose(
     sdir.mkdir(parents=True, exist_ok=False)
     # `x_not_usable` 由 `x_notes()` 统一给（规则那一轮自己发现的同一条不再重复）
     dropped: list[dict] = [
-        dropped_entry(p) for d in res.dropped for p in d.problems[:1] if p.code != "x_not_usable"
+        dropped_entry(p, res.roles)
+        for d in res.dropped
+        for p in d.problems[:1]
+        if p.code != "x_not_usable"
     ] + x_notes()
     fallback = False
     # 每个备选 → (配方, 剔除原因, 缩略图, 覆盖情况, 懒渲染素材)
@@ -2075,6 +2179,7 @@ def _propose(
                 "kind": "nothing",
                 "reasons": sorted({d["reason_code"] for d in dropped}) or ["no_renderable_family"],
                 "dropped": dropped,
+                **glx,
                 **basics(),
             }
         )
@@ -2119,6 +2224,7 @@ def _propose(
         "session": sid,
         "items": [item_to_dict(sess, items[i], k == 0) for k, i in enumerate(order)],
         "dropped": dropped,
+        **glx,
         # 这批是按什么看图目的排的、这个目的是用户点的（`user`）还是从数据推出的假设（`data`）、界面可让用户换成哪几个（不足两个 = 空）
         **(
             {
@@ -2181,7 +2287,11 @@ def suggested_answers(values: adf.DataSummary, roles: dict) -> dict:
     x, group = roles.get("x"), roles.get("group")
     if not (isinstance(group, str) and group in cols and group not in ys):
         group = None
-    elif not (group in values.groups or recipe_mod.numcat_pick_ok(values, group)):
+    elif not (
+        group in values.groups
+        or recipe_mod.numcat_pick_ok(values, group)
+        or recipe_mod.subset_pick_ok(values, group)
+    ):
         group = None
     if isinstance(x, str) and x in cols and x not in ys:
         c = cols[x]

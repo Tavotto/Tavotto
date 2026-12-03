@@ -23,6 +23,7 @@ const st = (key: string, values?: Record<string, unknown>) =>
 const FAILURE_ACTION: Record<LicenseFailureCode, 'retry' | 'buy' | 'renew'> = {
   invalid_code: 'retry',
   device_limit: 'retry',
+  device_cooldown: 'retry',
   revoked: 'buy',
   expired: 'renew',
   price_unavailable: 'retry',
@@ -151,7 +152,9 @@ export function LicenseRow({
   }
 
   const state = status.state
-  const active = state === 'active'
+  // 买断在线期过后（`perpetual`）也算已激活：本地功能照常可用，只是没有续费
+  const active = state === 'active' || state === 'perpetual'
+  const buyout = status.perpetual !== undefined
   // 激活一返回成功，状态就已经是 active：输入态里看到 active = 这一次激活成功了，胶囊留着、直接换成「已激活」
   // （不能等 setCelebrating——store 先更新的那一帧里胶囊会被卸掉、礼花找不到起点）
   const showCapsule = celebrating || entering || (!active && (state === 'none' || state === 'revoked'))
@@ -163,10 +166,17 @@ export function LicenseRow({
   // 那一句灰字：失败优先，其次按状态
   let line: React.ReactNode
   if (failure) line = failureText(failure)
+  else if (state === 'perpetual')
+    line = (
+      <>
+        {st('state.perpetual')}
+        {hint && <span className="font-mono text-ink-3"> · {hint}</span>}
+      </>
+    )
   else if (active)
     line = (
       <>
-        {st('until', { date })}
+        {buyout ? st('buyoutLocal') : st('until', { date })}
         {hint && <span className="font-mono text-ink-3"> · {hint}</span>}
       </>
     )
@@ -225,7 +235,7 @@ export function LicenseRow({
         >
           {st('action.release')}
         </Button>
-        {renewable && (
+        {renewable && !buyout && (
           <Button variant="secondary" loading={busy} onClick={() => void buy()} data-license-action="renew">
             {st('action.renew')}
           </Button>

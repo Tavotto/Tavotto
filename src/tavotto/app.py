@@ -8687,6 +8687,8 @@ def reset_projects(wait: bool = False) -> None:
         DEFAULT_PROJECT = None
     for pid in ids:
         close_project(pid, wait=wait)
+    # 引导副本的登记表跟着清（项目都关了；目录留给下一次打开 / 启动清扫）
+    _STAGE_COPIES.clear()
     _wait_svg_reclaim()
     with _SVG_RECLAIM_BACKOFF_LOCK:
         _SVG_RECLAIM_BACKOFF.clear()
@@ -10665,11 +10667,12 @@ def api_tutorial_reset():
 
 
 # ---- 新手引导舞台的示例副本（`engine/onboardingstage.py`）
-# 引导右侧的舞台在精修、助手、导出三站对随包示例项目的一份副本跑真引擎。副本固定放在
-# `<data_dir>/onboarding_stage/<模板>/kinetics/`，照常经 `open_project()` 打开，但永不成为默认项目、
-# 不进最近列表（`_open_project` 的 ephemeral）。三个端点只认这份副本：`open` 只读包内模板、只写
-# `onboarding_stage/`；`close` 关掉副本并清掉按它的项目 id 存的派生物；`suggest` 对副本出一份写死的示例建议，
-# 走改图助手同一条方案流水线、不经模型。启动时 `_sweep_onboarding_stage()` 清掉上次没关的副本。
+# 引导右侧的舞台在精修、助手、导出三站对随包示例项目的一份副本跑真引擎。每个舞台实例一份副本，放在
+# `<data_dir>/onboarding_stage/<模板>-<短 id>/kinetics/`（短 id 由后端生成），照常经 `open_project()` 打开，但永不成为默认项目、
+# 不进最近列表（`_open_project` 的 ephemeral）。几个引导窗口 / 标签页同时开着时各用各的：`open` 不关别人的副本，
+# `close` 只关请求里点名的那一份（按已开副本登记表查；查不到当已关）。同时开着的副本有上限（`_STAGE_MAX_COPIES`），
+# 超了先回收最久没动的那份；很久没有任何请求的副本（`_STAGE_IDLE_S`）在下一次 open 时顺手清掉。启动时
+# `_sweep_onboarding_stage()` 清掉上次没关的副本。
 
 #: 串行化「关旧副本 → 重建 → 打开」：两个标签页 / 连点同时 open，不在对方建了一半的目录上动手
 _STAGE_LOCK = threading.Lock()
@@ -10677,7 +10680,6 @@ _STAGE_LOCK = threading.Lock()
 #: 引导副本端点的稳定码 → 状态码（未列 = 500）
 _STAGE_STATUS = {
     "stage_template_unknown": 400,
-    "stage_not_copy": 403,
     "stage_busy": 409,
     "stage_disabled": 503,
 }
@@ -10687,11 +10689,39 @@ def _stage_error(code: str):
     return jsonify({"error": code, "code": code}), _STAGE_STATUS.get(code, 500)
 
 
+#: 同时开着的引导副本上限：再开一份时先回收最久没动的那份（被回收的那一页之后的请求回 409 `no_project`，前端立即静默退回离线）
+_STAGE_MAX_COPIES = 4
+#: 一份副本这么久没有任何请求（页面刷新 / 崩溃留下的孤儿）：下一次 open 时顺手清掉（秒）
+_STAGE_IDLE_S = 20 * 60.0
+#: 已开的引导副本登记表：短 id → {template, path, pid（项目 id）, used（最后一次有请求的时刻）}。只在本进程内存里；
+#: `close` 只按这张表找要关的那份（请求里的字符串只用来查表，从不拼路径）
+_STAGE_COPIES: dict[str, dict] = {}
+
+
 def _stage_ctxs() -> list:
-    """此刻开着的引导副本（可能不止一份：上一次没关掉的）。"""
+    """此刻开着的引导副本项目（按路径认）。"""
     with _PROJECT_LOCK:
         ctxs = list(PROJECTS.values())
     return [c for c in ctxs if engine_onboardingstage.is_stage_path(c.path)]
+
+
+def _touch_stage_copy() -> None:
+    """请求带的项目（`pj`）是某份引导副本：记一下它最后一次有请求的时刻（闲置回收按它算）。只读一张小字典，不挡请求。"""
+    if not _STAGE_COPIES:
+        return
+    try:
+        pj = request.args.get("pj") or request.headers.get("X-Tavotto-Project")
+        if not pj:
+            return
+        for entry in tuple(_STAGE_COPIES.values()):
+            if entry["pid"] == pj:
+                entry["used"] = time.monotonic()
+                return
+    except Exception:  # noqa: BLE001 —— 这个钩子挂在每一个请求上：登记表正被别的线程改也好、别的什么也好，都不许让无关请求失败
+        return
+
+
+app.before_request(_touch_stage_copy)
 
 
 def _purge_stage_project_data(pid: str) -> None:
@@ -10714,9 +10744,6 @@ def _purge_stage_project_data(pid: str) -> None:
         pass
 
 
-#: 副本的「代」：每次关副本加一。开副本时起的后台热身线程带着开时的代，落环境决定 / 登记预热之前在 `_STAGE_LOCK`
-#: 里核一次——副本在这期间被关掉（代变了）就什么都不做，不给已删掉的副本写记录、起 worker。
-_STAGE_GEN = [0]
 #: 关副本时等正在跑的那一路预热收尾的上限（秒）：等到了，它取到的 worker 由 `close_project` 一并收掉；等不到就交给
 #: 收尾线程，在预热结束后再收这个路径的 worker
 _STAGE_PREWARM_JOIN_S = 10.0
@@ -10740,33 +10767,56 @@ def _stage_settle_environment(path: Path) -> bool:
     )
 
 
-def _stage_warm_up(ctx, name: str, gen: int) -> None:
-    """开副本之后的后台热身（不挡 open 的返回，任何失败只记日志）：落副本自己的环境决定 → 为模板那张图预热渲染会话。"""
+def _stage_warm_up(ctx, name: str, token: str) -> None:
+    """开副本之后的后台热身（不挡 open 的返回，任何失败只记日志）：落副本自己的环境决定 → 为模板那张图预热渲染会话 →
+    把示例脚本 build 一次。每一步之前在 `_STAGE_LOCK` 里核一次这份副本还在登记表里——在这期间被关掉 / 回收了就什么都不做，
+    不给已删掉的副本写记录、起 worker。"""
     try:
         if engine_onboardingstage.disabled():
             return
         with _STAGE_LOCK:
-            if _STAGE_GEN[0] != gen:
+            if token not in _STAGE_COPIES:
                 return
         # 选默认链条可能要体检解释器（起子进程）：在锁外做；写记录与登记预热回到锁里，与关副本互斥
         if engine_runtime.bundled_python() is None:
             engine_pool.select_worker_python()  # 结果有进程内缓存，下面落决定时再取是现成的
         with _STAGE_LOCK:
-            if _STAGE_GEN[0] != gen:
+            entry = _STAGE_COPIES.get(token)
+            if entry is None:
                 return
-            # 路径取自模板名对应的固定位置（常量），不取 ctx.path：写设置的键不由请求数据构成
-            _stage_settle_environment(engine_onboardingstage.copy_path(name).resolve())
+            # 路径取自登记表（模板名常量 + 后端生成的短 id），不取请求数据
+            _stage_settle_environment(Path(entry["path"]).resolve())
             with bound_project(ctx):
                 result = _prewarm_figure(ctx, engine_onboardingstage.PREWARM_FIGURE[name])
         LOG.info("新手引导副本预热: %s %s", name, result)
+        if result.get("status") == "started":
+            _stage_prebuild(ctx, name, token)
     except Exception:  # noqa: BLE001 —— 热身是旁路：失败了第一次渲染照常冷启动
         LOG.info("新手引导副本预热失败（已忽略）", exc_info=True)
 
 
-def _start_stage_warm_up(ctx, name: str) -> None:
+def _stage_prebuild(ctx, name: str, token: str) -> None:
+    """副本那张图的会话取好之后，接着把脚本 build 一次（随包示例是我们自己的脚本，不是用户的）：前端进精修站后的第一次渲染
+    就不再是数秒的冷启动，而是几十毫秒的热渲染。副本在这期间被关掉（不在登记表里 / 会话被收）只记日志，第一次渲染照常冷启动。"""
+    flight = engine_prewarm.PREWARM.in_flight()
+    if flight is not None and flight[0] and engine_onboardingstage.is_stage_path(flight[0][0]):
+        flight[1].join(_STAGE_PREWARM_JOIN_S)
+    with _STAGE_LOCK:
+        if token not in _STAGE_COPIES:
+            return
+    t0 = time.perf_counter()
+    with bound_project(ctx), engine_pool.acquire_purpose(engine_pool.PURPOSE_PREWARM):
+        worker, _stem = _engine_worker(engine_onboardingstage.PREWARM_FIGURE[name])
+        if worker.built:
+            return
+        worker.ensure_built()
+    LOG.info("新手引导副本预构建: %s %dms", name, round((time.perf_counter() - t0) * 1000))
+
+
+def _start_stage_warm_up(ctx, name: str, token: str) -> None:
     threading.Thread(
         target=_stage_warm_up,
-        args=(ctx, name, _STAGE_GEN[0]),
+        args=(ctx, name, token),
         daemon=True,
         name="tavotto-stage-warm",
     ).start()
@@ -10789,32 +10839,56 @@ def _settle_stage_prewarm(paths: list[str]) -> None:
     engine_prewarm.PREWARM.forget(lambda key: engine_onboardingstage.is_stage_path(key[0]))
 
 
+def _close_stage_project(path: Path, pid: str) -> bool:
+    """关掉一份副本项目、清它的派生物与副本自己的项目设置（含环境决定）、删它的目录（别的活着的进程的副本不动）。
+    回关掉了没有。调用方持 `_STAGE_LOCK`。"""
+    _settle_stage_prewarm([str(path)])
+    closed = bool(close_project(pid))
+    _purge_stage_project_data(pid)
+    engine_projectenv.forget(path)
+    engine_config.drop_project_settings(str(path))
+    engine_onboardingstage.remove_copy(path)
+    return closed
+
+
+def _close_stage_copy(token: str) -> bool:
+    """按登记表关掉短 id `token` 那一份副本；登记表里没有（已关 / 已回收 / 从来不是）→ 什么都不做、回 False。调用方持 `_STAGE_LOCK`。"""
+    entry = _STAGE_COPIES.pop(token, None)
+    if entry is None:
+        return False
+    return _close_stage_project(Path(entry["path"]), entry["pid"])
+
+
 def _close_stage_copies() -> int:
-    """关掉全部引导副本项目、清它们的派生物与副本自己的项目设置（含环境决定）、删副本目录（别的活着的进程的副本不动）。
-    回关掉的项目数。调用方持 `_STAGE_LOCK`。"""
-    _STAGE_GEN[0] += 1
-    ctxs = _stage_ctxs()
-    _settle_stage_prewarm([str(c.path) for c in ctxs])
-    closed = 0
-    for ctx in ctxs:
-        if close_project(ctx.id):
+    """关掉本进程开着的全部引导副本（登记表里的，加上路径在 `onboarding_stage/` 下却不在表里的）。回关掉的项目数。
+    调用方持 `_STAGE_LOCK`。"""
+    closed = sum(1 for token in list(_STAGE_COPIES) if _close_stage_copy(token))
+    for ctx in _stage_ctxs():
+        if _close_stage_project(Path(ctx.path), ctx.id):
             closed += 1
-        _purge_stage_project_data(ctx.id)
-        engine_projectenv.forget(ctx.path)
-        engine_config.drop_project_settings(str(ctx.path))
     engine_onboardingstage.remove_copies()
     return closed
 
 
-def _sweep_onboarding_stage() -> None:
-    """启动清扫：上一个进程被杀 / 崩溃留下的副本目录（属主已不在的）删掉。永不抛、不挡启动。
+def _reclaim_stage_copies() -> None:
+    """开新副本之前：很久没有任何请求的副本（刷新 / 崩溃留下的孤儿）清掉；还到上限的，回收最久没动的那份。调用方持 `_STAGE_LOCK`。"""
+    now = time.monotonic()
+    for token, entry in list(_STAGE_COPIES.items()):
+        if now - entry["used"] > _STAGE_IDLE_S:
+            LOG.info("新手引导副本闲置太久，清掉: %s", entry["template"])
+            _close_stage_copy(token)
+    while len(_STAGE_COPIES) >= _STAGE_MAX_COPIES:
+        oldest = min(_STAGE_COPIES, key=lambda t: _STAGE_COPIES[t]["used"])
+        LOG.info("新手引导副本到上限，回收最久没动的那份: %s", _STAGE_COPIES[oldest]["template"])
+        _close_stage_copy(oldest)
 
-    派生物按固定的项目 id 清：副本位置固定，项目 id 可由路径直接算出，不必等副本被打开。"""
+
+def _sweep_onboarding_stage() -> None:
+    """启动清扫：上一个进程被杀 / 崩溃留下的副本目录（属主已不在的）删掉，并按它们的项目 id 清派生物。永不抛、不挡启动。"""
     try:
-        # 共用数据目录的另一个 Tavotto 进程正用着引导副本：它的派生物（同一个固定 id）不动，只清无主的目录
+        # 共用数据目录的另一个 Tavotto 进程正用着引导副本：它的派生物不动，只清无主的目录
         if not engine_onboardingstage.busy():
-            for name in engine_onboardingstage.TEMPLATES:
-                copy = engine_onboardingstage.copy_path(name)
+            for copy in engine_onboardingstage.copy_paths_on_disk():
                 _purge_stage_project_data(_project_id(copy))
                 engine_config.drop_project_settings(str(copy))
         engine_onboardingstage.remove_copies()
@@ -10822,22 +10896,14 @@ def _sweep_onboarding_stage() -> None:
         LOG.warning("清理新手引导副本失败", exc_info=True)
 
 
-def _require_stage_ctx():
-    """这次请求认领的项目必须是引导副本；否则 None（端点回 403 `stage_not_copy`，绝不落到用户的项目上）。"""
-    try:
-        ctx = current_ctx()
-    except Exception:  # noqa: BLE001 —— 没开项目 / pj 指名不存在：一律当「不是副本」
-        return None
-    return ctx if engine_onboardingstage.is_stage_path(ctx.path) else None
-
-
 @app.post("/api/onboarding-stage/open")
 def api_onboarding_stage_open():
-    """把随包示例模板复制成副本并打开：`{template}` → `{project}`（`project_status`，前端用它的 id 当 pj）。
+    """把随包示例模板复制成一份新副本并打开：`{template}` → `{project, copy}`（`project` 是 `project_status`，前端用它的 id 当 pj；
+    `copy` 是这份副本的短 id，关的时候原样带回来）。
 
-    关掉之前开着的副本（「重来」= 丢弃重建）；打开不设默认项目、不进最近列表，外层窗口的当前项目、默认项目与
-    最近列表都不变。不跑脚本：脚本只在之后的渲染请求里由 worker 照常跑。别的活着的 Tavotto 进程正用着引导副本
-    → 409 `stage_busy`（前端退回离线快照）。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1` → 503 `stage_disabled`。"""
+    不关别的副本（别的引导窗口 / 标签页各用各的）；先清掉闲置太久的、到上限的回收最久没动的那份。打开不设默认项目、不进最近列表，
+    外层窗口的当前项目、默认项目与最近列表都不变。不跑脚本：后台热身会为示例图取会话并 build 一次。别的活着的 Tavotto 进程正用着
+    引导副本 → 409 `stage_busy`（前端退回离线快照）。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1` → 503 `stage_disabled`。"""
     if engine_onboardingstage.disabled():
         return _stage_error("stage_disabled")
     body = request.get_json(silent=True) or {}
@@ -10848,99 +10914,54 @@ def api_onboarding_stage_open():
             engine_onboardingstage.template_dir(name)
             if engine_onboardingstage.busy():
                 raise engine_onboardingstage.StageError("stage_busy")
-            _close_stage_copies()
-            dst = engine_onboardingstage.prepare_copy(name)
+            _reclaim_stage_copies()
+            # 上次没删干净的、属主已死的、崩溃留下的临时目录：顺手清掉（本进程开着的与别的活着的进程的不动）
+            engine_onboardingstage.remove_stale(
+                {Path(e["path"]).parent for e in _STAGE_COPIES.values()}
+            )
+            token, dst = engine_onboardingstage.prepare_copy(name)
         except engine_onboardingstage.StageError as exc:
             return _stage_error(exc.code)
         try:
             status = open_project(str(dst), make_default=False)
         except (RuntimeError, OSError):
             LOG.warning("打开新手引导副本失败", exc_info=True)
-            _close_stage_copies()
+            _close_stage_project(dst, _project_id(dst))
             return _stage_error("stage_open_failed")
-        # 副本自己的环境决定 + 为模板那张图预热：后台做，不挡这次返回；失败只记日志
+        _STAGE_COPIES[token] = {
+            "template": name,
+            "path": str(dst),
+            "pid": status["id"],
+            "used": time.monotonic(),
+        }
+        # 副本自己的环境决定 + 为模板那张图预热、build：后台做，不挡这次返回；失败只记日志
         try:
-            ctx = next(iter(_stage_ctxs()), None)  # 之前开着的副本刚被关掉，此刻只有这一份
+            with _PROJECT_LOCK:
+                ctx = PROJECTS.get(status["id"])
             if ctx is not None:
-                _start_stage_warm_up(ctx, name)
+                _start_stage_warm_up(ctx, name, token)
         except Exception:  # noqa: BLE001
             LOG.info("新手引导副本预热未能启动（已忽略）", exc_info=True)
-    resp = jsonify({"project": status})
+    resp = jsonify({"project": status, "copy": token})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
 
 @app.post("/api/onboarding-stage/close")
 def api_onboarding_stage_close():
-    """引导结束 / 离开 / 页面收起（前端 `pagehide` 用 sendBeacon 发，请求体可以为空）：关掉全部引导副本、
-    清它们的派生物、删副本目录。只动 `onboarding_stage/` 这一棵树与副本 id 名下的派生物；幂等。逃生口打开时照常可用。"""
-    with _STAGE_LOCK:
-        closed = _close_stage_copies()
-    return jsonify({"closed": closed})
+    """引导结束 / 离开 / 页面收起 / 「重来」换了新副本（前端 `pagehide` 用 sendBeacon 发）：`{copies: [短 id…]}` → 只关这几份。
 
-
-def _stage_propose(manifest):
-    """助手站的示例建议：按副本此刻的图挑一条仍然成立的示例 → 与模型输出同一份校验之后的提议 + 意见。"""
-    ex = engine_onboardingstage.pick_example(manifest)
-    todo = {k: ex[k] for k in ("label", "why", "kind", "changes")}
-    return engine_changeplan.host_proposal([todo], manifest, ex["label"])
-
-
-@app.post("/api/onboarding-stage/suggest")
-def api_onboarding_stage_suggest():
-    """助手站：对引导副本里的一张图出一份**写死的示例**建议方案（不经模型）。请求 `{id, patches, client_request_id?}`，
-    `pj` 必须指向引导副本（否则 403 `stage_not_copy`）。
-
-    与 `POST /api/change-plans`（`source: "assistant"`）同一条流水线、同一种方案：B0 出图 → 示例提议（`_stage_propose`
-    代替模型）→ 候选渲染 → 现算有效改动 → 落盘；回 202 `{plan_id, state: "running"}`，前端用
-    `GET /api/change-plans/<plan_id>` 轮询、按改图助手的方案卡显示与应用。同步拒绝的码与创建方案相同
-    （native / 没有脚本 / 这张图已有方案任务）。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1` → 503 `stage_disabled`。"""
-    if engine_onboardingstage.disabled():
-        return _stage_error("stage_disabled")
-    ctx = _require_stage_ctx()
-    if ctx is None:
-        return _stage_error("stage_not_copy")
+    短 id 只用来查已开副本登记表，查不到（已关、已回收、不认识）就当已关、静默算成功，从不按它拼路径。请求体缺了 / 不合形状 = 什么都不关
+    （孤儿靠上限回收、闲置清理与启动清扫收）。只动 `onboarding_stage/` 下那几份副本与它们项目 id 名下的派生物；幂等。逃生口打开时照常可用。"""
     body = request.get_json(force=True, silent=True)
-    if not isinstance(body, dict):
-        return _change_plan_error("invalid_change_plan")
-    rel_id, base, rid = body.get("id"), body.get("patches"), body.get("client_request_id")
-    if (
-        not isinstance(rel_id, str)
-        or not rel_id
-        or not isinstance(base, list)
-        or (
-            rid is not None
-            and not (isinstance(rid, str) and engine_changeplan.REQUEST_ID.match(rid))
-        )
-    ):
-        return _change_plan_error("invalid_change_plan")
-    if engine_patchspec.canonicalize_with_diagnostics(base)[1]:
-        return jsonify({"error": "patches 含无效条目", "code": "invalid_patches"}), 400
-    if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
-        return _change_plan_error("change_plan_native_unsupported")
-    try:
-        _engine_worker(rel_id, safe_only=True)
-    except NativeWorkerRefused:
-        return _change_plan_error("change_plan_native_unsupported")
-    except NotFound:
-        return _change_plan_error("change_plan_not_editable")
-    try:
-        task, created = engine_changeplan.begin(ctx.id, rel_id, rid)
-    except engine_changeplan.PlanFailure as exc:
-        return _change_plan_error(exc.code)
-    if created:
-        threading.Thread(
-            target=_change_plan_thread,
-            args=(ctx, task, rel_id, list(base), [], "assistant"),
-            kwargs={"propose": _stage_propose},
-            name=f"stage-example-{task.id[:8]}",
-            daemon=True,
-        ).start()
-    state = "running" if created else task.state
-    resp = jsonify({"plan_id": task.id, "state": state, "phase": task.phase})
-    resp.status_code = 202 if state == "running" else 200
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
+    copies = body.get("copies") if isinstance(body, dict) else None
+    tokens = [t for t in copies if isinstance(t, str)] if isinstance(copies, list) else []
+    closed = 0
+    with _STAGE_LOCK:
+        for token in tokens[: _STAGE_MAX_COPIES * 4]:
+            if _close_stage_copy(token):
+                closed += 1
+    return jsonify({"closed": closed})
 
 
 @app.post("/api/project/refresh")
@@ -15062,7 +15083,6 @@ def _change_plan_thread(
     intent=None,
     add_start=None,
     standard=None,
-    propose=None,
 ) -> None:
     """后台线程：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
     code, detail = "", ""
@@ -15080,7 +15100,6 @@ def _change_plan_thread(
                 intent,
                 add_start,
                 standard,
-                propose=propose,
             )
             engine_changeplan.publish(task, ctx.id, plan, before_png, after_png)
     except engine_changeplan.PlanFailure as exc:
@@ -15555,13 +15574,8 @@ def _change_plan_compute(
     intent: str | None = None,
     add_start: int | None = None,
     standard: dict | None = None,
-    propose=None,
 ):
     """渲染 B0 → 问模型 → 候选渲染 → 现算有效改动 → 方案。→ `(plan, before_png, after_png)`；失败抛 `PlanFailure`。
-
-    `propose`（给了 = 不问模型）：`propose(B0 的 manifest) → (提议, 意见)`，提议已过与模型输出同一份校验
-    （`changeplan.host_proposal`）。新手引导助手站的示例建议走这条：其余步骤（候选渲染、有效改动、warning 门、方案落盘）
-    与改图助手完全相同，**全程不发模型请求**。
 
     B0 / 候选的图与 manifest 都走**状态中立**的 `preview_png_snapshot`（应用 → 出图 → 还原）。它不回 warnings，所以另走 specfix 式的
     `override`（带 warnings）两次：`override(B0)` 取基线 warning → `override(候选)`。候选比基线**多出来**的 warning = 不出方案。
@@ -15625,22 +15639,19 @@ def _change_plan_compute(
             data_meaning = engine_figcapture.read_data_meaning(
                 getattr(state["worker"], "out_dir", None), state["stem"]
             )
-        if propose is not None:
-            proposal, comments = propose(start_man)
-        else:
-            # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
-            proposal = ec.ask_model(
-                comments,
-                start_man,
-                source if adding else ("review" if prev is not None else source),
-                previous,
-                selection,
-                previous_turn if prev is None else None,
-                "todos" if adding else intent,
-                add_start if adding else None,
-                standard,
-                data_meaning,
-            )
+        # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
+        proposal = ec.ask_model(
+            comments,
+            start_man,
+            source if adding else ("review" if prev is not None else source),
+            previous,
+            selection,
+            previous_turn if prev is None else None,
+            "todos" if adding else intent,
+            add_start if adding else None,
+            standard,
+            data_meaning,
+        )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它
         reply, todos = proposal.get("reply"), proposal.get("todos")

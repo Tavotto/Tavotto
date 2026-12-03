@@ -40,7 +40,11 @@ def test_every_entry_is_well_formed_and_ids_are_unique():
     assert len({e["id"] for e in entries}) == len(entries)
     for e in entries:
         assert set(e["match"]) <= knownissues.MATCH_KEYS
-        assert isinstance(e["match"].get("error_code"), str) and e["match"]["error_code"]
+        m = e["match"]
+        # 至少认一样东西：错误码，或 R 的闭集事实（缺 Cairo 没有失败码，ADR 0221 修订 §十二-10）
+        assert (isinstance(m.get("error_code"), str) and m["error_code"]) or "r_fact" in m, e["id"]
+        if "r_fact" in m:
+            assert m["r_fact"] in knownissues.R_FACTS, e["id"]
         for key in ("summary_zh", "summary_en"):
             assert isinstance(e[key], str) and e[key].strip()
         work = e["workaround"]
@@ -177,3 +181,209 @@ def test_system_prompt_tells_the_model_what_to_do_with_a_known_issue():
     from tavotto.engine import fixsession
 
     assert "known_issue" in fixsession.SYSTEM_PROMPT and "fixed_in" in fixsession.SYSTEM_PROMPT
+
+
+# =========================================================================== R 条目（ADR 0221 修订 §十二-4 / §十二-10）
+R_IDS = {
+    "r-install-lock-left",
+    "r-windows-non-ascii-library",
+    "r-library-not-writable",
+    "r-source-build-slow",
+    "r-cairo-needs-xquartz",
+}
+
+
+def test_the_five_r_situations_are_in_the_table():
+    assert R_IDS <= {e["id"] for e in _entries()}
+
+
+def test_r_entries_are_told_apart_by_the_r_fact_not_only_by_the_code():
+    def ids(code, facts, os_name="linux"):
+        return [
+            h["id"]
+            for h in knownissues.match(code, os_name=os_name, version="1.0.0", r_facts=facts)
+        ]
+
+    assert ids("r_install_failed", {"install_locks"}) == ["r-install-lock-left"]
+    assert ids("r_install_failed", {"library_not_writable"}) == ["r-library-not-writable"]
+    assert ids("r_install_failed", set()) == [], "只有码、没有事实：不猜是哪一种"
+    assert ids("r_install_failed", None) == []
+    assert ids("r_install_failed", {"library_path_non_ascii"}) == []
+    assert ids("r_install_failed", {"library_path_non_ascii"}, "windows") == [
+        "r-windows-non-ascii-library"
+    ]
+    assert ids("r_install_timeout", {"source_packages"}) == []
+    assert ids("r_install_timeout", {"source_packages"}, "macos") == ["r-source-build-slow"]
+    assert ids("r_install_failed", {"source_packages"}, "macos") == []
+
+
+def test_cairo_entry_needs_no_failure_code_but_does_need_the_fact():
+    hits = knownissues.match("", os_name="macos", version="1.0.0", r_facts={"cairo_unavailable"})
+    assert [h["id"] for h in hits] == ["r-cairo-needs-xquartz"]
+    assert [
+        h["id"]
+        for h in knownissues.match(
+            "r_packages_missing", os_name="macos", version="1.0.0", r_facts={"cairo_unavailable"}
+        )
+    ] == ["r-cairo-needs-xquartz"]
+    assert not knownissues.match(
+        "", os_name="linux", version="1.0.0", r_facts={"cairo_unavailable"}
+    )
+    assert not knownissues.match("", os_name="macos", version="1.0.0", r_facts=set())
+    # 没有码、也没有 R 事实：Python 那条老条目绝不因此命中
+    assert not knownissues.match("", selftest=SELFTEST, os_name="windows", version="0.21.3")
+
+
+def test_r_entries_name_tools_an_r_session_really_has():
+    from tavotto.engine.fixtools.base import R_SESSION_TOOLS
+
+    for e in _entries():
+        if e["id"] in R_IDS:
+            assert set(e["workaround"]["tools"]) <= set(R_SESSION_TOOLS), e["id"]
+            assert e.get("fixed_in") is None, "R 这边的情形不是 Tavotto 的缺陷，没有修复版本"
+
+
+def test_r_prompt_says_what_a_known_issue_without_fixed_in_means():
+    from tavotto.engine import fixsession
+
+    prompt = fixsession.R_SYSTEM_PROMPT
+    assert "known_issue" in prompt and "fixed_in" in prompt and "not a new bug" in prompt
+
+
+# --------------------------------------------------------------------------- 挂进 R 工具的结果
+from tavotto.engine import nativeggplot_setup  # noqa: E402
+from tavotto.engine.fixtools import run_tool  # noqa: E402
+from tests.test_fix_rtools import (  # noqa: E402
+    Asker,
+    FakeInstall,
+    FakeR,
+    _ctx,
+    _lock,
+    _out,
+    _r14_ctx,
+)
+
+
+def _on(monkeypatch, os_name):
+    monkeypatch.setattr(knownissues, "os_name", lambda: os_name)
+
+
+def _started_from(code):
+    return lambda: {"error": {"code": code, "message": "R said no"}}
+
+
+def test_read_r_environment_names_the_cairo_situation_first_on_a_mac(tmp_path, monkeypatch):
+    _on(monkeypatch, "macos")
+    ctx = _ctx(tmp_path, FakeR(_out("read", cairo="UNAVAILABLE")))
+    body = json.loads(run_tool(REGISTRY["read_r_environment"], ctx, {}).content)
+    assert next(iter(body)) == "known_issue", "已知问题放最前，输出被截断也不丢"
+    assert body["known_issue"]["id"] == "r-cairo-needs-xquartz"
+    assert "source_packages" in ctx.r_facts and "cairo_unavailable" in ctx.r_facts
+
+
+def test_read_r_environment_without_a_matching_situation_adds_nothing(tmp_path, monkeypatch):
+    _on(monkeypatch, "linux")
+    ctx = _ctx(tmp_path, FakeR(_out("read", cairo="UNAVAILABLE")))
+    body = json.loads(run_tool(REGISTRY["read_r_environment"], ctx, {}).content)
+    assert "known_issue" not in body
+
+
+def test_read_r_environment_uses_the_failure_the_session_started_from(tmp_path, monkeypatch):
+    _on(monkeypatch, "linux")
+    ctx = _ctx(tmp_path, FakeR(_out("read", locks=("00LOCK-ggplot2",))))
+    ctx.report = _started_from("r_install_failed")
+    body = json.loads(run_tool(REGISTRY["read_r_environment"], ctx, {}).content)
+    assert body["known_issue"]["id"] == "r-install-lock-left"
+    ctx.report = _started_from("r_packages_missing")
+    body = json.loads(run_tool(REGISTRY["read_r_environment"], ctx, {}).content)
+    assert "known_issue" not in body, "锁在、但这次不是装包失败：不硬套"
+
+
+def test_a_passing_selftest_carries_no_known_issue(tmp_path, monkeypatch):
+    _on(monkeypatch, "linux")
+    ctx = _ctx(tmp_path, FakeR(_out("selftest", cairo="OK", locks=("00LOCK-x",))))
+    ctx.report = _started_from("r_install_failed")
+    body = json.loads(run_tool(REGISTRY["run_r_selftest"], ctx, {}).content)
+    assert body["passed"] is True and "known_issue" not in body
+
+
+def test_a_failing_selftest_on_a_mac_without_cairo_names_xquartz(tmp_path, monkeypatch):
+    _on(monkeypatch, "macos")
+    ctx = _ctx(tmp_path, FakeR(_out("selftest", cairo="UNAVAILABLE")))
+    body = json.loads(run_tool(REGISTRY["run_r_selftest"], ctx, {}).content)
+    assert body["passed"] is False and body["known_issue"]["id"] == "r-cairo-needs-xquartz"
+
+
+def _failing_install(tmp_path, monkeypatch, lib, code):
+    ctx = _r14_ctx(tmp_path, monkeypatch, ask=Asker(), library=str(lib))
+    error = nativeggplot_setup.SetupError(
+        code,
+        "These R packages could not be installed: svglite",
+        {"packages": "svglite"},
+        installed=[],
+        failed=["svglite"],
+    )
+    monkeypatch.setattr(nativeggplot_setup, "install_packages", FakeInstall(lib, error=error))
+    return ctx
+
+
+def _known_in(result) -> str | None:
+    text = result.content
+    body = json.loads(text[text.index("{") :])
+    return (body.get("known_issue") or {}).get("id")
+
+
+def test_install_failure_with_a_lock_in_the_library_is_the_lock_situation(tmp_path, monkeypatch):
+    _on(monkeypatch, "linux")
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    _lock(lib)
+    ctx = _failing_install(tmp_path, monkeypatch, lib, "r_install_failed")
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert result.code == "r_install_failed" and _known_in(result) == "r-install-lock-left"
+
+
+def test_install_failure_into_a_non_ascii_library_on_windows(tmp_path, monkeypatch):
+    _on(monkeypatch, "windows")
+    lib = tmp_path / "库"
+    lib.mkdir()
+    ctx = _failing_install(tmp_path, monkeypatch, lib, "r_install_failed")
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert _known_in(result) == "r-windows-non-ascii-library"
+
+
+def test_install_timeout_on_a_source_only_mac_r_is_the_slow_build_situation(tmp_path, monkeypatch):
+    _on(monkeypatch, "macos")
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _failing_install(tmp_path, monkeypatch, lib, "r_install_timeout")
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert _known_in(result) is None, "还没探测过这个 R：说不准是不是只能源码装"
+    ctx.r_facts = frozenset({"source_packages"})
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert result.code == "r_install_timeout" and _known_in(result) == "r-source-build-slow"
+
+
+def test_install_failure_with_nothing_special_has_no_known_issue(tmp_path, monkeypatch):
+    _on(monkeypatch, "linux")
+    lib = tmp_path / "rlib"
+    lib.mkdir()
+    ctx = _failing_install(tmp_path, monkeypatch, lib, "r_install_failed")
+    result = run_tool(REGISTRY["install_r_packages"], ctx, {"packages": ["svglite"]})
+    assert result.code == "r_install_failed" and _known_in(result) is None
+
+
+def test_the_known_issue_id_lands_in_the_audit_line_and_nothing_else_does(tmp_path, monkeypatch):
+    """评测按审计统计「给了已知问题」（Codex #2550）：审计行只多一个 id，不带说明原文。"""
+    from tavotto.engine.fixtools.audit import AuditLog
+
+    _on(monkeypatch, "macos")
+    audit = AuditLog(tmp_path / "fix_audit.jsonl")
+    ctx = _ctx(tmp_path, FakeR(_out("read", cairo="UNAVAILABLE")))
+    run_tool(REGISTRY["read_r_environment"], ctx, {}, audit)
+    _on(monkeypatch, "linux")
+    run_tool(REGISTRY["read_r_environment"], ctx, {}, audit)
+    first, second = (json.loads(line) for line in audit.path.read_text("utf-8").splitlines())
+    assert first["result"]["known_issue"] == "r-cairo-needs-xquartz"
+    assert "XQuartz" not in json.dumps(first, ensure_ascii=False)
+    assert "known_issue" not in second["result"], "上一次调用的命中不串到下一次"

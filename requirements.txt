@@ -15,7 +15,7 @@ pikepdf==10.13.0.post1
 fonttools==4.65.0
 uharfbuzz==0.56.1
 pypdfium2==5.13.0
-pillow==12.3.0
+pillow==13.0.0
 truststore==0.10.4
 pynacl==1.6.2
 pycryptodomex==3.24.2

@@ -288,7 +288,9 @@ Work in this order:
 1. LOOK first. Call read_run_report (the failure code and R's own message), then read_r_environment (which Rscript, \
 which package library, which required packages are missing, leftover install locks, Cairo PDF). Use read_file, \
 list_dir, find_files, grep_files and read_logs only when they help. Do not guess. When any result has a \
-`known_issue`, it is a defect already known in Tavotto: tell the user in one plain sentence and follow its `workaround`.
+`known_issue`, it is a known situation (with `fixed_in`: a Tavotto defect fixed in that version; without it: a known \
+problem with this R setup, not a new bug): tell the user its `summary` in one plain sentence and follow its \
+`workaround`; do not call prepare_diagnostics for it.
 2. CHECK with run_r_selftest: it really loads the packages and opens the PDF device, and shows R's own error text.
 3. FIX only what the evidence shows, with the smallest change:
    - missing packages, or a package that fails to load: install_r_packages with the plain CRAN names (the user is \
@@ -570,6 +572,8 @@ class FixSession:
     #: CLI 连接用的是哪个（`codex` / `claude`）：只给匿名统计的 `provider` 用；内置循环 = ""
     cli_agent: str = ""
     done: threading.Event = field(default_factory=threading.Event)
+    #: `_settle` 已认领收尾（结论已定、正在放租约）：看门狗与循环线程只有一个能走下去
+    settling: bool = False
     #: 进度与卡住（D3）：`activity` 是最近一次工具活动；`stalled` 非空 = 现在卡住了，界面要说原因
     activity: dict | None = None
     #: 走到四步里的哪一步（`fixtools.FIX_STAGES`）与第几轮（验证没过又回去修 +1）；还没调过推进步骤的工具 = None
@@ -1050,8 +1054,9 @@ class FixSessions:
     def _settle(self, s: FixSession, failed_reason: str) -> None:
         """会话收尾：`finish` 交来了结论就采用，取消就是 cancelled，否则 failed（原因码是闭集，界面按它选一句话）。"""
         with self._lock:
-            if s.state == STATE_FINISHED:
-                return  # 已收尾（看门狗强行收尾后，卡住的循环线程迟到的那次不再改结局）
+            if s.state == STATE_FINISHED or s.settling:
+                return  # 已收尾 / 正在收尾（看门狗强行收尾后，卡住的循环线程迟到的那次不再改结局）
+            s.settling = True
             reported = s.reported
             if s.stall_code and reported is None:
                 s.outcome, s.summary, s.reason = OUTCOME_FAILED, "", s.stall_code
@@ -1064,15 +1069,22 @@ class FixSessions:
                 # AI 没调 finish 就停了（预算 / 网络 / 额度 / 认证…）：按没修好算
                 s.outcome = OUTCOME_FAILED
                 s.reason = failed_reason[:24]
-            s.state, s.card, s.pending, s.stalled = STATE_FINISHED, None, None, None
             if s.outcome in (OUTCOME_NOT_FIXED, OUTCOME_FAILED):
                 s.repair_token = self._repair_token(s)
+        # change_python 持的旧代租约：会话结束才放（之后旧代才可能被清理）。**先放再宣布结束**：看到 finished 的一方
+        # （界面、测试、下一次修复）可以认定租约已经放了——原来先宣布、隔着留痕 / 记住 / 匿名统计几次写盘才放，
+        # Windows 上写盘慢时这个窗口被看见过（合并组 run 47093845252）。放租约含清候选代的删目录，不在登记表锁里做
+        if s.ctx is not None:
+            try:
+                s.ctx.release_leases()
+            except Exception:  # noqa: BLE001 — 放租约出错也要让会话结束，不能卡在「收尾中」
+                LOG.warning("修复会话收尾时释放环境租约失败", exc_info=True)
+        with self._lock:
+            s.state, s.card, s.pending, s.stalled = STATE_FINISHED, None, None, None
             s.done.set()
         _trace_settle(s)
         _remember_fix(s)
         _emit_telemetry(s)  # 匿名统计（只闭集码；没同意 / 硬开关 = 一个字节不发；不抛不阻塞）
-        if s.ctx is not None:
-            s.ctx.release_leases()  # change_python 持的旧代租约：会话结束才放（之后旧代才可能被清理）
         self._notify(s)
 
     @staticmethod
@@ -1161,7 +1173,7 @@ class FixSessions:
             budget_expired = False
             changed = False
             with self._lock:
-                if s.state == STATE_FINISHED:
+                if s.state == STATE_FINISHED or s.settling:
                     return
                 code, detail = "", ""
                 if (
@@ -1366,6 +1378,7 @@ class FixSessions:
                         s.token
                         and _same(s.token, token)
                         and s.state != STATE_FINISHED
+                        and not s.settling
                         and not s.cancel.is_set()
                         and not s.closing.is_set()
                     ):

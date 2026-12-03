@@ -631,11 +631,31 @@
         "why": "用这份数据画出来的一种样子。"
       }
     },
+    "groupLevels": {
+      "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+      "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
+      "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
+      "group_levels_one_row_per_level": "分组列「{{column}}」有 {{levels}} 个取值，平均每个取值不足两行，更像标签或编号，未按它分组。",
+      "group_levels_large_table": "分组列「{{column}}」的取值多于 12 个；大文件暂不支持只画其中几个，未按它分组。",
+      "group_levels_merged_tables": "分组列「{{column}}」的取值多于 12 个；合并多个文件时暂不支持只画其中几个，未按它分组。",
+      "group_levels_no_values": "分组列「{{column}}」的各个取值下都没有可画的数值，未按它分组。",
+      "label": "显示",
+      "selected": "已选 {{shown}} / 共 {{total}}",
+      "listLabel": "选择要显示的取值",
+      "peak": "峰值",
+      "max": "最多 {{max}} 个",
+      "reset": "恢复默认",
+      "filter": "筛选",
+      "noMatch": "没有匹配的取值",
+      "tooLong": "名称过长，无法选择",
+      "keepOne": "至少保留 1 个"
+    },
     "reason": {
       "no_usable_table": "这个文件夹里没有能画的数据表。",
       "value_column_mixed": "数值列里混着文字（比如「<0.1」），先整理一下再画。",
       "table_not_found": "找不到你选的那张表。",
       "no_numeric_column": "这张表里没有数值列。",
+      "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
       "matrix_unsupported": "这种方阵形式的表暂时画不了。",
       "no_renderable_family": "这张表暂时没有能画的画法。",
       "all_candidates_rejected": "备选都没通过检查。",

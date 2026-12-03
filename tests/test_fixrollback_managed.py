@@ -279,6 +279,58 @@ def test_the_lease_is_released_when_the_session_ends(box, real_transaction):
     assert managedenv.generation_python(box.proj, "ga").is_file()
 
 
+def test_finished_is_only_announced_after_the_lease_is_released(box, real_transaction, monkeypatch):
+    """看到 finished 就能认定租约已放（合并组 run 47093845252 的 Windows 偶发）：收尾后面的写盘再慢，也不能先宣布结束再放租约。"""
+    import threading
+
+    old = make_generation(box.proj, "ga", active=True)
+    model_steps = [("change_python", {}), ("finish", {"outcome": "not_fixed", "summary": "x"})]
+
+    class Scripted:
+        def complete(self, **_kw):
+            if not model_steps:
+                return Turn(text="done", stop="end")
+            n, a = model_steps.pop(0)
+            return Turn(tool_calls=[ToolCall("c", n, a)], stop="tool_use")
+
+    # 把收尾后面那几步（留痕 / 记住 / 匿名统计）拖住：原来的顺序下，这段时间里 finished 已经可见、租约还挂着
+    hold = threading.Event()
+    seen: list[bool] = []
+
+    def slow_remember(sess):
+        seen.append(sess.state == fixsession.STATE_FINISHED and envlease.retained_on(old) == [])
+        hold.wait(10)
+
+    monkeypatch.setattr(fixsession, "_remember_fix", slow_remember)
+    s = fixsession.SESSIONS.start(
+        scope="pj",
+        prep_session_id="p1",
+        script="fig.py",
+        project_root=box.proj,
+        model=Scripted(),
+        audit=AuditLog(),
+        ctx_kwargs={
+            "home": box.home,
+            "case_insensitive": False,
+            "python_changer": real_changer(box, real_transaction),
+            "freezer": lambda _p: "",
+        },
+    )
+    try:
+        end = time.monotonic() + 15
+        while s.state != fixsession.STATE_FINISHED and time.monotonic() < end:
+            time.sleep(0.01)
+        assert s.state == fixsession.STATE_FINISHED
+        assert not envlease.retained_on(old), "宣布结束时租约必须已经放了"
+        assert s.done.is_set()
+    finally:
+        hold.set()
+    end = time.monotonic() + 10
+    while not seen and time.monotonic() < end:
+        time.sleep(0.01)
+    assert seen == [True]
+
+
 def test_a_failed_second_change_keeps_the_lease_an_earlier_change_needs(box, real_transaction):
     """同一会话：A → B 成功，再换一次失败，再换 B → C 成功。失败只撤销它自己新加的租约，A 的保留要留到会话收尾——
     否则第三次换代开头的 retire_unused 会删掉 A，第一步的快照就回滚不了（Codex #1383）。"""

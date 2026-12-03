@@ -17,7 +17,6 @@
   story-<路>.json 这条路两种精修写法之后各站的快照，**压紧**：`{v: 2, variants: {写法: {时刻: 树}}, pool: [...]}`——
                   序列化后不小于 `INTERN_MIN` 字节的子树（对象 / 数组 / 长字符串）按内容只存一份进 `pool`，原处写
                   `{"$stage-ref": 下标}`（池里的条目也可以引用更早的条目）。前端 `seed.ts` 的 `decodeStory` 是唯一的解码。
-  plan-<方案 id>-{before,after}.png  助手卡上那份示例方案的前后对比图
 
 脱敏：本机路径换成通用的 `/Users/you/...`，最近项目清单清空，AI 能力里的本机探测细节（搜索路径、可执行文件、登录账号）去掉、
 都当作没装；写完再扫一遍，残留任何本机路径 / 用户名 / 邮箱就失败退出。
@@ -49,7 +48,8 @@ REPLACE = [
     (STAGE_DATA_ROOT, "/Users/you/Documents"),
     (HOME, "/Users/you"),
 ]
-PY = re.compile(r"/opt/homebrew/[^\"]*python[0-9.]*")
+#: 抓取后端用的解释器：Homebrew 的，或仓库自己的虚拟环境（后端直接从工作树跑时）——一律写成通用的系统 Python
+PY = re.compile(r"(?:/opt/homebrew/[^\"]*|" + re.escape(str(ROOT)) + r"/[^\"]*?/bin/)python[0-9.]*")
 DROP_KEYS = {
     "searched",
     "executable_path",
@@ -109,6 +109,11 @@ def load_snap(path: Path) -> dict:
     if rs and isinstance(rs.get("byKey"), dict) and isinstance(rs.get("latest"), dict):
         keep = set(rs["latest"].values())
         rs["byKey"] = {k: v for k, v in rs["byKey"].items() if k in keep}
+        # 每份渲染记着它属于哪个项目（`projectId`，画布只显示正文所属项目的那份）：那是抓取窗口里的项目 id，
+        # 舞台离线时没有项目（当前项目 = null），带着它画布只出占位框。去掉 = 「当前项目自己的种子」，与舞台对得上
+        for entry in rs["byKey"].values():
+            if isinstance(entry, dict):
+                entry.pop("projectId", None)
     return snap
 
 
@@ -297,32 +302,23 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    for old in [*OUT.glob("story-*.json"), *OUT.glob("plan-*.png")]:
+    for old in OUT.glob("story-*.json"):
         old.unlink()
-    plans_root = Path(STAGE_DATA_ROOT) / "data" / "cache" / "change_plans"
-    plan_ref = re.compile(r"/api/change-plans/([0-9a-f]{12,})/(before|after)\.png")
     stories = []
     for path_code in ["script", *sorted({c["title_code"] for c in cands})]:
         shared = ("S0", "S1", "S2") if path_code == "script" else ("C", "D")
-        own = (
-            ("S3", "F", "G", "H", "I", "J")
-            if path_code == "script"
-            else ("E", "F", "G", "H", "I", "J")
-        )
+        own = ("S3", "G", "I", "J") if path_code == "script" else ("E", "G", "I", "J")
         variants = {}
-        for lab in (0, 1):
+        # 写法 0 / 1 是精修站两种改法；写法 2 存成 `skip` = 精修站跳过（图没改）
+        for lab in (0, 1, 2):
             files = {m: cap / f"snap-{path_code}-0-{m}-{theme}.json" for m in shared}
             files.update({m: cap / f"snap-{path_code}-{lab}-{m}-{theme}.json" for m in own})
             if not all(f.exists() for f in files.values()):
                 continue
             story = {m: prune_unknown(diff_against(base, load_snap(f))) for m, f in files.items()}
             st = json.dumps(story, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            for pid, which in set(plan_ref.findall(st)):
-                hits = list(plans_root.glob(f"*/{pid}/{which}.png"))
-                if hits:
-                    (OUT / f"plan-{pid}-{which}.png").write_bytes(hits[0].read_bytes())
             check_leaks(st, f"story-{path_code}-{lab}")
-            variants[str(lab)] = story
+            variants["skip" if lab == 2 else str(lab)] = story
         if variants:
             stories.append(write_story(path_code, variants))
     print(f"stories: {stories}")

@@ -103,6 +103,8 @@ class FixContext:
     #: R 修复会话（ADR 0221 修订 §十二）：`{"rscript": 绝对路径, "library": 包库目录或 None}`，由「让 AI 修复」的请求带来、
     #: 已过 `nativeggplot.resolve_rscript` / `check_library`。非 None 时会话只开放 `R_SESSION_TOOLS`；None = Python 修复会话，看不到 R 工具
     r_runtime: dict | None = None
+    #: 最近一次 R 探测算出的闭集事实（`knownissues.R_FACTS` 的子集）：装包失败时与包库现状一起认已知问题（ADR 0221 修订 §十二-10）
+    r_facts: frozenset = field(default_factory=frozenset)
     #: R 探测的执行器 `(command, timeout) -> stdout 文本 | None（超时）`；None = `nativeggplot_setup._run`。测试注入假的，绝不起真 R
     r_runner: Callable[[list[str], int], str | None] | None = None
     #: 用户主目录；测试里一律给 tmp_path 假主目录，不碰真实的

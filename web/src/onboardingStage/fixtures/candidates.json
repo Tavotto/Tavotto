@@ -2,25 +2,25 @@
  "table": "kinetics.csv",
  "candidates": [
   {
-   "id": "2112273bf202",
+   "id": "c07047f53b49",
    "title_code": "line_band",
    "why_code": "line_band",
    "error": "sd"
   },
   {
-   "id": "46a305261bf5",
+   "id": "6f23ebc4711f",
    "title_code": "scatter_fit",
    "why_code": "scatter_fit",
    "error": null
   },
   {
-   "id": "dfbb632692fb",
+   "id": "379472bd3105",
    "title_code": "points_mean",
    "why_code": "points_mean",
    "error": null
   },
   {
-   "id": "799b77e4da12",
+   "id": "015eac8b981e",
    "title_code": "box_points",
    "why_code": "box_points",
    "error": null

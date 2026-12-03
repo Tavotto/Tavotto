@@ -51,6 +51,12 @@ const RULES: Rule[] = [
     fix: 'rounded-xs(4) / rounded-sm(6) / rounded-md(8) / rounded-lg(12) / rounded-panel(16) / rounded-full',
     catches: '<div className="rounded-[5px] rounded-t-[var(--r)]" />',
     spares: '<div className="rounded-sm rounded-t-xs rounded-full rounded-panel" />',
+    exempt: {
+      '/src/components/onboarding/story/StoryOnboarding.tsx': {
+        count: 1,
+        why: '新手引导右侧舞台底板的左上角（26px，ADR 0229）：占半屏的暖色底板，最大档 panel(16) 在这个尺度下明显变硬；用户按原型点过头',
+      },
+    },
   },
   {
     name: '圆角不写内联样式（borderRadius）：同一件事只有 token 一条路',

@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { CandidateStage, useDrawingLine } from './CandidateStage'
+import { groupBasisOf } from '@/lib/dataBasis'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
@@ -118,6 +119,7 @@ export function DataDraft() {
   const previewKey = useDataFigureStore((s) => s.previewKey)
   const problem = useDataFigureStore((s) => s.problem)
   const preparedInfo = useDataFigureStore((s) => s.preparedInfo)
+  const groupLevels = useDataFigureStore((s) => s.groupLevels)
   const root = useRef<HTMLDivElement>(null)
   const st = useDataFigureStore.getState
   // 大文件：清单里的大小（> 5 MiB）、读过之后后端给的大表标记（不到 5 MiB 但行数多）任一成立
@@ -268,6 +270,9 @@ export function DataDraft() {
     )
   } else if (phase === 'nothing') {
     const first = reasons.find((r) => KNOWN_NOTHING_REASONS.includes(r))
+    // 点名的分组列被拒（取值太多 / 每个取值一行……）：原因那一句之后接上后端说的这一句（码 + 参数），不改写
+    const gb = groupLevels?.status === 'rejected' ? groupBasisOf(groupLevels) : null
+    const groupWhy = gb ? t(gb.key, gb.params) : null
     top =
       first === 'too_few_points' ? (
         // 只有一两行：说明 + 行内的「仍然绘图」（与大文件那行的「取消」同一种行内文字按钮，没有底色块 / 图标）
@@ -284,9 +289,12 @@ export function DataDraft() {
           <DataFeedbackLink />
         </p>
       ) : (
-        <Line anchor="data-studio-nothing" withFeedback>
-          {[first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic'), ...xNotes.map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column }))].join(noteJoin(i18n.language))}
-        </Line>
+        <div className="flex flex-col items-center gap-2">
+          <Line anchor="data-studio-nothing" withFeedback>
+            {[first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic'), ...xNotes.map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column }))].join(noteJoin(i18n.language))}
+          </Line>
+          {groupWhy && <p data-studio-group-levels={groupLevels!.status} className="text-sm text-ink-2">{groupWhy}</p>}
+        </div>
       )
   } else if (phase === 'cancelled') {
     top = (
@@ -312,7 +320,7 @@ export function DataDraft() {
             {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
           </p>
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} groupLevels={groupLevels} />
       </>
     )
   }

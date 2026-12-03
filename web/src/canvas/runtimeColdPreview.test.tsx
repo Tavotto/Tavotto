@@ -16,6 +16,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const previewForState = vi.fn()
+const snapshotPreview = vi.fn()
 
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof import('@/lib/api')>()
@@ -24,6 +25,7 @@ vi.mock('@/lib/api', async (orig) => {
     fetchRuntimeStatus: vi.fn(),
     fetchRuntimeAssets: vi.fn(),
     fetchRuntimePreviewForState: (id: string, patches: unknown[]) => previewForState(id, patches),
+    fetchFigureSnapshotPreview: (id: string, patches: unknown[]) => snapshotPreview(id, patches),
   }
 })
 
@@ -82,6 +84,7 @@ const img = () => host.querySelector('img') as HTMLImageElement | null
 
 beforeEach(() => {
   previewForState.mockReset()
+  snapshotPreview.mockReset()
   let n = 0
   URL.createObjectURL = vi.fn(() => `blob:mock/${++n}`)
   URL.revokeObjectURL = vi.fn()
@@ -183,6 +186,37 @@ describe('runtime 面板自己这版没画过时不拿同文件另一版的 SVG 
   it('cache 里没有这个状态的图 → 仍显示手边能给的，但必须出「近似预览」', async () => {
     previewForState.mockResolvedValue({ blob: new Blob(['<svg/>']), exact: false })
     await mount(panel([]))
+    expect(text()).toContain('近似预览')
+  })
+})
+
+/**
+ * 已保存的 Figure 快照挂在画布上时不出「近似预览」（1.0 宣传片走查，2026-12-03）。
+ * 缺陷：保存过的排版里，没选中的脚本图左上角一直带「近似预览」，画面其实就是这组修改的图。
+ * 根因：带 `figureSnapshot` 的面板不在图内编辑时挂的是快照（`archiveDisplay`），按状态问 cache 的那条路
+ * 此时没启用、`runtimePreview.exact` 恒为 null，`approxPreview` 的 runtime 一项却照旧拿它判。
+ *
+ * 主语：这张面板画布上挂的那张图（已保存的快照），取到了就是这个状态的图；取不到才算近似。
+ * 反证：把 `approxPreview` runtime 一项里的 `!archiveDisplay` 拿掉 → 第一条红。
+ */
+describe('runtime 面板挂着已保存的 Figure 快照', () => {
+  const SNAPSHOT = { version: 1, sourceId: FILE_ID, patchHash: 'sha256:p', receiptId: 'sha256:r', snapshotId: 's1' }
+  const saved = (overrides: unknown[]) => ({ ...panel(overrides), figureSnapshot: SNAPSHOT }) as unknown as PanelObject
+
+  it('快照取到了 → 挂它，不出「近似预览」，也不再去问 cache', async () => {
+    snapshotPreview.mockResolvedValue({ preview_source: 'figure_snapshot', figure_snapshot: SNAPSHOT, svg: '<svg/>', size_mm: [80, 60] })
+    await mount(saved(RIGHT))
+    await act(async () => {})
+    expect(snapshotPreview).toHaveBeenLastCalledWith(FILE_ID, RIGHT)
+    expect(img()?.getAttribute('src')).toMatch(/^blob:mock\//)
+    expect(previewForState).not.toHaveBeenCalled()
+    expect(text()).not.toContain('近似预览')
+  })
+
+  it('快照取不到 → 出「近似预览」', async () => {
+    snapshotPreview.mockRejectedValue(new Error('gone'))
+    await mount(saved(RIGHT))
+    await act(async () => {})
     expect(text()).toContain('近似预览')
   })
 })

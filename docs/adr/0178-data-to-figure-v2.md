@@ -939,3 +939,30 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 **对推荐考卷的影响**（`scripts/dev/data_figure_bench.py --suite recommend --arm rules`，41 条）：改前后输出逐行相同，第一名命中 30/41 → 30/41，任一备选命中、违规推荐 / 出现数都不变；`recommend_cases.json` / `roles_cases.json` 的答案、各类最少点数阈值一个字没改。新增用例：`tests/test_ai_data_x_constant.py`、`tests/test_ai_data_few_points.py`、前端 `web/src/components/datastudio/dataFewPoints.test.tsx`。
 
 **没做**：趋势图的新码（已有 `trend_too_few_x`）；「横轴只落在 y 缺失的行上」的细判；按「去掉缺失后实际能画的点」算点数（口径是整表行数，见上）；行内按钮的真页面截图 / 真机评审（交维护者看）。
+**补充（2026-12-04，Codex 在 #2526 合入后指出）：按真画出来的点再判一次。** 整列判据漏掉一种情形：横轴列整表有好几个取值，但别的取值所在的行纵轴都缺失，横纵配对后画出来的点仍全落在同一个横坐标上。`_value_problems` 对关系图按「横轴与纵轴同一行都是有限数值」的行再数一次不同的横坐标（多条纵轴把各条的点并起来），只有 1 个就同样报 `x_single_valued`；整列就是常数的不重复报。只收紧。边界：这一步要行数据，大表（只有扫描摘要）仍只按整列判；被拦之后这张表若没有别的可画备选，如实给出「画不出」与原因，不改去猜别的横轴。用例 `tests/test_ai_data_x_drawn_points.py`。
+
+
+## 修订（2026-12-03）：分组水平很多时按子集画，用户可选（`ai_data_figure.many_levels` / `level_stats` / `apply_group_keep`、`FigureRecipe.keep_column` / `keep_levels`、`answers.group_keep`、响应 `group_levels`）
+
+**起因**：一张合成的长表（`step, species, molecule_count`：100 步 × 17 个物种，每个物种一条随步数变化的曲线）被点名按 `species` 分组时，`ai_data_figure.MAX_GROUP_LEVELS`（12）让这一列连水平名都没记住，`suggested_answers` 把分组静默丢掉，17 个物种混成一条带状图，响应里没有任何说明；9–12 个水平的分组列则被 `group_limit_exceeded`（颜色上限 8）剔掉趋势 / 关系 / ECDF，只剩把它当类别横轴的比较图，说明里不指出是哪一列、几个水平。违反的准则：G-021（颜色约 8 种）、G-055（没画的要说清）、G-029。
+
+**维护者的要求与已批的缺省**（2026-12-02）：「物种太多，理应要能够选择具体分析哪些物种，而不能全部丢弃」；分两步——① 分组被丢时明确说明；② 仍按该列分组，**默认画峰值最大的前 8 个**，界面写明「共 N 个，显示峰值最高的 8 个」并提供可多选的一行（控件在后续的前端 PR）。两个 `MAX_GROUP_LEVELS` 的数值不改：8 仍是**一张图上同时出现的分组数**上限；12 那个只是「规则自己认分组列」的界线。
+
+**口径**
+1. 被点名才启用。`DataSummary.many`（`many_levels`，唯一实现）：文字列、没有 NaN、13–200 个水平（`MAX_MANY_LEVELS`）、平均每个水平至少 2 行（物种 / 菌株 / 样品名有重复；样品编号 / 文件名每个水平一行 → 不算）。「点名」= `answers.group` 或整理建议的 `group`；规则自己默认选分组时仍只看 `groups`（≤ 12 个水平）且受 8 的上限，**规则永远不主动拿 > 8 个水平的列分组**。9–12 个水平的分组列被点名且水平数 > 8 时走同一机制；没点名与改动前逐字相同（仍是 `group_limit_exceeded`，`dropped[]` 多带 `params`）。
+2. 峰值（`adf.level_stats`，父进程里唯一的一处）：该水平在 y（多个 y 取第一条）上的最大**有限**数值；排序 峰值降序 → 行数降序 → 水平名 `casefold` → 原样字符串；全是负数就比最大值；没有任何有限值的水平 `peak = null`、排最后、不进缺省选中。缺省选中 `min(8, 有峰值且名字合格的水平数)`（名字合格 = 1–40 个字符、无控制字符，`keep_name_ok`：水平名要写进配方、脚本字面量与 4096 字符上限的来源注释）。选中的水平按缺省顺序进配方，不按点选顺序（颜色与图例因此可复现）。
+3. 不能按分组也不能按子集画的点名列，响应如实说明（`group_levels.status = "rejected"`）：`too_many_levels`（> 200）、`one_row_per_level`（平均不足 2 行）、`large_table`、`merged_tables`、`no_values`。
+
+**入参与配方**：`answers.group_keep: [水平名…]`（1–8 个、互不相同；形状错、列不是「水平很多的分组列」、水平不在列里 → `propose_input_invalid`，`params.key = "group_keep"`，不带水平名）；`group_keep` 不算接管列角色，进幂等键。`FigureRecipe.keep_column` + `keep_levels`（成对；`validate_recipe` 的 `keep_problems`：新码 `group_keep_invalid`，`detail` 是闭集 `pair` / `exclusive` / `not_a_group` / `role` / `count` / `duplicate` / `name` / `unknown_level`；大表走既有的 `mark_not_allowed`）。该列在配方里做 `group` 或比较类的 `x` 都按子集画。校验里分组列的水平数换成保留的个数（`subset_view`），取值规则只看保留的行。
+
+**同源对**：读表后的一步行过滤只有一份实现，运行时函数 `adf.apply_group_keep`（进公共模块；脚本读表后调用，`recipe_mod.with_cells_applied` 的最后一步——校验、期望指纹、拟合报告、依据——都经它；`levels_kept` 同步裁 `row_numbers` / `row_sources`）。脚本里是显式的 `KEEP_COLUMN = '…'` / `KEEP = [...]` 字面量（可读、可自己改，脚本仍可脱离 Tavotto 独立运行）。公共模块多了一个函数，文件名哈希换了（`PINNED_RUNTIME_NAME` 同步）；分组 ≤ 8 个水平的响应与脚本文本除这个模块名之外逐字不变。
+
+**没画的行**：`unplotted_rows` 吃**未过滤**的表，未被选中的水平的行逐行记 `group_not_selected`（分组格为空的行仍记 `group_empty`；该原因优先于横轴 / 纵轴的问题，因为这一行不管别的格怎样都不画）。`unplotted_unmet`（`goal.rows_plotted`）不计它（已如实说明的选择，不让任务变成「部分完成」，与 `y_missing` 同待遇）；`facts.skipped_unselected` 只在有子集时出现。
+
+**响应**：顶层 `group_levels`（候选与 `nothing` 都有，仅当分组列水平数 > 8 或被点名却被拒时才有）——`column`、`status`、`mode`（`default` / `chosen`）、`total`、`shown`、`max_shown`、`truncated`、`keep`、`levels[{name, rows, peak, selectable}]`（全部水平，按缺省顺序）、`basis{code, params}`（`group_subset_peak` / `group_subset_chosen`，或 `group_levels_<原因>`；文案在 `ai:dataFigureV2.groupLevels.*`）；每张用到子集的备选 `items[].values.group_keep`。`dropped[]` 里的 `group_limit_exceeded` 多带 `params {column, levels, max}`。`roles.options.group` 列出「水平很多的分组列」，右栏才选得到它。
+
+**图里不写字**（接 2026-11-17 修订）：「共 N 个，显示峰值最高的 8 个」是 `basis` 码 + 参数，由界面写在图下（右栏 / 图的说明区），不画进图本身；这一句是**画了什么**的说明，不是「画完提示少画了几行」。
+
+**隐私**：水平名是用户的数据，只在本机响应与候选会话内存里；日志、遥测、任务历史库一律不写（`tests/test_ai_data_group_subset.py` 埋哨兵水平名并走完提交核对）。「读懂数据」外发的摘要一个字不变：`many` 不进 `to_dict`、不进提示，水平清单由 `level_stats` 在 `default_candidates` 里另算，与那「每列最多 20 条文字样本」不是同一个数据来源；测试用假传输比对有 / 无该事实的请求体逐字相同。
+
+**未做**：前端控件（后续 PR）；大表的子集（要在 `_scan_summary` 为候选分组列收集水平与峰值、`reduce_file` 支持行过滤并与概览对账，另立一对同源）；规则 / 模型自己默认选 > 8 个水平的列分组（`ai_data_roles` 判 `group` 的列仍只收 ≤ 12 个水平的）；合画。规则臂 bench（`--suite recommend --arm rules`）改前改后逐行相同。

@@ -785,6 +785,7 @@ function StatusLine({
   return (
     <span
       aria-live="polite"
+      data-script-note=""
       title={title}
       className={cn(
         'flex min-w-0 max-w-[55%] shrink items-center truncate type-meta',

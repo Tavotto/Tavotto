@@ -304,6 +304,7 @@ def run_tool(
             sandbox=ctx.call_meta.get("sandbox"),
             command_tier=ctx.call_meta.get("command_tier"),
             attempt=ctx.call_meta.get("attempt"),
+            known_issue=ctx.call_meta.get("known_issue"),
         )
     return result
 

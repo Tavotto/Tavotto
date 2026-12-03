@@ -90,16 +90,8 @@ nav:has([data-rail]) [data-rail],
   display: none;
 }
 
-/* 助手建议卡卡头的「来自插件」：舞台里的示例方案不来自任何插件，这一小段连同前面的分隔点不出现（只在舞台里） */
-[data-suggestion-from-agent],
-span:has(+ [data-suggestion-from-agent]) {
-  display: none !important;
-}
-
-/* 助手那一站起（助手 / 连接 AI / 导出）：精修时选中元素留下的浮动格式条和这几步无关、又很抢眼，舞台里不画（只在舞台里） */
-:root[data-stage-moment='F'] [data-context-bar],
+/* 导出那一站起：精修时选中元素留下的浮动格式条和这几步无关、又很抢眼，舞台里不画（只在舞台里） */
 :root[data-stage-moment='G'] [data-context-bar],
-:root[data-stage-moment='H'] [data-context-bar],
 :root[data-stage-moment='I'] [data-context-bar],
 :root[data-stage-moment='J'] [data-context-bar] {
   display: none !important;
@@ -119,6 +111,38 @@ span:has(+ [data-suggestion-from-agent]) {
   display: none !important;
 }
 
+/* 数据站（moment 0 / A，12-03 晚减量）：画布这时是空的，标尺和空网格只是背景，压淡（浅色同样压；深色下面另有更低的一档） */
+:root[data-stage-moment='0'] [data-ruler],
+:root[data-stage-moment='A'] [data-ruler] {
+  opacity: 0.35;
+}
+:root[data-stage-moment='0'] [data-canvas-stage],
+:root[data-stage-moment='A'] [data-canvas-stage] {
+  opacity: 0.55;
+}
+
+/* 脚本路「打开并运行」那一站（moment S0）：素材抽屉里只留那份绘图脚本——「工具与配置脚本」一组、「没跑过」标签、
+   「项目里还没有图」那一行与它上面空着的「图」区头都不画（只在舞台里） */
+:root[data-stage-moment='S0'] section:has(> [data-script-group='infra']),
+:root[data-stage-moment='S0'] [data-script-note],
+:root[data-stage-moment='S0'] [data-asset-empty],
+:root[data-stage-moment='S0'] [data-asset-section-toggle='asset-figures-section'] {
+  display: none !important;
+}
+
+/* 数据路精修（moment C / D / E）：右栏只有「内容」那一行是这一步要用的，其余各行、「更多」「源文件」压淡（只压最外一层的行，不叠两层） */
+:root:is([data-stage-moment='C'], [data-stage-moment='D'], [data-stage-moment='E'])
+  [data-inspector-panel]
+  :is([data-row-grid], [data-prop]):not([data-prop='text']):not([data-prop='text'] *):not(:is([data-row-grid], [data-prop]) *),
+:root:is([data-stage-moment='C'], [data-stage-moment='D'], [data-stage-moment='E']) [data-inspector-panel] :is([data-summary-rows], [data-source-advanced]) {
+  opacity: 0.35;
+}
+
+/* 导出站（moment I / J）：这一步只关心「导出」按钮与结果；「检查」一组与「高级」压淡 */
+:root:is([data-stage-moment='I'], [data-stage-moment='J']) :is([data-export-group='checks'], [data-export-advanced]:not([data-export-group='checks'] *)) {
+  opacity: 0.35;
+}
+
 /* 深色下第 1 站：画布上那一整块空白纸面太刺眼，这一刻适度压淡（只在舞台里） */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light'])[data-stage-moment='0'] [data-canvas-stage],
@@ -133,9 +157,22 @@ span:has(+ [data-suggestion-from-agent]) {
   opacity: 0.42;
 }
 
-/* 助手站示例演示：打字那一拍还没「发出去」，右栏里上一遍（或快照里）的建议卡先不出现 */
-:root[data-stage-demo='typing'] [data-change-plan-card] {
-  visibility: hidden;
+/* 出图站（moment B，12-03 晚减量）：一眼只看「选中的那张大图 + 下面一排备选图」。这张图的说明句、依据、为什么不是这张、缩减说明、
+   变体行与下方的数据条都不画；「创建可编辑图」在这一站不是主角，压淡（按下「使用此图」那一拍它是指示目标，恢复）；
+   左轨、顶栏、标签行已在镜头外，标签行再压淡一层兜底。只在舞台里，产品组件不动 */
+:root[data-stage-moment='B'] [data-candidate-why],
+:root[data-stage-moment='B'] [data-candidate-basis],
+:root[data-stage-moment='B'] [data-candidate-whynot],
+:root[data-stage-moment='B'] [data-candidate-reduced],
+:root[data-stage-moment='B'] [data-candidate-variant],
+:root[data-stage-moment='B'] [data-data-strip] {
+  display: none !important;
+}
+:root[data-stage-moment='B'] [data-canvas-tabs] {
+  opacity: 0.35;
+}
+:root[data-stage-moment='B']:not([data-stage-pressing='1']) [data-candidate-create] {
+  opacity: 0.35;
 }
 
 /* 只看不点的时刻：真组件的悬停 / 聚焦提示气泡一律不画（镜头边上会露出被裁掉的半个气泡） */

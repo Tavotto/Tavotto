@@ -4922,19 +4922,28 @@ export async function createChangePlan(body: CreateChangePlanBody): Promise<Chan
 }
 
 /**
- * 新手引导助手站的示例建议（ADR 0229 §3a，`POST /api/onboarding-stage/suggest`）：只对引导的示例副本（当前认领的项目必须是它），
- * 后端写死一条示例、走改图助手同一条方案流水线，**不经模型**。回包与 `createChangePlan` 同形，之后用 `getChangePlan` 轮询。
+ * 新手引导结束 / 离开时关掉并删掉引导的示例副本（ADR 0229 §3a，`POST /api/onboarding-stage/close`）：只关 `copies` 点名的那几份
+ * （舞台报上来的副本短 id；几个引导窗口 / 标签页各用各的副本，不关别人的）。没有要关的就不发。副本与用户的项目无关，
+ * 不带项目头；不等结果、失败静默（后端启动时还会再清扫一次）。
  */
-export async function createOnboardingExample(body: { id: string; patches: unknown[]; client_request_id?: string }): Promise<ChangePlanTask> {
-  const out = await changePlanFetch('/api/onboarding-stage/suggest', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
-    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+const ONBOARDING_STAGE_CLOSE = '/api/onboarding-stage/close'
+export function closeOnboardingStage(copies: readonly string[]): void {
+  if (!copies.length) return
+  try {
+    void fetch(ONBOARDING_STAGE_CLOSE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copies }) }).catch(() => undefined)
+  } catch {
+    /* 没有 fetch 的环境：交给后端启动清扫 */
   }
-  return out as unknown as ChangePlanTask
+}
+
+/** 页面卸载（`pagehide`）时尽力关一次副本：卸载中的页面只能用 `sendBeacon`，发不出去就算了 */
+export function closeOnboardingStageOnUnload(copies: readonly string[]): void {
+  if (!copies.length) return
+  try {
+    navigator.sendBeacon?.(ONBOARDING_STAGE_CLOSE, new Blob([JSON.stringify({ copies })], { type: 'application/json' }))
+  } catch {
+    /* 同上 */
+  }
 }
 
 /**
@@ -6767,6 +6776,43 @@ export interface AiDataSeriesFacts {
   series: { y: string; n: number; x_values: number; err_drawn?: number; err_missing?: number }[]
 }
 
+/** 分组列的水平很多时的说明（`group_levels`，ADR 0178 修订 2026-12-03）：`subset` = 按子集画（默认峰值最高的前 8 个，用户可改选）；`rejected` = 点名的分组列没法按分组也没法按子集画。
+ *  `basis` 是码 + 参数，句子由界面按 `ai:dataFigureV2.groupLevels.<code>` 翻译（后端不写自然语言） */
+export interface AiDataGroupLevel {
+  name: string
+  rows: number
+  /** 该水平在 y 上的最大有限值；没有任何有限值 = null */
+  peak: number | null
+  /** 名字不合格（过长 / 含控制字符）= false：显示出来，但不能选 */
+  selectable: boolean
+}
+export interface AiDataGroupLevelsSubset {
+  column: string
+  status: 'subset'
+  /** `default` = 峰值最高的前几个；`chosen` = 用户选的（`basis.code` 为 `group_subset_chosen`） */
+  mode: 'default' | 'chosen'
+  total: number
+  shown: number
+  max_shown: number
+  truncated: boolean
+  /** 这次画的水平（按缺省顺序） */
+  keep: string[]
+  /** 全部水平，按缺省顺序（峰值降序 → 行数降序 → 名字） */
+  levels: AiDataGroupLevel[]
+  basis: { code: string; params: Record<string, string | number | null> }
+}
+export interface AiDataGroupLevelsRejected {
+  column: string
+  status: 'rejected'
+  reason: 'too_many_levels' | 'one_row_per_level' | 'large_table' | 'merged_tables' | 'no_values'
+  /** 水平数（实测：是一个数，不是清单；大表上是下限 13 且 `levels_exact` 为 false） */
+  levels: number | null
+  levels_exact?: boolean
+  max: number
+  basis: { code: string; params: Record<string, string | number | null> }
+}
+export type AiDataGroupLevels = AiDataGroupLevelsSubset | AiDataGroupLevelsRejected
+
 /** 懒模式（`render: "lazy"`）响应里说清这次用了什么：列角色与每个角色可换成的列 */
 export interface AiDataRoles {
   x: string | null
@@ -6805,6 +6851,8 @@ export interface AiDataLazyInfo {
   /** 真 = 表头后紧跟的单位行（`header_row + 1` 那一行）不是数据、已被切掉；缺失按 false */
   units_row?: boolean
   roles?: AiDataRoles | null
+  /** 被点名的分组列水平很多（> 8）或被拒绝时才有（候选与 `nothing` 都可能带）；没有 = 没这件事 */
+  group_levels?: AiDataGroupLevels | null
   defaults?: { question_code: string; answer?: Record<string, unknown> }[]
   /** 数值列里夹着文字的列：默认不画那几行（`skip`），用户可改成取数字（`extract`） */
   mixed_cells?: { column: string; non_numeric: number; rows: number; mode: 'skip' | 'extract' }[]
@@ -11118,6 +11166,7 @@ export const fetchReviewUnread = () => jsonFetch<ReviewUnread>('/api/review/unre
 export type LicenseFailureCode =
   | 'invalid_code'
   | 'device_limit'
+  | 'device_cooldown'
   | 'revoked'
   | 'expired'
   | 'price_unavailable'
@@ -11126,7 +11175,8 @@ export type LicenseFailureCode =
   | 'server'
   | 'client_error'
 
-export type LicenseState = 'none' | 'active' | 'expired' | 'revoked' | 'lapsed'
+/** `perpetual` = 买断：在线服务已到期、本地功能永久可用（ADR 0230） */
+export type LicenseState = 'none' | 'active' | 'expired' | 'revoked' | 'lapsed' | 'perpetual'
 
 export type LicenseStatus =
   | { enabled: false }
@@ -11142,6 +11192,8 @@ export type LicenseStatus =
       needs_refresh: boolean
       /** 创始会员（令牌里签了席位号）：永久身份，过期也在，吊销时没有；常规授权没有这个键 */
       founding?: { no: number; since: number; /** 刻在铭牌上的名字（只存本机；没刻 = 空串） */ name: string }
+      /** 买断（ADR 0230）：永久可用的本地功能键与维护期末（UTC 秒）；通行证没有这个键，吊销时也没有 */
+      perpetual?: { features: string[]; maint_until: number }
     }
 
 const licenseBody = (body?: unknown): RequestInit => ({
@@ -11166,7 +11218,15 @@ export const licenseCheckout = (lookupKey: string, locale: string, renew = false
  * `devices` 是这份授权的设备名额，`paid_at` / `exp` 是秒。拿不到 = 这几行不显示。
  */
 export type LicenseAccount =
-  | { ok: true; tier: { key: string; term_days: number }; devices: { used: number; limit: number }; paid_at: number; exp: number }
+  | {
+      ok: true
+      tier: { key: string; term_days: number }
+      devices: { used: number; limit: number }
+      paid_at: number
+      exp: number
+      /** 买断（`tier.key === 'perpetual'`）的维护期末，UTC 秒 */
+      maint_until?: number
+    }
   | { ok: false }
 export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license/account')
 

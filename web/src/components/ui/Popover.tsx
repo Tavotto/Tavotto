@@ -28,6 +28,10 @@ interface PopoverProps {
   arrow?: boolean
   /** 碰撞 / 翻转以这个元素的边为界（不给就是视口）：批注框不许跨出图卡的边 */
   boundary?: HTMLElement | null
+  /** 与触发器的间距（缺省 6，带尖角 8）；紧挨着下一行控件的浮层收小它 */
+  offset?: number
+  /** 追加到浮层外壳的类名（`cn` 合并，可覆盖圆角） */
+  className?: string
 }
 
 const stopAtPopover = (e: Event) => e.stopPropagation()
@@ -55,6 +59,8 @@ export function Popover({
   flush,
   arrow,
   boundary,
+  offset,
+  className,
 }: PopoverProps) {
   return (
     <RP.Root open={open} onOpenChange={onOpenChange}>
@@ -65,7 +71,7 @@ export function Popover({
           ref={keepScrollInPopover}
           align={align}
           side={side}
-          sideOffset={arrow ? 8 : 6}
+          sideOffset={offset ?? (arrow ? 8 : 6)}
           collisionBoundary={boundary ?? undefined}
           collisionPadding={boundary ? 8 : undefined}
           style={{
@@ -95,6 +101,7 @@ export function Popover({
             arrow && 'inset-ring inset-ring-border',
             'origin-[var(--radix-popover-content-transform-origin)]',
             'data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out',
+            className,
           )}
         >
           {children}

@@ -764,7 +764,8 @@ function SectionToggle({
   controls: string
 }) {
   return (
-    <h3 className="px-2 pt-1">
+    // data-asset-section-toggle：只读锚点（新手引导舞台按它隐藏空的「图」区头），不影响行为
+    <h3 className="px-2 pt-1" data-asset-section-toggle={controls}>
       <button
         type="button"
         aria-expanded={open}

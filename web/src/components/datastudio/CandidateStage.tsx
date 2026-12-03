@@ -3,10 +3,10 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '@/components/ui/Badge'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
-import { basisOf, type BasisSentence } from '@/lib/dataBasis'
-import type { AiDataPreparedInfo } from '@/lib/api'
+import { basisOf, groupBasisOf, joinBasisSentences, type BasisSentence } from '@/lib/dataBasis'
+import type { AiDataGroupLevels, AiDataPreparedInfo } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
-import { noteJoin, reducedNumbers } from '@/lib/dataFigure'
+import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
 import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
@@ -92,6 +92,7 @@ export function CandidateStage({
   onThumb,
   purposeCode,
   prepared,
+  groupLevels,
   xNotes,
 }: {
   /** 当前看图目的（响应的 `purpose.code`）：「你选的是……」那句要写它的文案 */
@@ -111,6 +112,8 @@ export function CandidateStage({
   onThumb: (id: string, ok: boolean) => void
   /** 这批候选读的是 AI 整理好的表（B 档）：「依据」那一行如实写明，来源证明的数放在它的 title 里 */
   prepared?: AiDataPreparedInfo | null
+  /** 响应的 `group_levels`：分组列水平很多时，用了子集的备选 / 被拒时的全部备选，「依据」行末尾接上它的那一句（`basis` 码 + 参数，句子在 `dataFigureV2.groupLevels.*`） */
+  groupLevels?: AiDataGroupLevels | null
   /** 点名的横轴没被采用的说明（编号列 / 只有一个取值）：接在「依据」那一行最后；没有依据的数时这一行只有它 */
   xNotes?: { column: string; why: 'id_like' | 'single_valued' }[]
 }) {
@@ -164,6 +167,9 @@ export function CandidateStage({
   const ready = thumbs[sel.id] === 'ready'
   const red = reducedOf(sel)
   const basis = basisOf(sel)
+  // 依据行末尾可以依次接多句各自成句的话（中文句号后直接连、英文空一格，`joinBasisSentences`）；后面再有新的一句只往这个数组里加
+  const groupBasis = groupBasisOf(groupLevels)
+  const groupSentence = groupBasis && (groupLevels!.status === 'rejected' || Array.isArray(sel.values?.group_keep)) ? t(groupBasis.key, groupBasis.params) : null
   // 算出来的误差线缺了哪几处：只放在整句的 title 里（最多 8 个，多了加「等」），灰字本身仍是一行
   // 只有一处时句子里已经点了名，不再用 title 重复一遍
   const missingTip = basis && basis.missingFor.length > 1
@@ -198,29 +204,34 @@ export function CandidateStage({
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column)}</p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || (xNotes?.length ?? 0) > 0) && (
+        {(basis || prepared || groupSentence || (xNotes?.length ?? 0) > 0) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
             className="mt-1 text-xs text-ink-3"
             title={[prepared ? t('dataFigureV2.prepare.facts', { read: prepared.rows_read, written: prepared.rows_written, dropped: prepared.rows_dropped }) : null, missingTip].filter(Boolean).join('\n') || undefined}
           >
-            {[
-              (basis || prepared) &&
-              t('dataFigureV2.basis.line', {
-              text: [
-                prepared ? t('dataFigureV2.prepare.basisB') : null,
-                // 旧的多 y 响应没有数可写：主句是空的，不留空段
-                basis && basis.main.length ? basis.main.map(sentenceText).join(t('dataFigureV2.basis.then')) : null,
-                // 缺误差值的位置数跟在「误差线取自哪几列」后面（先说来源、再说缺几处）；没有那半句时单独成句
-                basis?.errColumn && basis.errGap
-                  ? t('dataFigureV2.basis.errGapTail', { text: sentenceText(basis.errColumn), count: Number(basis.errGap.values.count) })
-                  : basis && (basis.errColumn ?? basis.errGap) && sentenceText((basis.errColumn ?? basis.errGap)!),
-                ...(basis ? [basis.skipped, basis.errMissing].map((b) => b && sentenceText(b)) : []),
-              ].filter((x) => x != null).join(t('dataFigureV2.basis.join')),
-              }),
-              ...(xNotes ?? []).map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column })),
-            ].filter(Boolean).join(noteJoin(i18n.language))}
+            {joinBasisSentences(
+              [
+                basis || prepared
+                  ? t('dataFigureV2.basis.line', {
+                      text: [
+                        prepared ? t('dataFigureV2.prepare.basisB') : null,
+                        // 旧的多 y 响应没有数可写：主句是空的，不留空段
+                        basis && basis.main.length ? basis.main.map(sentenceText).join(t('dataFigureV2.basis.then')) : null,
+                        // 缺误差值的位置数跟在「误差线取自哪几列」后面（先说来源、再说缺几处）；没有那半句时单独成句
+                        basis?.errColumn && basis.errGap
+                          ? t('dataFigureV2.basis.errGapTail', { text: sentenceText(basis.errColumn), count: Number(basis.errGap.values.count) })
+                          : basis && (basis.errColumn ?? basis.errGap) && sentenceText((basis.errColumn ?? basis.errGap)!),
+                        ...(basis ? [basis.skipped, basis.errMissing].map((b) => b && sentenceText(b)) : []),
+                      ].filter((x) => x != null).join(t('dataFigureV2.basis.join')),
+                    })
+                  : null,
+                ...(xNotes ?? []).map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column })),
+                groupSentence,
+              ],
+              i18n.language,
+            )}
           </p>
         )}
         {/* 为什么不是这张：只有当前预览的这张带 `why_not` 才出现，独立一行、不带开头、同样的小灰字；没有就不占位 */}

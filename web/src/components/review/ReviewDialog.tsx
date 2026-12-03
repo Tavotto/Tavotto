@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { listRowClass } from '../ui/listRow'
 import { useDocumentStore } from '@/store/documentStore'
 import { useReviewStore } from '@/store/reviewStore'
+import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import type { ReviewShareSummary } from '@/lib/api'
@@ -104,6 +105,8 @@ export function ReviewDialog() {
   useTranslation('dialogs')
   const s = useReviewStore()
   const target = s.target
+  // Pro 在线期内（带 review-plus 的有效令牌）每天 20 个（ADR 0187 §三之一）；画法跟本机令牌走，真正的计数在服务端
+  const proDaily = useLicenseStore((st) => licenseVisible(st.status) && st.status.state === 'active' && licenseHas(st.status, 'review-plus'))
   const mode = useWorkspaceStore((st) => st.mode)
   const [note, setNote] = useState('')
   const [confirmStop, setConfirmStop] = useState(false)
@@ -287,7 +290,7 @@ export function ReviewDialog() {
           <span className="flex min-w-0">{footLeft(rs('privacyFoot'))}</span>
           {retryBtn ?? (
             <span className={cn(quiet, 'shrink-0')} data-review-quota>
-              {rs('dailyNew')}
+              {rs(proDaily ? 'dailyNewPro' : 'dailyNew')}
             </span>
           )}
         </div>

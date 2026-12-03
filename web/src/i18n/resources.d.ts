@@ -654,6 +654,25 @@ export default interface Resources {
       "feedback": {
         "entry": "反馈绘图问题"
       },
+      "groupLevels": {
+        "filter": "筛选",
+        "group_levels_large_table": "分组列「{{column}}」的取值多于 12 个；大文件暂不支持只画其中几个，未按它分组。",
+        "group_levels_merged_tables": "分组列「{{column}}」的取值多于 12 个；合并多个文件时暂不支持只画其中几个，未按它分组。",
+        "group_levels_no_values": "分组列「{{column}}」的各个取值下都没有可画的数值，未按它分组。",
+        "group_levels_one_row_per_level": "分组列「{{column}}」有 {{levels}} 个取值，平均每个取值不足两行，更像标签或编号，未按它分组。",
+        "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
+        "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
+        "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+        "keepOne": "至少保留 1 个",
+        "label": "显示",
+        "listLabel": "选择要显示的取值",
+        "max": "最多 {{max}} 个",
+        "noMatch": "没有匹配的取值",
+        "peak": "峰值",
+        "reset": "恢复默认",
+        "selected": "已选 {{shown}} / 共 {{total}}",
+        "tooLong": "名称过长，无法选择"
+      },
       "list": {
         "empty": "这个文件夹里没找到数据文件。",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
@@ -785,6 +804,7 @@ export default interface Resources {
         "data_folder_not_writable": "这个数据文件夹不让写入（只读或没有权限），没有生成。",
         "disk_full": "磁盘空间不够，没有生成。",
         "figures_dir_unusable": "tavotto_figures 不是普通文件夹，没有生成。",
+        "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
         "matrix_unsupported": "这种方阵形式的表暂时画不了。",
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
@@ -2160,6 +2180,139 @@ export default interface Resources {
         "waitLegend": "拖动图例后继续",
         "waitTitle": "调大标题字号后继续"
       },
+      "story": {
+        "assistant": {
+          "bubble": {
+            "annotate": "在图上加箭头与标注",
+            "askAdvice": "「这张图有什么可以改进的？」",
+            "askColormap": "「色图换成 viridis」",
+            "askFont": "「坐标轴标题统一为 8 pt」",
+            "askLegend": "「把图例移到左上角」",
+            "askYTitle": "「y 轴标题改为 Time (min)」",
+            "data": "分析数据并出图",
+            "edit": "按一句话改图",
+            "fix": "脚本报错时交给 AI 修复",
+            "journal": "对照期刊规范修改",
+            "legendOverlap": "修复图例遮挡",
+            "palette": "换成易区分的配色",
+            "review": "按审阅意见修改",
+            "ticksGrid": "调整刻度与网格",
+            "understand": "读懂数据表各列",
+            "unify": "统一全图字体与线宽"
+          },
+          "lead": "接入自己的 AI。"
+        },
+        "back": "返回",
+        "connect": {
+          "change": "更换",
+          "connectedLine": "已连接 {{name}}",
+          "later": "稍后",
+          "pro": "没有 AI：用 {{product}} Agent（高级版）",
+          "proHint": "输入激活码以激活高级版；没有激活码时可先购买。",
+          "proTitle": "{{product}} Agent（高级版）"
+        },
+        "continue": "继续",
+        "data": {
+          "lead": "请先选择已有的材料。",
+          "optData": "只有数据，还没有图",
+          "optScript": "已有绘图脚本，需要精修"
+        },
+        "export": {
+          "lead": "导出投稿所需的文件。",
+          "run": "导出",
+          "where": "导出入口位于右上角的「导出」按钮。",
+          "whereNarrow": "正式使用时，导出入口位于工作台右上角。"
+        },
+        "figure": {
+          "lead": "选择一种画法。",
+          "use": "使用此图"
+        },
+        "finish": {
+          "doneConnect": "已连接 {{name}}",
+          "doneData": "读入 {{name}}",
+          "doneExport": "导出 PDF 与 PNG",
+          "doneFigure": "选定画法：{{name}}",
+          "doneLegend": "图例移至{{spot}}",
+          "doneScript": "打开并运行 {{name}}",
+          "doneYlabel": "纵轴标题改为 {{text}}",
+          "lead": "示例已完成。",
+          "primaryData": "选择数据文件夹",
+          "primaryReturn": "回到{{name}}",
+          "primaryScript": "导入我的脚本",
+          "restData": "接下来请使用自己的数据。",
+          "restScript": "接下来请导入自己的脚本。"
+        },
+        "legend": {
+          "lead": "图例遮挡了数据曲线。",
+          "opt0": "右下角",
+          "opt0Hint": "坐标区内右下方的空白处",
+          "opt1": "下方居中",
+          "opt1Hint": "坐标区内下方中部的空白处",
+          "rest": "请为图例选择一个不遮挡数据的位置。"
+        },
+        "live": {
+          "answer": "可直接使用",
+          "copied": "已复制",
+          "copy": "复制",
+          "dataDone": "已改为「{{text}}」。",
+          "dataDoneLead": "纵轴标题已补全单位。",
+          "dataLead": "纵轴标题缺少单位。",
+          "dataPick": "请先在图上点选纵轴标题。",
+          "dataPickNarrow": "正式使用时，在图中选中纵轴标题并改为下列写法即可。",
+          "dataRender": "正在按新的标题重画。",
+          "dataStill": "检查仍提示纵轴标题缺少单位，请改成下面的写法。",
+          "dataType": "请将下列写法粘贴至右栏「内容」框。",
+          "exportDone": "已导出到示例项目的 export 文件夹。",
+          "exportRunning": "正在导出。",
+          "legendMoved": "图例已移开",
+          "lostExited": "已退出图内编辑，请双击图重新进入。",
+          "lostTool": "请先在画布下方工具条里切回「选择」工具。",
+          "scriptDoneLead": "图例已移开。",
+          "scriptLead": "图例遮挡了数据曲线。",
+          "scriptMove": "请把图例拖到右下角的空白处。",
+          "scriptMoveNarrow": "正式使用时，将图例拖至右下角空白处即可。",
+          "scriptRender": "正在按新的位置重画。",
+          "scriptStill": "图例仍压住曲线，请拖到右下角的空白处。"
+        },
+        "note": {
+          "doneNote": "添加文字说明「{{text}}」",
+          "lead": "为这张图加一处文字说明。",
+          "phaseDone": "已添加「{{text}}」，可在右侧继续修改。",
+          "phasePlace": "再在图上点一下要放文字的位置。",
+          "phaseTool": "请先点画布下方工具条里的「T」。",
+          "phaseToolNarrow": "正式使用时，用画布下方工具条里的「T」即可添加。",
+          "phaseType": "在右侧「文字」框里输入说明，例如 n = 3。",
+          "redo": "重来",
+          "skipStep": "跳过这一步"
+        },
+        "open": {
+          "lead": "脚本已运行，图已显示在画布上。",
+          "leadNarrow": "脚本已运行，图已生成。",
+          "rest": "此后的修改保存在排版中，不改动原脚本。"
+        },
+        "routeLabel": "从数据到投稿的五站",
+        "script": {
+          "lead": "Tavotto 已在项目中找到绘图脚本。",
+          "rest": "打开并运行后，图会显示在画布上。",
+          "restNarrow": "打开并运行后，即可在工作台中编辑这张图。",
+          "run": "打开并运行"
+        },
+        "skipAll": "跳过，直接进入工作台",
+        "skipAllDone": "直接进入工作台",
+        "start": {
+          "scriptOnlyLead": "这份示例从一个绘图脚本开始。",
+          "scriptOnlyRest": "后续每一步都围绕它画出的那张图展开，直到可以投稿。"
+        },
+        "station": {
+          "assistant": "助手",
+          "data": "数据",
+          "export": "导出",
+          "figure": "出图",
+          "open": "打开",
+          "refine": "精修",
+          "script": "脚本"
+        }
+      },
       "title": {
         "controlTip": "点 + 或输入更大的字号",
         "controlsLabel": "标题字号",
@@ -2693,6 +2846,7 @@ export default interface Resources {
     "pro": {
       "days": {
         "label": "剩余天数",
+        "onlineLabel": "在线服务剩余",
         "value": "{{count}} 天"
       },
       "devices": {
@@ -2710,6 +2864,7 @@ export default interface Resources {
       },
       "tier": {
         "label": "类型",
+        "perpetual": "买断",
         "season": "投稿季通行证",
         "sprint": "冲刺月通行证",
         "team": "课题组通行证",
@@ -3057,6 +3212,7 @@ export default interface Resources {
       "copyLink": "复制链接",
       "create": "生成链接",
       "dailyNew": "每天可新建 1 个",
+      "dailyNewPro": "每天可新建 20 个",
       "failure": {
         "client_error": "没有成功，再试一次。",
         "network": "连不上审阅服务，检查网络后重试。",
@@ -3625,8 +3781,11 @@ export default interface Resources {
         },
         "starter": {
           "key": "没有订阅：填一个 API Key",
+          "keyShort": "API Key",
           "other": "其他方式",
-          "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录"
+          "otherLayered": "OpenAI、Claude 或其他接口",
+          "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
+          "subscriptionLayered": "有 ChatGPT 订阅"
         },
         "step": {
           "broken": "找到了 {{product}}，但打不开",
@@ -3805,7 +3964,7 @@ export default interface Resources {
           "saveFailed": "没能保存",
           "saved": "已保存",
           "send": "发送",
-          "sentence": "附报错和日志（可能含脚本打印的内容），不含脚本和数据",
+          "sentence": "附报错和日志（可能含脚本打印的内容），不含脚本和数据内容",
           "sentenceExtras": "附报错和日志（可能含脚本打印的内容）及你勾选的额外内容",
           "short": {
             "console": "控制台",
@@ -3938,9 +4097,11 @@ export default interface Resources {
           "retry": "再试一次"
         },
         "activated": "已激活 {{pro}}",
+        "buyoutLocal": "本地功能永久可用",
         "codeLabel": "激活码",
         "failure": {
           "client_error": "没能完成，请稍后再试",
+          "device_cooldown": "买断授权每 30 天只能更换一次电脑，等待期内无法在其他电脑上激活",
           "device_limit": "这份授权的电脑已经满了，先在另一台上解绑",
           "expired": "这份授权已经到期",
           "invalid_code": "激活码不对，核对一下再试",
@@ -3971,9 +4132,11 @@ export default interface Resources {
         "state": {
           "expired": "已于 {{date}} 到期",
           "lapsed": "需要联网确认一下授权",
+          "perpetual": "本地功能永久可用 · 在线服务已到期",
           "revoked": "这份授权已失效"
         },
         "until": "有效期至 {{date}}",
+        "untilOnline": "在线服务至 {{date}}",
         "verifying": "正在验证"
       },
       "navGroup": {
@@ -4954,6 +5117,7 @@ export default interface Resources {
       "file_locked": "文件被其他程序占用，请关闭正在打开它的程序后重试。",
       "fit_line_n_small": "点太少（不到 6 个），不画拟合线。",
       "format_failed": "无法导出该格式：{{error}}。",
+      "group_keep_invalid": "所选的分组水平有误：水平必须是该列里真有的取值，1 至 8 个，且不能重复。",
       "group_limit_exceeded": "分组太多了（最多 8 组），颜色会分不清。",
       "hist_density_n_small": "有的组数据太少（不到 10 个），不画直方图和密度曲线。",
       "image_format_mismatch": "这张图片其实是 {{actual}} 图片，只是扩展名写成了 .{{ext}}，换成真正的 {{claimed}} 文件后再运行。",
@@ -5132,6 +5296,7 @@ export default interface Resources {
       "protocol_mismatch": "渲染出了点问题，已经自动重启。再操作一次就行。",
       "publish_failed": "文件已写入，但无法移入导出目录：{{error}}。",
       "python_missing": "本机没有可用的 Python。请安装 Python 3.10 或更高版本后重试。",
+      "r_cairo_unavailable": "所选的 R 无法生成 Cairo PDF，在 Mac 上通常是缺少 XQuartz。",
       "r_install_failed": "这些 R 包没装上：{{packages}}。点「我自己装」复制命令，到 R 里装能看到具体原因。",
       "r_install_offline": "没连上 R 包镜像，检查网络后点「重试」。",
       "r_install_timeout": "还没装完（可能在编译），点「重试」接着装。",
@@ -5312,7 +5477,7 @@ export default interface Resources {
       "write_failed": "无法写入磁盘。本机副本仍在，可重试：{{reason}}",
       "write_outside_roots": "脚本想写已授权工作区之外的位置，所以这次没有运行完。请改成写到项目内，或在 Tavotto 窗口里自己运行这个脚本。",
       "x_not_usable": "指定的横轴没有采用：编号列和整列取值相同的列都不能当横轴。",
-      "x_single_valued": "横轴整列只有一个取值，点会落在一条竖线上，画不成散点图。"
+      "x_single_valued": "横轴只有一个取值，点会落在一条竖线上，画不成散点图。"
     },
     "engine": {
       "apply": "应用",
@@ -8559,6 +8724,7 @@ export default interface Resources {
       "widthPrefix": "宽 "
     },
     "palettePanel": {
+      "canvasPreviewMissed_other": "有 {{count}} 条系列在这里预览不了，选用后才看得到",
       "dropNeutral": "取消中性",
       "figures_other": "{{count}} 张图",
       "groupCount_other": "{{count}} 组",
@@ -8566,7 +8732,7 @@ export default interface Resources {
       "groupMore": "更多",
       "groups": "组",
       "intro": "选一套方案后，同名的组在每张图里用同一个颜色；之后换方案，组和颜色的对应不变。",
-      "keysHint": "↑↓ 预览 · ↵ 选用 · Esc 关闭",
+      "keysHint": "↑↓ 在画布上预览 · ↵ 选用 · Esc 还原",
       "mergeBody_other": "「{{names}}」在不同的图里写法略有不同（大小写、空格），当成同一组就用同一个颜色。",
       "mergeConfirm": "并成一组",
       "mergeInto": "并入 {{name}}",

@@ -1,6 +1,6 @@
 // 新手引导舞台（ADR 0229）的体积预算：超了就让构建失败。
 // 夹具源文件：每份 story ≤ 600 KB、JSON 合计 ≤ 2.5 MB、回放表 ≤ 20 KB、PNG 合计 ≤ 1.3 MB；
-// 构建产物：舞台入口 chunk（entry-*.js，先于隔离层同步加载的那一份）≤ 20 KB；主入口的静态导入里不得出现舞台的 chunk。
+// 开发预览页不进产物；构建产物：舞台入口 chunk（entry-*.js，先于隔离层同步加载的那一份）≤ 20 KB；主入口的静态导入里不得出现舞台的 chunk。
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -39,6 +39,11 @@ else {
   const leaked = statics.filter((f) => /^(entry|boot|story-|StageApp)/.test(f))
   if (leaked.length) errors.push(`主入口静态导入了舞台 chunk：${leaked.join(', ')}`)
 }
+
+// 新手引导的开发预览（`story-preview.html` → `src/dev/storyPreview.tsx`）只在 vite 开发服务器上：产物里不得有它
+if (readdirSync(DIST).some((f) => /^story-preview/.test(f))) errors.push('产物里有开发预览页 story-preview.html')
+if (readdirSync(assets).some((f) => f.endsWith('.js') && readFileSync(join(assets, f), 'utf8').includes('story preview is dev-only')))
+  errors.push('产物里有开发预览模块 storyPreview')
 
 if (errors.length) {
   console.error('onboarding-stage-budget: 超预算\n  ' + errors.join('\n  '))

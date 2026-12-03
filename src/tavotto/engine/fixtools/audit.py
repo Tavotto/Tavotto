@@ -84,6 +84,7 @@ class AuditLog:
         sandbox: str | None = None,
         command_tier: int | None = None,
         attempt: dict | None = None,
+        known_issue: str | None = None,
     ) -> None:
         line = {
             "ts": round(time.time(), 3),
@@ -99,6 +100,9 @@ class AuditLog:
                 "summary": str(result.get("summary") or "")[:120],
             },
         }
+        if isinstance(known_issue, str) and known_issue:
+            # 结果里给了哪条已知问题（ADR 0221 §二）：只有 `known_issues.json` 的 id
+            line["result"]["known_issue"] = known_issue[:64]
         if approved_step is not None:
             line["approved_step"] = int(approved_step)  # 名单外的包是被哪一步 propose_fix 同意的
         if snapshot:
