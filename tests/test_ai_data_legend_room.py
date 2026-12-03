@@ -251,3 +251,36 @@ def test_counter_proof_without_relief_facets_are_squashed(tmp_path):
         neutralise=True,
     )
     assert _share(m) < LEAST
+
+
+def test_a_tiny_figure_whose_top_legend_squashes_the_plot_moves_right():
+    """57 mm 宽的小图：三个条目的图例放在上方会把坐标区压到画布高度四成以下，换到右侧（画布加宽、图例在坐标区右边、不压数据）。"""
+    matplotlib = pytest.importorskip("matplotlib")
+    matplotlib.use("Agg")
+    import warnings
+
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
+
+    from tavotto.engine import ai_data_template as tpl
+
+    with plt.rc_context({"font.size": 9, "legend.fontsize": 9}), warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fig, ax = plt.subplots(figsize=(57 / 25.4, 57 / 25.4 * 0.75))
+        for k, start in enumerate((46.0, 58.0, 71.0)):
+            xs = [start + 1.2 * i for i in range(8)]
+            ax.step(xs, [(i + 1) / 8 for i in range(8)], where="post", color=f"C{k}")
+        names = ("control", "low", "high")
+        ax.legend(handles=[Patch(facecolor=f"C{k}", label=n) for k, n in enumerate(names)])
+        fig.tight_layout()
+        width = fig.get_size_inches()[0]
+        tpl.fit_fonts(fig)
+        fig.draw_without_rendering()
+        leg = ax.get_legend()
+        box = leg.get_window_extent()
+        assert fig.get_size_inches()[0] > width  # 画布加宽
+        assert box.x0 >= ax.bbox.x1 - 1 and box.x1 <= fig.bbox.x1 + 1  # 在坐标区右侧、画布内
+        assert not tpl.legend_hits_data(ax, leg)
+        assert ax.bbox.height / fig.bbox.height >= LEAST
+        assert [t.get_text() for t in leg.get_texts()] == list(names)
+        plt.close("all")

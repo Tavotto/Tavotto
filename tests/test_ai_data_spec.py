@@ -331,10 +331,9 @@ def _outside(ax):
     return ax.get_legend().get_bbox_to_anchor() is not ax.bbox
 
 
-def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data(monkeypatch):
-    # 57 mm 宽的小图里上方的图例把坐标区压到画布高度四成以下，现在会再换到右侧（`relieve_legend`，见 test_ai_data_legend_room.py）；
-    # 这条只看「图外 = 正上方」那一档的摆法与退字号，所以把换到右侧这一步关掉
-    monkeypatch.setattr(tpl, "relieve_legend", lambda fig, ax, floor=None, least=0.4: ax)
+def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data():
+    # 「图外 = 正上方」这一档要在上方图例放得下的尺寸里验（66 mm 宽：绘图区仍占画布高度 50%）；
+    # 更小的图（57 mm）上方放不下，会再换到右侧，由 test_ai_data_legend_room.py 覆盖
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
     import warnings
@@ -350,7 +349,7 @@ def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data(mo
         assert not _outside(ax) and not tpl.legend_hits_data(ax, ax.get_legend())
         assert ax.get_legend() is before  # 不压数据：原样不动
 
-        narrow, ax = _ecdf(57)
+        narrow, ax = _ecdf(66)
         tpl.fit_fonts(narrow)
         narrow.draw_without_rendering()
         leg = ax.get_legend()
@@ -360,7 +359,7 @@ def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data(mo
         assert [t.get_text() for t in leg.get_texts()] == ["control", "low", "high"]
         assert {t.get_fontsize() for t in leg.get_texts()} == {9.0}  # 没给下限：不退字号
 
-        fitted, ax = _ecdf(57)
+        fitted, ax = _ecdf(66)
         tpl.fit_fonts(fitted, 5.0)
         fitted.draw_without_rendering()
         leg = ax.get_legend()
