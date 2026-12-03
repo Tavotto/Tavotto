@@ -442,46 +442,125 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   }
 }
 
-/* 助手站右侧的气泡矩阵（AssistantBubbles）。这一站自己的底只盖在右侧：浅色保持暖纸色（右下角不偏冷），深色沉下去、气泡比底亮一度 */
+/*
+ * 助手站右侧的气泡墙（AssistantBubbles）。这一站自己的底只盖在右侧：浅色暖纸、深色沉下去；几团品牌暖色柔光缓慢漂移。
+ * 动效全部是合成层上的 transform / opacity：轨道 translate3d 的 linear infinite，柔光的漂移，进站的错落淡入。
+ * 流动的元素上不用 backdrop-filter、filter；气泡的材质（顶部高光、底部内阴影、柔和落影）用渐变与阴影画，栅格化一次后只平移。
+ */
 [data-story] {
-  --bubble-bg-a: #f3e8da;
-  --bubble-bg-b: #efebe4;
-  --bubble-skill-bg: color-mix(in srgb, var(--color-surface) 55%, transparent);
-  --bubble-skill-ring: color-mix(in srgb, var(--color-border) 80%, transparent);
-  --bubble-ask-bg: var(--color-surface);
-  --bubble-ask-ring: var(--color-border);
-  --bubble-ask-shadow: 0 3px 12px rgba(40, 30, 18, 0.07), 0 1px 2px rgba(40, 30, 18, 0.05);
-  --bubble-quote: #b9925f;
+  --bubble-bg-a: #f4e9da;
+  --bubble-bg-b: #efe9e0;
+  --bubble-glow-gold: rgba(226, 178, 96, 0.34);
+  --bubble-glow-peach: rgba(238, 168, 132, 0.26);
+  --bubble-glow-cream: rgba(255, 244, 222, 0.7);
+  --bubble-ink: var(--color-ink);
+  --bubble-ask-face: linear-gradient(180deg, #fffefb 0%, #fbf6ee 100%);
+  --bubble-ask-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.95), inset 0 -1px 0 rgba(120, 86, 40, 0.07), 0 0 0 1px rgba(120, 86, 40, 0.11),
+    0 1px 2px rgba(70, 48, 20, 0.06), 0 8px 20px -10px rgba(70, 48, 20, 0.28);
+  --bubble-skill-face: linear-gradient(180deg, rgba(255, 253, 248, 0.78) 0%, rgba(251, 244, 234, 0.55) 100%);
+  --bubble-skill-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 0 1px rgba(120, 86, 40, 0.09), 0 6px 16px -10px rgba(70, 48, 20, 0.2);
+  --bubble-emph-ring: rgba(196, 146, 66, 0.55);
+  --bubble-emph-glow: 0 0 0 1px var(--bubble-emph-ring), 0 0 26px -6px rgba(214, 160, 70, 0.55), 0 10px 26px -12px rgba(70, 48, 20, 0.35);
+  --bubble-icon-disc: rgba(214, 166, 92, 0.16);
+  --bubble-icon-ink: #8a6634;
+  --bubble-quote: #b98f57;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) [data-story] {
-    --bubble-bg-a: #2a231c;
-    --bubble-bg-b: #1c1b1d;
-    --bubble-skill-bg: rgba(255, 246, 232, 0.045);
-    --bubble-skill-ring: rgba(255, 246, 232, 0.1);
-    --bubble-ask-bg: rgba(255, 246, 232, 0.09);
-    --bubble-ask-ring: rgba(255, 246, 232, 0.16);
-    --bubble-ask-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+    --bubble-bg-a: #221d17;
+    --bubble-bg-b: #161517;
+    --bubble-glow-gold: rgba(196, 146, 66, 0.22);
+    --bubble-glow-peach: rgba(170, 98, 62, 0.16);
+    --bubble-glow-cream: rgba(120, 92, 52, 0.18);
+    --bubble-ask-face: linear-gradient(180deg, rgba(255, 246, 232, 0.15) 0%, rgba(255, 246, 232, 0.08) 100%);
+    --bubble-ask-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 246, 232, 0.13),
+      0 10px 24px -10px rgba(0, 0, 0, 0.7);
+    --bubble-skill-face: linear-gradient(180deg, rgba(255, 246, 232, 0.08) 0%, rgba(255, 246, 232, 0.035) 100%);
+    --bubble-skill-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.1), 0 0 0 1px rgba(255, 246, 232, 0.09), 0 8px 20px -12px rgba(0, 0, 0, 0.6);
+    --bubble-emph-ring: rgba(214, 170, 96, 0.5);
+    --bubble-emph-glow: 0 0 0 1px var(--bubble-emph-ring), 0 0 28px -6px rgba(214, 160, 70, 0.4), 0 12px 28px -12px rgba(0, 0, 0, 0.75);
+    --bubble-icon-disc: rgba(214, 166, 92, 0.16);
+    --bubble-icon-ink: #d9b37a;
     --bubble-quote: #c9a26e;
   }
 }
 :root[data-theme='dark'] [data-story] {
-  --bubble-bg-a: #2a231c;
-  --bubble-bg-b: #1c1b1d;
-  --bubble-skill-bg: rgba(255, 246, 232, 0.045);
-  --bubble-skill-ring: rgba(255, 246, 232, 0.1);
-  --bubble-ask-bg: rgba(255, 246, 232, 0.09);
-  --bubble-ask-ring: rgba(255, 246, 232, 0.16);
-  --bubble-ask-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+  --bubble-bg-a: #221d17;
+  --bubble-bg-b: #161517;
+  --bubble-glow-gold: rgba(196, 146, 66, 0.22);
+  --bubble-glow-peach: rgba(170, 98, 62, 0.16);
+  --bubble-glow-cream: rgba(120, 92, 52, 0.18);
+  --bubble-ask-face: linear-gradient(180deg, rgba(255, 246, 232, 0.15) 0%, rgba(255, 246, 232, 0.08) 100%);
+  --bubble-ask-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(255, 246, 232, 0.13),
+    0 10px 24px -10px rgba(0, 0, 0, 0.7);
+  --bubble-skill-face: linear-gradient(180deg, rgba(255, 246, 232, 0.08) 0%, rgba(255, 246, 232, 0.035) 100%);
+  --bubble-skill-shadow: inset 0 1px 0 rgba(255, 248, 236, 0.1), 0 0 0 1px rgba(255, 246, 232, 0.09), 0 8px 20px -12px rgba(0, 0, 0, 0.6);
+  --bubble-emph-ring: rgba(214, 170, 96, 0.5);
+  --bubble-emph-glow: 0 0 0 1px var(--bubble-emph-ring), 0 0 28px -6px rgba(214, 160, 70, 0.4), 0 12px 28px -12px rgba(0, 0, 0, 0.75);
+  --bubble-icon-disc: rgba(214, 166, 92, 0.16);
+  --bubble-icon-ink: #d9b37a;
   --bubble-quote: #c9a26e;
 }
+
+/* 底与柔光 */
 .story-bubbles-bg {
-  background: linear-gradient(152deg, var(--bubble-bg-a) 0%, var(--bubble-bg-a) 12%, var(--bubble-bg-b) 75%);
+  background: linear-gradient(152deg, var(--bubble-bg-a) 0%, var(--bubble-bg-a) 12%, var(--bubble-bg-b) 78%);
+  animation: story-bubbles-bg-in 480ms var(--ease-standard) both;
 }
-/* 两侧渐隐：各约 clamp(72px, 18%, 160px)，多段平滑收口 */
+@keyframes story-bubbles-bg-in {
+  from {
+    opacity: 0;
+  }
+}
+.story-glow {
+  position: absolute;
+  border-radius: 9999px;
+  will-change: transform;
+}
+.story-glow-a {
+  left: 8%;
+  top: 14%;
+  width: 62%;
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, var(--bubble-glow-gold), transparent);
+  animation: story-glow-drift-a 47s ease-in-out infinite alternate;
+}
+.story-glow-b {
+  right: -6%;
+  bottom: 2%;
+  width: 58%;
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, var(--bubble-glow-peach), transparent);
+  animation: story-glow-drift-b 61s ease-in-out infinite alternate;
+}
+.story-glow-c {
+  left: 34%;
+  top: 40%;
+  width: 44%;
+  aspect-ratio: 1;
+  background: radial-gradient(closest-side, var(--bubble-glow-cream), transparent);
+  animation: story-glow-drift-c 53s ease-in-out infinite alternate;
+}
+@keyframes story-glow-drift-a {
+  to {
+    transform: translate3d(14%, 10%, 0) scale(1.08);
+  }
+}
+@keyframes story-glow-drift-b {
+  to {
+    transform: translate3d(-16%, -12%, 0) scale(0.94);
+  }
+}
+@keyframes story-glow-drift-c {
+  to {
+    transform: translate3d(-10%, 14%, 0) scale(1.12);
+  }
+}
+
+/* 平面墙：整块的光学中心对齐左栏；两侧多段渐隐 */
 .story-bubble-field {
   --edge: clamp(72px, 18%, 160px);
-  gap: 19px;
+  gap: 26px;
   transform: translateY(-50%);
   -webkit-mask-image: linear-gradient(
     to right,
@@ -510,77 +589,174 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
     transparent 100%
   );
 }
+@media (max-height: 759px) {
+  .story-bubble-field {
+    gap: 18px;
+  }
+}
+
+/* 斜面墙：整面绕 X / Z 轴轻微倾斜（近大远小），四边渐隐收口，像一面延伸出画面的墙 */
+.story-wall {
+  perspective: 1500px;
+  perspective-origin: 50% 40%;
+  -webkit-mask-image: linear-gradient(to right, transparent 0, #000 16%, #000 84%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 18%, #000 80%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image: linear-gradient(to right, transparent 0, #000 16%, #000 84%, transparent 100%), linear-gradient(to bottom, transparent 0, #000 18%, #000 80%, transparent 100%);
+  mask-composite: intersect;
+}
+.story-wall-plane {
+  position: absolute;
+  left: -28%;
+  right: -28%;
+  top: -22%;
+  bottom: -22%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 22px;
+  transform: rotateX(22deg) rotateZ(-8deg);
+  transform-origin: 50% 50%;
+}
+
+/* 行：进站时依次从流动方向滑入并淡入，之后不再动（流动在里面的轨道上） */
 .story-bubble-row {
   display: flex;
   overflow: visible;
+  animation: story-row-in 720ms var(--ease-pop) both;
+  animation-delay: calc(var(--row-index, 0) * 55ms);
 }
+.story-bubble-row[data-reverse] {
+  --row-in-from: -48px;
+}
+@keyframes story-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--row-in-from, 48px), 0, 0);
+  }
+}
+
+/* 轨道：两份同样的内容，走满一份的精确宽度后接上第二份的起点；量好宽度之前不动 */
 .story-bubble-track {
   display: flex;
   width: max-content;
   will-change: transform;
 }
-/* 静止：每行居中放两三个完整的气泡，相邻行左右错开一点 */
+.story-bubble-track[data-ready] {
+  animation: story-bubble-drift var(--bubble-duration, 90s) linear var(--bubble-delay, 0s) infinite;
+}
+.story-bubble-row[data-reverse] .story-bubble-track[data-ready] {
+  animation-direction: reverse;
+}
+@keyframes story-bubble-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(calc(var(--bubble-loop) * -1), 0, 0);
+  }
+}
+.story-bubble-copy {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-right: 18px;
+}
+/* 静止（减少动态效果）：每行居中放两三个完整的气泡，相邻行左右错开一点 */
 .story-bubble-track.is-still {
   width: 100%;
   justify-content: center;
-  gap: 15px;
+  align-items: center;
+  gap: 18px;
   transform: translateX(var(--bubble-stagger, 0));
   will-change: auto;
 }
-.story-bubble-half {
-  display: flex;
-  gap: 15px;
-  padding-right: 15px;
-}
+
+/* 气泡：有厚度的暖色瓷面（顶部一线高光、底部很轻的内阴影、柔和落影）；指令是亮面实卡，能力略透 */
 .story-bubble {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 9px;
-  height: 46px;
-  padding: 0 19px 0 16px;
+  gap: 10px;
+  height: 52px;
+  padding: 0 22px 0 12px;
   border-radius: 9999px;
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1;
-  color: var(--color-ink);
-  transition: transform var(--duration-fast) var(--ease-standard);
+  color: var(--bubble-ink);
+  background: var(--bubble-skill-face);
+  box-shadow: var(--bubble-skill-shadow);
 }
-/* 能力：更轻更透的卡、无投影、带图标 */
-.story-bubble[data-kind='skill'] {
-  background: var(--bubble-skill-bg);
-  box-shadow: inset 0 0 0 1px var(--bubble-skill-ring);
-}
-/* 指令：暖白实卡 + 轻投影，只靠引号区分；引号本身淡一档的暖色 */
 .story-bubble[data-kind='ask'] {
-  padding-left: 19px;
-  background: var(--bubble-ask-bg);
-  box-shadow: var(--bubble-ask-shadow), inset 0 0 0 1px var(--bubble-ask-ring);
-  color: var(--color-ink-2);
+  padding-left: 22px;
+  background: var(--bubble-ask-face);
+  box-shadow: var(--bubble-ask-shadow);
+  font-feature-settings: 'halt';
+}
+/* 用户点名的四件：大一号，暖金描边与光晕，用引导自己画的图标 */
+.story-bubble[data-emph] {
+  height: 62px;
+  padding: 0 26px 0 14px;
+  font-size: 16px;
+  font-weight: 500;
+  background: var(--bubble-ask-face);
+  box-shadow: var(--bubble-emph-glow), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+.story-bubble-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: var(--bubble-icon-disc);
+  color: var(--bubble-icon-ink);
+}
+.story-bubble[data-emph] .story-bubble-icon {
+  width: 38px;
+  height: 38px;
+  background: transparent;
+  color: var(--story-icon-ink);
 }
 .story-bubble-quote {
   color: var(--bubble-quote);
 }
-.story-bubble:hover {
-  transform: translateY(-1px);
-}
-.story-bubble-icon {
-  display: flex;
-  color: var(--color-ink-3);
-}
-/* 景深：中间两行最大最实；次外两行略小略淡；最外两行最小最淡、不要投影 */
+
+/* 平面墙的三层景深：中间最大最实；次外略小略淡；最外最小最淡、不要落影 */
 .story-bubble-row[data-depth='1'] {
   opacity: 0.75;
 }
 .story-bubble-row[data-depth='1'] .story-bubble {
-  height: 42px;
-  font-size: 13px;
+  height: 46px;
+  font-size: 14px;
 }
 .story-bubble-row[data-depth='2'] {
-  opacity: 0.4;
+  opacity: 0.5;
 }
 .story-bubble-row[data-depth='2'] .story-bubble {
-  height: 38px;
-  font-size: 12.5px;
+  height: 40px;
+  font-size: 13px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 0 1px rgba(120, 86, 40, 0.09);
 }
-.story-bubble-row[data-depth='2'] .story-bubble[data-kind='ask'] {
-  box-shadow: inset 0 0 0 1px var(--bubble-ask-ring);
+.story-bubble-row[data-depth='1'] .story-bubble-icon,
+.story-bubble-row[data-depth='2'] .story-bubble-icon {
+  width: 26px;
+  height: 26px;
+}
+@media (max-height: 759px) {
+  .story-bubble {
+    height: 46px;
+    font-size: 14px;
+  }
+  .story-bubble[data-emph] {
+    height: 54px;
+    font-size: 15px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-bubble-row,
+  .story-bubbles-bg,
+  .story-glow,
+  .story-bubble-track[data-ready] {
+    animation: none;
+  }
 }

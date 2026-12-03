@@ -20,7 +20,7 @@ import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from 
 import type { StageLiveState, StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
 import { Button } from '../../ui/Button'
-import { AssistantBubbles } from './AssistantBubbles'
+import { AssistantBubbles, type BubbleWall } from './AssistantBubbles'
 import { StageFrame } from './StageFrame'
 import { DataIcon, LegendIcon, RecapCheck, ScriptIcon, StoryGlyph } from './StoryIcons'
 import { StoryPro } from './StoryPro'
@@ -98,6 +98,8 @@ export interface StoryOnboardingProps {
    * 产品入口不传
    */
   pinFit?: number | null
+  /** 助手站右侧气泡墙的两种方案（`flat` 平面墙 / `tilt` 透视斜面墙，缺省 `tilt`）：只给开发预览页切换比较，产品入口不传 */
+  wall?: BubbleWall
 }
 
 /** 等「从数据到图」开关落定（`tafFlagStore.settled`）最多这么久；问不回来按关 */
@@ -131,7 +133,7 @@ export function StoryOnboarding(props: StoryOnboardingProps) {
   return <StoryFlow {...props} dataFigure={dataFigure} />
 }
 
-function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, pinFit = null }: StoryOnboardingProps & { dataFigure: boolean }) {
+function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, pinFit = null, wall }: StoryOnboardingProps & { dataFigure: boolean }) {
   const { t, i18n } = useTranslation('dialogs')
   const { t: ta } = useTranslation('ai')
   const fmt = useFormatMessage()
@@ -612,7 +614,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
         style={{ background: 'linear-gradient(152deg, var(--story-glow-a) 0%, var(--story-glow-a) 14%, var(--story-glow-b) 72%)' }}
       >
         {/* 助手站：右侧换成「连上之后能做的事」气泡矩阵；舞台照常挂着（导出等站还要用它），只是这一站淡出、不接点击 */}
-        {step === 'assistant' && !narrow && <AssistantBubbles dataFigure={dataFigure} />}
+        {step === 'assistant' && !narrow && <AssistantBubbles dataFigure={dataFigure} wall={wall} />}
         <StageFrame
           hidden={step === 'assistant'}
           moment={stage.moment}
@@ -758,17 +760,22 @@ function AnswerLine({ value }: { value: string }) {
     setCopied(true)
   }
   return (
-    <p data-story-answer="" className="mt-5 flex items-baseline gap-3 text-base">
-      <span className="text-ink-3">{t('onboarding.story.live.answer')}</span>
-      <span className="font-doc text-xl text-ink select-all">{value}</span>
+    // 一整行竖直居中：「可直接使用」+ 一整块可点的胶囊（写法 + 复制）；胶囊用输入框同一套底与细边（bg-field / border），
+    // 整块点了就复制，悬停加深一档；衬线写法与无衬线小字按行盒居中对齐
+    <p data-story-answer="" className="mt-5 flex items-center gap-3 text-base">
+      <span className="leading-none text-ink-3">{t('onboarding.story.live.answer')}</span>
       <button
         type="button"
         data-story-copy=""
         onClick={() => void copy()}
-        className="inline-flex items-center gap-1 rounded-sm text-ink-3 outline-none transition-colors duration-fast hover:text-ink focus-visible:focus-ring"
+        className="inline-flex h-10 items-center gap-3 rounded-md border border-border/65 bg-field pr-3 pl-3.5 outline-none transition-colors duration-fast hover:border-border hover:bg-surface-hover focus-visible:focus-ring"
       >
-        {copied ? <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} aria-hidden className="animate-fade-in" /> : <Copy size={ICON_SIZE.sm} aria-hidden />}
-        <span aria-live="polite">{t(copied ? 'onboarding.story.live.copied' : 'onboarding.story.live.copy')}</span>
+        <span className="font-doc text-xl leading-none text-ink">{value}</span>
+        <span className="h-4 w-px bg-border" aria-hidden />
+        <span className="inline-flex items-center gap-1 text-sm leading-none text-ink-3">
+          {copied ? <Check size={ICON_SIZE.xs} strokeWidth={ICON_STROKE.emphasis} aria-hidden className="animate-fade-in" /> : <Copy size={ICON_SIZE.sm} aria-hidden />}
+          <span aria-live="polite">{t(copied ? 'onboarding.story.live.copied' : 'onboarding.story.live.copy')}</span>
+        </span>
       </button>
     </p>
   )
