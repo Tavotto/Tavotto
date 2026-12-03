@@ -2090,6 +2090,8 @@ NOTHING_REASONS = (
     "matrix_unsupported",
     "no_renderable_family",
     "all_candidates_rejected",
+    "group_units_differ",  # 分组列水平很多、缺省要画的几个水平各用各的单位：先请用户自己选要画哪几个（`group_levels.mode == "unselected"`），不默认画「峰值最高的几个」
+    "x_not_categorical",  # 点名的横轴是文字列、却当不了类别横轴（取值多于一张图放得下的、或名字像编号）：不去另挑数值 / 日期当横轴，如实说画不出
     "too_few_points",  # 整张表的数据行数少于 `MIN_POINTS`（响应带 `params.n`）；用户确认「仍要画」（`picks.few_points == "draw"`）就照常出备选
 )
 #: 一个选择题最多给几个列选项（不含「不确定」）
@@ -2324,6 +2326,9 @@ class _Roles:
     #: 用户 / 模型点名（`picks.x`）却没被采用的横轴：`(原因, 列名)`，原因 `id_like`（编号列）/ `single_valued`（整列同一个取值）。`default_candidates` 把它记进 `dropped`
     #: （`x_not_usable`），响应里说清楚，不再静默忽略
     x_rejected: tuple[tuple[str, str], ...] = ()
+    #: 点名的文字横轴（`x_text_pick`）不在可当分组 / 类别的列里（取值太多、名字像编号，或是「每行一个名字」的标签列）：先不挑别的横轴，
+    #: 出完备选后若没有任何一个备选真用到它（做横轴 / 分组），`default_candidates` 如实说画不出（`x_not_categorical`）。没有 = None
+    x_text_unplaced: str | None = None
 
 
 def _stack_roles(entry: adf.TableEntry, hint: str | None, picks: dict) -> _Roles | None:
@@ -2524,6 +2529,15 @@ def _design_rank(s: adf.DataSummary, c: str, dz: dict[str, str]) -> int | None:
     return _DESIGN_RANK[kind]
 
 
+def x_text_pick(s: adf.DataSummary, pick) -> str | None:
+    """点名的横轴（`picks.x`）是不是一列文字（表里的列、不是日期、也不是数值样的）：是就返回列名。文字列只能当类别横轴，不可能是测量值——
+    `suggested_answers` 与 `_resolve_roles_raw` 共用这一处判法（模型给的 `x_kind` 对它不生效）。"""
+    if not isinstance(pick, str) or pick in ("none", "unsure") or pick not in s.per_column:
+        return None
+    col = s.per_column[pick]
+    return None if col.kind == "date" or numeric_like(col) else pick
+
+
 def _resolve_roles_raw(
     entry: adf.TableEntry, hint: str | None, picks: dict
 ) -> _Roles | NeedsChoice | str:
@@ -2588,6 +2602,9 @@ def _resolve_roles_raw(
     dates = [c for c in cols if s.per_column[c].kind == "date" and c not in ids]
     cats = [c for c in cols if c in s.groups and c not in ids]
     cats_all = list(cats)
+    # 点名的横轴是文字列（模型建议 / 调用方给的 `picks.x`）：文字列不是有序横轴、更不是测量值——它只能当类别横轴（比较类图）。
+    # 取到它就不再去挑数值 / 日期当横轴（那是悄悄换了一张没人要求的折线 / 散点图）；它当不了类别轴（取值太多、编号样）就如实说画不出（`x_not_categorical`）
+    text_x = x_text_pick(s, picks.get("x"))
     # 点名当分组的整数编码列（`knockout` 0 / 1）：它不再是测量值 / 横轴候选；剩不下任何数值列就当没点名（回到规则结果）
     nc: str | None = None
     gp_named = picks.get("group")
@@ -2660,7 +2677,14 @@ def _resolve_roles_raw(
         if sub not in cats:
             cats = [sub] + cats
             cats_all = [c for c in cols if c in cats_all or c == sub]
-    if picks.get("group") == "none":
+    if text_x is not None:
+        # 类别横轴是点名的那一列；分组（颜色）只取点名的那一列（`picks.group`，且得是这张表里能当分组的列）。没点名分组时规则自己的补法不变
+        # （恰好再有一个分组列时它当颜色分组）；明确不要分组（`none`）就没有
+        gp = picks.get("group")
+        named_g = [gp] if isinstance(gp, str) and gp not in ("none", text_x) and gp in cats else []
+        rest = [] if named_g or gp == "none" else [c for c in cats if c != text_x]
+        cats = [text_x, *named_g, *rest] if text_x in cats_all else [*named_g, *rest]
+    elif picks.get("group") == "none":
         cats = []
     elif len(cats) > 1:
         gp = picks.get("group")
@@ -2694,7 +2718,9 @@ def _resolve_roles_raw(
     x_ord: str | None = None
     px = picks.get("x")
     named_x = [c for c in named if c in xs]
-    if px == "none":  # 用户明确不要有序横轴：不出 trend / relationship，也不问
+    if (
+        px == "none" or text_x is not None
+    ):  # 用户明确不要有序横轴 / 点名的横轴是文字列（类别轴）：不出 trend / relationship，也不问
         pass
     elif len(xs) == 1:
         c = xs[0]
@@ -2735,6 +2761,7 @@ def _resolve_roles_raw(
         (nc,) if nc is not None and nc in cats else (),
         subset=sub if sub in cats else None,
         x_rejected=tuple(x_rejected),
+        x_text_unplaced=text_x if text_x is not None and text_x not in cats_all else None,
     )
 
 
@@ -3123,12 +3150,28 @@ def default_candidates(
     if no_values is not None:
         role_info["group_levels"] = no_values
     if roles.subset is not None:
+        total = s.groups.get(roles.subset) or s.many[roles.subset]
+        if (
+            keep_mode == "default"
+            and values is not None
+            and adf.mixed_units(values.columns, values.rows, roles.subset, roles.ys[0], keep)
+        ):
+            # 缺省要画的几个水平各用各的单位（表里有单位列、这几个水平的行上写着至少两种不同的单位）：混在一张图里没有意义，不默认画「峰值最高的几个」，
+            # 先请用户自己选（响应里 `group_levels.mode == "unselected"`、`keep` 为空，右栏的多选行照常出现）；用户选定（`answers.group_keep`）后照常画
+            role_info["group_levels"] = group_levels_info(
+                roles.subset, keep_stats, (), "unselected", total
+            )
+            return Candidates(
+                entry.path,
+                entry.sheet,
+                (),
+                (),
+                ("group_units_differ",),
+                eff,
+                role_info,
+            )
         role_info["group_levels"] = group_levels_info(
-            roles.subset,
-            keep_stats,
-            keep,
-            keep_mode,
-            s.groups.get(roles.subset) or s.many[roles.subset],
+            roles.subset, keep_stats, keep, keep_mode, total
         )
     # 「把列当分组」之后，后面的备选 / 资格都按转换后的长表（`stack_view`）来：一个值列加一个类别列，类别列像文字分组列一样做比较的横轴 / 分布的颜色分组
     view_entry, view_values = entry, values
@@ -3558,6 +3601,23 @@ def default_candidates(
             eff,
             role_info,
         )
+    if (
+        roles.x_text_unplaced is not None
+        and items
+        and not any(
+            roles.x_text_unplaced in (c.recipe.x, c.recipe.group, c.recipe.facet) for c in items
+        )
+    ):
+        # 点名的文字横轴当不了类别轴、也没有任何备选用到它：不拿别的横轴顶替，如实说画不出；右栏的下拉仍给（横轴一栏是「无」）
+        return Candidates(
+            entry.path,
+            entry.sheet,
+            (),
+            tuple(dropped),
+            ("x_not_categorical",),
+            eff,
+            {**role_info, "x": None},
+        )
     return Candidates(entry.path, entry.sheet, items, tuple(dropped), (), eff, role_info)
 
 
@@ -3568,7 +3628,7 @@ GROUP_LEVEL_REJECTIONS = (
     "merged_tables",
     "no_values",
 )
-GROUP_BASIS_CODES = ("group_subset_peak", "group_subset_chosen")
+GROUP_BASIS_CODES = ("group_subset_peak", "group_subset_chosen", "group_subset_unselected")
 
 
 def group_levels_info(
@@ -3588,7 +3648,9 @@ def group_levels_info(
         "keep": list(keep),
         "levels": [dict(d) for d in stats[: adf.MAX_MANY_LEVELS]],
         "basis": {
-            "code": "group_subset_chosen" if mode == "chosen" else "group_subset_peak",
+            "code": {"chosen": "group_subset_chosen", "unselected": "group_subset_unselected"}.get(
+                mode, "group_subset_peak"
+            ),
             "params": {"total": total, "shown": shown},
         },
     }

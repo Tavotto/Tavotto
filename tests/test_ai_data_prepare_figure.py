@@ -226,11 +226,8 @@ def test_suggested_answers_conversion_is_pure_and_bounded(tmp_path):
     vals = adf.inspect_data_source(path, None, v2=True)
     got = P.suggested_answers(vals, {"y": cols, "x": "t", "group": "g"})
     assert got["y"] == cols[:8] and got["x"] == "t" and got["group"] == "g"  # y 至多 8 个
-    assert P.suggested_answers(vals, {"y": ["y0"], "x": "g"}) == {
-        "y": "y0",
-        "x": "none",
-        "group": "g",
-    }
+    # 文字横轴原样留着（类别横轴；2026-12-04 起不再换成 x=none + group）
+    assert P.suggested_answers(vals, {"y": ["y0"], "x": "g"}) == {"y": "y0", "x": "g"}
     assert P.suggested_answers(vals, {"y": ["y0"], "x": "y0"}) == {"y": "y0"}  # x 不能是 y
     assert P.suggested_answers(vals, {"y": ["g"]}) == {}  # 文字列当纵轴不合法
     assert P.suggested_answers(vals, {"y": ["y0"], "group": "nope", "x": "nope"}) == {"y": "y0"}

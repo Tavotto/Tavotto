@@ -891,8 +891,10 @@ class DataPrepareToolset:
                             'colour / compare by or null. `x_kind` (only with `x`): "ordered" when the x values are a sequence the points '
                             "follow (one row per time step / dose level / scan position: connecting the points means something), "
                             '"measure" when x is itself a value measured for each row (one row per atom / per sample / per '
-                            "particle: a coordinate or another property; the points should be drawn as a scatter). Leave it out "
-                            "when unsure. A suggestion only; the user can change it.",
+                            "particle: a coordinate or another property; the points should be drawn as a scatter). `x_kind` only "
+                            "applies to a numeric or date `x`: when `x` is a text column leave `x_kind` out (a text column is "
+                            "drawn as categories, never as a measured value). Leave it out when unsure. A suggestion only; "
+                            "the user can change it.",
                             "properties": {
                                 "y": {"type": "array", "items": {"type": "string"}},
                                 "x": {"type": ["string", "null"]},

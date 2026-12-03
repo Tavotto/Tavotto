@@ -660,6 +660,7 @@ export default interface Resources {
         "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
         "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
         "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+        "group_subset_unselected": "共 {{total}} 个，请选择要显示的取值。",
         "keepOne": "至少保留 1 个",
         "label": "显示",
         "listLabel": "选择要显示的取值",
@@ -802,6 +803,7 @@ export default interface Resources {
         "disk_full": "磁盘空间不够，没有生成。",
         "figures_dir_unusable": "tavotto_figures 不是普通文件夹，没有生成。",
         "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
+        "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
         "matrix_unsupported": "这种方阵形式的表暂时画不了。",
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
@@ -811,7 +813,8 @@ export default interface Resources {
         "table_not_found": "找不到你选的那张表。",
         "target_exists": "同名脚本已经存在，没有覆盖它。",
         "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
-        "value_column_mixed": "数值列里混着文字（比如「<0.1」），先整理一下再画。"
+        "value_column_mixed": "数值列里混着文字（比如「<0.1」），先整理一下再画。",
+        "x_not_categorical": "所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。"
       },
       "redraw": {
         "again": "换个画法",

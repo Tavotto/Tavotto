@@ -156,7 +156,7 @@ export function joinBasisSentences(parts: (string | null | undefined)[], lng: st
 }
 
 /** `group_levels.basis.code` 里界面认得的码（子集：缺省 / 用户选的；被拒：五种原因）：不认得的码不写句子，免得露出键名 */
-const GROUP_BASIS_CODES = ['group_subset_peak', 'group_subset_chosen', 'group_levels_too_many_levels', 'group_levels_one_row_per_level', 'group_levels_large_table', 'group_levels_merged_tables', 'group_levels_no_values'] as const
+const GROUP_BASIS_CODES = ['group_subset_peak', 'group_subset_chosen', 'group_subset_unselected', 'group_levels_too_many_levels', 'group_levels_one_row_per_level', 'group_levels_large_table', 'group_levels_merged_tables', 'group_levels_no_values'] as const
 export type GroupBasisCode = (typeof GROUP_BASIS_CODES)[number]
 
 /** 图下那句话的翻译键与参数（`t('ai:' + key, params)`）；没有 `group_levels` / 码不认得 = null。句子本身后端不写，只给码 + 参数 */

@@ -3221,6 +3221,41 @@ def default_group_keep(stats: list[dict], limit: int = MAX_KEEP_LEVELS) -> list[
     return [d["name"] for d in stats if d["peak"] is not None and d["selectable"]][:limit]
 
 
+#: 「单位列」的列名（去首尾空白与两端下划线、`casefold` 之后整词相等）：`level_stats` 之外判「各取值的量纲是否明显不同」的唯一依据（`mixed_units`）。
+#: 只认名字明说自己是单位的列——不按取值猜（`K` / `eV` 这样的短文本与别的文字列分不开）
+UNIT_COLUMN_NAMES = frozenset({"unit", "units", "uom", "单位", "计量单位"})
+
+
+def unit_column(columns, skip=()) -> str | None:
+    """表里名字明说自己是单位的列（`UNIT_COLUMN_NAMES`；`skip` 里的列——分组列 / 纵轴——不算），最左的那一个；没有 = None。"""
+    for c in columns:
+        if c not in skip and str(c).strip().strip("_").casefold() in UNIT_COLUMN_NAMES:
+            return c
+    return None
+
+
+def mixed_units(columns, rows, group: str, y: str, keep) -> bool:
+    """被点名的分组列（水平很多）里，缺省要画的那几个水平（`keep`）在**同一张图里是不是各用各的单位**：表里有名字明说是单位的列（`unit_column`），
+    而这几个水平的行（`y` 有有限数值的）上写着的非空单位（去首尾空白、`casefold`）**至少两种不同**。单位格是空的不算（没写就不知道，不猜）；只有一种单位、
+    没有单位列都是 False。**保守**：量级差得多（`1e4` 对 `1`）本身不算——同一种单位下各物种的计数也能差几十倍。只在用户还没点选水平时用（用户点名的水平照常画）。"""
+    names = [c for c in columns if c not in (group, y)]
+    unit = unit_column(names)
+    if unit is None or group not in columns or y not in columns:
+        return False
+    gi, yi, ui = columns.index(group), columns.index(y), columns.index(unit)
+    wanted = set(keep)
+    seen: set[str] = set()
+    for r in rows:
+        if r[gi].strip() not in wanted or parse_cell(r[yi])[0] != "numeric":
+            continue
+        u = r[ui].strip().casefold()
+        if u:
+            seen.add(u)
+            if len(seen) >= 2:
+                return True
+    return False
+
+
 def apply_group_keep(header, rows, col, keep):
     """「只画分组列的这几个水平」读表后的处理：只留下 `col` 那一格（去首尾空白）在 `keep` 里的行，原来的顺序不变；空格子 / 别的水平的行都不留。
     只在这次读到的内存里的副本上做，不碰文件。**这是运行时函数**：父进程算期望值 / 校验与生成的脚本调用同一份源码。"""

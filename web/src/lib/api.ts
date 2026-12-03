@@ -6778,8 +6778,9 @@ export interface AiDataGroupLevel {
 export interface AiDataGroupLevelsSubset {
   column: string
   status: 'subset'
-  /** `default` = 峰值最高的前几个；`chosen` = 用户选的（`basis.code` 为 `group_subset_chosen`） */
-  mode: 'default' | 'chosen'
+  /** `default` = 峰值最高的前几个；`chosen` = 用户选的（`basis.code` 为 `group_subset_chosen`）；`unselected` = 缺省要画的几个水平各用各的单位，先请用户选
+   *  （`keep` 为空、`basis.code` 为 `group_subset_unselected`，响应是 `nothing` + `group_units_differ`） */
+  mode: 'default' | 'chosen' | 'unselected'
   total: number
   shown: number
   max_shown: number
