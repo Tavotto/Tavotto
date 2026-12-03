@@ -35,6 +35,8 @@ MIN_N_HIST = 10
 MIN_N_FIT = 6
 #: 趋势至少要有几个不同的 x
 MIN_X_TREND = 3
+#: 整张表至少要有几行数据才直接出备选（G-068：少于 3 个点先建议文字 / 表格）；用户确认「仍要画」（`picks.few_points == "draw"`）就不拦
+MIN_POINTS = 3
 #: 分面最多几格
 MAX_FACETS = 6
 #: 颜色分组最多几组（再多颜色分不清）
@@ -203,6 +205,8 @@ REJECTIONS: dict[str, str] = {
     "facet_limit_exceeded": f"分面最多 {MAX_FACETS} 格。",
     "group_limit_exceeded": f"颜色分组最多 {MAX_GROUP_LEVELS} 组。",
     "coord_not_allowed": "极坐标只用于沿角度或方位的剖面；其它问题一律用直角坐标。",
+    "x_single_valued": "横轴只有一个取值（整列相同）时，点全落在一条竖线上；关系图的横轴至少要有 2 个不同的取值。",
+    "x_not_usable": "点名的横轴没有被采用：编号列（每行一个编号）和取值全相同的列都不能当横轴。",
     # 排序 / 备选
     "bar_before_raw_points": "能露出原始点时，只有柱加误差线的画法不许排在含原始点的画法前面。",
     "duplicate_candidate": "这个备选和前面的某个备选画法完全相同。",
@@ -375,6 +379,7 @@ FAMILIES: dict[str, FamilySpec] = {
             y_max=1,
             marks=("points", "fit_line"),
             primary=("points",),
+            rejects=("x_single_valued",),
         ),
         FamilySpec(
             "distribution",
@@ -862,6 +867,49 @@ def _find(profile: adf.FolderProfile, table: str, sheet: str | None) -> adf.Tabl
     return None
 
 
+def single_valued(s: adf.DataSummary, col: str) -> bool:
+    """这一列整表只有 1 个不同的有限取值（数值列 / 日期列；`DataSummary.constant`）：当横轴只会是一条竖线。横轴候选（`_resolve_roles_raw` 的 `xs` / 宽表首列）、
+    关系图资格（`validate_recipe` 的 `x_single_valued`）与大表退路（`_large_fallback_x`）都用这一个谓词——判据只有这一份。"""
+    return col in s.constant
+
+
+def constant_with_cells(
+    s: adf.DataSummary, values: adf.DataSummary | None, cells: dict[str, CellRule] | None
+) -> list[str]:
+    """套用用户已确认的文字格规则（`cells`）**之后**实际会画的值里，哪些列只有 1 个不同的有限取值：纯数值 / 日期列沿用摘要里的事实（`s.constant`，规则不碰它们），
+    夹着文字格的列（`mixed`）按规则处理后的值现算——`extract` 可能让一个「原始值只有一个」的列有了两个取值，`skip` 也可能让它只剩一个。
+    没有行数据（大表）或没有规则的 mixed 列一律不算常数（保守：不因原始值拒绝一个会被规则改写的列）。"""
+    out = list(s.constant)
+    rules = [
+        r
+        for r in (cells or {}).values()
+        if r.column in s.per_column and s.per_column[r.column].kind == "mixed"
+    ]
+    if not rules or values is None or not values.rows or values.columns != s.columns:
+        return out
+    rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, [r.args() for r in rules])
+    for r in rules:
+        i = values.columns.index(r.column)
+        seen = {v for cls, v in (adf.parse_cell(row[i]) for row in rows) if cls == "numeric"}
+        if len(seen) == 1:
+            out.append(r.column)
+    return out
+
+
+def x_rejection(s: adf.DataSummary, named, constant) -> tuple[str, str] | None:
+    """点名的横轴 `named`（`picks.x` / `answers.x`，含模型建议）为什么没被采用：`("id_like", 列)` 编号列 / `("single_valued", 列)` 整列同一个取值（`constant` 是
+    `constant_with_cells` 的结果）；采用了或不是点名（`none` / `unsure` / 不是表里的列）= None。纯函数；`default_candidates` 与 `ai_data_propose`（出题 / 自动补默认答案的几轮
+    之后，点名已被覆盖成 `unsure`，仍要把这条说明带到最终响应）共用这一份。"""
+    if not isinstance(named, str) or named in ("none", "unsure") or named not in s.per_column:
+        return None
+    if named in s.id_like:
+        return ("id_like", named)
+    c = s.per_column[named]
+    if (c.kind == "date" or numeric_like(c)) and named in constant:
+        return ("single_valued", named)
+    return None
+
+
 def numeric_like(c: adf.ColumnSummary) -> bool:
     """这列能当数值列：全是数，或「数里夹着少量文字」——非数字的非空格子占比不超过 `MAX_TEXT_SHARE`、数值格子至少
     `MIN_NUMERIC_CELLS` 个（`<0.1`、`n/a` 这类检出限 / 缺失标记）。夹着的文字格那一行不画并逐行报告（`unplotted_rows`），
@@ -979,6 +1027,7 @@ def stack_view(s: adf.DataSummary, cols) -> adf.DataSummary:
         numcat={},
         design={},
         row_index=[],
+        constant=[],
         id_like=[],
         repeats=None,
         row_count=None if s.rows else n,
@@ -1440,6 +1489,10 @@ def validate_recipe(
     if entry is None:
         return [Problem("table_not_found", "table")]
     s = entry.summary
+    if (
+        recipe.cells
+    ):  # 常数列按「套用处理规则之后实际会画的值」判（`constant_with_cells`），不看原始值
+        s = replace(s, constant=constant_with_cells(s, values, {c.column: c for c in recipe.cells}))
     s0 = s  # 原表摘要（`values` 的列要对着它核；`stack` 之后 `s` 是转换后的长表）
     spec = FAMILIES[recipe.family]
     P: list[Problem] = []
@@ -1608,6 +1661,15 @@ def validate_recipe(
         items = s.groups.get(recipe.x) or (s.row_count if s.row_count is not None else len(s.rows))
         if items > MAX_RANKING_ITEMS:
             P.append(Problem("ranking_too_many_items", "x", str(items)))
+    # 关系图（散点）的横轴整列只有一个取值：点全落在一条竖线上（G-018 / G-038：横轴要有变化才谈得上「关系」）。判的是**这一列整表的有限取值**（`DataSummary.constant`，
+    # 大表也有），所以不需要行数据。趋势图不在这里：它的「不同横轴取值至少 `MIN_X_TREND` 个」已经覆盖（`trend_too_few_x`，取值规则），不重复报第二个码
+    if (
+        cols_ok
+        and spec.key == "relationship"
+        and recipe.x is not None
+        and single_valued(s, recipe.x)
+    ):
+        P.append(Problem("x_single_valued", "x", recipe.x))
     P.extend(cell_rule_problems(recipe, s, values))
     if s.large is not None:
         P.extend(_large_problems(recipe, s))
@@ -1918,6 +1980,7 @@ NOTHING_REASONS = (
     "matrix_unsupported",
     "no_renderable_family",
     "all_candidates_rejected",
+    "too_few_points",  # 整张表的数据行数少于 `MIN_POINTS`（响应带 `params.n`）；用户确认「仍要画」（`picks.few_points == "draw"`）就照常出备选
 )
 #: 一个选择题最多给几个列选项（不含「不确定」）
 MAX_OPTIONS = 4
@@ -2063,6 +2126,8 @@ class Candidates:
     confirmed: Confirmed = field(default_factory=Confirmed)
     #: 这次实际用的列角色与每个角色可换成的列（`{x, y: [..], group, facet, unit, options: {x, y, group}}`）；还没走到列角色那一步就是 None
     roles: dict | None = None
+    #: `reasons` 里原因码的插值（目前只有 `too_few_points` 的 `{"n": 行数}`）；没有 = 空
+    params: dict = field(default_factory=dict)
 
 
 def _is_id_like_col(s: adf.DataSummary, col: str) -> bool:
@@ -2144,6 +2209,9 @@ class _Roles:
     numcat: tuple[str, ...] = ()
     #: 「把这几列当分组」（`FigureRecipe.stack`）：被点名的宽表列（表里的列顺序）；这时 `ys` 就是它们（真列名）、`cats` 空、没有横轴。没有 = 空
     stack: tuple[str, ...] = ()
+    #: 用户 / 模型点名（`picks.x`）却没被采用的横轴：`(原因, 列名)`，原因 `id_like`（编号列）/ `single_valued`（整列同一个取值）。`default_candidates` 把它记进 `dropped`
+    #: （`x_not_usable`），响应里说清楚，不再静默忽略
+    x_rejected: tuple[tuple[str, str], ...] = ()
 
 
 def _stack_roles(entry: adf.TableEntry, hint: str | None, picks: dict) -> _Roles | None:
@@ -2421,7 +2489,9 @@ def _resolve_roles_raw(
         mixed = any(s.per_column[c].kind == "mixed" for c in cols)
         return "value_column_mixed" if mixed else "no_numeric_column"
     named = adf._mentioned(hint, cols) if hint else []
-    wide_x = cols[0] if s.layout == "wide" and cols[0] in (nums + dates) else None
+    # 宽表的第一列：约定是横轴，其余数值列是系列（y 的挑法照旧只看它）；它整列同一个取值时当不了横轴（`wide_x`），但仍不是系列
+    wide_first = cols[0] if s.layout == "wide" and cols[0] in (nums + dates) else None
+    wide_x = None if wide_first is not None and single_valued(s, wide_first) else wide_first
     # 默认纵轴只从「像测量」的列里挑（`DataSummary.design` 里没有、也不是整数编码的类别列）；一个都没有就保持现有行为。只影响**默认**：用户 / 模型点名、下拉选项都不变
     dz = _effective_design(s)
     ynums = [c for c in nums if c not in dz]
@@ -2449,13 +2519,13 @@ def _resolve_roles_raw(
     elif len(nums) == 1:
         ys = [nums[0]]
     elif (
-        wide_x is not None
-        and 2 <= len([c for c in nums if c != wide_x]) <= DEFAULT_MULTI_Y
+        wide_first is not None
+        and 2 <= len([c for c in nums if c != wide_first]) <= DEFAULT_MULTI_Y
         and not cats
         # 别的列是「块内递增、块间重置」的时间（个体 × 时间）：不是「第一列当横轴、其余都是系列」
-        and not any(dz.get(c) == "block" for c in nums if c != wide_x)
+        and not any(dz.get(c) == "block" for c in nums if c != wide_first)
     ):
-        ys = [c for c in nums if c != wide_x]
+        ys = [c for c in nums if c != wide_first]
     elif len(ynums) == 1 and ynums != nums:
         ys = [ynums[0]]  # 其余数值列都像条件 / 顺序 / 类别编码：唯一像测量的那一列就是纵轴，不问
     else:
@@ -2484,11 +2554,18 @@ def _resolve_roles_raw(
             return NeedsChoice("pick_group", _col_options("group", cats, s), _unsure("group"))
     # --- x
     # 横轴候选：日期列 + 数值列；夹着少量文字的数值列（`numeric_like`，与 y 同一阈值）也行——那几行不画并报告（`default_candidates` 的 `mixed_cells`）
+    # 整列只有一个取值的列（`single_valued`）不是横轴：点全落在一条竖线上。用户 / 模型点名了它也不采纳（下面记进 `x_rejected`，不再静默）
     xs = [
         c
         for c in dates + nums
-        if c not in ys and (s.per_column[c].kind == "date" or numeric_like(s.per_column[c]))
+        if c not in ys
+        and (s.per_column[c].kind == "date" or numeric_like(s.per_column[c]))
+        and not single_valued(s, c)
     ]
+    x_rejected: list[tuple[str, str]] = []
+    px0 = picks.get("x")
+    if isinstance(px0, str) and px0 not in ys and (r0 := x_rejection(s, px0, s.constant)):
+        x_rejected.append(r0)
     dx = sorted(
         (c for c in xs if _design_rank(s, c, dz) is not None),
         key=lambda c: (_design_rank(s, c, dz), xs.index(c)),
@@ -2533,6 +2610,7 @@ def _resolve_roles_raw(
         bool(x_ord and numeric_like(s.per_column[x_ord])),
         options,
         (nc,) if nc is not None and nc in cats else (),
+        x_rejected=tuple(x_rejected),
     )
 
 
@@ -2791,12 +2869,45 @@ def default_candidates(
     if isinstance(chosen, str):
         return Candidates(table or "", sheet, (), reasons=(chosen,), confirmed=confirmed)
     entry = chosen
+    # 常数列按「套用已确认的处理规则之后实际会画的值」判：后面的列角色挑选 / 资格都读这份摘要（`DataSummary.constant` 被换成套用后的结果）
+    entry = replace(
+        entry,
+        summary=replace(entry.summary, constant=constant_with_cells(entry.summary, values, cells)),
+    )
     s = entry.summary
     roles = _resolve_roles(entry, hint, picks)
-    if isinstance(roles, NeedsChoice):
-        return roles
     if isinstance(roles, str):
         return Candidates(entry.path, entry.sheet, (), reasons=(roles,), confirmed=confirmed)
+    # G-068：数据行太少（< `MIN_POINTS`）不直接出图。**判据的主语是选中这张表的数据行数**（`row_count` / `len(rows)`：表头之后、去掉纯空行的行；合画是拼好的那张表的总行数）；
+    # 不看某一列去掉缺失后还剩几个（行数够而 y 缺失太多不在这条里），也不看分组。放在「列角色挑不出 / 要不要问」之前：只有一两行的表不该先被问一道题再被告知画不了；
+    # 放在「本来就画不了」（上面的原因码）之后：那种表「仍要画」也画不了，不给死路。
+    # **已汇总的表让路**：每一行是一个汇总（均值 ± 误差，两组各一行是最常见的图之一），背后是许多观测，不是「只有 N 个数据点」。表被 `_summarised_shape` 认定为已汇总形状
+    # （配得上的误差列、每个位置恰好一行）且至少 2 行时，这道门不拦；`_summarised_shape` 本身一个字没动，这里只是它成立时让路。1 行的汇总表仍拦（没有可比的第二组），
+    # 2 行但误差列不合法（过不了 `_summarised_shape`）的表也仍拦。
+    n_rows = s.row_count if s.row_count is not None else len(s.rows)
+    if n_rows < MIN_POINTS and picks.get("few_points") != "draw":
+        summarised = (
+            n_rows >= 2
+            and isinstance(roles, _Roles)
+            and _summarised_shape(
+                entry,
+                values,
+                roles,
+                confirmed.unit_col if confirmed.design == "repeated" else None,
+            )
+            is not None
+        )
+        if not summarised:
+            return Candidates(
+                entry.path,
+                entry.sheet,
+                (),
+                reasons=("too_few_points",),
+                confirmed=confirmed,
+                params={"n": n_rows},
+            )
+    if isinstance(roles, NeedsChoice):
+        return roles
     # 重复测量：只有用户确认过才带编号列
     eff = confirmed
     if (
@@ -3241,6 +3352,10 @@ def default_candidates(
     by_recipe = {id(r): c for c, r in picked}
     items = tuple(Candidate(by_recipe[id(r)], r) for r in res.kept)
     dropped += list(res.dropped)
+    # 点名的横轴（`picks.x`，含模型建议）是编号列 / 整列同一个取值而没被采用：说明是哪一列、为什么（此前静默忽略，图悄悄换了横轴）
+    dropped += [
+        Dropped(0, (Problem("x_not_usable", "x", f"{why}:{col}"),)) for why, col in roles.x_rejected
+    ]
     if not items:
         fallback_x = _large_fallback_x(s, values, roles, picks, tuple(dropped))
         if fallback_x is not None:
@@ -3283,7 +3398,7 @@ def _large_fallback_x(
     只要有一条是别的原因（别的规则也拒了它），就不是「大表限制」造成的空手，不动。
 
     列的挑法（确定性、保守）：不是纵轴 / 分组 / 编号列 / 行号列 / 误差列 / 样本量列；纯日期列优先（有序横轴，折线才有意义），否则纯数值列（`kind == "numeric"`，
-    夹着文字的不要）；数值列取整表最小值 < 最大值的（常数列没有信息，如 `year` 全是 2013）里最左的。"""
+    夹着文字的不要）；都排除整列只有一个取值的列（`single_valued`，如 `year` 全是 2013），取最左的。"""
     big = values if values is not None and values.large is not None else s
     if big.large is None or "x" in picks or roles.x_ord is not None or roles.stack:
         return None
@@ -3304,14 +3419,15 @@ def _large_fallback_x(
     }
     stats = big.large.stats
     pool = [c for c in s.columns if c not in skip]
-    dates = [c for c in pool if s.per_column[c].kind == "date"]
+    # 整列只有一个取值的列（`single_valued`，如 `year` 全是 2013）没有信息，日期列同理；没有任何有限数值的列也不要
+    dates = [c for c in pool if s.per_column[c].kind == "date" and not single_valued(big, c)]
     nums = [
         c
         for c in pool
         if s.per_column[c].kind == "numeric"
         and c in stats
         and stats[c].lo is not None
-        and stats[c].lo < stats[c].hi
+        and not single_valued(big, c)
     ]
     return (dates + nums or [None])[0]
 

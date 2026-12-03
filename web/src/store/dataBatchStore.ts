@@ -187,7 +187,7 @@ async function drawOne(ref: TableRef, still: () => boolean, pj: string | null, s
     if (!still()) return { ok: false, reason: null }
     if (res.kind === 'nothing') {
       const first = res.reasons.find((r) => KNOWN_NOTHING_REASONS.includes(r))
-      return { ok: false, reason: msg(first ? `dataFigureV2.reason.${first}` : 'dataFigureV2.nothing.generic', undefined, 'ai') }
+      return { ok: false, reason: msg(first ? `dataFigureV2.reason.${first}` : 'dataFigureV2.nothing.generic', first === 'too_few_points' ? { n: res.params?.n ?? 0 } : undefined, 'ai') }
     }
     if (res.kind !== 'candidates' || res.items.length === 0) return { ok: false, reason: null }
     const session = res.session

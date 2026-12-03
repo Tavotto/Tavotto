@@ -650,6 +650,7 @@
       "matrix_unsupported": "Square matrix tables can’t be plotted yet.",
       "no_renderable_family": "There is no way to plot this table yet.",
       "all_candidates_rejected": "None of the options passed the checks.",
+      "too_few_points": "This table has too few data points to plot ({{n}} found).",
       "candidate_template_unsupported": "This kind of plot can’t be drawn yet.",
       "candidate_render_failed": "This option couldn’t be drawn.",
       "candidate_timeout": "This option took too long and was dropped.",
@@ -714,7 +715,8 @@
       "recommended": "Recommended"
     },
     "nothing": {
-      "generic": "Couldn’t draw anything from this table."
+      "generic": "Couldn’t draw anything from this table.",
+      "drawAnyway": "Draw anyway"
     },
     "problem": {
       "retry": "Try again",
@@ -790,6 +792,8 @@
       "listJoin": ", ",
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
+      "xNotUsedId": "The requested x axis \"{{column}}\" was not used: an ID column cannot serve as the x axis.",
+      "xNotUsedSingle": "The requested x axis \"{{column}}\" was not used: the column holds a single value.",
       "then": ", ",
       "join": "; ",
       "points": "drawn from {{drawn}} points, one per row",

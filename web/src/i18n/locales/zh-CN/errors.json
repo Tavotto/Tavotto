@@ -541,6 +541,8 @@
     "facet_limit_exceeded": "分成的小图太多了（最多 6 个）。",
     "group_limit_exceeded": "分组太多了（最多 8 组），颜色会分不清。",
     "coord_not_allowed": "只有按角度排布的数据才能用极坐标。",
+    "x_single_valued": "横轴整列只有一个取值，点会落在一条竖线上，画不成散点图。",
+    "x_not_usable": "指定的横轴没有采用：编号列和整列取值相同的列都不能当横轴。",
     "bar_before_raw_points": "能画出原始点的时候，只有柱和误差线的图不排在前面。",
     "duplicate_candidate": "这个备选和前面的一样。",
     "too_many_candidates": "备选最多给 4 个，多出的没有列出。",

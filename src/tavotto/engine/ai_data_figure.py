@@ -372,6 +372,9 @@ class DataSummary:
     #: 行号列（`row_index_columns` / `_row_index_name`）：名字在小闭集里、且非空取值恰是从 0 或 1 起逐行 +1 的整数。**不是 `id_like`**（个体编号可以重复、
     #: 会触发「同一对象重复测量吗」；行号每行一个，不可能是个体）。规则默认不拿它当横轴 / 纵轴，用户仍可在下拉里自己选；不进 `to_dict`（对外响应逐字不变）。
     row_index: list[str] = field(default_factory=list)
+    #: 取值全相同的列（`constant_columns`）：纯数值列所有有限数值格都是同一个数（夹着文字格的列不记：它的实际取值取决于处理规则，见 `ai_data_recipe.constant_with_cells`），或日期列所有日期格是同一个日期。**没有有限取值的列不算**。
+    #: 规则不拿它当横轴（一条竖线）；大表由扫描时的精确最小 / 最大判。只是事实，不进 `to_dict`（对外响应逐字不变）；`stack_view` 转换后清空。
+    constant: list[str] = field(default_factory=list)
     repeats: bool | None = None
     row_count: int | None = None
     #: 与 `rows` 逐项对应的文件行号（人看到的行号，表头算第 1 行；空行被丢掉所以不是下标 + 2）；空 = 不知道，按下标 + 2
@@ -1591,6 +1594,7 @@ def _scan_summary(
     lvls = [levels[h] for h in header]
     stats = {h: ColStat() for h in header}
     sts = [stats[h] for h in header]
+    dvals: list[set] = [set() for _ in header]
     id_cols = [j for j, h in enumerate(header) if _id_name(h)]
     id_sets = {j: set() for j in id_cols}
     id_n = dict.fromkeys(id_cols, 0)
@@ -1631,8 +1635,11 @@ def _scan_summary(
                     st.hi = v
             elif cls == "text":
                 s.text_count += 1
-                if parse_when(cell) is not None:
+                when = parse_when(cell)
+                if when is not None:
                     s.dates += 1
+                    if len(dvals[j]) < 2:  # 只为「是不是只有一个日期」：见到第二个就不再收
+                        dvals[j].add(when)
                 if len(s.text) < TEXT_SAMPLES:
                     s.text.append(cell.strip())
                 lv = lvls[j]
@@ -1703,6 +1710,13 @@ def _scan_summary(
             h
             for j, h in enumerate(header)
             if j in seq and seq[j].holds() and seq[j].n == count and h not in id_like
+        ],
+        # 取值全相同的列（口径同 `constant_columns`）：数值列看扫描留下的精确最小 / 最大，日期列看上面收的至多两个不同日期
+        constant=[
+            h
+            for j, h in enumerate(header)
+            if (per[h].kind == "numeric" and stats[h].lo is not None and stats[h].lo == stats[h].hi)
+            or (per[h].kind == "date" and len(dvals[j]) == 1)
         ],
         repeats=repeats,
         row_count=count,
@@ -2402,6 +2416,7 @@ def _summarize(
         numcat=numcat_levels(header, rows, per, id_like) if parse is parse_cell else {},
         id_like=id_like,
         row_index=row_index,
+        constant=constant_columns(header, rows, per, parse, date_of),
         design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
         repeats=repeats,
         row_count=None if keep_rows else len(rows),
@@ -2413,6 +2428,35 @@ def _summarize(
         units_row=units_row,
         no_header=no_header,
     )
+
+
+def constant_columns(header, rows, per, parse, date_of) -> list[str]:
+    """取值全相同的列（`DataSummary.constant`）。主语是**列里的有限取值**：数值列 / 夹着文字的数值列看有限数值格（缺失 / NaN / 文字格不算取值），
+    日期列看日期格；恰好 1 个不同取值才算。一个有限取值都没有的列（全文字、全空）不算——它不是横轴候选，不在这里表态。遇到第二个取值就停，多数列不会扫完。"""
+    out: list[str] = []
+    for j, h in enumerate(header):
+        kind = per[h].kind
+        if (
+            kind not in ("numeric", "date")
+        ):  # 夹着文字格的列（mixed）要等用户定了处理规则才知道实际取值：这里不表态（`ai_data_recipe.constant_with_cells`）
+            continue
+        seen: set = set()
+        for r in rows:
+            cell = r[j]
+            if kind == "date":
+                v = date_of(cell)
+            else:
+                cls, v = parse(cell)
+                if cls != "numeric":
+                    continue
+            if v is None:
+                continue
+            seen.add(v)
+            if len(seen) > 1:
+                break
+        if len(seen) == 1:
+            out.append(h)
+    return out
 
 
 # --------------------------------------------------------------------------- 结构线索（布局 / 分组 / 编号）
