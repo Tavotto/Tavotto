@@ -307,7 +307,7 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
 
 /*
  * 助手站左栏（ADR 0229 §3b）：连接区是一块固定高度的槽——第一层的几行（58px 一行 + 每行上方一道 1px 细线，行数
- * 由组件按有没有高级版那一行给 3 或 4，`data-rows`）；已连接收起成一行时槽的高度不变，第二、三层在槽里滚动。主按钮「稍后 / 继续」紧跟在槽下面：
+ * 由组件按第一层实际的行数给，`data-rows` / `--story-connect-rows`；能力表还没到时按常见的 3 或 4 留高、一行都不画）；已连接收起成一行时槽的高度不变，第二、三层在槽里滚动。主按钮「稍后 / 继续」紧跟在槽下面：
  * 连没连上、展没展开，主按钮都在同一个高度。右侧气泡墙很有分量，左栏的行、字、图标与按钮都比产品里的连接弹窗大一档。
  */
 [data-story] {
@@ -374,9 +374,7 @@ button[aria-pressed='true'] .story-icon-legend-center .si-legend {
   --story-connect-rows: 4;
   height: calc(var(--story-connect-rows) * (var(--story-connect-row) + 1px) + var(--story-connect-first-extra, 0px) + var(--story-connect-wrap, 0px));
 }
-[data-story-connect][data-rows='3'] {
-  --story-connect-rows: 3;
-}
+/* 行数由组件按第一层实际的行数写在槽上（`--story-connect-rows`，内联）；上面的 4 只是没写时的兜底 */
 
 /* 连接区里的焦点（行的焦点环、Key 输入框的聚焦边）用墨色，不用冷蓝：只在引导的连接区里把 accent 改指墨色（连接弹窗不受影响） */
 [data-story-connect] {

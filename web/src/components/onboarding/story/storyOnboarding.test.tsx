@@ -49,7 +49,7 @@ vi.mock('@/components/settings/connectAi/useCapsWatch', () => ({
 // 减少动态效果：按下主按钮、导出第一拍都直接落到之后那一刻，不走计时
 vi.mock('@/lib/motion', async (orig) => ({ ...(await orig<typeof import('@/lib/motion')>()), prefersReducedMotion: () => true }))
 
-const { StoryOnboarding } = await import('./StoryOnboarding')
+const { StoryOnboarding, CAPS_WAIT_MS } = await import('./StoryOnboarding')
 
 let root: Root
 let host: HTMLDivElement
@@ -97,7 +97,8 @@ beforeEach(() => {
   frames.length = 0
   watch.refresh.mockClear()
   watch.active.length = 0
-  useAiStore.setState({ caps: null })
+  // 进引导时的能力表预取（`loadCaps(false)`）：默认不发请求；要量它的用例自己换一个桩
+  useAiStore.setState({ caps: null, loadCaps: () => Promise.resolve() })
   // 许可入口默认不出现（正式安装、上线开关关着）；要看高级版那一行的用例自己打开
   useLicenseStore.setState({ status: { enabled: false }, failure: null, busy: false })
   for (const f of [api.close, api.beacon, props.onFinish, props.onLeave, props.onReturn]) f.mockReset()
@@ -430,6 +431,75 @@ describe('窗框让位', () => {
     root = createRoot(host)
     await mount()
     expect(q('[data-story-left]')!.style.paddingTop).toBe('24px')
+  })
+})
+
+describe('助手站连接区等能力表（首启时主页阶段没人放能力表；Lab 打包版先画一行、再长出两行）', () => {
+  const rowsOf = () => [...host.querySelectorAll('[data-story-connect] [data-connect-starter]')].map((el) => el.getAttribute('data-connect-starter'))
+  const slot = () => q('[data-story-connect]')!
+
+  it('进引导就预取一次能力表（不强刷）；已有能力表时不取', async () => {
+    const load = vi.fn(() => Promise.resolve())
+    useAiStore.setState({ caps: null, loadCaps: load })
+    await mount()
+    expect(load).toHaveBeenCalledWith(false)
+    await act(async () => root.unmount())
+    root = createRoot(host)
+    load.mockClear()
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await mount()
+    expect(load).not.toHaveBeenCalled()
+  })
+
+  it('能力表还没到：第一层一行都不画（「其他方式」也不画），槽按常见的 3 行留高；到了之后各行一次出现、整块淡入', async () => {
+    useAiStore.setState({ caps: null, loadCaps: vi.fn(() => Promise.resolve()) })
+    await toAssistant()
+    expect(rowsOf()).toEqual([])
+    expect(q('[data-story-connect-pending]')).not.toBeNull()
+    expect(slot().getAttribute('data-rows')).toBe('3')
+    expect(slot().getAttribute('data-caps')).toBe('pending')
+    await act(async () => useAiStore.setState({ caps: connectCapsOf([]) }))
+    expect(rowsOf()).toEqual(['subscription', 'key', 'other'])
+    expect(q('[data-story-connect-pending]')).toBeNull()
+    expect(slot().getAttribute('data-rows')).toBe('3')
+    expect(slot().hasAttribute('data-caps')).toBe(false)
+    expect(q('[data-story-connect-rows]')!.className).toContain('animate-fade-in')
+  })
+
+  it('挂上时能力表已经在（预取到了）：直接是各行，不另淡入', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    expect(rowsOf()).toEqual(['subscription', 'key', 'other'])
+    expect(q('[data-story-connect-rows]')!.className).not.toContain('animate-fade-in')
+  })
+
+  it('强刷回来内容没变（新对象、同一份内容）：连接区的 DOM 一点不动', async () => {
+    useAiStore.setState({ caps: connectCapsOf([]) })
+    await toAssistant()
+    const seen: MutationRecord[] = []
+    const mo = new MutationObserver((r) => seen.push(...r))
+    mo.observe(slot(), { subtree: true, childList: true, attributes: true, characterData: true })
+    await act(async () => useAiStore.setState({ caps: connectCapsOf([]) }))
+    await act(async () => useAiStore.setState({ caps: connectCapsOf([]) }))
+    mo.disconnect()
+    expect(seen.map((r) => `${r.type} ${(r.target as Element).tagName ?? ''} ${r.attributeName ?? ''}`)).toEqual([])
+  })
+
+  it(`等了 ${CAPS_WAIT_MS / 1000} 秒还没到：退回只有「其他方式」一行，槽高收到 1 行`, async () => {
+    useAiStore.setState({ caps: null, loadCaps: vi.fn(() => Promise.resolve()) })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      await toAssistant()
+      expect(rowsOf()).toEqual([])
+      await act(async () => vi.advanceTimersByTime(CAPS_WAIT_MS - 100))
+      expect(rowsOf()).toEqual([])
+      await act(async () => vi.advanceTimersByTime(200))
+      expect(rowsOf()).toEqual(['other'])
+      expect(slot().getAttribute('data-rows')).toBe('1')
+      expect(q('[data-story-connect-pending]')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
