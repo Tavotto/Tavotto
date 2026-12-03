@@ -145,4 +145,4 @@
 - 改变量：`edit_plan` / `edit_apply` 的补丁 `{"op": "set_tokens", "tokens": {路径: 值}, "preset"?: "color" | "gray", "reset"?: [路径]}`（`gray` = 灰阶预设；`reset` 回缺省）。引用它的对象一起重写，**一次写入、一个 undo_token**；用户手改过的对象保留原值、不再跟变量走，复述里会写「N 处因为被手动改过而保留」——照实告诉用户。
 - `set` 一个引用着变量的字段：写字面值 = 断开，写 `{"ref": 路径}` = 重新挂回。缺省配色是白底、无暖调的配色 C；用户要黑白就 `preset: "gray"`，不要逐个改色。
 - **示意图框与框级覆盖**：示意图框默认是 `container` 角色（线色 `container.line`、线宽 `container.stroke`，不涂底；要涂底写 `style: {fill: {"ref": "container.fill"}}`），直接写 `color` / `strokePt` 字面值压过它；形状也可以写 `role: "container"`。框条目可带 `tokens: {"preset"?: "gray", "values"?: {路径: 值}}`——只对这个框和框里的条目生效（叠在画布级之上，存在外框线上）；对已有的框改它，用补丁 `{"op": "set_tokens", "frame": "示意图框 · 名字", "tokens": {…}}`（`reset` 回到画布级的值）。这样「这一幅按期刊 A 的样式、那一幅按海报样式」不用逐个改色。
-
+- **整幅示意图 vs 标注**：`tavotto_layout_annotate_plan / apply` 只收箭头 / 文字等标注条目，条目里带 `frame` / `glyph` / `graph` 会被拒（稳定码 `scene_needs_edit_plan`，回包 `next` 指向 `tavotto_layout_edit_plan` 的 `add`，条目原样搬过去；这是用法错误，不占方案轮数）。画整幅示意图一律走 `edit_plan` 的 `add`。

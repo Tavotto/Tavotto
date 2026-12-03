@@ -356,6 +356,26 @@ def _reference_attach_step(ctx: Ctx) -> dict | None:
     )
 
 
+def _scene_to_edit_plan(ctx: Ctx) -> dict | None:
+    """标注类工具收到整幅示意图条目（frame / glyph / graph）：下一步是 `tavotto_layout_edit_plan` 的 add，条目原样搬过去。"""
+    project, layout = ctx.arg("project_path"), ctx.arg("layout")
+    if not project or not layout:
+        return None
+    args = {
+        "project_path": project,
+        "layout": layout,
+        **({"canvas_id": ctx.arg("canvas_id")} if ctx.arg("canvas_id") else {}),
+        "ops": [{"op": "add", "items": "<同一批条目，原样搬过去>"}],
+        "base_revision": "<tavotto_layout_scene 回的 base_revision>",
+    }
+    return tool_step(
+        "tavotto_layout_edit_plan",
+        args,
+        "整幅示意图（示意图框 frame / 图元）用 edit_plan 的 add；annotate_plan 只收箭头、文字等标注。"
+        " Whole diagrams go through edit_plan's add; annotate_plan only takes annotations.",
+    )
+
+
 _WORKSPACE_ASK = "需要用户给出可用的工作区目录：请用户确认要用的目录（或在宿主里授权）后再试。"
 
 #: 码 → 构造器。构造器返回 None 表示「这次拿不到足够的上下文，不给 next」（比给错的好）。
@@ -370,6 +390,7 @@ BUILDERS: dict[str, Callable[[Ctx], dict | None]] = {
     ),
     "no_project": _reopen,
     "reference_not_attached": _reference_attach_step,
+    "scene_needs_edit_plan": _scene_to_edit_plan,
     "workspace_root_changed": _workspace_changed,
     "ambiguous_project": _session_choice,
     "stem_required": _stem_choice,
