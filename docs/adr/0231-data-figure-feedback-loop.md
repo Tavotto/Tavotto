@@ -88,17 +88,19 @@
 |---|---|---|---|
 | A. 采用提交的结局 | `_data_figure_commit_run` 在 `run_task` 返回之后（`app.py:24439` 之后），跳过 `deduped` | 每次非去重提交恰一条；有 `data_check`、候选配方（图类与图元）、失败码；与 `export_result` 的 `on_terminal` 同构 | 看不到「根本没走到采用」的尝试 |
 | B. 整理会话的轮结局 | `_finish_round`（`ai_data_prepare_session.py:632`）里 `failed` / `cancelled` 落定那一刻 | 唯一收尾点、有原因码与轮数 | 一个会话可多条（每个失败轮一条，轮数有上界）；`asking` 不是终态，不发 |
-| C. 「画不出（nothing）」或「提问后用户离开」 | propose 返回处或 `Session` 消亡处 | 能统计画不出 | **无法去重**（每次下拉都重发、无尝试标识）；「用户离开」服务端看不见 |
+| C. 「这张表落定为画不出（nothing）」 | `propose` 返回 `nothing` 处，借「最近一次尝试记录」去重 | 能统计画不出（这条线最想知道的信号） | 去重靠进程内存里的表标识：同表换文件内容后不再计数、进程重启后同一张表会再计一次；「需要问」与「提问后用户离开」仍然看不见，不发 |
 
-**建议：A + B 发匿名事件；C 不发事件。** 画不出的信息改由诊断包一节承接：进程内存里按「项目 + 表」覆盖写**最新一次尝试的状态**（见下），天然去重，用户点反馈那一刻再读。
-C 的统计缺口如实写进「待维护者定」：若维护者要在匿名统计里看到「画不出」，需要另加前端一次性事件（离开数据页时由 store 的内存尝试号去重，经 `/api/telemetry/event` 发），本草案不建议放进 1.0。
+**决定（维护者 2026-12-04 修订）：A、B、C 三个出口都发匿名事件，「需要问」不发。** 「画不出」必须进匿名统计。
+C 的去重办法：进程内「最近一次尝试记录」按「项目 + 表」覆盖写（见下）；同一进程里同一张表（内存里的表标识，**绝不外发**）只在**第一次**得到 `nothing` 结果时发一条，之后同表重复 propose 不再发。
+利弊如实记录：①同表换了文件内容（相同路径、不同字节）后不再计数——表标识不含内容；②进程重启后同一张表会再计一次；③「需要问」（`ask`）不是终态，不发；用户在提问处离开服务端看不见，也不发；
+④记录有界（LRU），被挤出后同一张表会再计一次。这些偏差只影响「画不出」的计数口径，不影响隐私。
 
-**去重办法：** 事件只在 A、B 两个服务端出口发；A 跳过 `deduped` 响应；B 只在状态首次落到 `failed` / `cancelled` 时发（以 `job.state` 变化为准，不依赖轮询）。
+**去重办法：** 事件只在 A、B、C 三个服务端出口发；A 跳过 `deduped` 响应；B 只在状态首次落到 `failed` / `cancelled` 时发（以 `job.state` 变化为准，不依赖轮询）。
 参照：`export_result` 的 `ExportJob.on_terminal` + `_terminal_notified`（`engine/exportjob.py:1036-1040`）与 `ai_fix_session` 的 `FixSession._settle`（`engine/fixsession.py:1050-1073`，`s.state == STATE_FINISHED` 提前返回）。
 两个出口都在 `try/except` 里调 `telemetry.capture`，不抛、不阻塞（同 `fixsession._emit_telemetry`，`fixsession.py:644`）。
 
 **不从引导舞台发出（协调方要求）：** 引导舞台的隔离层接管 `fetch` / `XMLHttpRequest` 等，放行的只有副本上的渲染、图内编辑、修改方案、导出相关请求与只读的 AI 能力查询（`0229-story-onboarding.md:38-58`）；
-`/api/ai/data-figure/*` 与 `/api/ai/data-prepare/*` 不在白名单里，所以 A、B 两个出口**天然不会被舞台触发**。事件在服务端发出，前端示例与快照没有发出途径。
+`/api/ai/data-figure/*` 与 `/api/ai/data-prepare/*` 不在白名单里，所以 A、B、C 三个出口**天然不会被舞台触发**。事件在服务端发出，前端示例与快照没有发出途径。
 再加一道服务端保险：两个出口都先判 `engine/onboardingstage.is_stage_path(项目路径)`（`engine/onboardingstage.py:128`，`app.py:8512` 已有同类用法），为真则不发、不记。看护用例要把舞台副本项目跑一遍提交，断言 `capture` 零调用。
 
 ### 4. 原因码与闭集（可折成枚举的来源）
@@ -133,11 +135,11 @@ C 的统计缺口如实写进「待维护者定」：若维护者要在匿名统
 
 ### 事件契约：`data_figure_result`（CONSENT_VERSION 6）
 
-出处只有两个（建议，见上表）：A 采用提交的结局；B 整理会话的失败 / 取消轮结局。事件名与属性如下（全部为闭集枚举、布尔或有界整数）：
+出处只有三个（见上表）：A 采用提交的结局；B 整理会话的失败 / 取消轮结局；C 这张表落定为画不出（每表第一次）。事件名与属性如下（全部为闭集枚举、布尔或有界整数）：
 
 | 属性 | 类型 | 取值与来源 |
 |---|---|---|
-| `outcome` | enum | `drawn`（落盘且核对不是 mismatch）/ `mismatch`（落盘但数据核对不符）/ `not_drawn`（提交未落盘）/ `prepare_failed` / `prepare_cancelled` |
+| `outcome` | enum | `drawn`（落盘且核对不是 mismatch）/ `mismatch`（落盘但数据核对不符）/ `not_drawn`（提交未落盘）/ `prepare_failed` / `prepare_cancelled` / `nothing`（C：这张表落定为画不出，`reason` 取 `NOTHING_REASONS`） |
 | `data_check` | enum | `verified` / `unverifiable` / `mismatch` / `unknown` / `none`（B 出口与未落盘） |
 | `reason` | enum | `none` / `other` / 提交失败码闭集 / 整理会话 `REASONS` 11 个；闭集在三期用 AST 扫建立（见上） |
 | `source` | enum | `direct`（项目里的表）/ `prepared`（读整理好的表，`sess.prepared`） |
@@ -173,7 +175,7 @@ C 的统计缺口如实写进「待维护者定」：若维护者要在匿名统
 
 **数据来源——进程内存里的「出图尝试记录」**：新模块 `engine/datafigfeedback.py`（建议名），只在内存，按项目有界（建议每项目最近 8 张表、最多 16 个项目、LRU），**不写盘、不进日志、不进任何别的出口**。
 在 A、B 出口与 propose 返回处**覆盖写「这张表最近一次尝试」**：闭集状态码（`nothing` / `asked` / `candidates` / `drawn` / `mismatch` / `not_drawn` / `prepare_*` / `read_failed`）、原因码、图类与图元、所选序号，以及从 `DataSummary.to_dict()` 取出的受控字段。
-覆盖写使「画不出」这种会重发的状态天然去重；事件仍只在 A、B 发。该模块与匿名事件共用同一个 `settle` 入口，**一期就把它接在 A、B 出口上，三期只在入口里加一句 `capture`**。
+覆盖写使「画不出」这种会重发的状态天然去重；事件只在 A、B、C 发。该模块与匿名事件共用同一个 `settle` 入口，**一期就把它接在 A、B、C 出口上，三期只在入口里加一句 `capture`**。
 `tests/test_ai_data_roles.py:738` 钉着「`ai_data_roles` 模块不 import 遥测 / 诊断 / 追踪」，所以新模块必须独立，不得并入 `ai_data_roles`，也不得把「读懂数据」产出的角色与含义放进来（那是 AI 的解读，不属于「列名 + 类型 + 统计」）。
 
 **默认内容的边界（重要）：** 维护者同意的默认内容是「列名与统计摘要」。核查结论：
@@ -215,7 +217,7 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 
 **界面控件**：任务要求「界面规矩禁止复选框，沿用现有发送弹窗的控件」，**核查结果与前提不符**：现有发送弹窗用的就是复选框——`web/src/components/settings/DiagnosticsSendDialog.tsx:553-580` 的三个 `<Checkbox>`（`web/src/components/ui/Checkbox.tsx`，注释写明「复选框：全产品只有这一种」），
 联系作者窗口同样（`web/src/components/contact/ContactDialog.tsx:29` 的 `DIAG_EXTRA_KEYS`、`:187`、`:227`）；`docs/rules/frontend/ui-visual-discipline.md:18` 禁的是「第二套复选框与开关」，不是复选框本身。
-所以建议**沿用 `Checkbox`，加第四项**，并同步两处键列表（`DiagnosticsSendDialog` 的 `EXTRA_KEYS` 与 `ContactDialog` 的 `DIAG_EXTRA_KEYS`，及 `OPTION_KEYS` / `short.*` / `extra.*` / `extraHint.*` 的对拍）。若维护者的意思是要换一种控件，需另议（待维护者定）。
+所以建议**沿用 `Checkbox`，加第四项**，并同步两处键列表（`DiagnosticsSendDialog` 的 `EXTRA_KEYS` 与 `ContactDialog` 的 `DIAG_EXTRA_KEYS`，及 `OPTION_KEYS` / `short.*` / `extra.*` / `extraHint.*` 的对拍）。维护者 2026-12-04 已确认沿用，不再待定。
 
 - 「全选 / 全不选」（`data-diag-send-extras-all`）**不得**把数据文件一并选上：数据文件是整份原样外发，必须逐次、单独勾选。建议全选只作用于原有三项。
 - 勾选后在该项下面出现风险短句与用途句（沿用 `extraHint.*` 的机制：勾上才显示，勾选那一刻正是需要知情的时候）。
@@ -273,8 +275,8 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 改：`engine/datafigtelemetry.py`（词表与 `properties`）、`engine/telemetry.py`（`EVENTS` 加 `data_figure_result`；`CONSENT_VERSION` 5 → 6 与版本史注释）、`services/telemetry_proxy/.../contract.py`（对应表与词表）、A / B 两个出口里加 `capture`；
   `tests/test_telemetry_proxy.py` 样例表、`tests/test_telemetry_v3_consent.py` 同类的升版用例（旧同意不再授权任何发送；重新同意不换 `install_id`；说过「不」的人不被再问）；
   `web/src/lib/telemetryDisclosure.ts`、`dialogs.json` 的 `sends.data_figure_result` 与 `reconsentDelta`；`docs/analytics/telemetry-events.md`、`docs/privacy.md`（版本记录加一条 Consent version 6）、`docs/rules/backend/telemetry.md`（出处条目，并把「现在是 4」改为 5 → 6）；官网隐私页同步。
-- 不变量：事件只有 A、B 两个服务端出处；属性全是闭集 / 有界整数 / 布尔，没有 dict / list；两表对拍；`CONSENT_VERSION` 只升这一次（若别的线也要升，挂在其后合成一次）；升版后旧同意当场失效；`TAVOTTO_NO_TELEMETRY=1` 压过一切；舞台副本项目不发。
-- 看护用例：`tests/test_datafigtelemetry.py`（词表对拍源常量、字面量码对拍、`properties` 过 `validate` 且无自由文本金丝雀、最坏载荷、A 出口 `deduped` 不发、B 出口同一状态只发一次、舞台副本零调用、没同意 / 版本过期零字节）、`tests/test_telemetry_proxy.py:499`、`tests/test_telemetry_disclosure.py:57`、`TelemetryConsentDialog.test.tsx`（`reconsentDelta`）。
+- 不变量：事件只有 A、B、C 三个服务端出处；属性全是闭集 / 有界整数 / 布尔，没有 dict / list；两表对拍；`CONSENT_VERSION` 只升这一次（若别的线也要升，挂在其后合成一次）；升版后旧同意当场失效；`TAVOTTO_NO_TELEMETRY=1` 压过一切；舞台副本项目不发。
+- 看护用例：`tests/test_datafigtelemetry.py`（词表对拍源常量、字面量码对拍、`properties` 过 `validate` 且无自由文本金丝雀、最坏载荷、A 出口 `deduped` 不发、B 出口同一状态只发一次、C 出口同一张表只发第一次 `nothing`、`ask` 不发、舞台副本零调用、没同意 / 版本过期零字节）、`tests/test_telemetry_proxy.py:499`、`tests/test_telemetry_disclosure.py:57`、`TelemetryConsentDialog.test.tsx`（`reconsentDelta`）。
 - 是否需要部署：**是**。顺序：先部署遥测代理（认识新事件）→ 验 PostHog 收得到 → 再发客户端（`telemetry.md` 部署顺序条）。生产部署需维护者当面同意，并记录回滚版本。
 - 赶不上冻结的退路：**拆到 1.0 之后的第一个小版本**（协调方倾向，最终由维护者定）。一、二期不依赖三期；一期的尝试记录在三期只多一句 `capture`。三期不进 1.0 时 `CONSENT_VERSION` 保持 5，1.0 用户不会被再问一次；若三期进了 1.0 而代理没先部署，客户端的新事件会被静默 400，所以**代理未部署就不得发带三期的客户端**。
 
@@ -307,11 +309,10 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 
 ## 待维护者定的事项
 
-1. 终态发出点：是否采用「A 采用提交 + B 整理会话失败 / 取消」，并接受「画不出 / 提问后离开」不进匿名统计（只进诊断包）；或另加前端一次性事件（建议 1.0 之后）。
+1. （已定）终态发出点为 A + B + C；C 的计数口径偏差见上。
 2. 超出「列名 + 类型 + 统计」的内容：对话记录（剥到只剩角色与步骤码 / 并入需另选一档）、准备脚本（建议并入数据文件档）、文字样本（建议剥掉）、文件名与工作表名（建议哈希记号）。
 3. 大文件：1.0 是否「超过 32 MiB 不提供」；是否之后加「文本类只附开头 N MiB」；上限数值本身。
 4. 数据文件是否同时出现在「联系作者」窗口（建议是，沿用同一份 `OPTION_KEYS`）；是否把「全选」排除数据文件（建议排除）。
-5. 控件：确认沿用现有 `Checkbox`（核查表明规矩禁的是第二套控件，不是复选框）。
 6. 私有副本的保留期限、删除方式、存放位置；评测是否允许外发 AI 提供方（建议不外发，真实模型按文件另征同意）；是否改 diag-triage skill。
 7. `reconsentDelta` 只写最新一项这一既有行为是否接受（对停在更早版本的用户）。
 8. 三期是否进 1.0；若进，需当面同意的代理部署与回滚版本记录；若不进，首个小版本的升版合并规则（之后别的线要升版则合成一次）。
@@ -324,7 +325,7 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 不在默认内容里放文字样本、预览行、对话记录原文、脚本、读懂数据的解读。
 - 不自动上传任何东西：诊断包与数据文件都经「先看再发」、逐次确认；不记住勾选；不自动重试。
 - 不改 `POST /v1/reports/init` 的载荷与服务端；不部署服务端。
-- 不新增 `data_figure_started` 事件；不为「画不出」在服务端猜一个尝试标识。
+- 不新增 `data_figure_started` 事件；不为「画不出」猜一个尝试标识（C 只按进程内表标识去重，表标识不外发）；「需要问」不发。
 - 不截取半份数据文件；不对数据文件做脱敏（做不到，不假装）。
 - 不把用户文件用于公开仓库的任何夹具；不把用户文件发给外部 AI 提供方做评测（除非另行征得同意）。
 - 不改引导的首启顺序与舞台隔离；不从舞台发事件。
