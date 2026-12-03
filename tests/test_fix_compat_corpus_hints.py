@@ -28,13 +28,18 @@ def _latest_baseline() -> tuple[str, dict[str, dict]]:
     """最近一轮（目录名以日期开头，按名排序取最后）的 baseline：题 → 未修前的实测摘要。"""
     runs = sorted(p for p in EVAL.glob("results/20*/baseline.jsonl"))
     assert runs, "results/ 下没有带日期的 baseline.jsonl"
-    rows = [json.loads(line) for line in runs[-1].read_text(encoding="utf-8").splitlines() if line]
-    # 环境题（`harness.py run baseline` 从 12-01 起也跑它们）不在这里的口径里，见 CORPUS 上方说明
-    return runs[-1].parent.name, {
-        r["id"]: r.get("before") or {}
-        for r in rows
-        if (_ALL.get(r["id"]) or {}).get("family") != "environment"
-    }
+    # 只跑环境题的一轮（如 12-03 的 R 题首轮）没有脚本兼容题，不算这里的「最近一轮」：往前找
+    for run in reversed(runs):
+        rows = [json.loads(line) for line in run.read_text(encoding="utf-8").splitlines() if line]
+        # 环境题（`harness.py run baseline` 从 12-01 起也跑它们）不在这里的口径里，见 CORPUS 上方说明
+        before = {
+            r["id"]: r.get("before") or {}
+            for r in rows
+            if (_ALL.get(r["id"]) or {}).get("family") != "environment"
+        }
+        if before:
+            return run.parent.name, before
+    raise AssertionError("results/ 下没有含脚本兼容题的 baseline.jsonl")
 
 
 def test_expectations_match_the_latest_measured_outcomes():
