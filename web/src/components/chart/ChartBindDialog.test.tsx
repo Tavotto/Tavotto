@@ -129,6 +129,16 @@ it('cancelling a recovered chart leaves its SVG panel unchanged', async () => {
   expect(useDocumentStore.getState().past.length).toBe(history)
 })
 
+it('previews a heatmap with only its grid data', async () => {
+  const gridText = '1,2\n3,4'
+  await act(async () => useChartBindStore.getState().patchSeries(0, { kind: 'image', node: 'curve-a' }))
+  expect(button('preview').disabled).toBe(true)
+  await act(async () => useChartBindStore.getState().patchForm({ gridText }))
+  expect(button('preview').disabled).toBe(false)
+  await act(async () => button('preview').click())
+  expect(chartBind).toHaveBeenCalledWith(expect.objectContaining({ grid_text: gridText, dataset_text: undefined }))
+})
+
 it('categorical charts offer category evidence and omit the numeric x request', async () => {
   await act(async () => useChartBindStore.getState().patchForm({ xKind: 'categorical', categoriesCol: 'category',
     datasetText: 'category\ty\nA\t1\nB\t2', series: [{ kind: 'bar', node: 'curve-a', xCol: 'category', yCol: 'y' }] }))
