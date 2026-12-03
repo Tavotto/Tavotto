@@ -237,7 +237,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-03 纵轴标题与类别刻度不截断、不重叠（ADR 0178 修订）：公共模块多了 `ticks_touch` / `fit_category_ticks` / `fit_ylabels` 三个函数、`fit_fonts` 在退字号之前调用它们（图不变，只有放不下 / 相碰的图才多一步） → `tavotto_plot_6cb5e548.py`；
 #: 同日第二轮评审：纵轴标题按坐标区高度判、均衡折行、多行行距 1.18；斜放的类别名净空与对齐、并 n 后的净空、坐标区高度保护（只改 `fit_ylabels` / `fit_category_ticks` / `ticks_touch`，图不变，只有放不下 / 相碰 / 旋转的图变）→ 这一个）
 #: 2026-12-03 只画分组列的几个水平：公共模块多了 `apply_group_keep`（脚本读表后只留被选水平的行，`KEEP_COLUMN` / `KEEP`；父进程 `with_cells_applied` 的最后一步是同一份）→ 这一个（与上一条的三个函数同在公共模块里）
-PINNED_RUNTIME_NAME = "tavotto_plot_92379167.py"
+#: 2026-12-04 图例把绘图区挤扁（挪到图外后坐标区不到画布高度的四成）时换摆法：公共模块多了 `plot_share` / `relieve_legend`，`build_legend` 多一个 `ncol`、认右侧摆法，`place_legends` 多收一个 `floor`（放得下的图一个像素不变；只有绘图区被挤扁的图换到图例在右侧）→ 这一个
+PINNED_RUNTIME_NAME = "tavotto_plot_8d7a3083.py"
 
 
 # =========================================================================== 接口

@@ -1117,8 +1117,9 @@ def legend_hits_data(ax, leg, pad=1.0):
     return False
 
 
-def build_legend(ax, loc=None, outside=False, fontsize=None):
-    """照原来的条目重建这个坐标区的图例（色块、间距跟着字号走）。`outside`：放到坐标区正上方，列数取「宽度不超过坐标区」的最大值。"""
+def build_legend(ax, loc=None, outside=False, fontsize=None, ncol=None):
+    """照原来的条目重建这个坐标区的图例（色块、间距跟着字号走）。`outside`：放到坐标区外，摆法取 `ax._tavotto_legend`（没有就是 `above`）：
+    `above` = 正上方，列数取「宽度不超过坐标区」的最大值；`right` = 坐标区右侧、顶端对齐，一列（`ncol` 给了就用它；加宽画布由 `relieve_legend` 做，这里只摆图例）。"""
     old = ax.get_legend()
     handles = getattr(old, "legend_handles", None) or old.legendHandles
     labels = [t.get_text() for t in old.get_texts()]
@@ -1126,15 +1127,26 @@ def build_legend(ax, loc=None, outside=False, fontsize=None):
     frame = old.get_frame_on()
     if not outside:
         return ax.legend(handles, labels, loc=loc or "best", fontsize=size, frameon=frame)
+    if getattr(ax, "_tavotto_legend", None) == "right":
+        return ax.legend(
+            handles,
+            labels,
+            loc="upper left",
+            bbox_to_anchor=(1.0, 1.0),
+            borderaxespad=0.8,
+            ncol=ncol or getattr(ax, "_tavotto_legend_cols", 1),
+            fontsize=size,
+            frameon=frame,
+        )
     leg = None
-    for ncol in range(len(labels), 0, -1):
+    for cols in range(len(labels), 0, -1):
         leg = ax.legend(
             handles,
             labels,
             loc="lower left",
             bbox_to_anchor=(0.0, 1.02),
             borderaxespad=0.0,
-            ncol=ncol,
+            ncol=cols,
             fontsize=size,
             frameon=frame,
         )
@@ -1144,9 +1156,60 @@ def build_legend(ax, loc=None, outside=False, fontsize=None):
     return leg
 
 
-def place_legends(fig):
+def plot_share(fig, ax):
+    """排完版（`tight_layout`）之后，绘图区占画布的比例：高度占画布高度的比例，与（每个坐标区的）宽度占画布宽度 / 坐标区个数的比例，取小的那个——
+    图例太宽把坐标区挤窄，同样算挤扁。只是量：量完把子图边距还原，图不因为这一问而变。"""
+    names = ("left", "right", "bottom", "top", "wspace", "hspace")
+    saved = {k: getattr(fig.subplotpars, k) for k in names}
+    fig.tight_layout()
+    fig.draw_without_rendering()
+    share = min(ax.bbox.height / fig.bbox.height, ax.bbox.width * len(fig.axes) / fig.bbox.width)
+    fig.subplots_adjust(**saved)
+    return share
+
+
+def relieve_legend(fig, ax, floor=None, least=0.40):
+    """挪到图外的图例把绘图区挤扁了（`plot_share` 不到 `least`：坐标区高度不到画布高度、或宽度不到画布宽度 / 坐标区个数的四成）才动，够高的一个字不改。动法：图例挪到**最右边那个坐标区的右侧**、顶端对齐
+    （一列；比坐标区高才加列），再把画布加宽一个图例的宽度——坐标区大小不变，图例不再占竖向的地方。图例本身宽过原画布宽度的六成（名字很长）
+    才把它的字号一次 0.5 pt 往下退，不低于 max(期刊字号下限, 6 pt)。返回图例现在所在的坐标区。"""
+    if plot_share(fig, ax) >= least:
+        return ax
+    lowest = 6.0 if floor is None else max(6.0, floor)
+    old = ax.get_legend()
+    handles = getattr(old, "legend_handles", None) or old.legendHandles
+    labels = [t.get_text() for t in old.get_texts()]
+    size, frame = old.get_texts()[0].get_fontsize(), old.get_frame_on()
+    target = max(fig.axes, key=lambda a: a.get_position().x1)
+    if target is not ax:  # 多个子图：图例随最右边那一格走，不压在别的子图上
+        old.remove()
+        target.legend(handles, labels, fontsize=size, frameon=frame)
+    target._tavotto_legend = "right"
+    width, height = fig.get_size_inches()
+    while True:
+        for cols in range(1, len(labels) + 1):
+            fig.set_size_inches(width, height)
+            target._tavotto_legend_cols = cols
+            leg = build_legend(target, outside=True, fontsize=size)
+            fig.draw_without_rendering()
+            fig.set_size_inches(width + leg.get_window_extent().width / fig.dpi, height)
+            fig.tight_layout()
+            fig.draw_without_rendering()
+            # 图例不比坐标区高、也没伸出画布：一列够就一列，不够才加列（画布跟着再宽一点）
+            if (
+                leg.get_window_extent().height <= target.bbox.height + 1
+                and leg.get_window_extent().x1 <= fig.bbox.x1 + 1
+            ):
+                break
+        if leg.get_window_extent().width <= 0.6 * width * fig.dpi or size - 0.5 < lowest - 1e-9:
+            break
+        size -= 0.5
+    return target
+
+
+def place_legends(fig, floor=None):
     """每个坐标区的图例：**图内放得下就放图内**（现在的位置不压数据就不动；压了就把图内几个位置挨个试，第一个不压的就用），
     **都放不下才挪到图外**——坐标区正上方排成一行（一行排不下就换行，宽度不超过坐标区），之后的 `tight_layout()` 会给它让出地方。
+    挪到图外后绘图区被挤得不到画布高度的四成时再换摆法（`relieve_legend`）。
     「压到」的判法在 `legend_hits_data`（无底框时只看文字和色块，有不透明底框时看整块框）。返回挪到图外的坐标区（退字号时照同样的摆法重建）。"""
     inside = (
         "upper right",
@@ -1174,7 +1237,7 @@ def place_legends(fig):
         else:
             build_legend(ax, outside=True)
             outside.append(ax)
-    return outside
+    return [relieve_legend(fig, ax, floor) for ax in outside]
 
 
 def ticks_touch(labels, gap=1 / 3, room=0.0):
@@ -1378,7 +1441,7 @@ def fit_fonts(fig, floor=None, step=0.5):
     类别名相碰 → 转向 / 并 n / 缩字（`fit_category_ticks`，不低于 `floor`）。再由下面的循环按类退字号（斜放 / 竖放的刻度按行距判相碰，不按外接框）。
     判「干涉」：相邻刻度数字的框相交；轴标题 / 图例伸出了图的边界；图外的图例比坐标区还宽，或高过坐标区的四分之一。退的是整类（所有子图一起），
     所以同一类对象的字号始终一致；一类退到下限还干涉就不再动它。每退一步重新 `tight_layout()`。"""
-    outside = place_legends(fig)
+    outside = place_legends(fig, floor)
     if outside:
         fig.tight_layout()
     # 放不下的纵轴标题、相碰的类别名：先于「退字号」处理（它们靠折行 / 转向解决，字号是最后一步），也在图例摆定之后量（图例挪到图外会改坐标区宽度）
@@ -1429,10 +1492,9 @@ def fit_fonts(fig, floor=None, step=0.5):
             leg = ax.get_legend()
             if leg is not None:
                 b = leg.get_window_extent()
-                tall = (
-                    ax in outside and b.height > 0.25 * ax.bbox.height
-                )  # 图外的图例把坐标区挤扁了
-                if beyond(b, whole) or tall or (ax in outside and b.width > ax.bbox.width + 1):
+                above = ax in outside and getattr(ax, "_tavotto_legend", None) in (None, "above")
+                tall = above and b.height > 0.25 * ax.bbox.height  # 图外的图例把坐标区挤扁了
+                if beyond(b, whole) or tall or (above and b.width > ax.bbox.width + 1):
                     bad.add("legend")
         for leg in fig.legends:
             if beyond(leg.get_window_extent(), whole):
@@ -1558,6 +1620,8 @@ RUNTIME_FUNCTIONS = (
     pick_fonts,
     legend_hits_data,
     build_legend,
+    plot_share,
+    relieve_legend,
     place_legends,
     ticks_touch,
     fit_category_ticks,

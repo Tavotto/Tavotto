@@ -1,0 +1,253 @@
+"""数据出图：图例多时不把绘图区挤扁（ADR 0178 修订 2026-12-04，`ai_data_template.relieve_legend`）。
+
+判据的主语：
+
+* **量的对象**：生成脚本**跑完之后**的图——坐标区占画布高度的比例、图例的外接框与画布 / 各坐标区的关系、纵轴标题的字号、图例条目数。
+  不量脚本文本里有没有某个函数（那种断言恒真）。
+* **量的时刻**：脚本自己的最后一步（`fit_fonts`）之后；用例用真 matplotlib（Agg）真画，不 sleep。
+* **「放得下就不动」**：图例少、挪到图外后坐标区仍够高的图，画布大小与图例位置（仍在坐标区正上方）都不变；逐像素对比在 PR 说明里（评测与合成语料前后各一批）。
+* 数据全是**人工合成的小表**（列名、取值都是中性的），不含任何真实文件的内容。
+* 反证：把 `relieve_legend` 打成空操作（`_NEUTRALISED`）后，下面「不挤扁」的几条变红（`test_counter_proof_*`）。
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from tavotto.engine import ai_data_propose as P
+
+#: 与 `relieve_legend` 的 `least` 同值：绘图区高度占画布高度的下限
+LEAST = 0.40
+STAGES = ["warm_up", "ramp_up", "plateau_hold", "ramp_down", "cool_off", "diagnostic_run"]
+
+# 在子进程里量：跑生成的脚本、取最后那张图。`NEUTRALISE` 为真时先把 `relieve_legend` 换成空操作（反证用）
+_MEASURE = r"""
+import importlib, json, runpy, sys
+sys.path.insert(0, sys.argv[2])
+import matplotlib.pyplot as plt
+if sys.argv[3] == "1":
+    import glob, os
+    name = os.path.basename(glob.glob(os.path.join(sys.argv[2], "tavotto_plot_*.py"))[0])[:-3]
+    tp = importlib.import_module(name)
+    tp.relieve_legend = lambda fig, ax, floor=None, least=0.4: ax
+runpy.run_path(sys.argv[1], run_name="__main__")
+fig = plt.gcf(); fig.draw_without_rendering()
+W, H = fig.bbox.width, fig.bbox.height
+axes = [a for a in fig.axes]
+legs = [(a, a.get_legend()) for a in axes if a.get_legend() is not None]
+out = {
+    "size_in": list(fig.get_size_inches()), "canvas": [W, H],
+    "axes": [[a.bbox.x0, a.bbox.y0, a.bbox.x1, a.bbox.y1] for a in axes],
+    "ylabel_size": axes[0].yaxis.label.get_fontsize(),
+    "legends": [],
+}
+for a, leg in legs:
+    b = leg.get_window_extent()
+    out["legends"].append({
+        "box": [b.x0, b.y0, b.x1, b.y1],
+        "texts": [t.get_text() for t in leg.get_texts() if t.get_text().strip()],
+        "size": min(t.get_fontsize() for t in leg.get_texts()),
+    })
+print(json.dumps(out))
+"""
+
+
+@pytest.fixture(autouse=True)
+def isolate(tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("TAVOTTO_NO_TELEMETRY", "1")
+    monkeypatch.setattr(P, "CANDIDATE_ROOT", tmp_path / "propose")
+
+
+def _trend_table(groups: list[str], ys: list[str], facets: list[str] | None = None, steps=20):
+    header = ["time_ps", "stage"] if not facets else ["time_ps", "stage", "run"]
+    header += ys
+    rows = []
+    for f in facets or [None]:
+        for gi, g in enumerate(groups):
+            for t in range(steps):
+                row = [t, g] + ([f] if f else [])
+                row += [
+                    round(100 * (i + 1) + 3 * t + 11 * gi + (t * 7 + gi) % 5, 3)
+                    for i in range(len(ys))
+                ]
+                rows.append(row)
+    return header, rows
+
+
+def _script(tmp_path: Path, header, rows, *, answers=None, font_range=None, code="line_points"):
+    root = tmp_path / "proj"
+    (root / "data").mkdir(parents=True, exist_ok=True)
+    with open(root / "data" / "t.csv", "w", newline="", encoding="utf-8") as fh:
+        csv.writer(fh).writerows([header, *rows])
+    kw = {"font_range": font_range} if font_range is not None else {}
+    resp = P.propose(
+        root, project="p", folder="data", render="lazy", understand=False, answers=answers, **kw
+    )
+    assert resp["kind"] == "candidates", resp
+    it = next(i for i in resp["items"] if i["title_code"] == code)
+    sess, item = P.get_item("p", resp["session"], it["id"])
+    return sess.dir / "tavotto_figures" / f"{item.stem}.py"
+
+
+def _measure(script: Path, tmp_path: Path, neutralise: bool = False) -> dict:
+    pytest.importorskip("matplotlib")
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            _MEASURE,
+            str(script),
+            str(script.parent),
+            "1" if neutralise else "0",
+        ],
+        cwd=script.parent,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(tmp_path / "mpl")},
+        timeout=180,
+    )
+    assert proc.returncode == 0, proc.stderr
+    return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+def _share(m: dict) -> float:
+    x0, y0, x1, y1 = m["axes"][0]
+    return (y1 - y0) / m["canvas"][1]
+
+
+def _boxes_apart(a, b) -> bool:
+    return a[2] <= b[0] + 1 or b[2] <= a[0] + 1 or a[3] <= b[1] + 1 or b[3] <= a[1] + 1
+
+
+def _legend_clear(m: dict) -> bool:
+    """每个图例都在画布里、且与每个坐标区的外接框都不相交。"""
+    W, H = m["canvas"]
+    for leg in m["legends"]:
+        b = leg["box"]
+        if b[0] < -1 or b[1] < -1 or b[2] > W + 1 or b[3] > H + 1:
+            return False
+        if not all(_boxes_apart(b, ax) for ax in m["axes"]):
+            return False
+    return True
+
+
+YS3 = ["mobile_temperature_K", "carbon_temperature_K", "titanium_temperature_K"]
+FACET_GROUPS = [
+    f"{n}_condition_label"
+    for n in ("alpha", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel")
+]
+LONG_GROUPS = [f"{g}_extended_label" for g in STAGES]
+
+
+def _eval_shaped(tmp_path):
+    """评测里的形状：6 个阶段按颜色分组、3 条纵轴按线型（图例 9 行）。"""
+    header, rows = _trend_table(LONG_GROUPS, YS3)
+    return _script(tmp_path, header, rows, answers={"y": YS3, "x": "time_ps"})
+
+
+def test_many_entries_keep_the_plot_area_tall(tmp_path):
+    m = _measure(_eval_shaped(tmp_path), tmp_path)
+    assert _share(m) >= LEAST
+    assert _legend_clear(m)
+    # 条目数 = 分组数 + 纵轴数（颜色一组、线型一组），一条不丢
+    assert len(m["legends"]) == 1 and len(m["legends"][0]["texts"]) == len(LONG_GROUPS) + len(YS3)
+    # 纵轴标题不因图例缩小：仍是脚本给的字号（9 pt），远在可读下限之上
+    assert m["ylabel_size"] >= 6.0
+
+
+def test_widened_canvas_keeps_the_axes_size(tmp_path):
+    """图例挪到右侧时坐标区大小保持：画布只在宽度上多出一个图例，高度不变。"""
+    script = _eval_shaped(tmp_path)
+    m = _measure(script, tmp_path)
+    base = _measure(_script_no_legend(tmp_path / "plain"), tmp_path / "plain")
+    assert m["size_in"][1] == pytest.approx(base["size_in"][1])
+    assert m["size_in"][0] > base["size_in"][0]
+    ax_w, base_w = m["axes"][0][2] - m["axes"][0][0], base["axes"][0][2] - base["axes"][0][0]
+    assert ax_w == pytest.approx(base_w, rel=0.12)
+
+
+def _script_no_legend(tmp_path: Path) -> Path:
+    tmp_path.mkdir(parents=True, exist_ok=True)
+    header, rows = _trend_table(["only_stage"], YS3[:1])
+    return _script(tmp_path, header, rows, answers={"y": YS3[0], "x": "time_ps"})
+
+
+def test_facets_put_the_legend_beside_the_last_panel(tmp_path):
+    """多个子图：图例随最右边那一格走，不压在别的子图上，也不把第一格撑宽。"""
+    header, rows = _trend_table(
+        FACET_GROUPS,
+        YS3,
+        ["cond_a", "cond_b"],
+    )
+    # 分组（颜色）在前、分面在后：表头里 stage 在 run 之前
+    script = _script(tmp_path, header, rows, answers={"y": YS3, "x": "time_ps"})
+    m = _measure(script, tmp_path)
+    assert len(m["axes"]) == 2
+    assert _share(m) >= LEAST
+    assert _legend_clear(m)
+    assert len(m["legends"][0]["texts"]) == len(FACET_GROUPS) + len(YS3)
+    widths = [a[2] - a[0] for a in m["axes"]]
+    assert widths[0] == pytest.approx(widths[1], rel=0.05)  # 两格一样宽（共用 y 的并排子图）
+    assert m["legends"][0]["box"][0] >= m["axes"][1][2]  # 图例在最右边那格的右侧
+
+
+def test_fits_already_means_untouched(tmp_path):
+    """4 个分组、一条纵轴：图例放得下（图内），画布大小不变；3 个分组 × 一条线也不换摆法。"""
+    header, rows = _trend_table(["warm_up", "plateau", "cool_off", "hold"], YS3[:1])
+    m = _measure(_script(tmp_path, header, rows, answers={"y": YS3[0], "x": "time_ps"}), tmp_path)
+    assert m["size_in"] == pytest.approx([3.1496062992125986, 2.362204724409449])
+    assert _share(m) >= LEAST
+
+
+def test_above_stays_above_when_the_plot_is_tall_enough(tmp_path):
+    """6 个分组、一条纵轴、名字短：图例在坐标区上方排成两列，坐标区仍占画布一半以上——不换摆法。"""
+    header, rows = _trend_table(STAGES, YS3[:1])
+    m = _measure(_script(tmp_path, header, rows, answers={"y": YS3[0], "x": "time_ps"}), tmp_path)
+    assert m["size_in"] == pytest.approx([3.1496062992125986, 2.362204724409449])
+    assert m["legends"][0]["box"][1] >= m["axes"][0][3] - 1  # 图例在坐标区上缘之上
+    assert _share(m) >= LEAST
+
+
+def test_legend_font_never_below_the_floor(tmp_path):
+    """给了期刊字号范围：图例字号不低于期刊下限（右侧摆法只在名字特别长时才退字号，且不低于下限）。"""
+    header, rows = _trend_table(
+        [f"{g}_with_a_really_really_long_descriptive_condition_name" for g in STAGES], YS3
+    )
+    script = _script(
+        tmp_path, header, rows, answers={"y": YS3, "x": "time_ps"}, font_range=(6.0, 8.0)
+    )
+    m = _measure(script, tmp_path)
+    assert _share(m) >= LEAST
+    assert _legend_clear(m)
+    assert m["legends"][0]["size"] >= 6.0
+    assert m["ylabel_size"] >= 6.0
+
+
+def test_counter_proof_without_relief_the_plot_is_squashed(tmp_path):
+    """反证：`relieve_legend` 打成空操作，同一张图的坐标区就回到被挤扁的样子（占比远低于下限），上面几条的前提才不是空转。"""
+    m = _measure(_eval_shaped(tmp_path), tmp_path, neutralise=True)
+    assert _share(m) < LEAST
+    assert m["size_in"] == pytest.approx([3.1496062992125986, 2.362204724409449])
+
+
+def test_counter_proof_without_relief_facets_are_squashed(tmp_path):
+    header, rows = _trend_table(
+        FACET_GROUPS,
+        YS3,
+        ["cond_a", "cond_b"],
+    )
+    m = _measure(
+        _script(tmp_path, header, rows, answers={"y": YS3, "x": "time_ps"}),
+        tmp_path,
+        neutralise=True,
+    )
+    assert _share(m) < LEAST

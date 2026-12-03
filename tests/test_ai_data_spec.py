@@ -331,7 +331,10 @@ def _outside(ax):
     return ax.get_legend().get_bbox_to_anchor() is not ax.bbox
 
 
-def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data():
+def test_legend_stays_inside_when_it_fits_and_moves_outside_when_it_hits_data(monkeypatch):
+    # 57 mm 宽的小图里上方的图例把坐标区压到画布高度四成以下，现在会再换到右侧（`relieve_legend`，见 test_ai_data_legend_room.py）；
+    # 这条只看「图外 = 正上方」那一档的摆法与退字号，所以把换到右侧这一步关掉
+    monkeypatch.setattr(tpl, "relieve_legend", lambda fig, ax, floor=None, least=0.4: ax)
     matplotlib = pytest.importorskip("matplotlib")
     matplotlib.use("Agg")
     import warnings
