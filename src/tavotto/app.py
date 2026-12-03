@@ -10917,6 +10917,9 @@ def api_onboarding_stage_open():
             )
             token, dst = engine_onboardingstage.prepare_copy(name)
         except engine_onboardingstage.StageError as exc:
+            # 真正的原因只进日志（与本文件其余 LOG 一样：路径原样记，诊断包导出时统一脱敏），回包只给 code
+            if exc.code == "stage_copy_failed":
+                LOG.warning("新手引导副本复制失败：%s %s", exc.code, exc)
             return _stage_error(exc.code)
         try:
             status = open_project(str(dst), make_default=False)

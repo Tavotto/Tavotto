@@ -347,6 +347,26 @@ def test_a_failed_copy_leaves_no_half_copy(client, data_dir, monkeypatch):
     assert m.PROJECTS == {}
 
 
+def test_a_failed_copy_logs_the_real_cause_but_does_not_return_it(
+    client, data_dir, monkeypatch, caplog
+):
+    """复制失败的真正原因（异常类型、Windows 错误码、最长目标路径长度）进服务端日志；回包只有 code。"""
+
+    def boom(src, dst, *a, **k):
+        raise FileNotFoundError(2, "simulated", str(dst))
+
+    monkeypatch.setattr(st.shutil, "copytree", boom)
+    with caplog.at_level("WARNING"):
+        resp = _open(client)
+    assert resp.status_code == 500 and resp.get_json() == {
+        "code": "stage_copy_failed",
+        "error": "stage_copy_failed",
+    }
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "stage_copy_failed" in logged and "FileNotFoundError" in logged
+    assert "winerror=" in logged and "longest_target=" in logged
+
+
 # --------------------------------------------------------------------------- 逃生口
 def test_escape_hatch_makes_open_unavailable_but_close_still_works(client, data_dir, monkeypatch):
     assert _open(client).status_code == 200  # 逃生口打开之前就有的一份副本

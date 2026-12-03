@@ -279,5 +279,18 @@ def prepare_copy(name: object) -> tuple[str, Path]:
         raise
     except OSError as exc:
         shutil.rmtree(tmp, ignore_errors=True)
-        raise StageError("stage_copy_failed", str(exc)) from None
+        # 异常类型 + Windows 错误码 + 最长目标路径的长度：只进服务端日志（`app.api_onboarding_stage_open`），不进回包
+        detail = f"{type(exc).__name__} winerror={getattr(exc, 'winerror', None)} errno={exc.errno}: {exc}"
+        raise StageError(
+            "stage_copy_failed", f"{detail}; longest_target={_longest_target(src, tmp)}"
+        ) from None
     return token, project_dir
+
+
+def _longest_target(src: Path, tmp: Path) -> int:
+    """把模板复制进 `tmp` 时最长的那条目标路径有多少字符（排查 Windows 的 260 字符上限用）。量不了回 -1。"""
+    try:
+        rel = max((len(str(p.relative_to(src))) for p in src.rglob("*")), default=0)
+    except OSError:
+        return -1
+    return len(str(tmp / PROJECT_DIRNAME)) + 1 + rel
