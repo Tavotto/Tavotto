@@ -2177,6 +2177,139 @@ export default interface Resources {
         "waitLegend": "拖动图例后继续",
         "waitTitle": "调大标题字号后继续"
       },
+      "story": {
+        "assistant": {
+          "bubble": {
+            "annotate": "在图上加箭头与标注",
+            "askAdvice": "「这张图有什么可以改进的？」",
+            "askColormap": "「色图换成 viridis」",
+            "askFont": "「坐标轴标题统一为 8 pt」",
+            "askLegend": "「把图例移到左上角」",
+            "askYTitle": "「y 轴标题改为 Time (min)」",
+            "data": "分析数据并出图",
+            "edit": "按一句话改图",
+            "fix": "脚本报错时交给 AI 修复",
+            "journal": "对照期刊规范修改",
+            "legendOverlap": "修复图例遮挡",
+            "palette": "换成易区分的配色",
+            "review": "按审阅意见修改",
+            "ticksGrid": "调整刻度与网格",
+            "understand": "读懂数据表各列",
+            "unify": "统一全图字体与线宽"
+          },
+          "lead": "接入自己的 AI。"
+        },
+        "back": "返回",
+        "connect": {
+          "change": "更换",
+          "connectedLine": "已连接 {{name}}",
+          "later": "稍后",
+          "pro": "没有 AI：用 {{product}} Agent（高级版）",
+          "proHint": "输入激活码以激活高级版；没有激活码时可先购买。",
+          "proTitle": "{{product}} Agent（高级版）"
+        },
+        "continue": "继续",
+        "data": {
+          "lead": "请先选择已有的材料。",
+          "optData": "只有数据，还没有图",
+          "optScript": "已有绘图脚本，需要精修"
+        },
+        "export": {
+          "lead": "导出投稿所需的文件。",
+          "run": "导出",
+          "where": "导出入口位于右上角的「导出」按钮。",
+          "whereNarrow": "正式使用时，导出入口位于工作台右上角。"
+        },
+        "figure": {
+          "lead": "选择一种画法。",
+          "use": "使用此图"
+        },
+        "finish": {
+          "doneConnect": "已连接 {{name}}",
+          "doneData": "读入 {{name}}",
+          "doneExport": "导出 PDF 与 PNG",
+          "doneFigure": "选定画法：{{name}}",
+          "doneLegend": "图例移至{{spot}}",
+          "doneScript": "打开并运行 {{name}}",
+          "doneYlabel": "纵轴标题改为 {{text}}",
+          "lead": "示例已完成。",
+          "primaryData": "选择数据文件夹",
+          "primaryReturn": "回到{{name}}",
+          "primaryScript": "导入我的脚本",
+          "restData": "接下来请使用自己的数据。",
+          "restScript": "接下来请导入自己的脚本。"
+        },
+        "legend": {
+          "lead": "图例遮挡了数据曲线。",
+          "opt0": "右下角",
+          "opt0Hint": "坐标区内右下方的空白处",
+          "opt1": "下方居中",
+          "opt1Hint": "坐标区内下方中部的空白处",
+          "rest": "请为图例选择一个不遮挡数据的位置。"
+        },
+        "live": {
+          "answer": "可直接使用",
+          "copied": "已复制",
+          "copy": "复制",
+          "dataDone": "已改为「{{text}}」。",
+          "dataDoneLead": "纵轴标题已补全单位。",
+          "dataLead": "纵轴标题缺少单位。",
+          "dataPick": "请先在图上点选纵轴标题。",
+          "dataPickNarrow": "正式使用时，在图中选中纵轴标题并改为下列写法即可。",
+          "dataRender": "正在按新的标题重画。",
+          "dataStill": "检查仍提示纵轴标题缺少单位，请改成下面的写法。",
+          "dataType": "请将下列写法粘贴至右栏「内容」框。",
+          "exportDone": "已导出到示例项目的 export 文件夹。",
+          "exportRunning": "正在导出。",
+          "legendMoved": "图例已移开",
+          "lostExited": "已退出图内编辑，请双击图重新进入。",
+          "lostTool": "请先在画布下方工具条里切回「选择」工具。",
+          "scriptDoneLead": "图例已移开。",
+          "scriptLead": "图例遮挡了数据曲线。",
+          "scriptMove": "请把图例拖到右下角的空白处。",
+          "scriptMoveNarrow": "正式使用时，将图例拖至右下角空白处即可。",
+          "scriptRender": "正在按新的位置重画。",
+          "scriptStill": "图例仍压住曲线，请拖到右下角的空白处。"
+        },
+        "note": {
+          "doneNote": "添加文字说明「{{text}}」",
+          "lead": "为这张图加一处文字说明。",
+          "phaseDone": "已添加「{{text}}」，可在右侧继续修改。",
+          "phasePlace": "再在图上点一下要放文字的位置。",
+          "phaseTool": "请先点画布下方工具条里的「T」。",
+          "phaseToolNarrow": "正式使用时，用画布下方工具条里的「T」即可添加。",
+          "phaseType": "在右侧「文字」框里输入说明，例如 n = 3。",
+          "redo": "重来",
+          "skipStep": "跳过这一步"
+        },
+        "open": {
+          "lead": "脚本已运行，图已显示在画布上。",
+          "leadNarrow": "脚本已运行，图已生成。",
+          "rest": "此后的修改保存在排版中，不改动原脚本。"
+        },
+        "routeLabel": "从数据到投稿的五站",
+        "script": {
+          "lead": "Tavotto 已在项目中找到绘图脚本。",
+          "rest": "打开并运行后，图会显示在画布上。",
+          "restNarrow": "打开并运行后，即可在工作台中编辑这张图。",
+          "run": "打开并运行"
+        },
+        "skipAll": "跳过，直接进入工作台",
+        "skipAllDone": "直接进入工作台",
+        "start": {
+          "scriptOnlyLead": "这份示例从一个绘图脚本开始。",
+          "scriptOnlyRest": "后续每一步都围绕它画出的那张图展开，直到可以投稿。"
+        },
+        "station": {
+          "assistant": "助手",
+          "data": "数据",
+          "export": "导出",
+          "figure": "出图",
+          "open": "打开",
+          "refine": "精修",
+          "script": "脚本"
+        }
+      },
       "title": {
         "controlTip": "点 + 或输入更大的字号",
         "controlsLabel": "标题字号",
@@ -3076,6 +3209,7 @@ export default interface Resources {
       "copyLink": "复制链接",
       "create": "生成链接",
       "dailyNew": "每天可新建 1 个",
+      "dailyNewPro": "每天可新建 20 个",
       "failure": {
         "client_error": "没有成功，再试一次。",
         "network": "连不上审阅服务，检查网络后重试。",
@@ -3644,8 +3778,11 @@ export default interface Resources {
         },
         "starter": {
           "key": "没有订阅：填一个 API Key",
+          "keyShort": "API Key",
           "other": "其他方式",
-          "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录"
+          "otherLayered": "OpenAI、Claude 或其他接口",
+          "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
+          "subscriptionLayered": "有 ChatGPT 订阅"
         },
         "step": {
           "broken": "找到了 {{product}}，但打不开",
@@ -5154,6 +5291,7 @@ export default interface Resources {
       "protocol_mismatch": "渲染出了点问题，已经自动重启。再操作一次就行。",
       "publish_failed": "文件已写入，但无法移入导出目录：{{error}}。",
       "python_missing": "本机没有可用的 Python。请安装 Python 3.10 或更高版本后重试。",
+      "r_cairo_unavailable": "所选的 R 无法生成 Cairo PDF，在 Mac 上通常是缺少 XQuartz。",
       "r_install_failed": "这些 R 包没装上：{{packages}}。点「我自己装」复制命令，到 R 里装能看到具体原因。",
       "r_install_offline": "没连上 R 包镜像，检查网络后点「重试」。",
       "r_install_timeout": "还没装完（可能在编译），点「重试」接着装。",

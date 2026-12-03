@@ -5,7 +5,7 @@
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ExportDialog } from '@/components/ExportDialog'
 import { WorkspaceFrame } from '@/components/WorkspaceFrame'
 import { IconProvider } from '@/components/ui/Icon'
@@ -13,9 +13,7 @@ import { TooltipProvider } from '@/components/ui/Tooltip'
 import { applyLocale, initI18n, type Locale } from '@/i18n'
 import { EngineError } from '@/lib/api'
 import { setEngineTransport } from '@/lib/engineTransport'
-import { useChangePlanStore } from '@/store/changePlanStore'
-import { useDocumentStore } from '@/store/documentStore'
-import { CARD_UNDO, dismissLeftoverCards, EXPORT_RESULT, EXPORT_START, LAYOUT_PREVIEW, LEFTOVER_DISMISS, TARGET_SELECTOR, editsAxisTitles, findApplyButton, findLayoutPreviewButton, findTarget, findUndoButton, isApplied, isLayoutPreviewOn, leftoverDismissButtons } from './anchors'
+import { EXPORT_RESULT, EXPORT_START, LAYOUT_PREVIEW, TARGET_SELECTOR, findLayoutPreviewButton, findTarget, isLayoutPreviewOn } from './anchors'
 import { applyMoment, loadStory, type Moment } from './seed'
 
 class NoopResizeObserver {
@@ -80,124 +78,9 @@ const text = (el: Element | null) => (el as HTMLElement | null)?.textContent?.tr
 /** zh-CN 下的那句原文（只用来核锚点指对了地方；舞台本身已不再认文字） */
 const ZH = {
   prepRun: '打开并运行',
-  apply: /^改这/,
-  undo: '撤销',
-  applied: /^已按建议改了/,
   exportStart: /^开始导出/,
   layoutPreview: '版面预览',
 }
-
-describe('出卡被识别、「采用」点得到（F：方案卡）', () => {
-  for (const story of ['line_band-1', 'script-0']) {
-    it(`${story}：两种语言下找到的是同一颗「改这 N 项」，点下去走真动作 applyTodos`, async () => {
-      const seen: (string | null)[] = []
-      for (const locale of LOCALES) {
-        await withMoment(locale, 'F', story, (host) => {
-          const btn = findApplyButton(host)
-          expect(btn, `${locale}：认不出方案卡上的「改这 N 项」`).not.toBeNull()
-          expect(findTarget('card-apply', host)).toBe(btn)
-          expect(host.querySelectorAll(TARGET_SELECTOR['card-apply']).length, '「改这 N 项」不是单例').toBe(1)
-          if (locale === 'zh-CN') expect(text(btn)).toMatch(ZH.apply)
-          else expect(text(btn)).not.toMatch(/[一-鿿]/)
-          seen.push(identity(btn))
-          // 「采用」= 卡自己的 onClick（店里的 applyTodos）；不让它真去请后端
-          const applyTodos = vi.fn(async () => undefined)
-          const real = useChangePlanStore.getState().applyTodos
-          useChangePlanStore.setState({ applyTodos: applyTodos as unknown as typeof real })
-          try {
-            act(() => btn!.click())
-            expect(applyTodos).toHaveBeenCalledTimes(1)
-          } finally {
-            useChangePlanStore.setState({ applyTodos: real })
-          }
-          // 还没采用：不算 applied
-          expect(isApplied(host)).toBe(false)
-        })
-      }
-      expect(seen[0]).toBe(seen[1])
-    })
-  }
-
-  it('示例方案改的是坐标轴标题：按方案里改动的目标元素判（不按待办标签的文字）', async () => {
-    await withMoment('en-US', 'F', 'line_band-1', () => {
-      const entry = Object.values(useChangePlanStore.getState().entries).find((e) => e.plan?.todos?.length)
-      expect(entry, '快照里没找到带待办的方案卡').toBeDefined()
-      // 不是「认不出来就当是」放过去的：待办确实对上了方案里的一组，那一组改的确实是坐标轴标题
-      const plan = entry!.plan!
-      const group = plan.groups.find((g) => g.key === plan.todos![0]!.group_key)
-      expect(group, '待办对不上方案里的组').toBeDefined()
-      expect(group!.changes.filter((c) => !c.auto).map((c) => c.target_gid).every((g) => /^axes_\d+\.[xy]label$/.test(g))).toBe(true)
-      expect(editsAxisTitles(plan)).toBe(true)
-    })
-    expect(editsAxisTitles({ todos: [{ group_key: 'g1' }], groups: [{ key: 'g1', changes: [{ target_gid: 'axes_0.legend' }] }] })).toBe(false)
-    expect(editsAxisTitles({ todos: [{ group_key: 'g1' }], groups: [{ key: 'g1', changes: [{ target_gid: 'axes_0.xlabel' }, { target_gid: 'axes_0', auto: 'room' }] }] })).toBe(true)
-    expect(editsAxisTitles(null)).toBe(true)
-  })
-})
-
-describe('上一遍留下的卡「收起 / 先不改」认得出（F 的 Agent 卡 + 两张失败卡）', () => {
-  it('两种语言下认出的是同一组按钮；zh-CN 下文字是「收起」或「先不改」；点下去卡都收起', async () => {
-    const seen: (string | null)[][] = []
-    for (const locale of LOCALES) {
-      await withMoment(locale, 'F', 'line_band-1', async (host) => {
-        const st = useChangePlanStore.getState()
-        const base = Object.values(st.entries).find((e) => e.plan?.todos?.length)!
-        // 两张失败卡：主动作是「重新生成」（旁边一颗收起）与主动作本身就是收起
-        const failed = [
-          { ...base, key: 'stage-test-regen', status: 'failed' as const, failure: { code: 'change_plan_unknown' } },
-          { ...base, key: 'stage-test-dismiss', status: 'failed' as const, failure: { code: 'vector_kernel_unavailable' } },
-        ]
-        await act(async () => {
-          useChangePlanStore.setState({ entries: { ...st.entries, ...Object.fromEntries(failed.map((e) => [e.key, e])) }, order: [...st.order, ...failed.map((e) => e.key)] })
-        })
-        const [dismiss, confirmNo] = leftoverDismissButtons(host)
-        // 快照 F 那张卡是 Agent 来源（卡上有「先不改」）+ 两张失败卡上的「收起」
-        expect(dismiss!.length, `${locale}：认不出卡上的「收起 / 先不改」`).toBe(3)
-        expect(confirmNo).toEqual([])
-        if (locale === 'zh-CN') expect(dismiss!.map(text).sort()).toEqual(['先不改', '收起', '收起'])
-        seen.push(dismiss!.map(identity))
-        await act(async () => dismissLeftoverCards(host))
-        expect(LEFTOVER_DISMISS.flatMap((sel) => [...host.querySelectorAll(sel)])).toEqual([])
-        expect(host.querySelector('[data-change-plan-card]'), '卡没收起').toBeNull()
-      })
-    }
-    expect(seen[0]).toEqual(seen[1])
-  })
-})
-
-describe('applied 标记成立（G：采用之后）', () => {
-  for (const story of ['line_band-1', 'script-0']) {
-    it(`${story}：两种语言下都判为已采用，「撤销」找得到同一颗`, async () => {
-      const seen: (string | null)[] = []
-      for (const locale of LOCALES) {
-        await withMoment(locale, 'G', story, (host) => {
-          expect(isApplied(host), `${locale}：采用之后没判成 applied`).toBe(true)
-          const done = host.querySelector('[data-suggestion-done]')
-          if (locale === 'zh-CN') expect(text(done)).toMatch(ZH.applied)
-          // 「撤销」只在这次应用仍是撤销栈顶、图上的修改仍是应用时那一份时出现（`canUndoApplied` 按对象身份比）；
-          // 快照经 JSON 放回，身份对不上——这里补成刚应用完的样子（与真引擎那一遍点完「改这 N 项」之后同一状态）
-          const ds = useDocumentStore.getState()
-          const panel = ds.doc.objects.find((o) => o.type === 'panel') as { overrides?: unknown[] } | undefined
-          const doneEntry = Object.values(useChangePlanStore.getState().entries).find((e) => e.status === 'applied')
-          expect(doneEntry, '快照 G 里没有已应用的卡').toBeDefined()
-          expect(ds.past.length).toBeGreaterThan(0)
-          act(() => {
-            useChangePlanStore.setState((s) => ({ entries: { ...s.entries, [doneEntry!.key]: { ...doneEntry!, appliedEntry: ds.past.at(-1), appliedPatches: panel?.overrides ?? [] } as NonNullable<typeof doneEntry> } }))
-          })
-          const undo = findUndoButton(host)
-          expect(undo, `${locale}：改好的卡上认不出「撤销」`).not.toBeNull()
-          expect(host.querySelectorAll(CARD_UNDO).length, '「撤销」不是单例').toBe(1)
-          if (locale === 'zh-CN') expect(text(undo)).toBe(ZH.undo)
-          seen.push(identity(undo))
-          // 改好的卡上没有剩余的「收起 / 先不改」，选择器本身合法
-          expect(leftoverDismissButtons(host).flat()).toEqual([])
-        })
-      }
-      expect(seen).toHaveLength(2)
-      expect(seen[0]).toBe(seen[1])
-    })
-  }
-})
 
 describe('脚本路：准备卡「打开并运行」与图例位置（S0 / S2）', () => {
   it('S0：两种语言下指示圈落在同一颗主按钮上', async () => {

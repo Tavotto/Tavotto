@@ -220,6 +220,19 @@ describe('分享弹窗三态', () => {
     await click(q('[data-review-create]'))
     expect(shareReview).toHaveBeenCalledTimes(1)
   })
+  it('Pro 在线期内（令牌带 review-plus）页脚写每天 20 个；过了在线期（perpetual）照免费写 1 个', async () => {
+    const { useLicenseStore } = await import('@/store/licenseStore')
+    const base = { enabled: true, licensed: true, exp: 1_900_000_000, email_hint: '', needs_refresh: false }
+    useLicenseStore.setState({ status: { ...base, state: 'active', features: ['review-plus'] } as never })
+    resetStore({ dialogOpen: true })
+    await render(<ReviewDialog />)
+    expect(q('[data-review-quota]')?.textContent).toBe('每天可新建 20 个')
+    await act(async () => {
+      useLicenseStore.setState({ status: { ...base, state: 'perpetual', features: ['quick-layout'] } as never })
+    })
+    expect(q('[data-review-quota]')?.textContent).toBe('每天可新建 1 个')
+    useLicenseStore.setState({ status: null })
+  })
   it('已分享有改动：链接 + 唯一主按钮「复制链接」+ 一行「画布有新改动 · 更新到这个链接」；没有版本号 / 意见数 / 剩余次数；停止分享要点两次', async () => {
     resetStore({ dialogOpen: true, share: SHARE, changed: true })
     const { revokeReview } = await import('@/lib/api')

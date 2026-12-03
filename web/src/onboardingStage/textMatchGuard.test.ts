@@ -168,7 +168,7 @@ describe('舞台生产源码里没有按中文界面文字找控件 / 判状态'
 
   it('扫描没瞎：认出了舞台的几个生产文件', () => {
     const names = files.map((f) => relative(HERE, f))
-    for (const f of ['StageApp.tsx', 'anchors.ts', 'example.ts', 'protocol.ts', 'stage.css']) expect(names).toContain(f)
+    for (const f of ['StageApp.tsx', 'anchors.ts', 'seed.ts', 'protocol.ts', 'stage.css']) expect(names).toContain(f)
   })
 
   it('没有命中（白名单之外）', () => {

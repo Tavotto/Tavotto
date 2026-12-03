@@ -98,7 +98,9 @@ HTTP_STATUS: dict[str, int] = {
     "client_error": 400,
 }
 #: 设备签名的 op 闭集（服务端核对与端点一致）
-OPS = frozenset({"activate", "refresh", "release", "renew", "pro_manifest", "me", "ai_usage"})
+OPS = frozenset(
+    {"activate", "refresh", "release", "renew", "pro_manifest", "me", "ai_usage", "review_pass"}
+)
 LOG_RESULTS = frozenset(FAILURES) | {"ok"}
 
 API_TIMEOUT_S = 15
@@ -991,6 +993,70 @@ def ai_usage() -> dict:
         return out
 
 
+#: 外部审阅加量凭证（ADR 0187 修订 2026-12-03）：(lid, 审阅公钥) → (请求头值, 凭证 exp 秒)。只在内存里，
+#: 距到期不足 1 小时就换新的；授权服务签的最长 26 小时，所以平常每天换一次。
+_REVIEW_PASS: dict[tuple[str, str], tuple[str, float]] = {}
+REVIEW_PASS_RENEW_S = 3600
+
+
+def review_pass(review_pub: str) -> str | None:
+    """给外部审阅请求头 `X-Tavotto-Review-Pass` 用的加量凭证（base64url 的 `{payload, sig, kid}`）。
+    只在本机令牌有效、带 `review-plus`、在线期内（`exp` 未过）时向授权服务 `POST /v1/review/pass` 换；
+    没开授权、没有权益、联网失败、形状不对一律 None——审阅照免费额度走，不报错、不弹窗。
+    凭证内容不在这里验（审阅服务验）；这里只认形状。发出去的只有审阅设备公钥（随机、匿名）与授权号，同其余授权请求。"""
+    if resolve_target() is None or not isinstance(review_pub, str) or not review_pub:
+        return None
+    with _OP_LOCK:
+        payload, state = _read_token()
+        if (
+            payload is None
+            or state != "ok"
+            or "review-plus" not in payload["features"]
+            or _now() >= payload["exp"]
+        ):
+            return None
+        key = (payload["lid"], review_pub)
+        hit = _REVIEW_PASS.get(key)
+        if hit and hit[1] - _now() > REVIEW_PASS_RENEW_S:
+            return hit[0]
+        try:
+            got = _call(
+                _target(),
+                "/v1/review/pass",
+                _signed("review_pass", {"license_id": payload["lid"], "review_pub": review_pub}),
+            )
+            env = got.get("pass")
+            raw = _b64decode(env["payload"]) if isinstance(env, dict) else b""
+            inner = json.loads(raw.decode("utf-8")) if raw else None
+            exp = inner.get("exp") if isinstance(inner, dict) else None
+            if (
+                not isinstance(env, dict)
+                or not all(isinstance(env.get(k), str) for k in ("payload", "sig", "kid"))
+                or isinstance(exp, bool)
+                or not isinstance(exp, int)
+            ):
+                raise _Failure("server")
+        except _Failure as fail:
+            _log("review_pass", fail.code if fail.code in FAILURES else "client_error")
+            return None
+        except (ValueError, KeyError, UnicodeDecodeError, binascii.Error):
+            _log("review_pass", "server")
+            return None
+        header = (
+            base64.urlsafe_b64encode(
+                json.dumps(
+                    {k: env[k] for k in ("payload", "sig", "kid")}, separators=(",", ":")
+                ).encode("utf-8")
+            )
+            .decode("ascii")
+            .rstrip("=")
+        )
+        _REVIEW_PASS.clear()  # 只留当前这一张：换了授权 / 审阅密钥，旧的没用
+        _REVIEW_PASS[key] = (header, float(exp))
+        _log("review_pass", "ok")
+        return header
+
+
 def release() -> dict:
     """本机解绑：腾出名额，本地令牌删除（设备密钥保留）。没有令牌 = 什么都不做、零网络。"""
     target = _target()
@@ -1052,6 +1118,7 @@ def checkout(lookup_key: object, locale: object = "zh", renew: bool = False) -> 
 
 def reset_for_tests() -> None:
     _READ_CACHE.clear()
+    _REVIEW_PASS.clear()
     _LAST["attempt"] = 0.0
     _started.clear()
     _wake.clear()

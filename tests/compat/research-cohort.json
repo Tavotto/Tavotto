@@ -2,7 +2,7 @@
   "schema": "tavotto-research-cohort/1",
   "cohort_id": "s0-2026-10-22",
   "product_baseline_sha": "6dcf344cef79be2c948953449b6b055be133e314",
-  "runtime_lock_sha256": "2040c76dc88882590b2ed2203b7e108fbb1b6d45b217ad55573205c7bb2e44e8",
+  "runtime_lock_sha256": "8edaa81daa7c1f85232dda0ada62780c8f8b50cee63182bd3b49e399817912d1",
   "sampling": "Convenience pilot selected by domain, public provenance, license and statically obtainable inputs before any execution. Not a user-population sample.",
   "scope": "Engine safe adapter; one target Figure task per independent upstream project. Full upstream workload remains unchanged.",
   "development": [
