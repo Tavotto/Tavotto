@@ -1,0 +1,462 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_2yn4smf6",
+     "type": "shape",
+     "shape": "rect",
+     "x": 4.0,
+     "y": 5.6,
+     "w": 112.0,
+     "h": 70.4,
+     "strokePt": 0.75,
+     "color": "#8C8C8C",
+     "fill": null,
+     "name": "示意图框 · 受体示意图",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "frameBox": true,
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      },
+      "strokePt": {
+       "ref": "container.stroke",
+       "v": 0.75
+      }
+     },
+     "hidden": true
+    },
+    {
+     "id": "s_37zkiupv",
+     "type": "shape",
+     "x": 9.0,
+     "y": 42.300000000000004,
+     "w": 103.2,
+     "h": 7.1,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#F6D5A6",
+     "fill": "#F6D5A6",
+     "name": "形状 · 膜上层",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         5,
+         36.7
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      }
+     }
+    },
+    {
+     "id": "s_i6e7zlge",
+     "type": "shape",
+     "x": 9.0,
+     "y": 51.7,
+     "w": 103.2,
+     "h": 4.0,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#F6D5A6",
+     "fill": "#F6D5A6",
+     "name": "形状 · 膜下层",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         5,
+         46.1
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      }
+     }
+    },
+    {
+     "id": "a_1sxin6s4",
+     "type": "arrow",
+     "x": 60.0,
+     "y": 31.3,
+     "w": 0.0,
+     "h": 25.200000000000003,
+     "start": {
+      "rx": 0.5,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.5,
+      "ry": 1.0
+     },
+     "strokePt": 7.0,
+     "color": "#004D84",
+     "head": "none",
+     "name": "箭头 · 受体跨膜段",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         56,
+         23
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         56,
+         48.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      }
+     }
+    },
+    {
+     "id": "a_21aap3vy",
+     "type": "arrow",
+     "x": 51.6,
+     "y": 13.5,
+     "w": 8.399999999999999,
+     "h": 15.100000000000001,
+     "start": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "strokePt": 8.5,
+     "color": "#004D84",
+     "head": "none",
+     "name": "箭头 · 受体左臂",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         56,
+         23
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         47.6,
+         7.9
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      }
+     }
+    },
+    {
+     "id": "a_556bdclv",
+     "type": "arrow",
+     "x": 60.0,
+     "y": 13.5,
+     "w": 8.200000000000003,
+     "h": 15.100000000000001,
+     "start": {
+      "rx": 0.0,
+      "ry": 1.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.0
+     },
+     "strokePt": 8.5,
+     "color": "#004D84",
+     "head": "none",
+     "name": "箭头 · 受体右臂",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         56,
+         23
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         64.2,
+         7.9
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      }
+     }
+    },
+    {
+     "id": "s_8a5iro1h",
+     "type": "shape",
+     "x": 56.4,
+     "y": 57.6,
+     "w": 6.5,
+     "h": 6.5,
+     "shape": "ellipse",
+     "strokePt": 0.1,
+     "color": "#FFEBF4",
+     "fill": "#FFEBF4",
+     "name": "形状 · 配体",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         52.4,
+         52
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      }
+     }
+    },
+    {
+     "id": "t_443fvyvq",
+     "type": "text",
+     "x": 73.8,
+     "y": 15.054166666666667,
+     "w": 10.921999999999997,
+     "h": 5.291666666666666,
+     "text": "受体",
+     "sizePt": 12.0,
+     "bold": false,
+     "color": "#004D84",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 受体",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         69.8,
+         12.1
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      }
+     }
+    },
+    {
+     "id": "t_oxwygoxq",
+     "type": "text",
+     "x": 11.4,
+     "y": 59.05416666666667,
+     "w": 15.324666666666666,
+     "h": 5.291666666666666,
+     "text": "细胞膜",
+     "sizePt": 12.0,
+     "bold": false,
+     "color": "#935F21",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 细胞膜",
+     "groupId": "g_xnhloo5g",
+     "groupNames": {
+      "g_xnhloo5g": "示意图 · 受体示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "受体示意图",
+         "point": "nw",
+         "local_id": "s_2yn4smf6"
+        },
+        "offset_mm": [
+         7.4,
+         56.1
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      }
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

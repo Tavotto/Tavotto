@@ -42,6 +42,8 @@ playwright-report/
 /layouts/
 /baked_overrides.json
 *.log
+# 评测结果的原始 agent 日志要入库（rescore / audit-reads 靠它；已扫过没有密钥、令牌与本机 home 路径）
+!scripts/eval/harness/results/**/agent.log
 .pytest_cache/
 
 # Tauri 桌面壳（src-tauri/ 源码进仓库；构建产物与 CLI 生成的 schema 不进）
