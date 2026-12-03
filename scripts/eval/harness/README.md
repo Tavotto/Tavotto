@@ -113,6 +113,8 @@ python scripts/eval/harness/hx_agent.py probe-image # 看图探测
 
 **项目目录在仓库之外（2026-12-03 第二轮发现并修）**：opencode 把 git 根当边界，项目目录若在仓库工作树里，`external_directory: deny` 就不拦，agent 的 `read` / `grep` / `glob` 能读整个仓库（源码、评测答案）。第二轮（`results/2026-12-03-deepseek-flash-r2/`）因为项目目录放进了 `EVAL_RESULTS/runs/`，**B-f01（30 次）与 A-m02（2 次）读过仓库文件，这两行标了 `contaminated: true`，步数 / tokens / 成败不可与第一轮比**；其余 10 题查过轨迹，没有读过项目目录之外的文件。现在 agent 在 `EVAL_SCRATCH`（默认 /tmp，配进仓库会直接拒绝）下的目录里干活，跑完整个复制进 `runs/<run_id>/project`；实测项目外的绝对路径 `read` / `grep` / `glob` 都被 `external_directory` 拒，项目内相对路径读正常。`hx_agent.py audit-reads` 可对任一结果文件补查、补标（`rescore` 会保留标记）。
 
+**原始日志入库**：`results/**/agent.log`（opencode 的事件流，含每步工具调用与结果）在 `.gitignore` 里单独放行，别处的 `*.log` 仍不入库；这样换一台机器也能 `rescore` / `audit-reads`。入库前扫过：没有密钥、令牌、本机 home 路径（日志里的 `AKIA…` 之类是渲染图的 base64 数据，不是凭据）；以后新增结果前同样扫一遍（`grep -E "/Users/|api[_-]?key|token"`）。
+
 **C 题这一版不支持**：`run` 遇到 C 题直接拒绝（退出码 2）。C 要「起点用对应参考图的原条目批」和「评分看被原地改动的已有对象」两条路径，`hx_predicates` 又只吃条目批，这两件都还没做；先明确不支持，不在口径不对时硬跑出数。
 
 每题一个临时项目 + `opencode run --standalone` + Tavotto MCP；agent 的 shell / 编辑 / 联网权限全关，只能走 MCP 工具（opencode 的 `read` 权限没关，和 `scripts/eval/vector_edit` 的 B 组一致，轨迹里记了每题读 `排版.json` 的次数）。独立进程组、不给 stdin、超时只结束自己起的进程；**额度 / 限流只认 opencode 的错误事件与 `Error:` 行**（第一版整份日志搜 `429` 误中了 token 计数，已改，`detect_limit`）。
