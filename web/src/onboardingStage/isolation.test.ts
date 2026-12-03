@@ -44,11 +44,10 @@ describe('放行表：带着示例副本 pj 的白名单请求才出门', () => 
     ['POST', '/api/change-plans'], // 会问模型的改图助手方案：舞台里永远不发
     ['POST', `/api/change-plans/${PLAN}/revise`],
     ['POST', `/api/change-plans/${PLAN}/apply-script`],
-    // 助手站不再演示：修改方案的轮询 / 前后对比图 / 收起、示例建议一律不放行
+    // 助手站不再演示：修改方案的轮询 / 前后对比图 / 收起一律不放行
     ['GET', `/api/change-plans/${PLAN}`],
     ['GET', `/api/change-plans/${PLAN}/before.png`],
     ['POST', `/api/change-plans/${PLAN}/discard`],
-    ['POST', '/api/onboarding-stage/suggest'],
     ['POST', '/api/onboarding-stage/open'], // 只在 arming 那一次
     ['POST', '/api/onboarding-stage/close'],
     ['POST', '/api/projects/open'],

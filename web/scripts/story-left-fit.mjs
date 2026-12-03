@@ -69,7 +69,30 @@ async function leftFits(page) {
   return page.evaluate(async () => (await import('/src/components/onboarding/story/storyModel.ts')).LEFT_FITS)
 }
 
-async function walkToAssistant(page) {
+/** 精修站那一行「继续 / 返回 / 跳过这一步」：每颗都一行字、40px 高、字没被截，整行不挤出左栏 */
+async function measureRefineActions(page) {
+  return page.evaluate(() => {
+    const next = document.querySelector('[data-story-step="refine"] [data-story-next]')
+    const row = next?.parentElement
+    const left = document.querySelector('[data-story-left]')
+    if (!row || !left) return null
+    const lr = left.getBoundingClientRect()
+    const buttons = [...row.querySelectorAll('button')].map((b) => {
+      const r = b.getBoundingClientRect()
+      return { name: b.textContent?.trim() ?? '', h: Math.round(r.height), top: Math.round(r.top), right: r.right, clipped: b.scrollWidth > b.clientWidth + 1 }
+    })
+    return {
+      count: buttons.length,
+      skip: row.querySelector('[data-story-skip-step]') != null,
+      tall: buttons.filter((b) => b.h !== 40).map((b) => `${b.name}=${b.h}`),
+      clipped: buttons.filter((b) => b.clipped).map((b) => b.name),
+      rows: new Set(buttons.map((b) => b.top)).size,
+      overflow: Math.max(0, Math.round(Math.max(...buttons.map((b) => b.right)) - lr.right)),
+    }
+  })
+}
+
+async function walkToAssistant(page, onRefine) {
   const deadline = Date.now() + 60_000
   // 「从数据到图」关着时第一站没有两选一（只有脚本路）
   if (await page.locator('[data-story-option="data"]').count()) await page.click('[data-story-option="data"]')
@@ -79,6 +102,7 @@ async function walkToAssistant(page) {
     // 精修站（离线版，「跳过这一步」出现了）：跳过
     const skip = page.locator('[data-story-skip-step]')
     if (await skip.isVisible().catch(() => false)) {
+      if (onRefine) await onRefine()
       await skip.click()
       continue
     }
@@ -237,9 +261,23 @@ async function checkWall(url, w, h, problems) {
       await page.reload({ waitUntil: 'domcontentloaded' })
       await page.waitForSelector('[data-story-step="start"] [data-story-next]', { timeout: 20_000 })
     }
-    if (!(await walkToAssistant(page))) {
+    let actions = null
+    const onRefine = async () => {
+      await page.waitForTimeout(400)
+      actions = await measureRefineActions(page)
+      if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-6-refine.png` })
+    }
+    if (!(await walkToAssistant(page, onRefine))) {
       problems.push('正常动效下没走到助手站')
       return '墙=-'
+    }
+    if (!actions) problems.push('精修站没量到「继续 / 返回 / 跳过这一步」那一行')
+    else {
+      if (actions.count !== 3 || !actions.skip) problems.push(`精修站那一行应有继续 / 返回 / 跳过这一步三颗（有 ${actions.count} 颗）`)
+      if (actions.rows !== 1) problems.push(`精修站那一行的按钮分成了 ${actions.rows} 行`)
+      if (actions.tall.length) problems.push(`精修站按钮不是 40px 高（字换行了）：${actions.tall.join('、')}`)
+      if (actions.clipped.length) problems.push(`精修站按钮的字被截了：${actions.clipped.join('、')}`)
+      if (actions.overflow > 0) problems.push(`精修站那一行挤出左栏 ${actions.overflow}px`)
     }
     await page.mouse.move(1, 1)
     await page.waitForTimeout(1500)
@@ -274,7 +312,7 @@ async function checkWall(url, w, h, problems) {
     if (a.emph !== wantEmph) problems.push(`点名的强调气泡应有 ${wantEmph} 条（有 ${a.emph} 条）`)
     if (a.seen < a.emph) problems.push(`点名的强调气泡进站时有 ${a.emph - a.seen} 条不在可见处`)
     if (process.env.STORY_SHOTS) await page.screenshot({ path: `${process.env.STORY_SHOTS}/${w}x${h}-5-wall.png` })
-    return `墙=${a.rows}行/动${moving}行/强调${a.seen}/${a.emph}`
+    return `墙=${a.rows}行/动${moving}行/强调${a.seen}/${a.emph} 精修按钮=${actions ? `${actions.count}颗/${actions.rows}行/挤出${actions.overflow}` : '-'}`
   } finally {
     await ctx.close()
   }
