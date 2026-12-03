@@ -134,7 +134,7 @@ describe('eager：精修那几刻不等落定，画布一直在精修站的取�
     const settledZoom = zoom()
     const writes: number[] = []
     const unsub = useViewportStore.subscribe((s) => writes.push(s.zoom))
-    vi.advanceTimersByTime(200)
+    vi.advanceTimersByTime(400) // eager：连着两次检查量到同一个目标才算落定
     expect(done).toHaveBeenCalledTimes(1)
     expect(writes).toEqual([]) // 落定那次是复核：与此刻视口一致，不再写
     expect(zoom()).toBe(settledZoom)
@@ -175,5 +175,23 @@ describe('eager：精修那几刻不等落定，画布一直在精修站的取�
     vi.advanceTimersByTime(200)
     off()
     expect(zoom()).toBeCloseTo(want.zoom)
+  })
+
+  it('图刚出现时右栏还没展开（可视区尺寸也还没变）：不把那一档当成落定，等右栏到位、连着两次量到同一个目标才报', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+    mount()
+    useViewportStore.setState({ zoom: 1.77, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: true, tweening: false })
+    let right = 800 // 右栏还在屏外：可放图的那一段是整宽
+    const done = vi.fn()
+    const off = frameWhenSettled(() => ({ left: 0, right, top: 0, bottom: 600 }), done, 150, { eager: true })
+    vi.advanceTimersByTime(160) // 第一次检查：量到整宽那一档，只记下、不报
+    expect(done).not.toHaveBeenCalled()
+    right = 520 // 右栏滑进来（transform，可视区尺寸不变）
+    vi.advanceTimersByTime(160)
+    expect(done).not.toHaveBeenCalled() // 和上一次不一样：再等一轮
+    vi.advanceTimersByTime(160)
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(zoom()).toBeCloseTo(frameTarget({ x: 100, y: 50, w: 400, h: 300 }, { left: 0, right: 520, top: 0, bottom: 600 }).zoom)
+    off()
   })
 })

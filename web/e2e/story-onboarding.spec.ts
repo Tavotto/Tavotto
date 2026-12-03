@@ -238,7 +238,7 @@ test('精修站接引擎那一拍：渲染慢时画布上一直是图（快照�
   expect([...new Set(gaps)], `出现过 ${gaps.length} 次`).toEqual([])
 })
 
-test('精修站从淡入起缩放不变：舞台按精修站的目标逐帧取景，不先停在「适应」那一档、几秒后再缩一下（引擎压慢）', async ({ app, page }) => {
+test('精修站从淡入起缩放不变：舞台按精修站的目标逐帧取景，不先停在「适应」那一档、几秒后再缩一下（引擎压慢、chromium 上 CPU 降速）', async ({ app, page, browserName }) => {
   test.setTimeout(240_000)
   await page.setViewportSize({ width: 1024, height: 688 })
   // 舞台页每 20 ms 记一次缩放胶囊；外层记精修站舞台窗口淡入（不再是透明）的时刻。两边同一台机器的 Date.now()
@@ -267,12 +267,17 @@ test('精修站从淡入起缩放不变：舞台按精修站的目标逐帧取�
   await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
   await page.locator('[data-story-option="data"]').click()
   await advance(page) // → 出图
+  // 慢机器（Lab 打包版 Windows）：进精修站那一段 CPU 降速 4 倍——图刚出现时右栏还没展开，取景若把那一档当成落定，外层随即淡入、
+  // 紧接着再缩一次（只有 chromium 有 CDP 降速）
+  const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
+  await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 })
   await advance(page) // → 精修
   const stage = page.frameLocator('iframe[src*="stage=1"]')
   // 副本的图画出来（纵轴标题是真引擎画的那一份）之后再看一会儿
   await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
   await expect(stage.locator('[data-stage-figure-hold]')).toHaveCount(0, { timeout: 10_000 })
   await page.waitForTimeout(1000)
+  await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 })
   const vis = await page.evaluate(() => (window as unknown as { __vis: number | null }).__vis)
   expect(vis, '精修站的舞台窗口淡入了').not.toBeNull()
   const frame = page.frames().find((f) => f.url().includes('stage=1'))!

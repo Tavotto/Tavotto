@@ -103,12 +103,22 @@ export function frameWhenSettled(
       eagerly()
     })
   }
+  // `eager`：上一次落定检查量到的目标。落定要求连着两次检查（相隔 `quietMs`）量到同一个目标——图刚出现的那一帧右栏常常还没展开
+  // （只是还没开始动，可视区尺寸也还没变），这时量到的是「没有右栏」的宽区域；只看可视区尺寸安静，会把这一档当成落定、报「放好了」，
+  // 外层随即淡入，紧接着右栏展开再缩一次（Lab 打包版：淡入时 177%，几百毫秒后 142%）
+  let candidate: Frame | null = null
   const settle = () => {
     window.clearTimeout(timer)
     timer = window.setTimeout(() => {
       if (!alive) return
       const f = measureTarget(region)
       if (!f) {
+        settle()
+        return
+      }
+      if (opts.eager && !(candidate && sameFrame(f, candidate))) {
+        candidate = f
+        if (!sameFrame(f, useViewportStore.getState())) apply(f)
         settle()
         return
       }
@@ -123,6 +133,7 @@ export function frameWhenSettled(
     if (st.viewW !== prev.viewW || st.viewH !== prev.viewH) {
       // 落定之后可视区又变了（慢机器上右栏晚一拍才展开）：重新逐帧跟上，直到再次落定
       settled = false
+      candidate = null
       eagerly()
       settle()
     }
