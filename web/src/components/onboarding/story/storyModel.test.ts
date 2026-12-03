@@ -401,6 +401,10 @@ describe('舞台取景', () => {
     expect(groupOf({ step: 'refine' })).toBe('refine')
     expect(groupOf({ step: 'assistant' })).toBe('refine')
     for (const source of ['data', 'script'] as const) expect(stageShapeOf(st({ source, step: 'assistant' })).target).toBeNull()
+    // 助手站舞台停在精修站最后那一刻（数据路 E、脚本路 S3）；导出第一拍是 G（精修做完、导出之前）
+    expect(stageShapeOf(st({ source: 'data', step: 'assistant' })).moment).toBe('E')
+    expect(stageShapeOf(st({ source: 'script', step: 'assistant' })).moment).toBe('S3')
+    expect(stageShapeOf(st({ source: 'script', step: 'export', exportAt: 'button' })).moment).toBe('G')
     expect(groupOf({ step: 'export', exportAt: 'button' })).toBe('topbar')
     expect(stageShapeOf(st({ source: 'data', step: 'export', exportAt: 'button' })).target).toBe('export-button')
     expect(groupOf({ step: 'export', exportAt: 'dialog' })).toBe('export')

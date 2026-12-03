@@ -287,7 +287,7 @@ const QUOTA: Record<string, Quota> = {
   // 舞台按 store 文件名放回快照：一处按固定模式整取 `src/store/*.ts` 等几类 store 模块（不含 `lib/preflight.ts` /
   // `lib/stylePresets.ts` 这两个换算定义者；store 若转出换算名，规则 3 在它自己那里就红），其余几处只取夹具（json / png 地址），
   // 都拿不到换算值
-  '/src/onboardingStage/seed.ts': { glob: 4 },
+  '/src/onboardingStage/seed.ts': { glob: 3 },
   '/src/onboardingStage/candidates.ts': { glob: 1 },
 }
 

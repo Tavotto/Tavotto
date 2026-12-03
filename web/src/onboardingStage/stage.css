@@ -90,10 +90,8 @@ nav:has([data-rail]) [data-rail],
   display: none;
 }
 
-/* 助手那一站起（助手 / 连接 AI / 导出）：精修时选中元素留下的浮动格式条和这几步无关、又很抢眼，舞台里不画（只在舞台里） */
-:root[data-stage-moment='F'] [data-context-bar],
+/* 导出那一站起：精修时选中元素留下的浮动格式条和这几步无关、又很抢眼，舞台里不画（只在舞台里） */
 :root[data-stage-moment='G'] [data-context-bar],
-:root[data-stage-moment='H'] [data-context-bar],
 :root[data-stage-moment='I'] [data-context-bar],
 :root[data-stage-moment='J'] [data-context-bar] {
   display: none !important;

@@ -5,10 +5,10 @@
  * 之后各站**按用户走的那条路、挑的画法与精修写法各抓一份**（`fixtures/story-<路>.json` 里按写法分开、压紧存放，只在舞台里按需加载；
  * 抓取脚本 `web/scripts/onboarding-stage-capture-story.cjs`）：
  *   数据路 C 建好可编辑图 / D 元素树里点中纵轴标题 / E 纵轴标题改好；脚本路 S0 准备卡 / S1 跑完出图 / S2 点中图例 / S3 图例挪好；
- *   两条路之后都是 F 助手卡（示例方案）/ G 采用之后 / H 连接 AI 对话框 / I 导出对话框 / J 导出之后。
+ *   两条路之后都是 G 精修做完、导出之前（导出站第一拍指向顶栏「导出」）/ I 导出对话框 / J 导出之后。
  * 画布上的图是那一刻引擎真画出来的 SVG（在 renderStore 里），舞台不跑引擎。
  * 放回某一时刻 = 先放 base（时刻 0）再叠那一刻与它不同的键；状态里的函数（动作）不动。
- * 备选缩略图、助手卡前后对比图的地址指向后端，这里换成同一批真图存成的文件。
+ * 备选缩略图的地址指向后端，这里换成同一批真图存成的文件。
  */
 import type { StoreApi, UseBoundStore } from 'zustand'
 import fixture from './fixtures/stage.json'
@@ -16,7 +16,7 @@ import fixture from './fixtures/stage.json'
 import type { Moment } from './protocol'
 export type { Moment }
 /** 按路 / 画法 / 写法取快照的那些时刻 */
-export const STORY_MOMENTS: readonly Moment[] = ['C', 'D', 'E', 'S0', 'S1', 'S2', 'S3', 'F', 'G', 'H', 'I', 'J']
+export const STORY_MOMENTS: readonly Moment[] = ['C', 'D', 'E', 'S0', 'S1', 'S2', 'S3', 'G', 'I', 'J']
 
 type Snapshot = Record<string, Record<string, unknown>>
 const FIXTURE = fixture as unknown as { base: Snapshot; moments: Record<'A' | 'B', Snapshot> }
@@ -76,17 +76,6 @@ export async function loadStory(key: string): Promise<boolean> {
   return true
 }
 
-const PLAN_IMAGES = import.meta.glob<string>('./fixtures/plan-*.png', { query: '?url', import: 'default', eager: true })
-/** 助手卡前后对比图：后端地址 → 同一张图存成的文件 */
-const planImage = (v: unknown): unknown =>
-  typeof v === 'string'
-    ? v.replace(/^.*\/api\/change-plans\/([0-9a-f]+)\/(before|after)\.png.*$/, (all, id: string, which: string) => PLAN_IMAGES[`./fixtures/plan-${id}-${which}.png`] ?? all)
-    : Array.isArray(v)
-      ? v.map(planImage)
-      : v && typeof v === 'object'
-        ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, planImage(x)]))
-        : v
-
 const THUMBS = import.meta.glob<string>('./fixtures/thumb-*.png', { query: '?url', import: 'default', eager: true })
 
 type AnyStore = UseBoundStore<StoreApi<Record<string, unknown>>>
@@ -133,8 +122,7 @@ function put(snap: Snapshot) {
     const next = revive(state) as Record<string, unknown>
     const drop = LIVE_KEYS[key]
     if (Array.isArray(drop)) for (const k of drop) delete next[k]
-    // 助手卡上的示例方案：前后对比图换成随包的文件
-    store.setState(key.startsWith('store/changePlanStore.ts#') ? (planImage(next) as Record<string, unknown>) : next)
+    store.setState(next)
   }
 }
 

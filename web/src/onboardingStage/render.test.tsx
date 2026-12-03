@@ -23,8 +23,8 @@ class NoopResizeObserver {
 }
 globalThis.ResizeObserver = NoopResizeObserver as unknown as typeof ResizeObserver
 
-const DATA: Moment[] = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']
-const SCRIPT: Moment[] = ['S0', 'S1', 'S2', 'S3', 'F', 'G', 'H', 'I', 'J']
+const DATA: Moment[] = ['C', 'D', 'E', 'G', 'I', 'J']
+const SCRIPT: Moment[] = ['S0', 'S1', 'S2', 'S3', 'G', 'I', 'J']
 const MOMENTS: [string, Moment][] = [
   ...(['0', 'A', 'B'] as Moment[]).map((m) => ['', m] as [string, Moment]),
   ...DATA.map((m) => ['line_band-1', m] as [string, Moment]),

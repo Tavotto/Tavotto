@@ -410,8 +410,8 @@ export function stageShapeOf(s: StoryState): StageShape {
       return { moment: s.selecting ? 'S2' : s.label == null ? 'S1' : 'S3', focus: 'canvas', target: s.selecting ? null : target, camera: 'refine' }
     }
     case 'assistant':
-      // 右侧换成气泡矩阵，舞台这一站淡出（照常挂着）
-      return { moment: 'F', focus: 'canvas', target: null, camera: 'refine' }
+      // 右侧换成气泡矩阵，舞台这一站淡出（照常挂着）：停在精修站最后那一刻
+      return { moment: script ? 'S3' : 'E', focus: 'canvas', target: null, camera: 'refine' }
     case 'export':
       // 第一拍：镜头平移到顶栏右上角那颗真「导出」按钮；然后真的点它，对话框按自己的动效打开、镜头跟过去
       if (s.exportAt === 'button') return { moment: 'G', focus: 'none', target: 'export-button', camera: 'topbar' }

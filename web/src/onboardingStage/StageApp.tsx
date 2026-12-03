@@ -71,7 +71,7 @@ const RECT_SELECTOR: Record<keyof StageRects, string> = {
 }
 
 /** 精修之后、画布上仍是同一张图的几刻 */
-const LATER_MOMENTS: ReadonlySet<string> = new Set(['F', 'G', 'H', 'I', 'J'])
+const LATER_MOMENTS: ReadonlySet<string> = new Set(['G', 'I', 'J'])
 export function StageApp({ initial }: { initial: StageCommand }) {
   const [cmd, setCmd] = useState<StageCommand>(initial)
   const applied = useRef<string | null>(null)
@@ -112,7 +112,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       live = false
     }
   }, [story, loaded])
-  const canvasMoment = story != null && (!['S0', 'H', 'I', 'J'].includes(cmd.moment) || cmd.finale)
+  const canvasMoment = story != null && (!['S0', 'I', 'J'].includes(cmd.moment) || cmd.finale)
   // 接真引擎时（精修起直到收尾）只放一次那一站的起点快照（数据路 C / 脚本路 S1），之后几站不再放快照：
   // 文档、渲染、检查都是这份副本的真状态，换站只做真界面上的动作（`LiveStations`）
   const liveBase: Moment | null = cmd.live ? (cmd.live === 'script' ? 'S1' : 'C') : null
@@ -132,7 +132,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       viewStory.current = story
       // 点中纵轴标题 / 图例都是在元素树里点的：焦点在树上，右栏不抢焦点、不出浮动格式条。舞台里没有那次点击，
       // 右栏会按「选中即可打字」把焦点放进内容框——这里和抓取时一样让它失焦，格式条收起；之后选中仍是文字的几刻同理
-      if (story && ['D', 'E', 'F', 'G', 'S2', 'S3'].includes(cmd.moment))
+      if (story && ['D', 'E', 'G', 'S2', 'S3'].includes(cmd.moment))
         requestAnimationFrame(() => {
           const box = document.querySelector<HTMLElement>('[data-inspector-panel] [contenteditable="true"]')
           box?.focus({ preventScroll: true })

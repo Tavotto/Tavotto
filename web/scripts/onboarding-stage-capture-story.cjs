@@ -4,21 +4,19 @@
 //   C  「创建可编辑图」之后（左边抽屉在真界面上收起）           只在写法 0 那一遍存
 //   D  在元素树里点中纵轴标题（点完收起抽屉；不抢焦点、无浮条）    只在写法 0 那一遍存
 //   E  纵轴标题改成这种写法、失焦提交
-//   F  右栏「助手」：一份示例建议方案按真路径出卡（scripts/onboarding_stage_capture_plan.py 出方案，示例内容与舞台运行时同出 onboardingstage.pick_example，不经模型）
-//   G  在卡上真点「改这 1 项」之后
-//   H  「连接 AI」对话框（点右栏「助手」里「连接 AI」那颗真按钮打开；只停在选连接方式那一屏，不点登录、不点检查连接）
+//   G  精修做完、导出之前（E 之后什么都不做直接抓；导出站第一拍「指向顶栏导出按钮」用）
 //   I  导出对话框（顶栏「导出」打开）
 //   J  在导出对话框里真点「导出」之后（写进隔离项目自己的 export 目录）
 // 脚本路（STAGE_PATH=script，项目里放随包的 fig1_kinetics.py / paper_style.py / kinetics.csv）：
 //   S0 打开项目（右下角真准备卡「发现绘图脚本」）  S1 点「打开并运行」、跑完出图  S2 点中图例（真检查报「图例压住数据」）
-//   S3 图例换到这种位置（右下 / 下中，都不压曲线）  之后 F–J 同上
+//   S3 图例换到这种位置（右下 / 下中，都不压曲线）  之后 G / I / J 同上
 //
-// 用法（在 web/ 下）：STAGE_URL=<隔离开发实例地址> STAGE_DATA_ROOT=<隔离目录> STAGE_SRC_ROOT=<目录> node scripts/onboarding-stage-capture-story.cjs <outdir> <画法|script> <写法 0|1> [light|dark]
-// 不发模型请求：抓之前把隔离后端的「读懂数据」关掉、结束放回；页面看到的 AI 连接一律为空；建议方案由本机脚本按示例写出。
+// 用法（在 web/ 下）：STAGE_URL=<隔离开发实例地址> STAGE_SRC_ROOT=<目录> node scripts/onboarding-stage-capture-story.cjs <outdir> <画法|script> <写法 0|1> [light|dark]
+// （STAGE_SRC_ROOT 放在后端实例的隔离目录 STAGE_DATA_ROOT 下的 stage-src/ 里：生成脚本按它脱敏路径）
+// 不发模型请求：抓之前把隔离后端的「读懂数据」关掉、结束放回；页面看到的 AI 连接一律为空。
 const { chromium } = require('@playwright/test');
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
 const { APP_READY, welcomeSeen, snap, routeNewUser, understandingOff, openProject, trackInflight } = require('./onboarding-stage-lib.cjs');
 
 const out = process.argv[2];
@@ -36,20 +34,6 @@ const TITLES = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'src/i18n/l
 const LABELS = ['Conversion (–)', 'Conversion α (–)'];
 const LEGEND_SPOTS = ['右下', '下中'];
 const script = code === 'script';
-/** 抓取用的隔离目录：与后端实例、`scripts/gen_onboarding_stage_fixture.py` 用同一个（脱敏按它换路径） */
-const DATA_ROOT = process.env.STAGE_DATA_ROOT;
-if (!DATA_ROOT) throw new Error('STAGE_DATA_ROOT 未设置');
-const ISOLATED_ENV = {
-  STAGE_DATA_ROOT: DATA_ROOT,
-  TAVOTTO_DATA_DIR: path.join(DATA_ROOT, 'data'),
-  TAVOTTO_CONFIG_DIR: path.join(DATA_ROOT, 'config'),
-  TAVOTTO_FONTS_DIR: process.env.TAVOTTO_FONTS_DIR || path.join(REPO, 'src/tavotto/resources/fonts'),
-  TAVOTTO_NO_TELEMETRY: '1',
-  TAVOTTO_NO_JOURNAL_SYNC: '1',
-  TAVOTTO_NO_DIAG_UPLOAD: '1',
-  TAVOTTO_NO_CONTACT: '1',
-};
-const PY = process.env.STAGE_PYTHON || path.join(REPO, '.venv/bin/python');
 
 (async () => {
   if (!ROOT || !(script || TITLES[code]) || ![0, 1].includes(label)) throw new Error('用法见文件头');
@@ -135,6 +119,8 @@ const PY = process.env.STAGE_PYTHON || path.join(REPO, '.venv/bin/python');
       await blur();
       await settle(2500);
       await save('E');
+      // 精修做完、导出之前（导出站第一拍）：不再做任何事
+      await save('G');
     } else {
       // 脚本路：打开项目时右下角那张真准备卡「发现绘图脚本 fig1_kinetics.py」（S0）→ 点「打开并运行」、跑完出图（S1）
       if (label === 0) await save('S0');
@@ -156,33 +142,8 @@ const PY = process.env.STAGE_PYTHON || path.join(REPO, '.venv/bin/python');
       await p.locator(`[data-inspector-panel] button[aria-label="${LEGEND_SPOTS[label]}"]`).first().click();
       await settle(2500);
       await save('S3');
+      await save('G');
     }
-
-    // 助手：示例建议方案（本机脚本按示例写出，不经模型）按真路径读进窗口出卡
-    const panel = await p.evaluate(async () => {
-      const pick = (f) => performance.getEntriesByType('resource').map((e) => e.name).filter((u) => new URL(u).pathname === f).pop();
-      const ds = await import(pick('/src/store/documentStore.ts'));
-      const pn = ds.useDocumentStore.getState().doc.objects.find((o) => o.type === 'panel');
-      return { id: pn.id, fileId: pn.fileId, overrides: pn.overrides ?? [], layout: ds.activeProjectFile()?.name ?? null, script: pn.source?.script ?? pn.script ?? null };
-    });
-    const res = execFileSync(PY, [path.join(REPO, 'scripts/onboarding_stage_capture_plan.py'), dir, JSON.stringify(panel)], { cwd: dir, env: { ...process.env, ...ISOLATED_ENV, PYTHONPATH: '' } }).toString();
-    console.log('plan', res.trim().slice(0, 300));
-    await p.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await settle(1500);
-    await p.locator('[data-inspector-tab="assistant"]').click();
-    await settle(1500);
-    await save('F');
-    await p.locator('[data-inspector-panel] button', { hasText: /^改这/ }).first().click();
-    await settle(2500);
-    await save('G');
-
-    // 连接 AI：右栏「助手」底部「还没有连接 AI」那一行的真按钮打开对话框（只停在选连接方式那一屏；左边抽屉保持收起）
-    // 那一行底部常有一条一次性提示卡浮在上面，按可点性判会一直等：直接点那颗按钮自己（仍是真点击，不是派发事件）
-    await p.locator('[data-inspector-panel] [data-ai-no-agent] button', { hasText: '连接 AI' }).first().click({ force: true });
-    await settle(1500);
-    await save('H');
-    await p.keyboard.press('Escape');
-    await settle();
 
     // 导出：顶栏「导出」→ 对话框（I）→ 真点「导出」（J，写进隔离项目自己的 export 目录）
     await p.locator('[data-topbar] button', { hasText: '导出' }).last().click();

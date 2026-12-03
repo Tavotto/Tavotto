@@ -17,9 +17,9 @@ export const STAGE_SETTLED = 'tavotto-stage-settled'
 export const STAGE_RECTS = 'tavotto-stage-rects'
 export const STAGE_PROGRESS = 'tavotto-stage-progress'
 
-/** 舞台的时刻：快照里抓下的真工作台某一刻（`0` 空项目、`A` 读数据、`B` 备选图、`C`–`J` 出图之后各站，`S0`–`S3` 脚本路） */
-export type Moment = '0' | 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | 'H' | 'I' | 'J' | 'S0' | 'S1' | 'S2' | 'S3'
-export const MOMENTS: readonly Moment[] = ['0', 'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'S0', 'S1', 'S2', 'S3']
+/** 舞台的时刻：快照里抓下的真工作台某一刻（`0` 空项目、`A` 读数据、`B` 备选图、`C`–`E` 数据路精修、`S0`–`S3` 脚本路、`G` / `I` / `J` 导出） */
+export type Moment = '0' | 'A' | 'B' | 'C' | 'D' | 'E' | 'G' | 'I' | 'J' | 'S0' | 'S1' | 'S2' | 'S3'
+export const MOMENTS: readonly Moment[] = ['0', 'A', 'B', 'C', 'D', 'E', 'G', 'I', 'J', 'S0', 'S1', 'S2', 'S3']
 
 export type StageFocus = 'none' | 'rail-data' | 'rail-assets' | 'main' | 'canvas' | 'dialog'
 export const STAGE_FOCI: readonly StageFocus[] = ['none', 'rail-data', 'rail-assets', 'main', 'canvas', 'dialog']

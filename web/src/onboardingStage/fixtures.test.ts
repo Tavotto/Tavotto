@@ -28,8 +28,8 @@ const stage = read('stage.json') as { base: Snapshot; moments: Record<string, Sn
 const storyFiles = readdirSync(FIX).filter((f) => /^story-.+\.json$/.test(f))
 const stories = storyFiles.map((f) => ({ file: f, doc: read(f) }))
 
-const DATA_MOMENTS = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J']
-const SCRIPT_MOMENTS = ['S0', 'S1', 'S2', 'S3', 'F', 'G', 'H', 'I', 'J']
+const DATA_MOMENTS = ['C', 'D', 'E', 'G', 'I', 'J']
+const SCRIPT_MOMENTS = ['S0', 'S1', 'S2', 'S3', 'G', 'I', 'J']
 
 describe('压紧的 story 夹具解得开、时刻齐', () => {
   it('五条路都在', () => {

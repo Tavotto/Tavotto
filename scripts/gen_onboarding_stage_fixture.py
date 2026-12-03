@@ -17,7 +17,6 @@
   story-<路>.json 这条路两种精修写法之后各站的快照，**压紧**：`{v: 2, variants: {写法: {时刻: 树}}, pool: [...]}`——
                   序列化后不小于 `INTERN_MIN` 字节的子树（对象 / 数组 / 长字符串）按内容只存一份进 `pool`，原处写
                   `{"$stage-ref": 下标}`（池里的条目也可以引用更早的条目）。前端 `seed.ts` 的 `decodeStory` 是唯一的解码。
-  plan-<方案 id>-{before,after}.png  助手卡上那份示例方案的前后对比图
 
 脱敏：本机路径换成通用的 `/Users/you/...`，最近项目清单清空，AI 能力里的本机探测细节（搜索路径、可执行文件、登录账号）去掉、
 都当作没装；写完再扫一遍，残留任何本机路径 / 用户名 / 邮箱就失败退出。
@@ -303,18 +302,12 @@ def main() -> int:
         encoding="utf-8",
     )
 
-    for old in [*OUT.glob("story-*.json"), *OUT.glob("plan-*.png")]:
+    for old in OUT.glob("story-*.json"):
         old.unlink()
-    plans_root = Path(STAGE_DATA_ROOT) / "data" / "cache" / "change_plans"
-    plan_ref = re.compile(r"/api/change-plans/([0-9a-f]{12,})/(before|after)\.png")
     stories = []
     for path_code in ["script", *sorted({c["title_code"] for c in cands})]:
         shared = ("S0", "S1", "S2") if path_code == "script" else ("C", "D")
-        own = (
-            ("S3", "F", "G", "H", "I", "J")
-            if path_code == "script"
-            else ("E", "F", "G", "H", "I", "J")
-        )
+        own = ("S3", "G", "I", "J") if path_code == "script" else ("E", "G", "I", "J")
         variants = {}
         for lab in (0, 1):
             files = {m: cap / f"snap-{path_code}-0-{m}-{theme}.json" for m in shared}
@@ -323,10 +316,6 @@ def main() -> int:
                 continue
             story = {m: prune_unknown(diff_against(base, load_snap(f))) for m, f in files.items()}
             st = json.dumps(story, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-            for pid, which in set(plan_ref.findall(st)):
-                hits = list(plans_root.glob(f"*/{pid}/{which}.png"))
-                if hits:
-                    (OUT / f"plan-{pid}-{which}.png").write_bytes(hits[0].read_bytes())
             check_leaks(st, f"story-{path_code}-{lab}")
             variants[str(lab)] = story
         if variants:
