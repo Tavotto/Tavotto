@@ -193,6 +193,23 @@ describe('收尾与离开交给外层', () => {
     expect(api.close).not.toHaveBeenCalled()
   })
 
+  it('出图站提前备好、还没进精修站的副本（舞台经 onCopies 报上来）：跳过引导与页面卸载都关它（#2556 Codex P2）', async () => {
+    await mount()
+    await act(async () => last().onCopies?.(['warm0001']))
+    await act(async () => window.dispatchEvent(new Event('pagehide')))
+    expect(api.beacon).toHaveBeenLastCalledWith(['warm0001'])
+    await click('[data-story-leave]')
+    expect(api.close).toHaveBeenLastCalledWith(['warm0001'])
+  })
+
+  it('外层收起时（没经过离开 / 收尾，直接卸载）也关掉报上来的副本', async () => {
+    await mount()
+    await act(async () => last().onCopies?.(['warm0002']))
+    await act(async () => root.unmount())
+    expect(api.close).toHaveBeenLastCalledWith(['warm0002'])
+    root = createRoot(host)
+  })
+
   it('舞台报过副本短 id：离开引导与页面卸载都只关这一份', async () => {
     await mount()
     await dataToRefineDone()

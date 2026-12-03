@@ -29,6 +29,7 @@ import { reportedLive, useLiveOffNotice } from './liveReport'
 import {
   commandFrom,
   postToParent,
+  STAGE_COPIES,
   STAGE_PROGRESS,
   STAGE_READY,
   STAGE_RECTS,
@@ -94,7 +95,26 @@ function openStageCopy(template: StageTemplate): Promise<{ project: { id: string
 }
 
 /** 关掉舞台自己开过、已经不用的那份副本（换了新副本 / 提前备好的没用上）：只这一个请求放行（隔离层认 `closing`），失败不管（上限回收与闲置清理会收） */
+/**
+ * 舞台此刻开着的副本（提前备好的与正接引擎的）：变了就报给外层（`STAGE_COPIES`），外层离开引导 / 页面卸载时关掉它们。
+ * 舞台自己关掉的（换了新副本、备好的没用上）从这里移出
+ */
+const openCopies = new Set<string>()
+function reportCopies(): void {
+  postToParent({ type: STAGE_COPIES, copies: [...openCopies] })
+}
+function trackCopy(copy: string | null): void {
+  if (!copy || openCopies.has(copy)) return
+  openCopies.add(copy)
+  reportCopies()
+}
+
+/** 舞台自己已经发过关闭的副本：同一份只关一次（换掉的与回包时发现没用上的两条路可能都走到它） */
+const closedCopies = new Set<string>()
 function closeStageCopy(copy: string): void {
+  if (closedCopies.has(copy)) return
+  closedCopies.add(copy)
+  if (openCopies.delete(copy)) reportCopies()
   const live = stageLive()
   live.closing = true
   void fetch('/api/onboarding-stage/close', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ copies: [copy] }) })
@@ -221,6 +241,20 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   const liveCopy = useRef<string | null>(null)
   const [copyId, setCopyId] = useState<string | null>(null)
   const warmed = useRef<{ template: StageTemplate; project: ReturnType<typeof openStageCopy> } | null>(null)
+  // 被精修站接手了的那份提前备好的副本（它的回包到时不能当成「没用上」关掉）
+  const [takenWarm] = useState(() => new WeakSet<ReturnType<typeof openStageCopy>>())
+  // 舞台还挂着没有：卸载之后才回来的副本当场关掉
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      // 舞台卸载（换故事 / 外层收起）：提前备好、还没被接手的那份关掉；接着引擎的那份由外层按报上去的 id 关
+      const w = warmed.current
+      warmed.current = null
+      if (w && !takenWarm.has(w.project)) void w.project.then((o) => o.copy && closeStageCopy(o.copy), () => undefined)
+    }
+  }, [takenWarm])
   useEffect(() => {
     if (!cmd.warm || cmd.live || warmed.current?.template === cmd.warm) return
     const template = cmd.warm
@@ -229,10 +263,19 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       const project = openStageCopy(template)
       warmed.current = { template, project }
       if (prev) void prev.project.then((o) => o.copy && closeStageCopy(o.copy), () => undefined)
-      project.catch(() => {
-        if (warmed.current?.project === project) warmed.current = null
-      })
-
+      // 一开好就报给外层（还没进精修站也要报：用户可能在这一站就跳过引导 / 关掉页面）；回包到时这份已经被换掉了
+      // （改选了别的画法），或舞台已经卸载，就当场关掉
+      void project.then(
+        (o) => {
+          // 舞台已卸载：卸载时的清理已经替它挂了关闭
+          if (!o.copy || !mounted.current) return
+          if (warmed.current?.project !== project && !takenWarm.has(project)) closeStageCopy(o.copy)
+          else trackCopy(o.copy)
+        },
+        () => {
+          if (warmed.current?.project === project) warmed.current = null
+        },
+      )
     }, WARM_DELAY_MS)
     return () => window.clearTimeout(id)
   }, [cmd.warm, cmd.live])
@@ -261,6 +304,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     let restoreTransport: (() => void) | null = null
     // 出图站已经备好同一份模板的副本：直接用（「重来」之后 reset 变了，备好的那份已用过，重开一份新的）
     const pre = warmed.current?.template === cmd.live ? warmed.current.project : null
+    if (pre) takenWarm.add(pre)
     warmed.current = null
     void (pre ?? openStageCopy(cmd.live))
       .then(({ project, copy }) => {
@@ -269,6 +313,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
           if (copy) closeStageCopy(copy)
           return
         }
+        trackCopy(copy)
         // 「重来」换了新副本：旧的那份关掉
         if (liveCopy.current && liveCopy.current !== copy) closeStageCopy(liveCopy.current)
         liveCopy.current = copy

@@ -9,6 +9,7 @@ import {
   messageFrom,
   postToStage,
   STAGE_COMMAND,
+  STAGE_COPIES,
   STAGE_PROGRESS,
   STAGE_READY,
   STAGE_RECTS,
@@ -66,6 +67,7 @@ export function StageFrame({
   finale = false,
   hidden = false,
   onProgress,
+  onCopies,
 }: {
   moment: Moment
   preview: string | null
@@ -91,9 +93,13 @@ export function StageFrame({
   /** 这一站右侧不看舞台（助手站换成气泡矩阵）：淡出、不接点击，但照常挂着、照常跑（后面几站还要用） */
   hidden?: boolean
   onProgress?: (p: StageProgress) => void
+  /** 舞台此刻开着的全部示例副本（短 id）：外层离开引导 / 页面卸载时关掉它们 */
+  onCopies?: (copies: string[]) => void
 }) {
   const progressRef = useRef(onProgress)
   progressRef.current = onProgress
+  const copiesRef = useRef(onCopies)
+  copiesRef.current = onCopies
   const clip = useRef<HTMLDivElement>(null)
   const frame = useRef<HTMLIFrameElement>(null)
   const [size, setSize] = useState<{ w: number; h: number } | null>(null)
@@ -140,6 +146,7 @@ export function StageFrame({
         const q = quantizeBox(d.rects.dialog)
         setDialogRect((prev) => (q && prev && prev.x === q.x && prev.y === q.y && prev.w === q.w && prev.h === q.h ? prev : q))
       } else if (d.type === STAGE_PROGRESS) progressRef.current?.(d)
+      else if (d.type === STAGE_COPIES) copiesRef.current?.(d.copies)
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)

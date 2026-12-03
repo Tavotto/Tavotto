@@ -164,22 +164,29 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
     },
     [],
   )
-  // 舞台此刻用着的那份副本（短 id，舞台随进展报上来）：离开引导、页面卸载时只关它（几个引导窗口 / 标签页各用各的副本）
-  const stageCopy = useRef<string | null>(null)
+  // 舞台此刻开着的示例副本（短 id：提前备好的与正接引擎的，舞台开好 / 关掉一份就重报一次，进展里也带着在用的那份）：
+  // 离开引导、页面卸载、这一层卸载时只关它们（几个引导窗口 / 标签页各用各的副本；提前备好还没进精修站的也不漏，#2556 Codex P2）
+  const stageCopies = useRef<Set<string>>(new Set())
   const closeStage = useCallback(() => {
-    const copy = stageCopy.current
-    stageCopy.current = null
-    closeOnboardingStage(copy ? [copy] : [])
+    const copies = [...stageCopies.current]
+    stageCopies.current = new Set()
+    closeOnboardingStage(copies)
   }, [])
-  // 页面卸载（关窗口、刷新）时尽力关一次副本
+  const onCopies = useCallback((copies: string[]) => {
+    stageCopies.current = new Set(copies)
+  }, [])
+  // 页面卸载（关窗口、刷新）时尽力关一次；这一层卸载（外层收起引导而没经过离开 / 收尾）也关
   useEffect(() => {
-    const onHide = () => closeOnboardingStageOnUnload(stageCopy.current ? [stageCopy.current] : [])
+    const onHide = () => closeOnboardingStageOnUnload([...stageCopies.current])
     window.addEventListener('pagehide', onHide)
-    return () => window.removeEventListener('pagehide', onHide)
-  }, [])
+    return () => {
+      window.removeEventListener('pagehide', onHide)
+      closeStage()
+    }
+  }, [closeStage])
 
   const onProgress = useCallback((p: StageProgress) => {
-    if (p.copy) stageCopy.current = p.copy
+    if (p.copy) stageCopies.current.add(p.copy)
     // 舞台不再接引擎（从接引擎的一站走到不接的一站）：上一条路在副本上留下的文字不再算数
     if (p.live === 'off' && lastLive.current !== 'off') firstText.current = {}
     lastLive.current = p.live
@@ -679,6 +686,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           finale={step === 'finish'}
           reset={reset}
           onProgress={onProgress}
+          onCopies={onCopies}
         />
       </section>
     </div>

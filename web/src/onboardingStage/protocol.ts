@@ -16,6 +16,7 @@ export const STAGE_READY = 'tavotto-stage-ready'
 export const STAGE_SETTLED = 'tavotto-stage-settled'
 export const STAGE_RECTS = 'tavotto-stage-rects'
 export const STAGE_PROGRESS = 'tavotto-stage-progress'
+export const STAGE_COPIES = 'tavotto-stage-copies'
 
 /** 舞台的时刻：快照里抓下的真工作台某一刻（`0` 空项目、`A` 读数据、`B` 备选图、`C`–`E` 数据路精修、`S0`–`S3` 脚本路、`G` / `I` / `J` 导出） */
 export type Moment = '0' | 'A' | 'B' | 'C' | 'D' | 'E' | 'G' | 'I' | 'J' | 'S0' | 'S1' | 'S2' | 'S3'
@@ -180,7 +181,17 @@ export interface StageProgress {
   /** 真检查是不是已经对最新一次画好的图跑过了 */
   checked: boolean
 }
-export type StageMessage = StageReady | StageSettled | StageRectsMessage | StageProgress
+/**
+ * 舞台此刻开着的全部示例副本（短 id）：提前备好的（出图 / 打开站）与正接着引擎的都算，开好一份、关掉一份都重报一次。
+ * 外层离开引导 / 页面卸载时据此关掉它们——提前备好、还没进精修站的那份也不漏（#2556 Codex P2）
+ */
+export interface StageCopies {
+  type: typeof STAGE_COPIES
+  copies: string[]
+}
+/** 一次最多报这么多份（后端同时开着的上限是 4，留余量） */
+export const STAGE_COPIES_MAX = 8
+export type StageMessage = StageReady | StageSettled | StageRectsMessage | StageProgress | StageCopies
 
 // ------------------------------------------------------------------ 形状校验
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -223,6 +234,8 @@ export function isStageMessage(d: unknown): d is StageMessage {
       return oneOf(MOMENTS, d.moment)
     case STAGE_RECTS:
       return isObj(d.rects) && Object.entries(d.rects).every(([k, v]) => oneOf(RECT_KEYS, k) && isBox(v))
+    case STAGE_COPIES:
+      return Array.isArray(d.copies) && d.copies.length <= STAGE_COPIES_MAX && d.copies.every(isStr)
     case STAGE_PROGRESS:
       return (
         isStr(d.tool) &&
