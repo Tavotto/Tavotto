@@ -1324,11 +1324,15 @@ test(
     expect(Math.abs(tinyA1.h - tinyA0.h), '(a) 不在这次修复的范围里，它的字不该变').toBeLessThan(0.5)
     // 清单跟着变：(b) 不再有字号阻断，(a) 的还在
     await expect(card('(a)')).toHaveAttribute('data-problem-card-rules', /font-below-absolute-floor/)
-    await expect
-      .poll(async () => ((await card('(b)').count()) ? await card('(b)').getAttribute('data-problem-card-rules') : ''), {
-        timeout: 60_000,
-      })
-      .not.toMatch(/font-below-absolute-floor/)
+    // (b) 的问题全修好时整张卡片会被摘掉（这是预期的终态）。不能「先 count() 再 getAttribute()」：
+    // 两步之间卡片被摘掉，getAttribute 会对着已不存在的元素一直等到超时（issue #2563，Windows 打包产物上偶发）。
+    // 用一个原子的定位器断言：「带字号阻断的 (b) 卡片」数到 0，卡片不在或不再带这条规则都算过。
+    await expect(
+      page
+        .locator('li[data-problem-card="part"][data-problem-card-rules~="font-below-absolute-floor"]')
+        .filter({ hasText: '子图 (b)' }),
+      '(b) 修复之后，不应再有带字号阻断的 (b) 卡片',
+    ).toHaveCount(0, { timeout: 60_000 })
   },
 )
 
