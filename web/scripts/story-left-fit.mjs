@@ -21,7 +21,7 @@
 // 每个尺寸开两页：减少动态效果的一页量左栏三态（未连接第一层 → 第二、三层 Key 表单 → 已连接收起态 → 点「更换」）与静止的气泡；
 // 正常动效的一页只看气泡墙（舞台淡出不接点击、气泡在动、点名的四件进站就在可见处）。
 // 判：左栏整体不出滚动；内容区只在最后一档（data-story-fit-scroll）才允许滚动且有底部渐隐，≥1024×680 一律不许滚（中英都是）；
-// 常规档第一层每行至少 56px、按钮（稍后 / 返回 / 继续）高 40px；
+// 常规档第一层每行至少 56px、按钮（稍后 / 返回 / 继续）高 40px；≥1024 宽时第一行「有订阅」不换行；
 // 左栏没有说明文字（四件事、外发说明、重播都不在）；第一层的行不被截；主按钮在未连接 / 已连接 / 更换三态的 top 一致（±1px）；
 // 是能放下的最高一档；站名线路不横向溢出、结果行整排出或整排不出；标题与站名下小字之间至少 8px；第一行左侧的短句不折行；
 // 第三层 Key 表单的「连接」在连接区可见范围内；助手站右侧舞台淡出、不接点击；静止的气泡每行至少一条、整条在右侧可见范围内（不被裁出上下左右）；
@@ -351,6 +351,8 @@ try {
     if (m.fitScroll && big) problems.push('≥1024×680 左栏内容区不许滚动')
     if (!m.compact && m.rowMinH != null && m.rowMinH < 56) problems.push(`常规档第一层的行不足 56px（${m.rowMinH}px）`)
     if (m.buttonH.some((x) => x !== 40)) problems.push(`按钮高度不是 40px（${m.buttonH.join('/')}）`)
+    // 「有订阅」那一行：≥1024 宽时短句与按钮在同一行（不换行、图标不悬空）
+    if (w >= 1024 && m.wrap > 0 && !process.env.STORY_SUB_LABEL) problems.push(`第一行「有订阅」的按钮换到了第二行（多 ${m.wrap}px）`)
     if (!m.fitScroll) {
       if (m.stepScroll > 1) problems.push(`左栏内容出滚动（多 ${m.stepScroll}px）`)
     } else {
@@ -462,7 +464,7 @@ try {
     const wallNote = await checkWall(url, w, h, problems)
 
     console.log(
-      `${w}x${h}  ${LOCALE} level=${m.level} compact=${m.compact ? 1 : 0} 行高=${m.rowMinH} 按钮=${m.buttonH.join('/')} scroll=${m.fitScroll ? `1(多${m.stepScroll}px)` : 0} 更高档=${higher} results=${m.results} titleGap=${m.titleGap} bottomGap=${m.bottomGap} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote} 静止气泡=${m.bubbles ? `${m.bubbles.rows}行` : '-'} ${wallNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
+      `${w}x${h}  ${LOCALE} level=${m.level} compact=${m.compact ? 1 : 0} 换行=${m.wrap} 行高=${m.rowMinH} 按钮=${m.buttonH.join('/')} scroll=${m.fitScroll ? `1(多${m.stepScroll}px)` : 0} 更高档=${higher} results=${m.results} titleGap=${m.titleGap} bottomGap=${m.bottomGap} rows=${m.rootRows} 未连接 top=${m.nextTop} ${formNote} ${connNote} 静止气泡=${m.bubbles ? `${m.bubbles.rows}行` : '-'} ${wallNote}  ${problems.length ? '不过：' + problems.join('；') : '通过'}`,
     )
     if (problems.length) failed++
   }

@@ -233,7 +233,7 @@ export function StoryGlyph({ kind, size = 'row' }: { kind: StoryGlyphKind; size?
       viewBox="0 0 48 36"
       data-story-glyph={kind}
       data-size={size}
-      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-10 w-[53px] max-[1100px]:h-8 max-[1100px]:w-[43px] [[data-story-compact]_&]:h-8 [[data-story-compact]_&]:w-[43px]' : 'h-[22px] w-[29px]'}`}
+      className={`story-icon story-glyph block shrink-0 overflow-visible ${size === 'row' ? 'h-10 w-[53px] max-[1100px]:h-7 max-[1100px]:w-[37px] [[data-story-compact]_&]:h-8 [[data-story-compact]_&]:w-[43px]' : 'h-[22px] w-[29px]'}`}
       fill="none"
       aria-hidden
     >
