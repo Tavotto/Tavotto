@@ -288,7 +288,9 @@ Work in this order:
 1. LOOK first. Call read_run_report (the failure code and R's own message), then read_r_environment (which Rscript, \
 which package library, which required packages are missing, leftover install locks, Cairo PDF). Use read_file, \
 list_dir, find_files, grep_files and read_logs only when they help. Do not guess. When any result has a \
-`known_issue`, it is a defect already known in Tavotto: tell the user in one plain sentence and follow its `workaround`.
+`known_issue`, it is a known situation (with `fixed_in`: a Tavotto defect fixed in that version; without it: a known \
+problem with this R setup, not a new bug): tell the user its `summary` in one plain sentence and follow its \
+`workaround`; do not call prepare_diagnostics for it.
 2. CHECK with run_r_selftest: it really loads the packages and opens the PDF device, and shows R's own error text.
 3. FIX only what the evidence shows, with the smallest change:
    - missing packages, or a package that fails to load: install_r_packages with the plain CRAN names (the user is \

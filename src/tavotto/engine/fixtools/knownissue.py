@@ -10,11 +10,18 @@ import json
 from .base import FixContext
 
 
-def known_issue_of(ctx: FixContext, code: object, selftest: dict | None = None) -> dict | None:
-    """这个错误码是不是 Tavotto 已知的问题（ADR 0221 §二）：命中回 `{id, summary, fixed_in, workaround}`，语言按会话界面语言。"""
+def known_issue_of(
+    ctx: FixContext,
+    code: object,
+    selftest: dict | None = None,
+    r_facts: frozenset[str] | set[str] | None = None,
+) -> dict | None:
+    """这个错误码（与 R 事实）是不是已知的问题（ADR 0221 §二、修订 §十二-10）：命中回 `{id, summary, fixed_in, workaround}`，语言按会话界面语言。"""
     from .. import knownissues
 
-    return knownissues.lookup(code, ctx.project_root, locale=ctx.locale, selftest=selftest)
+    return knownissues.lookup(
+        code, ctx.project_root, locale=ctx.locale, selftest=selftest, r_facts=r_facts
+    )
 
 
 def known_issue_text(ctx: FixContext, code: object, selftest: dict | None = None) -> str:

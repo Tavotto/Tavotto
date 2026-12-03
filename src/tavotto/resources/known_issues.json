@@ -8,15 +8,107 @@
         "selftest_stage": "error_reply",
         "worker_code": "safe_file_operation_blocked",
         "os": "windows",
-        "versions": {"max": "0.21.3"}
+        "versions": {
+          "max": "0.21.3"
+        }
       },
       "summary_zh": "这是 Tavotto 0.21.3 及更早版本在 Windows 上已知的问题：环境自检时，写入保护把自检自己的输出拦下了，并不是你的环境或脚本有错。",
       "summary_en": "Known issue in Tavotto 0.21.3 and earlier on Windows: during the environment self-check the write guard blocks the check's own output. Neither your environment nor your script is at fault.",
       "fixed_in": "1.0.0",
       "workaround": {
-        "tools": ["change_python"],
+        "tools": [
+          "change_python"
+        ],
         "user_steps_zh": "换用你自己已装好所需包的 Python：在环境设置里点「换用我的 Python」，选好后重新运行。",
         "user_steps_en": "Use a Python of your own that already has the packages you need: choose \"Use my own Python\" in the environment settings, pick it, then run again."
+      }
+    },
+    {
+      "id": "r-install-lock-left",
+      "match": {
+        "error_code": "r_install_failed",
+        "r_fact": "install_locks"
+      },
+      "summary_zh": "R 包库里留有上次安装中断后的安装锁（00LOCK），清除之前 R 不会再向这个包库安装。",
+      "summary_en": "The R package library still holds an install lock (00LOCK) from an interrupted install, and R will not install into it until the lock is removed.",
+      "workaround": {
+        "tools": [
+          "clear_r_install_lock",
+          "install_r_packages"
+        ],
+        "user_steps_zh": "若锁是 Tavotto 中断安装时留下的，可允许 AI 删除后重新安装；否则请确认没有其他程序（如 RStudio）正在安装 R 包，再删除包库中以 00LOCK 开头的文件夹。",
+        "user_steps_en": "If Tavotto left the lock behind, let the AI remove it and install again; otherwise make sure no other program (such as RStudio) is installing R packages, then delete the folders starting with 00LOCK in the package library."
+      }
+    },
+    {
+      "id": "r-windows-non-ascii-library",
+      "match": {
+        "error_code": "r_install_failed",
+        "r_fact": "library_path_non_ascii",
+        "os": "windows"
+      },
+      "summary_zh": "R 包库的路径含有中文等非 ASCII 字符（常见于 Windows 用户名为中文时），部分 R 版本无法向这样的路径安装包。",
+      "summary_en": "The R package library path contains non-ASCII characters (common when the Windows user name is not in English), and some versions of R cannot install packages into such a path.",
+      "workaround": {
+        "tools": [
+          "ask_user",
+          "set_r_runtime",
+          "install_r_packages"
+        ],
+        "user_steps_zh": "请新建一个路径只含英文字母和数字的文件夹（例如 C:\\Rlib）作为 R 包库，然后重新安装。",
+        "user_steps_en": "Create a folder whose path has only English letters and digits (for example C:\\Rlib) as the R package library, then install again."
+      }
+    },
+    {
+      "id": "r-library-not-writable",
+      "match": {
+        "error_code": "r_install_failed",
+        "r_fact": "library_not_writable"
+      },
+      "summary_zh": "R 包无法安装，因为目标 R 包库不存在或当前用户无权写入，并非包名有误。",
+      "summary_en": "The R packages could not be installed because the target package library does not exist or cannot be written by this user; the package names are not at fault.",
+      "workaround": {
+        "tools": [
+          "ask_user",
+          "set_r_runtime",
+          "install_r_packages"
+        ],
+        "user_steps_zh": "请选择一个你有权写入的文件夹作为 R 包库（例如在主目录下新建一个文件夹），然后重新安装。",
+        "user_steps_en": "Choose a folder you can write to as the R package library (for example a new folder in your home folder), then install again."
+      }
+    },
+    {
+      "id": "r-source-build-slow",
+      "match": {
+        "error_code": "r_install_timeout",
+        "r_fact": "source_packages",
+        "os": "macos"
+      },
+      "summary_zh": "这台电脑上的 R 只能从源码编译安装 R 包（Homebrew 安装的 R 通常如此），安装一个包可能需要十分钟以上，并非安装出错。",
+      "summary_en": "This R can only build packages from source (usual for R installed with Homebrew), so installing one package can take ten minutes or more; nothing has gone wrong.",
+      "workaround": {
+        "tools": [
+          "install_r_packages",
+          "set_r_runtime"
+        ],
+        "user_steps_zh": "可以再安装一次并耐心等待；若希望安装更快，可从 CRAN 官方网站安装 R，它提供预编译的 R 包。",
+        "user_steps_en": "Install again and allow more time; for faster installs, install R from the official CRAN website, which provides prebuilt packages."
+      }
+    },
+    {
+      "id": "r-cairo-needs-xquartz",
+      "match": {
+        "r_fact": "cairo_unavailable",
+        "os": "macos"
+      },
+      "summary_zh": "这台 Mac 上的 R 无法打开 Cairo PDF 设备，通常是因为没有安装 XQuartz，或所用的 R 构建时未包含 Cairo。",
+      "summary_en": "This R on the Mac cannot open the Cairo PDF device, usually because XQuartz is not installed or this R was built without Cairo.",
+      "workaround": {
+        "tools": [
+          "set_r_runtime"
+        ],
+        "user_steps_zh": "请从 XQuartz 官方网站（xquartz.org）安装 XQuartz，或从 CRAN 官方网站安装 R，完成后重新运行。",
+        "user_steps_en": "Install XQuartz from its official website (xquartz.org), or install R from the official CRAN website, then run again."
       }
     }
   ]

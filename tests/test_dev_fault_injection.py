@@ -40,7 +40,10 @@ envfaults = _load("envfaults")
 summarize = _load("summarize")
 
 CORPUS = json.loads((EVAL / "corpus.json").read_text(encoding="utf-8"))
-ENV_ITEMS = {k: v for k, v in CORPUS.items() if v.get("family") == "environment"}
+#: 假 wheel 的 Python 环境题；R 环境题（带 `r_fault`）由 test_fix_compat_r_items.py 看护
+ENV_ITEMS = {
+    k: v for k, v in CORPUS.items() if v.get("family") == "environment" and not v.get("r_fault")
+}
 FAULT_VAR = "TAVOTTO_DEV_FAULT_SELFTEST_BLOCKED"
 
 
@@ -53,9 +56,11 @@ def _clean_env(monkeypatch):
 
 # ---------------------------------------------------------------- 开关本身
 def test_closed_set_and_unknown_names_are_loud():
-    assert devfault.FAULTS == ("selftest_blocked",)
+    assert devfault.FAULTS == ("selftest_blocked", "r_cran")
     with pytest.raises(KeyError):
         devfault.active("nope")
+    with pytest.raises(KeyError):
+        devfault.value("nope")
 
 
 @pytest.mark.parametrize(
@@ -78,7 +83,7 @@ def test_both_gates_must_be_open(monkeypatch, dev, fault, expected):
     assert devfault.active("selftest_blocked") is expected
 
 
-def _injection_calls(source: str) -> list[str]:
+def _injection_calls(source: str, func: str = "active") -> list[str]:
     """源码里真实的 `devfault.active` 调用节点，返回各自所在的函数名（模块级为 `<module>`）。
 
     认的写法：`devfault.active(..)`（含 `import … as x` / `from … import devfault as x` 的别名）、
@@ -93,7 +98,7 @@ def _injection_calls(source: str) -> list[str]:
             for a in node.names:
                 if a.name == "devfault":
                     mod_names.add(a.asname or a.name)
-                elif a.name == "active" and (node.module or "").split(".")[-1] == "devfault":
+                elif a.name == func and (node.module or "").split(".")[-1] == "devfault":
                     fn_names.add(a.asname or a.name)
         elif isinstance(node, ast.Import):
             for a in node.names:
@@ -104,7 +109,7 @@ def _injection_calls(source: str) -> list[str]:
         f = call.func
         if isinstance(f, ast.Name):
             return f.id in fn_names
-        if isinstance(f, ast.Attribute) and f.attr == "active":
+        if isinstance(f, ast.Attribute) and f.attr == func:
             v = f.value
             if isinstance(v, ast.Name):
                 return v.id in mod_names
@@ -148,15 +153,20 @@ def test_injection_call_finder_sees_calls_not_text(src, expected):
     assert _injection_calls(src) == expected
 
 
-def test_the_product_has_exactly_one_injection_point():
-    """产品代码里 `devfault.active` 的真实调用节点全仓只有一个，且在 deprepair.worker_self_test 里。加注入点要先改这条。"""
+def _product_hits(func: str) -> list[tuple[str, str]]:
     hits = []
     for p in sorted((ROOT / "src").rglob("*.py")):
         if p.name == "devfault.py":
             continue
         rel = p.relative_to(ROOT).as_posix()
-        hits += [(rel, scope) for scope in _injection_calls(p.read_text(encoding="utf-8"))]
-    assert hits == [("src/tavotto/engine/deprepair.py", "worker_self_test")], hits
+        hits += [(rel, scope) for scope in _injection_calls(p.read_text(encoding="utf-8"), func)]
+    return hits
+
+
+def test_the_product_has_exactly_two_injection_points():
+    """产品代码里 `devfault.active` / `devfault.value` 的真实调用节点全仓各一个。加注入点要先改这条。"""
+    assert _product_hits("active") == [("src/tavotto/engine/deprepair.py", "worker_self_test")]
+    assert _product_hits("value") == [("src/tavotto/engine/nativeggplot_setup.py", "cran_mirror")]
 
 
 # ---------------------------------------------------------------- 注入点：worker_self_test
@@ -199,6 +209,41 @@ def test_self_test_fault_has_the_fth9_shape(monkeypatch):
     assert f["worker_code"] == "safe_file_operation_blocked"
     # 自检失败 → 安装路径报的稳定码
     assert deprepair._selftest_error(res).code == deprepair.ERROR_SELFTEST_FAILED
+
+
+# ---------------------------------------------------------------- 注入点：R 的 CRAN 镜像
+CRAN_VAR = "TAVOTTO_DEV_FAULT_R_CRAN"
+
+
+@pytest.fixture
+def _cn_off(monkeypatch):
+    from tavotto.engine import nativeggplot_setup
+
+    monkeypatch.setattr(nativeggplot_setup.netregion, "region_is_cn", lambda: False)
+    return nativeggplot_setup
+
+
+def test_cran_override_needs_both_gates_and_a_local_url(monkeypatch, _cn_off):
+    setup = _cn_off
+    default = setup.CRAN_MIRROR_GLOBAL
+    assert setup.cran_mirror() == default
+    monkeypatch.setenv(CRAN_VAR, "file:///tmp/repo")  # 没有 TAVOTTO_DEV：忽略
+    assert setup.cran_mirror() == default
+    monkeypatch.setenv("TAVOTTO_DEV", "0")
+    assert setup.cran_mirror() == default
+    monkeypatch.setenv("TAVOTTO_DEV", "1")
+    assert setup.cran_mirror() == "file:///tmp/repo"
+    monkeypatch.setenv(CRAN_VAR, "https://evil.example/cran")  # 非本机地址：忽略
+    assert setup.cran_mirror() == default
+    monkeypatch.setenv(CRAN_VAR, "")
+    assert setup.cran_mirror() == default
+
+
+def test_cran_override_is_ignored_without_dev_even_in_cn(monkeypatch, _cn_off):
+    setup = _cn_off
+    monkeypatch.setattr(setup.netregion, "region_is_cn", lambda: True)
+    monkeypatch.setenv(CRAN_VAR, "file:///tmp/repo")
+    assert setup.cran_mirror() == setup.CRAN_MIRROR_CN
 
 
 # ---------------------------------------------------------------- 假 wheel 夹具

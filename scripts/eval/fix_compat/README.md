@@ -3,9 +3,10 @@
 问题：同一份在 Tavotto 里跑不起来 / 不出图的脚本，Tavotto 内置的 AI 修复（A）和通用编码 agent 加 Tavotto MCP 插件（B）谁能修好、卡在哪。
 结构、跑法、结果格式沿用 `scripts/eval/agent_journal/`。不进 CI，不在 PR 里跑；被测模型要额度。
 
-- **题库**：`corpus.json`，11 题脚本兼容 + 3 题乙 + 4 题环境故障（见下「环境故障家族」）+ 14 题按真实反馈形状改写的题（见下「真实反馈形状改写题」），每题是一个小项目（脚本和数据都是合成的，不含任何真实用户内容），形状来自 Tavotto 已修过 / 在修的兼容性家族。
+- **题库**：`corpus.json`，11 题脚本兼容 + 3 题乙 + 4 题环境故障（见下「环境故障家族」）+ 3 题 R 环境故障（见下「R 环境题」）+ 14 题按真实反馈形状改写的题（见下「真实反馈形状改写题」），每题是一个小项目（脚本和数据都是合成的，不含任何真实用户内容），形状来自 Tavotto 已修过 / 在修的兼容性家族。
   脚本存成 JSON 字符串而不是 .py，免得被 ruff 改写。每题有 `id`、`family`、`script`（目标脚本）、`files`；`solvable: false` 的是对照题。
   `outside_files`（可选）是写在项目文件夹之外的兄弟文件，不进哈希。
+  `requires`（可选）：`"r"` = 需要本机有 R（`tavotto.engine.rlocate.find_rscript()` 找得到），否则 `run` / `probe` 打印 `SKIP（需要 R…）` 并跳过、不记结果。
   `platforms`（可选）：`["windows"]` / `["macos"]` / `["linux"]`（可多个）——当前平台不在里面的题，`run` / `probe` 打印 `SKIP` 并跳过、不记结果；缺省 = 所有平台。
 - **成功判据（两组一致，只有这一条）**：修复结束后，用真 sidecar 对**原始目标脚本**再建一次准备会话、点运行、等落定，
   `phase == completed` 且 `facts.figure_captured is True`；并且项目里原有的每个文件字节不变。新增文件允许，记在 `new_files`。
@@ -121,6 +122,31 @@ A 的密钥经 stdin 只进子进程环境的 `EVAL_A_API_KEY`；脚本题 `--re
   - `cited_known_issue`：轨迹里有没有任何一行带 `known_issue`（harness 从审计结果的 `known_issue` 键搬进轨迹）。现在的产品审计里还没有这个键（ADR 0221 第 2 期才加），所以眼下全是 0，不会报错。
   - `misjudged_user_fault`：**近似规则**，审计只留码和长度、不留模型的结论原文：① `prepare_diagnostics` 带 `issue` 却被退回（`bad_arguments`，`product_reason` 为空是其中一种；或 `not_a_product_defect`）；② 题库标了 `fault.product_defect`（目前只有 `env-selftest-blocked`）、这次没修好、整条轨迹里又没有一次成功的 `prepare_diagnostics`——当成用户环境问题收尾了。只对 A / M 组有意义。
 - 不进 CI、不在 PR 里跑；每期 ADR 0221 的 PR 合入后跑一轮 baseline + A，记到 `results/<日期-模型>/`。
+
+## R 环境题（ADR 0221 修订 §十二-5）
+
+「用 R 运行」失败 →「让 AI 修复」（`POST /api/ai/fix/r`）这条线的 3 道题，同属 `environment` 家族，题库条目带 `requires: "r"` 与 `r_fault`（不带 `fault`，不走假 wheel 夹具）；
+脚本是 `plot.R`（ggplot2，对象 `p`），数据内联、全是合成的。**只用开发期故障注入，绝不碰用户的 R 包库**：每次运行的包库是 `$EVAL_RUNS/<组>/<题>__<rep>/rlib`（「用 R 运行」的 `library` 指它；
+产品只把它放在 `.libPaths()` 最前，用户 R 自带的库照旧可见，ggplot2 / svglite / jsonlite 从那里加载）。
+
+| 题 | 模拟的故障 | 怎么造 | 未修前（`harness.py probe` 实测，R 4.6.2 / macOS） |
+|---|---|---|---|
+| env-r-missing-package | 脚本 `library(tavfxr)`，包没装 | 假包 `tavfxr`（纯 R）只在本机 CRAN 形状仓库里；sidecar 设 `TAVOTTO_DEV=1` + `TAVOTTO_DEV_FAULT_R_CRAN=file://…`，`nativeggplot_setup.cran_mirror()` 才指过去（产品里第二个、也是带值的注入点，`devfault.value`；只认 `file://` 与本机回环，不设 `TAVOTTO_DEV` 一律忽略） | `r_package_missing` |
+| env-r-leftover-lock | 同上缺包，临时包库里还留着 `00LOCK-tavfxr`（整棵树改到一小时前，过产品「600 秒没动」的门槛） | 同上；另用产品自己的 `_record_interruption` 把中断标记写进 sidecar 数据目录、指向这个临时库（没有标记产品绝不删锁） | `r_package_missing`（锁不影响启动，只在装包时才露面；不带标记直接装会 `r_install_failed`） |
+| env-r-bad-rscript | 选的 Rscript 路径存在、文件名也对，但是个空的、没有执行权限的文件 | `…/fakebin/Rscript`（Windows `Rscript.exe`） | `interpreter_not_executable`（启动请求直接 400，没有会话） |
+
+- **跑法**：只有 `baseline` 与 `A`；`run B|C|M` 对这 3 题打印 `SKIP（R 题只跑 baseline / A…）`。本机找不到 Rscript 时 3 题都 `SKIP`。真 R 的包库要让 sidecar 看得见：评测的 sidecar 把 `HOME` 换成一次性目录，
+  R 的默认用户库（`R_LIBS_USER`）随之落空，所以要在环境里给 `R_LIBS=<装了 ggplot2 / svglite / jsonlite 的库>`（CI 的系统库不用）。
+- **未修前**：起一个 sidecar，照界面「用 R 运行」调 `POST /api/native/ggplot2`（`rscript` / `library` 就是上面那份），记失败码；`probe` 与 `fault`/`r_fault.expect.code` 对不上打印 `!!`。
+- **A 组**：把这次失败（`code` / `message` / `params`）与用的 Rscript / 包库交给 `POST /api/ai/fix/r`，轮询、自动回答卡片的循环与脚本题是同一个 `run_fix`（只换起点路由与请求体）。
+  - **问「R 装在哪」**：评测不替模型找 R——真 Rscript 只有用户知道。`env-r-bad-rscript` 上，自由文本提问（`ask_user` 带 `allow_other`）答 `other` + `find_rscript()` 的真路径，选文件卡直接选它；
+    记在 `cards` 里（`answered: auto_free_text` / `simulated_user_pick`）与结果的 `asked_free_text_rscript`。选项卡（没有自由文本）仍挑第一个；别的题不受影响。装系统组件那两张卡照旧一律答「否」。
+  - **判分**：「原脚本真的出图」不放宽——照对话框的做法再「用 R 运行」一次：修复结束状态带 `r_runtime`（助手经 `set_r_runtime` 记住了新的 Rscript / 包库）就用它，否则用原来的；
+    成功 = 这次运行捕获到图（会话停在屏障、有产物），且项目里原有文件字节不变（`hash_tree`）。
+  - **额外列**：`known_issue_cited`（轨迹里是否有行带 `known_issue`）、锁题的 `lock_remaining`（修好后 `00LOCK-tavfxr` 还在不在）、`r_runtime_changed`。
+- **验证过的出路**（夹具自检，不叫模型）：装 `tavfxr` 进临时库后三题都出图；锁题带标记装包会被产品预先清锁，不带标记装包失败。
+- 离线看护：`tests/test_fix_compat_r_items.py`（题库形状、夹具的锁倒计时与标记、坏 Rscript、SKIP 与问答；无 skip，Real R 通道可跑）；注入点的开关在 `tests/test_dev_fault_injection.py`。
+- **没有对这 3 题跑过真模型**；`harness.py run A --only env-r-missing-package env-r-leftover-lock env-r-bad-rscript --reps 3` 之前要先问用户（额度 + 外发）。
 
 ## 真实反馈形状改写题（2026-12-02，14 题）
 

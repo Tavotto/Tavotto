@@ -1,6 +1,7 @@
 """修复 Agent 的 R 环境工具（ADR 0221 修订 §十二）：第 13 期 `read_r_environment`（observe）与 `run_r_selftest`（run）；
 第 14 期 `install_r_packages`（user_env，每会话第一次弹卡）与 `set_r_runtime`（tavotto，每次弹卡），两者都先打快照；
 第 15 期 `clear_r_install_lock`（tavotto，每次弹卡；只清 Tavotto 自己中断安装留下、且 10 分钟没动过的锁，删了回不去，不打快照）。
+第 16 期：探测与装包失败的结果按「失败码 + R 闭集事实」认已知情形（`knownissues.R_FACTS`，ADR 0221 修订 §十二-10），命中放最前。
 
 都经 `Rscript --vanilla` 跑**随应用发行的** `resources/native/r_environment_probe.R`：包名与目录以 argv 数据传入，
 不拼进 R 代码；用户的 R 脚本一行都不执行。装包走 `nativeggplot_setup.install_packages`（与「用 R 运行」的缺包卡同一条路）。只在 R 修复会话（`ctx.r_runtime` 非空）里出现
@@ -187,11 +188,66 @@ def _common(ctx: FixContext, facts: dict) -> dict:
     return out
 
 
+# --------------------------------------------------------------------------- 已知问题（§十二-4 / §十二-10）
+def _library_facts(target: str | None) -> set[str]:
+    """目标包库本身的事实：不可写、有安装锁、路径含非 ASCII。Python 这边直接看，不起 R。"""
+    if not target:
+        return set()
+    from .. import nativeggplot_setup
+
+    found: set[str] = set()
+    if not (os.path.isdir(target) and os.access(target, os.W_OK)):
+        found.add("library_not_writable")
+    if nativeggplot_setup.install_locks(target):
+        found.add("install_locks")
+    if not target.isascii():
+        found.add("library_path_non_ascii")
+    return found
+
+
+def _probe_facts(facts: dict) -> frozenset[str]:
+    """一次 R 探测 → 闭集事实（`knownissues.R_FACTS`）。只认探测片段自己报的标签，不看 R 的报错原文。"""
+    found: set[str] = set()
+    if facts.get("pkg_type") == "source":
+        found.add("source_packages")
+    if facts.get("cairo") not in ("AVAILABLE", "OK"):
+        found.add("cairo_unavailable")
+    target = facts.get("target")
+    if target:
+        if facts.get("target_exists") != "yes" or not facts.get("target_writable"):
+            found.add("library_not_writable")
+        if facts.get("locks"):
+            found.add("install_locks")
+        if not str(target).isascii():
+            found.add("library_path_non_ascii")
+    return frozenset(found)
+
+
+def _session_code(ctx: FixContext) -> str:
+    """这次修复是从哪个失败码起的（「用 R 运行」报的码）；读不到回空串。"""
+    from . import hints
+
+    try:
+        report = ctx.report() if ctx.report is not None else None
+    except Exception:  # noqa: BLE001 — 读不到报告只是少认一类已知问题
+        return ""
+    return hints.report_error(report)[0]
+
+
+def _with_known_issue(ctx: FixContext, out: dict, code: str, r_facts: frozenset[str]) -> dict:
+    """命中已知问题就放在最前（输出被截断时不跟着丢）。"""
+    from .knownissue import known_issue_of
+
+    known = known_issue_of(ctx, code, r_facts=r_facts)
+    return {"known_issue": known, **out} if known is not None else out
+
+
 # --------------------------------------------------------------------------- read_r_environment
 def read_r_environment(ctx: FixContext, args: dict) -> ToolResult:
     facts = _probe(ctx, "read", READ_TIMEOUT_SECONDS)
     if isinstance(facts, ToolResult):
         return facts
+    ctx.r_facts = _probe_facts(facts)
     out = _common(ctx, facts)
     required = _required_packages(ctx)
     out["required_packages"] = list(required)
@@ -200,6 +256,7 @@ def read_r_environment(ctx: FixContext, args: dict) -> ToolResult:
         out["install_locks"] = facts["locks"]
         out["install_locks_left_by_tavotto"] = _locks_left_by_tavotto(facts.get("target"))
     out["cairo_pdf"] = "available" if facts.get("cairo") == "AVAILABLE" else "unavailable"
+    out = _with_known_issue(ctx, out, _session_code(ctx), ctx.r_facts)
     summary = (
         f"R {facts.get('r_version') or '?'}; missing {len(out['missing_packages'])} package(s)"
     )
@@ -213,6 +270,7 @@ def run_r_selftest(ctx: FixContext, args: dict) -> ToolResult:
     facts = _probe(ctx, "selftest", SELFTEST_TIMEOUT_SECONDS)
     if isinstance(facts, ToolResult):
         return facts
+    ctx.r_facts = _probe_facts(facts)
     out = _common(ctx, facts)
     required = _required_packages(ctx)
     failed = [p for p in required if facts["packages"].get(p) != "OK"]
@@ -232,6 +290,8 @@ def run_r_selftest(ctx: FixContext, args: dict) -> ToolResult:
         out["cairo_error"] = facts["cairo_note"]
     passed = not failed and cairo_ok
     out["passed"] = passed
+    if not passed:
+        out = _with_known_issue(ctx, out, _session_code(ctx), ctx.r_facts)
     rscript = (ctx.r_runtime or {}).get("rscript")
     library = (ctx.r_runtime or {}).get("library")
     # 通过 = 此刻这个 Rscript + 包库能跑「用 R 运行」的准备步骤；`finish(fixed)` 只认它（会改执行的工具会把它清掉）
@@ -430,6 +490,12 @@ def install_r_packages(ctx: FixContext, args: dict) -> ToolResult:
         "snapshot": snap,
         "undo": "rollback removes the newly added packages; upgraded packages keep their new version",
     }
+    if failure is not None:
+        # 包库现状此刻再看一遍（锁、可写），「只能源码装」沿用最近一次探测
+        known_facts = frozenset(
+            (ctx.r_facts & {"source_packages", "cairo_unavailable"}) | _library_facts(target)
+        )
+        out = _with_known_issue(ctx, out, failure.code, known_facts)
     body = json.dumps(out, ensure_ascii=False, indent=1)
     if failure is not None:
         code = failure.code
