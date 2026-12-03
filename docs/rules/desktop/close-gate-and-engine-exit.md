@@ -21,6 +21,15 @@ order: 20
   **必须留看门狗**（没有它 = 一个关不掉的窗口；拦的唯一入口是 `hold_window()`，
   行为有 Rust 单测钉住，别退回「在源码里搜 token」那种空门禁）。
   ⌘Q 与系统注销不走这条路。两侧同源由 `tests/test_desktop_close_guard.py` 看护。
+- **退出冲刷闸**（2026-12-04，ADR 0002「已知限制」修订）：⌘Q / 「文件 → 退出」是壳自己的菜单项
+  `shell-quit`（**不许**换回预定义退出角色：macOS 的 `terminate:`、Windows 的 `PostQuitMessage`
+  都直达 `RunEvent::Exit`，拦不住），经 `request_app_exit()` → `RunEvent::ExitRequested` → `QuitGate`
+  → 事件 `tavotto:quit-requested` → 前端 `lib/quitGuard.ts` 静默冲刷（本机副本同步写好 → 答 `hold`
+  → 等写盘 → 答 `done`，`done` 在 `finally` 里）。别改坏的：**默认不拦**（`arm_quit_guard` 之后才拦）；
+  `code: None`（最后一个窗口已销毁）与重启码**一律放行**；**两条看门狗都得在**（2 s 没接手放行、
+  5 s 总时限放行——退出没有用户在场，接手不等于可以无限等）；重复退出不起新的一代；不弹三选一、
+  没有取消；拦的唯一入口 `hold_app()`，`api.prevent_exit()` 在生产代码里只许两处（Python 看护计数）。
+  Dock 退出、系统注销 / 关机仍不经过它（见 ADR）。
 - **引擎监视、重启与退出标记**（ADR 0129）：握手后监视线程约 1 s `Sidecar::poll_exit()`（shutdown 取走 child 后回 `None` = 正常关闭）；
   意外退出写标记、发 `tavotto:engine-exited`、`current_engine_exit` 回读；`restart_engine`（仅主窗口，远程窗口**无**）与首启共用 `boot_engine`
   （新 nonce，`AppState.port` 可变）。`app_config_dir()/session-state.json` 只含版本 / 时间 / running|clean / 退出类型闭集，不上传；

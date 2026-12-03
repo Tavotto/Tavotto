@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { t as translate } from '@/i18n'
 import { answerCloseRequest, beginCloseRequest, type CloseAnswer } from '@/lib/closeGuard'
 import { armDesktopCloseGuard, onDesktopCloseRequested, resolveDesktopCloseRequest } from '@/lib/desktop'
+import { installDesktopQuitGuard } from '@/lib/quitGuard'
 import { Button } from './ui/Button'
 import { Dialog } from './ui/Dialog'
 
@@ -26,6 +27,10 @@ export function CloseGuardDialog() {
   // 事件回调活在订阅里，读不到 open 那个 state 的最新值；用户在框开着的时候
   // 又按一次关闭按钮**会**再来一次事件，那一次只需要再接手一下、别弹第二个框。
   const asking = useRef(false)
+
+  // ⌘Q / 「退出」菜单：不弹这个框，只静默冲刷自动保存（`lib/quitGuard.ts`）。挂在这里是因为
+  // 本组件在主页与工作台两个分支都挂着、且只挂一份——与关窗询问闸同一处生命周期。
+  useEffect(() => installDesktopQuitGuard(), [])
 
   useEffect(() => {
     let unlisten: (() => void) | undefined

@@ -311,6 +311,53 @@ export async function resolveDesktopCloseRequest(decision: CloseDecision): Promi
 }
 
 /* -------------------------------------------------------------------------- */
+/*  应用级退出前冲刷（⌘Q / 「退出」菜单，2026-12-04）                            */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 对壳的退出冲刷通知的答复。**闭集**，与 `src-tauri/src/main.rs` 的 `QuitDecision`
+ * 严格同源（`tests/test_desktop_close_guard.py` 逐个比两侧）。退出没有「取消」。
+ *
+ * - `hold`：本机副本已写好、磁盘那笔在路上。壳不再按「没人接手」放行，但总时限照算。
+ * - `done`：冲完了（或写不成、不再等了），可以退。
+ */
+export type QuitDecision = 'hold' | 'done'
+
+/**
+ * 告诉壳「应用退出前先通知我冲刷」。**必须在 `onDesktopQuitRequested()` 注册成功之后才调**。
+ * 浏览器模式 / 老壳返回 false，绝不抛。
+ */
+export async function armDesktopQuitGuard(): Promise<boolean> {
+  if (!hasDesktopShell()) return false
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('arm_quit_guard')
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** 订阅「应用要退出了」（⌘Q / 「退出」菜单）。处理器必须尽快答 `hold`，冲完答 `done`。 */
+export async function onDesktopQuitRequested(handler: () => void): Promise<() => void> {
+  if (!hasDesktopShell()) return () => {}
+  const { listen } = await import('@tauri-apps/api/event')
+  return listen('tavotto:quit-requested', () => handler())
+}
+
+/** 答复壳的退出冲刷通知。浏览器模式 / 老壳返回 false（不抛）。 */
+export async function resolveDesktopQuitRequest(decision: QuitDecision): Promise<boolean> {
+  if (!hasDesktopShell()) return false
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('resolve_quit_request', { decision })
+    return true
+  } catch {
+    return false
+  }
+}
+
+/* -------------------------------------------------------------------------- */
 /*  引擎意外退出与「上次没有正常退出」（ADR 0129）                              */
 /* -------------------------------------------------------------------------- */
 

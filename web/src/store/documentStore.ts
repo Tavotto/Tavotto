@@ -3211,6 +3211,17 @@ export function resumeAutosave(): void {
   autosaveSuspendedFor = null
 }
 
+/**
+ * 应用退出前的冲刷（桌面壳 ⌘Q / 「退出」菜单，`lib/quitGuard.ts`）：与 `beforeunload` 同一笔——
+ * 取消防抖、立刻冲刷。返回时本机副本**已经同步写好**（`flushAutosave` 的第一步），磁盘那笔排进了队列；
+ * 返回的 promise 在写盘队列排空时落定（写成写不成都落定，结局看 `saveState`）。
+ */
+export function flushAutosaveBeforeQuit(): Promise<void> {
+  cancelPendingAutosave()
+  flushAutosave()
+  return disk.whenIdle()
+}
+
 export function startAutosave(): () => void {
   const onLeave = (e: BeforeUnloadEvent) => {
     // **先读状态再冲刷。** 反过来的话 `flushAutosave()` 会把状态推成
