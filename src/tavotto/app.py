@@ -14983,7 +14983,6 @@ def _change_plan_thread(
     intent=None,
     add_start=None,
     standard=None,
-    propose=None,
 ) -> None:
     """后台线程：钉在发起请求的项目上；任何结局都落成终态并放掉这张图的互斥。"""
     code, detail = "", ""
@@ -15001,7 +15000,6 @@ def _change_plan_thread(
                 intent,
                 add_start,
                 standard,
-                propose=propose,
             )
             engine_changeplan.publish(task, ctx.id, plan, before_png, after_png)
     except engine_changeplan.PlanFailure as exc:
@@ -15476,13 +15474,8 @@ def _change_plan_compute(
     intent: str | None = None,
     add_start: int | None = None,
     standard: dict | None = None,
-    propose=None,
 ):
     """渲染 B0 → 问模型 → 候选渲染 → 现算有效改动 → 方案。→ `(plan, before_png, after_png)`；失败抛 `PlanFailure`。
-
-    `propose`（给了 = 不问模型）：`propose(B0 的 manifest) → (提议, 意见)`，提议已过与模型输出同一份校验
-    （`changeplan.host_proposal`）。新手引导助手站的示例建议走这条：其余步骤（候选渲染、有效改动、warning 门、方案落盘）
-    与改图助手完全相同，**全程不发模型请求**。
 
     B0 / 候选的图与 manifest 都走**状态中立**的 `preview_png_snapshot`（应用 → 出图 → 还原）。它不回 warnings，所以另走 specfix 式的
     `override`（带 warnings）两次：`override(B0)` 取基线 warning → `override(候选)`。候选比基线**多出来**的 warning = 不出方案。
@@ -15546,22 +15539,19 @@ def _change_plan_compute(
             data_meaning = engine_figcapture.read_data_meaning(
                 getattr(state["worker"], "out_dir", None), state["stem"]
             )
-        if propose is not None:
-            proposal, comments = propose(start_man)
-        else:
-            # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
-            proposal = ec.ask_model(
-                comments,
-                start_man,
-                source if adding else ("review" if prev is not None else source),
-                previous,
-                selection,
-                previous_turn if prev is None else None,
-                "todos" if adding else intent,
-                add_start if adding else None,
-                standard,
-                data_meaning,
-            )
+        # 续改用审阅那份提示（它带续改说明）；助手来源的首版用助手提示
+        proposal = ec.ask_model(
+            comments,
+            start_man,
+            source if adding else ("review" if prev is not None else source),
+            previous,
+            selection,
+            previous_turn if prev is None else None,
+            "todos" if adding else intent,
+            add_start if adding else None,
+            standard,
+            data_meaning,
+        )
         # 建议待办（ADR 0214）：回答与待办意图不经下面的候选 / 有效改动流水线（它们只重建组与未处理），单独留着给 `build_plan`；
         # 每条建议自己的意见 id（`a2`..）在意见里补一条原文，组标签与存档的意见都靠它
         reply, todos = proposal.get("reply"), proposal.get("todos")
