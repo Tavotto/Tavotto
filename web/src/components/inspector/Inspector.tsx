@@ -167,7 +167,7 @@ export function Inspector({
             600 并按加粗宽度预留之后（打磨批次 A）恰好撑破 4px（e2e/inspector-overflow 量到 214 > 210）。
             贴右缘的 -mr-1.5 放在簇上而不是关闭钮上：负外边距落在簇内会让簇自己 scrollWidth 多 6px，
             那把尺子照样红（同上面 header 注释里说的那 4px）。 */}
-        <span className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1">
+        <span data-inspector-header-actions="" className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1">
           {layout !== 'narrow' ? (
             /* 只留图钉，不写「常驻 / 自动收起」：即便右栏最窄 320px，两个标签页 +
                助手入口 + 带词的开关 + 关闭按钮在英文下也排不下（e2e/i18n.spec.ts

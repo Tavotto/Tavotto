@@ -420,6 +420,19 @@ describe('助手站', () => {
 
 })
 
+describe('窗框让位', () => {
+  it('macOS 红绿灯（overlay 窗框）：左栏上内边距固定 24（矮窗也不收到 16），品牌标让开红绿灯；别的窗框不加', async () => {
+    await mount()
+    expect(q('[data-story-left]')!.style.paddingTop).toBe('')
+    await act(async () => root.unmount())
+    vi.stubGlobal('__TAURI_INTERNALS__', {})
+    vi.stubGlobal('__TAVOTTO_WINDOW_CHROME__', 'overlay')
+    root = createRoot(host)
+    await mount()
+    expect(q('[data-story-left]')!.style.paddingTop).toBe('24px')
+  })
+})
+
 describe('窄窗（< 960）只留左栏', () => {
   const stubMatchMedia = (matches: boolean) =>
     vi.stubGlobal('matchMedia', (query: string) => ({

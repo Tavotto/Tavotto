@@ -9,7 +9,7 @@ import { ICON_SIZE, ICON_STROKE } from '@/components/ui/Icon'
 import { useFormatMessage } from '@/i18n/react'
 import { closeOnboardingStage, closeOnboardingStageOnUnload, readyConnections } from '@/lib/api'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { dragRegionProps } from '@/lib/desktop'
+import { dragRegionProps, windowChrome } from '@/lib/desktop'
 import { prefersReducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
@@ -149,6 +149,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
   const [selecting, setSelecting] = useState(false)
   const [exported, setExported] = useState(false)
   const narrow = useNarrow()
+  const chromeOverlay = windowChrome() === 'overlay'
   const [enteredStep, setEnteredStep] = useState<Step | null>(null)
   // 舞台报上来的进展、「重来」计数
   const [progress, setProgress] = useState<StageProgress | null>(null)
@@ -481,6 +482,9 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
       {/* 左：这一步要点什么 */}
       <section
         data-story-left=""
+        // macOS 红绿灯（`overlay` 窗框，按钮 y≈15–29、x 16–76）：矮窗（≤720）的上内边距收到 16 时品牌标的上缘落在 24，
+        // 压到最小化钮下半截；这种窗框下上内边距固定 24（与高窗同一档），品牌标落在 32、让开红绿灯
+        style={chromeOverlay ? { paddingTop: 24 } : undefined}
         className="flex w-[43%] max-w-[620px] min-w-[380px] shrink-0 flex-col pt-6 pr-12 pb-7 pl-16 max-[1366px]:w-[36%] max-[1366px]:pr-8 max-[1366px]:pl-10 max-[1100px]:pr-6 max-[1100px]:pl-8 max-[959px]:w-full max-[959px]:max-w-none max-[959px]:min-w-0 [@media(max-height:720px)]:pt-4 [@media(max-height:720px)]:pb-5 [@media(max-height:600px)]:pb-3"
         {...dragRegionProps('self')}
       >
