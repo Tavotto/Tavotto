@@ -208,6 +208,8 @@ class PreparedSource:
     adopted_sha256: str | None = None
     #: 已采用的表：app 层核验时读到的那份字节；出备选只用它（不再按路径读，核验之后被换成链接也读不到别的东西）
     table_bytes: bytes | None = None
+    #: 整理会话已用的轮数（`ai_data_prepare_session.SESSIONS.rounds`；只给「最近一次出图尝试」记录，ADR 0231）
+    rounds: int = 0
 
 
 @dataclass(frozen=True)
@@ -1615,11 +1617,17 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     }
 
 
+def feedback_key_of(folder_rel: str, table: str | None, sheet: str | None, prepared=None) -> str:
+    """「最近一次出图尝试」的表标识：**键的唯一定义**，出备选（`_note_feedback`）与提交（`feedback_key`）都从这里取——
+    合画改基后（`_read_merged` 把文件夹换成落点目录、表路径换成改基后的路径）两边也是同一个键。只作内存里的键。"""
+    if prepared is not None:
+        return feedback_mod.table_key("prepared", prepared.session, prepared.cand_sid)
+    return feedback_mod.table_key(folder_rel, table, sheet)
+
+
 def feedback_key(sess: "Session") -> str:
-    """候选会话对应的「表标识」（与 `_note_feedback` 同一公式；只作内存里的键）。"""
-    if sess.prepared is not None:
-        return feedback_mod.table_key("prepared", sess.prepared.session, sess.prepared.cand_sid)
-    return feedback_mod.table_key(sess.folder_rel, sess.table, sess.sheet)
+    """候选会话（提交时）对应的表标识。"""
+    return feedback_key_of(sess.folder_rel, sess.table, sess.sheet, sess.prepared)
 
 
 def _note_feedback(project, folder_rel, response, seen, prepared, merged) -> None:
@@ -1629,10 +1637,10 @@ def _note_feedback(project, folder_rel, response, seen, prepared, merged) -> Non
         if not feedback_mod.enabled():
             return
         chosen, values, res = seen.get("chosen"), seen.get("values"), seen.get("res")
-        if prepared is not None:
-            key = feedback_mod.table_key("prepared", prepared.session, prepared.cand_sid)
-        elif chosen is not None:
-            key = feedback_mod.table_key(folder_rel, chosen.path, chosen.sheet)
+        if chosen is not None or prepared is not None:
+            key = feedback_key_of(
+                folder_rel, getattr(chosen, "path", None), getattr(chosen, "sheet", None), prepared
+            )
         else:
             key = feedback_mod.table_key(folder_rel, "*")
         items = getattr(res, "items", None) or ()
@@ -1647,7 +1655,7 @@ def _note_feedback(project, folder_rel, response, seen, prepared, merged) -> Non
             merged=merged,
         )
         if prepared is not None:
-            feedback_mod.ai_prepared(project, key)
+            feedback_mod.ai_prepared(project, key, rounds=prepared.rounds)
         seen["first_nothing"] = first_nothing
     except Exception:  # noqa: BLE001 - 记不下不影响出备选
         LOG.debug("data feedback record failed", exc_info=True)
@@ -1921,7 +1929,7 @@ def _propose(
                 else _table_for_values(folder_path, chosen)
             )
             values_key = (chosen.path, chosen.sheet)
-            seen["chosen"], seen["values"] = chosen, values
+            seen["chosen"], seen["values"], seen["folder_rel"] = chosen, values, folder_rel
         if "group_keep" in ans:
             _check_group_keep(ans, values)
         if rules:

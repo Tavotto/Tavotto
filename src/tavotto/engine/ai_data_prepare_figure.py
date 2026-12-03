@@ -66,7 +66,7 @@ def resolve(sid: object, scope: str, root: Path) -> P.PreparedSource:
         )  # 不在 / 别的项目已在这里抛 `prepare_not_found`
         if rec is None:
             raise ps.SessionError("prepare_not_ready", 409)
-        return _resolve_adopted(rec, root, sid)
+        return _resolve_adopted(rec, root, sid, ps.SESSIONS.rounds(sid, scope))
     cand_sid, proot, expected = info
     if Path(root).resolve() != Path(proot).resolve():
         raise ps.SessionError("prepare_not_found", 404)
@@ -84,6 +84,7 @@ def resolve(sid: object, scope: str, root: Path) -> P.PreparedSource:
         folder_rel=posixpath.dirname(label),
         source_rel=label,
         facts=facts_of(plan.meta),
+        rounds=ps.SESSIONS.rounds(sid, scope),
     )
 
 
@@ -132,7 +133,7 @@ def _verified_adopted_table(
     return Path(joined), data
 
 
-def _resolve_adopted(rec: dict, root: Path, sid: object) -> P.PreparedSource:
+def _resolve_adopted(rec: dict, root: Path, sid: object, rounds: int = 0) -> P.PreparedSource:
     path, _data = _verified_adopted_table(root, rec)  # 之后 propose 只用这份字节（不再按路径读）
     label = rec["source_rel"]
     return P.PreparedSource(
@@ -146,6 +147,7 @@ def _resolve_adopted(rec: dict, root: Path, sid: object) -> P.PreparedSource:
         adopted_table=rec["table"],
         adopted_sha256=rec["sha256"],
         table_bytes=_data,
+        rounds=rounds,
     )
 
 

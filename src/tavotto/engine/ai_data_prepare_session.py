@@ -901,6 +901,10 @@ class PrepareSessions:
             return {}
         return dp.candidate_roles(job.cand.sid)
 
+    def rounds(self, sid: object, scope: str) -> int:
+        """这个整理会话已用的轮数（`job.round`，每起一轮加一、没起成的退回）：给「最近一次出图尝试」记录用，只有整数，不带任何内容。"""
+        return max(0, int(self._find(sid, scope).round))
+
     # ---- 对外形状 -------------------------------------------------------------
     def public(self, job: PrepareJob) -> dict:
         rem = remaining(job)

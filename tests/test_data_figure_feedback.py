@@ -28,7 +28,14 @@ from test_ai_data_prepare_api import (  # noqa: F401 - fixture
     post,
     use_model,
 )
+from test_ai_data_prepare_figure import propose as propose_prepared, ready as prepare_ready
 from test_ai_data_prepare_session import Counting, finish_turns
+from tests.test_ai_data_propose import (  # noqa: F401 - fixture
+    commit as commit_item,
+    needs_worker,
+    project,
+    put,
+)
 
 CELL = "ZZ_CELL_7Q"
 FILE = "ZZ_FILE_7Q"
@@ -298,3 +305,98 @@ def test_capabilities_report_the_switch_and_default_is_off(feedback_on, monkeypa
         config, "ai_settings", lambda: {"data_figure": {"enabled": False, "feedback": True}}
     )
     assert client.get("/api/ai/capabilities").get_json()["data_feedback_available"] is False
+
+
+# --------------------------------------------------------------------------- Codex #2572 P2：键与轮数
+@needs_worker
+def test_merged_tables_in_a_nested_folder_leave_one_consistent_record(project, monkeypatch):
+    """合画选的文件在所选文件夹的下层：`_read_merged` 会把会话的文件夹 / 表路径改基——出备选与提交必须仍是同一个键，
+    记录只有一条、状态 drawn、带表的统计与 merged 标志（未修复时：提案记在原文件夹键下，提交另起一条没有统计的 drawn）。"""
+    _m, client, figs, _state = project
+    monkeypatch.setattr(
+        config, "ai_settings", lambda: {"data_figure": {"enabled": True, "feedback": True}}
+    )
+    F.reset_for_tests()
+    rows = [["dose_uM", "response_mV"], *[[d, round(1 + d * 0.5, 3)] for d in (1, 2, 3, 4, 5, 6)]]
+    put(figs, "data/nested/a.csv", rows)
+    put(
+        figs,
+        "data/nested/b.csv",
+        [rows[0], *[[d, round(2 + d * 0.5, 3)] for d in (1, 2, 3, 4, 5, 6)]],
+    )
+    r = client.post(
+        "/api/ai/data-figure/propose",
+        json={
+            "folder": "data",
+            "tables": [{"path": "nested/a.csv"}, {"path": "nested/b.csv"}],
+            "answers": {"y": "response_mV"},
+        },
+    )
+    body = r.get_json()
+    assert body["kind"] == "candidates", body
+    project_key = str(figs.resolve())
+    (before,) = F.attempts_for(project_key)  # 提案之后就一条
+    assert before["state"] == "candidates" and before["merged"] is True
+    out = commit_item(client, body["session"], body["items"][0]["id"]).get_json()
+    assert out["task"]["outcome"] == "completed", out
+    recs = F.attempts_for(project_key)
+    assert len(recs) == 1, [r["state"] for r in recs]
+    (rec,) = recs
+    assert rec["state"] == "drawn" and rec["merged"] is True
+    assert [c["name"] for c in rec["columns"]] and rec["rows_bucket"] != "none"
+
+
+def _prepared_record(project_key):
+    (rec,) = [r for r in F.attempts_for(project_key) if r.get("ai_prepared")]
+    return rec
+
+
+def test_prepared_table_record_carries_the_real_round_count(feedback_on, monkeypatch):
+    """整理一轮与三轮的表：记录里的 `prepare_rounds` 分别是 1 与 3（未修复时一律 0）。"""
+    _m, client, figs, _state = feedback_on
+    project_key = str(figs.resolve())
+    sid = prepare_ready(client, monkeypatch)
+    assert propose_prepared(client, sid).status_code == 200
+    assert _prepared_record(project_key)["prepare_rounds"] == 1
+    # 同一个会话再说两轮 → 第 3 轮
+    F.reset_for_tests()
+    box = use_model(monkeypatch, Counting([]))
+    for old, new in (('"time_s"', '"t_s"'), ('"t_s"', '"t2_s"')):
+        box["model"] = Counting(
+            [
+                turn(call("read_file", path="prepare.py")),
+                turn(call("edit_file", old=old, new=new)),
+                turn(call("finish", summary="renamed")),
+            ]
+        )
+        r = post(client, f"/api/ai/data-prepare/{sid}/continue", {"instruction": "again"})
+        assert r.status_code == 200 and r.get_json()["state"] == "ready", r.get_json()
+    assert r.get_json()["round"] == 3
+    assert propose_prepared(client, sid).status_code == 200
+    rec = _prepared_record(project_key)
+    assert rec["prepare_rounds"] == 3
+    # 记录里没有会话号 / 候选号之类的标识
+    blob = json.dumps(rec)
+    assert sid not in blob
+
+
+@needs_worker
+def test_single_table_propose_then_commit_is_one_record(project, monkeypatch):
+    """单份表（不改基）同样只有一条记录：提案与提交取的是同一个键（键只有 `feedback_key_of` 一处定义）。"""
+    _m, client, figs, _state = project
+    monkeypatch.setattr(
+        config, "ai_settings", lambda: {"data_figure": {"enabled": True, "feedback": True}}
+    )
+    F.reset_for_tests()
+    rows = [["group", "value_mV"]] + [
+        [g, round(2 + gi * 1.5 + k * 0.3, 3)] for gi, g in enumerate("abc") for k in range(6)
+    ]
+    put(figs, "data/one.csv", rows)
+    body = client.post(
+        "/api/ai/data-figure/propose", json={"folder": "data", "table": "one.csv"}
+    ).get_json()
+    assert body["kind"] == "candidates", body
+    out = commit_item(client, body["session"], body["items"][0]["id"]).get_json()
+    assert out["task"]["outcome"] == "completed", out
+    (rec,) = F.attempts_for(str(figs.resolve()))
+    assert rec["state"] == "drawn" and rec["merged"] is False and rec["columns"]

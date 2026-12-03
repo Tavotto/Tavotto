@@ -102,6 +102,8 @@ C 的去重办法：进程内「最近一次尝试记录」按「项目 + 表」
 利弊如实记录：①同表换了文件内容（相同路径、不同字节）后不再计数——表标识不含内容；②进程重启后同一张表会再计一次；③「需要问」（`ask`）不是终态，不发；用户在提问处离开服务端看不见，也不发；
 ④记录有界（LRU），被挤出后同一张表会再计一次。这些偏差只影响「画不出」的计数口径，不影响隐私。
 
+**表标识（键）的定义只有一处**：`ai_data_propose.feedback_key_of(folder_rel, table, sheet, prepared)`；出备选（`_note_feedback`）与提交（`feedback_key(sess)`）都从它取，取的是**读表那一刻**的文件夹与表路径——合画（`_read_merged`）会把文件夹换成落点目录、表路径换成改基后的路径，两边必须是改基之后的同一个值（Codex #2572 P2-1）；读整理好的表时键是整理会话号与候选号的哈希，与文件夹无关。键只作内存里的键，不出内存。整理会话的轮数取 `ai_data_prepare_session.SESSIONS.rounds`（即 `job.round`），经 `PreparedSource.rounds` 带进记录（P2-2）。
+
 **去重办法：** 事件只在 A、B、C 三个服务端出口发；A 跳过 `deduped` 响应；B 只在状态首次落到 `failed` / `cancelled` 时发（以 `job.state` 变化为准，不依赖轮询）。
 参照：`export_result` 的 `ExportJob.on_terminal` + `_terminal_notified`（`engine/exportjob.py:1036-1040`）与 `ai_fix_session` 的 `FixSession._settle`（`engine/fixsession.py:1050-1073`，`s.state == STATE_FINISHED` 提前返回）。
 两个出口都在 `try/except` 里调 `telemetry.capture`，不抛、不阻塞（同 `fixsession._emit_telemetry`，`fixsession.py:644`）。
