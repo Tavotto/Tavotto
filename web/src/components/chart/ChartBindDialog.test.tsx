@@ -12,6 +12,10 @@ import { emptyProject, type PanelChartState, type PanelObject, type PanelOverrid
 
 vi.mock('@/lib/chartApi', () => ({ chartBind: vi.fn(), chartCompute: vi.fn(), chartInspect: vi.fn(), chartTable: vi.fn() }))
 vi.mock('@/lib/timelineCheckpoint', () => ({ takeProjectCheckpoint: vi.fn(() => Promise.resolve({ version: { id: 'v-checkpoint' } })) }))
+
+// Radix 的 Select 打开时会 scrollIntoView / 查 pointer capture；jsdom 没有
+Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+Element.prototype.hasPointerCapture ??= () => false
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 let host: HTMLDivElement, root: Root
 const panel: PanelObject = { id: 'chart-panel', type: 'panel', fileId: 'chart.svg', fileKind: 'svg', nativeW: 100, nativeH: 100, x: 0, y: 0, w: 100, h: 100, overrides: [] }
@@ -138,8 +142,12 @@ it('uses the exact column keys returned by table inspection', async () => {
   await act(async () => useChartBindStore.getState().patchForm({
     datasetText: '"x,unit",a\n0,1', series: [{ node: 'curve-a', kind: 'line', xCol: '', yCol: 'a' }],
   }))
-  expect(document.querySelector('#chart-bind-columns option[value="x,unit"]')).not.toBeNull()
-  expect(document.querySelector('#chart-bind-columns option[value="unit"]')).toBeNull()
+  const xTriggers = document.querySelectorAll<HTMLElement>('[data-chart-series-field="x"] [data-select-trigger]')
+  expect(xTriggers).toHaveLength(1)
+  await act(async () => xTriggers[0].click())
+  const options = [...document.body.querySelectorAll<HTMLElement>('[data-select-option]')]
+  expect(options.filter(o => o.dataset.selectOption === 'x,unit')).toHaveLength(1)
+  expect(options.filter(o => o.dataset.selectOption === 'unit')).toHaveLength(0)
 })
 
 it('categorical charts offer category evidence and omit the numeric x request', async () => {
