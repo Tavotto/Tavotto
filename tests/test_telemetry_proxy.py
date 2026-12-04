@@ -519,6 +519,8 @@ def test_client_and_proxy_contracts_match():
     # 代理 = 客户端 ∪ 显式的 LEGACY（只收不发的旧值，服务已发布的旧客户端）。清单本身写死在这里：
     # 它不能悄悄变成「任意超集」——多一个 LEGACY 以外的值、或清单被改，都要红
     assert proxy_contract.LEGACY_ENUM_VALUES == {
+        # 三步教程的「再看一遍」（ADR 0229 去掉）：只收不发
+        "tutorial_started": {"source": ("replay",)},
         "tutorial_step_completed": {
             "step_id": (
                 "welcome",
@@ -535,7 +537,7 @@ def test_client_and_proxy_contracts_match():
                 "demo_move_legend",
                 "demo_change_title",
             )
-        }
+        },
     }
     proxy_shape = shape(proxy_contract.EVENTS)
     for event, props in proxy_contract.LEGACY_ENUM_VALUES.items():
