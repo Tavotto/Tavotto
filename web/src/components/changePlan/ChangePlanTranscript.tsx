@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { BookOpen, ListChecks } from '../ui/icons'
-import { isCanvasPlan, isTodoPlan, useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
+import { isCanvasPlan, isTodoPlan, panelOf, sourceOf, useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
+import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { openJournalPicker } from '@/store/journalPickerRequest'
 import { journalCatalogUi } from '@/lib/journalUi'
@@ -12,11 +13,10 @@ import { AssistantNoteBubble } from './AssistantNoteBubble'
 import { ChangePlanCard } from './ChangePlanCard'
 import { cp, effectiveStatus, planUndecided, todoScriptCardShown } from './changePlanModel'
 import { ReviewNoteCard } from './ReviewNoteCard'
-import { usePlanPanel, usePlanSource } from './usePlanFigure'
+import { planShownFor, usePlanPanel, usePlanSource } from './usePlanFigure'
 
 /**
- * 助手里要画的方案条目（创建顺序，旧 → 新）：这张图的，加上当前这份文档 / 画布上一键排版的整版方案
- * （不挂在某张图上，没选图时也看得到）。
+ * 助手里要画的方案条目（创建顺序，旧 → 新）：见 `planShownFor`。
  */
 export function usePanelPlanEntries(panelId: string | undefined): PlanEntry[] {
   const order = useChangePlanStore((s) => s.order)
@@ -28,7 +28,7 @@ export function usePanelPlanEntries(panelId: string | undefined): PlanEntry[] {
     () =>
       order
         .map((k) => entries[k])
-        .filter((e) => e && (isCanvasPlan(e) ? e.documentId === documentId && e.loadSeq === loadSeq && e.canvasId === canvasId : !!panelId && e.panelId === panelId)),
+        .filter((e) => e && planShownFor(e, panelId, { documentId, loadSeq, canvasId })),
     [order, entries, panelId, documentId, loadSeq, canvasId],
   )
 }
@@ -39,7 +39,15 @@ export function useLatestReadyKey(mine: PlanEntry[], panelId: string): string | 
   const source = usePlanSource(panel)
   useDocumentStore((s) => s.past.at(-1))
   useDocumentStore((s) => s.future.at(-1))
-  return [...mine].reverse().find((e) => !e.todoOf && effectiveStatus(e, panel?.overrides ?? null, source) === 'ready')?.key
+  // 没选图时列的是排版审阅那一批（各张图各自的卡）：每张卡对着它自己那张图判
+  useDocumentStore((s) => (panelId ? null : s.doc.objects))
+  useAssetStore((s) => (panelId ? null : s.byId))
+  return [...mine].reverse().find((e) => {
+    if (e.todoOf) return false
+    if (panelId || isCanvasPlan(e)) return effectiveStatus(e, panel?.overrides ?? null, source) === 'ready'
+    const own = panelOf(e)
+    return effectiveStatus(e, own?.overrides ?? null, own ? sourceOf(own) : null) === 'ready'
+  })?.key
 }
 
 /** 一次方案的一轮：审阅来源 = 审阅意见卡 + 方案卡；助手来源 = 用户的指令气泡 + 方案卡（交给改脚本之后只剩那一行灰字，气泡由改脚本那一轮画） */

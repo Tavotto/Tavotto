@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { hasUsableAi } from '@/lib/api'
-import { useAiStore } from '@/store/aiStore'
+import { newRequestId, useAiStore } from '@/store/aiStore'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useChangePlanStore } from '@/store/changePlanStore'
 import { useReviewStore } from '@/store/reviewStore'
@@ -13,11 +13,28 @@ import { Tip } from '../ui/Tooltip'
 import { failureText, rs } from '../review/reviewText'
 import type { ReviewPill } from './useReviewPill'
 
-/** 点「交给 Agent 修改」：右栏切到助手，发一张审阅意见卡 + 方案卡（同一批意见重复点 = 聚焦已有的卡，由 store 去重）。没连 AI 先走「连接 AI」，连好接着做 */
-export function handToAgent(pill: Pick<ReviewPill, 'panelId' | 'shareId' | 'numbers'>): void {
+/**
+ * 点「交给 Agent 修改」：右栏切到助手，发一张审阅意见卡 + 方案卡（同一批意见重复点 = 聚焦已有的卡，由 store 去重）。没连 AI 先走「连接 AI」，连好接着做。
+ * 排版审阅：每张图一份请求（意见已换成那张图的画面比例，直接带上），共用一个批次号——助手里没选图时按它列出这一批的卡。
+ */
+export function handToAgent(pill: Pick<ReviewPill, 'panelId' | 'shareId' | 'numbers' | 'batches'>): void {
   const go = () => {
     useUiStore.getState().setRightTab('assistant')
-    void useChangePlanStore.getState().requestFromReview(pill.panelId, { share_id: pill.shareId, numbers: pill.numbers })
+    const store = useChangePlanStore.getState()
+    if (pill.panelId) {
+      void store.requestFromReview(pill.panelId, { share_id: pill.shareId, numbers: pill.numbers })
+      return
+    }
+    const batch = newRequestId()
+    for (const b of pill.batches) {
+      void store.requestFromReview(b.panelId, {
+        share_id: pill.shareId,
+        comments: b.comments,
+        numbers: b.numbers,
+        batch,
+        ...(b.shared.length ? { shared: b.shared } : {}),
+      })
+    }
   }
   const caps = useAiStore.getState().caps
   // caps 还没读到时不拦（让引擎按「没连接」给稳定码，卡片上同样有「连接 AI」）

@@ -246,3 +246,20 @@ plan = {
 - 开关「改图前先给我看修改方案」（`ai.change_plan.enabled`）**只管改图助手**（含画布矢量编辑），不再管一键排版：开着、关着，一键排版都直接排。
 - 已删：`quickLayoutActions` 里的 `presentLayoutCard` 与 `layoutCardEnabled`、`'planned'` 结果、`PlanEntry.kind: 'layout'` / `from: 'quick_layout'` / `layout` 句柄及其在 `changePlanStore` / `changePlanModel` / `changePlanApply` / 卡片与弹窗里的分支，以及对应文案（`card.summaryLayout`、`card.appliedLayout`、`dialog.layoutHeading`、`dialog.layoutGroupMeta`、`changePlan.layoutGroup`、`status.quickLayoutNoPreview`）。卡片只在内存里、不落盘，没有旧数据要兼容。
 - 保留：`POST /api/change-plans/layout-preview` 与 `fetchLayoutPreviewPng`（矢量编辑方案卡仍用它出前后整版预览）；`ChangePlanSource` 类型里的 `'quick_layout'` 字面量（后端对 `source=quick_layout` 回 400 的单测仍引用它，类型只是不再有人创建）。
+
+## 修订（2026-12-04）：排版审阅也能「交给 Agent 修改」——按图拆开
+
+维护者 2026-12-04 拍板（「这几样都按推荐」，并给 1.0 豁免）。取代 §二 与 `useReviewPill` 里「排版级审阅（多张图）本期不做」；§四「排版级方案涉及多张图时整体一次应用」不做，改为按图拆开：
+
+- **入口**：排版的审阅页签里同样出「交给 Agent 修改」胶囊，条件是至少有一条未处理意见能分派到一张能交给 Agent 的图上；一条都分派不了就不出（不出一颗点了没用的主按钮）。「更新到同一链接 / 链接已更新」看这份审阅发出的任一张卡。
+- **按图拆开**：点了 = 每张图一份与单图同形的审阅方案请求，一张图一张卡（审阅意见卡 + 修改方案卡），查看 / 对比 / 应用 / 撤销 / 标已处理 / 起草回复全部沿用单图那一套；同一次点击的各份请求共用一个批次号（`request.batch`）。
+- **意见分派与锚点换算**（判据只在 `web/src/lib/layoutReviewBatches.ts`，后端不认识排版）：
+  - 元素意见 `<面板id>::<gid>` → 那张图，gid 换成图内 gid，框取这张图**当前**元素表里的框（裁进画面）；
+  - 落在面板框本身（gid = 面板 id）→ 那张图的整体意见；
+  - 区域意见（只在画布与最新版一致、`placement === 'region'` 时）→ 中心所在的那张图（叠着取最上面那张），页面框按面板的裁剪 / 90° 旋转 / 翻转反算回图内比例（与画布正向落位 `elementRectOnPage` 互逆，有对拍用例）；中心不在任何图上的不分派；
+  - 整页整体意见 → 随每一张能交出去的图都发一份（`request.shared`），由模型判断这张图要不要改；排版几何类（「a 和 b 对齐」）模型改不了，照旧进「这次没动」；
+  - 原位置已变化、落在交不出去的图（没有脚本 / 位图 / 隐藏 / 整张在页面外 / 来源驱动的图）上的不分派。不分派的意见留在审阅页签里、照旧未处理，不悄悄丢。
+- **请求形状**：前端把换算好的意见放进现有的 `comments` 字段发给 `/api/change-plans`（后端零改动，仍只认单图）；条目上同时留 `share_id`，标已处理 / 回复草稿照旧对着这份分享。
+- **整页意见什么时候标已处理**：同一批里还有卡在生成，或有卡为它改了东西却还没应用（放弃 / 失败 / 图已改过的卡不算），就不标；全部应用了才标（`reviewSync.sharedWaiting`）。撤销照旧只还原这张卡自己标的。
+- **助手页签**：排版里没选图时列出当前文档 / 画布上这一批的全部卡（`planShownFor`），每张卡的缩略图就是那张图；选了图只列这张图的。
+- **隐私**：发出去的数据种类不变，只是排版按图分开发；`docs/privacy.md`「Handing review comments to the Agent」一句随本修订同步（原文维护者已批）。

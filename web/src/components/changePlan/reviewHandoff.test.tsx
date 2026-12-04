@@ -30,7 +30,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   fetchReviewStatus: (...a: unknown[]) => fetchReviewStatus(...a),
   dismissReview: async () => ({}),
   fetchReviewChanged: async () => ({ changed: !linkCurrent }),
-  fetchReviewFor: async () => ({ share: SHARE }),
+  fetchReviewFor: async () => ({ share: shareNow }),
   fetchReviewShare: async () => detailOf(server),
   refreshReview: async () => ({ ok: true, unread: 0 }),
   markReviewRead: async () => ({}),
@@ -100,10 +100,12 @@ const cm = (id: string, over: Partial<ReviewComment> = {}): ReviewComment => ({
   ...over,
 })
 let server: ReviewComment[]
+/** 引擎此刻报的分享记录（排版那组用例换成 kind: layout） */
+let shareNow: ReviewShareSummary
 /** 审阅链接上的版本是不是最新（引擎按画布比对的结果）：更新成功之后才是 */
 let linkCurrent = false
 const detailOf = (comments: ReviewComment[]): ReviewShareDetail => ({
-  ...SHARE,
+  ...shareNow,
   versions: [
     {
       v: 1,
@@ -217,6 +219,7 @@ beforeEach(async () => {
     return { ok: true, comment: server.find((x) => x.id === id) }
   })
   linkCurrent = false
+  shareNow = SHARE
   updateReview.mockReset().mockImplementation(async () => {
     linkCurrent = true
     return { ok: true }
@@ -242,7 +245,7 @@ afterEach(async () => {
 })
 
 describe('悬浮胶囊', () => {
-  it('有未处理意见才出现；全处理完 / 排版（多张图）里不出现', async () => {
+  it('有未处理意见才出现；全处理完 / 单图的分享到了排版里不出现', async () => {
     setReview([cm('c1', { resolved: true }), cm('c2')])
     await mount()
     expect(q('[data-change-plan-pill]')?.dataset.changePlanPill).toBe('run')
@@ -528,4 +531,66 @@ it('回复草稿框：前置小字「回复草稿」、点发送才回复的说�
   expect(input.title).toBe('点发送才会回复给审阅者')
   expect(input.placeholder).toBe('点发送才会回复给审阅者')
   expect(q('[data-review-reply-draft-send]')).toBeNull()
+})
+
+describe('排版审阅：按图拆开交给 Agent（ADR 0206 修订 2026-12-04）', () => {
+  const LAYOUT: ReviewShareSummary = { ...SHARE, share_id: 'sh_1', kind: 'layout', target_id: 'layout1' }
+  const putP2 = () =>
+    ds().commit(literal('放入'), (d) => {
+      d.objects.push({ id: 'p2', type: 'panel', x: 80, y: 0, w: 80, h: 60, fileId: 'f_p2', fileKind: 'pdf', nativeW: 80, nativeH: 60, script: 'fig2.py', overrides: BASE } as PanelObject)
+    })
+  const setLayout = (comments: ReviewComment[]) => {
+    shareNow = LAYOUT
+    // 画布与链接上的最新版一致：区域意见的比例坐标成立
+    linkCurrent = true
+    setReview(comments, { share: LAYOUT, target: { kind: 'layout', id: 'layout1' } })
+    useWorkspaceStore.setState({ mode: 'layout', activePanelId: null })
+  }
+
+  it('有能分派到图上的意见才出现；点了每张图一份请求，意见原样带上（锚点已是图内比例）、同一批次号', async () => {
+    putP2()
+    // o1 整页整体；c2 落在 p1 的面板框上；c3 是 p2 区域里的
+    setLayout([cm('o1'), cm('c2', { anchor: { kind: 'element', gid: 'p1', box: [0, 0, 0.5, 0.75] } }), cm('c3', { anchor: { kind: 'region', box: [0.6, 0.1, 0.1, 0.1] } })])
+    await mount()
+    expect(q('[data-change-plan-pill]')?.dataset.changePlanPill).toBe('run')
+    createChangePlan.mockImplementation(async () => ({ plan_id: `p_${createChangePlan.mock.calls.length}`, state: 'running' }))
+    await click(q('[data-change-plan-pill]'))
+    await flush()
+    expect(useUiStore.getState().rightTab).toBe('assistant')
+    expect(createChangePlan).toHaveBeenCalledTimes(2)
+    const bodies = createChangePlan.mock.calls.map((c) => c[0] as { id: string; comments: ReviewComment[]; share_id?: string })
+    expect(bodies.map((b) => [b.id, b.comments.map((c) => c.id), b.share_id])).toEqual([
+      ['f_p1', ['o1', 'c2'], undefined],
+      ['f_p2', ['o1', 'c3'], undefined],
+    ])
+    expect(bodies[0].comments[1].anchor).toEqual({ kind: 'overall' })
+    expect(bodies[1].comments[1].anchor.kind).toBe('region')
+    const es = Object.values(cps().entries)
+    expect(new Set(es.map((e) => e.request.batch)).size).toBe(1)
+    expect(es.every((e) => e.request.share_id === 'sh_1' && e.request.shared?.join() === 'o1')).toBe(true)
+    expect(es.find((e) => e.panelId === 'p2')!.request.numbers).toEqual({ o1: 1, c3: 3 })
+  })
+
+  it('只剩落不到图上的意见（原位置已变化 / 位图）= 胶囊不出现', async () => {
+    setLayout([cm('c9', { anchor: { kind: 'element', gid: 'p9::legend', box: [0, 0, 0.1, 0.1] } })])
+    await mount()
+    await flush()
+    expect(q('[data-change-plan-pill]')).toBeNull()
+  })
+
+  it('整页整体意见：改到它的卡全部应用了才标已处理', async () => {
+    putP2()
+    setLayout([cm('o1')])
+    await mount()
+    const planFor = (k: string, fileId: string): ChangePlan => ({ ...PLAN, id: k, base: { target: fileId, fingerprint: 'fp' }, groups: [{ ...PLAN.groups[0], comment_id: 'o1' }] })
+    const two = (k: string, panelId: string, fileId: string): PlanEntry =>
+      entry({ key: k, panelId, fileId, source: { fileId, script: panelId === 'p1' ? 'fig.py' : 'fig2.py' }, plan: planFor(k, fileId), request: { share_id: 'sh_1', numbers: { o1: 1 }, batch: 'b1', shared: ['o1'] } })
+    act(() => useChangePlanStore.setState({ entries: { k1: two('k1', 'p1', 'f_p1'), k2: two('k2', 'p2', 'f_p2') }, order: ['k1', 'k2'], dialogKey: null }))
+    await act(async () => void cps().apply('k1'))
+    await flush()
+    expect(resolveReviewComment).not.toHaveBeenCalled()
+    await act(async () => void cps().apply('k2'))
+    await flush()
+    expect(resolveReviewComment.mock.calls.map((c) => [c[1], c[2]])).toContainEqual(['o1', true])
+  })
 })
