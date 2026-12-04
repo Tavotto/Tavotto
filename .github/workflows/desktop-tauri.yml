@@ -1139,8 +1139,12 @@ jobs:
           # 从前它 `gh release view` 读 release.yml 刚写好的正文——那是另一条
           # 「等对方先做完」的隐式依赖，而现在这个 job 跑在 Release 存在之前。
           # 文件拿不到就留空（更新链照常，只是壳里那段说明是空的）。
+          # 有双语摘要（ADR 0232 第一期）就只放摘要：旧版应用的更新弹窗只显示这一段，
+          # 整份中英日志放不下；摘要里带两份完整日志的链接。
           NOTES=""
-          if [ -f "docs/release-notes/${RELEASE_TAG}.md" ]; then
+          if [ -f "docs/release-notes/${RELEASE_TAG}.summary.md" ]; then
+            NOTES="$(cat "docs/release-notes/${RELEASE_TAG}.summary.md")"
+          elif [ -f "docs/release-notes/${RELEASE_TAG}.md" ]; then
             NOTES="$(cat "docs/release-notes/${RELEASE_TAG}.md")"
           fi
           # 少一个平台 = 那个平台的用户永远收不到更新，而且全绿。硬要求三个都在。
