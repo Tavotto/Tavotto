@@ -87,10 +87,16 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
     setPreparePending(next)
     try {
       await useDataFigureStore.getState().setUnderstandingChoice({ prepare: next })
-      usePrepareStore.setState({ probed: null })
-      void usePrepareStore.getState().probe()
+      // 连点时只有最后一次的结果算数：关 = 本地整理会话全部放下，开 = 重新探测；两种都使在途探测作废
+      if (mine === prepareSeq.current) usePrepareStore.getState().syncSwitch(next)
     } catch (e) {
-      if (mine === prepareSeq.current) useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'info')
+      if (mine === prepareSeq.current) {
+        useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'info')
+        // 以后端此刻的值为准：与点之前不同（连点时前一次其实写成功了）才同步，没变就什么都不动（不清会话）
+        await useDataFigureStore.getState().refreshUnderstandingChoice()
+        const now = useDataFigureStore.getState().understandingChoice?.prepare
+        if (typeof now === 'boolean' && now !== !next) usePrepareStore.getState().syncSwitch(now)
+      }
     } finally {
       if (mine === prepareSeq.current) setPreparePending(null)
     }

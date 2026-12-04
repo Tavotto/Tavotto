@@ -23841,6 +23841,12 @@ def api_ai_data_understanding_set():
         if set(body) != {"prepare"} or not isinstance(body["prepare"], bool):
             return jsonify({"error": "请求不合格", "code": "propose_input_invalid"}), 400
         engine_config.set_data_figure_prepare(body["prepare"])
+        if body["prepare"] is False:
+            # 关掉时这个项目里在跑的整理一并取消（不然成了没人认领的后台任务，还挡着同一份数据再开始）。取消请求发不出去不让这次写入失败，但留日志
+            try:
+                engine_ai_data_prepare_session.SESSIONS.cancel_scope(current_ctx().id)
+            except Exception:  # noqa: BLE001 - 取消是尽力而为；开关已经写好
+                LOG.warning("关闭「让 AI 整理数据」时取消在跑的整理失败", exc_info=True)
         resp = jsonify({"understanding": _understanding_view()})
         resp.headers["Cache-Control"] = "no-store"
         return resp

@@ -179,3 +179,43 @@ def test_turning_off_does_not_touch_a_running_job_registry_or_the_choice(conn):
     after = got(client)
     for k in ("state", "mode", "connection", "options"):
         assert after[k] == before[k]
+
+
+def _spy_cancel(monkeypatch, *, boom=False):
+    seen = []
+
+    def fake(scope):
+        seen.append(scope)
+        if boom:
+            raise RuntimeError("cancel failed")
+        return 0
+
+    monkeypatch.setattr(ps.SESSIONS, "cancel_scope", fake)
+    return seen
+
+
+def test_off_cancels_running_sessions_of_this_project_and_on_does_not(conn, monkeypatch):
+    client, _state = conn
+    seen = _spy_cancel(monkeypatch)
+    client.post(URL, json={"prepare": True})
+    assert seen == []
+    client.post(URL, json={"prepare": False})
+    assert len(seen) == 1 and isinstance(seen[0], str) and seen[0]
+
+
+def test_a_failing_cancel_does_not_fail_the_write_and_is_logged(conn, monkeypatch, caplog):
+    client, _state = conn
+    _spy_cancel(monkeypatch, boom=True)
+    with caplog.at_level("WARNING", logger="tavotto"):
+        r = client.post(URL, json={"prepare": False})
+    assert r.status_code == 200 and r.get_json()["understanding"]["prepare"] is False
+    assert stored() is False
+    assert any("取消在跑的整理失败" in rec.getMessage() for rec in caplog.records)
+
+
+def test_a_failed_write_does_not_cancel_anything(conn, monkeypatch):
+    client, _state = conn
+    seen = _spy_cancel(monkeypatch)
+    monkeypatch.setattr(config, "save", lambda _c: (_ for _ in ()).throw(OSError("disk full")))
+    r = client.post(URL, json={"prepare": False})
+    assert r.status_code >= 500 and seen == []

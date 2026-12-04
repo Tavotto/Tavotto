@@ -1211,7 +1211,7 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
   **接着说**：同一会话、新的候选目录（放上一个候选 `prepare.py` 的原字节），上限（轮数 / token / 墙钟 / check 次数，加上试跑次数、数据原文累计量、脚本输出累计量）按整个任务累计、不重置（`PrepareHooks.resume`）；失败 / 取消只删新目录，上一轮的 `ready` 结果原样保留。
   看护 `tests/test_ai_data_prepare_session.py`、`tests/test_ai_data_prepare_api.py`。
   **应用内开关（ADR 0215 2026-12-04「应用内开关」）**：AI 菜单里「让 AI 整理数据」那一项读写子开关——`GET /api/ai/data-understanding` 与 `/api/ai/data-files` 的 `understanding` 对象多一个布尔 `prepare`（= `prepare_enabled()`，`app._understanding_view`，只是这一个开关的值，不含总开关与连接条件）；
-  `POST /api/ai/data-understanding` 收 `{prepare: <布尔>}`（body 只能是这一个键、值只认布尔，否则 400 `propose_input_invalid`、什么都不写）→ `config.set_data_figure_prepare` 在配置锁里**显式写布尔**（开 `true` / 关 `false`，不删键）、保留 `ai.data_figure` 里别的键；与「读懂数据」的选择互不影响。总开关关着时与同路由其余请求一样 404 `taf_disabled`。写盘失败 = 5xx、配置与开关值都不变。看护 `tests/test_ai_data_prepare_toggle.py`。
+  `POST /api/ai/data-understanding` 收 `{prepare: <布尔>}`（body 只能是这一个键、值只认布尔，否则 400 `propose_input_invalid`、什么都不写）→ `config.set_data_figure_prepare` 在配置锁里**显式写布尔**（开 `true` / 关 `false`，不删键）、保留 `ai.data_figure` 里别的键；与「读懂数据」的选择互不影响。总开关关着时与同路由其余请求一样 404 `taf_disabled`。写盘失败 = 5xx、配置与开关值都不变。写成 `false` 后 `SESSIONS.cancel_scope(项目 id)` 取消该项目在跑的整理（出错只记日志、不让写入失败；`true` 不取消）。看护 `tests/test_ai_data_prepare_toggle.py`、`tests/test_ai_data_prepare_toggle_cancel.py`。
 - **`finish(plot=…)`（2026-11-28）**：可选，模型建议的默认画法（输出表的列名：`y` / `x` / `group`）。经 `PrepareHooks.suggest` 交给父进程，`Checker.suggest` 按通过检查的那张表核、不合法的逐项丢；
   留在 `meta.json` 的 `suggested`，只读入口 `candidate_roles(sid)`。**不进 `cand.checked`、不进任务历史**；收不收都不改变任务结论；重新 `check` 后作废。只是出图的默认值，用户的选择优先。
 

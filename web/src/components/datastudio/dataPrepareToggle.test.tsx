@@ -8,10 +8,10 @@ import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { ApiError, aiDataChoiceGet, aiDataChoiceSet, aiDataPrepareAvailable, type AiDataUnderstandingChoice } from '@/lib/api'
+import { ApiError, aiDataChoiceGet, aiDataChoiceSet, aiDataPrepareAvailable, aiDataPrepareGet, aiDataPrepareStart, aiDataPrepareTranscript, type AiDataUnderstandingChoice, type AiPrepareSession } from '@/lib/api'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDataFigureStore } from '@/store/dataFigureStore'
-import { usePrepareStore } from '@/store/dataPrepareStore'
+import { prepareKey, usePrepareStore } from '@/store/dataPrepareStore'
 import { useUiStore } from '@/store/uiStore'
 import { DataAiChoice } from './DataAiChoice'
 import { DataPanel } from './DataPanel'
@@ -30,12 +30,17 @@ vi.mock('@/lib/api', async (importOriginal) => ({
   aiDataChoiceGet: vi.fn(),
   aiDataChoiceSet: vi.fn(),
   aiDataPrepareAvailable: vi.fn(),
+  aiDataPrepareStart: vi.fn(),
+  aiDataPrepareGet: vi.fn(),
+  aiDataPrepareTranscript: vi.fn(),
   aiDataFigureDiscard: vi.fn(async () => ({ ok: true })),
 }))
 vi.mock('@/store/liveSync', () => ({ refreshProjectNow: vi.fn(async () => {}) }))
 const set = vi.mocked(aiDataChoiceSet)
 const get = vi.mocked(aiDataChoiceGet)
 const avail = vi.mocked(aiDataPrepareAvailable)
+const start = vi.mocked(aiDataPrepareStart)
+const poll = vi.mocked(aiDataPrepareGet)
 
 /** 模拟后端：子开关的值（`prepare_enabled()`）；整理探测 = 它为真 */
 let backend = true
@@ -84,7 +89,8 @@ const click = async () => {
 beforeEach(() => {
   backend = true
   legacy = false
-  for (const m of [set, get, avail]) m.mockReset()
+  for (const m of [set, get, avail, start, poll]) m.mockReset()
+  vi.mocked(aiDataPrepareTranscript).mockResolvedValue({ rev: 0, items: [] })
   set.mockImplementation(async (body) => {
     if ('prepare' in body) backend = body.prepare
     return { understanding: { ...base(), prepare: backend } }
@@ -196,5 +202,118 @@ describe('写失败', () => {
     await act(async () => release())
     await flush()
     expect(row()!.getAttribute('aria-checked')).toBe('false')
+  })
+})
+
+const BUDGET = { turns: [1, 32], tokens: [0, 800000], seconds: [1, 900], checks: [0, 3] } as AiPrepareSession['budget']
+const sess = (o: Partial<AiPrepareSession> = {}): AiPrepareSession => ({ sid: 'aaaaaaaaaaaa', state: 'running', round: 1, phase: 'reading', reason: '', last_round: null, has_result: false, budget: BUDGET, ...o })
+const FILE = 'data/film.txt'
+/** 直接放一条本地整理会话（模拟「已经整理过 / 在等回复」） */
+const seedSession = (o: Partial<AiPrepareSession> & { question?: boolean } = {}) => {
+  const s = sess(o)
+  usePrepareStore.setState({
+    sessions: {
+      [prepareKey(FILE)]: {
+        sid: s.sid, path: FILE, pj: 'pa', epoch: 0, state: s.state, round: 1, phase: s.phase, reason: '', lastRound: null, result: null,
+        question: o.question === true, serverRev: 0, rev: 0, items: [], pending: null,
+      },
+    },
+  })
+}
+
+describe('关掉时本地的整理会话', () => {
+  it('在跑的整理：关 → 会话清空、对话与输入框都消失；再开 → 同一文件能重新开始（后端没有回 busy）', async () => {
+    await mount(true)
+    start.mockResolvedValue(sess())
+    poll.mockResolvedValue(sess())
+    await act(async () => { await usePrepareStore.getState().submit(FILE, '') })
+    await flush()
+    expect(Object.keys(usePrepareStore.getState().sessions)).toHaveLength(1)
+    expect(q('[data-data-prepare]')).not.toBeNull()
+    await openMenu()
+    await click()
+    expect(backend).toBe(false)
+    expect(usePrepareStore.getState().sessions).toEqual({})
+    expect(q('[data-data-prepare]')).toBeNull()
+    await click()
+    expect(q('[data-prepare-input]')).not.toBeNull()
+    start.mockClear()
+    await act(async () => { await usePrepareStore.getState().submit(FILE, '再来一次') })
+    expect(start).toHaveBeenCalledTimes(1)
+    expect(usePrepareStore.getState().errors[prepareKey(FILE)] ?? null).toBeNull()
+  })
+
+  it.each([
+    ['整理好（ready）', { state: 'ready' as const, has_result: true }],
+    ['在等回复（asking）', { state: 'asking' as const, question: true }],
+    ['没做成（failed）', { state: 'failed' as const, reason: 'internal' }],
+    ['已取消（cancelled）', { state: 'cancelled' as const }],
+  ])('%s：关 → 对话消失、会话清空', async (_n, o) => {
+    await mount(true)
+    seedSession(o)
+    await flush()
+    expect(q('[data-data-prepare]')).not.toBeNull()
+    await openMenu()
+    await click()
+    expect(usePrepareStore.getState().sessions).toEqual({})
+    expect(q('[data-data-prepare]')).toBeNull()
+  })
+
+  it('第二道保险：整理不可用时即使本地还留着会话，发送钮、输入框与点选项都是禁用的', async () => {
+    await mount(true)
+    seedSession({ state: 'ready', has_result: true })
+    usePrepareStore.setState({ probed: { pj: 'pa', ok: false } })
+    await flush()
+    expect(q('[data-data-prepare]')).not.toBeNull()
+    expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(true)
+    expect(q<HTMLTextAreaElement>('[data-prepare-input]')!.disabled).toBe(true)
+  })
+
+  it('第二道保险：已经敲了字、随后整理变得不可用：发送钮禁用、提交也发不出', async () => {
+    await mount(true)
+    seedSession({ state: 'ready', has_result: true })
+    await flush()
+    const el = q<HTMLTextAreaElement>('[data-prepare-input]')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(el, '再改一下')
+      el.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(false)
+    usePrepareStore.setState({ probed: { pj: 'pa', ok: false } })
+    await flush()
+    expect(q<HTMLButtonElement>('[data-prepare-send]')!.disabled).toBe(true)
+    await act(async () => { q<HTMLTextAreaElement>('[data-prepare-input]')!.form!.requestSubmit() })
+    await flush()
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('第二道保险：在等回复且带选项时，选项按钮也是禁用的、点了不发', async () => {
+    await mount(true)
+    seedSession({ state: 'asking', question: true })
+    const k = prepareKey(FILE)
+    usePrepareStore.setState((st) => ({
+      sessions: { ...st.sessions, [k]: { ...st.sessions[k]!, rev: 1, serverRev: 1, items: [
+        { kind: 'user', round: 1, text: '问一下', default: false },
+        { kind: 'ai', round: 1, role: 'question', text: '按哪种方式统计？', options: ['按每一帧统计', '两者都要'] },
+        { kind: 'end', round: 1, ok: false, reason: 'asked' },
+      ] as never } },
+    }))
+    usePrepareStore.setState({ probed: { pj: 'pa', ok: false } })
+    await flush()
+    const btns = [...document.querySelectorAll<HTMLButtonElement>('[data-prepare-choice]')]
+    expect(btns).toHaveLength(2)
+    expect(btns.every((b) => b.disabled)).toBe(true)
+  })
+
+  it('写 false 失败（500）：不清会话、勾选回到原状', async () => {
+    await mount(true)
+    seedSession({ state: 'ready', has_result: true })
+    await flush()
+    set.mockRejectedValue(new ApiError('配置写入失败', 500, { code: 'internal' }))
+    await openMenu()
+    await click()
+    expect(row()!.getAttribute('aria-checked')).toBe('true')
+    expect(Object.keys(usePrepareStore.getState().sessions)).toHaveLength(1)
+    expect(q('[data-data-prepare]')).not.toBeNull()
   })
 })
