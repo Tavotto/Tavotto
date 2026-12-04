@@ -34,7 +34,7 @@ export function frameTarget(world: { x: number; y: number; w: number; h: number 
 
 /** 画布上最大的那个对象（就是那张图；离线版精修会在图上放一段文字，它也是对象） */
 function figureRect(): DOMRect | null {
-  const rects = [...document.querySelectorAll('[data-canvas-stage] [data-object-id]')]
+  const rects = [...document.querySelectorAll('[data-canvas-stage] [data-world-transform] [data-object-id]')]
     .map((e) => e.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0)
   return rects.sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? null
@@ -55,39 +55,152 @@ function apply(f: Frame): void {
   useViewportStore.setState({ zoom: f.zoom, panX: f.panX, panY: f.panY, readoutZoom: f.zoom, readoutRolls: false, fitted: false, tweening: false })
 }
 
+/** 复核的容差：新目标与此刻视口的缩放相差不到 1%、平移相差不到 2px，就当同一个取景、不再设（不产生肉眼可见的第二次变化） */
+export const RECHECK_ZOOM = 0.01
+export const RECHECK_PAN_PX = 2
+function sameFrame(a: Frame, b: { zoom: number; panX: number; panY: number }): boolean {
+  return Math.abs(a.zoom - b.zoom) <= RECHECK_ZOOM * b.zoom && Math.abs(a.panX - b.panX) <= RECHECK_PAN_PX && Math.abs(a.panY - b.panY) <= RECHECK_PAN_PX
+}
+
+/** 取景缩放的合理区间：算出来超出就不设（量错了——宁可留在原样，也不把图缩没或放到满屏一角） */
+export const MIN_FRAME_ZOOM = 0.25
+export const MAX_FRAME_ZOOM = 4
+const SCALE = /scale\(([-+\d.e]+)\)/
+const MATRIX = /^matrix(?:3d)?\(([^)]*)\)/
+
+/**
+ * 世界层此刻**排出来的**缩放：读计算样式里的变换（与 `getBoundingClientRect` 同一次排版），不读 style 字符串。
+ * 「减少动态效果」下全局兜底给每个元素挂了 `transition-duration: 0.01ms !important`（`index.css`；`transition-property` 默认
+ * `all`），世界层的 transform 一变就是一段真的过渡：style 字符串当场是新值，排版（外框、计算样式、画出来的样子）要到这扇窗下一次
+ * 刷新画面才换过去——CI 的 WebKit 上舞台被遮着时这一段约 100ms（style 已是 142%、图的外框还是 303% 那一档的 916）。
+ * 拿 style 的 scale 去除排版里旧的外框，世界外框就错一个比例；计算样式与外框总是同一档。
+ */
+function laidOutScale(layer: HTMLElement): number | null {
+  const t = getComputedStyle(layer).transform
+  const m = MATRIX.exec(t)
+  const s = m ? Math.hypot(...m[1].split(',').slice(0, 2).map(Number)) : Number(SCALE.exec(t)?.[1])
+  return s > 0 && Number.isFinite(s) ? s : null
+}
+
+function worldLayer(): HTMLElement | null {
+  return document.querySelector<HTMLElement>('[data-canvas-stage] [data-world-transform]')
+}
+
+/**
+ * 图在世界坐标里的外框：按**此刻排出来的**世界层变换（`[data-world-transform]` 自己的外框与它计算样式里的缩放，`laidOutScale`）换算，
+ * 不用 store 里的 zoom / pan，也不用 style 字符串。store 刚设了新视口、DOM 还没重排的那一帧（WebView2 上常见），用 store 的值去换算
+ * DOM 里旧的外框，世界外框就错一个比例；逐帧「量 → 设视口」会把这个误差反复放大（Lab 真窗口：142% 起振荡、几秒内发散到 0% / 85916%）。
+ * 几个量都取自同一次排版，结果与此刻的缩放无关——目标只由「世界外框 + 取景区域」决定，设一次就到位。
+ */
+function worldBox(): { x: number; y: number; w: number; h: number } | null {
+  const layer = worldLayer()
+  const fig = figureRect()
+  if (!layer || !fig) return null
+  const s = laidOutScale(layer)
+  if (s == null) return null
+  const l = layer.getBoundingClientRect()
+  return { x: (fig.left - l.left) / s, y: (fig.top - l.top) / s, w: fig.width / s, h: fig.height / s }
+}
+
+/** 按此刻的几何量一次、算一次目标（量不到、或算出来不在合理区间，回 null） */
+function measureTarget(region: () => Box | null): Frame | null {
+  const r = region()
+  const world = worldBox()
+  if (!r || !world || !(world.w > 0) || r.right - r.left <= 40) return null
+  const f = frameTarget(world, r)
+  if (!(f.zoom >= MIN_FRAME_ZOOM && f.zoom <= MAX_FRAME_ZOOM) || !Number.isFinite(f.panX) || !Number.isFinite(f.panY)) return null
+  return f
+}
+
 /**
  * 等可视区尺寸停止变化（`quietMs` 内没有变化）后量一次、算一次、设上，然后回调 `done`。返回取消函数。
- * 量的是图此刻在屏幕上的外框，按此刻的视口换算回世界坐标（只量一次，不跟着动画追）。
+ * 量的是图此刻在屏幕上的外框，按已经排进 DOM 的世界层变换换算回世界坐标（`worldBox`；只量一次，不跟着动画追）。
+ * 每轮只写一次视口，不逐帧「量 → 设」（2026-12-04 Lab：逐帧跟随在 WebView2 上即使目标算对，中间值也一帧帧看得见）。
+ * 已有目标且新目标与此刻视口差不到 1%（`RECHECK_ZOOM` / `RECHECK_PAN_PX`）就不再写。
+ *
+ * `stable`（精修那几刻）：落定要求连着两次检查（相隔 `quietMs`）量到同一个目标，第一次只记下、不写视口不报。图刚出现的那一帧
+ * 右栏常常还没展开（只是还没开始动，可视区尺寸也还没变），量到的是「没有右栏」的宽区域；只看可视区尺寸安静，会把那一档当成落定、
+ * 报「放好了」，外层随即露出舞台，紧接着右栏展开再缩一次（Lab 打包版：露出时 177%，几百毫秒后 142%）。
+ *
+ * `done` 不在写视口的同一拍回调：等写下的取景真的排进画面（`whenLanded`）再回调——外层收到就露出舞台。
  */
-export function frameWhenSettled(region: () => Box | null, done?: () => void, quietMs = 150): () => void {
+export function frameWhenSettled(
+  region: () => Box | null,
+  done?: () => void,
+  quietMs = 150,
+  opts: { stable?: boolean } = {},
+): () => void {
   let timer = 0
   let alive = true
+  let candidate: Frame | null = null
+  let landing: (() => void) | null = null
   const settle = () => {
     window.clearTimeout(timer)
+    landing?.()
+    landing = null
     timer = window.setTimeout(() => {
       if (!alive) return
-      const r = region()
-      const fig = figureRect()
-      const stage = document.querySelector('[data-canvas-stage]')?.getBoundingClientRect()
-      if (!r || !fig || !stage) {
+      const f = measureTarget(region)
+      if (!f) {
         settle()
         return
       }
-      const { zoom, panX, panY } = useViewportStore.getState()
-      const world = { x: (fig.left - stage.left - panX) / zoom, y: (fig.top - stage.top - panY) / zoom, w: fig.width / zoom, h: fig.height / zoom }
-      apply(frameTarget(world, r))
-      done?.()
+      if (opts.stable && !(candidate && sameFrame(f, candidate))) {
+        candidate = f
+        settle()
+        return
+      }
+      if (current === null || !sameFrame(f, useViewportStore.getState())) apply(f)
+      if (done) landing = whenLanded(useViewportStore.getState().zoom, done)
     }, quietMs)
   }
   // 可视区尺寸每变一次重新计时（右栏展开、镜头换段时它会连续变化一阵）
   const off = useViewportStore.subscribe((st, prev) => {
-    if (st.viewW !== prev.viewW || st.viewH !== prev.viewH) settle()
+    if (st.viewW !== prev.viewW || st.viewH !== prev.viewH) {
+      candidate = null
+      settle()
+    }
   })
   settle()
   return () => {
     alive = false
     window.clearTimeout(timer)
+    landing?.()
     off()
+  }
+}
+
+/** 写下的取景最多等这么久排进画面（毫秒）：到点照常回调（宁可露出，也不一直遮着；外层换组的遮挡上限 1.6 s 另算） */
+export const LAND_MAX_MS = 1000
+
+/**
+ * 写下的缩放真的排进画面（世界层计算样式里的缩放与 `zoom` 差不到 0.5%，`laidOutScale`）之后回调 `done`；每帧（rAF）看一次。
+ * rAF 回调在这一帧的过渡推进之后跑：「减少动态效果」下那段 0.01ms 的过渡（见 `laidOutScale`）最晚第二帧就落到新值；舞台被遮着、
+ * 这扇窗刷新得慢时，就等到它真刷新过。超过 `maxMs` 照常回调。返回取消函数。
+ */
+export function whenLanded(zoom: number, done: () => void, maxMs = LAND_MAX_MS): () => void {
+  let raf = 0
+  let fired = false
+  const finish = () => {
+    if (fired) return
+    fired = true
+    cancelAnimationFrame(raf)
+    window.clearTimeout(cap)
+    done()
+  }
+  const tick = () => {
+    const layer = worldLayer()
+    const s = layer ? laidOutScale(layer) : null
+    if (s != null && Math.abs(s - zoom) <= zoom * 0.005) return finish()
+    raf = requestAnimationFrame(tick)
+  }
+  // 上限走计时器，不靠 rAF：这扇窗的 rAF 被节流 / 暂停时照样到点回调
+  const cap = window.setTimeout(finish, maxMs)
+  raf = requestAnimationFrame(tick)
+  return () => {
+    fired = true
+    cancelAnimationFrame(raf)
+    window.clearTimeout(cap)
   }
 }
 

@@ -185,8 +185,20 @@ export function StageFrame({
   const groupChanged = cam != null && shownVw.current != null && cam.vw !== shownVw.current && !resized && ready && swap === 'none'
   useLayoutEffect(() => {
     if (!cam) return
-    if (!groupChanged || prefersReducedMotion()) {
+    if (!groupChanged) {
       if (swap === 'none') shownVw.current = cam.vw
+      return
+    }
+    // 上一次换组留下的计时（尤其是 1.6 s 的兜底露出）先清掉：出图站刚换进来就点「继续」时，上一次的兜底会在这一次的「等落定」
+    // 里提前把舞台露出来（露出时还是「适应」那一档，随后取景落定再缩一下——普通动态下也看得见）
+    timers.current.forEach((id) => window.clearTimeout(id))
+    timers.current = []
+    // 减少动态效果：不做淡出淡入的动画，但照样遮住——当场隐藏（画框底色），新的一刻放好（或 1.6 s 上限）当场露出。
+    // 以前这里直接跳过遮挡，换站重排的每一帧都看得见（Lab 打包版 Windows：系统关了动画，精修站进站 177% → 142% 全程可见）
+    if (prefersReducedMotion()) {
+      shownVw.current = cam.vw
+      setSwap('hold')
+      timers.current.push(window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 1600))
       return
     }
     setSwap('out')
@@ -243,7 +255,8 @@ export function StageFrame({
   const vh = size && view ? windowHeight(view, size.w, size.h) : 860
   const vw = view?.vw ?? BASE_W
   const fade = swap === 'none' ? undefined : 0
-  const durations = swap === 'out' ? '120ms, 0ms, 0ms, 0ms' : swap === 'hold' ? '0ms, 0ms, 0ms, 0ms' : `240ms, ${moveMs}ms, 0ms, 0ms`
+  // 减少动态效果：露出也是当场（没有 240ms 淡入）
+  const durations = swap === 'out' ? '120ms, 0ms, 0ms, 0ms' : swap === 'hold' ? '0ms, 0ms, 0ms, 0ms' : `${prefersReducedMotion() ? 0 : 240}ms, ${moveMs}ms, 0ms, 0ms`
 
   return (
     <div

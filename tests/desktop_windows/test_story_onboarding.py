@@ -140,6 +140,7 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
         what="引导第一站（start）",
     )
     d.js(STAGE_WATCH)
+    _log_reduced_motion(d)
     lang = d.js("return document.documentElement.lang || 'und'")
     seen: list[dict] = []
     shot = 0
@@ -271,12 +272,17 @@ const step = document.querySelector('[data-story-step]')
 const zoom = doc && ((doc.querySelector('[data-zoom-menu]') || {}).textContent || '').match(/(\\d+)%/)
 const objs = doc ? [...doc.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => Math.round(e.getBoundingClientRect().width)).join('/') : ''
 const ins = doc && doc.querySelector('[data-inspector-panel]')
+const held = doc && doc.querySelector('[data-stage-figure-hold]')
+const widths = doc ? [...doc.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => e.getBoundingClientRect().width) : []
+// 用户看到的那张图的宽：钉住那一帧在时是它（盖在原图的位置与外框上），否则是画布上最大的那个对象
+const seen = held ? held.getBoundingClientRect().width : (widths.length ? Math.max(...widths) : 0)
 return [
   'step=' + (step ? step.getAttribute('data-story-step') + (step.hasAttribute('data-entered') ? '*' : '') : '-'),
   'z=' + (zoom ? zoom[1] : '-'),
   'live=' + st.live,
   'shown=' + (win ? win.style.opacity !== '0' : '-'),
   'figW=' + objs,
+  'seenW=' + Math.round(seen),
   'insL=' + (ins ? Math.round(ins.getBoundingClientRect().left) : '-'),
   'hold=' + !!(doc && doc.querySelector('[data-stage-figure-hold]')),
 ].join(' ')
@@ -359,6 +365,49 @@ return {
 """
 
 
+#: 外层露出舞台（shown=true）、精修站进场完毕（step=refine*）之后，缩放读数与图宽偏离最终值的容差（比例）
+SHOWN_DRIFT = 0.05
+
+
+def _assert_no_change_after_shown(lines: list[str]) -> None:
+    """露出之后不再变：从第一行「step=refine* … shown=true」起，缩放读数、图宽与轨迹最后一行相差超过 5% 的行数为 0
+    （Lab：main 的包露出时 177%、几百毫秒后 142%；取景修法的一版露出后 237 → 316 → 142 → 64 → 142）。"""
+    import re
+
+    def zoom(ln: str) -> int | None:
+        m = re.search(r"\bz=(\d+)", ln)
+        return int(m.group(1)) if m else None
+
+    def fig_w(ln: str) -> int | None:
+        # 用户看到的那张图的宽（钉住那一帧在时是它）；旧轨迹没有这一项时退回画布上最大的那个对象
+        m = re.search(r"\bseenW=(\d+)", ln)
+        if m:
+            return int(m.group(1)) or None
+        m = re.search(r"\bfigW=([\d/]+)", ln)
+        return max(int(x) for x in m.group(1).split("/") if x) if m else None
+
+    start = next(
+        (i for i, ln in enumerate(lines) if "step=refine*" in ln and "shown=true" in ln), None
+    )
+    if start is None:
+        return  # 轨迹里没有露出之后的那一段（记录器没装上 / 没走到）：上面已打出轨迹
+    after = lines[start:]
+    zs = [z for ln in after if (z := zoom(ln)) is not None]
+    ws = [w for ln in after if (w := fig_w(ln)) is not None]
+    if not zs:
+        return
+    bad = [
+        ln
+        for ln in after
+        if ((z := zoom(ln)) is not None and abs(z - zs[-1]) > zs[-1] * SHOWN_DRIFT)
+        or (ws and (w := fig_w(ln)) is not None and abs(w - ws[-1]) > ws[-1] * SHOWN_DRIFT)
+    ]
+    assert not bad, (
+        f"精修站露出之后取景还在变（缩放 / 图宽偏离最终值 {zs[-1]}% / {ws[-1] if ws else '-'}px 超过 5%）：\n  "
+        + "\n  ".join(bad[:12])
+    )
+
+
 def _assert_refine_framing(d, live, lines: list[str]) -> None:
     """轨迹里缩放不出 50%–400%；图画出来之后缩放在 100%–200%、图宽 200–700px、图的中心在画布可视区里、宽不超过可视区。"""
     import re
@@ -370,6 +419,7 @@ def _assert_refine_framing(d, live, lines: list[str]) -> None:
     assert not wild, f"精修站取景轨迹里缩放出了 {lo}%–{hi}%（振荡 / 发散）：\n  " + "\n  ".join(
         wild[:12]
     )
+    _assert_no_change_after_shown(lines)
     if not live:
         return  # 图没画出来（等满了）：上面已记日志，不在这里判几何
     g = d.js(FIGURE_GEOMETRY)
@@ -402,6 +452,31 @@ def _wait_connect_rows(d) -> None:
     except TimeoutError:
         n = d.js(CONNECT_ROWS)
         print(f"[story-onboarding] 助手站连接区等了 {CONNECT_WAIT_S:.0f} s 仍只有 {n} 行（不判红）")
+
+
+#: 外层页面与舞台 iframe 各自的「减少动态效果」（prefers-reduced-motion: reduce）：只进日志。舞台换站时的遮挡（淡出 → 等落定 → 淡入）
+#: 在它为真时整个跳过，换站的每一帧都看得见——Lab 上 shown 一直为 true 的推断，用这一行坐实
+REDUCED_MOTION = """
+const q = '(prefers-reduced-motion: reduce)'
+const f = document.querySelector('iframe[src*="stage=1"]')
+const w = f && f.contentWindow
+return { outer: matchMedia(q).matches, stage: w ? w.matchMedia(q).matches : null }
+"""
+
+
+def _log_reduced_motion(d) -> None:
+    try:
+        d.wait_js(
+            "return !!document.querySelector('iframe[src*=\"stage=1\"]')",
+            timeout=10,
+            what="舞台 iframe 挂上",
+        )
+    except TimeoutError:
+        pass
+    rm = d.js(REDUCED_MOTION)
+    print(
+        f"[story-onboarding] prefers-reduced-motion: reduce —— 外层 {rm['outer']}，舞台 {rm['stage']}"
+    )
 
 
 def _log_connect_rows(d, out: Path | None, tag: str) -> None:

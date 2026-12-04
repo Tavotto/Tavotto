@@ -238,6 +238,102 @@ test('精修站接引擎那一拍：渲染慢时画布上一直是图（快照�
   expect([...new Set(gaps)], `出现过 ${gaps.length} 次`).toEqual([])
 })
 
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test.describe(`精修站露出之后取景不再变（${motion === 'reduce' ? '减少动态效果' : '普通动态'}）`, () => {
+    test.use({ contextOptions: { reducedMotion: motion } })
+
+    test('露出之后缩放与图宽都不再变（偏差 > 5% 的帧数为 0），缩放在 100%–200%（引擎压慢、chromium 上 CPU 降速 4 倍）', async ({ app, page, browserName }, testInfo) => {
+      test.setTimeout(240_000)
+      await page.setViewportSize({ width: 1024, height: 688 })
+      // 舞台页每 20 ms 记一次缩放胶囊与画布上图的宽；外层记精修站舞台窗口露出（不再是透明）的时刻。两边同一台机器的 Date.now()。
+      // 减少动态效果下以前换站根本不遮舞台（Lab 打包版 Windows：系统关了动画，进站 177% → 142% 全程可见）
+      await page.addInitScript(() => {
+        const w = window as unknown as { __z: [number, number, number, boolean][]; __detail: string[]; __vis: number | null }
+        if (location.search.includes('stage=1')) {
+          w.__z = []
+          w.__detail = []
+          let last = ''
+          setInterval(() => {
+            const z = (document.querySelector('[data-zoom-menu]')?.textContent ?? '').match(/(\d+)%/)?.[1]
+            const objs = [...document.querySelectorAll<HTMLElement>('[data-canvas-stage] [data-object-id]')]
+            const hold = document.querySelector<HTMLElement>('[data-stage-figure-hold]')
+            // 用户看到的那张图：钉住那一帧在时是它（盖在原图的位置与外框上），否则是画布上最大的那个对象
+            const fig = hold ? hold.getBoundingClientRect().width : (objs.map((e) => e.getBoundingClientRect().width).sort((a, b) => b - a)[0] ?? 0)
+            if (z) w.__z.push([Date.now(), Number(z), Math.round(fig), !!hold])
+            // 失败时的逐帧明细：世界层变换、每个对象（id、外框、显示状态）、钉住那一帧的外框
+            const line = [
+              `z=${z ?? '-'}`,
+              `world=${document.querySelector<HTMLElement>('[data-world-transform]')?.style.transform ?? '-'}`,
+              `objs=${objs.map((e) => { const r = e.getBoundingClientRect(); return `${e.getAttribute('data-object-id')}:${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}:${e.querySelector('[data-display]')?.getAttribute('data-display') ?? '-'}` }).join(' ')}`,
+              `hold=${hold ? (() => { const r = hold.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}` })() : '-'}`,
+            ].join(' ')
+            if (line !== last) { w.__detail.push(`${Date.now()} ${line}`); last = line }
+          }, 20)
+          return
+        }
+        w.__vis = null
+        setInterval(() => {
+          const win = document.querySelector<HTMLElement>('[data-story-window]')
+          const step = document.querySelector('[data-story-step]')?.getAttribute('data-story-step')
+          if (w.__vis == null && step === 'refine' && win && win.style.opacity !== '0') w.__vis = Date.now()
+        }, 10)
+      })
+      const a = await app({ noProject: true })
+      const slow = (ms: number) => (r: Route) => setTimeout(() => void r.continue().catch(() => undefined), ms)
+      await page.route('**/api/onboarding-stage/open', slow(1500))
+      // 引擎压慢 3 s：换源时钉住的那一帧要停好几秒
+      await page.route(/\/api\/(engine|runtime)\//, slow(3000))
+      await page.goto(a.baseURL)
+      await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+      await page.locator('[data-story-option="data"]').click()
+      await advance(page) // → 出图
+      // 慢机器：进精修站那一段 CPU 降速 4 倍（只有 chromium 有 CDP 降速）。出图站不停留（副本还没备好就进精修）
+      const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
+      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+      await advance(page) // → 精修
+      // 露出之后约 2 s 内每 150 ms 截一张整页（只在失败时附上，分清「真的看得见的变化」与「量到了别的东西」）
+      const shots: { at: number; png: Buffer }[] = []
+      for (let i = 0; i < 400 && shots.length < 14; i++) {
+        const vis0 = await page.evaluate(() => (window as unknown as { __vis: number | null }).__vis)
+        if (vis0 != null) shots.push({ at: Date.now() - vis0, png: await page.screenshot() })
+        else await page.waitForTimeout(20)
+        if (shots.length) await page.waitForTimeout(150)
+      }
+      const stage = page.frameLocator('iframe[src*="stage=1"]')
+      await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
+      await expect(stage.locator('[data-stage-figure-hold]')).toHaveCount(0, { timeout: 10_000 })
+      await page.waitForTimeout(1000)
+      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+      const vis = await page.evaluate(() => (window as unknown as { __vis: number | null }).__vis)
+      expect(vis, '精修站的舞台窗口露出了').not.toBeNull()
+      const frame = page.frames().find((f) => f.url().includes('stage=1'))!
+      const all = await frame.evaluate(() => (window as unknown as { __z: [number, number, number, boolean][] }).__z)
+      const after = all.filter(([t]) => t >= vis!)
+      expect(after.length).toBeGreaterThan(10)
+      const zs = after.map(([, z]) => z)
+      const ws = after.map(([, , w]) => w).filter((w) => w > 0)
+      const trail = `露出之后：缩放 ${[...new Set(zs)].join(' → ')}；图宽 ${[...new Set(ws)].join(' → ')}`
+      // 发散的兜底：任何时刻缩放都在 100%–200%（1024×688 下精修站是 14x%）
+      expect([...new Set(zs.filter((z) => z < 100 || z > 200))], trail).toEqual([])
+      // 露出之后不再变：缩放、图宽与最终值偏差超过 5% 的帧数为 0
+      const lastZ = zs.at(-1)!
+      const lastW = ws.at(-1)!
+      const drift = zs.filter((z) => Math.abs(z - lastZ) > lastZ * 0.05).length + ws.filter((w) => Math.abs(w - lastW) > lastW * 0.05).length
+      if (drift) {
+        const detail = await frame.evaluate(() => (window as unknown as { __detail: string[] }).__detail)
+        await testInfo.attach('露出前后的逐帧明细.txt', {
+          body: detail.map((l) => { const t = Number(l.split(' ')[0]); return `${t - vis!}ms ${l.slice(l.indexOf(' ') + 1)}` }).join('\n'),
+          contentType: 'text/plain',
+        })
+        for (const s of shots) await testInfo.attach(`露出后 ${s.at}ms.png`, { body: s.png, contentType: 'image/png' })
+        console.log(`[精修站露出之后取景] ${trail}\n` + detail.slice(-80).map((l) => { const t = Number(l.split(' ')[0]); return `  ${t - vis!}ms ${l.slice(l.indexOf(' ') + 1)}` }).join('\n'))
+      }
+      expect(zs.filter((z) => Math.abs(z - lastZ) > lastZ * 0.05).length, trail).toBe(0)
+      expect(ws.filter((w) => Math.abs(w - lastW) > lastW * 0.05).length, trail).toBe(0)
+    })
+  })
+}
+
 test.describe('真实布局：1024×680 + 减少动态效果', () => {
   test.use({ viewport: { width: 1024, height: 680 }, contextOptions: { reducedMotion: 'reduce' } })
 
