@@ -781,6 +781,7 @@ def inspect_bundle(data: bytes) -> BundleInfo:
             "kind": str(c.get("kind"))[:48],
             "original_bytes": int(c.get("original_bytes") or 0),
             "kept_bytes": int(c.get("kept_bytes") or 0),
+            **({"whole": True} if c.get("whole") is True else {}),
         }
         for c in (cut if isinstance(cut, list) else [])[:32]
         if isinstance(c, dict)

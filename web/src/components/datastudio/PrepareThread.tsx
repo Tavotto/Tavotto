@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { PREPARE_REASON_KNOWN, prepareKey, usePrepareStore, type PrepareSess } from '@/store/dataPrepareStore'
 import { usePrepareNoticeStore } from '@/store/prepareNoticeStore'
+import { DataFeedbackLink } from './DataFeedbackLink'
 import { PrivacyNote } from './PrivacyNote'
 import { usePrepareAvailable } from './usePrepareAvailable'
 
@@ -248,6 +249,7 @@ export function PrepareThread() {
           steps={stepsOf(r, sess?.phase ?? null, (c) => t(`dataFigureV2.prepare.step.${c}`))}
           busyIcon={kind === 'running' ? undefined : kind === 'ok' ? null : <RoundMark kind={kind} />}
           collapsed={kind !== 'running'}
+          titleAside={latest && sess && (sess.state === 'failed' || sess.state === 'cancelled') && (kind === 'failed' || kind === 'cancelled') ? <DataFeedbackLink context={{ prepared: sess.sid }} flush /> : undefined}
         />
         {/* 进行中只显示最新一句途中的话（次级灰）；一轮结束后途中的话不再留，只剩总结 / 提问（主文字色，提问加粗一档） */}
         {(kind === 'running' ? r.ai.filter((m) => m.role === 'note').slice(-1) : r.ai.filter((m) => m.role !== 'note')).map((m, i) => (

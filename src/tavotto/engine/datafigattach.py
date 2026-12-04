@@ -177,25 +177,45 @@ def resolve(
     keep_bytes: bool,
     read_file: Callable[[str, int, int], bytes],
     prepare_probe: Callable[[str, str, Path], tuple[bool, Callable[[], dict | None] | None]],
+    failed_sid: str | None = None,
+    failed_probe: Callable[[str, str, Path], tuple[bool, Callable[[], dict | None] | None]]
+    | None = None,
 ) -> Attach:
     """发送窗口的「表上下文」签名 + 本项目 → 这两个附件此刻能不能附。**不抛**；任何不符都是 `none`。
     本模块是叶子（只依赖下层）：`sig` 由调用方经 `ai_data_propose.attach_context_sig` 算出，`read_file`（不跟随链接地读普通文件）与
     `prepare_probe`（整理会话是否还在、取对话与脚本）由调用方注入，所以这里不 import 出备选 / 整理会话那一串模块。
+    `failed_sid` / `failed_probe`：整理**失败 / 被取消**的会话没有登记过来源身份，调用方（`ai_data_propose.attach_failed_prepare_sid`）从上下文里取出会话号、
+    连同探测函数（`ai_data_prepare_figure.attach_failed_prepare_source`：本项目 scope + 状态必须是 failed / cancelled）一起注入；
+    只在**签名查不到登记**时使用，只给「与 AI 的对话和整理脚本」，数据文件一律不出现。本模块不解析上下文。
     `keep_bytes`：用户勾了数据文件时才把读到的字节留给打包（否则读完核对即丢，只回状态）。"""
     if not ai_data_gate.feedback_enabled():
         return Attach()
     try:
-        return _resolve(project, root, scope, sig, keep_bytes, read_file, prepare_probe)
+        return _resolve(
+            project,
+            root,
+            scope,
+            sig,
+            keep_bytes,
+            read_file,
+            prepare_probe,
+            failed_sid,
+            failed_probe,
+        )
     except Exception:  # noqa: BLE001 — 采集失败不让备包失败
         return Attach()
 
 
-def _resolve(project, root, scope, sig, keep_bytes, read_file, prepare_probe) -> Attach:
-    if sig is None:
-        return Attach()
-    rec = _lookup(project, sig)
+def _resolve(
+    project, root, scope, sig, keep_bytes, read_file, prepare_probe, failed_sid, failed_probe
+) -> Attach:
+    rec = _lookup(project, sig) if sig is not None else None
     if rec is None:
-        return Attach()
+        # 登记里没有：只有「整理失败 / 取消的会话」这一条路（调用方给了会话号与探测函数）才有东西，且只有对话
+        if failed_sid is None or failed_probe is None:
+            return Attach()
+        ok, load = failed_probe(failed_sid, scope, root)
+        return Attach(prepare_log=ok, load_prepare=load if ok else None)
     out = Attach()
     if rec.get("prepare"):
         out.prepare_log, out.load_prepare = prepare_probe(str(rec["prepare"]), scope, root)
