@@ -567,9 +567,17 @@ jobs:
           # 没并入就不给发。
           python scripts/check_pending_release_notes.py --tag "$TAG"
           F="docs/release-notes/${TAG}.md"
+          # 双语摘要（ADR 0232 第一期）：有就用它当正文开头——完整中英日志太长，Release 页与
+          # 旧版应用的更新弹窗只放摘要，摘要里自带两份完整日志的链接；没有摘要照旧用整份手写正文。
+          S="docs/release-notes/${TAG}.summary.md"
           B="out/release-body.md"
           mkdir -p out
-          if [ -f "$F" ]; then
+          if [ -f "$S" ]; then
+            [ -f "$F" ] || { echo "::error::有 $S 却没有 $F：摘要里的完整日志链接会指向不存在的文件"; exit 1; }
+            cp "$S" "$B"
+            printf '\n\n---\n\n' >> "$B"
+            echo "has_notes=1" >> "$GITHUB_OUTPUT"
+          elif [ -f "$F" ]; then
             cp "$F" "$B"
             printf '\n\n---\n\n' >> "$B"
             echo "has_notes=1" >> "$GITHUB_OUTPUT"
