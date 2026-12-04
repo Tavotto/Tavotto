@@ -1690,7 +1690,9 @@
           "detail_network": "网络概况（代理、解析结果、时区）",
           "detail_source": "脚本源码与依赖声明文件（你勾选了）",
           "detail_crash_reports": "系统崩溃报告（你勾选了）",
-          "detail_corrupt_sessions": "会话损坏副本的内容（你勾选了）"
+          "detail_corrupt_sessions": "会话损坏副本的内容（你勾选了）",
+          "detail_prepare_log": "与 AI 的对话和整理脚本（你勾选了）",
+          "detail_data_files": "数据文件（你勾选了；将长期保存，仅用于复现问题与内部测试）"
         },
         "notIncluded": "默认不含脚本文件、数据文件和匿名统计标识；报错与日志里可能出现文件夹名、文件名和脚本打印出的内容，用过 AI 修复时还会带上它读过的脚本片段。",
         "save": "保存这份诊断包",
@@ -1775,11 +1777,14 @@
         "extra": {
           "source": "脚本源码",
           "crash_reports": "系统崩溃报告",
-          "corrupt_sessions": "会话损坏副本的内容"
+          "corrupt_sessions": "会话损坏副本的内容",
+          "prepare_log": "与 AI 的对话和整理脚本",
+          "data_files": "数据文件"
         },
         "extraHint": {
           "crash_reports": "Windows 崩溃转储是内存快照，可能含文件内容与路径，无法脱敏。",
-          "corrupt_sessions": "默认只有名字和大小；勾选附上内容。"
+          "corrupt_sessions": "默认只有名字和大小；勾选附上内容。",
+          "data_files": "所附数据文件将由维护者长期保存，仅用于复现问题与内部测试，不会公开，也不会发送给任何 AI 服务；可来信要求删除。"
         },
         "filesTitle": "包内文件（{{count}} 个）",
         "truncated": "体积超过上限，已按优先级截短：{{kinds}}。",
@@ -1800,7 +1805,9 @@
           "network": "网络概况",
           "source": "脚本源码",
           "crash_reports": "崩溃报告",
-          "corrupt_sessions": "损坏副本"
+          "corrupt_sessions": "损坏副本",
+          "prepare_log": "与 AI 的对话和整理脚本",
+          "data_files": "数据文件"
         },
         "optionsLost": "附加内容太大，这次没能附上。",
         "sentenceExtras": "附报错和日志（可能含脚本打印的内容）及你勾选的额外内容",
@@ -1813,7 +1820,8 @@
           "rowHint": "想直接沟通，可以加企业微信。"
         },
         "attachmentTitle": "附带诊断包",
-        "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。"
+        "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。",
+        "dataFilesTooLarge": "文件超过 32 MB，无法附上。"
       }
     },
     "export": {

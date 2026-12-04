@@ -10,6 +10,7 @@ import {
   isStalePrepare,
   prepareDiagSend,
   startDiagSend,
+  type DiagDataContext,
   type DiagSendCapability,
   type DiagSendPrepared,
   type DiagSendStatus,
@@ -35,6 +36,17 @@ const ds = (key: string, values?: Record<string, unknown>) =>
   translate(`settings.diagnostics.send.${key}`, { ns: 'dialogs', ...(values ?? {}) })
 
 const EXTRA_KEYS = ['source', 'crash_reports', 'corrupt_sessions'] as const
+/** 数据页「反馈绘图问题」入口才有的两个可选附件（ADR 0231 二期）：不在「全选」里、默认不勾、不记忆、别的入口打开的窗口没有 */
+const ATTACH_KEYS = ['prepare_log', 'data_files'] as const
+type AttachKey = (typeof ATTACH_KEYS)[number]
+type DialogOptions = DetailOptions & Record<AttachKey, boolean>
+const NO_DIALOG_OPTIONS: DialogOptions = { ...NO_DETAIL_OPTIONS, prepare_log: false, data_files: false }
+/** 勾选后下面才出说明句的项（脚本源码按 2026-11-04 裁决不出；整理对话与脚本没有批准的说明句） */
+const HINT_KEYS = ['crash_reports', 'corrupt_sessions', 'data_files'] as const
+const pickBase = (o: DialogOptions): DetailOptions => ({ source: o.source, crash_reports: o.crash_reports, corrupt_sessions: o.corrupt_sessions })
+/** 备包：没有表上下文时只发原来的三项、也不带 `data_context`（请求与以前逐字相同） */
+const prepareWith = (payload: unknown, o: DialogOptions, pj: string | null, ctx: DiagDataContext | null) =>
+  ctx ? prepareDiagSend(payload, o, pj, ctx) : prepareDiagSend(payload, pickBase(o), pj)
 
 const POLL_MS = 350
 /** 勾选变化后等多久才重新备包：连点几个框只备一次，点击本身从不等后端 */
@@ -128,8 +140,15 @@ export function DiagnosticsSendDialog({
    * 静默刷新（`scheduleRefresh`：不回到「正在准备」、不禁用表单、不清已填内容；请求序号认最新一次，旧结果丢弃）。
    * 刷新期间发送 / 保存禁用（旧包不含新勾选），新包到了才放开。
    */
-  const [options, setOptions] = useState<DetailOptions>(NO_DETAIL_OPTIONS)
-  const optionsRef = useRef<DetailOptions>(NO_DETAIL_OPTIONS)
+  const [options, setOptions] = useState<DialogOptions>(NO_DIALOG_OPTIONS)
+  const optionsRef = useRef<DialogOptions>(NO_DIALOG_OPTIONS)
+  /**
+   * 数据页入口带来的「项目 + 表」上下文（`diagSendStore.dataContext`）：每次打开时取一次，**只在仍是点击那一刻的项目时才采用**；
+   * 没有它（设置 / 反馈卡 / 其它入口）就没有 `attach`，两个附件项不出现，请求也不带它。
+   */
+  const [dataCtx, setDataCtx] = useState<DiagDataContext | null>(null)
+  const dataCtxRef = useRef<DiagDataContext | null>(null)
+
   const refreshTimer = useRef<number | undefined>(undefined)
   const refreshSeq = useRef(0)
   /** 勾选已变、新包还没到：发送 / 保存暂不可用（框本身不受影响） */
@@ -145,13 +164,22 @@ export function DiagnosticsSendDialog({
   }, [])
 
   /** 采用一份新备好的包；以引擎实际采用的选项为准：勾着的框不能在引擎没附上内容时仍显示勾着 */
-  const adoptPrepared = useCallback((p: DiagSendPrepared, asked: DetailOptions) => {
+  const adoptPrepared = useCallback((p: DiagSendPrepared, asked: DialogOptions) => {
     setPrepared(p)
-    const applied = { ...NO_DETAIL_OPTIONS, ...(p.options ?? {}) }
+    const withAttach = dataCtxRef.current !== null
+    const applied: DialogOptions = {
+      ...NO_DIALOG_OPTIONS,
+      ...EXTRA_KEYS.reduce((acc, k) => ({ ...acc, [k]: p.options?.[k] === true }), {}),
+      ...(withAttach ? ATTACH_KEYS.reduce((acc, k) => ({ ...acc, [k]: p.options?.[k] === true }), {}) : {}),
+    }
     if (p.options) {
       optionsRef.current = applied
       setOptions(applied)
-      setOptionsLost(EXTRA_KEYS.some((k) => asked[k] && !applied[k]))
+      // 附件项只有被体积上限整份移除（包里的 `truncated` 有它）才说「太大」；核对没过 / 整理会话已不在时那一项直接消失，不出任何句子
+      const cut = (k: AttachKey) => (p.truncated ?? []).some((c) => c.kind === k)
+      setOptionsLost(
+        EXTRA_KEYS.some((k) => asked[k] && !applied[k]) || (withAttach && ATTACH_KEYS.some((k) => asked[k] && !applied[k] && cut(k))),
+      )
     } else setOptionsLost(false)
     idRef.current = p.id
     actionGen.current = p.gen
@@ -171,7 +199,7 @@ export function DiagnosticsSendDialog({
     window.clearTimeout(refreshTimer.current)
     refreshSeq.current++
     setRefreshing(false)
-    const opts = NO_DETAIL_OPTIONS
+    const opts = NO_DIALOG_OPTIONS
     setCategory(DEFAULT_CATEGORY)
     // AI 修复替用户起草的说明（若有）：只预填，用户可改可删；源码勾选框照旧从不勾开始
     setNote(useDiagSendStore.getState().takePresetNote().slice(0, DEFAULT_NOTE_MAX))
@@ -183,12 +211,15 @@ export function DiagnosticsSendDialog({
     setPackageGone(false)
     const pj = currentProjectId()
     packagePj.current = pj
+    const dc = useDiagSendStore.getState().dataContext
+    dataCtxRef.current = dc && dc.pj === pj ? dc.ctx : null
+    setDataCtx(dataCtxRef.current)
     // 切项目进行中（`projectStore.switching`：从认领新 pj 到文档 / 轨迹 / 各 store 换代完成）：内存里
     // 还是旧项目的文档与轨迹，此刻备的包会是 A/B 混合包——不备，等 `switching` 落下去再来（下面的订阅）
     if (useProjectStore.getState().switching) return () => void (gen.current++)
-    void buildSendPayload(opts)
+    void buildSendPayload(pickBase(opts))
       // 延迟的备包绑定调度时抓到的项目：等待期间项目换了就丢弃，绝不对新项目备包；请求也显式写这个项目
-      .then((payload) => (gen.current === mine && currentProjectId() === pj ? prepareDiagSend(payload, opts, pj) : null))
+      .then((payload) => (gen.current === mine && currentProjectId() === pj ? prepareWith(payload, opts, pj, dataCtxRef.current) : null))
       .then((p) => {
         if (!p) return
         if (gen.current !== mine) {
@@ -282,8 +313,8 @@ export function DiagnosticsSendDialog({
       const pj = packagePj.current
       const current = () => gen.current === mineGen && refreshSeq.current === seq
       const run = (retried: boolean): void => {
-        void buildSendPayload(opts)
-          .then((payload) => (current() && currentProjectId() === pj ? prepareDiagSend(payload, opts, pj) : null))
+        void buildSendPayload(pickBase(opts))
+          .then((payload) => (current() && currentProjectId() === pj ? prepareWith(payload, opts, pj, dataCtxRef.current) : null))
           .then((p) => {
             // null = 备包前项目已换：epoch 会推进 gen，打开 effect 重跑并复位 refreshing，这里无需处理
             if (!p) return
@@ -323,7 +354,7 @@ export function DiagnosticsSendDialog({
     scheduleRefresh()
   }
 
-  const toggleOption = (key: keyof DetailOptions) => {
+  const toggleOption = (key: keyof DialogOptions) => {
     if (phase !== 'ready' && phase !== 'failed') return
     optionsRef.current = { ...optionsRef.current, [key]: !optionsRef.current[key] }
     setOptions(optionsRef.current)
@@ -388,7 +419,7 @@ export function DiagnosticsSendDialog({
 
   // 副标题一行：按**引擎确认的** options 选句（`prepared.options`，不是用户点的）：勾了额外内容就如实说「及你勾选的额外内容」；
   // 结果态（done）原地换成「已发送…」——替换这一行而不是新增行，页脚按钮不跳位（#797）。
-  const applied = EXTRA_KEYS.filter((k) => prepared?.options?.[k])
+  const applied = [...EXTRA_KEYS, ...ATTACH_KEYS].filter((k) => prepared?.options?.[k])
   const sentence = applied.length ? ds('sentenceExtras') : ds('sentence')
   const sending = phase === 'sending' || phase === 'cancelling'
   const replyShown = phase === 'done' && status?.reply_inbox === true
@@ -559,27 +590,35 @@ export function DiagnosticsSendDialog({
                 {allOptionsOn ? ds('extrasSelectNone') : ds('extrasSelectAll')}
               </Button>
             </div>
-            {EXTRA_KEYS.map((key) => (
-              <label key={key} className="flex items-start gap-2 text-sm text-ink">
-                <Checkbox
-                  checked={options[key]}
-                  disabled={!editable}
-                  onChange={() => toggleOption(key)}
-                  data-diag-send-extra={key}
-                  className="mt-0.5"
-                />
-                <span className="flex min-w-0 flex-col">
-                  <span>{ds(`extra.${key}`)}</span>
-                  {/* 隐私提示只在勾选后出现在该项下面：勾选那一刻正是需要知情的时候 */}
-                  {/* 脚本源码不出提示（用户 2026-11-04 裁决）；其余两项勾上才出 */}
-                  {options[key] && key !== 'source' && (
-                    <span className="type-caption" data-diag-send-extra-hint={key}>
-                      {ds(`extraHint.${key}`)}
-                    </span>
-                  )}
-                </span>
-              </label>
-            ))}
+            {[...EXTRA_KEYS, ...(dataCtx && prepared?.attach ? ATTACH_KEYS.filter((k) => (k === 'prepare_log' ? prepared.attach?.prepare_log : prepared.attach?.data_files !== 'none')) : [])].map((key) => {
+              // 数据文件超过 32 MB：该项显示为不可选，旁边一句说明（只有闭集状态，没有体积 / 路径）
+              const tooLarge = key === 'data_files' && prepared?.attach?.data_files === 'too_large'
+              return (
+                <label key={key} className="flex items-start gap-2 text-sm text-ink">
+                  <Checkbox
+                    checked={options[key]}
+                    disabled={!editable || tooLarge}
+                    onChange={() => toggleOption(key)}
+                    data-diag-send-extra={key}
+                    className="mt-0.5"
+                  />
+                  <span className="flex min-w-0 flex-col">
+                    <span>{ds(`extra.${key}`)}</span>
+                    {tooLarge && (
+                      <span className="type-caption" data-diag-send-extra-disabled={key}>
+                        {ds('dataFilesTooLarge')}
+                      </span>
+                    )}
+                    {/* 隐私提示只在勾选后出现在该项下面：勾选那一刻正是需要知情的时候；脚本源码不出提示（用户 2026-11-04 裁决） */}
+                    {options[key] && (HINT_KEYS as readonly string[]).includes(key) && (
+                      <span className="type-caption" data-diag-send-extra-hint={key}>
+                        {ds(`extraHint.${key}`)}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              )
+            })}
             {optionsLost && (
               <p className="type-caption text-warn-content" role="status" data-diag-send-options-lost>
                 {ds('optionsLost')}

@@ -1,6 +1,6 @@
 # ADR 0231：「从数据到图」的用户反馈闭环——匿名结果事件、诊断包一节、可选附上数据文件
 
-日期：2026-12-04 · 状态：**Proposed（草案；维护者 2026-12-04 对方向与三件待定事项已拍板，见「已拍板事项」；新文案各行尚未批准）**
+日期：2026-12-04 · 状态：**Proposed（草案；维护者 2026-12-04 对方向与三件待定事项已拍板，见「已拍板事项」；一期已合入（#2572），二期已实现（本地，待评审；见「二期实现」）；文案表第 1、2 行与二期第 4、4b、6、7 行已批准，其余各行尚未批准）**
 相关：[0118 诊断报告发送](0118-diagnostics-send-report.md)、[0134 同意书版本 3](0134-consent-version-3-export-result-and-error-summary.md)、
 [0178 数据出图 v2](0178-data-to-figure-v2.md)、[0215 模型写整理脚本](0215-data-figure-model-written-scripts.md)、
 [0221 修复 Agent 修订 §十三-7](0221-fix-agent-environment-repair.md)（`ai_fix_session` 并入匿名统计，本 ADR 的直接先例）、
@@ -234,8 +234,16 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 「全选 / 全不选」（`data-diag-send-extras-all`）**不得**把数据文件一并选上：数据文件是整份原样外发，必须逐次、单独勾选。建议全选只作用于原有三项。
 - 勾选后在该项下面出现风险短句与用途句（沿用 `extraHint.*` 的机制：勾上才显示，勾选那一刻正是需要知情的时候）。
 
-**附哪些文件**：当次尝试记录里的数据文件（项目相对路径，来自尝试记录），打包前重新核一遍：普通文件、不跟随符号链接、仍在项目文件夹内（或整理会话登记的来源范围内）、`sha256` 与尝试记录一致；任一不符则不附、清单里写明原因。
-包内用中性名 `table-1.<后缀>`（后缀只在闭集内），`index.json` 只记体积、`sha256`、文件类型类别，不记原文件名。
+**附哪些文件（二期取舍规则，已实现）**：**只附用户正在反馈的那一张表**——发送窗口必须从数据页的「反馈绘图问题」入口打开、带着明确的「项目 + 表」上下文，才提供这两项；从设置、右下角反馈卡、「联系作者」等没有表上下文的入口打开时两项都不出现（联系作者窗口不加这两项），绝不把内存里记录的多张表一起带走。
+上下文只是查内存里「来源登记」的键，路径取自引擎读表时的登记、不取自请求；打包前重新核对：普通文件、路径上（含上级目录）无符号链接、仍在项目文件夹内、体积与 `sha256` 和登记一致；任一不符 → 该选项**不出现**（不新写说明文字）。
+
+- 普通单表：附那一个文件。
+- 合画（多张表）：把参与的各表都附上（`table-1`、`table-2`…，同一工作簿只算一份），合计 ≤ 32 MiB；超过即不可选；任一份核对不符 = 整项不出现（不附半套）。
+- 读「AI 整理好的表」：附用户选的**原始来源文件**（`PreparedSource.source_rel` + `facts.source_sha256` / `source_bytes`，合计 ≤ 32 MiB，否则不可选）；整理出的表不单独附（脚本在「与 AI 的对话和整理脚本」那个选项里）。来源是整理会话登记的一个项目内普通文件，`sha256` 是它的原始字节哈希，身份可靠。
+- 「与 AI 的对话和整理脚本」只在内存里还有这张表对应的整理会话时出现。
+
+包内用中性名 `table-1.<后缀>`（后缀不在已知闭集 `TABLE_SUFFIXES` 内就用 `.bin`），`index.json` 只记体积、`sha256`、文件类型类别，**不记原文件名 / 路径 / 工作表名**。登记只在内存、绝不进默认一节（`detail-data-figure.json` 仍无文件名、路径、`sha256`，金丝雀用例钉住）。
+体积判据先比体积再哈希：合计 > 32 MiB 直接「不可选」，不读不哈希。备包后总量超预算：数据文件**整份移除**（`diagdetail.WHOLE_KINDS`，不留半份），界面沿用现有的「体积超过上限，已按优先级截短：…」与「附加内容太大，这次没能附上」两句，不新写句子。
 
 **大文件与 64 MiB 预算**：包上限 64 MiB（`diagsend.py:99`，以服务端 `upload.max_bytes` 为准，超限不保管不裁剪回 `too_large`）；已有「勾选项最先被截」的顺序（`docs/privacy.md:499-503`）。数据文件不能被默默截成半份（半份工作簿不可读），必须整份取舍。
 用户有 3.6 GB 的轨迹文件（`ai_data_figure.MAX_BYTES` 为 500 MiB，整理会话读文件不受该限，`ai_data_prepare.py` 说明「可能几个 GB」）。
@@ -279,12 +287,20 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 
 ### 二期：可选附上数据文件、附上与 AI 的对话和整理脚本 + 用途说明（依赖一期；需随 infra 已知文件名表一并更新，见下）
 
-- 改：`engine/diagdetail.py`（`OPTION_KEYS` / `DetailOptions` / `OPTION_KINDS` / `CONTAINERS` / `collect_data_files` / `collect_prepare_log`）、`engine/diagsend.py`（`ENTRY_KINDS`、预算与「整份取舍」）；`DiagnosticsSendDialog.tsx` 与 `ContactDialog.tsx` 的第四、第五项；
+- 改：`engine/diagdetail.py`（`OPTION_KEYS` / `DetailOptions` / `OPTION_KINDS` / `CONTAINERS` / `collect_data_files` / `collect_prepare_log`）、`engine/diagsend.py`（`ENTRY_KINDS`、预算与「整份取舍」）；`DiagnosticsSendDialog.tsx` 的第四、第五项（仅数据页入口打开时出现；`ContactDialog.tsx` 不加）；
   `dialogs.json` 的 `extra.data_files` / `extra.prepare_log` / `extraHint.*` / 过大说明；`docs/privacy.md` 保留期限与三处文字（见上）；官网隐私页同步。
 - 不变量：两项默认不勾、不记忆、不进「全选」；数据文件整份原样、不脱敏、不截半份；仅附当次尝试记录里的文件并重新核对身份；超 32 MiB 则不可选并说明；包内不带原文件名；界面写明用途与保留方式；数据文件不发给任何外部 AI 服务。
 - 看护用例：`tests/test_diagnostics_bundle.py`（勾选才附、默认不附、全选不含、符号链接 / 换文件 / 改过的文件不附、32 MiB 以上不可选、总量超预算整份移除并说明、容器名与条目数过 `ZIP_RULES`）、`DiagnosticsSendDialog.test.tsx` 与 `contact.test.tsx` 的五项对拍。
 - 是否需要部署：客户端与服务端接收逻辑**不需要改**；但新增顶层条目要登记 infra 诊断服务的已知文件名表（见「是否只在 ZIP 内」的更正）。**文案与隐私页必须先于发版得到维护者批准**（见文案表）。
 - 赶不上冻结的退路：整期顺延到首个小版本，一期不受影响。**若隐私文字来不及批，宁可整期不发**：不得在没写明用途与保留方式时上线勾选项。
+- **打开开关的前置条件（二期）**：自动分诊流程（`diag-triage`，在仓库之外）在把包交给任何 AI 会话之前，**必须先把 `optional-data.zip` 移到私有存储并从包里剔除**——否则「不发送给任何 AI 服务」不成立。该流程不在本仓库，本期不改；**在它落实之前不得翻开 `ai.data_figure.feedback`**（默认关，所以不影响现有用户）。
+
+### 二期实现（2026-12-04，本地实现，待评审）
+
+- 引擎：`engine/datafigattach.py`（内存来源登记 + 打包前核对）、`diagdetail`（`OPTION_KEYS` 五项、`CONTAINERS`、`PRIORITY` 16 / 17、`SHARE`、`collect_prepare_log` / `collect_data_files`、`WHOLE_KINDS` 整份取舍）、`diagsend.ENTRY_KINDS` 两行、`ai_data_propose._note_feedback` 登记、`app` 备包端点读请求体的 `data_context` 并在响应里回 `attach`。
+- bundle schema 20 → 21（新增顶层条目算升号；Python / TS / Rust `BUNDLE_SCHEMA` / golden 一起改，golden 的 `zip_base64` 取自 `cargo test shell_report` 的输出）。
+- 前端：`diagSendStore.openForData`（普通 `setOpen` / `openWithNote` / 关窗清掉上下文）、`DataFeedbackLink` 的 `dataContextOf`（与 `propose` 请求同形）、`DiagnosticsSendDialog` 的两项（不在「全选」里）。
+- 文案取维护者 2026-12-04 的批准稿，见下表。**发版前**还要：infra 已知文件名表加 `optional-data.zip` / `optional-prepare-log.zip` 并部署；官网隐私页同步 `docs/privacy.md` 的改动。
 
 ### 三期：匿名统计事件 + 升版 + 代理 + 文档（需部署，依赖维护者当面同意）
 
@@ -316,13 +332,13 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 | 1（已批准 2026-12-05） | 数据页入口按钮名（失败态与结果旁，行内文字按钮） | 反馈绘图问题（en-US：Report a plotting problem；画不出时说「这次出图」自相矛盾，新写法两种状态都成立） | 不出现「模型 / 提示词 / 执行器 / 会话」 |
 | 2（已批准 2026-12-05） | 发送确认框清单：默认一节的类别名（`kind.detail_data_figure`） | 数据出图的结果摘要（列名、各列的类型与统计、结果状态；不含单元格内容） | 同时写明不含单元格内容 |
 | 3 | 清单短名（`short.data_figure`） | 数据出图 | 与 `PRIORITY` 键同源 |
-| 4 | 勾选项名（`extra.data_files`） | 数据文件（原样附上，无法脱敏） | 与现有三项并列 |
-| 4b | 勾选项名（`extra.prepare_log`） | 附上与 AI 的对话和整理脚本 | 建议稿，待批；与 4 并列、默认不勾 |
-| 4c | 勾选后的风险句（`extraHint.prepare_log`） | 其中可能包含数据内容与你写过的话，脱敏不能保证抹净。 | 勾上才显示 |
-| 5 | 勾选后的风险句（`extraHint.data_files`） | 文件内容会原样发送，不做任何抹除；请勿勾选含个人信息的数据。 | 勾上才显示 |
-| 6 | 数据文件用途句（维护者要求写明用途；与 5 同处显示） | 维护者会把该文件长期保存在私有存储中，仅用于复现问题和不经 AI 的评测，不会公开，也不会发给任何外部 AI 服务；可来信要求删除。 | 保留期限已定为长期私有副本、可来信删除 |
-| 7 | 文件过大不可选（禁用态说明） | 该文件为 {size}，超过可附上的上限 {limit}，无法附上。 | 大小用现有格式化函数 |
-| 8 | 备包后数据文件被移除（总量超预算） | 报告体积超过上限，数据文件未附上。 | 不静默 |
+| 4（已批准 2026-12-04） | 勾选项名（`extra.data_files`）；清单短名 `short.data_files` 同 | 数据文件 | 与现有三项并列；清单行 `kind.detail_data_files`：「数据文件（你勾选了；将长期保存，仅用于复现问题与内部测试）」 |
+| 4b（已批准 2026-12-04） | 勾选项名（`extra.prepare_log`）；清单短名 `short.prepare_log` 同 | 与 AI 的对话和整理脚本 | 与 4 并列、默认不勾；清单行 `kind.detail_prepare_log`：「与 AI 的对话和整理脚本（你勾选了）」 |
+| 4c（**未采用 / 待定**） | 勾选后的风险句（`extraHint.prepare_log`） | 其中可能包含数据内容与你写过的话，脱敏不能保证抹净。 | 维护者未批准这句，二期**没有**加；该项勾上不出说明句 |
+| 5（**未采用 / 待定**） | 勾选后的风险句（`extraHint.data_files`） | 文件内容会原样发送，不做任何抹除；请勿勾选含个人信息的数据。 | 维护者未批准这句，二期**没有**加；勾上后显示的是第 6 行 |
+| 6（已批准 2026-12-04，**取代建议稿**） | 数据文件用途句（`extraHint.data_files`，勾上才显示在该项下面） | 所附数据文件将由维护者长期保存，仅用于复现问题与内部测试，不会公开，也不会发送给任何 AI 服务；可来信要求删除。 | 保留期限已定为长期私有副本、可来信删除 |
+| 7（已批准 2026-12-04，**取代建议稿**） | 文件过大不可选（`dataFilesTooLarge`，显示在禁用的选项旁） | 文件超过 32 MB，无法附上。 | 不带体积数字 |
+| 8（**未采用 / 待定**） | 备包后数据文件被移除（总量超预算） | 报告体积超过上限，数据文件未附上。 | 维护者未批准这句，二期**没有**加；实际沿用现有的「体积超过上限，已按优先级截短：数据文件。」与「附加内容太大，这次没能附上。」（两句都不是为数据文件新写的） |
 | 9 | 重新征求同意的增量说明（`reconsentDelta`） | 比上次多了一项：使用数据出图后，另发一条结果记录：数据文件的大致类型与规模（分档）、画成了哪一类图、是否画成及失败的原因代码。不含文件名、路径、列名、数据内容或你写的任何文字。 | 整句替换现有 `ai_fix_session` 那条（见事实核查 1） |
 | 10 | 匿名统计逐项说明（`sends.data_figure_result`） | 同 9 去掉「比上次多了一项：」 | 与 `telemetryDisclosure` 同源对 |
 | 11 | `docs/privacy.md` 英文：数据出图结果记录（Consent version 6） | If you use data-to-figure, one result record is also sent: the rough file type and size (in bands), which kind of figure was drawn, whether it succeeded, and a failure code. Never file names, paths, column names, data values, or anything you wrote. | 与 9 同义；官网同步 |
@@ -337,7 +353,7 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 ## 待维护者定的事项
 
 1. 私有副本的具体存放位置、复核周期；是否改 diag-triage skill（建议补一行「用户附上的数据文件与其片段不得进入公开仓库的任何测试夹具」）。
-2. 数据文件与「对话和整理脚本」两项是否同时出现在「联系作者」窗口（建议是，沿用同一份 `OPTION_KEYS`）。
+2. ~~数据文件与「对话和整理脚本」两项是否同时出现在「联系作者」窗口~~ 二期已定：**不出现**——联系作者窗口没有「项目 + 表」上下文，「只附用户正在反馈的那一张表」无从落实。
 3. `reconsentDelta` 只写最新一项这一既有行为是否接受（对停在更早版本的用户）。
 4. 三期若进 1.0：需当面同意的代理部署与回滚版本记录；若不进，首个小版本的升版合并规则（之后别的线要升版则合成一次）。
 5. 新增文案表各行的批准与修改；英文版与官网隐私页的同步时点。
