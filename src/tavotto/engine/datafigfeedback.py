@@ -250,7 +250,7 @@ def note_propose(
     prepared: bool = False,
     merged: bool = False,
 ) -> bool:
-    """`propose` 的返回处：记下这张表此刻的状态。返回「这是这张表第一次得到 nothing」（三期事件的去重判据；一期没人用）。"""
+    """`propose` 的返回处：记下这张表此刻的状态。返回「这是这张表第一次得到 nothing」（一期留的判据，目前没人读；三期匿名事件的去重在 `datafigsettle` 自己的内存表里，不依赖这份记录与它的开关）。"""
     if not enabled():
         return False
     kind = response.get("kind")

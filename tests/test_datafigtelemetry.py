@@ -15,6 +15,8 @@ import ast
 import io
 import json
 import re
+import shutil
+import tempfile
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -30,6 +32,7 @@ from tavotto.engine import (
     datafigfeedback as feedback,
     datafigsettle,
     datafigtelemetry as dft,
+    diagsend,
     onboardingstage,
     telemetry,
 )
@@ -41,6 +44,7 @@ from test_ai_data_prepare_api import (  # noqa: F401 - fixture
     use_model,
 )
 from test_ai_data_prepare_session import Counting
+from test_data_figure_feedback import _bundle_entries
 from tests.test_ai_data_propose import (  # noqa: F401 - fixture
     commit as commit_item,
     needs_worker,
@@ -84,6 +88,16 @@ def consent(box: list) -> None:
 def results(box: list) -> list[dict]:
     assert telemetry.flush(5.0)
     return [p for p in box if p["event"] == EVENT]
+
+
+@pytest.fixture
+def stage_dir():
+    """数据目录下引导舞台根里的一个真目录（测试进程的数据目录是会话级共享的，所以取唯一名、用完删）。"""
+    root = onboardingstage.stage_root()
+    root.mkdir(parents=True, exist_ok=True)
+    path = Path(tempfile.mkdtemp(prefix="zz9k-", dir=root))
+    yield path
+    shutil.rmtree(path, ignore_errors=True)
 
 
 @pytest.fixture
@@ -531,10 +545,11 @@ def test_the_hard_switch_beats_consent(sent, spy, tmp_path, monkeypatch):
     assert spy == [] and results(sent) == []
 
 
-def test_a_stage_copy_project_never_sends_or_records_and_a_normal_one_does(sent, spy, tmp_path):
+def test_a_stage_copy_project_never_sends_or_records_and_a_normal_one_does(
+    sent, spy, tmp_path, stage_dir
+):
     consent(sent)
-    stage = onboardingstage.stage_root() / "kinetics-zz9k"
-    stage.mkdir(parents=True)
+    stage = stage_dir
     assert onboardingstage.is_stage_path(stage)
     _fire_everything(str(stage), tmp_path)
     assert spy == [] and results(sent) == []
@@ -661,6 +676,48 @@ def test_commit_sends_one_event_and_a_deduped_resend_sends_none(project, sent, s
 
 
 @needs_worker
+def test_propose_and_commit_inside_a_real_stage_copy_send_nothing(project, sent, spy, stage_dir):
+    """引导舞台副本里走一遍 propose（画不出）→ 另一张表 propose → commit：用**真**的 `is_stage_path`（项目真的开在舞台根下），零调用。
+    对照：同样的流程在普通项目里发（见上面几条）；这里先在普通项目里跑一遍证明这条流程本身会发，再换到舞台副本。"""
+    m, client, figs, _state = project
+    consent(sent)
+    rows = [["group", "value_mV"]] + [
+        [g, round(2 + gi * 1.5 + k * 0.3, 3)] for gi, g in enumerate("abc") for k in range(6)
+    ]
+
+    def flow(root: Path, pj: str = "") -> None:
+        q = f"?pj={pj}" if pj else ""
+        put(root, "data/g.csv", rows)
+        put(root, "data/words.csv", [["a", "b"]] + [["x", "y"]] * 6)
+        words = client.post(
+            f"/api/ai/data-figure/propose{q}", json={"folder": "data", "table": "words.csv"}
+        ).get_json()
+        assert words["kind"] == "nothing"
+        body = client.post(
+            f"/api/ai/data-figure/propose{q}", json={"folder": "data", "table": "g.csv"}
+        ).get_json()
+        assert body["kind"] == "candidates", body
+        out = client.post(
+            f"/api/ai/data-figure/commit{q}",
+            json={"session": body["session"], "id": body["items"][0]["id"]},
+        ).get_json()
+        assert out["task"]["outcome"] == "completed", out
+
+    flow(figs)
+    assert [p["properties"]["outcome"] for p in results(sent)] == ["nothing", "drawn"]
+    sent.clear()
+    spy.clear()
+    stage = stage_dir
+    (stage / "tavotto_registry.json").write_text(
+        json.dumps({"version": 1, "scripts": {}}), encoding="utf-8"
+    )
+    assert onboardingstage.is_stage_path(stage)
+    opened = m.open_project(str(stage))
+    flow(stage, opened["id"])
+    assert spy == [] and results(sent) == []
+
+
+@needs_worker
 def test_a_commit_the_task_layer_reports_as_deduped_sends_nothing(project, sent, spy, monkeypatch):
     """`run_task` 回 `deduped`（同一请求号已有任务）的那一条出口：与首次提交同一个函数，但不发。"""
     _m, client, figs, _state = project
@@ -702,13 +759,30 @@ def _fail_a_prepare_session(client, monkeypatch):
     return out
 
 
-def test_a_failed_prepare_session_sends_one_event_without_the_feedback_switch(
-    api, sent, spy, monkeypatch
+@pytest.mark.parametrize("feedback_switch", [False, True])
+def test_a_failed_prepare_session_sends_one_event_whatever_the_feedback_switch_says(
+    api, sent, spy, monkeypatch, feedback_switch
 ):
-    """B 出口走真会话：整理失败落一条 `prepare_failed`；诊断包没有数据出图一节（开关关着），事件照发。"""
+    """B 出口走真会话：整理失败落一条 `prepare_failed`，**开关开不开都一样**；**发送包**里「数据出图」一节只在开关开着时才有
+    （导出包任何时候都没有，所以必须看发送包——开关打开的那一半是这条判据不空转的对照）。"""
     _m, client, figs, _state = api
     consent(sent)
-    assert feedback.enabled() is False
+    base = config.ai_settings
+    monkeypatch.setattr(
+        config,
+        "ai_settings",
+        lambda: {"data_figure": {**base()["data_figure"], "feedback": feedback_switch}},
+    )
+    for name in (
+        diagsend.ENV_ENABLE,
+        diagsend.ENV_HARD_OFF,
+        diagsend.ENV_ENDPOINT,
+        diagsend.ENV_DEV_LOOPBACK,
+    ):
+        monkeypatch.delenv(name, raising=False)
+    diagsend.reset_for_tests()
+    feedback.reset_for_tests()
+    assert feedback.enabled() is feedback_switch
     out = _fail_a_prepare_session(client, monkeypatch)
     (event,) = results(sent)
     props = event["properties"]
@@ -717,11 +791,13 @@ def test_a_failed_prepare_session_sends_one_event_without_the_feedback_switch(
     assert props["data_check"] == "none" and props["file_kind"] == "none"
     blob = _event_blob([event])
     assert out["sid"] not in blob and CANARY_WORDS not in blob and str(figs) not in blob
-    z = zipfile.ZipFile(io.BytesIO(client.post("/api/diagnostics/bundle", json={}).data))
-    assert "detail-data-figure.json" not in z.namelist()
+    entries = _bundle_entries(client)
+    assert ("detail-data-figure.json" in entries) is feedback_switch
     # 再读一次会话状态不会再发（不靠轮询）
     client.get(f"/api/ai/data-prepare/{out['sid']}")
     assert len(results(sent)) == 1
+    diagsend.reset_for_tests()
+    feedback.reset_for_tests()
 
 
 def test_a_failed_prepare_session_without_consent_sends_nothing(api, sent, spy, monkeypatch):
