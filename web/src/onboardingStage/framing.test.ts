@@ -131,45 +131,40 @@ describe('有目标之后，画布自行「适应」当场改回', () => {
   })
 })
 
-describe('eager：精修那几刻不等落定，画布一直在精修站的取景上（Lab 打包版：进站 177%、几秒后缩到 142%）', () => {
-  /** 同上：可视区左上角 (0,0)、宽随 `viewW` 变；世界外框 (100, 50) 起 400×300 的一张图 */
+describe('取景落定（每轮只写一次视口；精修那几刻 `stable`：连着两次量到同一个目标才报）', () => {
   const mount = () => {
     canvasDom({ stageW: () => useViewportStore.getState().viewW })
   }
-
   const region = () => ({ left: 0, right: useViewportStore.getState().viewW, top: 0, bottom: 600 })
   const target = () => frameTarget({ x: 100, y: 50, w: 400, h: 300 }, region())
   const zoom = () => useViewportStore.getState().zoom
+  const fake = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
 
-  it('挂上的下一帧就设上目标（不等 150 ms 落定）；可视区每变一次下一帧跟上；落定只回调、不再变', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  it('落定之前不写视口（不逐帧跟随）；可视区收窄途中也不写；安静后一次设到位，只写一次', () => {
+    fake()
     mount()
     useViewportStore.setState({ zoom: 1.77, panX: 0, panY: 0, viewW: 968, viewH: 600, fitted: true, tweening: false })
+    const writes: number[] = []
+    const unsub = useViewportStore.subscribe((st, prev) => {
+      if (st.zoom !== prev.zoom) writes.push(st.zoom)
+    })
     const done = vi.fn()
-    const off = frameWhenSettled(region, done, 150, { eager: true })
-    // 不等 150 ms：下一帧（DOM 排好那一帧）
-    vi.advanceTimersByTime(16)
-    expect(zoom()).toBeCloseTo(target().zoom)
-    expect(useViewportStore.getState().fitted).toBe(false)
-    // 右栏展开、可视区收窄：每一步当场跟上
+    const off = frameWhenSettled(region, done, 150, { stable: true })
     for (const w of [886, 731, 640, 628]) {
       useViewportStore.setState({ viewW: w })
       vi.advanceTimersByTime(16)
-      expect(zoom()).toBeCloseTo(target().zoom)
     }
-    const settledZoom = zoom()
-    const writes: number[] = []
-    const unsub = useViewportStore.subscribe((s) => writes.push(s.zoom))
-    vi.advanceTimersByTime(400) // eager：连着两次检查量到同一个目标才算落定
+    expect(writes).toEqual([])
+    vi.advanceTimersByTime(400) // 两轮检查
     expect(done).toHaveBeenCalledTimes(1)
-    expect(writes).toEqual([]) // 落定那次是复核：与此刻视口一致，不再写
-    expect(zoom()).toBe(settledZoom)
+    expect(writes).toHaveLength(1)
+    expect(zoom()).toBeCloseTo(target().zoom)
     unsub()
     off()
   })
 
-  it('不带 eager：仍是等落定后才设（其余几刻的老行为不变）', () => {
-    vi.useFakeTimers()
+  it('不带 stable：仍是安静一轮就设（其余几刻的老行为不变）', () => {
+    fake()
     mount()
     useViewportStore.setState({ zoom: 1.77, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
     const off = frameWhenSettled(region)
@@ -180,14 +175,13 @@ describe('eager：精修那几刻不等落定，画布一直在精修站的取�
   })
 
   it('复核：已有目标、新目标与视口差不到 1% 时不写视口；差得多时照设', () => {
-    vi.useFakeTimers()
+    fake()
     mount()
     useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
     let off = frameWhenSettled(region)
     vi.advanceTimersByTime(200)
     off()
     const want = target()
-    // 视口被挪了不到 1%（例如换源时的一点舍入）：复核不动它
     useViewportStore.setState({ zoom: want.zoom * 1.005, panX: want.panX + 1 })
     const before = { ...useViewportStore.getState() }
     off = frameWhenSettled(region)
@@ -195,7 +189,6 @@ describe('eager：精修那几刻不等落定，画布一直在精修站的取�
     off()
     expect(useViewportStore.getState().zoom).toBe(before.zoom)
     expect(useViewportStore.getState().panX).toBe(before.panX)
-    // 差得多：照设
     useViewportStore.setState({ zoom: want.zoom * 1.2 })
     off = frameWhenSettled(region)
     vi.advanceTimersByTime(200)
@@ -203,57 +196,57 @@ describe('eager：精修那几刻不等落定，画布一直在精修站的取�
     expect(zoom()).toBeCloseTo(want.zoom)
   })
 
-  it('图刚出现时右栏还没展开（可视区尺寸也还没变）：不把那一档当成落定，等右栏到位、连着两次量到同一个目标才报', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  it('stable：图刚出现时右栏还没展开（可视区尺寸也还没变）：不把整宽那一档当成落定、也不写视口；右栏到位、连着两次一致才设并报', () => {
+    fake()
     mount()
     useViewportStore.setState({ zoom: 1.77, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: true, tweening: false })
-    let right = 800 // 右栏还在屏外：可放图的那一段是整宽
+    let right = 800
     const done = vi.fn()
-    const off = frameWhenSettled(() => ({ left: 0, right, top: 0, bottom: 600 }), done, 150, { eager: true })
-    vi.advanceTimersByTime(160) // 第一次检查：量到整宽那一档，只记下、不报
+    const off = frameWhenSettled(() => ({ left: 0, right, top: 0, bottom: 600 }), done, 150, { stable: true })
+    vi.advanceTimersByTime(160)
     expect(done).not.toHaveBeenCalled()
+    expect(zoom()).toBe(1.77)
     right = 520 // 右栏滑进来（transform，可视区尺寸不变）
     vi.advanceTimersByTime(160)
-    expect(done).not.toHaveBeenCalled() // 和上一次不一样：再等一轮
+    expect(done).not.toHaveBeenCalled()
+    expect(zoom()).toBe(1.77)
     vi.advanceTimersByTime(160)
     expect(done).toHaveBeenCalledTimes(1)
     expect(zoom()).toBeCloseTo(frameTarget({ x: 100, y: 50, w: 400, h: 300 }, { left: 0, right: 520, top: 0, bottom: 600 }).zoom)
     off()
   })
 
-  it('DOM 比 store 晚一帧排好（WebView2）：逐帧跟随不振荡、不发散，收敛到目标；缩放始终在合理区间', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  it('DOM 比 store 晚一帧排好（WebView2）：世界外框按已排进 DOM 的世界层换算，设一次就到位，之后不再变', () => {
+    fake()
     useViewportStore.setState({ zoom: 1.59, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
     canvasDom({ stageW: () => 800, lag: true })
-    let right = 800
     const zooms: number[] = []
-    const unsub = useViewportStore.subscribe((st) => zooms.push(st.zoom))
-    const off = frameWhenSettled(() => ({ left: 0, right, top: 0, bottom: 600 }), undefined, 150, { eager: true })
-    // 右栏一帧帧滑进来（可视区尺寸不变），之后再看几秒（Lab：钉住的那几秒里逐帧取景）
-    for (let i = 0; i < 300; i++) {
-      if (right > 520) right -= 14
-      vi.advanceTimersByTime(16)
-    }
+    const unsub = useViewportStore.subscribe((st, prev) => {
+      if (st.zoom !== prev.zoom) zooms.push(st.zoom)
+    })
+    const off = frameWhenSettled(() => ({ left: 0, right: 520, top: 0, bottom: 600 }), undefined, 150, { stable: true })
+    for (let i = 0; i < 300; i++) vi.advanceTimersByTime(16)
+    // 可视区又变了一次（再落定一轮）：仍只按世界外框算，结果一样，不再写
+    useViewportStore.setState({ viewH: 601 })
+    for (let i = 0; i < 60; i++) vi.advanceTimersByTime(16)
     off()
     unsub()
-    const want = frameTarget({ x: 100, y: 50, w: 400, h: 300 }, { left: 0, right, top: 0, bottom: 600 })
-    expect(zooms.every((z) => z >= MIN_FRAME_ZOOM && z <= MAX_FRAME_ZOOM), zooms.join(' ')).toBe(true)
-    expect(useViewportStore.getState().zoom).toBeCloseTo(want.zoom, 2)
-    // 右栏只往一个方向动：目标缩放只该一路变小，不来回
-    const turns = zooms.slice(1).filter((z, i) => (i > 0 ? Math.sign(z - zooms[i]!) !== Math.sign(zooms[i]! - zooms[i - 1]!) : false)).length
-    expect(turns, zooms.map((z) => z.toFixed(3)).join(' ')).toBe(0)
+    const want = frameTarget({ x: 100, y: 50, w: 400, h: 300 }, { left: 0, right: 520, top: 0, bottom: 600 })
+    expect(zooms, zooms.join(' ')).toHaveLength(1)
+    expect(zooms[0]).toBeCloseTo(want.zoom, 6)
   })
 
-  it('算出来的缩放不在合理区间（量错了）：不设，视口留在原样', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] })
+  it('算出来的缩放不在合理区间（量错了）：不设，视口留在原样，也不报落定', () => {
+    fake()
     useViewportStore.setState({ zoom: 1.4, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
     canvasDom({ stageW: () => 800 })
     const done = vi.fn()
-    // 取景区域只剩 60px 宽：目标缩放 = (60 − 40) × 0.82 / 400 ≈ 4%
-    const off = frameWhenSettled(() => ({ left: 0, right: 60, top: 0, bottom: 600 }), done, 150, { eager: true })
+    const off = frameWhenSettled(() => ({ left: 0, right: 60, top: 0, bottom: 600 }), done, 150, { stable: true })
     vi.advanceTimersByTime(2000)
     off()
     expect(useViewportStore.getState().zoom).toBe(1.4)
     expect(done).not.toHaveBeenCalled()
+    expect(MIN_FRAME_ZOOM).toBe(0.25)
+    expect(MAX_FRAME_ZOOM).toBe(4)
   })
 })

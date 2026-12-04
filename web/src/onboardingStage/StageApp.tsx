@@ -75,7 +75,7 @@ const RECT_SELECTOR: Record<keyof StageRects, string> = {
 
 /** 精修之后、画布上仍是同一张图的几刻 */
 const LATER_MOMENTS: ReadonlySet<string> = new Set(['G', 'I', 'J'])
-/** 精修镜头的几刻（数据路 C / D / E、脚本路 S1–S3）：取景由舞台直接设成精修站的目标（`frameWhenSettled` 的 `eager`），不先「适应」 */
+/** 精修镜头的几刻（数据路 C / D / E、脚本路 S1–S3）：取景落定要连着两次量到同一个目标（`frameWhenSettled` 的 `stable`） */
 const REFINE_MOMENTS: ReadonlySet<string> = new Set(['C', 'D', 'E', 'S1', 'S2', 'S3'])
 /** 提前备副本的停顿：外层画法停在同一种上这么久才开（来回点画法时不一份份地开） */
 const WARM_DELAY_MS = 600
@@ -183,7 +183,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
       // 快照里的 AI 连接状态是新用户的；助手那一站起换回用户此刻真的连接状态（已读到的话当帧就换，不闪）
       if (cmd.realCaps && realCaps.current) useAiStore.setState({ caps: realCaps.current })
       // 快照不带视口（见 seed 的 LIVE_KEYS）：精修之后的几站什么都不做，镜头保持精修站的样子
-      // 精修那几刻：这里的「适应」只是右栏还没排好、量不到取景区域时的底；取景那段（下面的 effect，`eager`）一量得到就逐帧设成精修站的目标
+      // 精修那几刻：这里的「适应」只是落定之前的底（外层遮着舞台）；取景那段（下面的 effect，`stable`）落定后一次设成精修站的目标
       if (story && !keepView) fitStageNow()
       viewStory.current = story
       // 点中纵轴标题 / 图例都是在元素树里点的：焦点在树上，右栏不抢焦点、不出浮动格式条。舞台里没有那次点击，
@@ -228,7 +228,7 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     const left = cmd.refineLeft
     const moment = cmd.moment
     return frameWhenSettled(() => regionOf(left), () => postToParent({ type: STAGE_SETTLED, moment }), 150, {
-      eager: REFINE_MOMENTS.has(liveBase ?? moment),
+      stable: REFINE_MOMENTS.has(liveBase ?? moment),
     })
     // 不跟着 liveState 重来：换成副本的真引擎时画布上是同一张图、同一个世界外框，取景不用变（产品打开项目时的「适应」由
     // `holdFraming` 当场改回）；真有变化由下面那次复核按 1% 容差补上

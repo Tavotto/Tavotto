@@ -238,62 +238,70 @@ test('精修站接引擎那一拍：渲染慢时画布上一直是图（快照�
   expect([...new Set(gaps)], `出现过 ${gaps.length} 次`).toEqual([])
 })
 
-test('精修站从淡入起缩放不变：舞台按精修站的目标逐帧取景，不先停在「适应」那一档、几秒后再缩一下（引擎压慢、chromium 上 CPU 降速）', async ({ app, page, browserName }) => {
-  test.setTimeout(240_000)
-  await page.setViewportSize({ width: 1024, height: 688 })
-  // 舞台页每 20 ms 记一次缩放胶囊；外层记精修站舞台窗口淡入（不再是透明）的时刻。两边同一台机器的 Date.now()
-  await page.addInitScript(() => {
-    const w = window as unknown as { __z: [number, number, boolean][]; __vis: number | null }
-    if (location.search.includes('stage=1')) {
-      w.__z = []
-      setInterval(() => {
-        const z = (document.querySelector('[data-zoom-menu]')?.textContent ?? '').match(/(\d+)%/)?.[1]
-        if (z) w.__z.push([Date.now(), Number(z), !!document.querySelector('[data-stage-figure-hold]')])
-      }, 20)
-      return
-    }
-    w.__vis = null
-    setInterval(() => {
-      const win = document.querySelector<HTMLElement>('[data-story-window]')
-      const step = document.querySelector('[data-story-step]')?.getAttribute('data-story-step')
-      if (w.__vis == null && step === 'refine' && win && win.style.opacity !== '0') w.__vis = Date.now()
-    }, 10)
+for (const motion of ['no-preference', 'reduce'] as const) {
+  test.describe(`精修站露出之后取景不再变（${motion === 'reduce' ? '减少动态效果' : '普通动态'}）`, () => {
+    test.use({ contextOptions: { reducedMotion: motion } })
+
+    test('露出之后缩放与图宽都不再变（偏差 > 5% 的帧数为 0），缩放在 100%–200%（引擎压慢、chromium 上 CPU 降速 4 倍）', async ({ app, page, browserName }) => {
+      test.setTimeout(240_000)
+      await page.setViewportSize({ width: 1024, height: 688 })
+      // 舞台页每 20 ms 记一次缩放胶囊与画布上图的宽；外层记精修站舞台窗口露出（不再是透明）的时刻。两边同一台机器的 Date.now()。
+      // 减少动态效果下以前换站根本不遮舞台（Lab 打包版 Windows：系统关了动画，进站 177% → 142% 全程可见）
+      await page.addInitScript(() => {
+        const w = window as unknown as { __z: [number, number, number, boolean][]; __vis: number | null }
+        if (location.search.includes('stage=1')) {
+          w.__z = []
+          setInterval(() => {
+            const z = (document.querySelector('[data-zoom-menu]')?.textContent ?? '').match(/(\d+)%/)?.[1]
+            const fig = [...document.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => e.getBoundingClientRect().width).sort((a, b) => b - a)[0] ?? 0
+            if (z) w.__z.push([Date.now(), Number(z), Math.round(fig), !!document.querySelector('[data-stage-figure-hold]')])
+          }, 20)
+          return
+        }
+        w.__vis = null
+        setInterval(() => {
+          const win = document.querySelector<HTMLElement>('[data-story-window]')
+          const step = document.querySelector('[data-story-step]')?.getAttribute('data-story-step')
+          if (w.__vis == null && step === 'refine' && win && win.style.opacity !== '0') w.__vis = Date.now()
+        }, 10)
+      })
+      const a = await app({ noProject: true })
+      const slow = (ms: number) => (r: Route) => setTimeout(() => void r.continue().catch(() => undefined), ms)
+      await page.route('**/api/onboarding-stage/open', slow(1500))
+      // 引擎压慢 3 s：换源时钉住的那一帧要停好几秒
+      await page.route(/\/api\/(engine|runtime)\//, slow(3000))
+      await page.goto(a.baseURL)
+      await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
+      await page.locator('[data-story-option="data"]').click()
+      await advance(page) // → 出图
+      // 慢机器：进精修站那一段 CPU 降速 4 倍（只有 chromium 有 CDP 降速）。出图站不停留（副本还没备好就进精修）
+      const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
+      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+      await advance(page) // → 精修
+      const stage = page.frameLocator('iframe[src*="stage=1"]')
+      await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
+      await expect(stage.locator('[data-stage-figure-hold]')).toHaveCount(0, { timeout: 10_000 })
+      await page.waitForTimeout(1000)
+      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+      const vis = await page.evaluate(() => (window as unknown as { __vis: number | null }).__vis)
+      expect(vis, '精修站的舞台窗口露出了').not.toBeNull()
+      const frame = page.frames().find((f) => f.url().includes('stage=1'))!
+      const all = await frame.evaluate(() => (window as unknown as { __z: [number, number, number, boolean][] }).__z)
+      const after = all.filter(([t]) => t >= vis!)
+      expect(after.length).toBeGreaterThan(10)
+      const zs = after.map(([, z]) => z)
+      const ws = after.map(([, , w]) => w).filter((w) => w > 0)
+      const trail = `露出之后：缩放 ${[...new Set(zs)].join(' → ')}；图宽 ${[...new Set(ws)].join(' → ')}`
+      // 发散的兜底：任何时刻缩放都在 100%–200%（1024×688 下精修站是 14x%）
+      expect([...new Set(zs.filter((z) => z < 100 || z > 200))], trail).toEqual([])
+      // 露出之后不再变：缩放、图宽与最终值偏差超过 5% 的帧数为 0
+      const lastZ = zs.at(-1)!
+      const lastW = ws.at(-1)!
+      expect(zs.filter((z) => Math.abs(z - lastZ) > lastZ * 0.05).length, trail).toBe(0)
+      expect(ws.filter((w) => Math.abs(w - lastW) > lastW * 0.05).length, trail).toBe(0)
+    })
   })
-  const a = await app({ noProject: true })
-  const slow = (ms: number) => (r: Route) => setTimeout(() => void r.continue().catch(() => undefined), ms)
-  await page.route('**/api/onboarding-stage/open', slow(1500))
-  // 引擎压慢 3 s：换源时钉住的那一帧要停好几秒（Lab 真窗口里，取景就是在这几秒里逐帧振荡、发散到画布空了）
-  await page.route(/\/api\/(engine|runtime)\//, slow(3000))
-  await page.goto(a.baseURL)
-  await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
-  await page.locator('[data-story-option="data"]').click()
-  await advance(page) // → 出图
-  // 慢机器（Lab 打包版 Windows）：进精修站那一段 CPU 降速 4 倍——图刚出现时右栏还没展开，取景若把那一档当成落定，外层随即淡入、
-  // 紧接着再缩一次（只有 chromium 有 CDP 降速）
-  const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
-  await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 })
-  await advance(page) // → 精修
-  const stage = page.frameLocator('iframe[src*="stage=1"]')
-  // 副本的图画出来（纵轴标题是真引擎画的那一份）之后再看一会儿
-  await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
-  await expect(stage.locator('[data-stage-figure-hold]')).toHaveCount(0, { timeout: 10_000 })
-  await page.waitForTimeout(1000)
-  await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 1 })
-  const vis = await page.evaluate(() => (window as unknown as { __vis: number | null }).__vis)
-  expect(vis, '精修站的舞台窗口淡入了').not.toBeNull()
-  const frame = page.frames().find((f) => f.url().includes('stage=1'))!
-  const all = await frame.evaluate(() => (window as unknown as { __z: [number, number, boolean][] }).__z)
-  const zs = all.filter(([t]) => t >= vis!).map(([, z]) => z)
-  expect(zs.length).toBeGreaterThan(10)
-  // 钉住那一帧确实停了一阵（这条用例量的正是那几秒里的逐帧取景；淡入之后的那一段由下面的区间与不变判据管）
-  // （chromium 上 CPU 降速，钉住一定停得够久；webkit 上副本在出图站已预热好，钉住可能只有零点几秒，不在这里卡它）
-  if (browserName === 'chromium') expect(all.filter(([, , hold]) => hold).length, '钉住期间的取样数').toBeGreaterThan(10)
-  // 硬护栏：任何时刻缩放都在 100%–200%（1024×688 下精修站是 14x%）
-  expect([...new Set(zs.filter((z) => z < 100 || z > 200))], `淡入之后的缩放：${[...new Set(zs)].join(' → ')}`).toEqual([])
-  const last = zs.at(-1)!
-  // 读数是取整的百分比：容 2%（落定复核的容差是 1%，读数取整再多 1 档）
-  expect([...new Set(zs.filter((z) => Math.abs(z - last) > last * 0.02))], `淡入之后的缩放：${[...new Set(zs)].join(' → ')}`).toEqual([])
-})
+}
 
 test.describe('真实布局：1024×680 + 减少动态效果', () => {
   test.use({ viewport: { width: 1024, height: 680 }, contextOptions: { reducedMotion: 'reduce' } })

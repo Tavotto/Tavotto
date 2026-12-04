@@ -58,8 +58,6 @@ function apply(f: Frame): void {
 /** 复核的容差：新目标与此刻视口的缩放相差不到 1%、平移相差不到 2px，就当同一个取景、不再设（不产生肉眼可见的第二次变化） */
 export const RECHECK_ZOOM = 0.01
 export const RECHECK_PAN_PX = 2
-/** 逐帧跟随（`eager`）一轮里最多设这么多次视口；超过就停下逐帧、等安静期落定 */
-export const EAGER_MAX_WRITES = 24
 function sameFrame(a: Frame, b: { zoom: number; panX: number; panY: number }): boolean {
   return Math.abs(a.zoom - b.zoom) <= RECHECK_ZOOM * b.zoom && Math.abs(a.panX - b.panX) <= RECHECK_PAN_PX && Math.abs(a.panY - b.panY) <= RECHECK_PAN_PX
 }
@@ -97,42 +95,22 @@ function measureTarget(region: () => Box | null): Frame | null {
 
 /**
  * 等可视区尺寸停止变化（`quietMs` 内没有变化）后量一次、算一次、设上，然后回调 `done`。返回取消函数。
- * 量的是图此刻在屏幕上的外框，按此刻的视口换算回世界坐标（只量一次，不跟着动画追）。
+ * 量的是图此刻在屏幕上的外框，按已经排进 DOM 的世界层变换换算回世界坐标（`worldBox`；只量一次，不跟着动画追）。
+ * 每轮只写一次视口，不逐帧「量 → 设」（2026-12-04 Lab：逐帧跟随在 WebView2 上即使目标算对，中间值也一帧帧看得见）。
+ * 已有目标且新目标与此刻视口差不到 1%（`RECHECK_ZOOM` / `RECHECK_PAN_PX`）就不再写。
  *
- * `eager`（精修那几刻）：不等落定——一开始、以及可视区每变一次，都按此刻的几何当场设上目标：画布一直就在精修站的取景上，
- * 不先停在「适应」那一档、落定（或外层 1.6 s 兜底淡入）之后再缩一下（Lab 打包版 Windows 实测进站 177%、几秒后 142%）。
- * 落定那一次是复核：与此刻视口差不到 1%（`RECHECK_ZOOM` / `RECHECK_PAN_PX`）就不再设。
+ * `stable`（精修那几刻）：落定要求连着两次检查（相隔 `quietMs`）量到同一个目标，第一次只记下、不写视口不报。图刚出现的那一帧
+ * 右栏常常还没展开（只是还没开始动，可视区尺寸也还没变），量到的是「没有右栏」的宽区域；只看可视区尺寸安静，会把那一档当成落定、
+ * 报「放好了」，外层随即露出舞台，紧接着右栏展开再缩一次（Lab 打包版：露出时 177%，几百毫秒后 142%）。
  */
 export function frameWhenSettled(
   region: () => Box | null,
   done?: () => void,
   quietMs = 150,
-  opts: { eager?: boolean } = {},
+  opts: { stable?: boolean } = {},
 ): () => void {
   let timer = 0
-  let frame = 0
   let alive = true
-  // 落定之前每一帧都按这一帧排好的 DOM 量一次、跟上（右栏展开、镜头换段时可视区与右栏的外框一帧帧在变，store 里的可视区尺寸
-  // 不一定每帧都报；只在它变时量会落后，慢机器上外层 1.6 s 兜底淡入时正好露出落后的那一档）。落定（`settle`）之后停
-  let settled = false
-  // 护栏：逐帧跟随里连着设了这么多次还在变，就停下逐帧、只等安静期落定（正常的右栏展开一般几次就到位）
-  let eagerWrites = 0
-  const eagerly = () => {
-    if (!opts.eager || settled || eagerWrites >= EAGER_MAX_WRITES) return
-    cancelAnimationFrame(frame)
-    frame = requestAnimationFrame(() => {
-      if (!alive || settled) return
-      const f = measureTarget(region)
-      if (f && !sameFrame(f, useViewportStore.getState())) {
-        apply(f)
-        eagerWrites++
-      }
-      eagerly()
-    })
-  }
-  // `eager`：上一次落定检查量到的目标。落定要求连着两次检查（相隔 `quietMs`）量到同一个目标——图刚出现的那一帧右栏常常还没展开
-  // （只是还没开始动，可视区尺寸也还没变），这时量到的是「没有右栏」的宽区域；只看可视区尺寸安静，会把这一档当成落定、报「放好了」，
-  // 外层随即淡入，紧接着右栏展开再缩一次（Lab 打包版：淡入时 177%，几百毫秒后 142%）
   let candidate: Frame | null = null
   const settle = () => {
     window.clearTimeout(timer)
@@ -143,35 +121,26 @@ export function frameWhenSettled(
         settle()
         return
       }
-      if (opts.eager && !(candidate && sameFrame(f, candidate))) {
+      if (opts.stable && !(candidate && sameFrame(f, candidate))) {
         candidate = f
-        if (!sameFrame(f, useViewportStore.getState())) apply(f)
         settle()
         return
       }
       if (current === null || !sameFrame(f, useViewportStore.getState())) apply(f)
-      settled = true
-      cancelAnimationFrame(frame)
       done?.()
     }, quietMs)
   }
-  // 可视区尺寸每变一次重新计时（右栏展开、镜头换段时它会连续变化一阵）；`eager` 时当场先按此刻的几何设上
+  // 可视区尺寸每变一次重新计时（右栏展开、镜头换段时它会连续变化一阵）
   const off = useViewportStore.subscribe((st, prev) => {
     if (st.viewW !== prev.viewW || st.viewH !== prev.viewH) {
-      // 落定之后可视区又变了（慢机器上右栏晚一拍才展开）：重新逐帧跟上，直到再次落定
-      settled = false
       candidate = null
-      eagerWrites = 0
-      eagerly()
       settle()
     }
   })
-  eagerly()
   settle()
   return () => {
     alive = false
     window.clearTimeout(timer)
-    cancelAnimationFrame(frame)
     off()
   }
 }
