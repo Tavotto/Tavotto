@@ -427,6 +427,7 @@ order: 200
 - **节奏**（`lib/autosaveProject.ts` 是常量唯一出处）：本机槽位仍是停手 1 s（`flushAutosave(false, false)`，只写本机）；项目里的
   `layout.json` 停手 5 s、一直在改时最长 30 s（`documentStore.noteProjectEdit`）；手动保存 / 离开页面 / 切文档的冲刷顺带写。
   同一 id 排队合并时「要写项目」标记取并集（`diskWriter.schedule`），不被后来的 1 s 本机那笔吞掉。
+- **桌面退出前冲刷**（2026-12-04，ADR 0002「已知限制」修订）：⌘Q / 「文件 → 退出」时壳发 `tavotto:quit-requested`，`lib/quitGuard.ts` 调 `flushAutosaveBeforeQuit()`——只在有待写的（防抖或项目写入计时器在走、dirty、`hasUnsavedWork`）时取消防抖并冲刷，干净文档退出一个字节不写（不改写项目、不留本机副本）；不弹框、写不成也答 `done`。
 - **写给谁、基线是什么在发请求那一刻才问**（`projectWriteSpecFor`）：绑定的 `name` + 修订号；没有绑定 = 后端按清单 docId 找、找不到按画布名起名（`suggest_name`）。
   写成后由 `project_file` 回执建立 / 推进绑定，并保留排队后发生的编辑；旧后端才由 `afterProjectLayout` 兼容落账。**本机槽位是崩溃缓冲，不因写项目成功而删**（「标为已落盘」= 绑定的 `dirty:false` + 修订号）。
 - **绑定协调入口**：`lib/projectFileCoordinator` 按项目、文档、载入代次持有编辑轴与意图；`documentStore` 接四个既有 API，打开、恢复、手动保存和副本共用。
