@@ -760,6 +760,12 @@ class PrepareSessions:
                 if item["kind"] == "user":
                     item["dropped"] = True
 
+    def state_of(self, sid: object, scope: str) -> str:
+        """会话此刻的状态码（只读；不在 / 别的项目 / 已过期 = `SessionError`）。供反馈附件只在失败 / 取消态给对话记录用。"""
+        job = self._find(sid, scope)
+        with job.lock:
+            return job.state
+
     def transcript(self, sid: object, scope: str) -> dict:
         """对话记录（**只读**，只在内存里）：`{rev, items}`。`items` 每条 `{kind, round, …}`：
         `user`（`text` 用户的话；`default` 真 = 没写、用的默认要求）/ `step`（`code` ∈ `STEP_CODES`、`n` 次、`ok`）/

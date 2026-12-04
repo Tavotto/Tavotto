@@ -212,7 +212,7 @@ def _resolve(project: str, root: Path, scope: str, ctx_raw, keep_bytes: bool) ->
         return Attach()
     rec = _lookup(project, sig)
     if rec is None:
-        return Attach()
+        return _failed_prepare_only(ctx_raw, scope, root)
     out = Attach()
     if rec.get("prepare"):
         out.prepare_log, out.load_prepare = _prepare_source(str(rec["prepare"]), scope, root)
@@ -270,3 +270,26 @@ def _prepare_source(
         return {"transcript": talk, "script": script}
 
     return True, load
+
+
+def _failed_prepare_only(ctx_raw, scope: str, root: Path) -> Attach:
+    """整理**失败 / 被取消**的会话（还在内存里、属于本项目）：只给「与 AI 的对话和整理脚本」，不给数据文件。
+
+    登记里没有这个上下文（失败的会话从没走到出备选，没有登记过来源身份），所以只认 `{prepared: <会话号>}`（可带 `folder`）这一种形状；
+    会话号只作内存里会话表的键，**必须在本项目 scope 里、状态是 failed / cancelled**——成功态（ready / adopted / 在等回复）仍只走原有登记路径，不放宽。
+    会话号形状不对 / 查不到 / 别的项目 / 已过期 / 状态不对一律 `Attach()`，不区分原因、不抛。"""
+    from . import ai_data_prepare_session as ps, ai_data_propose as P
+
+    try:
+        if not isinstance(ctx_raw, dict) or not set(ctx_raw) <= {"folder", "prepared"}:
+            return Attach()
+        sid = P._text(ctx_raw.get("prepared"), "prepared", 128)
+        if sid is None or ps.SESSIONS.state_of(sid, scope) not in (
+            ps.STATE_FAILED,
+            ps.STATE_CANCELLED,
+        ):
+            return Attach()
+        ok, load = _prepare_source(sid, scope, root)
+    except Exception:  # noqa: BLE001 — 查不到就是没有
+        return Attach()
+    return Attach(prepare_log=ok, load_prepare=load)
