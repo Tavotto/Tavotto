@@ -421,6 +421,11 @@ export function DiagnosticsSendDialog({
   // 结果态（done）原地换成「已发送…」——替换这一行而不是新增行，页脚按钮不跳位（#797）。
   const applied = [...EXTRA_KEYS, ...ATTACH_KEYS].filter((k) => prepared?.options?.[k])
   const sentence = applied.length ? ds('sentenceExtras') : ds('sentence')
+  /** 此刻显示的附件项：有表上下文、且引擎说这一项能附（数据文件过大也显示，只是不可选） */
+  const attachShown: AttachKey[] =
+    dataCtx && prepared?.attach
+      ? ATTACH_KEYS.filter((k) => (k === 'prepare_log' ? prepared.attach?.prepare_log === true : prepared.attach?.data_files !== 'none'))
+      : []
   const sending = phase === 'sending' || phase === 'cancelling'
   const replyShown = phase === 'done' && status?.reply_inbox === true
   const editable = phase === 'ready' || phase === 'failed'
@@ -590,11 +595,16 @@ export function DiagnosticsSendDialog({
                 {allOptionsOn ? ds('extrasSelectNone') : ds('extrasSelectAll')}
               </Button>
             </div>
-            {[...EXTRA_KEYS, ...(dataCtx && prepared?.attach ? ATTACH_KEYS.filter((k) => (k === 'prepare_log' ? prepared.attach?.prepare_log : prepared.attach?.data_files !== 'none')) : [])].map((key) => {
+            {[...EXTRA_KEYS, ...attachShown].map((key) => {
+              const firstAttach = attachShown[0]
               // 数据文件超过 32 MB：该项显示为不可选，旁边一句说明（只有闭集状态，没有体积 / 路径）
               const tooLarge = key === 'data_files' && prepared?.attach?.data_files === 'too_large'
               return (
-                <label key={key} className="flex items-start gap-2 text-sm text-ink">
+                <label
+                  key={key}
+                  // 两个附件项不归「全选」管：第一项上方一条细线与前三项隔开
+                  className={`flex items-start gap-2 text-sm text-ink ${key === firstAttach ? 'mt-0.5 border-t border-border pt-2' : ''}`}
+                >
                   <Checkbox
                     checked={options[key]}
                     disabled={!editable || tooLarge}
@@ -603,7 +613,7 @@ export function DiagnosticsSendDialog({
                     className="mt-0.5"
                   />
                   <span className="flex min-w-0 flex-col">
-                    <span>{ds(`extra.${key}`)}</span>
+                    <span className={tooLarge ? 'text-ink-3' : undefined}>{ds(`extra.${key}`)}</span>
                     {tooLarge && (
                       <span className="type-caption" data-diag-send-extra-disabled={key}>
                         {ds('dataFilesTooLarge')}
