@@ -272,12 +272,17 @@ const step = document.querySelector('[data-story-step]')
 const zoom = doc && ((doc.querySelector('[data-zoom-menu]') || {}).textContent || '').match(/(\\d+)%/)
 const objs = doc ? [...doc.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => Math.round(e.getBoundingClientRect().width)).join('/') : ''
 const ins = doc && doc.querySelector('[data-inspector-panel]')
+const held = doc && doc.querySelector('[data-stage-figure-hold]')
+const widths = doc ? [...doc.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => e.getBoundingClientRect().width) : []
+// 用户看到的那张图的宽：钉住那一帧在时是它（大小只跟缩放走），否则是画布上最大的那个对象
+const seen = held ? held.getBoundingClientRect().width : (widths.length ? Math.max(...widths) : 0)
 return [
   'step=' + (step ? step.getAttribute('data-story-step') + (step.hasAttribute('data-entered') ? '*' : '') : '-'),
   'z=' + (zoom ? zoom[1] : '-'),
   'live=' + st.live,
   'shown=' + (win ? win.style.opacity !== '0' : '-'),
   'figW=' + objs,
+  'seenW=' + Math.round(seen),
   'insL=' + (ins ? Math.round(ins.getBoundingClientRect().left) : '-'),
   'hold=' + !!(doc && doc.querySelector('[data-stage-figure-hold]')),
 ].join(' ')
@@ -374,6 +379,10 @@ def _assert_no_change_after_shown(lines: list[str]) -> None:
         return int(m.group(1)) if m else None
 
     def fig_w(ln: str) -> int | None:
+        # 用户看到的那张图的宽（钉住那一帧在时是它）；旧轨迹没有这一项时退回画布上最大的那个对象
+        m = re.search(r"\bseenW=(\d+)", ln)
+        if m:
+            return int(m.group(1)) or None
         m = re.search(r"\bfigW=([\d/]+)", ln)
         return max(int(x) for x in m.group(1).split("/") if x) if m else None
 
