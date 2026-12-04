@@ -49,7 +49,9 @@ afterEach(() => {
 const clickLink = async () => {
   await act(async () => root.render(<DataFeedbackLink />))
   await act(async () => {})
-  await act(async () => document.querySelector<HTMLButtonElement>('[data-studio-feedback]')!.click())
+  const links = document.querySelectorAll<HTMLButtonElement>('[data-studio-feedback]')
+  expect(links.length).toBe(1)
+  await act(async () => links[0].click())
 }
 
 describe('dataContextOf：与 propose 请求同形', () => {
