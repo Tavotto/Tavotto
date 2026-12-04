@@ -242,19 +242,31 @@ for (const motion of ['no-preference', 'reduce'] as const) {
   test.describe(`精修站露出之后取景不再变（${motion === 'reduce' ? '减少动态效果' : '普通动态'}）`, () => {
     test.use({ contextOptions: { reducedMotion: motion } })
 
-    test('露出之后缩放与图宽都不再变（偏差 > 5% 的帧数为 0），缩放在 100%–200%（引擎压慢、chromium 上 CPU 降速 4 倍）', async ({ app, page, browserName }) => {
+    test('露出之后缩放与图宽都不再变（偏差 > 5% 的帧数为 0），缩放在 100%–200%（引擎压慢、chromium 上 CPU 降速 4 倍）', async ({ app, page, browserName }, testInfo) => {
       test.setTimeout(240_000)
       await page.setViewportSize({ width: 1024, height: 688 })
       // 舞台页每 20 ms 记一次缩放胶囊与画布上图的宽；外层记精修站舞台窗口露出（不再是透明）的时刻。两边同一台机器的 Date.now()。
       // 减少动态效果下以前换站根本不遮舞台（Lab 打包版 Windows：系统关了动画，进站 177% → 142% 全程可见）
       await page.addInitScript(() => {
-        const w = window as unknown as { __z: [number, number, number, boolean][]; __vis: number | null }
+        const w = window as unknown as { __z: [number, number, number, boolean][]; __detail: string[]; __vis: number | null }
         if (location.search.includes('stage=1')) {
           w.__z = []
+          w.__detail = []
+          let last = ''
           setInterval(() => {
             const z = (document.querySelector('[data-zoom-menu]')?.textContent ?? '').match(/(\d+)%/)?.[1]
-            const fig = [...document.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => e.getBoundingClientRect().width).sort((a, b) => b - a)[0] ?? 0
-            if (z) w.__z.push([Date.now(), Number(z), Math.round(fig), !!document.querySelector('[data-stage-figure-hold]')])
+            const objs = [...document.querySelectorAll<HTMLElement>('[data-canvas-stage] [data-object-id]')]
+            const fig = objs.map((e) => e.getBoundingClientRect().width).sort((a, b) => b - a)[0] ?? 0
+            const hold = document.querySelector<HTMLElement>('[data-stage-figure-hold]')
+            if (z) w.__z.push([Date.now(), Number(z), Math.round(fig), !!hold])
+            // 失败时的逐帧明细：世界层变换、每个对象（id、外框、显示状态）、钉住那一帧的外框
+            const line = [
+              `z=${z ?? '-'}`,
+              `world=${document.querySelector<HTMLElement>('[data-world-transform]')?.style.transform ?? '-'}`,
+              `objs=${objs.map((e) => { const r = e.getBoundingClientRect(); return `${e.getAttribute('data-object-id')}:${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}:${e.querySelector('[data-display]')?.getAttribute('data-display') ?? '-'}` }).join(' ')}`,
+              `hold=${hold ? (() => { const r = hold.getBoundingClientRect(); return `${Math.round(r.left)},${Math.round(r.top)},${Math.round(r.width)}x${Math.round(r.height)}` })() : '-'}`,
+            ].join(' ')
+            if (line !== last) { w.__detail.push(`${Date.now()} ${line}`); last = line }
           }, 20)
           return
         }
@@ -278,6 +290,14 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
       await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 })
       await advance(page) // → 精修
+      // 露出之后约 2 s 内每 150 ms 截一张整页（只在失败时附上，分清「真的看得见的变化」与「量到了别的东西」）
+      const shots: { at: number; png: Buffer }[] = []
+      for (let i = 0; i < 400 && shots.length < 14; i++) {
+        const vis0 = await page.evaluate(() => (window as unknown as { __vis: number | null }).__vis)
+        if (vis0 != null) shots.push({ at: Date.now() - vis0, png: await page.screenshot() })
+        else await page.waitForTimeout(20)
+        if (shots.length) await page.waitForTimeout(150)
+      }
       const stage = page.frameLocator('iframe[src*="stage=1"]')
       await expect(stage.locator('[data-canvas-stage] g[id="axes_0.ylabel"]')).toBeVisible({ timeout: 120_000 })
       await expect(stage.locator('[data-stage-figure-hold]')).toHaveCount(0, { timeout: 10_000 })
@@ -297,6 +317,16 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       // 露出之后不再变：缩放、图宽与最终值偏差超过 5% 的帧数为 0
       const lastZ = zs.at(-1)!
       const lastW = ws.at(-1)!
+      const drift = zs.filter((z) => Math.abs(z - lastZ) > lastZ * 0.05).length + ws.filter((w) => Math.abs(w - lastW) > lastW * 0.05).length
+      if (drift) {
+        const detail = await frame.evaluate(() => (window as unknown as { __detail: string[] }).__detail)
+        await testInfo.attach('露出前后的逐帧明细.txt', {
+          body: detail.map((l) => { const t = Number(l.split(' ')[0]); return `${t - vis!}ms ${l.slice(l.indexOf(' ') + 1)}` }).join('\n'),
+          contentType: 'text/plain',
+        })
+        for (const s of shots) await testInfo.attach(`露出后 ${s.at}ms.png`, { body: s.png, contentType: 'image/png' })
+        console.log(`[精修站露出之后取景] ${trail}\n` + detail.slice(-80).map((l) => { const t = Number(l.split(' ')[0]); return `  ${t - vis!}ms ${l.slice(l.indexOf(' ') + 1)}` }).join('\n'))
+      }
       expect(zs.filter((z) => Math.abs(z - lastZ) > lastZ * 0.05).length, trail).toBe(0)
       expect(ws.filter((w) => Math.abs(w - lastW) > lastW * 0.05).length, trail).toBe(0)
     })
