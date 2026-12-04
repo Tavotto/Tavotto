@@ -518,6 +518,7 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
 - **发送包 manifest** 的 `detail_options` 多两键；schema 20 → 21（新增顶层条目算升号：`diagnostics.BUNDLE_SCHEMA_VERSION`、`web/src/diagnostics/types.ts`、`src-tauri/src/shell_report.rs` 的 `BUNDLE_SCHEMA`、`tests/golden/diag_shell_report.json`〔`zip_base64` 取 `cargo test shell_report` 的输出〕一起改）。
 - **infra 已知文件名表要先加两行并部署**（`optional-data.zip`、`optional-prepare-log.zip`；否则发版门禁 `scripts/ci/diag_contract.py` 拦、线上包被打 `unknown_entry`）。
 - **自动分诊的前置条件**：`diag-triage`（仓库之外）在把包交给任何 AI 会话之前，必须先把 `optional-data.zip` 移到私有存储并从包里剔除——否则「不发送给任何 AI 服务」不成立。**这一条未落实之前，不得翻开 `ai.data_figure.feedback`。**
+- **整理失败 / 取消的会话（二期后续二）**：登记里没有这张表时，`datafigattach._failed_prepare_only` 只认 `{prepared: 会话号}` 形状，按内存会话表核对「本项目 scope + 状态 failed / cancelled」（`SESSIONS.state_of`），只给 `prepare_log`；数据文件一律 `none`；成功态仍只走登记路径，不放宽；任何不符都是空 `Attach()`，不区分原因、不抛。看护 `tests/test_data_figure_feedback_failed_prepare.py`。
 - 看护：`tests/test_data_figure_feedback_attach.py`（勾选才附、默认不附、全选不含、开关关着 / 无上下文 / 别的表不出现、符号链接 / 上级目录是链接 / 换内容同体积 / 变大 / 删除 / 登记指向项目外 → 不出现、超 32 MiB 不可选且不被哈希、合画附全或全不附、xlsx 真文件、包内无原文件名 / 路径 / 工作表名、默认一节金丝雀、整份移除不留半份、用户原文件字节与 mtime 不变）。
 
 ## 联系作者（ADR 0145；1.0 纪律下待维护者豁免的新能力）

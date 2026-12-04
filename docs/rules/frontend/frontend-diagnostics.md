@@ -125,6 +125,7 @@ order: 170
 - 两项在 `ATTACH_KEYS`，**不在 `EXTRA_KEYS`**：「全选 / 全不选」只管原来的三项；默认不勾、不记忆。`NO_DETAIL_OPTIONS` 与 `buildSendPayload` 的 `detail_options` 仍是三键（联系作者窗口不加这两项：它没有表上下文，也就没有可附的东西）。
 - 显示由引擎回的 `attach` 决定：`prepare_log` 为真才出「与 AI 的对话和整理脚本」；`data_files` 为 `ok` 出「数据文件」、`too_large` 出但**不可选**并在旁边写「文件超过 32 MB，无法附上。」（`dataFilesTooLarge`）、`none` 不出。勾上「数据文件」才在其下出说明句（`extraHint.data_files`）；「与 AI 的对话和整理脚本」勾上不出说明句。两项都计入 `applied`（副标题随之换成「及你勾选的额外内容」）。
 - `optionsLost`（「附加内容太大，这次没能附上」）对这两项只在**该类出现在 `prepared.truncated` 里**（被体积上限整份移除）时才说；核对没过 / 整理会话已不在时那一项直接消失、不出句子。
+- 整理失败 / 取消（`PrepareSess.state` 为 failed / cancelled）的**最新一轮**块，标题行最右（`TaskChecklist.titleAside`，折叠按钮之外）有「反馈绘图问题」，上下文 `{ prepared: 会话号 }`（`DataFeedbackLink` 的 `context`）；整理在跑 / 成功 / 后来某轮没成而会话仍是整理好时不出现。看护 `prepareThreadFeedback.test.tsx`。
 - 整份取舍的类别被移除（`truncated` 条目带 `whole: true`）**不进**「体积超过上限，已按优先级截短：…」那一行（`shortened` 只取没有 `whole` 的条目；都没有则整行不渲染），那件事只由 `optionsLost` 说；不新增文案。看护 `DiagnosticsSendDialogWholeCut.test.tsx`。
 - 清单：`kind.detail_prepare_log` =「与 AI 的对话和整理脚本（你勾选了）」、`kind.detail_data_files` =「数据文件（你勾选了；将长期保存，仅用于复现问题与内部测试）」；`short.*` 直接用两个选项名。文案是维护者 2026-12-04 逐字批准的原文，不得改。
 - 看护：`settings/DiagnosticsSendDialogAttach.test.tsx`、`datastudio/dataFeedbackLinkContext.test.tsx`；`DiagnosticsSendDialog.test.tsx` 读 Python 源码对拍 `OPTION_KEYS`（五项）/ `PRIORITY`（十八类）。

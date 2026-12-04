@@ -301,6 +301,7 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - bundle schema 20 → 21（新增顶层条目算升号；Python / TS / Rust `BUNDLE_SCHEMA` / golden 一起改，golden 的 `zip_base64` 取自 `cargo test shell_report` 的输出）。
 - 前端：`diagSendStore.openForData`（普通 `setOpen` / `openWithNote` / 关窗清掉上下文）、`DataFeedbackLink` 的 `dataContextOf`（与 `propose` 请求同形）、`DiagnosticsSendDialog` 的两项（不在「全选」里）。
 - 二期后续一（维护者 2026-12-04「按推荐」）：整份取舍的类别被移除时，「已按优先级截短：…」不再列它——`diagdetail.fit` 给 `WHOLE_KINDS` 的 `truncated` 条目带 `whole: true`（旧字段与 manifest 如实记录不变，`diagsend.inspect_bundle` 原样带到备包摘要，不动 bundle schema），界面只用没有 `whole` 的条目拼那一行、都没有则整行不出现；整份移除只由「附加内容太大，这次没能附上」表达。不新增、不修改文案。看护 `tests/test_data_figure_feedback_whole_cut.py`、`DiagnosticsSendDialogWholeCut.test.tsx`。
+- 二期后续二（维护者 2026-12-04「三件事都按建议」；入口位置待维护者看真页面后定，做成容易挪走的小改动）：整理**失败 / 被取消**后也能附「与 AI 的对话和整理脚本」。入口：`PrepareThread` 里最新一轮（会话状态为 failed / cancelled）的标题行最右，复用 `DataFeedbackLink`（`context={{ prepared: 会话号 }}`）与现有文案，经 `TaskChecklist` 的 `titleAside`（折叠按钮之外，不换行、不撑高）；开关关着 / 整理在跑 / 成功 / 后来某轮没成而会话仍是整理好时不出现。引擎：`datafigattach._resolve` 在登记里查不到时走 `_failed_prepare_only`——只认 `{prepared: 会话号}`（可带 `folder`），按内存会话表（`SESSIONS.state_of`，本项目 scope）核对状态必须是 failed / cancelled，只给 `prepare_log`（没有脚本就只带对话），**数据文件不出现**（失败的会话没有登记过来源身份）；形状不对 / 查不到 / 别的项目 / 已过期 / 状态不对一律「没有」，不区分原因。规则与 #2578 相同：默认不勾、不进全选、受开关控制、只在数据页入口、过脱敏。看护 `tests/test_data_figure_feedback_failed_prepare.py`、`prepareThreadFeedback.test.tsx`。
 - 文案取维护者 2026-12-04 的批准稿，见下表。**发版前**还要：infra 已知文件名表加 `optional-data.zip` / `optional-prepare-log.zip` 并部署；官网隐私页同步 `docs/privacy.md` 的改动。
 
 ### 三期：匿名统计事件 + 升版 + 代理 + 文档（需部署，依赖维护者当面同意）
