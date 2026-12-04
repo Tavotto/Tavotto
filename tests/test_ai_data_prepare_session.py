@@ -581,12 +581,11 @@ def test_the_real_python_and_model_seams_fail_with_stable_codes(root, monkeypatc
 
 
 # --------------------------------------------------------------------------- 开关 / 连接
-def test_the_sub_switch_and_the_master_switch_must_both_be_on(root, monkeypatch):
+def test_the_sub_switch_explicit_false_refuses_start(root, monkeypatch):
+    # 2026-12-04 起缺省为开：只有显式 False 关；非布尔值取缺省（与总开关同口径，见 test_ai_data_prepare_default_on.py）
     for cfg in (
-        {"taf": {"enabled": True}},
-        {"taf": {"enabled": True}, "data_figure": {"prepare": "true"}},
-        {"taf": {"enabled": True, "prepare": True}},
-        {"taf": {"enabled": True}, "data_figure": {"prepare": 1}},
+        {"data_figure": {"prepare": False}},
+        {"taf": {"enabled": True}, "data_figure": {"prepare": False}},
     ):
         monkeypatch.setattr(config, "ai_settings", lambda cfg=cfg: cfg)
         with pytest.raises(ps.SessionError) as e:

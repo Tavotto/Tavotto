@@ -1189,7 +1189,7 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
   另一侧出页也被放过（#2201、#2220、#2254，六条 P1）；2026-11-28 「框住子图的外框」只比外框就豁免子图文字遮挡，评审报 P1（#2336）。
   看护 `tests/test_vectorcheck.py`、`tests/test_vector_edit_style_check.py`。
 
-## 数据准备（`data_prepare`，ADR 0215 第一期·后端内核 + 接线第 1 期会话层 / 接口，默认关、无界面入口）
+## 数据准备（`data_prepare`，ADR 0215 第一期·后端内核 + 接线第 1 期会话层 / 接口；子开关 2026-12-04 起默认开、显式 `false` 才关）
 
 - **文件**：`engine/ai_data_prepare.py`（候选、`PrepareAdapter` / `PrepareExecutor`、契约核对 `Checker`、`candidate_table`、`adopt`）、`engine/agent_runner/prepare_tools.py`（工具集，导入即登记进 `TOOLSETS`）。
   `trial.run_python` 多两个参数：`read_allow`（进程内读白名单）与 `tamper`（闭集 `full` 默认 = 实验现状 / `stdlib` 数据准备用：只收窄 `namedtuple` 的 `__defaults__` 赋值与试跑目录内的文件夹打开，gc 与 `__code__` 照拦；没有全关，见模块说明「防篡改的收窄」）；`trial.scratch_dir` 是公开的专用试跑目录。
@@ -1204,7 +1204,7 @@ Windows 的路径 stat 与句柄 fstat 可能给 ctime 不同含义，只在同�
 - **给界面的三处只读能力（接线第 3 期后端，ADR 0215 同名一节有全文）**：能力接口 `data_prepare_available`（布尔：两道开关 + `pick_connection()` 有内置循环能用的连接，异常 = false，总开关与 `_data_prepare_gate` 共用 `_data_prepare_master_enabled`）；`GET /api/ai/data-prepare/<sid>/script`（`ready` / `adopted` 只读看准备脚本原文，不跟随链接、核 sha256 与 `SCRIPT_MAX_BYTES`，不执行 / 不落盘 / 不进日志遥测，不新增码）；`GET /api/ai/data-prepare?data=…`（`{session: public | null}`，只查进程内会话表、`data` 不碰文件系统，重启后找不回）。看护 `tests/test_ai_data_prepare_readonly.py`。
 - **会话层与接口（接线第 1 期，`engine/ai_data_prepare_session.py`、`app.py` 的 `/api/ai/data-prepare/*`；ADR 0215「接线第 1 期」一节有全文）**：
   **两个开关都要显式 true**：总开关（现读 `engine_ai_figure_edit.enabled()`，只在 `app._data_prepare_gate` 一处；#2422 合入后与 `/api/ai/data-*` 一起改成 `ai_data_gate.enabled()`）
-  与子开关 `ai.data_figure.prepare`（`prepare_enabled()`，默认关；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，
+  与子开关 `ai.data_figure.prepare`（`prepare_enabled()`，**默认开、显式 `false` 才关**，非布尔值取缺省，与 `ai_data_gate.enabled()` 同口径，ADR 0215 2026-12-04 修订；模型写的代码能不能执行有独立的闸）。端点：`POST start` / `GET <sid>` / `POST <sid>/cancel|continue|adopt|discard`，
   会话鉴权照常、sid 校验格式并按项目隔离（别的项目 = 404 `prepare_not_found`）。轮询只给闭集码与整数（状态、阶段、轮次、预算 `[已用, 上限]`、结果行数 / 列数），**不含文件内容、列名、路径、用户的话、模型的话、脚本输出**；
   列名与表路径只经 `roles()` / `table_path()` 给后面的接线代码。数据文件只认**发现遍历实际列出的项**（`discover.walk_files`，后缀不限：认不得的格式正是用处），凭据形状仍由 `create_candidate` 的 `ReadScope` 拒绝。
   连接只用内置循环能用的 Key / 账号登录连接，尊重「读懂数据」选的 AI（关了 / 指定了用不了 = 没有，绝不换别家；订阅 CLI 连接本期当不可用）。用户的话不进任务历史库（`user_intent` 是占位）、日志、遥测。

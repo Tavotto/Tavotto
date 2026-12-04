@@ -5,7 +5,7 @@
 * 什么都不配：v2 只读接口放行；v1 表单（`POST /api/ai/data-figure`）与 `ai_bridge._taf_enabled()` 仍是关的；
 * 显式 `ai.data_figure.enabled=false`：v2 接口回 404 `taf_disabled`；
 * 「让 AI 整理数据」的总闸读的是 `ai.data_figure.enabled` 而不是旧开关 `ai.taf.enabled`（issue #2443），
-  且仍另需子开关 `ai.data_figure.prepare` 显式为 true（默认关）。
+  且仍另需子开关 `ai.data_figure.prepare`（2026-12-04 起缺省为开，显式 false 才关；默认值见 test_ai_data_prepare_default_on.py）。
 """
 
 from __future__ import annotations
@@ -78,12 +78,12 @@ def test_prepare_available_is_true_with_a_connection_and_without_the_old_switch(
     assert caps["data_prepare_available"] is True and caps["taf_enabled"] is False
 
 
-def test_prepare_sub_switch_unset_is_still_prepare_disabled(cfg):
+def test_prepare_sub_switch_explicit_false_is_prepare_disabled(cfg):
     client, box = cfg
-    box["ai"] = {"data_figure": {"enabled": True}}
+    box["ai"] = {"data_figure": {"enabled": True, "prepare": False}}
     r = post(client, START, BODY)
     assert r.status_code == 404 and r.get_json()["code"] == "prepare_disabled"
-    box["ai"] = {}
+    box["ai"] = {"data_figure": {"prepare": False}}
     r = post(client, START, BODY)
     assert r.status_code == 404 and r.get_json()["code"] == "prepare_disabled"
 
@@ -96,11 +96,11 @@ def test_prepare_with_data_figure_explicitly_off_is_taf_disabled(cfg):
     assert _caps(client)["data_prepare_available"] is False
 
 
-# --------------------------------------------------------------------------- 4. 默认状态下子开关没开
-def test_default_state_prepare_is_unavailable_and_the_connection_is_not_probed(cfg, monkeypatch):
+# --------------------------------------------------------------------------- 4. 子开关显式关着时不探测连接
+def test_explicit_false_prepare_is_unavailable_and_the_connection_is_not_probed(cfg, monkeypatch):
     client, box = cfg
     probed = []
     monkeypatch.setattr(ps, "pick_connection", lambda: probed.append(1) or {"kind": "key"})
-    assert box["ai"] == {}
+    box["ai"] = {"data_figure": {"prepare": False}}
     assert _caps(client)["data_prepare_available"] is False
     assert probed == []
