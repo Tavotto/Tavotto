@@ -12,6 +12,11 @@ import json
 
 import pytest
 
+from tavotto.engine import (
+    ai_data_prepare_session as ps,
+    config,
+    datafigattach as A,
+)
 from test_ai_data_prepare import call, turn
 from test_ai_data_prepare_api import (  # noqa: F401 - fixture
     _adapter_registration_is_cleaned,
@@ -26,12 +31,6 @@ from test_data_figure_feedback_attach import (  # noqa: F401 - fixture
     _find,
     _prepare,
     on,
-)
-
-from tavotto.engine import (
-    ai_data_prepare_session as ps,
-    config,
-    datafigattach as A,
 )
 
 LOG = "optional-prepare-log.zip"
