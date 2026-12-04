@@ -372,6 +372,12 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 
 **不变**：模型写的代码的执行护栏（写入绊线、禁起进程、读白名单、断网、系统沙盒、预算 / 轮数 / 核对）、「整理此刻可用」的连接条件（`pick_connection()`：只有 Key / 账号登录连接，订阅连接不算；探测异常 = 不可用）、两句隐私原文与外发范围、遥测、`ai.data_figure.feedback` 与其它开关的默认值、全部判据与评测样例。显式 `false` 时回 404 `prepare_disabled`、`data_prepare_available` 为 `false` 且不探测连接，行为与此前「关」逐字相同。
 
-**未验证**：Windows 上默认打开后的整理（没有系统沙盒，见「已知盲区」）未在真机跑过。**隐私提示的位置**未改：已批的 `dataFigureV2.privacy.send` 仍收在输入框下方折叠的「发送给 AI 的内容」入口里（见 2026-12-01 修订），默认打开后用户看到输入框即可发送，不展开入口也能发出去——是否要在首次使用前强制看到，待维护者定，本修订不动界面。
+**未验证**：Windows 上默认打开后的整理（没有系统沙盒，见「已知盲区」）未在真机跑过。
 
-**测试**：`tests/test_ai_data_prepare_default_on.py`（不设置 = 开；显式 `false` = 关；非布尔值取缺省；总开关关着不可用；连接条件不变）；原先靠「不设置 = 关」的用例改为显式 `false`。
+**默认开的配套条件：隐私说明第一次自动展开**（维护者 2026-12-04 选「A」）。默认打开后，用户有 Key / 账号登录连接就能看到整理输入框并直接发送；而已批的说明收在折叠的「发送给 AI 的内容」入口里，不展开也发得出去。所以：这台机器上第一次看到整理输入框时，`PrivacyNote` 默认**展开**；成功发出一次整理要求、或手动收起之后，以后默认折叠（与此前一样）。记法照 `UnderstandingNotice` 的同一机制（`web/src/store/prepareNoticeStore.ts`，本机 `localStorage` 键 `tavotto.data-prepare-notice`，只记 0 / 1、不含用户数据、本机级不随换项目清）；读不到或抛错按「没看过」算（宁可多展开一次），存不下只在这次会话内记住。展开态就是现有展开态，不加弹窗、横条、底色或图标，不新增文案；发送当下不把正在看的说明收起，下次再进入才折叠；引导舞台不涉及。看护 `web/src/components/datastudio/prepareNotice.test.tsx`。
+
+**外发路径核实**（默认开之后）：整理会话只有一个入口，`POST /api/ai/data-prepare/start`，前端只从 `dataPrepareStore.submit` 调它，而 `submit` 只由输入框的发送（含空着发 = 默认要求）与点选 AI 反问的选项两处用户动作触发；没有自动、后台或其它端点（含 codex-plugin）发起整理的路径。「读懂数据」是另一条路，只发表名、列名、类型与统计摘要，不含数据行，有自己的首次提示。
+
+**隐私说明精简（2026-12-04，维护者批准，原话「可以」）**：`dataFigureV2.privacy.send` 由「「让 AI 整理数据」时，你写的要求、这份文件在项目里的路径和大小、文件的内容（开头、抽样的行，需要时是更多内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。」精简为「你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。」（外发范围不变）；en-US 同义改写为 “What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent to the AI you connected.” 上文 2026-11 / 12-01 各处记录的旧原文保留作历史。「读懂数据」那句不动。
+
+**测试**：后端 `tests/test_ai_data_prepare_default_on.py`（不设置 = 开；显式 `false` = 关；非布尔值取缺省；总开关关着不可用；连接条件不变）；原先靠「不设置 = 关」的用例改为显式 `false`。

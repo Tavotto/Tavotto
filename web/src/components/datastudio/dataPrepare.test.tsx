@@ -63,7 +63,7 @@ const transcript = vi.mocked(aiDataPrepareTranscript)
 
 // 维护者逐字批准的两句原文：写死在这里，不从翻译文件取
 const PRIVACY_SEND =
-  '「让 AI 整理数据」时，你写的要求、这份文件在项目里的路径和大小、文件的内容（开头、抽样的行，需要时是更多内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。'
+  '你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。'
 const PRIVACY_READ = '「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。'
 
 let root: Root
@@ -380,14 +380,13 @@ describe('B 档那一行', () => {
 })
 
 describe('两句隐私说明（逐字）', () => {
-  it('B：收在「发送给 AI 的内容」小入口里，点开才见；一个字不差', async () => {
+  it('B：收在「发送给 AI 的内容」小入口里；这台机器上第一次看到时自动展开（之后默认折叠见 prepareNotice.test.tsx）；一个字不差', async () => {
     seed()
     await mount()
     const entry = q('[data-prepare-privacy-entry]')!
     expect(entry.textContent).toBe('发送给 AI 的内容')
     const details = q<HTMLDetailsElement>('[data-prepare-privacy]')!
-    expect(details.open).toBe(false)
-    await act(async () => { details.open = true })
+    expect(details.open).toBe(true)
     expect(details.querySelector('p')!.textContent).toBe(PRIVACY_SEND)
   })
   const choiceMenu = async () => {
