@@ -64,8 +64,6 @@ const key = (): AiDataUnderstandingChoice => ({ state: 'on', mode: 'auto', conne
 
 type Item = AiPrepareTranscriptItem
 const user = (round: number, text: string, isDefault = false): Item => ({ kind: 'user', round, text, default: isDefault })
-const step = (round: number, code: 'reading' | 'writing' | 'running' | 'checking', n = 1): Item => ({ kind: 'step', round, code, ok: true, n })
-const ai = (round: number, role: 'note' | 'question' | 'summary', text: string): Item => ({ kind: 'ai', round, role, text })
 const end = (round: number, ok: boolean, reason = ''): Item => ({ kind: 'end', round, ok, reason })
 
 const sessOf = (o: Partial<PrepareSess> = {}): PrepareSess => ({
@@ -79,7 +77,6 @@ const seedSess = (o: Partial<PrepareSess> = {}) => {
 
 let root: Root
 let host: HTMLDivElement
-const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)
 const qa = (s: string) => [...document.querySelectorAll<HTMLElement>(s)]
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
 const mount = async () => {
