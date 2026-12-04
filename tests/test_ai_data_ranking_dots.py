@@ -60,6 +60,10 @@ def _table(tmp_path: Path, name: str, header: list[str], rows: list[list]) -> Pa
     return f
 
 
+#: origin/main 上「没点名横轴」的 >30 个名字（含编号、含 201 个）的表给的备选（只看数值的分布图）：新路径不许改它
+MAIN_UNNAMED = ["hist", "ecdf", "box_points_single", "density"]
+
+
 def _names(n: int, *, label="item_{:03d}") -> list[str]:
     """n 个互不相同、**行序被打乱**（不是逐行加 1）的名字；7 与 31 / 97 / 200 / 201 / 30 互质，所以 `(i * 7) % n` 是一一对应。"""
     return [label.format((i * 7) % n) for i in range(n)]
@@ -140,7 +144,7 @@ def test_201_names_are_not_drawn_when_the_x_is_named_and_fall_back_when_it_is_no
     assert named["params"] == {"max": adf.MAX_MANY_LEVELS} == {"max": 200}
     assert not named.get("items")
     plain = _run(f)
-    assert plain["kind"] == "candidates" and "ranking_dots" not in [c for c, _ in _shapes(plain)]
+    assert plain["kind"] == "candidates" and [c for c, _ in _shapes(plain)] == MAIN_UNNAMED
 
 
 def test_200_names_named_as_x_draw(tmp_path):
@@ -272,8 +276,9 @@ def test_serial_names_are_refused_when_named_and_not_drawn_when_not(tmp_path, fm
     assert named["kind"] == "nothing" and named["reasons"] == ["x_serial_like"]
     assert not named.get("items") and named["roles"]["x"] is None
     plain = _run(f)  # 没点名：回到从前的结果（只看数值的分布图），不画编号排序
-    assert plain["kind"] == "candidates" and "ranking_dots" not in [c for c, _ in _shapes(plain)]
-    assert "group_levels" not in plain
+    # 与 origin/main 逐项相同（2026-12-05 在 main 上实跑：没点名横轴 = 只看数值的四张分布图）
+    assert plain["kind"] == "candidates" and [c for c, _ in _shapes(plain)] == MAIN_UNNAMED
+    assert "group_levels" not in plain and "reasons" not in plain
 
 
 def test_shuffled_serial_names_are_let_through_by_design(tmp_path):
