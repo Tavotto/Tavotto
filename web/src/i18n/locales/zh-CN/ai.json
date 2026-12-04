@@ -954,6 +954,7 @@
     }
   },
   "changePlan": {
+    "batch": { "show": "看第 {{n}} 张图的方案", "prev": "上一张", "next": "下一张", "title_other": "{{count}} 张图的修改方案", "applyAll": "全部应用", "waiting": "所有图的方案生成完毕后才能一并应用" },
     "vector": {
       "kind": { "text": "文字", "arrow": "箭头", "shape": "形状", "path": "路径", "object": "对象" },
       "named": "{{kind}}「{{name}}」",

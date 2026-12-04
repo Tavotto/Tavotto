@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import type { DiagDataContext } from '@/lib/api'
 import { dataContextOf } from '@/lib/dataFeedbackContext'
 import { currentProjectId } from '@/lib/session'
 import { cn } from '@/lib/utils'
@@ -15,8 +16,9 @@ export const INLINE_TEXT_BUTTON =
  * （`diagSendStore.openForData`），确认框才提供「数据文件」与「与 AI 的对话和整理脚本」两个勾选项——别的入口打开的窗口没有这两项。
  * 后端开关关着、或「发送问题反馈」本身被关掉时整个不渲染。
  */
-/** `flush`：按钮在一行的**右端**时，用 `-mr-2.5` 抵消按钮自带的右内边距，让文字的右缘与同一行里实心按钮（「创建可编辑图」）的右缘对齐 */
-export function DataFeedbackLink({ flush }: { flush?: boolean }) {
+/** `context`：入口不在「一张表的结果旁」时由调用方指名上下文（整理失败 / 取消的那一轮给 `{ prepared: 会话号 }`）；不给就取屏幕上这张表（`dataContextOf`）。
+ * `flush`：按钮在一行的**右端**时，用 `-mr-2.5` 抵消按钮自带的右内边距，让文字的右缘与同一行里实心按钮（「创建可编辑图」）的右缘对齐 */
+export function DataFeedbackLink({ flush, context }: { flush?: boolean; context?: DiagDataContext }) {
   const { t } = useTranslation('ai')
   const available = useDataFeedbackAvailable()
   const sendOn = useDiagSendStore((s) => s.capability !== null)
@@ -26,7 +28,7 @@ export function DataFeedbackLink({ flush }: { flush?: boolean }) {
       type="button"
       data-studio-feedback
       onClick={() => {
-        const ctx = dataContextOf()
+        const ctx = context ?? dataContextOf()
         if (ctx) useDiagSendStore.getState().openForData(currentProjectId(), ctx)
         else useDiagSendStore.getState().setOpen(true)
       }}

@@ -3733,8 +3733,14 @@ def fit(
 
     def record() -> list[dict]:
         kept = _kind_bytes(current)
+        # 整份取舍的类别另带 `whole: true`（只写真值；旧字段不变）：界面据此不把「整份移除」说成「截短」
         return [
-            {"kind": k, "original_bytes": v["original_bytes"], "kept_bytes": kept.get(k, 0)}
+            {
+                "kind": k,
+                "original_bytes": v["original_bytes"],
+                "kept_bytes": kept.get(k, 0),
+                **({"whole": True} if k in WHOLE_KINDS else {}),
+            }
             for k, v in sorted(truncated.items(), key=lambda kv: -PRIORITY.get(kv[0], 99))
         ]
 

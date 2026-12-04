@@ -59,6 +59,24 @@ export function useImageAspect(src: string | null | undefined, fallback = 4 / 3)
   return aspect && aspect.src === src ? aspect.v : fallback
 }
 
+/**
+ * 这一条方案在助手里该不该画（判据只在这里，`usePanelPlanEntries` 与 `useHasChangePlans` 共用）：
+ * - 画布级方案（矢量）：当前这份文档 / 画布上的就画；
+ * - 选了图：这张图的；
+ * - 没选图：当前文档 / 画布上排版审阅按图拆出来的那一批（`request.batch`，ADR 0206 修订 2026-12-04）——一次交出去好几张图，
+ *   不选图也得看得到每一张卡。
+ */
+export function planShownFor(
+  e: PlanEntry,
+  panelId: string | undefined,
+  at: { documentId: string | null; loadSeq: number; canvasId: string | null },
+): boolean {
+  const here = e.documentId === at.documentId && e.loadSeq === at.loadSeq && e.canvasId === at.canvasId
+  if (isCanvasPlan(e)) return here
+  if (panelId) return e.panelId === panelId
+  return here && !!e.request.batch
+}
+
 /** 这张图有没有方案卡要画（助手转录据此不显示空态） */
 export function useHasChangePlans(panelId: string | undefined): boolean {
   const documentId = useDocumentStore((s) => s.documentId)
@@ -67,10 +85,8 @@ export function useHasChangePlans(panelId: string | undefined): boolean {
   return useChangePlanStore((s) =>
     s.order.some((k) => {
       const e = s.entries[k]
-      if (!e) return false
-      // 一键排版的整版方案不挂在某张图上：当前文档 / 画布上有就算（没选图也要看得到）
-      if (isCanvasPlan(e)) return e.documentId === documentId && e.loadSeq === loadSeq && e.canvasId === canvasId
-      return !!panelId && e.panelId === panelId
+      // 与助手里列哪些卡同一个判据（画布级方案 / 这张图的 / 没选图时排版审阅那一批）
+      return !!e && planShownFor(e, panelId, { documentId, loadSeq, canvasId })
     }),
   )
 }

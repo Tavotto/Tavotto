@@ -243,7 +243,7 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 「与 AI 的对话和整理脚本」只在内存里还有这张表对应的整理会话时出现。
 
 包内用中性名 `table-1.<后缀>`（后缀不在已知闭集 `TABLE_SUFFIXES` 内就用 `.bin`），`index.json` 只记体积、`sha256`、文件类型类别，**不记原文件名 / 路径 / 工作表名**。登记只在内存、绝不进默认一节（`detail-data-figure.json` 仍无文件名、路径、`sha256`，金丝雀用例钉住）。
-体积判据先比体积再哈希：合计 > 32 MiB 直接「不可选」，不读不哈希。备包后总量超预算：数据文件**整份移除**（`diagdetail.WHOLE_KINDS`，不留半份），界面沿用现有的「体积超过上限，已按优先级截短：…」与「附加内容太大，这次没能附上」两句，不新写句子。
+体积判据先比体积再哈希：合计 > 32 MiB 直接「不可选」，不读不哈希。备包后总量超预算：数据文件**整份移除**（`diagdetail.WHOLE_KINDS`，不留半份），界面沿用现有的「体积超过上限，已按优先级截短：…」与「附加内容太大，这次没能附上」两句，不新写句子（二期后续修订：整份移除不再列进「已按优先级截短」，只由后一句表达，见下）。
 
 **大文件与 64 MiB 预算**：包上限 64 MiB（`diagsend.py:99`，以服务端 `upload.max_bytes` 为准，超限不保管不裁剪回 `too_large`）；已有「勾选项最先被截」的顺序（`docs/privacy.md:499-503`）。数据文件不能被默默截成半份（半份工作簿不可读），必须整份取舍。
 用户有 3.6 GB 的轨迹文件（`ai_data_figure.MAX_BYTES` 为 500 MiB，整理会话读文件不受该限，`ai_data_prepare.py` 说明「可能几个 GB」）。
@@ -300,6 +300,8 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 引擎：`engine/datafigattach.py`（内存来源登记 + 打包前核对）、`diagdetail`（`OPTION_KEYS` 五项、`CONTAINERS`、`PRIORITY` 16 / 17、`SHARE`、`collect_prepare_log` / `collect_data_files`、`WHOLE_KINDS` 整份取舍）、`diagsend.ENTRY_KINDS` 两行、`ai_data_propose._note_feedback` 登记、`app` 备包端点读请求体的 `data_context` 并在响应里回 `attach`。
 - bundle schema 20 → 21（新增顶层条目算升号；Python / TS / Rust `BUNDLE_SCHEMA` / golden 一起改，golden 的 `zip_base64` 取自 `cargo test shell_report` 的输出）。
 - 前端：`diagSendStore.openForData`（普通 `setOpen` / `openWithNote` / 关窗清掉上下文）、`DataFeedbackLink` 的 `dataContextOf`（与 `propose` 请求同形）、`DiagnosticsSendDialog` 的两项（不在「全选」里）。
+- 二期后续一（维护者 2026-12-04「按推荐」）：整份取舍的类别被移除时，「已按优先级截短：…」不再列它——`diagdetail.fit` 给 `WHOLE_KINDS` 的 `truncated` 条目带 `whole: true`（旧字段与 manifest 如实记录不变，`diagsend.inspect_bundle` 原样带到备包摘要，不动 bundle schema），界面只用没有 `whole` 的条目拼那一行、都没有则整行不出现；整份移除只由「附加内容太大，这次没能附上」表达。不新增、不修改文案。看护 `tests/test_data_figure_feedback_whole_cut.py`、`DiagnosticsSendDialogWholeCut.test.tsx`。
+- 二期后续二（维护者 2026-12-04「三件事都按建议」；入口位置待维护者看真页面后定，做成容易挪走的小改动）：整理**失败 / 被取消**后也能附「与 AI 的对话和整理脚本」。入口：`PrepareThread` 里最新一轮（会话状态为 failed / cancelled）的标题行最右，复用 `DataFeedbackLink`（`context={{ prepared: 会话号 }}`）与现有文案，经 `TaskChecklist` 的 `titleAside`（折叠按钮之外，不换行、不撑高）；开关关着 / 整理在跑 / 成功 / 后来某轮没成而会话仍是整理好时不出现。引擎：`datafigattach._resolve` 在登记里查不到时走 `_failed_prepare_only`——只认 `{prepared: 会话号}`（可带 `folder`），按内存会话表（`SESSIONS.state_of`，本项目 scope）核对状态必须是 failed / cancelled，只给 `prepare_log`（没有脚本就只带对话），**数据文件不出现**（失败的会话没有登记过来源身份）；形状不对 / 查不到 / 别的项目 / 已过期 / 状态不对一律「没有」，不区分原因。规则与 #2578 相同：默认不勾、不进全选、受开关控制、只在数据页入口、过脱敏。看护 `tests/test_data_figure_feedback_failed_prepare.py`、`prepareThreadFeedback.test.tsx`。
 - 文案取维护者 2026-12-04 的批准稿，见下表。**发版前**还要：infra 已知文件名表加 `optional-data.zip` / `optional-prepare-log.zip` 并部署；官网隐私页同步 `docs/privacy.md` 的改动。
 
 ### 三期：匿名统计事件 + 升版 + 代理 + 文档（需部署，依赖维护者当面同意）
@@ -338,7 +340,7 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 | 5（**未采用 / 待定**） | 勾选后的风险句（`extraHint.data_files`） | 文件内容会原样发送，不做任何抹除；请勿勾选含个人信息的数据。 | 维护者未批准这句，二期**没有**加；勾上后显示的是第 6 行 |
 | 6（已批准 2026-12-04，**取代建议稿**） | 数据文件用途句（`extraHint.data_files`，勾上才显示在该项下面） | 所附数据文件将由维护者长期保存，仅用于复现问题与内部测试，不会公开，也不会发送给任何 AI 服务；可来信要求删除。 | 保留期限已定为长期私有副本、可来信删除 |
 | 7（已批准 2026-12-04，**取代建议稿**） | 文件过大不可选（`dataFilesTooLarge`，显示在禁用的选项旁） | 文件超过 32 MB，无法附上。 | 不带体积数字 |
-| 8（**未采用 / 待定**） | 备包后数据文件被移除（总量超预算） | 报告体积超过上限，数据文件未附上。 | 维护者未批准这句，二期**没有**加；实际沿用现有的「体积超过上限，已按优先级截短：数据文件。」与「附加内容太大，这次没能附上。」（两句都不是为数据文件新写的） |
+| 8（**未采用 / 待定**） | 备包后数据文件被移除（总量超预算） | 报告体积超过上限，数据文件未附上。 | 维护者未批准这句，二期**没有**加；实际只用现有的「附加内容太大，这次没能附上。」（不是为数据文件新写的）；「已按优先级截短：数据文件。」那一句对整份移除不贴切，二期后续（维护者 2026-12-04「按推荐」）起不再出现——整份取舍类别的 `truncated` 条目带 `whole: true`，界面不把它列进截短行 |
 | 9 | 重新征求同意的增量说明（`reconsentDelta`） | 比上次多了一项：使用数据出图后，另发一条结果记录：数据文件的大致类型与规模（分档）、画成了哪一类图、是否画成及失败的原因代码。不含文件名、路径、列名、数据内容或你写的任何文字。 | 整句替换现有 `ai_fix_session` 那条（见事实核查 1） |
 | 10 | 匿名统计逐项说明（`sends.data_figure_result`） | 同 9 去掉「比上次多了一项：」 | 与 `telemetryDisclosure` 同源对 |
 | 11 | `docs/privacy.md` 英文：数据出图结果记录（Consent version 6） | If you use data-to-figure, one result record is also sent: the rough file type and size (in bands), which kind of figure was drawn, whether it succeeded, and a failure code. Never file names, paths, column names, data values, or anything you wrote. | 与 9 同义；官网同步 |

@@ -9590,6 +9590,8 @@ def api_diagnostics_send_prepare():
                 keep_bytes=detail.options.data_files,
                 read_file=engine_ai_data_prepare_figure.read_regular_nofollow,
                 prepare_probe=engine_ai_data_prepare_figure.attach_prepare_source,
+                failed_sid=engine_ai_data_propose.attach_failed_prepare_sid(data_ctx),
+                failed_probe=engine_ai_data_prepare_figure.attach_failed_prepare_source,
             )
             if pctx is not None
             else engine_datafigattach.Attach()
@@ -14783,6 +14785,18 @@ def _change_plan_error(code: str, status: int | None = None):
     return jsonify(body), status or _CHANGE_PLAN_STATUS.get(code, 409)
 
 
+def _review_figure_stem(rel_id: str) -> str | None:
+    """面板 id → 单图审阅分享记录的 `target_id`（前端 `resolveReviewTarget` 记的是**引擎认图的 stem**，不是面板 id）：
+    runtime 素材取描述符里的 stem，磁盘文件走 `_disk_panel_rel`（与 `/api/panel-stem` 同一出处）。认不得 = None。"""
+    if engine_runtimeasset.is_runtime_id(rel_id):
+        info = _resolve_runtime_asset(rel_id)
+        return str(info["stem"]) if info else None
+    try:
+        return _disk_panel_rel(rel_id.replace("\\", "/"))[0]
+    except Exception:  # noqa: BLE001 —— 认不得这张图：只是不按 stem 匹配，照旧要求 target_id 与面板 id 相同
+        return None
+
+
 def _change_plan_comments(body: dict, rel_id: str) -> list[dict] | None:
     """请求里的意见 → 清洗过的未处理意见列表；形状不对 None。`comments`（客户端给）与 `share_id`（后端按本机分享记录取最新版本）二选一。
     `share_id` 的记录必须就是**这个项目里这张图**的分享（别的图 / 别的项目 / 排版的意见不发给模型）。"""
@@ -14797,7 +14811,7 @@ def _change_plan_comments(body: dict, rel_id: str) -> list[dict] | None:
             rec is None
             or not rec["delivered"]
             or rec["kind"] != "figure"
-            or rec["target_id"] != rel_id
+            or rec["target_id"] not in (rel_id, _review_figure_stem(rel_id))
             or rec["project"] != _review_project()
         ):
             return None

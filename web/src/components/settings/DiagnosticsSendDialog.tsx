@@ -155,6 +155,8 @@ export function DiagnosticsSendDialog({
   const [refreshing, setRefreshing] = useState(false)
   /** 勾了但引擎没附上（引擎侧丢了载荷 / 老引擎）：折叠区里一句话说明 */
   const [optionsLost, setOptionsLost] = useState(false)
+  /** 「已按优先级截短」只列真被截短的类别；整份取舍而被整份移除的（`whole`）由 `optionsLost` 那句话表达 */
+  const shortened = (prepared?.truncated ?? []).filter((c) => c.whole !== true)
 
   const discard = useCallback(() => {
     const id = idRef.current
@@ -706,10 +708,10 @@ export function DiagnosticsSendDialog({
                     ))}
                   </ul>
                 </Details>
-                {prepared && (prepared.truncated?.length ?? 0) > 0 && (
+                {shortened.length > 0 && (
                   <p className="type-caption" data-diag-send-truncated>
                     {ds('truncated', {
-                      kinds: (prepared.truncated ?? []).map((c) => ds(`short.${c.kind}`)).join(ds('listSeparator')),
+                      kinds: shortened.map((c) => ds(`short.${c.kind}`)).join(ds('listSeparator')),
                     })}
                   </p>
                 )}

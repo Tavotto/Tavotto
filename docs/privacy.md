@@ -725,7 +725,7 @@ sends nothing.
 
 ## Handing review comments to the Agent
 
-*Hand to Agent* (the *Review* tab, shown when the figure has unresolved comments)
+*Hand to Agent* (the *Review* tab, shown when the figure or layout has unresolved comments)
 asks the AI connection **you** selected to draft a change plan from those comments.
 It sends nothing until you press it, and what it produces is only a plan: your
 figure changes when you press *Apply*.
@@ -736,7 +736,9 @@ figure changes when you press *Apply*.
   elements of this figure — each element's label, its editable properties with
   their current values, and its position on the picture. **Reviewers' display
   names are not sent.** Scripts, data, project files, file paths and computer
-  details are not sent either.
+  details are not sent either. For a layout, each figure is handled separately:
+  only the comments on that figure (and comments on the whole page) and that
+  figure's table of elements are sent.
 * **Notes on the revised figure (Premium).** *Redo with notes* sends the notes you
   wrote on the "After" picture (their text and the element or area each one
   points at), the table of elements as they look after the previous version, and
