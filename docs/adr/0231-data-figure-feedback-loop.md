@@ -1,6 +1,6 @@
 # ADR 0231：「从数据到图」的用户反馈闭环——匿名结果事件、诊断包一节、可选附上数据文件
 
-日期：2026-12-04 · 状态：**Proposed（草案；维护者 2026-12-04 对方向与三件待定事项已拍板，见「已拍板事项」；一期已合入（#2572），二期已实现（本地，待评审；见「二期实现」）；文案表第 1、2 行与二期第 4、4b、6、7 行已批准，其余各行尚未批准）**
+日期：2026-12-04 · 状态：**Proposed（草案；维护者 2026-12-04 对方向与三件待定事项已拍板，见「已拍板事项」；一期已合入（#2572），二期已实现（本地，待评审；见「二期实现」）；三期已实现（本地，待评审、待部署；见「三期实现」）；文案表第 1、2 行与二期第 4、4b、6、7 行已批准，其余各行尚未批准）**
 相关：[0118 诊断报告发送](0118-diagnostics-send-report.md)、[0134 同意书版本 3](0134-consent-version-3-export-result-and-error-summary.md)、
 [0178 数据出图 v2](0178-data-to-figure-v2.md)、[0215 模型写整理脚本](0215-data-figure-model-written-scripts.md)、
 [0221 修复 Agent 修订 §十三-7](0221-fix-agent-environment-repair.md)（`ai_fix_session` 并入匿名统计，本 ADR 的直接先例）、
@@ -304,7 +304,7 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 二期后续二（维护者 2026-12-04「三件事都按建议」；入口位置待维护者看真页面后定，做成容易挪走的小改动）：整理**失败 / 被取消**后也能附「与 AI 的对话和整理脚本」。入口：`PrepareThread` 里最新一轮（会话状态为 failed / cancelled）的标题行最右，复用 `DataFeedbackLink`（`context={{ prepared: 会话号 }}`）与现有文案，经 `TaskChecklist` 的 `titleAside`（折叠按钮之外，不换行、不撑高）；开关关着 / 整理在跑 / 成功 / 后来某轮没成而会话仍是整理好时不出现。引擎：`datafigattach._resolve` 在登记里查不到时走 `_failed_prepare_only`——只认 `{prepared: 会话号}`（可带 `folder`），按内存会话表（`SESSIONS.state_of`，本项目 scope）核对状态必须是 failed / cancelled，只给 `prepare_log`（没有脚本就只带对话），**数据文件不出现**（失败的会话没有登记过来源身份）；形状不对 / 查不到 / 别的项目 / 已过期 / 状态不对一律「没有」，不区分原因。规则与 #2578 相同：默认不勾、不进全选、受开关控制、只在数据页入口、过脱敏。看护 `tests/test_data_figure_feedback_failed_prepare.py`、`prepareThreadFeedback.test.tsx`。
 - 文案取维护者 2026-12-04 的批准稿，见下表。**发版前**还要：infra 已知文件名表加 `optional-data.zip` / `optional-prepare-log.zip` 并部署；官网隐私页同步 `docs/privacy.md` 的改动。
 
-### 三期：匿名统计事件 + 升版 + 代理 + 文档（需部署，依赖维护者当面同意）
+### 三期：匿名统计事件 + 升版 + 代理 + 文档（需部署，依赖维护者当面同意）（**已实现于本地，见下节「三期实现」**）
 
 - 改：`engine/datafigtelemetry.py`（词表与 `properties`）、`engine/telemetry.py`（`EVENTS` 加 `data_figure_result`；`CONSENT_VERSION` 5 → 6 与版本史注释）、`services/telemetry_proxy/.../contract.py`（对应表与词表）、A / B 两个出口里加 `capture`；
   `tests/test_telemetry_proxy.py` 样例表、`tests/test_telemetry_v3_consent.py` 同类的升版用例（旧同意不再授权任何发送；重新同意不换 `install_id`；说过「不」的人不被再问）；
@@ -313,6 +313,19 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 看护用例：`tests/test_datafigtelemetry.py`（词表对拍源常量、字面量码对拍、`properties` 过 `validate` 且无自由文本金丝雀、最坏载荷、A 出口 `deduped` 不发、B 出口同一状态只发一次、C 出口同一张表只发第一次 `nothing`、`ask` 不发、舞台副本零调用、没同意 / 版本过期零字节）、`tests/test_telemetry_proxy.py:499`、`tests/test_telemetry_disclosure.py:57`、`TelemetryConsentDialog.test.tsx`（`reconsentDelta`）。
 - 是否需要部署：**是**。顺序：先部署遥测代理（认识新事件）→ 验 PostHog 收得到 → 再发客户端（`telemetry.md` 部署顺序条）。生产部署需维护者当面同意，并记录回滚版本。
 - 赶不上冻结的退路：**能进 1.0 则进、不强赶**；赶不上就拆到 1.0 之后的第一个小版本（维护者 2026-12-04：1.0 不着急）。一、二期不依赖三期；一期的尝试记录在三期只多一句 `capture`。三期不进 1.0 时 `CONSENT_VERSION` 保持 5，1.0 用户不会被再问一次；若三期进了 1.0 而代理没先部署，客户端的新事件会被静默 400，所以**代理未部署就不得发带三期的客户端**。
+
+### 三期实现（2026-12-04，本地实现，待评审；未推、未部署）
+
+- 引擎：`engine/datafigtelemetry.py`（词表与 `properties`，纯叶子、不 import `telemetry`）、`engine/datafigsettle.py`（三个出口的发送、舞台保险、去重表）、
+  `telemetry.EVENTS["data_figure_result"]` + `CONSENT_VERSION` 5 → 6；出口接线：A = `app._data_figure_commit_run` 里 `not res.get("deduped")` 之内、B = `ai_data_prepare_session._finish_round` → `_note_feedback`（首轮落 `failed` / `cancelled`）、C = `ai_data_propose._note_feedback`。
+- **与一期记录的开关关系**：一期的内存记录受 `ai.data_figure.feedback`（缺省关）管，匿名事件不依赖它。落法：①`_note_feedback` 先算表标识、先调 `datafigsettle.nothing`，**之后**才判开关、才写记录；
+  ②「每表第一次 `nothing`」用 `datafigsettle` 自己的有界内存表（`(项目, 表标识哈希)`，`MAX_SEEN = 256`，LRU），不读记录里的 `nothing_counted`；③A 的表摘要取提交时已读到的 `prepared.values`，不取记录里存的形状；
+  ④B 用 `(项目, 会话号, 状态)` 的内存表保证同一状态只发一次。所以开关关着：事件照发、诊断包没有「数据出图」一节、数据页没有反馈入口。
+- **实现中与 ADR 正文的差异**：①`reason` 闭集除「提交失败码 / 整理会话 `REASONS`」外还含 `NOTHING_REASONS`（C 的原因码）与 `ai_tasks.UNMET_REASON_CODES`；
+  ②整理会话的 `REASONS` 在 `datafigtelemetry` 里逐条写出（`ai_data_prepare_session` 经 `fixsession` 引到 `telemetry`，import 会成环），由测试对拍源常量；
+  ③主图元取「第一个 `role == "main"` 的层，没有就取第 0 层」；④`PreparedRef` 新增 `rounds`（出备选时整理会话已用的轮数）供 A 取 `rounds`；⑤没同意时先问 `telemetry.enabled()`，连属性都不算。
+- 看护：`tests/test_datafigtelemetry.py`（词表对拍、AST 字面量码、金丝雀、最坏载荷、三个出口、`deduped` 不发、舞台零调用、没同意 / 版本过期 / 硬开关零调用、开关关着事件照发）、`tests/test_telemetry_v3_consent.py` 5 → 6 一节、`tests/test_telemetry_proxy.py` 样例表。
+- **发版前**：先部署遥测代理（认识新事件）→ 验 PostHog 收得到 → 再发客户端；官网隐私页同步 `docs/privacy.md`。文案表第 9–11 行仍待维护者批准。
 
 ## 私有评测集纪律
 
@@ -341,9 +354,9 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 | 6（已批准 2026-12-04，**取代建议稿**） | 数据文件用途句（`extraHint.data_files`，勾上才显示在该项下面） | 所附数据文件将由维护者长期保存，仅用于复现问题与内部测试，不会公开，也不会发送给任何 AI 服务；可来信要求删除。 | 保留期限已定为长期私有副本、可来信删除 |
 | 7（已批准 2026-12-04，**取代建议稿**） | 文件过大不可选（`dataFilesTooLarge`，显示在禁用的选项旁） | 文件超过 32 MB，无法附上。 | 不带体积数字 |
 | 8（**未采用 / 待定**） | 备包后数据文件被移除（总量超预算） | 报告体积超过上限，数据文件未附上。 | 维护者未批准这句，二期**没有**加；实际只用现有的「附加内容太大，这次没能附上。」（不是为数据文件新写的）；「已按优先级截短：数据文件。」那一句对整份移除不贴切，二期后续（维护者 2026-12-04「按推荐」）起不再出现——整份取舍类别的 `truncated` 条目带 `whole: true`，界面不把它列进截短行 |
-| 9 | 重新征求同意的增量说明（`reconsentDelta`） | 比上次多了一项：使用数据出图后，另发一条结果记录：数据文件的大致类型与规模（分档）、画成了哪一类图、是否画成及失败的原因代码。不含文件名、路径、列名、数据内容或你写的任何文字。 | 整句替换现有 `ai_fix_session` 那条（见事实核查 1） |
-| 10 | 匿名统计逐项说明（`sends.data_figure_result`） | 同 9 去掉「比上次多了一项：」 | 与 `telemetryDisclosure` 同源对 |
-| 11 | `docs/privacy.md` 英文：数据出图结果记录（Consent version 6） | If you use data-to-figure, one result record is also sent: the rough file type and size (in bands), which kind of figure was drawn, whether it succeeded, and a failure code. Never file names, paths, column names, data values, or anything you wrote. | 与 9 同义；官网同步 |
+| 9（已批准 2026-12-04：维护者看过真页面截图后要求「这两句再精简一下。改完之后可以推送」，此为精简稿） | 重新征求同意的增量说明（`reconsentDelta`） | 比上次多了一项：数据出图的结果（文件类型与规模分档、图的类别、是否画成及原因代码）；不含文件名、列名和数据内容。 | 整句替换现有 `ai_fix_session` 那条（见事实核查 1） |
+| 10（已批准 2026-12-04，同上） | 匿名统计逐项说明（`sends.data_figure_result`） | 数据出图的结果：文件类型与规模分档、图的类别、是否画成及原因代码；不含文件名、列名和数据内容。 | 与 `telemetryDisclosure` 同源对 |
+| 11 | `docs/privacy.md` 英文：数据出图结果记录（Consent version 6） | Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values. | 与 9 同义；官网同步 |
 | 12 | `docs/privacy.md` 英文：诊断包默认一节 | The bundle also contains one section about your last data-to-figure attempt: column names, each column's type and counts, and result codes — no cell values, file names or sheet names. Column names are not removed; avoid sending if they identify people. | 说明列名不抹 |
 | 13 | `docs/privacy.md` 英文：数据文件与保留 | A fourth extra, *data file*, attaches the table you used as it is. Reports are deleted from the server after 30 days; a data file you attach may be kept by the maintainers in private storage to reproduce the problem and test data-to-figure, never published or sent to an outside AI service, and deleted on request quoting the report ID. | 与现有「30 days」两条并读，需维护者定保留期限与是否外发 AI |
 

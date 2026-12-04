@@ -1,6 +1,6 @@
-"""「从数据到图」最近一次出图尝试的内存记录（ADR 0231 一期）：给诊断包的「数据出图」一节取材，也是三期「画不出」事件去重的依据。
+"""「从数据到图」最近一次出图尝试的内存记录（ADR 0231 一期）：给诊断包的「数据出图」一节取材，三期「画不出」事件的去重**不**靠它（见 `datafigsettle`）。
 
-**只在进程内存里**：不写盘、不进日志、不进遥测（一期没有任何出站）、不进任务历史库。按项目、按表**覆盖写**最近一次的状态
+**只在进程内存里**：不写盘、不进日志、不进任务历史库；本模块自己不出站（三期的匿名事件在 `datafigsettle`，**不读**这份记录也不受它的开关管）。按项目、按表**覆盖写**最近一次的状态
 （`propose` 每次下拉都会重发，覆盖写让它天然去重），容量有界（每项目最近 `MAX_TABLES` 张表、最多 `MAX_PROJECTS` 个项目，LRU）。
 
 **默认内容严格限于「列名 + 类型 + 统计」与闭集状态**（维护者 2026-12-04）：列名（作为值）、每列类型与各类计数、layout / 分组的取值个数、
@@ -213,7 +213,7 @@ def shape_of(values: adf.DataSummary | None) -> dict:
 def _store(
     project: str, key: str, update: dict, *, replace_shape: bool
 ) -> tuple[dict, dict | None]:
-    """覆盖写一张表的记录；`nothing_counted` 跨覆盖保留（三期「画不出」每表只计第一次）。返回 (新记录, 旧记录)。"""
+    """覆盖写一张表的记录；`nothing_counted` 跨覆盖保留（一期留的判据；三期事件的去重不用它，见 `datafigsettle`）。返回 (新记录, 旧记录)。"""
     with _LOCK:
         tables = _BY_PROJECT.get(project)
         if tables is None:
@@ -250,7 +250,7 @@ def note_propose(
     prepared: bool = False,
     merged: bool = False,
 ) -> bool:
-    """`propose` 的返回处：记下这张表此刻的状态。返回「这是这张表第一次得到 nothing」（三期事件的去重判据；一期没人用）。"""
+    """`propose` 的返回处：记下这张表此刻的状态。返回「这是这张表第一次得到 nothing」（一期留的判据，目前没人读；三期匿名事件的去重在 `datafigsettle` 自己的内存表里，不依赖这份记录与它的开关）。"""
     if not enabled():
         return False
     kind = response.get("kind")

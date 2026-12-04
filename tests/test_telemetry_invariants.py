@@ -187,8 +187,10 @@ def test_enum_values_are_short_and_closed():
             if spec["kind"] != "enum":
                 continue
             assert spec["values"], (event, prop)
-            # `ai_fix_session` 的结果码 / 工具名词表是各工具的稳定错误码原名（最长 33），比别的事件的枚举长；仍是固定闭集
-            limit = 40 if event == "ai_fix_session" else 24
+            # `ai_fix_session` 的结果码 / 工具名词表是各工具的稳定错误码原名（最长 33），比别的事件的枚举长；仍是固定闭集。
+            # `data_figure_result` 只放宽 `reason` 这一个属性（出图任务的稳定码原名，最长 34），它的其余枚举仍守 24
+            wide = event == "ai_fix_session" or (event, prop) == ("data_figure_result", "reason")
+            limit = 40 if wide else 24
             for value in spec["values"]:
                 assert isinstance(value, str) and 0 < len(value) <= limit
                 assert re.fullmatch(r"[a-z0-9_]+", value), (event, prop, value)
