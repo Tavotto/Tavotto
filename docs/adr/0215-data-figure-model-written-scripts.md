@@ -386,13 +386,13 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 
 **起因**：子开关 `ai.data_figure.prepare` 默认打开（上一节）之后，用户想关掉只能改配置文件，应用里没有任何入口。维护者 2026-12-04 同意在应用里补一个开关。
 
-**位置**：数据页左下角「分析用的 AI」小图标的菜单（`DataAiChoice`）里，列表（自动 / 各个 AI / 不用 AI 分析）下方、分隔线之后、「连接其他 AI…」之上的一行带勾的开关项（与菜单里既有的开 / 关项同一个控件 `MenuCheckItem`，不另造样式）。标签 zh-CN「让 AI 整理数据」、en-US “Prepare data with AI”（取自既有的错误提示文案 `prepare_disabled` 里的名字；新键 `dataFigureV2.aiChoice.prepare`，**没有新增任何说明句、气泡或副文案**）。勾着 = 开。点一下写相反的值，菜单不关。
+**位置**：数据页左下角「分析用的 AI」小图标的菜单（`DataAiChoice`）里，列表（自动 / 各个 AI / 不用 AI 分析）下方、分隔线之后、「连接其他 AI…」之上的一行带勾的开关项（与菜单里既有的开 / 关项同一个控件 `MenuCheckItem`，不另造样式；文字起点与下一行「连接其他 AI…」对齐，靠 `MenuCheckItem` 新增的可选 `className` 在这个菜单里加缩进，默认版式不变）。标签 zh-CN「让 AI 整理数据」、en-US “Prepare data with AI”（取自既有的错误提示文案 `prepare_disabled` 里的名字；新键 `dataFigureV2.aiChoice.prepare`，**没有新增任何说明句、气泡或副文案**）。勾着 = 开。点一下写相反的值，菜单不关。
 
 **显示条件**：与这个菜单本身相同——菜单随「读懂数据」的选择对象出现：有可用连接或用户做过选择（`state` 不是 `none`）、总开关 `ai.data_figure.enabled` 没关（关着时这些接口回 404、菜单不出）、后端给了 `prepare` 字段（旧后端没有 = 不出这一行）。没有连接（`none`）时菜单整个不出、只有居中的「连接 AI」胶囊，所以这一行也不出。「读懂数据」被用户关掉（`off`）、或在用的是订阅连接时这一行仍在，但整理输入框因连接条件不满足而不出（连接条件没有放松，见上）。
 
 **读写口径**：读 = `understanding.prepare`（`GET /api/ai/data-understanding`、`/api/ai/data-files`，与菜单其余内容同一个对象、同一份重取）；写 = `POST /api/ai/data-understanding` 的 `{prepare: <布尔>}`（与选 AI 同一个接口、同一个前端 `setUnderstandingChoice`）。落盘 = `ai.data_figure.prepare` **显式布尔**：关 `false`、开 `true`——不删键，这样以后缺省值再变也不会改掉用户在界面里做的选择；`ai.data_figure` 里别的键不动。写成功后前端重新探测整理是否可用，输入框随之消失 / 出现，不需要重启；写失败时勾选不变，用状态胶囊说一句。
 
-**关掉时正在进行的整理**：不新增行为，照既有的后端。`prepare_enabled()` 为假时 `start` / `continue` / 采用以及各会话端点都回 404 `prepare_disabled`（`_data_prepare_gate`）；已经在跑的后台工作线程不被打断，只是再也轮询不到它（结果不能再读、不能采用）；整理输入框随探测一起收起。再打开后，没被清掉的会话（进程内、24 小时）可以接着读。
+**关掉时正在进行的整理**：不新增行为，照既有的后端。`prepare_enabled()` 为假时 `start` / `continue` / 采用以及各会话端点都回 404 `prepare_disabled`（`_data_prepare_gate`）；已经在跑的后台工作线程不被打断，只是再也读不到它（结果不能再读、不能采用）。前端轮询命中 `prepare_disabled` / `taf_disabled` 时停止轮询、本地不留这条会话，并把探测结果置为不可用，整理输入框随之收起（此前会每秒一直 404）；别的错误照旧下一拍再问。看护 `web/src/store/prepareDisabledPoll.test.ts`。
 
 **不变**：执行护栏、连接条件、两句隐私原文、遥测、其它开关的默认值、全部判据。
 看护 `tests/test_ai_data_prepare_toggle.py`、`web/src/components/datastudio/dataPrepareToggle.test.tsx`。

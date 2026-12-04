@@ -156,7 +156,7 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
         <MenuSeparator />
         {/* 旧后端没有 `prepare` 字段 = 没有这个开关：不显示 */}
         {typeof choice.prepare === 'boolean' && (
-          <MenuCheckItem checked={prepareOn} onSelect={() => void togglePrepare()} data-data-ai-prepare={prepareOn ? 'on' : 'off'}>
+          <MenuCheckItem className="pl-8 [&>span:first-child]:left-2" checked={prepareOn} onSelect={() => void togglePrepare()} data-data-ai-prepare={prepareOn ? 'on' : 'off'}>
             {t('dataFigureV2.aiChoice.prepare')}
           </MenuCheckItem>
         )}

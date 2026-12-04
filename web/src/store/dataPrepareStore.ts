@@ -152,7 +152,13 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
         } catch (e) {
           if (cur.epoch !== dataFigureEpoch()) return
           // 会话没了（过期 / 后端重启）：当没有过；别的失败下一拍再问
-          if (codeOfError(e) === 'prepare_not_found') patch(key, () => null)
+          const code = codeOfError(e)
+          if (code === 'prepare_not_found') patch(key, () => null)
+          // 这条路被关了（子开关 / 总开关）：不再每秒问一次——这条会话按「不可用」收起，输入框随探测一起收起
+          else if (UNAVAILABLE_CODES.includes(code)) {
+            patch(key, () => null)
+            set({ probed: { pj: currentProjectId(), ok: false } })
+          }
         }
       }),
     )
