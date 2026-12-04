@@ -9586,8 +9586,10 @@ def api_diagnostics_send_prepare():
                 str(pctx.path.resolve()),
                 pctx.path,
                 pctx.id,
-                data_ctx,
+                engine_ai_data_propose.attach_context_sig(data_ctx),
                 keep_bytes=detail.options.data_files,
+                read_file=engine_ai_data_prepare_figure.read_regular_nofollow,
+                prepare_probe=engine_ai_data_prepare_figure.attach_prepare_source,
             )
             if pctx is not None
             else engine_datafigattach.Attach()
