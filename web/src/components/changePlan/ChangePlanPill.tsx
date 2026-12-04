@@ -5,6 +5,7 @@ import { newRequestId, useAiStore } from '@/store/aiStore'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useChangePlanStore } from '@/store/changePlanStore'
 import { useReviewStore } from '@/store/reviewStore'
+import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { Button } from '../ui/Button'
 import { Link2, Pencil } from '../ui/icons'
@@ -25,6 +26,9 @@ export function handToAgent(pill: Pick<ReviewPill, 'panelId' | 'shareId' | 'numb
       void store.requestFromReview(pill.panelId, { share_id: pill.shareId, numbers: pill.numbers })
       return
     }
+    // 排版里选着某张图（或在图内编辑）时助手只列那一张的卡；一次交出去好几张图，先退回「没选图」，这一批的卡才都看得到
+    useSelectionStore.getState().clear()
+    if (useUiStore.getState().elementPanelId) useUiStore.getState().setElementPanel(null)
     const batch = newRequestId()
     for (const b of pill.batches) {
       void store.requestFromReview(b.panelId, {

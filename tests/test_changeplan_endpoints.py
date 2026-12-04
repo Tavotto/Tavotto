@@ -1471,3 +1471,57 @@ def test_review_source_and_script_mode_reject_standard(env):
     resp = post_assistant(client, standard=STD, mode="script")
     assert resp.status_code == 400 and resp.get_json()["code"] == "invalid_change_plan"
     assert model.calls == 0 and worker.calls == []
+
+
+# --------------------------------------------------------------------------- 排版审阅按图拆开（ADR 0206 修订 2026-12-04）
+def test_layout_review_batch_payloads_for_two_figures_run_side_by_side(env):
+    """前端把排版意见按图拆开、锚点换成图内比例后走现有的 `comments` 字段：后端不认识排版，两张图的两份请求同时在跑、
+    同一条整页意见（o1）在两份里各发一次，各自出方案；请求里不带 `share_id`（那条路只认单图记录）。"""
+    _m, client, _figs, _worker, model, _retired = env
+    seen: list[str] = []
+    real = model.__call__
+
+    def spy(**kw):
+        seen.append(kw["user"])
+        return real(**kw)
+
+    cp._CALL = spy
+    common = {"v": 1, "created_at": "2026-12-04T00:00:00Z", "replies": [], "resolved": False}
+    whole_page = {
+        "id": "o1",
+        "anchor": {"kind": "overall"},
+        "text": "整体字号偏小",
+        "author": "A",
+        **common,
+    }
+    first = [
+        whole_page,
+        {
+            "id": "c1",
+            "anchor": {"kind": "element", "gid": "ax0.line0", "box": [0.1, 0.2, 0.3, 0.1]},
+            "text": "线太细了",
+            "author": "A",
+            **common,
+        },
+    ]
+    second = [
+        whole_page,
+        {
+            "id": "c3",
+            "anchor": {"kind": "region", "box": [0.25, 0.4, 0.2, 0.15]},
+            "text": "这里太挤",
+            "author": "B",
+            **common,
+        },
+    ]
+    a = post(client, comments=first, client_request_id="rid-layout-a")
+    b = post(client, id="Other.pdf", comments=second, client_request_id="rid-layout-b")
+    assert a.status_code == 202 and b.status_code == 202, (a.get_json(), b.get_json())
+    out_a = wait(client, a.get_json()["plan_id"])
+    out_b = wait(client, b.get_json()["plan_id"])
+    assert out_a["state"] == "ready" and out_a["plan"]["base"]["target"] == "Kin.pdf"
+    assert out_b["state"] == "ready" and out_b["plan"]["base"]["target"] == "Other.pdf"
+    joined = "\n".join(seen)
+    assert joined.count("整体字号偏小") == 2 and "这里太挤" in joined and "线太细了" in joined
+    # 审阅者称呼不发给模型（隐私说明里的那一句）
+    assert '"A"' not in joined and '"B"' not in joined

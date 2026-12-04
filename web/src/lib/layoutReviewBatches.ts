@@ -19,7 +19,7 @@ import type { CanvasObject, PanelObject } from '@/types/document'
  * - 区域意见（只在 `placement === 'region'`，即画布与最新版一致时）：中心落在哪张图上就给哪张图（叠着取最上面那张），
  *   框按面板的裁剪 / 旋转 / 翻转反算回图内比例；中心不在任何图上 → 不分派（多半是图与图之间的排版问题）；
  * - 整页的整体意见：随**每一张**能交给 Agent 的图一起发（`shared`），由模型判断这张图要不要改；
- * - 原位置已变化（`moved`）、落在交不出去的图（没有脚本 / 隐藏 / 在页面外 / 来源驱动的图）上的：不分派。
+ * - 旧版本上留的（与单图一样只交最新版本的）、原位置已变化（`moved`）、落在交不出去的图（没有脚本 / 隐藏 / 在页面外 / 来源驱动的图）上的：不分派。
  * 不分派的意见一律留在审阅页签里、照旧是未处理，不悄悄丢掉。
  */
 export interface LayoutReviewBatch {
@@ -103,6 +103,8 @@ export function layoutReviewBatches(
   objects: readonly CanvasObject[],
   render: Pick<RenderState, 'byKey' | 'latest'>,
   page: { w: number; h: number },
+  /** 分享的最新版本号：与单图那条路（后端按 `share_id` 取）同一口径，只交最新版本上留的意见 */
+  latestVersion: number,
 ): LayoutReviewBatch[] {
   const panels = objects.filter((o): o is PanelObject => o.type === 'panel')
   const handable = new Set(panels.filter((o) => panelHandable(o, page)).map((o) => o.id))
@@ -120,7 +122,7 @@ export function layoutReviewBatches(
   const pageWide: PlacedInput[] = []
   for (const p of placed) {
     const c = p.comment
-    if (c.resolved || p.placement === 'moved') continue
+    if (c.resolved || c.v !== latestVersion || p.placement === 'moved') continue
     const a = c.anchor
     if (a.kind === 'overall') {
       pageWide.push(p)

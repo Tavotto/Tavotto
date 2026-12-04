@@ -52,6 +52,7 @@ import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { setChangePlanUndoRunner } from '@/store/changePlanStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useReviewStore } from '@/store/reviewStore'
+import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspaceStore'
 import { emptyProject, type PanelObject } from '@/types/document'
@@ -553,10 +554,17 @@ describe('排版审阅：按图拆开交给 Agent（ADR 0206 修订 2026-12-04�
     setLayout([cm('o1'), cm('c2', { anchor: { kind: 'element', gid: 'p1', box: [0, 0, 0.5, 0.75] } }), cm('c3', { anchor: { kind: 'region', box: [0.6, 0.1, 0.1, 0.1] } })])
     await mount()
     expect(q('[data-change-plan-pill]')?.dataset.changePlanPill).toBe('run')
+    // 选着 p1、在它里面编辑：交出去之后退回「没选图」，助手才列得出这一批的每一张卡
+    act(() => {
+      useSelectionStore.getState().set(['p1'])
+      useUiStore.getState().setElementPanel('p1')
+    })
     createChangePlan.mockImplementation(async () => ({ plan_id: `p_${createChangePlan.mock.calls.length}`, state: 'running' }))
     await click(q('[data-change-plan-pill]'))
     await flush()
     expect(useUiStore.getState().rightTab).toBe('assistant')
+    expect(useSelectionStore.getState().ids).toEqual([])
+    expect(useUiStore.getState().elementPanelId).toBeNull()
     expect(createChangePlan).toHaveBeenCalledTimes(2)
     const bodies = createChangePlan.mock.calls.map((c) => c[0] as { id: string; comments: ReviewComment[]; share_id?: string })
     expect(bodies.map((b) => [b.id, b.comments.map((c) => c.id), b.share_id])).toEqual([

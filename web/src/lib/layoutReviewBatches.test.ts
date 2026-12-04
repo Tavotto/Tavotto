@@ -80,6 +80,7 @@ describe('按图拆开', () => {
       objects,
       render,
       page,
+      1,
     )
     expect(out.map((x) => x.panelId)).toEqual(['a', 'b'])
     expect(out[0].comments[0].anchor).toEqual({ kind: 'element', gid: 'legend', box: [0.6, 0, expect.closeTo(0.3, 9), expect.closeTo(0.2, 9)] })
@@ -97,6 +98,7 @@ describe('按图拆开', () => {
       [a, b, raster, panel('off', { x: 500, y: 500 })],
       render,
       page,
+      1,
     )
     expect(out.map((x) => x.panelId)).toEqual(['b'])
     expect(out[0].comments.map((c) => c.id)).toEqual(['r1'])
@@ -110,14 +112,21 @@ describe('按图拆开', () => {
       { comment: comment('m1', { kind: 'region', box: [0.1, 0.1, 0.1, 0.1] }), n: 3, placement: 'moved' },
       { comment: comment('e1', { kind: 'element', gid: 'b::axes_0', box: [0, 0, 1, 1] }), n: 4, placement: 'element' },
     ]
-    const out = layoutReviewBatches(placed, objects, render, page)
+    const out = layoutReviewBatches(placed, objects, render, page, 1)
     expect(out.map((x) => [x.panelId, x.comments.map((c) => c.id), x.shared])).toEqual([
       ['a', ['o1'], ['o1']],
       ['b', ['o1', 'e1'], ['o1']],
     ])
   })
 
+  it('旧版本上留的意见不交（与单图按 share_id 取最新版本同一口径）', () => {
+    const old = { ...comment('v1', { kind: 'overall' }), v: 1 }
+    const now = { ...comment('v2', { kind: 'overall' }), v: 2 }
+    const out = layoutReviewBatches(placedOf([old, now]), objects, render, page, 2)
+    expect(out.map((x) => x.comments.map((c) => c.id))).toEqual([['v2'], ['v2']])
+  })
+
   it('没有一条能分派 = 空（胶囊不出现）', () => {
-    expect(layoutReviewBatches(placedOf([comment('x', { kind: 'element', gid: 'r', box: [0, 0, 1, 1] })]), objects, render, page)).toEqual([])
+    expect(layoutReviewBatches(placedOf([comment('x', { kind: 'element', gid: 'r', box: [0, 0, 1, 1] })]), objects, render, page, 1)).toEqual([])
   })
 })

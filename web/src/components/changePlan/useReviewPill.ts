@@ -44,9 +44,10 @@ export function useReviewPill(placed: PlacedComment[]): ReviewPill | null {
   const byKey = useRenderStore((s) => s.byKey)
   const latest = useRenderStore((s) => s.latest)
   const layout = !panelId && share?.kind === 'layout'
+  const latestVersion = useReviewStore((s) => s.detail?.latest_version ?? 0)
   const batches = useMemo(
-    () => (layout ? layoutReviewBatches(placed, objects, { byKey, latest }, page) : []),
-    [layout, placed, objects, byKey, latest, page],
+    () => (layout ? layoutReviewBatches(placed, objects, { byKey, latest }, page, latestVersion) : []),
+    [layout, placed, objects, byKey, latest, page, latestVersion],
   )
   const overrides = panel?.overrides ?? null
   const source = usePlanSource(panel)
