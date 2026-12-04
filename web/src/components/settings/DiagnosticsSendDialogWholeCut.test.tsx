@@ -6,8 +6,6 @@
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
@@ -25,8 +23,6 @@ import { discardDiagSend, prepareDiagSend, type DiagDataContext, type DiagSendCa
 import { t } from '@/i18n'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDiagSendStore } from '@/store/diagSendStore'
-import enDialogs from '@/i18n/locales/en-US/dialogs.json'
-import zhDialogs from '@/i18n/locales/zh-CN/dialogs.json'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { DiagnosticsSendDialog } from './DiagnosticsSendDialog'
 

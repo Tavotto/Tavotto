@@ -140,7 +140,7 @@ describe('整理失败 / 取消的最新一轮：标题行最右有「反馈绘�
     ['在等回复', { state: 'asking', question: true, items: [user(1, 'a'), end(1, false, 'asked')] }],
     ['后来某一轮没成、会话仍是整理好的（走原有登记路径）', { state: 'ready', round: 2, lastRound: { ok: false, reason: 'network' }, items: [user(1, 'a'), end(1, true), user(2, 'b'), end(2, false, 'network')] }],
   ] as const)('%s：不出现', async (_n, o) => {
-    seedSess({ ...(o as Partial<PrepareSess>) })
+    seedSess({ ...(o as unknown as Partial<PrepareSess>) })
     await mount()
     expect(links()).toHaveLength(0)
   })
