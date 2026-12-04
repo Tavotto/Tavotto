@@ -2,13 +2,14 @@ import { useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
 import { Button } from '../ui/Button'
+import { Card } from '../ui/Card'
 import { BatchApplyBar, STACK_FROM, useBatchPager } from './BatchApplyBar'
 import { ChangePlanCard } from './ChangePlanCard'
 import { cp } from './changePlanModel'
 import { BatchNoteCard } from './ReviewNoteCard'
 
 /** 压在后面的卡（最多两张）各自的错开：像聊天里叠起来的一摞照片，一眼看得出后面还有（用户 2026-12-04：要 iMessage 那样交错，不要整齐的边） */
-const BEHIND = ['translate-x-[7px] translate-y-[8px] rotate-[2.4deg] bg-surface-2', '-translate-x-[6px] translate-y-[12px] -rotate-[2.8deg] bg-surface-hover'] as const
+const BEHIND = ['translate-x-[7px] translate-y-[8px] rotate-[2.4deg]', '-translate-x-[6px] translate-y-[12px] -rotate-[2.8deg] bg-surface-2'] as const
 
 /**
  * 排版审阅按图拆出来的一批卡画成一组（ADR 0206 修订 2026-12-04）：上面一张合并的「审阅意见」，下面紧挨着
@@ -34,18 +35,15 @@ export function BatchGroup({ batch, keys }: { batch: string; keys: readonly stri
       {stacked ? (
         <>
           {/* 一摞卡：后面的错开压着，露出来的那张在最上面；底下留出错开的余量，不让边角贴着下一排按钮 */}
-          <div className="relative isolate px-1.5 pb-3.5">
-            {BEHIND.slice(0, behind).map((cls, n) => (
-              <div
-                key={n}
-                aria-hidden
-                className={`absolute inset-x-1.5 top-0 bottom-3.5 rounded-lg border border-border shadow-card ${cls}`}
-                style={{ zIndex: -1 - n }}
-                data-change-plan-stack-behind
-              />
-            ))}
+          <div className="relative px-1.5 pb-3.5">
+            {/* 远的先画、近的后画：都是定位元素，后画的压在上面（不写内联 z-index） */}
+            {BEHIND.slice(0, behind)
+              .map((cls, n) => (
+                <Card key={n} aria-hidden padding="none" className={`absolute inset-x-1.5 top-0 bottom-3.5 border border-border ${cls}`} data-change-plan-stack-behind />
+              ))
+              .reverse()}
             {shown.map((e) => (
-              <div key={e.key} className="relative animate-settle-in rounded-lg shadow-card" data-change-plan-batch-card={e.key}>
+              <div key={e.key} className="relative animate-settle-in" data-change-plan-batch-card={e.key}>
                 <ChangePlanCard entry={e} latest={e.key === primary} />
               </div>
             ))}

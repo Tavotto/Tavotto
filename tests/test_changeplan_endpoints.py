@@ -594,6 +594,18 @@ def test_share_id_takes_the_open_comments_of_the_latest_version_only(env, monkey
     )  # 只有最新版本的那条
 
 
+def test_share_id_recorded_under_the_figure_stem_is_accepted(env, monkeypatch):
+    """前端分享单图时记的是引擎认图的 stem（`resolveReviewTarget`），方案请求带的是面板 id（`Kin.pdf`）：两者指同一张图就收。
+    曾经只认 `target_id == 面板 id`，单图审阅「交给 Agent 修改」对磁盘 PDF / runtime 图一律 400（e2e review-hand-to-agent 抓到）。"""
+    m, client, *_ = env
+    with m.app.test_request_context(headers={"X-Tavotto-Project": next(iter(m.PROJECTS))}):
+        rec = _record(m, target_id="Kin")
+    monkeypatch.setattr(m.engine_reviewinbox, "get", lambda sid: rec)
+    resp = _post_share(client)
+    assert resp.status_code == 202, resp.get_json()
+    wait(client, resp.get_json()["plan_id"])
+
+
 @pytest.mark.parametrize(
     "over",
     [

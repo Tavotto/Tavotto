@@ -2092,6 +2092,54 @@
           "title": "推荐配色：画布档里有「配色」一节，选一套方案后图里的线换成方案的颜色，一次撤销回去"
         }
       ]
+    },
+    {
+      "id": "assistant.change-plan",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "改图助手先出修改方案卡：发一句图内能改的指令 → 卡片待确认 → 查看对比 → 应用（图真的改了）→ ⌘Z 一步回到待确认",
+        "en-US": "The figure assistant proposes a change-plan card first: send an in-figure instruction → the card waits for confirmation → view the comparison → apply (the figure really changes) → ⌘Z returns it to pending in one step"
+      },
+      "entry": "图内编辑 › 右栏「助手」› 输入框",
+      "e2e": [
+        {
+          "spec": "change-plan.spec.ts",
+          "title": "方案卡：发指令 → 待确认 → 查看 → 应用（overrides 真变了）→ ⌘Z 回到待确认"
+        }
+      ]
+    },
+    {
+      "id": "review.figure-hand-to-agent",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "单张图的审阅意见「交给 Agent 修改」：一张修改方案卡，应用后这张图真的改了、改到的意见标成已处理",
+        "en-US": "Hand a single figure's review comments to the Agent: one change-plan card; applying it really changes the figure and marks the comments it addressed as resolved"
+      },
+      "entry": "图内编辑 › 右栏「审阅」›「交给 Agent 修改」",
+      "e2e": [
+        {
+          "spec": "review-hand-to-agent.spec.ts",
+          "title": "单图审阅交给 Agent：两条意见 → 一张方案卡 → 应用（overrides 真变了）→ 两条意见都标已处理"
+        }
+      ]
+    },
+    {
+      "id": "review.layout-hand-to-agent",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "整页排版的审阅意见「交给 Agent 修改」：按图拆开，一张图一张卡，同一批放在一组（一张合并的审阅意见）；三张起交错叠放、卡下「上一张 / 下一张」翻看；「全部应用」一次应用全部，整页意见在全部应用后才标已处理",
+        "en-US": "Hand a whole layout's review comments to the Agent: split per figure, one card per figure, grouped together under one merged review note; from three cards on they stack and you flip with Previous / Next below; Apply all applies every card, and page-wide comments are marked resolved only once all are applied"
+      },
+      "entry": "排版（不选图）› 右栏「审阅」›「交给 Agent 修改」",
+      "e2e": [
+        {
+          "spec": "review-hand-to-agent.spec.ts",
+          "title": "排版审阅交给 Agent：三张图一组叠放、上一张 / 下一张翻得动、全部应用后三张图都改了、整页意见标已处理"
+        }
+      ]
     }
   ]
 }
