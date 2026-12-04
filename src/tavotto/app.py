@@ -9590,6 +9590,8 @@ def api_diagnostics_send_prepare():
                 keep_bytes=detail.options.data_files,
                 read_file=engine_ai_data_prepare_figure.read_regular_nofollow,
                 prepare_probe=engine_ai_data_prepare_figure.attach_prepare_source,
+                failed_sid=engine_ai_data_propose.attach_failed_prepare_sid(data_ctx),
+                failed_probe=engine_ai_data_prepare_figure.attach_failed_prepare_source,
             )
             if pctx is not None
             else engine_datafigattach.Attach()

@@ -9480,8 +9480,8 @@ export interface DiagSendPrepared {
   /** 数据页入口备包时才有（请求带了 `data_context`）：这张表的两个可选附件此刻能不能附。`data_files`：`ok` 可选 / `too_large` 超过 32 MB 不可选 / `none` 不出现；
    *  `prepare_log`：整理会话还在内存里。只有闭集状态，没有路径与体积 */
   attach?: { data_files: 'none' | 'ok' | 'too_large'; prepare_log: boolean }
-  /** 因体积上限被截短的类别（按优先级从低往高截；核心文件不截） */
-  truncated?: { kind: string; original_bytes: number; kept_bytes: number }[]
+  /** 因体积上限被截短的类别（按优先级从低往高截；核心文件不截）。`whole`：这一类只能整份取舍、已被整份移除（界面不把它列进「已按优先级截短」） */
+  truncated?: { kind: string; original_bytes: number; kept_bytes: number; whole?: true }[]
 }
 
 export type DiagSendState = 'prepared' | 'sending' | 'cancelling' | 'done' | 'failed' | 'cancelled' | 'unknown'

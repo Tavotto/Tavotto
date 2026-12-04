@@ -143,6 +143,17 @@ def attach_prepare_source(sid: str, scope: str, root: Path):
     return True, load
 
 
+def attach_failed_prepare_source(sid: str, scope: str, root: Path):
+    """整理**失败 / 被取消**的会话（还在内存里、属于本项目、状态必须是 failed / cancelled）的「与 AI 的对话和整理脚本」：
+    返回 `(有没有, 取对话与脚本的函数)`；成功态（ready / adopted / 在等回复 / 在跑）与任何查不到都是 `(False, None)`，不区分原因、不抛。"""
+    try:
+        if ps.SESSIONS.state_of(sid, scope) not in (ps.STATE_FAILED, ps.STATE_CANCELLED):
+            return False, None
+    except Exception:  # noqa: BLE001
+        return False, None
+    return attach_prepare_source(sid, scope, root)
+
+
 def _verified_adopted_table(
     root: Path, rec: dict, max_bytes: int | None = None
 ) -> tuple[Path, bytes]:

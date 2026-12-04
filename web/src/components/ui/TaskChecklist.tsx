@@ -34,6 +34,7 @@ export function TaskChecklist({
   bare = false,
   row = false,
   collapsed = false,
+  titleAside,
   className,
   ...rest
 }: Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
@@ -48,6 +49,8 @@ export function TaskChecklist({
   row?: boolean
   /** 收成只剩标题行（对话里已经过去的那几轮）：从 `false` 变 `true` 时合上，之后用户仍可自己点开；不影响 `bare` */
   collapsed?: boolean
+  /** 标题行最右、折叠按钮**之外**的一个行内操作（不能放进按钮里：按钮里不许再有按钮）；不撑高、不换行 */
+  titleAside?: ReactNode
 }) {
   const inline = bare && row
   const [open, setOpen] = useState(!collapsed)
@@ -66,33 +69,36 @@ export function TaskChecklist({
       className={cn('flex flex-col rounded-lg bg-surface-hover px-3.5', bare ? 'py-1.5' : open ? 'pb-2 pt-2.5' : 'py-2', className)}
     >
       {!bare && (
-        <button
-          type="button"
-          data-task-toggle
-          aria-expanded={open}
-          aria-controls={listId}
-          onClick={() => setOpen((v) => !v)}
-          className="group flex h-6 w-full items-center gap-2 rounded-sm text-left outline-none focus-visible:focus-ring"
-        >
-          <span className="flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
-            {all ? (
-              <CircleCheck size={ICON_SIZE.sm} className="text-ink" />
-            ) : (
-              (busyIcon === undefined ? <Spinner size={ICON_SIZE.sm} className="text-ink" /> : busyIcon)
-            )}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-base font-medium text-ink" data-task-title>
-            {title}
-          </span>
-          <span className={cn('text-sm tabular-nums', all ? 'font-medium text-ink' : 'text-ink-3')} data-task-count>
-            {done}/{total}
-          </span>
-          <ChevronDown
-            size={ICON_SIZE.xs}
-            aria-hidden
-            className={cn('-ml-1 text-ink-3 transition-transform group-hover:text-ink-2 motion-reduce:transition-none', !open && '-rotate-90')}
-          />
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-task-toggle
+            aria-expanded={open}
+            aria-controls={listId}
+            onClick={() => setOpen((v) => !v)}
+            className="group flex h-6 min-w-0 flex-1 items-center gap-2 rounded-sm text-left outline-none focus-visible:focus-ring"
+          >
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
+              {all ? (
+                <CircleCheck size={ICON_SIZE.sm} className="text-ink" />
+              ) : (
+                (busyIcon === undefined ? <Spinner size={ICON_SIZE.sm} className="text-ink" /> : busyIcon)
+              )}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-base font-medium text-ink" data-task-title>
+              {title}
+            </span>
+            <span className={cn('text-sm tabular-nums', all ? 'font-medium text-ink' : 'text-ink-3')} data-task-count>
+              {done}/{total}
+            </span>
+            <ChevronDown
+              size={ICON_SIZE.xs}
+              aria-hidden
+              className={cn('-ml-1 text-ink-3 transition-transform group-hover:text-ink-2 motion-reduce:transition-none', !open && '-rotate-90')}
+            />
+          </button>
+          {titleAside}
+        </div>
       )}
       <ol id={listId} hidden={!bare && !open} className={cn('flex', inline ? 'flex-row flex-wrap items-center gap-x-4' : 'flex-col', !bare && 'pt-2')} data-task-steps data-task-row={inline || undefined}>
         {steps.map((s) => (
