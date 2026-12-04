@@ -591,6 +591,7 @@ _DF_REASONS = (
     "project_files_changed",
     "project_over_budget",
     "quota",
+    "rank_too_many_labels",
     "raster_drawing",
     "recipe_invalid",
     "refused",
@@ -624,6 +625,7 @@ _DF_REASONS = (
     "whole_figure_target",
     "x_not_categorical",
     "x_not_usable",
+    "x_serial_like",
 )
 _DF_CANDIDATES_MAX = 50
 _DF_RANK_MAX = 50
