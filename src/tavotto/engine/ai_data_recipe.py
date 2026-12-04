@@ -46,6 +46,9 @@ MAX_MATRIX_ROWS = 60
 MAX_MATRIX_COLS = 40
 #: 排名条目上限；构成的部分上限；逐个体轨迹的个体数上限
 MAX_RANKING_ITEMS = 30
+assert (
+    adf.MAX_RANK_KEEP == MAX_RANKING_ITEMS
+)  # 横向排序点图最多选到的个数 = 竖向排序图放得下的个数（同一个「一张图放得下几个名字」）
 MAX_COMPOSITION_PARTS = 8
 MAX_TRAJECTORIES = 30
 #: 配方里的列数 / 层数 / 文字长度
@@ -90,6 +93,8 @@ SUMMARY_NONE = "none"
 SUMMARIES = ("none", "mean_sd", "mean_sem", "mean_ci95", "median_iqr")
 COORDS = ("cartesian", "polar")
 ORDERS = ("as_given", "value_desc", "value_asc")
+#: 比较类图的朝向：`v` 竖向（类别在横轴、值在纵轴，从前的唯一画法）、`h` 横向（类别名在左、值在横轴，从上到下排；只给「按值排序」的单值比较，横向排序点图）
+ORIENTS = ("v", "h")
 SCALES = ("linear", "log_y", "log_x", "log_xy")
 #: 层的角色：main = 这一层是图的主体；overlay = 叠在主体上的汇总 / 拟合 / 误差；reference = 参考线
 LAYER_ROLES = ("main", "overlay", "reference")
@@ -583,6 +588,7 @@ _RECIPE_KEYS = (
     "unit",
     "paired",
     "order",
+    "orient",
     "scale",
     "why",
     "cells",
@@ -726,6 +732,8 @@ class FigureRecipe:
     paired: bool = False
     order: str = "as_given"
     scale: str = "linear"
+    #: 朝向（`ORIENTS`）：`h` = 横向排序点图（类别名在左、从高到低排在上、每行一条极淡引导线；只有 `_is_ranked` 形状允许，`validate_recipe` 判）。`v` = 从前的画法，不进 `to_dict`。
+    orient: str = "v"
     cells: tuple[CellRule, ...] = ()
     #: 「这一列是整数编码、按类别用」：被点名当分组 / 分面 / 类别横轴的数值列（`DataSummary.numcat` 里的列）。配方里这一条事实贯穿
     #: 校验（`validate_recipe` 把它们当类别列）→ 脚本（读表后 `apply_numcat` 规范成整数写法、类别按数值升序）→ 落盘再校验 → 指纹核对。
@@ -825,13 +833,18 @@ class FigureRecipe:
             paired=paired,
             order=_choice(data.get("order", "as_given"), ORDERS, "order"),
             scale=_choice(data.get("scale", "linear"), SCALES, "scale"),
+            orient=_choice(data.get("orient", "v"), ORIENTS, "orient"),
             cells=_cells_from(data.get("cells", [])),
             numcat=_names(data.get("numcat", []), "numcat"),
             stack=_names(data.get("stack", []), "stack", STACK_MAX_COLUMNS),
             err=_err_field(data.get("err")),
             err_kind=_err_kind_field(data.get("err_kind")),
             keep_column=_name(data.get("keep_column"), "keep_column", optional=True),
-            keep_levels=_names(data.get("keep_levels", []), "keep_levels", adf.MAX_KEEP_LEVELS),
+            keep_levels=_names(
+                data.get("keep_levels", []),
+                "keep_levels",
+                adf.MAX_RANK_KEEP if data.get("orient") == "h" else adf.MAX_KEEP_LEVELS,
+            ),
         )
 
     def to_dict(self) -> dict:
@@ -850,6 +863,7 @@ class FigureRecipe:
             "order": self.order,
             "scale": self.scale,
             "why": self.why,
+            **({"orient": self.orient} if self.orient != "v" else {}),
             **({"cells": [c.to_dict() for c in self.cells]} if self.cells else {}),
             **({"numcat": list(self.numcat)} if self.numcat else {}),
             **({"stack": list(self.stack)} if self.stack else {}),
@@ -1034,17 +1048,21 @@ def keep_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         return [Problem("mark_not_allowed", "keep_column", "large")]
     if recipe.keep_column not in s.per_column:
         return [Problem("column_not_found", "keep_column")]
-    if not subset_pick_ok(s, recipe.keep_column):
+    ranked_h = (
+        recipe.orient == "h"
+    )  # 横向排序点图：被选的是「每行一个名字」的标签列（`DataSummary.labels`），不是分组列
+    if not (recipe.keep_column in s.labels if ranked_h else subset_pick_ok(s, recipe.keep_column)):
         return bad("not_a_group")
     if recipe.keep_column != recipe.group and not (
         recipe.family == "comparison" and recipe.keep_column == recipe.x
     ):
         return bad("role")
-    if not 1 <= len(recipe.keep_levels) <= adf.MAX_KEEP_LEVELS:
+    if not 1 <= len(recipe.keep_levels) <= (adf.MAX_RANK_KEEP if ranked_h else adf.MAX_KEEP_LEVELS):
         return bad("count")
     if len(set(recipe.keep_levels)) != len(recipe.keep_levels):
         return bad("duplicate")
-    if not all(adf.keep_name_ok(v) for v in recipe.keep_levels):
+    name_limit = adf.MAX_RANK_NAME if ranked_h else adf.MAX_KEEP_NAME
+    if not all(adf.keep_name_ok(v, name_limit) for v in recipe.keep_levels):
         return bad("name")
     return []
 
@@ -1384,7 +1402,14 @@ def _rank_problems(r: FigureRecipe, s: adf.DataSummary, v: _Values) -> list[Prob
     """按值排序的比较里，类别列只是「每行一个名字」的文字列（不在 `s.groups`）时才判：画的行里每个名字恰好一行（`_one_row_per_cell`，同一份判据；不是 =
     `column_type_mismatch`，x 的 detail 写 `one_row_per_label`），且 2–`MAX_RANKING_ITEMS` 个（太多 = `ranking_too_many_items`，太少同 `column_type_mismatch`）。
     类别列本来就是分组列（有重复取值）的配方不在此列：它们不靠 `label` 放行。"""
-    if not _is_ranked(r) or r.x is None or r.x in s.groups or r.x not in v.idx:
+    if (
+        not _is_ranked(r)
+        or r.x is None
+        or (
+            r.x in s.groups and r.orient != "h"
+        )  # 横向的：被选水平的标签列在 `subset_view` 里被当成分组，仍要判「每个名字恰好一行」
+        or r.x not in v.idx
+    ):
         return []
     y = r.y[0]
     if not _one_row_per_cell(v.s, [r.x], y):
@@ -1583,6 +1608,8 @@ def validate_recipe(
     spec = FAMILIES[recipe.family]
     P: list[Problem] = []
     rule_cols = {c.column for c in recipe.cells}
+    if recipe.orient == "h" and not _horizontal_ok(recipe):
+        return [Problem("mark_not_allowed", "orient", "h")]
     if recipe.keep_levels or recipe.keep_column is not None:
         bad = keep_problems(recipe, s)
         if bad:
@@ -1993,6 +2020,25 @@ def _is_ranked(r: FigureRecipe) -> bool:
     return r.family == "comparison" and r.err is None and r.order in ("value_desc", "value_asc")
 
 
+def _horizontal_ok(r: FigureRecipe) -> bool:
+    """横向（`orient == "h"`）只给横向排序点图的形状：比较类、按值排序的单值（`_is_ranked`）、只有一层「点」、一个 y、没有分组 / 分面 / 个体 / 配对 / 把列当分组 / 整数编码。
+    别的形状要横着画是另一件事（箱线 / 柱 / 多组并排都有各自的读法），这里不放行。"""
+    return (
+        _is_ranked(r)
+        and r.x is not None
+        and len(r.y) == 1
+        and len(r.layers) == 1
+        and r.layers[0].mark == "points"
+        and r.layers[0].summary == SUMMARY_NONE
+        and r.group is None
+        and r.facet is None
+        and r.unit is None
+        and not r.paired
+        and not r.stack
+        and not r.numcat
+    )
+
+
 def _is_bar_only(r: FigureRecipe) -> bool:
     marks = {layer.mark for layer in r.layers}
     return bool(marks & {"bar"}) and not marks & RAW_MARKS
@@ -2061,6 +2107,7 @@ QUESTION_CODES = (
     "mixed_cells",
 )
 CANDIDATE_CODES = (
+    "ranking_dots",  # 每个名字恰好一行、名字多于竖向排序图放得下的（31–200 个）：横向排序点图，只画数值最高的几个（缺省 20、最多 30），名字在左
     "ranking_points",  # 每个类别恰好一行、只有一个数值（没有现成误差列）：按值从高到低排好的点图
     "ranking_bar",  # 同上的柱（从 0 起；只在所有值 ≥ 0 时给），排在 `ranking_points` 之后
     "line_err",  # 已汇总的趋势（每个位置一行 + 现成误差列）：点加线，误差线取自误差列
@@ -2091,7 +2138,9 @@ NOTHING_REASONS = (
     "no_renderable_family",
     "all_candidates_rejected",
     "group_units_differ",  # 分组列水平很多、缺省要画的几个水平各用各的单位：先请用户自己选要画哪几个（`group_levels.mode == "unselected"`），不默认画「峰值最高的几个」
-    "x_not_categorical",  # 点名的横轴是文字列、却当不了类别横轴（取值多于一张图放得下的、或名字像编号）：不去另挑数值 / 日期当横轴，如实说画不出
+    "x_not_categorical",  # 点名的横轴是文字列、却当不了类别横轴（每名多行的长表、取值多于一张图放得下的）：不去另挑数值 / 日期当横轴，如实说画不出
+    "x_serial_like",  # 点名的横轴每行一个名字、名字多于竖向排序图放得下的，但像编号（`adf.serial_like`）：按数值排序会打乱编号的顺序，不出横向排序点图
+    "rank_too_many_labels",  # 点名的横轴每行一个名字、名字超过 `adf.MAX_MANY_LEVELS` 个（响应带 `params.max`）：一张图放不下
     "too_few_points",  # 整张表的数据行数少于 `MIN_POINTS`（响应带 `params.n`）；用户确认「仍要画」（`picks.few_points == "draw"`）就照常出备选
 )
 #: 一个选择题最多给几个列选项（不含「不确定」）
@@ -2916,6 +2965,86 @@ def _ranking_shape(
     return {"x": x, "bar": not wide and all(yv >= 0 for yv in ys), "log": wide}
 
 
+@dataclass(frozen=True)
+class _RankWide:
+    """横向排序点图的判定结果（`_rank_wide`）：`x` 名字列、`named` 是不是被点名的横轴（没点名的编号 / 太多一律回到从前的结果，点名的才如实说画不出）、
+    `status`：`ok` / `serial`（像编号，`adf.serial_like`）/ `too_many`（超过 `adf.MAX_MANY_LEVELS` 个名字）。"""
+
+    x: str
+    named: bool
+    status: str
+    total: int = 0
+
+
+def _one_row_names(values: adf.DataSummary, col: str) -> list[str] | None:
+    """`col` 列去首尾空白的非空文字格（表里的行序）；有重复 = None（不是「每行一个名字」）。"""
+    at = values.columns.index(col)
+    names = [r[at].strip() for r in values.rows if adf.parse_cell(r[at])[0] == "text"]
+    return names if len(set(names)) == len(names) else None
+
+
+def _rank_wide(
+    entry: adf.TableEntry,
+    values: adf.DataSummary | None,
+    roles: _Roles,
+    picks: dict,
+    unit: str | None,
+) -> _RankWide | None:
+    """**横向排序点图**（`ranking_dots`，ADR 0178 修订 2026-12-05）的形状判定：「每行一个名字」的文字列名字多于竖向排序图放得下的（> `MAX_RANKING_ITEMS`），
+    只有一个画的数值列。全部满足才是：①要有行数据的小表、不是大表 / 把列当分组 / 个体编号；②恰好一个画的数值列、没有有序横轴、没有分组列（几个数值列同行画是第二期；名字明说是「单位」的列不算分组）；
+    ③名字列——点名的横轴（`picks.x` 是文字列）就是它，没点名时表里恰好一个「每行一个名字、31–200 个」的文字列（`DataSummary.labels`）；④每个非空名字都不同（点名的横轴
+    取值有重复 = 每名多行的长表，不是这条路，仍是 `x_not_categorical`）。结论：名字超过 `MAX_MANY_LEVELS` 个 = `too_many`；像编号（`adf.serial_like`，按表里的行序）= `serial`；
+    否则 `ok`。没有这回事 = None。**≤ 30 个名字的表不在这里**（竖向的 `_ranking_shape` 管，行为不变）。"""
+    s = entry.summary
+    if (
+        values is None
+        or not values.rows
+        or s.large is not None
+        or roles.stack
+        or unit is not None
+        or len(roles.ys) != 1
+        or roles.x_ord is not None
+        # 分组列没有；名字明说自己是「单位」的列（`adf.UNIT_COLUMN_NAMES`）不是分组，是各行量纲的说明——放行，缺省画的名字单位不一致时由 `mixed_units` 先请用户选
+        or any(
+            str(c).strip().strip("_").casefold() not in adf.UNIT_COLUMN_NAMES for c in roles.cats
+        )
+    ):
+        return None
+    named = x_text_pick(s, picks.get("x"))
+    if named is not None:
+        if named not in values.columns or named == roles.ys[0]:
+            return None
+        col = named
+    else:
+        if len(s.labels) != 1:
+            return None
+        col = next(iter(s.labels))
+        if col not in values.columns:
+            return None
+    names = _one_row_names(values, col)
+    if names is None or len(names) <= MAX_RANKING_ITEMS:
+        return None
+    if len(names) > adf.MAX_MANY_LEVELS:
+        return _RankWide(col, named is not None, "too_many", len(names))
+    if adf.serial_like(names):
+        return _RankWide(col, named is not None, "serial", len(names))
+    if col not in s.labels:
+        return None
+    return _RankWide(col, named is not None, "ok", len(names))
+
+
+def _rank_wide_stats(
+    values: adf.DataSummary, rw: _RankWide, y: str, cells: dict[str, CellRule]
+) -> tuple[list[dict], dict]:
+    """横向排序点图每个名字的统计（`adf.level_stats`，缺省顺序：数值降序 → 行数 → 名字）与「按这个纵轴值」套过处理规则之后的摘要。
+    用户给夹着文字的格子定了处理规则（`ND` → 0）时先套上：缺省选哪 20 个、对数轴判不判，都按真会画的值。"""
+    rule = cells.get(y)
+    if rule is not None:
+        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, [rule.args()])
+        values = replace(values, rows=rows)
+    return adf.level_stats(values.columns, values.rows, rw.x, y, adf.MAX_RANK_NAME), values
+
+
 def _summarised_shape(
     entry: adf.TableEntry, values: adf.DataSummary | None, roles: _Roles, unit: str | None
 ) -> dict | None:
@@ -3206,6 +3335,53 @@ def default_candidates(
             dict.fromkeys([*(roles.cats[:2]), *([roles.x_ord] if roles.x_ord else []), *roles.ys])
         )
         return mixed_cells_question(values, pending, context)
+    # 横向排序点图：每行一个名字、名字多于竖向排序图放得下的（31–200 个）、一个数值列。点名的横轴像编号 / 名字太多，如实说画不出（没点名的回到从前的结果）；
+    # 画得了就只画数值最高的几个（缺省 20、用户最多选到 30）：名字清单在响应的 `group_levels`（`rank: true`），与「水平很多的分组列」同一个多选控件
+    rank_wide = _rank_wide(entry, values, roles, picks, unit) if view_entry is entry else None
+    rank_keep: tuple[str, ...] = ()
+    rank_values = None
+    if rank_wide is not None and rank_wide.named and rank_wide.status != "ok":
+        return Candidates(
+            entry.path,
+            entry.sheet,
+            (),
+            (),
+            ("x_serial_like" if rank_wide.status == "serial" else "rank_too_many_labels",),
+            eff,
+            {**role_info, "x": None},
+            params={"max": adf.MAX_MANY_LEVELS} if rank_wide.status == "too_many" else {},
+        )
+    if rank_wide is not None and rank_wide.status == "ok":
+        rank_stats, rank_values = _rank_wide_stats(values, rank_wide, y, cells)
+        chosen_rank = picks.get("group_keep")
+        known = {d["name"]: d for d in rank_stats}
+        if (
+            isinstance(chosen_rank, list)
+            and 1 <= len(chosen_rank) <= adf.MAX_RANK_KEEP
+            and len(set(chosen_rank)) == len(chosen_rank)
+            and all(isinstance(v, str) and known.get(v, {}).get("selectable") for v in chosen_rank)
+        ):
+            order = {d["name"]: i for i, d in enumerate(rank_stats)}
+            rank_keep, rank_mode = tuple(sorted(chosen_rank, key=order.__getitem__)), "chosen"
+        else:
+            rank_keep = tuple(adf.default_group_keep(rank_stats, adf.RANK_DEFAULT_SHOWN))
+            rank_mode = "default"
+        if not rank_keep:  # 每个名字都没有一个有限的数值：没有东西可画，按没有这条路走
+            rank_wide, rank_values = None, None
+        else:
+            if rank_mode == "default" and adf.mixed_units(
+                values.columns, values.rows, rank_wide.x, y, rank_keep
+            ):
+                # 缺省要画的名字各用各的单位（表里有单位列、写着至少两种）：与分组子集同一件事、同一句话——先请用户自己选（`group_levels.mode == "unselected"`）
+                role_info["group_levels"] = group_levels_info(
+                    rank_wide.x, rank_stats, (), "unselected", rank_wide.total, rank=True
+                )
+                return Candidates(
+                    entry.path, entry.sheet, (), (), ("group_units_differ",), eff, role_info
+                )
+            role_info["group_levels"] = group_levels_info(
+                rank_wide.x, rank_stats, rank_keep, rank_mode, rank_wide.total, rank=True
+            )
     el_entry, el_values = view_entry, view_values
     if keep:  # 只画几个水平：资格按「分组列只剩被选水平」的表判（与 `validate_recipe` 同一个视图）
         el_entry = replace(view_entry, summary=subset_view(view_entry.summary, roles.subset, keep))
@@ -3293,6 +3469,32 @@ def default_candidates(
                         ),
                     )
                 )
+    # 每个名字一个值、名字很多（31–200 个）：横向排序点图排最前（只画数值最高的几个）；下面的分布类仍留着当备选
+    if rank_wide is not None and rank_keep and summ is None and view_entry is entry:
+        kept = levels_kept(rank_values, rank_wide.x, rank_keep)
+        ys_kept = [yv for yv in _Values(kept).nums(y) if yv is not None]
+        # 与竖向排序点图同一条：全是正数、最大 / 最小 ≥ `RANKING_LOG_RATIO` 的画出来的值（跨数量级的量）改对数横轴
+        wide = (
+            bool(ys_kept) and min(ys_kept) > 0 and max(ys_kept) / min(ys_kept) >= RANKING_LOG_RATIO
+        )
+        grp(
+            (
+                "ranking_dots",
+                _recipe(
+                    entry,
+                    "ranking_dots",
+                    "comparison",
+                    [("points", "none", "main")],
+                    roles.ys,
+                    x=rank_wide.x,
+                    order="value_desc",
+                    orient="h",
+                    keep_column=rank_wide.x,
+                    keep_levels=rank_keep,
+                    **({"scale": "log_y"} if wide else {}),
+                ),
+            )
+        )
     # 每个类别一个值、没有现成误差列（问卷计数、成分占比、各城市人口）：排序点图 / 排序柱图排最前，下面的分布类仍留着当备选
     rank = (
         _ranking_shape(entry, values, roles, unit, cells)
@@ -3639,11 +3841,22 @@ GROUP_LEVEL_REJECTIONS = (
     "merged_tables",
     "no_values",
 )
-GROUP_BASIS_CODES = ("group_subset_peak", "group_subset_chosen", "group_subset_unselected")
+GROUP_BASIS_CODES = (
+    "group_subset_peak",
+    "group_subset_top",  # 横向排序点图缺省：「共 N 个，显示数值最高的 M 个。」
+    "group_subset_chosen",
+    "group_subset_unselected",
+)
 
 
 def group_levels_info(
-    col: str, stats: list[dict], keep: tuple[str, ...], mode: str, total: int
+    col: str,
+    stats: list[dict],
+    keep: tuple[str, ...],
+    mode: str,
+    total: int,
+    *,
+    rank: bool = False,
 ) -> dict:
     """响应里的 `group_levels`（子集成立时）：分组列、全部水平（名字 / 行数 / 峰值，按缺省顺序，至多 `MAX_MANY_LEVELS` 个）、此刻画哪几个、一句「依据」的稳定码与参数。
     水平名是用户的数据：只进本机响应，不进日志 / 遥测 / 任务历史。"""
@@ -3654,13 +3867,15 @@ def group_levels_info(
         "mode": mode,
         "total": total,
         "shown": shown,
-        "max_shown": adf.MAX_KEEP_LEVELS,
+        "max_shown": adf.MAX_RANK_KEEP if rank else adf.MAX_KEEP_LEVELS,
+        # 横向排序点图（每行一个名字的列，不是分组列）：右栏同一个多选控件，列头写「数值」、上限放到 30（见 `ai_data_recipe._rank_wide`）；分组子集没有这一项
+        **({"rank": True, "default_shown": adf.RANK_DEFAULT_SHOWN} if rank else {}),
         "truncated": len(stats) > adf.MAX_MANY_LEVELS,
         "keep": list(keep),
         "levels": [dict(d) for d in stats[: adf.MAX_MANY_LEVELS]],
         "basis": {
             "code": {"chosen": "group_subset_chosen", "unselected": "group_subset_unselected"}.get(
-                mode, "group_subset_peak"
+                mode, "group_subset_top" if rank else "group_subset_peak"
             ),
             "params": {"total": total, "shown": shown},
         },

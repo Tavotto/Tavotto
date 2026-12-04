@@ -1072,3 +1072,43 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 看护 `tests/test_ai_data_text_x_stack.py`；反证去掉闸门那一行，71 行 / 12 行两条与闸门对照一条变红。
 
 **没做**：多列纵轴 + 文字横轴画成「同一行多个颜色点」的排序点图（另行立项，见「横向排序点图」方案）；上面「多列纵轴当没给」那一步对文字横轴也成立，是既有行为，本次不改。
+
+## 修订（2026-12-05）：名字多于 30 个的「每个名字一个值」画成横向排序点图（`ai_data_recipe._rank_wide` / `ranking_dots`、`FigureRecipe.orient`、`ai_data_figure.label_levels` / `serial_like`、`ai_data_template.fit_rank_rows`）
+
+**起因**：上一条修订（点名了文字横轴时「列当分组」路径不再丢掉它）之后，「每行一个名字、名字多于 30 个、只有一个数值列」（97 个力场参数名 × 1 个值、一百多个样品名 × 1 个读数）仍是 `nothing` + `x_not_categorical`（点名了横轴时），或是只看数值的分布图（没点名时）——都没有回答「谁高谁低」。竖向排序图（2026-11-28 修订）最多放 30 个名字，名字一多、一长就得转着、缩字号，本来也不是为这种表设计的。
+
+**维护者 2026-12-04 的决定（原话）**：「默认显示数值最高的 20 个，用户最多可以加到 30 个」；「这次不换，只有超过 30 个或多列时才画横向」（≤ 30 个名字、单列数值的表保持现有竖向排序图不变）；「按建议的规则识别编号，宁可放过不错拒」；「同一行多个颜色点，按第一列排序，最多 3 列」（**第二期**，本期不做）；文案按建议稿；图内不加任何脚注 / 说明文字（「共 N 个，显示数值最高的 M 个。」只在右栏）。
+
+**画法**：新备选码 `ranking_dots`，落在 comparison 族、`_is_ranked` 的形状上，加配方字段 `orient`（`ORIENTS = ("v", "h")`，缺省 `v` 不进 `to_dict`，所以既有配方与脚本一个字不变）。`h` = 类别名在左、值在横轴、数值最高的在最上、每行一条极淡的水平引导线（`ax.grid(axis='y', color='0.9')`），一层「点」。`validate_recipe` 里 `_horizontal_ok` 只放行这一种形状（比较类、`order` 排序、无 `err`、一个 y、一层 `points`、无分组 / 分面 / 个体 / 配对 / 把列当分组 / 整数编码），别的形状要横着画是另一件事，不在这里放行（`mark_not_allowed`，`detail = "h"`）。图元闭集、`FAMILIES`、`RENDERABLE` 不动。
+
+**判据（`_rank_wide`；全部满足才出）**：① 要有行数据的小表、不是大表 / 把列当分组 / 个体编号；② 恰好一个画的数值列、没有有序横轴、没有分组列（多个数值列同行画是第二期）；③ 名字列——点名的横轴（`picks.x` 是文字列，`x_text_pick`）就是它；没点名时是表里**恰好一个**「每行一个名字、31–200 个」的文字列（新摘要字段 `DataSummary.labels`，`adf.label_levels`：文字、无 NaN、非空格互不相同）；④ 每个非空名字都不同（点名的横轴有重复 = 每名多行的长表，仍是 `x_not_categorical`）。结论三种：名字超过 200 个（`adf.MAX_MANY_LEVELS`，沿用「水平很多的分组列」的上限）= `too_many`；像编号（`adf.serial_like`）= `serial`；否则 `ok`。**≤ 30 个名字的表不在这里**（`_label_columns` / `_ranking_shape` 不动，行为逐字不变）。
+
+**阈值的推导**：
+* **30 / 20**：30 是竖向排序图放得下的个数（`MAX_RANKING_ITEMS`，`adf.MAX_RANK_KEEP` 有断言与它相等）。20 行在 9 pt 下按本版行距约 98 mm 高、30 行约 150 mm 左右，都远低于下面 210 mm 的上限；再多就要横着滚动或缩字，换成 20 是「一眼看得完」的量。缺省 20 个 = `adf.RANK_DEFAULT_SHOWN`；用户最多加到 30。
+* **200**：与「水平很多的分组列」同一个硬上限（`MAX_MANY_LEVELS`）：右栏多选列表、响应里的 `levels` 清单、`labels` 的扫描都以它封顶；再多的文字列是文件名 / 流水号，不是要比较的名字。超过回 `rank_too_many_labels`（`params.max = 200`）。
+* **行距**：`ticks_touch` 的规则是相邻两个刻度文字之间要留 1/3 个行高（`gap = 1/3`，按文字外接框的高度量），所以行距 ≥ 4/3 × 外接框高度（约 1.33 × 字号，外接框比字号略高，实测 DejaVu / 宋体 / Times 在 1.1–1.25 倍）。**脚本在收尾时按量到的名字高度定行距**（`fit_rank_rows`：`行数 × 4/3 × 行高 × 1.02` 作坐标区高度），不靠猜字号系数；图高随行数加减。
+* **图高上限 210 mm**（`ai_data_template.RANK_MAX_HEIGHT_MM`）：`journals.json` 里写了图高上限（`info.max_height_mm`）的期刊最小约 210 mm。`info.*` 是展示项、不折进传给模板的 `style`（`journals.py` 的 `_is_info`），模板拿不到某家期刊自己的图高；所以取这个最小值当一律的上限（宁可行挤也不超出任何一家期刊的图高）。缺省字号下 30 行远低于它，上限只在字号很大时才起作用。
+* **名字长度 60**（`adf.MAX_RANK_NAME`，分组子集仍是 `MAX_KEEP_NAME` = 40）：右栏多选一行是单行截断 + `title` 悬浮全文，放得下的只是前一段，选择靠名字前缀与筛选框，60 个字符足以认出一个参数名；更长的名字照常列出但置灰（「名称过长，无法选择」）。图里名字不省略：名字很长（最长的占图宽 45% 以上）时先把图宽加到双栏（期刊规范给了图宽上限就不超过它），`tight_layout` 按量到的名字宽度让出位置。
+* **编号（`serial_like`）**：共同前缀 + 十进制数字尾巴，尾巴从某个数起按**表里的行序**逐行恰好 +1，写法前后一致（补零的位数一致，或都不补零）；至少 3 个名字。`run_001`…`run_120`、`s1`…`s97` 是；缺号、行序被打乱、前缀不同、没有数字尾巴、步长不是 1 都不是。「宁可放过不错拒」：按数值排过序的表里，编号是乱序的——这种表照画（`test_shuffled_serial_names_are_let_through_by_design`）；缺号的（滤掉了几次失败的运行）也照画。判的是**整列非空名字的行序**，不管那一行有没有数值。
+* **只有点名的横轴才说「画不出」**：点名的横轴像编号 → `x_serial_like`、超过 200 → `rank_too_many_labels`；**没点名**时编号 / 太多的表回到从前的结果（只看数值的分布图），不替用户拒绝他没要的轴。
+
+**取值选择**：不另造控件。缺省 / 改选的是 `keep_column` = 名字列、`keep_levels` = 被选的名字（`FigureRecipe` 上 2026-12-03 就有的成对字段），脚本读表后 `apply_group_keep`（`KEEP_COLUMN` / `KEEP` 字面量，可自己改）；`level_stats` 给清单（峰值 = 这个名字唯一的值）、`default_group_keep(stats, 20)` 给缺省。`keep_problems` 在 `orient == "h"` 时认 `DataSummary.labels` 里的列、个数 1–30、名字 ≤ 60；`answers.group_keep` 的形状上限 8 → 30（`parse_answers`），分组子集的 8 与名字 ≤ 40 改在读了表之后的 `_check_group_keep` 判，对分组子集的行为不变；没有 `answers.group` 时，被选的名字属于点名的横轴（`answers.x`）、没点名横轴时属于唯一的名字列。响应顶层 `group_levels` 多两项：`rank: true`、`default_shown: 20`，`max_shown` = 30，`basis.code` = `group_subset_top`（缺省）/ `group_subset_chosen` / `group_subset_unselected`。**单位不一致**沿用上一条的 `mixed_units`：缺省要画的名字在名字列之外有「单位」列、写着至少两种单位 → `nothing` + `group_units_differ`、`mode = unselected`，用户自己选定后照画。没画的行（没被选中的名字）如实记 `group_not_selected`，不让任务变成「部分完成」。
+
+**数据核对**：期望指纹对横向的 `points` 层按「（值，位置）」算（`_expected_comparison`），与脚本 `ax.scatter(vals, pos)` 的 offsets 同序；`fingerprint_coverage` 不变（`points` 是可核的原始层），所以 `data_check == "verified"` 对这张图成立（`tests/test_ai_data_ranking_dots.py` 经 `propose → commit` 端到端一条）。
+
+**来源注释**：脚本头那一行 ASCII 注释有 4096 字符上限，30 个中文名字转义后会撑破它（`parse_source_comment` 就认不出这是 Tavotto 生成的脚本）。`orient == "h"` 的配方在注释里只记 `keep_count`、不记 `keep_levels`（名字清单在脚本顶部的 `KEEP` 字面量里，注释只用来认数据路径与工作表）。
+
+**公共模块**：多了 `fit_rank_rows`（只有横向脚本才调），文件名哈希换了（`PINNED_RUNTIME_NAME` 同步）；公共模块在 matplotlib ≥ 3.8 上可运行（只用 `draw_without_rendering` / `tight_layout` / `get_window_extent`）。别的图的脚本文本除 `import` 的模块名之外逐字不变。
+
+**新原因码与文案**：`x_serial_like`、`rank_too_many_labels`（进 `NOTHING_REASONS`、`datafigtelemetry` 的原因白名单、前端 `KNOWN_NOTHING_REASONS`）；`x_not_categorical` 的文案改为「所选横轴当不了类别横轴，未能出图。」（它现在只剩每名多行的长表一种情形，原文里的「过多或形似编号」不再准确）。新增 / 改写的 zh-CN 文案逐字取自维护者批准的建议稿：`groupLevels.group_subset_top`「共 {{total}} 个，显示数值最高的 {{shown}} 个。」、`groupLevels.value`「数值」（右栏列头，分组子集仍是「峰值」）、`candidate.ranking_dots.title`「横向排序点图」/ `.why`「每个类别一个值，类别名在左、从高到低排好，看谁高谁低。」、`reason.x_serial_like`「所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。」、`reason.rank_too_many_labels`「所选横轴的取值超过 {{max}} 个，一张图放不下，未能出图。」。
+
+**对上一条修订的修改**：「每行一个名字、> 30 个：`nothing` + `x_not_categorical`」改成上面的三种结论（可以画 / 像编号 / 超过 200 个）；`tests/test_ai_data_text_x_stack.py` 里 71 行那条的名字 `k00`…`k70` 恰是逐行加 1 的编号，期望改为 `x_serial_like`，另加一条行序被打乱的 71 行（出横向排序点图、`roles.y` 如实只报最后一列）。
+
+**没做（如实）**：
+* **第二期**：同一行多个颜色点（按第一列排序、最多 3 列）。
+* **各行量纲不同、但没有「单位」列的参数表判不出、会照画**：上面的 `mixed_units` 只认名字明说是单位的列；本表（`名字, 值`，名字是各种力场参数）里没有任何表内证据说明各行量纲不同，按量级判会误伤同一量纲下本来就差几个数量级的表（见 2026-12-04 修订的对照表）。所以这类表会把不同量纲的参数画在同一条横轴上——这是已知的、判不出的情形，不是遗漏。
+* **有单 y 的误差列的表**：不在本期（`_summarised_shape` / `paired_error` 一个字没动；有现成误差列的表仍走 `points_err` / `bar_err`，名字多于 30 个时这两张图不变）。
+* ≤ 30 个名字的表不换横向；「保持表里的顺序」的切换不做；大表（流式读取）、合画不支持。
+* 横向的整数 / 日期类别、箱线 / 柱 / 多组并排的横向画法。
+
+看护 `tests/test_ai_data_ranking_dots.py`（边界 30 / 31 / 97 / 200 / 201；默认 20、改选到 30、超过 30 被拒；排序方向与并列；编号放过 / 拦下；长名字不裁切、行距、图高上限；指纹；端到端 verified）、`web/src/components/datastudio/rankDotsPanel.test.tsx`；反证见文件末尾三条 `test_counter_proof_*`。`recommend_cases.json`（41 条）与 `roles_cases.json`（22 条）一个字没改，逐条不变（里面最大的名字表 20 行，与新路径零交集）。

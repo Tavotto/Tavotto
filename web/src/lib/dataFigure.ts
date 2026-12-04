@@ -177,6 +177,8 @@ export const KNOWN_NOTHING_REASONS: readonly string[] = [
   'all_candidates_rejected',
   'too_few_points',
   'x_not_categorical',
+  'x_serial_like',
+  'rank_too_many_labels',
   'group_units_differ',
   'candidate_template_unsupported',
   'candidate_render_failed',

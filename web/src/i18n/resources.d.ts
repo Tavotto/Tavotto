@@ -599,6 +599,10 @@ export default interface Resources {
           "title": "排序柱图",
           "why": "每个类别一个值，从 0 起画，用柱的高低比较。"
         },
+        "ranking_dots": {
+          "title": "横向排序点图",
+          "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。"
+        },
         "ranking_points": {
           "title": "排序点图",
           "why": "每个类别一个值，从高到低排好，看谁高谁低。"
@@ -672,6 +676,7 @@ export default interface Resources {
         "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
         "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
         "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+        "group_subset_top": "共 {{total}} 个，显示数值最高的 {{shown}} 个。",
         "group_subset_unselected": "共 {{total}} 个，请选择要显示的取值。",
         "keepOne": "至少保留 1 个",
         "label": "显示",
@@ -681,7 +686,8 @@ export default interface Resources {
         "peak": "峰值",
         "reset": "恢复默认",
         "selected": "已选 {{shown}} / 共 {{total}}",
-        "tooLong": "名称过长，无法选择"
+        "tooLong": "名称过长，无法选择",
+        "value": "数值"
       },
       "list": {
         "empty": "这个文件夹里没找到数据文件。",
@@ -820,13 +826,15 @@ export default interface Resources {
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
         "no_usable_table": "这个文件夹里没有能画的数据表。",
+        "rank_too_many_labels": "所选横轴的取值超过 {{max}} 个，一张图放不下，未能出图。",
         "register_failed": "没能把新图登记进项目，新建的文件已撤回。",
         "stem_taken": "这个图名刚被占用了，请再试一次。",
         "table_not_found": "找不到你选的那张表。",
         "target_exists": "同名脚本已经存在，没有覆盖它。",
         "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
         "value_column_mixed": "数值列里混着文字（比如「<0.1」），先整理一下再画。",
-        "x_not_categorical": "所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。"
+        "x_not_categorical": "所选横轴当不了类别横轴，未能出图。",
+        "x_serial_like": "所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。"
       },
       "redraw": {
         "again": "换个画法",

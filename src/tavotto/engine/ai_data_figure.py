@@ -322,6 +322,13 @@ MAX_KEEP_LEVELS = 8
 #: 能进「只画这几个水平」的水平名：1 到这么多个字符、没有控制字符（它要写进配方、脚本里的 `KEEP` 字面量与来源注释，来源注释有 4096 字符的上限）。
 MAX_KEEP_NAME = 40
 
+#: 横向排序点图（`ai_data_recipe` 的 `ranking_dots`，ADR 0178 修订 2026-12-05）：「每行一个名字」的文字列超过一张图放得下的个数时，
+#: 只画数值最高的几个：缺省 `RANK_DEFAULT_SHOWN` 个、用户最多可加到 `MAX_RANK_KEEP` 个（= `ai_data_recipe.MAX_RANKING_ITEMS`，那边有断言）；名字最多 `MAX_MANY_LEVELS` 个，
+#: 再多不出图（`rank_too_many_labels`）。水平名可以比分组的长：右栏一行放得下 `MAX_RANK_NAME` 个字符的名字，来源注释不收这类配方的水平清单（见 `ai_data_template._source_comment`）。
+MAX_RANK_KEEP = 30
+RANK_DEFAULT_SHOWN = 20
+MAX_RANK_NAME = 60
+
 #: 整数编码的分组列（`knockout` 0 / 1、`treatment` 1 / 2 / 3）：不同取值个数的上限。比文字分组的 12 更严——数值本身有大小意义，
 #: 取值一多（剂量 / 时间点 / 计数）它更像横轴或测量值而不是类别；6 以内的整数编码才有「几个组互相比较」的读法（见 `numcat_levels`）。
 NUMCAT_MAX_LEVELS = 6
@@ -378,6 +385,10 @@ class DataSummary:
     #: **不是 `groups`**：规则从不自己拿它分组，只有用户 / 整理建议点名当分组、配方带 `keep_column` / `keep_levels`（只画其中几个水平）时才用；
     #: 不进 `to_dict`、不进「读懂数据」外发的摘要（对外响应、历史库、模型提示逐字不变）。大表与合画是空的（这两条路暂不支持，点名了会被如实说明）。
     many: dict[str, int] = field(default_factory=dict)
+    #: 「每行一个名字」且名字很多的文字列（`label_levels`）：列名 → 名字个数（`MAX_RANK_KEEP` < 个数 <= `MAX_MANY_LEVELS`，每个非空格子都不同）。**不是 `groups` / `many`**
+    #: （那两个靠重复取值认）：只有横向排序点图（配方 `orient == "h"`）把它当类别横轴、只画数值最高的几个名字时才用；不进 `to_dict`、不进「读懂数据」外发的摘要。
+    #: 大表与合画是空的。
+    labels: dict[str, int] = field(default_factory=dict)
     id_like: list[str] = field(default_factory=list)
     #: 数值列取值结构的「像条件 / 顺序」线索（`design_kinds`）：列名 → `block`（连续块内按行不减、块间重置：重复测量里的时间）/ `monotone_levels`（少量取值且按行排好序）/
     #: `levels`（2–`DESIGN_MAX_LEVELS` 个取值、每个都重复出现：剂量）。没有的列是「像测量」。只看小表 v2 的行数据；大表 / 合画 / v1 是空（保持现有行为）；不进 `to_dict`。
@@ -2428,6 +2439,7 @@ def _summarize(
         groups=groups,
         numcat=numcat_levels(header, rows, per, id_like) if parse is parse_cell else {},
         many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
+        labels=label_levels(header, rows, per) if parse is parse_cell else {},
         id_like=id_like,
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
@@ -3170,17 +3182,69 @@ def many_levels(header, rows, per, levels) -> dict[str, int]:
     return out
 
 
-def keep_name_ok(name) -> bool:
-    """这个水平名能不能进「只画这几个水平」：非空字符串、不超过 `MAX_KEEP_NAME` 个字符、没有控制字符、首尾没有空白（单元格比较前先 `strip`）。"""
+def label_levels(header, rows, per) -> dict[str, int]:
+    """「每行一个名字」且名字很多的文字列 → 名字个数（**客观条件的唯一实现**：摘要、配方校验、列角色挑选都读 `DataSummary.labels`）。
+
+    条件（全部满足才算）：列 kind 是 `text`（没有数、没有日期、没有 `nan`）、非空文字格（去首尾空白）**互不相同**、个数 `k` 满足 `MAX_RANK_KEEP` < `k` <= `MAX_MANY_LEVELS`
+    （30 个以内是竖向排序图的事，`ai_data_recipe._label_columns`；200 个以上不出图）。只看小表的行数据；大表没有行数据，得到空。"""
+    out: dict[str, int] = {}
+    if not rows:
+        return out
+    for j, h in enumerate(header):
+        if per[h].kind != "text" or per[h].nan:
+            continue
+        seen: set[str] = set()
+        n = 0
+        for r in rows:
+            cell = r[j]
+            if parse_cell(cell)[0] != "text":
+                continue
+            n += 1
+            seen.add(cell.strip())
+            if len(seen) > MAX_MANY_LEVELS:
+                break
+        if len(seen) == n and MAX_RANK_KEEP < n <= MAX_MANY_LEVELS:
+            out[h] = n
+    return out
+
+
+_SERIAL_TAIL = re.compile(r"(.*?)([0-9]+)", re.S)
+
+
+def serial_like(names) -> bool:
+    """这一列名字（**按表里的行序**）是不是「编号」：共同的前缀 + 一个十进制数字尾巴，尾巴从某个数起**逐行恰好加 1**，写法前后一致（补零的位数一致，或都不补零）。
+    `run_001` … `run_120`、`s1` … `s97` 是；`run_001, run_002, run_004`（缺号）、行序被打乱的编号、前缀不同、没有数字尾巴的都**不是**——**宁可放过、不错拒**
+    （维护者 2026-12-04 的决定）：把编号按数值排序会打乱编号的顺序，所以只拦「确实在按行序数数」的列。少于 3 个名字谈不上（False）。
+    **唯一实现**：横向排序点图的 `x_serial_like`（`ai_data_recipe`）读它。"""
+    names = [n.strip() for n in names if isinstance(n, str) and n.strip()]
+    if len(names) < 3:
+        return False
+    tails = []
+    for n in names:
+        m = _SERIAL_TAIL.fullmatch(n)
+        if m is None:
+            return False
+        tails.append(m.groups())
+    prefix = tails[0][0]
+    if any(p != prefix for p, _t in tails):
+        return False
+    first = tails[0][1]
+    width = len(first) if len(first) > 1 and first.startswith("0") else 0
+    start = int(first)
+    return all(t == f"{start + i:0{width}d}" for i, (_p, t) in enumerate(tails))
+
+
+def keep_name_ok(name, limit: int = MAX_KEEP_NAME) -> bool:
+    """这个水平名能不能进「只画这几个水平」：非空字符串、不超过 `limit`（缺省 `MAX_KEEP_NAME`；横向排序点图用 `MAX_RANK_NAME`）个字符、没有控制字符、首尾没有空白（单元格比较前先 `strip`）。"""
     return (
         isinstance(name, str)
-        and 0 < len(name) <= MAX_KEEP_NAME
+        and 0 < len(name) <= limit
         and name == name.strip()
         and not any(unicodedata.category(c).startswith("C") for c in name)
     )
 
 
-def level_stats(columns, rows, group: str, y: str) -> list[dict]:
+def level_stats(columns, rows, group: str, y: str, name_limit: int = MAX_KEEP_NAME) -> list[dict]:
     """被点名的分组列每个水平的统计，**按缺省顺序**排好（「峰值最大的前 8 个」的唯一实现；父进程算默认选中与响应里的清单都读它）：
     `[{name, rows, peak, selectable}]`。`rows` = 该水平在表里的行数（分组格去首尾空白后相同的算同一水平；空格子不是水平）；`peak` = 该水平在 `y` 列上的
     最大**有限**数值（`parse_cell` 判，空 / NaN / 文字格不计；全是负数就是最不负的那个；一个有限值都没有 = None）；`selectable` = 水平名能进配方（`keep_name_ok`）。
@@ -3201,7 +3265,12 @@ def level_stats(columns, rows, group: str, y: str) -> list[dict]:
         else:
             peak.setdefault(name, None)
     out = [
-        {"name": n, "rows": count[n], "peak": peak.get(n), "selectable": keep_name_ok(n)}
+        {
+            "name": n,
+            "rows": count[n],
+            "peak": peak.get(n),
+            "selectable": keep_name_ok(n, name_limit),
+        }
         for n in count
     ]
     out.sort(

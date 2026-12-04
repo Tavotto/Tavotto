@@ -129,7 +129,7 @@ describe('nothing + x_not_categorical（所选横轴当不了类别轴）', () =
     )
     expect(q('[data-data-role="x"]')).not.toBeNull()
     expect(q('[data-data-role="x"] [role=combobox]')!.textContent).toBe('不要横轴')
-    expect(q('[data-studio-nothing]')!.textContent).toContain('所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。')
+    expect(q('[data-studio-nothing]')!.textContent).toContain('所选横轴当不了类别横轴，未能出图。')
   })
 
   it('改选横轴：请求带 answers.x（用户显式给的优先于建议）', async () => {
