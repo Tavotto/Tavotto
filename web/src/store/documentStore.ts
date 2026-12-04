@@ -2058,8 +2058,17 @@ function markProjectWriteScheduled(): void {
 function noteProjectEdit(): void {
   if (!projectWriteEnabled()) return
   window.clearTimeout(projectQuietTimer)
-  projectQuietTimer = window.setTimeout(() => flushAutosave(), PROJECT_QUIET_MS)
-  if (projectMaxTimer === undefined) projectMaxTimer = window.setTimeout(() => flushAutosave(), PROJECT_MAX_MS)
+  // 到点先清句柄：句柄只代表「还挂着没触发」，退出冲刷（`flushAutosaveBeforeQuit`）按它判有没有待写
+  projectQuietTimer = window.setTimeout(() => {
+    projectQuietTimer = undefined
+    flushAutosave()
+  }, PROJECT_QUIET_MS)
+  if (projectMaxTimer === undefined) {
+    projectMaxTimer = window.setTimeout(() => {
+      projectMaxTimer = undefined
+      flushAutosave()
+    }, PROJECT_MAX_MS)
+  }
 }
 
 function cancelProjectTimers(): void {
@@ -3211,6 +3220,29 @@ export function resumeAutosave(): void {
   autosaveSuspendedFor = null
 }
 
+/**
+ * 应用退出前的冲刷（桌面壳 ⌘Q / 「退出」菜单，`lib/quitGuard.ts`）：与 `beforeunload` 同一笔——
+ * 取消防抖、立刻冲刷。返回时本机副本**已经同步写好**（`flushAutosave` 的第一步），磁盘那笔排进了队列；
+ * 返回的 promise 在写盘队列排空时落定（写成写不成都落定，结局看 `saveState`）。
+ *
+ * **没有待写的东西就一个字节都不写**（直接返回）：干净文档退出时多写一笔，会顺带改写项目里那份
+ * 和它的 `updatedAt`；引擎已挂时还会留下一份本机副本，下次启动凭空弹恢复。「待写」三样：
+ * 防抖计时器在走、项目写入计时器在走（5 s / 30 s）、状态是 dirty / 未落盘（`hasUnsavedWork`）。
+ */
+export function flushAutosaveBeforeQuit(): Promise<void> {
+  const state = useDocumentStore.getState()
+  const pending =
+    autosaveTimer !== undefined ||
+    projectQuietTimer !== undefined ||
+    projectMaxTimer !== undefined ||
+    state.dirty ||
+    hasUnsavedWork(state.saveState)
+  if (!pending) return disk.whenIdle()
+  cancelPendingAutosave()
+  flushAutosave()
+  return disk.whenIdle()
+}
+
 export function startAutosave(): () => void {
   const onLeave = (e: BeforeUnloadEvent) => {
     // **先读状态再冲刷。** 反过来的话 `flushAutosave()` 会把状态推成
@@ -3256,7 +3288,11 @@ export function startAutosave(): () => void {
     if (!derived) claimDocumentOnEdit()
     cancelPendingAutosave()
     // 1 s 的这一笔只写本机槽位（`withProject=false`）；项目里那份走自己的 5 s / 30 s 节奏
-    autosaveTimer = window.setTimeout(() => flushAutosave(false, false), DEBOUNCE_MS)
+    // 到点先清句柄：句柄只代表「还挂着没触发」，退出冲刷按它判有没有待写（不清的话存完了仍算待写）
+    autosaveTimer = window.setTimeout(() => {
+      autosaveTimer = undefined
+      flushAutosave(false, false)
+    }, DEBOUNCE_MS)
     noteProjectEdit()
   })
   // 防抖窗口内刷新/关页也不丢最后一次改动

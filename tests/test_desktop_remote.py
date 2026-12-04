@@ -39,12 +39,15 @@ needs_shell = pytest.mark.skipif(
     not MAIN_RS.is_file(), reason="没有 src-tauri/（wheel/sdist 里不含桌面壳）"
 )
 
-#: 远程实例窗口的引擎页面**只许**拿这几条（闭集）：收菜单事件、关窗前询问。
+#: 远程实例窗口的引擎页面**只许**拿这几条（闭集）：收菜单事件、关窗前询问、退出前冲刷
+#: （2026-12-04：⌘Q 前远程窗口的前端也要把防抖窗口里的编辑冲下去，存的是服务器上的排版）。
 REMOTE_ENGINE_PERMISSIONS = {
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-arm-close-guard",
     "allow-resolve-close-request",
+    "allow-arm-quit-guard",
+    "allow-resolve-quit-request",
 }
 
 

@@ -40,9 +40,14 @@ const choice: AiDataUnderstandingChoice = { state: 'on', mode: 'auto', connectio
 
 let root: Root
 let host: HTMLDivElement
-const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)
+/** 单例控件：必须恰好一个（多渲染出一份时用例应当红，而不是悄悄取第一个） */
+const one = <T extends Element = HTMLElement>(s: string): T => {
+  const all = document.querySelectorAll<T>(s)
+  expect(all.length).toBe(1)
+  return all[0]
+}
 const flush = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
-const details = () => q<HTMLDetailsElement>('[data-prepare-privacy]')!
+const details = () => one<HTMLDetailsElement>('[data-prepare-privacy]')
 const mount = async () => {
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -57,7 +62,7 @@ const unmount = async () => {
   host.remove()
 }
 const sendOnce = async () => {
-  await act(async () => { q<HTMLTextAreaElement>('[data-prepare-input]')!.form!.requestSubmit() })
+  await act(async () => { one<HTMLTextAreaElement>('[data-prepare-input]').form!.requestSubmit() })
   await flush()
 }
 // jsdom 的 <details> 不会因为改 `open` 自动发 toggle 事件：手动补发，模拟用户点开 / 收起

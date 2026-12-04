@@ -20,6 +20,8 @@
     "allow-host-integration",
     "allow-arm-close-guard",
     "allow-resolve-close-request",
+    "allow-arm-quit-guard",
+    "allow-resolve-quit-request",
     "allow-desktop-update-check",
     "allow-desktop-update-install",
     "allow-desktop-update-download",

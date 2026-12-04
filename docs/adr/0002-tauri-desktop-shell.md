@@ -229,6 +229,42 @@ Tauri bundler）。
   （1 s 防抖）+ 本机崩溃恢复副本兜底，最多丢防抖窗口内的一次编辑，下次启动
   会弹恢复。要盖住它们得再拦一次 `ExitRequested`，风险是把「退不掉的应用」
   换给用户，因此单独立项（issue #223 的后续）。
+  ——**2026-12-04 修订（用户拍板做 A）**：上一段有两处与事实不符，先更正：
+  1. **⌘Q 与系统注销并不经过 `RunEvent::ExitRequested`**（核对的是锁定版本
+     tauri 2.11.5 / tauri-runtime-wry 2.11.4 / tao 0.35.3 / muda 0.19.3 的源码）。
+     `ExitRequested` 只有两个来源：最后一个窗口 `Destroyed`（`code: None`，
+     tauri-runtime-wry `lib.rs:4316`）与 `app.exit()` / `request_exit`
+     （`Message::RequestExit`，`lib.rs:4356`）。macOS 预定义的退出角色是
+     `terminate:`（muda `macos/mod.rs:994`），tao 的应用委托只实现了
+     `applicationWillTerminate:`（tao `macos/app_delegate.rs:131`）→ `LoopDestroyed`
+     → `RunEvent::Exit`，不可拦；Windows 预定义的「退出」是 `PostQuitMessage(0)`
+     （muda `windows/mod.rs:1224`），注销 / 关机是 `WM_ENDSESSION` → `loop_destroyed()`
+     （tao `windows/event_loop.rs:2384`），也都直达 `RunEvent::Exit`。所以只在
+     `ExitRequested` 里 `prevent_exit()` 对 ⌘Q 毫无作用。
+  2. 「下次启动会弹恢复」不准确：防抖窗口里那一笔**还没进本机副本**——本机副本只在
+     `flushAutosave` 里写，而防抖计时器还没到点，下次启动没有东西可恢复，那一笔就是丢了。
+
+  **现在的做法**：「退出 Tavotto」（macOS 应用菜单，⌘Q）与「文件 → 退出」（其他平台）
+  换成壳自己的菜单项 `shell-quit`（文案与 ⌘Q 加速键不变；Windows 原本就不带加速键），
+  点击经 `app.exit(0)` 进 `ExitRequested` → 退出冲刷闸 `QuitGate`（`main.rs`）。闸照
+  关窗询问闸的骨架（默认不拦、前端注册好监听器才 `arm_quit_guard`、代号、接手、看门狗，
+  拦的唯一入口 `hold_app()`，行为由记录型 fake 单测钉住），三处不同：**不问用户**（前端
+  只静默冲刷：取消防抖 → `flushAutosave`（本机副本同步写好、磁盘那笔排队）→ 答 `hold` →
+  等写盘空闲 → 答 `done`，写不成 / 超时也答 `done`）；**没有取消**；**两条看门狗**——
+  `QUIT_ACK_TIMEOUT`（= `CLOSE_ACK_TIMEOUT` 2 s）内没接手就放行，接手了也在
+  `QUIT_FLUSH_TIMEOUT`（5 s，从拦下算）到点放行（前端自己 4 s 先放手）。`code: None`
+  （最后一个窗口已销毁）与重启码一律放行，重复 ⌘Q 只再拦一次、不起新的一代。放行后经
+  `request_app_exit()`（全壳唯一的 `app.exit` 调用点，`exit_guard_tests.rs` 允许名单）
+  再进一次 `ExitRequested`（闸已 `Approved`，直接过）→ `RunEvent::Exit`（收 sidecar、
+  写 clean、退出时装更新），不绕过它。关窗 / Alt+F4 / ⌘W 仍走原关窗询问闸，不变。
+
+  **仍然盖不住的**（只有 1 s 防抖自动保存兜底，最多丢防抖窗口内的一次编辑）：macOS 的
+  Dock「退出」、⌘Tab 切换器里按 Q、系统注销 / 关机（都直达 `terminate:`）；Windows 的
+  注销 / 关机（`WM_ENDSESSION`）。要盖 macOS 那几条得给 tao 的应用委托在运行时补
+  `applicationShouldTerminate:`（返回 `NSTerminateLater` 再 `replyToApplicationShouldTerminate:`），
+  那时主线程跑在模态 run loop 里，IPC 与看门狗的回调能否送达无法在本机验证，正踩「退不掉 /
+  卡住注销」的红线，本次不做。另一条没验证的：WKWebView / WebView2 的 localStorage 在进程
+  紧接着退出时是否已经落盘；可靠的是前端答 `done` 之前等到的那次磁盘写入。
 
 ## 应用内更新（2026-08-18）
 
