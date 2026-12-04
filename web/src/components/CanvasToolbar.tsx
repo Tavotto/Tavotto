@@ -156,7 +156,12 @@ function Bar() {
       mo.disconnect()
     }
   }, [coveredRight])
-  const label = (text: string) => <span className={compact ? 'sr-only' : 'max-[899px]:sr-only'}>{text}</span>
+  // `data-toolbar-label`：动作钮名字那层的稳定锚点（测试量收起状态用；值 = 当前是否收成图标）
+  const label = (text: string) => (
+    <span data-toolbar-label={compact ? 'compact' : 'full'} className={compact ? 'sr-only' : 'max-[899px]:sr-only'}>
+      {text}
+    </span>
+  )
 
   /**
    * 工具条的方向键（ARIA toolbar 模式，2026-10-07 设计审计 §10.1）：焦点在条里时 ←/→/Home/End 在按钮之间挪，

@@ -364,8 +364,17 @@ describe('浮动工具条：放不下时收成图标', () => {
   const fire = async () => {
     await act(async () => observers.forEach((cb) => cb()))
   }
-  const fitLabel = () => q('[data-fit-canvas] span:not([class*="lucide"])') ?? q('[data-fit-canvas] span')!
-  const compact = () => fitLabel().className.split(/\s+/).includes('sr-only')
+  /** 单例先断言恰好一个再读（web/AGENTS.md：不取首个匹配、不认 class） */
+  const compact = () => {
+    expect(host.querySelectorAll('[data-canvas-toolbar]')).toHaveLength(1)
+    expect(host.querySelectorAll('[data-canvas-toolbar] [data-fit-canvas]')).toHaveLength(1)
+    const labels = host.querySelectorAll('[data-canvas-toolbar] [data-fit-canvas] [data-toolbar-label]')
+    expect(labels).toHaveLength(1)
+    // 整条的名字层一齐收、一齐放：不许一部分收了一部分没收
+    const states = new Set([...host.querySelectorAll('[data-canvas-toolbar] [data-toolbar-label]')].map((el) => el.getAttribute('data-toolbar-label')))
+    expect(states.size).toBe(1)
+    return labels[0].getAttribute('data-toolbar-label') === 'compact'
+  }
 
   beforeEach(() => {
     observers = []
