@@ -10885,7 +10885,8 @@ def _sweep_onboarding_stage() -> None:
         # 共用数据目录的另一个 Tavotto 进程正用着引导副本：它的派生物不动，只清无主的目录
         if not engine_onboardingstage.busy():
             for copy in engine_onboardingstage.copy_paths_on_disk():
-                _purge_stage_project_data(_project_id(copy))
+                # 按真实路径算项目 id（数据目录可能是 8.3 短名 / 符号链接；打开项目时用的就是 resolve 后的路径）
+                _purge_stage_project_data(_project_id(copy.resolve()))
                 engine_config.drop_project_settings(str(copy))
         engine_onboardingstage.remove_copies()
     except Exception:  # noqa: BLE001 —— 清扫失败不挡启动
@@ -10925,7 +10926,7 @@ def api_onboarding_stage_open():
             status = open_project(str(dst), make_default=False)
         except (RuntimeError, OSError):
             LOG.warning("打开新手引导副本失败", exc_info=True)
-            _close_stage_project(dst, _project_id(dst))
+            _close_stage_project(dst, _project_id(dst.resolve()))
             return _stage_error("stage_open_failed")
         _STAGE_COPIES[token] = {
             "template": name,

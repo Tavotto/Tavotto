@@ -43,7 +43,9 @@ def data_dir(tmp_path, monkeypatch):
     if os.name == "nt":
         import tempfile
 
-        short = Path(tempfile.mkdtemp(prefix="tvs"))
+        # resolve：GitHub 的 Windows runner 上 %TEMP% 是 8.3 短名（C:\\Users\\RUNNER~1\\…），后端打开项目时按真实路径
+        # 算项目 id，测试这边不先展开就对不上
+        short = Path(tempfile.mkdtemp(prefix="tvs")).resolve()
         d = short / "data"
     else:
         d = tmp_path / "data"
