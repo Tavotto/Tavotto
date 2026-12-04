@@ -64,10 +64,14 @@ interface PrepareStore {
   /** 对话记录落后于服务器就再取一次（界面挂载时补一次；取不到下一拍再来） */
   refreshTranscript: (path: string) => Promise<void>
   clear: () => void
+  /** 「让 AI 整理数据」的子开关被切换并写成功之后：开 = 重新探测；关 = 放下全部本地会话、探测置为不可用。两种都使在途的探测作废 */
+  syncSwitch: (on: boolean) => void
 }
 
 export const prepareKey = (path: string, pj: string | null = currentProjectId()): string => `${pj ?? ''}\u0000${path}`
 
+/** 探测请求序号：只认最新一次 */
+let probeSeq = 0
 let rid = 0
 const newRid = (): string => `prep-${Date.now().toString(36)}-${(rid++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`
 const POLL_MS = 1000
@@ -152,7 +156,14 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
         } catch (e) {
           if (cur.epoch !== dataFigureEpoch()) return
           // 会话没了（过期 / 后端重启）：当没有过；别的失败下一拍再问
-          if (codeOfError(e) === 'prepare_not_found') patch(key, () => null)
+          const code = codeOfError(e)
+          if (code === 'prepare_not_found') patch(key, () => null)
+          // 这条路被关了（子开关 / 总开关）：不再每秒问一次——这条会话按「不可用」收起，输入框随探测一起收起
+          else if (UNAVAILABLE_CODES.includes(code)) {
+            patch(key, () => null)
+            probeSeq += 1
+            set({ probed: { pj: currentProjectId(), ok: false } })
+          }
         }
       }),
     )
@@ -166,6 +177,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
   const refuse = (key: string, e: unknown) => {
     const code = codeOfError(e)
     if (UNAVAILABLE_CODES.includes(code)) {
+      probeSeq += 1
       set({ probed: { pj: currentProjectId(), ok: false } })
       useUiStore.getState().setStatus(backendErrorMsg(e), 'info')
       return
@@ -182,9 +194,25 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       const pj = currentProjectId()
       const ep = dataFigureEpoch()
       if (get().probed?.pj === pj && get().probed?.ok != null) return
+      const mine = ++probeSeq
       const ok = await aiDataPrepareAvailable(pj).catch(() => false)
-      if (ep !== dataFigureEpoch()) return
+      // 只认最新一次：开关每次切换（`syncSwitch`）与后来发出的探测都使它作废，先发后到的旧响应不许盖掉新的
+      if (ep !== dataFigureEpoch() || mine !== probeSeq) return
       set({ probed: { pj, ok } })
+    },
+
+    syncSwitch: (on) => {
+      probeSeq += 1
+      if (on) {
+        set({ probed: null })
+        void get().probe()
+        return
+      }
+      // 关了：本地全部整理会话（在跑的 / 整理好的 / 在等回复的 / 失败的 / 取消的）一起放下，整理对话随之消失；后端对应的在跑任务已被取消
+      cancelPrepareTimer()
+      const df = useDataFigureStore.getState()
+      if (df.prepared && Object.values(get().sessions).some((s) => s.sid === df.prepared)) df.clearPrepared()
+      set({ probed: { pj: currentProjectId(), ok: false }, sessions: {}, errors: {} })
     },
 
     submit: async (path, text) => {
@@ -277,6 +305,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
 
     clear: () => {
       cancelPrepareTimer()
+      probeSeq += 1
       set({ probed: null, sessions: {}, errors: {} })
     },
   }

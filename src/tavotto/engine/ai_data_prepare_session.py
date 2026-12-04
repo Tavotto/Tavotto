@@ -793,14 +793,28 @@ class PrepareSessions:
         """请求取消本轮。第一轮 = 整个会话 `cancelled`、候选清掉；「接着说」的那一轮 = 只放弃这一轮，会话回到 `ready` 并保留上一轮的结果。
         不在跑的会话原样返回（要丢结果用 `discard`）。取消经 `ai_tasks.cancel`：循环在两轮模型请求之间停，在跑的试跑由 `trial.run_python(cancel=…)` 以超时同一条路径杀掉（`status: cancelled`，不当脚本失败喂回模型）。"""
         job = self._find(sid, scope)
+        self._request_cancel(job)
+        return self.public(job)
+
+    @staticmethod
+    def _request_cancel(job: PrepareJob) -> bool:
+        """对一个会话发出取消请求（`cancel` 与 `cancel_scope` 共用）：不在跑 = 什么都不做、回 False。"""
         with job.lock:
             if job.state != STATE_RUNNING:
-                return self.public(job)
+                return False
             job.cancel_requested = True
             task_id = job.task_id
         if task_id:
             ai_tasks.cancel(task_id)
-        return self.public(job)
+        return True
+
+    def cancel_scope(self, scope: str | None) -> int:
+        """请求取消这个项目里**所有**在跑的会话；`scope=None` = 所有项目（子开关是应用级的：关掉后各项目的端点都回
+        `prepare_disabled`，别的项目里在跑的整理同样没人能读、能停，所以关开关时一并取消）。回发出了几个取消请求。与 `cancel` 同一条路径（循环在两轮模型请求之间停、
+        在跑的试跑被杀、候选目录删掉），只是不要会话号。不动已采用的结果与用户项目里的文件；不在跑的会话不碰。"""
+        with self._lock:
+            jobs = [j for j in self._by_id.values() if scope is None or j.scope == scope]
+        return sum(1 for j in jobs if self._request_cancel(j))
 
     def discard(self, sid: object, scope: str) -> dict:
         job = self._find(sid, scope)

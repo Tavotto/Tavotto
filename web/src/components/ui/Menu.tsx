@@ -319,11 +319,14 @@ export function MenuCheckItem({
   children,
   checked,
   onSelect,
+  className,
   ...rest
 }: {
   children: ReactNode
   checked: boolean
   onSelect: () => void
+  /** 只在个别菜单里要改缩进时给（经 `cn` 合并、后者胜）；不给 = 原版式 */
+  className?: string
 } & Record<`data-${string}`, string | number | boolean | undefined>) {
   return (
     <DM.CheckboxItem
@@ -333,7 +336,7 @@ export function MenuCheckItem({
         e.preventDefault()
         onSelect()
       }}
-      className={cn(ITEM_CLASS, 'relative pl-6 text-ink')}
+      className={cn(ITEM_CLASS, 'relative pl-6 text-ink', className)}
     >
       <DM.ItemIndicator className="absolute left-1.5 flex items-center">
         <Check size={ICON_SIZE.sm} />

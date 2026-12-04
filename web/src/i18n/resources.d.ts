@@ -476,6 +476,7 @@ export default interface Resources {
         "current": "当前：{{name}}",
         "more": "连接其他 AI…",
         "off": "不用 AI 分析",
+        "prepare": "让 AI 整理数据",
         "tip": "分析用的 AI：{{name}}",
         "tipPlain": "分析用的 AI",
         "unavailable": "该模型无法连接，请换一个尝试"
