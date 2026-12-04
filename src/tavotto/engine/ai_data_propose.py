@@ -52,6 +52,7 @@ from . import (
     ai_data_template as tpl,
     ai_figure_edit,
     config,
+    datafigattach as attach_mod,
     datafigfeedback as feedback_mod,
     figcapture,
     figureverify,
@@ -1632,7 +1633,54 @@ def feedback_key(sess: "Session") -> str:
     return feedback_key_of(sess.folder_rel, sess.table, sess.sheet, sess.prepared)
 
 
-def _note_feedback(project, folder_rel, response, seen, prepared, merged) -> None:
+def attach_context_sig(raw) -> str | None:
+    """发送窗口带来的「表上下文」（`{table, sheet?}` | `{tables: [{path, sheet?}]}` | `{prepared}`，可带 `folder`）→ 请求签名（与出备选时登记用的同一个键，
+    `attach_mod.request_sig`）。形状不对一律 None（不抛）。只做形状校验，不碰文件系统。"""
+    if not isinstance(raw, dict) or not set(raw) <= {
+        "folder",
+        "table",
+        "sheet",
+        "tables",
+        "prepared",
+    }:
+        return None
+    try:
+        folder = _text(raw.get("folder"), "folder", 1024)
+        table = _text(raw.get("table"), "table")
+        sheet = _text(raw.get("sheet"), "sheet")
+        tabs = parse_tables(raw.get("tables"))
+        prepared = _text(raw.get("prepared"), "prepared", 128)
+    except Exception:  # noqa: BLE001 — 形状不对就是没有上下文
+        return None
+    if sum([table is not None, tabs is not None, prepared is not None]) != 1:  # 恰好指名一种读法
+        return None
+    return attach_mod.request_sig(folder, table, sheet, tabs, prepared)
+
+
+def _attach_files(seen: dict, prepared) -> tuple[list[tuple[str, str, int]], str | None]:
+    """这次出备选读了哪几个项目内文件（项目相对路径、读表那一刻的 sha256 与字节数）与整理会话号——给诊断包的两个可选附件用
+    （`datafigattach`，ADR 0231 二期）。读整理好的表取**原始来源文件**（整理出的表不单独附）；合画取各份文件；单份取这一张表所在的文件。"""
+
+    def join(folder: str, path: str) -> str:
+        return "/".join(p for p in (folder, path) if p)
+
+    if prepared is not None:
+        facts = prepared.facts
+        try:
+            return [(prepared.source_rel, facts["source_sha256"], int(facts["source_bytes"]))], str(
+                prepared.session
+            )
+        except (KeyError, TypeError, ValueError):
+            return [], str(prepared.session)
+    if seen.get("merge_files"):
+        return list(seen["merge_files"]), None
+    chosen, values = seen.get("chosen"), seen.get("values")
+    if chosen is None or values is None:
+        return [], None
+    return [(join(seen.get("folder_rel") or "", chosen.path), values.sha256, values.size)], None
+
+
+def _note_feedback(project, folder_rel, response, seen, prepared, merged, req_sig=None) -> None:
     """把这一次 `propose` 的结局记进「最近一次出图尝试」（ADR 0231；开关关着或任何意外都当没发生）。
     表标识 = 文件夹 + 表路径 + 工作表的哈希，只作内存里的键。"""
     try:
@@ -1659,6 +1707,10 @@ def _note_feedback(project, folder_rel, response, seen, prepared, merged) -> Non
         if prepared is not None:
             feedback_mod.ai_prepared(project, key, rounds=prepared.rounds)
         seen["first_nothing"] = first_nothing
+        if req_sig is not None:
+            files, prepare = _attach_files(seen, prepared)
+            if files:
+                attach_mod.register(project, req_sig, files, prepare=prepare)
     except Exception:  # noqa: BLE001 - 记不下不影响出备选
         LOG.debug("data feedback record failed", exc_info=True)
 
@@ -1767,6 +1819,10 @@ def _propose(
         ans
     )  # 懒模式的循环会往 `ans` 里补默认答案，所以在它之前记下请求原本带没带
     tabs = parse_tables(tables)
+    #: 请求签名（ADR 0231 二期）：与发送窗口带来的「表上下文」同一个键；用的是请求原样的参数，不是后面补默认答案之后的值
+    req_sig = attach_mod.request_sig(
+        folder, table, sheet, tabs, prepared.session if prepared is not None else None
+    )
     style, spec_digest, spec_bad = parse_spec(spec, font_range)
     if tabs is not None and table is not None:  # `table` 与 `tables` 只能给一个
         raise ProposeError("propose_input_invalid", "tables")
@@ -1800,7 +1856,9 @@ def _propose(
     seen: dict = {}
 
     def remember(response: dict, session_id: str | None = None) -> dict:
-        _note_feedback(project, folder_rel_hint(), response, seen, prepared, tabs is not None)
+        _note_feedback(
+            project, folder_rel_hint(), response, seen, prepared, tabs is not None, req_sig
+        )
         return _remember(project, client_request_id, response, session_id, digest)
 
     def folder_rel_hint() -> str:
@@ -1855,7 +1913,12 @@ def _propose(
         got = _read_merged(root, folder_path, folder_rel, tabs, hrows)
         if isinstance(got, str):
             return remember({"kind": "nothing", "reasons": [got], "dropped": []})
+        orig_folder_rel = folder_rel
         merged, merged_values, folder_path, folder_rel = got  # 落点目录成了这一次的「数据文件夹」
+        seen["merge_files"] = [
+            ("/".join(p for p in (orig_folder_rel, src.path) if p), src.sha256, src.size)
+            for src in merged.merge.sources
+        ]
         profile = adf.FolderProfile((merged,), (), False, None)
         table, sheet = merged.path, merged.sheet
     else:

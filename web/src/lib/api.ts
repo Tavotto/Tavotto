@@ -9477,8 +9477,11 @@ export interface DiagSendPrepared {
   too_large: boolean
   /** 包内文件：名字、内容类别（闭集 id）、解压后的字节数 */
   entries: { name: string; kind: string; bytes?: number }[]
-  /** 三个勾选项在这份包里的实际取值（引擎白名单校验后的；老引擎没有这个键 = 全 false） */
-  options?: { source: boolean; crash_reports: boolean; corrupt_sessions: boolean }
+  /** 勾选项在这份包里的实际取值（引擎白名单校验后的；老引擎没有这个键 = 全 false）。后两项只在数据页入口带着表上下文时才可能为真 */
+  options?: { source: boolean; crash_reports: boolean; corrupt_sessions: boolean; prepare_log?: boolean; data_files?: boolean }
+  /** 数据页入口备包时才有（请求带了 `data_context`）：这张表的两个可选附件此刻能不能附。`data_files`：`ok` 可选 / `too_large` 超过 32 MB 不可选 / `none` 不出现；
+   *  `prepare_log`：整理会话还在内存里。只有闭集状态，没有路径与体积 */
+  attach?: { data_files: 'none' | 'ok' | 'too_large'; prepare_log: boolean }
   /** 因体积上限被截短的类别（按优先级从低往高截；核心文件不截） */
   truncated?: { kind: string; original_bytes: number; kept_bytes: number }[]
 }
@@ -9517,11 +9520,28 @@ export const isStalePrepare = (e: unknown) =>
   e instanceof ApiError && e.status === 409 && e.body?.code === 'diag_stale_prepare'
 
 /** 在本机备好一份包（零网络）。载荷与导出诊断包相同。 */
+/** 数据页「反馈绘图问题」入口带来的「项目 + 表」上下文：与数据页发 `propose` 时同一组参数（`table` / `sheet` | `tables` | `prepared`）。
+ *  只是引擎查内存里来源登记的键，**文件路径取自引擎自己的登记**。放在请求体（不进查询串与访问记录）。 */
+export interface DiagDataContext {
+  table?: string
+  sheet?: string
+  tables?: { path: string; sheet?: string }[]
+  prepared?: string
+}
+
 export const prepareDiagSend = async (
   payload: unknown,
-  options?: { source?: boolean; crash_reports?: boolean; corrupt_sessions?: boolean },
+  options?: {
+    source?: boolean
+    crash_reports?: boolean
+    corrupt_sessions?: boolean
+    prepare_log?: boolean
+    data_files?: boolean
+  },
   /** 显式的项目：备包绑定调用方当时采载荷的那个项目，不跟着全局当前项目走 */
   pj?: string | null,
+  /** 只有数据页入口才传；没有它 = 引擎不出 `attach`、两个附件不可用 */
+  dataContext?: DiagDataContext | null,
 ) => {
   // 勾选项同时走查询串：载荷超过引擎的请求体上限会被整份丢弃，勾选项不能跟着消失（引擎以查询串为准）
   const picked = Object.entries(options ?? {})
@@ -9534,7 +9554,7 @@ export const prepareDiagSend = async (
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(dataContext ? { ...(payload as object), data_context: dataContext } : payload),
     },
     pj,
   )

@@ -103,6 +103,7 @@ from .engine import (
     convertdeps as engine_convertdeps,
     convertwrite as engine_convertwrite,
     databinding as engine_databinding,
+    datafigattach as engine_datafigattach,
     datafigfeedback as engine_datafigfeedback,
     depplan as engine_depplan,
     deprepair as engine_deprepair,
@@ -9416,6 +9417,7 @@ def _build_diagnostics_bundle(
     frontend: dict | None = None,
     frontend_dropped: bool = False,
     detail: "engine_diagdetail.DetailRequest | None" = None,
+    attach: "engine_datafigattach.Attach | None" = None,
 ) -> bytes:
     """诊断包字节。导出到本地走 `detail=None`（严格脱敏的老包）；「发送问题反馈」的 prepare 传 `detail`，
     多出扁平的 `detail-…` / `optional-…` 条目（`engine/diagdetail.py`），其余部分共用这一处。"""
@@ -9451,6 +9453,7 @@ def _build_diagnostics_bundle(
         data_figure=engine_datafigfeedback.attempts_for(str(ctx.path.resolve()))
         if ctx is not None
         else None,
+        attach=attach,
         fix_audit=engine_fixsession.audit_tail(engine_fixsession.SESSIONS.ids_for(pid))
         if pid
         else None,
@@ -9572,9 +9575,33 @@ def api_diagnostics_send_prepare():
         ),
         frontend=engine_diagnostics_frontend.sanitize_detail((frontend or {}).get("detail")),
     )
+    # 数据出图的两个可选附件（ADR 0231 二期）：只有数据页「反馈绘图问题」入口带着「项目 + 表」上下文（请求体的 `data_context`）才有；
+    # 上下文只是查内存里来源登记的键，文件路径取自登记、打包前重新核对（`datafigattach.resolve`）。没带 / 开关关着 = 响应里没有 `attach`
+    data_ctx = (frontend or {}).get("data_context")
+    attach = None
+    if data_ctx is not None:
+        pctx = _request_ctx()
+        attach = (
+            engine_datafigattach.resolve(
+                str(pctx.path.resolve()),
+                pctx.path,
+                pctx.id,
+                engine_ai_data_propose.attach_context_sig(data_ctx),
+                keep_bytes=detail.options.data_files,
+                read_file=engine_ai_data_prepare_figure.read_regular_nofollow,
+                prepare_probe=engine_ai_data_prepare_figure.attach_prepare_source,
+            )
+            if pctx is not None
+            else engine_datafigattach.Attach()
+        )
     try:
-        data = _build_diagnostics_bundle(frontend, dropped, detail)
-        return _diag_send_json(engine_diagsend.prepare(data, scope=_diag_send_scope(), seq=seq))
+        data = _build_diagnostics_bundle(
+            frontend, dropped, detail, **({} if attach is None else {"attach": attach})
+        )
+        out = engine_diagsend.prepare(data, scope=_diag_send_scope(), seq=seq)
+        if attach is not None:
+            out = {**out, "attach": attach.public()}
+        return _diag_send_json(out)
     except engine_diagsend.SendError as exc:
         return _diag_send_error(exc)
 

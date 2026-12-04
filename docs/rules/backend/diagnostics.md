@@ -433,7 +433,7 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
 **只有发送路径用。** `app._build_diagnostics_bundle(frontend, dropped, detail)`：`detail=None` 是导出（严格脱敏、`GET/POST /api/diagnostics/bundle`，`manifest.contains_detail=false`、没有任何 `detail-…` / `optional-…` 条目，且**不读**载荷里的 `detail` / `detail_options`）；只有 `prepare` 传 `DetailRequest`。
 `report.json` 在两条路径上是同一份 `build_report`，老文件字节不变；manifest 多 `contains_detail` / `detail_files`（路径 + 字节）/ `detail_options` / `truncated`；发送包的 README 取代「不包含」一节（对它不成立）。
 
-- **十二类默认 + 三个勾选项**（`PRIORITY`，数字大的先被截；`CONTAINERS` 里的类别各打成一个内层 zip，其余一类一个扁平条目）：1 `detail-errors.json`（app.log 里 ERROR/CRITICAL 记录 + worker.log traceback 块 + 前端未捕获错误，原文）；2 `detail-{app,sidecar,worker}-log.txt`（worker 最近几份合成一个条目、每份前一行出处；seek 读尾部，sidecar 路径 `handoff.sidecar_log_path`，worker 只取当前项目名下的 `diagnostics.owned_worker_logs`，与出门版 `worker_log_tails` 同一判据）；
+- **十二类默认 + 三个勾选项**（二期起另有数据页入口才有的两个附件，见下文「数据出图的两个可选附件」；`PRIORITY`，数字大的先被截；`CONTAINERS` 里的类别各打成一个内层 zip，其余一类一个扁平条目）：1 `detail-errors.json`（app.log 里 ERROR/CRITICAL 记录 + worker.log traceback 块 + 前端未捕获错误，原文）；2 `detail-{app,sidecar,worker}-log.txt`（worker 最近几份合成一个条目、每份前一行出处；seek 读尾部，sidecar 路径 `handoff.sidecar_log_path`，worker 只取当前项目名下的 `diagnostics.owned_worker_logs`，与出门版 `worker_log_tails` 同一判据）；
   3 `detail-state.zip`（内层 zip；`layoutsession.state_path().parent` 下除锁文件外的文件 + `index.json` 清单含损坏副本名 / 大小 / mtime）；4 `detail-requests.json`（`RequestRing`，app.py 的 before/after_request，定长 400、不写盘、不含请求体 / 查询串 / 实参，`/api/diagnostics/send*` 轮询不记，错误码只收 `^[a-z][a-z0-9_]{0,63}$` 的响应 `code`）；
   5 `detail-overrides.zip`（内层 zip；前端送来的**正在编辑 / 选中面板**的 overrides 热态 + 该面板 stem 在 `baked_overrides/<项目>.json` 的写回基线）；6 `detail-render-env.json`（`pool.find_worker_python()` 的解释器上跑**一次** ≤10 s 的只读子进程；失败如实记 `reason`，不让备包失败）；
   7 `detail-runs.json`（`taskdiag.bundle_section(limit=24)` + app.log 里渲染 / 导出 / 试运行相关记录原文）；8 `detail-shell.json`（版本 / 安装方式 / 系统 / 架构 / Rosetta / 渠道（按版本串推断）/ 前端送来的壳版本与**本窗口会话内**最近一次应用内更新结果；取不到的写 `unknown`，**不改 Rust**）；
@@ -499,6 +499,26 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
 - **登记三处**：`diagsend.ENTRY_KINDS`（`detail-data-figure.json` → `detail_data_figure`）、`diagdetail.PRIORITY` / `SHARE`（优先级 0 = 最后才被截、份额 256 KiB）、前端 `settings.diagnostics.send.kind.detail_data_figure` 与 `short.data_figure`；
   **infra 诊断服务的已知文件名表要同步加这一行并先部署**（`scripts/ci/diag_contract.py` 发版门禁会拦；不加不影响收包，只是线上包被打 `unknown_entry`）。
 - 前端入口 `components/datastudio/DataFeedbackLink.tsx`：行内文字按钮，开关（能力字段 `data_feedback_available`）与「发送问题反馈」都开着才渲染；点击只打开现有确认框、不预选任何一项。
+
+## 数据出图的两个可选附件 `optional-data.zip` / `optional-prepare-log.zip`（ADR 0231 二期；同一子开关 `ai.data_figure.feedback`，bundle schema 21）
+
+两个勾选项 `data_files`（容器 `optional-data.zip`，类别 `detail_data_files`）与 `prepare_log`（`optional-prepare-log.zip`，`detail_prepare_log`）进了 `OPTION_KEYS` / `OPTION_KINDS` / `CONTAINERS` / `PRIORITY`（16、17：编号最大＝最先被整份移除）/ `SHARE` / `ENTRY_KINDS`，
+机制与老三项相同（默认 false、不记忆、引擎只认字面 `True`、勾选变化 = 重新备包），但**多一道门**：只有请求体里带着数据页入口的「表上下文」`data_context`、且核对通过才附。**主语是「这一张表」，不是内存里记着的所有表。**
+
+- **来源登记**：`engine/datafigattach.py`（只在内存，LRU 128 条，不写盘 / 不进日志 / 不进遥测，**登记里的路径与哈希绝不进 `detail-data-figure.json`**——登记与 `datafigfeedback` 的尝试记录是两处存储）。`ai_data_propose._note_feedback` 在每次出备选收口时按**请求签名**
+  （`request_sig`：`folder` / `table` / `sheet` / `tables` / `prepared` 原样参数的哈希）登记「读了哪几个项目内文件」：项目相对路径 + 读表时的 `sha256` / 体积；整理好的表登记**原始来源文件**（`PreparedSource.source_rel` + `facts.source_sha256` / `source_bytes`，整理出的表不单独附）+ 整理会话号；合画登记各份文件（同一工作簿只算一次）。
+- **上下文只是查表的键**：`data_context`（`{table, sheet?}` | `{tables}` | `{prepared}`，可带 `folder`；形状不对一律无上下文）经 `context_sig` 取同一个签名去查登记；**请求里的路径从不拿来拼文件路径**。放请求体、不放查询串（路径不进访问记录）；载荷超限被整份丢弃时上下文随之丢失 = 两项不出现。
+- **打包前重新核对**（`datafigattach.resolve`，先比体积再哈希）：`contained_path` 且路径上（含上级目录）没有符号链接、`lstat` 是普通文件、体积与登记一致；合计 > 32 MiB（`MAX_DATA_BYTES`）直接 `too_large`（**不读不哈希**，界面显示为不可选）；否则 `_read_regular_nofollow` 读一遍并核 `sha256`，**打包用的就是这一次读到的字节**。任何一份不符 → `none`（该项不出现，不写说明）；合画少一份也算不符，不附半套。
+  `prepare_log` 只在整理会话仍在内存里（`SESSIONS.transcript` 取得到）时出现；脚本取不到就只带对话记录。
+- **打包**：数据文件**整份原样**（不过 `Scrubber`、不截半份），包内中性名 `table-<n>.<后缀>`（后缀不在 `adf.TABLE_SUFFIXES` 内一律 `.bin`），`index.json` 只记 `bytes` / `sha256` / `file_kind`（闭集类别），不记原文件名 / 路径 / 工作表名。
+  `prepare_log` 是 `conversation.json`（对话记录）+ `prepare-script.txt`（脚本原文），**过 `Scrubber` 但不保证抹净**。
+- **整份取舍**：`diagdetail.WHOLE_KINDS = {"data_files"}`——`fit` 超预算时整类移除、不缩、不留半份（`_apply_shares` 的份额 = 32 MiB + index，份额阶段不会丢它）；采集异常也不留只有 `error.json` 的容器（也不把异常文字写进包）。
+  界面沿用现有机制：manifest 的 `truncated` 与确认框的「体积超过上限，已按优先级截短：数据文件」+ `optionsLost`「附加内容太大，这次没能附上」。
+- **响应**：备包响应只在请求带了 `data_context` 时多 `attach`：`{data_files: none|ok|too_large, prepare_log: bool}`（闭集状态，没有路径与体积）；`options` 五个键（`diagsend.prepare` 的摘要按 `OPTION_KEYS` 出）。
+- **发送包 manifest** 的 `detail_options` 多两键；schema 20 → 21（新增顶层条目算升号：`diagnostics.BUNDLE_SCHEMA_VERSION`、`web/src/diagnostics/types.ts`、`src-tauri/src/shell_report.rs` 的 `BUNDLE_SCHEMA`、`tests/golden/diag_shell_report.json`〔`zip_base64` 取 `cargo test shell_report` 的输出〕一起改）。
+- **infra 已知文件名表要先加两行并部署**（`optional-data.zip`、`optional-prepare-log.zip`；否则发版门禁 `scripts/ci/diag_contract.py` 拦、线上包被打 `unknown_entry`）。
+- **自动分诊的前置条件**：`diag-triage`（仓库之外）在把包交给任何 AI 会话之前，必须先把 `optional-data.zip` 移到私有存储并从包里剔除——否则「不发送给任何 AI 服务」不成立。**这一条未落实之前，不得翻开 `ai.data_figure.feedback`。**
+- 看护：`tests/test_data_figure_feedback_attach.py`（勾选才附、默认不附、全选不含、开关关着 / 无上下文 / 别的表不出现、符号链接 / 上级目录是链接 / 换内容同体积 / 变大 / 删除 / 登记指向项目外 → 不出现、超 32 MiB 不可选且不被哈希、合画附全或全不附、xlsx 真文件、包内无原文件名 / 路径 / 工作表名、默认一节金丝雀、整份移除不留半份、用户原文件字节与 mtime 不变）。
 
 ## 联系作者（ADR 0145；1.0 纪律下待维护者豁免的新能力）
 

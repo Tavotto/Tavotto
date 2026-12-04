@@ -3775,6 +3775,7 @@ export default interface Resources {
             "showQr": "显示二维码"
           },
           "copyId": "复制报告编号",
+          "dataFilesTooLarge": "文件超过 32 MB，无法附上。",
           "details": "查看内容",
           "done": "完成",
           "doneAfterCancel": "取消时报告已经送达，这次发送算成功",
@@ -3783,11 +3784,14 @@ export default interface Resources {
           "extra": {
             "corrupt_sessions": "会话损坏副本的内容",
             "crash_reports": "系统崩溃报告",
+            "data_files": "数据文件",
+            "prepare_log": "与 AI 的对话和整理脚本",
             "source": "脚本源码"
           },
           "extraHint": {
             "corrupt_sessions": "默认只有名字和大小；勾选附上内容。",
-            "crash_reports": "Windows 崩溃转储是内存快照，可能含文件内容与路径，无法脱敏。"
+            "crash_reports": "Windows 崩溃转储是内存快照，可能含文件内容与路径，无法脱敏。",
+            "data_files": "所附数据文件将由维护者长期保存，仅用于复现问题与内部测试，不会公开，也不会发送给任何 AI 服务；可来信要求删除。"
           },
           "extrasSelectAll": "全选",
           "extrasSelectNone": "全不选",
@@ -3827,11 +3831,13 @@ export default interface Resources {
             "detail_corrupt_sessions": "会话损坏副本的内容（你勾选了）",
             "detail_crash_reports": "系统崩溃报告（你勾选了）",
             "detail_data_figure": "数据出图的结果摘要（列名、各列的类型与统计、结果状态；不含单元格内容）",
+            "detail_data_files": "数据文件（你勾选了；将长期保存，仅用于复现问题与内部测试）",
             "detail_display": "显示环境（缩放、窗口、语言、主题）",
             "detail_errors": "报错原文与完整调用栈（引擎、渲染进程、界面）",
             "detail_logs": "应用 / sidecar / 渲染进程日志的末尾（原文）",
             "detail_network": "网络概况（代理、解析结果、时区）",
             "detail_overrides": "正在编辑的图的样式改动",
+            "detail_prepare_log": "与 AI 的对话和整理脚本（你勾选了）",
             "detail_render_env": "渲染环境（Python、matplotlib、已装包、字体）",
             "detail_requests": "最近的后端请求记录（只有方法、路由、状态码、耗时、错误码）",
             "detail_runs": "最近的渲染、导出、脚本试运行记录，以及 AI 修复的经过",
@@ -3887,11 +3893,13 @@ export default interface Resources {
             "corrupt_sessions": "损坏副本",
             "crash_reports": "崩溃报告",
             "data_figure": "数据出图",
+            "data_files": "数据文件",
             "display": "显示环境",
             "errors": "报错原文",
             "logs": "日志",
             "network": "网络概况",
             "overrides": "样式改动",
+            "prepare_log": "与 AI 的对话和整理脚本",
             "render_env": "渲染环境",
             "requests": "请求记录",
             "runs": "运行记录",

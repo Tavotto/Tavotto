@@ -49,7 +49,7 @@ import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import contactinbox, diagsummary, logsafe, telemetry, tlstrust
+from . import contactinbox, diagdetail, diagsummary, logsafe, telemetry, tlstrust
 
 LOG = logging.getLogger("tavotto.diagsend")
 
@@ -134,6 +134,9 @@ ENTRY_KINDS = {
     "optional-source.zip": "detail_source",
     "optional-crash-reports.zip": "detail_crash_reports",
     "optional-corrupt-sessions.zip": "detail_corrupt_sessions",
+    # 数据出图的两个可选附件（ADR 0231 二期）：只在数据页「反馈绘图问题」入口打开发送窗口、且用户勾选时才有
+    "optional-prepare-log.zip": "detail_prepare_log",
+    "optional-data.zip": "detail_data_files",
 }
 #: 服务端 ZIP 检查：整包条目数 ≤ 32（见下方 `ZIP_RULES`）；这里留同一个数
 MAX_BUNDLE_ENTRIES = 32
@@ -1034,10 +1037,7 @@ def prepare(bundle: bytes, *, scope: str = "", seq: int | None = None) -> dict:
                 for (n, k), b in zip(info.entries, info.sizes or (0,) * len(info.entries))
             ],
             # 勾选项的实际取值与被截短的类别（确认框据此说明）；老包 / 导出包 = 全 false、空
-            "options": {
-                k: bool((info.options or {}).get(k))
-                for k in ("source", "crash_reports", "corrupt_sessions")
-            },
+            "options": {k: bool((info.options or {}).get(k)) for k in diagdetail.OPTION_KEYS},
             "truncated": list(info.truncated),
         }
         if len(bundle) > MAX_BYTES:
