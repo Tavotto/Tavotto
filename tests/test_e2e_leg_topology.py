@@ -77,9 +77,6 @@ PLATFORM_SKIPS = {
     # chromium + chromium-en 两个 project）执行；Windows 腿跳过。不让假 CLI 跨平台，是因为那要在 exe 形态下
     # 伪造一份 `codex.cmd` → node 脚本的 shim 解析链，造出来的就不是产品真实走的那条路了
     "ai-draft.spec.ts": 1,
-    # 修改方案卡端到端（ADR 0206）：同 ai-draft 用 PATH 里的假 `codex`（POSIX shell 脚本）、后端走源码形态的
-    # 测试入口 tests/support/e2e_change_plan_app.py（windows-exe-smoke 的产物里没有）→ 只在 posix-e2e 腿执行
-    "change-plan.spec.ts": 1,
     # 运行中会话恢复（PR4b）：同上，假 `codex` 是 POSIX shell 脚本（等放行文件才退出）→ posix-e2e 腿执行，Windows 腿跳过
     "ai-restore.spec.ts": 1,
     # 执行记录 Waterfall（ADR 0151 PR3）：同上，假 `codex` 是 POSIX shell 脚本（放行后以非零码退出）→ posix-e2e 腿执行
@@ -221,6 +218,30 @@ class TestPlatformSkipsHaveALegThatRunsThem:
                     f"{name} 的 skip 理由「{reason}」没点出哪条腿会执行它；"
                     f"理由里必须出现 {legs} 之一（issue #30）"
                 )
+
+
+class TestSourceOnlySpecsRunOnTheSourceLeg:
+    """`playwright.config.ts` 的 `SOURCE_ONLY`：只在设了 `TAVOTTO_EXE`（打包产物）时不列的 spec（假模型入口只在源码形态里有）。
+    这不是 `test.skip`，上面的枚举看不见它——所以单独钉住：列出的 spec 都在、且至少一条 e2e 腿不设 `TAVOTTO_EXE`
+    （= 源码形态，会真跑它们；功能登记表核的正是那条腿的报告）。否则名单可以悄悄变成「哪条腿都不跑」。"""
+
+    @staticmethod
+    def _listed() -> list[str]:
+        cfg = (ROOT / "web" / "playwright.config.ts").read_text(encoding="utf-8")
+        m = re.search(r"const SOURCE_ONLY = process\.env\.TAVOTTO_EXE \? \[([^\]]*)\] : \[\]", cfg)
+        assert m, "playwright.config.ts 里读不出 SOURCE_ONLY —— 形状变了？"
+        return re.findall(r"'([^']+)'", m.group(1))
+
+    def test_listed_specs_exist(self):
+        listed = self._listed()
+        assert "change-plan.spec.ts" in listed
+        for name in listed:
+            assert (E2E / name).is_file(), f"SOURCE_ONLY 列了不存在的 {name}"
+
+    def test_a_leg_runs_them_from_source(self):
+        ci = _code((WF / "ci.yml").read_text(encoding="utf-8"))
+        source_legs = [j for j in E2E_LEGS if "TAVOTTO_EXE" not in _job(ci, j)]
+        assert source_legs, f"每条 e2e 腿都设了 TAVOTTO_EXE：{self._listed()} 在 CI 里恒不执行"
 
 
 # ---------------------------------------------------------------------------

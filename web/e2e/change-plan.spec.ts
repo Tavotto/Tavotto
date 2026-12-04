@@ -1,7 +1,6 @@
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import type { Page } from '@playwright/test'
+import { fakeCodexDir } from './fakeCodex'
 import { expect, test, waitForFigureEdit, type RunningApp } from './fixtures'
 
 // 假 codex 当订阅登录（sub:codex）：SIWC 默认开后 Codex 登录被隐藏，只有 `TAVOTTO_EXPERIMENTAL_SIWC=0` 时还在（ADR 0209 §六）
@@ -15,19 +14,8 @@ import { expect, test, waitForFigureEdit, type RunningApp } from './fixtures'
  *      卡片「已应用」→ ⌘Z → overrides 回到原样、卡片回到待确认；
  *   2. 当前连接不支持结构化调用（同步预检判不适用 / 线程里才判出）→ 指令自动落回改脚本会话，不留方案失败卡。
  *
- * 要一个「可用」的改图助手才能发：往 PATH 里放一个假的 `codex`（同 ai-draft.spec.ts）。POSIX only。定位一律走 `data-*`，两个 locale 都跑。
+ * 要一个「可用」的改图助手才能发：往 PATH 里放一个假的 `codex`（`fakeCodex.ts`）。只在源码形态下列出（`playwright.config.ts` 的 `SOURCE_ONLY`）。定位一律走 `data-*`，两个 locale 都跑。
  */
-test.skip(process.platform === 'win32', '假 CLI 是 shell 脚本，只在 posix-e2e 腿执行')
-
-function fakeCodexDir(): string {
-  const dir = mkdtempSync(path.join(os.tmpdir(), 'tavotto-fake-codex-'))
-  mkdirSync(dir, { recursive: true })
-  const bin = path.join(dir, 'codex')
-  writeFileSync(bin, `#!/bin/sh\ncase "$1" in\n  --version) echo "codex-cli 0.0.1" ;;\n  login) echo "Logged in" ;;\n  *) sleep 1 ;;\nesac\n`)
-  chmodSync(bin, 0o755)
-  return dir
-}
-
 async function start(app: (o?: Parameters<typeof import('./fixtures').startApp>[0]) => Promise<RunningApp>, planModel: 'ok' | 'log' | 'unsupported_sync' | 'unsupported_thread') {
   return app({ planModel, env: { PATH: `${fakeCodexDir()}${path.delimiter}${process.env.PATH ?? ''}`, TAVOTTO_EXPERIMENTAL_SIWC: '0' } })
 }
@@ -59,7 +47,7 @@ function trackAutosave(page: Page) {
 
 const hasWidth = (ps: Patch[] | null) => !!ps?.some((p) => p.prop === 'linewidth' && p.value === 4)
 
-test('方案卡：发指令 → 待确认 → 查看 → 应用（overrides 真变了）→ ⌘Z 回到待确认', async ({ app, page }) => {
+test('方案卡：发指令 → 待确认 → 查看 → 应用（overrides 真变了）→ ⌘Z 回到待确认', { tag: '@feature:assistant.change-plan' }, async ({ app, page }) => {
   const a = await start(app, 'ok')
   const doc = trackAutosave(page)
   await openAssistant(page, a.baseURL)
