@@ -52,6 +52,10 @@ order: 150
 * **故事线新手引导（2026-12，ADR 0229，取代 0136 的三步演示层）**：入口层 `components/onboarding/StoryHost.tsx`（只由
   `App.tsx` 挂；试用页与 MCP 画布的入口闭包里没有它，看护 `embeddedNoTutorial.test.ts`、`story/storyEntry.test.ts`），
   引导本身 `components/onboarding/story/`。开始 = 第一站点「继续」（`storyStationDone`，头一次记 `tutorial_started`）；
+  一站做完（`tutorial_step_completed`，step_id = 站名）只在点「继续」**离开**这一站时记（`storyModel.stationLeft`；脚本站
+  「选来源」→「打开并运行」是同一站里换屏，只交 null、不记完成），同一站一轮只记一次；
+  两条路互斥（`stepIds.STEP_ROUTES`，与 `storyModel.routeFor` 同源），完成历史按「前一站已走过（精修站可跳过）」归一
+  （`normalizeHistory`）：任一条路的中途历史、返回第一屏换了来源留下的两路独占站都原样保住，乱序 / 跳着记的逐条丢掉；
   收尾主按钮 `finishStory(intent)` 记完成（`done` + `tutorial_completed`）并做真实的第一步，进引导前开着项目的走「回到〈项目名〉」
   （`finishStory(null)`，项目原样开着）；「跳过，直接进入工作台」`leaveStory()`。三步教程的演示层（`demoFigure.json`、生成脚本
   `gen_tutorial_demo_figure.py`、它的同源看护用例、Demo*Step / Tutorial* 组件）已删。

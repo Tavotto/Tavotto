@@ -35,7 +35,7 @@
  * 提供自己的 adapter。核心状态机不分叉。
  */
 import { create } from 'zustand'
-import { firstIncomplete, isStepId, nextStepId, STEP_IDS, type StepId } from '@/lib/onboarding/stepIds'
+import { firstIncomplete, isStepId, nextStepId, normalizeHistory, prevStepId, stepReachable, type StepId } from '@/lib/onboarding/stepIds'
 
 export const ONBOARDING_SCHEMA_VERSION = 1
 /**
@@ -257,18 +257,13 @@ export function migratePersisted(raw: unknown): OnboardingPersisted {
     ? (v.status as OnboardingStatus)
     : 'not_started'
   const recorded = Array.isArray(v.completedSteps) ? (v.completedSteps.filter(isStepId) as StepId[]) : []
-  // 还在流程里（进行中 / 暂停）的完成历史只认「从第一步起连续完成」的那一段，在第一个缺口处截断：
-  // 步骤只能按顺序完成（「下一步」只在当前步骤完成时才挪），跳着完成的历史只能来自手改 / 半截写入——
-  // 留着它，用户做完前一步就会落到一个「已完成」的步骤上，「下一步」直接可点，那一步的交互被绕过去。
+  // 还在流程里（进行中 / 暂停）的完成历史按「每一站的前一站已经走过」归一（`normalizeHistory`）：新引导有两条互斥的路
+  // （数据路 data → figure → …、脚本路 script → open → …，后三站共用；精修站可跳过），合法的历史是任一条路按序长出来的
+  // （返回第一屏换了来源的，两条路的独占站可以并存），原样保住——重启后同一站不再被当成没走过、不重发完成事件。
+  // 前一站没走过就记上的（乱序 / 跳着记 / 只有另一条路才到得了的站）只能来自手改 / 半截写入，逐条丢掉。
   // 已完成 / 已跳过的不再走流程，历史原样（v2 迁来的 `done` 照旧保留）
   const inFlowStatus = v.status === 'active' || v.status === 'paused'
-  const completedSteps: StepId[] = inFlowStatus ? [] : recorded
-  if (inFlowStatus) {
-    for (const id of STEP_IDS) {
-      if (!recorded.includes(id)) break
-      completedSteps.push(id)
-    }
-  }
+  const completedSteps: StepId[] = inFlowStatus ? normalizeHistory(recorded) : recorded
   // v1 的 blob 没有这一项：那时跳过与完成记在同一份账里，分不出来——按「都是
   // 完成」读（旧数据没说过谁被跳过，不替它编）。只认同时也在 completedSteps 里的
   const passed = new Set<string>(completedSteps)
@@ -333,10 +328,9 @@ export function migratePersisted(raw: unknown): OnboardingPersisted {
       currentStep = firstIncomplete(done)
     }
     // 停在前面还有没完成的步骤之后（手改 / 半截写入：如完成页 + 一步没做）：回到第一个未完成的。
-    // 「下一步」只在当前步骤完成时才挪，所以合法的进度永远不会越过它；往回翻（停在已完成的步骤）照常保留
-    const reachable = firstIncomplete(done)
-    if (currentStep !== null && STEP_IDS.indexOf(currentStep) > STEP_IDS.indexOf(reachable)) {
-      currentStep = reachable
+    // 「下一步」只在当前步骤完成时才挪，所以合法的进度永远不会越过它；往回翻（停在已完成的步骤）照常保留。两条路分叉：按站所在那条路判
+    if (currentStep !== null && !done.has(currentStep) && !stepReachable(currentStep, done)) {
+      currentStep = firstIncomplete(done)
     }
   } else {
     currentStep = null
@@ -445,7 +439,7 @@ function commitState(patch: Partial<OnboardingPersisted>) {
 
 const freshRun = (): Partial<OnboardingPersisted> => ({
   status: 'active',
-  currentStep: STEP_IDS[0],
+  currentStep: firstIncomplete(new Set()),
   completedSteps: [],
   skippedSteps: [],
   startedAt: Date.now(),
@@ -506,11 +500,13 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     const s = get().status
     if (s !== 'active' && s !== 'paused') return
     set({ surface: 'none' })
-    // 全部步骤记成走过；**跳过的那份账原样保留**（v2 的数据里可能有）
+    // 走过的站原样保留、补上收尾 `done`（两条路互斥：不替用户把没走的那条路也记成走过——诊断包的 completed_steps
+    // 照实说走的是哪条路）；**跳过的那份账原样保留**（v2 的数据里可能有）
+    const passed = get().completedSteps
     commitState({
       status: 'completed',
       currentStep: null,
-      completedSteps: [...STEP_IDS],
+      completedSteps: passed.includes('done') ? passed : [...passed, 'done'],
       completedAt: Date.now(),
       pausedBy: null,
     })
@@ -528,7 +524,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   next: () => {
     const cur = get().currentStep
     if (!cur || !get().completedSteps.includes(cur)) return
-    const to = nextStepId(cur)
+    const to = nextStepId(cur, new Set(get().completedSteps))
     if (to) commitState({ currentStep: to })
   },
 
@@ -540,9 +536,8 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   back: () => {
     const cur = get().currentStep
     if (!cur) return
-    const i = STEP_IDS.indexOf(cur)
-    if (i <= 0) return
-    commitState({ currentStep: STEP_IDS[i - 1] })
+    const to = prevStepId(cur, new Set(get().completedSteps))
+    if (to) commitState({ currentStep: to })
   },
 
   markHintSeen: (kind) => {

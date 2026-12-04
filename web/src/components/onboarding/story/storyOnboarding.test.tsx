@@ -232,6 +232,43 @@ const bubble = (id: string) => q(`[data-story-bubbles] [data-story-bubble="${id}
 const later = () => t('onboarding.story.connect.later', { ns: 'dialogs' })
 const cont = () => t('onboarding.story.continue', { ns: 'dialogs' })
 
+describe('站做完的回调（onStationDone）只在离开一站时交站名', () => {
+  it('脚本路：第一屏点「继续」只交 null（开始），运行之后离开才交 script；之后每站各一次', async () => {
+    const done = vi.fn()
+    await mount({ returnTo: { name: '论文图 3' }, onStationDone: done })
+    await click('[data-story-option="script"]')
+    await next() // → 运行（仍是脚本站）
+    expect(step()).toBe('run')
+    expect(done.mock.calls).toEqual([[null]])
+    await next() // 运行 → 打开
+    expect(done.mock.calls).toEqual([[null], ['script']])
+    await next() // → 精修
+    await report({ legendMoved: true, selected: [] })
+    await next() // → 助手
+    await next() // → 导出
+    await next() // 导出
+    await report({ legendMoved: true, exported: true })
+    await next() // → 收尾
+    await next() // 回到原项目
+    expect(done.mock.calls.map(([x]) => x)).toEqual([null, 'script', 'open', 'refine', 'assistant', 'export'])
+  })
+
+  it('数据路：每站离开时各交一次；精修站「跳过这一步」不交', async () => {
+    const done = vi.fn()
+    await mount({ onStationDone: done })
+    await click('[data-story-option="data"]')
+    await next() // → 出图
+    await next() // → 精修
+    await click('[data-story-skip-step]')
+    expect(step()).toBe('assistant')
+    await next() // → 导出
+    await next() // 导出
+    await report({ exported: true })
+    await next() // → 收尾
+    expect(done.mock.calls.map(([x]) => x)).toEqual(['data', 'figure', 'assistant', 'export'])
+  })
+})
+
 describe('「从数据到图」关着（进引导时固定）：只有脚本路', () => {
   it('第一站直接讲脚本路、没有两选一；站名线路按脚本路；助手站右侧没有数据相关的气泡；收尾是「导入我的脚本」', async () => {
     useAiStore.setState({ caps: connectCapsOf([]) })

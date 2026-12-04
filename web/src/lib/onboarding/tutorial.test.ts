@@ -233,6 +233,61 @@ describe('引导遥测（ADR 0041）：开始 / 完成', () => {
     )
   })
 
+  it('同一站里换屏（脚本站「选来源」→「打开并运行」交 null）只记开始、不记完成；离开这一站才记 script', () => {
+    setTelemetryEnabled(true)
+    useOnboardingStore.getState().openStory()
+    storyStationDone(null)
+    expect(telemetryEvents().map((e) => e.event)).toEqual(['tutorial_started'])
+    expect(useOnboardingStore.getState().status).toBe('active')
+    expect(useOnboardingStore.getState().completedSteps).toEqual([])
+    // 点了「继续」还没运行就跳过：不算走完脚本站
+    leaveStory()
+    expect(telemetryEvents().filter((e) => e.event === 'tutorial_step_completed')).toEqual([])
+    // 新一轮：运行后离开才记
+    runTutorialEntry('picker')
+    calls = []
+    storyStationDone(null)
+    storyStationDone('script')
+    storyStationDone(null)
+    expect(
+      telemetryEvents()
+        .filter((e) => e.event === 'tutorial_step_completed')
+        .map((e) => e.properties?.step_id),
+    ).toEqual(['script'])
+  })
+
+  it('两条路中途退出、重启后接着走：走过的站原样恢复，同一站不重发完成', () => {
+    setTelemetryEnabled(true)
+    const disk = new Map<string, string>()
+    const persistence = {
+      read: () => disk.get('ob') ?? null,
+      write: (raw: string) => void disk.set('ob', raw),
+      remove: () => void disk.delete('ob'),
+    }
+    const completed = () =>
+      telemetryEvents()
+        .filter((e) => e.event === 'tutorial_step_completed')
+        .map((e) => e.properties?.step_id)
+    for (const route of [
+      ['data', 'figure', 'refine'],
+      ['script', 'open', 'refine'],
+    ]) {
+      configureOnboardingPersistence(persistence)
+      useOnboardingStore.getState().resetOnboarding()
+      runTutorialEntry('picker')
+      for (const st of route) storyStationDone(st)
+      const before = completed().length
+      // 重启：重读落盘的那一格
+      configureOnboardingPersistence(persistence)
+      expect(useOnboardingStore.getState().status).toBe('active')
+      expect(useOnboardingStore.getState().completedSteps).toEqual(route)
+      for (const st of route) storyStationDone(st)
+      expect(completed().length).toBe(before)
+      storyStationDone('assistant')
+      expect(completed().slice(before)).toEqual(['assistant'])
+    }
+  })
+
   it('不在闭集里的站名不发（闭集就是 stepIds.STEP_IDS，与引擎 / 代理的枚举同源）', () => {
     setTelemetryEnabled(true)
     runTutorialEntry('picker')

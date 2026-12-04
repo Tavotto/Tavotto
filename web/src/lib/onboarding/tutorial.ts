@@ -4,7 +4,7 @@
  *
  * ```text
  * runTutorialEntry()   故事线新手引导（ADR 0229）：只改 onboardingStore、打开引导层——不开用户的项目（舞台另用示例副本）
- * storyStationDone()   引导里点「继续」离开一站：头一次记成开始
+ * storyStationDone()   引导里点「继续」（离开一站才记完成）：头一次记成开始
  * leaveStory()         「跳过，直接进入工作台」：开始过的记跳过，没开始的只收起；都记下做过选择
  * finishStory()        收尾主按钮：记完成、收起引导层，接着做真实的第一步（或回到原项目）
  * openSampleProject()  示例项目（ADR 0039）：POST /api/tutorial/open → 认领项目 → 装示例画布；onboarding 一个字段都不碰
@@ -429,18 +429,20 @@ export function runTutorialEntry(source: TutorialEntrySource): 'started' | 'resu
 /* ------------------------------ 故事线新手引导（ADR 0229） ------------------------------ */
 
 /**
- * 引导里点「继续」离开了一站：头一次（自动弹出、还没开始）就记成开始了这一轮——开始就是一次选择（之后不再自动弹），
+ * 引导里点了「继续」：头一次（自动弹出、还没开始）就记成开始了这一轮——开始就是一次选择（之后不再自动弹），
  * 记 `tutorial_started`（来源与旧欢迎页「开始」相同：`picker`）。从帮助菜单等入口进来的已经开始过，不重记。
+ * `station` = 这一下离开的那一站（`storyModel.stationLeft`）；还在同一站里换屏（脚本站「选来源」→「打开并运行」）是 null，
+ * 只做开始的记账、不记完成——点了「继续」还没运行就跳过的人不算走完了脚本站。
  * 每一站在这一轮里只记一次完成（`tutorial_step_completed`，step_id = 站名）：返回再走一遍不算又完成了一站；
  * 精修站「跳过这一步」、返回、整程跳过都不走这里，不补发。
  */
-export function storyStationDone(station: string): void {
+export function storyStationDone(station: string | null): void {
   const ob = useOnboardingStore.getState()
   if (ob.status !== 'active') {
     ob.start()
     captureTelemetry('tutorial_started', { source: 'picker', tutorial_version: ONBOARDING_FLOW_VERSION })
   }
-  if (!isStepId(station) || station === 'done') return
+  if (station === null || !isStepId(station) || station === 'done') return
   const now = useOnboardingStore.getState()
   if (now.completedSteps.includes(station)) return
   now.markStep(station)

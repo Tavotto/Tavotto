@@ -43,6 +43,18 @@ export function stepBefore(step: Step, source: Source | null): Step {
   return steps[Math.max(0, steps.indexOf(step) - 1)]!
 }
 
+/**
+ * 在 `step` 这一屏点「继续」往后走时**离开了哪一站**；还在同一站里换屏（脚本站「选来源」→「打开并运行」）就是 null。
+ * 走到收尾屏算离开导出站（收尾屏在站名条上仍亮着导出站，但已不是这一站要做的事）；收尾屏自己没有「继续」。
+ * 「一站做完」的遥测只在离开时记（`storyStationDone`）。
+ */
+export function stationLeft(step: Step, source: Source | null): Station | null {
+  if (step === 'finish') return null
+  const to = stepAfter(step, source)
+  const here = stationOf(step, source)
+  return to === 'finish' || stationOf(to, source) !== here ? here : null
+}
+
 /** 精修之后接着用同一份副本的几屏 */
 export const LATER_STEPS: readonly Step[] = ['assistant', 'export', 'finish']
 
