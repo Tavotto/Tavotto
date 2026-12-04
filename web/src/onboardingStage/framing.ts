@@ -34,7 +34,7 @@ export function frameTarget(world: { x: number; y: number; w: number; h: number 
 
 /** 画布上最大的那个对象（就是那张图；离线版精修会在图上放一段文字，它也是对象） */
 function figureRect(): DOMRect | null {
-  const rects = [...document.querySelectorAll('[data-canvas-stage] [data-object-id]')]
+  const rects = [...document.querySelectorAll('[data-canvas-stage] [data-world-transform] [data-object-id]')]
     .map((e) => e.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0)
   return rects.sort((a, b) => b.width * b.height - a.width * a.height)[0] ?? null
@@ -58,19 +58,41 @@ function apply(f: Frame): void {
 /** 复核的容差：新目标与此刻视口的缩放相差不到 1%、平移相差不到 2px，就当同一个取景、不再设（不产生肉眼可见的第二次变化） */
 export const RECHECK_ZOOM = 0.01
 export const RECHECK_PAN_PX = 2
+/** 逐帧跟随（`eager`）一轮里最多设这么多次视口；超过就停下逐帧、等安静期落定 */
+export const EAGER_MAX_WRITES = 24
 function sameFrame(a: Frame, b: { zoom: number; panX: number; panY: number }): boolean {
   return Math.abs(a.zoom - b.zoom) <= RECHECK_ZOOM * b.zoom && Math.abs(a.panX - b.panX) <= RECHECK_PAN_PX && Math.abs(a.panY - b.panY) <= RECHECK_PAN_PX
 }
 
-/** 按此刻的几何量一次、算一次目标（量不到回 null） */
+/** 取景缩放的合理区间：算出来超出就不设（量错了——宁可留在原样，也不把图缩没或放到满屏一角） */
+export const MIN_FRAME_ZOOM = 0.25
+export const MAX_FRAME_ZOOM = 4
+const SCALE = /scale\(([-+\d.e]+)\)/
+
+/**
+ * 图在世界坐标里的外框：按**此刻已经排进 DOM 的**世界层变换（`[data-world-transform]` 自己的外框与它 style 里的 scale）换算，
+ * 不用 store 里的 zoom / pan。store 刚设了新视口、DOM 还没重排的那一帧（WebView2 上常见），用 store 的值去换算 DOM 里旧的外框，
+ * 世界外框就错一个比例；逐帧「量 → 设视口」会把这个误差反复放大（Lab 真窗口：142% 起振荡、几秒内发散到 0% / 85916%，画布空了）。
+ * 两个量都取自同一次排版，结果与此刻的缩放无关——目标只由「世界外框 + 取景区域」决定，设一次就到位。
+ */
+function worldBox(): { x: number; y: number; w: number; h: number } | null {
+  const layer = document.querySelector<HTMLElement>('[data-canvas-stage] [data-world-transform]')
+  const fig = figureRect()
+  if (!layer || !fig) return null
+  const s = Number(SCALE.exec(layer.style.transform)?.[1])
+  if (!(s > 0) || !Number.isFinite(s)) return null
+  const l = layer.getBoundingClientRect()
+  return { x: (fig.left - l.left) / s, y: (fig.top - l.top) / s, w: fig.width / s, h: fig.height / s }
+}
+
+/** 按此刻的几何量一次、算一次目标（量不到、或算出来不在合理区间，回 null） */
 function measureTarget(region: () => Box | null): Frame | null {
   const r = region()
-  const fig = figureRect()
-  const stage = document.querySelector('[data-canvas-stage]')?.getBoundingClientRect()
-  if (!r || !fig || !stage) return null
-  const { zoom, panX, panY } = useViewportStore.getState()
-  const world = { x: (fig.left - stage.left - panX) / zoom, y: (fig.top - stage.top - panY) / zoom, w: fig.width / zoom, h: fig.height / zoom }
-  return frameTarget(world, r)
+  const world = worldBox()
+  if (!r || !world || !(world.w > 0) || r.right - r.left <= 40) return null
+  const f = frameTarget(world, r)
+  if (!(f.zoom >= MIN_FRAME_ZOOM && f.zoom <= MAX_FRAME_ZOOM) || !Number.isFinite(f.panX) || !Number.isFinite(f.panY)) return null
+  return f
 }
 
 /**
@@ -93,13 +115,18 @@ export function frameWhenSettled(
   // 落定之前每一帧都按这一帧排好的 DOM 量一次、跟上（右栏展开、镜头换段时可视区与右栏的外框一帧帧在变，store 里的可视区尺寸
   // 不一定每帧都报；只在它变时量会落后，慢机器上外层 1.6 s 兜底淡入时正好露出落后的那一档）。落定（`settle`）之后停
   let settled = false
+  // 护栏：逐帧跟随里连着设了这么多次还在变，就停下逐帧、只等安静期落定（正常的右栏展开一般几次就到位）
+  let eagerWrites = 0
   const eagerly = () => {
-    if (!opts.eager || settled) return
+    if (!opts.eager || settled || eagerWrites >= EAGER_MAX_WRITES) return
     cancelAnimationFrame(frame)
     frame = requestAnimationFrame(() => {
       if (!alive || settled) return
       const f = measureTarget(region)
-      if (f && !sameFrame(f, useViewportStore.getState())) apply(f)
+      if (f && !sameFrame(f, useViewportStore.getState())) {
+        apply(f)
+        eagerWrites++
+      }
       eagerly()
     })
   }
@@ -134,6 +161,7 @@ export function frameWhenSettled(
       // 落定之后可视区又变了（慢机器上右栏晚一拍才展开）：重新逐帧跟上，直到再次落定
       settled = false
       candidate = null
+      eagerWrites = 0
       eagerly()
       settle()
     }

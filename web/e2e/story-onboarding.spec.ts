@@ -243,12 +243,12 @@ test('精修站从淡入起缩放不变：舞台按精修站的目标逐帧取�
   await page.setViewportSize({ width: 1024, height: 688 })
   // 舞台页每 20 ms 记一次缩放胶囊；外层记精修站舞台窗口淡入（不再是透明）的时刻。两边同一台机器的 Date.now()
   await page.addInitScript(() => {
-    const w = window as unknown as { __z: [number, number][]; __vis: number | null }
+    const w = window as unknown as { __z: [number, number, boolean][]; __vis: number | null }
     if (location.search.includes('stage=1')) {
       w.__z = []
       setInterval(() => {
         const z = (document.querySelector('[data-zoom-menu]')?.textContent ?? '').match(/(\d+)%/)?.[1]
-        if (z) w.__z.push([Date.now(), Number(z)])
+        if (z) w.__z.push([Date.now(), Number(z), !!document.querySelector('[data-stage-figure-hold]')])
       }, 20)
       return
     }
@@ -262,7 +262,8 @@ test('精修站从淡入起缩放不变：舞台按精修站的目标逐帧取�
   const a = await app({ noProject: true })
   const slow = (ms: number) => (r: Route) => setTimeout(() => void r.continue().catch(() => undefined), ms)
   await page.route('**/api/onboarding-stage/open', slow(1500))
-  await page.route(/\/api\/(engine|runtime)\//, slow(1500))
+  // 引擎压慢 3 s：换源时钉住的那一帧要停好几秒（Lab 真窗口里，取景就是在这几秒里逐帧振荡、发散到画布空了）
+  await page.route(/\/api\/(engine|runtime)\//, slow(3000))
   await page.goto(a.baseURL)
   await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
   await page.locator('[data-story-option="data"]').click()
@@ -281,8 +282,13 @@ test('精修站从淡入起缩放不变：舞台按精修站的目标逐帧取�
   const vis = await page.evaluate(() => (window as unknown as { __vis: number | null }).__vis)
   expect(vis, '精修站的舞台窗口淡入了').not.toBeNull()
   const frame = page.frames().find((f) => f.url().includes('stage=1'))!
-  const zs = (await frame.evaluate(() => (window as unknown as { __z: [number, number][] }).__z)).filter(([t]) => t >= vis!).map(([, z]) => z)
+  const all = await frame.evaluate(() => (window as unknown as { __z: [number, number, boolean][] }).__z)
+  const zs = all.filter(([t]) => t >= vis!).map(([, z]) => z)
   expect(zs.length).toBeGreaterThan(10)
+  // 钉住那一帧确实停了一阵（这条用例量的正是那几秒里的逐帧取景；淡入之后的那一段由下面的区间与不变判据管）
+  expect(all.filter(([, , hold]) => hold).length, '钉住期间的取样数').toBeGreaterThan(10)
+  // 硬护栏：任何时刻缩放都在 100%–200%（1024×688 下精修站是 14x%）
+  expect([...new Set(zs.filter((z) => z < 100 || z > 200))], `淡入之后的缩放：${[...new Set(zs)].join(' → ')}`).toEqual([])
   const last = zs.at(-1)!
   // 读数是取整的百分比：容 2%（落定复核的容差是 1%，读数取整再多 1 档）
   expect([...new Set(zs.filter((z) => Math.abs(z - last) > last * 0.02))], `淡入之后的缩放：${[...new Set(zs)].join(' → ')}`).toEqual([])
