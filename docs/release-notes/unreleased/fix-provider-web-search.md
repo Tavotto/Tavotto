@@ -1,3 +1,0 @@
-## Fix it with your AI can use your AI provider's web search
-
-When you connect Anthropic or OpenAI directly (their own API address), "Fix it with your AI" can now let the model search the web for an error it does not recognise. Before it does, Tavotto asks once per repair: "Allow the AI to send details of the error to a web search?" If you decline, nothing changes and the repair carries on without searching. The AI is told never to put file paths, user names, project names or your data in a search query. Providers reached through a relay or a custom address are not offered this, and the repair log records only how many searches were made, never what was searched.
