@@ -1,6 +1,6 @@
 # ADR 0232：更新日志分语言、分级——片段写双语并标级别，发版时生成中英两份与结构化清单，应用内按界面语言分级显示
 
-日期：2026-12-04 · 状态：**Proposed（维护者 2026-12-04 同意方向与三项取舍，原话「都按你的建议来，先写ADR给我看」；本 ADR 待维护者看过后定稿）**
+日期：2026-12-04 · 状态：**Accepted（维护者 2026-12-04 同意方向与三项取舍，原话「都按你的建议来，先写ADR给我看」；看过本 ADR 后原话「可以」）**
 **1.0 收敛纪律：第一期只改文档、发布正文与官网，不改应用代码，不需要 1.0 豁免；改应用的第三期放到 1.0.1。**
 相关：`docs/RELEASING.md`（发版步骤）、`docs/release-notes/unreleased/README.md`（片段约定）、`scripts/ci/release_note_gate.py`（PR 阶段的发行说明闸）、
 `scripts/check_pending_release_notes.py`（打 tag 前的待发条目闸）、`scripts/make_updater_manifest.py`（`latest.json`）、
