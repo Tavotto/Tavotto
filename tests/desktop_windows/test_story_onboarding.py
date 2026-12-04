@@ -360,6 +360,45 @@ return {
 """
 
 
+#: 外层露出舞台（shown=true）、精修站进场完毕（step=refine*）之后，缩放读数与图宽偏离最终值的容差（比例）
+SHOWN_DRIFT = 0.05
+
+
+def _assert_no_change_after_shown(lines: list[str]) -> None:
+    """露出之后不再变：从第一行「step=refine* … shown=true」起，缩放读数、图宽与轨迹最后一行相差超过 5% 的行数为 0
+    （Lab：main 的包露出时 177%、几百毫秒后 142%；取景修法的一版露出后 237 → 316 → 142 → 64 → 142）。"""
+    import re
+
+    def zoom(ln: str) -> int | None:
+        m = re.search(r"\bz=(\d+)", ln)
+        return int(m.group(1)) if m else None
+
+    def fig_w(ln: str) -> int | None:
+        m = re.search(r"\bfigW=([\d/]+)", ln)
+        return max(int(x) for x in m.group(1).split("/") if x) if m else None
+
+    start = next(
+        (i for i, ln in enumerate(lines) if "step=refine*" in ln and "shown=true" in ln), None
+    )
+    if start is None:
+        return  # 轨迹里没有露出之后的那一段（记录器没装上 / 没走到）：上面已打出轨迹
+    after = lines[start:]
+    zs = [z for ln in after if (z := zoom(ln)) is not None]
+    ws = [w for ln in after if (w := fig_w(ln)) is not None]
+    if not zs:
+        return
+    bad = [
+        ln
+        for ln in after
+        if ((z := zoom(ln)) is not None and abs(z - zs[-1]) > zs[-1] * SHOWN_DRIFT)
+        or (ws and (w := fig_w(ln)) is not None and abs(w - ws[-1]) > ws[-1] * SHOWN_DRIFT)
+    ]
+    assert not bad, (
+        f"精修站露出之后取景还在变（缩放 / 图宽偏离最终值 {zs[-1]}% / {ws[-1] if ws else '-'}px 超过 5%）：\n  "
+        + "\n  ".join(bad[:12])
+    )
+
+
 def _assert_refine_framing(d, live, lines: list[str]) -> None:
     """轨迹里缩放不出 50%–400%；图画出来之后缩放在 100%–200%、图宽 200–700px、图的中心在画布可视区里、宽不超过可视区。"""
     import re
@@ -371,6 +410,7 @@ def _assert_refine_framing(d, live, lines: list[str]) -> None:
     assert not wild, f"精修站取景轨迹里缩放出了 {lo}%–{hi}%（振荡 / 发散）：\n  " + "\n  ".join(
         wild[:12]
     )
+    _assert_no_change_after_shown(lines)
     if not live:
         return  # 图没画出来（等满了）：上面已记日志，不在这里判几何
     g = d.js(FIGURE_GEOMETRY)
