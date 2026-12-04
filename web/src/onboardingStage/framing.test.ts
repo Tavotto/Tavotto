@@ -1,7 +1,7 @@
 /** 舞台取景的纯函数部分与守卫（`framing.ts`）。判据的主语：给定世界外框与那一段画布，算出的缩放与平移；画布自行适应后视口回到目标 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useViewportStore } from '@/store/viewportStore'
-import { frameTarget, frameWhenSettled, holdFraming, MAX_FRAME_ZOOM, MIN_FRAME_ZOOM, resetFraming, whenStable } from './framing'
+import { frameTarget, frameWhenSettled, holdFraming, LAND_MAX_MS, MAX_FRAME_ZOOM, MIN_FRAME_ZOOM, resetFraming } from './framing'
 
 afterEach(() => {
   unsubs.splice(0).forEach((u) => u())
@@ -12,11 +12,13 @@ afterEach(() => {
 })
 
 /**
- * 画布的 DOM：`[data-canvas-stage]` > 世界层 `[data-world-transform]`（style 里是**已经排进 DOM 的** translate / scale）> 图
- * （世界外框 (100, 50) 起 400×300）。`lag: false`：store 一变当场排进 DOM；`lag: true`：要等下一帧才排进去（WebView2 上
- * store 刚设、DOM 还没重排的那一帧）。外框都按世界层此刻 style 里的变换算
+ * 画布的 DOM：`[data-canvas-stage]` > 世界层 `[data-world-transform]` > 图（世界外框 (100, 50) 起 400×300）。
+ * `lag: true`：store 一变要等下一帧才写进 style（WebView2 上 store 刚设、DOM 还没重排的那一帧）。
+ * `settleFrames`：style 当场是新值，但**排出来的**变换（外框、计算样式）要再过这么多帧才换过去——「减少动态效果」下全局兜底给
+ * 每个元素挂的 0.01ms 过渡（`index.css`）：要到这扇窗下一次刷新画面才落到新值，舞台被遮着、刷新得慢时要好几帧（CI WebKit 约 100ms）。
+ * `Infinity` = 不自己落，调 `land()` 才落。外框与计算样式都按「排出来的」变换算
  */
-function canvasDom({ stageW, lag = false }: { stageW: () => number; lag?: boolean }) {
+function canvasDom({ stageW, lag = false, settleFrames = 0 }: { stageW: () => number; lag?: boolean; settleFrames?: number }) {
   const stage = document.createElement('div')
   stage.setAttribute('data-canvas-stage', '')
   const layer = document.createElement('div')
@@ -26,33 +28,46 @@ function canvasDom({ stageW, lag = false }: { stageW: () => number; lag?: boolea
   layer.append(fig)
   stage.append(layer)
   document.body.append(stage)
+  const parse = (t: string) => {
+    const m = /translate\(([-\d.e+]+)px, ([-\d.e+]+)px\) scale\(([-\d.e+]+)\)/.exec(t)!
+    return { panX: Number(m[1]), panY: Number(m[2]), zoom: Number(m[3]) }
+  }
+  let laid = { zoom: 1, panX: 0, panY: 0 }
+  let landing = 0
+  const land = () => {
+    laid = parse(layer.style.transform)
+  }
   const commit = () => {
     const { zoom, panX, panY } = useViewportStore.getState()
     layer.style.transform = `translate(${panX}px, ${panY}px) scale(${zoom})`
+    if (settleFrames === 0) return land()
+    if (!Number.isFinite(settleFrames)) return
+    cancelAnimationFrame(landing)
+    let n = settleFrames
+    const step = () => {
+      if (--n <= 0) land()
+      else landing = requestAnimationFrame(step)
+    }
+    landing = requestAnimationFrame(step)
   }
   commit()
+  land()
   let pending = 0
   const unsub = useViewportStore.subscribe(() => {
     if (!lag) return commit()
     cancelAnimationFrame(pending)
     pending = requestAnimationFrame(commit)
   })
-  const committed = () => {
-    const m = /translate\(([-\d.e+]+)px, ([-\d.e+]+)px\) scale\(([-\d.e+]+)\)/.exec(layer.style.transform)!
-    return { panX: Number(m[1]), panY: Number(m[2]), zoom: Number(m[3]) }
-  }
   const rect = (x: number, y: number, w: number, h: number) => ({ left: x, top: y, right: x + w, bottom: y + h, width: w, height: h, x, y, toJSON: () => ({}) }) as DOMRect
   vi.spyOn(stage, 'getBoundingClientRect').mockImplementation(() => rect(0, 0, stageW(), 600))
-  vi.spyOn(layer, 'getBoundingClientRect').mockImplementation(() => {
-    const { panX, panY } = committed()
-    return rect(panX, panY, 0, 0)
-  })
-  vi.spyOn(fig, 'getBoundingClientRect').mockImplementation(() => {
-    const { zoom, panX, panY } = committed()
-    return rect(panX + 100 * zoom, panY + 50 * zoom, 400 * zoom, 300 * zoom)
-  })
+  vi.spyOn(layer, 'getBoundingClientRect').mockImplementation(() => rect(laid.panX, laid.panY, 0, 0))
+  vi.spyOn(fig, 'getBoundingClientRect').mockImplementation(() => rect(laid.panX + 100 * laid.zoom, laid.panY + 50 * laid.zoom, 400 * laid.zoom, 300 * laid.zoom))
+  const computed = window.getComputedStyle.bind(window)
+  vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) =>
+    el === layer ? ({ transform: `matrix(${laid.zoom}, 0, 0, ${laid.zoom}, ${laid.panX}, ${laid.panY})` } as CSSStyleDeclaration) : computed(el, pseudo),
+  )
   unsubs.push(unsub)
-  return { unsub }
+  return { unsub, land, figWidth: () => fig.getBoundingClientRect().width }
 }
 const unsubs: (() => void)[] = []
 
@@ -251,68 +266,77 @@ describe('取景落定（每轮只写一次视口；精修那几刻 `stable`：�
   })
 })
 
-describe('whenStable：报「放好了」之前等画面稳定（CI：同一缩放下图宽 916 → 430 露在外面）', () => {
+describe('「放好了」等写下的取景真的排进画面再报（减少动态效果：style 当场是新值、排版要到这扇窗下一次刷新才换）', () => {
   const fake = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'] })
   const region = () => ({ left: 0, right: 520, top: 0, bottom: 600 })
+  const want = () => frameTarget({ x: 100, y: 50, w: 400, h: 300 }, region())
 
-  it('还在等副本（waiting 为真）时不报；等完、外框连着几帧不变才报', () => {
+  it('写下取景的同一拍不报；排版落到新值之后才报，报的那一刻图的外框已是目标大小（CI：露出时 916、之后 430）', () => {
     fake()
-    useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
-    canvasDom({ stageW: () => 800 })
-    let off = frameWhenSettled(region)
-    vi.advanceTimersByTime(200)
-    off()
-    let waiting = true
-    const done = vi.fn()
-    off = whenStable(region, () => waiting, done)
-    vi.advanceTimersByTime(500)
+    useViewportStore.setState({ zoom: 3.03, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: true, tweening: false })
+    // 舞台被遮着、这扇窗刷新得慢：排版要过 6 帧（约 100ms）才落到新值
+    const dom = canvasDom({ stageW: () => 800, settleFrames: 6 })
+    const widthAtDone: number[] = []
+    const done = vi.fn(() => widthAtDone.push(dom.figWidth()))
+    const off = frameWhenSettled(region, done, 150, { stable: true })
+    vi.advanceTimersByTime(150 * 2) // 两次一致的检查 → 写下取景
+    expect(useViewportStore.getState().zoom).toBeCloseTo(want().zoom)
     expect(done).not.toHaveBeenCalled()
-    waiting = false
-    vi.advanceTimersByTime(16 * 6)
+    expect(dom.figWidth()).toBeCloseTo(400 * 3.03) // 排版还在 303% 那一档
+    vi.advanceTimersByTime(16 * 10)
     expect(done).toHaveBeenCalledTimes(1)
+    expect(widthAtDone[0]).toBeCloseTo(400 * want().zoom)
     off()
   })
 
-  it('视口还在补间时不报', () => {
+  it('世界外框按排出来的变换换算：style 已是新缩放、排版还是旧的那一刻量，目标照样对', () => {
     fake()
-    useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
-    canvasDom({ stageW: () => 800 })
-    const off0 = frameWhenSettled(region)
-    vi.advanceTimersByTime(200)
-    off0()
-    useViewportStore.setState({ tweening: true })
-    const done = vi.fn()
-    const off = whenStable(region, () => false, done)
-    vi.advanceTimersByTime(500)
-    expect(done).not.toHaveBeenCalled()
-    useViewportStore.setState({ tweening: false })
-    vi.advanceTimersByTime(16 * 6)
-    expect(done).toHaveBeenCalledTimes(1)
+    useViewportStore.setState({ zoom: 1.77, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: true, tweening: false })
+    canvasDom({ stageW: () => 800, settleFrames: Infinity })
+    // 产品的「适应」刚写下 303%：style 是 3.03，排版还在 1.77
+    useViewportStore.setState({ zoom: 3.03 })
+    const off = frameWhenSettled(region)
+    vi.advanceTimersByTime(160)
     off()
+    expect(useViewportStore.getState().zoom).toBeCloseTo(want().zoom, 6)
   })
 
-  it('稳定之后取景差过 1%（例如面板外框被改过）：在遮着的时候重新设上，再报', () => {
+  it('排版一直落不下来：到上限照常报（不把人卡住）', () => {
     fake()
-    useViewportStore.setState({ zoom: 2.5, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
-    canvasDom({ stageW: () => 800 })
+    useViewportStore.setState({ zoom: 3.03, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: true, tweening: false })
+    canvasDom({ stageW: () => 800, settleFrames: Infinity })
     const done = vi.fn()
-    const off = whenStable(region, () => false, done)
-    vi.advanceTimersByTime(16 * 12)
-    expect(done).toHaveBeenCalledTimes(1)
-    expect(useViewportStore.getState().zoom).toBeCloseTo(frameTarget({ x: 100, y: 50, w: 400, h: 300 }, region()).zoom)
-    off()
-  })
-
-  it('一直不稳定：到上限照常报', () => {
-    fake()
-    useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
-    canvasDom({ stageW: () => 800 })
-    const done = vi.fn()
-    const off = whenStable(region, () => true, done, 1000)
-    vi.advanceTimersByTime(900)
+    const off = frameWhenSettled(region, done, 150, { stable: true })
+    vi.advanceTimersByTime(300 + LAND_MAX_MS - 100)
     expect(done).not.toHaveBeenCalled()
     vi.advanceTimersByTime(200)
     expect(done).toHaveBeenCalledTimes(1)
     off()
+  })
+
+  it('这扇窗的 rAF 一次都不来（被节流 / 暂停）：上限走计时器，照样到点报', () => {
+    fake()
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0)
+    useViewportStore.setState({ zoom: 3.03, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: true, tweening: false })
+    canvasDom({ stageW: () => 800 })
+    const done = vi.fn()
+    const off = frameWhenSettled(region, done, 150, { stable: true })
+    vi.advanceTimersByTime(300 + LAND_MAX_MS - 100)
+    expect(done).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(200)
+    expect(done).toHaveBeenCalledTimes(1)
+    off()
+  })
+
+  it('取消之后不再报', () => {
+    fake()
+    useViewportStore.setState({ zoom: 3.03, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: true, tweening: false })
+    canvasDom({ stageW: () => 800, settleFrames: 6 })
+    const done = vi.fn()
+    const off = frameWhenSettled(region, done, 150, { stable: true })
+    vi.advanceTimersByTime(300)
+    off()
+    vi.advanceTimersByTime(2000)
+    expect(done).not.toHaveBeenCalled()
   })
 })

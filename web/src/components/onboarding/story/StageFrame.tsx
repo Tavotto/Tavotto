@@ -15,7 +15,6 @@ import {
   STAGE_READY,
   STAGE_RECTS,
   STAGE_SETTLED,
-  STAGE_STABLE_MAX_MS,
   type Box,
   type Moment,
   type StageCommand,
@@ -184,9 +183,6 @@ export function StageFrame({
   const settled = useRef<Moment | null>(null)
   const resized = prev.current != null && size != null && (prev.current.w !== size.w || prev.current.h !== size.h)
   const groupChanged = cam != null && shownVw.current != null && cam.vw !== shownVw.current && !resized && ready && swap === 'none'
-  // 换组之后最多遮多久：一般 1.6 s；接副本的那一站（`live`）舞台要等副本开好换上、画面稳定才报「放好了」（`whenStable`，
-  // 上限 `STAGE_STABLE_MAX_MS`），这里的上限跟它配套再多一点，到点照常露出
-  const revealCap = live ? STAGE_STABLE_MAX_MS + 200 : 1600
   useLayoutEffect(() => {
     if (!cam) return
     if (!groupChanged) {
@@ -202,7 +198,7 @@ export function StageFrame({
     if (prefersReducedMotion()) {
       shownVw.current = cam.vw
       setSwap('hold')
-      timers.current.push(window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), revealCap))
+      timers.current.push(window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 1600))
       return
     }
     setSwap('out')
@@ -211,8 +207,8 @@ export function StageFrame({
         shownVw.current = cam.vw
         setSwap('hold')
       }, 130),
-      // 新的一刻放好（舞台报「落定」）才淡入；最多等 1.6 s（接副本的那一站等到副本换上、画面稳定，见 `revealCap`）
-      window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 130 + revealCap),
+      // 新的一刻放好（舞台报「落定」）才淡入；最多等 1.6 s
+      window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 130 + 1600),
     )
   }, [groupChanged, cam?.vw]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), [])

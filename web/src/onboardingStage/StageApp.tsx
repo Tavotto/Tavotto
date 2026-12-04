@@ -22,7 +22,7 @@ import { useDocumentStore } from '@/store/documentStore'
 import { holdFigure } from './figureHold'
 import type { PanelObject } from '@/types/document'
 import { useUiStore } from '@/store/uiStore'
-import { frameWhenSettled, holdFraming, regionOf, whenStable } from './framing'
+import { frameWhenSettled, holdFraming, regionOf } from './framing'
 import { fitStageNow } from '@/store/zoomToSelection'
 import { applyMoment, candidateIdFor, loadStory, STORY_MOMENTS } from './seed'
 import { stageLive } from './isolation'
@@ -158,9 +158,6 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   const [loaded, setLoaded] = useState<string | null>(null)
   const realCaps = useRef<ReturnType<typeof useAiStore.getState>['caps']>(null)
   const [liveState, setLiveState] = useState<StageLiveState>('off')
-  // 取景那段在回调里读此刻的接引擎状态（不让取景 effect 随它重来）
-  const liveStateRef = useRef<StageLiveState>('off')
-  liveStateRef.current = liveState
   const story = STORY_MOMENTS.includes(cmd.moment) && cmd.story ? cmd.story : null
   useEffect(() => {
     if (!story || loaded === story) return
@@ -230,28 +227,10 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     if (!canvasMoment || loaded !== story || cmd.refineLeft == null) return
     const left = cmd.refineLeft
     const moment = cmd.moment
-    const refine = REFINE_MOMENTS.has(liveBase ?? moment)
-    let cancelStable: (() => void) | null = null
-    const post = () => postToParent({ type: STAGE_SETTLED, moment })
-    // 精修那几刻：取景落定之后再等画面稳定才报「放好了」——接副本时还要等副本的图画出来（钉住的那一帧撤掉），换源后
-    // 面板外框按渲染结果改过之后再取景；最多等 `STABLE_MAX_MS`（外层同一上限后照常露出）
-    const settled = refine
-      ? () => {
-          cancelStable?.()
-          cancelStable = whenStable(
-            () => regionOf(left),
-            // 接副本的那一站：等副本开好、换上去（项目换成副本、引擎同步把文档换成副本那一份）再报；副本的图慢慢画由钉住的那一帧盖着，
-            // 不等它（Windows 冷启动要好几秒，那段时间露出钉住的快照图，不留空白）
-            () => !!cmd.live && (liveStateRef.current === 'opening' || liveStateRef.current === 'off'),
-            post,
-          )
-        }
-      : post
-    const off = frameWhenSettled(() => regionOf(left), settled, 150, { stable: refine })
-    return () => {
-      off()
-      cancelStable?.()
-    }
+    // 精修那几刻 `stable`；「放好了」在写下的取景真的排进画面之后才报（`frameWhenSettled` → `whenLanded`），外层收到就露出
+    return frameWhenSettled(() => regionOf(left), () => postToParent({ type: STAGE_SETTLED, moment }), 150, {
+      stable: REFINE_MOMENTS.has(liveBase ?? moment),
+    })
     // 不跟着 liveState 重来：换成副本的真引擎时画布上是同一张图、同一个世界外框，取景不用变（产品打开项目时的「适应」由
     // `holdFraming` 当场改回）；真有变化由下面那次复核按 1% 容差补上
   }, [canvasMoment, loaded, story, cmd.moment, cmd.refineLeft, cmd.reset, cmd.finale]) // eslint-disable-line react-hooks/exhaustive-deps -- liveBase 随 cmd.live 变，换源不重新取景
