@@ -38,6 +38,7 @@ from . import (
     ai_tasks,
     config,
     datafigfeedback as feedback_mod,
+    datafigsettle as settle_mod,
     discover,
     fixsession,
     pool,
@@ -738,6 +739,17 @@ class PrepareSessions:
             )
         except Exception:  # noqa: BLE001 - 记不下不影响会话
             LOG.debug("data feedback prepare record failed", exc_info=True)
+        # 匿名统计（ADR 0231 三期出处 B）：与上面那份内存记录互相独立——只受遥测同意管，不读 `ai.data_figure.feedback`
+        try:
+            settle_mod.prepare(
+                str(Path(job.project_root).resolve()),
+                job.sid,
+                "prepare_cancelled" if job.state == STATE_CANCELLED else "prepare_failed",
+                job.reason if job.reason in REASONS else "internal",
+                job.round,
+            )
+        except Exception:  # noqa: BLE001 - 统计不影响会话
+            LOG.debug("data figure result event failed", exc_info=True)
 
     @staticmethod
     def _last_ai(job: PrepareJob) -> dict | None:

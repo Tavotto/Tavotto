@@ -105,6 +105,7 @@ from .engine import (
     databinding as engine_databinding,
     datafigattach as engine_datafigattach,
     datafigfeedback as engine_datafigfeedback,
+    datafigsettle as engine_datafigsettle,
     depplan as engine_depplan,
     deprepair as engine_deprepair,
     desktopproc as engine_desktopproc,
@@ -24523,6 +24524,8 @@ def _data_figure_commit_run(ctx, project: str, session_id: str, item_id: str, ri
             out["reason_code"] = res.get("error")
     if not res.get("deduped"):
         _note_data_feedback_commit(project, sess, item, out, committed)
+        # 匿名统计（ADR 0231 三期出处 A）：与上一行那份内存记录互相独立——只受遥测同意管，不读 `ai.data_figure.feedback`
+        engine_datafigsettle.commit(project, sess, item, out, committed, prepared.values)
     return jsonify(out)
 
 

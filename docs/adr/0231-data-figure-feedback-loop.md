@@ -1,6 +1,6 @@
 # ADR 0231：「从数据到图」的用户反馈闭环——匿名结果事件、诊断包一节、可选附上数据文件
 
-日期：2026-12-04 · 状态：**Proposed（草案；维护者 2026-12-04 对方向与三件待定事项已拍板，见「已拍板事项」；一期已合入（#2572），二期已实现（本地，待评审；见「二期实现」）；文案表第 1、2 行与二期第 4、4b、6、7 行已批准，其余各行尚未批准）**
+日期：2026-12-04 · 状态：**Proposed（草案；维护者 2026-12-04 对方向与三件待定事项已拍板，见「已拍板事项」；一期已合入（#2572），二期已实现（本地，待评审；见「二期实现」）；三期已实现（本地，待评审、待部署；见「三期实现」）；文案表第 1、2 行与二期第 4、4b、6、7 行已批准，其余各行尚未批准）**
 相关：[0118 诊断报告发送](0118-diagnostics-send-report.md)、[0134 同意书版本 3](0134-consent-version-3-export-result-and-error-summary.md)、
 [0178 数据出图 v2](0178-data-to-figure-v2.md)、[0215 模型写整理脚本](0215-data-figure-model-written-scripts.md)、
 [0221 修复 Agent 修订 §十三-7](0221-fix-agent-environment-repair.md)（`ai_fix_session` 并入匿名统计，本 ADR 的直接先例）、
@@ -302,7 +302,7 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 前端：`diagSendStore.openForData`（普通 `setOpen` / `openWithNote` / 关窗清掉上下文）、`DataFeedbackLink` 的 `dataContextOf`（与 `propose` 请求同形）、`DiagnosticsSendDialog` 的两项（不在「全选」里）。
 - 文案取维护者 2026-12-04 的批准稿，见下表。**发版前**还要：infra 已知文件名表加 `optional-data.zip` / `optional-prepare-log.zip` 并部署；官网隐私页同步 `docs/privacy.md` 的改动。
 
-### 三期：匿名统计事件 + 升版 + 代理 + 文档（需部署，依赖维护者当面同意）
+### 三期：匿名统计事件 + 升版 + 代理 + 文档（需部署，依赖维护者当面同意）（**已实现于本地，见下节「三期实现」**）
 
 - 改：`engine/datafigtelemetry.py`（词表与 `properties`）、`engine/telemetry.py`（`EVENTS` 加 `data_figure_result`；`CONSENT_VERSION` 5 → 6 与版本史注释）、`services/telemetry_proxy/.../contract.py`（对应表与词表）、A / B 两个出口里加 `capture`；
   `tests/test_telemetry_proxy.py` 样例表、`tests/test_telemetry_v3_consent.py` 同类的升版用例（旧同意不再授权任何发送；重新同意不换 `install_id`；说过「不」的人不被再问）；
@@ -311,6 +311,19 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 - 看护用例：`tests/test_datafigtelemetry.py`（词表对拍源常量、字面量码对拍、`properties` 过 `validate` 且无自由文本金丝雀、最坏载荷、A 出口 `deduped` 不发、B 出口同一状态只发一次、C 出口同一张表只发第一次 `nothing`、`ask` 不发、舞台副本零调用、没同意 / 版本过期零字节）、`tests/test_telemetry_proxy.py:499`、`tests/test_telemetry_disclosure.py:57`、`TelemetryConsentDialog.test.tsx`（`reconsentDelta`）。
 - 是否需要部署：**是**。顺序：先部署遥测代理（认识新事件）→ 验 PostHog 收得到 → 再发客户端（`telemetry.md` 部署顺序条）。生产部署需维护者当面同意，并记录回滚版本。
 - 赶不上冻结的退路：**能进 1.0 则进、不强赶**；赶不上就拆到 1.0 之后的第一个小版本（维护者 2026-12-04：1.0 不着急）。一、二期不依赖三期；一期的尝试记录在三期只多一句 `capture`。三期不进 1.0 时 `CONSENT_VERSION` 保持 5，1.0 用户不会被再问一次；若三期进了 1.0 而代理没先部署，客户端的新事件会被静默 400，所以**代理未部署就不得发带三期的客户端**。
+
+### 三期实现（2026-12-04，本地实现，待评审；未推、未部署）
+
+- 引擎：`engine/datafigtelemetry.py`（词表与 `properties`，纯叶子、不 import `telemetry`）、`engine/datafigsettle.py`（三个出口的发送、舞台保险、去重表）、
+  `telemetry.EVENTS["data_figure_result"]` + `CONSENT_VERSION` 5 → 6；出口接线：A = `app._data_figure_commit_run` 里 `not res.get("deduped")` 之内、B = `ai_data_prepare_session._finish_round` → `_note_feedback`（首轮落 `failed` / `cancelled`）、C = `ai_data_propose._note_feedback`。
+- **与一期记录的开关关系**：一期的内存记录受 `ai.data_figure.feedback`（缺省关）管，匿名事件不依赖它。落法：①`_note_feedback` 先算表标识、先调 `datafigsettle.nothing`，**之后**才判开关、才写记录；
+  ②「每表第一次 `nothing`」用 `datafigsettle` 自己的有界内存表（`(项目, 表标识哈希)`，`MAX_SEEN = 256`，LRU），不读记录里的 `nothing_counted`；③A 的表摘要取提交时已读到的 `prepared.values`，不取记录里存的形状；
+  ④B 用 `(项目, 会话号, 状态)` 的内存表保证同一状态只发一次。所以开关关着：事件照发、诊断包没有「数据出图」一节、数据页没有反馈入口。
+- **实现中与 ADR 正文的差异**：①`reason` 闭集除「提交失败码 / 整理会话 `REASONS`」外还含 `NOTHING_REASONS`（C 的原因码）与 `ai_tasks.UNMET_REASON_CODES`；
+  ②整理会话的 `REASONS` 在 `datafigtelemetry` 里逐条写出（`ai_data_prepare_session` 经 `fixsession` 引到 `telemetry`，import 会成环），由测试对拍源常量；
+  ③主图元取「第一个 `role == "main"` 的层，没有就取第 0 层」；④`PreparedRef` 新增 `rounds`（出备选时整理会话已用的轮数）供 A 取 `rounds`；⑤没同意时先问 `telemetry.enabled()`，连属性都不算。
+- 看护：`tests/test_datafigtelemetry.py`（词表对拍、AST 字面量码、金丝雀、最坏载荷、三个出口、`deduped` 不发、舞台零调用、没同意 / 版本过期 / 硬开关零调用、开关关着事件照发）、`tests/test_telemetry_v3_consent.py` 5 → 6 一节、`tests/test_telemetry_proxy.py` 样例表。
+- **发版前**：先部署遥测代理（认识新事件）→ 验 PostHog 收得到 → 再发客户端；官网隐私页同步 `docs/privacy.md`。文案表第 9–11 行仍待维护者批准。
 
 ## 私有评测集纪律
 

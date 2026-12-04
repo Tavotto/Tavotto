@@ -48,7 +48,7 @@ import urllib.error
 import urllib.request
 import uuid
 
-from . import brand, config, fixtelemetry, logsafe, tlstrust
+from . import brand, config, datafigtelemetry, fixtelemetry, logsafe, tlstrust
 
 LOG = logging.getLogger("tavotto.telemetry")
 
@@ -71,7 +71,10 @@ SCHEMA_VERSION = 1
 #: 4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`（AI 编辑器查期刊列表，ADR 0155 §11；只有工具名，不含查询词与期刊）；
 #: 5 = 新事件 `ai_fix_session`（ADR 0221 修订 §十三-7）：内置修复会话结束时一条——结局 / 收尾原因码 / 步数 / 各修复工具的调用与失败次数 /
 #: 各结果码次数 / 是否触发纠正提示 / 连的提供方 / 问题形状 / 修好的做法 / 试运行与回滚次数 / 公开科研包名单内的包名与版本，全是闭集枚举与有界整数，不含文件名、路径、脚本、报错原文、模型或用户写的文字、会话 id。
-CONSENT_VERSION = 5
+#: 6 = 新事件 `data_figure_result`（ADR 0231 三期）：用「从数据到图」出图时，一次出图尝试走到终态一条——采用提交的结局 / 整理会话失败或取消 /
+#: 这张表画不出（每表第一次）。结局、数据核对结论、失败原因码、数据来源、文件类型类别与行数 / 列数 / 体积分档、图类与主图元、备选个数与所选序号、
+#: 是否合画 / 大表、整理会话轮数，全是闭集枚举、布尔与有界整数，不含文件名、路径、列名、单元格内容、用户或 AI 写的文字、脚本、会话 id、模型名。
+CONSENT_VERSION = 6
 
 #: 生产默认投递地址。**只发到 Tavotto 自己的代理**，应用里没有、也不该有
 #: 任何 PostHog 项目密钥：开源桌面应用里嵌的东西一律是公开的。
@@ -285,6 +288,25 @@ EVENTS: dict[str, dict[str, dict]] = {
         **{f"calls_{t}": _int(fixtelemetry.COUNT_MAX) for t in fixtelemetry.EVENT_TOOLS},
         **{f"fails_{t}": _int(fixtelemetry.COUNT_MAX) for t in fixtelemetry.EVENT_TOOLS},
         **{f"code_{c}": _int(fixtelemetry.COUNT_MAX) for c in fixtelemetry.CODES},
+    },
+    # ---- CONSENT_VERSION 6：「从数据到图」一次出图尝试的结果（ADR 0231 三期；出处只有 `datafigsettle` 的三个出口：A 采用提交 / B 整理会话失败或取消 / C 这张表画不出）----
+    # 词表来自 `engine/datafigtelemetry.py`（图类 / 图元 / 分档从源常量派生，原因码闭集由 `tests/test_datafigtelemetry.py` 用 AST 对拍）。没有 `data_figure_started`：没有可联结的尝试标识。
+    "data_figure_result": {
+        "outcome": _enum(*datafigtelemetry.OUTCOMES),
+        "data_check": _enum(*datafigtelemetry.DATA_CHECKS),
+        "reason": _enum(*datafigtelemetry.REASONS),
+        "source": _enum(*datafigtelemetry.SOURCES),
+        "file_kind": _enum(*datafigtelemetry.FILE_KINDS),
+        "size_bucket": _enum(*datafigtelemetry.SIZE_BUCKETS),
+        "rows_bucket": _enum(*datafigtelemetry.ROWS_BUCKETS),
+        "cols_bucket": _enum(*datafigtelemetry.COLS_BUCKETS),
+        "family": _enum(*datafigtelemetry.FAMILY_VALUES),
+        "mark": _enum(*datafigtelemetry.MARK_VALUES),
+        "candidates": _int(datafigtelemetry.CANDIDATES_MAX),
+        "chosen_rank": _int(datafigtelemetry.RANK_MAX),
+        "merged": BOOL,
+        "large": BOOL,
+        "rounds": _int(datafigtelemetry.ROUNDS_MAX),
     },
 }
 

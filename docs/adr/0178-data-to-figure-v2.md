@@ -554,7 +554,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 5. **可选清单**（`options`）：此刻真能用于「读懂数据」的连接——Key 连接（与 `first_key_connection` 同一套跳过规则）与订阅登录里 `supports_structured()` 且解析得出型号的；每项 `{id, label, logo, vendor, kind: "key" | "subscription", model}`，label / logo / vendor 沿用连接视图的字段，**不含密钥 / 地址 / 令牌**。只看本地配置与能力缓存：不联网、不刷新令牌、不探测。
 6. **接口**：`GET /api/ai/data-understanding`（轻量，随连接状态变化可反复取）与 `POST /api/ai/data-understanding`（body 只认 `{mode, connection?}`，多余键 / 类型不对 400 `propose_input_invalid`；`connection` 的 id 不在此刻的清单里 400 `understanding_connection_unavailable`，什么都不写），都在 `ai.taf.enabled` 后面、走会话鉴权 guard。`/api/ai/data-files` 多带 `understanding: {state: "on" | "off" | "none" | "unavailable", mode, connection, options}`；`understanding_available` 保留，语义 = `state == "on"`。`propose` 在 `off` / `unavailable` / `none` 时响应里没有 `understanding` 键（原有的 None 路径）。
 7. **换连接后的缓存与在途任务**：缓存键、单飞登记键、60 s 负缓存键都含连接身份（Key = provider id + 实际型号与强度；CLI = agent + 型号），换连接不会命中上一个连接的缓存 / 任务 / 负缓存。写入接口另会清掉「身份与新选择对不上」的任务登记（不分项目——选择是应用级的；同一连接的任务不动），用旧连接判断出的建议不再被轮询到（回 `off`）。**已经发出去的那一次请求收不回**（后台线程在途；它的结果只会落进缓存，不会再被用）。
-8. 不加任何遥测；用户的脚本与数据不被改动。
+8. 不加任何遥测；用户的脚本与数据不被改动。（**修订 2026-12-04**：数据出图的「结果」现在发一条匿名统计 `data_figure_result`，只含闭集枚举与分档，见 [ADR 0231](0231-data-figure-feedback-loop.md) 三期；「读懂数据」的角色与含义仍不进遥测。）
 
 **没做**：界面（小图标与列表，前端另做）；订阅登录的能力缓存为空时指定的订阅连接是 `unavailable`（前端在连接状态到达后重取）。
 
@@ -836,7 +836,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 5. **大文件**：未知后缀的文本表超过 `SMALL_BYTES` 也自然走现有的大表流式路径（`read_text_table` 本来就不看这类后缀），嗅探只看开头 64 KiB；内容认出来的大表同样受 `PROFILE_LARGE_BYTES` 预算。工作簿仍只认小表（`xlsxread.MAX_BYTES`）。
 6. **分派点**（全部改走 `table_kind` / `walk_data_files`，不留按后缀分叉的旁路）：`inspect_data_source`（v2 才按内容；v1 逐字不变）、`profile_folder`、`ai_data_overview.resolve_file` / `overview` / `_data_path`（脚本来源注释里的数据路径只有名字，用纯字符串的 `may_be_data_name`）、`ai_data_propose.with_explicit_table` / `_read_merged`、`ai_data_roles` 的表头预览闸、`ai_data_template._is_xlsx` / `_merged_reader_expr`、`app.py` 的 `/api/ai/data-files?formats=all`（默认只列 CSV 的分支不变）、前端 `fileRows` / `isLargeFile`（按响应里有没有 `sheets` 键判工作簿，`isWorkbook(path)` 保留作后缀名单的镜像）。
 7. **父进程读到的表与生成脚本读到的表同一口径**：选「种类写进摘要、脚本只照抄」，不在脚本里再嗅探。文本表：未知后缀走的就是 `.txt` 那条读法，摘要里的 `delimiter` / `header_row` / 编码本来就以字面量写进脚本（`_reader_expr`），脚本不看后缀。工作簿：`_summarize_book` 把 `DataSummary.kind = "xlsx"` 记进摘要（不进 `to_dict`，对外响应不变），`_is_xlsx` 读它，于是脚本用 `read_xlsx`。公共运行时模块**没有变**（没有任何经 `inspect.getsource` 内嵌的函数被改），`PINNED_RUNTIME_NAME` 不动；`tests/test_ai_data_recognize.py` 看护「公共模块里读出来的 == 父进程读出来的」与端到端 `data_check == "verified"`。
-8. **安全与隐私**：只读，不写数据目录；不执行任何文件；嗅探用 `O_NOFOLLOW` + `lstat` 只认普通文件；遥测 / 日志不记文件名、列名、内容（本节没有新增任何遥测）；不放松任何现有上限，`xlsxread` 防护一条不少。无新增错误码、无新增界面元素或文案。
+8. **安全与隐私**：只读，不写数据目录；不执行任何文件；嗅探用 `O_NOFOLLOW` + `lstat` 只认普通文件；遥测 / 日志不记文件名、列名、内容（本节没有新增任何遥测；**修订 2026-12-04**：结果事件由 [ADR 0231](0231-data-figure-feedback-loop.md) 三期另加，不含文件名、列名与内容）；不放松任何现有上限，`xlsxread` 防护一条不少。无新增错误码、无新增界面元素或文案。
 9. **没做**：未知后缀的 `.xvg` / JSON Lines / 旧 Excel 内容识别；内容认出来的文件的「改后缀」引导；嗅探个数上限与头长度不进设置。
 
 ## 修订（2026-11-28，维护者批准）：每个类别一个值——排序点图与排序柱图（`ai_data_recipe._ranking_shape`、`ranking_points` / `ranking_bar`）

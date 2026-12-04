@@ -612,6 +612,23 @@ def test_every_client_event_is_accepted_end_to_end(upstream):
             "last_error_tool": "try_run",
             "last_error_code": "timeout",
         },
+        "data_figure_result": {
+            "outcome": "not_drawn",
+            "data_check": "none",
+            "reason": "render_failed",
+            "source": "prepared",
+            "file_kind": "xlsx",
+            "size_bucket": "b_le_5m",
+            "rows_bucket": "r_le_1k",
+            "cols_bucket": "c_le_10",
+            "family": "comparison",
+            "mark": "box",
+            "candidates": 6,
+            "chosen_rank": 2,
+            "merged": False,
+            "large": False,
+            "rounds": 3,
+        },
     }
     assert set(samples) == set(client.EVENTS), "新增事件要在这里补一条样例"
     auto = {"app_version": "0.8.0", "platform": "linux", "arch": "x86_64", "distribution": "pip"}
