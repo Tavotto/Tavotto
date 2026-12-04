@@ -521,6 +521,14 @@ def finite_pairs(xs, vals):
     return [a for a, _ in keep], [b for _, b in keep]
 
 
+def dots_apart(xs, ax, diameter=3.0):
+    """折线图里「点」那一层要不要画出圆点：这一条序列沿横轴的**不同位置**一个挨一个排开，每个占 `diameter`（pt，= `scatter(s=9)` 的圆点直径）；
+    排不进坐标区的物理宽度（图宽 × 子图占比，pt）就说明圆点已经相互叠住——叠成一条粗色带，线反而看不清——此时返回 False，调用方不画圆点、只留线。
+    数的是不同的横轴位置而不是行数：同一位置上的重复测量（上下错开）不横向挤占。判一次、画图时的版面为准。"""
+    width = ax.get_position().width * ax.figure.get_figwidth() * 72.0
+    return bool(len({x for x in xs if x == x}) * diameter <= width)
+
+
 def line_xy(xs, vals):
     """逐点折线的数据：全是 NaN（没有一个点可画）→ None。"""
     return (xs, vals) if any(v == v for v in vals) else None
@@ -1614,6 +1622,7 @@ RUNTIME_FUNCTIONS = (
     trend_pool,
     trend_error_points,
     finite_pairs,
+    dots_apart,
     line_xy,
     isolated_idx,
     trend_centers,
@@ -2389,34 +2398,49 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
 
 
 # --------------------------------------------------------------------------- trend
-def _trend_layer_lines(layer, tag_m: str, lw: list[float], logs=(False, False)) -> list[str]:
+def _trend_layer_lines(
+    layer,
+    tag_m: str,
+    lw: list[float],
+    logs=(False, False),
+    with_line: bool = False,
+    with_points: bool = False,
+) -> list[str]:
     m, s = layer.mark, layer.summary
     mid, thick = lw[min(1, len(lw) - 1)], lw[-1]
     tag = "ytag"
     lab = f"make_label({tag_m!r}, g, p, {tag})"
     if m in ("points",):
+        # 同图还有折线时，点密到圆点相互叠住就不画圆点（散点仍在图上、只是不可见——数据核对读的是它的 offsets；ADR 0178 修订 2026-12-04）
+        vis = ", visible=dots_apart(xs, ax)" if with_line else ""
         return [
             "xs, ys = finite_pairs(*pool)",
             "if ys:",
-            f"    ax.scatter(xs, ys, s=9, color=color, linewidths=0, label={lab})",
+            f"    ax.scatter(xs, ys, s=9, color=color, linewidths=0{vis}, label={lab})",
         ]
     if m in ("line", "step"):
         draw = "ax.plot" if m == "line" else "ax.step"
         extra = "" if m == "line" else ', where="post"'
+
+        def width(xs: str) -> str:
+            # 同图画着点、且这一条序列密到圆点已不画时，线也细一档（预设里的第二档，与样式里其它中等线同值）：
+            # 1.5 pt 的线在每个像素里走几十个点时叠成色带（ADR 0178 修订 2026-12-04）
+            return f"{thick!r} if dots_apart({xs}, ax) else {mid!r}" if with_points else repr(thick)
+
         if s == "none":
             return [
                 "for u, uxs, uvals in trend_units(d, p, g, y):",
                 "    ln = line_xy(uxs, uvals)",
                 "    if ln:",
                 "        iso = isolated_idx(ln[1])",
-                f"        {draw}(*ln, color=color, linestyle=ls, linewidth={thick!r}{extra}, marker='o' if iso else 'None', markersize=2.5, markevery=iso or None, label=make_label({tag_m!r}, g, p, {tag}, u))",
+                f"        {draw}(*ln, color=color, linestyle=ls, linewidth={width('uxs')}{extra}, marker='o' if iso else 'None', markersize=2.5, markevery=iso or None, label=make_label({tag_m!r}, g, p, {tag}, u))",
             ]
         return [
             f"cx, cc, _lo, _hi = trend_centers(pool, {s!r})",
             "ln = line_xy(cx, cc)",
             "if ln:",
             "    iso = isolated_idx(ln[1])",
-            f"    {draw}(*ln, color=color, linestyle=ls, linewidth={thick!r}{extra}, marker='o' if iso else 'None', markersize=2.5, markevery=iso or None, label={lab})",
+            f"    {draw}(*ln, color=color, linestyle=ls, linewidth={width('cx')}{extra}, marker='o' if iso else 'None', markersize=2.5, markevery=iso or None, label={lab})",
         ]
     if m == "band":
         return [
@@ -2516,8 +2540,10 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "                pools.append(pool)",
     ]
     logs = (recipe.scale in ("log_x", "log_xy"), recipe.scale in ("log_y", "log_xy"))
+    with_line = any(layer.mark in ("line", "step") for layer in recipe.layers)
+    with_points = any(layer.mark == "points" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
-        for line in _trend_layer_lines(layer, tag, lw, logs):
+        for line in _trend_layer_lines(layer, tag, lw, logs, with_line, with_points):
             L.append("                " + line)
     if recipe.err is not None:  # 误差线取自现成的误差列（`FigureRecipe.err`，只配单个 y）
         mid = lw[min(1, len(lw) - 1)]
