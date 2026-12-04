@@ -16,6 +16,7 @@ import zipfile
 
 import pytest
 
+from support import linkkit
 from tavotto.engine import (
     config,
     datafigattach as A,
@@ -24,7 +25,6 @@ from tavotto.engine import (
     diagnostics,
     diagsend,
 )
-from support import linkkit
 from test_ai_data_prepare import call, turn
 from test_ai_data_prepare_api import (  # noqa: F401 - fixture
     _adapter_registration_is_cleaned,
