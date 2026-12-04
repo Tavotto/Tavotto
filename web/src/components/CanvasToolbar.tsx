@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowUpRight,
@@ -117,8 +117,46 @@ function Bar() {
   const shownPathTool = pathTool ?? lastPathTool
   const ActiveMark = activeMark?.icon
 
-  // 动作按钮的字窄于 900 收成只有图标（名字仍在 aria-label 与读屏里）：画布窄时工具条不许比画布还宽
-  const label = (text: string) => <span className="max-[899px]:sr-only">{text}</span>
+  // 动作按钮的字窄于 900 收成只有图标（名字仍在 aria-label 与读屏里）：画布窄时工具条不许比画布还宽。
+  // 窗口够宽、但看得见的那段画布放不下带字的整条时（属性栏覆盖层开着、高级版多了「一键排版」、字体偏宽）
+  // 同样收成图标——按工具条**实际**放不放得下判断，不只看窗口宽度；否则右端几颗钻到属性栏底下点不着。
+  const barRef = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  const compactRef = useRef(false)
+  /** 带字时整条的自然宽度：收起后用它判断能不能再展开（不来回跳） */
+  const fullWidth = useRef(0)
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    const host = bar?.parentElement
+    if (!bar || !host) return
+    const set = (v: boolean) => {
+      compactRef.current = v
+      setCompact(v)
+    }
+    const check = () => {
+      if (!compactRef.current) {
+        if (bar.scrollWidth > bar.clientWidth + 0.5) {
+          fullWidth.current = bar.scrollWidth
+          set(true)
+        }
+      } else if (host.clientWidth - coveredRight - 24 >= fullWidth.current) {
+        set(false)
+      }
+    }
+    check()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(check)
+    ro.observe(host)
+    ro.observe(bar)
+    // 授权状态晚到时「一键排版」才出现：条被 max-width 卡住、自身尺寸不变，只能看子树变化
+    const mo = new MutationObserver(check)
+    mo.observe(bar, { childList: true, subtree: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
+  }, [coveredRight])
+  const label = (text: string) => <span className={compact ? 'sr-only' : 'max-[899px]:sr-only'}>{text}</span>
 
   /**
    * 工具条的方向键（ARIA toolbar 模式，2026-10-07 设计审计 §10.1）：焦点在条里时 ←/→/Home/End 在按钮之间挪，
@@ -145,6 +183,7 @@ function Bar() {
     <div
       // `data-canvas-toolbar`：浮动工具条的稳定机器标识（e2e 量它的盒子，不认 role / 文案）
       data-canvas-toolbar
+      ref={barRef}
       role="toolbar"
       aria-label={t('workspace:canvasTools.label')}
       aria-orientation="horizontal"
