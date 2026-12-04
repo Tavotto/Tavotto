@@ -41,6 +41,19 @@ def test_cancel_scope_cancels_only_this_projects_running_sessions(root):
     assert pub(job)["state"] == "cancelled" and not list(dp.PREPARE_DIR.iterdir())
 
 
+def test_cancel_scope_none_cancels_running_sessions_of_every_project(root):
+    """开关是应用级的：`None` = 不分项目，在跑的都取消。"""
+    gate = Gate(finish_turns())
+    job = start(root, gate, background=True)
+    assert gate.entered.wait(30)
+    assert job.scope == SCOPE
+    assert ps.SESSIONS.cancel_scope(None) == 1
+    assert pub(job)["phase"] == "cancelling"
+    gate.release.set()
+    job.thread.join(60)
+    assert pub(job)["state"] == "cancelled"
+
+
 def test_a_ready_session_is_left_alone(root):
     ready = start(root, Counting(finish_turns()))
     assert pub(ready)["state"] == "ready"

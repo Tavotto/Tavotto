@@ -194,13 +194,13 @@ def _spy_cancel(monkeypatch, *, boom=False):
     return seen
 
 
-def test_off_cancels_running_sessions_of_this_project_and_on_does_not(conn, monkeypatch):
+def test_off_cancels_running_sessions_of_every_project_and_on_does_not(conn, monkeypatch):
     client, _state = conn
     seen = _spy_cancel(monkeypatch)
     client.post(URL, json={"prepare": True})
     assert seen == []
     client.post(URL, json={"prepare": False})
-    assert len(seen) == 1 and isinstance(seen[0], str) and seen[0]
+    assert seen == [None]  # 应用级开关：所有项目
 
 
 def test_a_failing_cancel_does_not_fail_the_write_and_is_logged(conn, monkeypatch, caplog):

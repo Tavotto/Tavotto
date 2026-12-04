@@ -802,11 +802,12 @@ class PrepareSessions:
             ai_tasks.cancel(task_id)
         return True
 
-    def cancel_scope(self, scope: str) -> int:
-        """请求取消这个项目里**所有**在跑的会话（子开关被关掉时用）；回发出了几个取消请求。与 `cancel` 同一条路径（循环在两轮模型请求之间停、
+    def cancel_scope(self, scope: str | None) -> int:
+        """请求取消这个项目里**所有**在跑的会话；`scope=None` = 所有项目（子开关是应用级的：关掉后各项目的端点都回
+        `prepare_disabled`，别的项目里在跑的整理同样没人能读、能停，所以关开关时一并取消）。回发出了几个取消请求。与 `cancel` 同一条路径（循环在两轮模型请求之间停、
         在跑的试跑被杀、候选目录删掉），只是不要会话号。不动已采用的结果与用户项目里的文件；不在跑的会话不碰。"""
         with self._lock:
-            jobs = [j for j in self._by_id.values() if j.scope == scope]
+            jobs = [j for j in self._by_id.values() if scope is None or j.scope == scope]
         return sum(1 for j in jobs if self._request_cancel(j))
 
     def discard(self, sid: object, scope: str) -> dict:
