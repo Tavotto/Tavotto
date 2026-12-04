@@ -175,7 +175,7 @@ export function PrepareThread() {
   const choiceOptions = waiting && lastRound?.outcome.kind === 'asked' ? lastRound.ai.filter((m) => m.role === 'question').at(-1)?.options : undefined
   const placeholder = running ? t('dataFigureV2.prepare.placeholderBusy') : !started ? t('dataFigureV2.prepare.placeholder') : waiting ? t(choiceOptions?.length ? 'dataFigureV2.prepare.placeholderChoose' : 'dataFigureV2.prepare.placeholderReply') : retry ? t('dataFigureV2.prepare.placeholderRetry') : t('dataFigureV2.prepare.placeholderMore')
   // 还没说过：空着也能发（= 默认要求）；其余状态空着不能发
-  const canSend = !running && !drawing && !budgetOut && (!started || retry || text.trim() !== '')
+  const canSend = available && !running && !drawing && !budgetOut && (!started || retry || text.trim() !== '')
 
   const send = async () => {
     if (!canSend) return
@@ -188,7 +188,7 @@ export function PrepareThread() {
   }
   // 点一个选项 = 把这句话原样作为回复（与发送钮同一条路径、同样的禁用条件）；发送期间不接第二次点击
   const choose = async (option: string) => {
-    if (choosingRef.current || running || drawing || budgetOut) return
+    if (choosingRef.current || !available || running || drawing || budgetOut) return
     choosingRef.current = true
     setChoosing(true)
     try {
@@ -268,7 +268,7 @@ export function PrepareThread() {
                 key={o}
                 type="button"
                 data-prepare-choice
-                disabled={choosing || drawing || budgetOut}
+                disabled={choosing || !available || drawing || budgetOut}
                 onClick={() => void choose(o)}
                 className="min-h-7 max-w-full rounded-full border border-border bg-surface px-3 py-[3px] text-left text-base leading-5 text-ink outline-none transition-colors duration-fast hover:bg-surface-hover active:bg-surface-active focus-visible:focus-ring disabled:opacity-40 disabled:hover:bg-surface"
               >
@@ -305,7 +305,7 @@ export function PrepareThread() {
           rows={1}
           value={text}
           maxLength={2000}
-          disabled={running || drawing || budgetOut}
+          disabled={running || !available || drawing || budgetOut}
           placeholder={placeholder}
           aria-label={placeholder}
           onChange={(e) => setText(e.target.value)}

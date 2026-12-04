@@ -624,6 +624,20 @@ def set_taf_understanding(value: dict | None) -> None:
         save(cfg)
 
 
+def set_data_figure_prepare(enabled: bool) -> None:
+    """「让 AI 整理数据」的子开关 `ai.data_figure.prepare`（应用级）：显式写布尔值（开 = `true`、关 = `false`），**不删键**——
+    之后缺省值再变也不会改掉用户在界面里选的结果。在锁里读-改-写，保留 `ai.data_figure` 里的其它键（总开关 `enabled`、`feedback` 等）；
+    `data_figure` 不是对象（畸形配置）时按空对象重建。校验由调用方做，这里只落盘。"""
+    with _LOCK:
+        cfg = load()
+        ai = dict(cfg.get("ai") or {})
+        block = dict(ai["data_figure"]) if isinstance(ai.get("data_figure"), dict) else {}
+        block["prepare"] = bool(enabled)
+        ai["data_figure"] = block
+        cfg["ai"] = ai
+        save(cfg)
+
+
 #: 「转换时允许 AI 不受沙盒限制」（Windows 设置里的一个开关，默认关；方案 B）。只在 Windows 的转换会话里让 Codex 以
 #: `--sandbox danger-full-access` 运行，其它任务与平台完全不受影响（判定在 `ai_agents.codex_sandbox_policy`）
 CONVERT_UNSANDBOXED_KEY = "convert_unsandboxed_windows"

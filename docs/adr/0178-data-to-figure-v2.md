@@ -554,7 +554,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 5. **可选清单**（`options`）：此刻真能用于「读懂数据」的连接——Key 连接（与 `first_key_connection` 同一套跳过规则）与订阅登录里 `supports_structured()` 且解析得出型号的；每项 `{id, label, logo, vendor, kind: "key" | "subscription", model}`，label / logo / vendor 沿用连接视图的字段，**不含密钥 / 地址 / 令牌**。只看本地配置与能力缓存：不联网、不刷新令牌、不探测。
 6. **接口**：`GET /api/ai/data-understanding`（轻量，随连接状态变化可反复取）与 `POST /api/ai/data-understanding`（body 只认 `{mode, connection?}`，多余键 / 类型不对 400 `propose_input_invalid`；`connection` 的 id 不在此刻的清单里 400 `understanding_connection_unavailable`，什么都不写），都在 `ai.taf.enabled` 后面、走会话鉴权 guard。`/api/ai/data-files` 多带 `understanding: {state: "on" | "off" | "none" | "unavailable", mode, connection, options}`；`understanding_available` 保留，语义 = `state == "on"`。`propose` 在 `off` / `unavailable` / `none` 时响应里没有 `understanding` 键（原有的 None 路径）。
 7. **换连接后的缓存与在途任务**：缓存键、单飞登记键、60 s 负缓存键都含连接身份（Key = provider id + 实际型号与强度；CLI = agent + 型号），换连接不会命中上一个连接的缓存 / 任务 / 负缓存。写入接口另会清掉「身份与新选择对不上」的任务登记（不分项目——选择是应用级的；同一连接的任务不动），用旧连接判断出的建议不再被轮询到（回 `off`）。**已经发出去的那一次请求收不回**（后台线程在途；它的结果只会落进缓存，不会再被用）。
-8. 不加任何遥测；用户的脚本与数据不被改动。
+8. 不加任何遥测；用户的脚本与数据不被改动。（**修订 2026-12-04**：数据出图的「结果」现在发一条匿名统计 `data_figure_result`，只含闭集枚举与分档，见 [ADR 0231](0231-data-figure-feedback-loop.md) 三期；「读懂数据」的角色与含义仍不进遥测。）
 
 **没做**：界面（小图标与列表，前端另做）；订阅登录的能力缓存为空时指定的订阅连接是 `unavailable`（前端在连接状态到达后重取）。
 
@@ -836,7 +836,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 5. **大文件**：未知后缀的文本表超过 `SMALL_BYTES` 也自然走现有的大表流式路径（`read_text_table` 本来就不看这类后缀），嗅探只看开头 64 KiB；内容认出来的大表同样受 `PROFILE_LARGE_BYTES` 预算。工作簿仍只认小表（`xlsxread.MAX_BYTES`）。
 6. **分派点**（全部改走 `table_kind` / `walk_data_files`，不留按后缀分叉的旁路）：`inspect_data_source`（v2 才按内容；v1 逐字不变）、`profile_folder`、`ai_data_overview.resolve_file` / `overview` / `_data_path`（脚本来源注释里的数据路径只有名字，用纯字符串的 `may_be_data_name`）、`ai_data_propose.with_explicit_table` / `_read_merged`、`ai_data_roles` 的表头预览闸、`ai_data_template._is_xlsx` / `_merged_reader_expr`、`app.py` 的 `/api/ai/data-files?formats=all`（默认只列 CSV 的分支不变）、前端 `fileRows` / `isLargeFile`（按响应里有没有 `sheets` 键判工作簿，`isWorkbook(path)` 保留作后缀名单的镜像）。
 7. **父进程读到的表与生成脚本读到的表同一口径**：选「种类写进摘要、脚本只照抄」，不在脚本里再嗅探。文本表：未知后缀走的就是 `.txt` 那条读法，摘要里的 `delimiter` / `header_row` / 编码本来就以字面量写进脚本（`_reader_expr`），脚本不看后缀。工作簿：`_summarize_book` 把 `DataSummary.kind = "xlsx"` 记进摘要（不进 `to_dict`，对外响应不变），`_is_xlsx` 读它，于是脚本用 `read_xlsx`。公共运行时模块**没有变**（没有任何经 `inspect.getsource` 内嵌的函数被改），`PINNED_RUNTIME_NAME` 不动；`tests/test_ai_data_recognize.py` 看护「公共模块里读出来的 == 父进程读出来的」与端到端 `data_check == "verified"`。
-8. **安全与隐私**：只读，不写数据目录；不执行任何文件；嗅探用 `O_NOFOLLOW` + `lstat` 只认普通文件；遥测 / 日志不记文件名、列名、内容（本节没有新增任何遥测）；不放松任何现有上限，`xlsxread` 防护一条不少。无新增错误码、无新增界面元素或文案。
+8. **安全与隐私**：只读，不写数据目录；不执行任何文件；嗅探用 `O_NOFOLLOW` + `lstat` 只认普通文件；遥测 / 日志不记文件名、列名、内容（本节没有新增任何遥测；**修订 2026-12-04**：结果事件由 [ADR 0231](0231-data-figure-feedback-loop.md) 三期另加，不含文件名、列名与内容）；不放松任何现有上限，`xlsxread` 防护一条不少。无新增错误码、无新增界面元素或文案。
 9. **没做**：未知后缀的 `.xvg` / JSON Lines / 旧 Excel 内容识别；内容认出来的文件的「改后缀」引导；嗅探个数上限与头长度不进设置。
 
 ## 修订（2026-11-28，维护者批准）：每个类别一个值——排序点图与排序柱图（`ai_data_recipe._ranking_shape`、`ranking_points` / `ranking_bar`）
@@ -1036,6 +1036,26 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 **对 ADR 0215 修订 2026-11-28 的修改**：那条写的「文字的 x → `x: "none"` + `group: <列>`」换成「文字的 x → `x` 原样（类别横轴）」；`suggested_answers` 的两处旧断言（`tests/test_ai_data_prepare_x_kind.py`、`tests/test_ai_data_prepare_figure.py`）随之更新，是有意的行为变化。
 
 **没做**：模型没给 `group` 时规则自己补分组（`_resolve_roles_raw` 第 2 步 + `default_candidates` 的 `gx`；#3 的图例问题与它有关）本次不改，留给维护者定；按数量级判；按「各水平行数少 / 横轴不共享」判；按「分组列嵌套在另一个类别列里」判（样品嵌套在处理里的表会误触发）；文字 x 取值太多时改成「放宽到更多水平」（比较类图的类别上限不动）；对大表 / 合画（本来就没有子集）。规则臂 bench（`--suite recommend --arm rules`）改前改后逐行相同。
+
+## 修订（2026-12-04）：点很多的折线图不画一串圆点、线细一档（`ai_data_template.dots_apart`，趋势图渲染 `_trend_layer_lines`）
+
+**起因**（维护者看到真实文件评测里的两张图：「画出来的图也太怪了」；下面用合成表复现，不涉及任何真实文件）：推荐图「点 + 折线」（`line_points`；同样的写法还有 `line_units` / `line_band` / `line_err`）每个点画一个圆点（`scatter(s=9)`，直径 3 pt）、线用样式里最粗一档（默认 1.5 pt）。单栏图（80 mm）的坐标区约 176 pt 宽，一条序列 576 个点时相邻点只隔 0.3 pt，圆点叠成 3 pt 宽的色带、线又 1.5 pt，三条序列看起来像三条粗色带；195 万行抽样成约 7 600 个点的噪声表则整块涂满。
+
+**规则**（只改画法；只对**同图既有「点」层又有「线 / 阶梯」层**的趋势图）：
+1. `dots_apart(xs, ax)`：这一条序列（一个分面、一个分组、一个 y 列）的**不同横轴位置数** × 圆点直径 3 pt ≤ 坐标区的物理宽度（图宽 × 子图占比，pt）时返回真。物理依据：相邻位置间距（= 宽度 ÷ 位置数）小于圆点直径时圆点开始相互重叠；3 pt 是 `s=9` 的直径，不是拍的数。宽度在画这一层的那一刻取 `ax.get_position().width × figure.get_figwidth() × 72`（即 `tight_layout` 之前的默认子图边距 0.775——比最终的略窄，所以判得略早，只会偏向「不画圆点」）。
+2. 常数：单栏 80 mm 单图 → 宽度 175.7 pt → **58 个不同位置**以内画圆点（30 点的对照图不变）；3 个分面（双栏 150 mm）每格约 97 pt → 32 个以内。同一位置上的重复测量（均值线 + 带那一档，上下错开）不横向挤占，所以数的是不同位置而不是行数；缺失值不算（`finite_pairs` 先去掉）；大表数的是缩减之后真正画出的点。
+3. 判为「密」时：散点集合**仍然画**，只是 `visible=False`；折线的线宽从最粗一档退到预设里的第二档（默认 0.75 pt，期刊规范只给一档时就是那一档）。
+4. 只分一档、不做「先缩小再取消」：圆点直径 3 pt 只比 1.5 pt 的线宽大一倍，缩到比线宽还小的圆点藏在线下面看不见，多一档只是在 58→120 个点之间换一种拥挤。
+
+**为什么藏而不删**（对应「画法不是数据」）：数据核对（`expected_fingerprints` / manifest 指纹）读的是散点集合的 `offsets`，不看可见与否；若把 `scatter` 整个省掉，期望指纹里的 `points` 项在图上找不到，核对会变成不一致。配方（图元闭集、`MARK_RULES`、`validate_recipe`）与所有校验（`_summarised_shape`、`_one_row_per_cell`、误差列、`paired_error`）一个字没动；`recommend_cases.json` / `roles_cases.json` 不动。图里不可见的散点在编辑器里仍是一个散点集合，用户可以把「显示」打开。
+
+**线宽的结论**：线宽**不是**纯粹由标记叠出来的错觉。去掉圆点后（线仍 1.5 pt）576 点 × 3 条的图仍然偏粗——1.5 pt 的线每个像素里走几十个点，抖动叠成带；把线退到 0.75 pt 后三条线分得开、起伏可读（合成图前后对比见 PR 说明）。所以密时线细一档；稀疏时（不满足 `dots_apart`）线宽与改前相同。线宽只取自样式预设（`line_widths_pt`），不出现预设以外的值，不触发 `line-width-off-preset`。
+
+**没做**：① 整块噪声（7 600 个点、相邻点剧烈跳变）的平滑 / 带状 / 密度替代——本次只到「不画圆点、细线」，改后仍是一整块实心色块，**这类数据用折线画本身就不合适**；下一步建议见下。② 点少于阈值但线很粗时不动。③ 候选标题与说明（「点 + 折线」）不改：标题只由候选码 `line_points` 决定（`ai:dataFigureV2.candidate.line_points.title`），没有「只有折线」的标题码；密到不画圆点的图名字仍叫「点 + 折线」略名不副实——两个选项：沿用（零改动，缺点是名实小有出入；评审人会看到图上没有点）/ 新增「折线」类标题码（要新增界面文案并按 `title_code` 区分，需要维护者批准文案，还要让候选码随点数变化，而点数在出候选时就已知，改动面是 `ai_data_recipe` + 前端词条 + 评测基线）。④ 横轴位置不均匀（簇状）时按「总宽 ÷ 位置数」估计的间距偏乐观；只会让个别簇内圆点仍相互叠住，不会影响数据。⑤ 对数横轴上间距更不均匀，同样不处理。
+
+**下一步建议（整块噪声，只建议不实现）**：点数超过「一个像素一个点」时（不同位置数 > 坐标区像素宽）按横轴分箱，每箱画 min–max 包络带（淡色）加箱内中位数线（或均值线）——「点 + 折线」之外加一个「均值线 + 范围带」候选（已有 `line_band` 的 `band` 图元，缩减那一遍也已按箱记 min / max / 极值点，数据其实现成），并在推荐里把它排在「点 + 折线」之前；对应的数据核对只能核中心线（`band` 本来不可核）。
+
+**看护**：`tests/test_ai_data_dense_line.py`（疏 / 密 / 阈值边界、各分组各 y 列各自判、重复位置不挤占、分面更窄更早藏、大表抽样路径、指纹核对前后一致、生成脚本在 matplotlib 3.8 的 API 范围内（脚本与公共模块的 AST）；反证：判断打成恒真 / 恒假后两类断言各自变红，把隐藏换成不画后指纹核对变红）。公共模块名随之更新（`tests/test_ai_data_encodings.py::PINNED_RUNTIME_NAME`）。
 
 
 ## 修订（2026-12-04）：点名了文字横轴时，「列当分组」路径不再把它悄悄丢掉（`ai_data_recipe._stack_roles`）

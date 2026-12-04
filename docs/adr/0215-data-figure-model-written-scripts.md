@@ -209,7 +209,7 @@ C 档不在第一期。
 **清理**：候选目录超龄（24 小时）由 `prune_expired` 删（建新候选时与启动时各一次，只按年龄，不清「不是我的」——两个 Tavotto 进程可能共用数据目录）；会话表里待采用超龄 / 候选目录没了的会话下次访问时摘掉；失败 / 取消 / 超限即时删；进程退出没有额外动作（线程是 daemon，残留靠超龄清理，同修复会话）。
 采用只一次（`adopting` 门 + 终态 `adopted`，重复点击不会得到 `_2` 号副本），失败（目标已存在 / 目录不可用 / 写失败）会话仍是 `ready`、结果还在、项目里不留半套。
 
-**隐私与记录**：日志只记会话号、状态与闭集码、轮数，不记指令、文件名、路径、列名、脚本、模型输出；异常只记类型名（不带 traceback，路径会出现在消息里）。不发遥测事件。任务历史库里的 `user_intent` 是占位 `data_prepare`（用户的话只在内存里）；
+**隐私与记录**：日志只记会话号、状态与闭集码、轮数，不记指令、文件名、路径、列名、脚本、模型输出；异常只记类型名（不带 traceback，路径会出现在消息里）。不发遥测事件（**修订 2026-12-04**：整理会话第一轮失败 / 取消时发一条匿名结果事件 `data_figure_result`，只含闭集原因码与轮数，见 [ADR 0231](0231-data-figure-feedback-loop.md) 三期；会话号、指令、脚本、对话一概不发）。任务历史库里的 `user_intent` 是占位 `data_prepare`（用户的话只在内存里）；
 但任务契约的 `input_refs` 带数据文件的项目相对路径，与别的数据任务一样落在本机的任务历史库里（不进日志与遥测）。解释器 = `pool.resolve_worker_python(项目, discover=False)`，失败 = `prepare_python_unavailable`。
 
 **下一个 PR（采用与出图提交合并）需要的接口**：`SESSIONS.table_path(sid, scope)`（`ready` 才有）、`SESSIONS.roles(sid, scope)`（模型建议的画法，列名）、`SESSIONS.adopt` 里的 `dp.adopt`（现在只采用「脚本 + 表」；要与画图脚本同一事务，需要把 `adopt` 拆成「准备」与「新建」两步，或让 `ai_data_task` 的提交接收一组要一起新建的文件）、
@@ -381,3 +381,18 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **隐私说明精简（2026-12-04，维护者批准，原话「可以」）**：`dataFigureV2.privacy.send` 由「「让 AI 整理数据」时，你写的要求、这份文件在项目里的路径和大小、文件的内容（开头、抽样的行，需要时是更多内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。」精简为「你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。」（外发范围不变）；en-US 同义改写为 “What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent to the AI you connected.” 上文 2026-11 / 12-01 各处记录的旧原文保留作历史。「读懂数据」那句不动。
 
 **测试**：后端 `tests/test_ai_data_prepare_default_on.py`（不设置 = 开；显式 `false` = 关；非布尔值取缺省；总开关关着不可用；连接条件不变）；原先靠「不设置 = 关」的用例改为显式 `false`。
+
+## 修订（2026-12-04）：应用内开关（AI 菜单里的「让 AI 整理数据」）
+
+**起因**：子开关 `ai.data_figure.prepare` 默认打开（上一节）之后，用户想关掉只能改配置文件，应用里没有任何入口。维护者 2026-12-04 同意在应用里补一个开关。
+
+**位置**：数据页左下角「分析用的 AI」小图标的菜单（`DataAiChoice`）里，列表（自动 / 各个 AI / 不用 AI 分析）下方、分隔线之后、「连接其他 AI…」之上的一行带勾的开关项（与菜单里既有的开 / 关项同一个控件 `MenuCheckItem`，不另造样式；文字起点与下一行「连接其他 AI…」对齐，靠 `MenuCheckItem` 新增的可选 `className` 在这个菜单里加缩进，默认版式不变）。标签 zh-CN「让 AI 整理数据」、en-US “Prepare data with AI”（取自既有的错误提示文案 `prepare_disabled` 里的名字；新键 `dataFigureV2.aiChoice.prepare`，**没有新增任何说明句、气泡或副文案**）。勾着 = 开。点一下写相反的值，菜单不关。
+
+**显示条件**：与这个菜单本身相同——菜单随「读懂数据」的选择对象出现：有可用连接或用户做过选择（`state` 不是 `none`）、总开关 `ai.data_figure.enabled` 没关（关着时这些接口回 404、菜单不出）、后端给了 `prepare` 字段（旧后端没有 = 不出这一行）。没有连接（`none`）时菜单整个不出、只有居中的「连接 AI」胶囊，所以这一行也不出。「读懂数据」被用户关掉（`off`）、或在用的是订阅连接时这一行仍在，但整理输入框因连接条件不满足而不出（连接条件没有放松，见上）。
+
+**读写口径**：读 = `understanding.prepare`（`GET /api/ai/data-understanding`、`/api/ai/data-files`，与菜单其余内容同一个对象、同一份重取）；写 = `POST /api/ai/data-understanding` 的 `{prepare: <布尔>}`（与选 AI 同一个接口、同一个前端 `setUnderstandingChoice`）。落盘 = `ai.data_figure.prepare` **显式布尔**：关 `false`、开 `true`——不删键，这样以后缺省值再变也不会改掉用户在界面里做的选择；`ai.data_figure` 里别的键不动。写成功后前端重新探测整理是否可用，输入框随之消失 / 出现，不需要重启；写失败时勾选不变，用状态胶囊说一句。
+
+**关掉时正在进行的整理**（Codex 评审后的修订）：写成 `false` 成功后，后端取消**所有项目里在跑的整理**（开关是应用级的，别的项目里在跑的同样没人能读、能停；`SESSIONS.cancel_scope(None)`，与 `cancel` 同一条路径：循环在两轮模型请求之间停、在跑的试跑被杀、候选目录删掉）；取消请求出错不让写入失败、只记日志。已整理好（`ready`）/ 在等回复 / 已采用的结果与用户项目里的文件不动；写成 `true` 什么都不取消。已发出的取消是协作式的：线程停下来之前（最多到下一次模型请求边界），同一份数据仍算「在跑」，此时对它再起会回 `prepare_busy`，停下后即可重新开始；上一个会话是 `ready` / `asking` / `failed` / `cancelled` 都不挡同一份数据的再次开始（`start` 只拦同一份数据**在跑**的会话与全局上限）。前端写成功后放下本地**全部**整理会话（在跑 / 整理好 / 在等回复 / 失败 / 取消）与对应的候选读取，整理对话随之消失，探测置为不可用；再打开就重新探测。`tick` 里命中 `prepare_disabled` / `taf_disabled` 的分支保留作兜底。`PrepareThread` 的发送、输入框与点选 AI 反问的选项另加「整理此刻可用」作第二道保险。可用性探测只认最新一次（请求序号；开关每次切换都使在途探测作废），连点时旧响应不会盖掉新的。写 `false` 失败：不清会话，勾选回到原状（以后端此刻的值为准）。看护 `tests/test_ai_data_prepare_toggle_cancel.py`、`tests/test_ai_data_prepare_toggle.py`、`web/src/components/datastudio/dataPrepareToggle.test.tsx`、`web/src/store/prepareProbeOrder.test.ts`、`web/src/store/prepareDisabledPoll.test.ts`。
+
+**不变**：执行护栏、连接条件、两句隐私原文、遥测、其它开关的默认值、全部判据。
+看护 `tests/test_ai_data_prepare_toggle.py`、`web/src/components/datastudio/dataPrepareToggle.test.tsx`。

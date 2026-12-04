@@ -54,6 +54,7 @@ from . import (
     config,
     datafigattach as attach_mod,
     datafigfeedback as feedback_mod,
+    datafigsettle as settle_mod,
     figcapture,
     figureverify,
     pool,
@@ -228,6 +229,8 @@ class PreparedRef:
     #: 已采用之后出的备选：提交只新建画图脚本（+ 公共模块），表就是项目里这一张（路径 + 采用时的 sha256）；否则 None
     adopted_table: str | None = None
     adopted_sha256: str | None = None
+    #: 出备选时整理会话已用的轮数（匿名统计 `data_figure_result` 的 `rounds`，ADR 0231 三期；只有整数）
+    rounds: int = 0
 
 
 #: 整理好的表在候选目录里的占位路径（预览用；落盘时的真名在提交那一刻才选，配方里的 `table` 随之改写）
@@ -1693,11 +1696,10 @@ def _attach_files(seen: dict, prepared) -> tuple[list[tuple[str, str, int]], str
 
 
 def _note_feedback(project, folder_rel, response, seen, prepared, merged, req_sig=None) -> None:
-    """把这一次 `propose` 的结局记进「最近一次出图尝试」（ADR 0231；开关关着或任何意外都当没发生）。
-    表标识 = 文件夹 + 表路径 + 工作表的哈希，只作内存里的键。"""
+    """把这一次 `propose` 的结局记进「最近一次出图尝试」，并在「这张表画不出」时发匿名统计（ADR 0231；任何意外都当没发生）。
+    表标识 = 文件夹 + 表路径 + 工作表的哈希，只作内存里的键。**两件事互相独立**：记录受开关 `ai.data_figure.feedback` 管，
+    匿名统计只受遥测同意管（`datafigsettle.nothing` 自己带「每表第一次」的内存键，不读那份记录）。"""
     try:
-        if not feedback_mod.enabled():
-            return
         chosen, values, res = seen.get("chosen"), seen.get("values"), seen.get("res")
         if chosen is not None or prepared is not None:
             key = feedback_key_of(
@@ -1705,6 +1707,20 @@ def _note_feedback(project, folder_rel, response, seen, prepared, merged, req_si
             )
         else:
             key = feedback_mod.table_key(folder_rel, "*")
+        try:
+            settle_mod.nothing(
+                project,
+                key,
+                response,
+                values,
+                prepared=prepared is not None,
+                merged=merged,
+                rounds=prepared.rounds if prepared is not None else 0,
+            )
+        except Exception:  # noqa: BLE001 - 统计不影响出备选
+            LOG.debug("data figure result event failed", exc_info=True)
+        if not feedback_mod.enabled():
+            return
         items = getattr(res, "items", None) or ()
         recipe = items[0].recipe if items else None
         first_nothing = feedback_mod.note_propose(
@@ -2296,6 +2312,7 @@ def _propose(
                 dict(prepared.facts),
                 prepared.adopted_table,
                 prepared.adopted_sha256,
+                prepared.rounds,
             )
             if prepared is not None
             else None

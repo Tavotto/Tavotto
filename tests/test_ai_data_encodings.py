@@ -239,7 +239,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 2026-12-03 只画分组列的几个水平：公共模块多了 `apply_group_keep`（脚本读表后只留被选水平的行，`KEEP_COLUMN` / `KEEP`；父进程 `with_cells_applied` 的最后一步是同一份）→ 这一个（与上一条的三个函数同在公共模块里）
 #: 2026-12-04（同日第二版）图例换到右侧加宽画布时带期刊规范的图不超过规范写的最大图宽：`relieve_legend` / `place_legends` / `fit_fonts` 多收一个 `max_width`（只有请求带了写着图宽的期刊规范时脚本才写它；不带的脚本文本与图都不变）→ 这一个
 #: 2026-12-04 图例把绘图区挤扁（挪到图外后坐标区不到画布高度的四成）时换摆法：公共模块多了 `plot_share` / `relieve_legend`，`build_legend` 多一个 `ncol`、认右侧摆法，`place_legends` 多收一个 `floor`（放得下的图一个像素不变；只有绘图区被挤扁的图换到图例在右侧）→ 这一个
-PINNED_RUNTIME_NAME = "tavotto_plot_5da7959f.py"
+#: 2026-12-04 点很多的折线图不画圆点、线细一档：公共模块多了 `dots_apart`（脚本里点 + 折线的趋势图才调它；只改这类图）→ 这一个
+PINNED_RUNTIME_NAME = "tavotto_plot_0461d385.py"
 
 
 # =========================================================================== 接口

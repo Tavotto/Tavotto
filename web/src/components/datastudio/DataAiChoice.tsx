@@ -5,13 +5,14 @@ import { BrandLogo, hasBrandLogo } from '@/components/settings/BrandLogo'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { IconButton } from '@/components/ui/Button'
 import { ChevronDown, ChevronRight, Plus, Sparkles, SparklesOff, Unplug } from '@/components/ui/icons'
-import { Menu, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '@/components/ui/Menu'
+import { Menu, MenuCheckItem, MenuItem, MenuRadioGroup, MenuRadioItem, MenuSeparator } from '@/components/ui/Menu'
 import { backendErrorMsg, ApiError, type AiDataUnderstandingChoice } from '@/lib/api'
 import { msg } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useDataFigureStore } from '@/store/dataFigureStore'
+import { usePrepareStore } from '@/store/dataPrepareStore'
 import { useUiStore } from '@/store/uiStore'
 
 /** 列表里的取值：`auto` / `off` / `conn:<连接 id>` */
@@ -76,6 +77,31 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
     }
   }
 
+  /** 「让 AI 整理数据」的子开关（与上面的列表同一个接口、同一个状态对象）：点一下写成相反的布尔值，成功后重新探测整理是否可用（输入框随之出现 / 消失）；失败什么都不变，用胶囊说一句 */
+  const [preparePending, setPreparePending] = useState<boolean | null>(null)
+  const prepareSeq = useRef(0)
+  const prepareOn = preparePending ?? choice.prepare === true
+  const togglePrepare = async () => {
+    const mine = ++prepareSeq.current
+    const next = !prepareOn
+    setPreparePending(next)
+    try {
+      await useDataFigureStore.getState().setUnderstandingChoice({ prepare: next })
+      // 连点时只有最后一次的结果算数：关 = 本地整理会话全部放下，开 = 重新探测；两种都使在途探测作废
+      if (mine === prepareSeq.current) usePrepareStore.getState().syncSwitch(next)
+    } catch (e) {
+      if (mine === prepareSeq.current) {
+        useUiStore.getState().setStatus(e instanceof ApiError ? backendErrorMsg(e) : msg('dataFigureV2.aiChoice.unavailable', undefined, 'ai'), 'info')
+        // 以后端此刻的值为准：与点之前不同（连点时前一次其实写成功了）才同步，没变就什么都不动（不清会话）
+        await useDataFigureStore.getState().refreshUnderstandingChoice()
+        const now = useDataFigureStore.getState().understandingChoice?.prepare
+        if (typeof now === 'boolean' && now !== !next) usePrepareStore.getState().syncSwitch(now)
+      }
+    } finally {
+      if (mine === prepareSeq.current) setPreparePending(null)
+    }
+  }
+
   const chosen = choice.mode === 'connection' ? choice.chosen : undefined
   const chosenInOptions = chosen ? choice.options.some((o) => o.id === chosen) : true
   // 指定的那个此刻用不了：它仍要在列表里看得出是它（可能已不在清单里），并写明现在没在用
@@ -134,6 +160,12 @@ export function DataAiChoice({ choice }: { choice: AiDataUnderstandingChoice }) 
           </MenuRadioItem>
         </MenuRadioGroup>
         <MenuSeparator />
+        {/* 旧后端没有 `prepare` 字段 = 没有这个开关：不显示 */}
+        {typeof choice.prepare === 'boolean' && (
+          <MenuCheckItem className="pl-8 [&>span:first-child]:left-2" checked={prepareOn} onSelect={() => void togglePrepare()} data-data-ai-prepare={prepareOn ? 'on' : 'off'}>
+            {t('dataFigureV2.aiChoice.prepare')}
+          </MenuCheckItem>
+        )}
         <MenuItem icon={Plus} data-data-ai-connect onSelect={() => requestConnectAi()}>
           {t('dataFigureV2.aiChoice.more')}
         </MenuItem>

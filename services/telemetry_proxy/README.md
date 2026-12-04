@@ -176,6 +176,11 @@ deduplicate on it explicitly (see `docs/analytics/yc-dashboard.json`).
 > not go through this proxy at all (it rides the diagnostics report; deploy infra #28,
 > the diagnostics-api that accepts `error_summary`, before that client too).
 
+> `data_figure_result` (2026-12-04, ADR 0231 phase 3), client `CONSENT_VERSION` 6, is likewise a new allowlisted
+> event: its `contract.py` entry (closed lists written out, no import from the engine) must be deployed before the client
+> that sends it, or it is silently 400'd. Expected `contract_fingerprint()` after the deploy: `d0a8db907017bdf3`
+> (before: `a933bdafa6578032`).
+
 ### Deployment order (matters)
 
 ```
