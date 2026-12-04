@@ -129,15 +129,18 @@ export function layoutReviewBatches(
       continue
     }
     if (a.kind === 'element') {
-      const owner = owningPanel(objects, render, a.gid)
+      // 面板前缀 `<面板id>::` 本身就说明是哪张图：那张图的元素表还没到（刚打开项目、还没渲染完）时也认得出，不能因此把意见丢掉
+      const sep = a.gid.indexOf('::')
+      const owner = owningPanel(objects, render, a.gid) ?? (sep > 0 ? (panels.find((o) => o.id === a.gid.slice(0, sep)) ?? null) : null)
       if (!owner || !handable.has(owner.id)) continue
       if (owner.id === a.gid) {
         add(owner.id, c, p.n, { kind: 'overall' })
         continue
       }
-      const inner = a.gid.slice(a.gid.indexOf('::') + 2)
-      const box = elementBox(owner, render, inner)
-      if (box) add(owner.id, c, p.n, { kind: 'element', gid: inner, box })
+      const inner = a.gid.slice(sep + 2)
+      // 框：优先这张图当前元素表里的；表还没到就把审阅时的页面框反算回图内；都算不出就给整张图（gid 才是准的，框只是位置提示）
+      const box = elementBox(owner, render, inner) ?? pageBoxToFigureBox(owner, a.box, page) ?? ([0, 0, 1, 1] as ReviewBox)
+      add(owner.id, c, p.n, { kind: 'element', gid: inner, box })
       continue
     }
     // 区域：中心点落在哪张图上（叠着取最上面那张 = 对象数组里靠后的）

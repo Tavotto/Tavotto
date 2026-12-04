@@ -126,6 +126,18 @@ describe('按图拆开', () => {
     expect(out.map((x) => x.comments.map((c) => c.id))).toEqual([['v2'], ['v2']])
   })
 
+  it('那张图的元素表还没到：按 gid 的面板前缀认图、框按页面框反算，意见不丢', () => {
+    const out = layoutReviewBatches(
+      placedOf([comment('e9', { kind: 'element', gid: 'a::axes_0.legend', box: [0.3, 0.1, 0.1, 0.1] })]),
+      objects,
+      { byKey: {}, latest: {} },
+      page,
+      1,
+    )
+    expect(out.map((x) => x.panelId)).toEqual(['a'])
+    expect(out[0].comments[0].anchor).toMatchObject({ kind: 'element', gid: 'axes_0.legend' })
+  })
+
   it('没有一条能分派 = 空（胶囊不出现）', () => {
     expect(layoutReviewBatches(placedOf([comment('x', { kind: 'element', gid: 'r', box: [0, 0, 1, 1] })]), objects, render, page, 1)).toEqual([])
   })
