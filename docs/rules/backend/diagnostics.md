@@ -513,7 +513,7 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
 - **打包**：数据文件**整份原样**（不过 `Scrubber`、不截半份），包内中性名 `table-<n>.<后缀>`（后缀不在 `adf.TABLE_SUFFIXES` 内一律 `.bin`），`index.json` 只记 `bytes` / `sha256` / `file_kind`（闭集类别），不记原文件名 / 路径 / 工作表名。
   `prepare_log` 是 `conversation.json`（对话记录）+ `prepare-script.txt`（脚本原文），**过 `Scrubber` 但不保证抹净**。
 - **整份取舍**：`diagdetail.WHOLE_KINDS = {"data_files"}`——`fit` 超预算时整类移除、不缩、不留半份（`_apply_shares` 的份额 = 32 MiB + index，份额阶段不会丢它）；采集异常也不留只有 `error.json` 的容器（也不把异常文字写进包）。
-  界面沿用现有机制：manifest 的 `truncated` 与确认框的「体积超过上限，已按优先级截短：数据文件」+ `optionsLost`「附加内容太大，这次没能附上」。
+  界面沿用现有机制，但「整份移除」不说「截短」：`fit` 给整份取舍类别的 `truncated` 条目带闭集标记 `whole: true`（只写真值，`kind` / `original_bytes` / `kept_bytes` 不变；被缩短的类别没有这个键；manifest 与备包摘要里是同一条记录，`diagsend.inspect_bundle` 只认字面 `true`，不动 bundle schema）。确认框的「已按优先级截短：…」只列没有 `whole` 的类别、都没有则整行不出现；整份移除只由 `optionsLost`「附加内容太大，这次没能附上」表达。不新增、不改文案。看护 `tests/test_data_figure_feedback_whole_cut.py`。
 - **响应**：备包响应只在请求带了 `data_context` 时多 `attach`：`{data_files: none|ok|too_large, prepare_log: bool}`（闭集状态，没有路径与体积）；`options` 五个键（`diagsend.prepare` 的摘要按 `OPTION_KEYS` 出）。
 - **发送包 manifest** 的 `detail_options` 多两键；schema 20 → 21（新增顶层条目算升号：`diagnostics.BUNDLE_SCHEMA_VERSION`、`web/src/diagnostics/types.ts`、`src-tauri/src/shell_report.rs` 的 `BUNDLE_SCHEMA`、`tests/golden/diag_shell_report.json`〔`zip_base64` 取 `cargo test shell_report` 的输出〕一起改）。
 - **infra 已知文件名表要先加两行并部署**（`optional-data.zip`、`optional-prepare-log.zip`；否则发版门禁 `scripts/ci/diag_contract.py` 拦、线上包被打 `unknown_entry`）。
