@@ -24107,7 +24107,7 @@ def api_ai_data_figure_discard():
 
 # ---- 让 AI 整理数据（ADR 0215 接线第 1 期：会话层与接口；没有界面入口）--------------------------------------------
 # 两个开关都开才可用：总开关（现在读 `engine_ai_figure_edit.enabled()`；#2422 合入后与 `/api/ai/data-*` 一起改成 `engine_ai_data_gate.enabled()`）
-# 与本功能自己的子开关 `ai.data_figure.prepare`（只认显式 True、默认关）——模型写的代码能不能执行有独立的闸。
+# 与本功能自己的子开关 `ai.data_figure.prepare`（默认开、显式 false 才关）——模型写的代码能不能执行有独立的闸。
 # 所有错误都是稳定码 `{error: <码>, code: <码>}`；用户的话 / 文件名 / 路径 / 列名不进日志与遥测。
 def _data_prepare_master_enabled() -> bool:
     """总开关（`_data_prepare_gate` 与能力接口的 `data_prepare_available` 同源）：与数据出图 v2 的其它接口读同一个 `ai.data_figure.enabled`

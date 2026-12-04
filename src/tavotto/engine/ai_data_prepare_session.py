@@ -50,7 +50,7 @@ from .agent_runner.wires import RunnerFailure
 
 LOG = logging.getLogger(__name__)
 
-#: 子开关（`ai.data_figure.prepare`，只认显式 True、默认关）：模型写的代码能不能执行必须有独立的闸，与数据出图总开关同时开才可用
+#: 子开关（`ai.data_figure.prepare`，默认开、显式 `false` 才关；2026-12-04 起，见 ADR 0215 同日修订）：模型写的代码能不能执行必须有独立的闸，与数据出图总开关同时开才可用
 #: （与在途 #2422 把总开关挪进去的 `ai.data_figure` 同一个命名空间）
 SWITCH_SECTION, SWITCH_KEY = "data_figure", "prepare"
 
@@ -144,10 +144,18 @@ class SessionError(Exception):
 
 
 # --------------------------------------------------------------------------- 开关与连接
+def prepare_default() -> bool:
+    """`ai.data_figure.prepare` 缺省时的值，**缺省值的唯一出处**。2026-12-04 起为 `True`（维护者拍板，ADR 0215 同日修订）；要关就显式设 `false`。"""
+    return True
+
+
 def prepare_enabled() -> bool:
-    """子开关：只认显式的 `True`，默认关（与 `ai_figure_edit.enabled()` 同一口径，读 `ai.data_figure.prepare`）。"""
+    """子开关：`ai.data_figure.prepare` 是**显式布尔值**时以它为准；键不存在或不是布尔值（"false"、0、None 都不算）时取 `prepare_default()`
+    （与 `ai_data_gate.enabled()` 同一口径）。不含总开关与连接条件——那两道由 `app._data_prepare_gate` / `_data_prepare_available` 另判。"""
     section = config.ai_settings().get(SWITCH_SECTION)
-    return isinstance(section, dict) and section.get(SWITCH_KEY) is True
+    if isinstance(section, dict) and isinstance(section.get(SWITCH_KEY), bool):
+        return section[SWITCH_KEY]
+    return prepare_default()
 
 
 def resolve_connection(*, refresh: bool) -> dict | None:

@@ -878,7 +878,7 @@
     "privacy": {
       "entry": "What is sent to AI",
       "read": "“Understand data” sends the AI you connected the table name, the column names, each column's type and a statistical summary, and up to 20 text samples per column. The data rows themselves are not sent.",
-      "send": "With “Prepare data with AI”, what you write, this file's path in the project and its size, the file's contents (the first lines, sampled rows, and more when needed), and the script the AI writes and its run results are sent to the AI you connected."
+      "send": "What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent to the AI you connected."
     },
     "prepare": {
       "placeholder": "Enter an analysis request (optional)",

@@ -51,6 +51,11 @@ CLOSE_EVENT = "tavotto:close-requested"
 #: 本闸新增的命令。ACL 三处齐全才 invoke 得动。
 CLOSE_COMMANDS = ("arm_close_guard", "resolve_close_request")
 
+#: 壳 → 前端的退出冲刷通知（⌘Q / 「退出」菜单，2026-12-04）与它的两个命令。
+QUIT_EVENT = "tavotto:quit-requested"
+QUIT_COMMANDS = ("arm_quit_guard", "resolve_quit_request")
+QUIT_GUARD_TS = ROOT / "web" / "src" / "lib" / "quitGuard.ts"
+
 
 def _main_rs() -> str:
     return MAIN_RS.read_text(encoding="utf-8")
@@ -92,7 +97,7 @@ def test_the_decision_vocabulary_is_the_same_closed_set_on_both_sides():
     )
 
 
-@pytest.mark.parametrize("command", CLOSE_COMMANDS)
+@pytest.mark.parametrize("command", CLOSE_COMMANDS + QUIT_COMMANDS)
 def test_the_close_guard_commands_are_declared_in_all_three_places(command: str):
     # 三处都读结构（`tests/support/rustsrc.py`）：注释里、无关字符串里写着命令名不算登记
     assert command in tauri_commands(), "main.rs 里没有这个 #[tauri::command]"
@@ -141,3 +146,82 @@ def test_the_close_guard_reuses_the_one_unsaved_predicate():
     assert re.search(
         r"import \{[^}]*\bhasUnsavedWork\b[^}]*\} from '@/store/documentStore'", src
     ), "closeGuard.ts 没有从 documentStore 取那份唯一的判据"
+
+
+def _production(rs: str) -> str:
+    """去掉 `#[cfg(test)] mod tests` 与整行 `//` 注释：注释里写着 `api.prevent_exit()` 不算一处。"""
+    end = rs.find("#[cfg(test)]\nmod tests")
+    body = rs[:end] if end >= 0 else rs
+    return "\n".join(line.split("//")[0] for line in body.splitlines())
+
+
+def test_the_quit_event_name_is_one_string_on_both_sides():
+    """退出冲刷通知：壳发的与前端听的逐字相同，且只发给 arm 过的那些窗口。"""
+    rs = _main_rs()
+    ts = DESKTOP_TS.read_text(encoding="utf-8")
+    assert rs.count(f'"{QUIT_EVENT}"') == 1, "壳里这个事件名不是恰好一处"
+    assert ts.count(f"'{QUIT_EVENT}'") == 1, "前端里这个事件名不是恰好一处"
+    hold = rs[rs.index("impl QuitHold for TauriQuitHold") :]
+    hold = hold[: hold.index("\n}\n")]
+    assert re.search(rf'emit_to\(\s*label\s*\.\s*as_str\(\)\s*,\s*"{QUIT_EVENT}"', hold), (
+        "壳没有把通知发给被等的那些窗口"
+    )
+    assert f"listen('{QUIT_EVENT}'" in ts, "前端没有订阅它"
+
+
+def test_the_quit_vocabulary_is_the_same_closed_set_on_both_sides():
+    """`hold` / `done` 两个词，壳认一份、前端写一份；**没有取消**——用户要的是退出。"""
+    rs = _main_rs()
+    impl = rs[rs.index("impl QuitDecision {") :]
+    impl = impl[: impl.index("\n}\n")]
+    rust_words = set(re.findall(r'"(\w+)" => Some\(', impl))
+
+    ts = DESKTOP_TS.read_text(encoding="utf-8")
+    union = re.search(r"export type QuitDecision =([^\n]+)", ts)
+    assert union, "前端没有 QuitDecision 联合类型"
+    ts_words = set(re.findall(r"'(\w+)'", union.group(1)))
+
+    assert rust_words == ts_words == {"hold", "done"}, (
+        f"退出答复的词汇表两侧不一致：rust={sorted(rust_words)} ts={sorted(ts_words)}"
+    )
+
+
+def test_only_the_quit_gate_can_stop_the_app_from_exiting():
+    """`api.prevent_exit()` 在生产代码里只许两处：`TauriQuitHold`（拦 + 问 + 起两条看门狗，
+    行为由 Rust 单测 `holding_the_app_always_arms_both_watchdogs_for_the_same_generation` 钉住）
+    与 `on_exit_requested` 的重复退出那一臂（不起新的一代，第一代的看门狗仍在跑）。
+
+    多出来的一处能独立拦住退出、却没有看门狗兜底——那就是「退不掉的应用」。
+    """
+    prod = _production(_main_rs())
+    calls = re.findall(r"\bapi\s*\.\s*prevent_exit\(\)", prod)
+    assert len(calls) == 2, f"`api.prevent_exit()` 出现了 {len(calls)} 次（预期 2）"
+    impl = prod[prod.index("impl QuitHold for TauriQuitHold") :]
+    impl = impl[: impl.index("\n}\n")]
+    assert "self.api.prevent_exit()" in impl
+    handler = prod[prod.index("fn on_exit_requested(app: &tauri::AppHandle") :]
+    handler = handler[: handler.index("\n}\n")]
+    assert re.search(r"QuitVerdict::Hold\s*=>\s*api\.prevent_exit\(\)", handler)
+    assert "hold_app(" in handler, "退出事件处理器没有走 hold_app 这唯一入口"
+    # 退出事件真的接到了处理器上
+    assert re.search(r"RunEvent::ExitRequested\s*\{[^}]*\}\s*=\s*&event", prod)
+    assert "on_exit_requested(app_handle" in prod
+
+
+def test_the_quit_flush_writes_the_local_copy_before_answering():
+    """前端答 `hold` 之前必须已经冲刷过（本机副本是 `flushAutosave` 的第一步，同步写）；
+    `done` 必须在 `finally` 里——写不成、超时、抛了都照样答，退出不许被冲刷卡住。"""
+    src = QUIT_GUARD_TS.read_text(encoding="utf-8")
+    body = src[src.index("export async function answerQuitRequest") :]
+    body = body[: body.index("\n}\n")]
+    # 第一次通知那条路（`flushing = true` 之后）：先冲刷、后答 hold
+    # 先收尾正在进行的编辑（与手动保存同一套），再冲刷——不然打字中的新文字不在快照里
+    first = body[body.index("flushing = true") :]
+    assert (
+        first.index("finishFocusedRichText()")
+        < first.index("runDiscreteAction('app'")
+        < first.index("flushAutosaveBeforeQuit")
+        < first.index("resolveDesktopQuitRequest('hold')")
+    )
+    fin = body[body.index("} finally {") :]
+    assert "resolveDesktopQuitRequest('done')" in fin

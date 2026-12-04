@@ -126,7 +126,7 @@ C 档不在第一期。
 4. 新隐私说明，采用草稿原文：「「让 AI 整理数据」时，AI 会读到这份文件的内容（开头、抽样的行，需要时是更多内容）和它写的脚本的运行结果；这些会发给你连接的 AI。」
    实现时外发范围若与这句有出入，要重新给维护者看；这句放在界面哪里、真页面长什么样，落地前仍要给维护者看。
 5. 采用之后才往项目里写文件——同意。
-6. 给 1.0 豁免，仍在默认关的实验开关（`ai.taf.enabled`）后面；分期顺序照第六节——同意。（总开关已改为 `ai.data_figure.enabled` 并于 1.0 默认打开，子开关 `ai.data_figure.prepare` 仍默认关，见文末 2026-12-01 修订。）
+6. 给 1.0 豁免，仍在默认关的实验开关（`ai.taf.enabled`）后面；分期顺序照第六节——同意。（总开关已改为 `ai.data_figure.enabled` 并于 1.0 默认打开，见文末 2026-12-01 修订；子开关 `ai.data_figure.prepare` 曾默认关，2026-12-04 起默认打开，见文末同日修订。）
 
 ## 修订（2026-11-28）：用户用自己的话说想分析什么——数据页要有对 Agent 说话的入口
 
@@ -187,7 +187,7 @@ C 档不在第一期。
 模型写的代码只经 `trial.run_python` 的受限子进程（循环线程里没有 `exec` / `import` 它）；密钥只在内存（`HttpModel` 与会话的 `Redactor`，写进 `prepare.py` 的内容含密钥就拒写）；`agent_runner` 与新模块保持纯标准库（Flask 父进程 import 链）。
 没有 IPC，`ai_data_prepare.inprocess_agent` 只剩测试用。
 
-**开关**：两个都显式 `true` 才可用（子开关 `ai.data_figure.prepare`，读 `config.ai_settings()["data_figure"]["prepare"] is True`；与在途 #2422 把数据出图总开关挪进去的 `ai.data_figure` 同一命名空间），缺一个一律 404。总开关（当时读 `ai_figure_edit.enabled()`，`app._data_prepare_gate` 里一处；`taf_disabled`；现读 `ai.data_figure.enabled`，见文末 2026-12-01 修订）与本功能自己的子开关 `ai.data_figure.prepare`（`prepare_disabled`，默认关）。
+**开关**：两个都显式 `true` 才可用（子开关 `ai.data_figure.prepare`，读 `config.ai_settings()["data_figure"]["prepare"] is True`；与在途 #2422 把数据出图总开关挪进去的 `ai.data_figure` 同一命名空间），缺一个一律 404。总开关（当时读 `ai_figure_edit.enabled()`，`app._data_prepare_gate` 里一处；`taf_disabled`；现读 `ai.data_figure.enabled`，见文末 2026-12-01 修订）与本功能自己的子开关 `ai.data_figure.prepare`（`prepare_disabled`，默认关——2026-12-04 起默认开、显式 `false` 才关，见文末同日修订）。
 
 **状态机**：`running`（`phase` ∈ reading / writing / running / checking）→ `ready` / `failed`（`reason`）/ `cancelled`；`ready` →（接着说）`running` → `ready`；`ready` →（采用）`adopted`。
 `phase` 闭集：`reading writing running checking cancelling`。`reason` 闭集：`max_turns budget tool_error_loop auth quota refused network internal cancelled timeout check_not_passed`。
@@ -316,7 +316,7 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 
 ## 接线第 3 期（前端）：数据页的整理对话（2026-12-01）
 
-范围：只动 `web/`。仍在两道默认关的开关后面（数据出图总开关 + `ai.data_figure.prepare`），并且只有「整理此刻可用」（`data_prepare_available`，订阅连接不算）时才出现；不可用时数据页与此前逐字相同。
+范围：只动 `web/`。当时在两道默认关的开关后面（数据出图总开关 + `ai.data_figure.prepare`；现两道都默认开，见文末 2026-12-04 修订），并且只有「整理此刻可用」（`data_prepare_available`，订阅连接不算）时才出现；不可用时数据页与此前逐字相同。
 
 **放在哪、长什么样**（维护者 2026-12-01 在本地真页面上看过几轮后定稿，原话「没什么问题，就这样。继续推进」）：数据页右栏、文件名与列角色之间是一段对话（`PrepareThread`）——用户的话是靠右的气泡；AI 每一轮一张任务清单（现成的 `TaskChecklist`，四步「读取文件 / 编写脚本 / 试运行 / 检查结果」一开始列全、进行中高度不变，一轮结束收成一行）；
 进行中只显示 AI 最新的一句途中的话，结束后只留总结或提问；底部是多行自增高的输入框（Enter 发送、Shift+Enter 换行、进行中换成「停止」）。对话区有高度上限、内部滚动并贴底，不把下面的列角色一路推走。
@@ -339,7 +339,7 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 ## 修订（2026-12-01）：总开关换成 `ai.data_figure.enabled`（issue #2443）
 
 「从数据到图」自 1.0 起默认打开（[0178](0178-data-to-figure-v2.md) 2026-12-01 修订）。本功能的总闸随之由旧开关 `ai.taf.enabled` 改读 `ai.data_figure.enabled`（`app._data_prepare_master_enabled()`，`_data_prepare_gate` 与能力接口的 `data_prepare_available` 仍共用这一处）：显式 `false` 回 404 `taf_disabled`，缺省与显式 `true` 放行总闸。
-子开关 `ai.data_figure.prepare` 不变：只认显式 `true`、默认关，没开回 404 `prepare_disabled`，此时 `data_prepare_available` 为 `false` 且不探测连接。所以默认状态下「让 AI 整理数据」仍不可用；上文「两个都显式 `true` 才可用」「`ai.taf.enabled` 与子开关都显式为 true 才可达」现为「`ai.data_figure.enabled` 不是显式 `false`，且子开关显式为 `true`」。
+（2026-12-04 起作废，见文末同日修订）子开关 `ai.data_figure.prepare` 不变：只认显式 `true`、默认关，没开回 404 `prepare_disabled`，此时 `data_prepare_available` 为 `false` 且不探测连接。所以默认状态下「让 AI 整理数据」仍不可用；上文「两个都显式 `true` 才可用」「`ai.taf.enabled` 与子开关都显式为 true 才可达」现为「`ai.data_figure.enabled` 不是显式 `false`，且子开关显式为 `true`」。
 隐私两句原文不变，外发范围不变。
 
 ## 修订（2026-12-03）：建议的画法带上「横轴是顺序还是测量值」（`prepare_tools.finish` / `ai_data_prepare.Checker.suggest` / `ai_data_propose.suggested_answers`、`merge_suggested`）
@@ -361,3 +361,23 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 ## 修订（2026-12-04）：建议的文字横轴原样当类别横轴；`finish.plot` 说明补一句 `x_kind`
 
 第 169、233 行写的「文字的 `x` → `x: "none"` + `group: <列>`」**作废**：换成文字的 `x` 原样写进 `x`（类别横轴，比较类图），`x_kind` 对它不生效；当不了类别轴的（取值太多等）由规则如实说画不出（`x_not_categorical`）。理由与每种情形的结果见 ADR 0178 修订（2026-12-04）。`finish.plot` 的工具说明补一句：`x_kind` 只对数值 / 日期的 `x` 有意义，`x` 是文字列时不要填。其余（`x_measure` 随数值 x 一起、用户显式回答逐键优先）不变。
+
+## 修订（2026-12-04）：子开关 `ai.data_figure.prepare` 默认打开
+
+**现行口径**：子开关 `ai.data_figure.prepare` 缺省为**开**，显式 `false` 才关；上文所有「只认显式 `true`」「默认关」「两个都显式 `true` 才可用」「订阅 / 默认状态下仍不可用」的描述，以本节为准（2026-12-01 的子开关「不变」一段同样作废）。
+
+**依据**：维护者 2026-12-03 说「「让 AI 整理数据」的子开关在我们这些功能做好后就打开」；2026-12-04 第三次真实 AI 评测（同一批 34 个文件：合理 17→18、不对 0→0、全部跑通）后明确回复「打开」。
+
+**做法**：`ai_data_prepare_session.prepare_enabled()` 与总开关 `ai_data_gate.enabled()` 同一写法——`ai.data_figure.prepare` 是**显式布尔值**时以它为准；键不存在或不是布尔值（`"false"`、`0`、`null`、`data_figure` 不是对象……）时取 `prepare_default()`（`True`，缺省值的唯一出处）。所以要关必须写 `false`（布尔），字符串 `"false"` 关不掉。两道闸的关系不变：总开关 `ai.data_figure.enabled` 显式 `false` 时整理仍不可用（`taf_disabled`）。
+
+**不变**：模型写的代码的执行护栏（写入绊线、禁起进程、读白名单、断网、系统沙盒、预算 / 轮数 / 核对）、「整理此刻可用」的连接条件（`pick_connection()`：只有 Key / 账号登录连接，订阅连接不算；探测异常 = 不可用）、两句隐私原文与外发范围、遥测、`ai.data_figure.feedback` 与其它开关的默认值、全部判据与评测样例。显式 `false` 时回 404 `prepare_disabled`、`data_prepare_available` 为 `false` 且不探测连接，行为与此前「关」逐字相同。
+
+**未验证**：Windows 上默认打开后的整理（没有系统沙盒，见「已知盲区」）未在真机跑过。
+
+**默认开的配套条件：隐私说明第一次自动展开**（维护者 2026-12-04 选「A」）。默认打开后，用户有 Key / 账号登录连接就能看到整理输入框并直接发送；而已批的说明收在折叠的「发送给 AI 的内容」入口里，不展开也发得出去。所以：这台机器上第一次看到整理输入框时，`PrivacyNote` 默认**展开**；成功发出一次整理要求、或手动收起之后，以后默认折叠（与此前一样）。记法照 `UnderstandingNotice` 的同一机制（`web/src/store/prepareNoticeStore.ts`，本机 `localStorage` 键 `tavotto.data-prepare-notice`，只记 0 / 1、不含用户数据、本机级不随换项目清）；读不到或抛错按「没看过」算（宁可多展开一次），存不下只在这次会话内记住。展开态就是现有展开态，不加弹窗、横条、底色或图标，不新增文案；发送当下不把正在看的说明收起，下次再进入才折叠；引导舞台不涉及。看护 `web/src/components/datastudio/prepareNotice.test.tsx`。
+
+**外发路径核实**（默认开之后）：整理会话只有一个入口，`POST /api/ai/data-prepare/start`，前端只从 `dataPrepareStore.submit` 调它，而 `submit` 只由输入框的发送（含空着发 = 默认要求）与点选 AI 反问的选项两处用户动作触发；没有自动、后台或其它端点（含 codex-plugin）发起整理的路径。「读懂数据」是另一条路，只发表名、列名、类型与统计摘要，不含数据行，有自己的首次提示。
+
+**隐私说明精简（2026-12-04，维护者批准，原话「可以」）**：`dataFigureV2.privacy.send` 由「「让 AI 整理数据」时，你写的要求、这份文件在项目里的路径和大小、文件的内容（开头、抽样的行，需要时是更多内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。」精简为「你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。」（外发范围不变）；en-US 同义改写为 “What you write, this file (its path, size and contents), and the scripts the AI writes and their results are sent to the AI you connected.” 上文 2026-11 / 12-01 各处记录的旧原文保留作历史。「读懂数据」那句不动。
+
+**测试**：后端 `tests/test_ai_data_prepare_default_on.py`（不设置 = 开；显式 `false` = 关；非布尔值取缺省；总开关关着不可用；连接条件不变）；原先靠「不设置 = 关」的用例改为显式 `false`。
