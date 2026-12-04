@@ -21,6 +21,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import socket
@@ -150,12 +151,16 @@ def win32():
 
 
 @pytest.fixture
-def desktop_app(request, msedgedriver, tmp_path):
+def desktop_app(request, msedgedriver):
+    import tempfile
+
     from _app import DesktopApp
 
-    app = DesktopApp(
-        Path(os.environ["TAVOTTO_DESKTOP_EXE"]), msedgedriver, _port(), tmp_path / "home"
-    )
+    # 数据 / 配置目录放在 %TEMP% 下一个短目录里，不放 pytest 的 tmp_path（`…\pytest-of-<用户>\pytest-N\<用例名>0\`
+    # 本身一百多字符）：Lab 没开长路径，数据目录太深时新手引导的示例副本（最深的图快照一百五十多字符）超过 260 字符
+    # 上限，被预检挡下、整程离线——那是测试目录太深，不是产品数据目录（`%LOCALAPPDATA%\Tavotto`）的样子
+    home = Path(tempfile.mkdtemp(prefix="tvdw"))
+    app = DesktopApp(Path(os.environ["TAVOTTO_DESKTOP_EXE"]), msedgedriver, _port(), home)
     inject = os.environ.get("TAVOTTO_DW_INJECT_JS")
     if inject:
         app.inject_js = Path(inject).read_text(encoding="utf-8")
@@ -178,6 +183,7 @@ def desktop_app(request, msedgedriver, tmp_path):
     if failed is not None and failed.failed:
         _dump_evidence(app, request.node.name)
     app.stop()
+    shutil.rmtree(home, ignore_errors=True)
 
 
 def _dump_evidence(app, name: str) -> None:
@@ -214,3 +220,40 @@ def project_dir(tmp_path) -> Path:
     for p in pdfs:
         shutil.copy2(p, proj / p.name)
     return proj
+
+
+# ---------------------------------------------------------------- 窗口状态
+
+
+#: 壳的 window-state 插件存窗口尺寸 / 位置的文件：全机一份（不随 TAVOTTO_CONFIG_DIR），关窗时写入
+STATE_NAME = ".window-state.json"
+
+
+def _state_file() -> Path:
+    # Tauri 的 app_config_dir（identifier = com.tavotto.tavotto），window-state 插件存在这里
+    return Path(os.environ["APPDATA"]) / "com.tavotto.tavotto" / STATE_NAME
+
+
+@pytest.fixture
+def window_state():
+    """把壳的窗口状态文件换成这条用例要的内容，用完原样还回去（排在 desktop_app 之前 = 它停了之后才还）。
+
+    改了窗口尺寸的用例都要带上它：不然关窗时插件把改过的尺寸存下来，后面的用例起来就是那个尺寸。"""
+    path = _state_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    backup = path.with_suffix(".json.bak-dwtest")
+    had = path.exists()
+    if had:
+        shutil.copy2(path, backup)
+        path.unlink()
+
+    def write(state: dict | None) -> None:
+        if state is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_text(json.dumps({"main": state}), encoding="utf-8")
+
+    yield write
+    path.unlink(missing_ok=True)
+    if had:
+        shutil.move(backup, path)
