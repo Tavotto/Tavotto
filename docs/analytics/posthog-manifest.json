@@ -867,7 +867,7 @@
           "tutorial_version"
         ]
       },
-      "filters": "两步有序漏斗；按 tutorial_version 拆分（当前 web ONBOARDING_FLOW_VERSION = 2）",
+      "filters": "两步有序漏斗；按 tutorial_version 拆分（当前 web ONBOARDING_FLOW_VERSION = 5，故事线新手引导，ADR 0229）",
       "window": "起点日在 [-97d,-7d]，转化窗口 7 日",
       "timezone": "UTC（项目时区，PostHog 项目 567339）",
       "denominator": "同 tutorial_version 下发过 tutorial_started 的安装",
@@ -886,7 +886,7 @@
       "logical_name": "c2_tutorial_steps_by_step_id",
       "group": "引导与回访",
       "title": "教程各步骤到达（当前版本）",
-      "description": "tutorial_step_completed 按 step_id 的唯一安装数，限定 tutorial_version = 3（对应当前流程：三步原生教程，ADR 0136）。跳过的步骤不发事件，所以相邻步骤数量不单调正常，缺口即跳步或流失，不能区分。",
+      "description": "tutorial_step_completed 按 step_id 的唯一安装数，限定 tutorial_version = 5（对应当前流程：故事线新手引导，ADR 0229；step_id 是站名 data / script / figure / open / refine / assistant / export 与收尾 done，数据路与脚本路二选一、后三站共用）。精修站「跳过这一步」与整程跳过不发事件，所以相邻站数量不单调正常，缺口即跳步或流失，不能区分。",
       "population": "opted_in_install",
       "kind": "TrendsQuery",
       "query": {
@@ -902,7 +902,7 @@
                 "key": "tutorial_version",
                 "operator": "exact",
                 "value": [
-                  3
+                  5
                 ],
                 "type": "event"
               }
@@ -933,7 +933,7 @@
           "step_id"
         ]
       },
-      "filters": "tutorial_version = 2；按 step_id 拆分",
+      "filters": "tutorial_version = 5；按 step_id 拆分",
       "window": "最近 90 日汇总",
       "timezone": "UTC（项目时区，PostHog 项目 567339）",
       "denominator": "同 tutorial_version 下 c1 第一步的安装数（对照读，不在本图内）",
@@ -941,7 +941,7 @@
       "data_start": "CONSENT_VERSION 2（文档记 2026-09-02）所含事件，带该事件的客户端版本发布后才有；确切首条时间用 SELECT min(timestamp) FROM events WHERE event = '<事件>' 实测并回填 data_start_value，此前一律视为无数据而不是零",
       "data_start_value": null,
       "data_start_verified": false,
-      "missing_data_note": "无数据的区间显示『无数据』，不当作 0；0.17.0 及更早客户端会发已取消的 welcome 步骤（代理仍接收，客户端枚举里没有）；换 tutorial_version 时同步改过滤值",
+      "missing_data_note": "无数据的区间显示『无数据』，不当作 0；0.17.0 及更早客户端会发已取消的 welcome 步骤、v3 / v4 客户端会发三步教程的 demo_*（代理仍接收，客户端枚举里没有）；换 tutorial_version 时同步改过滤值",
       "governed_metric_id": null,
       "version": 1,
       "status": "not_created",

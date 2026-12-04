@@ -16,6 +16,7 @@ import type { UiMessage } from '@/i18n/message'
 import { STAGE_CANDIDATES } from '@/onboardingStage/candidates'
 import { MOMENTS, STAGE_TEMPLATES, type StageProgress } from '@/onboardingStage/protocol'
 import { BUBBLE_ROWS, edgeOpacity } from './AssistantBubbles'
+import { STEP_ROUTES } from '@/lib/onboarding/stepIds'
 import { STAGE_CAMERAS } from './stageCamera'
 import {
   assistantBubblesOf,
@@ -25,6 +26,7 @@ import {
   routeFor,
   screenOf,
   stageShapeOf,
+  stationLeft,
   stationOf,
   stepAfter,
   stepBefore,
@@ -123,6 +125,24 @@ function lookup(res: unknown, key: string): unknown {
 }
 
 describe('站与屏的状态机', () => {
+  it('两条路与持久化的站序（stepIds.STEP_ROUTES）逐站同源：迁移按它判哪些完成历史合法', () => {
+    expect([...routeFor('data'), 'done']).toEqual(STEP_ROUTES.data)
+    expect([...routeFor('script'), 'done']).toEqual(STEP_ROUTES.script)
+  })
+
+  it('点「继续」离开了哪一站：同一站里换屏（脚本站 start → run）是 null，走到收尾算离开导出站；每条路每站恰好离开一次', () => {
+    expect(stationLeft('start', 'script')).toBeNull()
+    expect(stationLeft('run', 'script')).toBe('script')
+    expect(stationLeft('start', 'data')).toBe('data')
+    expect(stationLeft('start', null)).toBe('data')
+    expect(stationLeft('export', 'data')).toBe('export')
+    expect(stationLeft('finish', 'script')).toBeNull()
+    for (const source of ['data', 'script'] as const) {
+      const left = stepsFor(source).map((x) => stationLeft(x, source)).filter((x) => x !== null)
+      expect(left).toEqual(routeFor(source))
+    }
+  })
+
   it('两条路的站与屏一一对应，往前 / 往回都停在两端', () => {
     expect(routeFor('data')).toEqual(['data', 'figure', 'refine', 'assistant', 'export'])
     expect(routeFor('script')).toEqual(['script', 'open', 'refine', 'assistant', 'export'])

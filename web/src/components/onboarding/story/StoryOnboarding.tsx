@@ -33,6 +33,7 @@ import {
   routeFor,
   screenOf,
   stageShapeOf,
+  stationLeft,
   stationOf,
   stepAfter,
   stepBefore,
@@ -94,8 +95,11 @@ export interface StoryOnboardingProps {
   returnTo?: { name: string } | null
   /** 「回到〈项目名〉」：外层回到原项目，不改写外层排版的本机索引 */
   onReturn?: () => void
-  /** 用户点主按钮「继续」离开了一站（精修站「跳过这一步」、返回不算）：外层据此记开始 / 遥测 */
-  onStationDone?: (station: Station) => void
+  /**
+   * 用户点了主按钮「继续」：离开了一站就交站名，同一站里换屏（脚本站「选来源」→「打开并运行」）交 null。外层据此记开始 / 遥测；
+   * 精修站「跳过这一步」、返回不走这里
+   */
+  onStationDone?: (station: Station | null) => void
   /** 「从数据到图」开着没有：外层已取定就传进来；不传则在这里等产品自己的读法（`tafFlagStore`）落定后取一次 */
   dataFigure?: boolean
   /**
@@ -215,8 +219,9 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
     setStep(to)
   }
   const advance = () => go(stepAfter(step, source))
+  // 离开一站才记这一站做完；同一站里换屏（脚本站 start → run）只交 null（开始的记账照做，不记完成）
   const next = () => {
-    onStationDone?.(stationOf(step, source))
+    onStationDone?.(stationLeft(step, source))
     advance()
   }
   /** 精修站「跳过这一步」：不改图直接往后走（不清掉别的进度；回到精修站再做也照常）；不算做完这一站 */

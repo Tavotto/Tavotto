@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest'
 import { homeVariant } from '@/lib/onboarding/tutorial'
-import { REAL_STEP_IDS, STEP_IDS } from '@/lib/onboarding/stepIds'
+import { REAL_STEP_IDS, STEP_IDS, STEP_ROUTES } from '@/lib/onboarding/stepIds'
 import {
   configureOnboardingPersistence,
   FIRST_STEP_TTL_MS,
@@ -35,19 +35,20 @@ beforeEach(() => {
 })
 
 describe('状态机', () => {
-  it('三步 + 完成页；真实步骤不含完成页', () => {
-    expect(STEP_IDS).toEqual(['demo_import', 'demo_move_legend', 'demo_change_title', 'done'])
-    expect(REAL_STEP_IDS).toEqual(['demo_import', 'demo_move_legend', 'demo_change_title'])
+  it('引导的站名 + 收尾；真实步骤不含收尾', () => {
+    // 故事线新手引导（ADR 0229）：站名 + 收尾。闭集，不是一条线性顺序：前进 / 返回 / 迁移按两条互斥的路（STEP_ROUTES）走
+    expect(STEP_IDS).toEqual(['data', 'script', 'figure', 'open', 'refine', 'assistant', 'export', 'done'])
+    expect(REAL_STEP_IDS).toEqual(['data', 'script', 'figure', 'open', 'refine', 'assistant', 'export'])
   })
 
   it('start → active、第一步、清进度；不清提示；不绑任何项目', () => {
     s().markHintSeen('multi_select')
     s().start()
-    s().markStep('demo_import')
-    s().goTo('demo_change_title')
+    s().markStep('data')
+    s().goTo('figure')
     s().start()
     expect(s().status).toBe('active')
-    expect(s().currentStep).toBe('demo_import')
+    expect(s().currentStep).toBe('data')
     expect(s().completedSteps).toEqual([])
     expect(s().tutorialProjectId).toBeNull()
     expect(s().tutorialDocumentId).toBeNull()
@@ -55,57 +56,73 @@ describe('状态机', () => {
     expect(hintSeen('multi_select')).toBe(true)
   })
 
-  it('next 只在这一步做到了之后前进；完成页之后没有下一步', () => {
-    s().start()
-    s().next()
-    expect(s().currentStep).toBe('demo_import')
-    s().markStep('demo_import')
-    s().next()
-    expect(s().currentStep).toBe('demo_move_legend')
-    s().next()
-    expect(s().currentStep).toBe('demo_move_legend')
-    s().markStep('demo_move_legend')
-    s().next()
-    s().markStep('demo_change_title')
-    s().next()
-    expect(s().currentStep).toBe('done')
-    s().markStep('done')
-    s().next()
-    expect(s().currentStep).toBe('done')
+  it('next 只在这一步做到了之后前进，沿着历史所在的那条路；完成页之后没有下一步', () => {
+    for (const route of Object.values(STEP_ROUTES)) {
+      s().start()
+      s().goTo(route[0]!)
+      s().next()
+      expect(s().currentStep).toBe(route[0])
+      for (const id of route.slice(0, -1)) {
+        s().markStep(id)
+        s().next()
+        expect(s().currentStep).toBe(route[route.indexOf(id) + 1])
+        s().next() // 下一站还没做：不动
+        expect(s().currentStep).toBe(route[route.indexOf(id) + 1])
+      }
+      expect(s().currentStep).toBe('done')
+      s().markStep('done')
+      s().next()
+      expect(s().currentStep).toBe('done')
+    }
   })
 
-  it('back 只挪指针：不撤完成；第一步 back 是 no-op', () => {
+  it('back 只挪指针：不撤完成；路头 back 是 no-op；共用站按历史退回自己那条路', () => {
     s().start()
     s().back()
-    expect(s().currentStep).toBe('demo_import')
-    s().markStep('demo_import')
-    s().markStep('demo_import')
+    expect(s().currentStep).toBe('data')
+    s().markStep('data')
+    s().markStep('data')
     s().next()
-    s().markStep('demo_move_legend')
+    s().markStep('figure')
     s().back()
-    expect(s().currentStep).toBe('demo_import')
-    expect(s().completedSteps).toEqual(['demo_import', 'demo_move_legend'])
+    expect(s().currentStep).toBe('data')
+    expect(s().completedSteps).toEqual(['data', 'figure'])
     // 回来时「下一步」照样亮（做过的事仍然做过）
     s().next()
-    expect(s().currentStep).toBe('demo_move_legend')
+    expect(s().currentStep).toBe('figure')
+    // 脚本路上的共用站退回 open，不退到数据路的 figure
+    s().start()
+    s().goTo('script')
+    for (const id of ['script', 'open', 'refine'] as const) {
+      s().markStep(id)
+      s().next()
+    }
+    expect(s().currentStep).toBe('assistant')
+    s().back()
+    expect(s().currentStep).toBe('refine')
+    s().back()
+    expect(s().currentStep).toBe('open')
+    s().back()
+    s().back()
+    expect(s().currentStep).toBe('script')
   })
 
   it('openTutorial：没开始 / 终态 → 从头；进行中 / 暂停 → 接着那一步（暂停的恢复成进行中）', () => {
     expect(s().openTutorial()).toBe('started')
     expect(s().surface).toBe('story')
-    s().markStep('demo_import')
+    s().markStep('data')
     s().next()
     s().closeSurface()
     expect(s().status).toBe('active') // 收起不改状态
     expect(s().openTutorial()).toBe('resumed')
-    expect(s().currentStep).toBe('demo_move_legend')
+    expect(s().currentStep).toBe('figure')
     useOnboardingStore.setState({ status: 'paused', pausedBy: 'user' })
     expect(s().openTutorial()).toBe('resumed')
     expect(s().status).toBe('active')
     expect(s().pausedBy).toBeNull()
     s().skip()
     expect(s().openTutorial()).toBe('started')
-    expect(s().currentStep).toBe('demo_import')
+    expect(s().currentStep).toBe('data')
   })
 
   it('openStory 只显示、不改状态、不记「看过」：关窗 / 退出应用后下次仍自动出现一次（2026-10-30 裁决，ADR 0229 沿用）', () => {
@@ -151,20 +168,22 @@ describe('状态机', () => {
     expect(s().currentStep).toBeNull()
     expect(s().completedAt).toBeNull()
     s().openTutorial()
+    for (const id of ['script', 'open', 'refine'] as const) s().markStep(id)
     s().complete()
     expect(s().status).toBe('completed')
     expect(s().surface).toBe('none')
-    expect(s().completedSteps).toEqual([...STEP_IDS])
+    // 走过的站 + 收尾；没走的那条路不替用户记成走过（诊断包的 completed_steps 照实说）
+    expect(s().completedSteps).toEqual(['script', 'open', 'refine', 'done'])
     expect(s().completedAt).toBeTypeOf('number')
     s().skip() // 终态不再变
     expect(s().status).toBe('completed')
   })
 
   it('markStep 从 v2 留下的跳过账里移出（做过就不是跳过）', () => {
-    useOnboardingStore.setState({ status: 'active', currentStep: 'demo_import', skippedSteps: ['demo_import'] })
-    s().markStep('demo_import')
+    useOnboardingStore.setState({ status: 'active', currentStep: 'data', skippedSteps: ['data'] })
+    s().markStep('data')
     expect(s().skippedSteps).toEqual([])
-    expect(s().completedSteps).toEqual(['demo_import'])
+    expect(s().completedSteps).toEqual(['data'])
   })
 
   it('resetOnboarding 清状态、提示，删掉那格存储；resetHints 只清提示', () => {
@@ -261,7 +280,7 @@ describe('持久化与迁移', () => {
       flowVersion: ONBOARDING_FLOW_VERSION,
       status: 'active',
       currentStep: 'no_such_step',
-      completedSteps: ['welcome', 'bogus', 42, 'demo_import'],
+      completedSteps: ['welcome', 'bogus', 42, 'data'],
       hintSeen: { multi_select: 123, nope: 1, problem_found: 'x' },
       startedAt: 'yesterday',
       welcomeSeenAt: 'never',
@@ -269,9 +288,9 @@ describe('持久化与迁移', () => {
       tutorialDocumentId: 'tavotto-tutorial',
     })
     expect(m.status).toBe('active')
-    expect(m.completedSteps).toEqual(['demo_import'])
-    // 记的步骤不存在 → 第一个未完成的
-    expect(m.currentStep).toBe('demo_move_legend')
+    expect(m.completedSteps).toEqual(['data'])
+    // 记的步骤不存在 → 历史所在那条路上第一个未完成的
+    expect(m.currentStep).toBe('figure')
     expect(m.hintSeen).toEqual({ multi_select: 123 })
     expect(m.startedAt).toBeNull()
     expect(m.welcomeSeenAt).toBeNull()
@@ -366,14 +385,14 @@ describe('持久化与迁移', () => {
         schemaVersion: 1,
         flowVersion: ONBOARDING_FLOW_VERSION,
         status,
-        completedSteps: ['demo_import', 'demo_move_legend', 'demo_change_title', 'done'],
+        completedSteps: ['data', 'script', 'figure', 'done'],
         completedAt: status === 'completed' ? 9 : null,
         welcomeSeenAt: 5,
       })
       expect(m.status).toBe(status)
       expect(m.completedAt).toBe(status === 'completed' ? 9 : null)
       expect(m.welcomeSeenAt).toBe(5)
-      expect(m.completedSteps).toEqual(['demo_import', 'demo_move_legend', 'demo_change_title', 'done'])
+      expect(m.completedSteps).toEqual(['data', 'script', 'figure', 'done'])
     }
   })
 
@@ -404,33 +423,55 @@ describe('持久化与迁移', () => {
     expect(m.status).toBe('not_started')
   })
 
-  it('记的步骤越过了没完成的步骤（手改 / 半截写入）：回到第一个未完成的，往回翻的位置照常保留', () => {
+  it('记的步骤越过了没完成的步骤（手改 / 半截写入）：回到那条路上第一个未完成的，往回翻的位置照常保留', () => {
     const base = { schemaVersion: 1, flowVersion: ONBOARDING_FLOW_VERSION, status: 'active' }
-    expect(migratePersisted({ ...base, currentStep: 'done', completedSteps: [] }).currentStep).toBe('demo_import')
+    expect(migratePersisted({ ...base, currentStep: 'done', completedSteps: [] }).currentStep).toBe('data')
+    expect(migratePersisted({ ...base, currentStep: 'done', completedSteps: ['data', 'figure'] }).currentStep).toBe('refine')
+    expect(migratePersisted({ ...base, currentStep: 'export', completedSteps: ['script', 'open'] }).currentStep).toBe('refine')
+    // 路头与已走到的那一站之后一站都可以停
+    expect(migratePersisted({ ...base, currentStep: 'script', completedSteps: [] }).currentStep).toBe('script')
+    expect(migratePersisted({ ...base, currentStep: 'refine', completedSteps: ['script', 'open'] }).currentStep).toBe('refine')
+    // 合法：各站都做完停在完成页；做完前两站又翻回第一站
     expect(
-      migratePersisted({ ...base, currentStep: 'done', completedSteps: ['demo_import', 'demo_move_legend'] }).currentStep,
-    ).toBe('demo_change_title')
-    // 合法：三步都做完停在完成页；做完前两步又翻回第一步
-    expect(
-      migratePersisted({ ...base, currentStep: 'done', completedSteps: ['demo_import', 'demo_move_legend', 'demo_change_title'] })
-        .currentStep,
+      migratePersisted({ ...base, currentStep: 'done', completedSteps: [...STEP_ROUTES.script.slice(0, -1)] }).currentStep,
     ).toBe('done')
-    expect(
-      migratePersisted({ ...base, currentStep: 'demo_import', completedSteps: ['demo_import', 'demo_move_legend'] }).currentStep,
-    ).toBe('demo_import')
+    expect(migratePersisted({ ...base, currentStep: 'data', completedSteps: ['data', 'figure'] }).currentStep).toBe('data')
   })
 
-  it('跳着完成的历史（手改 / 半截写入）在第一个缺口处截断：后面那一步不能被「下一步」直接绕过', () => {
+  it('两条路的中途历史（含精修站跳过的空位、返回第一屏换了来源）原样保住，重启后接着那一站', () => {
+    const base = { schemaVersion: 1, flowVersion: ONBOARDING_FLOW_VERSION, status: 'paused' }
+    const cases: [string[], string][] = [
+      [['data', 'figure', 'refine'], 'assistant'],
+      [['script', 'open', 'refine'], 'assistant'],
+      [['script'], 'open'],
+      // 精修站「跳过这一步」不记完成
+      [['data', 'figure', 'assistant', 'export'], 'done'],
+      [['script', 'open', 'assistant'], 'export'],
+      // 数据路走到出图后返回第一屏换成脚本路
+      [['data', 'figure', 'script', 'open'], 'refine'],
+    ]
+    for (const [history, at] of cases) {
+      const m = migratePersisted({ ...base, currentStep: at, completedSteps: history })
+      expect(m.completedSteps).toEqual(history)
+      expect(m.currentStep).toBe(at)
+      // 写回再读：不再变
+      expect(migratePersisted(JSON.parse(JSON.stringify(m)))).toEqual(m)
+    }
+  })
+
+  it('前一站还没走过就记上的（乱序 / 跳着记 / 混了另一条路才到得了的站）逐条丢掉', () => {
     const base = { schemaVersion: 1, flowVersion: ONBOARDING_FLOW_VERSION, status: 'active' }
-    const m = migratePersisted({ ...base, currentStep: 'demo_import', completedSteps: ['demo_move_legend'] })
-    expect(m.completedSteps).toEqual([])
-    expect(m.currentStep).toBe('demo_import')
-    const m2 = migratePersisted({ ...base, currentStep: 'demo_change_title', completedSteps: ['demo_import', 'demo_change_title'] })
-    expect(m2.completedSteps).toEqual(['demo_import'])
-    expect(m2.currentStep).toBe('demo_move_legend')
-    // 连续的历史原样
-    const m3 = migratePersisted({ ...base, currentStep: 'demo_change_title', completedSteps: ['demo_move_legend', 'demo_import'] })
-    expect(m3.completedSteps).toEqual(['demo_import', 'demo_move_legend'])
+    const m = (completedSteps: unknown[], currentStep: string = 'data') =>
+      migratePersisted({ ...base, currentStep, completedSteps })
+    expect(m(['figure']).completedSteps).toEqual([])
+    expect(m(['figure', 'data']).completedSteps).toEqual(['data']) // 乱序
+    expect(m(['data', 'open']).completedSteps).toEqual(['data']) // open 只有脚本路才到得了
+    expect(m(['script', 'figure', 'refine']).completedSteps).toEqual(['script'])
+    expect(m(['data', 'figure', 'export']).completedSteps).toEqual(['data', 'figure']) // 只能跳过精修，助手不能跳
+    expect(m(['refine', 'assistant', 'export', 'done']).completedSteps).toEqual([])
+    expect(m(['data', 'data', 'demo_import', 7, 'figure']).completedSteps).toEqual(['data', 'figure'])
+    const gap = m(['data', 'figure', 'export'], 'export')
+    expect(gap.currentStep).toBe('refine') // 越过了没完成的助手：回到那条路上第一个没走过的
   })
 
   it('同一版里的进行中用户：状态与步骤原样（重启后接着来）', () => {
@@ -438,11 +479,11 @@ describe('持久化与迁移', () => {
       schemaVersion: 1,
       flowVersion: ONBOARDING_FLOW_VERSION,
       status: 'active',
-      currentStep: 'demo_change_title',
-      completedSteps: ['demo_import', 'demo_move_legend'],
+      currentStep: 'figure',
+      completedSteps: ['data', 'script'],
     })
     expect(m.status).toBe('active')
-    expect(m.currentStep).toBe('demo_change_title')
+    expect(m.currentStep).toBe('figure')
   })
 
   it('embedded：persistence 为 null 时纯内存，localStorage 一个字节不写', () => {
