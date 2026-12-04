@@ -2,7 +2,7 @@
 
 > 原文出自 `web/AGENTS.md`「交互式 Onboarding 与本地活动信号（2026-09-02，ADR 0040）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`web/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`onboardingStore.test.ts`、`lib/onboarding/hintCards.test.ts`、`e2e/hint-cards.spec.ts`、`activity.test.ts`、`lib/onboarding/*.test.ts`、`nativeTutorial.test.tsx`、`lib/liveRegionSelector.test.ts`、`e2e/tutorial.spec.ts`
+> 看护用例（`web/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`onboardingStore.test.ts`、`lib/onboarding/hintCards.test.ts`、`e2e/hint-cards.spec.ts`、`activity.test.ts`、`lib/onboarding/*.test.ts`、`storyHost.test.tsx`、`story/storyOnboarding.test.tsx`、`lib/liveRegionSelector.test.ts`、`e2e/story-onboarding.spec.ts`
 
 <!-- agents-route
 sheet: web/AGENTS.md
@@ -13,19 +13,21 @@ order: 150
 -->
 
 完整版在 `docs/adr/0040-onboarding-coachmarks-and-hints.md`（Activity Bus / 状态 / 提示）与
-`docs/adr/0136-native-three-step-onboarding.md`（三步原生教程，取代 0040 的 coachmark 教程），改动前先读。
+`docs/adr/0136-native-three-step-onboarding.md`（三步原生教程，取代 0040 的 coachmark 教程）与
+`docs/adr/0229-story-onboarding.md`（故事线新手引导，2026-12 取代 0136 的三步教程；流程版本 v5），改动前先读。
 
 * **本地活动信号 `lib/activity.ts` 是闭集**：`ACTIVITY_KINDS` 列 kind、`ACTIVITY_PAYLOAD_KEYS` 列允许的
   字段（只有枚举与计数：**没有 id / gid / name / path / text / value**）。新增一种信号 = 加 union 分支 +
   进两张表 + `activity.test.ts` 加样本；**一个 action 一个发射点、只在成功之后发**，组件里不补第二枪。
   它不是遥测：不出网、不落盘；Prompt 22 映射遥测只许从这张表挑，且必须经同意态与后端白名单。
 * **教程状态只在 `store/onboardingStore.ts`**（`tavotto.onboarding`）：状态机 / 步骤 id / 提示记录 /
-  欢迎页出现过没有 / 演示图上的两处改动（图的 pt，不是 DOM 坐标）；不记 DOM、文案、路径、对象 id。
-  只有 `surface`（教程层此刻显示哪一屏）不持久化。改步骤内容升 `ONBOARDING_FLOW_VERSION`，
-  **不改 step id**（`lib/onboarding/stepIds.ts` 是持久化格式的一部分）。删步骤要在 `migratePersisted` 里把停在它上面的进行中 / 暂停用户落到新位置，并同步遥测枚举（前端 / `engine/telemetry.py` / 代理契约三处同源，代理把旧值登记进 `LEGACY_ENUM_VALUES` 继续收）；2026-09-30 取消 `welcome`、2026-10-19 换成三步教程（flow v3，ADR 0136）即照此办理——**升级后旧版留下的已完成 / 已跳过 / 进行中 / 暂停 / 未开始一律迁回新手态（`not_started`、`welcomeSeenAt` 清空、`hintSeen` 保留），把新教程自动看一次，只一次**（2026-10-21 用户裁决，ADR 0136 修订，覆盖此前「已完成 / 已跳过的不被打扰」；迁移纪元为 flow v4——被 v3 代码读过并写回的旧 blob 也要迁）；之后完成 / 跳过照常是终态。跳过是 `skipped`，绝不伪装 `completed`。**Windows 卸载后重装同样迁回新手态**（2026-10-21，ADR 0136 修订二）：NSIS 卸载器在非 `/UPDATE` 时写 `%APPDATA%\Tavotto\reinstall-marker`，启动后 `autoOpen.ts` 问 `GET /api/onboarding/reinstall`，为真则 `onboardingStore.resetToNewcomer()` 再 `POST …/ack` 删记号（读不删、处理完才 ack）；应用内更新不写记号、macOS / Linux 无此行为；看护 `reinstallMarker.test.tsx`、`tests/test_reinstall_marker.py`、`tests/test_nsis_template.py`。
-* **入口共用 `lib/onboarding/tutorial.ts`**（`tutorialEntry / runTutorialEntry / markDemoStep / finishTutorial /
-  skipTutorial / restartTutorial / leaveFromWelcome / resetHints`）：主页、全部项目、顶栏更多、命令面板、设置常规、画布空态。
-  **不许在入口里判状态**。三步教程（ADR 0136）**不打开项目、不发请求**：入口只改 onboardingStore 并打开教程层。
+  用户对新手引导做过选择没有（`welcomeSeenAt`）；不记 DOM、文案、路径、对象 id。v3 三步教程的演示改动 `demo`
+  随演示层删除（ADR 0229，旧 blob 里的这一项读时丢掉）。只有 `surface`（引导层显不显示：`none | story`）不持久化。改步骤内容升 `ONBOARDING_FLOW_VERSION`，
+  **不改 step id**（`lib/onboarding/stepIds.ts` 是持久化格式的一部分）。删步骤要在 `migratePersisted` 里把停在它上面的进行中 / 暂停用户落到新位置，并同步遥测枚举（前端 / `engine/telemetry.py` / 代理契约三处同源，代理把旧值登记进 `LEGACY_ENUM_VALUES` 继续收）；2026-09-30 取消 `welcome`、2026-10-19 换成三步教程（flow v3，ADR 0136）即照此办理——**升级后旧版留下的已完成 / 已跳过 / 进行中 / 暂停 / 未开始一律迁回新手态（`not_started`、`welcomeSeenAt` 清空、`hintSeen` 保留），把新教程自动看一次，只一次**（2026-10-21 用户裁决，ADR 0136 修订，覆盖此前「已完成 / 已跳过的不被打扰」；迁移纪元为 flow v4——被 v3 代码读过并写回的旧 blob 也要迁；2026-12 换成故事线新手引导，flow v5，ADR 0229，同样迁一次）；之后完成 / 跳过照常是终态。跳过是 `skipped`，绝不伪装 `completed`。**Windows 卸载后重装同样迁回新手态**（2026-10-21，ADR 0136 修订二）：NSIS 卸载器在非 `/UPDATE` 时写 `%APPDATA%\Tavotto\reinstall-marker`，启动后 `autoOpen.ts` 问 `GET /api/onboarding/reinstall`，为真则 `onboardingStore.resetToNewcomer()` 再 `POST …/ack` 删记号（读不删、处理完才 ack）；应用内更新不写记号、macOS / Linux 无此行为；看护 `reinstallMarker.test.tsx`、`tests/test_reinstall_marker.py`、`tests/test_nsis_template.py`。
+* **入口共用 `lib/onboarding/tutorial.ts`**（`tutorialEntry / runTutorialEntry / storyStationDone / leaveStory /
+  finishStory / resetHints`）：主页、全部项目、顶栏更多、命令面板、设置常规、画布空态、顶栏胶囊。
+  **不许在入口里判状态**。入口动作本身**不打开用户的项目、不发请求**：只改 onboardingStore 并打开引导层；接引擎的舞台
+  由引导自己经 `/api/onboarding-stage/*` 打开随包示例的独立副本（ADR 0229 §3a），不碰用户的项目、最近列表、默认项目与已有连接。
   示例项目（ADR 0039）是另一件事：`openSampleProject()` / `resetTutorial()`（「重置示例项目」）走
   `projectStore.adoptOpenedProject(status, { prepareDocument })`——与打开任何项目同一条认领链路；
   示例画布的 documentId **必须**是 `metadata.document_id`（T-106）；同一项目里再开不走认领；**onboarding 一个字段都不碰**。
@@ -45,19 +47,14 @@ order: 150
   脚本试试看」走 `openSampleProject()`：同一条认领链路打开
   示例项目，**onboarding 一个字段都不碰**、不记 `tutorial_started`——否则一次「看看示例」就把
   `completed` 改回 `active`，下次回主页又成了新手版。「重新开始教程」照旧在「全部项目」视图、帮助菜单、
-  命令面板、设置里。新手版的教程入口不依赖后端的教程资源（三步教程是内置演示），总是可用；只有老手版的
+  命令面板、设置里。新手版的教程入口不依赖后端的教程资源（引导的离线退路是随包快照），总是可用；只有老手版的
   示例按钮在资源坏了（`available: false`）时多说一句「请重新安装」，正常时不说「已内置」。
-* **三步教程是受控演示层，不是编辑器（2026-10-19，ADR 0136）**：图是 `lib/onboarding/demoFigure.json`
-  （开发期用真 matplotlib 量 `fig1_kinetics.py` 得来，严格同源对，看护 `tests/test_tutorial_demo_figure.py`）
-  画出的 SVG（`components/onboarding/DemoFigure`）；图例位移与标题字号记在 `onboardingStore.demo`，
-  **不进 documentStore、不写 override、不进撤销历史、不发后端、不写文件**。演示层的用例只证明演示层，
-  不替图内编辑作证。**每一步只在真实交互成功时完成**（`markDemoStep`）：卡片真的落进投放框（松手点或卡片
-  中心在框里，悬停 / 计时都不算）、图例离原位 ≥ `LEGEND_MIN_MOVE_PT`、提交的字号大于进入这一步时的字号；
-  「下一步」只挪指针（`onboardingStore.next` 在当前步骤没完成时是 no-op）。拖动在 pointercancel /
-  lostpointercapture / 失焦 / 缩放 / 切后台 / 卸载时作废、监听随卸载摘掉；键盘（空格 / 方向键 / 回车 / Esc）
-  是等价入口，**没有「直接使用示例」捷径**（第一步只教拖放）。卡片放进去之后先演 1.5 秒「渲染中」
-  （`RENDER_MS`，按时间走、不读任何作业），走完才 `markDemoStep('demo_import')`；渲染途中离开不补记完成，
-  减少动态效果时直接落到完成（`tween` 契约）。这段是有意的产品设计（ADR 0136 §2 修订），别当假进度删掉。
+* **故事线新手引导（2026-12，ADR 0229，取代 0136 的三步演示层）**：入口层 `components/onboarding/StoryHost.tsx`（只由
+  `App.tsx` 挂；试用页与 MCP 画布的入口闭包里没有它，看护 `embeddedNoTutorial.test.ts`、`story/storyEntry.test.ts`），
+  引导本身 `components/onboarding/story/`。开始 = 第一站点「继续」（`storyStationDone`，头一次记 `tutorial_started`）；
+  收尾主按钮 `finishStory(intent)` 记完成（`done` + `tutorial_completed`）并做真实的第一步，进引导前开着项目的走「回到〈项目名〉」
+  （`finishStory(null)`，项目原样开着）；「跳过，直接进入工作台」`leaveStory()`。三步教程的演示层（`demoFigure.json`、生成脚本
+  `gen_tutorial_demo_figure.py`、它的同源看护用例、Demo*Step / Tutorial* 组件）已删。
 * **按任务触发的提示 `layout_page_bounds`（P04，2026-10-20）**：第一次因第二张图进来而**进入多图排版**
   （`store/workspace.startWorkspaceModeSync` 发唯一一枪 `workspace.entered_layout`，无 payload；换文档 / 切画布 / 删光 / 启动恢复
   的切换不发，所以「启动时恢复到 layout」不触发）→ 一条非模态说明「白色纸面就是导出的
@@ -82,23 +79,24 @@ order: 150
   （e2e 默认把卡片记成学会了，否则它会在别的用例里冒出来；`e2eFlowVersion.test.ts` 看护）；⑦ 卡片与反馈卡同角：反馈卡在场让位，
   属性栏收起时抬到通知轨之上；⑧ `vendor/stageshow` 原样不改，唯一的本地改动是 `keys.tsx` 的键帽表用 `MOD` / `ALT`（升级按上游同名文件替换后重打这一处；出处、提交号与许可在 `THIRD_PARTY_NOTICES.md`），只许从 `components/hints/` 引用。**没有新增遥测。**
   看护：`lib/onboarding/hintCards.test.ts`、`components/hints/hintCard.test.tsx`、`e2e/hint-cards.spec.ts`。
-* **教程层的边界**：portal 到 `body`、`z-overlay`（对话框压在它上面），打开期间 `#root` 加 `inert`；层里的按键
+* **引导层的边界**（`StoryHost`）：portal 到 `body`、`z-overlay`（对话框压在它上面），打开期间 `#root` 加 `inert`；层里的按键
   不冒泡到 window（工作台快捷键不在看不见的画布上生效）；系统拖进来的文件拒收（`dropEffect = 'none'`，不读
-  `DataTransfer.files`）只说一句，主页的 `onNativeFileDrop` 在教程层开着时也不认（第二道闸）。新手态（没开始过、
-  `welcomeSeenAt` 空）且启动后停在主页才自己弹欢迎页，只一次——**不再看有没有自己的项目**（升级的老用户被迁回新手态后走同一条路径）；上次停在教程中途的接着那一步。
-  **`welcomeSeenAt` 只在用户做了选择时写**（开始教程 / 欢迎页「直接进入工作台」/ 关掉顶栏「新手教程」胶囊 `TutorialChip`），`openWelcome()` 只显示不写——关窗、退出应用不算选择（2026-10-30，ADR 0136 修订）；启动即进项目的新手态不弹整页，顶栏出 `TutorialChip`（看护 `tutorialChip.test.tsx`）。
+  `DataTransfer.files`）只说一句，主页的 `onNativeFileDrop` 在引导层开着时也不认（第二道闸）。**匿名统计询问开着时
+  （`telemetryStore.askOpen`）只铺底色、不挂引导、不进场、不抢焦点，表态之后才开始**；「有新版本」对话框本身让位于统计询问，
+  之后照常压在引导层上面（与旧教程层同一规则）。新手态（没开始过、`welcomeSeenAt` 空）且启动后停在主页才自己出现，只一次——
+  **不再看有没有自己的项目**（升级的老用户被迁回新手态后走同一条路径）；上次停在引导中途的再出现一次（从第一站重走，舞台副本不跨启动保留）。
+  **`welcomeSeenAt` 只在用户做了选择时写**（在第一站点「继续」/「跳过，直接进入工作台」/ 收尾 / 关掉顶栏「新手教程」胶囊 `TutorialChip`），`openStory()` 只显示不写——关窗、退出应用不算选择（2026-10-30，ADR 0136 修订，ADR 0229 沿用）；启动即进项目的新手态不弹整页，顶栏出 `TutorialChip`（看护 `tutorialChip.test.tsx`）。
   e2e 的 `noProject` 用例由 fixture 默认记成「欢迎页已出现过」，测教程的 spec `test.use({ firstRunWelcome: true })`。
 * **锚点是稳定的 `data-*`**：`data-onboarding-anchor="export | export-scope
   | tutorial-entry | help-tutorial | settings-tutorial"`、`data-object-id`、`data-card`、`data-rail`、
   `data-issue-row[data-issue-rule][data-issue-object]`、`data-multi-selection-context-bar`、
-  `data-element-svg`（+ manifest bbox）、新手教程的 `data-native-tutorial[data-surface]` / `data-tutorial-step` /
-  `data-tutorial-{begin,next,back,skip,file-card,drop-zone,use-sample,font-controls,size-increase,start-using,…}` /
-  `data-demo-{figure,legend,title}`、`data-world-transform`（`CanvasStage` 唯一的世界变换节点，
+  `data-element-svg`（+ manifest bbox）、新手引导的 `data-story-host` / `data-story-step` / `data-story-{next,leave,option,…}`、
+  `data-world-transform`（`CanvasStage` 唯一的世界变换节点，
   教程不用它，e2e 靠它量视口有没有被还原——`e2e/nav-audit.spec.ts`，2026-09-06 审计 T01）、
   `data-status-live`、`data-fast-edit-live`、`data-dialog[="<名字>"]`、`data-dialog-close`、
   `data-overlay-svg`、`data-inspector-panel`、`data-prop`。
   **aria-label / 文案 / class / ARIA role 都不能当选择器。**
-  改了教程这些属性要同步 `components/onboarding/nativeTutorial.test.tsx` 与 `e2e/tutorial.spec.ts`（`data-world-transform` 同步的是
+  改了引导这些属性要同步 `components/onboarding/storyHost.test.tsx`、`story/storyOnboarding.test.tsx` 与 `e2e/story-onboarding.spec.ts`（`data-world-transform` 同步的是
   `nav-audit.spec.ts`）。
 * **指代一个具体单例，就不许用「取第一个匹配」（issue #307）**：`querySelector` / `.first()`
   配一个不唯一的语义（role / class / 裸标签 / 本地化文案），赌的是「以后不会有人在它前面插一个
@@ -108,10 +106,10 @@ order: 150
   这一族的锚点：
   - **`data-dialog` = 共用对话框外壳**（`components/ui/Dialog.tsx` 的 `RD.Content`），
     `anchor` prop 给它一个名字（`data-dialog="export"` = 导出对话框）。`role="dialog"` 在这个
-    应用里有**五个**产出点（本组件、`canvas/QuickEdit.tsx`、`onboarding/NativeTutorial.tsx`、
+    应用里有**五个**产出点（本组件、`canvas/QuickEdit.tsx`、`onboarding/StoryHost.tsx`、
     `components/VersionDialog.tsx`、`playground/PlaygroundApp.tsx`），所以
     `querySelector('[role=dialog]')` 拿到的是「排在最前的那个」——旧的 coachmark 教程 e2e 被迫
-    写成 `:not([data-onboarding-coachmark])` 就是撞过的证据（新手教程认 `data-native-tutorial`）。
+    写成 `:not([data-onboarding-coachmark])` 就是撞过的证据（新手引导认 `data-story-host`）。
   - **`data-dialog-close` = 对话框右上角的关闭按钮**（同一个文件的 `RD.Close`）。
     它的 `aria-label` 是 `actions.close` 的译文，换语言就选不中。
   - **`data-overlay-svg` = 画布覆盖层 SVG**（`canvas/OverlaySvg.tsx`）：选中描示、参考线、
@@ -152,12 +150,9 @@ order: 150
   填好了字，那种「带着内容整个插入」的活动区各家 AT 很可能一声不吭。可见的那一份在
   `WorkspaceContextBar`，锚点 `data-fast-edit-added-note`，**不带 role**：一条提示不播两遍。
 * 看护：`onboardingStore.test.ts` / `activity.test.ts` / `selectionStore.test.ts` /
-  `lib/onboarding/{tutorial,hints,demoFigure}.test.ts` / `components/onboarding/nativeTutorial.test.tsx` /
+  `lib/onboarding/{tutorial,hints}.test.ts` / `components/onboarding/storyHost.test.tsx` / `story/*.test.ts(x)` /
   `components/home/HomeView.test.tsx`（两版判据、示例入口不改状态、教程入口不依赖资源）/ `e2e/home.spec.ts` /
-  `e2e/tutorial.spec.ts`（从欢迎页真实拖放走完 / 教程期间没有运行·渲染·准备·打开项目的请求 / 外部 .py 拒收 /
-  刷新恢复 + 键盘 / 跳过 / v2 老用户迁移 / 小窗口 + reduced-motion / axe；chromium 与 webkit 两腿）/
-  `tests/test_tutorial_demo_figure.py`。jsdom 里所有盒子都是 0×0：教程层的用例要给舞台尺寸与目标的
-  `getBoundingClientRect` 假值。
+  `e2e/story-onboarding.spec.ts`（首启自动出现与跳过、v4 老用户迁移、数据路走到收尾并做真实第一步、接引擎的精修、1024×680 + reduced-motion 的布局、axe）。jsdom 里所有盒子都是 0×0：依赖布局的判据放 e2e。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 

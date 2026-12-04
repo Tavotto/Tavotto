@@ -16,5 +16,8 @@ export const STAGE_RECOMMENDED = STAGE_CANDIDATES[0]?.title_code ?? null
 /** 那份数据的文件名 */
 export const STAGE_TABLE = D.table
 
+/** 脚本路那份示例脚本的文件名：随包模板 `resources/onboarding_stage/script/fig1_kinetics.py`，与引擎 `onboardingstage.PREWARM_FIGURE['script']` 同名 */
+export const STAGE_SCRIPT = 'fig1_kinetics.py'
+
 /** 精修一站的两种「名称 (单位)」写法：与抓取脚本 `web/scripts/onboarding-stage-capture-story.cjs` 的 LABELS 同序（E1 / E2） */
 export const STAGE_YLABELS = ['Conversion (–)', 'Conversion α (–)'] as const

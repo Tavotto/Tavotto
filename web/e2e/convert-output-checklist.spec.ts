@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { expect, test } from './fixtures'
+import { COMPLETED_ONBOARDING, expect, test } from './fixtures'
 
 // 真实界面 + 真实应用进程；转换会话与采用在 HTTP 边界上给确定的响应（与 convert-reference-retry 同口径：
 // 模型运行与后端判定由 tests/test_convert_missing_outputs.py、test_convert_output_content.py 用真 worker 钉）。
@@ -37,10 +37,9 @@ test(
         ),
       },
     })
-    await page.addInitScript(() => localStorage.setItem('tavotto.onboarding', JSON.stringify({
-      status: 'completed', currentStep: null, completedSteps: [], skippedSteps: [], hintSeen: {},
-      startedAt: 1, completedAt: 2, tutorialProjectId: null, tutorialDocumentId: null, pausedBy: null,
-    })))
+    // 老手（新手引导走完过）：完整、合法的一格（带 schemaVersion 与当前流程版本，取 fixtures 的常量）。
+    // 以前这格缺 schemaVersion，读回来是「新手态」，用例靠点掉首启欢迎页才走得下去（ADR 0229 换成新引导后点不到了）
+    await page.addInitScript((blob) => localStorage.setItem('tavotto.onboarding', blob), COMPLETED_ONBOARDING)
     await page.route('**/api/ai/capabilities*', async (route) => {
       const real = await (await route.fetch()).json()
       const agent = {
@@ -82,8 +81,7 @@ test(
       await zone.dispatchEvent('drop', { dataTransfer: dt })
       const card = page.locator('[data-foreign-card="r"]')
       await expect(card).toBeVisible()
-      await page.getByRole('button', { name: '直接进入工作台', exact: true }).click()
-      await card.locator('[data-foreign-start]').click()
+        await card.locator('[data-foreign-start]').click()
 
       const list = card.locator('[data-convert-files]')
       await expect(list).toBeVisible({ timeout: 30_000 })

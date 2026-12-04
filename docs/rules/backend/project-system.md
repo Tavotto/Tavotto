@@ -146,7 +146,7 @@ order: 220
   不得再从仓库根 `examples/` 读文件。
 - **新手引导的示例副本（ADR 0229，2026-12-02）**：模板在包内 `tavotto/resources/onboarding_stage/<模板>/`
   （闭集 `engine/onboardingstage.TEMPLATES`，经 `resource_root()`，同教程的纪律），副本在
-  `<data_dir>/onboarding_stage/<模板>-<短 id>/kinetics/`——**每个舞台实例一份**（几个引导窗口 / 标签页各用各的，
+  `<data_dir>/onb/<短 id>/kinetics/`（每一段都短：Windows 没开长路径时一条路径最多 259 字符，开副本前按真实根目录量最深那条，超限回 `stage_path_too_long`、前端退回离线；旧名 `onboarding_stage/` 下的残留清扫照样认）——**每个舞台实例一份**（几个引导窗口 / 标签页各用各的，
   2026-12-03 起；之前是固定位置、开一份关掉其它的，别的窗口的 close 会关掉正在用的副本）。短 id 由后端在 open 时
   生成（`new_token()`）并随回包返回，前端只原样带回来关自己那份；**请求里的字符串只用来查进程内登记表 `_STAGE_COPIES`、
   从不拼路径**，查不到当已关、静默成功。副本照常经 `open_project()` 打开，但 `_open_project` 按 `is_stage_path()` 判为 ephemeral：

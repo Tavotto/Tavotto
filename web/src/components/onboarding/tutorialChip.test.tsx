@@ -50,7 +50,7 @@ describe('TutorialChip', () => {
     await mount()
     await click('[data-tutorial-chip-open]')
     expect(ob().status).toBe('active')
-    expect(ob().surface).toBe('tutorial')
+    expect(ob().surface).toBe('story')
     expect(ob().welcomeSeenAt).toBeTypeOf('number')
     expect(chip()).toBeNull()
   })
@@ -72,7 +72,7 @@ describe('TutorialChip', () => {
       await act(async () => useOnboardingStore.setState({ welcomeSeenAt: null, status }))
       expect(chip(), status).toBeNull()
     }
-    await act(async () => useOnboardingStore.setState({ status: 'not_started', surface: 'welcome' }))
+    await act(async () => useOnboardingStore.setState({ status: 'not_started', surface: 'story' }))
     expect(chip()).toBeNull()
   })
 })

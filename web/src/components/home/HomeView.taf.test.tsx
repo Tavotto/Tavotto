@@ -159,6 +159,19 @@ describe('开关开着', () => {
     await act(async () => {})
     expect(useUiStore.getState().leftTab).toBe('assets')
   })
+
+  it('新手引导数据路收尾交过来「选择数据文件夹」（ADR 0229）：同一条入口选文件夹、按整个文件夹打开，进项目后要求打开第一张表', async () => {
+    const enter = vi.spyOn(useDataFigureStore.getState(), 'enter')
+    useOnboardingStore.getState().requestFirstStep('data')
+    await mount('completed', true)
+    await act(async () => {})
+    await act(async () => {})
+    expect(desktop.pickDirectory).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledWith('/Users/me/data-folder', false, { entry: 'folder' })
+    expect(enter).toHaveBeenCalledWith({ openFirst: true })
+    expect(useOnboardingStore.getState().firstStep).toBeNull()
+    enter.mockRestore()
+  })
 })
 
 describe('开关怎么拿：不闪、不阻塞', () => {

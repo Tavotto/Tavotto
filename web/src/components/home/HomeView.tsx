@@ -95,6 +95,7 @@ export function HomeView({
   openPath,
   onShowAll,
   onOpenData,
+  onOpenDataFirstTable,
 }: {
   variant: HomeVariant
   error: string | null
@@ -104,6 +105,8 @@ export function HomeView({
   onShowAll: () => void
   /** 左卡「只有数据，还没有图」：选一个数据文件夹并进数据页（只在实验开关开着时画这张卡） */
   onOpenData?: () => void
+  /** 同一条入口、进项目后直接打开第一张表：新手引导数据路收尾「选择数据文件夹」用（ADR 0229） */
+  onOpenDataFirstTable?: () => void
 }) {
   const { t } = useTranslation('project')
   const importer = useScriptImport(openPath)
@@ -116,6 +119,18 @@ export function HomeView({
     void useTafFlagStore.getState().refresh()
   }, [])
   const hasRecent = useProjectStore((s) => s.recent.some((r) => r.exists))
+  // 新手引导收尾交过来的真实第一步（ADR 0229）：取走即清，照主页自己的入口做——数据路选数据文件夹并打开第一张表，
+  // 脚本路「导入我的脚本」。引导层还盖着时不动（收尾那一拍先收起引导层再交过来，这里等它收起）。从「全部项目」视图进的引导，
+  // 收尾时 `ProjectPicker` 先切回主页再由这里接走；过了时效（`FIRST_STEP_TTL_MS`）才取到的照样丢掉，不突然弹选择器
+  const firstStep = useOnboardingStore((s) => s.firstStep)
+  const storyOpen = useOnboardingStore((s) => s.surface !== 'none')
+  useEffect(() => {
+    if (!firstStep || storyOpen || switching) return
+    const step = useOnboardingStore.getState().takeFirstStep()
+    if (step === 'data' && onOpenDataFirstTable) onOpenDataFirstTable()
+    else if (step) importer.start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- importer / 回调每次渲染新建；只按「有一步待做」触发
+  }, [firstStep, storyOpen, switching])
 
   // 整页都收拖放（两版都画着拖放区）；只认带文件的拖动
   const dropHandlers = {

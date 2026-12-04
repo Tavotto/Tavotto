@@ -923,7 +923,6 @@
   "tests/test_transform_vectors.py": 0.01,
   "tests/test_ts_const_reader.py": 0.3,
   "tests/test_tutorial.py": 7.71,
-  "tests/test_tutorial_demo_figure.py": 0.33,
   "tests/test_typography_families.py": 0.36,
   "tests/test_ui_terminology.py": 0.31,
   "tests/test_undo_tick_labels_and_arrow_paint.py": 258.23,
