@@ -1717,7 +1717,9 @@
           "detail_network": "Network facts (proxy, name resolution, time zone)",
           "detail_source": "Script source and dependency declaration files (you ticked this)",
           "detail_crash_reports": "System crash reports (you ticked this)",
-          "detail_corrupt_sessions": "Contents of corrupted session copies (you ticked this)"
+          "detail_corrupt_sessions": "Contents of corrupted session copies (you ticked this)",
+          "detail_prepare_log": "Conversation with the AI and preparation script (you ticked this)",
+          "detail_data_files": "Data file (you ticked this; kept long term, used only to reproduce the problem and for internal testing)"
         },
         "notIncluded": "Not included by default: your script files, data files, or the anonymous-statistics identifier. Errors and logs may mention folder names, file names and output printed by your script, and if you used AI repair, the parts of your script it read.",
         "save": "Save this bundle",
@@ -1804,11 +1806,14 @@
         "extra": {
           "source": "Script source",
           "crash_reports": "System crash reports",
-          "corrupt_sessions": "Contents of corrupted session copies"
+          "corrupt_sessions": "Contents of corrupted session copies",
+          "prepare_log": "Conversation with the AI and preparation script",
+          "data_files": "Data file"
         },
         "extraHint": {
           "crash_reports": "A Windows crash dump is a memory snapshot and may hold file contents and paths; it cannot be redacted.",
-          "corrupt_sessions": "Only names and sizes by default; tick to attach contents."
+          "corrupt_sessions": "Only names and sizes by default; tick to attach contents.",
+          "data_files": "The attached data file will be kept by the maintainer long term and used only to reproduce the problem and for internal testing. It will not be made public or sent to any AI service; you may write in to ask for its deletion."
         },
         "filesTitle": "Files in the bundle ({{count}})",
         "truncated": "The bundle was over the size limit, so these were cut short (lowest priority first): {{kinds}}.",
@@ -1829,7 +1834,9 @@
           "network": "network",
           "source": "script source",
           "crash_reports": "crash reports",
-          "corrupt_sessions": "corrupted copies"
+          "corrupt_sessions": "corrupted copies",
+          "prepare_log": "conversation and script",
+          "data_files": "data file"
         },
         "optionsLost": "The extras were too large, so they could not be attached this time.",
         "sentenceExtras": "Includes errors, logs (may include output printed by your script) and the extras you tick",
@@ -1842,7 +1849,8 @@
           "rowHint": "For a direct conversation, add us on WeCom (shown in Chinese only)."
         },
         "attachmentTitle": "Diagnostics bundle attached",
-        "notePlaceholder": "What happened? Please leave out names, emails, paths and data."
+        "notePlaceholder": "What happened? Please leave out names, emails, paths and data.",
+        "dataFilesTooLarge": "The file is larger than 32 MB and cannot be attached."
       }
     },
     "export": {

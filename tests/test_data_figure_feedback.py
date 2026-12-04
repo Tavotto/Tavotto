@@ -287,7 +287,7 @@ def test_reason_codes_that_are_not_stable_code_shapes_become_other():
 def test_entry_kinds_priority_and_schema_are_registered():
     assert diagsend.ENTRY_KINDS["detail-data-figure.json"] == "detail_data_figure"
     assert "data_figure" in diagdetail.PRIORITY and "data_figure" in diagdetail.SHARE
-    assert diagnostics.BUNDLE_SCHEMA_VERSION == 20
+    assert diagnostics.BUNDLE_SCHEMA_VERSION == 21
 
 
 def test_capabilities_report_the_switch_and_default_is_off(feedback_on, monkeypatch):

@@ -450,7 +450,7 @@ Offering the option uploads nothing; sending does:
   the bundle itself is sent.
 * **You see what you send.** The dialog lists the kinds of content in the bundle, each
   file with its size, and lets you save the exact file that would be uploaded and read
-  it first. Figures, project files and data files are not part of the bundle.
+  it first. Figures and project files are not part of the bundle; a data file is attached only if you tick *data file* (see "Five extras" below).
 * **What the sent bundle contains (more than the export).** So that maintainers can
   diagnose in depth, the *sent* bundle (not the exported one, which is unchanged) adds
   a set of extra files (`detail-…` / `optional-…`): error messages with full stack traces (engine, render process,
@@ -480,7 +480,7 @@ Offering the option uploads nothing; sending does:
   figures are **not** removed from these files. Your home directory is written as `~`,
   your system user name as `<user>`, and credentials, cookies, nonces, API keys,
   tokens and proxy passwords are removed from every one of them.
-* **Three extras, off by default and never remembered.** The dialog has three
+* **Five extras, off by default and never remembered.** The dialog has three
   checkboxes that start unticked every time it opens: *script source* (the scripts
   registered in the open project, the scripts of recent test runs and of recent "generate editable
   version" conversions — including R and MATLAB scripts — and the unadopted candidate script such
@@ -494,11 +494,27 @@ Offering the option uploads nothing; sending does:
   paths of files that were open and **cannot be redacted** — they are attached as they
   are, whole files only, newest first, within a size share) and *contents of corrupted session copies* (otherwise only their
   names and sizes). Changing a checkbox rebuilds the bundle.
+  Two more checkboxes exist **only when the dialog is opened from the data page's *Report a plotting problem*
+  button for a particular table** (and only while the data-to-figure feedback setting `ai.data_figure.feedback`,
+  off by default, is on); a dialog opened from Settings, the feedback card, *Contact the maker* or anywhere else
+  does not have them. They also start unticked every time, are never remembered and are **not** covered by *select
+  all*: *conversation with the AI and preparation script* (the conversation held with the AI while it prepared that
+  table — your words, the AI's words, the steps and the outcome — and the preparation script as written; your home
+  folder, user name and secrets are removed, but **this is best effort and does not guarantee that cell values or
+  things you wrote are removed**; offered only while that conversation is still in memory, and always deleted after
+  30 days like the rest of the report) and *data file* (the data file of **that one table only**, never of the other
+  tables the app remembers: attached **byte for byte, with nothing redacted or removed**, as a whole file, never cut
+  in half; for a merged plot, every table that took part; for a table the AI prepared, the original source file you
+  chose, not the prepared table). It is offered only if the file is a plain file inside the project folder that has
+  not been changed since it was read and is **at most 32 MB in total** — otherwise the checkbox is greyed out and says
+  so. Inside the bundle it is named `table-1`, `table-2`, … with a neutral extension, and the bundle does not record
+  the original file name, path or sheet name. Tavotto only reads the file: it is never modified, moved or copied
+  into your project, and the data file is not part of anonymous usage statistics and is never sent to an AI service.
 * **A limit of automatic redaction.** Passwords or tokens that appear in logs without anything
   that marks them as secrets cannot be recognised automatically. Before sending you can
   expand the dialog to see the list of files, or save the exact bundle to your computer and read it.
 * **Size limit.** The upload limit is 64 MiB (it was 10 MiB before 2026-10-13). When the bundle is larger, content is
-  cut in a fixed order — the three extras first, then the default categories from the
+  cut in a fixed order — the extras first (a data file is dropped as a whole, never cut to half), then the default categories from the
   last — and the dialog and the bundle's manifest say what was cut. The core files are
   never cut; if they alone are too large the bundle is not uploaded and you can save it.
 * **What is transmitted.** The bundle itself, plus: the problem type you choose,
@@ -555,9 +571,15 @@ Offering the option uploads nothing; sending does:
   and then deletes it; the retention period is a server setting and this document
   is updated if it changes. Reports are not publicly readable; only maintainers
   with administrative access to the service can read or download them.
+  **The one exception is a data file you chose to attach** (the *data file* checkbox
+  above): the maintainers keep a separate private copy of it long term, only to
+  reproduce the problem and for internal testing. It is never made public and never
+  sent to any AI service; everything else in the report is still deleted after 30 days.
 * **Deletion.** Reports are deleted automatically after 30 days. To have a report
   removed earlier, open an issue on the public issue tracker quoting the report ID
-  (without attaching anything else) and a maintainer will delete it.
+  (without attaching anything else) and a maintainer will delete it. To have a data
+  file you attached deleted, quote the same report ID in the same way: the maintainers
+  will delete the private copy together with the report.
 * **Failure.** If you are offline, the service is unavailable or the bundle is
   larger than the limit (64 MiB by default), nothing is cut down or retried behind
   your back: you can export the bundle and keep or send it yourself.

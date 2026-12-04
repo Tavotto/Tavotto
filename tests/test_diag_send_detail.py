@@ -219,11 +219,19 @@ class TestOptions:
             "source": False,
             "crash_reports": False,
             "corrupt_sessions": False,
+            "prepare_log": False,
+            "data_files": False,
         }
         for bad in ("true", 1, "1", [True], {"x": 1}, 0.5):
             assert diagdetail.parse_options({"source": bad}).source is False
         got = diagdetail.parse_options({"source": True, "crash_reports": True, "junk": True})
-        assert got.as_dict() == {"source": True, "crash_reports": True, "corrupt_sessions": False}
+        assert got.as_dict() == {
+            "source": True,
+            "crash_reports": True,
+            "corrupt_sessions": False,
+            "prepare_log": False,
+            "data_files": False,
+        }
 
     def test_prepare_never_remembers_a_previous_choice(self, client, world):
         _prep, z1 = _prepare(client, source=True)
@@ -234,6 +242,8 @@ class TestOptions:
             "source": False,
             "crash_reports": False,
             "corrupt_sessions": False,
+            "prepare_log": False,
+            "data_files": False,
         }
         assert prep2["options"] == manifest["detail_options"]
 
@@ -254,7 +264,13 @@ class TestOptions:
             "/api/diagnostics/send/prepare?options=source,crash_reports,bogus", json=body
         )
         got = r.get_json()["options"]
-        assert got == {"source": True, "crash_reports": True, "corrupt_sessions": False}
+        assert got == {
+            "source": True,
+            "crash_reports": True,
+            "corrupt_sessions": False,
+            "prepare_log": False,
+            "data_files": False,
+        }
         assert (
             diagdetail.options_from_query(None) == {} and diagdetail.options_from_query("x,y") == {}
         )
@@ -296,7 +312,7 @@ class TestDefaultContents:
         # 勾选项没勾：没有 optional 内容
         assert not [n for n in names if n.startswith("optional-")]
         manifest = json.loads(z.read("manifest.json"))
-        assert manifest["schema_version"] == diagnostics.BUNDLE_SCHEMA_VERSION == 20
+        assert manifest["schema_version"] == diagnostics.BUNDLE_SCHEMA_VERSION == 21
         assert manifest["contains_detail"] is True
         assert manifest["truncated"] == []
         listed = {f["path"]: f["bytes"] for f in manifest["detail_files"]}
@@ -2124,11 +2140,19 @@ class TestDeclarationsMatchTheFinalContents:
     def test_options_are_true_only_for_attachments_actually_present(self, client, world):
         _prep, z = _prepare(client, source=True, crash_reports=True)
         m = json.loads(z.read("manifest.json"))["detail_options"]
-        assert m == {"source": True, "crash_reports": True, "corrupt_sessions": False}
+        assert m == {
+            "source": True,
+            "crash_reports": True,
+            "corrupt_sessions": False,
+            "prepare_log": False,
+            "data_files": False,
+        }
         assert diagdetail.options_of([]) == {
             "source": False,
             "crash_reports": False,
             "corrupt_sessions": False,
+            "prepare_log": False,
+            "data_files": False,
         }
 
 
@@ -3342,8 +3366,13 @@ class TestWorstCasePrepare:
 class TestStoredBudget:
     def test_constants(self):
         assert diagsend.STORED_BUDGET_BYTES == 128 * 1024 * 1024
-        # 最坏情况下各类份额之和仍小于截断预算：fit 不会因为份额而反复重建
-        assert sum(diagdetail.SHARE.values()) < diagsend.MAX_BYTES - diagdetail.FIT_SLACK
+        # 最坏情况下各类份额之和仍小于截断预算：fit 不会因为份额而反复重建。
+        # 只能整份取舍的类别（数据文件，32 MiB）不在这个和里：它超预算时 `fit` 一步整类移除（一次重建），不参与按比例缩小的循环；
+        # 但它自己的份额必须放得进预算（单独一个数据文件附件不会因为份额被丢成半套）
+        budget = diagsend.MAX_BYTES - diagdetail.FIT_SLACK
+        shrinkable = sum(v for k, v in diagdetail.SHARE.items() if k not in diagdetail.WHOLE_KINDS)
+        assert shrinkable < budget
+        assert all(diagdetail.SHARE[k] < budget for k in diagdetail.WHOLE_KINDS)
         assert 0 < diagdetail.FIT_MAX_REBUILDS <= 24
 
     def test_three_projects_over_budget_reclaims_the_longest_idle_one(self, client, monkeypatch):
@@ -3431,6 +3460,8 @@ class TestExportPathUnchanged:
                 "source": False,
                 "crash_reports": False,
                 "corrupt_sessions": False,
+                "prepare_log": False,
+                "data_files": False,
             }
             blob = _blob(z)
             for canary in (SRC_CANARY, "My Paper Title", "console failure", "CRASH_CANARY_BODY"):

@@ -114,6 +114,35 @@ def _read_regular_nofollow(
     return data
 
 
+def read_regular_nofollow(
+    path: str, size: int | None = None, max_bytes: int | None = None
+) -> bytes:
+    """`_read_regular_nofollow` 的公开入口（反馈包的数据文件附件由 `app` 注入给 `datafigattach`，ADR 0231 二期）。"""
+    return _read_regular_nofollow(path, size, max_bytes)
+
+
+def attach_prepare_source(sid: str, scope: str, root: Path):
+    """反馈包的「与 AI 的对话和整理脚本」：整理会话还在内存里（本项目、对话记录取得到）才有；返回 `(有没有, 取对话与脚本的函数)`。
+    脚本取不到（被改 / 换成链接 / 状态不对）就只带对话记录。"""
+    try:
+        ps.SESSIONS.transcript(sid, scope)
+    except Exception:  # noqa: BLE001 — 不在 / 别的项目 / 已过期：选项不出现
+        return False, None
+
+    def load() -> dict | None:
+        try:
+            talk = ps.SESSIONS.transcript(sid, scope)
+        except Exception:  # noqa: BLE001
+            return None
+        try:
+            script = read_script(sid, scope, root)
+        except Exception:  # noqa: BLE001
+            script = None
+        return {"transcript": talk, "script": script}
+
+    return True, load
+
+
 def _verified_adopted_table(
     root: Path, rec: dict, max_bytes: int | None = None
 ) -> tuple[Path, bytes]:

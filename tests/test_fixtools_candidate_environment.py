@@ -931,7 +931,7 @@ def test_bundle_schema_is_the_same_number_on_all_four_sides():
         ).group(1)
     )
     golden = json.loads((REPO / "tests/golden/diag_shell_report.json").read_text(encoding="utf-8"))
-    assert py == ts == rs == golden["schema_version"] == golden["manifest"]["schema_version"] == 20
+    assert py == ts == rs == golden["schema_version"] == golden["manifest"]["schema_version"] == 21
 
 
 def test_the_golden_zip_manifest_carries_the_same_schema_and_a_valid_crc():
