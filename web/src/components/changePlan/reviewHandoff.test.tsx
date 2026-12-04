@@ -684,4 +684,22 @@ describe('排版审阅：按图拆开交给 Agent（ADR 0206 修订 2026-12-04�
     expect(q('[data-change-plan-batch-pager]')).toBeNull()
     expect(document.body.querySelectorAll('[data-change-plan-note-card]').length).toBe(1)
   })
+
+  it('选了批里的一张图：只画这张图的卡（单张画法），不成组、不带别的图的卡与「全部应用」', async () => {
+    const mk = (k: string, panelId: string): PlanEntry =>
+      entry({ key: k, panelId, fileId: `f_${panelId}`, source: { fileId: `f_${panelId}`, script: 'fig.py' }, plan: { ...PLAN, id: k }, request: { share_id: 'sh_1', numbers: {}, batch: 'b2' } })
+    act(() => useChangePlanStore.setState({ entries: { k1: mk('k1', 'p1'), k2: mk('k2', 'p2') }, order: ['k1', 'k2'], dialogKey: null }))
+    // 转录按 p2 过滤后只剩 k2（usePanelPlanEntries）：第一张 k1 不在，这张也得画出来
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <ChangePlanTurn entry={cps().entries.k2} latest={false} panelId="p2" />
+        </TooltipProvider>,
+      ),
+    )
+    expect(q('[data-change-plan-batch-group]')).toBeNull()
+    expect(q('[data-change-plan-batch-apply]')).toBeNull()
+    expect(q('[data-change-plan-turn="k2"]')).not.toBeNull()
+    expect(document.body.querySelectorAll('[data-change-plan-card]').length).toBe(1)
+  })
 })

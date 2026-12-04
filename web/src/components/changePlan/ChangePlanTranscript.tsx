@@ -55,7 +55,16 @@ export function useLatestReadyKey(mine: PlanEntry[], panelId: string): string | 
 /** 提问里提到期刊 / 投稿 / 标准 / 规范：回答之后顺手给「选期刊」 */
 const JOURNAL_ASK = /期刊|投稿|标准|规范|journal/i
 
-export function ChangePlanTurn({ entry, latest }: { entry: PlanEntry; latest: boolean }) {
+export function ChangePlanTurn({
+  entry,
+  latest,
+  panelId,
+}: {
+  entry: PlanEntry
+  latest: boolean
+  /** 助手此刻在看哪张图（与 `usePanelPlanEntries` 同一个）：选了图时只列这张图的卡，批里别的图不在——不成组，这张卡照单张画 */
+  panelId?: string
+}) {
   // 「改脚本做剩下的」的脚本方案卡：同一条指令只画一次用户气泡——前一张卡还显示着它就不再画（前一张已收成一行灰字则由这张画）
   const prevShowsBubble = useChangePlanStore((s) => {
     const prev = entry.followsKey ? s.entries[entry.followsKey] : undefined
@@ -64,8 +73,9 @@ export function ChangePlanTurn({ entry, latest }: { entry: PlanEntry; latest: bo
   const noJournal = useDocumentStore((s) => !s.doc.profile?.journalRef)
   // 审阅来源的脚本方案卡接在原审阅卡后面：那几条意见已经在上面的审阅意见卡里，不再画第二张
   const prevExists = useChangePlanStore((s) => !!entry.followsKey && !!s.entries[entry.followsKey])
-  // 排版审阅按图拆出来的一批卡：整批画成一组（由这一批第一张卡画，其余不单画）
-  const batch = entry.request.batch
+  // 排版审阅按图拆出来的一批卡：没选图（排版里）时整批画成一组（由这一批第一张卡画，其余不单画）；
+  // 选了其中一张图时转录只列这张图的卡，照单张画（否则第一张不归这张图时整组都不画，或把别的图的卡和应用按钮也画进来）
+  const batch = panelId ? undefined : entry.request.batch
   const batchKeys = useChangePlanStore((s) => (batch ? s.order.filter((k) => s.entries[k]?.request.batch === batch).join('\n') : ''))
   const keys = useMemo(() => (batchKeys ? batchKeys.split('\n') : []), [batchKeys])
   // 建议待办卡自动续出来的脚本方案卡：生成中 / 已应用 / 要回答数据变化都由那张建议卡说话；失败 / 越界 / 图已改过时才露面（走现有的卡）
@@ -142,7 +152,7 @@ export function ChangePlanTranscript({ panelId }: { panelId: string }) {
   return (
     <>
       {mine.map((e) => (
-        <ChangePlanTurn key={e.key} entry={e} latest={e.key === latest} />
+        <ChangePlanTurn key={e.key} entry={e} latest={e.key === latest} panelId={panelId} />
       ))}
     </>
   )
