@@ -13,7 +13,9 @@ import json
 import pytest
 
 from tavotto.engine import (
+    ai_data_prepare_figure as pf,
     ai_data_prepare_session as ps,
+    ai_data_propose as propose,
     config,
     datafigattach as A,
 )
@@ -68,6 +70,21 @@ def _cancel(client, monkeypatch):
     return out["sid"]
 
 
+def _resolve(figs, scope, ctx, *, keep_bytes):
+    """与 `app.py` 备包处同一组注入。"""
+    return A.resolve(
+        str(figs.resolve()),
+        figs,
+        scope,
+        propose.attach_context_sig(ctx),
+        keep_bytes=keep_bytes,
+        read_file=pf.read_regular_nofollow,
+        prepare_probe=pf.attach_prepare_source,
+        failed_sid=propose.attach_failed_prepare_sid(ctx),
+        failed_probe=pf.attach_failed_prepare_source,
+    )
+
+
 def _ctx(sid):
     return {"folder": "data", "prepared": sid}
 
@@ -116,8 +133,8 @@ def test_another_projects_session_offers_nothing(on, monkeypatch, tmp_path):
     sid = _fail(client, monkeypatch)
     A_scope = next(iter(ps.SESSIONS._by_id.values())).scope
     ctx = _ctx(sid)
-    assert A.resolve(str(figs.resolve()), figs, A_scope, ctx, keep_bytes=False).prepare_log
-    other = A.resolve(str(figs.resolve()), figs, "some-other-project-id", ctx, keep_bytes=True)
+    assert _resolve(figs, A_scope, ctx, keep_bytes=False).prepare_log
+    other = _resolve(figs, "some-other-project-id", ctx, keep_bytes=True)
     assert other.prepare_log is False and other.load_prepare is None and other.files == []
     assert other.data_files == A.STATUS_NONE
 

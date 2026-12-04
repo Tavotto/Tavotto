@@ -274,17 +274,17 @@ export function writeRuntimeNamedProject(dir: string): void {
 }
 
 /**
- * 新手教程的欢迎页（ADR 0136）在「新手态、欢迎页没出现过、停在主页」时会自己盖上来——
- * `noProject` 启动的用例每一条都是这个形状。默认替它们记成「欢迎页已经出现过」（只在
+ * 新手引导（ADR 0229；之前是三步教程的欢迎页，ADR 0136）在「新手态、还没做过选择、停在主页」时会自己整屏盖上来——
+ * `noProject` 启动的用例每一条都是这个形状。默认替它们记成「做过选择了」（只在
  * `tavotto.onboarding` 那一格还不存在时写，用例自己摆的、应用后来写的都不覆盖），
- * 测欢迎页 / 教程的用例 `test.use({ firstRunWelcome: true })` 要回真实的首次启动。
+ * 测引导本身的用例 `test.use({ firstRunWelcome: true })` 要回真实的首次启动。自己摆一格的用例用下面的常量，别手写。
  */
 /**
  * 当前教程纪元，必须等于 `web/src/store/onboardingStore.ts` 的 `ONBOARDING_FLOW_VERSION`
  * （e2e 的 Node 侧不引应用源码；`src/lib/onboarding/e2eFlowVersion.test.ts` 看护两者相等）。
  * 低于它的预置状态会被迁回新手态——要测旧版迁移的用例才写旧值。
  */
-export const ONBOARDING_FLOW_VERSION = 4
+export const ONBOARDING_FLOW_VERSION = 5
 
 /**
  * 动画卡提示（ADR 0177）的种类，必须等于 `web/src/lib/onboarding/hints.ts` 的 `CARD_HINTS`
@@ -294,6 +294,27 @@ export const ONBOARDING_FLOW_VERSION = 4
  */
 export const CARD_HINTS = ['fit_canvas', 'edge_crop', 'ruler_guides', 'shift_axis', 'no_snap', 'arrow_nudge', 'shift_rotate', 'dblclick_text', 'shift_draw', 'space_pan', 'shift_multi', 'shortcut_help', 'quick_layout'] as const
 const CARDS_LEARNED = Object.fromEntries(CARD_HINTS.map((k) => [k, { shows: 0, lastAt: 0, done: true }]))
+
+/**
+ * 老手的一格：新手引导走完过（`completed`），主页是老手版、不会自动出现引导。要「老手版主页」的用例直接用它，
+ * 不要自己手写一格（缺 `schemaVersion` / 旧 `flowVersion` 的一格会被读成新手态，引导盖住页面）
+ */
+export const COMPLETED_ONBOARDING = JSON.stringify({
+  schemaVersion: 1,
+  flowVersion: ONBOARDING_FLOW_VERSION,
+  status: 'completed',
+  currentStep: null,
+  completedSteps: [],
+  skippedSteps: [],
+  hintSeen: {},
+  hintStats: CARDS_LEARNED,
+  startedAt: 1,
+  completedAt: 2,
+  tutorialProjectId: null,
+  tutorialDocumentId: null,
+  pausedBy: null,
+  welcomeSeenAt: 1,
+})
 
 const WELCOME_SEEN = JSON.stringify({
   schemaVersion: 1,

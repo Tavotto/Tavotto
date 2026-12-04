@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { prefersReducedMotion } from '@/lib/motion'
+import { WINDOW_CONTROLS_HEIGHT, windowChrome, type WindowChrome } from '@/lib/desktop'
 import { currentLocale } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/store/uiStore'
@@ -31,6 +32,16 @@ const FRAME = 22
 /** 画框的最大宽度（屏幕像素）：超过的部分变成画框上、左两边相等的暖色留白 */
 const CAP_W = 1500
 
+
+/**
+ * 画框的上、左留白（相等）：舞台区宽 `width` 时。超大屏多出来的宽度变成留白（画框最宽 `CAP_W`）。
+ * Windows 无框窗（`menu-button`）：右上角的窗口按钮压在引导层之上——留白至少让出它那一条高，窗口按钮落在
+ * 画框上方的暖色留白里，不压在舞台里的页签 / 缩放这些真控件上；左留白跟着一样宽（上、左相等）
+ */
+export function frameInset(width: number, chrome: WindowChrome): number {
+  const frame = chrome === 'menu-button' ? Math.max(FRAME, WINDOW_CONTROLS_HEIGHT) : FRAME
+  return Math.round(frame + Math.max(0, (width - frame - CAP_W) / 2))
+}
 
 /** 舞台页地址：同源、同一份构建产物（主入口按查询参数分流，ADR 0229 §2）；外观跟着外面这一扇窗 */
 /** 舞台的地址：主题与界面语言都放在地址里，舞台在挂界面之前就定下（首条命令到达前不先画一帧别的语言） */
@@ -120,7 +131,7 @@ export function StageFrame({
     const measure = () => {
       const { width, height } = host.getBoundingClientRect()
       // 超大屏：画面再大也不把真界面放大（缩放上限 1），多出来的地方加大暖色留白，窗口仍向右、向下出血
-      const l = Math.round(FRAME + Math.max(0, (width - FRAME - CAP_W) / 2))
+      const l = frameInset(width, windowChrome())
       // 上、左留白相等，窗口向右、向下出血（各尺寸同一种）
       const t = l
       setInset((prev) => (prev.l === l && prev.t === t ? prev : { l, t }))

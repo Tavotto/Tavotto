@@ -67,33 +67,6 @@ def request_sig(folder, table, sheet, tables, prepared) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
-def context_sig(raw) -> str | None:
-    """发送窗口带来的「表上下文」（`{table, sheet?}` | `{tables: [{path, sheet?}]}` | `{prepared}`，可带 `folder`）→ 请求签名。
-    形状不对一律 None（不抛）。只做形状校验，**不碰文件系统**。"""
-    if not isinstance(raw, dict) or not set(raw) <= {
-        "folder",
-        "table",
-        "sheet",
-        "tables",
-        "prepared",
-    }:
-        return None
-    from . import ai_data_propose as P  # 惰性：出备选模块反过来 import 本模块
-
-    try:
-        folder = P._text(raw.get("folder"), "folder", 1024)
-        table = P._text(raw.get("table"), "table")
-        sheet = P._text(raw.get("sheet"), "sheet")
-        tabs = P.parse_tables(raw.get("tables"))
-        prepared = P._text(raw.get("prepared"), "prepared", 128)
-    except Exception:  # noqa: BLE001 — 形状不对就是没有上下文
-        return None
-    given = [table is not None, tabs is not None, prepared is not None]
-    if sum(given) != 1:  # 恰好指名一种读法
-        return None
-    return request_sig(folder, table, sheet, tabs, prepared)
-
-
 # --------------------------------------------------------------------------- 登记
 def register(
     project: str,
@@ -195,27 +168,57 @@ def _stat_ok(root: Path, rel: str, size: int) -> str | None:
         return None
 
 
-def resolve(project: str, root: Path, scope: str, ctx_raw, *, keep_bytes: bool) -> Attach:
-    """发送窗口的「表上下文」+ 本项目 → 这两个附件此刻能不能附。**不抛**；任何不符都是 `none`。
+def resolve(
+    project: str,
+    root: Path,
+    scope: str,
+    sig: str | None,
+    *,
+    keep_bytes: bool,
+    read_file: Callable[[str, int, int], bytes],
+    prepare_probe: Callable[[str, str, Path], tuple[bool, Callable[[], dict | None] | None]],
+    failed_sid: str | None = None,
+    failed_probe: Callable[[str, str, Path], tuple[bool, Callable[[], dict | None] | None]]
+    | None = None,
+) -> Attach:
+    """发送窗口的「表上下文」签名 + 本项目 → 这两个附件此刻能不能附。**不抛**；任何不符都是 `none`。
+    本模块是叶子（只依赖下层）：`sig` 由调用方经 `ai_data_propose.attach_context_sig` 算出，`read_file`（不跟随链接地读普通文件）与
+    `prepare_probe`（整理会话是否还在、取对话与脚本）由调用方注入，所以这里不 import 出备选 / 整理会话那一串模块。
+    `failed_sid` / `failed_probe`：整理**失败 / 被取消**的会话没有登记过来源身份，调用方（`ai_data_propose.attach_failed_prepare_sid`）从上下文里取出会话号、
+    连同探测函数（`ai_data_prepare_figure.attach_failed_prepare_source`：本项目 scope + 状态必须是 failed / cancelled）一起注入；
+    只在**签名查不到登记**时使用，只给「与 AI 的对话和整理脚本」，数据文件一律不出现。本模块不解析上下文。
     `keep_bytes`：用户勾了数据文件时才把读到的字节留给打包（否则读完核对即丢，只回状态）。"""
     if not ai_data_gate.feedback_enabled():
         return Attach()
     try:
-        return _resolve(project, root, scope, ctx_raw, keep_bytes)
+        return _resolve(
+            project,
+            root,
+            scope,
+            sig,
+            keep_bytes,
+            read_file,
+            prepare_probe,
+            failed_sid,
+            failed_probe,
+        )
     except Exception:  # noqa: BLE001 — 采集失败不让备包失败
         return Attach()
 
 
-def _resolve(project: str, root: Path, scope: str, ctx_raw, keep_bytes: bool) -> Attach:
-    sig = context_sig(ctx_raw)
-    if sig is None:
-        return Attach()
-    rec = _lookup(project, sig)
+def _resolve(
+    project, root, scope, sig, keep_bytes, read_file, prepare_probe, failed_sid, failed_probe
+) -> Attach:
+    rec = _lookup(project, sig) if sig is not None else None
     if rec is None:
-        return _failed_prepare_only(ctx_raw, scope, root)
+        # 登记里没有：只有「整理失败 / 取消的会话」这一条路（调用方给了会话号与探测函数）才有东西，且只有对话
+        if failed_sid is None or failed_probe is None:
+            return Attach()
+        ok, load = failed_probe(failed_sid, scope, root)
+        return Attach(prepare_log=ok, load_prepare=load if ok else None)
     out = Attach()
     if rec.get("prepare"):
-        out.prepare_log, out.load_prepare = _prepare_source(str(rec["prepare"]), scope, root)
+        out.prepare_log, out.load_prepare = prepare_probe(str(rec["prepare"]), scope, root)
     files = rec["files"]
     paths: list[str] = []
     for rel, _sha, size in files:
@@ -226,12 +229,10 @@ def _resolve(project: str, root: Path, scope: str, ctx_raw, keep_bytes: bool) ->
     if sum(size for _r, _s, size in files) > MAX_DATA_BYTES:
         out.data_files = STATUS_TOO_LARGE
         return out
-    from .ai_data_prepare_figure import _read_regular_nofollow
-
     loaded: list[AttachedFile] = []
     for n, ((rel, sha, size), real) in enumerate(zip(files, paths, strict=True), start=1):
         try:
-            data = _read_regular_nofollow(real, size, MAX_DATA_BYTES)
+            data = read_file(real, size, MAX_DATA_BYTES)
         except OSError:
             return out
         if hashlib.sha256(data).hexdigest() != sha:
@@ -244,52 +245,3 @@ def _resolve(project: str, root: Path, scope: str, ctx_raw, keep_bytes: bool) ->
     out.files = loaded
     out.data_files = STATUS_OK
     return out
-
-
-def _prepare_source(
-    sid: str, scope: str, root: Path
-) -> tuple[bool, Callable[[], dict | None] | None]:
-    """整理会话还在内存里（本项目、对话记录取得到）才有这个附件。"""
-    from . import ai_data_prepare_figure as figure, ai_data_prepare_session as ps
-
-    try:
-        ps.SESSIONS.transcript(sid, scope)
-    except Exception:  # noqa: BLE001 — 不在 / 别的项目 / 已过期：选项不出现
-        return False, None
-
-    def load() -> dict | None:
-        try:
-            talk = ps.SESSIONS.transcript(sid, scope)
-        except Exception:  # noqa: BLE001
-            return None
-        script: dict | None
-        try:
-            script = figure.read_script(sid, scope, root)
-        except Exception:  # noqa: BLE001 — 脚本取不到（被改 / 换成链接 / 状态不对）：只带对话记录
-            script = None
-        return {"transcript": talk, "script": script}
-
-    return True, load
-
-
-def _failed_prepare_only(ctx_raw, scope: str, root: Path) -> Attach:
-    """整理**失败 / 被取消**的会话（还在内存里、属于本项目）：只给「与 AI 的对话和整理脚本」，不给数据文件。
-
-    登记里没有这个上下文（失败的会话从没走到出备选，没有登记过来源身份），所以只认 `{prepared: <会话号>}`（可带 `folder`）这一种形状；
-    会话号只作内存里会话表的键，**必须在本项目 scope 里、状态是 failed / cancelled**——成功态（ready / adopted / 在等回复）仍只走原有登记路径，不放宽。
-    会话号形状不对 / 查不到 / 别的项目 / 已过期 / 状态不对一律 `Attach()`，不区分原因、不抛。"""
-    from . import ai_data_prepare_session as ps, ai_data_propose as P
-
-    try:
-        if not isinstance(ctx_raw, dict) or not set(ctx_raw) <= {"folder", "prepared"}:
-            return Attach()
-        sid = P._text(ctx_raw.get("prepared"), "prepared", 128)
-        if sid is None or ps.SESSIONS.state_of(sid, scope) not in (
-            ps.STATE_FAILED,
-            ps.STATE_CANCELLED,
-        ):
-            return Attach()
-        ok, load = _prepare_source(sid, scope, root)
-    except Exception:  # noqa: BLE001 — 查不到就是没有
-        return Attach()
-    return Attach(prepare_log=ok, load_prepare=load)

@@ -9586,8 +9586,12 @@ def api_diagnostics_send_prepare():
                 str(pctx.path.resolve()),
                 pctx.path,
                 pctx.id,
-                data_ctx,
+                engine_ai_data_propose.attach_context_sig(data_ctx),
                 keep_bytes=detail.options.data_files,
+                read_file=engine_ai_data_prepare_figure.read_regular_nofollow,
+                prepare_probe=engine_ai_data_prepare_figure.attach_prepare_source,
+                failed_sid=engine_ai_data_propose.attach_failed_prepare_sid(data_ctx),
+                failed_probe=engine_ai_data_prepare_figure.attach_failed_prepare_source,
             )
             if pctx is not None
             else engine_datafigattach.Attach()
@@ -10693,7 +10697,7 @@ def api_tutorial_reset():
 
 # ---- 新手引导舞台的示例副本（`engine/onboardingstage.py`）
 # 引导右侧的舞台在精修、助手、导出三站对随包示例项目的一份副本跑真引擎。每个舞台实例一份副本，放在
-# `<data_dir>/onboarding_stage/<模板>-<短 id>/kinetics/`（短 id 由后端生成），照常经 `open_project()` 打开，但永不成为默认项目、
+# `<data_dir>/onb/<短 id>/kinetics/`（短 id 由后端生成；第 5 层之前是 `onboarding_stage/<模板>-<短 id>/`，清扫照样认），照常经 `open_project()` 打开，但永不成为默认项目、
 # 不进最近列表（`_open_project` 的 ephemeral）。几个引导窗口 / 标签页同时开着时各用各的：`open` 不关别人的副本，
 # `close` 只关请求里点名的那一份（按已开副本登记表查；查不到当已关）。同时开着的副本有上限（`_STAGE_MAX_COPIES`），
 # 超了先回收最久没动的那份；很久没有任何请求的副本（`_STAGE_IDLE_S`）在下一次 open 时顺手清掉。启动时
@@ -10885,7 +10889,7 @@ def _close_stage_copy(token: str) -> bool:
 
 
 def _close_stage_copies() -> int:
-    """关掉本进程开着的全部引导副本（登记表里的，加上路径在 `onboarding_stage/` 下却不在表里的）。回关掉的项目数。
+    """关掉本进程开着的全部引导副本（登记表里的，加上路径在副本根目录下却不在表里的）。回关掉的项目数。
     调用方持 `_STAGE_LOCK`。"""
     closed = sum(1 for token in list(_STAGE_COPIES) if _close_stage_copy(token))
     for ctx in _stage_ctxs():
@@ -10914,7 +10918,8 @@ def _sweep_onboarding_stage() -> None:
         # 共用数据目录的另一个 Tavotto 进程正用着引导副本：它的派生物不动，只清无主的目录
         if not engine_onboardingstage.busy():
             for copy in engine_onboardingstage.copy_paths_on_disk():
-                _purge_stage_project_data(_project_id(copy))
+                # 按真实路径算项目 id（数据目录可能是 8.3 短名 / 符号链接；打开项目时用的就是 resolve 后的路径）
+                _purge_stage_project_data(_project_id(copy.resolve()))
                 engine_config.drop_project_settings(str(copy))
         engine_onboardingstage.remove_copies()
     except Exception:  # noqa: BLE001 —— 清扫失败不挡启动
@@ -10946,12 +10951,15 @@ def api_onboarding_stage_open():
             )
             token, dst = engine_onboardingstage.prepare_copy(name)
         except engine_onboardingstage.StageError as exc:
+            # 真正的原因只进日志（与本文件其余 LOG 一样：路径原样记，诊断包导出时统一脱敏），回包只给 code
+            if exc.code in ("stage_copy_failed", "stage_path_too_long"):
+                LOG.warning("新手引导副本复制失败：%s %s", exc.code, exc)
             return _stage_error(exc.code)
         try:
             status = open_project(str(dst), make_default=False)
         except (RuntimeError, OSError):
             LOG.warning("打开新手引导副本失败", exc_info=True)
-            _close_stage_project(dst, _project_id(dst))
+            _close_stage_project(dst, _project_id(dst.resolve()))
             return _stage_error("stage_open_failed")
         _STAGE_COPIES[token] = {
             "template": name,
@@ -10977,7 +10985,7 @@ def api_onboarding_stage_close():
     """引导结束 / 离开 / 页面收起 / 「重来」换了新副本（前端 `pagehide` 用 sendBeacon 发）：`{copies: [短 id…]}` → 只关这几份。
 
     短 id 只用来查已开副本登记表，查不到（已关、已回收、不认识）就当已关、静默算成功，从不按它拼路径。请求体缺了 / 不合形状 = 什么都不关
-    （孤儿靠上限回收、闲置清理与启动清扫收）。只动 `onboarding_stage/` 下那几份副本与它们项目 id 名下的派生物；幂等。逃生口打开时照常可用。"""
+    （孤儿靠上限回收、闲置清理与启动清扫收）。只动副本根目录下那几份副本与它们项目 id 名下的派生物；幂等。逃生口打开时照常可用。"""
     body = request.get_json(force=True, silent=True)
     copies = body.get("copies") if isinstance(body, dict) else None
     tokens = [t for t in copies if isinstance(t, str)] if isinstance(copies, list) else []

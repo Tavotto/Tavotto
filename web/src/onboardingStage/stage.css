@@ -90,6 +90,18 @@ nav:has([data-rail]) [data-rail],
   display: none;
 }
 
+/* 运行时图还没有产物时产品画的占位框（「由脚本生成的图 / 双击即可编辑」）：舞台里一律不画。换图源那一拍盖在原位的是上一帧那张图
+   （`figureHold.ts`），不让上一站还好好的图变成灰框再变回图（Lab 打包版 Windows 上渲染慢，占位会停一两秒） */
+[data-runtime-placeholder] {
+  visibility: hidden !important;
+}
+
+/* 右栏页签行右端的图钉与关闭：引导里与这一步无关；镜头把右栏推到窗口右上角时，它们正落在 Windows 窗口按钮
+   （`WindowControls`，压在引导层之上）底下，两个「×」叠在一起。只藏不移（visibility），页签行的排法与镜头取景不变 */
+[data-inspector-header-actions] {
+  visibility: hidden !important;
+}
+
 /* 导出那一站起：精修时选中元素留下的浮动格式条和这几步无关、又很抢眼，舞台里不画（只在舞台里） */
 :root[data-stage-moment='G'] [data-context-bar],
 :root[data-stage-moment='I'] [data-context-bar],

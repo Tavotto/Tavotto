@@ -7,7 +7,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import {
-  ApiError,
   aiDataFigurePropose,
   aiDataPrepareAvailable,
   aiDataPrepareCancel,
@@ -15,7 +14,6 @@ import {
   aiDataPrepareStart,
   aiDataPrepareTranscript,
   type AiDataUnderstandingChoice,
-  type AiPrepareSession,
   type AiPrepareTranscriptItem,
 } from '@/lib/api'
 import { setCurrentProjectId } from '@/lib/session'
@@ -56,10 +54,6 @@ const transcript = vi.mocked(aiDataPrepareTranscript)
 
 const PATH = 'data/film.txt'
 const SID = 'aaaaaaaaaaaa'
-const BUDGET = { turns: [1, 32], tokens: [0, 800000], seconds: [1, 900], checks: [0, 3] } as AiPrepareSession['budget']
-const server = (o: Partial<AiPrepareSession> = {}): AiPrepareSession => ({
-  sid: SID, state: 'running', round: 1, phase: 'reading', reason: '', last_round: null, has_result: false, budget: BUDGET, question: false, transcript_rev: 1, ...o,
-})
 const key = (): AiDataUnderstandingChoice => ({ state: 'on', mode: 'auto', connection: 'k1', options: [{ id: 'k1', label: 'K', logo: 'openai', vendor: 'v', kind: 'key', model: 'm' }] })
 
 type Item = AiPrepareTranscriptItem

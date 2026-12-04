@@ -1633,6 +1633,42 @@ def feedback_key(sess: "Session") -> str:
     return feedback_key_of(sess.folder_rel, sess.table, sess.sheet, sess.prepared)
 
 
+def attach_context_sig(raw) -> str | None:
+    """发送窗口带来的「表上下文」（`{table, sheet?}` | `{tables: [{path, sheet?}]}` | `{prepared}`，可带 `folder`）→ 请求签名（与出备选时登记用的同一个键，
+    `attach_mod.request_sig`）。形状不对一律 None（不抛）。只做形状校验，不碰文件系统。"""
+    if not isinstance(raw, dict) or not set(raw) <= {
+        "folder",
+        "table",
+        "sheet",
+        "tables",
+        "prepared",
+    }:
+        return None
+    try:
+        folder = _text(raw.get("folder"), "folder", 1024)
+        table = _text(raw.get("table"), "table")
+        sheet = _text(raw.get("sheet"), "sheet")
+        tabs = parse_tables(raw.get("tables"))
+        prepared = _text(raw.get("prepared"), "prepared", 128)
+    except Exception:  # noqa: BLE001 — 形状不对就是没有上下文
+        return None
+    if sum([table is not None, tabs is not None, prepared is not None]) != 1:  # 恰好指名一种读法
+        return None
+    return attach_mod.request_sig(folder, table, sheet, tabs, prepared)
+
+
+def attach_failed_prepare_sid(raw) -> str | None:
+    """发送窗口的表上下文恰好是 `{prepared: 会话号}`（可带 `folder`）时取出会话号，否则 None（不抛、不碰文件系统）。
+    给整理失败 / 取消的会话用（`datafigattach.resolve` 的 `failed_sid`）；会话号只作内存会话表的键。"""
+    if not isinstance(raw, dict) or not set(raw) <= {"folder", "prepared"}:
+        return None
+    try:
+        _text(raw.get("folder"), "folder", 1024)
+        return _text(raw.get("prepared"), "prepared", 128)
+    except Exception:  # noqa: BLE001 — 形状不对就是没有
+        return None
+
+
 def _attach_files(seen: dict, prepared) -> tuple[list[tuple[str, str, int]], str | None]:
     """这次出备选读了哪几个项目内文件（项目相对路径、读表那一刻的 sha256 与字节数）与整理会话号——给诊断包的两个可选附件用
     （`datafigattach`，ADR 0231 二期）。读整理好的表取**原始来源文件**（整理出的表不单独附）；合画取各份文件；单份取这一张表所在的文件。"""

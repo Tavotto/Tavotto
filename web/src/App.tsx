@@ -46,7 +46,7 @@ import { usePickerHistory } from '@/hooks/usePickerHistory'
 import { subscribePruneSelection } from '@/hooks/usePruneSelection'
 import { ProjectPicker } from '@/components/ProjectPicker'
 import { ProjectPackageInstallDialog } from '@/components/ProjectPackageInstallDialog'
-import { NativeTutorial } from '@/components/onboarding/NativeTutorial'
+import { StoryHost } from '@/components/onboarding/StoryHost'
 import { startActivityTelemetry } from '@/lib/activityTelemetry'
 import { HintCard } from '@/components/hints/HintCard'
 import { startHintEngine } from '@/lib/onboarding/hints'
@@ -138,8 +138,8 @@ export function App() {
       <>
         <ProjectPicker />
         <ProjectPackageInstallDialog />
-        {/* 新手教程也挂在这一层：首启的欢迎页就出现在还没打开项目的主页上 */}
-        <NativeTutorial />
+        {/* 新手引导也挂在这一层：首启就出现在还没打开项目的主页上（ADR 0229） */}
+        <StoryHost />
         <TelemetryConsentDialog />
         <DiagnosticsSendHost />
         <ConnectAiHost />
@@ -305,8 +305,8 @@ function Workspace() {
         <DependencyPrepareDialog />
         <ImportOriginDialog />
         <CloseGuardDialog />
-        {/* 三步原生新手教程（ADR 0136）：盖在工作台上的一整层，只在打开时出现 */}
-        <NativeTutorial />
+        {/* 故事线新手引导（ADR 0229）：盖在工作台上的一整层，只在打开时出现 */}
+        <StoryHost />
         <EngineRenderSync />
         {/* 打开项目后为第一张带脚本的图在后台预热渲染会话（ADR 0160）；叶子，不让 Workspace 订阅文档 */}
         <PrewarmSync />
