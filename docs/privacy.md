@@ -334,7 +334,7 @@ explicitly opts in**, either in the one-time first-run prompt or under
   (`tavotto_list_journals`): only the fact that an AI agent looked up the journal list is counted — never the
   search text, which journal, or any result.
 * **AI repair record (consent version 5).** If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.
-* **Data-to-figure result record (consent version 6).** If you use data-to-figure, one result record is also sent: the rough file type and size (in bands), which kind of figure was drawn, whether it succeeded, and a failure code. Never file names, paths, column names, data values, or anything you wrote.
+* **Data-to-figure result record (consent version 6).** Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.
 * **Consent version 2 (2026-09-02).** Adding those events widened the scope, so the
   consent version was raised: consent given for version 1 stopped being sufficient
   at that moment, no event is transmitted until the user is asked again, and the

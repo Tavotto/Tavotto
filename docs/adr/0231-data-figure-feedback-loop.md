@@ -352,9 +352,9 @@ Windows 崩溃转储 `.dmp` 是「无法脱敏、整份原样附上、整份取�
 | 6（已批准 2026-12-04，**取代建议稿**） | 数据文件用途句（`extraHint.data_files`，勾上才显示在该项下面） | 所附数据文件将由维护者长期保存，仅用于复现问题与内部测试，不会公开，也不会发送给任何 AI 服务；可来信要求删除。 | 保留期限已定为长期私有副本、可来信删除 |
 | 7（已批准 2026-12-04，**取代建议稿**） | 文件过大不可选（`dataFilesTooLarge`，显示在禁用的选项旁） | 文件超过 32 MB，无法附上。 | 不带体积数字 |
 | 8（**未采用 / 待定**） | 备包后数据文件被移除（总量超预算） | 报告体积超过上限，数据文件未附上。 | 维护者未批准这句，二期**没有**加；实际沿用现有的「体积超过上限，已按优先级截短：数据文件。」与「附加内容太大，这次没能附上。」（两句都不是为数据文件新写的） |
-| 9 | 重新征求同意的增量说明（`reconsentDelta`） | 比上次多了一项：使用数据出图后，另发一条结果记录：数据文件的大致类型与规模（分档）、画成了哪一类图、是否画成及失败的原因代码。不含文件名、路径、列名、数据内容或你写的任何文字。 | 整句替换现有 `ai_fix_session` 那条（见事实核查 1） |
-| 10 | 匿名统计逐项说明（`sends.data_figure_result`） | 同 9 去掉「比上次多了一项：」 | 与 `telemetryDisclosure` 同源对 |
-| 11 | `docs/privacy.md` 英文：数据出图结果记录（Consent version 6） | If you use data-to-figure, one result record is also sent: the rough file type and size (in bands), which kind of figure was drawn, whether it succeeded, and a failure code. Never file names, paths, column names, data values, or anything you wrote. | 与 9 同义；官网同步 |
+| 9（已批准 2026-12-04：维护者看过真页面截图后要求「这两句再精简一下。改完之后可以推送」，此为精简稿） | 重新征求同意的增量说明（`reconsentDelta`） | 比上次多了一项：数据出图的结果（文件类型与规模分档、图的类别、是否画成及原因代码）；不含文件名、列名和数据内容。 | 整句替换现有 `ai_fix_session` 那条（见事实核查 1） |
+| 10（已批准 2026-12-04，同上） | 匿名统计逐项说明（`sends.data_figure_result`） | 数据出图的结果：文件类型与规模分档、图的类别、是否画成及原因代码；不含文件名、列名和数据内容。 | 与 `telemetryDisclosure` 同源对 |
+| 11 | `docs/privacy.md` 英文：数据出图结果记录（Consent version 6） | Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values. | 与 9 同义；官网同步 |
 | 12 | `docs/privacy.md` 英文：诊断包默认一节 | The bundle also contains one section about your last data-to-figure attempt: column names, each column's type and counts, and result codes — no cell values, file names or sheet names. Column names are not removed; avoid sending if they identify people. | 说明列名不抹 |
 | 13 | `docs/privacy.md` 英文：数据文件与保留 | A fourth extra, *data file*, attaches the table you used as it is. Reports are deleted from the server after 30 days; a data file you attach may be kept by the maintainers in private storage to reproduce the problem and test data-to-figure, never published or sent to an outside AI service, and deleted on request quoting the report ID. | 与现有「30 days」两条并读，需维护者定保留期限与是否外发 AI |
 
