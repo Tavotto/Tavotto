@@ -63,7 +63,23 @@ export function useReviewPill(placed: PlacedComment[]): ReviewPill | null {
       return !!p && effectiveStatus(e, p.overrides, sourceOf(p)) === 'applied'
     }),
   )
+  // 排版：这份审阅最近一批卡里还有没应用的（生成中 / 待确认）——胶囊先不出，免得先应用的那张一落地就切成「更新到同一链接」、
+  // 后出来的那张被漏掉；应用去助手里那一批上方的「全部应用」或逐张点
+  const batchPending = useChangePlanStore((s) => {
+    if (!layout || !shareId) return false
+    const lastKey = [...s.order].reverse().find((k) => s.entries[k]?.request.share_id === shareId && !!s.entries[k]?.request.batch)
+    const batch = lastKey ? s.entries[lastKey]!.request.batch : undefined
+    if (!batch) return false
+    return s.order.some((k) => {
+      const e = s.entries[k]
+      if (!e || e.request.batch !== batch) return false
+      if (e.status === 'generating') return true
+      const p = panelOf(e)
+      return !!p && effectiveStatus(e, p.overrides, sourceOf(p)) === 'ready'
+    })
+  })
   if (!share || (!panelId && !layout)) return null
+  if (batchPending) return null
   const open = placed.filter((p) => !p.comment.resolved)
   const base = {
     panelId,

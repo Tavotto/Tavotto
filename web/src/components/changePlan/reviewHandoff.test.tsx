@@ -44,6 +44,7 @@ vi.mock('@/store/connectAiStore', async (importOriginal) => ({
   requestConnectAi: (...a: unknown[]) => connectAi(...a),
 }))
 
+import { BatchApplyBar } from './BatchApplyBar'
 import { ReviewPanel } from '@/components/review/ReviewPanel'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { draftReply, spaceCjk } from '@/lib/changePlanReplyDraft'
@@ -600,5 +601,36 @@ describe('排版审阅：按图拆开交给 Agent（ADR 0206 修订 2026-12-04�
     await act(async () => void cps().apply('k2'))
     await flush()
     expect(resolveReviewComment.mock.calls.map((c) => [c[1], c[2]])).toContainEqual(['o1', true])
+  })
+
+  it('一批卡：没全部应用前胶囊不出；「全部应用」在都出好前灰着，点了两张一起应用、整页意见标已处理', async () => {
+    putP2()
+    setLayout([cm('o1')])
+    const planFor = (k: string, fileId: string): ChangePlan => ({ ...PLAN, id: k, base: { target: fileId, fingerprint: 'fp' }, groups: [{ ...PLAN.groups[0], comment_id: 'o1' }] })
+    const two = (k: string, panelId: string, fileId: string, status: PlanEntry['status'] = 'ready'): PlanEntry =>
+      entry({ key: k, panelId, fileId, status, source: { fileId, script: panelId === 'p1' ? 'fig.py' : 'fig2.py' }, plan: planFor(k, fileId), request: { share_id: 'sh_1', numbers: { o1: 1 }, batch: 'b1', shared: ['o1'] } })
+    act(() => useChangePlanStore.setState({ entries: { k1: two('k1', 'p1', 'f_p1'), k2: two('k2', 'p2', 'f_p2', 'generating') }, order: ['k1', 'k2'], dialogKey: null }))
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          <Harness />
+          <BatchApplyBar batch="b1" />
+        </TooltipProvider>,
+      ),
+    )
+    await flush()
+    expect(q('[data-change-plan-pill]')).toBeNull()
+    expect(q('[data-change-plan-batch]')?.textContent).toContain('2')
+    expect((q('[data-change-plan-batch-apply]') as HTMLButtonElement).disabled).toBe(true)
+    act(() => useChangePlanStore.setState((st) => ({ entries: { ...st.entries, k2: two('k2', 'p2', 'f_p2') } })))
+    await flush()
+    expect((q('[data-change-plan-batch-apply]') as HTMLButtonElement).disabled).toBe(false)
+    await click(q('[data-change-plan-batch-apply]'))
+    await flush()
+    expect(['k1', 'k2'].map((k) => cps().entries[k].status)).toEqual(['applied', 'applied'])
+    expect(resolveReviewComment.mock.calls.map((c) => [c[1], c[2]])).toContainEqual(['o1', true])
+    // 都应用了：这一行收起，胶囊回来
+    expect(q('[data-change-plan-batch]')).toBeNull()
+    expect(q('[data-change-plan-pill]')).not.toBeNull()
   })
 })
