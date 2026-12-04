@@ -24,6 +24,7 @@ from tavotto.engine import (
     diagnostics,
     diagsend,
 )
+from support import linkkit
 from test_ai_data_prepare import call, turn
 from test_ai_data_prepare_api import (  # noqa: F401 - fixture
     _adapter_registration_is_cleaned,
@@ -297,7 +298,7 @@ def test_a_symlinked_file_is_not_offered(on, tmp_path, target):
     def swap(src):
         real.write_bytes(src.read_bytes())
         src.unlink()
-        src.symlink_to(real)
+        linkkit.symlink_or_skip(real, src)  # 非管理员 Windows 建不了符号链接：只这一格跳过
 
     out, flat = _ok_after(client, figs, swap)
     assert out["attach"]["data_files"] == "none" and "optional-data.zip" not in flat
@@ -312,7 +313,7 @@ def test_a_symlinked_parent_directory_is_not_offered(on, tmp_path, target):
     def swap(src):
         data = src.parent
         data.rename(moved)
-        data.symlink_to(moved)
+        linkkit.symlink_or_skip(moved, data, is_dir=True)  # 同上
         assert not src.is_symlink() and src.read_bytes()
 
     out, flat = _ok_after(client, figs, swap)
