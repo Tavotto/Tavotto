@@ -1806,6 +1806,23 @@ def _chart_engine_identity() -> dict:
     return payload["engine"]
 
 
+@app.post("/api/svg/chart/table")
+def api_svg_chart_table():
+    """Use the binding parser's header and record rules for the column picker."""
+    from .engine import chartdata, chartwire
+
+    data = _read_body_capped(chartwire.MAX_REQUEST_BYTES)
+    if len(data) > chartwire.MAX_REQUEST_BYTES:
+        return jsonify(
+            {"code": "svg_resource_limit", "error": "Chart table exceeds the byte budget"}
+        ), 413
+    try:
+        text = data.decode("utf-8")
+    except UnicodeDecodeError:
+        return jsonify({"code": "data_decode_error", "error": "Chart table must be UTF-8"}), 422
+    return jsonify(chartdata.table_summary(text))
+
+
 @app.post("/api/svg/chart/bind")
 def api_svg_chart_bind():
     """显式建模确认（ADR 0182，SG06/10）：校准证据 + 系列选择 → 模型 + 绑定。

@@ -60,6 +60,26 @@ def _bind(client, **overrides):
     )
 
 
+@pytest.mark.parametrize(
+    ("text", "column"),
+    [
+        ('"x,unit",y1\n0,1\n5,25', "x,unit"),
+        ('"x""unit";y1\n0;1\n5;25', 'x"unit'),
+        ('"x\nunit"\ty1\n0\t1\n5\t25', "x\nunit"),
+    ],
+)
+def test_chart_table_column_keys_can_be_used_for_binding(project, text, column):
+    client, _root = project
+    summary = client.post("/api/svg/chart/table", data=text, content_type="text/plain")
+    assert summary.status_code == 200
+    assert summary.json == {"columns": [column, "y1"], "rows": 2, "issue": None}
+
+    series = {**BIND_REQUEST["series"][0], "x_col": summary.json["columns"][0]}
+    response = _bind(client, dataset_text=text, series=[series])
+    assert response.status_code == 200, response.json
+    assert response.json["model"]["series"][0]["x"] == column
+
+
 def test_bind_endpoint_returns_model_and_binding(project):
     client, _root = project
     response = _bind(client)

@@ -34,6 +34,9 @@ HTTP 绑定请求携带校准时 `/api/svg/chart/inspect` 返回的 `scene_diges
 重新读取的场景摘要不符时返回 409 `chart_source_changed`，调用方需重新检查并校准。
 重放按完整场景索引验证绑定节点。新建绑定目前仍受检视清单上限约束，见 [#2147](https://github.com/Tavotto/Tavotto/issues/2147)。
 
+列选择器通过 `POST /api/svg/chart/table` 获取列名和行数。端点读取 UTF-8 表格文本，
+沿用绑定的分隔符、引号与列名规则。表格仍在正式绑定时校验数值和列用途。
+
 计算仍由 Matplotlib 的 locator、formatter、scale、norm 和既有 override/manifest 权威完成。
 组合器替换明确归属的区域，并保持 defs/use、clip、透明度和层序；未绑定内容不被整体重画。
 PNG 预览与 manifest 使用同一次 worker 绘制。预览转为 RenderCore 路径时，

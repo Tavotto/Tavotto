@@ -133,6 +133,24 @@ export async function chartInspect(file: string, source?: ChartSourceRef): Promi
   return res.json() as Promise<SceneInventory>
 }
 
+export interface ChartTableSummary {
+  columns: string[]
+  rows: number
+  issue: { code: string, detail: string } | null
+}
+
+/** 列名沿用绑定端点的表格解析规则。 */
+export async function chartTable(text: string, signal: AbortSignal): Promise<ChartTableSummary> {
+  const res = await fetch(apiUrl('/api/svg/chart/table'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    body: text,
+    signal,
+  }))
+  if (!res.ok) throw await readError(res)
+  return res.json() as Promise<ChartTableSummary>
+}
+
 /** 显式建模确认：校准证据 + 系列选择 → 模型 + 绑定（后端判据，未落盘）。 */
 export function chartBind(request: ChartBindRequest): Promise<PanelChartState> {
   return postJson('/api/svg/chart/bind', request)
