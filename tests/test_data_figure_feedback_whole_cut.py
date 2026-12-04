@@ -13,15 +13,14 @@ import random
 import zipfile
 import zlib
 
+from tavotto.engine import diagdetail, diagsend
+from test_ai_data_prepare_api import api  # noqa: F401 - fixture
 from test_data_figure_feedback_attach import (  # noqa: F401 - fixture
     _csv,
     _prepare,
     _propose,
     on,
 )
-from test_ai_data_prepare_api import api  # noqa: F401 - fixture
-
-from tavotto.engine import diagdetail, diagsend
 
 OLD_FIELDS = {"kind", "original_bytes", "kept_bytes"}
 
