@@ -92,9 +92,9 @@ export default defineConfig({
         // 树行键位与分栏手柄（UI 2.0 PR7）：Esc 回滚 / 双击复位靠 pointer capture 与 WebKit 的事件序列，
         // 选中加粗的字宽锁量的是 WKWebView 自己的字体度量
         'tree-list-refine.spec.ts',
-        // 三步原生新手教程（ADR 0136）：卡片 / SVG 图例的指针拖动与 pointer capture、外部文件拖放的拒收
-        // 都是引擎相关的事件序列，用户的 macOS 桌面壳就是这个引擎
-        'tutorial.spec.ts',
+        // 故事线新手引导（ADR 0229）：同源舞台 iframe、左栏的字宽与真实布局（线路排法、按钮不出视口）在 WKWebView 里
+        // 要亲自量一遍，用户的 macOS 桌面壳就是这个引擎
+        'story-onboarding.spec.ts',
         // 主页最近项目卡超长路径：旧 WebKit（Safari 17）里 button 的 flex-col 不拉伸子项致卡片溢出，只有这个引擎量得出
         'home-recent-card-layout.spec.ts',
       ],

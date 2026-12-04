@@ -562,6 +562,8 @@ export const TRAFFIC_LIGHTS_INSET = 88
  * 标题栏按钮尺寸）占的宽度，CSS 像素。顶部一行有内容的页面右侧至少让出这么多。
  */
 export const WINDOW_CONTROLS_INSET = 138
+/** 同上三颗窗口按钮的高（与顶栏 `h-11` 同高），CSS 像素。整页铺满、顶上没有顶栏的层（新手引导）要让出这一条 */
+export const WINDOW_CONTROLS_HEIGHT = 44
 
 /** 壳在主窗口进 / 出全屏时发的事件，载荷 `{fullscreen: boolean}`（`window_chrome.rs` 的 `FULLSCREEN_EVENT`，两侧严格同源）。 */
 export const FULLSCREEN_EVENT = 'tavotto:fullscreen'

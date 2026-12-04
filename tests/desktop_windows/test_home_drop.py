@@ -28,15 +28,15 @@ def test_dropping_a_script_on_home_opens_its_project_without_a_picker(
     d = desktop_app.launch(expect="home")
     pid = desktop_app.proc.pid
     d.wait_js(
-        "return !!document.querySelector('[data-tutorial-open-workspace]')",
+        "return !!document.querySelector('[data-story-leave]')",
         timeout=30,
-        what="全新配置目录的第一屏：教程欢迎页的「打开工作区」",
+        what="全新配置目录的第一屏：新手引导的「跳过，直接进入工作台」",
     )
-    d.click(d.find("[data-tutorial-open-workspace]"))
+    d.click(d.find("[data-story-leave]"))
     d.wait_js(
-        "return !document.querySelector('[data-native-tutorial]')",
+        "return !document.querySelector('[data-story-host]')",
         timeout=30,
-        what="教程欢迎页收起，主页露出来",
+        what="新手引导收起，主页露出来",
     )
     # 壳报告能拿真实路径（`native_file_drop` = Windows 旁听装上了）：不然下面那次放下会等满 grace 后弹选择器
     native = d.js_async(

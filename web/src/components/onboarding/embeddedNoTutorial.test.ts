@@ -1,11 +1,11 @@
 /**
  * 内嵌宿主（Codex 的 MCP 画布、/try 的浏览器 playground）不自己弹教程。
  *
- * 核实结论：`NativeTutorial`（连同 `useAutoOpen`）只由 `App.tsx` 挂载；`mcp/main.tsx` 与
+ * 核实结论：新手引导的入口层 `StoryHost`（连同 `useAutoOpen`；ADR 0229 起替换 `NativeTutorial`）只由 `App.tsx` 挂载；`mcp/main.tsx` 与
  * `playground/main.tsx` 的入口都不经过 `App`，也没有任何路径引入教程层。内嵌宿主没有 Tutorial API
  * （`tutorial.ts` 的 `no_api`），首启欢迎页 / 恢复进行中教程在那里没有落点。
  *
- * 所以守卫是结构性的：这两个入口的**传递导入闭包**里不许出现教程层。将来有人把 NativeTutorial /
+ * 所以守卫是结构性的：这两个入口的**传递导入闭包**里不许出现引导层。将来有人把 StoryHost /
  * useAutoOpen 挂进 McpApp、PlaygroundApp 或它们的任何子树，这里就红。
  */
 import { readFileSync, existsSync } from 'node:fs'
@@ -48,19 +48,19 @@ function closure(entry: string): Set<string> {
 // Windows 的 resolve() 产出反斜杠；期望串是 POSIX 形状，统一归一化再比
 const rel = (set: Set<string>) =>
   [...set].map((f) => f.slice(SRC.length + 1).split('\\').join('/'))
-const TUTORIAL_LAYER = ['components/onboarding/NativeTutorial.tsx', 'components/onboarding/autoOpen.ts', 'App.tsx']
+const TUTORIAL_LAYER = ['components/onboarding/StoryHost.tsx', 'components/onboarding/autoOpen.ts', 'App.tsx']
 
 describe('内嵌宿主不挂教程层', () => {
   it('探针自检：App 的闭包里确实有教程层（扫描没瞎）', () => {
     const files = rel(closure('main.tsx'))
-    expect(files).toContain('components/onboarding/NativeTutorial.tsx')
+    expect(files).toContain('components/onboarding/StoryHost.tsx')
     expect(files).toContain('components/onboarding/autoOpen.ts')
   })
 
   it.each([
     ['mcp/main.tsx'],
     ['playground/main.tsx'],
-  ])('%s 的导入闭包里没有 NativeTutorial / useAutoOpen / App', (entry) => {
+  ])('%s 的导入闭包里没有 StoryHost / useAutoOpen / App', (entry) => {
     const files = rel(closure(entry))
     expect(files.length).toBeGreaterThan(20)
     for (const banned of TUTORIAL_LAYER) expect(files, banned).not.toContain(banned)

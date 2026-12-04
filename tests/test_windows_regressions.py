@@ -4135,26 +4135,25 @@ _WEB_SRC = Path(__file__).resolve().parents[1] / "web" / "src"
 
 
 def test_desktop_window_picker_test_leaves_the_tutorial_welcome_first():
-    """全新配置目录的第一屏是新手教程欢迎页（`NativeTutorial`：`aria-modal` 的整屏 fixed 层，
-    底下的主页 inert 且被盖住），用户必须先点「打开工作区」才点得到主页的「导入我的脚本」。
-    真窗口用例若直接点主页按钮就是 `element click intercepted`——点不到不是用例的毛病，
+    """全新配置目录的第一屏是新手引导（`StoryHost`：`aria-modal` 的整屏 fixed 层，底下的主页 inert
+    且被盖住；ADR 0229 起替换三步教程的欢迎页），用户必须先点「跳过，直接进入工作台」才点得到主页的
+    「导入我的脚本」。真窗口用例若直接点主页按钮就是 `element click intercepted`——点不到不是用例的毛病，
     是用户也点不到，所以用例要走用户走的那条路。"""
-    exit_selector = "data-tutorial-open-workspace"
-    welcome = (_WEB_SRC / "components" / "onboarding" / "TutorialWelcome.tsx").read_text(
+    exit_selector = "data-story-leave"
+    story = (_WEB_SRC / "components" / "onboarding" / "story" / "StoryOnboarding.tsx").read_text(
         encoding="utf-8"
     )
-    shell = (_WEB_SRC / "components" / "onboarding" / "NativeTutorial.tsx").read_text(
-        encoding="utf-8"
-    )
-    assert exit_selector in welcome, "欢迎页的出口选择器改了：真窗口用例要跟着改"
+    shell = (_WEB_SRC / "components" / "onboarding" / "StoryHost.tsx").read_text(encoding="utf-8")
+    assert exit_selector in story, "引导的出口选择器改了：真窗口用例要跟着改"
     assert 'aria-modal="true"' in shell and "fixed inset-0" in shell, (
-        "教程层不再整屏盖住主页：这条前提（以及用例里先离开欢迎页）可以重新评估"
+        "引导层不再整屏盖住主页：这条前提（以及用例里先离开引导）可以重新评估"
     )
-    picker = (_DESKTOP_WINDOW_TESTS / "test_file_picker.py").read_text(encoding="utf-8")
-    click_home = picker.index("d.click(d.find(IMPORT_BUTTON[variant]))")
-    assert exit_selector in picker[:click_home], (
-        "test_file_picker 在点主页按钮之前没有先离开教程欢迎页（全新配置目录的第一屏）"
-    )
+    for name in ("test_file_picker.py", "test_home_drop.py"):
+        src = (_DESKTOP_WINDOW_TESTS / name).read_text(encoding="utf-8")
+        first_click = src.index("d.click(d.find(")
+        assert src.startswith(f'd.click(d.find("[{exit_selector}]"))', first_click), (
+            f"{name} 的第一次点击不是离开新手引导（全新配置目录的第一屏），点不到底下的主页"
+        )
 
 
 def test_desktop_window_paste_test_compares_sizes_within_one_view():
@@ -4848,3 +4847,41 @@ def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_viola
         appmod._register_native_capture(tmp_path, "fig.R", ["plot"])
     assert calls["n"] == 1
     monkeypatch.setattr(atomicio.os, "replace", real_replace)
+
+
+# --- 新手引导副本：Windows 260 字符路径上限（ADR 0229；Lab 2026-12-03 源码直跑 38/59 红、真窗口全程离线）------
+#: 真实数据目录的长度按这么多字符算：`%LOCALAPPDATA%\Tavotto` = `C:\Users\<用户名>\AppData\Local\Tavotto`，31 + 用户名；
+#: 80 = 用户名 49 字符（Windows 本地账户名上限 20，域账户 / 重定向的配置文件更长，这里再放宽）
+TYPICAL_DATA_DIR_CHARS = 80
+
+
+def test_onboarding_stage_copy_fits_windows_max_path_under_a_typical_data_dir():
+    """没开长路径的 Windows 上一条路径最多 259 字符（Lab 实测：旧布局下最深那条 278 / 280 字符，WinError 3）。
+
+    副本里最深的是图快照（`tavottofile\\figure_snapshots\\<子目录>\\<64 位十六进制>.json`，108 字符）；开出来之后引擎还会在
+    同一层写原子写临时名（再加 `WRITE_SUFFIX_CHARS`）。整条 = 数据目录 + `\\onb\\<短 id>\\kinetics\\` + 最深那条 + 临时名后缀：
+    数据目录按 80 字符算仍要低于 259（现在 80 + 151 = 231，余量 28；能容下的数据目录最长 108 字符）。临时目录名
+    只比最终目录名多一个点；`prepare_copy` 先按真实根目录量（超了回 `stage_path_too_long`），再复制。
+
+    结构性断言，非 Windows 上照样跑：模板加深一层、文件名变长、布局多一层或某段变长，这里先红。"""
+    from tavotto.engine import onboardingstage as st
+
+    data_dir = PureWindowsPath("C:/" + "x" * (TYPICAL_DATA_DIR_CHARS - 3))
+    assert len(str(data_dir)) == TYPICAL_DATA_DIR_CHARS
+    for name in st.TEMPLATES:
+        src = st.template_dir(name)
+        deepest = max(
+            (PureWindowsPath(*p.relative_to(src).parts) for p in src.rglob("*")),
+            key=lambda p: len(str(p)),
+        )
+        final = data_dir / st.STAGE_DIRNAME / "0123abcd" / st.PROJECT_DIRNAME / deepest
+        total = len(str(final)) + st.WRITE_SUFFIX_CHARS
+        assert total < st.MAX_PATH_CHARS, (name, total, str(deepest))
+    assert st.WRITE_SUFFIX_CHARS >= len(".4294967295.9999.tmp")
+    assert st._TMP_NAME.match(".0123abcd") and len(".0123abcd") == len("0123abcd") + 1
+    src = Path(st.__file__).read_text(encoding="utf-8")
+    body = src[src.index("def prepare_copy(") :]
+    assert body.index("_path_limit()") < body.index("shutil.copytree("), (
+        "prepare_copy 要在复制之前量路径长度（超限时不建、日志写明），不能等复制半途失败"
+    )
+    assert '"stage_path_too_long"' in body
