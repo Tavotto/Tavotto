@@ -1,9 +1,9 @@
 /**
- * 故事线引导在入口切换之前不可达（ADR 0229 实现分层第 4 层：只落界面，不挂入口，用户零可见变化）。
+ * 故事线引导挂在应用入口上、且只在那里（ADR 0229 第 5 层入口切换；第 4 层时这条看护的是「入口切换前不可达」）。
  *
- * 判据的主语：应用入口 `appMain.tsx` 与主入口 `main.tsx`（含它动态加载的两条分支）的**传递导入闭包**——
- * 闭包里出现 `components/onboarding/story/` 下任何文件就红。第 5 层把引导接到入口时，这条随之改成「只在桌面版闭包里」。
- * 写法同 `components/onboarding/embeddedNoTutorial.test.ts`（静态与动态 import 都算）。
+ * 判据的主语：各入口的**传递导入闭包**（静态与动态 import 都算，写法同 `embeddedNoTutorial.test.ts`）——
+ *   * 应用入口 `appMain.tsx` 与主入口 `main.tsx`：闭包里有入口层 `StoryHost` 与引导本身；
+ *   * 试用页（Pyodide playground）与 Codex 画布（MCP）：闭包里一个 `components/onboarding/story/` 的文件都没有。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -43,19 +43,20 @@ function closure(entry: string): string[] {
 
 const STORY = 'components/onboarding/story/'
 
-describe('故事线引导不可达（入口切换前）', () => {
+describe('故事线引导只挂在应用入口上', () => {
   it('探针自检：引导自己的闭包里确实有画框与舞台协议（扫描没瞎）', () => {
     const files = closure('components/onboarding/story/StoryOnboarding.tsx')
     expect(files).toContain('components/onboarding/story/StageFrame.tsx')
     expect(files).toContain('onboardingStage/protocol.ts')
   })
 
-  it.each([['appMain.tsx'], ['main.tsx']])('%s 的导入闭包里没有 components/onboarding/story/', (entry) => {
+  it.each([['appMain.tsx'], ['main.tsx']])('%s 的导入闭包里有入口层 StoryHost 与引导本身', (entry) => {
     const files = closure(entry)
     // 主入口经动态 import 走到应用本身：闭包要足够大，说明真的扫进了应用
     expect(files.length).toBeGreaterThan(200)
     expect(files).toContain('App.tsx')
-    expect(files.filter((f) => f.startsWith(STORY))).toEqual([])
+    expect(files).toContain('components/onboarding/StoryHost.tsx')
+    expect(files).toContain(`${STORY}StoryOnboarding.tsx`)
   })
 
   // 引导只属于桌面版 / 浏览器里的完整应用：试用页（Pyodide playground）与 Codex 画布（MCP）的入口永远带不上它

@@ -235,8 +235,8 @@ order: 200
   **读盘带回来的待裁决事项（恢复副本 / schema 太新）每条路径恰好说一次**：`readAutosaveDoc` 的调用方只有
   `loadAutosavedDocument`（教程装文档、切项目接回上次文档，切换之后挂 `docNotice`——`switchDocument` 会清掉它）、
   `restoreSession`、`openRecentDocument` 三个，都把 `notice` 挂上。看护 `store/documentStore.test.ts`、
-  `store/projectStore.lastDocument.test.ts`、`lib/onboarding/tutorial.test.ts` + `e2e/tutorial.spec.ts`「教程刚打开就拖」
-  （把那次读盘扣到拖动之后再放）。
+  `store/projectStore.lastDocument.test.ts`、`lib/onboarding/tutorial.test.ts`（原旧教程 e2e 用例「教程刚打开就拖」
+  已随新手引导换代删除，ADR 0229）。
 - **`doc` / `canvases` 的变化有三种性质**，`startAutosave` 的订阅按两个代次
   区分，**改这段之前先想清楚新写入属于哪一档**：
 

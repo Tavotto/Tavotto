@@ -1,8 +1,8 @@
 /**
  * 教程与示例项目的入口动作。两件事分开钉：
  *
- *   * 三步原生教程（ADR 0136）：入口只改 onboardingStore，**一个后端接口都不调**（没有 Python、
- *     没有依赖准备、没有教程资源请求）；遥测按「开始 / 每步完成一次 / 完成」记；
+ *   * 故事线新手引导（ADR 0229）：入口动作只改 onboardingStore，**一个后端接口都不调**（舞台副本由引导自己开）；
+ *     遥测按「开始 / 完成」记；
  *   * 示例项目（ADR 0039）：只从 `/api/tutorial/*` 与元数据拿一切；示例画布的 documentId 必须是
  *     `document_id`；同一项目不再走认领；失败按 code 分类；重置先确认、忘掉本机那格 autosave；
  *     **onboarding 一个字段都不碰**。
@@ -25,17 +25,15 @@ import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { emptyProject } from '@/types/document'
 import {
-  finishTutorial,
+  finishStory,
   hasSampleProject,
   homeVariant,
-  leaveFromWelcome,
+  leaveStory,
   loadTutorialStatus,
-  markDemoStep,
   openSampleProject,
   resetTutorial,
-  restartTutorial,
   runTutorialEntry,
-  skipTutorial,
+  storyStationDone,
   tutorialEntry,
   useTutorialStore,
 } from './tutorial'
@@ -142,96 +140,57 @@ const telemetryEvents = () =>
     .filter((c) => c.url === '/api/telemetry/event')
     .map((c) => JSON.parse(c.body ?? '{}') as { event: string; properties?: Record<string, unknown> })
 
-describe('三步原生教程的入口（ADR 0136）', () => {
-  it('入口打开教程层：没开始 / 已完成 / 已跳过的从第一步开始，进行中 / 暂停的接着那一步', () => {
+describe('新手引导的入口（ADR 0229）', () => {
+  it('入口打开引导层：没开始 / 已完成 / 已跳过的是一次新的开始，进行中 / 暂停的算继续', () => {
     expect(runTutorialEntry('picker')).toBe('started')
     const ob = () => useOnboardingStore.getState()
-    expect(ob().surface).toBe('tutorial')
+    expect(ob().surface).toBe('story')
     expect(ob().status).toBe('active')
-    expect(ob().currentStep).toBe('demo_import')
-    markDemoStep('demo_import')
-    ob().next()
     ob().closeSurface()
     expect(runTutorialEntry('help')).toBe('resumed')
-    expect(ob().currentStep).toBe('demo_move_legend')
     ob().complete()
     expect(tutorialEntry()).toBe('restart')
     expect(runTutorialEntry('settings')).toBe('started')
-    expect(ob().currentStep).toBe('demo_import')
-    expect(ob().completedSteps).toEqual([])
+    expect(ob().status).toBe('active')
   })
 
-  it('P0：从入口到完成，一个后端接口都不调（不跑脚本、不准备依赖、不取教程资源）', async () => {
-    // beforeEach 给「之前那份文档」落过一笔：它的自动保存是异步的，先让它落地再开始数
+  it('P0：入口动作从开始到走完，一个后端接口都不调（舞台副本由引导自己开，不经这里）', async () => {
     await new Promise((r) => setTimeout(r, 20))
     calls = []
     runTutorialEntry('picker')
-    markDemoStep('demo_import')
-    useOnboardingStore.getState().next()
-    useOnboardingStore.getState().setDemo({ legendOffset: [0, -20] })
-    markDemoStep('demo_move_legend')
-    useOnboardingStore.getState().next()
-    useOnboardingStore.getState().setDemo({ titleSizePt: 11 })
-    markDemoStep('demo_change_title')
-    useOnboardingStore.getState().next()
-    expect(useOnboardingStore.getState().currentStep).toBe('done')
-    finishTutorial()
+    storyStationDone('data')
+    storyStationDone('figure')
+    finishStory(null)
     expect(useOnboardingStore.getState().status).toBe('completed')
     expect(useOnboardingStore.getState().surface).toBe('none')
-    // 整条路是同步的：中间一个请求都没有发出去
     expect(calls).toEqual([])
-    // 之后也没有补发的（遥测没同意：连 telemetry 端点都不该有；更不该有 run / prepare / tutorial / env 一类）
     await new Promise((r) => setTimeout(r, 20))
     expect(calls).toEqual([])
   })
 
-  it('「下一步」不替用户声称完成：这一步没做到时 next 不动', () => {
-    runTutorialEntry('picker')
-    useOnboardingStore.getState().next()
-    expect(useOnboardingStore.getState().currentStep).toBe('demo_import')
-    markDemoStep('demo_import')
-    useOnboardingStore.getState().next()
-    expect(useOnboardingStore.getState().currentStep).toBe('demo_move_legend')
-  })
-
-  it('跳过不是完成；欢迎页「直接进入工作台」：没开始的只收起，退回欢迎页的进行中教程记成跳过', () => {
-    useOnboardingStore.getState().openWelcome()
-    expect(useOnboardingStore.getState().welcomeSeenAt).toBeNull() // 仅显示不记
-    leaveFromWelcome()
+  it('跳过不是完成：没开始的只收起，开始过的记成跳过；两者都记下做过选择', () => {
+    useOnboardingStore.getState().openStory()
+    expect(useOnboardingStore.getState().welcomeSeenAt).toBeNull() // 只显示不记
+    leaveStory()
     expect(useOnboardingStore.getState().status).toBe('not_started')
     expect(useOnboardingStore.getState().surface).toBe('none')
-    expect(useOnboardingStore.getState().welcomeSeenAt).toBeTypeOf('number') // 明确点了「直接进入工作台」
+    expect(useOnboardingStore.getState().welcomeSeenAt).toBeTypeOf('number')
     runTutorialEntry('picker')
-    useOnboardingStore.getState().openWelcome()
-    leaveFromWelcome()
+    leaveStory()
     expect(useOnboardingStore.getState().status).toBe('skipped')
     expect(useOnboardingStore.getState().completedAt).toBeNull()
-    runTutorialEntry('picker')
-    skipTutorial()
-    expect(useOnboardingStore.getState().status).toBe('skipped')
     expect(useOnboardingStore.getState().surface).toBe('none')
   })
 
-  it('重新体验：回到第一步，演示改动清空', () => {
-    runTutorialEntry('picker')
-    useOnboardingStore.getState().setDemo({ legendOffset: [1, -20], titleSizePt: 12 })
-    markDemoStep('demo_import')
-    useOnboardingStore.getState().goTo('done')
-    restartTutorial()
-    const ob = useOnboardingStore.getState()
-    expect(ob.currentStep).toBe('demo_import')
-    expect(ob.demo).toEqual({ legendOffset: null, titleSizePt: null })
-    expect(ob.completedSteps).toEqual([])
-  })
-
-  it('finishTutorial 只在完成页生效：别的步骤上调它什么都不做', () => {
-    runTutorialEntry('picker')
-    finishTutorial()
-    expect(useOnboardingStore.getState().status).toBe('active')
+  it('自动出现后直接走到收尾（没经过入口）：照样记成开始过再完成', () => {
+    useOnboardingStore.getState().openStory()
+    finishStory('script')
+    expect(useOnboardingStore.getState().status).toBe('completed')
+    expect(useOnboardingStore.getState().welcomeSeenAt).toBeTypeOf('number')
   })
 })
 
-describe('教程遥测（ADR 0041）：开始 / 每步完成一次 / 完成', () => {
+describe('引导遥测（ADR 0041）：开始 / 完成', () => {
   it('真的开始了才记 tutorial_started：来源 + 流程版本，没有任何 id', () => {
     setTelemetryEnabled(true)
     runTutorialEntry('picker')
@@ -242,14 +201,13 @@ describe('教程遥测（ADR 0041）：开始 / 每步完成一次 / 完成', ()
     })
   })
 
-  it('完成页「重新体验」是一次新的开始：记 tutorial_started（来源 replay）', () => {
+  it('自动出现的引导：第一站点「继续」才算开始（来源 picker），之后不重记', () => {
     setTelemetryEnabled(true)
-    runTutorialEntry('picker')
-    calls = []
-    restartTutorial()
-    const started = telemetryEvents().filter((e) => e.event === 'tutorial_started')
-    expect(started).toHaveLength(1)
-    expect(started[0]).toMatchObject({ properties: { source: 'replay', tutorial_version: ONBOARDING_FLOW_VERSION } })
+    useOnboardingStore.getState().openStory()
+    expect(telemetryEvents()).toEqual([])
+    storyStationDone('data')
+    storyStationDone('figure')
+    expect(telemetryEvents().filter((e) => e.event === 'tutorial_started')).toHaveLength(1)
   })
 
   it('继续不是开始：进行中再进入口不记', () => {
@@ -261,34 +219,25 @@ describe('教程遥测（ADR 0041）：开始 / 每步完成一次 / 完成', ()
     expect(telemetryEvents()).toEqual([])
   })
 
-  it('每步只记一次（返回再做一遍不算又完成了一步）；完成页记 done + tutorial_completed；跳过什么都不记', () => {
+  it('收尾记 done + tutorial_completed；跳过什么都不记', () => {
     setTelemetryEnabled(true)
     runTutorialEntry('picker')
     calls = []
-    markDemoStep('demo_import')
-    markDemoStep('demo_import')
-    useOnboardingStore.getState().next()
-    markDemoStep('demo_move_legend')
-    useOnboardingStore.getState().next()
-    markDemoStep('demo_change_title')
-    useOnboardingStore.getState().next()
-    finishTutorial()
-    const steps = telemetryEvents()
-      .filter((e) => e.event === 'tutorial_step_completed')
-      .map((e) => e.properties?.step_id)
-    expect(steps).toEqual(['demo_import', 'demo_move_legend', 'demo_change_title', 'done'])
-    expect(telemetryEvents().filter((e) => e.event === 'tutorial_completed')).toHaveLength(1)
-
+    finishStory('data')
+    expect(telemetryEvents().map((e) => [e.event, e.properties?.step_id])).toEqual([
+      ['tutorial_step_completed', 'done'],
+      ['tutorial_completed', undefined],
+    ])
     runTutorialEntry('picker')
     calls = []
-    skipTutorial()
+    leaveStory()
     expect(telemetryEvents()).toEqual([])
   })
 
   it('没同意就一条都不发', () => {
     setTelemetryEnabled(false)
     runTutorialEntry('settings')
-    markDemoStep('demo_import')
+    finishStory(null)
     expect(telemetryEvents()).toEqual([])
   })
 })
@@ -330,15 +279,14 @@ describe('openSampleProject：只打开示例项目', () => {
     expect(telemetryEvents().filter((p) => p.event === 'tutorial_started')).toEqual([])
   })
 
-  it('三步教程正进行到一半：打开示例项目不碰它（不暂停、不推进、不清演示改动）', async () => {
+  it('新手引导正进行到一半：打开示例项目不碰它（不暂停、不完成、不改做过选择的记录）', async () => {
     runTutorialEntry('picker')
-    useOnboardingStore.getState().setDemo({ titleSizePt: 11 })
     useOnboardingStore.getState().closeSurface()
+    const before = useOnboardingStore.getState()
     await openSampleProject()
     const ob = useOnboardingStore.getState()
     expect(ob.status).toBe('active')
-    expect(ob.currentStep).toBe('demo_import')
-    expect(ob.demo.titleSizePt).toBe(11)
+    expect(ob.welcomeSeenAt).toBe(before.welcomeSeenAt)
   })
 
   it('hasSampleProject：后端说副本在、它在最近列表里、或此刻就开着', () => {
@@ -798,11 +746,10 @@ describe('resetTutorial', () => {
     expect(suspendedDuringReset).toBe(true)
   })
 
-  it('确认后：POST reset → 忘掉本机那格 → 换成干净画布；三步教程的进度不归它管', async () => {
+  it('确认后：POST reset → 忘掉本机那格 → 换成干净画布；新手引导的进度不归它管', async () => {
     await openSampleProject()
     runTutorialEntry('picker')
-    markDemoStep('demo_import')
-    useOnboardingStore.getState().next()
+    const startedAt = useOnboardingStore.getState().startedAt
     useDocumentStore.getState().commit({ key: 'literal', ns: 'common', values: { text: 'x' } }, (d) => {
       d.objects = []
     })
@@ -820,7 +767,8 @@ describe('resetTutorial', () => {
     expect(calls.some((c) => c.url === '/api/tutorial/reset' && c.method === 'POST')).toBe(true)
     expect(useDocumentStore.getState().documentId).toBe('tavotto-tutorial')
     expect(useDocumentStore.getState().doc.objects.map((o) => o.id)).toEqual(['p1'])
-    expect(useOnboardingStore.getState().currentStep).toBe('demo_move_legend')
+    expect(useOnboardingStore.getState().status).toBe('active')
+    expect(useOnboardingStore.getState().startedAt).toBe(startedAt)
     // 教程那格本机 autosave 被忘掉（不然旧进度会被推回刚重置的磁盘槽位）；
     // 之前那份文档仍在最近文档索引里——别的文档一个没动
     // （切进干净画布时会重新落一次快照——那是新的，不是旧进度）
@@ -889,7 +837,7 @@ describe('resetTutorial', () => {
   it('锁住（409 tutorial_locked）→ locked，进度不动', async () => {
     await openSampleProject()
     runTutorialEntry('picker')
-    useOnboardingStore.getState().goTo('demo_change_title')
+    const startedAt = useOnboardingStore.getState().startedAt
     stubFetch({
       '/api/tutorial/reset': () => json({ error: 'busy', code: 'tutorial_locked', params: { reason: 'busy' } }, 409),
     })
@@ -899,7 +847,8 @@ describe('resetTutorial', () => {
     const out = await p
     expect(out.ok).toBe(false)
     if (!out.ok) expect(out.reason).toBe('locked')
-    expect(useOnboardingStore.getState().currentStep).toBe('demo_change_title')
+    expect(useOnboardingStore.getState().status).toBe('active')
+    expect(useOnboardingStore.getState().startedAt).toBe(startedAt)
   })
 })
 

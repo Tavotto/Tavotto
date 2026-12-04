@@ -19,6 +19,7 @@ import { applyLocale, currentLocale } from '@/i18n'
 import { requestRender } from '@/store/renderScheduler'
 import { EXPORT_RESULT, EXPORT_START, findLayoutPreviewButton, findTarget, isLayoutPreviewOn } from './anchors'
 import { useDocumentStore } from '@/store/documentStore'
+import { holdFigure } from './figureHold'
 import type { PanelObject } from '@/types/document'
 import { useUiStore } from '@/store/uiStore'
 import { frameWhenSettled, holdFraming, regionOf } from './framing'
@@ -239,6 +240,9 @@ export function StageApp({ initial }: { initial: StageCommand }) {
   // 外层改选了别的画法就丢掉旧的（下一次打开会把它关掉）；短暂停顿后才开，免得来回点画法时一份份地开
   // 此刻用着的那份副本的短 id（报给外面，外面离开引导时关它）
   const liveCopy = useRef<string | null>(null)
+  // 换图源时钉住的那一帧（`figureHold.ts`）：撤销函数；舞台卸载时一并撤
+  const holdRelease = useRef<(() => void) | null>(null)
+  useEffect(() => () => holdRelease.current?.(), [])
   const [copyId, setCopyId] = useState<string | null>(null)
   const warmed = useRef<{ template: StageTemplate; project: ReturnType<typeof openStageCopy> } | null>(null)
   // 被精修站接手了的那份提前备好的副本（它的回包到时不能当成「没用上」关掉）
@@ -283,6 +287,9 @@ export function StageApp({ initial }: { initial: StageCommand }) {
     if (!cmd.live || !storyReady) {
       if (wasLive.current) {
         wasLive.current = false
+        // 从真引擎退回快照：快照的图放好之前，画布上留着真引擎最后那一帧
+        holdRelease.current?.()
+        holdRelease.current = holdFigure(stagePanel()?.id, () => stagePanel()?.id)
         applied.current = null
         setReapply((n) => n + 1)
         // 再放一次：快照把当前画布换回快照里那一张时，数据临时标签按产品规则（换了画布就收起临时标签）会被收起一次；
@@ -324,6 +331,9 @@ export function StageApp({ initial }: { initial: StageCommand }) {
         }
         live.pj = project.id
         setCurrentProjectId(project.id)
+        // 换成副本的真引擎：副本的图画出来之前，画布上留着快照里那一张（不露「双击即可编辑」的占位）
+        holdRelease.current?.()
+        holdRelease.current = holdFigure(stagePanel()?.id, () => stagePanel()?.id)
         useProjectStore.setState({ project: project as never, phase: 'open' })
         restoreTransport = setEngineTransport(null)
         setLiveState('ready')

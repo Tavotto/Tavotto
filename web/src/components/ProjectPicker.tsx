@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowLeft,
@@ -61,6 +61,15 @@ export function ProjectPicker() {
   const open = useProjectStore((s) => s.open)
   const variant = useOnboardingStore((s) => homeVariant(s.status))
   const [view, setView] = useState<'home' | 'all'>('home')
+  // 新手引导收尾交过来的真实第一步（ADR 0229）由主页（`HomeView`）照自己的入口做：从「全部项目」视图打开引导并走完时，
+  // 那一刻主页没挂着——切回主页让它当场接走（#2564 Codex P2）。等引导层收起再切，不在引导还盖着时换底下的视图
+  const firstStepPending = useOnboardingStore((s) => s.firstStep !== null && s.surface === 'none')
+  useEffect(() => {
+    if (firstStepPending && view !== 'home') {
+      setError(null)
+      setView('home')
+    }
+  }, [firstStepPending, view])
   const [error, setError] = useState<string | null>(null)
   const [busyPath, setBusyPath] = useState<string | null>(null)
 
@@ -85,6 +94,12 @@ export function ProjectPicker() {
       if (ok) useDataFigureStore.getState().enter()
     })
   })
+  // 新手引导数据路收尾「选择数据文件夹」（ADR 0229）：同一条入口，进项目后有几张表都直接开第一张，不停在空画布
+  const firstDataEntry = useProjectEntry((path) => {
+    void openPath(path, false, { entry: 'folder' }).then((ok) => {
+      if (ok) useDataFigureStore.getState().enter({ openFirst: true })
+    })
+  })
 
   // 选择器不在工作台的 TooltipProvider 里（App 在没有项目时只渲染这一屏）：行的「⋯」与 Windows 桌面版
   // 左上角的「菜单」按钮都是带气泡的 IconButton，主页与「全部项目」两个视图都要有这一层
@@ -107,6 +122,7 @@ export function ProjectPicker() {
           busyPath={busyPath}
           openPath={(path, entry) => openPath(path, false, entry)}
           onOpenData={dataEntry.startOpen}
+          onOpenDataFirstTable={firstDataEntry.startOpen}
           onShowAll={() => {
             setError(null)
             setView('all')
@@ -124,6 +140,7 @@ export function ProjectPicker() {
         />
       )}
       {dataEntry.dialogs}
+      {firstDataEntry.dialogs}
     </TooltipProvider>
   )
 }

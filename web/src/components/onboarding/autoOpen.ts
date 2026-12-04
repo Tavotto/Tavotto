@@ -40,8 +40,8 @@ async function applyReinstallMarker(): Promise<void> {
 
 /**
  * 什么时候自己出现：
- *   * 上次关应用时教程正进行到一半（`active`）→ 接着那一步；
- *   * 新手态（`not_started`）、欢迎页没出现过、启动后停在主页 → 欢迎页，只这一次。
+ *   * 上次关应用时引导正进行到一半（`active`）→ 再打开引导（舞台副本不跨启动保留，从第一站重走）；
+ *   * 新手态（`not_started`）、还没做过选择、启动后停在主页 → 打开引导，只这一次。
  *     **有没有自己的项目不再判**（2026-10-21 用户裁决，ADR 0136 修订）：升级前用过 Tavotto 的老用户
  *     被 `migratePersisted` 迁回新手态（`welcomeSeenAt` 清空）后，要和新用户走同一条路径看一次新教程，
  *     而老用户恰恰有自己的项目。之后 `welcomeSeenAt` 记下了，不会再自动出现。
@@ -66,12 +66,12 @@ export function useAutoOpen(): void {
     const ob = useOnboardingStore.getState()
     if (ob.status === 'active') {
       autoChecked = true
-      ob.openTutorial()
+      ob.openStory()
       return
     }
     if (phase === 'none' && !listsLoaded) return
     autoChecked = true
     if (phase !== 'none' || ob.status !== 'not_started' || ob.welcomeSeenAt !== null) return
-    ob.openWelcome()
+    ob.openStory()
   }, [phase, listsLoaded, status, welcomeSeenAt])
 }

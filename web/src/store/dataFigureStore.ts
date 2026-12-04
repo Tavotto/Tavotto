@@ -215,8 +215,11 @@ interface DataFigureStore {
   sawUnavailable: boolean
   /** 宿主汇报此刻「读懂数据」是否不可用：不可用 → 记下；从不可用变为可用 → 对当前数据重跑一次（`rerunForConnection` 自己拦「动过下拉 / 出图中」） */
   noteUnavailable: (unavailable: boolean) => void
-  /** 首页左卡进项目之后：开「数据」抽屉；只有一个可读文件就直接开它的临时标签 */
-  enter: () => void
+  /**
+   * 首页左卡进项目之后：开「数据」抽屉；只有一个可读文件就直接开它的临时标签。`openFirst`（新手引导收尾「选择数据文件夹」，
+   * ADR 0229）：有几张表都直接开第一张（清单的顺序，与抽屉里看到的一致），新用户不停在空画布上
+   */
+  enter: (opts?: { openFirst?: boolean }) => void
   loadFiles: () => Promise<void>
   /** 项目刷新 / 磁盘变化时：清单读过就重读（外部加了数据文件，入口要能出现）；没读过（开关关着）什么都不做 */
   invalidateFiles: () => void
@@ -1198,7 +1201,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
   return {
     ...initial,
 
-    enter: () => {
+    enter: (opts) => {
       dropAllKept()
       filesDirty = false
       set({ ...initial })
@@ -1209,7 +1212,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
           const f = get().files
           if (f.status !== 'ready') return
           const tables = fileRows(f.entries).flatMap((r) => r.rows).filter((r) => r.status.kind === 'table')
-          if (tables.length === 1) get().select(tables[0]!.ref)
+          if (tables.length === 1 || (opts?.openFirst && tables.length > 0)) get().select(tables[0]!.ref)
         })
     },
 

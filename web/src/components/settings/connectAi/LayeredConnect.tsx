@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type 
 import { useTranslation } from 'react-i18next'
 import { ArrowLeft, ChevronRight } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import type { AiConnection, AiVendor } from '@/lib/api'
+import type { AiCapabilities, AiConnection, AiVendor } from '@/lib/api'
 import { prefersReducedMotion } from '@/lib/motion'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
@@ -32,6 +32,17 @@ export function LayeredSubscriptionProbe({ icon }: { icon?: ReactNode }) {
       </ul>
     </div>
   )
+}
+
+/**
+ * 第一层此刻有几行（与下面 `LayeredConnect` 第一层的渲染同一套判断）：「有订阅」（能力表里有 ChatGPT）+「填一个 API Key」
+ * （有纯 Key 的厂商）+「其他方式」（总在）+ 调用方给的一行（`hasExtra`）。能力表还没到（null）时只算「其他方式」与 extra。
+ */
+export function layeredRootRows(caps: AiCapabilities | null | undefined, hasExtra: boolean): number {
+  const vendors = listedVendors(caps)
+  const subscription = chatgptVendorOf(vendors) ? 1 : 0
+  const key = vendors.some((v) => methodsOf(v).every((m) => m.kind === 'key')) ? 1 : 0
+  return subscription + key + 1 + (hasExtra ? 1 : 0)
 }
 
 /** 第一层末尾由调用方给的一行（例如新手引导的高级版）：点进去是它自己的一层，返回行同一套 */

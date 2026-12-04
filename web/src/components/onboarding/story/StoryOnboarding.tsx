@@ -2,21 +2,20 @@ import './story.css'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
-import { LayeredConnect, LayeredSubscriptionProbe, type LayerKind } from '@/components/settings/connectAi/LayeredConnect'
+import { LayeredConnect, LayeredSubscriptionProbe, layeredRootRows, type LayerKind } from '@/components/settings/connectAi/LayeredConnect'
 import { refreshCaps, useCapsWatch } from '@/components/settings/connectAi/useCapsWatch'
 import { ArrowLeft, ArrowRight, Check, Copy } from '@/components/ui/icons'
 import { ICON_SIZE, ICON_STROKE } from '@/components/ui/Icon'
 import { useFormatMessage } from '@/i18n/react'
 import { closeOnboardingStage, closeOnboardingStageOnUnload, readyConnections } from '@/lib/api'
 import { PRODUCT_NAME } from '@/lib/brand'
-import { dragRegionProps } from '@/lib/desktop'
+import { dragRegionProps, windowChrome } from '@/lib/desktop'
 import { prefersReducedMotion } from '@/lib/motion'
-import { DEMO_FIGURE } from '@/lib/onboarding/demoFigure'
 import { cn } from '@/lib/utils'
 import { useAiStore } from '@/store/aiStore'
 import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
 import { useTafFlagStore } from '@/store/tafFlagStore'
-import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_TABLE, STAGE_YLABELS } from '@/onboardingStage/candidates'
+import { STAGE_CANDIDATES, STAGE_RECOMMENDED, STAGE_SCRIPT, STAGE_TABLE, STAGE_YLABELS } from '@/onboardingStage/candidates'
 import type { StageLiveState, StageProgress } from '@/onboardingStage/protocol'
 import { BrandMark } from '../../ui/BrandMark'
 import { Button } from '../../ui/Button'
@@ -95,6 +94,8 @@ export interface StoryOnboardingProps {
   returnTo?: { name: string } | null
   /** 「回到〈项目名〉」：外层回到原项目，不改写外层排版的本机索引 */
   onReturn?: () => void
+  /** 用户点主按钮「继续」离开了一站（精修站「跳过这一步」、返回不算）：外层据此记开始 / 遥测 */
+  onStationDone?: (station: Station) => void
   /** 「从数据到图」开着没有：外层已取定就传进来；不传则在这里等产品自己的读法（`tafFlagStore`）落定后取一次 */
   dataFigure?: boolean
   /**
@@ -135,7 +136,7 @@ export function StoryOnboarding(props: StoryOnboardingProps) {
   return <StoryFlow {...props} dataFigure={dataFigure} />
 }
 
-function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, pinFit = null }: StoryOnboardingProps & { dataFigure: boolean }) {
+function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone, dataFigure, pinFit = null }: StoryOnboardingProps & { dataFigure: boolean }) {
   const { t, i18n } = useTranslation('dialogs')
   const { t: ta } = useTranslation('ai')
   const fmt = useFormatMessage()
@@ -148,6 +149,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   const [selecting, setSelecting] = useState(false)
   const [exported, setExported] = useState(false)
   const narrow = useNarrow()
+  const chromeOverlay = windowChrome() === 'overlay'
   const [enteredStep, setEnteredStep] = useState<Step | null>(null)
   // 舞台报上来的进展、「重来」计数
   const [progress, setProgress] = useState<StageProgress | null>(null)
@@ -212,11 +214,15 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   const go = (to: Step) => {
     setStep(to)
   }
-  const next = () => go(stepAfter(step, source))
-  /** 精修站「跳过这一步」：不改图直接往后走（不清掉别的进度；回到精修站再做也照常） */
+  const advance = () => go(stepAfter(step, source))
+  const next = () => {
+    onStationDone?.(stationOf(step, source))
+    advance()
+  }
+  /** 精修站「跳过这一步」：不改图直接往后走（不清掉别的进度；回到精修站再做也照常）；不算做完这一站 */
   const skipRefine = () => {
     setRefineSkipped(true)
-    next()
+    advance()
   }
   const back = () => go(stepBefore(step, source))
 
@@ -391,12 +397,19 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
   useEffect(() => {
     if (useLicenseStore.getState().status === null) void useLicenseStore.getState().load()
   }, [])
+  // 进引导时就取一次能力表（不强刷：后端有缓存就直接回）。首启停在主页时没有别处往 store 里放能力表（启动那次在工作台里），
+  // 不预取的话要到助手站那次强刷回来才有——慢机器上第一层先只画「其他方式」一行、一两秒后再长出两行（Lab 打包版实测）
+  useEffect(() => {
+    if (useAiStore.getState().caps === null) void useAiStore.getState().loadCaps(false).catch(() => undefined)
+  }, [])
   // 连接区此刻在哪一层（收起成「已连接」一行时算第一层）：第三层里表单的「连接」是唯一实心按钮，主按钮让位；高级版那一层不出外发说明
   const [connectLayer, setConnectLayer] = useState<LayerKind>('root')
   // 连接区「有订阅」那一行按钮换到第二行时槽多留的高度（见 ConnectArea）：变了也要重量
   const [connectWrap, setConnectWrap] = useState(0)
+  // 连接区第一层实际几行（能力表到了之后按内容算；见 ConnectArea）：变了也要重量
+  const [connectRows, setConnectRows] = useState(0)
   // 助手站左栏的排版档：挂上后实测（见 `LEFT_FITS`）。语言、行数、连接区的层、连接状态、窄窗一变就从最高一档重量
-  const fit = useLeftFit(step === 'assistant', stepBox, `${i18n.language}|${proVisible}|${connectLayer}|${connected ?? ''}|${dataFigure}|${connectWrap}`, pinFit)
+  const fit = useLeftFit(step === 'assistant', stepBox, `${i18n.language}|${proVisible}|${connectLayer}|${connected ?? ''}|${dataFigure}|${connectWrap}|${connectRows}`, pinFit)
 
   const state: StoryState = {
     step,
@@ -453,11 +466,11 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
 
   const refineResult = script ? (liveResult != null ? t('onboarding.story.live.legendMoved') : label != null ? legendName(label) : null) : (liveResult ?? noteText)
   const results: Partial<Record<Station, string | null>> = script
-    ? { script: DEMO_FIGURE.script, open: null, refine: refineResult }
+    ? { script: STAGE_SCRIPT, open: null, refine: refineResult }
     : { data: STAGE_TABLE, figure: preview ? title(preview) : null, refine: refineResult }
   const recap = script
     ? [
-        t('onboarding.story.finish.doneScript', { name: DEMO_FIGURE.script }),
+        t('onboarding.story.finish.doneScript', { name: STAGE_SCRIPT }),
         liveResult != null ? t('onboarding.story.live.legendMoved') : label != null && t('onboarding.story.finish.doneLegend', { spot: legendName(label) }),
         connected && t('onboarding.story.finish.doneConnect', { name: connected }),
         exported && t('onboarding.story.finish.doneExport'),
@@ -476,6 +489,9 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
       {/* 左：这一步要点什么 */}
       <section
         data-story-left=""
+        // macOS 红绿灯（`overlay` 窗框，按钮 y≈15–29、x 16–76）：矮窗（≤720）的上内边距收到 16 时品牌标的上缘落在 24，
+        // 压到最小化钮下半截；这种窗框下上内边距固定 24（与高窗同一档），品牌标落在 32、让开红绿灯
+        style={chromeOverlay ? { paddingTop: 24 } : undefined}
         className="flex w-[43%] max-w-[620px] min-w-[380px] shrink-0 flex-col pt-6 pr-12 pb-7 pl-16 max-[1366px]:w-[36%] max-[1366px]:pr-8 max-[1366px]:pl-10 max-[1100px]:pr-6 max-[1100px]:pl-8 max-[959px]:w-full max-[959px]:max-w-none max-[959px]:min-w-0 [@media(max-height:720px)]:pt-4 [@media(max-height:720px)]:pb-5 [@media(max-height:600px)]:pb-3"
         {...dragRegionProps('self')}
       >
@@ -608,7 +624,7 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, dataFigure, p
           {/* 助手站：一句短标题下面直接是连接区（固定高度的槽，见 story.css）+ 主按钮。连上后连接区收成一行、槽的高度不变：
               标题、主按钮都不跟着动 */}
           <div data-story-below="" className="flex flex-col">
-            {screen.connect && <ConnectArea connected={connected} pro={proVisible} compact={fit.fit.compact} onLayerChange={setConnectLayer} onWrapChange={setConnectWrap} />}
+            {screen.connect && <ConnectArea connected={connected} pro={proVisible} compact={fit.fit.compact} onLayerChange={setConnectLayer} onWrapChange={setConnectWrap} onRowsChange={setConnectRows} />}
 
             <Actions
               onBack={screen.back ? back : undefined}
@@ -934,11 +950,19 @@ function OptionRow({
   )
 }
 
+/** 助手站连接区等能力表的上限（毫秒）：过了还没到就退回只有「其他方式」一行（见 `ConnectArea`） */
+export const CAPS_WAIT_MS = 4000
+
 /**
  * 助手站的连接区：分层的真连接卡（`LayeredConnect`），每行前面是引导那一套线性图标；高级版那一行只在许可可用时给出。
  * 已连接时整块收成一行「✓ 已连接 〈名称〉  更换」，点「更换」展开分层连接（顶部「← 已连接 …」可取消）；连上后又收回那一行。
- * 这一块是固定高度的槽（story.css 按 `data-rows` 算，行数 = 第一层的行数）：收起、展开、第二、三层都在槽里，主按钮不跳位；第二、三层在槽里滚动。
+ * 这一块是固定高度的槽（行数 = 第一层实际的行数，`data-rows`）：收起、展开、第二、三层都在槽里，主按钮不跳位；第二、三层在槽里滚动。
  * 当前在哪一层经 `onLayerChange` 报给外面（收起时算第一层）。
+ *
+ * 能力表还没到（`caps` 为 null；引导一打开就预取了，一般到这一站早已到了）：第一层**一行都不画**（「其他方式」也不画），只留
+ * 按常见行数（3，有高级版 4）算的槽高与第一道细线；到了之后各行一次放进去、整块短淡入。之后的强刷回来行集合没变就什么都不动
+ * （行数按内容算，同一份内容 React 不改 DOM）。等了 `CAPS_WAIT_MS` 还没到（请求失败 / 超时）：退回只有「其他方式」（+ 高级版）
+ * 一行，槽高跟着收到实际行数——只剩一行是合法终态，不留几行的空白。
  */
 function ConnectArea({
   connected,
@@ -946,16 +970,31 @@ function ConnectArea({
   compact,
   onLayerChange,
   onWrapChange,
+  onRowsChange,
 }: {
   connected: string | null
   pro: boolean
   compact: boolean
   onLayerChange: (kind: LayerKind) => void
   onWrapChange: (px: number) => void
+  onRowsChange: (rows: number) => void
 }) {
   const { t } = useTranslation('dialogs')
   const [changing, setChanging] = useState(false)
   const collapsed = connected != null && !changing
+  const caps = useAiStore((s) => s.caps)
+  const [waitedOut, setWaitedOut] = useState(false)
+  const capsMissing = caps === null
+  useEffect(() => {
+    if (!capsMissing) return
+    const id = window.setTimeout(() => setWaitedOut(true), CAPS_WAIT_MS)
+    return () => window.clearTimeout(id)
+  }, [capsMissing])
+  const ready = !capsMissing || waitedOut
+  // 挂上时还没到、之后才到的那一次：整块短淡入（挂上时已经到了的，随这一站的进场一起出现，不另淡入）
+  const [revealed] = useState(() => !ready)
+  const rows = ready ? layeredRootRows(caps, pro) : pro ? 4 : 3
+  useLayoutEffect(() => onRowsChange(rows), [rows, onRowsChange])
   useEffect(() => {
     if (collapsed) onLayerChange('root')
   }, [collapsed, onLayerChange])
@@ -998,10 +1037,11 @@ function ConnectArea({
       ref={slot}
       data-story-connect=""
       data-collapsed={collapsed || undefined}
-      data-rows={pro ? 4 : 3}
+      data-rows={rows}
+      data-caps={ready ? undefined : 'pending'}
       data-wrap={wrap || undefined}
       className={cn('relative flex min-h-0 flex-col', compact ? 'mt-4' : 'mt-7')}
-      style={wrap ? ({ '--story-connect-wrap': `${wrap}px` } as CSSProperties) : undefined}
+      style={{ '--story-connect-rows': rows, ...(wrap ? { '--story-connect-wrap': `${wrap}px` } : {}) } as CSSProperties}
     >
       {collapsed && <LayeredSubscriptionProbe icon={<StoryGlyph kind="subscription" />} />}
       {collapsed ? (
@@ -1017,27 +1057,32 @@ function ConnectArea({
             {t('onboarding.story.connect.change')}
           </button>
         </p>
+      ) : !ready ? (
+        // 能力表还没到：不画任何一行，只留第一道细线（槽高照常）
+        <div aria-hidden data-story-connect-pending="" className="border-t border-(--connect-layer-rule)" />
       ) : (
-        <LayeredConnect
-          onConnected={() => setChanging(false)}
-          onLayerChange={onLayerChange}
-          icons={{
-            subscription: <StoryGlyph kind="subscription" />,
-            key: <StoryGlyph kind="key" />,
-            other: <StoryGlyph kind="other" />,
-            extra: <StoryGlyph kind="pro" />,
-          }}
-          rootBack={connected != null ? { label: t('onboarding.story.connect.connectedLine', { name: connected }), onBack: () => setChanging(false) } : undefined}
-          extra={
-            pro
-              ? {
-                  label: t('onboarding.story.connect.pro', { product: PRODUCT_NAME }),
-                  title: t('onboarding.story.connect.proTitle', { product: PRODUCT_NAME }),
-                  render: () => <StoryPro />,
-                }
-              : null
-          }
-        />
+        <div data-story-connect-rows="" className={cn('flex min-h-0 flex-1 flex-col', revealed && 'animate-fade-in')}>
+          <LayeredConnect
+            onConnected={() => setChanging(false)}
+            onLayerChange={onLayerChange}
+            icons={{
+              subscription: <StoryGlyph kind="subscription" />,
+              key: <StoryGlyph kind="key" />,
+              other: <StoryGlyph kind="other" />,
+              extra: <StoryGlyph kind="pro" />,
+            }}
+            rootBack={connected != null ? { label: t('onboarding.story.connect.connectedLine', { name: connected }), onBack: () => setChanging(false) } : undefined}
+            extra={
+              pro
+                ? {
+                    label: t('onboarding.story.connect.pro', { product: PRODUCT_NAME }),
+                    title: t('onboarding.story.connect.proTitle', { product: PRODUCT_NAME }),
+                    render: () => <StoryPro />,
+                  }
+                : null
+            }
+          />
+        </div>
       )}
     </div>
   )

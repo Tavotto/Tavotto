@@ -105,10 +105,6 @@ const SVG_ALLOWLIST: Record<string, number> = {
   // 图例位置：子图容器边界 + 图例此刻落在哪（跟着 loc / bbox_to_anchor 走）+ 六个
   // 外侧预设的缩略示意，全在同一张 svg 里。画的是这张图自己的几何，不是图标
   '/src/components/inspector/controls/LegendPositionPicker.tsx': 1,
-  // 新手教程的演示图（ADR 0136）：按示例脚本量出来的几何画的那张科研图本身（坐标轴 / 曲线 / 图例 / 标题）
-  '/src/components/onboarding/DemoFigure.tsx': 1,
-  // 新手教程第一步从脚本卡指向投放框的那条虚线弧：两端按卡片与投放框此刻的位置现算，不是图标
-  '/src/components/onboarding/DemoImportStep.tsx': 1,
   // 标注里的公式（ADR 0152 PR 4）：用户写的 LaTeX 由后端 matplotlib 排出的轮廓，与导出同一份，不是图标
   '/src/components/ui/MathFormula.tsx': 1,
   // LaTeX 源码模式下方的公式预览条：同一份排版结果，不是图标

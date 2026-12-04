@@ -1224,14 +1224,14 @@
       "status": "active",
       "platform": "both",
       "summary": {
-        "zh-CN": "三步新手教程：从首启欢迎页进入并完整走完（拖入示例脚本、拖动图例、改标题字号、前后对比）",
-        "en-US": "Three-step tutorial: from the first-run welcome page to the finish (drop the sample script, drag the legend, enlarge the title, compare before/after)"
+        "zh-CN": "新手引导（故事线，ADR 0229）：首启自动出现，数据路从头走到收尾，收尾做真实的第一步",
+        "en-US": "Getting-started guide (story, ADR 0229): appears on first run, the data route walked to the finish, and the finish does the real first step"
       },
-      "entry": "首次启动欢迎页 / 主页「用示例学一遍」/ 更多菜单「教程」",
+      "entry": "首次启动自动出现 / 主页「用示例学一遍」/ 更多菜单「教程」",
       "e2e": [
         {
-          "spec": "tutorial.spec.ts",
-          "title": "完整走完新手教程：欢迎页 → 拖入示例脚本 → 拖动图例 → 改标题字号 → 前后对比 → 开始使用"
+          "spec": "story-onboarding.spec.ts",
+          "title": "数据路走到收尾（离线快照）：收尾「选择数据文件夹」打开目录浏览器；期间不开用户项目、不碰示例项目，最近列表不变"
         }
       ]
     },
