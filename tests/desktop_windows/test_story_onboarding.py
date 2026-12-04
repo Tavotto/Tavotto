@@ -330,6 +330,62 @@ def _wait_refine_figure(d) -> None:
     print(
         "[story-onboarding] 精修站取景轨迹（从按下出图站主按钮之前起）：\n  " + "\n  ".join(lines)
     )
+    _assert_refine_framing(d, live, lines)
+
+
+#: 精修站取景的硬判据（Lab 2026-12-04：取景修法的一版在真窗口里逐帧振荡发散，缩放到 0% / 85916%、画布空了，用例却是绿的）
+#: 轨迹里任何时刻的缩放都在这个区间（百分比）
+TRACE_ZOOM_RANGE = (50, 400)
+#: 图画出来之后：缩放读数（百分比）与画布上图的宽（舞台页 CSS 像素）
+FINAL_ZOOM_RANGE = (100, 200)
+FINAL_FIG_W_RANGE = (200, 700)
+#: 图画出来之后画布上那张图的几何（舞台页坐标）：缩放读数、图的外框、画布可视区的外框
+FIGURE_GEOMETRY = """
+const f = document.querySelector('iframe[src*="stage=1"]')
+const doc = f && f.contentDocument
+if (!doc) return null
+const stage = doc.querySelector('[data-canvas-stage]')
+const objs = [...doc.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => e.getBoundingClientRect())
+  .filter((r) => r.width > 0 && r.height > 0).sort((a, b) => b.width * b.height - a.width * a.height)
+const zoom = ((doc.querySelector('[data-zoom-menu]') || {}).textContent || '').match(/(\\d+)%/)
+if (!stage || !objs.length) return { zoom: zoom ? Number(zoom[1]) : null, fig: null }
+const r = objs[0]
+const s = stage.getBoundingClientRect()
+return {
+  zoom: zoom ? Number(zoom[1]) : null,
+  fig: [Math.round(r.left), Math.round(r.top), Math.round(r.right), Math.round(r.bottom)],
+  stage: [Math.round(s.left), Math.round(s.top), Math.round(s.right), Math.round(s.bottom)],
+}
+"""
+
+
+def _assert_refine_framing(d, live, lines: list[str]) -> None:
+    """轨迹里缩放不出 50%–400%；图画出来之后缩放在 100%–200%、图宽 200–700px、图的中心在画布可视区里、宽不超过可视区。"""
+    import re
+
+    lo, hi = TRACE_ZOOM_RANGE
+    wild = [
+        ln for ln in lines if (m := re.search(r"\bz=(\d+)", ln)) and not lo <= int(m.group(1)) <= hi
+    ]
+    assert not wild, f"精修站取景轨迹里缩放出了 {lo}%–{hi}%（振荡 / 发散）：\n  " + "\n  ".join(
+        wild[:12]
+    )
+    if not live:
+        return  # 图没画出来（等满了）：上面已记日志，不在这里判几何
+    g = d.js(FIGURE_GEOMETRY)
+    print(f"[story-onboarding] 精修站图画出来之后的取景：{g}")
+    assert g and g.get("fig"), f"精修站图画出来之后画布上没有图：{g}"
+    zl, zh = FINAL_ZOOM_RANGE
+    assert g["zoom"] is not None and zl <= g["zoom"] <= zh, (
+        f"精修站缩放读数 {g['zoom']}% 不在 {zl}%–{zh}%"
+    )
+    x0, y0, x1, y1 = g["fig"]
+    sx0, sy0, sx1, sy1 = g["stage"]
+    wl, wh = FINAL_FIG_W_RANGE
+    assert wl <= x1 - x0 <= wh, f"精修站图宽 {x1 - x0}px 不在 {wl}–{wh}px：{g}"
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    assert sx0 <= cx <= sx1 and sy0 <= cy <= sy1, f"精修站图的中心不在画布可视区里：{g}"
+    assert x1 - x0 <= sx1 - sx0, f"精修站图比画布可视区还宽：{g}"
 
 
 #: 助手站截图前等连接区第一层出现至少两行（能力表到了）的上限：超时不判红，只记日志
