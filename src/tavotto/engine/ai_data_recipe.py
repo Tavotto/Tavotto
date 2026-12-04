@@ -2335,9 +2335,13 @@ def _stack_roles(entry: adf.TableEntry, hint: str | None, picks: dict) -> _Roles
     """`picks.y` 给了多列、而最终**没有有序横轴**，且这几列客观上能「当分组」（`stack_ok`）→ 角色落成「列当分组」；否则 None（交给原有的规则）。
     **只有点名才进**（规则从不自己用）。不支持的情形一律返回 None、回到规则结果：合画（合成的文件列才是主分组）、大表、有文字分组列（「列当分组再分组」）、
     点名了分组列、整数编码的分组点名、有序横轴存在（`picks.x` 点名了它，或没说 `none` 而除这几列外还有日期 / 数值列——此时仍是每列一条线的趋势类）。
+    点名的横轴是文字列（`x_text_pick`）时也不进（ADR 0178 修订 2026-12-04 的补漏）：文字横轴只能当类别横轴，交给 `_resolve_roles_raw` 照 #2571 的规则处理
+    （当类别轴画，或如实说画不出 `x_not_categorical`），不能在这里被悄悄丢掉、退成「几列各自的分布」。
     类别顺序 = 表里的列顺序（不是点名的顺序）。"""
     p = picks.get("y")
     s = entry.summary
+    if x_text_pick(s, picks.get("x")) is not None:
+        return None
     if (
         not isinstance(p, list)
         or not all(isinstance(c, str) for c in p)

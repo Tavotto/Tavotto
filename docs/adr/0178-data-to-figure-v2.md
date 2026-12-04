@@ -1036,3 +1036,19 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 **对 ADR 0215 修订 2026-11-28 的修改**：那条写的「文字的 x → `x: "none"` + `group: <列>`」换成「文字的 x → `x` 原样（类别横轴）」；`suggested_answers` 的两处旧断言（`tests/test_ai_data_prepare_x_kind.py`、`tests/test_ai_data_prepare_figure.py`）随之更新，是有意的行为变化。
 
 **没做**：模型没给 `group` 时规则自己补分组（`_resolve_roles_raw` 第 2 步 + `default_candidates` 的 `gx`；#3 的图例问题与它有关）本次不改，留给维护者定；按数量级判；按「各水平行数少 / 横轴不共享」判；按「分组列嵌套在另一个类别列里」判（样品嵌套在处理里的表会误触发）；文字 x 取值太多时改成「放宽到更多水平」（比较类图的类别上限不动）；对大表 / 合画（本来就没有子集）。规则臂 bench（`--suite recommend --arm rules`）改前改后逐行相同。
+
+
+## 修订（2026-12-04）：点名了文字横轴时，「列当分组」路径不再把它悄悄丢掉（`ai_data_recipe._stack_roles`）
+
+**起因**（合成表复现，不涉及真实文件）：上一条修订让点名的文字横轴只当类别横轴（`x_text_pick`），但 `_resolve_roles` 在进入 `_resolve_roles_raw` 之前先试 `_stack_roles`（`picks.y` 点名了表里**全部**数值列、没有有序横轴可剩时，把这几列当分组——「几列各自的分布」）。它在 `x_text_pick` 之前返回，所以 71 行（每行一个名字）× 3 个数值列、`x` = 名字列、`y` = 三列时，文字横轴被丢掉，推荐成了 `points_mean` / `box_points` / `ecdf_groups` / `bar_error`，`x` 为空、`stack` 为三列——与「文字横轴当不了类别轴就如实说画不出」相反。
+
+**修法（只收紧）**：`_stack_roles` 开头加一道闸门——`x_text_pick(s, picks.x)` 非空（点名的横轴是文字列）就返回 None，交给 `_resolve_roles_raw` 照上一条修订的规则处理：
+* 名字列在 `groups` 里（≤ 12 个水平、有重复）：本来就不进 `_stack_roles`（有文字分组列），改前改后相同；
+* 每行一个名字、≤ 30 个：名字是排序图的类别轴；多列纵轴没有有序横轴时当没给（`_resolve_roles` 既有规则，分布 / 比较类只画一列），回到规则结果 = 最后一个数值列的排序点图 / 柱图，横轴是点名的名字列（响应里 `roles.y` 如实只报那一列）；
+* 每行一个名字、> 30 个：`nothing` + `x_not_categorical`（沿用现有原因码，不新增码、不新增文案）。
+
+没点横轴（或 `none` / 数值列）时 `_stack_roles` 一个字不变：真正的「几列各自的分布」仍照旧。`recommend_cases.json` / `roles_cases.json` 逐条不变。
+
+看护 `tests/test_ai_data_text_x_stack.py`；反证去掉闸门那一行，71 行 / 12 行两条与闸门对照一条变红。
+
+**没做**：多列纵轴 + 文字横轴画成「同一行多个颜色点」的排序点图（另行立项，见「横向排序点图」方案）；上面「多列纵轴当没给」那一步对文字横轴也成立，是既有行为，本次不改。
