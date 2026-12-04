@@ -257,7 +257,7 @@ for (const motion of ['no-preference', 'reduce'] as const) {
             const z = (document.querySelector('[data-zoom-menu]')?.textContent ?? '').match(/(\d+)%/)?.[1]
             const objs = [...document.querySelectorAll<HTMLElement>('[data-canvas-stage] [data-object-id]')]
             const hold = document.querySelector<HTMLElement>('[data-stage-figure-hold]')
-            // 用户看到的那张图：钉住那一帧在时是它（盖在原位，大小只跟缩放走），否则是画布上最大的那个对象
+            // 用户看到的那张图：钉住那一帧在时是它（盖在原图的位置与外框上），否则是画布上最大的那个对象
             const fig = hold ? hold.getBoundingClientRect().width : (objs.map((e) => e.getBoundingClientRect().width).sort((a, b) => b - a)[0] ?? 0)
             if (z) w.__z.push([Date.now(), Number(z), Math.round(fig), !!hold])
             // 失败时的逐帧明细：世界层变换、每个对象（id、外框、显示状态）、钉住那一帧的外框

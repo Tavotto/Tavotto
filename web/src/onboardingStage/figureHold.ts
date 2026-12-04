@@ -19,13 +19,6 @@ export const HOLD_MAX_MS = 20_000
  */
 export const HOLD_QUIET_MS = 800
 
-/** 世界层此刻排进 DOM 的缩放（`[data-world-transform]` style 里的 scale）；量不到回 null */
-function worldScale(): number | null {
-  const layer = document.querySelector<HTMLElement>('[data-canvas-stage] [data-world-transform]')
-  const s = Number(/scale\(([-+\d.e]+)\)/.exec(layer?.style.transform ?? '')?.[1])
-  return s > 0 && Number.isFinite(s) ? s : null
-}
-
 function displayOf(panelId: string): HTMLElement | null {
   const obj = document.querySelector<HTMLElement>(`[data-object-id="${CSS.escape(panelId)}"]`)
   return obj?.querySelector<HTMLElement>('[data-display]') ?? null
@@ -60,11 +53,6 @@ export function holdFigure(panelId: string | null | undefined, figureId: () => s
   document.body.appendChild(overlay)
 
   let tracked: HTMLElement | null = source
-  // 钉住的是那一刻图的样子：大小按那一刻的世界尺寸 × 此刻的缩放算，只跟随位置与缩放、不跟随外框尺寸——换源后产品会按渲染回来的图幅
-  // 静默改面板外框（`useEngineSync` 的 `nativeSizeFixes`），盖着的那张不该跟着变大变小（CI：同一缩放下图宽 916 → 430）
-  const r0 = source.getBoundingClientRect()
-  const s0 = worldScale()
-  const world0 = s0 ? { w: r0.width / s0, h: r0.height / s0 } : null
   // 换源的迹象：图源键（`data-display-key`）变了，或者中间出现过占位 / 空白
   const key0 = source.getAttribute('data-display-key')
   let sawGap = false
@@ -74,14 +62,10 @@ export function holdFigure(panelId: string | null | undefined, figureId: () => s
     if (!el) return
     tracked = el
     const r = el.getBoundingClientRect()
-    const s = worldScale()
-    const sw = world0 && s ? world0.w * s : r.width
-    const sh = world0 && s ? world0.h * s : r.height
-    // 克隆的排版尺寸是钉住那一刻原图的 CSS 尺寸，按屏幕尺寸缩放
-    const w = source.offsetWidth || r0.width
-    const h = source.offsetHeight || r0.height
-    Object.assign(overlay.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${sw}px`, height: `${sh}px` })
-    Object.assign(clone.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${w ? sw / w : 1}, ${h ? sh / h : 1})` })
+    const w = el.offsetWidth || r.width
+    const h = el.offsetHeight || r.height
+    Object.assign(overlay.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` })
+    Object.assign(clone.style, { width: `${w}px`, height: `${h}px`, transform: `scale(${w ? r.width / w : 1})` })
   }
   place()
 

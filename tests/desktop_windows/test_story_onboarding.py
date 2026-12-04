@@ -274,7 +274,7 @@ const objs = doc ? [...doc.querySelectorAll('[data-canvas-stage] [data-object-id
 const ins = doc && doc.querySelector('[data-inspector-panel]')
 const held = doc && doc.querySelector('[data-stage-figure-hold]')
 const widths = doc ? [...doc.querySelectorAll('[data-canvas-stage] [data-object-id]')].map((e) => e.getBoundingClientRect().width) : []
-// 用户看到的那张图的宽：钉住那一帧在时是它（大小只跟缩放走），否则是画布上最大的那个对象
+// 用户看到的那张图的宽：钉住那一帧在时是它（盖在原图的位置与外框上），否则是画布上最大的那个对象
 const seen = held ? held.getBoundingClientRect().width : (widths.length ? Math.max(...widths) : 0)
 return [
   'step=' + (step ? step.getAttribute('data-story-step') + (step.hasAttribute('data-entered') ? '*' : '') : '-'),
