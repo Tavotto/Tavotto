@@ -10,6 +10,7 @@
  * 精修之后几站（助手 / 连接 AI / 导出 / 收尾）沿用同一份目标。
  */
 import { useViewportStore } from '@/store/viewportStore'
+import { STAGE_STABLE_MAX_MS } from './protocol'
 
 export interface Box {
   left: number
@@ -176,4 +177,62 @@ export function holdFraming(): () => void {
 /** 测试与换故事用：忘掉目标 */
 export function resetFraming(): void {
   current = null
+}
+
+/** 「放好了」之前等画面稳定的上限（毫秒）：引擎再慢也最多遮这么久，到点照常报（外层的兜底上限与它配套，见 `StageFrame`） */
+export const STABLE_MAX_MS = STAGE_STABLE_MAX_MS
+/** 图的外框连着这么多帧不变才算稳定 */
+const STABLE_FRAMES = 3
+
+/**
+ * 取景落定之后、报「放好了」之前，等这一刻的画面真的稳定（外层随后露出舞台，露出之后就不该再变）：
+ * - 视口没有在补间（`tweening`），世界层排进 DOM 的 scale 与 store 里的缩放一致（差不到 0.5%）；
+ * - `waiting()` 为假（调用方用它表示「还在等副本的图」：副本在开 / 钉住的那一帧还在）；
+ * - 画布上图的外框连着 `STABLE_FRAMES` 帧不变（换源后产品会按渲染回来的图幅静默改面板外框——`useEngineSync` 的
+ *   `nativeSizeFixes`；这一改若落在露出之后，同一缩放下图会变大 / 变小一次：CI windows-exe-smoke 上「缩放 142、图宽 916 → 430」）。
+ * 稳定之后按此刻的几何再量一次：与视口差过 1% 就设上、重新等稳定（最多 3 次）；都满足了回调 `done`。
+ * 到 `STABLE_MAX_MS` 仍不稳定照常回调（宁可露出，也不一直遮着）。返回取消函数。
+ */
+export function whenStable(region: () => Box | null, waiting: () => boolean, done: () => void, maxMs = STABLE_MAX_MS): () => void {
+  const started = Date.now()
+  let frame = 0
+  let alive = true
+  let lastRect = ''
+  let same = 0
+  let reframes = 0
+  const domScaleMatches = () => {
+    const layer = document.querySelector<HTMLElement>('[data-canvas-stage] [data-world-transform]')
+    const s = Number(SCALE.exec(layer?.style.transform ?? '')?.[1])
+    const z = useViewportStore.getState().zoom
+    return s > 0 && Math.abs(s - z) <= z * 0.005
+  }
+  const tick = () => {
+    if (!alive) return
+    if (Date.now() - started > maxMs) {
+      done()
+      return
+    }
+    const fig = figureRect()
+    const rect = fig ? `${Math.round(fig.left)},${Math.round(fig.top)},${Math.round(fig.width)},${Math.round(fig.height)}` : ''
+    same = rect && rect === lastRect ? same + 1 : 0
+    lastRect = rect
+    const steady = !useViewportStore.getState().tweening && domScaleMatches() && !waiting() && same >= STABLE_FRAMES
+    if (steady) {
+      const f = measureTarget(region)
+      if (f && !sameFrame(f, useViewportStore.getState()) && reframes < 3) {
+        apply(f)
+        reframes++
+        same = 0
+      } else {
+        done()
+        return
+      }
+    }
+    frame = requestAnimationFrame(tick)
+  }
+  frame = requestAnimationFrame(tick)
+  return () => {
+    alive = false
+    cancelAnimationFrame(frame)
+  }
 }

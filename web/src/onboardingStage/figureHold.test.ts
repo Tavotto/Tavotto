@@ -122,4 +122,34 @@ describe('figureHold', () => {
     ;(document.querySelector('[data-display]')!.firstElementChild as HTMLElement).style.opacity = '0'
     expect(figureShown('p1')).toBe(false)
   })
+
+  it('钉住的大小只跟缩放走，不跟面板外框走（换源后产品按渲染回来的图幅改面板外框：CI 同一缩放下 916 → 430）', async () => {
+    // 画布：[data-canvas-stage] > 世界层（style 里的 scale）> 图；外框按世界层的 scale × 面板世界宽算
+    const stage = document.createElement('div')
+    stage.setAttribute('data-canvas-stage', '')
+    const layer = document.createElement('div')
+    layer.setAttribute('data-world-transform', '')
+    stage.appendChild(layer)
+    document.body.appendChild(stage)
+    let scale = 1.42
+    let worldW = 303
+    layer.style.transform = `translate(0px, 0px) scale(${scale})`
+    panel('p1', 'svg', 'snapshot')
+    const obj = document.querySelector<HTMLElement>('[data-object-id="p1"]')!
+    layer.appendChild(obj)
+    const rect = () => ({ left: 100, top: 50, width: worldW * scale, height: 0.75 * worldW * scale, right: 100 + worldW * scale, bottom: 50 + 0.75 * worldW * scale, x: 100, y: 50, toJSON: () => ({}) }) as DOMRect
+    vi.spyOn(obj.querySelector('[data-display]')!, 'getBoundingClientRect').mockImplementation(rect)
+    holdFigure('p1')
+    await frames(1)
+    expect(parseFloat((overlay() as HTMLElement).style.width)).toBeCloseTo(303 * 1.42, 0)
+    // 面板外框被改到 2.13 倍（缩放不变）：钉住那张不变
+    worldW = 645
+    await frames(1)
+    expect(parseFloat((overlay() as HTMLElement).style.width)).toBeCloseTo(303 * 1.42, 0)
+    // 缩放变了：跟着缩放走
+    scale = 2
+    layer.style.transform = `translate(0px, 0px) scale(${scale})`
+    await frames(1)
+    expect(parseFloat((overlay() as HTMLElement).style.width)).toBeCloseTo(303 * 2, 0)
+  })
 })

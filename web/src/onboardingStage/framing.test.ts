@@ -1,7 +1,7 @@
 /** 舞台取景的纯函数部分与守卫（`framing.ts`）。判据的主语：给定世界外框与那一段画布，算出的缩放与平移；画布自行适应后视口回到目标 */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useViewportStore } from '@/store/viewportStore'
-import { frameTarget, frameWhenSettled, holdFraming, MAX_FRAME_ZOOM, MIN_FRAME_ZOOM, resetFraming } from './framing'
+import { frameTarget, frameWhenSettled, holdFraming, MAX_FRAME_ZOOM, MIN_FRAME_ZOOM, resetFraming, whenStable } from './framing'
 
 afterEach(() => {
   unsubs.splice(0).forEach((u) => u())
@@ -248,5 +248,71 @@ describe('取景落定（每轮只写一次视口；精修那几刻 `stable`：�
     expect(done).not.toHaveBeenCalled()
     expect(MIN_FRAME_ZOOM).toBe(0.25)
     expect(MAX_FRAME_ZOOM).toBe(4)
+  })
+})
+
+describe('whenStable：报「放好了」之前等画面稳定（CI：同一缩放下图宽 916 → 430 露在外面）', () => {
+  const fake = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'Date'] })
+  const region = () => ({ left: 0, right: 520, top: 0, bottom: 600 })
+
+  it('还在等副本（waiting 为真）时不报；等完、外框连着几帧不变才报', () => {
+    fake()
+    useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
+    canvasDom({ stageW: () => 800 })
+    let off = frameWhenSettled(region)
+    vi.advanceTimersByTime(200)
+    off()
+    let waiting = true
+    const done = vi.fn()
+    off = whenStable(region, () => waiting, done)
+    vi.advanceTimersByTime(500)
+    expect(done).not.toHaveBeenCalled()
+    waiting = false
+    vi.advanceTimersByTime(16 * 6)
+    expect(done).toHaveBeenCalledTimes(1)
+    off()
+  })
+
+  it('视口还在补间时不报', () => {
+    fake()
+    useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
+    canvasDom({ stageW: () => 800 })
+    const off0 = frameWhenSettled(region)
+    vi.advanceTimersByTime(200)
+    off0()
+    useViewportStore.setState({ tweening: true })
+    const done = vi.fn()
+    const off = whenStable(region, () => false, done)
+    vi.advanceTimersByTime(500)
+    expect(done).not.toHaveBeenCalled()
+    useViewportStore.setState({ tweening: false })
+    vi.advanceTimersByTime(16 * 6)
+    expect(done).toHaveBeenCalledTimes(1)
+    off()
+  })
+
+  it('稳定之后取景差过 1%（例如面板外框被改过）：在遮着的时候重新设上，再报', () => {
+    fake()
+    useViewportStore.setState({ zoom: 2.5, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
+    canvasDom({ stageW: () => 800 })
+    const done = vi.fn()
+    const off = whenStable(region, () => false, done)
+    vi.advanceTimersByTime(16 * 12)
+    expect(done).toHaveBeenCalledTimes(1)
+    expect(useViewportStore.getState().zoom).toBeCloseTo(frameTarget({ x: 100, y: 50, w: 400, h: 300 }, region()).zoom)
+    off()
+  })
+
+  it('一直不稳定：到上限照常报', () => {
+    fake()
+    useViewportStore.setState({ zoom: 1, panX: 0, panY: 0, viewW: 800, viewH: 600, fitted: false, tweening: false })
+    canvasDom({ stageW: () => 800 })
+    const done = vi.fn()
+    const off = whenStable(region, () => true, done, 1000)
+    vi.advanceTimersByTime(900)
+    expect(done).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(200)
+    expect(done).toHaveBeenCalledTimes(1)
+    off()
   })
 })

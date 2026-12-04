@@ -14,6 +14,11 @@
 export const STAGE_COMMAND = 'tavotto-stage'
 export const STAGE_READY = 'tavotto-stage-ready'
 export const STAGE_SETTLED = 'tavotto-stage-settled'
+/**
+ * 接副本的那一站，舞台报「放好了」之前最多等画面稳定多久（毫秒；`framing.whenStable`）；外层换组的遮挡上限与它配套
+ * （`StageFrame`）。引擎再慢也最多遮这么久，到点照常露出
+ */
+export const STAGE_STABLE_MAX_MS = 5000
 export const STAGE_RECTS = 'tavotto-stage-rects'
 export const STAGE_PROGRESS = 'tavotto-stage-progress'
 export const STAGE_COPIES = 'tavotto-stage-copies'
