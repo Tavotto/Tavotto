@@ -85,7 +85,12 @@ async function mount(prepared: DiagSendPrepared, ctx: DiagDataContext | null = C
   await act(async () => {})
 }
 
-const q = <T extends Element = HTMLElement>(sel: string) => document.body.querySelector<T>(sel)
+const q = <T extends Element = HTMLElement>(sel: string): T | null => {
+  // 单例控件：至多一个（多渲染出一份时用例应当红，而不是悄悄取第一个）；没有则 null
+  const all = document.body.querySelectorAll<T>(sel)
+  expect(all.length).toBeLessThanOrEqual(1)
+  return all.length ? all[0] : null
+}
 const box = (key: string) => q<HTMLInputElement>(`[data-diag-send-extra="${key}"]`)
 const click = async (el: Element | null) => {
   expect(el).not.toBeNull()
