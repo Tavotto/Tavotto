@@ -10,7 +10,7 @@ import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { ThinkingOrb } from '@/components/ui/ThinkingOrb'
 import { Markdown } from '../ai/Markdown'
 import { AssistantNoteBubble } from './AssistantNoteBubble'
-import { BatchApplyBar } from './BatchApplyBar'
+import { BatchGroup } from './BatchGroup'
 import { ChangePlanCard } from './ChangePlanCard'
 import { cp, effectiveStatus, planUndecided, todoScriptCardShown } from './changePlanModel'
 import { ReviewNoteCard } from './ReviewNoteCard'
@@ -64,17 +64,19 @@ export function ChangePlanTurn({ entry, latest }: { entry: PlanEntry; latest: bo
   const noJournal = useDocumentStore((s) => !s.doc.profile?.journalRef)
   // 审阅来源的脚本方案卡接在原审阅卡后面：那几条意见已经在上面的审阅意见卡里，不再画第二张
   const prevExists = useChangePlanStore((s) => !!entry.followsKey && !!s.entries[entry.followsKey])
-  // 排版审阅按图拆出来的一批卡：「全部应用」那一行放在这一批第一张卡的上方
-  const batchHead = useChangePlanStore((s) => !!entry.request.batch && s.order.find((k) => s.entries[k]?.request.batch === entry.request.batch) === entry.key)
+  // 排版审阅按图拆出来的一批卡：整批画成一组（由这一批第一张卡画，其余不单画）
+  const batch = entry.request.batch
+  const batchKeys = useChangePlanStore((s) => (batch ? s.order.filter((k) => s.entries[k]?.request.batch === batch).join('\n') : ''))
+  const keys = useMemo(() => (batchKeys ? batchKeys.split('\n') : []), [batchKeys])
   // 建议待办卡自动续出来的脚本方案卡：生成中 / 已应用 / 要回答数据变化都由那张建议卡说话；失败 / 越界 / 图已改过时才露面（走现有的卡）
   // 改数据要先问的那一句也在建议卡里问（不单画这张卡）；答了「先不改」（本地码）同样不画，那一项就是「没改」
   // 没做成的原因也并进建议卡（一条一句），只有越界那张带「恢复」动作的卡还单独露面（`todoScriptCardShown`）
   if (entry.todoOf && !todoScriptCardShown(entry)) return null
+  if (batch && keys.length >= 2) return keys[0] === entry.key ? <BatchGroup batch={batch} keys={keys} /> : null
   // 助手给建议：回答画成助手正文（与对话里的助手文字同一排版，不是气泡），待办卡在它下面
   const reply = entry.from === 'assistant' ? entry.plan?.reply : undefined
   return (
     <div className="flex flex-col gap-(--item-gap)" data-change-plan-turn={entry.key}>
-      {batchHead && <BatchApplyBar batch={entry.request.batch!} />}
       {entry.from === 'assistant' ? entry.status !== 'handoff' && !prevShowsBubble && <AssistantNoteBubble entry={entry} /> : !(entry.followsKey && prevExists) && <ReviewNoteCard entry={entry} />}
       {planUndecided(entry) ? (
         <p className="flex items-center gap-1 text-sm text-ink-3" data-change-plan-thinking>

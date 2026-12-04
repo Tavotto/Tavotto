@@ -44,7 +44,8 @@ vi.mock('@/store/connectAiStore', async (importOriginal) => ({
   requestConnectAi: (...a: unknown[]) => connectAi(...a),
 }))
 
-import { BatchApplyBar } from './BatchApplyBar'
+import { BatchApplyBar, useBatchPager } from './BatchApplyBar'
+import { ChangePlanTurn } from './ChangePlanTranscript'
 import { ReviewPanel } from '@/components/review/ReviewPanel'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { draftReply, spaceCjk } from '@/lib/changePlanReplyDraft'
@@ -205,6 +206,7 @@ const putEntry = (e: PlanEntry) => act(() => useChangePlanStore.setState({ entri
 const overridesNow = () => (ds().doc.objects.find((o) => o.id === 'p1') as PanelObject).overrides
 
 beforeEach(async () => {
+  useBatchPager.setState({ at: {} })
   vi.useFakeTimers()
   host = document.createElement('div')
   document.body.appendChild(host)
@@ -632,5 +634,53 @@ describe('排版审阅：按图拆开交给 Agent（ADR 0206 修订 2026-12-04�
     // 都应用了：这一行收起，胶囊回来
     expect(q('[data-change-plan-batch]')).toBeNull()
     expect(q('[data-change-plan-pill]')).not.toBeNull()
+  })
+
+  it('一批画成一组：一张合并的审阅意见、各图的卡紧挨着；到 3 张就叠起来，「‹ n / N ›」切换', async () => {
+    const mk = (k: string, panelId: string): PlanEntry =>
+      entry({ key: k, panelId, fileId: `f_${panelId}`, source: { fileId: `f_${panelId}`, script: 'fig.py' }, plan: { ...PLAN, id: k }, request: { share_id: 'sh_1', numbers: {}, batch: 'b3' } })
+    const three = { k1: mk('k1', 'p1'), k2: mk('k2', 'p2'), k3: mk('k3', 'p3') }
+    act(() => useChangePlanStore.setState({ entries: three, order: ['k1', 'k2', 'k3'], dialogKey: null }))
+    const shown = () => [...document.body.querySelectorAll<HTMLElement>('[data-change-plan-batch-card]')].map((el) => el.dataset.changePlanBatchCard)
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          {['k1', 'k2', 'k3'].map((k) => (
+            <ChangePlanTurn key={k} entry={cps().entries[k]} latest={false} />
+          ))}
+        </TooltipProvider>,
+      ),
+    )
+    expect(shown()).toEqual(['k1'])
+    expect(document.body.querySelectorAll('[data-change-plan-note-card]').length).toBe(1)
+    expect(document.body.querySelectorAll('[data-change-plan-batch-group]').length).toBe(1)
+    expect(q('[data-change-plan-batch-at]')?.textContent).toBe('1 / 3')
+    expect(q('[data-change-plan-stack-edges]')).not.toBeNull()
+    expect((q('[data-change-plan-batch-prev]') as HTMLButtonElement).disabled).toBe(true)
+    await click(q('[data-change-plan-batch-next]'))
+    await click(q('[data-change-plan-batch-next]'))
+    expect(shown()).toEqual(['k3'])
+    expect(q('[data-change-plan-batch-at]')?.textContent).toBe('3 / 3')
+    expect((q('[data-change-plan-batch-next]') as HTMLButtonElement).disabled).toBe(true)
+    await click(q('[data-change-plan-batch-prev]'))
+    expect(shown()).toEqual(['k2'])
+    // 点审阅意见里的缩略图也能切
+    await click(q('[data-change-plan-note-pick="k1"]'))
+    expect(shown()).toEqual(['k1'])
+    expect(q('[data-change-plan-note-pick="k1"]')?.getAttribute('aria-pressed')).toBe('true')
+    // 去掉一张剩 2 张：不叠，两张紧挨着都画出来
+    act(() => useChangePlanStore.setState({ entries: { k1: three.k1, k2: three.k2 }, order: ['k1', 'k2'] }))
+    await act(async () =>
+      root.render(
+        <TooltipProvider>
+          {['k1', 'k2'].map((k) => (
+            <ChangePlanTurn key={k} entry={cps().entries[k]} latest={false} />
+          ))}
+        </TooltipProvider>,
+      ),
+    )
+    expect(shown()).toEqual(['k1', 'k2'])
+    expect(q('[data-change-plan-stack-edges]')).toBeNull()
+    expect(document.body.querySelectorAll('[data-change-plan-note-card]').length).toBe(1)
   })
 })
