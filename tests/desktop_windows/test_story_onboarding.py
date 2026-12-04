@@ -140,6 +140,7 @@ def _walk(d, out: Path | None, size_label: str) -> list[dict]:
         what="引导第一站（start）",
     )
     d.js(STAGE_WATCH)
+    _log_reduced_motion(d)
     lang = d.js("return document.documentElement.lang || 'und'")
     seen: list[dict] = []
     shot = 0
@@ -402,6 +403,31 @@ def _wait_connect_rows(d) -> None:
     except TimeoutError:
         n = d.js(CONNECT_ROWS)
         print(f"[story-onboarding] 助手站连接区等了 {CONNECT_WAIT_S:.0f} s 仍只有 {n} 行（不判红）")
+
+
+#: 外层页面与舞台 iframe 各自的「减少动态效果」（prefers-reduced-motion: reduce）：只进日志。舞台换站时的遮挡（淡出 → 等落定 → 淡入）
+#: 在它为真时整个跳过，换站的每一帧都看得见——Lab 上 shown 一直为 true 的推断，用这一行坐实
+REDUCED_MOTION = """
+const q = '(prefers-reduced-motion: reduce)'
+const f = document.querySelector('iframe[src*="stage=1"]')
+const w = f && f.contentWindow
+return { outer: matchMedia(q).matches, stage: w ? w.matchMedia(q).matches : null }
+"""
+
+
+def _log_reduced_motion(d) -> None:
+    try:
+        d.wait_js(
+            "return !!document.querySelector('iframe[src*=\"stage=1\"]')",
+            timeout=10,
+            what="舞台 iframe 挂上",
+        )
+    except TimeoutError:
+        pass
+    rm = d.js(REDUCED_MOTION)
+    print(
+        f"[story-onboarding] prefers-reduced-motion: reduce —— 外层 {rm['outer']}，舞台 {rm['stage']}"
+    )
 
 
 def _log_connect_rows(d, out: Path | None, tag: str) -> None:
