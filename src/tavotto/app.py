@@ -23791,7 +23791,7 @@ def api_ai_data_files():
                 row["sheets"] = None
         files.append(row)
     # `understanding_available`：「读懂数据」此刻有没有可用连接（只读事实、不联网；前端据此决定要不要出「连接 AI」胶囊，连接状态变化后随清单重取）
-    understanding = engine_ai_data_roles.understanding_state()
+    understanding = _understanding_view()
     resp = jsonify(
         {
             "files": files,
@@ -23808,13 +23808,22 @@ def api_ai_data_files():
 _UNDERSTANDING_KEYS = frozenset({"mode", "connection"})
 
 
+def _understanding_view() -> dict:
+    """界面要的「分析用的 AI」对象：`ai_data_roles.understanding_state()` 再带上 `prepare`（子开关 `ai.data_figure.prepare` 此刻是否开着，
+    只是这一个开关的值，不含总开关与连接条件；AI 菜单里「让 AI 整理数据」那一项的勾选状态读它）。"""
+    return {
+        **engine_ai_data_roles.understanding_state(),
+        "prepare": engine_ai_data_prepare_session.prepare_enabled(),
+    }
+
+
 @app.get("/api/ai/data-understanding")
 def api_ai_data_understanding_get():
     """「读懂数据」用哪个 AI（**实验开关后面**、会话认证、只读）：回 `{understanding: {state, mode, connection, options}}`，见
     `ai_data_roles.understanding_state`。只读本地配置与能力缓存——不联网、不刷新令牌、不探测，前端可以随连接状态变化反复调。"""
     if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
-    resp = jsonify({"understanding": engine_ai_data_roles.understanding_state()})
+    resp = jsonify({"understanding": _understanding_view()})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
@@ -23827,6 +23836,14 @@ def api_ai_data_understanding_set():
     if not engine_ai_data_gate.enabled():
         return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
     body = request.get_json(force=True, silent=True)
+    if isinstance(body, dict) and "prepare" in body:
+        # 「让 AI 整理数据」的子开关：body 只能是 `{prepare: true | false}`（布尔值才算；多余的键 / 别的类型 = 400，什么都不写）
+        if set(body) != {"prepare"} or not isinstance(body["prepare"], bool):
+            return jsonify({"error": "请求不合格", "code": "propose_input_invalid"}), 400
+        engine_config.set_data_figure_prepare(body["prepare"])
+        resp = jsonify({"understanding": _understanding_view()})
+        resp.headers["Cache-Control"] = "no-store"
+        return resp
     mode = body.get("mode") if isinstance(body, dict) else None
     cid = body.get("connection") if isinstance(body, dict) else None
     if (
@@ -23848,7 +23865,9 @@ def api_ai_data_understanding_set():
             ),
             400,
         )
-    resp = jsonify({"understanding": state})
+    resp = jsonify(
+        {"understanding": {**state, "prepare": engine_ai_data_prepare_session.prepare_enabled()}}
+    )
     resp.headers["Cache-Control"] = "no-store"
     return resp
 

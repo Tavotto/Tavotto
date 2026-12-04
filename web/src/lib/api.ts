@@ -6608,6 +6608,8 @@ export interface AiDataUnderstandingChoice {
   /** 用户指定的连接 id（只在 `mode === 'connection'` 时有；`unavailable` 时它可能已不在 `options` 里） */
   chosen?: string
   options: { id: string; label: string; logo: string; vendor: string; kind: 'key' | 'subscription'; model: string }[]
+  /** 子开关 `ai.data_figure.prepare`（「让 AI 整理数据」）此刻是否开着；只是这一个开关的值，不含总开关与连接条件。旧后端没有这个字段 */
+  prepare?: boolean
 }
 
 export const aiDataFilesAll = (pj?: string | null) =>
@@ -6617,8 +6619,8 @@ export const aiDataFilesAll = (pj?: string | null) =>
 export const aiDataChoiceGet = (pj?: string | null) =>
   jsonFetch<{ understanding: AiDataUnderstandingChoice }>('/api/ai/data-understanding', undefined, pj)
 
-/** 设置：`auto` / `off` / 指定某个连接；id 不在此刻的可选清单里回 400 `understanding_connection_unavailable` */
-export const aiDataChoiceSet = (body: { mode: 'auto' | 'off' } | { mode: 'connection'; connection: string }, pj?: string | null) =>
+/** 设置：`auto` / `off` / 指定某个连接（id 不在此刻的可选清单里回 400 `understanding_connection_unavailable`）；或 `{ prepare }` = 「让 AI 整理数据」的子开关 */
+export const aiDataChoiceSet = (body: { mode: 'auto' | 'off' } | { mode: 'connection'; connection: string } | { prepare: boolean }, pj?: string | null) =>
   jsonFetch<{ understanding: AiDataUnderstandingChoice }>(
     '/api/ai/data-understanding',
     { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },

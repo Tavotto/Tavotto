@@ -208,7 +208,7 @@ interface DataFigureStore {
   /** 「读懂数据」用哪个 AI：后端给的整个对象（随清单 / 轻量 GET / 用户的选择回来；`understandingAvailable` 由它派生：`state === 'on'`）。null = 还没取到 / 旧后端没有这个对象（界面退回 `understandingAvailable`） */
   understandingChoice: AiDataUnderstandingChoice | null
   /** 用户在图标的列表里选了「自动 / 不用 AI 分析 / 某个连接」：失败（指定的连接此刻用不了等）抛出，调用方回退并说一句；成功后 `off` 停掉在途的读懂数据（已填好的列角色保持原样），换了实际在用的连接就对当前这份重跑一次 */
-  setUnderstandingChoice: (body: { mode: 'auto' | 'off' } | { mode: 'connection'; connection: string }) => Promise<void>
+  setUnderstandingChoice: (body: { mode: 'auto' | 'off' } | { mode: 'connection'; connection: string } | { prepare: boolean }) => Promise<void>
   /** 轻量重取（`GET /api/ai/data-understanding`）：连接状态变化 / 打开列表时；请求序号保证后发先到不会被旧的盖掉 */
   refreshUnderstandingChoice: () => Promise<void>
   /** 观察到过「读懂数据不可用」且连上之后还没因此重跑过：宿主（`useConnectAiWatch`，生命周期覆盖抽屉与草稿）重新挂上时据此补跑；记在 store 里而不是组件 ref */

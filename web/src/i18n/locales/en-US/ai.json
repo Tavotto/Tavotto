@@ -865,6 +865,7 @@
       "auto": "Automatic",
       "off": "Don't analyze with AI",
       "more": "Connect another AI…",
+      "prepare": "Prepare data with AI",
       "unavailable": "This model can't be reached; try another one",
       "current": "Currently {{name}}",
       "chosen": "The model you chose"
