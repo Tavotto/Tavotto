@@ -47,7 +47,12 @@ const base = (): AiDataUnderstandingChoice => ({
 
 let root: Root
 let host: HTMLDivElement
-const q = <T extends Element = HTMLElement>(s: string) => document.querySelector<T>(s)
+const q = <T extends Element = HTMLElement>(s: string): T | null => {
+  // 单例控件：至多一个（多渲染出一份时用例应当红，而不是悄悄取第一个）；没有则 null
+  const all = document.querySelectorAll<T>(s)
+  expect(all.length).toBeLessThanOrEqual(1)
+  return all.length ? all[0] : null
+}
 const flush = () => act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 
 /** 菜单与整理输入框同屏；菜单读的是 store 里的对象（与 `DataDrawer` 一样） */
