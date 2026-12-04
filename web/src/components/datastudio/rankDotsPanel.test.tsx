@@ -172,6 +172,37 @@ describe('右栏「显示」一行（横向排序点图）', () => {
   })
 })
 
+describe('数值列那一行的标签', () => {
+  const two = () =>
+    useDataFigureStore.setState({
+      candidates: candidatesFromResponse([item('c0', 'ranking_dots', { values: { group_keep: names(20) } }), item('c1', 'hist')], 'pa'),
+      thumbs: { c0: 'ready', c1: 'ready' }, previewKey: null,
+    })
+  const yRow = () => one('[data-data-role="y"]')
+
+  it('预览的是横向排序点图：写「数值」（行标签与下拉的无障碍名都是），切到别的备选变回「纵轴」，再切回来又是「数值」', async () => {
+    seed(rank(names(20)))
+    two()
+    await mount(<DataPanel />)
+    expect(yRow().textContent).toContain('数值')
+    expect(yRow().textContent).not.toContain('纵轴')
+    expect(one('[data-data-role="y"] [role=combobox]').getAttribute('aria-label')).toBe('数值')
+    await act(async () => useDataFigureStore.getState().selectPreview('c1'))
+    expect(yRow().textContent).toContain('纵轴')
+    expect(yRow().textContent).not.toContain('数值')
+    expect(one('[data-data-role="y"] [role=combobox]').getAttribute('aria-label')).toBe('纵轴')
+    await act(async () => useDataFigureStore.getState().selectPreview('c0'))
+    expect(one('[data-data-role="y"] [role=combobox]').getAttribute('aria-label')).toBe('数值')
+  })
+
+  it('没有横向排序点图的表：仍是「纵轴」', async () => {
+    seed(null)
+    useDataFigureStore.setState({ candidates: candidatesFromResponse([item('c1', 'hist')], 'pa'), thumbs: { c1: 'ready' } })
+    await mount(<DataPanel />)
+    expect(one('[data-data-role="y"] [role=combobox]').getAttribute('aria-label')).toBe('纵轴')
+  })
+})
+
 describe('图下依据与候选卡', () => {
   it('候选卡：横向排序点图 + 批准的说明；依据句「按 20 行绘制，每行一个点」之后接「共 97 个，显示数值最高的 20 个。」', async () => {
     seed(rank(names(20)))
