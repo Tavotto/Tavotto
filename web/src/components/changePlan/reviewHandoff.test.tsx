@@ -655,7 +655,7 @@ describe('排版审阅：按图拆开交给 Agent（ADR 0206 修订 2026-12-04�
     expect(document.body.querySelectorAll('[data-change-plan-note-card]').length).toBe(1)
     expect(document.body.querySelectorAll('[data-change-plan-batch-group]').length).toBe(1)
     expect(q('[data-change-plan-batch-at]')?.textContent).toBe('1 / 3')
-    expect(q('[data-change-plan-stack-edges]')).not.toBeNull()
+    expect(document.body.querySelectorAll('[data-change-plan-stack-behind]').length).toBe(2)
     expect((q('[data-change-plan-batch-prev]') as HTMLButtonElement).disabled).toBe(true)
     await click(q('[data-change-plan-batch-next]'))
     await click(q('[data-change-plan-batch-next]'))
@@ -680,7 +680,8 @@ describe('排版审阅：按图拆开交给 Agent（ADR 0206 修订 2026-12-04�
       ),
     )
     expect(shown()).toEqual(['k1', 'k2'])
-    expect(q('[data-change-plan-stack-edges]')).toBeNull()
+    expect(q('[data-change-plan-stack-behind]')).toBeNull()
+    expect(q('[data-change-plan-batch-pager]')).toBeNull()
     expect(document.body.querySelectorAll('[data-change-plan-note-card]').length).toBe(1)
   })
 })
