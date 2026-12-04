@@ -33,7 +33,7 @@ mod update_source_memory;
 mod window_chrome;
 mod window_fit;
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -79,6 +79,9 @@ struct AppState {
     /// 关窗询问闸（issue #223），**每个窗口一道**（键是窗口 label）：主窗口与远程实例
     /// 窗口各自的前端各自 arm、各自答复。窗口关闭按钮 / Alt+F4 / 任务栏关闭都先经过它。
     close_gates: Mutex<HashMap<String, CloseGate>>,
+    /// 应用级退出前冲刷的闸（⌘Q / 「退出」菜单 → `RunEvent::ExitRequested`，2026-12-04）。
+    /// 整个应用一道，按窗口 arm；默认不拦。
+    quit_gate: Mutex<QuitGate>,
     /// 远程实例窗口的代次与此刻放行的本机端口（ADR 0105）。没连上 / 窗口不在时不放
     /// 端口，远程窗口的导航守卫只放行壳自带页面；探测结果按代次认领（`remote::RemoteSlot`）。
     remote: Arc<Mutex<remote::RemoteSlot>>,
@@ -909,8 +912,11 @@ fn spawn_close_watchdog(app: tauri::AppHandle, label: String, generation: u64) {
 
 /// 窗口关闭按钮 / Alt+F4 / 任务栏关闭 → 先问前端有没有没落盘的工作。
 ///
-/// **⌘Q 与系统注销不走这里**（那是 `RunEvent::ExitRequested`），仍然只有
-/// 自动保存 + 崩溃恢复副本兜底——见 ADR 0002 的「关窗询问闸」一节。
+/// **应用级退出不走这里**：⌘Q / 「退出」菜单是壳自己的菜单项（`shell-quit`），经 `app.exit`
+/// 进 `RunEvent::ExitRequested` → 下面的退出冲刷闸（`QuitGate`），静默冲刷、不弹三选一。
+/// Dock「退出」、系统注销 / 关机两条都盖不住（macOS 直达 `terminate:` → `applicationWillTerminate`，
+/// Windows 是 `WM_ENDSESSION`，都不经 `ExitRequested`），仍只有 1 s 防抖自动保存 + 本机副本兜底——
+/// 见 ADR 0002「已知限制」2026-12-04 修订。
 fn on_close_requested(window: &tauri::Window, api: &tauri::CloseRequestApi) {
     let app = window.app_handle().clone();
     let label = window.label().to_string();
@@ -928,6 +934,339 @@ fn on_close_requested(window: &tauri::Window, api: &tauri::CloseRequestApi) {
         return;
     };
     hold_window(&TauriCloseHold { api, app, label }, generation);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  应用级退出前冲刷（2026-12-04，ADR 0002「已知限制」修订）                     */
+/* -------------------------------------------------------------------------- */
+
+/// 退出时前端**确认收到**的时限：与关窗闸同一个数、同一条理由（只量「webview 还答不答得上话」，
+/// 短到用户察觉不到）。没 arm 的窗口（splash / error / 救援页、老版本的远程实例前端）根本不等。
+const QUIT_ACK_TIMEOUT: Duration = CLOSE_ACK_TIMEOUT;
+
+/// 退出前冲刷的**总时限**（从拦下那一刻算）。与关窗闸的 `Held` 不同，退出没有用户在场作答：
+/// 前端接手之后也必须有硬上限，否则一个挂住的写盘请求就是「退不掉的应用」。
+/// 本机一次自动保存 PUT 是几十毫秒；5 s 盖得住慢盘 / 杀软扫描，又短到不像卡死。
+/// 本机副本（localStorage）在前端接手之前就已同步写好，不靠这段时间。
+const QUIT_FLUSH_TIMEOUT: Duration = Duration::from_millis(5000);
+
+/// 前端对一次退出冲刷的答复。**闭集**，与 `web/src/lib/desktop.ts` 的 `QuitDecision`
+/// 严格同源（`tests/test_desktop_close_guard.py` 逐个比）。与关窗的 `CloseDecision` 分开：
+/// 退出不给「取消」——用户要的是退出，前端只能说「在冲刷」与「冲完了」。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum QuitDecision {
+    /// 本机副本已写好、磁盘那笔在路上：别按「没人接手」放行，但总时限照算。
+    Hold,
+    /// 冲完了（或者写不成、不再等了）：可以退。
+    Done,
+}
+
+impl QuitDecision {
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "hold" => Some(Self::Hold),
+            "done" => Some(Self::Done),
+            _ => None,
+        }
+    }
+}
+
+/// 壳对一次 `RunEvent::ExitRequested` 的裁决。
+#[derive(Debug, PartialEq, Eq)]
+enum QuitVerdict {
+    /// 放行。
+    Exit,
+    /// 已经在等前端冲刷（重复 ⌘Q）：再拦一次，但**不再起新的一代与看门狗**——
+    /// 第一次的两条看门狗照旧在跑，总时限不会被重复按键往后推。
+    Hold,
+    /// 拦住并通知这些窗口的前端冲刷；带上这一次的代号。
+    Ask {
+        generation: u64,
+        labels: Vec<String>,
+    },
+}
+
+/// 退出冲刷的状态。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+enum QuitPhase {
+    #[default]
+    Idle,
+    /// 第 n 代：`waiting` 是还没说「冲完了」的窗口，`held` 是其中已经接手的。
+    Asking {
+        generation: u64,
+        code: i32,
+        waiting: BTreeSet<String>,
+        held: BTreeSet<String>,
+    },
+    /// 已放行：随后 `app.exit(code)` 再进一次 `ExitRequested` 时靠它直接过。
+    Approved,
+}
+
+/// 应用级退出（⌘Q / 「退出」菜单 / `app.exit()`）前让前端先把防抖窗口里的编辑冲刷下去的闸。
+///
+/// 与关窗询问闸同一副骨架（默认不拦、前端 arm 之后才拦、代号、接手、看门狗），三处不同：
+/// - **不问用户**：前端只静默冲刷，不弹三选一；
+/// - **没有取消**：前端只能答「在冲刷 / 冲完了」；
+/// - **两条看门狗**：`QUIT_ACK_TIMEOUT` 内没接手就放行，接手了也在 `QUIT_FLUSH_TIMEOUT` 到点放行。
+///
+/// 按窗口 arm（主窗口 / 远程实例窗口各自的前端各自 arm），全部答「冲完了」才放行。
+#[derive(Default)]
+struct QuitGate {
+    armed: BTreeSet<String>,
+    next_generation: u64,
+    phase: QuitPhase,
+}
+
+impl QuitGate {
+    fn arm(&mut self, label: &str) {
+        self.armed.insert(label.to_string());
+    }
+
+    /// 这个窗口没了（远程实例窗口可以关了再开）。正在等它时就当它答了「冲完了」：
+    /// 返回 `Some(code)` = 现在就退。
+    fn window_gone(&mut self, label: &str) -> Option<i32> {
+        self.armed.remove(label);
+        self.resolve(label, QuitDecision::Done)
+    }
+
+    fn on_exit_requested(&mut self, code: Option<i32>) -> QuitVerdict {
+        // `code: None` = 最后一个窗口已经销毁（每个窗口都过了关窗闸）：没有前端可问了，
+        // 再拦就是一个没有窗口、也退不掉的进程。重启码 Tauri 本来就不许拦。
+        let Some(code) = code else {
+            return QuitVerdict::Exit;
+        };
+        if code == tauri::RESTART_EXIT_CODE {
+            return QuitVerdict::Exit;
+        }
+        match self.phase {
+            QuitPhase::Approved => QuitVerdict::Exit,
+            QuitPhase::Asking { .. } => QuitVerdict::Hold,
+            QuitPhase::Idle if self.armed.is_empty() => {
+                self.phase = QuitPhase::Approved;
+                QuitVerdict::Exit
+            }
+            QuitPhase::Idle => {
+                self.next_generation += 1;
+                let generation = self.next_generation;
+                self.phase = QuitPhase::Asking {
+                    generation,
+                    code,
+                    waiting: self.armed.clone(),
+                    held: BTreeSet::new(),
+                };
+                QuitVerdict::Ask {
+                    generation,
+                    labels: self.armed.iter().cloned().collect(),
+                }
+            }
+        }
+    }
+
+    /// 某个窗口前端的答复。返回 `Some(code)` = 所有窗口都冲完了，现在就退。
+    fn resolve(&mut self, label: &str, decision: QuitDecision) -> Option<i32> {
+        let QuitPhase::Asking {
+            code,
+            ref mut waiting,
+            ref mut held,
+            ..
+        } = self.phase
+        else {
+            return None;
+        };
+        if !waiting.contains(label) {
+            return None;
+        }
+        match decision {
+            QuitDecision::Hold => {
+                held.insert(label.to_string());
+                None
+            }
+            QuitDecision::Done => {
+                waiting.remove(label);
+                held.remove(label);
+                if !waiting.is_empty() {
+                    return None;
+                }
+                self.phase = QuitPhase::Approved;
+                Some(code)
+            }
+        }
+    }
+
+    /// 接手看门狗到点：这一代里还有窗口**一句话都没说**就放行。
+    fn ack_watchdog_fires(&mut self, generation: u64) -> Option<i32> {
+        match &self.phase {
+            QuitPhase::Asking {
+                generation: g,
+                code,
+                waiting,
+                held,
+            } if *g == generation && !waiting.is_subset(held) => {
+                let code = *code;
+                self.phase = QuitPhase::Approved;
+                Some(code)
+            }
+            _ => None,
+        }
+    }
+
+    /// 总时限到点：这一代还没放行就放行，接没接手都一样。
+    fn deadline_fires(&mut self, generation: u64) -> Option<i32> {
+        match &self.phase {
+            QuitPhase::Asking {
+                generation: g,
+                code,
+                ..
+            } if *g == generation => {
+                let code = *code;
+                self.phase = QuitPhase::Approved;
+                Some(code)
+            }
+            _ => None,
+        }
+    }
+}
+
+/// 拦一次退出要做的三件事，与 `CloseHold` 同一个理由收成 trait：「拦了就一定起了两条看门狗」
+/// 是一条能跑的断言（`holding_the_app_always_arms_both_watchdogs_for_the_same_generation`）。
+trait QuitHold {
+    /// 别退，前端还在冲刷。
+    fn prevent_exit(&self);
+    /// 通知各窗口的前端：冲刷自动保存。
+    fn ask_frontends(&self);
+    /// 两条兜底：接手时限与总时限。
+    fn arm_watchdogs(&self, generation: u64);
+}
+
+/// **拦退出的唯一入口。** `api.prevent_exit()` 在整个壳里只出现在 `QuitHold` 的实现与
+/// 重复退出的那一下（`on_exit_requested`，它不起新的一代，第一代的看门狗仍在跑）——
+/// `tests/test_desktop_close_guard.py` 数它出现几次。
+fn hold_app<H: QuitHold + ?Sized>(hold: &H, generation: u64) {
+    hold.prevent_exit();
+    hold.ask_frontends();
+    hold.arm_watchdogs(generation);
+}
+
+/// 生产实现：没有分支，全部逻辑在 `QuitGate` 与 `hold_app` 里。
+struct TauriQuitHold<'a> {
+    api: &'a tauri::ExitRequestApi,
+    app: tauri::AppHandle,
+    labels: Vec<String>,
+}
+
+impl QuitHold for TauriQuitHold<'_> {
+    fn prevent_exit(&self) {
+        self.api.prevent_exit();
+    }
+
+    fn ask_frontends(&self) {
+        // 发不出去也不特殊处理：两条看门狗是这条路上唯一的兜底
+        for label in &self.labels {
+            let _ = self
+                .app
+                .emit_to(label.as_str(), "tavotto:quit-requested", ());
+        }
+    }
+
+    fn arm_watchdogs(&self, generation: u64) {
+        spawn_quit_watchdog(
+            self.app.clone(),
+            generation,
+            QUIT_ACK_TIMEOUT,
+            QuitGate::ack_watchdog_fires,
+        );
+        spawn_quit_watchdog(
+            self.app.clone(),
+            generation,
+            QUIT_FLUSH_TIMEOUT,
+            QuitGate::deadline_fires,
+        );
+    }
+}
+
+/// 起一条退出看门狗：到点问闸「这一代该不该放行」，该就退。
+///
+/// 没有它，一个卡死的 webview 或挂住的写盘就是一个**退不掉的应用**。
+fn spawn_quit_watchdog(
+    app: tauri::AppHandle,
+    generation: u64,
+    after: Duration,
+    fires: fn(&mut QuitGate, u64) -> Option<i32>,
+) {
+    std::thread::spawn(move || {
+        std::thread::sleep(after);
+        // 锁在这条语句结束就还回去：`app.exit` 会再进一次 `ExitRequested`，那里要拿同一把锁
+        let code = app
+            .try_state::<AppState>()
+            .and_then(|s| fires(&mut s.quit_gate.lock().unwrap(), generation));
+        if let Some(code) = code {
+            eprintln!("[quit-guard] 前端未在 {after:?} 内冲刷完，放行退出");
+            request_app_exit(&app, code);
+        }
+    });
+}
+
+/// 壳里**唯一**的 `app.exit` 调用点（`exit_guard_tests.rs` 的允许名单只放它）。两种调用方：
+/// - 「退出」菜单（`shell-quit`）：发起退出，进 `ExitRequested` → 退出冲刷闸；
+/// - 闸已放行（前端冲完 / 看门狗到点）：再进一次 `ExitRequested`，此时闸是 `Approved`，直接过。
+///
+/// 两种都经 `RunEvent::Exit`（收 sidecar、写 clean、退出时装更新）——**不绕过**它。
+fn request_app_exit(app: &tauri::AppHandle, code: i32) {
+    app.exit(code);
+}
+
+/// `RunEvent::ExitRequested`：⌘Q / 「退出」菜单（`shell-quit`）/ 任何 `app.exit()`，以及最后一个窗口销毁。
+fn on_exit_requested(app: &tauri::AppHandle, code: Option<i32>, api: &tauri::ExitRequestApi) {
+    let verdict = match app.try_state::<AppState>() {
+        Some(state) => state.quit_gate.lock().unwrap().on_exit_requested(code),
+        None => QuitVerdict::Exit,
+    };
+    match verdict {
+        QuitVerdict::Exit => {}
+        // 重复按退出：只再拦一次，第一代的两条看门狗仍在跑
+        QuitVerdict::Hold => api.prevent_exit(),
+        QuitVerdict::Ask { generation, labels } => hold_app(
+            &TauriQuitHold {
+                api,
+                app: app.clone(),
+                labels,
+            },
+            generation,
+        ),
+    }
+}
+
+/// 前端就绪：从现在起应用级退出前先通知它冲刷。**必须在监听器注册之后才调**。
+#[tauri::command]
+fn arm_quit_guard(app: tauri::AppHandle, window: tauri::Window) {
+    let label = window.label();
+    if !guarded_window(label) {
+        return;
+    }
+    app.state::<AppState>().quit_gate.lock().unwrap().arm(label);
+}
+
+/// 前端对 `tavotto:quit-requested` 的答复。只作用于发起调用的那个窗口。
+#[tauri::command]
+fn resolve_quit_request(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    decision: String,
+) -> Result<(), String> {
+    let Some(decision) = QuitDecision::parse(&decision) else {
+        return Err(format!("未知的退出答复：{decision}"));
+    };
+    // 锁在这条语句结束就还回去（`request_app_exit` 会再进 `ExitRequested`）
+    let code = app
+        .state::<AppState>()
+        .quit_gate
+        .lock()
+        .unwrap()
+        .resolve(window.label(), decision);
+    if let Some(code) = code {
+        request_app_exit(&app, code);
+    }
+    Ok(())
 }
 
 /// 仓库地址：帮助菜单的两条链接与「关于」里的网站都从它派生。
@@ -952,6 +1291,12 @@ fn help_link(id: &str) -> Option<String> {
 /// 起不来时它照样要能用，而且开窗口本来就是壳的事。
 const CONNECT_REMOTE_ID: &str = "shell-connect-remote";
 
+/// 「退出 Tavotto」（macOS 应用菜单，⌘Q）/「文件 → 退出」（其他平台）：壳自己的菜单项，
+/// **不是**系统预定义的退出角色。预定义角色在 macOS 是 `terminate:`、在 Windows 是
+/// `PostQuitMessage`，两条都直达 `RunEvent::Exit`、不经 `ExitRequested`——拦不住，
+/// 防抖窗口里的最后一次编辑就丢了（2026-12-04）。换成自定义项后经 `app.exit(0)` 进退出冲刷闸。
+const QUIT_ID: &str = "shell-quit";
+
 /// 壳自己处理的菜单项。**`menu_spec` 里每个非 `menu-*` 的 id 都必须在这里有着落**
 /// （单测 `menu_ids_match_the_golden_pair_on_both_platforms` 逐个查），否则就是一个
 /// 点了没反应的菜单项。
@@ -959,11 +1304,15 @@ const CONNECT_REMOTE_ID: &str = "shell-connect-remote";
 enum ShellAction {
     OpenUrl(String),
     ConnectRemote,
+    Quit,
 }
 
 fn shell_action(id: &str) -> Option<ShellAction> {
     if id == CONNECT_REMOTE_ID {
         return Some(ShellAction::ConnectRemote);
+    }
+    if id == QUIT_ID {
+        return Some(ShellAction::Quit);
     }
     help_link(id).map(ShellAction::OpenUrl)
 }
@@ -990,6 +1339,10 @@ fn on_menu_event(app: &tauri::AppHandle, id: &str) {
             if let Err(e) = open_remote_window(app) {
                 eprintln!("open remote window: {e}");
             }
+            return;
+        }
+        Some(ShellAction::Quit) => {
+            request_app_exit(app, 0);
             return;
         }
         None => {}
@@ -1146,7 +1499,6 @@ enum Native {
     Hide,
     HideOthers,
     ShowAll,
-    Quit,
     CloseWindow,
     Cut,
     Copy,
@@ -1210,7 +1562,8 @@ fn menu_spec(m: &'static i18n::ShellText, macos: bool) -> Vec<Entry> {
                 N(HideOthers, m.app_hide_others),
                 N(ShowAll, m.app_show_all),
                 Sep,
-                N(Quit, m.app_quit),
+                // 不用预定义的退出角色（见 `QUIT_ID`）：⌘Q 由这一项自己挂
+                item(QUIT_ID, m.app_quit, Some("CmdOrCtrl+Q")),
             ],
         ));
     }
@@ -1237,7 +1590,7 @@ fn menu_spec(m: &'static i18n::ShellText, macos: bool) -> Vec<Entry> {
         N(CloseWindow, m.file_close_window),
     ];
     if !macos {
-        file.extend([Sep, settings(), Sep, N(Quit, m.quit)]);
+        file.extend([Sep, settings(), Sep, item(QUIT_ID, m.quit, None)]);
     }
     menus.push(Sub(m.file, file));
 
@@ -1341,7 +1694,6 @@ fn build_native<R: tauri::Runtime>(
         Native::Hide => PredefinedMenuItem::hide(handle, t),
         Native::HideOthers => PredefinedMenuItem::hide_others(handle, t),
         Native::ShowAll => PredefinedMenuItem::show_all(handle, t),
-        Native::Quit => PredefinedMenuItem::quit(handle, t),
         Native::CloseWindow => PredefinedMenuItem::close_window(handle, t),
         Native::Cut => PredefinedMenuItem::cut(handle, t),
         Native::Copy => PredefinedMenuItem::copy(handle, t),
@@ -2130,6 +2482,7 @@ fn main() {
         menu_locale: Mutex::new(i18n::DEFAULT_LOCALE),
         // 默认**不拦**：前端注册好监听器后自己来 arm（那时才为那个窗口建闸）。
         close_gates: Mutex::new(HashMap::new()),
+        quit_gate: Mutex::new(QuitGate::default()),
         remote: Arc::new(Mutex::new(remote::RemoteSlot::default())),
     };
 
@@ -2183,6 +2536,8 @@ fn main() {
             host_integration,
             arm_close_guard,
             resolve_close_request,
+            arm_quit_guard,
+            resolve_quit_request,
             native_file_drop,
             connect_remote,
             desktop_update_check,
@@ -2224,6 +2579,16 @@ fn main() {
             // 事件回调是全局的：只看有关窗询问闸的那两个窗口。
             if !guarded_window(window.label()) {
                 return;
+            }
+            // 窗口没了：退出冲刷闸不再等它（正在等的话当它冲完了）。锁在这条语句结束就还回去。
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                let app = window.app_handle();
+                let code = app
+                    .try_state::<AppState>()
+                    .and_then(|s| s.quit_gate.lock().unwrap().window_gone(window.label()));
+                if let Some(code) = code {
+                    request_app_exit(app, code);
+                }
             }
             match event {
                 tauri::WindowEvent::CloseRequested { api, .. } => on_close_requested(window, api),
@@ -2361,6 +2726,10 @@ fn main() {
         .expect("Tavotto 桌面壳初始化失败");
 
     app.run(|app_handle, event| {
+        // 应用级退出（⌘Q / 「退出」菜单 / app.exit）：先让前端冲刷防抖窗口里的编辑，两条看门狗兜底
+        if let tauri::RunEvent::ExitRequested { code, api, .. } = &event {
+            on_exit_requested(app_handle, *code, api);
+        }
         if let tauri::RunEvent::Exit = event {
             // 无论怎么退出（关窗、⌘Q、系统注销）都同步收掉 sidecar 与其子进程
             if let Some(state) = app_handle.try_state::<AppState>() {
@@ -2702,6 +3071,9 @@ mod tests {
     /// （⌘, 除外：前端没有这个键），菜单转发与 keydown 的让位判据同一条
     /// （`web/src/hooks/menuActions.test.tsx` 逐键比）。**加一条就要回答它在输入框里
     /// 会不会被菜单劫持**——Delete / ? 这类不带修饰键的键因此一律不挂。
+    ///
+    /// ⌘Q 是唯一不转发给前端的一条（壳自己的「退出」，`QUIT_ID`）：原先由 macOS 预定义的退出
+    /// 角色自带，换成自定义项后照旧只挂在 macOS 上；Windows 的预定义退出本来就不带加速键。
     #[test]
     fn accelerators_are_the_audited_set_each_once() {
         let expected: std::collections::BTreeSet<&str> = [
@@ -2726,6 +3098,10 @@ mod tests {
                 .collect();
             let set: std::collections::BTreeSet<&str> = accels.iter().copied().collect();
             assert_eq!(set.len(), accels.len(), "有加速键挂了两次（macos={macos}）");
+            let mut expected = expected.clone();
+            if macos {
+                expected.insert("CmdOrCtrl+Q");
+            }
             assert_eq!(set, expected, "加速键集合变了（macos={macos}）");
         }
     }
@@ -3415,5 +3791,205 @@ mod tests {
         assert!(hold.acts.borrow().contains(&format!("watchdog:{g}")));
         // 而这个代号确实是看门狗开得了火的那一个
         assert!(gate.watchdog_fires(g));
+    }
+
+    /* ---------------------------------------------------------------- */
+    /*  应用级退出前冲刷（2026-12-04）                                    */
+    /* ---------------------------------------------------------------- */
+
+    fn quit_gate(labels: &[&str]) -> QuitGate {
+        let mut gate = QuitGate::default();
+        for l in labels {
+            gate.arm(l);
+        }
+        gate
+    }
+
+    /// 起一次退出冲刷，返回它的代号。
+    fn ask_quit(gate: &mut QuitGate, code: i32) -> u64 {
+        match gate.on_exit_requested(Some(code)) {
+            QuitVerdict::Ask { generation, .. } => generation,
+            other => panic!("armed 的闸该拦下来冲刷，得到 {other:?}"),
+        }
+    }
+
+    #[test]
+    fn quit_with_no_armed_frontend_exits_at_once() {
+        // splash / error / 救援页、老前端：没人会冲刷，拦一下只是白等两秒
+        let mut gate = QuitGate::default();
+        assert_eq!(gate.on_exit_requested(Some(0)), QuitVerdict::Exit);
+        assert_eq!(gate.next_generation, 0, "不该起新的一代");
+        // 放行之后 Tauri 再问（不会发生，但别拦）也照样过
+        assert_eq!(gate.on_exit_requested(Some(0)), QuitVerdict::Exit);
+    }
+
+    #[test]
+    fn quit_waits_for_every_armed_window_then_exits_with_the_original_code() {
+        let mut gate = quit_gate(&[MAIN_WINDOW, REMOTE_WINDOW]);
+        let g = match gate.on_exit_requested(Some(3)) {
+            QuitVerdict::Ask { generation, labels } => {
+                assert_eq!(
+                    labels,
+                    vec![MAIN_WINDOW.to_string(), REMOTE_WINDOW.to_string()]
+                );
+                generation
+            }
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(gate.resolve(MAIN_WINDOW, QuitDecision::Hold), None);
+        assert_eq!(
+            gate.resolve(MAIN_WINDOW, QuitDecision::Done),
+            None,
+            "远程窗口还没冲完"
+        );
+        assert_eq!(gate.resolve(REMOTE_WINDOW, QuitDecision::Done), Some(3));
+        // 放行后 `app.exit(3)` 再进一次 ExitRequested：直接过，不再拦
+        assert_eq!(gate.on_exit_requested(Some(3)), QuitVerdict::Exit);
+        // 迟到的看门狗什么都不做
+        assert_eq!(gate.ack_watchdog_fires(g), None);
+        assert_eq!(gate.deadline_fires(g), None);
+    }
+
+    #[test]
+    fn quit_ack_watchdog_releases_a_frontend_that_never_answers() {
+        // webview 卡死 / 前端没加载完：两秒后照常退出，不是「退不掉的应用」
+        let mut gate = quit_gate(&[MAIN_WINDOW]);
+        let g = ask_quit(&mut gate, 0);
+        assert_eq!(gate.ack_watchdog_fires(g), Some(0));
+        assert_eq!(gate.on_exit_requested(Some(0)), QuitVerdict::Exit);
+    }
+
+    #[test]
+    fn quit_ack_watchdog_spares_a_frontend_that_is_flushing_but_the_deadline_does_not() {
+        // 接手了、磁盘那笔还在路上：接手看门狗不放行；但退出没有用户在场，总时限照样到点放行
+        let mut gate = quit_gate(&[MAIN_WINDOW]);
+        let g = ask_quit(&mut gate, 0);
+        assert_eq!(gate.resolve(MAIN_WINDOW, QuitDecision::Hold), None);
+        assert_eq!(gate.ack_watchdog_fires(g), None);
+        assert_eq!(gate.deadline_fires(g), Some(0));
+        assert_eq!(gate.on_exit_requested(Some(0)), QuitVerdict::Exit);
+    }
+
+    #[test]
+    fn quit_ack_watchdog_fires_when_only_one_of_two_windows_answered() {
+        let mut gate = quit_gate(&[MAIN_WINDOW, REMOTE_WINDOW]);
+        let g = ask_quit(&mut gate, 0);
+        assert_eq!(gate.resolve(MAIN_WINDOW, QuitDecision::Hold), None);
+        assert_eq!(gate.ack_watchdog_fires(g), Some(0), "远程窗口一句话都没说");
+    }
+
+    #[test]
+    fn repeated_quit_does_not_stack_generations_or_push_the_deadline() {
+        let mut gate = quit_gate(&[MAIN_WINDOW]);
+        let g = ask_quit(&mut gate, 0);
+        // 第二、三次 ⌘Q：只再拦一次，不起新的一代（新一代 = 新的看门狗 = 总时限被往后推）
+        assert_eq!(gate.on_exit_requested(Some(0)), QuitVerdict::Hold);
+        assert_eq!(gate.on_exit_requested(Some(0)), QuitVerdict::Hold);
+        assert_eq!(gate.next_generation, g);
+        // 第一代的看门狗照样认得出这一代
+        assert_eq!(gate.deadline_fires(g), Some(0));
+    }
+
+    #[test]
+    fn last_window_gone_and_restart_are_never_held() {
+        let mut gate = quit_gate(&[MAIN_WINDOW]);
+        // 最后一个窗口已销毁（code: None）：再拦就是没有窗口也退不掉的进程
+        assert_eq!(gate.on_exit_requested(None), QuitVerdict::Exit);
+        // 重启（更新装好 / 救援页重试）：Tauri 本来就不许拦，这里也不起一代
+        assert_eq!(
+            gate.on_exit_requested(Some(tauri::RESTART_EXIT_CODE)),
+            QuitVerdict::Exit
+        );
+        assert_eq!(gate.next_generation, 0);
+        assert_eq!(gate.phase, QuitPhase::Idle);
+    }
+
+    #[test]
+    fn a_window_gone_mid_quit_counts_as_done() {
+        let mut gate = quit_gate(&[MAIN_WINDOW, REMOTE_WINDOW]);
+        let _ = ask_quit(&mut gate, 0);
+        assert_eq!(gate.resolve(MAIN_WINDOW, QuitDecision::Done), None);
+        assert_eq!(gate.window_gone(REMOTE_WINDOW), Some(0));
+        // 平时窗口没了只是不再 arm
+        let mut gate = quit_gate(&[MAIN_WINDOW, REMOTE_WINDOW]);
+        assert_eq!(gate.window_gone(REMOTE_WINDOW), None);
+        assert!(matches!(
+            gate.on_exit_requested(Some(0)),
+            QuitVerdict::Ask { labels, .. } if labels == vec![MAIN_WINDOW.to_string()]
+        ));
+    }
+
+    #[test]
+    fn stray_quit_answers_are_ignored() {
+        // 没有在冲刷时的答复、没被问到的窗口的答复：都不许放行
+        let mut gate = quit_gate(&[MAIN_WINDOW]);
+        assert_eq!(gate.resolve(MAIN_WINDOW, QuitDecision::Done), None);
+        let g = ask_quit(&mut gate, 0);
+        assert_eq!(gate.resolve("other", QuitDecision::Done), None);
+        assert_eq!(gate.deadline_fires(g + 1), None, "别的一代的看门狗不认");
+        assert_eq!(QuitDecision::parse("cancel"), None, "退出没有取消");
+        assert_eq!(QuitDecision::parse("close"), None);
+    }
+
+    #[derive(Default)]
+    struct RecordingQuitHold {
+        acts: std::cell::RefCell<Vec<String>>,
+    }
+
+    impl QuitHold for RecordingQuitHold {
+        fn prevent_exit(&self) {
+            self.acts.borrow_mut().push("prevent".into());
+        }
+        fn ask_frontends(&self) {
+            self.acts.borrow_mut().push("ask".into());
+        }
+        fn arm_watchdogs(&self, generation: u64) {
+            self.acts
+                .borrow_mut()
+                .push(format!("watchdogs:{generation}"));
+        }
+    }
+
+    #[test]
+    fn holding_the_app_always_arms_both_watchdogs_for_the_same_generation() {
+        // 「拦了退出就一定起了看门狗」是行为断言（同 `hold_window` 那条的理由）
+        let mut gate = quit_gate(&[MAIN_WINDOW]);
+        let g = ask_quit(&mut gate, 0);
+        let hold = RecordingQuitHold::default();
+        hold_app(&hold, g);
+        assert_eq!(
+            *hold.acts.borrow(),
+            vec![
+                "prevent".to_string(),
+                "ask".to_string(),
+                format!("watchdogs:{g}")
+            ]
+        );
+        assert!(gate.deadline_fires(g).is_some());
+    }
+
+    #[test]
+    fn quit_timeouts_are_bounded() {
+        // 接手时限与关窗闸同一个数；总时限必须比它长（否则接手就没有意义）、又不能长到像卡死
+        assert_eq!(QUIT_ACK_TIMEOUT, CLOSE_ACK_TIMEOUT);
+        assert!(QUIT_FLUSH_TIMEOUT > QUIT_ACK_TIMEOUT);
+        assert!(QUIT_FLUSH_TIMEOUT <= Duration::from_secs(5));
+    }
+
+    #[test]
+    fn the_quit_menu_item_is_the_shells_own_not_the_predefined_role() {
+        // 预定义退出角色（macOS `terminate:` / Windows `PostQuitMessage`）直达 `RunEvent::Exit`，
+        // 不经 `ExitRequested`，退出冲刷闸就拦不住它
+        for macos in [true, false] {
+            for locale in LOCALES {
+                let items = items_of(locale, macos);
+                let quit: Vec<_> = items.iter().filter(|(id, _)| *id == QUIT_ID).collect();
+                assert_eq!(quit.len(), 1, "macos={macos}");
+                let want = macos.then_some("CmdOrCtrl+Q");
+                assert_eq!(quit[0].1, want, "macos={macos}");
+            }
+        }
+        assert_eq!(shell_action(QUIT_ID), Some(ShellAction::Quit));
+        assert!(!QUIT_ID.starts_with("menu-"), "退出不转发给前端");
     }
 }

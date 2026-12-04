@@ -439,6 +439,9 @@ fn allowed_hits() -> Vec<Hit> {
         h("main.rs", "e2e_exit", "process::exit"),
         h("main.rs", "updater_builder", "updater_builder"),
         h("main.rs", "spawn_e2e_update_if_requested", "restart"),
+        // 「退出」菜单与退出冲刷闸放行（2026-12-04）：`app.exit` 经 `ExitRequested` → `RunEvent::Exit`，
+        // 不绕过它（clean 照旧在 `RunEvent::Exit` 里写）；收成这一个函数，别处不许直接 `app.exit`
+        h("main.rs", "request_app_exit", "process::exit"),
         // 原生救援页「重新尝试」（ADR 0130）：mark_clean_exit 在 restart 之前，由 main.rs 的结构测试钉住
         h("rescue.rs", "rescue_retry", "restart"),
         // MSIX 包身份兜底（#1574）：在 `main()` 里崩溃过滤器之后、任何窗口 / 退出标记 / sidecar 之前，
