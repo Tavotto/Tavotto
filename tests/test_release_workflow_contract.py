@@ -1843,6 +1843,36 @@ def test_pending_release_notes_cannot_slip_past_a_tag():
     ), "待发条目的检查跑在读手写正文之后 —— 那时该发的正文已经定了"
 
 
+def test_release_body_and_updater_notes_prefer_the_bilingual_summary():
+    """有双语摘要（`<tag>.summary.md`，ADR 0232 第一期）时，Release 正文开头与 latest.json 的
+    `notes` 都只用摘要，不再贴整份日志。
+
+    1.0 的完整日志约 1300 行、中英两份：旧版应用的更新弹窗只显示 `notes` 这一段，
+    整份塞进去用户只看得到英文开头。摘要缺席时照旧用整份手写正文（旧版本不受影响）；
+    有摘要却没有完整日志 = 摘要里的链接指向不存在的文件，当场失败。
+    """
+    pub = [
+        s
+        for s in _wf(PUBLISH).steps("validate_artifacts")
+        if 'F="docs/release-notes/${TAG}.md"' in s
+    ]
+    assert pub, "找不到拼 release body 的那一步"
+    run = pub[0]
+    assert 'S="docs/release-notes/${TAG}.summary.md"' in run, "拼 release body 没有读双语摘要"
+    assert run.index('if [ -f "$S" ]') < run.index('elif [ -f "$F" ]'), "摘要必须先于整份正文被选用"
+    assert '[ -f "$F" ] || {' in run, "有摘要却没有完整日志时没有失败"
+    assert run.index("check_pending_release_notes.py") < run.index('S="docs/release-notes/'), (
+        "待发条目的检查要在选正文之前"
+    )
+
+    notes = [s for j, s in _wf(DESKTOP).all_steps() if "合成 latest.json" in s]
+    assert notes, "找不到合成 latest.json 的那一步"
+    body = notes[0]
+    summary = body.index("docs/release-notes/${RELEASE_TAG}.summary.md")
+    full = body.index('elif [ -f "docs/release-notes/${RELEASE_TAG}.md" ]')
+    assert summary < full, "latest.json 的 notes 应先取摘要，缺了再取整份"
+
+
 #: 「退出码对了」与「报文说得出话」是两个维度，只钉前者会漏掉整条报文。
 #: 这条报文本身也要说人话：`err is None` 撞进 `"x" in err` 报的是 TypeError，
 #: 读的人只看得见「用例坏了」，看不见「stderr 一个字节都没捕到」。
