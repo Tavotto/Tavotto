@@ -919,7 +919,7 @@ function AssistantPanelBody() {
                     onRetryStalled={isDataFigureSession(it.turn) || it.turn.panelId !== panel?.id ? undefined : (t) => void retryStalled(t)}
                   />
                 ) : (
-                  <ChangePlanTurn key={it.plan.key} entry={it.plan} latest={it.plan.key === latestPlanKey} />
+                  <ChangePlanTurn key={it.plan.key} entry={it.plan} latest={it.plan.key === latestPlanKey} panelId={panel?.id} />
                 ),
               )}
             </div>

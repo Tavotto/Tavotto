@@ -37,13 +37,25 @@ export type SyncTodo = { kind: 'mark' | 'restore'; ids: string[] }
  * 这张卡此刻还欠审阅页签什么：已应用 → 标那些还没处理的意见；撤销回「待确认」→ 还原这张卡标过的。
  * 只在同一份分享记录已读到详情时动手；上次没成（`resolveFailed`）等用户点「重试」。
  */
-export function pendingSync(e: PlanEntry, current: readonly unknown[] | null, detail: ReviewShareDetail | null, source?: PlanSource | null): SyncTodo | null {
+export function pendingSync(
+  e: PlanEntry,
+  current: readonly unknown[] | null,
+  detail: ReviewShareDetail | null,
+  source?: PlanSource | null,
+  /** 整页整体意见（`request.shared`）此刻还不能标：同一批里别的卡还在生成，或改到它的卡还没应用（`sharedWaiting`） */
+  sharedBlocked?: (id: string) => boolean,
+): SyncTodo | null {
   if (!e.plan || e.resolveFailed || !detail || !e.request.share_id || detail.share_id !== e.request.share_id) return null
   // 脚本卡的「已应用 / 撤销」看脚本本身（卡片状态），不看画布覆盖：应用后在画布上又改了别的，`effectiveStatus` 会说 stale，
   // 撤销脚本后就永远还原不了这几条意见（#2278 Codex P2）
   const st = e.plan.kind === 'script' ? e.status : effectiveStatus(e, current, source)
   if (st === 'applied') {
-    const ids = resolvableIds(e).filter((id) => !e.resolvedIds?.includes(id) && detail.comments.some((c) => c.id === id && !c.resolved))
+    const ids = resolvableIds(e).filter(
+      (id) =>
+        !e.resolvedIds?.includes(id) &&
+        detail.comments.some((c) => c.id === id && !c.resolved) &&
+        !(e.request.shared?.includes(id) && sharedBlocked?.(id)),
+    )
     return ids.length ? { kind: 'mark', ids } : null
   }
   // 撤销回到「待确认」才还原；应用之后图又被改成别的样子（stale）时，意见处理过这件事不变
@@ -106,6 +118,27 @@ export function retryResolveSync(key: string): void {
   useChangePlanStore.getState().patchEntry(key, { resolveFailed: false })
 }
 
+/** 卡此刻的状态（图内方案看画布覆盖，脚本方案看卡片本身；图不在了 = 卡片状态） */
+function statusNow(e: PlanEntry): PlanEntry['status'] {
+  const panel = panelOf(e)
+  if (!panel || e.plan?.kind === 'script') return e.status
+  return effectiveStatus(e, panel.overrides, sourceOf(panel))
+}
+
+/**
+ * 排版审阅里一条整页整体意见（同一批的几张卡都带着它）还不能标「已处理」：同一批里还有卡在生成（还不知道它改不改这条），
+ * 或者有卡为它改了东西、却还没应用（放弃 / 失败 / 收起的卡不算）。全部应用了才标，免得审阅页签上说「已处理」而还有图没改。
+ */
+export function sharedWaiting(siblings: readonly PlanEntry[], id: string): boolean {
+  return siblings.some((x) => {
+    if (!x.request.shared?.includes(id)) return false
+    const st = statusNow(x)
+    if (st === 'generating') return true
+    if (st === 'discarded' || st === 'failed' || st === 'stale' || st === 'handoff' || st === 'answered') return false
+    return resolvableIds(x).includes(id) && st !== 'applied'
+  })
+}
+
 /** 挂在工作台一处（`ReviewHost`）：不管此刻开着哪个右栏页签，应用 / 撤销（含 ⌘Z）都同步到审阅 */
 export function useReviewResolveSync(): void {
   const entries = useChangePlanStore((s) => s.entries)
@@ -114,7 +147,9 @@ export function useReviewResolveSync(): void {
   useEffect(() => {
     for (const e of Object.values(entries)) {
       const panel = panelOf(e)
-      const todo = pendingSync(e, panel?.overrides ?? null, detail, panel ? sourceOf(panel) : null)
+      const batch = e.request.batch
+      const siblings = batch ? Object.values(entries).filter((x) => x.request.batch === batch) : []
+      const todo = pendingSync(e, panel?.overrides ?? null, detail, panel ? sourceOf(panel) : null, (id) => sharedWaiting(siblings, id))
       if (todo) void runSync(e.key, todo)
     }
     // objects：⌘Z / 重做改的是文档，条目本身不变

@@ -11,6 +11,13 @@ import { defineConfig, devices } from '@playwright/test'
  * （空的用户目录 / 中文路径 / 没有 Python / 端口被占），共用一个 webServer
  * 反而测不出东西。
  */
+/**
+ * 只能在源码形态下跑的 spec：要 `tests/support/e2e_change_plan_app.py` 的假模型入口（`AppOptions.planModel`），
+ * 打包产物（`TAVOTTO_EXE`，windows-exe-smoke）里没有这个入口。只在给了 `TAVOTTO_EXE` 时不列它们——不是跳过：
+ * 功能登记表核的是 posix-e2e 的真跑报告（源码形态），那里照常执行（ADR 0097）。
+ */
+const SOURCE_ONLY = process.env.TAVOTTO_EXE ? ['change-plan.spec.ts', 'review-hand-to-agent.spec.ts'] : []
+
 export default defineConfig({
   testDir: './e2e',
   // Agent 专用长时间性能基准由 playwright.perf.config.ts 启动，常规黄金路径不运行它。
@@ -45,7 +52,7 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'] },
       // error-recovery-en / preparation-card-en 自带 en-US locale、由 chromium-en 跑：
       // 基础 project 再跑一遍就是同一份内容双倍的串行启动与渲染等待
-      testIgnore: ['error-recovery-en.spec.ts', 'preparation-card-en.spec.ts', 'perf-agent.spec.ts', 'exec-trace-perf.spec.ts'],
+      testIgnore: ['error-recovery-en.spec.ts', 'preparation-card-en.spec.ts', 'perf-agent.spec.ts', 'exec-trace-perf.spec.ts', ...SOURCE_ONLY],
     },
     // WebKit 是 macOS 桌面壳（WKWebView）与 Safari 用户的引擎（审计 P1-03）：
     // 只跑黄金路径与可访问性——全量跑三遍只是把门禁拉长三倍，而剩下那些
@@ -104,6 +111,7 @@ export default defineConfig({
     {
       name: 'chromium-en',
       use: { ...devices['Desktop Chrome'], locale: 'en-US' },
+      testIgnore: SOURCE_ONLY,
       // inspector-overflow：英文标签更长，撑破的多半是它——两种语言各量一遍
       testMatch: [
         // 画布线条太细（ADR 0208）：标题 / 文案中英两套（「线条太细」/「Line too thin」），定位走 data-*，两种语言各走一遍
@@ -112,6 +120,8 @@ export default defineConfig({
         'ai-draft.spec.ts',
         // 改图助手的修改方案卡（ADR 0206 PR 4）：卡片 / 弹窗 / 状态文案中英两套，定位走 data-*，两种语言各走一遍
         'change-plan.spec.ts',
+        // 排版 / 单图审阅交给 Agent（ADR 0206 修订 2026-12-04）：一组卡、叠放翻页的文案中英两套，定位走 data-*
+        'review-hand-to-agent.spec.ts',
         // 运行中会话的恢复（PR4b）：占位与锁的文案是中英两套，定位走 data-*
         'ai-restore.spec.ts',
         // 执行记录（ADR 0151 PR3）：Waterfall 的标签 / 指标 / 图例是中英两套，英文更长；定位走 data-*，两种语言各走一遍

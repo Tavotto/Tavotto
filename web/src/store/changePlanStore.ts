@@ -68,6 +68,12 @@ export interface PlanRequest {
   share_id?: string
   /** 审阅页签里这些意见的编号（意见 id → 页签上的序号）：审阅意见卡与改动清单用它，与页签上看到的编号一致 */
   numbers?: Record<string, number>
+  /**
+   * 排版审阅按图拆开的那一批（ADR 0206 修订 2026-12-04）：同一次「交给 Agent 修改」发出的各张图共用一个批次号；
+   * 助手里没选图时按它列出这一批的卡。`shared` = 整页整体意见的 id（随每张图都发了一份）：所有改到它的卡都应用了才标已处理
+   */
+  batch?: string
+  shared?: string[]
   /** 助手来源（ADR 0206 PR 4）：用户在改图助手里的原话与选中的元素 gid */
   instruction?: string
   target?: string
@@ -836,7 +842,13 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
     pending.add(gate)
     try {
       if (!applyPendingFirst(key, e)) return false
-      const out = await start(e.panelId, { mode: 'script', scriptFrom: { plan_id: e.planId, comment_ids: ids }, ...(e.request.share_id ? { share_id: e.request.share_id } : {}) })
+      const out = await start(e.panelId, {
+        mode: 'script',
+        scriptFrom: { plan_id: e.planId, comment_ids: ids },
+        ...(e.request.share_id ? { share_id: e.request.share_id } : {}),
+        // 排版审阅拆出来的卡：转给脚本的仍属同一批（没选图时照样列出来；整页意见照样等齐了才标已处理）
+        ...(e.request.batch ? { batch: e.request.batch, shared: (e.request.shared ?? []).filter((id) => ids.includes(id)) } : {}),
+      })
       if (isFallthrough(out) || !out) return false
       patch(out, { followsKey: key })
       patch(key, { scriptStarted: true })

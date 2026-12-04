@@ -2,6 +2,14 @@
 export default interface Resources {
   "ai": {
     "changePlan": {
+      "batch": {
+        "applyAll": "全部应用",
+        "next": "下一张",
+        "prev": "上一张",
+        "show": "看第 {{n}} 张图的方案",
+        "title_other": "{{count}} 张图的修改方案",
+        "waiting": "所有图的方案生成完毕后才能一并应用"
+      },
       "card": {
         "appliedAssistant": "已应用 · 改了 {{places}}",
         "appliedScript": "已应用 · 脚本已修改",

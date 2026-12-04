@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { BookOpen, ListChecks } from '../ui/icons'
-import { isCanvasPlan, isTodoPlan, useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
+import { isCanvasPlan, isTodoPlan, panelOf, sourceOf, useChangePlanStore, type PlanEntry } from '@/store/changePlanStore'
+import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { openJournalPicker } from '@/store/journalPickerRequest'
 import { journalCatalogUi } from '@/lib/journalUi'
@@ -9,14 +10,14 @@ import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { ThinkingOrb } from '@/components/ui/ThinkingOrb'
 import { Markdown } from '../ai/Markdown'
 import { AssistantNoteBubble } from './AssistantNoteBubble'
+import { BatchGroup } from './BatchGroup'
 import { ChangePlanCard } from './ChangePlanCard'
 import { cp, effectiveStatus, planUndecided, todoScriptCardShown } from './changePlanModel'
 import { ReviewNoteCard } from './ReviewNoteCard'
-import { usePlanPanel, usePlanSource } from './usePlanFigure'
+import { planShownFor, usePlanPanel, usePlanSource } from './usePlanFigure'
 
 /**
- * 助手里要画的方案条目（创建顺序，旧 → 新）：这张图的，加上当前这份文档 / 画布上一键排版的整版方案
- * （不挂在某张图上，没选图时也看得到）。
+ * 助手里要画的方案条目（创建顺序，旧 → 新）：见 `planShownFor`。
  */
 export function usePanelPlanEntries(panelId: string | undefined): PlanEntry[] {
   const order = useChangePlanStore((s) => s.order)
@@ -28,7 +29,7 @@ export function usePanelPlanEntries(panelId: string | undefined): PlanEntry[] {
     () =>
       order
         .map((k) => entries[k])
-        .filter((e) => e && (isCanvasPlan(e) ? e.documentId === documentId && e.loadSeq === loadSeq && e.canvasId === canvasId : !!panelId && e.panelId === panelId)),
+        .filter((e) => e && planShownFor(e, panelId, { documentId, loadSeq, canvasId })),
     [order, entries, panelId, documentId, loadSeq, canvasId],
   )
 }
@@ -39,14 +40,31 @@ export function useLatestReadyKey(mine: PlanEntry[], panelId: string): string | 
   const source = usePlanSource(panel)
   useDocumentStore((s) => s.past.at(-1))
   useDocumentStore((s) => s.future.at(-1))
-  return [...mine].reverse().find((e) => !e.todoOf && effectiveStatus(e, panel?.overrides ?? null, source) === 'ready')?.key
+  // 没选图时列的是排版审阅那一批（各张图各自的卡）：每张卡对着它自己那张图判
+  useDocumentStore((s) => (panelId ? null : s.doc.objects))
+  useAssetStore((s) => (panelId ? null : s.byId))
+  return [...mine].reverse().find((e) => {
+    if (e.todoOf) return false
+    if (panelId || isCanvasPlan(e)) return effectiveStatus(e, panel?.overrides ?? null, source) === 'ready'
+    const own = panelOf(e)
+    return effectiveStatus(e, own?.overrides ?? null, own ? sourceOf(own) : null) === 'ready'
+  })?.key
 }
 
 /** 一次方案的一轮：审阅来源 = 审阅意见卡 + 方案卡；助手来源 = 用户的指令气泡 + 方案卡（交给改脚本之后只剩那一行灰字，气泡由改脚本那一轮画） */
 /** 提问里提到期刊 / 投稿 / 标准 / 规范：回答之后顺手给「选期刊」 */
 const JOURNAL_ASK = /期刊|投稿|标准|规范|journal/i
 
-export function ChangePlanTurn({ entry, latest }: { entry: PlanEntry; latest: boolean }) {
+export function ChangePlanTurn({
+  entry,
+  latest,
+  panelId,
+}: {
+  entry: PlanEntry
+  latest: boolean
+  /** 助手此刻在看哪张图（与 `usePanelPlanEntries` 同一个）：选了图时只列这张图的卡，批里别的图不在——不成组，这张卡照单张画 */
+  panelId?: string
+}) {
   // 「改脚本做剩下的」的脚本方案卡：同一条指令只画一次用户气泡——前一张卡还显示着它就不再画（前一张已收成一行灰字则由这张画）
   const prevShowsBubble = useChangePlanStore((s) => {
     const prev = entry.followsKey ? s.entries[entry.followsKey] : undefined
@@ -55,10 +73,16 @@ export function ChangePlanTurn({ entry, latest }: { entry: PlanEntry; latest: bo
   const noJournal = useDocumentStore((s) => !s.doc.profile?.journalRef)
   // 审阅来源的脚本方案卡接在原审阅卡后面：那几条意见已经在上面的审阅意见卡里，不再画第二张
   const prevExists = useChangePlanStore((s) => !!entry.followsKey && !!s.entries[entry.followsKey])
+  // 排版审阅按图拆出来的一批卡：没选图（排版里）时整批画成一组（由这一批第一张卡画，其余不单画）；
+  // 选了其中一张图时转录只列这张图的卡，照单张画（否则第一张不归这张图时整组都不画，或把别的图的卡和应用按钮也画进来）
+  const batch = panelId ? undefined : entry.request.batch
+  const batchKeys = useChangePlanStore((s) => (batch ? s.order.filter((k) => s.entries[k]?.request.batch === batch).join('\n') : ''))
+  const keys = useMemo(() => (batchKeys ? batchKeys.split('\n') : []), [batchKeys])
   // 建议待办卡自动续出来的脚本方案卡：生成中 / 已应用 / 要回答数据变化都由那张建议卡说话；失败 / 越界 / 图已改过时才露面（走现有的卡）
   // 改数据要先问的那一句也在建议卡里问（不单画这张卡）；答了「先不改」（本地码）同样不画，那一项就是「没改」
   // 没做成的原因也并进建议卡（一条一句），只有越界那张带「恢复」动作的卡还单独露面（`todoScriptCardShown`）
   if (entry.todoOf && !todoScriptCardShown(entry)) return null
+  if (batch && keys.length >= 2) return keys[0] === entry.key ? <BatchGroup batch={batch} keys={keys} /> : null
   // 助手给建议：回答画成助手正文（与对话里的助手文字同一排版，不是气泡），待办卡在它下面
   const reply = entry.from === 'assistant' ? entry.plan?.reply : undefined
   return (
@@ -128,7 +152,7 @@ export function ChangePlanTranscript({ panelId }: { panelId: string }) {
   return (
     <>
       {mine.map((e) => (
-        <ChangePlanTurn key={e.key} entry={e} latest={e.key === latest} />
+        <ChangePlanTurn key={e.key} entry={e} latest={e.key === latest} panelId={panelId} />
       ))}
     </>
   )
