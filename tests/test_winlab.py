@@ -4571,6 +4571,8 @@ def test_hosted_smoke_keygen_returns_only_the_public_half(tmp_path):
             ],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=120,
         )
         return json.loads(out.read_text(encoding="utf-8")), proc.stdout + proc.stderr
