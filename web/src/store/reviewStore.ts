@@ -30,6 +30,7 @@ import {
 } from '@/lib/api'
 import { buildReviewRender } from '@/lib/reviewRender'
 import { sameTarget } from '@/lib/reviewTarget'
+import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
 
 /**
  * 「外部审阅」的前端状态（ADR 0187）：能力镜像、当前 target 的分享记录（决定「审阅」页签出不出现）、分享弹窗、
@@ -106,6 +107,10 @@ let genToken = 0
 let changedToken = 0
 let targetToken = 0
 let unreadTimer: number | undefined
+/** 未读汇总按项目算（引擎只数在当前项目里分享的记录）：换项目时递增，旧项目的迟到结果不写回 */
+let unreadToken = 0
+/** 各项目「× 掉胶囊时的未读总数」：换回那个项目时照旧生效（× 之后只有该项目的未读再增加才重现） */
+const dismissedByProject = new Map<string | null, number>()
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
 export const useReviewStore = create<ReviewState>((set, get) => {
@@ -384,8 +389,12 @@ export const useReviewStore = create<ReviewState>((set, get) => {
 
     loadUnread: async () => {
       if (!get().enabled) return
+      const token = unreadToken
+      const pj = currentProjectId()
       try {
-        set({ unread: await fetchReviewUnread() })
+        const unread = await fetchReviewUnread()
+        if (token !== unreadToken || pj !== currentProjectId()) return
+        set({ unread })
       } catch {
         /* 本机读不到就不动 */
       }
@@ -394,7 +403,20 @@ export const useReviewStore = create<ReviewState>((set, get) => {
     watch: () => {
       window.clearInterval(unreadTimer)
       unreadTimer = window.setInterval(() => void get().loadUnread(), UNREAD_REFRESH_MS)
-      return () => window.clearInterval(unreadTimer)
+      // 换项目：上一个项目的未读与「× 掉时的总数」一起清掉（不带进新项目），再按新项目重读
+      let pjNow = currentProjectId()
+      const stopProject = onCurrentProjectChange((next) => {
+        if (next === pjNow) return
+        dismissedByProject.set(pjNow, get().capsuleDismissedAt)
+        pjNow = next
+        unreadToken++
+        set({ unread: { total: 0, latest: null }, capsuleDismissedAt: dismissedByProject.get(next) ?? 0 })
+        void get().loadUnread()
+      })
+      return () => {
+        window.clearInterval(unreadTimer)
+        stopProject()
+      }
     },
 
     dismissCapsule: () => set((s) => ({ capsuleDismissedAt: s.unread.total })),

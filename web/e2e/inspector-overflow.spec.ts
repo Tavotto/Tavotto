@@ -69,13 +69,36 @@ test('标题 / 刻度 / 子图三屏在 360 与 320 两档宽度下都不横向�
     ['子图', null, 'axes_0', /子图 1|Axes 1/],
   ]
 
+  // 页签字不许被省略号截掉（溢出尺子量不到：截断本来就是格内允许的退路）。
+  // 2026-12-05 英文五个页签等宽时「Properties」「Assistant」被截，维护者反馈；格宽改按字之后两档宽度都放得下
+  // 「审阅」页签只在真分享过时出现，这里起不了分享：照最后一格克隆出第五格（同一套类名与 data-label），量最挤的那一档
+  const clippedTabs = () =>
+    page.evaluate((sel) => {
+      const list = document.querySelector(`${sel} [role="tablist"]`) as HTMLElement
+      const tabs = list.querySelectorAll('[role="tab"]')
+      const fifth = tabs.length < 5 ? (tabs[tabs.length - 1].cloneNode(true) as HTMLElement) : null
+      if (fifth) {
+        fifth.textContent = document.documentElement.lang.startsWith('zh') ? '审阅' : 'Review'
+        fifth.setAttribute('data-label', fifth.textContent)
+        fifth.removeAttribute('data-inspector-tab')
+        list.appendChild(fifth)
+      }
+      const clipped = [...list.querySelectorAll('[role="tab"]')]
+        .filter((t) => t.scrollWidth > t.clientWidth)
+        .map((t) => (t as HTMLElement).innerText)
+      fifth?.remove()
+      return clipped
+    }, PANEL)
+
   // 出厂宽度：先证明尺子看到的就是默认那档
   expect(await widthOf()).toBe(360)
+  expect(await clippedTabs(), 'tabs @360').toEqual([])
   for (const [name, group, item, heading] of screens) {
     await select(group, item, heading)
     expect(await horizontalOffenders(page, PANEL), `${name} @360`).toEqual([])
   }
   await narrow()
+  expect(await clippedTabs(), 'tabs @320').toEqual([])
   for (const [name, group, item, heading] of screens) {
     await select(group, item, heading)
     expect(await horizontalOffenders(page, PANEL), `${name} @320`).toEqual([])

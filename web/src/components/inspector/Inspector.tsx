@@ -124,8 +124,8 @@ export function Inspector({
       {/* 页签条（2026-09-30 重设计，学 OpenBitFun 的面板头）：与左边画布标签行同高 44、底边同一条
           hairline，两条线在工作面板里连成一条 */}
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-border px-3 @max-[379px]:gap-1 @max-[379px]:px-2">
-        {/* 四个页签是一条等宽分段控件（2026-10-22 用户裁决：原文字页签间距小、易点错）：四格 minmax(0,1fr)，
-            英文（Linux 的 DejaVu Sans 更宽）放不下的字在格内省略号截断，绝不撑开槽；整格可点，title 给全名。
+        {/* 页签是一条分段控件（2026-10-22 用户裁决：原文字页签间距小、易点错）：格宽按字 minmax(0,auto)（2026-12-05 起，
+            英文五个页签等宽时被截），放不下的字在格内省略号截断，绝不撑开槽；整格可点，title 给全名。
             图钉另在 < 350px 让位 */}
         <TabList variant="segmented" label={t('tabsLabel')} className="min-w-0 flex-1">
           {tabs.map((id) => (
@@ -133,6 +133,7 @@ export function Inspector({
               key={id}
               variant="segmented"
               data-inspector-tab={id}
+              data-label={tabLabel(id)}
               panelId={PANEL_ID[id]}
               active={tab === id}
               onClick={() => {

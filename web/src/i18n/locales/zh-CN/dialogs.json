@@ -1648,7 +1648,7 @@
       "previewNote": "以下是将要复制的内容，密钥与个人路径已脱敏。确认后再复制。",
       "refetch": "重新获取",
       "reportTitle": "诊断报告",
-      "summaryFailing": "{{count}} 项异常",
+      "summaryFailing_other": "{{count}} 项异常",
       "summaryOk": "运行环境检查通过",
       "summaryUnavailable": "未能检测",
       "perfRow": "记录拖动性能",
@@ -3194,7 +3194,7 @@
     "title": "投稿核对",
     "titleDone": "按 {{journal}} 核对好了",
     "titlePending": "还差一步",
-    "titlePartial": "核对好了 {{count}} 张",
+    "titlePartial_other": "核对好了 {{count}} 张",
     "titleThin": "核对好了",
     "descDone": "改动都在项目里，可以撤销。",
     "descPending": "图 {{figs}} 选一档栏宽。",
@@ -3208,9 +3208,9 @@
     },
     "journalHint": "选一本期刊，按它的作者指南检查",
     "figure": "图 {{n}}",
-    "figuresTitle": "{{count}} 张图",
+    "figuresTitle_other": "{{count}} 张图",
     "reqTitle": "对照 {{journal}} 作者指南里关于图的要求",
-    "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+    "checklistTitle_other": "按 {{journal}} 核对 {{count}} 张图",
     "step": {
       "check": "对照 {{journal}} 的作者指南",
       "checkPlain": "对照作者指南",
@@ -3233,7 +3233,7 @@
       "widthChanged": "宽 {{from}} → {{to}} mm",
       "chooseColumn": "宽 {{w}} mm，选一档栏宽",
       "layoutTo": "排到 {{value}} mm",
-      "layoutHint": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？"
+      "layoutHint_other": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？"
     },
     "skipped": {
       "empty": "画布上没有图",
@@ -3307,7 +3307,7 @@
       "kicker": "投稿核对报告",
       "open": "看核对报告",
       "desc": "保存时和图一起放进文件夹。",
-      "meta": "{{date}} · {{count}} 张图",
+      "meta_other": "{{date}} · {{count}} 张图",
       "colFile": "文件",
       "colSize": "尺寸",
       "colVerify": "核验",
@@ -3335,7 +3335,7 @@
       "running": "保存中",
       "checklistTitle": "保存投稿文件",
       "step": {
-        "export": "导出 {{count}} 个文件",
+        "export_other": "导出 {{count}} 个文件",
         "measure": "量一遍导出的文件",
         "report": "写核对报告"
       },
