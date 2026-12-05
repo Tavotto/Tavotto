@@ -124,14 +124,16 @@ def _refuse_telemetry_open(self, fullurl, *args, **kwargs):
     from tavotto.engine.diagsend import PRODUCTION_ENDPOINT  # 地址唯一出处；调用时才 import
     from tavotto.engine.hosted_ai import HOSTED_HOSTS  # 地址唯一出处；调用时才 import
     from tavotto.engine.license import LICENSE_HOSTS  # 地址唯一出处；调用时才 import
-    from tavotto.engine.reviewshare import REVIEW_HOSTS  # 地址唯一出处；调用时才 import
+    from tavotto.engine.reviewshare import (
+        REVIEW_LINE_HOSTS,
+    )  # 地址唯一出处（cn + 海外两条线路）；调用时才 import
     from tavotto.engine.telemetry import DEFAULT_ENDPOINT  # 地址唯一出处；调用时才 import
 
     target = fullurl.full_url if isinstance(fullurl, urllib.request.Request) else str(fullurl)
     if urllib.parse.urlsplit(target).hostname in {
         urllib.parse.urlsplit(PRODUCTION_ENDPOINT).hostname,
         *CONTACT_HOSTS,
-        *REVIEW_HOSTS,
+        *(h for hosts in REVIEW_LINE_HOSTS.values() for h in hosts),
         *LICENSE_HOSTS,
         *HOSTED_HOSTS,
     }:

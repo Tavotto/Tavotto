@@ -9912,7 +9912,7 @@ def api_license_checkout():
 # --------------------- 外部审阅（ADR 0187）---------------------
 # 全部在会话认证之内（ADR 0008，全局 before_request guard，没有旁路）。逻辑在 `engine/reviewshare.py`（出站 / 轮询）与
 # `engine/reviewinbox.py`（本机分享记录）；这里只做 HTTP 形状与出图回调。**只有 `POST /api/review/{share,update,revoke,refresh}`、
-# 回复 / 标记已处理与 `GET /api/review/quota` 会引出远程请求**（后台轮询另在 `engine_reviewshare.start_poller`，没有未到期的分享就
+# 回复 / 标记已处理与 `GET /api/review/quota` 会引出远程请求（`POST /api/review/line` 只写本机一个小文件）**（后台轮询另在 `engine_reviewshare.start_poller`，没有未到期的分享就
 # 一次网络都不发）；状态 / 详情对象里没有管理令牌。`TAVOTTO_NO_REVIEW_SHARE=1` 或端点不合规：能力说明回 `{"enabled": false}`，
 # 其余一律 404。出图描述 `render` 由前端带来（图：`{"original": <original 段>}`；排版：`{"canvas": {page_w_mm, page_h_mm, objects}}`，
 # 与 `POST /api/export` 的同名段一致）——排版文档是前端 schema，引擎无法自己反推。
@@ -10079,7 +10079,23 @@ def api_review_capability():
 
 @app.get("/api/review/quota")
 def api_review_quota():
-    return _review_json(engine_reviewshare.quota(request.args.get("share_id", "")))
+    # 额度按线路各自计数（ADR 0233 §三）：`line` 由前端按界面语言带来；带了 `share_id` 且本机有这份记录时按记录所在的线路
+    line = request.args.get("line")
+    if line is not None and line not in engine_reviewshare.LINES:
+        return _review_error(engine_reviewshare.ReviewError("line_invalid", 422))
+    return _review_json(engine_reviewshare.quota(request.args.get("share_id", ""), line))
+
+
+@app.post("/api/review/line")
+def api_review_line():
+    """前端启动 / 切换界面语言时报一次当前线路（ADR 0233 §一）：Agent / MCP 发起的新链接没有界面，用它。不联网。"""
+    if not engine_reviewshare.enabled():
+        return _review_off()
+    try:
+        line = engine_reviewshare.remember_line(_review_body().get("line"))
+    except engine_reviewshare.ReviewError as exc:
+        return _review_error(exc)
+    return _review_json({"ok": True, "line": line})
 
 
 @app.get("/api/review/for")
