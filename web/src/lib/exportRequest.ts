@@ -254,10 +254,6 @@ export interface ExportRequestInput {
   /** 同时导出修改后的 .py（ADR 0171）。只对单张图有意义；调用方已按 `scriptAvailability` 收窄 */
   includeScript?: boolean
   scriptSuffix?: string
-  pdfPanelBookmarks?: boolean
-  pdfPanelLayers?: boolean
-  pdfAnnotationLayer?: boolean
-  pdfTextAttachment?: boolean
   /**
    * 「EPS 按不透明导出」（导出前提醒的第二个选择，`lib/epsOpacity`）：只在这次真会发 EPS、且单图带标注时才进请求
    * （`eps_opaque: true`），否则请求与从前逐字节相同。
@@ -374,13 +370,16 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
       : {}),
   }
   if (input.scope === 'canvas') {
-    const pdfPanelBookmarks = input.pdfPanelBookmarks === true && formats.includes('pdf')
-    const pdfPanelLayers = input.pdfPanelLayers === true && formats.includes('pdf')
-    if (pdfPanelBookmarks) request.pdf_panel_bookmarks = true
-    if (pdfPanelLayers) request.pdf_panel_layers = true
-    if (input.pdfAnnotationLayer === true && formats.includes('pdf')) request.pdf_annotation_layer = true
-    if (input.pdfTextAttachment === true && formats.includes('pdf')) request.pdf_text_attachment = true
-    request.canvas = canvasSegmentOf(input.doc, pdfPanelBookmarks || pdfPanelLayers)
+    // 画布 PDF 的书签、面板图层、标注图层、文字附件一律开启（12-05 维护者：全部默认启用，不加开关）；
+    // 没有对应对象时后端照常给出空结果，不需要在这里再判一遍
+    const canvasPdf = formats.includes('pdf')
+    if (canvasPdf) {
+      request.pdf_panel_bookmarks = true
+      request.pdf_panel_layers = true
+      request.pdf_annotation_layer = true
+      request.pdf_text_attachment = true
+    }
+    request.canvas = canvasSegmentOf(input.doc, canvasPdf)
   } else {
     const sourceOf = (figureId: string, panel: PanelObject | null, spec: OriginalOutputSpec | null): ExportOriginalSource => {
       const chart = panel?.fileId === figureId && panel.chart ? panel.chart : null

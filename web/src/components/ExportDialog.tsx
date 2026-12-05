@@ -186,7 +186,7 @@ import { openSubmitDialog } from "@/store/submissionCheckActions";
 import { PremiumLock } from "./license/PremiumLock";
 import { askConfirm, dialogCovered, EXPORT_DONE_DISMISS_MS, useUiStore } from "@/store/uiStore";
 import { useWorkspaceStore } from "@/store/workspace";
-import { isKnownObject, isRuntimePanel, objectLabel, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
+import { isRuntimePanel, objectLabel, type ArrowObject, type CanvasObject, type FigureDocument, type PanelObject, type PathObject, type ShapeObject, type TextObject } from "@/types/document";
 import type { ThumbObject } from "@/types/thumb";
 import { cropToVisibleContent, croppedDocument } from "@/lib/exportCrop";
 import { frameCanvasOf, isZeroPad } from "@/lib/framePad";
@@ -308,10 +308,6 @@ interface ParkedState {
   filenameTouched: boolean;
   withReport: boolean;
   withScript: boolean;
-  pdfPanelBookmarks: boolean;
-  pdfPanelLayers: boolean;
-  pdfAnnotationLayer: boolean;
-  pdfTextAttachment: boolean;
   transparent: boolean;
   strict: boolean;
 }
@@ -394,10 +390,6 @@ export function ExportDialog() {
   const [transparent, setTransparent] = useState(false);
   // 修改后的 .py（ADR 0171）：每次都要重跑一遍脚本，所以不记进导出默认值
   const [withScript, setWithScript] = useState(false);
-  const [pdfPanelBookmarks, setPdfPanelBookmarks] = useState(false);
-  const [pdfPanelLayers, setPdfPanelLayers] = useState(false);
-  const [pdfAnnotationLayer, setPdfAnnotationLayer] = useState(false);
-  const [pdfTextAttachment, setPdfTextAttachment] = useState(false);
   /** 严格核验产物（ADR 0068 的 `strict` 政策）：必需项失败或无法核验的那一项不发布 */
   const [strict, setStrict] = useState(
     () => readExportDefaults().strictInspection,
@@ -727,18 +719,10 @@ export function ExportDialog() {
       setFilenameTouched(restore.filenameTouched);
       setWithReport(restore.withReport);
       setWithScript(restore.withScript);
-      setPdfPanelBookmarks(restore.pdfPanelBookmarks);
-      setPdfPanelLayers(restore.pdfPanelLayers);
-      setPdfAnnotationLayer(restore.pdfAnnotationLayer);
-      setPdfTextAttachment(restore.pdfTextAttachment);
       setTransparent(restore.transparent);
       setStrict(restore.strict);
       return;
     }
-    setPdfPanelBookmarks(false);
-    setPdfPanelLayers(false);
-    setPdfAnnotationLayer(false);
-    setPdfTextAttachment(false);
     if (journalKey && journalApplied.current !== journalKey) {
       journalApplied.current = journalKey;
       const d = readExportDefaults();
@@ -1029,10 +1013,6 @@ export function ExportDialog() {
       includeReport: reportOn,
       includeScript: withScript && script.ok,
       scriptSuffix: script.suffix,
-      pdfPanelBookmarks,
-      pdfPanelLayers,
-      pdfAnnotationLayer,
-      pdfTextAttachment,
       strictInspection: strict,
       profileId: checkProfileId,
       // 后端的 `acknowledged` 策略 = 「这些阻断项导出时仍未处理」：自动带上，不再靠勾选
@@ -1427,10 +1407,6 @@ export function ExportDialog() {
       withScript,
       script.ok,
       script.suffix,
-      pdfPanelBookmarks,
-      pdfPanelLayers,
-      pdfAnnotationLayer,
-      pdfTextAttachment,
       scope,
       transparent,
       strict,
@@ -1609,10 +1585,6 @@ export function ExportDialog() {
       filenameTouched,
       withReport,
       withScript,
-      pdfPanelBookmarks,
-      pdfPanelLayers,
-      pdfAnnotationLayer,
-      pdfTextAttachment,
       transparent,
       strict,
     };
@@ -2253,58 +2225,6 @@ export function ExportDialog() {
                   <label data-export-merge-pdf className="flex min-h-7 items-center gap-2 text-ink">
                     <Checkbox checked={mergePdfChoice} onChange={() => setMergePdfChoice((v) => !v)} />
                     <span>{ex("mergePdf", { name: `${mergePlan.name}.pdf`, count: mergePlan.figureIds.length })}</span>
-                  </label>
-                </FormRow>
-              )}
-              {scope === "canvas" && formats.includes("pdf") &&
-                exportDoc.objects.some((o) => o.type === "panel" && !o.hidden) && (
-                <FormRow>
-                  <label className="flex min-h-7 items-center gap-2 text-ink">
-                    <Checkbox
-                      data-export-pdf-bookmarks
-                      checked={pdfPanelBookmarks}
-                      onChange={(event) => setPdfPanelBookmarks(event.currentTarget.checked)}
-                    />
-                    <span>{ex("pdfPanelBookmarks")}</span>
-                  </label>
-                </FormRow>
-              )}
-              {scope === "canvas" && formats.includes("pdf") &&
-                exportDoc.objects.some((o) => o.type === "panel" && !o.hidden) && (
-                <FormRow>
-                  <label className="flex min-h-7 items-center gap-2 text-ink">
-                    <Checkbox
-                      data-export-pdf-panel-layers
-                      checked={pdfPanelLayers}
-                      onChange={(event) => setPdfPanelLayers(event.currentTarget.checked)}
-                    />
-                    <span>{ex("pdfPanelLayers")}</span>
-                  </label>
-                </FormRow>
-              )}
-              {scope === "canvas" && formats.includes("pdf") &&
-                exportDoc.objects.some((o) => !o.hidden && isKnownObject(o) && o.type !== "panel") && (
-                <FormRow>
-                  <label className="flex min-h-7 items-center gap-2 text-ink">
-                    <Checkbox
-                      data-export-pdf-annotation-layer
-                      checked={pdfAnnotationLayer}
-                      onChange={(event) => setPdfAnnotationLayer(event.currentTarget.checked)}
-                    />
-                    <span>{ex("pdfAnnotationLayer")}</span>
-                  </label>
-                </FormRow>
-              )}
-              {scope === "canvas" && formats.includes("pdf") &&
-                exportDoc.objects.some((o) => !o.hidden && o.type === "text" && o.text.trim()) && (
-                <FormRow>
-                  <label className="flex min-h-7 items-center gap-2 text-ink">
-                    <Checkbox
-                      data-export-pdf-text-attachment
-                      checked={pdfTextAttachment}
-                      onChange={(event) => setPdfTextAttachment(event.currentTarget.checked)}
-                    />
-                    <span>{ex("pdfTextAttachment")}</span>
                   </label>
                 </FormRow>
               )}

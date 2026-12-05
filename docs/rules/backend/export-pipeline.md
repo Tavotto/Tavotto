@@ -40,19 +40,19 @@ order: 210
   * `scope=canvas` 合成页；`scope=original` 走 `pdfbackend.original_pdf/png`
     （矢量整页搬运不重画，位图**保源像素网格**）。`original` 段里**没有**
     x/y/w/h 与页面尺寸——想让画布缩放漏进原图导出得先改结构。
-  * **画布 PDF 书签**由 `pdf_panel_bookmarks: true` 开启。RenderCore 在写入面板后用同一份落位结果与页框
+  * **画布 PDF 书签**由 `pdf_panel_bookmarks` 控制（画布 + PDF 且非旧契约缺省 `true`，显式 `false` 才关；界面恒为开，没有开关，ADR 0226 修订）。RenderCore 在写入面板后用同一份落位结果与页框
     的交集生成 PDF `FitR` 目的地。跳过隐藏、全透明及页外面板。按面板绘制顺序编号，使用用户给图面板取的
     名称。书签只改变 PDF 导航元数据，画面与其它格式保持原样。看护 `tests/test_export_endpoint.py`
     与 `web/e2e/chart-document.spec.ts`。
-  * **画布 PDF 标注图层**由 `pdf_annotation_layer: true` 开启，只用于画布 PDF。编译期记录已编译标注对象
+  * **画布 PDF 标注图层**由 `pdf_annotation_layer` 控制（缺省规则同上），只用于画布 PDF。编译期记录已编译标注对象
     的绘制序号。PDF 写入器就地标记对应的绘制指令，共用一个默认显示的可选内容组（OCG），保持标注和图面板
     的相对次序。阅读器关闭该层时只隐藏画布标注。同步导出 PNG / TIFF 仍使用默认显示状态的同一份 PDF。
     看护 `tests/test_export_endpoint.py` 与 `web/e2e/chart-document.spec.ts`。
-  * **画布 PDF 图面板图层**由 `pdf_panel_layers: true` 独立开启。编译期按面板实例位置记录名称。隐藏、
+  * **画布 PDF 图面板图层**由 `pdf_panel_layers` 独立控制（缺省规则同上）。编译期按面板实例位置记录名称。隐藏、
     全透明、目标框与页面无交集的面板跳过。PDF 写入器把每张面板的绘制指令就地放入独立可选内容组
     （ISO 32000-1 §8.11），包括其裁剪与变换。图层按绘制顺序编号，默认显示。合成顺序和同步位图产物保持一致。
     看护 `tests/test_export_endpoint.py` 与 `web/e2e/chart-document.spec.ts`。
-  * **画布 PDF 文字附件**由 `pdf_text_attachment: true` 开启，只用于画布 PDF。编译后的画布文字对象
+  * **画布 PDF 文字附件**由 `pdf_text_attachment` 控制（缺省规则同上），只用于画布 PDF。编译后的画布文字对象
     按绘制顺序携带原文，包含公式标注的输入文字；隐藏、空白、图面板内文字与项目元数据不进入附件。
     无文字时显式请求生成空列表。标准 PDF 附件名为 `tavotto-canvas-text.json`，MIME 为
     `application/json`。v1 JSON 记录 `schema_version`、`source=tavotto.canvas.text`、
