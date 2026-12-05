@@ -504,6 +504,7 @@ export default interface Resources {
         "points": "按 {{drawn}} 个点绘制，每行一个点",
         "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
         "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
+        "rowsMulti": "按 {{n}} 行绘制，每行 {{k}} 个点",
         "seriesApart": "{{k}} 个系列，各有 {{n}} 个数据点；有效数据覆盖位置不同",
         "seriesEach": "{{k}} 个系列，分别有 {{counts}} 个数据点",
         "seriesEqual": "{{k}} 个系列，各有 {{n}} 个数据点",
@@ -516,7 +517,8 @@ export default interface Resources {
         "xAlso": "横轴有 {{x}} 个不同取值",
         "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
         "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
-        "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值"
+        "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值",
+        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。"
       },
       "batch": {
         "done": "已完成",
@@ -601,11 +603,13 @@ export default interface Resources {
         },
         "ranking_dots": {
           "title": "横向排序点图",
-          "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。"
+          "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。",
+          "why_multi": "每个类别的几个值并排在同一行，按第一列从高到低排好，看谁高谁低。"
         },
         "ranking_points": {
           "title": "排序点图",
-          "why": "每个类别一个值，从高到低排好，看谁高谁低。"
+          "why": "每个类别一个值，从高到低排好，看谁高谁低。",
+          "why_multi": "每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。"
         },
         "scatter": {
           "title": "散点",

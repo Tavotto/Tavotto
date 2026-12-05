@@ -24,7 +24,7 @@ const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 const RANKED = ['ranking_points', 'ranking_bar', 'ranking_dots']
 
 export interface BasisSentence {
-  key: 'rowsErr' | 'rowsBar' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
+  key: 'rowsErr' | 'rowsBar' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
   /** `errColumns` 的 `columns` 是列名数组（界面各加引号再相连）；别的都是数 / 字符串 */
   values: Record<string, number | string | string[]>
 }
@@ -72,8 +72,11 @@ export function basisOf(c: {
   } else if (f) {
     const trend = TREND.includes(c.title_code)
     if (viaColumn || RANKED.includes(c.title_code)) {
+      // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
+      const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
+      if (ys > 1 && (c.title_code === 'ranking_dots' || c.title_code === 'ranking_points')) main.push({ key: 'rowsMulti', values: { n: f.drawn, k: ys } })
       // 柱不是「点」：`bar_err` / `ranking_bar` 写「每行一根柱」
-      main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
+      else main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
     } else if (SCATTER.includes(c.title_code)) {
       main.push({ key: 'points', values: { drawn: f.drawn } })
     } else if (f.groups != null && f.n_min != null && f.n_max != null) {
@@ -164,4 +167,15 @@ export function groupBasisOf(g: { basis: { code: string; params: Record<string, 
   if (!g) return null
   const code = (GROUP_BASIS_CODES as readonly string[]).includes(g.basis.code) ? (g.basis.code as GroupBasisCode) : null
   return code ? { key: `dataFigureV2.groupLevels.${code}`, params: g.basis.params } : null
+}
+
+/**
+ * 用户（或 AI 建议）点名了多列纵轴（`answers.y` 是 2 列以上的数组），而后端实际采用的（`roles.y`）是它的**真子集**（单位不同、超过排序点图的 3 列、别的「不合格当没给」）：
+ * 返回实际画出的列名（给「所选的几列无法画在同一张图里，已只画「…」」那一句）；点名与采用一致、只点名一列、采用的不在点名里（换了别的）= null。
+ * 请求在途时 `answers.y` 已是新的而 `roles.y` 还是旧的，调用方不要在那时调用（以响应为准，不闪一下）。
+ */
+export function yNotAdopted(asked: unknown, adopted: string[] | null | undefined): string[] | null {
+  if (!Array.isArray(asked) || asked.length < 2 || !adopted || adopted.length === 0) return null
+  const want = new Set(asked as string[])
+  return adopted.length < want.size && adopted.every((c) => want.has(c)) ? adopted : null
 }

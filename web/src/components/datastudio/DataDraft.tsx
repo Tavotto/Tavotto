@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { CandidateStage, useDrawingLine } from './CandidateStage'
-import { groupBasisOf } from '@/lib/dataBasis'
+import { groupBasisOf, yNotAdopted } from '@/lib/dataBasis'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
@@ -113,6 +113,8 @@ export function DataDraft() {
   const nothingN = useDataFigureStore((s) => s.nothingN)
   const nothingMax = useDataFigureStore((s) => s.nothingMax)
   const xNotes = useDataFigureStore((s) => s.xNotes)
+  const askedY = useDataFigureStore((s) => s.answers.y)
+  const adoptedY = useDataFigureStore((s) => s.roles?.yAll ?? null)
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
@@ -321,7 +323,7 @@ export function DataDraft() {
             {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
           </p>
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} groupLevels={groupLevels} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} groupLevels={groupLevels} />
       </>
     )
   }

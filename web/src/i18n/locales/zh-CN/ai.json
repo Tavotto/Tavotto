@@ -596,11 +596,13 @@
       },
       "ranking_dots": {
         "title": "横向排序点图",
-        "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。"
+        "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。",
+        "why_multi": "每个类别的几个值并排在同一行，按第一列从高到低排好，看谁高谁低。"
       },
       "ranking_points": {
         "title": "排序点图",
-        "why": "每个类别一个值，从高到低排好，看谁高谁低。"
+        "why": "每个类别一个值，从高到低排好，看谁高谁低。",
+        "why_multi": "每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。"
       },
       "ranking_bar": {
         "title": "排序柱图",
@@ -810,6 +812,7 @@
       "errColumns": "误差棒取自{{columns}}列",
       "colQuote": "「{{column}}」",
       "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
+      "rowsMulti": "按 {{n}} 行绘制，每行 {{k}} 个点",
       "errColumn": "误差棒取自「{{column}}」列",
       "errMissing": "{{count}} 处只有 1 个数值，算不出误差棒",
       "errMissingOne": "「{{label}}」只有 1 个数值，算不出误差棒",
@@ -818,6 +821,7 @@
       "listJoin": "、",
       "etc": "等",
       "line": "依据：{{text}}。",
+      "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
       "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
       "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
       "then": "，",

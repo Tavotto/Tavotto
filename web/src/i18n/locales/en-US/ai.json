@@ -608,11 +608,13 @@
       },
       "ranking_dots": {
         "title": "Horizontal ranked dots",
-        "why": "One value per category, with names on the left, sorted high to low, to see which is higher."
+        "why": "One value per category, with names on the left, sorted high to low, to see which is higher.",
+        "why_multi": "Several values per category sit side by side in one row, sorted high to low by the first column, to see which is higher."
       },
       "ranking_points": {
         "title": "Ranked dots",
-        "why": "One value per category, sorted high to low, to see which is higher."
+        "why": "One value per category, sorted high to low, to see which is higher.",
+        "why_multi": "Several values per category sit side by side in one column, sorted high to low by the first column, to see which is higher."
       },
       "ranking_bar": {
         "title": "Ranked bars",
@@ -826,6 +828,7 @@
       "errColumns": "error bars from the {{columns}} columns",
       "colQuote": "“{{column}}”",
       "rowsErr": "drawn from {{drawn}} rows, one point per row",
+      "rowsMulti": "drawn from {{n}} rows, {{k}} points per row",
       "errColumn": "error bars from the “{{column}}” column",
       "errMissing": "{{count}} places have only one value, so no error bar can be computed",
       "errMissingOne": "“{{label}}” has only one value, so no error bar can be computed",
@@ -834,6 +837,7 @@
       "listJoin": ", ",
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
+      "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
       "xNotUsedId": "The requested x axis \"{{column}}\" was not used: an ID column cannot serve as the x axis.",
       "xNotUsedSingle": "The requested x axis \"{{column}}\" was not used: the column holds a single value.",
       "then": ", ",

@@ -240,6 +240,8 @@ interface DataFigureStore {
   setMixedMode: (mode: CellMode) => void
   /** 右栏换了某个角色的列（`value` = 列名；`'none'` = 不要横轴 / 不分组）：带着它重新出候选 */
   setRole: (key: RoleKey, value: string) => void
+  /** 右栏纵轴多选：按点选顺序的列名（排序点图按第一列排）。只有一列时与单选完全相同（`answers.y` 是字符串）；多列是数组，换横轴 / 去掉横轴等联动与 `setRole('y', …)` 同一处 */
+  setY: (names: string[]) => void
   /** 右栏「显示」：换成这几个水平（分组子集 1–8 个、横向排序点图 1–30 个，`answers.group_keep`）重新出候选；`null` = 恢复默认（去掉 `group_keep`）。失败时回到上一次成功的选择 */
   setGroupKeep: (names: string[] | null) => void
   /** 「该表只有 N 个数据点」那句话旁的「仍然绘图」：带 `answers.few_points = 'draw'` 重出候选（后端只放开「少于 3 行」这一条，别的判据照旧） */
@@ -1393,6 +1395,18 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         delete a.x
         delete auto.x
       }
+      reask(() => a, { autoPicks: auto })
+    },
+
+    setY: (names) => {
+      if (names.length === 0) return
+      if (names.length === 1) return get().setRole('y', names[0]!)
+      if (get().drawingId) return
+      const a: Record<string, unknown> = { ...get().answers, y: [...names] }
+      const auto = { ...get().autoPicks }
+      delete auto.y
+      // 多列 → 多列：横轴（含用户明确选的「不要横轴」、点名的文字横轴）原样保留——「不要横轴 + 几列」是几列当分组，再加一列不该让它变成以别的列为横轴的折线图。
+      // 只有回到单列（上面 `setRole('y', 名字)`，放掉「不要横轴」的绑定）才清它，那一条是原有的、与单选逐字相同
       reask(() => a, { autoPicks: auto })
     },
 

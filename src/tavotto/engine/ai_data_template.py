@@ -1555,6 +1555,16 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         fig.tight_layout()
 
 
+def rank_more_cells(header, rows, x, ys, cats):
+    """排序点图的第 2、3 个数值列（同一行多个颜色的点）：每列一份 `[(类别序号, [值])]`——类别序号按第一个数值列定下的 `cats`（值降序）；这一列在某个名字上没有数就没有这个点。
+    名字不在 `cats` 里（第一个数值列在那一行没有数）的行不画：排序按第一列，没有排序依据的名字没有位置。"""
+    out = []
+    for y in ys:
+        cells = comparison_data(header, rows, x, y, None, None, "as_given")["cells"]
+        out.append([(ci, cells[("", c, "")]) for ci, c in enumerate(cats) if ("", c, "") in cells])
+    return out
+
+
 def fit_rank_rows(fig, max_height, wide_width=None):
     """横向排序点图（名字在左、一行一个点）的收尾：行距按**量到的名字高度**定——相邻两个名字之间留 1/3 个行高（与 `ticks_touch` 同一口径，所以名字不会碰），
     图高随行数加减，不超过 `max_height`（英寸）（到了上限还放不下，名字的字号才按比例退，不低于 5 pt）；名字很长（最长的占去图宽的 45% 以上）时先把图加宽到 `wide_width`（英寸，没给 = 不加宽）。
@@ -1733,6 +1743,7 @@ RUNTIME_FUNCTIONS = (
     fit_ylabels,
     fit_fonts,
     fit_rank_rows,
+    rank_more_cells,
 )
 #: 只有 XLSX 数据源的脚本才内嵌 `read_xlsx` 与 xlsxread；CSV / TSV 的脚本里没有它们
 
@@ -2399,15 +2410,26 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         if recipe.x
         else ""
     )
+    multi = len(recipe.y) > 1
+    ylabel = (
+        (
+            adf.shared_axis_label(recipe.y)
+            or ", ".join(adf.axis_label(c, entry.summary) for c in recipe.y)
+        )
+        if multi
+        else adf.axis_label(recipe.y[0], entry.summary)
+    )
     L += [
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
+        # 排序点图画几个数值列（同一行多个颜色的点）：第一个 `Y` 定排序，`YS` 是全部、图例写列名，值轴标题取共同的量名 + 单位（趋势图多条纵轴同一件事）
+        *([f"YS = {list(recipe.y)!r}"] if multi else []),
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
         f"ORDER = {recipe.order!r}",
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
         f"XLABEL = {xlabel!r}",
-        f"YLABEL = {adf.axis_label(recipe.y[0], entry.summary)!r}",
+        f"YLABEL = {ylabel!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
     if is_xlsx:
@@ -2422,6 +2444,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         + (", ERR)" if recipe.err is not None else ")"),
         "    cats, groups, panels = d['cats'], d['groups'], d['panels']",
         "    ng = len(groups)",
+        *(["    more = rank_more_cells(header, rows, X, YS[1:], cats)"] if multi else []),
     ]
     L += _rc_lines(style, True)
     L += [
@@ -2436,6 +2459,15 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
         for line in _comparison_layer_lines(layer, tag, lw, horizontal):
             L.append("            " + line)
+    if multi:  # 第 2、3 个数值列：同一个位置上另一种颜色的点（位置按第一列排好的 `cats`）
+        L += [
+            "            for k, cells_k in enumerate(more, 1):",
+            "                pos, vals = comparison_points(cells_k, 0, 1, False)",
+            "                if vals:",
+            "                    ax.scatter("
+            + ("vals, pos" if horizontal else "pos, vals")
+            + ", s=9, color=PALETTE[k % len(PALETTE)], linewidths=0, label=make_label('points', YS[k]))",
+        ]
     if (
         recipe.err is not None
     ):  # 误差线取自现成的误差列（`FigureRecipe.err`）：与「均值 ± 误差」的误差线同一套线宽 / 帽 / 颜色
@@ -2496,13 +2528,27 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         f"            frameon={bool(style['legend_frame'])!r},",
         "        )",
     ]
+    if multi:  # 图例标列名（颜色 = 列）
+        L += [
+            "    axes[0][0].legend(",
+            "        handles=[plt.Line2D([], [], marker='o', linestyle='none', markersize=4, color=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(YS)],",
+            f"        frameon={bool(style['legend_frame'])!r},",
+            "    )",
+        ]
+    rank_call = ""
     if horizontal:
         # 图高随行数、不超过 `RANK_MAX_HEIGHT_MM`；名字太长时图宽加到双栏（期刊规范给了图宽上限就不超过它）
         wide = min(style["width_double_mm"], style.get("max_width_mm", style["width_double_mm"]))
-        L.append(
-            f"    fit_rank_rows(fig, {RANK_MAX_HEIGHT_MM / _MM!r}, {max(wide, style['width_single_mm']) / _MM!r})"
-        )
+        rank_call = f"    fit_rank_rows(fig, {RANK_MAX_HEIGHT_MM / _MM!r}, {max(wide, style['width_single_mm']) / _MM!r})"
+        L.append(rank_call)
+    if multi:
+        # 点沿一整列排开，图内没有哪个角是空的：图例一律放在坐标区正上方（一行；放不下才换行），不压点。排完版之后再摆（列数按真实的坐标区宽度取）
+        L += ["    fig.tight_layout()", "    build_legend(axes[0][0], outside=True)"]
     L += _footer(recipe, style)
+    if horizontal and multi:
+        # 图例摆定之后图的版面变了（挪到图外坐标区矮了 / 加宽后图内的位置不同）：行距再量一次，再让 `fit_fonts` 核一遍图例有没有压到点（都没变时这两步什么都不改）
+        L.append(rank_call)
+        L += _footer(recipe, style)
     L += [
         f"    fig.savefig(Path(__file__).resolve().parent / {stem + '.pdf'!r})",
         "",
@@ -3350,6 +3396,15 @@ def _expected_comparison(values, recipe) -> list[dict]:
                                 (len(heights), 2),
                             )
                         )
+    # 排序点图的第 2、3 个数值列（同一行多个颜色的点）：脚本里是 `rank_more_cells` 之后逐列一次 `ax.scatter`，label 是 `make_label('points', 列名)`
+    if len(recipe.y) > 1:
+        for k, cells_k in enumerate(
+            rank_more_cells(values.columns, values.rows, recipe.x, recipe.y[1:], d["cats"]), 1
+        ):
+            xs, ys = comparison_points(cells_k, 0, 1, False)
+            if ys:
+                flat = _interleave(ys, xs) if recipe.orient == "h" else _interleave(xs, ys)
+                out.append(_entry(make_label("points", recipe.y[k]), "offsets", flat, (len(ys), 2)))
     return out
 
 

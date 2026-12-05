@@ -1085,7 +1085,7 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         if empty is not None:
             out.append(_unplotted(values, n, *empty))
             continue
-        for y in recipe.y:
+        for yi, y in enumerate(recipe.y):
             if y in covered:
                 continue
             kind = adf.parse_cell(row[idx[y]])[0]
@@ -1093,6 +1093,8 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
                 out.append(_unplotted(values, n, y, "not_a_number"))
                 break  # 每行只记一条：同一行多个 y 都是文字时记第一个，条数 = 行数（不是文字格数）
             elif kind != "numeric" and point_needs_y:
+                if yi > 0 and recipe.family == "comparison":
+                    continue  # 排序点图的第 2、3 个数值列在这一名字上是空的：只是少一个颜色的点，这一行仍画着（第一列才定这一行有没有位置）
                 out.append(_unplotted(values, n, y, "y_missing"))
                 break
     return out
