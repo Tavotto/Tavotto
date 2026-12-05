@@ -205,7 +205,9 @@ official link or command to run yourself.
 ## Optional AI assistant
 
 The optional assistant is invoked only by the user, and only with an AI the user
-has connected in the "Connect an AI" dialog. Except for Tavotto Agent (see
+has connected in the "Connect an AI" dialog, except that for paid-edition users
+"Understand data" left on "Automatic" uses Tavotto Agent by default (see
+[Tavotto Agent](#tavotto-agent)). Except for Tavotto Agent (see
 [Tavotto Agent](#tavotto-agent) below), Tavotto never relays these
 requests through its own servers; the request goes from the user's machine to the
 AI the user chose, in one of two ways:
@@ -273,7 +275,7 @@ a note not used for 90 days is deleted. Settings → Figure assistants → *Reme
 every note, deletes one or all, and turns the feature off. The notes never leave the computer except
 as described above and in a diagnostics bundle you choose to send.
 Tavotto itself does not upload AI prompts, responses or diffs anywhere, except
-the relay of Tavotto Agent when you choose it or when it is used by default (see below) (see "Data
+the relay of Tavotto Agent when you choose it or when it is used by default (see "Data
 Tavotto does not upload" and [Tavotto Agent](#tavotto-agent)). The AI service, or the command-line tool in the first
 case, has its own network, account and privacy behavior and is not a background
 upload performed by Tavotto. Users should review the policy of the selected service
