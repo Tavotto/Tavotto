@@ -119,12 +119,14 @@ def test_text_x_without_a_group_is_the_category_axis_too(tmp_path):
 
 def test_a_text_x_that_cannot_be_categories_is_not_swapped_for_a_numeric_one(tmp_path):
     """评测里的形状：建议的横轴是取值很多的文字列（`pair`，16 个水平），表里另有一个数值列 `slot`。改前：横轴被静默丢掉、规则挑 `slot` 画折线；
-    现在：如实说画不出（`x_not_categorical`），右栏的下拉仍在、横轴一栏是「无」。"""
+    现在：如实说画不出（`x_not_categorical`），右栏的下拉仍在、横轴一栏显示用户点的那一列（`pair`）。"""
     ans, out = _plot(tmp_path, {"y": ["value"], "x": "pair", "x_kind": "measure", "group": "param"})
     assert ans == {"y": "value", "x": "pair", "group": "param"}
     assert out["kind"] == "nothing" and out["reasons"] == ["x_not_categorical"]
     assert out.get("items") in (None, [])
-    assert out["roles"]["x"] is None
+    assert (
+        out["roles"]["x"] == "pair"
+    )  # 下拉如实显示所选，与「所选横轴……」那句话对得上（2026-12-05 起；从前是 None）
     assert "slot" in out["roles"]["options"]["x"]  # 用户仍可自己改选数值横轴
 
 
@@ -234,13 +236,13 @@ def test_the_panel_can_leave_the_unusable_text_x_by_choosing_none_or_another_col
 # =========================================================================== 文字类别横轴 + 取值很多的颜色分组：roles 与 group_levels 口径一致（Codex P2）
 def test_roles_group_points_at_the_subset_column_when_a_text_x_is_the_category_axis(tmp_path):
     """建议 `x = kind`（文字类别横轴）+ `group = param`（24 个水平，按子集画）：响应里 `roles.group` 必须就是 `group_levels.column`（`param`），
-    否则前端按 `effectiveGroupOf(answers, roles) === group_levels.column` 判「显示」行该不该出现，会把它藏起来。横轴列仍是 `kind`（备选的 x），不是 `roles.x`（有序横轴，没有）。"""
+    否则前端按 `effectiveGroupOf(answers, roles) === group_levels.column` 判「显示」行该不该出现，会把它藏起来。`roles.x` 只是下拉里显示的所选列（`kind`）。"""
     _ans, out = _plot(
         tmp_path, {"y": ["value"], "x": "kind", "x_kind": "measure", "group": "param"}
     )
     assert out["group_levels"]["column"] == "param" and out["group_levels"]["status"] == "subset"
     assert out["roles"]["group"] == out["group_levels"]["column"]
-    assert out["roles"]["x"] is None
+    assert out["roles"]["x"] == "kind"
     assert _shapes(out)[0] == ("points_mean", "kind", "param")  # 画的仍是 x = kind、颜色 = param
 
 

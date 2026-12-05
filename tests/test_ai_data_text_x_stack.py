@@ -77,7 +77,7 @@ def test_71_unique_labels_and_all_columns_as_y_says_why_it_cannot_draw(tmp_path)
     out = _run(f, {"x": "pair", "y": ALL_Y})
     assert out["kind"] == "nothing" and out["reasons"] == ["x_serial_like"], out.get("reasons")
     assert not out.get("items")
-    assert out["roles"]["x"] is None  # 右栏横轴一栏「无」、下拉照常给
+    assert out["roles"]["x"] == "pair"  # 右栏横轴一栏显示用户点的那一列、下拉照常给
 
 
 def test_71_scrambled_labels_and_all_columns_as_y_draw_the_last_column_only_and_say_so(tmp_path):

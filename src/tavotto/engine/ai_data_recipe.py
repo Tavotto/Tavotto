@@ -2419,7 +2419,7 @@ def _stack_roles(entry: adf.TableEntry, hint: str | None, picks: dict) -> _Roles
     options = {
         "y": [c for c in cols if numeric_like(s.per_column[c]) and c not in ids],
         "group": [c for c in cols if c in s.numcat and c not in ys],
-        "x": xs,
+        "x": [*xs, *text_x_options(s)],
     }
     return _Roles(tuple(ys), (), None, False, options, (), tuple(ys))
 
@@ -2590,6 +2590,16 @@ def x_text_pick(s: adf.DataSummary, pick) -> str | None:
         return None
     col = s.per_column[pick]
     return None if col.kind == "date" or numeric_like(col) else pick
+
+
+def text_x_options(s: adf.DataSummary) -> list[str]:
+    """右栏「横轴」下拉里可以另列出的**文字列**（用户自己点它当类别横轴；ADR 0178 修订 2026-12-05）：`x_text_pick` 认的列（不是日期、不是数值样的），
+    表里的列顺序；只去掉一类——整列没有任何文字格（全空 / 全 NaN）：没有名字可当横轴，列出来只是一个点不出东西的空位。其余一律列出，不按取值个数 / 像不像编号 /
+    是不是单位列再筛一遍：点了之后能不能画、画不出时说什么，全部由 `_resolve_roles_raw` 与 `default_candidates` 既有的判据与原因码如实给（`x_not_categorical` /
+    `x_serial_like` / `rank_too_many_labels`），不在这里另立一套。"""
+    return [
+        c for c in s.columns if x_text_pick(s, c) is not None and s.per_column[c].text_count > 0
+    ]
 
 
 def _resolve_roles_raw(
@@ -2804,7 +2814,11 @@ def _resolve_roles_raw(
         "group": [
             c for c in cols if c in cats_all or (c in s.numcat and c not in ys) or c in s.many
         ],
-        "x": [c for c in cols if c in xs or (c in errs_and_sizes and c not in ys)],
+        # 数值 / 日期列在前（原有顺序与取值不变），文字列排在它们之后（用户可自己点它当类别横轴）
+        "x": [
+            *(c for c in cols if c in xs or (c in errs_and_sizes and c not in ys)),
+            *text_x_options(s),
+        ],
     }
     return _Roles(
         tuple(ys),
@@ -3272,7 +3286,10 @@ def default_candidates(
     unit = eff.unit_col if eff.design == "repeated" else None
     y = roles.ys[0]
     role_info = {
-        "x": roles.x_ord,
+        # 点名了文字列当类别横轴（`picks.x`，用户在下拉里选的或模型建议的）时如实报它：下拉显示的是所选那一列，不是「不要横轴」
+        "x": roles.x_ord
+        if roles.x_ord is not None or roles.stack
+        else next((c for c in text_x_options(s) if c == picks.get("x")), None),
         "y": list(roles.ys),
         # 比较类图没有有序横轴时 `group` 历来是 `cats[0]`（类别横轴那一列）。例外：点名的文字类别横轴（`cats[0]`）+ 水平很多的分组列（`roles.subset`，
         # 在 `cats[1]`）——`group` 报分组列、`facet` 空：`group_levels.column` 就是它，前端按 `effectiveGroupOf(answers, roles) === group_levels.column`
@@ -3349,7 +3366,7 @@ def default_candidates(
             (),
             ("x_serial_like" if rank_wide.status == "serial" else "rank_too_many_labels",),
             eff,
-            {**role_info, "x": None},
+            role_info,  # `x` 是用户点的那一列：下拉如实显示所选，与「所选横轴……」那句话对得上
             params={"max": adf.MAX_MANY_LEVELS} if rank_wide.status == "too_many" else {},
         )
     if rank_wide is not None and rank_wide.status == "ok":
@@ -3414,9 +3431,13 @@ def default_candidates(
             opts["group"] = [summ["x"], *(c for c in opts.get("group", []) if c != summ["x"])]
         if summ["shape"] == "category":
             # 已汇总的分组表没有横轴可选：误差列不是横轴的备选（其它数值列照旧列着）；一列都不剩时右栏不显示「横轴」那一行
+            # 文字列也不列：这一张表的类别轴就是右栏「分组」那一行显示的那一列，不在「横轴」里重复一遍（行为与没有文字横轴选项时逐字相同）
+            texts = set(text_x_options(s))
             role_info["options"]["x"] = [
-                c for c in role_info["options"].get("x", []) if c != summ["err"]
+                c for c in role_info["options"].get("x", []) if c != summ["err"] and c not in texts
             ]
+            if role_info["x"] in texts:
+                role_info["x"] = None
         if summ["shape"] == "trend":
             # 横轴是独立测量值（`x_measure`，G-018）时不连线：现成误差列不能把被拿掉的折线带回来，只留下面的散点类
             if "trend" in ok_families and not x_independent:
@@ -3822,15 +3843,9 @@ def default_candidates(
             roles.x_text_unplaced in (c.recipe.x, c.recipe.group, c.recipe.facet) for c in items
         )
     ):
-        # 点名的文字横轴当不了类别轴、也没有任何备选用到它：不拿别的横轴顶替，如实说画不出；右栏的下拉仍给（横轴一栏是「无」）
+        # 点名的文字横轴当不了类别轴、也没有任何备选用到它：不拿别的横轴顶替，如实说画不出；右栏的下拉仍给，横轴一栏显示用户点的那一列（`role_info["x"]`）
         return Candidates(
-            entry.path,
-            entry.sheet,
-            (),
-            tuple(dropped),
-            ("x_not_categorical",),
-            eff,
-            {**role_info, "x": None},
+            entry.path, entry.sheet, (), tuple(dropped), ("x_not_categorical",), eff, role_info
         )
     return Candidates(entry.path, entry.sheet, items, tuple(dropped), (), eff, role_info)
 

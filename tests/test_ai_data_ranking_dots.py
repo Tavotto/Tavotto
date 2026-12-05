@@ -308,7 +308,7 @@ def test_serial_names_are_refused_when_named_and_not_drawn_when_not(tmp_path, fm
     f = _table(tmp_path, "ser" + fmt[-4:-1], ["name", "value"], rows)
     named = _run(f, {"x": "name"})
     assert named["kind"] == "nothing" and named["reasons"] == ["x_serial_like"]
-    assert not named.get("items") and named["roles"]["x"] is None
+    assert not named.get("items") and named["roles"]["x"] == "name"
     plain = _run(f)  # 没点名：回到从前的结果（只看数值的分布图），不画编号排序
     # 与 origin/main 逐项相同（2026-12-05 在 main 上实跑：没点名横轴 = 只看数值的四张分布图）
     assert plain["kind"] == "candidates" and [c for c, _ in _shapes(plain)] == MAIN_UNNAMED
