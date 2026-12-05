@@ -595,7 +595,9 @@ def _call(
     # 开不成 = 安静的失败结局（调用方本来就静默退回规则结果），不抛、不卡
     lease = hosted_ai.lease("data_roles")
     if not lease.ok:
-        own = fallback_connection(include_cli=True)
+        # 带参考图的请求不退到订阅命令行：CLI 一路带不了图，调用方却已按「图送出去了」报告（Codex #2103 P2）；
+        # 没有自己的 Key 就照开任务失败的结局收场，调用方据此给「没看到参考图」
+        own = fallback_connection(include_cli=not images)
         if own is not None:  # 静默退到自己的 Key / 订阅登录
             if is_cli_conn(own):
                 return _call_cli(

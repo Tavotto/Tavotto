@@ -1169,3 +1169,27 @@ def test_an_explicit_connection_is_used_as_is_and_never_opens_a_hosted_task(gw, 
     monkeypatch.setattr(ai_structured, "call_structured", fake_call)
     ai_data_roles.judge(object(), object(), None, data_path=None, conn=own)
     assert [c["provider_id"] for c in seen] == ["mine"] and gw.calls == []
+
+
+@pytest.mark.parametrize("with_images", [True, False])
+def test_hosted_task_failure_never_falls_back_to_a_cli_for_image_requests(
+    gw, monkeypatch, with_images
+):
+    """Codex #2103 P2：带参考图的请求，开任务失败后只有订阅 CLI 可退时不退（CLI 带不了图，调用方却会报「图送出去了」）；不带图照旧退。"""
+    cli = {"kind": "cli", "agent": "claude", "model": "m", "conn_id": "sub:claude"}
+    monkeypatch.setattr(ai_structured, "find_cli_connection", lambda **kw: (cli, "", ""))
+    called = []
+
+    def fake_cli(*a, **k):
+        called.append(a[4])
+        return ai_structured.StructuredResult(True)
+
+    monkeypatch.setattr(ai_structured, "_call_cli", fake_cli)
+    gw.script.append(err(402, "quota_exhausted"))
+    res = ai_structured.call_structured(
+        system="S", user="U", validate=_validate, images=["img"] if with_images else None
+    )
+    if with_images:
+        assert called == [] and not res.ok
+    else:
+        assert called == [cli] and res.ok
