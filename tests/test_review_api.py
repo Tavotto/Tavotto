@@ -389,3 +389,16 @@ def test_single_figure_elements_come_from_the_live_session_manifest(tmp_path, mo
     finally:
         m.reset_projects()
         pool.shutdown_all(figures_dir=str(figs), wait=True)
+
+
+def test_unread_counts_only_shares_from_the_requesting_project(client, on, monkeypatch):
+    """顶栏「留了 N 条意见」胶囊按项目算：在一个项目里分享的图收到意见，另一个项目里不提醒
+    （2026-12-05 维护者反馈：别的项目的「林老师留了 3 条意见」出现在新开的项目里）。"""
+    assert _share(client).status_code == 200
+    sid = _wait(client, {"done", "failed"})["share"]["share_id"]
+    on.reviewer_comment(sid, "c1", "这条线为什么断了")
+    assert client.post("/api/review/refresh", json={"share_id": sid}).get_json()["unread"] == 1
+    assert client.get("/api/review/unread").get_json()["total"] == 1
+    monkeypatch.setattr(m, "_review_project", lambda: "another-project")
+    assert client.get("/api/review/unread").get_json() == {"total": 0, "latest": None}
+    assert client.post("/api/review/refresh", json={"share_id": sid}).get_json()["unread"] == 0

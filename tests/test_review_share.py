@@ -747,6 +747,9 @@ def test_feed_merges_comments_replies_deletions_verdicts_resolved_and_counts_unr
     unread = reviewinbox.unread_summary()
     assert unread["total"] == 3 and unread["latest"]["share_id"] == sid
     assert unread["latest"]["count"] == 3 and unread["latest"]["author"] == "林老师"
+    # 按项目算：这条是没开项目时分享的（project = ""），别的项目里不提醒
+    assert reviewinbox.unread_summary("")["total"] == 3
+    assert reviewinbox.unread_summary("another-project") == {"total": 0, "latest": None}
     # 增量：游标已推进，再拉没有新东西、未读不变
     assert reviewshare.poll_once(force=True)["polled"] == 1
     assert reviewinbox.summary(reviewinbox.get(sid))["unread"] == 3

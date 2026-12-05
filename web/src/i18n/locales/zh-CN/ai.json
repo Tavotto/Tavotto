@@ -546,7 +546,7 @@
   },
   "dataFigureV2": {
     "option": {
-      "skip": "不画这 {{count}} 行",
+      "skip_other": "不画这 {{count}} 行",
       "extract": "只用里面的数字"
     },
     "variant": {
@@ -700,7 +700,7 @@
     "list": {
       "heading": "数据",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
-      "sheets": "{{count}} 张工作表",
+      "sheets_other": "{{count}} 张工作表",
       "unsure": "没认准",
       "unreadable": "读不了",
       "unread": "没读",
@@ -770,7 +770,7 @@
       "collapse": "收起"
     },
     "panel": {
-      "mixed": "{{count}} 格不是数字",
+      "mixed_other": "{{count}} 格不是数字",
       "note": "原文件不会改。",
       "x": "横轴",
       "y": "纵轴",
@@ -828,10 +828,10 @@
       "groupsRange": "按 {{groups}} 组、每组 {{min}}–{{max}} 个数值绘制",
       "xAlso": "横轴有 {{x}} 个不同取值",
       "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值",
-      "skippedMissing": "另有 {{count}} 行因缺值未计入",
-      "skippedOther": "另有 {{count}} 行因不是数值未计入",
+      "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
+      "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
       "skippedBoth": "另有 {{missing}} 行因缺值、{{other}} 行因不是数值未计入",
-      "skippedAll": "另有 {{count}} 行未计入"
+      "skippedAll_other": "另有 {{count}} 行未计入"
     },
     "errorName": {
       "sd": "标准差",

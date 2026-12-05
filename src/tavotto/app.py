@@ -10185,7 +10185,10 @@ def api_review_refresh():
     sid = _review_body().get("share_id")
     info = engine_reviewshare.poll_once(force=True, share_id=sid if isinstance(sid, str) else None)
     return _review_json(
-        {"ok": bool(info.get("ok")), "unread": engine_reviewinbox.unread_summary()["total"]}
+        {
+            "ok": bool(info.get("ok")),
+            "unread": engine_reviewinbox.unread_summary(_review_project())["total"],
+        }
     )
 
 
@@ -10203,7 +10206,9 @@ def api_review_resolve(share_id: str, cid: str):
 def api_review_read(share_id: str):
     if not engine_reviewinbox.mark_read(share_id):
         return _review_error(engine_reviewshare.ReviewError("not_found", 404))
-    return _review_json({"ok": True, "unread": engine_reviewinbox.unread_summary()["total"]})
+    return _review_json(
+        {"ok": True, "unread": engine_reviewinbox.unread_summary(_review_project())["total"]}
+    )
 
 
 @app.get("/api/review/shares/<share_id>/versions/<int:v>/snapshot.png")
@@ -10220,7 +10225,7 @@ def api_review_snapshot(share_id: str, v: int):
 def api_review_unread():
     if not engine_reviewshare.enabled():
         return _review_json({"total": 0, "latest": None})
-    return _review_json(engine_reviewinbox.unread_summary())
+    return _review_json(engine_reviewinbox.unread_summary(_review_project()))
 
 
 @app.get("/api/project")

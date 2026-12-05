@@ -1113,9 +1113,12 @@
       "evenodd": "Even-odd"
     }
   },
-  "summaryMarks": "{{count}} annotations",
-  "summaryPanels": "{{count}} figures",
-  "summaryTexts": "{{count}} texts",
+  "summaryMarks_one": "{{count}} annotation",
+  "summaryMarks_other": "{{count}} annotations",
+  "summaryPanels_one": "{{count}} figure",
+  "summaryPanels_other": "{{count}} figures",
+  "summaryTexts_one": "{{count}} text",
+  "summaryTexts_other": "{{count}} texts",
   "sync": {
     "back": "Back",
     "clampedNote_one": " ({{count}} position refitted to the target layout; may need a tweak)",
@@ -1349,7 +1352,8 @@
     "restored": "Restored this version and rewrote the original. Backup in {{dir}}.",
     "rewriting": "Rewriting…",
     "trigger": "Write-back records",
-    "versionDescription": "{{count}} edits · {{ts}}",
+    "versionDescription_one": "{{count}} edit · {{ts}}",
+    "versionDescription_other": "{{count}} edits · {{ts}}",
     "warnBody": "This rewrites the original file from this version’s edits. Backed up automatically to {{dir}}.",
     "warnForward": "This restore is added as a new entry; you can always go back."
   },

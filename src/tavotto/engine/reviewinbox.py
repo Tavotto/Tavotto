@@ -667,11 +667,14 @@ def pollable() -> list[dict]:
     return [r for r in listed() if not r["revoked"] and not is_expired(r, now)]
 
 
-def unread_summary() -> dict:
+def unread_summary(project: str | None = None) -> dict:
+    """未读意见汇总（顶栏胶囊用）。给了 `project` 就只算**在这个项目里分享的**记录（没开项目 = `""`，
+    与 `for_target` 同一判据）：另一个项目的意见不在这里提醒，回到那个项目才出现。不给 = 全部（MCP 入口）。"""
     with _LOCK:
         recs = [
             summary(r) | {"_ts": r["last_unread_ts"], "_a": r["last_unread_author"]}
             for r in listed()
+            if project is None or r["project"] == project
         ]
     total = sum(r["unread"] for r in recs)
     withnew = [r for r in recs if r["unread"] > 0]

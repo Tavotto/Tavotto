@@ -264,7 +264,7 @@ test('没有任何 AI 连接（CLI 不可用）：英文说明 + 「Connect AI�
   await page.locator('[data-asset-list]').getByText('Fig1_kinetics.pdf').dblclick({ timeout: 30_000 })
   await waitForFigureEdit(page)
   // 2026-09-14 起助手是右栏 tablist 里的第三个页签（ADR 0010 修订），不再是头部按钮
-  await page.getByRole('tab', { name: /Assistant/i }).click()
+  await page.locator('[data-inspector-tab="assistant"]').click()
   const panel = page.getByLabel('Right panel', { exact: true })
   await expect(panel).toBeVisible()
   // 2026-10-07 起这份弹层挂在输入框上方的上下文带 chip 上（宪法第十八节「重做」）

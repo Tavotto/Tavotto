@@ -310,7 +310,7 @@
     "running": "Running",
     "timeout": "Timed out"
   },
-  "tabLabel": "Assistant",
+  "tabLabel": "AI",
   "dataFigure": {
     "open": "Plot from data",
     "title": "Plot from data",
@@ -557,7 +557,8 @@
   },
   "dataFigureV2": {
     "option": {
-      "skip": "Don’t plot these {{count}} rows",
+      "skip_one": "Don’t plot the {{count}} row",
+      "skip_other": "Don’t plot these {{count}} rows",
       "extract": "Use only the numbers inside"
     },
     "variant": {
@@ -711,7 +712,8 @@
     "list": {
       "heading": "Data",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
-      "sheets": "{{count}} sheets",
+      "sheets_one": "{{count}} sheet",
+      "sheets_other": "{{count}} sheets",
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
@@ -781,7 +783,8 @@
       "collapse": "Collapse"
     },
     "panel": {
-      "mixed": "{{count}} cells are not numbers",
+      "mixed_one": "{{count}} cell is not a number",
+      "mixed_other": "{{count}} cells are not numbers",
       "note": "The original file is never changed.",
       "x": "X axis",
       "y": "Y axis",
@@ -841,10 +844,13 @@
       "groupsRange": "drawn from {{groups}} groups of {{min}}–{{max}} values each",
       "xAlso": "{{x}} distinct x values",
       "xOnly": "drawn from {{drawn}} values, {{x}} distinct x values",
-      "skippedMissing": "{{count}} more rows left out for missing values",
-      "skippedOther": "{{count}} more rows left out for non-numeric values",
+      "skippedMissing_one": "{{count}} more row left out for a missing value",
+      "skippedMissing_other": "{{count}} more rows left out for missing values",
+      "skippedOther_one": "{{count}} more row left out for a non-numeric value",
+      "skippedOther_other": "{{count}} more rows left out for non-numeric values",
       "skippedBoth": "{{missing}} more rows left out for missing values and {{other}} for non-numeric values",
-      "skippedAll": "{{count}} more rows left out"
+      "skippedAll_one": "{{count}} more row left out",
+      "skippedAll_other": "{{count}} more rows left out"
     },
     "errorName": {
       "sd": "the SD",

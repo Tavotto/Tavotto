@@ -79,8 +79,10 @@ export function TabList({
       // tablist 只有 230 可用——两段 12 刚好 229；原语打磨那轮改成 16（两家参照都没量到这一格）多出的 8px 恰好撑破 7px
       className={cn(
         variant === 'segmented'
-          ? // 等宽列（minmax(0,1fr)）：英文再长也不撑开槽，超出的字在格内省略号截断；外槽 md 8 = 内滑块 sm 6 + 内边距 2
-            'relative grid h-7 auto-cols-fr grid-flow-col items-stretch rounded-md bg-surface-hover p-0.5'
+          ? // 列宽按字（minmax(1.5rem,auto)，最窄 24px 免得「AI」这种短字的格太窄；格内不再留左右内边距——Linux（DejaVu）英文五个页签在 320 档只余约 3px，实测）：放得下时各格 = 自己的字 + 均分余量（中文几格字数相近，看上去仍等宽）；
+            // 放不下时先让短的格停在自己的字宽，余量给长的（英文五个页签等宽时「Properties」「Assistant」被截，
+            // 2026-12-05 维护者反馈）。仍不撑开槽，实在放不下的字在格内省略号截断；外槽 md 8 = 内滑块 sm 6 + 内边距 2
+            'relative grid h-7 auto-cols-[minmax(1.5rem,auto)] grid-flow-col items-stretch rounded-md bg-surface-hover p-0.5'
           : 'relative flex h-full items-center gap-3',
         className,
       )}
@@ -110,7 +112,7 @@ export function Tab({
 }) {
   const ref = useRef<HTMLButtonElement>(null)
   // 选中态 600 比 400 宽 2–3%：量一次加粗宽度当 min-width，切换时邻居不挪（画布页签共用同一个钩子）
-  // 分段格是等宽列、靠省略号截断，不能再被 min-width 撑开
+  // 分段格靠省略号截断，不能被 min-width 撑开；加粗宽度改由 segmentedTabClass 的隐形 ::after（data-label）预留
   useBoldWidthLock(ref, variant === 'underline')
   return (
     <button

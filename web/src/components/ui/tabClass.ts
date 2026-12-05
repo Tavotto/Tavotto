@@ -26,6 +26,9 @@ export const tabClass = (active: boolean) =>
  */
 export const segmentedTabClass = (active: boolean) =>
   cn(
-    'relative block min-w-0 truncate rounded-sm px-0.5 text-center text-sm outline-none transition-colors duration-fast focus-visible:focus-ring',
+    'relative block min-w-0 truncate rounded-sm px-0 text-center text-sm outline-none transition-colors duration-fast focus-visible:focus-ring',
+    // 列宽按字（TabList 的 minmax(1.5rem,auto)）时，量的是 400 的字宽，选中切 600 会被截掉末尾一两个像素：
+    // 调用方给 `data-label`（页签全名）时，一个零高、隐形的 600 副本把格宽撑到加粗宽度
+    'after:invisible after:block after:h-0 after:overflow-hidden after:font-semibold after:content-[attr(data-label)]',
     active ? 'font-semibold text-ink' : 'text-ink-2 hover:text-ink',
   )

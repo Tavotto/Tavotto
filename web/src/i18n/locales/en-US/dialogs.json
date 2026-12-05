@@ -1674,7 +1674,8 @@
       "previewNote": "This is what will be copied; secrets and personal paths are redacted. Review it, then copy.",
       "refetch": "Fetch again",
       "reportTitle": "Diagnostic report",
-      "summaryFailing": "{{count}} problem(s)",
+      "summaryFailing_one": "{{count}} problem",
+      "summaryFailing_other": "{{count}} problem(s)",
       "summaryOk": "Runtime environment checks passed",
       "summaryUnavailable": "Couldn’t check",
       "perfRow": "Record drag performance",
@@ -3235,7 +3236,8 @@
     "title": "Submission check",
     "titleDone": "Checked against {{journal}}",
     "titlePending": "One more step",
-    "titlePartial": "{{count}} figures checked",
+    "titlePartial_one": "{{count}} figure checked",
+    "titlePartial_other": "{{count}} figures checked",
     "titleThin": "Checked",
     "descDone": "Changes are in the project and can be undone.",
     "descPending": "Pick a column width for figure {{figs}}.",
@@ -3249,9 +3251,11 @@
     },
     "journalHint": "Pick a journal to check against its author guidelines",
     "figure": "Figure {{n}}",
-    "figuresTitle": "{{count}} figures",
+    "figuresTitle_one": "{{count}} figure",
+    "figuresTitle_other": "{{count}} figures",
     "reqTitle": "Figure requirements in the {{journal}} author guidelines",
-    "checklistTitle": "Checking {{count}} figures against {{journal}}",
+    "checklistTitle_one": "Checking {{count}} figure against {{journal}}",
+    "checklistTitle_other": "Checking {{count}} figures against {{journal}}",
     "step": {
       "check": "Compare with the {{journal}} author guidelines",
       "checkPlain": "Compare with the author guidelines",
@@ -3272,9 +3276,10 @@
     "fig": {
       "width": "{{w}} mm wide, no change",
       "widthChanged": "{{from}} → {{to}} mm wide",
-      "chooseColumn": "{{w}} mm wide, pick a column width",
-      "layoutTo": "Lay out at {{value}} mm",
-      "layoutHint": "{{w}} mm wide, {{count}} figures: lay them out at which width?"
+      "chooseColumn": "{{w}} mm wide. Pick a column:",
+      "layoutTo": "{{value}} mm",
+      "layoutHint_one": "{{w}} mm wide, {{count}} figure. Lay out at:",
+      "layoutHint_other": "{{w}} mm wide, {{count}} figures. Lay out at:"
     },
     "skipped": {
       "empty": "No figure on this canvas",
@@ -3348,7 +3353,8 @@
       "kicker": "Submission check report",
       "open": "View report",
       "desc": "Saved into the folder with the figures.",
-      "meta": "{{date}} · {{count}} figures",
+      "meta_one": "{{date}} · {{count}} figure",
+      "meta_other": "{{date}} · {{count}} figures",
       "colFile": "File",
       "colSize": "Size",
       "colVerify": "Verified",
@@ -3376,7 +3382,8 @@
       "running": "Saving",
       "checklistTitle": "Saving submission files",
       "step": {
-        "export": "Export {{count}} files",
+        "export_one": "Export {{count}} file",
+        "export_other": "Export {{count}} files",
         "measure": "Measure the exported files",
         "report": "Write the check report"
       },

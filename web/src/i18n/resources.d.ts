@@ -508,10 +508,10 @@ export default interface Resources {
         "seriesEach": "{{k}} 个系列，分别有 {{counts}} 个数据点",
         "seriesEqual": "{{k}} 个系列，各有 {{n}} 个数据点",
         "seriesRange": "{{k}} 个系列，各有 {{min}}–{{max}} 个数据点",
-        "skippedAll": "另有 {{count}} 行未计入",
+        "skippedAll_other": "另有 {{count}} 行未计入",
         "skippedBoth": "另有 {{missing}} 行因缺值、{{other}} 行因不是数值未计入",
-        "skippedMissing": "另有 {{count}} 行因缺值未计入",
-        "skippedOther": "另有 {{count}} 行因不是数值未计入",
+        "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
+        "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
         "xAlso": "横轴有 {{x}} 个不同取值",
         "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
@@ -696,7 +696,7 @@ export default interface Resources {
         "heading": "数据",
         "loadFailed": "没能看清这个文件夹里有什么。",
         "rows": "{{rows}} 行",
-        "sheets": "{{count}} 张工作表",
+        "sheets_other": "{{count}} 张工作表",
         "unread": "没读",
         "unreadable": "读不了",
         "unsure": "没认准",
@@ -708,11 +708,11 @@ export default interface Resources {
       },
       "option": {
         "extract": "只用里面的数字",
-        "skip": "不画这 {{count}} 行"
+        "skip_other": "不画这 {{count}} 行"
       },
       "panel": {
         "group": "分组",
-        "mixed": "{{count}} 格不是数字",
+        "mixed_other": "{{count}} 格不是数字",
         "noGroup": "不分组",
         "noX": "不要横轴",
         "note": "原文件不会改。",
@@ -3953,7 +3953,7 @@ export default interface Resources {
           "truncated": "体积超过上限，已按优先级截短：{{kinds}}。",
           "unknownOutcome": "无法确认报告是否已送达；如需删除，可在 GitHub Issues 里只附上报告编号"
         },
-        "summaryFailing": "{{count}} 项异常",
+        "summaryFailing_other": "{{count}} 项异常",
         "summaryLabel": "诊断摘要",
         "summaryOk": "运行环境检查通过",
         "summaryUnavailable": "未能检测",
@@ -4483,7 +4483,7 @@ export default interface Resources {
       "again": "重新核对",
       "back": "返回",
       "cancel": "取消",
-      "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+      "checklistTitle_other": "按 {{journal}} 核对 {{count}} 张图",
       "close": "关闭",
       "column": {
         "double": "双栏",
@@ -4513,14 +4513,14 @@ export default interface Resources {
       },
       "fig": {
         "chooseColumn": "宽 {{w}} mm，选一档栏宽",
-        "layoutHint": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？",
+        "layoutHint_other": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？",
         "layoutTo": "排到 {{value}} mm",
         "width": "宽 {{w}} mm，不用改",
         "widthChanged": "宽 {{from}} → {{to}} mm"
       },
       "figSep": "、",
       "figure": "图 {{n}}",
-      "figuresTitle": "{{count}} 张图",
+      "figuresTitle_other": "{{count}} 张图",
       "files": {
         "canvasName": "画布名",
         "format": "格式",
@@ -4564,7 +4564,7 @@ export default interface Resources {
         "footer": "这份报告只说明 {{product}} 量了什么、改了什么；以期刊最新的作者指南为准。",
         "kicker": "投稿核对报告",
         "measureOnSave": "保存时量",
-        "meta": "{{date}} · {{count}} 张图",
+        "meta_other": "{{date}} · {{count}} 张图",
         "needsConfirm": "需要你确认",
         "notExported": "没导出：{{reason}}",
         "notVerified": "没核到",
@@ -4617,7 +4617,7 @@ export default interface Resources {
         "running": "保存中",
         "someFailed_other": "{{count}} 张图没导出",
         "step": {
-          "export": "导出 {{count}} 个文件",
+          "export_other": "导出 {{count}} 个文件",
           "measure": "量一遍导出的文件",
           "report": "写核对报告"
         },
@@ -4643,7 +4643,7 @@ export default interface Resources {
       "stop": "停止",
       "title": "投稿核对",
       "titleDone": "按 {{journal}} 核对好了",
-      "titlePartial": "核对好了 {{count}} 张",
+      "titlePartial_other": "核对好了 {{count}} 张",
       "titlePending": "还差一步",
       "titleThin": "核对好了",
       "want": {
@@ -7404,9 +7404,9 @@ export default interface Resources {
       "strokeColor": "描边",
       "strokeOpacity": "描边不透明度"
     },
-    "summaryMarks": "{{count}} 标注",
-    "summaryPanels": "{{count}} 张图",
-    "summaryTexts": "{{count}} 文字",
+    "summaryMarks_other": "{{count}} 标注",
+    "summaryPanels_other": "{{count}} 张图",
+    "summaryTexts_other": "{{count}} 文字",
     "sync": {
       "back": "返回",
       "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
@@ -7635,7 +7635,7 @@ export default interface Resources {
       "restored": "已恢复此版本并重写原图。备份在 {{dir}}。",
       "rewriting": "正在重写…",
       "trigger": "写回记录",
-      "versionDescription": "{{count}} 项修改 · {{ts}}",
+      "versionDescription_other": "{{count}} 项修改 · {{ts}}",
       "warnBody": "将用此版本的修改重写原图文件。备份自动存到 {{dir}}。",
       "warnForward": "这次恢复会追加为新记录，随时可以再恢复回去。"
     },
@@ -8042,7 +8042,7 @@ export default interface Resources {
       "placedMany_other": "已放进 {{count}} 张图",
       "placedOne": "已放进画布：「{{name}}」",
       "running": "正在运行「{{name}}」，出图后放进这张画布",
-      "runningFirst": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
+      "runningFirst_other": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
       "unsupportedImage": "「{{name}}」这种格式的图还放不进画布，能放的有 PNG、JPG、TIFF、PDF、SVG。",
       "unsupportedType": "「{{name}}」放不进画布，能放进来的有图片、脚本和项目包。"
     },
@@ -8100,7 +8100,7 @@ export default interface Resources {
       "categorical": "类别轴",
       "categoriesCol": "类别数据列",
       "colorbarNode": "色条区域节点",
-      "columnsFound": "已读入 {{count}} 行 · {{columns}}",
+      "columnsFound_other": "已读入 {{count}} 行 · {{columns}}",
       "computed": "重算预览",
       "confirm": "应用到图上",
       "confirmFailed": "这次没有写图表：{{error}}",
@@ -8255,7 +8255,7 @@ export default interface Resources {
       "title": "界面出错了"
     },
     "dataDrawer": {
-      "count": "{{count}} 个数据文件"
+      "count_other": "{{count}} 个数据文件"
     },
     "docBanner": {
       "checkUpdate": "检查更新",
@@ -9650,7 +9650,7 @@ export default interface Resources {
     },
     "scan": {
       "deps": {
-        "declared": "依赖声明：{{files}}（{{count}} 条），尚未检查是否已安装。"
+        "declared_other": "依赖声明：{{files}}（{{count}} 条），尚未检查是否已安装。"
       },
       "issue": {
         "asset_limit": "图很多，只数了一部分。",
@@ -9878,7 +9878,7 @@ export default interface Resources {
       "overridesCleared": "已清空这张图的图内修改",
       "packageDrift_other": "已打开项目包。{{count}} 个素材与打包时不一致，请核对。",
       "packageFailed": "无法打包。{{error}}",
-      "packageIncomplete": "项目包有 {{count}} 份图表来源缺失或损坏，请补齐后重试。",
+      "packageIncomplete_other": "项目包有 {{count}} 份图表来源缺失或损坏，请补齐后重试。",
       "packageOpenFailed": "无法打开项目包。{{error}}",
       "packageOpened": "已打开项目包（{{createdAt}}），素材全部就位",
       "packageTooNew": "这个项目包来自更新的 {{product}}，本版本无法打开。",
