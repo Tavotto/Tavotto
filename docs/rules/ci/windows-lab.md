@@ -57,6 +57,17 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   （盘符 `P:`，里面 `科研 数据\项目\`，只在这个目录授 `tavotto-lab` 修改权限；不限速）与 python.org 官方 Python 安装管理器 MSIX（固定版本 + SHA-256，
   Mac 端直连 python.org 下载、核散列后送入，Lab 上再核散列与 Authenticode，系统级预置，不经任何代理）。两个计划任务：`TavottoLab-PerfVhd`（SYSTEM，开机重挂）、
   `TavottoLab-PerfPython`（`tavotto-lab` 登录时一次性装 3.11 与 numpy / matplotlib，镜像取包，完成后自删）。
+- `app-shot`（应用截图）：在 Lab 上起**真实引擎 + 真实前端**（浏览器模式、Lab 自带 Edge 无头、CDP 驱动），走到登记的界面并各截一张 PNG；`--mode` 只收
+  `APP_SHOT_MODES`（`all` 或 `APP_SHOT_SCENARIOS` 里的场景名，与驱动 `tests/winlab_app/app_shot.py` 的 `SCENARIOS` 逐项对拍），**没有任意 URL / 任意脚本 / 任意路径的通道**。
+  执行器只做三件事：备前端（检出里没有 `web/dist` 就 `pnpm install --frozen-lockfile` + `vite build`，直连国内镜像，安装失败 = `environment_unavailable`、构建失败 = `failed`）、
+  用 Lab 的 venv 解释器与 Edge 起驱动、把驱动报告压成结论。**驱动与夹具随被验提交走**（同 `fix-compat` 的 harness，不另部署）：加 / 改场景走 PR，不需要重新部署执行器；
+  新增任务本身与 `APP_SHOT_SCENARIOS` 要先 `admin deploy-agent`（用户在场时执行）才生效。场景数据只用 `tests/winlab_app/` 下**手写的合成表**，截图里不得出现真实用户数据。
+  外向通路一律关死：引擎用一次性的配置 / 数据 / 家目录（`--work` 下，任务结束即删）、遥测 / 更新检查 / 期刊同步 / 联系作者硬关；**不连接任何 AI、不调用任何模型**——
+  `data-ai-menu` 为了让菜单出现，在**一次性配置里**登记假 Key 连接（地址是驱动自己监听、从不应答的回环端口，Key 是明显的假值），并且不打开任何数据文件
+  （打开表会让产品在后台发起「读懂数据」）；`feedback-dialog` 摘掉「发送问题反馈」的硬关，目的地同样是那个回环端口，**从不点「发送」**。两个场景结束时都数一数有没有连接打到那个端口，
+  有就 `failed`（量的是出站连接，不是日志里的路由名）。结果：每个场景 `captured`（每张图是存在的 PNG）/ `unavailable`（被验提交没有这个功能，例如还没合入的 `ranking_dots`，如实写缺什么）/ `failed`（停在哪一步）；
+  全部 captured 才是 `passed`，有失败是 `failed`，没失败但有 `unavailable` 是 `skipped`，驱动没出报告是 `error`。浅 / 深色靠浏览器的 `prefers-color-scheme` 仿真，不是系统主题切换。
+  它**不是**真窗口验收：Edge 无头页面不是 WebView2 / 桌面壳，真窗口行为仍走 `desktop-window` / `desktop-native`。
 - 结果用 ADR 0131 的闭集，**任何非 passed 都不聚合成 passed**：skip 让结论降为 `skipped`；
   前置不满足（venv 缺、代理入口不在、宿主未登录）是 `environment_unavailable`。
   对外的验收表映射为：passed → PASS、failed / error → FAIL、environment_unavailable → BLOCKED、
