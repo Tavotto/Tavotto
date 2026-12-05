@@ -399,6 +399,11 @@ def test_label_levels_only_marks_text_columns_with_31_to_200_distinct_names(tmp_
 _MEASURE = r"""
 import json, runpy, sys
 import matplotlib.pyplot as plt
+from matplotlib import font_manager as _fm
+# 模拟没有中文字体的 runner（CI 的 Linux 就是这样）：只留 matplotlib 自带的拉丁字体与 Liberation / Times 一类，其余系统字体一律拿掉；
+# 这样这些用例的结果不取决于跑它的机器装了哪些字体，用到缺字形的名字会当场告警（用例把告警当失败）
+_fm.fontManager.ttflist[:] = [f for f in _fm.fontManager.ttflist if f.name.startswith(("DejaVu", "STIX", "cm", "Liberation", "Times", "Tinos"))]
+_fm.fontManager._findfont_cached.cache_clear() if hasattr(_fm.fontManager._findfont_cached, "cache_clear") else None
 runpy.run_path(sys.argv[1], run_name="__main__")
 fig = plt.gcf(); fig.draw_without_rendering()
 ax = fig.axes[0]
@@ -470,7 +475,9 @@ def test_the_points_are_at_value_by_row_position_and_highest_first(tmp_path):
 
 
 def test_very_long_names_are_not_clipped(tmp_path):
-    long = [f"参数名称很长很长的力场项_{i:02d}_" + "x" * 30 for i in range(5)]  # 40+ 个字符
+    long = [
+        f"very_long_force_field_term_name_{i:02d}_" + "x" * 20 for i in range(5)
+    ]  # 40+ 个字符（ASCII：不取决于机器装了哪种中文字体）
     names = [*long, *[f"item_{(i * 7) % 40:03d}" for i in range(40)]]
     rows = [[nm, 200 - i] for i, nm in enumerate(names)]  # 长名字都在最高的几个里
     f = _table(tmp_path, "longnames", ["name", "value"], rows)
@@ -483,8 +490,9 @@ def test_very_long_names_are_not_clipped(tmp_path):
 
 
 def test_sixty_full_width_characters_are_wrapped_not_clipped(tmp_path):
-    """最长的名字（60 个全角字符，比双栏图宽还长）：折成几行，一个字不省略、外接框整个在画布里、行距仍按折后的行高定。"""
-    names = [f"{'参' * 54}{(i * 7) % 40:06d}" for i in range(40)]
+    """最长的名字（60 个宽字符，比双栏图宽的一半还长）：折成几行，一个字不省略、外接框整个在画布里、行距仍按折后的行高定。
+    用 ASCII 的宽字母（`W`）而不是中文：渲染断言不取决于机器装了哪种中文字体（量图的子进程里还拿掉了系统字体，缺字形会当场告警）。"""
+    names = [f"{'W' * 54}{(i * 7) % 40:06d}" for i in range(40)]
     rows = [[nm, 100 + i] for i, nm in enumerate(names)]
     f = _table(tmp_path, "wrap", ["name", "value"], rows)
     out = _run(f)
@@ -493,6 +501,7 @@ def test_sixty_full_width_characters_are_wrapped_not_clipped(tmp_path):
     m = _measure(_script_of(out, "ranking_dots"), tmp_path)
     assert m["inside"] and m["min_gap"] >= m["line"] / 3 - 0.5, m
     assert "".join(m["text"]).replace("\n", "") == "".join(keep), "折行不许省字"
+    assert all("\n" in s for s in m["text"]), "最长的名字必须真的折了行"
     assert m["axes_w"] >= 0.3 * m["canvas_w"]
 
 
