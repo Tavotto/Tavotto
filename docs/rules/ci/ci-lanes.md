@@ -184,7 +184,7 @@ fast gate 关键路径 150 分钟，正好等于 `check_response_timeout`(180) �
 （#214、#296、#314、#317、#319、#360、#725、#1587、#1604）。看护：只靠人记。
 2026-11-21 再犯：小实验的新用例按 `/` 比路径尾部，合并组 Windows 分片红、被踢一次，修成两种分隔符都认（#2064）。
 2026-12-01 再犯：新用例用文本模式写数据文件、再按字节比原文，Windows 上换行被写成 `\r\n`，PR 阶段没跑 Windows 后端，合并组 Windows 分片红、被踢一次（#2425）；要按字节比的夹具用 `write_bytes` 或 `newline=""` 写。
-2026-12-04 再犯：评测审计的新用例拿本机 `Path` 判 POSIX 写法的路径在不在项目里，Windows 上三条全红，PR 阶段没跑 Windows 后端，合并组被踢一次、同队排在后面的一组跟着红（#2565）；判路径形状用 `PurePosixPath` / `PureWindowsPath`，两种写法都认。
+2026-12-04 再犯：评测审计的新用例拿本机 `Path` 判 POSIX 写法的路径在不在项目里，Windows 上三条全红，PR 阶段没跑 Windows 后端，合并组被踢一次、同队排在后面的一组跟着红（#2565）；判路径形状用 `PurePosixPath` / `PureWindowsPath`，两种写法都认。同一天另一个 PR 的引导副本按没 resolve 的数据目录算项目 id，托管 Windows runner 的临时目录是 8.3 短名，六条用例在合并组 Windows 分片红、被踢一次（#2564）；按路径算 id 或比路径前先 `resolve()`。
 
 **合并组里没有任何 failure 的裸 cancelled，先核 job 时长是否贴着 `timeout-minutes`（错题本 L-114 升级，
 2026-11-24）。** 先读两个 Gate summary 的 `root_failures`（fast gate 的可能为空、根因只在 integration gate 里，
@@ -194,6 +194,7 @@ fast gate 关键路径 150 分钟，正好等于 `check_response_timeout`(180) �
 上限，被取消后聚合门禁红、被踢出队列，看着像抽风（#340、#345、#346）；fast gate 的 `root_failures` 为空、根因
 只在 integration gate 里（2026-11-17，#1991）；2026-11-23 `invariants` 跑到 30 分 17 秒被取消（上限 30 分钟），
 把无关的 #2130 踢出队列，前后几轮绿的合并组里它也跑了 29 分 41 秒、29 分 56 秒。看护：只靠人记。
+2026-12-05 再犯：打开海外审阅线路的 PR 在合并组只看了 job 列表——失败的那条腿自己也显示 cancelled，当成「整轮被取消、原因不明」重排一次，同一条 posix-e2e 真红又踢一次（#2609）；integration gate 的 `root_failures` 一直写着 `posix-e2e (5/5)`。
 - **平台故障残局三步：gate 卡住整轮 rerun，PR 无检查推空提交，超时或分支保护踢出而自身 CI 绿、head 未变的按原 head 重排一次，同因再踢才查（错题本 L-159 升级，2026-11-27）。**
   合并组单独 rerun 带 needs 的 gate job 会 startup_failure；PR 上「no checks reported」是事件被吞。为什么：照这三步把一批 14 个 PR 一夜合完（#1857、#1864、#1866）；
   11-21 CLA 判定按合并前缀控预算报 budget_deferred 整组红，等前序合入后原样重排（#2064）；2026-11-25 组 CI 全绿、5 秒后合入被分支保护拒，同秒四个组一起被重建，原样重排一次过（#2207）。看护：只靠人记。
