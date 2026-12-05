@@ -106,6 +106,7 @@ verdict = { v, decision: "approved" | "changes", note, author, at }   // 每版�
 ### 七、客户端
 
 - `engine/reviewshare.py`：出站全走 `diagsend._send`（系统证书、不跟随重定向、响应有上限）；目的地钉死在 `REVIEW_HOSTS = {"review.tavotto.cn"}`，开发 / 验收用 `TAVOTTO_REVIEW_ENDPOINT`，设了但不合规则功能关闭、不回退内置线路。
+  **海外线路**（英文界面的链接走 `review.tavotto.com`，主机按线路钉死、记录带 `line`）见 [ADR 0233](0233-review-share-global-line.md)。
 - `engine/reviewinbox.py`：本机分享记录（share_id、管理令牌、各版本缩略图、意见副本、已读游标），锁（进程内 + 跨进程文件锁 `review/shares.lock`，ADR 0205 §四）+ 原子写，到期 + 30 天后清理；**链接到期后作者仍能在应用里看到当时的意见副本**。
 - `/api/review/*`（会话认证照旧）：`capability`、`quota`、`for`、`shares`、`share`、`update`、`changed`、`status`、`revoke`、`refresh`、`reply`、`resolve`、`read`、`unread`、版本快照。
 - **出图由前端给规格**：`share` / `update` 必带 `render` = 发给 `/api/export` 的那份请求里的 `original` 段（单图）或 `canvas` 段（排版）原样；排版的每个面板对象另带不透明 `object_id`（`^[A-Za-z0-9_-]{1,64}$`）。导出请求里对象的 `id` 是图的项目内路径，**不得出机**，所以元素键只用 `object_id`。缺 `render` 同步 422 `review_render_required`。
@@ -117,6 +118,7 @@ verdict = { v, decision: "approved" | "changes", note, author, at }   // 每版�
 - 逐次授权：只有用户点「生成链接 / 更新到同一链接」才上传；失败 / 取消后不自己重试。
 - 逃生口：`TAVOTTO_NO_REVIEW_SHARE=1` 整个功能不出现、不联网。
 - **上线开关**：`reviewshare.PRODUCTION_LIVE` 在线上服务部署并验通（建链接、更新、审阅页、额度计数）之前为 `False`——不设 `TAVOTTO_REVIEW_ENDPOINT` 时入口不出现、零网络。2026-11-16 `review.tavotto.cn` 部署并端到端验通，改为 `True`（维护者同意随 0.21.3 发布）。
+  海外线路另有自己的开关 `reviewshare.GLOBAL_LIVE`（ADR 0233 §一，默认 `False`）。
 
 ### 八、界面（维护者 2026-11-15 过目的截图稿）
 

@@ -40,6 +40,7 @@ from test_review_share import (  # noqa: E402, F401  — 模拟服务端 + 私�
     pki_files,
     srv,
     trust,
+    two,
 )
 
 TOOL = "tavotto_share_review"
@@ -361,3 +362,25 @@ def test_width_follows_the_long_edge_for_landscape_and_portrait():
     assert bridge._review_width_px({"size_mm": [60, 80]}, 3000) == 2250
     assert bridge._review_width_px({}, 3000) == 3000
     assert bridge._review_width_px({"size_mm": [0, 80]}, 3000) == 3000
+
+
+# --------------------------------------------------------------------------- 海外线路（ADR 0233）
+def test_agent_new_links_use_the_line_the_desktop_last_reported_and_updates_use_the_record(
+    two, project, worker
+):
+    """Agent / MCP 没有界面：新链接走引擎记住的线路（前端报的）；更新走记录上的线路，不看记住的值。"""
+    cn, glob = two
+    reviewshare.remember_line("global")
+    sid = _open(project)
+    first = _body(_share(sid, title="Fig1 初稿", explicit_confirm=True))
+    assert first["status"] == "shared" and first["mode"] == "new"
+    assert cn.calls == [] and len(glob.shares) == 1
+    rec = reviewinbox.for_target("figure", "Fig1", bridge.project_id(str(project)))
+    assert rec is not None and rec["line"] == "global"
+    # 之后桌面切回中文界面，记住的线路变成 cn：同一张图再发 = 更新，仍然走海外那条
+    reviewshare.remember_line("cn")
+    bridge.apply_overrides(sid, PATCH_A)
+    second = _body(_share(sid, explicit_confirm=True))
+    assert second["mode"] == "update" and second["version"] == 2
+    assert cn.calls == []
+    assert any("/versions" in p for p in glob.paths())

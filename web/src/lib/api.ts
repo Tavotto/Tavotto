@@ -10,6 +10,7 @@ import type { RenderPurpose } from '@/lib/renderPurpose'
 import { ArtifactValidationError, FIGSIZE_SOURCE_POLICY, verifiedSource, type ArtifactRequestFields } from '@/lib/artifactValidation'
 import { apiUrl, apiUrlFor, currentProjectId, withProject, withProjectFor } from '@/lib/session'
 import { formatMessage, i18n, literal, msg, t, type UiMessage } from '@/i18n'
+import { currentReviewLine } from '@/lib/reviewLine'
 import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
@@ -11148,8 +11149,14 @@ const reviewPost = (body?: unknown): RequestInit => ({
 const rv = (id: string) => `/api/review/shares/${encodeURIComponent(id)}`
 
 export const fetchReviewCapability = () => jsonFetch<{ enabled: boolean }>('/api/review/capability')
+/** 额度按线路各自计数（ADR 0233）：带界面语言对应的 `line`；带 `shareId` 时引擎按那份记录所在的线路问 */
 export const fetchReviewQuota = (shareId?: string) =>
-  jsonFetch<ReviewQuota>(`/api/review/quota${shareId ? `?share_id=${encodeURIComponent(shareId)}` : ''}`)
+  jsonFetch<ReviewQuota>(
+    `/api/review/quota?line=${currentReviewLine()}${shareId ? `&share_id=${encodeURIComponent(shareId)}` : ''}`,
+  )
+/** 把当前线路报给引擎（Agent / MCP 的新链接没有界面，用它）：启动与切换界面语言时各报一次；纯本机、不联网 */
+export const reportReviewLine = () =>
+  jsonFetch<{ ok: boolean }>('/api/review/line', reviewPost({ line: currentReviewLine() }))
 export const fetchReviewFor = (t: ReviewTarget) =>
   jsonFetch<{ share: ReviewShareSummary | null }>(
     `/api/review/for?kind=${t.kind}&id=${encodeURIComponent(t.id)}`,
@@ -11157,7 +11164,7 @@ export const fetchReviewFor = (t: ReviewTarget) =>
 /** `render` = 导出请求里的 `original` / `canvas` 段原样（`lib/reviewRender`）；缺它引擎回 `client_error` */
 export type ReviewRender = Pick<ExportRequest, 'original' | 'canvas'>
 export const shareReview = (target: ReviewTarget, title: string, note: string, render: ReviewRender) =>
-  jsonFetch<{ ok: boolean }>('/api/review/share', reviewPost({ target, title, note, render }))
+  jsonFetch<{ ok: boolean }>('/api/review/share', reviewPost({ target, title, note, render, line: currentReviewLine() }))
 /** `target` 只在「额度用满 → 把这张图的画面更新到别的链接上」时给；缺省 = 更新那个链接自己的画面 */
 export const updateReview = (shareId: string, note: string | undefined, render: ReviewRender, target?: ReviewTarget) =>
   jsonFetch<{ ok: boolean }>(
