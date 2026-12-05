@@ -237,6 +237,16 @@ SHOT_PAGES: dict[str, str] = {
 }
 
 
+#: app-shot 的场景闭集（`--mode`；`all` = 依次全部）。场景本身（走哪几步、截哪几张）写在仓库里的驱动 `APP_SHOT_DRIVER`，
+#: 随被验的提交走（不另部署）；这里只登记名字，与驱动的 `SCENARIOS` 逐项对拍（tests/test_winlab.py）。
+#: 加一个场景 = 驱动里加一个 + 这里登记一个，走 PR；改场景的步骤不需要重新部署执行器。
+APP_SHOT_DRIVER = "tests/winlab_app/app_shot.py"
+APP_SHOT_SCENARIOS = ("data-page", "data-ranking-dots", "data-ai-menu", "feedback-dialog")
+APP_SHOT_MODES = ("all", *APP_SHOT_SCENARIOS)
+APP_SHOT_BUILD_TIMEOUT_S = 900
+APP_SHOT_DRIVER_TIMEOUT_S = 2400
+
+
 #: managed-cli：只收锁里的来源键（各走一次）或 all（依次全部）
 MANAGED_CLI_MODES = ("all", "npmjs", "mirror")
 #: hosted-smoke 的 --mode：keygen = 生成 / 复用设备种子、只回公钥；run = 真开一个内置 AI 任务（≤ 2 个请求，花钱）
@@ -503,6 +513,27 @@ TASKS: dict[str, Task] = {
             unverified=(
                 "Edge 浏览器不是 WebView2：内核与字体回退相同，但版本号可能不同",
                 "只是一张静态页，不是 Tavotto 真窗口；页面里的字体栈要与产品保持一致（tests/test_winlab.py 看护）",
+                "Server 2025 的字体集不等于 Windows 10 / 11 客户端",
+            ),
+        ),
+        Task(
+            id="app-shot",
+            kind="app-shot",
+            summary="应用截图：在 Lab 上起真实引擎 + 前端（浏览器模式，Lab 自带 Edge 无头），走到登记的界面并各截一张 PNG（--mode 选场景或 all）",
+            timeout_s=3600,
+            modes=APP_SHOT_MODES,
+            claim=(
+                "被验提交的真实引擎与真实前端，在 Lab 的 Windows 字体与 Edge 文字回退下、对仓库里手写的合成数据夹具，走到登记的界面的样子"
+                "（evidence\\app-shot\\<场景>-<浅|深>.png，用 `winlab.py shot --name` 逐张取回）；每个场景的状态按量到的事实写：captured / unavailable（该提交没有这个功能）/ failed（停在哪一步）"
+            ),
+            unverified=(
+                "Edge 无头浏览器页面，不是 WebView2、不是桌面壳窗口（没有标题栏、没有 Tauri 壳行为、没有原生文件对话框）；视口固定 1440x900、缩放 100%，不是高 DPI",
+                "会话认证关（与 e2e 同口径，仅本机回环、一次性端口）；遥测 / 更新检查 / 期刊同步 / 联系作者全关",
+                "不连接任何 AI、不调用任何模型：data-ai-menu 用一次性配置里的假 Key 连接，菜单只读本地配置，任务只开抽屉与菜单、不打开数据文件，监听那个回环端口核实零连接",
+                "feedback-dialog 只打开发送窗口，不点「发送」；诊断上传地址是本任务监听着的回环端口，核实零连接",
+                "只用 tests/winlab_app/ 下手写的合成数据；截图不含任何真实用户数据，也不代表真实用户项目的图",
+                "浅 / 深色靠浏览器的 prefers-color-scheme 仿真，不是 Windows 的系统主题切换",
+                "前端由本任务在 Lab 上现构建（pnpm 直连国内镜像）：构建失败是 environment_unavailable / failed，不是通过",
                 "Server 2025 的字体集不等于 Windows 10 / 11 客户端",
             ),
         ),
@@ -6896,6 +6927,162 @@ def run_page_shot_task(lab: Lab, run_dir: Path, env: dict, mode: str) -> dict:
     }
 
 
+def _app_shot_png_ok(path: Path) -> bool:
+    try:
+        return path.is_file() and path.read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+    except OSError:
+        return False
+
+
+def app_shot_result(scenarios: list[dict], out: Path) -> tuple[str, str]:
+    """驱动报告 → (result, summary)。只有每个场景都 captured 且每张图是存在的 PNG 才是 passed；
+    有失败就是 failed；没有失败但有 unavailable（该提交没有这个功能）是 skipped；报告空 / 没有场景 = error。"""
+    if not scenarios:
+        return "error", "driver reported no scenarios"
+    parts: list[str] = []
+    bad = False
+    unavailable = False
+    for sc in scenarios:
+        sid = str(sc.get("id"))
+        status = sc.get("status")
+        shots = [str(x.get("name")) for x in sc.get("shots") or [] if isinstance(x, dict)]
+        if status == "captured" and shots and all(_app_shot_png_ok(out / n) for n in shots):
+            parts.append(f"{sid}: captured ({len(shots)} shots)")
+        elif status == "unavailable":
+            unavailable = True
+            parts.append(f"{sid}: unavailable ({sc.get('reason')})")
+        else:
+            bad = True
+            parts.append(f"{sid}: failed ({sc.get('reason') or 'no shot'})")
+    result = "failed" if bad else "skipped" if unavailable else "passed"
+    return result, "; ".join(parts)
+
+
+def run_app_shot_task(lab: Lab, run_dir: Path, env: dict, mode: str) -> dict:
+    """起真实引擎 + 前端（浏览器模式）、走登记的场景并截图。场景驱动是被验提交里的 `APP_SHOT_DRIVER`（随 prepare 走）；
+    这里只做三件事：备好前端（`web/dist` 缺就在检出里 pnpm 装依赖 + vite 构建，直连国内镜像）、用 Lab 的 venv 解释器与 Edge 起驱动、
+    把驱动报告按 `app_shot_result` 压成结论。不收任何路径 / 地址 / 脚本参数，场景只能是 `APP_SHOT_MODES` 里的名字。"""
+    if mode not in APP_SHOT_MODES:
+        return {"result": "error", "summary": f"unknown scenario {mode!r}"}
+    driver = lab.repo / APP_SHOT_DRIVER
+    if not driver.is_file():
+        return {
+            "result": "not_run",
+            "summary": f"{APP_SHOT_DRIVER} not in the prepared checkout: `prepare` a ref that has it",
+        }
+    py = lab.venv_python()
+    if not py.exists():
+        return {
+            "result": "environment_unavailable",
+            "summary": "venv missing: run `winlab prepare` first",
+        }
+    edge = find_edge(env)
+    if edge is None:
+        return {"result": "environment_unavailable", "summary": "msedge.exe not found"}
+    ev = run_dir / "evidence"
+    steps: dict = {}
+    web = lab.repo / "web"
+    if not (web / "package.json").is_file():
+        return {"result": "not_run", "summary": "web/package.json not in the prepared checkout"}
+    if not (web / "dist" / "index.html").is_file():
+        pnpm = Path(NODE_DIR) / "pnpm.cmd"
+        benv = dict(env, CI="true")
+        steps["pnpm_install"] = _run_logged(
+            [
+                str(pnpm),
+                "install",
+                "--frozen-lockfile",
+                "--store-dir",
+                str(lab.cache / "pnpm-store"),
+            ],
+            web,
+            benv,
+            ev / "pnpm-install",
+            APP_SHOT_BUILD_TIMEOUT_S,
+        )
+        if steps["pnpm_install"].get("exit_code") != 0:
+            return {
+                "result": "environment_unavailable",
+                "summary": f"pnpm install failed (exit={steps['pnpm_install'].get('exit_code')})",
+                "steps": steps,
+            }
+        steps["vite_build"] = _run_logged(
+            [str(pnpm), "exec", "vite", "build"], web, benv, ev / "vite-build", 600
+        )
+        if steps["vite_build"].get("exit_code") != 0 or not (web / "dist" / "index.html").is_file():
+            return {
+                "result": "failed",
+                "summary": f"frontend build failed (exit={steps['vite_build'].get('exit_code')})",
+                "steps": steps,
+            }
+    out = ev / "app-shot"
+    work = run_dir / "work" / "app-shot"
+    out.mkdir(parents=True, exist_ok=True)
+    argv = [
+        str(py),
+        str(driver),
+        "--scenario",
+        mode,
+        "--repo",
+        str(lab.repo),
+        "--browser",
+        str(edge),
+        "--out",
+        str(out),
+        "--work",
+        str(work),
+    ]
+    denv = dict(env, TAVOTTO_WINLAB_TOOLS=str(Path(__file__).resolve().parent))
+    steps["driver"] = _run_logged(
+        argv, lab.repo, denv, ev / "app-shot-driver", APP_SHOT_DRIVER_TIMEOUT_S
+    )
+    # 工作目录里是一次性的配置 / 数据 / 浏览器配置（只有合成夹具），用完即删；删不掉不影响结论
+    if work.exists():
+        with contextlib.suppress(OSError):
+            _rmtree_no_follow(work)
+    report: dict = {}
+    try:
+        lines = (
+            Path(f"{ev / 'app-shot-driver'}.stdout.log")
+            .read_text(encoding="utf-8")
+            .strip()
+            .splitlines()
+        )
+        report = json.loads(lines[-1])
+    except (OSError, ValueError, IndexError):
+        pass
+    if steps["driver"].get("spawn_error"):
+        return {
+            "result": "environment_unavailable",
+            "summary": steps["driver"]["spawn_error"],
+            "steps": steps,
+        }
+    scenarios = [s for s in report.get("scenarios") or [] if isinstance(s, dict)]
+    if steps["driver"].get("timed_out") or steps["driver"].get("exit_code") != 0:
+        return {
+            "result": "error",
+            "summary": f"driver did not finish (exit={steps['driver'].get('exit_code')}, timed_out={steps['driver'].get('timed_out')})",
+            "scenarios": scenarios,
+            "steps": steps,
+        }
+    result, summary = app_shot_result(scenarios, out)
+    return {
+        "result": result,
+        "summary": summary,
+        "mode": mode,
+        "shots": [
+            x["name"]
+            for sc in scenarios
+            for x in sc.get("shots") or []
+            if isinstance(x, dict) and "name" in x
+        ],
+        "scenarios": [
+            {k: sc.get(k) for k in ("id", "status", "reason", "notes", "shots")} for sc in scenarios
+        ],
+        "steps": steps,
+    }
+
+
 def run_managed_cli_task(lab: Lab, run_dir: Path, env: dict, mode: str) -> dict:
     """调仓库里的 `scripts/verify_managed_cli.py --source <mode>`（一次性数据目录、验完即删），读它最后一行 JSON。"""
     if mode not in MANAGED_CLI_MODES:
@@ -6979,6 +7166,8 @@ def _run_body(
         return run_page_shot_task(
             lab, run_dir, env, (pkg or {}).get("mode") or tuple(SHOT_PAGES)[0]
         )
+    if task.kind == "app-shot":
+        return run_app_shot_task(lab, run_dir, env, (pkg or {}).get("mode") or APP_SHOT_MODES[0])
     if task.kind == "desktop-window":
         return run_desktop_window_task(
             lab, run_dir.name, run_dir, env, (pkg or {}).get("package", "")

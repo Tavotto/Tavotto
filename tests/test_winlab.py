@@ -3517,6 +3517,333 @@ def test_page_shot_without_a_png_is_not_passed(tmp_path, monkeypatch):
     assert "--headless=new" in seen["argv"]
 
 
+# --------------------------------------------------------------------------- 应用截图（app-shot）
+APP_SHOT_DIR = ROOT / "tests" / "winlab_app"
+
+
+def _app_shot_driver():
+    """驱动随被验提交走、不在执行器目录里：按文件路径导入（不加载 CDP 客户端，那是 `load_desktop_driver` 才做的）。"""
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("winlab_app_shot", APP_SHOT_DIR / "app_shot.py")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_app_shot_task_is_registered_and_its_scenarios_match_the_driver():
+    """场景名只有两处登记（执行器的闭集与驱动的 SCENARIOS），逐项对拍：少一处就是一个跑不起来或没人能选的场景。"""
+    task = A.TASKS["app-shot"]
+    drv = _app_shot_driver()
+    assert A.APP_SHOT_SCENARIOS == tuple(drv.SCENARIOS)
+    assert task.modes == ("all", *A.APP_SHOT_SCENARIOS) and task.networks == ("direct",)
+    assert not (
+        task.accepts_tests or task.accepts_shard or task.accepts_package or task.needs_model_conf
+    )
+    for name in A.APP_SHOT_SCENARIOS:
+        assert A.validate_test_args(task, [], None, "direct", mode=name) is None
+        assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", name)
+    for bad in ("../../x", "http://example.com", "data-page;whoami", "C:/x"):
+        assert "does not accept --mode" in A.validate_test_args(task, [], None, "direct", mode=bad)
+    assert A.validate_test_args(task, ["tests/test_x.py"], None, "direct", mode="all")
+    assert A.validate_test_args(task, [], None, "trojan", mode="all")
+    assert (ROOT / A.APP_SHOT_DRIVER).is_file()
+
+
+def test_app_shot_shot_names_fit_the_fetch_contract_and_are_unique():
+    """每张图要能被 `winlab.py shot --name` 取回：名字符合 SHOT_NAME_RE，且整个证据目录里同名文件只有一个（取回按名字 rglob）。"""
+    drv = _app_shot_driver()
+    names: list[str] = []
+    for sid in drv.SCENARIOS:
+        for stem in ("", "display"):
+            for theme in drv.THEMES:
+                names.append(f"{sid}-{stem}-{theme}.png" if stem else f"{sid}-{theme}.png")
+    assert len(names) == len(set(names))
+    assert all(A.SHOT_NAME_RE.fullmatch(n) for n in names), [
+        n for n in names if not A.SHOT_NAME_RE.fullmatch(n)
+    ]
+
+
+def test_app_shot_fixtures_are_hand_written_synthetic_tables():
+    import csv
+
+    drv = _app_shot_driver()
+    for scn in drv.SCENARIOS.values():
+        assert (APP_SHOT_DIR / scn.fixture).is_dir(), scn.id
+    rank = list(
+        csv.DictReader(
+            (APP_SHOT_DIR / "ranking-dots" / "species_scores.csv").open(encoding="utf-8")
+        )
+    )
+    names = [r["name"] for r in rank]
+    assert len(names) == 97 and len(set(names)) == 97
+    assert not any(
+        re.search(r"\d", n) for n in names
+    )  # 带数字的名字会被认成序号列（x_serial_like），那就不是排序点图了
+    assert all(float(r["value"]) > 0 for r in rank)
+    plain = list(
+        csv.DictReader((APP_SHOT_DIR / "data-page" / "growth_signal.csv").open(encoding="utf-8"))
+    )
+    assert {r["group"] for r in plain} == {"Control", "Treated"} and len(plain) == 16
+    # 夹具目录里只放这些合成表：不许混进脚本 / 二进制 / 别的东西
+    for d in (APP_SHOT_DIR / "ranking-dots", APP_SHOT_DIR / "data-page"):
+        assert sorted(p.suffix for p in d.iterdir()) == [".csv"], d
+
+
+def test_app_shot_driver_config_keeps_every_outward_path_shut():
+    drv = _app_shot_driver()
+    scn = drv.SCENARIOS
+    base = {"PATH": "x"}
+    work = Path("/nonexistent-winlab-test")  # engine_env 会建目录：用 tmp 见下
+    del work
+
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        w = Path(td)
+        for sid, sc in scn.items():
+            env = drv.engine_env(base, w / sid, 5089, 5090, sc)
+            assert env["TAVOTTO_NO_TELEMETRY"] == "1" and env["TAVOTTO_NO_JOURNAL_SYNC"] == "1"
+            assert env["TAVOTTO_NO_CONTACT"] == "1"
+            assert env["TAVOTTO_DATA_DIR"].startswith(td) and env["TAVOTTO_CONFIG_DIR"].startswith(
+                td
+            )
+            assert env["HOME"].startswith(td) and env["USERPROFILE"].startswith(td)
+            cfg = drv.engine_config(sc, 5090)
+            assert cfg["updates"] == {"auto_check": False}
+            assert cfg["ai"]["data_figure"]["enabled"] is True
+            if sc.feedback:
+                assert env["TAVOTTO_NO_DIAG_UPLOAD"] == "0"
+                assert env["TAVOTTO_DIAG_ENDPOINT"] == "https://127.0.0.1:5090"  # 只能是回环
+                assert cfg["ai"]["data_figure"]["feedback"] is True
+            else:
+                assert env["TAVOTTO_NO_DIAG_UPLOAD"] == "1"
+                assert "feedback" not in cfg["ai"]["data_figure"]
+            assert ("providers" in cfg["ai"]) == sc.ai_connection
+    # 假连接：只有 data-ai-menu 有；地址是回环、Key 是明显的假值
+    conn = drv.fake_connection(5090)
+    assert conn["base_url"] == "http://127.0.0.1:5090" and "NOT-A-REAL-KEY" in conn["api_key"]
+    assert [sid for sid, sc in scn.items() if sc.ai_connection] == ["data-ai-menu"]
+    assert [sid for sid, sc in scn.items() if sc.feedback] == ["feedback-dialog"]
+
+
+def test_app_shot_fake_connection_is_a_usable_builtin_connection_pointing_at_loopback():
+    """菜单要出现，产品必须把这条记录当「内置执行器能直接用的连接」；它的地址必须过产品自己的地址合规（只许 https 或本机回环）。"""
+    sys.path.insert(0, str(ROOT / "src"))
+    from tavotto.engine import ai_providers
+
+    drv = _app_shot_driver()
+    rec = ai_providers._clean(drv.fake_connection(5090))
+    assert ai_providers.check_base_url(rec["base_url"]) is None
+    conn = ai_providers.builtin_conn(rec)
+    assert conn is not None and conn["base_url"].startswith("http://127.0.0.1:")
+
+
+def test_app_shot_dead_port_counts_whoever_connects_and_stays_silent():
+    import socket
+
+    drv = _app_shot_driver()
+    dead = drv.DeadPort()
+    try:
+        assert dead.connections() == 0
+        with socket.create_connection(("127.0.0.1", dead.port), timeout=5):
+            deadline = __import__("time").monotonic() + 5
+            while dead.connections() == 0 and __import__("time").monotonic() < deadline:
+                pass
+        assert dead.connections() == 1
+    finally:
+        dead.close()
+
+
+def test_app_shot_ranking_scenario_is_unavailable_when_the_commit_lacks_the_feature(tmp_path):
+    drv = _app_shot_driver()
+    sc = drv.SCENARIOS["data-ranking-dots"]
+    recipe = tmp_path / "src" / "tavotto" / "engine" / "ai_data_recipe.py"
+    assert "ranking_dots" in sc.requires(tmp_path)  # 没有文件：不可用，且写明缺什么
+    recipe.parent.mkdir(parents=True)
+    recipe.write_text("X = 1\n", encoding="utf-8")
+    assert "ranking_dots" in sc.requires(tmp_path)
+    recipe.write_text("RECIPES = ['ranking_dots']\n", encoding="utf-8")
+    assert sc.requires(tmp_path) is None
+    rep = drv.run_scenario(
+        sc, tmp_path / "no-feature", Path("unused"), tmp_path, tmp_path / "w", None
+    )
+    assert rep["status"] == "unavailable" and rep["shots"] == []
+
+
+def test_app_shot_closes_the_browser_when_the_debug_port_never_comes_up(tmp_path, monkeypatch):
+    drv = _app_shot_driver()
+    killed = []
+
+    class FakeProc:
+        def poll(self):
+            return None if not killed else 0
+
+        def terminate(self):
+            killed.append("terminate")
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            killed.append("kill")
+
+    monkeypatch.setattr(drv.subprocess, "Popen", lambda *a, **k: FakeProc())
+
+    class FakeD:
+        @staticmethod
+        def connect_cdp(port, timeout):
+            return None
+
+    with pytest.raises(drv.StepFailed):
+        drv.Shooter(drv.SCENARIOS["data-page"], 5089, Path("msedge.exe"), tmp_path, tmp_path, FakeD)
+    assert killed == ["terminate"]
+
+
+@pytest.mark.parametrize(
+    "scenarios,expect",
+    [
+        ([], "error"),
+        ([{"id": "a", "status": "captured", "shots": [{"name": "a-light.png"}]}], "passed"),
+        (
+            [
+                {"id": "a", "status": "captured", "shots": [{"name": "a-light.png"}]},
+                {"id": "b", "status": "unavailable", "reason": "没有这个功能", "shots": []},
+            ],
+            "skipped",
+        ),
+        (
+            [
+                {"id": "a", "status": "unavailable", "reason": "x", "shots": []},
+                {"id": "b", "status": "failed", "reason": "停在第 2 步", "shots": []},
+            ],
+            "failed",
+        ),
+        ([{"id": "a", "status": "captured", "shots": []}], "failed"),  # 说截到了却没有图
+        (
+            [{"id": "a", "status": "captured", "shots": [{"name": "gone.png"}]}],
+            "failed",
+        ),  # 图不在盘上
+    ],
+)
+def test_app_shot_result_only_passes_when_every_scenario_really_has_its_pngs(
+    tmp_path, scenarios, expect
+):
+    (tmp_path / "a-light.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 8)
+    assert A.app_shot_result(scenarios, tmp_path)[0] == expect
+
+
+def test_app_shot_result_rejects_a_file_that_is_not_a_png(tmp_path):
+    (tmp_path / "a-light.png").write_bytes(b"not a png")
+    rep = [{"id": "a", "status": "captured", "shots": [{"name": "a-light.png"}]}]
+    assert A.app_shot_result(rep, tmp_path)[0] == "failed"
+
+
+def _app_shot_lab(tmp_path, *, driver=True, dist=False):
+    lab = A.Lab(tmp_path)
+    if driver:
+        (lab.repo / A.APP_SHOT_DRIVER).parent.mkdir(parents=True, exist_ok=True)
+        (lab.repo / A.APP_SHOT_DRIVER).write_text("# driver", encoding="utf-8")
+    (lab.repo / "web").mkdir(parents=True, exist_ok=True)
+    (lab.repo / "web" / "package.json").write_text("{}", encoding="utf-8")
+    if dist:
+        (lab.repo / "web" / "dist").mkdir(parents=True)
+        (lab.repo / "web" / "dist" / "index.html").write_text("<html></html>")
+    (lab.runs / RUN / "evidence").mkdir(parents=True)
+    py = lab.venv_python()
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    return lab, lab.runs / RUN
+
+
+def test_app_shot_task_refuses_unknown_scenarios_and_missing_pieces(tmp_path, monkeypatch):
+    lab, run_dir = _app_shot_lab(tmp_path, driver=False)
+    assert A.run_app_shot_task(lab, run_dir, {}, "../x")["result"] == "error"
+    assert A.run_app_shot_task(lab, run_dir, {}, "all")["result"] == "not_run"  # 检出里没有驱动
+    lab, run_dir = _app_shot_lab(tmp_path / "b")
+    monkeypatch.setattr(A, "find_edge", lambda env: None)
+    assert A.run_app_shot_task(lab, run_dir, {}, "all")["result"] == "environment_unavailable"
+
+
+def test_app_shot_task_builds_the_frontend_only_when_dist_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(A, "find_edge", lambda env: tmp_path / "msedge.exe")
+    calls: list[list[str]] = []
+
+    def fake(argv, cwd, env, prefix, timeout, stdin_data=None):
+        calls.append(argv)
+        if "build" in argv:
+            (cwd / "dist").mkdir(exist_ok=True)
+            (cwd / "dist" / "index.html").write_text("<html></html>")
+        if any(a.endswith("app_shot.py") for a in argv):
+            out = Path(argv[argv.index("--out") + 1])
+            (out / "data-page-light.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 8)
+            Path(f"{prefix}.stdout.log").write_text(
+                json.dumps(
+                    {
+                        "scenarios": [
+                            {
+                                "id": "data-page",
+                                "status": "captured",
+                                "shots": [{"name": "data-page-light.png", "sha256": "0"}],
+                            }
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            work = Path(argv[argv.index("--work") + 1])
+            (work / "project").mkdir(parents=True)
+            (work / "project" / "x.csv").write_text("a\n")
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake)
+    lab, run_dir = _app_shot_lab(tmp_path / "a")
+    rep = A.run_app_shot_task(lab, run_dir, {}, "data-page")
+    assert rep["result"] == "passed" and rep["shots"] == ["data-page-light.png"]
+    kinds = [a for argv in calls for a in argv if a in ("install", "exec")]
+    assert kinds == ["install", "exec"]
+    install = calls[0]
+    assert "--frozen-lockfile" in install and install[install.index("--store-dir") + 1].startswith(
+        str(lab.cache)
+    )
+    assert not (run_dir / "work" / "app-shot").exists()  # 一次性工作目录用完即删
+    driver_argv = calls[-1]
+    assert driver_argv[driver_argv.index("--scenario") + 1] == "data-page"
+    assert driver_argv[driver_argv.index("--repo") + 1] == str(lab.repo)
+
+    calls.clear()
+    lab, run_dir = _app_shot_lab(tmp_path / "b", dist=True)
+    assert A.run_app_shot_task(lab, run_dir, {}, "data-page")["result"] == "passed"
+    assert [
+        a for argv in calls for a in argv if a in ("install", "exec")
+    ] == []  # 已有 dist：不重建
+
+
+def test_app_shot_task_failure_modes_are_not_passed(tmp_path, monkeypatch):
+    monkeypatch.setattr(A, "find_edge", lambda env: tmp_path / "msedge.exe")
+    state = {"install": 0, "build": 0, "driver": {"exit_code": 0, "timed_out": False}}
+
+    def fake(argv, cwd, env, prefix, timeout, stdin_data=None):
+        if "install" in argv:
+            return {"exit_code": state["install"], "timed_out": False, "duration_s": 0.1}
+        if "exec" in argv:
+            return {"exit_code": state["build"], "timed_out": False, "duration_s": 0.1}
+        return {**state["driver"], "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake)
+    lab, run_dir = _app_shot_lab(tmp_path / "a")
+    state["install"] = 1
+    assert A.run_app_shot_task(lab, run_dir, {}, "all")["result"] == "environment_unavailable"
+    state["install"], state["build"] = 0, 1
+    assert A.run_app_shot_task(lab, run_dir, {}, "all")["result"] == "failed"  # 构建没产出 dist
+    lab, run_dir = _app_shot_lab(tmp_path / "b", dist=True)
+    state["driver"] = {"exit_code": 1, "timed_out": False}
+    assert A.run_app_shot_task(lab, run_dir, {}, "all")["result"] == "error"
+    state["driver"] = {"exit_code": 0, "timed_out": False}  # 驱动退出 0 但没有任何报告
+    assert A.run_app_shot_task(lab, run_dir, {}, "all")["result"] == "error"
+
+
 # --------------------------------------------------------------------------- convert-live（转换真模型复现）
 def test_convert_live_is_registered_as_a_closed_set_task_needing_the_secret():
     t = A.TASKS["convert-live"]

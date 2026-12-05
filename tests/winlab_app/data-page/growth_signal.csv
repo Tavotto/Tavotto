@@ -1,0 +1,17 @@
+time_h,group,signal
+0,Control,0.10
+0,Treated,0.12
+2,Control,0.22
+2,Treated,0.35
+4,Control,0.35
+4,Treated,0.62
+6,Control,0.51
+6,Treated,0.95
+8,Control,0.62
+8,Treated,1.31
+12,Control,0.74
+12,Treated,1.52
+18,Control,0.81
+18,Treated,1.70
+24,Control,0.88
+24,Treated,1.78
