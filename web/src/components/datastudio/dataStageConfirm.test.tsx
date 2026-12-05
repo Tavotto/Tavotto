@@ -97,7 +97,7 @@ describe('CandidateStage：一张主图 + 一排切换', () => {
     }
     const bar = candidatesFromResponse([item('b', 'bar_error', { error: 'sem' })], 'pa')
     await mount(<Harness items={bar} thumbs={allReady(bar)} />)
-    expect(q('[data-candidate-why]')!.textContent).toBe('各组均值一目了然，误差线是标准误；个别点会藏在柱里。')
+    expect(q('[data-candidate-why]')!.textContent).toBe('各组均值一目了然，误差棒是标准误；个别点会藏在柱里。')
   })
 
   it('切换排永远一行：候选多了（合画最多 8 张）在这一排里横向滚动，不换行、不把区域撑高', async () => {
@@ -268,15 +268,15 @@ describe('DataPanel：需要你确认', () => {
     useDataFigureStore.getState().clear()
   })
 
-  it('选中的候选带 error 且没确认：小标题「需要你确认」+ 一行「误差线」，值显示当前（标准差）；没有待确认项时没有小标题', async () => {
+  it('选中的候选带 error 且没确认：小标题「需要你确认」+ 一行「误差棒」，值显示当前（标准差）；没有待确认项时没有小标题', async () => {
     seed()
     await mountPanel()
     expect(q('[data-data-confirm-title]')!.textContent).toBe('需要你确认')
     const row = q('[data-data-confirm] [data-data-role="error"]')!
-    expect(row.textContent).toContain('误差线')
+    expect(row.textContent).toContain('误差棒')
     expect(row.textContent).toContain('标准差 (SD)')
     expect(q('[data-data-confirm] [data-data-role="design"]')).toBeNull()
-    // 预览切到没有误差线的那一张：不再需要确认
+    // 预览切到没有误差棒的那一张：不再需要确认
     act(() => useDataFigureStore.setState({ previewKey: candidateIdentity(useDataFigureStore.getState().candidates[1]!) }))
     expect(q('[data-data-confirm-title]')).toBeNull()
     expect(q('[data-data-role="error"]')).toBeNull()
