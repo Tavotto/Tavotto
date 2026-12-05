@@ -174,7 +174,9 @@ def test_production_not_live_and_no_dev_endpoint_means_no_network_and_no_connect
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("TAVOTTO_CONFIG_DIR", str(tmp_path / "cfg"))
     monkeypatch.setattr(diagsend, "_send", _boom)
-    monkeypatch.setattr(hosted_ai, "PRODUCTION_LIVE", False)  # 开关关着时：入口不出现、零网络（开关本身随 1.0 已打开）
+    monkeypatch.setattr(
+        hosted_ai, "PRODUCTION_LIVE", False
+    )  # 开关关着时：入口不出现、零网络（开关本身随 1.0 已打开）
     assert hosted_ai.resolve_target() is None
     assert hosted_ai.available() is False
     assert hosted_ai.virtual_record() is None
