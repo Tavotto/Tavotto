@@ -79,10 +79,10 @@ export function TabList({
       // tablist 只有 230 可用——两段 12 刚好 229；原语打磨那轮改成 16（两家参照都没量到这一格）多出的 8px 恰好撑破 7px
       className={cn(
         variant === 'segmented'
-          ? // 列宽按字（minmax(0,auto)）：放得下时各格 = 自己的字 + 均分余量（中文几格字数相近，看上去仍等宽）；
+          ? // 列宽按字（minmax(2.5rem,auto)，最窄 40px 免得「AI」这种短字的格太小不好点）：放得下时各格 = 自己的字 + 均分余量（中文几格字数相近，看上去仍等宽）；
             // 放不下时先让短的格停在自己的字宽，余量给长的（英文五个页签等宽时「Properties」「Assistant」被截，
             // 2026-12-05 维护者反馈）。仍不撑开槽，实在放不下的字在格内省略号截断；外槽 md 8 = 内滑块 sm 6 + 内边距 2
-            'relative grid h-7 auto-cols-[minmax(0,auto)] grid-flow-col items-stretch rounded-md bg-surface-hover p-0.5'
+            'relative grid h-7 auto-cols-[minmax(2.5rem,auto)] grid-flow-col items-stretch rounded-md bg-surface-hover p-0.5'
           : 'relative flex h-full items-center gap-3',
         className,
       )}
