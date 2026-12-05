@@ -47,6 +47,10 @@
 
 `docs/privacy.md`「External review links › Where it is stored」改为按界面语言写明两处存放地——**随打开 `GLOBAL_LIVE` 的那个 PR 一起合入**（开关关着时海外线路不存在，提前写会误导；措辞维护者过目后才合入）。上传内容、保留期、停止即删、逃生口 `TAVOTTO_NO_REVIEW_SHARE=1` 全部不变；`global` 线路的数据存放在 Cloudflare（美国公司，数据可能存放在用户所在国家 / 地区以外）。
 
+维护者 2026-12-05 已批准的原文（打开开关的 PR 逐字替换 `docs/privacy.md` 的「Where it is stored」条，并在「Daily limit」条写明「on each of the two services」）：
+
+> **Where it is stored.** This depends on the language of the Tavotto interface when you create the link. With the Chinese interface, the link is stored on a service operated by the Tavotto maintainers on Tencent Cloud CloudBase (mainland China), reached at `review.tavotto.cn`. With any other interface language, it is stored on a service operated by the Tavotto maintainers on Cloudflare (Cloudflare, Inc. is a US company; the data may be kept in data centres outside your country or region), reached at `review.tavotto.com`. A link always stays on the service where it was created: updates, comments and *Stop sharing* go to that service even if you change the interface language later. No other host is contacted for this feature (with Pro, see *Pro daily limit* below).
+
 ## 实施顺序
 
 1. infra #96：审阅网页英文版（两边共用）。CloudBase 静态页部署经维护者当面批准。
