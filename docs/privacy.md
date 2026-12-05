@@ -281,15 +281,7 @@ before using it with sensitive material.
 
 ## Tavotto Agent
 
-**Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog,
-your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account.
-What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job,
-including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps,
-for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code.
-Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device;
-the rest of that task uses a one-time pass that expires after 30 minutes of inactivity.
-DeepSeek's own privacy terms apply to what it receives. If you use your own API key or a subscription sign-in instead,
-nothing goes through Tavotto's relay.
+**Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog, your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account. What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job, including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps, for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code; how much of your AI allowance you have used, per day and in total, is kept with your license record for as long as the license exists. Like our other servers, the relay's web server keeps an access log for 30 days (time, IP address shortened to its first three parts, path, status code, size and duration; no request contents). Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device; the rest of that task uses a pass that expires when the task ends or after 30 minutes of inactivity. DeepSeek's own privacy terms apply to what it receives. If you use your own API key or a subscription sign-in instead, nothing goes through Tavotto's relay.
 
 ## Optional anonymous usage statistics
 

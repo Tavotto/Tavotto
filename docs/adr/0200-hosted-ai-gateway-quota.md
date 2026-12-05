@@ -219,17 +219,9 @@ Haiku 5.5 约 $0.0007、gpt-5-mini 约 $0.0024、gpt-5 约 $0.012、Sonnet 5.5 �
   授权号的哈希、任务类型、上游模型、token 数、成本、耗时、结果码。保留 90 天。
 - 用自带 key 时一个字节都不经过我们。
 - `docs/privacy.md` 新增「Tavotto Agent」一节（维护者 2026-11-21 定名），并改掉「Optional AI assistant」里「Tavotto never relays these requests through its own servers」这句
-  （改成「除了 Tavotto Agent，……」）。草稿如下，维护者 2026-11-21 认可，随网关上线的 PR 写进 privacy.md：
+  （改成「除了 Tavotto Agent，……」）。草稿如下，维护者 2026-11-21 认可、**2026-12-05 批准修订（补访问日志、台账、通行证措辞）**，随网关上线的 PR 写进 privacy.md：
 
-  > **Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog,
-  > your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account.
-  > What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job,
-  > including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps,
-  > for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code.
-  > Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device;
-  > the rest of that task uses a one-time pass that expires after 30 minutes of inactivity.
-  > DeepSeek's own privacy terms apply to what it receives. If you use your own API key or a subscription sign-in instead,
-  > nothing goes through Tavotto's relay.
+  > **Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog, your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account. What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job, including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps, for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code; how much of your AI allowance you have used, per day and in total, is kept with your license record for as long as the license exists. Like our other servers, the relay's web server keeps an access log for 30 days (time, IP address shortened to its first three parts, path, status code, size and duration; no request contents). Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device; the rest of that task uses a pass that expires when the task ends or after 30 minutes of inactivity. DeepSeek's own privacy terms apply to what it receives. If you use your own API key or a subscription sign-in instead, nothing goes through Tavotto's relay.
 
 ### 十、部署：网关放在边缘节点 tavotto-dl，账本留在 CloudBase
 
