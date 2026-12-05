@@ -1764,7 +1764,12 @@ def _check_group_keep(ans: dict, values: adf.DataSummary) -> None:
             col = x
         elif len(values.labels) == 1:
             col = next(iter(values.labels))
-        if not isinstance(col, str) or col not in values.labels:
+        if (
+            not isinstance(col, str)
+            or col not in values.labels
+            or len(ans["group_keep"])
+            < adf.MIN_RANK_KEEP  # 排序至少要 2 个名字：1 个不会被悄悄换成别的图，如实回 400
+        ):
             raise ProposeError("propose_input_invalid", "group_keep")
     at = values.columns.index(col)
     present = {r[at].strip() for r in values.rows}

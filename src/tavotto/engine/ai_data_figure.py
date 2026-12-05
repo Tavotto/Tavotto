@@ -326,6 +326,8 @@ MAX_KEEP_NAME = 40
 #: 只画数值最高的几个：缺省 `RANK_DEFAULT_SHOWN` 个、用户最多可加到 `MAX_RANK_KEEP` 个（= `ai_data_recipe.MAX_RANKING_ITEMS`，那边有断言）；名字最多 `MAX_MANY_LEVELS` 个，
 #: 再多不出图（`rank_too_many_labels`）。水平名可以比分组的长：右栏一行放得下 `MAX_RANK_NAME` 个字符的名字，来源注释不收这类配方的水平清单（见 `ai_data_template._source_comment`）。
 MAX_RANK_KEEP = 30
+#: 排序要有可比的两个：至少选 2 个名字（`_one_row_per_cell` 要求至少两行可画，那条护栏不放松；所以「至少 2 个」是选择本身的规则——界面不让勾到 2 个以下、后端对少于 2 个的 `group_keep` 回 `propose_input_invalid`）
+MIN_RANK_KEEP = 2
 RANK_DEFAULT_SHOWN = 20
 MAX_RANK_NAME = 60
 

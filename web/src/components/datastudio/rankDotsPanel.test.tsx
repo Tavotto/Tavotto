@@ -172,6 +172,52 @@ describe('右栏「显示」一行（横向排序点图）', () => {
   })
 })
 
+describe('排序至少保留 2 个、换了横轴清掉选择', () => {
+  it('只剩 2 个：这两项取消不了（aria-disabled）；3 个时取消一个后剩下两项被钉住；分组子集仍是 1 个', async () => {
+    propose.mockResolvedValue(okResp(rank(['P0', 'P1'], 'chosen')))
+    seed(rank(['P0', 'P1', 'P2'], 'chosen'))
+    await mount(<DataPanel />)
+    await open()
+    expect(one('[data-multi-option="P0"]').getAttribute('aria-disabled')).toBeNull()
+    await click('P2')
+    expect(on()).toEqual(['P0', 'P1'])
+    for (const n of ['P0', 'P1']) expect(one(`[data-multi-option="${n}"]`).getAttribute('aria-disabled')).toBe('true')
+    await click('P0')
+    expect(on()).toEqual(['P0', 'P1']) // 取消不了
+    await esc()
+    await act(async () => root.unmount())
+    host.remove()
+    seed(subset(['S0', 'S1']), { group: 'species' }, { ...noRoles, group: 'species', options: { x: [], y: ['value'], group: ['species'] } })
+    await mount(<DataPanel />)
+    await open()
+    expect(one('[data-multi-option="P0"]').getAttribute('aria-disabled')).toBeNull() // 分组子集：2 个时还能取消到 1 个
+  })
+
+  it('选过名字之后在横轴下拉里换了列：请求里不再带 group_keep（后端对不属于名字列的 group_keep 回 400）；换回来不恢复旧选择', async () => {
+    seed(rank(names(5), 'chosen'), { group_keep: names(5) }, { ...noRoles, options: { x: ['slot'], y: ['value'], group: [] } })
+    propose.mockResolvedValue({ kind: 'nothing', reasons: [], dropped: [] } as unknown as AiDataProposeResponse)
+    await mount(<DataPanel />)
+    await act(async () => useDataFigureStore.getState().setRole('x', 'slot'))
+    await flush()
+    expect(propose).toHaveBeenCalledTimes(1)
+    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'slot' })
+    expect('group_keep' in useDataFigureStore.getState().answers).toBe(false)
+    useDataFigureStore.setState({ groupLevels: rank(names(5), 'chosen') })
+    await act(async () => useDataFigureStore.getState().setRole('x', 'none'))
+    await flush()
+    expect(propose.mock.calls[1]![0].answers).toEqual({ x: 'none' })
+  })
+
+  it('换纵轴不动名字列：选择保留', async () => {
+    seed(rank(names(5), 'chosen'), { group_keep: names(5) }, { ...noRoles, options: { x: [], y: ['value', 'v2'], group: [] } })
+    propose.mockResolvedValue(okResp(rank(names(5), 'chosen')))
+    await mount(<DataPanel />)
+    await act(async () => useDataFigureStore.getState().setRole('y', 'v2'))
+    await flush()
+    expect(propose.mock.calls[0]![0].answers).toMatchObject({ y: 'v2', group_keep: names(5) })
+  })
+})
+
 describe('数值列那一行的标签', () => {
   const two = () =>
     useDataFigureStore.setState({

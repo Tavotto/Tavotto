@@ -1057,7 +1057,8 @@ def keep_problems(recipe: FigureRecipe, s: adf.DataSummary) -> list[Problem]:
         recipe.family == "comparison" and recipe.keep_column == recipe.x
     ):
         return bad("role")
-    if not 1 <= len(recipe.keep_levels) <= (adf.MAX_RANK_KEEP if ranked_h else adf.MAX_KEEP_LEVELS):
+    lo, hi = (adf.MIN_RANK_KEEP, adf.MAX_RANK_KEEP) if ranked_h else (1, adf.MAX_KEEP_LEVELS)
+    if not lo <= len(recipe.keep_levels) <= hi:
         return bad("count")
     if len(set(recipe.keep_levels)) != len(recipe.keep_levels):
         return bad("duplicate")
@@ -3357,7 +3358,7 @@ def default_candidates(
         known = {d["name"]: d for d in rank_stats}
         if (
             isinstance(chosen_rank, list)
-            and 1 <= len(chosen_rank) <= adf.MAX_RANK_KEEP
+            and adf.MIN_RANK_KEEP <= len(chosen_rank) <= adf.MAX_RANK_KEEP
             and len(set(chosen_rank)) == len(chosen_rank)
             and all(isinstance(v, str) and known.get(v, {}).get("selectable") for v in chosen_rank)
         ):

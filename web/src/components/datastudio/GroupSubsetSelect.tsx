@@ -53,7 +53,9 @@ export function GroupSubsetSelect({ disabled }: { disabled?: boolean }) {
       ariaLabel={t(`${p}label`)}
       searchLabel={t(`${p}filter`)}
       emptyLabel={t(`${p}noMatch`)}
-      minTitle={t(`${p}keepOne`)}
+      // 排序要有可比的两个：横向排序点图至少保留 2 个（没有现成的「至少 2 个」文案，置灰项不带说明）；分组子集仍是至少 1 个、说明「至少保留 1 个」
+      min={gl.rank ? 2 : 1}
+      minTitle={gl.rank ? undefined : t(`${p}keepOne`)}
       note={t(`${p}max`, { max: gl.max_shown })}
       resetLabel={t(`${p}reset`)}
       disabled={disabled}

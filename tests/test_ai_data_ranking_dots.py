@@ -194,6 +194,40 @@ def test_picking_up_to_30_names_redraws_with_exactly_those_names(tmp_path):
     assert _dots(out)["facts"]["drawn"] == 30
 
 
+def test_two_picked_names_draw_and_one_is_refused_with_a_definite_code(tmp_path):
+    """排序至少要 2 个名字（`adf.MIN_RANK_KEEP`；`_one_row_per_cell` 的「至少两行」护栏不放松）：选 2 个能画；绕过界面直接发 1 个 = `propose_input_invalid`
+    （detail 是 `group_keep`），点没点名横轴都一样，不会悄悄退回整份数据的分布图，也不是「什么图都没有」。"""
+    rows = _rows(_names(97))
+    f = _table(tmp_path, "min2", ["name", "value"], rows)
+    names = [r[0] for r in rows]
+    two = _run(f, {"group_keep": names[-2:]})
+    assert two["kind"] == "candidates" and _shapes(two)[0] == ("ranking_dots", "name")
+    assert two["group_levels"]["shown"] == 2 and _dots(two)["facts"]["drawn"] == 2
+    for answers in ({"group_keep": names[:1]}, {"x": "name", "group_keep": names[:1]}):
+        with pytest.raises(P.ProposeError) as e:
+            _run(f, answers)
+        assert e.value.code == "propose_input_invalid" and str(e.value).endswith(": group_keep")
+
+
+def test_counter_proof_min_two_without_the_rule_one_name_falls_back_to_the_whole_data(
+    tmp_path, monkeypatch
+):
+    """反证：把最少个数撤回 1，1 个名字通过选择、却在配方校验里以 `column_type_mismatch` 被剔除——没点名横轴时悄悄退回整份数据的分布图（Codex P2-1 的现象）。"""
+    rows = _rows(_names(97))
+    f = _table(tmp_path, "min1", ["name", "value"], rows)
+    monkeypatch.setattr(adf, "MIN_RANK_KEEP", 1)
+    out = _run(f, {"group_keep": [rows[-1][0]]})
+    assert "ranking_dots" not in [c for c, _ in _shapes(out)]  # 撤回后：画不出这张图
+
+
+def test_a_recipe_with_one_kept_name_is_refused_by_the_recipe_check_too(tmp_path):
+    prof, values = _entry(tmp_path)
+    rec = _rec(prof, keep_column="name", keep_levels=(values.rows[0][0],))
+    assert ("group_keep_invalid", "count") in _codes(
+        R.validate_recipe(prof, rec, confirmed=R.Confirmed(), values=values)
+    )
+
+
 def test_more_than_30_picked_names_are_refused_and_so_are_unknown_ones(tmp_path):
     rows = _rows(_names(97))
     f = _table(tmp_path, "p31", ["name", "value"], rows)
