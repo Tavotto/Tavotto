@@ -34,6 +34,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from . import hosted_ai
 from .agent_runner.wires import Msg, RunnerFailure, Usage, post_json
 
 #: 失败的闭集原因。调用方只按这些码决定「退回规则结果」，不展示给用户。
@@ -125,7 +126,10 @@ def map_failure(exc: RunnerFailure) -> tuple[str, str]:
     if reason == "quota":
         return "quota", detail
     if reason == "budget":
-        if detail == "requests":
+        if detail in (
+            "requests",
+            "tokens",
+        ):  # tokens = 内置 AI 网关说这个任务花到上限了（`loop.classify_status`）
             return "over_budget", detail
         return "timeout", detail or "time"
     if reason == "network" and _TIMEOUT_MARK in detail.lower():
@@ -190,13 +194,19 @@ def resolve_connection(
         # 用户在输入框选的那一条（连接 id + 型号）：只认它，不顺延到别的连接
         if conn_id in ai_connections.SUBSCRIPTIONS:
             return find_cli_connection(cached_only=False, conn_id=conn_id, model=model)
-        rec = ai_providers.get(conn_id)
+        rec = ai_providers.lookup(conn_id)  # `lookup`：选的是「Tavotto Agent」虚拟连接时也认
         if rec is None:
             return None, "no_connection", "connection_not_found"
         conn = ai_providers.builtin_conn(rec, model)
         if conn is None:
             return None, "unsupported_connection", "not_builtin_usable"
     else:
+        # 「Tavotto Agent」（内置 AI）可用时排第一（维护者 2026-11-21）：拿到的是还没开任务的占位（`hosted_ai.needs_task`），真发请求前由 `_call`
+        # 开任务；开不成时 `_call` 静默退到下面那条自己的 Key
+        virtual = hosted_ai.virtual_record()
+        hosted = ai_providers.builtin_conn(virtual) if virtual is not None else None
+        if hosted is not None:
+            return hosted, "", ""
         conn = ai_connections.first_key_connection(refresh=False)
     if conn is None:
         return find_cli_connection(cached_only=False)
@@ -214,6 +224,16 @@ def resolve_connection(
             if fresh is not None:
                 conn = fresh
     return conn, "", ""
+
+
+def fallback_connection(include_cli: bool = False) -> dict | None:
+    """内置 AI 开不成任务时的退路：自己的 Key 连接（不联网刷新）；`include_cli` 再退到订阅登录（CLI，只用缓存的探测结论）；没有 = None。"""
+    from . import ai_connections
+
+    own = ai_connections.first_key_connection(refresh=False)
+    if own is None and include_cli:
+        own = find_cli_connection(cached_only=True)[0]
+    return own
 
 
 def _effort_kwargs(conn: dict, effort: str | None) -> dict:
@@ -247,7 +267,9 @@ def _effort_kwargs(conn: dict, effort: str | None) -> dict:
 
 
 def _cost(conn: dict, usage: Usage, reported: bool) -> float | None:
-    if not reported:
+    if not reported or conn.get(
+        "hosted"
+    ):  # 内置 AI 的成本是网关按人民币结算的（执行追踪另记），这里的美元估算不适用
         return None
     from . import ai_pricing
 
@@ -565,6 +587,79 @@ def _call(
         return _call_cli(
             system, user, validate, limits, conn, t0, max_requests, effort, runner, schema
         )
+    if not hosted_ai.needs_task(conn):
+        return _call_with_conn(
+            system, user, validate, limits, conn, post, t0, max_requests, effort, auto_small, images
+        )
+    # Tavotto Agent（内置 AI）：先开一个任务（联网一次），用它的通行证与网关下发的上限发请求，结束（任何结局）就关。
+    # 开不成 = 安静的失败结局（调用方本来就静默退回规则结果），不抛、不卡
+    lease = hosted_ai.lease("data_roles")
+    if not lease.ok:
+        # 带参考图的请求不退到订阅命令行：CLI 一路带不了图，调用方却已按「图送出去了」报告（Codex #2103 P2）；
+        # 没有自己的 Key 就照开任务失败的结局收场，调用方据此给「没看到参考图」
+        own = fallback_connection(include_cli=not images)
+        if own is not None:  # 静默退到自己的 Key / 订阅登录
+            if is_cli_conn(own):
+                return _call_cli(
+                    system, user, validate, limits, own, t0, max_requests, effort, runner, schema
+                )
+            return _call_with_conn(
+                system,
+                user,
+                validate,
+                limits,
+                own,
+                post,
+                t0,
+                max_requests,
+                effort,
+                auto_small,
+                images,
+            )
+        return StructuredResult(
+            False,
+            reason=hosted_ai.structured_reason(lease.error),
+            detail=lease.error.code if lease.error else "network",
+            elapsed_ms=_ms(t0),
+        )
+    try:
+        granted = lease.conn()
+        if granted is None:
+            return StructuredResult(
+                False, reason="transport", detail="internal", elapsed_ms=_ms(t0)
+            )
+        return _call_with_conn(
+            system,
+            user,
+            validate,
+            limits,
+            granted,
+            post,
+            t0,
+            max_requests,
+            effort,
+            auto_small,
+            images,
+        )
+    finally:
+        lease.close()
+
+
+def _call_with_conn(
+    system: str,
+    user: str,
+    validate: Callable[[dict], dict],
+    limits: Limits,
+    conn: dict,
+    post: Callable | None,
+    t0: float,
+    max_requests: int | None,
+    effort: str | None = None,
+    auto_small: bool = False,
+    images: list | None = None,
+) -> StructuredResult:
+    from dataclasses import replace
+
     from . import ai_providers, fixsession
 
     if ai_providers.is_siwc_conn(conn) and not conn.get("api_key"):
@@ -587,6 +682,15 @@ def _call(
                 False, reason="no_connection", detail="token_unavailable", elapsed_ms=_ms(t0)
             )
         conn = {**conn, "api_key": token}
+
+    lim = conn.get("limits")
+    if lim:  # 内置 AI 任务（网关下发的上限，比默认紧）：输出长度与请求数取小，网关那边同样会卡一遍
+        limits = replace(
+            limits, max_output_tokens=min(limits.max_output_tokens, lim["max_output_tokens"])
+        )
+        max_requests = (
+            lim["max_turns"] if max_requests is None else min(max_requests, lim["max_turns"])
+        )
 
     sent = [
         0

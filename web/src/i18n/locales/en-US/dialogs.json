@@ -2237,7 +2237,9 @@
         "hintCodingPlan": "Use your Coding Plan key",
         "hintAccount": "Sign in with your {{name}} account",
         "hintChatgpt": "Sign in with your ChatGPT subscription",
-        "hintClaude": "Sign in with your Claude subscription"
+        "hintClaude": "Sign in with your Claude subscription",
+        "hosted": "Built in",
+        "hintHosted": "For Pro members"
       },
       "back": "Back",
       "savedRefreshFailed": "Saved, but the status couldn’t be refreshed.",
@@ -2264,6 +2266,8 @@
         "enable": "Turn on",
         "installingPct": "Installing… {{pct}}%"
       },
+      "hostedUse": "Use",
+      "hostedInUse": "In use",
       "siwc": {
         "continue": "Continue with ChatGPT",
         "cancel": "Cancel",

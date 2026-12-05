@@ -71,8 +71,16 @@ export function methodName(m: AiVendorMethod): string {
       return cx('method.account')
     case 'method.chatgptPlan':
       return cx('method.subscription')
+    case 'method.hosted':
+      return cx('method.hosted')
   }
-  return m.kind === 'key' ? cx('method.apiKey') : m.kind === 'login' || m.kind === 'siwc' ? cx('method.subscription') : cx('method.account')
+  return m.kind === 'key'
+    ? cx('method.apiKey')
+    : m.kind === 'login' || m.kind === 'siwc'
+      ? cx('method.subscription')
+      : m.kind === 'hosted'
+        ? cx('method.hosted')
+        : cx('method.account')
 }
 
 /**
@@ -86,6 +94,7 @@ export function methodHint(v: AiVendor, m: AiVendorMethod): string {
     if (m.label_key === 'method.codingPlan') return cx('method.hintCodingPlan')
     return cx('method.hintKey', { name })
   }
+  if (m.kind === 'hosted') return cx('method.hintHosted')
   if (m.kind === 'oauth') return cx('method.hintAccount', { name })
   if (m.kind === 'siwc') return cx('method.hintChatgpt')
   if (m.agent === 'codex') return cx('method.hintChatgpt')
