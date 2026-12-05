@@ -4796,3 +4796,353 @@ def test_fix_compat_report_has_compact_per_item_breakdown_with_controls(tmp_path
         },
     }
     assert "SECRET-TEXT" not in json.dumps(rep)
+
+
+# --------------------------------------------------------------------------- hosted-smoke（内置 AI 真跑，ADR 0200）
+def _load_hosted_smoke():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("hosted_smoke_script", WINLAB / "hosted_smoke.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_hosted_smoke_modes_are_a_closed_set_and_direct_only():
+    t = A.TASKS["hosted-smoke"]
+    assert t.modes == ("keygen", "run") and t.networks == ("direct",)
+    assert not t.accepts_package and not t.accepts_tests and not t.needs_model_conf
+    assert A.validate_test_args(t, [], None, "direct", None, None, "keygen") is None
+    assert A.validate_test_args(t, [], None, "direct", None, None, "run") is None
+    assert "does not accept --mode" in A.validate_test_args(
+        t, [], None, "direct", None, None, "rm -rf"
+    )
+    assert "network" in A.validate_test_args(t, [], None, "trojan", None, None, "run")
+    assert "--package" in A.validate_test_args(t, [], None, "direct", "x.exe", None, "run")
+    # 不收模型凭据：Mac 端不读 key 文件、Lab 不读 stdin
+    assert not A.wants_model_conf(t, "run")
+
+
+def test_hosted_smoke_state_is_not_under_secrets(tmp_path):
+    # secrets\ 只有 SYSTEM / Administrators 能读，tavotto-lab 读不到
+    lab = A.Lab(tmp_path)
+    assert A.hosted_smoke_state(lab).parent == lab.state
+
+
+def test_hosted_smoke_task_passes_through_the_driver_result(tmp_path, monkeypatch):
+    lab = A.Lab(tmp_path)
+    py = lab.venv_python()
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")
+    run_dir = tmp_path / "run"
+    (run_dir / "evidence").mkdir(parents=True)
+    seen = {}
+
+    def fake(argv, cwd, env, prefix, timeout, stdin_data=None):
+        seen["argv"] = argv
+        out = Path(argv[argv.index("--out") + 1])
+        out.write_text(
+            json.dumps({"result": "passed", "checks": [{"check": "keygen", "result": "passed"}]}),
+            encoding="utf-8",
+        )
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake)
+    got = A.run_hosted_smoke_task(lab, run_dir, {}, "keygen")
+    assert got["result"] == "passed" and got["summary"] == "keygen=passed"
+    argv = seen["argv"]
+    assert argv[argv.index("--mode") + 1] == "keygen"
+    assert argv[argv.index("--state") + 1] == str(A.hosted_smoke_state(lab))
+    assert A.run_hosted_smoke_task(lab, run_dir, {}, "x; calc")["result"] == "error"
+
+
+def test_hosted_smoke_task_without_venv_or_result(tmp_path, monkeypatch):
+    lab = A.Lab(tmp_path)
+    assert A.run_hosted_smoke_task(lab, tmp_path / "r", {}, "run")["result"] == (
+        "environment_unavailable"
+    )
+    py = lab.venv_python()
+    py.parent.mkdir(parents=True)
+    py.write_bytes(b"")
+    run_dir = tmp_path / "run"
+    (run_dir / "evidence").mkdir(parents=True)
+    monkeypatch.setattr(
+        A, "_run_logged", lambda *a, **k: {"exit_code": 1, "timed_out": True, "duration_s": 1.0}
+    )
+    got = A.run_hosted_smoke_task(lab, run_dir, {}, "run")
+    assert got["result"] == "error" and "timed out" in got["summary"]
+
+
+def test_hosted_smoke_keygen_returns_only_the_public_half(tmp_path):
+    """真跑 keygen 子进程：种子字节与它的 base64 / hex 都不得出现在结果或输出里；二次运行复用同一把。"""
+    import base64
+    import hashlib
+    import subprocess
+
+    pytest.importorskip("nacl")
+    state, out = tmp_path / "state", tmp_path / "out.json"
+
+    def run():
+        proc = subprocess.run(
+            [
+                sys.executable,
+                str(WINLAB / "hosted_smoke.py"),
+                "--mode",
+                "keygen",
+                "--state",
+                str(state),
+                "--work",
+                str(tmp_path / "work"),
+                "--out",
+                str(out),
+            ],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=120,
+        )
+        return json.loads(out.read_text(encoding="utf-8")), proc.stdout + proc.stderr
+
+    first, noise = run()
+    seed = (state / "license" / "device.key").read_bytes()
+    assert first["result"] == "passed" and len(seed) == 32
+    pub = base64.b64decode(first["device_pub"])
+    assert len(pub) == 32 and first["device_pub_sha256"] == hashlib.sha256(pub).hexdigest()
+    text = out.read_text(encoding="utf-8") + noise
+    for leak in (
+        seed.hex(),
+        base64.b64encode(seed).decode(),
+        base64.urlsafe_b64encode(seed).decode(),
+    ):
+        assert leak not in text
+    assert first["checks"][0]["reused"] is False
+    second, _ = run()
+    assert second["device_pub"] == first["device_pub"] and second["checks"][0]["reused"] is True
+
+
+def test_hosted_smoke_run_without_a_seed_is_environment_unavailable(tmp_path):
+    hs = _load_hosted_smoke()
+    got = hs.run_hosted(tmp_path / "state", tmp_path / "work")
+    assert got["result"] == "environment_unavailable" and got["steps"] == []
+    assert not (tmp_path / "work" / "data").exists()
+
+
+def test_hosted_smoke_recorder_caps_spend_and_keeps_only_numbers():
+    hs = _load_hosted_smoke()
+    import types
+    import urllib.request
+
+    def real(req, timeout, limit=None):
+        return types.SimpleNamespace(
+            status=200,
+            body=b'{"content":[{"type":"text","text":"SECRET-REPLY"}]}',
+            headers={
+                "x-tavotto-charged": "1234",
+                "x-tavotto-task-spent": "evil <script>",
+                "x-tavotto-remaining": "0.5",
+                "set-cookie": "sid=SECRET-COOKIE",
+            },
+        )
+
+    rec = hs._Recorder(real)
+    req = urllib.request.Request("https://ai.tavotto.cn/v1/messages?tok=SECRET-Q", data=b"BODY")
+    rec(req, 5)
+    rec(req, 5)
+    step = rec.steps[0]
+    assert step["step"] == "message" and step["status"] == 200
+    assert step["cost"] == {"x-tavotto-charged": "1234", "x-tavotto-remaining": "0.5"}
+    assert "SECRET" not in json.dumps(rec.steps) and "BODY" not in json.dumps(rec.steps)
+    with pytest.raises(hs._Budget):  # 第三个请求：本进程直接拒发
+        rec(req, 5)
+    task_req = urllib.request.Request("https://ai.tavotto.cn/v1/task", data=b"{}")
+    rec(task_req, 5)
+    with pytest.raises(hs._Budget):  # 第二个任务
+        rec(task_req, 5)
+
+
+def test_hosted_smoke_reply_schema_and_error_codes_do_not_carry_text():
+    hs = _load_hosted_smoke()
+
+    def reply(text):
+        return json.dumps({"content": [{"type": "text", "text": text}]}).encode()
+
+    assert hs._json_text(reply('{"ok":true,"n":7}')) == hs.EXPECTED
+    assert hs._json_text(reply('```json\n{"ok":true,"n":7}\n```')) == hs.EXPECTED
+    assert hs._json_text(reply("sure! here you go")) is None
+    assert hs._json_text(b"not json") is None
+    assert hs._error_code(b'{"error":{"code":"quota_exhausted","message":"SECRET"}}') == (
+        "quota_exhausted"
+    )
+    assert hs._error_code(b'{"error":{"code":"has space <x>"}}') == ""
+    assert hs._numeric_fields(
+        b'{"spent_micro":42,"charged":"x","remaining":true}',
+        ("spent_micro", "charged", "remaining"),
+    ) == {"spent_micro": 42}
+
+
+def test_hosted_smoke_steps_run_in_order_and_record_no_secrets(monkeypatch):
+    """假授权 + 假网关：refresh → 判权益 → 开任务 → 1 个请求 → 关任务；证据里没有通行证与回复全文。"""
+    hs = _load_hosted_smoke()
+    import types
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from tavotto.engine import diagsend
+
+    TOKEN = "tvk_task_SECRETTOKEN0123456789"
+    closed = []
+
+    class Lease:
+        ok = True
+        error = None
+        grant = types.SimpleNamespace(
+            ceiling_micro=50000,
+            task_token=TOKEN,
+            base_url="https://ai.tavotto.cn",
+            limits=types.SimpleNamespace(as_dict=lambda: {"max_turns": 2}),
+        )
+
+        def close(self):
+            closed.append(1)
+            diagsend._send(
+                __import__("urllib.request").request.Request(
+                    "https://ai.tavotto.cn/v1/task/close", data=b""
+                ),
+                5,
+            )
+
+    target = types.SimpleNamespace(base="https://ai.tavotto.cn", host="ai.tavotto.cn")
+    L = types.SimpleNamespace(
+        _target=lambda: target,
+        _signed=lambda op, f: {"op": op, **f},
+        _call=lambda t, p, b: {"token": {"x": 1}, "state": "ok"},
+        _accept_token=lambda tok, lid: {},
+        status=lambda: {"licensed": True, "features": ["hosted-ai"]},
+    )
+    hosted_ai = types.SimpleNamespace(lease=lambda kind: Lease(), MODEL="tavotto-auto", _UA="ua")
+    gateway = types.SimpleNamespace(available=lambda: True, resolve_target=lambda: target)
+
+    def real(req, timeout, limit=None):
+        body = b'{"content":[{"type":"text","text":"{\\"ok\\":true,\\"n\\":7}"}],"usage":{"input_tokens":9,"output_tokens":6}}'
+        headers = {"x-tavotto-charged": "37"} if req.full_url.endswith("/messages") else {}
+        return types.SimpleNamespace(status=200, body=body, headers=headers)
+
+    rec = hs._Recorder(real)
+    monkeypatch.setattr(diagsend, "_send", rec)
+    checks: list = []
+    hs._run_steps(L, hosted_ai, gateway, rec, checks)
+    assert [c["check"] for c in checks] == [
+        "refresh",
+        "entitled",
+        "open_task",
+        "message",
+        "reply_schema",
+        "close_task",
+    ]
+    assert hs._overall(checks) == "passed" and closed == [1]
+    assert rec.messages == 1
+    msg = next(s for s in rec.steps if s["step"] == "message")
+    assert msg["cost"] == {"x-tavotto-charged": "37"}
+    assert TOKEN not in json.dumps({"checks": checks, "steps": rec.steps})
+
+
+def test_hosted_smoke_closes_the_task_even_when_the_request_fails(monkeypatch):
+    hs = _load_hosted_smoke()
+    import types
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from tavotto.engine import diagsend
+
+    closed = []
+
+    class Lease:
+        ok = True
+        error = None
+        grant = types.SimpleNamespace(
+            ceiling_micro=1,
+            task_token="tvk_task_abcdefgh",
+            base_url="https://ai.tavotto.cn",
+            limits=types.SimpleNamespace(as_dict=lambda: {}),
+        )
+
+        def close(self):
+            closed.append(1)
+
+    target = types.SimpleNamespace(base="https://ai.tavotto.cn", host="ai.tavotto.cn")
+    L = types.SimpleNamespace(
+        _target=lambda: target,
+        _signed=lambda op, f: {},
+        _call=lambda t, p, b: {"token": {}},
+        _accept_token=lambda tok, lid: {},
+        status=lambda: {"licensed": True, "features": ["hosted-ai"]},
+    )
+    hosted_ai = types.SimpleNamespace(lease=lambda kind: Lease(), MODEL="m", _UA="ua")
+    gateway = types.SimpleNamespace(available=lambda: True, resolve_target=lambda: target)
+
+    def real(req, timeout, limit=None):
+        return types.SimpleNamespace(
+            status=402, body=b'{"error":{"code":"task_budget_exhausted"}}', headers={}
+        )
+
+    rec = hs._Recorder(real)
+    monkeypatch.setattr(diagsend, "_send", rec)
+    checks: list = []
+    hs._run_steps(L, hosted_ai, gateway, rec, checks)
+    assert hs._overall(checks) == "failed" and closed == [1]
+    assert rec.steps[-1]["error_code"] == "task_budget_exhausted"
+
+
+@pytest.mark.parametrize("close_failure", ["http_500", "transport"])
+def test_hosted_smoke_a_failed_close_is_not_a_pass(monkeypatch, close_failure):
+    """/v1/task/close 回 500 或传输失败（Lease.close 吞掉异常）：证据里 close_task 必须是 failed，整体 failed。"""
+    hs = _load_hosted_smoke()
+    import types
+    import urllib.request
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from tavotto.engine import diagsend
+
+    class Lease:
+        ok = True
+        error = None
+        grant = types.SimpleNamespace(
+            ceiling_micro=1,
+            task_token="tvk_task_abcdefgh",
+            base_url="https://ai.tavotto.cn",
+            limits=types.SimpleNamespace(as_dict=lambda: {}),
+        )
+
+        def close(self):  # 与产品的 Lease.close 一样：永不抛
+            try:
+                diagsend._send(
+                    urllib.request.Request("https://ai.tavotto.cn/v1/task/close", data=b""), 5
+                )
+            except Exception:  # noqa: BLE001
+                pass
+
+    target = types.SimpleNamespace(base="https://ai.tavotto.cn", host="ai.tavotto.cn")
+    L = types.SimpleNamespace(
+        _target=lambda: target,
+        _signed=lambda op, f: {},
+        _call=lambda t, p, b: {"token": {}},
+        _accept_token=lambda tok, lid: {},
+        status=lambda: {"licensed": True, "features": ["hosted-ai"]},
+    )
+    hosted_ai = types.SimpleNamespace(lease=lambda kind: Lease(), MODEL="m", _UA="ua")
+    gateway = types.SimpleNamespace(available=lambda: True, resolve_target=lambda: target)
+
+    def real(req, timeout, limit=None):
+        if req.full_url.endswith("/task/close"):
+            if close_failure == "transport":
+                raise diagsend._Failure("network")
+            return types.SimpleNamespace(status=500, body=b"{}", headers={})
+        body = b'{"content":[{"type":"text","text":"{\\"ok\\":true,\\"n\\":7}"}]}'
+        return types.SimpleNamespace(status=200, body=body, headers={})
+
+    rec = hs._Recorder(real)
+    monkeypatch.setattr(diagsend, "_send", rec)
+    checks: list = []
+    hs._run_steps(L, hosted_ai, gateway, rec, checks)
+    by = {c["check"]: c["result"] for c in checks}
+    assert by["message"] == "passed" and by["close_task"] == "failed"
+    assert hs._overall(checks) == "failed"

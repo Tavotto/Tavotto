@@ -103,6 +103,13 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   （扫描器不在 / 非 0/2 退出码记 `environment_unavailable`，不算通过）。
 - 令牌与设备种子只写进本次数据目录，**不进 report、日志与 PR**；不在 MSIX 包身份下运行（见任务的 `unverified`）。
 
+## 内置 AI 真跑（`hosted-smoke`）
+- 一次性验收：用维护者同意的**临时正式 Pro 授权**（无激活码，只认预登记的设备公钥）在 Lab 上真开一个内置 AI 任务（ADR 0200）。两阶段 `--mode keygen | run`，驱动 `scripts/winlab/hosted_smoke.py`。
+- `keygen`：在 `state\hosted-smoke\`（`tavotto-lab` 可写；**不放 `secrets\`**，那里只有 SYSTEM / Administrators 读得到）生成或复用一把设备种子，结果只有 `device_pub` 与它的 sha256；种子不进证据、日志与返回。只依赖 `license.py`，`--ref` 用自己的分支即可。
+- `run`（**花真钱**，维护者登记公钥并通知后才跑；`--ref` 要含 hosted_ai / hosted_gateway 的提交）：种子拷进本次一次性数据目录、跑完整个目录删；端点用环境变量明确指向正式 `license.tavotto.cn` 与 `ai.tavotto.cn`（不依赖 `PRODUCTION_LIVE` 默认值，清掉测试公钥与回环开关）。依次：`/v1/refresh` 换令牌 → 本机判 `hosted-ai` → 开 1 个 `data_roles` 任务 → ≤ 1 个最短结构化请求 → 关任务。硬上限 1 个任务、≤ 2 个请求，由驱动里包住 `diagsend._send` 的计数器强制，超了本进程拒发。
+- 证据只记每步状态码 / 结果码、耗时、网关回的纯数字金额头（`X-Tavotto-Charged` 等）与回复是否过 schema；**不记**令牌、任务通行证、请求体与回复全文；异常只记类名。非 passed 一律按闭集，不聚合成 passed。
+- 授权用完由维护者在服务端撤掉；种子只是设备身份，权益不在它身上。
+
 ## 资源与清理
 
 - 同一时刻只有一个任务（`state\job.lock`，持有者进程已不在才回收）。
