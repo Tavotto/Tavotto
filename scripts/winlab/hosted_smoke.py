@@ -351,7 +351,15 @@ def _run_steps(L, hosted_ai, hosted_gateway, rec: _Recorder, checks: list) -> No
     finally:
         # 5. 关任务：每条路都关（Lease.close 幂等、永不抛）
         lease.close()
-        _check(checks, "close_task", any(s["step"] == "close_task" for s in rec.steps))
+        # 成功 = 网关对 /v1/task/close 回了 2xx；发过请求、HTTP 错误、传输失败（status 为 None）都不算
+        closes = [s for s in rec.steps if s["step"] == "close_task"]
+        _check(
+            checks,
+            "close_task",
+            bool(closes)
+            and all(isinstance(s.get("status"), int) and 200 <= s["status"] < 300 for s in closes),
+            status=closes[-1].get("status") if closes else None,
+        )
 
 
 def main(argv: list[str] | None = None) -> int:

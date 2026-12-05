@@ -4763,3 +4763,59 @@ def test_hosted_smoke_closes_the_task_even_when_the_request_fails(monkeypatch):
     hs._run_steps(L, hosted_ai, gateway, rec, checks)
     assert hs._overall(checks) == "failed" and closed == [1]
     assert rec.steps[-1]["error_code"] == "task_budget_exhausted"
+
+
+@pytest.mark.parametrize("close_failure", ["http_500", "transport"])
+def test_hosted_smoke_a_failed_close_is_not_a_pass(monkeypatch, close_failure):
+    """/v1/task/close 回 500 或传输失败（Lease.close 吞掉异常）：证据里 close_task 必须是 failed，整体 failed。"""
+    hs = _load_hosted_smoke()
+    import types
+    import urllib.request
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from tavotto.engine import diagsend
+
+    class Lease:
+        ok = True
+        error = None
+        grant = types.SimpleNamespace(
+            ceiling_micro=1,
+            task_token="tvk_task_abcdefgh",
+            base_url="https://ai.tavotto.cn",
+            limits=types.SimpleNamespace(as_dict=lambda: {}),
+        )
+
+        def close(self):  # 与产品的 Lease.close 一样：永不抛
+            try:
+                diagsend._send(
+                    urllib.request.Request("https://ai.tavotto.cn/v1/task/close", data=b""), 5
+                )
+            except Exception:  # noqa: BLE001
+                pass
+
+    target = types.SimpleNamespace(base="https://ai.tavotto.cn", host="ai.tavotto.cn")
+    L = types.SimpleNamespace(
+        _target=lambda: target,
+        _signed=lambda op, f: {},
+        _call=lambda t, p, b: {"token": {}},
+        _accept_token=lambda tok, lid: {},
+        status=lambda: {"licensed": True, "features": ["hosted-ai"]},
+    )
+    hosted_ai = types.SimpleNamespace(lease=lambda kind: Lease(), MODEL="m", _UA="ua")
+    gateway = types.SimpleNamespace(available=lambda: True, resolve_target=lambda: target)
+
+    def real(req, timeout, limit=None):
+        if req.full_url.endswith("/task/close"):
+            if close_failure == "transport":
+                raise diagsend._Failure("network")
+            return types.SimpleNamespace(status=500, body=b"{}", headers={})
+        body = b'{"content":[{"type":"text","text":"{\\"ok\\":true,\\"n\\":7}"}]}'
+        return types.SimpleNamespace(status=200, body=body, headers={})
+
+    rec = hs._Recorder(real)
+    monkeypatch.setattr(diagsend, "_send", rec)
+    checks: list = []
+    hs._run_steps(L, hosted_ai, gateway, rec, checks)
+    by = {c["check"]: c["result"] for c in checks}
+    assert by["message"] == "passed" and by["close_task"] == "failed"
+    assert hs._overall(checks) == "failed"
