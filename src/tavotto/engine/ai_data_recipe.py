@@ -95,6 +95,8 @@ COORDS = ("cartesian", "polar")
 ORDERS = ("as_given", "value_desc", "value_asc")
 #: 比较类图的朝向：`v` 竖向（类别在横轴、值在纵轴，从前的唯一画法）、`h` 横向（类别名在左、值在横轴，从上到下排；只给「按值排序」的单值比较，横向排序点图）
 ORIENTS = ("v", "h")
+#: 同一行多个颜色的点（排序点图，ADR 0178 修订 2026-12-05 第二期）：被点名的同量纲数值列最多几个（维护者 2026-12-04：「最多 3 列」）
+RANK_MULTI_MAX = 3
 SCALES = ("linear", "log_y", "log_x", "log_xy")
 #: 层的角色：main = 这一层是图的主体；overlay = 叠在主体上的汇总 / 拟合 / 误差；reference = 参考线
 LAYER_ROLES = ("main", "overlay", "reference")
@@ -1661,8 +1663,11 @@ def validate_recipe(
     if recipe.x is None and spec.x_required or recipe.x is not None and not spec.x_types:
         P.append(Problem("roles_invalid", "x"))
         cols_ok = False
-    if not spec.y_min <= len(recipe.y) <= spec.y_max:
-        P.append(Problem("roles_invalid", "y", f"{spec.y_min}-{spec.y_max}"))
+    y_max = RANK_MULTI_MAX if _is_ranked(recipe) else spec.y_max  # 排序点图：同一行多个颜色的点
+    if not spec.y_min <= len(recipe.y) <= y_max or (
+        _is_ranked(recipe) and len(recipe.y) > 1 and not _multi_ranked_ok(recipe)
+    ):
+        P.append(Problem("roles_invalid", "y", f"{spec.y_min}-{y_max}"))
         cols_ok = False
     if recipe.group is not None and not spec.group or recipe.facet is not None and not spec.facet:
         P.append(
@@ -2021,13 +2026,32 @@ def _is_ranked(r: FigureRecipe) -> bool:
     return r.family == "comparison" and r.err is None and r.order in ("value_desc", "value_asc")
 
 
+def _multi_ranked_ok(r: FigureRecipe) -> bool:
+    """排序点图画几个数值列（同一行 2–`RANK_MULTI_MAX` 个颜色的点）时的形状：比较类、按值排序（按**第一个** `y`）、没有现成误差列、只有一层「点」、没有分组 / 分面 / 个体 / 配对 /
+    把列当分组 / 整数编码。柱（从 0 起）画几个量不是排序图的读法，不放行；同量纲由 `dual_axis_unsupported`（列名后缀里认得出的单位不能不同）判。"""
+    return (
+        _is_ranked(r)
+        and r.x is not None
+        and 2 <= len(r.y) <= RANK_MULTI_MAX
+        and len(r.layers) == 1
+        and r.layers[0].mark == "points"
+        and r.layers[0].summary == SUMMARY_NONE
+        and r.group is None
+        and r.facet is None
+        and r.unit is None
+        and not r.paired
+        and not r.stack
+        and not r.numcat
+    )
+
+
 def _horizontal_ok(r: FigureRecipe) -> bool:
-    """横向（`orient == "h"`）只给横向排序点图的形状：比较类、按值排序的单值（`_is_ranked`）、只有一层「点」、一个 y、没有分组 / 分面 / 个体 / 配对 / 把列当分组 / 整数编码。
+    """横向（`orient == "h"`）只给横向排序点图的形状：比较类、按值排序（`_is_ranked`）、只有一层「点」、一个 y（或同量纲的 2–3 个，`_multi_ranked_ok`）、没有分组 / 分面 / 个体 / 配对 / 把列当分组 / 整数编码。
     别的形状要横着画是另一件事（箱线 / 柱 / 多组并排都有各自的读法），这里不放行。"""
     return (
         _is_ranked(r)
         and r.x is not None
-        and len(r.y) == 1
+        and (len(r.y) == 1 or _multi_ranked_ok(r))
         and len(r.layers) == 1
         and r.layers[0].mark == "points"
         and r.layers[0].summary == SUMMARY_NONE
@@ -2434,9 +2458,26 @@ def _resolve_roles(
     if isinstance(picks.get("y"), list) and isinstance(res, _Roles) and len(res.ys) > 1:
         # 多列纵轴只在有有序横轴（趋势类每列一条线）时才用：分布 / 比较类配方只画第一列（`default_candidates` 的 `[y]`），
         # `roles.y` 报三列而图里只有一列 = 悄悄丢列。没有横轴就当没给这个 pick，回到规则结果
-        if res.x_ord is None or picks.get("y") != list(res.ys):
+        if (res.x_ord is None or picks.get("y") != list(res.ys)) and not _multi_rank_pick(
+            entry.summary, res, picks
+        ):
             return _resolve_roles_raw(entry, hint, {k: v for k, v in picks.items() if k != "y"})
     return res
+
+
+def _multi_rank_pick(s: adf.DataSummary, res: _Roles, picks: dict) -> bool:
+    """点名了文字横轴（`x_text_pick`）又点名了 2–`RANK_MULTI_MAX` 个同量纲数值列（`multi_y_ok` 已把关，`res.ys` 就是点名的那几列、顺序不变）、没有分组列、没有有序横轴、
+    表里没有名字在说「我是误差量」的列（有现成误差列的表是 `points_err` / `bar_err` 的事，第二期不碰）：保留多列纵轴，交给 `default_candidates` 判「每个名字一行」
+    （判不成立时它退回这里从前的做法：当没给 `picks.y`、只画一列）。**只有点名才进**：没点名文字横轴的多列纵轴仍是「几列当分组」（`_stack_roles`），规则不自己去挑多列。"""
+    return (
+        x_text_pick(s, picks.get("x")) is not None
+        and picks.get("y") == list(res.ys)
+        and 2 <= len(res.ys) <= RANK_MULTI_MAX
+        and res.x_ord is None
+        and not res.cats
+        and not res.stack
+        and not error_columns(s)
+    )
 
 
 def error_columns(s: adf.DataSummary) -> dict[str, str]:
@@ -2948,7 +2989,9 @@ def _ranking_shape(
         or s.large is not None
         or roles.stack
         or unit is not None
-        or len(roles.ys) != 1
+        or not 1
+        <= len(roles.ys)
+        <= RANK_MULTI_MAX  # 2–3 个：同一行多个颜色的点（`_multi_rank_pick` 留下的，按第一个排序）
         or roles.x_ord is not None
         or len(roles.cats) > 1
     ):
@@ -2963,9 +3006,9 @@ def _ranking_shape(
         x = labels[0]
     # 量程与「能不能给柱」按**真会画的值**判：用户给夹着文字的格子定了处理规则（`ND` → 0）时先套上，否则会按原始格子选了对数轴、
     # 套规则后又因为出现 0 被判掉，两张排序图都没了
-    rule = (cells or {}).get(y)
-    if rule is not None:
-        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, [rule.args()])
+    rules = [cells[c].args() for c in roles.ys if c in (cells or {})]
+    if rules:
+        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
         values = replace(values, rows=rows)
     if not _one_row_per_cell(values, [x], y):
         return None
@@ -2973,11 +3016,18 @@ def _ranking_shape(
     drawn = [(k, yv) for k, yv in zip(v.keys([x]), v.nums(y)) if yv is not None and all(k)]
     if not 2 <= len(drawn) <= MAX_RANKING_ITEMS:
         return None
-    ys = [yv for _k, yv in drawn]
+    # 几个数值列同一行画（按第一列排序）：量程按画出来的所有列的值判；柱不给（画几个量的柱不是排序图的读法）
+    ys = [
+        yv for c in roles.ys for k, yv in zip(v.keys([x]), v.nums(c)) if yv is not None and all(k)
+    ]
     # 全是正数、最大值是最小值的 `RANKING_LOG_RATIO` 倍以上（电导率、浓度这类跨数量级的量）：线性轴上只剩最大的那一个看得见，点图改对数纵轴；
     # 柱从 0 起、不能配对数轴，这种表不给柱
     wide = min(ys) > 0 and max(ys) / min(ys) >= RANKING_LOG_RATIO
-    return {"x": x, "bar": not wide and all(yv >= 0 for yv in ys), "log": wide}
+    return {
+        "x": x,
+        "bar": len(roles.ys) == 1 and not wide and all(yv >= 0 for yv in ys),
+        "log": wide,
+    }
 
 
 @dataclass(frozen=True)
@@ -3017,7 +3067,7 @@ def _rank_wide(
         or s.large is not None
         or roles.stack
         or unit is not None
-        or len(roles.ys) != 1
+        or not 1 <= len(roles.ys) <= RANK_MULTI_MAX
         or roles.x_ord is not None
         # 分组列没有；名字明说自己是「单位」的列（`adf.UNIT_COLUMN_NAMES`）不是分组，是各行量纲的说明——放行，缺省画的名字单位不一致时由 `mixed_units` 先请用户选
         or any(
@@ -3027,11 +3077,13 @@ def _rank_wide(
         return None
     named = x_text_pick(s, picks.get("x"))
     if named is not None:
-        if named not in values.columns or named == roles.ys[0]:
+        if named not in values.columns or named in roles.ys:
             return None
         col = named
     else:
-        if len(s.labels) != 1:
+        if (
+            len(roles.ys) > 1 or len(s.labels) != 1
+        ):  # 多列纵轴只在点名了文字横轴时才有（`_multi_rank_pick`）
             return None
         col = next(iter(s.labels))
         if col not in values.columns:
@@ -3207,6 +3259,22 @@ def default_candidates(
             )
     if isinstance(roles, NeedsChoice):
         return roles
+    if len(roles.ys) > 1 and roles.x_ord is None and not roles.stack:
+        # 同一行多个颜色的点（`_multi_rank_pick` 留下的多列纵轴）：名字得每行一个（≤ 30 个是竖向、31–200 个是横向），不成立就退回从前的做法——当没给 `picks.y`
+        if not (
+            _ranking_shape(entry, values, roles, None)
+            or _rank_wide(entry, values, roles, picks, None)
+        ):
+            return default_candidates(
+                profile,
+                table=table,
+                sheet=sheet,
+                confirmed=confirmed,
+                hint=hint,
+                values=values,
+                picks={k: v for k, v in picks.items() if k != "y"},
+                cells=cells,
+            )
     # 点名了「水平很多的分组列」：要有行数据才能算默认画哪几个；没有行数据（只判结构的调用）就不拿它分组
     keep: tuple[str, ...] = ()
     keep_stats: list[dict] = []
@@ -3494,7 +3562,7 @@ def default_candidates(
     # 每个名字一个值、名字很多（31–200 个）：横向排序点图排最前（只画数值最高的几个）；下面的分布类仍留着当备选
     if rank_wide is not None and rank_keep and summ is None and view_entry is entry:
         kept = levels_kept(rank_values, rank_wide.x, rank_keep)
-        ys_kept = [yv for yv in _Values(kept).nums(y) if yv is not None]
+        ys_kept = [yv for c in roles.ys for yv in _Values(kept).nums(c) if yv is not None]
         # 与竖向排序点图同一条：全是正数、最大 / 最小 ≥ `RANKING_LOG_RATIO` 的画出来的值（跨数量级的量）改对数横轴
         wide = (
             bool(ys_kept) and min(ys_kept) > 0 and max(ys_kept) / min(ys_kept) >= RANKING_LOG_RATIO

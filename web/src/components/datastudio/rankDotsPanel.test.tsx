@@ -220,6 +220,28 @@ describe('排序至少保留 2 个、换了横轴清掉选择', () => {
   })
 })
 
+describe('同一行多个颜色的点（点名了 2–3 个数值列，第二期）', () => {
+  const multiRoles = { ...noRoles, y: 'a_mM', yAll: ['a_mM', 'b_mM', 'c_mM'], options: { x: [], y: ['a_mM', 'b_mM', 'c_mM'], group: [] } }
+
+  it('预览的是横向排序点图：数值列那一行写「数值」，收起时把画出的几列并列写出来（按点名顺序）；「显示」行照常是 20 / 97', async () => {
+    seed(rank(names(20)), {}, multiRoles)
+    await mount(<DataPanel />)
+    const yRow = one('[data-data-role="y"]')
+    expect(yRow.textContent).toContain('数值')
+    expect(one('[data-data-role="y"] [role=combobox]').textContent).toBe('a_mM、b_mM、c_mM')
+    expect(trigger().textContent).toBe('已选 20 / 共 97')
+  })
+
+  it('下拉里仍是单选：选一列就收回一列（请求里 y 是字符串，不再带多列）', async () => {
+    seed(rank(names(20)), { x: 'name', y: ['a_mM', 'b_mM', 'c_mM'] }, multiRoles)
+    propose.mockResolvedValue(okResp(rank(names(20))))
+    await mount(<DataPanel />)
+    await act(async () => useDataFigureStore.getState().setRole('y', 'b_mM'))
+    await flush()
+    expect(propose.mock.calls[0]![0].answers).toMatchObject({ x: 'name', y: 'b_mM' })
+  })
+})
+
 describe('数值列那一行的标签', () => {
   const two = () =>
     useDataFigureStore.setState({
