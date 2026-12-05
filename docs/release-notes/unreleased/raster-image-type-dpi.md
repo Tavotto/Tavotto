@@ -1,3 +1,0 @@
-## Resolution checks can follow the image type
-
-Some journals ask for a higher resolution for line art than for photographs. Once you confirm a bitmap's image type, the resolution check uses the journal's figure for that type (line art, photograph or combination) where the journal states one. If you leave it on Auto, the check is exactly what it was; if Tavotto thinks the bitmap looks like line art and it falls short of the line art figure, Problems shows a one-line suggestion (not a warning) with "Line art" / "Photo" buttons right on the row, so you can confirm it there. You can still change it later under Diagnostics in the bitmap's properties.

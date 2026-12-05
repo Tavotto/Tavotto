@@ -1,3 +1,0 @@
-## "Fix it with your AI" can re-run the environment check to see why it failed
-
-When Tavotto's check of a Python environment fails, "Fix it with your AI" can now run that same check once more on your computer and look at the result: which kind of file operation safe mode blocked and where (never a file path), the end of the check's own error output, and a few yes/no facts about the temporary folder that can trip it up (a Windows short folder name, non-English characters in the path, a OneDrive or network folder, a very long path). Running it changes nothing: no packages are installed, no environment is switched and none of your project files are touched.
