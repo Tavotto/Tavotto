@@ -71,6 +71,9 @@ def _isolated(monkeypatch, tmp_path):
     # 真连生产主机由 conftest 的会话级探针拦下并判红。
     for name in (reviewshare.ENV_HARD_OFF, reviewshare.ENV_ENDPOINT, diagsend.ENV_DEV_LOOPBACK):
         monkeypatch.delenv(name, raising=False)
+    # 用例默认只有 cn 一个模拟端：生产里海外线路已开（GLOBAL_LIVE=True），这里关掉；要测海外线路就设 ENV_ENDPOINT_GLOBAL 指向第二个模拟端
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", False)
+    monkeypatch.delenv(reviewshare.ENV_ENDPOINT_GLOBAL, raising=False)
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
     reviewshare.reset_for_tests()
     sleeps: list[float] = []
@@ -174,6 +177,13 @@ def test_production_entry_stays_hidden_until_the_service_is_live(monkeypatch, sr
     assert reviewshare.capability() == {"enabled": False}
     assert reviewshare.poll_once(force=True)["polled"] == 0
     assert srv.calls == []
+
+
+def test_builtin_global_endpoint_is_exactly_review_tavotto_com_when_live(monkeypatch):
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", True)
+    t = reviewshare.resolve_target("global")
+    assert t is not None and (t.host, t.port, t.loopback) == ("review.tavotto.com", 443, False)
+    assert reviewshare.effective_line("global") == "global"
 
 
 def test_builtin_endpoint_is_exactly_the_whitelisted_host(monkeypatch):
@@ -1615,8 +1625,12 @@ def two(pki_files, trust, monkeypatch):
         yield cn, glob
 
 
-def test_the_global_line_is_off_by_default_and_the_hosts_are_pinned_per_line():
-    assert reviewshare.GLOBAL_LIVE is False
+def test_the_global_line_is_live_and_the_hosts_are_pinned_per_line():
+    # 2026-12-05 review.tavotto.com 端到端验通后打开（ADR 0233 实施顺序 5）。本文件的 autouse 夹具把它关掉了，所以核源码里的值
+    import inspect
+    import re
+
+    assert re.search(r"^GLOBAL_LIVE = True$", inspect.getsource(reviewshare), re.M)
     assert reviewshare.REVIEW_LINE_HOSTS == {
         "cn": frozenset({"review.tavotto.cn"}),
         "global": frozenset({"review.tavotto.com"}),
@@ -1626,6 +1640,7 @@ def test_the_global_line_is_off_by_default_and_the_hosts_are_pinned_per_line():
 
 def test_global_requested_while_the_switch_is_off_executes_as_cn(on, renders, monkeypatch):
     """开关关着（GLOBAL_LIVE=False 且没设海外端点）：line=global 的新链接按 cn 执行，记录上也是 cn。"""
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", False)
     monkeypatch.delenv(reviewshare.ENV_ENDPOINT_GLOBAL, raising=False)
     assert reviewshare.resolve_target("global") is None
     assert reviewshare.effective_line("global") == "cn"
