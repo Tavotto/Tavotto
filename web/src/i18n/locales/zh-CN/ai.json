@@ -655,7 +655,8 @@
       "filter": "筛选",
       "noMatch": "没有匹配的取值",
       "tooLong": "名称过长，无法选择",
-      "keepOne": "至少保留 1 个"
+      "keepOne": "至少保留 1 个",
+      "keepTwo": "至少保留 2 个"
     },
     "reason": {
       "no_usable_table": "这个文件夹里没有能画的数据表。",

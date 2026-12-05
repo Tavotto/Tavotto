@@ -666,7 +666,8 @@
       "filter": "Filter",
       "noMatch": "No matching values",
       "tooLong": "Name too long to select",
-      "keepOne": "At least one is required"
+      "keepOne": "At least one is required",
+      "keepTwo": "At least two are required"
     },
     "reason": {
       "no_usable_table": "There is no table in this folder that can be plotted.",

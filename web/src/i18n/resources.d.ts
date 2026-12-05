@@ -679,6 +679,7 @@ export default interface Resources {
         "group_subset_top": "共 {{total}} 个，显示数值最高的 {{shown}} 个。",
         "group_subset_unselected": "共 {{total}} 个，请选择要显示的取值。",
         "keepOne": "至少保留 1 个",
+        "keepTwo": "至少保留 2 个",
         "label": "显示",
         "listLabel": "选择要显示的取值",
         "max": "最多 {{max}} 个",

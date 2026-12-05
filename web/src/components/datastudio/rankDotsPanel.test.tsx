@@ -182,6 +182,8 @@ describe('排序至少保留 2 个、换了横轴清掉选择', () => {
     await click('P2')
     expect(on()).toEqual(['P0', 'P1'])
     for (const n of ['P0', 'P1']) expect(one(`[data-multi-option="${n}"]`).getAttribute('aria-disabled')).toBe('true')
+    // 取消不了的原因写在悬停提示里（维护者 2026-12-05 批准的「至少保留 2 个」）
+    for (const n of ['P0', 'P1']) expect(one(`[data-multi-option="${n}"]`).getAttribute('title')).toBe('至少保留 2 个')
     await click('P0')
     expect(on()).toEqual(['P0', 'P1']) // 取消不了
     await esc()
