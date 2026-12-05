@@ -252,10 +252,13 @@ def get(pid: str | None) -> dict | None:
 
 
 def lookup(pid: str | None) -> dict | None:
-    """**读取**一条连接：存下来的 provider 记录，或（`pid` 是保留 id 且此刻可用时）「Tavotto Agent」虚拟连接（`hosted_ai`，从不落盘、没有密钥）。
-    只给「解析这次要用哪条连接」的只读路径用；一切写入（保存 / 改 / 删 / 探测）仍只认 `get`，所以虚拟连接碰不到存储。"""
+    """**读取**一条连接：存下来的 provider 记录，或（`pid` 是保留 id 且此刻可用时）虚拟连接——「Tavotto Agent」（`hosted_ai`）与 ChatGPT 登录（SIWC），
+    两者都从不落盘、没有 Key。**「这个连接 id 此刻指的是哪条连接」的读取路径唯一出处**（解析本次用哪条、同步预检、结构化调用挑连接都走它）；
+    一切写入（保存 / 改 / 删 / 探测 / 检查）仍只认 `get`，所以虚拟连接碰不到存储。"""
     if pid == hosted_ai.PROVIDER_ID:
         return hosted_ai.virtual_record()
+    if pid == SIWC_CONNECTION_ID:
+        return siwc_record()
     return get(pid)
 
 

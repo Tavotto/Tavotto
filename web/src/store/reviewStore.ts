@@ -13,6 +13,7 @@ import {
   fetchReviewUnread,
   markReviewRead,
   refreshReview,
+  reportReviewLine,
   replyReviewComment,
   resolveReviewComment,
   revokeReview,
@@ -28,6 +29,7 @@ import {
   type ReviewTarget,
   type ReviewUnread,
 } from '@/lib/api'
+import { i18n } from '@/i18n'
 import { buildReviewRender } from '@/lib/reviewRender'
 import { sameTarget } from '@/lib/reviewTarget'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
@@ -111,6 +113,14 @@ let unreadTimer: number | undefined
 let unreadToken = 0
 /** 各项目「× 掉胶囊时的未读总数」：换回那个项目时照旧生效（× 之后只有该项目的未读再增加才重现） */
 const dismissedByProject = new Map<string | null, number>()
+/** 把界面语言对应的审阅线路报给引擎（ADR 0233；Agent / MCP 的新链接用）。纯本机，失败不打扰 */
+const reportLine = async () => {
+  try {
+    await reportReviewLine()
+  } catch {
+    /* 报不上去只是 Agent 的新链接暂按上一次的线路发 */
+  }
+}
 const sleep = (ms: number) => new Promise<void>((r) => window.setTimeout(r, ms))
 
 export const useReviewStore = create<ReviewState>((set, get) => {
@@ -196,7 +206,10 @@ export const useReviewStore = create<ReviewState>((set, get) => {
       } catch {
         set({ enabled: false })
       }
-      if (get().enabled) void get().loadUnread()
+      if (get().enabled) {
+        void get().loadUnread()
+        void reportLine()
+      }
     },
 
     beginResolve: () => {
@@ -413,9 +426,15 @@ export const useReviewStore = create<ReviewState>((set, get) => {
         set({ unread: { total: 0, latest: null }, capsuleDismissedAt: dismissedByProject.get(next) ?? 0 })
         void get().loadUnread()
       })
+      // 换界面语言：线路跟着变，再报一次（只在审阅可用时）
+      const onLanguage = () => {
+        if (get().enabled) void reportLine()
+      }
+      i18n.on('languageChanged', onLanguage)
       return () => {
         window.clearInterval(unreadTimer)
         stopProject()
+        i18n.off('languageChanged', onLanguage)
       }
     },
 
