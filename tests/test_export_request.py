@@ -82,6 +82,36 @@ def _canvas_spec(**over):
     return base
 
 
+_PDF_EXTRAS = (
+    "pdf_panel_bookmarks",
+    "pdf_panel_layers",
+    "pdf_annotation_layer",
+    "pdf_text_attachment",
+)
+
+
+def test_canvas_pdf_extras_default_to_all_on_when_omitted():
+    """维护者 12-05：「全部都默认启用，不加开关」——不传 = 全开；显式 False 才关。"""
+    payload = exportreq.normalize(_canvas_spec()).to_payload()
+    assert all(payload.get(key) is True for key in _PDF_EXTRAS)
+    for key in _PDF_EXTRAS:
+        off = exportreq.normalize(_canvas_spec(**{key: False})).to_payload()
+        assert key not in off
+        assert all(off.get(other) is True for other in _PDF_EXTRAS if other != key)
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"formats": ["png"]},
+        {"scope": "original", "original": {"figure_id": "Fig1.pdf"}},
+    ],
+)
+def test_pdf_extras_stay_off_without_a_canvas_pdf(overrides):
+    payload = exportreq.normalize(_canvas_spec(**overrides)).to_payload()
+    assert not any(key in payload for key in _PDF_EXTRAS)
+
+
 @pytest.mark.parametrize(
     "overrides",
     [
@@ -111,9 +141,9 @@ def test_pdf_panel_layers_require_a_canvas_pdf_and_a_boolean(overrides):
         exportreq.normalize(spec)
 
 
-def test_pdf_panel_layers_are_opt_in_without_changing_the_visual_plan():
-    plain = exportreq.normalize(_canvas_spec())
-    layered = exportreq.normalize(_canvas_spec(pdf_panel_layers=True))
+def test_pdf_panel_layers_default_on_and_off_only_when_explicit_without_changing_the_visual_plan():
+    plain = exportreq.normalize(_canvas_spec(pdf_panel_layers=False))
+    layered = exportreq.normalize(_canvas_spec())
     assert "pdf_panel_layers" not in plain.to_payload()
     assert layered.to_payload()["pdf_panel_layers"] is True
     assert (
@@ -137,9 +167,9 @@ def test_pdf_annotation_layer_requires_a_canvas_pdf_and_a_boolean(overrides):
     assert error.value.code == "bad_request"
 
 
-def test_pdf_annotation_layer_echoes_only_opt_in_without_changing_the_visual_plan():
-    plain = exportreq.normalize(_canvas_spec())
-    layered = exportreq.normalize(_canvas_spec(pdf_annotation_layer=True))
+def test_pdf_annotation_layer_default_on_and_off_only_when_explicit_without_changing_the_visual_plan():
+    plain = exportreq.normalize(_canvas_spec(pdf_annotation_layer=False))
+    layered = exportreq.normalize(_canvas_spec())
     assert "pdf_annotation_layer" not in plain.to_payload()
     assert layered.to_payload()["pdf_annotation_layer"] is True
     assert (
@@ -163,9 +193,9 @@ def test_pdf_text_attachment_requires_a_canvas_pdf_and_a_boolean(overrides):
     assert error.value.code == "bad_request"
 
 
-def test_pdf_text_attachment_echoes_only_opt_in_without_changing_the_visual_plan():
-    plain = exportreq.normalize(_canvas_spec())
-    with_attachment = exportreq.normalize(_canvas_spec(pdf_text_attachment=True))
+def test_pdf_text_attachment_default_on_and_off_only_when_explicit_without_changing_the_visual_plan():
+    plain = exportreq.normalize(_canvas_spec(pdf_text_attachment=False))
+    with_attachment = exportreq.normalize(_canvas_spec())
     assert "pdf_text_attachment" not in plain.to_payload()
     assert with_attachment.to_payload()["pdf_text_attachment"] is True
     assert (
