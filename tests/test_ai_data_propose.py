@@ -2026,7 +2026,8 @@ def test_an_x_column_that_is_mostly_text_is_still_not_an_axis(project, fake_rend
     put(figs, "data/txt.csv", rows)
     body = propose(client, table="txt.csv", render="lazy").get_json()
     assert body["kind"] == "candidates"
-    assert body["roles"]["x"] is None and "day" not in body["roles"]["options"]["x"]
+    # 文字占多数的列不是有序横轴（没有趋势 / 关系图）；2026-12-05 起它在下拉里作为「文字列」列出（可手动选作类别横轴），不再是「根本不列」
+    assert body["roles"]["x"] is None and body["roles"]["options"]["x"] == ["day"]
     assert all(i["values"]["family"] not in ("trend", "relationship") for i in body["items"])
 
 

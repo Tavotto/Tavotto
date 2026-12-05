@@ -1233,3 +1233,13 @@ def test_data_figure_model_recipes_stay_on_data_roles(gw, monkeypatch):
     monkeypatch.setattr(ai_structured, "call_structured", spy)
     ai_data_model.propose_recipes(object(), conn={"kind": "key"})
     assert seen == ["data_roles"]
+
+
+def test_changeplan_precheck_recognises_the_hosted_virtual_connection(gw):
+    """助手里选了「Tavotto Agent」后审阅页「交给 Agent 修改」的同步预检：虚拟连接不落盘，用只认存储的 `get` 会误判成没有连接
+    （409 change_plan_no_connection）；与 `resolve_connection` 同走 `lookup`。不依赖 `PRODUCTION_LIVE`（`gw` 用的是开发端点）。"""
+    from tavotto.engine import changeplan as cp
+
+    assert cp._default_precheck(hosted_ai.PROVIDER_ID) == (True, "")
+    assert cp.connection_failure({"connection": hosted_ai.PROVIDER_ID}) is None
+    assert cp._default_precheck("no-such-connection") == (False, "no_connection")
