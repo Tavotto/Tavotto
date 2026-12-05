@@ -18,7 +18,7 @@ order: 330
 
 - **分层是硬边界**（`tests/support/importgraph.py` 的 `rendercore_model` / `rendercore_native`
   两层 + 层规则，`tests/test_rendercore_model.py` 钉外部名字）：纯模型（`ir` / `geometry` /
-  `typography` / `fonts` / `sources` / `plan` / `placement` / `raster` / `svgcheck`）**只许标准库**与仓库里
+  `typography` / `fonts` / `sources` / `plan` / `placement` / `raster` / `svgcheck` / `pathtext`）**只许标准库**与仓库里
   同样纯标准库的模块；候选包（pikepdf / fontTools / uharfbuzz / pypdfium2 / Pillow）只在 native 适配层
   （`hbshaper` / `pdfwriter` / `svgwriter` / `rasterio`）的函数 / 类里 import，PDFium **只在 `renderchild.child_main()` 里**（父进程
   import `renderchild` / `renderhost` / `preview` 不拉起任何候选包，`tests/test_rendercore_model.py` 钉着）；**整包零 `import pymupdf`**
@@ -116,6 +116,15 @@ order: 330
   `text_policy=outlines` 保留为 `write_svg(..., text_policy="outlines")` 的内部退路：字形由批准脸的 fontTools 轮廓按已有
   gid / advance / offset / rise 落笔，不重新 shaping、不找系统字体。两种策略都不伪称字体嵌入（`embedded=false`）。零宽 PDF hairline 无等价 SVG
   表达时结构化拒绝。图片经既有解码与预算，PNG / JPEG 内嵌、TIFF 转 PNG，保原像素网格与 straight alpha。
+  **给 Illustrator 精修（ADR 0208 §七之三，2026-11-27）**：画布载荷带 `name` / `group_path`（组 id 链）/ `group_names`（可选）与剪切蒙版的 `group`，
+  `plan.compile_page` 在 `CompiledPage.svg_page` 里另攒一页——文档的组 = `Group(semantic=True)`（只归类，不放变换 / 不透明度；剪切组的蒙版挂在组上、
+  同一轮廓只写一个 `<clipPath>`）、对象名 = `Group.label`；**只有 `write_svg(rp.svg_page or rp.page)` 读它**，PDF / EPS / 位图一律用 `page`
+  （蒙版照旧逐对象复制，逐字节不变；没有组也没有名字时 `svg_page` 是 None）。`svgwriter.xml_id` 是名字 → `id` 的唯一出处（合法名原样含中文、空格 → `_`、
+  不合法字符 → `_xHHHH_`、数字 / `.` / `-` 开头与 `tavotto-` 开头前补 `_`、整份文档唯一加序号）。没有作用的包装组（恒等变换、不透明度 1、无蒙版、无名字）不写；
+  一个文字对象 = 一个 `<text>`（填充、名字、旋转都在它自己身上），有上下标 / 字体回退的几段 = 一个以对象名命名的组。`svgfonts.family_list` 第一个族写真实字体
+  （Liberation Serif / Sans / Mono → Times New Roman / Arial / Courier New，批准族名紧随其后；中文按 `sys.platform` 写系统字体）。
+  **导出的 `id` 可以是中文**：`svgcheck.parse_svg` 缺省仍只认 ASCII id（matplotlib 的 `set_gid` 照旧经 `repair_worker_ids` 改名），只有读我们自己写出的 SVG 的口子显式传 `unicode_ids=True`——写入器封口、`inspector.observe_svg`、`artifactinspect.svg_vector`，以及把它导回来 / 拖进来当素材的 `svgimport._parse`、`svgasset.inspect_bytes`、`svgir`。放宽的只是 `id` 属性本身：任何引用（`url(#…)` / `href` / CSS 选择器）仍只认 ASCII 名字，指向中文 id 的引用结构化失败（`tests/test_svg_export_groups.py::test_unicode_ids_are_inert_markers…`）。
+  看护：`tests/test_svg_export_groups.py`（共享样本 `tests/golden/svg_export_groups.json`，前端 `lib/svgExportGroups.golden.test.ts` 用真实 `toExportObjects` 写）。
   ImportedPage 的 SVG 能力是**按来源有条件成立**：`FileResource.svg_sha256` 必须来自已核验的同 Figure 对，
   写入器再次核 canonical 源与 companion 的字节 hash；只有第一张源页，opaque PDF 明确拒绝、不解析成猜测的路径、
   不自动栅格。导入 SVG 的 viewBox 归一到源可见框后复用 `placement.place()`，crop / rotation / flip 顺序不另写一份。
@@ -128,6 +137,11 @@ order: 330
   时按 `svgcheck.repair_worker_ids` 给语法外 / 重复的 id 改名（用户 `set_gid("面板 A")`；引用只在 href / `url(#…)` / 选择器 id 记号这些结构位置跟着改，
   重复者让给第一个，选择器点名重复 id 时不改），改完仍过整道闸。
   任意导入文件不借这两条放行（`parse_svg` 本身照旧拒收）。
+  `parse_svg(comments=[…])` 只是旁录 XML 注释（`(父元素, 文本)`，计入 `max_text_chars`，不进树、不改验证），唯一调用方是
+  `svgaxes.guess_axes` 读轮廓化刻度数字（ADR 0182 §自动识别坐标轴）。
+  外部 SVG 导入成可编辑对象（ADR 0189，`svgimport`）只经 `parse_svg(tolerant=True)`：多删的只有没有内部子集的公共 SVG DTD、编辑器私有
+  命名空间与 metadata、无作用的 CSS 声明（`_INERT_CSS`），**安全规则一条不放**；导入另用更紧的 `svgimport.IMPORT_BUDGET`。不许在别处另起
+  XML 解析器读外部 SVG。看护 `tests/test_svgimport_security.py`。
   `svgwriter` 封口前再验整份组装结果，`inspector` 重新打开成品读物理尺寸、viewBox、轮廓 / 图片等字节事实。
   轮廓策略不把字体嵌入或文字检索判为 verified，text 策略也不判字体嵌入（只核 `font-family` 的首选族）；这也不等于已通过 Office 插入 / 重开 / 转 PDF 兼容性验证。
   看护：`tests/test_rendercore_svgwriter.py`、`tests/test_rendercore_svginspect.py`、`tests/test_worker_svg_pair.py`。
@@ -202,6 +216,8 @@ order: 330
   （深度 / Form 数 / 指令数），耗尽 → 全 unknown；客户端的样式检查报告从不进检查器；检查器自己炸 → `uninspected()` 全 unknown。
   没有 pikepdf 的机器 PDF 走 `probe_asset` 基本观测（完整性 + 尺寸），其余 unknown 并写明。生产者没交计划半张
   （MCP 直出路 / 别的生产者）时文字层是 unknown / not_applicable，不显示成绿。
+  可选项 `glyphs`（`.notdef` / LastResort = 缺字方块）与不影响 verdict 的 `advisories`（Type 3 字体、有脚本的图整张是位图）
+  见 ADR 0068 §6。
 - **四身份、来源段与公开投影（U09，ADR 0070）**：`rendercore/identity.py`——`semantic` = `plan_identity`、`render` =
   semantic + 后端 build + 栅格器与版本 + 字体政策版本（`identity.fonts_policy_version()`，与预览缓存键同一份）+ 像素参数、
   `artifact` = 封口字节 sha256（**绝不**再写进文件）、`run` = 作业 id（不进前三个）；不知道的一维写 None 不省略键。
@@ -248,6 +264,7 @@ order: 330
 - 覆盖表 / 向量与退役前旧表（`evidence/u10/*.pymupdf.json`）的差异是闭集
 - U08 的 14 条 deselect 已在 U10 逐条处置（台账 `u10_disposition`）
 - `inspector.py` 重新打开封口产物量事实、plan / observed / policy 分开、unknown 不是 verified、standard 只拦完整性与尺寸、strict 必需 unknown 也拦、钩子在提交点之前、阈值只从出版规范来
+- 成品 PDF 的实际字号（`observed.text_size`，2026-11-23）：每段看得见的文字的 `Tf` × 文字矩阵 × 累计 CTM × 页面 `/UserUnit`（缺省 1；只乘在字号上，页面尺寸另算、不叠加）；Form XObject 继承调用处的字体 / Tf 字号 / Tr 渲染模式，画完调用方状态不变；不画的文字、em 不明的 Type 3、退化矩阵各自计数，不冒充量过。检查项 `text_size`（ADR 0203，2026-11-23 Accepted）：PDF 检查项闭集 = integrity / size / carrier / fonts_embedded / text_layer / image_ppi / clipping / text_size；判据是 `text_size_verdict()`，下限只取出版规范的 `min_effective_font_size_pt`、容差 `profiles.FONT_FLOOR_TOL_PT` 由 `engine/artifactinspect.py` 交进来，检查器里不写 pt 数；没有下限（standard 不带规范、中性底为 0）是 `not_applicable`（没被要求检查，不拖低总体结论），有下限却量不了才是 `unknown`；**两档政策都不是必需项**（failed 只写进说明，不拦导出）；`summary()` 只多带 `text_size: {reason, min_pt, floor_pt}`，`public_projection()` 只经 `checks` 带四值；SVG 不做（看护 `tests/test_rendercore_text_size.py`、`tests/test_export_text_size_e2e.py`）
 - HTTP 与 MCP 两个导出入口接的是同一份 `engine/artifactinspect` 接线，回执里的 `manifest` 原样带出、未核验不说成已核验
 - 四身份并列（run 不进 semantic / render，artifact 不回写进文件，字体政策版本进 render）
 - `provenance`（源 / 回执公开事实 / 节点表：对象 id + 实例序号、外来页 internal=unknown、有界）

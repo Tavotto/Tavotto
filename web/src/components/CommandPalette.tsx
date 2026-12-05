@@ -3,44 +3,8 @@ import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { create } from 'zustand'
 import { msg, t as translate } from '@/i18n'
-import {
-  AlignHorizontalDistributeCenter,
-  AlignVerticalDistributeCenter,
-  Bookmark,
-  CircleQuestionMark,
-  ClipboardList,
-  Download,
-  FolderOpen,
-  FolderPlus,
-  Fullscreen,
-  Group,
-  Images,
-  Layers,
-  Layers2,
-  LayoutGrid,
-  LayoutList,
-  Lightbulb,
-  ListChecks,
-  Paintbrush,
-  Play,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  RotateCcwClock,
-  Ruler,
-  Save,
-  Scaling,
-  Search,
-  SlidersHorizontal,
-  SquareMousePointer,
-  Tags,
-  Type,
-  Spline,
-  ArrowLeftRight,
-  Ban,
-  Pipette,
-  Ungroup,
-} from '@/components/ui/icons'
+import { canEditPanel } from '@/lib/panelEditability'
+import { AlignHorizontalDistributeCenter, AlignVerticalDistributeCenter, Bookmark, CircleQuestionMark, ClipboardList, Download, FolderOpen, FolderPlus, Fullscreen, Group, Images, Layers, Layers2, LayoutGrid, LayoutList, Lightbulb, ListChecks, Paintbrush, Play, Plus, RefreshCw, RotateCcw, RotateCcwClock, Ruler, Scaling, Search, SlidersHorizontal, SquareMousePointer, Tags, Type, Spline, ArrowLeftRight, Ban, Pipette, Ungroup, BookOpen } from '@/components/ui/icons'
 import type { ComponentType } from 'react'
 import { ShortcutText } from '@/components/ui/Kbd'
 import { Dialog } from '@/components/ui/Dialog'
@@ -55,6 +19,9 @@ import { PATH_COMMANDS } from '@/store/pathActions'
 import { APPEARANCE_COMMANDS } from '@/store/appearanceActions'
 import { PATHFINDER_COMMANDS } from '@/store/pathfinderActions'
 import { GROUP_COMMANDS } from '@/store/groupActions'
+import { canExplodeSvg, explodeSvgPanel } from '@/store/svgImportActions'
+import { canOutlineText, outlineSelectedText } from '@/store/textOutlineActions'
+import { canCopyAsSvg, copySelectionAsSvg } from '@/store/svgCopyActions'
 import { TRANSFORM_COMMANDS } from '@/store/transformActions'
 import { PATH_COMMAND_ICONS } from './pathCommandIcons'
 import { rankCommands, type PaletteSection } from '@/lib/commandRanking'
@@ -74,6 +41,7 @@ import {
 } from '@/store/actions'
 import { licenseHas, useLicenseStore } from '@/store/licenseStore'
 import { runQuickLayout } from '@/store/quickLayoutActions'
+import { openSubmitDialog } from '@/store/submissionCheckActions'
 import { readQuickLayoutPrefs } from '@/lib/quickLayoutPrefs'
 import { canCycleOverlapSelection, cycleOverlapSelection } from '@/canvas/interactions'
 import {
@@ -202,6 +170,12 @@ const COMMANDS: Command[] = [
       void runQuickLayout(target, gapMm)
     },
   },
+  // 投稿核对（ADR 0216 §一）：同上，没解锁不列
+  {
+    id: 'submission-check',
+    available: () => licenseHas(useLicenseStore.getState().status, 'submission-pack'),
+    run: () => openSubmitDialog(),
+  },
   { id: 'select-all', shortcut: keyOf('selectAll'), run: selectAll },
   // 成组 / 取消成组 / 剪切蒙版（ADR 0191）：表在 `GROUP_COMMANDS`，右键菜单与快捷键读同一份
   // 再次变换 / 镜像（ADR 0185 M4 第二批）：表在 `TRANSFORM_COMMANDS`
@@ -224,6 +198,20 @@ const COMMANDS: Command[] = [
     available: c.available,
     run: c.run,
   })),
+  // 复制为 SVG（ADR 0189）：判据 `canCopyAsSvg`，与右键菜单同一个
+  { id: 'copy-as-svg', needsSelection: true, available: canCopyAsSvg, run: () => void copySelectionAsSvg() },
+  // 文字转轮廓（ADR 0189）：判据 `canOutlineText`，与右键菜单、快捷键同一个
+  { id: 'outline-text', shortcut: keyOf('outlineText'), needsSelection: true, available: canOutlineText, run: () => void outlineSelectedText() },
+  // 静态 SVG 图拆成可编辑对象（ADR 0189）：判据 `canExplodeSvg`，与右键菜单同一个
+  {
+    id: 'explode-svg',
+    needsSelection: true,
+    available: () => {
+      const ids = useSelectionStore.getState().ids
+      return ids.length === 1 && canExplodeSvg(useDocumentStore.getState().doc.objects.find((o) => o.id === ids[0]))
+    },
+    run: () => void explodeSvgPanel(useSelectionStore.getState().ids[0]),
+  },
   // 转为路径（ADR 0185）：判据与右键菜单同一个（`canConvertToPath`，选区里每个都能转才出现），写入只有 `convertToPath`
   {
     id: 'convert-to-path',
@@ -244,7 +232,7 @@ const COMMANDS: Command[] = [
     run: () => {
       const id = useSelectionStore.getState().primary()
       const o = id ? useDocumentStore.getState().doc.objects.find((x) => x.id === id) : null
-      if (o?.type === 'panel' && o.script) enterElementEdit(o.id)
+      if (o?.type === 'panel' && canEditPanel(o)) enterElementEdit(o.id)
       else ui().setStatus(msg('palette.needPanel', undefined, 'dialogs'), 'error')
     },
   },
@@ -298,7 +286,7 @@ const COMMAND_ICONS: Record<string, ComponentType<{ size?: number; className?: s
   'tutorial-reset': RotateCcw,
   'hints-reset': Lightbulb,
   export: Download,
-  'save-document': Save,
+  'save-document': Bookmark,
   'save-layout': FolderPlus,
   'load-layout': FolderOpen,
   versions: RotateCcwClock,
@@ -308,6 +296,7 @@ const COMMAND_ICONS: Record<string, ComponentType<{ size?: number; className?: s
   'add-text': Type,
   'sub-labels': Tags,
   'quick-layout': LayoutGrid,
+  'submission-check': BookOpen,
   'select-all': ListChecks,
   group: Group,
   ungroup: Ungroup,

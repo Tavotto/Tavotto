@@ -1,6 +1,6 @@
 /**
  * 主页 × 实验开关 `ai.taf.enabled`（「从数据到图」）：
- *  - 开关关着：现有用户看到的一切逐字不变——两版的 DOM 与合入前主干上取的摘要逐字相同；
+ *  - 开关关着：两版沿用正式主页，均可导入项目包；DOM 摘要看护实验入口意外露出；
  *  - 开关开着：老手版 = 品牌标 + 并排两张入口卡 + 灰字示例链接，没有叙事句；左卡点击选数据文件夹并进数据页（只做点击）；
  *  - 开关怎么拿：先按本机记的上一次画（不闪、不等后端），后台问一次、不一样才换；读不到当没变。
  */
@@ -44,7 +44,7 @@ globalThis.fetch = (async (url: unknown) => {
   if (u.includes('/api/tutorial')) return new Response(JSON.stringify({ available: true, problems: [] }), { status: 200 })
   if (u.includes('/api/ai/capabilities')) {
     if (capsReply === 'fail') return new Response('{}', { status: 500 })
-    return new Response(JSON.stringify({ agents: [], endpoints: [], presets: [], checked_at_ms: 0, taf_enabled: capsReply === 'on' }), { status: 200 })
+    return new Response(JSON.stringify({ agents: [], endpoints: [], presets: [], checked_at_ms: 0, data_figure_enabled: capsReply === 'on' }), { status: 200 })
   }
   return new Response('{}', { status: 404 })
 }) as typeof fetch
@@ -84,7 +84,7 @@ beforeEach(() => {
   open.mockClear()
   desktop.pickDirectory.mockClear()
   capsReply = 'fail'
-  try { window.localStorage.removeItem('tavotto.taf-enabled') } catch { /* 没有存储也行 */ }
+  try { window.localStorage.removeItem('tavotto.data-figure-enabled') } catch { /* 没有存储也行 */ }
 })
 afterEach(() => {
   vi.useRealTimers()
@@ -93,12 +93,12 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('开关关着：现有用户看到的一切逐字不变', () => {
-  // 两个摘要是在**合入前的主干**（本 PR 动 HomeView / ProjectPicker 之前）上渲染同样的屏取的；开关关着时本 PR 的渲染必须与它逐字相同。
-  // 摘要而不是整段 HTML 快照：src 下不放 .html（`pagePtLens` 的扩展名门禁），整段又太长；对不上时先看是不是有意改了首页。
-  const BASE_DIGEST = { returning: '495cbf76749ad0a4', newcomer: '97c26f1076e5ead6' } as const
-  it.each([['returning', 'completed'], ['newcomer', 'not_started']] as const)('%s 版：DOM 与合入前主干逐字相同（摘要）', async (name, status) => {
+describe('开关关着：显示正式主页', () => {
+  // 正式主页加入项目包导入入口后的 DOM 摘要。以后有意改动主页时重新核对两版。（2026-12-02：品牌标外层加了 `data-home-wordmark` 供 e2e 量跳动，只多这一个属性，重算。）
+  const BASE_DIGEST = { returning: 'e65aacdf99ac00bb', newcomer: '60e338cd52390429' } as const
+  it.each([['returning', 'completed'], ['newcomer', 'not_started']] as const)('%s 版匹配正式主页 DOM 摘要', async (name, status) => {
     await mount(status, false)
+    expect(q('button[data-install-project-package]')).not.toBeNull()
     expect(createHash('sha256').update(html()).digest('hex').slice(0, 16)).toBe(BASE_DIGEST[name])
   })
 
@@ -159,18 +159,60 @@ describe('开关开着', () => {
     await act(async () => {})
     expect(useUiStore.getState().leftTab).toBe('assets')
   })
+
+  it('新手引导数据路收尾交过来「选择数据文件夹」（ADR 0229）：同一条入口选文件夹、按整个文件夹打开，进项目后要求打开第一张表', async () => {
+    const enter = vi.spyOn(useDataFigureStore.getState(), 'enter')
+    useOnboardingStore.getState().requestFirstStep('data')
+    await mount('completed', true)
+    await act(async () => {})
+    await act(async () => {})
+    expect(desktop.pickDirectory).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledWith('/Users/me/data-folder', false, { entry: 'folder' })
+    expect(enter).toHaveBeenCalledWith({ openFirst: true })
+    expect(useOnboardingStore.getState().firstStep).toBeNull()
+    enter.mockRestore()
+  })
 })
 
 describe('开关怎么拿：不闪、不阻塞', () => {
-  it('首次渲染按本机记的上一次画（同步，不等后端）：缓存是 1 → store 初始就是开', async () => {
-    window.localStorage.setItem('tavotto.taf-enabled', '1')
+  it('首次渲染按本机记的上一次画（同步，不等后端）：缓存是 0 → 初始就是关；缓存是 1 → 初始就是开；没有记录 → 按产品缺省（开）', async () => {
+    window.localStorage.setItem('tavotto.data-figure-enabled', '0')
     vi.resetModules()
-    const fresh = await import('@/store/tafFlagStore')
-    expect(fresh.useTafFlagStore.getState()).toMatchObject({ enabled: true, settled: false })
-    window.localStorage.removeItem('tavotto.taf-enabled')
+    const off = await import('@/store/tafFlagStore')
+    expect(off.useTafFlagStore.getState()).toMatchObject({ enabled: false, settled: false })
+    window.localStorage.setItem('tavotto.data-figure-enabled', '1')
+    vi.resetModules()
+    const on = await import('@/store/tafFlagStore')
+    expect(on.useTafFlagStore.getState()).toMatchObject({ enabled: true, settled: false })
+    window.localStorage.removeItem('tavotto.data-figure-enabled')
     vi.resetModules()
     const empty = await import('@/store/tafFlagStore')
-    expect(empty.useTafFlagStore.getState().enabled).toBe(false)
+    expect(empty.useTafFlagStore.getState().enabled).toBe(true)
+  })
+
+  it('首页首次渲染：没有任何缓存、能力回来为开 → 一开始就是入口卡版，整个过程没出现过叙事句（零换版）', async () => {
+    useOnboardingStore.setState({ status: 'completed' })
+    vi.resetModules()
+    const initial = (await import('@/store/tafFlagStore')).useTafFlagStore.getState().enabled
+    expect(initial).toBe(true) // 无缓存的初值（beforeEach 已清存储）
+    useTafFlagStore.setState({ enabled: initial, settled: false })
+    capsReply = 'on'
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    const narrativeSeen: boolean[] = []
+    const mo = new MutationObserver(() => narrativeSeen.push(q('[data-home-narrative]') !== null))
+    mo.observe(host, { childList: true, subtree: true })
+    await act(async () => {
+      root.render(<ProjectPicker />)
+    })
+    expect(q('[data-home-entry="data"]')).not.toBeNull() // 能力请求回来之前就已经是这一版
+    await act(async () => {})
+    await act(async () => {})
+    expect(useTafFlagStore.getState()).toMatchObject({ enabled: true, settled: true })
+    expect(q('[data-home-entry="data"]')).not.toBeNull()
+    expect(narrativeSeen.some(Boolean)).toBe(false)
+    mo.disconnect()
   })
 
   it('后台问一次：回来是开 → 换版并记下；回来是关 → 换回并记下；读不到 → 当没变、不记', async () => {
@@ -178,25 +220,25 @@ describe('开关怎么拿：不闪、不阻塞', () => {
     capsReply = 'on'
     await act(async () => useTafFlagStore.getState().refresh())
     expect(useTafFlagStore.getState()).toMatchObject({ enabled: true, settled: true })
-    expect(window.localStorage.getItem('tavotto.taf-enabled')).toBe('1')
+    expect(window.localStorage.getItem('tavotto.data-figure-enabled')).toBe('1')
 
     useTafFlagStore.setState({ enabled: true, settled: false })
     capsReply = 'off'
     await act(async () => useTafFlagStore.getState().refresh())
     expect(useTafFlagStore.getState().enabled).toBe(false)
-    expect(window.localStorage.getItem('tavotto.taf-enabled')).toBe('0')
+    expect(window.localStorage.getItem('tavotto.data-figure-enabled')).toBe('0')
 
     useTafFlagStore.setState({ enabled: true, settled: false })
     capsReply = 'fail'
     await act(async () => useTafFlagStore.getState().refresh())
     expect(useTafFlagStore.getState()).toMatchObject({ enabled: true, settled: false })
-    expect(window.localStorage.getItem('tavotto.taf-enabled')).toBe('0')
+    expect(window.localStorage.getItem('tavotto.data-figure-enabled')).toBe('0')
   })
 
   it('助手面板已经探测过就直接用它的结果，不再多问一次', async () => {
     const spy = vi.spyOn(globalThis, 'fetch')
     useTafFlagStore.setState({ enabled: false, settled: false })
-    useAiStore.setState({ caps: { agents: [], endpoints: [], presets: [], checked_at_ms: 0, taf_enabled: true } })
+    useAiStore.setState({ caps: { agents: [], endpoints: [], presets: [], checked_at_ms: 0, data_figure_enabled: true } })
     await act(async () => useTafFlagStore.getState().refresh())
     expect(useTafFlagStore.getState().enabled).toBe(true)
     expect(spy).not.toHaveBeenCalledWith(expect.stringContaining('/api/ai/capabilities'), expect.anything())

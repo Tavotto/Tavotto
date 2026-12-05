@@ -52,6 +52,8 @@ from pathlib import Path
 from . import (
     depplan,
     depresolve,
+    devfault,
+    envcandidate,
     envdiag,
     envlease,
     execspec,
@@ -163,6 +165,9 @@ PLAN_TTL_S = 600.0
 
 #: pip 的超时。装一个带 wheel 的科研包通常几十秒；网络慢时给足。
 INSTALL_TIMEOUT_S = 900
+#: 点名放行源码构建时的总预算（ADR 0221 修订 §九-1）：编译一个科学包常要十几分钟，装包的 15 分钟不够；
+#: 仍有上限（失败原因在 Tavotto 控制面之外，不能无限等）。传了 `budget_s`，镜像保底按比例缩（总预算 / 3 = 400 s）。
+SOURCE_BUILD_TIMEOUT_S = 1200
 PIP_PROBE_TIMEOUT_S = 60
 SELFTEST_TIMEOUT_S = 180
 
@@ -2158,7 +2163,13 @@ def _not_found_extra(code: str, out: str, record, project, script) -> dict:
 
 
 def pip_install_argv(
-    python: str, requirement: str, *, upgrade: bool = False, index_url: str | None = None
+    python: str,
+    requirement: str,
+    *,
+    upgrade: bool = False,
+    index_url: str | None = None,
+    dry_run_report: str | None = None,
+    source_build: tuple[str, ...] | list[str] | None = None,
 ) -> list[str]:
     """安装命令——**唯一出处**，测试逐字节钉住。
 
@@ -2172,7 +2183,18 @@ def pip_install_argv(
       环境里装一个包，不该顺手把 NumPy/SciPy 栈整体升级掉。只有用户在
       包管理里**明确点「升级」**（`upgrade=True`，目标只会是受管环境）才带上，
       而且升级策略仍是 pip 默认的 only-if-needed——升级它，不顺手升级它的依赖。
+    * `dry_run_report`（ADR 0221 §三 `check_package_availability`）：同一份参数只多 `--dry-run --report <文件>`
+      （值是报告文件路径，不是 bool）——pip 不装任何东西、把「它会装什么」的 JSON 报告写到那个文件。报告走文件而不是 stdout，
+      所以**不加 `--quiet`**：stdout / stderr 的进度行照常给 `_PipWatch` 看（它靠这些行分清「有进展」与「卡住」，
+      与真实安装同一口径；`--quiet` 会把慢但健康的解析误判成卡死、白白转镜像）。
+      「这个环境里装 X 会得到哪一版」以安装器自己的回答为准，不另写一套 wheel 标签判断；默认 argv 一个字节不变。
 
+    * `source_build`（ADR 0221 修订 §九-1，`install_packages(allow_source_build=…)`）：**只有点名的包**放行源码构建——
+      在 `--only-binary=:all:` **之后**追加 `--no-binary <包名>`（每个名字一条，名字过 `argv_package_name` 重拼）。
+      pip 的 `FormatControl` 里「点名」压过 `:all:`（`get_allowed_formats`：先看 only_binary 里有没有这个名字，再看
+      no_binary 里有没有，最后才看 `:all:`），所以点名的包只许 sdist、其余依赖仍只许 wheel；**顺序不能反**——
+      `--only-binary=:all:` 出现在 `--no-binary` 之后会把先前点名的清空（`handle_mutual_excludes` 遇 `:all:` 先清两边）。
+      构建依赖（`setuptools` / `wheel` 等）由 pip 沿用同一份 format control 装，同样只许 wheel。默认（不传）argv 一个字节不变。
     * `index_url` 只有一个合法值：`PYPI_MIRROR_URL`（网络类失败、且用户没有自配源时的那一次重试，
       ADR 0111；`_run_pip_install` 是唯一传它的地方）。默认不带——先用官方 / 用户自己的配置。
 
@@ -2188,10 +2210,14 @@ def pip_install_argv(
         "--no-input",
         "--only-binary=:all:",
     ]
+    for name in source_build or ():
+        argv += ["--no-binary", argv_package_name(depresolve.normalize_distribution(name))]
     if index_url:
         argv += ["--index-url", index_url]
     if upgrade:
         argv.append("--upgrade")
+    if dry_run_report:
+        argv += ["--dry-run", "--report", str(dry_run_report)]
     argv.append(requirement)
     return argv
 
@@ -2221,9 +2247,12 @@ def _pip_install(
     upgrade: bool = False,
     on_mirror=None,
     on_source=None,
+    source_build: tuple[str, ...] | list[str] | None = None,
 ) -> tuple[str, str]:
     """跑一次 pip install（网络类失败 / 官方源太慢时按 `_run_pip_install` 的规则至多再走一次镜像）。
-    回 `("", 输出)` 表示成功，否则 `(错误码, 输出)`。"""
+    回 `("", 输出)` 表示成功，否则 `(错误码, 输出)`。
+
+    `source_build`（点名放行源码构建的包名）非空 = 编译安装：总预算换成 `SOURCE_BUILD_TIMEOUT_S`，`_PipWatch` 进「编译阶段放宽」模式。"""
     if depresolve.parse_requirement(requirement) is None:
         # 第二道门：真正拼进 argv 之前再验一次形状。第一道在解析处，
         # 这一道挡的是「以后有人从别的路径构造出需求串」。
@@ -2231,13 +2260,15 @@ def _pip_install(
     LOG.info("pip install: %s%s", requirement, " (upgrade)" if upgrade else "")
     return _run_pip_install(
         lambda index_url: pip_install_argv(
-            python, requirement, upgrade=upgrade, index_url=index_url
+            python, requirement, upgrade=upgrade, index_url=index_url, source_build=source_build
         ),
         python,
         cancel_ev,
         on_log,
         on_mirror=on_mirror,
         on_source=on_source,
+        budget_s=SOURCE_BUILD_TIMEOUT_S if source_build else None,
+        building=bool(source_build),
     )
 
 
@@ -2376,6 +2407,17 @@ _PIP_DOWNLOADING_RE = re.compile(
 _PIP_UNIT = {"bytes": 1, "b": 1, "kb": 1000, "mb": 1000**2, "gb": 1000**3}
 _PIP_NETWORK_PHASE = ("collecting", "downloading", "looking in indexes", "obtaining")
 _PIP_INSTALL_PHASE = ("installing collected packages",)
+#: 源码构建阶段的进度行（pip 默认不带 `-v`，编译期间这几行之后可能几分钟没有任何输出）。
+#: 只在 `_PipWatch(building=True)`（点名放行源码构建）时认；`Installing build dependencies` 不在其中——那一步在联网。
+_PIP_BUILD_PHASE = (
+    "getting requirements to build",
+    "preparing metadata",
+    "preparing editable metadata",
+    "building wheel",
+    "running setup.py",
+    "running command",
+    "created wheel",
+)
 
 #: `_PipWatch.reason` 的闭集（进日志）。
 PIP_SLOW_DOWNLOAD = "slow_download"
@@ -2394,8 +2436,12 @@ class _PipWatch:
     """官方源第一次尝试的测速（`_run_pip` 每 0.25 s 问一次 `verdict`）。判出来就是这次尝试的结局：
     `_run_pip` 杀掉 pip、回 `ERROR_TIMEOUT`，`reason` 说为什么（`PIP_SLOW_REASONS`）。"""
 
-    def __init__(self, started: float, first_deadline: float):
+    def __init__(self, started: float, first_deadline: float, *, building: bool = False):
         self.first_deadline = first_deadline
+        #: 点名放行源码构建（ADR 0221 修订 §九-1）：见到构建阶段的行之后不再按「联网阶段没动静」判卡住、也不再用
+        #: 「第一次尝试的预算」切走——编译很久不出一行是常态，杀掉它再去镜像重编只会更慢；总期限仍由 `_run_pip` 的 deadline 管
+        self.building = building
+        self.in_build = False
         self.last_line = started
         self.download: tuple[float, float] | None = None  # (这一行出现的时刻, 字节数)
         self.network_phase = True  # pip 起来先解析 / 下载
@@ -2412,12 +2458,19 @@ class _PipWatch:
             self.network_phase = True
             return
         self.download = None
-        if low.startswith(_PIP_INSTALL_PHASE):
+        if self.building and low.startswith(_PIP_BUILD_PHASE):
+            self.in_build = True
             self.network_phase = False
+        elif low.startswith(_PIP_INSTALL_PHASE):
+            self.network_phase = False
+            self.in_build = False
         elif low.startswith(_PIP_NETWORK_PHASE):
             self.network_phase = True
+            self.in_build = False
 
     def verdict(self, now: float) -> str:
+        if self.in_build:
+            return self.reason  # 编译中：不判慢 / 卡住 / 第一次预算（总期限在 `_run_pip`）
         if now >= self.first_deadline:
             self.reason = PIP_FIRST_BUDGET
         elif self.download is not None:
@@ -2467,7 +2520,15 @@ def mirror_retry_warranted(code: str, user_source: bool | None) -> bool:
 
 
 def _run_pip_install(
-    build_argv, python: str, cancel_ev: threading.Event, on_log, *, on_mirror=None, on_source=None
+    build_argv,
+    python: str,
+    cancel_ev: threading.Event,
+    on_log,
+    *,
+    on_mirror=None,
+    on_source=None,
+    budget_s: float | None = None,
+    building: bool = False,
 ) -> tuple[str, str]:
     """装包的执行器：先按 `build_argv(None)`（官方 / 用户配置）跑；网络类失败、或（没有自配源时）官方源
     太慢 / 用完第一次的预算，按 `build_argv(PYPI_MIRROR_URL)` **再跑一次**，日志里写明用了镜像、
@@ -2483,7 +2544,10 @@ def _run_pip_install(
     才写换源日志、记 `pypi_mirror` / 包源、写那句说明。起之前取消 / 起不来（`OSError`）都不记，如实回
     cancelled / failed；起来之后被取消照记——那次请求确实发往了镜像（Codex #743 两轮 P2）。"""
     started = time.time()
-    deadline = started + INSTALL_TIMEOUT_S
+    # `budget_s`：只读探测（`check_package_availability` 的 dry-run）用更短的总预算，镜像保底按比例缩；装包路径不传
+    total = INSTALL_TIMEOUT_S if budget_s is None else float(budget_s)
+    reserve = PIP_MIRROR_RESERVE_S if budget_s is None else total / 3
+    deadline = started + total
     user_source = user_package_source(python)
     if user_source is False:
         source = PIP_SOURCE_PYPI
@@ -2495,7 +2559,9 @@ def _run_pip_install(
     if on_source is not None:
         on_source(source)
     watch = (
-        _PipWatch(started, deadline - PIP_MIRROR_RESERVE_S) if source == PIP_SOURCE_PYPI else None
+        _PipWatch(started, deadline - reserve, building=building)
+        if source == PIP_SOURCE_PYPI
+        else None
     )
     code, out = _run_pip(build_argv(None), cancel_ev, on_log, deadline=deadline, watch=watch)
     # 第一次的结局**先**进 app.log，再决定换不换源：换源的话两次尝试各一条结局（#745 Codex P2）
@@ -2613,9 +2679,12 @@ def _run_pip(
             errors="replace",
             env=env,
             creationflags=runtime.CREATE_NO_WINDOW,
+            # POSIX 自成进程组：取消 / 超时能连 PEP 517 构建后端与编译器子进程一起收掉（`_kill`）；Windows 靠下面的 Job
+            start_new_session=os.name != "nt",
         )
     except OSError as exc:
         return ERROR_FAILED, str(exc)
+    _own_pip_tree(proc)
     if on_started is not None:
         try:
             on_started()
@@ -2649,18 +2718,65 @@ def _run_pip(
             reader.join(timeout=2.0)
             return ERROR_TIMEOUT, "".join(chunks)
     reader.join(timeout=5.0)
+    _close_pip_scope(proc)
     out = "".join(chunks)
     if proc.returncode != 0:
         return classify_pip_failure(out), out
     return "", out
 
 
+#: 真 `Popen` 类（测试会把 `subprocess.Popen` 换成桩，`isinstance` 不能对着被换掉的名字判）
+_REAL_POPEN = subprocess.Popen
+
+
+def _own_pip_tree(proc) -> None:
+    """给**自己刚起的** pip 配它的纳管范围（POSIX 进程组 / Windows Job Object），记在 `proc` 上给 `_kill` 用。
+
+    复用 `desktopproc._scope_for`（桌面进程所有者那一套，唯一出处）；只对真 `Popen` 生效（测试桩没有
+    自己的进程组，绝不拿桩的 pid 去发信号）。配不上就静默退化为只杀直接子进程。"""
+    if not isinstance(proc, _REAL_POPEN):
+        return
+    try:
+        from . import desktopproc
+
+        proc._tavotto_scope = desktopproc._scope_for(proc)  # noqa: SLF001
+    except Exception:  # noqa: BLE001 — 退化为只杀 pip 本身，不影响安装
+        LOG.debug("pip 进程树纳管失败，取消时只结束 pip 本身", exc_info=True)
+
+
 def _kill(proc: subprocess.Popen) -> None:
+    """结束这次 pip 及它起的整棵进程树（源码构建的后端 / 编译器），并等到树确认空再返回，
+    这样安装器返回、环境锁放掉之后不会还有构建进程在写环境。只动自己起的组 / Job，不按名字找。"""
+    scope = getattr(proc, "_tavotto_scope", None)
+    if scope is not None:
+        try:
+            scope.kill()
+        except Exception:  # noqa: BLE001
+            pass
     try:
         proc.kill()
         proc.wait(timeout=5.0)
     except (OSError, subprocess.SubprocessError):
         pass
+    if scope is not None:
+        try:
+            end = (
+                time.monotonic() + 5.0
+            )  # 组长已 reap；等组里其余成员（构建后端 / 编译器）也确认退出
+            while time.monotonic() < end and not scope.empty():
+                time.sleep(0.05)
+        except Exception:  # noqa: BLE001
+            pass
+        _close_pip_scope(proc)
+
+
+def _close_pip_scope(proc) -> None:
+    scope = getattr(proc, "_tavotto_scope", None)
+    if scope is not None:
+        try:
+            scope.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def _run(argv: list[str], timeout: int) -> tuple[int, str]:
@@ -2784,6 +2900,7 @@ def _selftest_failure(
     worker_code: object = None,
     text: str | None = None,
     exc_type: str | None = None,
+    blocked: dict | None = None,
 ) -> dict:
     """自检没过的**闭集形状**（TVD-JXMR：六次自检失败、诊断包里只有错误码，查不出原因）。
 
@@ -2799,15 +2916,40 @@ def _selftest_failure(
             pass
     if exc_type and not shape["structure"]:
         shape["structure"] = [f"[structure] {exc_type}"]
-    return {
+    out = {
         "stage": stage,
         "exit_code": exit_code,
         "worker_code": worker_code if isinstance(worker_code, str) else None,
         **shape,
+        "operations": [],
+        "fidelity": None,
     }
+    if blocked is not None and out["worker_code"] == pool.FILE_OPERATION_BLOCKED_CODE:
+        # 守卫拦下了**哪类**操作、账本三档摘要（TVD-FTH9：只有错误码，看不出是删除、改名还是 savefig 被拦）。
+        # 原样交给 `envdiag._selftest` 按闭集重投影；这里只挑字段、不放路径（worker 的载荷本来就没有路径）。
+        out["operations"] = blocked.get("operations")
+        out["fidelity"] = blocked.get("fidelity")
+    return out
 
 
-def worker_self_test(python: str) -> dict:
+def _mask_selftest_root(text: str, tmp: str) -> str:
+    """自检临时根（原样与 realpath 两种写法，正反斜杠都算）在文本里换成 `<selftest>`：
+    守卫的 `[guard]` 行与 traceback 都会带它，Windows 上里面有用户名（ADR 0221 §五）。"""
+    roots = {tmp}
+    try:
+        roots.add(os.path.realpath(tmp))
+    except OSError:
+        pass
+    for root in sorted(roots, key=len, reverse=True):
+        for variant in sorted(
+            {root, root.replace("\\", "/"), root.replace("/", "\\")}, key=len, reverse=True
+        ):
+            if variant:
+                text = text.replace(variant, "<selftest>")
+    return text
+
+
+def worker_self_test(python: str, *, probe: dict | None = None) -> dict:
     """真起一次 worker 跑通一次 build——验证的第三层。
 
     前两层（import 缺的那个包、import matplotlib）由 `probe_environment` 完成。
@@ -2816,16 +2958,34 @@ def worker_self_test(python: str) -> dict:
     子进程里才崩，都只有真跑一次才看得见）。
 
     argv 走 `execspec.worker_argv`——worker 命令行的唯一出处，这里不另拼一份。
+
+    `probe`（仅关键字，默认 None = 与以前逐字节相同）：修复会话的现场复现（ADR 0221 §五）传一个空 dict 进来，
+    同一条自检跑完后里面多出 `reply`（worker 回复里的账本位置类别与摘要，闭集）、`stderr_tail`（worker 标准错误尾部，
+    临时根已换成占位符）；build 请求多带 `selftest_probe: true`，worker 才回账本。返回值形状不变。
     """
+    if devfault.active(devfault.FAULT_SELFTEST_BLOCKED):
+        # 仅开发（ADR 0221 §六，`TAVOTTO_DEV=1` 才进来）：模拟自检被写入守卫拦了自己的输出（TVD-FTH9 形）
+        return {
+            "ok": False,
+            "detail": "",
+            "failure": _selftest_failure(
+                SELFTEST_STAGE_ERROR_REPLY,
+                exit_code=0,
+                worker_code="safe_file_operation_blocked",
+            ),
+        }
     tmp = tempfile.mkdtemp(prefix="tavotto-selftest-")
     try:
         root = Path(tmp)
-        (root / _SELFTEST_NAME).write_text(_SELFTEST_SCRIPT, encoding="utf-8")
-        out_dir, sandbox = root / "out", root / "sandbox"
-        out_dir.mkdir()
-        sandbox.mkdir()
+        # 布局照真实运行：项目（守卫眼里的「真实图库」）与会话沙盒 / 输出目录是**兄弟**，沙盒不在项目里面。
+        # 旧布局把脚本放在临时根、沙盒是它的子目录：整个沙盒（cwd）都落进「真实图库」，任何库在 cwd 里
+        # 删 / 改名 / write_text 都被守卫拦下——真实运行里不会发生（TVD-FTH9：自检判 safe_file_operation_blocked）。
+        project, out_dir, sandbox = root / "project", root / "out", root / "sandbox"
+        for d in (project, out_dir, sandbox):
+            d.mkdir()
+        (project / _SELFTEST_NAME).write_text(_SELFTEST_SCRIPT, encoding="utf-8")
         spec = execspec.safe_spec(
-            _SELFTEST_NAME, str(root), "__main__", interpreter=str(python), sandbox=str(sandbox)
+            _SELFTEST_NAME, str(project), "__main__", interpreter=str(python), sandbox=str(sandbox)
         )
         argv = execspec.worker_argv(
             spec,
@@ -2835,7 +2995,9 @@ def worker_self_test(python: str) -> dict:
                 bundled=pool.same_python(python, runtime.bundled_python())
             ),
         )
-        env_build = pool.build_envelope({"cmd": "build"})
+        env_build = pool.build_envelope(
+            {"cmd": "build", **({"selftest_probe": True} if probe is not None else {})}
+        )
         env_stop = pool.build_envelope({"cmd": "shutdown"})
         # Conda 环境：自检也用激活后的环境（与 worker 同一个启动决策：解释器路径的纯函数）；激活与自检共用一个预算
         child_env, remaining = launcher.activate_within(
@@ -2868,6 +3030,8 @@ def worker_self_test(python: str) -> dict:
                 "detail": f"worker 自检超时（{SELFTEST_TIMEOUT_S}s）",
                 "failure": _selftest_failure(SELFTEST_STAGE_TIMEOUT),
             }
+        if probe is not None:
+            probe["stderr_tail"] = _mask_selftest_root(stderr or "", tmp)[-4096:]
         for line in (stdout or "").splitlines():
             try:
                 resp = json.loads(line)
@@ -2879,6 +3043,8 @@ def worker_self_test(python: str) -> dict:
                 and resp.get("request_id") == env_build["request_id"]
                 and "ok" in resp
             ):
+                if probe is not None:
+                    probe["reply"] = resp
                 if resp.get("ok"):
                     # `stems` 才是「捕获到几张图」——调用方据此断言 worker
                     # 是真跑通了，而不是「函数返回了 True」。
@@ -2887,16 +3053,19 @@ def worker_self_test(python: str) -> dict:
                 return {
                     "ok": False,
                     "detail": str(err or "")[:800],
+                    "tail": (_reply_traceback(resp) or stderr or str(err or ""))[-4096:],
                     "failure": _selftest_failure(
                         SELFTEST_STAGE_ERROR_REPLY,
                         exit_code=proc.returncode,
                         worker_code=err.get("code") if isinstance(err, dict) else None,
                         text=_reply_traceback(resp) or stderr,
+                        blocked=err if isinstance(err, dict) else None,
                     ),
                 }
         return {
             "ok": False,
             "detail": (stderr or stdout or "")[-800:],
+            "tail": (stderr or stdout or "")[-4096:],
             "failure": _selftest_failure(
                 SELFTEST_STAGE_NO_REPLY, exit_code=proc.returncode, text=stderr
             ),
@@ -5253,7 +5422,12 @@ def _prepare_guarded(
 
 
 def prepare(
-    plan_id: str, on_event=None, *, claimed: bool = False, confirmed_impact: str | None
+    plan_id: str,
+    on_event=None,
+    *,
+    claimed: bool = False,
+    confirmed_impact: str | None,
+    keep_candidate: str = "",
 ) -> dict:
     """执行一份联合计划。执行端只认 `plan_id`；执行前重算环境指纹与事实（`repair_plan_stale`）。
 
@@ -5261,6 +5435,9 @@ def prepare(
     调用方拿到 `dependency_install_not_allowed`。取消句柄从第一行起就在表里（`prepare_async`
     已登记的复用）：重算事实那几秒里来的取消，在拿锁之前就生效，一个字节不写（ADR 0061 §六 ①）；
     不论怎么退出，认领、句柄与计划都在 finally 里清掉。
+
+    `keep_candidate`：修复会话发起的换代才传（值 = 会话租约 owner，ADR 0221 §四）——自检没过的那一代留成候选代；
+    缺省 = 界面路径，行为不变。
     """
     pid = str(plan_id or "")
     if not claimed:
@@ -5346,6 +5523,7 @@ def prepare(
                 refuse_pinned=True,
                 user_specified=plan.user_specified,
                 extra_imports=plan.extra_imports,
+                keep_candidate=keep_candidate,
             )
             return _run_generation(job, cancel_ev)
         key = _env_key(TARGET_PROJECT_VENV, plan.python, plan.project)
@@ -5498,6 +5676,9 @@ class _GenerationJob:
     user_specified: tuple[dict, ...] = ()
     #: 运行时观察到缺了的顶层模块名（`JointRepairPlan.extra_imports`）：替身重算时再交给 `depplan.plan`。
     extra_imports: tuple[str, ...] = ()
+    #: 修复会话发起的换代（ADR 0221 §四）：自检没过时这一代不立即丢弃，留成候选代（`_keep_candidate`），值 = 会话租约 owner
+    #: （`fix:<会话 id>`）。空串 = 界面 / 其余路径，行为与以前逐字节相同。
+    keep_candidate: str = ""
     #: Diagnostic observations only; never consulted by the environment transaction.
     diagnostic: dict = dataclasses.field(default_factory=dict, compare=False, repr=False)
 
@@ -5784,9 +5965,15 @@ def _run_generation_locked(job: _GenerationJob, cancel_ev: threading.Event, key:
     selftest = worker_self_test(python)
     if not selftest.get("ok"):
         job.diagnostic["selftest"] = selftest.get("failure")
+        # 原文尾部只存本机（envdiag 的本机记录，`read_environment_checks` 读），不进诊断包 report.json
+        job.diagnostic["selftest_detail"] = _sanitize(
+            selftest.get("tail") or selftest.get("detail") or ""
+        )[-4096:]
         managedenv.mark_generation(
             project, generation, managedenv.GEN_STATE_INCOMPLETE, managedenv.REASON_SELFTEST_FAILED
         )
+        if job.keep_candidate:
+            _keep_candidate(job, generation, python, selftest, base_runtime)
         raise _selftest_error(selftest)
     # ---- 提交点：切 active。之后拒绝取消 ----
     # 自检期间接受的取消要算数（Codex #461 P2）：「看事件 + 定提交」与 `cancel_status`「看提交 +
@@ -5806,90 +5993,19 @@ def _run_generation_locked(job: _GenerationJob, cancel_ev: threading.Event, key:
             code=ERROR_CANCELLED,
             result={"generation": generation, "activated": False},
         )
-    inv = inventory(python)
-    installed = {
-        name: str(inv[name].get("version") or "")
-        for rec in job.record
-        if inv
-        and (name := depresolve.normalize_distribution(str(rec["distribution"]))) in inv
-        and inv[name]
-    }
-    if inv is not None:
-        job.diagnostic["installed"] = [
-            {"name": name, "version": str(info.get("version") or "")}
-            for name, info in inv.items()
-            if isinstance(info, dict)
-        ]
-    scope = scope_of(job.script) if job.script else ""
-
-    def ledger_fields(rec: dict) -> dict:
-        return {
-            "import_name": str(rec.get("import_name") or ""),
-            "distribution": str(rec["distribution"]),
-            "requested_specifier": str(rec.get("specifier") or ""),
-            "resolved_version": installed.get(
-                depresolve.normalize_distribution(str(rec["distribution"])), ""
-            ),
-            "reason": job.reason,
-            # 这笔是为哪个作用域（脚本所在目录）装的：之后别的作用域的声明与它互斥时能认出来（D04）
-            "scope": scope,
-        }
-
-    try:
-        managedenv.activate(
-            project,
-            generation,
-            python_version=managedenv.python_version_of(python),
-            # 「换成本作用域」：新账（只含本作用域这一笔集合）与 active 同一次 manifest 提交落盘
-            ledger=[managedenv.ledger_entry(**ledger_fields(r)) for r in job.record]
-            if job.replace_ledger
-            else None,
-        )
-        job.diagnostic.update(
-            committed=True,
-            activated_at=time.time(),
-            generation=projectenv.environment_generation(python),
-        )
-    except OSError as exc:
-        # 清单没落盘 = 没切：撤回「已提交」，这一代按 incomplete 记（尽力而为），如实报失败
-        with _lock:
-            _committed.pop(job.progress_id, None)
-        managedenv.mark_generation(
-            project, generation, managedenv.GEN_STATE_INCOMPLETE, "激活清单写入失败"
-        )
-        raise RepairError(ERROR_MANAGED_WRITE_FAILED, f"环境清单写入失败: {exc}") from exc
-    # 这一代装完之后的 freeze 快照：修复时的对照（不是回滚，ADR 0038）
-    managedenv.record_snapshot(project, f"after-{job.label}", _freeze(python))
-    if not job.replace_ledger:
-        for rec in job.record:
-            # 新记的 provider 替掉了账上互斥的那个（`cv2`）：旧的划掉，否则之后按账重建会两个一起装回来
-            for peer in depresolve.provider_peers(str(rec["distribution"])):
-                managedenv.forget_install(project, peer)
-            managedenv.record_install(project, **ledger_fields(rec))
-    health = projectenv.probe_environment(python)
-    projectenv.remember(
+    installed, retired = _commit_generation(
         project,
+        generation,
         python,
-        automatic=False,
-        trigger=TRIGGER_DEPENDENCY_REPAIR,
-        health=health if health.get("ok") else None,
+        record=job.record,
+        replace_ledger=job.replace_ledger,
+        reason=job.reason,
+        label=job.label,
+        script=job.script,
+        diagnostic=job.diagnostic,
+        base_runtime=base_runtime,
+        progress_id=job.progress_id,
     )
-    job.diagnostic["adopted_at"] = time.time()
-    pool.note_project_python_ok(python)
-    pool.reset_worker_python()
-    if job.script:
-        pool.invalidate(job.script, project)
-        _note_round(project, job.script)
-        with _lock:
-            _gate_skipped.discard((managedenv.project_fingerprint(project), job.script))
-    else:
-        pool.invalidate_project(project)
-    depplan.reset_cache(python)
-    projectenv.reset_cache(project)
-    retired = managedenv.retire_unused(project, in_use=_generation_in_use)
-    if base_runtime:
-        privatepython.touch(privatepython.source_for())
-    privatepython.retire_unused(in_use=_private_runtime_in_use)
     result = {
         "ok": True,
         "python": python,
@@ -5904,6 +6020,239 @@ def _run_generation_locked(job: _GenerationJob, cancel_ev: threading.Event, key:
     job.emit(STATE_DONE, result=result)
     LOG.info("受管环境换代: %s → %s（装 %d 条）", project, generation, len(requirements))
     return result
+
+
+# --------------------------------------------------------------- 候选代（ADR 0221 §四）
+def _keep_candidate(
+    job: _GenerationJob, generation: str, python: str, selftest: dict, base_runtime: str
+) -> None:
+    """自检没过的这一代留成候选：在换代租约里（调用方还持着）就加保留租约、在 manifest 标记、进登记簿。
+
+    只留 `envcandidate.APPLICABLE_STAGES` 里的失败（解释器起不来 / 超时没有东西可验）。留不下（清单写失败）就不留——
+    候选是锦上添花，绝不改变这次换代「自检没过」的结局。"""
+    failure = selftest.get("failure")
+    stage = failure.get("stage") if isinstance(failure, dict) else None
+    if stage not in envcandidate.APPLICABLE_STAGES:
+        return
+    try:
+        managedenv.mark_candidate(job.project, generation)
+    except OSError:
+        return
+    envlease.acquire_retain(python, job.keep_candidate)
+    envcandidate.add(
+        envcandidate.Candidate(
+            project=job.project,
+            generation=generation,
+            python=python,
+            owner=job.keep_candidate,
+            active_at_creation=managedenv.active_generation(job.project),
+            failure=envdiag._selftest(failure),
+            record=tuple(dict(r) for r in job.record),
+            replace_ledger=job.replace_ledger,
+            reason=job.reason,
+            label=job.label,
+            script=job.script,
+            base_runtime=base_runtime,
+            requested=tuple(job.diagnostic.get("requested") or ()),
+        )
+    )
+
+
+def discard_candidates(owner: str) -> list[str]:
+    """这个修复会话收尾（结束 / 取消 / 失败）：摘掉它的全部候选、放保留租约，再用现有的旧代清理删目录。
+
+    清理必须在换代租约里：租约外的 `retire_unused` 会把别人正在建的那一代（已登记、非 active、没人用）也删了。
+    拿不到租约（有换代在跑）就留给那次事务自己的 `retire_unused`——租约已放，它收尾时会清掉。回被摘掉的代号。"""
+    gone = envcandidate.release_owner(owner)
+    for cand in gone:
+        envlease.release_retain(cand.python, owner)
+    for project in dict.fromkeys(c.project for c in gone):
+        _retire_under_lease(project)
+    return [c.generation for c in gone]
+
+
+def _retire_under_lease(project: str) -> list[str]:
+    key = _env_key(TARGET_MANAGED, "", project)
+    try:
+        with pool.mutating_environment(key, managedenv.python_of(project) or "", shutdown=False):
+            return managedenv.retire_unused(project, in_use=_generation_in_use)
+    except pool.EnvironmentBusy:
+        return []
+
+
+def candidate_of(project: str, python: str, owner: str) -> envcandidate.Candidate:
+    """这个会话在这个项目里留下的、解释器为 `python` 的候选；不是 / 过期 / 过时就抛 `RepairError`（码是 `envcandidate` 的闭集）。"""
+    cand = envcandidate.find_by_python(python, owner)
+    if cand is None or cand.project != str(project):
+        raise RepairError(envcandidate.NOT_A_CANDIDATE, "这不是本次修复留下的候选环境")
+    if cand.expired():
+        raise RepairError(envcandidate.CANDIDATE_EXPIRED, "候选环境保留已超过 2 小时")
+    if cand.failure is None or cand.failure.get("stage") not in envcandidate.APPLICABLE_STAGES:
+        raise RepairError(envcandidate.CANDIDATE_NOT_APPLICABLE, "这种自检失败没有可验证的东西")
+    return cand
+
+
+def adopt_candidate(project: str, python: str, owner: str) -> dict:
+    """用户看过验证、点了头：把候选代切成 active——走的就是自检过了之后的那一段提交（`_commit_generation`），没有第二份。
+
+    在换代租约里做；候选建立之后 active 变过（界面又装了包 / 又换了代）= 过时，不采用。诊断记录多一行
+    `adopted_over_selftest: true`（只有布尔与闭集，诊断包 `managed_environment_jobs[]` 同一份记录）。"""
+    cand = candidate_of(project, python, owner)
+    key = _env_key(TARGET_MANAGED, "", project)
+    try:
+        with pool.mutating_environment(key, managedenv.python_of(project) or "", shutdown=False):
+            gens = managedenv.generations(project)
+            entry = gens.get(cand.generation)
+            if entry is None or not entry.get(envcandidate.MANIFEST_MARK):
+                raise RepairError(envcandidate.NOT_A_CANDIDATE, "候选环境已经不在了")
+            if managedenv.active_generation(project) != cand.active_at_creation:
+                raise RepairError(
+                    envcandidate.CANDIDATE_STALE, "候选建好之后项目的环境又变过，不采用它"
+                )
+            diagnostic: dict = {}
+            installed, retired = _commit_generation(
+                project,
+                cand.generation,
+                python,
+                record=cand.record,
+                replace_ledger=cand.replace_ledger,
+                reason=cand.reason,
+                label=cand.label,
+                script=cand.script,
+                diagnostic=diagnostic,
+                base_runtime=cand.base_runtime,
+            )
+    except pool.EnvironmentBusy as exc:
+        raise _busy_error(exc) from exc
+    envcandidate.remove(project, cand.generation)
+    envlease.release_retain(python, owner)
+    now = time.time()
+    envdiag.record_job(
+        project,
+        {
+            "requested": list(cand.requested),
+            "installed": diagnostic.get("installed"),
+            "outcome": "done",
+            "source": "unknown",
+            "started_at": now,
+            "finished_at": now,
+            "activated_at": diagnostic.get("activated_at"),
+            "adopted_at": diagnostic.get("adopted_at"),
+            "committed": True,
+            "generation": diagnostic.get("generation"),
+            "selftest": cand.failure,
+            "adopted_over_selftest": True,
+        },
+    )
+    _note_unreadable_installs(project, cand.record, python)
+    LOG.info("采用自检没过的候选代: %s → %s", project, cand.generation)
+    return {"generation": cand.generation, "installed": installed, "retired": retired}
+
+
+def _commit_generation(
+    project: str,
+    generation: str,
+    python: str,
+    *,
+    record,
+    replace_ledger: bool,
+    reason: str,
+    label: str,
+    script: str,
+    diagnostic: dict,
+    base_runtime: str,
+    progress_id: str = "",
+) -> tuple[dict, list]:
+    """**提交点**及之后：把 `active` 指向这一代并做完记账 / 作废 worker / 清缓存 / 清旧代（代事务的收尾）。
+
+    两处共用、没有第二份：`_run_generation_locked` 自检过了之后，与修复会话里用户点头采用候选代（`adopt_candidate`，
+    ADR 0221 §四）。清单写失败抛 `RepairError(managed_env_write_failed)`（这一代按 incomplete 记、撤回 `_committed`）。
+    回 `(installed, retired)`。"""
+    inv = inventory(python)
+    installed = {
+        name: str(inv[name].get("version") or "")
+        for rec in record
+        if inv
+        and (name := depresolve.normalize_distribution(str(rec["distribution"]))) in inv
+        and inv[name]
+    }
+    if inv is not None:
+        diagnostic["installed"] = [
+            {"name": name, "version": str(info.get("version") or "")}
+            for name, info in inv.items()
+            if isinstance(info, dict)
+        ]
+    scope = scope_of(script) if script else ""
+
+    def ledger_fields(rec: dict) -> dict:
+        return {
+            "import_name": str(rec.get("import_name") or ""),
+            "distribution": str(rec["distribution"]),
+            "requested_specifier": str(rec.get("specifier") or ""),
+            "resolved_version": installed.get(
+                depresolve.normalize_distribution(str(rec["distribution"])), ""
+            ),
+            "reason": reason,
+            # 这笔是为哪个作用域（脚本所在目录）装的：之后别的作用域的声明与它互斥时能认出来（D04）
+            "scope": scope,
+        }
+
+    try:
+        managedenv.activate(
+            project,
+            generation,
+            python_version=managedenv.python_version_of(python),
+            # 「换成本作用域」：新账（只含本作用域这一笔集合）与 active 同一次 manifest 提交落盘
+            ledger=[managedenv.ledger_entry(**ledger_fields(r)) for r in record]
+            if replace_ledger
+            else None,
+        )
+        diagnostic.update(
+            committed=True,
+            activated_at=time.time(),
+            generation=projectenv.environment_generation(python),
+        )
+    except OSError as exc:
+        # 清单没落盘 = 没切：撤回「已提交」，这一代按 incomplete 记（尽力而为），如实报失败
+        with _lock:
+            _committed.pop(progress_id, None)
+        managedenv.mark_generation(
+            project, generation, managedenv.GEN_STATE_INCOMPLETE, "激活清单写入失败"
+        )
+        raise RepairError(ERROR_MANAGED_WRITE_FAILED, f"环境清单写入失败: {exc}") from exc
+    # 这一代装完之后的 freeze 快照：修复时的对照（不是回滚，ADR 0038）
+    managedenv.record_snapshot(project, f"after-{label}", _freeze(python))
+    if not replace_ledger:
+        for rec in record:
+            # 新记的 provider 替掉了账上互斥的那个（`cv2`）：旧的划掉，否则之后按账重建会两个一起装回来
+            for peer in depresolve.provider_peers(str(rec["distribution"])):
+                managedenv.forget_install(project, peer)
+            managedenv.record_install(project, **ledger_fields(rec))
+    health = projectenv.probe_environment(python)
+    projectenv.remember(
+        project,
+        python,
+        automatic=False,
+        trigger=TRIGGER_DEPENDENCY_REPAIR,
+        health=health if health.get("ok") else None,
+    )
+    diagnostic["adopted_at"] = time.time()
+    pool.note_project_python_ok(python)
+    pool.reset_worker_python()
+    if script:
+        pool.invalidate(script, project)
+        _note_round(project, script)
+        with _lock:
+            _gate_skipped.discard((managedenv.project_fingerprint(project), script))
+    else:
+        pool.invalidate_project(project)
+    depplan.reset_cache(python)
+    projectenv.reset_cache(project)
+    retired = managedenv.retire_unused(project, in_use=_generation_in_use)
+    if base_runtime:
+        privatepython.touch(privatepython.source_for())
+    privatepython.retire_unused(in_use=_private_runtime_in_use)
+    return installed, retired
 
 
 def _provider_receipt(
@@ -5942,9 +6291,11 @@ def _generation_in_use(python: str) -> bool:
     return (
         pool.safe_workers_using(python) > 0
         or bool(envlease.native_sessions_on(python))
-        or bool(
-            envlease.retained_on(python)
-        )  # AI 修复会话保留的旧代（change_python 之后还要能回滚）
+        or (
+            # AI 修复会话保留的旧代（change_python 之后还要能回滚）与候选代（ADR 0221 §四）；
+            # 候选超过 2 小时就不再受保留（会话悬着不收尾也不会一直占磁盘）
+            bool(envlease.retained_on(python)) and not envcandidate.is_expired_python(python)
+        )
     )
 
 

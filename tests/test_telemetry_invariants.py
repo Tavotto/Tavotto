@@ -187,8 +187,12 @@ def test_enum_values_are_short_and_closed():
             if spec["kind"] != "enum":
                 continue
             assert spec["values"], (event, prop)
+            # `ai_fix_session` 的结果码 / 工具名词表是各工具的稳定错误码原名（最长 33），比别的事件的枚举长；仍是固定闭集。
+            # `data_figure_result` 只放宽 `reason` 这一个属性（出图任务的稳定码原名，最长 34），它的其余枚举仍守 24
+            wide = event == "ai_fix_session" or (event, prop) == ("data_figure_result", "reason")
+            limit = 40 if wide else 24
             for value in spec["values"]:
-                assert isinstance(value, str) and 0 < len(value) <= 24
+                assert isinstance(value, str) and 0 < len(value) <= limit
                 assert re.fullmatch(r"[a-z0-9_]+", value), (event, prop, value)
 
 
@@ -233,8 +237,10 @@ def test_export_is_captured_after_the_files_are_written():
     sync = inspect.getsource(m.api_export)
     assert sync.index("engine_exportjob.run(") < _at(sync, r"_export_telemetry\(job\)")
 
-    # 后台入口：埋点挂在进度推送里，且只在终局状态上放行
-    started = inspect.getsource(m.api_export_start)
+    # 后台入口：埋点挂在进度推送里，且只在终局状态上放行。`/api/export/start` 的本体是 `_start_export_job`
+    # （投稿核对的导出也走它，ADR 0216 §八.5）：入口必须交给它，闸在它里面
+    assert "_start_export_job(" in inspect.getsource(m.api_export_start)
+    started = inspect.getsource(m._start_export_job)
     at_status = _at(started, r'payload\.get\("status"\) in \(')
     assert at_status < _at(started, r"_export_telemetry\(job\)")
 

@@ -159,15 +159,20 @@ def project(tmp_path):
 class Client:
     """跑一个真的 MCP server 子进程，按行收发 JSON-RPC。"""
 
-    def __init__(self, roots: str, data_dir: str):
+    def __init__(self, roots: str, data_dir: str, *, executable: Path | None = None):
         env = {
             **os.environ,
             "TAVOTTO_MCP_ROOTS": roots,
             "TAVOTTO_DATA_DIR": data_dir,
             "PYTHONPATH": str(ROOT / "src"),
         }
+        command = (
+            [str(executable), "mcp"]
+            if executable is not None
+            else [sys.executable, str(ROOT / "codex-plugin" / "mcp" / "server.py")]
+        )
         self.proc = subprocess.Popen(
-            [sys.executable, str(ROOT / "codex-plugin" / "mcp" / "server.py")],
+            command,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -453,6 +458,114 @@ def test_hot_equals_fresh_worker_replay(client, project):
     assert verdict["hot_manifest_hash"] == verdict["fresh_manifest_hash"]
 
 
+def test_desktop_and_mcp_replay_the_same_selected_edits(client, project, tmp_path, monkeypatch):
+    from tavotto import app as desktop
+    from tavotto.engine import project_watch
+
+    monkeypatch.setenv("TAVOTTO_WORKER_PYTHON", _worker_python())
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "desktop"))
+    monkeypatch.setattr(desktop, "CACHE_DIR", tmp_path / "desktop" / "cache")
+    monkeypatch.setitem(desktop.app.config, "TESTING", True)
+    desktop.reset_projects()
+    desktop.open_project(str(project))
+    try:
+        http = desktop.app.test_client()
+
+        def render(patches):
+            response = http.post(
+                "/api/engine/render",
+                json={"id": "FigM.pdf", "inline_svg": True, "patches": patches},
+            )
+            assert response.status_code == 200, response.get_json()
+            return response.get_json()
+
+        initial = render([])
+        opened = client.tool("tavotto_open_figure", {"project_path": str(project)})
+        patches = [
+            {"gid": _gid(initial["manifest"], "title"), "prop": "text", "value": "Rate comparison"},
+            {"gid": _gid(initial["manifest"], "legend"), "prop": "loc_frac", "value": [0.55, 0.72]},
+        ]
+        desktop_edited = render(patches)
+        session_id = opened["session_id"]
+        agent_edited = client.tool(
+            "tavotto_apply_overrides", {"session_id": session_id, "patches": patches}
+        )
+        assert agent_edited["applied"] == len(patches)
+        assert not desktop_edited["warnings"] and not agent_edited["warnings"]
+
+        def equal_manifest(first, second):
+            differences, compared = desktop._compare_manifests(
+                first["manifest"], second["manifest"]
+            )
+            assert compared > 10
+            return not differences
+
+        def title_of(result):
+            title = next(e for e in result["manifest"]["elements"] if e["role"] == "title")
+            return next(p["value"] for p in title["editable"] if p["prop"] == "text")
+
+        assert equal_manifest(desktop_edited, agent_edited)
+        assert title_of(desktop_edited) == title_of(agent_edited) == "Rate comparison"
+        assert not equal_manifest(initial, agent_edited), (
+            "the comparison must detect an omitted edit"
+        )
+
+        handoff = client.tool("tavotto_session_state", {"session_id": session_id})
+        assert handoff["patches"] == patches
+        assert handoff["patch_hash"] == agent_edited["patch_hash"]
+        assert handoff["render_revision"] == agent_edited["render_revision"]
+        panel = {
+            "id": "target",
+            "type": "panel",
+            "fileId": "FigM.pdf",
+            "fileKind": "pdf",
+            "x": 0,
+            "y": 0,
+            "w": 80,
+            "h": 60,
+            "nativeW": 80,
+            "nativeH": 60,
+            "overrides": handoff["patches"],
+        }
+        stored = http.post(
+            "/api/layouts/Parity?target=project",
+            json={
+                "schema": 3,
+                "project": {"id": "parity", "name": "Parity"},
+                "canvases": [
+                    {
+                        "schema": 2,
+                        "id": "canvas",
+                        "page": {"w": 80, "h": 60},
+                        "objects": [panel],
+                        "guides": [],
+                    }
+                ],
+                "activeCanvasId": "canvas",
+            },
+        )
+        assert stored.status_code == 200, stored.get_json()
+        loaded = http.get("/api/layouts/Parity")
+        assert loaded.status_code == 200
+        restored_patches = loaded.get_json()["canvases"][0]["objects"][0]["overrides"]
+        engine_pool.shutdown_all(figures_dir=str(project), wait=True)
+        replayed = render(restored_patches)
+        assert equal_manifest(replayed, agent_edited)
+        assert title_of(replayed) == "Rate comparison"
+
+        desktop_restored = render([])
+        agent_restored = client.tool(
+            "tavotto_apply_overrides", {"session_id": session_id, "patches": []}
+        )
+        assert equal_manifest(desktop_restored, agent_restored)
+        assert equal_manifest(initial, agent_restored)
+        assert title_of(desktop_restored) == title_of(agent_restored) == "Kinetics"
+    finally:
+        engine_pool.shutdown_all(figures_dir=str(project), wait=True)
+        desktop.reset_projects()
+        project_watch.stop()
+
+
 def test_figure_size_change_keeps_frac_anchored_props(client, project):
     """不变式二：figure 尺寸变了之后，figure 锚定属性仍然正确。
 
@@ -688,3 +801,56 @@ def test_open_and_apply_latency_budget(client, project):
     assert not body["timings"].get("script_build_ms"), (
         "热 apply 重跑了脚本 build——稳定产物被重复渲染"
     )
+
+
+def test_suggest_plan_writes_nothing_and_apply_replays(client, project):
+    """建议待办（ADR 0214 第 3 期）：出方案在热 worker 上试渲染候选后放回会话那一份——之后热态 == 从零重放、patches 没变；
+    写入只写勾着的图内待办，之后仍然热态 == 重放。回给宿主的位图有界。"""
+    opened = client.tool("tavotto_open_figure", {"project_path": str(project)})
+    sid = opened["session_id"]
+    title = _gid(opened["manifest"], "title")
+    before = client.tool("tavotto_session_state", {"session_id": sid})
+    raw = client.call(
+        "tools/call",
+        {
+            "name": "tavotto_suggest_plan",
+            "arguments": {
+                "session_id": sid,
+                "todos": [
+                    {
+                        "label": "标题字号放大",
+                        "kind": "figure",
+                        "changes": [{"gid": title, "prop": "fontsize", "value": 14.0}],
+                    },
+                    {"label": "加误差线（SD）", "kind": "script"},
+                ],
+            },
+        },
+    )["result"]
+    assert not raw.get("isError"), raw.get("structuredContent")
+    plan = raw["structuredContent"]
+    assert [r["ok"] for r in plan["results"]] == [True, True], json.dumps(
+        plan["results"], ensure_ascii=False
+    )
+    image = next(c for c in raw["content"] if c["type"] == "image")
+    assert len(image["data"]) < 400_000  # 900 px 宽的 PNG，进宿主上下文
+    after = client.tool("tavotto_session_state", {"session_id": sid})
+    assert after["patch_hash"] == before["patch_hash"]
+    verdict = client.tool("tavotto_verify_replay", {"session_id": sid})
+    assert verdict["ok"], json.dumps(verdict["divergence"][:8], ensure_ascii=False)
+    done = client.tool(
+        "tavotto_suggest_apply",
+        {"session_id": sid, "plan_id": plan["plan_id"], "keys": [t["key"] for t in plan["todos"]]},
+    )
+    assert done["applied"] and done["script_todos"]
+    state = client.tool("tavotto_session_state", {"session_id": sid})
+    font = next(
+        f["value"]
+        for el in state["manifest"]["elements"]
+        if el["gid"] == title
+        for f in el["editable"]
+        if f["prop"] == "fontsize"
+    )
+    assert font == 14.0
+    verdict = client.tool("tavotto_verify_replay", {"session_id": sid})
+    assert verdict["ok"], json.dumps(verdict["divergence"][:8], ensure_ascii=False)

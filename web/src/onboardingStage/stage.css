@@ -1,0 +1,193 @@
+/*
+ * 舞台里对真界面只做「压淡」：按区域（真组件自己的稳定锚点）降不透明度，位置、内容原样。
+ * 焦点：none = 什么都不压；rail-data / rail-assets = 只留左轨上那一项和抽屉；main = 只留工作面板里的主区（标签行 + 内容区）。
+ */
+[data-topbar],
+nav:has([data-rail]),
+nav:has([data-rail]) [data-rail],
+[data-left-drawer],
+[data-work-panel],
+[data-inspector-panel] {
+  transition: opacity 360ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-stage-focus='rail-data'] [data-topbar],
+:root[data-stage-focus='rail-data'] nav:has([data-rail]) [data-rail]:not([data-rail='data']),
+:root[data-stage-focus='rail-data'] [data-work-panel],
+:root[data-stage-focus='rail-assets'] [data-topbar],
+:root[data-stage-focus='rail-assets'] nav:has([data-rail]) [data-rail]:not([data-rail='assets']),
+:root[data-stage-focus='rail-assets'] [data-left-drawer],
+:root[data-stage-focus='rail-assets'] [data-work-panel],
+:root[data-stage-focus='main'] [data-topbar],
+:root[data-stage-focus='main'] nav:has([data-rail]),
+:root[data-stage-focus='main'] [data-left-drawer],
+:root[data-stage-focus='main'] [data-inspector-panel],
+:root[data-stage-focus='canvas'] [data-topbar],
+:root[data-stage-focus='canvas'] nav:has([data-rail]),
+:root[data-stage-focus='canvas'] [data-left-drawer],
+:root[data-stage-focus='dialog'] [data-topbar],
+:root[data-stage-focus='dialog'] nav:has([data-rail]),
+:root[data-stage-focus='dialog'] [data-left-drawer],
+:root[data-stage-focus='dialog'] [data-work-panel] {
+  opacity: 0.6;
+}
+
+/* 位置每帧直接写（跟手，不带缓动）；只有换指示目标那 420ms 带移动过渡（data-moving） */
+[data-stage-indicator] {
+  transition: opacity 240ms ease;
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--color-warn) 16%, transparent);
+  /* 换站时镜头要走 620ms：指示圈等镜头基本落定（约 480ms）再出现，不在移动中的画面上闪 */
+  animation: stage-ring-in 360ms cubic-bezier(0.22, 1, 0.36, 1) 480ms both;
+}
+[data-stage-indicator][data-moving='1'] {
+  transition:
+    left 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    top 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    width 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    height 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 240ms ease;
+}
+/* 用户在圈里按下：120ms 淡出，松手后（这一步还没做完）再淡入 */
+[data-stage-indicator][data-held='1'] {
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+[data-stage-indicator][data-pressing='1'] {
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-warn) 22%, transparent);
+}
+@keyframes stage-ring-in {
+  from {
+    opacity: 0;
+    transform: scale(1.06);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-stage-indicator],
+  [data-topbar],
+  nav:has([data-rail]),
+  [data-left-drawer],
+  [data-work-panel],
+  [data-inspector-panel] {
+    transition: none;
+    animation: none;
+  }
+}
+
+/* 第一幕：画布中间的空状态（图标、「画布是空的」、说明与三颗按钮）在舞台里不画，画布只剩空白的网格；产品里的组件不动 */
+[data-canvas-empty-hint] {
+  display: none;
+}
+
+/* 用户亲手操作的那一站：只有画布与右栏接收操作，顶栏、左轨、抽屉、画布标签行一律不接（它们本来也在画面外） */
+:root[data-stage-interactive='1'] [data-topbar],
+:root[data-stage-interactive='1'] nav:has([data-rail]),
+:root[data-stage-interactive='1'] [data-left-drawer] {
+  pointer-events: none;
+}
+
+/* 画布左下角的工具提示（如「Esc 取消」）：精修那一站镜头的左边落在画布中部，它会被切成半截；舞台里不画 */
+[data-canvas-hud] {
+  display: none;
+}
+
+/* 运行时图还没有产物时产品画的占位框（「由脚本生成的图 / 双击即可编辑」）：舞台里一律不画。换图源那一拍盖在原位的是上一帧那张图
+   （`figureHold.ts`），不让上一站还好好的图变成灰框再变回图（Lab 打包版 Windows 上渲染慢，占位会停一两秒） */
+[data-runtime-placeholder] {
+  visibility: hidden !important;
+}
+
+/* 右栏页签行右端的图钉与关闭：引导里与这一步无关；镜头把右栏推到窗口右上角时，它们正落在 Windows 窗口按钮
+   （`WindowControls`，压在引导层之上）底下，两个「×」叠在一起。只藏不移（visibility），页签行的排法与镜头取景不变 */
+[data-inspector-header-actions] {
+  visibility: hidden !important;
+}
+
+/* 导出那一站起：精修时选中元素留下的浮动格式条和这几步无关、又很抢眼，舞台里不画（只在舞台里） */
+:root[data-stage-moment='G'] [data-context-bar],
+:root[data-stage-moment='I'] [data-context-bar],
+:root[data-stage-moment='J'] [data-context-bar] {
+  display: none !important;
+}
+
+/* 脚本路「已在新画布「新排版」里打开 · 撤销」：在真界面上关不掉（没有 ×，只有撤销或换画布才收起），舞台里不画（只在舞台里） */
+[data-fast-edit-added-note] {
+  display: none !important;
+}
+
+/* 第 1 站：画布下方的一次性提示「你的改动会保存到当前排版，原始文件不动。」（它走的是通知轨上的「操作提示」胶囊，
+   `data-toast-tone="hint"`；舞台里这类新手操作提示一律不画）；数据抽屉底部的「连接 AI 以供智能分析」
+   （连接 AI 后面有专门一站）。只在舞台里不画 */
+[data-hint-card='fast_edit_entered'],
+[data-toast-tone='hint'],
+[data-data-connect] {
+  display: none !important;
+}
+
+/* 数据站（moment 0 / A，12-03 晚减量）：画布这时是空的，标尺和空网格只是背景，压淡（浅色同样压；深色下面另有更低的一档） */
+:root[data-stage-moment='0'] [data-ruler],
+:root[data-stage-moment='A'] [data-ruler] {
+  opacity: 0.35;
+}
+:root[data-stage-moment='0'] [data-canvas-stage],
+:root[data-stage-moment='A'] [data-canvas-stage] {
+  opacity: 0.55;
+}
+
+/* 脚本路「打开并运行」那一站（moment S0）：素材抽屉里只留那份绘图脚本——「工具与配置脚本」一组、「没跑过」标签、
+   「项目里还没有图」那一行与它上面空着的「图」区头都不画（只在舞台里） */
+:root[data-stage-moment='S0'] section:has(> [data-script-group='infra']),
+:root[data-stage-moment='S0'] [data-script-note],
+:root[data-stage-moment='S0'] [data-asset-empty],
+:root[data-stage-moment='S0'] [data-asset-section-toggle='asset-figures-section'] {
+  display: none !important;
+}
+
+/* 数据路精修（moment C / D / E）：右栏只有「内容」那一行是这一步要用的，其余各行、「更多」「源文件」压淡（只压最外一层的行，不叠两层） */
+:root:is([data-stage-moment='C'], [data-stage-moment='D'], [data-stage-moment='E'])
+  [data-inspector-panel]
+  :is([data-row-grid], [data-prop]):not([data-prop='text']):not([data-prop='text'] *):not(:is([data-row-grid], [data-prop]) *),
+:root:is([data-stage-moment='C'], [data-stage-moment='D'], [data-stage-moment='E']) [data-inspector-panel] :is([data-summary-rows], [data-source-advanced]) {
+  opacity: 0.35;
+}
+
+/* 导出站（moment I / J）：这一步只关心「导出」按钮与结果；「检查」一组与「高级」压淡 */
+:root:is([data-stage-moment='I'], [data-stage-moment='J']) :is([data-export-group='checks'], [data-export-advanced]:not([data-export-group='checks'] *)) {
+  opacity: 0.35;
+}
+
+/* 深色下第 1 站：画布上那一整块空白纸面太刺眼，这一刻适度压淡（只在舞台里） */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light'])[data-stage-moment='0'] [data-canvas-stage],
+  :root:not([data-theme='light'])[data-stage-moment='A'] [data-canvas-stage],
+  :root:not([data-theme='light'])[data-stage-moment='S0'] [data-canvas-stage] {
+    opacity: 0.42;
+  }
+}
+:root[data-theme='dark'][data-stage-moment='0'] [data-canvas-stage],
+:root[data-theme='dark'][data-stage-moment='A'] [data-canvas-stage],
+:root[data-theme='dark'][data-stage-moment='S0'] [data-canvas-stage] {
+  opacity: 0.42;
+}
+
+/* 出图站（moment B，12-03 晚减量）：一眼只看「选中的那张大图 + 下面一排备选图」。这张图的说明句、依据、为什么不是这张、缩减说明、
+   变体行与下方的数据条都不画；「创建可编辑图」在这一站不是主角，压淡（按下「使用此图」那一拍它是指示目标，恢复）；
+   左轨、顶栏、标签行已在镜头外，标签行再压淡一层兜底。只在舞台里，产品组件不动 */
+:root[data-stage-moment='B'] [data-candidate-why],
+:root[data-stage-moment='B'] [data-candidate-basis],
+:root[data-stage-moment='B'] [data-candidate-whynot],
+:root[data-stage-moment='B'] [data-candidate-reduced],
+:root[data-stage-moment='B'] [data-candidate-variant],
+:root[data-stage-moment='B'] [data-data-strip] {
+  display: none !important;
+}
+:root[data-stage-moment='B'] [data-canvas-tabs] {
+  opacity: 0.35;
+}
+:root[data-stage-moment='B']:not([data-stage-pressing='1']) [data-candidate-create] {
+  opacity: 0.35;
+}
+
+/* 只看不点的时刻：真组件的悬停 / 聚焦提示气泡一律不画（镜头边上会露出被裁掉的半个气泡） */
+:root[data-stage-interactive='0'] [data-tooltip] {
+  display: none !important;
+}

@@ -118,7 +118,8 @@ def profile_issues(manifest: dict, profile: dict, scale: float) -> list[dict]:
     """
     spec = preflight.spec_from_manifest(manifest, scale=scale)
     out: list[dict] = []
-    for issue in preflight.run(spec, profile):
+    # 干涉（V-011）不进来：事务的几何清单 `normalize.geometry_issues()` 已经逐对算过一遍
+    for issue in preflight.run(spec, profile, with_interference=False):
         if issue.get("id") == "element-outside-figure":
             continue
         gids = issue.get("gids") or []
@@ -486,6 +487,8 @@ def verdict(
     for bucket in ("new", "worsened"):
         for issue in v["profile_issues"][bucket]:
             key = (issue.get("id"), tuple(issue.get("gids") or []))
+            if issue.get("id") in preflight.NON_BLOCKING_RULES:
+                continue
             if issue.get("severity") in STRICT_SEVERITIES and key not in seen:
                 v["blocking"].append({**issue, "bucket": bucket, "repair": ""})
                 seen.add(key)

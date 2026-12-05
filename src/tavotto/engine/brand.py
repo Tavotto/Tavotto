@@ -12,6 +12,11 @@
 
 PRODUCT_NAME = "Tavotto"
 
+#: 付费版的名字（维护者 2026-11-24：中英文界面都叫 Pro）。引擎侧凡是用户可见的「Pro」字样都从这里取，别处不得手写。
+#: ↔ `web/src/lib/brand.ts` 同名常量（严格同源对）；infra `serverless/license/src/brand.ts` 另有一份（邮件 / 付款页文案用）。
+#: 看护：`tests/test_license.py::test_pro_name_is_one_constant_on_both_sides`
+PRO_NAME = "Pro"
+
 PACKAGE_KIND = "tavotto-package"
 PROOF_KIND = "tavotto-proof"
 PACKAGE_EXT = ".tavotto"
@@ -27,6 +32,17 @@ RELEASES_URL = f"{REPO_URL}/releases"
 #: 「联系作者」的收件地址（ADR 0145）。只用于**展示**与失败时「复制地址」——产品里任何地方都没有 邮件协议链接，
 #: 也不唤起系统邮件程序；真正的投递由 Tavotto 服务器代发。↔ `web/src/lib/brand.ts` 同名常量（严格同源对）。
 FEEDBACK_EMAIL = "feedback@tavotto.com"
+
+#: 官网与它的高级版介绍页（「了解高级版」链到这里）。↔ `web/src/lib/brand.ts` 的 `WEBSITE_URL` / `premiumPageUrl`（严格同源对）；
+#: 别处不得手写域名。看护：`tests/test_mechanism.py::test_premium_page_url_matches_brand_ts`
+WEBSITE_URL = "https://www.tavotto.com"
+
+
+def premium_page_url(locale: str | None) -> str:
+    """高级版介绍页：中文界面（`zh*`）去 `/zh/premium/`，其余去 `/premium/`（与 `brand.ts` 的 `premiumPageUrl` 逐字对齐）。"""
+    zh = isinstance(locale, str) and locale.lower().startswith("zh")
+    return f"{WEBSITE_URL}{'/zh/premium/' if zh else '/premium/'}"
+
 
 #: Codex 集成的安装参数。**唯一出处**——README 首用章节、`tavotto codex install`
 #: 与 `docs/codex-plugin-distribution.md` 都从这里派生；两处手写就会漂，而漂了

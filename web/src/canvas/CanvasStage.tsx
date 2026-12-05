@@ -40,6 +40,7 @@ import { PageSheet } from './PageSheet'
 import { ContextBar } from './context-bar/ContextBar'
 import { QuickEdit } from './QuickEdit'
 import { SyncOverridesHost } from '@/components/inspector/SyncOverridesDialog'
+import { ChartBindDialog } from '@/components/chart/ChartBindDialog'
 import { PageOutsideMask } from './PageOutsideMask'
 import { QuickLayoutGutters } from './QuickLayoutGutters'
 import { FigureEdgeHandles, LayoutFramePreview, PageEdgeHandles } from './PageEdgeResize'
@@ -48,11 +49,14 @@ import { CanvasContextMenu } from './CanvasContextMenu'
 import { placePanelInPage } from '@/lib/panelPlacement'
 import { startDraw, startMarquee, startPan } from './interactions'
 import { penHover, penPointerDown } from './penController'
+import { pencilPointerDown } from './pencilController'
 import { eyedropperPointerDown } from './eyedropper'
 import { startAnchorMarquee } from './pathEditDrag'
 import { activePathEdit } from '@/store/pathEditStore'
 import { groundInkFor } from '@/lib/canvasSelection'
 import { cn } from '@/lib/utils'
+import { cvdFilterRef, useCvdPreviewStore } from '@/store/cvdPreviewStore'
+import { CvdPreviewFilter } from './CvdPreviewFilter'
 
 /** 鼠标滚轮一格的像素量级（触控板一帧只有几个像素） */
 const WHEEL_NOTCH_PX = 40
@@ -72,6 +76,8 @@ export function CanvasStage() {
   // 切回排版模式看到的还是原来那张版。
   const { t } = useTranslation('workspace')
   const fastEdit = useWorkspaceStore((s) => s.mode === 'fast_edit')
+  // 推荐配色的色觉预览（ADR 0210）：只改显示，世界层整体过一个滤镜
+  const cvd = useCvdPreviewStore((s) => s.vision)
   const layoutMode = useWorkspaceStore((s) => s.mode === 'layout')
   const activePanelId = useWorkspaceStore((s) => s.activePanelId)
   // 「这一次把图加进了文档」——只用来播报，可见那一行在 WorkspaceContextBar
@@ -207,6 +213,11 @@ export function CanvasStage() {
     // 钢笔（ADR 0185 M1）：加点 / 拉手柄 / 点起点闭合，状态机在 `lib/penTool`
     if (tool === 'pen') {
       penPointerDown(e)
+      return
+    }
+    // 铅笔（ADR 0185 M8）：拖一笔，松手拟合（`canvas/pencilController`）
+    if (tool === 'pencil') {
+      pencilPointerDown(e)
       return
     }
     // 吸管：读点到的东西画出来的颜色，给选区上色（`canvas/eyedropper`）
@@ -349,8 +360,10 @@ export function CanvasStage() {
             width: fastEdit ? 0 : mmToWorld(page.w),
             height: fastEdit ? 0 : mmToWorld(page.h),
             pointerEvents: spaceDown || tool !== 'select' ? 'none' : 'auto',
+            filter: cvdFilterRef(cvd),
           }}
         >
+          {cvd !== 'normal' && <CvdPreviewFilter vision={cvd} />}
           {!fastEdit && (
             <PageSheet
               w={page.w}
@@ -412,6 +425,8 @@ export function CanvasStage() {
       {canvasMenu && <CanvasContextMenu at={canvasMenu} close={() => setCanvasMenu(null)} />}
       {/* 「把这些修改用到同脚本的其他图…」的窗口：入口在上面那个右键菜单里 */}
       <SyncOverridesHost />
+      {/* 「绑定图表」对话框：入口在对象右键菜单（openFor 自门，与 SyncOverridesHost 同款） */}
+      <ChartBindDialog />
 
       {/* 单选时贴着选择框的上下文工具条（Quick Edit 的可发现入口） */}
       <ContextBar />
@@ -651,6 +666,8 @@ function EmptyHint() {
   const fromData = useHasDataFiles()
   const restoreIssue = useDocumentStore((s) => (s.restoreGate.state === 'needs_user' ? s.restoreIssue : null))
   const held = useSyncExternalStore(subscribeHeldEntries, heldEntryCount) > 0
+  // 拿着画图工具（钢笔、形状、文字…）时，点空画布就是要画：选图卡与提示让开，不接点击（否则第一下就把一张图放上去了）
+  const drawing = useUiStore((s) => s.tool !== 'select')
   // 恢复卡不看选区：它是这时唯一的出口，选区里留着什么都不能把它收走（Codex #1839）
   if (!selectionEmpty && !restoreIssue) return null
   const showCards = assetsLoaded && hasAssets
@@ -696,7 +713,7 @@ function EmptyHint() {
       <div
         {...(onLightPaper ? { 'data-on-paper': '' } : {})}
         className={cn(
-          'pointer-events-auto',
+          drawing ? 'pointer-events-none' : 'pointer-events-auto',
           !showCards && 'p-4',
           !onLightPaper && 'rounded-lg bg-surface',
         )}

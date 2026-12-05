@@ -64,6 +64,7 @@ __all__ = [
     "Canvas",
     "annotate_asset",
     "compare_png",
+    "compare_svg_preview_pixels",
     "compose",
     "coverage_ranges",
     "hex2rgb",
@@ -294,6 +295,13 @@ def probe_asset(path: Path, kind: str, *, include_pages: bool = False) -> dict:
     return dict(_PROBES.get_or_compute(path, measure, key=(kind, include_pages)))
 
 
+def raster_kind_stats(path) -> dict | None:
+    """位图图类的四个统计量（像素读取在 `rasterstats`，Pillow 只在那里）；读不了回 None。"""
+    from . import rasterstats
+
+    return rasterstats.raster_kind_stats(path)
+
+
 def _strip_subset(base: str) -> str:
     if "+" in base and len(base.split("+", 1)[0]) == 6:
         return base.split("+", 1)[1]
@@ -390,6 +398,26 @@ def compare_png_extent(baseline: Path, candidate: Path) -> dict:
     return {"ok": True, **pixelmetrics.diff_extent(a, b, size_a)}
 
 
+def compare_svg_preview_pixels(
+    baseline: bytes, candidate: bytes, width: int, directory: Path
+) -> bool:
+    """Render both verified native SVG scenes through the same portable PNG path."""
+    from .. import svgasset
+    from . import pdfwriter, svgir
+
+    previews = []
+    faces = provider()
+    for name, source in (("reference", baseline), ("candidate", candidate)):
+        svg, size = svgasset.inspect_bytes(source)
+        files: dict[str, bytes] = {}
+        page, _ = svgir.svg_to_ir(svg, size["w_pt"], size["h_pt"], faces, files=files)
+        pdf = directory / f"{name}.pdf"
+        pdfwriter.write_pdf(page, pdf, faces, files)
+        rendered = host().render(pdf, width_px=width, transparent=True)
+        previews.append((rendered.width, rendered.height, rendered.channels, rendered.packed()))
+    return previews[0] == previews[1]
+
+
 # ---------------------------------------------------------------------------
 # Canvas 面（RC-002）
 # ---------------------------------------------------------------------------
@@ -439,7 +467,7 @@ class Canvas:
         if o.get("hidden"):
             return
         kind = o.get("type")
-        if kind not in ("panel", "text", "arrow", "shape", "path"):
+        if kind not in ("panel", "text", "arrow", "shape", "path", "pathText"):
             return
         if kind == "panel":
             self._resolver.paths[str(o.get("id", ""))] = Path(resolve_panel(o, dpi))

@@ -1,10 +1,11 @@
 import { effectiveFillGradient, effectiveStrokeGradient, type ReadGradient } from './gradient'
-import { figureSnapshotFor } from './figureSnapshot'
+import { chartSourceFields } from './chartSource'
+import { figureOriginFields, figureOriginFor, figureSnapshotFor } from './figureSnapshot'
 import { artifactRequestFields } from './artifactValidation'
 import type { ExportClipPath, ExportObject } from './api'
-import { clipChainOf, groupMasks, isActiveMask } from './groupTree'
+import { clipEntriesOf, groupMasks, groupNameMap, groupPathOf, isActiveMask } from './groupTree'
 import { maskAsPath } from './clipMask'
-import type { CanvasObject, Gradient } from '@/types/document'
+import type { CanvasObject, Gradient, PathTextObject } from '@/types/document'
 import { DEFAULT_STAR_POINTS, DEFAULT_STAR_RATIO, isKnownObject, isStrokeOnlyShape, panelRotation, readPath, shapeStrokeOn } from '@/types/document'
 import { DEFAULT_LINE_CAP, defaultLineJoin, miterLimitOf, STROKE_MITER_LIMIT, strokeOpacityOf, validDashPattern } from './shapeGeometry'
 import { PATH_DEFAULT_JOIN } from './pathGeom'
@@ -20,17 +21,32 @@ export function toExportObjects(
   objects: readonly CanvasObject[],
   /** 找剪切蒙版用的全集（蒙版本身是隐藏的，调用方给的列表可能已经把它滤掉了）；缺省 = `objects` */
   context: readonly CanvasObject[] = objects,
+  includePanelTitles = false,
 ): ExportObject[] {
   // 不认识的类型（更新的构建写进来的）不进载荷：`toExportObject` 对它回 undefined，序列化成 null 后被后端
   // 静默丢掉。界面在导出前用 `newerObjectCount` 拦下，这里只保证载荷里没有空洞。
   // 剪切组里生效的蒙版不画（ADR 0191）：它只作为被裁对象的 `clip` 出现
   const masks = groupMasks(context)
+  // 组名按全集读（隐藏的成员也算，名字不因为那一个成员没发而丢）；没有名字的文档 = 空表，载荷不多一个键
+  const names = groupNameMap(context)
   return objects
     .filter((o) => !o.hidden && isKnownObject(o) && !isActiveMask(o, masks))
     .map((o) => {
-      const e = toExportObject(o)
-      const chain = clipChainOf(o, masks)
-      return chain.length ? { ...e, clip: chain.map(toExportClip) } : e
+      const e = o.type === 'pathText'
+        ? pathTextExport(o, lineWidthOf(o, context))
+        : toExportObject(o, includePanelTitles)
+      const chain = clipEntriesOf(o, masks)
+      // 名字与组树只给 SVG（ADR 0208 §七之三）：对象名写成 `id`、文档的组写成嵌套的 `<g>`、剪切组的蒙版只在组上写一次。
+      // PDF / EPS / 位图不看这几个键；没有名字、不在组里 = 一个键都不多，载荷与以前逐字节相同
+      const path = groupPathOf(o)
+      return {
+        ...e,
+        ...(typeof o.name === 'string' && o.name.trim() ? { name: o.name } : {}),
+        ...(path.length ? { group_path: path } : {}),
+        ...(path.some((g) => names.has(g)) ? { group_names: path.map((g) => names.get(g) ?? '') } : {}),
+        // `group` 说明这个蒙版是哪一层组的：后端据此把蒙版挂在组上，而不是每个被裁的对象各复制一份
+        ...(chain.length ? { clip: chain.map((c) => ({ ...toExportClip(c.mask), group: c.gid })) } : {}),
+      }
     })
 }
 
@@ -98,7 +114,7 @@ function gradientExtras(
   return { ...(f ? { fill_gradient: f } : {}), ...(st ? { stroke_gradient: st } : {}) }
 }
 
-function toExportObject(o: CanvasObject): ExportObject {
+function toExportObject(o: CanvasObject, includePanelTitles: boolean): ExportObject {
   const box = { x_mm: o.x, y_mm: o.y, w_mm: o.w, h_mm: o.h }
 
   switch (o.type) {
@@ -109,8 +125,18 @@ function toExportObject(o: CanvasObject): ExportObject {
       return {
         ...box,
         type: 'panel',
-        ...artifactRequestFields(o),
+        ...(figureOriginFor(o) === undefined ? artifactRequestFields(o) : {}),
         id: o.fileId,
+        ...(o.chart
+          ? {
+              chart: structuredClone(o.chart),
+              // 坐标合同随面板走（/2 的 chartFrame）；/1 面板发既有字面量
+              chart_render_profile: o.chartFrame?.renderProfile ?? 'native-manifest/1',
+            }
+          : {}),
+        ...chartSourceFields(o.chartSource),
+        ...figureOriginFields(o),
+        ...(includePanelTitles && o.name ? { bookmark_title: o.name } : {}),
         ...(figureSnapshotFor(o) ? { figure_snapshot: figureSnapshotFor(o) } : {}),
         overrides: o.overrides.length ? o.overrides : undefined,
         crop: o.crop,
@@ -232,5 +258,50 @@ function toExportObject(o: CanvasObject): ExportObject {
         rotation_deg: o.rotationDeg || undefined,
       }
     }
+    case 'pathText':
+      // 线宽要看文档里别的对象：`toExportObjects` 带着上下文走 `pathTextExport`；单独转一个时按没有线算
+      return pathTextExport(o)
+  }
+}
+
+/**
+ * 路径文字那条线的描边宽度（pt）：生成时一起成组的那条线（`lineId`）还在、看得见、有描边就取它的线宽，否则 0。
+ * 自动离线要用（ADR 0190）；画布预览与导出载荷同一个判据。
+ */
+export function lineWidthOf(o: PathTextObject, objects: readonly CanvasObject[]): number {
+  if (!o.lineId) return 0
+  const l = objects.find((x) => x.id === o.lineId)
+  if (!l || l.hidden) return 0
+  if (l.type === 'arrow') return Math.max(l.strokePt, 0)
+  if (l.type === 'path') return readPath(l).strokeOn ? Math.max(l.strokePt, 0) : 0
+  if (l.type === 'shape') return shapeStrokeOn(l) ? Math.max(l.strokePt, 0) : 0
+  return 0
+}
+
+/** 路径文字的导出字段：缺省不发（后端 `pathtext` 补同一份缺省）。画布预览接口也用这一份 */
+export function pathTextExport(o: PathTextObject, lineWidthPt = 0): ExportObject {
+  return {
+    x_mm: o.x,
+    y_mm: o.y,
+    w_mm: o.w,
+    h_mm: o.h,
+    type: 'pathText',
+    text: o.text,
+    size_pt: o.sizePt,
+    bold: o.bold,
+    italic: o.italic === true,
+    color: o.color,
+    font_family: o.fontFamily,
+    subpaths: o.subpaths.map((sp) => ({
+      closed: sp.closed,
+      nodes: sp.nodes.map((n) => ({ p: n.p, ...(n.in ? { in: n.in } : {}), ...(n.out ? { out: n.out } : {}) })),
+    })),
+    start_offset: o.startOffset || undefined,
+    text_align: o.textAlign,
+    flip: o.flip === true ? true : undefined,
+    baseline_offset_pt:
+      typeof o.baselineOffsetPt === 'number' && Number.isFinite(o.baselineOffsetPt) ? o.baselineOffsetPt : undefined,
+    line_width_pt: lineWidthPt > 0 ? lineWidthPt : undefined,
+    rotation_deg: o.rotationDeg || undefined,
   }
 }

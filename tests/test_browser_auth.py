@@ -122,6 +122,7 @@ def test_write_endpoints_default_deny(served):
         "/api/ai/drafts/pending/11111111-2222-4333-8444-555555555555/accept",
         "/api/update/apply",
         "/api/engine/update_source",
+        "/api/svg/chart/table",
         "/api/export",
     ):
         status, _, body = http_post_json(served.url(path), {})

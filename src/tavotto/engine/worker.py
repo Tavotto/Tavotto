@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 import contextlib
 import copy
 import dis
@@ -91,7 +92,19 @@ _FIXED_CHART_TASK = "--task" in sys.argv and sys.argv[
     sys.argv.index("--task") + 1 : sys.argv.index("--task") + 2
 ] == ["chart"]
 if _FIXED_CHART_TASK:
-    sys.path.insert(0, str(HERE.parent.parent))
+    # `svgchart` / `chartwire` 用的是绝对包 import（`from tavotto.engine import …`），
+    # 往 `sys.path` 上放的必须是**包含 `tavotto/` 的那一层**。两种布局今天恰好一样深
+    # （源码 `<src>/tavotto/engine/` 与冻结 `_internal/tavotto/engine/` 都是三级），
+    # 所以 `HERE.parent.parent` 现在两边都对；但不写死它是这条链上最省事的保障——
+    # 只认「下面真有 `tavotto/__init__.py`」的那一层，布局再变也不会静默指错。
+    # 包骨架本身必须进 datas（packaging/tavotto.spec 的 chart_source 那段），否则这里
+    # 一个候选都不成立、`import tavotto` 落成命名空间包。
+    _FIXED_CHART_ROOT = HERE.parent.parent
+    for _candidate in (HERE.parent.parent, HERE.parent.parent.parent):
+        if (_candidate / "tavotto" / "__init__.py").is_file():
+            _FIXED_CHART_ROOT = _candidate
+            break
+    sys.path.insert(0, str(_FIXED_CHART_ROOT))
 
 
 def _inside(path: str, roots: tuple[str, ...]) -> bool:
@@ -209,7 +222,7 @@ def _startup_bytecode_guard() -> None:
 
 _startup_bytecode_guard()
 if _FIXED_CHART_TASK:
-    _suppress_project_bytecode((str(HERE.parent.parent),))
+    _suppress_project_bytecode((str(_FIXED_CHART_ROOT),))
 
 
 #: 叠加的 ROOT 的 DLL 目录（`rootenv.DLL_DIR_ENV` 的镜像，`tests/test_root_env_overlay.py` 对拍；worker 是平铺 import、
@@ -298,6 +311,8 @@ def _log_gui_backend(event: dict) -> None:
 #: 与 native bridge 同一个装配点（`bridgeboot.install_unreadable_import_skipper`）：用户脚本往 `sys.path` 里塞了
 #: 当前账户读不了的项目外目录时，换下一个位置继续找，而不是让整次 import 挂在 `PermissionError` 上。
 bridgeboot.install_unreadable_import_skipper(_log_import_skip)
+#: 项目的运行环境里的 DLL 目录（ADR 0221 修订 §九-2）：与 native bridge 同一个装配点，在用户脚本之前
+bridgeboot.install_run_dll_directories()
 
 import matplotlib  # noqa: E402 —— safe 档由 Tavotto 挑解释器，backend 在装引擎之前钉死
 
@@ -308,6 +323,7 @@ GUI_BACKENDS = bridgeboot.install_gui_backend_neutralizer(_log_gui_backend)
 GUI_BACKENDS.patch_matplotlib(matplotlib)
 import matplotlib.backends.backend_agg as backend_agg  # noqa: E402
 import matplotlib.figure as mfigure  # noqa: E402
+import matplotlib.legend as mlegend  # noqa: E402
 
 
 def _repair_incomplete_font_registry() -> bool:
@@ -332,9 +348,18 @@ def _repair_incomplete_font_registry() -> bool:
 
         if usable(manager.ttflist):
             return False
-        fresh = font_manager.FontManager()
-        if not usable(fresh.ttflist):
-            return False
+        # Fast path: the default family ships inside Matplotlib itself
+        # (mpl-data/fonts/ttf). Read only those files first. A full
+        # FontManager() also enumerates every system font (on macOS through
+        # `system_profiler`, ~20 s), and since the user's cache is never
+        # rewritten, every new worker would pay that again on each build.
+        fresh_ttf = _bundled_ttf_entries(font_manager)
+        fresh_afm = []
+        if not usable(fresh_ttf):
+            fresh = font_manager.FontManager()
+            if not usable(fresh.ttflist):
+                return False
+            fresh_ttf, fresh_afm = fresh.ttflist, fresh.afmlist
 
         def key(entry):
             return tuple(
@@ -363,8 +388,8 @@ def _repair_incomplete_font_registry() -> bool:
             return keep + [entry for entry in discovered if key(entry) not in known]
 
         clear_cached = manager._findfont_cached.cache_clear
-        ttf = merged(manager.ttflist, fresh.ttflist)
-        afm = merged(manager.afmlist, fresh.afmlist)
+        ttf = merged(manager.ttflist, fresh_ttf)
+        afm = merged(manager.afmlist, fresh_afm)
         manager.ttflist[:] = ttf
         manager.afmlist[:] = afm
         clear_cached()
@@ -375,6 +400,22 @@ def _repair_incomplete_font_registry() -> bool:
             file=sys.stderr,
         )
         return False
+
+
+def _bundled_ttf_entries(font_manager) -> list:
+    """FontEntry list for the TrueType faces shipped in Matplotlib's own data dir.
+
+    Unreadable files are skipped, as Matplotlib's own scan does; an empty list
+    sends the caller to the full system rescan.
+    """
+    ttf_dir = os.path.join(matplotlib.get_data_path(), "fonts", "ttf")
+    out = []
+    for path in sorted(font_manager.findSystemFonts(fontpaths=[ttf_dir], fontext="ttf")):
+        try:
+            out.append(font_manager.ttfFontProperty(font_manager.get_font(path)))
+        except Exception:  # noqa: BLE001 — same tolerance as FontManager's own scan
+            continue
+    return out
 
 
 #: safe worker 要装进私有包的引擎模块——**整条平铺 import 闭包**，一次装完
@@ -388,8 +429,11 @@ _ENGINE_MODULES = (
     "axestraversal",
     "spinemodel",
     "tickmodel",
+    "colorscale",
     "colorbarmodel",
     "legendmodel",
+    "manifest_fields",
+    "mixedtext",
     "overrides",
     "manifest",
     "previewbudget",
@@ -775,6 +819,9 @@ def _patched_savefig(self, fname, *args, **kwargs):
     """
     if not _intercept:
         return _REAL_SAVEFIG(self, fname, *args, **kwargs)
+    figcapture.snapshot_font_rc(
+        self
+    )  # 存盘这一刻的 font.<通用族>（#2396）；之后在 instrument 前钉进 Text
     to_path = figcapture.savefig_targets_path(fname)
     if to_path and BLOCKED_OPS is not None:
         # 拦截不落盘：脚本若随后读这个路径（`Image.open('stage.png')`），读到的不是它刚存的（P01a，EX02）
@@ -1726,6 +1773,9 @@ class Worker(wireproto.V1Handler):
         self._probe_misses = figcapture.ProbeMisses()
         #: 守卫拦下的关键文件操作账本（P01a）：`build()` 里换成这一轮的那本，模块级 `BLOCKED_OPS` 指向同一本。
         self._blocked_ops: "figcapture.BlockedFileOps | None" = None
+        #: build 载荷带 `selftest_probe: true`（只有修复会话的环境自检探针会发，ADR 0221 §五）才为真：
+        #: 之后成功与失败的回复都带账本的位置类别与摘要。不带就一字不变。
+        self._selftest_probe = False
         SESSION = SafeSession(self.out_dir, self.preview_dpi)
         SESSION.frame_project_root = str(self.figures_dir)
         SESSION.savefig_observations = figcapture.SavefigObservations(
@@ -1808,6 +1858,8 @@ class Worker(wireproto.V1Handler):
                     "missing_dependency",
                     "missing_command",
                     "image_format_mismatch",
+                    # 系统安全策略拦下了编译扩展（TVD-4H2M）：错误号 + 闭集 + 已按敏感纪律清洗过的模块名，不含路径与文案
+                    "os_policy_block",
                     "execution_id",
                 )
                 if k in err
@@ -2258,6 +2310,11 @@ class Worker(wireproto.V1Handler):
         # 拦截必须发生在 import 脚本之前（多数脚本 from paper_style import save）
         mfigure.Figure.savefig = _patched_savefig
         figcapture.install_colorbar_capture(mfigure)
+        figcapture.install_legend_capture(mlegend)
+        # 数据本身的含义（ADR 0219 §九）：只观察画图调用收到的变量名、与 pandas 读进来的列的摘要；每次 build 重置摘要账
+        figcapture.install_data_meaning_capture()
+        figcapture.install_pandas_read_capture()
+        figcapture.reset_data_meaning()
         figcapture.install_agg_unhinted_glyph_fallback(backend_agg)
         _install_show_capture()
         _reset_pdf_pages()
@@ -2307,6 +2364,10 @@ class Worker(wireproto.V1Handler):
         self._input_channel = channel
         scriptinput.install(channel)
 
+        # 公式与中文混排的分段排包装（`mixedtext`）此刻只装不武装：武装要等脚本跑完、采 baseline 时（figsession）。
+        # 必须在下面冻结之前装——晚装的包装不是 matplotlib 自己的函数，同一 worker 重试时会被判成脚本 patch 了
+        # matplotlib（`matplotlib_patched`），存盘那一刻的还原就丢了
+        _PKG.mixedtext.install()
         # 可信方法面指纹：用户代码（含 paper_style）跑之前、Tavotto 自己的 patch 都装完之后拍一次（进程内只拍一次）
         figcapture.freeze_trusted_surface()
         capture_threads = set(threading.enumerate())
@@ -2669,6 +2730,12 @@ class Worker(wireproto.V1Handler):
             **self.session.stems_summary(self.dropped_figures, self.pdf_pages),
             "source_sha256": self._source_sha256,
         }
+        # 写已有文件被系统拒绝（别的程序占着 / 只读）而改写进覆盖层的项目相对路径：图照常出，界面一枚胶囊说清楚
+        # 这次没写进去。加字段，没有时一个字节都不多（ADR 0003 §1）
+        if writetripwire.overlay_active():
+            locked = writetripwire.locked_writes()
+            if locked:
+                result["locked_writes"] = locked
         # The tripwire ledger records attempts before opening a path; it does
         # not prove that a file was successfully written or still exists.
         if self.write_roots and any(
@@ -2766,6 +2833,24 @@ class Worker(wireproto.V1Handler):
             return {"ok": True}
         if cmd == "shutdown":
             raise SystemExit(0)
+        if cmd == "svg_scaffold":
+            # 会话无关：不 import 用户脚本、不建 Figure 会话（ADR 0182 的脚手架）
+            from . import svgchart
+
+            try:
+                result = svgchart.scaffold_fragment(
+                    req.get("model", {}),
+                    req.get("frame", {}),
+                    salt=str(req.get("salt", "tavotto")),
+                )
+            except (ValueError, KeyError) as exc:
+                code = getattr(exc, "code", None)
+                return {"ok": False, "code": code or "svg_scaffold_invalid", "error": str(exc)}
+            return {
+                "ok": True,
+                "fragment_b64": base64.b64encode(result["fragment"]).decode("ascii"),
+                "facts": result["facts"],
+            }
         if req.get("artifact_source") is not None or self.session.artifact_source is not None:
             return {
                 "ok": False,
@@ -2786,6 +2871,7 @@ class Worker(wireproto.V1Handler):
                         "redirected_write_attempts",
                         "sandbox_files",
                         "inputs_read",
+                        "locked_writes",
                     }
                 },
             }
@@ -2933,6 +3019,7 @@ class Worker(wireproto.V1Handler):
             facts.update(self._missing_module_fact(exc))
             facts.update(self._unreadable_folder_fact(exc))
             facts.update(self._foreign_abi_fact(exc))
+            facts.update(self._os_policy_fact(exc))
             facts.update(self._image_format_fact(exc))
             facts.update(self._missing_command_fact(exc))
             raise ProtocolError(
@@ -2967,6 +3054,28 @@ class Worker(wireproto.V1Handler):
             )
         except Exception:  # noqa: BLE001
             return []
+
+    def configure_selftest_probe(self, payload: dict) -> None:
+        """协议层钩子：build 载荷里的 `selftest_probe`（布尔）。别的值一律当没给。"""
+        self._selftest_probe = payload.get("selftest_probe") is True
+
+    def selftest_probe_facts(self) -> dict:
+        """协议层钩子：探针开关打开时，回复（成功与失败都）带账本的**位置类别**与摘要；没开就 `{}`。
+
+        `selftest_zones` = `BlockedFileOps.zones`（`[{op, kind, zone, count}]`，路径不出进程）；
+        `selftest_fidelity` = 账本 `summary()`（闭集枚举 + 计数）。位置的根：输出目录、会话沙盒、项目（图库根）、系统临时目录。"""
+        ledger = self._blocked_ops
+        if not self._selftest_probe or ledger is None:
+            return {}
+        import tempfile
+
+        roots = [
+            ("out", self.out_dir),
+            ("sandbox", self.sandbox),
+            ("project", self.figures_dir),
+            ("temp", tempfile.gettempdir()),
+        ]
+        return {"selftest_zones": ledger.zones(roots), "selftest_fidelity": ledger.summary()}
 
     def external_module_facts(self) -> dict:
         """协议层（`wireproto`）的钩子：build 失败的错误也带上同一份事实（成功路径在 `build_result`）。
@@ -3014,6 +3123,18 @@ class Worker(wireproto.V1Handler):
         except Exception:  # noqa: BLE001 — 绝不盖掉原来的脚本错误
             return {}
         return {"foreign_abi_folder": fact, "foreign_abi_folder_private": private} if fact else {}
+
+    def _os_policy_fact(self, exc: BaseException) -> dict:
+        """失败是「Windows 的系统安全策略拒绝装载一个编译扩展」（智能应用控制 / WDAC / AppLocker，TVD-4H2M）：
+        `{"os_policy_block": {"winerror", "policy", "module"?}}`。判据在 `bridgeboot.os_policy_block_facts`（native 同一份）；
+        不带路径与系统文案。敏感运行里模块名的带出纪律与 `_missing_module_fact` 完全一致（`_module_attributable_to_script`）。"""
+        try:
+            fact = bridgeboot.os_policy_block_facts(
+                exc, None if not self.sensitive_argv else self._module_attributable_to_script
+            )
+        except Exception:  # noqa: BLE001 — 绝不盖掉原来的脚本错误
+            return {}
+        return {"os_policy_block": fact} if fact else {}
 
     def _image_format_fact(self, exc: BaseException) -> dict:
         """失败是「图片内容与扩展名不符」（JPEG 存成 `.png`，TVD-3MWS）：`{"image_format_mismatch": {...}}`。
@@ -3128,6 +3249,7 @@ class Worker(wireproto.V1Handler):
             **self._probe_miss_facts(),
             # 脚本自己加进 sys.path 的项目外目录里加载过的本地模块（诊断包「脚本源码」用）：同样只在有时才有
             **self.external_module_facts(),
+            **self.selftest_probe_facts(),
             # 本次 build 实际用到的每一问（ADR 0099 §二）：写回的一次性重放按它严格重放；T08 起带上下文摘要，
             # 口令那一问只有 `secret: true`、没有答案（记账里本来就没有）
             "script_inputs": [

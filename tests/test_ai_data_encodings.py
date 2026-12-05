@@ -219,8 +219,28 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 同日合画标签撞车保险给它加了 `group_key` 与标签重复检查 → `tavotto_plot_642ce634.py`；
 #: 同日认 `.xvg`（`xvg_text` / `xvg_label` 进公共模块）→ `tavotto_plot_8dccb037.py`；
 #: 2026-11-19 大表（ADR 0178 修订）：`table_from_text` / `delimited_records` 改成流式 `iter_table` / `iter_records` 的整份文本版 → `tavotto_plot_98157f49.py`；
-#: 2026-11-21 整数编码的分组（`knockout` 0 / 1）：公共模块多了 `NumCat` / `apply_numcat`，`distinct` 遇到整列 `NumCat` 按数值升序 → 这一个）
-PINNED_RUNTIME_NAME = "tavotto_plot_f7aa140e.py"
+#: 2026-11-21 整数编码的分组（`knockout` 0 / 1）：公共模块多了 `NumCat` / `apply_numcat`，`distinct` 遇到整列 `NumCat` 按数值升序 → `tavotto_plot_f7aa140e.py`；
+#: 同日「把列当分组」（宽表转长表）：公共模块多了 `apply_stack` → `tavotto_plot_3bf67213.py`；
+#: 2026-11-23 按期刊字号范围出图：公共模块多了 `fit_fonts` / `place_legends` / `build_legend` / `legend_hits_data`（图例图内放不下挪到图外；文字互相干涉时同一类一起退字号）→ `tavotto_plot_e44d5b65.py`；
+#: 2026-11-24 没画的行要有计数（G-055）：大表缩减那一遍多记两个数（`key_empty` / `y_invalid`）→ `tavotto_plot_5b98475c.py`；
+#: 同日误差线取自现成的误差列（`FigureRecipe.err`）：`comparison_data` / `trend_data` 多一个可选的 `err` 参数，公共模块多了 `comparison_error_points` / `trend_error_points` → `tavotto_plot_3212ec84.py`；
+#: 2026-11-25 现成误差列的多个 y（每个 y 各配各的误差列）：`trend_data` 的 `err` 也可以是与 `ys` 等长的列名数组 → `tavotto_plot_b40c1579.py`；
+#: 2026-11-27 表头第一格为空时叫 `col1`：公共模块多了 `fill_header`（`iter_table` / `read_xlsx` 调用）→ `tavotto_plot_ee3e54e2.py`；
+#: 2026-11-27 表头末尾没有名字、整列都是空的列（Excel 另存 CSV 多出来的）丢掉：公共模块多了 `NamelessTailData` / `nameless_tail` / `cut_tail` / `_trim_tail`（`iter_table` / `read_xlsx` 调用） → `tavotto_plot_9d371be6.py`；
+#: 2026-11-27 XLSX 开头有标题行：`read_xlsx` 多一个可选的表头行号参数（只在真的跳过了行时写进脚本） → `tavotto_plot_3923ef3f.py`；
+#: 2026-11-27 没有表头行（第一行整行都是数值）：`iter_table` / `table_from_text` / `read_delimited` / `reduce_file` / `read_reduced` 多一个可选的 `no_header` 参数 → `tavotto_plot_64a121df.py`；
+#: 2026-11-27 日期写法（中文年月日、`YYYY/M/D`、带时刻的 ISO）：公共模块多了 `parse_when`，`date_number` 认带时刻的日期 → `tavotto_plot_e464e904.py`；
+#: 2026-11-27 整列带 % / 分号·制表符文件里整列一致的小数逗号：公共模块多了 `NumberCell` / `ColumnTagger` / `apply_tags` / `tag_columns`（`table_from_text` 与大表的 `iter_table(tags=)` 调用，`parse_cell` 认 `NumberCell`） → `tavotto_plot_0a46f382.py`；
+#: 2026-11-28 JSON Lines（`.jsonl` / `.ndjson`）：公共模块多了 `JsonlError` / `jsonl_text` 与 `import json`（生成脚本读这类文件时先经它改写成带表头行的 CSV 文本） → `tavotto_plot_8a8dce6b.py`；
+#: 2026-11-28 `.xlsm` 按 `.xlsx` 读：公共模块内嵌的 `xlsxread` 里 `LEGACY_SUFFIXES` 去掉 `.xlsm`（读表函数本身没变，变的是内嵌源码的字节） → `tavotto_plot_8255cb1b.py`；
+#: 2026-11-29 Excel 百分比格式：内嵌的 `xlsxread` 认真正的百分比数字格式（`read(percent_cell=)`，零值段可显示普通零或短横），公共模块多了 `percent_mixed_columns` / `percent_scale_mismatch` / `settle_percent_scale`（合画时同名列混有百分数与普通数就停；一张表里只有部分格子是百分比格式的列退回存储原值） → `tavotto_plot_c0687bc4.py`；
+#: 2026-12-03 纵轴标题与类别刻度不截断、不重叠（ADR 0178 修订）：公共模块多了 `ticks_touch` / `fit_category_ticks` / `fit_ylabels` 三个函数、`fit_fonts` 在退字号之前调用它们（图不变，只有放不下 / 相碰的图才多一步） → `tavotto_plot_6cb5e548.py`；
+#: 同日第二轮评审：纵轴标题按坐标区高度判、均衡折行、多行行距 1.18；斜放的类别名净空与对齐、并 n 后的净空、坐标区高度保护（只改 `fit_ylabels` / `fit_category_ticks` / `ticks_touch`，图不变，只有放不下 / 相碰 / 旋转的图变）→ 这一个）
+#: 2026-12-03 只画分组列的几个水平：公共模块多了 `apply_group_keep`（脚本读表后只留被选水平的行，`KEEP_COLUMN` / `KEEP`；父进程 `with_cells_applied` 的最后一步是同一份）→ 这一个（与上一条的三个函数同在公共模块里）
+#: 2026-12-04（同日第二版）图例换到右侧加宽画布时带期刊规范的图不超过规范写的最大图宽：`relieve_legend` / `place_legends` / `fit_fonts` 多收一个 `max_width`（只有请求带了写着图宽的期刊规范时脚本才写它；不带的脚本文本与图都不变）→ 这一个
+#: 2026-12-04 图例把绘图区挤扁（挪到图外后坐标区不到画布高度的四成）时换摆法：公共模块多了 `plot_share` / `relieve_legend`，`build_legend` 多一个 `ncol`、认右侧摆法，`place_legends` 多收一个 `floor`（放得下的图一个像素不变；只有绘图区被挤扁的图换到图例在右侧）→ 这一个
+#: 2026-12-04 点很多的折线图不画圆点、线细一档：公共模块多了 `dots_apart`（脚本里点 + 折线的趋势图才调它；只改这类图）→ 这一个
+PINNED_RUNTIME_NAME = "tavotto_plot_0461d385.py"
 
 
 # =========================================================================== 接口

@@ -14,7 +14,7 @@
   },
   "alignRef": {
     "page": "Canvas",
-    "primary": "Last selected",
+    "primary": "Key object",
     "selection": "Selection"
   },
   "arrange": {
@@ -78,11 +78,63 @@
     "zTop": "Bring to front",
     "zUp": "Bring forward",
     "zorderLabel": "Layer",
-    "pathfinderLabel": "Pathfinder"
+    "pathfinderLabel": "Pathfinder",
+    "arrayLabel": "Repeat",
+    "arrayKind": "Mode",
+    "arrayGrid": "Grid",
+    "arrayRadial": "Radial",
+    "arrayRowsCols": "Rows · columns",
+    "arrayRows": "Rows",
+    "arrayCols": "Columns",
+    "arrayCountRadius": "Copies · radius",
+    "arrayCount": "Copies (incl. original)",
+    "arrayRadius": "Radius",
+    "arrayRotate": "Rotate copies",
+    "arrayMake_one": "Make {{count}} copy",
+    "arrayMake_other": "Make {{count}} copies",
+    "arrayTooMany": "At most {{max}} copies at once"
   },
   "assistantRunningTip": "Assistant is running",
   "autoHideAria": "Right panel auto-hides; click to pin it",
   "canvas": {
+    "styleTokens": {
+      "label": "Style variables",
+      "preset": "Preset",
+      "presetDefault": "Default",
+      "presetGray": "Grayscale",
+      "summaryDefault": "Default",
+      "summaryGray": "Grayscale",
+      "summaryChanged_one": "1 changed",
+      "summaryChanged_other": "{{count}} changed",
+      "fill": "Fill",
+      "line": "Outline",
+      "width": "Width",
+      "sameAsArrow": "Same line width as arrows",
+      "strokeArrow": "Line width of arrows and accent arrows (pt)",
+      "strokeContainer": "Line width of container lines (pt)",
+      "strokeRole": "Line width of this role's outline (pt)",
+      "strokeShort": "Line width",
+      "restore": "Restore default",
+      "usage_one": "Used by 1 object",
+      "usage_other": "Used by {{count}} objects",
+      "usageNone": "Not used by any object",
+      "hint": "Objects that use a variable update with it; objects you edited by hand stay as they are.",
+      "roles": {
+        "membrane": "Membrane",
+        "membrane_protein": "Membrane protein",
+        "soluble": "Soluble molecule",
+        "nucleic": "Nucleic acid",
+        "organelle": "Organelle",
+        "accent": "Accent"
+      },
+      "neutral": {
+        "text.color": "Text",
+        "text.muted": "Secondary text",
+        "arrow.line": "Arrow",
+        "arrow.accent": "Accent arrow",
+        "container.line": "Container line"
+      }
+    },
     "allOff": "All off",
     "background": "Background",
     "bgColor": "Background colour",
@@ -385,6 +437,8 @@
     "axes": "Axes {{value}}",
     "axesTwin": "Axes {{value}} ({{side}}{{ord}})",
     "axisLabelNamed": "{{axis}} axis “{{value}}”",
+    "axisSideTickLabels": "{{side}} tick labels",
+    "colourbarTickLabels": "Colorbar tick labels “{{value}}”",
     "bar": "Bar {{value}}",
     "barSeries": "Bar series {{value}}",
     "barSeriesNamed": "Bar series “{{value}}”",
@@ -411,7 +465,8 @@
       "left": "left axis",
       "right": "right axis",
       "top": "top axis"
-    }
+    },
+    "copyOf": "{{name}} (copy)"
   },
   "enum": {
     "arrowstyle": {
@@ -604,6 +659,7 @@
   },
   "hiddenState": "Hidden",
   "hide": "Hide",
+  "deleteCopy": "Delete copy",
   "hideElement": "Hide element",
   "hideElementTip": "Hide element",
   "history": {
@@ -673,7 +729,10 @@
     "setStrokeAlign": "Change stroke alignment",
     "setFillRule": "Change fill rule",
     "setGradientKind": "Change paint type",
-    "setGradient": "Edit gradient"
+    "setGradient": "Edit gradient",
+    "flipPathText": "Flip text on path",
+    "pathTextStart": "Move text start",
+    "pathTextOffset": "Change text-on-path offset"
   },
   "lock": "Lock",
   "locked": "Locked",
@@ -770,7 +829,20 @@
     "frameLegacyTitle": "Differs from the figure the script saved",
     "frameLegacyBody": "This figure is still shown at its figsize; the script saved it cropped to {{w}} × {{h}} mm. Switching keeps its position; only the outer box changes.",
     "frameLegacyAdopt": "Use the saved figure size",
-    "frameLegacyAdoptBlocked": "The cropped part of this figure lies entirely outside the saved figure size, so nothing would be left after switching. Adjust or reset the crop first."
+    "frameLegacyAdoptBlocked": "The cropped part of this figure lies entirely outside the saved figure size, so nothing would be left after switching. Adjust or reset the crop first.",
+    "rasterKind": "Image type",
+    "rasterKindTip": "Detected automatically — change it here if it’s wrong",
+    "rasterKindAuto": "Auto",
+    "rasterKindLooks": {
+      "photo": "Looks like a photo",
+      "line_art": "Looks like line art",
+      "combination": "Looks like a combination"
+    },
+    "rasterKindName": {
+      "photo": "Photo",
+      "line_art": "Line art",
+      "combination": "Combination"
+    }
   },
   "panelLabel": "Right panel",
   "pinnedAria": "Right panel is pinned; click to auto-hide it",
@@ -786,6 +858,7 @@
     "axline_width": "Axis line width",
     "azim": "Azimuth",
     "bar_width": "Bar width",
+    "bar_thickness": "Bar thickness",
     "bbox_alpha": "Background opacity",
     "bbox_edgecolor": "Border colour",
     "bbox_facecolor": "Background colour",
@@ -1059,6 +1132,8 @@
     "nothingToSync": "Nothing to sync.",
     "othersGroup_one": "Other figure from this script ({{count}})",
     "othersGroup_other": "Other figures from this script ({{count}})",
+    "skippedCopies_one": "Skipped {{count}} copy — copies don’t sync between figures",
+    "skippedCopies_other": "Skipped {{count}} copies — copies don’t sync between figures",
     "skippedPrefix": "Skipped:",
     "skippedSuffix": "items — layout geometry (axes box / figure size) can’t move between figures",
     "sourceFallback": "the source figure",
@@ -1432,5 +1507,27 @@
     "strokeCenterX": "Stroke center X",
     "strokeCenterY": "Stroke center Y",
     "strokeRadius": "Stroke radius"
+  },
+  "pathText": {
+    "title": "Text on path",
+    "start": "Start",
+    "alignStart": "Start at the start point",
+    "alignCenter": "Center on the start point",
+    "alignEnd": "End at the start point",
+    "flip": "Flip to the other side",
+    "offset": "Offset",
+    "offsetTip": "Distance from the line to the baseline: 0 sits on the line, negative overlaps it; clear for auto",
+    "offsetAuto": "Auto {{value}}",
+    "offsetAutoBare": "Auto",
+    "offsetReset": "Auto",
+    "editPathTip": "Edit the text. To reshape its path, {{mod}}-double-click the text on the canvas"
+  },
+  "relink": {
+    "choose": "Pick the script",
+    "linked": "Now using {{script}}",
+    "note": "It may have been moved or deleted. Showing the previous image.",
+    "otherScripts": "Other scripts",
+    "to": "Reconnect to {{target}}",
+    "toRoot": "Reconnect to the project root"
   }
 }

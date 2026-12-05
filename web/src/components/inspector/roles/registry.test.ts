@@ -205,6 +205,22 @@ describe.each(['zh-CN', 'en-US'] as const)('%s', (locale) => {
     })
   })
 
+  it('原生 R 刻度标签组显示所在轴侧和可编辑的文字', async () => {
+    await inLocale(locale, () => {
+      for (const [label, english] of [
+        ['下轴刻度文字', 'bottom axis tick labels'],
+        ['上轴刻度文字', 'top axis tick labels'],
+        ['左轴刻度文字', 'left axis tick labels'],
+        ['右轴刻度文字', 'right axis tick labels'],
+      ]) {
+        expect(engineLabel(label)).toBe(locale === 'en-US' ? english : label)
+      }
+      expect(engineLabel('色条刻度 “Pressure”')).toBe(
+        locale === 'en-US' ? 'Colorbar tick labels “Pressure”' : '色条刻度 “Pressure”',
+      )
+    })
+  })
+
   it('新角色 patch 有名字', async () => {
     await inLocale(locale, () => {
       const name = roleName('patch')
@@ -269,6 +285,15 @@ describe('engineLabel 的出口把 mathtext 换成可读文本（2026-09-14 审�
       expect(label).not.toContain('$')
       expect(label).not.toContain('\\mathrm')
     }
+  })
+
+  it('图内副本（ADR 0207）：「<源的名字> 的副本」按当前语言重组，源的名字照常翻译', () => {
+    setLocale('zh-CN')
+    expect(engineLabel('标题 “Sample 2” 的副本')).toBe(engineLabel('标题 “Sample 2”') + ' 的副本')
+    setLocale('en-US')
+    expect(engineLabel('标题 “Sample 2” 的副本')).toBe(engineLabel('标题 “Sample 2”') + ' (copy)')
+    expect(engineLabel('标题 “Sample 2” 的副本')).not.toContain('副本')
+    setLocale('zh-CN')
   })
 
   it('不成对的 $ 与认不出的命令原样保留：宁可露出源码，不许改掉用户的字', () => {

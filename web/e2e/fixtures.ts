@@ -17,14 +17,19 @@ const REPO = path.resolve(import.meta.dirname, '..', '..')
  * 本地跑之前记得 `python scripts/build_frontend.py`：包内 `src/tavotto/web/`
  * 优先于 `web/dist`，只跑 `pnpm build` 的话测的还是上一次的界面。
  */
-function launchCommand(offline = false): { cmd: string; args: string[] } {
+function launchCommand(offline = false, planModel?: string): { cmd: string; args: string[] } {
   const exe = process.env.TAVOTTO_EXE
   // 离线入口是 Python 脚本：打包产物（.exe）没有它，调用方必须自己 skip（见 import-origin.spec.ts）
-  if (exe && !offline) return { cmd: exe, args: [] }
+  // 假模型入口是 Python 脚本：打包产物（.exe）没有它，用到的用例只在源码形态下跑
+  if (exe && !offline && !planModel) return { cmd: exe, args: [] }
   const py = process.env.TAVOTTO_PYTHON ?? path.join(REPO, '.venv', 'bin', 'python')
   return {
     cmd: py,
-    args: offline ? [path.join(REPO, 'tests', 'support', 'e2e_offline_app.py')] : ['-m', 'tavotto'],
+    args: offline
+      ? [path.join(REPO, 'tests', 'support', 'e2e_offline_app.py')]
+      : planModel
+        ? [path.join(REPO, 'tests', 'support', 'e2e_change_plan_app.py')]
+        : ['-m', 'tavotto'],
   }
 }
 
@@ -49,6 +54,17 @@ export interface AppOptions {
   /** 指定端口（测端口冲突时用） */
   port?: number
   /**
+   * 改图助手「先出修改方案卡」（ADR 0206，`ai.change_plan.enabled`，产品默认开）。**e2e 默认关**：既有的助手用例（草稿 / 账本 / 会话错误卡 /
+   * 重启恢复 / 执行追踪 / CLI 更新）验的是「发送 → 改脚本的会话」这条路，假 CLI 对结构化调用的答复也不是一份方案，开着它那些用例走的是另一条路。
+   * 要测方案路径的用例显式传 `changePlan: true`。
+   */
+  changePlan?: boolean
+  /**
+   * 用 `tests/support/e2e_change_plan_app.py` 起：把修改方案的模型缝换成假件（e2e 绝不真调模型），模式见该文件。
+   * 隐含 `changePlan: true`。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
+   */
+  planModel?: 'ok' | 'log' | 'unsupported_sync' | 'unsupported_thread' | 'review'
+  /**
    * 用 `tests/support/e2e_offline_app.py` 起（`python -m tavotto` 的同一个入口，只多套了「受管环境能在离线机器上建出来」
    * 的补丁，见该文件）。只在源码形态（`python`）下可用，不能与 `TAVOTTO_EXE` 的打包产物一起用。
    */
@@ -58,6 +74,11 @@ export interface AppOptions {
    * 只有「要页面 cookie 才给」的能力需要它（浏览器模式下的「允许并运行」= 用户点一次才换 native，ADR 0127 修订 2026-10-30）。
    */
   auth?: boolean
+  /**
+   * 「从数据到图」（`ai.data_figure.enabled`，1.0 起产品缺省为开）。不给 = 不写这个键，跟随产品缺省（开）：首页画的是带「只有数据，还没有图」的入口卡版；
+   * `false` = 显式写关，首页是改版前的叙事句 / 单拖放区版。要看护两种首页的用例各传一次。
+   */
+  dataFigure?: boolean
 }
 
 export interface RunningApp {
@@ -97,12 +118,22 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
     mkdirSync(configDir, { recursive: true })
     const configFile = path.join(configDir, 'config.json')
     if (!existsSync(configFile)) {
-      writeFileSync(configFile, JSON.stringify({ updates: { auto_check: false } }), 'utf8')
+      writeFileSync(
+        configFile,
+        JSON.stringify({
+          updates: { auto_check: false },
+          ai: {
+            change_plan: { enabled: opts.changePlan === true || !!opts.planModel },
+            ...(opts.dataFigure === undefined ? {} : { data_figure: { enabled: opts.dataFigure } }),
+          },
+        }),
+        'utf8',
+      )
     }
   }
 
   const port = opts.port ?? (await freePort())
-  const { cmd, args } = launchCommand(opts.offline)
+  const { cmd, args } = launchCommand(opts.offline, opts.planModel)
   const proc = spawn(
     cmd,
     [...args, '--port', String(port), '--no-browser',
@@ -132,6 +163,7 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
         USERPROFILE: home,
         APPDATA: path.join(workdir, 'AppData', 'Roaming'),
         LOCALAPPDATA: path.join(workdir, 'AppData', 'Local'),
+        ...(opts.planModel ? { TAVOTTO_E2E_PLAN_MODE: opts.planModel } : {}),
         ...opts.env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -242,17 +274,17 @@ export function writeRuntimeNamedProject(dir: string): void {
 }
 
 /**
- * 新手教程的欢迎页（ADR 0136）在「新手态、欢迎页没出现过、停在主页」时会自己盖上来——
- * `noProject` 启动的用例每一条都是这个形状。默认替它们记成「欢迎页已经出现过」（只在
+ * 新手引导（ADR 0229；之前是三步教程的欢迎页，ADR 0136）在「新手态、还没做过选择、停在主页」时会自己整屏盖上来——
+ * `noProject` 启动的用例每一条都是这个形状。默认替它们记成「做过选择了」（只在
  * `tavotto.onboarding` 那一格还不存在时写，用例自己摆的、应用后来写的都不覆盖），
- * 测欢迎页 / 教程的用例 `test.use({ firstRunWelcome: true })` 要回真实的首次启动。
+ * 测引导本身的用例 `test.use({ firstRunWelcome: true })` 要回真实的首次启动。自己摆一格的用例用下面的常量，别手写。
  */
 /**
  * 当前教程纪元，必须等于 `web/src/store/onboardingStore.ts` 的 `ONBOARDING_FLOW_VERSION`
  * （e2e 的 Node 侧不引应用源码；`src/lib/onboarding/e2eFlowVersion.test.ts` 看护两者相等）。
  * 低于它的预置状态会被迁回新手态——要测旧版迁移的用例才写旧值。
  */
-export const ONBOARDING_FLOW_VERSION = 4
+export const ONBOARDING_FLOW_VERSION = 5
 
 /**
  * 动画卡提示（ADR 0177）的种类，必须等于 `web/src/lib/onboarding/hints.ts` 的 `CARD_HINTS`
@@ -262,6 +294,27 @@ export const ONBOARDING_FLOW_VERSION = 4
  */
 export const CARD_HINTS = ['fit_canvas', 'edge_crop', 'ruler_guides', 'shift_axis', 'no_snap', 'arrow_nudge', 'shift_rotate', 'dblclick_text', 'shift_draw', 'space_pan', 'shift_multi', 'shortcut_help', 'quick_layout'] as const
 const CARDS_LEARNED = Object.fromEntries(CARD_HINTS.map((k) => [k, { shows: 0, lastAt: 0, done: true }]))
+
+/**
+ * 老手的一格：新手引导走完过（`completed`），主页是老手版、不会自动出现引导。要「老手版主页」的用例直接用它，
+ * 不要自己手写一格（缺 `schemaVersion` / 旧 `flowVersion` 的一格会被读成新手态，引导盖住页面）
+ */
+export const COMPLETED_ONBOARDING = JSON.stringify({
+  schemaVersion: 1,
+  flowVersion: ONBOARDING_FLOW_VERSION,
+  status: 'completed',
+  currentStep: null,
+  completedSteps: [],
+  skippedSteps: [],
+  hintSeen: {},
+  hintStats: CARDS_LEARNED,
+  startedAt: 1,
+  completedAt: 2,
+  tutorialProjectId: null,
+  tutorialDocumentId: null,
+  pausedBy: null,
+  welcomeSeenAt: 1,
+})
 
 const WELCOME_SEEN = JSON.stringify({
   schemaVersion: 1,

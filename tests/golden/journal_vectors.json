@@ -65,6 +65,9 @@
    "absolute_min_font_size_pt": "font-below-absolute-floor",
    "max_font_size_pt": "font-too-large",
    "min_raster_dpi": "raster-dpi",
+   "min_raster_dpi_line_art": "raster-dpi",
+   "min_raster_dpi_photo": "raster-dpi",
+   "min_raster_dpi_combination": "raster-dpi",
    "min_line_width_pt": "line-width-below-min",
    "line_widths_pt": "line-width-off-preset",
    "font_family.latin_accepted": "font-family-substituted",
@@ -94,6 +97,9 @@
    "min_effective_font_size_pt": "min",
    "absolute_min_font_size_pt": "min",
    "min_raster_dpi": "min",
+   "min_raster_dpi_line_art": "min",
+   "min_raster_dpi_photo": "min",
+   "min_raster_dpi_combination": "min",
    "min_line_width_pt": "min",
    "legend_policy.min_font_size_pt": "min",
    "max_font_size_pt": "max",
@@ -494,6 +500,32 @@
       "quote": "FIXTURE epsilon is exempt from the dpi rule"
      }
     }
+   },
+   "fx-zulu": {
+    "label": "Fixture Zulu",
+    "publisher": "fx-press",
+    "sources": {
+     "s20": {
+      "url": "https://example.invalid/fx-zulu/figures",
+      "kind": "html",
+      "retrieved": "2000-07-07"
+     }
+    },
+    "rules": {
+     "min_raster_dpi_line_art": {
+      "value": 600,
+      "src": "s20",
+      "quote": "FIXTURE line art at least 600 dpi",
+      "qualifier": "min",
+      "strength": "preferred"
+     },
+     "min_raster_dpi_photo": {
+      "value": 300,
+      "src": "s20",
+      "quote": "FIXTURE photographs 300 dpi",
+      "qualifier": "typical"
+     }
+    }
    }
   }
  },
@@ -576,6 +608,14 @@
   {
    "journal_id": "fx-zeta",
    "label": "Fixture Zeta",
+   "publisher": "fx-press",
+   "publisher_label": "Fixture Press",
+   "issn": "",
+   "aliases": []
+  },
+  {
+   "journal_id": "fx-zulu",
+   "label": "Fixture Zulu",
    "publisher": "fx-press",
    "publisher_label": "Fixture Press",
    "issn": "",
@@ -2470,6 +2510,261 @@
       "quote": "FIXTURE about 7 pt, not smaller than 5"
      }
     ]
+   },
+   "page_columns": [
+    {
+     "id": "single",
+     "label": {
+      "zh": "单栏",
+      "en": "Single column"
+     },
+     "width_mm": 85,
+     "qualifier": "exact"
+    },
+    {
+     "id": "double",
+     "label": {
+      "zh": "双栏",
+      "en": "Double column"
+     },
+     "width_mm": 175,
+     "qualifier": "exact"
+    }
+   ]
+  },
+  {
+   "journal_id": "fx-zulu",
+   "override": {
+    "widths_mm": {
+     "single": 85,
+     "double": 175
+    },
+    "min_raster_dpi": 600,
+    "line_widths_pt": [
+     0.5,
+     1.0
+    ],
+    "severity": {
+     "page-width": "error",
+     "line-width-off-preset": "warn"
+    },
+    "min_raster_dpi_line_art": 600
+   },
+   "sources": {
+    "info.max_height_mm": {
+     "value": 230,
+     "value_alt": null,
+     "qualifier": "max",
+     "stage": "any",
+     "mark": "23 cm",
+     "derivation": "23 cm -> 230 mm",
+     "snapshot": {
+      "file": "snapshots/b884e3345464d614a90400b84e3ec3df8ca6f820a9473de261ae3cc7a63bcb4e.webp",
+      "width": 520,
+      "height": 150
+     },
+     "unset": false,
+     "quote": "FIXTURE height must not exceed 23 cm",
+     "src": "s1",
+     "rule_scope": "publisher",
+     "source_scope": "publisher",
+     "coverage": "publisher_general",
+     "affects": "info",
+     "url": "https://example.invalid/fx-press/artwork",
+     "link": "https://example.invalid/fx-press/artwork",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-01-01",
+     "archive_url": "https://example.invalid/archive/fx-press/artwork",
+     "overrides": null
+    },
+    "line_widths_pt": {
+     "value": [
+      0.5,
+      1.0
+     ],
+     "value_alt": null,
+     "qualifier": "exact",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE lines",
+     "src": "s2",
+     "rule_scope": "publisher",
+     "source_scope": "publisher",
+     "coverage": "publisher_general",
+     "affects": "preflight",
+     "url": "https://example.invalid/fx-press/guide.pdf",
+     "link": "https://example.invalid/fx-press/guide.pdf#page=12",
+     "anchor": "",
+     "kind": "pdf",
+     "page": 12,
+     "retrieved": "2000-01-01",
+     "archive_url": "",
+     "strength": "required",
+     "overrides": null
+    },
+    "min_raster_dpi": {
+     "value": 600,
+     "value_alt": null,
+     "qualifier": "min",
+     "stage": "submission",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE at least 600 dpi",
+     "src": "s2",
+     "rule_scope": "publisher",
+     "source_scope": "publisher",
+     "coverage": "publisher_general",
+     "affects": "preflight",
+     "url": "https://example.invalid/fx-press/guide.pdf",
+     "link": "https://example.invalid/fx-press/guide.pdf#page=12",
+     "anchor": "",
+     "kind": "pdf",
+     "page": 12,
+     "retrieved": "2000-01-01",
+     "archive_url": "",
+     "strength": "recommended",
+     "overrides": null
+    },
+    "min_raster_dpi_line_art": {
+     "value": 600,
+     "value_alt": null,
+     "qualifier": "min",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE line art at least 600 dpi",
+     "src": "s20",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "preflight",
+     "url": "https://example.invalid/fx-zulu/figures",
+     "link": "https://example.invalid/fx-zulu/figures",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-07-07",
+     "archive_url": "",
+     "strength": "preferred",
+     "overrides": null
+    },
+    "min_raster_dpi_photo": {
+     "value": 300,
+     "value_alt": null,
+     "qualifier": "typical",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE photographs 300 dpi",
+     "src": "s20",
+     "rule_scope": "journal",
+     "source_scope": "journal",
+     "coverage": "journal_specific",
+     "affects": "info",
+     "url": "https://example.invalid/fx-zulu/figures",
+     "link": "https://example.invalid/fx-zulu/figures",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-07-07",
+     "archive_url": "",
+     "overrides": null
+    },
+    "severity.page-width": {
+     "value": "error",
+     "value_alt": null,
+     "qualifier": "exact",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE width is mandatory",
+     "src": "s1",
+     "rule_scope": "publisher",
+     "source_scope": "publisher",
+     "coverage": "publisher_general",
+     "affects": "preflight",
+     "url": "https://example.invalid/fx-press/artwork",
+     "link": "https://example.invalid/fx-press/artwork",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-01-01",
+     "archive_url": "https://example.invalid/archive/fx-press/artwork",
+     "overrides": null
+    },
+    "widths_mm.double": {
+     "value": 175,
+     "value_alt": null,
+     "qualifier": "exact",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE double column 175",
+     "src": "s1",
+     "rule_scope": "publisher",
+     "source_scope": "publisher",
+     "coverage": "publisher_general",
+     "affects": "preflight",
+     "url": "https://example.invalid/fx-press/artwork",
+     "link": "https://example.invalid/fx-press/artwork",
+     "anchor": "",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-01-01",
+     "archive_url": "https://example.invalid/archive/fx-press/artwork",
+     "overrides": null
+    },
+    "widths_mm.single": {
+     "value": 85,
+     "value_alt": null,
+     "qualifier": "exact",
+     "stage": "any",
+     "mark": "",
+     "derivation": "",
+     "snapshot": null,
+     "unset": false,
+     "quote": "FIXTURE single column 85",
+     "src": "s1",
+     "rule_scope": "publisher",
+     "source_scope": "publisher",
+     "coverage": "publisher_general",
+     "affects": "preflight",
+     "url": "https://example.invalid/fx-press/artwork",
+     "link": "https://example.invalid/fx-press/artwork#:~:text=FIXTURE%20single",
+     "anchor": "#:~:text=FIXTURE%20single",
+     "kind": "html",
+     "page": null,
+     "retrieved": "2000-01-01",
+     "archive_url": "https://example.invalid/archive/fx-press/artwork",
+     "overrides": null
+    }
+   },
+   "merged_fields": {
+    "widths_mm.single": 85,
+    "widths_mm.double": 175,
+    "min_raster_dpi": 600,
+    "line_widths_pt": [
+     0.5,
+     1.0
+    ],
+    "severity.page-width": "error",
+    "severity.line-width-off-preset": "warn",
+    "min_raster_dpi_line_art": 600
    },
    "page_columns": [
     {

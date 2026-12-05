@@ -37,6 +37,7 @@ from pathlib import Path
 
 from . import (
     ai_bridge,
+    ai_history,  # noqa: F401 - import 时向 msixmigrate 登记历史库的「旧库多几条」计数（msix_legacy_history）
     bootstrap,
     cmddiag,
     config,
@@ -103,7 +104,16 @@ WORKER_LOG_SENSITIVE_SCAN_BYTES = 16 * 1024 * 1024
 #: 原样/其余哈希、渲染进程 PATH 上有没有、固定常见目录枚举里有没有、Homebrew keg 未链接布尔、PATH 形状；TVD-1FCJ）。
 #: 16 = `project.managed_environment_jobs` 每条新增 `selftest`（worker 自检没过时的闭集形状：失败在哪一步、退出码、
 #: worker 回的稳定错误码、`[structure]` 摘要与最深一帧引擎源码位置；不带报错文字与路径，TVD-JXMR）。
-BUNDLE_SCHEMA_VERSION = 16
+#: 17 = report.json 的 `system.msix_legacy_history`（#2282 已中招用户的补救 A：旧包私有区的历史库比真实目录那份多几条——
+#: 每个旧包一项，闭集 `state` ok / timeout / error + 会话与请求账本的总数、缺数；只读两边、不带路径与包族名；
+#: 非 Windows 为 `{"state": "not_windows"}`）。
+#: 18 = `managed_environment_jobs[].selftest` 新增 `operations` 与 `fidelity`（自检被守卫判 `safe_file_operation_blocked`
+#: 时拦下的是哪类操作、账本三档摘要；只有 `figcapture.BlockedFileOps` 的闭集枚举与计数，没有路径，TVD-FTH9）。
+#: 19 = `managed_environment_jobs[]` 新增 `adopted_over_selftest`（布尔：这一代受管环境自检没过、但修复会话里用户看过
+#: 「用你的脚本在里面跑出了图」后点头采用了它；ADR 0221 §四，只有真假值，没有路径与原文）。
+#: 20 = 发送包新增 `detail-data-figure.json`（数据出图最近一次尝试：列名、类型与计数、分档、闭集码；没有单元格内容、文件名、路径，ADR 0231 一期）。
+#: 21 = 发送包新增两个可选附件 `optional-prepare-log.zip`（整理会话的对话与脚本）与 `optional-data.zip`（数据文件整份原样），manifest 的 `detail_options` 多 `prepare_log` / `data_files` 两键（ADR 0231 二期）。
+BUNDLE_SCHEMA_VERSION = 21
 #: 两个子 schema 各自独立演进（ADR 0016 §20）。读取方**忽略不认识的字段**。
 FRONTEND_SNAPSHOT_SCHEMA = 1
 TRACE_SCHEMA = 1
@@ -1655,6 +1665,8 @@ def build_report(project: dict | None = None, port: int | None = None) -> dict:
             "msix_breakaway": msixbreakaway.shell_breakaway_outcome(),
             # 包私有区旧数据补回真实目录的结果（闭集 state + 计数，不带路径与包族名）
             "msix_data_migration": msixmigrate.diagnostic_facts(),
+            # 旧包私有区的历史库比真实目录那份多出多少条（#2282 已中招用户的补救 A）：只数、不搬，闭集 state + 计数
+            "msix_legacy_history": msixmigrate.legacy_gap_facts(),
             "encoding": {
                 "stdout": getattr(sys.stdout, "encoding", None),
                 "filesystem": sys.getfilesystemencoding(),
@@ -1852,7 +1864,13 @@ def build_bundle(
                     "detail_options": dict(
                         detail.options
                         if detail is not None
-                        else {"source": False, "crash_reports": False, "corrupt_sessions": False}
+                        else {
+                            "source": False,
+                            "crash_reports": False,
+                            "corrupt_sessions": False,
+                            "prepare_log": False,
+                            "data_files": False,
+                        }
                     ),
                     "truncated": list(detail.truncated) if detail is not None else [],
                 },
@@ -2051,6 +2069,8 @@ def _readme_detail(detail: DetailPayload) -> str:
                 ("source", "脚本源码"),
                 ("crash_reports", "系统崩溃报告"),
                 ("corrupt_sessions", "会话损坏副本内容"),
+                ("prepare_log", "与 AI 的对话和整理脚本"),
+                ("data_files", "数据文件"),
             )
             if opts.get(k)
         )
@@ -2063,6 +2083,8 @@ def _readme_detail(detail: DetailPayload) -> str:
                 ("source", "script source"),
                 ("crash_reports", "system crash reports"),
                 ("corrupt_sessions", "corrupted-session contents"),
+                ("prepare_log", "data-preparation conversation and script"),
+                ("data_files", "data files"),
             )
             if opts.get(k)
         )

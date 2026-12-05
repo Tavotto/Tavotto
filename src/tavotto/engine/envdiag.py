@@ -78,10 +78,28 @@ def _generation(value: object) -> str | None:
     return value if isinstance(value, str) and _GENERATION.fullmatch(value) else None
 
 
-def _project(record: dict) -> dict:
-    """Re-project even locally loaded records; never copy unrecognised fields."""
+#: 自检原文尾部的本机上限（只给本机修复会话的 `read_environment_checks`；诊断包不带，见 `_project`）。
+SELFTEST_DETAIL_MAX = 4096
+
+
+def _detail(value: object) -> str | None:
+    """自检原文尾部：再过一遍诊断包同一套文本脱敏，取尾 `SELFTEST_DETAIL_MAX` 个字符。"""
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        text = diagnostictext.redact_text(value[-SELFTEST_DETAIL_MAX * 2 :])
+    except Exception:  # noqa: BLE001 - 脱敏失败就不存
+        return None
+    return text[-SELFTEST_DETAIL_MAX:] or None
+
+
+def _project(record: dict, *, keep_detail: bool = False) -> dict:
+    """Re-project even locally loaded records; never copy unrecognised fields.
+
+    `selftest_detail`（自检原文尾部）只在 `keep_detail=True` 时保留：进程内缓存与本机文件、
+    `recent_checks` 用；`recent()` 与诊断包导出走默认，键根本不出现——诊断包里不许有原文。"""
     source, outcome = record.get("source"), record.get("outcome")
-    return {
+    out = {
         "requested": _packages(record.get("requested"), versions=False)
         if isinstance(record.get("requested"), list)
         else None,
@@ -115,7 +133,14 @@ def _project(record: dict) -> dict:
         ),
         "render": _render(record.get("render")),
         "selftest": _selftest(record.get("selftest")),
+        # 自检没过、但修复会话里用户看过「用他的脚本在里面跑出了图」点头采用了（ADR 0221 §四，bundle schema 19）：只有真假
+        "adopted_over_selftest": record.get("adopted_over_selftest") is True,
     }
+    if keep_detail:
+        detail = _detail(record.get("selftest_detail"))
+        if detail is not None:
+            out["selftest_detail"] = detail
+    return out
 
 
 _ERROR_CODES = {
@@ -167,6 +192,63 @@ _STRUCTURE_NAMES = frozenset(
 )
 
 
+#: 守卫账本的闭集——与 `figcapture.BlockedFileOps` 的 `OPS` / 五个 `KIND_*` / `LEVELS` / `SIGNAL_VIAS` 同一张表
+#: （父进程侧不 import figcapture，`tests/test_selftest_failure_shape.py` 钉住相等）。
+_LEDGER_OPS = frozenset(
+    {
+        "Path.unlink",
+        "Path.write_text",
+        "os.remove",
+        "os.unlink",
+        "os.rmdir",
+        "os.rename",
+        "os.replace",
+        "shutil.rmtree",
+        "shutil.move",
+        "savefig",
+    }
+)
+_LEDGER_KINDS = frozenset({"rename", "delete", "delete_dir", "write", "savefig"})
+_LEDGER_LEVELS = frozenset({"deviated", "suspect", "none_observed"})
+_LEDGER_VIAS = frozenset({"stat", "probe_failed", "listing", "move_failed", "rename_src"})
+_LEDGER_MAX_ROWS = 16
+_LEDGER_MAX_COUNT = 9999
+
+
+def _ledger_count(value: object) -> int | None:
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return min(value, _LEDGER_MAX_COUNT)
+    return None
+
+
+def _ledger_rows(value: object, first: tuple[str, frozenset], second: tuple[str, frozenset]):
+    """`[{<first>, <second>, count}]` 逐行重投影：两个字段都在闭集里、count 是非负整数才留；不认识的行整行丢。"""
+    rows = []
+    for row in value if isinstance(value, list) else []:
+        if not isinstance(row, dict):
+            continue
+        a, b, n = row.get(first[0]), row.get(second[0]), _ledger_count(row.get("count"))
+        if a in first[1] and b in second[1] and n is not None:
+            rows.append({first[0]: a, second[0]: b, "count": n})
+        if len(rows) >= _LEDGER_MAX_ROWS:
+            break
+    return rows
+
+
+def _selftest_fidelity(value: object) -> dict | None:
+    if not isinstance(value, dict) or value.get("level") not in _LEDGER_LEVELS:
+        return None
+    op_kind = (("op", _LEDGER_OPS), ("kind", _LEDGER_KINDS))
+    return {
+        "level": value["level"],
+        "blocked": _ledger_rows(value.get("blocked"), *op_kind),
+        "intercepted": _ledger_rows(value.get("intercepted"), *op_kind),
+        "signals": _ledger_rows(
+            value.get("signals"), ("kind", _LEDGER_KINDS), ("via", _LEDGER_VIAS)
+        ),
+    }
+
+
 def _selftest(value: object) -> dict | None:
     """worker 自检没过的闭集形状（TVD-JXMR）。读回的本地记录同样逐字段重投影，不认识的一律丢。"""
     if not isinstance(value, dict) or value.get("stage") not in _SELFTEST_STAGES:
@@ -192,6 +274,11 @@ def _selftest(value: object) -> dict | None:
         "engine_frame": frame
         if isinstance(frame, str) and _ENGINE_FRAME.fullmatch(frame)
         else None,
+        # 守卫拦下了哪类操作、账本三档摘要（schema 18，TVD-FTH9）：只有闭集枚举与计数，没有路径
+        "operations": _ledger_rows(
+            value.get("operations"), ("op", _LEDGER_OPS), ("kind", _LEDGER_KINDS)
+        ),
+        "fidelity": _selftest_fidelity(value.get("fidelity")),
     }
 
 
@@ -238,7 +325,9 @@ def _load(key: str, path: Path | None = None) -> list[dict]:
             rows = raw if isinstance(raw, list) else []
         except (OSError, ValueError):
             rows = []
-        _cache[key] = [_project(r) for r in rows[-_MAX_JOBS:] if isinstance(r, dict)]
+        _cache[key] = [
+            _project(r, keep_detail=True) for r in rows[-_MAX_JOBS:] if isinstance(r, dict)
+        ]
         while len(_cache) > _MAX_PROJECTS:
             evicted, _ = _cache.popitem(last=False)
             _pending_writes.discard(evicted)
@@ -322,7 +411,7 @@ def record_job(project: str | Path, record: dict) -> None:
         path = _path(key)
         with _lock:
             rows = _load(key, path)
-            rows.append(_project(record))
+            rows.append(_project(record, keep_detail=True))
             del rows[:-_MAX_JOBS]
         threading.Thread(target=_save, args=(key, path), daemon=True).start()
     except Exception:  # noqa: BLE001
@@ -384,5 +473,16 @@ def recent(project: str | Path) -> list[dict]:
     try:
         with _lock:
             return [_project(row) for row in reversed(_load(_key(project)))]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def recent_checks(project: str | Path) -> list[dict]:
+    """与 `recent` 同一份记录（新的在前），但带本机才有的 `selftest_detail`。
+
+    只给修复会话的 `read_environment_checks`；诊断包 / 状态接口一律走 `recent`。"""
+    try:
+        with _lock:
+            return [_project(row, keep_detail=True) for row in reversed(_load(_key(project)))]
     except Exception:  # noqa: BLE001
         return []

@@ -1,0 +1,378 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_54ry10na",
+     "type": "shape",
+     "shape": "rect",
+     "x": 5.0,
+     "y": 17.0,
+     "w": 110.0,
+     "h": 46.0,
+     "strokePt": 0.4,
+     "color": "#FFFFFF",
+     "fill": null,
+     "name": "示意图框 · 膜结构框",
+     "groupId": "g_v6t1db22",
+     "groupNames": {
+      "g_v6t1db22": "示意图 · 膜结构框"
+     },
+     "frameBox": true,
+     "styleTokens": {
+      "values": {
+       "roles.membrane.fill": "#FAE7CA",
+       "roles.membrane.line": "#B9834A",
+       "roles.membrane.stroke": 1.3,
+       "roles.membrane_protein.fill": "#8FB3CE",
+       "roles.membrane_protein.line": "#1E4E6E",
+       "roles.membrane_protein.stroke": 1.8,
+       "text.color": "#1A1A1A"
+      }
+     }
+    },
+    {
+     "id": "s_sxd0032p",
+     "type": "shape",
+     "x": 8.0,
+     "y": 36.5,
+     "w": 104.0,
+     "h": 8.4,
+     "shape": "rect",
+     "strokePt": 1.3,
+     "color": "#B9834A",
+     "fill": "#FAE7CA",
+     "name": "形状 · 细胞膜外层",
+     "groupId": "g_v6t1db22",
+     "groupNames": {
+      "g_v6t1db22": "示意图 · 膜结构框"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "膜结构框",
+         "point": "nw",
+         "local_id": "s_54ry10na"
+        },
+        "offset_mm": [
+         3,
+         19.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#FAE7CA"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#B9834A"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 1.3
+      }
+     }
+    },
+    {
+     "id": "s_cgp1bd73",
+     "type": "shape",
+     "x": 9.9,
+     "y": 38.9,
+     "w": 100.5,
+     "h": 3.7,
+     "shape": "rect",
+     "strokePt": 1.0,
+     "color": "#B9834A",
+     "fill": "#FEFAF0",
+     "name": "形状 · 细胞膜内层",
+     "groupId": "g_v6t1db22",
+     "groupNames": {
+      "g_v6t1db22": "示意图 · 膜结构框"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "膜结构框",
+         "point": "nw",
+         "local_id": "s_54ry10na"
+        },
+        "offset_mm": [
+         4.9,
+         21.9
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "s_1sxin6s4",
+     "type": "shape",
+     "x": 57.8,
+     "y": 29.35,
+     "w": 4.4,
+     "h": 23.1,
+     "shape": "rect",
+     "strokePt": 1.8,
+     "color": "#1E4E6E",
+     "fill": "#8FB3CE",
+     "name": "形状 · 受体跨膜段",
+     "groupId": "g_v6t1db22",
+     "groupNames": {
+      "g_v6t1db22": "示意图 · 膜结构框"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "膜结构框",
+         "point": "nw",
+         "local_id": "s_54ry10na"
+        },
+        "offset_mm": [
+         52.8,
+         12.35
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#8FB3CE"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#1E4E6E"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 1.8
+      }
+     }
+    },
+    {
+     "id": "s_adxldbg4",
+     "type": "shape",
+     "x": 55.13,
+     "y": 19.84,
+     "w": 9.75,
+     "h": 9.75,
+     "shape": "ellipse",
+     "strokePt": 1.8,
+     "color": "#1E4E6E",
+     "fill": "#8FB3CE",
+     "name": "形状 · 受体胞外球",
+     "groupId": "g_v6t1db22",
+     "groupNames": {
+      "g_v6t1db22": "示意图 · 膜结构框"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "膜结构框",
+         "point": "nw",
+         "local_id": "s_54ry10na"
+        },
+        "offset_mm": [
+         50.13,
+         2.84
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#8FB3CE"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#1E4E6E"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 1.8
+      }
+     }
+    },
+    {
+     "id": "s_x632skeg",
+     "type": "shape",
+     "x": 54.84,
+     "y": 49.0,
+     "w": 10.3,
+     "h": 10.3,
+     "shape": "ellipse",
+     "strokePt": 1.8,
+     "color": "#1E4E6E",
+     "fill": "#8FB3CE",
+     "name": "形状 · 受体胞内球",
+     "groupId": "g_v6t1db22",
+     "groupNames": {
+      "g_v6t1db22": "示意图 · 膜结构框"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "膜结构框",
+         "point": "nw",
+         "local_id": "s_54ry10na"
+        },
+        "offset_mm": [
+         49.84,
+         32
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#8FB3CE"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#1E4E6E"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 1.8
+      }
+     }
+    },
+    {
+     "id": "t_gwqaqk6j",
+     "type": "text",
+     "x": 69.6,
+     "y": 22.054166666666667,
+     "w": 10.921999999999997,
+     "h": 5.291666666666666,
+     "text": "受体",
+     "sizePt": 12.0,
+     "bold": false,
+     "color": "#1A1A1A",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 受体",
+     "groupId": "g_v6t1db22",
+     "groupNames": {
+      "g_v6t1db22": "示意图 · 膜结构框"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "膜结构框",
+         "point": "nw",
+         "local_id": "s_54ry10na"
+        },
+        "offset_mm": [
+         64.6,
+         7.7
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1A1A1A"
+      }
+     }
+    },
+    {
+     "id": "t_cloz582d",
+     "type": "text",
+     "x": 9.0,
+     "y": 49.25416666666666,
+     "w": 15.324666666666666,
+     "h": 5.291666666666666,
+     "text": "细胞膜",
+     "sizePt": 12.0,
+     "bold": false,
+     "color": "#1A1A1A",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 细胞膜",
+     "groupId": "g_v6t1db22",
+     "groupNames": {
+      "g_v6t1db22": "示意图 · 膜结构框"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "膜结构框",
+         "point": "nw",
+         "local_id": "s_54ry10na"
+        },
+        "offset_mm": [
+         4,
+         34.9
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.color",
+       "v": "#1A1A1A"
+      }
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

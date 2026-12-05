@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import {
   copyFileSync,
   cpSync,
@@ -41,9 +41,13 @@ const PROJECT_NAME = '我的 项目'
 const SCRIPT = 'tools/spectrum.py'
 const ARGV = ['--scale', '1.5', '--label', '峰 值 A']
 const NEW_TITLE = 'T11 已编辑'
-const LAYOUT = 'T11 首跑'
+const LAYOUT = 'T11 首跑' // 命名节点的名字（排版文件的目录名取自排版名，不是它）
+/** 项目里排版目录（`tavottofile/*.tavotto`） */
+const storedLayoutDirs = (project: string): string[] => {
+  const store = path.join(project, 'tavottofile')
+  return existsSync(store) ? readdirSync(store).filter((n) => n.endsWith('.tavotto')) : []
+}
 /** 产品把排版名里的空格规整成下划线（文件名、列表里的名字都是它） */
-const LAYOUT_STORED = LAYOUT.replace(/ /g, '_')
 
 
 interface ExecRecord {
@@ -148,10 +152,44 @@ function listFiles(root: string): string[] {
   return out.sort()
 }
 
+/**
+ * 合并组 Windows 冒烟里这条用例的 Playwright worker 自己崩过（0xC0000409，0ms、不留一行字，11-30 起三次）。
+ * 原生参考原来用 spawnSync：它在 worker 线程里同步等子进程，崩在这一步时什么都留不下。改成异步 spawn，
+ * 并在每个阶段打一行标记，下次再崩能从 CI 日志看出停在哪一步、子进程的退出码与 stderr 是什么。
+ */
+function t11Log(step: string) {
+  console.log(`[t11] ${new Date().toISOString()} ${step}`)
+}
+
+function runNative(
+  cmd: string,
+  args: string[],
+  opts: { cwd: string; input: string; env: NodeJS.ProcessEnv; timeout: number },
+): Promise<{ status: number | null; signal: NodeJS.Signals | null; stdout: string; stderr: string }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { cwd: opts.cwd, env: opts.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.setEncoding('utf-8').on('data', (d: string) => (stdout += d))
+    child.stderr.setEncoding('utf-8').on('data', (d: string) => (stderr += d))
+    const timer = setTimeout(() => child.kill(), opts.timeout)
+    child.on('error', (err) => {
+      clearTimeout(timer)
+      reject(err)
+    })
+    child.on('close', (status, signal) => {
+      clearTimeout(timer)
+      if (status !== 0) console.log(`[t11] 原生参考退出码 ${status}（0x${((status ?? 0) >>> 0).toString(16)}）stderr 尾部：\n${stderr.slice(-4000)}`)
+      resolve({ status, signal, stdout, stderr })
+    })
+    child.stdin.end(opts.input)
+  })
+}
+
 const sameDir = (a: string, b: string) => realpathSync.native(a) === realpathSync.native(b)
 
 test(
-  '真实首跑资格：只有脚本与数据 → 引导卡里准备并运行 → 编辑 → 存进项目 → 重开冷重放 → 导出',
+  '真实首跑资格：只有脚本与数据 → 引导卡里准备并运行 → 编辑 → ⌘S 起名字（工作副本已在项目里） → 重开冷重放 → 导出',
   { tag: '@feature:assets.run-script-figure' },
   async ({ app, page }) => {
   test.setTimeout(600_000)
@@ -169,10 +207,10 @@ test(
   try {
     // ---- 原生参考：另一个根、同名目录，stdin 答菜单（1 = smooth）
     copyFixture(ref)
-    const native = spawnSync(python!, ['tools/spectrum.py', '--scale', '1.5', '--label', '峰 值 A'], {
+    t11Log('原生参考开始')
+    const native = await runNative(python!, ['tools/spectrum.py', '--scale', '1.5', '--label', '峰 值 A'], {
       cwd: ref,
       input: '1\n',
-      encoding: 'utf-8',
       // Windows 上的解释器没有 SystemRoot 起不来（随机数初始化失败），其余仍是最小环境
       env: {
         PATH: process.env.PATH ?? '',
@@ -182,7 +220,8 @@ test(
       },
       timeout: 180_000,
     })
-    expect(native.status, `原生参考失败：${native.stderr}`).toBe(0)
+    t11Log(`原生参考结束 status=${native.status} signal=${native.signal}`)
+    expect(native.status, `原生参考失败（${native.signal ?? ''}）：${native.stderr}`).toBe(0)
     const [nativeRun] = execs(ref)
     expect(execs(ref)).toHaveLength(1)
     expect(nativeRun.mode).toBe('smooth')
@@ -197,7 +236,9 @@ test(
     expect(existsSync(path.join(project, 'tavotto_registry.json'))).toBe(false)
 
     // ---- 起实例，走正式入口
+    t11Log('启动应用')
     a = await app({ figures: project })
+    t11Log('应用已就绪')
     await page.setViewportSize({ width: 1400, height: 900 })
 
     // 记下编辑渲染请求（patches）与响应，供「改标题」一步取证
@@ -341,16 +382,19 @@ test(
       .toBe(true)
     expect(execs(project)).toHaveLength(1) // 编辑是热态渲染，不重跑脚本
 
-    // ---- ⌘S 存进项目：画布上只有这一张图（单图编辑，不需要回排版），命名「T11 首跑」
+    // ---- ⌘S 给这一版起名字（ADR 0211 第二期 PR 3）：先把没写的编辑冲刷写进项目（排版始终自动存进项目，目录用排版名），
+    // 再弹命名小框；画布上只有这一张图（单图编辑，不需要回排版）
     await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1, { timeout: 30_000 })
     await page.keyboard.press('ControlOrMeta+s')
-    const dialog = page.getByRole('dialog', { name: '存进项目' })
-    await expect(dialog).toBeVisible()
-    await dialog.locator('#layout-save-name').fill(LAYOUT)
-    await dialog.getByRole('button', { name: '存进项目' }).click()
-    await expect(dialog).toBeHidden()
-    const layoutFile = path.join(project, 'tavottofile', `${LAYOUT_STORED}.json`)
-    await expect(page.locator('[data-save-destination]')).toHaveAttribute('title', new RegExp(`tavottofile/${LAYOUT_STORED}\\.json`))
+    const quick = page.locator('[data-timeline-quick-name-input]')
+    await expect(quick).toBeFocused()
+    await expect.poll(() => storedLayoutDirs(project).length).toBe(1)
+    const layoutStored = storedLayoutDirs(project)[0].replace(/\.tavotto$/, '')
+    const layoutFile = path.join(project, 'tavottofile', `${layoutStored}.tavotto`, 'layout.json')
+    await quick.fill(LAYOUT)
+    await quick.press('Enter')
+    await expect(quick).toHaveCount(0)
+    await expect(page.locator('[data-save-destination]')).toHaveAttribute('title', new RegExp(`tavottofile/${layoutStored}\\.json`))
     await expect.poll(() => existsSync(layoutFile)).toBe(true)
     interface SavedPanel {
       type: string
@@ -389,7 +433,8 @@ test(
     await page.getByRole('button', { name: /^(文档|排版)：/ }).click()
     await page.getByRole('menuitem', { name: /^打开(文档|排版)/ }).click()
     const openDialog = page.getByRole('dialog')
-    await openDialog.getByRole('button', { name: new RegExp(LAYOUT_STORED) }).click()
+    // 认排版行自己的 data-layout-row：恢复行（data-recover-row，ADR 0211）的名字里也带排版名，按角色 + 名字正则会撞两个
+    await openDialog.locator(`button[data-layout-row=${JSON.stringify(layoutStored)}]`).click()
     await expect(openDialog).toBeHidden()
     await expect(page.locator('[data-canvas-stage] [data-object-id]')).toHaveCount(1, { timeout: 30_000 })
     // 图是渲染出来的（不是 DOM 文字）。重开后画布先用缓存预览（磁盘自动保存 + 烘焙过的编辑），这时脚本还没被重放；

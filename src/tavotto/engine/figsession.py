@@ -83,6 +83,7 @@ from matplotlib.ticker import ScalarFormatter
 
 import figcapture
 import manifest as manifest_mod
+import mixedtext
 import overrides as overrides_mod
 import pathgeom
 import preview_hybrid
@@ -875,10 +876,12 @@ def _svg_pair_owned(method, depth=0, cache=None) -> bool:
         ):
             return True
         # Tavotto 自己装的 `FigureBase.colorbar` 观察包装（`figcapture.install_colorbar_capture`）：`@wraps` 会把
-        # `__module__` / `__qualname__` 抄成 matplotlib 的，所以按代码出处认，并核它闭包里的原方法
+        # `__module__` / `__qualname__` 抄成 matplotlib 的，所以按代码出处认，并核它闭包里的原方法。
+        # `Legend._init_legend_box` 的句柄观察包装（`figcapture.install_legend_capture`）同理；`Axes.plot` 等的
+        # 「数据含义」观察包装（`figcapture.install_data_meaning_capture`，包装函数 `axes_call`）也一样
         if (
             method.__globals__ is vars(figcapture)
-            and method.__code__.co_name == "colorbar"
+            and method.__code__.co_name in ("colorbar", "init_legend_box", "axes_call")
             and "original" in method.__code__.co_freevars
         ):
             cells = dict(zip(method.__code__.co_freevars, method.__closure__ or ()))
@@ -1467,7 +1470,9 @@ class LiveFigureSession:
                 if self.artifact_source is not None
                 else (lambda f, *a, **k: f.savefig(*a, **k))
             )
-            error = pathgeom.establish_frame(fig, call, extra, save)
+            # 图幅量的是原件那一刻的样子：公式与中文混排的分段排不参与（`mixedtext.suspended`）
+            with mixedtext.suspended():
+                error = pathgeom.establish_frame(fig, call, extra, save)
         if error is not None and self.artifact_source is not None:
             raise ArtifactSourceUnavailable("source_mismatch")
         if error is not None:
@@ -1504,10 +1509,19 @@ class LiveFigureSession:
             if stem not in self.states and (retry or stem not in self.failures)
         ]
         first_error: BaseException | None = None
+        # 通用族名先钉成存盘那一刻的具体字体（#2396），早于一切要真渲染的步骤（tight 稳定、图幅、预览）：
+        # 量出来的框必须是脚本存盘时那套字体画的；回退尾巴之后再接在钉好的名字后面。永不抛
+        for _stem, fig in fresh:
+            figcapture.pin_generic_font_families(fig)
         if suppressed_savefig:
-            pathgeom.stabilize_captured_tight_layouts(
-                dict(fresh), self.savefig_calls, self.passthrough_figures, ordered_axes=ordered_axes
-            )
+            # 公式与中文混排的分段排（`mixedtext`）不参与：这里重放的是脚本 savefig 那一刻的布局
+            with mixedtext.suspended():
+                pathgeom.stabilize_captured_tight_layouts(
+                    dict(fresh),
+                    self.savefig_calls,
+                    self.passthrough_figures,
+                    ordered_axes=ordered_axes,
+                )
         if fresh:
             # 字体回退尾巴（ADR 0045）：**脚本跑完之后、采 baseline 之前**给图上
             # 已有的每一段文字补上 DejaVu Sans + 本机中日韩脸（逐 Text 那一步
@@ -1533,6 +1547,10 @@ class LiveFigureSession:
                 self._isolate(stem, None, exc)
                 continue
             framed.append((stem, fig))
+        if framed:
+            # 从采 baseline 起由 Tavotto 渲染：`$…$` 外正文脸画不出的中日韩字分段交给回退链（ADR 0045 §7）。
+            # 放在 FigState 之前，baseline、预览、导出、写回重放走同一条路
+            mixedtext.arm()
         try:
             for stem, fig in framed:
                 state = None
@@ -1865,6 +1883,7 @@ class LiveFigureSession:
         # 有效预览。临时名不以 `.svg` 结尾，任何按后缀找预览的人都看不到它。
         svg_part = self.out_dir / f".{stem}.svg.part"
         man_part = self.out_dir / f".{stem}.json.part"
+        meaning_part = self.out_dir / f".{stem}{figcapture.DATA_MEANING_SUFFIX}.part"
         dpi = preview_dpi or self.preview_dpi
 
         def _save(_plan) -> int:
@@ -1889,6 +1908,7 @@ class LiveFigureSession:
         except BaseException:
             self._discard_parts(svg_part, man_part)
             raise
+        self._stage_data_meaning(state, man, meaning_part)
         if timings is not None:
             # 保留 manifest_ms 的既有语义（准备 + 最终 SVG 几何，包括作用域退出）；
             # 新键只增加诊断，不改变协议版本或图形/布局的任何流程。
@@ -1920,8 +1940,28 @@ class LiveFigureSession:
             )
             return man, svg_part, man_part, svg_part.stat().st_size
         except BaseException:
-            self._discard_parts(svg_part, man_part)
+            self._discard_parts(svg_part, man_part, meaning_part)
             raise
+
+    @staticmethod
+    def _stage_data_meaning(state, man, part: Path) -> None:
+        """「数据含义」单独文件（ADR 0219 §九）：认出了才写临时件，**什么都没认出就不留任何东西**（上一次留下的临时件也撤掉）。
+        不进 manifest；观察失败只是没有这个文件，不拖垮出图。"""
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        try:
+            payload = figcapture.data_meaning_payload(state, man)
+            if payload is not None:
+                part.write_text(
+                    json.dumps(payload, ensure_ascii=False, sort_keys=True), encoding="utf-8"
+                )
+        except Exception:  # noqa: BLE001 — 事实只是辅助
+            try:
+                part.unlink()
+            except OSError:
+                pass
 
     def _publish_staged(self, stem, staged) -> dict:
         """发布段：SVG、manifest、完成记录同一代（`figcapture.publish_preview`），最后返回 manifest。
@@ -1930,6 +1970,8 @@ class LiveFigureSession:
         原封不动，这里只清掉自己的临时件。
         """
         man, svg_part, man_part, svg_bytes = staged
+        meaning_part = self.out_dir / f".{stem}{figcapture.DATA_MEANING_SUFFIX}.part"
+        extra = {figcapture.DATA_MEANING_SUFFIX: meaning_part} if meaning_part.exists() else None
         try:
             with self.real_output():
                 figcapture.publish_preview(
@@ -1939,9 +1981,10 @@ class LiveFigureSession:
                     man_part,
                     svg_bytes,
                     capabilities=PREVIEW_CAPABILITIES,
+                    extra_parts=extra,
                 )
         except BaseException:
-            self._discard_parts(svg_part, man_part)
+            self._discard_parts(svg_part, man_part, meaning_part)
             raise
         self._manifest_cache[stem] = man
         return man
@@ -2133,8 +2176,13 @@ class LiveFigureSession:
         snapshot_only: bool = False,
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
+        data_points: list | None = None,
     ) -> dict:
         """全质量导出（供画布合成 / 按原图导出）。
+
+        `data_points`（ADR 0208 §二）：给定数据点落在**这次导出绘制**里的哪里（`manifest.measure_data_points`），
+        连同同一次绘制量出的 manifest 回在 `data_points` / `draw_manifest` 里。挂在导出上而不是预览上：tight /
+        constrained 布局下 PNG 预览与 PDF 成品的坐标轴差到零点几毫米，对齐的真值是成品。
 
         与 preview_png 同一纪律：export 是**状态中立**的一次性动作。
         不还原的话导出用的 patches 会留在常驻 figure 上——历史版本恢复、
@@ -2246,13 +2294,21 @@ class LiveFigureSession:
                             if tee_targets
                             else nullcontext()
                         ) as tee_session:
-                            state.fig.savefig(
-                                fh,
-                                format=fmt,
-                                dpi=int(dpi),
-                                **export_format_kwargs(fmt),
-                                **pathgeom.output_kwargs(state.fig),
-                            )
+                            with (
+                                manifest_mod.capture_preview_manifest(state, stem)
+                                if data_points is not None
+                                else _NULL_CTX
+                            ) as measured:
+                                state.fig.savefig(
+                                    fh,
+                                    format=fmt,
+                                    dpi=int(dpi),
+                                    **export_format_kwargs(fmt),
+                                    **pathgeom.output_kwargs(state.fig),
+                                )
+                                if data_points is not None:
+                                    result["data_points"] = measured.data_points(data_points)
+                                    result["draw_manifest"] = measured()
                         if tee_session is not None:
                             tee_results = tee_session.errors()
             if companion is not None:

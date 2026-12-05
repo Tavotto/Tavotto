@@ -88,6 +88,8 @@ PLATFORM_SKIPS = {
     # CLI 比模型清单旧（#1715）：同一类假 `codex`（POSIX shell 脚本，报旧版本号、执行时吐 404 的 turn.failed）→ posix-e2e 腿执行
     # （chromium + chromium-en），Windows 腿跳过
     "ai-cli-update.spec.ts": 1,
+    # SIWC 默认开的那条路（ADR 0209 §六）：同一类假 `codex`（POSIX shell 脚本，答已登录）当「老用户本机的 Codex」→ posix-e2e 腿的 chromium 执行，Windows 腿跳过
+    "siwc-default.spec.ts": 1,
 }
 
 
@@ -216,6 +218,30 @@ class TestPlatformSkipsHaveALegThatRunsThem:
                     f"{name} 的 skip 理由「{reason}」没点出哪条腿会执行它；"
                     f"理由里必须出现 {legs} 之一（issue #30）"
                 )
+
+
+class TestSourceOnlySpecsRunOnTheSourceLeg:
+    """`playwright.config.ts` 的 `SOURCE_ONLY`：只在设了 `TAVOTTO_EXE`（打包产物）时不列的 spec（假模型入口只在源码形态里有）。
+    这不是 `test.skip`，上面的枚举看不见它——所以单独钉住：列出的 spec 都在、且至少一条 e2e 腿不设 `TAVOTTO_EXE`
+    （= 源码形态，会真跑它们；功能登记表核的正是那条腿的报告）。否则名单可以悄悄变成「哪条腿都不跑」。"""
+
+    @staticmethod
+    def _listed() -> list[str]:
+        cfg = (ROOT / "web" / "playwright.config.ts").read_text(encoding="utf-8")
+        m = re.search(r"const SOURCE_ONLY = process\.env\.TAVOTTO_EXE \? \[([^\]]*)\] : \[\]", cfg)
+        assert m, "playwright.config.ts 里读不出 SOURCE_ONLY —— 形状变了？"
+        return re.findall(r"'([^']+)'", m.group(1))
+
+    def test_listed_specs_exist(self):
+        listed = self._listed()
+        assert "change-plan.spec.ts" in listed
+        for name in listed:
+            assert (E2E / name).is_file(), f"SOURCE_ONLY 列了不存在的 {name}"
+
+    def test_a_leg_runs_them_from_source(self):
+        ci = _code((WF / "ci.yml").read_text(encoding="utf-8"))
+        source_legs = [j for j in E2E_LEGS if "TAVOTTO_EXE" not in _job(ci, j)]
+        assert source_legs, f"每条 e2e 腿都设了 TAVOTTO_EXE：{self._listed()} 在 CI 里恒不执行"
 
 
 # ---------------------------------------------------------------------------

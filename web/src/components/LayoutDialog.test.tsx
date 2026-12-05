@@ -29,6 +29,8 @@ vi.mock('@/lib/api', async (importOriginal) => {
     // 对话框读的是带修改时间的那一份清单：名字仍由 `fetchLayoutNames` 的桩给（各用例只摆名字）
     fetchLayoutList: vi.fn(async () => ({ names: await fetchLayoutNames(), modified: {} })),
     saveLayout: vi.fn(),
+    // This suite covers the existing legacy-backend path; supported bindings have separate HTTP coverage.
+    fetchProjectFile: vi.fn(async () => ({ status: 'unsupported' })),
   }
 })
 
@@ -337,7 +339,7 @@ describe('存进项目与绑定', () => {
       buttonByText('存进项目')!.click()
     })
     expect(mockSave.mock.calls[0][0]).toBe('我的排版')
-    expect(mockSave.mock.calls[0][3]).toEqual({ target: 'project' })
+    expect(mockSave.mock.calls[0][3]).toEqual({ target: 'project', pj: 'p1' })
     expect(useDocumentStore.getState().projectFile).toEqual({
       projectId: 'p1',
       name: '我的排版',
@@ -387,7 +389,7 @@ describe('存进项目与绑定', () => {
     mockSave.mockResolvedValue({ ok: true, revision: 'r', name: '我的排版', file: 'tavottofile/我的排版.json' })
     await open([], 'save')
     await clickSave()
-    expect(mockSave.mock.calls[0][3]).toBeUndefined() // 另存为不带 target，行为不变
+    expect(mockSave.mock.calls[0][3]).toEqual({ pj: 'p1' }) // 捕获项目身份，默认目标仍由后端选择
     expect(useDocumentStore.getState().projectFile?.file).toBe('tavottofile/我的排版.json')
 
     await act(async () => root.unmount())
@@ -416,6 +418,74 @@ describe('存进项目与绑定', () => {
     })
   })
 
+  it('重开当前文档绑定的同一个项目文件：先等旧文档的冲刷写完，再读修订号当基线（不撞假冲突）', async () => {
+    const { setProjectWriteCapability } = await import('@/lib/autosaveProject')
+    const { literal } = await import('@/i18n')
+    setProjectWriteCapability(true)
+    const order: string[] = []
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => (release = r))
+    const realFetch = globalThis.fetch
+    globalThis.fetch = (async (_u: unknown, init?: RequestInit) => {
+      if (init?.method === 'PUT') {
+        order.push('put-start')
+        await gate
+        order.push('put-done')
+        return new Response('{"ok":true,"saved_at":1,"revision":"r1"}')
+      }
+      return new Response('{}', { status: 404 })
+    }) as typeof fetch
+    mockFetch.mockImplementation(async () => {
+      order.push('fetchLayout')
+      return { doc: LAYOUT, revision: 'rev-after-flush', file: 'tavottofile/Fig 1.json' }
+    })
+    try {
+      setProjectFile({ projectId: 'p1', name: 'Fig 1', file: 'tavottofile/Fig 1.json', revision: 'rev-old', dirty: false })
+      useDocumentStore.getState().commit(literal('改'), (d) => {
+        d.guides.push({ axis: 'x', pos: 3 })
+      })
+      await open(['Fig 1'], 'load')
+      await act(async () => {
+        loadRow()!.click()
+        await new Promise((r) => setTimeout(r, 20))
+      })
+      expect(order.length, '冲刷已经开始').toBeGreaterThan(0)
+      expect(order, '冲刷还没写完，不能先读修订号').not.toContain('fetchLayout')
+      await act(async () => {
+        release()
+      })
+      await vi.waitFor(() => expect(order).toContain('fetchLayout'))
+      // 读修订号之前，旧文档的冲刷（排在前面的那几笔）已经全部写完；之后另起的写（切换文档的冲刷）不算
+      const before = order.slice(0, order.indexOf('fetchLayout'))
+      expect(before.filter((x) => x === 'put-start').length).toBe(before.filter((x) => x === 'put-done').length)
+      expect(before).toContain('put-done')
+      expect(useDocumentStore.getState().projectFile?.revision).toBe('rev-after-flush')
+    } finally {
+      globalThis.fetch = realFetch
+      setProjectWriteCapability(false)
+    }
+  })
+
+  it('打开的是别的项目文件：不等冲刷，直接读（不多等一轮）', async () => {
+    const { setProjectWriteCapability } = await import('@/lib/autosaveProject')
+    setProjectWriteCapability(true)
+    const order: string[] = []
+    mockFetch.mockImplementation(async () => {
+      order.push('fetchLayout')
+      return { doc: LAYOUT, revision: 'r', file: 'tavottofile/Other.json' }
+    })
+    try {
+      setProjectFile({ projectId: 'p1', name: 'Fig 1', file: 'tavottofile/Fig 1.json', revision: 'rev-old', dirty: false })
+      await open(['Other'], 'load')
+      await act(async () => {
+        loadRow()!.click()
+      })
+      expect(order).toEqual(['fetchLayout'])
+    } finally {
+      setProjectWriteCapability(false)
+    }
+  })
+
   it('⌘S 写回撞上外部修改：带着冲突打开，「仍然覆盖」拿 409 的 hash、仍写进项目', async () => {
     useUiStore.getState().setLayoutOpen(true, 'saveToProject', {
       name: '我的排版',
@@ -433,7 +503,7 @@ describe('存进项目与绑定', () => {
       buttonByText('仍然覆盖')!.click()
     })
     expect(mockSave.mock.calls[0][2]).toBe('rev-theirs')
-    expect(mockSave.mock.calls[0][3]).toEqual({ target: 'project' })
+    expect(mockSave.mock.calls[0][3]).toEqual({ target: 'project', pj: 'p1' })
   })
 })
 
@@ -443,7 +513,7 @@ describe('打开来自更新的 Tavotto 的排版（#1920 合同「打开排版�
     useDocumentStore.setState({ documentId: 'd_before', docNotice: null })
     const before = useDocumentStore.getState().documentId
     mockFetch.mockResolvedValue({
-      doc: { ...LAYOUT, schema: 4, canvases: [{ ...LAYOUT.canvases[0], objects: [{ id: 'x', type: 'chart' }] }] },
+      doc: { ...LAYOUT, schema: 5, canvases: [{ ...LAYOUT.canvases[0], objects: [{ id: 'x', type: 'chart' }] }] },
       revision: 'rev-future',
       file: 'tavottofile/Future.json',
     })
@@ -456,7 +526,7 @@ describe('打开来自更新的 Tavotto 的排版（#1920 合同「打开排版�
     expect(s.documentId).toBe(before)
     expect(s.projectFile?.name).not.toBe('Future')
     expect(knownLayoutRevision('Future')).toBeUndefined()
-    expect(s.docNotice).toEqual({ kind: 'schema_too_new', docId: 'layout:Future', schema: 4 })
+    expect(s.docNotice).toEqual({ kind: 'schema_too_new', docId: 'layout:Future', schema: 5 })
     expect(useUiStore.getState().layoutOpen).toBe(false)
   })
 
@@ -468,6 +538,27 @@ describe('打开来自更新的 Tavotto 的排版（#1920 合同「打开排版�
     })
     expect(useDocumentStore.getState().docNotice).toBeNull()
     expect(knownLayoutRevision('Fig 1')).toBe('rev-disk')
+  })
+
+  it('schema 4 是最高版本：按项目文档打开，内容不被当成未知形状丢掉', async () => {
+    useDocumentStore.setState({ docNotice: null })
+    mockFetch.mockResolvedValue({
+      doc: {
+        ...LAYOUT,
+        schema: 4,
+        canvases: [{ ...LAYOUT.canvases[0], objects: [
+          { id: 'keep', type: 'text', text: 'v4', sizePt: 9, bold: false, color: '#000', align: 'left', x: 0, y: 0, w: 10, h: 5 },
+        ] }],
+      },
+      revision: 'rev-v4',
+      file: null,
+    })
+    await open(['Fig 4'], 'load')
+    await act(async () => {
+      loadRow()!.click()
+    })
+    expect(useDocumentStore.getState().docNotice).toBeNull()
+    expect(useDocumentStore.getState().doc.objects.map((o) => o.id)).toEqual(['keep'])
   })
 })
 

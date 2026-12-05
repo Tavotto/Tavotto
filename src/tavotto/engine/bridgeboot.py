@@ -71,6 +71,8 @@ __all__ = [
     "PostImportHook",
     "UnreadableImportSkipper",
     "install_unreadable_import_skipper",
+    "RUN_DLL_DIRS_ENV",
+    "install_run_dll_directories",
     "skip_events",
     "GuiBackendNeutralizer",
     "install_gui_backend_neutralizer",
@@ -81,6 +83,8 @@ __all__ = [
     "install_ignored_import_paths",
     "ignored_events",
     "foreign_abi_facts",
+    "OS_POLICY_WINERRORS",
+    "os_policy_block_facts",
     "image_format_facts",
     "image_format_names",
     "image_mismatch_of_file",
@@ -106,7 +110,9 @@ ENGINE_SIBLINGS = (
     "spinemodel",
     "tickmodel",
     "colorbarmodel",
+    "colorscale",
     "legendmodel",
+    "manifest_fields",
     "overrides",
     "manifest",
 )
@@ -135,6 +141,8 @@ _TOPLEVEL_TO_RESTORE = (
     "preview_complexity",
     "preview_hybrid",
     "teedraw",
+    "mixedtext",
+    "figrelations",
 )
 
 
@@ -592,6 +600,32 @@ def install_unreadable_import_skipper(on_skip=None) -> UnreadableImportSkipper:
     return _SKIPPER
 
 
+#: 项目运行环境的 DLL 目录（`runenv.DLL_DIRS_ENV` 的镜像，`tests/test_run_environment.py` 对拍：本模块不能 import 引擎模块）。
+RUN_DLL_DIRS_ENV = "TAVOTTO_RUN_DLL_DIRS"
+#: `os.add_dll_directory` 返回的句柄：模块级持有到进程结束（丢掉它，目录登记可能随对象收尾而撤销）
+_RUN_DLL_HANDLES: list = []
+
+
+def install_run_dll_directories() -> int:
+    """Windows：把项目运行环境里的 `dll_dirs`（`runenv.apply` 经 `RUN_DLL_DIRS_ENV` 传来，`;` 连接）登记成 DLL 搜索目录
+    （Python >= 3.8 不按 `PATH` 找扩展模块依赖的 DLL）。safe worker 与 native bridge 的**同一个**装配点（ADR 0221 修订 §九-2），
+    在用户脚本之前调用。没设 / 不是 Windows / 目录不在 / 登记失败都什么都不做；回这次登记成功的目录数。"""
+    raw = os.environ.get(RUN_DLL_DIRS_ENV)
+    add = getattr(os, "add_dll_directory", None)
+    if not raw or add is None or os.name != "nt":
+        return 0
+    done = 0
+    for path in raw.split(";"):
+        if not path or not os.path.isdir(path):
+            continue
+        try:
+            _RUN_DLL_HANDLES.append(add(path))
+        except (OSError, ValueError):
+            continue
+        done += 1
+    return done
+
+
 def skip_events() -> list[dict]:
     """此刻为止的跳过记录（没装 / 没发生都是空表）。"""
     return list(_SKIPPER.events) if _SKIPPER is not None else []
@@ -950,6 +984,124 @@ def foreign_abi_facts(
             fact["module"] = module
         return fact, {"path": absentry}
     return {}, {}
+
+
+# --------------------------------------------------------------------------- 系统安全策略拦下了编译扩展（TVD-4H2M）
+#
+# Windows 的「智能应用控制」/ WDAC / AppLocker 拒绝装载没有签名的 `.pyd`：CPython 的加载器报
+# `ImportError: DLL load failed while importing <名字>: <FormatMessageW 的系统文案>`。这不是缺包、不是缺 VC++ 运行库，
+# 换 Python / 装包（新装的 `.pyd` 同样没签名）都必败。识别只认**本进程**同一个系统函数给出的文案（CPython 的
+# `dynload_win.c` 与 `ctypes.FormatError` 都用 FormatMessageW 的默认语言），所以与系统显示语言无关，不匹配任何字面量。
+
+#: ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION（winerror.h）：应用程序控制策略（智能应用控制 / WDAC）阻止了这个文件
+WINERROR_APP_CONTROL = 4551
+#: ERROR_ACCESS_DISABLED_BY_POLICY（winerror.h）：组策略（软件限制策略 / AppLocker）阻止了这个程序
+WINERROR_GROUP_POLICY = 1260
+#: 认的错误号闭集 → 公开事实里的 `policy`（闭集，父进程 `pool.os_policy_block_error` 核对）
+OS_POLICY_WINERRORS = {WINERROR_APP_CONTROL: "app_control", WINERROR_GROUP_POLICY: "group_policy"}
+#: 一定不是有效 Windows 错误号的值：FormatError 对它给出的是「找不到错误号」那种占位文案，与它相同的不算命中
+_INVALID_WINERROR = 0x3FFFFFFF
+_DLL_LOAD_PREFIX = "DLL load failed while importing "
+_DLL_LOAD_CODE_PREFIX = "DLL load failed with error code "
+
+
+def _policy_text(text) -> str:
+    """系统文案的比较形：去首尾空白与结尾的句点。"""
+    return str(text or "").strip().rstrip(".").strip()
+
+
+def _os_policy_winerror(message: str, format_error) -> int | None:
+    """一条 ImportError 消息是不是 CPython 加载器报的「系统策略拦下」：是则错误号，否则 None。
+
+    两种形状（`Python/dynload_win.c`）：`DLL load failed while importing <名字>: <系统文案>`（文案与本进程
+    `format_error(号)` 对 `OS_POLICY_WINERRORS` 里某个号的结果相同）；`DLL load failed with error code <号> while importing <名字>`
+    （FormatMessage 失败时的回退，号在闭集里）。"""
+    if message.startswith(_DLL_LOAD_CODE_PREFIX):
+        digits = message[len(_DLL_LOAD_CODE_PREFIX) :].split(" ", 1)[0]
+        if digits.isascii() and digits.isdigit() and int(digits) in OS_POLICY_WINERRORS:
+            return int(digits)
+        return None
+    if not message.startswith(_DLL_LOAD_PREFIX):
+        return None
+    name, sep, text = message[len(_DLL_LOAD_PREFIX) :].partition(": ")
+    if not sep or not name.replace(".", "_").isidentifier():
+        return None
+    said = _policy_text(text)
+    if not said:
+        return None
+    placeholder = _policy_text(format_error(_INVALID_WINERROR))
+    for code in OS_POLICY_WINERRORS:
+        wanted = _policy_text(format_error(code))
+        if wanted and wanted != placeholder and said == wanted:
+            return code
+    return None
+
+
+def _policy_module(path) -> str:
+    """被拦下的扩展文件 → 它所在 `sys.path` 目录之下的顶层 import 名；不在任何 `sys.path` 目录下 / 不是标识符回空串。"""
+    norm = _norm(path) if isinstance(path, str) and path else None
+    if not norm:
+        return ""
+    best = ""
+    for entry in sys.path:
+        base = _norm(entry)
+        if base and norm.startswith(base.rstrip(os.sep) + os.sep) and len(base) > len(best):
+            best = base
+    if not best:
+        return ""
+    # 比较用规整形（Windows 上 normcase 会转小写），名字取原样路径里同一层的那一段：`PIL` 不能报成 `pil`
+    parts = os.path.abspath(path).split(os.sep)
+    depth = len(best.rstrip(os.sep).split(os.sep))
+    return _top_module(parts[depth]) if len(parts) > depth else ""
+
+
+def os_policy_block_facts(exc: BaseException, module_ok=None) -> dict:
+    """失败是不是「Windows 的系统安全策略拒绝装载一个编译扩展」：是则公开事实，否则 `{}`（非 Windows 一律 `{}`）。
+
+    safe worker（`worker._os_policy_fact`）与 native bridge（`bridge_runner._os_policy_extra`）共用这一份。
+    判据：沿异常链（最多 16 层，下一环的取法同 Python 打印 traceback：有 `__cause__` 走它，否则 `__suppress_context__` 为假才走
+    `__context__`，否则停；遇 `ModuleNotFoundError` 也停）找 `ImportError`，其消息（`.msg`）是 CPython 加载器的形状，且系统文案 /
+    错误号落在 `OS_POLICY_WINERRORS`（`_os_policy_winerror`）。用户自己 `raise ImportError("DLL load failed while importing x: …")`
+    的文案对不上系统的，不算；缺 VC++ 运行库是 126（找不到指定的模块），不在闭集。
+
+    事实 `{"winerror": 4551, "policy": "app_control" | "group_policy", "module"?: 顶层模块名}`：不带路径、不带系统文案原文。
+    `module` 取 `ImportError.path` 相对所在 `sys.path` 目录的顶层段（`_policy_module`）——CPython 填的 `ImportError.name` 只是
+    扩展的最后一段（`parsing`），说不出是哪个包。`module_ok(name)` 给了且回假（敏感运行里不可归因到脚本的名字）就不带 `module`。
+    任何意外都当没有，绝不盖掉原来的脚本错误。"""
+    if sys.platform != "win32":
+        return {}
+    try:
+        import ctypes
+
+        format_error = getattr(ctypes, "FormatError", None)
+        if format_error is None:
+            return {}
+        cur, seen = exc, 0
+        while cur is not None and seen < 16:
+            if isinstance(cur, ImportError):
+                msg = getattr(cur, "msg", None)
+                code = _os_policy_winerror(msg, format_error) if isinstance(msg, str) else None
+                if code is not None:
+                    fact: dict = {"winerror": code, "policy": OS_POLICY_WINERRORS[code]}
+                    module = _policy_module(getattr(cur, "path", None))
+                    if module and (module_ok is None or module_ok(module)):
+                        fact["module"] = module
+                    return fact
+            # 缺依赖是它自己的、有出路的诊断（装包）：不能被一条更早、已被用户代码处理过的策略错误盖掉；
+            # 装完之后扩展仍被拦，那一次失败会被照常认出来。
+            if isinstance(cur, ModuleNotFoundError):
+                break
+            # 与 Python 打印 traceback 的规则一致：有 cause 走 cause；否则只在上下文未被 `from None` 抑制时走 context。
+            if cur.__cause__ is not None:
+                cur = cur.__cause__
+            elif not cur.__suppress_context__:
+                cur = cur.__context__
+            else:
+                break
+            seen += 1
+    except Exception:  # noqa: BLE001
+        return {}
+    return {}
 
 
 # --------------------------------------------------------------------------- 图片内容与扩展名不符（TVD-3MWS）

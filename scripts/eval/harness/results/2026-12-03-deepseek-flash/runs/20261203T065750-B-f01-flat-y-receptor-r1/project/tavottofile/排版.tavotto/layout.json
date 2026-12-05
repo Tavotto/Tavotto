@@ -1,0 +1,467 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_b1h0kse6",
+     "type": "shape",
+     "shape": "rect",
+     "x": 4.0,
+     "y": 6.0,
+     "w": 112.0,
+     "h": 70.0,
+     "strokePt": 0.1,
+     "color": "#FFFFFF",
+     "fill": null,
+     "name": "示意图框 · 示意图",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "frameBox": true,
+     "styleTokens": {
+      "values": {
+       "roles.membrane.fill": "#F9C96C",
+       "roles.membrane_protein.fill": "#147F9E",
+       "roles.membrane_protein.line": "#147F9E",
+       "roles.soluble.fill": "#12D3A0"
+      }
+     }
+    },
+    {
+     "id": "s_7iy8idsf",
+     "type": "shape",
+     "x": 11.399999999999999,
+     "y": 42.900000000000006,
+     "w": 97.2,
+     "h": 4.35,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#F9C96C",
+     "fill": "#F9C96C",
+     "name": "形状 · 膜上带",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         60,
+         45.075
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F9C96C"
+      },
+      "color": {
+       "ref": "roles.membrane.fill",
+       "v": "#F9C96C"
+      }
+     }
+    },
+    {
+     "id": "s_dletokso",
+     "type": "shape",
+     "x": 11.399999999999999,
+     "y": 47.25,
+     "w": 97.2,
+     "h": 3.15,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#FDF0D2",
+     "fill": "#FDF0D2",
+     "name": "形状 · 膜中带",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         60,
+         48.825
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "s_eu1d9v8u",
+     "type": "shape",
+     "x": 11.399999999999999,
+     "y": 50.4,
+     "w": 97.2,
+     "h": 4.2,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#F9C96C",
+     "fill": "#F9C96C",
+     "name": "形状 · 膜下带",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         60,
+         52.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F9C96C"
+      },
+      "color": {
+       "ref": "roles.membrane.fill",
+       "v": "#F9C96C"
+      }
+     }
+    },
+    {
+     "id": "s_xei7pq6g",
+     "type": "shape",
+     "x": 58.6,
+     "y": 26.6,
+     "w": 2.8,
+     "h": 32.8,
+     "shape": "rect",
+     "strokePt": 0.1,
+     "color": "#147F9E",
+     "fill": "#147F9E",
+     "name": "形状 · 受体柄",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         60,
+         43
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#147F9E"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#147F9E"
+      }
+     }
+    },
+    {
+     "id": "s_3quzq8ck",
+     "type": "shape",
+     "x": 56.2,
+     "y": 57.10000000000001,
+     "w": 7.6,
+     "h": 7.6,
+     "shape": "ellipse",
+     "strokePt": 0.1,
+     "color": "#12D3A0",
+     "fill": "#12D3A0",
+     "name": "形状 · 绿色圆",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         60,
+         60.9
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#12D3A0"
+      },
+      "color": {
+       "ref": "roles.soluble.fill",
+       "v": "#12D3A0"
+      }
+     }
+    },
+    {
+     "id": "a_ng2f5dqh",
+     "type": "arrow",
+     "x": 52.9,
+     "y": 14.2,
+     "w": 6.899999999999999,
+     "h": 12.400000000000002,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 1.0
+     },
+     "strokePt": 13.0,
+     "color": "#147F9E",
+     "head": "none",
+     "name": "箭头 · 左臂",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         52.9,
+         14.2
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         59.8,
+         26.6
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#147F9E"
+      }
+     }
+    },
+    {
+     "id": "a_x8d4kjz7",
+     "type": "arrow",
+     "x": 60.2,
+     "y": 14.2,
+     "w": 6.8999999999999915,
+     "h": 12.400000000000002,
+     "start": {
+      "rx": 1.0,
+      "ry": 0.0
+     },
+     "end": {
+      "rx": 0.0,
+      "ry": 1.0
+     },
+     "strokePt": 13.0,
+     "color": "#147F9E",
+     "head": "none",
+     "name": "箭头 · 右臂",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         67.1,
+         14.2
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         60.2,
+         26.6
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#147F9E"
+      }
+     }
+    },
+    {
+     "id": "t_gwqaqk6j",
+     "type": "text",
+     "x": 72.8,
+     "y": 16.474652777777777,
+     "w": 10.011833333333334,
+     "h": 4.850694444444444,
+     "text": "受体",
+     "sizePt": 11.0,
+     "bold": false,
+     "color": "#147F9E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 受体",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         72.8,
+         18.9
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_cloz582d",
+     "type": "text",
+     "x": 13.7,
+     "y": 59.57465277777777,
+     "w": 14.047611111111111,
+     "h": 4.850694444444444,
+     "text": "细胞膜",
+     "sizePt": 11.0,
+     "bold": false,
+     "color": "#D98B00",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "name": "标签 · 细胞膜",
+     "groupId": "g_cv1ilokf",
+     "groupNames": {
+      "g_cv1ilokf": "示意图 · 示意图"
+     },
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "示意图",
+         "point": "nw",
+         "local_id": "s_b1h0kse6"
+        },
+        "offset_mm": [
+         13.7,
+         62
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

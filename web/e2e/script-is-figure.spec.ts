@@ -4,6 +4,7 @@ import path from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Page } from '@playwright/test'
 import { expect, ONBOARDING_FLOW_VERSION, test } from './fixtures'
+import { gotoHome } from './home-settle'
 
 /**
  * 脚本即图片（ADR 0184）：主页拖入一个 .py，素材区只显示这个脚本的图——
@@ -120,7 +121,7 @@ test(
       await page.addInitScript((blob) => window.localStorage.setItem('tavotto.onboarding', blob), COMPLETED)
       a = await app({ noProject: true })
       await page.setViewportSize({ width: 1400, height: 900 })
-      await page.goto(a.baseURL)
+      await gotoHome(page, a.baseURL)
 
       await dropScript(page, path.join(project, 'plot.py'))
       // 跑完、恰好一张图 → 放进画布并进入编辑；退回排版再看素材区
@@ -181,7 +182,7 @@ test(
       await page.addInitScript((blob) => window.localStorage.setItem('tavotto.onboarding', blob), COMPLETED)
       a = await app({ noProject: true })
       await page.setViewportSize({ width: 1400, height: 900 })
-      await page.goto(a.baseURL)
+      await gotoHome(page, a.baseURL)
 
       await dropFile(page, path.join(project, 'plot.R'), 'text/plain')
       // 先等「生成可编辑版本」卡出现：打开项目后的这一阵界面还在变，之后再看素材区

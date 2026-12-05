@@ -15,6 +15,11 @@ from pathlib import Path
 from ..agent_runner.wires import ToolResult
 from . import readscope
 from .base import FixContext, FixTool, err, home_relative, obj, ok, resolve_or_error
+from .envchecks import (  # noqa: F401 — 公开名留在 observe
+    closed_value,
+    environment_check_rows,
+    selftest_shape,
+)
 from .runreport import project_run_report
 
 LIST_LIMIT = 200
@@ -398,8 +403,15 @@ def list_environments(ctx: FixContext, args: dict) -> ToolResult:
 
 
 _INSPECT_SRC = r"""
-import json, platform, sys
-out = {"python_version": platform.python_version(), "platform": "-".join((platform.system(), platform.release(), platform.machine())),
+import json, os, platform, sys
+# Windows 上 platform.system() / release() / machine() 走 uname() -> win32_ver()：WMI 查不到时会起 `cmd /c ver` 子进程，
+# 试跑守卫（不许起进程）拦下它，结果后面多出一段 blocked_spawns 附注、整份 JSON 读不回。Windows 一律用 sys.getwindowsversion()。
+if sys.platform == "win32":
+    _v = sys.getwindowsversion()
+    _plat = "Windows-%d.%d.%d-%s" % (_v.major, _v.minor, _v.build, os.environ.get("PROCESSOR_ARCHITECTURE", "unknown"))
+else:
+    _plat = "-".join((platform.system(), platform.release(), platform.machine()))
+out = {"python_version": platform.python_version(), "platform": _plat,
        "implementation": platform.python_implementation()}
 try:
     from importlib import metadata
@@ -412,7 +424,6 @@ try:
 except Exception as exc:
     out["packages_error"] = type(exc).__name__
 try:
-    import os
     os.environ.setdefault("MPLBACKEND", "Agg")
     import matplotlib
     out["matplotlib_version"] = matplotlib.__version__
@@ -546,6 +557,33 @@ def lookup_package(ctx: FixContext, args: dict) -> ToolResult:
     return ok(json.dumps(info, ensure_ascii=False, indent=1), "package lookup")
 
 
+# --------------------------------------------------------------------------- read_environment_checks
+def run_environment_selftest(ctx: FixContext, args: dict) -> ToolResult:
+    from . import envprobe
+
+    return envprobe.run_environment_selftest(ctx, args)
+
+
+def read_environment_checks(ctx: FixContext, args: dict) -> ToolResult:
+    rows = environment_check_rows(ctx.project_root, with_detail=True)
+    if not rows:
+        return ok(
+            json.dumps({"generations": []}, ensure_ascii=False),
+            "no environment checks",
+        )
+    result = ok(
+        json.dumps({"generations": rows}, ensure_ascii=False, indent=1),
+        f"{len(rows)} environment generations",
+    )
+    # `detail_tail` 只给本机模型（ADR 0221 §一）：进「修复经过」转录（→ 诊断包 detail-runs.json）的是不带它的结构化投影
+    result.transcript_content = json.dumps(
+        {"generations": [{k: v for k, v in r.items() if k != "detail_tail"} for r in rows]},
+        ensure_ascii=False,
+        indent=1,
+    )
+    return result
+
+
 # --------------------------------------------------------------------------- 描述与登记
 _PATH = {
     "type": "string",
@@ -559,6 +597,18 @@ OBSERVE_TOOLS: tuple[FixTool, ...] = (
         "suggested remedy if there is one. Use it first, before guessing. It takes no arguments and changes nothing.",
         obj({}),
         read_run_report,
+    ),
+    FixTool(
+        "read_environment_checks",
+        "Read what Tavotto itself checked in this project's managed Python environments: up to the last 5 "
+        "generations, newest first, each with the requested packages, outcome, error code and the self-test "
+        "record (which step failed: stage, exit code, worker error code, exception structure, engine frame, and "
+        "any operations / fidelity facts), plus `detail_tail`, the end of the self-test's own output (secrets "
+        "masked, at most 4 KiB). Use it when an install or a new environment ends with "
+        "`dependency_worker_selftest_failed`: the self-test is a tiny built-in figure, not the user's script. "
+        "Takes no arguments and changes nothing; an empty list means no check was recorded yet.",
+        obj({}),
+        read_environment_checks,
     ),
     FixTool(
         "read_file",
@@ -633,6 +683,25 @@ OBSERVE_TOOLS: tuple[FixTool, ...] = (
             ["env"],
         ),
         inspect_environment,
+        tier="run",
+    ),
+    FixTool(
+        "run_environment_selftest",
+        "Run Tavotto's own post-install check once more on this computer, for one environment: the same tiny built-in "
+        "figure through the same worker and the same safe-mode guard (it is not the user's script). The guard still "
+        "blocks what it blocks; this only reports. You get: whether it passed, the failure (stage, exit code, worker "
+        "error code, exception structure), a `ledger` of the file operations the guard blocked (operation names and "
+        "counts, plus where they were: out / sandbox / project / temp / other, never a path), the end of the worker's "
+        "stderr (secrets masked, at most 4 KiB), and `path_facts` about this computer's temp folder (8.3 short name, "
+        "non-ASCII characters, synced or network folder, path length 200 or more; yes/no answers only). "
+        "It changes nothing: no packages, no environment switch, no project files. "
+        "`env` must be an id returned by list_environments. Use it after read_environment_checks to see the failure "
+        "happen now instead of reading an old record.",
+        obj(
+            {"env": {"type": "string", "description": "Environment id from list_environments."}},
+            ["env"],
+        ),
+        run_environment_selftest,
         tier="run",
     ),
     FixTool(

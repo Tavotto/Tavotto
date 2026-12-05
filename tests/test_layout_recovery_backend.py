@@ -25,6 +25,13 @@ import pytest
 from support import linkkit
 from tavotto import app as m
 from tavotto.engine import atomicio, documents, layoutsession, project_watch as engine_watch
+from test_chart_document_assets import (
+    SCENE_DIGEST,
+    SOURCE,
+    SOURCE_ID,
+    chart as chart_state,
+    reference as chart_reference,
+)
 
 SRC = Path(m.__file__).resolve().parent.parent
 
@@ -746,6 +753,61 @@ def test_a15_pure_runtime_document_is_discoverable_as_unknown_only(client, tmp_p
     assert not layoutsession.state_path().exists()
 
 
+def test_owner_route_ignores_chart_state_on_schema3_slots(client, tmp_path):
+    """schema 3 槽位里夹带 `chartSource`（没有 `chart`）时，归属旁证不能去解引用
+    `panel["chart"]`——那是 KeyError / 500，一条坏槽位会把整份找回列表打掉。"""
+    pj = _project(client, tmp_path, "p")
+    slot = _doc(1, "旧文档")
+    slot["canvases"][0]["objects"] = [
+        {"id": "o1", "type": "panel", "fileId": "a.svg", "chartSource": {"schema": 1}}
+    ]
+    atomicio.write_json(_slot("d_bad"), slot)
+    assert _owner(client, pj, "d_bad")["owner"] == "unknown"
+
+
+def test_candidates_list_schema3_and_schema4_slots_side_by_side(client, tmp_path):
+    """同一份找回列表里 schema 3 与 schema 4 都读得出来、都不是 invalid：
+    单一存储后它们只由正文 schema 号区分，没有哪个版本要被置灰。"""
+    pj = _project(client, tmp_path, "p")
+    from tavotto.engine import documentassets
+
+    root = m.project_layout_dir(m.PROJECTS[pj["id"]])
+    ref = documentassets.freeze_source(root, SOURCE_ID, SOURCE, scene_digest=SCENE_DIGEST)
+    three = _doc(1, "三")
+    three["canvases"][0]["objects"] = [
+        {"id": "o1", "type": "panel", "fileId": "a.svg", "chartSource": {"schema": 1}}
+    ]
+    four = _doc(2, "四")
+    four["schema"] = 4
+    four["canvases"][0]["objects"] = [
+        {
+            "id": "o2",
+            "type": "panel",
+            "fileId": SOURCE_ID,
+            "fileKind": "svg",
+            "chart": chart_state(),
+            "chartSource": chart_reference(),
+        }
+    ]
+    atomicio.write_json(_slot("d_three"), three)
+    atomicio.write_json(_slot("d_four"), four)
+
+    def candidates():
+        return {
+            item["doc_id"]: item
+            for scope in ("unknown", "project")
+            for item in _candidates(client, pj, scope)["items"]
+        }
+
+    by_id = candidates()
+    assert by_id["d_three"]["status"] == "ok" and by_id["d_three"]["schema"] == 3
+    assert by_id["d_four"]["status"] == "ok" and by_id["d_four"]["schema"] == 4
+    documentassets.source_path(root, ref).unlink()
+    missing = candidates()
+    assert missing["d_four"]["status"] == "chart_source_mismatch"
+    assert missing["d_three"]["status"] == "ok"
+
+
 def test_candidates_owned_by_another_project_appear_in_neither_scope(client, tmp_path):
     f = _project(client, tmp_path, "projF", default=True)
     g = _project(client, tmp_path, "projG")
@@ -936,6 +998,10 @@ def test_lock_order_has_no_deadlock_under_mixed_load(client, tmp_path, monkeypat
     """自动保存 / DELETE / PUT last / 清理 / GET 同时打同一批槽位：全部在限时内结束（文档锁 → 会话锁）。"""
     a = _project(client, tmp_path, "a", default=True)
     monkeypatch.setattr(m, "AUTOSAVE_KEEP_SLOTS", 2)
+    # 本用例证明的是锁顺序不死锁，不是「5 s 内拿到锁」。4 个线程猛打同一批槽位，慢 Windows runner 的 fsync 下
+    # 等会话锁可以超过产品值 LOCK_TIMEOUT_S=5，于是回 503 session_unavailable 被当成错误收集
+    # （11-26 #2283 合并组 backend-platforms (windows, 8)；同 #2243）。放宽后真死锁仍卡过下面的 join(30)、照样红。
+    monkeypatch.setattr(layoutsession, "LOCK_TIMEOUT_S", 120.0)
     stop = time.monotonic() + 3
     errors: list[str] = []
 

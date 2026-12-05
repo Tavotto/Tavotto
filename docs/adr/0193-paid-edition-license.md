@@ -21,7 +21,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 
 ### 一、付费只能拦新功能（不变量）
 
-- 权益是一个**闭集的功能键**：本 ADR 登记 `hosted-ai`（内置 AI 额度）和 `review-plus`（外部审阅加量）两个键；2026-11-20 加 `quick-layout`（一键排版，[ADR 0199](0199-quick-layout.md)，闭源组件经 [ADR 0198](0198-closed-source-pro-extension.md) 分发）。具体内容由各自的 ADR 定。以后加键要改本节。
+- 权益是一个**闭集的功能键**：本 ADR 登记 `hosted-ai`（内置 AI 额度）和 `review-plus`（外部审阅加量；**修订 2026-12-03**：兑现为每天新建 20 个链接，经授权服务签的审阅加量凭证 `POST /v1/review/pass`，见 [ADR 0187](0187-external-review-share.md) §三之一）两个键；2026-11-20 加 `quick-layout`（一键排版，[ADR 0199](0199-quick-layout.md)，闭源组件经 [ADR 0198](0198-closed-source-pro-extension.md) 分发）；2026-11-24 加 `change-plan-rerun`（修改方案卡的批注重改，[ADR 0206](0206-change-plan-card.md) §五，纯本地逻辑、不涉闭源组件，调用点 `engine/changeplan.py`）。2026-11-27 加 `submission-pack`（投稿核对：跨画布一步核对、统一命名进投稿文件夹、带原文截图的核对报告，[ADR 0216](0216-submission-check.md)；开源调用点 `engine/submissioncheck.py`，闭源组件命令 `submission_check.plan` 见 0216 §九）。2026-11-28 加 `mechanism-diagram`（机理图（示意图框免费，语义图元与通路图算高级版）：[ADR 0220](0220-mechanism-diagram-protocol.md)，图元几何与通路布局在闭源组件，编排与核对在开源 `engine/mechanism.py`，调用点只此一处）。具体内容由各自的 ADR 定。以后加键要改本节。
 - **凡随任何一个正式版免费发布过的能力，代码里都不许出现权益判断**（不绑版本号：以后免费发布的能力同样一经发布即锁定）。外部审阅的免费额度（每台设备每天新建 1 个链接、更新不限、30 天顺延，ADR 0187 §三）随 0.21.3 发布即锁定，只能上调。
 - 期刊库全量免费，不进权益（维护者 2026-11-18：按期刊收费等于随机筛用户）。以后的权益只能按「用得多 / 要省事」切，不能按「覆盖了谁」切。
 - 看护：引擎里只有 `license.has(feature)` 一个入口；一个测试列出所有调用点，调用点只许出现在登记过的新功能模块里。
@@ -55,7 +55,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 | `POST /v1/recover` | `{email}`：把激活码重新发到这个邮箱；不论邮箱是否存在，回答一样 |
 | `POST /v1/devices/release` | `{license_id, device_pub, ts, sig}`：本机解绑，腾出名额 |
 | `GET` · `POST /v1/devices/reset?t=<令牌>` | 电脑丢了时清空这份授权的所有设备：GET 只回确认页、不写任何东西，POST 才清空；令牌来自 `recover` 邮件 |
-| `POST /v1/pro/manifest` | 已授权设备取高级版闭源组件的发布清单与限时下载地址；契约以 [ADR 0198](0198-closed-source-pro-extension.md) §五 为唯一出处（Proposed，实现 PR 才同步 §五 的 `op` 闭集） |
+| `POST /v1/pro/manifest` | 已授权设备取高级版闭源组件的发布清单与限时下载地址；契约以 [ADR 0198](0198-closed-source-pro-extension.md) §五 为唯一出处；本机客户端 `license.pro_manifest()`，设备签名 `op = pro_manifest`（同 §五 的 `op` 闭集） |
 
 - **webhook 处理**：
   - 用 Stripe 官方库对**原始请求体**验签（`constructEvent`），验不过回 400。
@@ -69,8 +69,8 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - **退款**：全额退款或争议 → 这笔购买作废，它开出的那几份授权（续费则是被续的那一份）按台账重算，没有剩余有效购买的就失效；部分退款不改权益。
 - **激活码**：每份一个，`TVK-XXXX-XXXX-XXXX`，Crockford base32、60 位随机。服务端只存 HMAC-SHA256（服务端密钥），常数时间比较。明文只存在两处、都有期限：待发邮件记录（发出即删，最多保留 24 小时）、`claim` 用的显示槽（付款后 24 小时删除）——两处都用服务端密钥 AES-GCM 加密保存。之后谁也拿不回明文：`recover` 给这个邮箱名下每一份**换发新码**，旧码随即失效，已激活的设备不受影响。
 - **发信异步**：开通时写一条待发邮件记录，由定时函数 `license-mailer`（每分钟）发出，失败指数退避重试，最多 24 小时；超时只删明文，用户可用 `claim` 或 `recover` 拿码。webhook 本身不等发信。
-- **设备名额**：每份授权最多 2 台设备（维护者 2026-11-18 定；服务端配置项，改它不用发版），满了以后 `activate` 回 `device_limit`。在用的电脑上可以直接解绑（`devices/release`）；**电脑丢了或重装了**，就用 `recover`：邮件里除了新码，再附一个「清空这份授权的所有设备」链接 `GET /v1/devices/reset?t=<令牌>`（令牌由服务端密钥派生，24 小时有效、一次性）。打开链接只看到一个确认页，什么都不写（邮件扫描器会自动打开链接）；点页面上的按钮（`POST` 同一地址）才真正清空。
-- 失败码闭集：`invalid_code`、`device_limit`、`revoked`、`expired`、`price_unavailable`、`rate_limited`、`network`、`server`、`client_error`（与前端 `license.failure.*` 对拍）。
+- **设备名额**：每份授权最多 2 台设备（维护者 2026-11-18 定；服务端配置项，改它不用发版），满了以后 `activate` 回 `device_limit`。**修订（2026-12-03）**：上限改为按授权计，取台账里有效购买的 `devices` 最大值，缺省仍是这里的配置值；买断档 = 1，并有换机冷却（[ADR 0230](0230-pro-perpetual-license.md) §五）。在用的电脑上可以直接解绑（`devices/release`）；**电脑丢了或重装了**，就用 `recover`：邮件里除了新码，再附一个「清空这份授权的所有设备」链接 `GET /v1/devices/reset?t=<令牌>`（令牌由服务端密钥派生，24 小时有效、一次性）。打开链接只看到一个确认页，什么都不写（邮件扫描器会自动打开链接）；点页面上的按钮（`POST` 同一地址）才真正清空。
+- 失败码闭集：`invalid_code`、`device_limit`、`device_cooldown`（买断授权换机冷却，[ADR 0230](0230-pro-perpetual-license.md) §五）、`revoked`、`expired`、`price_unavailable`、`rate_limited`、`network`、`server`、`client_error`（与前端 `license.failure.*` 对拍）。
 - 限流：`activate` / `recover` / `claim` 按来源 IP 每小时 20 次、按激活码 / Session 每小时 10 次；`checkout` 按来源 IP 每小时 30 次。
 
 ### 四、授权令牌
@@ -89,6 +89,7 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 | `refresh_after` | `iat + 1 天`：过了这个时刻客户端才去刷新 |
 | `offline_until` | `min(exp, iat + 断网宽限)`：断网时最多用到这里。宽限 14 天（维护者 2026-11-18 定；服务端配置项，改它不用发版） |
 | `email_hint` | 打码后的邮箱（`m***@gmail.com`），只用于界面显示 |
+| `perpetual` | 可选，买断的永久本地权益 `{features, maint_until}`；判断规则与签发条件以 [ADR 0230](0230-pro-perpetual-license.md) §三 / §四 为唯一出处 |
 
 - 签名密钥是**新的一对**，不与期刊目录共用。私钥只在函数环境变量里，由维护者本人放进去。公钥按 `kid` 内置在应用里（`license.PUBLIC_KEYS`），换密钥 = 发版加新 `kid`，旧 `kid` 保留到它签出的令牌全部过期。
 - 令牌里不放邮箱明文、价格、付款信息。
@@ -98,10 +99,10 @@ Tavotto 要有收入来抵持续的开销（模型调用、CloudBase、CDN），
 - `engine/license.py`：
   - 存储在 `config.data_dir()/license/`：`token.json` + `device.key`（Ed25519 私钥 32 字节），文件权限 0600，锁 + 原子写。不写进 `config.json`，也不写进项目文件。
   - 验签走 PyNaCl，延后到用的时候才 import（与 `journalremote._ed25519_verify` 同一个函数，提出来共用，不复制）。
-  - `has(feature)` 成立的条件：签名有效、`kid` 已知、`device` 是本机、`now < offline_until`、`now < exp`。任何一项不满足都当作免费版，不报错。
+  - `has(feature)` 成立的条件：签名有效、`kid` 已知、`device` 是本机、`now < offline_until`、`now < exp`。任何一项不满足都当作免费版，不报错。另一条成立路径：功能键在令牌的 `perpetual.features` 里（买断，不看 `exp` / `offline_until`，[ADR 0230](0230-pro-perpetual-license.md) §四）。
 - 联网时机：只有用户点「激活」，或本机已有令牌且过了 `refresh_after` 时（每次启动最多一次，之后每天最多一次）。**没有令牌时一次网络都不发。** 出站全走 `diagsend._send`，目的地钉死在 `LICENSE_HOSTS = {"license.tavotto.cn"}`。
-- 作者端请求（`activate` / `refresh` / `release`）带设备签名：请求体含 `op`（闭集 `activate | refresh | release | renew`，服务端核对与端点一致，防止截获的签名拿去别的端点重放）、`device_pub`、`ts`，对去掉 `sig` 的规范化请求体（键排序、紧凑 JSON、不许浮点）的 sha256 连同时间戳用本机设备私钥签名，时间戳偏差 > 10 分钟服务端拒收；被签名字节串的精确定义以 `serverless/license/README.md` 与它的固定向量测试为准（与 ADR 0187 §三 同形，但是**另一把**设备密钥，不与审阅共用）。
-- `/api/license/*`（会话认证照旧）：`status`、`activate`、`refresh`、`release`、`checkout`（返回付款页地址，由前端在系统浏览器打开）。
+- 作者端请求（`activate` / `refresh` / `release`）带设备签名：请求体含 `op`（闭集 `activate | refresh | release | renew | pro_manifest | me | ai_usage`，服务端核对与端点一致，防止截获的签名拿去别的端点重放）、`device_pub`、`ts`，对去掉 `sig` 的规范化请求体（键排序、紧凑 JSON、不许浮点）的 sha256 连同时间戳用本机设备私钥签名，时间戳偏差 > 10 分钟服务端拒收；被签名字节串的精确定义以 `serverless/license/README.md` 与它的固定向量测试为准（与 ADR 0187 §三 同形，但是**另一把**设备密钥，不与审阅共用）。
+- `/api/license/*`（会话认证照旧）：`status`、`activate`、`refresh`、`release`、`checkout`（返回付款页地址，由前端在系统浏览器打开）；Pro 页另有只读的 `account`（包 `/v1/me`：类型、设备名额）与 `usage`（包 `/v1/ai/usage`：内置 AI 已用比例），打开 Pro 页才取、缓存 60 秒，**失败一律静默降级**（`{ok:false}` / `{agent_used:null}`），没有令牌零网络；`plate-name` 写本机 `license/plate.json`（创始铭牌的刻字，不联网）。
 - 编辑器经 MCP 接入时与桌面版共用同一个数据目录，所以应用里激活一次，编辑器那边也生效。
 - 诊断包与遥测：`license/` 目录整个排除；激活码、令牌、`email_hint` 列入脱敏规则。
 - 逃生口：`TAVOTTO_NO_LICENSE=1` 时整个功能不出现、不联网，`has()` 恒为假。

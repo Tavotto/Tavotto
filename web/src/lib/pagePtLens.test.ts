@@ -283,7 +283,12 @@ const QUOTA: Record<string, Quota> = {
   // 从运行时给的 CDN 基址加载 Pyodide 自己的 `pyodide.mjs`（`${pyodideBaseUrl}pyodide.mjs`）：
   // 构建产物里的源码模块没有可寻址的 URL，这一处拿不到换算模块
   '/src/playground/pyodide.worker.ts': { opaque: 1 },
-  // `import.meta.glob`：main 上生产源码里 0 处（2026-09-26 核对），所以这里没有条目
+  // `import.meta.glob`：新手引导舞台（ADR 0229）之前 main 上生产源码里 0 处（2026-09-26 核对）。
+  // 舞台按 store 文件名放回快照：一处按固定模式整取 `src/store/*.ts` 等几类 store 模块（不含 `lib/preflight.ts` /
+  // `lib/stylePresets.ts` 这两个换算定义者；store 若转出换算名，规则 3 在它自己那里就红），其余几处只取夹具（json / png 地址），
+  // 都拿不到换算值
+  '/src/onboardingStage/seed.ts': { glob: 3 },
+  '/src/onboardingStage/candidates.ts': { glob: 1 },
 }
 
 /** `.ts` 按 TS 解析、`.tsx` 按 TSX 解析（`.ts` 里的 `<T>(x) => …` 在 TSX 下会解析错） */

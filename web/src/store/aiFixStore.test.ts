@@ -188,6 +188,23 @@ describe('「发送」卡', () => {
 })
 
 describe('结束', () => {
+  it.each([
+    ['fixed', { fixed: true, runtime: { rscript: '/opt/R/bin/Rscript', library: null } }, undefined],
+    ['not_fixed', { fixed: false, runtime: { rscript: '/opt/R/bin/Rscript', library: null } }, 'done'],
+  ] as const)('「用 R 运行」对话框发起的 R 修复（没有会话卡）%s：结果与记住的 R 交回对话框', async (outcome, result, phase) => {
+    const key = 'r-dialog:plot.R'
+    useAiFixStore.setState({
+      entries: { [key]: { phase: 'running', fixId: 'fx_1', ref: { session_id: 'r:plot.R', script: 'plot.R', attemptId: null, r: { error: { code: 'interpreter_not_executable' } } } } },
+    })
+    vi.mocked(fetchAiFix).mockResolvedValue(
+      state({ state: 'finished', outcome, r_runtime: { rscript: '/opt/R/bin/Rscript', library: null } }),
+    )
+    await useAiFixStore.getState().refresh(key)
+    expect(useAiFixStore.getState().entries[key]?.phase).toBe(phase)
+    expect(useAiFixStore.getState().takeRDialogResult(key)).toEqual(result)
+    expect(useAiFixStore.getState().rDialogResults).toEqual({})
+  })
+
   it('fixed：清掉条目并重跑准备会话验证（不信 AI 的一面之词）', async () => {
     await start()
     const open = vi.fn(async () => {})
@@ -282,6 +299,57 @@ describe('结束', () => {
     vi.mocked(fetchAiFix).mockRejectedValue(new ApiError('gone', 404, {}))
     await useAiFixStore.getState().refresh(KEY)
     expect(entry()).toBeUndefined()
+  })
+})
+
+describe('在途时收起（关对话框 / 点停止，ADR 0221 修订 §十二-9）', () => {
+  it('POST 未返回时条目被清掉：回来的结果不落 store，已起来的修复取消掉、不轮询', async () => {
+    let release: (v: { ok: true; fix_id: string }) => void = () => {}
+    vi.mocked(requestAiFix).mockReturnValue(new Promise((r) => (release = r)))
+    vi.mocked(cancelAiFix).mockResolvedValue(state({}))
+    const p = useAiFixStore.getState().startAiFix(KEY, REF)
+    expect(entry()?.phase).toBe('starting')
+    // 关对话框走的就是这一步：还没有 fixId，cancel 只能清条目
+    await useAiFixStore.getState().cancel(KEY)
+    release({ ok: true, fix_id: 'fx_late' })
+    await p
+    expect(entry()).toBeUndefined()
+    expect(cancelAiFix).toHaveBeenCalledWith('fx_late', null)
+    expect(fetchAiFix).not.toHaveBeenCalled()
+  })
+
+  it('探测本机 AI 在途时被收起：不发修复请求、不落条目', async () => {
+    let release: () => void = () => {}
+    const loadCaps = vi.fn(
+      () =>
+        new Promise<void>((r) => {
+          release = () => {
+            useAiStore.setState({ caps: { agents: [{ id: 'claude', usable: true }], endpoints: [], presets: [], checked_at_ms: 0 } as never })
+            r()
+          }
+        }),
+    )
+    const realLoadCaps = useAiStore.getState().loadCaps
+    useAiStore.setState({ caps: null, loadCaps } as never)
+    const p = useAiFixStore.getState().request(KEY, REF)
+    useAiFixStore.getState().clear(KEY)
+    release()
+    await p
+    expect(entry()).toBeUndefined()
+    expect(requestAiFix).not.toHaveBeenCalled()
+    useAiStore.setState({ loadCaps: realLoadCaps })
+  })
+
+  it('没被收起的请求照常落条目（代数只在 clear 时变）', async () => {
+    vi.mocked(fetchAiFix).mockResolvedValue(state({}))
+    let release: (v: { ok: true; fix_id: string }) => void = () => {}
+    vi.mocked(requestAiFix).mockReturnValue(new Promise((r) => (release = r)))
+    const p = useAiFixStore.getState().startAiFix(KEY, REF)
+    useAiFixStore.getState().clear('script:other.py')
+    release({ ok: true, fix_id: 'fx_1' })
+    await p
+    expect(entry()?.fixId).toBe('fx_1')
+    expect(cancelAiFix).not.toHaveBeenCalled()
   })
 })
 

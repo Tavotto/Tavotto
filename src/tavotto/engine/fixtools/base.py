@@ -22,10 +22,59 @@ Tier = Literal["observe", "run", "tavotto", "listed", "user_env", "outward"]
 TIERS: tuple[str, ...] = ("observe", "run", "tavotto", "listed", "user_env", "outward")
 
 #: 修复会话（D2 创建方）默认放行的档。`tavotto` / `listed` / `user_env` / `outward` 放行 ≠ 不问：
-#: 要不要问用户由各工具自己的 `ctx.ask` 把关（listed 名单内不问、user_env 一律问、outward 永远问）；没有 `ask` 一律按未获同意处理
+#: 要不要问用户由各工具自己的 `ctx.ask` 把关（listed 名单内不问、user_env 一律问、outward 问：每次，或每会话第一次，由工具定）；没有 `ask` 一律按未获同意处理
 FIX_SESSION_TIERS: frozenset[str] = frozenset(
     {"observe", "run", "tavotto", "listed", "user_env", "outward"}
 )
+
+#: `outward` 档里**只读**的工具：只问外面、不改环境，所以不像别的会改变执行的档那样作废「验证过」的结论 / 重置环境缓存
+READ_ONLY_OUTWARD: frozenset[str] = frozenset(
+    {"check_package_availability", "search_fix_references", "read_reference"}
+)
+
+#: R 修复会话（`ctx.r_runtime` 非空，ADR 0221 修订 §十二）只开放这些：读报告 / 读文件、R 工具、回滚、问与报。
+#: Python 的试运行 / 装包 / 换环境 / 跑命令一律不给——它们会拿 Python 跑 `.R` 或改 Python 环境。
+R_SESSION_TOOLS: frozenset[str] = frozenset(
+    {
+        "read_run_report",
+        "read_file",
+        "list_dir",
+        "find_files",
+        "grep_files",
+        "read_logs",
+        "read_r_environment",
+        "run_r_selftest",
+        # 第 14 期：装 R 包（每会话第一次弹卡）、记住 Rscript 与包库（每次弹卡）；两者都打快照，回滚撤销
+        "install_r_packages",
+        "set_r_runtime",
+        # 第 15 期：清 Tavotto 自己中断安装留下的锁（每次弹卡）；没装 R 时请用户来装（清单里只认 `r_runtime`）
+        "clear_r_install_lock",
+        "ask_user_to_install",
+        "rollback",
+        "propose_fix",
+        "ask_user",
+        "prepare_diagnostics",
+        "finish",
+    }
+)
+#: 只在 R 修复会话里出现的工具（`rtools.R_TOOLS` 的名字；`tests/test_fix_rtools.py` 对拍）
+R_ONLY_TOOLS: frozenset[str] = frozenset(
+    {
+        "read_r_environment",
+        "run_r_selftest",
+        "install_r_packages",
+        "set_r_runtime",
+        "clear_r_install_lock",
+    }
+)
+
+
+def offered(name: str, ctx) -> bool:
+    """这个工具在本会话里给不给模型（与档位放行是两件事：档位管「能不能做」，这里管「这类会话用不用得上」）。"""
+    if getattr(ctx, "r_runtime", None) is not None:
+        return name in R_SESSION_TOOLS
+    return name not in R_ONLY_TOOLS
+
 
 #: 这些错误码 = 「被拦」：审计里记 approved_by=blocked
 BLOCKED_CODES = frozenset(
@@ -36,6 +85,7 @@ BLOCKED_CODES = frozenset(
         "env_unknown",
         "needs_approval",  # 需要用户点头而没拿到（没有界面 / 用户说不 / 超时）
         "hard_blocked",  # `run_command` 的硬拦表：问也不给
+        "use_install_tools",  # `run_command` 的装包 / 建环境 / 改 wheel 形状拦截（`installguard`）：这些只走 install_packages / change_python
     }
 )
 
@@ -44,6 +94,19 @@ BLOCKED_CODES = frozenset(
 class FixContext:
     session_id: str
     project_root: Path
+    #: 匿名统计 `ai_fix_session` 的内存计数 `{(工具名, 闭集结果码或 "ok"): 次数}` 与最后一次出错的 `(工具, 码)`（`engine/fixtelemetry`）；不含任何文字
+    tool_tally: dict = field(default_factory=dict)
+    last_error: tuple | None = None
+    #: 真生效的改动（工具名，按时间；回滚清空）与 AI 第一个动手装 / 钉的包 `(规范名, 版本约束)`：同样只供匿名统计，名字过名单才出去
+    fix_tools: list = field(default_factory=list)
+    fix_package: tuple | None = None
+    #: R 修复会话（ADR 0221 修订 §十二）：`{"rscript": 绝对路径, "library": 包库目录或 None}`，由「让 AI 修复」的请求带来、
+    #: 已过 `nativeggplot.resolve_rscript` / `check_library`。非 None 时会话只开放 `R_SESSION_TOOLS`；None = Python 修复会话，看不到 R 工具
+    r_runtime: dict | None = None
+    #: 最近一次 R 探测算出的闭集事实（`knownissues.R_FACTS` 的子集）：装包失败时与包库现状一起认已知问题（ADR 0221 修订 §十二-10）
+    r_facts: frozenset = field(default_factory=frozenset)
+    #: R 探测的执行器 `(command, timeout) -> stdout 文本 | None（超时）`；None = `nativeggplot_setup._run`。测试注入假的，绝不起真 R
+    r_runner: Callable[[list[str], int], str | None] | None = None
     #: 用户主目录；测试里一律给 tmp_path 假主目录，不碰真实的
     home: Path = field(default_factory=Path.home)
     #: 当前项目所用 Python 环境的前缀（可能在主目录外）
@@ -81,6 +144,9 @@ class FixContext:
     uninstaller: Callable[[str, list[str]], dict] | None = None
     #: `pip freeze` 文本 `(python) -> str | None`：成功回文本（全新空环境成功是 `""`），问不出来（退出码非 0 / 起不来）回 `None`
     freezer: Callable[[str], str | None] | None = None
+    #: 环境自检的现场复现执行器 `(python, *, probe: dict) -> dict`（`run_environment_selftest`）：返回 `worker_self_test` 的形状，
+    #: 并把账本 / stderr 写进 `probe`。None = 产品同一条 `deprepair.worker_self_test`；测试注入假的，绝不起真 worker
+    selftest_runner: Callable[..., dict] | None = None
     #: 另建合适版本的 Tavotto 私有环境 `({"version", "project"}) -> {"ok", "code", "message", "python"?}`；None = 缺省走 `pyversionfix`（`executors._default_python_changer`）；请求另带 `script`（项目相对，可缺）
     python_changer: Callable[[dict], dict] | None = None
     #: `convert_script` 的交接记录 `{"kind": "convert", "script": 项目相对 posix 路径, "library": 位图库}`：工具只记这一笔、不写任何文件，
@@ -92,6 +158,8 @@ class FixContext:
     #: 「跳过这个文件夹」的名单被 AI 修复改了 / 回滚了 `() -> None`（ADR 0154）：应用侧据此收掉这个项目的会话
     #: （`--ignore-paths` 是 spawn 时交给 worker 的）。None = 没有应用（测试 / 无界面），名单照写
     on_ignored_paths_changed: Callable[[], None] | None = None
+    #: 项目的运行环境变量变了（`set_run_environment` / 回滚）：env 是 spawn 时交给 worker 的，旧会话要收掉（ADR 0221 修订 §九-2）。
+    on_run_environment_changed: Callable[[], None] | None = None
     #: 登记的入口被 `fix_entry` 纠正后 `(脚本项目相对路径) -> None`：应用侧据此刷新项目（重载注册表、作废旧 worker）。None = 没有应用
     on_registry_changed: Callable[[str], None] | None = None
     #: 换运行参数 `(argv 元组) -> None`（`set_run_arguments`）：应用侧把这次修复的验证运行换到带这组参数的准备会话上。
@@ -111,6 +179,30 @@ class FixContext:
     allowed_tiers: frozenset[str] = frozenset({"observe"})
     #: Reviewed (canonical name, exact version constraint) -> approval step.
     approved_installs: dict = field(default_factory=dict)
+    #: 环境 id -> 本会话里经用户同意源码构建装上的规范包名（闭集：只由 `install_packages` 的 source_build 成功路径写入）。
+    #: 快照把它按环境抄一份，`rollback` 撤回到「用户同意过源码构建的那个版本」时对这些包用同一套授权（不再弹卡）
+    source_built: dict = field(default_factory=dict)
+    #: 本会话 install_packages 成功装过 / 升过的包：环境 id → {规范化发行包名}。「刚装的包导入失败 → 试更旧的版本」提示只对它们说；
+    #: 回滚后清空（环境已回到装之前，失败不再算刚装的）。只在内存
+    installed_here: dict = field(default_factory=dict)
+    #: `check_package_availability`（outward）：用户本会话已同意过出站查包，之后同会话不再问（ADR 0221 §三）
+    package_check_approved: bool = False
+    #: R 修复会话里用户已同意装 R 包（`install_r_packages` 每个会话第一次弹卡，ADR 0221 修订 §十二-2 维护者裁决的例外）
+    r_install_approved: bool = False
+    #: 同一个工具的可注入执行器（`engine.packagecheck.PackageCheckHooks`）；None = 应用里现有的真实路径。测试一律注入假的
+    package_check: object | None = None
+    #: `search_fix_references` / `read_reference`（outward）：用户本会话已同意过出站查资料，之后同会话不再问（ADR 0221 修订 §十-1）
+    reference_lookup_approved: bool = False
+    #: 已同意发出过的 (包名, 查询行)：要发的那一行变了就再问（维护者 11-30）；`read_reference` 只看上面那个总同意
+    reference_lines_approved: set = field(default_factory=set)
+    #: 同一组工具的可注入执行器（`engine.fixreference.LookupHooks`）；None = 真实出站。测试一律注入假的
+    reference_lookup: object | None = None
+    #: 本会话最近一次装包失败 `{"code", "line"}`（`line` 是安装器输出里的异常行，**未脱敏**，只在内存；出站前由
+    #: `fixreference.sanitize_line` 处理）。`search_fix_references` 的 `error_code` 等于这里的 code 时取它
+    last_install_failure: dict | None = None
+    #: `install_system_component` / `ask_user_to_install` 的可注入执行器（`engine.syscomponents.SystemComponentHooks`：下载、签名校验、
+    #: 提权启动、注册表 / 命令验证）；None = 真实路径。测试一律注入假的，绝不真的提权 / 下载 / 运行安装器（ADR 0221 §九-3）
+    system_components: object | None = None
     #: 用户亲手选过的路径：真实路径 -> 选它的那一步（`pick_file` 的回答、`ask_user` 选中的选项里写着的存在的路径）。
     #: `link_data_file` 的文件模式 `chosen` 在这里就不再弹第二张卡；前缀模式影响整条规则，仍要确认
     user_chosen_paths: dict = field(default_factory=dict)
@@ -127,6 +219,8 @@ class FixContext:
     #: 本次调用里用户对卡片的决定（`user` / `denied`），只给执行追踪用；`run_tool` 读完即清
     trace_wait_decision: str | None = None
     step: int = 0
+    #: 本会话里循环是否拉过一次「连续同错」的纠正提示（`FixToolset.on_loop_nudge` 置位；修复会话统计读它）
+    loop_nudged: bool = False
     #: 本会话里真正尝试过的改动次数（会改变执行的档、且没被策略挡下；`prepare_diagnostics` 的闸门读它）
     changes_attempted: int = 0
     #: 试运行记录（ADR 0197 第 1 层）：每次应用试运行一条 `{n, before, after, hint, changes}`，只有形状码与工具名，没有内容
@@ -144,6 +238,11 @@ class FixContext:
     fix_secrets: set = field(default_factory=set)
     #: 本会话有哪一版启动脚本碰过凭据（`fixmemory.launcher_is_risky`）：碰过就不记运行参数与数据路径，覆盖 / 回滚后也不撤
     fix_risky: bool = False
+    #: 会话开始时报告里的失败形状（`hints.shape_of_report`）：改动之后报告会被重置成「还没跑」，第一次试运行前读不到形状，
+    #: 试运行记录与「记住修好的做法」就以它为准（评测 11-23：设好参数再试运行，失败类型读成空，做法一条都没记）
+    first_shape: str = ""
+    #: 界面语言（前端 `i18n.language`，可空）：已知问题等给用户看的句子按它选中 / 英文（ADR 0221 §二）
+    locale: str = ""
     case_insensitive: bool | None = None
     extra_deny: list[Path] | None = None
 
@@ -176,6 +275,11 @@ class FixContext:
             self.leases = [x for x in self.leases if x not in leases]
         for python, owner in leases:
             envlease.release_retain(python, owner)
+        if only is None:
+            # 会话收尾（结束 / 取消 / 失败）：自检没过留下的候选代一并清掉（ADR 0221 §四，清理走现有的旧代清理）
+            from .. import deprepair
+
+            deprepair.discard_candidates(f"fix:{self.session_id}")
 
     def python_of(self, env_id: object) -> str | None:
         return self.environments.get(env_id) if isinstance(env_id, str) else None
@@ -195,6 +299,31 @@ class FixTool:
     handler: Callable[[FixContext, dict], ToolResult]
     tier: Tier = "observe"
     waits_for_user: bool = False
+
+
+#: 「空值 = 没传」的例外：这些工具的这些可选参数里，显式的空值有独立含义，不能当没传。
+#: `set_run_environment` 的 `set` / `path_prepend` / `dll_dirs`：「给出的字段整个替换该字段，没给的不动」，
+#: 所以 `[]` 是「把这一项清空」（见 `change.set_run_environment`），而不是没传。
+EMPTY_IS_A_VALUE: dict[str, frozenset[str]] = {
+    "set_run_environment": frozenset({"set", "path_prepend", "dll_dirs"}),
+}
+
+
+def _is_empty_value(value: object) -> bool:
+    return (
+        value is None
+        or (isinstance(value, str) and not value.strip())
+        or (isinstance(value, (list, dict)) and not value)
+    )
+
+
+def drop_empty_optionals(tool: FixTool, args: dict) -> dict:
+    """可选参数传了空值（`null` / `""` / `[]` / `{}`）一律按没传处理（评测 2026-12-01：模型常给可选项填空值，
+    `install_packages(allow_source_build=[])` 被逐次拒成 `bad_arguments` 直至 `tool_error_loop`）。
+    必填键不动（空的必填值要走工具自己的校验）；`0` / `false` 不算空。返回新 dict，不改入参。"""
+    required = set(tool.schema.get("required") or ())
+    keep = EMPTY_IS_A_VALUE.get(tool.name, frozenset())
+    return {k: v for k, v in args.items() if k in required or k in keep or not _is_empty_value(v)}
 
 
 def ok(text: str, summary: str = "", *, compact: str | None = None) -> ToolResult:

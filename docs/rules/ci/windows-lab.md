@@ -48,6 +48,9 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   `agent.py` 的 `TASKS`，每条写 `claim` 与 `unverified`；`winlab.py` 导入同一份做参数预检。
 - 参数可审计、没有透传通道：`--tests` 只收 `tests/…\.py(::节点)?`，`--shard` 只收 `N/M`，
   网络模式只收登记值。新增任务就是在 `TASKS` 加一条，argv 只调仓库里已有的验证器。
+- `fix-compat`（`--mode baseline|A`）在 Lab 上跑 `scripts/eval/fix_compat/harness.py`：解释器是 Lab venv，所有工作目录在 run 目录里，
+  `--tests` 在这里是题库条目 id（形状 `[a-z0-9-]`，不是 pytest 选择器）；只有 A 要模型凭据（`Task.model_conf_modes`），经 stdin 只进子进程环境
+  `EVAL_A_API_KEY`，模型只有 DeepSeek 内置连接（不跑 Anthropic / OpenAI 官方模型，B / C 组不在 Lab 上跑）；题目成败是数据，`passed` 只表示评测跑完且汇总生成。
 - `render-bench` 是只读测量任务：解释器与项目位置只能由 `--mode` 在登记值里选（WindowsApps 别名入口的 Python、P: 盘都是写死的常量），
   不收自由路径；驱动只起 Tavotto 后端打 `/api/engine/render`，不起模型、不联网、不装包，测量用的项目目录与一次性数据目录任务结束即删。
   它依赖的两个夹具由 **`winlab admin perf-fixtures`（用户在场时执行的一次性管理员动作，`--remove` 可撤销）** 建：`C:\TavottoLab\perf\` 下的 4 GB VHDX
@@ -78,6 +81,16 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
 - 不要以 `tavotto-lab` 身份 RDP：会抢走控制台会话（断开后桌面不渲染）。人工维护用 administrator 的独立会话。
 - WebView2 调试端口（127.0.0.1:9222）由 HKLM 策略为 `Tavotto.exe` / `Tavotto beta.exe` 常开——与 nightly 同一条
   策略，只是在专用机上不每次删。msedgedriver 按本机 WebView2 版本从微软下载点取，核 Authenticode 与版本号。
+
+## 高级版组件冒烟（`pro-smoke`）
+- 对象是私有仓库 Tavotto/pro 发布的 **Windows 组件 zip**（ADR 0198），只收 `tavotto-pro-<版本>-windows-x64.zip` 形状的名字。
+  Mac 端把 zip、`<zip>.sha256`、签好的清单 `<zip>.release.json`、测试授权 `pro-test-license.json`（测试服务端签的令牌信封 +
+  设备种子）与测试发布公钥 `pro-test-release.pub` 经管理员 scp 送进 `cache\packages\`；只送**测试通道**的包与授权。
+- 驱动 `scripts/winlab/pro_smoke.py` 走产品自己的 `proinstall` / `prohost` / `license`：授权服务与下载点是本进程里的
+  回环假服务（开发端点，不联网），数据目录在 run 目录里且带中文与空格；判据是安装成功且第二次 `current`、`hello` 与清单一致、
+  要授权的命令放行到负载校验（`bad_request`；回 `license` 即失败）、exe 的 Authenticode 为 Valid、Defender 扫安装目录无检出
+  （扫描器不在 / 非 0/2 退出码记 `environment_unavailable`，不算通过）。
+- 令牌与设备种子只写进本次数据目录，**不进 report、日志与 PR**；不在 MSIX 包身份下运行（见任务的 `unverified`）。
 
 ## 资源与清理
 

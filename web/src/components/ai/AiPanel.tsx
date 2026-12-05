@@ -35,7 +35,8 @@ import { cn, modKey } from '@/lib/utils'
 import { formatMessage, msg, t as translate } from '@/i18n'
 import { DURATION, usePresence } from '@/lib/motion'
 import { engineLabel } from '@/components/inspector/roles/registry'
-import { ApiError } from '@/lib/api'
+import { ApiError, type AiVendor } from '@/lib/api'
+import { useSiwcLogin } from '@/components/settings/connectAi/useSiwcLogin'
 import { hostedFailureMessage, hostedFailureOfError, hostedOwnKeyLabel, isWaitReason, type HostedFailure } from '@/lib/hostedAi'
 import { refreshProjectNow } from '@/store/liveSync'
 import { AiLedgerError, connectionInfo, effortsForModel, isDataFigureSession, isOpenSession, isSessionOf, modelDetail, resolveEffort, ProjectChangedError, submissionBlocks, useAiStore, type AiScope, type AiSession } from '@/store/aiStore'
@@ -44,7 +45,8 @@ import { useDocumentStore } from '@/store/documentStore'
 import { attachTargetKey, useAiAttachStore, type AddSummary, type AttachItem } from '@/store/aiAttachStore'
 import { AttachPreviewCard } from './AttachCards'
 import { findSightedChoice, modelSeesNothing } from '@/lib/aiVision'
-import { ATTACH_MAX } from '@/lib/aiAttachments'
+import { ATTACH_MAX, prepareAttachment, sniffImageMime } from '@/lib/aiAttachments'
+import { cp } from '@/components/changePlan/changePlanModel'
 import { dropZoneClass } from '../ui/dropZone'
 import { usePanelDisplayManifest } from '@/store/renderStore'
 import { useSelectionStore } from '@/store/selectionStore'
@@ -63,13 +65,25 @@ import { Tip } from '../ui/Tooltip'
 import { TaskHistory, TaskHistoryPopover } from './TaskHistory'
 import { BrandLogo } from '@/components/settings/BrandLogo'
 import { requestConnectAi } from '@/store/connectAiStore'
-import { ConnectionModelPicker, FamilyIcon, ModelPicker, modelLabel } from './ModelPicker'
+import { ConnectionModelList, FamilyIcon, ModelPicker, modelLabel } from './ModelPicker'
 import { INSTRUCTION_MAX_BYTES } from '@/lib/aiDraft'
+import { deleteAiDraftIf } from '@/lib/api'
 import { currentProjectId } from '@/lib/session'
 import { holdAssistantTabForNextSelection } from '@/hooks/useSelectionRouting'
 import { useAiDraft } from './useAiDraft'
 import { Turn } from './Transcript'
+import { ChangePlanDialog } from '../changePlan/ChangePlanDialog'
+import { ChangePlanTurn, useLatestReadyKey, usePanelPlanEntries } from '../changePlan/ChangePlanTranscript'
+import { useHasChangePlans } from '../changePlan/usePlanFigure'
+import { assistantUsesPlan, MAX_ASSISTANT_INSTRUCTION } from '@/lib/assistantPlanRoute'
+import { vectorSelectionOf } from '@/lib/vectorEdit'
+import { runVectorEdit, setVectorAssistantHold } from '@/store/vectorPlanActions'
+import { changePlanEnabled } from '@/lib/changePlanSwitch'
+import { previousTurnOf } from '@/lib/previousTurn'
+import { engineTransport } from '@/lib/engineTransport'
+import { isFallthrough, useChangePlanStore } from '@/store/changePlanStore'
 import { DataFigureForm } from './DataFigureForm'
+import { useElasticComposerEdge } from './ElasticComposerEdge'
 
 export { TaskHistory }
 
@@ -280,6 +294,9 @@ function useAgentChoice() {
   return { caps, usable, conns, activeConn, active, cur, model, effortList, effortIndex }
 }
 
+// 矢量编辑方案应用后选区会变（删了的对象退出选区）：让右栏停在助手页签，卡片上的「已应用」看得见
+setVectorAssistantHold(holdAssistantTabForNextSelection)
+
 /**
  * 以 aiStore 的项目代际为 key 重挂：切项目时草稿、错误提示、打开着的历史视图这些组件内状态
  * 跟着换代，不把 A 的东西留在 B 的面板里（#589）。
@@ -360,6 +377,37 @@ function AssistantPanelBody() {
       .add(refKey, claimedProject, files)
       .then((r) => noteRefAdd(r))
   }
+  const vrefSeq = useRef(0)
+  /** 矢量助手收参考图：只取第一张图片（其余的、非图片的一律不收）；已有一张就换成新的并说一句。读不了的说一句、不改现有的 */
+  const addVectorRef = (files: File[]) => {
+    if (!vectorAssistantOn || files.length === 0) return
+    const ticket = ++vrefSeq.current
+    void (async () => {
+      // 按**文件头**认位图（PNG / JPEG / WebP），不信 `File.type`（拖入 / 粘贴的 MIME 可能是空的）；GIF / SVG / PDF / 其它文件不收
+      const rasters: File[] = []
+      for (const f of files) if (await isReferenceRaster(f)) rasters.push(f)
+      const image = rasters[0]
+      if (!image) return
+      let got: { b64: string; item: AttachItem } | null = null
+      try {
+        const prepared = await prepareAttachment(image)
+        if (prepared.ok && prepared.item.kind === 'image') {
+          const p = prepared.item
+          got = { b64: await blobToBase64(p.blob), item: { key: `vref${ticket}`, kind: 'image', name: p.name, ext: p.ext, size: p.size, thumb: p.thumb, status: 'ready' } }
+        }
+      } catch {
+        got = null
+      }
+      if (ticket !== vrefSeq.current) return // 途中又加了一张：以后加的那张为准
+      if (!got) {
+        setVrefNote('unreadable')
+        return
+      }
+      // 换图（原来就有一张），或这次拖进来不止一张：只参照一张，说一句
+      setVrefNote(vref || rasters.length > 1 ? 'replaced' : null)
+      setVref(got)
+    })()
+  }
   const sendRef = useRef<(req?: SendRequest) => Promise<void>>(async () => {})
   const retrySessionRef = useRef<(t: AiSession) => Promise<void>>(async () => {})
   const [error, setError] = useState<{
@@ -387,6 +435,18 @@ function AssistantPanelBody() {
       )
     : undefined
   const docObjects = useDocumentStore((s) => s.doc.objects)
+  // 画布矢量对象（文字 / 箭头 / 形状 / 路径）：没有目标图、选区里有它们时，助手改的就是它们（ADR 0212 第 6 期）。
+  // 有目标图（含图内编辑中）的指令照旧；开关关着 / 内嵌画布没有后端事务，这条路不开
+  const selectedIds = useSelectionStore((s) => s.ids)
+  const vectorSel = useMemo(() => (panel ? [] : vectorSelectionOf(docObjects, selectedIds)), [panel, docObjects, selectedIds])
+  // 矢量助手可用（开关开着、不是内嵌画布）：空选区时也认「拖入 / 选一张图」——附上图就进矢量助手（参考图复刻，ADR 0223 §四）
+  const vectorAssistantOn = !panel && changePlanEnabled(caps) && !engineTransport()
+  const [vprompt, setVprompt] = useState('')
+  // 矢量助手的参考图：**只认一张**，只活在页面内存里（不走 ADR 0175 的暂存端点——那条会落盘）；发送时随这一次请求带过去，发完就丢
+  const [vref, setVref] = useState<{ b64: string; item: AttachItem } | null>(null)
+  const [vrefNote, setVrefNote] = useState<'replaced' | 'unreadable' | null>(null)
+  // 有目标图（含回落到画布上唯一的可编辑面板）时就是脚本改图：留着的参考图不让 `vmode` 为真——输入框显示的与 `send()` 走的必须是同一个分支
+  const vmode = (vectorSel.length > 0 || (!panel && !!vref)) && changePlanEnabled(caps) && !engineTransport()
   // 发起这条请求的图已不在画布上（删了 / 换了图）：仍要显示、仍能查询结果，只是说明一句来源不在了
   const sourceGone =
     !!submission && !docObjects.some((o) => o.type === 'panel' && (o as PanelObject).fileId === submission.fileId)
@@ -398,6 +458,10 @@ function AssistantPanelBody() {
   const [checkNote, setCheckNote] = useState<'unreachable' | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // 附上参考图（拖入 / 回形针 / 替换）后把焦点放进输入框：接着就是写要求
+  useEffect(() => {
+    if (vref) inputRef.current?.focus()
+  }, [vref?.item.key]) // eslint-disable-line react-hooks/exhaustive-deps
   // 贴底跟随（ChatGPT / Claude 的约定）：只在用户本来就看着底部时才跟着新内容滚（判据在下面的
   // syncStick）。pin 是唯一的「滚到底」出口——**盯的是内容尺寸，不只是 store**（2026-09-16，学 beUI
   // MessageScroller）：底边会长的来源有三个——新 delta（store）、过程 Reveal 展开（内容长高 180 ms）、
@@ -449,10 +513,21 @@ function AssistantPanelBody() {
 
   // 「从数据出图」的轮次不属于任何面板（它新建脚本）：无论选没选图都在对话里，按发起时间与本面板的轮次合排
   const dataTurns = sessions.filter(isDataFigureSession)
+  const hasPlans = useHasChangePlans(panel?.id)
+  const planEntries = usePanelPlanEntries(panel?.id)
+  const latestPlanKey = useLatestReadyKey(planEntries, panel?.id ?? '')
+  // 这张图上有方案在生成：与「脚本正在被改」一样锁住发送（后端对同一张图也是一次一份）
+  const planBusy = planEntries.some((e) => e.status === 'generating')
   const mine = panel ? sessions.filter((s) => isSessionOf(s, panel)) : []
   const turns = dataTurns.length
     ? [...mine, ...dataTurns].sort((a, b) => a.startedAt - b.startedAt)
     : mine
+  // 方案卡与改脚本的会话按发起时间穿插（先出卡再续走改脚本时，次序就是用户看到的次序）
+  type Item = { at: number; turn: AiSession } | { at: number; plan: (typeof planEntries)[number] }
+  const items: Item[] = [
+    ...turns.map((turn): Item => ({ at: turn.startedAt, turn })),
+    ...planEntries.map((plan): Item => ({ at: plan.createdAt, plan })),
+  ].sort((a, b) => a.at - b.at)
   const tafEnabled = !!caps?.taf_enabled
   const [dataFormOpen, setDataFormOpen] = useState(false)
   // 只有「同一个脚本正在被改」才该挡住发送——别的面板在跑与这里无关
@@ -464,9 +539,14 @@ function AssistantPanelBody() {
   // 一个可用的编码 Agent 都没有：**探测出结果之后**才这么说
   // （caps 还是 null 时是「正在检测」，那时不该把输入区锁上）
   const noAgent = caps !== null && !hasUsableAi(caps)
+  // 拖文件靠近输入框时的弹性边（ADR 0175 修订）：收不收文件的条件与下面 onDragOver 同一个
+  const inputBoxRef = useRef<HTMLDivElement>(null)
+  const elastic = useElasticComposerEdge({ hostRef: inputBoxRef, enabled: (!!panel || vectorAssistantOn) && !noAgent, accepting: dropping })
+  // 老用户升级（维护者 2026-11-26 选 a）：本机装了 Codex、ChatGPT 登录默认开、还没用它登录 → 这一行的按钮直接是「Continue with ChatGPT」
+  const siwcUpgradeVendor = noAgent ? siwcUpgradeVendorOf(caps) : undefined
   // 有一条提交还没落定（在路上 / 未确认 / 没收到待重发）= 不许再发新的：未确认时后端可能已经在执行它
   // 账本恢复没成功之前（读着 / 读失败）不许发：原任务可能已结束，放行会用新 id 把同一条修改再执行一遍
-  const canSend = !!panel && !noAgent && !submission && !runningHere && !finishingHere && ledgerState === 'ok'
+  const canSend = !!panel && !noAgent && !submission && !runningHere && !finishingHere && !planBusy && ledgerState === 'ok'
 
   // 原先每个 delta 都把视口拽回底部——往上翻看旧回答时等于不让人看。
   // 换了目标面板视作重新贴底。jsdom 里 scrollHeight 恒 0，gap 恒 0，一律贴底。
@@ -505,12 +585,27 @@ function AssistantPanelBody() {
     inputRef.current?.focus()
   }
 
+  /** 矢量编辑入口（没有目标图、选区里有矢量对象）的发送：不进脚本提交账本与草稿，卡片自己管失败与重来 */
+  const sendVector = () => {
+    const text = vprompt.trim()
+    if (!text || noAgent || planBusy || text.length > MAX_ASSISTANT_INSTRUCTION) return
+    jumpToBottom()
+    // 卡片立刻出现在对话里（生成中），输入框随即清空；失败有失败卡与下一步，不丢这句话
+    // 附了参考图而空选区：直接从空白画布照图画（`allowEmpty`）；图随这一次请求带过去
+    if (runVectorEdit(text, vectorSel, vref ? { allowEmpty: vectorSel.length === 0, reference: vref.b64 } : {})) {
+      setVprompt('')
+      setVref(null) // 参考图用完即丢：只活在这一次请求里
+      setVrefNote(null)
+    }
+  }
+
   /**
    * 发一条：默认发输入框里的；「重新发送」传入那一轮的原话（不动输入框里正在写的草稿）。
    * 「重试」再带上**那一次的目标**（`pinned`）：失败之后用户可能已经选了别的元素 / 换了范围，
    * 重试必须改原来那处，不能悄悄改到此刻选中的东西上（Codex #827 P1）
    */
   const send = async (req: SendRequest = { source: 'composer' }) => {
+    if (!panel && vmode) return sendVector()
     const source = req.source
     const pinned = req.pinned
     const text = (req.source === 'history' ? req.text : prompt).trim()
@@ -577,6 +672,55 @@ function AssistantPanelBody() {
         return
       }
       // 只有输入框里发的才带参考图（历史里「重新发送 / 重试」的是那一轮的原话）；还在上传的图等它们落定
+      // 先出修改方案卡（ADR 0206 PR 4）：判据在 `assistantUsesPlan`；后端同步说「这条路不适用」时落回下面照旧的改脚本路径
+      if (
+        assistantUsesPlan({
+          enabled: changePlanEnabled(caps),
+          source,
+          pinned: !!pinned,
+          hasRefs: source === 'composer' && refItems.length > 0,
+          length: text.length,
+          panel,
+          embedded: !!engineTransport(),
+          planBusy,
+        })
+      ) {
+        const planned = await useChangePlanStore.getState().requestFromAssistant(
+          panel.id,
+          {
+            instruction: text,
+            ...(ctx.gid ? { target: ctx.gid } : {}),
+            // 本图对话的上一轮（用户原话 + 助手回答 / 上一张建议卡的待办）：「按你的建议改」靠它落成具体待办（ADR 0214 §二）
+            ...(() => {
+              const previousTurn = previousTurnOf(panel.id, useAiStore.getState().sessions, Object.values(useChangePlanStore.getState().entries))
+              return previousTurn ? { previousTurn } : {}
+            })(),
+          },
+          {
+            project: pinnedProject,
+            generation: pinnedGeneration,
+            prompt: text,
+            fileId: panel.fileId,
+            panelId: panel.id,
+            gid: ctx.gid,
+            label: ctx.label,
+            scope: ctx.scope,
+            target: ctx.target,
+            canvas: useDocumentStore.getState().activeCanvasId,
+            script: panel.script ?? null,
+          },
+        )
+        if (projectMoved()) return
+        if (!isFallthrough(planned)) {
+          // 方案任务已受理（字符串 = 请求 key）：发送即放掉输入框里的指令与后端草稿。原话已存在 fallback.prompt 与方案卡上，
+          // 之后落回普通对话 / 重试都用那份，不靠输入框。`null` = 这一发没发出去（同图已有一份在途 / 面板没了），输入框原样留着
+          if (typeof planned === 'string' && source === 'composer' && snap.stamp !== null) {
+            void deleteAiDraftIf(panel.fileId, prompt, pinnedProject).catch(() => undefined)
+            clearIfUnchanged(snap.seq, { project: pinnedProject, fileId: panel.fileId })
+          }
+          return
+        }
+      }
       const taken = source === 'composer' ? await useAiAttachStore.getState().settle(refKey) : []
       const refs = taken.map((x) => ({ id: x.serverId as string, kind: x.kind, name: x.name, ext: x.ext, thumb: x.thumb }))
       if (projectMoved()) return
@@ -716,6 +860,7 @@ function AssistantPanelBody() {
   const suggestions = panel ? chipsFor(scope, element, !!axes) : []
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <ChangePlanDialog />
       {/* 面板顶部只剩历史：作用目标挪到了输入框上方的上下文带（§6.5） */}
       <div className={cn('flex shrink-0 items-center px-3 pb-1', tafEnabled ? 'justify-between' : 'justify-end')}>
         {/* 「从数据出图」（TAF 实验开关后面）：开关关着时整个不渲染，这一行与以前逐字相同（只剩右侧的历史钮） */}
@@ -742,28 +887,46 @@ function AssistantPanelBody() {
           className="h-full overflow-y-auto px-3 pt-2"
           style={{ paddingBottom: 'calc(var(--composer-h, 0px) + 8px)' }}
         >
-          {!panel && dataTurns.length === 0 ? (
+          {vmode && vectorSel.length > 0 && turns.length === 0 && !hasPlans ? (
+            <div data-ai-empty="vector" className="flex min-h-full flex-col items-center justify-center pb-4">
+              <div className="w-full">
+                <EmptyState
+                  art="pencil"
+                  figure={<ThinkingOrb form="searching" size="hero" tone="settled" />}
+                  title={ai('panel.vectorEmptyTitle', { count: vectorSel.length })}
+                  hint={ai('panel.vectorEmptyHint')}
+                />
+              </div>
+            </div>
+          ) : !panel && !!vref && dataTurns.length === 0 && !hasPlans ? (
+            // 已附参考图、还没发：上方什么都不画（不再说「选中一张可编辑的图」）；去掉附件后又没选对象才回到那个空态
+            <div data-ai-vector-ref-blank className="min-h-full" />
+          ) : !panel && dataTurns.length === 0 && !hasPlans ? (
             /* 「这里没有可干的活」是真正的空状态，留在中间 */
             <NoPanelState />
-          ) : turns.length > 0 ? (
+          ) : turns.length > 0 || hasPlans ? (
             // 节奏由列表容器统一管（§6.1）：轮与轮 16、轮内各块 8；子组件不带外边距
             <div
               ref={contentRef}
               data-ai-transcript
               className="flex flex-col gap-(--turn-gap) [--item-gap:8px] [--turn-gap:16px]"
             >
-              {turns.map((s) => (
-                <Turn
-                  key={s.id}
-                  session={s}
-                  onResend={(text) => void send({ source: 'history', text })}
-                  onRetry={(t) => void retrySession(t)}
-                  canResend={canSend && !isDataFigureSession(s)}
-                  canRetry={canSend && !isDataFigureSession(s) && s.panelId === panel?.id}
-                  onCancel={(t) => void useAiStore.getState().cancel(t.id)}
-                  onRetryStalled={isDataFigureSession(s) || s.panelId !== panel?.id ? undefined : (t) => void retryStalled(t)}
-                />
-              ))}
+              {items.map((it) =>
+                'turn' in it ? (
+                  <Turn
+                    key={it.turn.id}
+                    session={it.turn}
+                    onResend={(text) => void send({ source: 'history', text })}
+                    onRetry={(t) => void retrySession(t)}
+                    canResend={canSend && !isDataFigureSession(it.turn)}
+                    canRetry={canSend && !isDataFigureSession(it.turn) && it.turn.panelId === panel?.id}
+                    onCancel={(t) => void useAiStore.getState().cancel(t.id)}
+                    onRetryStalled={isDataFigureSession(it.turn) || it.turn.panelId !== panel?.id ? undefined : (t) => void retryStalled(t)}
+                  />
+                ) : (
+                  <ChangePlanTurn key={it.plan.key} entry={it.plan} latest={it.plan.key === latestPlanKey} panelId={panel?.id} />
+                ),
+              )}
             </div>
           ) : (
             /* 还没发过任务：中间是空态 + 至多三条可点的示例提示（§6.7）——点一下填进输入框，改完再发 */
@@ -932,7 +1095,8 @@ function AssistantPanelBody() {
               {ai('panel.ledgerUnreadable')}
             </Notice>
           )}
-          {noAgent && (
+          {noAgent && siwcUpgradeVendor && <SiwcUpgradeNotice vendor={siwcUpgradeVendor} />}
+          {noAgent && !siwcUpgradeVendor && (
             // 「没装 CLI」不是错误，用中性语气 + 一个可执行的下一步
             <Notice
               tone="neutral"
@@ -994,6 +1158,23 @@ function AssistantPanelBody() {
             </p>
           )}
           {panel && refItems.some((x) => x.kind === 'image') && <NoVisionNote />}
+          {!panel && vref && (
+            <>
+              {vrefNote && (
+                <p data-ai-vector-ref-note={vrefNote} className="mb-0.5 ml-[15px] text-xs text-ink-3">
+                  {cp(vrefNote === 'replaced' ? 'vector.referenceReplaced' : 'vector.referenceUnreadable')}
+                </p>
+              )}
+              <div data-ai-attach-row data-ai-vector-ref className="mb-1.5 ml-[15px] flex flex-wrap items-end gap-y-3 pt-1">
+                <AttachPreviewCard pinned view={vref.item} index={0} onRemove={() => { vrefSeq.current += 1; setVref(null); setVrefNote(null) }} />
+              </div>
+            </>
+          )}
+          {!panel && !vref && vrefNote === 'unreadable' && (
+            <p data-ai-vector-ref-note="unreadable" className="mb-1.5 ml-[15px] text-xs text-ink-3">
+              {cp('vector.referenceUnreadable')}
+            </p>
+          )}
           {panel && refItems.length > 0 && (
             <div data-ai-attach-row className="mx-3 mb-1 flex flex-wrap items-end gap-y-3 px-2 pb-1.5 pt-2">
               {refItems.map((it, i) => (
@@ -1016,9 +1197,11 @@ function AssistantPanelBody() {
               此前空态是 42px 胶囊、首字才长到 96px，整块跳一下，模型 / 推理强度平时也看不见。
               禁用只有 opacity-40 一档 */}
           <div
+            ref={inputBoxRef}
             data-ai-composer
+            data-elastic={elastic.active || undefined}
             onDragOver={(e) => {
-              if (!panel || noAgent || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
+              if ((!panel && !vectorAssistantOn) || noAgent || !Array.from(e.dataTransfer?.types ?? []).includes('Files')) return
               e.preventDefault()
               e.stopPropagation() // 拖进输入框的图只归输入框，不让外层的拖放处理接走
               setDropping(true)
@@ -1027,33 +1210,38 @@ function AssistantPanelBody() {
               if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDropping(false)
             }}
             onDrop={(e) => {
-              if (!panel || noAgent) return
+              if ((!panel && !vectorAssistantOn) || noAgent) return
               const files = Array.from(e.dataTransfer?.files ?? [])
               if (files.length === 0) return
               e.preventDefault()
               e.stopPropagation()
               setDropping(false)
-              addRefFiles(files)
+              if (panel) addRefFiles(files)
+              else addVectorRef(files)
             }}
             className={cn(
-              dropZoneClass(dropping),
+              dropZoneClass(dropping && !elastic.active),
               'relative grid grid-cols-[minmax(0,1fr)_auto] border border-transparent bg-glass text-ink shadow-composer backdrop-blur-lg',
               'transition-[border-color] duration-fast focus-within:border-border-strong',
               "min-h-24 gap-y-2 rounded-panel pb-2 pl-3.5 pr-2 pt-2.5 [grid-template-areas:'content_content'_'start_end']",
-              (!panel || noAgent) && 'opacity-40',
+              // 弹性边挂着时（只在拖拽 / 回弹那一两秒）：底、投影、模糊与接收态都让给那层 SVG 画；停下就回到上面这套
+              elastic.active && 'bg-transparent shadow-none backdrop-blur-none',
+              ((!panel && !vmode) || noAgent) && 'opacity-40',
             )}
           >
+            {elastic.layer}
             <textarea
               ref={inputRef}
               data-ai-input
-              value={prompt}
+              value={vmode ? vprompt : prompt}
               rows={1}
-              disabled={!panel || noAgent}
-              readOnly={draftLoading}
-              placeholder={panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : undefined}
+              disabled={(!panel && !vmode) || noAgent}
+              readOnly={!vmode && draftLoading}
+              placeholder={vmode ? (vectorSel.length > 0 ? ai('panel.vectorPlaceholder', { count: vectorSel.length }) : undefined) : panel ? (draftLoading ? ai('panel.draftLoading') : ai('panel.placeholder')) : undefined}
               aria-label={ai('panel.inputAria')}
               onChange={(e) => {
-                if (!draftLoading) setPrompt(e.target.value) // 草稿还没载入：输入框只读，程序化的变更也不收（两层）
+                if (vmode) setVprompt(e.target.value)
+                else if (!draftLoading) setPrompt(e.target.value) // 草稿还没载入：输入框只读，程序化的变更也不收（两层）
               }}
               onPaste={(e) => {
                 // 粘贴截图 / 复制的文件：当附件收；粘的是文字就照常（不拦）
@@ -1064,7 +1252,8 @@ function AssistantPanelBody() {
                 if (hasText && files.every((f) => f.type.startsWith('image/'))) return
                 e.preventDefault()
                 e.stopPropagation()
-                addRefFiles(files)
+                if (panel) addRefFiles(files)
+                else addVectorRef(files)
               }}
               onKeyDown={(e) => {
                 e.stopPropagation()
@@ -1074,16 +1263,16 @@ function AssistantPanelBody() {
                 }
               }}
               className={cn(
-                'block w-full resize-none bg-transparent text-base leading-5 [grid-area:content]',
+                'relative block w-full resize-none bg-transparent text-base leading-5 [grid-area:content]',
                 // 占位是要读的字：ink-3，与其它输入框同一档（faint 只给装饰 / 禁用）
                 'min-h-10 self-start text-ink outline-none placeholder:text-ink-3',
               )}
             />
-            <div className="flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
-              <AttachButton disabled={!panel || noAgent || refItems.length >= ATTACH_MAX} onFiles={addRefFiles} />
+            <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
+              <AttachButton disabled={(!panel && !vectorAssistantOn) || noAgent || (!!panel && refItems.length >= ATTACH_MAX)} onFiles={panel ? addRefFiles : addVectorRef} />
               <AgentPills panel={panel} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
-            <div className="flex items-center self-end [grid-area:end]">
+            <div className="relative flex items-center self-end [grid-area:end]">
               {/* 快捷键只说一次：发送钮的气泡里已经有「⌘↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
               <Tip label={runningHere ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: modKey('↵') })}>
                 <Button
@@ -1094,10 +1283,12 @@ function AssistantPanelBody() {
                   // 运行中时按钮是「中止」：未确认的提交 / 账本恢复状态 / 指令超限都不该把中止也禁掉（任务就在跑，用户要能停它）
                   // `noAgent`（最后一个可用 agent 被停用 / 可执行文件消失）只影响「发送」：任务还在跑时「中止」是唯一的停止入口，不能被它禁掉
                   disabled={
-                    !panel ||
+                    vmode
+                      ? noAgent || planBusy || !vprompt.trim() || vprompt.length > MAX_ASSISTANT_INSTRUCTION
+                      : !panel ||
                     (runningHere
                       ? false
-                      : noAgent || !!submission || finishingHere || !prompt.trim() || ledgerState !== 'ok' || tooLarge)
+                      : noAgent || !!submission || finishingHere || planBusy || !prompt.trim() || ledgerState !== 'ok' || tooLarge)
                   }
                   aria-busy={sending || runningHere || undefined}
                   onClick={runningHere ? stopRunning : () => send({ source: 'composer' })}
@@ -1143,6 +1334,26 @@ function SendStopGlyph({ stop, busy }: { stop: boolean; busy: boolean }) {
 const NO_REFS: readonly AttachItem[] = []
 
 /** 一次加文件的结局 → 至多一句话（没有任何一种结局会卡住发送）；非图片的文件静默忽略 */
+/** 参考图只收位图（后端 `referenceimage` 认 PNG / JPEG / WebP 位图）：按文件头判，不看 `File.type` / 后缀 */
+async function isReferenceRaster(file: File): Promise<boolean> {
+  try {
+    const mime = sniffImageMime(new Uint8Array(await file.slice(0, 16).arrayBuffer()))
+    return mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/webp'
+  } catch {
+    return false
+  }
+}
+
+/** Blob → base64 文字（不带 `data:` 头）；读不了就抛 */
+function blobToBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader()
+    r.onload = () => resolve(String(r.result).split(',')[1] ?? '')
+    r.onerror = () => reject(r.error)
+    r.readAsDataURL(blob)
+  })
+}
+
 function noteRefAdd(r: AddSummary): void {
   const key = r.tooLarge ? 'attachTooLarge' : r.uploadFailed ? 'attachUploadFailed' : r.overflow ? 'attachOverflow' : null
   if (key) useUiStore.getState().setStatus(msg(`status.${key}`, undefined, 'ai'), 'info')
@@ -1419,14 +1630,16 @@ export function ScopeAgentContent({ panel, element, axes, scope, scopes }: Targe
               只有一项可选时不摆一个选不动的选择器（旧执行器视图；连接视图的选择器底部有「连接更多 AI…」，要常驻）：**但那一项写的是什么仍要看得见**，
               退成一行静态文字。连模型名都没有（跟随 CLI 默认）时整块不出现——执行器是谁，
               工具行的胶囊上已经写着了 */}
-          {optionCount > 1 || view ? (
+          {view ? (
+            // 连接视图：「AI 与模型」是一个列表（与设置里的连接列表同一种样子），不再「下拉里套二级菜单」
+            <div data-ai-agent-model="select" className="flex min-w-0 flex-col gap-1">
+              <span className="text-xs text-ink-2">{ai('panel.aiModel')}</span>
+              <ConnectionModelList connections={conns} active={active ?? ''} model={model} />
+            </div>
+          ) : optionCount > 1 ? (
             <div data-ai-agent-model="select" className="flex min-w-0 items-center gap-2">
-              <span className="shrink-0 text-xs text-ink-2">{view ? ai('panel.aiModel') : ai('panel.agentModel')}</span>
-              {view ? (
-                <ConnectionModelPicker connections={conns} active={active ?? ''} model={model} />
-              ) : (
-                <ModelPicker usable={usable} active={active ?? ''} model={model} />
-              )}
+              <span className="shrink-0 text-xs text-ink-2">{ai('panel.agentModel')}</span>
+              <ModelPicker usable={usable} active={active ?? ''} model={model} />
             </div>
           ) : (
             cur &&
@@ -1495,5 +1708,31 @@ function Breadcrumb({
         </span>
       ))}
     </p>
+  )
+}
+
+
+/**
+ * 「还没有连接 AI」这一行在老用户升级时的样子（ADR 0209 §六，维护者 2026-11-26 选 a）：本机装着 Codex（原来多半靠它的
+ * ChatGPT 登录）、ChatGPT 登录默认开（Codex 登录随之不再列出）、还没用 ChatGPT 登录过 → 同一句话，按钮直接是
+ * 「Continue with ChatGPT」，登录的等待提示 / 失败选择题（含「改用 Codex 登录」）就在这一行里，与「连接 AI」里同一个 `useSiwcLogin`。
+ * 不加说明文字。
+ */
+function siwcUpgradeVendorOf(caps: ReturnType<typeof useAiStore.getState>['caps']): AiVendor | undefined {
+  if (!caps || !hasConnectionView(caps)) return undefined
+  if (!caps.agents.find((a) => a.id === 'codex')?.installed) return undefined
+  return (caps.vendors ?? []).find((v) => (v.methods ?? []).some((m) => m.kind === 'siwc' && m.available !== false))
+}
+
+function SiwcUpgradeNotice({ vendor }: { vendor: AiVendor }) {
+  const method = (vendor.methods ?? []).find((m) => m.kind === 'siwc')!
+  const flow = useSiwcLogin(vendor, method, () => undefined, { quiet: true })
+  // 每个状态只突出一件事：没登录 = 一颗按钮；等浏览器 = 「取消」+ 一行灰字；失败 = 按钮 + 一行灰字（原因 · 改用 Codex 登录）。
+  // 不套说明条、不画图标、不加字（维护者 11-26：之前那版「杂乱、不简洁」）
+  return (
+    <div data-ai-no-agent data-ai-siwc-upgrade className="mb-3 flex flex-col items-center gap-1.5 px-2 pt-1 text-center">
+      {flow.button}
+      {flow.hint}
+    </div>
   )
 }

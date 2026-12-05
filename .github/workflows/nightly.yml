@@ -1118,7 +1118,7 @@ jobs:
           $skipped = @($cases | Where-Object { $_.skipped })
           if ($skipped.Count) { throw "真窗口用例里有 $($skipped.Count) 条被 skip / xfail：$(($skipped | ForEach-Object name) -join ', ')" }
           Write-Host "执行 $($cases.Count) 条"
-          if ($cases.Count -ne 24) { throw "真窗口用例执行了 $($cases.Count) 条，预期 24 条（加减用例时同步这里）" }
+          if ($cases.Count -ne 25) { throw "真窗口用例执行了 $($cases.Count) 条，预期 25 条（加减用例时同步这里）" }
 
       - name: 真窗口用例的取证（失败时）
         if: failure() && matrix.python == 'none'
@@ -1173,7 +1173,9 @@ jobs:
   # ────────────────────────────────────────────────────────────────
   foundation-observing:
     timeout-minutes: 30
-    runs-on: ubuntu-latest
+    # 钉 24.04：ubuntu-latest 换成 26.04 后 setup-python 没有 3.9 的构建（FO16 要的支持矩阵外解释器），
+    # 这个 job 从 2026-11 中起每晚在装 3.9 那步就红、一条用例都没跑到。
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       # 顺序有讲究：setup-python 会把**最后装的那个**放到 PATH 最前，应用的 3.13 必须最后。

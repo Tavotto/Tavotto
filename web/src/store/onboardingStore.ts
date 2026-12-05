@@ -4,17 +4,15 @@
  * ### 它记什么、不记什么
  *
  * 记：状态机（未开始 / 进行中 / 已暂停 / 已完成 / 已跳过）、当前步骤 id、
- * 完成过的步骤 id、每类提示看过没有、起止时间、欢迎页出现过没有、教程演示图上的
- * 两处改动（图例相对初始位置挪了多少 pt、标题字号 pt——演示图自己的模型坐标，
- * 不是 DOM 坐标，见 `lib/onboarding/demoFigure`）。
+ * 完成过的步骤 id、每类提示看过没有、起止时间、用户对新手引导做过选择没有。
  *
  * 不记：DOM 节点、翻译好的字符串、文件路径、对象 id / gid、用户内容。
  *
- * 三步教程（ADR 0136）**不打开任何项目**：它只用内置的演示图，不执行 Python。
+ * 故事线新手引导（ADR 0229）**不打开、不改用户的项目**：舞台用的是随包示例的独立副本（不进最近列表、不成默认项目）。
  * `tutorialProjectId` / `tutorialDocumentId` 是 v2 的 coachmark 教程留下的格式字段，
- * 读旧数据时原样保留、新流程写 null。
+ * 读旧数据时原样保留、新流程写 null。v3 三步教程的 `demo`（演示图改动）随演示层一并删除，旧 blob 里的这一项读时丢掉。
  *
- * 不持久化的只有 `surface`：教程层此刻显示哪一屏（没有 / 欢迎页 / 教程）。
+ * 不持久化的只有 `surface`：引导层此刻显不显示。
  *
  * ### 与项目文档分离
  *
@@ -37,8 +35,7 @@
  * 提供自己的 adapter。核心状态机不分叉。
  */
 import { create } from 'zustand'
-import { clampLegendOffset, normalizeTitleSize, TITLE_SIZE } from '@/lib/onboarding/demoFigure'
-import { firstIncomplete, isStepId, nextStepId, STEP_IDS, type StepId } from '@/lib/onboarding/stepIds'
+import { firstIncomplete, isStepId, nextStepId, normalizeHistory, prevStepId, stepReachable, type StepId } from '@/lib/onboarding/stepIds'
 
 export const ONBOARDING_SCHEMA_VERSION = 1
 /**
@@ -54,8 +51,11 @@ export const ONBOARDING_SCHEMA_VERSION = 1
  * blob——v3 代码读旧 blob 时把 `flowVersion` 规范成 3 再原样存回（如 `markHintSeen`），按 `< 3` 判就认成「当前」了
  * （Codex #1269）。升到 4 之后，凡 `flowVersion < 4`（含这些被规范成 3 的旧 blob）都迁回新手态一次。
  * 代价：在 0.19.0b1 里真走完 v3 教程的人也会再看一次。
+ *
+ * v5（2026-12-03，ADR 0229）：三步原生教程换成故事线新手引导（数据路 / 脚本路各五站 + 收尾）。凡 `flowVersion < 5`
+ * 一律迁回新手态一次：老用户升级后再看一次新引导（沿用 0136 修订的做法）。
  */
-export const ONBOARDING_FLOW_VERSION = 4
+export const ONBOARDING_FLOW_VERSION = 5
 
 export const ONBOARDING_KEY = 'tavotto.onboarding'
 
@@ -139,28 +139,12 @@ export interface OnboardingPersisted {
   tutorialDocumentId: string | null
   /** 暂停是用户按的（关掉 coachmark / Esc）还是系统按的（切走了项目） */
   pausedBy: 'user' | 'system' | null
-  /** 用户第一次对新手引导做出选择的时间（开始教程 / 直接进入工作台 / 关掉顶栏胶囊）；仅显示欢迎页不记。空 = 还会自动弹一次 */
+  /** 用户第一次对新手引导做出选择的时间（开始 / 直接进入工作台 / 关掉顶栏胶囊）；只是显示出来不记。空 = 还会自动弹一次 */
   welcomeSeenAt: number | null
-  /** 教程演示图上的改动（模型坐标，pt）；重新开始清掉 */
-  demo: DemoEdits
 }
 
-/**
- * 教程演示图上用户做过的两处改动。单位都是演示图自己的 pt（`lib/onboarding/demoFigure`），
- * 与窗口大小、缩放、DPI 无关——返回上一步、重启之后按它把图画回来，前后对比的「后」就是它。
- * `null` = 没改过（画脚本里的原样）。
- */
-export interface DemoEdits {
-  /** 图例相对脚本里原位置的位移 [dx, dy]（pt，向右 / 向下为正） */
-  legendOffset: [number, number] | null
-  /** 标题字号（pt） */
-  titleSizePt: number | null
-}
-
-export const DEMO_EDITS_EMPTY: DemoEdits = { legendOffset: null, titleSizePt: null }
-
-/** 教程层此刻显示哪一屏（不持久化） */
-export type OnboardingSurface = 'none' | 'welcome' | 'tutorial'
+/** 引导层此刻显示没有（不持久化）：故事线新手引导（ADR 0229）自己的第一站就是开场，没有单独的欢迎页 */
+export type OnboardingSurface = 'none' | 'story'
 
 export const ONBOARDING_DEFAULTS: OnboardingPersisted = {
   schemaVersion: ONBOARDING_SCHEMA_VERSION,
@@ -180,7 +164,6 @@ export const ONBOARDING_DEFAULTS: OnboardingPersisted = {
   tutorialDocumentId: null,
   pausedBy: null,
   welcomeSeenAt: null,
-  demo: DEMO_EDITS_EMPTY,
 }
 
 /* ------------------------------ 持久化 adapter ------------------------------ */
@@ -245,7 +228,6 @@ const PERSISTED_KEYS: (keyof OnboardingPersisted)[] = [
   'tutorialDocumentId',
   'pausedBy',
   'welcomeSeenAt',
-  'demo',
 ]
 
 function pick(state: OnboardingPersisted): OnboardingPersisted {
@@ -259,33 +241,6 @@ const STATUSES: readonly OnboardingStatus[] = ['not_started', 'active', 'paused'
 const numOrNull = (v: unknown): number | null =>
   typeof v === 'number' && Number.isFinite(v) ? v : null
 const strOrNull = (v: unknown): string | null => (typeof v === 'string' && v ? v : null)
-
-/**
- * 演示改动的校验：只认有限数、且落在演示图能画的范围里（位移不超过图幅）。
- * 位移先过格式校验（挡 NaN、Infinity、字符串、离谱的数），再夹进拖动控件同一套边界
- * （`clampLegendOffset`）：夹不进去的值会把图例画到视口外，指针够不着、第二步永远完成不了。
- * 字号**不**用宽松范围：标题控件真实的区间是 `demoFigure.TITLE_SIZE`，落在它之外的值任何编辑都
- * 产生不了，却会被第三步当成「进入时的字号」，使「调大」永远达不到——见 `migrateDemo`。
- */
-export const DEMO_LIMITS = { offsetPt: 500 } as const
-
-export function migrateDemo(raw: unknown): DemoEdits {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ...DEMO_EDITS_EMPTY }
-  const v = raw as Record<string, unknown>
-  const off = v.legendOffset
-  const legendOffset =
-    Array.isArray(off) &&
-    off.length === 2 &&
-    off.every((n) => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= DEMO_LIMITS.offsetPt)
-      ? clampLegendOffset([off[0], off[1]])
-      : null
-  const size = numOrNull(v.titleSizePt)
-  // 区间外 → 丢掉（回默认字号），不夹到边界：夹成 max 会让第三步一进来就站在上限、无法再「调大」；
-  // 丢掉则回到初始字号，教程可以正常走。区间内再吸附到 0.5 pt（与输入框的提交同一套）
-  const titleSizePt =
-    size !== null && size >= TITLE_SIZE.min && size <= TITLE_SIZE.max ? normalizeTitleSize(size) : null
-  return { legendOffset, titleSizePt }
-}
 
 /**
  * 任何来路的 blob → 一份合法状态。**坏数据回安全默认（未开始），绝不抛。**
@@ -302,18 +257,13 @@ export function migratePersisted(raw: unknown): OnboardingPersisted {
     ? (v.status as OnboardingStatus)
     : 'not_started'
   const recorded = Array.isArray(v.completedSteps) ? (v.completedSteps.filter(isStepId) as StepId[]) : []
-  // 还在流程里（进行中 / 暂停）的完成历史只认「从第一步起连续完成」的那一段，在第一个缺口处截断：
-  // 步骤只能按顺序完成（「下一步」只在当前步骤完成时才挪），跳着完成的历史只能来自手改 / 半截写入——
-  // 留着它，用户做完前一步就会落到一个「已完成」的步骤上，「下一步」直接可点，那一步的交互被绕过去。
+  // 还在流程里（进行中 / 暂停）的完成历史按「每一站的前一站已经走过」归一（`normalizeHistory`）：新引导有两条互斥的路
+  // （数据路 data → figure → …、脚本路 script → open → …，后三站共用；精修站可跳过），合法的历史是任一条路按序长出来的
+  // （返回第一屏换了来源的，两条路的独占站可以并存），原样保住——重启后同一站不再被当成没走过、不重发完成事件。
+  // 前一站没走过就记上的（乱序 / 跳着记 / 只有另一条路才到得了的站）只能来自手改 / 半截写入，逐条丢掉。
   // 已完成 / 已跳过的不再走流程，历史原样（v2 迁来的 `done` 照旧保留）
   const inFlowStatus = v.status === 'active' || v.status === 'paused'
-  const completedSteps: StepId[] = inFlowStatus ? [] : recorded
-  if (inFlowStatus) {
-    for (const id of STEP_IDS) {
-      if (!recorded.includes(id)) break
-      completedSteps.push(id)
-    }
-  }
+  const completedSteps: StepId[] = inFlowStatus ? normalizeHistory(recorded) : recorded
   // v1 的 blob 没有这一项：那时跳过与完成记在同一份账里，分不出来——按「都是
   // 完成」读（旧数据没说过谁被跳过，不替它编）。只认同时也在 completedSteps 里的
   const passed = new Set<string>(completedSteps)
@@ -353,7 +303,7 @@ export function migratePersisted(raw: unknown): OnboardingPersisted {
   // 是当前版本，之后用户在新版里完成 / 跳过就照常是老手版，下次读到时不再满足 `flowVersion < 当前`。
   // 保留：`hintSeen`（用户已经知道的事不必再提示）。清掉：完成 / 跳过历史、起止时间（描述的是另一套
   // 教程，留在 not_started 里自相矛盾；新一轮 `start()` 本就会重写）、`welcomeSeenAt`（它正是「自动弹一次」
-  // 的闸，不清则老用户永远不会自动弹；不另设标志位）、演示改动。`currentStep` 在未开始时恒为 null，
+  // 的闸，不清则老用户永远不会自动弹；不另设标志位）。`currentStep` 在未开始时恒为 null，
   // 起点由 `start()` 设为第一步。tutorialProjectId / DocumentId 是 v2 遗留的格式字段，原样保留。
   // 旧版的 not_started 也走这里：上一版看过欢迎页却没开始的人带着 `welcomeSeenAt`，不清就永远不会自动弹。
   if (flowVersion < ONBOARDING_FLOW_VERSION) {
@@ -378,10 +328,9 @@ export function migratePersisted(raw: unknown): OnboardingPersisted {
       currentStep = firstIncomplete(done)
     }
     // 停在前面还有没完成的步骤之后（手改 / 半截写入：如完成页 + 一步没做）：回到第一个未完成的。
-    // 「下一步」只在当前步骤完成时才挪，所以合法的进度永远不会越过它；往回翻（停在已完成的步骤）照常保留
-    const reachable = firstIncomplete(done)
-    if (currentStep !== null && STEP_IDS.indexOf(currentStep) > STEP_IDS.indexOf(reachable)) {
-      currentStep = reachable
+    // 「下一步」只在当前步骤完成时才挪，所以合法的进度永远不会越过它；往回翻（停在已完成的步骤）照常保留。两条路分叉：按站所在那条路判
+    if (currentStep !== null && !done.has(currentStep) && !stepReachable(currentStep, done)) {
+      currentStep = firstIncomplete(done)
     }
   } else {
     currentStep = null
@@ -407,22 +356,38 @@ export function migratePersisted(raw: unknown): OnboardingPersisted {
     tutorialDocumentId: strOrNull(v.tutorialDocumentId),
     pausedBy,
     welcomeSeenAt: numOrNull(v.welcomeSeenAt),
-    demo: migrateDemo(v.demo),
   }
 }
 
 /* --------------------------------- store ---------------------------------- */
 
+/** 新手引导收尾之后要做的真实第一步（ADR 0229）：数据路选数据文件夹并打开第一张表、脚本路导入脚本 */
+export type FirstStep = 'data' | 'script'
+/**
+ * 交给主页的那一步只在收尾后这么久之内有效（毫秒）：引导一收起主页就会接走（通常几十毫秒）；过了还没人接，
+ * 再接到也丢掉——绝不在用户做别的事时突然弹出一个选择器（#2564 Codex P2）
+ */
+export const FIRST_STEP_TTL_MS = 10_000
+
 interface OnboardingState extends OnboardingPersisted {
-  /** 教程层此刻显示哪一屏（不持久化：重启之后由 `NativeTutorial` 按状态重新判） */
+  /** 引导层此刻显不显示（不持久化：重启之后由 `StoryHost` 的自动出现按状态重新判） */
   surface: OnboardingSurface
+  /**
+   * 收尾主按钮交给主页的那一步（不持久化）：主页（`HomeView`）看到就取走并照它自己的入口做（系统选择器 / 浏览器里的目录浏览器、
+   * 失败的提示都是主页原样的）。取走即清，只做一次
+   */
+  firstStep: { step: FirstStep; at: number } | null
+  requestFirstStep: (step: FirstStep) => void
+  /** 取走并清掉；超过 `FIRST_STEP_TTL_MS` 的照样清掉、回 null */
+  takeFirstStep: (now?: number) => FirstStep | null
   /** 从头开始一轮教程：第一步、清进度与演示改动。提示看过的记录不动 */
   start: () => void
   /**
-   * 打开欢迎页。**只显示，不记「看过」**（2026-10-30 用户裁决，ADR 0136 修订）：随手关窗 / 退出应用
-   * 不算用户做过选择，下次停在主页仍自动弹一次。「看过」只在用户做了选择时记（见 `markWelcomeSeen`）。
+   * 打开引导层（自动弹出用）。**只显示，不改状态、不记「看过」**（2026-10-30 用户裁决，ADR 0136 修订，ADR 0229 沿用）：
+   * 随手关窗 / 退出应用不算用户做过选择，下次停在主页仍自动出现一次。「看过」只在用户做了选择时记（见 `markWelcomeSeen`）；
+   * 开始 = 在第一站点了「继续」（`storyStationDone`）。
    */
-  openWelcome: () => void
+  openStory: () => void
   /**
    * 记下用户对新手引导做过选择（点了「开始」/ 进了教程、点「直接进入工作台」、关掉顶栏「新手教程」胶囊）：
    * 之后不再自动弹欢迎页、不再出胶囊。已记过不覆盖时间。
@@ -448,8 +413,6 @@ interface OnboardingState extends OnboardingPersisted {
   goTo: (id: StepId) => void
   /** 返回上一步；已在第一步就什么都不做。**不撤销**完成记录与演示改动 */
   back: () => void
-  /** 记下演示图上的改动（合并） */
-  setDemo: (patch: Partial<DemoEdits>) => void
   markHintSeen: (kind: HintKind) => void
   /** 动画卡出了一次（次数 +1、记时间） */
   recordHintShown: (kind: HintKind) => void
@@ -476,7 +439,7 @@ function commitState(patch: Partial<OnboardingPersisted>) {
 
 const freshRun = (): Partial<OnboardingPersisted> => ({
   status: 'active',
-  currentStep: STEP_IDS[0],
+  currentStep: firstIncomplete(new Set()),
   completedSteps: [],
   skippedSteps: [],
   startedAt: Date.now(),
@@ -484,17 +447,24 @@ const freshRun = (): Partial<OnboardingPersisted> => ({
   tutorialProjectId: null,
   tutorialDocumentId: null,
   pausedBy: null,
-  demo: { ...DEMO_EDITS_EMPTY },
 })
 
 export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   ...readPersisted(),
   surface: 'none',
+  firstStep: null,
+  requestFirstStep: (step) => set({ firstStep: { step, at: Date.now() } }),
+  takeFirstStep: (now = Date.now()) => {
+    const pending = get().firstStep
+    if (pending === null) return null
+    set({ firstStep: null })
+    return now - pending.at <= FIRST_STEP_TTL_MS ? pending.step : null
+  },
 
   // 开始一轮教程就是选择：欢迎页「开始」、各入口、顶栏胶囊都经这里
   start: () => commitState({ ...freshRun(), welcomeSeenAt: get().welcomeSeenAt ?? Date.now() }),
 
-  openWelcome: () => set({ surface: 'welcome' }),
+  openStory: () => set({ surface: 'story' }),
 
   markWelcomeSeen: () => {
     if (get().welcomeSeenAt === null) commitState({ welcomeSeenAt: Date.now() })
@@ -504,11 +474,11 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     const s = get().status
     if (s === 'active' || s === 'paused') {
       get().resume()
-      set({ surface: 'tutorial' })
+      set({ surface: 'story' })
       return 'resumed'
     }
     get().start()
-    set({ surface: 'tutorial' })
+    set({ surface: 'story' })
     return 'started'
   },
 
@@ -530,11 +500,13 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
     const s = get().status
     if (s !== 'active' && s !== 'paused') return
     set({ surface: 'none' })
-    // 全部步骤记成走过；**跳过的那份账原样保留**（v2 的数据里可能有）
+    // 走过的站原样保留、补上收尾 `done`（两条路互斥：不替用户把没走的那条路也记成走过——诊断包的 completed_steps
+    // 照实说走的是哪条路）；**跳过的那份账原样保留**（v2 的数据里可能有）
+    const passed = get().completedSteps
     commitState({
       status: 'completed',
       currentStep: null,
-      completedSteps: [...STEP_IDS],
+      completedSteps: passed.includes('done') ? passed : [...passed, 'done'],
       completedAt: Date.now(),
       pausedBy: null,
     })
@@ -552,7 +524,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   next: () => {
     const cur = get().currentStep
     if (!cur || !get().completedSteps.includes(cur)) return
-    const to = nextStepId(cur)
+    const to = nextStepId(cur, new Set(get().completedSteps))
     if (to) commitState({ currentStep: to })
   },
 
@@ -564,12 +536,9 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   back: () => {
     const cur = get().currentStep
     if (!cur) return
-    const i = STEP_IDS.indexOf(cur)
-    if (i <= 0) return
-    commitState({ currentStep: STEP_IDS[i - 1] })
+    const to = prevStepId(cur, new Set(get().completedSteps))
+    if (to) commitState({ currentStep: to })
   },
-
-  setDemo: (patch) => commitState({ demo: { ...get().demo, ...patch } }),
 
   markHintSeen: (kind) => {
     if (get().hintSeen[kind]) return
@@ -609,7 +578,7 @@ export const useOnboardingStore = create<OnboardingState>((set, get) => ({
   },
 
   resetOnboarding: () => {
-    set({ ...ONBOARDING_DEFAULTS, surface: 'none' })
+    set({ ...ONBOARDING_DEFAULTS, surface: 'none', firstStep: null })
     try {
       persistence?.remove()
     } catch {

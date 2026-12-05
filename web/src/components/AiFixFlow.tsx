@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { formatMessage, t as translate } from '@/i18n'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { hostedFallbackMessage } from '@/lib/hostedAi'
 import { isDesktop, pickAnyFile, pickDirectory } from '@/lib/desktop'
 import { useAiFixStore, type AiFixEntry } from '@/store/aiFixStore'
@@ -8,7 +9,7 @@ import type { AiFixCard } from '@/lib/api'
 import { TraceDetails } from './ai/TraceDetails'
 import { Button } from './ui/Button'
 import { TextInput } from './ui/Input'
-import { ProgressBar } from './ui/ProgressBar'
+import { TaskChecklist, type TaskStep } from './ui/TaskChecklist'
 
 const ft = (key: string, values?: Record<string, unknown>) =>
   translate(`prep.aiFix.${key}`, { ns: 'workspace', ...(values ?? {}) })
@@ -53,6 +54,26 @@ function CommandBlock({ card }: { card: AiFixCard }) {
     >
       {card.command}
     </pre>
+  )
+}
+
+/** 系统组件卡上的「来源 / 官方链接 / 命令」：等宽、中性底色，和 `CommandBlock` 同一个样子 */
+function ComponentBlock({ card }: { card: AiFixCard }) {
+  const src = card.manual ? '' : card.source
+  const link = card.manual ? card.link : ''
+  return (
+    <div
+      data-ai-fix-component={card.component}
+      className="flex flex-col gap-1 rounded-md bg-surface-2 px-2.5 py-2 font-mono text-sm text-ink [overflow-wrap:anywhere]"
+    >
+      {src ? <span data-ai-fix-source>{src}</span> : null}
+      {link ? (
+        <a data-ai-fix-link href={link} target="_blank" rel="noreferrer noopener" className="text-accent underline">
+          {link}
+        </a>
+      ) : null}
+      {card.manual && card.how ? <span data-ai-fix-how>{card.how}</span> : null}
+    </div>
   )
 }
 
@@ -130,6 +151,30 @@ const activityLine = (a: NonNullable<AiFixEntry['activity']>) => {
   if (a.phase === 'denied') return ft('activity.denied')
   const known = ft(`activity.${a.tool}`, { detail: a.detail || ft('activity.thePackages'), defaultValue: '' })
   return known || ft('activity.generic')
+}
+
+/**
+ * 修复的任务清单（2026-11-25 用户拍板「照视频的设计」）：固定四步「找原因 → 动手修 → 运行验证 → 收尾」，走到哪一步、第几轮
+ * 全听后端的 `stage`（按工具组归步，界面不判断）；还没有 `stage`（刚起 / 老后端）= 正在找原因。轮次只在进行中那一步的胶囊里说。
+ */
+const FIX_STEPS = ['diagnose', 'fix', 'verify', 'finish'] as const
+//: 文案键写成字面量：死键门禁按「源码里出现过这个串」判活
+const FIX_STEP_LABEL: Record<(typeof FIX_STEPS)[number], string> = {
+  diagnose: 'prep.aiFix.steps.diagnose',
+  fix: 'prep.aiFix.steps.fix',
+  verify: 'prep.aiFix.steps.verify',
+  finish: 'prep.aiFix.steps.finish',
+}
+
+const fixSteps = (stage: AiFixEntry['stage']): TaskStep[] => {
+  const cur = Math.max(0, stage ? FIX_STEPS.indexOf(stage.step) : 0)
+  const round = stage?.round ?? 1
+  return FIX_STEPS.map((id, i) => ({
+    id,
+    label: translate(FIX_STEP_LABEL[id], { ns: 'workspace' }),
+    state: i < cur ? 'done' : i === cur ? 'active' : 'pending',
+    meta: i === cur && round > 1 ? translate('prep.aiFix.round', { ns: 'workspace', n: round }) : undefined,
+  }))
 }
 
 /** 卡住的原因：一句话 + 折叠详情里多说一点 */
@@ -225,7 +270,7 @@ function buildAiFixFlow(
       title: entry.activity ? activityLine(entry.activity) : ft('running'),
       slot: (
         <>
-          <ProgressBar pct={null} label={ft('running')} data-prep-progress />
+          <TaskChecklist title={ft('taskTitle')} steps={fixSteps(entry.stage)} data-ai-fix-steps />
           {entry.hostedFallback && (
             <p data-ai-fix-hosted-fallback className="m-0 mt-1.5 text-xs text-ink-3">
               {formatMessage(hostedFallbackMessage(entry.hostedFallback))}
@@ -254,9 +299,123 @@ function buildAiFixFlow(
   const card = entry.card
   switch (card.kind) {
     case 'approve': {
+      if (card.tool === 'install_system_component' && card.component) {
+        // 提权安装清单内的系统组件：醒目的 danger 卡，每次都问；授权由系统弹窗完成（可见区一句话 + 来源块，理由折叠）
+        return {
+          title: ft('sysInstallTitle', { title: card.title ?? card.component }),
+          slot: <ComponentBlock card={card} />,
+          details: card.why ? <p data-ai-fix-why className="m-0 break-words">{card.why}</p> : undefined,
+          primary: (
+            <Button
+              variant="danger-tinted"
+              size="md"
+              data-ai-fix-confirm
+              data-ai-fix-danger="true"
+              loading={busy}
+              disabled={busy}
+              onClick={() => void store.answer(fixKey, 'yes')}
+            >
+              {ft('sysInstallConfirm')}
+            </Button>
+          ),
+          ghost: skip(ft('decline'), 'no'),
+        }
+      }
+      if (card.tool === 'ask_user_to_install' && card.component) {
+        // 「请你来装」：一句为什么 + 官方链接或一条命令 + 两个按钮；「装好了」之后后端自己复验
+        return {
+          title: card.why ?? card.title ?? card.component,
+          slot: <ComponentBlock card={card} />,
+          primary: (
+            <Button variant="primary" size="md" data-ai-fix-installed loading={busy} disabled={busy} onClick={() => void store.answer(fixKey, 'yes')}>
+              {ft('sysManualDone')}
+            </Button>
+          ),
+          ghost: skip(ft('sysManualSkip'), 'no'),
+        }
+      }
+      if (card.template === 'r_lock') {
+        // 清除 Tavotto 自己中断的安装留下的锁（ADR 0221 修订 §十二-2，第 15 期）：可见区一句问话，包库与锁名折进「详情」
+        return {
+          title: ft('rLockTitle'),
+          details: (
+            <>
+              {card.library ? (
+                <p data-ai-fix-r-line="library" className="m-0 break-words text-pretty text-ink">
+                  {ft('rLockLibrary', { library: card.library })}
+                </p>
+              ) : null}
+              {card.locks?.length ? (
+                <p data-ai-fix-r-line="locks" className="m-0 break-words text-pretty text-ink">
+                  {ft('rLockNames', { locks: card.locks.join(ft('listSep')) })}
+                </p>
+              ) : null}
+              <p data-ai-fix-r-line="note" className="m-0 break-words text-pretty">
+                {ft('rLockNote', { product: PRODUCT_NAME })}
+              </p>
+            </>
+          ),
+          primary: (
+            <Button variant="primary" size="md" data-ai-fix-confirm loading={busy} disabled={busy} onClick={() => void store.answer(fixKey, 'yes')}>
+              {ft('rLockConfirm')}
+            </Button>
+          ),
+          ghost: skip(ft('decline'), 'no'),
+        }
+      }
+      if (card.template === 'r_install' || card.template === 'r_runtime') {
+        // R 修复会话的两张卡（ADR 0221 修订 §十二-2）：原文经维护者确认；可见区只有一句问话，其余折进「详情」
+        const install = card.template === 'r_install'
+        // 事实行（安装位置 / Rscript / 包库）用正文墨色，说明句退半步；中文段落避免孤字换行（agy 评审）
+        const line = (key: string, text: string, fact = false) => (
+          <p data-ai-fix-r-line={key} className={cn('m-0 break-words text-pretty', fact && 'text-ink')}>
+            {text}
+          </p>
+        )
+        return {
+          title: install ? ft('rInstallTitle') : ft('rRuntimeTitle'),
+          details: install ? (
+            <>
+              {card.packages?.length ? (
+                <p data-ai-fix-packages className="m-0 break-words text-pretty font-medium text-ink">
+                  {ft('rInstallPackages', { packages: card.packages.join(ft('listSep')) })}
+                </p>
+              ) : null}
+              {card.library ? line('library', ft('rInstallLibrary', { library: card.library }), true) : null}
+              {line('mirror', ft('rInstallMirror'))}
+              {line('undo', ft('rInstallUndo'))}
+              {line('once', ft('rInstallOnce'))}
+            </>
+          ) : (
+            <>
+              {card.rscript ? line('rscript', ft('rRuntimeRscript', { rscript: card.rscript }), true) : null}
+              {card.library ? line('library', ft('rRuntimeLibrary', { library: card.library }), true) : null}
+              {line('note', ft('rRuntimeNote', { product: PRODUCT_NAME }))}
+            </>
+          ),
+          primary: (
+            <Button variant="primary" size="md" data-ai-fix-confirm loading={busy} disabled={busy} onClick={() => void store.answer(fixKey, 'yes')}>
+              {install ? ft('sysInstallConfirm') : ft('rRuntimeConfirm')}
+            </Button>
+          ),
+          ghost: skip(ft('decline'), 'no'),
+        }
+      }
       const isCommand = card.tool === 'run_command' && !!card.command
+      // 模型自带的联网搜索：整张卡只有一句话（文案走 i18n，不用后端的英文兜底句）
+      const isSearch = card.tool === 'server_web_search'
       return {
-        title: isCommand ? (card.danger ? ft('outsideTitle') : ft('commandTitle')) : card.summary,
+        title: isSearch
+          ? ft('searchTitle')
+          : isCommand
+            ? card.danger
+              ? ft('outsideTitle')
+              : ft('commandTitle')
+            : card.template === 'adopt_candidate'
+              ? ft('adoptCandidate')
+              : card.source_build
+                ? ft('sourceBuildTitle')
+                : card.summary,
         slot: isCommand ? <CommandBlock card={card} /> : undefined,
         details: (
           <>
@@ -293,7 +452,7 @@ function buildAiFixFlow(
             disabled={busy}
             onClick={() => void store.answer(fixKey, 'yes')}
           >
-            {card.danger ? ft('confirmOutside') : ft('confirm')}
+            {isSearch ? ft('searchConfirm') : card.danger ? ft('confirmOutside') : card.template === 'adopt_candidate' ? ft('useIt') : ft('confirm')}
           </Button>
         ),
         ghost: skip(ft('decline'), 'no'),

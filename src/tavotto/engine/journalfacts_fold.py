@@ -7,47 +7,59 @@
   这里不判任何东西、不新增判据，只决定「哪些 v2 事实可以当 v1 规则用」。
 * `confirm`：带文字条件（或名称条件判不出）、程序没法自动判断的数值要求，只给人看，不报警、不计数。
 
-只折**无条件**（无 `conditions`、无 `condition_text`）、数值与方向相符、语气是必须 / 建议 / 偏好的事实；
+只折**无条件**（无 `conditions`、无 `condition_text`）、数值与方向相符、语气是必须 / 建议 / 偏好的事实（字体名单的偏好档除外，见 `FONT_FAMILY_FOLD_STRENGTHS`）；
+**唯一的有条件例外**（ADR 0227 §五）：分辨率下限事实带单值 `conditions.image_kind`（只许再带 `V2_KIND_FOLD_RAW_KEYS` 里的原文写法键，没有 `condition_text`），
+比较是 `gte`，或 `interval` 且下界是数、含下界（维护者 2026-12-01「窄规矩」：只在这三条路径上，含下界的区间下界算下限；无条件的区间照旧不折）→ 折成标量路径 `min_raster_dpi_<图类>`；
+`image_origin` 等别的条件键一律不折；`eq` 不折；同一图类两个不同的下限不猜，全进 `confirm`。
 其余不折叠（示例、允许、通常不是约束，见 FACTS-V2.md）；语气没说清（`unspecified`）的数值要求只进 `confirm`。同一路径有两条不同的无条件值时不猜，全部进 `confirm`。
-看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`。
+看护：`tests/test_journalfacts_fold.py` + `tests/golden/journal_v2_fold_vectors.json`；常量的出处与生成物守卫见 `tests/test_check_catalog.py`。
 """
 
 from __future__ import annotations
 
 from typing import Any
 
+from .check_catalog import (
+    V2_CONFIRM_LISTS,
+    V2_CONFIRM_RELATIONS,
+    V2_CONFIRM_UNITS,
+    V2_EXTRA_LISTABLE,
+    V2_FOLDABLE,
+    V2_FONT_FAMILY_FOLD_STRENGTHS,
+    V2_KIND_FOLD_CONDITION_KEY,
+    V2_KIND_FOLD_PATHS,
+    V2_KIND_FOLD_QUALIFIER,
+    V2_KIND_FOLD_RAW_KEYS,
+    V2_KIND_FOLD_RELATIONS,
+    V2_KIND_FOLD_SUBJECT,
+    V2_KIND_FOLD_UNIT,
+    V2_LISTABLE,
+    V2_PRESCRIPTIVE,
+    V2_STAGE,
+)
+
 #: v2 来源 id 在叠加后的目录里的前缀；前端靠它认出「这条出处来自 v2」（出处卡标版本）。
 V2_SOURCE_PREFIX = "v2:"
 
+# 下面这些常量的唯一出处是 `profiles/check_catalog.yaml`（ADR 0218 第 1 期：取值与之前手写的逐字相同，
+# 每条的来由写在 yaml 的 annotations.engine_v2_binding 里）。这里只留原名，别处 import 不用改。
 #: 只有这几种语气是「对作者的要求」，才可能折叠；示例 / 允许 / 通常既不折叠也不进确认。
-PRESCRIPTIVE = ("required", "recommended", "preferred")
-#: 「需要你确认」另收原文没说清语气的（`unspecified`）：它仍是写在指南里的数值要求，只是不拿它报警。
-LISTABLE = (*PRESCRIPTIVE, "unspecified")
-#: 字体 / 字号的「举例」「约」也列出来（用户 2026-11-17 裁决：只举例的字体、约数字号放进「需要你确认」，不进预检报警）。
-EXTRA_LISTABLE = {"font_family": ("example", "typical"), "font_size": ("example", "typical")}
-
+PRESCRIPTIVE = V2_PRESCRIPTIVE
+#: 「需要你确认」另收原文没说清语气的（`unspecified`）。
+LISTABLE = V2_LISTABLE
+#: 字体 / 字号的「举例」「约」也列出来（用户 2026-11-17 裁决）。
+EXTRA_LISTABLE = V2_EXTRA_LISTABLE
+#: 字体名单只折必须 / 建议，偏好档只进「需要你确认」（维护者 2026-11-28 当面同意，#2357）。
+FONT_FAMILY_FOLD_STRENGTHS = V2_FONT_FAMILY_FOLD_STRENGTHS
 #: (subject, relation, unit) → (v1 规则路径, v1 qualifier)。方向相符才折叠（同 `QUALIFIER_DIRECTION`）。
-FOLDABLE: dict[tuple[str, str, str | None], tuple[str, str]] = {
-    ("raster_dpi", "gte", "dpi"): ("min_raster_dpi", "min"),
-    ("min_line_width", "gte", "pt"): ("min_line_width_pt", "min"),
-    ("font_family", "in", None): ("font_family.latin_accepted", "exact"),
-}
-
-#: 进「需要你确认」的数值要求的（主语 × 单位）闭集（界面词表 `journal.field.v2_<主语>_<单位>`）与可读的比较词。
-CONFIRM_UNITS: dict[str, tuple[str, ...]] = {
-    "raster_dpi": ("dpi",),
-    "min_line_width": ("pt",),
-    "width": ("mm", "in"),
-    "figure_piece_width": ("mm", "in"),
-    "figure_size_max": ("mm", "in"),
-    "font_size": ("pt",),
-}
-CONFIRM_RELATIONS = ("gte", "lte", "eq")
-#: 名单型要求（色彩模式、文件格式）：预检没有对应判据，只列出来给人看（用户 2026-11-17 批准的方案原文：先只进「需要你确认」）。
-CONFIRM_LISTS = ("color_mode", "file_format", "font_family")
-
-#: v1 只有三档阶段；v2 的 unknown 等同 any，revision / accepted 没有对应档，不折叠。
-_STAGE = {"unknown": "any", "any": "any", "submission": "submission", "production": "production"}
+FOLDABLE = V2_FOLDABLE
+#: 进「需要你确认」的数值要求的（主语 × 单位）闭集（界面词表 `journal.field.v2_<主语>_<单位>`）。
+CONFIRM_UNITS = V2_CONFIRM_UNITS
+CONFIRM_RELATIONS = V2_CONFIRM_RELATIONS
+#: 名单型要求（色彩模式、文件格式、字体）：预检没有对应判据，只列出来给人看。
+CONFIRM_LISTS = V2_CONFIRM_LISTS
+#: v1 只有三档阶段：v2 的 unknown 等同 any，revision / accepted 并入 production（ADR 0218 §三）。
+_STAGE = V2_STAGE
 
 
 def _unconditional(fact: dict) -> bool:
@@ -56,6 +68,34 @@ def _unconditional(fact: dict) -> bool:
 
 def _number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _kind_floor(fact: dict) -> tuple[str, float | int] | None:
+    """带图类条件的分辨率下限事实 → (标量规则路径, 下限数)；不符合这条窄规矩就是 None。
+
+    只认：主语 / 单位对、没有 `condition_text`、`conditions` 里 `image_kind` 是值集内的**单个字符串**、
+    其余条件键都在原文写法白名单里；比较 `gte`（值是数），或 `interval` 且 `lower` 是数、`lower_inclusive` 为 true
+    （不含下界的开区间、`lower` 缺席都不折）。条件值本身不看（原文写法如何不影响）。"""
+    if fact.get("subject") != V2_KIND_FOLD_SUBJECT or fact.get("unit") != V2_KIND_FOLD_UNIT:
+        return None
+    if fact.get("condition_text") or fact.get("relation") not in V2_KIND_FOLD_RELATIONS:
+        return None
+    conditions = fact.get("conditions")
+    if not isinstance(conditions, dict):
+        return None
+    kind = conditions.get(V2_KIND_FOLD_CONDITION_KEY)
+    if not isinstance(kind, str) or kind not in V2_KIND_FOLD_PATHS:
+        return None
+    if any(k != V2_KIND_FOLD_CONDITION_KEY and k not in V2_KIND_FOLD_RAW_KEYS for k in conditions):
+        return None
+    value = fact["value"]
+    if fact["relation"] == "interval":
+        if not (isinstance(value, dict) and value.get("lower_inclusive") is True):
+            return None
+        value = value.get("lower")
+    if not _number(value):
+        return None
+    return V2_KIND_FOLD_PATHS[kind], value
 
 
 def _listable(fact: dict) -> bool:
@@ -82,9 +122,10 @@ def _source_id(fact: dict) -> str:
     return f"{V2_SOURCE_PREFIX}{fact['source']}:{fact['origin']}"
 
 
-def _rule(fact: dict, qualifier: str) -> dict:
+def _rule(fact: dict, qualifier: str, value: Any) -> dict:
+    """`value` 由调用方给：通常是事实原值，按窄规矩折的区间给下界（引文照旧逐字）。"""
     rule: dict[str, Any] = {
-        "value": fact["value"],
+        "value": value,
         "src": _source_id(fact),
         "quote": fact["quote"],
         "qualifier": qualifier,
@@ -117,12 +158,14 @@ def _condition_text(fact: dict) -> str:
     return text if isinstance(text, str) and text.strip() else ""
 
 
-def _confirm_item(bundle: dict, fact: dict) -> dict:
+def _confirm_item(bundle: dict, fact: dict, *, lower_bound: Any = None) -> dict:
+    """`lower_bound` 只给按窄规矩算下限的区间：确认行露下界、比较写成 gte，引文照旧逐字。"""
+    as_floor = lower_bound is not None
     return {
         "id": fact["id"],
         "subject": fact["subject"],
-        "relation": fact["relation"],
-        "value": fact["value"],
+        "relation": "gte" if as_floor else fact["relation"],
+        "value": lower_bound if as_floor else fact["value"],
         "unit": fact.get("unit"),
         "condition": _condition_text(fact),
         "quote": fact["quote"],
@@ -144,14 +187,19 @@ def fold(bundle: dict) -> dict:
             or f.get("strength") in EXTRA_LISTABLE.get(f.get("subject"), ())
         )
     ]
-    candidates: dict[str, list[tuple[dict, str]]] = {}
+    candidates: dict[str, list[tuple[dict, str, Any]]] = {}
     confirm: list[dict] = []
     for fact in facts:
+        floor = _kind_floor(fact)
+        if floor is not None and fact["strength"] in PRESCRIPTIVE and fact["stage"] in _STAGE:
+            candidates.setdefault(floor[0], []).append((fact, V2_KIND_FOLD_QUALIFIER, floor[1]))
+            continue
         key = (fact["subject"], fact["relation"], fact.get("unit"))
         target = FOLDABLE.get(key)
         foldable = (
             target is not None
             and fact["strength"] in PRESCRIPTIVE
+            and (fact["subject"] != "font_family" or fact["strength"] in FONT_FAMILY_FOLD_STRENGTHS)
             and _unconditional(fact)
             and fact["stage"] in _STAGE
             and (
@@ -163,7 +211,7 @@ def fold(bundle: dict) -> dict:
             )
         )
         if foldable and target is not None:
-            candidates.setdefault(target[0], []).append((fact, target[1]))
+            candidates.setdefault(target[0], []).append((fact, target[1], fact["value"]))
             continue
         if _confirmable(fact):
             confirm.append(_confirm_item(bundle, fact))
@@ -171,14 +219,19 @@ def fold(bundle: dict) -> dict:
     sources: dict[str, dict] = {}
     for path in sorted(candidates):
         items = candidates[path]
-        values = {repr(f["value"]) for f, _ in items}
+        values = {repr(value) for _, _, value in items}
         if len(values) > 1:
             # 同一项两个不同的无条件值：不猜，全交给人确认（数值型与名单型——字体——都进；形状进不了清单的才丢）
-            for fact, _ in items:
-                if _listable(fact) or _number(fact["value"]):
+            for fact, _, value in items:
+                if fact["relation"] == "interval":
+                    # 区间的下界按窄规矩算下限：确认行也只露这个数（比较写成 gte），引文照旧逐字
+                    confirm.append(_confirm_item(bundle, fact, lower_bound=value))
+                elif _listable(fact) or _number(fact["value"]):
                     confirm.append(_confirm_item(bundle, fact))
             continue
-        fact, qualifier = items[0]
-        rules[path] = _rule(fact, qualifier)
+        fact, qualifier, value = items[0]
+        # `fact_id` 挂在**规则**上：同一来源 + origin 下的多条事实（如分辨率与线宽）共用一个来源条目，
+        # 挂在来源上会被后一条覆盖（Codex #2331）。期刊线索（ADR 0213）用 `v2:<fact id>` 指认是哪条事实
+        rules[path] = {**_rule(fact, qualifier, value), "fact_id": fact["id"]}
         sources[_source_id(fact)] = _source(bundle, fact)
     return {"rules": rules, "sources": sources, "confirm": confirm}

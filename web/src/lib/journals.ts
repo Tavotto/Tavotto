@@ -79,6 +79,9 @@ export const SEVERITY_BUMP: Record<string, string> = {
   absolute_min_font_size_pt: 'font-below-absolute-floor',
   max_font_size_pt: 'font-too-large',
   min_raster_dpi: 'raster-dpi',
+  min_raster_dpi_line_art: 'raster-dpi',
+  min_raster_dpi_photo: 'raster-dpi',
+  min_raster_dpi_combination: 'raster-dpi',
   min_line_width_pt: 'line-width-below-min',
   line_widths_pt: 'line-width-off-preset',
   'font_family.latin_accepted': 'font-family-substituted',
@@ -124,6 +127,9 @@ export const QUALIFIER_DIRECTION: Record<string, string> = {
   min_effective_font_size_pt: 'min',
   absolute_min_font_size_pt: 'min',
   min_raster_dpi: 'min',
+  min_raster_dpi_line_art: 'min',
+  min_raster_dpi_photo: 'min',
+  min_raster_dpi_combination: 'min',
   min_line_width_pt: 'min',
   'legend_policy.min_font_size_pt': 'min',
   max_font_size_pt: 'max',
@@ -205,6 +211,8 @@ export interface JournalSource {
 }
 
 export interface JournalRule {
+  /** v2 折叠规则才有：bundle 里那条事实的 id（期刊线索发 `v2:<fact_id>`，ADR 0213）。挂在规则上，不挂在共用的来源上 */
+  fact_id?: string
   value?: unknown
   value_alt?: unknown
   src: string
@@ -282,6 +290,8 @@ export interface JournalFieldSource {
   page: number | null
   retrieved: string
   archive_url: string
+  /** v2 折叠来源的事实 id；v1 没有 */
+  fact_id?: string
   /** 期刊改写了出版社的值时，出版社原条目；否则 null */
   overrides: Omit<JournalFieldSource, 'overrides'> | null
   /** v2 叠加时由这一项抬出来的检查项严重级别（用户没显式写过才抬）；去掉这一项时据此把抬的那一档撤掉 */
@@ -759,6 +769,7 @@ function fieldSource(eff: EffectiveRule, path: string): Omit<JournalFieldSource,
     archive_url: src.archive_url ?? '',
   }
   if (rule.strength !== undefined) item.strength = rule.strength // 缺省不写：形状与旧绑定一致
+  if (rule.fact_id !== undefined) item.fact_id = rule.fact_id
   return item
 }
 

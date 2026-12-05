@@ -25,7 +25,7 @@ import type { ArtifactManifestSummary } from '@/lib/api'
 import { inspectionRollup, noticeTone } from '@/lib/artifactInspection'
 import { cn } from '@/lib/utils'
 import { useDocumentStore } from '@/store/documentStore'
-import { usePanelRender } from '@/store/renderStore'
+import { matchesRequestIdentity, usePanelRender } from '@/store/renderStore'
 import { useUiStore } from '@/store/uiStore'
 import type { PanelObject } from '@/types/document'
 import type { AppsBridge } from './appsBridge'
@@ -74,9 +74,8 @@ export function McpApp({
   const render = usePanelRender(panel)
   const rendering = render?.status === 'rendering'
   const renderError = render?.status === 'error' ? render.error : null
-  // 「有改动还没画上」：文档里的 overrides 与最近画成功的那一版不一致
-  const pending =
-    !!panel && JSON.stringify(panel.overrides) !== (render?.lastPatches ?? '[]')
+  // 「有改动还没画上」按完整请求身份比（chart / chartSource / figureOrigin / renderProfile 都参与）
+  const pending = !!panel && !matchesRequestIdentity(panel, render?.lastPatches)
 
   const [preflight, setPreflight] = useState<PreflightPayload | null>(open.preflight ?? null)
   const [preflightStale, setPreflightStale] = useState(false)
@@ -344,7 +343,14 @@ export function PreflightPill({
           ? mc('pillStale')
           : clean
             ? mc('pillClean')
-            : mc('pillCounts', { errors: err, warnings: warn, notVerifiable: nv })}
+            : // 只写不为 0 的几项（2026-11-25 用户选的）：「0 项要改 · 1 项需留意」里的 0 是噪音
+              [
+                err ? mc('pillError', { count: err }) : null,
+                warn ? mc('pillWarn', { count: warn }) : null,
+                nv ? mc('pillNotVerifiable', { count: nv }) : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
       </StatusPill>
     </Button>
   )

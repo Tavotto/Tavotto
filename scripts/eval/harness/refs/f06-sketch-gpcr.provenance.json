@@ -1,0 +1,17 @@
+{
+ "id": "f06-sketch-gpcr",
+ "file": "f06-sketch-gpcr.png",
+ "sha256": "8867c53bc789d8ba83c2771cd0e51409ea88b87a871bd43a908e176bcddef396",
+ "style": "foreign",
+ "style_note": "手绘线稿风，受体画成一排竖椭圆，G 蛋白是三个小椭圆",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（手写 SVG，不用内置图元）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_foreign_svgs.py + hx_build_refs.py",
+ "generator_inputs": {
+  "svg_sha256": "2496048be88128aaf8aab1a3acae31e4bdbca4d790a7f4c61d7fca1c12bac35c",
+  "renderer": "rsvg-convert -w 1000（开发机工具；字体用系统中文字体，字节不保证跨机器一致）"
+ },
+ "notes": "PNG 是 foreign/<id>.svg 的光栅化；SVG 入库。"
+}

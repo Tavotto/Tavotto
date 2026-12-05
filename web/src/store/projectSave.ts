@@ -12,14 +12,16 @@
  * 把用户带到另存为那一屏的同一个冲突岔口，不静默覆盖。
  */
 import { msg } from '@/i18n'
+import { mergeAgentAdditions, mergeableAgentAdditions } from '@/lib/agentMerge'
 import { ApiError, REVISION_ABSENT, backendErrorText, saveLayout, type DiskDocumentSummary } from '@/lib/api'
 import { rememberLayoutRevision } from '@/lib/layoutRevision'
 import { readProjectFile } from '@/lib/projectFile'
 import {
   activeProjectFile,
+  prepareProjectFileSave, projectFileSaveOptions, acceptProjectFileSave, cancelProjectFileSave,
   captureFigureSnapshotSave,
   getWindowHold,
-  mergeSavedFigureSnapshots,
+  mergeSavedDocumentSources,
   projectFileSnapshot,
   setProjectFile,
   useDocumentStore,
@@ -85,30 +87,61 @@ export function writeBoundProjectFile(ctx: SaveContext): Promise<boolean> {
   return entry.promise
 }
 
-async function writeOnce(ctx: SaveContext): Promise<boolean> {
+/** 文档连续 `quietMs` 没有变化（或到 `maxMs` 为止）才返回：给挂载后的排版测量留出时间 */
+function documentQuiet(quietMs = 150, maxMs = 2000): Promise<void> {
+  return new Promise((resolve) => {
+    const start = performance.now()
+    let last = useDocumentStore.getState().doc
+    let since = performance.now()
+    const tick = () => {
+      const now = performance.now()
+      const doc = useDocumentStore.getState().doc
+      if (doc !== last) {
+        last = doc
+        since = now
+      }
+      if (now - since >= quietMs || now - start >= maxMs) resolve()
+      else setTimeout(tick, 30)
+    }
+    requestAnimationFrame(() => requestAnimationFrame(tick))
+  })
+}
+
+async function writeOnce(ctx: SaveContext, agentMerged = false): Promise<boolean> {
   // 硬闸：只读窗口（ADR 0181）绝不写项目文件——入口（`runManualSave`）已经把保存记住了，这里兜住绕过入口的调用
   if (getWindowHold()) {
     useUiStore.getState().setStatus(msg('docWindow.choose', undefined, 'workspace'), 'info')
     return false
   }
   // 轮到时已经切走了：不把此刻开着的那份写进按 ⌘S 时那份的文件——但要说出来
-  const binding = stillCurrent(ctx) ? activeProjectFile() : null
+  let binding = stillCurrent(ctx) ? activeProjectFile() : null
   if (!binding) {
     reportSaveSkipped(ctx)
     return false
   }
-  // 现读：排队期间前一次写成推进了修订号（同一个上下文 = 同一个文件）
   const ui = useUiStore.getState()
   const edited = projectFileSnapshot()
-  const pd = useDocumentStore.getState().buildProject()
-  const snapshots = captureFigureSnapshotSave(pd, ctx.pj)
-  // 写出去的就是这一份：「保存」点拍它（排队期间又改过的话，入口那份已经不是写出去的内容）
-  const moment = captureMoment()
+  let intent: Awaited<ReturnType<typeof prepareProjectFileSave>> = null
   try {
+    intent = await prepareProjectFileSave(binding.name)
+    if (!stillCurrent(ctx)) { await cancelProjectFileSave(intent); reportSaveSkipped(ctx); return false }
+    // **现读**绑定：`prepareProjectFileSave` 先冲刷工作副本，而那一笔写成之后会把绑定推进到
+    // 新的修订号（回执 `project_file` / 自动保存写进项目都会推）。拿冲刷之前读到的那一版当基线，
+    // 就是拿旧值去撞自己刚写下的那份：必然 409，而磁盘上那份确实是「我们刚写的那一版」——
+    // 合并判据又因为基线之后不止 Agent 写过而放弃合并，于是堂堂正正弹冲突框（2026-12-01 CI：
+    // agent-merge 196/238 两条）。注释说的「现读」到这里才真的成立。
+    const fresh = stillCurrent(ctx) ? activeProjectFile() : null
+    if (!fresh) { await cancelProjectFileSave(intent); reportSaveSkipped(ctx); return false }
+    binding = fresh
+    const pd = useDocumentStore.getState().buildProject()
+    const snapshots = captureFigureSnapshotSave(pd, ctx.pj)
+    // 写出去的就是这一份：「保存」点拍它（排队期间又改过的话，入口那份已经不是写出去的内容）
+    const moment = captureMoment()
     const res = await saveLayout(binding.name, pd, binding.revision ?? REVISION_ABSENT, {
-      target: 'project',
+      target: 'project', pj: ctx.pj, ...projectFileSaveOptions(intent),
     })
-    mergeSavedFigureSnapshots(snapshots, res.figure_snapshots)
+    acceptProjectFileSave(intent, res.project_file, res.revision)
+    mergeSavedDocumentSources(snapshots, res)
     // 写成了：立刻说「排版写成了」，时间线打「保存」点（ADR 0101 §7）——在后面任何一步之前，
     // 与它们的成败无关；点拍的是写出去的那一份（`moment`），不管此刻开着的是谁
     emitLayoutSaved('project_file', { moment })
@@ -119,19 +152,32 @@ async function writeOnce(ctx: SaveContext): Promise<boolean> {
     // 写的途中这份排版被另存为改绑到了别的文件：新绑定是用户更晚的决定，这次的回执
     // 只属于旧文件——整份写回去的话，之后的 ⌘S 会静默地又写回旧文件（#674 评审 P2）
     const now = readProjectFile(ctx.documentId)
-    if (now && now.projectId === ctx.pj && now.file === binding.file) {
+    if (!intent && now && now.projectId === ctx.pj && now.file === binding.file) {
       // 写的途中又改过：项目里这份已经落后了，圆点不能灭
       setProjectFile({ ...now, name, file, revision: res.revision, dirty: edited() }, ctx.documentId)
     }
     ui.setStatus(msg('save.doneProject', { file }, 'workspace'), 'done')
     return true
   } catch (e) {
+    await cancelProjectFileSave(intent)
     const revision =
       e instanceof ApiError && e.status === 409 && e.body.code === 'external_change'
         ? e.body.revision
         : null
     // 冲突岔口只在入口那一刻的上下文还开着时打开：切走之后再弹，「仍然覆盖」会带着此刻的
     // pj 把 A 的 409 hash 发到 B 的同名文件上
+    // 磁盘那份只比我多了 Agent 加的标注（ADR 0208 §五，判据在后端）：没有要用户裁决的事——并进来、接着把这次保存做完，
+    // 不弹对话框（维护者 2026-11-25：「有标注然后保存到文件是很自然的逻辑」）。只试一次：并完再撞上冲突就是别处也改过了
+    if (typeof revision === 'string' && stillCurrent(ctx) && !agentMerged) {
+      const m = await mergeableAgentAdditions()
+      if (m && m.revision === revision && stillCurrent(ctx) && mergeAgentAdditions(m)) {
+        // 等文档安静下来再写：并进来的文字框挂载后要按真实排版量一次高度（`TextView`；字体加载慢的机器上不止两帧），
+        // 那一笔要赶上这次保存，否则刚写完圆点又亮（Linux CI 实测）
+        await documentQuiet()
+        if (stillCurrent(ctx)) return writeOnce(ctx, true)
+        return false
+      }
+    }
     if (typeof revision === 'string' && stillCurrent(ctx)) {
       ui.setStatus(msg('save.projectConflict', { file: binding.file }, 'workspace'), 'error')
       ui.setLayoutOpen(true, 'saveToProject', {

@@ -10,6 +10,7 @@ import { Sep } from './context-bar/shared'
 import { untruncatedLabel } from '@/components/inspector/identityCrumbs'
 import { engineLabel, roleName } from '@/components/inspector/roles/registry'
 import { reasonText, statusLabel } from '@/lib/readinessText'
+import { useCanEditPanel } from '@/lib/panelEditability'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
@@ -18,6 +19,7 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { isRightOverlay, useUiStore } from '@/store/uiStore'
 import { useWorkspaceStore } from '@/store/workspace'
 import { useIsolationStore, validPath } from '@/store/isolationStore'
+import { groupNameOf } from '@/lib/groupTree'
 import { exitAllGroups } from '@/store/groupActions'
 import type { PanelObject } from '@/types/document'
 
@@ -66,17 +68,19 @@ export function WorkspaceContextBar() {
   const isoPath = useIsolationStore((s) => s.path)
   const objects = useDocumentStore((s) => s.doc.objects)
   const isolating = !editingHere && validPath(isoPath, objects).length > 0
+  // 组有名字就写名字（没有照旧「组内编辑」）
+  const isoName = isolating ? groupNameOf(objects, validPath(isoPath, objects).at(-1)!) : ''
+  const editable = useCanEditPanel(panel)
   if (dataDraftActive) return null
   if (!panel && !isolating) return null
 
   const name = panel ? (panel.name ?? panel.fileId) : null
-  const editable = !!panel?.script
   const gid = editingHere ? selectedGids.at(-1) : undefined
   const element = gid ? manifest?.elements.find((e) => e.gid === gid) : undefined
   // 图内编辑里没选元素时，当前对象就是「整张图」（右栏头部也这么写）：面包屑
   // 只剩图名的话，「现在改的是图内还是排版」这一层就没了（2026-09-13 审计 B43）
   const objectCrumb = isolating
-    ? t('isolation.label')
+    ? isoName || t('isolation.label')
     : !editingHere
     ? null
     : selectedGids.length > 1

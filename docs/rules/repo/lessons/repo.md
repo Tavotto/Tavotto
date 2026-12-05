@@ -181,9 +181,9 @@
 ### L-146 跨仓库多行命令先设失败即停，写入前核工作树与远端身份
 - 类: 别这样
 - 触发: *
-- Seen: 2026-11-06
-- 为什么: 临时克隆消失后 cd 失败，后续分号后的 git 命令仍在主工作区切分支、提交探针，险些推到产品仓库；前面的 && 没罩住整段。多行脚本先 set -euo pipefail，或让整段受 cd 成功保护；任何改写与推送前核 git rev-parse --show-toplevel 和 git remote get-url origin。
-- 证据: （会话记录，无编号）
+- Seen: 2026-11-06, 2026-12-02
+- 为什么: 临时克隆消失后 cd 失败，后续分号后的 git 命令仍在主工作区切分支、提交探针，险些推到产品仓库；前面的 && 没罩住整段。多行脚本先 set -euo pipefail，或让整段受 cd 成功保护；任何改写与推送前核 git rev-parse --show-toplevel 和 git remote get-url origin。12-02 第一行 fetch 撞锁失败、建 worktree 被短路，后几行的 git add -A 照样在主工作区跑，把四千多个未跟踪文件提交到本地 main；提交只 add 具名文件。
+- 证据: （会话记录，无编号）, #2511
 
 ### L-162 解析跨平台输入的 golden 向量按平台分段，每个平台至少一条它特有的写法
 - 类: 别这样
@@ -194,12 +194,7 @@
 
 ### L-165 新写一条做同一件事的路径，先把旧路径已有的防护列出来逐条搬过去 → docs/rules/repo/predicate-subject.md
 
-### L-167 新解析器或转换器：认得的输入要么兑现、要么报 issue，不许静默丢
-- 类: 别这样
-- 触发: src/tavotto/svg*, src/tavotto/engine/chart*, src/tavotto/chartbundle.py, tests/support/svg_corpus/, web/src/lib/pathfinder.ts
-- Seen: 2026-11-16, 2026-11-18
-- 为什么: SVG 场景转换器认得嵌套 clip-path 与 textLength，转换时却当没写，画出来不裁、字宽不对（#1879）；粘贴表格分词滤掉空串，`1,,3` 的空格悄悄消失，重名表头后者覆盖前者且 issues 为空，TS 镜像校验只查样式键不查值（#1880）。两个 PR 评审共 7 条 P1。每个认得的属性或格式写一条「兑现」或「报 issue」的用例；镜像校验与权威实现共用一份含拒绝样例的向量。11-18 偏移路径只把坐标交给内核，复合路径的 evenodd 填充规则丢了，洞被填上，评审报 P1（#2031）。
-- 证据: #1879, #1880, #2031
+### L-167 新解析器或转换器：认得的输入要么兑现、要么报 issue，不许静默丢 → docs/rules/repo/local-verification.md
 
 ### L-169 测试替身与真实类同形：用真类构造或 spec_set 真类，属性别写成方法
 - 类: 别这样
@@ -208,16 +203,13 @@
 - 为什么: 诊断包采集把只读属性当方法调，唯一覆盖它的用例用了手写替身、也写成方法，于是一直绿；这条分支在真实会话上从没跑通过，直到一份用户反馈的包里该项只剩 TypeError。评审看 diff 只看到「调用了一个存在的名字」。替身用 create_autospec / spec_set= 真类，或直接构造真类；前端替身同理按真实类型声明。
 - 证据: #2017
 
-### L-176 拦不可信代码或藏秘密的闸，被找到第一种绕过就换成默认拒绝，别再补一种写法
-- 类: 别这样
-- 触发: src/tavotto/engine/fixtools/, src/tavotto/engine/agent_runner/redact.py, src/tavotto/engine/fixsession.py, src/tavotto/engine/diagdetail.py
-- Seen: 2026-11-21
-- 为什么: 小实验的进程内守卫先按前缀、再按精确匹配、再按规范化路径剔除 sys.path，四轮评审报 6 条 P1，最后改成启动时根本不让解释器看到 PYTHONPATH 才收敛（#2064）；本机记住修好的做法的凭据脱敏用正则、AST、凭据名黑名单、挑值去抹换了五种做法，轮轮被找到新漏法，换成正文不存、环境变量按白名单记值、碰过凭据整条不记才收敛（#2100）。写法永远认不完：默认不放、白名单放行、可疑整条丢，判不了按碰过算。
-- 证据: #2064, #2100
+### L-176 拦不可信输入、代码或藏秘密的闸，被找到第一种绕过就换成默认拒绝，别再补一种写法 → docs/rules/repo/third-path-review.md
 
-### L-177 并发与进度用例用栅栏或事件摆出时序，别断言墙钟上限或靠后台线程采样
+### L-177 并发与进度用例用栅栏或事件摆出时序，别断言墙钟上限或靠后台线程采样 → docs/rules/ci/gate-discipline.md
+
+### L-185 遍历目录改权限或删除前先跳过符号链接，只补缺的位，不整体设 mode
 - 类: 别这样
-- 触发: tests/test_probe_concurrency.py, tests/test_ai_data_progress.py
-- Seen: 2026-11-21, 2026-11-22
-- 为什么: 「两个探测并发跑完 < 单次 × 1.7」在负载高的 3.10 分片上量到 2 倍，把无关的 #2079 踢出队列；大表提交的进度用例靠后台线程轮询，没采到 render 阶段就判红，又在 macOS 分片踢了无关的 #2096。每次白烧一轮合并组。顺序用 Barrier / Event 或假时钟钉，采样断言改成读服务端记下的阶段序列；测某一道限额时把别的限额调开，别靠机器快慢。
-- 证据: #2079, #2096
+- 触发: scripts/eval/fix_compat/harness.py, scripts/eval/agent_journal/harness.py, tests/test_fix_compat_materialize.py
+- Seen: 2026-12-02
+- 为什么: 评测清理函数删目录前对每个 is_file() 做 chmod(0o644)；两者都跟着链接走，被测项目里模型建的 venv 链接指向评测机共用的解释器与 CLI，清理一轮就把它们改成不可执行，评测随之成片报环境错。先 is_symlink() 跳过，用 mode | S_IWUSR；用例摆一条指向外部 755 文件的链接，清理后外部文件仍是 755。
+- 证据: #2508

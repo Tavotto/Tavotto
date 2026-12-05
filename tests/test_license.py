@@ -55,6 +55,7 @@ class FakeServer:
         self.features = ["review-plus"]
         self.exp = int(now()) + 30 * 86400
         self.offline_days = 14
+        self.extra: dict = {}  # 额外的令牌键（创始标记等）
 
     @property
     def pubkey_b64(self) -> str:
@@ -72,6 +73,7 @@ class FakeServer:
             "refresh_after": iat + 86400,
             "offline_until": min(self.exp, iat + self.offline_days * 86400),
             "email_hint": "m***@gmail.com",
+            **self.extra,
             **over,
         }
         raw = json.dumps(payload, separators=(",", ":")).encode()
@@ -323,8 +325,14 @@ def test_builtin_public_keys_take_precedence_over_the_test_key(server, monkeypat
     assert lic.has("review-plus") is True
 
 
-def test_production_public_keys_start_empty():
-    assert lic.PUBLIC_KEYS == {}  # 正式签名密钥还没有；加了要同步 ADR / 发版
+def test_production_public_keys_are_pinned():
+    # 只有正式 kid；测试密钥的公钥绝不进这张表（ADR 0193 §七）。换 / 加 kid 要同步 ADR 与发版
+    assert set(lic.PUBLIC_KEYS) == {"live-2026-11"}
+    assert all(len(v) == 32 for v in lic.PUBLIC_KEYS.values())
+    assert (
+        lic.PUBLIC_KEYS["live-2026-11"].hex()
+        == "c4e27e8827e05bd65a60243f3e176dfa93fe923ff8ee91d7b8937be1e8857056"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +366,8 @@ def test_hard_off_and_not_live_mean_zero_network_and_disabled(server, monkeypatc
 
     monkeypatch.delenv(lic.ENV_HARD_OFF)
     monkeypatch.delenv(lic.ENV_ENDPOINT)
-    assert lic.PRODUCTION_LIVE is False
+    # 上线开关关着（关回去的那条路）：没设端点 = 入口不出现、零网络
+    monkeypatch.setattr(lic, "PRODUCTION_LIVE", False)
     assert lic.enabled() is False and lic.status() == {"enabled": False}
     assert lic.has("review-plus") is False
     with pytest.raises(lic.LicenseError):
@@ -390,7 +399,8 @@ def test_noncompliant_endpoint_disables_without_falling_back(server, monkeypatch
 def test_live_flag_with_builtin_endpoint(monkeypatch):
     monkeypatch.delenv(lic.ENV_ENDPOINT, raising=False)
     monkeypatch.delenv(lic.ENV_HARD_OFF, raising=False)
-    assert lic.resolve_target() is None  # PRODUCTION_LIVE = False
+    monkeypatch.setattr(lic, "PRODUCTION_LIVE", False)
+    assert lic.resolve_target() is None
     monkeypatch.setattr(lic, "PRODUCTION_LIVE", True)
     t = lic.resolve_target()
     assert t is not None and t.host == "license.tavotto.cn" and t.base == ENDPOINT
@@ -678,14 +688,41 @@ def test_checkout_url_must_be_a_stripe_https_page(server, url):
     assert e.value.code == "server"
 
 
+def test_checkout_url_with_stripe_fragment_is_accepted(server):
+    """Stripe 真实的 Checkout 地址末尾带 `#fid…` 片段（2026-11-23 测试环境实测）；拒了它，应用里的购买 / 续费就全坏。"""
+    url = "https://checkout.stripe.com/c/pay/cs_test_a1B2#fidkdWxOYHwnPyd1blpxYHZxWjA0"
+    server.script = [(200, {"url": url})]
+    assert lic.checkout("pro") == {"ok": True, "url": url}
+
+
 def test_failure_codes_are_the_adr_closed_set():
     assert set(lic.FAILURES) == {
-        "invalid_code", "device_limit", "revoked", "expired", "price_unavailable",
+        "invalid_code", "device_limit", "device_cooldown", "revoked", "expired", "price_unavailable",
         "rate_limited", "network", "server", "client_error",
     }  # fmt: skip
     assert set(lic.HTTP_STATUS) == set(lic.FAILURES)
-    assert lic.OPS == {"activate", "refresh", "release", "renew", "ai_task"}
-    assert lic.FEATURES == {"hosted-ai", "review-plus", "quick-layout"}  # quick-layout：ADR 0199
+    assert lic.OPS == {
+        "activate",
+        "refresh",
+        "release",
+        "renew",
+        "pro_manifest",  # ADR 0198 §五
+        "me",
+        "ai_usage",  # Pro 页的两个只读接口
+        "review_pass",  # 外部审阅加量凭证（ADR 0187 修订 2026-12-03）
+        "ai_task",  # 内置 AI 网关开任务（ADR 0200 §四之一 A1）
+    }
+    assert (
+        lic.FEATURES
+        == {
+            "hosted-ai",
+            "review-plus",
+            "quick-layout",
+            "change-plan-rerun",
+            "submission-pack",
+            "mechanism-diagram",
+        }
+    )  # quick-layout：ADR 0199；change-plan-rerun：ADR 0206 §五；submission-pack：ADR 0216 §七；mechanism-diagram：ADR 0220
 
 
 def test_background_refresh_thread_is_a_noop_when_disabled(monkeypatch):
@@ -809,3 +846,522 @@ def test_route_failures_use_the_closed_codes(client, server):
     assert res.status_code == 400 and res.get_json()["error"] == "invalid_code"
     res = client.post("/api/license/checkout", json={})
     assert res.get_json()["error"] == "client_error"
+
+
+# ---------------------------------------------------------------------------
+# 创始会员标记（founding_no / founding_since）
+# ---------------------------------------------------------------------------
+FOUNDING = {"founding_no": 37, "founding_since": 1_763_000_000}
+
+
+def test_status_has_no_founding_for_a_regular_license(server):
+    activated(server)
+    assert "founding" not in lic.status()
+
+
+def test_status_carries_founding_when_the_signed_token_has_it(server, clock):
+    server.exp = 1_798_113_375  # The ordinary expiration also contains the digits 37.
+    clock["now"] = server.exp - 30 * 86400
+    activated(server)
+    regular = lic.status()
+    assert regular["state"] == "active"
+    assert regular["exp"] == server.exp
+
+    server.extra = dict(FOUNDING)
+    activated(server)
+    assert lic.status() == {**regular, "founding": {"no": 37, "since": 1_763_000_000, "name": ""}}
+
+
+def test_founding_survives_expiry_and_lapse_but_not_revocation(server, clock):
+    server.extra = dict(FOUNDING)
+    activated(server)
+    clock["now"] += 14 * 86400 + 5  # lapsed
+    st = lic.status()
+    assert st["state"] == "lapsed" and st["founding"]["no"] == 37
+    clock["now"] = server.exp + 5
+    st = lic.status()
+    assert st["state"] == "expired" and st["founding"]["no"] == 37
+    # 服务端判吊销：标记不给
+    rec = json.loads(lic._token_path().read_text())
+    rec["state"] = "revoked"
+    lic._token_path().write_text(json.dumps(rec))
+    st = lic.status()
+    assert st["state"] == "revoked" and "founding" not in st
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"founding_no": 0, "founding_since": 1_763_000_000},
+        {"founding_no": 1000, "founding_since": 1_763_000_000},
+        {"founding_no": -3, "founding_since": 1_763_000_000},
+        {"founding_no": True, "founding_since": 1_763_000_000},
+        {"founding_no": 5.0, "founding_since": 1_763_000_000},
+        {"founding_no": "5", "founding_since": 1_763_000_000},
+        {"founding_no": 5, "founding_since": 0},
+        {"founding_no": 5, "founding_since": -1},
+        {"founding_no": 5, "founding_since": True},
+        {"founding_no": 5, "founding_since": "1763000000"},
+        {"founding_no": 5},
+        {"founding_since": 1_763_000_000},
+    ],
+)
+def test_malformed_founding_is_treated_as_absent_and_never_raises(server, extra):
+    server.extra = extra
+    activated(server)
+    st = lic.status()
+    assert "founding" not in st
+    assert st["state"] == "active" and st["licensed"] is True  # 授权本身不受影响
+
+
+def test_founding_bounds_are_inclusive(server):
+    for no in (1, 999):
+        server.extra = {"founding_no": no, "founding_since": 1}
+        lic.activate(CODE)
+        assert lic.status()["founding"] == {"no": no, "since": 1, "name": ""}
+
+
+def test_unsigned_founding_cannot_be_forged_by_editing_the_token(server):
+    activated(server)
+
+    def tamper(env):
+        raw = json.loads(base64.b64decode(env["payload"]))
+        raw.update(FOUNDING)
+        env["payload"] = _b64(json.dumps(raw, separators=(",", ":")).encode())
+
+    _rewrite(tamper)
+    assert "founding" not in lic.status()
+
+
+# ---------------------------------------------------------------------------
+# 铭牌刻字：只存本机，不联网，不进令牌 / 诊断包
+# ---------------------------------------------------------------------------
+def test_plate_name_roundtrip_is_local_only_and_in_the_license_dir(server):
+    server.extra = dict(FOUNDING)
+    activated(server)
+    assert lic.status()["founding"]["name"] == ""
+    n = len(server.calls)
+    out = lic.set_plate_name("  林小雨  ")
+    assert out["founding"]["name"] == "林小雨" and lic.plate_name() == "林小雨"
+    assert len(server.calls) == n  # 零网络
+    p = lic._plate_path()
+    assert p.parent == lic._token_path().parent and p.parent.name == "license"
+    if os.name != "nt":
+        assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    # 令牌文件里没有名字
+    assert "林小雨" not in lic._token_path().read_text(encoding="utf-8")
+    lic.set_plate_name("")
+    assert not p.exists() and lic.status()["founding"]["name"] == ""
+
+
+def test_plate_name_is_cleaned_and_capped(server):
+    server.extra = dict(FOUNDING)
+    activated(server)
+    lic.set_plate_name("a\n\tb\x00c" + "x" * 100)
+    got = lic.plate_name()
+    assert len(got) == lic.PLATE_NAME_MAX
+    assert "\n" not in got and "\x00" not in got and "\t" not in got
+    with pytest.raises(lic.LicenseError) as e:
+        lic.set_plate_name(123)  # type: ignore[arg-type]
+    assert e.value.code == "client_error"
+
+
+def test_plate_name_survives_release_and_reactivation_and_junk_file_is_empty(server):
+    server.extra = dict(FOUNDING)
+    activated(server)
+    lic.set_plate_name("林小雨")
+    lic.release()
+    assert lic.plate_name() == "林小雨"
+    lic._plate_path().write_text("{not json", encoding="utf-8")
+    assert lic.plate_name() == ""
+    lic._plate_path().write_text(json.dumps({"name": ["x"]}), encoding="utf-8")
+    assert lic.plate_name() == ""
+
+
+def test_plate_name_is_not_in_status_for_non_founders_and_route_is_gated(
+    server, monkeypatch, client
+):
+    activated(server)
+    lic.set_plate_name("路人")
+    assert "founding" not in lic.status()
+    r = client.post("/api/license/plate-name", json={"name": "林小雨"})
+    assert r.status_code == 200 and r.get_json()["ok"] is True
+    monkeypatch.setenv(lic.ENV_HARD_OFF, "1")
+    assert client.post("/api/license/plate-name", json={"name": "x"}).status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Pro 页的两个只读接口：/v1/me（账户）与 /v1/ai/usage（内置 AI 用量）——失败一律静默降级
+# ---------------------------------------------------------------------------
+def _me(**over):
+    base = {
+        "state": "active",
+        "tier": "founding_year_cny",
+        "term_days": 365,
+        "paid_at": 1_795_000_000,
+        "exp": 1_826_536_000,
+        "devices": {"used": 1, "limit": 2},
+    }
+    return (200, {**base, **over})
+
+
+def test_account_maps_tier_and_signs_with_op_me(server):
+    activated(server)
+    server.script = [_me()]
+    out = lic.account()
+    assert out == {
+        "ok": True,
+        "tier": {"key": "year", "term_days": 365},
+        "devices": {"used": 1, "limit": 2},
+        "paid_at": 1_795_000_000,
+        "exp": 1_826_536_000,
+    }
+    path, body = server.calls[-1]
+    assert path == "/v1/me" and body["op"] == "me" and body["license_id"] == LID
+    nacl_signing.VerifyKey(base64.b64decode(body["device_pub"])).verify(
+        lic.signed_bytes(body), base64.b64decode(body["sig"])
+    )
+
+
+@pytest.mark.parametrize(
+    ("lookup", "key"),
+    [
+        ("year_usd", "year"),
+        ("founding_year_usd", "year"),
+        ("season_90_cny", "season"),
+        ("sprint_30_usd", "sprint"),
+        ("team_year_cny", "other"),
+        ("", "other"),
+    ],
+)
+def test_account_tier_keys(server, lookup, key):
+    activated(server)
+    server.script = [_me(tier=lookup)]
+    assert lic.account()["tier"]["key"] == key
+
+
+def test_account_without_a_token_is_silent_and_offline(server):
+    assert lic.account() == {"ok": False}
+    assert server.calls == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        err(403, "revoked"),
+        err(404, "invalid_code"),
+        err(500, "server"),
+        (200, {"state": "active"}),
+        _me(term_days=0),
+        _me(devices={"used": -1, "limit": 2}),
+        _me(devices="x"),
+        _me(exp="soon"),
+        _me(tier=7),
+        (200, ["not", "an", "object"]),
+    ],
+)
+def test_account_failures_degrade_silently(server, reply):
+    activated(server)
+    server.script = [reply]
+    assert lic.account() == {"ok": False}
+
+
+def test_account_network_error_is_silent(server):
+    activated(server)
+    server.script = [(diagsend._Failure("network"), None)]
+    assert lic.account() == {"ok": False}
+
+
+def test_account_revoked_marks_the_local_token(server):
+    activated(server)
+    server.script = [(200, {"state": "revoked"})]
+    assert lic.account() == {"ok": False}
+    assert lic.status()["state"] == "revoked" and lic.has("review-plus") is False
+
+
+def test_account_expired_license_still_reads(server, clock):
+    activated(server)
+    clock["now"] = server.exp + 5
+    server.script = [_me(state="expired")]
+    assert lic.account()["ok"] is True
+
+
+def test_read_endpoints_cache_for_a_minute(server, clock):
+    server.features = ["hosted-ai"]
+    activated(server)
+    server.script = [_me(), _me(exp=1)]
+    lic.account()
+    lic.account()
+    assert [p for p, _b in server.calls].count("/v1/me") == 1
+    clock["now"] += lic.READ_TTL_S + 1
+    assert lic.account()["exp"] == 1
+
+
+def test_ai_usage_is_used_ratio_rounded(server):
+    server.features = ["hosted-ai"]
+    activated(server)
+    server.script = [(200, {"remaining": 0.75})]
+    assert lic.ai_usage() == {"agent_used": 0.25}
+    path, body = server.calls[-1]
+    assert path == "/v1/ai/usage" and body["op"] == "ai_usage"
+
+
+@pytest.mark.parametrize(
+    ("reply", "want"),
+    [
+        ((200, {"remaining": 0}), 1.0),
+        ((200, {"remaining": 1}), 0.0),
+        ((200, {"remaining": 0.333}), 0.67),
+        ((200, {"remaining": 5}), 0.0),  # 越界先夹到 0–1
+        ((200, {"remaining": -1}), 1.0),
+        ((200, {"remaining": None}), None),
+        ((200, {"remaining": "x"}), None),
+        ((200, {"remaining": True}), None),
+        ((200, {}), None),
+        (err(403, "not_entitled"), None),
+        (err(500, "server"), None),
+    ],
+)
+def test_ai_usage_edge_values_and_failures(server, reply, want):
+    server.features = ["hosted-ai"]
+    activated(server)
+    server.script = [reply]
+    assert lic.ai_usage() == {"agent_used": want}
+
+
+def test_ai_usage_without_the_feature_or_token_is_offline(server):
+    assert lic.ai_usage() == {"agent_used": None}  # 没有令牌
+    activated(server)  # 令牌里只有 review-plus
+    assert lic.ai_usage() == {"agent_used": None}
+    assert server.calls == []
+
+
+def test_ai_usage_network_error_is_silent(server):
+    server.features = ["hosted-ai"]
+    activated(server)
+    server.script = [(diagsend._Failure("network"), None)]
+    assert lic.ai_usage() == {"agent_used": None}
+
+
+def test_pro_page_routes_are_gated_and_silent(server, client, monkeypatch):
+    server.features = ["hosted-ai"]
+    activated(server)
+    server.script = [_me(), (200, {"remaining": 0.5})]
+    r = client.get("/api/license/account")
+    assert r.status_code == 200 and r.get_json()["ok"] is True
+    r = client.get("/api/license/usage")
+    assert r.status_code == 200 and r.get_json() == {"agent_used": 0.5}
+    monkeypatch.setenv(lic.ENV_HARD_OFF, "1")
+    assert client.get("/api/license/account").status_code == 404
+    assert client.get("/api/license/usage").status_code == 404
+
+
+def test_pro_name_is_one_constant_on_both_sides():
+    """`engine/brand.py` 与 `web/src/lib/brand.ts` 的 `PRO_NAME` 是同一个名字（严格同源对，维护者 2026-11-24：中英文都叫 Pro）。"""
+    import re
+    from pathlib import Path
+
+    from tavotto.engine import brand as engine_brand
+
+    brand_ts = (Path(__file__).resolve().parent.parent / "web/src/lib/brand.ts").read_text(
+        encoding="utf-8"
+    )
+    (ts,) = re.findall(r"^export const PRO_NAME = '([^']+)'$", brand_ts, re.M)
+    assert engine_brand.PRO_NAME == ts == "Pro"
+
+
+# ---------------------------------------------------------------------------
+# 买断（ADR 0230 §四）：令牌可选字段 perpetual
+# ---------------------------------------------------------------------------
+LOCAL = ["change-plan-rerun", "quick-layout"]
+
+
+def _perpetual_server(server):
+    server.features = ["hosted-ai", *LOCAL]
+    server.extra = {
+        "perpetual": {"features": LOCAL, "maint_until": int(server.now()) + 365 * 86400}
+    }
+
+
+def test_perpetual_features_survive_exp_and_offline_grace(server, clock):
+    _perpetual_server(server)
+    activated(server)
+    clock["now"] = server.exp + 10 * 365 * 86400  # 在线期过后多年、常年断网
+    assert lic.has("quick-layout") is True
+    assert lic.has("hosted-ai") is False  # 在线服务照常到期
+    st = lic.status()
+    assert st["state"] == "perpetual" and st["licensed"] is True
+    assert st["features"] == LOCAL and st["perpetual"]["features"] == LOCAL
+
+
+def test_perpetual_during_the_online_year_is_merged_into_features(server):
+    _perpetual_server(server)
+    activated(server)
+    st = lic.status()
+    assert st["state"] == "active" and st["features"] == [
+        "change-plan-rerun",
+        "hosted-ai",
+        "quick-layout",
+    ]
+
+
+def test_perpetual_lapsed_offline_keeps_local_features(server, clock):
+    _perpetual_server(server)
+    activated(server)
+    clock["now"] += 14 * 86400 + 5  # 过了断网宽限、在线期内
+    assert lic.has("hosted-ai") is False
+    assert lic.has("quick-layout") is True
+    st = lic.status()
+    assert st["state"] == "lapsed" and st["licensed"] and "hosted-ai" not in st["features"]
+
+
+def test_perpetual_needs_this_device_and_not_revoked(server, clock):
+    _perpetual_server(server)
+    activated(server)
+    clock["now"] = server.exp + 5
+    lic._mark("expired")
+    assert lic.has("quick-layout") is True  # 服务端标的 expired 不挡买断
+    lic._mark("revoked")
+    assert lic.has("quick-layout") is False
+    assert "perpetual" not in lic.status()
+
+
+def test_perpetual_for_another_device_fails(server, clock):
+    _perpetual_server(server)
+    activated(server)
+
+    def other_device(env):
+        payload = json.loads(base64.b64decode(env["payload"]))
+        payload["device"] = "0" * 64
+        raw = json.dumps(payload, separators=(",", ":")).encode()
+        env["payload"] = _b64(raw)
+        env["sig"] = _b64(server.signing.sign(raw).signature)
+
+    _rewrite(other_device)
+    clock["now"] = server.exp + 5
+    assert lic.has("quick-layout") is False
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"features": "quick-layout", "maint_until": 1},
+        {"features": ["quick-layout"]},
+        ["quick-layout"],
+        {"features": ["time-travel"], "maint_until": 1},
+    ],
+)
+def test_malformed_perpetual_grants_nothing(server, clock, bad):
+    server.extra = {"perpetual": bad}
+    activated(server)
+    clock["now"] = server.exp + 5
+    assert lic.has("quick-layout") is False
+    assert lic.has("time-travel") is False
+
+
+def test_pass_without_perpetual_still_expires(server, clock):
+    # 反证：第二条路径只认 perpetual，通行证照旧在 exp 后置灰
+    server.features = LOCAL
+    activated(server)
+    clock["now"] = server.exp + 5
+    assert lic.has("quick-layout") is False
+    assert lic.status()["state"] == "expired"
+
+
+def test_activation_after_the_online_year_accepts_a_lifetime_token(server, clock):
+    # 在线期过后重装 / 换机：服务端签的令牌 exp 已过，但带 perpetual，要能落盘（Codex #2552 P1）
+    _perpetual_server(server)
+    server.exp = int(clock["now"]) - 10
+    lic.activate(CODE)
+    assert lic.has("quick-layout") is True
+    assert lic.has("hosted-ai") is False
+    assert lic.status()["state"] == "perpetual"
+
+
+def test_refresh_after_the_online_year_saves_the_lifetime_token(server, clock):
+    activated(server)  # 退款期内激活：令牌还不带 perpetual
+    clock["now"] = server.exp + 400 * 86400  # 断网到在线期与维护期都过了
+    assert lic.has("quick-layout") is False
+    _perpetual_server(server)
+    server.exp = int(clock["now"]) - 10
+    lic.refresh(force=True)
+    assert lic.has("quick-layout") is True
+
+
+def test_expired_token_without_perpetual_is_still_rejected(server, clock):
+    # 反证：放宽只为带 perpetual 的；过期的普通令牌照旧是 server、不落盘
+    server.exp = int(clock["now"]) - 10
+    with pytest.raises(lic.LicenseError) as e:
+        lic.activate(CODE)
+    assert e.value.code == "server"
+    assert not lic._token_path().exists()
+    server.extra = {"perpetual": {"features": [], "maint_until": 1}}
+    with pytest.raises(lic.LicenseError):
+        lic.activate(CODE)
+
+
+# ---------------------------------------------------------------------------
+# 外部审阅加量凭证（ADR 0187 修订 2026-12-03）：Pro 在线期内向授权服务换；其余一律 None、不报错
+# ---------------------------------------------------------------------------
+RPUB = "A" * 43
+
+
+def _pass_reply(exp: int):
+    inner = base64.b64encode(
+        json.dumps({"v": 1, "kind": "review_pass", "exp": exp}).encode()
+    ).decode()
+    return (200, {"pass": {"payload": inner, "sig": "c2ln", "kid": KID}})
+
+
+def test_review_pass_fetched_once_and_cached_until_near_expiry(server, clock):
+    activated(server)
+    server.script = [_pass_reply(int(clock["now"]) + 26 * 3600)]
+    h = lic.review_pass(RPUB)
+    env = json.loads(base64.urlsafe_b64decode(h + "=" * (-len(h) % 4)))
+    assert env["kid"] == KID and env["sig"] == "c2ln"
+    path, body = server.calls[-1]
+    assert path == "/v1/review/pass" and body["op"] == "review_pass"
+    assert body["review_pub"] == RPUB and body["license_id"] == LID
+    assert lic.review_pass(RPUB) == h
+    assert len(server.calls) == 1  # 第二次走缓存
+    clock["now"] += 25.5 * 3600  # 距到期不足 1 小时：换新的
+    server.script = [_pass_reply(int(clock["now"]) + 26 * 3600)]
+    lic.review_pass(RPUB)
+    assert len(server.calls) == 2
+
+
+@pytest.mark.parametrize("features", [["hosted-ai"], []])
+def test_review_pass_needs_review_plus(server, features):
+    server.features = features
+    activated(server)
+    assert lic.review_pass(RPUB) is None
+    assert server.calls == []
+
+
+def test_review_pass_none_after_online_year_and_without_token(server, clock):
+    assert lic.review_pass(RPUB) is None  # 没激活：零网络
+    activated(server)
+    clock["now"] = server.exp + 10
+    assert lic.review_pass(RPUB) is None
+    assert server.calls == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        err(403, "not_entitled"),
+        (200, {"pass": "x"}),
+        (200, {"pass": {"payload": "!!", "sig": "s", "kid": "k"}}),
+        (200, {"pass": {"payload": base64.b64encode(b"{}").decode(), "sig": "s", "kid": "k"}}),
+        diagsend._Failure("network"),
+    ],
+)
+def test_review_pass_failures_are_silent(server, reply):
+    activated(server)
+    server.script = [(reply, None) if isinstance(reply, Exception) else reply]
+    assert lic.review_pass(RPUB) is None
+
+
+def test_production_live_is_on_for_1_0():
+    """维护者 2026-11-30 同意随 1.0 打开（ADR 0193 §七 第 5 步）：正式安装用内置端点。关回去要单独一个 PR 改这条。"""
+    assert lic.PRODUCTION_LIVE is True

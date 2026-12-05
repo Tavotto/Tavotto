@@ -1,4 +1,10 @@
+import { PRODUCT_NAME } from './brand'
+import type { ChartSourceReceipt } from './chartSourceReceipts'
+import { figureSnapshotPreviewIdentity, sameFigureSnapshotReference } from './figureSnapshotPreview'
+import { figureOriginIdentity, sameFigureOrigin, validFigureOrigin, validFigureSnapshot } from './figureSnapshot'
+import type { ProjectFileAxis, ProjectFileEdit, ProjectFileRead, ProjectFileRecovery, ProjectFileReservation, ProjectFileResult, ProjectFileView } from './projectFileSession'
 import type { ReadGradient } from './gradient'
+import type { ProjectLayoutResult, ProjectWriteSpec } from './autosaveProject'
 import { classifyArtifactFailure } from '@/lib/artifactReason'
 import type { RenderPurpose } from '@/lib/renderPurpose'
 import { ArtifactValidationError, FIGSIZE_SOURCE_POLICY, verifiedSource, type ArtifactRequestFields } from '@/lib/artifactValidation'
@@ -7,13 +13,12 @@ import { formatMessage, i18n, literal, msg, t, type UiMessage } from '@/i18n'
 import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
-import type {
-  FigureDocument,
-  FigureSnapshot,
-  ProjectDocument,
-  SourceFont,
-} from '@/types/document'
+import type { FigureExecutionProof } from '@/lib/figureExecutionProof'
+import type { CanvasObject, ChartSourceRef, FigureDocument, FigureOrigin, FigureSnapshot, LayoutGroup, PanelChartState, PanelOverride, ProjectDocument, SourceFont, StyleTokens } from '@/types/document'
+import { SCHEMA_CURRENT } from '@/types/document'
+import type { PublicationProfile } from '@/lib/profile'
 import type { ManifestFrame } from '@/lib/figureFrame'
+import type { ComputedRenderFrame } from '@/lib/chartFrame'
 import type { IdentityRename } from '@/lib/overrideIdentity'
 import type { PreviewMetadata } from '@/lib/previewBudget'
 import type { ScriptArgsSchema } from '@/lib/scriptArgsForm'
@@ -34,6 +39,8 @@ export interface PanelInfo {
   native_h_mm: number
   px_w?: number
   px_h?: number
+  /** 位图「看起来」是哪类图（后端自动识别，只读事实，ADR 0227；判据未接，前端其余处不读）。矢量 / PDF 没有；位图缺席 = 后端还没算完，不是 unknown */
+  raster_kind?: { status: 'line_art' | 'photo' | 'combination' | 'unknown'; basis: 'auto'; version: number }
   mtime: number
   /** 有值 = 由 matplotlib 脚本产出，可参数化编辑 */
   script?: string
@@ -290,6 +297,15 @@ function artifactErrorMsg(err: unknown): UiMessage {
  * 用「这张图片」那一句——同一个码两句话，占位符各自对得上后端给的参数。
  */
 export function backendTextKey(code: string, params?: Record<string, unknown>): string {
+  if (code === 'module_blocked_by_os_policy') {
+    // Windows 的系统安全策略拦下了编译扩展（TVD-4H2M）：组策略与应用程序控制策略各一句，认得出模块名时点名（`_module`）
+    // 四个键都写成完整字面量：拼出来的键在源码里搜不到，死键扫描（tests/test_i18n_dead_keys.py）也认不出它有发射点
+    const named = typeof params?.module === 'string' && !!params.module
+    if (params?.policy === 'group_policy') {
+      return named ? 'backend.module_blocked_by_os_policy_group_module' : 'backend.module_blocked_by_os_policy_group'
+    }
+    return named ? 'backend.module_blocked_by_os_policy_module' : 'backend.module_blocked_by_os_policy'
+  }
   return code === 'image_format_mismatch' && typeof params?.file === 'string' && params.file
     ? 'backend.image_format_mismatch_file'
     : `backend.${code}`
@@ -382,8 +398,16 @@ export function armNoProjectRecovery(): void {
  * `stale_write`（自动保存的乐观并发）与 `file_locked`（写回撞上独占锁）各有
  * 各的处理，误伤它们等于把用户的改动扔了。
  */
-function noteProjectGone(status: number, body: Record<string, unknown>): void {
+function noteProjectGone(
+  status: number,
+  body: Record<string, unknown>,
+  /** 发出请求时的项目；缺省 = 当前项目。 */
+  pj: string | null = currentProjectId(),
+): void {
   if (status !== 409 || body?.code !== 'no_project') return
+  // 只有**当前项目**失效才把用户送回选择器：离开时的缩略图 / 别的项目的归档预览
+  // 迟到回来报 no_project，不该把已经切过去、活得好好的项目一起甩出画布。
+  if (pj !== currentProjectId()) return
   if (noProjectFired || !noProjectHandler) return
   noProjectFired = true
   try {
@@ -422,7 +446,7 @@ const errorBody = (res: Response): Promise<Record<string, unknown>> =>
  * `pj` 显式给出时用它，不用全局当前项目：见 `session.apiUrlFor` 的说明——
  * 排队稍后才发出的写入，属于**排队那一刻**的项目。`undefined` = 用全局的。
  */
-async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null): Promise<T> {
+async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null, recoverProject = true): Promise<T> {
   const res =
     pj === undefined
       ? await fetch(apiUrl(url), withProject(init))
@@ -436,7 +460,7 @@ async function jsonFetch<T>(url: string, init?: RequestInit, pj?: string | null)
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body)
+    if (recoverProject) noteProjectGone(res.status, body, pj)
     noteEngine500(res.status, body, init?.method, url)
     throw new ApiError(detail, res.status, body, res.headers?.get('X-Tavotto-Diagnostic-Ref') || null)
   }
@@ -448,6 +472,33 @@ export const fetchPanels = () => jsonFetch<PanelsResponse>('/api/panels')
 /** 磁盘素材文件 id → 注册表认的 stem（后端 `Registry.artifact_stem`，#1251）：权威值，清单里没有这个文件也答得出。 */
 export const fetchPanelStem = (id: string) =>
   jsonFetch<{ id: string; stem: string }>(`/api/panel-stem?id=${encodeURIComponent(id)}`)
+
+/**
+ * PDF 原件的字体事实（后端 `artifactinspect.original_font_facts`，ADR 0139 修订 2026-11-24 补充）：
+ * 只读文件、不执行脚本。`readable: false` = 读不出，不能据此说它有问题。
+ */
+export interface PanelFontFacts {
+  id: string
+  readable: boolean
+  /** 文字画成了 Type 3 字体（matplotlib 的默认 `pdf.fonttype=3`）：在别的软件里常常选不中、换不了字 */
+  type3: boolean
+  /** 有字形落到了占位字（LastResort / `.notdef`）：原件里那几个字是方框 */
+  missing_glyphs: boolean
+}
+
+export const fetchPanelFontFacts = (id: string, pj?: string | null) =>
+  jsonFetch<PanelFontFacts>(`/api/panel-font-facts?id=${encodeURIComponent(id)}`, undefined, pj)
+
+/** 精确磁盘 id 的只读事实；不授予执行、几何编辑或发布资格。 */
+export interface PanelSourceFacts {
+  id: string
+  stem: string
+  kind: PanelInfo['kind']
+  original_spec: AssetOriginalSpec
+}
+
+export const fetchPanelSourceFacts = (id: string, pj?: string | null) =>
+  jsonFetch<PanelSourceFacts>(`/api/panel-stem?id=${encodeURIComponent(id)}&original_spec=1`, undefined, pj)
 
 /**
  * 项目接入就绪度。**只读诊断**：后端不跑用户脚本、不 probe、不写盘、不发事件。
@@ -624,6 +675,8 @@ export interface ProjectStatus {
    * 「旧位置只读兼容」与「未打开项目退回数据目录」这两条分支。
    */
   document_dir?: string
+  /** 自动保存是否把工作副本写进项目（后端开关，ADR 0211 第二期）；缺 = 旧后端 / 关着 */
+  autosave_into_project?: boolean
   /** 打开动作附带：注册表是静态扫描草稿 / stem 归属冲突列表 */
   drafted?: boolean
   conflicts?: string[]
@@ -872,17 +925,17 @@ export const saveProjectAs = (parent: string, pj?: string | null) =>
  */
 const stamp = (mtime?: number) => (mtime ? `&m=${mtime}` : '')
 
-export const renderUrl = (id: string, bucket: number, mtime?: number) =>
-  apiUrl(`/api/render?id=${encodeURIComponent(id)}&w=${bucket}${stamp(mtime)}`)
+export const renderUrl = (id: string, bucket: number, mtime?: number, pj: string | null = currentProjectId()) =>
+  apiUrlFor(`/api/render?id=${encodeURIComponent(id)}&w=${bucket}${stamp(mtime)}`, pj)
 
-export const fileUrl = (id: string, mtime?: number) =>
-  apiUrl(`/api/file?id=${encodeURIComponent(id)}${stamp(mtime)}`)
+export const fileUrl = (id: string, mtime?: number, pj: string | null = currentProjectId()) =>
+  apiUrlFor(`/api/file?id=${encodeURIComponent(id)}${stamp(mtime)}`, pj)
 
 /** materialized cache 里的预览 SVG（runtime 面板重开时的首帧占位）。
  * `nonce` 是重跑后的换代计数（runtimeAssetStore.previewNonce）：同一 URL
  * 的 <img> 不会自己重取，重新运行刷新了 cache 之后靠它换 src。 */
-export const runtimePreviewUrl = (id: string, nonce?: number) =>
-  apiUrl(`/api/runtime/preview?id=${encodeURIComponent(id)}${nonce ? `&t=${nonce}` : ''}`)
+export const runtimePreviewUrl = (id: string, nonce?: number, pj: string | null = currentProjectId()) =>
+  apiUrlFor(`/api/runtime/preview?id=${encodeURIComponent(id)}${nonce ? `&t=${nonce}` : ''}`, pj)
 
 /**
  * **这个文档状态**的 runtime 预览（QA-WIN-21）。`runtimePreviewUrl` 给的是后端「最近一次渲染」的
@@ -895,13 +948,14 @@ export async function fetchRuntimePreviewForState(
   id: string,
   patches: unknown[],
   signal?: AbortSignal,
+  pj: string | null = currentProjectId(),
 ): Promise<{ blob: Blob; exact: boolean } | null> {
-  const res = await fetch(apiUrl('/api/runtime/preview'), withProject({
+  const res = await fetch(apiUrlFor('/api/runtime/preview', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id, patches }),
     signal,
-  }))
+  }, pj))
   if (res.status === 404) return null
   if (!res.ok) throw new Error(`runtime preview ${res.status}`)
   return { blob: await res.blob(), exact: res.headers.get('X-Tavotto-Preview-Exact') === '1' }
@@ -935,12 +989,13 @@ export const panelSrc = (
   kind: string,
   bucket: number,
   mtime?: number,
+  pj: string | null = currentProjectId(),
 ): string | null => {
   if (kind === 'raster')
-    return BROWSER_RASTER_EXTS.has(extOf(id)) ? fileUrl(id, mtime) : renderUrl(id, bucket, mtime)
-  if (kind === 'svg') return fileUrl(id, mtime)
-  if (kind === 'pdf') return renderUrl(id, bucket, mtime)
-  if (kind === 'runtime') return runtimePreviewUrl(id, mtime)
+    return BROWSER_RASTER_EXTS.has(extOf(id)) ? fileUrl(id, mtime, pj) : renderUrl(id, bucket, mtime, pj)
+  if (kind === 'svg') return fileUrl(id, mtime, pj)
+  if (kind === 'pdf') return renderUrl(id, bucket, mtime, pj)
+  if (kind === 'runtime') return runtimePreviewUrl(id, mtime, pj)
   return null
 }
 
@@ -954,9 +1009,10 @@ export const fetchLayoutNames = () =>
  * 只给「打开」列表的元信息用；顺序仍是 `layouts` 的（新的在前）。
  */
 export const fetchLayoutList = () =>
-  jsonFetch<{ layouts: string[]; modified?: Record<string, number> }>('/api/layouts').then((r) => ({
+  jsonFetch<{ layouts: string[]; modified?: Record<string, number>; document_dir?: unknown }>('/api/layouts').then((r) => ({
     names: r.layouts,
     modified: r.modified ?? {},
+    ...(typeof r.document_dir === 'string' ? { documentDir: r.document_dir } : {}),
   }))
 
 /** 读到的一份画布文件：`revision` 来自响应头，是后续覆盖它的基线 */
@@ -970,8 +1026,10 @@ export interface FetchedLayout {
   file: string | null
 }
 
-export async function fetchLayout(name: string): Promise<FetchedLayout> {
-  const res = await fetch(apiUrl(`/api/layouts/${encodeURIComponent(name)}`), withProject())
+export async function fetchLayout(name: string, pj?: string | null): Promise<FetchedLayout> {
+  const path = `/api/layouts/${encodeURIComponent(name)}`
+  const res = pj === undefined ? await fetch(apiUrl(path), withProject())
+    : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (!res.ok) {
     let body: Record<string, unknown> = {}
     try {
@@ -979,7 +1037,7 @@ export async function fetchLayout(name: string): Promise<FetchedLayout> {
     } catch {
       /* 非 JSON 错误体，保留状态码 */
     }
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new ApiError(typeof body?.error === 'string' ? body.error : `HTTP ${res.status}`, res.status, body)
   }
   const file = res.headers.get('X-Tavotto-Layout-File')
@@ -990,7 +1048,50 @@ export async function fetchLayout(name: string): Promise<FetchedLayout> {
   }
 }
 
+/**
+ * 「把 Agent 的改动并进来」（ADR 0208 §五、ADR 0212 第 5 期）：拿这份排版绑定的基线问后端，基线之后是不是**只有** Agent 写过，
+ * 写了什么（新加 / 改前改后 / 删前 / 顺序 / 布局组）。后端判据在 `engine/layoutannotate.agent_additions`（全部来自插件写入时
+ * 留的撤销副本）。读失败一律当「没有」——照旧走覆盖 / 另存，不因为这一问把保存流程卡住。
+ */
+export interface AgentCanvasDiff {
+  id: string
+  added: CanvasObject[]
+  changed: { before: CanvasObject; after: CanvasObject }[]
+  deleted: CanvasObject[]
+  base_order: string[]
+  order: string[]
+  reordered: boolean
+  layout_groups?: { before: LayoutGroup[] | null; after: LayoutGroup[] | null }
+  /** 画布级样式变量也被 Agent 改了（`set_tokens`，ADR 0223 §五）：改前 / 改后（没有 = 缺省） */
+  style_tokens?: { before: StyleTokens | null | undefined; after: StyleTokens | null | undefined }
+}
+
+export interface AgentAdditions {
+  available: boolean
+  revision?: string
+  count?: number
+  canvases?: AgentCanvasDiff[]
+}
+
+export async function fetchAgentAdditions(name: string, baseRevision: string): Promise<AgentAdditions> {
+  try {
+    const res = await fetch(
+      apiUrl(
+        `/api/layouts/${encodeURIComponent(name)}/agent-additions?base_revision=${encodeURIComponent(baseRevision)}`,
+      ),
+      withProject(),
+    )
+    if (!res.ok) return { available: false }
+    const body = (await res.json()) as AgentAdditions
+    return body && body.available === true ? body : { available: false }
+  } catch {
+    return { available: false }
+  }
+}
+
 export interface SavedLayout {
+  project_file?: ProjectFileResult
+  chart_sources?: ChartSourceReceipt[]
   /** Complete verified snapshot map for candidate panel object IDs; absent means old backend. */
   figure_snapshots?: Record<string, FigureSnapshot>
   ok: boolean
@@ -1016,11 +1117,13 @@ export const saveLayout = (
   name: string,
   doc: FigureDocument | ProjectDocument,
   baseRevision?: string,
-  opts?: { target?: 'project' },
+  opts?: { target?: 'project'; pj?: string | null; workingDocId?: string; bindingIntent?: number },
 ) => {
   const params = new URLSearchParams()
   if (baseRevision !== undefined) params.set('base_revision', baseRevision)
   if (opts?.target) params.set('target', opts.target)
+  if (opts?.workingDocId !== undefined) params.set('working_doc_id', opts.workingDocId)
+  if (opts?.bindingIntent !== undefined) params.set('binding_intent', String(opts.bindingIntent))
   const qs = params.toString()
   return jsonFetch<SavedLayout>(
     `/api/layouts/${encodeURIComponent(name)}` + (qs ? `?${qs}` : ''),
@@ -1029,7 +1132,8 @@ export const saveLayout = (
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(doc),
     },
-  )
+    opts?.pj,
+  ).then(normalizeProjectFileResult)
 }
 
 /* --------------------------- 文档自动保存（磁盘） ---------------------------- */
@@ -1062,6 +1166,10 @@ export const REVISION_ABSENT = 'absent'
  * `owner_unknown` = 这次请求的项目身份已失效，归属没记。旧后端不发 = `undefined`（不知道，不当 `ok`）。
  */
 export interface PutAutosaveResult {
+  /** 带了 `project_write` 且后端开着开关时：这次写进项目的结局 */
+  project_layout?: ProjectLayoutResult
+  project_file?: ProjectFileResult
+  chart_sources?: ChartSourceReceipt[]
   /** Complete verified snapshot map for candidate panel object IDs; absent means old backend. */
   figure_snapshots?: Record<string, FigureSnapshot>
   ok: boolean
@@ -1087,10 +1195,15 @@ export const putAutosave = (
   base?: number,
   baseRevision?: string,
   pj?: string | null,
+  opts?: { projectFileEdit: ProjectFileEdit; projectFileRecovery?: ProjectFileRecovery },
+  projectWrite?: ProjectWriteSpec,
 ) => {
   const q = new URLSearchParams()
+  if (projectWrite) q.set('project_write', JSON.stringify({ name: projectWrite.name ?? null, base: projectWrite.base ?? null }))
   if (base !== undefined) q.set('base', String(base))
   if (baseRevision !== undefined) q.set('base_revision', baseRevision)
+  if (opts) q.set('project_file_edit', JSON.stringify(opts.projectFileEdit))
+  if (opts?.projectFileRecovery) q.set('project_file_recovery', JSON.stringify(opts.projectFileRecovery))
   const qs = q.toString()
   return jsonFetch<PutAutosaveResult>(
     `/api/autosave/${encodeURIComponent(docId)}${qs ? `?${qs}` : ''}`,
@@ -1100,8 +1213,116 @@ export const putAutosave = (
       body: JSON.stringify(doc),
     },
     pj,
-  )
+  ).then(value => {
+    normalizeProjectFileResult(value)
+    if (value.project_file?.state === 'accepted' && value.project_file.edit.autosave_revision !== value.revision) {
+      value.project_file = { state: 'unavailable' }
+    }
+    return value
+  })
 }
+
+function normalizeProjectFileResult<T extends { project_file?: ProjectFileResult }>(value: T): T {
+  if (value.project_file !== undefined) value.project_file = validProjectFileResult(value.project_file)
+  return value
+}
+
+function validProjectFileResult(value: unknown): ProjectFileResult {
+  if (!value || typeof value !== 'object') return { state: 'unavailable' }
+  const result = value as ProjectFileResult
+  if ((result.state === 'bound' || result.state === 'accepted') && validProjectFileView(result)) return result
+  if (result.state === 'superseded' || result.state === 'unconfirmed' || result.state === 'unavailable' || result.state === 'skipped') return result
+  return { state: 'unavailable' }
+}
+
+/**
+ * 元信息等待的上限：与后端文档锁的等锁上限（30 s）同量级。上限只为宿主忽略 abort 时也释放保存链；
+ * 不能短到把「还在浏览器连接池里排队」当成失败——每主机 6 条连接被一阵并发请求占满时，
+ * 5 s 就中止的读会回到队尾、反复超时，而同一时刻没有上限的正文 PUT 照样能等到（#2450 Windows e2e）。
+ */
+const PROJECT_FILE_TIMEOUT_MS = 30_000
+
+/** 元信息等待有界；宿主忽略 abort 时也释放保存链，正文 API 的行为不变。 */
+async function projectFileRequest<T>(request: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => { controller.abort(); reject(new Error('project_file_timeout')) }, PROJECT_FILE_TIMEOUT_MS)
+  })
+  try {
+    return await Promise.race([request(controller.signal), timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/**
+ * 后端工作副本元信息；与可携的 schema 3/4 正文分离。
+ * 这四个请求不触发全局项目恢复：保存协调层按文档安装代次处理错误，
+ * 已过期的读/取消请求（包括同项目重新打开）没有切换窗口的权限。
+ */
+export async function fetchProjectFile(documentId: string, pj: string): Promise<ProjectFileRead> {
+  try {
+    const value = await projectFileRequest(signal => jsonFetch<ProjectFileRead>(
+      `/api/layout-session/project-file/${encodeURIComponent(documentId)}`, { signal }, pj, false,
+    ))
+    if (validProjectFileView(value)) return value
+    // A structureless reply (old backend / proxy / catch-all 200) means the
+    // endpoint is absent, not that the binding is momentarily unreadable:
+    // blocking saves there loses user edits. A body that *claims* the
+    // contract (has `status`/`version`) but cannot be understood — a future
+    // version or a malformed view — still fails closed.
+    const record = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+    if (record?.status === 'unavailable') return { version: 1, status: 'unavailable' }
+    if (record?.status !== undefined || record?.version !== undefined) {
+      return { version: 1, status: 'unavailable' }
+    }
+    return { status: 'unsupported' }
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 404 || error.status === 405)) return { status: 'unsupported' }
+    throw error
+  }
+}
+
+function validProjectFileView(value: unknown): value is ProjectFileView {
+  if (!value || typeof value !== 'object') return false
+  const view = value as ProjectFileView
+  const axis = (v: unknown): boolean => v === null || !!v && typeof v === 'object'
+    && typeof (v as Exclude<ProjectFileAxis, null>).editor_id === 'string'
+    && Number.isSafeInteger((v as Exclude<ProjectFileAxis, null>).sequence)
+    && (v as Exclude<ProjectFileAxis, null>).sequence > 0
+  return view.version === 1 && view.status === 'ok' && Number.isSafeInteger(view.intent_sequence)
+    && view.intent_sequence >= 0 && !!view.edit && typeof view.edit.known === 'boolean'
+    && (view.edit.autosave_revision === null || typeof view.edit.autosave_revision === 'string') && axis(view.edit.axis)
+    && (view.binding === null || !!view.binding && Number.isSafeInteger(view.binding.sequence) && view.binding.sequence > 0
+      && typeof view.binding.name === 'string' && typeof view.binding.file === 'string'
+      && (view.binding.revision === null || typeof view.binding.revision === 'string') && typeof view.binding.dirty === 'boolean')
+}
+
+export async function reserveProjectFile(documentId: string, pj: string, body: {
+  name: string; autosave_revision: string | null; axis: ProjectFileAxis; expected_binding_sequence: number | null
+}): Promise<ProjectFileReservation> {
+  try {
+    return await projectFileRequest(signal => jsonFetch<ProjectFileReservation>(`/api/layout-session/project-file/${encodeURIComponent(documentId)}/reserve`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal,
+    }, pj, false))
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return { state: 'unsupported' }
+    throw error
+  }
+}
+
+export const confirmProjectFile = (documentId: string, pj: string, body: {
+  name: string; intent_sequence: number; revision: string
+}) => projectFileRequest(signal => jsonFetch<ProjectFileResult>(
+  `/api/layout-session/project-file/${encodeURIComponent(documentId)}/confirm`,
+  { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal }, pj, false,
+)).then(validProjectFileResult)
+
+export const cancelProjectFile = (documentId: string, pj: string, sequence: number) =>
+  projectFileRequest(signal => jsonFetch<{ state: 'cancelled' | 'superseded' }>(
+    `/api/layout-session/project-file/${encodeURIComponent(documentId)}/intent/${sequence}`, { method: 'DELETE', signal }, pj, false,
+  ))
 
 /** 读到的一份自动保存：`revision` 来自响应头，是后续写入的基线 */
 export interface FetchedAutosave {
@@ -1121,7 +1342,7 @@ export async function fetchAutosave(
       : await fetch(apiUrlFor(path, pj), withProjectFor(undefined, pj))
   if (res.status === 404) return null
   if (!res.ok) {
-    noteProjectGone(res.status, await errorBody(res))
+    noteProjectGone(res.status, await errorBody(res), pj)
     throw new Error(`HTTP ${res.status}`)
   }
   return { doc: await res.json(), revision: res.headers.get('X-Tavotto-Revision') }
@@ -1158,8 +1379,8 @@ export async function probeAutosave(docId: string, pj?: string | null): Promise<
   if (res.status === 404) return { kind: 'missing' }
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
-    if (res.status === 400) {
+    noteProjectGone(res.status, body, pj)
+    if (res.status === 400 || res.status === 422) {
       return { kind: 'invalid', code: typeof body.code === 'string' ? body.code : null }
     }
     return { kind: 'unavailable', status: res.status }
@@ -1174,7 +1395,7 @@ export async function probeAutosave(docId: string, pj?: string | null): Promise<
 }
 
 /** 磁盘那一份的摘要；没有这份文件返回 null */
-export const fetchAutosaveSummary =(docId: string, pj?: string | null) =>
+export const fetchAutosaveSummary = (docId: string, pj?: string | null) =>
   jsonFetch<DiskDocumentSummary>(
     `/api/autosave/${encodeURIComponent(docId)}/summary`,
     undefined,
@@ -1218,9 +1439,33 @@ export type SessionIndexStatus = 'ok' | 'missing' | 'degraded' | 'recovered'
  * - `unsupported`：404 = 没有这组端点（旧后端 / playground / 嵌入画布），沿用受约束的兼容分支；
  * - `unavailable`：网络 / 超时 / 5xx / 401 / 403——**不是** 404，不许当旧端点放行。
  */
+export type OpenIntent =
+  | { version: 1; status: 'ok'; sequence: number; snapshot: string; latest: { doc_id: string; pointer: 'last' | 'pending' } | null }
+  | { version: 1; status: 'stale' | 'untracked'; snapshot: string }
+  | { version: 1; status: 'unavailable' }
+
+function parseOpenIntent(raw: unknown): OpenIntent | undefined {
+  if (raw === undefined) return undefined
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { version: 1, status: 'unavailable' }
+  const r = raw as Record<string, unknown>
+  const keys = (...names: string[]) => Object.keys(r).length === names.length && names.every((k) => Object.hasOwn(r, k))
+  if (r.version !== 1) return { version: 1, status: 'unavailable' }
+  if (r.status === 'unavailable' && keys('version', 'status')) return { version: 1, status: 'unavailable' }
+  if (typeof r.snapshot !== 'string' || !r.snapshot) return { version: 1, status: 'unavailable' }
+  if ((r.status === 'stale' || r.status === 'untracked') && keys('version', 'status', 'snapshot')) return { version: 1, status: r.status, snapshot: r.snapshot }
+  if (r.status !== 'ok' || !keys('version', 'status', 'sequence', 'snapshot', 'latest') || !Number.isSafeInteger(r.sequence) || (r.sequence as number) < 0) return { version: 1, status: 'unavailable' }
+  if (r.latest !== null) {
+    if (!r.latest || typeof r.latest !== 'object' || Array.isArray(r.latest)) return { version: 1, status: 'unavailable' }
+    const v = r.latest as Record<string, unknown>
+    if (Object.keys(v).length !== 2 || typeof v.doc_id !== 'string' || !v.doc_id || !['last', 'pending'].includes(String(v.pointer))) return { version: 1, status: 'unavailable' }
+  }
+  return raw as OpenIntent
+}
+
 export type SessionFetch =
   | {
       kind: 'ok'
+      open_intent?: OpenIntent
       last: SessionPointer | null
       prev: SessionPointer | null
       pending: SessionPointer | null
@@ -1243,12 +1488,13 @@ function parseSessionRef(v: unknown): SessionPointer | null {
 
 const INDEX_STATUSES: readonly SessionIndexStatus[] = ['ok', 'missing', 'degraded', 'recovered']
 
-export async function fetchLayoutSessionResult(pj?: string | null): Promise<SessionFetch> {
+export async function fetchLayoutSessionResult(pj?: string | null, opts?: { includeOpenIntent: true }): Promise<SessionFetch> {
   try {
-    const body = await jsonFetch<Record<string, unknown>>('/api/layout-session', undefined, pj)
+    const body = await jsonFetch<Record<string, unknown>>(`/api/layout-session${opts?.includeOpenIntent ? '?include_open_intent=1' : ''}`, undefined, pj)
     const index = INDEX_STATUSES.find((s) => s === body?.index) ?? 'ok'
     return {
       kind: 'ok',
+      ...(opts?.includeOpenIntent && body?.open_intent !== undefined ? { open_intent: parseOpenIntent(body.open_intent) } : {}),
       last: parseSessionRef(body?.last),
       prev: parseSessionRef(body?.prev),
       pending: parseSessionRef(body?.pending),
@@ -1256,7 +1502,10 @@ export async function fetchLayoutSessionResult(pj?: string | null): Promise<Sess
     }
   } catch (e) {
     if (e instanceof ApiError) {
-      return e.status === 404 ? { kind: 'unsupported' } : { kind: 'unavailable', status: e.status }
+      // A backend that does not implement this namespace answers 404/405. That is
+      // "unsupported", never a transient outage.
+      if (e.status === 404 || e.status === 405) return { kind: 'unsupported' }
+      return { kind: 'unavailable', status: e.status }
     }
     return { kind: 'unavailable', status: null }
   }
@@ -1280,11 +1529,11 @@ export async function fetchLayoutSession(
 export interface PutLayoutSessionLastResult {
   ok: boolean
   last: LayoutSessionLast | null
-  state?: 'durable' | 'pending'
+  state?: 'durable' | 'pending' | 'superseded' | 'unconfirmed'
   pending?: LayoutSessionLast | null
 }
 
-export const putLayoutSessionLast = (ref: { doc_id: string; name: string }, pj?: string | null) =>
+export const putLayoutSessionLast = (ref: { doc_id: string; name: string; repair?: true }, pj?: string | null) =>
   jsonFetch<PutLayoutSessionLastResult>(
     '/api/layout-session/last',
     { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(ref) },
@@ -1337,7 +1586,7 @@ export async function fetchLayoutOwnerEvidence(
         : {}),
     }
   } catch (e) {
-    return e instanceof ApiError && e.status === 404 ? 'unsupported' : 'unavailable'
+    return e instanceof ApiError && (e.status === 404 || e.status === 405) ? 'unsupported' : 'unavailable'
   }
 }
 
@@ -1368,8 +1617,8 @@ export interface RecoveryCandidateItem {
   /** 正文的内容 hash；确认恢复时用它核对「预览之后有没有被改过」 */
   revision: string | null
   schema: number | null
-  /** `ok` 可恢复；`invalid` 读不了 / 校验不过；`too_new` 来自更新的 Tavotto；`too_large` 太大没读 */
-  status: 'ok' | 'invalid' | 'too_new' | 'too_large'
+  /** `ok` 可恢复；`invalid` 读不了 / 校验不过；`too_new` 来自更新的 Tavotto；`too_large` 太大没读；`chart_source_mismatch` 图表附件缺损 */
+  status: 'ok' | 'invalid' | 'too_new' | 'too_large' | 'chart_source_mismatch'
   canvases: number
   objects: number
   owner: 'this' | 'unknown'
@@ -1389,7 +1638,7 @@ export interface RecoveryCandidatePage {
   index: SessionIndexStatus
 }
 
-const CANDIDATE_STATUSES = ['ok', 'invalid', 'too_new', 'too_large'] as const
+const CANDIDATE_STATUSES = ['ok', 'invalid', 'too_new', 'too_large', 'chart_source_mismatch'] as const
 
 function parseCandidate(v: unknown): RecoveryCandidateItem | null {
   const r = v as Record<string, unknown> | null
@@ -1454,7 +1703,189 @@ export async function fetchRecoveryCandidates(
       index: INDEX_STATUSES.find((s) => s === body?.index) ?? 'ok',
     }
   } catch (e) {
-    return e instanceof ApiError && e.status === 404 ? 'unsupported' : 'unavailable'
+    return e instanceof ApiError && (e.status === 404 || e.status === 405) ? 'unsupported' : 'unavailable'
+  }
+}
+
+/**
+ * 项目自己的时间线里有内容的排版（ADR 0211 第一期）：`<项目>/tavottofile/versions/*.vx`。
+ * 挪走 / 复制 / 换电脑 / 换 origin 之后，本机按路径记的会话状态与 `tavotto.docIndex` 都认不出它，
+ * 这里是唯一跟着文件夹走的证据。`mode` 由后端判（它看得到旧项目路径在不在，前端看不到）：
+ *  - `slot`：本机槽位就是这份（`owner` 为 `moved` / `none` 时先 `claimProjectHistory` 把归属改到本项目）；
+ *  - `node`：没有本机槽位，用最近一个非空节点恢复成同一个 docId；
+ *  - `copy`：复制 / 归属待核对 / 槽位坏了——用节点恢复成一份**新 docId**，旧项目一个字节不动。
+ */
+export interface ProjectHistoryItem {
+  doc_id: string
+  name: string
+  /** 最近一个有对象的节点 */
+  vid: string
+  ts: number
+  canvasId: string | null
+  schema: number | null
+  canvases: number
+  objects: number
+  mode: (typeof HISTORY_MODES)[number]
+  owner: (typeof HISTORY_OWNERS)[number]
+  /** `mode=slot` 时槽位正文的 revision（认领与探测都对着它） */
+  revision: string | null
+  /** `mode=slot` 且节点比槽位新、内容不同（只算单画布节点） */
+  node_newer: boolean
+  /**
+   * 项目里这份排版的**工作副本**（目录形态，清单记着这个 docId；ADR 0211 第二期）：比最近的时间线节点新。
+   * 没有本机槽位（`mode` 是 `node` / `copy`）时按它装，不按节点；`vid` 为空 = 还没有任何时间线节点。
+   */
+  work?: { name: string; revision: string; ts: number }
+}
+
+/**
+ * 候选 `mode` / `owner` 的取值闭集：**镜像**后端唯一出处 `engine/projecthistory.HISTORY_MODES` / `HISTORY_OWNERS`
+ * （同源对，`tests/test_project_history_restore.py::test_vocabulary_mirrors_are_literal` 逐字对拍）。
+ */
+export const HISTORY_MODES = ['slot', 'node', 'copy'] as const
+export const HISTORY_OWNERS = ['this', 'none', 'moved', 'other', 'unknown'] as const
+
+function parseHistoryItem(raw: unknown): ProjectHistoryItem | null {
+  const r = raw as Record<string, unknown> | null
+  if (!r || typeof r !== 'object' || typeof r.doc_id !== 'string' || typeof r.vid !== 'string') return null // `vid` 可为空串（只有工作副本）
+  const mode = HISTORY_MODES.find((m) => m === r.mode)
+  const owner = HISTORY_OWNERS.find((o) => o === r.owner)
+  if (!mode || !owner) return null
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  return {
+    doc_id: r.doc_id,
+    name: typeof r.name === 'string' ? r.name : '',
+    vid: r.vid,
+    ts: num(r.ts),
+    canvasId: typeof r.canvasId === 'string' ? r.canvasId : null,
+    schema: typeof r.schema === 'number' ? r.schema : null,
+    canvases: num(r.canvases),
+    objects: num(r.objects),
+    mode,
+    owner,
+    revision: typeof r.revision === 'string' ? r.revision : null,
+    node_newer: r.node_newer === true,
+    ...(parseHistoryWork(r.work) ? { work: parseHistoryWork(r.work) as NonNullable<ProjectHistoryItem['work']> } : {}),
+  }
+}
+
+function parseHistoryWork(raw: unknown): ProjectHistoryItem['work'] | null {
+  const w = raw as Record<string, unknown> | null
+  if (!w || typeof w !== 'object' || typeof w.name !== 'string' || typeof w.revision !== 'string') return null
+  return { name: w.name, revision: w.revision, ts: typeof w.ts === 'number' && Number.isFinite(w.ts) ? w.ts : 0 }
+}
+
+/** 列项目内时间线候选。`'unsupported'` = 旧后端没有这个端点；`'unavailable'` = 此刻问不到。 */
+export async function fetchProjectHistory(
+  pj: string | null,
+): Promise<{ items: ProjectHistoryItem[]; index: SessionIndexStatus; truncated: boolean } | 'unsupported' | 'unavailable'> {
+  try {
+    const body = await jsonFetch<Record<string, unknown>>('/api/layout-session/project-history', undefined, pj)
+    const items = Array.isArray(body?.items)
+      ? body.items.map(parseHistoryItem).filter((x): x is ProjectHistoryItem => x !== null)
+      : []
+    return { items, index: INDEX_STATUSES.find((s) => s === body?.index) ?? 'ok', truncated: body?.truncated === true }
+  } catch (e) {
+    return e instanceof ApiError && (e.status === 404 || e.status === 405) ? 'unsupported' : 'unavailable'
+  }
+}
+
+/**
+ * 把挪走的项目留下的槽位归属改到当前项目（后端在槽位文档锁里重判；复制场景永远拒）。
+ * `ok` = 后端此刻记的就是本项目、且对着的是 `revision` 那一版正文；`refused` = 后端明确拒（409，此刻不满足挪走的
+ * 条件或槽位刚被存过——调用方重列一次再定）；`unavailable` = 问不到（网络 / 503 / 旧后端），**不是**拒绝。
+ */
+/**
+ * 复制品从项目内节点另开了一份排版：请后端把复制源（归属里记的、仍然存在的旧项目路径）的改指表拷一份到当前项目
+ * （ADR 0211 第一期 5，维护者 2026-11-26 拍板）。后端在锁里重判「确实是复制」才拷；只拷改指表；幂等。失败不打扰——
+ * 回 0，最坏是复制品里重跑时再弹一次缺数据卡。
+ */
+export async function inheritRemapForCopy(docId: string, pj: string | null): Promise<number> {
+  try {
+    const body = await jsonFetch<{ copied?: unknown }>(
+      '/api/layout-session/project-history/copied',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc_id: docId }) },
+      pj,
+    )
+    return typeof body?.copied === 'number' ? body.copied : 0
+  } catch {
+    return 0
+  }
+}
+
+export async function claimProjectHistory(
+  docId: string,
+  revision: string,
+  pj: string | null,
+): Promise<'ok' | 'refused' | 'unavailable'> {
+  try {
+    const body = await jsonFetch<{ ok?: boolean }>(
+      '/api/layout-session/project-history/claim',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ doc_id: docId, revision }) },
+      pj,
+    )
+    return body?.ok === true ? 'ok' : 'unavailable'
+  } catch (e) {
+    return e instanceof ApiError && e.status === 409 && e.body?.code === 'claim_refused' ? 'refused' : 'unavailable'
+  }
+}
+
+/**
+ * 注册表指着的脚本不在了（ADR 0211 第一期 6）：项目里哪一份可以接回去。`matches` = 与登记时内容指纹字节完全相同的
+ * 脚本（恰好一个 → 一键接回）；`scripts` = 项目里全部 .py（手选用）。`missing=false`（脚本其实在 / 没登记）时其余为空。
+ */
+export interface RelinkCandidates {
+  script: string
+  missing: boolean
+  fingerprint: boolean
+  matches: string[]
+  scripts: string[]
+}
+
+export async function fetchRelinkCandidates(script: string, pj?: string | null): Promise<RelinkCandidates | null> {
+  try {
+    const q = new URLSearchParams({ script })
+    const body = await jsonFetch<Record<string, unknown>>(`/api/registry/relink-candidates?${q.toString()}`, undefined, pj)
+    const strings = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+    return {
+      script: typeof body?.script === 'string' ? body.script : script,
+      missing: body?.missing === true,
+      fingerprint: body?.fingerprint === true,
+      matches: strings(body?.matches),
+      scripts: strings(body?.scripts),
+    }
+  } catch {
+    return null // 旧后端 / 此刻问不到：界面退回原来的「重试渲染」
+  }
+}
+
+/**
+ * 接回挪走的脚本之前：后端把旧脚本键下的运行配置 / 答案 / 输入转录复制到新脚本键下（待办），验证试跑用它们
+ * （ADR 0211 第一期 6）。回新的默认配置引用（没有 = 无参数试跑）；问不到回 null，照常无参数试跑。
+ */
+export async function relinkPrepare(from: string, to: string, pj?: string | null): Promise<{ runConfig: string | null } | null> {
+  try {
+    const body = await jsonFetch<{ run_config?: unknown }>(
+      '/api/registry/relink/prepare',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to }) },
+      pj,
+    )
+    return { runConfig: typeof body?.run_config === 'string' ? body.run_config : null }
+  } catch {
+    return null
+  }
+}
+
+/** 接回的终局：`ok` 且新脚本确实认领了图 → 带过来的状态留下；否则后端原样撤销。失败不打扰（下次接回时后端再收尾）。 */
+export async function relinkFinish(from: string, to: string, ok: boolean, pj?: string | null): Promise<void> {
+  try {
+    await jsonFetch(
+      '/api/registry/relink/finish',
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ from, to, ok }) },
+      pj,
+    )
+  } catch {
+    /* 待办留着：后端在下一次接回 / 列候选时按注册表的事实收尾 */
   }
 }
 
@@ -1521,6 +1952,12 @@ export interface LayoutVersionMeta {
   description: string
   objects: number
   page?: { w: number; h: number }
+  /**
+   * 节点正文的 schema（2 = 单画布；3 / 4 = 整份项目）。恢复按它分派「只盖当前
+   * 画布」还是「换整份项目」。旧后端不发这个字段 = 不知道；调用方按「不知道」
+   * 处理，不拿 `page` 在不在去猜。
+   */
+  schema?: number
   /**
    * 这个检查点拍的是**哪一张画布**（R-03）。
    * 检查点存的是激活画布的内容，却按 documentId（整个项目）归档；不记下画布
@@ -1744,9 +2181,7 @@ export const fetchTimeline = (
 
 /** 节点缩略图的地址（`<img src>`）。没有缩略图的节点别调它。 */
 export const versionThumbUrl = (docId: string, v: Pick<LayoutVersionMeta, 'id' | 'thumb'>) =>
-  apiUrl(
-    `/api/versions/${encodeURIComponent(docId)}/${encodeURIComponent(v.id)}/thumb?f=${v.thumb ?? ''}`,
-  )
+  apiUrl(`/api/versions/${encodeURIComponent(docId)}/${encodeURIComponent(v.id)}/thumb?f=${v.thumb ?? ''}`)
 
 /** 给节点挂缩略图。`pj` = 拍节点那一刻的项目（关项目 / 回主页时它随后就变了） */
 export const putVersionThumb = (
@@ -1762,9 +2197,10 @@ export const putVersionThumb = (
     pj,
   )
 
-export const fetchVersionDoc = (docId: string, vid: string) =>
-  jsonFetch<{ doc: FigureDocument } & LayoutVersionMeta>(
+export const fetchVersionDoc = (docId: string, vid: string, pj?: string | null) =>
+  jsonFetch<{ doc: FigureDocument | ProjectDocument } & LayoutVersionMeta>(
     `/api/versions/${encodeURIComponent(docId)}/${encodeURIComponent(vid)}`,
+    undefined, pj,
   )
 
 export const createVersion = (
@@ -1776,7 +2212,12 @@ export const createVersion = (
     /** 用户起的名字才是命名节点（ADR 0101）；程序起的名字（「恢复前」）不带它 */
     named?: boolean
     moment?: LayoutMoment
-    doc: FigureDocument
+    /**
+     * 节点正文。schema 2 = 单画布节点（既有检查点）；schema 3 / 4 = 整份项目节点
+     * （原地升级的备份原语 `takeProjectCheckpoint`）。服务端本来就存整份载荷，
+     * `validate_document` 按 schema 号校验，版本链这一侧不再把项目文档压成一张画布。
+     */
+    doc: FigureDocument | ProjectDocument
     canvasId?: string
     canvasName?: string
   },
@@ -1938,6 +2379,12 @@ export type ExportObject = ExportObjectBody & {
    * `lib/clipMask.maskAsPath`）；没有就不发——不带剪切组的文档载荷与以前逐字节一致
    */
   clip?: ExportClipPath[]
+  /** 对象名（ADR 0208 §七之三）：SVG 写成 `id`；没有名字不发 */
+  name?: string
+  /** 所在的组链（外 → 内的组 id，`lib/groupTree.groupPathOf`）：SVG 按它嵌套 `<g>`；不在组里不发 */
+  group_path?: string[]
+  /** 与 `group_path` 同长的组名（缺 = 这一层 `<g>` 不写 id） */
+  group_names?: string[]
 }
 
 /** 蒙版轮廓：只有几何（比例坐标的锚点 + 框 + 旋转），后端 `plan._clipped` 读 */
@@ -1946,14 +2393,41 @@ export type ExportClipPath = ExportBox & {
   subpaths: { closed: boolean; nodes: { p: [number, number]; in?: [number, number]; out?: [number, number] }[] }[]
   fill_rule?: 'evenodd'
   rotation_deg?: number
+  /** 这个蒙版属于哪一层组（`group_path` 里的某个 id）；缺 = 只裁这一个对象（`original.clip` 等老写法） */
+  group?: string
 }
 
 type ExportObjectBody =
+  | (ExportBox & {
+      /** 路径文字（ADR 0190）：一行字沿自带的路径排开，后端 `rendercore/pathtext` 落字 */
+      type: 'pathText'
+      text: string
+      size_pt: number
+      bold: boolean
+      italic: boolean
+      color: string
+      font_family?: 'serif' | 'sans-serif' | 'monospace'
+      subpaths: { closed: boolean; nodes: { p: [number, number]; in?: [number, number]; out?: [number, number] }[] }[]
+      start_offset?: number
+      text_align?: 'center' | 'end'
+      flip?: true
+      /** 离线（pt）；缺席 = 自动 */
+      baseline_offset_pt?: number
+      /** 一起成组的那条线的描边宽度（pt）；0 不发 */
+      line_width_pt?: number
+      rotation_deg?: number
+    })
   | (ExportBox & ArtifactRequestFields & {
       type: 'panel'
       figure_snapshot?: FigureSnapshot
+      figure_origin?: FigureOrigin
+      chart?: PanelChartState
+  chart_source?: ChartSourceRef
+      chart_render_profile?: 'legacy-scaffold/1' | 'native-manifest/1' | 'native-manifest/2'
       id: string
-      overrides?: { gid: string; prop: string; value: unknown }[]
+      /** Optional user-assigned panel name for an opted-in PDF bookmark. */
+      bookmark_title?: string
+      overrides?: { gid: string; prop: string; value: unknown; identity?: string }[]
       /** 0–1 归一化、top-origin，与 PanelObject.crop 同构，原样直传 */
       crop?: { x: number; y: number; w: number; h: number }
       /** 0/90/180/270；x/y/w/h 已是旋转后的落位，后端只负责把内容转进去 */
@@ -2096,7 +2570,11 @@ export type ExportOriginalSource = ArtifactRequestFields & {
   /** 裁这张图的剪切蒙版轮廓（ADR 0191），外 → 内；没有就不发 */
   clip?: ExportClipPath[]
   figure_snapshot?: FigureSnapshot
-  overrides?: { gid: string; prop: string; value: unknown }[]
+  figure_origin?: FigureOrigin
+  chart?: PanelChartState
+  chart_source?: ChartSourceRef
+  chart_render_profile?: 'legacy-scaffold/1' | 'native-manifest/1' | 'native-manifest/2'
+  overrides?: { gid: string; prop: string; value: unknown; identity?: string }[]
   w_mm?: number | null
   h_mm?: number | null
   px_w?: number | null
@@ -2134,6 +2612,10 @@ export interface ExportRequest {
   include_edited_script?: boolean
   /** 「EPS 按不透明导出」：EPS 里的画布标注把半透明压成 100%，其余格式照旧；不选时不带这个键（ADR 0046 / 0174） */
   eps_opaque?: boolean
+  pdf_panel_bookmarks?: boolean
+  pdf_panel_layers?: boolean
+  pdf_annotation_layer?: boolean
+  pdf_text_attachment?: boolean
   document_id?: string | null
   /** 导出开始那一刻的文档快照指纹；回执原样带回来，用来说"期间又被编辑过" */
   document_revision?: string | null
@@ -2174,6 +2656,8 @@ export interface ArtifactManifestSummary {
   required: string[]
   checks: Record<string, ArtifactCheckVerdict>
   notes: string[]
+  /** 「留意」：不是失败、照常交付，但投稿时可能被退或有更好的做法（Type 3 字体、有脚本的图整张是位图）；老服务端没有 */
+  advisories?: ArtifactAdvisory[]
   carrier?: string | null
   size_pt?: [number, number] | null
   px?: [number, number] | null
@@ -2187,6 +2671,26 @@ export interface ArtifactManifestSummary {
   identity?: ArtifactIdentity | null
   /** 来源：源产物公开身份、回执公开事实、节点表（U09）；老服务端没有 */
   provenance?: ArtifactProvenance | null
+  /** 成品实测字号（`checks.text_size` 的依据，ADR 0203）：原因码 + 量到的最小字号 + 规范下限；老服务端没有 */
+  text_size?: ArtifactTextSize | null
+}
+
+export interface ArtifactTextSize {
+  /** `below_min` / `ok` / `no_threshold` / `not_observed` / `budget` / `no_reader` / `no_text` / `unmeasured_runs` */
+  reason: string
+  min_pt: number | null
+  floor_pt: number | null
+}
+
+export interface ArtifactAdvisory {
+  /** 闭集：`lib/artifactInspection.ADVISORY_CODES` */
+  code: string
+  /** `type3_fonts`：用到的 Type 3 字体名（至多 5 个） */
+  fonts?: string[]
+  /** `scripted_raster`：整张嵌成位图、却有脚本的图（项目内相对 id，至多 5 个） */
+  panels?: string[]
+  /** 全部个数（`fonts` / `panels` 只带前几个） */
+  count?: number
 }
 
 export interface ArtifactIdentity {
@@ -2200,11 +2704,12 @@ export interface ArtifactIdentity {
 export interface ArtifactProvenance {
   sources: {
     source_id: string
-    origin: 'execution' | 'static'
+    origin: 'execution' | 'static' | 'declarative'
     kind: string
     bytes_sha256: string
     receipt_identity: string | null
     patch_hash: string | null
+    render_revision?: string
   }[]
   execution_receipts: string[]
   receipts: ArtifactReceiptFacts[]
@@ -2216,6 +2721,8 @@ export interface ArtifactProvenance {
 export interface ArtifactReceiptFacts {
   receipt_identity: string
   receipt_id: string
+  /** Explicit file evidence captured during this execution; not whole-input coverage. */
+  captured_inputs?: { version: 1; revision: string }
   completeness: 'complete' | 'partial'
   runtime_rejected: string | null
   pid_check: string | null
@@ -2420,6 +2927,42 @@ export const fetchSourceFontBytes = async (sha256: string, face: number): Promis
   return res.arrayBuffer()
 }
 
+/** 外部 SVG 导入（ADR 0189）：后端 `rendercore/svgimport` 的结果。`unsupported` 非空 = 有做不准的东西，整个当图片放 */
+export interface SvgImportResult {
+  ok: boolean
+  error?: string
+  objects?: unknown[]
+  size_mm?: [number, number]
+  unsupported?: Record<string, number>
+}
+export const importSvg = (svg: string) =>
+  jsonFetch<SvgImportResult>('/api/svg/import', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ svg }),
+  })
+
+/** 复制为 SVG（ADR 0189）：导出 SVG 的同一个写入器写出来的一段 SVG 文本 */
+export const copyAsSvg = (objects: ExportObject[], w_mm: number, h_mm: number) =>
+  jsonFetch<{ ok: boolean; svg?: string; error?: string }>('/api/svg/copy', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ objects, w_mm, h_mm }),
+  })
+
+/** 文字转轮廓（ADR 0189）：每个文字对象一份结果，路径对象是页面 mm、不带 id */
+export interface TextOutlineResult {
+  ok: boolean
+  /** 路径文字另带 `auto_offset_pt`：自动离线算出来是多少（ADR 0190） */
+  results: ({ paths: unknown[]; auto_offset_pt?: number; overflow?: boolean } | { error: string })[]
+}
+export const outlineText = (objects: ExportObject[]) =>
+  jsonFetch<TextOutlineResult>('/api/text/outline', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ objects }),
+  })
+
 export const typesetMath = (items: { src: string; family: string }[]) =>
   jsonFetch<{ ok: boolean; results: MathBox[] }>('/api/mathtext', {
     method: 'POST',
@@ -2429,26 +2972,36 @@ export const typesetMath = (items: { src: string; family: string }[]) =>
 
 /* --------------------------- 可复现项目包 ---------------------------------- */
 
+export const CHART_PACKAGE_FORMAT = 'v4'
+
 export interface PackageResult {
   name: string
   url: string
   assets: number
   missing: string[]
+  chart_sources?: number
+  document_format?: typeof CHART_PACKAGE_FORMAT
+  missing_chart_sources?: string[]
+  execution_coverage?: {
+    state: 'incomplete' | 'complete'
+    issues: { script: string; reason: string }[]
+  }
 }
 
 export const createPackage = (
   stem: string,
   doc: FigureDocument | ProjectDocument,
   settings: Record<string, unknown>,
+  opts?: { pj?: string | null; canvasId?: string; canvasIds?: readonly string[] },
 ) =>
   jsonFetch<PackageResult>('/api/package', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ stem, doc, settings }),
-  })
+    body: JSON.stringify({ stem, doc, settings, canvas_id: opts?.canvasId, canvas_ids: opts?.canvasIds }),
+  }, opts?.pj)
 
 export interface PackageOpenResult {
-  /** 旧包 schema 2 / 新包 schema 3；switchDocument 统一迁移 */
+  /** 旧包 schema 2 / 新包 schema 3 / 带计算图表的 schema 4；switchDocument 统一迁移 */
   doc: FigureDocument | ProjectDocument
   manifest: {
     created_at?: string
@@ -2461,6 +3014,13 @@ export interface PackageOpenResult {
   missing: string[]
   /** 存在但内容与打包时不一致（sha1 漂移） */
   drifted: string[]
+  /**
+   * schema 4 的来源附件没能装进当前项目（包损坏 / 项目只读）：这次包不完整，
+   * 打开入口明确报告失败。缺省 = 旧后端没有提供此事实。
+   */
+  missing_chart_sources?: string[]
+  /** 后端逐面板核实的完整附件引用，只有这些面板免于普通素材重链接。 */
+  verified_chart_sources?: ChartSourceRef[]
 }
 
 /**
@@ -2513,10 +3073,104 @@ export function importNotebook(file: Blob, name: string, pj?: string | null): Pr
   )
 }
 
-export function openPackage(file: File): Promise<PackageOpenResult> {
+type PackageOpenResponse = PackageOpenResult | { document_format: typeof CHART_PACKAGE_FORMAT }
+
+export function openPackage(file: File): Promise<PackageOpenResponse> {
   const form = new FormData()
   form.append('package', file)
-  return jsonFetch<PackageOpenResult>('/api/package/open', { method: 'POST', body: form })
+  return jsonFetch<PackageOpenResponse>('/api/package/open', { method: 'POST', body: form })
+}
+
+export interface ProjectPackageWarning {
+  reason: string
+  id: string
+}
+
+/** 显式v4检视事实；普通包仍由原openPackage消费。 */
+export interface ProjectPackageInspection {
+  document_format: typeof CHART_PACKAGE_FORMAT
+  doc: ProjectDocument
+  manifest: Record<string, unknown>
+  resources: { target: string; record: Record<string, unknown> }[]
+  missing: string[]
+  warnings: ProjectPackageWarning[]
+  figure_snapshots: number
+  execution_coverage: PackageResult['execution_coverage'] | null
+  captured_inputs?: Record<string, unknown>[]
+}
+
+/** 资源、配置及正文分别提交；503也可能携带已经发布的真实目录。 */
+export interface ProjectPackageInstallation {
+  state: 'resources_installed' | 'publication_unconfirmed' | 'installation_unconfirmed'
+  path: string
+  document_format: typeof CHART_PACKAGE_FORMAT
+  doc: ProjectDocument
+  execution: Record<string, unknown> | null
+  missing: string[]
+  warnings: ProjectPackageWarning[]
+  execution_coverage: PackageResult['execution_coverage'] | null
+  configuration: 'pending' | 'needs_review' | 'ready'
+  configuration_review: {
+    version: 1
+    existing_local_metadata: boolean
+    workdir: WorkdirState | null
+    defaults: { script: string; selection: Record<string, unknown> | null; unavailable_code: string | null }[]
+    issues: { reason: string; script: string | null }[]
+  }
+  document_saved: false
+  configuration_error?: string
+  runconfig_skipped?: { conflict: number; capacity: number }
+  upload_cleanup?: 'pending'
+}
+
+export interface ProjectPackageInstallOptions {
+  destination: string
+}
+
+function isProjectPackageInstallation(value: unknown): value is ProjectPackageInstallation {
+  if (!value || typeof value !== 'object') return false
+  const body = value as Partial<ProjectPackageInstallation>
+  return body.document_format === CHART_PACKAGE_FORMAT && body.doc?.schema === SCHEMA_CURRENT
+    && typeof body.path === 'string' && body.path.length > 0
+    && ['resources_installed', 'publication_unconfirmed', 'installation_unconfirmed'].includes(body.state ?? '')
+    && ['pending', 'needs_review', 'ready'].includes(body.configuration ?? '')
+    && body.document_saved === false && Array.isArray(body.missing) && Array.isArray(body.warnings)
+}
+
+export async function inspectProjectPackage(file: File, pj: string | null): Promise<ProjectPackageInspection> {
+  const form = new FormData()
+  form.append('package', file)
+  const result = await jsonFetch<ProjectPackageInspection>(
+    '/api/package/inspect', { method: 'POST', body: form }, pj,
+  )
+  if (!result || typeof result !== 'object' || result.document_format !== CHART_PACKAGE_FORMAT || result.doc?.schema !== SCHEMA_CURRENT) {
+    throw new ApiError('Unexpected document format.', 400, { code: 'invalid_document' })
+  }
+  return result
+}
+
+export async function installProjectPackage(
+  file: File, options: ProjectPackageInstallOptions, pj: string | null,
+): Promise<ProjectPackageInstallation> {
+  const form = new FormData()
+  form.append('package', file)
+  form.append('options', JSON.stringify({ destination: options.destination }))
+  try {
+    const result = await jsonFetch<ProjectPackageInstallation>(
+      '/api/package/install', { method: 'POST', body: form }, pj,
+    )
+    if (!isProjectPackageInstallation(result)) {
+      throw new ApiError('Unexpected installation receipt.', 400, { code: 'invalid_document', receipt: result })
+    }
+    return result
+  } catch (error) {
+    // A known published tree is recoverable state, not permission to retry the
+    // same destination. Keep the original phase receipt for the dialog.
+    if (error instanceof ApiError && error.status === 503 && isProjectPackageInstallation(error.body)) {
+      return error.body
+    }
+    throw error
+  }
 }
 
 
@@ -2581,6 +3235,8 @@ export interface EditableField {
   step?: number
   unit?: string
   options?: string[]
+  /** This renderer only accepts the listed values for this field. */
+  strict_options?: boolean
   /**
    * `options` 里**这个运行时画不出来**的那几个。
    *
@@ -2742,6 +3398,8 @@ export interface ColormapFacts {
   custom: boolean
   stops: string[]
   discrete: boolean
+  /** Normalized edges of discrete bins whose widths are given by the source guide. */
+  boundaries?: number[]
 }
 
 /** manifest 里一张脸的文件级身份（`engine/manifest._face_source`） */
@@ -2783,6 +3441,22 @@ export interface ScaleDomainFact {
   status: 'ok' | 'over_budget' | 'unavailable'
   nonpositive?: number
   errorbar_low_nonpositive?: number
+}
+
+/** `ManifestElement.bar_baseline` 的一维（`engine/manifest.BAR_BASELINE_STATUSES` 是 `status` 的闭集）。 */
+export interface BarBaselineFact {
+  status: 'ok' | 'over_budget' | 'unavailable'
+  /** 有共同基线的柱容器：底相同的合并、柱数相加，按首次出现排序；数值不舍入 */
+  baselines?: { value: number; bars: number }[]
+}
+
+/** `ManifestElement.legend_cover`（`engine/manifest.LEGEND_COVER_STATUSES` 是 `status` 的闭集）。 */
+export interface LegendCoverFact {
+  status: 'ok' | 'over_budget' | 'unavailable'
+  opaque?: boolean
+  face_alpha?: number
+  px_mm?: number
+  handles?: [number, number, number, number][]
 }
 
 export interface ManifestElement {
@@ -2880,6 +3554,20 @@ export interface ManifestElement {
    * `engine/manifest.scale_domain`；消费者只有 `lib/preflight.ts` 的 `checkLogAxisNonpositive`。
    */
   scale_domain?: Partial<Record<'x' | 'y', ScaleDomainFact>>
+  /**
+   * 柱的共同基线的只读事实（V-002 `bar-baseline-truncated`）：只在 axes 元素、且这根直角坐标轴上有可见的柱时
+   * 出现；竖柱记 `y`、横柱记 `x`。浮动柱 / 堆叠的上层没有共同基线，不进 `baselines`。只有基线——范围与尺度
+   * 由预检从本元素的 `xlim` / `ylim` / `xscale` / `yscale` 读。产生者只有 `engine/manifest.bar_baseline`；
+   * 消费者只有 `lib/preflight.ts` 的 `checkBarBaselineTruncated`。
+   */
+  bar_baseline?: Partial<Record<'x' | 'y', BarBaselineFact>>
+  /**
+   * 图例**真正挡住数据的东西**的只读事实（V-011「图例一侧的取法」）：只在 legend 元素上。`opaque` = 框画出来且背景
+   * 有效不透明度 `face_alpha > 0`；`handles` = 每格示意的框（figure 分数、y 向下）；`px_mm` = 一个显示像素的 mm。
+   * `status` 不是 `ok`（超预算 / 读不出）时没有其余字段，判据退回整块图例框。产生者只有 `engine/manifest.legend_cover`；
+   * 消费者只有 `lib/interference.ts` 的 `legendCoverRects`。
+   */
+  legend_cover?: LegendCoverFact
   /** 该 axes 其实是色条轴；属性页应改用它的色条元素 */
   is_colorbar?: boolean
   colorbar_gid?: string
@@ -2889,7 +3577,11 @@ export interface ManifestElement {
    * 色条」；引擎在 index 里两个都认，所以旧文档的 gid 照旧生效。
    */
   colorbar_key?: string
+  /** 真正绘制的数值顺序。反向时最小值在竖条上方或横条右端。 */
+  colorbar_reversed?: boolean
   host_gid?: string
+  /** 刻度组所属的子图和轴向。与刻度组的稳定 gid 独立。 */
+  tick_host?: { axes_gid: string; axis: 'x' | 'y' | 'z' }
   /**
    * 色条**声明的宿主**（`fig.colorbar(..., ax=[…])` 的 ax 列表，matplotlib 建色条时
    * 记下的，引擎 `colorbarmodel.declared_parents`）。结构归属的证据，与颜色来源
@@ -2937,7 +3629,8 @@ export interface ManifestElement {
   /**
    * `alias_covers` 里**纯别名**的广播 prop（引擎 `overrides.ALIAS_PURE`，逐个读过 setter 才进）：广播端没有任何
    * 窄端存不下的额外状态，两个地址可互换。只有这些才能在写窄端时反向删掉广播端那条 override；图例整体字号
-   * （还改 `Legend._fontsize` 并重建布局）等不纯的不在其中，窄端写入不许动它们。可选。
+   * （还改 `Legend._fontsize` 并重建布局）等不纯的不在其中，窄端写入不许动它们。
+   * 同一 prop 的双向纯别名表示同一个共享值（例如分面的共享轴），读、写和重置都沿双向关系查找成员。可选。
    */
   alias_pure?: string[]
   /**
@@ -3010,6 +3703,33 @@ export interface ManifestElement {
     source_gid?: string
     binding_default?: 'follow_source' | 'custom'
   }
+  /**
+   * 图例项的示意与它代表的图中对象（`legend_style_source`）**看得见的样式**哪里不一样（只读事实，不改图）：
+   * 只在来源确证、认得准（曲线 ↔ 线示意、柱 / 形状 ↔ 色块）、且确实不一致时出现；`legend` / `source` 是两边的值
+   * （颜色 `#rrggbb`，不比透明度），`fix` 是改得掉它的那条图例项属性（只给改图助手看）。产生者只有
+   * `engine/legendmodel.legend_style_mismatch`；消费者是 `lib/preflight.ts` 的 `checkLegendStyleMismatch`。
+   */
+  legend_style_mismatch?: LegendStyleMismatch[]
+  /**
+   * 与 `legend_style_mismatch` 一起出现：worker **确证**的来源系列 gid（ADR 0219——创建图例时这一项实际传入的
+   * 就是同一面板里这条已画系列）。不是 `legend_entry.source_gid`（0034 的编辑绑定，可能按样式 / 标签猜出来）。
+   */
+  legend_style_source?: string
+}
+
+export interface LegendStyleMismatch {
+  prop:
+    | 'color'
+    | 'linestyle'
+    | 'linewidth'
+    | 'marker'
+    | 'markerfacecolor'
+    | 'markeredgecolor'
+    | 'facecolor'
+    | 'edgecolor'
+  legend: string | number
+  source: string | number
+  fix?: { prop: string; value: unknown }
 }
 
 /**
@@ -3037,12 +3757,59 @@ export interface ManifestGroup {
   resizable: boolean
 }
 
+/**
+ * 图的科研关系层的一条发现（ADR 0219；产生者只有 `engine/figrelations.py`，worker 建 manifest 时写）。
+ * 前端**只折叠、不重算**（`preflight.ts` `checkFigureRelations`）：只收 `certain` 且 `check` 在 `RELATION_CHECKS` 里的。
+ */
+export interface FigureRelationFinding {
+  check: string
+  confidence: 'certain' | 'inferred'
+  /** 主语 = 不一致的那一方（如图例项）的 gid */
+  subject: string
+  /** 另一方（如它代表的曲线）的 gid */
+  other?: string
+  axes?: string
+  props?: string[]
+  detail?: Record<string, unknown>
+}
+
+/** manifest 只读字段 `relations`（ADR 0219）。`status` 不是 `ok` = 认关系出错：不报、不显示「已通过」。 */
+export interface FigureRelations {
+  version: number
+  status: 'ok' | 'unknown'
+  entities?: { gid: string; kind: string }[]
+  /**
+   * 关系本身（只给改图助手的事实块；预检不读）。图例项 ↔ 系列只在 worker 确证来源时出现（`basis: 'captured'`），
+   * `check` 是 `legend_style_mismatch` 的核对结果；误差线 `checked` = 颜色真比过。
+   */
+  relations?: {
+    type: string
+    from: string
+    to: string
+    confidence: 'certain' | 'inferred'
+    basis?: string
+    /** 图例：consistent / mismatch / unchecked；误差线另有 mismatch_other_series / differs；色条另有 clipped / extended */
+    check?: 'consistent' | 'mismatch' | 'mismatch_other_series' | 'differs' | 'clipped' | 'extended' | 'unchecked'
+    checked?: boolean
+    label?: string
+    /** 双轴（`series->axis`）：这根轴在哪一侧；显著性（`significance->groups`）：横线的左端 / 右端 */
+    side?: 'left' | 'right' | 'top' | 'bottom'
+  }[]
+  findings?: FigureRelationFinding[]
+  truncated?: string[]
+}
+
 export interface Manifest {
   stem: string
   size_mm: [number, number]
   elements: ManifestElement[]
   /** 真实的组（见 `ManifestGroup`）。可选：没有组时不发，老引擎也不发 */
   groups?: ManifestGroup[]
+  /**
+   * 元素之间的关系与一致性发现（ADR 0219）。加字段协议：老引擎不发、逃生口
+   * `TAVOTTO_NO_FIGURE_RELATIONS=1` 下也不发——缺席 = 不判。
+   */
+  relations?: FigureRelations
   /**
    * 这台机器上 matplotlib 认得的全部字体族（引擎 `installed_font_families()`），
    * 排好序、每一个都画得出来。**整份 manifest 只发一次**——逐条塞进每个文字
@@ -3079,11 +3846,26 @@ export interface Manifest {
   save_moment?: 'restored'
   /** 快照没用上的原因（闭集，`figcapture.SAVE_MOMENT_REASONS`）；只用来区分文案之外的诊断，界面照旧说「与存盘文件不同」。 */
   save_moment_unavailable?: string
+  /**
+   * native-manifest/2（计算图表）才有：这次实际 SVG draw 的外框声明（闭式形状
+   * 判据的唯一出处是引擎 `engine/chartframe.py`，前端消费方 `lib/chartFrame.ts`）。
+   * /1 与老引擎不发它。
+   */
+  render_frame?: ComputedRenderFrame
 }
 
 export interface EngineRenderResponse {
+  figure_origin?: FigureOrigin
+  /** 冷重放核验通过后采用了新 receipt：`figure_origin` 回显的是重指向后的引用。 */
+  figure_origin_adopted?: boolean
+  /** 本次渲染所属执行的正面证据（`include_figure_execution` 请求时才可能出现）。 */
+  figure_execution?: FigureExecutionProof
+  /** 计算图表最终 SVG + manifest + 完整 patches 的后端渲染身份。 */
+  chart_revision?: string
   /** build 成功、但沙盒里 glob 回空而脚本目录里有文件（图可能缺数据，#1254）；出图结果与状态码不变 */
   workdir_hint?: WorkdirConfirmation
+  /** 写已有文件被系统拒绝（别的程序占着 / 只读）、这次改写进暂存区的项目相对路径（图照常出；通知轨一枚胶囊）；没有就不出现 */
+  locked_writes?: string[]
   figure_snapshot_invalidation?: FigureSnapshotInvalidation
   artifact_source?: unknown
   /** 来源驱动策略（`script-backed-figure-v1`）的准入结论：状态、重画摘要、差异度量（ADR 0139） */
@@ -3230,6 +4012,15 @@ export const ENVIRONMENT_CODES = [
 ] as const
 
 export interface EngineRenderOptions extends ArtifactRequestFields {
+  figure_origin?: FigureOrigin
+  /** 显式计算图表状态；与完整 patches 一起走同一次配对渲染。 */
+  chart?: PanelChartState
+  chart_source?: ChartSourceRef
+  /**
+   * 计算图表的坐标合同（`panel.chartFrame?.renderProfile`，仅 /2 面板携带）。
+   * 同一 chart 不同坐标语义不能共用渲染身份；/1 面板不传，请求形状逐字不变。
+   */
+  render_profile?: 'native-manifest/1' | 'native-manifest/2'
   signal?: AbortSignal
   /**
    * 这一次预览 SVG 里**嵌入位图**的 dpi（不给 = worker 的默认）。
@@ -3243,6 +4034,11 @@ export interface EngineRenderOptions extends ArtifactRequestFields {
    * `background_render_deferred`（见 `lib/renderPurpose`），**不是失败**。
    */
   purpose?: RenderPurpose
+  /**
+   * 请求后端在成功响应里附带**本次**执行的正面证据（`figure_execution`）。
+   * 只增加证据：缺证据时字段省略，普通成功不受影响。
+   */
+  includeFigureExecution?: boolean
 }
 
 /**
@@ -3289,6 +4085,7 @@ export async function engineRender(
   patches: unknown[],
   opts: EngineRenderOptions = {},
 ): Promise<EngineRenderResponse> {
+  const origin = checkedFigureOrigin(id, opts.figure_origin, opts)
   const res = await fetch(apiUrl('/api/engine/render'), withProject({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -3297,11 +4094,16 @@ export async function engineRender(
       id,
       patches,
       inline_svg: true,
+      ...(origin !== undefined ? { figure_origin: origin } : {}),
+      ...(opts.chart ? { chart: structuredClone(opts.chart) } : {}),
+      ...(opts.chart_source !== undefined ? { chart_source: structuredClone(opts.chart_source) } : {}),
+      ...(opts.chart && opts.render_profile !== undefined ? { render_profile: opts.render_profile } : {}),
       source_policy: opts.source_policy,
       expected_source: opts.expected_source,
       ...(opts.confirmed_reconstruction_sha256 ? { confirmed_reconstruction_sha256: opts.confirmed_reconstruction_sha256 } : {}),
       ...(opts.previewDpi ? { preview_dpi: opts.previewDpi } : {}),
       ...(opts.purpose && opts.purpose !== 'foreground' ? { purpose: opts.purpose } : {}),
+      ...(opts.includeFigureExecution ? { include_figure_execution: true } : {}),
     }),
     signal: opts.signal,
   }))
@@ -3334,7 +4136,60 @@ export async function engineRender(
     const g = verifiedSource(body.artifact_source, id, opts.source_policy)
     if (opts.expected_source && (g.bytesSha256 !== opts.expected_source.bytes_sha256 || g.sizeBytes !== opts.expected_source.size_bytes)) throw new ArtifactValidationError('source_changed')
   }
+  verifyFigureOriginRender(origin, body)
   return body as EngineRenderResponse
+}
+
+function checkedFigureOrigin(id: string, origin: FigureOrigin | undefined, input?: EngineRenderOptions): FigureOrigin | undefined {
+  if (origin === undefined) return undefined
+  if (!validFigureOrigin(origin, id)) throw new EngineError('Invalid historical Figure input.', '', 'svg_source_unavailable')
+  if (input && [input.chart, input.chart_source, input.source_policy, input.expected_source, input.confirmed_reconstruction_sha256].some(value => value !== undefined)) {
+    throw new EngineError('Historical Figure inputs cannot be combined with a current source selection.', '', 'svg_source_unavailable')
+  }
+  return structuredClone(origin)
+}
+
+/** Echo identifies the captured input; it does not grant geometry without a paired draw. */
+function verifyFigureOriginEcho(origin: FigureOrigin | undefined, response: unknown): void {
+  if (origin === undefined) return
+  const actual = response && typeof response === 'object' ? (response as { figure_origin?: unknown }).figure_origin : undefined
+  if (!validFigureOrigin(actual, origin.snapshot.sourceId) || !sameFigureOrigin(origin, actual)) {
+    throw new EngineError('The historical Figure input could not be verified.', '', 'svg_source_unavailable')
+  }
+}
+
+/**
+ * A verified cold-replay adoption: the same input P and owner re-pointed to the
+ * replayed receipt's reference. Anything else about the echo stays a mismatch.
+ */
+function replayAdoptionOf(sent: FigureOrigin, adopted: unknown): FigureOrigin | undefined {
+  if (adopted === undefined || !validFigureOrigin(adopted, sent.snapshot.sourceId)) return undefined
+  const next = adopted as FigureOrigin
+  if (sameFigureOrigin(sent, next)) return undefined
+  if (next.snapshot.sourceId !== sent.snapshot.sourceId ||
+      next.snapshot.patchHash !== sent.snapshot.patchHash ||
+      !sameFigureOrigin(next.snapshot.executionOwner, sent.snapshot.executionOwner) ||
+      figureOriginIdentity(next.patches) !== figureOriginIdentity(sent.patches)) return undefined
+  return next
+}
+
+export function verifyFigureOriginRender(origin: FigureOrigin | undefined, response: EngineRenderResponse): FigureOrigin | undefined {
+  if (origin !== undefined && response.figure_origin_adopted === true) {
+    const adopted = replayAdoptionOf(origin, response.figure_origin)
+    if (adopted !== undefined) {
+      if (!response || !response.manifest ||
+          (response.preview?.mode !== 'raster' && (typeof response.svg !== 'string' || !response.svg))) {
+        throw new EngineError('The historical Figure response has no matching pixels and geometry.', '', 'svg_source_unavailable')
+      }
+      return adopted
+    }
+  }
+  verifyFigureOriginEcho(origin, response)
+  if (origin !== undefined && (!response || !response.manifest ||
+      (response.preview?.mode !== 'raster' && (typeof response.svg !== 'string' || !response.svg)))) {
+    throw new EngineError('The historical Figure response has no matching pixels and geometry.', '', 'svg_source_unavailable')
+  }
+  return undefined
 }
 
 /**
@@ -3345,6 +4200,7 @@ export async function engineRender(
  * 调用方一个字不改。`only` 点名要修的 `(规则, gid)`；不给 = 全部（建议档不在内）。
  */
 export interface SpecFixResponse {
+  figure_origin?: FigureOrigin
   ok: boolean
   /** `done` / `nothing_to_do` / `font_unavailable` / `constraint_conflict` / `protected_changed` / `not_resolved` / `unsupported` / `budget_exceeded` */
   exit: string
@@ -3394,15 +4250,18 @@ export async function engineSpecfix(
   scale: number,
   profile: unknown,
   only?: { rule: string; gid: string }[],
+  source: Pick<EngineRenderOptions, 'figure_origin'> = {},
+  pj: string | null = currentProjectId(),
 ): Promise<SpecFixResponse> {
-  const res = await fetch(apiUrl('/api/engine/specfix'), withProject({
+  const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const res = await fetch(apiUrlFor('/api/engine/specfix', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, patches, scale, profile, ...(only ? { only } : {}) }),
-  }))
+    body: JSON.stringify({ id, patches, scale, profile, ...(only ? { only } : {}), ...(origin === undefined ? {} : { figure_origin: origin }) }),
+  }, pj))
   const body = await res.json().catch(() => ({}) as Record<string, unknown>)
   if (!res.ok) {
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError(
       (body.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -3417,6 +4276,7 @@ export async function engineSpecfix(
   if (!isSpecFixResponse(body)) {
     throw new EngineError(t('render.failed', { ns: 'errors', status: res.status }), '', 'bad_shape', '')
   }
+  verifyFigureOriginEcho(origin, body)
   return body as unknown as SpecFixResponse
 }
 
@@ -3452,6 +4312,10 @@ export type QuickLayoutFailureCode =
   | 'not_converged'
   | 'render_failed'
   | 'page_too_small'
+  /** 图内排版：组件太旧、不认图内排版的命令（ADR 0199 §十二） */
+  | 'pro_outdated'
+  /** 图内排版：图里有认不出归属、又挡路的元素 */
+  | 'figure_obstacle'
 
 /** 求解器回的网格：行列数、每张图（画布对象 id）在哪一格、行 / 列相对权重 */
 export interface QuickLayoutGrid {
@@ -3462,7 +4326,11 @@ export interface QuickLayoutGrid {
   row_ratios: number[]
 }
 
-export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed'
+/**
+ * `in_figure`：这次排的是一张图里面的子图（ADR 0199 §十二）；`label_offset_varied`：为绕开图里原地不动的元素，
+ * 个别标签的偏移与别的不同（暂不出文案）
+ */
+export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied'
 
 /** 按规范改过哪几类（封闭集合；关着开关或没改动 = 空） */
 export type QuickLayoutSpecChange =
@@ -3483,9 +4351,11 @@ export type QuickLayoutResponse =
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
       page: { w: number; h: number }
-      /** 网格（拖分隔线重排用）；后端说不出 = null */
+      /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
+      /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
+      mode?: 'figure'
     }
   | { ok: false; code: QuickLayoutFailureCode; replay_required?: boolean }
 
@@ -3500,8 +4370,10 @@ const QUICK_LAYOUT_FAILURES: ReadonlySet<string> = new Set([
   'not_converged',
   'render_failed',
   'page_too_small',
+  'pro_outdated',
+  'figure_obstacle',
 ])
-const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed'])
+const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied'])
 const QUICK_LAYOUT_SPEC_CHANGES: ReadonlySet<string> = new Set([
   'font_family',
   'font_size',
@@ -3541,6 +4413,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.ok === false) return isStr(body.code) && QUICK_LAYOUT_FAILURES.has(body.code)
   return (
     body.ok === true &&
+    (body.mode === undefined || body.mode === 'figure') &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(
@@ -3595,6 +4468,734 @@ export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLa
   return out as unknown as QuickLayoutResponse
 }
 
+// --- 投稿核对（ADR 0216，高级功能 `submission-pack`）：后端只算不写，前端逐块画布 commit ---
+
+export interface SubmissionCheckCanvasText {
+  /** 页面上的字号（pt） */
+  size_pt: number
+  /** 字体名；只有泛称（serif / sans-serif）时不给，后端按「没量到」处理 */
+  family: string | null
+  panel_label: boolean
+}
+
+export interface SubmissionCheckRequest {
+  journal_id: string
+  /** 这本期刊的完整规范（与问题面板同一份），免费预检与 specfix 都按它 */
+  profile: PublicationProfile
+  /** 用户点过的要求：稳定 id = 所有画布；`<稳定 id>@<画布 id>` = 只在那块画布上 */
+  accept: string[]
+  canvases: {
+    key: string
+    page: { w: number; h: number }
+    canvas_texts: SubmissionCheckCanvasText[]
+    /** 画布上每个像子图标签的字都认得出（`isSubLabel`）；拿不准 = false */
+    canvas_labels_known: boolean
+    /** 画布上除了这张图没有别的对象（改图宽的前提） */
+    only_figure: boolean
+    panels: { key: string; id: string; patches: PanelOverride[]; box: [number, number, number, number] }[]
+  }[]
+}
+
+export type SubmissionCheckState = 'pass' | 'choose' | 'fixable' | 'confirm' | 'not_applicable' | 'fixed'
+
+export type SubmissionCheckTarget =
+  | { op: 'canvas.width'; width_mm: number }
+  | { op: 'text.size'; size_pt: number }
+  | { op: 'text.family'; family: string }
+  | { op: 'line.width'; width_pt: number }
+
+export interface SubmissionCheckRequirement {
+  /** 稳定 id（`v2:<fact_id>` / `v1:<路径>[#<栏>]`）：「逐条一键改」就是把它放进 `accept` 再算一次 */
+  id: string
+  aliases: string[]
+  /** 闭集检查项；null = 只是展示项（色彩模式、文件格式……），只进「需要你确认」 */
+  check: string | null
+  relation: string | null
+  value: unknown
+  unit: string | null
+  strength: string
+  stage: string
+  /** 只有 preflight 的行能说「判过」 */
+  source_state: 'preflight' | 'advice' | 'confirm'
+  conditions: Record<string, unknown>
+  /** 出处：v1 带 `path`，v2 带 `fact_id`；原文、截图、链接只在本机 */
+  origin: Record<string, unknown>
+  state: SubmissionCheckState
+  per_canvas: { canvas: string; state: SubmissionCheckState; target?: SubmissionCheckTarget }[]
+}
+
+export type SubmissionCheckFailure =
+  | 'not_licensed'
+  | 'unavailable'
+  | 'invalid_plan'
+  | 'render_failed'
+  | 'journal_unknown'
+
+export type SubmissionCheckResponse =
+  | {
+      ok: true
+      canvases: { key: string; page: { w: number; h: number }; figures: { key: string; patches: PanelOverride[]; box: [number, number, number, number] }[] }[]
+      requirements: SubmissionCheckRequirement[]
+      skipped: { key: string; reason: string }[]
+      replay_required?: boolean
+    }
+  | { ok: false; code: SubmissionCheckFailure; replay_required?: boolean }
+
+const SUBMISSION_STATES: ReadonlySet<string> = new Set(['pass', 'choose', 'fixable', 'confirm', 'not_applicable', 'fixed'])
+const SUBMISSION_FAILURES: ReadonlySet<string> = new Set(['not_licensed', 'unavailable', 'invalid_plan', 'render_failed', 'journal_unknown'])
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+
+function isSubmissionTarget(t: unknown): boolean {
+  if (t === undefined) return true
+  if (!isRec(t)) return false
+  if (t.op === 'canvas.width') return isNum(t.width_mm) && t.width_mm > 0
+  if (t.op === 'text.size') return isNum(t.size_pt) && t.size_pt > 0
+  if (t.op === 'text.family') return isStr(t.family) && t.family.length > 0
+  if (t.op === 'line.width') return isNum(t.width_pt) && t.width_pt > 0
+  return false
+}
+
+/** 成功体 / 失败体的形状核对：形状不对 = 没拿到，按「不知道」处理（重放、文档不动） */
+function isSubmissionCheckResponse(body: Record<string, unknown>): boolean {
+  if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
+  if (body.ok === false) return isStr(body.code) && SUBMISSION_FAILURES.has(body.code)
+  return (
+    body.ok === true &&
+    Array.isArray(body.canvases) &&
+    body.canvases.every(
+      (c) =>
+        isRec(c) &&
+        isStr(c.key) &&
+        isRec(c.page) &&
+        isNum(c.page.w) && c.page.w > 0 &&
+        isNum(c.page.h) && c.page.h > 0 &&
+        Array.isArray(c.figures) &&
+        c.figures.every(
+          (f) =>
+            isRec(f) &&
+            isStr(f.key) &&
+            isBox(f.box) &&
+            Array.isArray(f.patches) &&
+            f.patches.every((x) => isRec(x) && isStr(x.gid) && isStr(x.prop) && 'value' in x),
+        ),
+    ) &&
+    Array.isArray(body.requirements) &&
+    body.requirements.every(
+      (r) =>
+        isRec(r) &&
+        isStr(r.id) &&
+        Array.isArray(r.aliases) &&
+        r.aliases.every(isStr) &&
+        (r.check === null || isStr(r.check)) &&
+        isStr(r.state) && SUBMISSION_STATES.has(r.state) &&
+        isStr(r.source_state) &&
+        isRec(r.origin) &&
+        isRec(r.conditions) &&
+        Array.isArray(r.per_canvas) &&
+        r.per_canvas.every(
+          (pc) => isRec(pc) && isStr(pc.canvas) && isStr(pc.state) && SUBMISSION_STATES.has(pc.state) && isSubmissionTarget(pc.target),
+        ),
+    ) &&
+    Array.isArray(body.skipped) &&
+    body.skipped.every((x) => isRec(x) && isStr(x.key) && isStr(x.reason))
+  )
+}
+
+/**
+ * 投稿核对的一次计算（ADR 0216 §八.2）：**只算不写**，回每块画布每张图的最终全量覆盖与逐条要求的状态，
+ * 由前端逐块画布 commit。失败体（`ok: false`）是正常返回；传输 / 形状不对才抛（调用方当「不知道」处理并重放）。
+ */
+export async function submissionCheckPlan(body: SubmissionCheckRequest): Promise<SubmissionCheckResponse> {
+  const res = await fetch(apiUrl('/api/pro/submission-check/plan'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }))
+  const out = await res.json().catch(() => ({}) as Record<string, unknown>)
+  if (!res.ok) {
+    noteProjectGone(res.status, out)
+    throw new EngineError(
+      (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
+      (out.traceback as string) || '',
+      (out.code as string) || '',
+      (out.module as string) || '',
+    )
+  }
+  if (!isSubmissionCheckResponse(out)) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: res.status }), '', 'bad_shape', '')
+  }
+  return out as unknown as SubmissionCheckResponse
+}
+
+/** 投稿核对「保存到文件夹」（ADR 0216 §八.5）：同一个导出服务，目标目录换成投稿文件夹。没授权 / 文件夹不对回 `{ok: false, code}` */
+export type SubmissionExportStart = (ExportJob & { folder: string }) | { ok: false; code: string }
+
+export async function submissionCheckExportStart(folder: string, req: ExportRequest): Promise<SubmissionExportStart> {
+  const pj = currentProjectId()
+  await requireExportArtifactAck(req, pj)
+  return jsonFetch<SubmissionExportStart>(
+    '/api/pro/submission-check/export/start',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder, request: req }) },
+    pj,
+  )
+}
+
+/** 保存前问一次投稿文件夹：这几个文件名里哪些已经在了（撞名一次问全，不写到一半才停） */
+export type SubmissionFolderCheck = { ok: true; folder: string; existing: string[] } | { ok: false; code: string }
+
+export async function submissionCheckFolder(folder: string, names: readonly string[]): Promise<SubmissionFolderCheck> {
+  const res = await fetch(apiUrl('/api/pro/submission-check/folder'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ folder, names }),
+  }))
+  const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (out.ok === true && Array.isArray(out.existing)) return out as unknown as SubmissionFolderCheck
+  return { ok: false, code: typeof out.code === 'string' ? out.code : 'failed' }
+}
+
+/** 核对报告的内容：每一格文字由界面按语言写好，后端只排版（`engine/submissionreport.normalize`） */
+export interface SubmissionReportDoc {
+  kicker: string
+  title: string
+  meta: string
+  files: { head: [string, string, string]; rows: [string, string, string][] }
+  items: { name: string; want: string; result: string; quote: string; source: string; snapshot: string | null }[]
+  footer: string
+  folio: string
+}
+
+export type SubmissionReportResult = { ok: true; name: string; folder: string; pages: number } | { ok: false; code: string }
+
+export async function submissionCheckReport(body: {
+  folder: string
+  filename: string
+  overwrite: 'ask' | 'replace'
+  report: SubmissionReportDoc
+}): Promise<SubmissionReportResult> {
+  const res = await fetch(apiUrl('/api/pro/submission-check/report'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }))
+  const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (out.ok === true && typeof out.name === 'string') return out as unknown as SubmissionReportResult
+  return { ok: false, code: typeof out.code === 'string' ? out.code : 'report_failed' }
+}
+
+// --- 修改方案（ADR 0206 §一）：后端只算不写；这里只有类型与薄封装，界面在后续 PR ---
+
+export type ChangePlanSource = 'review' | 'quick_layout' | 'journal_fix' | 'assistant'
+
+/** 没处理的意见的一句话原因（闭集短码；文案归界面） */
+export type ChangePlanUnhandledReason =
+  | 'needs_script'
+  /** 要在画布上新加标注（外框 / 子图编号 / 括号 / 箭头 / 星号）：助手来源的卡给「改在画布上加」（ADR 0208 第 ③ 期 3c） */
+  | 'needs_canvas_annotation'
+  | 'unclear'
+  | 'out_of_scope'
+  | 'no_change_needed'
+  | 'unknown_element'
+  | 'not_editable'
+  | 'bad_value'
+  | 'over_limit'
+  | 'conflict'
+  | 'not_applied'
+  | 'no_effect'
+  | 'not_addressed'
+  | 'merged_log'
+  | 'hides_data'
+  | 'size_locked' | 'dense_curve'
+  /** 这处改动渲染时引出了新的 warning，从候选里拿掉了（其余照常出卡） */
+  | 'render_warning'
+  /** 只在前端出现（后端不发）：用户对「对数轴下限一起改吗」答了「不改」，这一组整组没动 */
+  | 'log_limit_declined'
+
+export interface ChangePlanBox {
+  gid: string
+  /** 图分数坐标 [x, y, 宽, 高]，y 向下 */
+  box: [number, number, number, number]
+}
+
+/** 一条 override 条目（规范化之后的形状） */
+export interface ChangePlanPatch {
+  gid: string
+  prop: string
+  value: unknown
+  identity?: string
+}
+
+export interface ChangePlanChange {
+  target_gid: string
+  prop: string
+  /** manifest 的展示值（格式可能与 override 的值不同，只用来显示） */
+  before: unknown
+  after: unknown
+  /** 后端自动补的改动（不是模型提的）：`room` = 改完有元素探出图幅，把子图往里挪腾出边距；跟着造成出界的那一组走 */
+  auto?: 'room'
+  /**
+   * 改图联动（ADR 0219 §五）：这一行是跟着 `from` 那个系列的 `prop` 一起改的。`via`：`legend` 图例示意、`errorbar` 误差线、
+   * `same_name` 另一子图的同名系列（只按名字对上，`certain: false`）。联动行有自己的勾选 `key`（`g1.l1`），组与它都勾上才写；
+   * `default_off` 的默认不勾（不在 `candidate_patches` 里）。
+   */
+  link?: { from: string; prop: string; via: 'legend' | 'errorbar' | 'same_name'; certain: boolean }
+  key?: string
+  default_off?: boolean
+  /** 应用时写进文档的那条 override（进入候选列表、规范化之后） */
+  patch: ChangePlanPatch
+}
+
+/** 脚本修改组的内容（ADR 0206 PR 6）：unified diff 与前后摘要；应用 / 撤销只认后端存的候选字节 */
+export interface ChangePlanScriptInfo {
+  rel: string
+  base_sha256: string
+  new_sha256: string
+  diff: string
+  added: number
+  removed: number
+}
+
+export interface ChangePlanGroup {
+  key: string
+  /** `script` = 脚本修改组（没有图内改动，`script` 里是 diff） */
+  kind?: 'script'
+  script?: ChangePlanScriptInfo
+  label: string
+  comment_id?: string
+  note_id?: string
+  /** 续改出的版本才有：这一组是按审阅意见改的（`review`）还是按用户在上一版上写的批注改的（`note`） */
+  origin?: 'review' | 'note'
+  atomic: boolean
+  changes: ChangePlanChange[]
+  boxes: { before?: ChangePlanBox[]; after: ChangePlanBox[] }
+  /**
+   * 这一组要先问用户：把一根轴改成对数，但它的下限 ≤ 0，方案里已经带上了一条把下限改成正数的改动（`to`）。
+   * 卡片问「一起改吗」，回答前不给「查看 / 应用」；`from` 是改前的下限。
+   */
+  confirm?: ChangePlanConfirm
+}
+
+/**
+ * 脚本方案候选的数据指纹变了（用户要的改动本身会改数据，如换算单位）：脚本组上挂这个，卡片先问「确定要这样改吗」，
+ * 应用时 `applyChangePlanScript` 要带显式确认，后端没带就拒（ADR 0206 修订 2026-11-27）。
+ * `items` 是受影响的数据元素（至多 8 个，`reason`：数据不同 / 元素没了 / 名字对调），`total` 是真实个数；不含任何提示句。
+ */
+export interface ScriptDataChangedConfirm {
+  kind: 'script_data_changed'
+  items: { stem: string; gid: string; reason: 'data_changed' | 'subject_removed' | 'label_swapped' }[]
+  total: number
+}
+
+export type ChangePlanConfirm = { kind: 'log_lower_limit'; axis: 'x' | 'y'; gid: string; from: number; to: number } | ScriptDataChangedConfirm
+
+/** 建议待办（ADR 0214）：卡上的一行；顺序 = 模型给的优先级 */
+export interface ChangePlanTodo {
+  key: string
+  /** 一句话「做什么」（≤ 60 字） */
+  label: string
+  /** 一个短分句「为什么」（≤ 40 字） */
+  why?: string
+  /** `figure` = 图内修改（`group_key` 指 `groups` 里的那一组）；`script` = 要改脚本（`comment_id` 指 `unhandled` 里 `needs_script` 的那条） */
+  kind: 'figure' | 'script'
+  group_key?: string
+  comment_id?: string
+  /** 「再加一条」新加的（直到下一次改完）：行尾标「新加」 */
+  added?: boolean
+}
+
+export interface ChangePlan {
+  id: string
+  version: number
+  /** 插件里的 Agent 经绑定会话出的建议（ADR 0217 §五）：它的子图与排版；没有 = 窗口里自己出的方案 */
+  agent?: { session?: string; panel?: string; layout?: string; stem?: string; at?: number; host?: AgentHost }
+  /** 助手来源给建议时的一到三句话回答（≤ 600 字）；没有 = 普通方案 */
+  reply?: string
+  /** 助手把建议列成的待办；没有 = 普通方案（与以前一样只看 `groups` / `unhandled`） */
+  todos?: ChangePlanTodo[]
+  /** 批注重改的版本才有：它是从哪一版续改来的（每一版是自己的方案，各有 `id` 与两张图） */
+  parent?: string
+  source: ChangePlanSource
+  base: { target: string; fingerprint: string; script_sha256?: string }
+  /** `script` = 脚本修改方案（一张卡只含一类）；缺省 = 图内修改 */
+  kind?: 'script'
+  /** 脚本方案已应用时：那份备份的 id 与应用之后的脚本摘要（后端记，重启后仍认）；没应用 / 已撤销 = null */
+  applied?: { backup: string; after_sha256: string } | null
+  /** 请求时的 B0 全量 override（规范化后） */
+  base_patches: ChangePlanPatch[]
+  /** B0 ⊕ 全部组的 `patch`（规范化后）：「全部应用」直接写它；逐组取消勾选时前端用 `base_patches` ⊕ 勾选组的 `patch` 重算（与后端 `changeplan.apply_groups` 同源） */
+  candidate_patches: ChangePlanPatch[]
+  groups: ChangePlanGroup[]
+  unhandled: { comment_id?: string; reason: ChangePlanUnhandledReason }[]
+  /** 审阅来源的方案里后端存的意见原文（`{id, text}` 之外还有锚点）：「改脚本做剩下的」按它取，前端只传 id */
+  comments?: { id: string; text: string }[]
+  /**
+   * 两张图的地址（`GET /api/change-plans/<id>/<before|after>.png`，带项目头 / `pj`）。脚本方案另有 `manifest`：「修改后」那张图自己的元素表
+   * （`GET /api/change-plans/<id>/manifest`，与 `after.png` 同一次渲染；批注点选用，ADR 0206 修订 2026-11-28）；旧方案没有这一项
+   */
+  preview: { before: string; after: string; manifest?: string }
+}
+
+/** `POST /api/change-plans` 的回包：任务已受理，轮询 `getChangePlan` */
+export interface ChangePlanTask {
+  plan_id: string
+  /** 新任务恒为 running；同一 `client_request_id` 重发时回它此刻的状态 */
+  state: 'running' | 'ready' | 'failed'
+  phase?: string
+}
+
+/** `GET /api/change-plans/<id>`：终态也是 200 + 稳定 code（`failed`、或 `ready` 但没有一条能落成修改的 `change_plan_empty`） */
+export type ChangePlanView =
+  | { plan_id: string; state: 'running'; phase: string }
+  | { plan_id: string; state: 'failed'; code: string; error: string; detail?: string; params?: Record<string, unknown> }
+  | { plan_id: string; state: 'ready'; plan: ChangePlan; code?: 'change_plan_empty'; error?: string }
+
+export interface CreateChangePlanBody {
+  /** 单图面板 id */
+  id: string
+  /** 这张图此刻的全量 override 列表（B0） */
+  patches: unknown[]
+  /** `review` 带意见；`assistant` 带用户在改图助手里的原话（`instruction`）与可选的选中元素（`target`） */
+  source: 'review' | 'assistant'
+  /** 审阅意见（只取未处理的）；与 `share_id` 二选一 */
+  comments?: ReviewComment[]
+  /** 本机分享记录 id：后端取最新版本的未处理意见；与 `comments` 二选一 */
+  share_id?: string
+  /** `source: 'assistant'`：用户的指令原文 */
+  instruction?: string
+  /** `source: 'assistant'`：用户选中的元素 gid（没有 = 整张图） */
+  target?: string
+  /** `script`：脚本修改（必须带 `connection`；ADR 0206 PR 6）。审阅来源只接用户点「改脚本做剩下的」那条路：带 `from_plan` + `comment_ids`，不带意见文字 */
+  mode?: 'script'
+  /** `source: 'review'` + `mode: 'script'`：来源（审阅 / 助手建议待办）方案 id；意见原文后端取自这份存档 */
+  from_plan?: string
+  /** 同上：要转给脚本方案的意见 id（须在来源方案的 `unhandled` 里、原因 `needs_script`） */
+  comment_ids?: string[]
+  /** `source: 'assistant'`：回答下方「把这些建议写成待办」——不带 `instruction`，必须带 `previous_turn`（ADR 0214） */
+  intent?: 'todos'
+  /** `source: 'assistant'` + `from_plan`：待办卡上「再加一条」的那句话（≤ 300 字）；新一版并进同一张卡 */
+  add_todo?: string
+  /** `source: 'assistant'` 的图内方案：本图对话的上一轮（ADR 0214 §二；只用来理解指代，后端再截断）。脚本方案不带 */
+  previous_turn?: { user: string; assistant: string }
+  /** `source: 'assistant'`：这份排版当前的出版标准（选了期刊 = 期刊名）、关键规则与「问题」里的发现；审阅来源不带 */
+  standard?: ChangePlanStandard
+  client_request_id?: string
+}
+
+/** 助手来源方案请求里的出版标准（后端上限：名 ≤ 80、规则 ≤ 30 键、问题 ≤ 20 条 × ≤ 200 字） */
+export interface ChangePlanStandard {
+  name: string
+  /** true = 用户选过期刊（`journal_id` 在）；false = 只是默认 / 通用规范 */
+  chosen: boolean
+  journal_id?: string | null
+  rules: Record<string, number | string | string[]>
+  issues: { severity: 'error' | 'warn' | 'info'; text: string }[]
+}
+
+async function changePlanFetch(path: string, init?: RequestInit): Promise<Record<string, unknown>> {
+  const res = await fetch(apiUrl(path), withProject(init ?? {}))
+  const out = await res.json().catch(() => ({}) as Record<string, unknown>)
+  if (!res.ok) {
+    noteProjectGone(res.status, out)
+    throw new EngineError(
+      (out.error as string) || t('render.failed', { ns: 'errors', status: res.status }),
+      (out.traceback as string) || '',
+      (out.code as string) || '',
+      (out.module as string) || '',
+      undefined,
+      undefined,
+      { params: out.params as Record<string, unknown> | undefined },
+    )
+  }
+  return out
+}
+
+/** 生成一份修改方案：立刻回任务（202）；同一 `client_request_id` 回同一个任务。失败（native / 没连 AI / 同图忙…）抛带稳定 code 的 `EngineError`。 */
+export async function createChangePlan(body: CreateChangePlanBody): Promise<ChangePlanTask> {
+  const out = await changePlanFetch('/api/change-plans', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as ChangePlanTask
+}
+
+/**
+ * 新手引导结束 / 离开时关掉并删掉引导的示例副本（ADR 0229 §3a，`POST /api/onboarding-stage/close`）：只关 `copies` 点名的那几份
+ * （舞台报上来的副本短 id；几个引导窗口 / 标签页各用各的副本，不关别人的）。没有要关的就不发。副本与用户的项目无关，
+ * 不带项目头；不等结果、失败静默（后端启动时还会再清扫一次）。
+ */
+const ONBOARDING_STAGE_CLOSE = '/api/onboarding-stage/close'
+export function closeOnboardingStage(copies: readonly string[]): void {
+  if (!copies.length) return
+  try {
+    void fetch(ONBOARDING_STAGE_CLOSE, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ copies }) }).catch(() => undefined)
+  } catch {
+    /* 没有 fetch 的环境：交给后端启动清扫 */
+  }
+}
+
+/** 页面卸载（`pagehide`）时尽力关一次副本：卸载中的页面只能用 `sendBeacon`，发不出去就算了 */
+export function closeOnboardingStageOnUnload(copies: readonly string[]): void {
+  if (!copies.length) return
+  try {
+    navigator.sendBeacon?.(ONBOARDING_STAGE_CLOSE, new Blob([JSON.stringify({ copies })], { type: 'application/json' }))
+  } catch {
+    /* 同上 */
+  }
+}
+
+/**
+ * 一键排版方案卡的整版预览（状态中立，走导出管线，不登记不提交）：一份画布描述 → 一张 PNG。
+ * 失败抛带稳定 code 的 `EngineError`（`change_plan_render_failed` 等）；调用方一律兜底，不卡住。
+ */
+export async function fetchLayoutPreviewPng(
+  canvas: { page_w_mm: number; page_h_mm: number; objects: unknown[] },
+  signal?: AbortSignal,
+): Promise<Blob> {
+  const res = await fetch(
+    apiUrl('/api/change-plans/layout-preview'),
+    withProject({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ canvas }), signal }),
+  )
+  if (!res.ok) {
+    const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
+    noteProjectGone(res.status, out)
+    throw new EngineError((out.error as string) || t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
+  }
+  return res.blob()
+}
+
+/** 改图助手改画布矢量对象（ADR 0212 第 6 期）：一条补丁没能照做的原因（`code` 是后端 `vectoredit.ERROR_CODES` 的闭集；模型自己写的只有 `reason`） */
+export interface VectorEditUnhandled {
+  reason: string
+  code?: string
+  /** `too_many_steps`：没收下的步数与上限 */
+  count?: number
+  max?: number
+  /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
+  field?: string
+  op?: unknown
+}
+
+/** `/api/vector-edit/plan` 回的方案（`engine/vectorplan.plan` + 指令模式多出的 `ops` / `unhandled`）；全部是后端算好的，前端只翻译与落位 */
+export interface VectorEditResult {
+  ok: boolean
+  errors: { code: string; index?: number; field?: string }[]
+  /** 改后被动到的对象（含新生成的）；补丁不合格（`ok: false` 且有 `errors`）时没有 */
+  objects?: CanvasObject[]
+  deleted?: string[]
+  order?: string[]
+  reordered?: boolean
+  echo?: string[]
+  changes?: { id: string; field?: string; before?: unknown; after?: unknown; deleted?: boolean; added?: boolean; replaced?: boolean; op?: number; depends_on?: string[] }[]
+  checks?: { check: string; status: string; item?: string }[]
+  layout_groups?: LayoutGroup[] | null
+  ops?: unknown[]
+  unhandled?: VectorEditUnhandled[]
+  /** 没量到的子图：短号（P1、P2…）→ 原因码（后端 `vectormeasure`）；没有 = 都量到了 / 老后端 */
+  unmeasured?: Record<string, string>
+  /** 这次生成里真的把画布截图发给了用户连的 AI（后端只在真发了才给 true；没有 = 没发 / 老后端）：卡上据此提示一次 */
+  screenshots_sent?: boolean
+  /** 这次会话挂着参考图、且参考图也真的发给了用户连的 AI（只在真发了才给 true；复刻，ADR 0223 §4.3）：卡上换成带「参考图」的那句灰字 */
+  reference_sent?: boolean
+  /** 参考图没能给到模型（后端只在附了图而没发成时给）：unsupported = 订阅登录 / 不收图的型号，rejected = 带图请求被拒后无图重发，too_large / unreadable = 图没接收下来；方案照常出，卡上说一句 */
+  reference_unseen?: 'unsupported' | 'rejected' | 'too_large' | 'unreadable'
+}
+
+export interface VectorEditBody {
+  canvas: { id: string; page: unknown; objects: unknown[]; layoutGroups?: unknown[] }
+  instruction: string
+  selection: string[]
+  connection?: string
+  model?: string
+  effort?: string
+  /** 界面语言：模型写的没能照做的原因跟着它走 */
+  locale?: string
+  /** 参考图复刻（ADR 0223 §四）：图的 base64。只放进这一次请求的内存里，不走暂存端点（那条会落盘）；不附 = 普通指令 */
+  reference?: { data_base64: string }
+  client_request_id: string
+}
+
+/** 出矢量编辑方案（指令模式，**不写盘**）：立刻回任务；失败（没连 AI / 同时只能一份 / 请求形状不对）抛带稳定 code 的 `EngineError`。 */
+export async function createVectorEditPlan(body: VectorEditBody & Record<string, unknown>, signal?: AbortSignal): Promise<{ plan_id: string; state: string; phase?: string }> {
+  const out = await changePlanFetch('/api/vector-edit/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal,
+  })
+  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as { plan_id: string; state: string; phase?: string }
+}
+
+/** 补丁模式（同一份内存快照 + 一份 ops，**同步**回方案）：方案卡里取消勾选某几步后，用剩下的 ops 重算（ADR 0212 第 6c 期） */
+/**
+ * `context` = 出发时那份：用户原话（`instruction_text`）与用户在卡上点过「按我说的加」的条目名（`confirmed`）。统计标注（星号 / n.s. / p 值）的来源核对要它们，
+ * 重算不带的话原本按原话收下的标注会变成 `needs_confirmation` 被自动取消。
+ */
+export async function planVectorEditOps(
+  canvas: VectorEditBody['canvas'],
+  ops: unknown[],
+  context?: { instruction_text?: string; confirmed?: string[]; locale?: string },
+  signal?: AbortSignal,
+): Promise<VectorEditResult> {
+  const out = await changePlanFetch('/api/vector-edit/plan', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ canvas, ops, ...(context?.instruction_text ? { instruction_text: context.instruction_text } : {}), ...(context?.confirmed?.length ? { confirmed: context.confirmed } : {}), ...(context?.locale ? { locale: context.locale } : {}) }),
+    signal,
+  })
+  if (typeof out.ok !== 'boolean' || !Array.isArray(out.errors)) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as VectorEditResult
+}
+
+export type VectorEditView =
+  | { plan_id: string; state: 'running'; phase?: string }
+  | { plan_id: string; state: 'failed'; code: string; error?: string; detail?: string }
+  | { plan_id: string; state: 'ready'; plan: VectorEditResult }
+
+export async function getVectorEditPlan(planId: string, signal?: AbortSignal): Promise<VectorEditView> {
+  const out = await changePlanFetch(`/api/vector-edit/plan/${encodeURIComponent(planId)}`, { signal })
+  if (
+    !isStr(out.plan_id) ||
+    (out.state === 'ready' ? !isRec(out.plan) : out.state !== 'running' && !(out.state === 'failed' && isStr(out.code)))
+  ) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as VectorEditView
+}
+
+/** 批注重改的一条批注（高级版 `change-plan-rerun`）：锚点与审阅意见同形，元素锚带画面框 */
+export interface ChangePlanNoteBody {
+  id: string
+  anchor: ReviewAnchor
+  text: string
+}
+
+/**
+ * 按批注重改（ADR 0206 §五）：在 `planId` 那一版的「修改后」上写的批注 → 同一张卡的下一版（新的 `plan_id`，轮询同 `getChangePlan`）。
+ * 没解锁回 `{ ok: false, code: 'not_licensed' }`（与一键排版同口径）；其余失败抛带稳定 code 的 `EngineError`。
+ */
+export async function reviseChangePlan(
+  planId: string,
+  /** 脚本方案的重改必须带 `connection`（改脚本 Agent 走哪条路由，与创建脚本方案同一条）；图内方案可不带 */
+  body: { notes: ChangePlanNoteBody[]; client_request_id?: string; connection?: string; model?: string; effort?: string; standard?: ChangePlanStandard },
+): Promise<ChangePlanTask | { ok: false; code: 'not_licensed' }> {
+  const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/revise`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (out.ok === false && out.code === 'not_licensed') return { ok: false, code: 'not_licensed' }
+  if (!isStr(out.plan_id) || (out.state !== 'running' && out.state !== 'ready' && out.state !== 'failed')) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as ChangePlanTask
+}
+
+/**
+ * 脚本方案「修改后」那张图自己的元素表（`plan.preview.manifest` 给的地址；按发起时的项目 `pj` 取，与两张图同一做法）。
+ * 没有 / 取不到抛错（调用方当 null：悬停点选不出，框选 / 整体批注照旧）。
+ */
+export async function fetchChangePlanManifest(path: string, pj: string | null, signal?: AbortSignal): Promise<Manifest> {
+  const res = await fetch(apiUrlFor(path, pj), withProjectFor({ signal }, pj))
+  const out = (await res.json().catch(() => ({}))) as { manifest?: unknown }
+  const man = out.manifest as Manifest | undefined
+  if (!res.ok || !man || !Array.isArray((man as { elements?: unknown }).elements)) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: res.status }), '', 'change_plan_unknown', '')
+  }
+  return man
+}
+
+/** 轮询 / 读取一份方案。 */
+export async function getChangePlan(planId: string): Promise<ChangePlanView> {
+  const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}`)
+  if (
+    !isStr(out.plan_id) ||
+    (out.state === 'ready' ? !isRec(out.plan) : out.state !== 'running' && !(out.state === 'failed' && isStr(out.code)))
+  ) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return out as unknown as ChangePlanView
+}
+
+/** 出方案的宿主（后端闭集；其它 / 缺省都当 `other`） */
+export type AgentHost = 'codex' | 'claude_code' | 'other'
+
+/** 桌面发现的 Agent 建议（`GET /api/change-plans?agent=1` 的一行，最小字段） */
+export interface AgentPlanRef {
+  id: string
+  /** 桌面口径的图标识（面板的 `fileId`） */
+  target: string
+  panel: string
+  layout?: string | null
+  host?: AgentHost
+  created: number
+  todos: number
+}
+
+/** 这个项目里 Agent 经绑定会话出的、没过期没落定的建议（ADR 0217 §五）。 */
+export async function listAgentChangePlans(): Promise<AgentPlanRef[]> {
+  const out = await changePlanFetch('/api/change-plans?agent=1')
+  if (!Array.isArray(out.plans)) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return (out.plans as unknown[]).filter((p): p is AgentPlanRef => isRec(p) && isStr(p.id) && isStr(p.target) && isStr(p.panel))
+}
+
+/** 用户在窗口里应用了 Agent 的建议卡：记下勾了哪几项（图内的已写进文档，脚本的交回 Agent）。先落定的赢：插件那边先应用过抛 `change_plan_agent_settled`。 */
+export async function reportAgentPlanApplied(planId: string, keys: string[]): Promise<void> {
+  await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/agent-applied`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ keys }),
+  })
+}
+
+/** 应用一份脚本修改方案：后端锁内核「脚本还是生成方案时那一版」→ 两处备份 → 原子替换；对不上抛 `change_plan_figure_changed`。 */
+export async function applyChangePlanScript(planId: string, opts?: { confirmDataChange?: boolean }): Promise<{ backup: string; after_sha256: string }> {
+  // 数据会变的方案（`group.confirm.kind === 'script_data_changed'`）要带用户点过「就这样改」的确认；后端没带就拒（`change_plan_script_data_unconfirmed`）
+  const out = await changePlanFetch(
+    `/api/change-plans/${encodeURIComponent(planId)}/apply-script`,
+    opts?.confirmDataChange
+      ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirm_data_change: true }) }
+      : { method: 'POST' },
+  )
+  const applied = out.applied as { backup?: unknown; after_sha256?: unknown } | undefined
+  if (!applied || !isStr(applied.backup) || !isStr(applied.after_sha256)) {
+    throw new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+  }
+  return { backup: applied.backup, after_sha256: applied.after_sha256 }
+}
+
+/** 撤销一份已应用的脚本修改（按备份还原）；脚本在应用之后又被改过抛 `change_plan_script_undo_conflict`。 */
+export async function undoChangePlanScript(planId: string): Promise<void> {
+  await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/undo-script`, { method: 'POST' })
+}
+
+/** 脚本方案生成期间脚本被改过（冲突）之后，「恢复到开始前的版本」：按起跑快照那份备份还原；脚本此刻不再是冲突时看到的那一版就抛 `change_plan_script_restore_conflict`。 */
+export async function restoreChangePlanScript(body: { backup: string; script: string; expect_sha256: string }): Promise<void> {
+  await changePlanFetch('/api/change-plans/restore-script', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
+/** 放弃一份方案（幂等）。 */
+export async function discardChangePlan(planId: string): Promise<{ discarded: boolean }> {
+  const out = await changePlanFetch(`/api/change-plans/${encodeURIComponent(planId)}/discard`, {
+    method: 'POST',
+  })
+  return { discarded: out.discarded === true }
+}
+
 /**
  * 作废这张图的热会话（QuickEdit「重新构建」）：下一次 `engineRender` 从头跑
  * 脚本。后端只让会话过期——不起 worker、不动源脚本、不写回、不清 override。
@@ -3632,35 +5233,106 @@ export async function enginePreviewPng(
   patches: unknown[],
   bucket: number,
   signal?: AbortSignal,
+  source: EnginePngOptions = {},
+  pj: string | null = currentProjectId(),
 ): Promise<Blob> {
-  return (await previewPngResponse(id, patches, bucket, signal)).blob()
+  const archived = source.figure_snapshot !== undefined
+  if (source.chart) {
+    const snapshot = await enginePreviewPngSnapshot(id, patches, bucket, signal, source, pj)
+    const png = snapshot.url.slice(snapshot.url.indexOf(',') + 1)
+    return new Blob([Uint8Array.from(atob(png), c => c.charCodeAt(0))], { type: 'image/png' })
+  }
+  const blob = await (await previewPngResponse(id, patches, bucket, signal, false, source, pj)).blob()
+  if ((archived || source.figure_origin !== undefined) && !blob.size) throw invalidFigureSnapshotPreview()
+  return blob
+}
+
+export interface EnginePngOptions extends ArtifactRequestFields {
+  figure_origin?: FigureOrigin
+  chart?: PanelChartState
+  chart_source?: ChartSourceRef
+  /** 计算图表的坐标合同（仅 /2 面板携带；见 EngineRenderOptions.render_profile）。 */
+  render_profile?: 'native-manifest/1' | 'native-manifest/2'
+  /** Immutable archived pixels only; never a live editable manifest. */
+  figure_snapshot?: FigureSnapshot
+}
+
+export interface FigureSnapshotPreview {
+  preview_source: 'figure_snapshot'
+  figure_snapshot: FigureSnapshot
+  svg: string
+  size_mm: [number, number]
+}
+
+const invalidFigureSnapshotPreview = () => new EngineError('The archived Figure preview could not be verified.', '', 'figure_snapshot_preview_invalid')
+
+export async function fetchFigureSnapshotPreview(
+  id: string, patches: unknown[], reference: FigureSnapshot, signal?: AbortSignal,
+  pj: string | null = currentProjectId(),
+): Promise<FigureSnapshotPreview> {
+  if (!validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null) throw invalidFigureSnapshotPreview()
+  const frozen = structuredClone(reference)
+  const res = await fetch(apiUrlFor('/api/figure-preview', pj), withProjectFor({
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, patches, figure_snapshot: frozen }), signal,
+  }, pj))
+  if (!res.ok) {
+    const body = await errorBody(res)
+    noteProjectGone(res.status, body, pj)
+    throw new EngineError((body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
+      (body.traceback as string) || '', (body.code as string) || '', (body.module as string) || '',
+      body.project_env as ProjectEnvFailure | undefined, body.dependency_repair as DependencyRepairOffer | undefined,
+      { params: body.params as Record<string, unknown> | undefined })
+  }
+  const value = await res.json().catch(() => null) as FigureSnapshotPreview | null
+  if (!value || value.preview_source !== 'figure_snapshot' || typeof value.svg !== 'string' || !value.svg.trim()
+    || !Array.isArray(value.size_mm) || value.size_mm.length !== 2
+    || !value.size_mm.every(size => typeof size === 'number' && Number.isFinite(size) && size > 0)
+    || !sameFigureSnapshotReference(frozen, value.figure_snapshot)) throw invalidFigureSnapshotPreview()
+  return value
 }
 
 export async function enginePreviewPngSnapshot(
-  id: string, patches: unknown[], bucket: number, signal?: AbortSignal, source: ArtifactRequestFields = {},
-): Promise<{ url: string; manifest: Manifest; sourceBacked?: unknown }> {
-  const res = await previewPngResponse(id, patches, bucket, signal, true, source)
-  const frame = await res.json() as { png: string; manifest: Manifest; artifact_source?: unknown; source_backed?: unknown }
+  id: string, patches: unknown[], bucket: number, signal?: AbortSignal, source: EnginePngOptions = {},
+  pj: string | null = currentProjectId(),
+): Promise<{ url: string; manifest: Manifest; sourceBacked?: unknown; chartRevision?: string; figureOrigin?: FigureOrigin }> {
+  const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const res = await previewPngResponse(id, patches, bucket, signal, true, source, pj)
+  const frame = await res.json() as { png: string; manifest: Manifest; artifact_source?: unknown; source_backed?: unknown; chart_revision?: string; figure_origin?: FigureOrigin }
+  if (origin !== undefined && (!frame || !sameFigureOrigin(origin, frame.figure_origin) || !frame.manifest || !frame.png)) {
+    throw new EngineError('The historical Figure response has no matching pixels and geometry.', '', 'svg_source_unavailable')
+  }
+  if (source.chart && (typeof frame.chart_revision !== 'string' || !frame.chart_revision || !frame.manifest || !frame.png)) {
+    throw new EngineError('The chart response has no paired pixels and geometry.', '', 'chart_render_pair_missing')
+  }
   if (source.source_policy) {
     const g = verifiedSource(frame.artifact_source, id, source.source_policy)
     if (!source.expected_source || g.bytesSha256 !== source.expected_source.bytes_sha256 || g.sizeBytes !== source.expected_source.size_bytes) throw new ArtifactValidationError('source_changed')
   }
   // 来源驱动策略：这次响应自己的准入结论（对照确认绑定的是**显示给用户的这一份**，不是更早那次 render 的）
-  return { url: `data:image/png;base64,${frame.png}`, manifest: frame.manifest, sourceBacked: frame.source_backed }
+  return { url: `data:image/png;base64,${frame.png}`, manifest: frame.manifest, sourceBacked: frame.source_backed,
+    ...(origin !== undefined ? { figureOrigin: frame.figure_origin } : {}),
+    ...(source.chart ? { chartRevision: frame.chart_revision } : {}) }
 }
 
 async function previewPngResponse(
-  id: string, patches: unknown[], bucket: number, signal?: AbortSignal, withManifest = false, source: ArtifactRequestFields = {},
+  id: string, patches: unknown[], bucket: number, signal?: AbortSignal, withManifest = false, source: EnginePngOptions = {},
+  pj: string | null = currentProjectId(),
 ): Promise<Response> {
-  const res = await fetch(apiUrl('/api/engine/preview_png'), withProject({
+  const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const archived = source.figure_snapshot !== undefined
+  const reference = archived ? structuredClone(source.figure_snapshot) : undefined
+  if (archived && (withManifest || source.chart !== undefined || source.chart_source !== undefined
+    || !validFigureSnapshot(reference, id) || figureSnapshotPreviewIdentity(reference) === null)) throw invalidFigureSnapshotPreview()
+  const res = await fetch(apiUrlFor('/api/engine/preview_png', pj), withProjectFor({
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, patches, w: bucket, ...source, ...(withManifest ? { with_manifest: true } : {}) }),
+    body: JSON.stringify({ id, patches, w: bucket, ...source, ...(origin === undefined ? {} : { figure_origin: origin }), ...(withManifest ? { with_manifest: true } : {}) }),
     signal,
-  }))
+  }, pj))
   if (!res.ok) {
     const body = await errorBody(res)
-    noteProjectGone(res.status, body)
+    noteProjectGone(res.status, body, pj)
     throw new EngineError(
       (body.error as string) || t('render.previewPngFailed', { ns: 'errors', status: res.status }),
       (body.traceback as string) || '',
@@ -3670,6 +5342,21 @@ async function previewPngResponse(
       body.dependency_repair as DependencyRepairOffer | undefined,
       { params: body.params as Record<string, unknown> | undefined, retryable: body.retryable as boolean | undefined, installRoute: body.install_route as string | undefined },
     )
+  }
+  if (archived) {
+    let echoed: unknown
+    try { echoed = JSON.parse(res.headers.get('X-Tavotto-Figure-Snapshot') ?? '') }
+    catch { throw invalidFigureSnapshotPreview() }
+    if (res.headers.get('Content-Type')?.split(';')[0].trim() !== 'image/png'
+      || !sameFigureSnapshotReference(reference, echoed)) throw invalidFigureSnapshotPreview()
+  }
+  if (origin !== undefined && !withManifest) {
+    let echoed: unknown
+    try { echoed = JSON.parse(res.headers.get(`X-${PRODUCT_NAME}-Figure-Origin`) ?? '') }
+    catch { throw new EngineError('Missing historical Figure identity.', '', 'svg_source_unavailable') }
+    if (res.headers.get('Content-Type')?.split(';')[0].trim() !== 'image/png' || !sameFigureOrigin(origin, echoed)) {
+      throw new EngineError('Mismatched historical Figure identity.', '', 'svg_source_unavailable')
+    }
   }
   return res
 }
@@ -3683,6 +5370,7 @@ async function previewPngResponse(
  * 任一环不过一律 409 且原文件零改动，所以成功路径上 `warnings` 恒为空。
  */
 export interface WriteBackResponse {
+  figure_origin?: FigureOrigin
   updated: string[]
   backup_dir: string
   warnings: string[]
@@ -3725,22 +5413,28 @@ export interface WriteBackDiff {
  *  annotations 非空 = 顺带把画布标注烙进原图（坐标已换算成该图自身的 mm）。
  *  expectedMtime = 前端手里这份素材的 mtime，与磁盘对不上后端回 409
  *  source_changed（素材被工具之外改过，按旧状态覆盖会吃掉别人的改动）。 */
-export const updateSourceFiles = (
+export const updateSourceFiles = async (
   id: string,
   patches: unknown[],
   annotations?: ExportObject[],
   expectedMtime?: number,
-) =>
-  jsonFetch<WriteBackResponse & { baked: boolean }>('/api/engine/update_source', {
+  source: Pick<EngineRenderOptions, 'figure_origin'> = {},
+  pj?: string | null,
+) => {
+  const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const response = await jsonFetch<WriteBackResponse & { baked: boolean }>('/api/engine/update_source', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      id,
-      patches,
+      id, patches,
       ...(annotations?.length ? { annotations } : {}),
       ...(expectedMtime ? { expected_mtime: expectedMtime } : {}),
+      ...(origin === undefined ? {} : { figure_origin: origin }),
     }),
-  })
+  }, pj)
+  verifyFigureOriginEcho(origin, response)
+  return response
+}
 
 /* -------------------------------- AI 桥 ----------------------------------- */
 
@@ -3973,6 +5667,12 @@ export interface AiCapabilities {
   checked_at_ms: number
   /** TAF 实验开关（`ai.taf.enabled`）是否开着；老后端没有，缺省 = 关。助手面板的「从数据出图」只在它为真时出现 */
   taf_enabled?: boolean
+  /** 「从数据到图」v2 的开关（`ai.data_figure.enabled`，缺省跟随 `ai.taf.enabled`）；首页 / 工作台的数据入口只认它。老后端没有，缺省 = 关 */
+  data_figure_enabled?: boolean
+  /** 数据页的「反馈绘图问题」入口（`ai.data_figure.feedback`，默认关；ADR 0231）；老后端没有，缺省 = 关 */
+  data_feedback_available?: boolean
+  /** 「改图助手 / 一键排版先出修改方案卡」的开关（`ai.change_plan.enabled`，默认开）；老后端没有 = 当开着（但方案路径本身要新后端，老后端会回 invalid_change_plan 落到旧路径） */
+  change_plan_enabled?: boolean
   /**
    * 「使用你的 AI 来修复」的 AI 环境修复任务后端能不能真跑（ADR 0148 / 0149）。老后端没有；`false` = 没有内置执行器能用的 API 连接
    * （只连了命令行 AI 时也是 false）：按钮照常出现（每次失败都出），点击走「这个问题 AI 暂时还不会修」降级
@@ -3994,7 +5694,8 @@ export interface AiCapabilities {
 /** 一家厂商的一种连接方式（同一厂商的 API Key 与订阅登录合并成一个厂商时有多种） */
 export interface AiVendorMethod {
   id: string
-  kind: 'key' | 'login' | 'oauth' | 'hosted'
+  /** siwc = Sign in with ChatGPT（浏览器授权、我们自己保存令牌，只走内置；ADR 0209）；hosted = 「Tavotto Agent」内置 AI（ADR 0200） */
+  kind: 'key' | 'login' | 'oauth' | 'siwc' | 'hosted'
   /** 方式名的 i18n 键（`method.subscription` / `method.apiKey` / `method.kimiCode` / `method.codingPlan` / `method.account`） */
   label_key?: string | null
   /** key 类：对应的目录行 id（保存连接时作为厂商 id） */
@@ -4024,7 +5725,7 @@ export interface AiVendor {
   /** 彩色标志的键（`BrandLogo`）；表外 = 通用图标 */
   logo: string
   region: 'cn' | 'global' | 'custom'
-  connect: 'key' | 'login' | 'oauth' | 'hosted'
+  connect: 'key' | 'login' | 'oauth' | 'siwc' | 'hosted'
   /** 「去申请 Key」页面（https） */
   key_url?: string
   /** login 类：对应 CLI 已安装才 true；oauth 类：client_id 已配置才出现 */
@@ -4072,6 +5773,8 @@ export interface AiConnection {
   cli_update?: AiCliUpdate | null
   /** 「Tavotto Agent」（内置 AI，ADR 0200）：没有 Key、不能检查 / 编辑 / 断开，选中即用 */
   hosted?: boolean
+  /** SIWC 连接（`siwc:chatgpt`）：登录的 ChatGPT 账号邮箱，只作显示 */
+  account_email?: string
 }
 
 /** 对话协议（后端 `ai_providers.protocol_of`） */
@@ -4134,7 +5837,31 @@ export const checkAiConnection = (id: string) =>
 
 /** 断开一个连接（订阅类不可删，只能在命令行里退出登录） */
 export const disconnectAi = (id: string) =>
-  jsonFetch<{ ok: boolean }>(`/api/ai/connections/${encodeURIComponent(id)}`, { method: 'DELETE' })
+  jsonFetch<{ ok: boolean; revoked?: boolean }>(`/api/ai/connections/${encodeURIComponent(id)}`, { method: 'DELETE' })
+
+/** Sign in with ChatGPT 的一次登录（ADR 0209）。`state` 闭集；`reason` 只在 failed 时有（后端 `siwc_login.REASONS`） */
+export interface AiSiwcFlow {
+  flow_id: string
+  state: 'waiting' | 'exchanging' | 'signed_in' | 'plan_disabled' | 'denied' | 'cancelled' | 'expired' | 'failed'
+  authorize_url: string
+  reason?: string
+}
+
+/** 发起 ChatGPT 登录：返回授权地址（用系统浏览器打开），之后轮询 `fetchSiwcFlow` */
+export const startSiwcLogin = (newAccount = false) =>
+  jsonFetch<{ ok: boolean; flow_id: string; flow: AiSiwcFlow }>('/api/ai/siwc/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(newAccount ? { new_account: true } : {}),
+  })
+
+export const fetchSiwcFlow = (flowId: string) => jsonFetch<AiSiwcFlow>(`/api/ai/siwc/flows/${encodeURIComponent(flowId)}`)
+
+/** 失败选择题里选了「改用 Codex 登录」：后端记下来，之后列出 Codex 登录与 sub:codex 连接（登录本身仍走 `startAiLogin('codex')`） */
+export const siwcCodexFallback = () => jsonFetch<{ ok: boolean }>('/api/ai/siwc/codex-fallback', { method: 'POST' })
+
+export const cancelSiwcFlow = (flowId: string) =>
+  jsonFetch<AiSiwcFlow>(`/api/ai/siwc/flows/${encodeURIComponent(flowId)}/cancel`, { method: 'POST' })
 
 /** 订阅类 / 账号登录类连接发起登录；进度沿用 `fetchAiLoginStatus` / 设备码流程的轮询 */
 export const loginAiConnection = (id: string) =>
@@ -4197,6 +5924,22 @@ export const requestAiFix = (body: { session_id: string; script: string }) =>
     body: JSON.stringify({ ...body, locale: i18n.language }),
   })
 
+/** R 修复会话发起时带的东西（ADR 0221 修订 §十二）：项目相对的 R 脚本、对话框里选的 Rscript / 包库、失败的稳定码与原文 */
+export interface AiFixRRequest {
+  script: string
+  rscript?: string
+  library?: string
+  error?: { code?: string; message?: string; params?: Record<string, string> }
+}
+
+/** 「用 R 运行」失败后请求 AI 修 R 环境（`POST /api/ai/fix/r`）；响应形状同 `requestAiFix` */
+export const requestAiFixR = (body: AiFixRRequest) =>
+  jsonFetch<AiFixResponse>('/api/ai/fix/r', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...body, locale: i18n.language }),
+  })
+
 /**
  * 修复会话等用户点的那张卡（ADR 0149「问与报」）。`kind`：`approve` 一句话方案 + 确认 / `choice` 选择题 / `pick` 选文件或文件夹 /
  * `send` 发送诊断包。内容都是后端已脱敏的文字；`reads` 是主目录写法（`~/…`）的相对路径，不带本机用户名。
@@ -4220,9 +5963,29 @@ export interface AiFixCard {
    *  `cwd` 命令的工作目录；`scripts` 第②档会备份的脚本个数 */
   command?: string
   danger?: boolean
+  /** `verify_candidate_environment` 的卡（ADR 0221 §四）：标题与按钮用界面文案，不显示后端那句英文 `summary` */
+  template?: 'adopt_candidate' | 'r_install' | 'r_runtime' | 'r_lock'
   reason?: string
   cwd?: 'scratch' | 'project'
   scripts?: number
+  /** R 修复会话的两张卡（ADR 0221 修订 §十二-2）：`r_install` 装 R 包（每会话第一次问）、`r_runtime` 记住 Rscript 与包库（每次问）。
+   *  标题与正文由前端按语言出；`library` / `rscript` 是主目录写法的路径，`mirror` 是 `cn`（清华 CRAN）或 `global`（cloud.r-project.org） */
+  rscript?: string
+  library?: string
+  mirror?: 'cn' | 'global'
+  /** `r_lock`（第 15 期 `clear_r_install_lock`）：将要删除的锁目录名（只是名字，`library` 是它们所在的包库） */
+  locks?: string[]
+  /** `install_packages` 的源码构建卡（ADR 0221 修订 §九-1）：没有现成安装包、要在本机编译；标题由前端按语言出，`packages` 列包名 */
+  source_build?: boolean
+  /** 系统组件的卡（ADR 0221 §九-3，`install_system_component` / `ask_user_to_install`）：清单里的 id 与按界面语言选好的名称 / 理由 /
+   *  来源（地址或说明）；请你来装的卡另有官方链接 `link` 与一条命令或一句说明 `how`（都来自随版本内置的清单，模型写不进去） */
+  component?: string
+  title?: string
+  why?: string
+  source?: string
+  link?: string
+  how?: string
+  manual?: boolean
 }
 
 export interface AiFixState {
@@ -4237,6 +6000,8 @@ export interface AiFixState {
   handoff?: { kind: 'convert'; script: string; library: string; path: string | null }
   /** 仅 `outcome === 'fixed'` 且 AI 改过运行参数：它定下的参数（填进脚本的「运行参数」再重跑验证；空数组 = 清掉） */
   run_argv?: string[]
+  /** 结束了的 R 修复会话、且 AI 记住了另一个 Rscript / 包库（`set_r_runtime`）：改写那张卡的启动参数（`library: null` = R 默认库） */
+  r_runtime?: { rscript: string | null; library: string | null }
   summary: string
   /** 没修好、而最后的错误是「项目外文件夹读不了」（仅 Windows）：结果卡上「修复权限」的一次性不透明令牌（ADR 0153 修订）；没有就不出 */
   repair_token?: string
@@ -4248,6 +6013,11 @@ export interface AiFixState {
   activity?: { tool: string; phase: 'start' | 'end' | 'denied'; detail: string; at_ms: number } | null
   /** 现在卡住了：`reason` 闭集；没卡住 = null */
   stalled?: { reason: 'cli_waiting_approval' | 'cli_tool_not_delivered' | 'stalled'; detail: string } | null
+  /**
+   * 任务清单的进度（`fixtools.next_stage`，按工具组归步；2026-11-25）：四步里走到哪一步 + 第几轮（验证没过又回去修 +1）。
+   * 还没调过推进步骤的工具 = null；老后端没有这个键
+   */
+  stage?: { step: 'diagnose' | 'fix' | 'verify' | 'finish'; round: number } | null
 }
 
 /** 三个读写都可显式指定项目（`pj`）：切项目之后要取消 / 重读的是发起时那个项目的修复，不是当前项目的 */
@@ -4368,6 +6138,14 @@ export const setAiEndpointActive = (agent: AiAgentId, id: string) =>
 /** Windows 设置里的开关「转换时允许 AI 不受沙盒限制」；非 Windows 后端会 400 */
 export const setConvertUnsandboxedWindows = (enabled: boolean) =>
   jsonFetch<{ convert_unsandboxed_windows: boolean }>('/api/ai/convert-unsandboxed', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ enabled }),
+  })
+
+/** 设置里的开关「改图前先给我看修改方案」（`ai.change_plan.enabled`，默认开） */
+export const setChangePlanEnabled = (enabled: boolean) =>
+  jsonFetch<{ change_plan_enabled: boolean }>('/api/ai/change-plan', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ enabled }),
@@ -4515,6 +6293,18 @@ export const fetchAiHistory = (
     pj,
   )
 }
+
+/** 之前装在 MSIX 包私有区时的历史里，这个项目还有几条没带过来（#2282 补救 B）。非 Windows / 没有旧库都是 0 */
+export const fetchAiHistoryLegacy = (pj: string | null) =>
+  jsonFetch<{ missing: number }>('/api/ai/history/legacy', undefined, pj)
+
+/** 用户点「找回」：把旧库里真实库没有的任务补回来。`outcome` 闭集 done / deferred / failed / not_eligible */
+export const restoreAiHistoryLegacy = (pj: string | null) =>
+  jsonFetch<{ outcome: 'done' | 'deferred' | 'failed' | 'not_eligible'; missing: number }>(
+    '/api/ai/history/legacy/restore',
+    { method: 'POST' },
+    pj,
+  )
 
 export const deleteAiHistory = (sid: string, pj: string | null) =>
   jsonFetch<{ ok: boolean }>(
@@ -4698,6 +6488,11 @@ export interface AiTaskSummary {
   phase?: 'correcting' | null
   /** 转换进行中的活动（后端闭集）：`writing_long` = 事件流静默已久、模型在生成较长的文件；事件一来后端就不再给。其它任务没有 */
   activity?: 'writing_long' | null
+  /**
+   * 转换进行中走到哪一步（后端 `ai_bridge._convert_stage`，闭集；用户 2026-11-25）：校验阶段 = verify，否则新脚本已有内容 = write、
+   * 还没有 = read；`round` = 1 + 已自动修正的次数。只有进行中的转换会话有；老后端没有
+   */
+  stage?: { step: 'read' | 'write' | 'verify'; round: number } | null
   /** 收尾时：自动修正了几轮（0 = 一次就过了检查）；老后端没有 */
   corrections?: number
   /** 收尾时的跟进建议（后端闭集；老后端 / 没有可建议的时候没有这个字段）。只在改图任务成功时才可能有 */
@@ -4810,8 +6605,33 @@ export interface AiDataFileEntry {
   sheets?: AiDataSheet[] | null
 }
 
+/** 「读懂数据」用哪个 AI（`/api/ai/data-understanding` 与 `/api/ai/data-files` 共用的对象）：`on` 会用 / `off` 用户关了 / `none` 没有任何可用的 AI / `unavailable` 用户指定的那个此刻用不了（后端不会换别家） */
+export interface AiDataUnderstandingChoice {
+  state: 'on' | 'off' | 'none' | 'unavailable'
+  mode: 'auto' | 'off' | 'connection'
+  /** 此刻实际会用的连接 id */
+  connection: string | null
+  /** 用户指定的连接 id（只在 `mode === 'connection'` 时有；`unavailable` 时它可能已不在 `options` 里） */
+  chosen?: string
+  options: { id: string; label: string; logo: string; vendor: string; kind: 'key' | 'subscription'; model: string }[]
+  /** 子开关 `ai.data_figure.prepare`（「让 AI 整理数据」）此刻是否开着；只是这一个开关的值，不含总开关与连接条件。旧后端没有这个字段 */
+  prepare?: boolean
+}
+
 export const aiDataFilesAll = (pj?: string | null) =>
-  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean }>('/api/ai/data-files?formats=all', undefined, pj)
+  jsonFetch<{ files: AiDataFileEntry[]; truncated: boolean; understanding_available?: boolean; understanding?: AiDataUnderstandingChoice }>('/api/ai/data-files?formats=all', undefined, pj)
+
+/** 轻量、只读：只回「读懂数据」的选择与可选的 AI，可反复调（不联网、不探测） */
+export const aiDataChoiceGet = (pj?: string | null) =>
+  jsonFetch<{ understanding: AiDataUnderstandingChoice }>('/api/ai/data-understanding', undefined, pj)
+
+/** 设置：`auto` / `off` / 指定某个连接（id 不在此刻的可选清单里回 400 `understanding_connection_unavailable`）；或 `{ prepare }` = 「让 AI 整理数据」的子开关 */
+export const aiDataChoiceSet = (body: { mode: 'auto' | 'off' } | { mode: 'connection'; connection: string } | { prepare: boolean }, pj?: string | null) =>
+  jsonFetch<{ understanding: AiDataUnderstandingChoice }>(
+    '/api/ai/data-understanding',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+    pj,
+  )
 
 export interface AiDataOverview {
   path: string
@@ -4893,6 +6713,8 @@ export interface AiDataProposeItem {
   title_code: string
   why_code: string
   recommended: boolean
+  /** 这张图的配方（族 / 横纵轴 / 分组 / 分面 / 个体 / 各层）：后端总是给；界面只拿它判「刷新后是不是同一张图」（`sameDrawing`），不解读里面的字段 */
+  values?: Record<string, unknown>
   coverage?: Record<string, unknown>
   unplotted: { count: number; code: string | null }
   /** 大表（超过 5 MiB / 10 万行的文本表）才有：整表 `rows` 行，这张图实际画的是缩减后的 `kept` 行；小表没有这一项 */
@@ -4903,7 +6725,102 @@ export interface AiDataProposeItem {
   thumbnail_status?: 'pending' | 'ready'
   /** 合画且文件里原本有分组列、文件内有多个取值时，候选成对出现（同一个 `title_code` / `why_code`）：`split` = 再按那一列分开，`by_file` = 只按文件比较；单份响应和没有这种列的合画没有这个键。`column` 是用户数据里的列名：只做文本渲染 */
   variant?: { kind: 'split'; column: string } | { kind: 'by_file' } | null
+  /** 这张图是按什么数出来的（「依据」那句话的素材）：表里的行数、画进去的行数、组数、每组观测数范围、不同横轴取值个数；大表 / 把列当分组时没有这一项 */
+  facts?: AiDataFacts
+  /** 多个 y 的趋势图每条线各自的数（有它时没有 `facts`；单个 y / 大表 / 把列当分组时没有这一项）；旧响应没有 */
+  series_facts?: AiDataSeriesFacts
+  /** 这张图有误差线 / 误差带时才有：画的是哪一种 */
+  error?: AiDataErrorKind
+  /** 误差线从哪来：`column` = 表里现成的误差列（`error_column` 是列名），`computed` = 用重复值算的 */
+  error_source?: 'column' | 'computed'
+  /** 取自表里现成的列时，那一列的名字（用户数据：只当文本渲染） */
+  error_column?: string
+  /** 多个 y、各配各的现成误差列时的逐列事实（这时没有 `error_column` / `error_stated`；顶层 `error` 只在各列种类一致时才有）；单个 y 没有这个键 */
+  error_columns?: { y: string; column: string; kind: AiDataErrorKind; stated: boolean }[]
+  /** 误差线的种类是列名自己说明的（如列名叫 sd） */
+  error_stated?: boolean
+  /** 算出来的误差线 / 带里因为只有 1 个值而没有误差线的位置标签（最多 50 个；没有就没有这个键） */
+  error_missing_for?: string[]
+  /** 拟合线（有才有；界面暂不用） */
+  fits?: unknown[]
+  /** 相对当前看图目的，为什么这张不是推荐（只给非推荐的、且有适用理由的）；`guidance` 是引用的准则编号，界面不显示 */
+  why_not?: { code: AiDataWhyNotCode; guidance: string[]; tier: string }
 }
+
+export type AiDataPurposeCode = 'compare_groups' | 'trend' | 'relationship' | 'distribution'
+export type AiDataWhyNotCode = 'summary_hides_spread' | 'line_needs_order' | 'order_prefers_line' | 'answers_other_purpose'
+
+/** 这批候选是按什么看图目的排的：`user` = 用户点的、`data` = 从数据推出的假设（界面不区分）；`options` 至少两个才给，否则是空数组 */
+export interface AiDataPurpose {
+  code: AiDataPurposeCode | null
+  source: 'user' | 'data'
+  options: AiDataPurposeCode[]
+}
+
+/** `unknown` = 现成的误差列没说明是哪一种（只出现在 `points_err` / `line_err`） */
+export type AiDataErrorKind = 'sd' | 'sem' | 'ci95' | 'unknown'
+
+export interface AiDataFacts {
+  rows: number
+  drawn: number
+  groups: number | null
+  n_min: number | null
+  n_max: number | null
+  x_values: number | null
+  /** 没画的行里因缺值没画的行数 / 因那一格不是数没画的行数（两者之和 = `unplotted.count`）；旧响应没有 */
+  skipped_missing?: number
+  skipped_other?: number
+}
+
+/** 多个 y 的趋势图每条线各自按什么数画的（`series_facts`）：`rows_any` = 至少一条线有值的行数，`rows_all` = 每条线都有值的行数；`series` 与配方的 y 同序，
+ *  `err_drawn` / `err_missing` 只有配了现成误差列才有（有中心值且误差可画 / 有中心值但缺误差的个数） */
+export interface AiDataSeriesFacts {
+  rows: number
+  eligible_rows: number
+  rows_any: number
+  rows_all: number
+  skipped_missing?: number
+  skipped_other?: number
+  series: { y: string; n: number; x_values: number; err_drawn?: number; err_missing?: number }[]
+}
+
+/** 分组列的水平很多时的说明（`group_levels`，ADR 0178 修订 2026-12-03）：`subset` = 按子集画（默认峰值最高的前 8 个，用户可改选）；`rejected` = 点名的分组列没法按分组也没法按子集画。
+ *  `basis` 是码 + 参数，句子由界面按 `ai:dataFigureV2.groupLevels.<code>` 翻译（后端不写自然语言） */
+export interface AiDataGroupLevel {
+  name: string
+  rows: number
+  /** 该水平在 y 上的最大有限值；没有任何有限值 = null */
+  peak: number | null
+  /** 名字不合格（过长 / 含控制字符）= false：显示出来，但不能选 */
+  selectable: boolean
+}
+export interface AiDataGroupLevelsSubset {
+  column: string
+  status: 'subset'
+  /** `default` = 峰值最高的前几个；`chosen` = 用户选的（`basis.code` 为 `group_subset_chosen`）；`unselected` = 缺省要画的几个水平各用各的单位，先请用户选
+   *  （`keep` 为空、`basis.code` 为 `group_subset_unselected`，响应是 `nothing` + `group_units_differ`） */
+  mode: 'default' | 'chosen' | 'unselected'
+  total: number
+  shown: number
+  max_shown: number
+  truncated: boolean
+  /** 这次画的水平（按缺省顺序） */
+  keep: string[]
+  /** 全部水平，按缺省顺序（峰值降序 → 行数降序 → 名字） */
+  levels: AiDataGroupLevel[]
+  basis: { code: string; params: Record<string, string | number | null> }
+}
+export interface AiDataGroupLevelsRejected {
+  column: string
+  status: 'rejected'
+  reason: 'too_many_levels' | 'one_row_per_level' | 'large_table' | 'merged_tables' | 'no_values'
+  /** 水平数（实测：是一个数，不是清单；大表上是下限 13 且 `levels_exact` 为 false） */
+  levels: number | null
+  levels_exact?: boolean
+  max: number
+  basis: { code: string; params: Record<string, string | number | null> }
+}
+export type AiDataGroupLevels = AiDataGroupLevelsSubset | AiDataGroupLevelsRejected
 
 /** 懒模式（`render: "lazy"`）响应里说清这次用了什么：列角色与每个角色可换成的列 */
 export interface AiDataRoles {
@@ -4917,11 +6834,25 @@ export interface AiDataRoles {
   options: { x?: string[]; y?: string[]; group?: string[] }
 }
 
+/** 后端按规范实际用的图幅与字号（`figure_style`） */
+export interface AiDataFigureStyle {
+  width_single_mm: number
+  width_double_mm: number
+  font_pt: number
+  /** 后端接受的字号范围（可能缺：期刊没规定那一端） */
+  font_min_pt?: number
+  font_max_pt?: number
+}
+
 /** 懒模式响应里的公共部分（`candidates` 与 `nothing` 都有） */
 export interface AiDataLazyInfo {
   render?: 'lazy'
+  /** 看图目的：只在这批有候选且有第一名所属的族时才有 */
+  purpose?: AiDataPurpose
   table?: string
   sheet?: string | null
+  /** 这次读的数据文件原始字节的 sha256（单份；合画没有；旧后端没有）：图的来历据它判「数据变没变」 */
+  data_sha256?: string
   /** 文本表是实际用的物理行号，XLSX 为 null */
   header_row?: number | null
   /** 合画：每份文件一项（后端合同 `sources`）：显示名 `label`（文件名去扩展名）与各自实际用的表头行 / 单位行 */
@@ -4929,9 +6860,17 @@ export interface AiDataLazyInfo {
   /** 真 = 表头后紧跟的单位行（`header_row + 1` 那一行）不是数据、已被切掉；缺失按 false */
   units_row?: boolean
   roles?: AiDataRoles | null
+  /** 被点名的分组列水平很多（> 8）或被拒绝时才有（候选与 `nothing` 都可能带）；没有 = 没这件事 */
+  group_levels?: AiDataGroupLevels | null
   defaults?: { question_code: string; answer?: Record<string, unknown> }[]
   /** 数值列里夹着文字的列：默认不画那几行（`skip`），用户可改成取数字（`extract`） */
   mixed_cells?: { column: string; non_numeric: number; rows: number; mode: 'skip' | 'extract' }[]
+  /** 用户点选过误差类型（请求的 `answers.error`）才有；没有 = 误差线画的是哪一种还没被确认 */
+  error_confirmed?: boolean
+  /** 请求带了出版规范且有效时才有：这批图实际用的栏宽（mm）与正文字号（pt），界面如实显示、不另算 */
+  figure_style?: AiDataFigureStyle
+  /** 请求带的规范不合法、后端退回了默认规范（此时没有 `figure_style`） */
+  spec_fallback?: boolean
   /** 连了自带 Key 的模型时才有（后端「读懂数据」后台任务，ADR 0178 第 1 步）：`pending` 就轮询 `aiDataUnderstanding`；`ready` 时建议内嵌；没有这个键 = 与从前一样 */
   understanding?: AiDataUnderstanding
 }
@@ -4964,6 +6903,15 @@ export interface AiDataUnderstanding {
 export const aiDataUnderstanding = (id: string, pj?: string | null) =>
   jsonFetch<AiDataUnderstanding>(`/api/ai/data-figure/understanding/${encodeURIComponent(id)}`, undefined, pj)
 
+/**
+ * 响应里一个没能出现的备选 / 没被采用的设定：`reason_code` 是稳定码（文案 `errors:backend.<码>`）。`x_not_usable`（点名的横轴是编号列 / 整列同一个取值，没被采用）多带
+ * `params.column`（点名的列）与 `params.why`（`id_like` / `single_valued`）。目前界面没有展示 `dropped` 的位置（数据页只用 `reasons`）
+ */
+export interface AiDataDropped {
+  reason_code: string
+  params?: { column?: string; why?: string }
+}
+
 export type AiDataProposeResponse =
   | {
       kind: 'ask'
@@ -4973,11 +6921,27 @@ export type AiDataProposeResponse =
       unsure?: AiDataOption | null
       columns?: AiDataMixedColumn[]
     }
-  | ({ kind: 'candidates'; session: string; items: AiDataProposeItem[]; dropped: { reason_code: string }[] } & AiDataLazyInfo)
-  | ({ kind: 'nothing'; reasons: string[]; dropped?: { reason_code: string }[] } & AiDataLazyInfo)
+  | ({ kind: 'candidates'; session: string; items: AiDataProposeItem[]; dropped: AiDataDropped[]; few_points?: { n: number }; prepared?: AiDataPreparedInfo } & AiDataLazyInfo)
+  | ({ kind: 'nothing'; reasons: string[]; dropped?: AiDataDropped[]; params?: { n?: number } } & AiDataLazyInfo)
+
+/** 候选读的是「让 AI 整理数据」整理好的表时，响应顶层的 `prepared`（核对档位 B + 来源证明的数；不含文件名 / 列名 / 脚本内容） */
+export interface AiDataPreparedInfo {
+  tier: 'B'
+  session: string
+  rows_read: number
+  rows_written: number
+  rows_dropped: number
+  accounting?: string
+  determinism?: string
+  suggested_roles?: boolean
+  /** 采用之后再出备选：读的是项目里已有的那张整理好的表 */
+  reused_table?: boolean
+}
 
 export interface AiDataProposeBody {
   folder?: string
+  /** 读第 1 期整理好的表（会话 sid）；与 `table` / `tables` / `sheet` / `header_rows` 互斥 */
+  prepared?: string
   table?: string
   sheet?: string
   /** 合画一张：≥ 2 份表（每份文件是一组），与 `table` / `sheet` 二选一；其余字段同单份。几份列名不一致回 400 `tables_columns_differ`，份数超上限（最多 8 份）回 400 `tables_limit_exceeded` */
@@ -4987,6 +6951,12 @@ export interface AiDataProposeBody {
   client_request_id?: string
   /** `lazy` = 文字先到、缩略图取图时才画、不返回选择题（列角色用 `answers.y / x / group`，`none` = 不要） */
   render?: 'lazy'
+  /** 已按画布绑定解析好的出版规范全文（`resolveDocumentSpec(...).profile`，期刊覆盖已并入）：候选与落盘的图按它的栏宽与字号画；不给 = 默认规范，响应与从前逐字相同。规范不合法后端退回默认并回 `spec_fallback: true` */
+  spec?: Record<string, unknown>
+  /** 期刊自己规定的字号上下限（pt，只放规定了的那一端；都没规定 / 没有期刊绑定就不带这个键） */
+  font_range?: { min_pt?: number; max_pt?: number }
+  /** `false` = 不起「读懂数据」的后台任务（不是用户在看数据的重出用，如点选误差线换类型：免得悄悄多发一次模型出站）；候选不变。不给 = 照旧 */
+  understand?: boolean
 }
 
 export const aiDataFigurePropose = (body: AiDataProposeBody, pj?: string | null, signal?: AbortSignal) =>
@@ -5024,6 +6994,10 @@ export const aiDataFigureCommit = (
     pj,
   )
 
+/** 一份数据文件此刻原始字节的 sha256（`null` = 文件不在 / 读不了 / 太大，不是错误）：核对图的来历里的数据变没变 */
+export const aiDataFigureDigest = (table: string, pj?: string | null) =>
+  jsonFetch<{ sha256: string | null }>(`/api/ai/data-figure/data-digest?table=${encodeURIComponent(table)}`, {}, pj)
+
 export const aiDataFigureDiscard = (session: string, pj?: string | null) =>
   jsonFetch<{ ok: boolean }>(
     '/api/ai/data-figure/discard',
@@ -5032,7 +7006,15 @@ export const aiDataFigureDiscard = (session: string, pj?: string | null) =>
   )
 
 /** 会话详情（转录 + diff）；查询到已登记的会话后补全界面用 */
+/** 改图助手改脚本那条路的任务清单进度：读脚本 → 改脚本 → 出图核对；`round` = 第几轮（有界修正 +1） */
+export interface AiEditStage {
+  step: 'read' | 'edit' | 'verify'
+  round: number
+}
+
 export interface AiSessionDetail {
+  /** 改图会话的任务清单进度（`ai_bridge._EditStage`）；转换 / 修改方案卡的脚本修改 / 老后端没有 */
+  stage?: AiEditStage | null
   /** 任务结局；老后端没有 */
   task?: AiTaskSummary
   agent?: string
@@ -5353,9 +7335,13 @@ interface ProjectScoped {
   pj?: string
 }
 
+/** 取会话的阶段（后端 `engine.pool.ACQUIRE_STAGE_OF`）：找运行环境 → 启动 Python */
+export type PreparingStage = 'environment' | 'starting'
+
 export type ServerEvent =
   | ({ kind: 'figure.snapshot_invalidated'; pj: string } & FigureSnapshotInvalidation)
-  | ({ kind: 'render.preparing'; id: string } & ProjectScoped)
+  /** `stage`：取会话里走到哪一步（#479）；第一条不带，只前进不后退 */
+  | ({ kind: 'render.preparing'; id: string; stage?: PreparingStage } & ProjectScoped)
   | ({ kind: 'render.progress'; id: string } & ProjectScoped)
   | ({ kind: 'render.started'; id: string; cost?: string; cold?: boolean } & ProjectScoped)
   | ({ kind: 'render.done'; id: string; rev?: number } & ProjectScoped)
@@ -5475,6 +7461,14 @@ export type ServerEvent =
       text: string
       kindOf?: AiDeltaKind
     }
+  /** 改图会话走到哪一步（后端 `ai_bridge._EditStage`，只前进；用户 2026-11-26）；老后端不发 */
+  | ({
+      kind: 'ai.stage'
+      pj?: string
+      client_request_id?: string
+      session: string
+      stage: AiEditStage
+    } & ProjectScoped)
   /** 任务进入新阶段（TAF 有界修正：上一版没过写回前检查，Agent 正在副本里修正）；老后端不发 */
   | ({
       kind: 'ai.task'
@@ -5550,6 +7544,7 @@ const EVENT_KINDS = [
   'export.progress',
   'ai.delta',
   'ai.task',
+  'ai.stage',
   'ai.stalled',
   'ai.done',
   'script.input_requested',
@@ -5661,28 +7656,34 @@ export interface HistoryVersion {
   patches: { gid: string; prop: string; value: unknown }[]
 }
 
-export const fetchHistory = (id: string) =>
-  jsonFetch<{ versions: HistoryVersion[] }>(
-    `/api/engine/history?id=${encodeURIComponent(id)}`,
-  )
+export const fetchHistory = async (id: string, source: Pick<EngineRenderOptions, 'figure_origin'> = {}, pj?: string | null) => {
+  const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const response = origin === undefined
+    ? await jsonFetch<{ versions: HistoryVersion[] }>(`/api/engine/history?id=${encodeURIComponent(id)}`, undefined, pj)
+    : await jsonFetch<{ versions: HistoryVersion[]; figure_origin?: FigureOrigin }>('/api/engine/history', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, figure_origin: origin }),
+    }, pj)
+  verifyFigureOriginEcho(origin, response)
+  return response
+}
 
 /** n = -1 表示脚本原始状态，永远可用作时间线起点 */
 export const historyPreviewUrl = (id: string, n: number, w = 400) =>
   apiUrl(`/api/engine/history/preview?id=${encodeURIComponent(id)}&n=${n}&w=${w}`)
 
-export const restoreHistory = (id: string, n: number, expectedMtime?: number) =>
-  jsonFetch<
-    // identity：那一版写下时记着的目标身份（ADR 0083），恢复时原样放回
-    WriteBackResponse & { patches: { gid: string; prop: string; value: unknown; identity?: string }[] }
-  >('/api/engine/history/restore', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      id,
-      n,
-      ...(expectedMtime ? { expected_mtime: expectedMtime } : {}),
-    }),
-  })
+export const restoreHistory = async (id: string, n: number, expectedMtime?: number,
+  source: Pick<EngineRenderOptions, 'figure_origin'> = {}, pj?: string | null) => {
+  const origin = checkedFigureOrigin(id, source.figure_origin, source)
+  const response = await jsonFetch<WriteBackResponse & { patches: { gid: string; prop: string; value: unknown; identity?: string }[] }>(
+    '/api/engine/history/restore', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, n, ...(expectedMtime ? { expected_mtime: expectedMtime } : {}),
+        ...(origin === undefined ? {} : { figure_origin: origin }) }),
+    }, pj)
+  verifyFigureOriginEcho(origin, response)
+  return response
+}
 
 /* ------------------------------ 构建版本 ---------------------------------- */
 
@@ -5720,9 +7721,16 @@ export interface SyncPatch {
   value: unknown
   /** 点位越界后被钳进画布，位置可能需要微调 */
   clamped?: boolean
+  /**
+   * 只在 `skipped` 里出现，稳定原因码：`copy_not_synced` = 图内副本（ADR 0207）不跨图同步；
+   * 版面几何类的没有原因码。界面据它把两类分开数，不混成一句。
+   */
+  skip_reason?: string
 }
 
 export interface SyncResult {
+  source_figure_origin?: FigureOrigin
+  target_figure_origin?: FigureOrigin
   mapped: SyncPatch[]
   /** 版面几何类（axes position / size_mm），不可跨图搬运 */
   skipped: SyncPatch[]
@@ -5730,12 +7738,22 @@ export interface SyncResult {
   unmatched: SyncPatch[]
 }
 
-export const syncOverrides = (fromId: string, toId: string, patches: unknown[]) =>
-  jsonFetch<SyncResult>('/api/engine/sync_overrides', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from_id: fromId, to_id: toId, patches }),
-  })
+export const syncOverrides = async (fromId: string, toId: string, patches: unknown[],
+  source: { source_figure_origin?: FigureOrigin; target_figure_origin?: FigureOrigin; target_patches?: unknown[] } = {},
+  pj?: string | null) => {
+  const from = checkedFigureOrigin(fromId, source.source_figure_origin)
+  const to = checkedFigureOrigin(toId, source.target_figure_origin)
+  const response = await jsonFetch<SyncResult>('/api/engine/sync_overrides', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from_id: fromId, to_id: toId, patches,
+      ...(from === undefined ? {} : { source_figure_origin: from }),
+      ...(to === undefined ? {} : { target_figure_origin: to, ...(source.target_patches === undefined ? {} : { target_patches: source.target_patches }) }),
+    }),
+  }, pj)
+  verifyFigureOriginEcho(from, { figure_origin: response?.source_figure_origin })
+  verifyFigureOriginEcho(to, { figure_origin: response?.target_figure_origin })
+  return response
+}
 
 // ---------------------------------------------------------------------------
 // 检查更新
@@ -6595,6 +8613,7 @@ export interface ScriptBackup {
   /** 「只撤销那几处」此刻能不能做（后端按复原同一个判据算；只在 `changed` 时可能为 true） */
   undoable?: boolean
   edits?: ScriptEditPreview['edits']
+  layout?: string
 }
 
 /** 生成改写预览：脚本一个字节都不改（ADR 0110 §六） */
@@ -6620,6 +8639,38 @@ export const commitScriptEdit = (token: string) =>
     body: JSON.stringify({ token }),
   })
 
+export interface FigureStylePreview {
+  token: string
+  script_abs: string
+  written: number
+  skipped: { gid: string; prop: string; reason: string }[]
+  diff: string[]
+  backups: string[]
+  git: ScriptEditPreview['git']
+  checksums: string[]
+}
+
+export const previewFigureStyle = (
+  selection: { layout: string; revision: string; canvas_id: string; panel_id: string; working_doc_id: string },
+  pj: string | null,
+) =>
+  jsonFetch<FigureStylePreview>('/api/script-edit/figure-style/preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(selection),
+  }, pj)
+
+export const commitFigureStyle = (token: string, pj: string | null) =>
+  jsonFetch<{
+    ok: boolean; revision: string; working_revision: string | null; backup_id: string; script_revision: string
+  }>(
+    '/api/script-edit/figure-style/commit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, confirmed: true }),
+    }, pj,
+  )
+
 /** 本项目（或某个脚本）改写前留下的备份，新的在前 */
 export const listScriptBackups = (script?: string) =>
   jsonFetch<{ ok: boolean; backups: ScriptBackup[] }>(
@@ -6632,12 +8683,20 @@ export const restoreScriptBackup = (
   backupId: string,
   mode: 'full' | 'undo_edits',
   expectedSha256: string | null | undefined,
+  pj?: string | null,
+  workingDocId?: string,
 ) =>
-  jsonFetch<{ ok: boolean; script: string; unchanged?: boolean; durable?: boolean }>('/api/script-backups/restore', {
+  jsonFetch<{
+    ok: boolean; script: string; unchanged?: boolean; durable?: boolean;
+    layout?: { name: string; revision: string; working_revision: string | null }
+  }>('/api/script-backups/restore', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ backup_id: backupId, mode, expected_sha256: expectedSha256 ?? null }),
-  })
+    body: JSON.stringify({
+      backup_id: backupId, mode, expected_sha256: expectedSha256 ?? null,
+      ...(workingDocId ? { working_doc_id: workingDocId } : {}),
+    }),
+  }, pj)
 
 /** 只为**当前项目**切 safe worker 的工作目录模式（ADR 0047）。改了后端会关掉该项目的会话。 */
 export const setProjectWorkdir = (mode: WorkdirMode) =>
@@ -7424,10 +9483,13 @@ export interface DiagSendPrepared {
   too_large: boolean
   /** 包内文件：名字、内容类别（闭集 id）、解压后的字节数 */
   entries: { name: string; kind: string; bytes?: number }[]
-  /** 三个勾选项在这份包里的实际取值（引擎白名单校验后的；老引擎没有这个键 = 全 false） */
-  options?: { source: boolean; crash_reports: boolean; corrupt_sessions: boolean }
-  /** 因体积上限被截短的类别（按优先级从低往高截；核心文件不截） */
-  truncated?: { kind: string; original_bytes: number; kept_bytes: number }[]
+  /** 勾选项在这份包里的实际取值（引擎白名单校验后的；老引擎没有这个键 = 全 false）。后两项只在数据页入口带着表上下文时才可能为真 */
+  options?: { source: boolean; crash_reports: boolean; corrupt_sessions: boolean; prepare_log?: boolean; data_files?: boolean }
+  /** 数据页入口备包时才有（请求带了 `data_context`）：这张表的两个可选附件此刻能不能附。`data_files`：`ok` 可选 / `too_large` 超过 32 MB 不可选 / `none` 不出现；
+   *  `prepare_log`：整理会话还在内存里。只有闭集状态，没有路径与体积 */
+  attach?: { data_files: 'none' | 'ok' | 'too_large'; prepare_log: boolean }
+  /** 因体积上限被截短的类别（按优先级从低往高截；核心文件不截）。`whole`：这一类只能整份取舍、已被整份移除（界面不把它列进「已按优先级截短」） */
+  truncated?: { kind: string; original_bytes: number; kept_bytes: number; whole?: true }[]
 }
 
 export type DiagSendState = 'prepared' | 'sending' | 'cancelling' | 'done' | 'failed' | 'cancelled' | 'unknown'
@@ -7464,11 +9526,28 @@ export const isStalePrepare = (e: unknown) =>
   e instanceof ApiError && e.status === 409 && e.body?.code === 'diag_stale_prepare'
 
 /** 在本机备好一份包（零网络）。载荷与导出诊断包相同。 */
+/** 数据页「反馈绘图问题」入口带来的「项目 + 表」上下文：与数据页发 `propose` 时同一组参数（`table` / `sheet` | `tables` | `prepared`）。
+ *  只是引擎查内存里来源登记的键，**文件路径取自引擎自己的登记**。放在请求体（不进查询串与访问记录）。 */
+export interface DiagDataContext {
+  table?: string
+  sheet?: string
+  tables?: { path: string; sheet?: string }[]
+  prepared?: string
+}
+
 export const prepareDiagSend = async (
   payload: unknown,
-  options?: { source?: boolean; crash_reports?: boolean; corrupt_sessions?: boolean },
+  options?: {
+    source?: boolean
+    crash_reports?: boolean
+    corrupt_sessions?: boolean
+    prepare_log?: boolean
+    data_files?: boolean
+  },
   /** 显式的项目：备包绑定调用方当时采载荷的那个项目，不跟着全局当前项目走 */
   pj?: string | null,
+  /** 只有数据页入口才传；没有它 = 引擎不出 `attach`、两个附件不可用 */
+  dataContext?: DiagDataContext | null,
 ) => {
   // 勾选项同时走查询串：载荷超过引擎的请求体上限会被整份丢弃，勾选项不能跟着消失（引擎以查询串为准）
   const picked = Object.entries(options ?? {})
@@ -7481,7 +9560,7 @@ export const prepareDiagSend = async (
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(dataContext ? { ...(payload as object), data_context: dataContext } : payload),
     },
     pj,
   )
@@ -7538,6 +9617,8 @@ export interface ContactCapability {
   /** 未读回信数（本机记录，不联网） */
   unread?: number
   retention_days?: number
+  /** 期刊线索入口可用（ADR 0213）：「联系作者」开着且没设 `TAVOTTO_NO_JOURNAL_SYNC`；旧引擎不带 = 不出现 */
+  journal_tips?: boolean
 }
 
 export type ContactSendState = 'idle' | 'sending' | 'cancelling' | 'done' | 'failed' | 'cancelled'
@@ -7575,7 +9656,7 @@ export interface ContactMessage {
   sent_at: number
   route: 'cn' | 'global'
   /** `report` = 发送「问题反馈」时随报告开的关联来信（带 `report_id`）；旧引擎不带 = 普通来信 */
-  kind?: 'letter' | 'report'
+  kind?: 'letter' | 'report' | 'journal'
   report_id?: string
   state: 'new' | 'replied' | 'closed'
   unread: number
@@ -7595,6 +9676,25 @@ export interface ContactSendMeta {
   reply_email: string
   /** 已送达的诊断包编号（TVD-…）；没附诊断就不带 */
   report_id?: string
+  /** 期刊线索的结构化头（ADR 0213）；与 `report_id` 互斥，引擎在本机再校验一次 */
+  journal?: ContactJournalHead
+}
+
+/** 与服务端 `/v1/messages/init` 的 `journal` 同形；字段都由引擎按契约校验，不合规的可选字段被丢掉 */
+export interface ContactJournalHead {
+  type: 'wrong' | 'missing' | 'editor'
+  /** 「问题」分段；只在 type=wrong 时发 */
+  issue?: 'wrong_value' | 'updated' | 'link_broken' | 'other'
+  journal_id?: string
+  journal_label?: string
+  query?: string
+  rule_key?: string
+  current?: string
+  source_id?: string
+  url?: string
+  /** 署名（API 1.8.0）：用户勾了「写上我的称呼」才带，只随 wrong / missing；引擎按同一条规则再校验，不合规整封拒 */
+  credit?: string
+  catalog?: { v1?: number; v2?: number }
 }
 
 export const fetchContactCapability = () => jsonFetch<ContactCapability>('/api/contact')
@@ -7716,7 +9816,7 @@ export interface CapturedFigureDescriptor {
   script: string
   entry: string
   stem: string
-  capture_source: 'savefig' | 'pyplot'
+  capture_source: 'savefig' | 'pyplot' | 'ggplot2'
   execution_profile: 'safe' | 'native'
   original_artifact: string | null
   size_mm: [number, number]
@@ -7800,6 +9900,8 @@ export interface ProbeResult {
   figure_snapshot_invalidation?: FigureSnapshotInvalidation
   /** 跑通且有图，但沙盒里 glob 回空而脚本目录里有文件（图可能缺数据，#1254） */
   workdir_hint?: WorkdirConfirmation
+  /** 写已有文件被系统拒绝（别的程序占着 / 只读）、这次改写进暂存区的项目相对路径（图照常出；通知轨一枚胶囊）；没有就不出现 */
+  locked_writes?: string[]
   script: string
   entry: string | null
   stems: string[]
@@ -8287,7 +10389,11 @@ export interface PreparationResultError {
     claimed?: string
     actual?: string
     ext?: string
-    /** `interpreter_cache_denied`（TVD-B6MR）：一键「改用自带的 Python」要清哪一层选择；没有 = 失败的就是 Tavotto 自己的解释器，不给按钮 */
+    /** `module_blocked_by_os_policy`（TVD-4H2M）：哪一类系统策略（闭集）、Windows 错误号（字符串）、认得出时的顶层模块名 */
+    policy?: 'app_control' | 'group_policy' | string
+    winerror?: string
+    module?: string
+    /** `interpreter_cache_denied`（TVD-B6MR）/ `module_blocked_by_os_policy`：一键「改用自带的 Python」要清哪一层选择；没有 = 失败的就是 Tavotto 自己的解释器，不给按钮 */
     switch?: 'global' | 'project' | 'both' | string
     /** `tex_*`（TeX 工具链，`texdiag.params_of`）：缺的命令 / 宏包文件名 / LaTeX 报错那一行，有才带 */
     command?: string
@@ -8627,7 +10733,7 @@ export interface RuntimeAssetInfo {
   status: RuntimeStaleStatus
   cached: boolean
   size_mm: [number, number] | null
-  capture_source: 'savefig' | 'pyplot' | null
+  capture_source: CapturedFigureDescriptor['capture_source'] | null
   descriptor: CapturedFigureDescriptor | null
   /** 按参数配置跑出的变体素材才有（本机不透明引用，不含参数值）；无参数的那张没有 */
   run_config?: string
@@ -8711,6 +10817,7 @@ export interface NativePending {
 
 /** 一条 native 会话对外的全部状态（`NativeSession.public_state()` 原样）。 */
 export interface NativeSessionInfo {
+  capture_source?: 'ggplot2'
   figure_snapshot_invalidation?: FigureSnapshotInvalidation
   session_id: string
   project_root: string
@@ -8726,7 +10833,8 @@ export interface NativeSessionInfo {
   process_pid: number
   stems: string[]
   descriptors: CapturedFigureDescriptor[]
-  script_error: { type?: string; message?: string } | null
+  /** ggplot2 来源的已知失败另带稳定 `code` + `params`（R 适配器发出），文案走 `errors:backend.*`。 */
+  script_error: { type?: string; message?: string; code?: string; params?: Record<string, string> } | null
   terminal_error: { code?: string; message?: string } | null
   exit_code: number | null
   figures_captured: number
@@ -8821,6 +10929,62 @@ export const fetchNativeSessions = (projectRoot?: string) =>
 export const buildNativeSession = (sessionId: string) =>
   jsonFetch<NativeBuildResult>(
     `/api/native/sessions/${encodeURIComponent(sessionId)}/build`,
+    { method: 'POST' },
+  )
+
+/** 「用 R 运行」的启动参数——后端 `POST /api/native/ggplot2` 的请求体；缺包装好后用同一组重新运行。 */
+/** 「用 R 运行」对话框预填：修复 AI 为这个脚本记住的 Rscript / 包库（用户在卡上确认过；没记过两项都是 null） */
+export const fetchGgplotRuntime = (script: string) =>
+  jsonFetch<{ ok: true; rscript: string | null; library: string | null }>(
+    `/api/native/ggplot2/runtime?script=${encodeURIComponent(script)}`,
+  )
+
+export interface NativeGgplotLaunch {
+  script: string
+  object: string
+  frame_pt: [number, number]
+  rscript?: string
+  library?: string
+}
+
+/** 对象名的哨兵：脚本没把图存进变量、只 print / ggsave 过时取 `last_plot()`（后端 `nativeggplot.LAST_PLOT`，同源）。 */
+export const NATIVE_GGPLOT_LAST_PLOT = 'last_plot()'
+
+/** 只解析、不执行脚本，列出它里面的 ggplot 对象（名字 + 行号）；`printed` = 脚本画过 / 存过图。 */
+export const findNativeGgplotObjects = (req: { script: string; rscript?: string; library?: string }) =>
+  jsonFetch<{ objects: { name: string; line: number }[]; printed: boolean }>('/api/native/ggplot2/objects', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  })
+
+/** 把缺的 R 包装进用户自己的库；点「安装这些包」即同意（联网只发生在这一刻）。失败带 `r_install_failed`。 */
+export const installNativeGgplotPackages = (req: { packages: string[]; rscript?: string; library?: string }) =>
+  jsonFetch<{ installed: string[]; failed: string[] }>('/api/native/ggplot2/install', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  })
+
+export const startNativeGgplot = (target: NativeGgplotLaunch) => jsonFetch<{ session: NativeSessionInfo }>('/api/native/ggplot2', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(target),
+})
+
+export const inviteNativeGgplot = (target: {
+  script: string
+  object: string
+  frame_pt: [number, number]
+}) => jsonFetch<{ command: string; expires_in: number }>('/api/native/ggplot2/invitation', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(target),
+})
+
+export const allowNativeMcpEditing = (sessionId: string) =>
+  jsonFetch<{ stem: string; expires_in: number }>(
+    `/api/native/sessions/${encodeURIComponent(sessionId)}/allow-mcp`,
     { method: 'POST' },
   )
 
@@ -9031,6 +11195,7 @@ export const fetchReviewUnread = () => jsonFetch<ReviewUnread>('/api/review/unre
 export type LicenseFailureCode =
   | 'invalid_code'
   | 'device_limit'
+  | 'device_cooldown'
   | 'revoked'
   | 'expired'
   | 'price_unavailable'
@@ -9039,7 +11204,8 @@ export type LicenseFailureCode =
   | 'server'
   | 'client_error'
 
-export type LicenseState = 'none' | 'active' | 'expired' | 'revoked' | 'lapsed'
+/** `perpetual` = 买断：在线服务已到期、本地功能永久可用（ADR 0230） */
+export type LicenseState = 'none' | 'active' | 'expired' | 'revoked' | 'lapsed' | 'perpetual'
 
 export type LicenseStatus =
   | { enabled: false }
@@ -9053,6 +11219,10 @@ export type LicenseStatus =
       /** 打码后的邮箱（`m***@gmail.com`），只用于显示 */
       email_hint: string
       needs_refresh: boolean
+      /** 创始会员（令牌里签了席位号）：永久身份，过期也在，吊销时没有；常规授权没有这个键 */
+      founding?: { no: number; since: number; /** 刻在铭牌上的名字（只存本机；没刻 = 空串） */ name: string }
+      /** 买断（ADR 0230）：永久可用的本地功能键与维护期末（UTC 秒）；通行证没有这个键，吊销时也没有 */
+      perpetual?: { features: string[]; maint_until: number }
     }
 
 const licenseBody = (body?: unknown): RequestInit => ({
@@ -9064,7 +11234,103 @@ const licenseBody = (body?: unknown): RequestInit => ({
 export const fetchLicenseStatus = () => jsonFetch<LicenseStatus>('/api/license/status')
 export const activateLicense = (code: string) =>
   jsonFetch<LicenseStatus>('/api/license/activate', licenseBody({ code }))
+export const setLicensePlateName = (name: string) =>
+  jsonFetch<LicenseStatus>('/api/license/plate-name', licenseBody({ name }))
 export const refreshLicense = () => jsonFetch<LicenseStatus>('/api/license/refresh', licenseBody())
 export const releaseLicense = () => jsonFetch<LicenseStatus>('/api/license/release', licenseBody())
 export const licenseCheckout = (lookupKey: string, locale: string, renew = false) =>
   jsonFetch<{ ok: true; url: string }>('/api/license/checkout', licenseBody({ lookup_key: lookupKey, locale, renew }))
+
+/**
+ * 账户详情（`GET /api/license/account`，引擎包一层 infra `POST /v1/me`，设备签名 `op = "me"`；失败一律静默降级成 `{ok:false}`）：
+ * `tier.key` 是档名（year / season / sprint / other；创始年度也归 year，创始身份看 `status.founding`），`term_days` 是那一笔的时长，
+ * `devices` 是这份授权的设备名额，`paid_at` / `exp` 是秒。拿不到 = 这几行不显示。
+ */
+export type LicenseAccount =
+  | {
+      ok: true
+      tier: { key: string; term_days: number }
+      devices: { used: number; limit: number }
+      paid_at: number
+      exp: number
+      /** 买断（`tier.key === 'perpetual'`）的维护期末，UTC 秒 */
+      maint_until?: number
+    }
+  | { ok: false }
+export const fetchLicenseAccount = () => jsonFetch<LicenseAccount>('/api/license/account')
+
+/**
+ * 内置 AI 用量（`GET /api/license/usage`，引擎包一层 infra `POST /v1/ai/usage`，设备签名 `op = "ai_usage"`）：
+ * `agent_used` = 1 − remaining，0–1 两位小数；`null` = 额度暂时算不准（界面写「用量暂不可用」）。失败 / 403 一律静默降级成 `null`，不报错。
+ * 外部审阅今天还剩几次走现有 `GET /api/review/quota` 的 `new_left`，不在这里。
+ */
+export interface LicenseUsage {
+  agent_used: number | null
+}
+export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
+
+/* ------------------- 让 AI 整理数据（ADR 0215 接线第 1 期） ------------------- */
+
+export type AiPreparePhase = 'reading' | 'writing' | 'running' | 'checking' | 'cancelling'
+export type AiPrepareState = 'running' | 'ready' | 'asking' | 'failed' | 'cancelled' | 'adopted'
+/** 失败原因闭集（`prepare_session.AGENT_REASONS` + 收场） */
+export const AI_PREPARE_REASONS = ['max_turns', 'budget', 'tool_error_loop', 'auth', 'quota', 'refused', 'network', 'internal', 'cancelled', 'timeout', 'check_not_passed'] as const
+
+/** 轮询回的会话：只有闭集码与整数（不含文件内容、列名、路径、用户的话、脚本输出） */
+export interface AiPrepareSession {
+  sid: string
+  state: AiPrepareState
+  round: number
+  phase: AiPreparePhase | null
+  reason: string
+  last_round: { ok: boolean; reason: string } | null
+  has_result: boolean
+  /** AI 在等用户回复（`asking`，或已有结果时的反问）；老后端没有这个字段 */
+  question?: boolean
+  /** 对话记录的版本号：变了才需要再取一次（轮询不带任何文字） */
+  transcript_rev?: number
+  budget: { turns: [number, number]; tokens: [number, number]; seconds: [number, number]; checks: [number, number] }
+  result?: { rows_in: number; rows_out: number; dropped_rows: number; columns: number; numeric_columns: number; accounting: string; determinism: string }
+}
+
+/** AI 做的四类步骤（闭集码；连着的同类并成一条，`n` 是次数） */
+export type AiPrepareStepCode = 'reading' | 'writing' | 'running' | 'checking'
+/** 对话记录的一条（`GET /api/ai/data-prepare/<sid>/transcript`）：只在内存里，不进日志 / 遥测 */
+export type AiPrepareTranscriptItem =
+  | { kind: 'user'; round: number; text: string; default: boolean }
+  | { kind: 'step'; round: number; code: AiPrepareStepCode; ok: boolean; n: number }
+  | { kind: 'ai'; round: number; text: string; role: 'note' | 'question' | 'summary'; /** 选择题：2–4 个短语；没有 = 开放题 */ options?: string[] }
+  | { kind: 'end'; round: number; ok: boolean; reason: string }
+export interface AiPrepareTranscript {
+  rev: number
+  items: AiPrepareTranscriptItem[]
+}
+
+const prepareInit = (body: unknown): RequestInit => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+
+export const aiDataPrepareStart = (body: { data: string; instruction?: string; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiPrepareSession>('/api/ai/data-prepare/start', prepareInit(body), pj)
+
+export const aiDataPrepareGet = (sid: string, pj?: string | null) => jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}`, undefined, pj)
+
+export const aiDataPrepareTranscript = (sid: string, pj?: string | null) =>
+  jsonFetch<AiPrepareTranscript>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/transcript`, undefined, pj)
+
+export const aiDataPrepareCancel = (sid: string, pj?: string | null) =>
+  jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/cancel`, prepareInit({}), pj)
+
+export const aiDataPrepareContinue = (sid: string, body: { instruction: string; client_request_id?: string }, pj?: string | null) =>
+  jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/continue`, prepareInit(body), pj)
+
+export const aiDataPrepareDiscard = (sid: string, pj?: string | null) =>
+  jsonFetch<AiPrepareSession>(`/api/ai/data-prepare/${encodeURIComponent(sid)}/discard`, prepareInit({}), pj)
+
+/** 这个后端有没有开「让 AI 整理数据」：对一个不存在的会话号发一次只读 GET——开着回 404 `prepare_not_found`，关着回 `prepare_disabled` / `taf_disabled`（演示版的权宜，正式版该由能力字段给） */
+export async function aiDataPrepareAvailable(pj?: string | null): Promise<boolean> {
+  try {
+    await aiDataPrepareGet('000000000000', pj)
+    return true
+  } catch (e) {
+    return e instanceof ApiError && e.body?.code === 'prepare_not_found'
+  }
+}

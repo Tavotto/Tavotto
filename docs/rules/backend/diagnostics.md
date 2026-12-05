@@ -19,8 +19,9 @@ order: 280
 把当前这张图 / 这份排版的**画面**分享成链接。线上格式 v1 的唯一出处是 ADR 0187 §六；本机接口 `/api/review/*` 全部在会话认证之内（ADR 0008，`test_browser_auth` 从 url_map 枚举）。
 
 - **上线开关 `PRODUCTION_LIVE`**：线上服务部署并验通（建链接、更新、审阅页、额度计数）之前为 `False`——不设 `TAVOTTO_REVIEW_ENDPOINT` 时入口不出现、零网络；2026-11-16 验通后为 `True`。再关掉（服务下线 / 换域名）同样单独一个 PR，先报合并大队长。
+- **Pro 加量凭证**（ADR 0187 §三之一，2026-12-03）：只在新建链接 / 新版本 init / `GET /v1/quota` 三处带 `X-Tavotto-Review-Pass`，取自 `license.review_pass(审阅公钥)`（延后导入、任何异常都吞掉回免费额度）；完成 / 回复 / 标记 / feed / 直传存储一律不带。凭证只在内存里，不落盘、不进日志。
 - **只上传画面**：每个版本只有 `snapshot.png`（走现有导出管线，长边 ≤ 3000 px、≤ 8 MiB，超了降分辨率重出）、元素表（≤ 4000 项 / 256 KiB；带角色、绘制次序与**裁到画面可见部分**的曲线 / 形状轮廓，隐藏元素不传；超了先去形状、再按面积从小到大丢，只在日志记个数）与标题 / 给审阅者的话。脚本、数据、路径、本机信息一律不传。
-  出图与元素表由 `app._review_render` 注册给引擎（`reviewshare.set_renderer`）：父进程这里不碰 `manifest` / `figsession`；只调 `_export_produce`（不经 `exportjob.run`），中间文件在 `data_dir()/review/tmp/` 的私有目录、用完即删，**不写项目导出目录**。
+  出图与元素表由 `app._review_render` 注册给引擎（`reviewshare.set_renderer`；插件 MCP 进程的分享改由 `start_share` / `start_update` 的 `renderer=` 随这一次分享传入、不改这个全局，ADR 0205）：父进程这里不碰 `manifest` / `figsession`；只调 `_export_produce`（不经 `exportjob.run`），中间文件在 `data_dir()/review/tmp/` 的私有目录、用完即删，**不写项目导出目录**。
   出图描述 `render` 由前端带来（图 `{"original": …}`、排版 `{"canvas": {page_w_mm, page_h_mm, objects}}`，与 `POST /api/export` 同名段一致）：排版文档是前端 schema、worker 热会话只记 patch 哈希，引擎无法自己反推；缺 `render` = 同步 422。
 - **元素 label 只有两种来源**（`reviewshare.manifest_elements`）：画在图上的文字（manifest 里按 `artist.get_text()` 现算的 title / axis_label / text / legend_text / ticklabel）或按角色的结构性名字 + 序号（曲线 1 / 散点 2 / 图例 …）。**artist 自己的 `label`（脚本里随便写，没进图例就不在画面上，可能是路径 / 文件名）、url、文件名一律不传。**
 - **元素 gid**：单图就是 manifest 的 gid；排版里面板外框 gid = 面板键（`reviewshare.panel_keys`：前端在出图描述的对象上带 `object_id`——文档对象自己的不透明 id——就用它，缺 / 不合规 / 重复就用 `p<第几个面板>`），面板内元素 gid = `<面板键>::<manifest gid>`。**绝不用导出请求里对象的 `id`**（那是图的项目内相对路径，路径不许出机，同一张图的两个面板也会撞）；`object_id` 只给元素表用、不进导出请求；面板显示名只认 `label` / `name` 且含 `/` 或 `\\` 的当没有；面板内元素按面板的裁剪 → 顺时针 90° 旋转 → 翻转（与 `rendercore/plan._panel_node` 同序）换算到页面比例坐标。manifest 里 `gid == "figure"` 不进表（「整体意见」另有锚点）。
@@ -55,6 +56,11 @@ Windows 上诊断缓存原子替换若遇共享冲突（WinError 5 / 32 / 33）�
 装好后 worker 自检没过时，该条另带 `selftest`（2026-11-15 维护者批准，ADR 0016 修订）：失败阶段闭集
 （`deprepair.SELFTEST_STAGES` ↔ `envdiag._SELFTEST_STAGES` 同源，测试钉住相等）、退出码、worker 稳定错误码、
 `diagnostics.failure_shape` 给出的 `[structure]` 摘要与最深一帧引擎源码位置；报错文字与路径不进记录。
+worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下的操作 `[{op, kind, count}]`）与 `fidelity`
+（账本三档摘要 `level` / `blocked` / `intercepted` / `signals`）——都是 `figcapture.BlockedFileOps` 的闭集枚举与计数，
+`envdiag` 逐行重投影（闭集 `_LEDGER_*` 与账本同源，测试钉住相等；bundle schema 18，TVD-FTH9）。
+采用候选代（自检没过、用户看过「用他的脚本在里面跑出了图」后点头，ADR 0221 §四）时多记一行，带 `adopted_over_selftest: true`（布尔，
+`envdiag._project` 只认 `is True`；同一行的 `selftest` 是被越过的那次失败的闭集形状；bundle schema 19）。看护 `tests/test_fixtools_candidate_environment.py`。
 看护 `tests/test_selftest_failure_shape.py`。
 
 - 文本脱敏的唯一实现下沉在 `engine/diagnostictext.py`；`diagnostics.redact_text` 保留公开入口，
@@ -250,7 +256,7 @@ Windows 上诊断缓存原子替换若遇共享冲突（WinError 5 / 32 / 33）�
 
 - 先脱敏再交出、项目清单只留条数
 - 项目根在所有文本里先于主目录换成 `<project:哈希>`、项目名不出门、云盘账号与邮箱兜底抹掉（`project_roots` / `_project_section`）
-- report.json 换形必升 bundle schema（现 15；15 = `project.missing_commands`（脚本拉起外部命令找不到可执行文件的闭集事实，见下，TVD-1FCJ）；14 = 顶层 `render_pool`（渲染池健康摘要，见上，TVM-Y37X）；13 = `system.msix_data_migration`（MSIX 私有区旧数据补回结果，闭集 state + 计数，#1574 善后）；10 = `ai_probe`；11 = 受管环境作业；12 = MSIX 包身份三个 bool 与壳兜底结果 `system.has_package_identity` / `system.msix_breakaway`（闭集字符串）/ `paths.data_dir_under_packages` / `paths.config_dir_under_packages`，#1574，不带用户名与包名；9；5 = 新增 task-diagnostics.json；6 = project 段新增 `recent_runs`；7 = 网址只留 origin，见下；8 = 发送包的 detail 条目；9 = 新增 `exec-traces.json` 执行追踪，ADR 0151 PR4、出门投影在 `engine/exectrace_diag.py`）
+- report.json 换形必升 bundle schema（现 20；20 = 发送包新增 `detail-data-figure.json`，见下「数据出图一节」；19 = `managed_environment_jobs[].adopted_over_selftest`（自检没过的候选受管环境被用户看过验证后采用，布尔，ADR 0221 §四）；18 = `managed_environment_jobs[].selftest.operations` / `.fidelity`（自检被守卫拦下的操作类别与账本摘要，闭集枚举 + 计数，TVD-FTH9）；17 = `system.msix_legacy_history`（旧包私有区历史库比真实目录多几条，闭集 state + 计数，#2282 补救 A）；16 = `managed_environment_jobs[].selftest`；15 = `project.missing_commands`（脚本拉起外部命令找不到可执行文件的闭集事实，见下，TVD-1FCJ）；14 = 顶层 `render_pool`（渲染池健康摘要，见上，TVM-Y37X）；13 = `system.msix_data_migration`（MSIX 私有区旧数据补回结果，闭集 state + 计数，#1574 善后）；10 = `ai_probe`；11 = 受管环境作业；12 = MSIX 包身份三个 bool 与壳兜底结果 `system.has_package_identity` / `system.msix_breakaway`（闭集字符串）/ `paths.data_dir_under_packages` / `paths.config_dir_under_packages`，#1574，不带用户名与包名；9；5 = 新增 task-diagnostics.json；6 = project 段新增 `recent_runs`；7 = 网址只留 origin，见下；8 = 发送包的 detail 条目；9 = 新增 `exec-traces.json` 执行追踪，ADR 0151 PR4、出门投影在 `engine/exectrace_diag.py`）
 - 服务端第二道校验刻意与前端判据不同
 - 坏载荷退化成不带前端文件的包、不 400
 - 不写盘不上传不进 telemetry（层级执行追踪 `exectrace` 的本地有界存储是另一条数据、经维护者裁决的登记例外，诊断包今天不带它；要带走 PR4 另做导出投影并升 schema，见 `execution-trace.md` / ADR 0151；`engine/diagexternal.py` 的「脚本运行时从项目外加载的本地模块」候选路径表是第二条登记例外：只在应用数据目录、只有路径没有内容、有界 30 天，出门仍要用户勾「脚本源码」且收集时父进程重新校验，ADR 0118 修订 2026-11-15）
@@ -427,7 +433,7 @@ Windows 上诊断缓存原子替换若遇共享冲突（WinError 5 / 32 / 33）�
 **只有发送路径用。** `app._build_diagnostics_bundle(frontend, dropped, detail)`：`detail=None` 是导出（严格脱敏、`GET/POST /api/diagnostics/bundle`，`manifest.contains_detail=false`、没有任何 `detail-…` / `optional-…` 条目，且**不读**载荷里的 `detail` / `detail_options`）；只有 `prepare` 传 `DetailRequest`。
 `report.json` 在两条路径上是同一份 `build_report`，老文件字节不变；manifest 多 `contains_detail` / `detail_files`（路径 + 字节）/ `detail_options` / `truncated`；发送包的 README 取代「不包含」一节（对它不成立）。
 
-- **十二类默认 + 三个勾选项**（`PRIORITY`，数字大的先被截；`CONTAINERS` 里的类别各打成一个内层 zip，其余一类一个扁平条目）：1 `detail-errors.json`（app.log 里 ERROR/CRITICAL 记录 + worker.log traceback 块 + 前端未捕获错误，原文）；2 `detail-{app,sidecar,worker}-log.txt`（worker 最近几份合成一个条目、每份前一行出处；seek 读尾部，sidecar 路径 `handoff.sidecar_log_path`，worker 只取当前项目名下的 `diagnostics.owned_worker_logs`，与出门版 `worker_log_tails` 同一判据）；
+- **十二类默认 + 三个勾选项**（二期起另有数据页入口才有的两个附件，见下文「数据出图的两个可选附件」；`PRIORITY`，数字大的先被截；`CONTAINERS` 里的类别各打成一个内层 zip，其余一类一个扁平条目）：1 `detail-errors.json`（app.log 里 ERROR/CRITICAL 记录 + worker.log traceback 块 + 前端未捕获错误，原文）；2 `detail-{app,sidecar,worker}-log.txt`（worker 最近几份合成一个条目、每份前一行出处；seek 读尾部，sidecar 路径 `handoff.sidecar_log_path`，worker 只取当前项目名下的 `diagnostics.owned_worker_logs`，与出门版 `worker_log_tails` 同一判据）；
   3 `detail-state.zip`（内层 zip；`layoutsession.state_path().parent` 下除锁文件外的文件 + `index.json` 清单含损坏副本名 / 大小 / mtime）；4 `detail-requests.json`（`RequestRing`，app.py 的 before/after_request，定长 400、不写盘、不含请求体 / 查询串 / 实参，`/api/diagnostics/send*` 轮询不记，错误码只收 `^[a-z][a-z0-9_]{0,63}$` 的响应 `code`）；
   5 `detail-overrides.zip`（内层 zip；前端送来的**正在编辑 / 选中面板**的 overrides 热态 + 该面板 stem 在 `baked_overrides/<项目>.json` 的写回基线）；6 `detail-render-env.json`（`pool.find_worker_python()` 的解释器上跑**一次** ≤10 s 的只读子进程；失败如实记 `reason`，不让备包失败）；
   7 `detail-runs.json`（`taskdiag.bundle_section(limit=24)` + app.log 里渲染 / 导出 / 试运行相关记录原文）；8 `detail-shell.json`（版本 / 安装方式 / 系统 / 架构 / Rosetta / 渠道（按版本串推断）/ 前端送来的壳版本与**本窗口会话内**最近一次应用内更新结果；取不到的写 `unknown`，**不改 Rust**）；
@@ -437,7 +443,7 @@ Windows 上诊断缓存原子替换若遇共享冲突（WinError 5 / 32 / 33）�
 - **始终处理 `Scrubber`**（发送包每个新文件）：家目录各写法（正反斜杠、JSON 转义）→ `~`、用户名（≥3 且非 user/root/admin 等通用名）→ `<user>`、`key=…` / `token=…` / `Authorization:` / Cookie 行 / URL userinfo / JWT / 复用 `_SECRET_VALUE`；结构化数据按键名（`api_key`、`token`、`secret`、`password`、`auth`、`cookie`、`nonce`、`credential`、`signature`……）整体换。
   **正则必须线性**：键名前后通配有上界 40、起点锚在标识符开头、URL scheme 有上界（`test_scrubber_is_linear_on_long_tokens`——无界版本在 80 万字符的十六进制串上跑了数十秒）。**不做**邮箱 / 云盘账号替换（会把装饰器 `@app.route` 之类整词吞掉；维护者要看原文）；**例外：`.R` / `.r` / `.m`** 的邮箱（`local@域名.tld`，域名含点）换成 `<email>`——这两类语言没有装饰器，作者邮箱常在头注释里；`obj@slot`、`@(x)`、`@myfun` 不命中，正则 `_EMAIL` 线性（`test_email_regex_is_linear`）。非 `.py` 的源码（R / MATLAB）整份走完整模式，注释与代码不分区。源码文件用 `source_mode`：只换带引号的字面量，`token = self._next()` 这类表达式原样。
 - **`frontend-state.json` 的 `onboarding` 摘要（默认收集，不需勾选）**：新手教程本机状态（`tavotto.onboarding`）的结构摘要——`status`（闭集 5 值，`_ENUM_FIELDS["status"]`）、`flow_version`、`completed_steps`（步骤 id；后端按 `_CLOSED_LISTS` 闭集逐元素过滤，`hint_seen_keys` 同理，与前端 `STEP_IDS` / `HINT_KINDS` 同源，`patient_123` 之类长得像标识的串也丢）、`welcome_seen`（`welcomeSeenAt` 是否非空，不带时间戳）、`hint_seen_keys`（看过的提示**键名**，不带时间戳）。前端 `snapshot.ts::onboardingSummary` 现读 `useOnboardingStore`，每个值过闭集判据；后端 `_SNAPSHOT_SHAPE["onboarding"]` 按 schema 拉取（前端加字段而这张表不加会被静默丢掉）。不含项目 id / 文档 id / 演示图改动 / 用户内容。看护 `tests/test_diagnostics_bundle.py::test_onboarding_summary_survives_the_backend_sanitiser_and_stays_closed`、`web/src/diagnostics/snapshot.test.ts` 的 `onboarding 摘要`。
-- **没勾 A = 零源码字节（唯一例外：AI 修复经过）**：维护者 11-19 裁决（ADR 0197 第 4 条），`detail-runs.json` 的 `fix_sessions`（`fixsession.SESSIONS.diagnostics_for`：结局、AI 总结、模型的厂商 id 与模型名、试运行记录、工具返回给模型的文字尾部——含它读过的脚本片段与报错源码行、AI 写的启动脚本）**不勾也收**，只过 `Scrubber`、不过 `strip_source_lines`；发送框「默认不含」一句如实写明。这些内容只在内存（`FixContext.transcript`，每条尾部 2000 字符、至多 60 条），不落盘，应用重启后就没有。看护 `tests/test_diag_fix_sessions.py`。同一例外还有 `fix_memory`（`fixmemory.entries()`，本机「记住修好的做法」，ADR 0197 第 3 层·在线；维护者 11-21「修好的做法要进诊断包，这样我们才能改」）：不勾也收、过 `Scrubber`；看护 `tests/test_fixmemory.py`。其余：除不放脚本文件外，日志 / 报错 / 运行记录里 traceback 的源码行与 `^^^` 指示符一律剥掉（`strip_source_lines`，保留 `File …, line N` 帧行与异常行）。看护 `test_source_is_zero_bytes_when_unticked_everywhere`（金丝雀在 worker.log traceback 里，勾了才出现）。
+- **没勾 A = 零源码字节（唯一例外：AI 修复经过）**：维护者 11-19 裁决（ADR 0197 第 4 条），`detail-runs.json` 的 `fix_sessions`（`fixsession.SESSIONS.diagnostics_for`：结局、AI 总结、模型的厂商 id 与模型名、试运行记录、工具返回给模型的文字尾部——含它读过的脚本片段与报错源码行、AI 写的启动脚本）**不勾也收**，只过 `Scrubber`、不过 `strip_source_lines`；发送框「默认不含」一句如实写明。这些内容只在内存（`FixContext.transcript`，每条尾部 2000 字符、至多 60 条），不落盘，应用重启后就没有。工具返回里「只给本机模型」的字段（`read_environment_checks` 的 `detail_tail`，ADR 0221 §一）不进转录：handler 在 `ToolResult.transcript_content` 给结构化投影，`_remember` 优先用它。看护 `tests/test_diag_fix_sessions.py`。同一例外还有 `fix_memory`（`fixmemory.entries()`，本机「记住修好的做法」，ADR 0197 第 3 层·在线；维护者 11-21「修好的做法要进诊断包，这样我们才能改」）：不勾也收、过 `Scrubber`；看护 `tests/test_fixmemory.py`。其余：除不放脚本文件外，日志 / 报错 / 运行记录里 traceback 的源码行与 `^^^` 指示符一律剥掉（`strip_source_lines`，保留 `File …, line N` 帧行与异常行）。看护 `test_source_is_zero_bytes_when_unticked_everywhere`（金丝雀在 worker.log traceback 里，勾了才出现）。
   **`strip_source_lines` 是白名单**：从 `Traceback (most recent call last):` / `Exception Group Traceback`、`File "…", line N` 帧行或 `file.py:N: XxxWarning` 起，先剥 ExceptionGroup 的装饰前缀（`|`、`+ `、`+-+---- 1 ----`）再分类——缩进的行只留帧行与 `...` / `[Previous line repeated N more times]`，其余（源码行、`^^^`、局部变量 repr）一律删；不缩进的行（块头、收尾异常行、链式连接语、`add_note` 的 note、group 分隔行）原样保留，装饰前缀还回去。看护 `TestExceptionGroupTracebacks`（普通、链式、嵌套两层 group、note；errors 与 app / worker / sidecar 三处日志尾，没勾 0 金丝雀、勾了不剥）。
 - **体积（`fit`）**：每类一个原始字节份额（`SHARE`）；总 ZIP 超 `MAX_BYTES - FIT_SLACK`（64 - 1 = 63 MiB）时按 `PRIORITY` 从大到小截（能缩的按比例缩，不能缩的从末尾整份丢，缩到 <2 KiB 整类去掉），记 `truncated: [{kind, original_bytes, kept_bytes}]`；核心文件不在 `fit` 里；全截光仍超限走 `diagsend.too_large`。`report.json` 只算一次（`build_bundle(report=…)`）。
 - **源码脱敏分区（`scrub_script`）**：`.py` 用 `tokenize` 找注释与字符串字面量，那些区间走完整 KV 替换（`# api_key=REAL` 不带引号，源码模式会放过它），可执行代码走源码模式（`token = self._next()` 原样）；tokenize 失败的 `.py` 里带 `#` 的行整行按完整模式；非 `.py` 一律完整模式。
@@ -480,6 +486,41 @@ Windows 上诊断缓存原子替换若遇共享冲突（WinError 5 / 32 / 33）�
   **新增顶层条目 = 同时改三处**：`ENTRY_KINDS`（+ 两份 `settings.diagnostics.send.kind.*` 文案）、infra 诊断服务的已知文件名表（漏了每个包都被打 `unknown_entry`：TVD-MYV0 漏 `detail-*`，TVD-E03P 漏 `exec-traces.json`）。`tests/test_diag_send.py::…::test_every_top_level_entry_the_writers_can_emit_is_registered` 按 AST 收源码里写得出的全部条目名，不靠某一份包碰巧带了哪些（按条件才写的文件真包往返看不见）。
 - 看护：`tests/test_diag_send_detail.py`（每类在且非空、家目录 / 用户名 / 秘密金丝雀全文 0、源码金丝雀、选项默认 false 不记忆、截断顺序与 64 MiB 上限、ZIP 规则（最大配置 ≤ 32 条且名字合规、重复日志不触发压缩比、自检）、导出路径无 detail 且忽略 detail 载荷、请求环不含查询串 / 请求体、探针失败降级、`sanitize_detail` 限界）。
 
+## 数据出图一节 `detail-data-figure.json`（ADR 0231 一期；子开关 `ai.data_figure.feedback`，默认关，bundle schema 20）
+
+数据页「反馈绘图问题」的后端取材：`engine/datafigfeedback.py` 在**进程内存**里按「项目 + 表」覆盖写最近一次出图尝试（每项目最近 8 张表、最多 16 个项目、LRU；不写盘、不进日志、一期没有任何出站），
+写入点三处：`ai_data_propose._propose` 的 `remember` 收口（nothing / ask / candidates）、`app._data_figure_commit_run` 的采用结局（`_note_data_feedback_commit`，去重的重发不记）、
+`ai_data_prepare_session._finish_round` 的整理失败 / 取消。`collect_data_figure` 把它交给发送包（**只发送路径**，导出包没有；开关关着或没有尝试就不出这个文件）。
+
+- **默认内容严格限于**（维护者 2026-12-04）：列名（作为 JSON **值**，不作键——键名命中秘密词表会让整段统计被抹）、每列 `kind` 与 `numeric` / `empty` / `nan` / `text_count` / `dates` 计数、
+  layout / 分隔符名 / 编码名 / 表头行号、分组与编号列的取值个数、文件类型类别、行数 / 列数 / 体积的**分档**、图类与首层图元（闭集）、闭集状态与稳定码形状的原因码、是否 AI 整理与轮数。
+- **绝不进**：单元格内容与每列文字样本（`ColumnSummary.text`）、文件名 / 工作表名 / 路径（连哈希记号也不带；表标识只是内存里的键）、大表预览行、对话记录、AI 写的脚本、用户的话、「读懂数据」的解读、`sha256`、精确行数与体积。
+  结构性看护：`tests/test_data_figure_feedback.py` 把哨兵放进真实尝试与整理会话，在整份 ZIP（含内层 zip）里按字节搜，列名哨兵必须找得到、其余一个都不许有；另有「硬塞进记录」的反证。
+- **登记三处**：`diagsend.ENTRY_KINDS`（`detail-data-figure.json` → `detail_data_figure`）、`diagdetail.PRIORITY` / `SHARE`（优先级 0 = 最后才被截、份额 256 KiB）、前端 `settings.diagnostics.send.kind.detail_data_figure` 与 `short.data_figure`；
+  **infra 诊断服务的已知文件名表要同步加这一行并先部署**（`scripts/ci/diag_contract.py` 发版门禁会拦；不加不影响收包，只是线上包被打 `unknown_entry`）。
+- 前端入口 `components/datastudio/DataFeedbackLink.tsx`：行内文字按钮，开关（能力字段 `data_feedback_available`）与「发送问题反馈」都开着才渲染；点击只打开现有确认框、不预选任何一项。
+
+## 数据出图的两个可选附件 `optional-data.zip` / `optional-prepare-log.zip`（ADR 0231 二期；同一子开关 `ai.data_figure.feedback`，bundle schema 21）
+
+两个勾选项 `data_files`（容器 `optional-data.zip`，类别 `detail_data_files`）与 `prepare_log`（`optional-prepare-log.zip`，`detail_prepare_log`）进了 `OPTION_KEYS` / `OPTION_KINDS` / `CONTAINERS` / `PRIORITY`（16、17：编号最大＝最先被整份移除）/ `SHARE` / `ENTRY_KINDS`，
+机制与老三项相同（默认 false、不记忆、引擎只认字面 `True`、勾选变化 = 重新备包），但**多一道门**：只有请求体里带着数据页入口的「表上下文」`data_context`、且核对通过才附。**主语是「这一张表」，不是内存里记着的所有表。**
+
+- **来源登记**：`engine/datafigattach.py`（只在内存，LRU 128 条，不写盘 / 不进日志 / 不进遥测，**登记里的路径与哈希绝不进 `detail-data-figure.json`**——登记与 `datafigfeedback` 的尝试记录是两处存储）。`ai_data_propose._note_feedback` 在每次出备选收口时按**请求签名**
+  （`request_sig`：`folder` / `table` / `sheet` / `tables` / `prepared` 原样参数的哈希）登记「读了哪几个项目内文件」：项目相对路径 + 读表时的 `sha256` / 体积；整理好的表登记**原始来源文件**（`PreparedSource.source_rel` + `facts.source_sha256` / `source_bytes`，整理出的表不单独附）+ 整理会话号；合画登记各份文件（同一工作簿只算一次）。
+- **上下文只是查表的键**：`data_context`（`{table, sheet?}` | `{tables}` | `{prepared}`，可带 `folder`；形状不对一律无上下文）经 `context_sig` 取同一个签名去查登记；**请求里的路径从不拿来拼文件路径**。放请求体、不放查询串（路径不进访问记录）；载荷超限被整份丢弃时上下文随之丢失 = 两项不出现。
+- **打包前重新核对**（`datafigattach.resolve`，先比体积再哈希）：`contained_path` 且路径上（含上级目录）没有符号链接、`lstat` 是普通文件、体积与登记一致；合计 > 32 MiB（`MAX_DATA_BYTES`）直接 `too_large`（**不读不哈希**，界面显示为不可选）；否则 `_read_regular_nofollow` 读一遍并核 `sha256`，**打包用的就是这一次读到的字节**。任何一份不符 → `none`（该项不出现，不写说明）；合画少一份也算不符，不附半套。
+  `prepare_log` 只在整理会话仍在内存里（`SESSIONS.transcript` 取得到）时出现；脚本取不到就只带对话记录。
+- **打包**：数据文件**整份原样**（不过 `Scrubber`、不截半份），包内中性名 `table-<n>.<后缀>`（后缀不在 `adf.TABLE_SUFFIXES` 内一律 `.bin`），`index.json` 只记 `bytes` / `sha256` / `file_kind`（闭集类别），不记原文件名 / 路径 / 工作表名。
+  `prepare_log` 是 `conversation.json`（对话记录）+ `prepare-script.txt`（脚本原文），**过 `Scrubber` 但不保证抹净**。
+- **整份取舍**：`diagdetail.WHOLE_KINDS = {"data_files"}`——`fit` 超预算时整类移除、不缩、不留半份（`_apply_shares` 的份额 = 32 MiB + index，份额阶段不会丢它）；采集异常也不留只有 `error.json` 的容器（也不把异常文字写进包）。
+  界面沿用现有机制，但「整份移除」不说「截短」：`fit` 给整份取舍类别的 `truncated` 条目带闭集标记 `whole: true`（只写真值，`kind` / `original_bytes` / `kept_bytes` 不变；被缩短的类别没有这个键；manifest 与备包摘要里是同一条记录，`diagsend.inspect_bundle` 只认字面 `true`，不动 bundle schema）。确认框的「已按优先级截短：…」只列没有 `whole` 的类别、都没有则整行不出现；整份移除只由 `optionsLost`「附加内容太大，这次没能附上」表达。不新增、不改文案。看护 `tests/test_data_figure_feedback_whole_cut.py`。
+- **响应**：备包响应只在请求带了 `data_context` 时多 `attach`：`{data_files: none|ok|too_large, prepare_log: bool}`（闭集状态，没有路径与体积）；`options` 五个键（`diagsend.prepare` 的摘要按 `OPTION_KEYS` 出）。
+- **发送包 manifest** 的 `detail_options` 多两键；schema 20 → 21（新增顶层条目算升号：`diagnostics.BUNDLE_SCHEMA_VERSION`、`web/src/diagnostics/types.ts`、`src-tauri/src/shell_report.rs` 的 `BUNDLE_SCHEMA`、`tests/golden/diag_shell_report.json`〔`zip_base64` 取 `cargo test shell_report` 的输出〕一起改）。
+- **infra 已知文件名表要先加两行并部署**（`optional-data.zip`、`optional-prepare-log.zip`；否则发版门禁 `scripts/ci/diag_contract.py` 拦、线上包被打 `unknown_entry`）。
+- **自动分诊的前置条件**：`diag-triage`（仓库之外）在把包交给任何 AI 会话之前，必须先把 `optional-data.zip` 移到私有存储并从包里剔除——否则「不发送给任何 AI 服务」不成立。**这一条未落实之前，不得翻开 `ai.data_figure.feedback`。**
+- **整理失败 / 取消的会话（二期后续二）**：登记里没有这张表时，`datafigattach._failed_prepare_only` 只认 `{prepared: 会话号}` 形状，按内存会话表核对「本项目 scope + 状态 failed / cancelled」（`SESSIONS.state_of`），只给 `prepare_log`；数据文件一律 `none`；成功态仍只走登记路径，不放宽；任何不符都是空 `Attach()`，不区分原因、不抛。看护 `tests/test_data_figure_feedback_failed_prepare.py`。
+- 看护：`tests/test_data_figure_feedback_attach.py`（勾选才附、默认不附、全选不含、开关关着 / 无上下文 / 别的表不出现、符号链接 / 上级目录是链接 / 换内容同体积 / 变大 / 删除 / 登记指向项目外 → 不出现、超 32 MiB 不可选且不被哈希、合画附全或全不附、xlsx 真文件、包内无原文件名 / 路径 / 工作表名、默认一节金丝雀、整份移除不留半份、用户原文件字节与 mtime 不变）。
+
 ## 联系作者（ADR 0145；1.0 纪律下待维护者豁免的新能力）
 
 `engine/contactsend.py`（发信 + 取回回信）与 `engine/contactinbox.py`（本机收件记录）是 `diagsend.py` 的同形状兄弟：用户在应用里写信，本机引擎经 Tavotto 服务器代发。
@@ -497,6 +538,8 @@ Windows 上诊断缓存原子替换若遇共享冲突（WinError 5 / 32 / 33）�
 - **回信令牌**：成功（或 complete 已发出）后 `contactinbox` 在 `config.data_dir()/contact_messages.json` 存 (message_id, reply_token, route, sent_at) 与取回的回信，权限 0600（尽力而为）；第二期（ADR 0145 修订）起另存用户写的 `subject` / `body`（≤120 / ≤5000）与附件**文件名**（≤5 个 × 120 字；不存附件内容与回信邮箱），回信存清洗过的 `html`（≤256 KiB）与 `assets` 元数据；附图由 `contactsend._fetch_assets` 按同一套线路 / 白名单 / `_NoRedirect` 下载（类型、魔数、大小与元数据逐项核对，每轮 64 MiB / 80 次预算），存 `contact_assets/<message_id>/<reply_id>/<n>`（0700 / 0600），`forget` / 到期连带删；`GET /api/contact/replies/<mid>/<rid>/doc` 由 `contactinbox.reply_doc` 拼出带 CSP 的文档（`asset:<n>` → `data:` URI），纯本机读盘；365 天后删除；没完成投递的记录只留 2 小时，轮询证实（200）才转正。`/api/contact/*` 全部在会话认证之内（ADR 0008，`test_browser_auth` 从 url_map 枚举）。
 - **联系作者的本机上限（ADR 0145 第二期修订「评审后补的五个上限」）**：附图落盘配额每封 ≤100 MiB / 全部 ≤500 MiB（超了标 `skipped: "quota"`、不再请求）；信纸内联图片合计 ≤24 MiB（超出占位）；回信列表读取上限 `contactsend.REPLIES_MAX_BYTES` 按最坏线缆编码「50 条 ×（2 ×（256 KiB + 80000 B）+ 开销）」推出（依赖服务端每封 ≤50 条回信与去控制字符两条保证），超限 / 坏 JSON 标 `poll_error`（`too_large` / `bad_response`）而不是静默成功；轮次预算按**实际读到**的字节扣、单次读取 ≤ `min(10 MiB, 剩余)+1`；故障转移被换掉的线路的错误体也计入轮次预算（`_failover(…, spent)`）；附图目录删除失败不记队列，由每次加载 ≤20 个的有界扫尾（`_sweep_orphan_assets`）从磁盘重新发现。新增同类上限时别回到 `ignore_errors` / 静默 `return True`。
 - **遥测这次不加事件**（攒齐一次升同意版本）；本模块只借 `telemetry._platform/_arch/_distribution` 三个枚举探测函数，不调 `capture`。硬开关 `TAVOTTO_NO_CONTACT=1` 让入口消失（`GET /api/contact` → `{"enabled": false}`，其余 404）；测试进程由 conftest 硬关，生产主机被会话级探针兜底。
+
+- **期刊线索（ADR 0213 一期）**：`meta.journal`（`type` ∈ wrong / missing / editor + 可选目录字段）经 `contactsend.clean_journal` 本机先校验，形状与服务端 `/v1/messages/init` 的 `journal` 同一份契约：`type` 不合法、`wrong` / `editor` 缺合规 `journal_id`、`missing` 没有搜索词 / 链接 / 附件、或与 `report_id` 同带 → 整封 `ContactError("journal_invalid", 422)`；其余单个可选字段不合规就丢掉（契约之外的键也丢）。`journal` 进幂等指纹；与 `report_id` 互斥；用户可以不写正文。本机记录 `kind="journal"`（保存期同 `letter`，365 天；本机主题按界面语言生成「期刊线索：<刊名>」）。`capability()["journal_tips"]` = 没设 `TAVOTTO_NO_JOURNAL_SYNC`，前端入口与期刊库入口常量 `JOURNAL_CATALOG_UI`、联系作者可用三者同时满足才出现。旧服务端 422 走既有 `client_error`。**署名（ADR 0213 三期，API 1.8.0）**：`journal.credit` 只随 wrong / missing，由 `contactsend.clean_credit` 校验（NFKC + 去空白后 1–32 字；不含 Cc / Cf / Zl / Zp 与 `@`；不分大小写不含 `://`、`www.`），editor 带或不合规整封 `journal_invalid`（不悄悄丢掉用户以为会写上的名字）；该规则与前端 `lib/journalCredit.ts` `cleanCredit`、服务端、journal-data 入库同一条（四处各校验一次），看护 `tests/test_contact_send.py` 署名用例 + `journalCredit.test.ts`；Agent 工具不收不发。
 
 ## 反馈包回信（ADR 0118 / 0145 修订 2026-11-02；`diagsend` ↔ `contactinbox`）
 
@@ -519,4 +562,4 @@ spawn 失败是哪一种（#1520），分不出卡在哪个启动阶段（#1550�
 外部 CLI 失败分类只收 401/403/429/5xx，其余状态只剩计数，一份用户反馈（中转每次几秒就失败）定不了根因，补成只留三位
 状态码（#1901，2026-11-14）。受管环境装完自检没过的终局码只带错误码，detail 只给界面、出门时整段丢弃，一份用户反馈里
 十次失败全是同一个码、根因查不出；会让用户反复重试的终局码，在加它的同一个 PR 里就带上阶段 / 退出码 / 异常类型并断言
-进得了 `report.json`（#1932，2026-11-15）。看护：只靠人记。
+进得了 `report.json`（#1932，2026-11-15）。写回几何门挡下时的分歧明细只进 409 响应体，像素门有日志、几何门没有，用例只断言响应体；提示里叫用户「报告给开发者」的失败分支，一份用户反馈的包里却查不到是哪个元素分岔（#2164，2026-11-24）。叫用户报告的失败分支，同一个 PR 里把定位明细写进日志并断言日志里有它。看护：只靠人记。

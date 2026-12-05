@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「受控依赖修复（ADR 0019，2026-08-27）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_dependency_repair.py`、`tests/test_pypi_mirror_fallback.py`、`tests/test_pypi_slow_fallback.py`、`test_dependency_repair_e2e.py`、`test_package_management.py`、`test_package_lookup.py`、`test_environment_health_parity.py`、`test_dependency_plan.py`、`test_dependency_declared_roots.py`、`test_import_origin_static.py`、`test_import_origin_safety.py`、`test_import_origin_metadata.py`、`test_environment_coverage.py`、`test_user_environments.py`、`test_root_env_overlay.py`、`test_env_project_attribution.py`、`test_environment_adoption.py`、`test_environment_session.py`、`test_environment_autodetect.py`、`test_dependency_impact.py`、`test_dependency_scope.py`、`test_import_origin_user_specified.py`、`test_import_origin_cross_platform.py`、`test_import_origin_perf.py`、`test_import_origin_diagnostics_privacy.py`、`test_configured_interpreter_target.py`
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_dependency_repair.py`、`tests/test_pypi_mirror_fallback.py`、`tests/test_pypi_slow_fallback.py`、`test_dependency_repair_e2e.py`、`test_package_management.py`、`test_package_lookup.py`、`test_environment_health_parity.py`、`test_dependency_plan.py`、`test_dependency_declared_roots.py`、`test_import_origin_static.py`、`test_import_origin_safety.py`、`test_import_origin_metadata.py`、`test_environment_coverage.py`、`test_user_environments.py`、`test_root_env_overlay.py`、`test_env_project_attribution.py`、`test_environment_adoption.py`、`test_environment_session.py`、`test_environment_autodetect.py`、`test_dependency_impact.py`、`test_dependency_scope.py`、`test_import_origin_user_specified.py`、`test_import_origin_cross_platform.py`、`test_import_origin_perf.py`、`test_import_origin_diagnostics_privacy.py`、`test_configured_interpreter_target.py`、`test_fixtools_candidate_environment.py`
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-23，与正文同等有效）：内置 runtime 永不是安装目标；pip exit 0 ≠ 修好；用户显式决定过的环境不碰；环境建议纯读；环境覆盖度只有 `userenvs._probe_cache` 一份，授权检查会执行用户包、不宣称无副作用；来源解析默认零执行、来源事实不进诊断内容；默认准备/运行时自动检测、能跑就用，确认模式可选（ADR 0114 §六）；镜像回退见细则
 > `src/tavotto/AGENTS.md`「主题」压缩前原文（2026-10-24，与正文同等有效）：受控依赖修复与包管理、联合依赖准备（ADR 0061）、Import 来源解析（ADR 0119）、PyPI 镜像回退（ADR 0111 / 0112 §二） → `dependency-repair-and-packages.md`
 > `src/tavotto/AGENTS.md`「必守要点」压缩前原文（2026-10-24，与正文同等有效）：内置 runtime 永不是安装目标；pip exit 0 ≠ 修好；用户显式决定过的环境不碰；来源解析默认零执行；镜像回退见细则
@@ -224,6 +224,23 @@ order: 160
 - **pip exit 0 不等于修好了**：验证三层——import 那个包 / import matplotlib /
   **真起一次 worker 跑通 build**（`deprepair.worker_self_test`，argv 走
   `execspec.worker_argv` 那一份，不另拼）。
+  `worker_self_test(python, *, probe=None)`：修复会话的 `run_environment_selftest`（ADR 0221 §五）传一个 dict 进来，
+  build 请求多带 `selftest_probe: true`（worker 才在**成功与失败**的回复里多回 `selftest_zones` / `selftest_fidelity`，
+  见 `worker.selftest_probe_facts`），并把 `reply` 与 stderr 尾部（自检临时根已换成 `<selftest>`）写回这个 dict；
+  不传 = 请求与返回逐字节同旧（看护 `tests/test_fixtools_environment_selftest.py`）。
+- **自检没过的候选代（ADR 0221 §四，2026-11-29）**：只在**修复会话发起的**换代（`change_python` → `pyversionfix.apply_python_change(keep_candidate=…)` →
+  `deprepair.prepare(keep_candidate=…)` → `_GenerationJob.keep_candidate`，值 = 租约 owner `fix:<会话 id>`）里，`_run_generation_locked`
+  自检失败（阶段 `error_reply` / `no_reply`，`envcandidate.APPLICABLE_STAGES`；`spawn_failed` / `launcher_unavailable` / `timeout` 没有东西可验，照旧不留）
+  时**在换代租约里**就 `_keep_candidate`：加 `envlease` 保留租约（`_generation_in_use` 认它，所以事务开始与提交后的 `retire_unused` 不删它）、
+  manifest 代记录多 `candidate_after_selftest` / `candidate_at`（`state` 仍 `incomplete`、`incomplete_reason` 仍 `REASON_SELFTEST_FAILED`，
+  `managed_selftest_failed` 照读）、进 `envcandidate` 登记簿（内存）。不切 active、不进池、别的项目选不到（代目录按项目分）；
+  界面 / 其余路径 `keep_candidate` 为空，行为逐字节不变（照旧在下一次 `retire_unused` 时删）。**收尾**：`FixContext.release_leases()`（会话任何一种收尾）
+  → `deprepair.discard_candidates(owner)`：放租约、摘登记簿，再在 `pool.mutating_environment(受管 key)` 里调 `managedenv.retire_unused`
+  （**必须在换代租约里**：租约外的 `retire_unused` 会把别人正在建的一代也删了；拿不到租约就留给那次事务自己的清理）。超过 2 小时
+  （`envcandidate.TTL_S`）`_generation_in_use` 不再认它的保留租约，`verify` / `adopt` 拒绝（`candidate_expired`）。**采用**：
+  `deprepair.adopt_candidate` 在换代租约里复查（还在册、active 没变过，否则 `candidate_stale`）后调 `_commit_generation`——
+  自检过了之后的那段提交（`managedenv.activate` + 记账 + 记住环境 + 作废 worker + 清缓存 + 清旧代）已抽成这一个函数，两处共用、没有第二份——
+  再在诊断记录里写一行 `adopted_over_selftest: true`（bundle schema 19）。看护 `tests/test_fixtools_candidate_environment.py`。
 - **安装期间那个环境上不许有 worker**：`pool.mutating_environment()` 先把该
   解释器上的会话全停、并让 `pool.get()` 拒起新会话（`environment_mutating`）。
   锁的粒度是**一个环境**，不是全局。装完 `pool.invalidate()` 点名作废——
@@ -320,7 +337,11 @@ order: 160
   marker / 约束剥掉偷偷继续。加一条 reason 就要在 ADR §三的「下一步」表与前端文案里说清用户该做什么。
 - **`-r` / `-c` 只在项目根内有界跟进**（`MAX_DECL_FILES`；resolve 后仍在根下，软链接跳出去算越界）；缺失 / 越界 /
   环 / 超限各是一条 unsupported **留在引用它的那一行的位置**，不是忽略；读不了 / 超过 `MAX_DECL_BYTES` 的文件是
-  `unreadable`（不是空）。被 include 的条目归引用它的组；同一文件按 (文件, 组, kind) 只读一次——换组或换成约束再
+  `unreadable`（不是空）。**脚本的 PEP 723 上限的主语是注释行**：块只能写在行首 `#` 的注释里，所以脚本只取注释行
+  （`scanbudget.read_regular_comment_lines`，流式、同一套打开纪律），`MAX_DECL_BYTES` 限的是注释行、整份脚本另有
+  `MAX_SCRIPT_SCAN_BYTES`——内嵌几十 MB 数据字面量的脚本不是「声明读不了」（TVD-AJB2：被判 `blocked` 且没有出路）。
+  只在准备 / 依赖门这条路上：导入即扫描（`no_follow`）有自己的预算，超大脚本照旧在 `fstat` 就拒、不整份读。
+  被 include 的条目归引用它的组；同一文件按 (文件, 组, kind) 只读一次——换组或换成约束再
   include 是另一份条目。
 - **组与默认选中**：文件组 id = 相对项目根的路径；pyproject 的是 `pyproject.toml:<段>`；脚本的 PEP 723 是
   `pep723:<脚本>`。默认只选任何层级的 `requirements.txt`、pyproject 主依赖、PEP 723（`default_group`）；其余组
@@ -758,3 +779,13 @@ PR1–PR6 的规则分散在上面各节（PR1 / PR2 在「联合依赖准备」
 「这个缺包怎么认」修过 #1418 / #1426 / #1494 / #1507 / #1564 / #1582 六轮，每轮冒新边界。这些形态现在收在一张闭集表
 `tests/golden/missing_package_shapes.json`（真实最小夹具 → 现有判定入口 → 期望结论），由 `tests/test_missing_package_shapes.py` 逐条驱动。
 **新的缺包工单必须先在这张表里加一条向量**（形态不在 `SHAPES` 里就先加形态），再改产品代码；修的是已有形态的新写法，也加一条同形态的向量。
+
+## 受管环境的源码构建（ADR 0221 修订 §九-1，第 9 期）
+
+`--only-binary=:all:` 是一键路径的底线（理由见 `pip_install_argv` docstring：sdist 会调本机编译器，失败原因在 Tavotto 控制面之外），**默认 argv 一个字节不变**。唯一的口子是修复会话的 `install_packages(allow_source_build=[包名])`（细则与守门在 `ai-agent-bridge.md`「源码包」条）：
+
+- `pip_install_argv(source_build=…)` 只对点名的包追加 `--no-binary <名>`，**位置在 `--only-binary=:all:` 之后**（反序会被 pip 清空）；其余依赖、构建依赖仍只许 wheel。
+- 只在 Tavotto 受管环境里（`managedenv.is_managed_python`）；内置 runtime 永不是安装目标、用户显式选过的环境一个都不碰——这两条对源码构建同样成立，且更严（Conda / 用户 venv 也拒）。
+- 总预算 `SOURCE_BUILD_TIMEOUT_S`（1200 s，装包默认 `INSTALL_TIMEOUT_S` 900 s）；`_PipWatch(building=True)` 进构建阶段后不判卡住、不判第一次预算（见到 `Collecting` / `Downloading` 才回联网判定）。普通装包的 `_PipWatch` 行为不变。
+- 失败闭集在 `engine/sourcebuild.py`：`source_build_no_compiler`（带 `needs_system_component`，第 12 期接）/ `source_build_failed` / `source_build_timeout`；放行前的 `source_build_not_needed` / `source_build_unavailable` / `source_build_check_first` / `source_build_env_not_allowed`。放行判据 = 索引事实（最新版无 wheel 有 sdist）+ 默认 argv dry-run（这条需求 wheel 装不上），缺一不可。
+- 看护：`tests/test_fixtools_source_build.py`。

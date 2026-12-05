@@ -57,17 +57,24 @@ const isTest = (path: string) => /\.test\.tsx?$/.test(path)
 const SVG_ALLOWLIST: Record<string, number> = {
   '/src/components/ui/icons/createIcon.tsx': 1, // 图标集本体：142 个图标都从这一个 <svg> 出来
   '/src/canvas/ShapeView.tsx': 1, // 画布形状本体
+  '/src/components/changePlan/PlotSketch.tsx': 2, // 修改方案生成中的坐标纸与「正在作图」小画（坐标轴 + 测量点 + 衰减振荡曲线，演的是「一张科研图正在被画」）
   '/src/components/hints/scenes.tsx': 2, // 提示动画里的迷你样本图（坐标轴 + 曲线，演的是「一张 matplotlib 图」被拖 / 被裁；另一张两条曲线的，演图内多选，ADR 0177）
   '/src/vendor/stageshow/cursor.tsx': 1, // 提示动画里的光标（圆点 / 箭头样式；vendored，ADR 0177）
   '/src/vendor/stageshow/cursors.tsx': 8, // 提示动画里的 macOS 光标图形（箭头 / 手 / 抓 / 四向缩放等 8 种；演的是鼠标本身，vendored）
   '/src/canvas/ArrowView.tsx': 1, // 画布箭头本体
   '/src/canvas/PathView.tsx': 1, // 画布自由路径本体（ADR 0185）
+  '/src/canvas/PathTextView.tsx': 1, // 画布路径文字本体（ADR 0190）：后端给的字形轮廓
   '/src/canvas/OverlaySvg.tsx': 1, // 选框 / 手柄 / 参考线覆盖层
+  '/src/components/changePlan/CompareStage.tsx': 1, // 修改方案批注 / 对比里悬停元素的描示：沿这条曲线 / 多边形的真实路径描一圈（引擎给的几何，与画布 OverlaySvg 同一做法；不是图标）
   '/src/canvas/PageEdgeResize.tsx': 1, // 拖页面边的尺寸标注（引出线 + 双箭头，画布叠加层）
   '/src/canvas/QuickLayoutGutters.tsx': 1, // 一键排版分隔线把手里的两枚细箭头（画布叠加层；两段路径各自张开，不走图标集的比例缩放，ADR 0199）
   '/src/canvas/IssueSpotlight.tsx': 1, // 定位舞台灯的暗幕与受光遮罩（画布叠加层）
+  '/src/components/license/ProRailMark.tsx': 1, // Pro 已激活时左轨入口的钛色切面星（与铭牌同色的两阶切面，几何取自图标集的 FacetStar；没激活时就是那枚单色图标）
+  '/src/canvas/CvdPreviewFilter.tsx': 1, // 色觉预览的 <filter> 容器（零尺寸、不画任何东西，只给画布挂 feColorMatrix，ADR 0210）
+  '/src/components/license/FoundingPlate.tsx': 1, // 创始会员铭牌上蚀刻的镜面银标志（品牌标的实物画法，正反面共用这一个组件，官网同款；不是图标）
   '/src/components/ui/Sketch.tsx': 1, // 空状态手帐线稿（54×42 的插图，不是图标；一个 <svg> 出 11 幅）
   '/src/components/ui/EdgeProgress.tsx': 1, // 沿对话框外框走的进度描边（画的是卡片外框本身，ADR 0187 §八）
+  '/src/components/ai/ElasticComposerEdge.tsx': 1, // 改图助手输入框拖文件时会变形的外框（画的是输入框本身，ADR 0175 修订 2026-11-30）
   '/src/components/ui/Spinner.tsx': 1, // 全产品唯一的加载图形（底环 + 短弧，描边下限属于它，不走图标集的比例缩放）
   '/src/components/ui/BrandMark.tsx': 1, // 品牌标（唯一出处 lib/brand.ts 的图形侧）
   '/src/components/settings/BrandLogo.tsx': 2, // 厂商标志（多色 / 渐变，图形数据在 brandLogoData.ts）+ 没有彩色版的厂商的单色图形
@@ -79,6 +86,7 @@ const SVG_ALLOWLIST: Record<string, number> = {
   '/src/components/inspector/controls/ArrowPickers.tsx': 1, // 箭头头尾样本
   '/src/components/inspector/controls/LineStylePicker.tsx': 1, // 线型样本
   '/src/components/inspector/controls/MarkerPicker.tsx': 1, // 标记形状样本
+  '/src/components/left/LayerGlyph.tsx': 1, // 图层树行首的对象图标：按对象自己的填充 / 描边色画（实心 + 同色系细外框、隐藏去饱和），图标集的单色 currentColor 字形表达不了这份用户数据
   '/src/components/inspector/LegendCard.tsx': 1, // 图例句柄样本（跟着 handle_* 走）
   // 画布缩略图：页面比例里按对象落位画这份文档的真实内容（审计 T04 之后
   // 画布列表与版本列表共用这一份，原来那条豁免在 left/CanvasList.tsx 上）
@@ -89,6 +97,7 @@ const SVG_ALLOWLIST: Record<string, number> = {
   '/src/components/inspector/controls/ProjectionPicker.tsx': 1, // 三维投影小立方体
   '/src/components/inspector/controls/ViewAngleDiagram.tsx': 1, // 三维三轴方向示意（按当前角度重画）
   '/src/components/settings/AgentIcon.tsx': 2, // Claude / OpenAI 两个品牌标
+  '/src/components/onboarding/story/StoryIcons.tsx': 5, // 故事线引导的插图（ADR 0229）：选项卡上 64×48 的「数据表 + 观测点」「脚本 + 图」微缩器物、图例位置示意（画的是坐标区里的空白处）、收尾回顾逐条画合的勾圈；助手站 48×36 的小器物（连接区各行、「四件事」各格，一个 <svg> 按 kind 出 8 幅，同 Sketch）；不是图标集里的字形
   '/src/components/settings/VendorIcon.tsx': 1, // 厂商标（lobe-icons 的 path 数据，单色 currentColor）
   '/src/components/telemetry/ConsentArt.tsx': 3, // 首启询问框顶部的三幅插画（桌面 / 点阵 / 纸飞机），不是图标
   '/src/components/settings/CompanionDiagram.tsx': 1, // 「一同移动关联对象」的前后空间关系
@@ -96,10 +105,6 @@ const SVG_ALLOWLIST: Record<string, number> = {
   // 图例位置：子图容器边界 + 图例此刻落在哪（跟着 loc / bbox_to_anchor 走）+ 六个
   // 外侧预设的缩略示意，全在同一张 svg 里。画的是这张图自己的几何，不是图标
   '/src/components/inspector/controls/LegendPositionPicker.tsx': 1,
-  // 新手教程的演示图（ADR 0136）：按示例脚本量出来的几何画的那张科研图本身（坐标轴 / 曲线 / 图例 / 标题）
-  '/src/components/onboarding/DemoFigure.tsx': 1,
-  // 新手教程第一步从脚本卡指向投放框的那条虚线弧：两端按卡片与投放框此刻的位置现算，不是图标
-  '/src/components/onboarding/DemoImportStep.tsx': 1,
   // 标注里的公式（ADR 0152 PR 4）：用户写的 LaTeX 由后端 matplotlib 排出的轮廓，与导出同一份，不是图标
   '/src/components/ui/MathFormula.tsx': 1,
   // LaTeX 源码模式下方的公式预览条：同一份排版结果，不是图标

@@ -448,7 +448,9 @@ def test_apply_builds_only_in_the_managed_environment_on_the_pinned_base(tmp_pat
         seen["create"] = (str(project), script, kw, deprepair.pinned_base_python())
         return _FakeJoint()
 
-    def prepare(plan_id, on_event=None, *, claimed=False, confirmed_impact=None):
+    def prepare(
+        plan_id, on_event=None, *, claimed=False, confirmed_impact=None, keep_candidate=None
+    ):
         seen["prepare"] = (plan_id, confirmed_impact, deprepair.pinned_base_python())
         for state in (
             deprepair.STATE_PREPARING,

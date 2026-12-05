@@ -4,7 +4,8 @@
 
 * `completed`   模型给出最终文字、没有工具调用，或显式最终校验被工具确认通过（`ok=true`）；
 * `max_turns`   轮数用尽；`budget` token / 秒数用尽，或一轮输出被截断（`detail=output_truncated`）；
-* `tool_error_loop` 同一工具、同一参数的同一错误码连续 3 次；
+* `tool_error_loop` 同一工具、同一参数的同一错误码连续 3 次——会话内第一次满足时不停，往失败那条工具结果末尾追加一句
+  纠正提示（`LOOP_NUDGE`，只含工具名与错误码）并清零计数，第二次满足才停；
 * `auth` 401 / 403 / 没密钥；`quota` 402、额度耗尽、429 重试用尽；
 * `refused` 服务端过滤 / 拒答（chat `finish_reason=content_filter`、anthropic `stop_reason=refusal`、responses `incomplete` 且原因不是
   `max_output_tokens`；`detail` 是短代码）；
@@ -108,6 +109,10 @@ DONE_REPORT_FIELDS = ("wire_used", "wire_switched_from", "dropped_fields", "toke
 STDERR_CODES = frozenset({"log", "bad_prompt", "internal"})
 
 
+#: 服务端工具循环被暂停后连续续接几次（超过 = 失败 `pause_turn_limit`）。Anthropic 文档要求给续接设上限
+MAX_PAUSE_CONTINUATIONS = 5
+
+
 # --------------------------------------------------------------------------- 账本
 @dataclass
 class Ledger:
@@ -118,8 +123,11 @@ class Ledger:
     total_out: int = 0
     total_ms: int = 0
     cached_in: int = 0
+    #: 服务端工具（联网搜索）被用的总次数（只有次数）
+    server_searches: int = 0
 
     def add(self, usage: Usage, ms: int) -> None:
+        self.server_searches += usage.server_searches
         self.turns.append((usage.input_tokens, usage.output_tokens, ms))
         self.total_in += usage.input_tokens
         self.total_out += usage.output_tokens
@@ -181,6 +189,19 @@ class HttpModel:
         self._switched = False
         self._succeeded_wire = ""
         self._token_field = ""
+        #: 服务端工具（联网搜索）的**当前路由**解析器 `(base_url, wire 名) -> 能力名元组`（= `ai_catalog.server_tools`）。默认 None = 永远不附带——改图 / 结构化调用
+        #: 都是这个默认，请求体与以前逐字相同。只有修复会话在用户点头**之后**才设（`fixsession.FixSessions._offer_server_search`）。
+        #: 每次构造请求时按当前路由解析，所以换协议 / 换地址后不会把工具带到不支持的路由上。
+        self.server_tools_resolver: Callable[[str, str], tuple[str, ...]] | None = None
+        self._server_tools_dropped = (
+            False  # 提供方拒了带工具的第一个请求：本会话不再附带（只在内存，不进连接记录）
+        )
+        self._server_tools_accepted = False  # 带着工具的请求成功过一次
+
+    def _server_tools(self) -> tuple[str, ...]:
+        if self.server_tools_resolver is None or self._server_tools_dropped:
+            return ()
+        return tuple(self.server_tools_resolver(self.base_url, self.wire.name))
 
     def report(self) -> dict:
         """父进程要的回报：只有闭集名字 / 空串 / 名字列表。"""
@@ -257,7 +278,14 @@ class HttpModel:
         cancel: threading.Event,
         deadline: float,
     ) -> Turn:
+        attached = False
+
         def build() -> Request:
+            nonlocal attached
+            server_tools = self._server_tools()
+            attached = bool(server_tools)
+            # 只有真有服务端工具时才多传这个参数：三条原协议的调用形状逐字不变，chat / siwc 也不需要认识它
+            extra_kw = {"server_tools": server_tools} if server_tools else {}
             req = self.wire.build(
                 base_url=self.base_url,
                 api_key=self._key,
@@ -268,6 +296,7 @@ class HttpModel:
                 effort=self.effort,
                 thinking=self.thinking,
                 max_output_tokens=max_output_tokens,
+                **extra_kw,
             )
             self._adjuster().apply(req.body)
             return req
@@ -284,8 +313,10 @@ class HttpModel:
             timeout = min(self.request_timeout, remaining)  # 单次请求也不越过总时限
             retry_after = None
             try:
+                # 只有带读取器的协议（siwc-responses 的 SSE）才多传 `reader`：三条原协议的调用形状逐字不变
+                extra = {"reader": req.reader} if req.reader is not None else {}
                 status, headers, data = _cancellable(
-                    lambda: self._post(req.url, req.headers, req.body, timeout=timeout),
+                    lambda: self._post(req.url, req.headers, req.body, timeout=timeout, **extra),
                     cancel,
                     deadline,
                 )
@@ -294,7 +325,27 @@ class HttpModel:
                     raise
                 last = exc
             else:
-                if 200 <= status < 300:
+                decode = getattr(self.wire, "decode", None)
+                if 200 <= status < 300 and decode is not None:
+                    # 自带解码的协议（siwc-responses：SSE 折叠成最终响应）。可重试的失败（流中断、额度暂时不可用）走下面同一套退避
+                    try:
+                        body = decode(data)
+                    except RunnerFailure as exc:
+                        if not exc.retryable:
+                            raise
+                        last = exc
+                    else:
+                        turn = self.wire.parse(body)
+                        self._succeeded_wire = self.wire.name
+                        return turn
+                elif attached and not self._server_tools_accepted and status in (400, 422):
+                    # 带着服务端工具的请求被 400 / 422 拒了（账号没开通联网搜索、型号不支持……）：用户点了允许反而修不了。
+                    # 本会话一次性降级——去掉服务端工具重发；之后仍失败就按原样归类。不看响应体、不写连接记录
+                    self._server_tools_dropped = True
+                    _strip_server_blocks(history)  # 残留的服务端块没有工具定义会让重发也 400
+                    req = build()
+                    continue
+                elif 200 <= status < 300:
                     try:
                         body = json.loads(data.decode("utf-8"))
                     except (ValueError, UnicodeDecodeError):
@@ -308,25 +359,33 @@ class HttpModel:
                     if charged is not None:
                         turn.usage.charged_micro = charged
                     self._succeeded_wire = self.wire.name
+                    self._server_tools_accepted = self._server_tools_accepted or attached
                     self._token_field = self._adjuster().token_field(req.body)
                     return turn
-                # 闭集自救：判据只看状态码与体里的闭集短语，体原文不外传（见 fallback.py）
-                if (
-                    not self._succeeded_wire
-                    and (
-                        protocol_mismatch(status, data)
-                        or store_rejected(self.wire.name, status, data)
-                    )
-                ) and (self._switch_wire()):
-                    req = build()
-                    continue
-                if self._adjuster().consider(status, data, req.body):
-                    req = build()
-                    continue
-                last = classify_status(status, data)
-                if not last.retryable:
-                    raise last
-                retry_after = _retry_after(headers)
+                elif (classify := getattr(self.wire, "classify", None)) is not None:
+                    # 自带错误码闭集的协议：不换协议、不降级字段（siwc-responses：不得静默切换计费方式），只归类 + 退避
+                    last = classify(status, data) or classify_status(status, data)
+                    if not last.retryable:
+                        raise last
+                    retry_after = _retry_after(headers)
+                else:
+                    # 闭集自救：判据只看状态码与体里的闭集短语，体原文不外传（见 fallback.py）
+                    if (
+                        not self._succeeded_wire
+                        and (
+                            protocol_mismatch(status, data)
+                            or store_rejected(self.wire.name, status, data)
+                        )
+                    ) and (self._switch_wire()):
+                        req = build()
+                        continue
+                    if self._adjuster().consider(status, data, req.body):
+                        req = build()
+                        continue
+                    last = classify_status(status, data)
+                    if not last.retryable:
+                        raise last
+                    retry_after = _retry_after(headers)
             if attempt + 1 < self.max_attempts:
                 delay = min(
                     retry_after if retry_after is not None else self.retry_base * (2**attempt), 30.0
@@ -493,6 +552,7 @@ class RunResult:
     compressions: int = 0
     output_recoveries: int = 0
     protocol_recoveries: int = 0
+    loop_nudges: int = 0
     recovery_state_releases: int = 0
     elapsed_ms: int = 0
 
@@ -527,6 +587,55 @@ def _charged_field(usage: Usage) -> dict:
     return {} if usage.charged_micro is None else {"charged_micro": usage.charged_micro}
 
 
+def _server_call_pending(history: list[Msg]) -> bool:
+    """最后一条 assistant 轮里有没有「还没有结果块的服务端工具调用」（Anthropic 混合回合：API 在收到本地 tool_result 后才执行它）。
+    有 = 紧接着的 user 消息只能放 tool_result，别的 user 文本一律推迟。只看 Anthropic 形状的块。"""
+    last = next((m for m in reversed(history) if m.role == "assistant"), None)
+    native = last.turn.native if last is not None and last.turn is not None else None
+    if not isinstance(native, list):
+        return False
+    called = {
+        b.get("id") for b in native if isinstance(b, dict) and b.get("type") == "server_tool_use"
+    }
+    answered = {
+        b.get("tool_use_id")
+        for b in native
+        if isinstance(b, dict)
+        and isinstance(b.get("type"), str)
+        and b["type"].endswith("_tool_result")
+        and b["type"] != "tool_result"
+    }
+    return bool(called - answered)
+
+
+def _strip_server_blocks(history: list[Msg]) -> None:
+    """去掉历史里所有服务端工具块（Anthropic 的 `server_tool_use` / `*_tool_result` / 文本块的 `citations`，Responses 的
+    `web_search_call`）。降级重发用：请求里不再有服务端工具定义，留着它们会被拒。变空的 assistant 轮整条删掉。"""
+    for msg in list(history):
+        turn = msg.turn
+        if msg.role != "assistant" or turn is None or not isinstance(turn.native, list):
+            continue
+        kept = []
+        for b in turn.native:
+            if isinstance(b, dict):
+                t = b.get("type")
+                if t in ("server_tool_use", "web_search_call") or (
+                    isinstance(t, str) and t.endswith("_tool_result") and t != "tool_result"
+                ):
+                    continue
+                if t == "text" and "citations" in b:
+                    b = {k: v for k, v in b.items() if k != "citations"}
+            kept.append(b)
+        turn.native = kept
+        if not kept and not turn.tool_calls:
+            history.remove(msg)
+
+
+def _searches_key(usage: Usage) -> dict:
+    """usage 事件的 `server_searches`：只有大于 0 才带（关着服务端工具时事件形状与以前逐字相同）。"""
+    return {"server_searches": usage.server_searches} if usage.server_searches else {}
+
+
 def _accountable(usage: Usage, request_tokens: int, turn: Turn | None) -> Usage:
     """服务端没报 / 报了非法计数时，按字符数保守估算（偏高估）记账——缺 usage 不许让预算失效。"""
     if usage.reported:
@@ -543,6 +652,7 @@ def _accountable(usage: Usage, request_tokens: int, turn: Turn | None) -> Usage:
         input_tokens=max(usage.input_tokens, request_tokens),
         output_tokens=max(usage.output_tokens, out),
         cached_input_tokens=0,
+        server_searches=usage.server_searches,
         reported=False,
         charged_micro=usage.charged_micro,
     )
@@ -601,6 +711,7 @@ def run(
             "compressions": res.compressions,
             "output_recoveries": res.output_recoveries,
             "protocol_recoveries": res.protocol_recoveries,
+            "loop_nudges": res.loop_nudges,
             "recovery_state_releases": res.recovery_state_releases,
             **_model_report(model),
         }
@@ -643,6 +754,7 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
     budget_notice_level = 0
     truncated_streak = 0
     invalid_identity_streak = 0
+    pause_streak = 0
 
     while True:
         if cancel.is_set():
@@ -662,7 +774,8 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
                 (time.monotonic() - t0) / limits.max_seconds,
             )
             level = 2 if spent >= 0.75 else 1 if spent >= 0.5 else 0
-            if level > budget_notice_level:
+            # 上一轮同时调了服务端搜索（还没跑）和本地工具：下一条 user 消息只能含 tool_result，提醒挪到下一轮
+            if level > budget_notice_level and not _server_call_pending(history):
                 budget_notice_level = level
                 history.append(
                     Msg(
@@ -708,6 +821,7 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
                         "reported": exc.usage.reported,
                         "ok": False,
                         **_charged_field(exc.usage),
+                        **_searches_key(exc.usage),
                     }
                 )
             return _finish(res, False, exc.reason, exc.detail)
@@ -727,6 +841,7 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
                 "ms": turn_ms,
                 "reported": turn.usage.reported,
                 **_charged_field(turn.usage),
+                **_searches_key(turn.usage),
             }
         )
         # 每轮记账后立刻复查：超额的回复不接受、其工具不执行。终止答复（end 且无工具调用）恰好用满上限
@@ -791,6 +906,14 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             continue
         invalid_identity_streak = 0
         history.append(Msg("assistant", turn=turn))
+        if not turn.tool_calls and turn.stop == "pause":
+            # 服务端工具的循环被暂停：assistant 块已原样入历史，不追加 user 消息直接再请求一次（文档「pause_turn」）。
+            # 轮数 / 预算照常记；连续暂停有上限，免得一直暂停烧额度
+            pause_streak += 1
+            if pause_streak > MAX_PAUSE_CONTINUATIONS:
+                return _finish(res, False, "network", "pause_turn_limit")
+            continue
+        pause_streak = 0
         if not turn.tool_calls:
             if turn.stop != "end":  # 未知停止原因 / 声称要调工具却没有可用调用：不是完成
                 return _finish(res, False, "network", f"bad_stop_{turn.stop_value or turn.stop}")
@@ -833,6 +956,23 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             streak = streak + 1 if key is not None and key == streak_key else (1 if key else 0)
             streak_key = key
             if streak >= limits.same_error_limit:
+                if res.loop_nudges == 0:
+                    # 第一次：不停。把纠正提示接在失败那条工具结果末尾（不新增消息，三种 wire 的角色交替与
+                    # tool_use/tool_result 配对都不受影响），清零计数；轮数 / token / 时间预算照常约束，
+                    # 第二次满足即按原样 tool_error_loop 结束。
+                    res.loop_nudges += 1
+                    name = (
+                        call.name if call.name in by_name else "unknown"
+                    )  # 模型给的名字不原样回显
+                    r.content += LOOP_NUDGE.format(tool=name, code=r.code)
+                    streak_key, streak = None, 0
+                    note = getattr(toolset, "on_loop_nudge", None)
+                    if callable(note):
+                        try:
+                            note(name, r.code)
+                        except Exception:  # noqa: BLE001 - 记录失败不影响循环
+                            pass
+                    continue
                 history.append(Msg("tool", results=results))
                 return _finish(res, False, "tool_error_loop", r.code)
         history.append(Msg("tool", results=results))
@@ -840,6 +980,13 @@ def _run(model, toolset, envelope, emit, cancel, t0, res: RunResult) -> None:
             res.recovery_state_releases += getattr(
                 model, "release_recovery_state", lambda history: 0
             )(history)
+
+
+LOOP_NUDGE = (
+    "\n\nTavotto runtime: the same call to {tool} keeps failing with error code {code} "
+    "(message above). Do not send it again unchanged. Change approach: re-read the tool description, drop "
+    "optional parameters you do not need, try a different tool, or finish and explain what is blocking you."
+)
 
 
 def _call_identity_error(calls: list[ToolCall]) -> str:

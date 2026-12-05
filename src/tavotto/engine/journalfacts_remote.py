@@ -11,8 +11,11 @@ import hashlib
 import json
 import re
 import sqlite3
+import threading
+import time
 import urllib.error
 import urllib.request
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import quote
@@ -34,6 +37,9 @@ _FILE = re.compile(r"^snapshots/([0-9a-f]{64})\.webp$")
 MAX_INDEX_BYTES = 16 << 20
 MAX_SNAPSHOT_BYTES = 8 << 20
 MAX_PAGE_BYTES = 300 << 10
+#: 刚同步过的签名索引多久内直接用缓存、不发请求（秒）。强制刷新（`sync(force=True)`）不受限。
+INDEX_FRESH_S = 300
+_now = time.time  # 测试替换
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -43,8 +49,24 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _http(method: str, url: str, cap: int, headers: dict[str, str]) -> tuple[int, bytes]:
-    """HTTPS using the shared TLS trust, with redirects refused at every origin."""
+def _gunzip(data: bytes, cap: int) -> bytes:
+    """gzip 响应体按**解压后**大小封顶（防压缩炸弹）：解压到 cap+1 字节就停，超了当作过大。"""
+    try:
+        out = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(data, cap + 1)
+    except zlib.error as exc:
+        raise journalremote.RemoteCatalogError("bundle_invalid", "bad gzip") from exc
+    if len(out) > cap:
+        raise journalremote.RemoteCatalogError("bundle_invalid", "response too large")
+    return out
+
+
+def _http(
+    method: str, url: str, cap: int, headers: dict[str, str]
+) -> tuple[int, bytes, dict[str, str]]:
+    """HTTPS using the shared TLS trust, with redirects refused at every origin.
+
+    只有调用方自己带了 `Accept-Encoding: gzip` 才会收到压缩体；`Content-Encoding: gzip` 的 200 响应
+    在这里解压（封顶按解压后算）。其余编码一律拒绝，不猜。"""
     if not url.startswith("https://"):
         raise journalremote.RemoteCatalogError("network", "https required")
     req = urllib.request.Request(
@@ -62,22 +84,42 @@ def _http(method: str, url: str, cap: int, headers: dict[str, str]) -> tuple[int
     try:
         with opener.open(req, timeout=journalremote.NETWORK_TIMEOUT_S) as response:
             status, data = response.status, response.read(cap + 1)
+            coding = (response.headers.get("Content-Encoding") or "").strip().lower()
+            etag = response.headers.get("ETag") or ""
     except urllib.error.HTTPError as exc:
-        status, data = exc.code, exc.read(65536)
+        status, data, coding, etag = exc.code, exc.read(65536), "", ""
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         raise journalremote.RemoteCatalogError("network", type(exc).__name__) from exc
+    if status == 200:
+        if coding in ("gzip", "x-gzip"):
+            if len(data) > cap:  # 压缩体本身也不该比解压后的上限还大
+                raise journalremote.RemoteCatalogError("bundle_invalid", "response too large")
+            data = _gunzip(data, cap)
+        elif coding not in ("", "identity"):
+            raise journalremote.RemoteCatalogError("bundle_invalid", "unsupported encoding")
     if status == 200 and len(data) > cap:
         raise journalremote.RemoteCatalogError("bundle_invalid", "response too large")
-    return status, data
+    return status, data, ({"etag": etag} if etag else {})
 
 
 _request = _http
 
 
-def _call(method: str, url: str, cap: int, headers: dict[str, str]) -> tuple[int, bytes]:
+def _call_full(
+    method: str, url: str, cap: int, headers: dict[str, str]
+) -> tuple[int, bytes, dict[str, str]]:
+    """同 `_call`，另带回响应头（目前只有小写键 `etag`）。`_request` 可以只回 (状态码, 体)。"""
     if journalremote.disabled():
         raise journalremote.RemoteCatalogError("disabled")
-    return _request(method, url, cap, {"X-Tavotto-Client": journalremote.client_type(), **headers})
+    result = _request(
+        method, url, cap, {"X-Tavotto-Client": journalremote.client_type(), **headers}
+    )
+    return (result[0], result[1], result[2] if len(result) > 2 else {})
+
+
+def _call(method: str, url: str, cap: int, headers: dict[str, str]) -> tuple[int, bytes]:
+    status, data, _headers = _call_full(method, url, cap, headers)
+    return status, data
 
 
 class FactsError(RuntimeError):
@@ -129,13 +171,14 @@ def _json(raw: bytes) -> object:
         raise FactsError("invalid_json") from exc
 
 
-def verify_index(raw: bytes) -> dict:
-    """Verify signature, schema and contents; use only the v1 trusted key authority."""
-    if not isinstance(raw, bytes) or len(raw) > MAX_INDEX_BYTES:
-        raise FactsError("index_invalid")
+def _open_envelope(raw: bytes, *, cap: int, bad: str) -> object:
+    """验签信封（alg / key_id / payload / sig），回已解码的载荷 JSON。索引与署名文件共用这一条路，
+    只用 v1 的受信公钥表；形状 / 大小不对抛 `bad`，签名与钥匙问题抛 signature_invalid / key_unknown。"""
+    if not isinstance(raw, bytes) or len(raw) > cap:
+        raise FactsError(bad)
     env = _json(raw)
     if not isinstance(env, dict) or set(env) != {"alg", "key_id", "payload", "sig"}:
-        raise FactsError("index_invalid")
+        raise FactsError(bad)
     if env["alg"] != "ed25519" or not isinstance(env["key_id"], str):
         raise FactsError("signature_invalid")
     key64 = journalremote.TRUSTED_KEYS.get(env["key_id"])
@@ -149,8 +192,14 @@ def verify_index(raw: bytes) -> dict:
         raise FactsError("signature_invalid") from exc
     if not journalremote._ed25519_verify(key, payload, signature):
         raise FactsError("signature_invalid")
+    return _json(payload)
+
+
+def verify_index(raw: bytes) -> dict:
+    """Verify signature, schema and contents; use only the v1 trusted key authority."""
+    payload = _open_envelope(raw, cap=MAX_INDEX_BYTES, bad="index_invalid")
     try:
-        return contract.validate_index(_json(payload))
+        return contract.validate_index(payload)
     except contract.FactValidationError as exc:
         raise FactsError("index_invalid") from exc
 
@@ -161,6 +210,10 @@ def _connect() -> sqlite3.Connection:
         con = sqlite3.connect(cache_dir() / "cache.sqlite3", timeout=10, isolation_level=None)
         con.execute(
             "CREATE TABLE IF NOT EXISTS current_index (singleton INTEGER PRIMARY KEY CHECK(singleton=1), rev INTEGER NOT NULL, envelope BLOB NOT NULL)"
+        )
+        # 条件请求元数据：ETag 与「上次确认索引没变」的时刻，绑在某一份信封的 sha256 上（信封换了就作废）。
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS index_meta (singleton INTEGER PRIMARY KEY CHECK(singleton=1), envelope_sha256 TEXT NOT NULL, etag TEXT, checked_at REAL NOT NULL)"
         )
         return con
     except (OSError, sqlite3.Error) as exc:
@@ -181,6 +234,36 @@ def _row(con: sqlite3.Connection) -> tuple[bytes, dict] | None:
     return raw, index
 
 
+def _meta(con: sqlite3.Connection, raw: bytes) -> tuple[str | None, float] | None:
+    """(etag, checked_at)；只在它记的是当前这份信封时才算数。"""
+    try:
+        row = con.execute(
+            "SELECT envelope_sha256, etag, checked_at FROM index_meta WHERE singleton=1"
+        ).fetchone()
+    except sqlite3.Error as exc:
+        raise FactsError("cache_error") from exc
+    if row is None or row[0] != hashlib.sha256(raw).hexdigest():
+        return None
+    return (row[1] if isinstance(row[1], str) and row[1] else None), float(row[2])
+
+
+def _write_meta(con: sqlite3.Connection, raw: bytes, etag: str | None) -> None:
+    con.execute(
+        "INSERT OR REPLACE INTO index_meta VALUES (1, ?, ?, ?)",
+        (hashlib.sha256(raw).hexdigest(), etag, _now()),
+    )
+
+
+def _clean_etag(value: str | None) -> str | None:
+    """服务端给的 ETag 原样存、原样回（含 `W/`）；只拒绝过长 / 含控制字符的值。"""
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if not value or len(value) > 200 or any(ord(c) < 0x20 or ord(c) == 0x7F for c in value):
+        return None
+    return value
+
+
 def cached_index() -> dict | None:
     try:
         con = _connect()
@@ -193,7 +276,7 @@ def cached_index() -> dict | None:
         raise FactsError("cache_error") from exc
 
 
-def _save_index(raw: bytes, index: dict) -> bool:
+def _save_index(raw: bytes, index: dict, etag: str | None = None) -> bool:
     """Serialize compare-and-write with SQLite so concurrent clients cannot lower rev."""
     con = _connect()
     try:
@@ -206,11 +289,13 @@ def _save_index(raw: bytes, index: dict) -> bool:
             if index["catalog_rev"] == old["catalog_rev"]:
                 if index != old:
                     raise FactsError("index_conflict")
+                _write_meta(con, current[0], etag)
                 con.commit()
                 return False
         con.execute(
             "INSERT OR REPLACE INTO current_index VALUES (1, ?, ?)", (index["catalog_rev"], raw)
         )
+        _write_meta(con, raw, etag)
         con.commit()
         return True
     except (sqlite3.Error, OSError) as exc:
@@ -227,22 +312,79 @@ def _remote_error(exc: journalremote.RemoteCatalogError) -> FactsError:
     return FactsError(exc.code, exc.retry_after_s)
 
 
-def sync(ui_locale: str | None = None) -> dict:
+def _cached_with_meta() -> tuple[dict | None, str | None, float | None]:
+    """已验签的缓存索引，加上它对应的 (ETag, 上次确认时刻)；元数据与信封对不上就当没有。"""
+    try:
+        con = _connect()
+        try:
+            current = _row(con)
+            if current is None:
+                return None, None, None
+            meta = _meta(con, current[0])
+            return current[1], (meta[0] if meta else None), (meta[1] if meta else None)
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError) as exc:
+        raise FactsError("cache_error") from exc
+
+
+def _touch_meta(index: dict) -> bool:
+    """304：索引没变，只把「上次确认」记到现在。信封在这期间被别的进程换了就不动它（返回 False）。"""
+    con = _connect()
+    try:
+        con.execute("BEGIN IMMEDIATE")
+        current = _row(con)
+        if current is None or current[1] != index:
+            con.rollback()
+            return False
+        meta = _meta(con, current[0])
+        _write_meta(con, current[0], meta[0] if meta else None)
+        con.commit()
+        return True
+    except (sqlite3.Error, OSError) as exc:
+        con.rollback()
+        raise FactsError("cache_error") from exc
+    finally:
+        con.close()
+
+
+def sync(ui_locale: str | None = None, *, force: bool = False) -> dict:
     """Refresh signed index; failure preserves and returns a verified v2 cache.
 
     No valid v2 cache means index=None, not a v1 or seed substitution.
+
+    省流量（索引会涨到几百 KB）：缓存里记着服务端给的 ETag，请求带 `If-None-Match` 与 `Accept-Encoding: gzip`，
+    304 沿用已验签的缓存（state=unchanged）；`INDEX_FRESH_S` 内刚确认过就不发请求。`force=True` 跳过
+    新鲜期（版本竞态后要看服务端现在是什么）。验签、回滚保护、离线回退语义不变：200 才验签落盘，304 不改缓存内容。
     """
-    old = cached_index()
+    old, etag, checked = _cached_with_meta()
     if journalremote.disabled():
         return {"state": "disabled", "code": "disabled", "index": old}
+    if (
+        not force
+        and old is not None
+        and checked is not None
+        and 0 <= _now() - checked < INDEX_FRESH_S  # 时钟被往回拨时 now < checked：当作过期
+    ):
+        return {"state": "unchanged", "code": None, "index": old}
+    conditional = old is not None and etag is not None
+    request_headers = {"Accept-Encoding": "gzip"}
+    if conditional:
+        request_headers["If-None-Match"] = etag
     last = FactsError("network")
     for base in _bases(ui_locale):
         try:
-            status, raw = _call("GET", base + "index.signed.json", MAX_INDEX_BYTES, {})
+            status, raw, got = _call_full(
+                "GET", base + "index.signed.json", MAX_INDEX_BYTES, request_headers
+            )
+            if status == 304 and conditional:
+                # 缓存在请求期间被别的进程换成了更新的已验签索引时 `_touch_meta` 回 False：以当前缓存为准
+                current = old if _touch_meta(old) else cached_index()
+                return {"state": "unchanged", "code": None, "index": current}
             if status != 200:
                 raise _remote_error(journalremote._error_of(status, raw))
             index = verify_index(raw)
-            changed = _save_index(raw, index)
+            changed = _save_index(raw, index, _clean_etag(got.get("etag")))
             return {"state": "updated" if changed else "unchanged", "code": None, "index": index}
         except journalremote.RemoteCatalogError as exc:
             last = _remote_error(exc)
@@ -416,6 +558,151 @@ def _cached_journal(jid: str) -> tuple[dict | None, dict | None]:
         con.close()
 
 
+def cached_bundle(jid: str) -> tuple[int, dict] | None:
+    """本机已缓存且验过的 v2 刊包 `(catalog_rev, bundle)`；没有 / 缓存读不了 = None。**只读本机，不联网**
+    （Agent 提交期刊线索要取「目录现值」，ADR 0213 §三）。"""
+    try:
+        index, bundle = _cached_journal(jid)
+    except FactsError:
+        return None
+    if index is None or bundle is None:
+        return None
+    return int(index["catalog_rev"]), bundle
+
+
+# --------------------------------------------------------------------------- 署名（ADR 0213 三期）
+#: 署名文件（`thanks.signed.json`）：同一把钥匙签名、信封与索引相同，载荷
+#: `{"schema":1,"kind":"journal_facts_thanks","catalog_rev":N,"thanks":{<journal_id>:{<fact id>:<称呼>}}}`。
+#: 它**只是装饰**：取不到（老服务端没有这个文件是常态）、验签失败、`catalog_rev` 与本机已验签索引对不上、
+#: 形状不对，一律当没有——不显示、不报错、不影响事实读取。称呼是用户自填、会给别的用户看的文字，这里在渲染前
+#: 再校验一遍（`contactsend.clean_credit`，与服务端、入库工具同一条规则），单条不合规只丢那一条。
+THANKS_FILE = "thanks.signed.json"
+MAX_THANKS_BYTES = 2 << 20
+MAX_THANKS_ENTRIES = 50_000
+#: 没有这个文件（404 / 网络失败 / 被拒）时，同一个 catalog_rev 多久内不再问（秒）；进程内记忆，不落盘
+THANKS_RETRY_S = 600
+_thanks_miss: dict[int, float] = {}
+
+
+def _clean_thanks(payload: object, catalog_rev: int) -> dict[str, dict[str, str]]:
+    """严格校验署名载荷的形状并取出 `{journal_id: {fact_id: 称呼}}`；整体不对抛 FactsError，单条称呼不合规丢单条。"""
+    if (
+        not isinstance(payload, dict)
+        or set(payload) != {"schema", "kind", "catalog_rev", "thanks"}
+        or type(payload["schema"]) is not int
+        or payload["schema"] != 1
+        or payload["kind"] != "journal_facts_thanks"
+        or type(payload["catalog_rev"]) is not int
+        or payload["catalog_rev"] != catalog_rev
+        or not isinstance(payload["thanks"], dict)
+    ):
+        raise FactsError("thanks_invalid")
+    out: dict[str, dict[str, str]] = {}
+    total = 0
+    for jid, facts in payload["thanks"].items():
+        if (
+            not isinstance(jid, str)
+            or contract._ID.fullmatch(jid) is None
+            or not isinstance(facts, dict)
+        ):
+            raise FactsError("thanks_invalid")
+        for fid, name in facts.items():
+            total += 1
+            if (
+                total > MAX_THANKS_ENTRIES
+                or not isinstance(fid, str)
+                or contract._ID.fullmatch(fid) is None
+            ):
+                raise FactsError("thanks_invalid")
+            clean = contactsend.clean_credit(name)
+            if clean is not None:
+                out.setdefault(jid, {})[fid] = clean
+    return out
+
+
+def verify_thanks(raw: bytes, catalog_rev: int) -> dict[str, dict[str, str]]:
+    """验签 + 严格校验署名文件，`catalog_rev` 必须等于本机已验签索引的版本。"""
+    return _clean_thanks(
+        _open_envelope(raw, cap=MAX_THANKS_BYTES, bad="thanks_invalid"), catalog_rev
+    )
+
+
+def _cached_thanks(rev: int) -> dict[str, dict[str, str]] | None:
+    """本机缓存里这一版的署名；不在 / 验不过 = None。只读盘，不联网。"""
+    try:
+        return verify_thanks((cache_dir() / THANKS_FILE).read_bytes(), rev)
+    except (OSError, FactsError):
+        return None
+
+
+def _download_thanks(rev: int, ui_locale: str | None) -> None:
+    """联网取这一版的署名并写进缓存；任何失败只记一次「这一版暂时没有」。在后台线程里跑。"""
+    try:
+        for base in _bases(ui_locale):
+            try:
+                status, raw, _h = _call_full(
+                    "GET", base + THANKS_FILE, MAX_THANKS_BYTES, {"Accept-Encoding": "gzip"}
+                )
+            except (journalremote.RemoteCatalogError, FactsError):
+                continue  # 这一条线路不通：试另一条
+            if status != 200:
+                break  # 404 = 老服务端没有这个文件；别的状态码也不换线重试
+            try:
+                verify_thanks(raw, rev)
+            except FactsError:
+                break  # 验签 / 形状 / 版本不对：不显示，也不换线路去拿另一份答案
+            path = cache_dir() / THANKS_FILE
+            path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            atomicio.write_bytes(path, raw, mode=0o600)
+            return
+        _thanks_miss[rev] = _now()
+    except Exception:  # noqa: BLE001 - 后台装饰任务，任何意外都只当「没有」
+        _thanks_miss[rev] = _now()
+    finally:
+        with _thanks_lock:
+            _thanks_inflight.discard(rev)
+
+
+def _spawn(fn) -> None:
+    threading.Thread(target=fn, name="journal-thanks", daemon=True).start()
+
+
+_thanks_lock = threading.Lock()
+_thanks_inflight: set[int] = set()
+
+
+def _refresh_thanks(rev: int, ui_locale: str | None) -> None:
+    """缓存没有这一版时在后台取一次（同一版本同时只取一个；没取到的 10 分钟内不再问）。
+    预检那条路只读缓存、从不等网络：署名是装饰，不许拖慢本来全在本机的事实读取。"""
+    if journalremote.disabled():
+        return
+    missed = _thanks_miss.get(rev)
+    if missed is not None and 0 <= _now() - missed < THANKS_RETRY_S:
+        return
+    with _thanks_lock:
+        if rev in _thanks_inflight:
+            return
+        _thanks_inflight.add(rev)
+    _spawn(lambda: _download_thanks(rev, ui_locale))
+
+
+def thanks_for(jid: str, *, ui_locale: str | None = None) -> dict[str, str]:
+    """某一刊 v2 事实的署名 `{fact id: 称呼}`；任何问题都回 `{}`，**永不抛、从不等网络**。
+    只读本机缓存；缓存没有这一版就在后台取，下一次读取再显示。只认本机已验签索引的版本。"""
+    try:
+        index = cached_index()
+        if index is None:
+            return {}
+        rev = int(index["catalog_rev"])
+        names = _cached_thanks(rev)
+        if names is None:
+            _refresh_thanks(rev, ui_locale)
+            names = _cached_thanks(rev)  # 测试里后台任务同步跑完；线上这里通常还是 None
+        return dict(names.get(jid, {})) if names else {}
+    except Exception:  # noqa: BLE001 - 署名只是装饰，任何意外都不许碰事实读取
+        return {}
+
+
 def _token_call(base: str, route: str, cap: int) -> bytes:
     if journalremote.disabled():
         raise FactsError("offline")
@@ -492,7 +779,7 @@ def get_journal(jid: str, *, ui_locale: str | None = None, _allow_refresh: bool 
         if last.code not in ("network", "server_error"):
             break
     if last.code == "stale_rev" and _allow_refresh:
-        state = sync(ui_locale)
+        state = sync(ui_locale, force=True)  # 版本竞态：不能被新鲜期挡回缓存
         fresh = state["index"]
         if fresh is not None and fresh["catalog_rev"] > index["catalog_rev"]:
             return get_journal(jid, ui_locale=ui_locale, _allow_refresh=False)

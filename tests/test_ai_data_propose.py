@@ -68,9 +68,11 @@ def project(tmp_path, monkeypatch):
     monkeypatch.setattr(ai_figure_edit, "CANDIDATE_DIR", tmp_path / "cand")
     monkeypatch.setattr(P, "CANDIDATE_ROOT", tmp_path / "propose")
     monkeypatch.setattr(ai_history, "DB_PATH", tmp_path / "hist.sqlite3")
+    # `state["taf"]` 是历史键名：现在它控制的是「从数据到图」自己的开关 `ai.data_figure.enabled`（1.0 起缺省为开，
+    # 所以「关」必须写成显式 False）。旧开关 `ai.taf.enabled` 不开：v2 接口不应依赖它（旧表单 / 候选副本的看护在 test_ai_data_gate.py）。
     state = {"taf": True}
     monkeypatch.setattr(
-        config, "ai_settings", lambda: {"taf": {"enabled": True}} if state["taf"] else {}
+        config, "ai_settings", lambda: {"data_figure": {"enabled": bool(state["taf"])}}
     )
     figs = tmp_path / "figures"
     figs.mkdir()
@@ -696,11 +698,13 @@ def test_propose_xlsx_sheet_choice(project):
 @needs_worker
 def test_answers_continue_the_flow_and_unsure_takes_the_conservative_default(project):
     m, client, figs, _ = project
-    rows = [["time_s", "arm", "subject_id", "signal"]]
+    # 两个都像测量的数值列（`signal` / `drift`）：测的是哪一个只能问。时间列 `time_s` 自 2026-11-27 起凭取值结构就认得出是横轴（ADR 0178「条件列与测量列」），不再参与这道题
+    rows = [["time_s", "arm", "subject_id", "signal", "drift"]]
     for a in ("a", "b"):
         for u in range(1, 4):
             for t in range(1, 6):
-                rows.append([t, a, f"u{u}", round(t * (1 + (a == "b") * 0.5) + u * 0.2, 3)])
+                v = round(t * (1 + (a == "b") * 0.5) + u * 0.2, 3)
+                rows.append([t, a, f"u{u}", v, round(7.31 - v * 0.37 + u * 0.11, 3)])
     put(figs, "data/t.csv", rows)
     first = propose(client).get_json()
     assert first["kind"] == "ask" and first["question_code"] == "pick_value"
@@ -1050,7 +1054,11 @@ def test_unplotted_rows_reports_rows_without_an_x_value(tmp_path):
         }
     )
     rows = ai_data_task.unplotted_rows(values, recipe)
-    assert rows == [{"row": len(values.rows) + 1, "column": "dose_mg", "reason": "x_not_a_value"}]
+    # 夹具里倒数第二行纵轴是空的、最后一行横轴是空的：散点一行一个点，两行都画不出来、都要报（G-055）
+    assert rows == [
+        {"row": len(values.rows), "column": "response_mV", "reason": "y_missing"},
+        {"row": len(values.rows) + 1, "column": "dose_mg", "reason": "x_not_a_value"},
+    ]
     assert trend_rows() and cmp_rows()  # 夹具可用（防止导入被优化掉）
 
 

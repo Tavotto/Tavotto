@@ -51,10 +51,11 @@ from matplotlib.text import Text
 from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
+import figrelations
+import mixedtext
 import pathgeom
 from axestraversal import axis_drawn, frame_drawn, ordered_axes
 from colorbarmodel import (
-    _CB_EXTENDS,
     ColorbarProxy,
     _cb_axis,
     _cb_tick_color,
@@ -71,6 +72,13 @@ from colorbarmodel import (
     scale_gids,
     scale_siblings,
 )
+from colorscale import (
+    CMAPS,
+    color_scale_fields,
+    colorbar_layout_fields,
+    colorbar_outline_fields,
+    colorbar_tick_fields,
+)
 from legendmodel import (
     _LEGEND_HANDLE_MARKER_OPTS,
     _LEGEND_LOCS,
@@ -81,15 +89,48 @@ from legendmodel import (
     _legend_loc_name,
     bind_colormap_swatches,
     bind_legend_entries,
+    bind_verified_sources,
     legend_anchor_state,
     legend_entries,
     legend_pos_cfg,
     legend_proxy_names,
+    legend_style_mismatch,
+    legend_verified_gid,
+)
+from manifest_fields import (
+    AXIS_FRAME_SIDES,
+    LEGEND_SPACING_LIMITS,
+    axes_position_field,
+    axis_aspect_field,
+    axis_facecolor_field,
+    axis_frame_fields,
+    axis_grid_fields,
+    axis_invert_field,
+    axis_limits_field,
+    axis_scale_field,
+    axis_tick_side_fields,
+    bar_paint_fields,
+    bar_width_field,
+    collection_stroke_fields,
+    errorbar_cap_fields,
+    errorbar_stroke_fields,
+    fill_color_field,
+    hatch_paint_fields,
+    hatch_pattern_field,
+    layer_order_field,
+    legend_columns_field,
+    legend_entry_order_field,
+    legend_spacing_fields,
+    marker_field as _marker_field,
+    opacity_field,
+    point_size_field,
+    visibility_field,
 )
 from overrides import (
     _ARROWSTYLES,
     _FONT_PRESENT as _FONT_PRESENT,  # 测试要清的那张探测缓存（显式再导出）
     BBOX_DEFAULTS,
+    COPY_LABEL_SUFFIX,
     HATCHES,
     LINE_POINTS_MAX,
     FigState,
@@ -104,6 +145,7 @@ from overrides import (
     _linecoll_linestyle_name,
     _linestyle_name,
     _stroke_state,
+    _unit_scalar,
     alias_covers,
     alias_pure,
     annotation_arrow_display,
@@ -120,6 +162,7 @@ from overrides import (
     color_mapping_is_live,
     colorbar_mapping_is_live,
     entry_face_index,
+    errorbar_linewidth_members,
     fallback_tail,
     font_display_names,
     font_face_index,
@@ -142,6 +185,7 @@ from overrides import (
     register_font_name_aliases,
     remember_axis_directions,
     scale_options,
+    set_element_registrar,
     set_original_reader,
     state_reverse_index,
     sync_font_caches,
@@ -162,8 +206,8 @@ from tickmodel import (
     TickSet,
     _minor_tick_prop,
     _tick0,
+    capture_axis_scale,
     drawn_tick_label_entries,
-    tick_cfg,
     tick_format_name,
     tick_major_mode,
     tick_major_step,
@@ -175,23 +219,6 @@ from tickmodel import (
     tick_side_visible,
     ticklabel_memo,
 )
-
-CMAPS = [
-    "viridis",
-    "plasma",
-    "inferno",
-    "magma",
-    "cividis",
-    "Greys",
-    "gray",
-    "hot",
-    "afmhot",
-    "coolwarm",
-    "RdBu_r",
-    "seismic",
-    "jet",
-    "turbo",
-]
 
 _SKIP_LABELS = ("_child", "_nolegend_")
 
@@ -300,7 +327,7 @@ def _register_figure_level(state: FigState, owner, prefix: str, counts: dict[str
         _register(state, gid, ln, "line", nice or f"曲线 {nth('line')}", draggable=True)
 
     for i, t in enumerate(owner.texts):
-        if id(t) not in known:
+        if id(t) not in known and not getattr(t, "_mm_copy", None):
             register_text(f"{prefix}.texts_{i}", t)
     for i, leg in enumerate(getattr(owner, "legends", []) or []):
         if id(leg) not in known:
@@ -317,7 +344,8 @@ def _register_figure_level(state: FigState, owner, prefix: str, counts: dict[str
     # `fig.add_artist(...)` 不按类型改道（Axes 会把 Patch / Line2D 分进 patches / lines，Figure
     # 不会），所以这里什么都可能有：按族分派到与子图里同一套角色
     for j, art in enumerate(getattr(owner, "artists", []) or []):
-        if id(art) in known:
+        # 图内副本（ADR 0207）带着自己的 gid 由 `overrides._ensure_copy` 登记，不再以序号名登记一次
+        if id(art) in known or getattr(art, "_mm_copy", None):
             continue
         gid = f"{prefix}.artists_{j}"
         if isinstance(art, (AnchoredOffsetbox, AnnotationBbox)):
@@ -452,7 +480,9 @@ def _legend_proxy_names_safe(fig) -> dict[int, str]:
 def _relabel(registered: str, text: str) -> str:
     """把登记名里引号中的那段换成当前文字（前缀是角色名，原样保留）。"""
     head = registered.split("“", 1)[0]
-    return f"{head}“{_snippet(text)}”"
+    # 图内副本（ADR 0207）的登记名以「 的副本」收尾：换字时尾巴保留，元素树里才分得清源与副本
+    tail = COPY_LABEL_SUFFIX if registered.endswith(COPY_LABEL_SUFFIX) else ""
+    return f"{head}“{_snippet(text)}”{tail}"
 
 
 def _svg_group(art) -> None:
@@ -983,6 +1013,9 @@ def instrument(state: FigState) -> None:
                     draggable=True,
                 )
         for j, t in enumerate(ax.texts):
+            # 图内副本（ADR 0207）：自己的 gid 在 `overrides._ensure_copy` 登记。序号照数（不因跳过而挪位）
+            if getattr(t, "_mm_copy", None):
+                continue
             if t.get_text():
                 _register(
                     state,
@@ -1239,8 +1272,8 @@ def instrument(state: FigState) -> None:
             if getattr(ax, f"{which}axis", None) is None:
                 continue
             # 刻度模型的「脚本原样」在这里采：build 之后、任何 override 之前，
-            # 采到的才是脚本自己那套 locator/formatter（见 overrides.tick_cfg）
-            tick_cfg(ax, which)
+            # 采到的才是脚本自己那套尺度和 locator/formatter
+            capture_axis_scale(ax, which)
             # **无条件登记**刻度组：此刻没有刻度不代表以后没有——色条方向一翻，
             # 长短轴互换，原来空着的那条轴就成了带刻度的那条。build_manifest 会
             # 把当下真的没有刻度的组丢掉，所以多登记一个不会在界面上多出东西
@@ -1366,6 +1399,11 @@ def _bind_legends(state: FigState) -> None:
             bind_legend_entries(leg, cands, auto)
         except Exception as exc:  # noqa: BLE001 — 绑定失败只是没有绑定，不拦渲染
             print(f"[legend] {el['gid']} 的源对象绑定失败: {exc}", file=sys.stderr)
+        try:
+            # 确证来源（ADR 0219）：只认创建时实际传入的 handle 对象，同一份同面板候选；与上面的编辑绑定互不影响
+            bind_verified_sources(leg, cands)
+        except Exception as exc:  # noqa: BLE001 — 确证不了就是没有确证，不拦渲染
+            print(f"[legend] {el['gid']} 的来源确证失败: {exc}", file=sys.stderr)
         try:
             bind_colormap_swatches(leg, map_cands)
         except Exception as exc:  # noqa: BLE001 — 同上
@@ -1494,16 +1532,7 @@ def _alpha_field(artist) -> list[dict]:
     a = getattr(artist, "get_alpha", lambda: None)()
     if a is not None and hasattr(a, "shape") and getattr(a, "ndim", 0) > 0:
         return []
-    return [
-        {
-            "prop": "alpha",
-            "type": "number",
-            "value": 1.0 if a is None else round(float(a), 2),
-            "min": 0,
-            "max": 1,
-            "step": 0.05,
-        }
-    ]
+    return [opacity_field(1.0 if a is None else round(float(a), 2))]
 
 
 #: 三个通用族。**无条件保留**——它们由 rcParams 的族列表解析，运行时一定有
@@ -1630,8 +1659,43 @@ def _resolved_font_paths(families, file=None, props=None) -> list[tuple[str, int
 _CJK_CHAR = re.compile("[⺀-⻿぀-ヿ㐀-䶿一-鿿豈-﫿＀-￯]")
 
 
-def _glyph_scan(text: str, families, file=None) -> tuple[list[str], list[str], list[str]]:
+def drawn_by_mathtext(t: Text) -> bool:
+    """这个 Text 有没有**哪一行**由 mathtext 排（matplotlib `Text._preprocess_math` 的同一个判据）。
+
+    matplotlib 逐行判（`Text._get_layout` 对每一行调 `_preprocess_math`）：一行里有成对的 `$`，
+    这**一行**就交给 mathtext——`$` **外面**的字也一样，而 mathtext 的正文部分只用一张脸
+    （`findfont(prop)`，族列表的第一环），没有逐字形回退链（ADR 0045 的中文尾巴在这里不起作用）；
+    别的行照常走回退链。哪一行是哪种由 `_math_lines` 逐行给出，这里只是「要不要逐行看」的总闸。
+    usetex 的文字是 TeX 排的，不在此列。
+    """
+    if t.get_usetex():
+        return False
+    parse_math = getattr(t, "get_parse_math", None)
+    if parse_math is not None and not parse_math():
+        return False
+    return any(math for _line, math in _math_lines(t.get_text()))
+
+
+def _math_lines(text: str) -> list[tuple[str, bool]]:
+    """按行切开，每行带「这一行是不是 mathtext 排的」（与 matplotlib 逐行的 `_preprocess_math` 同一判据）。
+
+    只在调用方已确认这段文字会解析数学（`drawn_by_mathtext` 为真）时，第二项才是 matplotlib 的真实行为；
+    `$…$` 跨行的串每一行都没有成对的 `$`，matplotlib 整段按普通文字排，这里也一样。"""
+    return [(line, bool(mcbook.is_math_text(line))) for line in text.split("\n")]
+
+
+def _glyph_scan(
+    text: str, families, file=None, *, mathtext: bool = False
+) -> tuple[list[str], list[str], list[str]]:
     """(画不出来的, 换了脸的非中日韩字符, 画了中日韩字符的那几张脸) —— 一次扫出来。
+
+    `mathtext`：这段文字会解析数学（`drawn_by_mathtext`）**且没有分段排**（`mixedtext` 未武装，即脚本自己
+    保存的那一刻）。matplotlib 逐行判，所以这里也逐行（`_math_lines`）：只有带成对 `$` 的那几行由 mathtext 排，
+    别的行照常走回退链。那几行里 `$` 外的字只由正文第一张脸画，mathtext 自己的后备字体集（STIX /
+    Computer Modern）没有中日韩字形，回退链也不参与——**中日韩字符问的是第一张脸**，它没有就是方框
+    （实测「浓度 ($\\mu$mol/L)」导出成 `¤¤ (μmol/L)`），既进 `glyphs_missing`，也不报 `cjk_family`。
+    非中日韩字符照旧（mathtext 的 STIX 后备可能接得住，判不准就不改判）。分段排武装时（Tavotto 渲染的
+    每一刻）调用方传 False：正文脸画不出的中日韩字由回退链画，与普通文字同一个判法。
 
     `$…$` 里的片段跳过（那是 mathtext 字体集画的，见 `_MATH_SPAN`）。
     解析不出任何字体时三张单子都空：**判不了就不判**，不拿一个量错对象的
@@ -1656,7 +1720,10 @@ def _glyph_scan(text: str, families, file=None) -> tuple[list[str], list[str], l
     gone: dict[str, None] = {}
     subst: dict[str, None] = {}
     cjk_faces: dict[str, None] = {}
-    for ch in _MATH_SPAN.sub("", text):
+    lines = _math_lines(text) if mathtext else [(text, False)]
+    for ch, line_math in (
+        (ch, line_math) for line, line_math in lines for ch in _MATH_SPAN.sub("", line)
+    ):
         if ch.isspace() or ch in gone or ch in subst:
             continue
         if primary.get_char_index(ord(ch)):
@@ -1666,7 +1733,12 @@ def _glyph_scan(text: str, families, file=None) -> tuple[list[str], list[str], l
             if len(gone) < MAX_MISSING_GLYPHS:
                 gone[ch] = None
         elif _CJK_CHAR.match(ch):
-            cjk_faces.setdefault(str(face.family_name), None)
+            if line_math:
+                # mathtext 不走回退链：链尾那张中文脸画得出，也轮不到它画
+                if len(gone) < MAX_MISSING_GLYPHS:
+                    gone[ch] = None
+            else:
+                cjk_faces.setdefault(str(face.family_name), None)
         elif len(subst) < MAX_MISSING_GLYPHS:
             subst[ch] = None
     return list(gone), list(subst), list(cjk_faces)
@@ -1718,7 +1790,7 @@ def _face_source(path: str, face_index: int, ft) -> dict | None:
     }
 
 
-def face_sources(text: str, families, file=None, props=None) -> dict:
+def face_sources(text: str, families, file=None, props=None, *, mathtext: bool = False) -> dict:
     """这段文字实际由哪几张**文件级**的脸画：`face_src`（正文脸，族链解析到的第一张）与
     `cjk_src`（回退链上画了第一个中日韩字符的那张；正文脸自己画得出汉字时没有）。
 
@@ -1739,9 +1811,14 @@ def face_sources(text: str, families, file=None, props=None) -> dict:
     src = _face_source(*resolved[0])
     if src is not None:
         out["face_src"] = src
+    # mathtext 排的行不走回退链（见 `_glyph_scan`，逐行）：那几行里链尾的中文脸没画任何字；
+    # 只看普通文字的行，那里画了汉字的脸才是真身份
     if isinstance(text, str) and text.strip():
         primary, rest = resolved[0][2], resolved[1:]
-        for ch in _MATH_SPAN.sub("", text):
+        plain = "".join(
+            line for line, math in (_math_lines(text) if mathtext else [(text, False)]) if not math
+        )
+        for ch in _MATH_SPAN.sub("", plain):
             if not _CJK_CHAR.match(ch) or primary.get_char_index(ord(ch)):
                 continue
             hit = next((r for r in rest if r[2].get_char_index(ord(ch))), None)
@@ -2222,15 +2299,7 @@ def _text_fields(t) -> list[dict]:
             "step": 0.05,
             "group": "排版",
         },
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(t.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排版",
-        },
+        layer_order_field(round(float(t.get_zorder()), 1), group="排版"),
         {"prop": "bbox_visible", "type": "bool", "value": bb["visible"], "group": "背景"},
         {"prop": "bbox_facecolor", "type": "color", "value": bb["face"], "group": "背景"},
         {
@@ -2488,36 +2557,6 @@ def _marker_original(state: FigState, gid: str, prop: str, to_shape) -> dict | N
         return None
 
 
-def _marker_field(
-    prop: str,
-    value: str,
-    options: list[str],
-    shape: dict | None,
-    original: dict | None = None,
-    **extra,
-) -> dict:
-    """marker 这一族 enum 字段的唯一构造处（曲线 / 散点 / 茎叶 / 图例示意）。
-
-    `marker_current` 是**只读事实**，不是 override 的落点：`value` 说的是
-    「用户选中的是哪个取值」，它说的是「图上此刻画的是什么形状」。有
-    override 时它自然就是 override 之后的形状——manifest 本来就是渲染态。
-
-    `marker_original` 是同一套五档结构的第二个只读事实：**override 之前**
-    那个形状。**没有 override 时它整个不出现**——缺席的含义就是「与
-    `marker_current` 相同」，前端不用再判一次「改没改过」。
-
-    引擎说不出形状时**这两个键都整个不出现**：「不知道」与「这个对象没有
-    标记」（`{"kind": "none"}`）是两个不同的答案，合并进同一档的话老引擎发来
-    的清单会被读成「图上没有标记」。
-    """
-    field = {"prop": prop, "type": "enum", "value": value, "options": options, **extra}
-    if shape is not None:
-        field["marker_current"] = shape
-    if original is not None:
-        field["marker_original"] = original
-    return field
-
-
 def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
     lab = str(ln.get_label())
     marker = str(ln.get_marker())
@@ -2580,15 +2619,7 @@ def _line_fields(ln, state: FigState, gid: str) -> list[dict]:
             "value": to_hex(ln.get_markeredgecolor()),
             "group": "线条与标记",
         },
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(ln.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        },
+        layer_order_field(round(float(ln.get_zorder()), 1)),
     ]
 
 
@@ -2728,26 +2759,10 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
             )
         else:
             fc = collection_face_rgba(coll)
-            fields.append(
-                {
-                    "prop": "facecolor",
-                    "type": "color",
-                    "value": to_hex(fc[0]) if len(fc) else "#000000",
-                }
-            )
+            fields.append(fill_color_field(to_hex(fc[0]) if len(fc) else "#000000"))
     if "sizes" in caps:
         sizes = collection_sizes(coll)
-        fields.append(
-            {
-                "prop": "size",
-                "type": "number",
-                "value": round(float(np.mean(sizes)), 1) if len(sizes) else 20.0,
-                "min": 1,
-                "max": 400,
-                "step": 1,
-                "unit": "pt²",
-            }
-        )
+        fields.append(point_size_field(round(float(np.mean(sizes)), 1) if len(sizes) else 20.0))
     if "marker" in caps:
         # marker 形状可整体替换（set_paths）；"original" = 脚本原始路径。
         # **`"original"` 说不出形状**——它是「继承脚本」这一档，不是一个图形。
@@ -2770,22 +2785,10 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
         # 描边：`TriMesh` 连边都不画（`draw_gouraud_triangles` 只接顶点颜色），
         # 判据 `overrides.honours_stroke`
         *(
-            [
-                {
-                    "prop": "edgecolor",
-                    "type": "color",
-                    "value": to_hex(ec[0]) if len(ec) else "#000000",
-                },
-                {
-                    "prop": "linewidth",
-                    "type": "number",
-                    "value": round(float(lw[0]), 2) if len(lw) else 0.0,
-                    "min": 0,
-                    "max": 8,
-                    "step": 0.1,
-                    "unit": "pt",
-                },
-            ]
+            collection_stroke_fields(
+                to_hex(ec[0]) if len(ec) else "#000000",
+                lw[0] if len(lw) else 0.0,
+            )
             if "stroke" in caps
             else []
         ),
@@ -2833,17 +2836,7 @@ def _collection_fields(coll, state: FigState, gid: str, *, label: bool) -> list[
         )
     if "mapped" in caps:
         fields += _colormap_fields(coll, state, gid)
-    fields.append(
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(coll.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        }
-    )
+    fields.append(layer_order_field(round(float(coll.get_zorder()), 1)))
     return fields
 
 
@@ -2882,39 +2875,17 @@ def _hatch_style_fields(pt) -> list[dict]:
     ≤3.10 的花纹色是边色的副产品（每次 `set_edgecolor` 覆盖），独立编辑会被下一次边色 / 不透明度写入冲掉，
     不发比发一条改了又回去的好（#874）。
     """
-    out: list[dict] = []
-    if hasattr(pt, "set_hatchcolor"):
-        out.append(
-            {
-                "prop": "hatchcolor",
-                "type": "color",
-                # 画出来的花纹色（`'edge'` 时是边色的实况）；「跟随边框」是另一个事实，不塞进色号里
-                "value": to_hex(pt.get_hatchcolor()),
-                "follows_edge": getattr(pt, "_hatch_color", None) == "edge",
-            }
-        )
-    if hasattr(pt, "set_hatch_linewidth"):
-        out.append(
-            {
-                "prop": "hatch_linewidth",
-                "type": "number",
-                "value": round(float(pt.get_hatch_linewidth()), 2),
-                "min": 0,
-                "max": 8,
-                "step": 0.1,
-                "unit": "pt",
-            }
-        )
-    return out
+    color = to_hex(pt.get_hatchcolor()) if hasattr(pt, "set_hatchcolor") else None
+    linewidth = pt.get_hatch_linewidth() if hasattr(pt, "set_hatch_linewidth") else None
+    return hatch_paint_fields(
+        color,
+        linewidth,
+        follows_edge=(getattr(pt, "_hatch_color", None) == "edge") if color is not None else None,
+    )
 
 
 def _hatch_field(pt) -> dict:
-    return {
-        "prop": "hatch",
-        "type": "enum",
-        "value": str(pt.get_hatch() or ""),
-        "options": _hatch_options(pt.get_hatch()),
-    }
+    return hatch_pattern_field(str(pt.get_hatch() or ""), _hatch_options(pt.get_hatch()))
 
 
 def _hatch_options(current) -> list[str]:
@@ -3097,25 +3068,9 @@ def _colormap_fields(m, state: FigState, gid: str, artist=None) -> list[dict]:
     `m` 自己），别名反查用它。
     """
     vmin, vmax = m.get_clim()
-    span = abs(float(vmax) - float(vmin)) if vmin is not None and vmax is not None else 1.0
-    step = max(span / 100.0, 1e-6)
-    return [
-        _cmap_field(m, state, m if artist is None else artist, gid),
-        {
-            "prop": "vmin",
-            "type": "number",
-            "value": None if vmin is None else round(float(vmin), 4),
-            "step": round(step, 4),
-            "group": "颜色映射",
-        },
-        {
-            "prop": "vmax",
-            "type": "number",
-            "value": None if vmax is None else round(float(vmax), 4),
-            "step": round(step, 4),
-            "group": "颜色映射",
-        },
-    ]
+    return color_scale_fields(
+        vmin, vmax, _cmap_field(m, state, m if artist is None else artist, gid)
+    )
 
 
 def _linecoll_fields(coll) -> list[dict]:
@@ -3161,15 +3116,7 @@ def _linecoll_fields(coll) -> list[dict]:
         },
         *_alpha_field(coll),
         {"prop": "visible", "type": "bool", "value": bool(coll.get_visible())},
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(coll.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        },
+        layer_order_field(round(float(coll.get_zorder()), 1)),
     ]
 
 
@@ -3179,74 +3126,38 @@ def _bar_series_fields(grp) -> list[dict]:
     if r0 is None:
         return []
     lab = str(grp.container.get_label() or "") if grp.container is not None else ""
+    horizontal = getattr(grp.container, "orientation", None) == "horizontal"
     return [
         {"prop": "label", "type": "text", "value": "" if lab.startswith("_") else lab},
-        {"prop": "facecolor", "type": "color", "value": _patch_face_hex(r0)},
-        {"prop": "edgecolor", "type": "color", "value": to_hex(r0.get_edgecolor())},
-        {
-            "prop": "linewidth",
-            "type": "number",
-            "value": round(float(r0.get_linewidth()), 2),
-            "min": 0,
-            "max": 5,
-            "step": 0.1,
-            "unit": "pt",
-        },
+        *bar_paint_fields(
+            {
+                "facecolor": _patch_face_hex(r0),
+                "edgecolor": to_hex(r0.get_edgecolor()),
+                "linewidth": r0.get_linewidth(),
+            }
+        ),
         _hatch_field(r0),
         *_hatch_style_fields(r0),
-        {
-            "prop": "bar_width",
-            "type": "number",
-            "value": round(float(r0.get_width()), 3),
-            "min": 0.01,
-            "max": 5,
-            "step": 0.02,
-            "unit": "数据单位",
-        },
-        {
-            "prop": "alpha",
-            "type": "number",
-            "value": 1.0 if r0.get_alpha() is None else round(float(r0.get_alpha()), 2),
-            "min": 0,
-            "max": 1,
-            "step": 0.05,
-        },
+        bar_width_field(r0.get_width()),
+        *([bar_width_field(r0.get_height(), horizontal=True)] if horizontal else []),
+        opacity_field(1.0 if r0.get_alpha() is None else round(float(r0.get_alpha()), 2)),
         {"prop": "visible", "type": "bool", "value": bool(r0.get_visible())},
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(r0.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        },
+        layer_order_field(round(float(r0.get_zorder()), 1)),
     ]
 
 
 def _bar_fields(rect) -> list[dict]:
     return [
-        {"prop": "facecolor", "type": "color", "value": _patch_face_hex(rect)},
-        {"prop": "edgecolor", "type": "color", "value": to_hex(rect.get_edgecolor())},
-        {
-            "prop": "linewidth",
-            "type": "number",
-            "value": round(float(rect.get_linewidth()), 2),
-            "min": 0,
-            "max": 5,
-            "step": 0.1,
-            "unit": "pt",
-        },
+        *bar_paint_fields(
+            {
+                "facecolor": _patch_face_hex(rect),
+                "edgecolor": to_hex(rect.get_edgecolor()),
+                "linewidth": rect.get_linewidth(),
+            }
+        ),
         _hatch_field(rect),
         *_hatch_style_fields(rect),
-        {
-            "prop": "alpha",
-            "type": "number",
-            "value": 1.0 if rect.get_alpha() is None else round(float(rect.get_alpha()), 2),
-            "min": 0,
-            "max": 1,
-            "step": 0.05,
-        },
+        opacity_field(1.0 if rect.get_alpha() is None else round(float(rect.get_alpha()), 2)),
         {"prop": "visible", "type": "bool", "value": bool(rect.get_visible())},
     ]
 
@@ -3268,47 +3179,18 @@ def _errorbar_fields(grp) -> list[dict]:
     ):
         color = color[0]
     cap0 = caps[0] if caps else None
-    lw = probe.get_linewidth()
+    stroke = next(iter(errorbar_linewidth_members(grp)), probe)
+    lw = stroke.get_linewidth()
     if hasattr(lw, "__len__"):
         lw = lw[0] if len(lw) else 1.0
     return [
-        {"prop": "color", "type": "color", "value": to_hex(color)},
-        {
-            "prop": "linewidth",
-            "type": "number",
-            "value": round(float(lw), 2),
-            "min": 0.1,
-            "max": 5,
-            "step": 0.1,
-            "unit": "pt",
-        },
-        {
-            "prop": "capsize",
-            "type": "number",
-            "value": round(float(cap0.get_markersize()), 2) if cap0 is not None else 0.0,
-            "min": 0,
-            "max": 15,
-            "step": 0.5,
-            "unit": "pt",
-        },
-        {
-            "prop": "cap_thickness",
-            "type": "number",
-            "value": round(float(cap0.get_markeredgewidth()), 2) if cap0 is not None else 1.0,
-            "min": 0.1,
-            "max": 5,
-            "step": 0.1,
-            "unit": "pt",
-        },
-        {
-            "prop": "alpha",
-            "type": "number",
-            "value": 1.0 if probe.get_alpha() is None else round(float(probe.get_alpha()), 2),
-            "min": 0,
-            "max": 1,
-            "step": 0.05,
-        },
-        {"prop": "visible", "type": "bool", "value": bool(probe.get_visible())},
+        *errorbar_stroke_fields(to_hex(color), lw),
+        *errorbar_cap_fields(
+            cap0.get_markersize() if cap0 is not None else 0.0,
+            cap0.get_markeredgewidth() if cap0 is not None else 1.0,
+        ),
+        opacity_field(1.0 if probe.get_alpha() is None else round(float(probe.get_alpha()), 2)),
+        visibility_field(bool(probe.get_visible())),
     ]
 
 
@@ -3372,15 +3254,7 @@ def _arrowpatch_fields(a) -> list[dict]:
             "max": 1,
             "step": 0.05,
         },
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(a.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        },
+        layer_order_field(round(float(a.get_zorder()), 1)),
         {"prop": "visible", "type": "bool", "value": bool(a.get_visible())},
     ]
 
@@ -3464,15 +3338,7 @@ def _patch_fields(pt) -> list[dict]:
             "step": 0.05,
         },
         {"prop": "visible", "type": "bool", "value": bool(pt.get_visible())},
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(pt.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        },
+        layer_order_field(round(float(pt.get_zorder()), 1)),
     ]
     resize = patch_resize_geometry(pt)
     if resize is not None:
@@ -3553,15 +3419,7 @@ def _image_fields(im, state: FigState, gid: str) -> list[dict]:
             "options": ["upper", "lower"],
             "group": "高级",
         },
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(im.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        },
+        layer_order_field(round(float(im.get_zorder()), 1)),
         {"prop": "visible", "type": "bool", "value": bool(im.get_visible())},
     ]
     return fields
@@ -3591,26 +3449,10 @@ def _colorbar_fields(p, state: FigState, gid: str) -> list[dict]:
         # 控件比一个不存在的控件糟糕得多，而用户没有理由预料到它会这样。
         # 真修法要把宿主从一个 axes 改成一组、`_cb_place` / `_cb_target_rect` /
         # `axes_follow` 三处按并集算——那是落位模型的改动，1.0 稳定期不做。
-        *(
-            [
-                {
-                    "prop": "orientation",
-                    "type": "enum",
-                    "value": str(getattr(cb, "orientation", "vertical")),
-                    "options": ["vertical", "horizontal"],
-                }
-            ]
-            if colorbar_host_count(cb) == 1
-            else []
+        *colorbar_layout_fields(
+            str(getattr(cb, "orientation", "vertical")) if colorbar_host_count(cb) == 1 else None,
+            str(getattr(cb, "extend", "neither")),
         ),
-        # 两端的延伸三角（「超出色阶的值画成箭头」）。同样是结构改造：
-        # 见 overrides._set_cb_extend
-        {
-            "prop": "extend",
-            "type": "enum",
-            "value": str(getattr(cb, "extend", "neither")),
-            "options": list(_CB_EXTENDS),
-        },
         # 色图这三条要与**它的 mappable** 同一个判据开闸。色条与 mappable 是
         # 同一份状态的两个 gid（见 ALIAS_GROUPS），所以「此刻映射还在不在」
         # 也只能有一处答案——`color_mapping_is_live`。
@@ -3650,38 +3492,8 @@ def _colorbar_fields(p, state: FigState, gid: str) -> list[dict]:
             if colorbar_mapping_is_live(cb)
             else []
         ),
-        {
-            "prop": "tick_fontsize",
-            "type": "number",
-            "value": round(_cb_tick_fontsize(p), 2),
-            "min": 3,
-            "max": 200,
-            "step": 0.5,
-            "unit": "pt",
-            "group": "刻度",
-        },
-        {
-            "prop": "tick_color",
-            "type": "color",
-            "value": to_hex(_cb_tick_color(p)),
-            "group": "刻度",
-        },
-        {
-            "prop": "outline_visible",
-            "type": "bool",
-            "value": bool(cb.outline.get_visible()),
-            "group": "高级",
-        },
-        {
-            "prop": "outline_width",
-            "type": "number",
-            "value": round(float(cb.outline.get_linewidth()), 2),
-            "min": 0,
-            "max": 10,
-            "step": 0.1,
-            "unit": "pt",
-            "group": "高级",
-        },
+        *colorbar_tick_fields(_cb_tick_fontsize(p), to_hex(_cb_tick_color(p))),
+        *colorbar_outline_fields(cb.outline.get_visible(), cb.outline.get_linewidth()),
         {"prop": "visible", "type": "bool", "value": bool(cb.ax.get_visible())},
     ]
 
@@ -3741,71 +3553,10 @@ def _legend_fields(leg) -> list[dict]:
             "value": to_hex(frame.get_edgecolor()),
             "group": "样式",
         },
-        # 条目顺序：value 是按显示顺序排的原始序号；options 给当前显示的文字
-        # （前端画上下移动列表，不是普通下拉）
-        # 条目顺序：value 是显示顺序里的原始序号；options 是**原始序**的文字
-        # （options[value[k]] = 显示位 k 上的字）。前端画上下移动列表
-        {
-            "prop": "entry_order",
-            "type": "order",
-            "value": _legend_entry_order(leg),
-            "options": _legend_entry_labels(leg),
-            "group": "布局",
-        },
-        {
-            "prop": "ncol",
-            "type": "number",
-            "value": int(getattr(leg, "_ncols", 1)),
-            "min": 1,
-            "max": 6,
-            "step": 1,
-            "group": "布局",
-        },
-        {
-            "prop": "borderpad",
-            "type": "number",
-            "value": round(float(leg.borderpad), 2),
-            "min": 0,
-            "max": 3,
-            "step": 0.1,
-            "group": "布局",
-        },
-        {
-            "prop": "labelspacing",
-            "type": "number",
-            "value": round(float(leg.labelspacing), 2),
-            "min": 0,
-            "max": 3,
-            "step": 0.1,
-            "group": "布局",
-        },
-        {
-            "prop": "handlelength",
-            "type": "number",
-            "value": round(float(leg.handlelength), 2),
-            "min": 0,
-            "max": 5,
-            "step": 0.1,
-            "group": "布局",
-        },
-        {
-            "prop": "handletextpad",
-            "type": "number",
-            "value": round(float(leg.handletextpad), 2),
-            "min": 0,
-            "max": 3,
-            "step": 0.1,
-            "group": "布局",
-        },
-        {
-            "prop": "columnspacing",
-            "type": "number",
-            "value": round(float(leg.columnspacing), 2),
-            "min": 0,
-            "max": 6,
-            "step": 0.1,
-            "group": "布局",
-        },
+        # options[value[k]] gives the original label now displayed at position k.
+        legend_entry_order_field(_legend_entry_order(leg), _legend_entry_labels(leg)),
+        legend_columns_field(int(getattr(leg, "_ncols", 1))),
+        *legend_spacing_fields({prop: getattr(leg, prop) for prop in LEGEND_SPACING_LIMITS}),
         {
             "prop": "frame_linewidth",
             "type": "number",
@@ -4426,17 +4177,9 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
             []
             if flags.get("position_locked")
             else [
-                {
-                    "prop": "position",
-                    "type": "rect",
-                    # Dragging feeds this rectangle back to the setter. Rounding
-                    # to four places can change a fixed aspect ratio; retain
-                    # geometry precision while removing binary subtraction noise.
-                    "value": [
-                        round(float(v), 15)
-                        for v in pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)
-                    ],
-                }
+                axes_position_field(
+                    pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)
+                )
             ]
         ),
         *(
@@ -4455,186 +4198,72 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
             []
             if flags.get("limits_slaved")
             else [
-                {
-                    "prop": "xlim",
-                    "type": "pair",
-                    "value": [float(x0), float(x1)],
-                    "group": "数据范围",
-                },
-                {
-                    "prop": "ylim",
-                    "type": "pair",
-                    "value": [float(y0), float(y1)],
-                    "group": "数据范围",
-                },
+                axis_limits_field("x", (x0, x1)),
+                axis_limits_field("y", (y0, y1)),
                 # 选项由**当前这套 matplotlib 真正注册了的 scale** 决定，不写死清单：
                 # 列一个 set_[xy]scale 吃不下的名字，用户点了只会得到一次渲染失败
-                {
-                    "prop": "xscale",
-                    "type": "enum",
-                    "value": str(ax.get_xscale()),
-                    "options": scale_options(ax.get_xscale(), ax, "x"),
-                    "group": "数据范围",
-                },
-                {
-                    "prop": "yscale",
-                    "type": "enum",
-                    "value": str(ax.get_yscale()),
-                    "options": scale_options(ax.get_yscale(), ax, "y"),
-                    "group": "数据范围",
-                },
-                {
-                    "prop": "invert_x",
-                    "type": "bool",
-                    "value": bool(ax.xaxis_inverted()),
-                    "group": "数据范围",
-                },
-                {
-                    "prop": "invert_y",
-                    "type": "bool",
-                    "value": bool(ax.yaxis_inverted()),
-                    "group": "数据范围",
-                },
-                {
-                    "prop": "aspect",
-                    "type": "text",
-                    "value": aspect_text(ax),
-                    "group": "数据范围",
-                },
+                axis_scale_field(
+                    "x", str(ax.get_xscale()), scale_options(ax.get_xscale(), ax, "x")
+                ),
+                axis_scale_field(
+                    "y", str(ax.get_yscale()), scale_options(ax.get_yscale(), ax, "y")
+                ),
+                axis_invert_field("x", ax.xaxis_inverted()),
+                axis_invert_field("y", ax.yaxis_inverted()),
+            ]
+        ),
+        # 纵横比：寄生轴不出。它的框每帧由宿主按宿主的 rect 重置（同 `position_locked`
+        # 的 #217），实测 `set_aspect("equal")` 在 matplotlib ≤ 3.10.0 上一个像素都不动、
+        # 3.10.1 起把寄生轴挤成一条窄缝、右轴脱离宿主——两头都不是用户要的「等比例」。
+        # 纵横比归宿主管（宿主的 aspect 照常可改，寄生轴跟着走）。
+        *(
+            []
+            if flags.get("limits_slaved")
+            or flags.get("position_locked_reason") == "parasite_host_rect"
+            else [
+                axis_aspect_field(aspect_text(ax)),
             ]
         ),
         # 刻度线的四边开关（issue #92）：论文规范常要四边镜像刻度或全部关掉，
         # 而上/右两边没有刻度数字、在画布上点不到——入口放在子图元素上。
         # 方向（in/out/inout）在刻度组元素上，这里不重复（单一权威）。
-        {
-            "prop": "ticks_bottom",
-            "type": "bool",
-            "value": tick_side_visible(ax, "x", 1),
-            "group": "刻度线",
-        },
-        {
-            "prop": "ticks_top",
-            "type": "bool",
-            "value": tick_side_visible(ax, "x", 2),
-            "group": "刻度线",
-        },
-        {
-            "prop": "ticks_left",
-            "type": "bool",
-            "value": tick_side_visible(ax, "y", 1),
-            "group": "刻度线",
-        },
-        {
-            "prop": "ticks_right",
-            "type": "bool",
-            "value": tick_side_visible(ax, "y", 2),
-            "group": "刻度线",
-        },
-        {"prop": "grid_x", "type": "bool", "value": _grid_visible(ax, "x"), "group": "网格与边框"},
-        {"prop": "grid_y", "type": "bool", "value": _grid_visible(ax, "y"), "group": "网格与边框"},
-        {
-            "prop": "grid_color",
-            "type": "color",
-            "value": to_hex(_grid_prop(lambda g: g.get_color(), "#b0b0b0")(ax)),
-            "group": "网格与边框",
-        },
-        {
-            "prop": "grid_linestyle",
-            "type": "enum",
-            "value": str(_grid_prop(lambda g: g.get_linestyle(), ":")(ax)),
-            "options": ["-", "--", ":", "-."],
-            "group": "网格与边框",
-        },
-        {
-            "prop": "grid_linewidth",
-            "type": "number",
-            "value": round(float(_grid_prop(lambda g: g.get_linewidth(), 0.5)(ax)), 2),
-            "min": 0.1,
-            "max": 10,
-            "step": 0.1,
-            "unit": "pt",
-            "group": "网格与边框",
-        },
-        {
-            "prop": "grid_alpha",
-            "type": "number",
-            "value": round(float(_grid_prop(lambda g: g.get_alpha(), None)(ax) or 1.0), 2),
-            "min": 0,
-            "max": 1,
-            "step": 0.05,
-            "group": "网格与边框",
-        },
-        {
-            "prop": "spine_top",
-            "type": "bool",
-            "value": bool(ax.spines["top"].get_visible()) if "top" in ax.spines else True,
-            "group": "网格与边框",
-        },
-        {
-            "prop": "spine_right",
-            "type": "bool",
-            "value": bool(ax.spines["right"].get_visible()) if "right" in ax.spines else True,
-            "group": "网格与边框",
-        },
-        {
-            "prop": "spine_bottom",
-            "type": "bool",
-            "value": bool(ax.spines["bottom"].get_visible()) if "bottom" in ax.spines else True,
-            "group": "网格与边框",
-        },
-        {
-            "prop": "spine_left",
-            "type": "bool",
-            "value": bool(ax.spines["left"].get_visible()) if "left" in ax.spines else True,
-            "group": "网格与边框",
-        },
-        # 「全部」这一档：四条边（含色条轴的 outline）统一改
-        {
-            "prop": "spine_color",
-            "type": "color",
-            "value": to_hex(spine_all_color(ax)),
-            "group": "网格与边框",
-        },
-        {
-            "prop": "spine_linewidth",
-            "type": "number",
-            "value": round(spine_all_width(ax), 2),
-            "min": 0.1,
-            "max": 10,
-            "step": 0.1,
-            "unit": "pt",
-            "group": "网格与边框",
-        },
-        # 逐条覆盖（只画左下两条粗边框是论文图的常见做法）。没表态的落回
-        # 「全部」，「全部」也没表态就用脚本原样——优先级见 apply_spine_model
-        *[
-            f
-            for side in ("top", "right", "bottom", "left")
-            for f in (
-                {
-                    "prop": f"spine_{side}_color",
-                    "type": "color",
-                    "value": to_hex(spine_side_color(ax, side)),
-                    "group": "边框（逐条）",
+        *axis_tick_side_fields(
+            {
+                "ticks_bottom": tick_side_visible(ax, "x", 1),
+                "ticks_top": tick_side_visible(ax, "x", 2),
+                "ticks_left": tick_side_visible(ax, "y", 1),
+                "ticks_right": tick_side_visible(ax, "y", 2),
+            }
+        ),
+        *axis_grid_fields(
+            {
+                "grid_x": _grid_visible(ax, "x"),
+                "grid_y": _grid_visible(ax, "y"),
+                "grid_color": to_hex(_grid_prop(lambda g: g.get_color(), "#b0b0b0")(ax)),
+                "grid_linestyle": _grid_prop(lambda g: g.get_linestyle(), ":")(ax),
+                "grid_linewidth": _grid_prop(lambda g: g.get_linewidth(), 0.5)(ax),
+                "grid_alpha": _grid_prop(lambda g: g.get_alpha(), None)(ax) or 1.0,
+            }
+        ),
+        *axis_frame_fields(
+            {
+                "spine_color": to_hex(spine_all_color(ax)),
+                "spine_linewidth": spine_all_width(ax),
+                **{
+                    f"spine_{side}": ax.spines[side].get_visible() if side in ax.spines else True
+                    for side in AXIS_FRAME_SIDES
                 },
-                {
-                    "prop": f"spine_{side}_linewidth",
-                    "type": "number",
-                    "value": round(spine_side_width(ax, side), 2),
-                    "min": 0.1,
-                    "max": 10,
-                    "step": 0.1,
-                    "unit": "pt",
-                    "group": "边框（逐条）",
+                **{
+                    f"spine_{side}_color": to_hex(spine_side_color(ax, side))
+                    for side in AXIS_FRAME_SIDES
                 },
-            )
-        ],
-        {
-            "prop": "facecolor",
-            "type": "color",
-            "value": to_hex(ax.get_facecolor()),
-            "group": "网格与边框",
-        },
+                **{
+                    f"spine_{side}_linewidth": spine_side_width(ax, side)
+                    for side in AXIS_FRAME_SIDES
+                },
+            }
+        ),
+        axis_facecolor_field(to_hex(ax.get_facecolor())),
     ]
     return [f for f in fields if _axes_prop_drawn(ax, f["prop"])]
 
@@ -4674,14 +4303,7 @@ def _axes3d_fields(ax) -> list[dict]:
     注意 Axes3D.set_position 之后 matplotlib 会按三维盒比例微调实际落位——
     manifest 重建返回真实 bbox，前端以它为准。"""
     fields = [
-        {
-            "prop": "position",
-            "type": "rect",
-            "value": [
-                round(float(v), 15)
-                for v in pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)
-            ],
-        },
+        axes_position_field(pathgeom.axes_rect_to_frame(ax.figure, ax.get_position().bounds)),
         {"prop": "visible", "type": "bool", "value": bool(ax.get_visible())},
         {
             "prop": "elev",
@@ -4881,15 +4503,7 @@ def _stem_fields(grp, state: FigState, gid: str) -> list[dict]:
             "step": 0.05,
         },
         {"prop": "visible", "type": "bool", "value": bool(probe.get_visible())},
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(probe.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        },
+        layer_order_field(round(float(probe.get_zorder()), 1)),
     ]
 
 
@@ -4903,15 +4517,7 @@ def _generic_fields(a) -> list[dict]:
     """
     return [
         {"prop": "visible", "type": "bool", "value": bool(a.get_visible())},
-        {
-            "prop": "zorder",
-            "type": "number",
-            "value": round(float(a.get_zorder()), 1),
-            "min": -5,
-            "max": 50,
-            "step": 1,
-            "group": "排列",
-        },
+        layer_order_field(round(float(a.get_zorder()), 1)),
     ]
 
 
@@ -5138,6 +4744,91 @@ def data_fingerprint(artist, budget: list[int]) -> dict | None:
 #: `scale_domain` 每一维的 `status` 闭集（V-001 `log-axis-nonpositive` 读它；不是 `ok` 一律不判）
 SCALE_DOMAIN_STATUSES = ("ok", "over_budget", "unavailable")
 
+#: V-011「图例一侧的取法」只读事实 `legend_cover` 的 `status` 闭集（与 `scale_domain` 同形）。
+LEGEND_COVER_STATUSES = ("ok", "over_budget", "unavailable")
+
+
+def _legend_handle_cells(leg) -> list | None:
+    """图例每一格示意（handle）的 `DrawingArea`；读不出结构回 None（= 量不了）。
+
+    matplotlib 的排法（`Legend._init_legend_box`）：`_legend_handle_box` 是列的 HPacker，每列是条目的
+    VPacker，每个条目是 `[handlebox, textbox]`（`markerfirst=False` 时反过来）的 HPacker，handlebox 是
+    `DrawingArea`。私有属性，换版本读不出时如实说量不了，不猜。"""
+    from matplotlib.offsetbox import DrawingArea  # noqa: PLC0415
+
+    box = getattr(leg, "_legend_handle_box", None)
+    if box is None:
+        return None
+    cells = []
+    for col in box.get_children():
+        for row in col.get_children():
+            cells.extend(c for c in row.get_children() if isinstance(c, DrawingArea))
+    return cells
+
+
+def legend_cover(leg, renderer, W: float, H: float, dpi: float, budget: list[int]) -> dict:
+    """图例**真正挡住数据的东西**的只读事实（V-011「图例一侧的取法」；不进 `editable`、不进文档）。
+
+    `{"status": "ok", "opaque": bool, "face_alpha": a, "px_mm": p, "handles": [[x, y, w, h], …]}`：
+
+    * `opaque`：框画出来（`frameon`、框可见）且背景此刻的有效不透明度 `face_alpha > 0`。`face_alpha` 取
+      `frame.get_facecolor()` 的 alpha——matplotlib 的 `framealpha`（`Patch.set_alpha`）是**替换**颜色里的
+      alpha 而不是相乘，这就是画出来的那个数；`facecolor="none"` 时为 0。
+    * `handles`：每一格示意（色块 / 线段 / marker）的框，figure 分数、y 向下：`DrawingArea` 的格子并上格里每个
+      artist 的实际范围（大 marker 会伸出格子）。条目文字的框不在这里——它们本来就是 `legend_text` 元素的 `bbox`。
+    * `px_mm`：一个显示像素是多少 mm（`25.4 / dpi`），判据按它把条目框各外扩 1 px。
+
+    单个图例的条目数上限与 `pathgeom.MAX_MARKERS` 相同，整图累计记在调用方给的那份配额上（与 geometry 的
+    `pathgeom.TOTAL_BUDGET` 同一个上限、**另一份计数器**，同 V-001 的做法）；超了 `over_budget`，读不出
+    结构 `unavailable`——这两种都没有 `opaque` / `handles`，判据退回整块图例框（与没有这条事实时相同）。"""
+    try:
+        frame = leg.get_frame()
+        face_alpha = float(frame.get_facecolor()[3]) if frame.get_visible() else 0.0
+        opaque = bool(leg.get_frame_on()) and bool(frame.get_visible()) and face_alpha > 0
+        cells = _legend_handle_cells(leg)
+    except Exception:  # noqa: BLE001 —— 只读事实，量不了就如实说
+        return {"status": "unavailable"}
+    if cells is None:
+        return {"status": "unavailable"}
+    if len(cells) > pathgeom.MAX_MARKERS or len(cells) > budget[0]:
+        return {"status": "over_budget"}
+    budget[0] -= len(cells)
+    handles = []
+    for cell in cells:
+        try:
+            boxes = [cell.get_window_extent(renderer)]
+            for a in cell.get_children():
+                if a.get_visible():
+                    boxes.append(a.get_window_extent(renderer))
+        except Exception:  # noqa: BLE001
+            return {"status": "unavailable"}
+        good = [
+            b
+            for b in boxes
+            if all(math.isfinite(v) for v in (b.x0, b.y0, b.x1, b.y1)) and b.width >= 0
+        ]
+        if not good:
+            continue
+        x0 = min(b.x0 for b in good)
+        x1 = max(b.x1 for b in good)
+        y0 = min(b.y0 for b in good)
+        y1 = max(b.y1 for b in good)
+        handles.append(
+            [
+                round(x0 / W, 5),
+                round(1.0 - y1 / H, 5),
+                round((x1 - x0) / W, 5),
+                round((y1 - y0) / H, 5),
+            ]
+        )
+    return {
+        "status": "ok",
+        "opaque": opaque,
+        "face_alpha": round(face_alpha, 3),
+        "px_mm": round(25.4 / float(dpi), 5),
+        "handles": handles,
+    }
+
 
 def _scale_domain_sources(ax) -> list[tuple[str, object, object]]:
     """这根轴上**参与 V-001 计数**的可见元素：`(kind, 经过的变换, 数组)`。
@@ -5235,6 +4926,169 @@ def scale_domain(ax, budget: list[int]) -> dict | None:
         except Exception:  # noqa: BLE001
             out[dim] = {"status": "unavailable"}
     return out
+
+
+#: `bar_baseline` 每一维的 `status` 闭集（V-002 `bar-baseline-truncated` 读它；不是 `ok` 一律不判）
+BAR_BASELINE_STATUSES = ("ok", "over_budget", "unavailable")
+
+
+def _bar_rects(patches, horizontal: bool) -> list[tuple[float, float, float, float]]:
+    """一个柱容器里可见柱的 `(底, 顶, 位置中心, 柱宽)`，按柱长那一维取。
+
+    竖柱的底是 `get_y()`、横柱是 `get_x()`：`Rectangle` 存的是锚点 + 有符号的高 / 宽，负值柱
+    `bar(x, -3)` 的锚点仍是 0、高是 -3，所以「底」就是锚点，不是包围盒的下沿。"""
+    out = []
+    for p in patches:
+        if horizontal:
+            base, length = float(p.get_x()), float(p.get_width())
+            width = float(p.get_height())
+            center = float(p.get_y()) + width / 2.0
+        else:
+            base, length = float(p.get_y()), float(p.get_height())
+            width = float(p.get_width())
+            center = float(p.get_x()) + width / 2.0
+        out.append((base, base + length, center, abs(width)))
+    return out
+
+
+#: 堆叠判定「端点相等 / 同一位置」的相对容差：乘的是**这一组柱自己的数值量级**（`_BarTops`），没有绝对下限——
+#: 固定的绝对下限会让柱高 3e-10 的整组柱「处处相等」，把最底层也当成上层（Codex #2124）
+_STACK_REL_TOL = 1e-9
+
+
+def _scale_of(values) -> float:
+    """一组数的量级：有限值里最大的绝对值（全是 0 / 没有有限值时为 0，容差随之为 0，即精确相等）。"""
+    return max((abs(v) for v in values if math.isfinite(v)), default=0.0)
+
+
+class _BarTops:
+    """所有容器柱顶的索引：按位置中心排序，查「某个位置上有没有别的容器的柱顶正好在这个高度」只二分一次。
+
+    柱数受配额约束（`FINGERPRINT_BUDGET` 量级），逐对比较是平方级，每次 override 都要重量一次，所以必须是
+    O(n log n)。容差按这一维这一组柱的量级取相对比例：长度方向看所有底 / 顶，位置方向看所有中心与柱宽，
+    同一张图整体放大 1e9 倍结论不变。"""
+
+    def __init__(self, rects: list[list[tuple[float, float, float, float]]]) -> None:
+        import bisect  # noqa: PLC0415
+
+        self._bisect = bisect
+        flat = [r for rs in rects for r in rs]
+        self._len_tol = _STACK_REL_TOL * _scale_of(v for b, t, _c, _w in flat for v in (b, t))
+        self._pos_tol = _STACK_REL_TOL * max(
+            _scale_of(c for _b, _t, c, _w in flat), _scale_of(w for _b, _t, _c, w in flat)
+        )
+        entries = sorted(
+            (center, top, k)
+            for k, rs in enumerate(rects)
+            for _base, top, center, _w in rs
+            if math.isfinite(top) and math.isfinite(center)
+        )
+        self._centers = [e[0] for e in entries]
+        self._entries = entries
+
+    def has_top(self, center: float, height: float, skip: int) -> bool:
+        if not (math.isfinite(center) and math.isfinite(height)):
+            return False
+        i = self._bisect.bisect_left(self._centers, center - self._pos_tol)
+        while i < len(self._entries) and self._entries[i][0] <= center + self._pos_tol:
+            _c2, top2, k2 = self._entries[i]
+            if k2 != skip and abs(height - top2) <= self._len_tol:
+                return True
+            i += 1
+        return False
+
+
+def _stacked_on_others(rects, k: int, tops: _BarTops) -> bool:
+    """第 k 个容器的**每一根**柱都正好叠在另一个容器某根柱的顶上（同一位置）——堆叠柱的上层。
+
+    上层的底各不相同时本来就没有共同基线；这里兜的是「下层柱高全相同」时上层底恰好统一的那种，
+    它的「基线」是下层的顶，不是柱长的起点，不判。"""
+    return all(tops.has_top(center, base, k) for base, _top, center, _w in rects)
+
+
+def _length_in_data(patches, axis_index: int, data) -> bool:
+    """柱长那一维是否真的经过这根轴的 `transData`（V-001 同一判据 `contains_branch_seperately`）。
+
+    `bar(..., transform=ax.transAxes)` 或 `get_xaxis_transform()` 这种长度在轴坐标里的柱，与 `ylim` 无关，
+    截不掉；混合变换只要长度那一维是数据坐标就照常判（Codex #2124）。说不出来的当作不经过，不判。"""
+    try:
+        return all(p.get_transform().contains_branch_seperately(data)[axis_index] for p in patches)
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def bar_baseline(ax, budget: list[int]) -> dict | None:
+    """线性轴上柱的共同基线的只读事实（V-002；不进 `editable`、不进文档，同 `scale_domain`）。
+
+    只在这根轴上有**可见**的 `BarContainer`（`bar` / `barh` / `hist`）时出现，按柱长那一维分：竖柱记 `y`、
+    横柱（`orientation == "horizontal"`）记 `x`：`{"y": {"status": "ok", "baselines": [{"value": 0.0, "bars": 2}]}}`。
+    `baselines` 只收**有共同基线**的容器——容器里所有可见柱的底（有限值）精确相等；浮动柱 / 甘特图（底各不相同）、
+    堆叠柱的上层（`_stacked_on_others`）不收。底相同的容器合并成一项、柱数相加，按首次出现排序；数值不舍入。
+
+    事实**只有基线**：轴范围与尺度由规则从同一个 axes 元素的 `xlim` / `ylim` / `xscale` / `yscale` 读，
+    所以在检查器里改 `ylim` 不改事实、只改结论。只判直角坐标轴（`ax.name == "rectilinear"`，twin / inset 都是）：
+    3D 的 `bar`、极坐标的玫瑰图也是 `BarContainer`，但「柱底」在那里不是同一个概念，不发。柱长那一维不经过
+    `transData` 的容器（`transform=ax.transAxes`、`get_xaxis_transform()` 上的竖柱）与轴范围无关，不收（`_length_in_data`）。
+
+    `budget` 与数据指纹同一个上限（`FINGERPRINT_BUDGET`），是**第三份**计数器（与指纹、`scale_domain` 各自独立）；
+    按柱数扣，超出写 `over_budget` 且不扣；说不出方向（手工构造的 `BarContainer` 没有 `orientation`）或量的时候
+    抛错写 `unavailable`，规则见到这两种一律不判。"""
+    try:
+        if getattr(ax, "name", "") != "rectilinear":
+            return None
+        containers = [c for c in ax.containers if isinstance(c, BarContainer)]
+    except Exception:  # noqa: BLE001 —— 自定义 Axes 什么都可能抛；量不了就不发
+        return None
+    groups: dict[str, list[list]] = {"x": [], "y": []}
+    unknown = False
+    try:
+        data = ax.transData
+        for c in containers:
+            patches = [p for p in c.patches if p.get_visible()]
+            if not patches:
+                continue
+            orient = getattr(c, "orientation", None)
+            if orient not in ("vertical", "horizontal"):
+                unknown = True
+                continue
+            dim = "y" if orient == "vertical" else "x"
+            # 柱长不在数据坐标里（transAxes / 轴坐标混合变换）：与这根轴的范围无关，这个容器不发基线
+            if _length_in_data(patches, 1 if dim == "y" else 0, data):
+                groups[dim].append(patches)
+    except Exception:  # noqa: BLE001
+        unknown = True
+    if unknown:
+        return {"x": {"status": "unavailable"}, "y": {"status": "unavailable"}}
+    out: dict[str, dict] = {}
+    for dim in ("x", "y"):
+        conts = groups[dim]
+        if not conts:
+            continue
+        size = sum(len(ps) for ps in conts)
+        if size > budget[0]:
+            out[dim] = {"status": "over_budget"}
+            continue
+        budget[0] -= size
+        try:
+            rects = [_bar_rects(ps, dim == "x") for ps in conts]
+            tops = _BarTops(rects) if len(rects) > 1 else None
+            baselines: list[dict] = []
+            for k, rs in enumerate(rects):
+                bases = [b for b, _t, _c, _w in rs]
+                if not all(math.isfinite(b) for b in bases) or any(b != bases[0] for b in bases):
+                    continue  # 浮动柱 / 甘特图 / 底里有 NaN：没有共同基线，不判
+                if tops is not None and _stacked_on_others(rs, k, tops):
+                    continue
+                value = bases[0] + 0.0  # -0.0 → 0.0
+                hit = next((e for e in baselines if e["value"] == value), None)
+                if hit is None:
+                    baselines.append({"value": value, "bars": len(rs)})
+                else:
+                    hit["bars"] += len(rs)
+            out[dim] = {"status": "ok", "baselines": baselines}
+        except Exception:  # noqa: BLE001
+            out[dim] = {"status": "unavailable"}
+    return out or None
 
 
 _MIN_HIT_PX = 4.0  # 扁平元素最小命中厚度（display 像素）
@@ -5983,11 +5837,92 @@ def capture_preview_manifest(state: FigState, stem: str, *, vector_metrics: bool
                 state, stem, lambda _r: None, fig, renderer, min_hit, vector_metrics
             )
 
+    def measured_points(requests: list) -> list[dict]:
+        """数据点 → 这次预览里的位置（ADR 0208 §二）：与 `measured()` 同一个渲染器、同一个图幅坐标。"""
+        if not drawn:
+            raise RuntimeError("preview did not report its completed draw")
+        renderer, dpi = drawn[0]
+        with fig._cm_set(dpi=dpi), pathgeom.in_frame(fig, renderer):  # noqa: SLF001
+            return measure_data_points(state, requests)
+
+    measured.data_points = measured_points  # type: ignore[attr-defined]
     cid = fig.canvas.mpl_connect("draw_event", observe)
     try:
         yield measured
     finally:
         fig.canvas.mpl_disconnect(cid)
+
+
+def _in_scale_domain(scale: str, v: float) -> bool:
+    if not math.isfinite(v):
+        return False
+    if scale == "log":
+        return v > 0
+    if scale == "logit":
+        return 0 < v < 1
+    return True
+
+
+def _axis_value(axis, v) -> float | None:
+    """一个坐标值 → 这根轴的数值（换不了回 None）。**不许改动坐标轴**：分类轴的换算器碰到没画过的组名会把它
+    永久加进轴的单位映射（多出一个刻度、导出还原不回来，Codex #2197），所以字符串只在已有的映射里查。
+    数值照 `convert_units`（日期等），结果经 `_unit_scalar`（分类换算可能回单元素数组，NumPy 2.4 直接 float() 会报错）。"""
+    if isinstance(v, str):
+        mapping = getattr(getattr(axis, "units", None), "_mapping", None)
+        if not isinstance(mapping, dict) or v not in mapping:
+            return None
+        return float(mapping[v])
+    try:
+        return _unit_scalar(axis.convert_units(v))
+    except Exception:  # noqa: BLE001 — 单位换不过去就是换不了，不猜
+        return None
+
+
+def measure_data_points(state: FigState, requests: list) -> list[dict]:
+    """数据坐标 → 图幅分数（top-origin，与 manifest 的 `bbox` 同一套：显示像素 / `fig.bbox`）。
+
+    **以 matplotlib 为准**：用那根坐标轴自己的 `transData`，不按 `xlim / xscale` 在外面重算——
+    对数、symlog、日期、分类、翻转轴都由它自己负责。调用方必须已在测量上下文里（`in_frame`、
+    出图那次的 dpi；布局在那次 draw 里已经跑完）。逐点给结果：
+    `{"status": "ok", "xy": [x, y], "in_view": bool}` 或 `{"status": "unresolvable", "reason": …}`，
+    reason ∈ `not_axes`（gid 不是一根可换算的二维坐标轴，含 3D）/ `units`（值换不成这根轴的单位）/
+    `out_of_domain`（对数轴上 ≤ 0、logit 轴上不在 (0, 1) 里）/ `not_finite`（换出来不是有限数）。视野外的点照算，带 `in_view: false`。"""
+    fig = state.fig
+    w, h = float(fig.bbox.width), float(fig.bbox.height)
+    out: list[dict] = []
+    for req in requests:
+        ax = state.index.get(req["axes"])
+        if ax is None or not hasattr(ax, "transData") or getattr(ax, "name", "") == "3d":
+            out.append({"status": "unresolvable", "reason": "not_axes"})
+            continue
+        xv = _axis_value(ax.xaxis, req["x"])
+        yv = _axis_value(ax.yaxis, req["y"])
+        if xv is None or yv is None:
+            out.append({"status": "unresolvable", "reason": "units"})
+            continue
+        # 对数 / logit 轴的变换会把定义域外的值截成一个有限的远点（`nonpositive="clip"`），
+        # 换出来是有限数却毫无意义：按刻度类型先判定义域
+        if not (_in_scale_domain(ax.get_xscale(), xv) and _in_scale_domain(ax.get_yscale(), yv)):
+            out.append({"status": "unresolvable", "reason": "out_of_domain"})
+            continue
+        try:
+            dx, dy = (float(v) for v in ax.transData.transform((xv, yv)))
+        except Exception:  # noqa: BLE001
+            out.append({"status": "unresolvable", "reason": "not_finite"})
+            continue
+        if not (math.isfinite(dx) and math.isfinite(dy) and w > 0 and h > 0):
+            out.append({"status": "unresolvable", "reason": "not_finite"})
+            continue
+        x0, x1 = sorted(float(v) for v in ax.get_xlim())
+        y0, y1 = sorted(float(v) for v in ax.get_ylim())
+        out.append(
+            {
+                "status": "ok",
+                "xy": [dx / w, 1.0 - dy / h],
+                "in_view": x0 <= xv <= x1 and y0 <= yv <= y1,
+            }
+        )
+    return out
 
 
 def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -> dict:
@@ -6179,6 +6114,10 @@ def _measure_manifest(
     fingerprint_budget = [FINGERPRINT_BUDGET]
     #: V-001 的计数配额：与指纹同一个上限、另一份计数器（见 `scale_domain`）
     scale_domain_budget = [FINGERPRINT_BUDGET]
+    #: V-002 的计数配额：同一个上限、第三份计数器（见 `bar_baseline`）
+    bar_baseline_budget = [FINGERPRINT_BUDGET]
+    #: V-011 图例一侧的取法：条目数配额（与 geometry 同一个上限、另一份计数器，见 `legend_cover`）
+    legend_cover_budget = [pathgeom.TOTAL_BUDGET]
     for el in state.elements:
         artist = el["artist"]
         if not _owner_axis_drawn(el):
@@ -6224,7 +6163,23 @@ def _measure_manifest(
             info = _legend_entry_info(artist)
             if info is not None:
                 entry["legend_entry"] = info
+                # 图例示意与它代表的曲线 / 柱看得见的样式对不上（`legend-style-mismatch`）：只读事实，
+                # 只在**来源确证**（ADR 0219：创建图例时实际传入的就是同面板那条已画系列）、认得准、且确实不一致时
+                # 出现，`legend_style_source` 写那条确证系列的 gid（不是 0034 猜的 `source_gid`）；
+                # 一致 / 判不了 / 没确证时两个键整个缺席，预检输出逐字节不变
+                verified = legend_verified_gid(artist)
+                if verified:
+                    try:
+                        diffs = legend_style_mismatch(artist)
+                    except Exception:  # noqa: BLE001 — 事实只是提示，量不了不拖垮清单
+                        diffs = None
+                    if diffs:
+                        entry["legend_style_mismatch"] = diffs
+                        entry["legend_style_source"] = verified
         if el["role"] == "legend":
+            entry["legend_cover"] = legend_cover(
+                artist, renderer, W, H, fig.dpi, legend_cover_budget
+            )
             # 脚本的锚框这个模型摆不出来时**说得出为什么**（4 元组锚框 /
             # 非父容器变换，判据见 `overrides.legend_anchor_state`）。字段
             # 已经在 `_legend_fields` 里让出来了，这里补上那句理由——少一个
@@ -6253,6 +6208,11 @@ def _measure_manifest(
                 entry.setdefault("unsupported_props", []).append(
                     {"prop": "visible", "reason": "parasite_host_draw"}
                 )
+            if reason == "parasite_host_rect":
+                # 纵横比同一个原因：寄生轴的框归宿主管（`_axes_fields` 同步不出 `aspect`）
+                entry.setdefault("unsupported_props", []).append(
+                    {"prop": "aspect", "reason": reason}
+                )
             if artist in state.colorbar_axes:
                 entry["is_colorbar"] = True
                 entry["colorbar_gid"] = f"{el['gid']}.colorbar"
@@ -6267,9 +6227,14 @@ def _measure_manifest(
                 domain = scale_domain(artist, scale_domain_budget)
                 if domain:
                     entry["scale_domain"] = domain
+                # 柱的共同基线（V-002 `bar-baseline-truncated`）：只读事实，只在轴上有可见的柱时出现；
+                # 范围与尺度由规则从本元素的 editable 读。没有柱时键整个缺席，预检输出逐字节不变
+                baseline = bar_baseline(artist, bar_baseline_budget)
+                if baseline:
+                    entry["bar_baseline"] = baseline
             # 只读事实（不在 editable、不进文档）：这根轴的范围此刻是不是自动缩放算出来的。`set_[xy]lim` 会把它关掉。
             # TAF 的「目标范围外改动」靠它区分「自动缩放跟着变」与「显式改了坐标范围」（figureverify._auto_prop）。
-            # `peers`：共享这根轴范围的兄弟轴（sharex / twinx 的另一半），它们的范围会跟着这根轴的目标一起变。
+            # `peers`：共享该方向范围的其他已登记轴。空列表是实际观测，缺键是未取得证据。
             autoscale: dict = {}
             peers: dict[str, list[str]] = {}
             for axis in ("x", "y"):
@@ -6279,13 +6244,11 @@ def _measure_manifest(
                 autoscale[axis] = bool(probe())
                 try:
                     sibs = getattr(artist, f"get_shared_{axis}_axes")().get_siblings(artist)
-                except Exception:  # noqa: BLE001 —— 取不到兄弟：不发，判据按「只有自己」处理
-                    sibs = []
-                names = sorted(
+                except Exception:  # noqa: BLE001 —— 无法读取时不发该方向的证据
+                    continue
+                peers[axis] = sorted(
                     g for a in sibs if a is not artist and (g := gid_by_artist_id.get(id(a)))
                 )
-                if names:
-                    peers[axis] = names
             # `expected`：自动缩放**此刻会算出**的范围（`autoscale_view` 的结果，不落到图上）。autoscale 开关只是最终状态——
             # `set_xlim(auto=True)`、先设再 `set_autoscalex_on(True)` 都会让它为 True 而范围其实是显式写的，数据范围（dataLim）
             # 的变化也分不开「自动跟着数据」与「显式写了个恰好包住的范围」；唯一分得开的事实是：实际范围 == 自动缩放会给的范围。
@@ -6336,6 +6299,9 @@ def _measure_manifest(
                 _drop(el, "no_geometry")
                 continue
         elif el["role"] == "ticks":
+            host = gid_by_artist_id.get(id(artist.ax))
+            if host:
+                entry["tick_host"] = {"axes_gid": host, "axis": artist.which}
             boxes = []
             for t in artist.labels:
                 try:
@@ -6399,6 +6365,10 @@ def _measure_manifest(
             # 名字，这个才是「这是谁的色条」。两者都在 state.index 里认得出
             entry["colorbar_key"] = artist.identity
             entry["host_gid"] = artist.host_gid
+            cb = artist.cb
+            entry["colorbar_reversed"] = bool(
+                cb.ax.xaxis_inverted() if cb.orientation == "horizontal" else cb.ax.yaxis_inverted()
+            )
             # 色条的几何归它的**轴**（`axes_i` 的 position override，与位图代理到
             # 宿主子图同一套 `geom_gid` 机制）。色条元素与色条轴的 bbox 逐位相同，
             # 而命中测试里色条元素恒胜（容器有降权），于是从前点色条选中的是一个
@@ -6742,8 +6712,14 @@ def _measure_manifest(
                     font_file,
                 )
             )
+            # 分段排武装时（`mixedtext`，Tavotto 渲染的每一刻），`$` 外正文脸画不出的中日韩字交给回退链画：
+            # 判法与普通文字相同；没武装（脚本自己的保存）才是「整行 mathtext、只问正文脸」
+            by_mathtext = drawn_by_mathtext(live_text) and not mixedtext.armed()
             gone, subst, cjk_faces = _glyph_scan(
-                live_text.get_text(), live_text.get_fontfamily() or [], font_file
+                live_text.get_text(),
+                live_text.get_fontfamily() or [],
+                font_file,
+                mathtext=by_mathtext,
             )
             if gone:
                 entry["glyphs_missing"] = gone
@@ -6763,6 +6739,7 @@ def _measure_manifest(
                         live_text.get_fontfamily() or [],
                         font_file,
                         live_text.get_fontproperties(),
+                        mathtext=by_mathtext,
                     )
                 )
             except Exception:  # noqa: BLE001 —— 身份是附加事实：采集失败只是少一个键，绝不拖垮 manifest
@@ -6831,6 +6808,10 @@ def _measure_manifest(
     # 加字段协议：老前端不认识它会原样忽略，元素表与几何一个字节不变。
     if groups:
         out["groups"] = groups
+    # 图的科研关系层（ADR 0219）：元素之间的关系与一致性发现，只读事实，下游（事实块、预检）只读这一份。
+    # 逃生口 `TAVOTTO_NO_FIGURE_RELATIONS=1`：整个键不写，事实块、预检与今天逐字节相同。认关系出错只记 unknown
+    if os.environ.get(figrelations.DISABLE_ENV) != "1":
+        out["relations"] = figrelations.build(state, elements)
     # 诊断字段：画在图上、却没进元素表的 artist（`census` 在 instrument 里采）。
     # 可选、只在非空时出现——旧前端不认识它会原样忽略，写回自检只比 gid 集合
     # 与几何，不看这里。有它才谈得上「知道自己漏了什么」（§35）。
@@ -6850,3 +6831,5 @@ def _measure_manifest(
 
 # `overrides.apply` 采「脚本原样」时按这里的字段读法记下 `value_original`（见 `_field_values`）
 set_original_reader(_field_values)
+# 图内副本（ADR 0207）在 `overrides._ensure_copy` 里建出来，登记走同一个 `_register`
+set_element_registrar(_register)

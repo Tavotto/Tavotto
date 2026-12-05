@@ -51,6 +51,12 @@ const RULES: Rule[] = [
     fix: 'rounded-xs(4) / rounded-sm(6) / rounded-md(8) / rounded-lg(12) / rounded-panel(16) / rounded-full',
     catches: '<div className="rounded-[5px] rounded-t-[var(--r)]" />',
     spares: '<div className="rounded-sm rounded-t-xs rounded-full rounded-panel" />',
+    exempt: {
+      '/src/components/onboarding/story/StoryOnboarding.tsx': {
+        count: 1,
+        why: '新手引导右侧舞台底板的左上角（26px，ADR 0229）：占半屏的暖色底板，最大档 panel(16) 在这个尺度下明显变硬；用户按原型点过头',
+      },
+    },
   },
   {
     name: '圆角不写内联样式（borderRadius）：同一件事只有 token 一条路',
@@ -116,9 +122,9 @@ const RULES: Rule[] = [
     spares: '<Card padding="md" className="shadow-pop" />',
     exempt: {
       '/src/components/ui/Card.tsx': { count: 2, why: '它就是那一处实现（raised）+ lift 变体按下时阴影回落到 card 档' },
-      '/src/App.tsx': {
+      '/src/components/WorkspaceFrame.tsx': {
         count: 1,
-        why: '工作面板（data-work-panel，宪法第二十五节）不是卡，是一块面板；它的抬升与卡同一档是拍板过的，常驻豁免',
+        why: '工作面板（data-work-panel，宪法第二十五节）不是卡，是一块面板；它的抬升与卡同一档是拍板过的，常驻豁免（随工作台骨架从 App.tsx 抽到这里）',
       },
     },
   },
@@ -321,7 +327,6 @@ const RULES: Rule[] = [
       '/src/components/inspector/ElementInspector.tsx': { count: 2, why: '文档数据：取色框没有值时的 #000000' },
       '/src/components/inspector/LegendCard.tsx': { count: 1, why: '文档数据：图例句柄颜色缺省 #000000' },
       '/src/components/inspector/controls/ColorbarPickers.tsx': { count: 2, why: '文档数据：色条样张的兜底色标' },
-      '/src/components/inspector/controls/colormapStops.ts': { count: 126, why: '文档数据：matplotlib colormap 的色标（样张画的就是图会用的颜色）' },
       '/src/components/inspector/controls/SpineFrameCard.tsx': { count: 2, why: '文档数据：边框 / 刻度颜色缺省 #000000' },
       '/src/components/inspector/controls/TypographyControls.tsx': { count: 1, why: '文档数据：文字颜色缺省 #000000' },
       '/src/components/settings/StyleSamplePreview.tsx': { count: 9, why: '文档数据：样式样张是一张小图（印刷色，跟纸一起不随主题变）' },
@@ -330,6 +335,8 @@ const RULES: Rule[] = [
       '/src/canvas/context-bar/ElementBar.tsx': { count: 1, why: '文档数据：取色框没有值时的 #000000' },
       '/src/canvas/context-bar/textQuick.tsx': { count: 1, why: '文档数据：文字颜色缺省 #000000' },
       '/src/canvas/interactions.ts': { count: 1, why: '文档数据：新画的文字的缺省颜色（标注的缺省墨色在 lib/drawDefaults）' },
+      '/src/components/license/FoundingPlate.tsx': { count: 7, why: '实物：创始会员铭牌上蚀刻的镜面银徽记（一块金属，浅 / 深两个主题同一块，不跟主题走；官网同款）' },
+      '/src/components/license/plate/plateFaces.ts': { count: 46, why: '实物：铭牌的 PBR 贴图（深空钛 / 蚀刻字 / 镜面银的物理色，逐字移植自官网；不是界面色）' },
     },
   },
   {

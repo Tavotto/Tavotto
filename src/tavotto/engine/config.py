@@ -28,15 +28,13 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+from . import atomicio
+
 RECENT_KEEP = 20
 #: 收藏的项目上限：收藏是用户手工挑的，远少于这个数；封顶只为挡住坏请求把配置撑大
 PINNED_KEEP = 50
 
 _LOCK = threading.Lock()
-# Windows 普通读句柄（含本进程 load / 外部扫描器）暂时不允许替换目标。
-# 同一份 tmp 在写锁里有限退让；旧配置存在绝不能算这次写入成功。
-_REPLACE_TRIES = 5
-_REPLACE_BACKOFF_S = 0.05
 
 #: 「这个卷大小写敏感吗」的探测结果，按绝对路径缓存（探测要 stat，而问它的
 #: 那两个地方在热路径上）。
@@ -217,17 +215,7 @@ def save(cfg: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(json.dumps(cfg, ensure_ascii=False, indent=1))
-        for attempt in range(_REPLACE_TRIES):
-            try:
-                tmp.replace(p)
-                break
-            except PermissionError as exc:
-                if (
-                    getattr(exc, "winerror", None) not in (5, 32, 33)
-                    or attempt == _REPLACE_TRIES - 1
-                ):
-                    raise
-                time.sleep(_REPLACE_BACKOFF_S)
+        atomicio.retry_windows_replace(lambda: tmp.replace(p))
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
@@ -372,6 +360,17 @@ def set_project_settings(path: str, patch: dict) -> dict:
         cfg["projects"][key] = merged
         save(cfg)
         return merged
+
+
+def drop_project_settings(path: str) -> bool:
+    """删掉一个项目路径名下的整条项目设置（新手引导副本关掉时用：副本用后即弃，它的设置不该留在配置里）；
+    回删了没有。别的项目一概不碰。"""
+    with _LOCK:
+        cfg = load()
+        if cfg["projects"].pop(str(Path(path)), None) is None:
+            return False
+        save(cfg)
+        return True
 
 
 #: 素材区的视图范围（ADR 0184 §三）：`folder` = 整个文件夹（缺省、今天的行为）；`scripts` = 只看这些脚本的图
@@ -607,6 +606,36 @@ def set_ai_settings(patch: dict) -> dict:
         cfg["ai"] = merged
         save(cfg)
         return merged
+
+
+def set_taf_understanding(value: dict | None) -> None:
+    """「从数据到图」读懂数据用哪个 AI 的选择（`ai.taf.understanding`，应用级）：`None` = 清除（回到 auto）。在锁里读-改-写，保留 `ai.taf` 里的其它键
+    （实验开关 `enabled` 等）。校验由 `ai_data_aichoice` 做，这里只落盘。"""
+    with _LOCK:
+        cfg = load()
+        ai = dict(cfg.get("ai") or {})
+        taf = dict(ai["taf"]) if isinstance(ai.get("taf"), dict) else {}
+        if value is None:
+            taf.pop("understanding", None)
+        else:
+            taf["understanding"] = dict(value)
+        ai["taf"] = taf
+        cfg["ai"] = ai
+        save(cfg)
+
+
+def set_data_figure_prepare(enabled: bool) -> None:
+    """「让 AI 整理数据」的子开关 `ai.data_figure.prepare`（应用级）：显式写布尔值（开 = `true`、关 = `false`），**不删键**——
+    之后缺省值再变也不会改掉用户在界面里选的结果。在锁里读-改-写，保留 `ai.data_figure` 里的其它键（总开关 `enabled`、`feedback` 等）；
+    `data_figure` 不是对象（畸形配置）时按空对象重建。校验由调用方做，这里只落盘。"""
+    with _LOCK:
+        cfg = load()
+        ai = dict(cfg.get("ai") or {})
+        block = dict(ai["data_figure"]) if isinstance(ai.get("data_figure"), dict) else {}
+        block["prepare"] = bool(enabled)
+        ai["data_figure"] = block
+        cfg["ai"] = ai
+        save(cfg)
 
 
 #: 「转换时允许 AI 不受沙盒限制」（Windows 设置里的一个开关，默认关；方案 B）。只在 Windows 的转换会话里让 Codex 以

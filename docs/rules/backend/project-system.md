@@ -2,7 +2,7 @@
 
 > 原文出自 `src/tavotto/AGENTS.md`「项目系统（后端侧）」（2026-09-17 指导文档治理时迁出，正文逐字未改）。
 > 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。改规则改这里，并同步那一行。
-> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_projects.py`、`test_paths_and_baked.py`、`test_project_refresh.py`、`test_project_watch.py`、`test_project_readiness.py`、`test_original_spec.py`、`test_tutorial.py`、`test_tiff_assets.py`、`test_asset_import.py`
+> 看护用例（`src/tavotto/AGENTS.md` 那一行原「看护」格，2026-10-23 迁入；速查表不再列用例，加用例改这里）：`tests/test_projects.py`、`test_paths_and_baked.py`、`test_project_refresh.py`、`test_project_watch.py`、`test_project_readiness.py`、`test_original_spec.py`、`test_tutorial.py`、`test_onboarding_stage.py`、`test_tiff_assets.py`、`test_asset_import.py`
 
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
@@ -144,6 +144,21 @@ order: 220
   纯静态。重置只清 `_autosave/<document_id>.json` + `baked_overrides/<pid>.json`，
   别的项目一个字节不碰。教程进最近列表、带 `tutorial` 标记。前端（Prompt 21）
   不得再从仓库根 `examples/` 读文件。
+- **新手引导的示例副本（ADR 0229，2026-12-02）**：模板在包内 `tavotto/resources/onboarding_stage/<模板>/`
+  （闭集 `engine/onboardingstage.TEMPLATES`，经 `resource_root()`，同教程的纪律），副本在
+  `<data_dir>/onb/<短 id>/kinetics/`（每一段都短：Windows 没开长路径时一条路径最多 259 字符，开副本前按真实根目录量最深那条，超限回 `stage_path_too_long`、前端退回离线；旧名 `onboarding_stage/` 下的残留清扫照样认）——**每个舞台实例一份**（几个引导窗口 / 标签页各用各的，
+  2026-12-03 起；之前是固定位置、开一份关掉其它的，别的窗口的 close 会关掉正在用的副本）。短 id 由后端在 open 时
+  生成（`new_token()`）并随回包返回，前端只原样带回来关自己那份；**请求里的字符串只用来查进程内登记表 `_STAGE_COPIES`、
+  从不拼路径**，查不到当已关、静默成功。副本照常经 `open_project()` 打开，但 `_open_project` 按 `is_stage_path()` 判为 ephemeral：
+  **永不成为默认项目**（含 `close_project` 接任默认时跳过它）、**不进最近列表**——不带 pj 的请求与下次打开应用
+  都落不到这份临时副本上。两个端点 `POST /api/onboarding-stage/open|close`：open 不关别人的副本，同时开着的上限
+  `_STAGE_MAX_COPIES`（4），到上限回收最久没有请求的那份（被回收页之后的请求回 409 `no_project`，前端立即静默退回离线、
+  保留进度），超过 `_STAGE_IDLE_S`（20 分钟）没有任何请求的副本在下一次 open 时清掉；close（`{copies: [短 id…]}`）
+  只关点名的那几份、删目录并清掉它们 id 名下的修改方案 / 脚本备份 / 写回基线。
+  （助手站的示例建议 `suggest` 已删：助手站不再演示，2026-12-03。）每份副本记属主（进程号 + 时刻，有年龄上限）：别的
+  活着的进程的副本不删（open 回 409 `stage_busy`）；属主已不在的在下一次 open 或启动清扫
+  （`_sweep_onboarding_stage`）时删掉。逃生口 `TAVOTTO_NO_ONBOARDING_STAGE=1`（ADR 0229）：open 回 503
+  `stage_disabled`、前端整程走离线快照版，close 照常可用。看护 `tests/test_onboarding_stage.py`。
 - 前端侧（sessionStorage 的 pj、schema 3、画布会话、自动保存、剪贴板、撤销
   防线等）见 `web/AGENTS.md`。
 
@@ -180,5 +195,12 @@ order: 220
   * **只写当前项目的项目根**，客户端只给 `name`（basename，清洗：NFC、非法 / 控制字符换 `_`、去首尾空白与点、Windows 保留名前缀 `_`、长度截断，最后过 `exportreq.check_filename`），不能指定目录；会话认证走全局 guard，不得绕过。
   * **类型按内容判**（魔数 / 文本形状，`assetimport.sniff`），后缀不参与；扩展名集合与素材扫描同一份（`EXTENSIONS` ↔ `project_refresh`，`tests/golden/asset_import_extensions.json`）。上限 `MAX_BYTES` 卡在读取本身（`_read_body_capped`，不靠 `Content-Length`）。
   * **「能不能成为素材」只有 `app._asset_probe` 一份**，`scan_panels` 与本端点共用：落盘前在隐藏临时文件上验证（TIFF 先 `tiffprobe.check`），验证不过一个字节不留；落盘后再用 `iter_assets` 核一遍真在清单里，不在就撤回（`asset_import_not_visible`）。
+  * **`raster_kind` 是只读事实，判据还没接（ADR 0227 第 2 期）**：`scan_panels` 只给位图素材挂 `raster_kind = {status: line_art | photo | combination | unknown, basis: "auto", version}`（`engine/rasterkind.lookup`，纯标准库；像素统计经 `pdfbackend.raster_kind_stats` → `rendercore/rasterstats`）。**扫描从不同步读像素**：缓存（按 (路径, mtime_ns, size)，LRU 4096）里有才带；没有就**不带这个键**——**缺席 = 还没算，`unknown` = 算过了、判不出**——并交给唯一的 daemon 后台线程（有界队列 2048、按缓存键去重、队满丢弃、退出不 join），下次扫描就有。矢量 / PDF 不挂。结论只是「看起来」：预检经面板输入的 `raster_kind` 读它（用户确认的按该类门槛判，只是自动识别的最多多一条建议级提示，`engine/preflight.py` ↔ `web/src/lib/preflight.ts`，ADR 0227 第 5 期），导出不读它。`/api/assets/import` 的响应不是面板条目形状，不带。
   * **不覆盖**：同名同内容（sha256）复用；同名异内容改名 `名 (2).ext`；占用判据是「同层同基名（不分大小写、NFC）的任一素材扩展名」，因此也避开同 stem PDF / 位图互相让位。放最终名字用硬链接（目标存在内核拒绝），不支持硬链接退到持锁查一次再 `atomicio.publish_file`；落盘只经 `atomicio`。
   * 新增错误码必须在 `assetimport.ERRORS`（`ERROR_CODES` 被 `test_error_codes` 读）与两份 errors.json 同时出现。
+- **开发脚本、联调服务器与演示实例同时隔离数据目录和配置目录，别写用户真实设置（错题本 L-028 升级，2026-11-27；错题本 L-051 升级，2026-11-27）。**
+  `TAVOTTO_DATA_DIR` 只挪数据目录；AI 连接、全局解释器、最近列表在 `engine/config.py` 的配置目录里，要另设 `TAVOTTO_CONFIG_DIR`。
+  脚本里两个都 `os.environ.setdefault` 到临时目录再 import 应用；起预览或往里塞演示数据前先打印 `config.config_path()` 核落点，收工核对用户配置没变。
+  pytest 有 conftest 全局隔离，脚本、`run.sh` 起的服务和演示实例都没有。为什么：2026-09-21 复现时把测试 venv 写进真实配置的全局解释器，
+  次日正式 App 装了包仍报缺依赖（#469）；2026-09-22 造假项目的开发脚本没设数据目录，每跑一次往用户最近列表塞一条（#497）；
+  2026-11-25 界面演示只设了 `TAVOTTO_DATA_DIR`，塞的两条假 Key 落进用户真实配置。看护：只靠人记。

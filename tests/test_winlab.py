@@ -966,6 +966,94 @@ def test_staged_package_must_match_its_pinned_hash(tmp_path):
     assert A.package_path(lab, "a.exe") == (d / "a.exe", None)
 
 
+def test_pro_smoke_takes_only_a_pro_zip_name():
+    t = A.TASKS["pro-smoke"]
+    good = "tavotto-pro-0.2.0-t5-windows-x64.zip"
+    assert A.validate_test_args(t, [], None, "direct", good) is None
+    assert "requires --package" in A.validate_test_args(t, [], None, "direct")
+    assert "does not accept --from" in A.validate_test_args(t, [], None, "direct", good, good)
+    for bad in (
+        "a.exe",
+        "tavotto-pro-0.2.0-macos-arm64.zip",
+        "tavotto-pro-..-windows-x64.zip",
+        "x/tavotto-pro-1-windows-x64.zip",
+        "tavotto-pro-1-windows-x64.zip;calc",
+    ):
+        assert A.validate_test_args(t, [], None, "direct", bad), bad
+    # 安装包任务仍然只认 .exe
+    assert A.validate_test_args(A.TASKS["installer"], [], None, "direct", good)
+
+
+def test_pro_smoke_needs_the_staged_companions(tmp_path):
+    import hashlib
+
+    lab = A.Lab(tmp_path)
+    d = lab.cache / "packages"
+    d.mkdir(parents=True)
+    name = "tavotto-pro-0.2.0-t5-windows-x64.zip"
+    (d / name).write_bytes(b"PK zip")
+    (d / f"{name}.sha256").write_text(hashlib.sha256(b"PK zip").hexdigest())
+    got = A.run_pro_smoke_task(lab, tmp_path / "run", {}, name)
+    assert got["result"] == "environment_unavailable"
+    assert f"{name}.release.json" in got["summary"]
+    assert all(n in got["summary"] for n in A.PRO_SMOKE_COMPANIONS)
+
+
+def test_pro_smoke_driver_keeps_secrets_out_of_its_result(tmp_path):
+    """真跑一遍驱动（子进程，假包 / 假授权），带标记的令牌与设备种子不得出现在结果文件与 stdout 里。"""
+    import base64
+    import subprocess
+    import sys
+
+    staged = tmp_path / "packages"
+    staged.mkdir()
+    name = "tavotto-pro-0.0.1-windows-x64.zip"
+    (staged / name).write_bytes(b"PK not a real zip")
+    payload = base64.b64encode(
+        json.dumps({"pro_version": "0.0.1", "platform": "windows-x64"}).encode()
+    )
+    (staged / f"{name}.release.json").write_text(
+        json.dumps({"payload": payload.decode(), "sig": "AAAA", "kid": "pro-test"})
+    )
+    token_marker = "TOKENMARKERzq9" * 4
+    seed = b"SEEDMARK" * 4
+    (staged / "pro-test-license.json").write_text(
+        json.dumps(
+            {
+                "token_file": {
+                    "v": 1,
+                    "token": {"payload": token_marker, "sig": token_marker, "kid": "test-2026-11"},
+                    "state": "ok",
+                },
+                "device_seed": base64.b64encode(seed).decode(),
+            }
+        )
+    )
+    (staged / "pro-test-release.pub").write_text(base64.b64encode(b"\0" * 32).decode())
+    out = tmp_path / "out.json"
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(WINLAB / "pro_smoke.py"),
+            "--package",
+            str(staged / name),
+            "--work",
+            str(tmp_path / "work"),
+            "--out",
+            str(out),
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+    text = out.read_text(encoding="utf-8") + proc.stdout
+    assert json.loads(out.read_text(encoding="utf-8"))["result"] != "passed"
+    for marker in (token_marker[:20], base64.b64encode(seed).decode()[:20], "SEEDMARK"):
+        assert marker not in text
+
+
 def test_installer_check_is_ascii_and_mirrors_the_nightly_checks():
     ps = (WINLAB / "installer-check.ps1").read_bytes()
     assert all(b < 128 for b in ps)
@@ -4103,3 +4191,281 @@ def test_connect_expected_env_matches_what_the_product_writes():
 
     for host_id, env in A.CONNECT_EXPECTED_ENV.items():
         assert hostconnect.env_for(host_id) == env, host_id
+
+
+# --------------------------------------------------------------------------- fix-compat（兼容性修复评测）
+def test_fix_compat_task_is_registered_with_modes_and_a_only_secret():
+    t = A.TASKS["fix-compat"]
+    assert t.kind == "fix-compat" and t.modes == ("baseline", "A") and t.networks == ("direct",)
+    assert t.claim and t.unverified and t.timeout_s >= 3 * 3600
+    assert t.needs_model_conf and t.model_conf_modes == ("A",)
+    assert any("Anthropic / OpenAI" in u for u in t.unverified)
+    assert A.FIX_COMPAT_MODEL.startswith("deepseek/")
+
+
+def test_fix_compat_only_mode_a_reads_the_secret():
+    t = A.TASKS["fix-compat"]
+    assert A.wants_model_conf(t, "A")
+    assert not A.wants_model_conf(t, "baseline")
+    assert not A.wants_model_conf(t, None)  # 缺省模式 = baseline
+    # 其它任务的判断不变
+    assert A.wants_model_conf(A.TASKS["hosts-live"], "claude-code")
+    assert A.wants_model_conf(A.TASKS["desktop-live"], "vscode-claude")
+    assert not A.wants_model_conf(A.TASKS["desktop-live"], "workbuddy-native")
+    assert not A.wants_model_conf(A.TASKS["pytest"], None)
+
+
+def test_fix_compat_baseline_stops_nowhere_near_the_secret_file(tmp_path, monkeypatch):
+    # baseline 不要 key：本机没有 key 文件也不能在 SSH 之前就被拦下
+    monkeypatch.setattr(W, "MODEL_CONF_PATH", tmp_path / "missing.json")
+    seen = {}
+
+    def fake(argv, stdin=None):
+        seen["argv"], seen["stdin"] = argv, stdin
+        return 0, {"result": "passed"}
+
+    monkeypatch.setattr(W, "remote_json", fake)
+    monkeypatch.setattr(W, "show", lambda rc, rep: rc)
+    assert W.main(["test", "fix-compat", "--mode", "baseline"]) == 0
+    assert seen["stdin"] is None
+    # A 没有 key 文件就在 SSH 之前停下
+    monkeypatch.setattr(
+        W, "remote_json", lambda *a, **k: pytest.fail("must not reach the Lab without a secret")
+    )
+    assert W.main(["test", "fix-compat", "--mode", "A"]) == 3
+
+
+@pytest.mark.parametrize("ids", [[], ["argv-unpack"], ["argv-unpack", "env-selftest-blocked"]])
+def test_fix_compat_items_are_optional_corpus_ids(ids):
+    t = A.TASKS["fix-compat"]
+    assert A.validate_test_args(t, ids, None, "direct", mode="A") is None
+
+
+@pytest.mark.parametrize(
+    "ids",
+    [["tests/test_x.py"], ["--pdb"], ["a;b"], ["Argv"], ["a b"], ["../x"], ["x", "x"]],
+)
+def test_fix_compat_items_cannot_smuggle_options_or_paths(ids):
+    err = A.validate_test_args(A.TASKS["fix-compat"], ids, None, "direct", mode="A")
+    assert err and ("bad item id" in err or "distinct" in err)
+
+
+def test_fix_compat_mode_is_a_closed_set_and_other_tasks_refuse_item_ids():
+    t = A.TASKS["fix-compat"]
+    assert "does not accept --mode" in A.validate_test_args(t, [], None, "direct", mode="B")
+    assert "does not accept --mode" in A.validate_test_args(t, [], None, "direct", mode="C")
+    assert A.validate_test_args(t, [], None, "proxy") is not None
+    assert A.validate_test_args(A.TASKS["hosts"], ["argv-unpack"], None, "direct") is not None
+
+
+def test_fix_compat_plan_splits_script_and_environment_items_and_rejects_unknown():
+    corpus = {"a": {"family": "x"}, "b": {"family": "environment"}, "c": {"family": "y"}}
+    assert A.fix_compat_plan(corpus, []) == (["a", "c"], ["b"])
+    assert A.fix_compat_plan(corpus, ["b", "a"]) == (["a"], ["b"])
+    assert isinstance(A.fix_compat_plan(corpus, ["nope"]), str)
+    real = json.loads((ROOT / "scripts/eval/fix_compat/corpus.json").read_text(encoding="utf-8"))
+    assert all(A.FIX_COMPAT_ITEM_RE.fullmatch(k) for k in real)
+    assert A.FIX_COMPAT_ENV_REPS == 3 and A.FIX_COMPAT_SCRIPT_REPS == 1
+
+
+def _fake_fix_compat_lab(tmp_path):
+    lab = A.Lab(root=tmp_path / "lab")
+    harness_dir = lab.repo / A.FIX_COMPAT_DIR
+    harness_dir.mkdir(parents=True)
+    (harness_dir / "harness.py").write_text("# fake", encoding="utf-8")
+    (harness_dir / "corpus.json").write_text(
+        json.dumps({"s1": {"family": "f"}, "e1": {"family": "environment"}}), encoding="utf-8"
+    )
+    py = lab.venv_python()
+    py.parent.mkdir(parents=True)
+    py.write_text("", encoding="utf-8")
+    run_dir = lab.runs / "20261202T000000Z-abc123"
+    (run_dir / "evidence").mkdir(parents=True)
+    return lab, run_dir
+
+
+KEY = "sk-" + "k" * 30
+
+
+def test_fix_compat_runs_harness_with_run_dir_paths_reps_and_key_only_in_child_env(
+    tmp_path, monkeypatch
+):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    calls = []
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        calls.append((argv, dict(env)))
+        prefix = Path(f"{prefix}")
+        prefix.parent.mkdir(parents=True, exist_ok=True)
+        # 模拟 harness：把 key 回显进日志（执行器必须抹掉）、写一行结果
+        Path(f"{prefix}.stdout.log").write_text(
+            f"hello {env.get('EVAL_A_API_KEY', '')}\n", encoding="utf-8"
+        )
+        Path(f"{prefix}.stderr.log").write_text("", encoding="utf-8")
+        if argv[2] == "run":
+            res = Path(env["EVAL_RESULTS"])
+            with (res / f"{argv[3]}.jsonl").open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"id": "s1", "rep": 1, "success": True}) + "\n")
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {"PATH": "x"}, {"api_key": KEY}, "A", [])
+    assert rep["result"] == "passed", rep
+    assert rep["counts"]["A"]["success"] == rep["counts"]["A"]["runs"] == 2  # 两组各写一行
+    runs = [c for c in calls if c[0][2] == "run"]
+    assert [(c[0][c[0].index("--reps") + 1], c[0][c[0].index("--only") + 1 :]) for c in runs] == [
+        ("1", ["s1"]),
+        ("3", ["e1"]),
+    ]
+    for argv, env in calls:
+        assert KEY not in " ".join(argv)
+        assert env["EVAL_A_API_KEY"] == KEY
+        assert env["EVAL_MODEL"] == "deepseek/deepseek-flash"
+        for var in ("EVAL_RESULTS", "EVAL_RUNS", "EVAL_SCRATCH"):
+            assert Path(env[var]).is_relative_to(run_dir), var
+        assert env["PYTHON"] == str(lab.venv_python())
+    # 证据里没有 key
+    for p in (run_dir / "evidence").rglob("*"):
+        if p.is_file():
+            assert KEY.encode() not in p.read_bytes(), p
+
+
+def test_fix_compat_baseline_never_puts_the_key_in_the_environment(tmp_path, monkeypatch):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    envs = []
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        envs.append(env)
+        Path(f"{prefix}.stdout.log").write_text("ok\n", encoding="utf-8")
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, None, "baseline", ["s1"])
+    assert rep["result"] == "passed"
+    assert envs and all("EVAL_A_API_KEY" not in e for e in envs)
+
+
+@pytest.mark.parametrize(
+    "step,log",
+    [
+        ({"exit_code": 1, "timed_out": False}, "x"),
+        ({"exit_code": None, "timed_out": True}, "x"),
+        ({"exit_code": 0, "timed_out": False}, "s1 1 INFRA_ERROR boom"),
+        ({"exit_code": 0, "timed_out": False}, "s1 1 额度用完，停"),
+    ],
+)
+def test_fix_compat_incomplete_runs_are_errors_never_passed(tmp_path, monkeypatch, step, log):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        Path(f"{prefix}.stdout.log").write_text(log, encoding="utf-8")
+        return {**step, "duration_s": 0.1} if argv[2] == "run" else {"exit_code": 0}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, None, "baseline", ["s1"])
+    assert rep["result"] == "error"
+
+
+def test_fix_compat_without_venv_or_key_or_checkout_is_environment_unavailable(tmp_path):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    assert (
+        A.run_fix_compat_task(lab, run_dir, {}, None, "A", [])["result"]
+        == "environment_unavailable"
+    )
+    lab.venv_python().unlink()
+    out = A.run_fix_compat_task(lab, run_dir, {}, {"api_key": KEY}, "baseline", [])
+    assert out["result"] == "environment_unavailable"
+    lab2 = A.Lab(root=tmp_path / "empty")
+    lab2.venv_python().parent.mkdir(parents=True)
+    lab2.venv_python().write_text("", encoding="utf-8")
+    out = A.run_fix_compat_task(lab2, run_dir, {}, None, "baseline", [])
+    assert out["result"] == "environment_unavailable"
+
+
+def test_fix_compat_nonzero_exit_puts_scrubbed_reason_in_summary_and_stderr_tail(
+    tmp_path, monkeypatch
+):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    reason = "deepseek 连接没存成 / 不可用，A 组中止：{'error': 'key rejected'}"
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        if argv[2] != "run":
+            return {"exit_code": 0}
+        # harness 把 key 与 Lab 路径回显进 stderr：必须在报告里抹掉
+        Path(f"{prefix}.stderr.log").write_text(
+            f"Traceback: {lab.root}\\x\n{env['EVAL_A_API_KEY']}\n{reason}\n", encoding="utf-8"
+        )
+        Path(f"{prefix}.stdout.log").write_text("", encoding="utf-8")
+        return {"exit_code": 1, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, {"api_key": KEY}, "A", [])
+    assert rep["result"] == "error"
+    assert rep["summary"].endswith(f"harness exit 1: {reason}"), rep["summary"]
+    tail = rep["steps"][0]["stderr_tail"]
+    assert reason in tail and "<redacted>" in tail and "<lab>" in tail
+    blob = json.dumps(rep, ensure_ascii=False)
+    assert KEY not in blob and str(lab.root) not in blob
+
+
+def test_fix_compat_stderr_tail_falls_back_to_stdout_and_is_capped(tmp_path, monkeypatch):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        if argv[2] != "run":
+            return {"exit_code": 0}
+        Path(f"{prefix}.stderr.log").write_text("", encoding="utf-8")
+        Path(f"{prefix}.stdout.log").write_text("x" * 5000 + "\nlast line\n", encoding="utf-8")
+        return {"exit_code": 2, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, None, "baseline", ["s1"])
+    assert rep["summary"].endswith("harness exit 2: last line")
+    assert len(rep["steps"][0]["stderr_tail"]) <= A.FIX_COMPAT_TAIL_CHARS
+
+
+def test_fix_compat_report_has_compact_per_item_breakdown_with_controls(tmp_path, monkeypatch):
+    lab, run_dir = _fake_fix_compat_lab(tmp_path)
+    (lab.repo / A.FIX_COMPAT_DIR / "corpus.json").write_text(
+        json.dumps(
+            {
+                "s1": {"family": "f"},
+                "e1": {"family": "environment"},
+                "c1": {"family": "environment", "solvable": False},
+            }
+        ),
+        encoding="utf-8",
+    )
+    rows = [
+        {"id": "e1", "rep": 1, "success": True, "stuck": "none", "trajectory": ["SECRET-TEXT"]},
+        {"id": "e1", "rep": 2, "success": False, "stuck": "gave_up_not_fixed"},
+        {"id": "e1", "rep": 3, "success": False, "stuck": "gave_up_not_fixed"},
+        {"id": "c1", "rep": 1, "success": False, "stuck": "no_connection"},
+    ]
+
+    def fake_run(argv, cwd, env, prefix, timeout, stdin_data=None):
+        Path(f"{prefix}.stdout.log").write_text("ok\n", encoding="utf-8")
+        if argv[2] == "run" and argv[argv.index("--only") + 1] == "e1":
+            with (Path(env["EVAL_RESULTS"]) / "A.jsonl").open("a", encoding="utf-8") as fh:
+                fh.writelines(json.dumps(r) + "\n" for r in rows)
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake_run)
+    rep = A.run_fix_compat_task(lab, run_dir, {}, {"api_key": KEY}, "A", ["e1", "c1"])
+    assert rep["result"] == "passed", rep
+    assert rep["per_item"] == {
+        "c1": {
+            "runs": 1,
+            "success": 0,
+            "stuck": ["no_connection"],
+            "family": "environment",
+            "control": True,
+        },
+        "e1": {
+            "runs": 3,
+            "success": 1,
+            "stuck": ["gave_up_not_fixed"],
+            "family": "environment",
+        },
+    }
+    assert "SECRET-TEXT" not in json.dumps(rep)

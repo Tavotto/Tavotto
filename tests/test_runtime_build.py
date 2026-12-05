@@ -947,7 +947,7 @@ def test_spec_ships_the_rendercore_closure_and_refuses_to_freeze_without_the_fon
             frozen.frozen = saved
 
 
-def _engine_source_datas():
+def _engine_source_datas(*, include_chart=False):
     """Evaluate the actual spec datas loop, never filenames in comments/other lists."""
     path = REPO / "packaging" / "tavotto.spec"
     tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -956,15 +956,45 @@ def _engine_source_datas():
         for node in tree.body
         if isinstance(node, ast.For)
         and isinstance(node.target, ast.Name)
-        and node.target.id == "name"
+        and node.target.id in ({"name", "chart_source"} if include_chart else {"name"})
     ]
-    assert len(loops) == 1, "spec must have one explicit external-interpreter source datas loop"
-    namespace = {"PKG": REPO / "src" / "tavotto", "datas": []}
+    assert len(loops) == (2 if include_chart else 1), (
+        "spec must enumerate the external interpreter sources"
+    )
+    namespace = {"PKG": REPO / "src" / "tavotto", "Path": Path, "datas": []}
     exec(compile(ast.Module(body=loops, type_ignores=[]), str(path), "exec"), namespace)
     datas = namespace["datas"]
-    assert datas and all(destination == "tavotto/engine" for _, destination in datas)
+    # 目的地跟着源路径走：包骨架落在 `tavotto/`，engine 的在 `tavotto/engine`，
+    # 跨包合同（epscontainer / svgcheck）在 `tavotto/rendercore`。
+    assert datas and all(
+        destination in {"tavotto", "tavotto/engine", "tavotto/rendercore"}
+        for _, destination in datas
+    )
     assert all(Path(source).is_file() and Path(source).suffix == ".py" for source, _ in datas)
     return datas
+
+
+def _stage_engine_sources(internal, *, include_chart=False):
+    """Copy the engine sources and the palette data from the spec into an isolated tree."""
+    spec = REPO / "packaging" / "tavotto.spec"
+    tree = ast.parse(spec.read_text(encoding="utf-8"))
+    (assignment,) = [
+        node
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "datas" for target in node.targets)
+    ]
+    namespace = {"PKG": REPO / "src" / "tavotto"}
+    exec(compile(ast.Module(body=[assignment], type_ignores=[]), str(spec), "exec"), namespace)
+    (resource_tree,) = [
+        source for source, destination in namespace["datas"] if destination == "tavotto/resources"
+    ]
+    datas = _engine_source_datas(include_chart=include_chart)
+    datas.append((Path(resource_tree) / "color_palettes.json", "tavotto/resources"))
+    for source, destination in datas:
+        target = internal / destination / Path(source).name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target)
 
 
 def test_spec_ships_every_module_the_worker_imports():
@@ -993,6 +1023,19 @@ def test_spec_ships_every_module_the_worker_imports():
             for node in ast.walk(tree)
             if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module
         }
+        # 绝对包 import 也是边，而且是最容易被漏掉的那种：`worker.py` 的 chart 任务写的是
+        # `from tavotto.engine import chartwire, svgchart`，那两个模块内部又全是绝对 import
+        # （它们不能走平铺私有命名空间）。`node.module` 是 `tavotto.engine`，上面那条规则
+        # 把它当成「engine/ 下没有同名 .py」直接丢掉——chart 整条闭包于是从来没人看护：
+        # 冻结产物里 chart 子进程一起来就 `cannot import name 'chartwire' from
+        # 'tavotto.engine'`（命名空间包），源码模式却一切正常。
+        # 只认**包内**的那条前缀，`matplotlib` / `json` 这类第三方与标准库不在此列。
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                if node.module == "tavotto.engine":
+                    names |= {a.name for a in node.names}
+                elif node.module.startswith("tavotto.engine."):
+                    names.add(node.module.split(".")[-1])
         # 只要**同目录**的平铺模块：worker 把 engine/ 插进 sys.path 之后
         # `import manifest` 找的就是它们；`matplotlib` 这类第三方不在此列
         return {n for n in names if (engine / f"{n}.py").is_file()}
@@ -1081,10 +1124,7 @@ def test_packaged_engine_sources_execute_without_checkout_fallback(
     or the target-platform native libraries (those remain the exe smoke jobs).
     """
     internal = tmp_path / "dist" / "_internal"
-    for source, destination in _engine_source_datas():
-        target = internal / destination / Path(source).name
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+    _stage_engine_sources(internal)
     engine = internal / "tavotto" / "engine"
     if omit:
         assert (engine / omit).is_file(), "mutation must remove a genuinely shipped module"
@@ -1202,6 +1242,107 @@ def test_packaged_engine_sources_execute_without_checkout_fallback(
         assert facts["stems"] == ["Packaged"] and facts["script_error"] is None
         assert facts["tavotto_importable"] is False
         assert facts["owner_thread"] == facts["main_thread"]
+
+
+@pytest.mark.parametrize("omit_source", [None, "engine/chartwire.py", "__init__.py"])
+def test_packaged_fixed_chart_renders_from_spec_sources(
+    tmp_path, _scientific_interpreter, omit_source
+):
+    """chart 子进程是**另一个真解释器**按路径读 spec 的 datas，不是 PYZ。
+
+    `windows-exe-smoke` 抓到过整条闭包没进包：`worker.py` 的 chart 任务写的是
+    `from tavotto.engine import chartwire, svgchart`，那两个模块内部又全是绝对包
+    import（`from tavotto import __version__`、`from tavotto.svgcoord import …`、
+    `from tavotto.rendercore.epscontainer import …`）。漏任何一个的表现都只在冻结
+    产物里出现：`cannot import name 'chartwire' from 'tavotto.engine'
+    (unknown location)`——`(unknown location)` 就是命名空间包，说明连
+    `tavotto/__init__.py` 都没进包。源码模式一切正常，所以只有真起一个外部解释器、
+    真按 datas 铺树才抓得到。
+
+    `omit_source` 是反证侧：删掉 chartwire / 包骨架之后必须真红，且错误里点到它。
+    """
+    from tavotto.engine import chartprofile
+    from test_chart_native import setup_chart
+
+    internal = tmp_path / "_internal"
+    _stage_engine_sources(internal, include_chart=True)
+    engine = internal / "tavotto" / "engine"
+    if omit_source:
+        victim = internal / "tavotto" / omit_source
+        assert victim.is_file(), "mutation must remove a genuinely shipped file"
+        victim.unlink()
+
+    _, model, _, frame = setup_chart()
+    request = {
+        "protocol_version": 1,
+        "request_id": "chart",
+        "cmd": "chart",
+        "payload": {
+            "model": model,
+            "frame": frame,
+            "render_profile": chartprofile.COMPLETE_PROFILE,
+        },
+    }
+    python, dependencies = _scientific_interpreter
+    sandbox = tmp_path / "sandbox"
+    sandbox.mkdir()
+    # `runpy` 跑的是铺好的 worker.py，`sys.argv[0]` 因此与 co_filename 同源；
+    # 断言 `tavotto` 解析到铺出来的那一份，而不是本机装的 / 仓库里的。
+    bootstrap = dedent(
+        f"""\
+        import runpy, sys
+        from pathlib import Path
+        sys.path.extend({dependencies!r})
+        sys.argv = sys.argv[1:]
+        runpy.run_path(sys.argv[0], run_name='__main__')
+        loaded = sys.modules['tavotto']
+        assert Path(loaded.__file__).resolve() == Path({str(internal / "tavotto" / "__init__.py")!r}), loaded.__file__
+        """
+    )
+    result = subprocess.run(
+        [
+            python,
+            "-I",
+            "-S",
+            "-B",
+            "-c",
+            bootstrap,
+            str(engine / "worker.py"),
+            "--task",
+            "chart",
+            "--figures-dir",
+            str(tmp_path),
+            "--out-dir",
+            str(tmp_path / "out"),
+            "--sandbox",
+            str(sandbox),
+        ],
+        input=json.dumps(request) + "\n",
+        cwd=tmp_path,
+        env={**os.environ, "MPLCONFIGDIR": str(tmp_path / "mpl"), "MPLBACKEND": "Agg"},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=180,
+    )
+    if omit_source:
+        # worker 把 import 失败折成一条协议响应（不是进程崩溃），所以判据落在
+        # 「`ok` 为假、且消息点到被删的那个名字」上，与冒烟腿看到的形态一致。
+        expected = {
+            "engine/chartwire.py": "chartwire",
+            "__init__.py": "tavotto",
+        }[omit_source]
+        reply = json.loads(result.stdout)
+        assert reply["ok"] is False, reply
+        message = reply["error"]["message"]
+        assert expected in message, message
+        return
+    assert result.returncode == 0, result.stderr
+    reply = json.loads(result.stdout)
+    assert reply["ok"], reply
+    assert reply["fragment_b64"]
+    assert reply["manifest"]["render_frame"]["edit_basis"] == "source-viewport-pt"
 
 
 def test_spec_ships_every_backend_the_contract_layer_can_select():
@@ -1383,7 +1524,7 @@ def run_release_signing_gate(tmp_path):
             "PATH": os.environ.get("PATH", ""),
             "IS_RELEASE_BUILD": "1",
             "RUNNER_OS": "Windows",
-            "SIGNPATH_ENABLED_VAR": "true",
+            "CERTUM_SIGNING_ENABLED_VAR": "true",
             "TAURI_SIGNING_PRIVATE_KEY": "fixture-updater-key",
             "MACOS_CERTIFICATE": "fixture-certificate",
             "MACOS_SIGN_IDENTITY": "fixture-identity",
@@ -1410,8 +1551,8 @@ def run_release_signing_gate(tmp_path):
 
 @pytest.mark.parametrize("enabled", ["", "false", "TRUE"])
 def test_unsigned_windows_release_is_fail_closed(run_release_signing_gate, enabled):
-    """更新器密钥齐全时也必须因 SignPath 未使能独立失败，不能借 missing 块的 exit。"""
-    result, summary = run_release_signing_gate(SIGNPATH_ENABLED_VAR=enabled)
+    """更新器密钥齐全时也必须因 Certum 签名未使能独立失败，不能借 missing 块的 exit。"""
+    result, summary = run_release_signing_gate(CERTUM_SIGNING_ENABLED_VAR=enabled)
     assert result.returncode != 0, result.stdout + result.stderr
     assert "::error" in result.stdout
     assert "::warning" not in result.stdout
@@ -1425,7 +1566,7 @@ def test_unsigned_windows_release_is_fail_closed(run_release_signing_gate, enabl
 def test_unsigned_waiver_must_name_this_exact_tag(run_release_signing_gate, waiver, tag):
     """豁免只认点名的这一个 tag：空、旧版本号、读不到 RELEASE_TAG 都照样拦停。"""
     result, summary = run_release_signing_gate(
-        SIGNPATH_ENABLED_VAR="", WINDOWS_UNSIGNED_WAIVER_TAG=waiver, RELEASE_TAG=tag
+        CERTUM_SIGNING_ENABLED_VAR="", WINDOWS_UNSIGNED_WAIVER_TAG=waiver, RELEASE_TAG=tag
     )
     assert result.returncode != 0, result.stdout + result.stderr
     assert "已拦停" in summary
@@ -1433,7 +1574,7 @@ def test_unsigned_waiver_must_name_this_exact_tag(run_release_signing_gate, waiv
 
 def test_unsigned_waiver_for_this_tag_passes_with_warning(run_release_signing_gate):
     result, summary = run_release_signing_gate(
-        SIGNPATH_ENABLED_VAR="", WINDOWS_UNSIGNED_WAIVER_TAG="v0.19.0", RELEASE_TAG="v0.19.0"
+        CERTUM_SIGNING_ENABLED_VAR="", WINDOWS_UNSIGNED_WAIVER_TAG="v0.19.0", RELEASE_TAG="v0.19.0"
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "::warning" in result.stdout and "::error" not in result.stdout
@@ -1443,7 +1584,7 @@ def test_unsigned_waiver_for_this_tag_passes_with_warning(run_release_signing_ga
 def test_unsigned_waiver_does_not_relax_updater_key(run_release_signing_gate):
     """豁免只管 Authenticode：缺 minisign 更新包密钥照样失败。"""
     result, _ = run_release_signing_gate(
-        SIGNPATH_ENABLED_VAR="",
+        CERTUM_SIGNING_ENABLED_VAR="",
         WINDOWS_UNSIGNED_WAIVER_TAG="v0.19.0",
         RELEASE_TAG="v0.19.0",
         TAURI_SIGNING_PRIVATE_KEY="",
@@ -1457,7 +1598,7 @@ def test_non_release_signing_gate_allows_unsigned_trials(run_release_signing_gat
     result, summary = run_release_signing_gate(
         IS_RELEASE_BUILD="0",
         RUNNER_OS=platform,
-        SIGNPATH_ENABLED_VAR="",
+        CERTUM_SIGNING_ENABLED_VAR="",
         TAURI_SIGNING_PRIVATE_KEY="",
         MACOS_CERTIFICATE="",
         MACOS_SIGN_IDENTITY="",
@@ -1470,9 +1611,9 @@ def test_non_release_signing_gate_allows_unsigned_trials(run_release_signing_gat
 
 @pytest.mark.parametrize("platform", ["Windows", "macOS"])
 def test_release_signing_gate_accepts_complete_credentials(run_release_signing_gate, platform):
-    # macOS 不依赖 SignPath；Windows 的 true 只表示凭据门通过，最终签名仍另验。
+    # macOS 不依赖 Certum；Windows 的 true 只表示凭据门通过，最终签名仍另验。
     result, _ = run_release_signing_gate(
-        RUNNER_OS=platform, SIGNPATH_ENABLED_VAR="true" if platform == "Windows" else ""
+        RUNNER_OS=platform, CERTUM_SIGNING_ENABLED_VAR="true" if platform == "Windows" else ""
     )
     assert result.returncode == 0, result.stdout + result.stderr
 
@@ -1504,7 +1645,7 @@ def test_late_unsigned_windows_gate_only_blocks_releases():
     step = matches[0]
     condition = re.search(r"(?m)^        if: (.+)$", step)
     assert condition and condition.group(1) == (
-        "runner.os == 'Windows' && vars.SIGNPATH_ENABLED != 'true' && env.IS_RELEASE_BUILD == '1'"
+        "runner.os == 'Windows' && vars.CERTUM_SIGNING_ENABLED != 'true' && env.IS_RELEASE_BUILD == '1'"
         " && vars.WINDOWS_UNSIGNED_WAIVER_TAG != env.RELEASE_TAG"
     )
     assert re.search(r"(?m)^        shell: pwsh$", step)

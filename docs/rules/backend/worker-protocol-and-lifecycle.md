@@ -63,6 +63,17 @@ order: 60
 - **export 的两个可选「保留文字」字段（ADR 0144，加字段协议）**：`svg_fonttype`（`"none"`，仅 `format=svg`）与 `svg_text_path`
   （要带 `svg_path`、不与 `snapshot_only` 同用；应答多 `svg_text` / `svg_text_error`）。只给成品用，path 基准字节与 #1185 等价证人不动；
   旧 worker 静默忽略，父进程只对签名里有这两个参数的 worker 带上，回退为 path 版。看护 `tests/test_worker_svg_pair.py`、`tests/test_export_svg.py`。
+- **export 的 `data_points`（ADR 0208 §二，加字段协议，2026-11-24）**：`[{axes: gid, x, y}]`（数或串，至多
+  `wireproto.MAX_DATA_POINTS` = 256 个；不与 `snapshot_only`、`svg_path` / `svg_text_path` 同用——配对 SVG 的单次绘制与测量钩子叠用没验证过），回包多 `data_points` 与 `draw_manifest`（**这次导出绘制**
+  量出的 manifest，锚点的元素框也取它）。逐点 `{status: "ok", xy: [x, y], in_view}`（图幅分数、top-origin）或
+  `{status: "unresolvable", reason: not_axes | units | out_of_domain | not_finite}`。换算**只用那根轴自己的 `transData`**
+  （`manifest.measure_data_points`，与 `capture_preview_manifest` 同一个渲染器与 `in_frame`），不在外面按 `xlim / xscale`
+  重算；对数 / logit 轴先判定义域。**挂在导出上、不挂在预览上**：tight / constrained 布局下 PNG 预览与 PDF 成品的坐标轴差
+  0.08–0.33 mm（2026-11-24 实测），对齐的真值是成品。状态中立与 export 相同；旧 worker 不认识这个字段、回包没有这个键，
+  调用方据此判「换算不了」。Python 池、workerd、native 三处 `export(..., data_points=)` 只在传了时带上（不传逐字节不变），
+  workerd 原样透传、不改 Rust。看护 `tests/test_export_data_points.py`（`draw_manifest` 对角 + 导出 PDF 栅格化后的红点像素，
+  三种布局 × 有无图幅）、`tests/test_export_data_points_planes.py`（两条控制面真往返 + native 帧）、`tests/test_export_data_points_truth.py`
+  （真池子：换算点 = 导出 PDF 里实画的点；这次导出 = 脚本自己存的磁盘原件——没改动的子图合成时用它；重复导出稳定；带改动时同样成立）。
 - **export / preview_png 都是状态中立的一次性动作**：应用自己那组 patches 出图后
   必须把 `state.applied` 还原回去（还原那次的 warnings 丢弃）。不还原的话历史版本
   恢复与画布导出（每个面板各带一套 overrides）会把别人的状态留在常驻 figure 上，
@@ -100,6 +111,9 @@ order: 60
   排在后面的老引用请求认出它，一个字节不写，回 `session_dead` + `extra["evicted"]`（不解释退出码），
   `app._engine_attempt` 只对这一种重新取会话重试一次。用户取消（`force_kill`）/ 超时 / 看门狗 / 失效重建 / 切项目 / 整体关停
   都不置、不重试——重试会把用户刚停掉的脚本又跑起来；真崩溃同样不重试。看护 `tests/test_pool_lru_lease.py`。
+  **忙的会话同样不收**：租约在第一条请求开始就清零，之后 build 跑几秒、build → override 两条请求之间会话都是「最久未用」候选——
+  4 张图同时冷启动、上限 3 时被收掉的恰是正在 build 的那条，重取又淘汰别的，重试用完用户就见到报错。`pool.hold(worker)`
+  计数（`request` / workerd `_call` 与 `app._engine_attempt` 整次尝试都握着），`_is_leased` 一并看它；忙时上限是软的，忙完下次取会话再收。
 - **管道 EOF 先问死因，再说话（#435）**。EOF 之后两条控制面都先给子进程
   `EXIT_GRACE`（1.5 秒，Python 与 Rust 同一个数——两侧各自钉在 `tests/golden/exit_grace_ms.txt`，
   不拿正则扫对方的源码，没有解析器就分不清注释 / 字符串 / 原始字符串）自己退出，拿到退出状态才 kill
@@ -147,7 +161,7 @@ order: 60
   子进程 / C 层读是 `unobserved` 盲区，规矩与以前完全一样；覆盖层事件造成的 `FileNotFoundError` 是脚本真实会遇到的，`explains` 不认。
   **覆盖层模拟不了的一律交回原来的守卫**（跳过并记账，行为一字不差）：项目里已有目录的 `rmdir/rmtree/改名/移走`、项目里的符号链接（删 / 改名 / 移走）、
   哪里都没有的源（删除 / 改名一个不存在的路径）、`shutil.move` 进目录 / 带自定义参数。**不改的既有契约**：`open('w')` 改写已有文件不拦（只有覆盖层里**已有状态**的路径
-  才继续走覆盖层，免得读回更早的那份）；`mkdir` / `copy*` / `write_bytes` / 指向项目外的符号链接原样；3.10 的 `pathlib._NormalAccessor` 不改道（`Path.rename|replace` 在 3.10 仍是今天的行为）。
+  才继续走覆盖层，免得读回更早的那份）——**唯一例外**（ADR 0127 修订 2026-11-28）：写打开项目里已有的普通文件被 `PermissionError` 拒绝（别的程序占着 / 只读）且父文件夹可写时，这一笔改写进覆盖层、脚本照常跑完，build 带 `locked_writes`（项目相对路径，只给本机界面的胶囊，不进回执 / 遥测 / 诊断 / 日志、不进账本），其余形状原样抛（看护 `tests/test_worker_locked_write.py`）；`mkdir` / `copy*` / `write_bytes` / 指向项目外的符号链接原样；3.10 的 `pathlib._NormalAccessor` 不改道（`Path.rename|replace` 在 3.10 仍是今天的行为）。
   不区分大小写的卷上键与暂存路径折成小写。看护 `tests/test_worker_overlay.py`（真 worker，逐字节核项目前后）。
 
   material 非空时 build 以该 code 结束——脚本跑到末尾、`except Exception` 吞掉了异常、或因读不到而崩
@@ -330,3 +344,12 @@ safe 回执的私有 instance 含实际 execution ID，透明重开不靠未变�
   输出用例含 `os.write(1)` 和不 capture 的子进程。为什么：三份用户反馈各撞一处，夹具都比真实脚本规整。
   `StdoutTail` 没有 `reconfigure` / `buffer`，第一行就调它的脚本一张图也出不来（#1541）；`import_module(stem)` 把
   `4-51.名称` 的点号当包分隔符（#1590）；`redirect_stdout` 只换 Python 层，子进程打一行字就进协议管道（#1643）。看护：只靠人记。
+- **起后台线程或线程池的地方配好收尾，用例与夹具在 reset / teardown 里 join（错题本 L-064 升级，2026-12-01）。** 自建
+  `ThreadPoolExecutor` 或线程，在同一处写好收尾：先让在飞的任务停得下来（事件或时限），再 `shutdown(cancel_futures=True)` 或 join 等它退出；
+  `shutdown(wait=False)` 只是不再接活，在飞的任务照样让非 daemon 线程活到解释器退出；确实要限时放弃的才标 daemon；
+  替换、包装 close 时把原来的也调上；夹具开头先停掉进程级后台线程。新增后台线程的 PR 本机整文件跑一次并看进程退出码，不只看摘要。
+  为什么：线程在 fixture teardown 与 monkeypatch 撤销后才投递，调用到真函数，空闲机器量不到、CI 每个 session 漏一条（2026-09-20，#440）；
+  2026-11-27 前面用例留下的 AI 心跳线程按全局路径建库，Windows 合并组红（#2319）；2026-11-28 量子图的线程池从不 shutdown，后来又把 close
+  换成只收新资源的那个，会话收尾门禁抓到非 daemon 线程后 `os._exit(1)`——摘要全绿、退出码 1，一天内把至少五个 PR 踢出合并队列；
+  第一次修复只补了 close、漏收的路径还在，第二次改成 daemon 线程加时限才止住（#2344、#2350、#2389）。
+  看护：`tests/test_thread_leak_gate.py`（会话收尾的非 daemon 线程门禁；Windows 后端分片只在合并组跑，所以它可能到合并组才响）。

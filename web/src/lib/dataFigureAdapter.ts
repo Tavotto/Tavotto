@@ -6,7 +6,7 @@
  * `pending`（骨架，`<img>` 在取）→ `ready`（到了，淡入）/ `failed`（这张静默去掉，推荐标记挪给剩下的第一张）。
  * 响应还说清这次用了什么：列角色（`roles`，含下拉的 `options`）、表头行（`header_row`）、非数字格（`mixed_cells`）——界面只认这里的形状。
  */
-import { aiDataThumbnailUrl, type AiDataProposeItem, type AiDataProposeResponse } from '@/lib/api'
+import { aiDataThumbnailUrl, type AiDataGroupLevels, type AiDataProposeItem, type AiDataProposeResponse } from '@/lib/api'
 
 export type ThumbState = 'pending' | 'ready' | 'failed'
 
@@ -23,6 +23,17 @@ export interface Candidate extends AiDataProposeItem {
 export function candidateIdentity(c: Pick<AiDataProposeItem, 'title_code' | 'variant'>): string {
   const v = c.variant
   return JSON.stringify([c.title_code, v?.kind ?? null, v?.kind === 'split' ? v.column : null])
+}
+
+/**
+ * 两张候选**画的是不是同一张图**：同一画法身份之外，配方（族 / 横纵轴 / 分组 / 分面 / 个体 / 各层）与误差线（种类、来源、用哪几列）也逐项相同。
+ * 会话过期 / 数据变了、刷新候选后静默接着画只许在这一条成立时：身份相同但列或分组换了（数据变了以后规则改选了别的列、
+ * 合画成对的一边被剔除后另一边落到同一个身份上）就是另一张图，要回到候选让用户看过新的再点。只比数据之外的配方，
+ * 数值跟着数据变本来就是脚本的事（脚本每次都现读数据）。
+ */
+export function sameDrawing(a: AiDataProposeItem, b: AiDataProposeItem): boolean {
+  const of = (c: AiDataProposeItem) => JSON.stringify([candidateIdentity(c), c.values, c.error ?? null, c.error_source ?? null, c.error_column ?? null, c.error_columns ?? null])
+  return of(a) === of(b)
 }
 
 /** 响应里的候选 → 界面用的候选（地址钉在发起那一刻的项目上；就绪状态在 store 里按张记） */
@@ -61,6 +72,15 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
   }
 }
 
+/** 响应的 `group_levels`（分组水平很多时的子集 / 被拒说明）；形状不对当没有（前端只翻译，不猜） */
+export function groupLevelsFromResponse(res: AiDataProposeResponse): AiDataGroupLevels | null {
+  if (res.kind === 'ask') return null
+  const g = res.group_levels
+  if (!g || typeof g.column !== 'string' || !g.basis || typeof g.basis.code !== 'string') return null
+  if (g.status === 'subset') return Array.isArray(g.levels) && Array.isArray(g.keep) && g.levels.length > 0 ? g : null
+  return g.status === 'rejected' ? g : null
+}
+
 /** 数值列里夹着文字的列（默认不画那几行）；没有 = 空数组 */
 export interface MixedColumn {
   column: string
@@ -94,4 +114,14 @@ export function sourcesFromResponse(res: AiDataProposeResponse): GroupSource[] |
 /** 表头后紧跟的单位行（`header_row + 1` 那一行）已被后端切掉：数据条里把它显示成次要文字色、不参与数据行；字段缺失按 false */
 export function unitsRowFromResponse(res: AiDataProposeResponse): boolean {
   return res.kind === 'ask' ? false : res.units_row === true
+}
+
+/**
+ * 主图此刻预览的那一张：`previewKey`（画法身份）对得上、且图已到的那张；对不上（还没选过 / 重新出候选后这个画法没了 / 图没到）= 第一张。
+ * 取不到图的（`failed`）不在候选里。没有候选 = null。
+ */
+export function previewOf(candidates: Candidate[], thumbs: Record<string, ThumbState>, previewKey: string | null): Candidate | null {
+  const visible = candidates.filter((c) => thumbs[c.id] !== 'failed')
+  const hit = previewKey ? visible.find((c) => candidateIdentity(c) === previewKey && thumbs[c.id] === 'ready') : undefined
+  return hit ?? visible[0] ?? null
 }

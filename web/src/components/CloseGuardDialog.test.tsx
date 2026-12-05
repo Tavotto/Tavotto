@@ -15,6 +15,9 @@ vi.mock('@/lib/desktop', () => ({
   armDesktopCloseGuard: vi.fn(async () => {}),
   resolveDesktopCloseRequest: vi.fn(async () => {}),
 }))
+vi.mock('@/lib/quitGuard', () => ({
+  installDesktopQuitGuard: vi.fn(() => () => {}),
+}))
 vi.mock('@/lib/closeGuard', () => ({
   beginCloseRequest: vi.fn(async () => true),
   answerCloseRequest: vi.fn(async () => 'cancelled'),

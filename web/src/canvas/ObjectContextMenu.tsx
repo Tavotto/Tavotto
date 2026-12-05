@@ -1,5 +1,7 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
+
+import { useChartBindStore } from '@/store/chartBindStore'
 import {
   ArrowDownToLine,
   ArrowLeftRight,
@@ -23,6 +25,7 @@ import {
   RefreshCw,
   RotateCcw,
   Shapes,
+  PathText,
   Spline,
   SlidersHorizontal,
   Trash2,
@@ -93,6 +96,10 @@ import { openArrangeInInspector } from './context-bar/openArrange'
 import { canConvertToPath } from '@/lib/convertToPath'
 import { PATH_COMMANDS } from '@/store/pathActions'
 import { blockedReason, PATHFINDER_COMMANDS } from '@/store/pathfinderActions'
+import { canExplodeSvg, explodeSvgPanel } from '@/store/svgImportActions'
+import { addPathTextToSelection, pathTextTarget } from '@/store/pathTextActions'
+import { canOutlineText, outlineSelectedText } from '@/store/textOutlineActions'
+import { canCopyAsSvg, copySelectionAsSvg } from '@/store/svgCopyActions'
 import { canMakeClipMask, canReleaseClipMask, makeClipMask, releaseClipMask } from '@/store/groupActions'
 import { PATHFINDER_COMMAND_ICONS } from '@/components/pathfinderCommandIcons'
 import { loadVecops } from '@/lib/vecops/kernel'
@@ -100,6 +107,7 @@ import { PATH_COMMAND_ICONS } from '@/components/pathCommandIcons'
 import type { CanvasObject, PanelObject } from '@/types/document'
 import { objectLabel, panelRotation } from '@/types/document'
 import { isAdoptedPanel } from '@/lib/artifactValidation'
+import { useCanEditPanel } from '@/lib/panelEditability'
 
 /**
  * 画布对象的右键菜单（Prompt 18）。
@@ -148,11 +156,12 @@ export function ObjectContextMenu({
   at: { x: number; y: number }
   close: () => void
 }) {
-  useTranslation('workspace')
+  const { t } = useTranslation('workspace')
   useTranslation('inspector')
   const objects = useDocumentStore((s) => s.doc.objects)
   const ids = useSelectionStore((s) => s.ids)
   const obj = objects.find((o) => o.id === id)
+  const editable = useCanEditPanel(obj?.type === 'panel' ? obj : null)
   // 顺序 = 选择顺序（末位主选），与浮动栏 / OverlaySvg 同一份判据
   const selected = ids
     .map((sid) => objects.find((o) => o.id === sid))
@@ -168,10 +177,10 @@ export function ObjectContextMenu({
     : multi
       ? 'multi'
       : obj.type === 'panel'
-        ? obj.script
+        ? editable
           ? 'panel'
           : 'panel-layout-only'
-        : obj.type === 'text'
+        : obj.type === 'text' || obj.type === 'pathText'
           ? 'text'
           : 'mark'
   // 菜单真的打开了（组件挂上 = 用户右键成功落在一个对象上）才发一声本地信号。
@@ -218,6 +227,23 @@ export function ObjectContextMenu({
 
       {kind === 'panel' && <EditablePanelItems panel={obj as PanelObject} run={run} runAsync={runAsync} />}
       {kind === 'panel-layout-only' && <LayoutOnlyPanelItems panel={obj as PanelObject} run={run} />}
+      {/* 静态 SVG 图拆成可编辑对象（ADR 0189）：判据只有 `canExplodeSvg`，与命令面板同一个 */}
+      {!multi && canExplodeSvg(obj) && (
+        <MenuItem icon={Spline} data-quick-item="explode-svg" onSelect={runAsync(() => explodeSvgPanel(obj.id))}>
+          {translate('palette.commands.explode-svg.label', { ns: 'dialogs' })}
+        </MenuItem>
+      )}
+      {(obj as PanelObject).fileKind === 'svg' && (
+        <MenuItem
+          icon={Pencil}
+          data-quick-item="bind-chart"
+          onSelect={run(() =>
+            useChartBindStore.getState().openFor(obj as PanelObject),
+          )}
+        >
+          {t('workspace:chartBind.menu')}
+        </MenuItem>
+      )}
       {kind === 'text' && (
         <MenuItem
           icon={Pencil}
@@ -227,10 +253,22 @@ export function ObjectContextMenu({
           {qe('editText')}
         </MenuItem>
       )}
+      {/* 文字转轮廓（ADR 0189）：判据 `canOutlineText`（选区里有可转的文字），多选全是文字时也给 */}
+      {(kind === 'text' || (multi && selected.every((o) => o.type === 'text' || o.type === 'pathText'))) && canOutlineText() && (
+        <MenuItem icon={Spline} shortcut={keyOf('outlineText')} data-quick-item="outline-text" onSelect={runAsync(outlineSelectedText)}>
+          {translate('palette.commands.outline-text.label', { ns: 'dialogs' })}
+        </MenuItem>
+      )}
       {kind === 'multi' && <MultiItems selected={selected} run={run} />}
 
       {kind === 'mark' && <ChangeKindSub objs={[obj]} run={run} />}
       {kind === 'mark' && <ConvertToPathItem objs={[obj]} run={run} />}
+      {/* 路径文字（ADR 0190）：选中一条能放字的路径 / 形状 / 箭头 */}
+      {kind === 'mark' && pathTextTarget() && (
+        <MenuItem icon={PathText} data-quick-item="add-path-text" onSelect={run(() => void addPathTextToSelection())}>
+          {qe('addPathText')}
+        </MenuItem>
+      )}
       {kind === 'mark' && <PathCommandItems run={run} />}
       {kind === 'mark' && <PathfinderSub run={run} />}
 
@@ -262,9 +300,9 @@ function EditablePanelItems({
       <MenuItem icon={Pencil} data-quick-item="edit-elements" onSelect={run(() => enterElementEdit(panel.id))}>
         {qe('editElements')}
       </MenuItem>
-      <MenuItem icon={RefreshCw} data-quick-item="rebuild" onSelect={runAsync(() => rebuildPanel(panel.id))}>
+      {panel.script && <MenuItem icon={RefreshCw} data-quick-item="rebuild" onSelect={runAsync(() => rebuildPanel(panel.id))}>
         {qe('rebuild')}
-      </MenuItem>
+      </MenuItem>}
       <CropItem panelId={panel.id} rotated={rotated} run={run} />
       <FitItem panelId={panel.id} run={run} />
       {(edits > 0 || isAdoptedPanel(panel)) && (
@@ -630,6 +668,12 @@ function CommonTail({
       >
         {qe('copy')}
       </MenuItem>
+      {/* 复制为 SVG（ADR 0189）：判据 `canCopyAsSvg`（没有图），与命令面板同一个 */}
+      {canCopyAsSvg() && (
+        <MenuItem icon={Clipboard} data-quick-item="copy-as-svg" onSelect={runAsync(copySelectionAsSvg)}>
+          {translate('palette.commands.copy-as-svg.label', { ns: 'dialogs' })}
+        </MenuItem>
+      )}
       {canPasteFromMenu() && (
         <MenuItem
           icon={ClipboardPaste}

@@ -49,6 +49,40 @@ from tavotto.engine import (
 )
 
 
+def test_chart_package_publishes_after_transient_windows_directory_not_empty(tmp_path, monkeypatch):
+    from tempfile import TemporaryDirectory
+
+    from tavotto.engine import chartpackage, packagebudget
+    from test_chart_document_assets import document, freeze
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "app-data"))
+    storage = tmp_path / "project"
+    doc = document(freeze(storage))
+    destination = tmp_path / "visible.tavotto"
+    original_cleanup = TemporaryDirectory.cleanup
+    attempts = []
+
+    def delayed_remove(directory):
+        if Path(directory.name).name.startswith("chart-package-"):
+            attempts.append(directory.name)
+            if len(attempts) == 1:
+                exc = OSError("directory not empty")
+                exc.winerror = 145
+                raise exc
+        original_cleanup(directory)
+
+    monkeypatch.setattr(TemporaryDirectory, "cleanup", delayed_remove)
+    budget = packagebudget.input_budget()
+    chartpackage.write_chart_package(destination, doc, storage, budget=budget)
+
+    assert len(attempts) == 2
+    assert attempts[0] == attempts[1]
+    assert not Path(attempts[0]).exists()
+    assert destination.is_file()
+    with chartpackage.inspect_chart_package(destination.read_bytes(), budget=budget) as prepared:
+        assert prepared.document == doc
+
+
 def test_windows_file_drop_reads_the_string_message_without_json_double_encoding():
     """0.21.0 拖 .py 仍弹选择器：发送端必须能经过 wry 的字符串消息读取。
 
@@ -1676,6 +1710,72 @@ def test_a_replace_that_never_succeeds_still_fails_loudly(tmp_path, monkeypatch)
         renderhost.shutdown_shared()
 
 
+# ---------------- 会话记录正被恢复列表读着 ----------------
+
+
+@pytest.mark.parametrize("release_reader", [True, False], ids=["released", "still-open"])
+@pytest.mark.parametrize(
+    "native",
+    [
+        False,
+        pytest.param(
+            True, marks=pytest.mark.skipif(os.name != "nt", reason="Windows file sharing")
+        ),
+    ],
+    ids=["simulated", "native"],
+)
+def test_session_save_with_open_reader(client, tmp_path, monkeypatch, native, release_reader):
+    from tavotto.engine import layoutsession
+
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(m, "AUTOSAVE_DIR", tmp_path / "layouts" / "_autosave")
+    route = "/api/layout-session/last"
+    assert client.put(route, json={"doc_id": "d_old", "name": "old"}).status_code == 200
+    state = layoutsession.state_path()
+    before = state.read_bytes()
+    backup_before = layoutsession.backup_path().read_bytes()
+    real_replace = os.replace
+    denied = []
+
+    with state.open("rb") as reader:
+
+        def replace(src, dst):
+            if Path(dst) != state:
+                return real_replace(src, dst)
+            try:
+                if not native and not reader.closed:
+                    exc = PermissionError(errno.EACCES, "open reader denies replacement")
+                    exc.winerror = 32
+                    raise exc
+                return real_replace(src, dst)
+            except PermissionError as exc:
+                assert exc.winerror in (5, 32, 33)
+                assert state.read_bytes() == before
+                denied.append(src)
+                if release_reader:
+                    reader.close()
+                raise
+
+        monkeypatch.setattr(os, "replace", replace)
+        response = client.put(route, json={"doc_id": "d_new", "name": "new"})
+
+    assert denied, "replacement must meet the held read handle"
+    view = client.get("/api/layout-session").get_json()
+    if release_reader:
+        assert response.status_code == 200, response.get_json()
+        assert len(denied) == 1
+        assert view["pending"]["doc_id"] == "d_new"
+        assert layoutsession.backup_path().read_bytes() == state.read_bytes()
+    else:
+        assert response.status_code == 503, response.get_json()
+        assert response.get_json()["code"] == "session_unavailable"
+        assert len(denied) > 1
+        assert view["pending"]["doc_id"] == "d_old"
+        assert state.read_bytes() == before
+        assert layoutsession.backup_path().read_bytes() == backup_before
+    assert not list(state.parent.glob("*.tmp"))
+
+
 # ---------------- 项目切换时 config.json 正被普通读句柄占着 ----------------
 
 
@@ -3044,6 +3144,20 @@ def test_index_busts_the_poisoned_asset_cache(client, tmp_path, monkeypatch):
     assert r.headers.get("Cache-Control") == "no-cache"
 
 
+def test_index_for_the_onboarding_stage_does_not_clear_the_cache(client, tmp_path, monkeypatch):
+    """新手引导的舞台（`/?stage=1`，ADR 0229 §2）是外层已经开着的页面嵌进来的同一份 index：它不发 Clear-Site-Data，
+    否则每开一次舞台就把外层与舞台的资产缓存一起清掉。只认 `stage=1`；别的查询串照旧清。"""
+    (tmp_path / "index.html").write_text("<!doctype html>", encoding="utf-8")
+    monkeypatch.setattr(m, "WEB_DIST", tmp_path)
+
+    r = client.get("/?stage=1")
+    assert r.status_code == 200
+    assert "Clear-Site-Data" not in r.headers
+    assert r.headers.get("Cache-Control") == "no-cache"
+    for q in ("/?stage=0", "/?stage=true", "/?pj=abc"):
+        assert client.get(q).headers.get("Clear-Site-Data") == '"cache"', q
+
+
 # ---------------- 一次性 replay worker：kill 之后没 reap，目录就删不掉 --------
 # run 32937999297（merge_group / windows-latest / 3.13）：Windows 全量 pytest
 # 里四条写回用例集体炸在 `_replay-…-fig_cbar.py` 上——那是**上一个测试文件**
@@ -4021,26 +4135,25 @@ _WEB_SRC = Path(__file__).resolve().parents[1] / "web" / "src"
 
 
 def test_desktop_window_picker_test_leaves_the_tutorial_welcome_first():
-    """全新配置目录的第一屏是新手教程欢迎页（`NativeTutorial`：`aria-modal` 的整屏 fixed 层，
-    底下的主页 inert 且被盖住），用户必须先点「打开工作区」才点得到主页的「导入我的脚本」。
-    真窗口用例若直接点主页按钮就是 `element click intercepted`——点不到不是用例的毛病，
+    """全新配置目录的第一屏是新手引导（`StoryHost`：`aria-modal` 的整屏 fixed 层，底下的主页 inert
+    且被盖住；ADR 0229 起替换三步教程的欢迎页），用户必须先点「跳过，直接进入工作台」才点得到主页的
+    「导入我的脚本」。真窗口用例若直接点主页按钮就是 `element click intercepted`——点不到不是用例的毛病，
     是用户也点不到，所以用例要走用户走的那条路。"""
-    exit_selector = "data-tutorial-open-workspace"
-    welcome = (_WEB_SRC / "components" / "onboarding" / "TutorialWelcome.tsx").read_text(
+    exit_selector = "data-story-leave"
+    story = (_WEB_SRC / "components" / "onboarding" / "story" / "StoryOnboarding.tsx").read_text(
         encoding="utf-8"
     )
-    shell = (_WEB_SRC / "components" / "onboarding" / "NativeTutorial.tsx").read_text(
-        encoding="utf-8"
-    )
-    assert exit_selector in welcome, "欢迎页的出口选择器改了：真窗口用例要跟着改"
+    shell = (_WEB_SRC / "components" / "onboarding" / "StoryHost.tsx").read_text(encoding="utf-8")
+    assert exit_selector in story, "引导的出口选择器改了：真窗口用例要跟着改"
     assert 'aria-modal="true"' in shell and "fixed inset-0" in shell, (
-        "教程层不再整屏盖住主页：这条前提（以及用例里先离开欢迎页）可以重新评估"
+        "引导层不再整屏盖住主页：这条前提（以及用例里先离开引导）可以重新评估"
     )
-    picker = (_DESKTOP_WINDOW_TESTS / "test_file_picker.py").read_text(encoding="utf-8")
-    click_home = picker.index("d.click(d.find(IMPORT_BUTTON[variant]))")
-    assert exit_selector in picker[:click_home], (
-        "test_file_picker 在点主页按钮之前没有先离开教程欢迎页（全新配置目录的第一屏）"
-    )
+    for name in ("test_file_picker.py", "test_home_drop.py"):
+        src = (_DESKTOP_WINDOW_TESTS / name).read_text(encoding="utf-8")
+        first_click = src.index("d.click(d.find(")
+        assert src.startswith(f'd.click(d.find("[{exit_selector}]"))', first_click), (
+            f"{name} 的第一次点击不是离开新手引导（全新配置目录的第一屏），点不到底下的主页"
+        )
 
 
 def test_desktop_window_paste_test_compares_sizes_within_one_view():
@@ -4484,3 +4597,291 @@ def test_environment_diagnostics_recovers_after_windows_reader_closes(tmp_path, 
     finally:
         thread.join(timeout=5)
         envdiag._cache.pop(key, None)
+
+
+# --------------------------------------------------------------------------- 修改方案的脚本修改：换行风格（ADR 0206 PR 6）
+# Windows 上 Agent / CLI 以文本模式写回脚本（`write_text`）会把整份 LF 写成 CRLF（或相反）：方案里的 diff 变成整份、
+# 应用后用户脚本的换行风格被悄悄改掉。候选字节进方案前归一到原脚本的风格；原文混用时不动。POSIX 上同样可跑（用字节构造）。
+@pytest.mark.parametrize(
+    "base, new, want",
+    [
+        (b"a\nb\nc\n", b"a\r\nB\r\nc\r\n", b"a\nB\nc\n"),  # 原文 LF、候选 CRLF → 去成 LF
+        (b"a\r\nb\r\nc\r\n", b"a\nB\nc\n", b"a\r\nB\r\nc\r\n"),  # 原文 CRLF、候选 LF → 补成 CRLF
+        (b"a\r\nb\r\n", b"a\r\nB\r\n", b"a\r\nB\r\n"),  # 已经一致：不重复补 \r
+        (b"a\r\nb\nc\n", b"a\nB\r\nc\n", b"a\nB\r\nc\n"),  # 原文混用：不动
+        (b"no newline", b"x\r\ny\n", b"x\r\ny\n"),  # 原文没有换行：不动
+        (b"a\nb\n", b"a\rb\r\n", b"a\rb\n"),  # 孤立的 CR 原样保留
+    ],
+)
+def test_script_plan_candidate_newlines_follow_the_original_script(base, new, want):
+    from tavotto.engine import changeplan
+
+    assert changeplan.match_newlines(base, new) == want
+
+
+@pytest.mark.parametrize("base_eol, agent_eol", [(b"\n", b"\r\n"), (b"\r\n", b"\n")])
+def test_script_plan_diff_counts_only_real_changes_when_the_agent_rewrites_newlines(
+    base_eol, agent_eol
+):
+    from tavotto.engine import changeplan
+
+    lines = [b"import x", b"ax.set_title('old')", b"ax.plot(1)", b"print(1)"]
+    base = base_eol.join(lines) + base_eol
+    edited = [lines[0], b"ax.set_title('new')", *lines[2:]]
+    agent = agent_eol.join(edited) + agent_eol  # 文本模式写回后的样子：整份换了换行
+    assert changeplan.script_diff("fig.py", base, agent)[1:] != (1, 1), (
+        "不归一时 diff 是整份（这条是对照）"
+    )
+    fixed = changeplan.match_newlines(base, agent)
+    _diff, added, removed = changeplan.script_diff("fig.py", base, fixed)
+    assert (added, removed) == (1, 1)
+    assert fixed.count(base_eol) == len(lines) and (base_eol == b"\r\n" or b"\r" not in fixed)
+
+
+# --- inspect_environment：探测代码不许起子进程（Lab：platform.release() 在 Windows 上会 `cmd /c ver`，被试跑守卫拦出附注、JSON 读不回）
+#: 只读解释器自身、不经 `uname()` / `win32_ver()` 的 `platform` 函数（Windows 分支内外都可用）
+_PLATFORM_NO_UNAME = frozenset({"python_version", "python_implementation", "python_version_tuple"})
+
+
+def _platform_calls(nodes) -> set[str]:
+    """一组 AST 节点里所有 `platform.<名字>(...)` 调用的名字（按结构认调用，不按源码子串）。"""
+    return {
+        n.func.attr
+        for node in nodes
+        for n in ast.walk(node)
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Attribute)
+        and isinstance(n.func.value, ast.Name)
+        and n.func.value.id == "platform"
+    }
+
+
+def _is_win32_test(test) -> bool:
+    """`sys.platform == "win32"`（正面形式）。"""
+    return (
+        isinstance(test, ast.Compare)
+        and isinstance(test.left, ast.Attribute)
+        and isinstance(test.left.value, ast.Name)
+        and test.left.value.id == "sys"
+        and test.left.attr == "platform"
+        and len(test.ops) == 1
+        and isinstance(test.ops[0], ast.Eq)
+        and isinstance(test.comparators[0], ast.Constant)
+        and test.comparators[0].value == "win32"
+    )
+
+
+def test_inspect_environment_probe_never_goes_through_platform_uname_on_windows():
+    """按 AST 判（#2428 Codex）：Windows 分支里一个经 `uname()` 的 `platform.*` 调用都没有（`machine()` 也不行），
+    且只有 Windows 分支之外（`else`）才调 `platform.system / release / machine`。"""
+    from tavotto.engine.fixtools import observe
+
+    tree = ast.parse(observe._INSPECT_SRC)
+    branches = [n for n in ast.walk(tree) if isinstance(n, ast.If) and _is_win32_test(n.test)]
+    assert len(branches) == 1, '探测代码里应恰有一个 `if sys.platform == "win32":` 分支'
+    win = branches[0]
+    assert _platform_calls(win.body) <= _PLATFORM_NO_UNAME, _platform_calls(win.body)
+    assert any(
+        isinstance(n, ast.Attribute) and n.attr == "getwindowsversion"
+        for b in win.body
+        for n in ast.walk(b)
+    )
+    # 分支之外（模块顶层的其余语句）也只许用不经 uname 的那几个
+    rest = [stmt for stmt in tree.body if stmt is not win]
+    assert _platform_calls(rest) <= _PLATFORM_NO_UNAME, _platform_calls(rest)
+    # 非 Windows 的展示保持原样
+    assert {"system", "release", "machine"} <= _platform_calls(win.orelse)
+
+
+def test_inspect_environment_answer_is_one_clean_json_document_without_guard_notes(tmp_path):
+    from tavotto.engine.fixtools import REGISTRY, FixContext, run_tool
+
+    ctx = FixContext.for_fix_session(
+        "s1", tmp_path, home=tmp_path, case_insensitive=False, environments={"e": sys.executable}
+    )
+    r = run_tool(REGISTRY["inspect_environment"], ctx, {"env": "e"}, None)
+    assert not r.is_error
+    info = json.loads(
+        r.content
+    )  # 整份内容就是一个 JSON 文档：后面不许多出 blocked_spawns / blocked_writes 附注
+    assert info["platform"] and info["os_sandbox"]
+
+
+@pytest.mark.skipif(
+    os.name != "nt", reason="真实的 Windows 系统文案（FormatMessageW）与真实的扩展加载器"
+)
+def test_os_policy_block_texts_are_real_and_the_loader_shape_matches(tmp_path, monkeypatch, capsys):
+    """TVD-4H2M：「系统安全策略拦下编译扩展」的识别建立在两条假设上，只有真 Windows 能证——
+
+    1. `ctypes.FormatError(4551)` / `(1260)` 是两句真实、互不相同的系统文案（不是「找不到错误号」的占位）；
+    2. CPython 加载器报的 `DLL load failed while importing <名字>: <文案>` 里的文案与本进程 `ctypes.FormatError` 同语言、同字
+       （用一个垃圾 `.pyd` 真触发加载器，拿 193「不是有效的 Win32 应用程序」对比）。
+
+    4550–4562 各号与 1260 的原文都打印出来（`capsys.disabled()`，不加 -s 也看得到），供维护者在中文 Windows 上核对闭集。"""
+    import ctypes
+    import importlib
+
+    from tavotto.engine import bridgeboot
+
+    norm = bridgeboot._policy_text
+    placeholder = ctypes.FormatError(bridgeboot._INVALID_WINERROR)
+    texts = {code: ctypes.FormatError(code) for code in (*range(4550, 4563), 1260)}
+    with capsys.disabled():
+        print(f"\n[os-policy] placeholder: {placeholder!r}")
+        for code, text in texts.items():
+            print(f"[os-policy] {code}: {text!r}")
+    app_control, group = norm(texts[4551]), norm(texts[1260])
+    assert app_control and group and app_control != group
+    assert norm(placeholder) not in (app_control, group)
+    if ctypes.windll.kernel32.GetUserDefaultUILanguage() == 0x0804:
+        # 反馈包 TVD-4H2M 里的系统原文（简体中文 Windows）：把 4551 这个号与那份真实报错钉在一起。
+        # 只在简体中文界面语言下判；别的语言由上面的「真实、互不相同、非占位」三条看护。
+        assert "应用程序控制策略已阻止此文件" in texts[4551], texts[4551]
+    for code, policy in ((4551, "app_control"), (1260, "group_policy")):
+        exc = ImportError(f"DLL load failed while importing parsing: {ctypes.FormatError(code)}")
+        assert bridgeboot.os_policy_block_facts(exc) == {"winerror": code, "policy": policy}
+
+    site = tmp_path / "site"
+    (site / "JunkPkg").mkdir(parents=True)
+    (site / "JunkPkg" / "__init__.py").write_text("", encoding="utf-8")
+    (site / "JunkPkg" / "_ext.pyd").write_bytes(b"this is not a DLL")
+    monkeypatch.syspath_prepend(str(site))
+    importlib.invalidate_caches()
+    with pytest.raises(ImportError) as err:
+        importlib.import_module("JunkPkg._ext")
+    exc = err.value
+    with capsys.disabled():
+        print(f"[os-policy] loader: name={exc.name!r} path={exc.path!r} msg={exc.msg!r}")
+    head, _, said = exc.msg.partition(": ")
+    assert head == "DLL load failed while importing _ext", exc.msg
+    assert norm(said) == norm(ctypes.FormatError(193)), (said, ctypes.FormatError(193))
+    # 193 不在闭集：这条真实的加载失败不是策略拦截；模块名按被拦文件所在的 sys.path 目录取顶层包
+    assert bridgeboot.os_policy_block_facts(exc) == {}
+    assert bridgeboot._policy_module(exc.path) == "JunkPkg"
+    sys.modules.pop("JunkPkg", None)
+
+
+class _SharingViolation(PermissionError):
+    """跨平台拿到 Windows 的共享冲突：杀毒 / 别的进程读着注册表时 os.replace 抛的就是它。"""
+
+    def __init__(self, winerror: int):
+        super().__init__(13, "The process cannot access the file")
+        self.winerror = winerror
+
+
+def _registry_after_native_capture(tmp_path, monkeypatch, *, failures, winerror, concurrent=None):
+    """让注册表的前 `failures` 次 replace 撞上共享冲突，再走 `/build` 的那一处登记（#2464）。"""
+    from tavotto import app as appmod
+    from tavotto.engine import atomicio
+
+    monkeypatch.setattr(appmod.time, "sleep", lambda _s: None)
+    real_replace = os.replace
+    calls = {"n": 0}
+
+    def flaky_replace(src, dst):
+        if Path(dst).name == "tavotto_registry.json":
+            calls["n"] += 1
+            if calls["n"] <= failures:
+                if concurrent is not None and calls["n"] == 1:
+                    concurrent()
+                raise _SharingViolation(winerror)
+        return real_replace(src, dst)
+
+    monkeypatch.setattr(atomicio.os, "replace", flaky_replace)
+    appmod._register_native_capture(tmp_path, "fig.R", ["plot"])
+    return json.loads((tmp_path / "tavotto_registry.json").read_text(encoding="utf-8")), calls["n"]
+
+
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_native_r_build_registration_survives_a_brief_windows_sharing_violation(
+    tmp_path, monkeypatch, winerror
+):
+    """#2464：Windows 上取图登记撞上一瞬的共享冲突，不该让整次「用 R 运行」失败。"""
+    cfg, attempts = _registry_after_native_capture(
+        tmp_path, monkeypatch, failures=3, winerror=winerror
+    )
+    assert attempts == 4
+    assert cfg["scripts"]["fig.R"]["stems"] == ["plot"]
+
+
+def test_native_r_build_registration_retry_rereads_a_registry_changed_meanwhile(
+    tmp_path, monkeypatch
+):
+    """重试前重读注册表：被占住的那段时间里别的进程登记的脚本，不能被这次重试盖掉。"""
+
+    def other_process_registers():
+        (tmp_path / "tavotto_registry.json").write_text(
+            json.dumps({"version": 1, "scripts": {"other.py": {"entry": "main", "stems": ["b"]}}}),
+            encoding="utf-8",
+        )
+
+    cfg, _ = _registry_after_native_capture(
+        tmp_path, monkeypatch, failures=1, winerror=32, concurrent=other_process_registers
+    )
+    assert cfg["scripts"]["other.py"]["stems"] == ["b"]
+    assert cfg["scripts"]["fig.R"]["stems"] == ["plot"]
+
+
+def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_violations(
+    tmp_path, monkeypatch
+):
+    """一直被占住：有限次后把原错误抛出；不是共享冲突（如 WinError 3 路径不存在）不重试。"""
+    from tavotto.engine import atomicio
+
+    with pytest.raises(atomicio.AtomicWriteError) as held:
+        _registry_after_native_capture(tmp_path, monkeypatch, failures=10**6, winerror=32)
+    assert held.value.code == "replace_failed"
+    assert not (tmp_path / "tavotto_registry.json").exists()
+
+    calls = {"n": 0}
+    real_replace = os.replace
+
+    def missing(src, dst):
+        calls["n"] += 1
+        raise _SharingViolation(3)
+
+    monkeypatch.setattr(atomicio.os, "replace", missing)
+    from tavotto import app as appmod
+
+    with pytest.raises(atomicio.AtomicWriteError):
+        appmod._register_native_capture(tmp_path, "fig.R", ["plot"])
+    assert calls["n"] == 1
+    monkeypatch.setattr(atomicio.os, "replace", real_replace)
+
+
+# --- 新手引导副本：Windows 260 字符路径上限（ADR 0229；Lab 2026-12-03 源码直跑 38/59 红、真窗口全程离线）------
+#: 真实数据目录的长度按这么多字符算：`%LOCALAPPDATA%\Tavotto` = `C:\Users\<用户名>\AppData\Local\Tavotto`，31 + 用户名；
+#: 80 = 用户名 49 字符（Windows 本地账户名上限 20，域账户 / 重定向的配置文件更长，这里再放宽）
+TYPICAL_DATA_DIR_CHARS = 80
+
+
+def test_onboarding_stage_copy_fits_windows_max_path_under_a_typical_data_dir():
+    """没开长路径的 Windows 上一条路径最多 259 字符（Lab 实测：旧布局下最深那条 278 / 280 字符，WinError 3）。
+
+    副本里最深的是图快照（`tavottofile\\figure_snapshots\\<子目录>\\<64 位十六进制>.json`，108 字符）；开出来之后引擎还会在
+    同一层写原子写临时名（再加 `WRITE_SUFFIX_CHARS`）。整条 = 数据目录 + `\\onb\\<短 id>\\kinetics\\` + 最深那条 + 临时名后缀：
+    数据目录按 80 字符算仍要低于 259（现在 80 + 151 = 231，余量 28；能容下的数据目录最长 108 字符）。临时目录名
+    只比最终目录名多一个点；`prepare_copy` 先按真实根目录量（超了回 `stage_path_too_long`），再复制。
+
+    结构性断言，非 Windows 上照样跑：模板加深一层、文件名变长、布局多一层或某段变长，这里先红。"""
+    from tavotto.engine import onboardingstage as st
+
+    data_dir = PureWindowsPath("C:/" + "x" * (TYPICAL_DATA_DIR_CHARS - 3))
+    assert len(str(data_dir)) == TYPICAL_DATA_DIR_CHARS
+    for name in st.TEMPLATES:
+        src = st.template_dir(name)
+        deepest = max(
+            (PureWindowsPath(*p.relative_to(src).parts) for p in src.rglob("*")),
+            key=lambda p: len(str(p)),
+        )
+        final = data_dir / st.STAGE_DIRNAME / "0123abcd" / st.PROJECT_DIRNAME / deepest
+        total = len(str(final)) + st.WRITE_SUFFIX_CHARS
+        assert total < st.MAX_PATH_CHARS, (name, total, str(deepest))
+    assert st.WRITE_SUFFIX_CHARS >= len(".4294967295.9999.tmp")
+    assert st._TMP_NAME.match(".0123abcd") and len(".0123abcd") == len("0123abcd") + 1
+    src = Path(st.__file__).read_text(encoding="utf-8")
+    body = src[src.index("def prepare_copy(") :]
+    assert body.index("_path_limit()") < body.index("shutil.copytree("), (
+        "prepare_copy 要在复制之前量路径长度（超限时不建、日志写明），不能等复制半途失败"
+    )
+    assert '"stage_path_too_long"' in body

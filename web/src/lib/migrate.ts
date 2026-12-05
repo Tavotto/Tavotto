@@ -6,7 +6,8 @@ import type {
   ProjectDocument,
   TextObject,
 } from '@/types/document'
-import { SCHEMA_CURRENT, emptyDocument, migrateToProject } from '@/types/document'
+import { isRasterKind, sanitizeRasterKinds } from '@/lib/rasterKind'
+import { SCHEMA_CURRENT, SCHEMA_PROJECT, emptyDocument, migrateToProject } from '@/types/document'
 
 type Unknown = Record<string, unknown>
 
@@ -36,6 +37,7 @@ function migrateObject(raw: Unknown): CanvasObject | null {
       nativeH: num(raw.nativeH, base.h),
       pxW: num(raw.pxW, 0) || undefined,
       pxH: num(raw.pxH, 0) || undefined,
+      ...(isRasterKind(raw.rasterKind) ? { rasterKind: raw.rasterKind } : {}),
       script: typeof raw.script === 'string' ? raw.script : null,
       overrides: Array.isArray(raw.overrides) ? (raw.overrides as PanelObject['overrides']) : [],
       name: typeof raw.name === 'string' ? raw.name : undefined,
@@ -74,17 +76,20 @@ export function tooNewSchema(payload: unknown): number | null {
 
 /**
  * 把 /api/layouts 返回的任意载荷规范化成当前文档模型。
- * schema:3 项目文档直接透传（switchDocument 会校验），
+ * schema:3 / schema:4 项目文档直接透传（switchDocument 会校验），
  * schema:2 原样透传（补齐缺失字段），v1 结构走字段映射。
  */
 export function normalizeLayout(
   payload: unknown,
   name: string,
 ): FigureDocument | ProjectDocument {
-  if (payload && typeof payload === 'object' && (payload as { schema?: number }).schema === 3) {
+  const schema = payload && typeof payload === 'object' ? (payload as { schema?: unknown }).schema : undefined
+  if (schema === SCHEMA_PROJECT || schema === SCHEMA_CURRENT) {
     const pd = migrateToProject(payload)
     if (pd) return pd
+    throw new Error('invalid_document')
   }
+  if (typeof schema === 'number' && schema > 3) throw new Error('schema_too_new')
   const doc = emptyDocument()
   doc.name = name
   if (!payload || typeof payload !== 'object') return doc
@@ -97,8 +102,8 @@ export function normalizeLayout(
   }
 
   if (raw.schema === 2 && Array.isArray(raw.objects)) {
-    doc.objects = (raw.objects as CanvasObject[]).filter(
-      (o) => o && typeof o === 'object' && typeof o.type === 'string',
+    doc.objects = sanitizeRasterKinds(
+      (raw.objects as CanvasObject[]).filter((o) => o && typeof o === 'object' && typeof o.type === 'string'),
     )
     doc.guides = Array.isArray(raw.guides) ? (raw.guides as FigureDocument['guides']) : []
     doc.name = typeof raw.name === 'string' && raw.name ? raw.name : name

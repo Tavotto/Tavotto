@@ -1,0 +1,771 @@
+/*
+ * 故事线新手引导（ADR 0229）的舞台色与几段安静过渡。
+ *
+ * 舞台的渐变光带：现有 token 调不出「暖杏 → 雾灰」这种两色空气感（`--color-warn` 混出来浅色发旧、深色发橄榄绿），
+ * 这里用了几个引导专用的值，只在 `[data-story]` 里生效：
+ *   浅色  #F4E7D7（暖杏纸色）→ #E9ECF0（雾灰）；
+ *   深色  #6A5540（通透一些的暖铜）→ #2B2A2E（桌面炭灰）。
+ */
+[data-story] {
+  --story-glow-a: #f4e7d7;
+  --story-glow-b: #e9ecf0;
+  --story-window-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 18px 48px -12px rgba(40, 30, 18, 0.16), 0 2px 6px rgba(40, 30, 18, 0.05);
+  --story-option-lift: 0 4px 16px rgba(28, 22, 14, 0.07), 0 1px 2px rgba(28, 22, 14, 0.04);
+  /* 次要文字的三档：没到的站名、「返回」、「跳过」（深色下各提一档，免得沉进底色）。没到的站名原用 ink-faint，
+     在纸色底上只有约 2.4:1，axe 判 color-contrast serious（第 5 层 e2e）；改用 ink-3（约 5:1），靠「没有对勾、不加粗」与做过的站区分 */
+  --story-todo: var(--color-ink-3);
+  --story-back: var(--color-ink-2);
+  --story-skip: var(--color-ink-3);
+  /* 大卡片图标的墨色：浅色 ink-2；深色提一档到 ink，辅线不发闷 */
+  --story-icon-ink: var(--color-ink-2);
+  /* 不可用的主按钮文字：深色下提一档 */
+  --story-disabled-ink: var(--color-ink-faint);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story] {
+    --story-glow-a: #6a5540;
+    --story-glow-b: #2b2a2e;
+    --story-todo: var(--color-ink-3);
+    --story-back: var(--color-ink);
+    --story-skip: var(--color-ink-2);
+    --story-icon-ink: var(--color-ink);
+    --story-disabled-ink: var(--color-ink-3);
+    --story-window-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 18px 48px -12px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
+    --story-option-lift: 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+}
+:root[data-theme='dark'] [data-story] {
+  --story-glow-a: #6a5540;
+  --story-glow-b: #2b2a2e;
+  --story-todo: var(--color-ink-3);
+  --story-back: var(--color-ink);
+  --story-skip: var(--color-ink-2);
+  --story-icon-ink: var(--color-ink);
+  --story-disabled-ink: var(--color-ink-3);
+  --story-window-shadow: 0 1px 0 rgba(255, 255, 255, 0.06) inset, 0 18px 48px -12px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --story-option-lift: 0 4px 16px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+
+[data-story-route-bar] {
+  transition: left 360ms var(--ease-pop), top 360ms var(--ease-pop), width 360ms var(--ease-pop);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-story-route-bar] {
+    transition: none;
+  }
+}
+
+/* 舞台里那扇真工作台：里面第一帧画好（`tavotto-stage-ready`）才淡入，不露加载过程；镜头移动见 StageFrame */
+[data-story-window] {
+  opacity: 0;
+  /* 镜头：站与站之间一次平移 / 缩放，统一缓动 */
+  transition:
+    opacity 420ms var(--ease-pop),
+    transform 620ms var(--ease-pop),
+    width 620ms var(--ease-pop),
+    height 620ms var(--ease-pop);
+  will-change: transform;
+}
+[data-story-window][data-ready='1'] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-story-window] {
+    transition: none;
+  }
+}
+
+/*
+ * 左边大卡片的图标（`StoryIcons.tsx`）。三种状态：
+ * - 出现：按顺序画出来（stroke-dashoffset 1 → 0，pathLength = 1；纸片淡入、点弹出），只播一次；
+ * - 静止未选中：克制——琥珀色那几样半透（`.si-amber` 0.5）；
+ * - 悬停 / 选中：琥珀色点亮（1），并做一次小动作。缓动 --ease-pop，时长 240–620ms，不循环。
+ */
+.story-icon {
+  color: var(--story-icon-ink);
+}
+.story-icon .si-amber {
+  opacity: 0.5;
+  transition: opacity 240ms var(--ease-pop);
+}
+button:hover .story-icon .si-amber,
+button[aria-pressed='true'] .story-icon .si-amber {
+  opacity: 1;
+}
+.story-icon [pathLength] {
+  stroke-dasharray: 1;
+}
+
+/* 1. 只有数据：表格轻浮入 → 点按横坐标依次弹出 → 曲线一笔画出 → 误差带淡入；选中：表格退后变淡，两颗点轻弹 */
+.story-icon-data .si-sheet {
+  transition: opacity 280ms var(--ease-pop), transform 280ms var(--ease-pop);
+  animation: si-float-in 360ms var(--ease-pop) both;
+}
+.story-icon-data .si-axis {
+  animation: si-draw 420ms var(--ease-pop) 120ms both;
+}
+.story-icon-data .si-dot {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: si-pop 300ms var(--ease-pop) both;
+  animation-delay: calc(220ms + var(--i) * 45ms);
+}
+.story-icon-data .si-curve {
+  animation: si-draw 560ms var(--ease-pop) 480ms both;
+}
+.story-icon-data .si-band {
+  animation: si-band-in 320ms var(--ease-pop) 860ms both;
+}
+button:hover .story-icon-data .si-sheet,
+button[aria-pressed='true'] .story-icon-data .si-sheet {
+  opacity: 0.55;
+  transform: translate(-1.5px, -1px);
+}
+button:hover .story-icon-data .si-key,
+button[aria-pressed='true'] .story-icon-data .si-key {
+  animation: si-bounce 380ms var(--ease-pop) both;
+  animation-delay: calc(var(--i) * 40ms);
+}
+
+/* 2. 已有绘图脚本：脚本页淡入、代码条从左依次展开 → 成图卡从左下滑到位、主曲线画出；选中：两张纸轻轻错开 */
+.story-icon-script .si-page,
+.story-icon-script .si-card {
+  transition: transform 300ms var(--ease-pop);
+}
+.story-icon-script .si-page {
+  animation: si-fade 280ms var(--ease-pop) both;
+}
+.story-icon-script .si-bar {
+  animation: si-draw 300ms var(--ease-pop) both;
+  animation-delay: calc(140ms + var(--i) * 60ms);
+}
+.story-icon-script .si-bar-dot {
+  animation: si-fade 200ms var(--ease-pop) 380ms both;
+}
+.story-icon-script .si-card {
+  animation: si-card-in 420ms var(--ease-pop) 360ms both;
+}
+.story-icon-script .si-curve {
+  animation: si-draw 520ms var(--ease-pop) 620ms both;
+}
+.story-icon-script .si-band {
+  animation: si-band-in 300ms var(--ease-pop) 960ms both;
+}
+button:hover .story-icon-script .si-page,
+button[aria-pressed='true'] .story-icon-script .si-page {
+  transform: translateX(-1.5px);
+}
+button:hover .story-icon-script .si-card,
+button[aria-pressed='true'] .story-icon-script .si-card {
+  transform: translate(1.5px, -1.5px);
+}
+
+/* 3 / 4. 图例：坐标轴与曲线画出 → 图例落位；选中：曲线退暗，图例点亮（右下角那枚轻弹落定，下方居中那条从中心舒展） */
+.story-icon-legend .si-axis,
+.story-icon-legend .si-curve-a,
+.story-icon-legend .si-curve-b {
+  animation: si-draw 480ms var(--ease-pop) both;
+}
+.story-icon-legend .si-curve-b {
+  animation-delay: 80ms;
+}
+.story-icon-legend .si-curves {
+  transition: opacity 260ms var(--ease-pop);
+}
+.story-icon-legend .si-legend {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: si-fade 280ms var(--ease-pop) 420ms both;
+}
+button:hover .story-icon-legend .si-curves,
+button[aria-pressed='true'] .story-icon-legend .si-curves {
+  opacity: 0.55;
+}
+button:hover .story-icon-legend-right .si-legend,
+button[aria-pressed='true'] .story-icon-legend-right .si-legend {
+  animation: si-drop 420ms var(--ease-pop) both;
+}
+button:hover .story-icon-legend-center .si-legend,
+button[aria-pressed='true'] .story-icon-legend-center .si-legend {
+  animation: si-spread 420ms var(--ease-pop) both;
+}
+
+/* 5. 收尾回顾的小勾：圆环顺时针画合，再勾出对勾，带一次很轻的回弹；一行接一行 */
+.story-icon-check {
+  transform-origin: center;
+  animation: si-settle 300ms var(--ease-pop) both;
+  animation-delay: calc(420ms + var(--i) * 70ms);
+}
+.story-icon-check .si-ring {
+  animation: si-draw 260ms var(--ease-pop) both;
+  animation-delay: calc(var(--i) * 70ms);
+}
+.story-icon-check .si-tick {
+  animation: si-draw 180ms var(--ease-pop) both;
+  animation-delay: calc(240ms + var(--i) * 70ms);
+}
+
+@keyframes si-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes si-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes si-float-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+@keyframes si-band-in {
+  from {
+    fill-opacity: 0;
+  }
+}
+@keyframes si-pop {
+  from {
+    opacity: 0;
+    transform: scale(0);
+  }
+}
+@keyframes si-bounce {
+  45% {
+    transform: scale(1.22);
+  }
+}
+@keyframes si-card-in {
+  from {
+    opacity: 0;
+    transform: translate(-5px, 3px);
+  }
+}
+@keyframes si-drop {
+  from {
+    transform: translateY(-3px) scale(0.92);
+  }
+  60% {
+    transform: translateY(0.5px) scale(1.02);
+  }
+}
+@keyframes si-spread {
+  from {
+    transform: scaleX(0.82);
+  }
+}
+@keyframes si-settle {
+  50% {
+    transform: scale(1.08);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-icon,
+  .story-icon * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* 换站：左边先到（标题、选项、按钮依次轻轻浮上来，共约 320ms），右边镜头同时开始移动、620ms 落定，指示圈在镜头落定前后出现 */
+/* 只在进站那一下：进场放完就给容器打上 data-entered，之后站内新出现 / 位次变化的子项不再触发进场
+   （以前按 :nth-child 给延迟，站内一插入「重来」或答案行，后面兄弟的位次一变，动画属性跟着变，标题会重播一次进场——这就是左栏「闪」） */
+.story-step-in:not([data-entered]) > * {
+  animation: story-step-in 320ms var(--ease-pop) both;
+}
+.story-step-in:not([data-entered]) > :nth-child(2) {
+  animation-delay: 60ms;
+}
+.story-step-in:not([data-entered]) > :nth-child(n + 3) {
+  animation-delay: 120ms;
+}
+@keyframes story-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-step-in > * {
+    animation: none;
+  }
+}
+
+/* 大屏：左栏的排版整体放大一档（标题、选项、按钮、站名线路同步），与右边的画面比例相称 */
+@media (min-width: 1900px) {
+  [data-story-left] {
+    zoom: 1.15;
+  }
+}
+@media (min-width: 2400px) {
+  [data-story-left] {
+    zoom: 1.3;
+  }
+}
+
+/*
+ * 助手站左栏（ADR 0229 §3b）：连接区是一块固定高度的槽——第一层的几行（58px 一行 + 每行上方一道 1px 细线，行数
+ * 由组件按第一层实际的行数给，`data-rows` / `--story-connect-rows`；能力表还没到时按常见的 3 或 4 留高、一行都不画）；已连接收起成一行时槽的高度不变，第二、三层在槽里滚动。主按钮「稍后 / 继续」紧跟在槽下面：
+ * 连没连上、展没展开，主按钮都在同一个高度。右侧气泡墙很有分量，左栏的行、字、图标与按钮都比产品里的连接弹窗大一档。
+ */
+[data-story] {
+  --story-connect-row: 3.625rem;
+  /* 第一层的行高与字号交给分层连接（LayeredConnect / 订阅那一行按这两个变量排） */
+  --connect-row: var(--story-connect-row);
+  --connect-row-text: 15px;
+  /* 次要说明的墨色（行尾「›」、「已连接」）与行间细线；深色下各提一档 */
+  --story-meta: var(--color-ink-3);
+  --connect-layer-meta: var(--story-meta);
+  --connect-layer-rule: color-mix(in oklab, var(--color-border) 70%, transparent);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story] {
+    --story-meta: var(--color-ink-2);
+    --connect-layer-rule: var(--color-border-strong);
+  }
+}
+:root[data-theme='dark'] [data-story] {
+  --story-meta: var(--color-ink-2);
+  --connect-layer-rule: var(--color-border-strong);
+}
+/* 紧凑档（实测放不下时才用，见 storyModel.ts 的 LEFT_FITS）：退回接近产品连接弹窗的尺寸——每行 44px、正文字号 */
+[data-story][data-story-compact] {
+  --story-connect-row: 2.75rem;
+  --connect-row-text: 14px;
+}
+/* 窄左栏（窗宽 ≤ 1100，左栏约 360px）：行内文字与订阅按钮小一号，「有 ChatGPT 订阅」那一行的按钮尽量不换行、高级版那一行不截字 */
+@media (max-width: 1100px) {
+  [data-story] {
+    --connect-row-text: 14px;
+  }
+  [data-story] [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+    padding-inline: 12px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+  /* 「有订阅」那一行：短句与图标再让一点，按钮留在同一行 */
+  [data-story] [data-story-connect] li[data-connect-starter='subscription'] {
+    gap: 10px;
+  }
+  [data-story] [data-story-connect] [data-connect-starter='subscription'] [data-connect-starter-label] {
+    font-size: 13.5px;
+  }
+  /* 短句与按钮之间的空隙收一点（这一行里图标 + 短句 + 按钮正好贴着左栏宽度） */
+  [data-story] [data-story-connect] li[data-connect-starter='subscription'] [data-connect-starter-label] + [data-connect-starter-action],
+  [data-story] [data-story-connect] li[data-connect-starter='subscription'] div:has(> [data-connect-starter-label]) {
+    column-gap: 8px;
+  }
+}
+/* 第一层「有订阅」那一行：与其余几行同高，内容竖直居中（按钮放不下换到第二行时照常撑高，槽高另算） */
+[data-story] [data-story-connect] li[data-connect-starter='subscription'] {
+  min-height: var(--story-connect-row);
+  align-items: center;
+  padding-block: 0;
+}
+/* 实测排版档的那一刻（`sampleOf`）：这一块不过渡，同步读到的就是这一档的终值 */
+[data-story-measuring],
+[data-story-measuring] * {
+  transition: none !important;
+}
+/* 槽的高度在槽自己身上算（行数随它自己的 data-rows 变；写在 [data-story] 上的话 calc 在那里就定死了） */
+[data-story-connect] {
+  --story-connect-rows: 4;
+  height: calc(var(--story-connect-rows) * (var(--story-connect-row) + 1px) + var(--story-connect-first-extra, 0px) + var(--story-connect-wrap, 0px));
+}
+/* 行数由组件按第一层实际的行数写在槽上（`--story-connect-rows`，内联）；上面的 4 只是没写时的兜底 */
+
+/* 连接区里的焦点（行的焦点环、Key 输入框的聚焦边）用墨色，不用冷蓝：只在引导的连接区里把 accent 改指墨色（连接弹窗不受影响） */
+[data-story-connect] {
+  --color-accent: var(--color-ink-2);
+}
+
+/*
+ * 「Continue with ChatGPT」（以及退回 codex 登录时那颗按钮）：在引导里给清晰的细边与表面感，不做成实心——
+ * 浅色亮底（surface）+ 细边（border-strong）；深色抬一档（surface-2）+ 暖细边（border-strong 由暖墨混出）。悬停时细边加深到控件边界色（border-control）。
+ */
+[data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+  height: 36px;
+  padding-inline: 14px;
+  font-size: 14px;
+  border-radius: var(--radius-lg);
+  background-color: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+}
+[data-story][data-story-compact] [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+  height: 30px;
+  font-size: 13px;
+}
+[data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary']:hover {
+  box-shadow: inset 0 0 0 1px var(--color-border-control);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+    background-color: var(--color-surface-2);
+  }
+}
+:root[data-theme='dark'] [data-story-connect] [data-connect-starter='subscription'] button[data-variant='secondary'] {
+  background-color: var(--color-surface-2);
+}
+
+/* 四件事与连接区的小图标：所在的格 / 行悬停（或第四格的示例正在播）时琥珀色点亮，并做一次小动作；不循环 */
+.story-glyph {
+  animation: si-fade 320ms var(--ease-pop) both;
+}
+/* 气泡墙强调气泡里的小一号图标（29 × 22，按 48 × 36 缩小，线条随之变细）：墨色深一档，小尺寸下线条不发虚 */
+.story-glyph[data-size='task'] {
+  color: var(--color-ink);
+}
+.story-glyph .si-lift {
+  transition: transform 260ms var(--ease-pop);
+}
+.story-glyph .si-twist {
+  transform-box: fill-box;
+  transform-origin: 20% 50%;
+}
+/* 气泡墙里点名的四件：图标的琥珀色点缀常亮（暖金点题） */
+[data-emph] .story-glyph .si-amber,
+[data-connect-starter]:hover .story-glyph .si-amber,
+[data-connect-starter]:focus-within .story-glyph .si-amber {
+  opacity: 1;
+}
+[data-connect-starter]:hover .story-glyph .si-lift {
+  transform: translateY(-1px);
+}
+[data-connect-starter]:hover .story-glyph .si-redraw {
+  animation: si-draw 420ms var(--ease-pop) both;
+}
+[data-connect-starter]:hover .story-glyph .si-twist {
+  animation: si-twist 420ms var(--ease-pop) both;
+}
+@keyframes si-twist {
+  40% {
+    transform: rotate(-10deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-glyph .si-lift {
+    transition: none;
+  }
+}
+
+/*
+ * 助手站右侧的气泡墙（AssistantBubbles）。这一站自己的底只盖在右侧：干净的暖纸色（深色沉下去）、一层极淡的静态纸纹、一团很淡的光。
+ * 质感靠气泡本身与底拉开明度：气泡白实、边缘清楚（细边 + 顶部高光线 + 带方向的落影），不靠雾与大面积半透明。
+ * 动效全部是合成层上的 transform / opacity：轨道 translate3d 的 linear infinite、那团光的漂移、进站的错落淡入。
+ * 流动的元素上不用 backdrop-filter、filter；材质用渐变与阴影画，栅格化一次后只平移。
+ */
+[data-story] {
+  --bubble-bg-a: #ece4d7;
+  --bubble-bg-b: #e6dfd4;
+  --bubble-grain-opacity: 0.035;
+  /* 斜面墙四边渐隐：从边缘起到半透明、到全不透明两段 */
+  --wall-fade-a: 6%;
+  --wall-fade-b: 13%;
+  --bubble-glow: rgba(232, 196, 130, 0.16);
+  --bubble-ink: var(--color-ink);
+  --bubble-ask-face: linear-gradient(180deg, #ffffff 0%, #fcf9f4 100%);
+  --bubble-skill-face: linear-gradient(180deg, #fffdf9 0%, #f8f3ea 100%);
+  /* 细边 + 顶部一线高光 + 底部极轻的内阴影 + 带方向（左上来光、往右下落）的柔和落影：像浮在斜面上 */
+  --bubble-edge: rgba(104, 76, 38, 0.15);
+  /* 落影两层：贴身的接触影 + 暖棕漫射影（瓷面有厚度）；顶沿 1px 暖白高光 */
+  --bubble-shadow: inset 0 1px 0 #ffffff, inset 0 -1px 0 rgba(104, 76, 38, 0.06), 0 0 0 1px var(--bubble-edge), 0 1px 2px rgba(70, 48, 20, 0.12),
+    0 8px 18px rgba(82, 62, 38, 0.08);
+  --bubble-emph-ring: rgba(190, 140, 62, 0.7);
+  --bubble-emph-shadow: inset 0 1px 0 #ffffff, 0 0 0 1.5px var(--bubble-emph-ring), 0 0 12px -4px rgba(214, 160, 70, 0.45), 0 1px 2px rgba(70, 48, 20, 0.14),
+    0 9px 20px rgba(82, 62, 38, 0.1);
+  --bubble-icon-disc: rgba(214, 166, 92, 0.15);
+  --bubble-icon-ink: #8a6634;
+  --bubble-quote: #b48a52;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) [data-story] {
+    --bubble-bg-a: #1a1713;
+    --bubble-bg-b: #121113;
+    --bubble-grain-opacity: 0.045;
+    /* 深色下四边渐隐收窄约三成（暗角不压得太宽） */
+    --wall-fade-a: 4%;
+    --wall-fade-b: 9%;
+    --bubble-glow: rgba(190, 140, 62, 0.09);
+    --bubble-ask-face: linear-gradient(180deg, #38332c 0%, #302b25 100%);
+    --bubble-skill-face: linear-gradient(180deg, #322d27 0%, #2b2722 100%);
+    --bubble-edge: rgba(255, 240, 218, 0.11);
+    --bubble-shadow: inset 0 1px 0 rgba(255, 244, 225, 0.09), inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 0 0 1px var(--bubble-edge), 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 18px rgba(0, 0, 0, 0.32);
+    --bubble-emph-ring: rgba(214, 170, 96, 0.55);
+    --bubble-emph-shadow: inset 0 1px 0 rgba(255, 244, 225, 0.11), 0 0 0 1.5px var(--bubble-emph-ring), 0 0 12px -4px rgba(214, 160, 70, 0.3), 0 1px 2px rgba(0, 0, 0, 0.45), 0 9px 20px rgba(0, 0, 0, 0.36);
+    --bubble-icon-disc: rgba(214, 166, 92, 0.14);
+    --bubble-icon-ink: #d9b37a;
+    --bubble-quote: #c9a26e;
+  }
+}
+:root[data-theme='dark'] [data-story] {
+--bubble-bg-a: #1a1713;
+  --bubble-bg-b: #121113;
+  --bubble-grain-opacity: 0.045;
+    /* 深色下四边渐隐收窄约三成（暗角不压得太宽） */
+    --wall-fade-a: 4%;
+    --wall-fade-b: 9%;
+  --bubble-glow: rgba(190, 140, 62, 0.09);
+  --bubble-ask-face: linear-gradient(180deg, #38332c 0%, #302b25 100%);
+  --bubble-skill-face: linear-gradient(180deg, #322d27 0%, #2b2722 100%);
+  --bubble-edge: rgba(255, 240, 218, 0.11);
+  --bubble-shadow: inset 0 1px 0 rgba(255, 244, 225, 0.09), inset 0 -1px 0 rgba(0, 0, 0, 0.3), 0 0 0 1px var(--bubble-edge), 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 18px rgba(0, 0, 0, 0.32);
+  --bubble-emph-ring: rgba(214, 170, 96, 0.55);
+  --bubble-emph-shadow: inset 0 1px 0 rgba(255, 244, 225, 0.11), 0 0 0 1.5px var(--bubble-emph-ring), 0 0 12px -4px rgba(214, 160, 70, 0.3), 0 1px 2px rgba(0, 0, 0, 0.45), 0 9px 20px rgba(0, 0, 0, 0.36);
+  --bubble-icon-disc: rgba(214, 166, 92, 0.14);
+  --bubble-icon-ink: #d9b37a;
+  --bubble-quote: #c9a26e;
+}
+
+/* 右侧左缘：一段与底色一致的渐隐，把在左右栏交界处被切成半截的字和标点收掉（盖在墙上、不接点击） */
+.story-bubbles::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 56px;
+  pointer-events: none;
+  background: linear-gradient(to right, var(--bubble-bg-a), transparent);
+}
+/* 底：暖纸色 + 极淡的静态纸纹（SVG 噪点，不动）+ 一团很淡的光 */
+.story-bubbles-bg {
+  background: linear-gradient(152deg, var(--bubble-bg-a) 0%, var(--bubble-bg-b) 80%);
+  animation: story-bubbles-bg-in 480ms var(--ease-standard) both;
+}
+.story-bubbles-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  opacity: var(--bubble-grain-opacity);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.3 0 0 0 0 0.22 0 0 0 0 0.12 0 0 0 1 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 160px 160px;
+}
+@keyframes story-bubbles-bg-in {
+  from {
+    opacity: 0;
+  }
+}
+.story-glow {
+  position: absolute;
+  left: 18%;
+  top: 22%;
+  width: 52%;
+  aspect-ratio: 1;
+  border-radius: 9999px;
+  background: radial-gradient(closest-side, var(--bubble-glow), transparent);
+  will-change: transform;
+  animation: story-glow-drift 53s ease-in-out infinite alternate;
+}
+@keyframes story-glow-drift {
+  to {
+    transform: translate3d(12%, 10%, 0) scale(1.06);
+  }
+}
+
+/* 静止排布（减少动态效果）：整块的光学中心对齐左栏；两侧多段渐隐 */
+.story-bubble-field {
+  --edge: clamp(72px, 18%, 160px);
+  gap: 26px;
+  transform: translateY(-50%);
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    rgb(0 0 0 / 0.12) calc(var(--edge) * 0.25),
+    rgb(0 0 0 / 0.42) calc(var(--edge) * 0.5),
+    rgb(0 0 0 / 0.78) calc(var(--edge) * 0.75),
+    #000 var(--edge),
+    #000 calc(100% - var(--edge)),
+    rgb(0 0 0 / 0.78) calc(100% - var(--edge) * 0.75),
+    rgb(0 0 0 / 0.42) calc(100% - var(--edge) * 0.5),
+    rgb(0 0 0 / 0.12) calc(100% - var(--edge) * 0.25),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    rgb(0 0 0 / 0.12) calc(var(--edge) * 0.25),
+    rgb(0 0 0 / 0.42) calc(var(--edge) * 0.5),
+    rgb(0 0 0 / 0.78) calc(var(--edge) * 0.75),
+    #000 var(--edge),
+    #000 calc(100% - var(--edge)),
+    rgb(0 0 0 / 0.78) calc(100% - var(--edge) * 0.75),
+    rgb(0 0 0 / 0.42) calc(100% - var(--edge) * 0.5),
+    rgb(0 0 0 / 0.12) calc(100% - var(--edge) * 0.25),
+    transparent 100%
+  );
+}
+@media (max-height: 759px) {
+  .story-bubble-field {
+    gap: 18px;
+  }
+}
+
+/* 斜面墙：整面绕 X / Z 轴轻微倾斜（近大远小），四边渐隐收口，像一面延伸出画面的墙 */
+.story-wall {
+  perspective: 1500px;
+  perspective-origin: 50% 40%;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.5) var(--wall-fade-a), #000 var(--wall-fade-b), #000 calc(100% - var(--wall-fade-b)), rgb(0 0 0 / 0.5) calc(100% - var(--wall-fade-a)), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, rgb(0 0 0 / 0.5) var(--wall-fade-a), #000 var(--wall-fade-b), #000 calc(100% - var(--wall-fade-b)), rgb(0 0 0 / 0.5) calc(100% - var(--wall-fade-a)), transparent 100%);
+}
+.story-wall-plane {
+  position: absolute;
+  left: -28%;
+  right: -28%;
+  top: -22%;
+  bottom: -22%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 54px;
+  /* 透视略收（12-03 晚）：远处不再堆出一片密密的小字 */
+  transform: rotateX(16deg) rotateZ(-6deg);
+  transform-origin: 50% 50%;
+}
+
+/* 行：进站时依次从流动方向滑入并淡入，之后不再动（流动在里面的轨道上） */
+.story-bubble-row {
+  display: flex;
+  overflow: visible;
+  animation: story-row-in 720ms var(--ease-pop) both;
+  animation-delay: calc(var(--row-index, 0) * 55ms);
+}
+.story-bubble-row[data-reverse] {
+  --row-in-from: -48px;
+}
+@keyframes story-row-in {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--row-in-from, 48px), 0, 0);
+  }
+}
+
+/* 轨道：两份同样的内容，走满一份的精确宽度后接上第二份的起点；量好宽度之前不动 */
+.story-bubble-track {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+}
+.story-bubble-track[data-ready] {
+  animation: story-bubble-drift var(--bubble-duration, 90s) linear var(--bubble-delay, 0s) infinite;
+}
+.story-bubble-row[data-reverse] .story-bubble-track[data-ready] {
+  animation-direction: reverse;
+}
+@keyframes story-bubble-drift {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(calc(var(--bubble-loop) * -1), 0, 0);
+  }
+}
+/* 一份内容至少和这一行一样宽（脚本里设 min-width）：气泡之间均匀留白（space-around），接缝处与行内同样宽，墙面留出大块空白 */
+.story-bubble-copy {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  gap: 72px;
+  padding: 0 36px;
+}
+/* 静止（减少动态效果）：每行居中放一两个完整的气泡，相邻行左右错开一点 */
+.story-bubble-track.is-still {
+  width: 100%;
+  justify-content: center;
+  align-items: center;
+  gap: 40px;
+  transform: translateX(var(--bubble-stagger, 0));
+  will-change: auto;
+}
+
+/* 气泡只分两级（12-03 晚）：点名的四件清楚、够大；其余是背景氛围——小一号、对比更低、不带图标，不要求读 */
+.story-bubble {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 42px;
+  padding: 0 18px;
+  border-radius: 9999px;
+  font-size: 13.5px;
+  line-height: 1;
+  color: var(--bubble-ink);
+  background: var(--bubble-skill-face);
+  box-shadow: var(--bubble-shadow);
+  opacity: 0.5;
+}
+.story-bubble[data-kind='ask'] {
+  background: var(--bubble-ask-face);
+  font-feature-settings: 'halt';
+}
+/* 用户点名的四件：大一号，暖金细描边，光晕只贴着边 */
+.story-bubble[data-emph] {
+  height: 64px;
+  padding: 0 28px 0 14px;
+  font-size: 17px;
+  font-weight: 500;
+  opacity: 1;
+  background: var(--bubble-ask-face);
+  box-shadow: var(--bubble-emph-shadow);
+}
+.story-bubble-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: var(--bubble-icon-disc);
+  color: var(--bubble-icon-ink);
+}
+.story-bubble[data-emph] .story-bubble-icon {
+  width: 38px;
+  height: 38px;
+  background: transparent;
+  color: var(--story-icon-ink);
+}
+.story-bubble-quote {
+  color: var(--bubble-quote);
+}
+
+/* 静止排布（减少动态效果）的三层景深：中间最大最实；次外略小略淡；最外最小最淡、不要落影 */
+.story-bubble-row[data-depth='1'] {
+  opacity: 0.85;
+}
+.story-bubble-row[data-depth='1'] .story-bubble:not([data-emph]) {
+  height: 40px;
+  font-size: 13px;
+}
+.story-bubble-row[data-depth='2'] {
+  opacity: 0.7;
+}
+.story-bubble-row[data-depth='2'] .story-bubble {
+  height: 38px;
+  font-size: 12.5px;
+  box-shadow: 0 0 0 1px var(--bubble-edge);
+}
+.story-bubble-row[data-depth='1'] .story-bubble-icon,
+.story-bubble-row[data-depth='2'] .story-bubble-icon {
+  width: 26px;
+  height: 26px;
+}
+@media (max-height: 759px) {
+  .story-bubble {
+    height: 38px;
+    font-size: 13px;
+  }
+  .story-bubble[data-emph] {
+    height: 56px;
+    font-size: 15.5px;
+  }
+  .story-wall-plane {
+    gap: 40px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-bubble-row,
+  .story-bubbles-bg,
+  .story-glow,
+  .story-bubble-track[data-ready] {
+    animation: none;
+  }
+}

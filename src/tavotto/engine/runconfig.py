@@ -406,6 +406,45 @@ def _write(project_root: str | Path, data: dict, *, preserve: bool = False) -> N
     atomicio.write_json(path, out)
 
 
+def forget_configs(project_root: str | Path, script: str, config_ids) -> None:
+    """删掉这个脚本名下的这几条配置（只认 `script` 对得上的），指着它们的默认配置一并清掉。给「接回脚本没成、
+    撤销这次带过来的参数」用（`scriptrelink`，ADR 0211 第一期 6）；别的配置、别的脚本一条不动。"""
+    ids = set(config_ids)
+    root = _norm_project(project_root)
+    with _store_guard(project_root):
+        data = _read(project_root)
+        configs = data["configs"]
+        gone = {cid for cid in ids if (configs.get(cid) or {}).get("script") == script}
+        if not gone:
+            return
+        for cid in gone:
+            configs.pop(cid, None)
+            _SECRETS.pop((root, cid), None)
+        if data["defaults"].get(script) in gone:
+            data["defaults"].pop(script, None)
+        _write(project_root, data)
+
+
+def migrate_store(old_root: str | Path, new_root: str | Path) -> bool:
+    """项目整夹挪走（ADR 0211 第一期 5）：旧项目身份下的运行配置登记搬到新身份下。回「这次写了没有」。
+
+    * 搬：配置（argv 原样、引用 id 不变——文档与产物里记着的引用照旧解析得到）、各脚本的默认配置、捕获史；
+    * **不搬启动记录**（`launches`）：那是「这台机器上哪个解释器 / 启动器跑成过」的复用证据，属于解释器信任，
+      ADR 0021 §7.1 要求项目挪走后重新确认；
+    * 新身份下已有登记就不动（幂等，也不盖掉用户在新路径上新存的配置）；旧登记原样留着；
+    * 读不出旧登记（损坏 / 更新版本）抛对应错误，调用方记日志、下次重试——不写半份。"""
+    with _store_guard(old_root):
+        if _locate(old_root) is None:
+            return False
+        data = _read(old_root)
+    with _store_guard(new_root):
+        if _locate(new_root) is not None:
+            return False
+        moved = {k: v for k, v in data.items() if k != "launches"}
+        _write(new_root, moved)
+        return True
+
+
 def _load(project_root: str | Path) -> dict[str, dict]:
     return _read(project_root)["configs"]
 
@@ -485,12 +524,8 @@ def put(
         return _record_to_config(project_root, cid, configs[cid])
 
 
-def import_portable(project_root: str | Path, records) -> tuple[RunConfig, ...]:
-    """恢复闭式 {id,script,argv} 非敏感登记；不读脚本、不设置默认或成功事实。
-
-    先验证完整批，再在全部 writer 的共同锁里核冲突/容量，一次原子写。已有同 ID
-    的非敏感精确记录只复用；不按 argv 改 ID、不覆盖敏感占位、不淘汰任何记录。
-    """
+def validate_portable(records) -> dict[str, tuple[str, tuple[str, ...]]]:
+    """Validate a complete batch without touching any project or local state."""
     from . import packagemembers
 
     invalid = RunConfigUnsupported("无法导入这份运行配置", reason="portable_record_invalid")
@@ -528,42 +563,51 @@ def import_portable(project_root: str | Path, records) -> tuple[RunConfig, ...]:
         raise RunConfigUnsupported(
             "运行配置无法无损保存", reason="portable_record_invalid"
         ) from exc
+    return incoming
+
+
+def import_portable(
+    project_root: str | Path, records
+) -> tuple[tuple[RunConfig, ...], dict[str, int]]:
+    """Import validated suggestions in one write, preserving local choices and secrets."""
+    incoming = validate_portable(records)
+    skipped = {"conflict": 0, "capacity": 0}
     with _store_guard(project_root):
         data = _read(project_root, preserve=True)
         configs = data["configs"]
-        additions = {}
+        imported = []
+        changed = False
         for cid, (script, tokens) in incoming.items():
             if cid in configs:
                 existing = configs[cid]
-                if existing["sensitive"]:
-                    raise RunConfigSecretMissing(
-                        "不能用导入参数替换敏感配置", reason="portable_secret_conflict"
-                    )
-                if existing["script"] != script or tuple(existing["argv"]) != tokens:
-                    raise RunConfigUnsupported(
-                        "项目已有不同内容的运行配置引用", reason="portable_id_conflict"
-                    )
+                if (
+                    existing["sensitive"]
+                    or existing["script"] != script
+                    or tuple(existing["argv"]) != tokens
+                ):
+                    skipped["conflict"] += 1
+                    continue
             else:
-                additions[cid] = {
+                if len(configs) >= MAX_CONFIGS:
+                    skipped["capacity"] += 1
+                    continue
+                configs[cid] = {
                     "script": script,
                     "argv": list(tokens),
                     "sensitive": False,
                     "source": "portable",
                     "created_at": time.time(),
                 }
-        if additions:
-            if len(configs) + len(additions) > MAX_CONFIGS:
-                raise RunConfigUnsupported(
-                    "运行配置登记已满，未导入任何新配置", reason="portable_capacity"
-                )
-            configs.update(additions)
+                changed = True
+            imported.append(_record_to_config(project_root, cid, configs[cid]))
+        if changed:
             try:
                 _write(project_root, data, preserve=True)
             except (OSError, UnicodeError) as exc:
                 raise RunConfigUnreadable(
                     "运行配置导入写入失败，请检查登记后重试", reason="portable_write_failed"
                 ) from exc
-        return tuple(_record_to_config(project_root, cid, configs[cid]) for cid in incoming)
+        return tuple(imported), skipped
 
 
 def get(project_root: str | Path, config_id: str, *, script: str | None = None) -> RunConfig:
@@ -768,6 +812,16 @@ def set_default(project_root: str | Path, script: str, config_id: str | None) ->
             # 无参数运行不依赖登记：坏登记/不可取得的锁不阻断它，也不去动文件。
             return
         raise
+
+
+def default_config(project_root: str | Path, script: str) -> RunConfig | None:
+    """这个脚本此刻的默认配置（只读、不抛敏感值丢失：敏感配置的 `argv` 可能是 None；没有默认 = None）。
+    给要**看**默认是什么的调用方（MCP 运行设置的「现在」一栏）；要**运行**用 `default_selection`。"""
+    with _LOCK:
+        data = _read(project_root)
+        cid = data["defaults"].get(script)
+        rec = data["configs"].get(cid) if isinstance(cid, str) else None
+        return _record_to_config(project_root, cid, rec) if rec is not None else None
 
 
 def default_selection(project_root: str | Path, script: str):

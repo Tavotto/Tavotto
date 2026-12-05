@@ -12,6 +12,9 @@
 * `ai_bridge.revert`：「是不是 AI 改完的那一版」的判定到写回快照。
 * `ai_bridge.resume_figure_edit`：复核候选与项目基线、预留跨进程任务并登记续跑；锁序与 `run` 一致。
 * `scriptbackup.replace`：校验和 → 两处备份 → 替换（改写与复原共用）。
+* `scriptstyle.commit`：核对 R 源码、排版和工作副本，备份并提交写回。
+* `scriptstyle.recover`：按源码和排版的当前哈希恢复未完成的写回。
+* `app.api_native_ggplot2_start`：检查 R 源码恢复日志后启动对应脚本。
 * `app.api_script_edit_commit`：锁内复判 `script_busy` → 重算 → `scriptbackup.replace`。
 * `app.api_script_backups_restore`：锁内复判 `script_busy` → 算复原字节 → `scriptbackup.replace`。
 * `ai_figure_edit.commit`（TAF 改图，ADR 0138 Phase 3）：锁内核项目里的脚本仍是起跑时那一版 → `write_script` 写回
@@ -23,7 +26,13 @@
   **新建**兄弟脚本；锁序固定：原脚本在外、目标兄弟脚本在内，两步之间别处的编辑被锁挡住。
 * `ai_convert._adopt_locked`（`adopt` 的锁内部分）：逐个候选名持**目标兄弟脚本**的锁 `create_script`
   （`<名>.py` / `<名>_2.py` …，已存在换下一个号，永不覆盖）。
+* `ai_data_prepare.adopt`（数据准备，ADR 0215）：用户采用后，项目锁（`inputremap.project_mutex`）内逐个持**目标文件**的锁（准备脚本、整理好的表），
+  都只经 `create_script` **新建**（已存在即失败，永不覆盖；任一件失败就回滚本次已建的）。表不是脚本，但与脚本同一个「只新建、持锁」的写入口。
 * `snapshots.restore_script`（AI 修复工具箱，ADR 0149 §七）：AI 修复的动作事后核对发现原脚本被改了，持这份脚本的锁、`write_script` 把**执行前读到的原字节**写回；从不写新内容。
+* `scriptbackup.backup_only`（修改方案，ADR 0206 二期）：只做两处备份、不替换原件（生成期间脚本被改过时，把「此刻」与「起跑快照」都存下，由用户决定）。
+* `app.api_change_plans_apply_script`（同上）：锁内核脚本仍是生成方案时那一版 → `scriptbackup.replace` 写入候选字节。
+* `app.api_change_plans_undo_script`（同上）：锁内核脚本仍是应用之后那一版 → `scriptbackup.replace` 按备份还原。
+* `app.api_change_plans_restore_script`（同上）：用户点「恢复到开始前的版本」→ 锁内核此刻摘要 → `scriptbackup.replace` 写回起跑快照。
 
 `script_guards`（复数）一次持有**多份**脚本的锁，只给 AI 修复工具箱 `run_command` 第②档（沙盒外执行）用：不论调用方怎么列，按规范化真实路径排序、
 逐把**非阻塞**抢，抢不齐就全放掉退避重来，超时抛 `TimeoutError`——绝不阻塞等待一把锁，所以不会与「持 A 等 B」的入口互等死锁。它不写任何字节；恢复仍经 `write_script`。

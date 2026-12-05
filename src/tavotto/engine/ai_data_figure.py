@@ -27,11 +27,13 @@ import io
 import itertools
 import json
 import math
+import os
 import re
+import stat
 import struct
 import threading
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import ai_data_progress as progress, xlsxread
@@ -63,6 +65,56 @@ UNITS: dict[str, str] = {
 
 _ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _UNIT_SUFFIX = re.compile(r"^(?P<name>.+?)_(?P<unit>[A-Za-z]+)$")
+#: 复合单位的判定用：闭集 `UNITS` 之外、常出现在「单位_单位」写法里的单位记号（`S_m`、`mL_min`、`N_m`）。只用来认「这是复合单位」，不进轴标题
+_UNIT_TOKENS_EXTRA = frozenset(
+    {"S", "mS", "uS", "N", "kN", "L", "mL", "uL", "T", "mT", "F", "uF", "Wh", "kWh", "Da", "kDa"}
+    | {"rad", "deg", "px", "cd", "lm", "lx", "Bq", "Gy", "Sv", "per"}
+)
+_UNIT_POWER = re.compile(r"[A-Za-z]{1,3}[23]")  # `m2`、`cm3`
+
+
+#: 单个字母的单位记号里，可以当「复合单位的前一节」的那几个。别的单字母（`A` / `B` / `C` / `D` / `K` / `M` / `d`）更常是系列的名字
+#: （`conc_A_mM`、`conc_B_mM`、`conc_C_mM` 是三条同单位的线，不是「安培·毫摩尔」），不算
+_UNIT_SINGLE_LETTERS = frozenset({"S", "N", "T", "F", "V", "W", "J", "L", "m", "s", "g", "h"})
+
+
+def _unit_like(token: str) -> bool:
+    """这一节像不像单位（判「复合单位」用）：两个字符以上的单位记号、`m2` / `cm3` 这类幂次写法，或 `_UNIT_SINGLE_LETTERS` 里的单字母。"""
+    if len(token) == 1:
+        return token in _UNIT_SINGLE_LETTERS
+    return token in UNITS or token in _UNIT_TOKENS_EXTRA or bool(_UNIT_POWER.fullmatch(token))
+
+
+def unit_suffix(column: str):
+    """列名末尾的闭集单位（`voltage_mV` → 匹配，`name` / `unit` 两组）；认不出 = None。
+    **复合单位不拆**：单位前面那一节本身也像单位（`比表面积_m2_g`、`电导率_S_m`、`dose_mg_kg`）时，只取最后一节会把 m²/g 说成 g——
+    哪个是分子哪个是分母、是乘是除，列名里没有，所以轴标题不拆（原样显示列名）。单位比较另用 `unit_key`：复合单位有自己的键，不当成没有单位。"""
+    m = _UNIT_SUFFIX.match(column)
+    if not m or m.group("unit") not in UNITS:
+        return None
+    # 单位前面那一节（名字里没有下划线时就是整个名字：`m2_g`）
+    if _unit_like(m.group("name").rpartition("_")[2]):
+        return None
+    return m
+
+
+def unit_key(column: str) -> str | None:
+    """「这两列是不是同一个单位」用的键：单一单位 = 它的显示写法（`mV`、`°C`）；复合单位 = 末尾那几节原样连起来（`mg_kg`、`m2_g`），
+    只和一模一样的写法相等——所以 `dose_mg_kg` 既不等于 `mass_kg` 也不等于 `voltage_mV`，同单位的判定照样拦得住；认不出 = None。"""
+    parts = column.split("_")
+    last = parts[-1]
+    if len(parts) < 2 or not (last in UNITS or _UNIT_POWER.fullmatch(last)):
+        return None
+    tail = [parts.pop()]
+    # 整个列名都由单位节组成（`m2_g`，没有名字那一节）时，键也取完整写法——与 `unit_suffix` 对这种名字「不拆」一致；
+    # 否则只收到 `g`，`m2_g` 就和 `mass_g` 成了同单位、反而和 `surface_area_m2_g` 不同
+    while parts and _unit_like(parts[-1]):
+        tail.insert(0, parts.pop())
+    if len(tail) >= 2:
+        return "_".join(tail)  # 复合单位（含末尾是幂次的 `g_cm3`）
+    return UNITS.get(tail[0])
+
+
 _STEM_SAFE = re.compile(r"[^A-Za-z0-9_-]+")
 
 #: 柱图 / 折线的结构化选择（模板只认这两种）
@@ -112,6 +164,22 @@ class SemicolonCell(str):
     **运行时类**（与 `parse_cell` 一起进公共模块）。"""
 
 
+class NumberCell(str):
+    """整列写法一致才认的数值格（`tag_columns` 打的标记）：内容是原文（`52.3%`、`1,5`），`number` 是它的数值；`parse_cell` 见到它直接给 `numeric`。
+    `strip` 返回自己——取数处都写 `cell.strip()`，标记要留住。**运行时类**（与 `parse_cell` 一起进公共模块）。"""
+
+    def __new__(cls, text, number):
+        obj = super().__new__(cls, text)
+        obj.number = number
+        return obj
+
+    def __getnewargs__(self):
+        return (str(self), self.number)
+
+    def strip(self, chars=None):
+        return self
+
+
 def parse_cell(s: str) -> tuple[str, float | None]:
     """`(类别, 值)`：`empty` / `nan`（缺失，值为 NaN）、`numeric`（有限浮点）、`text`（不是数，值为 None）。
 
@@ -121,7 +189,11 @@ def parse_cell(s: str) -> tuple[str, float | None]:
     三位小数的欧式写法（`1,234` = 1.234）与千分位无法区分：**分号分隔的表**里带逗号的格子（`SemicolonCell`）一律不按千分位认、
     也不猜成小数，整格是文字（于是该列是「混了文字」或「没有数值」，由用户决定）；逗号 / 制表 / 空白分隔的表按千分位读。
     同一列里出现过不符合千分位写法的逗号数（`1,5`）时，那一列本来就是混列、先问用户，`1,234` 不会被悄悄认成数。
+    **整列判定**（`ColumnTagger` / `tag_columns`；大表先预扫一遍定出同一个判定）：整列每一格都带 `%`（`52.3%`）、或分号 / 制表符分隔的表里整列一致用逗号当小数点（`1,5`）时，
+    那一列的格子被打上 `NumberCell`，这里直接认成数（`52.3%` → 52.3，不除以 100；`1,5` → 1.5）；单格看不出来，所以 `parse_cell` 自己仍不认裸的 `52.3%` / `1,5`。
     **这是运行时函数**：父进程与生成的脚本共用同一份源码；v1 的摘要走 `legacy_parse_cell`（不认千分位，v1 逐字不变）。"""
+    if isinstance(s, NumberCell):
+        return "numeric", s.number
     t = s.strip()
     if not t:
         return "empty", math.nan
@@ -159,6 +231,7 @@ def legacy_parse_cell(s: str) -> tuple[str, float | None]:
 
 
 def parse_date(s: str) -> _dt.date | None:
+    """v1 的日期规则：只认 ISO `YYYY-MM-DD`（v1 的摘要、期望数据与它自己的脚本是一套，**逐字不变**）；v2 用 `parse_when`。"""
     t = s.strip()
     if not _ISO_DATE.fullmatch(t):
         return None
@@ -168,11 +241,38 @@ def parse_date(s: str) -> _dt.date | None:
         return None
 
 
+def parse_when(s):
+    """v2 的日期 / 日期时刻：认三种**年份在最前、不会分不清日月**的写法，别的一律不是日期（`03/04/2026` 是 3 月 4 日还是 4 月 3 日分不清，不猜）：
+    ISO `2026-03-01`，可带时刻（`T` 或一个空格分隔，`HH:MM` 或 `HH:MM:SS`，如 `2026-03-01 08:00`、`2026-03-01T08:00:30`）；`2026/3/1`（月、日可以只写一位）；
+    `2026年3月1日`。只有日期 → `datetime.date`（与 `parse_date` 对 ISO 日期的结果一样）；带时刻 → `datetime.datetime`（无时区；`Z` / `+08:00` 之类的时区后缀不认）。
+    不合法（`2026-02-30`、`25:00`）→ None。**运行时函数**；`date_number` 把它们折成自 1970-01-01 起的天数（带时刻的是小数天）。"""
+    t = s.strip()
+    m = re.fullmatch(
+        r"([0-9]{4})-([0-9]{2})-([0-9]{2})(?:[T ]([0-9]{2}):([0-9]{2})(?::([0-9]{2}))?)?", t
+    )
+    if m is None:
+        m = re.fullmatch(r"([0-9]{4})/([0-9]{1,2})/([0-9]{1,2})()()()", t) or re.fullmatch(
+            r"([0-9]{4})年([0-9]{1,2})月([0-9]{1,2})日()()()", t
+        )
+    if m is None:
+        return None
+    y, mo, d, hh, mi, ss = m.groups()
+    try:
+        if hh:
+            return _dt.datetime(int(y), int(mo), int(d), int(hh), int(mi), int(ss or 0))
+        return _dt.date(int(y), int(mo), int(d))
+    except ValueError:
+        return None
+
+
 #: 日期数值 = 自 1970-01-01 起的天数；生成的日期脚本会把 matplotlib 的纪元固定成它（见 `_EPOCH_SETUP`）
 _EPOCH = _dt.date(1970, 1, 1)
 
 
-def date_number(d: _dt.date) -> float:
+def date_number(d) -> float:
+    """日期 → 自 1970-01-01 起的天数；带时刻（`datetime`）的折成小数天（同一天不同时刻是不同的横坐标，不会被当成重复的 x）。**运行时函数**。"""
+    if isinstance(d, _dt.datetime):
+        return float((d.date() - _EPOCH).days) + (d.hour * 3600 + d.minute * 60 + d.second) / 86400
     return float((d - _EPOCH).days)
 
 
@@ -186,6 +286,7 @@ class ColumnSummary:
     text: list[str] = field(default_factory=list)
     text_count: int = 0
     dates: int = 0
+    percent_numeric: int = 0  # 整列百分号规则已识别的数值格；不进响应
 
     @property
     def kind(self) -> str:
@@ -211,6 +312,15 @@ class ColumnSummary:
 
 #: 分组列：不同取值个数的上限（>12 个取值的类别列不当分组，多半是标签 / 名字）
 MAX_GROUP_LEVELS = 12
+
+#: 「水平很多的分组列」（`many_levels`，ADR 0178 修订 2026-12-03）：不同取值个数的硬上限。再多的文字列（样品编号、文件名一类）不当分组，也不给子集选择。
+MAX_MANY_LEVELS = 200
+#: 水平很多的分组列：平均每个水平至少几行（`文字格数 >= 它 × 水平数`）。每个水平只有一行的文字列是标签 / 编号，不是「物种 / 菌株 / 样品名」那种分组。
+MANY_MIN_ROWS_PER_LEVEL = 2
+#: 一张图上同时画出的分组水平数的上限（= `ai_data_recipe.MAX_GROUP_LEVELS`，颜色分不清）；默认选中与自选个数都以它封顶。
+MAX_KEEP_LEVELS = 8
+#: 能进「只画这几个水平」的水平名：1 到这么多个字符、没有控制字符（它要写进配方、脚本里的 `KEEP` 字面量与来源注释，来源注释有 4096 字符的上限）。
+MAX_KEEP_NAME = 40
 
 #: 整数编码的分组列（`knockout` 0 / 1、`treatment` 1 / 2 / 3）：不同取值个数的上限。比文字分组的 12 更严——数值本身有大小意义，
 #: 取值一多（剂量 / 时间点 / 计数）它更像横轴或测量值而不是类别；6 以内的整数编码才有「几个组互相比较」的读法（见 `numcat_levels`）。
@@ -264,7 +374,20 @@ class DataSummary:
     #: 整数编码的类别列（`numcat_levels`）：列名 → 不同取值个数。**不是 `groups`**：规则从不把它当分组，只有用户 / 模型点名、配方带上
     #: `FigureRecipe.numcat` 时才按类别用；不进 `to_dict`（对外响应与历史库逐字不变）。大表与合画是空的（这两条路暂不支持）。
     numcat: dict[str, int] = field(default_factory=dict)
+    #: 水平很多的文字分组列（`many_levels`）：列名 → 不同取值个数（`MAX_GROUP_LEVELS` < 个数 <= `MAX_MANY_LEVELS`、平均每水平至少 `MANY_MIN_ROWS_PER_LEVEL` 行）。
+    #: **不是 `groups`**：规则从不自己拿它分组，只有用户 / 整理建议点名当分组、配方带 `keep_column` / `keep_levels`（只画其中几个水平）时才用；
+    #: 不进 `to_dict`、不进「读懂数据」外发的摘要（对外响应、历史库、模型提示逐字不变）。大表与合画是空的（这两条路暂不支持，点名了会被如实说明）。
+    many: dict[str, int] = field(default_factory=dict)
     id_like: list[str] = field(default_factory=list)
+    #: 数值列取值结构的「像条件 / 顺序」线索（`design_kinds`）：列名 → `block`（连续块内按行不减、块间重置：重复测量里的时间）/ `monotone_levels`（少量取值且按行排好序）/
+    #: `levels`（2–`DESIGN_MAX_LEVELS` 个取值、每个都重复出现：剂量）。没有的列是「像测量」。只看小表 v2 的行数据；大表 / 合画 / v1 是空（保持现有行为）；不进 `to_dict`。
+    design: dict[str, str] = field(default_factory=dict)
+    #: 行号列（`row_index_columns` / `_row_index_name`）：名字在小闭集里、且非空取值恰是从 0 或 1 起逐行 +1 的整数。**不是 `id_like`**（个体编号可以重复、
+    #: 会触发「同一对象重复测量吗」；行号每行一个，不可能是个体）。规则默认不拿它当横轴 / 纵轴，用户仍可在下拉里自己选；不进 `to_dict`（对外响应逐字不变）。
+    row_index: list[str] = field(default_factory=list)
+    #: 取值全相同的列（`constant_columns`）：纯数值列所有有限数值格都是同一个数（夹着文字格的列不记：它的实际取值取决于处理规则，见 `ai_data_recipe.constant_with_cells`），或日期列所有日期格是同一个日期。**没有有限取值的列不算**。
+    #: 规则不拿它当横轴（一条竖线）；大表由扫描时的精确最小 / 最大判。只是事实，不进 `to_dict`（对外响应逐字不变）；`stack_view` 转换后清空。
+    constant: list[str] = field(default_factory=list)
     repeats: bool | None = None
     row_count: int | None = None
     #: 与 `rows` 逐项对应的文件行号（人看到的行号，表头算第 1 行；空行被丢掉所以不是下标 + 2）；空 = 不知道，按下标 + 2
@@ -277,6 +400,14 @@ class DataSummary:
     header_line: int | None = None
     #: 读法的一部分：表头后紧跟的一行单位已被切掉（嗅探认出来的；只在读法与嗅探的表头行一致时才切）。脚本照抄；False = 读法不变
     units_row: bool = False
+    #: 读法的一部分：这张表没有表头行，列名是 `col1`…、第一行是数据（嗅探认出来的；`header_line` 是第一条数据行的物理行号）。脚本照抄；False = 读法不变
+    no_header: bool = False
+    #: 这张表是按哪种读法读出来的：`"xlsx"` = 工作簿（含「后缀不是 .xlsx、内容是工作簿」的文件）；文本表是 None。生成的脚本据它挑读表那一句
+    #: （后缀不再是唯一依据）；不进 `to_dict`（对外响应逐字不变）。
+    kind: str | None = None
+    #: 大表读法的一部分：整列判定（`ColumnTagger.tags()`：`{列下标: 真 = 整列带 % / 假 = 小数逗号}`）。小表是读完整份再判（`tag_columns`），大表先预扫一遍定下它、
+    #: 再按它逐行读；脚本照抄。空 = 没有这样的列（读法不变）
+    col_tags: dict = field(default_factory=dict)
     #: 文本表格实际用的编码（`TEXT_ENCODINGS`；父进程定下、脚本照抄 codec 名，不自己探测）；XLSX / v1 是 None
     encoding: str | None = None
     #: 合画（几份列名相同的表拼成一张）时与 `rows` 逐项对应的「这一行来自哪一份」（该份的分组值）；单份 = 空。`row_numbers` 是各份自己的文件行号
@@ -325,11 +456,16 @@ class DataSummary:
 CSV_SUFFIXES = (".csv",)
 TSV_SUFFIXES = (".tsv", ".tab")
 #: 纯文本的数据导出（仪器 / 数值软件常见）：分隔符与表头行靠嗅探（`read_text_table`）；`.dat` 是二进制时归「读不了」
-TEXT_SUFFIXES = (".txt", ".dat", ".asc")
+TEXT_SUFFIXES = (".txt", ".dat", ".asc", ".prn", ".xy")
 #: GROMACS / Grace 的 `.xvg`：`#` 注释、`@` 指令、空白分隔的数值列；没有表头行，列名在指令里（`xvg_text` 把它改写成带表头行的制表符文本再走同一条读表流水）
 XVG_SUFFIXES = (".xvg",)
-XLSX_SUFFIXES = (".xlsx",)
-TABLE_SUFFIXES = CSV_SUFFIXES + TSV_SUFFIXES + TEXT_SUFFIXES + XVG_SUFFIXES + XLSX_SUFFIXES
+#: JSON Lines（每行一个扁平对象）：`jsonl_text` 把它改写成带表头行的 CSV 文本再走同一条读表流水（与 `.xvg` 同一个办法）
+JSONL_SUFFIXES = (".jsonl", ".ndjson")
+#: `.xlsm` = 带宏的工作簿：表格数据与 `.xlsx` 同一种格式，读单元格不碰宏（见 `xlsxread` 模块说明）
+XLSX_SUFFIXES = (".xlsx", ".xlsm")
+TABLE_SUFFIXES = (
+    CSV_SUFFIXES + TSV_SUFFIXES + TEXT_SUFFIXES + XVG_SUFFIXES + JSONL_SUFFIXES + XLSX_SUFFIXES
+)
 LEGACY_EXCEL_SUFFIXES = xlsxread.LEGACY_SUFFIXES
 
 
@@ -464,11 +600,153 @@ def xvg_text(text):
     return "\n".join(out)
 
 
-def iter_table(lines, delimiter, header_row=None, units_row=False):
+class JsonlError(ValueError):
+    """`jsonl_text` 读不成表：`code` 是 `ERROR_CODES` 里的稳定码（`data_malformed` / `data_too_wide` / `data_empty`）。**运行时类**。"""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+def jsonl_text(text, max_columns=64):
+    """JSON Lines（`.jsonl` / `.ndjson`）全文 → 逗号分隔、带表头行的 CSV 文本（下一步照旧按 `table_from_text` 读）。**运行时函数**。
+
+    每个非空行是一个**扁平对象**，值只能是数字 / 字符串 / 布尔 / null；列 = 各行的键按首次出现顺序取并集，缺键与 null 都是空格子。
+    数字照原文写法（`1e5`、大整数不经 float 往返）；布尔写成 `true` / `false`；字符串原样。**不猜、一律拒绝**（`JsonlError`，码 `data_malformed`）：
+    不是 JSON、不是对象、值是嵌套对象 / 数组、同一行重复键、`NaN` / `Infinity` 这类非标准记号、含 NUL / 孤立代理字符的文字、
+    第一格以 `#` 开头（读表时会被当成注释行整行丢掉，不静默丢）；列数超 `max_columns` → `data_too_wide`；没有任何记录 → `data_empty`。
+    物理行号：表头占第 1 行，原文第 n 行的记录在第 n + 1 行（空行保留为空行）。"""
+
+    def bad(_name):
+        raise ValueError("nonstandard constant")
+
+    def pairs(items):
+        if len({k for k, _ in items}) != len(items):
+            raise ValueError("duplicate key")
+        return dict(items)
+
+    keys = {}
+    records = []
+    for line in re.split(r"\r\n|\r|\n", text):
+        t = line.strip()
+        if not t:
+            records.append(None)
+            continue
+        try:
+            obj = json.loads(
+                t, object_pairs_hook=pairs, parse_float=str, parse_int=str, parse_constant=bad
+            )
+        except (ValueError, RecursionError):
+            raise JsonlError("data_malformed") from None
+        if not isinstance(obj, dict):
+            raise JsonlError("data_malformed")
+        for k, v in obj.items():
+            if isinstance(v, (dict, list)):
+                raise JsonlError("data_malformed")
+            for piece in (k, v):
+                if isinstance(piece, str):
+                    if "\x00" in piece:
+                        raise JsonlError("data_malformed")
+                    try:
+                        piece.encode("utf-8")
+                    except UnicodeEncodeError:
+                        raise JsonlError("data_malformed") from None
+            keys.setdefault(k, None)
+            if len(keys) > max_columns:
+                raise JsonlError("data_too_wide")
+        records.append(obj)
+    if not keys:
+        raise JsonlError("data_empty")
+
+    def cell(v):
+        if v is None:
+            return ""
+        if v is True:
+            return "true"
+        if v is False:
+            return "false"
+        return v
+
+    names = list(keys)
+    if names[0].lstrip().startswith("#"):
+        raise JsonlError("data_malformed")
+    out = io.StringIO()
+    writer = csv.writer(out, lineterminator="\n")
+    writer.writerow(names)
+    for r in records:
+        if r is None:
+            out.write("\n")
+            continue
+        row = [cell(r.get(k)) for k in names]
+        if row[0].lstrip().startswith("#"):
+            raise JsonlError("data_malformed")
+        writer.writerow(row)
+    return out.getvalue()
+
+
+def fill_header(header):
+    """表头里**第一列**的名字是空的（pandas `to_csv()` 把行索引写成第一列、表头留空；R `write.csv`、Excel 的 A1 同理）→ 把它叫 `col1`，
+    与 `xvg_text` 的缺名列同一个叫法（`col<N>`，N 从 1 数）。**只放宽第一列**：其余位置的空名字、重复名字（含与 `col1` 撞名）原样留着，
+    由调用方照旧判 `data_header_invalid`——说明读到的不是表头行（标题行 `实验一,,,`），不替用户猜。返回新列表。**运行时函数**。"""
+    out = list(header)
+    if len(out) >= 2 and not out[0].strip():
+        out[0] = "col1"
+    return out
+
+
+class NamelessTailData(ValueError):
+    """表头末尾「没有名字」的列里有数据（`cut_tail` 抛）：那一列不是 Excel 另存时多出来的空列，读表的调用方一律按 `data_header_invalid` 处理。
+    **运行时类**（与 `cut_tail` 一起进公共模块；生成的脚本里它只会在父进程已核过的表上不出现）。"""
+
+
+def nameless_tail(header):
+    """表头末尾**连续**名字为空的列有几个（至少留一列）。Excel / WPS 另存 CSV 时常在每行末尾多出几个空格子（`a,b,c,,`），表头里它们也是空名字。
+    只数尾部：中间的空名字（`a,,c`）不算，仍是 `data_header_invalid`。**运行时函数**。"""
+    k = 0
+    while k < len(header) - 1 and not header[-1 - k].strip():
+        k += 1
+    return k
+
+
+def cut_tail(cells, keep, total):
+    """一行数据去掉表头里没有名字的尾部列：只保留前 `keep` 格。这一行的宽度不是表头原来的宽度 `total`、或被去掉的格子里有一格不是空的，就抛
+    `NamelessTailData`——前者不是「每行末尾都多了几个空格子」的表，后者是名字空、整列却有数据；两种都与此前一样按 `data_header_invalid`
+    处理（表头里有空名字时，表头判定先于行宽判定），不替用户丢数据、也不改报错的先后。**运行时函数**：整份读（`iter_table` / `_summarize` /
+    `read_xlsx`）与流式读是同一个判据。"""
+    if len(cells) != total or any(c.strip() for c in cells[keep:]):
+        raise NamelessTailData("data_header_invalid")
+    return cells[:keep]
+
+
+def _trim_tail(header, body):
+    """`(表头, 数据行迭代器)` → 去掉表头末尾没有名字的列（`nameless_tail`）与各行对应的格子（`cut_tail`）；没有这样的列原样返回。**运行时函数**。"""
+    k = nameless_tail(header)
+    if not k:
+        return header, body
+    total = len(header)
+    keep = total - k
+    return header[:keep], ((n, cut_tail(c, keep, total)) for n, c in body)
+
+
+def _tagged(body, tags):
+    """数据行迭代器按 `tags` 逐行 `apply_tags`；没有 `tags` 原样返回。**运行时函数**。"""
+    if not tags:
+        return body
+    return ((n, apply_tags(c, tags)) for n, c in body)
+
+
+def _tagged_table(result, tags):
+    """`(表头, 数据行迭代器)` 的数据行套 `_tagged`。**运行时函数**。"""
+    header, body = result
+    return header, _tagged(body, tags)
+
+
+def iter_table(lines, delimiter, header_row=None, units_row=False, no_header=False, tags=None):
     """`(表头, 数据行迭代器)`；迭代器逐条产出 `(物理行号, 单元格列表)`。读法与 `table_from_text` 完全一样（这就是它的实现）：
     `header_row` 为 None：第一条非空记录是表头，其余都是数据（老读法，干净的 CSV / TSV 与它逐字相同）。给了行号：从该行起（第一条起始行号 ≥ 它的记录）
     是表头，之前的行都是说明、不读；表头之后以 `#` 开头**且列数与表头不同**的行是注释、丢掉（列数相同的 `#` 行是数据）。`units_row` 真：表头之后的
-    第一条记录是单位行，不是数据，切掉（嗅探认出来才由调用方给；切掉后数据行的物理行号不变）。没有任何记录 → `([], 空迭代器)`。
+    第一条记录是单位行，不是数据，切掉（嗅探认出来才由调用方给；切掉后数据行的物理行号不变）。`no_header` 真：这张表没有表头行（嗅探认出来才由调用方给：第一条记录整行都是数值、
+    下面也是数值），列名叫 `col1`、`col2`…（与 `xvg_text` / `fill_header` 同一个叫法），第一条记录（从 `header_row` 起算）是数据；表头之后的 `#` 行规则同显式表头行。`tags`（`ColumnTagger.tags()`，大表预扫出来的整列判定）给了就逐行 `apply_tags`。没有任何记录 → `([], 空迭代器)`。
     **流式、运行时函数**：父进程与生成的脚本读出来的必然是同一张表；大文件一遍扫过，内存只与表头和（显式表头行时）开头的注释行有关。"""
     records = iter_records(lines, delimiter)
     if header_row is not None:
@@ -478,12 +756,23 @@ def iter_table(lines, delimiter, header_row=None, units_row=False):
         return [], iter(())
     first_line, first_cells, first_raw = first
     rest = ((n, c) for n, c, _raw in records)
+    if no_header:
+        rest = itertools.chain([(first_line, first_cells)], rest)  # 第一条记录也是数据
     if delimiter == ";":
         rest = ((n, [SemicolonCell(c) if "," in c else c for c in cells]) for n, cells in rest)
     if units_row:
         next(rest, None)
+    if no_header:
+        width = len(first_cells)
+
+        def data():
+            for n, c in rest:
+                if len(c) == width or not c[0].lstrip().startswith("#"):
+                    yield n, c
+
+        return ["col" + str(k + 1) for k in range(width)], _tagged(data(), tags)
     if header_row is None:
-        return [h.strip() for h in first_cells], rest
+        return _tagged_table(_trim_tail(fill_header([h.strip() for h in first_cells]), rest), tags)
     # 列数以表头之后第一条非 `#` 记录为准（没有就取紧跟的第一条）；探测时读过的记录接回去，不丢
     held = []
     probe = None
@@ -494,11 +783,13 @@ def iter_table(lines, delimiter, header_row=None, units_row=False):
             break
     if probe is None and held:
         probe = held[0][1]
-    header = resolve_header(
-        first_cells,
-        first_raw or "",
-        delimiter,
-        len(probe) if probe is not None else len(first_cells),
+    header = fill_header(
+        resolve_header(
+            first_cells,
+            first_raw or "",
+            delimiter,
+            len(probe) if probe is not None else len(first_cells),
+        )
     )
 
     def body():
@@ -506,14 +797,137 @@ def iter_table(lines, delimiter, header_row=None, units_row=False):
             if len(c) == len(header) or not c[0].lstrip().startswith("#"):
                 yield n, c
 
-    return header, body()
+    return _tagged_table(_trim_tail(header, body()), tags)
 
 
-def table_from_text(text, delimiter, header_row=None, units_row=False):
-    """`(表头, 数据行, 数据行的物理行号)`：`iter_table` 的整份文本版（同一份读法，见它的文档）。**运行时函数**。"""
-    header, body = iter_table(io.StringIO(text, newline=""), delimiter, header_row, units_row)
+class ColumnTagger:
+    """整列判定的累加器（`tag_columns` 与大表的预扫描**共用这一个实现**，小表整份读与大表流式读由此得到同一个判定）：逐行 `feed`，最后 `tags()` 给出
+    `{列下标: 真 = 百分号 / 假 = 小数逗号}`。判据（列级，整列每个非空格都要符合，有一格不符整列照旧）：
+    * **百分号**：每格都是 `数字%`（`52.3%`，允许正负号、小数、`%` 前的空白）→ 数值是 `%` 前面的数（**不除以 100**）；
+    * **小数逗号**：只在分隔符是分号 / 制表符时；每格都是 `数字` 或 `数字,数字`、至少一格带逗号、且**没有任何一格长得像千分位**（`1,234`：首组 1–3 位不以 0 开头、
+      其后每组恰好 3 位）→ 逗号是小数点（`1,5` → 1.5）。有一格像千分位就分不清是 1.234 还是 1234，整列照旧（分号文件里是文字，制表符文件里按千分位认）；逗号分隔、空白分隔的表里绝不这样读。
+    **运行时类**。"""
+
+    def __init__(self, width, delimiter):
+        self.pct = [True] * width
+        self.dec = [delimiter in (";", "\t")] * width
+        self.comma = [False] * width
+        self.seen = [False] * width
+
+    def feed(self, cells):
+        for j, cell in enumerate(cells[: len(self.seen)]):
+            t = cell.strip()
+            if not t:
+                continue
+            self.seen[j] = True
+            if self.pct[j] and not re.fullmatch(r"[-+]?[0-9]+(?:\.[0-9]+)?\s*%", t):
+                self.pct[j] = False
+            if self.dec[j]:
+                if not re.fullmatch(r"[-+]?[0-9]+(?:,[0-9]+)?", t) or re.fullmatch(
+                    r"[-+]?[1-9][0-9]{0,2}(?:,[0-9]{3})+", t
+                ):
+                    self.dec[j] = False
+                elif "," in t:
+                    self.comma[j] = True
+
+    def tags(self):
+        out = {}
+        for j, seen in enumerate(self.seen):
+            if not seen:
+                continue
+            if self.pct[j]:
+                out[j] = True
+            elif self.dec[j] and self.comma[j]:
+                out[j] = False
+        return out
+
+
+def apply_tags(cells, tags):
+    """一行的格子按 `tags`（`ColumnTagger.tags()`）把判定为数值的列换成 `NumberCell`（原文 + 数值），别的格原样；没有 `tags` 原样返回。**运行时函数**。"""
+    if not tags:
+        return cells
+    out = list(cells)
+    for j, percent in tags.items():
+        if j < len(out) and out[j].strip():
+            t = out[j].strip()
+            out[j] = NumberCell(t, float(t[:-1]) if percent else float(t.replace(",", ".")))
+    return out
+
+
+def tag_columns(header, rows, delimiter):
+    """整份读的文本表里「整列写法一致」才认的两种数值（判据见 `ColumnTagger`）：整列符合的每格换成 `NumberCell`，别的列原样；返回新的行列表
+    （没有符合的列时就是传进来的那个）。只改内存里的副本，不碰文件。大表（流式）由 `read_text_table` 先预扫一遍定出同一个 `tags`、读表时按它逐行 `apply_tags`。**运行时函数**。"""
+    tagger = ColumnTagger(len(header), delimiter)
+    for r in rows:
+        tagger.feed(r)
+    tags = tagger.tags()
+    return [apply_tags(r, tags) for r in rows] if tags else rows
+
+
+def _percent_tagged_columns(rows) -> set[int]:
+    return {
+        j
+        for row in rows
+        for j, cell in enumerate(row)
+        if isinstance(cell, NumberCell) and cell.rstrip().endswith("%")
+    }
+
+
+def percent_mixed_columns(rows, *, percent_cols=None) -> list[int]:
+    """同一列里既有明确的百分数点、又有普通数的列下标。空、缺失与文字不充当数值证据。运行时函数。"""
+    if percent_cols is None:
+        percent_cols = _percent_tagged_columns(rows)
+    return sorted(
+        j
+        for j in percent_cols
+        if any(
+            j < len(row)
+            and parse_cell(row[j])[0] == "numeric"
+            and not (isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"))
+            for row in rows
+        )
+    )
+
+
+def percent_scale_mismatch(rows) -> bool:
+    """合画用：拼好的表里有没有「百分数点与普通数混在同一列」。运行时函数。"""
+    return bool(percent_mixed_columns(rows))
+
+
+def settle_percent_scale(rows):
+    """同一张表的百分比列允许普通零（两种尺度下都为零）；还有普通非零数则整列退回存储原值。
+    没有真正百分比格子的列不猜比例。就地改并返回 `rows`，父进程与导出脚本共用。"""
+    from decimal import Decimal, DecimalException
+
+    percent_cols = _percent_tagged_columns(rows)
+    for row in rows:
+        for j in percent_cols:
+            if j >= len(row) or isinstance(row[j], NumberCell):
+                continue
+            cell = row[j]
+            if parse_cell(cell) != ("numeric", 0):
+                continue
+            try:
+                if Decimal(str(cell).strip()).is_zero():  # 浮点下溢不等于原始数值为零
+                    row[j] = NumberCell(f"{cell.strip()}%", float(cell))
+                    row[j].raw = cell
+            except (DecimalException, ValueError):
+                continue
+
+    for j in percent_mixed_columns(rows, percent_cols=percent_cols):
+        for row in rows:
+            if j < len(row) and isinstance(row[j], NumberCell) and row[j].rstrip().endswith("%"):
+                row[j] = getattr(row[j], "raw", row[j])
+    return rows
+
+
+def table_from_text(text, delimiter, header_row=None, units_row=False, no_header=False):
+    """`(表头, 数据行, 数据行的物理行号)`：`iter_table` 的整份文本版（同一份读法，见它的文档），多一步整列判定 `tag_columns`（整列带 `%` / 整列小数逗号）。**运行时函数**。"""
+    header, body = iter_table(
+        io.StringIO(text, newline=""), delimiter, header_row, units_row, no_header
+    )
     pairs = list(body)
-    return header, [c for _, c in pairs], [n for n, _ in pairs]
+    return header, tag_columns(header, [c for _, c in pairs], delimiter), [n for n, _ in pairs]
 
 
 # --- 嗅探（只在父进程）
@@ -601,6 +1015,8 @@ class TextLayout:
     sure: bool
     #: 表头行后面紧跟一行单位（`nm  a.u.`）、再往后才是数据：读表时把这一行切掉（不是数据，也不是第二个表头）
     units: bool = False
+    #: 这张表没有表头行（第一条记录整行都是数值、下面也是数值）：`header_line` 是第一条数据的物理行号，列名叫 `col1`…；读表时第一条记录算数据
+    no_header: bool = False
 
 
 @dataclass(frozen=True)
@@ -631,6 +1047,58 @@ def _ragged_hint(sample: str) -> RaggedLayout | None:
         if best is None or key > best[0]:
             best = (key, RaggedLayout(d, same[0][0]))
     return best[1] if best else None
+
+
+def _headerless(block) -> bool:
+    """块的第一条记录**每一格都是数值**（`parse_cell` 判 `numeric`，空格 / NaN / 文字都不算）、而且紧随其后的记录（最多 50 条非 `#` 行，至少 1 条）里每个非空格子也是
+    数值 → 这张表没有表头行：第一行是数据（`10.00  116` 这种两列纯数字的仪器导出）。**只看整行**：表头本来就是数字、第一列却是文字的宽表（`year,2019,2020`）
+    第一格是文字，不算；数字表头压在整张纯数字的表上（`2019 2020 2021` 下面全是数）分不开，按没有表头读（嗅探仍标「猜的」，`unsure`）。"""
+    rows = [r for _n, r in block if not _is_hash(r)]
+    if len(rows) < 2 or any(parse_cell(c)[0] != "numeric" for c in rows[0]):
+        return False
+    return all(parse_cell(c)[0] in ("numeric", "nan") for r in rows[1:51] for c in r if c.strip())
+
+
+def _header_end(block, numeric) -> int:
+    """块里第一条「有数值列的格子是数」的记录的下标 = 它之前有几条记录是表头候选（0 条：没有候选，表头在块外或没有表头）；没有数值列时按 1（只有第一条）。"""
+    if not numeric:
+        return 1
+    return next(
+        (i for i, (_n, r) in enumerate(block) if any(_numlike(r[j]) for j in numeric)),
+        0,
+    )
+
+
+def _pick_header(d: str, block, width: int, k: int) -> TextLayout:
+    """块里前 `k`（≥ 1）条记录是表头候选：挑哪一条是列名。**文本表（`_detect`）与 XLSX（`xlsx_header_guess`）共用这一个判据**。"""
+    cands = [r for r in block[:k] if not _is_hash(r[1])] or block[:k]  # 与表头同列数的 `#` 行是注释
+    # 默认取第一条像名字的（老读法）。例外：候选里有**单位行**（`nm  a.u.`）时，列名是紧挨在它前面的那一行——更前面同列数的说明行
+    # （`operator: lab`）也「像名字」，不能因它排在前面被选中。没有单位行时不往后挪：`group,value` 后面紧跟一条夹着文字标记的观测
+    # （`control,<0.1`）也「像名字」，那是数据不是表头。
+    u = next((i for i, r in enumerate(cands) if _is_units_row(r[1], width)), None)
+    if u is not None and u >= 1 and _name_like(cands[u - 1][1]):
+        pick = cands[u - 1]
+    else:
+        pick = next((r for r in cands if _name_like(r[1])), cands[0])
+    return TextLayout(d, pick[0], len(cands) == 1, _units_follow(block, pick, k, width))
+
+
+def xlsx_header_guess(table: list[list[str]], numbers: list[int]) -> int | None:
+    """XLSX 的表头行是哪一行（工作表行号）——**只在第一条非空行读不成表头时**才问（`_summarize_book`）：开头有标题行（`酶标仪导出 2026-11-20`）、
+    列名在后面几行。判据与文本表是同一个（`_block` / `_numeric_columns` / `_header_end` / `_pick_header`；XLSX 的每一行已经是切好的格子，所以没有分隔符那一层）。
+    给不出（没有成块的数据、没有候选、猜的就是第一行、表头后紧跟单位行——XLSX 不切单位行）= None，调用方照旧报原来的错。"""
+    recs = [(n, list(r)) for n, r in zip(numbers, table) if any(c.strip() for c in r)]
+    blk = _block(recs)
+    if blk is None:
+        return None
+    width, block, _plain = blk
+    k = _header_end(block, _numeric_columns(block, width))
+    if k < 1:
+        return None
+    layout = _pick_header("xlsx", block, width, k)
+    if layout.units or layout.header_line == recs[0][0]:
+        return None
+    return layout.header_line
 
 
 def _detect(text: str, suffix: str) -> TextLayout | RaggedLayout | None:
@@ -682,25 +1150,9 @@ def _detect(text: str, suffix: str) -> TextLayout | RaggedLayout | None:
             first = next(r for r in recs if not _is_hash(r[1]) and len(r[1]) == width)
             return RaggedLayout(d, first[0])
         # 表头候选
-        k = 1
-        if numeric:
-            k = next(
-                (i for i, (_n, r) in enumerate(block) if any(_numlike(r[j]) for j in numeric)),
-                0,
-            )
+        k = _header_end(block, numeric)
         if k >= 1:
-            cands = [r for r in block[:k] if not _is_hash(r[1])] or block[
-                :k
-            ]  # 与表头同列数的 `#` 行是注释
-            # 默认取第一条像名字的（老读法）。例外：候选里有**单位行**（`nm  a.u.`）时，列名是紧挨在它前面的那一行——更前面同列数的说明行
-            # （`operator: lab`）也「像名字」，不能因它排在前面被选中。没有单位行时不往后挪：`group,value` 后面紧跟一条夹着文字标记的观测
-            # （`control,<0.1`）也「像名字」，那是数据不是表头。
-            u = next((i for i, r in enumerate(cands) if _is_units_row(r[1], width)), None)
-            if u is not None and u >= 1 and _name_like(cands[u - 1][1]):
-                pick = cands[u - 1]
-            else:
-                pick = next((r for r in cands if _name_like(r[1])), cands[0])
-            return TextLayout(d, pick[0], len(cands) == 1, _units_follow(block, pick, k, width))
+            return _pick_header(d, block, width, k)
         first_line = block[0][0]
         prev = next((r for r in reversed(recs) if r[0] < first_line), None)
         if prev is not None:
@@ -708,6 +1160,8 @@ def _detect(text: str, suffix: str) -> TextLayout | RaggedLayout | None:
             hdr = resolve_header(prev[1], raw, d, width)
             if (_is_hash(prev[1]) or d == "ws") and len(hdr) == width and all(hdr):
                 return TextLayout(d, prev[0], True)
+        if _headerless(block):
+            return TextLayout(d, first_line, False, no_header=True)
         return TextLayout(d, first_line, False)
     return _ragged_hint(sample)
 
@@ -868,7 +1322,7 @@ def _read_small_text_table(
     上限沿用 `MAX_BYTES` / `MAX_ROWS` / `MAX_COLUMNS`。只读：数据文件不被改写。后缀是 `.csv` / `.tsv` / `.tab` 而嗅探不出读法时，
     退回老读法（第一行是表头、按后缀分隔），错误码与 v1 逐字相同。"""
     p = Path(path)
-    suffix = p.suffix.lower()
+    suffix = _effective_suffix(p)
     try:
         size = p.stat().st_size
         if size > SMALL_BYTES:
@@ -888,17 +1342,27 @@ def _read_small_text_table(
 
     if "\x00" in text:
         return _unreadable("data_binary")
-    if sum(1 for ch in text if ch < " " and ch not in "\t\r\n\f") > max(8, len(text) // 50):
+    if _ctrl_heavy(text):
         return _unreadable("data_binary")  # 控制字符占 2% 以上：不是文本
     if not text.strip():
         return _unreadable("data_empty")
     if suffix in XVG_SUFFIXES:
         text = xvg_text(text)  # 脚本里调用的是同一个函数（见 `ai_data_template._reader_expr`）
+    if suffix in JSONL_SUFFIXES:
+        if encoding not in ("utf-8", "utf-8-bom"):
+            return _unreadable(
+                "data_decode_error"
+            )  # JSON Lines 只认 UTF-8（可带 BOM）：脚本里写死 `utf-8-sig`
+        try:
+            text = jsonl_text(text, MAX_COLUMNS)  # 脚本里调用的是同一个函数
+        except JsonlError as exc:
+            return _unreadable(exc.code)
+        header_row = None  # 表头永远是改写后的第 1 行：调用方指定的行号对它没有意义
     if text.count("\n") + text.count("\r") > 2 * SMALL_ROWS + 1000:
         return _unreadable("data_too_long")
     sha = hashlib.sha256(raw).hexdigest()
     try:
-        layout = _detect(text, suffix)
+        layout = TextLayout(",", 1, True) if suffix in JSONL_SUFFIXES else _detect(text, suffix)
     except csv.Error:
         return _unreadable("data_malformed")
     if isinstance(layout, RaggedLayout):
@@ -928,6 +1392,8 @@ def _read_small_text_table(
             table = list(csv.reader(io.StringIO(text, newline=""), delimiter=delim))
         except csv.Error:
             return _unreadable("data_malformed")
+        if table:  # 整列判定与脚本里的 `table_from_text` 同一个（`tag_columns`）
+            table = [table[0], *tag_columns(table[0], table[1:], delim)]
         try:
             summ = _summarize(
                 table,
@@ -955,15 +1421,20 @@ def _read_small_text_table(
         script_header = None
     # 单位行只在读的就是嗅探认出的那一行表头时才切：用户另指一行（`header_rows`）= 他在说「读法由我定」，不替他猜单位行
     units = bool(layout.units and line == layout.header_line)
+    # 没有表头行同理：只在读的就是嗅探认出的那一行时才成立（用户另指一行 = 读法由他定；摘要的 `header_line` 传回来重读时正是这一行，读出同一张表）
+    no_header = bool(layout.no_header and line == layout.header_line)
+    tail_data = False
     try:
         header, rows, row_lines = (
             table_from_text(text, delim, script_header, True)
             if units
-            else table_from_text(text, delim, script_header)
+            else table_from_text(text, delim, script_header, False, no_header)
         )
     except csv.Error:
         return _unreadable("data_malformed")
-    if not header:
+    except NamelessTailData:  # 表头末尾没有名字的列里有数据：与名字空的列一样是 `data_header_invalid`（下面 `_summarize` 前统一处理）
+        header, rows, row_lines, tail_data = [], [], [], True
+    if not header and not tail_data:
         if header_row is not None:
             return _tt(
                 "unreadable", code="data_header_row_invalid", delimiter=delim,
@@ -972,6 +1443,8 @@ def _read_small_text_table(
         return _unreadable("data_empty")
     guessed = not layout.sure and header_row is None
     try:
+        if tail_data:
+            raise DataSourceError("data_header_invalid")
         summ = _summarize(
             [header, *rows],
             path_name=p.name,
@@ -985,6 +1458,7 @@ def _read_small_text_table(
             header_line=line,
             encoding=encoding,
             units_row=units,
+            no_header=no_header,
         )
     except DataSourceError as exc:
         if guessed and exc.code == "data_header_invalid":
@@ -1093,6 +1567,14 @@ def _head_text(p: Path, codec: str) -> str:
     return text[: cut + 1] if cut > 0 and len(raw) >= LARGE_HEAD_BYTES else text
 
 
+def _header_invalid_on_tail(body):
+    """把流式读里 `cut_tail` 抛的 `NamelessTailData` 换成 `DataSourceError("data_header_invalid")`（逐行透传，其余原样）。"""
+    try:
+        yield from body
+    except NamelessTailData:
+        raise DataSourceError("data_header_invalid") from None
+
+
 def _scan_summary(
     header_cells,
     body,
@@ -1108,10 +1590,12 @@ def _scan_summary(
     units_row: bool,
     path: str | None = None,
     pos=None,
+    no_header: bool = False,
+    col_tags: dict | None = None,
 ) -> DataSummary:
     """大表的一遍扫描：`_summarize` 的流式版（同样的列统计、同样的错误码），行不进内存。结构线索用有界集合（`_Facts`）。
     除受控摘要外留下精确的整表统计（行数、每列有限数值的个数 / 最小 / 最大）与前 `LARGE_PREVIEW_ROWS` 行。"""
-    header = [h.strip() for h in header_cells]
+    header, body = _trim_tail(fill_header([h.strip() for h in header_cells]), body)
     if len(header) > MAX_COLUMNS:
         raise DataSourceError("data_too_wide", str(len(header)))
     if any(not h for h in header) or len(set(header)) != len(header):
@@ -1123,17 +1607,19 @@ def _scan_summary(
     lvls = [levels[h] for h in header]
     stats = {h: ColStat() for h in header}
     sts = [stats[h] for h in header]
+    dvals: list[set] = [set() for _ in header]
     id_cols = [j for j, h in enumerate(header) if _id_name(h)]
     id_sets = {j: set() for j in id_cols}
     id_n = dict.fromkeys(id_cols, 0)
     id_nonint = dict.fromkeys(id_cols, False)
     id_over: set[int] = set()
+    seq = {j: _SeqTrack() for j, h in enumerate(header) if _row_index_name(h)}
     first_set: set[str] = set()
     first_ok = True
     count = 0
     preview: list[list[str]] = []
     pnums: list[int] = []
-    for n, r in body:
+    for n, r in _header_invalid_on_tail(body):
         if len(r) != ncols:
             raise DataSourceError("data_ragged")
         count += 1
@@ -1150,6 +1636,8 @@ def _scan_summary(
             s = cols[j]
             if cls == "numeric":
                 s.numeric += 1
+                if col_tags and col_tags.get(j) is True:
+                    s.percent_numeric += 1
                 st = sts[j]
                 st.numeric += 1
                 if st.lo is None:
@@ -1160,8 +1648,11 @@ def _scan_summary(
                     st.hi = v
             elif cls == "text":
                 s.text_count += 1
-                if parse_date(cell) is not None:
+                when = parse_when(cell)
+                if when is not None:
                     s.dates += 1
+                    if len(dvals[j]) < 2:  # 只为「是不是只有一个日期」：见到第二个就不再收
+                        dvals[j].add(when)
                 if len(s.text) < TEXT_SAMPLES:
                     s.text.append(cell.strip())
                 lv = lvls[j]
@@ -1171,6 +1662,9 @@ def _scan_summary(
                 s.empty += 1
             else:
                 s.nan += 1
+        for j, tr in seq.items():
+            if tr.ok:
+                tr.feed(*parse(r[j]))
         if first_ok:
             lab = r[0].strip()
             if lab in first_set or len(first_set) >= STRUCTURE_SET_CAP:
@@ -1225,6 +1719,18 @@ def _scan_summary(
         layout=layout,
         groups=groups,
         id_like=id_like,
+        row_index=[
+            h
+            for j, h in enumerate(header)
+            if j in seq and seq[j].holds() and seq[j].n == count and h not in id_like
+        ],
+        # 取值全相同的列（口径同 `constant_columns`）：数值列看扫描留下的精确最小 / 最大，日期列看上面收的至多两个不同日期
+        constant=[
+            h
+            for j, h in enumerate(header)
+            if (per[h].kind == "numeric" and stats[h].lo is not None and stats[h].lo == stats[h].hi)
+            or (per[h].kind == "date" and len(dvals[j]) == 1)
+        ],
         repeats=repeats,
         row_count=count,
         delimiter=delimiter,
@@ -1232,6 +1738,8 @@ def _scan_summary(
         header_line=header_line,
         encoding=encoding,
         units_row=units_row,
+        no_header=no_header,
+        col_tags=dict(col_tags or {}),
         large=LargeInfo(count, stats, preview, pnums, path),
     )
 
@@ -1244,13 +1752,41 @@ def _old_reader_stream(fh, delimiter):
             yield n, row
 
 
+#: 大表整列判定的预扫：先只看开头这么多行，没有哪一列还可能符合就不再读第二遍（绝大多数大表没有带 `%` / 小数逗号的列）
+TAG_HEAD_ROWS = 2000
+
+
+def _large_tags(p, codec, delim, script_header, units, no_header, size) -> dict:
+    """大表的整列判定 `{列下标: 真 = 百分号 / 假 = 小数逗号}`（判据与小表整份读的 `tag_columns` 是同一个 `ColumnTagger`）：开头 `TAG_HEAD_ROWS` 行里
+    没有任何一列还可能符合就是空；否则再整份读一遍（流式，可取消）定下来。表头读不出来 / 尾部没有名字的列有数据等错误这里不管，留给紧接着的扫描按原样报。"""
+    try:
+        with io.TextIOWrapper(p.open("rb"), encoding=codec, newline="") as fh:
+            header, body = iter_table(fh, delim, script_header, units, no_header)
+            if not header:
+                return {}
+            tagger = ColumnTagger(len(header), delim)
+            for _n, cells in itertools.islice(body, TAG_HEAD_ROWS):
+                tagger.feed(cells)
+            # 「开头没有符合的列」不等于「后面不会有」：小数逗号列可以以整数开头（`1`、`2`……到第 2001 行才出现 `1,5`），百分号列可以以空格开头。
+            # 只有每一列都已经被开头的某一格否掉（既不可能整列带 %，也不可能整列小数逗号）才省掉第二遍（Codex #2346 P2）
+            if not (any(tagger.pct) or any(tagger.dec)):
+                return {}
+            for count, (_n, cells) in enumerate(body, start=1):
+                tagger.feed(cells)
+                if not count & 0xFFFF:
+                    progress.tick("scan", fh.buffer.tell(), size)
+            return tagger.tags()
+    except NamelessTailData:
+        return {}
+
+
 def _read_large_text_table(p: Path, *, header_row: int | None, size: int) -> TextTable:
     """大表（超过 `SMALL_BYTES` / `SMALL_ROWS`）的 `read_text_table`：判定与小表同一套（同一个 `_detect`、同一组错误码与「认得准 / 猜的」口径），
     只是流式读。`.xvg` 要整份改写文本，大表不支持（`data_too_large`）。嗅探 / 预览 / 说明行只看开头 `LARGE_HEAD_BYTES`；
     读法里的 `header_row` 在大表里总是显式的行号（不去判断「整份没有 `#` 行」）。"""
-    suffix = p.suffix.lower()
-    if suffix in XVG_SUFFIXES:
-        return _unreadable("data_too_large")
+    suffix = _effective_suffix(p)
+    if suffix in XVG_SUFFIXES + JSONL_SUFFIXES:
+        return _unreadable("data_too_large")  # 要整份改写文本，大表不支持
     try:
         checked = _stream_check(p)
     except OSError:
@@ -1289,6 +1825,7 @@ def _read_large_text_table(p: Path, *, header_row: int | None, size: int) -> Tex
     old_reader = layout.header_line == 0 and header_row is None
     line = 1 if old_reader else (header_row if header_row is not None else layout.header_line)
     units = bool(not old_reader and layout.units and line == layout.header_line)
+    no_header = bool(not old_reader and layout.no_header and line == layout.header_line)
     script_header = None if old_reader else line
     guessed = not old_reader and not layout.sure and header_row is None
     summ = None
@@ -1306,13 +1843,17 @@ def _read_large_text_table(p: Path, *, header_row: int | None, size: int) -> Tex
                         units_row=False, path=str(p), pos=fh.buffer.tell,
                     )  # fmt: skip
             else:
-                head_cells, body = iter_table(fh, delim, script_header, units)
+                col_tags = _large_tags(p, codec, delim, script_header, units, no_header, size)
+                head_cells, body = iter_table(
+                    fh, delim, script_header, units, no_header, col_tags or None
+                )
                 if head_cells:
                     ncols = len(head_cells)
                     summ = _scan_summary(
                         head_cells, body, path_name=p.name, sha256=sha, size=size, parse=parse_cell,
                         delimiter=delim, header_row=script_header, header_line=line,
-                        encoding=encoding, units_row=units, path=str(p), pos=fh.buffer.tell,
+                        encoding=encoding, units_row=units, no_header=no_header, path=str(p),
+                        pos=fh.buffer.tell, col_tags=col_tags,
                     )  # fmt: skip
     except csv.Error:
         return _unreadable("data_malformed")
@@ -1387,6 +1928,287 @@ def read_text_table(
     return out
 
 
+# --------------------------------------------------------------------------- 按内容认数据文件（ADR 0178 修订 2026-11-30）
+# 「这份文件按哪种读法读」只有一个出处：`table_kind`。后缀在名单里：与以前逐字相同（不嗅探、不读文件）；后缀不在名单里（含没有后缀）：
+# 读文件开头一小段按内容判——只认「工作簿」与「通用文本表」两种，其余一律不是数据文件（不列、不报错）。
+#: 后缀 → 读法。`legacy` = `.xls` / `.xlsb`（明确拒绝，`data_excel_unsupported`）
+_SUFFIX_KIND: dict[str, str] = {
+    **dict.fromkeys(CSV_SUFFIXES, "csv"),
+    **dict.fromkeys(TSV_SUFFIXES, "tsv"),
+    **dict.fromkeys(TEXT_SUFFIXES, "text"),
+    **dict.fromkeys(XVG_SUFFIXES, "xvg"),
+    **dict.fromkeys(JSONL_SUFFIXES, "jsonl"),
+    **dict.fromkeys(XLSX_SUFFIXES, "xlsx"),
+    **dict.fromkeys(LEGACY_EXCEL_SUFFIXES, "legacy"),
+}
+#: 明显不是数据的后缀：**不读内容**（闭集；省嗅探名额，也省得把它们的内容误当成表）。分五类，各给理由：
+#: 源码 / 脚本（内容是代码，行宽碰巧整齐也不是数据）、文档 / 标记 / 配置（散文、键值、标记语言）、图片 / 音视频 / 字体（二进制）、
+#: 压缩包 / 可执行 / 库 / 编译产物 / 磁盘镜像（二进制；压缩包里的工作簿不按名字外的东西认）、二进制数据容器（本链路不读）与
+#: Tavotto 自己 / 编辑器 / 系统产生的东西（图、临时文件）。**不含** `.log` / `.out` / `.res` / `.dat` 之类——那些恰是要靠内容认的。
+NEVER_DATA_SUFFIXES = (
+    # 源码 / 脚本
+    ".py", ".pyi", ".pyw", ".ipynb", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".c", ".h",
+    ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".cs", ".java", ".kt", ".scala", ".go", ".rs", ".rb",
+    ".php", ".pl", ".pm", ".lua", ".swift", ".r", ".jl", ".m", ".f", ".f90", ".for", ".sh",
+    ".bash", ".zsh", ".fish", ".bat", ".cmd", ".ps1", ".sql", ".cu", ".vue", ".svelte",
+    # 文档 / 标记 / 配置
+    ".md", ".markdown", ".rst", ".tex", ".bib", ".html", ".htm", ".xhtml", ".xml", ".json",
+    ".yaml", ".yml", ".toml", ".ini", ".cfg", ".conf", ".css", ".scss", ".less", ".lock",
+    ".rtf", ".doc", ".docx", ".dotx", ".odt", ".ods", ".odp", ".ppt", ".pptx", ".pdf", ".epub",
+    # 图片 / 音视频 / 字体
+    ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".ico", ".icns", ".svg",
+    ".eps", ".ps", ".ai", ".emf", ".wmf", ".psd", ".heic", ".raw", ".mp3", ".wav", ".flac",
+    ".ogg", ".aac", ".m4a", ".mp4", ".mov", ".avi", ".mkv", ".webm", ".ttf", ".otf", ".woff",
+    ".woff2", ".ttc",
+    # 压缩包 / 可执行 / 库 / 编译产物 / 磁盘镜像
+    ".zip", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".rar", ".tar", ".exe", ".dll", ".so",
+    ".dylib", ".bin", ".o", ".a", ".obj", ".lib", ".pyc", ".pyo", ".pyd", ".whl", ".jar",
+    ".class", ".app", ".msi", ".dmg", ".iso", ".img", ".apk", ".deb", ".rpm",
+    # 二进制数据容器
+    ".db", ".sqlite", ".sqlite3", ".parquet", ".feather", ".npy", ".npz", ".h5", ".hdf5",
+    ".mat", ".pkl", ".pickle", ".sav", ".rds", ".rdata", ".fits",
+    # 编辑器 / 系统产生的
+    ".tmp", ".temp", ".swp", ".swo", ".lnk", ".url",
+)  # fmt: skip
+#: 嗅探的上限：每个文件只读开头 `SNIFF_HEAD_BYTES`；一次发现最多嗅探 `SNIFF_MAX_FILES` 个未知后缀文件（超过的不看，发现结果标 `truncated`）；
+#: 超过 `MAX_BYTES` 的文件（读表本来就拒）与空文件不看
+SNIFF_HEAD_BYTES = 64 * 1024
+SNIFF_MAX_FILES = 200
+#: 文本判据（以结构一致性为主，细则见 `_sniff_text`）：只有空白分隔的才要求数值格占比 `SNIFF_MIN_NUMERIC_SHARE`；数据块要占非注释行的
+#: `SNIFF_MIN_BLOCK_SHARE` 以上（前面最多是说明行）
+SNIFF_MIN_RECORDS = 5
+SNIFF_MIN_RECORDS_EXPLICIT = (
+    4  # 逗号 / 制表符 / 分号分隔：表头 + 至少 3 行数据（`percent_strings` 这类小表有 6 行）
+)
+SNIFF_MIN_BLOCK_SHARE = 0.5
+SNIFF_MIN_NUMERIC_SHARE = 0.5
+#: 文件头的魔数：认得就是二进制 / 别的格式（不用再解码）。**只收带不可打印字节的、或不可能是表头的**：纯可打印的短前缀
+#: （BMP 的 `BM`、可执行文件的 `MZ`、`ID3`、`RIFF`、`GIF8`、`OggS`、`fLaC`、`BZh`、`PAR1`、`Rar!`）会撞上真实的列名
+#: （`BMI,age`、质谱的 `MZ,intensity`、`ID3,score`），不放在这里——那些格式的真文件开头几十字节里必有 NUL / 控制字符，由随后的
+#: NUL 与控制字符判据（`_ctrl_heavy`）拒掉
+_BINARY_MAGIC = (
+    b"\x89PNG", b"\xff\xd8\xff", b"%PDF", b"\x1f\x8b", b"II*\x00", b"MM\x00*",
+    b"\x7fELF", b"\xcf\xfa\xed\xfe", b"\xce\xfa\xed\xfe", b"\xca\xfe\xba\xbe",
+    b"SQLite format 3\x00", b"\xd0\xcf\x11\xe0", b"7z\xbc\xaf", b"\xfd7zXZ",
+    b"\x89HDF", b"\x93NUMPY",
+)  # fmt: skip
+#: 按内容认出来的文件（后缀不在名单里）整份读下来是这些码 = 其实不是数据文件：发现 / 概览不列它（不当成「读不了的数据」）
+NOT_DATA_CODES = ("data_not_table", "data_binary", "data_empty")
+_SNIFF_CACHE: dict = {}
+_SNIFF_CACHE_MAX = 4096
+_SNIFF_LOCK = threading.Lock()
+
+
+#: 内容认出来的文件按它的种类对应的后缀规则读（与同内容的该后缀文件逐项相同）
+_KIND_SUFFIX = {"csv": ".csv", "tsv": ".tsv", "text": ".txt"}
+
+
+def _effective_suffix(p: Path) -> str:
+    """读文本表时用的「后缀」：后缀本身（小写）；不在名单里的文件取 `table_kind` 种类对应的后缀（`csv` → `.csv` 等），这样内容相同就读出相同的表。"""
+    suffix = p.suffix.lower()
+    if suffix in _SUFFIX_KIND:
+        return suffix
+    return _KIND_SUFFIX.get(table_kind(p) or "", suffix)
+
+
+def may_be_data_name(name: str) -> bool:
+    """纯字符串、不碰文件系统：这个文件名**可能**是数据文件（后缀在名单里，或不在闭集里）。给「脚本来源注释里的数据路径」这类只有名字的场合；
+    是不是真的数据文件仍由发现遍历（`walk_data_files`）+ `table_kind` 说了算。"""
+    base = name.rsplit("/", 1)[-1].lower()
+    if not base or base.startswith((".", "~$")):
+        return False
+    return base.endswith(TABLE_SUFFIXES) or not base.endswith(NEVER_DATA_SUFFIXES)
+
+
+def table_kind(path: str | Path) -> str | None:
+    """这份文件按哪种读法读：`csv` / `tsv` / `text` / `xvg` / `jsonl` / `xlsx` / `legacy`（`.xls` / `.xlsb`，拒绝读），不是数据文件 = `None`。
+
+    **后缀在名单里**（`TABLE_SUFFIXES` + 旧 Excel）：只看后缀，不碰文件系统，与以前逐字相同。**不在名单里**（含没有后缀）：后缀不在
+    `NEVER_DATA_SUFFIXES` 才读文件开头一小段按内容判（`sniff_kind`），只会得到 `xlsx` / `csv` / `tsv` / `text` / `None`。父进程读表、生成脚本挑读表那一句、
+    概览、发现，全部经这一个函数。**不抛异常**、只读。"""
+    p = Path(path)
+    kind = _SUFFIX_KIND.get(p.suffix.lower())
+    if kind is not None:
+        return kind
+    if p.name.lower().endswith(NEVER_DATA_SUFFIXES):
+        return None
+    return sniff_kind(p)
+
+
+def _ctrl_heavy(text: str) -> bool:
+    """控制字符占 2% 以上（`\\t` `\\r` `\\n` `\\f` 不算）：不是文本。`_read_small_text_table` 与嗅探共用这一条。"""
+    return sum(1 for ch in text if ch < " " and ch not in "\t\r\n\f") > max(8, len(text) // 50)
+
+
+def sniff_kind(path: Path) -> str | None:
+    """按内容判后缀不在名单里的文件：`xlsx`（zip 且 `xlsxread.XlsxBook` 打得开、至少一张表）/ `text`（通用文本表，判据见 `_sniff_text`）/ `None`。
+    只认普通文件（不跟随链接、不读隐藏文件与 Excel 锁文件、FIFO / 设备不碰）；只读开头 `SNIFF_HEAD_BYTES`（xlsx 另由 `XlsxBook` 按它自己的防护
+    与上限打开）；任何意外 = `None`。结果按（路径、字节数、mtime、inode）缓存。"""
+    if path.name.startswith((".", "~$")):
+        return None
+    try:
+        st = os.lstat(path)
+    except OSError:
+        return None
+    if not stat.S_ISREG(st.st_mode) or not 0 < st.st_size <= MAX_BYTES:
+        return None
+    key = (str(path), st.st_size, st.st_mtime_ns, st.st_ino)
+    with _SNIFF_LOCK:
+        if key in _SNIFF_CACHE:
+            return _SNIFF_CACHE[key]
+    try:
+        out = _sniff_uncached(path, st.st_size)
+    except Exception:  # noqa: BLE001 - 一份文件的任何意外只是「不是数据文件」，不拖垮发现
+        out = None
+    with _SNIFF_LOCK:
+        if len(_SNIFF_CACHE) >= _SNIFF_CACHE_MAX:
+            _SNIFF_CACHE.clear()
+        _SNIFF_CACHE[key] = out
+    return out
+
+
+def _sniff_uncached(path: Path, size: int) -> str | None:
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError:
+        return None
+    with os.fdopen(fd, "rb") as fh:
+        head = fh.read(SNIFF_HEAD_BYTES)
+    if head.startswith(b"PK\x03\x04"):
+        if size > xlsxread.MAX_BYTES:
+            return None
+        try:
+            with xlsxread.XlsxBook(
+                path
+            ) as book:  # 成员数 / 解压大小 / 实体 / 路径穿越等防护一条不少，不绕过
+                return "xlsx" if book.sheets else None
+        except xlsxread.XlsxError:
+            return None
+    if head.startswith(_BINARY_MAGIC):
+        return None
+    return _sniff_text(head, truncated=size > len(head))
+
+
+_PERCENT = re.compile(r"[-+]?\d+(?:\.\d+)?\s*%")
+#: 空白分隔时「整列都是它」的记号：`key = 1`、`| 1 | 2 |`、`a : 1`——配置 / 标记的形状，不是测量
+_PUNCT_ONLY = re.compile(r"[^\w\s]+")
+
+
+def _sniff_num(cell: str) -> bool:
+    """嗅探用的「像数」：`_numlike` 加上单个百分数（`52.3%`；整列带 % 读表时才按数，嗅探只要认得它是数）。"""
+    return _numlike(cell) or bool(_PERCENT.fullmatch(cell.strip()))
+
+
+def _sniff_text(head: bytes, *, truncated: bool) -> str | None:
+    """开头一段是不是文本表，是则给读法 `csv` / `tsv` / `text`（后缀不在名单里的文件，之后就按这个种类对应的后缀规则读，与同内容的 `.csv` / `.tsv` / `.txt`
+    逐项相同：见 `_effective_suffix`），不是则 `None`。同一套嗅探（`decode_text` / `_detect`），判据以**结构一致性**为主：
+
+    * 有明确分隔符（逗号 / 分号 → `csv`，制表符 → `tsv`）：数据块里各记录列数一致、≥ 2 列、≥ `SNIFF_MIN_RECORDS_EXPLICIT` 条记录（表头 + 至少 3 行数据），
+      且**至少一列是数值列**（`_numeric_columns`：该列多数格是数，百分数算数）。文字分类列多、数值列少是常态，不因此拒收；同值整列（单位 / 批次）也常见，不拒收。
+    * 只有空白分隔（`text`，散文风险高所以更严）：≥ `SNIFF_MIN_RECORDS` 条记录、块里数值格占 `SNIFF_MIN_NUMERIC_SHARE` 以上、没有整列是同一个纯标点记号的列
+      （`=` / `|` / `:`）、不是 `key: value` 清单。
+    * 都要：数据块占非注释行的 `SNIFF_MIN_BLOCK_SHARE` 以上（前面可以有说明行）、不超过 `MAX_COLUMNS` 列；`RaggedLayout`（列数对不上）不收；
+      散文 / 源码 / 标记 / 没有数值列的日志与清单 / 空文件都不是。"""
+    utf16 = head.startswith((b"\xff\xfe", b"\xfe\xff"))
+    if truncated:
+        head = (
+            head[: len(head) // 2 * 2] if utf16 else head[: head.rfind(b"\n") + 1]
+        )  # 只留整行（也避开半个多字节字符）
+    if not head or (b"\x00" in head and not utf16):
+        return None
+    decoded = decode_text(head)
+    if decoded is None:
+        return None
+    text = decoded[0]
+    if truncated:
+        text = text[: text.rfind("\n") + 1]
+    if "\x00" in text or _ctrl_heavy(text) or not text.strip():
+        return None
+    if text.lstrip().startswith(("<", "{", "#!", "%PDF")):
+        return None  # 标记语言 / JSON / 脚本 / PDF；`#` 开头的注释头是仪器导出的常态，不拦
+    try:
+        # 按种类逐个试：`.csv` 规则找到逗号 / 分号分隔 → csv；`.tsv` 规则找到制表符 → tsv；否则 `.txt` 的通用嗅探（只收空白分隔）。
+        # 读它之后用的就是同一套后缀规则（`_effective_suffix`），所以这里判的和之后读的是同一个布局
+        layout = kind = None
+        for suffix, delims in ((".csv", (",", ";")), (".tsv", ("\t",)), (".txt", ("ws",))):
+            got = _detect(text, suffix)
+            if isinstance(got, TextLayout) and got.delimiter in delims:
+                layout, kind = got, {",": "csv", ";": "csv", "\t": "tsv"}.get(got.delimiter, "text")
+                break
+        if layout is None or kind is None:
+            return None
+        explicit = layout.delimiter != "ws"
+        recs = delimited_records(text, layout.delimiter)
+        plain = [r for r in recs if not _is_hash(r[1])]
+        blk = _block(recs)
+    except csv.Error:
+        return None
+    if blk is None:
+        return None
+    width, block, _count = blk
+    body = [r for r in block if not _is_hash(r[1])]
+    need = SNIFF_MIN_RECORDS_EXPLICIT if explicit else SNIFF_MIN_RECORDS
+    if width > MAX_COLUMNS or len(body) < need:
+        return None
+    if len(body) < SNIFF_MIN_BLOCK_SHARE * len(plain):
+        return None
+    data = body[1:]  # 第一条可能是表头：数值判据只看它之后的行
+    if explicit:
+        tail = data[-50:]
+        has_numeric = any(
+            (vals := [r[1][j].strip() for r in tail if r[1][j].strip()])
+            and sum(_sniff_num(v) for v in vals) >= 0.5 * len(vals)
+            for j in range(width)
+        )
+        return kind if has_numeric else None
+    cells = [c.strip() for _, r in data for c in r if c.strip()]
+    if not cells or sum(_sniff_num(c) for c in cells) < SNIFF_MIN_NUMERIC_SHARE * len(cells):
+        return None
+    for j in range(width):
+        col = {r[1][j].strip() for r in data}
+        if len(col) == 1 and _PUNCT_ONLY.fullmatch(next(iter(col)) or "x") is not None:
+            return None
+    firsts = [r[1][0].strip() for r in data]
+    if width <= 3 and sum(f.endswith((":", "=")) for f in firsts) >= 0.9 * len(firsts):
+        return None  # `name: 5` 一类的键值清单
+    return kind
+
+
+def walk_data_files(
+    root: str | Path,
+    *,
+    legacy: bool = True,
+    scan_max: int | None = None,
+    want: str | None = None,
+) -> tuple[list[tuple[str, int]], bool]:
+    """数据文件清单 `([(root 相对 POSIX 路径, 字节数)], truncated)`，**不排序**：后缀在名单里的（`TABLE_SUFFIXES`，`legacy` 时再加旧 Excel；**与以前
+    `discover.walk_files` 逐字相同**）加上「后缀不在名单也不在 `NEVER_DATA_SUFFIXES`、但内容是表 / 工作簿」的（`sniff_kind`）。遍历规则就是
+    `discover.walk_files` 那一份（隐藏 / `PRUNE_DIRS` 剪枝、不跟随链接、非普通文件不列）。
+
+    成本上限：未知后缀的候选按相对路径排序后**只嗅探前 `SNIFF_MAX_FILES` 个**（顺序确定，两次发现看到同一批），其余不看并把 `truncated` 置真
+    （如实说「没看完」）；每个文件只读开头 `SNIFF_HEAD_BYTES`。`want`（相对路径）给了 = **指名查找**：只嗅探这一个候选、不受个数上限限制
+    （路径只认遍历实际列出的项，不拿字符串拼路径；不同根目录下的查找因此不会因名额不同而互相矛盾）。"""
+    from . import discover
+
+    base = Path(root)
+    scan_max = PROFILE_SCAN_MAX if scan_max is None else scan_max
+    suffixes = TABLE_SUFFIXES + (LEGACY_EXCEL_SUFFIXES if legacy else ())
+    others: list[tuple[str, int]] = []
+    found, truncated = discover.walk_files(
+        base, suffixes, scan_max=scan_max, others=others, skip_suffixes=NEVER_DATA_SUFFIXES
+    )
+    cands = sorted(o for o in others if 0 < o[1] <= MAX_BYTES)
+    if want is not None:
+        cands = [o for o in cands if o[0] == want]
+    elif len(cands) > SNIFF_MAX_FILES:
+        cands, truncated = cands[:SNIFF_MAX_FILES], True
+    for rel, size in cands:
+        if sniff_kind(base / rel) is not None:
+            found.append((rel, size))
+    return found, truncated
+
+
 def _read_delimited(p: Path, delimiter: str) -> tuple[list[list[str]], str, int]:
     """`(表, 原始字节的 sha256, 字节数)`：UTF-8 / UTF-8 BOM；上限与错误码是 CSV / TSV 共用的一份。"""
     try:
@@ -1416,21 +2238,27 @@ def inspect_data_source(
     allow_large: bool = False,
 ) -> DataSummary:
     """读一份表的受控摘要。后缀 `.tsv` / `.tab` 按制表符分隔、`.xlsx` 读 `sheet`（表名 / 序号 0 起 / `None` = 第一张可见表）、
-    `.xls` / `.xlsm` / `.xlsb` 拒绝（`data_excel_unsupported`）；**其余一律按 CSV 读**（v1 行为不变：后缀的白名单由调用方
+    `.xls` / `.xlsb` 拒绝（`data_excel_unsupported`）；**其余一律按 CSV 读**（v1 行为不变：后缀的白名单由调用方
     管，如 `ai_data_task` 的 `data_not_csv`）。UTF-8 / UTF-8 BOM。调用方负责路径在项目内（`contained_path`）。
 
     `allow_large`：认大表（`read_text_table` 的流式读，摘要不带行数据，见 `DataSummary.large`）的调用方才传；不传时大表抛 `data_too_large`。
     `v2=True`（数据出图 v2 的读法，v1 不传）：文本格式走 `read_text_table`（嗅探分隔符、跳过说明行、找表头行，`.txt` / `.dat` / `.asc` 也认；
-    `header_row` 是调用方指定的表头物理行号；编码认 UTF-8 / UTF-8 BOM / 有 BOM 的 UTF-16 / GB18030，见 `decode_text`），单元格规则认千分位（`1,000`）；读不了抛 `DataSourceError`（稳定码）。XLSX 的读法不变，
-    只是同样认千分位的文字格。"""
+    `header_row` 是调用方指定的表头物理行号；编码认 UTF-8 / UTF-8 BOM / 有 BOM 的 UTF-16 / GB18030，见 `decode_text`），单元格规则认千分位（`1,000`）；读不了抛 `DataSourceError`（稳定码）。XLSX 的读法：`header_row`（工作表行号）给了就跳过它之前的行，没给时第一条非空行读不成表头才找标题行后面的列名行（`_summarize_book`）；
+    同样认千分位的文字格。"""
     p = Path(path)
     suffix = p.suffix.lower()
     if suffix in LEGACY_EXCEL_SUFFIXES:
         raise DataSourceError("data_excel_unsupported", suffix)
-    if suffix in XLSX_SUFFIXES:
+    # 读法的唯一出处是 `table_kind`：后缀在名单里时与以前逐字相同；后缀不在名单里（v2 才认）按内容，工作簿走 xlsx、其余文本表走 `.txt` 那条路
+    if suffix in XLSX_SUFFIXES or (v2 and suffix not in _SUFFIX_KIND and table_kind(p) == "xlsx"):
         try:
             with xlsxread.XlsxBook(p) as book:
-                return _summarize_book(book, sheet, parse=parse_cell if v2 else None)
+                return _summarize_book(
+                    book,
+                    sheet,
+                    parse=parse_cell if v2 else None,
+                    header_row=header_row if v2 else None,
+                )
         except xlsxread.XlsxError as exc:
             raise _from_xlsx_error(exc) from None
     if v2:
@@ -1452,20 +2280,62 @@ def inspect_data_source(
 
 
 def _summarize_book(
-    book: xlsxread.XlsxBook, sheet: str | int | None, *, keep_rows: bool = True, parse=None
+    book: xlsxread.XlsxBook,
+    sheet: str | int | None,
+    *,
+    keep_rows: bool = True,
+    parse=None,
+    header_row: int | None = None,
 ) -> DataSummary:
+    """XLSX 一张表的摘要。`header_row`（工作表里的行号，与文本表同一口径）给了 = 它之前的行是说明、不读。v2（`parse` 给了）且没指定行时：第一条非空行
+    读不成表头（`data_header_invalid`）就用 `xlsx_header_guess` 找标题行后面的列名行（与文本表猜表头行同一套判据）；读不成就仍报原来的错。
+    **真的跳过了行**才把行号记进摘要（`header_row` / `header_line`），其余（常态）两者都是 None，生成的脚本与此前逐字相同。v1（`parse` 没给）逐字不变。"""
     info = book.resolve(sheet)
-    table = book.read(info.index)
-    return _summarize(
-        table,
-        row_numbers=list(getattr(book, "row_numbers", [])),
-        path_name=book.name,
-        sha256=book.raw_sha256,
-        size=book.size,
-        sheet=info.name,
-        keep_rows=keep_rows,
-        parse=parse,
-    )
+    v2 = parse is not None
+    table = book.read(info.index, percent_cell=NumberCell if v2 else None)
+    numbers = list(getattr(book, "row_numbers", []))
+
+    def one(rows, nums, hrow):
+        if v2:
+            rows = [rows[0], *settle_percent_scale(rows[1:])] if rows else rows
+        return replace(
+            _summarize(
+                rows,
+                row_numbers=nums,
+                path_name=book.name,
+                sha256=book.raw_sha256,
+                size=book.size,
+                sheet=info.name,
+                keep_rows=keep_rows,
+                parse=parse,
+                header_row=hrow,
+                header_line=hrow,
+            ),
+            kind="xlsx",
+        )
+
+    def skip(first: int):
+        pairs = [(n, r) for n, r in zip(numbers, table) if n >= first]
+        return [r for _, r in pairs], [n for n, _ in pairs]
+
+    if v2 and header_row is not None and len(numbers) == len(table):
+        rows, nums = skip(header_row)
+        if not rows:
+            raise DataSourceError("data_header_row_invalid")
+        return one(rows, nums, nums[0] if len(rows) < len(table) else None)
+    try:
+        return one(table, numbers, None)
+    except DataSourceError as exc:
+        if not v2 or exc.code != "data_header_invalid" or len(numbers) != len(table):
+            raise
+        guess = xlsx_header_guess(table, numbers)
+        if guess is None:
+            raise
+        rows, nums = skip(guess)
+        try:
+            return one(rows, nums, nums[0])
+        except DataSourceError:
+            raise exc from None
 
 
 def _summarize(
@@ -1483,9 +2353,12 @@ def _summarize(
     header_line: int | None = None,
     encoding: str | None = None,
     units_row: bool = False,
+    no_header: bool = False,
 ) -> DataSummary:
     #: 单元格规则：默认 v1 的（不认千分位）；v2 传 `parse_cell`
+    v2 = parse is not None
     parse = parse or legacy_parse_cell
+    date_of = parse_when if v2 else parse_date  # v1 的日期规则逐字不变（只认 ISO 日期）
     numbered = (
         list(zip(row_numbers, table)) if row_numbers and len(row_numbers) == len(table) else None
     )
@@ -1498,12 +2371,18 @@ def _summarize(
     table = [r for r in table if any(c.strip() for c in r)]  # 纯空行不算数据行
     if not table:
         raise DataSourceError("data_empty")
-    header = [h.strip() for h in table[0]]
+    header = fill_header([h.strip() for h in table[0]])
+    rows = table[1:]
+    if v2:  # v1 逐字不变：尾部没有名字的空列只在 v2 的读法里丢
+        try:
+            header, body = _trim_tail(header, ((0, r) for r in rows))
+            rows = [r for _, r in body]
+        except NamelessTailData:
+            raise DataSourceError("data_header_invalid") from None
     if len(header) > MAX_COLUMNS:
         raise DataSourceError("data_too_wide", str(len(header)))
     if any(not h for h in header) or len(set(header)) != len(header):
         raise DataSourceError("data_header_invalid")
-    rows = table[1:]
     if len(rows) > SMALL_ROWS:
         raise DataSourceError("data_too_long", str(len(rows)))
     if not rows:
@@ -1520,7 +2399,7 @@ def _summarize(
             cls, _ = parse(cell)
             if cls == "text":
                 s.text_count += 1
-                if parse_date(cell) is not None:
+                if date_of(cell) is not None:
                     s.dates += 1
                 if len(s.text) < TEXT_SAMPLES:
                     s.text.append(cell.strip())
@@ -1529,7 +2408,14 @@ def _summarize(
                     lv.add(cell.strip())
             else:
                 setattr(s, cls, getattr(s, cls) + 1)
+                if (
+                    cls == "numeric"
+                    and isinstance(cell, NumberCell)
+                    and cell.rstrip().endswith("%")
+                ):
+                    s.percent_numeric += 1
     layout, groups, id_like, repeats = _structure(header, rows, per, levels, parse)
+    row_index = row_index_columns(header, rows, parse, id_like)
     return DataSummary(
         path_name=path_name,
         sha256=sha256,
@@ -1541,7 +2427,11 @@ def _summarize(
         layout=layout,
         groups=groups,
         numcat=numcat_levels(header, rows, per, id_like) if parse is parse_cell else {},
+        many=many_levels(header, rows, per, levels) if parse is parse_cell else {},
         id_like=id_like,
+        row_index=row_index,
+        constant=constant_columns(header, rows, per, parse, date_of),
+        design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
         repeats=repeats,
         row_count=None if keep_rows else len(rows),
         row_numbers=list(row_numbers[1:]) if row_numbers and keep_rows else [],
@@ -1550,7 +2440,37 @@ def _summarize(
         header_line=header_line,
         encoding=encoding,
         units_row=units_row,
+        no_header=no_header,
     )
+
+
+def constant_columns(header, rows, per, parse, date_of) -> list[str]:
+    """取值全相同的列（`DataSummary.constant`）。主语是**列里的有限取值**：数值列 / 夹着文字的数值列看有限数值格（缺失 / NaN / 文字格不算取值），
+    日期列看日期格；恰好 1 个不同取值才算。一个有限取值都没有的列（全文字、全空）不算——它不是横轴候选，不在这里表态。遇到第二个取值就停，多数列不会扫完。"""
+    out: list[str] = []
+    for j, h in enumerate(header):
+        kind = per[h].kind
+        if (
+            kind not in ("numeric", "date")
+        ):  # 夹着文字格的列（mixed）要等用户定了处理规则才知道实际取值：这里不表态（`ai_data_recipe.constant_with_cells`）
+            continue
+        seen: set = set()
+        for r in rows:
+            cell = r[j]
+            if kind == "date":
+                v = date_of(cell)
+            else:
+                cls, v = parse(cell)
+                if cls != "numeric":
+                    continue
+            if v is None:
+                continue
+            seen.add(v)
+            if len(seen) > 1:
+                break
+        if len(seen) == 1:
+            out.append(h)
+    return out
 
 
 # --------------------------------------------------------------------------- 结构线索（布局 / 分组 / 编号）
@@ -1585,6 +2505,271 @@ def _id_name(name: str) -> bool:
     if len(tokens) == 2 and tokens[0] in _ID_WORDS and tokens[1] in _ID_SUFFIX_WORDS:
         return True
     return any(w in name for w in _ID_CJK)
+
+
+#: 行号列的列名闭集（`_row_index_name` 规范化之后：小写、去掉空白 / `_` / `.` / `-` / `:`）：R 的 `rownames`、pandas 的 `Unnamed: 0`、`index`、`No.`、`序号`……
+#: `id` / `*_id` 另有 `_id_name`（个体编号线索）管，这里不重复收；只凭名字不够，见 `row_index_columns`。
+_ROW_INDEX_NAMES = frozenset(
+    {
+        "rownames",
+        "rowname",
+        "rowid",
+        "rownumber",
+        "rownum",
+        "rowno",
+        "row",
+        "index",
+        "idx",
+        "no",
+        "sn",
+        "#",
+        "序号",
+        "行号",
+    }
+)
+_UNNAMED_INDEX = re.compile(r"unnamed:\s*0(\.\d+)?")
+
+
+def _row_index_name(name: str) -> bool:
+    """列名像行号：规范化后在 `_ROW_INDEX_NAMES` 里，或是 pandas 存出来的 `Unnamed: 0`（`.1` 后缀也算）。"""
+    low = name.strip().lower()
+    if _UNNAMED_INDEX.fullmatch(low):
+        return True
+    return re.sub(r"[\s_.\-:]+", "", low) in _ROW_INDEX_NAMES
+
+
+#: 行号列至少要这么多行才认（两三行的 1, 2 太容易是真的取值）
+ROW_INDEX_MIN_ROWS = 3
+
+
+class _SeqTrack:
+    """逐行核「从 0 或 1 起、逐行恰好 +1 的整数」：小表与大表扫描共用的唯一实现（`row_index_columns` 与 `_scan_summary` 各喂一遍）。"""
+
+    __slots__ = ("n", "ok", "start")
+
+    def __init__(self) -> None:
+        self.n = 0
+        self.ok = True
+        self.start = 0.0
+
+    def feed(self, cls: str, v: float) -> None:
+        if not self.ok:
+            return
+        if cls != "numeric" or not float(v).is_integer():
+            self.ok = False
+            return
+        if self.n == 0:
+            if v not in (0, 1):
+                self.ok = False
+                return
+            self.start = v
+        elif v != self.start + self.n:
+            self.ok = False
+            return
+        self.n += 1
+
+    def holds(self) -> bool:
+        return self.ok and self.n >= ROW_INDEX_MIN_ROWS
+
+
+def row_index_columns(header, rows, parse, id_like) -> list[str]:
+    """行号列（保守，**两条同时满足**）：① 列名是 `_row_index_name`；② 每一行（一格不缺、没有文字 / nan）都是整数，第一行是 0 或 1、之后逐行恰好 +1（不是 `id_like` 列，
+    至少 `ROW_INDEX_MIN_ROWS` 行）。只凭取值不认：一列 1..n 也可能是真的「第几天」；只凭名字也不认：`index` 可能是别的量。"""
+    out: list[str] = []
+    for j, h in enumerate(header):
+        if h in id_like or not _row_index_name(h):
+            continue
+        tr = _SeqTrack()
+        for r in rows:
+            cls, v = parse(r[j])
+            tr.feed(cls, v)
+            if not tr.ok:
+                break
+        if tr.holds() and tr.n == len(rows):
+            out.append(h)
+    return out
+
+
+#: 列名里「这是误差量」的词 → 它是哪一种（`unknown` = 是误差量、但名字没说是哪种）。判法见 `error_kind`
+_ERROR_WORDS = {
+    "sd": "sd",
+    "stdev": "sd",
+    "stddev": "sd",
+    "std": "sd",
+    "sem": "sem",
+    "stderr": "sem",
+    "se": "sem",
+    "err": "unknown",
+    "error": "unknown",
+    "ci": "ci",
+    "ci95": "ci",
+}
+#: 整个列名就是这一个词时，单凭名字就算（`sem` / `se` / `std` / `ci` 不在里面：扫描电镜、硒、标准品、别的缩写）
+_ERROR_ALONE = frozenset({"sd", "stdev", "stddev", "stderr", "err", "error"})
+_ERROR_CJK = (("标准差", "sd"), ("标准误", "sem"), ("置信区间", "ci"), ("误差", "unknown"))
+_MEAN_WORDS = frozenset({"mean", "avg", "average"})
+#: 中文里「这一列是均值」的词（长的在前：先去掉「平均值」再看「平均」）。只用于给中文误差列找搭档（`error_match`），不凭它认任何角色
+_MEAN_CJK = ("平均值", "均值", "平均数", "均数", "平均")
+#: 中文列名里词与词之间常见的连接符 / 括号：比对「去掉误差词之后剩下什么」时不算数
+_CJK_GLUE = re.compile(r"[\s_\-—·、，,：:()（）\[\]【】的]+")
+_CJK_STAT_SUFFIX = re.compile(r"\s*(?:\(\s*([a-z0-9]+)\s*\)|（\s*([a-z0-9]+)\s*）)\s*$", re.I)
+
+
+def _name_tokens(name: str) -> list[str]:
+    return [t for t in re.split(r"[^a-z0-9]+", _CAMEL.sub(" ", name).lower()) if t]
+
+
+def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
+    """`error_kind` 的判法本体，另外带回「它修饰的是哪几列」：`(种类 | None, 搭档列)`。搭档列 = `others` 里让名字里的误差词成立的那些列
+    （去掉误差词后剩下的词与某一列去掉 `mean` / `avg` / `average` 之后的词相同；去掉后什么都不剩时是名字里带 `mean` / `avg` / `average` 的列），
+    可能为空（整个名字就是 `sd` / 中文词、而表里没有 `mean` 列）或多个（歧义）。**判「是不是误差列」的口径只有这一处**——误差列配对
+    （`ai_data_recipe.paired_error`）读同一个结果，不另写一份名字规则。"""
+    kind: str | None = None
+    for word, k in _ERROR_CJK:
+        if word in name:
+            kind = k
+            break
+    if kind is not None:
+        localized = _without_redundant_error_suffix(name, kind)
+        if localized != name:
+            # 括号里的同义缩写不是测量名。不能让空的英文核心把中文测量名盖掉。
+            localized_partners = _cjk_partners(localized, others)
+            if localized_partners or not _name_tokens(localized):
+                return kind, localized_partners
+    tokens = _name_tokens(name)
+    alone = len(tokens) == 1 and tokens[0] in _ERROR_ALONE
+    if kind is None and alone:
+        kind = _ERROR_WORDS[tokens[0]]
+    partners: list[str] = []
+    word_kind: str | None = None
+    for t in tokens:
+        if t in _ERROR_WORDS:
+            rest = [x for x in tokens if x != t]
+            for other in others:
+                ot = _name_tokens(other)
+                core = [x for x in ot if x not in _MEAN_WORDS]
+                if ((rest and core == rest) or (not rest and _MEAN_WORDS & set(ot))) and (
+                    other not in partners
+                ):
+                    partners.append(other)
+                    word_kind = word_kind or _ERROR_WORDS[t]
+    if not partners:
+        partners = _cjk_partners(name, others)
+    return (kind or word_kind), partners
+
+
+#: 列名末尾括号里的**单位 / 缩写**（`(kPa)`、`（%）`、`[mg/L]`、`(SD)`）：括号内没有汉字。它不是测量量的名字——
+#: 「标准差 (kPa)」没有写明修饰谁，「压力均值 (kPa)」的核心是「压力」。括号里是汉字的（「标准差（株高）」）才是在点名测量量，不去。
+#: （与下划线后缀的单位表 `_UNIT_SUFFIX` 是两回事：那个管 `time_s` 这种写法的轴标签）
+_BRACKET_TAIL = re.compile(
+    r"\s*[(（\[【](?P<annotation>[^()（）\[\]【】\u4e00-\u9fff]*)[)）\]】]\s*$"
+)
+
+
+def _drop_unit_suffix(name: str) -> str:
+    """去掉末尾的单位 / 缩写括号（见 `_BRACKET_TAIL`）；没有就原样。只去一层。"""
+    return _BRACKET_TAIL.sub("", name, count=1)
+
+
+# 单位门只认已知记号；普通括注（如 SD）仍不是单位。大小写和量级前缀有意义，不做换算。
+_ERROR_UNIT_EXTRA = {"%": "%", "℃": "°C", "°C": "°C", "℉": "°F", "°F": "°F", "degF": "°F"}
+_ERROR_UNIT_EXTRA.update({u: u for u in ("L", "mL", "uL", "N", "kN", "GPa", "hPa", "mbar", "psi")})
+
+
+def _declared_error_unit(name: str) -> str | None:
+    tail = _BRACKET_TAIL.search(name)
+    if tail:
+        annotation = tail["annotation"].strip().replace("µ", "u").replace("μ", "u")
+        # 例如 mg/L。只归一化斜线周围的空白和已知记号的等价写法，不化简或换算。
+        parts = [part.strip() for part in annotation.split("/")]
+        units = [_ERROR_UNIT_EXTRA.get(part) or UNITS.get(part) for part in parts]
+        if all(units):
+            return "/".join(u for u in units if u is not None)
+        # (SD) 等不是单位，前面仍可能有已登记的下划线单位（如 stress_sd_kPa (SD)）。
+        name = name[: tail.start()]
+    suffix = _UNIT_SUFFIX.match(name)
+    return UNITS.get(suffix["unit"]) if suffix else None
+
+
+def error_units_compatible(error: str, measure: str) -> bool:
+    """只挡两列均有明确且不同的单位；缺一方时沿用旧判据。不将误差数值自动换算。"""
+    # 配对已去掉的中英同义统计括注，也不能挡住它前面明确写出的单位。
+    kind = next((kind for word, kind in _ERROR_CJK if word in error), None)
+    if kind is not None:
+        error = _without_redundant_error_suffix(error, kind)
+    error_unit = _declared_error_unit(error)
+    measure_unit = _declared_error_unit(_without_redundant_mean_suffix(measure))
+    return error_unit is None or measure_unit is None or error_unit == measure_unit
+
+
+def _cjk_core(name: str, words: tuple[str, ...]) -> str | None:
+    """`name` 里含 `words` 之一 → 去掉末尾的单位括号、这个词（只去第一处）与连接符之后剩下的核心（可能是空串）；不含 = None。"""
+    for w in words:
+        if w in name:
+            return _CJK_GLUE.sub("", _drop_unit_suffix(name).replace(w, "", 1)).casefold()
+    return None
+
+
+def _without_redundant_error_suffix(name: str, kind: str) -> str:
+    m = _CJK_STAT_SUFFIX.search(name)
+    if m and _ERROR_WORDS.get((m[1] or m[2]).lower()) == kind:
+        return name[: m.start()]
+    return name
+
+
+def _without_redundant_mean_suffix(name: str) -> str:
+    """有中文均值词时，末尾的同义英语括注不算单位或测量名。"""
+    m = _CJK_STAT_SUFFIX.search(name)
+    if m and (m[1] or m[2]).lower() in _MEAN_WORDS:
+        stem = name[: m.start()]
+        if any(word in stem for word in _MEAN_CJK):
+            return stem
+    return name
+
+
+def _cjk_error_core(name: str) -> str | None:
+    """有中文误差词时，返回其测量名核心；同义的括号缩写不算测量名。"""
+    for word, kind in _ERROR_CJK:
+        if word in name:
+            return _cjk_core(_without_redundant_error_suffix(name, kind), (word,))
+    return None
+
+
+def _cjk_partners(name: str, others: list[str]) -> list[str]:
+    """中文误差列的搭档（与英文那条同一个思路，判据只换成中文的词）：`标准差` ↔ `均值`、`产量标准差` ↔ `产量` / `产量均值` / `平均产量`。
+    去掉误差词后**什么都不剩**时，搭档是名字里带均值词的列（中文的，或英文的 `mean` / `avg` / `average`）；剩下核心时，搭档是去掉均值词后
+    核心相同的列。名字里只有「误差」这种说不清种类的词也照此找搭档（种类仍是 `unknown`）。"""
+    rest = _cjk_error_core(name)
+    if rest is None:
+        return []
+    out: list[str] = []
+    for other in others:
+        if other == name or _cjk_core(other, tuple(w for w, _ in _ERROR_CJK)) is not None:
+            continue
+        mean_core = _cjk_core(_without_redundant_mean_suffix(other), _MEAN_CJK)
+        if rest:
+            plain = _CJK_GLUE.sub("", _drop_unit_suffix(other)).casefold()
+            ok = (mean_core is not None and mean_core == rest) or plain == rest
+        else:
+            ok = mean_core is not None or bool(_MEAN_WORDS & set(_name_tokens(other)))
+        if ok and other not in out:
+            out.append(other)
+    return out
+
+
+def error_kind(name: str, others: list[str]) -> str | None:
+    """这一列的名字是不是在说「我是误差量」（`sd` / `sem` / `ci` / `unknown`；不是 = None）。只看列名的**词**（驼峰与非字母数字处切开，
+    不做子串匹配：`residue`、`used`、`semester` 不算），宁可认不出、不可认错（认错 = 把一列真的测量值悄悄踢出候选）：
+
+    * 含中文词（标准差 / 标准误 / 置信区间 / 误差）→ 算；
+    * 整个名字就是一个词，且在 `sd` / `stdev` / `stddev` / `stderr` / `err` / `error` 里 → 算；
+    * 其它含误差词的名字（`mass_sd`、`SEM_depth`、单独的 `sem` / `se` / `std` / `ci`）→ 只有表里另有**它修饰的那一列**时才算：
+      去掉这个词后剩下的词与某一列去掉 `mean` / `avg` / `average` 之后的词相同（`mass_sd` ↔ `mass`、`response_sem` ↔ `mean_response`）；
+      去掉后什么都不剩时，要有一列的名字里带 `mean` / `avg` / `average`（`mean, sem`）。`SEM_depth_nm`（扫描电镜测的深度）、`Se`（硒）
+      没有这样的搭档，不算。
+
+    这只是名字上的线索：它让规则**不把这一列当测量值去画**，不替用户断定误差线的含义（名字只说 `err` 的记 `unknown`，绝不当成 SD）。"""
+    return error_match(name, others)[0]
 
 
 def _structure(
@@ -1794,18 +2979,17 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
     `header_rows`：`{相对路径: 表头物理行号}`，调用方按文件指定「每列名字在第几行」；键只和遍历结果逐字比对（不拼路径）。
     文本格式（含 `.txt` / `.dat` / `.asc`）一律经 `read_text_table`；单元格规则认千分位。
 
+    后缀不在名单里、但内容是表 / 工作簿的文件也列（`walk_data_files`，有嗅探个数上限，超了 `truncated_reason == "scan"`；按内容认出来的文件整份读下来
+    其实不是表 / 是二进制 / 是空的，直接不列）；读法一律取自 `table_kind`。
+
     遍历规则就是 `discover.walk_files`（与 `/api/ai/data-files` 同一份：隐藏 / `PRUNE_DIRS` 剪枝、不跟随链接）；按相对
-    POSIX 路径排序，XLSX 内按工作簿里的表顺序（隐藏表也列，`hidden=True`）。`.xls` / `.xlsm` / `.xlsb` 进 `skipped`
+    POSIX 路径排序，XLSX 内按工作簿里的表顺序（隐藏表也列，`hidden=True`）。`.xls` / `.xlsb` 进 `skipped`
     （`data_excel_unsupported`）；Excel 的锁文件 `~$*` 不是数据，不列。单个文件 / 工作表读不了只进 `skipped`
     （相对路径 + 稳定码），不让整个文件夹失败。不执行、不写任何东西；`root` 不是目录 → `data_not_found`。"""
-    from . import discover
-
     base = Path(root)
     if not base.is_dir():
         raise DataSourceError("data_not_found")
-    found, scan_truncated = discover.walk_files(
-        base, TABLE_SUFFIXES + LEGACY_EXCEL_SUFFIXES, scan_max=PROFILE_SCAN_MAX
-    )
+    found, scan_truncated = walk_data_files(base, scan_max=PROFILE_SCAN_MAX)
     found = sorted(f for f in found if not Path(f[0]).name.startswith("~$"))
     tables: list[TableEntry] = []
     skipped: list[SkippedEntry] = []
@@ -1827,17 +3011,20 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
             break
         p = base / rel
         suffix = p.suffix.lower()
-        if suffix not in XLSX_SUFFIXES + LEGACY_EXCEL_SUFFIXES and _size > SMALL_BYTES:
+        kind = table_kind(
+            p
+        )  # 后缀在名单里就是后缀说了算；不在名单里的是按内容认出来的（见 `walk_data_files`）
+        if kind not in ("xlsx", "legacy") and _size > SMALL_BYTES:
             large_read += _size
             if large_read > PROFILE_LARGE_BYTES:
                 if not skip(rel, None, "data_too_large"):
                     break
                 continue
-        if suffix in LEGACY_EXCEL_SUFFIXES:
+        if kind == "legacy":
             if not skip(rel, None, "data_excel_unsupported"):
                 break
             continue
-        if suffix in XLSX_SUFFIXES:
+        if kind == "xlsx":
             try:
                 book = xlsxread.XlsxBook(p)
             except xlsxread.XlsxError as exc:
@@ -1876,6 +3063,8 @@ def profile_folder(root: str | Path, header_rows: dict[str, int] | None = None) 
         if info.summary is None:
             if info.code == "data_not_table":
                 continue  # README / 清单这类散文不是数据，不当成「读不了的数据」占名额
+            if suffix not in _SUFFIX_KIND and info.code in NOT_DATA_CODES:
+                continue  # 按内容认出来的文件，整份读下来其实是二进制 / 空的：不是数据文件，不列、不报错
             if not skip(rel, None, info.code or "data_header_invalid"):
                 break
             continue
@@ -1950,6 +3139,131 @@ def apply_cells(header, rows, rules):
     return out, notes, stats
 
 
+# --------------------------------------------------------------------------- 水平很多的分组列（子集）
+def many_levels(header, rows, per, levels) -> dict[str, int]:
+    """水平很多的文字分组列 → 不同取值个数（**客观条件的唯一实现**：摘要、配方校验、列角色挑选都读 `DataSummary.many`）。
+
+    条件（全部满足才算）：列 kind 是 `text`（没有数、没有日期、没有 `nan`）、不同取值（去首尾空白、区分大小写）个数 `k` 满足
+    `MAX_GROUP_LEVELS < k <= MAX_MANY_LEVELS`、文字格数 >= `MANY_MIN_ROWS_PER_LEVEL` × `k`（平均每个水平至少两行：物种 / 菌株 / 样品名有这样的重复；
+    样品编号 / 文件名每个水平一行，是标签不是分组）。`levels` 是 `_summarize` 收的水平集合（最多收到 `MAX_GROUP_LEVELS + 1` 个，长度超过上限即「多」），
+    只对已经「多」的列再数一遍，数到超过 `MAX_MANY_LEVELS` 就停。只看小表的行数据；大表没有行数据，得到空。规则从不用它——只有被点名才进。"""
+    out: dict[str, int] = {}
+    if not rows:
+        return out
+    for j, h in enumerate(header):
+        s = per[h]
+        if s.kind != "text" or s.nan or len(levels[h]) <= MAX_GROUP_LEVELS:
+            continue
+        seen: set[str] = set()
+        n = 0
+        for r in rows:
+            cell = r[j]
+            if parse_cell(cell)[0] != "text":
+                continue
+            n += 1
+            seen.add(cell.strip())
+            if len(seen) > MAX_MANY_LEVELS:
+                break
+        k = len(seen)
+        if k <= MAX_MANY_LEVELS and n >= MANY_MIN_ROWS_PER_LEVEL * k:
+            out[h] = k
+    return out
+
+
+def keep_name_ok(name) -> bool:
+    """这个水平名能不能进「只画这几个水平」：非空字符串、不超过 `MAX_KEEP_NAME` 个字符、没有控制字符、首尾没有空白（单元格比较前先 `strip`）。"""
+    return (
+        isinstance(name, str)
+        and 0 < len(name) <= MAX_KEEP_NAME
+        and name == name.strip()
+        and not any(unicodedata.category(c).startswith("C") for c in name)
+    )
+
+
+def level_stats(columns, rows, group: str, y: str) -> list[dict]:
+    """被点名的分组列每个水平的统计，**按缺省顺序**排好（「峰值最大的前 8 个」的唯一实现；父进程算默认选中与响应里的清单都读它）：
+    `[{name, rows, peak, selectable}]`。`rows` = 该水平在表里的行数（分组格去首尾空白后相同的算同一水平；空格子不是水平）；`peak` = 该水平在 `y` 列上的
+    最大**有限**数值（`parse_cell` 判，空 / NaN / 文字格不计；全是负数就是最不负的那个；一个有限值都没有 = None）；`selectable` = 水平名能进配方（`keep_name_ok`）。
+    缺省顺序：有峰值的在前（峰值降序）→ 行数降序 → 水平名 `casefold` 字典序 → 原样字符串（决定性）；没有峰值的排在最后，同样按行数 / 名字。
+    多个 y 时调用方传第一条 y。"""
+    gi, yi = columns.index(group), columns.index(y)
+    count: dict[str, int] = {}
+    peak: dict[str, float | None] = {}
+    for r in rows:
+        name = r[gi].strip()
+        if not name:
+            continue
+        count[name] = count.get(name, 0) + 1
+        kind, v = parse_cell(r[yi])
+        if kind == "numeric":
+            cur = peak.get(name)
+            peak[name] = v if cur is None or v > cur else cur
+        else:
+            peak.setdefault(name, None)
+    out = [
+        {"name": n, "rows": count[n], "peak": peak.get(n), "selectable": keep_name_ok(n)}
+        for n in count
+    ]
+    out.sort(
+        key=lambda d: (
+            d["peak"] is None,
+            -(d["peak"] if d["peak"] is not None else 0.0),
+            -d["rows"],
+            d["name"].casefold(),
+            d["name"],
+        )
+    )
+    return out
+
+
+def default_group_keep(stats: list[dict], limit: int = MAX_KEEP_LEVELS) -> list[str]:
+    """缺省画哪几个水平：`level_stats` 的顺序里前 `limit` 个**有峰值、水平名能进配方**的（没有任何有限值的水平没东西可画，不进缺省选中）。"""
+    return [d["name"] for d in stats if d["peak"] is not None and d["selectable"]][:limit]
+
+
+#: 「单位列」的列名（去首尾空白与两端下划线、`casefold` 之后整词相等）：`level_stats` 之外判「各取值的量纲是否明显不同」的唯一依据（`mixed_units`）。
+#: 只认名字明说自己是单位的列——不按取值猜（`K` / `eV` 这样的短文本与别的文字列分不开）
+UNIT_COLUMN_NAMES = frozenset({"unit", "units", "uom", "单位", "计量单位"})
+
+
+def unit_column(columns, skip=()) -> str | None:
+    """表里名字明说自己是单位的列（`UNIT_COLUMN_NAMES`；`skip` 里的列——分组列 / 纵轴——不算），最左的那一个；没有 = None。"""
+    for c in columns:
+        if c not in skip and str(c).strip().strip("_").casefold() in UNIT_COLUMN_NAMES:
+            return c
+    return None
+
+
+def mixed_units(columns, rows, group: str, y: str, keep) -> bool:
+    """被点名的分组列（水平很多）里，缺省要画的那几个水平（`keep`）在**同一张图里是不是各用各的单位**：表里有名字明说是单位的列（`unit_column`），
+    而这几个水平的行（`y` 有有限数值的）上写着的非空单位（去首尾空白、`casefold`）**至少两种不同**。单位格是空的不算（没写就不知道，不猜）；只有一种单位、
+    没有单位列都是 False。**保守**：量级差得多（`1e4` 对 `1`）本身不算——同一种单位下各物种的计数也能差几十倍。只在用户还没点选水平时用（用户点名的水平照常画）。"""
+    names = [c for c in columns if c not in (group, y)]
+    unit = unit_column(names)
+    if unit is None or group not in columns or y not in columns:
+        return False
+    gi, yi, ui = columns.index(group), columns.index(y), columns.index(unit)
+    wanted = set(keep)
+    seen: set[str] = set()
+    for r in rows:
+        if r[gi].strip() not in wanted or parse_cell(r[yi])[0] != "numeric":
+            continue
+        u = r[ui].strip().casefold()
+        if u:
+            seen.add(u)
+            if len(seen) >= 2:
+                return True
+    return False
+
+
+def apply_group_keep(header, rows, col, keep):
+    """「只画分组列的这几个水平」读表后的处理：只留下 `col` 那一格（去首尾空白）在 `keep` 里的行，原来的顺序不变；空格子 / 别的水平的行都不留。
+    只在这次读到的内存里的副本上做，不碰文件。**这是运行时函数**：父进程算期望值 / 校验与生成的脚本调用同一份源码。"""
+    i = list(header).index(col)
+    wanted = set(keep)
+    return [r for r in rows if r[i].strip() in wanted]
+
+
 # --------------------------------------------------------------------------- 整数编码的类别列
 def numcat_levels(header, rows, per, id_like) -> dict[str, int]:
     """整数编码、可当类别用的列 → 不同取值个数（**客观条件的唯一实现**：摘要、配方校验、列角色挑选、模型采纳都读 `DataSummary.numcat`）。
@@ -1983,6 +3297,99 @@ def numcat_levels(header, rows, per, id_like) -> dict[str, int]:
     return out
 
 
+# --------------------------------------------------------------------------- 数值列：像条件 / 顺序，还是像测量
+#: `levels`：不同取值个数的上限（剂量 / 时间点这样落在离散网格上的取值；再多更像测量值）、每个取值至少出现几次，以及平均每个取值至少对应几行
+#: （`取值数 * DESIGN_LEVEL_AVG_REPEATS <= 行数`：连续测量值偶尔有重复，不会每个取值都反复出现）
+DESIGN_MAX_LEVELS = 50
+DESIGN_LEVEL_MIN_REPEATS = 2
+DESIGN_LEVEL_AVG_REPEATS = 4
+#: 缺格（空 / `nan`）占整列的比例超过它就不判（与 `numeric_like` 的文字格阈值同一个数）
+DESIGN_MAX_MISSING = 0.2
+#: `block`：够长的块（至少这么多行）里的行要占整列的这个比例以上；短块在随机数据里到处都是，个别个体少测一两次（ChickWeight 里有的小鸡只有 2 行）不该让整列失格
+DESIGN_BLOCK_MIN_LEN = 3
+DESIGN_BLOCK_LONG_SHARE = 0.9
+#: `block`：够长的块里至少这么多个不同取值（块内按行不减；同一个时间点可以有几个重复测量）
+DESIGN_BLOCK_MIN_DISTINCT = 3
+#: `block`：够长的块里，从同一个值起头的块要占这个比例以上（每个个体都从时间 0 起；一个测量值（体重）逐个体随时间增长，起点各不相同）
+DESIGN_BLOCK_SAME_START = 0.8
+
+
+def _same_start(blocks: list[list[float]]) -> bool:
+    starts: dict[float, int] = {}
+    for b in blocks:
+        starts[b[0]] = starts.get(b[0], 0) + 1
+    return max(starts.values()) >= DESIGN_BLOCK_SAME_START * len(blocks)
+
+
+def design_kind(values: list[float]) -> str | None:
+    """一列数值（按行序、全部有限）的取值结构 → `block` / `monotone_levels` / `levels` / None（像测量）。**只看取值，不看列名**：
+
+    * `block`：把整列按「下降处」切成块（相邻两行后一个更小就另起一块，所以块内按行不减、允许同一个取值重复几行）：至少 2 块、够长的块（`DESIGN_BLOCK_MIN_LEN` 行以上）里的行占整列
+      `DESIGN_BLOCK_LONG_SHARE` 以上、每个够长的块至少 `DESIGN_BLOCK_MIN_DISTINCT` 个不同取值、**同一个起点值**的块占够长的块的 `DESIGN_BLOCK_SAME_START` 以上
+      （个体各自从时间 0 开始；测量值随时间增长，起点各不相同）、整列不同取值个数 < 行数（块与块之间取值重复出现——各个个体的同一套时间点）。
+    * `levels`：不同取值 2–`DESIGN_MAX_LEVELS` 个、平均每个取值至少对应 `DESIGN_LEVEL_AVG_REPEATS` 行、每个取值至少出现 `DESIGN_LEVEL_MIN_REPEATS` 次（几个剂量 / 时间点各做若干次）。
+    * `monotone_levels`：满足 `levels` 且整列按行不减（按组排好序的编号 / 剂量）。
+
+    **没有「整列单调就是条件」这一条**（2026-11-27 撤掉）：递增的测量值（累积量、按产率排过序的读数）与真正的递增横轴、递减的真横轴（红外波数）与随剂量下降的响应，
+    单列上结构相同、分不开，宁可不判。"""
+    n = len(values)
+    if n < 2 * DESIGN_BLOCK_MIN_LEN:
+        return None
+    distinct = set(values)
+    levels_ok = False
+    if 2 <= len(distinct) <= DESIGN_MAX_LEVELS and len(distinct) * DESIGN_LEVEL_AVG_REPEATS <= n:
+        counts: dict[float, int] = {}
+        for v in values:
+            counts[v] = counts.get(v, 0) + 1
+        levels_ok = min(counts.values()) >= DESIGN_LEVEL_MIN_REPEATS
+    kind = _ordered_kind(values)
+    if kind == "block":
+        return kind
+    if kind == "monotone" and levels_ok:
+        return "monotone_levels"  # 按组排好序的编号 / 剂量（每个取值连着出现好几行）
+    return "levels" if levels_ok else None
+
+
+def _ordered_kind(values: list[float]) -> str | None:
+    """`design_kind` 里「按行递增」的两种（`block` / `monotone`）。"""
+    n = len(values)
+    distinct = set(values)
+    cuts = [i for i in range(1, n) if values[i] < values[i - 1]]
+    if not cuts:
+        return "monotone" if len(distinct) >= 3 else None
+    edges = [0, *cuts, n]
+    blocks = [values[a:b] for a, b in zip(edges, edges[1:], strict=False)]
+    long_blocks = [b for b in blocks if len(b) >= DESIGN_BLOCK_MIN_LEN]
+    if (
+        len(blocks) >= 2
+        and len(distinct) < n
+        and sum(len(b) for b in long_blocks) >= DESIGN_BLOCK_LONG_SHARE * n
+        and all(len(set(b)) >= DESIGN_BLOCK_MIN_DISTINCT for b in long_blocks)
+        and _same_start(long_blocks)
+    ):
+        return "block"
+    return None
+
+
+def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
+    """每个「纯数值、不是编号 / 行号」的列的 `design_kind`（只收有结果的）。缺格 / `nan` 不参与（缺的那几行跳过，按剩下的行序判），缺得多（超过 `DESIGN_MAX_MISSING`）的列不判
+    ——横轴上缺一格不该让整列失去「像条件」的资格（那一行本来就画不了）。只用小表 v2 的行数据；没有行数据得到空。"""
+    out: dict[str, str] = {}
+    if not rows:
+        return out
+    for j, h in enumerate(header):
+        s = per[h]
+        if s.kind != "numeric" or h in id_like or h in row_index:
+            continue
+        if (s.empty + s.nan) > DESIGN_MAX_MISSING * len(rows):
+            continue
+        vals = [v for kind, v in (parse_cell(r[j]) for r in rows) if kind == "numeric"]
+        k = design_kind(vals)
+        if k is not None:
+            out[h] = k
+    return out
+
+
 class NumCat(str):
     """整数编码的类别格子（`apply_numcat` 打的标记）：内容是**规范整数写法**（`0`、`1`、`-1`，没有 `0.0` / `01` / 空白），`number` 是它的数值。
     运行时的 `distinct` 看见一列全是它，就按数值升序排类别（而不是首次出现的顺序）。`strip` 返回自己——取数处都写 `cell.strip()`，标记要留住。
@@ -2009,6 +3416,20 @@ def apply_numcat(header, rows, cols):
             if kind == "numeric":
                 r[i] = NumCat(str(int(v)) if v.is_integer() else r[i].strip(), v)
     return out
+
+
+def apply_stack(header, rows, cols, value_name, cat_name):
+    """「把这几列当分组」读表后的转换（宽表 → 长表，只在内存里的副本上做，不碰文件）：返回 `([value_name, cat_name], 行)`——一列「值」、一列「类别」（= 原来的列名原文）。
+    **按列逐列**取（先 `cols[0]` 的全部、再 `cols[1]` 的……），所以类别的首次出现顺序恒等于 `cols` 的顺序，与哪一行先有值无关；只取数值格（空格子 / `nan` 不是观测，
+    那一格不产生行），值保留去首尾空白的原文（之后与别的路径一样由 `parse_cell` 解析）。其余列不进结果。**这是运行时函数**：父进程算期望值与生成的脚本调用同一份源码。"""
+    idx = {h: i for i, h in enumerate(header)}
+    out = []
+    for col in cols:
+        i = idx[col]
+        for r in rows:
+            if parse_cell(r[i])[0] == "numeric":
+                out.append([r[i].strip(), col])
+    return [value_name, cat_name], out
 
 
 # --------------------------------------------------------------------------- 列映射
@@ -2121,12 +3542,56 @@ def plan_mapping(summary: DataSummary, instruction: str) -> Mapping | NeedsInput
     return mapping
 
 
-def axis_label(column: str) -> str:
-    """轴标题：列名 + 闭集单位后缀（`voltage_mV` → `voltage (mV)`）；不认识的后缀不是单位，原样返回列名。"""
-    m = _UNIT_SUFFIX.match(column)
-    if m and m.group("unit") in UNITS:
+def axis_label(column: str, summary: DataSummary | None = None) -> str:
+    """轴标题：列名 + 闭集单位后缀（`voltage_mV` → `voltage (mV)`；复合单位 `x_m2_g` 不拆，见 `unit_suffix`）；v2 也保留解析时确认的百分数单位，不把普通小数当百分数。"""
+    m = unit_suffix(column)
+    if m:
         return f"{m.group('name')} ({UNITS[m.group('unit')]})"
+    stat = summary.per_column.get(column) if summary is not None else None
+    if stat and stat.numeric > 0 and stat.percent_numeric == stat.numeric and "%" not in column:
+        return f"{column} (%)"
     return column
+
+
+#: 多条纵轴共用一个量名时，这个量名至少这么长（`x` / `v` 这类一个字母的共同后缀不是量名）
+SHARED_NAME_MIN = 3
+_NAME_WORD = re.compile(r"[^_\s]+")
+
+
+def shared_axis_label(columns: list[str] | tuple[str, ...]) -> str | None:
+    """几条纵轴**单位相同**（`unit_key` 相同且非空）时，轴标题用「共同的量名 + 单位」：`temperature_K` / `carbon_temperature_K` / `titanium_temperature_K`
+    → `temperature (K)`——每条线叫什么本来就在图例里，不必再把列名罗列在竖着的标题上。共同的量名先找共同的结尾词（整词、按 `_` / 空格切），
+    找不到再找共同的开头词；都没有（或不足 `SHARED_NAME_MIN` 个字符、全是数字）、单位认不出或不一样、复合单位（轴标题里本来就不拆）一律 `None`，
+    由调用方退回逐列罗列。只看列名，不看数据。"""
+    if len(columns) < 2:
+        return None
+    found = [unit_suffix(c) for c in columns]
+    if (
+        any(m is None for m in found)
+        or len({unit_key(c) for c in columns}) != 1
+        or unit_key(columns[0]) is None
+    ):
+        return None
+    units = {UNITS[m.group("unit")] for m in found if m}
+    if len(units) != 1:
+        return None
+    words = [[m.group(0) for m in _NAME_WORD.finditer(f.group("name"))] for f in found if f]
+    names = [f.group("name") for f in found if f]
+    for tail in (True, False):
+        k = 0
+        while (
+            all(len(w) > k for w in words)
+            and len({w[-1 - k if tail else k].casefold() for w in words}) == 1
+        ):
+            k += 1
+        if not k:
+            continue
+        # 共同部分取自第一列的原文写法（保留它的下划线 / 空格与大小写）
+        spans = list(_NAME_WORD.finditer(names[0]))
+        part = names[0][spans[-k].start() :] if tail else names[0][: spans[k - 1].end()]
+        if len(part) >= SHARED_NAME_MIN and not part.replace("_", "").isdigit():
+            return f"{part} ({next(iter(units))})"
+    return None
 
 
 # --------------------------------------------------------------------------- 期望数据（父进程算）

@@ -46,6 +46,8 @@ fn main() {
             "host_integration",
             "arm_close_guard",
             "resolve_close_request",
+            "arm_quit_guard",
+            "resolve_quit_request",
             "native_file_drop",
             "connect_remote",
             "desktop_update_check",

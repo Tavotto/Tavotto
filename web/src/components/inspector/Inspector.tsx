@@ -13,7 +13,7 @@ import { ResizeHandle } from '@/components/ui/ResizeHandle'
 import { tryRegisterPointerCancel } from '@/store/gestureCoordinator'
 import { useDocumentStore } from '@/store/documentStore'
 import { RIGHT_DEFAULT, RIGHT_MAX, RIGHT_MIN, isRightPinned, useUiStore, type RightTab } from '@/store/uiStore'
-import type { ArrowObject, PanelObject, TextObject } from '@/types/document'
+import type { ArrowObject, PanelObject, PathTextObject, TextObject } from '@/types/document'
 import { isFillStrokeMark } from '@/lib/markStyle'
 import { useAiStore } from '@/store/aiStore'
 import { TimelinePanel } from '../VersionDialog'
@@ -35,6 +35,7 @@ import { INSPECTOR_CONTAINER } from './layout'
 import { PageBoundsHint } from './PageBoundsHint'
 import { PanelSection } from './PanelSection'
 import { ArrowSection, ShapeSection } from './StrokeSection'
+import { PathTextSection } from './PathTextSection'
 import { TextSection } from './TextSection'
 import { TransformSection } from './TransformSection'
 import { useSelectedObjects } from './common'
@@ -166,7 +167,7 @@ export function Inspector({
             600 并按加粗宽度预留之后（打磨批次 A）恰好撑破 4px（e2e/inspector-overflow 量到 214 > 210）。
             贴右缘的 -mr-1.5 放在簇上而不是关闭钮上：负外边距落在簇内会让簇自己 scrollWidth 多 6px，
             那把尺子照样红（同上面 header 注释里说的那 4px）。 */}
-        <span className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1">
+        <span data-inspector-header-actions="" className="-mr-1.5 ml-auto flex shrink-0 items-center gap-1">
           {layout !== 'narrow' ? (
             /* 只留图钉，不写「常驻 / 自动收起」：即便右栏最窄 320px，两个标签页 +
                助手入口 + 带词的开关 + 关闭按钮在英文下也排不下（e2e/i18n.spec.ts
@@ -270,6 +271,7 @@ function PropertiesPage() {
 
   const panels = objs.filter((o): o is PanelObject => o.type === 'panel')
   const texts = objs.filter((o): o is TextObject => o.type === 'text')
+  const pathTexts = objs.filter((o): o is PathTextObject => o.type === 'pathText')
   const arrows = objs.filter((o): o is ArrowObject => o.type === 'arrow')
   // 形状与自由路径共用一套外观控件（填充 / 描边字段逐字相同，ADR 0185；判据在 `lib/markStyle`）
   const shapes = objs.filter(isFillStrokeMark)
@@ -319,6 +321,7 @@ function PropertiesPage() {
         {onlyType(arrows.length) && <ArrowSection objs={arrows} />}
         {arrowsOnly && <TransformSection objs={objs} foldKey="arrow-transform" />}
         {onlyType(shapes.length) && <ShapeSection objs={shapes} />}
+        {onlyType(pathTexts.length) && <PathTextSection objs={pathTexts} />}
         {/* 第三层：排列（对齐 + 层级）。单选面板的排列由 PanelSection 自己摆在
             图片适配之后、更多之前（变换 → 内容适配 → 排列 → 源文件，审计 B09） */}
         {!(panelsOnly && objs.length === 1) && (

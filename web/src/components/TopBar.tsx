@@ -43,6 +43,7 @@ import { scopeReadiness } from '@/lib/figureGroup'
 import {
   discardLocalCopy,
   dismissDocNotice,
+  isProjectConflictActive,
   recoverLocalCopy,
   saveNow,
   useDocumentStore,
@@ -64,6 +65,7 @@ import { Tip } from './ui/Tooltip'
 import { useRenameFocusReturn } from './ui/useRenameFocusReturn'
 import type { StatusTone } from './ui/Notice'
 import { BuildMismatchChip } from './BuildMismatchChip'
+import { CanvasPackageDialog } from './CanvasPackageDialog'
 import { DesktopUpdateChip } from './DesktopUpdateChip'
 import { TutorialChip, useTutorialChipVisible } from './onboarding/TutorialChip'
 import { ContactButton } from './contact/ContactButton'
@@ -232,6 +234,16 @@ const ISSUE_ICON: Record<DocIssue, typeof Info> = {
   restore_meta: Info,
 }
 
+/**
+ * 胶囊的色档与图标。按事情统一映射（`ISSUE_TONE` / `ISSUE_ICON`），唯一的例外是恢复里的「选一份」（ADR 0211，
+ * 维护者 2026-11-25 定稿）：找到了几份排版、等用户挑一份——不是出错，按中性档与中性图标（与「上次的排版没打开」
+ * 等中性那几件同一惯例），文案「从上次离开的地方继续」。其余恢复问题（读不出 / 找不到 / 暂时接不上……）仍是提醒档。
+ */
+function issueLook(issue: DocIssue, restoreKind: string | null): { tone: StatusTone; Icon: typeof Info } {
+  if (issue === 'restore' && restoreKind === 'choose') return { tone: 'neutral', Icon: Info }
+  return { tone: ISSUE_TONE[issue], Icon: ISSUE_ICON[issue] }
+}
+
 /** 锚点色胶囊（24 高）：底 / 字 / 环都从状态锚点派生，与 `ui/StatusPill` 同一份配色，但它是一颗按钮 */
 const PILL_TONE: Record<StatusTone, string> = {
   neutral: 'bg-surface-active text-ink-2 hover:bg-surface-hover',
@@ -278,8 +290,9 @@ function useDocIssue(): DocIssue | null {
   // 恢复问题与保存进度是两根轴：`saved → clean` 清不掉它，只有恢复成功 / 用户选了出口才清
   const restore = useDocumentStore((s) => s.restoreIssue !== null)
   const metaIssue = useDocumentStore((s) => s.restoreMetaIssue?.docId === s.documentId)
+  const projectWriteFailed = useDocumentStore((s) => s.projectWriteFailedDoc === s.documentId)
   if (saveState === 'conflict') return 'conflict'
-  if (saveState === 'save_error') return 'save_error'
+  if (saveState === 'save_error' || projectWriteFailed) return 'save_error'
   if (restore) return 'restore'
   if (notice === 'recovery') return 'recovery'
   // 版本过新排在「上次的排版没打开」之前：启动时那份上次的排版若来自更新的版本，两件会同时在
@@ -310,8 +323,22 @@ export function SaveStateLabel() {
   const hasContent = useDocumentStore(
     (s) => s.doc.objects.length > 0 || s.doc.guides.length > 0 || s.canvases.length > 1,
   )
+  // 自动保存写不进项目（文件夹只读）：本机那份存好了，落定那句换成一句灰字说清楚（ADR 0211 第二期 PR 2）
+  const writeFailedReadOnly = useDocumentStore((s) => s.projectReadOnlyDoc === s.documentId)
+  // 整个项目文件夹本来就不可写（后端开着「自动保存写进项目」时才这么说；关着时界面照旧）
+  const folderReadOnly = useProjectStore(
+    (s) => !!s.project?.open && s.project.autosave_into_project === true && s.project.writable === false,
+  )
+  const projectReadOnly = writeFailedReadOnly || folderReadOnly
   const bound = useActiveProjectFile()
+  // 自动保存写进项目时撞上外部修改、还没裁决：胶囊说「别处有改动」，点它 = ⌘S（进冲突岔口），不弹窗打断编辑
+  const projectConflict = useDocumentStore(isProjectConflictActive)
   const projectOpen = useProjectStore((s) => !!s.project?.open) && currentProjectId() !== null
+  // 「始终保存」（ADR 0211 第二期 PR 3）：开着项目、后端开着「自动保存写进项目」时，保存状态里不再有「未存进项目」，⌘S 是起名字。
+  // 只有后端把开关关了（应急回退）才保留改造前的几句
+  const alwaysSaved = useProjectStore((s) => s.project?.autosave_into_project === true)
+  const legacySaveUi = projectOpen && !alwaysSaved
+  const projectWriteFailed = useDocumentStore((s) => s.projectWriteFailedDoc === s.documentId)
   const issue = useDocIssue()
   const restoreKind = useDocumentStore((s) => s.restoreIssue?.kind ?? null)
   const localPending = saveState === 'dirty' || saveState === 'saving'
@@ -331,10 +358,12 @@ export function SaveStateLabel() {
 
   const settled = saveState === 'clean' || saveState === 'saved'
   // 落定时那句话（也是快的一轮里继续显示的那句）
-  const settledText = bound
-    ? t(bound.dirty ? 'topbar.saveProjectPending' : 'topbar.saveProjectSaved')
-    : projectOpen
-      ? // 开着项目但这份排版只在本机（没有项目文件）：说「未存进项目」，点它走 ⌘S 的「存进项目」命名框
+  const settledText = projectReadOnly
+    ? t('topbar.saveProjectReadOnly')
+    : bound
+    ? t(bound.dirty && legacySaveUi ? 'topbar.saveProjectPending' : 'topbar.saveProjectSaved')
+    : legacySaveUi
+      ? // （应急回退）开着项目但这份排版只在本机（没有项目文件）：说「未存进项目」，点它走 ⌘S 的「存进项目」命名框
         t('topbar.saveProjectPending')
       : saveState === 'saved'
         ? t('topbar.saveLocal')
@@ -342,20 +371,26 @@ export function SaveStateLabel() {
           ? t('topbar.saveLocalAt', { time: formatTime(lastPersisted) })
           : t('topbar.saveLocal')
   const text =
-    saveState === 'save_error'
+    saveState === 'save_error' || projectWriteFailed
       ? t('topbar.saveError')
       : saveState === 'conflict'
         ? t('topbar.saveConflict')
         : revealPending
           ? t(saveState === 'saving' ? 'topbar.saveSaving' : 'topbar.saveDirty')
           : settledText
-  const bad = saveState === 'save_error' || saveState === 'conflict'
-  const title = bound
-    ? t(bound.dirty || !settled ? 'topbar.saveTitleProjectPending' : 'topbar.saveTitleProject', {
-        file: bound.file,
-        mod: MOD,
-      })
-    : t(projectOpen ? 'topbar.saveTitleLocalInProject' : 'topbar.saveTitleLocal', { mod: MOD })
+  const bad = saveState === 'save_error' || saveState === 'conflict' || projectWriteFailed
+  const title = projectReadOnly
+    ? t('topbar.saveProjectReadOnly')
+    : !legacySaveUi
+      ? bound
+        ? t('topbar.saveTitleProjectAlways', { file: bound.file, mod: MOD })
+        : t('topbar.saveTitleLocalAlways', { mod: MOD })
+      : bound
+        ? t(bound.dirty || !settled ? 'topbar.saveTitleProjectPending' : 'topbar.saveTitleProject', {
+            file: bound.file,
+            mod: MOD,
+          })
+        : t('topbar.saveTitleLocalInProject', { mod: MOD })
   const shownState = bad ? saveState : revealPending ? saveState : 'settled'
   // 读屏只在出事时说：标签本身不 aria-live（每秒一轮的保存不该每秒播一次）。
   // 不带 role（`role=status` 全产品只留通知轨那一个）。两个分支的根都是同一种 span、播报区带同一个 key：
@@ -366,6 +401,32 @@ export function SaveStateLabel() {
       {bad ? text : ''}
     </span>
   )
+
+  if (!issue && projectConflict) {
+    return (
+      <span data-save-state data-save-destination="project" data-save-shown="conflict" className="flex min-w-0 shrink items-center">
+        <button
+          type="button"
+          data-doc-status-pill="project_conflict"
+          data-tone="warn"
+          aria-label={t('topbar.issueAria', { status: t('topbar.saveConflict') })}
+          title={`${t('topbar.saveConflict')} · ${title}`}
+          onClick={() => void runManualSave()}
+          className={cn(
+            'inline-flex h-6 min-w-0 shrink items-center gap-1 rounded-full px-2 text-xs font-medium outline-none',
+            'focus-visible:focus-ring',
+            PILL_TONE.warn,
+          )}
+        >
+          <TriangleAlert size={ICON_SIZE.sm} className="shrink-0" aria-hidden />
+          <span data-save-text className="truncate max-[899px]:sr-only">
+            {t('topbar.saveConflict')}
+          </span>
+        </button>
+        {live}
+      </span>
+    )
+  }
 
   if (issue) {
     return (
@@ -378,6 +439,7 @@ export function SaveStateLabel() {
       >
         <IssuePill
           issue={issue}
+          restoreKind={restoreKind}
           text={bad ? text : issueLabel(issue, restoreKind)}
           title={`${text} · ${title}`}
         />
@@ -387,7 +449,7 @@ export function SaveStateLabel() {
   }
 
   // 落定那枚图标：项目里那份是最新的才打 ✓；只在本机（或项目里那份落后）是一枚硬盘
-  const SettledIcon = bound && !bound.dirty ? Check : HardDrive
+  const SettledIcon = bound && (!bound.dirty || !legacySaveUi) ? Check : HardDrive
   // 占位：会在本机自动保存一轮里轮到的那几句（落定那句 + 两句进行中）。叠在同一格里，
   // 格宽取最宽那句——只是给宽度，不可见、不给读屏。窄于 900 时整格只给读屏（芯片只剩图标）
   const localSettled = bound
@@ -397,7 +459,7 @@ export function SaveStateLabel() {
     (r) => r !== text,
   )
   // 已经存进项目且最新：点它没有事可做（不禁用——禁用钮会退出 Tab 顺序、气泡也更难出），点击空操作 + aria-disabled
-  const nothingToSave = !!bound && !bound.dirty && settled && !revealPending
+  const nothingToSave = legacySaveUi && !!bound && !bound.dirty && settled && !revealPending
   return (
     // 根仍是 span（与出事分支同种元素：播报区 `live` 是早已挂着的同一个节点，Codex #947），里面一颗整枚芯片大的按钮：
     // 点击 = ⌘S（`runManualSave`：本机那份先写、绑了项目文件就写回、开着项目没文件就弹「存进项目」命名框）。
@@ -464,6 +526,8 @@ function issueLabel(issue: DocIssue, restoreKind: string | null): string {
           return msgText('restore.pill.missing')
         case 'invalid':
           return msgText('restore.pill.invalid')
+        case 'chart_source_mismatch':
+          return msgText('restore.pill.chartSource')
         case 'too_new':
           return msgText('restore.pill.tooNew')
         case 'choose':
@@ -493,7 +557,18 @@ const msgText = (key: string) => translate(key, { ns: 'workspace' })
  * 出事时的那颗胶囊 + 320 宽说明块。胶囊是一颗按钮（`data-doc-status-pill`），说明块里是那件事的全句与出口——
  * 出口与横幅上的是同一批函数（冲突三出口 `ConflictActions`、重试 `saveNow`、恢复 / 保留主版本……）。
  */
-function IssuePill({ issue, text, title }: { issue: DocIssue; text: string; title: string }) {
+function IssuePill({
+  issue,
+  restoreKind = null,
+  text,
+  title,
+}: {
+  issue: DocIssue
+  /** `restore` 时恢复问题的种类：「选一份」（`choose`）不是故障，单独按中性档（见 `issueLook`） */
+  restoreKind?: string | null
+  text: string
+  title: string
+}) {
   const { t } = useTranslation('workspace')
   const [open, setOpen] = useState(false)
   // 自动展开的那一次不搬焦点：用户可能正在画布上打字，说明块只是摆出来，Esc / 点外面就收
@@ -514,8 +589,7 @@ function IssuePill({ issue, text, title }: { issue: DocIssue; text: string; titl
     setOpen(v)
     if (!v) setAutoOpened(false)
   }
-  const tone = ISSUE_TONE[issue]
-  const Icon = ISSUE_ICON[issue]
+  const { tone, Icon } = issueLook(issue, restoreKind)
   return (
     <Popover
       open={open}
@@ -684,8 +758,12 @@ export function DocumentMenu() {
   const name = useDocumentStore((s) => s.projectMeta.name)
   const documentId = useDocumentStore((s) => s.documentId)
   const recentDocs = useDocumentStore((s) => s.recentDocs)
+  const hasMultipleCanvases = useDocumentStore((s) => s.canvases.length > 1)
   const projectFile = useActiveProjectFile()
+  // 「始终保存」时文档名旁没有「项目里那份落后」的空心环（ADR 0211 第二期 PR 3）；只有应急回退才保留
+  const alwaysSavedUi = useProjectStore((s) => !!s.project?.open && s.project.autosave_into_project === true)
   const [editing, setEditing] = useState(false)
+  const [packageSelectionOpen, setPackageSelectionOpen] = useState(false)
   const [draft, setDraft] = useState(name)
   const triggerRef = useRef<HTMLButtonElement>(null)
   // Enter / Esc 收起改名把焦点还给文档名按钮；点别处收的（失焦）不还（Codex #833，判据见 `ui/useRenameFocusReturn`）
@@ -728,7 +806,7 @@ export function DocumentMenu() {
     )
   }
 
-  return (
+  const menu = (
     <Menu
       // 非模态：单击开菜单、双击改名（2026-10-07 设计审计 §10.1 P2）——模态菜单一开，第二下落不回触发器上
       modal={false}
@@ -750,7 +828,7 @@ export function DocumentMenu() {
           <span className="truncate">{name}</span>
           {/* 点的词汇（2026-10-07 设计审计 §10.1 P2）：**空心环 = 还没写进项目文件**（ADR 0096，项目里那份落后于这份排版）；
               实心 accent 点只留给「有更新」（「更多」上那颗）。画布页签上不再有「未保存」点 */}
-          {projectFile?.dirty && (
+          {projectFile?.dirty && !alwaysSavedUi && (
             <span
               data-project-file-dirty
               aria-label={t('topbar.projectFileUnsaved', { file: projectFile.file })}
@@ -779,6 +857,12 @@ export function DocumentMenu() {
         {t('topbar.openDocument')}
       </MenuItem>
       <MenuItem onSelect={() => void exportPackage()}>{t('topbar.exportPackage')}</MenuItem>
+      {hasMultipleCanvases && (
+        <>
+          <MenuItem onSelect={() => void exportPackage('canvas')}>{t('topbar.exportCanvasPackage')}</MenuItem>
+          <MenuItem onSelect={() => setPackageSelectionOpen(true)}>{t('topbar.exportSelectedCanvases')}</MenuItem>
+        </>
+      )}
       <MenuItem onSelect={importPackage}>{t('topbar.importPackage')}</MenuItem>
 
       <MenuSeparator />
@@ -812,6 +896,12 @@ export function DocumentMenu() {
         ))
       )}
     </Menu>
+  )
+  return (
+    <>
+      {menu}
+      {packageSelectionOpen && <CanvasPackageDialog onClose={() => setPackageSelectionOpen(false)} />}
+    </>
   )
 }
 

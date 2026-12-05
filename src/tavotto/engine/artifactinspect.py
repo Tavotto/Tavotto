@@ -15,7 +15,17 @@ import logging
 from pathlib import Path
 from typing import Callable
 
-from . import databinding, exportjob, exportreq, figcapture, pool, profilestore, receipt, workdir
+from . import (
+    databinding,
+    exportjob,
+    exportreq,
+    figcapture,
+    pool,
+    profiles,
+    profilestore,
+    receipt,
+    workdir,
+)
 
 LOG = logging.getLogger(__name__)
 
@@ -60,6 +70,17 @@ def normalize_worker_svg(path: Path, expected: dict | None = None) -> None:
         Path(path).write_bytes(normalized)
 
 
+def normalize_worker_pdf(path: Path) -> int:
+    """worker 刚写出的导出 PDF：把 matplotlib 塞进 TrueType 槽的 CFF 字体程序换成真 TrueType（摸底 T-003，
+    `rendercore.pdfwriter.repair_cff_in_truetype_slots`）；回修了几个字体。与 `normalize_worker_svg` 同一条边界：
+    只改可信 worker 的产物，在字节被冻结 / 检查之前；用户磁盘上的原件不经这里，由检查器如实报。
+    调用点两处：导出（`app._serialize_figure_with_worker`）与写回的 staging（`app._write_source_files`，
+    一次性 worker 现画、替换原件之前）——写回刻进原件的也是 worker 产物，同一道边界。"""
+    from ..rendercore import pdfwriter
+
+    return pdfwriter.repair_cff_in_truetype_slots(Path(path))
+
+
 def svg_vector(path: Path) -> bool:
     """Classify generated SVG artwork without claiming that raster images are vectors.
 
@@ -70,7 +91,9 @@ def svg_vector(path: Path) -> bool:
 
     budget = svgcheck.SVGBudget()
     with Path(path).open("rb") as stream:
-        root = svgcheck.parse_svg(stream.read(budget.max_bytes + 1), budget=budget)
+        root = svgcheck.parse_svg(
+            stream.read(budget.max_bytes + 1), budget=budget, unicode_ids=True
+        )  # 我们自己写出的产物：id 可以是中文名（ADR 0208 §七之三）
     ids = {node.get("id"): node for node in root.iter() if node.get("id")}
     stack = [root]
     has_image = False
@@ -211,6 +234,7 @@ def plan_half(job: exportjob.ExportJob, p: exportjob.Produced, *, backend: str) 
 
 def inspection_profile(policy: exportreq.InspectionPolicy) -> dict | None:
     """严格政策的阈值只从出版规范来（`profilestore.resolve_spec` 是唯一权威，RC-071）。standard 不需要。
+    回的就是整份规范：`min_raster_dpi` 与成品字号的下限 `min_effective_font_size_pt`（ADR 0203）都从这里取。
     规范 id 不认识 → `bad_inspection`（不退默认）。"""
     if policy.mode != exportreq.INSPECTION_STRICT:
         return None
@@ -252,6 +276,9 @@ def inspect_produced(
                 profile=profile,
                 probe=probe,
                 run_id=job.id,
+                # 成品字号（ADR 0203）：下限是 `profile` 里规范自己的 `min_effective_font_size_pt`，容差与预检
+                # 的字号判据同一个数（`profiles.FONT_FLOOR_TOL_PT`）；standard 没有规范 → 这一项 unknown
+                text_size_tol_pt=profiles.FONT_FLOOR_TOL_PT,
             )
         except Exception as exc:  # noqa: BLE001 —— 检查器炸了 = 没检查，不是通过
             LOG.warning("产物检查器异常（%s）：%s", p.format, exc, exc_info=True)
@@ -312,7 +339,63 @@ __all__ = [
     "execution_provenance",
     "inspect_produced",
     "inspection_profile",
+    "normalize_worker_pdf",
     "normalize_worker_svg",
     "plan_half",
     "svg_vector",
 ]
+
+
+#: `original_font_facts` 的记忆：(真实路径, 字节数, mtime_ns) → 结果。文件一变键就变，旧项留着也不会被读到；
+#: 上限只防一个长会话里换过很多版的大项目把它撑大。
+_FONT_FACTS: dict[tuple[str, int, int], dict] = {}
+_FONT_FACTS_MAX = 512
+
+
+def original_font_facts(path: Path) -> dict:
+    """磁盘上的 PDF 原件（脚本自己存的那份）有没有「投稿会被挑」的字体问题（ADR 0139 修订 2026-11-24 补充）。
+
+    * `type3`：首页真正用到 Type 3 字体（matplotlib 默认 `pdf.fonttype=3`；不少期刊与 PDF eXpress 拒收）；
+    * `missing_glyphs`：首页真正用到的字里有缺字方块——退到 LastResort（matplotlib ≥ 3.11），或画成 `.notdef`
+      （检查器认得出时）。
+
+    只读文件、不执行脚本（ADR 0013 §6：这是画布选中一张图时的事实，不是打开项目时的工作）。读不出 / 不是 PDF：
+    两项都 False、`readable` False——不凭空给出「有问题」的结论。按文件身份记住，同一份文件只走一遍内容流。
+    """
+    from ..rendercore import inspector
+
+    p = Path(path)
+    try:
+        st = p.stat()
+    except OSError:
+        return {"readable": False, "type3": False, "missing_glyphs": False}
+    key = (str(p.resolve()), st.st_size, st.st_mtime_ns)
+    hit = _FONT_FACTS.get(key)
+    if hit is not None:
+        return dict(hit)
+    try:
+        observed = inspector.observe_pdf(p)
+    except Exception:  # noqa: BLE001 — 检查器自己出错：当作读不出，不当作有问题
+        LOG.warning("原件字体普查失败: %s", p.name, exc_info=True)
+        observed = {}
+    used = observed.get("fonts_used") if observed.get("integrity") == inspector.VERIFIED else None
+    if used is None:
+        facts = {"readable": False, "type3": False, "missing_glyphs": False}
+    else:
+        facts = {
+            "readable": True,
+            "type3": any(f.get("type3") for f in used),
+            # LastResort 只在真落了笔时才算缺字（检查器给 `painted` 时；选了没画、或只用在不可见的文本层里不算）
+            "missing_glyphs": any(
+                f.get("notdef")
+                or (
+                    (f.get("last_resort") or "LastResort" in (f.get("name") or ""))
+                    and f.get("painted", True)
+                )
+                for f in used
+            ),
+        }
+    if len(_FONT_FACTS) >= _FONT_FACTS_MAX:
+        _FONT_FACTS.clear()
+    _FONT_FACTS[key] = facts
+    return dict(facts)

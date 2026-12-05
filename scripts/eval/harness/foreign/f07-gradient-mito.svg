@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 280" width="800" height="560"><rect width="400" height="280" fill="#ffffff"/>
+<defs><linearGradient id="o" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd9c0"/><stop offset="1" stop-color="#e07a3f"/></linearGradient></defs>
+<ellipse cx="190" cy="140" rx="150" ry="80" fill="url(#o)" stroke="#a84e1a" stroke-width="4"/><ellipse cx="190" cy="140" rx="138" ry="68" fill="#fbe9dc" stroke="#c9733a" stroke-width="2"/>
+<path d="M100 82 Q100 140 120 140 Q140 140 140 200" fill="none" stroke="#a84e1a" stroke-width="5"/><path d="M180 72 Q180 130 200 130 Q220 130 220 208" fill="none" stroke="#a84e1a" stroke-width="5"/><path d="M262 84 Q262 140 282 140 Q300 140 300 196" fill="none" stroke="#a84e1a" stroke-width="5"/>
+<path d="M342 120 L378 90" stroke="#444" stroke-width="3"/><path d="M368 88 L384 84 L376 100 Z" fill="#444"/>
+<text x="380" y="76" font-size="15" fill="#222" text-anchor="end" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" font-weight="bold">ATP</text><text x="190" y="262" font-size="16" fill="#8a3f10" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >线粒体</text><text x="140" y="226" font-size="13" fill="#8a3f10" text-anchor="middle" font-family="PingFang SC, Noto Sans SC, Helvetica, sans-serif" >嵴</text></svg>

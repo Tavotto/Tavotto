@@ -206,6 +206,14 @@ class TestAuthorisation:
         # 检查什么都没装、没建环境、没写用户项目
         assert managedenv.python_of(proj) is None and _tree(proj) == before
 
+    def test_a_script_with_a_huge_embedded_literal_is_still_runnable(self, client, opened):
+        """TVD-AJB2：脚本里内嵌超过声明上限的数据字面量——依赖检查不是 blocked，准备会话照样给出「运行」。"""
+        opened([], script_body="P = '" + "x" * (depresolve.MAX_DECL_BYTES + 4096) + "'\n")
+        report = _create(client, {"script": "figure.py"})
+        (check,) = [c for c in report["checks"] if c["id"] == "dependencies"]
+        assert check["status"] != "blocked", check
+        assert "run" in _kinds(report), report["actions"]
+
     def test_confirming_a_stale_digest_is_refused_and_the_action_stays_usable(
         self, client, house, offline_managed_env, opened, held
     ):

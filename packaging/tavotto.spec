@@ -123,11 +123,34 @@ datas = [
 #   公式排版         —— mathtext_child.py（内置 runtime 按绝对路径起它，ADR 0152 PR 4）。
 # 两份清单由 tests/test_runtime_build.py 从**源码的 import 闭包**反推校验，
 # 不靠人记得回来改这一行。
-for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.py", "overrides.py", "patchspec.py",
-             "pathgeom.py", "axestraversal.py", "spinemodel.py", "tickmodel.py", "colorbarmodel.py", "legendmodel.py", "figcapture.py", "teedraw.py", "figsession.py", "wireproto.py", "scriptinput.py", "runtime.py", "writetripwire.py", "texdiag.py", "cmddiag.py",
+for name in ("worker.py", "executionfact.py", "inputdeclaration.py", "manifest.py", "manifest_fields.py", "overrides.py", "patchspec.py",
+             "pathgeom.py", "axestraversal.py", "spinemodel.py", "tickmodel.py", "colorbarmodel.py", "colorscale.py", "legendmodel.py", "figrelations.py", "mixedtext.py",
+             "figcapture.py", "teedraw.py", "figsession.py", "wireproto.py", "scriptinput.py", "runtime.py", "writetripwire.py", "texdiag.py", "cmddiag.py",
              "previewbudget.py", "preview_complexity.py", "preview_hybrid.py",
+             # chart 子进程（`worker.py` 的 chart 任务 `from tavotto.engine import chartwire, svgchart`）：
+             # 内置 runtime 用真解释器按路径读这批 .py 源文件，**不进 PYZ**，所以 hiddenimports 对它无效。
+             # 漏一个的表现是 chart worker 一起来就死、`POST /api/svg/chart/bind` 回 503，而源码模式完全正常。
+             "chartwire.py", "svgchart.py", "chartmanifest.py", "chartmodel.py", "chartprofile.py", "chartframe.py",
              "bridge_runner.py", "bridgeboot.py", "mathtext_child.py"):
     datas.append((str(PKG / "engine" / name), "tavotto/engine"))
+
+# chart 子进程还要 `tavotto` 这个**真包**（不是命名空间包）以及它跨包 import 的那几张合同。
+# `svgchart` 里 `from tavotto import __version__` / `from tavotto.svgcoord import ...`，
+# `chartwire` 里 `from tavotto.rendercore.epscontainer import ...` → `epscontainer` 又要
+# `..engine.brand` 与 `.svgcheck`。缺包骨架时 `_internal/tavotto` 是命名空间包
+# （`__file__ is None`，所以报错里写着 `(unknown location)`），`worker.py` 按
+# `(_root/"tavotto"/"__init__.py").is_file()` 找根的那套探测也就永远不成立——两处必须一起修。
+# 目的地按源路径推导，不手写第二份映射。
+for chart_source in (
+    "__init__.py",
+    "svgcoord.py",
+    "engine/__init__.py",
+    "engine/brand.py",
+    "rendercore/__init__.py",
+    "rendercore/epscontainer.py",
+    "rendercore/svgcheck.py",
+):
+    datas.append((str(PKG / chart_source), (Path("tavotto") / Path(chart_source).parent).as_posix()))
 
 # 内置渲染 runtime（见文件头说明 3）。
 # TAVOTTO_RUNTIME_SRC 可指到别处；TAVOTTO_REQUIRE_RUNTIME=1 时缺了就直接失败——
@@ -246,7 +269,7 @@ print(f"[tavotto.spec] PDFium: {[os.path.basename(b[0]) for b in _pdfium_libs]}�
 # 上缺 ISRG Root X1 时私有 Python 下载以 `private_python_tls` 失败，而源码模式一切正常（2026-09-28 实测的
 # 就是这个形状）。整包子模块点名收进（`_windows` / `_macos` / `_openssl` 按平台条件 import）；打包环境里
 # 没装它就在这里失败，不留到用户机器上。
-from PyInstaller.utils.hooks import collect_submodules  # noqa: E402
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata  # noqa: E402
 
 TRUSTSTORE_MODULES = collect_submodules("truststore")
 if "truststore" not in TRUSTSTORE_MODULES:
@@ -278,6 +301,35 @@ if not {"nacl.signing", "nacl.bindings", "nacl.exceptions"} <= set(NACL_MODULES)
     )
 print(f"[tavotto.spec] nacl 子模块: {len(NACL_MODULES)} 个")
 
+# Sign in with ChatGPT 的 ID 令牌 RS256 验签（engine/siwc_login.py，ADR 0209，pycryptodomex）：同样在函数里**延后** import，
+# 静态分析看不到。`Cryptodome` 的算法实现是包内的 `_raw_*` 原生库（按路径用 ctypes / cffi 加载），`collect_all` 把子模块、原生库、数据文件一起收进；
+# 漏了的表现是冻结产物里「Continue with ChatGPT」一律登录失败（verify_unavailable），源码模式一切正常。
+_cd_datas, _cd_binaries, _cd_hidden = collect_all("Cryptodome")
+datas += _cd_datas
+binaries += _cd_binaries
+CRYPTODOME_MODULES = sorted(set(_cd_hidden) | set(collect_submodules("Cryptodome")))
+if not {"Cryptodome.Signature.pkcs1_15", "Cryptodome.PublicKey.RSA", "Cryptodome.Hash.SHA256"} <= set(CRYPTODOME_MODULES):
+    raise SystemExit(
+        "打包环境里没有 pycryptodomex（pip install -r requirements.txt）——冻结产物的 ChatGPT 登录会一律验签失败"
+    )
+print(f"[tavotto.spec] Cryptodome 子模块: {len(CRYPTODOME_MODULES)} 个")
+# Agent 改画布矢量对象的几何内核（engine/vecops.py，ADR 0212 第 3 期，维护者 2026-11-25 拍板）：wasmtime 在函数里**延后** import；
+# 它的 Python 包靠 ctypes 按 `Path(__file__).parent / "<平台>-<架构>" / "_libwasmtime.*"` 加载自带的原生库（macOS `.dylib`、
+# Linux `.so`、Windows `_wasmtime.dll`，各约 20 MB），那不是 Python 扩展，静态分析既看不到函数内的 import、也不会收这个库。
+# `collect_dynamic_libs` 按相对包目录的路径把它收进 `wasmtime/<平台>-<架构>/`（与 `_ffi.py` 的相对路径一致）；整包子模块点名收进 hiddenimports。
+# 漏了的表现：冻结产物里内核不可用（`kernel_unavailable`），而源码模式一切正常。打包环境里没装就在这里失败。
+# 内核的字节 vecops.wasm 不用在这里另收：前端构建把它放进 `src/tavotto/web/assets/vecops-*.wasm`，随上面 `PKG / "web"` 那条 datas 进包。
+WASMTIME_MODULES = collect_submodules("wasmtime")
+_wasmtime_libs = collect_dynamic_libs("wasmtime")
+if "wasmtime" not in WASMTIME_MODULES or not _wasmtime_libs:
+    raise SystemExit(
+        "打包环境里没有 wasmtime 或没找到它的原生库（pip install -r requirements.txt）——冻结产物的矢量几何内核会不可用"
+    )
+binaries += _wasmtime_libs
+# 许可证原文（Apache-2.0 WITH LLVM-exception）随原生库一起进安装包：dist-info 里的 `licenses/LICENSE`
+datas += copy_metadata("wasmtime")
+print(f"[tavotto.spec] wasmtime: {len(WASMTIME_MODULES)} 个子模块，原生库 {[os.path.basename(b[0]) for b in _wasmtime_libs]}")
+
 # 「接入 AI 编辑器」（用户 2026-10-27）：`tavotto-cli mcp` 在进程内跑插件那一份 MCP 服务端（engine/mcpserve.py），
 # 宿主配置写这条命令，只装桌面版的用户不必再装 Python。服务端包在 `codex-plugin/mcp/tavotto_mcp/`（不在 src/ 下，
 # wheel 也不带它）；mcpserve 只在运行时按名字 import 它，静态分析看不见这条边——整包子模块点名收进 PYZ，
@@ -287,6 +339,25 @@ MCP_SERVER_MODULES = collect_submodules("tavotto_mcp")
 if "tavotto_mcp.server" not in MCP_SERVER_MODULES:
     raise SystemExit("codex-plugin/mcp/tavotto_mcp 没被收进来——`tavotto-cli mcp` 会报 mcp_server_not_bundled")
 print(f"[tavotto.spec] MCP 服务端子模块: {', '.join(MCP_SERVER_MODULES)}")
+
+
+# 插件桥按名字取的「可选引擎模块」（`tavotto_mcp/bridge.py` 的 `OPTIONAL_ENGINE_MODULES`，经 `importlib.import_module`）：
+# 静态分析看不见这条边，没有别处静态 import 的就不会进 PYZ——1.0.0 演练包里 `vectoredit` 就是这么漏的，桌面版
+# 「接入 AI 编辑器」里 Agent 改已有矢量对象整组用不了（#2247）。名单**从桥里那张表读**（AST，不 import 桥），不在这里抄第二份。
+def _optional_engine_modules() -> list[str]:
+    import ast as _ast
+
+    tree = _ast.parse((ROOT / "codex-plugin" / "mcp" / "tavotto_mcp" / "bridge.py").read_text(encoding="utf-8"))
+    for node in tree.body:
+        if isinstance(node, _ast.Assign) and any(
+            getattr(t, "id", None) == "OPTIONAL_ENGINE_MODULES" for t in node.targets
+        ):
+            return [f"tavotto.engine.{e.value}" for e in node.value.elts]
+    raise SystemExit("tavotto_mcp/bridge.py 里找不到 OPTIONAL_ENGINE_MODULES——可选引擎模块会漏进不了冻结包")
+
+
+OPTIONAL_ENGINE_HIDDEN = _optional_engine_modules()
+print(f"[tavotto.spec] 可选引擎模块（hiddenimports）: {', '.join(OPTIONAL_ENGINE_HIDDEN)}")
 
 # 画布（MCP App UI，`codex-plugin/mcp/widget/canvas.html`）：服务端按 `tavotto_mcp/widget.py` 的默认路径
 # `<tavotto_mcp 的上一级>/widget/canvas.html` 找它，冻结后那一级就是 _MEIPASS，所以落点是 `widget/`。它是构建物、
@@ -331,10 +402,23 @@ a = Analysis(
         *TRUSTSTORE_MODULES,
         # 远程期刊目录索引验签（见上；journalremote 延后 import）
         *NACL_MODULES,
+        # ChatGPT 登录的 ID 令牌验签（见上；siwc_login 延后 import）
+        *CRYPTODOME_MODULES,
+        # 矢量几何内核（见上；engine/vecops 延后 import）
+        *WASMTIME_MODULES,
         # v2 期刊事实客户端经 MCP 可选 import 动态加载，冻结分析看不到。
         "tavotto.engine.journalfacts_remote", "tavotto.engine.journalfacts_contract",
         # `tavotto-cli mcp` 的服务端（见上；mcpserve 运行时才 import）
         *MCP_SERVER_MODULES,
+        # 插件桥按名字取的可选引擎模块（见上；名单取自 bridge.OPTIONAL_ENGINE_MODULES）
+        *OPTIONAL_ENGINE_HIDDEN,
+        # 计算图表的子进程适配层（ADR 0182）：`app.py` 只在函数体里
+        # `from .engine import chartprocess`（顶层没有任何 chart import），PyInstaller 的
+        # 静态分析在这里断链，冻结产物里就缺 `chartprocess` 及其顶层 import 的 `chartwire`
+        # ——表现是 `/api/svg/chart/*` 一调就 `cannot import name 'chartwire'`，源码模式正常。
+        # 点名收 `chartprocess`，`chartwire` 随它的模块级 import 一起进。
+        "tavotto.engine.chartprocess", "tavotto.engine.chartwire",
+        "tavotto.engine.chartprofile",
     ],
     hookspath=[],
     # 第一个执行（自定义钩子先于 PyInstaller 自带的）：Windows 上未处理的异常不弹英文报错框，写日志后直接退出（TVD-MHQJ）

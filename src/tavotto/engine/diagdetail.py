@@ -44,7 +44,17 @@ from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import config, diagnostics, layoutsession, logsafe, perfprobe, pool, runtime, updater
+from . import (
+    config,
+    datafigattach,
+    diagnostics,
+    layoutsession,
+    logsafe,
+    perfprobe,
+    pool,
+    runtime,
+    updater,
+)
 from .diagnostictext import _SECRET_VALUE, _install_id
 
 LOG = logging.getLogger("tavotto.diagdetail")
@@ -58,6 +68,8 @@ DETAIL_SCHEMA = 1
 # ---------------------------------------------------------------------------
 #: kind id → 优先级。1–12 是默认项（与 lead 的编号一致），13–15 是勾选项：A 源码 > B 崩溃报告 > C 损坏副本
 PRIORITY: dict[str, int] = {
+    # 数据出图的最近一次尝试（ADR 0231）：很小（≤ 256 KiB）、只有列名与统计，排在最前＝最后才会被截
+    "data_figure": 0,
     "errors": 1,
     "logs": 2,
     "state": 3,
@@ -73,7 +85,13 @@ PRIORITY: dict[str, int] = {
     "source": 13,
     "crash_reports": 14,
     "corrupt_sessions": 15,
+    # 数据出图的两个可选附件（ADR 0231 二期，只在数据页的「反馈绘图问题」入口打开时才有）：编号最大＝最先被整份移除
+    "prepare_log": 16,
+    "data_files": 17,
 }
+
+#: 只能整份取舍的类别（`fit` 超预算时整类移除，不缩小、不留一半）：数据文件缩成半份就读不了
+WHOLE_KINDS = frozenset({"data_files"})
 
 #: 多文件的类别各打成**一个内层 zip**（内层可以有目录与 index.json）：服务端 ZIP 检查要求条目名扁平且整包 ≤ 32 条，
 #: 其余类别一类一个扁平条目。内层 zip 在外层里 STORED（已经压缩过）。
@@ -83,6 +101,8 @@ CONTAINERS: dict[str, str] = {
     "source": "optional-source.zip",
     "crash_reports": "optional-crash-reports.zip",
     "corrupt_sessions": "optional-corrupt-sessions.zip",
+    "prepare_log": "optional-prepare-log.zip",
+    "data_files": "optional-data.zip",
 }
 
 #: 日志里 kind 位明文放行的闭集（`logsafe.known` 要求模块常量）
@@ -92,6 +112,7 @@ MiB = 1024 * 1024
 
 #: 每类的原始字节份额（解压后）。总量超限时才会进一步截断；份额本身是「每类最多收这么多」
 SHARE: dict[str, int] = {
+    "data_figure": 256 * 1024,
     "errors": 1 * MiB,
     "logs": 8 * MiB,
     "state": 2 * MiB,
@@ -107,6 +128,9 @@ SHARE: dict[str, int] = {
     "source": 16 * MiB,
     "crash_reports": 16 * MiB,
     "corrupt_sessions": 4 * MiB,
+    "prepare_log": 4 * MiB,
+    # 数据文件只能整份取舍（没有 `shrink`，超份额就逐个丢会留下半套）：份额 = 32 MiB 上限 + index.json，所以份额阶段不会丢它
+    "data_files": datafigattach.MAX_DATA_BYTES + 256 * 1024,
 }
 
 APP_LOG_TAIL = 4 * MiB
@@ -130,7 +154,7 @@ RING_CAPACITY = 400
 # ---------------------------------------------------------------------------
 # 选项（确认框里的三个复选框）
 # ---------------------------------------------------------------------------
-OPTION_KEYS = ("source", "crash_reports", "corrupt_sessions")
+OPTION_KEYS = ("source", "crash_reports", "corrupt_sessions", "prepare_log", "data_files")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -140,6 +164,9 @@ class DetailOptions:
     source: bool = False
     crash_reports: bool = False
     corrupt_sessions: bool = False
+    #: 数据出图的两个可选附件（ADR 0231 二期）：整理会话的对话与脚本、数据文件整份原样。只有请求带着「表上下文」且核对通过才附（`Sources.attach`）
+    prepare_log: bool = False
+    data_files: bool = False
 
     def as_dict(self) -> dict[str, bool]:
         return {k: bool(getattr(self, k)) for k in OPTION_KEYS}
@@ -150,6 +177,8 @@ OPTION_KINDS = {
     "source": "source",
     "crash_reports": "crash_reports",
     "corrupt_sessions": "corrupt_sessions",
+    "prepare_log": "prepare_log",
+    "data_files": "data_files",
 }
 
 
@@ -212,6 +241,11 @@ class Sources:
     #: 本机记住修好的做法（`fixmemory.entries()`，ADR 0197 第 3 层·在线）：维护者 11-21「修好的做法要进诊断包，这样我们才能改」。
     #: 与 `fix_sessions` 同口径：不论勾没勾「脚本源码」都收，整段过 `Scrubber`
     fix_memory: list[dict] | None = None
+    #: 本项目「最近一次数据出图尝试」（`datafigfeedback.attempts_for`；开关关着 / 没有尝试 = None）。只有列名、类型与计数、分档、闭集码
+    data_figure: list[dict] | None = None
+    #: 数据出图的两个可选附件此刻能不能附（`datafigattach.resolve`：发送窗口的表上下文 + 内存里的来源登记，打包前已重新核对）；
+    #: 没有表上下文 / 开关关着 / 核对不过 = None 或全 none——附件一个字节也不收
+    attach: "datafigattach.Attach | None" = None
     #: 脚本（项目相对路径）→ 它运行时从项目外加载过的本地 `.py` 模块的**候选**绝对路径（`diagexternal.modules_for`，
     #: 持久记录）。不信：`collect_source` 在父进程里逐个重新校验才收
     external_lookup: Callable[[str], list[str]] | None = None
@@ -2233,6 +2267,129 @@ def collect_runs(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[Ite
 
 
 # ---------------------------------------------------------------------------
+# 数据出图的最近一次尝试（ADR 0231 一期）
+# ---------------------------------------------------------------------------
+def collect_data_figure(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[Item]:
+    """「从数据到图」最近几张表的最近一次尝试：列名（作为**值**，不作键——键名命中秘密词表会把整段统计抹掉）、每列类型与各类计数、
+    分档与闭集码。**没有**单元格内容、文字样本、文件名 / 工作表名 / 路径、预览行、对话记录、脚本（进程内记录里本来就没有，见 `datafigfeedback`）。
+    开关关着或没有尝试 = 不出这个文件。"""
+    attempts = [dict(a) for a in (src.data_figure or [])]
+    if not attempts:
+        return []
+
+    def build(recs: list) -> bytes:
+        doc = {
+            "schema": DETAIL_SCHEMA,
+            "note": "latest data-to-figure attempts (newest first): column names, per-column type and counts, "
+            "size / row / column bands and closed status codes only; no cell values, file or sheet names, paths, "
+            "previews, conversation or scripts",
+            "attempts": recs,
+        }
+        return _dumps(scrub.obj(doc))
+
+    return [
+        Item(
+            "data_figure",
+            "detail-data-figure.json",
+            build(attempts),
+            shrink=_list_shrinker(build, attempts, newest_last=False),
+        )
+    ]
+
+
+# ---------------------------------------------------------------------------
+# 数据出图的两个可选附件（ADR 0231 二期）：整理会话的对话与脚本、数据文件整份原样
+# ---------------------------------------------------------------------------
+def collect_prepare_log(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[Item]:
+    """该次整理会话的对话记录（用户的话、AI 的话、步骤、结局）与整理脚本原文，过 `Scrubber`——**脱敏不保证抹净**（单元格值与用户写的话照样可能在里面）。
+    只在发送窗口带着表上下文、且整理会话仍在内存里时才有（`src.attach.prepare_log`）；否则不出这个附件。"""
+    att = src.attach
+    if att is None or not att.prepare_log or att.load_prepare is None:
+        return []
+    got = att.load_prepare()
+    if not got:
+        return []
+    talk = got.get("transcript") or {}
+    script = got.get("script") or {}
+    text = script.get("script") if isinstance(script, dict) else None
+    items: list[Item] = []
+    files: list[dict] = []
+    convo = _dumps(scrub.obj({"schema": DETAIL_SCHEMA, "items": talk.get("items") or []}))
+    items.append(
+        Item(
+            "prepare_log",
+            "conversation.json",
+            convo,
+            shrink=lambda cap, d=convo: _head_bytes(d, cap),
+        )
+    )
+    files.append({"file": "conversation.json"})
+    if isinstance(text, str) and text:
+        body = scrub.text(text).encode("utf-8")
+        items.append(
+            Item(
+                "prepare_log",
+                "prepare-script.txt",
+                body,
+                shrink=lambda cap, d=body: _head_bytes(d, cap),
+            )
+        )
+        files.append({"file": "prepare-script.txt"})
+    items.insert(
+        0,
+        Item(
+            "prepare_log",
+            "index.json",
+            _dumps(
+                {
+                    "schema": DETAIL_SCHEMA,
+                    "note": "the data-preparation conversation and script of the table being reported; redacted "
+                    "(home directory, user name, secrets) but may still contain cell values and your own words",
+                    "files": files,
+                    "script_included": len(files) > 1,
+                }
+            ),
+        ),
+    )
+    return items
+
+
+def collect_data_files(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[Item]:
+    """用户正在反馈的那张表的数据文件，**整份原样**（不脱敏、不截半份）。包内用中性名 `table-<n>.<后缀>`，`index.json` 只记体积、`sha256`、文件类型类别，
+    **不记原文件名 / 路径 / 工作表名**。字节来自 `datafigattach.resolve` 打包前核对时读到的那一份（普通文件、无链接、在项目内、体积与 `sha256` 与登记一致）；
+    任何一条不符 / 超过 32 MiB / 没有表上下文 / 开关关着 = 不出这个附件（**不写说明、不写 error.json**）。"""
+    att = src.attach
+    if att is None or att.data_files != datafigattach.STATUS_OK or not att.files:
+        return []
+    if any(f.data is None for f in att.files):
+        return []
+    items = [
+        Item(
+            "data_files",
+            "index.json",
+            _dumps(
+                {
+                    "schema": DETAIL_SCHEMA,
+                    "note": "the data files of the table being reported, byte-for-byte and NOT redacted; "
+                    "names are neutral, original names, paths and sheet names are not recorded",
+                    "files": [
+                        {
+                            "file": f.name,
+                            "bytes": f.size,
+                            "sha256": f.sha256,
+                            "file_kind": f.file_kind,
+                        }
+                        for f in att.files
+                    ],
+                }
+            ),
+        )
+    ]
+    items.extend(Item("data_files", f.name, f.data or b"") for f in att.files)
+    return items
+
+
+# ---------------------------------------------------------------------------
 # 8 桌面壳与安装信息
 # ---------------------------------------------------------------------------
 def _channel_of(version: str) -> str:
@@ -3387,6 +3544,7 @@ def collect_crash_reports(
 # 汇总、截断
 # ---------------------------------------------------------------------------
 DEFAULT_COLLECTORS: list[tuple[str, str, Callable]] = [
+    ("data_figure", "detail-data-figure.json", collect_data_figure),
     ("errors", "detail-errors.json", collect_errors),
     ("logs", "detail-app-log.txt", collect_logs),
     ("state", "detail-state.zip", collect_state),
@@ -3412,6 +3570,10 @@ def collect(src: Sources, opts: DetailOptions) -> list[Item]:
         plan.append(("crash_reports", "optional-crash-reports.zip", collect_crash_reports))
     if opts.corrupt_sessions:
         plan.append(("corrupt_sessions", "optional-corrupt-sessions.zip", collect_corrupt_sessions))
+    if opts.prepare_log:
+        plan.append(("prepare_log", "optional-prepare-log.zip", collect_prepare_log))
+    if opts.data_files:
+        plan.append(("data_files", "optional-data.zip", collect_data_files))
     items: list[Item] = []
     for kind, path, fn in plan:
         try:
@@ -3419,7 +3581,12 @@ def collect(src: Sources, opts: DetailOptions) -> list[Item]:
         except Exception as exc:  # noqa: BLE001 — 采集失败不让备包失败
             LOG.warning("detail 采集失败: %s", logsafe.known(kind, KINDS))
             # 扁平类别的失败文件顶替它自己的条目名；装进内层 zip 的类别写成内层的 error.json
-            got = [_failed(kind, "error.json" if kind in CONTAINERS else path, exc, scrub)]
+            # 数据文件附件失败 = 没附上（不留一个只有 error.json 的容器，也不把异常文字——可能带路径——写进包）
+            got = (
+                []
+                if kind == "data_files"
+                else [_failed(kind, "error.json" if kind in CONTAINERS else path, exc, scrub)]
+            )
         for it in got:
             # 份额：同一类里超出的整份往后丢（先到先得，顺序 = 采集顺序）
             items.append(it)
@@ -3566,8 +3733,14 @@ def fit(
 
     def record() -> list[dict]:
         kept = _kind_bytes(current)
+        # 整份取舍的类别另带 `whole: true`（只写真值；旧字段不变）：界面据此不把「整份移除」说成「截短」
         return [
-            {"kind": k, "original_bytes": v["original_bytes"], "kept_bytes": kept.get(k, 0)}
+            {
+                "kind": k,
+                "original_bytes": v["original_bytes"],
+                "kept_bytes": kept.get(k, 0),
+                **({"whole": True} if k in WHOLE_KINDS else {}),
+            }
             for k, v in sorted(truncated.items(), key=lambda kv: -PRIORITY.get(kv[0], 99))
         ]
 
@@ -3589,6 +3762,11 @@ def fit(
         )
         if victim is None:
             return data, current, record()
+        if victim in WHOLE_KINDS:  # 只能整份取舍：移除整类，不缩、不留半份
+            truncated.setdefault(victim, {"original_bytes": original.get(victim, kept[victim])})
+            current = [i for i in current if i.kind != victim]
+            data = build(current, record())
+            continue
         excess = len(data) - limit
         ratio = _compress_ratio(current, victim)
         cut = int(excess / ratio * 1.15) + 1024

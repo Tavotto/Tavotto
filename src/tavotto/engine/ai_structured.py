@@ -173,7 +173,9 @@ def parse_json_object(text: str) -> dict | None:
 REFRESH_NEEDS_S = 35.0
 
 
-def resolve_connection(budget_s: float | None = None) -> tuple[dict | None, str, str]:
+def resolve_connection(
+    budget_s: float | None = None, *, conn_id: str | None = None, model: str | None = None
+) -> tuple[dict | None, str, str]:
     """用户当前连着的、内置执行器能直接用的连接 → `(builtin_conn 形状 | None, 原因码, detail)`。
 
     「当前」= 连接视图里第一个可用的 Key / 账号登录连接（`ai_connections.first_key_connection`，旧版选中的接口排在前，与 AI 修复同一口径）。
@@ -188,13 +190,24 @@ def resolve_connection(budget_s: float | None = None) -> tuple[dict | None, str,
     budget = DEFAULT_LIMITS.timeout_s if budget_s is None else budget_s
     if ai_connections.builtin_forced() is False:
         return None, "no_connection", "builtin_disabled"
-    # 「Tavotto Agent」（内置 AI）可用时排第一（维护者 2026-11-21）：拿到的是还没开任务的占位（`hosted_ai.needs_task`），真发请求前由 `_call`
-    # 开任务；开不成时 `_call` 静默退到下面那条自己的 Key
-    virtual = hosted_ai.virtual_record()
-    hosted = ai_providers.builtin_conn(virtual) if virtual is not None else None
-    if hosted is not None:
-        return hosted, "", ""
-    conn = ai_connections.first_key_connection(refresh=False)
+    if conn_id:
+        # 用户在输入框选的那一条（连接 id + 型号）：只认它，不顺延到别的连接
+        if conn_id in ai_connections.SUBSCRIPTIONS:
+            return find_cli_connection(cached_only=False, conn_id=conn_id, model=model)
+        rec = ai_providers.lookup(conn_id)  # `lookup`：选的是「Tavotto Agent」虚拟连接时也认
+        if rec is None:
+            return None, "no_connection", "connection_not_found"
+        conn = ai_providers.builtin_conn(rec, model)
+        if conn is None:
+            return None, "unsupported_connection", "not_builtin_usable"
+    else:
+        # 「Tavotto Agent」（内置 AI）可用时排第一（维护者 2026-11-21）：拿到的是还没开任务的占位（`hosted_ai.needs_task`），真发请求前由 `_call`
+        # 开任务；开不成时 `_call` 静默退到下面那条自己的 Key
+        virtual = hosted_ai.virtual_record()
+        hosted = ai_providers.builtin_conn(virtual) if virtual is not None else None
+        if hosted is not None:
+            return hosted, "", ""
+        conn = ai_connections.first_key_connection(refresh=False)
     if conn is None:
         return find_cli_connection(cached_only=False)
     if budget >= REFRESH_NEEDS_S:
@@ -234,6 +247,11 @@ def _effort_kwargs(conn: dict, effort: str | None) -> dict:
     try:
         from . import ai_providers
 
+        if ai_providers.is_siwc_conn(conn):
+            # SIWC：型号自己在 /v1/models 里声明的档位（登录时缓存）；没声明的不发
+            return (
+                {"effort": effort} if effort in ai_providers.siwc_efforts(conn.get("model")) else {}
+            )
         rec = ai_providers.get(conn.get("provider_id"))
         if rec is None:
             return {}
@@ -368,12 +386,15 @@ def cli_identity(conn: dict) -> str:
     return f"cli:{conn.get('agent', '')}|{conn.get('model', '')}"
 
 
-def find_cli_connection(*, cached_only: bool) -> tuple[dict | None, str, str]:
+def find_cli_connection(
+    *, cached_only: bool, conn_id: str | None = None, model: str | None = None
+) -> tuple[dict | None, str, str]:
     """订阅登录连接里第一个「可用且适配器支持无工具单轮」的 → `({"kind": "cli", "agent", "model", "conn_id"} | None, 原因码, detail)`。
 
     * 没有可用的订阅登录 = `no_connection`；有，但适配器都没覆写 `build_structured_command` / 解析不出型号 = `unsupported_connection`。
     * 型号 = 连接里已解析出的 `default_model`，没有就取它型号清单的第一项（适配器自己的目录顺序）；都没有 = 不支持（不写死型号名）。
-    * `cached_only`：只看已有的能力缓存，绝不探测（同步路径用）；缓存还没有 = `no_connection`。"""
+    * `cached_only`：只看已有的能力缓存，绝不探测（同步路径用）；缓存还没有 = `no_connection`。
+    * `conn_id` / `model`：用户在输入框选的那条订阅连接与型号——只认它（不是它 / 不可用 = `no_connection`，适配器不支持 = `unsupported_connection`），不顺延到别的连接。"""
     from . import ai_agents, ai_bridge, ai_connections
 
     try:
@@ -385,14 +406,16 @@ def find_cli_connection(*, cached_only: bool) -> tuple[dict | None, str, str]:
     saw_unsupported = False
     for c in caps.get("connections") or []:
         sub = ai_connections.SUBSCRIPTIONS.get(c.get("id"))
-        if sub is None or c.get("state") != "ready":
+        if sub is None or c.get("state") != "ready" or (conn_id and c.get("id") != conn_id):
             continue
         agent = ai_agents.get_agent(sub[0])
         if agent is None or not agent.supports_structured():
             saw_unsupported = True
             continue
-        model = str(c.get("default_model") or "").strip() or next(
-            (str(m) for m in (c.get("models") or []) if m), ""
+        model = (
+            str(model or "").strip()
+            or str(c.get("default_model") or "").strip()
+            or next((str(m) for m in (c.get("models") or []) if m), "")
         )
         if not model:
             saw_unsupported = True
@@ -492,6 +515,7 @@ def call_structured(
     auto_small: bool = False,
     runner: Callable[[CliRun], CliProc] | None = None,
     schema: dict | None = None,
+    images: list | None = None,
 ) -> StructuredResult:
     """发一次无工具的单轮请求，要回一个过了 `validate` 的 dict。**永不抛**（`Exception` 一律落成 `transport`）。
 
@@ -505,6 +529,8 @@ def call_structured(
     * `auto_small`：**调用方显式开**（默认关；只有实测过「小型号 + 最低档不改坏」的任务才开，目前只有 `ai_data_roles` 的读懂数据）。开了且连接在 `ai_catalog.json` 的 `structured_small` 登记过的官方端点上时，改用那里给的小型号 + 最低档（见 `small_plan`）；
       这把 Key 用不了它（`_SMALL_UNUSABLE`）就记住一阵并改回用户原本的型号与强度再试一次（共用总时限与 `max_requests`）。其它连接一个字节都不变。
     * 重试：只在回复不是合法 JSON（含没有文字）时，最多 `limits.max_retries`（≤ 1）次；传输失败 / 拒答 / 鉴权失败都不重发。
+    * `images`：随这条用户消息一起发的图片（`agent_runner.media.Image` 列表，只在这次请求里、不落盘）。只有 HTTP 接口连接带得了；
+      订阅登录（CLI）路径**忽略**它（调用方应先判 `is_cli_conn`）。不给 = 与以前逐字相同。
     * 订阅登录（`conn` 是 `{"kind": "cli", …}`，或没给 `conn` 而用户只有订阅登录）走 `_call_cli`：`runner` 是注入的「跑进程」函数（只给测试用）；
       `schema` 是可选的 JSON Schema（给了才带 `--output-schema` / `--json-schema`；严格模式的 schema 要求在这条路径上**未实测**）。
       CLI 没法设输出 token 上限：`max_output_tokens` 只用来给回复长度设宽松上界；`max_requests` 数的是起的进程数。
@@ -524,6 +550,7 @@ def call_structured(
             auto_small,
             runner,
             schema,
+            images,
         )
     except Exception:  # noqa: BLE001 - 契约：永不抛；原因里不放异常消息（可能含提示词 / 地址）
         return StructuredResult(False, reason="transport", detail="internal", elapsed_ms=_ms(t0))
@@ -546,6 +573,7 @@ def _call(
     auto_small: bool = False,
     runner: Callable[[CliRun], CliProc] | None = None,
     schema: dict | None = None,
+    images: list | None = None,
 ) -> StructuredResult:
     if len(system) + len(user) > limits.max_input_chars:
         return StructuredResult(False, reason="over_budget", detail="input", elapsed_ms=_ms(t0))
@@ -561,7 +589,7 @@ def _call(
         )
     if not hosted_ai.needs_task(conn):
         return _call_with_conn(
-            system, user, validate, limits, conn, post, t0, max_requests, effort, auto_small
+            system, user, validate, limits, conn, post, t0, max_requests, effort, auto_small, images
         )
     # Tavotto Agent（内置 AI）：先开一个任务（联网一次），用它的通行证与网关下发的上限发请求，结束（任何结局）就关。
     # 开不成 = 安静的失败结局（调用方本来就静默退回规则结果），不抛、不卡
@@ -574,7 +602,17 @@ def _call(
                     system, user, validate, limits, own, t0, max_requests, effort, runner, schema
                 )
             return _call_with_conn(
-                system, user, validate, limits, own, post, t0, max_requests, effort, auto_small
+                system,
+                user,
+                validate,
+                limits,
+                own,
+                post,
+                t0,
+                max_requests,
+                effort,
+                auto_small,
+                images,
             )
         return StructuredResult(
             False,
@@ -589,7 +627,17 @@ def _call(
                 False, reason="transport", detail="internal", elapsed_ms=_ms(t0)
             )
         return _call_with_conn(
-            system, user, validate, limits, granted, post, t0, max_requests, effort, auto_small
+            system,
+            user,
+            validate,
+            limits,
+            granted,
+            post,
+            t0,
+            max_requests,
+            effort,
+            auto_small,
+            images,
         )
     finally:
         lease.close()
@@ -606,10 +654,32 @@ def _call_with_conn(
     max_requests: int | None,
     effort: str | None = None,
     auto_small: bool = False,
+    images: list | None = None,
 ) -> StructuredResult:
     from dataclasses import replace
 
-    from . import fixsession
+    from . import ai_providers, fixsession
+
+    if ai_providers.is_siwc_conn(conn) and not conn.get("api_key"):
+        # SIWC（与 Key 连接同一条路，ADR 0209 §七）：挑连接时不取令牌，这里现取。与账号登录同一个预算闸：剩余时限够一次刷新
+        # （`REFRESH_NEEDS_S`）才允许联网刷新；不够就只用够新的现有令牌，不等锁、不联网（Codex #2212）
+        from . import siwc_auth, siwc_login
+
+        remaining = limits.timeout_s - (time.monotonic() - t0)
+        try:
+            token = siwc_login.provider().access_token(
+                min_valid_s=max(int(remaining), 1) + 30,
+                allow_refresh=remaining >= REFRESH_NEEDS_S,
+            )
+        except siwc_auth.NeedsLogin:
+            return StructuredResult(
+                False, reason="no_connection", detail="needs_login", elapsed_ms=_ms(t0)
+            )
+        except siwc_auth.TokenUnavailable:
+            return StructuredResult(
+                False, reason="no_connection", detail="token_unavailable", elapsed_ms=_ms(t0)
+            )
+        conn = {**conn, "api_key": token}
 
     lim = conn.get("limits")
     if lim:  # 内置 AI 任务（网关下发的上限，比默认紧）：输出长度与请求数取小，网关那边同样会卡一遍
@@ -625,13 +695,13 @@ def _call_with_conn(
     ]  # 传输层的真实请求数（`HttpModel.complete` 在换协议 / 字段降级时一次尝试可发多个请求）
     inner = post if post is not None else post_json
 
-    def counted(url, headers, body, *, timeout, max_bytes=None):
+    def counted(url, headers, body, *, timeout, max_bytes=None, reader=None):
         if max_requests is not None and sent[0] >= max_requests:
             raise RunnerFailure("budget", "requests")
         sent[0] += 1
-        if max_bytes is None:
-            return inner(url, headers, body, timeout=timeout)
-        return inner(url, headers, body, timeout=timeout, max_bytes=max_bytes)
+        # 只把调用方真给了的可选参数往下传：三条原协议的调用形状逐字不变；`reader` 是 siwc-responses 的 SSE 读取器
+        extra = {k: v for k, v in (("max_bytes", max_bytes), ("reader", reader)) if v is not None}
+        return inner(url, headers, body, timeout=timeout, **extra)
 
     deadline = t0 + limits.timeout_s  # 总时限从调用开始算：解析连接（可能联网刷新令牌）也在里面
     total = Usage()
@@ -684,7 +754,7 @@ def _call_with_conn(
         )
         wire_name = model.wire.name
         part = Usage()
-        history = [Msg("user", user)]
+        history = [Msg("user", user, images=list(images or []))]
         n = 0
         max_attempts = 1 + limits.max_retries
 

@@ -19,6 +19,7 @@ import {
   type PanelOverride,
 } from '@/types/document'
 import { effectiveOverride, isEffectiveOverrideAt } from '@/lib/effectiveOverride'
+import { chartFrameBaseline } from '@/lib/chartFrameAuthority'
 import { contentToPageVec, panelContentTransform } from '@/lib/panelTransform'
 import { structuralParent } from '@/components/inspector/roles/hierarchy'
 import { displayText } from './richText'
@@ -37,6 +38,30 @@ export const geomGid = (el: ManifestElement) => el.geom_gid ?? el.gid
 /** manifest 里 visible=false 即已被「删除」（非破坏性隐藏） */
 export function isElementHidden(el: ManifestElement): boolean {
   return el.editable.some((f) => f.prop === 'visible' && f.value === false)
+}
+
+/**
+ * 图内元素能不能进多选：框选与「选中全部同类」同一份判据。整张图是兜底命中、混进多选没有意义；
+ * 已隐藏的看不见、锁定的点不中，都不收。
+ */
+export function isMultiSelectable(el: ManifestElement, lockedGids?: readonly string[]): boolean {
+  return el.gid !== 'figure' && !isElementHidden(el) && !lockedGids?.includes(el.gid)
+}
+
+/**
+ * 「选中全部同类」的选区：同一张图里与 `el` 角色相同、能进多选的元素，`el` 排**最后**——
+ * 末位是主选（属性页标题 `IdentityHeader`、`ElementInspector` 都读 `at(-1)`），右键的那个仍是主角。
+ * 只有它自己时返回 `[el.gid]`。
+ */
+export function sameKindGids(
+  elements: readonly ManifestElement[],
+  el: ManifestElement,
+  lockedGids?: readonly string[],
+): string[] {
+  const peers = elements
+    .filter((e) => e.gid !== el.gid && e.role === el.role && isMultiSelectable(e, lockedGids))
+    .map((e) => e.gid)
+  return [...peers, el.gid]
 }
 
 /**
@@ -82,7 +107,7 @@ export function elementSnapCandidates(
     let [bx, by] = el.bbox
     const [, , bw, bh] = el.bbox
     if (draggableText) {
-      const a = anchorOf(panel, el)!
+      const a = displayAnchorOf(panel, el)!
       bx += a[0] - el.anchor![0]
       by += a[1] - el.anchor![1]
     }
@@ -252,10 +277,10 @@ export function snapKindOf(el: Pick<ManifestElement, 'gid' | 'role' | 'is_colorb
  */
 export function elementBoxOf(panel: PanelObject, el: ManifestElement): Rect4 | null {
   if (el.resizable && !el.geom_gid) {
-    const pos = positionOf(panel, el)
+    const pos = displayPositionOf(panel, el)
     return pos ? flipY(pos) : null
   }
-  const anchor = anchorOf(panel, el)
+  const anchor = displayAnchorOf(panel, el)
   if (anchor && el.anchor) {
     return [el.bbox[0] + anchor[0] - el.anchor[0], el.bbox[1] + anchor[1] - el.anchor[1], el.bbox[2], el.bbox[3]]
   }
@@ -372,6 +397,35 @@ export function anchorOf(panel: PanelObject, el: ManifestElement): [number, numb
     return [v[0], v[1]]
   }
   return [el.anchor[0], el.anchor[1]]
+}
+
+/**
+ * `anchorOf` 的**显示帧 F** 版本：/2 面板的 override 存 S，而 bbox、手势位移与
+ * 写入侧适配都在 F。量框 / 拖动的基准必须取这里——拿 S 当 F 用，零位移也会被
+ * 写回侧换掉一个分量（图例竖着拖却横向漂移）。
+ */
+export function displayAnchorOf(panel: PanelObject, el: ManifestElement): [number, number] | null {
+  const anchor = anchorOf(panel, el)
+  if (!anchor || !el.drag_prop) return anchor
+  if (effectiveOverride(panel.overrides, el.gid, el.drag_prop) === undefined) return anchor
+  return chartFrameBaseline(panel, el.drag_prop, anchor) as [number, number]
+}
+
+/** `positionOf` 的显示帧 F 版本（bottom-origin 由 `sourceFrameValueFor` 统一换算）。 */
+export function displayPositionOf(panel: PanelObject, el: ManifestElement): Rect4 | null {
+  const pos = positionOf(panel, el)
+  if (!pos) return pos
+  if (effectiveOverride(panel.overrides, el.gid, 'position') === undefined) return pos
+  return chartFrameBaseline(panel, 'position', pos) as Rect4
+}
+
+/** `linePointsOf` 的显示帧 F 版本（整条线的顶点一起换，不逐点各算一套）。 */
+export function displayLinePointsOf(panel: PanelObject, el: ManifestElement): [number, number][] | null {
+  const pts = linePointsOf(panel, el)
+  if (!pts) return pts
+  if (effectiveOverride(panel.overrides, el.gid, 'points_frac') === undefined) return pts
+  const flat = chartFrameBaseline(panel, 'points_frac', pts.flat()) as number[]
+  return Array.from({ length: flat.length / 2 }, (_, i) => [flat[2 * i]!, flat[2 * i + 1]!])
 }
 
 /** 能参与多选对齐的元素：子图（含位图代理）与可拖动的文字 / 图例 */
@@ -548,7 +602,7 @@ export function alignEntries(
 
     if (el.resizable) {
       const target = geomTarget(manifest, el)
-      const pos = positionOf(panel, target)
+      const pos = displayPositionOf(panel, target)
       if (!pos) continue
       seen.add(key)
       out.push({
@@ -560,7 +614,7 @@ export function alignEntries(
       })
     } else if (el.line_points) {
       // 可逐段编辑的线：整条平移写全部顶点（与拖一段同一条 override，不混写 pos_frac）
-      const pts = linePointsOf(panel, el)
+      const pts = displayLinePointsOf(panel, el)
       const box = elementBoxOf(panel, el)
       if (!pts || !box) continue
       seen.add(key)
@@ -576,7 +630,7 @@ export function alignEntries(
         }),
       })
     } else {
-      const anchor = anchorOf(panel, el)
+      const anchor = displayAnchorOf(panel, el)
       if (!anchor || !el.anchor) continue
       seen.add(key)
       // bbox 是渲染那一刻的墨迹框；锚点若被 override 挪过，框要跟着挪同样的量。起手框只有
@@ -894,7 +948,7 @@ export function patchContents(
     }
 
     if (el.role !== 'text' && el.role !== 'patch') continue
-    const anchor = anchorOf(panel, el)
+    const anchor = displayAnchorOf(panel, el)
     if (!anchor || !el.drag_prop) continue
     const box = boxOf(el)
     const inside = containers.some(

@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowUpRight,
@@ -11,6 +11,7 @@ import {
   MousePointerClick,
   Shapes,
   Slash,
+  Pencil2,
   Spline,
   Square,
   Tags,
@@ -107,10 +108,60 @@ function Bar() {
   // 属性栏以覆盖层开着（< 1280 且没固定）时盖住画布右边一段：工具条在剩下看得见的那段里居中、宽度也只用那段，
   // 否则工具一多（钢笔）右端的「适应画布」就钻到属性栏底下点不着
   const coveredRight = useUiStore((s) => (s.rightOpen && isRightOverlay(s) ? s.rightWidth : 0))
+  // 钢笔 / 铅笔那一格：正在用哪一把；都没在用时显示上次用的（快捷键切过去的也算）
+  const [lastPathTool, setLastPathTool] = useState<'pen' | 'pencil'>('pen')
+  const pathTool = tool === 'pen' || tool === 'pencil' ? tool : null
+  useEffect(() => {
+    if (pathTool) setLastPathTool(pathTool)
+  }, [pathTool])
+  const shownPathTool = pathTool ?? lastPathTool
   const ActiveMark = activeMark?.icon
 
-  // 动作按钮的字窄于 900 收成只有图标（名字仍在 aria-label 与读屏里）：画布窄时工具条不许比画布还宽
-  const label = (text: string) => <span className="max-[899px]:sr-only">{text}</span>
+  // 动作按钮的字窄于 900 收成只有图标（名字仍在 aria-label 与读屏里）：画布窄时工具条不许比画布还宽。
+  // 窗口够宽、但看得见的那段画布放不下带字的整条时（属性栏覆盖层开着、高级版多了「一键排版」、字体偏宽）
+  // 同样收成图标——按工具条**实际**放不放得下判断，不只看窗口宽度；否则右端几颗钻到属性栏底下点不着。
+  const barRef = useRef<HTMLDivElement>(null)
+  const [compact, setCompact] = useState(false)
+  const compactRef = useRef(false)
+  /** 带字时整条的自然宽度：收起后用它判断能不能再展开（不来回跳） */
+  const fullWidth = useRef(0)
+  useLayoutEffect(() => {
+    const bar = barRef.current
+    const host = bar?.parentElement
+    if (!bar || !host) return
+    const set = (v: boolean) => {
+      compactRef.current = v
+      setCompact(v)
+    }
+    const check = () => {
+      if (!compactRef.current) {
+        if (bar.scrollWidth > bar.clientWidth + 0.5) {
+          fullWidth.current = bar.scrollWidth
+          set(true)
+        }
+      } else if (host.clientWidth - coveredRight - 24 >= fullWidth.current) {
+        set(false)
+      }
+    }
+    check()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(check)
+    ro.observe(host)
+    ro.observe(bar)
+    // 授权状态晚到时「一键排版」才出现：条被 max-width 卡住、自身尺寸不变，只能看子树变化
+    const mo = new MutationObserver(check)
+    mo.observe(bar, { childList: true, subtree: true })
+    return () => {
+      ro.disconnect()
+      mo.disconnect()
+    }
+  }, [coveredRight])
+  // `data-toolbar-label`：动作钮名字那层的稳定锚点（测试量收起状态用；值 = 当前是否收成图标）
+  const label = (text: string) => (
+    <span data-toolbar-label={compact ? 'compact' : 'full'} className={compact ? 'sr-only' : 'max-[899px]:sr-only'}>
+      {text}
+    </span>
+  )
 
   /**
    * 工具条的方向键（ARIA toolbar 模式，2026-10-07 设计审计 §10.1）：焦点在条里时 ←/→/Home/End 在按钮之间挪，
@@ -137,6 +188,7 @@ function Bar() {
     <div
       // `data-canvas-toolbar`：浮动工具条的稳定机器标识（e2e 量它的盒子，不认 role / 文案）
       data-canvas-toolbar
+      ref={barRef}
       role="toolbar"
       aria-label={t('workspace:canvasTools.label')}
       aria-orientation="horizontal"
@@ -226,22 +278,51 @@ function Bar() {
       </Menu>
       <PresetsDialog open={presetsOpen} onClose={() => setPresetsOpen(false)} />
 
-      {/* 钢笔（ADR 0185 M1）：画自由路径，与形状不是同一种东西，单独一格、紧挨形状 */}
-      <Tip label={t('workspace:canvasTools.pen')} shortcut={keyOf('toolPen')}>
-        <Button
-          size="icon-lg"
-          active={tool === 'pen'}
-          aria-pressed={tool === 'pen'}
-          data-tool="pen"
-          data-toolbar-item
-          onMouseDown={noFocusOnPointer}
-          onClick={() => setTool(tool === 'pen' ? 'select' : 'pen')}
-          aria-label={t('workspace:canvasTools.pen')}
-          className={toolClass(tool === 'pen')}
+      {/*
+        钢笔与铅笔（ADR 0185 M1 / M8）：画自由路径的两把工具收在同一格（与「标注 ▾」同一个做法，不多一颗一级按钮）。
+        格子上显示正在用的那把；都没在用时显示上次用的（缺省钢笔）
+      */}
+      <Menu
+        width={188}
+        align="center"
+        pointerKeepsFocus
+        trigger={
+          <Button
+            size="icon-lg"
+            active={pathTool === 'pen' || pathTool === 'pencil'}
+            aria-pressed={tool === 'pen' || tool === 'pencil'}
+            data-toolbar-item
+            data-tool-menu="path"
+            data-tool={shownPathTool}
+            onMouseDown={noFocusOnPointer}
+            aria-label={t('workspace:canvasTools.pathTools')}
+            className={cn('w-auto gap-0.5 px-2', toolClass(tool === 'pen' || tool === 'pencil'))}
+          >
+            {shownPathTool === 'pencil' ? (
+              <Pencil2 size={ICON_SIZE.md} filled={tool === 'pencil'} />
+            ) : (
+              <Spline size={ICON_SIZE.md} filled={tool === 'pen'} />
+            )}
+            <ChevronDown size={ICON_SIZE.xs} className={tool === 'pen' || tool === 'pencil' ? undefined : 'text-ink-3'} />
+          </Button>
+        }
+      >
+        <MenuRadioGroup
+          value={tool === 'pen' || tool === 'pencil' ? tool : ''}
+          onValueChange={(v) => {
+            const next = v as 'pen' | 'pencil'
+            setLastPathTool(next)
+            setTool(tool === next ? 'select' : next)
+          }}
         >
-          <Spline size={ICON_SIZE.md} filled={tool === 'pen'} />
-        </Button>
-      </Tip>
+          <MenuRadioItem value="pen" icon={Spline} shortcut={keyOf('toolPen')} data-path-tool="pen">
+            {t('workspace:canvasTools.pen')}
+          </MenuRadioItem>
+          <MenuRadioItem value="pencil" icon={Pencil2} shortcut={keyOf('toolPencil')} data-path-tool="pencil">
+            {t('workspace:canvasTools.pencil')}
+          </MenuRadioItem>
+        </MenuRadioGroup>
+      </Menu>
 
       {/* 工具（模式）与一次性动作之间一道竖线：前者按下去「换了一种状态」，后者「做一件事就完」 */}
       <span aria-hidden className="mx-1 h-5 w-px shrink-0 bg-border" />

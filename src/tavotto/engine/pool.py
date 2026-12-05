@@ -49,6 +49,7 @@ from . import (
     projectenv,
     registry,
     rootenv,
+    runenv,
     runtime,
     scanbudget,
     sysmem,
@@ -198,6 +199,31 @@ def current_purpose() -> str:
 #: ——其实是池自己刚把它优雅关掉（4 张图同时渲染、`MAX_ALIVE=3` 时稳定出现一张）。
 #: 有界：取了会话却始终不发请求的调用方（只读属性、中途出错）不能让会话永远淘汰不掉。
 ACQUIRE_LEASE = 30.0
+
+
+#: 会话**正被某个调用方使用**的计数（`hold()`）：>0 的会话不被 LRU 淘汰，与租约同一道门（`_is_leased`）。
+#: 租约只盖「取到会话 → 第一条请求拿到锁」；第一条请求一开始租约就清零，之后一次渲染里的
+#: build → override 两条请求之间、以及 build 跑了好几秒的这段，会话都是「最久未用」的 LRU 候选——
+#: 4 张图同时冷启动、上限为 3 时，淘汰线程收掉的恰是正在 build 的那条，调用方被迫重取会话，重取又淘汰别的，
+#: 一圈下来重试用完，用户看到「会话刚被收掉」（上限因此是软的：忙的会话不算，忙完下一次取会话再收）。
+_holds_lock = threading.Lock()
+
+
+@contextlib.contextmanager
+def hold(worker):
+    """调用方在这个上下文里使用 `worker`：期间它不会被 LRU 淘汰。对没有这个属性槽的替身静默无效。"""
+    try:
+        with _holds_lock:
+            worker._holds = getattr(worker, "_holds", 0) + 1
+    except AttributeError:
+        yield
+        return
+    try:
+        yield
+    finally:
+        with _holds_lock:
+            worker._holds = max(0, getattr(worker, "_holds", 1) - 1)
+
 
 # ---- 引擎缓存治理（对照 app.prune_render_cache / prune_backups） ------------
 #: cache/engine/ 全部会话目录的总预算。比渲染缓存的 500MB 宽：这里躺着
@@ -610,6 +636,9 @@ def _worker_key(
     **绊线段（#898）**：MCP 来源的 safe 运行在 worker 里装写入根绊线，它是 worker 的身份——同一脚本，
     MCP 与 GUI 取到的永远是两条会话（`execspec.write_roots_key`，没装绊线时没有这一段，键逐字节不变）。
 
+    **运行环境段（ADR 0221 修订 §九-2）**：项目设了 `run_environment`（环境变量 / PATH 前置 / DLL 目录）时多一段 `runenv.key`——
+    变了就是另一条会话；没设就没有这一段，键逐字节不变。
+
     **运行配置段（T03）**：同一脚本不同 argv 是不同的执行，永不共用一条热会话（否则 A 配置的图会被当成
     B 配置的结果）。段内容是 `RunSelection.key`（带进程随机密钥的摘要），不是 argv 原文或裸 hash。
     `invalidate()` 等按 `k[:2]` 取前缀，所以"这个脚本变了"会把它的全部配置变体一起作废。"""
@@ -627,6 +656,7 @@ def _worker_key(
     identity = figcapture.selected_artifact_key(artifact_source)
     key = (*key, identity) if identity else key
     key = (*key, f"run:{run.key}") if run is not None else key
+    key = (*key, run_env) if (run_env := runenv.key(figures_dir)) else key
     return (*key, execspec.write_roots_key(write_roots)) if write_roots is not None else key
 
 
@@ -646,6 +676,7 @@ def _worker_base(
     identity = figcapture.selected_artifact_key(artifact_source)
     slug = f"{slug}-artifact-{identity}" if identity else slug
     slug = f"{slug}-run-{run.key}" if run is not None else slug
+    slug = f"{slug}-{run_env}" if not task and (run_env := runenv.key(figures_dir)) else slug
     return ENGINE_CACHE / (
         f"{slug}-{execspec.write_roots_key(write_roots)}" if write_roots is not None else slug
     )
@@ -685,10 +716,51 @@ ACQUIRE_SEGMENTS = (
 )
 _TRACE = threading.local()
 
+#: 取会话里用户看得懂的两个阶段（#479）：哪些子段算「找运行环境」，哪些算「启动 Python」。
+#: 只看段名、不看耗时；没列出的段（等池锁、指纹、淘汰…）不改阶段。阶段只前进不后退，由观察者自己保证。
+STAGE_ENVIRONMENT = "environment"
+STAGE_STARTING = "starting"
+ACQUIRE_STAGE_OF = {
+    "resolve_python_ms": STAGE_ENVIRONMENT,
+    "env_decide_ms": STAGE_ENVIRONMENT,
+    "launcher_prewarm_ms": STAGE_ENVIRONMENT,
+    "spawn_ms": STAGE_STARTING,
+    "handshake_ms": STAGE_STARTING,
+}
+
+
+@contextlib.contextmanager
+def stage_observer(callback: Callable[[str], None]):
+    """在本线程这段代码里取会话时，每进入一个有阶段的子段就回调一次阶段名（#479）。
+
+    渲染端点据此把「准备中」细分成找环境 / 启动 Python 发给界面。回调在取会话的线程上同步执行，
+    **只许做轻活**（发一条 SSE）；它抛异常不影响取会话。嵌套时内层覆盖外层，退出后复原。
+    """
+    outer = getattr(_TRACE, "stage_cb", None)
+    _TRACE.stage_cb = callback
+    try:
+        yield
+    finally:
+        _TRACE.stage_cb = outer
+
+
+def _note_stage(name: str) -> None:
+    stage = ACQUIRE_STAGE_OF.get(name)
+    cb = getattr(_TRACE, "stage_cb", None)
+    if stage is None or cb is None:
+        return
+    try:
+        cb(stage)
+    except Exception:  # noqa: BLE001 — 进度通知坏了不能拖垮取会话
+        LOG.debug("取会话阶段回调失败（%s）", name, exc_info=True)
+
 
 @contextlib.contextmanager
 def _seg(name: str):
-    """把这一段的耗时累进本线程当前 `acquire()` 的分段表；不在 `acquire` 里（one_shot、测试直接构造）什么都不做。"""
+    """把这一段的耗时累进本线程当前 `acquire()` 的分段表；不在 `acquire` 里（one_shot、测试直接构造）什么都不做。
+
+    进入有阶段的子段时顺带通知本线程的 `stage_observer`（与是否在 `acquire` 里无关）。"""
+    _note_stage(name)
     cur = getattr(_TRACE, "cur", None)
     if cur is None:
         yield
@@ -1100,6 +1172,7 @@ def recovery_params(exc: "WorkerError") -> dict:
     * `script_needs_arguments`：`argv_count`（用户给了精确 token 才有）+ `parse_kind`（worker 有 argparse 的
       实际证据才有）。数值一律是字符串——那是已发布的线格式。
     * TeX 工具链（`texdiag.ERROR_CODES`）：`command` / `file` / `line`，有才带。
+    * `script_source_missing`：`script`（脚本文件名，不是路径）。
     * 其余码：空（不为凑形状捏造字段）。
     """
     extra = getattr(exc, "extra", None) or {}
@@ -1131,6 +1204,13 @@ def recovery_params(exc: "WorkerError") -> dict:
         if fact.get("file"):
             params = {"file": str(fact["file"]), **params}
         return params
+    if exc.code == OS_POLICY_BLOCKED_CODE:
+        # 错误号 + 策略类别（闭集）+ 已过形状关的顶层模块名（可能没有）；不是路径、不是系统文案
+        fact = extra["os_policy_block"]
+        params = {"policy": str(fact["policy"]), "winerror": str(int(fact["winerror"]))}
+        if fact.get("module"):
+            params["module"] = str(fact["module"])
+        return params
     if exc.code == IMPORT_FOLDER_UNREADABLE_CODE:
         # 只有目录名（不是路径）；缺了就不发这个码（`unreadable_folder_error`）。`repair_token` 是不透明的服务端令牌
         # （`folderrepair`，仅 Windows 才有），前端凭它请求「修复权限」；它不是路径、也推不出路径
@@ -1142,6 +1222,12 @@ def recovery_params(exc: "WorkerError") -> dict:
     if exc.code == figcapture.EXPORT_RASTER_TOO_LARGE_CODE:
         # 宽 / 高 / 上限都是整数事实，没有路径与内容；缺字段（旧 worker 之类）就不捏造
         return {k: int(extra[k]) for k in ("width", "height", "max_pixels") if k in extra}
+    if exc.code == SCRIPT_SOURCE_MISSING_CODE:
+        # 只有脚本的文件名（不是路径）：worker 给的 `self.script.name`，旧 worker 没带就退回报错会话登记的脚本名；
+        # 都没有就不捏造
+        raw = str(extra.get("script") or getattr(exc, "script_name", "") or "")
+        name = raw.replace("\\", "/").rsplit("/", 1)[-1]
+        return {"script": name} if name else {}
     if exc.code == ARGUMENTS_ERROR_CODE:
         params = {}
         if extra.get("argv_count"):
@@ -1370,6 +1456,13 @@ def workdir_hint_for(
 #: build **成功**时只有 glob 回空算「图可能缺数据」的证据：`exists("out")` / `isdir("cache")` 这类先判再建的
 #: 常规写法在沙盒里为假、脚本目录里却有同名目录，成功的图不该因此被提示（错误上才放开全部种类）。
 SUCCESS_HINT_KINDS = frozenset({figcapture.PROBE_GLOB})
+
+
+def locked_writes_of_build(worker) -> list[str] | None:
+    """上一次 build 里「写已有文件被系统拒绝（别的程序占着 / 只读）、改写进覆盖层」的项目相对路径；没有 → None。
+    只给本机界面那枚胶囊（`/api/engine/render` / 试运行的 `locked_writes`）：不进回执、遥测、诊断与日志。"""
+    locked = getattr(worker, "last_build_locked_writes", None)
+    return list(locked) if isinstance(locked, list) and locked else None
 
 
 def workdir_hint_of_build(worker, *, captured: bool = True) -> dict | None:
@@ -1773,6 +1866,30 @@ def foreign_abi_error(
             fact["ignore_token"] = token
     err = WorkerError(message, traceback_text, code=IMPORT_FOLDER_ABI_CODE)
     err.extra = {"foreign_abi_folder": fact}
+    return err
+
+
+def os_policy_block_error(message: str, traceback_text: str, extra=None) -> "WorkerError | None":
+    """worker / bridge 报来的结构化事实 `os_policy_block` → 错误；没有或畸形回 None（TVD-4H2M）。
+
+    Windows 的系统安全策略（智能应用控制 / WDAC / AppLocker）拒绝装载一个编译扩展：换 Python、装包（新装的同样没签名）、
+    装 VC++ 运行库、改脚本都必败。错误号必须在 `bridgeboot.OS_POLICY_WINERRORS` 里且 `policy` 与它对得上；模块名过形状关，
+    不合就不带（不因此丢掉整条事实）。原始消息与 traceback 原样保留。"""
+    given = extra.get("os_policy_block") if isinstance(extra, dict) else None
+    if not isinstance(given, dict):
+        return None
+    winerror = given.get("winerror")
+    if isinstance(winerror, bool) or not isinstance(winerror, int):
+        return None
+    policy = bridgeboot.OS_POLICY_WINERRORS.get(winerror)
+    if policy is None or given.get("policy") != policy:
+        return None
+    fact: dict = {"winerror": winerror, "policy": policy}
+    module = given.get("module")
+    if isinstance(module, str) and projectenv.valid_module_name(module):
+        fact["module"] = module
+    err = WorkerError(message, traceback_text, code=OS_POLICY_BLOCKED_CODE)
+    err.extra = {"os_policy_block": fact}
     return err
 
 
@@ -2435,6 +2552,9 @@ IMPORT_FOLDER_ABI_CODE = "import_folder_abi_mismatch"
 #: 脚本读的图片文件内容与扩展名不符（JPEG 存成了 `.png`，TVD-3MWS）：解码器按扩展名选、不嗅探内容，直接用 Python 跑同样失败。
 #: 不是运行方式 / 环境的问题，也不改脚本和图片：失败卡只说这条事实，用户换成真正的文件。
 IMAGE_FORMAT_MISMATCH_CODE = "image_format_mismatch"
+#: Windows 的系统安全策略（智能应用控制 / WDAC / AppLocker）拒绝装载脚本要用的编译扩展（TVD-4H2M，`bridgeboot.os_policy_block_facts`）。
+#: 换 Python / 装包 / 装系统组件 / 改脚本都必败：失败卡只如实说这一句，不再引向必败的修法。
+OS_POLICY_BLOCKED_CODE = "module_blocked_by_os_policy"
 
 #: 显式为**这个项目**挑的解释器失效时的稳定 code（U03，FO15 / FO16）。与
 #: `EXPLICIT_UNUSABLE_CODE` 分开：那条是全局设置 / 环境变量，这条是项目级（用户在依赖修复
@@ -2458,6 +2578,7 @@ ERROR_CODES = (
     IMPORT_FOLDER_UNREADABLE_CODE,
     IMPORT_FOLDER_ABI_CODE,
     IMAGE_FORMAT_MISMATCH_CODE,
+    OS_POLICY_BLOCKED_CODE,
     WRITE_OUTSIDE_ROOTS_CODE,
     # worker 直出位图超像素预算（`figcapture.check_export_raster`）：写回事务的 PNG 目标走到这里
     figcapture.EXPORT_RASTER_TOO_LARGE_CODE,
@@ -2947,6 +3068,11 @@ def _store_build_metadata(
     diagnostics = response if diagnostics is None else diagnostics
     attempts = diagnostics.get("redirected_write_attempts")
     worker.last_build_redirected_write_attempts = attempts if isinstance(attempts, list) else None
+    locked = diagnostics.get("locked_writes")
+    # 写已有文件被系统拒绝、改写进覆盖层的项目相对路径（worker `writetripwire.locked_writes`）：只给本机界面的胶囊
+    worker.last_build_locked_writes = (
+        [x for x in locked if isinstance(x, str)] or None if isinstance(locked, list) else None
+    )
     sandbox_files = diagnostics.get("sandbox_files")
     worker.last_build_sandbox_files = sandbox_files if isinstance(sandbox_files, dict) else None
     inputs_read = diagnostics.get("inputs_read")
@@ -3296,6 +3422,7 @@ class EngineWorker:
         #: ADR 0053）；老 worker 没带就是 None——回执据此标 partial，不补不猜。
         self.last_build_runtime: dict | None = None
         self.last_build_redirected_write_attempts: list[str] | None = None
+        self.last_build_locked_writes: list[str] | None = None
         self.last_build_sandbox_files: dict | None = None
         self.last_build_inputs_read: dict | None = None
         self.last_build_execution_id: str | None = None
@@ -3371,7 +3498,13 @@ class EngineWorker:
         try:
             with _seg("spawn_ms"):
                 popen_env = launch_env(
-                    self.launcher, python, env, self.env_overlay, bundled=bundled
+                    self.launcher,
+                    python,
+                    env,
+                    self.env_overlay,
+                    bundled=bundled,
+                    # 固定的图表任务 worker 不叠（它不跑用户脚本）
+                    run_env=None if task else runenv.for_project(figures_dir),
                 )
         except launcher_mod.CaptureDeferred:
             raise  # 持锁起会话时缓存没命中：交回 `acquire` 出锁预热再来
@@ -3418,6 +3551,8 @@ class EngineWorker:
     _background_only = False
     #: `acquire` 刚交出去、调用方还没发第一条请求时有效的租约截止（`time.monotonic()`）；见 `ACQUIRE_LEASE`。
     _lease_until = 0.0
+    #: 正握着这条会话在用的调用方数（`hold()`）；>0 时 LRU 淘汰跳过它。
+    _holds = 0
     #: 脚本 `input()` 怎么答（ADR 0099 §五）：None = 池会话（记住的答案 / 问界面 / 立即报错）；
     #: `inputbroker.ReplayAnswers` = 写回的一次性重放，只按热态用过的答案严格重放。
     script_input_policy = None
@@ -3698,6 +3833,11 @@ class EngineWorker:
             foreign.script_name = self.script_name
             foreign.python_source = getattr(self, "python_source", "") or ""
             return foreign
+        blocked = os_policy_block_error(msg, tb, err if isinstance(err, dict) else None)
+        if blocked is not None:
+            blocked.script_name = self.script_name
+            blocked.python_source = getattr(self, "python_source", "") or ""
+            return blocked
         unreadable = unreadable_folder_error(
             msg,
             tb,
@@ -3752,7 +3892,7 @@ class EngineWorker:
     def request(
         self, obj: dict, timeout: float | None = None, *, input_declaration: dict | None = None
     ) -> dict:
-        with _ExecutionWatch(self, obj.get("cmd")) as watch:
+        with hold(self), _ExecutionWatch(self, obj.get("cmd")) as watch:
             if watch.key is not None:
                 obj = {**obj, "execution_watch": watch.key}
             return self._request_observed(obj, timeout, watch, input_declaration=input_declaration)
@@ -3799,8 +3939,7 @@ class EngineWorker:
                 # （优雅关停的退出码恒为 0，曾被读成「渲染进程自己以退出码 0 结束了」）。
                 # 带 `extra["evicted"]`，调用方重新取会话再来一次是安全的（什么都没执行过）。
                 err = WorkerError(
-                    "这条渲染会话刚被收掉（同时存活的会话超出上限），"
-                    "这一步还没有执行；重新取会话再来一次即可。",
+                    "同时在画的图太多，这张还没开始画，再试一次就好。",
                     "",
                     code="session_dead",
                 )
@@ -3919,6 +4058,7 @@ class EngineWorker:
             _clear_captured_inputs(self)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
+            self.last_build_locked_writes = None
             self.last_build_sandbox_files = None
             self.last_build_inputs_read = None
             raise WorkerError(str(exc), code=exc.code) from exc
@@ -3927,6 +4067,7 @@ class EngineWorker:
             self.build_failed = True
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
+            self.last_build_locked_writes = None
             self.last_build_sandbox_files = None
             self.last_build_inputs_read = None
             raise
@@ -3949,6 +4090,7 @@ class EngineWorker:
             self.last_build_pdf_pages = []
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
+            self.last_build_locked_writes = None
             self.last_build_sandbox_files = None
             self.last_build_inputs_read = None
             raise
@@ -3998,6 +4140,7 @@ class EngineWorker:
         snapshot_only: bool = False,
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
+        data_points: list | None = None,
     ) -> dict:
         if expected_execution_id is not None:
             _require_existing_execution(self, expected_execution_id)
@@ -4027,6 +4170,8 @@ class EngineWorker:
                 **({"snapshot_only": True} if snapshot_only else {}),
                 **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
+                # ADR 0208 §二：数据点 → 这次导出绘制里的位置；不传就一个字节不多
+                **({"data_points": data_points} if data_points is not None else {}),
             },
             EXPORT_TIMEOUT,
         )
@@ -4331,6 +4476,9 @@ def _worker_error(
     foreign = foreign_abi_error(message, traceback_text, extra, project=project)
     if foreign is not None:
         return foreign
+    blocked = os_policy_block_error(message, traceback_text, extra)
+    if blocked is not None:
+        return blocked
     unreadable = unreadable_folder_error(
         message, traceback_text, extra, project=project, python=python
     )
@@ -4454,6 +4602,7 @@ class WorkerdWorker:
         self.last_build_pdf_pages: list = []
         self.last_build_runtime: dict | None = None
         self.last_build_redirected_write_attempts: list[str] | None = None
+        self.last_build_locked_writes: list[str] | None = None
         self.last_build_sandbox_files: dict | None = None
         self.last_build_inputs_read: dict | None = None
         self.last_build_execution_id: str | None = None
@@ -4484,6 +4633,9 @@ class WorkerdWorker:
         if _overlay_for(figures_dir, python, pinned):
             # 同理：叠加环境（ROOT）不进 workerd 的 spawn 规格（规格进回执与哈希，不带安装路径），只走 Python 池
             raise WorkerdUnavailable("该解释器需要叠加 ROOT 环境启动，workerd 不接")
+        if not task and runenv.key(figures_dir):
+            # 项目的运行环境变量（ADR 0221 修订 §九-2）同理不进 workerd 的 spawn 规格：只走 Python 池（调用方回退）
+            raise WorkerdUnavailable("该项目设了运行环境变量，workerd 不接")
         with _seg("env_probe_ms"):
             self.python_generation = projectenv.environment_generation(python)
             self.env_state = launcher_mod.env_state_of(python)
@@ -4653,7 +4805,7 @@ class WorkerdWorker:
         idle_timeout: float | None = None,
         input_declaration: dict | None = None,
     ) -> dict:
-        with _ExecutionWatch(self, op) as watch:
+        with hold(self), _ExecutionWatch(self, op) as watch:
             if watch.key is not None:
                 payload = {**(payload or {}), "execution_watch": watch.key}
             return self._call_observed(
@@ -4832,6 +4984,7 @@ class WorkerdWorker:
             _clear_captured_inputs(self)
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
+            self.last_build_locked_writes = None
             self.last_build_sandbox_files = None
             self.last_build_inputs_read = None
             raise WorkerError(str(exc), code=exc.code) from exc
@@ -4840,6 +4993,7 @@ class WorkerdWorker:
             self.build_failed = True  # 与 EngineWorker 同一个判据
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
+            self.last_build_locked_writes = None
             self.last_build_sandbox_files = None
             self.last_build_inputs_read = None
             raise
@@ -4862,6 +5016,7 @@ class WorkerdWorker:
             self.last_build_pdf_pages = []
             self.last_build_source_sha256 = None
             self.last_build_redirected_write_attempts = None
+            self.last_build_locked_writes = None
             self.last_build_sandbox_files = None
             self.last_build_inputs_read = None
             raise
@@ -4912,6 +5067,7 @@ class WorkerdWorker:
         snapshot_only: bool = False,
         svg_fonttype: str | None = None,
         svg_text_path: str | None = None,
+        data_points: list | None = None,
     ) -> dict:
         if expected_execution_id is not None:
             _require_existing_execution(self, expected_execution_id)
@@ -4942,6 +5098,8 @@ class WorkerdWorker:
                 **({"snapshot_only": True} if snapshot_only else {}),
                 **({"svg_fonttype": svg_fonttype} if svg_fonttype is not None else {}),
                 **({"svg_text_path": svg_text_path} if svg_text_path is not None else {}),
+                # ADR 0208 §二：数据点 → 这次导出绘制里的位置；不传就一个字节不多
+                **({"data_points": data_points} if data_points is not None else {}),
             },
         )
         return _fold_build_timings(resp, build)
@@ -5244,7 +5402,13 @@ def _launcher_error(exc: "launcher_mod.LauncherUnavailable") -> "WorkerError":
 
 
 def launch_env(
-    lau, python: str, env: dict | None, overlay: dict | None, *, bundled: bool
+    lau,
+    python: str,
+    env: dict | None,
+    overlay: dict | None,
+    *,
+    bundled: bool,
+    run_env: dict | None = None,
 ) -> dict | None:
     """起 worker 子进程的完整 env：`worker_env` 的结果 + Conda 激活增量，再叠上 ROOT 之类的叠加环境（`rootenv`）。
 
@@ -5253,6 +5417,10 @@ def launch_env(
     popen_env = launcher_mod.merge_env(lau, python, env)
     if overlay:
         popen_env = rootenv.apply_overlay(popen_env, overlay, replace_pythonpath=bundled)
+    if run_env and not runenv.is_empty(run_env):
+        # 项目的运行环境变量（ADR 0221 修订 §九-2）：最后叠（用户明说要设的，盖过 Conda 激活与 ROOT 叠加层）；
+        # 与桌面 native 同一个函数 `runenv.apply`
+        popen_env = runenv.apply(popen_env, run_env)
     return popen_env
 
 
@@ -5371,6 +5539,19 @@ def _new_worker(
 
     if task is None:
         with _seg("spawn_gate_ms"):
+            # A snapshot-less preview can arrive while the user opens an
+            # archived layout. A missing source cannot start a new execution
+            # and must never enter the pool as an unobserved replacement.
+            source, _ = execspec.safe_source_override(figures_dir, script_name, write_roots)
+            if source is None:
+                source = projectenv.contained_path(figures_dir, script_name)
+            if source is None or not Path(source).is_file():
+                error = WorkerError(
+                    f"脚本文件不存在: {Path(script_name).name}（可能被移动或删除）",
+                    code=SCRIPT_SOURCE_MISSING_CODE,
+                )
+                error.script_name = script_name
+                raise error
             _workdir_gate(figures_dir, script_name)
         # 第二道门：依赖（U04，ADR 0061 §六）。判据住在 `deprepair`（它 import 本模块，所以这里
         # 不能反过来 import 它——它在 import 时把自己的门登记进 `SPAWN_GATES`）。门要问就抛带
@@ -6079,8 +6260,10 @@ _last_acquired = threading.local()
 
 
 def _is_leased(worker) -> bool:
-    """调用方刚取到这条会话、还没发第一条请求（`ACQUIRE_LEASE` 内）：LRU 淘汰先放过它。"""
-    return getattr(worker, "_lease_until", 0.0) > time.monotonic()
+    """调用方刚取到这条会话、还没发第一条请求（`ACQUIRE_LEASE` 内），或正握着它在用（`hold()`）：LRU 淘汰先放过它。"""
+    return (
+        getattr(worker, "_holds", 0) > 0 or getattr(worker, "_lease_until", 0.0) > time.monotonic()
+    )
 
 
 def _is_fence_holder(worker) -> bool:

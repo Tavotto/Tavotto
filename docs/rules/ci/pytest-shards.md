@@ -49,6 +49,17 @@ order: 50
   同一文件两边能差一个数量级（`tests/test_conda_launch_context.py`：Ubuntu 1587 秒、Windows 124 秒、旧表 3.69 秒），
   旧表下 backend-fast 最慢片（第 6 片）实测 54–69 分钟、其余片 30–45 分钟。一张表同时喂 6 片（Ubuntu）和 8 片（Windows / macOS），
   取最大值保证任何一边都不会把某个重文件低估成近似 0。以后重算也要两个 lane 一起量，别再只按一个 OS。
+  **2026-11-24 按同一口径重算**（10 个合并组，旧表 687 个文件、当时 973 个，286 个走默认权重）：留一法模拟最慢片
+  pytest 时间 backend-fast 6 片 p50 53→49、最坏 68→55 分钟；Windows 8 片 p50 58→51 分钟。同时 `weights_from_junit`
+  认收集阶段条目（整模块 importorskip，junit 里 `classname=""`、模块在 `name`），否则 3.10 的 junit 喂不进来。
+  **2026-11-24 起 `backend-fast` 是 12 片**（`--shard=K/12`）：普通 PR 不跑 backend-platforms，PR 的 CI 墙钟就是这条腿；
+  6 片实测 41–58 分钟 / 片（准备约 10 分钟）。同一权重表留一法模拟最慢片 pytest 时间 p50 49→27、最坏 55→28 分钟。
+  合并组里仍被 backend-platforms 的 Windows 腿盖住，按系统拆片数另开 PR。
+  **2026-11-24 起 `backend-platforms` 片数按系统分**：Windows 16、macOS 8，matrix 改成 `include`（每格 `{ os, shard, of }`，
+  命令 `--shard=${{ matrix.shard }}/${{ matrix.of }}`，显示名用 `name:` 保持 `backend-platforms (<os>, <片号>)`）。Windows 8 片每片
+  47–55 分钟、是合并组最长腿，留一法模拟 16 片最慢片 pytest p50 51→28 分钟；macOS 不加：每个合并组已占 11 个 macOS job、
+  4 组并行 44 个，Enterprise macOS 并发上限 50。合同按系统核：片号恰好 1..of、of 等于定好的数（`_EXPECTED_SHARD_COUNTS`）。
+  上面「macOS 与 Windows 共用一个片数」那条从此失效。
   改任一个 job 的片数
   要同步改：`tests/test_merge_queue_workflows.py::test_pytest_shards_agree_between_the_matrix_and_the_command`
   按 job_id 各自的期望片数、`tests/test_ci_baseline.py` 里对 `live_workflow[...]["matrix"]`
@@ -58,6 +69,14 @@ order: 50
   rc 4——不是静默跑全集，也不是静默跑空集。**不带 `--shard` 时钩子是 no-op**，nightly.yml /
   desktop-tauri.yml 的 pytest 命令没有它，跑的仍是全集，
   `tests/test_merge_queue_workflows.py::TestGates::test_unsharded_pytest_lanes_stay_unsharded` 钉住。
+- **唯一按组拆开的文件：`tests/test_invariants_engine.py`（#2498，2026-12-02）**：分片单位一般是文件；
+  这一个文件按 `tests/support/invariant_figures.py` 的 `INVARIANT_GROUPS` 拆成 `<文件>::a/b/c` 三个单位
+  （`tests/support/shard.py` 的 `SPLIT_UNITS`，组由用例的 `stem` 参数或 `invariant_rest` 标记决定，分不出组就
+  `ShardError`，不猜）。理由：它一个文件约 1552 s，慢 runner 上 3–5 倍时整片被它拖过 90 分钟上限
+  （run 46796374416 / 46760871779）；它的 module 级 fixture 每个进程自己 build 图库、各图用例只用自己那张图，
+  CI invariants 一步 2026-11-25 起就按同样三组分三个进程跑，三组的 nodeid 集合与 `TAVOTTO_INVARIANT_GROUP`
+  选出来的逐条相同。拆开的代价是每组各 build 一次图库。权重表仍按文件记；总权重按 `SPLIT_UNITS` 的份额摊到
+  三组，其余文件的默认权重仍按文件表算。不要再往 `SPLIT_UNITS` 里加文件，除非它同样有按组隔开的 fixture。
 - **lab 的常规套件是同机 N 片并行（2026-09-19 起）**：`_lab-qualification.yml` 的「常规测试套件」
   在同一台 16 核 VM 上按 `for k in $(seq 1 "$N")` 起 N 个 `--shard="$k/$N"` 进程、逐个 `wait`、
   任一片非零整步红。覆盖面与从前的单进程全集相同（N 片的并集就是全集，每个进程自己自验），

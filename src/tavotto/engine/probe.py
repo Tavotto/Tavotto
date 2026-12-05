@@ -253,6 +253,8 @@ def _error_from_worker(
         pool.IMPORT_FOLDER_UNREADABLE_CODE,
         pool.IMPORT_FOLDER_ABI_CODE,
         pool.IMAGE_FORMAT_MISMATCH_CODE,
+        pool.OS_POLICY_BLOCKED_CODE,
+        pool.SCRIPT_SOURCE_MISSING_CODE,
     ):
         # TeX / 项目外文件夹读不了（ADR 0153） 工具链（缺命令 / 缺宏包或字体 / 编译错误）：码与参数原样带出，与渲染端点同一份
         # （`pool.recovery_params`）——素材库这条入口不能退化成一句「试运行失败」，更不能落成缺 Python 包
@@ -264,7 +266,7 @@ def _error_from_worker(
     if exc.code in ("worker_timeout", pool.BUILD_TIMEOUT_CODE):
         return _err(
             ERROR_TIMEOUT,
-            f"脚本执行超时（入口 {entry}）",
+            f"脚本运行超时：{entry}",
             params={"entry": entry},
             traceback_text=exc.traceback_text,
         )
@@ -586,12 +588,18 @@ def _probe(
                 **({"run_config": run.config_id} if run is not None else {}),
                 # 跑通了有图，但沙盒里 glob 回空而脚本目录里有文件（图可能缺数据，#1254）
                 **_success_workdir_hint(_worker),
+                # 写已有文件被系统拒绝、改写进覆盖层的项目相对路径（图照常出；界面一枚胶囊说这次没写进去）
+                **(
+                    {"locked_writes": locked}
+                    if (locked := pool.locked_writes_of_build(_worker))
+                    else {}
+                ),
             }
         # 跑通了但一张图都没产出：这个 entry 大概率不是出图入口，换下一个
         if first_error is None:
             first_error = _err(
                 ERROR_NO_FIGURE,
-                f"脚本跑通了，但没有捕获到任何 Figure（入口 {entry} 可能不出图）",
+                f"脚本跑完了，但没有画出图（{entry} 里可能没有画图的代码）",
                 params={"entry": entry},
             )
             # 多半是先 `exists()` 判空再自己退出（ADR 0106）：脚本里写着、此刻哪儿都找不到的路径
@@ -1173,7 +1181,7 @@ def inventory_entry(path: Path, figures_dir: Path, registered: set[str], seen: d
             candidates.append(e)
     if rel in registered:
         reason = REASON_REGISTERED
-    elif discover.is_infrastructure_name(path.name):
+    elif discover.is_infrastructure_name(path.name) or discover.is_prepare_script(path):
         reason = REASON_INFRASTRUCTURE
     elif problem is not None:
         # 读不动 / 解码不了 / 两边都判语法错误：`problem` 说清是哪一种（U03）。

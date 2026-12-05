@@ -61,6 +61,8 @@ import { RowMenu } from '../ui/RowMenu'
 import { useRowMenu } from '../ui/useRowMenu'
 import { AppMenuButton } from '../AppMenuButton'
 import { DirBrowser, TailPath } from '../DirBrowser'
+import { ProjectPackageImportButton } from '../ProjectPackageImportButton'
+import { DotDropField } from './DotDropField'
 
 /**
  * 主页：还没有打开项目时的整屏（`App` 在 `phase === 'none'` 时显示 `ProjectPicker`，
@@ -93,6 +95,7 @@ export function HomeView({
   openPath,
   onShowAll,
   onOpenData,
+  onOpenDataFirstTable,
 }: {
   variant: HomeVariant
   error: string | null
@@ -102,18 +105,32 @@ export function HomeView({
   onShowAll: () => void
   /** 左卡「只有数据，还没有图」：选一个数据文件夹并进数据页（只在实验开关开着时画这张卡） */
   onOpenData?: () => void
+  /** 同一条入口、进项目后直接打开第一张表：新手引导数据路收尾「选择数据文件夹」用（ADR 0229） */
+  onOpenDataFirstTable?: () => void
 }) {
   const { t } = useTranslation('project')
   const importer = useScriptImport(openPath)
   const [dragging, setDragging] = useState(false)
   const currentOpen = useProjectStore((s) => s.project?.open === true)
   const switching = useProjectStore((s) => s.switching)
-  // 实验开关 `ai.taf.enabled`（「从数据到图」）：先按本机记的上一次画，后台问一次、不一样才换版（见 `tafFlagStore`）
+  // 「从数据到图」开关（`ai.data_figure.enabled`）：先按本机记的上一次画（没有记录按产品缺省「开」），后台问一次、不一样才换版（见 `tafFlagStore`）
   const taf = useTafFlagStore((s) => s.enabled)
   useEffect(() => {
     void useTafFlagStore.getState().refresh()
   }, [])
   const hasRecent = useProjectStore((s) => s.recent.some((r) => r.exists))
+  // 新手引导收尾交过来的真实第一步（ADR 0229）：取走即清，照主页自己的入口做——数据路选数据文件夹并打开第一张表，
+  // 脚本路「导入我的脚本」。引导层还盖着时不动（收尾那一拍先收起引导层再交过来，这里等它收起）。从「全部项目」视图进的引导，
+  // 收尾时 `ProjectPicker` 先切回主页再由这里接走；过了时效（`FIRST_STEP_TTL_MS`）才取到的照样丢掉，不突然弹选择器
+  const firstStep = useOnboardingStore((s) => s.firstStep)
+  const storyOpen = useOnboardingStore((s) => s.surface !== 'none')
+  useEffect(() => {
+    if (!firstStep || storyOpen || switching) return
+    const step = useOnboardingStore.getState().takeFirstStep()
+    if (step === 'data' && onOpenDataFirstTable) onOpenDataFirstTable()
+    else if (step) importer.start()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- importer / 回调每次渲染新建；只按「有一步待做」触发
+  }, [firstStep, storyOpen, switching])
 
   // 整页都收拖放（两版都画着拖放区）；只认带文件的拖动
   const dropHandlers = {
@@ -515,9 +532,12 @@ function SampleFailure({ failure }: { failure: ReturnType<typeof useSampleAvaila
 function DropZone({ importer, dragging }: { importer: Importer; dragging: boolean }) {
   const { t } = useTranslation('project')
   const switching = useProjectStore((s) => s.switching)
+  // 拖着文件时的点阵聚拢层（ADR 0168 修订）：只在拖动与松手波纹那半秒挂上；静止时这里的 DOM 与改版前逐字相同
+  const buttonRef = useRef<HTMLButtonElement>(null)
   return (
     <Card interactive={!switching} padding="none" className="mx-auto w-full max-w-[720px]">
       <button
+        ref={buttonRef}
         type="button"
         data-home-dropzone
         data-dragging={dragging || undefined}
@@ -530,6 +550,7 @@ function DropZone({ importer, dragging }: { importer: Importer; dragging: boolea
           dropZoneClass(dragging),
         )}
       >
+        <DotDropField hostRef={buttonRef} dragging={dragging} />
         {/* 手帐线稿（96×72）：文件卡落进托盘；拖入时由 ink-faint 提到 ink-3，卡下落 4px、落点虚线变 accent（index.css 按 data-dragging） */}
         <span aria-hidden className={cn('flex', dragging ? 'text-ink-3' : 'text-ink-faint')}>
           <Sketch name="drop" className="block" />
@@ -702,6 +723,8 @@ function EntryCards({ importer, dragging, onOpenData }: { importer: Importer; dr
   const switching = useProjectStore((s) => s.switching)
   const body = 'flex w-full flex-col items-center rounded-lg px-5 py-(--home-dz-pad) disabled:cursor-not-allowed disabled:opacity-40'
   const art = 'flex h-18 w-24 items-center justify-center'
+  // 右卡是拖放区：拖着文件时的点阵聚拢层与单入口版（`DropZone`）同一个组件，左卡不收拖入、不挂
+  const scriptRef = useRef<HTMLButtonElement>(null)
   return (
     <div className="mx-auto grid w-full max-w-[720px] grid-cols-1 gap-3 min-[560px]:grid-cols-2">
       <Card interactive={!switching} padding="none">
@@ -717,6 +740,7 @@ function EntryCards({ importer, dragging, onOpenData }: { importer: Importer; dr
       </Card>
       <Card interactive={!switching} padding="none">
         <button
+          ref={scriptRef}
           type="button"
           data-home-dropzone
           data-home-entry="script"
@@ -726,6 +750,7 @@ function EntryCards({ importer, dragging, onOpenData }: { importer: Importer; dr
           aria-describedby="home-entry-script-hint"
           className={cn(body, dropZoneClass(dragging))}
         >
+          <DotDropField hostRef={scriptRef} dragging={dragging} />
           <span aria-hidden className={cn(art, dragging ? 'text-ink-3' : 'text-ink-faint')}>
             <Sketch name="drop" className="block" />
           </span>
@@ -768,7 +793,7 @@ function SampleLink() {
  */
 function Wordmark({ size = 'md' }: { size?: 'sm' | 'md' }) {
   return (
-    <span className="flex items-center justify-center gap-3">
+    <span data-home-wordmark className="flex items-center justify-center gap-3">
       <BrandMark size={size === 'md' ? 40 : 32} tone="paper" />
       <span className={size === 'md' ? 'type-display' : 'type-heading'}>{PRODUCT_NAME}</span>
     </span>
@@ -882,8 +907,12 @@ function RecentSection({
   )
 
   if (recent.length === 0) {
-    // 还没有最近项目：只留一条通往「新建项目 / 按路径打开」的路
-    return <div className="flex justify-center">{allLink}</div>
+    return (
+      <div className="flex flex-wrap justify-center gap-1">
+        <ProjectPackageImportButton />
+        {allLink}
+      </div>
+    )
   }
 
   return (
@@ -891,12 +920,15 @@ function RecentSection({
       aria-labelledby="home-recent-heading"
       className="mx-auto w-full max-w-[720px]"
     >
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between">
         <h2 id="home-recent-heading" className="type-section flex items-baseline gap-1.5">
           {t('picker.recentHeading')}
           <span className="font-normal text-ink-3">{t('picker.recentCount', { count: recent.length })}</span>
         </h2>
-        {allLink}
+        <div className="flex flex-wrap items-center gap-1">
+          <ProjectPackageImportButton />
+          {allLink}
+        </div>
       </div>
       {/* Card interactive 网格（2026-10-07 设计审计 §4.2 / §5）：此前新手版是三列 hover 行、老手版是带分隔线的列表 */}
       {/* 居中的等宽卡（flex-wrap + 固定列宽，不用 grid）：1–2 个项目不再孤零零靠左、右边空一大块——

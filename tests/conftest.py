@@ -80,7 +80,7 @@ os.environ["TAVOTTO_NO_CONTACT"] = "1"
 # 开关并指向回环模拟端，生产主机由下面的会话级探针兜底。
 os.environ["TAVOTTO_NO_REVIEW_SHARE"] = "1"
 
-# 「高级版授权」（ADR 0193）同理：内置端点是生产主机 license.tavotto.cn（且 `PRODUCTION_LIVE = False`），测试进程里硬关；
+# 「高级版授权」（ADR 0193）同理：内置端点是生产主机 license.tavotto.cn（1.0 起 `PRODUCTION_LIVE = True`），测试进程里硬关；
 # 它的用例（tests/test_license*.py）自己摘掉开关并打桩 `diagsend._send`，生产主机由下面的会话级探针兜底。
 os.environ["TAVOTTO_NO_LICENSE"] = "1"
 
@@ -182,6 +182,24 @@ def _fail_session_on_telemetry_leaks(session) -> None:
 
 #: 会改变「渲染解释器选谁」的进程级环境变量。用例之间必须互不影响。
 _INTERPRETER_ENV = ("TAVOTTO_WORKER_PYTHON",)
+
+
+@pytest.fixture(autouse=True)
+def _journal_facts_index_always_stale(monkeypatch):
+    """v2 签名索引的 5 分钟新鲜期在测试里关掉：很多用例连续 `sync()` 并期待每次都去「服务器」取。
+    新鲜期自己的用例（tests/test_journalfacts_remote.py）把它改回来并注入假时钟。"""
+    from tavotto.engine import journalfacts_remote as _facts
+
+    monkeypatch.setattr(_facts, "INDEX_FRESH_S", 0)
+
+
+@pytest.fixture(autouse=True)
+def _no_after_license_hooks(monkeypatch):
+    """授权后回调（`proinstall.register` 在 `app.py` 导入时登记）清空：否则同一进程里先导入过 app 的用例之后，
+    每次激活 / 刷新都会起后台线程去要 `/v1/pro/manifest`，打乱假服务器的请求记录与排队响应。要测回调的用例自己登记。"""
+    from tavotto.engine import license as _lic
+
+    monkeypatch.setattr(_lic, "_AFTER_LICENSE", [])
 
 
 @pytest.fixture(autouse=True)
@@ -693,6 +711,21 @@ def _shard_file_of(item, rootpath) -> str:
         raise _shard.ShardError(f"{path} 不在 rootdir {rootpath} 之下") from exc
 
 
+def _shard_unit_of(item, rootpath) -> str:
+    """item → 分片单位：一般就是文件；`_shard.SPLIT_UNITS` 里的文件按组拆（`<文件>::<组>`）。"""
+    file = _shard_file_of(item, rootpath)
+    if file not in _shard.SPLIT_UNITS:
+        return file
+    callspec = getattr(item, "callspec", None)
+    stem = callspec.params.get("stem") if callspec is not None else None
+    rest = item.get_closest_marker("invariant_rest") is not None
+    try:
+        group = _shard.invariant_group_of(stem, rest)
+    except _shard.ShardError as exc:
+        raise _shard.ShardError(f"{item.nodeid}：{exc}") from exc
+    return _shard.unit_key(file, group)
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(session, config, items):
     spec = config.getoption("--shard")
@@ -705,11 +738,17 @@ def pytest_collection_modifyitems(session, config, items):
         return
     try:
         shard, shards = _shard.parse_spec(spec)
-        weights = _shard.load_weights()
-        by_file: dict[str, list[str]] = {}
+        file_weights = _shard.load_weights()
+        by_unit: dict[str, list[str]] = {}
         for item in items:
-            by_file.setdefault(_shard_file_of(item, config.rootpath), []).append(item.nodeid)
-        plan = _shard.plan(by_file, weights, shard, shards)
+            by_unit.setdefault(_shard_unit_of(item, config.rootpath), []).append(item.nodeid)
+        plan = _shard.plan(
+            by_unit,
+            _shard.unit_weights(file_weights),
+            shard,
+            shards,
+            default=_shard.default_weight(file_weights),
+        )
         _shard.verify(plan, [item.nodeid for item in items])
     except _shard.ShardError as exc:
         raise pytest.UsageError(f"--shard {spec}：{exc}") from exc

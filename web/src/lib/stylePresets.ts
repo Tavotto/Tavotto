@@ -319,8 +319,8 @@ export function withPageBasis<T extends { pt_basis?: 'page' }>(data: T): T {
 export const styleRoleLabel = (role: string): string =>
   t(`style.roleLabel.${role}`, { ns: 'dialogs', defaultValue: role })
 
-/** 参与配色循环的系列角色 → 承接颜色的 prop */
-const PALETTE_PROP: Record<string, string> = {
+/** 参与配色循环的系列角色 → 承接颜色的 prop（推荐配色 `lib/palette/colorKeys` 读同一张表，ADR 0210 §七） */
+export const PALETTE_PROP: Readonly<Record<string, string>> = {
   line: 'color',
   scatter: 'facecolor',
   bar_series: 'facecolor',
@@ -419,7 +419,9 @@ export function planStyle(
       for (const el of els) {
         for (const [prop, value] of Object.entries(props)) {
           const field = el.editable.find((f) => f.prop === prop)
-          if (!field || (prop === 'fontfamily' && figureFontChoice(value) && !field.font_fallback_selection)) {
+          if (!field
+              || (field.strict_options && (typeof value !== 'string' || !field.options?.includes(value)))
+              || (prop === 'fontfamily' && figureFontChoice(value) && !field.font_fallback_selection)) {
             unmappable.push(
               t('style.unmappableEntry', { ns: 'dialogs', label: el.label, prop }),
             )
@@ -444,7 +446,9 @@ export function planStyle(
         )
       }
     }
-    if (preset.palette?.length) {
+    // 画布选过推荐配色（ADR 0210）：系列颜色归色键表管，样式自带的配色循环不再上色——
+    // 否则改一下样式字号（`presetDelta` 带着 palette 的那次）就把选好的方案冲回样式的循环色
+    if (preset.palette?.length && !doc.colorKeys) {
       let i = 0
       for (const el of manifest.elements) {
         const prop = PALETTE_PROP[el.role]

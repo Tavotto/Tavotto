@@ -17,6 +17,7 @@ import {
 } from '@/lib/api'
 import { splitNoticeText } from '@/lib/noticeText'
 import { offerForeignConvert } from '@/lib/foreignEntry'
+import { isDesktop } from '@/lib/desktop'
 import { runNotebook } from '@/lib/notebookRun'
 import { formatCm } from '@/lib/units'
 import { formatMessage, msg, t as translate } from '@/i18n'
@@ -41,6 +42,7 @@ import {
   type ScriptRunState,
 } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
+import { NativeGgplotDialog } from './NativeGgplotDialog'
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 
@@ -306,24 +308,27 @@ function NotebookRow({ source }: { source: NotebookSource }) {
   )
 }
 
-/**
- * 一行 R / MATLAB 脚本：文件名 + 语言。点开 = 出主页那张“生成可编辑版本”卡（同一个入口）。
- * 它不是可运行脚本：没有 ▶、没有状态点、不进准备会话 / 运行状态机 / 依赖修复。
- */
 function ForeignScriptRow({ source }: { source: ForeignSource }) {
   useTranslation('workspace')
+  const [nativeOpen, setNativeOpen] = useState(false)
   return (
-    <li data-foreign-script-row={source.script} data-foreign-language={source.language}>
+    <li className="flex items-center gap-1" data-foreign-script-row={source.script} data-foreign-language={source.language}>
       <button
         type="button"
         onClick={() => offerForeignConvert(source)}
-        className={cn(listRowClass(), 'w-full gap-1.5 pl-3 pr-2 text-left')}
+        className={cn(listRowClass(), 'min-w-0 flex-1 gap-1.5 pl-3 pr-2 text-left')}
       >
         <span className="min-w-0 flex-1 truncate text-sm text-ink" title={source.script}>
           {scriptBaseName(source.script)}
         </span>
         <span className="shrink-0 type-meta text-ink-3">{sc(`foreignLang.${source.language}`)}</span>
       </button>
+      {source.language === 'r' && isDesktop() && (
+        <Button size="sm" variant="ghost" className="shrink-0" data-native-ggplot-entry onClick={() => setNativeOpen(true)}>
+          {sc('nativeGgplot.open')}
+        </Button>
+      )}
+      {nativeOpen && <NativeGgplotDialog script={source.script} onClose={() => setNativeOpen(false)} />}
     </li>
   )
 }
@@ -780,6 +785,7 @@ function StatusLine({
   return (
     <span
       aria-live="polite"
+      data-script-note=""
       title={title}
       className={cn(
         'flex min-w-0 max-w-[55%] shrink items-center truncate type-meta',

@@ -1,7 +1,7 @@
 /**
  * Windows 卸载后重装 → 新手态（NSIS 卸载记号，ADR 0136 修订 2026-10-21）：
  * 后端回 reinstalled=true → 前端把 onboarding 迁回新手态（not_started、welcomeSeenAt 清空、hintSeen 保留）
- * 并弹一次欢迎页，再 ack；没有记号（应用内更新 / 非 Windows）完全不动；只处理一次。
+ * 并出现一次新手引导，再 ack；没有记号（应用内更新 / 非 Windows）完全不动；只处理一次。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -64,13 +64,13 @@ afterEach(() => {
 const finishedUser = () =>
   useOnboardingStore.setState({
     status: 'completed',
-    completedSteps: ['demo_import'],
+    completedSteps: ['figure'],
     welcomeSeenAt: 111,
     hintSeen: { layout_page_bounds: 5 },
   } as never)
 
 describe('卸载后重装的记号', () => {
-  it('有记号：老手被迁回新手态（hintSeen 保留）、弹欢迎页、ack 一次', async () => {
+  it('有记号：老手被迁回新手态（hintSeen 保留）、出现新手引导、ack 一次', async () => {
     finishedUser()
     fetchMarker.mockResolvedValue({ reinstalled: true })
     await mount()
@@ -78,7 +78,7 @@ describe('卸载后重装的记号', () => {
     expect(ob().welcomeSeenAt).toBeNull() // 清空；欢迎页只显示不记（2026-10-30），用户选了才记
     expect(ob().completedSteps).toEqual([])
     expect(ob().hintSeen).toEqual({ layout_page_bounds: 5 })
-    expect(ob().surface).toBe('welcome')
+    expect(ob().surface).toBe('story')
     expect(ackMarker).toHaveBeenCalledTimes(1)
   })
 

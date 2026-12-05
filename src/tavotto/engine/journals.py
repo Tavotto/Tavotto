@@ -100,6 +100,9 @@ SEVERITY_BUMP = {
     "absolute_min_font_size_pt": "font-below-absolute-floor",
     "max_font_size_pt": "font-too-large",
     "min_raster_dpi": "raster-dpi",
+    "min_raster_dpi_line_art": "raster-dpi",
+    "min_raster_dpi_photo": "raster-dpi",
+    "min_raster_dpi_combination": "raster-dpi",
     "min_line_width_pt": "line-width-below-min",
     "line_widths_pt": "line-width-off-preset",
     "font_family.latin_accepted": "font-family-substituted",
@@ -144,6 +147,9 @@ QUALIFIER_DIRECTION = {
     "min_effective_font_size_pt": "min",
     "absolute_min_font_size_pt": "min",
     "min_raster_dpi": "min",
+    "min_raster_dpi_line_art": "min",
+    "min_raster_dpi_photo": "min",
+    "min_raster_dpi_combination": "min",
     "min_line_width_pt": "min",
     "legend_policy.min_font_size_pt": "min",
     "max_font_size_pt": "max",
@@ -842,6 +848,8 @@ def _field_source(eff: dict, path: str) -> dict:
     }
     if "strength" in rule:  # 缺省不写：旧绑定与旧客户端的形状不变
         item["strength"] = rule["strength"]
+    if "fact_id" in rule:  # v2 折叠规则才有（ADR 0213：期刊线索的 `v2:<fact id>`）；v1 不写
+        item["fact_id"] = rule["fact_id"]
     return item
 
 

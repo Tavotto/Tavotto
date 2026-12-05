@@ -101,12 +101,14 @@ HOLDOUT = DR.load_role_cases(DR.HOLDOUT_CASES_FILE)
 
 
 def test_holdout_cases_are_well_formed_and_do_not_overlap_the_main_set(tmp_path):
-    assert 22 <= len(HOLDOUT) <= 26
+    assert 22 <= len(HOLDOUT) <= 32
     for c in HOLDOUT:
         DR.check_case_shape(c, tmp_path)
     assert not {c["id"] for c in HOLDOUT} & {c["id"] for c in CASES}
     tiers = [c["tier"] for c in HOLDOUT]
-    assert tiers.count("plain") == tiers.count("hard") == len(HOLDOUT) // 2
+    # 2026-11-21 追加 6 条宽表（把列当分组）用例：5 条难例 + 1 条「不该触发」的反例（普通表、规则本来就对），两档都不少于 12 条
+    assert tiers.count("plain") >= 12 and tiers.count("hard") >= 12
+    assert len(tiers) == 30 and tiers.count("hard") == 17
     assert any(c.get("also_ok") for c in HOLDOUT)
     # 留出集的表不能与主集的某张表逐字相同（换皮 / 抄题）
     main_tables = {t for c in CASES for t in c["tables"].values()}
@@ -121,7 +123,9 @@ def test_holdout_plain_tables_are_the_rules_territory_and_the_hard_ones_are_not(
     plain = [i for i, c in ((c["id"], c) for c in HOLDOUT) if c["tier"] == "plain"]
     hard = [i for i, c in ((c["id"], c) for c in HOLDOUT) if c["tier"] == "hard"]
     assert sum(hits[i] for i in plain) >= len(plain) - 1  # 普通表：规则几乎都对
-    assert sum(not hits[i] for i in hard) >= len(hard) * 2 // 3  # 难例：规则多半会错
+    # 难例：规则仍有一半以上会错。2026-11-27 条件列 / 测量列线索（ADR 0178）让 HO-13 / HO-14 / HO-15 规则也对了：17 条里答错的由 13 条变 10 条，
+    # 下限随之 2/3 → 1/2（不是放宽判据，是少了三条真的答对了的；这条量的是「这批难例对规则仍然难」）
+    assert sum(not hits[i] for i in hard) > len(hard) // 2
 
 
 def test_the_rules_alone_get_most_of_the_new_cases_wrong_and_the_controls_right(tmp_path):
@@ -131,14 +135,18 @@ def test_the_rules_alone_get_most_of_the_new_cases_wrong_and_the_controls_right(
     controls = [c["id"] for c in CASES if c.get("control")]
     assert all(hits[i] for i in controls)
     wrong = [i for i, ok in hits.items() if not ok]
-    assert len(wrong) >= 15  # 这批用例就是规则会出错的
+    # 这批用例就是规则会出错的。2026-11-27（ADR 0178）规则学会了三件事——行号列不当轴、重复号列不当轴、默认横轴 / 纵轴看取值结构——
+    # RC-05 / RC-08 / RC-09 / RC-10 / RC-11 / RC-12 规则也对了：答错的由 15 条变 9 条。这条量的是「这批用例对规则仍然有区分度」，
+    # 下限随之改成「至少三分之一仍答错」（不是放宽判据：少掉的六条是真的答对了，逐条见 ADR 修订）
+    assert len(wrong) >= len(CASES) // 3
 
 
 def test_recorded_answers_fix_the_defaults_and_never_break_a_correct_one(tmp_path):
     runs = [with_model(c, tmp_path)[0] for c in CASES]
     s = DR.summarize(runs)
     assert s["model_ready"] == len(CASES)
-    assert s["arm_model"]["all"] == 1.0 and s["arm_rules"]["all"] < 0.4
+    # 规则这一臂 2026-11-27 起由 32% 升到 59%（见上一条用例的注释）；这条量的是「回放的回答把剩下的都补齐、且确实比规则强一截」
+    assert s["arm_model"]["all"] == 1.0 and s["arm_rules"]["all"] < 2 / 3
     assert s["control_regressions"] == 0
     assert s["role_accuracy_all"] == 1.0 and s["role_accuracy_critical"] == 1.0
     assert s["header_ok"] == "2/2" and s["cells_ok"] == "1/1"
@@ -651,11 +659,10 @@ def test_endpoint_polls_the_same_project_only_and_off_means_nothing_to_apply(pro
     R.set_overrides(conn=D.fake_conn(), sync=True, post=DR.scripted(case))
     resp = propose(client, render="lazy").get_json()
     und = resp["understanding"]
-    assert (
-        und["state"] == "ready"
-        and und["answers"]["y"] == "expression"
-        and und["answers"]["x"] == "none"
-    )
+    # `answers` 只带与规则默认不同的那几项：RC-01 的 y（`expression`）规则自 2026-11-27 起自己就挑对了，剩下「没有横轴」这一项
+    assert und["state"] == "ready" and und["answers"]["x"] == "none"
+    assert und["answers"].get("y", "expression") == "expression"
+    assert resp["roles"]["y"] == ["expression"]
     got = client.get(f"/api/ai/data-figure/understanding/{und['id']}")
     assert got.status_code == 200 and got.headers["Cache-Control"] == "no-store"
     body = got.get_json()
@@ -758,7 +765,12 @@ def test_only_propose_and_the_model_pair_reach_the_model_modules():
         for mod in ("ai_structured", "ai_data_model", "ai_data_roles"):
             if mod in imp and path.name not in (f"{mod}.py",):
                 users.setdefault(mod, []).append(path.name)
-    assert sorted(users["ai_structured"]) == ["ai_data_model.py", "ai_data_roles.py"]
+    # `changeplan.py`（ADR 0206 修订 2026-11-24）：修改方案走同一个无工具单轮入口，是第二个、也是目前唯一的非数据出图调用方
+    assert sorted(users["ai_structured"]) == [
+        "ai_data_model.py",
+        "ai_data_roles.py",
+        "changeplan.py",
+    ]
     assert sorted(users["ai_data_model"]) == ["ai_data_roles.py"]
     assert sorted(users["ai_data_roles"]) == ["ai_data_propose.py", "app.py"]
 
@@ -1069,16 +1081,18 @@ def candidates_of(tmp_path, case, answers):
     return resp
 
 
-def test_ho17_repeat_columns_without_an_x_axis_stay_a_known_product_limit(tmp_path):
-    """HO-17（rep1 / rep2 / rep3 一起看、没有横轴）要「把列当分组」的画法，尚未支持：没有有序横轴时分布 / 比较类配方只画第一列，
-    多列纵轴不采纳（当没给，计入 dropped），`roles.y` 与候选实际画的列一致。标准答案不改。"""
+def test_ho17_repeat_columns_without_an_x_axis_are_stacked_as_groups(tmp_path):
+    """HO-17（rep1 / rep2 / rep3 一起看、没有横轴）：模型判三列都是 `measure`、`x` 给 `none`，采纳为「把列当分组」（`FigureRecipe.stack`，宽表转长表）；
+    `roles.y` 就是这三列，与每个备选实际画的列一致（`item.values.y` / `stack`）。标准答案不改。"""
     case = HBY["HO-17"]
     run, _ = with_model(case, tmp_path)
-    assert run.model != case["expect_default"] and run.state == "ready"
-    assert run.payload["dropped"] >= 1
-    assert run.payload["answers"].get("y") != ["rep1", "rep2", "rep3"]
-    assert len(run.model["y"]) == 1
-    # 直接送数组也一样：规则当没给
+    assert run.model == case["expect_default"] and run.state == "ready"
+    assert run.payload["dropped"] == 0
+    assert run.payload["answers"]["y"] == ["rep1", "rep2", "rep3"]
+    resp = candidates_of(tmp_path, case, run.payload["answers"])
+    assert resp["roles"]["y"] == ["rep1", "rep2", "rep3"] and resp["roles"]["stack"] is True
+    assert all(i["values"]["y"] == resp["roles"]["y"] for i in resp["items"])
+    # 直接送数组（用户在右栏的将来写法）：没有横轴时同样是「列当分组」；没有这个数组（规则）逐字不变
     folder = DR.materialize(case, tmp_path / "proj")
     plain = P.propose(tmp_path / "proj", project="p", folder=folder, render="lazy")
     got = P.propose(
@@ -1088,8 +1102,8 @@ def test_ho17_repeat_columns_without_an_x_axis_stay_a_known_product_limit(tmp_pa
         render="lazy",
         answers={"y": ["rep1", "rep2", "rep3"]},
     )
-    assert got["roles"] == plain["roles"]
-    assert len(got["roles"]["y"]) == 1
+    assert got["roles"]["y"] == ["rep1", "rep2", "rep3"] and got["roles"]["stack"] is True
+    assert "stack" not in plain["roles"] and len(plain["roles"]["y"]) == 1
 
 
 MULTI_Y_WITH_X = "sample,dose,r1,r2,r3\n" + "".join(
@@ -1152,12 +1166,25 @@ def test_ho17_multi_y_is_dropped_when_the_columns_are_not_objectively_fine(tmp_p
         r = dict(roles, rep2="note") if name == "role vetoes" else roles
         run, _ = with_model(case, tmp_path, reach_answer(r, y=y))
         assert run.state == "ready" and run.model == rules, name
-    # 超过 3 列
+    # 超过 3 列：没有横轴时不再受「每列一条线」的 3 列限制——「把列当分组」可到 `STACK_MAX_COLUMNS`（8）列；超过 8 列才丢
     wide = "sample,a,b,c,d\nA1,1,2,3,4\nA2,2,3,4,5\nB1,3,4,5,6\nB2,4,5,6,7\n"
     c4 = case_with(case, wide)
     r4 = {"sample": "row_id", "a": "measure", "b": "measure", "c": "measure", "d": "measure"}
-    base = run_case(c4, tmp_path, conn=None).rules
     run, _ = with_model(c4, tmp_path, reach_answer(r4, y=["a", "b", "c", "d"]))
+    assert run.model["y"] == ["a", "b", "c", "d"] and run.model["x"] is None
+    nine = [f"c{i}" for i in range(9)]
+    big = (
+        "sample,"
+        + ",".join(nine)
+        + "\n"
+        + "".join(
+            f"S{r}," + ",".join(str(r + i * 0.5) for i in range(9)) + "\n" for r in range(1, 6)
+        )
+    )
+    c9 = case_with(case, big)
+    r9 = {"sample": "row_id", **{c: "measure" for c in nine}}
+    base = run_case(c9, tmp_path, conn=None).rules
+    run, _ = with_model(c9, tmp_path, reach_answer(r9, y=nine))
     assert run.model == base
     # 不同单位（双轴）不当一组纵轴
     units = "sample,a_mg,b_mm,c_mg\nA1,1,2,3\nA2,2,3,4\nB1,3,4,5\nB2,4,5,6\n"
@@ -1171,7 +1198,7 @@ def test_ho17_multi_y_is_dropped_when_the_columns_are_not_objectively_fine(tmp_p
 def test_a_list_valued_y_answer_is_parsed_but_garbage_is_a_clean_error(tmp_path):
     assert P.parse_answers({"y": ["a", "b"]}) == {"y": ["a", "b"]}
     assert P.parse_answers({"y": ["a"]}) == {"y": "a"}
-    for bad in ([], ["a", "b", "c", "d"], ["a", 1], ["a", None], {"a": 1}):
+    for bad in ([], [f"c{i}" for i in range(9)], ["a", 1], ["a", None], {"a": 1}):
         with pytest.raises(P.ProposeError):
             P.parse_answers({"y": bad})
     # 别的键仍只认字符串
@@ -1195,9 +1222,11 @@ def test_list_valued_y_that_is_not_usable_is_ignored_by_the_rules(tmp_path):
 def test_ho19_the_model_gives_the_x_axis_even_though_the_table_has_a_group(tmp_path):
     case = HBY["HO-19"]
     rules = run_case(case, tmp_path, conn=None).rules
-    assert rules["x"] is None
+    # 2026-11-24 起规则自己也认得出来：`sem` 是误差列、不进横轴候选，剩下的数值列只有 `day`（以前是 `day` / `sem` 两个候选、有分组列时不猜，x 为 None）
+    assert rules["x"] == "day"
     run, _ = with_model(case, tmp_path)
-    assert run.model == case["expect_default"] and run.payload["answers"]["x"] == "day"
+    # 模型与规则一致时建议里不重复带这一项（建议只装与规则不同的地方）
+    assert run.model == case["expect_default"] and "x" not in run.payload["answers"]
     candidates_of(tmp_path, case, run.payload["answers"])
 
 
@@ -1216,8 +1245,11 @@ def test_ho19_x_is_dropped_unless_it_is_time_or_ordered_and_a_real_candidate(tmp
         run, _ = with_model(
             case, tmp_path, reach_answer(r, y=["mean_length_mm"], group="strain", **pk)
         )
+        # 不合格的 x（含模型说的 `none`）被丢掉后回到规则的结果：规则现在认得出 `day`（`sem` 是误差列，不进横轴候选）
         assert (
-            run.state == "ready" and run.model["x"] is None and run.model["y"] == ["mean_length_mm"]
+            run.state == "ready"
+            and run.model["x"] == "day"
+            and run.model["y"] == ["mean_length_mm"]
         ), name
 
 
@@ -1454,14 +1486,15 @@ def test_a_failing_cli_is_silent_failed_with_a_closed_reason_and_negative_cached
     assert again is None and len(runner.runs) == len(items)  # 负缓存 60 s：不再起进程
 
 
-def test_the_cli_connection_is_offered_when_no_key_connection_exists(monkeypatch):
+def test_auto_does_not_fall_back_to_a_detected_cli_connection(monkeypatch):
+    """`auto` 只用用户在 Tavotto 里连接的 Key / 账号登录；本机识别到的订阅命令行不顶上（维护者 2026-12-02「B2」）。"""
     monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: None)
     monkeypatch.setattr(ai_connections, "builtin_forced", lambda: None)
     assert R._available_connection() is None  # conftest：没有 CLI 连接
     monkeypatch.setattr(
         ai_structured, "find_cli_connection", lambda *, cached_only: (CLI_CONN, "", "")
     )
-    assert R._available_connection() == CLI_CONN
+    assert R._available_connection() is None, "有可用的订阅命令行也不自动用"
     key = D.fake_conn()
     monkeypatch.setattr(ai_connections, "first_key_connection", lambda refresh=False: key)
     assert R._available_connection() == key  # Key 连接优先
@@ -1571,3 +1604,47 @@ def test_roles_cache_is_not_shared_between_the_small_model_and_the_users_model(t
     t = DR.scripted(case, "openai-responses")
     run = run_case(case, tmp_path, conn=_official_conn(), post=t)
     assert run.state == "ready" and [c["body"]["model"] for c in t.calls] == ["gpt-6.2-sol"]
+
+
+def test_unsure_about_a_continuous_column_does_not_veto_the_x_axis_the_rules_chose(tmp_path):
+    """身高-体重：规则选身高当横轴。模型只说身高「看不出来」（other）并建议不要横轴：不采纳（连续取值的数值列）；
+    同样的 other 落在整数的样本量列上仍然否决（HO-22 那类）。"""
+    case = {
+        "id": "T-hw",
+        "tables": {
+            "t.csv": "height_cm,weight_kg\n"
+            + "".join(f"{150 + 1.7 * i:.1f},{50 + 2.1 * i:.1f}\n" for i in range(15))
+        },
+        "hint": None,
+    }
+    folder = DR.materialize(case, tmp_path / "proj")
+    entry = adf.profile_folder(tmp_path / "proj" / folder).tables[0]
+    values = adf.inspect_data_source(tmp_path / "proj" / folder / "t.csv", v2=True)
+    assert R.continuous_columns(values) == {"height_cm", "weight_kg"}
+
+    def picks(role):
+        shape = R.validate_roles_shape(
+            {
+                "columns": [
+                    {"name": "height_cm", "role": role},
+                    {"name": "weight_kg", "role": "measure"},
+                ],
+                "picks": {"y": ["weight_kg"], "x": "none", "group": "none"},
+            }
+        )
+        return R.interpret(entry, values, shape, None).picks
+
+    assert "x" not in picks("other")  # 拿不准不算否决
+    assert picks("row_id").get("x") == "none"  # 明确说是行号仍然否决
+
+    ints = {
+        "id": "T-n",
+        "tables": {
+            "t.csv": "mean_mass,n\n"
+            + "".join(f"{2.5 + 0.3 * i:.2f},{8 + i % 4}\n" for i in range(12))
+        },
+        "hint": None,
+    }
+    folder = DR.materialize(ints, tmp_path / "proj2")
+    values2 = adf.inspect_data_source(tmp_path / "proj2" / folder / "t.csv", v2=True)
+    assert "n" not in R.continuous_columns(values2)

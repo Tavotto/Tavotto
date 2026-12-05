@@ -54,6 +54,7 @@ from browser_imports import classify_imports  # noqa: F401 - 经 handle 的 clas
 
 matplotlib.use("Agg")
 import matplotlib.figure as mfigure  # noqa: E402
+import matplotlib.legend as mlegend  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
 
 import figcapture  # noqa: E402
@@ -98,6 +99,7 @@ def _patched_savefig(self, fname, *args, **kwargs):
     """与 worker._patched_savefig 同语义：按 stem 捕获，不写用户的输出文件；写进文件对象的透传。"""
     if not _intercept:
         return _REAL_SAVEFIG(self, fname, *args, **kwargs)
+    figcapture.snapshot_font_rc(self)  # 与 worker 同语义（#2396）
     if not figcapture.savefig_targets_path(fname):
         if _ACTIVE is not None:
             _ACTIVE.passthrough_figures.add(id(self))
@@ -287,6 +289,7 @@ class BrowserSession:
         _ACTIVE = self
         mfigure.Figure.savefig = _patched_savefig
         figcapture.install_colorbar_capture(mfigure)
+        figcapture.install_legend_capture(mlegend)
         # Agg 的 show() 只会发一条 UserWarning，patch 成 no-op 让日志干净
         plt.show = lambda *a, **k: None
 
@@ -359,6 +362,9 @@ class BrowserSession:
                 del self.capture[stem]
                 self.capture_source.pop(stem, None)
 
+        # 通用族名先钉成存盘那一刻的具体字体（#2396）：下面的 tight 稳定、图幅与缩略图都要真渲染
+        for fig in self.capture.values():
+            figcapture.pin_generic_font_families(fig)
         pathgeom.stabilize_captured_tight_layouts(
             self.capture, self.savefig_calls, self.passthrough_figures, ordered_axes=ordered_axes
         )

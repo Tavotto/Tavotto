@@ -58,7 +58,7 @@ license.py          has(feature)（0193，已合入）
 
 - 用 **Nuitka** 编成按平台的独立可执行文件（不发 `.py` / `.pyc`，不需要内置 runtime 或用户的 Python）。平台以 `docs/support-matrix.json` 的桌面目标为准：`macos-arm64`、`macos-x86_64`、`windows-x64`。pip / pipx / uvx 装的 wheel 与无头 Linux **首版不提供**：宿主照常工作，清单里没有这个平台就当作没有这个组件（功能保持置灰，悬停一句「这台电脑暂不支持」）。
 - macOS：用与桌面版同一个 Developer ID 签名并公证（hardened runtime）。不依赖主程序 `entitlements.plist` 里的 `disable-library-validation`。
-- Windows：与桌面版当前状态一致（未签名，沿用发版豁免）。**每次发高级版前在 Windows Lab 上跑一遍 Defender 扫描与启动冒烟**，Nuitka 产物容易被误报。
+- Windows：与桌面版用同一张 Certum 证书、同一个 ssign 版本签（[0202](0202-windows-signing-certum-ssign.md) §三；私有仓库 `Tavotto/pro` 另建同样保护规则的签名环境、存第二份种子，workflow 随 Pro 发版流程接）。**每次发高级版前在 Windows Lab 上跑一遍 Defender 扫描与启动冒烟**，Nuitka 产物容易被误报。
 - 包格式：一个 zip，内含 `tavotto-pro/`（可执行文件及其目录）与 `release.json`（§五 的发布清单原文）。**不加密**：密钥终究要到客户端，加密挡不住人；完整性靠签名。
 
 ### 五、发布清单与下载
@@ -71,11 +71,12 @@ license.py          has(feature)（0193，已合入）
 | `pro_version` | 高级版版本号（与主程序版本无关） |
 | `platform` | `macos-arm64` \| `macos-x86_64` \| `windows-x64` |
 | `pro_api` | 这个版本说的协议版本 |
-| `features` | 这个版本提供的功能键（必须在 0193 §一 的闭集里） |
+| `features` | 这个版本提供的功能键（**发布侧**必须在 0193 §一 的闭集里；**客户端**只核形状，见下方修订） |
 | `sha256` · `size` | zip 的摘要与字节数 |
 | `released_at` | 发布时刻（UTC 秒） |
 
-- 格式与授权令牌同形：`{"payload": base64(JSON), "sig": base64(Ed25519), "kid"}`。签名用**新的一对发布密钥**（`kid` 前缀 `pro-`），不与授权令牌、期刊目录共用。私钥只在私有仓库发布任务的受保护环境里，由维护者本人放入；公钥按 `kid` 内置在 `prohost.RELEASE_KEYS`。**服务端被攻破也推不了恶意二进制**，因为它拿不到发布私钥。
+- **修订（2026-12-02，向前兼容）**：客户端 `proinstall.verify_release` 对 `features` 只核形状（字符串列表、每项 `[a-z0-9][a-z0-9-]{0,47}`、至多 64 项），**不再要求是本版 `license.FEATURES` 里的键**。原因：新组件带上旧版还没有的键（1.0 的 `mechanism-diagram`）时，旧版会以 `bad_features` 整包拒装，连已有功能一起失去，迫使「新键的组件只能等新版应用铺开后再发」。认不出的键在旧版里开不了任何功能——功能开关仍只经 `license.has()` 的闭集；闭集约束留在发布侧（私有仓库 `PRO_FEATURES` 与签名白名单）。`prohost` 的「`hello.features` 与 `release.json` 一致」照旧逐项比对，不受影响。
+- 格式与授权令牌同形：`{"payload": base64(JSON), "sig": base64(Ed25519), "kid"}`。签名用**新的一对发布密钥**（`kid` 前缀 `pro-`），不与授权令牌、期刊目录共用。私钥只在私有仓库发布任务的受保护环境里，由维护者本人放入；公钥按 `kid` 内置在 `proinstall.RELEASE_KEYS`。**服务端被攻破也推不了恶意二进制**，因为它拿不到发布私钥。2026-11-27 维护者委托生成第一把（kid `pro-2026-11`，Ed25519，PyNaCl）：私钥放进私有仓库发布环境的密钥与维护者本机，公钥进 `RELEASE_KEYS`。
 - **服务端新接口**（0193 §三 接口表里加了一行指向这里；设备签名与 0193 §五 同形；`op` 用 `pro_manifest`，实现 PR 同步改 0193 §五 的闭集与 `license.OPS`）：
 
 | 方法 · 路径 | 用途 |
@@ -85,7 +86,8 @@ license.py          has(feature)（0193，已合入）
   - 服务端按购买台账核权益，在该平台、客户端支持的 `pro_api` 范围内挑**当前推荐版本**（由维护者在服务端配置指定，不一定是最新；指定旧版本 = 全网回滚）；
   - `url` 是 COS 私有桶 + CDN 鉴权的**限时下载地址**（10 分钟有效），不在签名范围内；
   - `app_update_needed = true`：存在更新的高级版，但要求更新的主程序。
-- 下载：主机钉死 `PRO_DOWNLOAD_HOSTS`。首选 `dl.tavotto.cn` 下独立的 `/pro/` 路径（与应用内更新同一个 CDN，大陆可达），**前提是 CDN 鉴权能只作用于 `/pro/`**，不波及 `/updater/latest.json` 与安装包；做不到就换一个独立主机名（如 `pro-dl.tavotto.cn`）并修订本节（见「后果·未做」）。下载走 `diagsend` 出站笼子的流式变体（主机白名单、超时、字节上限 = 清单里的 `size`）。下载完先核 `size` 与 `sha256`、再核 `release.json` 与清单逐字节一致，任何一项不对就丢掉，留在原状态。
+- 下载：主机钉死 `proinstall.PRO_DOWNLOAD_HOSTS`。首选 `dl.tavotto.cn` 下独立的 `/pro/` 路径（与应用内更新同一个 CDN，大陆可达），**前提是 CDN 鉴权能只作用于 `/pro/`**，不波及 `/updater/latest.json` 与安装包；做不到就换一个独立主机名（如 `pro-dl.tavotto.cn`）并修订本节（见「后果·未做」）。下载走 `diagsend` 出站笼子的流式变体（主机白名单、超时、字节上限 = 清单里的 `size`）。下载完先核 `size` 与 `sha256`、再核 `release.json` 与清单逐字节一致，任何一项不对就丢掉，留在原状态。
+  **对账口径（开源宿主 `proinstall` 的实现）**：`sha256` / `size` 描述 zip 自己，不可能写进 zip 里，所以包内 `release.json` 是清单负载去掉这两个键后的 JSON；两边都去掉这两个键、按 `license.canonicalize` 规范化成字节后逐字节相等才算一致。测试发布公钥在 `pro-` 命名空间里只认 kid `pro-test`。
 - 联网时机：只在本机已有有效令牌、且 `license.has` 至少对一个高级功能键成立时；随 0193 的刷新一起（启动后一次、之后每天最多一次），以及激活成功后立刻一次。**没有令牌时一次网络都不发。**
 
 ### 六、本机安装布局
@@ -109,6 +111,7 @@ license.py          has(feature)（0193，已合入）
 
 - 宿主只在 `license.has(<该功能键>)` 成立时为这个功能拉起 sidecar；sidecar 自己再核一遍令牌签名、`exp` / `offline_until`、本机设备公钥（读 `data_dir()/license/`，与主程序同一个用户），不过就回 `license`。目的是让拷走的程序在别的电脑上跑不起来，不是绝对防破解。
 - **过期或被撤销**：本机文件保留、不删，sidecar 不拉起，功能置灰（#2071 的 `PremiumLock`）；续费后立刻可用，然后照常检查更新。
+- **修订（2026-12-03，买断）**：上一条的「过期」以 `license.has(键)` 为准——买断授权的永久本地键在 `exp` 之后仍成立，sidecar 照常拉起；sidecar 的自核照同一条规则认令牌的 `perpetual` 字段。维护期满后清单挑 `released_at ≤ maint_until` 的最新一版，组件协议只加不删。全文见 [ADR 0230](0230-pro-perpetual-license.md) §四 / §七。
 - 0193 §一 的调用点看护：`license.has(` 只许出现在 `engine/prohost.py` 与各高级功能登记过的入口模块里；`tests/test_license_callsites.py` 的 `REGISTERED_CALLERS` 随实现 PR 加上 `prohost.py`。功能键仍是 0193 §一 的闭集，**每个高级功能在自己的 ADR 里登记一个键**（一键排版 = `quick-layout`），并同步改 0193 §一。
 - 开关：**不另设上线开关**，跟 `license.enabled()` / `license.PRODUCTION_LIVE` 走；`TAVOTTO_NO_LICENSE=1` 时宿主整个不出现、不联网、不拉起。
 - **测试模式与正式模式隔离**（与 0193 §三 同一条线）：

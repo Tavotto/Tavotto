@@ -18,6 +18,12 @@
 不拆文件的理由：29 个文件有 module 级 fixture（CI_BASELINE.md §7），文件内共享
 worker / figure 状态，拆开会把「同一文件里靠前一条暖的缓存」这类顺序依赖摊到两个
 进程里。文件是 pytest 里最小的、fixture 生命周期自洽的单位。
+
+**唯一的例外（`SPLIT_UNITS`）**：`tests/test_invariants_engine.py` 按图分组拆成三个单位
+（组 = `tests/support/invariant_figures.py` 的 `INVARIANT_GROUPS`）。它一个文件约 26 分钟、
+慢 runner 上 3–5 倍，整片被它拖过 90 分钟上限（#2498）。它的 module 级 fixture 每个进程
+自己 build 一份图库、各图的用例只用自己那张图——CI 的 invariants 一步早已按同样三组分三个
+进程跑（2026-11-25 起），上面那条「拆开会摊顺序依赖」的顾虑对它不成立。其余文件一律不拆。
 """
 
 from __future__ import annotations
@@ -40,6 +46,52 @@ WEIGHTS_PATH = Path(__file__).with_name("shard_weights.json")
 _REQUIRED_TOP_LEVEL_KEYS = ("source", "measured", "weights")
 
 _SPEC = re.compile(r"\s*(\d+)\s*/\s*(\d+)\s*")
+
+
+#: 按组而不是按文件分片的文件 → 各组的相对份额（只用于把该文件的总权重摊到各组；份额按
+#: invariant_figures.py 里 11-25 的逐图实测分钟数：a 4.7、b 5.0、c 4.0 + 不按图参数化的那批）。
+#: 组名必须与 INVARIANT_GROUPS 的键完全相同（test_pytest_shard.py 钉）。
+SPLIT_UNITS: dict[str, dict[str, float]] = {
+    "tests/test_invariants_engine.py": {"a": 4.7, "b": 5.0, "c": 5.0},
+}
+
+
+def unit_key(file: str, group: str) -> str:
+    """被拆文件的一个分片单位的键：`<文件>::<组>`。与 nodeid 同形，但只作分片键用。"""
+    return f"{file}::{group}"
+
+
+def invariant_group_of(stem: str | None, rest: bool) -> str:
+    """不变式用例 → 它所在的组。
+
+    * 带 `invariant_rest` 标记 → `c`（与 CI invariants 一步「不按图参数化的只在 c 组跑」一致）；
+    * 按图参数化（`stem`）→ 含这张图的那一组；
+    * 两样都没有 / 图不在任何组里 → `ShardError`：不猜一个组塞进去，那样新写的用例会悄悄
+      落到一个和它的图无关的进程里。
+    """
+    if rest:
+        return "c"
+    if stem is None:
+        raise ShardError("不变式用例既不按图参数化（stem）也没有 invariant_rest 标记，分不了组")
+    from support.invariant_figures import INVARIANT_GROUPS
+
+    for group, stems in INVARIANT_GROUPS.items():
+        if stem in stems:
+            return group
+    raise ShardError(f"图 {stem!r} 不在 INVARIANT_GROUPS 的任何一组里")
+
+
+def unit_weights(weights: Mapping[str, float]) -> dict[str, float]:
+    """权重表（按文件）→ 按分片单位：被拆的文件换成各组的键，总权重按份额摊开、总和不变。"""
+    out = dict(weights)
+    for file, shares in SPLIT_UNITS.items():
+        if file not in out:
+            continue
+        total = out.pop(file)
+        denom = sum(shares.values())
+        for group, share in shares.items():
+            out[unit_key(file, group)] = total * share / denom
+    return out
 
 
 class ShardError(ValueError):
@@ -164,11 +216,18 @@ def plan(
     weights: Mapping[str, float],
     shard: int,
     shards: int,
+    *,
+    default: float | None = None,
 ) -> Plan:
-    """由「文件 → 该文件的 nodeid（collection 顺序）」算出全部 N 片。"""
+    """由「文件 → 该文件的 nodeid（collection 顺序）」算出全部 N 片。
+
+    `default` 不给就按 `weights` 的第 75 百分位算；conftest 传的是**按文件**权重表算出的
+    那个值，免得拆分单位（`unit_weights`）改变其余文件的默认权重。
+    """
     if not 1 <= shard <= shards:
         raise ShardError(f"片号 {shard} 不在 1..{shards} 之内")
-    default = default_weight(weights)
+    if default is None:
+        default = default_weight(weights)
     buckets, loads = assign(nodeids_by_file.keys(), weights, shards, default)
     file_index = {f: i for i, f in enumerate(nodeids_by_file)}
     per_shard_nodeids: list[tuple[str, ...]] = []
@@ -263,6 +322,10 @@ def weights_from_junit(xml_paths: Iterable[Path], root: Path) -> dict[str, float
         tree = ET.parse(xml_path)
         for case in tree.iter("testcase"):
             classname = case.get("classname", "")
+            if not classname:
+                # 收集阶段的条目（整个模块 importorskip 跳过 / 收集报错）classname 为空，
+                # 模块路径在 name 里：`<testcase classname="" name="tests.test_x">`。
+                classname = case.get("name", "")
             file = file_of_classname(classname, root)
             if file is None:
                 raise ShardError(f"{xml_path}：classname {classname!r} 对不回 {root} 下的任何 .py")

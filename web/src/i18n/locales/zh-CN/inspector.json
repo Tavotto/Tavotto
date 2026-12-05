@@ -14,7 +14,7 @@
   },
   "alignRef": {
     "page": "画布",
-    "primary": "最后选中",
+    "primary": "关键对象",
     "selection": "选区"
   },
   "arrange": {
@@ -77,11 +77,60 @@
     "zTop": "置于顶层",
     "zUp": "上移一层",
     "zorderLabel": "层级",
-    "pathfinderLabel": "路径查找器"
+    "pathfinderLabel": "路径查找器",
+    "arrayLabel": "阵列",
+    "arrayKind": "方式",
+    "arrayGrid": "网格",
+    "arrayRadial": "环形",
+    "arrayRowsCols": "行 · 列",
+    "arrayRows": "行数",
+    "arrayCols": "列数",
+    "arrayCountRadius": "份数 · 半径",
+    "arrayCount": "份数（含原件）",
+    "arrayRadius": "半径",
+    "arrayRotate": "跟着转",
+    "arrayMake_other": "生成 {{count}} 份",
+    "arrayTooMany": "一次最多 {{max}} 份"
   },
   "assistantRunningTip": "助手运行中",
   "autoHideAria": "右栏自动收起中，点击改为常驻",
   "canvas": {
+    "styleTokens": {
+      "label": "样式变量",
+      "preset": "预设",
+      "presetDefault": "缺省",
+      "presetGray": "灰阶",
+      "summaryDefault": "缺省",
+      "summaryGray": "灰阶",
+      "summaryChanged_other": "已修改 {{count}} 项",
+      "fill": "填充",
+      "line": "外框",
+      "width": "线宽",
+      "sameAsArrow": "线宽与箭头相同",
+      "strokeArrow": "箭头与强调箭头的线宽（pt）",
+      "strokeContainer": "容器线的线宽（pt）",
+      "strokeRole": "该角色外框的线宽（pt）",
+      "strokeShort": "线宽",
+      "restore": "恢复缺省",
+      "usage_other": "{{count}} 个对象在用",
+      "usageNone": "暂无对象在用",
+      "hint": "修改后，引用该变量的对象会一同更新；手动改过的对象保持不变。",
+      "roles": {
+        "membrane": "膜",
+        "membrane_protein": "膜蛋白",
+        "soluble": "可溶分子",
+        "nucleic": "核酸",
+        "organelle": "细胞器",
+        "accent": "强调"
+      },
+      "neutral": {
+        "text.color": "文字",
+        "text.muted": "次要文字",
+        "arrow.line": "箭头",
+        "arrow.accent": "强调箭头",
+        "container.line": "容器线"
+      }
+    },
     "allOff": "全部关闭",
     "background": "背景",
     "bgColor": "背景色",
@@ -369,6 +418,8 @@
     "axes": "子图 {{value}}",
     "axesTwin": "子图 {{value}}（{{side}}{{ord}}）",
     "axisLabelNamed": "{{axis}} 轴 “{{value}}”",
+    "axisSideTickLabels": "{{side}}刻度文字",
+    "colourbarTickLabels": "色条刻度 “{{value}}”",
     "bar": "柱 {{value}}",
     "barSeries": "柱形系列 {{value}}",
     "barSeriesNamed": "柱形系列 “{{value}}”",
@@ -395,7 +446,8 @@
       "left": "左轴",
       "right": "右轴",
       "top": "上轴"
-    }
+    },
+    "copyOf": "{{name}} 的副本"
   },
   "enum": {
     "arrowstyle": {
@@ -588,6 +640,7 @@
   },
   "hiddenState": "已隐藏",
   "hide": "隐藏",
+  "deleteCopy": "删除副本",
   "hideElement": "隐藏元素",
   "hideElementTip": "隐藏元素",
   "history": {
@@ -656,7 +709,10 @@
     "setStrokeAlign": "修改描边对齐",
     "setFillRule": "修改填充规则",
     "setGradientKind": "改填充 / 描边类型",
-    "setGradient": "改渐变"
+    "setGradient": "改渐变",
+    "flipPathText": "翻转路径文字",
+    "pathTextStart": "移动路径文字起点",
+    "pathTextOffset": "修改路径文字离线"
   },
   "lock": "锁定",
   "locked": "已锁定",
@@ -750,7 +806,20 @@
     "frameLegacyTitle": "与脚本保存的原图大小不同",
     "frameLegacyBody": "这张图在排版上仍按 figsize 显示；脚本保存时裁成了 {{w}} × {{h}} mm。改用后位置不变，只是外框变化。",
     "frameLegacyAdopt": "改用原图的图幅",
-    "frameLegacyAdoptBlocked": "这张图裁剪后留下的部分完全在原图的图幅之外，改用后什么都不剩，所以不能切换。先调整或重置裁剪再试。"
+    "frameLegacyAdoptBlocked": "这张图裁剪后留下的部分完全在原图的图幅之外，改用后什么都不剩，所以不能切换。先调整或重置裁剪再试。",
+    "rasterKind": "图的种类",
+    "rasterKindTip": "自动判断的，不对可以在这里改",
+    "rasterKindAuto": "自动",
+    "rasterKindLooks": {
+      "photo": "看起来是照片",
+      "line_art": "看起来是线条图",
+      "combination": "看起来是组合图"
+    },
+    "rasterKindName": {
+      "photo": "照片",
+      "line_art": "线条图",
+      "combination": "组合图"
+    }
   },
   "panelLabel": "右侧面板",
   "pinnedAria": "右栏常驻，点击改为自动收起",
@@ -766,6 +835,7 @@
     "axline_width": "轴线线宽",
     "azim": "方位角",
     "bar_width": "柱宽",
+    "bar_thickness": "横向柱厚度",
     "bbox_alpha": "背景不透明度",
     "bbox_edgecolor": "边框色",
     "bbox_facecolor": "背景色",
@@ -1037,6 +1107,7 @@
     "notOnCanvas": "目标图不在画布上，只能写回原文件（合并基线并自动备份）。想先看效果，先拖进画布。",
     "nothingToSync": "没有可同步的项。",
     "othersGroup_other": "同脚本的其它图（{{count}}）",
+    "skippedCopies_other": "跳过 {{count}} 个图内副本：不跨图同步",
     "skippedPrefix": "跳过",
     "skippedSuffix": "项：版面几何（子图占比 / 图幅）无法跨图搬运",
     "sourceFallback": "源图",
@@ -1289,7 +1360,7 @@
     "topBarReadOnly": "项目已关闭「允许写回原始文件」，可在项目设置里打开。",
     "updateFailed": "无法更新：{{error}}",
     "updatedIntro": "已更新以下文件：",
-    "verified_other": "已通过干净重放校验，{{count}} 个元素一致。",
+    "verified_other": "已从头重画核对，{{count}} 个元素一致。",
     "withAnnotations_other": "同时写回 {{count}} 条画布标注"
   },
   "kindSwitch": {
@@ -1401,5 +1472,27 @@
     "strokeCenterX": "描边中心 X",
     "strokeCenterY": "描边中心 Y",
     "strokeRadius": "描边半径"
+  },
+  "pathText": {
+    "title": "路径文字",
+    "start": "起点",
+    "alignStart": "从起点开始",
+    "alignCenter": "以起点居中",
+    "alignEnd": "到起点结束",
+    "flip": "翻到路径另一侧",
+    "offset": "离线",
+    "offsetTip": "基线离开线多远：0 贴线，负数压到线上；清空回到自动",
+    "offsetAuto": "自动 {{value}}",
+    "offsetAutoBare": "自动",
+    "offsetReset": "自动",
+    "editPathTip": "改字；要改字排的那条路径，在画布上 {{mod}} 双击这段字"
+  },
+  "relink": {
+    "choose": "选脚本接回",
+    "linked": "已接到 {{script}}",
+    "note": "可能挪走或删了，仍显示上一版",
+    "otherScripts": "其他脚本",
+    "to": "接回 {{target}}",
+    "toRoot": "接回 项目根目录"
   }
 }

@@ -56,7 +56,6 @@ def test_unconditional_minimum_line_width_folds_into_a_v1_shaped_rule():
         "line-width-eq-is-not-a-minimum",
         "line-width-unspecified-listed-not-folded",
         "width-in-with-text-condition-confirms",
-        "stage-revision-does-not-fold",
         "unspecified-strength-is-listed-not-folded",
     ],
 )
@@ -243,3 +242,250 @@ def test_conflicting_font_lists_all_stay_available_for_confirmation():
     out = fold_mod.fold(bundle)
     assert out["rules"] == {} and out["sources"] == {}
     assert [r["value"] for r in out["confirm"]] == [["Helvetica"], ["Arial"]]
+
+
+def test_folded_rule_carries_the_fact_id_and_src_is_unchanged():
+    """ADR 0213：期刊线索用 `v2:<fact id>`；`src` 的值（带第二个冒号）不能被改，别处拿它当身份键。"""
+    out = _case("dpi-min-folds")
+    ((sid, src),) = out["sources"].items()
+    assert out["rules"]["min_raster_dpi"]["src"] == sid and sid == "v2:s1:journal"
+    assert out["rules"]["min_raster_dpi"]["fact_id"] == "a" and "fact_id" not in src
+    cat = {
+        "schema": journals.SCHEMA,
+        "catalog_rev": 1,
+        "publishers": {"p": {"label": "P"}},
+        "journals": {
+            "j": {"label": "J", "publisher": "p", "sources": out["sources"], "rules": out["rules"]}
+        },
+    }
+    assert journals.journal_sources("j", cat)["min_raster_dpi"]["fact_id"] == "a"
+    from tavotto.engine import contactsend
+
+    head = contactsend.clean_journal(
+        {
+            "type": "wrong",
+            "journal_id": "j",
+            "source_id": "v2:" + out["rules"]["min_raster_dpi"]["fact_id"],
+        },
+        has_attachments=False,
+    )
+    assert head["source_id"] == "v2:a"
+    # 对照：折叠出的 src 本身带第二个冒号，过不了线缆正则、会被丢掉（这就是不能发 src 的原因）
+    dropped = contactsend.clean_journal(
+        {"type": "wrong", "journal_id": "j", "source_id": sid}, has_attachments=False
+    )
+    assert "source_id" not in dropped
+
+
+def test_two_facts_sharing_one_source_keep_their_own_fact_ids():
+    """Codex #2331：同一来源 + origin 的两条事实（分辨率与线宽）共用一个来源条目；fact_id 挂规则上才不会互相覆盖。"""
+    bundle = json.loads(
+        json.dumps(next(c for c in VECTORS["cases"] if c["id"] == "dpi-min-folds")["bundle"])
+    )
+    dpi = bundle["facts"][0]
+    bundle["facts"].append(
+        {
+            **dpi,
+            "id": "line-fact",
+            "subject": "min_line_width",
+            "unit": "pt",
+            "value": 0.5,
+            "quote": "Quote line",
+            "mark": "Quote line",
+            "anchor": "#:~:text=Quote%20line",
+        }
+    )
+    out = fold_mod.fold(bundle)
+    assert set(out["rules"]) == {"min_raster_dpi", "min_line_width_pt"}
+    assert len(out["sources"]) == 1  # 两条规则共用一个来源条目
+    assert out["rules"]["min_raster_dpi"]["fact_id"] == "a"
+    assert out["rules"]["min_line_width_pt"]["fact_id"] == "line-fact"
+    cat = {
+        "schema": journals.SCHEMA,
+        "catalog_rev": 1,
+        "publishers": {"p": {"label": "P"}},
+        "journals": {
+            "j": {"label": "J", "publisher": "p", "sources": out["sources"], "rules": out["rules"]}
+        },
+    }
+    got = journals.journal_sources("j", cat)
+    assert (
+        got["min_raster_dpi"]["fact_id"] == "a"
+        and got["min_line_width_pt"]["fact_id"] == "line-fact"
+    )
+
+
+def test_preferred_font_list_is_listed_not_folded():
+    """维护者 2026-11-28：「最好用 X 或 Y」只是偏好——折进预检会把名单外的合规字体都报 `font-family-substituted`。"""
+    out = _case("font-family-preferred-is-listed-not-folded")
+    assert out["rules"] == {}
+    assert [(c["subject"], c["strength"]) for c in out["confirm"]] == [("font_family", "preferred")]
+    assert _case("font-family-recommended-folds")["rules"]["font_family.latin_accepted"]
+
+
+@pytest.mark.parametrize("stage", ["revision", "accepted"])
+def test_revision_and_accepted_fold_as_production(stage):
+    """ADR 0218 §三：accepted 并入 production（维护者 2026-11-28），revision 也进预检、归 production
+    （维护者 2026-11-30「进预检」）。v1 的阶段只是标签，规则照常折、照常判。"""
+    out = _case(f"stage-{stage}-folds-as-production")
+    rule = out["rules"]["min_raster_dpi"]
+    assert rule["stage"] == "production" and rule["value"] == 300 and out["confirm"] == []
+
+
+# ---- 带图类条件的分辨率下限（ADR 0227 §五；维护者 2026-11-30「就按建议」、2026-12-01「窄规矩」）----
+def _floors(name):
+    out = _case(name)
+    return {k: (v["value"], v["qualifier"]) for k, v in out["rules"].items()}
+
+
+def test_kind_conditioned_gte_folds_into_a_scalar_path_per_kind():
+    out = _case("kind-gte-folds-into-scalar-path-per-kind")
+    assert _floors("kind-gte-folds-into-scalar-path-per-kind") == {
+        "min_raster_dpi_line_art": (600, "min"),
+        "min_raster_dpi_photo": (300, "min"),
+        "min_raster_dpi_combination": (500, "min"),
+    }
+    assert out["confirm"] == [] and "min_raster_dpi" not in out["rules"]
+    # 语气原样带上（偏好档也折：新规则路径的语气由出处卡如实标，不改写成「必须」）
+    assert out["rules"]["min_raster_dpi_line_art"]["strength"] == "preferred"
+    assert out["rules"]["min_raster_dpi_line_art"]["quote"] == "Quote a"
+
+
+def test_kind_conditioned_interval_with_inclusive_lower_bound_counts_its_lower_bound():
+    """窄规矩：只在这三条路径上，下界是数、含下界的区间，下界算下限；引文逐字保留。"""
+    out = _case("kind-interval-with-inclusive-lower-folds-its-lower-bound")
+    assert out["rules"]["min_raster_dpi_line_art"]["value"] == 600
+    assert out["rules"]["min_raster_dpi_line_art"]["quote"] == "Quote a"
+    assert out["rules"]["min_raster_dpi_line_art"]["qualifier"] == "min"
+    same = _case("kind-same-floor-from-gte-and-interval-folds-once")
+    assert same["rules"]["min_raster_dpi_line_art"]["value"] == 600 and same["confirm"] == []
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "kind-interval-with-open-lower-does-not-fold",
+        "unconditional-interval-does-not-fold",
+    ],
+)
+def test_intervals_outside_the_narrow_rule_are_not_a_minimum(name):
+    """不含下界的开区间、以及**无条件**的区间（300–600）都不折，也和今天一样不进确认清单。"""
+    assert _case(name) == {
+        "rules": {},
+        "sources": {},
+        "confirm": [],
+    }
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "kind-eq-is-not-a-minimum",
+        "kind-with-image-origin-does-not-fold",
+        "kind-with-condition-text-does-not-fold",
+        "kind-outside-the-value-set-does-not-fold",
+        "kind-with-an-unlisted-extra-key-does-not-fold",
+        "kind-structured-condition-does-not-fold",
+    ],
+)
+def test_kind_conditioned_facts_outside_the_rule_never_fold(name):
+    out = _case(name)
+    assert out["rules"] == {} and out["sources"] == {} and out["confirm"]
+
+
+def test_kind_conflicting_floors_are_not_guessed_and_do_not_block_other_kinds():
+    out = _case("kind-conflicting-values-not-guessed")
+    assert [r["value"] for r in out["confirm"]] == [600, 1200]
+    assert list(out["rules"]) == ["min_raster_dpi_photo"]
+    mixed = _case("kind-conflict-between-gte-and-interval-lists-the-lower-bound")
+    # 区间的确认行只露下界、比较写成 gte（原文条件下它就是按下限算的），引文照旧逐字
+    assert [(r["relation"], r["value"]) for r in mixed["confirm"]] == [("gte", 600), ("gte", 1000)]
+    assert mixed["rules"] == {}
+
+
+def test_kind_floor_coexists_with_the_unconditional_floor_and_strength_gates_it():
+    both = _case("kind-unconditional-floor-and-kind-floor-coexist")
+    assert {k: v["value"] for k, v in both["rules"].items()} == {
+        "min_raster_dpi": 300,
+        "min_raster_dpi_line_art": 600,
+    }
+    gated = _case("kind-strength-gates-the-fold")
+    assert gated["rules"] == {} and [r["id"] for r in gated["confirm"]] == [
+        "b"
+    ]  # unspecified 只进确认
+
+
+def test_kind_floors_pass_the_v1_validator_and_reach_the_preflight_per_kind():
+    """折出的标量路径过目录校验、进覆盖（不带 min_raster_dpi），预检按图类判：
+    用户确认的按该类下限报 raster-dpi；只是自动识别的只多一条建议级提示。"""
+    from tavotto.engine import preflight, profiles
+
+    out = _case("kind-gte-folds-into-scalar-path-per-kind")
+    cat = {
+        "schema": journals.SCHEMA,
+        "catalog_rev": 1,
+        "publishers": {"p": {"label": "P"}},
+        "journals": {
+            "j": {"label": "J", "publisher": "p", "sources": out["sources"], "rules": out["rules"]}
+        },
+    }
+    journals.validate_catalog(cat)
+    override = journals.journal_override("j", cat)
+    assert override["min_raster_dpi_line_art"] == 600 and override["min_raster_dpi_photo"] == 300
+    assert "min_raster_dpi" not in override
+    profile = profiles.load("journal-base-v1", override)
+
+    def spec(kind):
+        panel = {
+            "id": "p1",
+            "name": "p1",
+            "kind": "raster",
+            "rect_mm": [0, 0, 80.0, 60.0],
+            "scale": 1.0,
+            "manifest": None,
+            "px_w": 1600,  # 80 mm 宽 ≈ 508 dpi
+            "missing": False,
+            "stale": False,
+            "render_error": None,
+            "unapplied_overrides": 0,
+            "hidden": False,
+        }
+        if kind is not None:
+            panel["raster_kind"] = kind
+        return {
+            "page": {"w_mm": 80.0, "h_mm": 60.0, "margin_mm": 0.0},
+            "panels": [panel],
+            "texts": [],
+            "objects": [
+                {"id": "p1", "type": "panel", "rect_mm": [0, 0, 80.0, 60.0], "hidden": False}
+            ],
+        }
+
+    def ids(kind):
+        return {i["id"]: i for i in preflight.run(spec(kind), profile)}
+
+    confirmed = ids({"status": "line_art", "basis": "user"})
+    assert confirmed["raster-dpi"]["severity"] == "warn"
+    assert confirmed["raster-dpi"]["detail"]["min_dpi"] == 600
+    guessed = ids({"status": "line_art", "basis": "auto"})
+    assert "raster-dpi" not in guessed
+    assert guessed["raster-dpi-kind-hint"]["severity"] == "suggestion"
+    assert "raster-dpi" not in ids(None) and "raster-dpi-kind-hint" not in ids(None)
+
+
+def test_submission_check_lists_the_new_paths_as_unmapped_rows_without_error():
+    """投稿核对的 v1 路径表这期不动：新路径照 `check: None` 的未映射行列出，不报错、不当成别的检查。"""
+    from tavotto.engine import submissioncheck
+
+    out = _case("kind-gte-folds-into-scalar-path-per-kind")
+    cat = {
+        "schema": journals.SCHEMA,
+        "catalog_rev": 1,
+        "publishers": {"p": {"label": "P"}},
+        "journals": {
+            "j": {"label": "J", "publisher": "p", "sources": out["sources"], "rules": out["rules"]}
+        },
+    }
+    rows = submissioncheck._v1_rows("j", cat)
+    kinds = [r for r in rows if r["origin"]["path"].startswith("min_raster_dpi_")]
+    assert len(kinds) == 3 and all(r["check"] is None for r in kinds)

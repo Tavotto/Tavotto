@@ -12,6 +12,12 @@ order: 250
 必守要点: 载荷只由 `buildExportRequest()` 构造；文件名规则严格同源对；产物核验的解读只有 `inspectionState()` 一处
 -->
 
+- **来源完整性**：`exportPayload` 与原图请求都传图表模型、`chart_source`、`figure_origin`、有序编辑与 profile；
+  `/2` 使用面板的完整显示框。`exportRouteStore` 的来源键包含项目、来源引用、图表状态与素材资格，
+  格式计划另含格式集合；EPS offer 只按来源事实取，勾选 EPS 不使已确认 offer 失效。不同项目或迟到响应不能串用。
+  导出预览的计算面板走相同图表参数，历史面板读取归档，不以同名磁盘图替代。看护 `exportRouteStore.test.ts`、
+  `exportRequest.test.ts` 与 `e2e/unified-export.spec.ts`（真实保存回执 → 生产界面 → 导出 HTTP → 实际文件）。
+
 ```text
 prepareExport(input)   请求成形 + 就地校验（**不发网络**，输入框每敲一个字都能调）
 validateExport(input)  真的开始之前能看出来的：重名 / 目录写不写得了
@@ -20,6 +26,9 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
 ```
 
 - **修改后的 .py（ADR 0171）**：格式行第六项 `PY`，不单开一行。可不可用只读 `offers.script`（`scriptAvailability`，缺 route 才看素材表），不可用时禁用、原因在 `title`；不记进导出默认值（每次多跑一遍脚本）。有修改没写进脚本时桌面版胶囊说条数（`resultScriptSkipped`），不开结果块；浏览器版的结果块在摘要行说、详情由 `ScriptSkipped` 列名字。
+- **画布对象 → 导出载荷里的名字与组（ADR 0208 §七之三）**：`lib/exportPayload.toExportObjects` 给对象加 `name`（有名字才发）、`group_path`（`groupTree.groupPathOf`，在组里才发）、
+  剪切蒙版项的 `group`；只有 SVG 读它们（嵌套 `<g>` / `id` / 蒙版挂在组上写一次），PDF / EPS / 位图不看。组名 `group_names`（与 `group_path` 同长，没名字的层是空串，一个名字都没有的文档不发）由 `toExportObjects` 按 `groupTree.groupNameMap(context)` 发：对象上的 `groupNames`（ADR 0191 修订、0208 前置 6.0）按全集读、z 序第一个非空名字，隐藏的成员也算。
+  看护 `lib/svgExportGroups.golden.test.ts`（写 `tests/golden/svg_export_groups.json`，后端 `tests/test_svg_export_groups.py` 读同一份）。
 - **载荷的构造只有 `lib/exportRequest.buildExportRequest()` 一处**。组件不许
   自己拼那个对象，也不许在第二个 API 上把同一批参数再抄一遍——那正是
   「预检按一套规矩、导出按另一套」的来源。
@@ -68,6 +77,8 @@ cancelCurrentExport()  取消（清临时文件；最终目录一个字节没动
   SVG，其余走素材库同一条 `panelSrc`。「没选」（`no_figure`，让用户点一张）与
   「没得选」（`no_figures`，项目里一张图都没有）是两句话。
 - **导出回执的详情只放用户要用的**（2026-11-06 用户）：文件名、尺寸、保存位置；核验只说失败，「已核验」「未核验」「已覆盖」不上界面。
+  成品字号（`checks.text_size`，ADR 0203）同样只说失败：失败时那一行用两个数说清（「成品里最小的文字是 4.9 pt，低于规范的 5 pt」），
+  解读只有 `artifactInspection.textSizeNote()` 一处；通过、没有规范（`not_applicable`）、公式轮廓量不全（`unknown`）都不画。
 - **产物核验的解读只有 `lib/artifactInspection.inspectionState()` 一处**（2026-09-21，统一实施包 U08，
   ADR 0068）：回执 `outputs[].manifest` 是服务端重新打开封口文件量出的逐项四值
   （`verified / failed / unknown / not_applicable`）。回执里只有 `failed` 上界面，红着列「核验未通过：…」
@@ -212,3 +223,7 @@ refusal，不能在常驻导出对话框的 React render 中抛出并弄坏文�
 同 stem PDF 可让仍存在的 PNG 不出现在素材清单；合法且匹配的 PNG guard 可进入既有导出
 预检，由后端校验文件/策略/字节，不能把清单去重当成原件丢失。无 guard 的旧路径不放宽。
 清单缺席时保留文档像素网格、derived 密度与未知透明度，不冒充新读到的磁盘元数据。
+
+预检来源由 `validationStore.prepareValidationSources` 只读取证：历史 Figure 核完整引用与原序编辑，
+图表只认当前完整请求的成功渲染。`preflight` 与原图检查消费同一份 `PanelSourceEvidence`；
+报告冻结前等待取证，并核对项目、文档安装代次和正文引用，旧查询不授予新文档来源资格。

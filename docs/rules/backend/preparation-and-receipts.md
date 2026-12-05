@@ -38,7 +38,7 @@ order: 320
   脚本解析后自己 `parser.error` 报找不到数据，被认成「需要参数」引去填参数（#1899）；stat / getsize / listdir 落空
   直接到终局的写法认领不到，能救回却到不了指认（#1909）——用例都只覆盖了其中一种写法。2026-11-16 一份用户反馈：只定义了画图函数的
   库模块被直接打开运行，跑完笼统说「没出图」并推荐 AI 修复——用例只放会画图的脚本，没有一条把「本来就不是入口的文件」放进打开并运行；
-  修复初版又在运行意图被授权边界撤销后让库模块卡盖住安装确认卡，评审报 P1（#1940）。看护：只靠人记。
+  修复初版又在运行意图被授权边界撤销后让库模块卡盖住安装确认卡，评审报 P1（#1940）。2026-12-03 一份用户反馈：把整张数据表内嵌进脚本（几十 MB）也是常见写法；读依赖声明的字节上限限的是整份脚本，超过就判「声明读不了」、拿掉运行动作，用户没有下一步，环境其实齐全（#2559）——上限的主语是被解析的那部分（这里是注释行），用例放一份超上限的合法脚本，走到准备会话断言仍可运行。看护：只靠人记。
 - **只定义了画图函数的库模块是不阻塞的提示，不是拦截（ADR 0188，TVD-Y5JF）**：`libmodule.is_library` 与产品挑入口共用
   `discover.entry_candidates_of` / `_toplevel_reaches_plot`，判不出就不说；`requirements_of` 多一条 `library_module`（`blocking: false`），
   phase / `derive` / 动作都不动，没出图的终局 `remedy` 为空。反查往项目外只读源码，以仓库标记为界、不到主目录与盘符根，只经
@@ -280,6 +280,10 @@ input 协议，前端也没有 readiness 计算器。端点 `POST /api/engine/pr
 - **依赖准备并入同一个会话（T06）**：phase `preparing_environment` 由依赖作业事实派生；装好后同一会话按新环境重新检查（只重算差额，
   报告多 `dependency_delta`），失败 / 取消保留原代并重新给新的授权动作；脚本跑到一半才发现缺包 = 新的一次尝试
   （outcome `needs_dependencies`，`rerun_required`），不叫"从异常点继续"。认领与失效检查在会话锁内。
+  **缺包待办按此刻的环境核对**：`recheck`（`check(force=True)`，修复会话的应用验证也走它）遇到「运行时缺包、等补齐」时先作废该解释器的
+  环境事实再规划，缺的顶级模块已有提供者（`prepsession._module_provided`，与依赖计划同一份 `depplan` 事实，不 import）且失败那一刻还没有
+  （`provided_at_failure`，收尾时只读已缓存的事实、不起解释器）→ 换新修订（失效理由 `missing_dependency_satisfied`，对运行意图算外部变化）、`run` 回来；还缺 / 量不出 /
+  失败时就装着（导入不了）→ 维持原样、不白跑。包是谁装的不问（修复助手原地装、用户在终端装）。看护 `tests/test_fix_application_verification.py`。
 - **SSE**：`preparation.session`（`pj` / `session_id` / `target` / `config_revision`）只是「重新读报告」的提示，不带 phase 与序号。
 - 看护：`tests/test_preparation_session.py`（假 pool：合同、并发认领、修订、失效、取消所有权、回收、项目绑定）、
   `tests/test_preparation_session_dependencies.py`（T06：授权 / 认领 / 差额 / 真安装到首图）、

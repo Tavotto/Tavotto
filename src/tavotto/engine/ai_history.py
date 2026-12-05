@@ -397,6 +397,9 @@ _ADDED_COLUMNS = {
     "rev": "INTEGER",
     # 用户附了几张参考图（ADR 0175）：只存张数，图片本身不进库。老行 / 没附图的行为 NULL
     "attachment_count": "INTEGER",
+    # 修改方案卡的脚本修改（ADR 0206 PR 6）：Agent 只在候选里改、没写用户脚本的会话。库里照记（审计），
+    # 但历史列表与对账接口（`list_sessions` / `changes_since`）不列它——它不是用户对话里的一轮。老行 NULL = 否
+    "plan_only": "INTEGER",
 }
 
 
@@ -565,6 +568,8 @@ def record_start(sess: dict, db_path: Path | None = None) -> tuple[bool, str]:
                 now_ms if owner_token is not None else None,
             ),
         )
+        if sess.get("plan_only"):
+            con.execute("UPDATE sessions SET plan_only=1 WHERE id=?", (sess["id"],))
         if sess.get("attachment_count"):
             con.execute(
                 "UPDATE sessions SET attachment_count=? WHERE id=?",
@@ -640,6 +645,227 @@ def update_status(sid: str, status: str, db_path: Path | None = None) -> None:
     with _immediate(db_path) as con:
         if con.execute("UPDATE sessions SET status=? WHERE id=?", (status, sid)).rowcount:
             _stamp(con, sid)
+
+
+#: 补回旧历史（`merge_legacy`）只合并这两张表：会话是用户的历史；`ai_requests` 是「这条请求执行过」的幂等账本，
+#: 漏了它，旧请求在新库里查不到、可能被再执行一次。草稿 / 待确认是短命状态（30 天就清），补回来反而会把用户
+#: 在新库里清掉的草稿救活，所以不碰；`ai_rev_counter` 用新库自己的。
+LEGACY_MERGE_TABLES = ("sessions", "ai_requests")
+
+
+def merge_legacy(snapshot: Path, db_path: Path, deadline: float, project: str | None = None) -> int:
+    """把旧库快照 `snapshot`（调用方用备份接口取的一致副本，**不是**旧库本身）里新库没有的行按主键补进 `db_path`。
+
+    - 只补缺（`INSERT OR IGNORE`），按两边列的交集插：旧库可能是老 schema，少的列走新库默认值；
+    - 补进来的会话**重新取版本号**（`ai_rev_counter` 自增），否则 `changes?since=` 的客户端水位已经越过旧 rev、永远看不到它们；
+    - 补进来的未结束行（`OPEN_SESSION_SQL`）当场收尾成 interrupted / 补 `ended_ms`：属主是旧安装的进程，早就不在了；
+    - 整个合并一个 `BEGIN IMMEDIATE` 事务，中途到点（进度回调）或出错就整体回滚，下次再来——不会留下半合并的库。
+    到点抛 `TimeoutError`；回补进来的会话数。
+    """
+    con = _connect(db_path)
+    con.isolation_level = None
+    try:
+        con.execute("ATTACH DATABASE ? AS legacy", (str(snapshot),))  # ATTACH 不能在事务里
+        con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
+        try:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                imported = _merge_legacy_tables(con, project)
+            except BaseException:
+                con.execute("ROLLBACK")
+                raise
+            con.execute("COMMIT")
+        except sqlite3.OperationalError as e:
+            if time.monotonic() > deadline:
+                raise TimeoutError("legacy history merge ran out of time") from e
+            raise
+        finally:
+            con.set_progress_handler(None, 0)
+        return imported
+    finally:
+        with contextlib.suppress(sqlite3.Error):
+            con.execute("DETACH DATABASE legacy")
+        con.close()
+
+
+def _merge_legacy_tables(con: sqlite3.Connection, project: str | None = None) -> int:
+    legacy = {r[0] for r in con.execute("SELECT name FROM legacy.sqlite_master WHERE type='table'")}
+
+    def shared_cols(table: str, skip: tuple[str, ...] = ()) -> str:
+        mine = [r[1] for r in con.execute(f"PRAGMA main.table_info({table})")]
+        theirs = {r[1] for r in con.execute(f"PRAGMA legacy.table_info({table})")}
+        return ", ".join(f'"{c}"' for c in mine if c in theirs and c not in skip)
+
+    imported = 0
+    if "sessions" in legacy:
+        # 本机仅记已处理的旧会话 ID；和插入同事务，重试时不能把用户删掉的会话从任一旧包补回来。
+        con.execute(
+            "CREATE TABLE IF NOT EXISTS main.msix_history_seen (id TEXT PRIMARY KEY NOT NULL)"
+        )
+        missing = "id NOT IN (SELECT id FROM main.sessions)"
+        if project is None:  # 只有后台重试跳过已处理的会话；手动确认允许找回本项目里删过的会话
+            missing += " AND id NOT IN (SELECT id FROM main.msix_history_seen)"
+        cols = shared_cols("sessions", skip=("rev",))
+        # `project` 给了就只补这个项目（手动找回）；None = 整库（后台待补合并）
+        only = " AND project = ?" if project is not None else ""
+        args = (project,) if project is not None else ()
+        new_ids = [
+            r[0]
+            for r in con.execute(
+                f"SELECT id FROM legacy.sessions WHERE {missing}{only} ORDER BY started_ms",
+                args,
+            )
+        ]
+        con.execute(
+            f"INSERT OR IGNORE INTO main.sessions ({cols}) SELECT {cols} FROM legacy.sessions "
+            f"WHERE {missing}{only}",
+            args,
+        )
+        con.execute(
+            "INSERT OR IGNORE INTO main.msix_history_seen (id) SELECT id FROM legacy.sessions"
+            + (" WHERE project = ?" if project is not None else ""),
+            args,
+        )
+        for sid in new_ids:
+            con.execute(
+                f"UPDATE main.sessions SET status = CASE WHEN status = 'running' THEN 'interrupted' ELSE status END, "
+                f"ended_ms = COALESCE(ended_ms, started_ms) WHERE id = ? AND {OPEN_SESSION_SQL}",
+                (sid,),
+            )
+            _stamp(con, sid)
+        imported = len(new_ids)
+    if "ai_requests" in legacy:
+        cols = shared_cols("ai_requests")
+        con.execute(
+            f"INSERT OR IGNORE INTO main.ai_requests ({cols}) SELECT {cols} FROM legacy.ai_requests"
+            + (" WHERE project = ?" if project is not None else ""),
+            (project,) if project is not None else (),
+        )
+    return imported
+
+
+def _ro_uri(path: Path) -> str:
+    return f"{path.resolve().as_uri()}?mode=ro"
+
+
+def count_legacy_gap(legacy: Path, db_path: Path | None, deadline: float) -> dict[str, int]:
+    """旧库 `legacy` 有多少会话 / 请求账本，其中多少在 `db_path`（None = 新库还没建）里没有。两边都只读打开，不写、不建文件。
+
+    「没有」按主键数（会话 id；账本 project + client_request_id）。到点抛 `TimeoutError`。
+    """
+    con = sqlite3.connect(_ro_uri(legacy), uri=True, timeout=1.0)
+    try:
+        con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
+        try:
+            if db_path is not None:
+                con.execute("ATTACH DATABASE ? AS cur", (_ro_uri(db_path),))
+            theirs = {
+                r[0] for r in con.execute("SELECT name FROM main.sqlite_master WHERE type='table'")
+            }
+            mine = (
+                {r[0] for r in con.execute("SELECT name FROM cur.sqlite_master WHERE type='table'")}
+                if db_path is not None
+                else set()
+            )
+            out = {
+                "legacy_sessions": 0,
+                "missing_sessions": 0,
+                "legacy_requests": 0,
+                "missing_requests": 0,
+            }
+            if "sessions" in theirs:
+                out["legacy_sessions"] = con.execute(
+                    "SELECT COUNT(*) FROM main.sessions"
+                ).fetchone()[0]
+                out["missing_sessions"] = (
+                    con.execute(
+                        "SELECT COUNT(*) FROM main.sessions WHERE id NOT IN (SELECT id FROM cur.sessions)"
+                    ).fetchone()[0]
+                    if "sessions" in mine
+                    else out["legacy_sessions"]
+                )
+            if "ai_requests" in theirs:
+                out["legacy_requests"] = con.execute(
+                    "SELECT COUNT(*) FROM main.ai_requests"
+                ).fetchone()[0]
+                out["missing_requests"] = (
+                    con.execute(
+                        "SELECT COUNT(*) FROM main.ai_requests AS o WHERE NOT EXISTS (SELECT 1 FROM cur.ai_requests AS n "
+                        "WHERE n.project = o.project AND n.client_request_id = o.client_request_id)"
+                    ).fetchone()[0]
+                    if "ai_requests" in mine
+                    else out["legacy_requests"]
+                )
+            return out
+        except sqlite3.OperationalError as e:
+            if time.monotonic() > deadline:
+                raise TimeoutError("legacy history count ran out of time") from e
+            raise
+    finally:
+        con.close()
+
+
+LEGACY_REL = "cache/ai_history.sqlite3"
+
+
+def legacy_missing_count(project: str, db_path: Path | None = None, budget_s: float = 2.0) -> int:
+    """这个项目在旧安装位置（MSIX 包私有区）有、真实库里没有的会话条数——所有旧包取并集，和「找回」能补回的一致。
+
+    给任务历史底部那一行（#2282 补救 B）。只读两边；到点、坏库、没有旧库都回 0：数不出来就不出那一行，不报错。
+    """
+    paths = msixmigrate.legacy_sqlite_paths(LEGACY_REL)
+    if not paths:
+        return 0
+    target = db_path or DB_PATH
+    deadline = time.monotonic() + budget_s
+    have: set[str] = set()
+    if target.is_file():
+        try:
+            con = sqlite3.connect(_ro_uri(target), uri=True, timeout=1.0)
+            try:
+                have = {
+                    r[0]
+                    for r in con.execute("SELECT id FROM sessions WHERE project = ?", (project,))
+                }
+            finally:
+                con.close()
+        except sqlite3.Error:
+            return 0
+    missing: set[str] = set()
+    for legacy in paths:
+        if time.monotonic() > deadline:
+            break
+        try:
+            con = sqlite3.connect(_ro_uri(legacy), uri=True, timeout=1.0)
+            try:
+                con.set_progress_handler(lambda: 1 if time.monotonic() > deadline else 0, 1000)
+                missing |= {
+                    r[0]
+                    for r in con.execute("SELECT id FROM sessions WHERE project = ?", (project,))
+                } - have
+            finally:
+                con.close()
+        except (sqlite3.Error, OSError):
+            continue
+    return len(missing)
+
+
+def restore_legacy(project: str) -> str:
+    """把旧安装位置里**这个项目**的历史补回真实库（用户在任务历史里点「找回」）。见 `msixmigrate.restore_legacy`。"""
+    return msixmigrate.restore_legacy(LEGACY_REL, project)
+
+
+# 登记给 MSIX 迁移的「待补旧历史」合并（它不能反过来 import 本模块：会成环）。经 lambda 在调用时取全局名，测试 monkeypatch 才生效。
+msixmigrate.register_sqlite_merger(
+    "cache/ai_history.sqlite3",
+    lambda snapshot, target, deadline, project=None: merge_legacy(
+        snapshot, target, deadline, project
+    ),
+)
+msixmigrate.register_sqlite_gap_counter(
+    "cache/ai_history.sqlite3",
+    lambda legacy, target, deadline: count_legacy_gap(legacy, target, deadline),
+)
 
 
 def mark_interrupted_running(db_path: Path | None = None) -> int:
@@ -888,6 +1114,13 @@ def _row_to_dict(row: sqlite3.Row) -> dict:
     return d
 
 
+#: 不在「AI 历史」列表与变更流里显示的任务类型（维护者定：1.0 不显示「让 AI 整理数据」的记录；它有自己的会话轮询）。
+#: ↔ `ai_data_prepare.TASK_TYPE`（本模块在它之下、不 import 它；`tests/test_ai_data_prepare_figure.py` 看护两者相等）。
+#: 行照常写进库（任务账、诊断），只是列表与变更流里不返回。
+HIDDEN_TASK_TYPES = ("data_prepare",)
+_HIDDEN_SQL = "COALESCE(task_type, '') NOT IN (" + ",".join("?" for _ in HIDDEN_TASK_TYPES) + ")"
+
+
 def list_sessions(
     project: str,
     query: str = "",
@@ -898,8 +1131,9 @@ def list_sessions(
     db_path: Path | None = None,
 ) -> dict:
     """分页 + 搜索（prompt/target 子串）+ 状态筛选。返回 {total, sessions}。"""
-    where = ["project = ?"]
-    args: list = [project]
+    where = ["project = ?", "COALESCE(plan_only, 0) = 0"]  # 修改方案的候选会话不是对话里的一轮
+    where.append(_HIDDEN_SQL)
+    args: list = [project, *HIDDEN_TASK_TYPES]
     if query:
         where.append("(prompt LIKE ? OR target LIKE ?)")
         args += [f"%{query}%", f"%{query}%"]
@@ -1023,8 +1257,8 @@ def changes_since(
         top = con.execute("SELECT rev FROM ai_rev_counter WHERE id = 1").fetchone()[0]
         rows = con.execute(
             f"SELECT {_CHANGE_COLUMNS} FROM sessions WHERE project=? AND rev > ? AND rev <= ? "
-            "ORDER BY rev LIMIT ?",
-            (project, since, top, limit + 1),
+            f"AND COALESCE(plan_only, 0) = 0 AND {_HIDDEN_SQL} ORDER BY rev LIMIT ?",
+            (project, since, top, *HIDDEN_TASK_TYPES, limit + 1),
         ).fetchall()
     more = len(rows) > limit
     rows = rows[:limit]

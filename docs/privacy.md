@@ -190,6 +190,17 @@ names, private index URLs and package-manager logs are not telemetry properties.
 The installed desktop rendering runtime is bundled; describing package downloads
 does not mean that every desktop startup downloads that runtime.
 
+When you install missing R packages from a "Run with R" card, or approve the card in which the AI fix asks to install R packages, R itself downloads them from a CRAN mirror: the Tsinghua University mirror in mainland China, cloud.r-project.org elsewhere. The mirror receives the package names and ordinary request metadata; no project content is sent. Packages go into your own R package library, never the system library.
+
+When "Fix it with your AI" finds that a Windows system component is missing (the
+Microsoft Visual C++ runtime), it can download Microsoft's official installer, but
+only from a fixed address built into Tavotto and only after you approve a card that
+names the component and its source. The request carries no project content; the
+installer's digital signature is checked before it is started, and the operating
+system, not Tavotto, asks you to authorize it. On macOS it opens the system's own
+Command Line Tools installer, and for other components it only shows you the
+official link or command to run yourself.
+
 ## Optional AI assistant
 
 The optional assistant is invoked only by the user, and only with an AI the user
@@ -197,7 +208,18 @@ has connected in the "Connect an AI" dialog. Tavotto never relays these
 requests through its own servers; the request goes from the user's machine to the
 AI the user chose, in one of two ways:
 
-* **Subscription sign-in (ChatGPT or Claude).** Tavotto passes the request to the
+* **Continue with ChatGPT (Sign in with ChatGPT).** The user signs in once in their
+  browser with OpenAI; Tavotto keeps the resulting tokens in its own data folder
+  (`siwc/`, readable by your user only where the platform supports it — never in
+  logs, usage statistics or diagnostics bundles, and never readable by the AI
+  assistant's own file tools) and sends requests directly to OpenAI's API
+  (`api.openai.com`) under the user's ChatGPT plan, without storing them on OpenAI's
+  side (`store: false`). Signing out revokes Tavotto's access with OpenAI. This
+  connection is used wherever an API-key connection would be (editing figures, AI
+  repair, reading data tables for data-to-figure), so when it is the only AI you have
+  connected, those features send their requests to ChatGPT; if you also have API-key
+  connections, they are tried first. Usage counts against your ChatGPT plan.
+* **Subscription sign-in through a command-line tool (Codex or Claude).** Tavotto passes the request to the
   Codex or Claude command-line tool installed on the user's machine, which talks to
   its own service under its own account and privacy terms.
 * **API key or account sign-in (DeepSeek, Kimi, Zhipu GLM, MiniMax, Alibaba Bailian,
@@ -219,6 +241,15 @@ deleted within an hour), are never added to your project, to usage statistics or
 diagnostics bundle, and go only to the AI you connected.
 When the project is checked against a journal, the request also carries that journal's
 name and figure requirements (font sizes, fonts, line width, figure widths, resolution).
+If you agree (Tavotto shows the exact text and asks again whenever that text changes), AI repair can look up
+an error on a few fixed public websites (PyPI, GitHub issues of the package's own repository, conda-forge
+and docs.python.org). Only the package name and one line of the error (exception type and message, with
+paths, user names, host names, e-mail addresses and secrets removed, at most 200 characters, written by
+Tavotto rather than by the AI) are sent, directly from your computer to those sites without credentials;
+answers are cached in Tavotto's data folder for an hour.
+If you also allow it (Tavotto asks once per repair session), the AI may use the web search built into
+the model you connected (currently only OpenAI's official API). The search queries are written by the AI
+and go to that model provider; Tavotto keeps only how many searches were made, not the queries.
 When AI repair meets a kind of failure it has fixed before on this computer, the request also
 carries up to three of those earlier fixes from *Remember what fixed it* (see below): the run
 arguments, the data path a file was pointed at, the environment variables a launcher set, or the
@@ -302,6 +333,8 @@ explicitly opts in**, either in the one-time first-run prompt or under
   it sends nothing. Since consent version 4 the list of tools includes the journal-list tool
   (`tavotto_list_journals`): only the fact that an AI agent looked up the journal list is counted — never the
   search text, which journal, or any result.
+* **AI repair record (consent version 5).** If you use AI repair, one repair record is also sent: what kind of problem it was, which repair tools were used and whether each succeeded and its error code, which approach fixed it, how many steps, and which AI provider was connected; if the problem was in a well-known public package, its name and version are included too. Never file names, paths, scripts, error text, or anything you or the AI wrote.
+* **Data-to-figure result record (consent version 6).** Data-to-figure results: file type and size bands, the kind of figure, whether it was drawn, and a reason code; never file names, column names or data values.
 * **Consent version 2 (2026-09-02).** Adding those events widened the scope, so the
   consent version was raised: consent given for version 1 stopped being sufficient
   at that moment, no event is transmitted until the user is asked again, and the
@@ -316,6 +349,12 @@ explicitly opts in**, either in the one-time first-run prompt or under
   built-in journal list (the tool name only, in the MCP tool-call event above). Consent given for
   version 3 stopped being sufficient at that moment: no event is transmitted until the user is asked again,
   the existing identifier is kept, and anyone who had declined is not asked again.
+* **Consent version 5 (2026-12-02).** One item was added: the AI repair record above (the `ai_fix_session` event).
+  Consent given for version 4 stopped being sufficient at that moment: no event is transmitted until the user is
+  asked again, the existing identifier is kept, and anyone who had declined is not asked again.
+* **Consent version 6 (2026-12-04).** One item was added: the data-to-figure result record above (the `data_figure_result` event).
+  Consent given for version 5 stopped being sufficient at that moment: no event is transmitted until the user is
+  asked again, the existing identifier is kept, and anyone who had declined is not asked again.
 * **How to turn it off.** The toggle under *Settings → Privacy, diagnostics &
   About* takes effect immediately; already-queued events are dropped. Setting
   `TAVOTTO_NO_TELEMETRY=1` disables transmission entirely regardless of the saved
@@ -415,7 +454,7 @@ Offering the option uploads nothing; sending does:
   the bundle itself is sent.
 * **You see what you send.** The dialog lists the kinds of content in the bundle, each
   file with its size, and lets you save the exact file that would be uploaded and read
-  it first. Figures, project files and data files are not part of the bundle.
+  it first. Figures and project files are not part of the bundle; a data file is attached only if you tick *data file* (see "Five extras" below).
 * **What the sent bundle contains (more than the export).** So that maintainers can
   diagnose in depth, the *sent* bundle (not the exported one, which is unchanged) adds
   a set of extra files (`detail-…` / `optional-…`): error messages with full stack traces (engine, render process,
@@ -445,7 +484,7 @@ Offering the option uploads nothing; sending does:
   figures are **not** removed from these files. Your home directory is written as `~`,
   your system user name as `<user>`, and credentials, cookies, nonces, API keys,
   tokens and proxy passwords are removed from every one of them.
-* **Three extras, off by default and never remembered.** The dialog has three
+* **Five extras, off by default and never remembered.** The dialog has three
   checkboxes that start unticked every time it opens: *script source* (the scripts
   registered in the open project, the scripts of recent test runs and of recent "generate editable
   version" conversions — including R and MATLAB scripts — and the unadopted candidate script such
@@ -459,11 +498,27 @@ Offering the option uploads nothing; sending does:
   paths of files that were open and **cannot be redacted** — they are attached as they
   are, whole files only, newest first, within a size share) and *contents of corrupted session copies* (otherwise only their
   names and sizes). Changing a checkbox rebuilds the bundle.
+  Two more checkboxes exist **only when the dialog is opened from the data page's *Report a plotting problem*
+  button for a particular table** (and only while the data-to-figure feedback setting `ai.data_figure.feedback`,
+  off by default, is on); a dialog opened from Settings, the feedback card, *Contact the maker* or anywhere else
+  does not have them. They also start unticked every time, are never remembered and are **not** covered by *select
+  all*: *conversation with the AI and preparation script* (the conversation held with the AI while it prepared that
+  table — your words, the AI's words, the steps and the outcome — and the preparation script as written; your home
+  folder, user name and secrets are removed, but **this is best effort and does not guarantee that cell values or
+  things you wrote are removed**; offered only while that conversation is still in memory, and always deleted after
+  30 days like the rest of the report) and *data file* (the data file of **that one table only**, never of the other
+  tables the app remembers: attached **byte for byte, with nothing redacted or removed**, as a whole file, never cut
+  in half; for a merged plot, every table that took part; for a table the AI prepared, the original source file you
+  chose, not the prepared table). It is offered only if the file is a plain file inside the project folder that has
+  not been changed since it was read and is **at most 32 MB in total** — otherwise the checkbox is greyed out and says
+  so. Inside the bundle it is named `table-1`, `table-2`, … with a neutral extension, and the bundle does not record
+  the original file name, path or sheet name. Tavotto only reads the file: it is never modified, moved or copied
+  into your project, and the data file is not part of anonymous usage statistics and is never sent to an AI service.
 * **A limit of automatic redaction.** Passwords or tokens that appear in logs without anything
   that marks them as secrets cannot be recognised automatically. Before sending you can
   expand the dialog to see the list of files, or save the exact bundle to your computer and read it.
 * **Size limit.** The upload limit is 64 MiB (it was 10 MiB before 2026-10-13). When the bundle is larger, content is
-  cut in a fixed order — the three extras first, then the default categories from the
+  cut in a fixed order — the extras first (a data file is dropped as a whole, never cut to half), then the default categories from the
   last — and the dialog and the bundle's manifest say what was cut. The core files are
   never cut; if they alone are too large the bundle is not uploaded and you can save it.
 * **What is transmitted.** The bundle itself, plus: the problem type you choose,
@@ -520,9 +575,15 @@ Offering the option uploads nothing; sending does:
   and then deletes it; the retention period is a server setting and this document
   is updated if it changes. Reports are not publicly readable; only maintainers
   with administrative access to the service can read or download them.
+  **The one exception is a data file you chose to attach** (the *data file* checkbox
+  above): the maintainers keep a separate private copy of it long term, only to
+  reproduce the problem and for internal testing. It is never made public and never
+  sent to any AI service; everything else in the report is still deleted after 30 days.
 * **Deletion.** Reports are deleted automatically after 30 days. To have a report
   removed earlier, open an issue on the public issue tracker quoting the report ID
-  (without attaching anything else) and a maintainer will delete it.
+  (without attaching anything else) and a maintainer will delete it. To have a data
+  file you attached deleted, quote the same report ID in the same way: the maintainers
+  will delete the private copy together with the report.
 * **Failure.** If you are offline, the service is unavailable or the bundle is
   larger than the limit (64 MiB by default), nothing is cut down or retried behind
   your back: you can export the bundle and keep or send it yourself.
@@ -575,6 +636,32 @@ cancelled, closed or failed send is never resumed on its own.
   copy in a sandboxed frame that cannot run scripts or connect anywhere, and its
   images are read from disk. Clicking a link in a reply opens it in your default
   browser, as any link would.
+* **Journal tips.** The *Looks wrong* link on a journal source card and the
+  *Not listed?* link in the journal picker open this same window and send a
+  journal tip. Besides the usual letter contents above, a tip carries only
+  catalog data and what you typed: the journal's catalog ID and name, the rule
+  and its catalog value that the card shows, the source ID, the catalog
+  revision numbers, the text in the picker's search box (at most 120
+  characters) when the journal was not found, and the source link you pasted
+  (`https://` only). Nothing from your project is added. You cannot enter values:
+  the maintainers look the source up themselves and a tip never edits the
+  catalog on its own. Attachments you add (a PDF or screenshot of the
+  journal's instructions) are used only to check the source, are not
+  published or passed on, and are deleted 90 days after the tip is closed;
+  the letter itself and its structured fields are kept like any other letter
+  (365 days). A tip is not linked to the device token the journal catalog uses
+  (replies come back through the letter's own reply token), so the catalog's
+  read records and your tips cannot be joined. The links do not appear with
+  `TAVOTTO_NO_CONTACT=1` or `TAVOTTO_NO_JOURNAL_SYNC=1`.
+* **Crediting a tip.** On a wrong-entry or missing-journal tip you can tick
+  *Credit my name on the cited entry* (unticked by default; not offered for editor
+  wording, and agents cannot set it). If you do, the name you typed (1–32
+  characters) is sent with the tip and, once the maintainers accept the tip and
+  confirm the credit, is shown as *Thanks to <name> for the correction* on the source card of the
+  entry it changed — **visible to every Tavotto user**. Leave it unticked and
+  no name is sent or shown. To have a credit removed, reply to the letter or
+  send a new one through *Contact the maker*; it disappears from the next
+  catalog release.
 * **No email program is involved.** The app never opens your mail program and
   contains no mail links; if sending fails it only offers *Copy content* and
   *Copy address* (`feedback@tavotto.com`) so you can decide how to send it.
@@ -590,7 +677,10 @@ cancelled, closed or failed send is never resumed on its own.
 looking at into a link that other people can open in a browser and comment on,
 without installing Tavotto or signing in. It uploads **only when you press
 *Create link* or *Update this link***; opening the window uploads nothing, and a
-cancelled or failed upload is never resumed on its own.
+cancelled or failed upload is never resumed on its own. An agent in the Tavotto
+plugin (Codex, Claude Code…) can also start the same upload, but only after it has
+asked you and you have said yes; without your approval it only shows a preview and
+sends nothing.
 
 * **What is uploaded.** A rendered picture of the current figure or layout (PNG,
   at most 3000 px on the long side), a list of the elements on that picture —
@@ -611,7 +701,7 @@ cancelled or failed upload is never resumed on its own.
   may keep working for up to about 10 minutes.
 * **Where it is stored.** A service operated by the Tavotto maintainers on
   Tencent Cloud CloudBase (mainland China), reached at `review.tavotto.cn`. No
-  other host is contacted for this feature.
+  other host is contacted for this feature (with Pro, see *Pro daily limit* below).
 * **How long it is kept.** 30 days after the last update. *Stop sharing* deletes
   the pictures, comments and verdicts at once; expired links are deleted the same
   way.
@@ -619,6 +709,14 @@ cancelled or failed upload is never resumed on its own.
   day; updating an existing link is not limited) the app creates a random device key on first
   use and signs its requests with it. The key identifies this installation only,
   is not linked to usage statistics and is not used for anything else.
+* **Pro daily limit.** With Pro activated (and within its online-services period),
+  Tavotto sends this anonymous review device key to the license service about once
+  a day, to obtain Pro's review allowance (20 new links per day). The key contains
+  no name, email address, figure or review content. The license service returns a
+  short-lived pass that is sent with new links, new versions and the remaining-links
+  query; the review service sees only a one-way hash of the license, never the
+  license number or your email address. Without Pro nothing is sent to the license
+  service and the free limit applies.
 * **What stays on your computer.** The link's number, a secret management token,
   thumbnails of the versions you shared and a copy of the comments, in the app's
   data folder (readable by your user only, where the platform supports it), so
@@ -627,6 +725,103 @@ cancelled or failed upload is never resumed on its own.
   every minute while the *Review* tab is open; with no such link it makes no
   request at all.
 * **Turning it off.** `TAVOTTO_NO_REVIEW_SHARE=1` removes the feature and all of
+  its network requests (the plugin passes this switch on to its agent tool).
+
+## Handing review comments to the Agent
+
+*Hand to Agent* (the *Review* tab, shown when the figure or layout has unresolved comments)
+asks the AI connection **you** selected to draft a change plan from those comments.
+It sends nothing until you press it, and what it produces is only a plan: your
+figure changes when you press *Apply*.
+
+* **What is sent.** To the AI connection you chose (the same kind of connection as
+  in *Optional AI assistant* above, so it follows that connection's terms): the
+  text of the unresolved comments and where each one points, and a table of the
+  elements of this figure — each element's label, its editable properties with
+  their current values, and its position on the picture. **Reviewers' display
+  names are not sent.** Scripts, data, project files, file paths and computer
+  details are not sent either. For a layout, each figure is handled separately:
+  only the comments on that figure (and comments on the whole page) and that
+  figure's table of elements are sent.
+* **Notes on the revised figure (Premium).** *Redo with notes* sends the notes you
+  wrote on the "After" picture (their text and the element or area each one
+  points at), the table of elements as they look after the previous version, and
+  a short list of what the previous version changed, to the same AI connection.
+  The notes themselves are never uploaded to the review service.
+* **Suggestions in the figure assistant.** When you ask the assistant for suggestions
+  and then say "do what you suggested", the previous assistant answer and your
+  previous message in that figure's conversation (together at most 2,000
+  characters) are sent to the AI connection you chose, so the follow-up can be
+  understood; nothing earlier is sent.
+* **Comments that need a script change (only when you press the button).** If a
+  comment can only be done by editing the script, the plan card offers *Edit the
+  script for the rest*. Only when you press it, the text of those comments (still
+  without the reviewers' names) goes to the AI connection **you** selected, together
+  with the script of this figure, the same as asking the assistant to edit the
+  script; the comments are given to it as material to work from, not as
+  instructions. The result is a script plan you review before it changes anything.
+  Nothing is sent automatically.
+* **What stays on your computer.** The plan, the before/after pictures and your
+  edits to it. When you apply a plan, the app automatically marks the matching
+  comments as resolved and syncs that to the review service (undoing the plan
+  syncs the reversal); only the comment IDs and their resolved state are sent.
+  The drafted reply stays on your computer and is composed in the app without
+  calling any model; it is sent only when you press *Send* on it. *Update same
+  link* (the existing review upload, described above) uploads a new version only
+  when you press it.
+* **Turning it off.** Not connecting an AI is enough; there is no other network
+  request for this feature.
+
+## Change plans in the assistant
+
+When you send an instruction in the assistant for a single figure, the app first asks
+the AI connection **you** selected for a *change plan* (a card you can compare and
+apply) instead of editing the script right away. Only instructions the plan can
+express (colours, sizes, positions, text, visibility of what is already in the figure)
+become a plan; anything that needs the script is handed to the Agent as before, after
+the plan step has said so.
+
+* **What is sent for the plan.** To the AI connection you chose: the text of your
+  instruction, which element you had selected (if any), and the same table of the
+  figure's elements as above (labels, editable properties with their current values,
+  positions). Scripts, data values, project files, paths and computer details are not sent
+  in this step (apart from the short description of the data below). Instructions with attached reference images skip the plan step.
+* **What the data means.** To help the assistant check that the figure says what the data is, the plan request also carries a short description of the data behind each curve, worked out on your computer from the figure's script and the data files it reads: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values (for example, divides by the maximum). The data values themselves are not sent.
+* **Notes on the "After" picture (Premium).** When you write notes on the "After" picture of a plan and press *Redo with notes*, the text of each note and the element, area or whole figure it points at, the table of elements as they look after the previous version, and a short list of what the previous version changed are sent to the AI connection you chose. If the plan edits the script, that figure's script (as the previous version left it) is sent with them, the same as asking the assistant to edit the script. Nothing is sent until you press the button.
+* **Editing drawn objects on the canvas.** When the assistant edits the text, arrows,
+  shapes and paths drawn on the canvas (not the figures inside it), it sends the AI
+  connection you chose a summary of those objects on the canvas: their text, positions,
+  sizes and styles, and the anchor points of paths, together with your instruction and
+  which objects you had selected. To place new annotations (a frame, a panel label, a
+  bracket, an arrow) the summary also lists where each figure sits on the canvas: its
+  position and size, labelled "P1", "P2"… together with the figure's project-relative
+  file name. For figures the app can re-draw on your computer (the same drawing step
+  used for export, with the edits you have not saved yet), the summary also carries the
+  figure's layout so an arrow can point at a curve's peak: each axis's range, and the
+  elements' roles, labels (curve names, axis titles, legend entries, tick labels), boxes
+  and the main colours. The figure's data values, scripts and project files are not sent.
+  The plan is computed on your computer and written nowhere until you apply it.
+* **One-click layout.** The comparison pictures are drawn on your computer by the
+  export engine; nothing about them is sent anywhere.
+* **Turning it off.** Settings → Assistant → Advanced → *Show a change plan before
+  editing*. Off means the assistant and one-click layout behave as before (edit the
+  script / apply directly).
+
+## Paid edition components
+
+These requests exist only on a computer where a paid-edition license has been
+activated; without a license the app makes none of them.
+
+* **Fetching the component release list.** The app sends the license number,
+  this device's public key, a signature, a timestamp, the system platform and
+  the protocol versions it supports, to get the release list and a short-lived
+  download address for the paid-feature component. **It does not send your
+  projects, scripts, data, file paths or computer details.**
+* **Downloading the component.** The component is downloaded from Tavotto's
+  download server, which records the IP address and time, as it does for in-app
+  updates. The component runs on this computer as a separate program and does
+  not connect to the network.
+* **Turning it off.** `TAVOTTO_NO_LICENSE=1` removes the paid edition and all of
   its network requests.
 
 ## Local service

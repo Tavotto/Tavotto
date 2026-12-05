@@ -40,6 +40,7 @@ import stat
 import sys
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +68,31 @@ class AtomicWriteError(OSError):
         return {"error": self.message, "code": self.code}
 
 
+def retry_windows_replace(operation: Callable[[], object]) -> None:
+    """Retry a replace blocked by a Windows read handle for up to 200 ms of backoff.
+
+    Callers keep their write lock across attempts. A structured error counts
+    only when the replace itself failed, before the new data became visible.
+    """
+    for attempt in range(5):
+        try:
+            operation()
+            return
+        except OSError as exc:
+            cause = exc
+            if isinstance(exc, AtomicWriteError):
+                if exc.code != "replace_failed":
+                    raise
+                cause = exc.__cause__
+            if (
+                not isinstance(cause, PermissionError)
+                or getattr(cause, "winerror", None) not in (5, 32, 33)
+                or attempt == 4
+            ):
+                raise
+            time.sleep(0.05)
+
+
 def _next_tmp(path: Path) -> Path:
     global _seq
     with _SEQ_LOCK:
@@ -77,7 +103,15 @@ def _next_tmp(path: Path) -> Path:
 
 #: `_next_tmp` 起的名字：`<目标文件名>.<pid>.<序号>.tmp`。回收只认这一种形状，
 #: 别人放在同一目录里的 `*.tmp` 不归这里管。
-_TMP_NAME = re.compile(r"^.+\.(?P<pid>\d+)\.\d+\.tmp$")
+_TMP_NAME = re.compile(r"^(?P<target>.+)\.(?P<pid>\d+)\.\d+\.tmp$")
+
+
+def tmp_target(name: str) -> str | None:
+    """`name` 是 `_next_tmp` 起的临时文件名时，回它要原子替换的目标文件名；否则 None。"""
+    m = _TMP_NAME.match(name)
+    return m.group("target") if m else None
+
+
 #: 比这个年轻的临时文件一律不碰：一次原子写从建 tmp 到 replace 是毫秒级，一小时
 #: 还没收尾的只可能是写它的进程已经死在半路（QA 2026-09-24 SCI-05-B2）。
 ORPHAN_TMP_MIN_AGE_S = 3600

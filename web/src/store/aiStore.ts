@@ -25,6 +25,7 @@ import {
   fetchAiRequest,
   fetchAiSession,
   isDefiniteRunFailure,
+  type AiEditStage,
   type AiSessionDetail,
   type AiAgentId,
   type AiAgentCaps,
@@ -107,6 +108,10 @@ export interface AiSession {
   /** 用户附的文件：本页发起的会话有明细（图片带缩略图 data URL，只在页面内存里）；接回 / 历史里只剩个数 `attachmentCount`（ADR 0175） */
   attachments?: AttachmentView[]
   attachmentCount?: number
+  /** 改图助手判成聊天 / 提问后落回来的这一轮（ADR 0206 修订 2026-11-27）：没真动脚本之前不画「读脚本 → 改脚本 → 出图核对」清单，状态行说「正在回答…」 */
+  chat?: boolean
+  /** `chat` 这一轮真走到过「改脚本」（`ai.stage` 到过 edit）：Agent 进程一退出后端就把清单推到「出图核对」，没改过脚本也一样，只看当前那一步分不清 */
+  chatEdited?: boolean
   /** 会话结束（done / failed / timeout / cancelled）的时刻：状态行的总耗时与最后一步的耗时以它收尾 */
   finishedAt?: number
   /**
@@ -116,6 +121,8 @@ export interface AiSession {
   finalized?: boolean
   /** `ai.stalled`：CLI 已静默这么多秒（只在 running 时有意义；又有输出 / 收尾即清）。只提示，进程没被杀 */
   stalledS?: number
+  /** 改图会话的任务清单进度（`ai.stage` 事件 / 接回时的会话详情）；收尾后留着，界面据此画「全部做完」 */
+  stage?: AiEditStage
   /**
    * 查询接回时拿到的是**临时快照**（非 running / cancelled，却还不是终态：如另一个服务进程的 `interrupt_all()` 刚写了
    * `interrupted`、pump 还没收尾）。本地 status 按 `toStatus` 映射（interrupted → failed），这个标志让它照样留在
@@ -166,6 +173,8 @@ export interface AiSubmission {
   phase: SubmissionPhase
   /** 随这条指令附的参考图（后端暂存 id + 缩略图）；同 rid 重发时原样再带，不附图时没有这个字段 */
   attachments?: SentAttachment[]
+  /** 见 `AiSession.chat` */
+  chat?: boolean
 }
 
 /** 早于 HTTP 响应到达的 SSE 事件，等会话建好再按序回放 */
@@ -268,6 +277,8 @@ interface AiState {
     draftStamp?: number | null
     /** 用户附的参考图（已上传暂存，ADR 0175）；不附图时不传 */
     attachments?: SentAttachment[]
+    /** 改图助手判成聊天 / 提问后落回来的（见 `AiSession.chat`）；只管界面怎么画，发给后端的照旧 */
+    chat?: boolean
   }) => Promise<SubmitOutcome>
   /**
    * 把后端此刻仍在跑的会话接回来（只读占位），并把本地还当它在跑、后端却已结束的会话收尾
@@ -304,6 +315,8 @@ interface AiState {
   appendDelta: (sid: string, kind: AiDeltaKind, text: string, rid?: string) => void
   /** `ai.task`：任务进入新阶段（并入 `task.phase`；会话还没有 task 时由事件建立）；会话不在本标签页 / 已经收尾 → 不动 */
   setTaskPhase: (sid: string, phase: 'correcting', taskType: string) => void
+  /** `ai.stage`：改图会话走到哪一步；会话不在本标签页 / 已经收尾 → 不动 */
+  setStage: (sid: string, stage: AiEditStage) => void
   /** `ai.stalled`：静默秒数；`null` = 又有输出了。会话不在本标签页 / 已经收尾 → 不动 */
   setStalled: (sid: string, idleS: number | null) => void
   /** 回 `true` = 这是本标签页此刻持有的会话、且这是它的第一条 `ai.done`；`false` 时调用方不许再做任何副作用（#589） */
@@ -680,7 +693,7 @@ export const useAiStore = create<AiState>((set, get) => ({
 
   submissions: {},
 
-  start: async ({ project, generation, prompt, fileId, panelId, gid, label, scope, target, overrides, canvas, script = null, draftStamp = null, attachments }) => {
+  start: async ({ project, generation, prompt, fileId, panelId, gid, label, scope, target, overrides, canvas, script = null, draftStamp = null, attachments, chat }) => {
     // 发任务前再确认一次：首选那个可能刚被关掉 / 刚被检测成不可用
     if (!canDispatch(get())) throw new Error('no-usable-agent')
     if (get().generation !== generation) throw new ProjectChangedError()
@@ -711,6 +724,7 @@ export const useAiStore = create<AiState>((set, get) => ({
       overrides,
       phase: 'sending',
       ...(attachments?.length ? { attachments } : {}),
+      ...(chat ? { chat: true } : {}),
     }
     set((s) => ({ submissions: { ...s.submissions, [rid]: sub } }))
     // spawn 之前先把账本写进后端（原文 + 目标）：刷新 / 崩溃 / 换端口之后还认得「这条发出过」
@@ -918,6 +932,10 @@ export const useAiStore = create<AiState>((set, get) => ({
           : x,
       ),
     }))
+  },
+
+  setStage: (sid, stage) => {
+    set((s) => ({ sessions: s.sessions.map((x) => (x.id === sid && !x.finalized ? { ...x, stage, ...(x.chat && stage.step === 'edit' ? { chatEdited: true } : {}) } : x)) }))
   },
 
   setStalled: (sid, idleS) => {
@@ -1572,6 +1590,21 @@ export function resolveEffort(
   return list[0]
 }
 
+/**
+ * 输入框此刻选的那条连接 + 型号 + 推理强度（与 `dispatch` 同一口径）：修改方案的结构化调用要用同一条（ADR 0206）。
+ * 没有连接视图（老后端 / 还没探测到）= 空，后端按旧的挑法。
+ */
+export function currentRunSelection(): { connection?: string; model?: string; effort?: string } {
+  const st = useAiStore.getState()
+  const caps = st.caps
+  const conn = hasConnectionView(caps) ? effectiveConnection(st.connection, caps) : null
+  if (!conn) return {}
+  const info = connectionInfo(conn)
+  const model = st.models[conn.id] ?? info?.default_model ?? null
+  const effort = effortsForModel(info, model).length ? resolveEffort(info, model, st.efforts[conn.id]) || null : null
+  return { connection: conn.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }
+}
+
 /** 一次发送（新发或同 id 重发）：只回 `accepted` / `unconfirmed`，后端明确拒绝时抛 */
 async function dispatch(rid: string, born: number): Promise<SubmitOutcome> {
   const { get, set } = { get: useAiStore.getState, set: useAiStore.setState }
@@ -1737,6 +1770,7 @@ function accept(
     ...(sub.attachments?.length
       ? { attachments: sub.attachments.map(({ kind, name, ext, thumb }) => ({ kind, name, ext, thumb })), attachmentCount: sub.attachments.length }
       : {}),
+    ...(sub.chat ? { chat: true } : {}),
     entries: (detail?.transcript ?? []).map((e) => ({ kind: e.kind as AiDeltaKind, text: e.text })),
     status: toStatus(status),
     changed: how.kind === 'queried' ? !!(how.changed || detail?.changed) : false,
@@ -1746,6 +1780,7 @@ function accept(
     ...(!settled && status !== 'running' && status !== 'cancelled' ? { provisional: true } : {}),
     ...(settled && detail?.error ? { error: detail.error } : {}),
     ...(settled && detail?.task ? { task: detail.task } : {}),
+    ...(detail?.stage ? { stage: detail.stage } : {}),
   }
   set((s) => {
     const { [rid]: _gone, ...rest } = s.submissions
@@ -1765,6 +1800,7 @@ function accept(
                 scope: session.scope,
                 target: session.target,
                 prompt: session.prompt,
+                ...(session.chat ? { chat: true } : {}),
                 ...(session.attachments ? { attachments: session.attachments, attachmentCount: session.attachmentCount } : {}),
                 restored: false,
                 entries: settled && detail?.transcript?.length

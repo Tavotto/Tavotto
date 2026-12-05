@@ -250,6 +250,15 @@ def test_a_crashing_ask_is_not_consent(box):
         "a b",
         "x;y",
         "",
+        "numpy-1.26.4-cp312-cp312-macosx_11_0_arm64.whl",
+        "numpy.whl",
+        "./numpy-1.0-py3-none-any.whl",
+        "/abs/numpy.whl",
+        "C:\\dist\\numpy.whl",
+        "file:///tmp/numpy.whl",
+        "pkg==1.0.whl",
+        "pkg.tar.gz",
+        "pkg.zip",
     ],
 )
 def test_requirement_shapes_outside_the_narrow_grammar_never_reach_the_installer(box, bad):
@@ -408,6 +417,17 @@ def test_rollback_restores_packages_by_the_freeze_difference(box):
     assert audit_lines(box)[-1]["tool"] == "rollback"
 
 
+def test_rollback_forgets_the_packages_installed_this_session(box):
+    """回滚后环境回到装之前：之后的导入失败不该再被当成「刚装的包」而提示钉旧版本（ADR 0221 §十三-2）。"""
+    ctx = change_ctx(box)
+    call(ctx, "install_packages", {"env": "e", "packages": ["seaborn"]})
+    snap = ctx.call_meta["snapshot"]
+    assert ctx.installed_here == {"e": {"seaborn"}}
+    r = call(ctx, "rollback", {"snapshot": snap}, AuditLog())
+    assert not r.is_error, r.content
+    assert ctx.installed_here == {}
+
+
 def test_rollback_never_uninstalls_pip_and_friends(box):
     ctx = change_ctx(box)
     call(ctx, "install_packages", {"env": "e", "packages": ["seaborn"]})
@@ -541,7 +561,7 @@ def test_change_python_without_an_injected_executor_uses_the_default_one_and_pas
 
     seen = []
 
-    def default(req, cancel=None):
+    def default(req, cancel=None, keep_candidate=""):
         seen.append((req, cancel))
         return {"ok": False, "code": "python_change_unavailable"}
 
@@ -569,7 +589,7 @@ def test_change_python_calls_the_executor_registers_the_new_env_and_snapshots(bo
     assert ctx.environments[new_id] == newpy and "snap_" in r.content
 
 
-@pytest.mark.parametrize("bad", ["3", "3.x", "2.7", "3.12; rm", "", 3.12, "3.123.4.5", "latest"])
+@pytest.mark.parametrize("bad", ["3", "3.x", "2.7", "3.12; rm", 3.12, "3.123.4.5", "latest"])
 def test_change_python_validates_the_version(box, bad):
     ctx = change_ctx(box, python_changer=lambda req: {"ok": True})
     assert call(ctx, "change_python", {"version": bad}).code == "bad_arguments"
@@ -602,7 +622,9 @@ def _default_changer_with_apply_result(monkeypatch, result):
             base_python="/sys/python3.12",
         ),
     )
-    monkeypatch.setattr(pyversionfix, "apply_python_change", lambda plan, progress, cancel: result)
+    monkeypatch.setattr(
+        pyversionfix, "apply_python_change", lambda plan, progress, cancel, **kw: result
+    )
 
 
 def test_change_python_busy_install_is_a_retryable_env_busy_with_a_readable_message(
@@ -990,8 +1012,14 @@ def test_change_python_cancelled_after_planning_does_not_start_the_change(box, m
     applied = []
     monkeypatch.setattr(pyversionfix, "plan_python_change", plan_then_cancel)
     monkeypatch.setattr(
-        pyversionfix, "apply_python_change", lambda *a: applied.append(a) or {"ok": True}
+        pyversionfix, "apply_python_change", lambda *a, **kw: applied.append(a) or {"ok": True}
     )
     monkeypatch.setattr(projectenv, "remembered", lambda root: None)
     r = call(ctx, "change_python", {"version": "3.12"})
     assert r.is_error and r.code == "cancelled" and applied == []
+
+
+def test_a_successful_install_is_remembered_for_the_pin_older_hint(box):
+    ctx = change_ctx(box)
+    assert not call(ctx, "install_packages", {"env": "e", "packages": ["seaborn"]}).is_error
+    assert ctx.installed_here == {"e": {"seaborn"}}

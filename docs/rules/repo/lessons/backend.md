@@ -2,12 +2,7 @@
 
 > 格式与规矩见 `docs/rules/repo/lessons/README.md`。写入只走每日复盘，别直接改。
 
-### L-028 开发脚本造假项目前先 setdefault TAVOTTO_DATA_DIR
-- 类: 别这样
-- 触发: scripts/bench_document.py, scripts/bench_render.py
-- Seen: 2026-09-22
-- 为什么: 用 mkdtemp 建假项目后直接 open_project 的脚本没设数据目录，每跑一次往用户真实最近列表塞一条，还会让 worker.python 指向别会话的路径。pytest 本身有 conftest 隔离，脚本没有。
-- 证据: #497
+### L-028 开发脚本造假项目前先 setdefault TAVOTTO_DATA_DIR → docs/rules/backend/project-system.md
 
 ### L-048 用例的预期路径也要问解释器，不用 sysconfig 自算
 - 类: 别这样
@@ -16,13 +11,6 @@
 - 为什么: 用 sysconfig 按 base 算出的目录在 hosted CI 存在，在 Ubuntu 系统 Python 上真目录叫 dist-packages，实验室才红；hosted CI 绿证明不了发行版布局。
 - 证据: （迁移自维护者记录，无编号）
 
-### L-049 路径守卫的相等分支返回可信 root，别返回候选算出的值
-- 类: 照这样
-- 触发: src/tavotto/app.py, src/tavotto/engine/projectenv.py
-- Seen: 2026-09-21
-- 为什么: realpath 加 startswith 的净化器逻辑本就对，CodeQL 仍报 14 条 py/path-injection；条件要拆成两段，相等分支 return root，污点才断。先改形状看 SARIF 流。
-- 证据: #456
-
 ### L-050 预计算查找表的裁剪条件照抄前面每一步的否定
 - 类: 别这样
 - 触发: src/tavotto/glyphplan.py, tests/test_glyph_plan.py
@@ -30,19 +18,7 @@
 - 为什么: 字形分层判据是分步的，按语义写「primary 与 cjk 都没有」会让下标字符前后端判成不同层；只在极少码位上发作，测试全绿。要补专挑分歧输入的用例。
 - 证据: （迁移自维护者记录，无编号）
 
-### L-051 联调开发服务器别写用户真实数据目录的全局设置
-- 类: 别这样
-- 触发: run.sh, src/tavotto/engine/projectenv.py
-- Seen: 2026-09-21
-- 为什么: 复现时把测试 venv 写进真实 config 的全局解释器，次日正式 App 里装了包仍报缺依赖、安装未获确认。联调用独立数据目录或进程级环境变量，收工核对配置。
-- 证据: #469
-
-### L-052 子进程管道 EOF 先取退出状态再下「崩溃」结论
-- 类: 别这样
-- 触发: src/tavotto/engine/worker.py, src/tavotto/engine/workerd_client.py
-- Seen: 2026-09-20
-- 为什么: EOF 背后至少五种事实（正常退出、致命错误、C 扩展崩溃、DLL 加载失败、关了 stdout）；读到就 kill 等于先毁证据，还把退出说成「无响应」。日志为空要说出来。
-- 证据: #435
+### L-051 联调服务器与演示实例同时隔离数据目录和配置目录 → docs/rules/backend/project-system.md
 
 ### L-054 固定进度 id 上「异步起加轮询」读到的是上一次的终态
 - 类: 别这样
@@ -86,12 +62,7 @@
 - 为什么: 上一文件的后台探测在本文件 reset 之后才结束，把重置前答案写回，单跑绿、按 CI 顺序全量跑必红；真缺陷在产品代码，用户改设置后 reset 同样会被覆盖。
 - 证据: #475
 
-### L-064 后台线程投递的用例，reset 要 join，复现要拖宽窗口
-- 类: 照这样
-- 触发: src/tavotto/engine/pool.py, tests/test_thread_leak_gate.py
-- Seen: 2026-09-20
-- 为什么: 线程在 fixture teardown 与 monkeypatch 撤销后才投递，调用到真函数；空闲机器量不到，CI 每个 session 漏一条。
-- 证据: #440
+### L-064 起后台线程或线程池的地方配好收尾，用例 reset 要 join → docs/rules/backend/worker-protocol-and-lifecycle.md
 
 ### L-066 .part 搬正式名失败时，先查正式名上是否已有校验合格的副本
 - 类: 照这样
@@ -114,19 +85,14 @@
 - 为什么: 启动时迁移旧数据的 8 秒预算只在步骤之间查剩余，SQLite backup 遇源库独占锁会一直等，应用打不开；预算耗尽跳过的历史库随后被启动流程新建成空库，下次迁移见目标已存在就跳过，旧数据永久丢失。评审报两条 P1。
 - 证据: #1603
 
-### L-126 新 worktree 先补齐 gitignore 的内置字体，大片同类红先单跑看 stderr
-- 类: 别这样
-- 触发: scripts/fetch_fonts.py
-- Seen: 2026-11-03
-- 为什么: git worktree add 不带被忽略的 src/tavotto/resources/fonts，约 170 条导出、公式、字体用例假红（backend_unavailable、child_failed），看着像改坏了。先跑 scripts/fetch_fonts.py 或从主工作区拷。
-- 证据: （会话记录，无编号）
+### L-126 新 worktree 先补齐 gitignore 的内置字体，大片同类红先单跑看 stderr → docs/rules/ci/agent-verification.md
 
 ### L-128 带锁的不变式用确定性交错反证，多线程跑几轮没红不算证据
 - 类: 别这样
-- 触发: src/tavotto/rendercore/hbshaper.py, tests/test_rendercore_userfonts.py
-- Seen: 2026-11-04
-- 为什么: 字体 LRU 的插入与淘汰分成两段锁，子代理写明没做反证仍被接受；合入后 3.14 分片偶发 count 3，把 #1699 踢出队列，24 小时内红过 5 个 PR。查、改、维持上限放进同一临界区；用放锁钩子或 Event 强制交错，撤掉修复必红。
-- 证据: #1671, #1699, #1705
+- 触发: src/tavotto/rendercore/hbshaper.py, tests/test_rendercore_userfonts.py, src/tavotto/engine/ai_data_task.py
+- Seen: 2026-11-04, 2026-11-30
+- 为什么: 字体 LRU 的插入与淘汰分成两段锁，子代理写明没做反证仍被接受；合入后 3.14 分片偶发 count 3，把 #1699 踢出队列，24 小时内红过 5 个 PR。查、改、维持上限放进同一临界区；用放锁钩子或 Event 强制交错，撤掉修复必红。11-30 数据整理任务的撤销在放掉目标文件锁之后才「读字节、相同就删」，别的写入者刚写好的文件会被删掉，评审用确定性交错复现（#2433）。
+- 证据: #1671, #1699, #1705, #2433
 
 ### L-129 性能压测要跨过池或缓存上限，同一对象改多少次都量不到悬崖
 - 类: 别这样
@@ -179,17 +145,17 @@
 
 ### L-156 按图分数换算位置的导出逻辑，夹具要带 bbox_inches="tight" 并覆盖每类挪位置的键
 - 类: 别这样
-- 触发: src/tavotto/engine/scriptadjust.py, tests/test_script_adjust*
-- Seen: 2026-11-11
-- 为什么: 导出 .py 的逐键普查夹具不带裁切框，tight 只测了改字号；块里按整张 figsize 换算、引擎按裁出来的那一页换算，挪过文字的图导出连续失败，靠一份用户反馈才暴露。引擎与块的坐标换算是同源对，改一边对拍另一边，有框、无框各跑一遍。
-- 证据: #1847
+- 触发: src/tavotto/engine/scriptadjust.py, tests/test_script_adjust*, tests/test_figure_copy_anchor*
+- Seen: 2026-11-11, 2026-11-25
+- 为什么: 导出 .py 的逐键普查夹具不带裁切框，tight 只测了改字号；块里按整张 figsize 换算、引擎按裁出来的那一页换算，挪过文字的图导出连续失败，靠一份用户反馈才暴露。引擎与块的坐标换算是同源对，改一边对拍另一边，有框、无框各跑一遍。11-25 图内复制的落点用请求位置、没换算 tight 输出框，评审报两条 P1。
+- 证据: #1847, #2163
 
 ### L-157 统计汇总的用例要有内部缺失位置与跨位置合并的总体
 - 类: 别这样
 - 触发: src/tavotto/engine/ai_data_recipe.py, tests/test_ai_data_recipe.py
-- Seen: 2026-11-11
-- 为什么: 数据出图配方只用整齐数据测，评审连报两条 P1：中间某个 x 全缺时 fill_between 把两侧连成一片带；水平汇总跨全部 x 合并，图注的 n 却按单个 x 算。每种汇总各写一条：中间缺一格、跨位置合并、同一标记在两个角色里。
-- 证据: #1841
+- Seen: 2026-11-11, 2026-12-03
+- 为什么: 数据出图配方只用整齐数据测，评审连报两条 P1：中间某个 x 全缺时 fill_between 把两侧连成一片带；水平汇总跨全部 x 合并，图注的 n 却按单个 x 算。每种汇总各写一条：中间缺一格、跨位置合并、同一标记在两个角色里。12-03「横轴只有一个取值」按整列数，别的取值所在行纵轴全缺时仍画成竖线，合入后才补。
+- 证据: #1841, #2546
 
 ### L-160 给安全闸加生产者边界的规范化，先喂真实生产者的合法输出
 - 类: 别这样
@@ -218,3 +184,19 @@
 - Seen: 2026-11-19
 - 为什么: 给依赖计划接启动脚本时条件写成 `target_kind == "script"`，而那里的 `target_kind` 是安装目标，条件恒假；用例只断言 `inspect.getsource` 里有这行调用，一直绿，修复从没生效，定向复核才抓到。改成真调入口后又暴露拼接 AST 没挪行号、导入扫描照样认错。同名参数在两个模块含义不同，先核语义再用。
 - 证据: #2048
+
+### L-180 给不回收的持久存储加上限时，用例按真实节奏写满再走主路径；回收的引用集合扫不全就不删
+- 类: 别这样
+- 触发: src/tavotto/engine/svgstore.py, tests/test_svgstore.py, tests/test_export_svg.py
+- Seen: 2026-11-24
+- 为什么: 导出快照存储满额只断言「拒绝新增、旧字节不动」，同一次运行里每次编辑都算 current、永远不判旧，写满后 SVG 导出一直卡死，一份用户反馈才暴露；补回收时评审又报 3 条 P1：并发提交的新引用、目录枚举失败、迁移中断的旧版本文件，都让引用集合看似完整却漏项，会删掉仍被引用的快照。写满用例断言用户还能导出；扫描任一处失败、或与提交不互斥，就整轮不删。
+- 证据: #2166
+
+### L-181 矢量核对量画出来的面，「改前就有」的豁免带上位置并按补丁后状态重判 → docs/rules/backend/ai-agent-bridge.md
+
+### L-184 写守卫与沙盒的用例照真实运行摆目录，并有「文件夹可写、文件本身被拒」一格
+- 类: 别这样
+- 触发: src/tavotto/engine/writetripwire.py, src/tavotto/engine/deprepair.py, tests/test_worker_locked_write.py, tests/test_selftest_failure_shape.py
+- Seen: 2026-11-28
+- 为什么: 装包后的自检把脚本、输出、沙盒摆成与真实运行不同的布局，守卫拦下产品自己的输出，自检次次失败；写守卫的用例只有写得进的文件和只读文件夹，Windows 上别的程序占着一份数据文件，整张图就出不来。两种形状测试机上从不出现，各由一份用户反馈暴露。旁路输出写不进与图出不出得来分开判。
+- 证据: #2363, #2370

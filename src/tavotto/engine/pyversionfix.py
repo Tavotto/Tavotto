@@ -87,6 +87,8 @@ class PythonChangePlan:
     private_origin: str = ""
     #: 系统基础解释器的路径（私有 Python 就位后才知道，计划里为空）。私有，不进 `public()`
     base_python: str = ""
+    #: 计划实际会用的完整解释器版本「主.次.微」；读不到回空串。私有，不进 `public()`（只给只读核对用，如 `check_package_availability`）
+    full_version: str = ""
 
     def public(self) -> dict:
         return {
@@ -381,6 +383,7 @@ def plan_python_change(failure: dict, project: str | Path) -> PythonChangePlan |
             project=root,
             script=script,
             base_python=python,
+            full_version=str(version or ""),
         )
     source = privatepython.source_for()
     if source is None or not privatepython.offered(source):
@@ -403,6 +406,7 @@ def plan_python_change(failure: dict, project: str | Path) -> PythonChangePlan |
         project=root,
         script=script,
         private_origin=privatepython.REQUIRE_PRESENT if present else str(offer["origin"]),
+        full_version=str(source.version or ""),
     )
 
 
@@ -449,13 +453,19 @@ ProgressFn = Callable[[dict], None]
 
 
 def apply_python_change(
-    plan: PythonChangePlan, progress: ProgressFn | None, cancel: threading.Event | None
+    plan: PythonChangePlan,
+    progress: ProgressFn | None,
+    cancel: threading.Event | None,
+    *,
+    keep_candidate: str = "",
 ) -> dict:
     """执行计划：（需要就）供应私有 Python → 在 Tavotto 的受管环境里**另建一代**（该 Python 为基础）→ 按现有联合计划
     补齐脚本要的依赖 → 验过才切 active（并记住为本项目的解释器）。回 `{"ok": bool, "code": str, "to": str}`；
     取消 / 失败时 active 不动、未提交的一代留成 incomplete（代事务，`deprepair._run_generation`），用户的环境没被碰过。
 
-    `progress(dict)`：`{"stage": STAGE_*, "done": int, "total": int}`，在调用线程上同步回调。"""
+    `progress(dict)`：`{"stage": STAGE_*, "done": int, "total": int}`，在调用线程上同步回调。
+
+    `keep_candidate`：修复会话发起的才传（值 = 会话租约 owner，ADR 0221 §四）：新一代自检没过时不立即丢弃，留成候选代。"""
     cancel = cancel or threading.Event()
 
     def note(stage: str, done: int = 0, total: int = 0) -> None:
@@ -493,7 +503,7 @@ def apply_python_change(
         return failed(ERROR_UNAVAILABLE)
     if cancel.is_set():
         return failed(ERROR_CANCELLED)
-    return _build_generation(plan, base, note, cancel)
+    return _build_generation(plan, base, note, cancel, keep_candidate)
 
 
 def _wait_for_installs(project: str, cancel: threading.Event, note=None) -> bool:
@@ -523,15 +533,21 @@ def _wait_for_installs(project: str, cancel: threading.Event, note=None) -> bool
     return True
 
 
-def _run_prepare(plan_id: str, on_event, digest: str):
+def _run_prepare(plan_id: str, on_event, digest: str, keep_candidate: str = ""):
     """执行这一代的联合计划。摘要由调用方传入：这里的授权来自维护者 2026-10-23 的裁决（版本不合时**不问、直接换**，
     且只在 Tavotto 自己的受管环境里另建、绝不碰用户环境），所以绑定的是同一次调用里刚算出的计划摘要——
     与 `convertdeps._run_prepare` 对「已同意的环境」同一口径；`tests/test_dependency_executor_entry.py` 逐个登记。"""
-    return deprepair.prepare(plan_id, on_event, confirmed_impact=digest)
+    return deprepair.prepare(
+        plan_id, on_event, confirmed_impact=digest, keep_candidate=keep_candidate
+    )
 
 
 def _build_generation(
-    plan: PythonChangePlan, base: str, note: Callable[..., None], cancel: threading.Event
+    plan: PythonChangePlan,
+    base: str,
+    note: Callable[..., None],
+    cancel: threading.Event,
+    keep_candidate: str = "",
 ) -> dict:
     """钉住基础解释器后走现有联合计划：`create_joint_plan`（目标强制受管）→ `prepare`（代事务）。"""
     stage_of = {
@@ -567,7 +583,7 @@ def _build_generation(
                 return {"ok": False, "code": ERROR_CANCELLED, "to": plan.to_version}
             watched["plan_id"] = joint.plan_id
             watcher.start()
-            result = _run_prepare(joint.plan_id, on_event, joint.impact_digest)
+            result = _run_prepare(joint.plan_id, on_event, joint.impact_digest, keep_candidate)
     except deprepair.RepairError as exc:
         LOG.warning("换 Python：受管环境准备失败 %s", exc.code)
         return {"ok": False, "code": exc.code, "to": plan.to_version}

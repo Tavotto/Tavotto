@@ -1,3 +1,5 @@
+import type { BindingWrite } from '../projectFileCoordinator'
+import type { ProjectFileResult } from '../projectFileSession'
 /**
  * 磁盘写盘协调器：按文档排队、串行 PUT、乐观并发基线、外部修改基线、写前确认、
  * 队列排空的等待方——「一份文档怎样安全地落到磁盘上」这一整段，从
@@ -18,7 +20,9 @@
  *   * **收到 409 基线一个都不推进**：推进等于承认对方那版是我的起点，下一次写就会
  *     把它盖掉。
  */
-import { ApiError, REVISION_ABSENT, type DiskDocumentSummary } from '@/lib/api'
+import { ApiError, REVISION_ABSENT, type PutAutosaveResult, type DiskDocumentSummary } from '@/lib/api'
+import type { ProjectLayoutResult, ProjectWriteSpec } from '@/lib/autosaveProject'
+import type { ChartSourceReceipt } from '@/lib/chartSourceReceipts'
 import type { FigureSnapshotSaveContext } from '@/lib/figureSnapshot'
 import type { FigureSnapshot, ProjectDocument } from '@/types/document'
 
@@ -91,7 +95,11 @@ export interface WrittenInfo {
   pj: string | null
   metadata: WrittenMetadata
   figureSnapshots?: Record<string, FigureSnapshot>
+  chartSources?: ChartSourceReceipt[]
   snapshotContext?: FigureSnapshotSaveContext
+  bindingWrite?: BindingWrite
+  projectFile?: ProjectFileResult
+  revision?: string | null
 }
 
 /** 协调器要用到的那几条磁盘 API（形状与 `@/lib/api` 同名函数一致，便于直接递真的进来）。 */
@@ -102,13 +110,19 @@ export interface DiskApi {
     baseline: number | undefined,
     revision: string | undefined,
     pj: string | null,
-  ) => Promise<{ saved_at?: number; revision?: string | null; metadata?: WrittenMetadata; figure_snapshots?: Record<string, FigureSnapshot> }>
+    projectWrite?: ProjectWriteSpec,
+    bindingWrite?: BindingWrite,
+  ) => Promise<Pick<PutAutosaveResult, 'metadata' | 'figure_snapshots' | 'chart_sources' | 'project_layout' | 'project_file'> & {
+    saved_at?: number
+    revision?: string | null
+  }>
   fetch: (id: string, pj: string | null) => Promise<{ revision: string | null } | null>
   fetchSummary: (id: string, pj: string | null) => Promise<DiskDocumentSummary | null>
 }
 
 /** 协调器对外面（store / 页面）提的全部要求。 */
 export interface DiskWriterPorts {
+  captureBinding?: (id: string, pj: string | null, context?: FigureSnapshotSaveContext) => BindingWrite | undefined
   api: DiskApi
   /** 这份还是不是当前文档（冲突挡住排队那份时只挡当前文档的） */
   isCurrent: (id: string) => boolean
@@ -125,13 +139,20 @@ export interface DiskWriterPorts {
    */
   onWritten: (id: string, savedAt: number, info: WrittenInfo) => void
   /** 写盘失败或被 409 挡下；`issue` 为 null = io 失败 */
-  onFailed: (id: string, issue: SaveIssue | null) => void
+  onFailed: (id: string, issue: SaveIssue | null, bindingWrite?: BindingWrite) => void
   /** 冲突未决：队列里排着的那份不能继续往磁盘上撞（读的是**此刻**的保存状态） */
   writeBlocked: () => boolean
   /** 写盘成功后仅清掉与落盘快照相同的本机兜底副本（期间可能已换成更新的一版） */
   dropLocalCopy: (id: string, written: ProjectDocument) => void
   /** 遥测：一次写盘的结局 */
   outcome: (trigger: SaveTrigger, outcome: SaveOutcome) => void
+  /**
+   * 这次 PUT 要不要顺带把工作副本写进项目、写给谁（**真正发请求那一刻**才问：排在前面的那次写成之后绑定的修订号
+   * 已经推进）。`null` = 不写。只在排队时标了 `project` 的才问；开关关着时前端从不标，行为与改造前相同。
+   */
+  projectSpec?: (id: string, pj: string | null) => ProjectWriteSpec | null
+  /** 带了 `project_write` 的 PUT 回来后，写进项目的结局（`pj` 是排队那一刻的项目） */
+  onProjectLayout?: (id: string, pj: string | null, result: ProjectLayoutResult, gen: number | undefined, bindingWrite?: BindingWrite) => void
 }
 
 /** 「先别写，这是个待裁决的冲突」——走 catch 那条路，不占用 ApiError 的语义 */
@@ -158,7 +179,16 @@ export function conflictIssue(id: string, err: unknown): SaveIssue {
 
 export interface DiskWriter {
   /** 把这一份排进队列（或立刻开始写） */
-  schedule: (id: string, pd: ProjectDocument, pj: string | null, snapshotContext?: FigureSnapshotSaveContext) => void
+  schedule: (
+    id: string,
+    pd: ProjectDocument,
+    pj: string | null,
+    snapshotContext?: FigureSnapshotSaveContext,
+    project?: boolean,
+    gen?: number,
+  ) => void
+  /** 排队和成功写入的代次；旧的在途写入不能替后排快照作证。 */
+  writeVersion: (id: string) => { scheduled: number; written: number }
   /** 队列排空（含在途那一次）后 resolve。已经空了就立刻 resolve。 */
   whenIdle: () => Promise<void>
   /** 下一次真正开始的写盘算作手动保存（遥测的 trigger） */
@@ -181,7 +211,13 @@ export interface DiskWriter {
 export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
   let diskBusy = false
   /** 按 documentId 排队：同一个 id 天然合并成最新一份，不同 id 依次串行 PUT。 */
-  const diskQueue = new Map<string, { pd: ProjectDocument; pj: string | null; snapshotContext?: FigureSnapshotSaveContext }>()
+  const diskQueue = new Map<
+    string,
+    { pd: ProjectDocument; pj: string | null; snapshotContext?: FigureSnapshotSaveContext; version: number; project: boolean; gen?: number; bindingWrite?: BindingWrite }
+  >()
+  let nextVersion = 0
+  const scheduledVersions = new Map<string, number>()
+  const writtenVersions = new Map<string, number>()
 
   /**
    * 乐观并发基线：本标签页最后一次**成功落盘**时那份文档的 updatedAt。
@@ -256,14 +292,8 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
    */
   async function ensureDiskKnown(id: string, pj: string | null): Promise<SaveIssue | null> {
     if (diskRevision.has(id)) return null
-    let probe: Awaited<ReturnType<DiskApi['fetch']>>
-    try {
-      probe = await ports.api.fetch(id, pj)
-    } catch {
-      // 还是问不到：不猜，也不记。这次照常尝试写（后端多半同样不可达，
-      // 那就走 save_error），下一次写之前还会再确认一遍。
-      return null
-    }
+    // 读失败保持未知并走保存失败；不能用无基线 PUT 代替未读到的正文。
+    const probe = await ports.api.fetch(id, pj)
     rememberRevision(id, probe)
     if (!probe) return null
     // 磁盘上有一份我从没读过的：这就是冲突，不是「首次写」
@@ -274,9 +304,17 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
     }
   }
 
-  function schedule(id: string, pd: ProjectDocument, pj: string | null, snapshotContext?: FigureSnapshotSaveContext): void {
+  function schedule(id: string, pd: ProjectDocument, pj: string | null, snapshotContext?: FigureSnapshotSaveContext, project = false, gen?: number): void {
+    const version = ++nextVersion
+    scheduledVersions.set(id, version)
+    // 同一个 id 合并成最新一份时，「要写进项目」的标记取并集：排在前面那份要写项目、后来的只是本机 1 s 的一笔，
+    // 合并后不能把前者想写的那一笔吞掉
+    enqueue(id, pd, pj, snapshotContext, version, project || (diskQueue.get(id)?.project ?? false), gen, ports.captureBinding?.(id, pj, snapshotContext))
+  }
+
+  function enqueue(id: string, pd: ProjectDocument, pj: string | null, snapshotContext: FigureSnapshotSaveContext | undefined, version: number, project: boolean, gen?: number, bindingWrite?: BindingWrite): void {
     if (diskBusy) {
-      diskQueue.set(id, { pd, pj, snapshotContext })
+      diskQueue.set(id, { pd, pj, snapshotContext, version, project, gen, bindingWrite })
       return
     }
     diskBusy = true
@@ -288,18 +326,28 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
         if (issue) throw new PendingConflict(issue)
         // `null`（确认过但拿不到 hash）与「缺席」在这里都变成 undefined = 不带，
         // 但两者在 `ensureDiskKnown` 那里是两回事：前者不再探，后者要探。
-        return ports.api.put(id, pd, diskBaseline.get(id), diskRevision.get(id) ?? undefined, pj)
+        const spec = project ? (ports.projectSpec?.(id, pj) ?? undefined) : undefined
+        if (bindingWrite) return ports.api.put(id, pd, diskBaseline.get(id), diskRevision.get(id) ?? undefined, pj, spec, bindingWrite)
+        return ports.api.put(id, pd, diskBaseline.get(id), diskRevision.get(id) ?? undefined, pj, ...(spec ? [spec] : []))
       })
       .then((res) => {
+        writtenVersions.set(id, version)
         diskBaseline.set(id, pd.updatedAt)
         if (res.revision) diskRevision.set(id, res.revision)
         ports.dropLocalCopy(id, pd)
         ports.onWritten(id, res.saved_at ?? Date.now(), {
           pj,
           metadata: res.metadata,
-          ...(res.figure_snapshots !== undefined ? { figureSnapshots: res.figure_snapshots, snapshotContext } : {}),
+          ...(bindingWrite ? { bindingWrite, projectFile: res.project_file, revision: res.revision } : {}),
+          ...(res.figure_snapshots !== undefined || res.chart_sources !== undefined ? { snapshotContext } : {}),
+          ...(res.figure_snapshots !== undefined ? { figureSnapshots: res.figure_snapshots } : {}),
+          ...(res.chart_sources !== undefined ? { chartSources: res.chart_sources } : {}),
         })
         ports.outcome(trigger, 'ok')
+        if (res.project_layout) {
+          if (bindingWrite) ports.onProjectLayout?.(id, pj, res.project_layout, gen, bindingWrite)
+          else ports.onProjectLayout?.(id, pj, res.project_layout, gen)
+        }
       })
       .catch((err: unknown) => {
         // 磁盘写失败（含被 409 挡下的过期写）：本机副本仍在（flush 时已写，
@@ -312,7 +360,8 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
               ? conflictIssue(id, err)
               : null
         ports.outcome(trigger, conflict ? 'conflict' : 'failed')
-        ports.onFailed(id, conflict)
+        if (bindingWrite) ports.onFailed(id, conflict, bindingWrite)
+        else ports.onFailed(id, conflict)
       })
       .finally(() => {
         diskBusy = false
@@ -323,7 +372,7 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
           // 内容已经在本机副本里，等用户裁决完再写。只跳过它——排在后面的别的
           // 文档照写，否则它们没人处理、等待方也一直醒不来（#411）。
           if (ports.writeBlocked() && ports.isCurrent(qid)) continue
-          schedule(qid, queued.pd, queued.pj, queued.snapshotContext)
+          enqueue(qid, queued.pd, queued.pj, queued.snapshotContext, queued.version, queued.project, queued.gen, queued.bindingWrite)
           return
         }
         settleIdle()
@@ -332,6 +381,7 @@ export function createDiskWriter(ports: DiskWriterPorts): DiskWriter {
 
   return {
     schedule,
+    writeVersion: (id) => ({ scheduled: scheduledVersions.get(id) ?? 0, written: writtenVersions.get(id) ?? 0 }),
     whenIdle,
     markManual: () => {
       manualSavePending = true

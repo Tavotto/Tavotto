@@ -18,6 +18,7 @@ import {
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { useExactPanelManifest, usePanelRender } from '@/store/renderStore'
 import { frameSwitchAvailable, frameSwitchPatch } from '@/lib/figureFrame'
+import { useCanEditPanel } from '@/lib/panelEditability'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { formatQuantity } from '@/i18n/format'
 import { BASE_FONT_PT, effectiveDpi, effectivePt, formatCm, formatMm, round1 } from '@/lib/units'
@@ -37,6 +38,7 @@ import {
   rotatePanels,
   setPanelAspectLocked,
   setPanelOpacity,
+  setPanelRasterKind,
   updateObjects,
 } from '@/store/actions'
 import { reasonText, statusLabel } from '@/lib/readinessText'
@@ -54,7 +56,9 @@ import {
 import { Button, IconButton } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Row, Section } from '../ui/Field'
+import { Select, type SelectOption } from '../ui/Select'
 import { SummaryRow } from '../ui/SummaryRow'
+import { isRasterKind, RASTER_KINDS, type RasterKind } from '@/lib/rasterKind'
 import { NumberField, TextInput } from '../ui/Input'
 import { Notice, NoticeReveal } from '../ui/Notice'
 import { Tip } from '../ui/Tooltip'
@@ -76,13 +80,14 @@ function sharedPanel<T>(objs: PanelObject[], pick: (o: PanelObject) => T): T | u
 
 export function PanelSection({ objs }: { objs: PanelObject[] }) {
   const one = objs.length === 1 ? objs[0] : null
+  const editable = useCanEditPanel(one)
   if (!objs.length) return null
 
   return (
     <>
       {/* 头部之下先是进图内编辑的紧凑入口（参数化面板的核心动作），然后
           变换 → 内容适配 → 排列 → 更多 → 源文件（2026-09-13 审计 B09 的固定顺序） */}
-      {one?.script && <ElementEditEntry panel={one} />}
+      {one && editable && <ElementEditEntry panel={one} />}
       {one && <PanelCapabilityNote panel={one} />}
       {one && <PanelFrameNote panel={one} />}
       <GeometrySection objs={objs} />
@@ -109,9 +114,10 @@ export function PanelSection({ objs }: { objs: PanelObject[] }) {
  * （「这一轮还不知道」不是一种状态）。
  */
 export function PanelCapabilityNote({ panel }: { panel: PanelObject }) {
+  const editable = useCanEditPanel(panel)
   useTranslation('inspector')
   const cap = useAssetStore((s) => s.byId[panel.fileId]?.capability)
-  const show = !panel.script && !!cap && cap.status !== 'editable'
+  const show = !editable && !!cap && cap.status !== 'editable'
   return (
     // 能力是异步到的：事后才出现的说明条不硬插，包 NoticeReveal（下面的控件顺着滑下去，不瞬间跳一格）
     <NoticeReveal open={show}>
@@ -537,6 +543,8 @@ interface Quality {
   value: string
   hint: string
   bad: boolean
+  /** 位图面板：值右侧放「图的种类」下拉（ADR 0227）；矢量面板没有 */
+  raster?: PanelObject
 }
 
 export function qualityOf(o: PanelObject): Quality {
@@ -563,7 +571,59 @@ export function qualityOf(o: PanelObject): Quality {
     label: pn('effectiveDpi'),
     value: dpi ? `${dpi} dpi` : pn('unknown'),
     hint: pn(bad ? 'dpiHintBad' : 'dpiHint'),
+    raster: o,
   }
+}
+
+/**
+ * 位图面板的「图的种类」：未确认 = 自动（后端 `raster_kind` 的结果，只读素材条目，前端不算像素），
+ * 写「看起来是…」；用户确认后去掉「看起来」。缺席（还没算完）与 `unknown`（判不出）都显示「图的种类」。
+ * 这一期只记录用户的选择，预检 / 导出都不读它。
+ */
+export function RasterKindSelect({ panel }: { panel: PanelObject }) {
+  useTranslation('inspector')
+  const seen = useAssetStore((s) => s.byId[panel.fileId]?.raster_kind?.status)
+  const auto = isRasterKind(seen) ? seen : null
+  const confirmed = isRasterKind(panel.rasterKind) ? panel.rasterKind : null
+  const autoName = auto ? pn(`rasterKindName.${auto}`) : null
+  const options: SelectOption<'auto' | RasterKind>[] = [
+    {
+      value: 'auto',
+      // 「自动」后面跟次级浅色的识别结果；没有结果只写「自动」
+      label: autoName ? (
+        <>
+          {pn('rasterKindAuto')}
+          <span className="text-ink-3"> · {autoName}</span>
+        </>
+      ) : (
+        pn('rasterKindAuto')
+      ),
+    },
+    // 「自动」与具体图类之间一条 1px 淡线，不加小标题
+    ...RASTER_KINDS.map((k, i) => ({
+      value: k,
+      label: pn(`rasterKindName.${k}`),
+      rowClass: i === 0 ? 'mt-1.5 before:absolute before:inset-x-1 before:-top-1 before:h-px before:bg-border/50' : undefined,
+    })),
+  ]
+  return (
+    <Select
+      value={confirmed ?? 'auto'}
+      onChange={(v) => setPanelRasterKind(panel.id, v === 'auto' ? null : v)}
+      options={options}
+      triggerLabel={confirmed ? pn(`rasterKindName.${confirmed}`) : auto ? pn(`rasterKindLooks.${auto}`) : pn('rasterKind')}
+      ariaLabel={pn('rasterKind')}
+      title={pn('rasterKindTip')}
+      contentAlign="end"
+      // 行内轻触发器：默认无底无框，悬停 / 打开才浮一层暖灰底（打开时不画 accent 边，键盘聚焦环仍在）；
+      // 自动识别的结果用次级字色，用户确认后提深一档
+      className={cn(
+        'h-6 w-auto min-w-0 max-w-full shrink-0 gap-1 border-transparent bg-transparent px-1.5 hover:border-transparent hover:bg-surface-hover',
+        'data-[state=open]:border-transparent data-[state=open]:bg-surface-hover',
+        confirmed ? 'text-ink' : 'text-ink-2',
+      )}
+    />
+  )
 }
 
 function PanelQuality({ objs }: { objs: PanelObject[] }) {
@@ -576,17 +636,36 @@ function PanelQuality({ objs }: { objs: PanelObject[] }) {
        type-number 的值，`bad` 只换字色，不铺 surface-2 / danger-surface（打磨 O1） */
     <div className="mt-4 flex flex-col gap-1.5">
       <p className="-mb-0.5 flex h-4 items-center type-section">{pn('diagnostics')}</p>
-      {items.map((q) => (
-        <Tip key={q.id} label={q.hint} side="left">
-          <div>
-            <Row label={q.label} labelWidth={INSPECTOR_LABEL_W}>
-              <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>
-                {q.value}
-              </span>
-            </Row>
-          </div>
-        </Tip>
-      ))}
+      {items.map((q) =>
+        q.raster ? (
+          /* 位图行：提示只包标签和数值；下拉在行尾右对齐，菜单打开时不出提示（它不在 Tip 里） */
+          <Row
+            key={q.id}
+            labelWidth={INSPECTOR_LABEL_W}
+            label={
+              <Tip label={q.hint} side="left">
+                <span>{q.label}</span>
+              </Tip>
+            }
+          >
+            {/* 右缘越过状态槽（w-5 + gap），与「层级 >」那几行的箭头对齐 */}
+            <div className="flex w-[calc(100%+1.5rem)] shrink-0 items-center justify-between gap-2">
+              <Tip label={q.hint} side="left">
+                <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>{q.value}</span>
+              </Tip>
+              <RasterKindSelect panel={q.raster} />
+            </div>
+          </Row>
+        ) : (
+          <Tip key={q.id} label={q.hint} side="left">
+            <div>
+              <Row label={q.label} labelWidth={INSPECTOR_LABEL_W}>
+                <span className={cn('type-number', q.bad ? 'text-danger' : 'text-ink')}>{q.value}</span>
+              </Row>
+            </div>
+          </Tip>
+        ),
+      )}
       {objs.length > 4 && (
         <p className="text-xs text-ink-3">{pn('morePanels', { count: objs.length - 4 })}</p>
       )}
@@ -697,9 +776,9 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
   useTranslation('inspector')
   const render = usePanelRender(panel)
   const editing = useUiStore((s) => s.elementPanelId === panel.id)
-  // 冷启动是文件级事实（SSE 写在 building 表里），渲染中是本变体的状态
-  const engineProgress = useRenderProgress(panel.fileId, render?.status === 'rendering', pn('building'))
-  const { active: building, cold } = engineProgress
+  // 构建中不说「脚本已更新」：这次构建正在把它刷新掉（进度本身由画布角标与元素树说，这里不重复）
+  const { active: building } = useRenderProgress(panel.fileId, render?.status === 'rendering', pn('building'))
+  const staleShown = !!render?.stale && !(building && !editing)
   // 图源脚本缺失时重建必然失败：此时说「脚本已更新」是错的，改说找不到脚本（短句，只说文件名，QA-WIN-48）
   const cap = useAssetStore((s) => s.byId[panel.fileId]?.capability)
   const sourceMissing = cap?.status === 'source_missing' || render?.code === 'script_not_found'
@@ -713,14 +792,6 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
   // 「整张图改了几项」与两颗恢复按钮上的数字是同一件事（审计 T32）：
   // 各自 `panel.overrides.length` 一遍就是同一条判据的两份实现
   const overrides = overrideCounts(panel.overrides, null).figure
-  /** 三条提示各自此刻的文案（可见时 title 与正文同源；不可见的也要写真实译文，保住换行足迹） */
-  const engineMessageText = (kind: 'cold' | 'building' | 'stale') =>
-    kind === 'stale'
-      ? staleText
-      : building && (kind === 'cold' ? cold : !cold) && !editing
-        ? engineProgress.text
-        : pn(kind === 'cold' ? 'coldBuilding' : 'building')
-
   return (
     <Section className="pb-4">
       <div className="flex items-center gap-1.5">
@@ -765,41 +836,22 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
         )}
       </div>
 
-      {/* 引擎状态是**一行**（2026-10-07 设计审计 §9.2：此前常驻两行隐形占位，约 42px）：冷启动 / 构建中 /
-          脚本已变三条叠在同一格里，同一时刻只显示一条（构建中优先——它正在把「脚本已变」刷新掉），
-          隐藏只改可见性：足迹常驻、按最长那条译文定高，首次渲染在 pointerdown / up 之间完成时
-          不会把翻转 / 数值框等控件上移（原生 click 随之丢失） */}
-      {/* 足迹为 0（2026-10-16）：三条提示叠在按钮下方、浮在节的下内边距里，不再给「改图里的内容」按钮下面留一条
-          常驻的死空白（原先 mt-1.5 + 20px ≈ 26px）；仍然只改可见性、不插拔节点，所以首次渲染完成时控件不挪位 */}
-      {/* 一行、超出截断（完整文案在 title）：窄栏 / 英文 / 更长的构建时长文案折成两行会盖到下一节（Codex #1110 P2）。
-          这一节的下内边距放到 16，那一行（2 + 12）整个落在它里面，不越过下一节的顶边 */}
+      {/* 「脚本已更新 / 找不到脚本」一行（2026-11-27：构建中 / 冷启动的进度不再在这里重复——画布上的角标与左栏元素树
+          已经在说，用户嫌按钮下面闪出一行小字难看）。足迹为 0：浮在节的下内边距里，只改可见性、不插拔节点，
+          渲染回包时不把下方控件挪位；一行、超出截断（完整文案在 title，Codex #1110 P2） */}
       <div data-panel-engine-status className="relative grid h-0 grid-cols-[minmax(0,1fr)]">
-        {(['cold', 'building', 'stale'] as const).map((kind) => {
-          const progress = !editing && building
-          const shown = kind === 'stale' ? !!render?.stale && !progress : progress && (kind === 'cold' ? cold : !cold)
-          return (
-            <p
-              key={kind}
-              data-panel-engine-message={kind}
-              data-panel-engine-progress={kind === 'stale' ? undefined : true}
-              data-render-progress={shown && kind !== 'stale' ? engineProgress.phase : undefined}
-              aria-hidden={!shown}
-              title={shown ? engineMessageText(kind) : undefined}
-              className={cn(
-                'col-start-1 row-start-1 mt-0.5 block h-3 truncate text-xs leading-3',
-                'text-ink-2',
-                !shown && 'invisible',
-              )}
-            >
-              {kind === 'stale' ? (
-                staleText
-              ) : (
-                // 「进行中」的字是 text-shimmer（宪法第七节的加载方言之一），不配呼吸点
-                <span className="text-shimmer">{engineMessageText(kind)}</span>
-              )}
-            </p>
-          )
-        })}
+        <p
+          data-panel-engine-message="stale"
+          aria-hidden={!staleShown}
+          title={staleShown ? staleText : undefined}
+          className={cn(
+            'col-start-1 row-start-1 mt-0.5 block h-3 truncate text-xs leading-3',
+            'text-ink-2',
+            !staleShown && 'invisible',
+          )}
+        >
+          {staleText}
+        </p>
       </div>
     </Section>
   )
@@ -839,7 +891,7 @@ export function SourceSection({
       }
     >
       {panel?.script && runtime && <RuntimeSourceArea panel={panel} />}
-      {panel?.script && !runtime && (
+      {(panel?.script || panel?.figureOrigin) && !runtime && (
         <>
           {/* 两页同一份动作行（打磨 O2） */}
           <OriginalFileActions panel={panel} />

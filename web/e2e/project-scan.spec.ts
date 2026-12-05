@@ -201,8 +201,8 @@ test('目录读不动：角标说「没能检查完」，而不是当成没有�
 
 test('教程进行中：教程层独占，引导卡不出现也不抢第二份焦点', async ({ app, page }) => {
   test.setTimeout(240_000)
-  // 工作台里从「更多」菜单打开三步新手教程（ADR 0136）：教程层盖住工作台，准备引导卡不出现，
-  // 焦点在教程层里，没有第二个抢焦点的东西
+  // 工作台里从「更多」菜单打开新手引导（ADR 0229）：引导层盖住工作台，准备引导卡不出现，
+  // 焦点在引导层里，没有第二个抢焦点的东西
   const a = await app()
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.goto(a.baseURL)
@@ -214,16 +214,16 @@ test('教程进行中：教程层独占，引导卡不出现也不抢第二份�
     await page.locator('[data-more-menu]').click()
     await page.locator('[data-onboarding-anchor="help-tutorial"]').click()
   }
-  const layer = page.locator('[data-native-tutorial]')
+  const layer = page.locator('[data-story-host]')
   await expect(layer).toBeVisible({ timeout: 60_000 })
-  await expect(page.locator('[data-tutorial-step]')).toHaveAttribute('data-tutorial-step', 'demo_import')
+  await expect(page.locator('[data-story-step]')).toHaveAttribute('data-story-step', 'start')
   await page.waitForTimeout(1500)
   await expect(layer).toHaveCount(1)
   await expect(card(page)).toHaveCount(0)
   await expect(pill(page)).toHaveCount(0)
   const focus = await page.evaluate(() => ({
     inScan: !!document.activeElement?.closest('[data-prep-card], [data-prep-pill]'),
-    inTutorial: !!document.activeElement?.closest('[data-native-tutorial]'),
+    inTutorial: !!document.activeElement?.closest('[data-story-host]'),
   }))
   expect(focus).toEqual({ inScan: false, inTutorial: true })
 })

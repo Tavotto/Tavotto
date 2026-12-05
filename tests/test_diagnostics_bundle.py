@@ -89,7 +89,7 @@ def snapshot(**extra):
         "onboarding": {
             "status": "paused",
             "flow_version": 3,
-            "completed_steps": ["demo_import"],
+            "completed_steps": ["figure"],
             "welcome_seen": True,
             "hint_seen_keys": ["panel_editable", "multi_select"],
         },
@@ -158,7 +158,7 @@ def test_get_bundle_still_works_and_keeps_the_old_three_files(client):
 def test_manifest_declares_its_own_schema(client):
     z = open_bundle(client.get("/api/diagnostics/bundle").data)
     manifest = json.loads(z.read("manifest.json"))
-    assert manifest["schema_version"] == 16
+    assert manifest["schema_version"] == 21
     assert manifest["frontend_snapshot_schema"] == 1
     assert manifest["trace_schema"] == 1
     assert manifest["privacy_mode"] == "safe-default"
@@ -448,7 +448,7 @@ def test_onboarding_summary_survives_the_backend_sanitiser_and_stays_closed():
     assert out["onboarding"] == {
         "status": "paused",
         "flow_version": 3,
-        "completed_steps": ["demo_import"],
+        "completed_steps": ["figure"],
         "welcome_seen": True,
         "hint_seen_keys": ["panel_editable", "multi_select"],
     }
@@ -461,10 +461,10 @@ def test_onboarding_summary_survives_the_backend_sanitiser_and_stays_closed():
     assert SECRET_TITLE not in json.dumps(out, ensure_ascii=False)
     # 长得像技术标识、但不在闭集里的串（`patient_123`）也挡住；闭集内的保留
     sneaky = snapshot()
-    sneaky["onboarding"]["completed_steps"] = ["patient_123", "demo_import", 7, None]
+    sneaky["onboarding"]["completed_steps"] = ["patient_123", "figure", 7, None]
     sneaky["onboarding"]["hint_seen_keys"] = ["secret_codename", "multi_select"]
     out = dfe.sanitize_snapshot(sneaky, _redact)
-    assert out["onboarding"]["completed_steps"] == ["demo_import"]
+    assert out["onboarding"]["completed_steps"] == ["figure"]
     assert out["onboarding"]["hint_seen_keys"] == ["multi_select"]
     # 老前端不带这一段：整段退化成空值，不抛
     old = snapshot()
@@ -1540,7 +1540,7 @@ def test_custom_endpoint_url_keeps_only_its_origin_in_export_and_sent_bundle(cli
         assert (
             json.loads(z.read("manifest.json"))["schema_version"]
             == engine_diagnostics.BUNDLE_SCHEMA_VERSION
-            == 16
+            == 21
         )
     for rec in ai_providers.list_providers():
         ai_providers.delete(rec["id"])

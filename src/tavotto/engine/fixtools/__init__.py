@@ -7,33 +7,97 @@ D1 登记「看」「试」两组；D2a 加「改」组（change.py：装包 / �
 
 from __future__ import annotations
 
-from .. import exectrace, fixmemory as _fixmemory
+from .. import exectrace, fixmemory as _fixmemory, fixtelemetry as _fixtelemetry
 from ..agent_runner.tools import Tool
 from ..agent_runner.wires import ToolResult
 from . import runreport as _runreport
 from .ask import ASK_TOOLS
 from .audit import AuditLog
-from .base import BLOCKED_CODES, FIX_SESSION_TIERS, TIERS, FixContext, FixTool
+from .base import (
+    BLOCKED_CODES,
+    FIX_SESSION_TIERS,
+    READ_ONLY_OUTWARD,
+    TIERS,
+    FixContext,
+    FixTool,
+    drop_empty_optionals,
+    offered,
+)
+from .candidate import CANDIDATE_TOOLS
 from .change import CHANGE_TOOLS
 from .command import COMMAND_TOOLS
 from .importpath import IMPORT_PATH_TOOLS
 from .link import LINK_TOOLS
 from .observe import OBSERVE_TOOLS
+from .packagecheck import PACKAGE_CHECK_TOOLS
 from .readscope import scrub
+from .reference import REFERENCE_TOOLS
+from .rtools import R_TOOLS
+from .syscomponents import SYSTEM_COMPONENT_TOOLS
 from .trial import TRIAL_TOOLS
 
 REGISTRY: dict[str, FixTool] = {
     t.name: t
     for t in (
         *OBSERVE_TOOLS,
+        *PACKAGE_CHECK_TOOLS,
+        *REFERENCE_TOOLS,
         *TRIAL_TOOLS,
         *CHANGE_TOOLS,
+        *CANDIDATE_TOOLS,
         *LINK_TOOLS,
         *IMPORT_PATH_TOOLS,
         *COMMAND_TOOLS,
+        *SYSTEM_COMPONENT_TOOLS,
+        *R_TOOLS,
         *ASK_TOOLS,
     )
 }
+
+
+#: 修复进度的四步（界面的任务清单「找原因 → 动手修 → 运行验证 → 收尾」，用户 2026-11-25 拍板）：按工具所在的组归一步，
+#: 不靠模型自己列计划。「问与报」里只有 `propose_fix`（说方案就是在动手修）与 `finish` 推进；`ask_user` / `pick_file` /
+#: `prepare_diagnostics` 不推进（不在表里）。新加工具进了哪一组就自动归哪一步；`test_fix_stage_of_tool_covers_registry` 守着全覆盖。
+FIX_STAGES: tuple[str, ...] = ("diagnose", "fix", "verify", "finish")
+STAGE_OF_TOOL: dict[str, str] = {
+    **{t.name: "diagnose" for t in (*OBSERVE_TOOLS, *PACKAGE_CHECK_TOOLS, *REFERENCE_TOOLS)},
+    **{
+        t.name: "fix"
+        for t in (
+            *CHANGE_TOOLS,
+            *CANDIDATE_TOOLS,
+            *LINK_TOOLS,
+            *IMPORT_PATH_TOOLS,
+            *COMMAND_TOOLS,
+            *SYSTEM_COMPONENT_TOOLS,
+        )
+    },
+    **{t.name: "verify" for t in TRIAL_TOOLS},
+    "read_r_environment": "diagnose",
+    "run_r_selftest": "verify",
+    "install_r_packages": "fix",
+    "set_r_runtime": "fix",
+    "clear_r_install_lock": "fix",
+    "propose_fix": "fix",
+    "finish": "finish",
+}
+#: 不推进步骤的工具（只问用户 / 只整理说明）：与上表合起来正好是整张注册表
+STAGE_NEUTRAL_TOOLS = frozenset({"ask_user", "pick_file", "prepare_diagnostics"})
+
+
+def next_stage(cur: str | None, rnd: int, tool: str) -> tuple[str | None, int]:
+    """工具开始时步骤怎么走（纯函数）：往后的步骤直接到；验证之后又动手修 = 下一轮（不把勾收回）；
+    往前的其余情况（修着修着又看一眼文件、验证完又读日志）停在原步。认不出 / 中性的工具不动。"""
+    st = STAGE_OF_TOOL.get(tool)
+    if st is None:
+        return cur, rnd
+    if cur is None:
+        return st, rnd
+    if FIX_STAGES.index(st) > FIX_STAGES.index(cur):
+        return st, rnd
+    if st == "fix" and cur == "verify":
+        return "fix", rnd + 1
+    return cur, rnd
 
 
 # 提示只点名本会话调得到的工具（ADR 0197 第 1 层）：注册表由这里交给 runreport，不让它反过来 import 本包（免得成环）
@@ -69,6 +133,19 @@ REFUSED_BEFORE_ACTING = frozenset(
         "snapshot_failed",
         "no_script",
         "run_arguments_sensitive",
+        # verify_candidate_environment 动手之前的拒绝（不是候选 / 过期 / 过时 / 不适用 / 绕过它的别的工具）：什么都没试
+        "not_a_candidate",
+        "candidate_expired",
+        "candidate_not_applicable",
+        "candidate_stale",
+        "candidate_environment",
+        # set_run_environment 写之前的校验（ADR 0221 修订 §九-2）：被拒就什么都没写
+        "run_env_bad_key",
+        "run_env_denied_key",
+        "run_env_credential_key",
+        "run_env_bad_value",
+        "run_env_bad_dir",
+        "run_env_too_many",
         # write_launcher 写之前的校验（ADR 0194）：启动脚本不合格就什么都没写
         "launcher_syntax_error",
         "launcher_too_large",
@@ -86,7 +163,8 @@ TRANSCRIPT_MAX_ENTRIES = 60
 def _remember(ctx: FixContext, tool: str, result: ToolResult) -> None:
     """工具返回（已脱敏）进内存里的修复经过；只留尾部，条数有界。不抛。"""
     try:
-        text = result.content or ""
+        text = result.content if result.transcript_content is None else result.transcript_content
+        text = text or ""
         if len(text) > TRANSCRIPT_ENTRY_CHARS:
             text = "…" + text[-TRANSCRIPT_ENTRY_CHARS:]
         ctx.transcript.append(
@@ -120,6 +198,7 @@ def run_tool(
     """所有接法共用的调用入口：档位检查 → handler → 脱敏 → 审计。不抛。
 
     执行追踪的 tool_call **只在这里记**（内置执行器与 CLI 经 MCP 都走这一个入口）：父层「等工具返回」不另记一次调用。"""
+    raw_args = args
     ctx.step += 1
     ctx.call_meta = {}
     trace = getattr(ctx, "trace", None) or exectrace.NullTrace()
@@ -130,14 +209,19 @@ def run_tool(
         attributes={"tool": tool.name, "tier": tool.tier},
     )
     ctx.trace_tool_span = span
-    if tool.tier not in ctx.allowed_tiers:
+    if tool.tier not in ctx.allowed_tiers or not offered(tool.name, ctx):
         result = _failed(
             tool.name, "tier_not_allowed", "This tool is not available in this session."
         )
     elif not isinstance(args, dict):
         result = _failed(tool.name, "bad_arguments", "Arguments must be a JSON object.")
     else:
-        changes_execution = tool.tier in {"tavotto", "listed", "user_env", "outward"}
+        # 审计记模型原样发来的（`raw_args`），handler 与后面的「记住做法」读去掉空可选值后的
+        args = drop_empty_optionals(tool, args)
+        changes_execution = (
+            tool.tier in {"tavotto", "listed", "user_env", "outward"}
+            and tool.name not in READ_ONLY_OUTWARD
+        )
         if changes_execution:
             # Even a failed command/install can have made a partial change. A
             # previous application run must never certify that new state.
@@ -159,7 +243,10 @@ def run_tool(
     if result.mutated:
         ctx.verification = None
     result.content = scrub(result.content)
+    if result.transcript_content is not None:
+        result.transcript_content = scrub(result.transcript_content)
     _remember(ctx, tool.name, result)
+    _fixtelemetry.note_result(ctx, tool.name, result.code if result.is_error else "")
     ctx.trace_tool_span = None
     approved_by = _approved_by(result, ctx)
     if (
@@ -175,7 +262,9 @@ def run_tool(
         if tool.name == "rollback":
             # 回滚撤掉了快照之后的改动：哪些还生效说不准，宁可都不记（Codex #2100 P2）
             ctx.fixes_made.clear()
+            ctx.fix_tools.clear()
         else:
+            ctx.fix_tools.append(tool.name)
             made = _fix_made(tool.name, args)
             if made is not None and made[0] == "launcher" and isinstance(made[1].get("text"), str):
                 ctx.fix_secrets |= _fixmemory.launcher_secrets(made[1]["text"])
@@ -207,7 +296,7 @@ def run_tool(
             step=ctx.step,
             tool=tool.name,
             tier=tool.tier,
-            args=args,
+            args=raw_args,
             approved_by=_approved_by(result, ctx),
             result={"ok": not result.is_error, "code": result.code, "summary": result.summary},
             snapshot=ctx.call_meta.get("snapshot"),
@@ -215,15 +304,21 @@ def run_tool(
             sandbox=ctx.call_meta.get("sandbox"),
             command_tier=ctx.call_meta.get("command_tier"),
             attempt=ctx.call_meta.get("attempt"),
+            known_issue=ctx.call_meta.get("known_issue"),
         )
     return result
+
+
+def tools_for(ctx: FixContext) -> list[FixTool]:
+    """本会话给模型的工具（注册表顺序）：R 修复会话只给 `R_SESSION_TOOLS`，Python 修复会话不给 R 工具。内置执行器与 CLI 经 MCP 同口径。"""
+    return [t for t in REGISTRY.values() if offered(t.name, ctx)]
 
 
 def build_agent_tools(ctx: FixContext, audit: AuditLog | None = None) -> list[Tool]:
     """注册表 → 内置执行器的工具（`agent_runner.tools.Tool`）。tier 随工具带上，但不会发给模型。"""
     audit = audit if audit is not None else AuditLog()
     tools: list[Tool] = []
-    for ft in REGISTRY.values():
+    for ft in tools_for(ctx):
 
         def handler(args: dict, _ft: FixTool = ft) -> ToolResult:
             return run_tool(_ft, ctx, args, audit)
@@ -249,5 +344,6 @@ __all__ = [
     "FixContext",
     "FixTool",
     "build_agent_tools",
+    "tools_for",
     "run_tool",
 ]

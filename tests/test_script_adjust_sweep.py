@@ -35,11 +35,14 @@ pytest_plugins = ("support.scriptadjust_harness",)
 _DEDICATED: dict[tuple[str, str], str] = {
     ("text", "pos_frac"): "test_moves_on_a_tight_cropped_figure_land_where_the_editor_shows",
     ("legend", "loc_frac"): "test_moves_on_a_tight_cropped_figure_land_where_the_editor_shows",
+    # 创建型修改：不在 manifest 的可编辑字段里，扫描采不到；六类源 × 无 / tight / constrained 布局各一条用例
+    ("text", "copy_of"): "test_edited_script_with_a_copy_passes_the_replay_gate",
     ("text", "fontfamily"): "test_font_edits_replay_identically",
     ("legend_text", "fontfamily"): "test_font_edits_replay_identically",
     ("ticks", "fontfamily"): "test_font_edits_replay_identically",
     ("axes", "invert_x"): "test_inverted_axes_replay_identically",
     ("axes", "invert_y"): "test_inverted_axes_replay_identically",
+    ("bar_series", "bar_thickness"): "test_horizontal_bar_thickness_replays_identically",
     # 改名不动像素也不动几何（脚本的图例在 savefig 之前就建好了），整图扫描对它是隐形的：变异实测写成常量仍然绿
     **{
         (cls, "label"): "test_renames_reach_the_objects"

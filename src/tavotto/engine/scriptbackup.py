@@ -67,6 +67,11 @@ SLUG_READABLE_MAX_BYTES = 96
 ORIGINAL_NAME = "original.py"
 META_NAME = "meta.json"
 
+
+def _original_name(script: str) -> str:
+    return "original.R" if Path(script).suffix.lower() == ".r" else ORIGINAL_NAME
+
+
 #: 备份状态：磁盘此刻就是这份备份记下的「改后」/ 还是「改前」（从未生效或已复原）/ 两者都不是。
 STATE_CURRENT = "current"
 STATE_BEFORE = "before"
@@ -339,7 +344,7 @@ def _metas(parent: Path) -> list[tuple[Path, dict]]:
             meta = json.loads((d / META_NAME).read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        if isinstance(meta, dict) and (d / ORIGINAL_NAME).is_file():
+        if isinstance(meta, dict) and (d / _original_name(str(meta.get("script", "")))).is_file():
             out.append((d, meta))
     out.sort(key=lambda it: (it[1].get("created", 0), it[0].name))
     return out
@@ -377,6 +382,18 @@ def replace(
         )
 
 
+def backup_only(
+    store: Store, script: str, data: bytes, *, kind: str, meta: dict | None = None
+) -> dict:
+    """把 `data` 备份两处（与 `replace` 同一套目录、同一套 fsync / 回滚），**不碰原件**：用来留一份「此刻的字节」或「起跑快照」，
+    之后由用户点了才经 `replace(expect_before=…)` 还原。返回备份记录（含 `id`；`before` 是 `data` 的摘要）。"""
+    path = resolve(store.root, script)
+    with scriptlock.script_guard(path):
+        return _replace_locked(
+            store, script, path, data, kind=kind, expect_before="", meta=meta, backup_data=data
+        )
+
+
 def _replace_locked(
     store: Store,
     script: str,
@@ -386,9 +403,11 @@ def _replace_locked(
     kind: str,
     expect_before: str,
     meta: dict | None,
+    backup_data: bytes | None = None,
 ) -> dict:
-    old = path.read_bytes()
-    if sha256(old) != expect_before:
+    """`backup_data` 给了 = 只备份它、不写原件（`backup_only`）；不给 = 备份磁盘上的原件再替换。"""
+    old = path.read_bytes() if backup_data is None else backup_data
+    if backup_data is None and sha256(old) != expect_before:
         raise ScriptEditError(
             ERROR_SCRIPT_CHANGED, "预览之后脚本被改过了，请重新预览", script=script
         )
@@ -427,8 +446,9 @@ def _replace_locked(
         mdir.mkdir(parents=True, exist_ok=False)
         created.append(mdir)
         record["id"] = f"{slug}/{pdir.name}"
+        backup_name = _original_name(script)
         for d in (pdir, mdir):
-            atomicio.write_bytes(d / ORIGINAL_NAME, old)
+            atomicio.write_bytes(d / backup_name, old)
             atomicio.write_json(d / META_NAME, record, indent=2)
         # 文件与时间戳目录自己落了盘不够：把它挂进备份树的那些目录项也要落盘，否则掉电后
         # 改后的脚本在、两份备份目录却可能都不在（Codex 评 #730 P2）
@@ -445,12 +465,20 @@ def _replace_locked(
             ERROR_BACKUP_FAILED, f"备份写不进去，脚本没有被修改：{exc}", script=script
         ) from exc
     # 备份与确认之间的最后一次核对：竞争窗口只剩这一次读与 replace 之间
-    if sha256(path.read_bytes()) != expect_before:
+    if backup_data is None and sha256(path.read_bytes()) != expect_before:
         for d in created:
             shutil.rmtree(d, ignore_errors=True)
         raise ScriptEditError(
             ERROR_SCRIPT_CHANGED, "预览之后脚本被改过了，请重新预览", script=script
         )
+    if backup_data is not None:
+        record["durable"] = True
+        for parent in (store.project_dir / slug, store.mirror_dir / slug):
+            try:
+                _prune(parent)
+            except OSError:
+                pass
+        return record
     durable = True
     try:
         scriptlock.write_script(path, new_bytes, mode=stat.S_IMODE(st.st_mode))
@@ -555,13 +583,11 @@ def load(store: Store, backup_id: str) -> tuple[dict, bytes]:
         d = base / parts[0] / parts[1]
         try:
             meta = json.loads((d / META_NAME).read_text(encoding="utf-8"))
-            data = (d / ORIGINAL_NAME).read_bytes()
+            if not isinstance(meta, dict) or not _bound(meta, parts[0], parts[1]):
+                continue
+            data = (d / _original_name(meta["script"])).read_bytes()
         except (OSError, ValueError):
             continue
-        if (
-            isinstance(meta, dict)
-            and _bound(meta, parts[0], parts[1])
-            and sha256(data) == (meta.get("before") or {}).get("sha256")
-        ):
+        if sha256(data) == (meta.get("before") or {}).get("sha256"):
             return meta, data
     raise ScriptEditError(ERROR_BACKUP_UNKNOWN, "没有这份备份", id=backup_id)

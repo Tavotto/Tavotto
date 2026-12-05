@@ -26,7 +26,7 @@ from tavotto.engine import (
     ai_history,
     discover,
 )
-from tests.test_ai_data_profile import make_xlsx
+from tests.test_ai_data_profile import STYLES, C, make_xlsx
 from tests.test_ai_data_propose import (
     WORKER_PY,
     checks_of,
@@ -966,3 +966,242 @@ def replace_label(src, label):
 def test_the_collide_code_is_a_registered_propose_error():
     assert "tables_labels_collide" in P.ERROR_CODES
     P.ProposeError("tables_labels_collide")
+
+
+def test_the_paired_mark_lives_on_the_candidate_and_survives_replace():
+    """成对的标记长在候选自己身上（#2179）：`replace` 换配方（误差类型、看图目的重排……）标记照旧，不靠 `id(配方)` 旁挂、也不用手动挪。"""
+    from dataclasses import replace
+
+    from tavotto.engine import ai_data_recipe as recipe_mod
+
+    split = recipe_mod.CandidateVariant("split", "batch")
+    assert split.to_dict() == {"kind": "split", "column": "batch"}
+    assert recipe_mod.CandidateVariant("by_file").to_dict() == {"kind": "by_file"}
+    cand = recipe_mod.Candidate("trend_mean", object(), split)  # type: ignore[arg-type]
+    again = replace(replace(cand, recipe=object()), recipe=object())
+    assert again.variant is split
+
+
+def test_the_split_mark_names_the_column_the_figure_really_splits_by():
+    """文件里有两列都在文件内有多个取值时，「按某列再分开」的列名取配方真用到的那一列，不是 `splittable` 的第一个。"""
+    from types import SimpleNamespace
+
+    from tavotto.engine.ai_data_propose import _split_column
+
+    rec = SimpleNamespace(facet="condition", group="file", x="time")
+    assert _split_column(rec, ("batch", "condition")) == "condition"
+    rec = SimpleNamespace(facet=None, group="batch", x="time")
+    assert _split_column(rec, ("condition", "batch")) == "batch"
+    rec = SimpleNamespace(facet=None, group="file", x="time")
+    assert _split_column(rec, ("batch",)) == "batch"  # 配方里一个都没用到：退回第一个（与之前一样）
+
+
+def test_paired_marks_survive_both_the_error_swap_and_a_purpose_reorder(project):
+    """误差类型换配方 + 看图目的重排同时发生：每张成对候选的标记仍对得上它自己的配方（按文件拆的那张配方里有 batch，只按文件的没有）。"""
+    _, client, figs, _ = project
+    rows = _arms(lambda i, k: "p" if k % 2 == 0 else "q")
+    for i, n in enumerate(("a", "b")):
+        put(figs, f"data/{n}.csv", rows(i))
+    tables = [{"path": "a.csv"}, {"path": "b.csv"}]
+    base = propose(client, tables=tables, render="lazy", answers={"y": "resp_mV"}).get_json()
+    cur = (base.get("purpose") or {}).get("code")
+    purposes = [p for p in (base.get("purpose") or {}).get("options", []) if p != cur]
+    answers = {"y": "resp_mV", "error": "sem", **({"purpose": purposes[-1]} if purposes else {})}
+    out = propose(client, tables=tables, render="lazy", answers=answers).get_json()
+    assert out["kind"] == "candidates", out
+    marked = [it for it in out["items"] if it.get("variant")]
+    assert {it["variant"]["kind"] for it in marked} == {"split", "by_file"}, out["items"]
+    for it in marked:
+        v = it["values"]
+        used = {v["group"], v["facet"], v["x"]}
+        assert ("batch" in used) == (it["variant"]["kind"] == "split"), it
+    ids = [(it["title_code"], json.dumps(it.get("variant"), sort_keys=True)) for it in out["items"]]
+    assert len(ids) == len(set(ids)), "成对的两张身份必须分得清"
+
+
+def _excel_percent_fixture(
+    path,
+    styles_per_cell,
+    values=(0.125, 0.29, 0.5, 0.75),
+    header="response",
+    zero_format="&quot;-&quot;",
+):
+    styles = (
+        STYLES.replace('numFmts count="3"', 'numFmts count="6"')
+        .replace(
+            "</numFmts>",
+            '<numFmt numFmtId="167" formatCode="0.000%"/>'
+            '<numFmt numFmtId="168" formatCode="0.0&quot;%&quot;"/>'
+            f'<numFmt numFmtId="169" formatCode="0.0%;(0.0%);{zero_format}"/></numFmts>',
+        )
+        .replace('cellXfs count="5"', 'cellXfs count="9"')
+        .replace(
+            "</cellXfs>",
+            '<xf numFmtId="10"/><xf numFmtId="167"/><xf numFmtId="168"/>'
+            '<xf numFmtId="169"/></cellXfs>',
+        )
+    )
+    rows = [["date", header]] + [
+        [f"2026-01-0{i}", C("f" if i == 2 else "n", val, style)]
+        for i, (val, style) in enumerate(zip(values, styles_per_cell, strict=True), 1)
+    ]
+    return make_xlsx(path, {"Sheet1": rows}, styles=styles)
+
+
+@pytest.mark.parametrize("styles", [[5, 5, 5, 5], [6, 6, 6, 6], [5, 6, 5, 6]])
+@needs_worker
+def test_csv_and_excel_percentages_render_on_identical_scale(project, tmp_path, styles):
+    _, client, figs, _ = project
+    put(
+        figs,
+        "data/text.csv",
+        [
+            ["date", "response"],
+            *[[f"2026-01-0{i}", v] for i, v in enumerate(["12.5%", "29%", "50%", "75%"], 1)],
+        ],
+    )
+    book = _excel_percent_fixture(figs / "data" / "book.xlsx", styles)
+    before = book.read_bytes()
+    # 默认 / v1 仍读到存储值，不能改非出图调用；v2 与生成的脚本才按显示比例。
+    raw = adf.inspect_data_source(book)
+    assert [adf.legacy_parse_cell(r[1])[1] for r in raw.rows] == [0.125, 0.29, 0.5, 0.75]
+    r = propose(
+        client,
+        tables=[{"path": "text.csv"}, {"path": "book.xlsx"}],
+        render="lazy",
+        answers={"x": "date", "y": ["response"]},
+    )
+    assert r.status_code == 200, r.get_json()
+    result = r.get_json()
+    rec = next(i for i in result["items"] if i.get("recommended"))
+    sess = next(s for s in P._SESSIONS.values() if s.id == result["session"])
+    item = sess.items[rec["id"]]
+    script = sess.dir / "tavotto_figures" / f"{item.stem}.py"
+    code = f"""
+import runpy
+from pathlib import Path
+import matplotlib.pyplot as plt
+runpy.run_path({str(script)!r}, run_name="__main__")
+ax = plt.gcf().axes[0]
+assert ax.get_ylabel() == "response (%)", ax.get_ylabel()
+assert {{line.get_label(): list(line.get_ydata()) for line in ax.lines}} == {{
+    "line | book": [12.5, 29.0, 50.0, 75.0], "line | text": [12.5, 29.0, 50.0, 75.0],
+}}
+assert Path({str(script.with_suffix(".pdf"))!r}).read_bytes().startswith(b"%PDF-")
+"""
+    run = subprocess.run(
+        [WORKER_PY, "-c", code],
+        cwd=script.parent,
+        env={**os.environ, "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(tmp_path / "mpl")},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=40,
+    )
+    assert run.returncode == 0, run.stderr
+    assert book.read_bytes() == before
+
+
+@pytest.mark.parametrize("style", [0, 7])  # General 或自定义格式中带引号的字面 %
+def test_unscaled_excel_values_are_not_guessed_or_combined_with_percent_csv(project, style):
+    _, client, figs, _ = project
+    put(figs, "data/text.csv", [["date", "response"], ["2026-01-01", "12.5%"]])
+    book = _excel_percent_fixture(figs / "data" / "book.xlsx", [style] * 4)
+    summary = adf.inspect_data_source(book, v2=True)
+    assert adf.parse_cell(summary.rows[0][1]) == ("numeric", 0.125)
+    assert adf.axis_label("response", summary) == "response"
+    r = propose(client, tables=[{"path": "text.csv"}, {"path": "book.xlsx"}], render="lazy")
+    assert r.status_code == 400 and r.get_json()["code"] == "tables_percent_scale_mismatch"
+
+
+def test_excel_column_with_only_some_percent_cells_reads_as_stored(tmp_path):
+    """一列里只有一部分格子设了百分比格式：存储值本来同一尺度，整列按存储原值读——不报错、不换算、轴标签不带 %。"""
+    book = _excel_percent_fixture(tmp_path / "mixed.xlsx", [5, 0, 5, 5])
+    summary = adf.inspect_data_source(book, v2=True)
+    plain = adf.inspect_data_source(
+        _excel_percent_fixture(tmp_path / "plain.xlsx", [0] * 4), v2=True
+    )
+    assert [[str(c) for c in r] for r in summary.rows] == [[str(c) for c in r] for r in plain.rows]
+    assert not any(isinstance(c, adf.NumberCell) for r in summary.rows for c in r)
+    assert summary.per_column["response"].percent_numeric == 0
+    assert adf.axis_label("response", summary) == "response"
+
+
+@pytest.mark.parametrize("plain_nonzero", ["0.25", "1e-999"])
+def test_plain_zero_cannot_hide_nonzero_mixed_scale(tmp_path, plain_nonzero):
+    values = [0.125, plain_nonzero, 0, 0.29]
+    book = _excel_percent_fixture(tmp_path / "mixed.xlsx", [5, 0, 0, 5], values)
+    control = _excel_percent_fixture(tmp_path / "general.xlsx", [0] * 4, values)
+    summary = adf.inspect_data_source(book, v2=True)
+    ordinary = adf.inspect_data_source(control, v2=True)
+    assert [str(r[1]) for r in summary.rows] == [str(r[1]) for r in ordinary.rows]
+    assert not any(isinstance(r[1], adf.NumberCell) for r in [*summary.rows, *ordinary.rows])
+    assert adf.axis_label("response", summary) == adf.axis_label("response", ordinary) == "response"
+
+
+@pytest.mark.parametrize("merge_csv", [True, False])
+@pytest.mark.parametrize(
+    ("zero_format", "styles"),
+    [
+        ("&quot;-&quot;", [8] * 4),
+        ("0", [8] * 4),
+        ("0.00", [8] * 4),
+        ("0", [5, 5, 0, 5]),  # 不带百分比格式的精确零，不能改变其余格子的比例
+    ],
+)
+@needs_worker
+def test_excel_percent_zero_preserves_neighboring_scale(
+    project, tmp_path, merge_csv, zero_format, styles
+):
+    _, client, figs, _ = project
+    values = [0.125, -0.125, 0, 0.29]
+    text_values = ["12.5%", "-12.5%", "0%", "29%"]
+    expected = [12.5, -12.5, 0, 29.0]
+    header = "response" if merge_csv else "response (%)"
+    (figs / "data").mkdir(exist_ok=True)
+    book = _excel_percent_fixture(
+        figs / "data" / "percent.xlsx", styles, values, header, zero_format
+    )
+    inputs = [book]
+    tables = [{"path": book.name}]
+    if merge_csv:
+        csv = figs / "data" / "text.csv"
+        put(
+            figs,
+            "data/text.csv",
+            [["date", header]] + [[f"2026-01-0{i}", v] for i, v in enumerate(text_values, 1)],
+        )
+        inputs.append(csv)
+        tables.append({"path": csv.name})
+    before = [p.read_bytes() for p in inputs]
+    source = {"tables": tables} if merge_csv else {"table": book.name}
+    r = propose(
+        client, **source, render="lazy", understand=False, answers={"x": "date", "y": [header]}
+    )
+    assert r.status_code == 200, r.get_json()
+    result = r.get_json()
+    rec = next(i for i in result["items"] if i.get("recommended"))
+    sess = next(s for s in P._SESSIONS.values() if s.id == result["session"])
+    script = sess.dir / "tavotto_figures" / f"{sess.items[rec['id']].stem}.py"
+    code = f"""
+import runpy
+from pathlib import Path
+import matplotlib.pyplot as plt
+runpy.run_path({str(script)!r}, run_name="__main__")
+ax = plt.gcf().axes[0]
+assert ax.get_ylabel() == "response (%)", ax.get_ylabel()
+ys = [list(line.get_ydata()) for line in ax.lines]
+assert ys == {[expected] * len(tables)!r}, ys
+assert Path({str(script.with_suffix(".pdf"))!r}).read_bytes().startswith(b"%PDF-")
+"""
+    run = subprocess.run(
+        [WORKER_PY, "-c", code],
+        cwd=script.parent,
+        env={**os.environ, "MPLBACKEND": "Agg", "MPLCONFIGDIR": str(tmp_path / "mpl")},
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=40,
+    )
+    assert run.returncode == 0, run.stderr
+    assert [p.read_bytes() for p in inputs] == before

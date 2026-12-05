@@ -117,6 +117,65 @@ DENY_NAME_PATTERNS: tuple[str, ...] = (
     "service-account*.json",
     "password.txt",
     "passwords.txt",
+    # 2026-11-30 只收紧：精确文件名（无扩展名的凭据文件、系统口令 / 密钥列表、整名固定的令牌 / 凭据 JSON）
+    "kubeconfig",
+    "aws_credentials",
+    "known_hosts",
+    "authorized_keys",
+    "passwd",
+    "shadow",
+    "wallet.dat",
+    "auth.json",
+    "oauth.json",
+    # 主干（去掉扩展名后）恰好是这些词之一、扩展名是常见的数据 / 配置 / 文本类（`token.txt`、`secrets.csv`、`api_key.json`）。**整个主干相等，不是子串**
+    # （`tokens_per_layer.csv`、`secretion_rate.csv` 是普通数据文件，必须放行）。**扩展名不是「任意」**：标准库自己就有 `token.py` / `secrets.py`
+    # （及 `token.cpython-313.pyc`），用户项目里也常有 `secrets.py`；严格试跑的进程内守卫共用这张表，写成 `token.*` 会让 `import tokenize` / `import secrets` 读不到源码。
+    *(
+        f"{stem}.{ext}"
+        for stem in (
+            "secret",
+            "secrets",
+            "token",
+            "tokens",
+            "apikey",
+            "api_key",
+            "api-key",
+            "access_token",
+            "refresh_token",
+            "password",
+            "passwords",
+        )
+        for ext in (
+            "txt",
+            "csv",
+            "tsv",
+            "json",
+            "yaml",
+            "yml",
+            "toml",
+            "ini",
+            "cfg",
+            "conf",
+            "xml",
+            "xls",
+            "xlsx",
+            "dat",
+            "log",
+            "md",
+            "properties",
+        )
+    ),
+    "secret",
+    "secrets",
+    "token",
+    "tokens",
+    "apikey",
+    "api_key",
+    "api-key",
+    "access_token",
+    "refresh_token",
+    "password",
+    "passwords",
 )
 #: `id_rsa.pub` 之类公钥不是秘密
 _NAME_EXEMPT_SUFFIX = (".pub",)
@@ -135,18 +194,27 @@ class Resolved:
 
 
 def _tavotto_secret_paths() -> list[Path]:
-    """Tavotto 自己存密钥的地方：`config.json`（AI 服务商的 api_key 明文在里面）。"""
+    """Tavotto 自己存密钥的地方：`config.json`（AI 服务商的 api_key 明文在里面）与 `data_dir()/siwc/`（ChatGPT 登录的
+    访问 / 刷新 / ID 令牌，ADR 0209——整个目录都拦，按前缀匹配，账号文件名 `oaiapp_*.json` 不靠文件名规则）。"""
+    out: list[Path] = []
     try:
         from .. import config
 
-        return [config.config_path()]
+        out.append(config.config_path())
     except Exception:  # noqa: BLE001 - 取不到就退回只拦通用的
-        return []
+        pass
+    try:
+        from .. import siwc_store
+
+        out.append(siwc_store.root())
+    except Exception:  # noqa: BLE001
+        pass
+    return out
 
 
 def deny_spec() -> dict:
     """硬拦表的机器可读投影（D3：CLI 自带「读文件」工具的权限规则从这里生成，不手抄第二份）。
-    `home_relative` = `DENY_HOME_RELATIVE`；`names` = `DENY_NAME_PATTERNS`；`absolute` = Tavotto 自己存密钥的文件。
+    `home_relative` = `DENY_HOME_RELATIVE`；`names` = `DENY_NAME_PATTERNS`；`absolute` = Tavotto 自己存密钥的文件或目录（目录按前缀拦）。
     每次调用现读模块属性，所以改表的一侧，生成物跟着变。"""
     return {
         "home_relative": list(DENY_HOME_RELATIVE),
@@ -163,13 +231,19 @@ def scrub(text: str) -> str:
         text = diagnostictext.redact_text(text)
     except Exception:  # noqa: BLE001 - 脱敏不该被它拖垮，退到下面的形状规则
         pass
+    return _HIGH_ENTROPY.sub(_mask_entropy, scrub_secret_shapes(text))
+
+
+def scrub_secret_shapes(text: str) -> str:
+    """只套「密钥形状」规则（私钥块、HTTP 凭据头、`key=值`、Bearer、常见令牌形状、URL 里的用户信息）；**不**套诊断包的
+    路径 / 邮箱等通用脱敏，也**不**套高熵打码。给数据文件原文用（数据准备，ADR 0215）：序列 ID、哈希列、邮箱都是数据，
+    打码了模型就看不懂格式；而密钥形状的内容不论在哪都不发。`scrub` 是它再加通用脱敏与高熵打码。幂等。"""
     text = _PRIVATE_KEY_BLOCK.sub("[redacted private key]", text)
     text = _HTTP_CRED.sub(_mask_http_cred, text)
     text = _SECRET_ASSIGN.sub(_mask_secret, text)
     text = _BEARER.sub("Bearer ***", text)
     text = _TOKEN_SHAPES.sub("***", text)
-    text = _URL_USERINFO.sub(r"\g<pre>***@", text)
-    return _HIGH_ENTROPY.sub(_mask_entropy, text)
+    return _URL_USERINFO.sub(r"\g<pre>***@", text)
 
 
 #: HTTP 凭据头：整行（冒号后到行尾；JSON 形则是那一个字符串值；`curl -H '…'` 则到包着它的引号）换成 `***`。
@@ -259,13 +333,23 @@ _BENIGN_KEY = re.compile(
     r"(?i)(?:[\w-]+\.)*(?:"
     r"(?:max|min|num|n|total|count|limit|budget|used|prompt|completion|input|output)[_-]?tokens?"
     r"|tokens?[_-](?:count|limit|budget|used|usage)"
-    r"|tokeni[sz]er(?:[_-](?:name|path|type))?"
+    r"|tokeni[sz]ers?(?:[_-](?:name|path|type|parallelism))?"
     # 以 key 结尾但不是凭据：数据库 / 缓存 / 排序用的键，和几个碰巧以 key 结尾的英文词（整键匹配）
     r"|(?:primary|foreign|sort|cache|partition|hot|unique|group|join|lookup|index|row|map|dict|shortcut|"
     r"composite|natural|surrogate|order|range|hash|shard|s3[_-]?object)[_-]?keys?"
     r"|monkey|turkey|hockey|donkey|whiskey|jockey|lackey|keyboard\w*"
     r")"
 )
+
+
+_CREDENTIAL_NAME = re.compile(rf"(?i)[\w.-]{{0,400}}?(?:{_KEY}|{_SUFFIX_KEY})")
+
+
+def is_credential_name(name: str) -> bool:
+    """这个键名（环境变量名 / 配置键）长得像凭据吗？与 `scrub` 的「键 + 值」规则同一张表（`_KEY` / 后缀族 / `_BENIGN_KEY`），
+    不另写判据（ADR 0149 §三；ADR 0221 修订 §九-2 的 `set_run_environment` 拒绝键用它）。"""
+    name = str(name or "")
+    return bool(_CREDENTIAL_NAME.fullmatch(name)) and not _BENIGN_KEY.fullmatch(name)
 
 
 _LITERAL_NON_SECRETS = frozenset({"null", "none", "true", "false", "nil", "undefined"})
@@ -362,9 +446,8 @@ class ReadScope:
         return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
 
     def _name_denied(self, path: str) -> bool:
-        name = os.path.basename(path)
-        if self._ci:
-            name = name.casefold()
+        # 文件名一律不分大小写比（表里的模式都是小写）：`TOKEN.txt` 在 Linux 上也是凭据形状；只会拦得更多
+        name = os.path.basename(path).casefold()
         if name.endswith(_NAME_EXEMPT_SUFFIX):
             return False
         return any(fnmatch.fnmatchcase(name, pat) for pat in DENY_NAME_PATTERNS)

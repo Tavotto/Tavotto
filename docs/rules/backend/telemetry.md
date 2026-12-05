@@ -77,13 +77,30 @@ order: 270
   错误原文 / 会话 id；同意读同一份 `config.json`，插件不弹同意框（`unset` 的纯插件用户一个字节不发）；
   进程退出时 `flush(1.5)` 有界排空。**内嵌画布发起的调用（`origin="canvas"`）不记**——画布不发遥测；
   画布会调的工具都在 `server.CANVAS_TOOLS` 声明这个参数。看护：`tests/test_mcp_usage.py`、`web/e2e/mcp-canvas.spec.ts`。
+- **`ai_fix_session`（CONSENT_VERSION 5，ADR 0221 修订 §十三-7）出处只有一个**：`fixsession._settle`（审计与 trace 收尾之后）→
+  `fixsession._emit_telemetry` → `capture`；每个修复会话最多一条。属性全是闭集枚举 / 有界整数，词表（工具名 / 结果码 / 收尾码 / 提供方）在
+  `engine/fixtelemetry.py`，由 `tests/test_fixtelemetry.py` 与 `fixtools.REGISTRY`、工具错误码字面量（AST 扫）、`ai_catalog` 厂商 id 对拍；
+  **计数摊平成 `calls_<工具>` / `fails_<工具>` / `code_<码>` 独立整数属性，不放宽「没有 dict / list」**。工具结果只在 `run_tool` 里折成
+  （工具, 闭集码）计数进内存，结果文字一个字不进来；码表外 = `other`。加工具 / 加稳定错误码要同步 `fixtelemetry` 与代理契约。
+- **`data_figure_result`（CONSENT_VERSION 6，ADR 0231 三期）出处只有三个，都在服务端**：A 采用提交的结局（`app._data_figure_commit_run`
+  在 `run_task` 返回之后，**跳过 `deduped`**）、B 整理会话第一轮落到 `failed` / `cancelled`（`ai_data_prepare_session._finish_round` →
+  `_note_feedback`，同一会话同一状态只发一次）、C 同一进程里同一张表**第一次**得到 `nothing`（`ai_data_propose._note_feedback`）；
+  `ask` / `candidates` 不发；**不新增 `data_figure_started`**（没有可联结的尝试标识）。三处都只调 `engine/datafigsettle.py`（先问
+  `telemetry.enabled()`、再判引导舞台副本 `onboardingstage.is_stage_path`，没同意连属性都不算；`try/except` 不抛不阻塞），
+  属性在 `engine/datafigtelemetry.py` 里**对着闭集过一遍**再出去：图类 / 图元从 `ai_data_recipe.FAMILIES` / `MARKS` 派生、文件类型与分档复用
+  `datafigfeedback` 的闭集，`reason` 闭集（整理会话 / 画不出 / 提交失败稳定码）逐条写出并由 `tests/test_datafigtelemetry.py` 对着源常量与源码字面量（AST）对拍；
+  闭集外一律 `other`。**与诊断包那份内存记录（`datafigfeedback`，开关 `ai.data_figure.feedback` 缺省关）互相独立**：事件只受遥测同意与
+  `TAVOTTO_NO_TELEMETRY` 管，C 的「每表第一次」用 `datafigsettle` 自己的有界内存表，不读那份记录的 `nothing_counted`——开关关着事件照发、诊断包照样没有那一节。
+  加稳定码要同步 `datafigtelemetry.REASONS` 与代理契约；**代理未部署就不得发带它的客户端**（新事件会被静默 400）。
 - **编辑埋点只有一个调用点**：`documentStore.pushHistory`（commit 与 endTxn
   的共同漏斗）。一次拖动 = 一条事务 = 一条历史 = **一个事件**，不是 120 次
   pointermove；预览平面不 commit，因此天然不产生事件。`edit_kind` 由**历史
   标签的 key**（开发者写死的稳定标识）经闭表映射，查不到落 `other`——
   标签**文案**绝不能用，它被翻译过、还插值了用户的文件名与属性名。
-- **CONSENT_VERSION 现在是 4**（2026-11-04，ADR 0155 §11：`mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`，
-  两侧 `EVENTS` + 代理 `contract.py` + 插件 `usage.TOOLS` 一起登记；`reconsentDelta` 只写这一项新增）。以下是 3 的来历：
+- **CONSENT_VERSION 现在是 6**（2026-12-04，ADR 0231 三期：新事件 `data_figure_result`，`reconsentDelta` 只写这一项新增）。
+  版本史：5 = `ai_fix_session`（2026-12，ADR 0221 修订 §十三-7）；4 = `mcp_tool_call` 的工具名闭集加 `tavotto_list_journals`
+  （2026-11-04，ADR 0155 §11，两侧 `EVENTS` + 代理 `contract.py` + 插件 `usage.TOOLS` 一起登记）。以 `telemetry.py` 的版本史注释为准。
+  以下是 3 的来历：
   **CONSENT_VERSION 3**（2026-10-16，ADR 0134：导出终态事件 `export_result` + MCP 工具调用 `mcp_tool_call`
   + 诊断报告的可选错误摘要，**三个范围一次升版**；2 是 2026-09-02 Session 22 加的九条：刷新 / 接入状态 /
   教程三条 / 多选栏 / 保存 / 恢复 / 包操作）。升版三条保证各有用例：旧同意不再授权任何发送（含

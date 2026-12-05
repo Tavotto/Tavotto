@@ -94,6 +94,8 @@ finally:
 #: 换下一个位置继续找。native 的契约本来是「与 `python fig.py` 一致」，这是有意偏离，只在读不了时生效；
 #: 不写 stderr（那是用户的终端），记录随回执的 `runtime.import_skips` 回去。
 bridgeboot.install_unreadable_import_skipper()
+#: 项目的运行环境里的 DLL 目录（ADR 0221 修订 §九-2）：与 safe worker 同一个装配点，在用户脚本之前
+bridgeboot.install_run_dll_directories()
 _PATH_BASELINE = list(sys.path)
 
 #: 第一阶段只装纯标准库（捕获策略 + patch 规范化 + 执行事实）。**绝不在这里装
@@ -114,9 +116,13 @@ _PHASE2 = (
     "axestraversal",
     "spinemodel",
     "tickmodel",
+    "colorscale",
     "colorbarmodel",
     "legendmodel",
+    "manifest_fields",
+    "mixedtext",
     "overrides",
+    "figrelations",
     "manifest",
     "previewbudget",
     "preview_complexity",
@@ -197,6 +203,9 @@ def _install_savefig_hook(mfigure) -> None:
         return
     _REAL_SAVEFIG = mfigure.Figure.savefig
     figcapture.install_colorbar_capture(mfigure)
+    from matplotlib import legend as mlegend
+
+    figcapture.install_legend_capture(mlegend)
     # 与 safe worker 同一处兜底（#1872）：macOS 系统 Helvetica 小字号带 hinting 载字形失败时只对那一次按无 hinting
     # 重试。native 截图同样走 Agg（预览 / 活图），缺了它 safe→native 回退后照样起不来。
     from matplotlib.backends import backend_agg
@@ -241,6 +250,10 @@ def _install_savefig_hook(mfigure) -> None:
 
     def _savefig_bookkeeping(self, fname, kwargs, stem, call, observation) -> None:
         _SAVEFIG_OBSERVATIONS.complete(observation, "saved")
+        if _CAPTURING:
+            figcapture.snapshot_font_rc(
+                self
+            )  # 第一次成功存盘那一刻的 font.<通用族>（#2396，同图幅口径）
         # 写入者 / 调用记账只在这次真写盘成功之后：失败的保存磁盘上没动，不能让它顶掉别人
         if _CAPTURING and stem:
             # 簿记尽力而为：失败只是不记账，不改变用户 savefig 的结果（同 #1126 r4305538684）
@@ -453,7 +466,7 @@ def _apply_stem_aliases() -> None:
 # 用户上下文（与真实 python 对拍，见 tests/bridge/test_bridge_invocation.py）
 # ---------------------------------------------------------------------------
 def run_script(
-    target: str, argv: list, on_start=None, on_source=None, source: str | None = None
+    target: str, argv: list, on_start=None, source: str | None = None, *, on_source=None
 ) -> None:
     """等价于 `python <target> <argv…>`。
 
@@ -504,7 +517,7 @@ def run_script(
     exec(code, main_mod.__dict__)
 
 
-def run_script_entry(target: str, argv: list, entry: str, on_start=None, on_source=None) -> None:
+def run_script_entry(target: str, argv: list, entry: str, on_start=None, *, on_source=None) -> None:
     """库式模块的函数入口（ADR 0127 修订 2026-11-18，TVD-YB4Q）：整份模块执行完再调零参函数 `entry`。
 
     只在 `discover.native_entry_of` 判 `call` 时由父进程经 `--entry` 要：脚本没有 `if __name__` 守卫、顶层代码也不画图，
@@ -574,6 +587,7 @@ def run_module(
     on_origin=None,
     on_start=None,
     path_root: str | None = None,
+    *,
     on_source=None,
 ) -> None:
     """等价于 `python -m <target> <argv…>`。
@@ -1369,6 +1383,8 @@ class BridgeRun:
         # 每个屏障重新判一次 rcParams 的回退尾巴：脚本在两个屏障之间可能开了 usetex（撤回尾巴）
         # 或关了它（补回）。幂等，只动我们自己追加的那一份
         overrides.ensure_rcparams_fallback(list(self.session.capture.values()))
+        # 分段排（`mixedtext`）离开上一个屏障时撤了，这里补回；`instrument_all()` 有新图时也会补，幂等
+        _PKG.mixedtext.arm()
         for stem, state in list(self.session.states.items()):
             if stem not in self._known_stems:
                 # 这一轮**新出现**的图：`instrument_all()` 刚给它建过状态、
@@ -1379,6 +1395,9 @@ class BridgeRun:
                 # 上一个屏障按 pyplot 兜底捕获、之后才被按同一个 stem 存盘的图，第一次有了调用——
                 # `instrument_all()` 只管新图，不在这里补的话它在 native 里永远按 figsize、切边。
                 # 已有图幅 / 没有调用的图 `establish_frame` 当场返回
+                figcapture.pin_generic_font_families(
+                    state.fig
+                )  # #2396：先于图幅（量 tight 框要真渲染），同 instrument_all
                 self.session.establish_frame(stem, state.fig)
                 # 字体回退尾巴（ADR 0045）：屏障之间脚本可能往这张图加了默认族的文字；有 TeX
                 # 文字的图不补 rcParams，只有逐 Text 这一步兜得住它们。幂等
@@ -1450,6 +1469,8 @@ class BridgeRun:
             # 字体回退尾巴（ADR 0045）也是我们注入的状态：放行前撤回，脚本接着跑时 rcParams 是它自己
             # 的值；下一个屏障 `rebase()` 按当时有没有 TeX 文字重新判定。没放行成（owed）就留着
             overrides.restore_rcparams_fallback()
+            # 公式与中文混排的分段排同理：只在屏障内生效，脚本接着 savefig 存的是它自己会得到的样子
+            _PKG.mixedtext.disarm()
         return owed
 
     def resume_editing(self) -> None:
@@ -1457,6 +1478,7 @@ class BridgeRun:
         overrides = _PKG.overrides
         # 放行被拒前 `release_barrier` 可能已撤回尾巴：回到编辑态补回（有 TeX 文字则照旧不补）
         overrides.ensure_rcparams_fallback(list(self.session.capture.values()))
+        _PKG.mixedtext.arm()  # 放行被拒前已撤下：回到编辑态补回（见 `release_barrier`）
         for stem, state in self.session.states.items():
             try:
                 overrides.apply(state, self.saved_patches.get(stem) or [])
@@ -1760,6 +1782,19 @@ def _foreign_abi_extra(exc: BaseException, args) -> dict:
     return {"foreign_abi_folder": fact, "foreign_abi_folder_private": private} if fact else {}
 
 
+def _os_policy_extra(exc: BaseException, args) -> dict:
+    """脚本失败是不是「Windows 的系统安全策略拒绝装载一个编译扩展」（TVD-4H2M）：是则 `{"os_policy_block": {...}}`。
+    判据在 `bridgeboot.os_policy_block_facts`（与 safe worker 同一份）。带参数运行时模块名可能由 argv 变形而来，
+    这里没有 worker 那份「入口脚本静态 import」的归因，所以带参数就一律不带模块名（只多不少地收）；任何意外都当没有。"""
+    try:
+        fact = bridgeboot.os_policy_block_facts(
+            exc, (lambda _name: False) if args.user_argv else None
+        )
+    except Exception:  # noqa: BLE001
+        return {}
+    return {"os_policy_block": fact} if fact else {}
+
+
 def _image_format_extra(exc: BaseException, args) -> dict:
     """脚本失败是不是「图片内容与扩展名不符」（JPEG 存成 `.png`，TVD-3MWS）。判据在 `bridgeboot.image_format_facts`
     （与 safe worker 同一份）；带参数运行时文件名可能由 argv 变形而来，口径同 worker 的敏感运行；任何意外都当没有。"""
@@ -1886,6 +1921,7 @@ def main(argv: list | None = None) -> int:
             # 跳过之后仍失败、而失败是脚本加进 sys.path 的项目外目录读不了（ADR 0153）：只带目录名
             **_unreadable_folder_extra(exc, args),
             **_foreign_abi_extra(exc, args),
+            **_os_policy_extra(exc, args),
             **_image_format_extra(exc, args),
             **_missing_command_extra(exc, args),
         }
@@ -1947,6 +1983,12 @@ def main(argv: list | None = None) -> int:
             **(
                 {"image_format_mismatch": run.script_error["image_format_mismatch"]}
                 if run.script_error and run.script_error.get("image_format_mismatch")
+                else {}
+            ),
+            # 系统安全策略拦下了编译扩展（TVD-4H2M）：多半是脚本开头的 import，同样到不了屏障，只能随 exit 带走
+            **(
+                {"os_policy_block": run.script_error["os_policy_block"]}
+                if run.script_error and run.script_error.get("os_policy_block")
                 else {}
             ),
         )

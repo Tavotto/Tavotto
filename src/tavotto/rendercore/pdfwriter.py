@@ -62,6 +62,7 @@ from typing import Any, Mapping
 from .. import deflate
 from . import ir, placement, raster, rasterio
 from .hbshaper import HbFace, HbFaceProvider, require
+from .pdfsemantic import attach_canvas_text, read_canvas_text
 
 WRITER_ERROR_CODES = (
     "unsupported_capability",  # IR 用到了 CAPABILITIES["pdf"] 里声明 unsupported 的操作
@@ -70,6 +71,7 @@ WRITER_ERROR_CODES = (
     "source_bytes_missing",  # 节点引用的文件资源没有交进来字节（files 里没有这个 key）
     "source_identity",  # 交进来的字节 sha256 与资源身份不符
     "source_unreadable",  # 源 PDF 打不开 / 加密 / 没有这一页 / 位图解不开
+    "text_attachment_invalid",  # 落盘的附件内容或页面指纹对不上计划
 )
 
 
@@ -270,7 +272,9 @@ class PdfWriter:
             raise UnsupportedCapability(op, cap.reason, object_id)
 
     # -- 节点 -------------------------------------------------------------
-    def _emit(self, node: ir.Node, rec: _Recorder, ctm: ir.Matrix, depth: int) -> None:
+    def _emit(
+        self, node: ir.Node, rec: _Recorder, ctm: ir.Matrix, depth: int
+    ) -> placement.Placement | None:
         for op in ir.operations_of(node):
             self._check(op, getattr(node, "object_id", ""))
         if isinstance(node, ir.Path):
@@ -280,13 +284,16 @@ class PdfWriter:
             rec.ops.append(self._text_op(node, rec))
             self.facts.text_objects += 1
         elif isinstance(node, ir.Group):
-            self._group(node, rec, ctm, depth)
+            return self._group(node, rec, ctm, depth)
         elif isinstance(node, ir.ImportedPage):
-            self._imported_page(node, rec, ctm)
+            placed = self._imported_page(node, rec, ctm)
+            return placed if node.opacity > 0 else None
         elif isinstance(node, ir.Image):
-            self._image(node, rec)
+            placed = self._image(node, rec)
+            return placed if node.opacity > 0 else None
         else:  # validate() 已经挡住不认识的节点；这里是最后一道
             raise UnsupportedCapability(type(node).__name__.lower(), "不认识的节点", "")
+        return None
 
     # -- 面板 -------------------------------------------------------------
     def _source_bytes(self, node: ir.ImportedPage | ir.Image) -> tuple[ir.FileResource, bytes]:
@@ -395,7 +402,9 @@ class PdfWriter:
         }
         return child.pdf
 
-    def _imported_page(self, node: ir.ImportedPage, rec: _Recorder, ctm: ir.Matrix) -> None:
+    def _imported_page(
+        self, node: ir.ImportedPage, rec: _Recorder, ctm: ir.Matrix
+    ) -> placement.Placement:
         resource = self.page.resources[node.resource]
         if (
             isinstance(resource, ir.FileResource)
@@ -474,6 +483,7 @@ class PdfWriter:
             rec.xobjects[name] = form
             rec.ops.append(inner)
         self.facts.imported_pages.append(fact)
+        return pl
 
     def _charge_raster(self, node: ir.Image, res: ir.FileResource, width: int, height: int) -> None:
         """文档级像素预算：每个**不同**的位图资源在嵌入前记一次账，累计超过就拒——单张各判一次
@@ -579,7 +589,7 @@ class PdfWriter:
         self._image_objs[node.resource] = hit
         return hit
 
-    def _image(self, node: ir.Image, rec: _Recorder) -> None:
+    def _image(self, node: ir.Image, rec: _Recorder) -> placement.Placement:
         res, data = self._source_bytes(node)
         obj, fact = self._image_xobject(node, res, data)
         # Image XObject 画进单位正方形：可见框就是 (0, 0, 1, 1)
@@ -626,12 +636,15 @@ class PdfWriter:
                 "flip_v": node.flip_v,
             }
         )
+        return pl
 
-    def _group(self, node: ir.Group, rec: _Recorder, ctm: ir.Matrix, depth: int) -> None:
+    def _group(
+        self, node: ir.Group, rec: _Recorder, ctm: ir.Matrix, depth: int
+    ) -> placement.Placement | None:
         self.facts.groups += 1
         if isinstance(node.clip, ir.ClipUnion):
             self._union_clip_group(node, rec, ctm, depth)
-            return
+            return None
         inner = ["q"]
         if node.transform != ir.IDENTITY:
             inner.append(" ".join(_num(v) for v in node.transform) + " cm")
@@ -655,11 +668,16 @@ class PdfWriter:
             rec.xobjects[name] = form_rec  # save() 时再序列化成 Form XObject
             rec.ops.append(f"q /{self._gs(rec, node.opacity, node.opacity)} gs /{name} Do Q")
             self.facts.transparency_groups += 1
-            return
+            return None
         rec.ops.append("\n".join(inner))
+        placed = None
         for child in node.children:
-            self._emit(child, rec, local, depth + 1)
+            placed = self._emit(child, rec, local, depth + 1)
         rec.ops.append("Q")
+        # A canvas clip wraps one object without changing its page coordinates.
+        if node.clip is not None and node.transform == ir.IDENTITY and len(node.children) == 1:
+            return placed
+        return None
 
     def _union_clip_group(self, node: ir.Group, rec: _Recorder, ctm: ir.Matrix, depth: int) -> None:
         """True vector union, retaining each member's winding rule and curves.
@@ -1125,7 +1143,12 @@ class PdfWriter:
         )
         return self.pdf.make_indirect(stream)
 
-    def _build_document(self) -> None:
+    def _build_document(
+        self,
+        bookmark_titles: Mapping[int, str] | None = None,
+        annotation_indices: frozenset[int] = frozenset(),
+        panel_layer_titles: Mapping[int, str] | None = None,
+    ) -> None:
         import pikepdf
 
         rec = _Recorder()
@@ -1133,24 +1156,94 @@ class PdfWriter:
             self._check("page_background", "")
             w, h = self.page.width_pt, self.page.height_pt
             rec.ops.append(f"q {_rgb(self.page.background)} rg 0 0 {_num(w)} {_num(h)} re f Q")
-        for child in self.page.children:
-            self._emit(child, rec, ir.IDENTITY, 1)
+        bookmarks = []
+        layer_names: dict[str, str] = {}
+        panel_number = 0
+        for index, child in enumerate(self.page.children):
+            start = len(rec.ops)
+            placed = self._emit(child, rec, ir.IDENTITY, 1)
+            # Keep each marked node in its original position in the paint stack.
+            if len(rec.ops) > start:
+                layer_property = None
+                if panel_layer_titles is not None and index in panel_layer_titles:
+                    panel_number += 1
+                    title = panel_layer_titles[index]
+                    layer_property = f"/CanvasPanel{panel_number}"
+                    layer_names[layer_property] = (
+                        f"{panel_number}. {title}" if title else str(panel_number)
+                    )
+                elif index in annotation_indices:
+                    layer_property = "/CanvasAnnotations"
+                    layer_names[layer_property] = "Canvas annotations"
+                if layer_property is not None:
+                    rec.ops.insert(start, f"/OC {layer_property} BDC")
+                    rec.ops.append("EMC")
+            # Top-level panels share the page's coordinate system. The same
+            # placement just emitted the crop and transform into the PDF.
+            if bookmark_titles and index in bookmark_titles and placed is not None:
+                left, bottom, right, top = placed.bbox
+                left, bottom = max(0.0, left), max(0.0, bottom)
+                right = min(self.page.width_pt, right)
+                top = min(self.page.height_pt, top)
+                # At a touching edge the transform can leave sub-precision
+                # residue, which is not a drawable destination in the PDF.
+                if float(_num(left)) < float(_num(right)) and float(_num(bottom)) < float(
+                    _num(top)
+                ):
+                    number = len(bookmarks) + 1
+                    title = bookmark_titles[index]
+                    bookmarks.append(
+                        pikepdf.OutlineItem(
+                            f"{number}. {title}" if title else str(number),
+                            0,
+                            "FitR",
+                            left=left,
+                            bottom=bottom,
+                            right=right,
+                            top=top,
+                        )
+                    )
         self._build_fonts()
         content = self._serialize(rec)
+        resources = self._resources(rec)
+        if layer_names:
+            groups = {
+                key: self.pdf.make_indirect(pikepdf.Dictionary(Type=pikepdf.Name.OCG, Name=title))
+                for key, title in layer_names.items()
+            }
+            layer_order = pikepdf.Array(list(groups.values()))
+            self.pdf.Root.OCProperties = pikepdf.Dictionary(
+                OCGs=layer_order,
+                D=pikepdf.Dictionary(BaseState=pikepdf.Name.ON, Order=layer_order),
+            )
+            resources.Properties = pikepdf.Dictionary(groups)
         page = pikepdf.Dictionary(
             Type=pikepdf.Name.Page,
             MediaBox=pikepdf.Array([0, 0, float(self.page.width_pt), float(self.page.height_pt)]),
-            Resources=self._resources(rec),
+            Resources=resources,
             Contents=self.pdf.make_indirect(pikepdf.Stream(self.pdf, content)),
         )
         self.pdf.pages.append(pikepdf.Page(page))
+        if bookmarks:
+            with self.pdf.open_outline() as outline:
+                outline.root.extend(bookmarks)
 
-    def write(self, out: Path) -> WriteFacts:
+    def write(
+        self,
+        out: Path,
+        *,
+        bookmark_titles: Mapping[int, str] | None = None,
+        annotation_indices: frozenset[int] = frozenset(),
+        panel_layer_titles: Mapping[int, str] | None = None,
+        annotation_text: tuple[str, ...] | None = None,
+    ) -> WriteFacts:
         import pikepdf
 
-        self._build_document()
+        self._build_document(bookmark_titles, annotation_indices, panel_layer_titles)
         out = Path(out)
         _compress_unfiltered(self.pdf)
+        if annotation_text is not None:
+            attach_canvas_text(self.pdf, annotation_text)
         # compress_streams=False：qpdf 的 compress_streams 会把源里带 predictor 的 Flate 图片流解码再重压
         # （与 stream_decode_level 无关，qpdf 12.3.2 实测：29 张图的海报 76 ms、体积不变）。要压的只有
         # 确实没过滤的流，上一行已经压过；其余流原样照搬源的编码。
@@ -1164,6 +1257,15 @@ class PdfWriter:
         for doc in self._foreign_docs:  # 流数据已经写进文件，外来文档可以放了
             doc.close()
         self._foreign_docs.clear()
+        if annotation_text is not None:
+            try:
+                with pikepdf.Pdf.open(out) as written:
+                    if read_canvas_text(written) != annotation_text:
+                        raise ValueError("The saved attachment differs from the canvas plan")
+            except (pikepdf.PdfError, ValueError) as exc:
+                raise WriterError(
+                    "text_attachment_invalid", "PDF text attachment verification failed"
+                ) from exc
         data = out.read_bytes()
         self.facts.sha256 = hashlib.sha256(data).hexdigest()
         self.facts.bytes = len(data)
@@ -1292,7 +1394,138 @@ def write_pdf(
     out: Path,
     provider: HbFaceProvider,
     files: Mapping[str, bytes] | None = None,
+    *,
+    bookmark_titles: Mapping[int, str] | None = None,
+    annotation_indices: frozenset[int] = frozenset(),
+    panel_layer_titles: Mapping[int, str] | None = None,
+    annotation_text: tuple[str, ...] | None = None,
 ) -> WriteFacts:
     """IR → PDF 文件。`provider` 解析 `FontResource` → 已加载的脸（按 sha256 身份）；`files` 是
     `FileResource` key → 冻结字节（`sources.read_frozen()` 核过 hash 的那份），面板要它。"""
-    return PdfWriter(page, provider, files).write(out)
+    return PdfWriter(page, provider, files).write(
+        out,
+        bookmark_titles=bookmark_titles,
+        annotation_indices=annotation_indices,
+        panel_layer_titles=panel_layer_titles,
+        annotation_text=annotation_text,
+    )
+
+
+# --- TrueType 槽里装着 CFF 字体程序（摸底 T-003）----------------------------------------------
+#
+# matplotlib 的 Type 42 嵌入（`pdf.fonttype = 42`，导出强制它，见 `engine/figsession.EXPORT_FONTTYPE`）对
+# CFF 轮廓的 OpenType（`.otf`：思源黑体 / Noto CJK 的 otf、Inter、Myriad……）也照写 `CIDFontType2` +
+# `FontFile2`，塞进去的却是 `OTTO` 开头的字体程序——字体类型与字体程序对不上，`pdffonts` / poppler 报
+# 「Mismatch between font type and embedded font file」，预检 / 投稿系统的转换可能拒收或掉字。
+#
+# 修法：把那段 CFF 轮廓**转成 TrueType 轮廓**（fontTools 的 cu2qu，误差 ≤ 1 个字体单位），字形序号原样
+# 保留——matplotlib 写的 `/CIDToGIDMap`、`/W` 宽度表、ToUnicode 全部照旧有效，字典与内容流一个字节不动。
+# 只认这一种确定的错配；别的形状原样不碰（判不了就不改）。
+
+#: 「这段字体程序是 CFF 轮廓的 OpenType」的文件头（OpenType 规范 sfntVersion）
+CFF_SFNT_TAG = b"OTTO"
+#: cu2qu 的最大偏差（字体单位）：fontTools `otf2ttf` 的默认值，upem 1000 的字上肉眼不可分
+CU2QU_MAX_ERR = 1.0
+
+
+def cff_program_as_truetype(data: bytes) -> bytes | None:
+    """`OTTO` 字体程序 → 同字形序号的 TrueType（`glyf`）字体程序；不是 CFF OpenType / 转不了 → None。"""
+    if not data.startswith(CFF_SFNT_TAG):
+        return None
+    import io
+
+    from fontTools.pens.cu2quPen import Cu2QuPen
+    from fontTools.pens.ttGlyphPen import TTGlyphPen
+    from fontTools.ttLib import TTFont, newTable
+
+    font = TTFont(io.BytesIO(data))
+    if "CFF " not in font:  # CFF2（可变字体）不在 matplotlib 的 Type 42 路上，判不了就不改
+        return None
+    order = font.getGlyphOrder()
+    glyph_set = font.getGlyphSet()
+    glyphs = {}
+    for name in order:
+        pen = TTGlyphPen(glyph_set)
+        # CFF 外轮廓逆时针、TrueType 顺时针：reverse_direction 才不会把填充规则翻过来
+        glyph_set[name].draw(Cu2QuPen(pen, CU2QU_MAX_ERR, reverse_direction=True))
+        glyphs[name] = pen.glyph()
+    font["loca"] = newTable("loca")
+    glyf = font["glyf"] = newTable("glyf")
+    glyf.glyphOrder = order
+    glyf.glyphs = glyphs
+    del font["CFF "]
+    if "VORG" in font:
+        del font["VORG"]
+    glyf.compile(font)
+    hmtx = font["hmtx"]
+    for name, glyph in glyf.glyphs.items():
+        if hasattr(glyph, "xMin"):
+            hmtx[name] = (hmtx[name][0], glyph.xMin)
+    maxp = font["maxp"] = newTable("maxp")
+    maxp.tableVersion = 0x00010000
+    for attr in (
+        "maxTwilightPoints",
+        "maxStorage",
+        "maxFunctionDefs",
+        "maxInstructionDefs",
+        "maxStackElements",
+        "maxSizeOfInstructions",
+    ):
+        setattr(maxp, attr, 0)
+    maxp.maxZones = 1
+    maxp.maxComponentElements = 0
+    maxp.maxComponentDepth = 0
+    post = font["post"]
+    post.formatType = 3.0  # 不带字形名：PDF 里的 TrueType 按序号取字，名字用不上
+    post.extraNames = []
+    post.mapping = {}
+    font.sfntVersion = "\x00\x01\x00\x00"
+    out = io.BytesIO()
+    font.save(out)
+    return out.getvalue()
+
+
+def repair_cff_in_truetype_slots(path: Path) -> int:
+    """把 PDF 里「`FontFile2` 装着 `OTTO` 字体程序」的字体就地改成真 TrueType 程序；回修了几个。
+
+    只在**可信的生产者边界**用（worker 刚写出的导出 / 写回 staging PDF，`engine/artifactinspect.normalize_worker_pdf`）：
+    用户磁盘上的原件不在这里改，原样交付、由检查器如实报出（`inspector` 的 `font_program_mismatch`）。
+    一个都没修时文件一个字节不动；不是 PDF（文件头前 1 KiB 里没有 `%PDF-`）或解析不了的坏 PDF 也不动、
+    不抛——这一步只换字体程序，坏文件交给检查器如实报，不能让写回因此变成 500。"""
+    import pikepdf
+
+    path = Path(path)
+    with path.open("rb") as fh:
+        if b"%PDF-" not in fh.read(1024):
+            return 0
+    try:
+        pdf = pikepdf.open(str(path), allow_overwriting_input=True)
+    except Exception:  # noqa: BLE001 —— 打不开就原样留着：PdfError 之外，Python 3.10 上的 pikepdf 对截断文件抛 ValueError
+        return 0
+    fixed = 0
+    with pdf:
+        seen: set = set()
+        for obj in pdf.objects:
+            if not isinstance(obj, pikepdf.Dictionary) or obj.get("/Type") != "/FontDescriptor":
+                continue
+            stream = obj.get("/FontFile2")
+            if stream is None or stream.objgen in seen:
+                continue
+            seen.add(stream.objgen)
+            try:
+                converted = cff_program_as_truetype(bytes(stream.read_bytes()))
+            except Exception:  # noqa: BLE001 —— 转不了就原样留着，检查器照样报
+                converted = None
+            if converted is None:
+                continue
+            stream.write(converted)
+            stream["/Length1"] = len(converted)
+            fixed += 1
+        if fixed:
+            pdf.save(
+                str(path),
+                compress_streams=True,
+                object_stream_mode=pikepdf.ObjectStreamMode.preserve,
+                deterministic_id=True,
+            )
+    return fixed

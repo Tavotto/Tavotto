@@ -8,12 +8,13 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectStatus, RecentProject } from '@/lib/api'
 import { ProjectPicker } from '@/components/ProjectPicker'
-import { configureOnboardingPersistence, useOnboardingStore, type OnboardingStatus } from '@/store/onboardingStore'
+import { configureOnboardingPersistence, FIRST_STEP_TTL_MS, useOnboardingStore, type OnboardingStatus } from '@/store/onboardingStore'
 import { useProjectStore } from '@/store/projectStore'
 import { useForeignScriptStore } from '@/store/foreignScriptStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useTutorialStore } from '@/lib/onboarding/tutorial'
 import { useUiStore } from '@/store/uiStore'
+import { useTafFlagStore } from '@/store/tafFlagStore'
 import { PRODUCT_NAME } from '@/lib/brand'
 
 declare global {
@@ -120,6 +121,8 @@ const click = async (el: HTMLElement) => {
 
 beforeEach(() => {
   tutorialApi = 'ok'
+  // 本文件看护的是「开关关着」的正式主页版式（叙事句 + 单拖放区）；1.0 起缺省为开，这里显式钉成关（开着的版式见 HomeView.taf.test.tsx）
+  useTafFlagStore.setState({ enabled: false, settled: true })
   configureOnboardingPersistence(null)
   useOnboardingStore.getState().resetOnboarding()
   useTutorialStore.setState({ status: null, meta: null, busy: null, failure: null })
@@ -205,6 +208,48 @@ describe('新手版', () => {
       expect(host.querySelector('[data-home-import]')).not.toBeNull()
       act(() => root.unmount())
       host.remove()
+    }
+  })
+
+  it('新手引导脚本路收尾交过来「导入我的脚本」（ADR 0229）：引导层收起后主页照自己的入口做一次，取走即清', async () => {
+    useOnboardingStore.setState({ surface: 'story' })
+    useOnboardingStore.getState().requestFirstStep('script')
+    await mount()
+    // 引导层还盖着：不动
+    expect(desktop.pickScriptFile).not.toHaveBeenCalled()
+    await act(async () => useOnboardingStore.setState({ surface: 'none' }))
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(desktop.pickScriptFile).toHaveBeenCalledTimes(1)
+    expect(open).toHaveBeenCalledWith('/Users/me/paper', false, { entry: 'script', script: 'plot.py' })
+    expect(useOnboardingStore.getState().firstStep).toBeNull()
+  })
+
+  it('从「全部项目」视图打开引导并走完（#2564 Codex P2）：选择器当场出现——切回主页、主页接走那一步', async () => {
+    await mount()
+    await click(host.querySelector<HTMLButtonElement>('[data-home-all]')!)
+    expect(host.querySelector('[data-home-back]')).not.toBeNull() // 在「全部项目」视图
+    await act(async () => useOnboardingStore.setState({ surface: 'story' }))
+    useOnboardingStore.getState().requestFirstStep('script')
+    expect(desktop.pickScriptFile).not.toHaveBeenCalled()
+    await act(async () => useOnboardingStore.setState({ surface: 'none' }))
+    await act(async () => new Promise((r) => setTimeout(r, 0)))
+    expect(host.querySelector('[data-home-back]')).toBeNull() // 回到了主页
+    expect(desktop.pickScriptFile).toHaveBeenCalledTimes(1)
+    expect(useOnboardingStore.getState().firstStep).toBeNull()
+  })
+
+  it('交过来的那一步过了时效（没被当场接走）就丢掉：之后回到主页也不突然弹选择器', async () => {
+    const realNow = Date.now
+    useOnboardingStore.getState().requestFirstStep('script')
+    // 时间往后拨过时效
+    Date.now = () => realNow() + FIRST_STEP_TTL_MS + 1
+    try {
+      await mount()
+      await act(async () => new Promise((r) => setTimeout(r, 0)))
+      expect(desktop.pickScriptFile).not.toHaveBeenCalled()
+      expect(useOnboardingStore.getState().firstStep).toBeNull()
+    } finally {
+      Date.now = realNow
     }
   })
 

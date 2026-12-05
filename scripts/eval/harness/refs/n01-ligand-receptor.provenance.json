@@ -1,0 +1,17 @@
+{
+ "id": "n01-ligand-receptor",
+ "file": "n01-ligand-receptor.png",
+ "sha256": "3bfe19f81d6c6769bbeca8474205c92fefa8c3a5363dd1c073f69e058e376ea2",
+ "style": "native",
+ "source": "self-drawn",
+ "author": "Tavotto 项目自绘（用内置图元组合渲染）",
+ "license": "repo-license",
+ "acquired": "2026-11-30",
+ "generator": "scripts/eval/harness/hx_build_refs.py",
+ "generator_inputs": {
+  "items_sha256": "af3cf614470dda41b753c3c7c83ab8f949d1185ccd90b0d2b8c869223ec4462f",
+  "pro_commit": "feb4dec88049",
+  "renderer": "hx_render.py（matplotlib Agg，Noto Sans SC Regular，长边 1000 px）"
+ },
+ "notes": "PNG 只是渲染产物，入库的是它和条目批；几何由高级版组件现场重新生成。字节不保证跨机器逐位一致（字体 / freetype），评测比的是同一次运行里重画的参考。"
+}

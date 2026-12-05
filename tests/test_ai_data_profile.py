@@ -104,6 +104,7 @@ def make_xlsx(
     extra: dict[str, bytes] | None = None,
     workbook_override: str | None = None,
     sheet_xml_override: dict[str, str] | None = None,
+    styles: str = STYLES,
 ) -> Path:
     items = list(sheets.items()) if isinstance(sheets, dict) else list(sheets)
     sst: list[str] = []
@@ -131,7 +132,7 @@ def make_xlsx(
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("xl/workbook.xml", workbook_override or "".join(wb))
         z.writestr("xl/_rels/workbook.xml.rels", "".join(rel))
-        z.writestr("xl/styles.xml", STYLES)
+        z.writestr("xl/styles.xml", styles)
         z.writestr("xl/sharedStrings.xml", sst_xml)
         for i, (_, xml) in sheet_files.items():
             z.writestr(f"xl/worksheets/sheet{i}.xml", xml)
@@ -425,7 +426,7 @@ def _code(path, sheet=None):
     return e.value.code
 
 
-@pytest.mark.parametrize("name", ["old.xls", "m.xlsm", "b.xlsb", "UP.XLS"])
+@pytest.mark.parametrize("name", ["old.xls", "b.xlsb", "UP.XLS"])
 def test_legacy_excel_is_refused_with_a_stable_code(tmp_path, name):
     (tmp_path / name).write_bytes(b"\xd0\xcf\x11\xe0")
     assert _code(tmp_path / name) == "data_excel_unsupported"
@@ -710,7 +711,11 @@ def test_profile_folder_lists_tables_skips_and_relative_posix_paths(tmp_path):
         ("book.xlsx", "Bad", "data_header_invalid"),
         ("broken.xlsx", None, "data_xlsx_invalid"),
         ("empty.csv", None, "data_empty"),
-        ("m.xlsm", None, "data_excel_unsupported"),
+        (
+            "m.xlsm",
+            None,
+            "data_xlsx_invalid",
+        ),  # `.xlsm` 现在按工作簿读：这一份只有一个字节，不是 zip
         ("old.xls", None, "data_excel_unsupported"),
         ("ragged.csv", None, "data_ragged"),
     ]
@@ -835,3 +840,24 @@ def test_xlsx_sparse_far_column_is_refused_before_rows_are_padded(tmp_path):
     xml2 = xml.replace("<v>1</v>", "")
     q = make_xlsx(tmp_path / "blank.xlsx", {"S": [["a"]]}, sheet_xml_override={"S": xml2})
     assert xlsxread.read_xlsx_values(q) == [["a"]]
+
+
+@pytest.mark.parametrize(
+    ("code", "is_percent"),
+    [
+        ('0.0%;(0.0%);"-"', True),
+        ("0.0%;(0.0%);-", True),
+        (r"0.0%;(0.0%);\-", True),
+        ('0.0%;(0.0%);0.0%;"text; "@', True),
+        ("0.0%;(0.0%);;@", True),
+        ('[>1]0.0%;[<0](0.0%);"-"', False),
+        ('0.0%;(0.0%);"50%"', False),
+        ("0.0%;(0.0%);0", True),
+        ("0.0%;(0.0%);0.00", True),
+        ("0.0%;(0.0%);0.00E+0", False),
+        ("[>1]0.0%;[<0](0.0%);0", False),
+        ('0.0%;0.0;"-"', False),
+    ],
+)
+def test_custom_percent_style_requires_consistent_numeric_sections(code, is_percent):
+    assert xlsxread._is_percent_format(code) is is_percent

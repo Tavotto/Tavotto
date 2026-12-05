@@ -16,7 +16,13 @@ export const tableKey = (r: TableRef): string => JSON.stringify([r.path, r.sheet
 export const sameTable = (a: TableRef | null, b: TableRef | null): boolean =>
   a != null && b != null && a.path === b.path && a.sheet === b.sheet
 
-export const isWorkbook = (path: string): boolean => /\.xlsx$/i.test(path)
+export const isWorkbook = (path: string): boolean => /\.xls[xm]$/i.test(path)
+
+/**
+ * 清单里这一项是不是工作簿：后缀在名单里（`isWorkbook`）**或**后端按内容认出来的（响应里带 `sheets` 键——数组或 null；文本表没有这个键）。
+ * 后端 `ai_data_figure.table_kind` 是「按哪种读法读」的唯一出处，前端只照响应的形状翻译，不自己嗅探。
+ */
+export const entryIsWorkbook = (e: Pick<AiDataFileEntry, 'path' | 'sheets'>): boolean => isWorkbook(e.path) || e.sheets !== undefined
 
 /**
  * 「大文件」的界线：文本表超过它，后端走流式读 + 缩减（`ai_data_figure.SMALL_BYTES`，严格同源对，看护 `tests/test_ai_data_large.py`）。
@@ -28,6 +34,7 @@ export const LARGE_FILE_BYTES = 5 * 1024 * 1024
 export function isLargeFile(entries: AiDataFileEntry[] | null | undefined, ref: TableRef | null): boolean {
   if (!ref || isWorkbook(ref.path)) return false
   const e = entries?.find((x) => x.path === ref.path)
+  if (e && entryIsWorkbook(e)) return false
   // 大小界线之外还认后端读过之后的大表标记（不到 5 MiB 但超过 10 万行的表）
   return e != null && (e.size > LARGE_FILE_BYTES || e.table?.large === true)
 }
@@ -69,7 +76,7 @@ export interface DataFileRow {
 /** 后端 `/api/ai/data-files?formats=all` → 清单行。读不出形状的项当「没读」，不当成空 */
 export function fileRows(entries: AiDataFileEntry[]): DataFileRow[] {
   return entries.map((e) => {
-    if (isWorkbook(e.path)) {
+    if (entryIsWorkbook(e)) {
       const sheets = Array.isArray(e.sheets) ? e.sheets : null
       return {
         path: e.path,
@@ -145,10 +152,20 @@ export const isStaleProposeCode = (code: unknown): boolean => code === 'propose_
 export const MAX_MERGE_TABLES = 8
 
 /**
- * 「合并作图」失败、**换成分别作图就能画**的后端码（400）：列名不一致、份数超限、几个文件的名字分不开。
+ * 「合并作图」失败、**换成分别作图就能画**的后端码（400）：列名或百分数尺度不一致、份数超限、几个文件的名字分不开。
  * 这些码在合并标签里都显示后端那一句（errors 命名空间）+「分别作图」出路，不给「再试一次」（点多少次都一样）；加新码只改这一处。
  */
-export const MERGE_FAILURE_CODES: readonly string[] = ['tables_columns_differ', 'tables_limit_exceeded', 'tables_labels_collide']
+export const MERGE_FAILURE_CODES: readonly string[] = ['tables_columns_differ', 'tables_percent_scale_mismatch', 'tables_limit_exceeded', 'tables_labels_collide']
+
+/**
+ * 读表失败的稳定码闭集（`errors.json` 里「这份数据本身读不成」的那一组）：备选区失败态的标题据此不再说「数据没问题」。
+ * 不含整理 / 保存类（`data_changed`、`data_folder_not_writable`）与备选对不上数据（`data_figure_*`）。
+ */
+export const DATA_READ_FAILURE_CODES: readonly string[] = [
+  'data_path_outside_project', 'data_not_found', 'data_not_csv', 'data_too_large', 'data_too_long', 'data_too_wide', 'data_unreadable', 'data_decode_error',
+  'data_malformed', 'data_empty', 'data_header_invalid', 'data_ragged', 'data_format_unsupported', 'data_binary', 'data_not_table', 'data_header_row_invalid',
+  'data_excel_unsupported', 'data_xlsx_invalid', 'data_xlsx_too_large', 'data_xlsx_unsafe', 'data_sheet_not_found',
+]
 
 export const KNOWN_NOTHING_REASONS: readonly string[] = [
   'no_usable_table',
@@ -158,6 +175,9 @@ export const KNOWN_NOTHING_REASONS: readonly string[] = [
   'matrix_unsupported',
   'no_renderable_family',
   'all_candidates_rejected',
+  'too_few_points',
+  'x_not_categorical',
+  'group_units_differ',
   'candidate_template_unsupported',
   'candidate_render_failed',
   'candidate_timeout',
@@ -169,3 +189,13 @@ export const KNOWN_NOTHING_REASONS: readonly string[] = [
 
 /** 这张表里有没有能画的数值：数值列或「混有文字」的列（后者会先问怎么处理）。没有就不给「看看怎么画」 */
 export const hasNumericColumn = (ov: AiDataOverview): boolean => ov.fields.some((f) => f.kind === 'numeric' || f.kind === 'mixed')
+
+/** 分组水平的峰值（行右端的次级灰字）：小于 100 取三位有效数字、其余取整，随界面语言的数字写法；超过 1 万用紧凑写法；没有有限值 = null（界面不写） */
+export function peakNumber(n: number | null | undefined, lng: string): string | null {
+  if (typeof n !== 'number' || !Number.isFinite(n)) return null
+  const abs = Math.abs(n)
+  if (abs >= 10_000) return new Intl.NumberFormat(lng, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
+  return new Intl.NumberFormat(lng, abs >= 100 ? { maximumFractionDigits: 0 } : { maximumSignificantDigits: 3 }).format(n)
+}
+/** 依据 / 「没有可画的」那句话后面接「指定的横轴未采用」说明的分隔：中文句号后直接接，其余语言空一格 */
+export const noteJoin = (lang: string): string => (lang.startsWith('zh') ? '' : ' ')

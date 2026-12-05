@@ -1,0 +1,1138 @@
+{
+ "schema": 3,
+ "project": {
+  "id": "p_hxlive01",
+  "name": "t"
+ },
+ "canvases": [
+  {
+   "id": "c_main0001",
+   "name": "图版 1",
+   "page": {
+    "w": 120,
+    "h": 80
+   },
+   "objects": [
+    {
+     "id": "t_user0001",
+     "type": "text",
+     "x": 2.0,
+     "y": 1.0,
+     "w": 10.0,
+     "h": 4.0,
+     "text": "Fig. 1"
+    },
+    {
+     "id": "s_a8x305at",
+     "type": "shape",
+     "shape": "rect",
+     "x": 10.0,
+     "y": 12.0,
+     "w": 100.0,
+     "h": 60.0,
+     "strokePt": 0.75,
+     "color": "#8C8C8C",
+     "fill": null,
+     "name": "示意图框 · EGFR 信号激活",
+     "groupId": "g_uqscgjqu",
+     "groupNames": {
+      "g_uqscgjqu": "示意图 · EGFR 信号激活"
+     },
+     "frameBox": true,
+     "styleRefs": {
+      "color": {
+       "ref": "container.line",
+       "v": "#8C8C8C"
+      },
+      "strokePt": {
+       "ref": "container.stroke",
+       "v": 0.75
+      }
+     }
+    },
+    {
+     "id": "s_5y8j37f7",
+     "type": "shape",
+     "x": 20.0,
+     "y": 37.5,
+     "w": 22.0,
+     "h": 3.6,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         10,
+         25.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_4vi13qo9",
+     "type": "shape",
+     "x": 49.0,
+     "y": 37.5,
+     "w": 22.0,
+     "h": 3.6,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         39,
+         25.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_wtg3zbck",
+     "type": "shape",
+     "x": 79.0,
+     "y": 37.5,
+     "w": 22.0,
+     "h": 3.6,
+     "shape": "rect",
+     "strokePt": 0.6,
+     "color": "#935F21",
+     "fill": "#F6D5A6",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         69,
+         25.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane.fill",
+       "v": "#F6D5A6"
+      },
+      "color": {
+       "ref": "roles.membrane.line",
+       "v": "#935F21"
+      },
+      "strokePt": {
+       "ref": "roles.membrane.stroke",
+       "v": 0.6
+      }
+     }
+    },
+    {
+     "id": "s_djxe0so5",
+     "type": "shape",
+     "x": 24.3,
+     "y": 33.5,
+     "w": 3.4,
+     "h": 13.5,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         14.3,
+         21.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_th0jlgcs",
+     "type": "shape",
+     "x": 34.3,
+     "y": 33.5,
+     "w": 3.4,
+     "h": 13.5,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         24.3,
+         21.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_1vok634a",
+     "type": "shape",
+     "x": 56.5,
+     "y": 33.5,
+     "w": 3.4,
+     "h": 13.5,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         46.5,
+         21.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_2f37svx6",
+     "type": "shape",
+     "x": 60.1,
+     "y": 33.5,
+     "w": 3.4,
+     "h": 13.5,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         50.1,
+         21.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_9olgeq3a",
+     "type": "shape",
+     "x": 86.5,
+     "y": 33.5,
+     "w": 3.4,
+     "h": 13.5,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         76.5,
+         21.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_8ew7rzzb",
+     "type": "shape",
+     "x": 90.1,
+     "y": 33.5,
+     "w": 3.4,
+     "h": 13.5,
+     "shape": "rect",
+     "strokePt": 0.85,
+     "color": "#004D84",
+     "fill": "#91B5CF",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         80.1,
+         21.5
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.membrane_protein.fill",
+       "v": "#91B5CF"
+      },
+      "color": {
+       "ref": "roles.membrane_protein.line",
+       "v": "#004D84"
+      },
+      "strokePt": {
+       "ref": "roles.membrane_protein.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_sxdrramo",
+     "type": "shape",
+     "x": 24.5,
+     "y": 30.3,
+     "w": 3.0,
+     "h": 2.8,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         14.5,
+         18.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_e9b12jmg",
+     "type": "shape",
+     "x": 34.5,
+     "y": 30.3,
+     "w": 3.0,
+     "h": 2.8,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         24.5,
+         18.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_3793u3c5",
+     "type": "shape",
+     "x": 56.7,
+     "y": 30.3,
+     "w": 3.0,
+     "h": 2.8,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         46.7,
+         18.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_46npoli4",
+     "type": "shape",
+     "x": 60.3,
+     "y": 30.3,
+     "w": 3.0,
+     "h": 2.8,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         50.3,
+         18.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_9c3959p0",
+     "type": "shape",
+     "x": 86.7,
+     "y": 30.3,
+     "w": 3.0,
+     "h": 2.8,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         76.7,
+         18.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "s_gwsmje1i",
+     "type": "shape",
+     "x": 90.3,
+     "y": 30.3,
+     "w": 3.0,
+     "h": 2.8,
+     "shape": "ellipse",
+     "strokePt": 0.85,
+     "color": "#94426B",
+     "fill": "#FFEBF4",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         80.3,
+         18.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "fill": {
+       "ref": "roles.soluble.fill",
+       "v": "#FFEBF4"
+      },
+      "color": {
+       "ref": "roles.soluble.line",
+       "v": "#94426B"
+      },
+      "strokePt": {
+       "ref": "roles.soluble.stroke",
+       "v": 0.85
+      }
+     }
+    },
+    {
+     "id": "t_hz0laioh",
+     "type": "text",
+     "x": 11.2,
+     "y": 37.866840277777776,
+     "w": 8.30086111111111,
+     "h": 2.866319444444444,
+     "text": "细胞膜",
+     "sizePt": 6.5,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         1.2,
+         27.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_cp2oosoo",
+     "type": "text",
+     "x": 22.97558512369792,
+     "y": 26.933680555555558,
+     "w": 6.048829752604167,
+     "h": 2.866319444444444,
+     "text": "EGF",
+     "sizePt": 6.5,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         16,
+         17.8
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_aifcu3ej",
+     "type": "text",
+     "x": 38.1,
+     "y": 33.76684027777778,
+     "w": 7.771039876302082,
+     "h": 2.866319444444444,
+     "text": "EGFR",
+     "sizePt": 6.5,
+     "bold": false,
+     "color": "#5E5E5E",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         28.1,
+         23.2
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "text.muted",
+       "v": "#5E5E5E"
+      }
+     }
+    },
+    {
+     "id": "t_bjfxby6s",
+     "type": "text",
+     "x": 20.0,
+     "y": 52.6,
+     "w": 13.151555555555555,
+     "h": 3.5277777777777777,
+     "text": "配体结合",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         10,
+         40.6
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_odcooxij",
+     "type": "text",
+     "x": 49.0,
+     "y": 52.6,
+     "w": 10.216444444444443,
+     "h": 3.5277777777777777,
+     "text": "二聚化",
+     "sizePt": 8.0,
+     "bold": false,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         39,
+         40.6
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_2wesv8c5",
+     "type": "text",
+     "x": 79.0,
+     "y": 52.6,
+     "w": 16.086666666666666,
+     "h": 3.5277777777777777,
+     "text": "胞内磷酸化",
+     "sizePt": 8.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         69,
+         40.6
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_vcpl6dlq",
+     "type": "text",
+     "x": 12.5,
+     "y": 14.5,
+     "w": 23.50278591579861,
+     "h": 3.7482638888888884,
+     "text": "EGFR 信号激活",
+     "sizePt": 8.5,
+     "bold": true,
+     "color": "#000000",
+     "align": "left",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         2.5,
+         2.5
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_y1u9ispz",
+     "type": "text",
+     "x": 86.72614680989584,
+     "y": 47.6,
+     "w": 2.9477063802083334,
+     "h": 3.0868055555555554,
+     "text": "P",
+     "sizePt": 7.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         78.2,
+         35.6
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "t_g9500aor",
+     "type": "text",
+     "x": 90.32614680989583,
+     "y": 47.6,
+     "w": 2.9477063802083334,
+     "h": 3.0868055555555554,
+     "text": "P",
+     "sizePt": 7.0,
+     "bold": true,
+     "color": "#000000",
+     "align": "center",
+     "fontFamily": "sans-serif",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "at",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         81.8,
+         35.6
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "id": "a_06tg3anh",
+     "type": "arrow",
+     "x": 42.6,
+     "y": 39.3,
+     "w": 5.799999999999997,
+     "h": 0.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "strokePt": 0.9,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         32.6,
+         27.3
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         38.4,
+         27.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      }
+     }
+    },
+    {
+     "id": "a_dzdl76q9",
+     "type": "arrow",
+     "x": 71.6,
+     "y": 39.3,
+     "w": 6.800000000000011,
+     "h": 0.0,
+     "start": {
+      "rx": 0.0,
+      "ry": 0.5
+     },
+     "end": {
+      "rx": 1.0,
+      "ry": 0.5
+     },
+     "strokePt": 0.9,
+     "color": "#2B2B2B",
+     "head": "end",
+     "headEnd": "triangle",
+     "anchor": {
+      "v": 1,
+      "by": "agent",
+      "anchors": [
+       {
+        "role": "from",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         61.6,
+         27.3
+        ]
+       },
+       {
+        "role": "to",
+        "item": {
+         "name": "frame_main",
+         "point": "nw",
+         "local_id": "s_a8x305at"
+        },
+        "offset_mm": [
+         68.4,
+         27.3
+        ]
+       }
+      ]
+     },
+     "styleRefs": {
+      "color": {
+       "ref": "arrow.line",
+       "v": "#2B2B2B"
+      }
+     }
+    }
+   ],
+   "guides": []
+  }
+ ],
+ "activeCanvasId": "c_main0001",
+ "createdAt": 0,
+ "updatedAt": 0
+}

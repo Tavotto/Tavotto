@@ -1,13 +1,7 @@
 import { useEffect } from 'react'
-import { useTranslation } from 'react-i18next'
-import { CanvasStage } from '@/canvas/CanvasStage'
-import { CanvasTabs } from '@/components/CanvasTabs'
-import { CanvasToolbar } from '@/components/CanvasToolbar'
-import { ZoomControls } from '@/components/ZoomControls'
 import { CloseGuardDialog } from '@/components/CloseGuardDialog'
 import { ConfirmDialog } from '@/components/ConfirmDialog'
 import { ExportDialog } from '@/components/ExportDialog'
-import { Inspector } from '@/components/inspector/Inspector'
 import { TimelinePreviewDialog } from '@/components/VersionDialog'
 import { LayoutDialog } from '@/components/LayoutDialog'
 import { CommandPalette } from '@/components/CommandPalette'
@@ -15,27 +9,24 @@ import { FigurePickerDialog } from '@/components/FigurePickerDialog'
 import { NativeConfirmDialog } from '@/components/NativeConfirmDialog'
 import { ScriptAnswersDialog } from '@/components/ScriptAnswersDialog'
 import { ScriptInputDialog } from '@/components/ScriptInputDialog'
-import { NativeSessionCards } from '@/components/NativeSessionCards'
 import { RegistryDialog } from '@/components/RegistryDialog'
 import { RelinkDialog } from '@/components/RelinkDialog'
 import { SettingsDialog } from '@/components/SettingsDialog'
+import { ProDialog } from '@/components/pro/ProDialog'
 import { TelemetryConsentDialog } from '@/components/TelemetryConsentDialog'
 import { ConnectAiHost } from '@/components/ConnectAiHost'
 import { DiagnosticsSendHost } from '@/components/DiagnosticsSendHost'
 import { ContactHost } from '@/components/contact/ContactHost'
 import { ReviewHost } from '@/components/review/ReviewHost'
 import { useReviewStore } from '@/store/reviewStore'
+import { watchAgentAdditions } from '@/lib/agentMerge'
+import { watchAgentPlans } from '@/store/agentPlanDiscovery'
 import { useContactStore } from '@/store/contactStore'
 import { ShortcutHelp } from '@/components/ShortcutHelp'
+import { WorkspaceFrame } from '@/components/WorkspaceFrame'
 import { StyleDialog } from '@/components/StyleDialog'
-import { ForeignScriptCard, PreparationCard } from '@/components/PreparationCard'
-import { NamedNodeQuickBox } from '@/components/NamedNodeQuickBox'
-import { LeftPanel } from '@/components/left/LeftPanel'
-import { LeftRail } from '@/components/left/LeftRail'
-import { CanvasHud, NotificationRail } from '@/components/StatusBar'
+import { NotificationRail } from '@/components/StatusBar'
 import { FeedbackCorner } from '@/components/FeedbackCorner'
-import { PerfProbeHud } from '@/components/PerfProbeHud'
-import { TopBar } from '@/components/TopBar'
 import { UpdateNoticeDialog } from '@/components/UpdateNoticeDialog'
 import { DependencyPrepareDialog } from '@/components/DependencyPrepareDialog'
 import { ImportOriginDialog } from '@/components/ImportOriginDialog'
@@ -49,13 +40,13 @@ import { PrewarmSync } from '@/hooks/usePrewarm'
 import { startStyleBindingSync } from '@/store/styleBinding'
 import { runMenuAction } from '@/hooks/menuActions'
 import { useKeyboard } from '@/hooks/useKeyboard'
-import { useWorkspaceLayout } from '@/hooks/useWorkspaceLayout'
 import { useServerEvents } from '@/hooks/useServerEvents'
 import { useJournalV2Sync } from '@/hooks/useJournalV2Sync'
 import { usePickerHistory } from '@/hooks/usePickerHistory'
 import { subscribePruneSelection } from '@/hooks/usePruneSelection'
 import { ProjectPicker } from '@/components/ProjectPicker'
-import { NativeTutorial } from '@/components/onboarding/NativeTutorial'
+import { ProjectPackageInstallDialog } from '@/components/ProjectPackageInstallDialog'
+import { StoryHost } from '@/components/onboarding/StoryHost'
 import { startActivityTelemetry } from '@/lib/activityTelemetry'
 import { HintCard } from '@/components/hints/HintCard'
 import { startHintEngine } from '@/lib/onboarding/hints'
@@ -66,33 +57,29 @@ import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { useProjectStore } from '@/store/projectStore'
 import '@/lib/dataFigureHost'
-import { useDataFigureStore } from '@/store/dataFigureStore'
-import { DataDraft } from '@/components/datastudio/DataDraft'
-import { RedrawPill } from '@/components/datastudio/RedrawPill'
 import { useEnvStore } from '@/store/envStore'
 import { useTelemetryStore } from '@/store/telemetryStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { checkUpdateOnStartup } from '@/store/updateStore'
 import { syncJournalCatalog } from '@/lib/journalCatalogSync'
-import { restoreSession, startAutosave, useDocumentStore } from '@/store/documentStore'
+import { restoreSession, startAutosave } from '@/store/documentStore'
 import { startLayoutAutoReflow } from '@/store/actions'
 import { startPageSizeFit } from '@/store/pageFit'
 import { markWorkspaceOpenedAfter, startVersionCheckpoints } from '@/hooks/useVersionCheckpoints'
 import { installDiagnosticsWiring } from '@/diagnostics/wiring'
 import { installDiagnosticsDevHook } from '@/diagnostics'
 import { useSelectionRouting } from '@/hooks/useSelectionRouting'
-import { isRightOverlay, useUiStore } from '@/store/uiStore'
 import { enterContested, startDocWindow } from '@/store/docWindow'
 import { reportAutosaveFailure } from '@/store/saveFailureActions'
 import { startValidation } from '@/store/validationStore'
-import { startWorkspaceModeSync, useWorkspaceStore } from '@/store/workspace'
+import { startWorkspaceModeSync } from '@/store/workspace'
 import { dragRegionProps, onDesktopMenu, onDesktopOpen } from '@/lib/desktop'
-import { DURATION, usePresence } from '@/lib/motion'
 import { applyOpenRequest, claimUrlOpenRequest } from '@/lib/openRequest'
 import { hydrateExportDefaults } from '@/lib/exportDefaults'
 import { initExitNotices } from '@/lib/exitNotices'
 import { cancelStartupProbe } from '@/lib/startupProbe'
 import { SourceBackedReviewDialog } from '@/components/SourceBackedReviewDialog'
+import { SubmitDialog } from '@/components/submit/SubmitDialog'
 import { fitStageNow } from '@/store/zoomToSelection'
 
 export function App() {
@@ -119,6 +106,10 @@ export function App() {
     // 外部审阅（ADR 0187）：只问本机引擎开没开 + 未读数（不联网）；之后每 5 分钟刷新一次本机未读数
     void useReviewStore.getState().loadCapability()
     const stopReviewWatch = useReviewStore.getState().watch()
+    // Agent 经插件往项目排版里加了标注（ADR 0208 §五）：回到前台 / 每分钟问一次，有就挂「并进来」胶囊
+    const stopAgentMergeWatch = watchAgentAdditions()
+    // Agent 经绑定会话出的建议方案（ADR 0217 §五）：同一个节奏，对得上窗口里开着的图就在助手面板出同一张待办卡
+    const stopAgentPlanWatch = watchAgentPlans()
     // 引擎意外退出的修复卡 + 上次没正常退出的提示卡（ADR 0129）；后者等上面的能力读完再判
     const stopExitNotices = initExitNotices(diagLoaded)
     // 导出默认值以后端为准（#715 PR-B）：换了 origin 的本机缓存是空的，先从数据目录取回来。
@@ -127,6 +118,8 @@ export function App() {
     return () => {
       stopContactWatch()
       stopReviewWatch()
+      stopAgentMergeWatch()
+      stopAgentPlanWatch()
       stopExitNotices()
       cancelStartupProbe()
     }
@@ -144,8 +137,9 @@ export function App() {
     return (
       <>
         <ProjectPicker />
-        {/* 新手教程也挂在这一层：首启的欢迎页就出现在还没打开项目的主页上 */}
-        <NativeTutorial />
+        <ProjectPackageInstallDialog />
+        {/* 新手引导也挂在这一层：首启就出现在还没打开项目的主页上（ADR 0229） */}
+        <StoryHost />
         <TelemetryConsentDialog />
         <DiagnosticsSendHost />
         <ConnectAiHost />
@@ -171,7 +165,6 @@ export function App() {
 }
 
 function Workspace() {
-  const { t } = useTranslation('workspace')
   useKeyboard()
   useServerEvents()
   useJournalV2Sync()
@@ -182,25 +175,6 @@ function Workspace() {
   useEffect(() => startStyleBindingSync(), [])
   useSelectionRouting()
 
-  // 快速编辑不显示画布标签行：那是排版的语言（哪几张版、当前在哪一张），
-  // 而这条工作流里用户面对的只有一张图。
-  const fastEdit = useWorkspaceStore((s) => s.mode === 'fast_edit')
-  // 模式按画布各自判：单图编辑的这一张画布若还有别的画布，标签行要留着，否则切不走
-  const multiCanvas = useDocumentStore((s) => s.canvases.length > 1)
-  // 「数据」临时标签开着时标签栏一定要有（快速编辑只有一张画布时本来不显示）
-  const dataDraftOpen = useDataFigureStore((s) => s.draftOpen)
-  const dataDraftActive = useDataFigureStore((s) => s.draftActive)
-  const showTabs = !fastEdit || multiCanvas || dataDraftOpen
-  const leftOpen = useUiStore((s) => s.leftOpen)
-  const rightOpen = useUiStore((s) => s.rightOpen)
-  const layoutKind = useWorkspaceLayout()
-  const overlay = layoutKind === 'narrow'
-  // 属性栏 < 1280 且没固定时也是覆盖层（G1）；左抽屉与遮罩仍只在 narrow 覆盖
-  const rightOverlay = useUiStore(isRightOverlay)
-  // 收起时先把退场播完再卸载；退场时长与 --animate-drawer-out 同源
-  const left = usePresence(leftOpen, DURATION.fast)
-  const right = usePresence(rightOpen, DURATION.fast)
-  const scrim = usePresence(overlay && (leftOpen || rightOpen), DURATION.fast)
 
   useEffect(() => {
     const assets = useAssetStore.getState().load()
@@ -287,85 +261,14 @@ function Workspace() {
       {/* 顶栏坐在灰色桌面上（2026-09-30 重设计）：底色是它自己给的 `bg`（2026-10-07 起不再由这里级联覆盖）。
           工作面板里没有任何提示条：长期状态在顶栏的芯片里，一次性消息在画布底部的浮动通知轨 */}
       <div className="flex h-full flex-col overflow-hidden bg-bg text-ink">
-        <TopBar />
-        <div className="relative flex min-h-0 flex-1">
-          <LeftRail />
-          {/* 窄屏时抽屉盖在画布上（绝对定位在轨道右侧），画布宽度不被侵占 */}
-          {left.mounted && <LeftPanel overlay={overlay} state={left.state} />}
-          {/* 工作面板（2026-09-30 重设计，参照 OpenBitFun）：灰色桌面上放导航，作品放进这一块
-              白色圆角面板——画布标签行 + 画布 + 属性栏。画布灰直接铺到面板边缘、由面板圆角裁切，
-              不留一圈白边；标签行与属性栏页签条同高 44，底边 hairline 连成一条 */}
-          <div
-            data-work-panel
-            className="relative mb-2 mr-2 flex min-w-0 flex-1 overflow-hidden rounded-panel bg-surface shadow-card"
-          >
-            <div className="relative flex min-w-0 flex-1 flex-col">
-              {/* 工作面板里不再有提示条（2026-10-16 UI 2.0）：文档的事（冲突 / 保存失败……）在顶栏的文档状态芯片里，
-                  项目接入状态在项目名后面的胶囊里，「构建版本不一致」是顶栏右侧的 `BuildMismatchChip`——
-                  没有任何东西会在这里插进一行把画布往下推 */}
-              {showTabs && <CanvasTabs />}
-              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
-                <CanvasStage />
-                {/* 画布视口的浮层按角位摆（2026-10-07 设计审计 §10.1）：四个角各 12px 内距、每角一个堆叠容器。
-                    底部居中 = 浮动工具条 + 通知轨；左下 = HUD（工具提示）；顶部居中 = 工作区上下文条（CanvasStage 里）；
-                    右上 = 一个容器从上往下：缩放（快速编辑没有标签行时）→ `tavotto run` 会话卡 → 性能探针。
-                    此前右上三者各自 absolute（right-2 / right-3、z 10 / 20 / 30）互相压 */}
-                {/* 「数据」临时标签激活时画布被盖住：工具条 / 缩放 / 提示这些画布上的浮物不画；通知轨与准备卡照常（出图期间的通知不能被盖住） */}
-                {!dataDraftActive && <CanvasToolbar />}
-                {/* 刚用「数据」画出这张图时：工具条上方一枚「用 X 画的 · 换个画法」，只在这一次会话里出现 */}
-                <RedrawPill />
-                {!dataDraftActive && (
-                <div
-                  data-canvas-corner="top-right"
-                  className="pointer-events-none absolute right-3 top-3 z-canvas-chrome flex max-h-[calc(100%-1.5rem)] w-72 max-w-[calc(100%-1.5rem)] flex-col items-end gap-2"
-                >
-                  {!showTabs && (
-                    // data-capsule：胶囊里的输入框跟着变成胶囊（fieldBox 的 in-data-capsule）
-                    <div data-capsule className="pointer-events-auto rounded-full bg-surface shadow-pop">
-                      <ZoomControls />
-                    </div>
-                  )}
-                  <NativeSessionCards />
-                  <PerfProbeHud />
-                </div>
-                )}
-                {!dataDraftActive && <CanvasHud />}
-                <NotificationRail />
-                {/* 准备引导卡（T13b）：所有「准备并打开」入口共用的一张浮动卡，画布右下、浮动工具条上方；
-                    不占布局（页面不下移），缩成角标 / 收起只改呈现 */}
-                <PreparationCard />
-                {/* R / MATLAB 脚本的入口卡（ADR 0143 修订）：它出现时 PreparationCard 自己让开 */}
-                <ForeignScriptCard />
-                {/* 「数据」临时标签激活时盖在画布位置上的内容区（画布与文档原样不动；不激活时不渲染任何东西） */}
-                <DataDraft />
-              </div>
-            </div>
-            {right.mounted && <Inspector overlay={rightOverlay} state={right.state} />}
-            {/* ⌥⌘S 命名小框：挂在工作面板里，居中于面板自己（不是整行，左栏 / 属性栏开合都不偏） */}
-            <NamedNodeQuickBox />
-          </div>
-          {scrim.mounted && (
-            <button
-              // `data-scrim` 是「左抽屉此刻是覆盖式的、盖住了它下面的东西」这件事
-              // 的稳定判据（e2e 用它决定绕不绕过指针拦截）；aria-label 是本地化文案，
-              // 不能当选择器（与 LeftRail 的 data-rail 同一条约定）
-              data-scrim
-              aria-label={t('scrim.collapse')}
-              data-state={scrim.state}
-              onClick={() => {
-                const ui = useUiStore.getState()
-                if (ui.leftOpen) ui.toggleLeft()
-                if (ui.rightOpen) ui.toggleRight()
-              }}
-              className="absolute inset-0 z-canvas-chrome cursor-default bg-shadow/10 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
-            />
-          )}
-        </div>
+        <WorkspaceFrame />
         {/* 时间线预览 / 恢复对话框：与 Inspector 平级常驻，不随右栏开合、页签切换卸载（恢复在飞时它就是锁） */}
         <TimelinePreviewDialog />
         <ExportDialog />
         <SettingsDialog />
+        <ProDialog />
         <LayoutDialog />
+        <ProjectPackageInstallDialog />
         <StyleDialog />
         <RegistryDialog />
         {/* 渲染环境（脚本区「选择渲染环境」就地打开，不深链设置页） */}
@@ -374,6 +277,8 @@ function Workspace() {
         <NativeConfirmDialog />
         {/* 来源驱动采用的对照确认（ADR 0139）：左原图右重画，确认才以重画为编辑基础 */}
         <SourceBackedReviewDialog />
+        {/* 投稿核对（ADR 0216，高级功能 submission-pack）：入口在导出对话框左下与命令面板 */}
+        <SubmitDialog />
         {/* 脚本里的 input()（ADR 0099）：等作答的问 + 记住的答案 */}
         <ScriptInputDialog />
         <ScriptAnswersDialog />
@@ -400,8 +305,8 @@ function Workspace() {
         <DependencyPrepareDialog />
         <ImportOriginDialog />
         <CloseGuardDialog />
-        {/* 三步原生新手教程（ADR 0136）：盖在工作台上的一整层，只在打开时出现 */}
-        <NativeTutorial />
+        {/* 故事线新手引导（ADR 0229）：盖在工作台上的一整层，只在打开时出现 */}
+        <StoryHost />
         <EngineRenderSync />
         {/* 打开项目后为第一张带脚本的图在后台预热渲染会话（ADR 0160）；叶子，不让 Workspace 订阅文档 */}
         <PrewarmSync />

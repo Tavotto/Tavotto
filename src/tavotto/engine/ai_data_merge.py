@@ -126,7 +126,7 @@ def _clean(text: str) -> str:
 
 def _plain_text(label: str) -> bool:
     """标签作为单元格会被当成文字（不是数 / 日期 / nan / 空）。"""
-    return bool(label) and adf.parse_cell(label)[0] == "text" and adf.parse_date(label) is None
+    return bool(label) and adf.parse_cell(label)[0] == "text" and adf.parse_when(label) is None
 
 
 def unique_labels(items: list[tuple[str, str | None]]) -> list[str]:
@@ -321,8 +321,15 @@ def build(
         header, rows = tpl.merge_tables(
             [(v.columns, v.rows) for v in summaries], [s.label for s in filled], column
         )
-    except ValueError as exc:  # 标签在分组时会并成一组：明确失败，绝不静默并组
-        raise MergeError("tables_labels_collide") from exc
+    except ValueError as exc:
+        code = str(exc)
+        if code not in (
+            "tables_columns_differ",
+            "tables_labels_collide",
+            "tables_percent_scale_mismatch",
+        ):
+            raise
+        raise MergeError(code) from exc
     if len({tpl.group_key(r[-1]) for r in rows}) != len(
         filled
     ):  # 拼好之后再按分组键数一遍：组数必须等于文件数
@@ -341,6 +348,7 @@ def build(
         values,
         row_sources=[s.label for s, v in zip(filled, summaries) for _ in v.rows],
         numcat={},  # 合画暂不支持整数编码的分组（合成的文件列才是主分组）：点名了也回到规则结果
+        many={},  # 同理：水平很多的分组列（子集）合画暂不支持，点名了会被如实说明（`group_levels.status = rejected`）
     )
     ignored, splittable = classify_groups(values, column)
     if ignored:  # 与文件是同一件事的分组列：不当分组（颜色 / 分面 / 比较的横轴）候选

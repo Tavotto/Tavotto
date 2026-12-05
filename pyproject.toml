@@ -37,7 +37,7 @@ classifiers = [
     "Topic :: Multimedia :: Graphics :: Editors :: Vector-Based",
 ]
 
-# Flask 父进程的运行时闭包：flask + packaging + RenderCore 的五个包 + truststore + pynacl。科学栈刻意不在这里——
+# Flask 父进程的运行时闭包：flask + packaging + RenderCore 的五个包 + truststore + pynacl + pycryptodomex。科学栈刻意不在这里——
 # engine/registry.py、pool.py、ai_bridge.py 必须保持纯标准库可 import，matplotlib 由 worker 解释器提供。
 # `packaging` 是 PEP 508 / 440 的参考实现（pip / uv 认的就是它），纯 Python、零依赖、
 # Apache-2.0 OR BSD-2-Clause；U04（ADR 0061）起依赖声明的无损读法与 marker 求值靠它，
@@ -57,7 +57,7 @@ dependencies = [
     "fonttools>=4.63,<5",
     "uharfbuzz>=0.56,<1",
     "pypdfium2>=5.13,<6",
-    "pillow>=10,<13",
+    "pillow>=10,<14",  # 13 起不再支持 Python 3.10：下限不能抬到 13，3.10 上解析到 12.3.x；3.11+ 与内置 runtime 取 13.x
     # 出站 HTTPS 的平台原生证书校验（engine/tlstrust.py；MIT，纯 Python，零依赖，pip 自 24.2 起内置同一份）：
     # 干净 Windows 的证书库起初没有 ISRG Root X1，OpenSSL 只枚举已装的根、不触发 Windows 的按需补装，
     # 私有 Python 下载被误报成「检查网络」（2026-09-28 实测）。truststore 在 Windows 走 CryptoAPI 建链
@@ -69,6 +69,16 @@ dependencies = [
     # 与 win32 轮子（Intel Mac 桌面版会退到 Rust 源码构建），钉 48.x 又让它在 X.509 / PKCS#7 上我们根本用不到的告警一直挂着；
     # PyNaCl 1.6.x 三个平台都有 cp38-abi3 轮子，macOS universal2 约 0.4 MB（cryptography 约 7.8 MB）。
     "pynacl>=1.6,<2",
+    # Sign in with ChatGPT 的 ID 令牌 RS256 验签（engine/siwc_login.py，ADR 0209；pycryptodomex = BSD / 公有领域，三平台都有 cp37-abi3 轮子，
+    # 含 macOS x86_64 / universal2 与 win32）：用户 2026-11-25 同意。`Cryptodome` 命名空间不与用户环境里的旧 PyCrypto 撞名；
+    # 不用 `rsa`（2025-04 起归档、不再维护），不用 pyca cryptography（理由同上一条）。只在验签函数里延后 import。
+    "pycryptodomex>=3.24,<4",
+    # Agent 改画布矢量对象的几何内核（ADR 0212 第 3 期：布尔 / 偏移 / 轮廓化描边 / 简化；engine/vecops.py；
+    # wasmtime = Bytecode Alliance 的 WebAssembly 运行时，Apache-2.0 WITH LLVM-exception，原生轮子各平台约 8–9 MB）：
+    # 跑的是前端同一份 web/src/lib/vecops/vecops.wasm（零导入，Python 里编译约 0.12 s），后端不另写一份几何。
+    # 维护者 2026-11-25 拍板加这个依赖。只在 engine/vecops.py 里延后 import，Flask 父进程启动不加载；
+    # import 不了 / 模块不可用 = 内核不可用（`kernel_unavailable`），其余补丁操作照常。
+    "wasmtime>=51,<52",
 ]
 
 [project.optional-dependencies]
@@ -87,7 +97,8 @@ worker = ["matplotlib>=3.8,<3.12", "numpy>=1.24,<3"]
 # 它只会被 twine -> keyring -> secretstorage 间接带进 dev 环境。这里显式写下界 >=50，是为了让 uv.lock 的这份间接依赖
 # 跟上已修告警的版本（48.x 的告警在 X.509 / PKCS#7，与我们无关但会一直挂着）。Intel Mac 桌面构建只装 requirements.txt，
 # 不装 dev extra，所以 49+ 没有 macOS x86_64 轮子不影响它。
-dev = ["pytest>=8", "hypothesis>=6.100,<7", "build>=1.2", "twine>=5", "ruff>=0.16,<0.17", "cryptography>=50", "tavotto[legacy-pymupdf]"]
+# PyYAML 只给期刊检查项清单的生成器与守卫读 profiles/check_catalog.yaml（ADR 0218；运行时读的是提交进仓库的生成物，不 import yaml）。
+dev = ["pytest>=8", "hypothesis>=6.100,<7", "build>=1.2", "twine>=5", "ruff>=0.16,<0.17", "cryptography>=50", "pyyaml>=6,<7", "tavotto[legacy-pymupdf]"]
 # 实验室 CI（scripts/ci/）专用。**刻意不进 dev**：普通开发与 PR 上的
 # `pip install -e ".[dev]"` 不该被迫拖进科学栈的 numpy，而 Flask 父进程的依赖边界
 # （没有科学栈）更是一个字都不能松。视觉回归要 numpy 做像素级比较；Pillow 自 U10 起本来就在
@@ -319,6 +330,11 @@ select = ["E4", "E7", "E9", "F", "I"]
 # 了，必须红。这里只关掉「排版」这一维。
 "examples/**/*.py" = ["I001"]
 "tests/compat/cases/**/*.py" = ["I001"]
+# 新手引导的示例项目模板（`src/tavotto/resources/onboarding_stage/`）里的出图脚本是**数据出图生成器的原样产物**
+# （`tavotto-source` 头里记着 `generator: data_to_figure/v2`）：import 前先接 `sys.path`、助手模块在同目录，
+# 正是生成器给用户写出来的形状；引导副本要与模板里的画布快照一一对应，按我们的风格重排就不再是「生成器写的那一份」。
+# 与上面同理只关排版（E402 / I001），F / E9 照常生效。
+"src/tavotto/resources/onboarding_stage/**/*.py" = ["E402", "I001"]
 
 # 上面三处共有的那一条是 **I001**：import 怎么排属于示例 / 语料的**内容**，
 # 不是我们的代码风格。playground 那条**另外**还豁免 `E731`——`peak = lambda c,
@@ -364,6 +380,8 @@ exclude = [
     "examples/**/*.py",
     "web/src/playground/examples/**/*.py",
     "tests/compat/cases/**/*.py",
+    # 新手引导示例模板里的出图脚本：数据出图生成器的原样产物（理由同 lint 的 per-file-ignores 那条）
+    "src/tavotto/resources/onboarding_stage/**/*.py",
 ]
 # **显式关掉，即使当前版本默认就是关的。** docstring 里的代码片段不该因为将来
 # 某次 ruff 升版而自动触发第二轮全仓迁移——真想开的话单独一个 PR 评估。

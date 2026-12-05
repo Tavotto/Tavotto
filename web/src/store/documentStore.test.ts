@@ -1,7 +1,7 @@
 import { formatMessage, literal } from '@/i18n'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { emptyProject } from '@/types/document'
-import type { TextObject } from '@/types/document'
+import type { PanelObject, TextObject } from '@/types/document'
 import { setTelemetryEnabled } from '@/lib/telemetry'
 import {
   discardLocalCopy,
@@ -21,6 +21,13 @@ import { resetRestoreStateForTests } from './documentRestore'
 const text = (id: string, t: string): TextObject => ({
   id, type: 'text', text: t, sizePt: 9, bold: false,
   color: '#000', align: 'left', x: 0, y: 0, w: 20, h: 8,
+})
+
+/** 带计算图表状态的面板：`chart` 只要在场就足以让正文是 schema 4（判据是字段，不是值）。 */
+const chartPanel = (id: string): PanelObject => ({
+  id, type: 'panel', fileId: 'input.svg', fileKind: 'svg',
+  nativeW: 10, nativeH: 10, x: 0, y: 0, w: 10, h: 10,
+  overrides: [], chart: null as unknown as PanelObject['chart'],
 })
 
 /**
@@ -96,6 +103,83 @@ describe('多画布数据层', () => {
     expect(s().past.map((e) => formatMessage(e.label))).toEqual(['加字B'])
   })
 
+  it('commitCanvas 写非激活画布：进那块画布自己的撤销栈，切过去 ⌘Z 撤回；激活画布那边不动', () => {
+    const s = () => useDocumentStore.getState()
+    const firstId = s().activeCanvasId
+    s().commit(literal('加字A'), (d) => {
+      d.objects.push(text('t1', 'A'))
+    })
+    const secondId = s().addCanvas()
+    s().commit(literal('加字B'), (d) => {
+      d.objects.push(text('t2', 'B'))
+    })
+    // 激活的是第二块；改第一块
+    expect(
+      s().commitCanvas(firstId, literal('改字号'), (d) => {
+        ;(d.objects[0] as TextObject).sizePt = 7
+      }),
+    ).toBe(true)
+    expect(s().activeCanvasId).toBe(secondId)
+    expect(s().past.map((e) => formatMessage(e.label))).toEqual(['加字B'])
+    expect((s().canvases.find((c) => c.id === firstId)!.objects[0] as TextObject).sizePt).toBe(7)
+
+    s().switchCanvas(firstId)
+    expect((s().doc.objects[0] as TextObject).sizePt).toBe(7)
+    expect(s().past.map((e) => formatMessage(e.label))).toEqual(['加字A', '改字号'])
+    expect(formatMessage(s().undo())).toBe('改字号')
+    expect((s().doc.objects[0] as TextObject).sizePt).toBe(9)
+    expect(formatMessage(s().redo())).toBe('改字号')
+    expect((s().doc.objects[0] as TextObject).sizePt).toBe(7)
+  })
+
+  it('commitCanvas 写激活画布 = commit；没改动、画布不存在都返回 false', () => {
+    const s = () => useDocumentStore.getState()
+    const id = s().activeCanvasId
+    s().commit(literal('加字A'), (d) => {
+      d.objects.push(text('t1', 'A'))
+    })
+    expect(s().commitCanvas(id, literal('改'), (d) => void ((d.objects[0] as TextObject).sizePt = 7))).toBe(true)
+    expect(s().past).toHaveLength(2)
+    expect(s().commitCanvas(id, literal('不改'), () => {})).toBe(false)
+    expect(s().commitCanvas('nope', literal('改'), () => {})).toBe(false)
+    expect(s().past).toHaveLength(2)
+  })
+
+  it('commitCanvas 写非激活画布也照 undoAlso：撤销后与写激活画布时一致', () => {
+    const s = () => useDocumentStore.getState()
+    const firstId = s().activeCanvasId
+    s().commit(literal('加字A'), (d) => {
+      d.objects.push(text('t1', 'A'))
+    })
+    s().addCanvas()
+    s().commitCanvas(firstId, literal('改字号'), (d) => void ((d.objects[0] as TextObject).sizePt = 7), {
+      undoAlso: (d) => void ((d.objects[0] as TextObject).bold = true),
+    })
+    s().switchCanvas(firstId)
+    s().undo()
+    const t = s().doc.objects[0] as TextObject
+    expect([t.sizePt, t.bold]).toEqual([9, true])
+    s().redo()
+    const r = s().doc.objects[0] as TextObject
+    expect([r.sizePt, r.bold]).toEqual([7, false])
+  })
+
+  it('commitCanvas 写非激活画布清掉它的重做栈', () => {
+    const s = () => useDocumentStore.getState()
+    const firstId = s().activeCanvasId
+    s().commit(literal('加字A'), (d) => {
+      d.objects.push(text('t1', 'A'))
+    })
+    s().commit(literal('改A'), (d) => void ((d.objects[0] as TextObject).sizePt = 8))
+    s().undo()
+    expect(s().future).toHaveLength(1)
+    s().addCanvas()
+    s().commitCanvas(firstId, literal('改字号'), (d) => void ((d.objects[0] as TextObject).sizePt = 7))
+    s().switchCanvas(firstId)
+    expect(s().future).toHaveLength(0)
+    expect(s().past.map((e) => formatMessage(e.label))).toEqual(['加字A', '改字号'])
+  })
+
   it('buildProject 汇总激活画布的最新内容', () => {
     const s = () => useDocumentStore.getState()
     s().commit(literal('加字'), (d) => {
@@ -105,6 +189,26 @@ describe('多画布数据层', () => {
     expect(pd.schema).toBe(3)
     expect(pd.canvases[0].objects).toHaveLength(1)
     expect(pd.activeCanvasId).toBe(s().activeCanvasId)
+  })
+
+  it('buildProject 按内容写 schema：无图表 3、有图表 4、删光回 3、再加回 4', () => {
+    const s = () => useDocumentStore.getState()
+    s().commit(literal('加字'), (d) => {
+      d.objects.push(text('t1', 'x'))
+    })
+    expect(s().buildProject().schema).toBe(3)
+    s().commit(literal('加图表'), (d) => {
+      d.objects.push(chartPanel('p1'))
+    })
+    expect(s().buildProject().schema).toBe(4)
+    s().commit(literal('删光'), (d) => {
+      d.objects = []
+    })
+    expect(s().buildProject().schema).toBe(3)
+    s().commit(literal('再加图表'), (d) => {
+      d.objects.push(chartPanel('p2'))
+    })
+    expect(s().buildProject().schema).toBe(4)
   })
 
   it('duplicateCanvas 换新全部对象/成组 id', () => {
@@ -196,6 +300,11 @@ describe('多画布数据层', () => {
       // 调整画布顺序同理：doc 一个字节没动
       useDocumentStore.setState({ dirty: false })
       s().reorderCanvases(0, 1)
+      expect(s().dirty).toBe(true)
+
+      // 投稿核对改非激活画布（commitCanvas）同理
+      useDocumentStore.setState({ dirty: false })
+      s().commitCanvas(first, literal('改页宽'), (d) => void (d.page.w = 89))
       expect(s().dirty).toBe(true)
     } finally {
       stop()

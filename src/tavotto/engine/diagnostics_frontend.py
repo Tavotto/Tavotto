@@ -573,7 +573,9 @@ _SNAPSHOT_SHAPE = {
 #: （store/onboardingStore.ts）严格同源（test_onboarding_closed_sets_match_frontend）。不在闭集里的元素**逐个丢掉**：
 #: 通用 `list` 只挡「像内容的串」，挡不住 `patient_123` 这种长得像技术标识的内容——第二道隐私边界要自己认得全集。
 _CLOSED_LISTS: dict[str, frozenset[str]] = {
-    "completed_steps": frozenset({"demo_import", "demo_move_legend", "demo_change_title", "done"}),
+    "completed_steps": frozenset(
+        {"data", "script", "figure", "open", "refine", "assistant", "export", "done"}
+    ),
     "hint_seen_keys": frozenset(
         {
             "panel_editable",

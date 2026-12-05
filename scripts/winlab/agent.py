@@ -116,6 +116,20 @@ DESKTOP_LIVE_ONDISK_MODES = ("zcode-native", "claude-desktop-native")
 #: `desktop-connect --mode`：「接入 AI 编辑器」真机验收——这几格 desktop-live 的 MCP 配置不由执行器写，而由装好的
 #: Tavotto 桌面版设置里那一行的「接入」按钮写；值是那一行的宿主 id（`engine/hostconnect.py` 的 HOST_IDS）
 CONNECT_CELLS = {"zcode-native": "zcode", "workbuddy-native": "workbuddy"}
+#: fix-compat 的 --mode：baseline = 不修只判（不叫模型）；A = Tavotto 内置 AI 修复（DeepSeek）
+FIX_COMPAT_MODES = ("baseline", "A")
+#: 只有 A 要模型凭据
+FIX_COMPAT_MODEL_MODES = ("A",)
+#: A 组的连接：Tavotto 内置连接厂商 id / 型号（src/tavotto/engine/ai_catalog.json 的 deepseek）；Lab 不跑官方 Anthropic / OpenAI
+FIX_COMPAT_MODEL = "deepseek/deepseek-flash"
+#: 题库条目 id 形状（corpus.json 的键）；经 `--tests` 传入，不是 pytest 选择器
+FIX_COMPAT_ITEM_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
+#: 脚本兼容题每题 1 次、环境题（family == environment）每题 3 次——与 Mac 上的跑法一致
+FIX_COMPAT_SCRIPT_REPS = 1
+FIX_COMPAT_ENV_REPS = 3
+#: 单次运行的时限（harness --timeout 缺省）；总时限按 20 题上界估
+FIX_COMPAT_RUN_TIMEOUT_S = 900
+FIX_COMPAT_TIMEOUT_S = 4 * 3600
 #: 依赖安装配方的版本：改了 prepare 的安装步骤就加一，已有 venv 随之重装（散列戳里含它）。
 DEPS_RECIPE = "2"
 
@@ -196,6 +210,10 @@ class Task:
     accepts_package: bool = False
     #: corpus：`--mode` 只收登记值
     modes: tuple[str, ...] = ()
+    #: 非空 = 只有这些 `--mode` 才要一次性凭据（其余模式 Lab 不读 stdin、Mac 端也不要求先录 key）；空 = 按 needs_model_conf
+    model_conf_modes: tuple[str, ...] = ()
+    #: fix-compat：`--tests` 当作题库条目 id 用（可选，缺省全题库），不是 pytest 选择器
+    accepts_items: bool = False
 
 
 #: Windows 回归 + 编码 / 路径 / 导出 / 保存重载这一组都是仓库里已有的用例，Lab 只负责在真
@@ -300,6 +318,24 @@ TASKS: dict[str, Task] = {
                 "只验 codex 的托管安装；不经过界面里的「安装」按钮与进度条",
                 "直连一次的耗时不是速度结论；慢了换源的判据在单来源模式下不触发",
                 "Server 2025 不是 Windows 10 / 11 客户端",
+            ),
+        ),
+        Task(
+            id="pro-smoke",
+            kind="pro-smoke",
+            summary="高级版组件（ADR 0198）Windows 真机冒烟：产品 proinstall 验签→下载→安装、prohost 拉起、要授权的命令、Authenticode、Defender",
+            timeout_s=1800,
+            accepts_package=True,
+            claim=(
+                "这个具体的组件包（测试通道、签好的清单）在 Lab（非管理员、zh-CN、Defender 实时防护开、数据目录带中文与空格）上："
+                "产品自己的安装代码装得上且第二次判 current；宿主拉得起组件、hello 与清单一致；组件自己读得到授权（要授权的命令放行到负载校验）；"
+                "exe 的 Authenticode 为 Valid；Defender 扫安装目录无检出"
+            ),
+            unverified=(
+                "授权服务与 CDN 是本机回环假服务（真服务端与 CDN 的那一段在 Mac 上另行端到端验过）",
+                "不在 MSIX 包身份下运行：桌面版启动时脱离包身份（#1574），包身份下（脱离失败 / 将来 MCP 侧直接调用）的执行位置未验",
+                "SSH 会话在 session 0，组件没有界面，不涉及真窗口",
+                "Server 2025 不是 Windows 10 / 11 客户端；SmartScreen 不在内（组件不经浏览器下载）",
             ),
         ),
         Task(
@@ -492,6 +528,30 @@ TASKS: dict[str, Task] = {
             ),
         ),
         Task(
+            id="fix-compat",
+            kind="fix-compat",
+            summary="兼容性修复评测（scripts/eval/fix_compat）：baseline = 不修只判；A = Tavotto 内置 AI 修复（DeepSeek）；可选 --tests 题库条目 id 只跑子集",
+            timeout_s=FIX_COMPAT_TIMEOUT_S,
+            needs_model_conf=True,
+            model_conf_modes=FIX_COMPAT_MODEL_MODES,
+            accepts_items=True,
+            modes=FIX_COMPAT_MODES,
+            claim=(
+                "对内置合成题库，真 sidecar（桌面来源）在 Lab（zh-CN、cp936、非管理员、Defender 开、LongPathsEnabled=0）上：先对每题跑一次"
+                "未修前的准备会话（baseline），A 模式再叫 Tavotto 内置 AI 修复，并用判分口径（原脚本再跑一遍 completed 且出图、原文件字节不变）"
+                "逐题记录成败与轨迹；脚本兼容题每题 1 次、环境题每题 3 次。题库里的成败是数据，不是本任务的通过判据——"
+                "本任务 passed = 评测跑完且汇总报告生成"
+            ),
+            unverified=(
+                "题库全是合成脚本，不是用户的真实项目；成败不等于真实用户的修复率",
+                "模型只有 DeepSeek（deepseek/deepseek-flash，经 Tavotto 内置连接）；Lab 在中国大陆，Anthropic / OpenAI 官方模型的调用按服务商地区政策不在这里做",
+                "没有 B（opencode + MCP）与 C（Codex）组：这两组要联网编码 agent，不在 Lab 上跑",
+                "网络直连（国内镜像）；环境题装 matplotlib 等包走清华镜像，不经代理",
+                "模型行为有随机性：每题 1 或 3 次不是稳定性结论；A 每次要花费用",
+                "Server 2025 不是 Windows 10 / 11 客户端",
+            ),
+        ),
+        Task(
             id="render-bench",
             kind="render-bench",
             summary="渲染测量（只读）：池上限轮转（2/3/4/6 张图 × 20 轮）+ 冷启动分解（含解释器入口 / 导入耗时），项目路径与解释器按 --mode 选",
@@ -516,11 +576,13 @@ TASKS: dict[str, Task] = {
 
 
 PACKAGE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.exe$")
+#: 高级版组件包（pro-smoke）：私有仓库发布的 Windows zip，同样只认 cache\\packages\\ 里带 .sha256 的
+PRO_PACKAGE_RE = re.compile(r"^tavotto-pro-[0-9A-Za-z][0-9A-Za-z._+-]{0,31}-windows-x64\.zip$")
 
 
 def package_path(lab: Lab, name: str) -> tuple[Path | None, str | None]:
     """安装包只认 cache\\packages\\ 下名字合规、带 .sha256 且散列吻合的文件（Mac 端核过、经管理员送进来的）。"""
-    if not PACKAGE_NAME_RE.fullmatch(name):
+    if not (PACKAGE_NAME_RE.fullmatch(name) or PRO_PACKAGE_RE.fullmatch(name)):
         return None, f"bad package name {name!r}"
     p = lab.cache / "packages" / name
     want = lab.cache / "packages" / f"{name}.sha256"
@@ -530,6 +592,15 @@ def package_path(lab: Lab, name: str) -> tuple[Path | None, str | None]:
     if got != want.read_text(encoding="ascii").strip().lower():
         return None, f"package {name} sha256 mismatch"
     return p, None
+
+
+def wants_model_conf(task: Task, mode: str | None) -> bool:
+    """这次运行要不要一次性模型凭据：Mac 端（要不要先读本机 key 文件）与 Lab 端（要不要读 stdin）共用这一份判断。"""
+    if not task.needs_model_conf:
+        return False
+    if task.model_conf_modes:
+        return (mode or task.modes[0]) in task.model_conf_modes
+    return mode not in DESKTOP_LIVE_ACCOUNT_MODEL_MODES
 
 
 def validate_test_args(
@@ -548,12 +619,23 @@ def validate_test_args(
         return f"task {task.id} does not accept --package / --from"
     if task.accepts_package and not package:
         return f"task {task.id} requires --package"
+    if frm and task.kind == "pro-smoke":
+        return f"task {task.id} does not accept --from"
+    pattern = PRO_PACKAGE_RE if task.kind == "pro-smoke" else PACKAGE_NAME_RE
     for name in (package, frm):
-        if name and not PACKAGE_NAME_RE.fullmatch(name):
+        if name and not pattern.fullmatch(name):
             return f"bad package name {name!r}"
     allowed = TASKS["network"].networks if task.kind == "network" else task.networks
     if network not in allowed:
         return f"task {task.id} does not accept network={network} (allowed: {', '.join(allowed)})"
+    if task.accepts_items:
+        # --tests 在这里是题库条目 id（可选）：只收 corpus 键的形状，不收 pytest 选择器
+        if len(tests) > MAX_SELECTORS or len(set(tests)) != len(tests):
+            return f"at most {MAX_SELECTORS} distinct --tests item ids"
+        for item_id in tests:
+            if not FIX_COMPAT_ITEM_RE.fullmatch(item_id):
+                return f"bad item id {item_id!r}"
+        tests = []
     if tests and not task.accepts_tests:
         return f"task {task.id} does not accept --tests"
     if shard and not task.accepts_shard:
@@ -2423,6 +2505,250 @@ def run_convert_live_task(
         "counts": counts,
         "conversions": conversions,
         "usage_total": usage_total,
+    }
+
+
+# ----------------------------------------------------------------------------- fix-compat
+FIX_COMPAT_DIR = Path("scripts") / "eval" / "fix_compat"
+
+
+def fix_compat_plan(corpus: dict, items: list[str]) -> tuple[list[str], list[str]] | str:
+    """（脚本题 id，环境题 id）；`items` 空 = 全题库。未知 id 返回错误文本。平台限定由 harness 自己跳过。"""
+    unknown = [i for i in items if i not in corpus]
+    if unknown:
+        return f"unknown item id(s): {unknown[:5]}"
+    ids = items or list(corpus)
+    env_ids = [i for i in ids if corpus[i].get("family") == "environment"]
+    return [i for i in ids if i not in env_ids], env_ids
+
+
+def fix_compat_counts(results: Path) -> dict:
+    """每组 成功数 / 运行数（solvable=false 的对照题、already_ok 的单列，不混进有区分度的分母）。"""
+    out: dict[str, dict] = {}
+    for f in sorted(results.glob("*.jsonl")):
+        runs = []
+        with contextlib.suppress(OSError, ValueError):
+            runs = [json.loads(x) for x in f.read_text(encoding="utf-8").splitlines() if x.strip()]
+        out[f.stem] = {
+            "runs": len(runs),
+            "success": sum(1 for r in runs if r.get("success")),
+            "already_ok": sum(1 for r in runs if r.get("already_ok")),
+            "control": sum(1 for r in runs if not r.get("solvable", True)),
+            "control_fixed": sum(1 for r in runs if r.get("control_fixed")),
+        }
+    return out
+
+
+FIX_COMPAT_TAIL_CHARS = 1500
+FIX_COMPAT_REASON_CHARS = 300
+
+
+def fix_compat_per_item(results_file: Path, corpus: dict) -> dict:
+    """逐题一行：runs / success / 卡点类（stuck != none 的去重）/ 对照题标记。只取 id、success、stuck 与题库的
+    family / solvable——不带轨迹、参数、文件名与任何模型文字。"""
+    rows = []
+    with contextlib.suppress(OSError, ValueError):
+        rows = [
+            json.loads(x)
+            for x in results_file.read_text(encoding="utf-8").splitlines()
+            if x.strip()
+        ]
+    out: dict[str, dict] = {}
+    for r in rows:
+        if not isinstance(r, dict) or not isinstance(r.get("id"), str):
+            continue
+        item = out.setdefault(r["id"], {"runs": 0, "success": 0, "stuck": []})
+        item["runs"] += 1
+        item["success"] += 1 if r.get("success") else 0
+        st = r.get("stuck")
+        if isinstance(st, str) and st and st != "none" and st not in item["stuck"]:
+            item["stuck"].append(st)
+    for iid, item in out.items():
+        item["stuck"].sort()
+        meta = corpus.get(iid) if isinstance(corpus.get(iid), dict) else {}
+        if meta.get("family"):
+            item["family"] = str(meta["family"])[:40]
+        if meta.get("solvable") is False:
+            item["control"] = True
+    return dict(sorted(out.items()))
+
+
+def fix_compat_failure_tail(prefix: Path, secrets: list[str], lab_root: Path) -> str:
+    """harness 非零退出时的尾部：先 stderr，空则 stdout；key 与 Lab 根路径抹掉。"""
+    text = ""
+    for suffix in ("stderr", "stdout"):
+        text = _tail_text(Path(f"{prefix}.{suffix}.log"), FIX_COMPAT_TAIL_CHARS).strip()
+        if text:
+            break
+    for r in {str(lab_root), str(lab_root).replace("\\", "\\\\"), lab_root.as_posix()}:
+        text = text.replace(r, "<lab>")
+    for sec in secrets:
+        if len(sec or "") >= 8:
+            text = text.replace(sec, "<redacted>")
+    return text
+
+
+def fix_compat_reason_line(tail: str) -> str:
+    """尾部里最后一个非空行（SystemExit 文案 / traceback 末行），一行、截断。"""
+    for line in reversed(tail.splitlines()):
+        if line.strip():
+            return " ".join(line.split())[:FIX_COMPAT_REASON_CHARS]
+    return ""
+
+
+def run_fix_compat_task(
+    lab: Lab,
+    run_dir: Path,
+    env: dict,
+    model_conf: dict | None,
+    mode: str = "baseline",
+    items: list[str] | None = None,
+) -> dict:
+    """在 Lab 上跑 scripts/eval/fix_compat/harness.py（baseline / A）。判分与轨迹全是 harness 的；这里只负责：
+    解释器 = Lab venv、所有工作目录在 run 目录里、A 的 key 只进子进程环境、结束后抹一遍证据与工作树。"""
+    py = lab.venv_python()
+    harness = lab.repo / FIX_COMPAT_DIR / "harness.py"
+    corpus_json = lab.repo / FIX_COMPAT_DIR / "corpus.json"
+    if not py.exists():
+        return {
+            "result": "environment_unavailable",
+            "summary": "venv missing: run `winlab prepare` first",
+        }
+    if not harness.is_file() or not corpus_json.is_file():
+        return {
+            "result": "environment_unavailable",
+            "summary": "scripts/eval/fix_compat missing in the checkout: `prepare` a ref that has it",
+        }
+    if mode == "A" and not (model_conf or {}).get("api_key"):
+        return {
+            "result": "environment_unavailable",
+            "summary": "mode A needs the model key on stdin",
+        }
+    corpus = json.loads(corpus_json.read_text(encoding="utf-8"))
+    plan = fix_compat_plan(corpus, list(items or []))
+    if isinstance(plan, str):
+        return {"result": "error", "summary": plan}
+    script_ids, env_ids = plan
+    ev = run_dir / "evidence" / "fix-compat"
+    results = ev / "results"
+    work = run_dir / "work"
+    results.mkdir(parents=True, exist_ok=True)
+    for d in ("runs", "scratch", "tmp", "mpl"):
+        (work / d).mkdir(parents=True, exist_ok=True)
+    key = (model_conf or {}).get("api_key", "") if mode == "A" else ""
+    cenv = dict(env)
+    cenv.update(
+        {
+            "PYTHON": str(py),
+            "PYTHONPATH": str(lab.repo / "src"),
+            "PYTHONIOENCODING": "utf-8",
+            "EVAL_RESULTS": str(results),
+            "EVAL_RUNS": str(work / "runs"),
+            "EVAL_SCRATCH": str(work / "scratch"),
+            "EVAL_MODEL": FIX_COMPAT_MODEL,
+            "TEMP": str(work / "tmp"),
+            "TMP": str(work / "tmp"),
+            "MPLCONFIGDIR": str(work / "mpl"),
+        }
+    )
+    if key:
+        cenv["EVAL_A_API_KEY"] = key  # 只在这个子进程的环境里；不进 argv、文件、日志
+    steps: list[dict] = []
+    # 与 Mac 上一致：脚本题 1 次、环境题 3 次
+    groups = [
+        ("scripts", script_ids, FIX_COMPAT_SCRIPT_REPS),
+        ("env", env_ids, FIX_COMPAT_ENV_REPS),
+    ]
+    try:
+        for label, ids, reps in groups:
+            if not ids:
+                continue
+            argv = [
+                str(py),
+                str(harness),
+                "run",
+                mode,
+                "--reps",
+                str(reps),
+                "--timeout",
+                str(FIX_COMPAT_RUN_TIMEOUT_S),
+                "--only",
+                *ids,
+            ]
+            step = _run_logged(
+                argv, lab.repo, cenv, ev / f"run-{mode}-{label}", FIX_COMPAT_TIMEOUT_S
+            )
+            step["group"] = label
+            step["items"] = len(ids)
+            steps.append(step)
+            if step.get("spawn_error") or step.get("timed_out"):
+                break
+        report_step = _run_logged(
+            [str(py), str(harness), "report"], lab.repo, cenv, ev / "report", 600
+        )
+    finally:
+        unscrubbed = _scrub(ev, key) + _scrub(work, key)
+    counts = fix_compat_counts(results)
+    per_item = fix_compat_per_item(results / f"{mode}.jsonl", corpus)
+    infra = 0
+    quota_stop = False
+    for p in ev.glob("run-*.stdout.log"):
+        text = p.read_text(encoding="utf-8", errors="replace")
+        infra += text.count("INFRA_ERROR")
+        quota_stop = quota_stop or "额度用完" in text
+    report_text = ev / "report.stdout.log"
+    report_ok = (
+        report_step.get("exit_code") == 0
+        and report_text.is_file()
+        and report_text.stat().st_size > 0
+    )
+    if unscrubbed:
+        return {
+            "result": "error",
+            "summary": f"could not check {len(unscrubbed)} file(s) for the key: {unscrubbed[:3]}",
+            "counts": counts,
+        }
+    bad = [s for s in steps if s.get("spawn_error") or s.get("timed_out") or s.get("exit_code")]
+    for s in bad:
+        s["stderr_tail"] = fix_compat_failure_tail(
+            ev / f"run-{mode}-{s.get('group')}", [key], lab.root
+        )
+    if bad or infra or quota_stop or not report_ok:
+        why = (
+            "spawn error"
+            if any(s.get("spawn_error") for s in bad)
+            else "timed out"
+            if any(s.get("timed_out") for s in bad)
+            else f"harness exit {bad[0].get('exit_code')}"
+            + (f": {r}" if (r := fix_compat_reason_line(bad[0]["stderr_tail"])) else "")
+            if bad
+            else f"{infra} infra error(s)"
+            if infra
+            else "model quota exhausted"
+            if quota_stop
+            else "no report"
+        )
+        return {
+            "result": "error",
+            "summary": f"fix-compat {mode} did not run to completion: {why}",
+            "mode": mode,
+            "counts": counts,
+            "infra_errors": infra,
+            "per_item": per_item,
+            "steps": steps,
+        }
+    cond = counts.get(mode, {})
+    return {
+        "result": "passed",
+        "summary": f"{mode}: {cond.get('success', 0)}/{cond.get('runs', 0)} runs fixed"
+        f" (already_ok {cond.get('already_ok', 0)}, control {cond.get('control', 0)}"
+        f", control_fixed {cond.get('control_fixed', 0)})",
+        "mode": mode,
+        "model": FIX_COMPAT_MODEL if mode == "A" else None,
+        "items": {"scripts": script_ids, "environment": env_ids},
+        "counts": counts,
+        "per_item": per_item,
+        "steps": steps,
     }
 
 
@@ -6309,6 +6635,58 @@ def run_env_matrix_task(lab: Lab, run_dir: Path, env: dict, package: str) -> dic
     }
 
 
+# ----------------------------------------------------------------------------- 高级版组件冒烟
+#: pro-smoke 在 cache\\packages\\ 里另要的两个文件（Mac 端与组件包一起经管理员送进来）：测试授权与测试发布公钥
+PRO_SMOKE_COMPANIONS = ("pro-test-license.json", "pro-test-release.pub")
+
+
+def run_pro_smoke_task(lab: Lab, run_dir: Path, env: dict, package: str) -> dict:
+    zip_path, err = package_path(lab, package)
+    if err:
+        return {"result": "environment_unavailable", "summary": err}
+    missing = [
+        n
+        for n in (f"{package}.release.json", *PRO_SMOKE_COMPANIONS)
+        if not (zip_path.parent / n).is_file()
+    ]
+    if missing:
+        return {"result": "environment_unavailable", "summary": f"not staged: {', '.join(missing)}"}
+    if not lab.venv_python().exists():
+        return {
+            "result": "environment_unavailable",
+            "summary": "venv missing: run `winlab prepare` first",
+        }
+    out = run_dir / "evidence" / "pro-smoke.json"
+    argv = [
+        str(lab.venv_python()),
+        str(lab.repo / "scripts" / "winlab" / "pro_smoke.py"),
+        "--package",
+        str(zip_path),
+        "--work",
+        str(run_dir / "work"),
+        "--out",
+        str(out),
+    ]
+    step = _run_logged(argv, lab.repo, env, run_dir / "evidence" / "pro-smoke", 1500)
+    try:
+        got = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {
+            "result": "error",
+            "summary": "pro_smoke.py wrote no result"
+            + (" (timed out)" if step.get("timed_out") else ""),
+            "step": step,
+        }
+    checks = got.get("checks") or []
+    return {
+        "result": got.get("result", "error"),
+        "summary": ", ".join(f"{c.get('check')}={c.get('result')}" for c in checks)
+        or got.get("summary", ""),
+        "pro_smoke": got,
+        "step": step,
+    }
+
+
 # ----------------------------------------------------------------------------- 脚本语料
 def corpus_venv(lab: Lab) -> Path:
     return lab.cache / "venvs" / "py313-corpus" / "Scripts" / "python.exe"
@@ -6519,6 +6897,10 @@ def _run_body(
             (pkg or {}).get("mode") or "baseline",
             network,
         )
+    if task.kind == "fix-compat":
+        return run_fix_compat_task(
+            lab, run_dir, env, model_conf, (pkg or {}).get("mode") or FIX_COMPAT_MODES[0], tests
+        )
     if task.kind == "render-bench":
         return run_render_bench_task(lab, run_dir, env, (pkg or {}).get("mode") or "rotation")
     if task.kind == "env-matrix":
@@ -6567,6 +6949,8 @@ def _run_body(
         )
     if task.kind == "managed-cli":
         return run_managed_cli_task(lab, run_dir, env, (pkg or {}).get("mode") or "all")
+    if task.kind == "pro-smoke":
+        return run_pro_smoke_task(lab, run_dir, env, (pkg or {}).get("package", ""))
     if task.kind == "installer":
         return run_installer_task(
             lab, run_dir, env, (pkg or {}).get("package", ""), (pkg or {}).get("from")
@@ -7049,7 +7433,7 @@ def main(argv: list[str] | None = None, lab: Lab | None = None) -> int:
         return av.EXIT_USAGE
     try:
         model_conf = None
-        if task.needs_model_conf and ns.mode not in DESKTOP_LIVE_ACCOUNT_MODEL_MODES:
+        if wants_model_conf(task, ns.mode):
             parsed = read_model_conf(sys.stdin)
             if isinstance(parsed, str):
                 return _emit({"result": "environment_unavailable", "summary": parsed})

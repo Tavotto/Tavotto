@@ -21,11 +21,12 @@ pip 不受影响：新版 pip 经 truststore 走平台校验。
 日志里写着为什么。
 
 **产品里的出站 HTTPS 全经这里**（`tests/test_outbound_https_trust.py` 按 AST 钉）：私有 Python
-下载（`privatepython._fetch`）、应用内安装官方 Codex / Claude Code CLI（`managedcli._fetch`，与私有 Python 同一判据）、匿名遥测投递（`telemetry._post`）、检查更新（`updater._fetch_latest_release`）、远程期刊目录（`journalremote._http`）和来源事实（`journalfacts_remote._http`，不跟随重定向）、
+下载（`privatepython._fetch`）、应用内安装官方 Codex / Claude Code CLI（`managedcli._fetch`，与私有 Python 同一判据）、修复会话里查包事实读包索引的 simple 页（`packageindex._opener`，ADR 0221 §三，不跟随重定向、只发包名）、修复会话里经用户同意去固定的公开网站查资料（`fixreference._opener`，ADR 0221 修订 §十-1，只发包名 + 脱敏后的一行报错，同主机重定向才跟随）、匿名遥测投递（`telemetry._post`）、检查更新（`updater._fetch_latest_release`）、远程期刊目录（`journalremote._http`）和来源事实（`journalfacts_remote._http`，不跟随重定向）、
+修复会话里经用户逐次同意后下载清单内的系统组件安装器（`syscomponents._opener`，ADR 0221 §九-3，只许清单里的主机、重定向限于清单闭集、下载后先校验数字签名才启动）、
 没有 git 时下载 Codex 插件发行分支压缩包（`codexinstall._fetch`）、用户逐次确认后发送诊断包
 （`diagsend._opener`，ADR 0118；它另加一个不跟随重定向的处理器）、用户点「从服务商获取」时
 取型号列表（`ai_catalog._opener`，同样不跟随重定向）、用户点「用账号登录」后的设备码授权与令牌刷新
-（`ai_oauth._opener`，ADR 0146；同样不跟随重定向）。这些调用都使用 `urllib.request.build_opener(tlstrust.https_handler(tlstrust.client_context()))`；另有内置执行器的模型请求（`wires._opener`，ADR 0147，不跟随重定向）。别的 `urlopen`
+（`ai_oauth._opener`，ADR 0146；同样不跟随重定向）。这些调用都使用 `urllib.request.build_opener(tlstrust.https_handler(tlstrust.client_context()))`；另有内置执行器的模型请求（`wires._opener`，ADR 0147，不跟随重定向）、Sign in with ChatGPT 的换令牌 / 刷新 / 撤销 / JWKS / 型号清单（`siwc_login._opener`，ADR 0209，不跟随重定向）。别的 `urlopen`
 全是 `http://127.0.0.1` 上的本机回环（会话凭据 / 交接 / 已在运行的实例），不经 TLS。
 
 纯标准库 + 延后 import 的 truststore（`pyproject.toml` 的运行时依赖；冻结产物由 `packaging/tavotto.spec`

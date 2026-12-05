@@ -29,10 +29,10 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from ..engine import exportreq
-from . import geometry, typography, vertical
+from . import geometry, pathtext, typography, vertical
 from .ir import (
     IDENTITY,
     RGB,
@@ -53,6 +53,7 @@ from .ir import (
     apply,
     compose,
     hex2rgb,
+    is_native_svg,
     mm2pt,
     rotate_about,
     unsupported_for,
@@ -87,6 +88,13 @@ class CompiledPage:
     problems: tuple[dict, ...]
     #: 用到的冻结源，按首次出现顺序（资源 key → FrozenSource）。
     sources: dict[str, FrozenSource]
+    pdf_bookmark_titles: dict[int, str] = field(default_factory=dict)
+    pdf_panel_layer_titles: dict[int, str] = field(default_factory=dict)
+    pdf_annotation_indices: frozenset[int] = frozenset()
+    pdf_annotation_text: tuple[str, ...] | None = None
+    #: 给 SVG 用的那一页（ADR 0208 §七之三）：对象按文档的组嵌套、带名字、剪切组的蒙版只在组上写一次。
+    #: **只有 SVG 看它**——PDF / EPS / 位图一律用 `page`（逐字节不变）。载荷里没有组也没有名字时 = None（用 `page`）。
+    svg_page: Page | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +111,12 @@ class RenderPlan:
     dropped_hidden: tuple[str, ...] = ()
     problems: tuple[dict, ...] = ()
     sources: dict[str, FrozenSource] = field(default_factory=dict)
+    pdf_bookmark_titles: dict[int, str] = field(default_factory=dict)
+    pdf_panel_layer_titles: dict[int, str] = field(default_factory=dict)
+    pdf_annotation_indices: frozenset[int] = frozenset()
+    pdf_annotation_text: tuple[str, ...] | None = None
+    #: 见 `CompiledPage.svg_page`；None = SVG 也用 `page`
+    svg_page: Page | None = None
 
     @property
     def plan_identity(self) -> str:
@@ -191,7 +205,7 @@ def _panel_node(
     # 面板旋转限 90° 倍数（旧 facade 用户合同：非 90 倍数时 show_pdf_page / insert_image 不填满目标
     # 矩形，与画布语义对不上）；PDF 与位图同一条规则。
     rot = int(round(float(o.get("rotation") or 0) / 90.0)) * 90 % 360
-    if art.kind == "pdf":
+    if art.kind == "pdf" or is_native_svg(art.kind, art.origin):
         return ImportedPage(
             resource=key,
             rect=rect,
@@ -474,6 +488,111 @@ def _clipped(node: Node, clips: object, page_h: float) -> Node | None:
     return node
 
 
+def _object_faces(o: dict, faces: FaceProvider, problems: list[dict]) -> FaceSet:
+    """文字 / 路径文字对象用的那组脸（字体族、粗斜、原图字体）；取不到按 `fonts` 报出去。"""
+    try:
+        user_face, user_cjk = _user_faces(o, faces, problems)
+        return faces_for(
+            faces,
+            o.get("font_family"),
+            o.get("bold", False),
+            o.get("italic", False),
+            user_face=user_face,
+            user_cjk=user_cjk,
+        )
+    except Exception as exc:  # noqa: BLE001 —— FontsUnavailable 之类要带 code 出去
+        raise PlanError(
+            "fonts",
+            str(exc),
+            {"id": str(o.get("id", "")), "font_code": getattr(exc, "code", "")},
+        ) from exc
+
+
+def path_text_auto_offset(o: dict, faces: FaceProvider) -> float:
+    """路径文字的自动离线（pt）：与落字同一组脸、同一个式子（`pathtext.auto_offset_pt`）。属性栏的占位数从这里来。"""
+    return pathtext.auto_offset_pt(o, _object_faces(o, faces, []).primary.descender)
+
+
+def path_text_overflow(o: dict, faces: FaceProvider) -> bool:
+    """开放路径上有没有放不下的字（与落字同一次排字、同一个 `pathtext.layout`）。画布在路径末端画红「+」用。"""
+    fs = _object_faces(o, faces, [])
+    _x, _y, w, h = _box_pt(o, allow_zero=True)
+    pts, cum, closed = pathtext.path_of(o, w, h)
+    if len(pts) < 2 or cum[-1] <= 0:
+        return False
+    block = typography.layout_text(pathtext.line_text(o), fs, None)
+    if block is None or not block.lines:
+        return False
+    line = block.lines[0]
+    advances = [
+        g.x_advance * p.size / p.face.resource.units_per_em for p in line.pieces for g in p.glyphs
+    ]
+    return pathtext.layout(o, pts, closed, advances, pathtext.offset_pt(o, fs.primary.descender))[1]
+
+
+def _path_text_node(
+    o: dict,
+    page_h: float,
+    faces: FaceSet,
+    resources: dict[str, Resource],
+    problems: list[dict],
+) -> Node | None:
+    """路径文字（`pathtext`）：排成一行，再逐字落到路径上。每个字一个 `ShapedText`（基线原点在 0, 0），外面包一个组把字的
+    局部空间（x 沿切线、y 向上 = 切线的左法线）放到框空间、再经对象变换放到页面——IR 与三个写入器都不用认识新东西。"""
+    _x, _y, w, h = _box_pt(o, allow_zero=True)
+    pts, cum, closed = pathtext.path_of(o, w, h)
+    if len(pts) < 2 or cum[-1] <= 0:
+        return None
+    block = typography.layout_text(pathtext.line_text(o), faces, None)
+    if block is None or not block.lines:
+        return None
+    line = block.lines[0]
+    off = pathtext.offset_pt(o, faces.primary.descender)
+    advances = [
+        g.x_advance * p.size / p.face.resource.units_per_em for p in line.pieces for g in p.glyphs
+    ]
+    spots, _overflow = pathtext.layout(o, pts, closed, advances, off)
+    oid = str(o.get("id", ""))
+    color = Paint(hex2rgb(block.color))
+    to_page = _object_transform(o, page_h)
+    children: list[Node] = []
+    k = 0
+    for piece in line.pieces:
+        key = f"font:{piece.face.resource.face_id}"
+        resources.setdefault(key, piece.face.resource)
+        for g in piece.glyphs:
+            adv, spot = advances[k], spots[k]
+            k += 1
+            if spot is None or piece.invisible:
+                continue
+            mx, my, th = spot
+            c, sn = math.cos(th), math.sin(th)
+            # 局部（x 沿切线、y 向上）→ 框空间（y 向下）：x 轴 = (cos, sin)，y 轴 = (sin, −cos)；原点 = 中点往回退半个字宽
+            # （中点已经在离线后的平行线上）
+            local = (c, sn, sn, -c, mx - c * adv / 2, my - sn * adv / 2)
+            run = GlyphRun(
+                font=key,
+                size=piece.size,
+                glyphs=(g,),
+                rise=piece.rise,
+                actual_text=None,
+                invisible=False,
+                **_synth_of(piece.face),
+            )
+            children.append(
+                Group(
+                    (ShapedText(0.0, 0.0, (run,), color, oid),),
+                    transform=compose(local, to_page),
+                    object_id=oid,
+                )
+            )
+    if block.missing:
+        problems.append({"code": "glyph_missing", "object_id": oid, "chars": list(block.missing)})
+    if not children:
+        return None
+    return Group(tuple(children), object_id=oid)
+
+
 def _synth_of(face) -> dict[str, bool]:
     """这张脸要模拟的粗斜 → `GlyphRun` 的字段。"""
     return {
@@ -551,6 +670,91 @@ def _source_font_problem(oid: str, family: str, reason: str) -> dict:
     }
 
 
+@dataclass(frozen=True)
+class _SvgEntry:
+    """给 SVG 页的一个对象：未裁剪的节点、组链（外 → 内的 id 与名字）、各层组自己的蒙版、没有归属的蒙版。"""
+
+    node: Node
+    path: tuple[str, ...]
+    names: tuple[str, ...]
+    group_clips: dict[str, Path]
+
+
+def _str_list(v: object, what: str, oid: str) -> tuple[str, ...]:
+    if not isinstance(v, (list, tuple)) or not all(isinstance(x, str) for x in v):
+        raise PlanError("bad_object", f"{what} 必须是字符串列表", {"id": oid})
+    return tuple(v)
+
+
+def _svg_entry(o: dict, base: Node, clips: object, page_h: float, oid: str) -> _SvgEntry | None:
+    """一个对象 → SVG 页的条目；蒙版画不出轮廓 = None（与 `_clipped` 同一条：整个对象不画）。"""
+    path = _str_list(o.get("group_path") or [], "group_path", oid)
+    if any(not g for g in path) or len(set(path)) != len(path):
+        raise PlanError("bad_object", "group_path 不能有空项或重复项", {"id": oid})
+    raw_names = o.get("group_names")
+    names = _str_list(raw_names, "group_names", oid) if raw_names is not None else ()
+    if names and len(names) != len(path):
+        raise PlanError("bad_object", "group_names 必须与 group_path 一样长", {"id": oid})
+    if not names:
+        names = ("",) * len(path)
+    group_clips: dict[str, Path] = {}
+    loose: list[Path] = []
+    if clips:
+        if not isinstance(clips, list):
+            raise PlanError("bad_object", "clip 必须是一个列表", {"id": oid})
+        for m in clips:
+            outline = clip_outline(m, page_h)
+            if outline is None:
+                return None
+            clip = Path(outline[0], fill_rule=outline[1])
+            gid = m.get("group") if isinstance(m, dict) else None
+            if isinstance(gid, str) and gid in path and gid not in group_clips:
+                group_clips[gid] = clip
+            else:
+                loose.append(clip)
+    name = o.get("name")
+    if name is not None:
+        if not isinstance(name, str):
+            raise PlanError("bad_object", "name 必须是字符串", {"id": oid})
+        if name.strip():
+            if isinstance(base, Group) and not base.semantic and not base.label:
+                base = replace(base, label=name)
+            else:
+                base = Group((base,), label=name, object_id=oid)
+    for clip in reversed(loose):  # 外 → 内：最里层先包（与 `_clipped` 同一顺序）
+        base = Group((base,), clip=clip, object_id=oid)
+    return _SvgEntry(base, path, names, group_clips)
+
+
+def _svg_children(entries: list[_SvgEntry]) -> tuple[Node, ...]:
+    """按 z 序把条目装成组树：z 序上连续、共享同一组链前缀的对象进同一个 `Group`。成员在 z 序里不连续的组
+    拆成几段（绘制顺序一个都不挪，ADR 0191「不要求组成员在 z 序里连续」）。"""
+    root: list[Node] = []
+    # [组 id, 组名, 蒙版, 孩子]：组名取成员里第一个给出的（打开这个组的对象不一定带组名）
+    stack: list[list] = []
+
+    def close_to(n: int) -> None:
+        while len(stack) > n:
+            _gid, name, clip, kids = stack.pop()
+            group = Group(tuple(kids), clip=clip, label=name, semantic=True)
+            (stack[-1][3] if stack else root).append(group)
+
+    for e in entries:
+        k = 0
+        while k < len(stack) and k < len(e.path) and stack[k][0] == e.path[k]:
+            if not stack[k][1] and e.names[k]:
+                stack[k][1] = e.names[k]
+            if stack[k][2] is None and e.group_clips.get(e.path[k]) is not None:
+                stack[k][2] = e.group_clips[e.path[k]]
+            k += 1
+        close_to(k)
+        for i in range(k, len(e.path)):
+            stack.append([e.path[i], e.names[i], e.group_clips.get(e.path[i]), []])
+        (stack[-1][3] if stack else root).append(e.node)
+    close_to(0)
+    return tuple(root)
+
+
 def compile_page(
     page_w_mm: float,
     page_h_mm: float,
@@ -560,6 +764,10 @@ def compile_page(
     faces: FaceProvider,
     background: RGB | None = (1.0, 1.0, 1.0),
     math: dict | None = None,
+    pdf_panel_bookmarks: bool = False,
+    pdf_panel_layers: bool = False,
+    pdf_annotation_layer: bool = False,
+    pdf_text_attachment: bool = False,
 ) -> CompiledPage:
     """画布（毫米、顶原点、z 序对象列表）→ 已校验的 `Page`。
 
@@ -571,6 +779,12 @@ def compile_page(
     problems: list[dict] = []
     dropped: list[str] = []
     children: list[Node] = []
+    pdf_bookmark_titles: dict[int, str] = {}
+    panel_layer_titles: dict[int, str] = {}
+    annotation_indices: set[int] = set()
+    annotation_text: list[str] = []
+    entries: list[_SvgEntry] = []
+    structured = False
     for o in objects:
         if not isinstance(o, dict):
             raise PlanError("bad_object", f"对象不是 dict: {o!r}")
@@ -581,24 +795,13 @@ def compile_page(
         node: Node | None
         if kind == "panel":
             node = _panel_node(o, page_h, sources, resources, frozen)
-        elif kind == "text":
-            try:
-                user_face, user_cjk = _user_faces(o, faces, problems)
-                fs = faces_for(
-                    faces,
-                    o.get("font_family"),
-                    o.get("bold", False),
-                    o.get("italic", False),
-                    user_face=user_face,
-                    user_cjk=user_cjk,
-                )
-            except Exception as exc:  # noqa: BLE001 —— FontsUnavailable 之类要带 code 出去
-                raise PlanError(
-                    "fonts",
-                    str(exc),
-                    {"id": str(o.get("id", "")), "font_code": getattr(exc, "code", "")},
-                ) from exc
-            node = _text_node(o, page_h, fs, resources, problems, math)
+        elif kind in ("text", "pathText"):
+            fs = _object_faces(o, faces, problems)
+            node = (
+                _text_node(o, page_h, fs, resources, problems, math)
+                if kind == "text"
+                else _path_text_node(o, page_h, fs, resources, problems)
+            )
         elif kind in ("arrow", "shape"):
             node = _shape_node(o, page_h)
         elif kind == "path":
@@ -607,12 +810,54 @@ def compile_page(
             raise PlanError(
                 "bad_object", f"不认识的对象类型: {kind!r}", {"id": str(o.get("id", ""))}
             )
+        base = node
         if node is not None and o.get("clip"):
             node = _clipped(node, o.get("clip"), page_h)
         if node is not None:
+            if isinstance(base, (Image, ImportedPage)) and (
+                pdf_panel_bookmarks or pdf_panel_layers
+            ):
+                title = o.get("bookmark_title")
+                # Bind by emitted instance position, even when several panels share a source.
+                title = title[:120] if isinstance(title, str) else ""
+                title = "".join(ch for ch in title if ch.isprintable() or ch.isspace())
+                title = " ".join(title.split())
+                if pdf_panel_bookmarks:
+                    pdf_bookmark_titles[len(children)] = title
+                if pdf_panel_layers and base.opacity > 0:
+                    # The same target rectangle holds the panel after crop, flip and
+                    # quarter turns. A mask may further clip its emitted instructions.
+                    x, y, w, h = base.rect
+                    if max(0.0, x) < min(page_w, x + w) and max(0.0, y) < min(page_h, y + h):
+                        panel_layer_titles[len(children)] = title
+            if pdf_annotation_layer and kind != "panel":
+                annotation_indices.add(len(children))
+            if pdf_text_attachment and kind == "text":
+                annotation_text.append(o["text"])
             children.append(node)
+            # SVG 的那一页（ADR 0208 §七之三）：PDF / EPS / 位图用的 `children` 一个字节都不动，这里另攒一份
+            structured = structured or bool(o.get("group_path")) or o.get("name") is not None
+            assert base is not None
+            entry = _svg_entry(o, base, o.get("clip"), page_h, str(o.get("id", "")))
+            if entry is not None:
+                entries.append(entry)
     page = validate(Page(page_w, page_h, tuple(children), resources, background))
-    return CompiledPage(page, tuple(dropped), tuple(problems), frozen)
+    svg_page = (
+        validate(Page(page_w, page_h, _svg_children(entries), resources, background))
+        if structured
+        else None
+    )
+    return CompiledPage(
+        page,
+        tuple(dropped),
+        tuple(problems),
+        frozen,
+        pdf_bookmark_titles=pdf_bookmark_titles,
+        pdf_panel_layer_titles=panel_layer_titles,
+        pdf_annotation_indices=frozenset(annotation_indices),
+        pdf_annotation_text=tuple(annotation_text) if pdf_text_attachment else None,
+        svg_page=svg_page,
+    )
 
 
 def compile_plan(
@@ -637,6 +882,10 @@ def compile_plan(
         faces=faces,
         background=background,
         math=math,
+        pdf_panel_bookmarks=req.pdf_panel_bookmarks,
+        pdf_panel_layers=req.pdf_panel_layers,
+        pdf_annotation_layer=req.pdf_annotation_layer,
+        pdf_text_attachment=req.pdf_text_attachment,
     )
     ref = exportreq.render_plan_ref(
         req,
@@ -657,6 +906,11 @@ def compile_plan(
         dropped_hidden=compiled.dropped_hidden,
         problems=compiled.problems,
         sources=compiled.sources,
+        pdf_bookmark_titles=compiled.pdf_bookmark_titles,
+        pdf_panel_layer_titles=compiled.pdf_panel_layer_titles,
+        pdf_annotation_indices=compiled.pdf_annotation_indices,
+        pdf_annotation_text=compiled.pdf_annotation_text,
+        svg_page=compiled.svg_page,
     )
 
 

@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections.abc import Callable, Iterable
 
 #: traceback 里一眼可认的用户侧形状：(形状, 必须同时出现的片段)
@@ -197,6 +198,23 @@ HINTS: dict[str, Hint] = {
             "If the script must really write and read files, switch_execution to the native mode (after propose_fix).",
         ),
     ),
+    # 不是由 `shape_of` 认出来的形状，而是「本会话刚装的包导入失败」（会话状态 + 失败文本）：键只给 `pin_older_hint` 用
+    "installed_import_fails": _h(
+        "pin_older",
+        (
+            ("check_package_availability",),
+            "The newly installed {name} fails to import, and an older release may work. "
+            "Call check_package_availability to see which versions exist.",
+        ),
+        (
+            ("install_packages",),
+            "Then call install_packages with an upper bound, {bound}, and try again.",
+        ),
+        (
+            ("rollback",),
+            "If that fails too, use rollback.",
+        ),
+    ),
 }
 
 
@@ -215,3 +233,50 @@ def hint_for(shape: str, available: Callable[[str], bool]) -> tuple[str, str] | 
 def tools_named(hints: Iterable[Hint] | None = None) -> set[str]:
     """表里点名过的全部工具（看护用例拿它核对注册表）。"""
     return {t for h in (hints or HINTS.values()) for tools, _ in h.lines for t in tools}
+
+
+# --------------------------------------------------------------------------- 刚装的包导入失败 → 试更旧的版本
+_SITE_PKG_RE = re.compile(r"site-packages[\\/]+([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def _dist_key(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", str(name)).lower()
+
+
+def failing_installed_package(
+    text: str, installed: Iterable[str], module: str | None = None
+) -> str | None:
+    """失败文本里指认的、本会话装过的包（规范化发行包名）；不是「导入时出错」或指不到装过的包回 None。
+
+    只认 `ImportError` / `DLL load failed` 这类导入时出错；`ModuleNotFoundError`（缺包）不算——那是装得不够，不是版本太新。
+    指认依据：traceback 里 `site-packages/<顶层包>/` 的路径，加上 try_import 自己要导入的模块；
+    顶层 import 名经 curated 表映射回发行包名再与装过的名单比对。"""
+    text = str(text or "")
+    if "ModuleNotFoundError" in text:
+        return None
+    if "ImportError" not in text and "DLL load failed" not in text:
+        return None
+    wanted = {_dist_key(n) for n in installed}
+    if not wanted:
+        return None
+    tops = [m.group(1) for m in _SITE_PKG_RE.finditer(text)]
+    if module:
+        tops.append(str(module).split(".")[0])
+    from .. import depresolve
+
+    for top in reversed(tops):  # 最里面（最后）的包先认
+        for cand in (depresolve.curated_distribution(top), top):
+            if cand and _dist_key(cand) in wanted:
+                return _dist_key(cand)
+    return None
+
+
+def pin_older_hint(
+    dist: str, version: str, available: Callable[[str], bool]
+) -> tuple[str, str] | None:
+    """(提示 id, 正文)：刚装的 `dist`（版本 `version` 可空）导入失败，试钉更旧的版本。主动作调不到就没有提示。"""
+    got = hint_for("installed_import_fails", available)
+    if got is None:
+        return None
+    bound = f"`{dist}<{version}`" if version else f"`{dist}<X` (X is the version that just failed)"
+    return got[0], got[1].replace("{name}", dist).replace("{bound}", bound)

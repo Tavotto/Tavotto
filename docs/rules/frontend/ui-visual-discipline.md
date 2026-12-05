@@ -48,7 +48,8 @@ OptionGrid 与 Segmented 同皮；说明条只有 `Notice`；页签 属性 | 画
 插入点 accent；滚动条 6px、只在悬停 / 内含焦点时出现；加载只有 sweep / 静态骨架 / shimmer / 转圈（禁呼吸动画——唯一例外是改图助手的思考小球，ADR 0165；`ui/ProgressBar` 是点阵（ADR 0168）：12px、未完成稀点 / 已完成密点、同色，canvas 按物理像素画，几何只在 `lib/dotProgress.ts`；不确定态一段密点来回扫）；光标一律箭头（可拖的卡用抓手）。
 新原语：`Card`、`Notice`（恢复）、`StatusPill`、`dropZoneClass`（拖放接收态：静态不画、拖入才是 1px accent 虚线 + accent-subtle + 外发光）、`FormSection` + `FieldGroup`（`SettingRow layout="balanced"`）、EmptyState v2、`listRowClass({ size })`
 + `rowMetaClass` + `dropLineClass`、`useRowMenu` + `RowMenu`（⋯ / 右键 / ⇧F10 同一份菜单）；Dialog 宽度 sm 400 / md 480 / lg 560 / xl 760 / shell、
-页脚 `{ start, secondary, primary }` 三槽、浮动毛玻璃页脚、`onEscape`（Esc = 安全答案）、栈底才画遮罩；**每个上下文一颗主按钮**；对话框页脚的破坏性动作是
+页脚 `{ start, secondary, primary }` 三槽、浮动毛玻璃页脚、`onEscape`（Esc = 安全答案）、栈底才画遮罩；**每个上下文一颗主按钮**；**主按钮例外（维护者 2026-11-24 批，ADR 0206 §三）**：助手里除「发送」外，**最新一张待确认修改方案卡的「查看」**也是实心；更早的卡
+（后面还有更新的待确认卡）降为次级——待确认卡带 `confirm`（对数轴下限，ADR 0206 修订 2026-11-26）时，一句问话 + 主按钮「一起改」/ 次级「不改」（`data-change-plan-confirm-log`）取代「查看 / 直接应用」，主次规则同上；一屏至多这两颗主按钮，判据是 `changePlan/ChangePlanTranscript.tsx` 的 `useLatestReadyKey` 算出的 `latest`（助手面板与改脚本会话按时间穿插排，一键排版的整版卡也参与）（`data-change-plan-view` 的 `data-variant`）；对话框页脚的破坏性动作是
 `Button variant="danger-tinted"`（浅底危险胶囊，永不实心红）；按钮层级的稳定判据是 `data-variant`。门禁全在 `foundation.test`（含逐页阶段的 `LATER_PHASE` 豁免）。
 
 **2026-10-07 改图助手重做（宪法第十八节「2026-10-07 重做」小节）**：转录是一段对话而不是一轮一张卡——用户消息右对齐气泡（超 3 行折叠，hover 出复制 / 重新发送），
@@ -80,7 +81,13 @@ cursor-not-allowed`；未选中复选框 / 单选边框与关态开关轨道 `bo
 
 **对话框外框进度描边**（外部审阅分享，用户 2026-11-21，ADR 0187 §八）：`Dialog` 的 `edge` 槽挂 `ui/EdgeProgress`，铺满外壳、不占位、不接事件，给「进度不许撑高卡片」的场合用；不报 `aria-valuenow`、不出数字（ADR 0168）。爬升时长 `--edge-creep-*` 与停靠点只在 `index.css` 的 `edge-progress` 里，是进度节奏而不是界面动效，不进 motion token；合拢时长 `EDGE_SEAL_MS`（两档 slow）由组件内联给 CSS、调用方合拢闸同源。墨色混透明、不发光，蓝色仍只给选择 / 焦点。只此一处，内联 svg 豁免表登记 1 个。
 
+**激活码胶囊与激活礼花**（维护者 2026-11-28，宪法第七节）：`license/CodeCapsule` 的模糊交叉淡化 / 落字 / 光标框回弹 / 「激活码不对」抖动，
+与 `license/burst.ts` 的礼花（手写 canvas、经 `motion.tween`、只在这一次 `activate()` 成功时放）是登记豁免；关键帧与超出 token 的三个时长只在
+`license/codeCapsule.css` / `burst.ts`，reduced-motion 下全部不播。看护 `settings/licenseRow.test.tsx`、`license/codeCapsule.test.ts`。
+
 第二处登记豁免：改图助手的附件预览卡（`components/ai/AttachCards.tsx`，用户 2026-11-11 裁决，ADR 0175）：静止时略微倾斜（确定性角度序列）、悬停 / 聚焦摆正并 translateY(-2px)、`prefers-reduced-motion` 下不位移；只此一处，门禁按文件登记次数。
+第三处登记豁免：改图助手输入框的弹性边（`components/ai/ElasticComposerEdge.tsx`，用户 2026-11-30，ADR 0175 修订）：拖着文件靠近时外框朝光标鼓起（≤ 6px、画在输入框外留白里、不碰布局），进框收拢，松手在落点轻陷回弹；手写弹簧（`elasticEdge.ts`），只在拖拽 / 回弹期间挂一层 SVG，静止时 DOM 不变；减少动态效果时整套不启动。内联 svg 豁免表登记 1 个。
+第四处登记豁免：主页拖放区的点阵聚拢（`components/home/DotDropField.tsx` + `lib/dotField.ts`，用户 2026-11-30，ADR 0168 修订）：拖着文件时卡上铺稀点、光标附近按噪声阈值变密、松手一圈密点扩散；手写 canvas 动画、按物理像素画，只在拖动与波纹期间挂画布，静止时 DOM 不变；减少动态效果时整套不启动。
 reduced-motion 下只换阴影 / 描边，disabled / selected 不浮起；静止态写恒等变换（`translate-y-0 scale-100`）以免 none↔非 none 引发重排。只许首页项目卡（品牌位置）用，别处不开。
 门禁 `foundation.test`（交互态位移 / 缩放仅 Card.tsx 一处）+ `foundationPrimitives.test`（≤2px 整数、缩放 ≤1.02）。
 **键盘契约在原语里**（2026-09-14 apple-design 审计批次 1）：Dialog 打开后焦点
@@ -112,7 +119,7 @@ Document 字体（Times）与 UI 字体严格分离。
 NumberField（框内 `unit`）、Select、Checkbox、Radio、Toggle、Badge、Kbd、Tabs（视图）、`listRowClass`、
 TreeRow（`treeIndent` / `TreeChevron` / `TreeIcon` / `TreeCount`）、SearchInput、Notice、StatusPill、Card、
 FormSection / FieldGroup、RowMenu、Section / Disclosure / Details、Dialog、Popover、Menu、Tooltip、Segmented（取值）、
-EmptyState。**同类控件出现第二套实现先删第二套，不给新写法开豁免。**
+EmptyState、TaskChecklist（多步任务的进度：灰底块 + 列全的步骤，做完灰勾连字划掉、进行中转圈 + 只放真数字的胶囊，行数不变；2026-11-25 用户拍板。`bare` = 只要步骤不要标题行、行距收紧一档（修改方案卡）；`busyIcon={null}` = 标题行不画转圈（宿主旁边已有在动的标记时））。**同类控件出现第二套实现先删第二套，不给新写法开豁免。**
 树的键位只有 `ui/treeKeys` 一份、列表行焦点环内凹 `focus-ring-inset`；抽屉 / 栏的宽度把手只有 `ui/ResizeHandle`（双击复位、拖动中 Esc 回滚、键盘步进 + Home/End）。子树展开 / 折叠只有 `ui/TreeBranch`（grid rows 过渡，收起保活期间 inert；可见行查找 `findVisibleRow`）；抽屉 / 列表的空态一行用 `ui/EmptyLine`。
 跨区域的语义图标在 `ui/semanticIcons.ts`（「可编辑的图」= `EditableFigureIcon`，左轨 / 图层
 角标 / 素材卡 / 元素树空态从同一处取）；角色图标在 `inspector/roles/roleIcons.ts`。

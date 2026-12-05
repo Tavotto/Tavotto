@@ -469,6 +469,57 @@ describe('预检结果行的出处', () => {
     expect(q('[data-journal-dpi-source-unverified]')).toBeNull()
   })
 
+  it('阈值来自按图类的路径（用户确认了线条图）：出处只认 detail.rule_path 那一条，数值相同的别的图类不串', async () => {
+    const cat = loadCatalog(vectors.catalog)
+    selectJournal('fx-delta')
+    const canvasId = useDocumentStore.getState().activeCanvasId
+    const base = journalSources('fx-beta', cat).min_raster_dpi
+    const lineArt = journalSources('fx-zulu', cat).min_raster_dpi_line_art
+    expect(lineArt.value).toBe(600)
+    const mk = (rule_path?: string) => {
+      const i = exportContextIssues({ formats: ['png'], dpi: 508 }, { ...journalProfile('fx-delta', cat), min_raster_dpi: 600 }, { documentId: 'd', canvasId })[0]
+      expect(i.message.values?.min).toBe('600')
+      return rule_path ? { ...i, technicalDetails: { ...i.technicalDetails, rule_path } } : i
+    }
+    const pre = { affects: 'preflight', unset: false } as const
+    const setSources = async (sources: Record<string, unknown> | undefined) =>
+      act(async () => useDocumentStore.setState((st) => ({
+        doc: { ...st.doc, profile: { ...st.doc.profile!, journalSources: sources as never } },
+      })))
+    const entries = () => Array.from(document.querySelectorAll('[data-journal-entry]')).map((e) => e.getAttribute('data-journal-entry'))
+    const row = (i: ReturnType<typeof mk>) =>
+      mount(<ul><IssueRow issue={i} depth={1} current={false} onLocate={() => {}} activeCanvasId={canvasId} /></ul>)
+
+    // 阈值 600 由线条图下限定的：只有 300 的无条件出处 → 没有出处
+    await row(mk('min_raster_dpi_line_art'))
+    await setSources({ min_raster_dpi: { ...base, value: 300, ...pre } })
+    expect(!!q('[data-journal-dpi-source-unverified]')).toBe(true)
+    // 线条图和组合图下限都是 600：出处卡只有线条图那一条
+    const combination = { ...lineArt, ...pre, quote: 'Combination figures at least 600 dpi.' }
+    await setSources({
+      min_raster_dpi: { ...base, value: 300, ...pre },
+      min_raster_dpi_line_art: { ...lineArt, ...pre },
+      min_raster_dpi_combination: combination,
+    })
+    expect(q('[data-journal-dpi-source-unverified]')).toBeNull()
+    await click(q('[data-journal-source]'))
+    expect(entries()).toEqual(['min_raster_dpi_line_art'])
+    await act(async () => {
+      document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    // 线条图那条只是展示项（不参与预检）：即使别的图类下限数值相同，也没有出处
+    await setSources({
+      min_raster_dpi_line_art: { ...lineArt, affects: 'info', unset: false },
+      min_raster_dpi_combination: combination,
+    })
+    expect(!!q('[data-journal-dpi-source-unverified]')).toBe(true)
+    // 没有 rule_path（今天的问题）：只认 min_raster_dpi，按图类的出处不顶替
+    await row(mk())
+    await setSources({ min_raster_dpi_line_art: { ...lineArt, ...pre }, min_raster_dpi_combination: combination })
+    expect(!!q('[data-journal-dpi-source-unverified]')).toBe(true)
+    await act(async () => clearJournal())
+  })
+
   it('没按期刊选过，或这条检查在该期刊里没有出处：什么都不画', async () => {
     await mount(<IssueJournalSource issue={issue('page-width')} />)
     expect(q('[data-journal-source]')).toBeNull()
@@ -552,6 +603,7 @@ describe('远程目录里还没下载的刊：选中时的胶囊提示', () => {
     await click(q('[data-journal-picker]'))
     await click(q('[data-journal-option="fx-beta"]')) // 要下载，挂起
     expect(releases).toHaveLength(1)
+    await click(q('[data-journal-picker]')) // 点选即关浮层：再开一次改选别的
     await click(q('[data-journal-option="fx-alpha"]')) // 已在本地：取 v2（取不到 = null）后绑定
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
     expect(useDocumentStore.getState().doc.profile?.journalRef?.id).toBe('fx-alpha')
@@ -566,6 +618,7 @@ describe('远程目录里还没下载的刊：选中时的胶囊提示', () => {
     await mount(<JournalPicker />)
     await click(q('[data-journal-picker]'))
     await click(q('[data-journal-option="fx-beta"]'))
+    await click(q('[data-journal-picker]')) // 点选即关浮层：再开一次点「不按期刊」
     await click(q('[data-journal-none]'))
     await act(async () => releases[0]({ state: 'ready', bundle: bundleOf('fx-beta') }))
     expect(useDocumentStore.getState().doc.profile?.journalRef).toBeUndefined()
@@ -626,5 +679,18 @@ describe('historical panel width display', () => {
     const row = q('[data-journal-row="info.width_double_mm"]')!
     expect(row.textContent).toContain('Panel max (historical AIP advice)')
     expect(row.querySelector('[data-journal-panel-history]')?.textContent).toContain('Current requirements are unverified')
+  })
+})
+
+describe('Nature 种子：字号区间与子图标签', () => {
+  it('最小 / 最大字号各一行（5 / 7 pt），子图标签 8 pt 粗体一行单独列出', async () => {
+    useJournalCatalogStore.setState({ catalog: loadCatalog() })
+    act(() => selectJournal('nature'))
+    await mount(<JournalRequirements />)
+    expect(q('[data-journal-row="min_effective_font_size_pt"]')!.textContent).toContain('5 pt')
+    expect(q('[data-journal-row="max_font_size_pt"]')!.textContent).toContain('7 pt')
+    const label = q('[data-journal-row="info.panel_label"]')!
+    expect(label.textContent).toContain('子图标签')
+    expect(label.textContent).toContain('8 pt bold, upright (not italic) a, b, c')
   })
 })

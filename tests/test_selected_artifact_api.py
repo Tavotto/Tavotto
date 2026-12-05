@@ -414,7 +414,7 @@ def test_original_empty_overrides_preserves_source_raster_bytes(api, monkeypatch
     seen = []
 
     def original_png(source, out, dpi, **kwargs):
-        seen.append(source)
+        seen.append((source, source.read_bytes()))
         shutil.copyfile(source, out)
         return {"px_w": 73, "px_h": 47}
 
@@ -425,7 +425,12 @@ def test_original_empty_overrides_preserves_source_raster_bytes(api, monkeypatch
     data = response.get_json()
     output = Path(data["export_dir"]) / data["files"][0]["name"]
     assert output.read_bytes() == (api.root / "plot.png").read_bytes()
-    assert seen == [api.root / "plot.png"]
+    assert len(seen) == 1
+    frozen_path, frozen_bytes = seen[0]
+    assert frozen_path != api.root / "plot.png"
+    assert m.engine_exportjob.TMP_PREFIX in str(frozen_path)
+    assert frozen_bytes == (api.root / "plot.png").read_bytes()
+    assert not frozen_path.exists()
     assert not api.workers and not api.validations
 
 

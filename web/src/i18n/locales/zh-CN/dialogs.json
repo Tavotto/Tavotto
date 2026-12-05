@@ -73,6 +73,10 @@
       "body_too_long": "内容太长了。",
       "subject_too_long": "主题太长了。",
       "email_invalid": "回信邮箱的格式不对，请检查，或者留空。",
+      "urlInvalid": "链接要以 https:// 开头。",
+      "journalNeedsClue": "请贴个网址，或附上文件。",
+      "creditInvalid": "称呼要 1 到 32 个字，不含 @ 和网址。",
+      "journal_invalid": "这条线索的内容不对，请关掉窗口重新点一次。",
       "report_invalid": "诊断包编号不对，请取消勾选「附上诊断信息」后再试。",
       "attachments_limit": "附件太多了。",
       "attachments_too_large": "附件合计太大了。",
@@ -119,6 +123,7 @@
     "lettersChecking": "正在检查…",
     "lettersNumber": "编号 {{id}}",
     "lettersReportTag": "问题反馈",
+    "lettersJournalTag": "期刊线索",
     "lettersReportNumber": "报告编号 {{id}}",
     "lettersNoNote": "没有附言",
     "lettersSentAt": "{{time}} 发出",
@@ -171,6 +176,7 @@
     "contentEach": "每张图单独导出",
     "exportedCount_other": "已导出 {{count}} 个文件",
     "resultInspectionFailed_other": "{{count}} 个文件核验未通过，见详情",
+    "resultAdvisories_other": "{{count}} 个文件有需留意的地方，见详情",
     "resultScriptSkipped_other": "{{count}} 处修改未写入 .py",
     "resultWarnings_other": "有 {{count}} 条提示，见详情",
     "partialSummary": "{{ok}} 个成功，{{failed}} 个失败",
@@ -193,14 +199,34 @@
     "batchProgress": "第 {{k}}/{{n}} 张 · {{name}} · {{phase}}",
     "scriptHint": "修改后的脚本，原脚本不动",
     "scriptSkipped": "未写入：{{items}}",
+    "sourceStyle": {
+      "open": "将样式写入 R 脚本…",
+      "title": "将样式写入 R 脚本",
+      "saveFirst": "请先把当前排版保存到项目，再写入脚本。",
+      "verifying": "正在重放拟写入的 R 源码，并与当前图形比对…",
+      "count": "{{written}} 项写入脚本，{{remaining}} 项继续保留在排版中。",
+      "commit": "修改脚本",
+      "restore": "恢复脚本和排版",
+      "done": "脚本和项目排版已更新，两处备份均已保存。",
+      "reopen": "重新打开已保存的排版即可查看新版本。"
+    },
     "scriptUnavailable": {
-      "canvas_scope": "整版不能导出 .py，要选「每张图单独导出」",
-      "no_script": "这张图没有脚本"
+      "canvas_scope": "选择「每张图单独导出」即可导出修改后的脚本",
+      "no_script": "这张图没有脚本",
+      "native": "这张 R 图暂时无法在隔离环境中重放源码。"
     },
     "mergePdf": "合成一个多页 PDF：{{name}}（{{count}} 页）",
+    "pdfPanelBookmarks": "为图面板添加 PDF 书签",
+    "pdfPanelLayers": "将每个图面板放入独立的 PDF 图层",
+    "pdfAnnotationLayer": "将画布标注放入可开关的 PDF 图层",
+    "pdfTextAttachment": "将画布文字标注作为 JSON 附件嵌入 PDF",
     "batchNames": "每张图用各自的名字",
     "exportAgain": "再次导出",
     "newerObjects_other": "有 {{count}} 个对象来自更新的版本，更新后才能导出",
+    "redrawBitmaps_other": "导出前把 {{count}} 张有脚本的位图重画成矢量图",
+    "redrawingBitmaps": "正在重画位图…",
+    "redrawBitmapsKept": "{{files}} 重画后和原件对不上，这次照原文件导出。",
+    "redrawBitmapsKeptHint": "{{files}} 重画后和原件对不上，这次照原文件导出。要改用重画：在画布上选中它，点角标「用脚本重画」对照确认。",
     "routeNeedsScript": "这些图带着编辑，但找不到它们的脚本，画布导出画不出来：{{files}}。请先恢复脚本或撤销这些图的编辑。",
     "showInFolder": "在文件夹中显示",
     "finish": "完成",
@@ -212,10 +238,10 @@
     "chipError_other": "项要改",
     "chipNotVerifiable_other": "项无法核验",
     "chipSuggestion_other": "条建议",
-    "chipWarn_other": "项留意",
+    "chipWarn_other": "项需留意",
     "checkScopeCanvasNamed": "查整个画布「{{name}}」",
     "checkScopeFigureNamed": "仅查原图「{{name}}」",
-    "checkScopeOffCanvas": "「{{name}}」不在画布上，这次导出不做规范检查",
+    "checkScopeOffCanvas": "「{{name}}」不在画布上，这次导出不做投稿前检查",
     "needsRerun": "这张图需要重新运行脚本才能按原图导出。也可以改按画布导出（版面按画布，保真度较低）。",
     "exportAsCanvas": "改按画布导出",
     "checkingFigure": "正在确认这张图……",
@@ -259,7 +285,7 @@
       "preparing": "准备中…",
       "queued": "排队中…",
       "rendering": "正在合成…",
-      "report": "正在生成样式检查报告…",
+      "report": "正在生成投稿前检查报告…",
       "unknown": "这次导出已中断",
       "writing": "正在写入文件（{{step}}/{{total}}）…",
       "inspecting": "正在复核导出文件…"
@@ -267,8 +293,8 @@
     "pngHint": "位图",
     "ppiLabel": "分辨率",
     "ppiSelectLabel": "位图分辨率",
-    "preflightFailed": "无法完成预检。导出前请自行确认。",
-    "preflightFailedKept": "无法完成预检。下面的结论来自更早一次，可能已过时。",
+    "preflightFailed": "无法完成投稿前检查。导出前请自行确认。",
+    "preflightFailedKept": "无法完成投稿前检查。下面的结论来自更早一次，可能已过时。",
     "preflightCoverage": "只查识别出的文字、线条与版面；图里没被识别的内容（如嵌入的图像）不在检查之内",
     "preflightOk": "按「{{spec}}」未发现问题",
     "profileAria": "出版规范",
@@ -279,7 +305,7 @@
     "profileSync": "同步到新版",
     "profileUpdateAvailable": "这套规范有了新版本。",
     "reportTitle": "随导出生成一份 JSON 报告，供投稿留档。",
-    "reportToggle": "生成样式检查报告",
+    "reportToggle": "生成投稿前检查报告",
     "retry": "重试",
     "revealFailed": "无法在文件管理器中定位，文件在：{{path}}",
     "savedTo": "已保存到 {{dir}}",
@@ -309,6 +335,10 @@
     "strictTitle": "按所选规范重新打开写好的文件核对；不合格或无法核验的文件不会保存。EPS 不核验。",
     "inspection": {
       "failedItems": "核验未通过：{{items}}",
+      "advisory": {
+        "type3_fonts": "需留意：用了 Type 3 字体（{{fonts}}），IEEE、Elsevier 等期刊会退回。有脚本的图用脚本重画就不再有 Type 3。",
+        "scripted_raster": "需留意：{{panels}} 是整张位图嵌进来的。它有脚本，可以重画成矢量。"
+      },
       "check": {
         "integrity": "完整性",
         "size": "尺寸",
@@ -318,15 +348,18 @@
         "image_ppi": "图像分辨率",
         "clipping": "裁切",
         "dpi_tag": "分辨率标签",
-        "raster_density": "像素密度"
-      }
+        "raster_density": "像素密度",
+        "text_size": "字号",
+        "glyphs": "缺字（显示成方块）"
+      },
+      "textSizeBelow": "成品里最小的文字是 {{min}} pt，低于规范的 {{floor}} pt"
     },
     "cancelPending": "正在请求取消…",
     "cancelRequested": "已请求取消",
     "cancelFailed": "尚未确认取消，导出可能仍在继续",
     "failTitle": "导出没有完成",
     "cancelNotAccepted": "未能取消这次导出。请先查看导出状态与输出文件夹，再决定是否重试。",
-    "statusFailed": "暂时无法获取导出状态，作业仍可能完成",
+    "statusFailed": "暂时查不到导出进度，导出可能仍在进行",
     "retryStatus": "重试获取状态",
     "connectionFailed": "无法连接导出服务。请检查连接并确认 {{app}} 正在运行，再重试。重新导出前请先检查输出文件夹。",
     "groupOutput": "输出",
@@ -341,6 +374,7 @@
     "missingSourceNote": "有一张图找不到了：{{name}}。",
     "changeLocationExport": "换个位置导出",
     "lowerDpiExport": "改用 {{dpi}} dpi 导出",
+    "redrawFontsExport": "用脚本重画并重新导出",
     "toast": {
       "conflict": "导出停在这里，等你决定同名文件怎么处理。",
       "failed": "导出失败，没有写出文件。",
@@ -375,6 +409,7 @@
     "recoverFailUnavailable": "暂时读不到这份排版，请稍后重试。",
     "recoverFailForeign": "这份副本不属于当前项目，没有打开。",
     "recoverIssueInvalid": "读不了",
+    "recoverIssueChartSource": "图表来源缺失或损坏",
     "recoverIssueTooLarge": "文件太大，没有读取",
     "recoverIssueTooNew": "来自更新版本的 Tavotto，这个版本读不了",
     "recoverKeepLooking": "这一批里还没有找到，可以继续往后找。",
@@ -406,21 +441,24 @@
     "exportBoth": "导出 PDF+PNG",
     "exportPendingTitle": "还有改动没画上，等这一版渲染完再导出",
     "exported": "已导出 {{files}}",
-    "issuesTitle": "出版规范预检",
-    "issuesTitleStale": "出版规范预检（结论属于上一版）",
+    "issuesTitle": "投稿前检查",
+    "issuesTitleStale": "投稿前检查（结论属于上一版）",
     "panelGone": "这张图已不在会话中。请让 Codex 重新打开。",
     "pending": "有改动待应用",
-    "pillClean": "预检通过",
-    "pillCounts": "{{errors}} 阻断 · {{warnings}} 警告 · {{notVerifiable}} 待核验",
-    "pillStale": "预检已过期",
+    "pillClean": "投稿前检查通过",
+    "pillError_other": "{{count}} 项要改",
+    "pillNotVerifiable_other": "{{count}} 项无法核验",
+    "pillWarn_other": "{{count}} 项需留意",
+    "pillStale": "投稿前检查已过期",
     "pillStaleTitle": "图已改动，结论属于上一版。点击重跑。",
-    "pillTitle": "重新运行出版规范预检",
+    "pillTitle": "重新运行投稿前检查",
     "renderFailed": "渲染失败",
     "rendering": "正在重渲染",
+    "splashBatch": "这次一起打开了 {{n}} 张图，画布一次只放一张。要改哪张，就让 Agent 单独打开它，比如「单独打开 {{stem}}」。",
     "splashConnecting": "正在连接 Codex…",
     "splashFetchFailed": "取回会话状态失败。重新打开这张图；仍然如此请连同下面的诊断一起报告。",
     "splashFetching": "正在从 Tavotto 取回会话状态…",
-    "splashNoHost": "此画布需在支持 MCP Apps 的 Codex 中打开。没有界面的宿主里，同一套 tavotto_* 工具同样可以打开、编辑、预检和导出。",
+    "splashNoHost": "此画布需在支持 MCP Apps 的 Codex 中打开。没有界面的宿主里，同一套 tavotto_* 工具同样可以打开、编辑、检查和导出。",
     "splashStripped": "宿主交给画布的工具结果里没有会话（structuredContent 为空）。多半是结果超过了宿主的体积上限被清空——升级 Tavotto 插件后重新打开这张图；仍然如此请连同下面的诊断一起报告。",
     "splashWaiting": "正在等待 tavotto_open_figure 的结果…",
     "splashWaitingLong": "还没有收到 tavotto_open_figure 的结果（已等 {{seconds}} 秒）。工具已经返回成功的话，是宿主没把结果交给画布：重新打开这张图；仍然如此请连同下面的诊断一起报告。",
@@ -558,8 +596,8 @@
         "label": "显示 / 隐藏标尺"
       },
       "save-document": {
-        "keywords": "save layout bc baocun cunpan pb paiban",
-        "label": "保存排版"
+        "keywords": "save layout name version bc baocun qmz qimingzi mingming pb paiban",
+        "label": "给这一版起名字…"
       },
       "save-layout": {
         "keywords": "save as layout lcw lingcunwei bc baocun pb paiban",
@@ -716,6 +754,22 @@
       "quick-layout": {
         "keywords": "一键排版 yjpb yijianpaiban auto layout arrange align",
         "label": "一键排版"
+      },
+      "explode-svg": {
+        "keywords": "explode svg editable vector cckbj 拆成 可编辑 矢量 SVG",
+        "label": "拆成可编辑对象"
+      },
+      "outline-text": {
+        "keywords": "outline text create outlines path wzzlk 文字转轮廓 转曲",
+        "label": "文字转轮廓"
+      },
+      "copy-as-svg": {
+        "keywords": "copy svg clipboard illustrator fzwsvg 复制为 SVG 矢量",
+        "label": "复制为 SVG"
+      },
+      "submission-check": {
+        "keywords": "投稿核对 tghd tougaohedui submission check journal 期刊 投稿",
+        "label": "投稿核对…"
       }
     },
     "listLabel": "命令",
@@ -734,7 +788,7 @@
     "backHome": "Tavotto 官网",
     "bootDownloadDesktop": "下载桌面版 {{product}}",
     "bootListSeparator": "、",
-    "bootUnsupportedBrowser": "{{product}} 浏览器 playground 需要支持 WebAssembly 与 module Worker 的现代浏览器（缺少：{{missing}}）。桌面版 {{product}} 不受此限制。",
+    "bootUnsupportedBrowser": "这个浏览器打不开 {{product}} 在线试用（缺少 {{missing}}）。换最新版 Chrome、Edge、Firefox 或 Safari 再打开，或者用桌面版。",
     "cancelLoading": "取消",
     "cdnNote": "浏览器会从 jsDelivr 下载 Python 运行时（Pyodide v{{version}}）。",
     "changed": "意外改动",
@@ -749,25 +803,25 @@
     "draggingAnnounce": "正在拖动「{{name}}」——放到工作台运行",
     "editableLabel": "可编辑",
     "errDecode": "文件不是有效的 UTF-8 文本。",
-    "errMissingFile": "脚本要读 {{filename}}，但浏览器 playground 只接受单个 .py 文件。",
+    "errMissingFile": "脚本要读 {{filename}}，但在线试用只接受单个 .py 文件。",
     "errMissingFileBody": "桌面版 Tavotto 可以打开整个项目目录，连同本地数据文件和同目录模块。",
     "errOom": "脚本耗尽了浏览器可用内存。",
     "errOomBody": "桌面版 Tavotto 在本机完整的 Python 进程里渲染，没有这个限制。",
     "errRuntime": "无法加载浏览器 Python 运行时。",
     "errScript": "{{filename}} 执行出错。",
-    "errScriptBody": "下面的 traceback 是脚本自己的输出。",
-    "errSourceTooLarge": "文件超过 playground 的 {{kib}} KiB 上限。",
+    "errScriptBody": "下面的报错详情是脚本自己的输出。",
+    "errSourceTooLarge": "文件超过在线试用的 {{kib}} KiB 上限。",
     "errSyntax": "Python 语法错误。",
     "errSyntaxBody": "改好脚本再跑一次。",
     "errSyntaxLine": "Python 语法错误（第 {{line}} 行）。",
-    "errTimeout": "脚本超过浏览器 playground 的时限，Python worker 已停止。",
+    "errTimeout": "脚本运行超时，已停止。",
     "errTimeoutBody": "耗时长的图适合在桌面版 Tavotto 里跑——本机 Python 进程渲染。",
-    "errUnknown": "playground 遇到了意外错误。",
-    "errUnsupportedImport": "浏览器 playground 里没有 {{modules}}。",
+    "errUnknown": "在线试用遇到了意外错误。",
+    "errUnsupportedImport": "在线试用里没有 {{modules}}。",
     "errUnsupportedImportBody": "桌面版 Tavotto 用你自己的 Python 或 Conda 环境跑图。如果这是脚本旁的本地模块，它能打开整个项目目录。",
-    "errWorkerCrashed": "Python worker 崩溃了。",
+    "errWorkerCrashed": "Python 意外停止了。",
     "errWorkerCrashedBody": "再跑一次。如果反复出现，桌面版 Tavotto 在本机完整的 Python 进程里渲染。",
-    "errWrongExtension": "playground 只接受单个 .py 文件。",
+    "errWrongExtension": "在线试用只接受单个 .py 文件。",
     "exampleCalibration": "校准曲线",
     "exampleCalibrationDesc": "试试散点大小、拟合线和图例位置。",
     "exampleCalibrationEditable": "散点 · 拟合线 · 图例",
@@ -803,13 +857,13 @@
     "pickTitle": "脚本产出了多张图，选一张编辑。",
     "pickTruncated": "只列出前 {{count}} 张。",
     "preparing": "正在准备「{{name}}」",
-    "privacyNote": "Python 代码只在本地 worker 运行。Tavotto 不会上传到服务器。",
+    "privacyNote": "Python 代码只在你的浏览器里运行，不会上传。",
     "renderFailed": "渲染失败",
     "rendering": "正在重渲染",
     "resetEdits": "重置修改",
     "showLog": "脚本输出",
-    "showTraceback": "Traceback",
-    "sourceNote": "编辑存成 Tavotto override，作用在 live figure 上。源文件不会被改动。",
+    "showTraceback": "报错详情",
+    "sourceNote": "修改单独保存，源脚本不会被改动。",
     "sourceTitle": "原始源码",
     "stageActive": "松开，运行「{{name}}」",
     "stageAria": "试验台：把案例拖到这里，或点击案例上的「开始体验」",
@@ -831,7 +885,7 @@
     "taskStep": "第 {{n}} 步，共 2 步",
     "taskTitle": "试着改标题",
     "taskViewSource": "查看源代码",
-    "title": "浏览器 playground",
+    "title": "在线试用",
     "unchanged": "未改动",
     "uploadButton": "上传独立脚本",
     "uploadDesktop": "完整项目请使用桌面版 {{product}}。",
@@ -1198,7 +1252,7 @@
       "exporting": "正在生成…",
       "licenseAfter": "。",
       "licenseBefore": "自由软件，以 AGPL-3.0-only 发布 ——",
-      "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
+      "privacy": "渲染与编辑由引擎所在的机器完成：默认是本机；连接远程实例时则是对应的服务器。联网活动包括更新检查、你选择更新时的下载，以及经你同意后才发送的用量统计。查找软件包、准备环境和安装依赖可能访问软件包索引并下载软件包。修复时若你同意，报错摘要（不含路径和用户名）会被发去公开网站查资料。若你另外允许，AI 也可能用你接入的模型自带的联网搜索。你调用的 Codex / Claude 工具可能按其自身隐私设置连接各自的服务。浏览器模式可用“每天自动检查”开关控制自动更新检查；桌面版在启动时检查，目前没有应用内关闭开关。",
       "privacyTitle": "隐私与数据",
       "source": "获取源代码",
       "support": "支持 {{product}}",
@@ -1215,6 +1269,8 @@
         "sends": {
           "ai_assistant_invoked": "调用改图助手：用的是 Codex、Claude 还是其他 Agent。",
           "mcp_tool_call": "AI Agent 调用 Tavotto 工具：哪个工具、成功与否、错误的大类、耗时分档、宿主是 Codex、Claude 还是其他；不含工具的参数与返回内容（路径、脚本名、图内文字）。",
+          "ai_fix_session": "用过 AI 修复时，另发一条修复记录：遇到的是哪类问题、用了哪些修复工具及各自是否成功和出错代码、最后用哪种做法修好、共几步、连的是哪家模型；出问题的若是常见公开软件包，还会带上包名和版本号。不含文件名、路径、脚本、报错原文或你和 AI 写的任何文字。",
+          "data_figure_result": "数据出图的结果：文件类型与规模分档、图的类别、是否画成及原因代码；不含文件名、列名和数据内容。",
           "app_started": "应用启动：桌面版还是浏览器版。",
           "canvas_created": "新建画布：空白、来自项目还是复制。",
           "context_bar_multi_used": "多选浮动栏：按钮类型与选中数量档位。",
@@ -1224,14 +1280,14 @@
           "figure_edit_completed": "完成编辑：改动类别与数量。",
           "figure_opened": "打开图内编辑：PDF 还是位图、是否可编辑。",
           "package_action": "包操作：类型与结果，不含包名。",
-          "preflight_completed": "预检完成：各级问题数与是否通过。",
+          "preflight_completed": "投稿前检查完成：各级问题数与是否通过。",
           "project_readiness_opened": "打开接入状态：入口与可编辑档位。",
           "project_refresh_completed": "项目刷新：入口与变化数量档位。",
           "recovery_action": "崩溃恢复：选了恢复还是保留。",
           "telemetry_enabled": "首次开启统计：来自首启询问还是设置页。",
           "tutorial_completed": "教程完成：流程版本号。",
           "tutorial_started": "教程开始：入口与流程版本号。",
-          "tutorial_step_completed": "教程完成一步：是四个步骤（三步演示与完成页）中的哪一步，以及流程版本号。",
+          "tutorial_step_completed": "教程完成一站：是新手引导里的哪一站（数据、脚本、出图、打开、精修、助手、导出或收尾），以及流程版本号。",
           "update_completed": "更新完成：通道（桌面 / pip / pipx）与版本号。"
         },
         "sendsAfter": "的 UUID，不关联账号或设备硬件。",
@@ -1244,7 +1300,8 @@
         "hardDisabledDetail": "环境变量 {{env}} 在起作用；去掉它之后开关才可用"
       },
       "privacySend": "诊断包只有在你于“发送问题反馈”里逐次确认后才会上传到 Tavotto 维护者的服务；导出诊断包只会保存在本机。",
-      "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。"
+      "privacyContact": "“联系作者”写的信只有在你点“发送”后才会发给 Tavotto 维护者的服务；不会自动发送，也不会打开你的邮件程序。",
+      "paletteCredits": "推荐配色收录了 Okabe–Ito、Paul Tol、ColorBrewer、Fabio Crameri 的科学色图与 ggsci 的期刊风格方案，许可见 THIRD_PARTY_NOTICES.md。Crameri 色图的引用："
     },
     "agents": {
       "announce": {
@@ -1561,7 +1618,8 @@
         },
         "clearBody_other": "删掉全部 {{count}} 条？删了找不回。",
         "cancel": "取消"
-      }
+      },
+      "changePlan": "改图前先给我看修改方案"
     },
     "canvas": {
       "companionsExplain": "关联元素是手动摆过位置的标题、轴标签、图例，以及色条轴与 twinx 孪生轴。不带它们，挪动子图时会留在原地；关掉则只动子图本身。",
@@ -1618,6 +1676,7 @@
           "manifest": "包的版本说明",
           "readme": "包内说明文件",
           "other": "其他诊断文件",
+          "detail_data_figure": "数据出图的结果摘要（列名、各列的类型与统计、结果状态；不含单元格内容）",
           "detail_errors": "报错原文与完整调用栈（引擎、渲染进程、界面）",
           "detail_logs": "应用 / sidecar / 渲染进程日志的末尾（原文）",
           "detail_state": "会话状态文件（含损坏副本清单）",
@@ -1632,7 +1691,9 @@
           "detail_network": "网络概况（代理、解析结果、时区）",
           "detail_source": "脚本源码与依赖声明文件（你勾选了）",
           "detail_crash_reports": "系统崩溃报告（你勾选了）",
-          "detail_corrupt_sessions": "会话损坏副本的内容（你勾选了）"
+          "detail_corrupt_sessions": "会话损坏副本的内容（你勾选了）",
+          "detail_prepare_log": "与 AI 的对话和整理脚本（你勾选了）",
+          "detail_data_files": "数据文件（你勾选了；将长期保存，仅用于复现问题与内部测试）"
         },
         "notIncluded": "默认不含脚本文件、数据文件和匿名统计标识；报错与日志里可能出现文件夹名、文件名和脚本打印出的内容，用过 AI 修复时还会带上它读过的脚本片段。",
         "save": "保存这份诊断包",
@@ -1702,7 +1763,7 @@
           "internal": "发送过程中出了内部错误，没有发送。请保存诊断包并反馈。"
         },
         "packageGone": "这份诊断包已经不在引擎里了（应用可能重启过）。请重新准备后再发送；也可以用设置里的「导出诊断包」保存到本地。",
-        "sentence": "附报错和日志（可能含脚本打印的内容），不含脚本和数据",
+        "sentence": "附报错和日志（可能含脚本打印的内容），不含脚本和数据内容",
         "details": "查看内容",
         "bestEffort": "脱敏尽力而为，不保证绝对；发送前可保存查看。",
         "errorSummaryNote": "若已同意匿名统计，另附一条不含内容的错误摘要。",
@@ -1717,16 +1778,20 @@
         "extra": {
           "source": "脚本源码",
           "crash_reports": "系统崩溃报告",
-          "corrupt_sessions": "会话损坏副本的内容"
+          "corrupt_sessions": "会话损坏副本的内容",
+          "prepare_log": "与 AI 的对话和整理脚本",
+          "data_files": "数据文件"
         },
         "extraHint": {
           "crash_reports": "Windows 崩溃转储是内存快照，可能含文件内容与路径，无法脱敏。",
-          "corrupt_sessions": "默认只有名字和大小；勾选附上内容。"
+          "corrupt_sessions": "默认只有名字和大小；勾选附上内容。",
+          "data_files": "所附数据文件将由维护者长期保存，仅用于复现问题与内部测试，不会公开，也不会发送给任何 AI 服务；可来信要求删除。"
         },
         "filesTitle": "包内文件（{{count}} 个）",
         "truncated": "体积超过上限，已按优先级截短：{{kinds}}。",
         "listSeparator": "、",
         "short": {
+          "data_figure": "数据出图",
           "errors": "报错原文",
           "logs": "日志",
           "state": "会话状态",
@@ -1741,7 +1806,9 @@
           "network": "网络概况",
           "source": "脚本源码",
           "crash_reports": "崩溃报告",
-          "corrupt_sessions": "损坏副本"
+          "corrupt_sessions": "损坏副本",
+          "prepare_log": "与 AI 的对话和整理脚本",
+          "data_files": "数据文件"
         },
         "optionsLost": "附加内容太大，这次没能附上。",
         "sentenceExtras": "附报错和日志（可能含脚本打印的内容）及你勾选的额外内容",
@@ -1754,7 +1821,8 @@
           "rowHint": "想直接沟通，可以加企业微信。"
         },
         "attachmentTitle": "附带诊断包",
-        "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。"
+        "notePlaceholder": "发生了什么？请不要填姓名、邮箱、路径或数据。",
+        "dataFilesTooLarge": "文件超过 32 MB，无法附上。"
       }
     },
     "export": {
@@ -2103,7 +2171,8 @@
       "err": {
         "unauthorized": "Key 无效或已过期。",
         "network": "连不上服务商。",
-        "timeout": "连接超时。"
+        "timeout": "连接超时。",
+        "planUsageDisabled": "未允许使用订阅额度"
       },
       "checkConnection": "检查连接",
       "checking": "检查中",
@@ -2120,6 +2189,10 @@
         "quota": "额度用完了",
         "no_model": "没有这个模型",
         "unreachable": "连不上这个地址"
+      },
+      "outbound": {
+        "drawing": "画图时，每一轮画好后这一块画布的截图会发给你连接的 AI，它才能看图修改；截图只在这次会话里使用，Tavotto 不会另外保存或上传。",
+        "reference": "「参考图复刻」会把你选的参考图、你写的要求，以及每一轮画好后这一块画布的截图发给你连接的 AI，它才能看图对照着画；这些图只在这次会话里使用，Tavotto 不会另外保存或上传。"
       },
       "subtitle": "连接一个 AI，用于改图或修复环境。",
       "method": {
@@ -2145,8 +2218,11 @@
       "subtitleConvert": "把 {{name}} 转成可编辑版本需要一个 AI。连上后会自动开始。",
       "starter": {
         "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
+        "subscriptionLayered": "有 ChatGPT 订阅",
         "key": "没有订阅：填一个 API Key",
-        "other": "其他方式"
+        "other": "其他方式",
+        "otherLayered": "OpenAI、Claude 或其他接口",
+        "keyShort": "API Key"
       },
       "step": {
         "notInstalled": "没装 {{product}}",
@@ -2161,7 +2237,21 @@
         "installingPct": "正在安装… {{pct}}%"
       },
       "hostedUse": "使用",
-      "hostedInUse": "使用中"
+      "hostedInUse": "使用中",
+      "siwc": {
+        "continue": "Continue with ChatGPT",
+        "cancel": "取消",
+        "browserHint": "在浏览器里完成登录。",
+        "openAgain": "重新打开",
+        "failed": "登录没有完成。",
+        "expired": "登录超时了。",
+        "planDisabled": "登录时没有允许使用订阅额度。",
+        "disconnectBody": "会退出这个 ChatGPT 账号，并撤销 {{product}} 的授权。",
+        "revokeUnconfirmed": "已退出，但没能确认撤销授权，可以到 ChatGPT 设置里断开 {{product}}。",
+        "signOut": "退出登录",
+        "signOutTitle": "退出 ChatGPT 账号？",
+        "useCodex": "改用 Codex 登录"
+      }
     },
     "hosts": {
       "title": "接入 AI 编辑器",
@@ -2231,14 +2321,19 @@
       "cancel": "取消"
     },
     "license": {
-      "label": "高级版",
+      "label": "{{pro}}",
       "none": "还没激活",
       "until": "有效期至 {{date}}",
+      "untilOnline": "在线服务至 {{date}}",
+      "buyoutLocal": "本地功能永久可用",
       "codeLabel": "激活码",
+      "verifying": "正在验证",
+      "activated": "已激活 {{pro}}",
       "state": {
         "expired": "已于 {{date}} 到期",
         "revoked": "这份授权已失效",
-        "lapsed": "需要联网确认一下授权"
+        "lapsed": "需要联网确认一下授权",
+        "perpetual": "本地功能永久可用 · 在线服务已到期"
       },
       "action": {
         "enter": "输入激活码",
@@ -2248,11 +2343,13 @@
         "refresh": "现在确认",
         "renew": "续费",
         "retry": "再试一次",
-        "cancel": "取消"
+        "cancel": "取消",
+        "renewed": "我已续费"
       },
       "failure": {
         "invalid_code": "激活码不对，核对一下再试",
         "device_limit": "这份授权的电脑已经满了，先在另一台上解绑",
+        "device_cooldown": "买断授权每 30 天只能更换一次电脑，等待期内无法在其他电脑上激活",
         "revoked": "这份授权已失效",
         "expired": "这份授权已经到期",
         "price_unavailable": "现在还不能购买，请稍后再试",
@@ -2262,10 +2359,21 @@
         "client_error": "没能完成，请稍后再试"
       },
       "lock": {
-        "tip": "高级版功能，点一下了解",
-        "aria": "高级版功能，了解高级版"
+        "tip": "{{pro}} 功能，点一下了解",
+        "aria": "{{pro}} 功能，了解 {{pro}}"
       },
-      "releaseTitle": "解绑后可以在另一台电脑上激活"
+      "releaseTitle": "解绑后可以在另一台电脑上激活",
+      "plate": {
+        "label": "创始会员",
+        "defaultName": "早期同行者",
+        "nameLabel": "刻在铭牌上的名字",
+        "nameTitle": "名字只保存在这台电脑上",
+        "engrave": "刻上你的名字",
+        "rename": "重新刻名",
+        "turnTitle": "拖一下可以翻面",
+        "issued": "ISSUED ON"
+      },
+      "open": "{{pro}} 与激活"
     }
   },
   "style": {
@@ -2352,10 +2460,10 @@
     "neverScripts": "脚本与源码",
     "neverTitle": "绝不发送",
     "policy": "隐私政策",
-    "reconsentDelta": "比上次多了一项：AI 编辑器查期刊列表的次数（只记查过，不含搜了什么、查的是哪本）。",
+    "reconsentDelta": "比上次多了一项：数据出图的结果（文件类型与规模分档、图的类别、是否画成及原因代码）；不含文件名、列名和数据内容。",
     "sendsErrorSummary": "你主动反馈问题时附带的错误摘要（不含内容）",
     "sendsFeatures": "你使用了哪些功能",
-    "sendsOutcome": "预检和导出的结果",
+    "sendsOutcome": "投稿前检查和导出的结果",
     "sendsPlatform": "操作系统与处理器架构",
     "sendsTitle": "会发送",
     "sendsVersion": "Tavotto 的版本号",
@@ -2423,9 +2531,13 @@
     "noDiff": "与当前画布没有差异",
     "enlarge": "放大查看",
     "previewApproximate": "图内修改预览不可用，面板显示的是磁盘上的原图。",
+    "previewCanvasMissing": "这个节点记录的画布不在它的排版里，无法预览或恢复。",
     "rename": "改名…",
     "restore": "恢复到这里",
     "restoreHistory": "恢复排版节点「{{name}}」",
+    "restoreProjectBody": "这个节点存的是整份项目，恢复会把所有画布都换成那一版，不只是当前画布。现在的整份项目会先存成「恢复前」节点；恢复本身不能撤销，需要时从那个节点恢复回来。",
+    "restoreProjectInvalid": "这个节点的项目排版读不出来，这次没有恢复。",
+    "restoreProjectTitle": "恢复整份项目？",
     "restoreMissingCanvasBody": "这个节点来自已删除的画布「{{from}}」。继续会写进当前画布「{{to}}」，覆盖现有内容。",
     "restoreMissingCanvasTitle": "原画布已不存在",
     "restoreOtherCanvasBody": "这个节点拍自画布「{{from}}」，你当前在「{{to}}」。恢复会切到「{{from}}」写入，不动当前画布。",
@@ -2441,6 +2553,7 @@
     "restoreUnknownCanvasBody": "它由旧版本留下，没有记录来自哪张画布。继续会写进当前画布「{{to}}」，覆盖现有内容。",
     "restoreUnknownCanvasTitle": "这个节点没有来源画布",
     "restored": "已恢复到「{{name}}」。恢复前的排版已存成节点，也可以按 {{undo}} 撤销。",
+    "restoredProject": "已恢复整份项目「{{name}}」。恢复前的整份项目已存成节点，需要时从时间线恢复回去。",
     "save": "存为命名节点",
     "saved": "已把现在存为命名节点「{{name}}」",
     "summary": {
@@ -2502,7 +2615,9 @@
     "zoomOut": "缩小",
     "zoomFit": "适配",
     "diffTitle": "与当前画布相比",
-    "quickNameTitle": "把现在存为命名节点",
+    "quickNameHint": "起名后这版会一直留着，随时能找回。",
+    "quickNameTitle": "给这一版起名字",
+    "quickSave": "保存",
     "scrubberLabel": "版本时间条：←/→ 逐个查看，回车打开"
   },
   "onboarding": {
@@ -2528,95 +2643,140 @@
     },
     "shell": {
       "label": "{{product}} 新手教程",
-      "progress": "教程进度：第 {{n}} 步，共 {{total}} 步",
-      "count": "{{n}} / {{total}}",
-      "skip": "跳过教程",
-      "back": "返回上一步",
-      "backToWelcome": "返回欢迎页",
-      "waitImport": "拖入脚本后继续",
-      "waitLegend": "拖动图例后继续",
-      "waitTitle": "调大标题字号后继续",
-      "next": "下一步",
-      "finish": "完成教程",
       "externalFile": "当前为示例教程，完成后可以导入自己的脚本。"
     },
-    "welcome": {
-      "title": "直接在图上改",
-      "subtitle": "导入绘图脚本或已有图表，点选、拖动，在纸面上从容微调元素与版式。",
-      "features": "图例、坐标轴、色条、文字、对齐、整体布局都能直接改",
-      "demoLabel": "从绘图脚本到可以直接调整的科研图",
-      "codeLabel": "示例脚本 {{name}}（节选）",
-      "figureLabel": "这份脚本画出的反应动力学图：标题、图例和位置都可以直接调整",
-      "callout": {
-        "title": "修改文字",
-        "legend": "调整图例",
-        "position": "拖动位置"
+    "story": {
+      "routeLabel": "从数据到投稿的五站",
+      "station": {
+        "data": "数据",
+        "figure": "出图",
+        "refine": "精修",
+        "assistant": "助手",
+        "export": "导出",
+        "script": "脚本",
+        "open": "打开"
       },
-      "begin": "开始新手教程",
-      "openWorkspace": "直接进入工作台"
-    },
-    "import": {
-      "task": "第一步：把示例脚本拖进来",
-      "cardLabel": "拖动 {{name}} 到投放框",
-      "cardHint": "内置示例，无需准备文件",
-      "keyboardHelp": "按空格拿起卡片，方向键移动，回车放下，Esc 取消。",
-      "zoneLabel": "脚本投放框",
-      "zoneTitle": "拖拽脚本到这里",
-      "zoneBody": "{{product}} 会打开它画出的图",
-      "picked": "已拿起 {{name}}，用方向键移到投放框上，回车放下。",
-      "overZone": "在投放框上方，回车放下。",
-      "leftZone": "离开了投放框。",
-      "cancelled": "已取消，卡片放回原处。",
-      "missed": "没有放进投放框，卡片已放回。再试一次。",
-      "renderingTitle": "正在生成示例图…",
-      "rendering": "正在渲染图表…",
-      "renderProgress": "示例图渲染进度",
-      "builtin": "内置示例",
-      "figureLabel": "{{name}} 画出的反应动力学图",
-      "success": "图已就绪，点任意元素试试"
-    },
-    "legend": {
-      "task": "拖动图例，换个位置",
-      "tip": "拖动这里",
-      "legendLabel": "图例：{{entries}}。拖动它，或按空格拿起",
-      "keyboardHelp": "按空格拿起图例，方向键移动（按住 Shift 微调），回车放下，Esc 取消。",
-      "picked": "已拿起图例，用方向键移动，回车放下。",
-      "dropped": "图例已放下。",
-      "cancelled": "已取消，图例回到原处。",
-      "farther": "再拖远一点试试。",
-      "figureLabel": "反应动力学图，图例可以拖动",
-      "success": "位置已更新，图内元素可直接拖动。"
-    },
-    "title": {
-      "task": "点击标题，把文字调大一点",
-      "taskSelected": "把字号调大一点",
-      "tip": "点击标题",
-      "controlTip": "点 + 或输入更大的字号",
-      "controlsLabel": "标题字号",
-      "sizeLabel": "字号",
-      "sizeAria": "标题字号（{{min}} 到 {{max}} pt）",
-      "decrease": "减小字号",
-      "increase": "增大字号",
-      "titleLabel": "图标题「{{text}}」，{{size}} pt。点击选中后可以改字号",
-      "figureLabel": "反应动力学图，标题可以选中",
-      "success": "字号已更新，源脚本一字未动。"
-    },
-    "finish": {
-      "title": "{{product}}，直接在图上改",
-      "compareLabel": "调整前后对比",
-      "before": "调整前",
-      "after": "你的调整成果",
-      "beforeAlt": "调整前：脚本原样画出的图，图例在右下角，标题 {{size}} pt",
-      "afterAlt": "你的调整成果：同一组数据，图例换了位置，标题 {{size}} pt",
-      "afterAltUnmoved": "你的调整成果：同一组数据，标题 {{size}} pt",
-      "nextHint": "现在，导入你自己的 Python 绘图脚本试试看。",
-      "demoNote": "教程里的改动只在这个演示中，不会写进任何文件。",
-      "start": "开始使用 {{product}}",
-      "replay": "重新体验"
-    },
-    "figureFailed": {
-      "body": "示例图没有显示出来。可以重新加载，或者先跳过教程。",
-      "retry": "重新加载示例"
+      "data": {
+        "lead": "请先选择已有的材料。",
+        "optData": "只有数据，还没有图",
+        "optScript": "已有绘图脚本，需要精修"
+      },
+      "figure": {
+        "lead": "选择一种画法。",
+        "use": "使用此图"
+      },
+      "continue": "继续",
+      "back": "返回",
+      "skipAll": "跳过，直接进入工作台",
+      "skipAllDone": "直接进入工作台",
+      "script": {
+        "lead": "Tavotto 已在项目中找到绘图脚本。",
+        "rest": "打开并运行后，图会显示在画布上。",
+        "restNarrow": "打开并运行后，即可在工作台中编辑这张图。",
+        "run": "打开并运行"
+      },
+      "open": {
+        "lead": "脚本已运行，图已显示在画布上。",
+        "leadNarrow": "脚本已运行，图已生成。",
+        "rest": "此后的修改保存在排版中，不改动原脚本。"
+      },
+      "legend": {
+        "lead": "图例遮挡了数据曲线。",
+        "rest": "请为图例选择一个不遮挡数据的位置。",
+        "opt0": "右下角",
+        "opt0Hint": "坐标区内右下方的空白处",
+        "opt1": "下方居中",
+        "opt1Hint": "坐标区内下方中部的空白处"
+      },
+      "assistant": {
+        "lead": "接入自己的 AI。",
+        "bubble": {
+          "data": "分析数据并出图",
+          "understand": "读懂数据表各列",
+          "edit": "按一句话改图",
+          "review": "按审阅意见修改",
+          "journal": "对照期刊规范修改",
+          "fix": "脚本报错时交给 AI 修复",
+          "unify": "统一全图字体与线宽",
+          "palette": "换成易区分的配色",
+          "legendOverlap": "修复图例遮挡",
+          "annotate": "在图上加箭头与标注",
+          "ticksGrid": "调整刻度与网格",
+          "askLegend": "「把图例移到左上角」",
+          "askFont": "「坐标轴标题统一为 8 pt」",
+          "askColormap": "「色图换成 viridis」",
+          "askAdvice": "「这张图有什么可以改进的？」",
+          "askYTitle": "「y 轴标题改为 Time (min)」"
+        }
+      },
+      "export": {
+        "lead": "导出投稿所需的文件。",
+        "run": "导出",
+        "where": "导出入口位于右上角的「导出」按钮。",
+        "whereNarrow": "正式使用时，导出入口位于工作台右上角。"
+      },
+      "finish": {
+        "lead": "示例已完成。",
+        "restData": "接下来请使用自己的数据。",
+        "restScript": "接下来请导入自己的脚本。",
+        "primaryData": "选择数据文件夹",
+        "primaryScript": "导入我的脚本",
+        "primaryReturn": "回到{{name}}",
+        "doneData": "读入 {{name}}",
+        "doneFigure": "选定画法：{{name}}",
+        "doneYlabel": "纵轴标题改为 {{text}}",
+        "doneScript": "打开并运行 {{name}}",
+        "doneLegend": "图例移至{{spot}}",
+        "doneExport": "导出 PDF 与 PNG",
+        "doneConnect": "已连接 {{name}}"
+      },
+      "note": {
+        "lead": "为这张图加一处文字说明。",
+        "phaseTool": "请先点画布下方工具条里的「T」。",
+        "phaseToolNarrow": "正式使用时，用画布下方工具条里的「T」即可添加。",
+        "phasePlace": "再在图上点一下要放文字的位置。",
+        "phaseType": "在右侧「文字」框里输入说明，例如 n = 3。",
+        "phaseDone": "已添加「{{text}}」，可在右侧继续修改。",
+        "redo": "重来",
+        "skipStep": "跳过这一步",
+        "doneNote": "添加文字说明「{{text}}」"
+      },
+      "live": {
+        "dataPick": "请先在图上点选纵轴标题。",
+        "dataPickNarrow": "正式使用时，在图中选中纵轴标题并改为下列写法即可。",
+        "dataType": "请将下列写法粘贴至右栏「内容」框。",
+        "dataRender": "正在按新的标题重画。",
+        "dataStill": "检查仍提示纵轴标题缺少单位，请改成下面的写法。",
+        "dataDone": "已改为「{{text}}」。",
+        "dataLead": "纵轴标题缺少单位。",
+        "scriptLead": "图例遮挡了数据曲线。",
+        "scriptMove": "请把图例拖到右下角的空白处。",
+        "scriptMoveNarrow": "正式使用时，将图例拖至右下角空白处即可。",
+        "scriptRender": "正在按新的位置重画。",
+        "scriptStill": "图例仍压住曲线，请拖到右下角的空白处。",
+        "legendMoved": "图例已移开",
+        "exportRunning": "正在导出。",
+        "exportDone": "已导出到示例项目的 export 文件夹。",
+        "answer": "可直接使用",
+        "copy": "复制",
+        "copied": "已复制",
+        "dataDoneLead": "纵轴标题已补全单位。",
+        "scriptDoneLead": "图例已移开。",
+        "lostTool": "请先在画布下方工具条里切回「选择」工具。",
+        "lostExited": "已退出图内编辑，请双击图重新进入。"
+      },
+      "connect": {
+        "later": "稍后",
+        "connectedLine": "已连接 {{name}}",
+        "change": "更换",
+        "pro": "没有 AI：用 {{product}} Agent（高级版）",
+        "proTitle": "{{product}} Agent（高级版）",
+        "proHint": "输入激活码以激活高级版；没有激活码时可先购买。"
+      },
+      "start": {
+        "scriptOnlyLead": "这份示例从一个绘图脚本开始。",
+        "scriptOnlyRest": "后续每一步都围绕它画出的那张图展开，直到可以投稿。"
+      }
     }
   },
   "perfProbe": {
@@ -2705,11 +2865,11 @@
     "nanophotonicsUnknownWarning": "此期刊的分辨率来源未记录或无法识别；请核对当前指南和本项目实际生效设置。",
     "nanophotonicsLegacyWarning": "保存的 Nanophotonics De Gruyter 分辨率来源可能已过时；该刊现由 Wiley 出版。请核对当前指南、图类条件及项目实际生效设置；此提示不归因具体问题。",
     "nanophotonicsGuide": "查看 Wiley 作者指南",
-    "leukosScopeWarning": "此排版保存的历史来源针对终稿并区分图类；当前预检未区分投稿阶段和图类，现行要求未知，请核对期刊指南。",
-    "leukosProblemScopeWarning": "所列画布保存的历史来源针对终稿并区分图类；预检未区分投稿阶段和图类，现行要求未知。此提示不能确认任何问题或阈值来自该来源。",
-    "jperStageWarning": "此排版保存的来源对应历史录用稿最终版指南；当前预检未区分投稿阶段。当前要求尚未核实，请核对期刊指南。",
-    "jperProblemGeneralWarning": "所列画布保存的历史来源针对录用后最终稿；预检未区分投稿阶段，当前指南尚未核实。此提示不能确认任何问题或阈值来自该来源。",
-    "sourceIdentityWarning": "此排版保存的一个出处关联的历史采集文本页眉为 Adult，所选期刊为 Child；来源身份待核，请核对作者指南。现有预检规则未改变。",
+    "leukosScopeWarning": "此排版保存的历史来源针对终稿并区分图类；当前投稿前检查未区分投稿阶段和图类，现行要求未知，请核对期刊指南。",
+    "leukosProblemScopeWarning": "所列画布保存的历史来源针对终稿并区分图类；投稿前检查未区分投稿阶段和图类，现行要求未知。此提示不能确认任何问题或阈值来自该来源。",
+    "jperStageWarning": "此排版保存的来源对应历史录用稿最终版指南；当前投稿前检查未区分投稿阶段。当前要求尚未核实，请核对期刊指南。",
+    "jperProblemGeneralWarning": "所列画布保存的历史来源针对录用后最终稿；投稿前检查未区分投稿阶段，当前指南尚未核实。此提示不能确认任何问题或阈值来自该来源。",
+    "sourceIdentityWarning": "此排版保存的一个出处关联的历史采集文本页眉为 Adult，所选期刊为 Child；来源身份待核，请核对作者指南。现有投稿前检查规则未改变。",
     "title": "期刊",
     "pick": "选择期刊",
     "search": "搜索名称、缩写或 ISSN",
@@ -2717,6 +2877,8 @@
     "listAria": "期刊列表",
     "none": "没有可选的期刊",
     "noMatch": "没有匹配的期刊",
+    "noJournalListed": "告诉作者加上",
+    "noJournalListedTitle": "把刊名或投稿须知发来，我们来补上",
     "current": "按「{{name}}」检查",
     "requirements": "期刊要求",
     "panelHistoricalNotice": "这是已保存的历史来源，涉及原则接收后的建议；现行要求未知，请核对期刊指南。",
@@ -2755,12 +2917,16 @@
       },
       "open": "打开原网页",
       "archive": "存档",
+      "report": "这条不对",
+      "reportTitle": "发来官网链接或截图，我们来核对",
       "fromV2": "新版",
+      "thanks": "感谢 {{name}} 勘误",
       "aria": "出处"
     },
     "confirm": {
       "title": "需要你确认（{{count}}）",
       "condition": "原文条件：{{text}}",
+      "editorTip": "反馈期刊规范问题",
       "aria": "需要你确认的要求"
     },
     "field": {
@@ -2786,6 +2952,9 @@
       "max_font_size_pt": "最大字号",
       "min_script_font_size_pt": "上下标最小字号",
       "min_raster_dpi": "位图分辨率",
+      "min_raster_dpi_line_art": "线条图分辨率",
+      "min_raster_dpi_photo": "照片分辨率",
+      "min_raster_dpi_combination": "组合图分辨率",
       "min_line_width_pt": "最小线宽",
       "line_widths_pt": "线宽",
       "font_family_latin_accepted": "字体",
@@ -2822,7 +2991,56 @@
       "info_panel_label": "子图标签"
     }
   },
+  "journalTip": {
+    "title": {
+      "wrong": "期刊规范反馈",
+      "missing": "申请收录期刊"
+    },
+    "entryTitle": "反馈条目",
+    "rowRule": "条目",
+    "rowCurrent": "目录现值",
+    "rowSource": "当前出处",
+    "issueLabel": "问题",
+    "issue": {
+      "wrong_value": "数值不对",
+      "updated": "期刊已更新",
+      "link_broken": "出处打不开",
+      "other": "其他"
+    },
+    "quoteLabel": "期刊原文（选填）",
+    "quotePlaceholder": "粘贴官网或编辑部邮件里的原话",
+    "urlLabel": "出处链接（选填）",
+    "urlPlaceholder": "https://…",
+    "nameLabel": "期刊名称",
+    "guideLabel": "投稿须知链接（选填）",
+    "noteLabel": "补充说明（选填）",
+    "attach": "添加截图 / PDF",
+    "submit": "提交反馈",
+    "cancel": "取消",
+    "urlLabelNew": "新的出处链接（选填）",
+    "descLabel": "问题描述（选填）",
+    "submitMissing": "提交申请",
+    "emailWrong": "核实后回信到这里",
+    "emailMissing": "收录后回信到这里",
+    "editorQuoteLabel": "问题描述或编辑部原话",
+    "editorQuotePlaceholder": "哪条规范不对、缺了什么，或粘贴编辑部邮件原话；仅用于核对官网，不会公开",
+    "editorAbout": "{{journal}}",
+    "editorTag": "反馈期刊规范问题",
+    "credit": "在引用条目标注我的名字",
+    "creditHint": "（所有人可见）",
+    "creditTitle": "称呼会写在对应条目的出处卡上，所有用户都能看到；想撤掉，回信告诉我们就行。",
+    "creditInput": "称呼",
+    "creditPlaceholder": "你的名字，比如 李明",
+    "creditRow": "称呼",
+    "editorEmail": "核实后回信到这里"
+  },
   "packageInstall": {
+    "frozenPanels": "项目包保留了这些图的已确认画面。要继续图内编辑，请在本机运行原脚本。",
+    "skippedConflict": "有 {{conflict}} 条运行参数和本机冲突，保留了本机的。",
+    "skippedCapacity": "有 {{capacity}} 条运行参数超过本机上限，已跳过。",
+    "skippedBoth": "有 {{conflict}} 条运行参数和本机冲突，保留了本机的，另有 {{capacity}} 条超出上限。",
+    "importEntry": "导入项目包…",
+    "remapRelink": "包内 Figure 快照来自另一台机器的数据改指表；打开项目后请重新找到这些图的原始文件，旧路径不会被沿用。",
     "entry": "安装项目包到新目录…",
     "title": "安装计算图表项目包",
     "description": "先检视资源，再安装到新项目；打开时保留原来的排版。",
@@ -2923,6 +3141,230 @@
     "shareNote": "拿到链接可查看和留言 · {{date}}失效",
     "privacyFoot": "只上传画面，脚本和数据不出本机",
     "dailyNew": "每天可新建 1 个",
-    "notePlaceholder": "给审阅者的话（选填）…"
+    "dailyNewPro": "每天可新建 20 个",
+    "notePlaceholder": "给审阅者的话（选填）…",
+    "changePlan": {
+      "pill": "交给 Agent 修改",
+      "pillTip": "让 Agent 按这些意见改一版，改好之前不会动你的图",
+      "pillUpdate": "更新到同一链接",
+      "pillUpdateTip": "新版还没发到审阅链接，点一下更新，链接不变",
+      "pillUpdated": "链接已更新",
+      "resolveFailed": "没能把意见标成已处理",
+      "resolveRetry": "重试",
+      "draftLabel": "回复草稿",
+      "draftHint": "点发送才会回复给审阅者"
+    }
+  },
+  "pro": {
+    "title": "{{pro}}",
+    "tier": {
+      "label": "类型",
+      "year": "年度通行证",
+      "season": "投稿季通行证",
+      "sprint": "冲刺月通行证",
+      "team": "课题组通行证",
+      "perpetual": "买断"
+    },
+    "days": {
+      "label": "剩余天数",
+      "value": "{{count}} 天",
+      "onlineLabel": "在线服务剩余"
+    },
+    "devices": {
+      "label": "电脑",
+      "value": "已用 {{used}} / {{limit}} 台"
+    },
+    "usage": {
+      "title": "用量",
+      "expired": "续费后恢复",
+      "unknown": "用量暂不可用",
+      "nearEnd": "快用完了，用完后会改用你自己的连接",
+      "agentBar": "{{name}} 本期已用",
+      "used": "已用 {{pct}}%"
+    },
+    "review": {
+      "label": "外部审阅",
+      "left_other": "今天还可新建 {{count}} 个链接"
+    },
+    "pass": "通行证",
+    "learn": {
+      "line": "{{pro}} 包含内置 AI 与更多外部审阅额度",
+      "link": "了解 {{pro}}"
+    }
+  },
+  "submissionCheck": {
+    "entry": "投稿核对…",
+    "lockTip": "投稿核对是{{pro}}功能。\n了解{{pro}} ›",
+    "title": "投稿核对",
+    "titleDone": "按 {{journal}} 核对好了",
+    "titlePending": "还差一步",
+    "titlePartial": "核对好了 {{count}} 张",
+    "titleThin": "核对好了",
+    "descDone": "改动都在项目里，可以撤销。",
+    "descPending": "图 {{figs}} 选一档栏宽。",
+    "descSkipped": "图 {{figs}} 这次先不带，其余照常。",
+    "descThin": "这本期刊的要求还没法自动判断，对着原文看一遍。",
+    "figSep": "、",
+    "field": {
+      "journal": "期刊",
+      "figures": "图",
+      "files": "文件"
+    },
+    "journalHint": "选一本期刊，按它的作者指南检查",
+    "figure": "图 {{n}}",
+    "figuresTitle": "{{count}} 张图",
+    "reqTitle": "对照 {{journal}} 作者指南里关于图的要求",
+    "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+    "step": {
+      "check": "对照 {{journal}} 的作者指南",
+      "checkPlain": "对照作者指南",
+      "fix": "调整图宽和字号"
+    },
+    "start": "开始",
+    "cancel": "取消",
+    "stop": "停止",
+    "running": "核对中",
+    "done": "完成",
+    "again": "重新核对",
+    "confirmGroup": "需要你确认（{{count}}）",
+    "confirmAllDone": "需要你确认的都处理了",
+    "handleAll": "全部处理",
+    "ackAll": "都看过了",
+    "handleAllTip": "能改的 {{count}} 条照原文改，其余记为看过了",
+    "ackAllTip": "记为看过了",
+    "fig": {
+      "width": "宽 {{w}} mm，不用改",
+      "widthChanged": "宽 {{from}} → {{to}} mm",
+      "chooseColumn": "宽 {{w}} mm，选一档栏宽",
+      "layoutTo": "排到 {{value}} mm",
+      "layoutHint": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？"
+    },
+    "skipped": {
+      "empty": "画布上没有图",
+      "not_editable": "画布上有改不了的图，这次先不带",
+      "native": "这张图要用本机 Python 运行，这次先不带",
+      "duplicate": "同一张图摆在了别的画布上，这次先不带",
+      "render_failed": "脚本运行出错，这次先不带"
+    },
+    "column": {
+      "single": "单栏",
+      "double": "双栏",
+      "one_half": "1.5 栏"
+    },
+    "name": {
+      "width_final": "图宽",
+      "font_size_min": "最小字号",
+      "font_size_max": "最大字号",
+      "panelLabelSize": "子图标签字号",
+      "font_family": "字体",
+      "raster_dpi_min": "照片分辨率",
+      "line_width_min": "线宽",
+      "other": "原文要求"
+    },
+    "want": {
+      "atMost": "不大于 {{value}}",
+      "atLeast": "不小于 {{value}}",
+      "listSep": "、"
+    },
+    "fix": {
+      "width": "改到 {{value}} mm",
+      "size": "改成 {{value}} pt",
+      "family": "换成 {{family}}",
+      "line": "加粗到 {{value}} pt"
+    },
+    "result": {
+      "pass": "符合",
+      "fixed": "已改",
+      "acked": "看过了",
+      "choose": "等你选",
+      "fixable": "可以照原文改",
+      "confirm": "对着原文看一眼",
+      "not_applicable": "用不上",
+      "figs": "图 {{figs}} {{state}}",
+      "partSep": "，"
+    },
+    "state": {
+      "ok": "好了"
+    },
+    "failure": {
+      "failed": "这次没核对成，图一个字没动。",
+      "stale": "核对途中画布被改过，这次的结果没写进去。",
+      "not_licensed": "投稿核对是{{pro}}功能。",
+      "unavailable": "{{pro}}组件不在或版本旧，这次没法核对。",
+      "journal_unknown": "期刊库里没有这本期刊。",
+      "nothing": "没有能核对的图。"
+    },
+    "journalHintPicked": "按 {{journal}} 的作者指南检查",
+    "back": "返回",
+    "close": "关闭",
+    "files": {
+      "vector": "矢量",
+      "ppi": "{{ppi}} ppi",
+      "naming": "命名",
+      "canvasName": "画布名",
+      "format": "格式",
+      "pdf": "PDF（矢量）",
+      "tiff": "TIFF {{ppi}} ppi",
+      "png": "PNG {{ppi}} ppi"
+    },
+    "report": {
+      "kicker": "投稿核对报告",
+      "open": "看核对报告",
+      "desc": "保存时和图一起放进文件夹。",
+      "meta": "{{date}} · {{count}} 张图",
+      "colFile": "文件",
+      "colSize": "尺寸",
+      "colVerify": "核验",
+      "footer": "这份报告只说明 {{product}} 量了什么、改了什么；以期刊最新的作者指南为准。",
+      "folio": "{page} / {pages}",
+      "fileName": "投稿核对报告",
+      "notExported": "没导出：{{reason}}",
+      "exportFailed": "导出出错",
+      "verifyFailed": "没通过：{{items}}",
+      "notVerified": "没核到",
+      "sizeVerified": "尺寸已核验",
+      "verified": "已核验",
+      "partlyVerified": "{{head}}；其余没核到",
+      "measureOnSave": "保存时量",
+      "acked": "作者看过了",
+      "needsConfirm": "需要你确认"
+    },
+    "save": {
+      "button": "保存到文件夹…",
+      "tip": "选一个文件夹，图和核对报告都放进去",
+      "pendingTip": "先给图 {{n}} 选栏宽",
+      "pickTitle": "把投稿文件放到哪个文件夹",
+      "title": "保存中",
+      "desc": "图和核对报告写进你选的文件夹。",
+      "running": "保存中",
+      "checklistTitle": "保存投稿文件",
+      "step": {
+        "export": "导出 {{count}} 个文件",
+        "measure": "量一遍导出的文件",
+        "report": "写核对报告"
+      },
+      "of": "{{n}} / {{total}}",
+      "conflict_other": "{{names}} 已经在这个文件夹里了，替换还是换个文件夹？",
+      "replace": "替换",
+      "otherFolder": "换个文件夹…",
+      "doneTitle": "投稿文件都在这个文件夹里了",
+      "doneDesc": "核对报告单独一份，和图放在一起。",
+      "doneDescPartial": "没导出的图在核对报告里写明了原因。",
+      "someFailed_other": "{{count}} 张图没导出",
+      "reportFailed": "核对报告没写成",
+      "reveal": {
+        "finder": "在访达中显示",
+        "explorer": "在文件资源管理器中显示",
+        "files": "在文件管理器中显示"
+      },
+      "failure": {
+        "not_licensed": "投稿核对是{{pro}}功能。",
+        "invalid_folder": "这个文件夹用不了，换一个。",
+        "folder_unwritable": "这个文件夹写不进去，换一个。",
+        "failed": "这次没保存成，再试一次。"
+      },
+      "conflictTitle": "文件夹里已经有同名文件",
+      "namesMore": "{{names}} 等另外 {{rest}} 个文件"
+    }
   }
 }

@@ -106,9 +106,29 @@ order: 170
 - **detail 里还有**：显示环境（缩放 / 窗口 / 屏幕 / 语言 / 主题）、壳信息（Tauri `getVersion` / `getTauriVersion`、UA 里的 WebView 版本；`lib/desktop.ts` 的 `getUpdateOutcome()` 记本窗口会话内最近一次检查 / 安装的结果：来源 mirror/github、稳定码、attempts，没发生过 = 引擎写 unknown）、正在编辑（没有就取选中）面板的 overrides 热态至多 3 张。
 - **三个复选框**（`DiagnosticsSendDialog`，2026-10-21 起**不折叠**、排在表单最上面紧跟副标题那一句，标题行右侧一枚「全选 / 全不选」切换 `data-diag-send-extras-all`；各框的风险短句留在各自下面；beta 0.19.0b1 反馈：埋在「查看内容」里要滚才看得到）：**默认不勾、不记忆**——每次打开（以及切项目）从全不勾开始；勾选变化 = 内容变了 = 要换一份包，但**点击即时生效、不等后端**（beta 0.19.0b1 反馈：每点一个框卡一下——原先每次勾选都推进 epoch，整个对话框回到「正在准备」、表单全禁用、同步等一次备包往返）：框的状态本地立刻更新，换包走 300 ms 防抖的静默刷新（`scheduleRefresh`：不回「正在准备」、不禁用表单与框、不清已填内容；`refreshSeq` 请求序号只认最新一次，旧响应丢弃并 `discardDiagSend`）；刷新期间只有「发送」「保存」暂不可用。调度刷新即把「已保存」复位（磁盘上只有旧包）；最新一次刷新收到 `diag_stale_prepare` 时重试一次，再 stale 就按失败作废（`prepareFailed`），不得无条件 return 把 `refreshing` 卡死。发送中框 disabled。
   折叠的「查看内容」里仍有「将发送的内容」类别、「包内文件（N 个）」逐项清单（路径 + 大小）与一句「因体积被截短」说明；默认可见 = 副标题一句 + 三个框（含一键全选）+ 说明框 + 问题类型 + 一行附件 + 发送 + 关闭。
-- 文案键 `settings.diagnostics.send.{kind.detail_*, extra.*, extraHint.*, short.*, filesTitle, truncated}`；`short.*` 的键集 = `diagdetail.PRIORITY`，`extra.*` = `OPTION_KEYS`，`extraHint.*` 只有 `crash_reports` / `corrupt_sessions`（脚本源码勾上不出提示，用户 2026-11-04 裁决；发送问题反馈确认框与联系作者窗口一致）（`DiagnosticsSendDialog.test.tsx` 读 Python 源码对拍）。
+- 文案键 `settings.diagnostics.send.{kind.detail_*, extra.*, extraHint.*, short.*, filesTitle, truncated}`；`short.*` 的键集 = `diagdetail.PRIORITY`，`extra.*` = `OPTION_KEYS`，`extraHint.*` 只有 `crash_reports` / `corrupt_sessions` / `data_files`（二期；`prepare_log` 没有批准的说明句所以不出；脚本源码勾上不出提示，用户 2026-11-04 裁决；发送问题反馈确认框与联系作者窗口一致）（`DiagnosticsSendDialog.test.tsx` 读 Python 源码对拍）。
 - 看护：`diagnostics/detail.test.ts`、`DiagnosticsSendDialog.test.tsx`「诊断包扩充」一组。
 
+
+## 数据页的「反馈绘图问题」入口（ADR 0231 一期）
+
+`components/datastudio/DataFeedbackLink.tsx`：行内文字按钮（与「仍然绘图」「取消」同一种：无底色块、无图标、`h-6` 圆角、灰字悬停变深，不用手型光标），文案 `ai:dataFigureV2.feedback.entry`。
+挂两处且**都在已有的一行里、不新增行也不撑高**：失败 / 画不出的那一句（`DataDraft` 的 `Line withFeedback`：`phase === 'failed'` 与 `nothing`）、候选图下方「为什么推荐」那一行的行末（`CandidateStage`，那一行是图下唯一一行单行说明，入口 `shrink-0` 靠右，文字 `min-w-0 flex-1` 先让）。
+出现条件：能力字段 `data_feedback_available`（`useDataFeedbackAvailable`，后端 `ai.data_figure.feedback`，默认关；老后端 / 读不到 = 关）**且**「发送问题反馈」本身开着；点击只 `useDiagSendStore.setOpen(true)`，不预选任何项、不另开窗口。
+「会发送哪几类内容」清单里的新一行来自 `settings.diagnostics.send.kind.detail_data_figure`（`short.data_figure` 同步，`DiagnosticsSendDialog.test.tsx` 对拍 `PRIORITY`）。看护：`datastudio/dataFeedbackLink.test.tsx`。
+
+
+## 发送窗口里的两个数据附件（ADR 0231 二期）
+
+「反馈绘图问题」点击时调 `diagSendStore.openForData(pj, ctx)`，`ctx = dataContextOf()`（`lib/dataFeedbackContext.ts`）：与 `dataFigureStore.proposeInner` 发 `propose` 的参数**同形同优先级**——整理好的表 `{prepared}` > 合画 `{tables}` > 单份 `{table, sheet?}`；没有选中的表就退回 `setOpen(true)`（无上下文）。
+`setOpen`（含关窗）与 `openWithNote` **一律清掉 `dataContext`**，所以设置、右下角反馈卡、联系作者等入口打开的窗口没有这两项。`DiagnosticsSendDialog` 每次打开取一次，**只在点击那一刻的项目仍是当前项目时才采用**；有上下文才把 `data_context` 放进备包请求体（`prepareDiagSend` 第 4 参，不进查询串），没有就与以前逐字相同（三个参数、三项选项）。
+- 两项在 `ATTACH_KEYS`，**不在 `EXTRA_KEYS`**：「全选 / 全不选」只管原来的三项；默认不勾、不记忆。`NO_DETAIL_OPTIONS` 与 `buildSendPayload` 的 `detail_options` 仍是三键（联系作者窗口不加这两项：它没有表上下文，也就没有可附的东西）。
+- 显示由引擎回的 `attach` 决定：`prepare_log` 为真才出「与 AI 的对话和整理脚本」；`data_files` 为 `ok` 出「数据文件」、`too_large` 出但**不可选**并在旁边写「文件超过 32 MB，无法附上。」（`dataFilesTooLarge`）、`none` 不出。勾上「数据文件」才在其下出说明句（`extraHint.data_files`）；「与 AI 的对话和整理脚本」勾上不出说明句。两项都计入 `applied`（副标题随之换成「及你勾选的额外内容」）。
+- `optionsLost`（「附加内容太大，这次没能附上」）对这两项只在**该类出现在 `prepared.truncated` 里**（被体积上限整份移除）时才说；核对没过 / 整理会话已不在时那一项直接消失、不出句子。
+- 整理失败 / 取消（`PrepareSess.state` 为 failed / cancelled）的**最新一轮**块，标题行最右（`TaskChecklist.titleAside`，折叠按钮之外）有「反馈绘图问题」，上下文 `{ prepared: 会话号 }`（`DataFeedbackLink` 的 `context`）；整理在跑 / 成功 / 后来某轮没成而会话仍是整理好时不出现。看护 `prepareThreadFeedback.test.tsx`。
+- 整份取舍的类别被移除（`truncated` 条目带 `whole: true`）**不进**「体积超过上限，已按优先级截短：…」那一行（`shortened` 只取没有 `whole` 的条目；都没有则整行不渲染），那件事只由 `optionsLost` 说；不新增文案。看护 `DiagnosticsSendDialogWholeCut.test.tsx`。
+- 清单：`kind.detail_prepare_log` =「与 AI 的对话和整理脚本（你勾选了）」、`kind.detail_data_files` =「数据文件（你勾选了；将长期保存，仅用于复现问题与内部测试）」；`short.*` 直接用两个选项名。文案是维护者 2026-12-04 逐字批准的原文，不得改。
+- 看护：`settings/DiagnosticsSendDialogAttach.test.tsx`、`datastudio/dataFeedbackLinkContext.test.tsx`；`DiagnosticsSendDialog.test.tsx` 读 Python 源码对拍 `OPTION_KEYS`（五项）/ `PRIORITY`（十八类）。
 
 ## 意外错误入口（PR A，ADR 0118 补充 2026-10-14）
 

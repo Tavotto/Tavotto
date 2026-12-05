@@ -232,6 +232,10 @@ def _filtered_manifest(manifest, gid_roles):
         if info and info.get("source_gid") not in live:
             info.pop("source_gid", None)
             info.pop("binding_default", None)
+        if el.get("legend_style_source") not in live:
+            # 确证的那条系列不在这份清单里，就没有「与谁不一致」
+            el.pop("legend_style_mismatch", None)
+            el.pop("legend_style_source", None)
         if not el.get("alias_covers"):
             el.pop("alias_pure", None)
     # 组节点的成立条件涉及所有宿主；只保留完整拥有的原生组，不重建部分组。
@@ -349,6 +353,7 @@ def render_scaffold(
     coordinate_space: str = "viewbox-user",
     complete_frame: bool = False,
     legend_follow: dict | None = None,
+    outline_text: bool = False,
 ) -> dict:
     """全新 scaffold Figure + 完整 patch 列表 → 配对 SVG/native manifest。
 
@@ -410,7 +415,8 @@ def render_scaffold(
     gid_roles = _owners(state, claims, runtime)
     members = _svg_members(state, gid_roles, runtime)
     stream = io.BytesIO()
-    with rc_context({"svg.fonttype": "none", "svg.hashsalt": salt, "savefig.bbox": None}):
+    fonttype = "path" if outline_text else "none"
+    with rc_context({"svg.fonttype": fonttype, "svg.hashsalt": salt, "savefig.bbox": None}):
         with runtime.manifest.capture_preview_manifest(state, stem) as measured:
             fig.savefig(stream, format="svg", metadata={"Date": None, "Creator": None})
             manifest = measured()

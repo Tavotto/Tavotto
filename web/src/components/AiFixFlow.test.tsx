@@ -74,12 +74,35 @@ const CARDS: Record<string, Partial<AiFixEntry>> = {
   autoStopped: { phase: 'done', outcome: 'failed', reason: 'cli_waiting_approval' },
   approve: { card: { id: 'c1', kind: 'approve', summary: '把 numpy 降到 1.26。', details: '因为 ABI', reads: ['~/Desktop/data.csv'], not_read: 'x' } },
   approvePkgs: { card: { id: 'c1', kind: 'approve', summary: '建一个环境并装上 colorcet。', packages: ['colorcet'] } },
+  sourceBuild: { card: { id: 'c1', kind: 'approve', tool: 'install_packages', summary: 'built on your computer', packages: ['foo==1.0'], source_build: true } },
   command: { card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'Run this command', command: 'python -m pip install colorcet', cwd: 'scratch' } },
   commandOutside: {
     card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'x', command: 'make install', danger: true, reason: 'It writes to /opt/tools.', cwd: 'project', scripts: 3 },
   },
   commandNoSandbox: {
     card: { id: 'c1', kind: 'approve', tool: 'run_command', summary: 'x', command: 'conda install poppler', danger: true, cwd: 'scratch', scripts: 3 },
+  },
+  sysInstall: {
+    card: { id: 'c1', kind: 'approve', tool: 'install_system_component', summary: 'x', component: 'vcredist_x64', title: 'Microsoft Visual C++ 运行库（x64）', why: '有些 Python 包需要它才能加载。', source: 'https://aka.ms/vs/17/release/vc_redist.x64.exe', danger: true },
+  },
+  sysManualLink: {
+    card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'msvc_build_tools', title: 'Microsoft C++ 生成工具', why: '缺 C/C++ 编译器，从源码编译 Python 包需要它。', link: 'https://visualstudio.microsoft.com/visual-cpp-build-tools/', how: '', manual: true },
+  },
+  sysManualCommand: {
+    card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'c_compiler', title: 'C 编译器', why: '缺 C 编译器，从源码编译 Python 包需要它。', link: '', how: 'sudo apt install build-essential python3-dev', manual: true },
+  },
+  serverSearch: { card: { id: 'c1', kind: 'approve', tool: 'server_web_search', summary: 'Allow the AI to send details of the error to a web search?' } },
+  rInstall: {
+    card: { id: 'c1', kind: 'approve', tool: 'install_r_packages', summary: 'x', template: 'r_install', packages: ['ggplot2', 'svglite'], library: '~/Library/R/arm64/4.6/library', mirror: 'cn' },
+  },
+  rRuntime: {
+    card: { id: 'c1', kind: 'approve', tool: 'set_r_runtime', summary: 'x', template: 'r_runtime', rscript: '/opt/homebrew/bin/Rscript', library: '~/Library/R/arm64/4.6/library' },
+  },
+  rLock: {
+    card: { id: 'c1', kind: 'approve', tool: 'clear_r_install_lock', summary: 'x', template: 'r_lock', library: '~/Library/R/arm64/4.6/library', locks: ['00LOCK-ggplot2', '00LOCK-svglite'] },
+  },
+  rManual: {
+    card: { id: 'c1', kind: 'approve', tool: 'ask_user_to_install', summary: 'x', component: 'r_runtime', title: 'R', why: '这台电脑上没有找到 R，请从 CRAN 官方网站下载并安装。', link: 'https://cran.r-project.org/', how: '', manual: true },
   },
   choice: { card: { id: 'c1', kind: 'choice', summary: 'data.csv 在哪个文件夹？', options: [{ id: 'a', label: '桌面' }, { id: 'b', label: '文档' }], allow_other: true } },
   pick: { card: { id: 'c1', kind: 'pick', summary: '请选一下数据文件。', pick: 'file' } },
@@ -115,7 +138,90 @@ describe('内置 AI 额度用完、这次用的是自己的 Key', () => {
   })
 })
 
+describe('R 修复会话的两张卡（ADR 0221 修订 §十二-2，原文经维护者确认）', () => {
+  it('装 R 包：一句问话 + 「允许安装」；详情里列包（顿号）、位置、镜像、撤销与只问一次', async () => {
+    await setLocale('zh-CN')
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.rInstall))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('AI 需要向你的 R 包库安装以下 R 包，是否允许？')
+    expect(card.querySelector('[data-ai-fix-packages]')?.textContent).toBe('将要安装：ggplot2、svglite')
+    const lines = Array.from(card.querySelectorAll('[data-ai-fix-r-line]')).map((n) => n.textContent)
+    expect(lines).toEqual([
+      '安装位置：~/Library/R/arm64/4.6/library',
+      '只会把包名发送给 CRAN 镜像（中国大陆使用清华大学镜像，其他地区使用 cloud.r-project.org），不发送其他内容。',
+      '新安装的包可以撤销；已有的包如果被升级，无法恢复到原来的版本。',
+      '本次修复中再安装其他包时不再询问。',
+    ])
+    expect(card.querySelector('[data-ai-fix-confirm]')?.textContent).toBe('允许安装')
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'yes')
+    await click('[data-ai-fix-skip]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('记住 Rscript 与包库：一句问话 + 「确认」；没有包库时不出那一行', async () => {
+    await setLocale('zh-CN')
+    let card = await render(entry(CARDS.rRuntime))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('以后运行这个脚本时，改用下面的 Rscript 和 R 包库，是否允许？')
+    expect(Array.from(card.querySelectorAll('[data-ai-fix-r-line]')).map((n) => n.textContent)).toEqual([
+      'Rscript：/opt/homebrew/bin/Rscript',
+      'R 包库：~/Library/R/arm64/4.6/library',
+      '只修改 Tavotto 的设置，不改动你的 R，可以撤销。',
+    ])
+    expect(card.querySelector('[data-ai-fix-confirm]')?.textContent).toBe('确认')
+    card = await render(entry({ card: { ...CARDS.rRuntime.card!, library: undefined } }))
+    expect(card.querySelector('[data-ai-fix-r-line="library"]')).toBeNull()
+  })
+})
+
+describe('R 修复会话第 15 期的两张卡', () => {
+  it('清除安装锁：一句问话 + 「允许删除」；详情里列包库、锁名（顿号）与不能撤销', async () => {
+    await setLocale('zh-CN')
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.rLock))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('AI 需要删除上次中断的安装在 R 包库中留下的锁，是否允许？')
+    expect(Array.from(card.querySelectorAll('[data-ai-fix-r-line]')).map((n) => n.textContent)).toEqual([
+      '包库：~/Library/R/arm64/4.6/library',
+      '将要删除：00LOCK-ggplot2、00LOCK-svglite',
+      '这些锁由 Tavotto 此前中断的安装留下，已超过 10 分钟没有变化；删除后不能撤销。',
+    ])
+    expect(card.querySelector('[data-ai-fix-confirm]')?.textContent).toBe('允许删除')
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'yes')
+    await click('[data-ai-fix-skip]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('请你来装 R：可见区是清单里那句话，下面是 CRAN 官方链接，按钮「装好了」「先不装」', async () => {
+    await setLocale('zh-CN')
+    const card = await render(entry(CARDS.rManual))
+    expect(card.querySelector('[data-title]')?.textContent).toBe('这台电脑上没有找到 R，请从 CRAN 官方网站下载并安装。')
+    expect(card.querySelector('[data-ai-fix-link]')?.getAttribute('href')).toBe('https://cran.r-project.org/')
+    expect(card.querySelector('[data-ai-fix-installed]')?.textContent).toBe('装好了')
+  })
+})
+
 describe('回答', () => {
+  it.each([
+    ['zh-CN', 'AI 可能会把报错内容发去联网搜索，要允许吗？', '允许', '取消'],
+    ['en-US', 'Allow the AI to send details of the error to a web search?', 'Allow', 'Cancel'],
+  ] as const)('联网搜索卡（%s）：文案走 i18n 不用后端兜底句；允许 / 不允许回 yes / no', async (lang, title, allow, decline) => {
+    await setLocale(lang)
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.serverSearch))
+    expect(card.querySelector('[data-title]')?.textContent).toBe(title)
+    const confirm = card.querySelector('[data-ai-fix-confirm]') as HTMLElement
+    expect(confirm.textContent).toBe(allow)
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'yes')
+    const ghost = Array.from(card.querySelectorAll('button')).find((b) => b.textContent === decline) as HTMLElement
+    await act(async () => ghost.click())
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
   it('修复 / 取消：回 yes / no；详情里有查看过哪些文件，没有「没读」固定行', async () => {
     const answer = vi.fn(async () => {})
     useAiFixStore.setState({ answer } as never)
@@ -207,6 +313,31 @@ describe('进度与卡住（D3）', () => {
     expect((await render(entry(CARDS.activity))).querySelector('[data-title]')?.textContent).toBe('Installing colorcet')
   })
 
+  it('运行中是一块任务清单：固定四步、走到哪听后端的 stage；第 2 轮写在进行中那步的胶囊里；没有进度条', async () => {
+    const steps = (card: Element) =>
+      [...card.querySelectorAll('[data-ai-fix-steps] [data-task-step]')].map(
+        (li) => `${li.getAttribute('data-task-step')}:${li.getAttribute('data-step-state')}`,
+      )
+    // 还没有 stage（刚起 / 老后端）：正在找原因
+    let card = await render(entry({ phase: 'running' }))
+    expect(steps(card)).toEqual(['diagnose:active', 'fix:pending', 'verify:pending', 'finish:pending'])
+    expect(card.querySelector('[data-ai-fix-steps] [data-task-title]')?.textContent).toBe('AI 修复')
+    expect(card.querySelector('[role="progressbar"]')).toBeNull()
+    card = await render(entry({ ...CARDS.activity, stage: { step: 'fix', round: 1 } }))
+    expect(steps(card)).toEqual(['diagnose:done', 'fix:active', 'verify:pending', 'finish:pending'])
+    expect(card.querySelector('[data-task-meta]')).toBeNull()
+    // 验证没过又回去修：第 2 轮，已打的勾不收回
+    card = await render(entry({ ...CARDS.activity, stage: { step: 'fix', round: 2 } }))
+    expect(steps(card)).toEqual(['diagnose:done', 'fix:active', 'verify:pending', 'finish:pending'])
+    expect(card.querySelector('[data-task-step="fix"] [data-task-meta]')?.textContent).toBe('第 2 轮')
+    card = await render(entry({ phase: 'running', stage: { step: 'finish', round: 2 } }))
+    expect(steps(card)).toEqual(['diagnose:done', 'fix:done', 'verify:done', 'finish:active'])
+    await setLocale('en-US')
+    card = await render(entry({ phase: 'running', stage: { step: 'verify', round: 2 } }))
+    expect(card.querySelector('[data-task-step="verify"]')?.textContent).toContain('Test run')
+    expect(card.querySelector('[data-task-meta]')?.textContent).toBe('Round 2')
+  })
+
   it('卡住：一句话原因 + 一个「停止」主按钮；点它取消，详情默认折叠', async () => {
     const cancel = vi.fn(async () => {})
     useAiFixStore.setState({ cancel } as never)
@@ -237,6 +368,64 @@ it('确认卡的详情里列出将要安装的包（默认折叠）', async () =
   const card = await render(entry(CARDS.approvePkgs))
   expect(card.querySelector('[data-ai-fix-packages]')?.textContent).toBe('将要安装：colorcet')
   expect(card.querySelector('details')?.open).toBe(false)
+})
+
+describe.each(['zh-CN', 'en-US'] as const)('系统组件的卡（%s）', (lang) => {
+  it('提权安装：danger 主按钮「允许安装」、来源在可见区、理由折叠；点了才回 yes / no', async () => {
+    await setLocale(lang)
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS.sysInstall))
+    expect(card.querySelector('[data-title]')?.textContent).toContain('Microsoft Visual C++')
+    expect(card.querySelector('[data-title]')?.textContent).toContain(lang === 'zh-CN' ? '授权框' : 'authorization dialog')
+    expect(card.querySelector('[data-ai-fix-source]')?.textContent).toBe('https://aka.ms/vs/17/release/vc_redist.x64.exe')
+    const confirm = card.querySelector('[data-ai-fix-confirm]')!
+    expect(confirm.getAttribute('data-variant')).toBe('danger-tinted')
+    expect(confirm.getAttribute('data-ai-fix-danger')).toBe('true')
+    expect(confirm.textContent).toBe(lang === 'zh-CN' ? '允许安装' : 'Allow install')
+    expect(card.querySelector('details')?.open).toBe(false)
+    expect(card.querySelector('[data-ai-fix-why]')).not.toBeNull()
+    expect(answer).not.toHaveBeenCalled()
+    await click('[data-ai-fix-confirm]')
+    expect(answer).toHaveBeenCalledWith('script:plot.py', 'yes')
+    await click('[data-ai-fix-skip]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it.each(['sysManualLink', 'sysManualCommand'])('请你来装（%s）：一句理由 + 链接或命令 +「装好了」/「先不装」', async (name) => {
+    await setLocale(lang)
+    const answer = vi.fn(async () => {})
+    useAiFixStore.setState({ answer } as never)
+    const card = await render(entry(CARDS[name]))
+    expect(card.querySelector('[data-title]')?.textContent).toContain(lang === 'zh-CN' ? '缺' : '')
+    if (name === 'sysManualLink') {
+      const a = card.querySelector('[data-ai-fix-link]') as HTMLAnchorElement
+      expect(a.getAttribute('href')).toBe('https://visualstudio.microsoft.com/visual-cpp-build-tools/')
+      expect(a.getAttribute('rel')).toContain('noreferrer')
+      expect(card.querySelector('[data-ai-fix-how]')).toBeNull()
+    } else {
+      expect(card.querySelector('[data-ai-fix-how]')?.textContent).toBe('sudo apt install build-essential python3-dev')
+      expect(card.querySelector('[data-ai-fix-link]')).toBeNull()
+    }
+    expect(card.querySelector('[data-ai-fix-installed]')?.textContent).toBe(lang === 'zh-CN' ? '装好了' : 'I’ve installed it')
+    expect(card.querySelector('[data-ai-fix-skip]')?.textContent).toBe(lang === 'zh-CN' ? '先不装' : 'Not now')
+    expect(visibleSentenceCount(card, lang)).toBeLessThanOrEqual(1)
+    await click('[data-ai-fix-installed]')
+    expect(answer).toHaveBeenCalledWith('script:plot.py', 'yes')
+    await click('[data-ai-fix-skip]')
+    expect(answer).toHaveBeenLastCalledWith('script:plot.py', 'no')
+  })
+
+  it('两个工具各有「正在…」一句话', async () => {
+    await setLocale(lang)
+    for (const tool of ['install_system_component', 'ask_user_to_install']) {
+      const card = await render(entry({ phase: 'running', activity: { tool, phase: 'start', detail: '', at_ms: 1 } }))
+      const title = card.querySelector('[data-title]')?.textContent ?? ''
+      expect(title).not.toBe('')
+      expect(title).not.toContain('activity.')
+      expect(title).not.toBe(lang === 'zh-CN' ? 'AI 正在处理…' : 'AI is working…')
+    }
+  })
 })
 
 describe.each(['zh-CN', 'en-US'] as const)('run_command 的卡（%s）', (lang) => {

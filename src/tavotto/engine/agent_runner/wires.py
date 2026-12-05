@@ -48,6 +48,18 @@ THINKING_MODES = ("adaptive", "budget", "none")
 #: anthropic 旧式 `thinking.budget_tokens`（仅 `--thinking budget`；新模型上已弃用，不许发）
 _THINKING_BUDGET = {"low": 1024, "medium": 4096, "high": 12000}
 
+#: 服务端工具（提供方自己在服务器上执行、不是 Tavotto 要执行的本地工具）的**能力名**。目录（`ai_catalog.json` 的 `server_tools`）
+#: 按提供方端点 + 协议登记「谁支持哪个能力名」；各 wire 在这里把能力名翻成自己协议的工具定义。目前只有联网搜索。
+SERVER_TOOL_WEB_SEARCH = "web_search"
+#: Anthropic Messages 的服务端联网搜索工具标识。出处：Anthropic API 文档「Tools → Web search tool」（基础版，无动态过滤，可用于
+#: ZDR 账号；`web_search_20260209` 起要走 code execution，本期不用）。**版本标识待维护者核对**。
+ANTHROPIC_WEB_SEARCH_TYPE = "web_search_20250305"
+#: 每一次请求里该工具最多搜索几次（文档：`max_uses`，超出时结果块带 `max_uses_exceeded`）。按次计费，所以封顶
+ANTHROPIC_WEB_SEARCH_MAX_USES = 3
+#: OpenAI Responses 的服务端联网搜索工具标识。出处：OpenAI API 文档「Tools → Web search」（新集成用 `web_search`，
+#: 旧的 `web_search_preview` 不用）。**标识待维护者核对**。
+RESPONSES_WEB_SEARCH_TYPE = "web_search"
+
 
 # --------------------------------------------------------------------------- 中立数据
 @dataclass
@@ -74,6 +86,8 @@ class Usage:
     input_tokens: int = 0  # 含缓存命中 / 写入的全部输入 token
     output_tokens: int = 0
     cached_input_tokens: int = 0
+    #: 这一轮里服务端工具（联网搜索）被用了几次——只有次数，没有查询原文（查询原文只存在于 `Turn.native` 的回放块里，不出内存）
+    server_searches: int = 0
     #: 服务端报了合法的输入 / 输出计数。False = 缺 usage 或计数非法——loop 会按字符数保守估算记账
     reported: bool = True
     #: 内置 AI 网关回的本请求结算成本（人民币微元，`X-Tavotto-Charged`）；其它端点没有 = None（只在 `HttpModel` 里读出）
@@ -121,6 +135,9 @@ class ToolResult:
     summary: str = ""
     #: 上下文压缩时替换 content 的摘要；None = 不可压缩
     compact: str | None = None
+    #: 进「修复经过」转录（诊断包）的投影；None = 原样用 content。工具返回里有「只给本机模型、不进诊断包」的字段时，
+    #: 由 handler 给出剔除后的结构化投影（不在转录处做字符串替换）
+    transcript_content: str | None = None
     #: 这次调用改了文件
     mutated: bool = False
     #: Bounded visual evidence; only wire adapters consume it, never emit().
@@ -143,6 +160,8 @@ class Msg:
     results: list[ToolResult] = field(default_factory=list)
     # Interrupted reasoning is temporary handoff state, never a tool operation.
     recovery_state: bool = False
+    #: 随这条 user 消息一起发的图片（只有 `role == "user"` 用；默认空 = 与以前逐字相同）。图只在这一次请求里，不落盘
+    images: list[Image] = field(default_factory=list)
 
 
 def truncated_continuation(wire: str, turn: Turn) -> Turn | None:
@@ -153,6 +172,9 @@ def truncated_continuation(wire: str, turn: Turn) -> Turn | None:
     """
     native = turn.native
     if wire == "openai-responses" and isinstance(native, list):
+        if any(isinstance(i, dict) and i.get("type") == "web_search_call" for i in native):
+            # 截断轮里有服务端搜索条目：只留 reasoning 会缺它「后面跟着的那一项」，回放时可能被拒；不留（宁可重想一遍）
+            return None
         items = [
             item for item in native if isinstance(item, dict) and item.get("type") == "reasoning"
         ]
@@ -216,6 +238,8 @@ class Request:
     url: str
     headers: dict[str, str]
     body: dict
+    #: 2xx 响应体的读取器（`post_json(reader=…)`）；None = 整体读（三条原协议）。`siwc_wire` 用它边读边丢 SSE 增量帧
+    reader: Any = None
 
 
 class Wire(Protocol):
@@ -234,6 +258,9 @@ class Wire(Protocol):
         max_output_tokens: int,
         thinking: str = "none",
     ) -> Request: ...
+
+    # 支持服务端工具的 wire（anthropic / openai-responses）另有关键字参数 `server_tools: tuple[str, ...] = ()`（能力名，见
+    # `SERVER_TOOL_WEB_SEARCH`）；`HttpModel` 只在非空时才传它，所以别的 wire（chat / siwc）不需要认识它
 
     def parse(self, body: dict) -> Turn: ...
 
@@ -297,10 +324,13 @@ def _anthropic_usage(body: dict) -> Usage:
     u = body.get("usage") if isinstance(body.get("usage"), dict) else {}
     cache_read = _int(u.get("cache_read_input_tokens"))
     cache_write = _int(u.get("cache_creation_input_tokens"))
+    server = u.get("server_tool_use")
     return Usage(
         input_tokens=_int(u.get("input_tokens")) + cache_read + cache_write,
         output_tokens=_int(u.get("output_tokens")),
         cached_input_tokens=cache_read,
+        # 官方文档：`usage.server_tool_use.web_search_requests`（失败的搜索不计费，也不在这里）
+        server_searches=_int(server.get("web_search_requests")) if isinstance(server, dict) else 0,
         reported=_reported(u, "input_tokens", "output_tokens"),
     )
 
@@ -321,6 +351,30 @@ def _refused(detail: str, usage: Usage | None = None) -> RunnerFailure:
     return RunnerFailure("refused", detail, usage=usage)
 
 
+def _anthropic_server_tools(names: tuple[str, ...]) -> list[dict]:
+    out: list[dict] = []
+    for name in names:
+        if name != SERVER_TOOL_WEB_SEARCH:
+            raise ValueError(f"unknown server tool: {name}")
+        out.append(
+            {
+                "type": ANTHROPIC_WEB_SEARCH_TYPE,
+                "name": "web_search",
+                "max_uses": ANTHROPIC_WEB_SEARCH_MAX_USES,
+            }
+        )
+    return out
+
+
+def _responses_server_tools(names: tuple[str, ...]) -> list[dict]:
+    out: list[dict] = []
+    for name in names:
+        if name != SERVER_TOOL_WEB_SEARCH:
+            raise ValueError(f"unknown server tool: {name}")
+        out.append({"type": RESPONSES_WEB_SEARCH_TYPE})
+    return out
+
+
 # --------------------------------------------------------------------------- anthropic
 class AnthropicWire:
     """POST `{base}/v1/messages`。
@@ -335,6 +389,12 @@ class AnthropicWire:
     * 工具：`tools[{name, description, input_schema}]`；回复 `content[]` 里的 `tool_use{id, name, input}`；
       回填为下一条 user 消息里的 `tool_result{tool_use_id, content, is_error}` 块。
     * 回放 assistant 轮时原样带回 `content` 块（含 `thinking` 块及其 `signature`，有工具调用的思考轮要求如此）。
+    * **服务端工具**（`server_tools`，仅修复会话经用户同意后才传，ADR 0221 §十-2）：请求的 `tools` 末尾多一项
+      `{type: web_search_20250305, name: web_search, max_uses}`；回复里的 `server_tool_use` 与 `web_search_tool_result` 块不是
+      Tavotto 要执行的调用（`parse` 只认 `tool_use`），也**不能丢**——文档要求把 assistant 块（含 `encrypted_content`）原样带回，
+      少了会 400，所以它们随 `Turn.native` 整体回放；查询原文只在这些块里、不出内存。`stop_reason: pause_turn` = 服务端循环被暂停，
+      `Turn.stop == "pause"`，由 loop 原样回放后继续（不追加 user 消息）。用量见 `usage.server_tool_use.web_search_requests`。
+      2026-12-01 真服务冒烟通过（含原样回放），`pause_turn` 分支未在真服务上触发过。
     """
 
     name = "anthropic"
@@ -355,6 +415,7 @@ class AnthropicWire:
         effort,
         max_output_tokens,
         thinking="none",
+        server_tools=(),
     ) -> Request:
         tool_defs = [
             {"name": t.name, "description": t.description, "input_schema": t.schema} for t in tools
@@ -364,7 +425,23 @@ class AnthropicWire:
         msgs: list[dict] = []
         for m in history:
             if m.role == "user":
-                msgs.append({"role": "user", "content": [{"type": "text", "text": m.text}]})
+                msgs.append(
+                    {
+                        "role": "user",
+                        "content": [{"type": "text", "text": m.text}]
+                        + [
+                            {
+                                "type": "image",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": img.mime_type,
+                                    "data": img.data,
+                                },
+                            }
+                            for img in m.images
+                        ],
+                    }
+                )
             elif m.role == "assistant" and m.turn is not None:
                 msgs.append(
                     {"role": "assistant", "content": _replay_items(m.turn, "tool_use", "input")}
@@ -409,6 +486,9 @@ class AnthropicWire:
             "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             "messages": msgs,
         }
+        if server_tools:
+            # 服务端工具排在本地工具之后；缓存断点仍在最后一个本地工具上（上面已加），所以本地工具定义的缓存前缀不变
+            tool_defs = [*tool_defs, *_anthropic_server_tools(server_tools)]
         if tool_defs:
             body["tools"] = tool_defs
         if thinking == "adaptive":
@@ -452,6 +532,15 @@ class AnthropicWire:
                 turn.thinking_chars += len(blk["thinking"])
         turn.text = "".join(texts)
         turn.usage = _anthropic_usage(body)
+        if not turn.usage.server_searches:
+            # 回复里没有 `usage.server_tool_use`（个别网关不转发）：按服务端工具使用块数，只数次数不看内容
+            turn.usage.server_searches = sum(
+                1
+                for blk in content
+                if isinstance(blk, dict)
+                and blk.get("type") == "server_tool_use"
+                and blk.get("name") == "web_search"
+            )
         stop = body.get("stop_reason")
         if stop == "refusal":
             raise _refused("refusal", turn.usage)
@@ -461,6 +550,9 @@ class AnthropicWire:
             if stop == "max_tokens"
             else "tool_use"
             if turn.tool_calls
+            # 服务端工具的循环被暂停（文档「pause_turn」）：把这一轮原样发回就能接着跑，不是失败也不是完成
+            else "pause"
+            if stop == "pause_turn"
             else {"end_turn": "end", "stop_sequence": "end"}.get(stop, "other")
         )
         turn.stop_value = clean_stop(stop)
@@ -525,7 +617,20 @@ class OpenAIChatWire:
         msgs: list[dict] = [{"role": "system", "content": system}]
         for m in history:
             if m.role == "user":
-                msgs.append({"role": "user", "content": m.text})
+                msgs.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            [{"type": "text", "text": m.text}]
+                            + [
+                                {"type": "image_url", "image_url": {"url": img.url}}
+                                for img in m.images
+                            ]
+                            if m.images
+                            else m.text
+                        ),
+                    }
+                )
             elif m.role == "assistant" and m.turn is not None:
                 a: dict[str, Any] = {
                     "role": "assistant",
@@ -657,7 +762,11 @@ class OpenAIResponsesWire:
       真服务（DeepSeek 原生 Responses，2026-10）跑通过多轮回放，OpenAI 官方端点没测。
     * `include` / `max_output_tokens` 是非必需字段：中转常见不认，被明确点名拒绝时由 `loop.HttpModel` 的字段降级
       剥掉后重发一次（`include` 被剥时回放里的 `reasoning` 条目同时剥掉：没有 `encrypted_content` 的 reasoning 条目在
-      `store=false` 下会被拒）。`store: false` **绝不自动剥**：被点名拒绝时按「协议不对」处理（有 `--fallback` 才换到 chat，
+      `store=false` 下会被拒）。
+    * **服务端工具**（`server_tools`，仅修复会话经用户同意后才传，ADR 0221 §十-2）：`tools` 末尾多一项 `{type: web_search}`；
+      输出里的 `web_search_call` 条目（`action.query` 是模型自拟的查询原文）不是 Tavotto 要执行的调用，只数次数，条目随
+      `Turn.native` 在内存里按原样回放（文档把它列为输出条目；**`store=false` 下按内容回放它是否被接受，文档没写，没有真服务验证**）。
+      不请求 `include: web_search_call.action.sources`。`store: false` **绝不自动剥**：被点名拒绝时按「协议不对」处理（有 `--fallback` 才换到 chat，
       chat 没有 store 字段；没备选照常失败）。
     """
 
@@ -675,11 +784,25 @@ class OpenAIResponsesWire:
         effort,
         max_output_tokens,
         thinking="none",
+        server_tools=(),
     ) -> Request:
         items: list[Any] = []
         for m in history:
             if m.role == "user":
-                items.append({"role": "user", "content": m.text})
+                items.append(
+                    {
+                        "role": "user",
+                        "content": (
+                            [{"type": "input_text", "text": m.text}]
+                            + [
+                                {"type": "input_image", "image_url": img.url, "detail": "auto"}
+                                for img in m.images
+                            ]
+                            if m.images
+                            else m.text
+                        ),
+                    }
+                )
             elif m.role == "assistant" and m.turn is not None:
                 items += _replay_items(m.turn, "function_call", "arguments")
             elif m.role == "tool":
@@ -710,7 +833,7 @@ class OpenAIResponsesWire:
             "max_output_tokens": max_output_tokens,
             "store": False,
         }
-        if tools:
+        if tools or server_tools:
             body["tools"] = [
                 {
                     "type": "function",
@@ -720,6 +843,8 @@ class OpenAIResponsesWire:
                 }
                 for t in tools
             ]
+            if server_tools:
+                body["tools"] += _responses_server_tools(server_tools)
         if effort in RESPONSES_WIRE_EFFORTS:
             body["reasoning"] = {"effort": effort}
             body["include"] = ["reasoning.encrypted_content"]
@@ -753,6 +878,7 @@ class OpenAIResponsesWire:
             raise _bad("bad_response", usage)
         turn = Turn(native=out)
         texts: list[str] = []
+        searches = 0
         for it in out:
             if not isinstance(it, dict):
                 continue
@@ -775,6 +901,10 @@ class OpenAIResponsesWire:
                         args=_loads_args(it.get("arguments")),
                     )
                 )
+            elif kind == "web_search_call":
+                # 服务端工具的使用记录：不是 Tavotto 要执行的调用（没有 call_id / 没有 function_call_output 要回），
+                # 只数次数；条目（含 `action.query` 查询原文）随 `Turn.native` 在内存里回放，不出进程
+                searches += 1
             elif kind == "reasoning":
                 # Compatible endpoints may return plain reasoning in content;
                 # summaries alone used to report zero for a full truncated turn.
@@ -785,6 +915,7 @@ class OpenAIResponsesWire:
                     if isinstance(part, dict) and isinstance(part.get("text"), str)
                 )
         turn.text = "".join(texts)
+        usage.server_searches = searches
         turn.usage = usage
         # 截断优先于工具调用（同 AnthropicWire）
         turn.stop = "max_tokens" if truncated else ("tool_use" if turn.tool_calls else "end")
@@ -839,9 +970,13 @@ def post_json(
     *,
     timeout: float,
     max_bytes: int | None = None,
+    reader: Any = None,
 ) -> tuple[int, dict[str, str], bytes]:
     """发一次 POST。任何 HTTP 状态都回 `(status, 小写头, 体)`（3xx 不跟随）；传输层失败抛 `RunnerFailure`
-    （可重试的 network）。URL 与头不进异常文本。"""
+    （可重试的 network）。URL 与头不进异常文本。
+
+    `reader`（只对 2xx 生效）：`reader(resp) -> bytes` 代替整体读取，自己负责体积上限（SSE，见 `siwc_wire.compact_sse`）；
+    它抛的 `RunnerFailure` 原样上抛。"""
     max_bytes = MAX_RESPONSE_BYTES if max_bytes is None else max_bytes
     bad = check_base_url(url)
     if bad:
@@ -865,16 +1000,24 @@ def post_json(
                 path = u.path or "/"
                 conn.request("POST", path, body=payload, headers=hdrs)
                 resp = conn.getresponse()
-                data = resp.read(max_bytes + 1)
                 status, rh = resp.status, {k.lower(): v for k, v in resp.getheaders()}
+                data = (
+                    reader(resp)
+                    if reader is not None and 200 <= status < 300
+                    else resp.read(max_bytes + 1)
+                )
             finally:
                 conn.close()
         else:
             req = urllib.request.Request(url, data=payload, headers=hdrs, method="POST")
             try:
                 with _opener().open(req, timeout=timeout) as resp:
-                    data = resp.read(max_bytes + 1)
                     status = resp.status
+                    data = (
+                        reader(resp)
+                        if reader is not None and 200 <= status < 300
+                        else resp.read(max_bytes + 1)
+                    )
                     rh = {k.lower(): v for k, v in resp.headers.items()}
             except urllib.error.HTTPError as err:
                 try:

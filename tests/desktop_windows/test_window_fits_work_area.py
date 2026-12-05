@@ -7,49 +7,16 @@
 只验「按工作区夹取」这条逻辑：Lab / CI 的交互会话不是高 DPI，125% 缩放本身验不到（单位换算由
 `window_fit.rs` 的 cargo 用例覆盖）。若这台机器的屏幕本来就比 1280×860 大，用例仍成立，但前一条
 没有「撤修复必红」的力度——超大的保存状态那一条在任何屏幕上都有。
+
+窗口状态文件的换入 / 还原是 conftest 的 `window_state` 夹具（新手引导真窗口用例也要把窗口拖小）。
 """
 
 from __future__ import annotations
 
-import json
-import os
-import shutil
 import time
-from pathlib import Path
-
-import pytest
 
 #: GetWindowRect 含系统的不可见缩放边框：容差只放这一圈，不放整块
 SLACK = 16
-STATE_NAME = ".window-state.json"
-
-
-def _state_file() -> Path:
-    # Tauri 的 app_config_dir（identifier = com.tavotto.tavotto），window-state 插件存在这里
-    return Path(os.environ["APPDATA"]) / "com.tavotto.tavotto" / STATE_NAME
-
-
-@pytest.fixture
-def window_state():
-    """把壳的窗口状态文件换成这条用例要的内容，用完原样还回去（排在 desktop_app 之前 = 它停了之后才还）。"""
-    path = _state_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    backup = path.with_suffix(".json.bak-dwtest")
-    had = path.exists()
-    if had:
-        shutil.copy2(path, backup)
-        path.unlink()
-
-    def write(state: dict | None) -> None:
-        if state is None:
-            path.unlink(missing_ok=True)
-        else:
-            path.write_text(json.dumps({"main": state}), encoding="utf-8")
-
-    yield write
-    path.unlink(missing_ok=True)
-    if had:
-        shutil.move(backup, path)
 
 
 def _inside(rect, work) -> list[str]:

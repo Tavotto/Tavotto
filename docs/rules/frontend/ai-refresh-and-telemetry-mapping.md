@@ -28,7 +28,7 @@ order: 160
   作用域内发出的才算），其余 kind 逐种反证为不映射。遥测永远不反过来驱动界面。
 * **新遥测事件只捕获成功边界**：`document_saved` 在 `scheduleDiskWrite` 的三个结局；
   `recovery_action` 在恢复 / 保留主版本的动作里；`tutorial_step_completed` 只在
-  `completeStep(id, 'done')`（跳过不记）；`tutorial_started` 只在真的开始 / 重新开始。所有
+  新手引导点「继续」离开一站（`storyStationDone`）与收尾（`finishStory`，`done`）时记（跳过不记）；`tutorial_started` 只在真的开始 / 重新开始。所有
   字段先进后端 `EVENTS` 表（两侧对拍），前端不发表里没有的键。
 * **命令面板的 id 是稳定标识**（e2e 与资源都认它）：`refresh-project / readiness / tutorial-start /
   tutorial-resume / tutorial-reset / hints-reset / shortcut-help`（2026-10-07 增 `zoom-selection`，⇧2，需要选区）；

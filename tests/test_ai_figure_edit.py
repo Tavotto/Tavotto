@@ -1260,3 +1260,110 @@ def test_full_successful_check_clears_only_the_matching_dependency_evidence(env)
         c.reason_code == "missing_dependency"
         for c in ai_figure_edit.ADAPTER.verify("precommit", None, cand)
     )
+
+
+def _stages(events, sid):
+    return [
+        (d["stage"]["step"], d["stage"]["round"])
+        for n, d in events
+        if n == "ai.stage" and d["session"] == sid
+    ]
+
+
+def test_edit_stage_walks_read_edit_verify_and_a_correction_reopens_edit_with_round_two(env):
+    """改图助手的任务清单（用户 2026-11-26）：读脚本 → 改脚本（目标文件变了）→ 出图核对（进程退出）；
+    有界修正又起进程 = 回到「改脚本」、第 2 轮。只前进、每步只推一次；最后一步留在会话详情里（刷新后接回）。"""
+    env["codes"] = [SYNTAX, FIX]
+    events: list = []
+    sid, _ = _run(env, events=events)
+    sess = _wait(sid)
+    assert _stages(events, sid) == [
+        ("read", 1),
+        ("edit", 1),
+        ("verify", 1),
+        ("edit", 2),
+        ("verify", 2),
+    ]
+    assert sess["stage"] == {"step": "verify", "round": 2}
+    names = [n for n, _ in events]
+    assert names.index("ai.stage") < names.index("ai.done")
+
+
+def test_edit_stage_is_monotonic_and_never_raises(tmp_path):
+    """单元：比对目标文件判「改脚本」（每秒最多读一次）；退出 = 出图核对；读不到文件 / emit 抛都不出错。"""
+    target = tmp_path / "fig.py"
+    target.write_bytes(b"a")
+    sess: dict = {"id": "s"}
+    sent: list = []
+    st = ai_bridge._EditStage(sess, lambda n, d: sent.append(d["stage"]), target, b"a")
+    st.poll(now=0.0)
+    assert sess["stage"] == {"step": "read", "round": 1}
+    target.write_bytes(b"b")
+    st.poll(now=0.5)  # 一秒内不再读
+    assert sess["stage"]["step"] == "read"
+    st.poll(now=1.0)
+    assert sess["stage"] == {"step": "edit", "round": 1}
+    st.exited()
+    st.exited()
+    assert sess["stage"] == {"step": "verify", "round": 1}
+    st.correcting()
+    assert sess["stage"] == {"step": "edit", "round": 2}
+    assert sent == [
+        {"step": s, "round": r} for s, r in [("read", 1), ("edit", 1), ("verify", 1), ("edit", 2)]
+    ]
+
+    def boom(*_a):
+        raise RuntimeError("emit down")
+
+    gone = ai_bridge._EditStage({"id": "g"}, boom, tmp_path / "missing.py", b"x")
+    gone.poll(now=5.0)
+    gone.exited()
+    assert set(ai_bridge.EDIT_STEPS) == {"read", "edit", "verify"}
+
+
+def test_the_stage_event_is_a_kind_the_frontend_listens_for():
+    api_ts = Path(__file__).resolve().parents[1] / "web" / "src" / "lib" / "api.ts"
+    if not api_ts.is_file():
+        pytest.skip("没有 web/（wheel/sdist 里不含前端源码）")
+    source = api_ts.read_text(encoding="utf-8")
+    block = source[source.index("const EVENT_KINDS = [") :]
+    assert "'ai.stage'" in block[: block.index("] as const")]
+
+
+def test_plan_only_check_lets_changed_data_through_but_not_a_missing_figure(env):
+    """#2286 Codex P2：修改方案卡的脚本修改（plan_only）里，内置执行器的 check 不能再逼模型把数据改回去——
+    卡片会先问用户、服务端强制确认；不在 plan_only 时照旧不通过；图整张不再出两边都不通过。"""
+    root = env["figs"]
+    cand = ai_figure_edit.create_candidate("plan-data", root / "fig1.py", root, "fig1.py")
+    cand.target.write_text(SCRIPT.replace('"old"', '"seconds"'))
+    cand.extras["runner"] = object()
+    cand.extras["check_before"] = lambda: {"Fig1": _manifest("a" * 64)}
+
+    def changed(*_):
+        return {"status": "ok", "stems": ["Fig1"], "manifests": {"Fig1": _manifest("b" * 64)}}
+
+    ok, report = ai_figure_edit.agent_check(cand, changed)
+    assert not ok and "restore the data" in report
+    ok, report = ai_figure_edit.agent_check(cand, changed, data_change_allowed=True)
+    assert ok and "asked to confirm" in report
+
+    cand.extras["check_before"] = lambda: {"Fig1": _manifest("a" * 64), "Fig2": _manifest("c" * 64)}
+    cand.extras.pop("check_baseline", None)
+    ok, report = ai_figure_edit.agent_check(cand, changed, data_change_allowed=True)
+    assert not ok and "not produced any more" in report
+
+
+def test_fingerprint_ignores_atomic_tmp_of_excluded_files_only(tmp_path):
+    """后台刷新改写注册表的那一瞬，`tavotto_registry.json.<pid>.<n>.tmp` 被指纹扫到不算「项目被改动」
+    （注册表本身已排除，它的原子写临时文件同属排除）；别的文件的临时文件照常算。"""
+    root = tmp_path / "p"
+    root.mkdir()
+    (root / "fig.py").write_bytes(b"x")
+    own = ai_figure_edit._own_files("fig.py")
+    before = ai_figure_edit.project_fingerprint(root, exclude=own)
+    (root / "tavotto_registry.json.4242.7.tmp").write_bytes(b"{}")
+    after = ai_figure_edit.project_fingerprint(root, exclude=own)
+    assert ai_figure_edit.fingerprint_changes(before, after) == []
+    (root / "data.csv.4242.8.tmp").write_bytes(b"1")
+    after = ai_figure_edit.project_fingerprint(root, exclude=own)
+    assert ai_figure_edit.fingerprint_changes(before, after) == ["data.csv.4242.8.tmp"]

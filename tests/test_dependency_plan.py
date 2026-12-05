@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import depplan, depresolve, distmeta, importscan
+from tavotto.engine import depplan, depresolve, distmeta, importscan, scanbudget
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = ROOT / "tests" / "fixtures" / "foundation" / "dependency_declarations"
@@ -341,6 +341,81 @@ class TestPyprojectAndPep723:
     def test_no_pep723_block_is_genuinely_nothing(self, tmp_path):
         _write(tmp_path, "plot.py", "import os\n")
         assert depresolve.declared_intents(tmp_path, "plot.py") == []
+
+    def test_a_script_with_a_huge_embedded_literal_is_not_an_unreadable_declaration(
+        self, tmp_path, monkeypatch
+    ):
+        """TVD-AJB2：脚本里内嵌的大数据字面量不算进声明上限——没有块就是真的空，有块照读（块在大行之前 / 之后都一样）。"""
+        monkeypatch.setattr(depresolve, "MAX_DECL_BYTES", 256)
+        data = "P = '" + "x" * 4096 + "'\n"
+        block = '# /// script\n# dependencies = ["tabulate==0.9.0"]\n# ///\n'
+        (tmp_path / "plain.py").write_text("import json\n" + data, encoding="utf-8")
+        (tmp_path / "head.py").write_text(block + "import json\n" + data, encoding="utf-8")
+        (tmp_path / "tail.py").write_text("import json\n" + data + block, encoding="utf-8")
+        assert depresolve.declared_intents(tmp_path, "plain.py") == []
+        for script in ("head.py", "tail.py"):
+            intents = depresolve.declared_intents(tmp_path, script)
+            assert [(i.group, i.name) for i in intents] == [(f"pep723:{script}", "tabulate")]
+
+    def test_import_scan_still_refuses_an_oversized_script_without_reading_it(
+        self, tmp_path, monkeypatch
+    ):
+        """导入即扫描（no_follow）有自己的预算：超大脚本照旧在 fstat 就拒（unreadable，报告 partial），不流式整读。"""
+        monkeypatch.setattr(depresolve, "MAX_DECL_BYTES", 256)
+        (tmp_path / "plain.py").write_text("P = '" + "x" * 4096 + "'\n", encoding="utf-8")
+
+        def forbidden(*_a, **_k):
+            raise AssertionError("导入即扫描不该流式整读脚本")
+
+        monkeypatch.setattr(scanbudget, "read_regular_comment_lines", forbidden)
+        assert _kinds(depresolve.declared_intents(tmp_path, "plain.py", no_follow=True)) == [
+            (U, "unreadable", "", "plain.py")
+        ]
+
+    def test_script_comment_lines_or_whole_script_over_their_limits_stay_unreadable(
+        self, tmp_path, monkeypatch
+    ):
+        """上限的主语换了、没有取消：注释行本身超过 `MAX_DECL_BYTES`、或整份脚本超过扫描上限，仍是 unreadable（不是空）。"""
+        monkeypatch.setattr(depresolve, "MAX_DECL_BYTES", 256)
+        (tmp_path / "comments.py").write_text("# " + "x" * 300 + "\nimport os\n", encoding="utf-8")
+        (tmp_path / "huge.py").write_text("P = '" + "x" * 4096 + "'\n", encoding="utf-8")
+        assert _kinds(depresolve.declared_intents(tmp_path, "comments.py")) == [
+            (U, "unreadable", "", "comments.py")
+        ]
+        monkeypatch.setattr(depresolve, "MAX_SCRIPT_SCAN_BYTES", 1024)
+        assert _kinds(depresolve.declared_intents(tmp_path, "huge.py")) == [
+            (U, "unreadable", "", "huge.py")
+        ]
+
+    def test_comment_line_reader_keeps_comment_runs_exactly_as_the_full_text_does(self, tmp_path):
+        """只留注释行的读法与整读对 PEP 723 等价：连续的注释行原样、中间的代码折成一个空行（两段不会被接成一个块），
+        跨读块边界（1 MiB）的行不被切坏。"""
+        block = '# /// script\n# dependencies = ["six"]\n# ///\n'
+        chunk = 1024 * 1024
+        cases = {
+            # 被代码隔开的两半不是一个块；真正的块在后面
+            "split.py": '# /// script\nx = 1\n# dependencies = ["no"]\n# ///\ny = 2\n' + block,
+            # 块正好跨在读块边界上；前面是一行超过一个读块的字面量
+            "boundary.py": "P = '"
+            + "x" * (chunk - 20)
+            + "'\n"
+            + block
+            + "Q = '"
+            + "y" * chunk
+            + "'\n",
+            # 缩进的 `#` 不是行首注释；末行没有换行
+            "indent.py": "if True:\n    # /// script\n    pass\n" + block.rstrip("\n"),
+        }
+        for name, text in cases.items():
+            (tmp_path / name).write_bytes(text.encode("utf-8"))
+            kept = scanbudget.read_regular_comment_lines(
+                tmp_path, name, max_bytes=4096, max_scan_bytes=8 * chunk
+            )
+            assert len(kept) < 200, name
+            assert depresolve.pep723_intents(kept, source=name) == depresolve.pep723_intents(
+                text, source=name
+            ), name
+            assert [i.name for i in depresolve.pep723_intents(kept, source=name)] == ["six"], name
 
     def test_invalid_pyproject_is_unsupported_not_empty(self, tmp_path):
         _write(tmp_path, "pyproject.toml", "[project\ndependencies = [\n")

@@ -5,7 +5,7 @@
 
 * **只上传画面**：每个版本只有 `snapshot.png`（走现有导出管线、长边 ≤ 3000 px、≤ 8 MiB）、元素位置表（≤ 4000 项 / 256 KiB，
   画面比例坐标）与标题 / 给审阅者的话。脚本、数据、项目文件、路径、本机信息一律不传。**出图与元素表由 `app.py` 注册的渲染回调
-  给**（`set_renderer`）：父进程这里不碰 `manifest` / `figsession`（子进程模块）。
+  给**（`set_renderer`；插件的 MCP 进程改由 `start_share` / `start_update` 的 `renderer=` 随这一次分享传入，ADR 0205）：父进程这里不碰 `manifest` / `figsession`（子进程模块）。
 * **逐次授权**：上传只由 `start_share` / `start_update`（一次点击）引出；失败、取消后不自己重试。**没有记录时轮询一次网络都不发。**
 * **目的地由代码钉死**：`REVIEW_HOSTS = {review.tavotto.cn}`；`TAVOTTO_REVIEW_ENDPOINT` 设了就必须合规（或回环开发模式
   `TAVOTTO_DIAG_DEV_LOOPBACK=1`），不合规整个功能关闭、**不回退内置端点**；`TAVOTTO_NO_REVIEW_SHARE=1` 整个功能不出现、不联网。
@@ -40,6 +40,7 @@ from collections.abc import Callable
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
 
+from ..rendercore.geometry import clip_polyline
 from . import atomicio, config, diagsend, logsafe, reviewinbox
 
 LOG = logging.getLogger("tavotto.reviewshare")
@@ -278,54 +279,11 @@ _GEOM_DP = 4
 Rect = tuple[float, float, float, float]  # x0, y0, x1, y1
 
 
-def _clip_polyline(pts: list[tuple[float, float]], r: Rect) -> list[list[tuple[float, float]]]:
-    """折线裁进矩形 `r`（逐段 Liang–Barsky）：出框断开，返回框内的若干段。"""
-    runs: list[list[tuple[float, float]]] = []
-    cur: list[tuple[float, float]] = []
-    for a, b in zip(pts, pts[1:]):
-        dx, dy = b[0] - a[0], b[1] - a[1]
-        t0, t1 = 0.0, 1.0
-        ok = True
-        for p, q in ((-dx, a[0] - r[0]), (dx, r[2] - a[0]), (-dy, a[1] - r[1]), (dy, r[3] - a[1])):
-            if p == 0:
-                if q < 0:
-                    ok = False
-                    break
-                continue
-            t = q / p
-            if p < 0:
-                t0 = max(t0, t)
-            else:
-                t1 = min(t1, t)
-            if t0 > t1:
-                ok = False
-                break
-        if not ok:
-            if cur:
-                runs.append(cur)
-                cur = []
-            continue
-        s = (a[0] + dx * t0, a[1] + dy * t0)
-        e = (a[0] + dx * t1, a[1] + dy * t1)
-        if not cur or cur[-1] != s:
-            if cur:
-                runs.append(cur)
-            cur = [s]
-        if e != cur[-1]:
-            cur.append(e)
-        if t1 < 1.0:
-            runs.append(cur)
-            cur = []
-    if cur:
-        runs.append(cur)
-    return [run for run in runs if len(run) >= 2]
-
-
 def _clip_segment(
     a: tuple[float, float] | list[float], b: tuple[float, float] | list[float], r: Rect
 ) -> list[list[float]] | None:
     """线段 a→b 裁进矩形 `r`，保持方向；返回 5 位小数的 `[起, 终]`，整段在框外 None。"""
-    runs = _clip_polyline([(a[0], a[1]), (b[0], b[1])], r)
+    runs = clip_polyline([(a[0], a[1]), (b[0], b[1])], r)
     if not runs:
         return None
     s, e = runs[0][0], runs[0][-1]
@@ -390,9 +348,9 @@ def _visible_geometry(
         elif p["closed"]:
             # 未填充的闭合路径只画描边：多边形裁剪会在裁剪框边界上凭空造出 matplotlib 没画的边，
             # 所以带上收口那一段当折线裁，出框就断开成开放段
-            pieces = [(run, False) for run in _clip_polyline(pts + pts[:1], r)]
+            pieces = [(run, False) for run in clip_polyline(pts + pts[:1], r)]
         else:
-            pieces = [(run, False) for run in _clip_polyline(pts, r)]
+            pieces = [(run, False) for run in clip_polyline(pts, r)]
         for run, closed in pieces:
             paths.append(
                 {
@@ -757,20 +715,40 @@ def _signing_key():
             seed = p.read_bytes()
         except OSError:
             seed = b""
-        if len(seed) == 32:
+        if len(seed) == 32:  # 已存在：无锁读，签名路径不为它抢跨进程锁
             return SigningKey(seed)
-        key = SigningKey.generate()
         try:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                p.parent.chmod(0o700)
-            except OSError:
-                pass
-            atomicio.write_bytes(p, bytes(key), mode=0o600)
+            # 首次生成在跨进程锁里（ADR 0205 §四）：桌面与插件同时第一次用时只生成一把；锁里重读，已存在就用它、不覆盖
+            with reviewinbox.file_lock():
+                try:
+                    seed = p.read_bytes()
+                except OSError:
+                    seed = b""
+                if len(seed) == 32:
+                    return SigningKey(seed)
+                key = SigningKey.generate()
+                p.parent.mkdir(parents=True, exist_ok=True)
+                try:
+                    p.parent.chmod(0o700)
+                except OSError:
+                    pass
+                atomicio.write_bytes(p, bytes(key), mode=0o600)
+                return key
         except OSError:
             LOG.warning("外部审阅: 设备密钥写入失败")
             raise _Failure("client_error") from None
-        return key
+
+
+def _review_pass(review_pub: str) -> str | None:
+    """Pro 的外部审阅加量凭证（ADR 0187 修订 2026-12-03）：只在新建链接 / 新版本 / 查额度这三处带。
+    拿不到（免费、没联网、授权关着）= None，照免费额度走。延后导入：授权模块不在审阅的导入链上。"""
+    try:
+        from . import license as _license
+
+        return _license.review_pass(review_pub)
+    except Exception:  # noqa: BLE001 — 加量是锦上添花，任何意外都不许挡住分享
+        LOG.debug("review pass unavailable", exc_info=True)
+        return None
 
 
 def sign_headers(method: str, path: str, body: bytes, ts: int) -> dict[str, str]:
@@ -845,6 +823,7 @@ def _call(
     bearer: str = "",
     timeout: float = API_TIMEOUT_S,
     limit: int = API_MAX_BYTES,
+    pro: bool = False,
 ) -> diagsend._Response:
     """一次签名请求。`path` 含 query；请求体字节与路径各构造一次，签的就是发的。"""
     body = (
@@ -857,7 +836,12 @@ def _call(
         headers["Content-Type"] = "application/json"
     if bearer:
         headers["Authorization"] = f"Bearer {bearer}"
-    headers.update(sign_headers(method, path, body, int(_time())))
+    signed = sign_headers(method, path, body, int(_time()))
+    headers.update(signed)
+    if pro:
+        p = _review_pass(signed["X-Tavotto-Device"])
+        if p:
+            headers["X-Tavotto-Review-Pass"] = p
     req = urllib.request.Request(  # noqa: S310 — 地址由 Target 钉死为白名单主机的 https
         target.base + path,
         data=body if payload is not None else None,
@@ -905,7 +889,7 @@ def quota(share_id: str = "") -> dict:
             return none
         path += "?share_id=" + urllib.parse.quote(share_id, safe="")
     try:
-        resp = _call(target, "GET", path, None)
+        resp = _call(target, "GET", path, None, pro=True)
         if resp.status != 200:
             raise _error_of(resp)
         got = _quota_part(_json(resp))
@@ -1024,7 +1008,7 @@ def _size_mm(res: Rendered) -> list[float] | None:
 
 def _render(spec: "_Spec") -> _Artifact:
     """出图：长边 ≤ 3000 px 且 ≤ 8 MiB，超了降分辨率重出；元素表超限按面积从小到大丢。"""
-    fn = _RENDERER
+    fn = spec.renderer or _RENDERER  # 随这一次分享走的回调优先（ADR 0205 §三）；没有才用桌面注册的
     if fn is None:
         raise _Failure("render_failed")
     edge = LONG_EDGE_PX
@@ -1090,6 +1074,8 @@ class _Spec:
     scope: Callable[[], AbstractContextManager] = field(
         default=nullcontext, repr=False, compare=False
     )
+    #: 只管这一次分享的出图回调（ADR 0205：MCP 进程里的会话出图）；None = 用模块级 `set_renderer` 注册的（桌面）
+    renderer: Callable | None = field(default=None, repr=False, compare=False)
 
     def fingerprint(self) -> str:
         blob = json.dumps(
@@ -1182,7 +1168,11 @@ def _clean_render(raw: object) -> dict:
 
 
 def start_share(
-    body: object, *, scope: Callable[[], AbstractContextManager] = nullcontext, project: str = ""
+    body: object,
+    *,
+    scope: Callable[[], AbstractContextManager] = nullcontext,
+    project: str = "",
+    renderer: Callable | None = None,
 ) -> dict:
     """**用户点了「生成链接」**：render → init → 直传 → complete。已在进行中 → 409。`scope`：后台线程里包住出图的上下文
     （`app.bound_project(ctx)`——线程里没有 request context，不绑定会落到默认项目）。"""
@@ -1198,6 +1188,7 @@ def start_share(
         _clean_render(body.get("render")),
         project=project,
         scope=scope,
+        renderer=renderer,
     )
     return _begin(spec)
 
@@ -1226,7 +1217,11 @@ def changed(share_id: object, render: object, *, project: str = "") -> dict:
 
 
 def start_update(
-    body: object, *, scope: Callable[[], AbstractContextManager] = nullcontext, project: str = ""
+    body: object,
+    *,
+    scope: Callable[[], AbstractContextManager] = nullcontext,
+    project: str = "",
+    renderer: Callable | None = None,
 ) -> dict:
     """**用户点了「更新到同一链接」**：版本 +1。"""
     if not isinstance(body, dict):
@@ -1259,6 +1254,7 @@ def start_update(
         share_id=rec["share_id"],
         project=project,
         scope=scope,
+        renderer=renderer,
     )
     return _begin(spec)
 
@@ -1571,7 +1567,7 @@ def _init_share(target: diagsend.Target, spec: _Spec, client_id: str, art: _Arti
     }
     if art.size_mm:
         payload["size_mm"] = art.size_mm
-    resp = _call(target, "POST", "/v1/shares", payload)
+    resp = _call(target, "POST", "/v1/shares", payload, pro=True)
     if resp.status not in (200, 201):
         raise _error_of(resp)
     obj = _json(resp)
@@ -1629,7 +1625,9 @@ def _init_version(
         payload["size_mm"] = art.size_mm
     if spec.note:
         payload["note"] = spec.note
-    resp = _call(target, "POST", f"/v1/shares/{spec.share_id}/versions", payload, bearer=token)
+    resp = _call(
+        target, "POST", f"/v1/shares/{spec.share_id}/versions", payload, bearer=token, pro=True
+    )
     if resp.status not in (200, 201):
         raise _error_of(resp)
     obj = _json(resp)

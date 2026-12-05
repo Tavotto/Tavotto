@@ -204,3 +204,107 @@ def test_the_audit_keeps_only_codes(box, tmp_path):
         "changes": [],
     }
     assert "SECRET_X" not in json.dumps(rows)
+
+
+def test_a_change_that_resets_the_report_does_not_blank_the_failure_before(box):
+    """设好参数后报告被重置成「还没跑」：第一次试运行之前的形状退到会话开始时的（评测 11-23 发现记成了空）。"""
+    ctx = _app_ctx(
+        box,
+        [{"code": "", "report": {"phase": "completed"}, "verification": None}],
+        before={"phase": "awaiting_run"},  # 改动之后的样子：读不出形状
+    )
+    ctx.first_shape = "script_needs_arguments"
+    ctx.changes_since_try = ["set_run_arguments"]
+    r = call(ctx, "try_run", {"env": "e"})
+    assert "1. after set_run_arguments: script_needs_arguments -> ok" in r.content
+    assert ctx.attempts[0]["before"] == "script_needs_arguments"
+
+
+def test_the_first_message_records_the_starting_shape(box):
+    from tavotto.engine import fixsession
+
+    ctx = make_ctx(box, report=lambda: _failing("script_needs_arguments"))
+    fixsession._first_message(ctx, "fig.py")
+    assert ctx.first_shape == "script_needs_arguments"
+
+
+# ---------------------------------------------------------------- 刚装的包导入失败 → 试更旧的版本（pin_older）
+_DLL_TRACE = (
+    "Traceback (most recent call last):\n"
+    '  File "fig.py", line 1, in <module>\n    import shapely\n'
+    '  File "/venv/lib/python3.12/site-packages/shapely/__init__.py", line 3, in <module>\n'
+    "    from shapely.lib import x\nImportError: DLL load failed while importing lib"
+)
+
+
+def _fake_python(monkeypatch, *, stderr: str, version: str = "2.0.1"):
+    """`try_import` / 查版本都走 trial.run_python：替成按 argv 区分的假进程。"""
+    from tavotto.engine.fixtools import trial
+
+    def fake(_python, *, code, argv=(), **_kw):
+        if "metadata" in code:
+            return {"status": "ok", "returncode": 0, "stdout": f"version={version}\n", "stderr": ""}
+        return {"status": "ok", "returncode": 1, "stdout": "", "stderr": stderr}
+
+    monkeypatch.setattr(trial, "run_python", fake)
+
+
+def test_import_failure_of_a_just_installed_package_says_try_an_older_release(box, monkeypatch):
+    _fake_python(monkeypatch, stderr=_DLL_TRACE)
+    ctx = make_ctx(box, environments={"e": sys.executable})
+    ctx.installed_here = {"e": {"shapely"}}
+    text = call(ctx, "try_import", {"env": "e", "module": "shapely"}).content
+    assert "hint: The newly installed shapely fails to import" in text
+    assert "check_package_availability" in text and "`shapely<2.0.1`" in text
+    assert "source" not in text.split("hint:")[1].lower()
+
+
+def test_pin_older_hint_names_the_module_through_the_curated_map(box, monkeypatch):
+    _fake_python(monkeypatch, stderr="ImportError: DLL load failed while importing _cv")
+    ctx = make_ctx(box, environments={"e": sys.executable})
+    ctx.installed_here = {"e": {"opencv-python"}}  # import 名 cv2 ≠ 发行包名
+    assert "`opencv-python<2.0.1`" in call(ctx, "try_import", {"env": "e", "module": "cv2"}).content
+
+
+def test_missing_module_gets_no_pin_older_hint(box, monkeypatch):
+    _fake_python(monkeypatch, stderr="ModuleNotFoundError: No module named 'shapely'")
+    ctx = make_ctx(box, environments={"e": sys.executable})
+    ctx.installed_here = {"e": {"shapely"}}
+    assert "hint:" not in call(ctx, "try_import", {"env": "e", "module": "shapely"}).content
+
+
+def test_import_failure_of_a_package_not_installed_here_gets_no_pin_older_hint(box, monkeypatch):
+    _fake_python(monkeypatch, stderr=_DLL_TRACE)
+    ctx = make_ctx(box, environments={"e": sys.executable})
+    assert "hint:" not in call(ctx, "try_import", {"env": "e", "module": "shapely"}).content
+    ctx.installed_here = {"e": {"numpy"}}  # 装过别的包
+    assert "hint:" not in call(ctx, "try_import", {"env": "e", "module": "shapely"}).content
+    ctx.installed_here = {"other-env": {"shapely"}}  # 装在另一个环境
+    assert "hint:" not in call(ctx, "try_import", {"env": "e", "module": "shapely"}).content
+
+
+def test_application_run_failing_inside_a_just_installed_package_gets_the_hint(box, monkeypatch):
+    _fake_python(monkeypatch, stderr="", version="3.1")
+    bad = _failing("script_error", _DLL_TRACE)
+    ctx = _app_ctx(box, [{"code": "application_run_failed", "report": bad}], before=bad)
+    ctx.installed_here = {"e": {"shapely"}}
+    text = call(ctx, "try_run", {"env": "e"}).content
+    assert "The newly installed shapely fails to import" in text and "`shapely<3.1`" in text
+
+
+def test_unknown_version_still_gives_a_usable_bound(box, monkeypatch):
+    from tavotto.engine.fixtools import trial
+
+    monkeypatch.setattr(trial, "run_python", lambda *a, **k: {"status": "timeout"})
+    ctx = make_ctx(box, environments={"e": sys.executable})
+    ctx.installed_here = {"e": {"shapely"}}
+    assert "`shapely<X`" in trial.pin_older_note(ctx, {"env": "e"}, sys.executable, _DLL_TRACE)[1]
+
+
+def test_rollback_forgets_what_was_installed(box):
+    from tavotto.engine.fixtools import snapshots  # noqa: F401
+
+    ctx = make_ctx(box)
+    ctx.installed_here = {"e": {"shapely"}}
+    call(ctx, "rollback", {"snapshot": "nope"})  # 找不到快照：不动
+    assert ctx.installed_here == {"e": {"shapely"}}

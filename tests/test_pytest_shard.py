@@ -308,6 +308,30 @@ def test_weights_from_junit_sums_time_per_file_and_maps_classnames(tmp_path):
     }
 
 
+def test_weights_from_junit_maps_a_collection_level_entry_by_its_name(tmp_path):
+    # 3.10 上 tests/test_mcp_registry.py 整模块 importorskip（没有 tomllib），pytest 在 junit 里
+    # 记 `<testcase classname="" name="tests.test_mcp_registry">`：classname 空、模块在 name 里。
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "tests" / "test_skipped_module.py").write_text("", encoding="utf-8")
+    xml = tmp_path / "junit.xml"
+    xml.write_text(
+        '<testsuites><testsuite><testcase classname="" name="tests.test_skipped_module" time="0.000">'
+        '<skipped message="collection skipped"/></testcase></testsuite></testsuites>',
+        encoding="utf-8",
+    )
+    assert shard.weights_from_junit([xml], tmp_path) == {"tests/test_skipped_module.py": 0.0}
+
+
+def test_weights_from_junit_refuses_an_empty_classname_whose_name_maps_to_no_file(tmp_path):
+    xml = tmp_path / "junit.xml"
+    xml.write_text(
+        '<testsuites><testsuite><testcase classname="" name="tests.test_gone" time="0"/></testsuite></testsuites>',
+        encoding="utf-8",
+    )
+    with pytest.raises(shard.ShardError, match="对不回"):
+        shard.weights_from_junit([xml], tmp_path)
+
+
 def test_weights_from_junit_refuses_a_classname_that_maps_to_no_file(tmp_path):
     xml = tmp_path / "junit.xml"
     xml.write_text(
@@ -522,3 +546,99 @@ def test_the_manifest_path_may_already_exist_when_written_with_equals(tmp_path):
     trap = _pytest("--shard", "1/1", "--shard-manifest", str(manifest), *narrow)
     assert trap.returncode == pytest.ExitCode.USAGE_ERROR, trap.stdout + trap.stderr
     assert "unrecognized arguments" in trap.stderr
+
+
+# ---------------------------------------------------------------- 按组拆的不变式文件（#2498）
+
+_INV = "tests/test_invariants_engine.py"
+
+
+def test_split_units_name_exactly_the_invariant_groups():
+    """份额表的组名 == INVARIANT_GROUPS 的组名：少一组，那组的用例会落到没有权重的单位上；
+    多一组，权重被摊给一个永远空着的单位。"""
+    from support.invariant_figures import INVARIANT_GROUPS
+
+    assert set(shard.SPLIT_UNITS) == {_INV}
+    assert set(shard.SPLIT_UNITS[_INV]) == set(INVARIANT_GROUPS)
+    assert all(v > 0 for v in shard.SPLIT_UNITS[_INV].values())
+
+
+def test_every_invariant_stem_maps_to_its_own_group_and_rest_goes_to_c():
+    from support.invariant_figures import INVARIANT_GROUPS
+
+    for group, stems in INVARIANT_GROUPS.items():
+        for stem in stems:
+            assert shard.invariant_group_of(stem, rest=False) == group
+    assert shard.invariant_group_of(None, rest=True) == "c"
+    # rest 标记优先于 stem（与 CI invariants 一步 `-m "not invariant_rest"` 的 a / b 组一致）
+    assert shard.invariant_group_of("InvMix", rest=True) == "c"
+
+
+@pytest.mark.parametrize("stem", [None, "NoSuchFigure"])
+def test_an_invariant_case_without_a_known_group_is_an_error_not_a_guess(stem):
+    with pytest.raises(shard.ShardError):
+        shard.invariant_group_of(stem, rest=False)
+
+
+def test_unit_weights_spread_the_split_file_by_share_and_keep_the_total():
+    weights = {**W, _INV: 1400.0}
+    units = shard.unit_weights(weights)
+    assert _INV not in units
+    split = {k: v for k, v in units.items() if k.startswith(f"{_INV}::")}
+    assert set(split) == {shard.unit_key(_INV, g) for g in shard.SPLIT_UNITS[_INV]}
+    assert sum(split.values()) == pytest.approx(1400.0)
+    assert sum(units.values()) == pytest.approx(sum(weights.values()))
+    # 其余文件原样
+    assert {k: v for k, v in units.items() if k in W} == W
+
+
+def test_unit_weights_leave_a_table_without_the_split_file_unchanged():
+    assert shard.unit_weights(W) == W
+
+
+def test_the_invariant_groups_land_on_different_shards():
+    """主语是「这个文件不再整块压在一片上」：三组各自进了不同的片。"""
+    weights = {**W, _INV: 1400.0}
+    units = shard.unit_weights(weights)
+    items = _items({f: 2 for f in W})
+    for g in shard.SPLIT_UNITS[_INV]:
+        key = shard.unit_key(_INV, g)
+        items[key] = [f"{_INV}::test_x[{g}-{i}]" for i in range(3)]
+    p = shard.plan(items, units, 1, 3, default=shard.default_weight(weights))
+    homes = {
+        g: next(i for i, s in enumerate(p.files) if shard.unit_key(_INV, g) in s)
+        for g in shard.SPLIT_UNITS[_INV]
+    }
+    assert len(set(homes.values())) == 3, homes
+    shard.verify(p, _all(items))
+
+
+def test_an_explicit_default_weight_wins_over_the_table_percentile():
+    items = _items({"tests/test_new.py": 1, **{f: 1 for f in W}})
+    p = shard.plan(items, W, 1, 1, default=42.0)
+    assert p.default_weight == 42.0
+    assert p.unknown_files == ("tests/test_new.py",)
+
+
+def test_sharding_the_invariant_file_partitions_it_by_figure_group(tmp_path):
+    """真子进程：只收这一个文件、切 3 片。并集 == 全集、两两不交、每片非空，且每片的单位都是这个文件的组
+    （按组隔开由 test_every_invariant_stem_maps_to_its_own_group_and_rest_goes_to_c 钉）。"""
+    full = _pytest("--collect-only", _INV)
+    assert full.returncode == 0, full.stdout + full.stderr
+    full_ids = {ln for ln in full.stdout.splitlines() if "::" in ln}
+    assert len(full_ids) > 50
+    parts: list[set[str]] = []
+    for k in (1, 2, 3):
+        out = _pytest(
+            f"--shard={k}/3",
+            f"--shard-manifest={tmp_path / f'm{k}.json'}",
+            "--collect-only",
+            _INV,
+        )
+        assert out.returncode == 0, out.stdout + out.stderr
+        parts.append({ln for ln in out.stdout.splitlines() if "::" in ln})
+        m = json.loads((tmp_path / f"m{k}.json").read_text(encoding="utf-8"))
+        assert m["selected_files"] and all(f.startswith(f"{_INV}::") for f in m["selected_files"])
+    assert set().union(*parts) == full_ids
+    assert all(not (a & b) for i, a in enumerate(parts) for b in parts[i + 1 :])
+    assert all(parts)
