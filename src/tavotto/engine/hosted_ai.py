@@ -47,8 +47,9 @@ ENV_ENDPOINT = "TAVOTTO_HOSTED_AI_ENDPOINT"
 HOSTED_HOSTS: frozenset[str] = frozenset({"ai.tavotto.cn"})
 PRODUCTION_ENDPOINT = "https://ai.tavotto.cn"
 #: 网关是否已在正式模式部署并验通（ADR 0200 §十一）。False 时只有显式设了 `TAVOTTO_HOSTED_AI_ENDPOINT`（开发 / 验收）才可用，
-#: 正式安装里「Tavotto Agent」连接不出现、零网络。改成 True 要另开 PR、维护者本人点头。
-PRODUCTION_LIVE = False
+#: 正式安装里「Tavotto Agent」连接不出现、零网络。2026-12-05 维护者当面同意随 1.0 打开；仍要有效的 `hosted-ai` 授权才会出现，
+#: 逃生口 `TAVOTTO_NO_HOSTED_AI=1` 不变。
+PRODUCTION_LIVE = True
 
 FEATURE = "hosted-ai"
 #: 虚拟连接的 provider id（保留：`ai_providers._clean` 不许用户的连接占它）与网关认的固定型号名
