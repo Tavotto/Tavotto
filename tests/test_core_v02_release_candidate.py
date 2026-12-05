@@ -514,7 +514,17 @@ def _assert_structured_pdf_export(app, doc):
             "size_pt": 8,
         }
     )
-    plain = _export_files(app, request)["pdf"]
+    # 画布 PDF 的四项附加缺省全开（ADR 0226 修订）；这份「普通」基线要显式关掉，才是没有书签 / 图层 / 附件的对照
+    plain = _export_files(
+        app,
+        {
+            **request,
+            "pdf_panel_bookmarks": False,
+            "pdf_panel_layers": False,
+            "pdf_annotation_layer": False,
+            "pdf_text_attachment": False,
+        },
+    )["pdf"]
     group_id = "mixed-figures"
     for panel, name in ((mpl, "matplotlib-panel"), (r, "ggplot2-panel")):
         panel["name"] = name
