@@ -45,7 +45,7 @@
 
 ### 五、隐私
 
-`docs/privacy.md`「External review links › Where it is stored」改为按界面语言写明两处存放地（措辞维护者过目后才合入）。上传内容、保留期、停止即删、逃生口 `TAVOTTO_NO_REVIEW_SHARE=1` 全部不变；`global` 线路的数据存放在 Cloudflare（美国公司，数据可能存放在用户所在国家 / 地区以外）。
+`docs/privacy.md`「External review links › Where it is stored」改为按界面语言写明两处存放地——**随打开 `GLOBAL_LIVE` 的那个 PR 一起合入**（开关关着时海外线路不存在，提前写会误导；措辞维护者过目后才合入）。上传内容、保留期、停止即删、逃生口 `TAVOTTO_NO_REVIEW_SHARE=1` 全部不变；`global` 线路的数据存放在 Cloudflare（美国公司，数据可能存放在用户所在国家 / 地区以外）。
 
 ## 实施顺序
 
@@ -53,7 +53,7 @@
 2. 本 ADR + §1.8 豁免登记 + 隐私措辞（维护者过目）+ 待发说明。
 3. 引擎与前端：`line` 字段与按线路钉主机，`GLOBAL_LIVE = False`。
 4. infra：Cloudflare 适配器与 Worker（只合代码）→ 非正式主机名上的 staging 演练 → 生产（开 R2、建 Durable Object、绑 `review.tavotto.com`），每一步当面批准、先报合并大队长。
-5. 真引擎端到端验通后，单独 PR 把 `GLOBAL_LIVE` 改 `True`。**1.0 发版时开关若还没打开，1.0 的英文界面照旧发到 `.cn`（网页已是英文）。**
+5. 真引擎端到端验通后，单独 PR 把 `GLOBAL_LIVE` 改 `True`，同一 PR 更新隐私说明与待发说明（海外存放）。**1.0 发版时开关若还没打开，1.0 的英文界面照旧发到 `.cn`（网页已是英文）。**
 
 ## 后果
 

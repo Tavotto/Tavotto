@@ -699,21 +699,14 @@ sends nothing.
   that picture directly, without the link. When you stop sharing or the link
   expires, the pictures are deleted at once; an address someone already opened
   may keep working for up to about 10 minutes.
-* **Where it is stored.** This depends on the language of the Tavotto interface
-  when you create the link. With the Chinese interface, the link is stored on a
-  service operated by the Tavotto maintainers on Tencent Cloud CloudBase (mainland
-  China), reached at `review.tavotto.cn`. With any other interface language, it is
-  stored on a service operated by the Tavotto maintainers on Cloudflare (Cloudflare,
-  Inc. is a US company; the data may be kept in data centres outside your country
-  or region), reached at `review.tavotto.com`. A link always stays on the service
-  where it was created: updates, comments and *Stop sharing* go to that service
-  even if you change the interface language later. No other host is contacted for
-  this feature (with Pro, see *Pro daily limit* below).
+* **Where it is stored.** A service operated by the Tavotto maintainers on
+  Tencent Cloud CloudBase (mainland China), reached at `review.tavotto.cn`. No
+  other host is contacted for this feature (with Pro, see *Pro daily limit* below).
 * **How long it is kept.** 30 days after the last update. *Stop sharing* deletes
   the pictures, comments and verdicts at once; expired links are deleted the same
   way.
 * **Daily limit.** To count the free daily limit (1 new link per device per
-  day on each of the two services; updating an existing link is not limited) the app creates a random device key on first
+  day; updating an existing link is not limited) the app creates a random device key on first
   use and signs its requests with it. The key identifies this installation only,
   is not linked to usage statistics and is not used for anything else.
 * **Pro daily limit.** With Pro activated (and within its online-services period),
