@@ -1115,3 +1115,20 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 * 横向的整数 / 日期类别、箱线 / 柱 / 多组并排的横向画法。
 
 看护 `tests/test_ai_data_ranking_dots.py`（边界 30 / 31 / 97 / 200 / 201；默认 20、改选到 30、超过 30 被拒；排序方向与并列；编号放过 / 拦下；长名字不裁切、行距、图高上限；指纹；端到端 verified）、`web/src/components/datastudio/rankDotsPanel.test.tsx`；反证见文件末尾三条 `test_counter_proof_*`。`recommend_cases.json`（41 条）与 `roles_cases.json`（22 条）一个字没改，逐条不变（里面最大的名字表 20 行，与新路径零交集）。
+
+## 修订（2026-12-05）：右栏「横轴」下拉里列出文字列，用户可手动选作类别横轴（`ai_data_recipe.text_x_options`；维护者 2026-12-05：「要」）
+
+**起因**：文字列当类别横轴（2026-12-04 的 `x_text_pick`）与横向排序点图（2026-12-05）只有 AI 建议了文字横轴时才走得到；没有连接 AI 的用户在「横轴」下拉里只看到数值列与日期列，点不出来，「所选横轴的取值形似编号……」「所选横轴的取值超过 N 个……」这些话永远见不到，也没法说「就用这一列名字当横轴」。
+
+**做了什么（只补选项与显示，不新增判据、不新增文案）**：
+* `text_x_options(s)`：`x_text_pick` 认的列（表里的列、不是日期、不是数值样的），表里的列顺序，**数值 / 日期列在前、文字列在后**（原有选项的内容与顺序不变）。**唯一排除的一类**：整列没有任何文字格（全空 / 全 NaN）——没有名字可当横轴。其余一律列出，不按取值个数、像不像编号、是不是「单位」列、是不是长句备注列再筛：点了之后能不能画、画不出时说什么，全部沿用 `_resolve_roles_raw` / `default_candidates` 既有的判据与原因码，不在下拉里另立一套（宁可列出、选了如实说画不出，也不悄悄藏起来）。生成处两个：`_resolve_roles_raw` 的 `options["x"]` 与 `_stack_roles`（「把列当分组」状态下点文字列时由 `_stack_roles` 让位给 `_resolve_roles_raw`，从前的闸门）。
+* **已汇总的分组表**（`group, mean, sd`）：不列文字列。它的类别轴就是右栏「分组」那一行显示的那一列，不在「横轴」里重复一遍；行为与改前逐字相同（右栏不出现「横轴」一行）。
+* **下拉显示所选**：响应的 `roles.x` 在点名了文字横轴时报那一列（改前恒为 `null`，下拉会显示「不要横轴」，与「所选横轴……」那句话自相矛盾）。两处 `nothing` 返回（`x_not_categorical`、`x_serial_like` / `rank_too_many_labels`）从前显式写 `{**role_info, "x": None}`，现在原样带 `role_info`。`diffSuggestion` 拿 `roles.x` 与建议比对，所选与建议是同一列时二者一致。前端代码一个字没改：下拉本来就渲染 `roles.options.x`、值取 `roles.x`。
+* **选了之后的结果**（实测，合成表，`lazy` 无 AI）：≤ 30 个名字 → 竖向排序图 / 比较类图；31–200 个每名一行 → 横向排序点图；形似编号（补零与否）→ `x_serial_like`；> 200 → `rank_too_many_labels`（`params.max = 200`）；每名多行的长表（> 30 个名字）、整列同值、文字占多数的混合列、名字像编号的重复列（`sample`）→ `x_not_categorical`（`sample` 另有 `x_not_usable` 的 `id_like` 说明）。没有哪一种缺现成的话。
+* **改回去 / 清理**：选回数值列或「不要横轴」就是 `answers.x` 换成列名 / `none`，请求里没有残留；横向排序模式下换横轴清 `answers.group_keep` 是上一条修订已有的 `setRole` 规则，没有改。AI 建议了文字横轴时，用户手动改选优先（`merge_suggested` 的既有口径：显式给的键不被建议覆盖）。
+
+**没动**：`recommend_cases.json` / `roles_cases.json`（逐条不变）、`_summarised_shape`、`_one_row_per_cell`、误差列校验、`paired_error`、任何稳定原因码与遥测白名单、`ai_data_roles` 的角色判定（`_valid_pick` 对 `x` 本来就只收数值 / 日期列，下拉多列出的文字列进不了模型的有序横轴）。
+
+**可见变化（如实）**：凡是有文字列的表，右栏「横轴」一行现在都会出现（改前只有存在数值 / 日期横轴候选时才出现），例如普通的 `组别, 数值` 表里它的下拉是「不要横轴 / 组别」；已汇总的分组表除外（见上）。
+
+看护 `tests/test_ai_data_text_x_pick.py`（列出的顺序与排除、各种结果、没点名时除末尾多出的文字列外与从前逐项相同、已汇总表不出现、x 与 group 同一列两个方向、`group_keep` 在时换横轴、AI 建议后手动改回）、`web/src/components/datastudio/textXPick.test.tsx`；反证：`text_x_options` 打成空，列出 / 显示所选的用例变红。`test_ai_data_text_x.py` / `test_ai_data_text_x_stack.py` / `test_ai_data_ranking_dots.py` 里四处 `roles.x is None` 的断言改成所选的那一列（`groupUnselected.test.tsx` 同理）——这是本条唯一改动的既有断言。
