@@ -347,3 +347,88 @@ describe('标注菜单：一张形状列表 + 预设；钢笔单独一格', () =
     expect(trigger().getAttribute('data-tool')).toBe('pen')
   })
 })
+
+/**
+ * 按工具条实际放不放得下收成图标（2026-12-05，#2411：高级版「一键排版」出现后，1024 宽 + 属性栏覆盖层
+ * 下带字放不下，右端几颗钻到属性栏底下）。jsdom 不排版：scrollWidth / clientWidth 打桩，ResizeObserver
+ * 换成能手动触发的假实现。撤掉修法（只按窗口 < 900 收）这几条就红。
+ */
+describe('浮动工具条：放不下时收成图标', () => {
+  const size = { barScroll: 400, barClient: 400, hostClient: 800 }
+  let observers: Array<() => void> = []
+  const props: Array<[object, string, PropertyDescriptor | undefined]> = []
+  const stub = (obj: object, key: string, get: (this: HTMLElement) => number) => {
+    props.push([obj, key, Object.getOwnPropertyDescriptor(obj, key)])
+    Object.defineProperty(obj, key, { configurable: true, get })
+  }
+  const fire = async () => {
+    await act(async () => observers.forEach((cb) => cb()))
+  }
+  /** 单例先断言恰好一个再读（web/AGENTS.md：不取首个匹配、不认 class） */
+  const compact = () => {
+    expect(host.querySelectorAll('[data-canvas-toolbar]')).toHaveLength(1)
+    expect(host.querySelectorAll('[data-canvas-toolbar] [data-fit-canvas]')).toHaveLength(1)
+    const labels = host.querySelectorAll('[data-canvas-toolbar] [data-fit-canvas] [data-toolbar-label]')
+    expect(labels).toHaveLength(1)
+    // 整条的名字层一齐收、一齐放：不许一部分收了一部分没收
+    const states = new Set([...host.querySelectorAll('[data-canvas-toolbar] [data-toolbar-label]')].map((el) => el.getAttribute('data-toolbar-label')))
+    expect(states.size).toBe(1)
+    return labels[0].getAttribute('data-toolbar-label') === 'compact'
+  }
+
+  beforeEach(() => {
+    observers = []
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        cb: () => void
+        constructor(cb: () => void) {
+          this.cb = cb
+          observers.push(cb)
+        }
+        observe() {}
+        disconnect() {
+          observers = observers.filter((c) => c !== this.cb)
+        }
+      },
+    )
+    const isBar = (el: HTMLElement) => el.hasAttribute('data-canvas-toolbar')
+    stub(HTMLElement.prototype, 'scrollWidth', function () {
+      return isBar(this) ? size.barScroll : 0
+    })
+    stub(HTMLElement.prototype, 'clientWidth', function () {
+      if (isBar(this)) return size.barClient
+      return this.querySelector(':scope > [data-canvas-toolbar]') ? size.hostClient : 0
+    })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    for (const [obj, key, desc] of props.splice(0).reverse()) {
+      if (desc) Object.defineProperty(obj, key, desc)
+      else delete (obj as Record<string, unknown>)[key]
+    }
+  })
+
+  it('放得下时带字；放不下收成图标（名字仍在 aria-label）；回到够宽再展开，中间不来回跳', async () => {
+    Object.assign(size, { barScroll: 400, barClient: 400, hostClient: 800 })
+    await mount(<CanvasToolbar />)
+    expect(q('[data-canvas-toolbar]')).not.toBeNull()
+    expect(compact()).toBe(false)
+
+    // 内容比条宽（max-width 卡住了）→ 收成图标
+    Object.assign(size, { barScroll: 520, barClient: 460, hostClient: 484 })
+    await fire()
+    expect(compact()).toBe(true)
+    expect(q('[data-fit-canvas]')!.getAttribute('aria-label')).toBeTruthy()
+
+    // 收起后条变窄、不再溢出，但看得见的那段还容不下带字的整条（520）→ 保持收起，不跳回去
+    Object.assign(size, { barScroll: 300, barClient: 300, hostClient: 530 })
+    await fire()
+    expect(compact()).toBe(true)
+
+    // 够宽了（≥ 520 + 24 的边）→ 展开
+    Object.assign(size, { hostClient: 560 })
+    await fire()
+    expect(compact()).toBe(false)
+  })
+})

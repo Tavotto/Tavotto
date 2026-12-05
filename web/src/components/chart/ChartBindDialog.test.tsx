@@ -3,15 +3,19 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChartBindDialog } from './ChartBindDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { chartBind, chartCompute, chartInspect } from '@/lib/chartApi'
+import { chartBind, chartCompute, chartInspect, chartTable } from '@/lib/chartApi'
 import { takeProjectCheckpoint } from '@/lib/timelineCheckpoint'
 import { literal } from '@/i18n'
 import { useChartBindStore } from '@/store/chartBindStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { emptyProject, type PanelChartState, type PanelObject, type PanelOverride } from '@/types/document'
 
-vi.mock('@/lib/chartApi', () => ({ chartBind: vi.fn(), chartCompute: vi.fn(), chartInspect: vi.fn() }))
+vi.mock('@/lib/chartApi', () => ({ chartBind: vi.fn(), chartCompute: vi.fn(), chartInspect: vi.fn(), chartTable: vi.fn() }))
 vi.mock('@/lib/timelineCheckpoint', () => ({ takeProjectCheckpoint: vi.fn(() => Promise.resolve({ version: { id: 'v-checkpoint' } })) }))
+
+// Radix 的 Select 打开时会 scrollIntoView / 查 pointer capture；jsdom 没有
+Element.prototype.scrollIntoView ??= function scrollIntoView() {}
+Element.prototype.hasPointerCapture ??= () => false
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 let host: HTMLDivElement, root: Root
 const panel: PanelObject = { id: 'chart-panel', type: 'panel', fileId: 'chart.svg', fileKind: 'svg', nativeW: 100, nativeH: 100, x: 0, y: 0, w: 100, h: 100, overrides: [] }
@@ -44,6 +48,10 @@ const recoveredScene = () => ({ scene_digest: restoredChart.model.scene_digest,
 beforeEach(async () => {
   vi.resetAllMocks()
   vi.mocked(chartInspect).mockResolvedValue({ scene_digest: chart.model.scene_digest, w_pt: 100, h_pt: 100, view_box: [0, 0, 100, 100], nodes: [{ id: 'curve-a', tag: 'path' }, { id: 'curve-b', tag: 'path' }], truncated: false })
+  vi.mocked(chartTable).mockImplementation(async text => {
+    const [header, ...rows] = text.split(/\r?\n/)
+    return { columns: header.split(/[,\t]/), rows: rows.length, issue: null }
+  })
   vi.mocked(chartBind).mockResolvedValue(chart)
   vi.mocked(chartCompute).mockResolvedValue(preview)
   useChartBindStore.getState().close()
@@ -137,6 +145,19 @@ it('cancelling a recovered chart leaves its SVG panel unchanged', async () => {
   await act(async () => useChartBindStore.getState().close())
   expect(currentPanel()).toEqual(panel)
   expect(useDocumentStore.getState().past.length).toBe(history)
+})
+
+it('uses the exact column keys returned by table inspection', async () => {
+  vi.mocked(chartTable).mockResolvedValueOnce({ columns: ['x,unit', 'a'], rows: 1, issue: null })
+  await act(async () => useChartBindStore.getState().patchForm({
+    datasetText: '"x,unit",a\n0,1', series: [{ node: 'curve-a', kind: 'line', xCol: '', yCol: 'a' }],
+  }))
+  const xTriggers = document.querySelectorAll<HTMLElement>('[data-chart-series-field="x"] [data-select-trigger]')
+  expect(xTriggers).toHaveLength(1)
+  await act(async () => xTriggers[0].click())
+  const options = [...document.body.querySelectorAll<HTMLElement>('[data-select-option]')]
+  expect(options.filter(o => o.dataset.selectOption === 'x,unit')).toHaveLength(1)
+  expect(options.filter(o => o.dataset.selectOption === 'unit')).toHaveLength(0)
 })
 
 it('categorical charts offer category evidence and omit the numeric x request', async () => {

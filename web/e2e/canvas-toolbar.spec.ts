@@ -72,15 +72,22 @@ for (const width of [600, 780, 920, 1024]) {
     expect(ctx).not.toBeNull()
     expect(intersects(bar!, ctx!), JSON.stringify({ bar, ctx })).toBe(false)
 
-    // 六颗按钮（选择 / 文字 / 标注 ▾ / 钢笔 | 序号 / 适应）都在、都够得着（盒子在工具条里）
-    const inside = await page.evaluate(() => {
-      const bar = document.querySelector('[data-canvas-toolbar]')!.getBoundingClientRect()
-      return [...document.querySelectorAll('[data-canvas-toolbar] button')].map((b) => {
-        const r = b.getBoundingClientRect()
-        return r.width > 0 && r.left >= bar.left - 0.5 && r.right <= bar.right + 0.5
+    // 基础六颗按钮（选择 / 文字 / 标注 ▾ / 钢笔 | 序号 / 适应）一定在；高级版入口开着时（1.0 起
+    // `license.PRODUCTION_LIVE = True`）还会多出「一键排版」两颗（data-quick-layout）。
+    // 不写死总数：每一颗都要在、都够得着（盒子在工具条里）
+    // 授权状态晚到：「一键排版」出现后工具条可能再收成图标一次，等它落定再量
+    const measure = () =>
+      page.evaluate(() => {
+        const bar = document.querySelector('[data-canvas-toolbar]')!.getBoundingClientRect()
+        return [...document.querySelectorAll('[data-canvas-toolbar] button')].map((b) => {
+          const r = b.getBoundingClientRect()
+          return r.width > 0 && r.left >= bar.left - 0.5 && r.right <= bar.right + 0.5
+        })
       })
-    })
-    expect(inside).toEqual([true, true, true, true, true, true])
+    await expect.poll(async () => (await measure()).every(Boolean), { timeout: 10_000 }).toBe(true)
+    const inside = await measure()
+    const quick = await page.locator('[data-canvas-toolbar] [data-quick-layout] button').count()
+    expect(inside.length, JSON.stringify({ inside, quick })).toBe(6 + quick)
   })
 }
 
