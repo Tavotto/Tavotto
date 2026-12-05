@@ -92,18 +92,6 @@ def test_71_scrambled_labels_and_all_columns_as_y_draw_the_last_column_only_and_
     assert out["roles"]["y"] == ["c"]
 
 
-def test_71_scrambled_labels_and_all_columns_as_y_draw_the_last_column_only_and_say_so(tmp_path):
-    """名字不是编号（行序被打乱）：与 12 个名字同一条规则——多列纵轴没有有序横轴时只画最后一个数值列，响应如实报；> 30 个名字走横向排序点图、只画数值最高的 20 个。"""
-    rows = [
-        [f"k{(i * 7) % 71:02d}", 3 + i * 0.1, 3.2 + i * 0.11, 2.9 + i * 0.09] for i in range(71)
-    ]
-    f = _table(tmp_path, "scr", ["pair", "a", "b", "c"], rows)
-    out = _run(f, {"x": "pair", "y": ALL_Y})
-    assert out["kind"] == "candidates", out.get("reasons")
-    assert _shapes(out)[0][:2] == ("ranking_dots", "pair")
-    assert out["roles"]["y"] == ["c"]
-
-
 def test_12_unique_labels_and_all_columns_as_y_keeps_the_text_x(tmp_path):
     """12 个名字（≤ 30）：名字不是分组，但是排序图的类别轴——文字横轴留着。多列纵轴没有有序横轴时本来就当没给（`_resolve_roles` 既有规则：
     分布 / 比较类只画一列），回到规则结果 = 最后一个数值列的排序点图 / 柱图，横轴是点名的 `pair`。关键：没有 `stack`、x 不为空。"""
