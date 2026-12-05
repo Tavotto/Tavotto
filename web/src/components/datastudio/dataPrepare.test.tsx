@@ -64,7 +64,7 @@ const transcript = vi.mocked(aiDataPrepareTranscript)
 // 维护者逐字批准的两句原文：写死在这里，不从翻译文件取
 const PRIVACY_SEND =
   '你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。'
-const PRIVACY_READ = '「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。'
+const PRIVACY_READ = '「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；表头位置不明确时，还会发送表头附近最多 8 行原文（每行最多 120 个字符），其中可能含有数据值。'
 
 let root: Root
 let host: HTMLDivElement

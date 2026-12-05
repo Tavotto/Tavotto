@@ -1,4 +1,4 @@
-/** 误差线后续：`bar_err` 的名字与说明、多个 y 的依据句与右栏「误差线」一行（各列一致 / 不同）、与「目的」原因句的配合、合画草稿。 */
+/** 误差棒后续：`bar_err` 的名字与说明、多个 y 的依据句与右栏「误差棒」一行（各列一致 / 不同）、与「目的」原因句的配合、合画草稿。 */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,11 +57,11 @@ describe('bar_err 的名字与说明', () => {
     const items = candidatesFromResponse([item('a', 'bar_err', { facts: facts(), error: 'sd', error_source: 'column', error_column: 'SD 列', ...extra })], 'pa')
     return mount(<CandidateStage items={items} thumbs={{ a: 'ready' }} drawingId={null} previewKey={null} purposeCode="compare_groups" onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} />)
   }
-  it('标题「柱 + 误差线」、说明「表里已经是各组的均值，用柱高表示。」；依据写「每行一根柱」', async () => {
+  it('标题「柱 + 误差棒」、说明「表里已经是各组的均值，用柱高表示。」；依据写「每行一根柱」', async () => {
     await show()
-    expect(q('[data-candidate-title]')!.textContent).toBe('柱 + 误差线')
+    expect(q('[data-candidate-title]')!.textContent).toBe('柱 + 误差棒')
     expect(q('[data-candidate-why]')!.textContent).toBe('表里已经是各组的均值，用柱高表示。')
-    expect(q('[data-candidate-basis]')!.textContent).toBe('依据：按 12 行绘制，每行一根柱；误差线取自「SD 列」列。')
+    expect(q('[data-candidate-basis]')!.textContent).toBe('依据：按 12 行绘制，每行一根柱；误差棒取自「SD 列」列。')
   })
   it('没有 why_not（后端不给）：不多出一行，主图不让位', async () => {
     await show()
@@ -89,14 +89,14 @@ describe('多个 y 的依据句', () => {
     ],
     ...o,
   })
-  it('数量相同：各有 6 个数据点；误差线取自「a_sd」和「b_sd」列（各自带「」，两列用「和」相连）', async () => {
-    expect(await show({ series_facts: sf([6, 6]) })).toBe('依据：2 个系列，各有 6 个数据点；误差线取自「a_sd」和「b_sd」列。')
+  it('数量相同：各有 6 个数据点；误差棒取自「a_sd」和「b_sd」列（各自带「」，两列用「和」相连）', async () => {
+    expect(await show({ series_facts: sf([6, 6]) })).toBe('依据：2 个系列，各有 6 个数据点；误差棒取自「a_sd」和「b_sd」列。')
   })
   it('数量不同：分别有 4、5 个数据点；缺误差的位置数跟在误差列后面「，其中 1 处缺失」', async () => {
-    expect(await show({ series_facts: sf([4, 5], {}, [0, 1]) })).toBe('依据：2 个系列，分别有 4、5 个数据点；误差线取自「a_sd」和「b_sd」列，其中 1 处缺失。')
+    expect(await show({ series_facts: sf([4, 5], {}, [0, 1]) })).toBe('依据：2 个系列，分别有 4、5 个数据点；误差棒取自「a_sd」和「b_sd」列，其中 1 处缺失。')
   })
   it('其余句式（中文）：覆盖位置不同、超过 3 个系列用范围', async () => {
-    expect(await show({ series_facts: sf([2, 2], { rows_any: 4, rows_all: 0 }) })).toBe('依据：2 个系列，各有 2 个数据点；有效数据覆盖位置不同；误差线取自「a_sd」和「b_sd」列。')
+    expect(await show({ series_facts: sf([2, 2], { rows_any: 4, rows_all: 0 }) })).toBe('依据：2 个系列，各有 2 个数据点；有效数据覆盖位置不同；误差棒取自「a_sd」和「b_sd」列。')
   })
   it('其余句式（中文）：超过 3 个系列且数量不同', async () => {
     const series = [116, 120, 118, 117, 119].map((n, i) => ({ y: `y${i}`, n, x_values: n }))
@@ -108,14 +108,14 @@ describe('多个 y 的依据句', () => {
   })
   it('三个误差列：用顿号相连（两列才用「和」）', async () => {
     const three = [...cols(['sd', 'sd']), { y: 'c_mean', column: 'c_sd', kind: 'sd', stated: true }]
-    expect(await show({ facts: facts(), error_columns: three })).toBe('依据：误差线取自「a_sd」、「b_sd」、「c_sd」列。')
+    expect(await show({ facts: facts(), error_columns: three })).toBe('依据：误差棒取自「a_sd」、「b_sd」、「c_sd」列。')
   })
-  it('旧响应（多个 y 没有 series_facts）：不写数字，绝不拿旧的第一列数字顶替；误差线取自哪几列照旧', async () => {
-    expect(await show({ facts: facts() })).toBe('依据：误差线取自「a_sd」和「b_sd」列。')
+  it('旧响应（多个 y 没有 series_facts）：不写数字，绝不拿旧的第一列数字顶替；误差棒取自哪几列照旧', async () => {
+    expect(await show({ facts: facts() })).toBe('依据：误差棒取自「a_sd」和「b_sd」列。')
   })
 })
 
-describe('右栏「误差线」：多个 y', () => {
+describe('右栏「误差棒」：多个 y', () => {
   const roles = { x: 'x', y: 'y', yAll: ['y'], group: null, stack: false, yExtra: 0, options: { x: ['x'], y: ['y'], group: [] } }
   const seed = (extra: Record<string, unknown>, over: Record<string, unknown> = {}) =>
     useDataFigureStore.setState({
@@ -197,7 +197,7 @@ describe('右栏「误差线」：多个 y', () => {
 
 describe('合画的已汇总表', () => {
   const roles = { x: 'x', y: 'y', yAll: ['y'], group: '文件', stack: false, yExtra: 0, options: { x: ['x'], y: ['y'], group: ['文件'] } }
-  it('标题是「N 个文件」；误差线一行、依据句照常（列名只当文本）', async () => {
+  it('标题是「N 个文件」；误差棒一行、依据句照常（列名只当文本）', async () => {
     useDataFigureStore.setState({
       selected: { path: 'a.csv', sheet: null }, group: [{ path: 'a.csv', sheet: null }, { path: 'b.csv', sheet: null }], draftOpen: true, draftActive: true, phase: 'ready', session: 'S1', roles: roles as never,
       candidates: candidatesFromResponse([item('c0', 'bar_err', { error: 'sem', error_source: 'column', error_column: '<b>sem</b>', error_stated: true, facts: facts() })], 'pa'), thumbs: { c0: 'ready' },
@@ -207,7 +207,7 @@ describe('合画的已汇总表', () => {
     expect(q('[data-data-panel] h2')!.textContent).toBe('2 个文件')
     expect(q('[data-data-roles] [data-data-role="error"]')!.textContent).toContain('标准误 (SEM)')
     expect(q('[data-data-confirm-title]')).toBeNull()
-    expect(q('[data-candidate-basis]')!.textContent).toContain('误差线取自「<b>sem</b>」列')
+    expect(q('[data-candidate-basis]')!.textContent).toContain('误差棒取自「<b>sem</b>」列')
     expect(q('[data-candidate-basis] b')).toBeNull()
   })
 })

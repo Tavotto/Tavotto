@@ -115,7 +115,7 @@ export default interface Resources {
         "holdSee": "看{{label}}",
         "lineCount_other": "{{count}} 处",
         "linkByName": "按名称对应",
-        "linkErrorbar": "误差线一并修改",
+        "linkErrorbar": "误差棒一并修改",
         "linkLegend": "图例示意一并修改",
         "linkSameName": "{{el}}一并修改",
         "linkSameNameBare": "另一子图中的同名系列一并修改",
@@ -488,12 +488,12 @@ export default interface Resources {
         "colJoin": "、",
         "colQuote": "「{{column}}」",
         "countJoin": "、",
-        "errColumn": "误差线取自「{{column}}」列",
-        "errColumns": "误差线取自{{columns}}列",
+        "errColumn": "误差棒取自「{{column}}」列",
+        "errColumns": "误差棒取自{{columns}}列",
         "errGapTail_other": "{{text}}，其中 {{count}} 处缺失",
         "errGap_other": "{{count}} 处缺少误差值",
-        "errMissing": "{{count}} 处只有 1 个数值，算不出误差线",
-        "errMissingOne": "「{{label}}」只有 1 个数值，算不出误差线",
+        "errMissing": "{{count}} 处只有 1 个数值，算不出误差棒",
+        "errMissingOne": "「{{label}}」只有 1 个数值，算不出误差棒",
         "etc": "等",
         "groupsEqual": "按 {{groups}} 组各 {{n}} 个数值绘制",
         "groupsRange": "按 {{groups}} 组、每组 {{min}}–{{max}} 个数值绘制",
@@ -536,12 +536,12 @@ export default interface Resources {
       },
       "candidate": {
         "bar_err": {
-          "title": "柱 + 误差线",
+          "title": "柱 + 误差棒",
           "why": "表里已经是各组的均值，用柱高表示。"
         },
         "bar_error": {
-          "title": "柱 + 误差线",
-          "why": "各组均值一目了然，误差线是{{error}}；个别点会藏在柱里。"
+          "title": "柱 + 误差棒",
+          "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。"
         },
         "box_points": {
           "title": "箱线 + 原始点",
@@ -572,7 +572,7 @@ export default interface Resources {
           "why": "每个横轴位置取均值，带是{{error}}，看总体趋势和波动。"
         },
         "line_err": {
-          "title": "点 + 折线 + 误差线",
+          "title": "点 + 折线 + 误差棒",
           "why": "表里已经是每个位置的均值，按顺序连起来。"
         },
         "line_points": {
@@ -588,7 +588,7 @@ export default interface Resources {
           "why": "用这份数据画出来的一种样子。"
         },
         "points_err": {
-          "title": "点 + 误差线",
+          "title": "点 + 误差棒",
           "why": "表里已经是各组的均值，直接画出来。"
         },
         "points_mean": {
@@ -622,7 +622,7 @@ export default interface Resources {
       },
       "confirm": {
         "design": "重复测量",
-        "error": "误差线",
+        "error": "误差棒",
         "errorBand": "误差带",
         "join": "、",
         "option": {
@@ -790,7 +790,7 @@ export default interface Resources {
       },
       "privacy": {
         "entry": "发送给 AI 的内容",
-        "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。",
+        "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；表头位置不明确时，还会发送表头附近最多 8 行原文（每行最多 120 个字符），其中可能含有数据值。",
         "send": "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。"
       },
       "problem": {
@@ -881,7 +881,7 @@ export default interface Resources {
         "answers_other_purpose": "你选的是「{{purpose}}」，这张回答的是另一个问题。",
         "line_needs_order": "连线通常代表连续变化的量。",
         "order_prefers_line": "横轴有顺序，连线更能看出走势。",
-        "summary_hides_spread": "柱和误差线通常只代表均值与离散程度，不显示每个观测值。"
+        "summary_hides_spread": "柱和误差棒通常只代表均值与离散程度，不显示每个观测值。"
       },
       "working": {
         "cancel": "取消",
@@ -4919,7 +4919,7 @@ export default interface Resources {
       "bad_scope": "无法识别导出范围：{{value}}。",
       "bad_validation": "检查设置格式有误，请刷新页面后重试。",
       "bar_baseline_invalid": "柱状图的数值不能为负，坐标轴也必须从 0 开始、不能用对数轴。",
-      "bar_before_raw_points": "能画出原始点的时候，只有柱和误差线的图不排在前面。",
+      "bar_before_raw_points": "能画出原始点的时候，只有柱和误差棒的图不排在前面。",
       "bar_needs_summary": "柱的每个位置只能对应一个值，有多行数据时要选均值或中位数。",
       "batch_start_failed": "{{message}}",
       "box_violin_n_small": "有的组数据太少（不到 5 个），不画箱线和小提琴。",
@@ -5042,7 +5042,7 @@ export default interface Resources {
       "eps_needs_script": "{{figure}} 没有可重新运行的脚本，无法生成 EPS。其余格式已照常导出。",
       "eps_not_for_canvas": "无法按画布导出 EPS。要 EPS，请按「原图尺寸」导出单张有脚本的图；其余格式已照常导出。",
       "eps_source_unverified": "{{figure}} 的 EPS 无法确认与这份 SVG 文件是同一张图（脚本可能已改动，或还没运行过），所以没有导出。要 EPS，请先运行这张图的脚本再导出；SVG 已按原文件导出。",
-      "error_cells_not_unique": "每个位置只能有一行，才能用表里现成的误差列画误差线。",
+      "error_cells_not_unique": "每个位置只能有一行，才能用表里现成的误差列画误差棒。",
       "error_values_negative": "误差列里有负数，误差不能是负的。",
       "execution_cancelled": "试运行已中断。",
       "execution_timeout": "{{entry}} 运行超时，已停下。每次都超时的话，检查脚本里耗时的那一段。",
@@ -5351,7 +5351,7 @@ export default interface Resources {
       "stale_write": "自动保存冲突：磁盘上已有更新的版本",
       "summarised_not_raw": "这张表已经是汇总过的数据，不再对它重新算均值、误差或分布。",
       "summary_misplaced": "原始数据的画法不能再套汇总方式。",
-      "summary_missing": "误差线和误差带要写明是 SD、SEM、95% 置信区间还是 IQR。",
+      "summary_missing": "误差棒和误差带要写明是 SD、SEM、95% 置信区间还是 IQR。",
       "svg_asset_export_unsupported": "SVG 素材目前支持预览、摆放和原图 SVG 导出；画布与跨格式导出尚未支持。请先将该素材转换为 PDF 后导入。",
       "svg_asset_unsupported": "此 SVG 暂不支持导入。请使用尺寸明确的独立静态 SVG；不支持脚本、外部资源或 DTD。",
       "svg_figure_unavailable": "{{figure}} 暂时无法导出为 SVG：这张图用了会影响绘制过程的自定义代码，为保证 SVG 与 PDF 是同一张图，这次没有导出 SVG。其余格式已照常导出，也可用 PDF 在矢量软件里转换。",
@@ -5875,7 +5875,7 @@ export default interface Resources {
       "conditionStyleMismatchMarker": "同一个条件在这里的标记是 {{here}}，在别的子图里是 {{there}}：读者要逐图重新对照",
       "discouragedColormap": "色谱 {{cmap}} 不是感知均匀的，规范推荐 {{recommended}}",
       "elementOutsideFigure": "有元素超出图幅 {{mm}} mm，导出时会裁掉超出的部分。",
-      "errorbarColorMismatch": "误差线为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
+      "errorbarColorMismatch": "误差棒为{{errorbar}}，与另一组数据相同，而所属数据为{{series}}，可能被误读为另一组的误差。",
       "exportRasterDpi": "导出 {{formats}} 用的 {{dpi}}dpi 低于当前检查阈值 {{min}}dpi",
       "fitWithoutCi": "有拟合曲线但没有置信区间填充带。投稿通常要求给出拟合的不确定度。",
       "fontBelowFloor": "图内文字的有效字号 {{effective}} pt 低于绝对下限 {{floor}} pt。",
@@ -6085,7 +6085,7 @@ export default interface Resources {
         "condition-style-mismatch": "同一条件在各子图里画法不同",
         "discouraged-colormap": "不推荐的色谱",
         "element-outside-figure": "元素超出图幅",
-        "errorbar-color-mismatch": "误差线颜色与所属数据不一致",
+        "errorbar-color-mismatch": "误差棒颜色与所属数据不一致",
         "fit-without-ci": "拟合曲线没有置信区间",
         "font-below-absolute-floor": "字号低于绝对下限",
         "font-family-substituted": "字体被替换",
