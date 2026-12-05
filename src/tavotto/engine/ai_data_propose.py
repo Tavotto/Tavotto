@@ -933,8 +933,10 @@ def parse_answers(answers) -> dict:
                     continue
                 if (
                     not isinstance(raw, list)
-                    or not 1 <= len(raw) <= adf.MAX_KEEP_LEVELS
-                    or not all(adf.keep_name_ok(v) for v in raw)
+                    or not 1
+                    <= len(raw)
+                    <= adf.MAX_RANK_KEEP  # 横向排序点图最多 30 个；分组子集的 8 个在 `_check_group_keep` 读了表之后判
+                    or not all(adf.keep_name_ok(v, adf.MAX_RANK_NAME) for v in raw)
                     or len(set(raw)) != len(raw)
                 ):
                     raise ProposeError("propose_input_invalid", key)
@@ -1748,8 +1750,27 @@ def _check_group_keep(ans: dict, values: adf.DataSummary) -> None:
     （`recipe_mod.subset_pick_ok`：9–12 个水平的分组列，或 13–200 个水平且平均每水平至少两行的文字列）、每个水平都真在那一列里出现（去首尾空白后整格相同）。
     否则 `propose_input_invalid`（`params.key = "group_keep"`，不带水平名）。"""
     col = ans.get("group")
-    if not isinstance(col, str) or not recipe_mod.subset_pick_ok(values, col):
-        raise ProposeError("propose_input_invalid", "group_keep")
+    if isinstance(col, str) and col not in ("none", "unsure"):
+        if not recipe_mod.subset_pick_ok(values, col) or (
+            len(ans["group_keep"]) > adf.MAX_KEEP_LEVELS
+            or not all(adf.keep_name_ok(v) for v in ans["group_keep"])
+        ):
+            raise ProposeError("propose_input_invalid", "group_keep")
+    else:
+        # 横向排序点图（名字很多的标签列做类别横轴，ADR 0178 修订 2026-12-05）：没点名分组列时，被选的名字属于点名的横轴（`answers.x`）、
+        # 没点名横轴时属于表里唯一一个「每行一个名字」的标签列
+        x = ans.get("x")
+        if isinstance(x, str) and x not in ("none", "unsure"):
+            col = x
+        elif len(values.labels) == 1:
+            col = next(iter(values.labels))
+        if (
+            not isinstance(col, str)
+            or col not in values.labels
+            or len(ans["group_keep"])
+            < adf.MIN_RANK_KEEP  # 排序至少要 2 个名字：1 个不会被悄悄换成别的图，如实回 400
+        ):
+            raise ProposeError("propose_input_invalid", "group_keep")
     at = values.columns.index(col)
     present = {r[at].strip() for r in values.rows}
     if any(v not in present for v in ans["group_keep"]):

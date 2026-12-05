@@ -11,7 +11,8 @@ import { effectiveGroupOf, useDataFigureStore } from '@/store/dataFigureStore'
  */
 export function groupSubsetOf(state: Pick<ReturnType<typeof useDataFigureStore.getState>, 'groupLevels' | 'answers' | 'roles'>) {
   const gl = state.groupLevels
-  return gl && gl.status === 'subset' && effectiveGroupOf(state.answers, state.roles) === gl.column ? gl : null
+  // 横向排序点图（`rank`）：被选的名字属于类别横轴，不属于分组列——不看分组列是哪一列
+  return gl && gl.status === 'subset' && (gl.rank || effectiveGroupOf(state.answers, state.roles) === gl.column) ? gl : null
 }
 
 export function GroupSubsetSelect({ disabled }: { disabled?: boolean }) {
@@ -23,8 +24,9 @@ export function GroupSubsetSelect({ disabled }: { disabled?: boolean }) {
   // 请求在途时先显示用户刚选的（回来后以响应为准）：这一行不闪、不跳
   const keep = loading && Array.isArray(asked) ? (asked as string[]) : gl.keep
   const p = 'dataFigureV2.groupLevels.'
-  // 缺省选中：后端的缺省顺序（峰值降序）里「有峰值且名字合格」的前 max_shown 个（与后端 `level_stats` 同口径；用户改选后后端不再给缺省清单）
-  const defaults = gl.levels.filter((l) => l.selectable && l.peak != null).slice(0, gl.max_shown).map((l) => l.name)
+  // 缺省选中：后端的缺省顺序（峰值降序）里「有峰值且名字合格」的前几个（与后端 `level_stats` / `default_group_keep` 同口径：分组子集是 max_shown 个，
+  // 横向排序点图是后端给的 `default_shown`；用户改选后后端不再给缺省清单）
+  const defaults = gl.levels.filter((l) => l.selectable && l.peak != null).slice(0, gl.default_shown ?? gl.max_shown).map((l) => l.name)
   return (
     <MultiSelect
       values={keep}
@@ -35,7 +37,7 @@ export function GroupSubsetSelect({ disabled }: { disabled?: boolean }) {
           value: l.name,
           // 水平名是用户的字符串：原样显示，不套中西文自动留白
           label: <span data-literal>{l.name}</span>,
-          // 行右侧只写数字（列头写「峰值」）；没有有限值的留空
+          // 行右侧只写数字（列头写「峰值」；横向排序点图每个名字只有一个值，写「数值」）；没有有限值的留空
           hint: peak ?? undefined,
           title: l.selectable ? l.name : t(`${p}tooLong`),
           disabled: !l.selectable,
@@ -44,14 +46,16 @@ export function GroupSubsetSelect({ disabled }: { disabled?: boolean }) {
       })}
       defaultValues={defaults}
       isDefault={gl.mode !== 'chosen'}
-      hintHeader={gl.levels.some((l) => peakNumber(l.peak, i18n.language) != null) ? t(`${p}peak`) : undefined}
+      hintHeader={gl.levels.some((l) => peakNumber(l.peak, i18n.language) != null) ? t(gl.rank ? `${p}value` : `${p}peak`) : undefined}
       onCommit={(names) => useDataFigureStore.getState().setGroupKeep(names)}
       triggerLabel={(count) => t(`${p}selected`, { shown: loading && Array.isArray(asked) ? keep.length : count, total: gl.total })}
       title={keep.join(t('dataFigureV2.basis.listJoin'))}
       ariaLabel={t(`${p}label`)}
       searchLabel={t(`${p}filter`)}
       emptyLabel={t(`${p}noMatch`)}
-      minTitle={t(`${p}keepOne`)}
+      // 排序要有可比的两个：横向排序点图至少保留 2 个（没有现成的「至少 2 个」文案，置灰项不带说明）；分组子集仍是至少 1 个、说明「至少保留 1 个」
+      min={gl.rank ? 2 : 1}
+      minTitle={t(gl.rank ? `${p}keepTwo` : `${p}keepOne`)}
       note={t(`${p}max`, { max: gl.max_shown })}
       resetLabel={t(`${p}reset`)}
       disabled={disabled}

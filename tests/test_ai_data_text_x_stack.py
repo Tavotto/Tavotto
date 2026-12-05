@@ -70,13 +70,26 @@ def _shapes(out: dict) -> list[tuple[str, object, tuple]]:
 ALL_Y = ["a", "b", "c"]
 
 
-def test_71_unique_labels_and_all_columns_as_y_says_it_cannot_draw(tmp_path):
-    """每行一个名字、71 个（> 30，排序图放不下）+ 全部数值列当 y + 点名文字横轴：不再退成「几列各自的分布」，如实说画不出。"""
+def test_71_unique_labels_and_all_columns_as_y_says_why_it_cannot_draw(tmp_path):
+    """每行一个名字、71 个（> 30，竖向排序图放不下）+ 全部数值列当 y + 点名文字横轴：不再退成「几列各自的分布」。
+    这张表的名字 `k00`…`k70` 是逐行加 1 的编号，横向排序点图（ADR 0178 修订 2026-12-05）不画编号：如实说是编号（`x_serial_like`，从前笼统的 `x_not_categorical`）。"""
     f = _unique_labels(tmp_path, 71)
     out = _run(f, {"x": "pair", "y": ALL_Y})
-    assert out["kind"] == "nothing" and out["reasons"] == ["x_not_categorical"], out.get("reasons")
+    assert out["kind"] == "nothing" and out["reasons"] == ["x_serial_like"], out.get("reasons")
     assert not out.get("items")
     assert out["roles"]["x"] is None  # 右栏横轴一栏「无」、下拉照常给
+
+
+def test_71_scrambled_labels_and_all_columns_as_y_draw_the_last_column_only_and_say_so(tmp_path):
+    """名字不是编号（行序被打乱）：与 12 个名字同一条规则——多列纵轴没有有序横轴时只画最后一个数值列，响应如实报；> 30 个名字走横向排序点图、只画数值最高的 20 个。"""
+    rows = [
+        [f"k{(i * 7) % 71:02d}", 3 + i * 0.1, 3.2 + i * 0.11, 2.9 + i * 0.09] for i in range(71)
+    ]
+    f = _table(tmp_path, "scr", ["pair", "a", "b", "c"], rows)
+    out = _run(f, {"x": "pair", "y": ALL_Y})
+    assert out["kind"] == "candidates", out.get("reasons")
+    assert _shapes(out)[0][:2] == ("ranking_dots", "pair")
+    assert out["roles"]["y"] == ["c"]
 
 
 def test_12_unique_labels_and_all_columns_as_y_keeps_the_text_x(tmp_path):

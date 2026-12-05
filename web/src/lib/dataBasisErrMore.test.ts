@@ -6,7 +6,7 @@ type C = Parameters<typeof basisOf>[0]
 const facts = (o: Partial<NonNullable<C['facts']>> = {}) => ({ rows: 12, drawn: 12, groups: 4, n_min: 3, n_max: 3, x_values: 4, ...o })
 
 describe('bar_err', () => {
-  it('主句是「每行一根柱」的变体（不是「点」），仍接「误差线取自…」', () => {
+  it('主句是「每行一根柱」的变体（不是「点」），仍接「误差棒取自…」', () => {
     const b = basisOf({ title_code: 'bar_err', facts: facts(), error_column: 'SD' })!
     expect(b.main).toEqual([{ key: 'rowsBar', values: { drawn: 12 } }])
     expect(b.errColumn).toEqual({ key: 'errColumn', values: { column: 'SD' } })
@@ -29,7 +29,7 @@ describe('多个 y 各配各的误差列', () => {
     expect(basisOf({ title_code: 'line_err', facts: facts(), error_column: 'e' })!.main[0]!.key).toBe('rowsErr')
     expect(basisOf({ title_code: 'bar_err', facts: facts(), error_column: 'e' })!.main[0]!.key).toBe('rowsBar')
   })
-  it('旧响应：多个误差列却没有 series_facts——不拿旧的第一列数字顶替，只剩「误差线取自…」那半句', () => {
+  it('旧响应：多个误差列却没有 series_facts——不拿旧的第一列数字顶替，只剩「误差棒取自…」那半句', () => {
     const two = [{ column: 'a_sd' }, { column: 'b_sd' }]
     const b = basisOf({ title_code: 'line_err', facts: facts(), error_columns: two })!
     expect(b.main).toEqual([])

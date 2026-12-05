@@ -288,6 +288,9 @@ def test_owner_tick_runs_the_local_cancel_path_and_records_the_result(db, tmp_pa
     monkeypatch.setattr(ai_bridge, "require_usable", lambda agent: None)
     monkeypatch.setattr(ai_bridge.ai_providers, "resolve", lambda *a, **k: None)
     monkeypatch.setattr(ai_bridge, "_cmd", lambda *a, **k: ([sys.executable, "-c", code], {}))
+    # 后台心跳线程不抢 tick：用例自己驱动（同文件另两条一致）。不设的话 run() 起的线程每 2 秒也会执行这条意图，
+    # 恰好抢在用例自己的 `_owner_tick()` 前面时用例拿到 []（合并队列里在 Windows 红过一次）
+    monkeypatch.setattr(ai_bridge, "OWNER_TICK_S", 3600.0)
     sid = ai_bridge.run("codex", "fig1.py", "p", str(figs), client_request_id="rid-tick-00000001")
     try:
         assert ai_bridge._OWNER_LOOP is not None  # run() 起了心跳线程

@@ -1,6 +1,6 @@
 /**
- * 表里现成的误差列画成误差线：两种新画法的名字 / 说明（列名只当文本）、依据句（含算出来的误差线缺了几处，位置只在 title 里）、
- * 右栏「误差线」一行的三种情形（unknown 待确认 / 列名自己说明了 / 算出来的与以前一样）。
+ * 表里现成的误差列画成误差棒：两种新画法的名字 / 说明（列名只当文本）、依据句（含算出来的误差棒缺了几处，位置只在 title 里）、
+ * 右栏「误差棒」一行的三种情形（unknown 待确认 / 列名自己说明了 / 算出来的与以前一样）。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -59,37 +59,37 @@ describe('主图：两种新画法', () => {
     return mount(<CandidateStage items={items} thumbs={{ a: 'ready' }} drawingId={null} previewKey={null} onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} />)
   }
 
-  it('points_err：标题「点 + 误差线」，说明不重复列名（列名在依据句里，只当文本）', async () => {
+  it('points_err：标题「点 + 误差棒」，说明不重复列名（列名在依据句里，只当文本）', async () => {
     await show('points_err')
-    expect(q('[data-candidate-title]')!.textContent).toBe('点 + 误差线')
+    expect(q('[data-candidate-title]')!.textContent).toBe('点 + 误差棒')
     expect(q('[data-candidate-why]')!.textContent).toBe('表里已经是各组的均值，直接画出来。')
     expect(q('[data-candidate-why] b')).toBeNull()
   })
 
-  it('line_err：标题「点 + 折线 + 误差线」；说明不写误差种类', async () => {
+  it('line_err：标题「点 + 折线 + 误差棒」；说明不写误差种类', async () => {
     await show('line_err')
-    expect(q('[data-candidate-title]')!.textContent).toBe('点 + 折线 + 误差线')
+    expect(q('[data-candidate-title]')!.textContent).toBe('点 + 折线 + 误差棒')
     expect(q('[data-candidate-why]')!.textContent).toBe('表里已经是每个位置的均值，按顺序连起来。')
     expect(q('[data-candidate-why]')!.textContent).not.toMatch(/标准差|标准误|置信/)
   })
 
-  it('依据句：按 N 行绘制，每行一个点；误差线取自「列」列；没画的行接在后面', async () => {
+  it('依据句：按 N 行绘制，每行一个点；误差棒取自「列」列；没画的行接在后面', async () => {
     await show('points_err', { facts: facts({ skipped_missing: 1, skipped_other: 0 }), unplotted: { count: 1, code: null } })
-    expect(q('[data-candidate-basis]')!.textContent).toBe('依据：按 12 行绘制，每行一个点；误差线取自「<b>SD</b> of 值」列；另有 1 行因缺值未计入。')
+    expect(q('[data-candidate-basis]')!.textContent).toBe('依据：按 12 行绘制，每行一个点；误差棒取自「<b>SD</b> of 值」列；另有 1 行因缺值未计入。')
     expect(q('[data-candidate-basis]')!.getAttribute('title')).toBeNull()
   })
 })
 
-describe('主图：算出来的误差线缺了几处', () => {
+describe('主图：算出来的误差棒缺了几处', () => {
   const show = (code: string, missing: string[]) => {
     const items = candidatesFromResponse([item('a', code, { facts: facts(), error: 'sd', error_source: 'computed', error_missing_for: missing })], 'pa')
     return mount(<CandidateStage items={items} thumbs={{ a: 'ready' }} drawingId={null} previewKey={null} onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} />)
   }
 
-  it('bar_error：句末接「N 处只有 1 个数值，算不出误差线」，位置只在 title 里（「、」连）；灰字仍是同一个 p', async () => {
+  it('bar_error：句末接「N 处只有 1 个数值，算不出误差棒」，位置只在 title 里（「、」连）；灰字仍是同一个 p', async () => {
     await show('bar_error', ['A 组', 'B 组'])
     const p = q('[data-candidate-basis]')!
-    expect(p.textContent).toBe('依据：按 4 组各 3 个数值绘制；2 处只有 1 个数值，算不出误差线。')
+    expect(p.textContent).toBe('依据：按 4 组各 3 个数值绘制；2 处只有 1 个数值，算不出误差棒。')
     expect(p.getAttribute('title')).toBe('A 组、B 组')
     expect(qa('[data-candidate-basis]')).toHaveLength(1)
   })
@@ -97,7 +97,7 @@ describe('主图：算出来的误差线缺了几处', () => {
   it('只有一处：句子里直接点名，不再用 title 重复', async () => {
     await show('bar_error', ['C'])
     const p = q('[data-candidate-basis]')!
-    expect(p.textContent).toBe('依据：按 4 组各 3 个数值绘制；「C」只有 1 个数值，算不出误差线。')
+    expect(p.textContent).toBe('依据：按 4 组各 3 个数值绘制；「C」只有 1 个数值，算不出误差棒。')
     expect(p.getAttribute('title')).toBeNull()
   })
 
@@ -115,7 +115,7 @@ describe('主图：算出来的误差线缺了几处', () => {
   })
 })
 
-describe('右栏「误差线」一行', () => {
+describe('右栏「误差棒」一行', () => {
   const roles = { x: 'x', y: 'y', yAll: ['y'], group: null, stack: false, yExtra: 0, options: { x: ['x'], y: ['y'], group: [] } }
   const resp = (code: string, extra: Record<string, unknown>): AiDataProposeResponse =>
     ({

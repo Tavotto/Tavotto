@@ -571,8 +571,8 @@
         "why": "不分箱地比较各组的整体分布。"
       },
       "bar_error": {
-        "title": "柱 + 误差线",
-        "why": "各组均值一目了然，误差线是{{error}}；个别点会藏在柱里。"
+        "title": "柱 + 误差棒",
+        "why": "各组均值一目了然，误差棒是{{error}}；个别点会藏在柱里。"
       },
       "line_points": {
         "title": "点 + 折线",
@@ -583,16 +583,20 @@
         "why": "每个横轴位置取均值，带是{{error}}，看总体趋势和波动。"
       },
       "points_err": {
-        "title": "点 + 误差线",
+        "title": "点 + 误差棒",
         "why": "表里已经是各组的均值，直接画出来。"
       },
       "line_err": {
-        "title": "点 + 折线 + 误差线",
+        "title": "点 + 折线 + 误差棒",
         "why": "表里已经是每个位置的均值，按顺序连起来。"
       },
       "bar_err": {
-        "title": "柱 + 误差线",
+        "title": "柱 + 误差棒",
         "why": "表里已经是各组的均值，用柱高表示。"
+      },
+      "ranking_dots": {
+        "title": "横向排序点图",
+        "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。"
       },
       "ranking_points": {
         "title": "排序点图",
@@ -637,6 +641,7 @@
     },
     "groupLevels": {
       "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+      "group_subset_top": "共 {{total}} 个，显示数值最高的 {{shown}} 个。",
       "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
       "group_subset_unselected": "共 {{total}} 个，请选择要显示的取值。",
       "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
@@ -648,12 +653,14 @@
       "selected": "已选 {{shown}} / 共 {{total}}",
       "listLabel": "选择要显示的取值",
       "peak": "峰值",
+      "value": "数值",
       "max": "最多 {{max}} 个",
       "reset": "恢复默认",
       "filter": "筛选",
       "noMatch": "没有匹配的取值",
       "tooLong": "名称过长，无法选择",
-      "keepOne": "至少保留 1 个"
+      "keepOne": "至少保留 1 个",
+      "keepTwo": "至少保留 2 个"
     },
     "reason": {
       "no_usable_table": "这个文件夹里没有能画的数据表。",
@@ -665,7 +672,9 @@
       "no_renderable_family": "这张表暂时没有能画的画法。",
       "all_candidates_rejected": "备选都没通过检查。",
       "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
-      "x_not_categorical": "所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。",
+      "x_not_categorical": "所选横轴当不了类别横轴，未能出图。",
+      "x_serial_like": "所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。",
+      "rank_too_many_labels": "所选横轴的取值超过 {{max}} 个，一张图放不下，未能出图。",
       "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
       "candidate_template_unsupported": "这种画法暂时画不出来。",
       "candidate_render_failed": "这个备选没能画出来。",
@@ -798,12 +807,12 @@
       "colJoin": "、",
       "countJoin": "、",
       "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
-      "errColumns": "误差线取自{{columns}}列",
+      "errColumns": "误差棒取自{{columns}}列",
       "colQuote": "「{{column}}」",
       "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
-      "errColumn": "误差线取自「{{column}}」列",
-      "errMissing": "{{count}} 处只有 1 个数值，算不出误差线",
-      "errMissingOne": "「{{label}}」只有 1 个数值，算不出误差线",
+      "errColumn": "误差棒取自「{{column}}」列",
+      "errMissing": "{{count}} 处只有 1 个数值，算不出误差棒",
+      "errMissingOne": "「{{label}}」只有 1 个数值，算不出误差棒",
       "bandMissing": "{{count}} 处只有 1 个数值，算不出误差带",
       "bandMissingOne": "「{{label}}」只有 1 个数值，算不出误差带",
       "listJoin": "、",
@@ -837,7 +846,7 @@
         "sem": "SEM",
         "ci95": "95% CI"
       },
-      "error": "误差线",
+      "error": "误差棒",
       "errorBand": "误差带",
       "design": "重复测量",
       "option": {
@@ -869,7 +878,7 @@
     },
     "privacy": {
       "entry": "发送给 AI 的内容",
-      "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；数据行本身不会发送。",
+      "read": "「读懂数据」会把表名、列名、每列的类型和统计摘要，以及每列最多 20 条文字样本发给你连接的 AI；表头位置不明确时，还会发送表头附近最多 8 行原文（每行最多 120 个字符），其中可能含有数据值。",
       "send": "你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。"
     },
     "prepare": {
@@ -931,7 +940,7 @@
       "distribution": "看分布"
     },
     "whyNot": {
-      "summary_hides_spread": "柱和误差线通常只代表均值与离散程度，不显示每个观测值。",
+      "summary_hides_spread": "柱和误差棒通常只代表均值与离散程度，不显示每个观测值。",
       "line_needs_order": "连线通常代表连续变化的量。",
       "order_prefers_line": "横轴有顺序，连线更能看出走势。",
       "answers_other_purpose": "你选的是「{{purpose}}」，这张回答的是另一个问题。"
@@ -1160,7 +1169,7 @@
       "previewStale": "预览没更新，应用结果以勾选为准",
       "checkTip": "取消勾选，这一处就不改",
       "linkLegend": "图例示意一并修改",
-      "linkErrorbar": "误差线一并修改",
+      "linkErrorbar": "误差棒一并修改",
       "linkSameName": "{{el}}一并修改",
       "linkSameNameBare": "另一子图中的同名系列一并修改",
       "linkByName": "按名称对应",
