@@ -239,6 +239,8 @@ SHOT_PAGES: dict[str, str] = {
 
 #: managed-cli：只收锁里的来源键（各走一次）或 all（依次全部）
 MANAGED_CLI_MODES = ("all", "npmjs", "mirror")
+#: hosted-smoke 的 --mode：keygen = 生成 / 复用设备种子、只回公钥；run = 真开一个内置 AI 任务（≤ 2 个请求，花钱）
+HOSTED_SMOKE_MODES = ("keygen", "run")
 
 
 TASKS: dict[str, Task] = {
@@ -318,6 +320,24 @@ TASKS: dict[str, Task] = {
                 "只验 codex 的托管安装；不经过界面里的「安装」按钮与进度条",
                 "直连一次的耗时不是速度结论；慢了换源的判据在单来源模式下不触发",
                 "Server 2025 不是 Windows 10 / 11 客户端",
+            ),
+        ),
+        Task(
+            id="hosted-smoke",
+            kind="hosted-smoke",
+            summary="内置 AI（ADR 0200）真跑一次：keygen 出设备公钥；run 用临时正式授权换令牌、开 1 个任务、≤ 2 个请求、关任务",
+            timeout_s=600,
+            modes=HOSTED_SMOKE_MODES,
+            claim=(
+                "keygen：Lab 上有一把持久的设备种子，只回它的公钥与 sha256。run：用这把种子在一次性数据目录里经正式 license.tavotto.cn"
+                "换令牌、本机判得出 hosted-ai、经正式 ai.tavotto.cn 开 1 个任务、发 1 个最短的结构化请求（回复过 schema）并关任务；"
+                "每步状态码 / 耗时 / 网关回的扣费金额进证据"
+            ),
+            unverified=(
+                "令牌换取只走 refresh（没有激活码，授权只认预登记的设备公钥）；激活码路径与界面里的「连接 AI」不在内",
+                "只发一个 data_roles 的最短请求：没有多轮、没有 figure_edit / fix / convert，不证明任务内上限与额度扣减在长任务里成立",
+                "请求不经产品的内置执行器 / 工具循环，直接发 Messages 线路（为了读到扣费头）；Windows 上执行器的联网行为不在内",
+                "Server 2025 不是 Windows 10 / 11 客户端；run 花真钱（网关一次最多 ¥0.05 的单任务上限）",
             ),
         ),
         Task(
@@ -6635,6 +6655,54 @@ def run_env_matrix_task(lab: Lab, run_dir: Path, env: dict, package: str) -> dic
     }
 
 
+# ----------------------------------------------------------------------------- 内置 AI 真跑
+def hosted_smoke_state(lab: Lab) -> Path:
+    """设备种子的持久目录：`state\\hosted-smoke\\`。不放 `secrets\\`——那里只有 SYSTEM / Administrators 能读（代理凭据），tavotto-lab 读不到。
+    `clean` 只删 `runs\\`，不碰这里；种子只是一把「设备」身份，权益在服务端的授权上（用完由维护者撤掉授权）。"""
+    return lab.state / "hosted-smoke"
+
+
+def run_hosted_smoke_task(lab: Lab, run_dir: Path, env: dict, mode: str) -> dict:
+    if mode not in HOSTED_SMOKE_MODES:
+        return {"result": "error", "summary": f"bad mode {mode!r}"}
+    if not lab.venv_python().exists():
+        return {
+            "result": "environment_unavailable",
+            "summary": "venv missing: run `winlab prepare` first",
+        }
+    out = run_dir / "evidence" / "hosted-smoke.json"
+    argv = [
+        str(lab.venv_python()),
+        str(lab.repo / "scripts" / "winlab" / "hosted_smoke.py"),
+        "--mode",
+        mode,
+        "--state",
+        str(hosted_smoke_state(lab)),
+        "--work",
+        str(run_dir / "work"),
+        "--out",
+        str(out),
+    ]
+    step = _run_logged(argv, lab.repo, env, run_dir / "evidence" / "hosted-smoke", 540)
+    try:
+        got = json.loads(out.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {
+            "result": "error",
+            "summary": "hosted_smoke.py wrote no result"
+            + (" (timed out)" if step.get("timed_out") else ""),
+            "step": step,
+        }
+    checks = got.get("checks") or []
+    return {
+        "result": got.get("result", "error"),
+        "summary": ", ".join(f"{c.get('check')}={c.get('result')}" for c in checks)
+        or got.get("summary", ""),
+        "hosted_smoke": got,
+        "step": step,
+    }
+
+
 # ----------------------------------------------------------------------------- 高级版组件冒烟
 #: pro-smoke 在 cache\\packages\\ 里另要的两个文件（Mac 端与组件包一起经管理员送进来）：测试授权与测试发布公钥
 PRO_SMOKE_COMPANIONS = ("pro-test-license.json", "pro-test-release.pub")
@@ -6951,6 +7019,10 @@ def _run_body(
         return run_managed_cli_task(lab, run_dir, env, (pkg or {}).get("mode") or "all")
     if task.kind == "pro-smoke":
         return run_pro_smoke_task(lab, run_dir, env, (pkg or {}).get("package", ""))
+    if task.kind == "hosted-smoke":
+        return run_hosted_smoke_task(
+            lab, run_dir, env, (pkg or {}).get("mode") or HOSTED_SMOKE_MODES[0]
+        )
     if task.kind == "installer":
         return run_installer_task(
             lab, run_dir, env, (pkg or {}).get("package", ""), (pkg or {}).get("from")

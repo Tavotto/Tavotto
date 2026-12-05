@@ -278,6 +278,17 @@ python3 scripts/winlab/winlab.py reports --id <run_id>
 - 单次 A 运行最长 900 s，环境题还要联网装 matplotlib（清华镜像，直连）；全题库 A 总时限 4 小时，费用按次计，先小范围（`--tests`）试。
 - 题库条目可带 `platforms`（见该 README），当前平台不支持的题自动跳过。
 
+### 内置 AI 真跑（hosted-smoke）
+
+临时正式 Pro 授权上的一次性真跑（规则见 `docs/rules/ci/windows-lab.md`「内置 AI 真跑」）。**run 阶段花真钱，维护者通知后才跑**：
+
+```sh
+python3 scripts/winlab/winlab.py test hosted-smoke --mode keygen --ref <本人分支>   # 回 device_pub 与 sha256，交维护者登记
+python3 scripts/winlab/winlab.py test hosted-smoke --mode run    --ref <含 hosted_ai 的提交>   # 1 个任务、≤ 2 个请求
+```
+
+新增任务要先 `winlab admin deploy-agent` 把新的 `agent.py` 装到 Lab（执行器测试账户只读，用户在场时由管理员动作完成）。
+
 ### 应用内托管安装 Codex（managed-cli）
 
 按 `managed_cli_lock.json` 从指定来源真下载、校验、解包、`--version`，不登录、不调模型（#1739）。调的是仓库里的
