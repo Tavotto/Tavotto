@@ -2140,6 +2140,22 @@
           "title": "排版审阅交给 Agent：三张图一组叠放、上一张 / 下一张翻得动、全部应用后三张图都改了、整页意见标已处理"
         }
       ]
+    },
+    {
+      "id": "ai.tavotto-agent",
+      "status": "active",
+      "platform": "desktop",
+      "summary": {
+        "zh-CN": "Tavotto Agent（内置 AI，付费版）：在「连接 AI」里选它，改图助手、AI 修复、数据出图理解列与转成可编辑经 Tavotto 自己的网关使用内置模型，不必自己申请 Key；额度用完或网关不通时静默改用自己的 Key / 订阅登录并留一行灰字",
+        "en-US": "Tavotto Agent (built-in AI, paid edition): pick it in Connect an AI to run the figure assistant, AI repair, data-to-figure column reading and convert-to-editable through Tavotto's own gateway, no API key needed; when the quota is used up or the gateway is unreachable it quietly switches to your own key or subscription with one grey line"
+      },
+      "entry": "设置 ›「连接 AI」› Tavotto Agent（仅有效的付费版授权）",
+      "e2e": [],
+      "desktop_manual": [
+        "用有效的付费版授权打开「连接 AI」：第一行是「Tavotto Agent」，点选后改图助手可直接发一条指令改图，没有要求填 Key",
+        "把当日额度用到上限（或让网关返回额度用完）：助手面板出现一行灰字「今日额度已用尽，请明天再试」与「改用我自己的 Key」；AI 修复改用自己的 Key 并留一行「已经切换到您的 … Key」",
+        "设 TAVOTTO_NO_HOSTED_AI=1 重启：「连接 AI」里没有 Tavotto Agent，也没有对 ai.tavotto.cn 的请求"
+      ]
     }
   ]
 }

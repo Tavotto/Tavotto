@@ -21,7 +21,8 @@ not mean that every feature is offline.
 
 Tavotto does not upload figure files, source scripts, project files, layouts,
 exports, or the contents of a user's scientific data to the Tavotto project or to
-any service operated by the maintainers. The one thing a user can choose to send
+any service operated by the maintainers, with one optional exception: the Tavotto Agent
+relay, used only if you choose it (see [Tavotto Agent](#tavotto-agent)). The one thing a user can choose to send
 is a redacted diagnostics bundle, which contains none of those (except, if you used AI
 repair, the parts of your script the repair assistant read — see below) and is never sent
 automatically — see [Diagnostics bundle](#diagnostics-bundle).
@@ -204,7 +205,8 @@ official link or command to run yourself.
 ## Optional AI assistant
 
 The optional assistant is invoked only by the user, and only with an AI the user
-has connected in the "Connect an AI" dialog. Tavotto never relays these
+has connected in the "Connect an AI" dialog. Except for Tavotto Agent (see
+[Tavotto Agent](#tavotto-agent) below), Tavotto never relays these
 requests through its own servers; the request goes from the user's machine to the
 AI the user chose, in one of two ways:
 
@@ -270,11 +272,24 @@ not kept at all. At most 50 notes are kept, and
 a note not used for 90 days is deleted. Settings → Figure assistants → *Remember what fixed it* lists
 every note, deletes one or all, and turns the feature off. The notes never leave the computer except
 as described above and in a diagnostics bundle you choose to send.
-Tavotto itself does not upload AI prompts, responses or diffs anywhere (see "Data
-Tavotto does not upload"). The AI service, or the command-line tool in the first
+Tavotto itself does not upload AI prompts, responses or diffs anywhere, except
+the relay of Tavotto Agent when you choose it (see "Data
+Tavotto does not upload" and [Tavotto Agent](#tavotto-agent)). The AI service, or the command-line tool in the first
 case, has its own network, account and privacy behavior and is not a background
 upload performed by Tavotto. Users should review the policy of the selected service
 before using it with sensitive material.
+
+## Tavotto Agent
+
+**Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog,
+your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account.
+What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job,
+including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps,
+for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code.
+Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device;
+the rest of that task uses a one-time pass that expires after 30 minutes of inactivity.
+DeepSeek's own privacy terms apply to what it receives. If you use your own API key or a subscription sign-in instead,
+nothing goes through Tavotto's relay.
 
 ## Optional anonymous usage statistics
 
