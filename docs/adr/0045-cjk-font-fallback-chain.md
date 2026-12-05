@@ -15,7 +15,7 @@
 | 「当前值」 | 用户 / 脚本设的族仍在最前，`get_fontfamily()[0]` 不变，manifest 与预检报的都是它；下拉里能钉住的中文字体与自动回退的候选是**同一张表** |
 | 汉字由尾巴画出算不算「换了脸」 | **不算**（与画布侧 `glyphplan.substituted_chars` 同一个裁决）：那张脸对整台机器恒定、是唯一画得出它的，逐条挂建议只会训练用户忽略问题面板。值得说的是**由谁画的**：manifest 新增 `cjk_family` |
 | `cjk-fallback-missing` 的主语 | **真正画出汉字的那张脸**（`cjk_family`，没有就是正文族）对出版规范 `cjk_fallback.accepted`。接手的脸在白名单里就不响；不在就报**那张脸**（`cjkFallbackUnaccepted`），不再说「会是方框」 |
-| 字体来源 | 不变：**本仓库不分发任何字体**。候选全是系统自带或用户自装的 |
+| 字体来源 | ~~不变：本仓库不分发任何字体~~ → **§8（2026-12-05）修订**：候选仍全是系统自带或用户自装的；**一张都没装时**才退到随包的 Noto Sans / Serif SC |
 | 诊断开关 | `TAVOTTO_CJK_FALLBACK=0` 关掉中日韩尾巴（只留 DejaVu Sans）。测试用它造「一张中文字体都没有」的世界；不是产品设置 |
 
 ## 1. 背景：先量，再改
@@ -54,8 +54,9 @@
 
 ## 3. 明确没做的
 
-1. **不内置任何字体**（体积与许可证，ADR 0033 §6 原样保留）。没装任何中文字体的机器
-   （Pyodide playground、没装 Noto CJK 的 Linux）行为退回改造前：逐字报 `glyph-missing`。
+1. ~~**不内置任何字体**（体积与许可证，ADR 0033 §6 原样保留）。没装任何中文字体的机器
+   （Pyodide playground、没装 Noto CJK 的 Linux）行为退回改造前：逐字报 `glyph-missing`。~~ **§8（2026-12-05）修订**：没装任何中文字体的机器改用随包的 Noto SC；
+   Pyodide playground 不在其内（没有字体目录），行为不变。
 2. **画布文字不动**：它走 PyMuPDF 自带的 CJK 脸，本来就画得出。
 3. **不区分简繁日韩的偏好**：候选按「简体优先、无衬线优先、系统自带优先」排一次，
    繁体 / 日文 / 韩文文字由链上第一张有那个字形的脸接住，不另设偏好。
@@ -148,3 +149,41 @@ ADR 0152 的文字编辑器仍以原字符串为权威，公式沿用既有 math
 看护：`tests/test_mixed_math_cjk_runs.py`（切段规则、四种产物逐字节不变、PDF 文本层读回汉字（不武装时
 读不回，尺子先验活）、0° / 90° / 30° 与三种对齐下 Agg 墨迹落在 `get_window_extent` 里）；
 `tests/test_cjk_figure_text.py` 的 `test_mathtext_mixed_cjk_*`（manifest 与 PDF 说同一件事）。
+
+## 8. 修订（2026-12-05）：本机没有任何中文字体时，用随包的 Noto Sans / Serif SC
+
+**起因**：给数据出图写测试时发现 CI 的 Linux runner 没有中文字体，生成脚本 savefig 报 `Glyph … missing from font(s) Liberation Serif`；
+调查（只读 + 复现，三份合成表 × 三种环境）证实：**干净 Linux / 没装中文字体的 Windows 英文版上，横轴刻度、轴标题、图例里的中文全是方框**——
+预览缩略图、创建可编辑图后的预览、导出的 PDF（文本层是对的，嵌入的是 LastResort 方框字体）、PNG 一样；有系统中文字体的 macOS / Windows 中文版不受影响。
+维护者 2026-12-05 拍板「做 A 和做 B」；本节是 B，A（数据页的一句话、候选名补全）见 ADR 0178 同日修订。
+
+| 问题 | 裁决 |
+|---|---|
+| 原决定 | §3 第 1 条与「字体来源」：本仓库不给 matplotlib 分发字体；批准字体（ADR 0060）只给画布文字的 RenderCore 用（ADR 0072）。 |
+| 为什么现在改 | 原决定的代价落在「没装中文字体的机器」上：用户看到方框、产品只能报一盏红灯（`glyph-missing`），与本 ADR §2 同一个判断——**红灯不能替代「字画出来」**。随包的 Noto Sans / Serif SC 本来就在每个安装包里（体积已计入，**本次不新增任何字节**）。 |
+| 改成什么 | `overrides.cjk_fallback_tail()`：本平台 / 各平台的系统候选**一张都没装**时，返回随包的 `Noto Sans SC`、`Noto Serif SC`（`overrides.bundled_cjk_families()`）。**装了任何一张系统中文字体就与随包字体无关**：不注册、不进链、manifest 的 `font_fallback_tail` 与改动前逐字相同（有 / 无随包目录两种世界逐字对照，`tests/test_cjk_bundled_fonts.py`）。 |
+| 范围 | **worker 的回退尾巴整体**，不只是数据出图脚本：尾巴本来就是 worker 给**每段**图内文字接的（§1），一处改动让数据出图的预览 / 编辑器 / 导出 PDF·PNG 与**用户自己脚本**里的中文一起被兜住；生成脚本与公共模块一个字没改（`PINNED_RUNTIME_NAME` 不变）。只做数据出图脚本的替代方案要往每个生成脚本的 `pick_fonts` 里塞字体目录查找，脚本脱离 Tavotto 运行时仍用不上字体，改动面更大、收益更小，所以不取。 |
+| 字体怎么找到 | worker 是用户解释器里的子进程，`tavotto.rendercore` 不一定能 import；`overrides.py` 按**自己的位置**找：`<包>/resources/fonts/`（`TAVOTTO_FONTS_DIR` 排他覆盖，与 `rendercore.fonts.fonts_dir()` 同名同义，worker 继承父进程环境）与 `<包>/rendercore/fonts_allowlist.json`。源码树 / wheel / PyInstaller 冻结产物（`_MEIPASS/tavotto/`，`tavotto.spec` 的 datas 已含这两处）布局一致。 |
+| 只认批准字节 | 照 ADR 0060 规则 1：逐张核 `allowlist` 里的 sha256，**字节不符不注册**；常规与粗体两个字重缺一个就整族不用（轴标题是粗体，不让粗体悄悄落到别的脸上）。目录缺失 / allowlist 读不到 = 静默退回改动前的行为，不报错。 |
+| 衬线配衬线 | 正文第一个画得出的族是衬线（通用族 `serif`；具体字体看 OS/2 的 PANOSE，字体没填就按名字，`overrides._is_serif_family`）时 `Noto Serif SC` 排在 `Noto Sans SC` 前，否则相反。数据出图默认是衬线西文，所以默认配 Noto Serif SC。 |
+| 诊断开关 | `TAVOTTO_CJK_FALLBACK=0` 含义不变且更强：**不要任何中文回退**（系统与随包都不要），既有「方框被报成问题」那族用例照旧有效。 |
+| 代价 | 只发生在没有系统中文字体的机器上，且每个 worker 一次：核 4 个字体文件的 sha256 + `addfont`，本机（M 系列、热盘）约 0.1 s。注册后字体下拉里多出这两个族。 |
+| 预检 | 随包字体画出汉字时，manifest 的 `cjk_family` 报 `Noto Sans SC` / `Noto Serif SC`。出版规范 `cjk_fallback.accepted`（`lab-publication-v1`）里有 `Noto Sans CJK SC` / `Noto Serif CJK SC` 而**没有**这两个 SC 子集的名字，所以 `required` 的规范下预检给一条 `cjk-fallback-unaccepted`（warn，说的是那张脸）。这比改动前的 `glyph-missing`（error）+ `cjk-fallback-missing`（warn）少、且说的是事实；**不改规范数据，也不把它说成合规**。要不要把这两个名字加进白名单留给维护者（同一份字体设计，见下）。 |
+
+**实测：子集覆盖**（`fonts_allowlist.json` 登记的四张脸，FT2Font 字符映射；GB2312 一级 3755 字是常用字表的实测代理，「通用规范汉字一级字表 3500」本机没有逐字表）：
+
+| 脸 | GB2312 一级 | GB2312 二级 | 假名 | 全角 FF01–FF5E | CJK 标点 3000–303F | CJK 基本区 | 扩展 A | 繁体样本 23 | 韩文音节 |
+|---|---|---|---|---|---|---|---|---|---|
+| Noto Sans SC Regular / Bold | 3755 / 3755 | 3008 / 3008 | 176 / 176 | 94 / 94 | 64 / 64 | 20976 / 20992 | 6582 / 6592 | 23 / 23 | **0 / 11172** |
+| Noto Serif SC Regular / Bold | 3755 / 3755 | 3008 / 3008 | 176 / 176 | 94 / 94 | 64 / 64 | 20971 / 20992 | 6582 / 6592 | 23 / 23 | **0 / 11172** |
+
+四张脸都有 °μ±×≤≥≈→Å℃‰α。**韩文完全没有**，基本区缺的 16 / 21 个码位与扩展 A 缺的 10 个是生僻码位：这些字仍然会是方框，由 `manifest.glyphs_missing` / 预检 `glyph-missing` 照常报，数据页那一句话（ADR 0178 同日修订）兜住这种情况。
+
+**不解决的事**
+1. 导出的 `.py` 拿到别的机器单独运行时没有这套字体：脚本里写的是族名（ADR 0171 的 `_font_to(obj, chain, family)` 还会把本机探测到的尾巴字面写进去，系统字体如此、随包的 Noto 也如此），那台机器上 matplotlib 会报 `findfont: Font family 'Noto Sans SC' not found` 并退回别的字体。这与 PingFang SC 等系统字体名写进脚本的既有行为同类，本次不另设机制。
+2. 韩文、生僻汉字（见上）。
+3. SVG 导出（`svg.fonttype: none`）保留文本、不嵌字体：能否显示成汉字取决于打开它的那台机器，与改动前相同。
+4. Pyodide playground 没有字体目录，行为不变。
+5. 打包层面：wheel（`[tool.hatch.build] artifacts`）与 PyInstaller（`resources/` datas、缺字体拒绝打包）本来就带这批字体，且 `rendercore/fonts_allowlist.json` 已在 datas 里；`overrides.py` 在 `tavotto.spec` 的 worker 源码清单里。**macOS / Windows 冻结产物里 worker 的 `__file__` 相对路径是否真能走到字体目录，本机无法验证**（本机只验证了源码树布局），列为未验证项，发版前由冒烟（`smoke_app.py` 真启动真渲染）与 Windows Lab 补。
+
+看护：`tests/test_cjk_bundled_fonts.py`（剥掉系统字体的 worker 子进程：衬线 / 无衬线 × 常规 / 粗体、PDF 嵌入字体名与文本层、系统字体优先且不注册随包字体、ASCII 逐像素不变、子集外的字仍报缺、字节被改的字体不注册、目录缺失退回旧行为、`TAVOTTO_CJK_FALLBACK=0`、族名 / 环境变量与字体政策同源）；`tests/test_ai_data_cjk_glyphs.py`（数据出图端到端，含「没有随包字体 = 改动前的世界」的反证）。

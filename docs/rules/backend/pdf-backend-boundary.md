@@ -117,6 +117,11 @@ order: 70
   的主语是它而不是正文族名。`TAVOTTO_CJK_FALLBACK=0` 关掉尾巴——测试用它造
   「没有中文字体」的世界（`test_glyph_coverage_figure.py`），不是产品设置。
   看护 `tests/test_cjk_figure_text.py`。
+  **一张系统中文字体都没装时（ADR 0045 §8，2026-12-05）**尾巴退到随包的 `Noto Sans SC` / `Noto Serif SC`
+  （`overrides.bundled_cjk_families()`：按 `fonts_allowlist.json` 逐张核 sha256、常规 + 粗体齐才用、`addfont` 注册，
+  衬线正文配 Serif、否则 Sans）；**装了任何一张系统字体就不注册、不进链**，行为与 §8 之前逐字相同。字体目录按
+  `overrides.py` 自己的位置（`<包>/resources/fonts`，`TAVOTTO_FONTS_DIR` 排他覆盖）找，不 import `rendercore`。
+  `TAVOTTO_CJK_FALLBACK=0` 连随包的一起关。看护 `tests/test_cjk_bundled_fonts.py`、`tests/test_ai_data_cjk_glyphs.py`。
 - **公式与汉字同一行（ADR 0045 §7）**：一行有成对 `$` 时 mathtext 整行接手、`$` 外的
   汉字没有回退。Tavotto 接手渲染的时段里 `engine/mixedtext.py` 在渲染器的量字 / 画字
   入口把这种行切成段（外来汉字走普通文字、`$…$` 段原样 mathtext、共一条基线）。

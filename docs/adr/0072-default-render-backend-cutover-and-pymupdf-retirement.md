@@ -132,3 +132,11 @@ registry R13 / R14 / R15 / CP08 / CP08-E）；`docs/legal/COMMERCIALIZATION_DEPE
 * `glyph-substituted` 规则与 `fallback` 层保留为空档（ADR 0060 的四步顺序不变、两侧闭集常量不变），不删。
 * `MIN_TAVOTTO_VERSION`：桥的 import 集本阶段没变，本 PR **不抬**；U08 的备注（`artifactinspect` 进 bridge import 集）
   随 v0.16.0 发出后在 v0.17.0 抬到 0.17.0——归 U11 的发行准备。
+
+## 修订（2026-12-05）：批准的中文字体也给 worker 的图内文字回退链用
+
+本 ADR 与 ADR 0060 把批准字体（Liberation / Noto SC）的用途限在 RenderCore（画布文字），matplotlib 这条路只认系统字体
+（ADR 0045 §3 第 1 条）。调查证实这让没装中文字体的机器（干净 Linux、没装中文字体的 Windows 英文版）上的图内中文全是方框，
+维护者 2026-12-05 拍板修订：**一张系统中文字体都没有时，worker 的回退尾巴退到随包的 Noto Sans / Serif SC**（ADR 0045 §8 全文：
+范围、只认 allowlist 字节、子集覆盖实测、不解决的事）。本 ADR 的其余裁决不变：渲染闭包仍零 PyMuPDF；字体仍不进 git、
+随包 datas 与缺字体拒绝打包不变；许可证仍是 OFL 1.1（嵌入文档与随软件分发都被允许，不修改字体）；**安装包体积不变**（字体本来就在包里）。
