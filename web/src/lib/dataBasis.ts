@@ -24,7 +24,7 @@ const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 const RANKED = ['ranking_points', 'ranking_bar', 'ranking_dots']
 
 export interface BasisSentence {
-  key: 'rowsErr' | 'rowsBar' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
+  key: 'rowsErr' | 'rowsBar' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
   /** `errColumns` 的 `columns` 是列名数组（界面各加引号再相连）；别的都是数 / 字符串 */
   values: Record<string, number | string | string[]>
 }
@@ -72,8 +72,11 @@ export function basisOf(c: {
   } else if (f) {
     const trend = TREND.includes(c.title_code)
     if (viaColumn || RANKED.includes(c.title_code)) {
+      // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
+      const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
+      if (ys > 1 && (c.title_code === 'ranking_dots' || c.title_code === 'ranking_points')) main.push({ key: 'rowsMulti', values: { n: f.drawn, k: ys } })
       // 柱不是「点」：`bar_err` / `ranking_bar` 写「每行一根柱」
-      main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
+      else main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
     } else if (SCATTER.includes(c.title_code)) {
       main.push({ key: 'points', values: { drawn: f.drawn } })
     } else if (f.groups != null && f.n_min != null && f.n_max != null) {

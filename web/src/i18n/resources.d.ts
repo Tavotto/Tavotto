@@ -504,6 +504,7 @@ export default interface Resources {
         "points": "按 {{drawn}} 个点绘制，每行一个点",
         "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
         "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
+        "rowsMulti": "按 {{n}} 行绘制，每行 {{k}} 个点",
         "seriesApart": "{{k}} 个系列，各有 {{n}} 个数据点；有效数据覆盖位置不同",
         "seriesEach": "{{k}} 个系列，分别有 {{counts}} 个数据点",
         "seriesEqual": "{{k}} 个系列，各有 {{n}} 个数据点",
@@ -601,11 +602,13 @@ export default interface Resources {
         },
         "ranking_dots": {
           "title": "横向排序点图",
-          "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。"
+          "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。",
+          "why_multi": "每个类别的几个值并排在同一行，按第一列从高到低排好，看谁高谁低。"
         },
         "ranking_points": {
           "title": "排序点图",
-          "why": "每个类别一个值，从高到低排好，看谁高谁低。"
+          "why": "每个类别一个值，从高到低排好，看谁高谁低。",
+          "why_multi": "每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。"
         },
         "scatter": {
           "title": "散点",
