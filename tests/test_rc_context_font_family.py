@@ -415,6 +415,19 @@ def test_safe_worker_export_cjk_with_inline_math(tmp_path):
     )
 
 
+def test_safe_worker_export_windows_simsun(tmp_path):
+    """#2396 的 Windows 真机项：脚本在 rc_context 里点名 SimSun（宋体），预览 / 导出与终端直接运行同一种字体。"""
+    if not Path(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "simsun.ttc").is_file():
+        pytest.skip("本机没有 simsun.ttc（只在装了宋体的 Windows 上判）")
+    body = _cjk_body("SimSun")
+    fonts = _safe_export_fonts(tmp_path, body)
+    terminal = _terminal_fonts(tmp_path, SCRIPT.format(body=body))
+    norm = lambda names: {f.replace(" ", "").replace("-", "").lower() for f in names}  # noqa: E731
+    assert any("simsun" in f for f in norm(terminal)), f"前提：终端里确实是宋体：{terminal}"
+    assert any("simsun" in f for f in norm(fonts)), f"导出里没有宋体：{fonts}（终端 {terminal}）"
+    assert not any("DejaVuSerif" in f for f in fonts), f"西文 / 刻度退成了默认衬线：{fonts}"
+
+
 # ---------------------------------------------------------------- 写回：热态 == 文件 == 全新 worker 重放
 
 WB_STEM = "RcFont"
