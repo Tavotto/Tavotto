@@ -2906,6 +2906,7 @@ def _structured(
                 timeout_s=ai_structured.CLI_TIMEOUT_S if cli else MODEL_TIMEOUT_S,
             ),
             conn=conn,
+            kind="figure_edit",  # 内置 AI 的任务类型：按图改（上限与改图助手同档），不是 data_roles 那档（输出上限 2,000 会截断方案）
             **({"effort": sel["effort"]} if sel.get("effort") and not cli else {}),
             **({"images": imgs} if imgs else {}),
         )

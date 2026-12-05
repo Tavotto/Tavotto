@@ -1197,6 +1197,46 @@ def test_hosted_task_failure_never_falls_back_to_a_cli_for_image_requests(
         assert called == [cli] and res.ok
 
 
+# ---------------------------------------------------------------------------
+# 结构化通道的任务类型按调用方走（不再一律 data_roles：账本类型与网关上限都按 kind）
+# ---------------------------------------------------------------------------
+def test_call_structured_opens_the_task_kind_the_caller_names(gw):
+    post = FakePost([_ok_reply()])
+    res = ai_structured.call_structured(
+        system="S", user="U", validate=_validate, post=post, kind="figure_edit"
+    )
+    assert res.ok and gw.kinds() == ["figure_edit"]
+
+
+def test_changeplan_model_calls_open_a_figure_edit_task(gw, monkeypatch):
+    """审阅「交给 Agent 修改」：方案输出可达几千 token，data_roles 那档（输出上限 2,000）会截断；按图改与改图助手同档。"""
+    from tavotto.engine import changeplan as cp
+
+    post = FakePost([_ok_reply()])
+    monkeypatch.setattr(cp, "_CALL", lambda **kw: ai_structured.call_structured(post=post, **kw))
+    out = cp._structured("S", "U", _validate, {"connection": hosted_ai.PROVIDER_ID})
+    assert out == {"answer": 1}
+    assert gw.kinds() == ["figure_edit"] and gw.paths()[-1] == "/v1/task/close"
+
+
+def test_data_figure_model_recipes_stay_on_data_roles(gw, monkeypatch):
+    from types import SimpleNamespace
+
+    from tavotto.engine import ai_data_model
+
+    seen = []
+
+    def spy(**kw):
+        seen.append(kw.get("kind"))
+        return ai_structured.StructuredResult(False, reason="invalid_output", detail="x")
+
+    req = SimpleNamespace(system="S", user="U", tables_sent=0, tables_omitted=0, sample_cap=0)
+    monkeypatch.setattr(ai_data_model, "build_request", lambda *a, **k: req)
+    monkeypatch.setattr(ai_structured, "call_structured", spy)
+    ai_data_model.propose_recipes(object(), conn={"kind": "key"})
+    assert seen == ["data_roles"]
+
+
 def test_changeplan_precheck_recognises_the_hosted_virtual_connection(gw):
     """助手里选了「Tavotto Agent」后审阅页「交给 Agent 修改」的同步预检：虚拟连接不落盘，用只认存储的 `get` 会误判成没有连接
     （409 change_plan_no_connection）；与 `resolve_connection` 同走 `lookup`。不依赖 `PRODUCTION_LIVE`（`gw` 用的是开发端点）。"""

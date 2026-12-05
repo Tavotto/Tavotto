@@ -267,6 +267,7 @@ def propose_recipes(
             conn=conn,
             post=post,
             max_requests=max_requests,
+            kind="data_roles",
         )
         base = {
             "tables_sent": req.tables_sent,
