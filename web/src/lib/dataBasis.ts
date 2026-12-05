@@ -21,7 +21,7 @@ const TREND = ['line_points', 'line_band', 'line_units']
 /** 表里现成的误差列画成误差线：已汇总的表，一行一个点，误差取自那一列；走专用句式（不按分组数句子），属比较（`points_err`）/ 趋势（`line_err`） */
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 /** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */
-const RANKED = ['ranking_points', 'ranking_bar']
+const RANKED = ['ranking_points', 'ranking_bar', 'ranking_dots']
 
 export interface BasisSentence {
   key: 'rowsErr' | 'rowsBar' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
@@ -156,7 +156,7 @@ export function joinBasisSentences(parts: (string | null | undefined)[], lng: st
 }
 
 /** `group_levels.basis.code` 里界面认得的码（子集：缺省 / 用户选的；被拒：五种原因）：不认得的码不写句子，免得露出键名 */
-const GROUP_BASIS_CODES = ['group_subset_peak', 'group_subset_chosen', 'group_subset_unselected', 'group_levels_too_many_levels', 'group_levels_one_row_per_level', 'group_levels_large_table', 'group_levels_merged_tables', 'group_levels_no_values'] as const
+const GROUP_BASIS_CODES = ['group_subset_peak', 'group_subset_top', 'group_subset_chosen', 'group_subset_unselected', 'group_levels_too_many_levels', 'group_levels_one_row_per_level', 'group_levels_large_table', 'group_levels_merged_tables', 'group_levels_no_values'] as const
 export type GroupBasisCode = (typeof GROUP_BASIS_CODES)[number]
 
 /** 图下那句话的翻译键与参数（`t('ai:' + key, params)`）；没有 `group_levels` / 码不认得 = null。句子本身后端不写，只给码 + 参数 */

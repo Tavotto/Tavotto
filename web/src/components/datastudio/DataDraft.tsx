@@ -111,6 +111,7 @@ export function DataDraft() {
   const unitsRow = useDataFigureStore((s) => s.unitsRow)
   const reasons = useDataFigureStore((s) => s.nothingReasons)
   const nothingN = useDataFigureStore((s) => s.nothingN)
+  const nothingMax = useDataFigureStore((s) => s.nothingMax)
   const xNotes = useDataFigureStore((s) => s.xNotes)
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
@@ -291,7 +292,7 @@ export function DataDraft() {
       ) : (
         <div className="flex flex-col items-center gap-2">
           <Line anchor="data-studio-nothing" withFeedback>
-            {[first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic'), ...xNotes.map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column }))].join(noteJoin(i18n.language))}
+            {[first ? t(`dataFigureV2.reason.${first}`, { max: nothingMax ?? 0 }) : t('dataFigureV2.nothing.generic'), ...xNotes.map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column }))].join(noteJoin(i18n.language))}
           </Line>
           {groupWhy && <p data-studio-group-levels={groupLevels!.status} className="text-sm text-ink-2">{groupWhy}</p>}
         </div>

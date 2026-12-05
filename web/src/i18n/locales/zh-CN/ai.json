@@ -590,6 +590,10 @@
         "title": "柱 + 误差棒",
         "why": "表里已经是各组的均值，用柱高表示。"
       },
+      "ranking_dots": {
+        "title": "横向排序点图",
+        "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。"
+      },
       "ranking_points": {
         "title": "排序点图",
         "why": "每个类别一个值，从高到低排好，看谁高谁低。"
@@ -633,6 +637,7 @@
     },
     "groupLevels": {
       "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+      "group_subset_top": "共 {{total}} 个，显示数值最高的 {{shown}} 个。",
       "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
       "group_subset_unselected": "共 {{total}} 个，请选择要显示的取值。",
       "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
@@ -644,12 +649,14 @@
       "selected": "已选 {{shown}} / 共 {{total}}",
       "listLabel": "选择要显示的取值",
       "peak": "峰值",
+      "value": "数值",
       "max": "最多 {{max}} 个",
       "reset": "恢复默认",
       "filter": "筛选",
       "noMatch": "没有匹配的取值",
       "tooLong": "名称过长，无法选择",
-      "keepOne": "至少保留 1 个"
+      "keepOne": "至少保留 1 个",
+      "keepTwo": "至少保留 2 个"
     },
     "reason": {
       "no_usable_table": "这个文件夹里没有能画的数据表。",
@@ -661,7 +668,9 @@
       "no_renderable_family": "这张表暂时没有能画的画法。",
       "all_candidates_rejected": "备选都没通过检查。",
       "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
-      "x_not_categorical": "所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。",
+      "x_not_categorical": "所选横轴当不了类别横轴，未能出图。",
+      "x_serial_like": "所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。",
+      "rank_too_many_labels": "所选横轴的取值超过 {{max}} 个，一张图放不下，未能出图。",
       "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
       "candidate_template_unsupported": "这种画法暂时画不出来。",
       "candidate_render_failed": "这个备选没能画出来。",

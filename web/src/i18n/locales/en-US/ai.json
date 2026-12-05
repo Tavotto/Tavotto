@@ -601,6 +601,10 @@
         "title": "Bars + error bars",
         "why": "The table already holds each group's mean, shown as bar height."
       },
+      "ranking_dots": {
+        "title": "Horizontal ranked dots",
+        "why": "One value per category, with names on the left, sorted high to low, to see which is higher."
+      },
       "ranking_points": {
         "title": "Ranked dots",
         "why": "One value per category, sorted high to low, to see which is higher."
@@ -644,6 +648,7 @@
     },
     "groupLevels": {
       "group_subset_peak": "{{total}} in total; showing the {{shown}} with the highest peaks.",
+      "group_subset_top": "{{total}} in total; showing the {{shown}} with the highest values.",
       "group_subset_chosen": "{{total}} in total; showing the {{shown}} you selected.",
       "group_subset_unselected": "{{total}} in total; choose which ones to show.",
       "group_levels_too_many_levels": "Column “{{column}}” has more than {{max}} distinct values, so it was not used for grouping.",
@@ -655,12 +660,14 @@
       "selected": "{{shown}} of {{total}} selected",
       "listLabel": "Values to show",
       "peak": "Peak",
+      "value": "Value",
       "max": "Up to {{max}}",
       "reset": "Reset to default",
       "filter": "Filter",
       "noMatch": "No matching values",
       "tooLong": "Name too long to select",
-      "keepOne": "At least one is required"
+      "keepOne": "At least one is required",
+      "keepTwo": "At least two are required"
     },
     "reason": {
       "no_usable_table": "There is no table in this folder that can be plotted.",
@@ -672,7 +679,9 @@
       "no_renderable_family": "There is no way to plot this table yet.",
       "all_candidates_rejected": "None of the options passed the checks.",
       "too_few_points": "This table has too few data points to plot ({{n}} found).",
-      "x_not_categorical": "The selected x axis has too many distinct values, or looks like an ID, to serve as a category axis, so no figure was drawn.",
+      "x_not_categorical": "The selected x axis cannot serve as a category axis, so no figure was drawn.",
+      "x_serial_like": "The values of the selected x axis look like serial numbers, and sorting by value would break the order of the numbering, so no figure was drawn.",
+      "rank_too_many_labels": "The selected x axis has more than {{max}} distinct values, which do not fit in one figure, so no figure was drawn.",
       "group_units_differ": "The values use different units and should not share one figure. Choose which ones to show in the right panel first.",
       "candidate_template_unsupported": "This kind of plot can’t be drawn yet.",
       "candidate_render_failed": "This option couldn’t be drawn.",

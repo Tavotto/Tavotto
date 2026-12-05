@@ -6797,6 +6797,10 @@ export interface AiDataGroupLevelsSubset {
   total: number
   shown: number
   max_shown: number
+  /** 横向排序点图（ADR 0178 修订 2026-12-05）：被选的是「每行一个名字」的类别横轴（不是分组列），缺省画数值最高的 `default_shown` 个、最多 `max_shown`（30）个；
+   *  分组子集没有这两项（缺省个数就是 `max_shown`） */
+  rank?: true
+  default_shown?: number
   truncated: boolean
   /** 这次画的水平（按缺省顺序） */
   keep: string[]
@@ -6916,7 +6920,7 @@ export type AiDataProposeResponse =
       columns?: AiDataMixedColumn[]
     }
   | ({ kind: 'candidates'; session: string; items: AiDataProposeItem[]; dropped: AiDataDropped[]; few_points?: { n: number }; prepared?: AiDataPreparedInfo } & AiDataLazyInfo)
-  | ({ kind: 'nothing'; reasons: string[]; dropped?: AiDataDropped[]; params?: { n?: number } } & AiDataLazyInfo)
+  | ({ kind: 'nothing'; reasons: string[]; dropped?: AiDataDropped[]; params?: { n?: number; max?: number } } & AiDataLazyInfo)
 
 /** 候选读的是「让 AI 整理数据」整理好的表时，响应顶层的 `prepared`（核对档位 B + 来源证明的数；不含文件名 / 列名 / 脚本内容） */
 export interface AiDataPreparedInfo {
