@@ -68,7 +68,8 @@ PRODUCTION_ENDPOINTS = {"cn": PRODUCTION_ENDPOINT, "global": "https://review.tav
 PRODUCTION_LIVE = True
 #: 海外线路（Cloudflare，`review.tavotto.com`）是否已部署并验通（ADR 0233 §一）。False 时 `line=global` 的**新**请求按 cn 执行
 #: （这是开关关着的定义，不是失败回退）；验通后单独一个 PR 改 True。设了 `TAVOTTO_REVIEW_ENDPOINT_GLOBAL` 视为开着。
-GLOBAL_LIVE = False
+#: 2026-12-05 review.tavotto.com 部署并经真引擎端到端验通（建链接、上传、审阅读图、意见、作者拉取、额度、更新、停止后图片立即 404），维护者同意打开（ADR 0233）。
+GLOBAL_LIVE = True
 
 #: 直传存储地址的主机白名单（COS 桶域名 + CloudBase 存储域名）；回环开发模式另允许与端点同源。
 UPLOAD_HOST_SUFFIXES: tuple[str, ...] = (".myqcloud.com", ".tcb.qcloud.la", ".tcloudbaseapp.com")

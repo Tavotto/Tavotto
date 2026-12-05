@@ -119,6 +119,8 @@ def _start_fake_review() -> None:
     srv = _PlainFake(_Plain(), new_limit=50)
     srv.__enter__()
     os.environ[reviewshare.ENV_ENDPOINT] = srv.base
+    # 两条线路都指向这个回环假服务：英文界面走 global（ADR 0233，GLOBAL_LIVE=True），不设就会去连生产 review.tavotto.com
+    os.environ[reviewshare.ENV_ENDPOINT_GLOBAL] = srv.base
     os.environ[diagsend.ENV_DEV_LOOPBACK] = "1"
     os.environ.pop(reviewshare.ENV_HARD_OFF, None)
 

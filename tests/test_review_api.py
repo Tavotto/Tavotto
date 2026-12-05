@@ -32,6 +32,9 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     for name in (reviewshare.ENV_HARD_OFF, reviewshare.ENV_ENDPOINT, diagsend.ENV_DEV_LOOPBACK):
         monkeypatch.delenv(name, raising=False)
+    # 用例默认只有 cn 一个模拟端：生产里海外线路已开（GLOBAL_LIVE=True），这里关掉；要测海外线路就设 ENV_ENDPOINT_GLOBAL 指向第二个模拟端
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", False)
+    monkeypatch.delenv(reviewshare.ENV_ENDPOINT_GLOBAL, raising=False)
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
     m.app.config["TESTING"] = True
     m.reset_projects()

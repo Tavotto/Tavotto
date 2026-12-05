@@ -63,4 +63,5 @@
 
 - 正面：海外审阅者打开的是英文页面、`.com` 链接，图和意见不存在中国大陆；中文用户路径一字不变。
 - 代价：两套托管面（同一份业务代码）；Cloudflare 用量计入现有 Workers Paid（估算远在包含额度内）；大陆的英文界面作者走海外线路可能偏慢；两条线路额度各自计数。
-- 未做（NOT_RUN）：Cloudflare 资源开通、域名、真实端到端、Windows / macOS 真机。
+- 2026-12-05：R2 开通、Worker / Durable Object / 桶部署、`review.tavotto.com` 绑定、真引擎端到端全部通过（记录在 infra `serverless/review/README.md`），`GLOBAL_LIVE` 改 `True`。
+- 未做（NOT_RUN）：Windows / macOS 真机从界面走一遍。
