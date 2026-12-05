@@ -59,8 +59,10 @@
   | 年度 | ¥168 / $29 | ¥67.2 / $11.6 | ¥5.5 / $0.95 | 约 500 次 |
   | 投稿季 | ¥68 / $12 | ¥27.2 / $4.8 | ¥9.1 / $1.6 | 约 820 次 |
   | 冲刺月 | ¥35 / $6 | ¥14.0 / $2.4 | ¥14.0 / $2.4 | 约 1,270 次 |
+  | 买断（0230） | ¥198 / $35 | ¥79.2 / $14.0 | 按这笔的有效期折算 | |
   | 课题组 | 每份同年度 | | 每人同年度 | |
 
+- **买断与其他档同一条规则**（用户 2026-12-05 定：买断额度「按实际付款的 40%」）：这笔的总预算 = 实付 × 40%（¥198 / $35 即 ¥79.2 / $14.0），发放方式、有效期（取这笔在台账上占的时段）、退款作废都与其他档相同，不另设口径。
 - **额度按授权计，不按设备计**（维护者 2026-11-21 确认）：花费与当日用量都记在授权号上（`licenses.ai_spent_total`、`ai_daily` 按「授权号 + 北京日」）。同一授权下绑定的电脑（最多 2 台）共用一份额度与一个当日上限；在一台上解绑、换一台用同一激活码激活，余额与当日已用照旧延续，不清零、不多出一份。课题组的每份是独立授权，额度不互通。
 - **允许略超 40%**（维护者 2026-11-21：「可以透支一个任务」）：放行只看余额 ≥ 放行线，放行后的任务跑到底（§五.3），所以一笔购买的实际花费最多是 40% + 一个任务的上限。
 - 账本按币种分开记；人民币订单的预算用人民币微元，美元订单用美元微元，上游价格按配置汇率折算后扣。
@@ -217,17 +219,9 @@ Haiku 5.5 约 $0.0007、gpt-5-mini 约 $0.0024、gpt-5 约 $0.012、Sonnet 5.5 �
   授权号的哈希、任务类型、上游模型、token 数、成本、耗时、结果码。保留 90 天。
 - 用自带 key 时一个字节都不经过我们。
 - `docs/privacy.md` 新增「Tavotto Agent」一节（维护者 2026-11-21 定名），并改掉「Optional AI assistant」里「Tavotto never relays these requests through its own servers」这句
-  （改成「除了 Tavotto Agent，……」）。草稿如下，维护者 2026-11-21 认可，随网关上线的 PR 写进 privacy.md：
+  （改成「除了 Tavotto Agent，……」）。草稿如下，维护者 2026-11-21 认可、**2026-12-05 批准修订（补访问日志、台账、通行证措辞；同日用户选 B：披露数据出图 auto 默认走内置 AI）**，随网关上线的 PR 写进 privacy.md：
 
-  > **Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog,
-  > your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account.
-  > What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job,
-  > including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps,
-  > for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code.
-  > Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device;
-  > the rest of that task uses a one-time pass that expires after 30 minutes of inactivity.
-  > DeepSeek's own privacy terms apply to what it receives. If you use your own API key or a subscription sign-in instead,
-  > nothing goes through Tavotto's relay.
+  > **Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog, your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account. What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job, including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps, for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code; how much of your AI allowance you have used, per day and in total, is kept with your license record for as long as the license exists. Like our other servers, the relay's web server keeps an access log for 30 days (time, IP address shortened to its first three parts, path, status code, size and duration; no request contents). Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device; the rest of that task uses a pass that expires when the task ends or after 30 minutes of inactivity. DeepSeek's own privacy terms apply to what it receives. If you have the paid edition, "Understand data" uses Tavotto Agent by default while its AI menu is set to "Automatic", ahead of any API key you added yourself, and this counts against your AI allowance. To keep your data off the relay, pick your own connection in that menu or choose "Don't analyze with AI". If you use your own API key or a subscription sign-in for a task, nothing from that task goes through Tavotto's relay.
 
 ### 十、部署：网关放在边缘节点 tavotto-dl，账本留在 CloudBase
 

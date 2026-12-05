@@ -1133,6 +1133,18 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 看护 `tests/test_ai_data_text_x_pick.py`（列出的顺序与排除、各种结果、没点名时除末尾多出的文字列外与从前逐项相同、已汇总表不出现、x 与 group 同一列两个方向、`group_keep` 在时换横轴、AI 建议后手动改回）、`web/src/components/datastudio/textXPick.test.tsx`；反证：`text_x_options` 打成空，列出 / 显示所选的用例变红。`test_ai_data_text_x.py` / `test_ai_data_text_x_stack.py` / `test_ai_data_ranking_dots.py` 里四处 `roles.x is None` 的断言改成所选的那一列（`groupUnselected.test.tsx` 同理）——这是本条唯一改动的既有断言。
 
+## 修订（2026-12-05）：点名的横轴已被采用时，不再附「指定的横轴未采用」（`ai_data_propose.x_notes`）
+
+**现象**：列名像个体编号的文字列（`specimen` / `sample` 一类，`id_like` 按**列名**判）被点成横轴，图用它当类别轴画了出来（竖向排序图或横向排序点图），图下方却仍写「指定的横轴「…」未采用：编号列不能作为横轴」。#2605 让用户能手动点文字横轴之后，这句自相矛盾的话变得容易遇到。
+
+**原因**：`x_rejection` 只要点名的列在 `id_like` 里就给 `x_not_usable`，`x_notes()` 在最终响应里无条件附上，不看这一列是否已被某个备选采用。
+
+**规则**：出备选时把各备选配方里用作 `x` / `group` / `facet` 的列收起来，点名的横轴在其中就不附这句。没有备选（`nothing`）与提问（`ask`）的分支不变；数值样的编号列（个体编号 1..N）被当有序横轴拒掉、整列同值等「确实没被采用」的情形，说明照旧。不新增、不修改任何文案与原因码。
+
+**没有动的**：`id_like`（按列名）与 `serial_like`（按取值、行序逐行 +1）两条判据各自的定义。它们回答的是不同的问题，本修订只是不让前者的说明在列已被采用时出现。
+
+看护：`tests/test_ai_data_x_note_adopted.py`。
+
 ## 修订（2026-12-05）：排序点图第二期——名字每行一个、被点名的 2–3 个同量纲数值列画成同一行多个颜色的点（`ai_data_recipe._multi_rank_pick` / `_multi_ranked_ok` / `RANK_MULTI_MAX`、`ai_data_template.rank_more_cells`）
 
 **起因**：2026-12-04 的 #2593 如实记下一个缺口——名字列 + 多个被点名的数值列、没有有序横轴时，`_resolve_roles` 把多列纵轴当没给，只画**最后一个**数值列，另几列被悄悄丢掉（响应里 `roles.y` 也只报那一列）。维护者 2026-12-04 的决定（原话）：「同一行多个颜色点，按第一列排序，最多 3 列」；方案里写过、他一并认可的：只在 AI 或用户**明确点名了多列**时才这样画，规则不自己去挑多列；图内不加脚注。
