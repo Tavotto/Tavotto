@@ -168,7 +168,7 @@ ADR 0152 的文字编辑器仍以原字符串为权威，公式沿用既有 math
 | 衬线配衬线 | 正文第一个画得出的族是衬线（通用族 `serif`；具体字体看 OS/2 的 PANOSE，字体没填就按名字，`overrides._is_serif_family`）时 `Noto Serif SC` 排在 `Noto Sans SC` 前，否则相反。数据出图默认是衬线西文，所以默认配 Noto Serif SC。 |
 | 诊断开关 | `TAVOTTO_CJK_FALLBACK=0` 含义不变且更强：**不要任何中文回退**（系统与随包都不要），既有「方框被报成问题」那族用例照旧有效。 |
 | 代价 | 只发生在没有系统中文字体的机器上，且每个 worker 一次：核 4 个字体文件的 sha256 + `addfont`，本机（M 系列、热盘）约 0.1 s。注册后字体下拉里多出这两个族。 |
-| 预检 | 随包字体画出汉字时，manifest 的 `cjk_family` 报 `Noto Sans SC` / `Noto Serif SC`。出版规范 `cjk_fallback.accepted`（`lab-publication-v1`）里有 `Noto Sans CJK SC` / `Noto Serif CJK SC` 而**没有**这两个 SC 子集的名字，所以 `required` 的规范下预检给一条 `cjk-fallback-unaccepted`（warn，说的是那张脸）。这比改动前的 `glyph-missing`（error）+ `cjk-fallback-missing`（warn）少、且说的是事实；**不改规范数据，也不把它说成合规**。要不要把这两个名字加进白名单留给维护者（同一份字体设计，见下）。 |
+| 预检 | 随包字体画出汉字时，manifest 的 `cjk_family` 报 `Noto Sans SC` / `Noto Serif SC`。出版规范 `cjk_fallback.accepted`（`lab-publication-v1`）里有 `Noto Sans CJK SC` / `Noto Serif CJK SC` 而**没有**这两个 SC 子集的名字，所以 `required` 的规范下预检给一条 `cjk-fallback-missing`（warn，文案键 `cjkFallbackUnaccepted`，说的是那张脸：「含中日韩字符的文字由 Noto Serif SC 画出（正文字体 STIXGeneral），它不在规范接受的中文字体里」，实测）。这比改动前的 `glyph-missing`（error）+ `cjk-fallback-missing`（warn）少、且说的是事实；**不改规范数据，也不把它说成合规**。要不要把这两个名字加进白名单留给维护者（同一份字体设计，见下）。 |
 
 **实测：子集覆盖**（`fonts_allowlist.json` 登记的四张脸，FT2Font 字符映射；GB2312 一级 3755 字是常用字表的实测代理，「通用规范汉字一级字表 3500」本机没有逐字表）：
 
@@ -184,6 +184,8 @@ ADR 0152 的文字编辑器仍以原字符串为权威，公式沿用既有 math
 2. 韩文、生僻汉字（见上）。
 3. SVG 导出（`svg.fonttype: none`）保留文本、不嵌字体：能否显示成汉字取决于打开它的那台机器，与改动前相同。
 4. Pyodide playground 没有字体目录，行为不变。
+6. **公式里面的汉字**（`$x_{对照}$`、`$\mathrm{浓度}$`）：归 mathtext 的字体集（`mathtext.fontset`），不走回退链，**有无系统字体都是 `¤¤`**（实测，系统字体机器上同样），且 `manifest.missing_glyphs` 跳过 `$…$` 片段、不报缺字（既有行为，§7）。公式**外**的汉字（`浓度 ($\mu$mol/L)`）由 §7 的分段排接住。
+7. 斜体中文：随包字体没有斜体脸，matplotlib 在同族内退成正体显示，**不是方框**（实测，常规 / 粗体 / 粗斜体都正常）。
 5. 打包层面：wheel（`[tool.hatch.build] artifacts`）与 PyInstaller（`resources/` datas、缺字体拒绝打包）本来就带这批字体，且 `rendercore/fonts_allowlist.json` 已在 datas 里；`overrides.py` 在 `tavotto.spec` 的 worker 源码清单里。**macOS / Windows 冻结产物里 worker 的 `__file__` 相对路径是否真能走到字体目录，本机无法验证**（本机只验证了源码树布局），列为未验证项，发版前由冒烟（`smoke_app.py` 真启动真渲染）与 Windows Lab 补。
 
 看护：`tests/test_cjk_bundled_fonts.py`（剥掉系统字体的 worker 子进程：衬线 / 无衬线 × 常规 / 粗体、PDF 嵌入字体名与文本层、系统字体优先且不注册随包字体、ASCII 逐像素不变、子集外的字仍报缺、字节被改的字体不注册、目录缺失退回旧行为、`TAVOTTO_CJK_FALLBACK=0`、族名 / 环境变量与字体政策同源）；`tests/test_ai_data_cjk_glyphs.py`（数据出图端到端，含「没有随包字体 = 改动前的世界」的反证）。
