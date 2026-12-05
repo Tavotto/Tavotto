@@ -70,7 +70,7 @@ describe('右栏「目的」', () => {
     useDataFigureStore.getState().clear()
   })
 
-  it('选项来自响应，文案是「比较各组 / 看趋势 / 看关系 / 看分布」；当前值是 purpose.code；在分组之后、误差线之前；source 不区分（没有灰字）', async () => {
+  it('选项来自响应，文案是「比较各组 / 看趋势 / 看关系 / 看分布」；当前值是 purpose.code；在分组之后、误差棒之前；source 不区分（没有灰字）', async () => {
     seed({ code: 'trend', source: 'data', options: ['compare_groups', 'trend', 'relationship', 'distribution'] })
     await mount(<DataPanel />)
     const row = q('[data-data-role="purpose"]')!
@@ -138,7 +138,7 @@ describe('主图下面「为什么不是这张」', () => {
   const img = () => q<HTMLImageElement>('[data-candidate-image] img')!
 
   it.each([
-    ['summary_hides_spread', '柱和误差线通常只代表均值与离散程度，不显示每个观测值。'],
+    ['summary_hides_spread', '柱和误差棒通常只代表均值与离散程度，不显示每个观测值。'],
     ['line_needs_order', '连线通常代表连续变化的量。'],
     ['order_prefers_line', '横轴有顺序，连线更能看出走势。'],
     ['answers_other_purpose', '你选的是「比较各组」，这张回答的是另一个问题。'],
@@ -169,6 +169,6 @@ describe('主图下面「为什么不是这张」', () => {
   it('bar_error 现有的说明句（个别点会藏在柱里）一字不改，与这句并存', async () => {
     await show({ title_code: 'bar_error', why_code: 'bar_error', error: 'sd', why_not: { code: 'summary_hides_spread', guidance: [], tier: 'data' } })
     expect(q('[data-candidate-why]')!.textContent).toContain('个别点会藏在柱里')
-    expect(q('[data-candidate-whynot]')!.textContent).toBe('柱和误差线通常只代表均值与离散程度，不显示每个观测值。')
+    expect(q('[data-candidate-whynot]')!.textContent).toBe('柱和误差棒通常只代表均值与离散程度，不显示每个观测值。')
   })
 })
