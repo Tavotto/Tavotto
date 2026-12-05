@@ -523,3 +523,86 @@ def test_the_note_stays_when_a_numeric_id_column_is_refused_as_the_axis(tmp_path
     notes = _x_not_usable(out)
     assert notes and notes[0]["params"] == {"column": "subject_id", "why": "id_like"}
     assert all(i["values"].get("x") != "subject_id" for i in out.get("items", []))
+
+
+# =========================================================================== 多列的格子规则（`<0` 这类夹着文字的格子）：每个被画的列都套，刻度 / 取名字 / 单位判断都按真会画的值
+def _cells_table(tmp_path, name, n=40, third=False):
+    """第一列约 10000、第二列约 1（其中一格是 `<0`）、可选的第三列约 5（其中一格也是 `<0`）：量级差很大，选刻度时 `<0` 是文字还是 0 决定线性 / 对数。"""
+    names = _names(n)
+    rows = []
+    for i, nm in enumerate(names):
+        row = [nm, round(10000 + i * 37.5, 2), round(1 + (i % 7) * 0.05, 3)]
+        if third:
+            row.append(round(5 + (i % 5) * 0.2, 2))
+        rows.append(row)
+    rows[n - 7][2] = "<0"
+    if third:
+        rows[n - 4][3] = "<0"
+    cols = ["a_mM", "b_mM", *(["c_mM"] if third else [])]
+    return _table(tmp_path, name, ["name", *cols], rows), cols
+
+
+@pytest.mark.parametrize("mode", ["extract", "skip"])
+def test_the_other_columns_cell_rules_are_applied_before_the_scale_is_chosen(tmp_path, mode):
+    f, cols = _cells_table(tmp_path, f"cells_{mode}")
+    out = _run(f, {"x": "name", "y": cols, "cells": {"b_mM": {"mode": mode}}})
+    assert out["kind"] == "candidates" and _shapes(out)[0] == "ranking_dots"
+    rec = _recipe_of(out, "ranking_dots")
+    assert list(rec.y) == cols and out["roles"]["y"] == cols  # 画出两列，没有退回只画第一列
+    # 'extract'：`<0` 取出 0，画出的值里有 0 → 不能是对数轴；'skip'：那一格不画，两列相差 4 个数量级 → 对数轴
+    assert rec.scale == ("linear" if mode == "extract" else "log_y")
+    assert out["items"][0]["values"]["y"] == cols
+
+
+def test_a_third_columns_cell_rule_counts_too(tmp_path):
+    f, cols = _cells_table(tmp_path, "cells3", third=True)
+    out = _run(
+        f,
+        {"x": "name", "y": cols, "cells": {"b_mM": {"mode": "skip"}, "c_mM": {"mode": "extract"}}},
+    )
+    assert out["kind"] == "candidates" and out["roles"]["y"] == cols
+    assert (
+        _recipe_of(out, "ranking_dots").scale == "linear"
+    )  # 第三列的 `<0.1` 取出 0.1（有限正数）；b 列 skip 不画：这里要看的是三列一起判、不退回单列
+    assert [c.column for c in _recipe_of(out, "ranking_dots").cells] == ["b_mM", "c_mM"]
+
+
+def test_vertical_multi_columns_already_applied_every_rule(tmp_path):
+    """对照：≤ 30 个名字的竖向路径本来就逐列套规则（`_ranking_shape`）。"""
+    f, cols = _cells_table(tmp_path, "cellsv", n=12)
+    out = _run(f, {"x": "name", "y": cols, "cells": {"b_mM": {"mode": "extract"}}})
+    assert _shapes(out)[0] == "ranking_points" and out["roles"]["y"] == cols
+    assert _recipe_of(out, "ranking_points").scale == "linear"
+
+
+def test_counter_proof_applying_rules_to_the_first_column_only_falls_back_to_one_column(
+    tmp_path, monkeypatch
+):
+    real = R._rank_wide_stats
+
+    def first_only(values, rw, ys, cells):
+        return real(values, rw, ys[:1], cells)
+
+    monkeypatch.setattr(R, "_rank_wide_stats", first_only)
+    f, cols = _cells_table(tmp_path, "cells_cp")
+    out = _run(f, {"x": "name", "y": cols, "cells": {"b_mM": {"mode": "extract"}}})
+    assert (
+        out["roles"]["y"] != cols
+    )  # 撤回后：选成对数刻度、校验因取出的 0 拒掉多列备选，退回只画第一列（Codex P2-1 的现象）
+
+
+# =========================================================================== 「不要横轴」+ 多列：纵轴再加一列不能让它变成折线图（前端 P2-2 的后端侧：几列当分组）
+def test_no_x_with_three_named_columns_stays_the_columns_as_groups_even_when_a_time_column_exists(
+    tmp_path,
+):
+    rows = [[i, 3 + i * 0.1, 3.2 + i * 0.11, 2.9 + i * 0.09] for i in range(12)]
+    f = _table(tmp_path, "nox_time", ["time", "a_mM", "b_mM", "c_mM"], rows)
+    for ys in (["a_mM", "b_mM"], ["a_mM", "b_mM", "c_mM"]):
+        out = _run(f, {"x": "none", "y": ys})
+        assert out["kind"] == "candidates"
+        assert all(i["values"].get("stack") == ys for i in out["items"]), [
+            i["title_code"] for i in out["items"]
+        ]
+    # 对照：把 `x: none` 丢掉，`time` 就成了折线图的横轴（P2-2 的现象）
+    out = _run(f, {"y": ["a_mM", "b_mM", "c_mM"]})
+    assert any(i["title_code"].startswith("line") for i in out["items"])

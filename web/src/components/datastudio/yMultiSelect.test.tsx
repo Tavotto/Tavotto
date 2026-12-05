@@ -164,6 +164,41 @@ describe('纵轴多选', () => {
   })
 })
 
+describe('改多选时横轴原样保留（Codex P2）', () => {
+  it('「不要横轴」+ 两列 → 再加第三列：answers.x 仍是 none（几列当分组，不变成以 time 为横轴的折线图）', async () => {
+    seed(['a_mM', 'b_mM'], { x: 'none', y: ['a_mM', 'b_mM'] })
+    propose.mockResolvedValue(okResp(['a_mM', 'b_mM', 'c_mM']))
+    await mount(<DataPanel />)
+    await open()
+    await click('c_mM')
+    await esc()
+    await flush()
+    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'none', y: ['a_mM', 'b_mM', 'c_mM'] })
+  })
+
+  it('多列减到单列：沿用原有行为（放掉「不要横轴」的绑定，与单选逐字相同）', async () => {
+    seed(['a_mM', 'b_mM'], { x: 'none', y: ['a_mM', 'b_mM'] })
+    propose.mockResolvedValue(okResp(['a_mM']))
+    await mount(<DataPanel />)
+    await open()
+    await click('b_mM')
+    await esc()
+    await flush()
+    expect(propose.mock.calls[0]![0].answers).toEqual({ y: 'a_mM' })
+  })
+
+  it('点了文字横轴 + 多列：加列、减列（仍是多列）时文字横轴保留', async () => {
+    seed(['a_mM', 'b_mM', 'c_mM'], { x: 'name', y: ['a_mM', 'b_mM', 'c_mM'] })
+    propose.mockResolvedValue(okResp(['a_mM', 'b_mM']))
+    await mount(<DataPanel />)
+    await open()
+    await click('c_mM')
+    await esc()
+    await flush()
+    expect(propose.mock.calls[0]![0].answers).toEqual({ x: 'name', y: ['a_mM', 'b_mM'] })
+  })
+})
+
 describe('与别的控件的组合', () => {
   const rank = (): AiDataGroupLevels => ({
     column: 'name', status: 'subset', mode: 'chosen', total: 97, shown: 5, max_shown: 30, rank: true, default_shown: 20, truncated: false, keep: ['P0', 'P1', 'P2', 'P3', 'P4'],

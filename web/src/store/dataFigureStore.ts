@@ -1405,11 +1405,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       const a: Record<string, unknown> = { ...get().answers, y: [...names] }
       const auto = { ...get().autoPicks }
       delete auto.y
-      const was = get().answers
-      if (was.x === 'none' && Array.isArray(was.y)) {
-        delete a.x
-        delete auto.x
-      }
+      // 多列 → 多列：横轴（含用户明确选的「不要横轴」、点名的文字横轴）原样保留——「不要横轴 + 几列」是几列当分组，再加一列不该让它变成以别的列为横轴的折线图。
+      // 只有回到单列（上面 `setRole('y', 名字)`，放掉「不要横轴」的绑定）才清它，那一条是原有的、与单选逐字相同
       reask(() => a, { autoPicks: auto })
     },
 

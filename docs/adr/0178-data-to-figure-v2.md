@@ -1155,4 +1155,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 **点名了多列、后端只采用一部分时（维护者 2026-12-05：「文案我认可」）**：依据行末尾多一句灰字，`ai:dataFigureV2.basis.yNotAdopted`「所选的几列无法画在同一张图里，已只画「{{columns}}」。」（en-US `The selected columns cannot be drawn in the same figure; only "{{columns}}" has been drawn.`；`{{columns}}` 是实际画出的列名，多于一个时用 `basis.listJoin` 并列）。条件（前端比较，`dataBasis.yNotAdopted`）：`answers.y` 是 2 列以上的数组，而 `roles.y` 是它的**真子集**（单位不同、超过排序点图的 3 列、别的「不合格当没给」的情形）；点名与采用一致、只点名一列、采用的不在点名里时不出现；请求在途时候选区本身不画，所以不会在 `answers.y` 已新而 `roles.y` 还旧的那一瞬闪出。放在依据行末尾而不是控件下方：那一行本来就是这张图「画了什么、为什么」的灰字，同类的「指定的横轴未采用」也在那里，不会让右栏或图下方多出一行；恰好一处。不新增原因码、不改后端。
 
+**Codex 评审后的两处修正（2026-12-05）**：① **格子规则**：横向多列在选刻度、取缺省 20 个、单位判断时，`_rank_wide_stats` 原先只对第一个 y 套了用户给夹着文字的格子（`<0`、`ND` 这类）定的规则；第二列的 `<0` 在判刻度时是文字（不进范围），画出来却是 0——选成对数刻度，校验又因取出的 0 拒掉整个多列备选，悄悄退回只画第一列。现在每一个被画的数值列都先套同一套规则（`ai_data_recipe._rank_wide_stats(values, rw, ys, cells)`，与竖向 `_ranking_shape` 同一口径）。读多列数值的调用点逐个核过：刻度（`ys_kept`）、缺省 20 个（`level_stats`，按第一列）、单位判断（`mixed_units`，改读套过规则的行）、被选名字的行（`levels_kept(rank_values, …)`）、「多列留不留」的回退判断（`_ranking_shape(…, cells)`）都读套过的；期望指纹 / 校验 / 脚本本来就走 `with_cells_applied` / `apply_cells(CELLS)`（`recipe.cells` 含每个被画的列的规则），没有漏的。② **纵轴多选不丢横轴**：`setY` 在多列 → 多列时原先照抄了单选的「放掉不要横轴」，把用户明确选的「不要横轴」删掉（表里有 `time` 时，几列当分组变成以 `time` 为横轴的折线图）。当初删 `answers.x` 是单选 `setRole('y', 名字)` 的规则（AI 的「不要横轴 + 多列」绑定在用户选了单列后就不该留着），多列不适用；现在多列 → 多列横轴原样保留（含「不要横轴」、点名的文字横轴），回到单列仍走 `setRole('y', …)` 的原有行为（与单选逐字相同）。
+
+
 看护 `tests/test_ai_data_ranking_multi.py`；反证：撤回 `_multi_rank_pick` / 把 `RANK_MULTI_MAX` 改成 2 / 去掉第 2、3 列的期望指纹，对应用例变红。

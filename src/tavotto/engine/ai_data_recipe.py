@@ -3101,15 +3101,16 @@ def _rank_wide(
 
 
 def _rank_wide_stats(
-    values: adf.DataSummary, rw: _RankWide, y: str, cells: dict[str, CellRule]
+    values: adf.DataSummary, rw: _RankWide, ys: tuple[str, ...], cells: dict[str, CellRule]
 ) -> tuple[list[dict], dict]:
-    """横向排序点图每个名字的统计（`adf.level_stats`，缺省顺序：数值降序 → 行数 → 名字）与「按这个纵轴值」套过处理规则之后的摘要。
-    用户给夹着文字的格子定了处理规则（`ND` → 0）时先套上：缺省选哪 20 个、对数轴判不判，都按真会画的值。"""
-    rule = cells.get(y)
-    if rule is not None:
-        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, [rule.args()])
+    """横向排序点图每个名字的统计（`adf.level_stats`，按**第一个** y，缺省顺序：数值降序 → 行数 → 名字）与套过处理规则之后的摘要。
+    用户给夹着文字的格子定了处理规则（`ND` → 0）时，**每一个被画的数值列**（不只第一列）都先套上：缺省选哪 20 个、对数轴判不判、单位判断、被选名字的行，都按真会画的值——
+    与竖向的 `_ranking_shape` 同一口径（Codex P2：只套第一列时，第二列的 `<0` 格子在判刻度时是文字、画出来却是 0，刻度选成对数、校验又因 0 拒掉整个多列备选）。"""
+    rules = [cells[c].args() for c in ys if c in cells]
+    if rules:
+        rows, _notes, _stats = adf.apply_cells(values.columns, values.rows, rules)
         values = replace(values, rows=rows)
-    return adf.level_stats(values.columns, values.rows, rw.x, y, adf.MAX_RANK_NAME), values
+    return adf.level_stats(values.columns, values.rows, rw.x, ys[0], adf.MAX_RANK_NAME), values
 
 
 def _summarised_shape(
@@ -3270,7 +3271,7 @@ def default_candidates(
     ):
         # 同一行多个颜色的点（`_multi_rank_pick` 留下的多列纵轴）：名字得每行一个（≤ 30 个是竖向、31–200 个是横向），不成立就退回从前的做法——当没给 `picks.y`
         if not (
-            _ranking_shape(entry, values, roles, None)
+            _ranking_shape(entry, values, roles, None, cells)
             or _rank_wide(entry, values, roles, picks, None)
         ):
             return default_candidates(
@@ -3446,7 +3447,7 @@ def default_candidates(
             params={"max": adf.MAX_MANY_LEVELS} if rank_wide.status == "too_many" else {},
         )
     if rank_wide is not None and rank_wide.status == "ok":
-        rank_stats, rank_values = _rank_wide_stats(values, rank_wide, y, cells)
+        rank_stats, rank_values = _rank_wide_stats(values, rank_wide, roles.ys, cells)
         chosen_rank = picks.get("group_keep")
         known = {d["name"]: d for d in rank_stats}
         if (
@@ -3464,7 +3465,7 @@ def default_candidates(
             rank_wide, rank_values = None, None
         else:
             if rank_mode == "default" and adf.mixed_units(
-                values.columns, values.rows, rank_wide.x, y, rank_keep
+                rank_values.columns, rank_values.rows, rank_wide.x, y, rank_keep
             ):
                 # 缺省要画的名字各用各的单位（表里有单位列、写着至少两种）：与分组子集同一件事、同一句话——先请用户自己选（`group_levels.mode == "unselected"`）
                 role_info["group_levels"] = group_levels_info(
