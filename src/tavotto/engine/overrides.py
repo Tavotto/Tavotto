@@ -667,8 +667,24 @@ CJK_FALLBACK_CANDIDATES: dict[str, tuple[str, ...]] = {
         "Heiti SC",
         "Songti SC",
         "Arial Unicode MS",
+        # 繁体 / 日 / 韩：macOS 自带（本机 font_manager 列表实测有），排在简体名单之后，不改变任何已有选择
+        "PingFang TC",
+        "PingFang HK",
+        "Hiragino Sans",
+        "Apple SD Gothic Neo",
     ),
-    "win32": ("Microsoft YaHei", "SimHei", "DengXian", "SimSun", "KaiTi"),
+    "win32": (
+        "Microsoft YaHei",
+        "SimHei",
+        "DengXian",
+        "SimSun",
+        "KaiTi",
+        # 繁体 / 日 / 韩：Microsoft 的 Windows 10 / 11 字体清单里都有（learn.microsoft.com/typography/fonts/windows_11_font_list）；
+        # 个别版本把它们放在按需安装包里，没装就不进链（探测只认真解析得到的）
+        "Microsoft JhengHei",
+        "Yu Gothic",
+        "Malgun Gothic",
+    ),
     "linux": (
         "Noto Sans CJK SC",
         "Source Han Sans SC",
@@ -679,6 +695,9 @@ CJK_FALLBACK_CANDIDATES: dict[str, tuple[str, ...]] = {
         "Source Han Serif SC",
         "Droid Sans Fallback",
         "AR PL UMing CN",
+        # 用户自己装了 Google 的 Noto Sans / Serif SC（非随包那份）：同样是系统字体，优先于随包的
+        "Noto Sans SC",
+        "Noto Serif SC",
     ),
 }
 

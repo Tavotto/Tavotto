@@ -84,6 +84,7 @@ function StageImage({ src, onSettled, sweeping, maxH }: { src: string; onSettled
 export function CandidateStage({
   items,
   thumbs,
+  glyphGaps,
   pending,
   drawingId,
   previewKey,
@@ -101,6 +102,8 @@ export function CandidateStage({
   items: Candidate[]
   /** 每张缩略图各自的就绪状态 */
   thumbs: Record<string, ThumbState>
+  /** 画好的缩略图里还有字形画不出的文字（会显示成方框）的候选 id */
+  glyphGaps?: Record<string, boolean>
   /** 候选的文字还没回来：画骨架 */
   pending?: boolean
   drawingId: string | null
@@ -232,6 +235,12 @@ export function CandidateStage({
               ],
               i18n.language,
             )}
+          </p>
+        )}
+        {/* 图上还有字形画不出的文字（随包中文字体的子集没有的字、或没有任何可用字体）：只在当前预览的这张有缺字时出现，独立一行小灰字，没有就不占位 */}
+        {glyphGaps?.[sel.id] && (
+          <p data-candidate-glyph-gap className="mt-1 text-xs text-ink-3">
+            {t('dataFigureV2.glyphGap')}
           </p>
         )}
         {/* 为什么不是这张：只有当前预览的这张带 `why_not` 才出现，独立一行、不带开头、同样的小灰字；没有就不占位 */}

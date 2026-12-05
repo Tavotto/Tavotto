@@ -24148,6 +24148,25 @@ def api_ai_data_figure_thumbnail(session, item):
     return resp
 
 
+@app.get("/api/ai/data-figure/thumbnail/<session>/<item>/facts")
+def api_ai_data_figure_thumbnail_facts(session, item):
+    """缩略图画好之后才知道的事实：`{glyphs_missing: bool}`（图上还有字形画不出的文字，界面据此在图下写一句话）。只读已登记的候选，不渲染；
+    图还没画好 = False。`session` / `item` 与缩略图同为服务端登记的不透明 id。"""
+    if not engine_ai_data_gate.enabled():
+        return jsonify({"error": "实验功能未开启", "code": "taf_disabled"}), 404
+    ctx = current_ctx()
+    gate = _prepared_session_gate(str(ctx.path.resolve()), session)
+    if gate is not None:
+        return gate
+    try:
+        facts = engine_ai_data_propose.thumbnail_facts(str(ctx.path.resolve()), session, item)
+    except engine_ai_data_propose.ProposeError as exc:
+        return _propose_error(exc)
+    resp = jsonify(facts)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
 @app.post("/api/ai/data-figure/discard")
 def api_ai_data_figure_discard():
     """放弃一个候选会话（删候选目录）。幂等：会话已不在也回 200。body：`{session}`。"""

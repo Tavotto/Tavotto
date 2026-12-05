@@ -1073,3 +1073,20 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 看护 `tests/test_ai_data_text_x_stack.py`；反证去掉闸门那一行，71 行 / 12 行两条与闸门对照一条变红。
 
 **没做**：多列纵轴 + 文字横轴画成「同一行多个颜色点」的排序点图（另行立项，见「横向排序点图」方案）；上面「多列纵轴当没给」那一步对文字横轴也成立，是既有行为，本次不改。
+
+## 修订（2026-12-05）：图上还有画不出的字时，数据页说一句（`ai_data_propose.Item.glyphs_missing` / `thumbnail_facts`、`CandidateStage` 的 `data-candidate-glyph-gap`）
+
+**起因**：数据里的类别名 / 列名 / 分组名是中文、而这台机器没有中文字体时，预览与导出里的字是方框（调查与修法见 ADR 0045 §8）。§8 让随包的 Noto SC 兜住绝大多数汉字，
+但**子集里没有的字**（韩文、生僻汉字）与「随包字体不可用」的机器上仍会是方框，用户看到的只是一张「坏图」。
+
+1. **事实从哪来**：候选缩略图真渲染出来的 manifest——任何文字元素带 `glyphs_missing`（引擎按真正解析到的字体链逐字核过的缺字）即为真，不看列名里有没有汉字。
+   `Item.glyphs_missing` 在渲染那一刻记下（eager 与懒渲染同一处）。
+2. **怎么给界面**：图是懒渲染的（`<img>` 一取才画），所以事实不放进 propose 响应；新增只读 `GET /api/ai/data-figure/thumbnail/<会话>/<项>/facts` → `{glyphs_missing: bool}`
+   （不渲染；图没画好 = false；会话 / 项不认识沿用 `propose_candidate_unknown`；与缩略图同一套会话认证与「所选数据」闸门）。store 在缩略图到了之后问一次，结果进 `glyphGaps`，失败 = 当作没有。
+3. **界面**：当前预览的那一张有缺字时，图下（「依据」「为什么不是这张」那一带）多一行小灰字，独立一行、没有底色块 / 图标 / 红字，没有缺字就不占位；
+   zh-CN「图中部分文字缺少可用字体，将显示为方框。」，en-US「Some text in the figure has no available font and will appear as boxes.」（**建议稿，待维护者批准**）。
+   不新增稳定原因码（`datafigtelemetry.REASONS` 与代理 `contract.py` 不动）。
+4. **候选表补全**（`overrides.CJK_FALLBACK_CANDIDATES`，只追加在各平台组末尾，不改变已有的选择）：macOS `PingFang TC` / `PingFang HK` / `Hiragino Sans` / `Apple SD Gothic Neo`
+   （本机 matplotlib 字体清单实测有）；Windows `Microsoft JhengHei` / `Yu Gothic` / `Malgun Gothic`（Microsoft 的 Windows 10 / 11 字体清单都有，
+   learn.microsoft.com/typography/fonts/windows_11_font_list；个别版本放在按需安装包里，没装就不进链）；Linux `Noto Sans SC` / `Noto Serif SC`（用户自己装了 Google 的版本，系统字体优先于随包的）。
+   这让日文、韩文、繁体在装了系统字体的机器上也能被回退链接住（随包子集没有韩文）。看护 `tests/test_cjk_bundled_fonts.py`、`web` 的 `dataGlyphGap.test.tsx` / `dataFigureStore.test.ts`。

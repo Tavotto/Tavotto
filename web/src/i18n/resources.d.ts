@@ -663,6 +663,7 @@ export default interface Resources {
       "feedback": {
         "entry": "反馈绘图问题"
       },
+      "glyphGap": "图中部分文字缺少可用字体，将显示为方框。",
       "groupLevels": {
         "filter": "筛选",
         "group_levels_large_table": "分组列「{{column}}」的取值多于 12 个；大文件暂不支持只画其中几个，未按它分组。",

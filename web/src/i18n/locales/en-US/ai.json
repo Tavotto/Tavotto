@@ -939,6 +939,7 @@
       "relationship": "See a relationship",
       "distribution": "See the distribution"
     },
+    "glyphGap": "Some text in the figure has no available font and will appear as boxes.",
     "whyNot": {
       "summary_hides_spread": "Bars and error bars usually stand for the mean and spread only; individual observations are not shown.",
       "line_needs_order": "A connecting line usually stands for a quantity that changes continuously.",

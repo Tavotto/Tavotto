@@ -926,6 +926,7 @@
       "relationship": "看关系",
       "distribution": "看分布"
     },
+    "glyphGap": "图中部分文字缺少可用字体，将显示为方框。",
     "whyNot": {
       "summary_hides_spread": "柱和误差棒通常只代表均值与离散程度，不显示每个观测值。",
       "line_needs_order": "连线通常代表连续变化的量。",
