@@ -599,6 +599,10 @@ export default interface Resources {
           "title": "排序柱图",
           "why": "每个类别一个值，从 0 起画，用柱的高低比较。"
         },
+        "ranking_dots": {
+          "title": "横向排序点图",
+          "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。"
+        },
         "ranking_points": {
           "title": "排序点图",
           "why": "每个类别一个值，从高到低排好，看谁高谁低。"
@@ -672,8 +676,10 @@ export default interface Resources {
         "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
         "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
         "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+        "group_subset_top": "共 {{total}} 个，显示数值最高的 {{shown}} 个。",
         "group_subset_unselected": "共 {{total}} 个，请选择要显示的取值。",
         "keepOne": "至少保留 1 个",
+        "keepTwo": "至少保留 2 个",
         "label": "显示",
         "listLabel": "选择要显示的取值",
         "max": "最多 {{max}} 个",
@@ -681,7 +687,8 @@ export default interface Resources {
         "peak": "峰值",
         "reset": "恢复默认",
         "selected": "已选 {{shown}} / 共 {{total}}",
-        "tooLong": "名称过长，无法选择"
+        "tooLong": "名称过长，无法选择",
+        "value": "数值"
       },
       "list": {
         "empty": "这个文件夹里没找到数据文件。",
@@ -820,13 +827,15 @@ export default interface Resources {
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
         "no_usable_table": "这个文件夹里没有能画的数据表。",
+        "rank_too_many_labels": "所选横轴的取值超过 {{max}} 个，一张图放不下，未能出图。",
         "register_failed": "没能把新图登记进项目，新建的文件已撤回。",
         "stem_taken": "这个图名刚被占用了，请再试一次。",
         "table_not_found": "找不到你选的那张表。",
         "target_exists": "同名脚本已经存在，没有覆盖它。",
         "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
         "value_column_mixed": "数值列里混着文字（比如「<0.1」），先整理一下再画。",
-        "x_not_categorical": "所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。"
+        "x_not_categorical": "所选横轴当不了类别横轴，未能出图。",
+        "x_serial_like": "所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。"
       },
       "redraw": {
         "again": "换个画法",
@@ -962,6 +971,20 @@ export default interface Resources {
       },
       "viewDiff": "查看差异"
     },
+    "hosted": {
+      "daily": "今日额度已用尽，请明天再试",
+      "fallbackDailyKey": "今日额度已用尽，已经切换到您的 {{name}} Key",
+      "fallbackDailySub": "今日额度已用尽，已经切换到您的 {{name}} 订阅",
+      "fallbackQuotaKey": "额度已用尽，已经切换到您的 {{name}} Key",
+      "fallbackQuotaSub": "额度已用尽，已经切换到您的 {{name}} 订阅",
+      "notEntitled": "这台电脑上的 {{name}} 暂时用不了。",
+      "paused": "{{name}} 暂停服务，稍后恢复。",
+      "quota": "额度已用尽，请稍后再试",
+      "quotaOn": "额度已用尽，请 {{when}} 再试",
+      "unavailable": "{{name}} 暂时连不上，稍后再试。",
+      "useOwnKey": "改用我自己的 Key",
+      "whenDate": "{{date}}"
+    },
     "markdown": {
       "image": "[图片：{{alt}}]",
       "untitled": "未命名"
@@ -977,6 +1000,7 @@ export default interface Resources {
       "checkConnection": "检查连接",
       "checking": "检查中",
       "conn": {
+        "hosted": "{{name}} 暂时用不了",
         "no_model": "{{name}} 没有这个模型",
         "quota": "{{name}} 额度用完了",
         "unauthorized": "{{name}} 的密钥不对",
@@ -1172,6 +1196,7 @@ export default interface Resources {
         "attempt": "第几次",
         "changed": "文件有改动",
         "cost": "费用",
+        "costCharged": "网关实际结算的费用（人民币）",
         "costEstimated": "按定价表估算（{{version}}），不是账单",
         "errorCode": "错误码",
         "execution": "执行方式",
@@ -1298,7 +1323,8 @@ export default interface Resources {
           "steps": "步骤数",
           "tokens": "Token",
           "tokensIn": "输入 Token",
-          "tokensOut": "输出 Token"
+          "tokensOut": "输出 Token",
+          "usage": "用量"
         },
         "legend": {
           "failed": "失败",
@@ -1316,7 +1342,8 @@ export default interface Resources {
           "errors": "失败",
           "modelCalls": "模型调用",
           "tokens": "Token",
-          "toolCalls": "工具调用"
+          "toolCalls": "工具调用",
+          "usage": "用量"
         },
         "note": {
           "point": "只记录了时刻，没有时长",
@@ -3650,6 +3677,8 @@ export default interface Resources {
         "error": "连接异常",
         "failed": "没能连上，请检查 Key 后重试。",
         "getKey": "去 {{name}} 获取 ↗",
+        "hostedInUse": "使用中",
+        "hostedUse": "使用",
         "keyLabel": "API Key",
         "keyMissing": "请填写密钥",
         "keyPlaceholder": "粘贴 API Key",
@@ -3663,9 +3692,11 @@ export default interface Resources {
           "hintChatgpt": "用 ChatGPT 订阅登录",
           "hintClaude": "用 Claude 订阅登录",
           "hintCodingPlan": "用 Coding Plan 的 Key",
+          "hintHosted": "Pro 会员专享",
           "hintKey": "填写 {{name}} API Key",
           "hintKimiCode": "用 Kimi Code 会员的 Key",
           "hintLogin": "用 {{name}} 登录",
+          "hosted": "内置",
           "kimiCode": "Kimi Code 会员",
           "subscription": "订阅登录"
         },
@@ -4861,6 +4892,7 @@ export default interface Resources {
       "ai_draft_too_large": "指令过长（超过 {{limit_kb}} KB），没有保存为草稿。",
       "ai_endpoint_incompatible": "“{{endpoint}}”用的接口协议，Codex 已不再支持。到设置里改由 Claude Code 接入，或把地址换成支持 Responses 协议的。",
       "ai_endpoint_needs_login": "“{{endpoint}}”的账号登录已失效。到设置里重新登录。",
+      "ai_hosted_unavailable": "内置 AI 暂时用不了，可以改用自己的 Key。",
       "ai_panel_file_missing": "这张图的文件找不到了，可能被移动、改名或删掉了。",
       "ai_pending_limit": "这张图还有 {{count}} 条已发出的指令没确认，先等它们有结果（或点「查询结果」），再发新的。",
       "ai_pending_unresolved": "这份脚本还有已发出的指令没确认，先看它的结果再发新的。",

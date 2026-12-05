@@ -124,6 +124,20 @@ describe.each(['zh-CN', 'en-US'] as const)('一句话读懂（%s）', (lang) => 
   })
 })
 
+describe('内置 AI 额度用完、这次用的是自己的 Key', () => {
+  it('卡片里一行灰字；没有胶囊、没有「改用我自己的 Key」按钮', async () => {
+    const card = await render(entry({ phase: 'running', hostedFallback: { reason: 'daily_limit', retry_at: null, label: 'DeepSeek', kind: 'key' } }))
+    expect(card.querySelector('[data-ai-fix-hosted-fallback]')?.textContent).toBe('今日额度已用尽，已经切换到您的 DeepSeek Key')
+    expect(card.textContent).not.toContain('改用我自己的')
+    expect(visiblePrimaryButtons(card)).toBeLessThanOrEqual(1)
+  })
+
+  it('没有退路时不出现这一行', async () => {
+    const card = await render(entry({ phase: 'running' }))
+    expect(card.querySelector('[data-ai-fix-hosted-fallback]')).toBeNull()
+  })
+})
+
 describe('R 修复会话的两张卡（ADR 0221 修订 §十二-2，原文经维护者确认）', () => {
   it('装 R 包：一句问话 + 「允许安装」；详情里列包（顿号）、位置、镜像、撤销与只问一次', async () => {
     await setLocale('zh-CN')

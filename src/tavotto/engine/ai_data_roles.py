@@ -46,9 +46,11 @@ from . import (
     ai_data_figure as adf,
     ai_data_model as model_mod,
     ai_data_recipe as recipe_mod,
+    ai_providers,
     ai_structured,
     atomicio,
     config,
+    hosted_ai,
 )
 
 LOG = logging.getLogger(__name__)
@@ -924,6 +926,11 @@ def _auto_connection() -> dict | None:
 
         if ai_connections.builtin_forced() is False:
             return None
+        # 「Tavotto Agent」（内置 AI，占位，真发请求前开任务）排第一；没有它才看自己的 Key（不顺延到订阅命令行，见上）
+        virtual = hosted_ai.virtual_record()
+        hosted = ai_providers.builtin_conn(virtual) if virtual is not None else None
+        if hosted is not None:
+            return hosted
         return ai_connections.first_key_connection(refresh=False)
     except Exception:  # noqa: BLE001 - 探测失败 = 没有
         return None
@@ -1182,9 +1189,9 @@ def judge(
     pin: bool = False,
 ) -> tuple[Judgement, adf.TableEntry, adf.DataSummary] | tuple[str, str]:
     """订阅登录（CLI）连接同一时刻只许一个任务在跑（`ai_structured.cli_slot`）：先排队、拿到之后才开始计总时限——排队不吃预算。
-    其余连接直接 `_judge`。"""
+    其余连接走 `_judge_hosted`（连的是「Tavotto Agent」时在那里开 / 关网关任务）。"""
     if not ai_structured.is_cli_conn(_OVERRIDES.get("conn") or conn):
-        return _judge(
+        return _judge_hosted(
             entry, values, hint, data_path=data_path, job=job, call=call, conn=conn, pin=pin
         )
     try:
@@ -1196,7 +1203,7 @@ def judge(
         return ("failed", "timeout")
 
 
-def _judge(
+def _judge_hosted(
     entry: adf.TableEntry,
     values: adf.DataSummary,
     hint: str | None,
@@ -1207,6 +1214,54 @@ def _judge(
     conn: dict | None = None,
     pin: bool = False,
 ) -> tuple[Judgement, adf.TableEntry, adf.DataSummary] | tuple[str, str]:
+    """连的是「Tavotto Agent」（内置 AI，ADR 0200）时**这一整次判断（表头那问 + 列角色那问）共用一个网关任务**，结束就关；
+    开不成任务就静默退到自己的 Key（没有 = 安静的失败结局，调用方本来就退回规则结果）。别的连接原样直通，一个字节都不多做。"""
+    lease = None
+    extra: dict = {}
+    if call is None and "conn" not in _OVERRIDES:
+        picked = conn
+        if picked is None:
+            picked, _why, _detail = ai_structured.resolve_connection(
+                0.0
+            )  # 预算 0 = 不联网刷新，只做本地挑选
+        if hosted_ai.needs_task(picked):
+            lease = hosted_ai.lease("data_roles")
+            if lease.ok:
+                extra = {"conn": lease.conn()}
+            else:
+                own = ai_structured.fallback_connection()  # 静默退到自己的 Key
+                if own is None:
+                    return ("failed", hosted_ai.structured_reason(lease.error))
+                extra = {"conn": own}
+    try:
+        return _judge(
+            entry,
+            values,
+            hint,
+            data_path=data_path,
+            job=job,
+            call=call,
+            conn=conn,
+            extra=extra,
+            pin=pin,
+        )
+    finally:
+        if lease is not None:
+            lease.close()
+
+
+def _judge(
+    entry: adf.TableEntry,
+    values: adf.DataSummary,
+    hint: str | None,
+    *,
+    data_path: Path | None = None,
+    job: Job | None = None,
+    call: Callable[..., ai_structured.StructuredResult] | None = None,
+    conn: dict | None = None,
+    extra: dict | None = None,
+    pin: bool = False,
+) -> tuple[Judgement, adf.TableEntry, adf.DataSummary] | tuple[str, str]:
     """向模型要判断 → `(Judgement, 采纳表头之后的 entry, values)`，或 `("failed", 闭集原因)`。**永不抛**。总时限 `TIMEOUT_S`（表头那次与列角色那次共用）。
 
     1. 表头：只有文本表且嗅探 `unsure`（有预览）才问；采纳要求答案在预览行号里、按它重读合格、且与嗅探的不同。
@@ -1214,11 +1269,13 @@ def _judge(
     表头问失败不拖垮列角色（用嗅探的表头继续）；列角色问失败 = 整体失败（调用方什么都不改）。"""
     t0 = time.monotonic()
     kw = {k: _OVERRIDES[k] for k in ("conn", "post", "runner") if k in _OVERRIDES}
+    kw.update(extra or {})  # 内置 AI 任务（或退路）的连接：已换上通行证与上限
     cli = ai_structured.is_cli_conn(kw.get("conn") or conn)
     if conn is not None and "conn" not in kw:
         # 缓存键用的就是这一条（含型号）：`start` 挑中哪条就用哪条，别让 `call_structured` 再挑一次——它的缺省挑法在没有 Key 连接时会
         # 顺延到订阅命令行，而 `auto` 不许用用户没在这里选过的订阅（见 `_auto_connection`）。`auto` 与用户指定（`pin`）都显式传；
-        # 区别只在刷新：指定的那条在 `_run` 里先 `refresh_key`，`auto` 的不刷新（预算内原本也不刷新）
+        # 区别只在刷新：指定的那条在 `_run` 里先 `refresh_key`，`auto` 的不刷新（预算内原本也不刷新）。
+        # 「Tavotto Agent」占位也走这里：`_judge_hosted` 见到占位才开网关任务、换上通行证
         kw["conn"] = conn
     total = float(_OVERRIDES.get("timeout_s", ai_structured.CLI_TIMEOUT_S if cli else TIMEOUT_S))
     do_call = call or ai_structured.call_structured

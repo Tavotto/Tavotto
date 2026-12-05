@@ -164,6 +164,8 @@ METHODS: dict[str, tuple[str, str, str]] = {
     # 每个类别恰好一行、只有一个数值、没有现成误差列：按值排好的点 / 柱（ADR 0178 修订 2026-11-28）。考卷预留的名字，画在 comparison 族里（`ranking` 族仍没有模板）
     "ranking_bar": ("coded", "comparison", "按数值排序的条形"),
     "ranking_points": ("coded", "comparison", "按数值排序的点图"),
+    # 名字多于 30 个（31–200）、每行一个名字、一个数值列：横向排序点图，只画数值最高的几个（ADR 0178 修订 2026-12-05）。现成用例里没有超过 30 行的名字表，不是任何用例的标准答案
+    "ranking_dots": ("coded", "comparison", "按数值排序的横向点图（名字很多，只画最高的几个）"),
     # legal_uncoded：模板画得出来、规则从不给
     "bar_points": ("legal_uncoded", "comparison", "均值柱 + 原始点"),
     "median_points": ("legal_uncoded", "comparison", "抖动点 + 中位数 / IQR"),
@@ -221,6 +223,8 @@ def classify(rec: dict | r.FigureRecipe) -> str | None:
             return "bar_err" if "bar" in main else "points_err"
         return {"trend": "line_err"}.get(fam)
     if fam == "comparison" and d.get("order", "as_given") != "as_given":
+        if d.get("orient") == "h":
+            return "ranking_dots"
         return "ranking_bar" if "bar" in main else "ranking_points"
     if fam == "comparison":
         if "bar" in main:

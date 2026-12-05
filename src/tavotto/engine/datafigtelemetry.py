@@ -117,6 +117,7 @@ REASONS = (
     "project_files_changed",
     "project_over_budget",
     "quota",
+    "rank_too_many_labels",
     "raster_drawing",
     "recipe_invalid",
     "refused",
@@ -150,6 +151,7 @@ REASONS = (
     "whole_figure_target",
     "x_not_categorical",
     "x_not_usable",
+    "x_serial_like",
 )
 
 #: 取值上限（`properties` 与 `telemetry.EVENTS` 共用）

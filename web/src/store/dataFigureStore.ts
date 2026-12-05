@@ -183,6 +183,8 @@ interface DataFigureStore {
   nothingReasons: string[]
   /** `too_few_points` 的行数（响应 `params.n`）；别的原因 / 没有 = null */
   nothingN: number | null
+  /** `nothing` 响应里 `params.max`（`rank_too_many_labels`：一张图放得下的名字个数上限）；没有 = null */
+  nothingMax: number | null
   /** 点名的横轴（`answers.x`，含 AI 建议）没被采用的说明（响应 `dropped[]` 里的 `x_not_usable`）：依据那一行 / 没有可画的那句话接着写 */
   xNotes: { column: string; why: 'id_like' | 'single_valued' }[]
   /** 出候选失败时后端说过的话（没有就只有标题那一句） */
@@ -238,7 +240,7 @@ interface DataFigureStore {
   setMixedMode: (mode: CellMode) => void
   /** 右栏换了某个角色的列（`value` = 列名；`'none'` = 不要横轴 / 不分组）：带着它重新出候选 */
   setRole: (key: RoleKey, value: string) => void
-  /** 右栏「显示」：换成这几个水平（1–8 个，`answers.group_keep`）重新出候选；`null` = 恢复默认（去掉 `group_keep`）。失败时回到上一次成功的选择 */
+  /** 右栏「显示」：换成这几个水平（分组子集 1–8 个、横向排序点图 1–30 个，`answers.group_keep`）重新出候选；`null` = 恢复默认（去掉 `group_keep`）。失败时回到上一次成功的选择 */
   setGroupKeep: (names: string[] | null) => void
   /** 「该表只有 N 个数据点」那句话旁的「仍然绘图」：带 `answers.few_points = 'draw'` 重出候选（后端只放开「少于 3 行」这一条，别的判据照旧） */
   drawAnyway: () => void
@@ -374,6 +376,7 @@ const initial = {
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
   nothingN: null as number | null,
+  nothingMax: null as number | null,
   xNotes: [] as { column: string; why: 'id_like' | 'single_valued' }[],
   error: null as UiMessage | null,
   errorCode: null as string | null,
@@ -417,6 +420,7 @@ const idleDraft = {
   candidates: [] as Candidate[],
   nothingReasons: [] as string[],
   nothingN: null as number | null,
+  nothingMax: null as number | null,
   xNotes: [] as { column: string; why: 'id_like' | 'single_valued' }[],
   error: null as UiMessage | null,
   errorCode: null as string | null,
@@ -475,7 +479,7 @@ export function effectiveGroupOf(answers: Record<string, unknown>, roles: { grou
   return typeof g === 'string' && g !== 'none' && g !== 'unsure' ? g : null
 }
 
-const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
+const KEEP_FIELDS = ['answers', 'mixed', 'roles', 'groupLevels', 'headerRowUsed', 'unitsRow', 'thumbs', 'phase', 'session', 'candidates', 'nothingReasons', 'nothingN', 'nothingMax', 'xNotes', 'previewKey', 'errorConfirmed', 'dataSha256', 'purpose', 'designAsked', 'figureStyle', 'specFallback', 'suggestion', 'autoPicks', 'sources', 'prepared', 'preparedKey', 'preparedInfo'] as const
 type KeepSnap = Pick<typeof initial, (typeof KEEP_FIELDS)[number]>
 interface Kept {
   key: string
@@ -816,7 +820,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
     // `answers.group_keep` 只在「分组列就是上一次响应里水平很多的那一列」时才带：换了分组列 / 不分组 / 合画都不带（后端对不成立的 `group_keep` 回 400）
     if ('group_keep' in get().answers) {
       const gl = get().groupLevels
-      const ok = !group && gl?.status === 'subset' && effectiveGroupOf(get().answers, get().roles) === gl.column
+      // 横向排序点图（`gl.rank`）选的是类别横轴上的名字，不看分组列
+      const ok = !group && gl?.status === 'subset' && (gl.rank || effectiveGroupOf(get().answers, get().roles) === gl.column)
       if (!ok) set((st) => ({ answers: Object.fromEntries(Object.entries(st.answers).filter(([k]) => k !== 'group_keep')) }))
     }
     const answers = get().answers
@@ -902,10 +907,11 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
         thumbs: Object.fromEntries(res.items.map((i) => [i.id, 'pending' as ThumbState])),
         nothingReasons: [],
         nothingN: null,
+        nothingMax: null,
       })
       if (res.understanding && gen === choiceGen && !(fromSpec && understandingTracked)) trackUnderstanding(res.understanding, pj)
     } else if (res.kind === 'nothing') {
-      set({ ...common, phase: 'nothing', nothingReasons: [...(res.reasons ?? [])], nothingN: typeof res.params?.n === 'number' ? res.params.n : null, candidates: [], session: null })
+      set({ ...common, phase: 'nothing', nothingReasons: [...(res.reasons ?? [])], nothingN: typeof res.params?.n === 'number' ? res.params.n : null, nothingMax: typeof res.params?.max === 'number' ? res.params.max : null, candidates: [], session: null })
       if (res.understanding && gen === choiceGen && !(fromSpec && understandingTracked)) trackUnderstanding(res.understanding, pj)
     } else {
       // 形状不对按失败处理（不当成拿到了空的）
@@ -1369,7 +1375,9 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       // （把列当分组）而用户选了真横轴 → 纵轴收回第一列（数组只在没有横轴时才是分组）；用户选单列纵轴 → 放掉那个「不要横轴」的绑定。
       const a = { ...get().answers, [key]: value }
       // 换了分组列（或不分组）：原来选的水平属于另一列，一并清掉
-      if (key === 'group') delete a.group_keep
+      // 横向排序点图的名字属于类别横轴那一列：换了横轴也清掉（后端对不属于名字列的 `group_keep` 回 400）
+      const gl0 = get().groupLevels
+      if (key === 'group' || (key === 'x' && gl0?.status === 'subset' && gl0.rank)) delete a.group_keep
       const auto = { ...get().autoPicks }
       delete auto[key]
       const was = get().answers
@@ -1394,7 +1402,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       const prev = get().answers.group_keep
       // 分组列是后端建议的（`answers.group` 没有、响应的 `roles.group` 有）：把它钉进 `answers`（同时记进 `autoPicks`，仍算自动套用、不算用户动了下拉），
       // 后续请求才继续作用在同一列上；建议的纵轴 / 横轴仍由后端 `suggested_answers` 给，不丢
-      const pin = get().answers.group === undefined && effectiveGroupOf(get().answers, get().roles) === gl.column ? gl.column : null
+      const pin = !gl.rank && get().answers.group === undefined && effectiveGroupOf(get().answers, get().roles) === gl.column ? gl.column : null
       // 与「目的」「误差类型」同一条路：不是用户在看数据的重出（`fromSpec`），不再为这份响应多起一轮「读懂数据」
       reask(
         (a) => {
