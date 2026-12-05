@@ -63,7 +63,9 @@ export function ConnectAiBody({
   const ownNav = useConnectAiNav(list)
   const { all, setAll, step, setStep, route, setRoute, keysOpen, setKeysOpen } = navProp ?? ownNav
   const vendors = listedVendors(caps)
-  const shown = all ? vendors : vendors.slice(0, CONNECT_AI_VISIBLE)
+  // 「Tavotto Agent」（内置 AI）排在最前，不占「默认露 5 家」的名额
+  const visible = CONNECT_AI_VISIBLE + vendors.filter((v) => v.connect === 'hosted').length
+  const shown = all ? vendors : vendors.slice(0, visible)
 
   // 新手首屏：一个连接都没有 → 两条路；点「其他方式」才是完整列表。已有连接的用户维持现有列表
   const readyCount = readyConnections(caps).length
@@ -130,14 +132,14 @@ export function ConnectAiBody({
                 <VendorRow key={c.id} vendor={customVendorOf(c)} connection={c} onConnected={onConnected} onChooseMethods={setStep} />
               ))}
             </ul>
-            {!all && vendors.length > CONNECT_AI_VISIBLE && (
+            {!all && vendors.length > visible && (
               <div>
                 <Button variant="ghost" size="sm" data-connect-more onClick={() => setAll(true)}>
                   {cx('more')}
                 </Button>
               </div>
             )}
-            {(all || vendors.length <= CONNECT_AI_VISIBLE) && (
+            {(all || vendors.length <= visible) && (
               <div>
                 <Button variant="ghost" size="sm" data-connect-other onClick={onManual}>
                   {cx('other')}
