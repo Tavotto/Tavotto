@@ -2004,9 +2004,12 @@ def _propose(
     x_named = ans.get("x")
     y_named = ans.get("y")
 
-    def x_notes() -> list[dict]:
+    def x_notes(adopted: frozenset = frozenset()) -> list[dict]:
+        """`adopted`：这次出的备选里真被用作横轴 / 分组 / 分面的列。点名的横轴已经被采用（名字像编号的文字列当类别横轴、排序点图的名字列）时不再附「未采用」——
+        那句话说的是点名的横轴**没被采用**；数值样的编号列被当有序横轴拒掉、整列同值的原有情形不受影响（它们不会出现在 `adopted` 里）。"""
         if (
-            not isinstance(x_named, str)
+            x_named in adopted
+            or not isinstance(x_named, str)
             or not isinstance(chosen, adf.TableEntry)
             or values is None
             or (isinstance(y_named, list) and x_named in y_named)
@@ -2210,13 +2213,16 @@ def _propose(
     sid = secrets.token_hex(12)
     sdir = CANDIDATE_ROOT / sid
     sdir.mkdir(parents=True, exist_ok=False)
-    # `x_not_usable` 由 `x_notes()` 统一给（规则那一轮自己发现的同一条不再重复）
+    # `x_not_usable` 由 `x_notes()` 统一给（规则那一轮自己发现的同一条不再重复）；点名的横轴已被某个备选用作类别轴 / 分组时不给（说它「未采用」自相矛盾）
+    used = frozenset(
+        c for it in res.items for c in (it.recipe.x, it.recipe.group, it.recipe.facet) if c
+    )
     dropped: list[dict] = [
         dropped_entry(p, res.roles)
         for d in res.dropped
         for p in d.problems[:1]
         if p.code != "x_not_usable"
-    ] + x_notes()
+    ] + x_notes(used)
     fallback = False
     # 每个备选 → (配方, 剔除原因, 缩略图, 覆盖情况, 懒渲染素材)
     ready: list[

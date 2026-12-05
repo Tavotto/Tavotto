@@ -3259,7 +3259,15 @@ def default_candidates(
             )
     if isinstance(roles, NeedsChoice):
         return roles
-    if len(roles.ys) > 1 and roles.x_ord is None and not roles.stack:
+    if (
+        len(roles.ys) > 1
+        and roles.x_ord is None
+        and not roles.stack
+        and isinstance(
+            picks.get("y"), list
+        )  # 点名的多列（宽表默认的多列纵轴、`y` 没点名时不是这条路：那里没有「当没给」可退）
+        and x_text_pick(s, picks.get("x")) is not None
+    ):
         # 同一行多个颜色的点（`_multi_rank_pick` 留下的多列纵轴）：名字得每行一个（≤ 30 个是竖向、31–200 个是横向），不成立就退回从前的做法——当没给 `picks.y`
         if not (
             _ranking_shape(entry, values, roles, None)

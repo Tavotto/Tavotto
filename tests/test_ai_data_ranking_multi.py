@@ -476,3 +476,50 @@ def test_counter_proof_without_the_extra_fingerprints_the_check_would_not_cover_
     rec = _recipe_of(out, "ranking_dots")
     monkeypatch.setattr(tpl, "rank_more_cells", lambda *a, **k: [])
     assert [g["label"] for g in tpl.expected_fingerprints(values, rec)] == ["points"]
+
+
+# =========================================================================== 点名的横轴已被采用时，不再附「未采用」那句（`x_not_usable` / `id_like`）
+def _x_not_usable(out: dict) -> list[dict]:
+    return [d for d in out.get("dropped", []) if d.get("reason_code") == "x_not_usable"]
+
+
+@pytest.mark.parametrize(
+    ("n", "label", "y", "code"),
+    [
+        (
+            40,
+            "specimen",
+            ["energy_kJ", "temp_K"],
+            "ranking_dots",
+        ),  # 名字叫 specimen = 个体编号一类的列名（`id_like`），横向、多列（量纲不同只画 temp_K）
+        (40, "specimen", "temp_K", "ranking_dots"),  # 横向、单列
+        (12, "sample", "temp_K", "ranking_points"),  # 竖向、单列
+        (12, "sample", ["a_mM", "b_mM"], "ranking_points"),  # 竖向、多列
+    ],
+)
+def test_a_named_text_x_that_is_used_as_the_category_axis_carries_no_not_used_note(
+    tmp_path, n, label, y, code
+):
+    cols = ["a_mM", "b_mM"] if y == ["a_mM", "b_mM"] else ["energy_kJ", "temp_K"]
+    rows = [
+        [
+            f"S{(i * 11) % n:02d}x",
+            *[round(5 + (i * 7 + j * 3) % 31 + i * 0.1, 2) for j, _ in enumerate(cols)],
+        ]
+        for i in range(n)
+    ]
+    f = _table(tmp_path, f"idn{n}{label}", [label, *cols], rows)
+    out = _run(f, {"x": label, "y": y})
+    assert out["kind"] == "candidates" and _shapes(out)[0] == code
+    assert _recipe_of(out, code).x == label  # 图确实用它当类别轴
+    assert _x_not_usable(out) == []  # 所以不许再说「指定的横轴未采用」
+
+
+def test_the_note_stays_when_a_numeric_id_column_is_refused_as_the_axis(tmp_path):
+    """原有情形不变：数值样的编号列（个体编号 1..N）被点名当横轴，规则不采用它，说明照旧。"""
+    rows = [[i + 1, round(3 + (i * 7) % 11 + i * 0.1, 2)] for i in range(40)]
+    f = _table(tmp_path, "numid", ["subject_id", "value"], rows)
+    out = _run(f, {"x": "subject_id", "y": "value"})
+    notes = _x_not_usable(out)
+    assert notes and notes[0]["params"] == {"column": "subject_id", "why": "id_like"}
+    assert all(i["values"].get("x") != "subject_id" for i in out.get("items", []))
