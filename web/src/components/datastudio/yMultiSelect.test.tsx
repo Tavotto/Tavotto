@@ -13,7 +13,9 @@ import { candidatesFromResponse } from '@/lib/dataFigureAdapter'
 import { setCurrentProjectId } from '@/lib/session'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { CandidateStage } from './CandidateStage'
+import { DataDraft } from './DataDraft'
 import { DataPanel } from './DataPanel'
+import { yNotAdopted } from '@/lib/dataBasis'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -213,5 +215,55 @@ describe('多列时的说明句与依据句（维护者 2026-12-05 批准）', (
     await show('ranking_dots', ['a'])
     expect(one('[data-candidate-why]').textContent).toBe('每个类别一个值，类别名在左、从高到低排好，看谁高谁低。')
     expect(one('[data-candidate-basis]').textContent).toBe('依据：按 20 行绘制，每行一个点。')
+  })
+})
+
+describe('点名了多列、后端只采用了一部分：依据行末尾一句（维护者 2026-12-05 批准）', () => {
+  const FACTS = { rows: 40, drawn: 20, groups: null, n_min: null, n_max: null, x_values: null }
+  const seedDraft = (asked: unknown, adopted: string[], over: Record<string, unknown> = {}) =>
+    useDataFigureStore.setState({
+      selected: { path: 'a.csv', sheet: null }, draftOpen: true, draftActive: true, phase: 'ready', session: 'S1', roles: roles(adopted, ['a_mM', 'b_mM', 'c_mM', 'd_mM']) as never, groupLevels: null,
+      candidates: candidatesFromResponse([item('c0', 'ranking_dots', { values: { y: adopted }, facts: FACTS })], 'pa'), thumbs: { c0: 'ready' }, answers: { y: asked }, bindingCaptured: true, ...over,
+    })
+  const SENT = (cols: string) => `所选的几列无法画在同一张图里，已只画「${cols}」。`
+  const count = () => (document.body.textContent ?? '').split('所选的几列无法画在同一张图里').length - 1
+
+  it('单位不同只画了一列：出现，列名是实际画出的那一列；恰好一处、就在依据行里', async () => {
+    seedDraft(['energy_kJ', 'temp_K'], ['temp_K'])
+    await mount(<DataDraft />)
+    expect(one('[data-candidate-basis]').textContent).toContain(SENT('temp_K'))
+    expect(count()).toBe(1)
+  })
+
+  it('超过排序点图的 3 列：画出的几列用「、」并列', async () => {
+    seedDraft(['a_mM', 'b_mM', 'c_mM', 'd_mM'], ['a_mM', 'b_mM', 'c_mM'])
+    await mount(<DataDraft />)
+    expect(one('[data-candidate-basis]').textContent).toContain(SENT('a_mM、b_mM、c_mM'))
+    expect(count()).toBe(1)
+  })
+
+  it.each([
+    ['点名的几列全部采用', ['a_mM', 'b_mM'], ['a_mM', 'b_mM']],
+    ['只点名一列（字符串）', 'a_mM', ['a_mM']],
+    ['没点名', undefined, ['a_mM']],
+    ['采用的不在点名里（换成了别的）', ['a_mM', 'b_mM'], ['c_mM']],
+  ])('%s：不出现', async (_name, asked, adopted) => {
+    seedDraft(asked, adopted as string[])
+    await mount(<DataDraft />)
+    expect(count()).toBe(0)
+  })
+
+  it('请求在途（phase 为 loading）时不出现：候选区本身在途时不画（answers.y 已是新的而 roles.y 还是旧的那一瞬不会闪出这句）', async () => {
+    seedDraft(['energy_kJ', 'temp_K'], ['temp_K'], { phase: 'loading' })
+    await mount(<DataDraft />)
+    expect(count()).toBe(0)
+  })
+
+  it('yNotAdopted：真子集才有结果', () => {
+    expect(yNotAdopted(['a', 'b'], ['a'])).toEqual(['a'])
+    expect(yNotAdopted(['a', 'b'], ['a', 'b'])).toBeNull()
+    expect(yNotAdopted('a', ['a'])).toBeNull()
+    expect(yNotAdopted(['a', 'b'], ['c'])).toBeNull()
+    expect(yNotAdopted(['a', 'b'], [])).toBeNull()
   })
 })

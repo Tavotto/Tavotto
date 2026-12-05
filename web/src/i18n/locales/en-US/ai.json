@@ -837,6 +837,7 @@
       "listJoin": ", ",
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
+      "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
       "xNotUsedId": "The requested x axis \"{{column}}\" was not used: an ID column cannot serve as the x axis.",
       "xNotUsedSingle": "The requested x axis \"{{column}}\" was not used: the column holds a single value.",
       "then": ", ",

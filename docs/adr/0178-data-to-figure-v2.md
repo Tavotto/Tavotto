@@ -1149,6 +1149,10 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 **没做**：分组列 + 多列、误差列 + 多列（保持现有行为）；界面里点选多个纵轴（右栏纵轴下拉是单选——没有 AI 时只有 `answers` 直接带 `y` 数组才走得到，AI 建议里 `y` 多列 + `x` 文字列时走得到）；多列的柱；新原因码 / 新文案（说明句「每个类别一个值，类别名在左、从高到低排好，看谁高谁低。」与依据句「按 N 行绘制，每行一个点」多列时不准确，**待批**，见下）。
 
-**待维护者批的文案（只列位置与建议稿，没有改）**：`ai:dataFigureV2.candidate.ranking_dots.why`（多列时仍显示现有说明句）建议稿「每个类别的几个值并排在同一行，按第一列从高到低排好，看谁高谁低。」；`ai:dataFigureV2.candidate.ranking_points.why`（≤ 30 个、竖向）同理建议稿「每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。」；依据句 `ai:dataFigureV2.basis.rowsErr`「按 N 行绘制，每行一个点。」多列时建议稿「按 N 行绘制，每行 K 个点。」。
+**文案（维护者 2026-12-05 已批，三句按建议稿逐字落地）**：`ai:dataFigureV2.candidate.ranking_dots.why_multi`「每个类别的几个值并排在同一行，按第一列从高到低排好，看谁高谁低。」；`candidate.ranking_points.why_multi`（≤ 30 个、竖向）「每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。」；`basis.rowsMulti`「按 {{n}} 行绘制，每行 {{k}} 个点」（句号由界面统一加，与 `rowsErr` 同一写法）。候选画了多列（`values.y` 多于一列的 `ranking_dots` / `ranking_points`）时才用，单列三句保持原文。
+
+**纵轴可多选（维护者 2026-12-05 要求）**：右栏纵轴 / 数值那一行在数值列多于一列时改用 `MultiSelect`（`DataPanel.tsx`），`keepPickOrder` 让提交的 `answers.y` 按点选顺序（排序点图按第一列排）；只剩一列走原来的 `setRole('y', 名字)`（`answers.y` 是字符串，与从前逐字相同）；上限 8（`MAX_Y_COLUMNS` = 后端 `MULTI_Y_MAX` = `STACK_MAX_COLUMNS`）、至少 1 个。控件显示的是后端**实际采用的**列（`roles.y`），请求在途时先显示刚选的。
+
+**点名了多列、后端只采用一部分时（维护者 2026-12-05：「文案我认可」）**：依据行末尾多一句灰字，`ai:dataFigureV2.basis.yNotAdopted`「所选的几列无法画在同一张图里，已只画「{{columns}}」。」（en-US `The selected columns cannot be drawn in the same figure; only "{{columns}}" has been drawn.`；`{{columns}}` 是实际画出的列名，多于一个时用 `basis.listJoin` 并列）。条件（前端比较，`dataBasis.yNotAdopted`）：`answers.y` 是 2 列以上的数组，而 `roles.y` 是它的**真子集**（单位不同、超过排序点图的 3 列、别的「不合格当没给」的情形）；点名与采用一致、只点名一列、采用的不在点名里时不出现；请求在途时候选区本身不画，所以不会在 `answers.y` 已新而 `roles.y` 还旧的那一瞬闪出。放在依据行末尾而不是控件下方：那一行本来就是这张图「画了什么、为什么」的灰字，同类的「指定的横轴未采用」也在那里，不会让右栏或图下方多出一行；恰好一处。不新增原因码、不改后端。
 
 看护 `tests/test_ai_data_ranking_multi.py`；反证：撤回 `_multi_rank_pick` / 把 `RANK_MULTI_MAX` 改成 2 / 去掉第 2、3 列的期望指纹，对应用例变红。

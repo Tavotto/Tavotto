@@ -94,6 +94,7 @@ export function CandidateStage({
   prepared,
   groupLevels,
   xNotes,
+  yNote,
 }: {
   /** 当前看图目的（响应的 `purpose.code`）：「你选的是……」那句要写它的文案 */
   purposeCode?: string | null
@@ -116,6 +117,8 @@ export function CandidateStage({
   groupLevels?: AiDataGroupLevels | null
   /** 点名的横轴没被采用的说明（编号列 / 只有一个取值）：接在「依据」那一行最后；没有依据的数时这一行只有它 */
   xNotes?: { column: string; why: 'id_like' | 'single_valued' }[]
+  /** 点名了多列纵轴、后端只采用了其中一部分时，实际画出的列名（`yNotAdopted`）：依据行末尾多一句「所选的几列无法画在同一张图里，已只画「…」。」；没有 = null */
+  yNote?: string[] | null
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -204,7 +207,7 @@ export function CandidateStage({
           <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || groupSentence || (xNotes?.length ?? 0) > 0) && (
+        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
@@ -228,6 +231,7 @@ export function CandidateStage({
                     })
                   : null,
                 ...(xNotes ?? []).map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column })),
+                yNote ? t('dataFigureV2.basis.yNotAdopted', { columns: yNote.join(t('dataFigureV2.basis.listJoin')) }) : null,
                 groupSentence,
               ],
               i18n.language,

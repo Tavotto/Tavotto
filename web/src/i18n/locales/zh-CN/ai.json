@@ -821,6 +821,7 @@
       "listJoin": "、",
       "etc": "等",
       "line": "依据：{{text}}。",
+      "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。",
       "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
       "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
       "then": "，",

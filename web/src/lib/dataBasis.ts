@@ -168,3 +168,14 @@ export function groupBasisOf(g: { basis: { code: string; params: Record<string, 
   const code = (GROUP_BASIS_CODES as readonly string[]).includes(g.basis.code) ? (g.basis.code as GroupBasisCode) : null
   return code ? { key: `dataFigureV2.groupLevels.${code}`, params: g.basis.params } : null
 }
+
+/**
+ * 用户（或 AI 建议）点名了多列纵轴（`answers.y` 是 2 列以上的数组），而后端实际采用的（`roles.y`）是它的**真子集**（单位不同、超过排序点图的 3 列、别的「不合格当没给」）：
+ * 返回实际画出的列名（给「所选的几列无法画在同一张图里，已只画「…」」那一句）；点名与采用一致、只点名一列、采用的不在点名里（换了别的）= null。
+ * 请求在途时 `answers.y` 已是新的而 `roles.y` 还是旧的，调用方不要在那时调用（以响应为准，不闪一下）。
+ */
+export function yNotAdopted(asked: unknown, adopted: string[] | null | undefined): string[] | null {
+  if (!Array.isArray(asked) || asked.length < 2 || !adopted || adopted.length === 0) return null
+  const want = new Set(asked as string[])
+  return adopted.length < want.size && adopted.every((c) => want.has(c)) ? adopted : null
+}

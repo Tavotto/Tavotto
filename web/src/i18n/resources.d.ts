@@ -517,7 +517,8 @@ export default interface Resources {
         "xAlso": "横轴有 {{x}} 个不同取值",
         "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
         "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
-        "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值"
+        "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值",
+        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。"
       },
       "batch": {
         "done": "已完成",
