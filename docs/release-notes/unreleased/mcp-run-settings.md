@@ -1,3 +1,0 @@
-## AI editors can save run arguments and environment variables to your project
-
-When Codex, Claude Code or another AI editor uses Tavotto's tools to get a script running, it can now save the fix into the project instead of only using it for one session: the script's run arguments (the same "Run arguments" box you see in Tavotto) and extra environment variables for that project. The AI first shows what would change, then applies it, and can undo it. Variables that could change how Python itself starts, or that look like passwords or keys, are refused, and run arguments you marked as sensitive are never changed this way.
