@@ -59,9 +59,19 @@ order: 140
   `dist/`、不进 `artifact-manifest.json`**，只把哈希行追加进 `SHA256SUMS.txt`。看护：
   `tests/test_release_workflow_contract.py` 里 `*unversioned_aliases*` 与 `*alias_step_copies*`。
 
-- **MCP Registry（2026-11-12 起）**：仓库根 `server.json` 是 Registry 的清单（`io.github.Tavotto/tavotto`，
+- **MCP Registry（2026-11-12 起；自动发布 2026-12-06 起）**：仓库根 `server.json` 是 Registry 的清单（`io.github.Tavotto/tavotto`，
   PyPI 包 `tavotto` + 子命令 `mcp`，stdio）；README 顶上的 `<!-- mcp-name: … -->` 是 Registry 在 PyPI 项目描述里
-  认领所有权的那一行。两处版本号随发版 PR 一起改（`test_source_hygiene` 的版本清单看着）。**PyPI 发布成功之后**
-  由维护者本人在仓库根 `mcp-publisher login github` → `mcp-publisher publish`；Registry 会去 PyPI 核这一版存在、
-  README 里有这个名字，PyPI 没发出去就推会被拒。0.21.1 及更早的 wheel 不带 `tavotto_mcp`（#1862），不要为它们补推。
+  认领所有权的那一行。两处版本号随发版 PR 一起改（`test_source_hygiene` 的版本清单看着）。0.21.1 及更早的 wheel 不带
+  `tavotto_mcp`（#1862），0.21.3 不补推。**发布在第二段 `release-publish.yml::mcp_registry`**：`needs: [trust2, pypi]`，
+  只在 `publish == true` 且 `pypi_target == pypi` 且 pypi 成功时跑（testpypi / none / pypi 失败都跳过；没有任何 job needs 它，
+  它红了不影响已完成的 PyPI / Release / plugin_stable，重跑即可，已在 Registry 上的版本会跳过 publish 只做回读与握手）。
+  认证用 GitHub Actions OIDC（`mcp-publisher login github-oidc`）——交互式 `login github` 发不了组织命名空间
+  `io.github.Tavotto/*`，OIDC 可以；权限只有 `id-token: write` + `contents: read`，环境 `mcp-registry`（不存在时首次运行自动建、
+  无保护规则；要人工确认就在仓库 Settings → Environments 给它加 required reviewers）。`mcp-publisher` 固定
+  `MCP_PUBLISHER_VERSION`，用官方 sigstore bundle + `cosign verify-blob` 校验（不 `curl | sh`、不取 latest；升级是有意的一次改动）。
+  顺序：server.json 版本 == 本次版本 → 轮询 PyPI 出现该版本（上限 30 分钟）→ login + publish → 回读
+  `versions/latest` 断言版本 == 本次版本 → 干净 venv `pip install tavotto==版本` 做 `tavotto mcp` stdio 握手
+  （initialize + tools/list，工具数 > 0 且不只是降级 server 的 `tavotto_health`）。这是发布链里**唯一**允许的轮询
+  （外部服务最终一致性、有上限；`test_no_sleep_polling_loops…` 只豁免这一个 job）。**手工兜底**：自动 job 起不来时，
+  维护者仍可在 PyPI 发布成功后本人 `mcp-publisher login github --token <read:org 的 PAT>` → `publish`。
   看护：`tests/test_mcp_registry.py`。

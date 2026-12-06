@@ -302,7 +302,17 @@ def test_release_actions_use_audited_node24_commit_pins(action: str, sha: str):
     "path,jobs",
     [
         (RELEASE, ("trust", "build", "dispatch_lab")),
-        (PUBLISH, ("trust2", "validate_artifacts", "github_release", "pypi", "plugin_stable")),
+        (
+            PUBLISH,
+            (
+                "trust2",
+                "validate_artifacts",
+                "github_release",
+                "pypi",
+                "mcp_registry",
+                "plugin_stable",
+            ),
+        ),
         (DESKTOP, ("trust", "workerd", "updater-manifest")),
         (LAB, ("trust-check", "dispatch")),
     ],
@@ -467,6 +477,7 @@ def test_the_parser_itself_still_sees_what_it_should():
         "github_release",
         "n1_update_windows",
         "pypi",
+        "mcp_registry",
         "plugin_stable",
     }, f"release-publish.yml 解析出的 job：{sorted(pub.jobs)}"
     assert len(pub.steps("validate_artifacts")) >= 10
@@ -509,7 +520,13 @@ def test_no_sleep_polling_loops_anywhere_in_the_release_chain():
     """两段链 + 桌面链 + lab 两份，一个 `sleep N` / `seq 1 NN` 都不许有。第二段读 lab 结论
     只许一次 API 调用（`test_trust2_reads_the_lab_status_exactly_once_and_never_waits`）。"""
     for p in (RELEASE, PUBLISH, DESKTOP, LAB, REUSABLE):
-        text = _wf(p).run_text()
+        wf = _wf(p)
+        text = wf.run_text()
+        if p == PUBLISH:
+            # 唯一豁免：`mcp_registry` 在 PyPI / Registry 这两个**外部服务**的最终一致性上做
+            # 有上限的轮询（job 级 timeout-minutes 兜底、没有任何 job needs 它）；它不等另一条
+            # workflow，规则要防的「lab 排队无上界」与它无关。豁免只到这一个 job。
+            text = "\n".join(r for j in wf.jobs if j != "mcp_registry" for r in wf.job_runs(j))
         assert not re.search(r"seq\s+1\s+\d{2,}", text), f"{p.name}: 还有轮询循环"
         assert not re.search(r"\bsleep\s+\d+\b", text), f"{p.name}: 还有 sleep 轮询"
 
@@ -2475,3 +2492,89 @@ def test_inner_and_installer_tree_are_judged_by_windows():
         "解开安装包之后逐个 PE 复验（主语是最终安装树）"
     )
     assert vrun.index("-not $sig.TimeStamperCertificate") < unpack, "先判安装包本身，再判安装树"
+
+
+def _mcp_header() -> str:
+    return _wf(PUBLISH).jobs["mcp_registry"].split("    steps:", 1)[0]
+
+
+def test_mcp_registry_job_runs_only_after_a_real_pypi_publish():
+    """Registry 会去 PyPI 核版本：pypi 没成功、或发的是 TestPyPI，就不许推。"""
+    head = _mcp_header()
+    assert re.search(r"^    needs:\s*\[trust2, pypi\]\s*$", head, re.M), (
+        "mcp_registry 没 needs pypi"
+    )
+    cond = _Workflow.field(head, "if") or ""
+    assert "needs.trust2.outputs.publish == 'true'" in cond
+    assert "needs.trust2.outputs.pypi_target == 'pypi'" in cond
+    # 不许用 always() / failure() 绕过「pypi 成功」这条默认语义
+    assert not re.search(r"always\(\)|failure\(\)|cancelled\(\)", cond)
+    assert "pypi_target != " not in cond
+
+
+def test_nothing_waits_for_the_mcp_registry_job():
+    """它红了不得拖累已完成的 PyPI / GitHub Release / plugin_stable：没人 needs 它。"""
+    for job, body in _wf(PUBLISH).jobs.items():
+        if job == "mcp_registry":
+            continue
+        head = body.split("    steps:", 1)[0]
+        needs = re.search(r"^    needs:\s*(.+)$", head, re.M)
+        assert not needs or "mcp_registry" not in needs.group(1), f"{job} 依赖了 mcp_registry"
+
+
+def test_mcp_registry_job_has_minimal_permissions_and_a_protected_environment():
+    head = _mcp_header()
+    perms = re.search(r"^    permissions:\n((?:      .+\n)+)", head + "\n", re.M)
+    assert perms, "mcp_registry 没有 job 级 permissions"
+    granted = dict(re.findall(r"^\s+([\w-]+):\s*(\w+)", perms.group(1), re.M))
+    assert granted == {"id-token": "write", "contents": "read"}, granted
+    assert re.search(r"^      name:\s*mcp-registry\s*$", head, re.M), "没用 mcp-registry 环境"
+
+
+def test_mcp_registry_job_pins_and_verifies_the_publisher_and_uses_oidc():
+    wf = _wf(PUBLISH)
+    body = "\n".join(wf.steps("mcp_registry"))
+    head = _mcp_header()
+    assert re.search(r"MCP_PUBLISHER_VERSION:\s*v\d+\.\d+\.\d+\s*$", head, re.M), (
+        "mcp-publisher 版本没固定"
+    )
+    assert "releases/latest" not in body and "| sh" not in body and "| bash" not in body
+    assert "cosign verify-blob" in body and "--certificate-identity" in body
+    assert "refs/tags/${MCP_PUBLISHER_VERSION}" in body
+    assert 'mcp-publisher" login github-oidc' in body or "mcp-publisher login github-oidc" in body
+    assert "login github-oidc" in body and "login github " not in body
+    cosign = [s for s in wf.steps("mcp_registry") if "sigstore/cosign-installer@" in s]
+    assert cosign and re.search(r"@[0-9a-f]{40}\b", cosign[0]), "cosign-installer 没钉提交"
+
+
+def test_mcp_registry_job_waits_for_pypi_reads_back_and_handshakes_from_a_clean_venv():
+    body = "\n".join(_wf(PUBLISH).steps("mcp_registry"))
+    # 等 PyPI 可见：带上限的轮询，而不是一次性查
+    assert "pypi.org/pypi/tavotto/${VER}/json" in body and "sleep 30" in body
+    # 回读：Registry versions/latest 的版本必须等于本次版本
+    assert "versions/latest" in body and '"$VER $VER"' in body
+    # 干净 venv 里装 PyPI 的同版本并握手
+    assert 'python3 -m venv "$RUNNER_TEMP/mcp-venv"' in body
+    assert 'pip" install --no-cache-dir "tavotto==${VER}"' in body
+    for needle in (
+        '"method": "initialize"',
+        '"method": "tools/list"',
+        "len(names) > 0",
+        '[sys.argv[1], "mcp"]',
+    ):
+        assert needle in body, needle
+    # 版本取自 trust2，不读任何 inputs.*
+    assert "VER: ${{ needs.trust2.outputs.version }}" in _mcp_header()
+    assert "inputs." not in _mcp_header()
+    # 发布顺序：先登录发布、再回读、最后握手
+    order = [body.index(k) for k in ("login github-oidc", "回读 Registry", "stdio 握手")]
+    assert order == sorted(order)
+
+
+def test_the_only_polling_in_the_publish_segment_is_bounded_and_belongs_to_the_mcp_job():
+    """上一条的豁免有界：轮询只能在 mcp_registry 里，且有 job 级超时兜底。"""
+    wf = _wf(PUBLISH)
+    for job in wf.jobs:
+        polls = any(re.search(r"\bsleep\s+\d+\b", r) for r in wf.job_runs(job))
+        assert polls == (job == "mcp_registry"), f"{job}: 轮询 {polls}"
+    assert re.search(r"^    timeout-minutes:\s*\d+", _mcp_header(), re.M)
