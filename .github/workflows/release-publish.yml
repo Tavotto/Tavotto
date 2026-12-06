@@ -1167,6 +1167,203 @@ jobs:
           print-hash: true
 
   # ────────────────────────────────────────────────────────────────
+  # MCP Registry 发布（io.github.Tavotto/tavotto，仓库根 server.json）。
+  #
+  # 只在 PyPI 真的发出去之后跑：`needs: pypi` + 默认的 success() 语义，所以 pypi 被跳过
+  # （publish=false / pypi_target=none）或失败时本 job 一并跳过；pypi_target=testpypi 也
+  # 不跑——Registry 只认正式 PyPI。**没有任何 job `needs` 它**：它红了，PyPI、GitHub Release、
+  # plugin_stable 都已经按各自的结论落定，不受影响；重跑本 job 即可（已在 Registry 上的版本
+  # 会被识别并跳过 publish，只做回读与握手）。
+  #
+  # 认证：GitHub Actions OIDC（`mcp-publisher login github-oidc`）。交互式 `login github`
+  # 拿不到组织成员关系、发不了 io.github.Tavotto/*；OIDC 在 Tavotto 组织仓库的 workflow 里
+  # 可以（官方 docs/modelcontextprotocol-io/authentication.mdx 与 github-actions.mdx）。
+  # 没有任何长期密钥；权限只有 id-token: write + contents: read。
+  #
+  # mcp-publisher 不 curl|sh 最新版：固定 MCP_PUBLISHER_VERSION，用官方发布的 sigstore
+  # bundle + cosign verify-blob 校验证书身份（= registry 仓库 release.yml@该 tag）。升级版本
+  # 是有意的一次改动。cosign-installer 用官方文档点名的那个提交。
+  # ────────────────────────────────────────────────────────────────
+  mcp_registry:
+    needs: [trust2, pypi]
+    if: needs.trust2.outputs.publish == 'true' && needs.trust2.outputs.pypi_target == 'pypi'
+    timeout-minutes: 60  # 上限是防挂死、不是性能预算：把损失从「无限」变成「有界」
+    runs-on: ubuntu-24.04
+    # 保护层：环境名 mcp-registry。该环境不存在时 GitHub 会在首次运行时自动建一个
+    # 没有保护规则的；要卡人工确认就在 Settings → Environments 里给它加 required reviewers。
+    environment:
+      name: mcp-registry
+      url: https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Tavotto%2Ftavotto/versions/latest
+    permissions:
+      id-token: write     # `mcp-publisher login github-oidc` 的必需权限
+      contents: read
+    env:
+      MCP_PUBLISHER_VERSION: v1.8.22
+      VER: ${{ needs.trust2.outputs.version }}
+      REGISTRY_URL: https://registry.modelcontextprotocol.io/v0.1/servers/io.github.Tavotto%2Ftavotto/versions/latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ needs.trust2.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with: { python-version: "3.13" }
+
+      - name: server.json 的版本必须等于本次发布的版本
+        run: |
+          set -euo pipefail
+          python3 -I - <<'PY'
+          import json, os, sys
+          ver = os.environ["VER"]
+          data = json.load(open("server.json", encoding="utf-8"))
+          got = {"version": data["version"]}
+          for pkg in data["packages"]:
+              got["packages:" + pkg["identifier"]] = pkg["version"]
+          bad = {k: v for k, v in got.items() if v != ver}
+          if bad:
+              sys.exit(f"::error::server.json 与本次发布版本 {ver} 不一致：{bad}")
+          print(f"server.json 版本 == {ver}")
+          PY
+
+      - name: 等 PyPI 上出现这个版本（最长 30 分钟）
+        # Registry 会去 PyPI 核这一版存在、README 里有 mcp-name；pypi job 刚结束时
+        # 索引与 CDN 可能还没看到，所以先轮询。超时就红——不在没有包的情况下去推。
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 60); do
+            if curl -fsS "https://pypi.org/pypi/tavotto/${VER}/json" -o pypi.json; then
+              grep -q "mcp-name: io.github.Tavotto/tavotto" pypi.json \
+                || { echo "::error::PyPI 项目描述里没有 mcp-name: io.github.Tavotto/tavotto，Registry 会拒收"; exit 1; }
+              echo "PyPI 已有 tavotto ${VER}"
+              exit 0
+            fi
+            echo "第 ${i} 次：PyPI 还看不到 ${VER}，30 秒后重试"
+            sleep 30
+          done
+          echo "::error::30 分钟内 PyPI 上始终没有 tavotto ${VER}"
+          exit 1
+
+      - name: 已在 Registry 上？（重跑时跳过 publish）
+        id: already
+        run: |
+          set -euo pipefail
+          cur="$(curl -fsS "$REGISTRY_URL" | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["server"]["version"])' || true)"
+          echo "Registry 当前最新：${cur:-（读不到）}"
+          if [ "$cur" = "$VER" ]; then
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "done=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+        if: steps.already.outputs.done != 'true'
+
+      - name: 下载并校验 mcp-publisher（固定版本 + sigstore）
+        if: steps.already.outputs.done != 'true'
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          mkdir -p "$RUNNER_TEMP/mcp-publisher"
+          cd "$RUNNER_TEMP/mcp-publisher"
+          curl -fsSL -o "$archive" "$base/$archive"
+          curl -fsSL -o "$archive.sigstore.json" "$base/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar -xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+          ./mcp-publisher --version || true
+
+      - name: 登录并发布到 MCP Registry（OIDC）
+        if: steps.already.outputs.done != 'true'
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/mcp-publisher/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher/mcp-publisher" publish
+
+      - name: 回读 Registry，版本必须等于本次版本
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 20); do
+            cur="$(curl -fsS "$REGISTRY_URL" | python3 -I -c 'import json,sys; d=json.load(sys.stdin)["server"]; print(d["version"], d["packages"][0]["version"])' || true)"
+            if [ "$cur" = "$VER $VER" ]; then
+              echo "Registry versions/latest == ${VER}"
+              exit 0
+            fi
+            echo "第 ${i} 次：Registry 读到 '${cur}'，期望 '${VER} ${VER}'，15 秒后重试"
+            sleep 15
+          done
+          echo "::error::发布后 Registry versions/latest 不是 ${VER}"
+          exit 1
+
+      - name: 干净 venv 装 PyPI 上的 tavotto 并做一次 stdio 握手
+        # 用户从 Registry 点进来装到的就是这个：不带仓库、不带源码路径。
+        # 握手 = initialize + tools/list；只剩降级 server 的 tavotto_health 也算红（引擎没找到）。
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/mcp-venv"
+          for i in $(seq 1 10); do
+            "$RUNNER_TEMP/mcp-venv/bin/pip" install --no-cache-dir "tavotto==${VER}" && break
+            [ "$i" = "10" ] && { echo "::error::pip 装不上 tavotto==${VER}"; exit 1; }
+            sleep 30
+          done
+          mkdir -p "$RUNNER_TEMP/mcp-cwd"
+          cd "$RUNNER_TEMP/mcp-cwd"
+          python3 -I - "$RUNNER_TEMP/mcp-venv/bin/tavotto" <<'PY'
+          import json, queue, subprocess, sys, threading
+
+          proc = subprocess.Popen(
+              [sys.argv[1], "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+              stderr=subprocess.DEVNULL, text=True, bufsize=1,
+          )
+          lines = queue.Queue()
+
+
+          def pump():
+              for line in proc.stdout:
+                  lines.put(line)
+              lines.put(None)
+
+
+          threading.Thread(target=pump, daemon=True).start()
+
+
+          def call(msg, want_id=None):
+              proc.stdin.write(json.dumps(msg) + "\n")
+              proc.stdin.flush()
+              if want_id is None:
+                  return None
+              while True:
+                  line = lines.get(timeout=120)
+                  if line is None:
+                      sys.exit("::error::tavotto mcp 在握手完成前退出")
+                  try:
+                      reply = json.loads(line)
+                  except ValueError:
+                      continue
+                  if reply.get("id") == want_id:
+                      return reply
+
+
+          try:
+              init = call({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                  "protocolVersion": "2025-06-18", "capabilities": {},
+                  "clientInfo": {"name": "release-handshake", "version": "0"}}}, 1)
+              assert "result" in init, init
+              call({"jsonrpc": "2.0", "method": "notifications/initialized"})
+              tools = call({"jsonrpc": "2.0", "id": 2, "method": "tools/list"}, 2)["result"]["tools"]
+              names = sorted(t["name"] for t in tools)
+              print(f"initialize ok, {len(names)} tools")
+              assert len(names) > 0, "tools/list 为空"
+              assert names != ["tavotto_health"], "只剩降级 server 的 tavotto_health：引擎没找到"
+          finally:
+              proc.kill()
+          PY
+
+  # ────────────────────────────────────────────────────────────────
   # 发行分支 `plugin-stable` 推进（ADR 0043）。
   #
   # marketplace 的安装入口读的是这条分支：用户装到的插件 = 这里投影的那份。
