@@ -243,6 +243,25 @@ sys.path.insert(0, str(ROOT / "src"))
 from tavotto import pdfbackend as _pdfbackend  # noqa: E402
 
 BACKEND_IMPLS = sorted(_pdfbackend._IMPL_MODULES.values())
+
+# **运行时要读自己源码的模块连 `.py` 一起收**（1.0 beta 实测）：数据出图生成的公共模块是几个引擎模块里函数的
+# 源码原文（`ai_data_template._runtime_source` 用 `inspect.getsource`）。PyInstaller 默认只把字节码编进 PYZ，
+# 冻结产物里 getsource 报 `OSError: could not get source code`，「从数据到图」打开任何表都失败，而源码树 / wheel /
+# CI 后端测试里 `.py` 都在，永远测不出来。`pyz+py` = 字节码照旧进 PYZ，`.py` 原文另放到 `_internal/tavotto/...`，
+# getsource 读到的与源码树逐字节相同（公共模块按内容寻址，文件名不变）。名单是 `RUNTIME_SOURCE_MODULES`，
+# 照字面读（不 import 那个模块，免得把它的依赖拉进构建进程）；`tests/test_frozen_runtime_source.py` 看护；
+# 产物上 `scripts/smoke_app.py` 真调一次 `/api/ai/data-figure/propose` 并取一张缩略图。
+import ast  # noqa: E402
+
+_tpl_assign = next(
+    node for node in ast.parse((PKG / "engine" / "ai_data_template.py").read_text(encoding="utf-8")).body
+    if isinstance(node, ast.Assign)
+    and any(isinstance(t, ast.Name) and t.id == "RUNTIME_SOURCE_MODULES" for t in node.targets)
+)
+RUNTIME_SOURCE_MODULES = tuple(ast.literal_eval(_tpl_assign.value))
+if not RUNTIME_SOURCE_MODULES:
+    raise SystemExit("ai_data_template.RUNTIME_SOURCE_MODULES 是空的——数据出图的公共模块在冻结产物里会拿不到源码")
+print(f"[tavotto.spec] 连 .py 原文一起收的模块（运行时读源码）: {', '.join(RUNTIME_SOURCE_MODULES)}")
 print(f"[tavotto.spec] 后端实现模块（hiddenimports）: {', '.join(BACKEND_IMPLS)}")
 
 # RenderCore 的原生闭包（U10，ADR 0072）：PDFium 的共享库住在 pypdfium2_raw 的包目录里（不是
@@ -430,6 +449,8 @@ a = Analysis(
     excludes=["matplotlib", "numpy", "scipy", "pandas", "tkinter",
               "pytest", "setuptools", "pip", "pymupdf", "fitz"],
     noarchive=False,
+    # 运行时读自己源码的模块：字节码进 PYZ，`.py` 原文也收（见上 RUNTIME_SOURCE_MODULES）
+    module_collection_mode={name: "pyz+py" for name in RUNTIME_SOURCE_MODULES},
 )
 if _RUNTIME_AFTER_ANALYSIS is not None:
     a.datas += Tree(str(_RUNTIME_AFTER_ANALYSIS), prefix="runtime")  # noqa: F821 — spec 作用域里的 PyInstaller 内置

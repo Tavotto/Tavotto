@@ -377,6 +377,52 @@ def _check_tutorial(base: str) -> None:
     print("✓ 教程重置：干净副本已重新打开")
 
 
+#: 数据出图冒烟用的小表：3 组 × 6 行，ASCII 列名与组名（不依赖中文字体）；放在项目里一个本次新建的子目录，用完删掉。
+DATA_FIGURE_TABLE = "group,value\n" + "".join(
+    f"{g},{v}\n"
+    for g, vals in (
+        ("ctrl", (2.0, 2.4, 2.8, 3.1, 2.6, 2.2)),
+        ("low", (3.9, 4.4, 4.1, 4.8, 4.3, 3.6)),
+        ("high", (5.8, 6.3, 5.5, 6.7, 6.1, 5.9)),
+    )
+    for v in vals
+)
+
+
+def _check_data_figure(base: str, figures: Path) -> None:
+    """「从数据到图」在产物上真走一遍：出备选（`/api/ai/data-figure/propose`，不调模型）+ 取第一张缩略图。
+
+    出备选时父进程要拼生成脚本的公共模块，那是几个引擎模块里函数的**源码原文**（`inspect.getsource`）；冻结产物
+    默认只带字节码，1.0 beta 上打开任何表都 `OSError: could not get source code`，而源码树 / CI 后端测试 / 别的冒烟
+    都没走这条路（`packaging/tavotto.spec` 的 `RUNTIME_SOURCE_MODULES`）。缩略图在内置 runtime 里真跑一次生成的
+    脚本，连公共模块落盘后能不能被 import 一起验。判据是「候选 ≥ 1 且缩略图是 PNG」，不是 200。"""
+    folder = figures / f"tavotto-smoke-data-{os.getpid()}"
+    folder.mkdir()
+    try:
+        (folder / "t.csv").write_text(DATA_FIGURE_TABLE, encoding="utf-8")
+        t0 = time.time()
+        out = _post(
+            f"{base}/api/ai/data-figure/propose",
+            {"folder": folder.name, "table": "t.csv", "render": "lazy", "understand": False},
+            timeout=RENDER_TIMEOUT_S,
+        )
+        if out.get("kind") != "candidates" or not out.get("items"):
+            raise SmokeError(
+                f"数据出图没出备选: kind={out.get('kind')} reasons={out.get('reasons')}"
+            )
+        first = out["items"][0]
+        png = _get_bytes(f"{base}{first['thumbnail_url']}", RENDER_TIMEOUT_S)
+        if png[:8] != b"\x89PNG\r\n\x1a\n":
+            raise SmokeError(f"数据出图的缩略图不是 PNG（前 16 字节 {png[:16]!r}）")
+        _post(f"{base}/api/ai/data-figure/discard", {"session": out["session"]}, timeout=30)
+        print(
+            f"✓ 数据出图: {len(out['items'])} 个备选，缩略图 {first['title_code']} 画出"
+            f"（{time.time() - t0:.1f}s）"
+        )
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def _check_control_plane(base: str, expect: str | None) -> None:
     """渲染控制面自检：**在渲染之后**问，那时池里才有真会话。
 
@@ -748,6 +794,8 @@ def run_smoke(
         if not second.is_file():
             raise SmokeError("第二次导出没有产出文件")
         print(f"✓ 覆盖导出 {second.name}")
+
+        _check_data_figure(base, figures)
 
         if expect_tutorial:
             _check_tutorial(base)
