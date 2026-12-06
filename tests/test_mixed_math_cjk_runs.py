@@ -258,9 +258,9 @@ from matplotlib import backend_bases, patheffects
 mixedtext.arm()
 drawn = []
 real = backend_bases.RendererBase._draw_text_as_path
-def spy(self, gc, x, y, s, prop, angle, ismath, mtext=None):
+def spy(self, gc, x, y, s, prop, angle, ismath, *rest):
     drawn.append([type(self).__name__, s, ismath is True])
-    return real(self, gc, x, y, s, prop, angle, ismath, mtext)
+    return real(self, gc, x, y, s, prop, angle, ismath, *rest)
 backend_bases.RendererBase._draw_text_as_path = spy
 fig, ax = plt.subplots(figsize=(4, 3), dpi=100)
 t = ax.set_ylabel("浓度 ($\\mu$mol/L)")

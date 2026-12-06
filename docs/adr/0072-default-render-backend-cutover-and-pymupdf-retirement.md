@@ -137,6 +137,6 @@ registry R13 / R14 / R15 / CP08 / CP08-E）；`docs/legal/COMMERCIALIZATION_DEPE
 
 本 ADR 与 ADR 0060 把批准字体（Liberation / Noto SC）的用途限在 RenderCore（画布文字），matplotlib 这条路只认系统字体
 （ADR 0045 §3 第 1 条）。调查证实这让没装中文字体的机器（干净 Linux、没装中文字体的 Windows 英文版）上的图内中文全是方框，
-维护者 2026-12-05 拍板修订：**一张系统中文字体都没有时，worker 的回退尾巴退到随包的 Noto Sans / Serif SC**（ADR 0045 §8 全文：
+维护者 2026-12-05 拍板修订：**系统中文字体画不全时，worker 的回退尾巴末尾接上随包的 Noto Sans / Serif SC（只补缺，系统字体在前；画得全就不注册）**（ADR 0045 §8 全文：
 范围、只认 allowlist 字节、子集覆盖实测、不解决的事）。本 ADR 的其余裁决不变：渲染闭包仍零 PyMuPDF；字体仍不进 git、
 随包 datas 与缺字体拒绝打包不变；许可证仍是 OFL 1.1（嵌入文档与随软件分发都被允许，不修改字体）；**安装包体积不变**（字体本来就在包里）。

@@ -24,7 +24,7 @@ order: 60
   同源）与 `lab_acceptance.py` 的结构检查（16 张脸 + 覆盖表 + 依赖闭包零 pymupdf）。运行时定位
   `TAVOTTO_FONTS_DIR` 排他覆盖 → 包内 `tavotto/resources/fonts`；下载缓存在 `build/fonts-cache/`，
   不在字体目录里（字体目录整棵进包）。
-- **批准的 Noto SC 也给 worker 的图内文字回退链用（ADR 0045 §8，2026-12-05）**：一张系统中文字体都没装时
+- **批准的 Noto SC 也给 worker 的图内文字回退链用（ADR 0045 §8，2026-12-05）**：系统中文字体画不全（一张都没装、或装的缺字）时
   `engine/overrides.py` 在 worker 里注册 `Noto Sans SC` / `Noto Serif SC`。它**不 import `rendercore`**，按自己的位置找
   `<包>/resources/fonts` 与 `<包>/rendercore/fonts_allowlist.json`（`TAVOTTO_FONTS_DIR` 排他覆盖，与 `fonts_dir()` 同名同义）；
   逐张核 sha256，不符不注册。打包上不新增任何文件（字体、allowlist、`overrides.py` 本来就在 datas / worker 源码清单里），
