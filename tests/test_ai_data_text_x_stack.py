@@ -70,25 +70,39 @@ def _shapes(out: dict) -> list[tuple[str, object, tuple]]:
 ALL_Y = ["a", "b", "c"]
 
 
-def test_71_unique_labels_and_all_columns_as_y_says_it_cannot_draw(tmp_path):
-    """每行一个名字、71 个（> 30，排序图放不下）+ 全部数值列当 y + 点名文字横轴：不再退成「几列各自的分布」，如实说画不出。"""
+def test_71_unique_labels_and_all_columns_as_y_says_why_it_cannot_draw(tmp_path):
+    """每行一个名字、71 个（> 30，竖向排序图放不下）+ 全部数值列当 y + 点名文字横轴：不再退成「几列各自的分布」。
+    这张表的名字 `k00`…`k70` 是逐行加 1 的编号，横向排序点图（ADR 0178 修订 2026-12-05）不画编号：如实说是编号（`x_serial_like`，从前笼统的 `x_not_categorical`）。"""
     f = _unique_labels(tmp_path, 71)
     out = _run(f, {"x": "pair", "y": ALL_Y})
-    assert out["kind"] == "nothing" and out["reasons"] == ["x_not_categorical"], out.get("reasons")
+    assert out["kind"] == "nothing" and out["reasons"] == ["x_serial_like"], out.get("reasons")
     assert not out.get("items")
-    assert out["roles"]["x"] is None  # 右栏横轴一栏「无」、下拉照常给
+    assert out["roles"]["x"] == "pair"  # 右栏横轴一栏显示用户点的那一列、下拉照常给
+
+
+def test_71_scrambled_labels_and_all_columns_as_y_draw_all_three_columns(tmp_path):
+    """名字不是编号（行序被打乱）：点名了文字横轴又点名了三个同量纲数值列——第二期（ADR 0178 修订 2026-12-05）起画全三列（同一行三个颜色的点），`roles.y` 如实报三列；
+    > 30 个名字走横向排序点图、只画按第一列排最高的 20 个。（第一期的行为是只画最后一列，那正是这一期要解决的缺口。）"""
+    rows = [
+        [f"k{(i * 7) % 71:02d}", 3 + i * 0.1, 3.2 + i * 0.11, 2.9 + i * 0.09] for i in range(71)
+    ]
+    f = _table(tmp_path, "scr", ["pair", "a", "b", "c"], rows)
+    out = _run(f, {"x": "pair", "y": ALL_Y})
+    assert out["kind"] == "candidates", out.get("reasons")
+    assert _shapes(out)[0][:2] == ("ranking_dots", "pair")
+    assert out["roles"]["y"] == ALL_Y
 
 
 def test_12_unique_labels_and_all_columns_as_y_keeps_the_text_x(tmp_path):
-    """12 个名字（≤ 30）：名字不是分组，但是排序图的类别轴——文字横轴留着。多列纵轴没有有序横轴时本来就当没给（`_resolve_roles` 既有规则：
-    分布 / 比较类只画一列），回到规则结果 = 最后一个数值列的排序点图 / 柱图，横轴是点名的 `pair`。关键：没有 `stack`、x 不为空。"""
+    """12 个名字（≤ 30）：名字不是分组，但是排序图的类别轴——文字横轴留着。点名了三个同量纲数值列：第二期起画成同一行三个颜色的点（竖向，`ranking_points`），
+    横轴是点名的 `pair`，`roles.y` 报三列（第一期是只画最后一列）。关键：没有 `stack`、x 不为空。"""
     f = _unique_labels(tmp_path, 12)
     out = _run(f, {"x": "pair", "y": ALL_Y})
     assert out["kind"] == "candidates"
     shapes = _shapes(out)
     assert shapes[0][0] == "ranking_points" and shapes[0][1] == "pair", shapes
     assert not any(stack for _c, _x, stack in shapes), shapes
-    assert out["roles"]["y"] == ["c"]  # 响应如实报「只画了哪一列」
+    assert out["roles"]["y"] == ALL_Y  # 响应如实报画出的全部列
 
 
 def test_text_x_in_groups_keeps_the_category_axis_with_all_columns_as_y(tmp_path):

@@ -40,6 +40,9 @@ KEEP_AFTER_EXPIRY_DAYS = 30
 UNDELIVERED_KEEP_S = 24 * 3600
 MAX_SHARES = 200
 KINDS = ("figure", "layout")
+#: 托管线路（ADR 0233）：`cn` = 腾讯云 CloudBase，`global` = Cloudflare。记录上没有 / 认不出 = `cn`（老记录）。
+LINES = ("cn", "global")
+DEFAULT_LINE = "cn"
 
 # 与服务端契约一致的上限（wire-api / ADR 0187 §五）
 TITLE_MAX = 80
@@ -481,6 +484,7 @@ def _normalize(rec: dict) -> dict:
         "share_id": rec["share_id"],
         "owner_token": rec["owner_token"],
         "review_url": rec["review_url"],
+        "line": rec["line"] if rec.get("line") in LINES else DEFAULT_LINE,
         "kind": rec["kind"],
         "target_id": rec["target_id"],
         "project": rec["project"][:64] if isinstance(rec.get("project"), str) else "",
@@ -667,11 +671,14 @@ def pollable() -> list[dict]:
     return [r for r in listed() if not r["revoked"] and not is_expired(r, now)]
 
 
-def unread_summary() -> dict:
+def unread_summary(project: str | None = None) -> dict:
+    """未读意见汇总（顶栏胶囊用）。给了 `project` 就只算**在这个项目里分享的**记录（没开项目 = `""`，
+    与 `for_target` 同一判据）：另一个项目的意见不在这里提醒，回到那个项目才出现。不给 = 全部（MCP 入口）。"""
     with _LOCK:
         recs = [
             summary(r) | {"_ts": r["last_unread_ts"], "_a": r["last_unread_author"]}
             for r in listed()
+            if project is None or r["project"] == project
         ]
     total = sum(r["unread"] for r in recs)
     withnew = [r for r in recs if r["unread"] > 0]
@@ -696,6 +703,7 @@ def add_pending(
     note: str,
     expires_ts: float,
     project: str = "",
+    line: str = DEFAULT_LINE,
 ) -> bool:
     """init 一拿到令牌就登记（complete 之前）：complete 的响应丢了也不会丢管理令牌。幂等：同编号已有则不动。"""
     now = _now()
@@ -703,6 +711,7 @@ def add_pending(
         "share_id": share_id,
         "owner_token": owner_token,
         "review_url": review_url,
+        "line": line if line in LINES else DEFAULT_LINE,
         "kind": kind,
         "target_id": target_id,
         "project": project,

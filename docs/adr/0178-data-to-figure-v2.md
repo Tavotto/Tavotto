@@ -1074,6 +1074,104 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 
 **没做**：多列纵轴 + 文字横轴画成「同一行多个颜色点」的排序点图（另行立项，见「横向排序点图」方案）；上面「多列纵轴当没给」那一步对文字横轴也成立，是既有行为，本次不改。
 
+## 修订（2026-12-05）：名字多于 30 个的「每个名字一个值」画成横向排序点图（`ai_data_recipe._rank_wide` / `ranking_dots`、`FigureRecipe.orient`、`ai_data_figure.label_levels` / `serial_like`、`ai_data_template.fit_rank_rows`）
+
+**起因**：上一条修订（点名了文字横轴时「列当分组」路径不再丢掉它）之后，「每行一个名字、名字多于 30 个、只有一个数值列」（97 个力场参数名 × 1 个值、一百多个样品名 × 1 个读数）仍是 `nothing` + `x_not_categorical`（点名了横轴时），或是只看数值的分布图（没点名时）——都没有回答「谁高谁低」。竖向排序图（2026-11-28 修订）最多放 30 个名字，名字一多、一长就得转着、缩字号，本来也不是为这种表设计的。
+
+**维护者 2026-12-04 的决定（原话）**：「默认显示数值最高的 20 个，用户最多可以加到 30 个」；「这次不换，只有超过 30 个或多列时才画横向」（≤ 30 个名字、单列数值的表保持现有竖向排序图不变）；「按建议的规则识别编号，宁可放过不错拒」；「同一行多个颜色点，按第一列排序，最多 3 列」（**第二期**，本期不做）；文案按建议稿；图内不加任何脚注 / 说明文字（「共 N 个，显示数值最高的 M 个。」只在右栏）。
+
+**画法**：新备选码 `ranking_dots`，落在 comparison 族、`_is_ranked` 的形状上，加配方字段 `orient`（`ORIENTS = ("v", "h")`，缺省 `v` 不进 `to_dict`，所以既有配方与脚本一个字不变）。`h` = 类别名在左、值在横轴、数值最高的在最上、每行一条极淡的水平引导线（`ax.grid(axis='y', color='0.9')`），一层「点」。`validate_recipe` 里 `_horizontal_ok` 只放行这一种形状（比较类、`order` 排序、无 `err`、一个 y、一层 `points`、无分组 / 分面 / 个体 / 配对 / 把列当分组 / 整数编码），别的形状要横着画是另一件事，不在这里放行（`mark_not_allowed`，`detail = "h"`）。图元闭集、`FAMILIES`、`RENDERABLE` 不动。
+
+**判据（`_rank_wide`；全部满足才出）**：① 要有行数据的小表、不是大表 / 把列当分组 / 个体编号；② 恰好一个画的数值列、没有有序横轴、没有分组列（多个数值列同行画是第二期）；③ 名字列——点名的横轴（`picks.x` 是文字列，`x_text_pick`）就是它；没点名时是表里**恰好一个**「每行一个名字、31–200 个」的文字列（新摘要字段 `DataSummary.labels`，`adf.label_levels`：文字、无 NaN、非空格互不相同）；④ 每个非空名字都不同（点名的横轴有重复 = 每名多行的长表，仍是 `x_not_categorical`）。结论三种：名字超过 200 个（`adf.MAX_MANY_LEVELS`，沿用「水平很多的分组列」的上限）= `too_many`；像编号（`adf.serial_like`）= `serial`；否则 `ok`。**≤ 30 个名字的表不在这里**（`_label_columns` / `_ranking_shape` 不动，行为逐字不变）。
+
+**阈值的推导**：
+* **30 / 20**：30 是竖向排序图放得下的个数（`MAX_RANKING_ITEMS`，`adf.MAX_RANK_KEEP` 有断言与它相等）。20 行在 9 pt 下按本版行距约 98 mm 高、30 行约 150 mm 左右，都远低于下面 210 mm 的上限；再多就要横着滚动或缩字，换成 20 是「一眼看得完」的量。缺省 20 个 = `adf.RANK_DEFAULT_SHOWN`；用户最多加到 30。
+* **200**：与「水平很多的分组列」同一个硬上限（`MAX_MANY_LEVELS`）：右栏多选列表、响应里的 `levels` 清单、`labels` 的扫描都以它封顶；再多的文字列是文件名 / 流水号，不是要比较的名字。超过回 `rank_too_many_labels`（`params.max = 200`）。
+* **行距**：`ticks_touch` 的规则是相邻两个刻度文字之间要留 1/3 个行高（`gap = 1/3`，按文字外接框的高度量），所以行距 ≥ 4/3 × 外接框高度（约 1.33 × 字号，外接框比字号略高，实测 DejaVu / 宋体 / Times 在 1.1–1.25 倍）。**脚本在收尾时按量到的名字高度定行距**（`fit_rank_rows`：`行数 × 4/3 × 行高 × 1.02` 作坐标区高度），不靠猜字号系数；图高随行数加减。
+* **图高上限 210 mm**（`ai_data_template.RANK_MAX_HEIGHT_MM`）：`journals.json` 里写了图高上限（`info.max_height_mm`）的期刊最小约 210 mm。`info.*` 是展示项、不折进传给模板的 `style`（`journals.py` 的 `_is_info`），模板拿不到某家期刊自己的图高；所以取这个最小值当一律的上限（宁可行挤也不超出任何一家期刊的图高）。缺省字号下 30 行远低于它，上限只在字号很大时才起作用。
+* **名字长度 60**（`adf.MAX_RANK_NAME`，分组子集仍是 `MAX_KEEP_NAME` = 40）：右栏多选一行是单行截断 + `title` 悬浮全文，放得下的只是前一段，选择靠名字前缀与筛选框，60 个字符足以认出一个参数名；更长的名字照常列出但置灰（「名称过长，无法选择」）。图里名字不省略：名字很长（最长的占图宽 45% 以上）时先把图宽加到双栏（期刊规范给了图宽上限就不超过它），`tight_layout` 按量到的名字宽度让出位置。
+* **编号（`serial_like`）**：共同前缀 + 十进制数字尾巴，尾巴从某个数起按**表里的行序**逐行恰好 +1，写法前后一致（补零的位数一致，或都不补零）；至少 3 个名字。`run_001`…`run_120`、`s1`…`s97` 是；缺号、行序被打乱、前缀不同、没有数字尾巴、步长不是 1 都不是。「宁可放过不错拒」：按数值排过序的表里，编号是乱序的——这种表照画（`test_shuffled_serial_names_are_let_through_by_design`）；缺号的（滤掉了几次失败的运行）也照画。判的是**整列非空名字的行序**，不管那一行有没有数值。
+* **只有点名的横轴才说「画不出」**：点名的横轴像编号 → `x_serial_like`、超过 200 → `rank_too_many_labels`；**没点名**时编号 / 太多的表回到从前的结果（只看数值的分布图），不替用户拒绝他没要的轴。
+
+**取值选择**：不另造控件。缺省 / 改选的是 `keep_column` = 名字列、`keep_levels` = 被选的名字（`FigureRecipe` 上 2026-12-03 就有的成对字段），脚本读表后 `apply_group_keep`（`KEEP_COLUMN` / `KEEP` 字面量，可自己改）；`level_stats` 给清单（峰值 = 这个名字唯一的值）、`default_group_keep(stats, 20)` 给缺省。`keep_problems` 在 `orient == "h"` 时认 `DataSummary.labels` 里的列、个数 1–30、名字 ≤ 60；`answers.group_keep` 的形状上限 8 → 30（`parse_answers`），分组子集的 8 与名字 ≤ 40 改在读了表之后的 `_check_group_keep` 判，对分组子集的行为不变；没有 `answers.group` 时，被选的名字属于点名的横轴（`answers.x`）、没点名横轴时属于唯一的名字列。响应顶层 `group_levels` 多两项：`rank: true`、`default_shown: 20`，`max_shown` = 30，`basis.code` = `group_subset_top`（缺省）/ `group_subset_chosen` / `group_subset_unselected`。**单位不一致**沿用上一条的 `mixed_units`：缺省要画的名字在名字列之外有「单位」列、写着至少两种单位 → `nothing` + `group_units_differ`、`mode = unselected`，用户自己选定后照画。没画的行（没被选中的名字）如实记 `group_not_selected`，不让任务变成「部分完成」。
+
+**最少 2 个、换了横轴清掉选择（Codex 评审 P2）**：排序要有可比的两个，而 `_one_row_per_cell` 要求至少两行可画（护栏不放松），所以「至少 2 个」是**选择本身的规则**（`adf.MIN_RANK_KEEP = 2`）：① 界面：右栏多选在横向排序点图里 `min = 2`——只剩 2 个时这两项置灰、取消不了（照分组子集 `min = 1` 的既有做法；分组子集的悬停说明是「至少保留 1 个」，排序模式用「至少保留 2 个」（`keepTwo`，维护者 2026-12-05 批准））；② 后端：`_check_group_keep` 对排序模式少于 2 个的 `group_keep` 回 `propose_input_invalid`（detail `group_keep`，点没点名横轴都一样）——不会悄悄退回整份数据的分布图，也不是「什么图都没有」；`keep_problems` 在 `orient == "h"` 时个数下限也是 2（`group_keep_invalid` / `count`）；`default_candidates` 直接收到 1 个名字时同样不采纳（回缺省 20 个）。分组子集仍是 1–8 个。**换了类别轴**：名字属于类别横轴那一列，`setRole('x', …)` 在上一次响应是排序模式（`group_levels.rank`）时一并清掉 `answers.group_keep`（与 `setRole('group', …)` 清分组子集的既有写法同一处）；换回原来的列不恢复旧选择。换纵轴不换名字列，选择保留；换表 / 合画沿用既有（换表清 `answers`，合画不带 `group_keep`）。
+
+**数据核对**：期望指纹对横向的 `points` 层按「（值，位置）」算（`_expected_comparison`），与脚本 `ax.scatter(vals, pos)` 的 offsets 同序；`fingerprint_coverage` 不变（`points` 是可核的原始层），所以 `data_check == "verified"` 对这张图成立（`tests/test_ai_data_ranking_dots.py` 经 `propose → commit` 端到端一条）。
+
+**来源注释**：脚本头那一行 ASCII 注释有 4096 字符上限，30 个中文名字转义后会撑破它（`parse_source_comment` 就认不出这是 Tavotto 生成的脚本）。`orient == "h"` 的配方在注释里只记 `keep_count`、不记 `keep_levels`（名字清单在脚本顶部的 `KEEP` 字面量里，注释只用来认数据路径与工作表）。
+
+**公共模块**：多了 `fit_rank_rows`（只有横向脚本才调），文件名哈希换了（`PINNED_RUNTIME_NAME` 同步）；公共模块在 matplotlib ≥ 3.8 上可运行（只用 `draw_without_rendering` / `tight_layout` / `get_window_extent`）。别的图的脚本文本除 `import` 的模块名之外逐字不变。
+
+**新原因码与文案**：`x_serial_like`、`rank_too_many_labels`（进 `NOTHING_REASONS`、`datafigtelemetry` 的原因白名单、前端 `KNOWN_NOTHING_REASONS`）；`x_not_categorical` 的文案改为「所选横轴当不了类别横轴，未能出图。」（它现在只剩每名多行的长表一种情形，原文里的「过多或形似编号」不再准确）。新增 / 改写的 zh-CN 文案逐字取自维护者批准的建议稿：`groupLevels.group_subset_top`「共 {{total}} 个，显示数值最高的 {{shown}} 个。」、`groupLevels.value`「数值」（右栏列头，分组子集仍是「峰值」）、`candidate.ranking_dots.title`「横向排序点图」/ `.why`「每个类别一个值，类别名在左、从高到低排好，看谁高谁低。」、`reason.x_serial_like`「所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。」、`reason.rank_too_many_labels`「所选横轴的取值超过 {{max}} 个，一张图放不下，未能出图。」。
+
+**对上一条修订的修改**：「每行一个名字、> 30 个：`nothing` + `x_not_categorical`」改成上面的三种结论（可以画 / 像编号 / 超过 200 个）；`tests/test_ai_data_text_x_stack.py` 里 71 行那条的名字 `k00`…`k70` 恰是逐行加 1 的编号，期望改为 `x_serial_like`，另加一条行序被打乱的 71 行（出横向排序点图、`roles.y` 如实只报最后一列）。
+
+**没做（如实）**：
+* **第二期**：同一行多个颜色点（按第一列排序、最多 3 列）。
+* **各行量纲不同、但没有「单位」列的参数表判不出、会照画**：上面的 `mixed_units` 只认名字明说是单位的列；本表（`名字, 值`，名字是各种力场参数）里没有任何表内证据说明各行量纲不同，按量级判会误伤同一量纲下本来就差几个数量级的表（见 2026-12-04 修订的对照表）。所以这类表会把不同量纲的参数画在同一条横轴上——这是已知的、判不出的情形，不是遗漏。
+* **有单 y 的误差列的表**：不在本期（`_summarised_shape` / `paired_error` 一个字没动；有现成误差列的表仍走 `points_err` / `bar_err`，名字多于 30 个时这两张图不变）。
+* ≤ 30 个名字的表不换横向；「保持表里的顺序」的切换不做；大表（流式读取）、合画不支持。
+* 横向的整数 / 日期类别、箱线 / 柱 / 多组并排的横向画法。
+
+看护 `tests/test_ai_data_ranking_dots.py`（边界 30 / 31 / 97 / 200 / 201；默认 20、改选到 30、超过 30 被拒；排序方向与并列；编号放过 / 拦下；长名字不裁切、行距、图高上限；指纹；端到端 verified）、`web/src/components/datastudio/rankDotsPanel.test.tsx`；反证见文件末尾三条 `test_counter_proof_*`。`recommend_cases.json`（41 条）与 `roles_cases.json`（22 条）一个字没改，逐条不变（里面最大的名字表 20 行，与新路径零交集）。
+
+## 修订（2026-12-05）：右栏「横轴」下拉里列出文字列，用户可手动选作类别横轴（`ai_data_recipe.text_x_options`；维护者 2026-12-05：「要」）
+
+**起因**：文字列当类别横轴（2026-12-04 的 `x_text_pick`）与横向排序点图（2026-12-05）只有 AI 建议了文字横轴时才走得到；没有连接 AI 的用户在「横轴」下拉里只看到数值列与日期列，点不出来，「所选横轴的取值形似编号……」「所选横轴的取值超过 N 个……」这些话永远见不到，也没法说「就用这一列名字当横轴」。
+
+**做了什么（只补选项与显示，不新增判据、不新增文案）**：
+* `text_x_options(s)`：`x_text_pick` 认的列（表里的列、不是日期、不是数值样的），表里的列顺序，**数值 / 日期列在前、文字列在后**（原有选项的内容与顺序不变）。**唯一排除的一类**：整列没有任何文字格（全空 / 全 NaN）——没有名字可当横轴。其余一律列出，不按取值个数、像不像编号、是不是「单位」列、是不是长句备注列再筛：点了之后能不能画、画不出时说什么，全部沿用 `_resolve_roles_raw` / `default_candidates` 既有的判据与原因码，不在下拉里另立一套（宁可列出、选了如实说画不出，也不悄悄藏起来）。生成处两个：`_resolve_roles_raw` 的 `options["x"]` 与 `_stack_roles`（「把列当分组」状态下点文字列时由 `_stack_roles` 让位给 `_resolve_roles_raw`，从前的闸门）。
+* **已汇总的分组表**（`group, mean, sd`）：不列文字列。它的类别轴就是右栏「分组」那一行显示的那一列，不在「横轴」里重复一遍；行为与改前逐字相同（右栏不出现「横轴」一行）。
+* **下拉显示所选**：响应的 `roles.x` 在点名了文字横轴时报那一列（改前恒为 `null`，下拉会显示「不要横轴」，与「所选横轴……」那句话自相矛盾）。两处 `nothing` 返回（`x_not_categorical`、`x_serial_like` / `rank_too_many_labels`）从前显式写 `{**role_info, "x": None}`，现在原样带 `role_info`。`diffSuggestion` 拿 `roles.x` 与建议比对，所选与建议是同一列时二者一致。前端代码一个字没改：下拉本来就渲染 `roles.options.x`、值取 `roles.x`。
+* **选了之后的结果**（实测，合成表，`lazy` 无 AI）：≤ 30 个名字 → 竖向排序图 / 比较类图；31–200 个每名一行 → 横向排序点图；形似编号（补零与否）→ `x_serial_like`；> 200 → `rank_too_many_labels`（`params.max = 200`）；每名多行的长表（> 30 个名字）、整列同值、文字占多数的混合列、名字像编号的重复列（`sample`）→ `x_not_categorical`（`sample` 另有 `x_not_usable` 的 `id_like` 说明）。没有哪一种缺现成的话。
+* **改回去 / 清理**：选回数值列或「不要横轴」就是 `answers.x` 换成列名 / `none`，请求里没有残留；横向排序模式下换横轴清 `answers.group_keep` 是上一条修订已有的 `setRole` 规则，没有改。AI 建议了文字横轴时，用户手动改选优先（`merge_suggested` 的既有口径：显式给的键不被建议覆盖）。
+
+**没动**：`recommend_cases.json` / `roles_cases.json`（逐条不变）、`_summarised_shape`、`_one_row_per_cell`、误差列校验、`paired_error`、任何稳定原因码与遥测白名单、`ai_data_roles` 的角色判定（`_valid_pick` 对 `x` 本来就只收数值 / 日期列，下拉多列出的文字列进不了模型的有序横轴）。
+
+**可见变化（如实）**：凡是有文字列的表，右栏「横轴」一行现在都会出现（改前只有存在数值 / 日期横轴候选时才出现），例如普通的 `组别, 数值` 表里它的下拉是「不要横轴 / 组别」；已汇总的分组表除外（见上）。
+
+看护 `tests/test_ai_data_text_x_pick.py`（列出的顺序与排除、各种结果、没点名时除末尾多出的文字列外与从前逐项相同、已汇总表不出现、x 与 group 同一列两个方向、`group_keep` 在时换横轴、AI 建议后手动改回）、`web/src/components/datastudio/textXPick.test.tsx`；反证：`text_x_options` 打成空，列出 / 显示所选的用例变红。`test_ai_data_text_x.py` / `test_ai_data_text_x_stack.py` / `test_ai_data_ranking_dots.py` 里四处 `roles.x is None` 的断言改成所选的那一列（`groupUnselected.test.tsx` 同理）——这是本条唯一改动的既有断言。
+
+## 修订（2026-12-05）：点名的横轴已被采用时，不再附「指定的横轴未采用」（`ai_data_propose.x_notes`）
+
+**现象**：列名像个体编号的文字列（`specimen` / `sample` 一类，`id_like` 按**列名**判）被点成横轴，图用它当类别轴画了出来（竖向排序图或横向排序点图），图下方却仍写「指定的横轴「…」未采用：编号列不能作为横轴」。#2605 让用户能手动点文字横轴之后，这句自相矛盾的话变得容易遇到。
+
+**原因**：`x_rejection` 只要点名的列在 `id_like` 里就给 `x_not_usable`，`x_notes()` 在最终响应里无条件附上，不看这一列是否已被某个备选采用。
+
+**规则**：出备选时把各备选配方里用作 `x` / `group` / `facet` 的列收起来，点名的横轴在其中就不附这句。没有备选（`nothing`）与提问（`ask`）的分支不变；数值样的编号列（个体编号 1..N）被当有序横轴拒掉、整列同值等「确实没被采用」的情形，说明照旧。不新增、不修改任何文案与原因码。
+
+**没有动的**：`id_like`（按列名）与 `serial_like`（按取值、行序逐行 +1）两条判据各自的定义。它们回答的是不同的问题，本修订只是不让前者的说明在列已被采用时出现。
+
+看护：`tests/test_ai_data_x_note_adopted.py`。
+
+## 修订（2026-12-05）：排序点图第二期——名字每行一个、被点名的 2–3 个同量纲数值列画成同一行多个颜色的点（`ai_data_recipe._multi_rank_pick` / `_multi_ranked_ok` / `RANK_MULTI_MAX`、`ai_data_template.rank_more_cells`）
+
+**起因**：2026-12-04 的 #2593 如实记下一个缺口——名字列 + 多个被点名的数值列、没有有序横轴时，`_resolve_roles` 把多列纵轴当没给，只画**最后一个**数值列，另几列被悄悄丢掉（响应里 `roles.y` 也只报那一列）。维护者 2026-12-04 的决定（原话）：「同一行多个颜色点，按第一列排序，最多 3 列」；方案里写过、他一并认可的：只在 AI 或用户**明确点名了多列**时才这样画，规则不自己去挑多列；图内不加脚注。
+
+**什么时候这样画（全部满足）**：① `answers.x` 点名了一列文字（`x_text_pick`），且 `answers.y` 点名了 2–`RANK_MULTI_MAX`（3）个数值列、顺序即点名顺序（`_multi_rank_pick`，叠在 `multi_y_ok` 之上）；② 没有分组列、没有有序横轴、表里没有名字在说「我是误差量」的列（`error_columns`：有现成误差列的表是 `points_err` / `bar_err` 的事，**第二期不做**，保持现有行为）；③ 名字每行一个（`_ranking_shape` 的 ≤ 30 个 / `_rank_wide` 的 31–200 个，两处判据一个字没动，只是接受 2–3 个 y）。三条里任何一条不成立：回到从前的做法（当没给 `picks.y`，只画一列，`roles.y` 如实只报那一列）。**没点名文字横轴的多列纵轴不变**：仍是「几列当分组」（`_stack_roles`，12 个名字 × 3 列的老用例照旧）。
+
+**画法**：配方 `y` 是 2–3 列（`_multi_ranked_ok`：比较类、`order` 排序、无误差列、一层「点」、无分组 / 分面 / 个体 / 配对 / 把列当分组 / 整数编码），**按第一个 `y` 排序**（`comparison_data` 只看第一列；缺省选中的 20 个名字、`level_stats` 的峰值也是第一列，选择控件与第一期同一个，上限 30、至少 2）。每个名字一行（横向）/ 一个位置（竖向），每个数值列一种颜色（调色板顺序 = 点名顺序）：脚本在第一列之后用公共模块的 `rank_more_cells`（`[(类别序号, [值])]`，类别序号取第一列排好的顺序）逐列再画一组点，label `make_label('points', 列名)`。图例写列名（颜色 = 列），一律摆在坐标区正上方（排完版之后摆，列数按真实的坐标区宽度取，放不下换行）：点沿一整列排开，图内没有空角，按「压不压点」去试位置只会摆到点旁边。值轴标题取共同的量名 + 单位（`shared_axis_label`，趋势图多条纵轴同一件事），认不出共同名就逐列罗列。横向的图例摆定后版面变了，所以脚本在 `fit_fonts` 之后再量一次行距、再核一遍图例。
+
+**同量纲怎么判（不新造）**：复用多纵轴的既有判据 `multi_y_ok`——列名后缀里认得出的单位至多一种（不同单位 = `dual_axis_unsupported`），`validate_recipe` 里同一个码再兜一道。不用数量级（物种表 44.5×、混合表 5–8×，分不开，2026-12-04 的对照表已经否过）。**判不出同量纲**（列名没有单位后缀）时按「没有不同单位」放行——与趋势图多条纵轴同一口径；列名里认得出单位且不同的，回到从前的做法（只画一列、`roles.y` 如实报）。**超过 3 列被点名**：不取前 3 个、也不拒绝，沿用多列纵轴「不合格当没给」的既有做法（9 列以上的趋势图也是这样）：只画一列并如实报。
+
+**≤ 30 个名字也画成多色点（竖向）——待维护者确认**：维护者对第一期的决定是「≤ 30 单列保持不变」，没有对「≤ 30 多列」表态。两种做法：A. 竖向同一规则（实现的这一种）：`_ranking_shape` 接受 2–3 列、模板的竖向分支与横向共用 `rank_more_cells`；改动面是同一份代码里的一处条件和竖向图例；改变的只有「点名了文字横轴 + 多列」这一种输入（原先悄悄只画最后一列），`recommend_cases.json` / `roles_cases.json` 逐条不变，单列的图与从前逐字相同；`tests/test_ai_data_text_x_stack.py` 里两条断言「只画最后一列」的老用例改成画全三列（这正是 #2593 记下的缺口）。B. 只做横向：≤ 30 多列仍悄悄只画最后一列——改动面更小，但缺口原样留在最常见的小表上（12 个名字 × 3 列）。选了 A。
+
+**数据核对 / 没画的行 / 响应**：期望指纹对第 2、3 列各算一份（`_expected_comparison`，label 与脚本里一致），`data_check == "verified"` 对多列图成立（端到端用例）。`unplotted_rows`：第一列没有数的行记 `y_missing`（它没有排序依据、没有位置）；第二、三列在这个名字上是空的只是少一个颜色的点，这一行仍画着、不记；`facts.drawn` 是第一列画出的行数。`roles.y` 报画出的全部列；画不全这几列的备选（直方图等）按既有的 `multi_y_not_drawn` 去掉并记进 `dropped`。公共模块多了 `rank_more_cells`，`PINNED_RUNTIME_NAME` 同步；单列图的脚本文本一个字没变（用例锁住：没有 `YS` / `rank_more_cells` / `Line2D`）。
+
+**没做**：分组列 + 多列、误差列 + 多列（保持现有行为）；界面里点选多个纵轴（右栏纵轴下拉是单选——没有 AI 时只有 `answers` 直接带 `y` 数组才走得到，AI 建议里 `y` 多列 + `x` 文字列时走得到）；多列的柱；新原因码 / 新文案（说明句「每个类别一个值，类别名在左、从高到低排好，看谁高谁低。」与依据句「按 N 行绘制，每行一个点」多列时不准确，**待批**，见下）。
+
+**文案（维护者 2026-12-05 已批，三句按建议稿逐字落地）**：`ai:dataFigureV2.candidate.ranking_dots.why_multi`「每个类别的几个值并排在同一行，按第一列从高到低排好，看谁高谁低。」；`candidate.ranking_points.why_multi`（≤ 30 个、竖向）「每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。」；`basis.rowsMulti`「按 {{n}} 行绘制，每行 {{k}} 个点」（句号由界面统一加，与 `rowsErr` 同一写法）。候选画了多列（`values.y` 多于一列的 `ranking_dots` / `ranking_points`）时才用，单列三句保持原文。
+
+**纵轴可多选（维护者 2026-12-05 要求）**：右栏纵轴 / 数值那一行在数值列多于一列时改用 `MultiSelect`（`DataPanel.tsx`），`keepPickOrder` 让提交的 `answers.y` 按点选顺序（排序点图按第一列排）；只剩一列走原来的 `setRole('y', 名字)`（`answers.y` 是字符串，与从前逐字相同）；上限 8（`MAX_Y_COLUMNS` = 后端 `MULTI_Y_MAX` = `STACK_MAX_COLUMNS`）、至少 1 个。控件显示的是后端**实际采用的**列（`roles.y`），请求在途时先显示刚选的。
+
+**点名了多列、后端只采用一部分时（维护者 2026-12-05：「文案我认可」）**：依据行末尾多一句灰字，`ai:dataFigureV2.basis.yNotAdopted`「所选的几列无法画在同一张图里，已只画「{{columns}}」。」（en-US `The selected columns cannot be drawn in the same figure; only "{{columns}}" has been drawn.`；`{{columns}}` 是实际画出的列名，多于一个时用 `basis.listJoin` 并列）。条件（前端比较，`dataBasis.yNotAdopted`）：`answers.y` 是 2 列以上的数组，而 `roles.y` 是它的**真子集**（单位不同、超过排序点图的 3 列、别的「不合格当没给」的情形）；点名与采用一致、只点名一列、采用的不在点名里时不出现；请求在途时候选区本身不画，所以不会在 `answers.y` 已新而 `roles.y` 还旧的那一瞬闪出。放在依据行末尾而不是控件下方：那一行本来就是这张图「画了什么、为什么」的灰字，同类的「指定的横轴未采用」也在那里，不会让右栏或图下方多出一行；恰好一处。不新增原因码、不改后端。
+
+**Codex 评审后的两处修正（2026-12-05）**：① **格子规则**：横向多列在选刻度、取缺省 20 个、单位判断时，`_rank_wide_stats` 原先只对第一个 y 套了用户给夹着文字的格子（`<0`、`ND` 这类）定的规则；第二列的 `<0` 在判刻度时是文字（不进范围），画出来却是 0——选成对数刻度，校验又因取出的 0 拒掉整个多列备选，悄悄退回只画第一列。现在每一个被画的数值列都先套同一套规则（`ai_data_recipe._rank_wide_stats(values, rw, ys, cells)`，与竖向 `_ranking_shape` 同一口径）。读多列数值的调用点逐个核过：刻度（`ys_kept`）、缺省 20 个（`level_stats`，按第一列）、单位判断（`mixed_units`，改读套过规则的行）、被选名字的行（`levels_kept(rank_values, …)`）、「多列留不留」的回退判断（`_ranking_shape(…, cells)`）都读套过的；期望指纹 / 校验 / 脚本本来就走 `with_cells_applied` / `apply_cells(CELLS)`（`recipe.cells` 含每个被画的列的规则），没有漏的。② **纵轴多选不丢横轴**：`setY` 在多列 → 多列时原先照抄了单选的「放掉不要横轴」，把用户明确选的「不要横轴」删掉（表里有 `time` 时，几列当分组变成以 `time` 为横轴的折线图）。当初删 `answers.x` 是单选 `setRole('y', 名字)` 的规则（AI 的「不要横轴 + 多列」绑定在用户选了单列后就不该留着），多列不适用；现在多列 → 多列横轴原样保留（含「不要横轴」、点名的文字横轴），回到单列仍走 `setRole('y', …)` 的原有行为（与单选逐字相同）。
+
+
+看护 `tests/test_ai_data_ranking_multi.py`；反证：撤回 `_multi_rank_pick` / 把 `RANK_MULTI_MAX` 改成 2 / 去掉第 2、3 列的期望指纹，对应用例变红。
+
 ## 修订（2026-12-05）：图上还有画不出的字时，数据页说一句（`ai_data_propose.Item.glyphs_missing` / `thumbnail_facts`、`CandidateStage` 的 `data-candidate-glyph-gap`）
 
 **起因**：数据里的类别名 / 列名 / 分组名是中文、而这台机器没有中文字体时，预览与导出里的字是方框（调查与修法见 ADR 0045 §8）。§8 让随包的 Noto SC 兜住绝大多数汉字，

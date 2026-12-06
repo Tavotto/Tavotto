@@ -392,6 +392,7 @@ class ExportRequest:
     #: 「EPS 按不透明导出」：EPS 里的画布标注把半透明压成 100%（颜色不变，不和白色混），其余格式照旧保留。
     #: 只对 `scope=original` 有意义；缺省 False 时请求、计划身份与产物与从前逐字节相同。
     eps_opaque: bool = False
+    #: 画布 PDF 的四项附加：`normalize` 缺省全开（旧契约除外）；显式 False 才关。非画布 PDF 恒为 False
     pdf_panel_bookmarks: bool = False
     pdf_panel_layers: bool = False
     pdf_annotation_layer: bool = False
@@ -969,16 +970,19 @@ def normalize(spec: dict, *, allowed_formats: tuple[str, ...] = FORMATS) -> Expo
         raise ExportRequestError("script_export_not_for_canvas", "整版导出不能附带脚本", {})
     formats = _formats(spec.get("formats"), allowed_formats, allow_empty=include_script)
     canvas_pdf = scope == SCOPE_CANVAS and FORMAT_PDF in formats
-    pdf_panel_bookmarks = spec.get("pdf_panel_bookmarks", False)
+    # 画布 PDF 的书签 / 面板图层 / 标注图层 / 文字附件：缺省全开（12-05 维护者「全部都默认启用，不加开关」），
+    # 显式 False 才关；旧契约（legacy）仍缺省关，老客户端的产物逐字节不变
+    pdf_extras_default = canvas_pdf and not legacy
+    pdf_panel_bookmarks = spec.get("pdf_panel_bookmarks", pdf_extras_default)
     if type(pdf_panel_bookmarks) is not bool or (pdf_panel_bookmarks and not canvas_pdf):
         raise ExportRequestError("bad_request", "PDF panel bookmarks require a canvas PDF", {})
-    pdf_panel_layers = spec.get("pdf_panel_layers", False)
+    pdf_panel_layers = spec.get("pdf_panel_layers", pdf_extras_default)
     if type(pdf_panel_layers) is not bool or (pdf_panel_layers and not canvas_pdf):
         raise ExportRequestError("bad_request", "PDF panel layers require a canvas PDF", {})
-    pdf_annotation_layer = spec.get("pdf_annotation_layer", False)
+    pdf_annotation_layer = spec.get("pdf_annotation_layer", pdf_extras_default)
     if type(pdf_annotation_layer) is not bool or (pdf_annotation_layer and not canvas_pdf):
         raise ExportRequestError("bad_request", "PDF annotation layers require a canvas PDF", {})
-    pdf_text_attachment = spec.get("pdf_text_attachment", False)
+    pdf_text_attachment = spec.get("pdf_text_attachment", pdf_extras_default)
     if type(pdf_text_attachment) is not bool or (pdf_text_attachment and not canvas_pdf):
         raise ExportRequestError("bad_request", "PDF text attachments require a canvas PDF", {})
     # 「EPS 按不透明导出」：只认严格的 True（不是真值），旧契约与整版导出没有这个选项

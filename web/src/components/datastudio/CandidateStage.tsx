@@ -12,7 +12,7 @@ import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
 
 const KNOWN_CANDIDATES = [
-  'ranking_points', 'ranking_bar',
+  'ranking_dots', 'ranking_points', 'ranking_bar',
   'points_mean', 'box_points', 'violin_points', 'ecdf_groups', 'bar_error', 'line_points', 'line_band',
   'line_units', 'points_err', 'line_err', 'bar_err', 'scatter_fit', 'scatter', 'hist', 'ecdf', 'density', 'box_points_single',
 ]
@@ -95,6 +95,7 @@ export function CandidateStage({
   prepared,
   groupLevels,
   xNotes,
+  yNote,
 }: {
   /** 当前看图目的（响应的 `purpose.code`）：「你选的是……」那句要写它的文案 */
   purposeCode?: string | null
@@ -119,6 +120,8 @@ export function CandidateStage({
   groupLevels?: AiDataGroupLevels | null
   /** 点名的横轴没被采用的说明（编号列 / 只有一个取值）：接在「依据」那一行最后；没有依据的数时这一行只有它 */
   xNotes?: { column: string; why: 'id_like' | 'single_valued' }[]
+  /** 点名了多列纵轴、后端只采用了其中一部分时，实际画出的列名（`yNotAdopted`）：依据行末尾多一句「所选的几列无法画在同一张图里，已只画「…」。」；没有 = null */
+  yNote?: string[] | null
 }) {
   const { t, i18n } = useTranslation('ai')
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
@@ -135,8 +138,8 @@ export function CandidateStage({
   const title = (c: string) => (known(c) ? t(`dataFigureV2.candidate.${c}.title`) : t('dataFigureV2.candidate.other.title'))
   // 带误差线 / 误差带的画法：说明里写的是这张图**实际**画的那一种（用户在「需要你确认」里改过就跟着变），没有这一项的按默认的标准差说
   // 取自表里现成误差列的两种画法（`points_err` / `line_err`）说明里写列名（用户数据，只当文本），不写误差种类（`unknown` 时没法写）
-  const why = (c: string, error?: string | null, column?: string) =>
-    known(c) ? t(`dataFigureV2.candidate.${c}.why`, { error: t(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: column ?? '' }) : t('dataFigureV2.candidate.other.why')
+  const why = (c: string, error?: string | null, column?: string, multi = false) =>
+    known(c) ? t(`dataFigureV2.candidate.${c}.${multi && (c === 'ranking_dots' || c === 'ranking_points') ? 'why_multi' : 'why'}`, { error: t(`dataFigureV2.errorName.${error === 'sem' || error === 'ci95' ? error : 'sd'}`), column: column ?? '' }) : t('dataFigureV2.candidate.other.why')
   const variantText = (v: NonNullable<Candidate['variant']>) => (v.kind === 'split' ? t('dataFigureV2.variant.split', { column: v.column }) : t('dataFigureV2.variant.by_file'))
   // 大表的候选带 `reduced`（整表行数 / 画出的点数）：安静的一小段灰字 + 悬停说明；没少画（小表 / kept ≥ rows）就没有
   const reducedOf = (it: Candidate) => {
@@ -204,10 +207,10 @@ export function CandidateStage({
       <StageImage key={sel.thumb} src={sel.thumb} sweeping={mine} maxH={sel.why_not ? STAGE_MAX_H_WHY_NOT : STAGE_MAX_H} onSettled={(ok) => onThumb(sel.id, ok)} />
       <div>
         <div className="flex items-baseline gap-3.5">
-          <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column)}</p>
+          <p data-candidate-why className="min-w-0 flex-1 text-sm text-ink-2">{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1)}</p>
           <DataFeedbackLink flush />
         </div>
-        {(basis || prepared || groupSentence || (xNotes?.length ?? 0) > 0) && (
+        {(basis || prepared || groupSentence || yNote || (xNotes?.length ?? 0) > 0) && (
           <p
             data-candidate-basis
             {...(prepared ? { 'data-candidate-basis-tier': prepared.tier } : {})}
@@ -231,6 +234,7 @@ export function CandidateStage({
                     })
                   : null,
                 ...(xNotes ?? []).map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column })),
+                yNote ? t('dataFigureV2.basis.yNotAdopted', { columns: yNote.join(t('dataFigureV2.basis.listJoin')) }) : null,
                 groupSentence,
               ],
               i18n.language,

@@ -152,7 +152,8 @@
       "unauthorized": "{{name}}: the key is wrong",
       "quota": "{{name}}: the quota is used up",
       "no_model": "{{name}}: that model doesn’t exist",
-      "unreachable": "{{name}}: can’t reach this address"
+      "unreachable": "{{name}}: can’t reach this address",
+      "hosted": "{{name}} isn’t available right now"
     },
     "refillKey": "Re-enter key",
     "switchAi": "Use another AI",
@@ -309,7 +310,7 @@
     "running": "Running",
     "timeout": "Timed out"
   },
-  "tabLabel": "Assistant",
+  "tabLabel": "AI",
   "dataFigure": {
     "open": "Plot from data",
     "title": "Plot from data",
@@ -341,7 +342,8 @@
         "modelCalls": "Model calls",
         "toolCalls": "Tool calls",
         "errors": "Errors",
-        "atLeast": "≥{{count}}"
+        "atLeast": "≥{{count}}",
+        "usage": "Usage"
       },
       "legend": {
         "model": "Model call",
@@ -399,7 +401,8 @@
         "tokensIn": "Tokens in",
         "tokensOut": "Tokens out",
         "steps": "Steps",
-        "attempt": "Attempt"
+        "attempt": "Attempt",
+        "usage": "Usage"
       },
       "note": {
         "reported": "Duration reported by another process",
@@ -543,7 +546,8 @@
       "usageEstimated": "Estimated (the service didn't report it)",
       "cost": "Cost",
       "costEstimated": "Estimated from the price table ({{version}}), not a bill",
-      "firstFailure": "First step that failed"
+      "firstFailure": "First step that failed",
+      "costCharged": "Cost actually charged by the gateway (CNY)"
     }
   },
   "dependency": {
@@ -553,7 +557,8 @@
   },
   "dataFigureV2": {
     "option": {
-      "skip": "Don’t plot these {{count}} rows",
+      "skip_one": "Don’t plot the {{count}} row",
+      "skip_other": "Don’t plot these {{count}} rows",
       "extract": "Use only the numbers inside"
     },
     "variant": {
@@ -601,9 +606,15 @@
         "title": "Bars + error bars",
         "why": "The table already holds each group's mean, shown as bar height."
       },
+      "ranking_dots": {
+        "title": "Horizontal ranked dots",
+        "why": "One value per category, with names on the left, sorted high to low, to see which is higher.",
+        "why_multi": "Several values per category sit side by side in one row, sorted high to low by the first column, to see which is higher."
+      },
       "ranking_points": {
         "title": "Ranked dots",
-        "why": "One value per category, sorted high to low, to see which is higher."
+        "why": "One value per category, sorted high to low, to see which is higher.",
+        "why_multi": "Several values per category sit side by side in one column, sorted high to low by the first column, to see which is higher."
       },
       "ranking_bar": {
         "title": "Ranked bars",
@@ -644,6 +655,7 @@
     },
     "groupLevels": {
       "group_subset_peak": "{{total}} in total; showing the {{shown}} with the highest peaks.",
+      "group_subset_top": "{{total}} in total; showing the {{shown}} with the highest values.",
       "group_subset_chosen": "{{total}} in total; showing the {{shown}} you selected.",
       "group_subset_unselected": "{{total}} in total; choose which ones to show.",
       "group_levels_too_many_levels": "Column “{{column}}” has more than {{max}} distinct values, so it was not used for grouping.",
@@ -655,12 +667,14 @@
       "selected": "{{shown}} of {{total}} selected",
       "listLabel": "Values to show",
       "peak": "Peak",
+      "value": "Value",
       "max": "Up to {{max}}",
       "reset": "Reset to default",
       "filter": "Filter",
       "noMatch": "No matching values",
       "tooLong": "Name too long to select",
-      "keepOne": "At least one is required"
+      "keepOne": "At least one is required",
+      "keepTwo": "At least two are required"
     },
     "reason": {
       "no_usable_table": "There is no table in this folder that can be plotted.",
@@ -672,7 +686,9 @@
       "no_renderable_family": "There is no way to plot this table yet.",
       "all_candidates_rejected": "None of the options passed the checks.",
       "too_few_points": "This table has too few data points to plot ({{n}} found).",
-      "x_not_categorical": "The selected x axis has too many distinct values, or looks like an ID, to serve as a category axis, so no figure was drawn.",
+      "x_not_categorical": "The selected x axis cannot serve as a category axis, so no figure was drawn.",
+      "x_serial_like": "The values of the selected x axis look like serial numbers, and sorting by value would break the order of the numbering, so no figure was drawn.",
+      "rank_too_many_labels": "The selected x axis has more than {{max}} distinct values, which do not fit in one figure, so no figure was drawn.",
       "group_units_differ": "The values use different units and should not share one figure. Choose which ones to show in the right panel first.",
       "candidate_template_unsupported": "This kind of plot can’t be drawn yet.",
       "candidate_render_failed": "This option couldn’t be drawn.",
@@ -698,7 +714,8 @@
     "list": {
       "heading": "Data",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
-      "sheets": "{{count}} sheets",
+      "sheets_one": "{{count}} sheet",
+      "sheets_other": "{{count}} sheets",
       "unsure": "Not sure",
       "unreadable": "Can’t read",
       "unread": "Not read",
@@ -768,7 +785,8 @@
       "collapse": "Collapse"
     },
     "panel": {
-      "mixed": "{{count}} cells are not numbers",
+      "mixed_one": "{{count}} cell is not a number",
+      "mixed_other": "{{count}} cells are not numbers",
       "note": "The original file is never changed.",
       "x": "X axis",
       "y": "Y axis",
@@ -810,6 +828,7 @@
       "errColumns": "error bars from the {{columns}} columns",
       "colQuote": "“{{column}}”",
       "rowsErr": "drawn from {{drawn}} rows, one point per row",
+      "rowsMulti": "drawn from {{n}} rows, {{k}} points per row",
       "errColumn": "error bars from the “{{column}}” column",
       "errMissing": "{{count}} places have only one value, so no error bar can be computed",
       "errMissingOne": "“{{label}}” has only one value, so no error bar can be computed",
@@ -818,6 +837,7 @@
       "listJoin": ", ",
       "etc": ", etc.",
       "line": "Basis: {{text}}.",
+      "yNotAdopted": "The selected columns cannot be drawn in the same figure; only \"{{columns}}\" has been drawn.",
       "xNotUsedId": "The requested x axis \"{{column}}\" was not used: an ID column cannot serve as the x axis.",
       "xNotUsedSingle": "The requested x axis \"{{column}}\" was not used: the column holds a single value.",
       "then": ", ",
@@ -828,10 +848,13 @@
       "groupsRange": "drawn from {{groups}} groups of {{min}}–{{max}} values each",
       "xAlso": "{{x}} distinct x values",
       "xOnly": "drawn from {{drawn}} values, {{x}} distinct x values",
-      "skippedMissing": "{{count}} more rows left out for missing values",
-      "skippedOther": "{{count}} more rows left out for non-numeric values",
+      "skippedMissing_one": "{{count}} more row left out for a missing value",
+      "skippedMissing_other": "{{count}} more rows left out for missing values",
+      "skippedOther_one": "{{count}} more row left out for a non-numeric value",
+      "skippedOther_other": "{{count}} more rows left out for non-numeric values",
       "skippedBoth": "{{missing}} more rows left out for missing values and {{other}} for non-numeric values",
-      "skippedAll": "{{count}} more rows left out"
+      "skippedAll_one": "{{count}} more row left out",
+      "skippedAll_other": "{{count}} more rows left out"
     },
     "errorName": {
       "sd": "the SD",
@@ -967,6 +990,20 @@
       "failed": "Failed",
       "groupTitle": "{{count}} files"
     }
+  },
+  "hosted": {
+    "quota": "Your quota is used up. Please try again later.",
+    "quotaOn": "Your quota is used up. Please try again on {{when}}.",
+    "daily": "Today’s quota is used up. Please try again tomorrow.",
+    "notEntitled": "{{name}} isn’t available on this computer right now.",
+    "paused": "{{name}} is paused for now.",
+    "unavailable": "{{name}} can’t be reached right now. Try again later.",
+    "useOwnKey": "Use my own key",
+    "whenDate": "{{date}}",
+    "fallbackDailyKey": "Today’s quota is used up. Switched to your {{name}} key.",
+    "fallbackDailySub": "Today’s quota is used up. Switched to your {{name}} subscription.",
+    "fallbackQuotaKey": "Your quota is used up. Switched to your {{name}} key.",
+    "fallbackQuotaSub": "Your quota is used up. Switched to your {{name}} subscription."
   },
   "changePlan": {
     "batch": { "show": "Show the plan for figure {{n}}", "prev": "Previous", "next": "Next", "title_one": "Change plans for {{count}} figure", "title_other": "Change plans for {{count}} figures", "applyAll": "Apply all", "waiting": "Available once every figure's plan is ready" },

@@ -5,6 +5,7 @@ import { JournalPicker, type JournalPickTarget } from '@/components/journal/Jour
 import { Row } from '@/components/ui/Field'
 import { fieldBoxTrigger } from '@/components/ui/fieldBox'
 import { Select } from '@/components/ui/Select'
+import { MultiSelect } from '@/components/ui/MultiSelect'
 import { draftClearJournal, draftPickJournal, draftPickV2Only, specParts } from '@/lib/dataFigureSpec'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { currentProjectId } from '@/lib/session'
@@ -62,6 +63,9 @@ const CAPSULE = 'h-6 shrink-0 rounded-full border border-border bg-surface-hover
  * （不画这 N 行 / 只用里面的数字，多列时对每一列都带上同一个处理方式）；底部一行「原文件不会改。」。
  * 改任何一项都带着 `answers` 重新出候选；这些下拉始终挂在这里（重新出候选期间 `roles` / `mixed` 不清），不会闪。
  */
+/** 一张图上纵轴最多选几列：= 后端 `ai_data_recipe.MULTI_Y_MAX`（趋势图多条纵轴）= `STACK_MAX_COLUMNS`（把列当分组），都是 `MAX_GROUP_LEVELS`（颜色分得清的上限）。排序点图只取 3 列（`RANK_MULTI_MAX`）、单位不同的不共轴，超出的由后端按「不合格当没给」处理、响应的 `roles.y` 如实回报 */
+export const MAX_Y_COLUMNS = 8
+
 export function DataPanel() {
   const { t } = useTranslation('ai')
   const selected = useDataFigureStore((s) => s.selected)
@@ -71,6 +75,7 @@ export function DataPanel() {
   const mixed = useDataFigureStore((s) => s.mixed)
   const roles = useDataFigureStore((s) => s.roles)
   const busy = useDataFigureStore((s) => s.drawingId != null)
+  const loading = useDataFigureStore((s) => s.phase === 'loading')
   const understanding = useDataFigureStore((s) => s.understanding)
   const suggestion = useDataFigureStore((s) => s.suggestion)
   const journalRef = useDataFigureStore((s) => s.specBinding?.journalRef)
@@ -108,6 +113,11 @@ export function DataPanel() {
   // 「需要你确认」：事实在后端（候选带 `error`、响应带 `error_confirmed`、`defaults` 里有 `pick_design`），这里只翻译成行。
   // 误差线看的是**此刻预览的那一张**；重复测量一旦问过就留着（确认后后端不再问，但那一行要能再改）
   const shownCand = previewOf(candidates, thumbs, previewKey)
+  // 横向排序点图（`ranking_dots`）把数值画在横轴上：此刻预览的是它时，数值列那一行写「数值」（已批准的 `groupLevels.value`），别的图仍是「纵轴」；切换预览的备选标签跟着变
+  // 请求在途时先显示用户刚选的纵轴（回来后以响应的 `roles.y` 为准）：`answers.y` 是字符串（单列）或数组（多列）
+  const askedY = typeof answers.y === 'string' ? [answers.y] : Array.isArray(answers.y) ? (answers.y as string[]) : []
+  const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
+  const yLabelKey = shownCand?.title_code === 'ranking_dots' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
   const errKind = shownCand?.error ?? null
   // 多个 y 各配各的误差列：各列都由列名自己说明才算「说明了」（单个 y 看 `error_stated`）；各列种类不一致时顶层没有 `error`
   const colFacts = shownCand?.error_columns && shownCand.error_columns.length > 1 ? shownCand.error_columns : null
@@ -224,16 +234,38 @@ export function DataPanel() {
           )}
           {roles.options.y.length > 0 && (
             <div data-data-role="y" className="contents">
-              <Row label={rowLabel(t('dataFigureV2.panel.y'))} labelWidth={LABEL_W}>
-                <Select
-                  value={roles.y ?? ''}
-                  disabled={busy}
-                  ariaLabel={t('dataFigureV2.panel.y')}
-                  onChange={pick('y')}
-                  options={asOptions(roles.options.y)}
-                  // 纵轴多列（每列一条线 / 把列当分组）：收起时把几列并列写出来；下拉里仍是单选，选了就收回一列
-                  triggerLabel={roles.yAll.length > 1 ? roles.yAll.join('、') : undefined}
-                />
+              <Row label={rowLabel(t(yLabelKey))} labelWidth={LABEL_W}>
+                {roles.options.y.length > 1 ? (
+                  // 数值列有好几列：可多选（趋势图每列一条线、排序点图同一行几个颜色的点，各图类的上限与「同量纲才共轴」由后端定）。显示的是**实际画出的**列
+                  // （`roles.yAll`），请求在途时先显示用户刚选的；后端没采用的列（超过上限 / 单位不同）回来之后就不在了，不显示用户勾了而图没画的
+                  <MultiSelect
+                    values={yShown}
+                    max={MAX_Y_COLUMNS}
+                    keepPickOrder
+                    options={roles.options.y.map((c) => ({ value: c, label: <span data-literal>{c}</span>, title: c, searchText: c }))}
+                    defaultValues={[]}
+                    isDefault
+                    onCommit={(names) => names && useDataFigureStore.getState().setY(names)}
+                    triggerLabel={(count) => (yShown.length === count ? yShown.join('、') : t('dataFigureV2.groupLevels.selected', { shown: count, total: roles.options.y.length }))}
+                    title={yShown.join('、')}
+                    ariaLabel={t(yLabelKey)}
+                    searchLabel={t('dataFigureV2.groupLevels.filter')}
+                    emptyLabel={t('dataFigureV2.groupLevels.noMatch')}
+                    minTitle={t('dataFigureV2.groupLevels.keepOne')}
+                    note={t('dataFigureV2.groupLevels.max', { max: MAX_Y_COLUMNS })}
+                    disabled={busy}
+                    busy={busy}
+                    dataAnchor="y-multi"
+                  />
+                ) : (
+                  <Select
+                    value={roles.y ?? ''}
+                    disabled={busy}
+                    ariaLabel={t(yLabelKey)}
+                    onChange={pick('y')}
+                    options={asOptions(roles.options.y)}
+                  />
+                )}
               </Row>
             </div>
           )}

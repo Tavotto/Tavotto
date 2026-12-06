@@ -114,7 +114,8 @@
   },
   "canvasDrop": {
     "running": "Running “{{name}}”. Its figure will go on this canvas.",
-    "runningFirst": "Running “{{name}}”. The other {{count}} scripts weren’t run this time.",
+    "runningFirst_one": "Running “{{name}}”. The other {{count}} script wasn’t run this time.",
+    "runningFirst_other": "Running “{{name}}”. The other {{count}} scripts weren’t run this time.",
     "openedAndRunning": "Opened the project “{{name}}” is in, and running it.",
     "outsideProject": "“{{name}}” isn’t in this project, so it hasn’t been run.",
     "outsideForeign": "“{{name}}” isn’t in this project.",
@@ -815,7 +816,8 @@
       "auxiliary": "Helper script"
     },
     "deps": {
-      "declared": "Declared dependencies: {{files}} ({{count}} entries); not yet checked for installation."
+      "declared_one": "Declared dependencies: {{files}} ({{count}} entry); not yet checked for installation.",
+      "declared_other": "Declared dependencies: {{files}} ({{count}} entries); not yet checked for installation."
     }
   },
   "save": {
@@ -1109,7 +1111,8 @@
     "packagedExecutionIncomplete": "Created project package {{name}}. Runtime dependencies have not been fully confirmed. Check data and run configurations before moving the project.",
     "packagedIncompleteWithExecution_one": "Created project package {{name}} with {{count}} missing asset and unconfirmed runtime dependencies. Add the asset and check data and run configurations before moving the project.",
     "packagedIncompleteWithExecution_other": "Created project package {{name}} with {{count}} missing assets and unconfirmed runtime dependencies. Add the assets and check data and run configurations before moving the project.",
-    "packageIncomplete": "{{count}} chart sources are missing or damaged in the package. Restore them and try again.",
+    "packageIncomplete_one": "{{count}} chart source is missing or damaged in the package. Restore it and try again.",
+    "packageIncomplete_other": "{{count}} chart sources are missing or damaged in the package. Restore them and try again.",
     "packaged_one": "Created project package {{name}} ({{count}} asset)",
     "packaged_other": "Created project package {{name}} ({{count}} assets)",
     "pasteNothing": "Nothing to paste. Objects with missing assets were skipped.",
@@ -2196,7 +2199,8 @@
     "stepData": "Paste your data",
     "stepSeries": "Pick the lines to recompute",
     "stepAxes": "Match the original axes",
-    "columnsFound": "{{count}} rows · {{columns}}",
+    "columnsFound_one": "{{count}} row · {{columns}}",
+    "columnsFound_other": "{{count}} rows · {{columns}}",
     "to": "to",
     "more": "More settings",
     "tag": {
@@ -2218,7 +2222,8 @@
     "previewReady": "Click Preview to compare here"
   },
   "dataDrawer": {
-    "count": "{{count}} data files"
+    "count_one": "{{count}} data file",
+    "count_other": "{{count}} data files"
   },
   "pathfinder": {
     "blockedEmbedded": "Not available here. Open this in the Tavotto app or a browser",

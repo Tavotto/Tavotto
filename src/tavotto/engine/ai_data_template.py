@@ -1555,6 +1555,90 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         fig.tight_layout()
 
 
+def rank_more_cells(header, rows, x, ys, cats):
+    """排序点图的第 2、3 个数值列（同一行多个颜色的点）：每列一份 `[(类别序号, [值])]`——类别序号按第一个数值列定下的 `cats`（值降序）；这一列在某个名字上没有数就没有这个点。
+    名字不在 `cats` 里（第一个数值列在那一行没有数）的行不画：排序按第一列，没有排序依据的名字没有位置。"""
+    out = []
+    for y in ys:
+        cells = comparison_data(header, rows, x, y, None, None, "as_given")["cells"]
+        out.append([(ci, cells[("", c, "")]) for ci, c in enumerate(cats) if ("", c, "") in cells])
+    return out
+
+
+def fit_rank_rows(fig, max_height, wide_width=None):
+    """横向排序点图（名字在左、一行一个点）的收尾：行距按**量到的名字高度**定——相邻两个名字之间留 1/3 个行高（与 `ticks_touch` 同一口径，所以名字不会碰），
+    图高随行数加减，不超过 `max_height`（英寸）（到了上限还放不下，名字的字号才按比例退，不低于 5 pt）；名字很长（最长的占去图宽的 45% 以上）时先把图加宽到 `wide_width`（英寸，没给 = 不加宽）。
+    名字不省略、不截断：加宽后最长的名字仍占去图宽一半以上就把名字折成几行（按字符数折）；坐标区让出的位置由 `tight_layout` 按量到的名字宽度留。每改一次尺寸重新量一次（`tight_layout` 的留白是按点数定的，一两轮就稳）。返回动没动过。"""
+    ax = fig.axes[0]
+    rows = len(ax.get_yticks())
+    if rows < 2:
+        return False
+
+    def measure():
+        import warnings
+
+        with (
+            warnings.catch_warnings()
+        ):  # 加宽之前版面放不下的那一轮：这里只是在量，不是出图，不留告警
+            warnings.simplefilter("ignore", UserWarning)
+            fig.tight_layout()
+        fig.draw_without_rendering()
+        boxes = [t.get_window_extent() for t in ax.get_yticklabels() if t.get_text()]
+        return max(b.height for b in boxes), max(b.width for b in boxes)
+
+    width, height = fig.get_size_inches()
+    line, wide = measure()
+    moved = False
+    if wide_width is not None and wide_width > width and wide > 0.45 * width * fig.dpi:
+        width = wide_width
+        fig.set_size_inches(width, height)
+        moved = True
+        line, wide = measure()
+    if wide > 0.55 * width * fig.dpi:
+        # 加宽到上限仍放不下（最长的名字占去图宽一半以上）：名字折成两三行（按字符数折，不省略一个字），行距随之按折后的行高定
+        import textwrap
+
+        texts = [t.get_text() for t in ax.get_yticklabels()]
+        limit = max(len(s) for s in texts)
+        for _ in range(4):
+            limit = max(8, int(limit * 0.5 * width * fig.dpi / wide))
+            ax.set_yticklabels(
+                [
+                    "\n".join(
+                        textwrap.wrap(s, limit, break_long_words=True, break_on_hyphens=False)
+                    )
+                    or s
+                    for s in texts
+                ]
+            )
+            moved = True
+            line, wide = measure()
+            if wide <= 0.55 * width * fig.dpi:
+                break
+    for _ in range(8):
+        need = rows * (4 / 3) * line * 1.02  # 坐标区要这么高（像素）
+        target = height + (need - ax.bbox.height) / fig.dpi
+        size = ax.get_yticklabels()[0].get_fontsize()
+        if target > max_height + 1e-3 and size > 5.0:
+            # 到了图高上限还放不下（名字折成了好几行）：名字的字号按放得下的比例退，不低于 5 pt；行不碰比字号大小重要
+            moved = True
+            if height < max_height - 1e-3:  # 先把图拉到上限，量了再退
+                height = max_height
+                fig.set_size_inches(width, height)
+            else:
+                ax.tick_params(axis="y", labelsize=max(5.0, size * ax.bbox.height / need))
+            line, wide = measure()
+            continue
+        target = max(1.0, min(target, max_height))
+        if abs(target - height) < 1e-3:
+            break
+        height = target
+        fig.set_size_inches(width, height)
+        moved = True
+        line, wide = measure()
+    return moved
+
+
 RUNTIME_FUNCTIONS = (
     SemicolonCell,
     NumberCell,
@@ -1658,6 +1742,8 @@ RUNTIME_FUNCTIONS = (
     fit_category_ticks,
     fit_ylabels,
     fit_fonts,
+    fit_rank_rows,
+    rank_more_cells,
 )
 #: 只有 XLSX 数据源的脚本才内嵌 `read_xlsx` 与 xlsxread；CSV / TSV 的脚本里没有它们
 
@@ -1832,6 +1918,9 @@ _STYLE_DEFAULTS = {
 }
 
 _MM = 25.4
+#: 横向排序点图的图高上限（毫米）：`journals.json` 里写了图高上限的期刊最小约 210 mm（`info.max_height_mm` 是展示项、不进 `style`），缺省 20 行 / 最多 30 行在缺省字号下远低于它；
+#: 取这个最小值当一律的上限，字号很大时宁可行挤也不超出任何一家期刊的图高
+RANK_MAX_HEIGHT_MM = 210.0
 
 
 # =========================================================================== 渲染
@@ -1859,6 +1948,8 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
         ):
             raise TemplateError("template_option_unsupported", "stack")
         cols = recipe_mod.stack_view(entry.summary, recipe.stack).per_column
+    if recipe.orient == "h" and not recipe_mod._horizontal_ok(recipe):
+        raise TemplateError("template_option_unsupported", "orient")
     if recipe.keep_levels and (
         recipe.stack
         or recipe.numcat
@@ -1964,6 +2055,10 @@ def _source_comment(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe, data
     body = {
         k: v for k, v in recipe.to_dict().items() if k != "why"
     }  # why 只显示给用户，不进脚本（ADR 0178）
+    if recipe.orient == "h":
+        # 横向排序点图的名字最多 30 个、每个可到 `MAX_RANK_NAME` 个字符，ASCII 转义后会撑破来源注释的 4096 上限；名字清单在脚本顶部的 `KEEP` 字面量里，注释只留个数
+        body.pop("keep_levels", None)
+        body["keep_count"] = len(recipe.keep_levels)
     merge = _merge_of(entry)
     if merge is not None:
         body["tables"] = [s.data_rel for s in merge.sources]
@@ -2233,10 +2328,20 @@ MARKS_RENDERED = {
 }
 
 
-def _comparison_layer_lines(layer, tag: str, lw: list[float]) -> list[str]:
+def _comparison_layer_lines(
+    layer, tag: str, lw: list[float], horizontal: bool = False
+) -> list[str]:
     m, s = layer.mark, layer.summary
     thin, mid, thick = lw[0], lw[min(1, len(lw) - 1)], lw[-1]
     lab = f"make_label({tag!r}, g, p)"
+    if (
+        m == "points" and horizontal
+    ):  # 横向排序点图：值在横轴、位置在纵轴（第 0 个类别在最上，见 `_render_comparison`）
+        return [
+            "pos, vals = comparison_points(cells, gi, ng, False)",
+            "if vals:",
+            f"    ax.scatter(vals, pos, s=9, color=color, linewidths=0, label={lab})",
+        ]
     if m in ("points", "jitter"):
         return [
             f"xs, ys = comparison_points(cells, gi, ng, {m == 'jitter'})",
@@ -2305,15 +2410,26 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         if recipe.x
         else ""
     )
+    multi = len(recipe.y) > 1
+    ylabel = (
+        (
+            adf.shared_axis_label(recipe.y)
+            or ", ".join(adf.axis_label(c, entry.summary) for c in recipe.y)
+        )
+        if multi
+        else adf.axis_label(recipe.y[0], entry.summary)
+    )
     L += [
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
+        # 排序点图画几个数值列（同一行多个颜色的点）：第一个 `Y` 定排序，`YS` 是全部、图例写列名，值轴标题取共同的量名 + 单位（趋势图多条纵轴同一件事）
+        *([f"YS = {list(recipe.y)!r}"] if multi else []),
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
         f"ORDER = {recipe.order!r}",
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
         f"XLABEL = {xlabel!r}",
-        f"YLABEL = {adf.axis_label(recipe.y[0], entry.summary)!r}",
+        f"YLABEL = {ylabel!r}",
         f"PALETTE = {list(PALETTE)!r}",
     ]
     if is_xlsx:
@@ -2328,6 +2444,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         + (", ERR)" if recipe.err is not None else ")"),
         "    cats, groups, panels = d['cats'], d['groups'], d['panels']",
         "    ng = len(groups)",
+        *(["    more = rank_more_cells(header, rows, X, YS[1:], cats)"] if multi else []),
     ]
     L += _rc_lines(style, True)
     L += [
@@ -2338,9 +2455,19 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         "            color = PALETTE[gi % len(PALETTE)]",
         "            cells = comparison_cells(d, p, g)",
     ]
+    horizontal = recipe.orient == "h"
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
-        for line in _comparison_layer_lines(layer, tag, lw):
+        for line in _comparison_layer_lines(layer, tag, lw, horizontal):
             L.append("            " + line)
+    if multi:  # 第 2、3 个数值列：同一个位置上另一种颜色的点（位置按第一列排好的 `cats`）
+        L += [
+            "            for k, cells_k in enumerate(more, 1):",
+            "                pos, vals = comparison_points(cells_k, 0, 1, False)",
+            "                if vals:",
+            "                    ax.scatter("
+            + ("vals, pos" if horizontal else "pos, vals")
+            + ", s=9, color=PALETTE[k % len(PALETTE)], linewidths=0, label=make_label('points', YS[k]))",
+        ]
     if (
         recipe.err is not None
     ):  # 误差线取自现成的误差列（`FigureRecipe.err`）：与「均值 ± 误差」的误差线同一套线宽 / 帽 / 颜色
@@ -2352,7 +2479,22 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             f"                    pos, centers, yerr=errs, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
             "                )",
         ]
-    if recipe.x is None:
+    if horizontal:
+        # 横向排序点图：名字在左（第 0 个 = 数值最高的在最上）、值在横轴；每行一条极淡的引导线；名字不省略（行距与图宽由收尾的 `fit_rank_rows` 按量到的名字定）
+        L += [
+            "        ax.set_yticks(range(len(cats)))",
+            "        ax.set_yticklabels(category_labels(d, p, False))",
+            "        ax.tick_params(axis='y', length=0)",
+            "        ax.set_ylim(len(cats) - 0.5, -0.5)",
+            "        ax.margins(x=0.06)",
+            "        ax.set_axisbelow(True)",
+            f"        ax.grid(axis='y', color='0.9', linewidth={min(lw)!r})",
+            "        ax.set_xlabel(YLABEL)",
+            "        ax.set_ylabel(XLABEL)",
+        ]
+        if recipe.scale == "log_y":
+            L.append('        ax.set_xscale("log")')
+    elif recipe.x is None:
         L.append("        ax.set_xticks([])  # 没有类别轴：只有一个位置，组在其中并排")
     else:
         L += [
@@ -2366,16 +2508,17 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             L.append("        ax.tick_params(axis='x', length=0)")
             if not any(layer.mark == "bar" for layer in recipe.layers):
                 L.append("        ax.margins(y=0.1)")
-    L += [
-        "        ax.set_xlim(-0.6, len(cats) - 0.4)",
-        "        ax.set_xlabel(XLABEL)",
-        "        if FACET:",
-        "            ax.set_title(p)",
-        "        if pi == 0:",
-        "            ax.set_ylabel(YLABEL)",
-    ]
-    if recipe.scale == "log_y":
-        L.append('        ax.set_yscale("log")')
+    if not horizontal:
+        L += [
+            "        ax.set_xlim(-0.6, len(cats) - 0.4)",
+            "        ax.set_xlabel(XLABEL)",
+            "        if FACET:",
+            "            ax.set_title(p)",
+            "        if pi == 0:",
+            "            ax.set_ylabel(YLABEL)",
+        ]
+        if recipe.scale == "log_y":
+            L.append('        ax.set_yscale("log")')
     if any(layer.mark == "bar" for layer in recipe.layers):
         L.append("        ax.set_ylim(bottom=0)")
     L += [
@@ -2385,7 +2528,27 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         f"            frameon={bool(style['legend_frame'])!r},",
         "        )",
     ]
+    if multi:  # 图例标列名（颜色 = 列）
+        L += [
+            "    axes[0][0].legend(",
+            "        handles=[plt.Line2D([], [], marker='o', linestyle='none', markersize=4, color=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(YS)],",
+            f"        frameon={bool(style['legend_frame'])!r},",
+            "    )",
+        ]
+    rank_call = ""
+    if horizontal:
+        # 图高随行数、不超过 `RANK_MAX_HEIGHT_MM`；名字太长时图宽加到双栏（期刊规范给了图宽上限就不超过它）
+        wide = min(style["width_double_mm"], style.get("max_width_mm", style["width_double_mm"]))
+        rank_call = f"    fit_rank_rows(fig, {RANK_MAX_HEIGHT_MM / _MM!r}, {max(wide, style['width_single_mm']) / _MM!r})"
+        L.append(rank_call)
+    if multi:
+        # 点沿一整列排开，图内没有哪个角是空的：图例一律放在坐标区正上方（一行；放不下才换行），不压点。排完版之后再摆（列数按真实的坐标区宽度取）
+        L += ["    fig.tight_layout()", "    build_legend(axes[0][0], outside=True)"]
     L += _footer(recipe, style)
+    if horizontal and multi:
+        # 图例摆定之后图的版面变了（挪到图外坐标区矮了 / 加宽后图内的位置不同）：行距再量一次，再让 `fit_fonts` 核一遍图例有没有压到点（都没变时这两步什么都不改）
+        L.append(rank_call)
+        L += _footer(recipe, style)
     L += [
         f"    fig.savefig(Path(__file__).resolve().parent / {stem + '.pdf'!r})",
         "",
@@ -3215,7 +3378,9 @@ def _expected_comparison(values, recipe) -> list[dict]:
                 if m in ("points", "jitter"):
                     xs, ys = comparison_points(cells, gi, ng, m == "jitter")
                     if ys:
-                        out.append(_entry(lab, "offsets", _interleave(xs, ys), (len(ys), 2)))
+                        # 横向：散点的 offsets 是（值，位置）
+                        flat = _interleave(ys, xs) if recipe.orient == "h" else _interleave(xs, ys)
+                        out.append(_entry(lab, "offsets", flat, (len(ys), 2)))
                 elif m == "hline_summary":
                     xs, ys = comparison_hlines(cells, gi, ng, s)
                     if ys:
@@ -3231,6 +3396,15 @@ def _expected_comparison(values, recipe) -> list[dict]:
                                 (len(heights), 2),
                             )
                         )
+    # 排序点图的第 2、3 个数值列（同一行多个颜色的点）：脚本里是 `rank_more_cells` 之后逐列一次 `ax.scatter`，label 是 `make_label('points', 列名)`
+    if len(recipe.y) > 1:
+        for k, cells_k in enumerate(
+            rank_more_cells(values.columns, values.rows, recipe.x, recipe.y[1:], d["cats"]), 1
+        ):
+            xs, ys = comparison_points(cells_k, 0, 1, False)
+            if ys:
+                flat = _interleave(ys, xs) if recipe.orient == "h" else _interleave(xs, ys)
+                out.append(_entry(make_label("points", recipe.y[k]), "offsets", flat, (len(ys), 2)))
     return out
 
 

@@ -10,6 +10,7 @@ import type { RenderPurpose } from '@/lib/renderPurpose'
 import { ArtifactValidationError, FIGSIZE_SOURCE_POLICY, verifiedSource, type ArtifactRequestFields } from '@/lib/artifactValidation'
 import { apiUrl, apiUrlFor, currentProjectId, withProject, withProjectFor } from '@/lib/session'
 import { formatMessage, i18n, literal, msg, t, type UiMessage } from '@/i18n'
+import { currentReviewLine } from '@/lib/reviewLine'
 import type { ExportRoute } from '@/lib/exportRoute'
 import type { FontCatalog } from '@/lib/fontCatalog'
 import type { Remedy } from '@/lib/fixRemedy'
@@ -2053,7 +2054,8 @@ export interface ExecTraceUsage {
   input_tokens: number | null
   output_tokens: number | null
   cached_input_tokens: number | null
-  cost: { amount: number; currency: string; pricing_version: string; estimated: true } | null
+  /** `estimated: false` = 内置 AI 网关实际结算的数（人民币），不是价格表估算 */
+  cost: { amount: number; currency: string; pricing_version: string; estimated: boolean } | null
 }
 export interface ExecTraceSpanDto {
   span_id: string
@@ -5693,8 +5695,8 @@ export interface AiCapabilities {
 /** 一家厂商的一种连接方式（同一厂商的 API Key 与订阅登录合并成一个厂商时有多种） */
 export interface AiVendorMethod {
   id: string
-  /** siwc = Sign in with ChatGPT（浏览器授权、我们自己保存令牌，只走内置；ADR 0209） */
-  kind: 'key' | 'login' | 'oauth' | 'siwc'
+  /** siwc = Sign in with ChatGPT（浏览器授权、我们自己保存令牌，只走内置；ADR 0209）；hosted = 「Tavotto Agent」内置 AI（ADR 0200） */
+  kind: 'key' | 'login' | 'oauth' | 'siwc' | 'hosted'
   /** 方式名的 i18n 键（`method.subscription` / `method.apiKey` / `method.kimiCode` / `method.codingPlan` / `method.account`） */
   label_key?: string | null
   /** key 类：对应的目录行 id（保存连接时作为厂商 id） */
@@ -5724,7 +5726,7 @@ export interface AiVendor {
   /** 彩色标志的键（`BrandLogo`）；表外 = 通用图标 */
   logo: string
   region: 'cn' | 'global' | 'custom'
-  connect: 'key' | 'login' | 'oauth' | 'siwc'
+  connect: 'key' | 'login' | 'oauth' | 'siwc' | 'hosted'
   /** 「去申请 Key」页面（https） */
   key_url?: string
   /** login 类：对应 CLI 已安装才 true；oauth 类：client_id 已配置才出现 */
@@ -5770,6 +5772,8 @@ export interface AiConnection {
   route?: 'cli:codex' | 'cli:claude' | 'builtin'
   /** 订阅类连接：背后那份 CLI 比它的模型清单旧时怎么更新（同 `AiAgentCaps.cli_update`） */
   cli_update?: AiCliUpdate | null
+  /** 「Tavotto Agent」（内置 AI，ADR 0200）：没有 Key、不能检查 / 编辑 / 断开，选中即用 */
+  hosted?: boolean
   /** SIWC 连接（`siwc:chatgpt`）：登录的 ChatGPT 账号邮箱，只作显示 */
   account_email?: string
 }
@@ -5882,7 +5886,8 @@ export const effectiveConnection = (
   caps: AiCapabilities | null | undefined,
 ): AiConnection | null => {
   const list = readyConnections(caps)
-  return list.find((c) => c.id === preferred) ?? list[0] ?? null
+  // 没有（可用的）首选时，「Tavotto Agent」（内置 AI）排第一（维护者 2026-11-21），再是后端给的顺序
+  return list.find((c) => c.id === preferred) ?? list.find((c) => c.hosted) ?? list[0] ?? null
 }
 
 /** 连接对应的内部执行器家族（只用于旧字段 `agent`；builtin 路由没有） */
@@ -5900,7 +5905,7 @@ export const connectionAgent = (c: AiConnection | null | undefined): AiAgentId |
  */
 export const sortVendors = (vendors: AiVendor[], cnFirst: boolean): AiVendor[] => {
   const rank = (v: AiVendor) =>
-    v.region === 'custom' ? 2 : (v.region === 'cn') === cnFirst ? 0 : 1
+    v.connect === 'hosted' ? -1 : v.region === 'custom' ? 2 : (v.region === 'cn') === cnFirst ? 0 : 1
   return vendors
     .map((v, i) => ({ v, i }))
     .sort((a, b) => rank(a.v) - rank(b.v) || a.i - b.i)
@@ -5908,7 +5913,9 @@ export const sortVendors = (vendors: AiVendor[], cnFirst: boolean): AiVendor[] =
 }
 
 /** `POST /api/ai/fix` 的响应：成功给修复会话 id；`ok: false` + 稳定原因码（`ai_fix_unavailable` 没有可用的 API 连接 / `ai_fix_busy` 已有别的修复在跑） */
-export type AiFixResponse = { ok: true; fix_id: string } | { ok: false; reason: string }
+export type AiFixResponse =
+  | { ok: true; fix_id: string; /** 内置 AI 因额度没开成、静默退到了别的连接（只有这种才带） */ hosted_fallback?: { reason: string; retry_at: number | null; label: string; kind: 'key' | 'subscription' } }
+  | { ok: false; reason: string; /** `ai_hosted_unavailable` 时：「Tavotto Agent」没能开任务的闭集原因（`lib/hostedAi.ts`） */ hosted?: { reason: string; retry_at: number | null } }
 
 /** 请求 AI 环境修复（ADR 0148 / 0149）。body：准备会话 id 与脚本（项目相对路径）；带上界面语言，AI 写给用户的话用它 */
 export const requestAiFix = (body: { session_id: string; script: string }) =>
@@ -6797,6 +6804,10 @@ export interface AiDataGroupLevelsSubset {
   total: number
   shown: number
   max_shown: number
+  /** 横向排序点图（ADR 0178 修订 2026-12-05）：被选的是「每行一个名字」的类别横轴（不是分组列），缺省画数值最高的 `default_shown` 个、最多 `max_shown`（30）个；
+   *  分组子集没有这两项（缺省个数就是 `max_shown`） */
+  rank?: true
+  default_shown?: number
   truncated: boolean
   /** 这次画的水平（按缺省顺序） */
   keep: string[]
@@ -6916,7 +6927,7 @@ export type AiDataProposeResponse =
       columns?: AiDataMixedColumn[]
     }
   | ({ kind: 'candidates'; session: string; items: AiDataProposeItem[]; dropped: AiDataDropped[]; few_points?: { n: number }; prepared?: AiDataPreparedInfo } & AiDataLazyInfo)
-  | ({ kind: 'nothing'; reasons: string[]; dropped?: AiDataDropped[]; params?: { n?: number } } & AiDataLazyInfo)
+  | ({ kind: 'nothing'; reasons: string[]; dropped?: AiDataDropped[]; params?: { n?: number; max?: number } } & AiDataLazyInfo)
 
 /** 候选读的是「让 AI 整理数据」整理好的表时，响应顶层的 `prepared`（核对档位 B + 来源证明的数；不含文件名 / 列名 / 脚本内容） */
 export interface AiDataPreparedInfo {
@@ -11142,8 +11153,14 @@ const reviewPost = (body?: unknown): RequestInit => ({
 const rv = (id: string) => `/api/review/shares/${encodeURIComponent(id)}`
 
 export const fetchReviewCapability = () => jsonFetch<{ enabled: boolean }>('/api/review/capability')
+/** 额度按线路各自计数（ADR 0233）：带界面语言对应的 `line`；带 `shareId` 时引擎按那份记录所在的线路问 */
 export const fetchReviewQuota = (shareId?: string) =>
-  jsonFetch<ReviewQuota>(`/api/review/quota${shareId ? `?share_id=${encodeURIComponent(shareId)}` : ''}`)
+  jsonFetch<ReviewQuota>(
+    `/api/review/quota?line=${currentReviewLine()}${shareId ? `&share_id=${encodeURIComponent(shareId)}` : ''}`,
+  )
+/** 把当前线路报给引擎（Agent / MCP 的新链接没有界面，用它）：启动与切换界面语言时各报一次；纯本机、不联网 */
+export const reportReviewLine = () =>
+  jsonFetch<{ ok: boolean }>('/api/review/line', reviewPost({ line: currentReviewLine() }))
 export const fetchReviewFor = (t: ReviewTarget) =>
   jsonFetch<{ share: ReviewShareSummary | null }>(
     `/api/review/for?kind=${t.kind}&id=${encodeURIComponent(t.id)}`,
@@ -11151,7 +11168,7 @@ export const fetchReviewFor = (t: ReviewTarget) =>
 /** `render` = 导出请求里的 `original` / `canvas` 段原样（`lib/reviewRender`）；缺它引擎回 `client_error` */
 export type ReviewRender = Pick<ExportRequest, 'original' | 'canvas'>
 export const shareReview = (target: ReviewTarget, title: string, note: string, render: ReviewRender) =>
-  jsonFetch<{ ok: boolean }>('/api/review/share', reviewPost({ target, title, note, render }))
+  jsonFetch<{ ok: boolean }>('/api/review/share', reviewPost({ target, title, note, render, line: currentReviewLine() }))
 /** `target` 只在「额度用满 → 把这张图的画面更新到别的链接上」时给；缺省 = 更新那个链接自己的画面 */
 export const updateReview = (shareId: string, note: string | undefined, render: ReviewRender, target?: ReviewTarget) =>
   jsonFetch<{ ok: boolean }>(

@@ -935,8 +935,10 @@ def parse_answers(answers) -> dict:
                     continue
                 if (
                     not isinstance(raw, list)
-                    or not 1 <= len(raw) <= adf.MAX_KEEP_LEVELS
-                    or not all(adf.keep_name_ok(v) for v in raw)
+                    or not 1
+                    <= len(raw)
+                    <= adf.MAX_RANK_KEEP  # 横向排序点图最多 30 个；分组子集的 8 个在 `_check_group_keep` 读了表之后判
+                    or not all(adf.keep_name_ok(v, adf.MAX_RANK_NAME) for v in raw)
                     or len(set(raw)) != len(raw)
                 ):
                     raise ProposeError("propose_input_invalid", key)
@@ -1085,7 +1087,7 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         if empty is not None:
             out.append(_unplotted(values, n, *empty))
             continue
-        for y in recipe.y:
+        for yi, y in enumerate(recipe.y):
             if y in covered:
                 continue
             kind = adf.parse_cell(row[idx[y]])[0]
@@ -1093,6 +1095,8 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
                 out.append(_unplotted(values, n, y, "not_a_number"))
                 break  # 每行只记一条：同一行多个 y 都是文字时记第一个，条数 = 行数（不是文字格数）
             elif kind != "numeric" and point_needs_y:
+                if yi > 0 and recipe.family == "comparison":
+                    continue  # 排序点图的第 2、3 个数值列在这一名字上是空的：只是少一个颜色的点，这一行仍画着（第一列才定这一行有没有位置）
                 out.append(_unplotted(values, n, y, "y_missing"))
                 break
     return out
@@ -1768,8 +1772,27 @@ def _check_group_keep(ans: dict, values: adf.DataSummary) -> None:
     （`recipe_mod.subset_pick_ok`：9–12 个水平的分组列，或 13–200 个水平且平均每水平至少两行的文字列）、每个水平都真在那一列里出现（去首尾空白后整格相同）。
     否则 `propose_input_invalid`（`params.key = "group_keep"`，不带水平名）。"""
     col = ans.get("group")
-    if not isinstance(col, str) or not recipe_mod.subset_pick_ok(values, col):
-        raise ProposeError("propose_input_invalid", "group_keep")
+    if isinstance(col, str) and col not in ("none", "unsure"):
+        if not recipe_mod.subset_pick_ok(values, col) or (
+            len(ans["group_keep"]) > adf.MAX_KEEP_LEVELS
+            or not all(adf.keep_name_ok(v) for v in ans["group_keep"])
+        ):
+            raise ProposeError("propose_input_invalid", "group_keep")
+    else:
+        # 横向排序点图（名字很多的标签列做类别横轴，ADR 0178 修订 2026-12-05）：没点名分组列时，被选的名字属于点名的横轴（`answers.x`）、
+        # 没点名横轴时属于表里唯一一个「每行一个名字」的标签列
+        x = ans.get("x")
+        if isinstance(x, str) and x not in ("none", "unsure"):
+            col = x
+        elif len(values.labels) == 1:
+            col = next(iter(values.labels))
+        if (
+            not isinstance(col, str)
+            or col not in values.labels
+            or len(ans["group_keep"])
+            < adf.MIN_RANK_KEEP  # 排序至少要 2 个名字：1 个不会被悄悄换成别的图，如实回 400
+        ):
+            raise ProposeError("propose_input_invalid", "group_keep")
     at = values.columns.index(col)
     present = {r[at].strip() for r in values.rows}
     if any(v not in present for v in ans["group_keep"]):
@@ -2001,9 +2024,12 @@ def _propose(
     x_named = ans.get("x")
     y_named = ans.get("y")
 
-    def x_notes() -> list[dict]:
+    def x_notes(adopted: frozenset = frozenset()) -> list[dict]:
+        """`adopted`：这次出的备选里真被用作横轴 / 分组 / 分面的列。点名的横轴已经被采用（名字像编号的文字列当类别横轴、排序点图的名字列）时不再附「未采用」——
+        那句话说的是点名的横轴**没被采用**；数值样的编号列被当有序横轴拒掉、整列同值的原有情形不受影响（它们不会出现在 `adopted` 里）。"""
         if (
-            not isinstance(x_named, str)
+            x_named in adopted
+            or not isinstance(x_named, str)
             or not isinstance(chosen, adf.TableEntry)
             or values is None
             or (isinstance(y_named, list) and x_named in y_named)
@@ -2207,13 +2233,16 @@ def _propose(
     sid = secrets.token_hex(12)
     sdir = CANDIDATE_ROOT / sid
     sdir.mkdir(parents=True, exist_ok=False)
-    # `x_not_usable` 由 `x_notes()` 统一给（规则那一轮自己发现的同一条不再重复）
+    # `x_not_usable` 由 `x_notes()` 统一给（规则那一轮自己发现的同一条不再重复）；点名的横轴已被某个备选用作类别轴 / 分组时不给（说它「未采用」自相矛盾）
+    used = frozenset(
+        c for it in res.items for c in (it.recipe.x, it.recipe.group, it.recipe.facet) if c
+    )
     dropped: list[dict] = [
         dropped_entry(p, res.roles)
         for d in res.dropped
         for p in d.problems[:1]
         if p.code != "x_not_usable"
-    ] + x_notes()
+    ] + x_notes(used)
     fallback = False
     # 每个备选 → (配方, 剔除原因, 缩略图, 覆盖情况, 懒渲染素材)
     ready: list[

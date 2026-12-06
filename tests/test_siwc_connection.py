@@ -311,3 +311,13 @@ def test_codex_fallback_choice_brings_codex_login_back(env, tmp_path):
     ai_connections.set_codex_fallback()
     shown = [m["id"] for m in _openai(ai_connections.vendors(_agents(True)))["methods"]]
     assert shown[:2] == ["openai:siwc", "openai:login"]  # ChatGPT 登录仍在最前
+
+
+def test_changeplan_precheck_recognises_the_siwc_virtual_connection(env):
+    """SIWC 也是不落盘的虚拟连接：同步预检用 `lookup` 才认它（审阅页「交给 Agent 修改」选了 ChatGPT 登录时不被误判成没有连接）。"""
+    from tavotto.engine import changeplan as cp
+
+    env.setenv(siwc_wire.ENV_FLAG, "1")
+    assert cp._default_precheck("siwc:chatgpt") == (False, "no_connection")  # 没登录：确实没有
+    _sign_in()
+    assert cp._default_precheck("siwc:chatgpt") == (True, "")

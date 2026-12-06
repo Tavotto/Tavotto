@@ -109,7 +109,7 @@
   },
   "canvasDrop": {
     "running": "正在运行「{{name}}」，出图后放进这张画布",
-    "runningFirst": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
+    "runningFirst_other": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
     "openedAndRunning": "已打开「{{name}}」所在的项目，正在运行它",
     "outsideProject": "「{{name}}」不在当前项目里，还没有运行。",
     "outsideForeign": "「{{name}}」不在当前项目里。",
@@ -783,7 +783,7 @@
       "auxiliary": "辅助脚本"
     },
     "deps": {
-      "declared": "依赖声明：{{files}}（{{count}} 条），尚未检查是否已安装。"
+      "declared_other": "依赖声明：{{files}}（{{count}} 条），尚未检查是否已安装。"
     }
   },
   "save": {
@@ -1060,7 +1060,7 @@
     "packagedIncomplete_other": "已生成项目包 {{name}}，缺少 {{count}} 项素材。恢复前请补齐。",
     "packagedExecutionIncomplete": "已生成项目包 {{name}}。运行依赖尚未确认完整，迁移前请检查数据与运行配置。",
     "packagedIncompleteWithExecution_other": "已生成项目包 {{name}}，缺少 {{count}} 项素材，运行依赖也尚未确认完整。迁移前请补齐素材并检查数据与运行配置。",
-    "packageIncomplete": "项目包有 {{count}} 份图表来源缺失或损坏，请补齐后重试。",
+    "packageIncomplete_other": "项目包有 {{count}} 份图表来源缺失或损坏，请补齐后重试。",
     "packaged_other": "已生成项目包 {{name}}（{{count}} 个素材）",
     "pasteNothing": "没有可粘贴的对象。缺失素材的对象已跳过。",
     "pastedWithSkips_other": "已粘贴 {{count}} 个对象，跳过 {{skipped}} 张缺失素材的图。{{undo}} 可撤销。",
@@ -2115,7 +2115,7 @@
     "stepData": "粘贴数据",
     "stepSeries": "选要重算的线",
     "stepAxes": "对上原图的坐标轴",
-    "columnsFound": "已读入 {{count}} 行 · {{columns}}",
+    "columnsFound_other": "已读入 {{count}} 行 · {{columns}}",
     "to": "到",
     "more": "更多设置",
     "tag": {
@@ -2137,7 +2137,7 @@
     "previewReady": "点「预览效果」在这里对照"
   },
   "dataDrawer": {
-    "count": "{{count}} 个数据文件"
+    "count_other": "{{count}} 个数据文件"
   },
   "pathfinder": {
     "blockedEmbedded": "在这里用不了，请在 Tavotto 桌面版或浏览器里打开",

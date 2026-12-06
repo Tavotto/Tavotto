@@ -71,6 +71,9 @@ def _isolated(monkeypatch, tmp_path):
     # 真连生产主机由 conftest 的会话级探针拦下并判红。
     for name in (reviewshare.ENV_HARD_OFF, reviewshare.ENV_ENDPOINT, diagsend.ENV_DEV_LOOPBACK):
         monkeypatch.delenv(name, raising=False)
+    # 用例默认只有 cn 一个模拟端：生产里海外线路已开（GLOBAL_LIVE=True），这里关掉；要测海外线路就设 ENV_ENDPOINT_GLOBAL 指向第二个模拟端
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", False)
+    monkeypatch.delenv(reviewshare.ENV_ENDPOINT_GLOBAL, raising=False)
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
     reviewshare.reset_for_tests()
     sleeps: list[float] = []
@@ -174,6 +177,13 @@ def test_production_entry_stays_hidden_until_the_service_is_live(monkeypatch, sr
     assert reviewshare.capability() == {"enabled": False}
     assert reviewshare.poll_once(force=True)["polled"] == 0
     assert srv.calls == []
+
+
+def test_builtin_global_endpoint_is_exactly_review_tavotto_com_when_live(monkeypatch):
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", True)
+    t = reviewshare.resolve_target("global")
+    assert t is not None and (t.host, t.port, t.loopback) == ("review.tavotto.com", 443, False)
+    assert reviewshare.effective_line("global") == "global"
 
 
 def test_builtin_endpoint_is_exactly_the_whitelisted_host(monkeypatch):
@@ -747,6 +757,9 @@ def test_feed_merges_comments_replies_deletions_verdicts_resolved_and_counts_unr
     unread = reviewinbox.unread_summary()
     assert unread["total"] == 3 and unread["latest"]["share_id"] == sid
     assert unread["latest"]["count"] == 3 and unread["latest"]["author"] == "林老师"
+    # 按项目算：这条是没开项目时分享的（project = ""），别的项目里不提醒
+    assert reviewinbox.unread_summary("")["total"] == 3
+    assert reviewinbox.unread_summary("another-project") == {"total": 0, "latest": None}
     # 增量：游标已推进，再拉没有新东西、未读不变
     assert reviewshare.poll_once(force=True)["polled"] == 1
     assert reviewinbox.summary(reviewinbox.get(sid))["unread"] == 3
@@ -1596,3 +1609,250 @@ def test_pro_review_pass_failure_never_blocks_sharing(on, renders, monkeypatch):
     monkeypatch.setattr(lic, "review_pass", boom)
     assert share_ok()["stage"] == "done"
     assert not [c for c in on.calls if "X-Tavotto-Review-Pass" in c["headers"]]
+
+
+# --------------------------------------------------------------------------- 海外线路（ADR 0233）
+@pytest.fixture
+def two(pki_files, trust, monkeypatch):
+    """两个模拟服务端：cn 走 `TAVOTTO_REVIEW_ENDPOINT`，global 走 `TAVOTTO_REVIEW_ENDPOINT_GLOBAL`（回环开发模式）。"""
+    with (
+        FakeReviewServer(_server_tls(pki_files)) as cn,
+        FakeReviewServer(_server_tls(pki_files)) as glob,
+    ):
+        monkeypatch.setenv(diagsend.ENV_DEV_LOOPBACK, "1")
+        monkeypatch.setenv(reviewshare.ENV_ENDPOINT, cn.base)
+        monkeypatch.setenv(reviewshare.ENV_ENDPOINT_GLOBAL, glob.base)
+        yield cn, glob
+
+
+def test_the_global_line_is_live_and_the_hosts_are_pinned_per_line():
+    # 2026-12-05 review.tavotto.com 端到端验通后打开（ADR 0233 实施顺序 5）。本文件的 autouse 夹具把它关掉了，所以核源码里的值
+    import inspect
+    import re
+
+    assert re.search(r"^GLOBAL_LIVE = True$", inspect.getsource(reviewshare), re.M)
+    assert reviewshare.REVIEW_LINE_HOSTS == {
+        "cn": frozenset({"review.tavotto.cn"}),
+        "global": frozenset({"review.tavotto.com"}),
+    }
+    assert reviewshare.PRODUCTION_ENDPOINTS["global"] == "https://review.tavotto.com"
+
+
+def test_global_requested_while_the_switch_is_off_executes_as_cn(on, renders, monkeypatch):
+    """开关关着（GLOBAL_LIVE=False 且没设海外端点）：line=global 的新链接按 cn 执行，记录上也是 cn。"""
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", False)
+    monkeypatch.delenv(reviewshare.ENV_ENDPOINT_GLOBAL, raising=False)
+    assert reviewshare.resolve_target("global") is None
+    assert reviewshare.effective_line("global") == "cn"
+    st = share_ok(line="global")
+    assert st["stage"] == "done"
+    assert on.paths()[0] == "POST /v1/shares"
+    assert reviewinbox.get(st["share"]["share_id"])["line"] == "cn"
+    assert reviewshare.quota(line="global")["new_left"] is not None  # 额度也问 cn
+    assert reviewshare.capability() == {"enabled": True}
+
+
+def test_with_the_override_env_global_goes_to_the_global_server_and_is_recorded(two, renders):
+    cn, glob = two
+    st = share_ok(line="global")
+    assert st["stage"] == "done"
+    assert cn.calls == [] and glob.paths()[0] == "POST /v1/shares"
+    sid = st["share"]["share_id"]
+    assert reviewinbox.get(sid)["line"] == "global"
+    # 同一天换成 cn：cn 服务端另有一份额度
+    reviewshare.dismiss()
+    st2 = share_ok(line="cn", target={"kind": "figure", "id": "fig_b"})
+    assert st2["stage"] == "done" and cn.paths()[0] == "POST /v1/shares"
+    assert reviewinbox.get(st2["share"]["share_id"])["line"] == "cn"
+
+
+def test_quota_is_asked_per_line(two):
+    cn, glob = two
+    assert reviewshare.quota(line="global")["new_left"] == 1
+    assert cn.calls == [] and [c["path"] for c in glob.calls] == ["/v1/quota"]
+    assert reviewshare.quota(line="cn")["new_left"] == 1
+    assert [c["path"] for c in cn.calls] == ["/v1/quota"]
+
+
+def test_an_unknown_line_is_rejected_and_nothing_is_sent(two, renders):
+    cn, glob = two
+    for bad in ("eu", 3, ["cn"], "CN"):
+        with pytest.raises(reviewshare.ReviewError) as e:
+            reviewshare.start_share(body(line=bad))
+        assert (e.value.code, e.value.status) == ("line_invalid", 422)
+    with pytest.raises(reviewshare.ReviewError):
+        reviewshare.remember_line("eu")
+    assert cn.calls == [] and glob.calls == []
+
+
+def test_a_global_failure_reports_the_normal_code_and_never_retries_on_cn(two, renders):
+    cn, glob = two
+    glob.force("/v1/shares", Forced("status", 500, "server"))
+    st = share_ok(line="global")
+    assert st["stage"] == "failed" and st["failure"] == "server"
+    assert cn.calls == []  # 不做自动回退
+    assert reviewinbox.listed() == []
+
+
+def test_a_malformed_global_env_turns_global_off_instead_of_falling_back(monkeypatch, on):
+    monkeypatch.setenv(reviewshare.ENV_ENDPOINT_GLOBAL, "https://evil.example")
+    assert reviewshare.resolve_target("global") is None
+    # 设了但不合规 = 该线路关闭（与 cn 的规则一致）：不会因此悄悄变成 cn
+    assert reviewshare.effective_line("global") == "global"
+    with pytest.raises(reviewshare.ReviewError) as e:
+        reviewshare.start_share(body(line="global"))
+    assert e.value.code == "disabled"
+    assert on.calls == []
+
+
+def test_the_remembered_line_is_persisted_and_used_when_the_request_has_no_line(two, renders):
+    cn, glob = two
+    assert reviewshare.remembered_line() == "cn"  # 从没报过 = cn
+    assert reviewshare.remember_line("global") == "global"
+    assert (reviewinbox.dir_path() / "line.json").is_file()
+    assert reviewshare.remembered_line() == "global"
+    st = share_ok()  # 请求里没有 line（Agent / MCP）
+    assert st["stage"] == "done" and cn.calls == []
+    assert reviewinbox.get(st["share"]["share_id"])["line"] == "global"
+    (reviewinbox.dir_path() / "line.json").write_text("{broken", encoding="utf-8")
+    assert reviewshare.remembered_line() == "cn"
+
+
+def test_an_old_record_without_line_is_cn(on, renders):
+    sid = share_ok()["share"]["share_id"]
+    raw = json.loads(reviewinbox.path().read_text(encoding="utf-8"))
+    assert raw["shares"][0]["line"] == "cn"
+    for rec in raw["shares"]:
+        del rec["line"]
+    reviewinbox.path().write_text(json.dumps(raw), encoding="utf-8")
+    assert reviewinbox.get(sid)["line"] == "cn"
+    reviewshare.dismiss()
+    assert update_ok(sid)["stage"] == "done"
+    assert [c["path"] for c in on.calls if "versions" in c["path"]][0].startswith(
+        f"/v1/shares/{sid}"
+    )
+
+
+def test_per_share_operations_follow_the_record_even_after_the_remembered_line_changes(
+    two, renders
+):
+    cn, glob = two
+    sid = share_ok(line="global")["share"]["share_id"]
+    reviewshare.dismiss()
+    glob.reviewer_comment(sid, "c1", "第一条意见")
+    reviewshare.remember_line("cn")  # 之后界面切回中文
+    before_cn = len(cn.calls)
+
+    # 拉意见（单份 + 全部）
+    assert reviewshare.poll_once(force=True, share_id=sid)["polled"] == 1
+    assert reviewinbox.comment_of(sid, "c1") is not None
+    # 回复 / 标记已处理
+    assert reviewshare.reply(sid, "c1", "收到")["ok"] is True
+    assert reviewshare.resolve(sid, "c1", True)["ok"] is True
+    # 更新（版本快照）
+    assert update_ok(sid)["stage"] == "done"
+    reviewshare.dismiss()
+    # 停止分享
+    assert reviewshare.revoke(sid)["ok"] is True
+    assert len(cn.calls) == before_cn == 0
+    paths = glob.paths()
+    for needle in ("/feed", "/replies", "PATCH", "/versions", "DELETE"):
+        assert any(needle in p for p in paths), (needle, paths)
+
+
+def test_polling_groups_records_by_line_and_a_single_line_costs_nothing_on_the_other(two, renders):
+    cn, glob = two
+    cn_id = share_ok(line="cn")["share"]["share_id"]
+    reviewshare.dismiss()
+    glob_id = share_ok(line="global", target={"kind": "figure", "id": "fig_b"})["share"]["share_id"]
+    cn.calls.clear()
+    glob.calls.clear()
+    info = reviewshare.poll_once(force=True)
+    assert info["polled"] == 2 and info["ok"] is True
+    assert [c["path"].split("?")[0] for c in cn.calls] == [f"/v1/shares/{cn_id}/feed"]
+    assert [c["path"].split("?")[0] for c in glob.calls] == [f"/v1/shares/{glob_id}/feed"]
+    # 只剩 cn 一条记录：海外端一次请求都没有
+    reviewinbox.mark_revoked(glob_id)
+    cn.calls.clear()
+    glob.calls.clear()
+    assert reviewshare.poll_once(force=True)["polled"] == 1
+    assert glob.calls == [] and len(cn.calls) == 1
+
+
+def test_a_record_on_a_line_that_is_now_off_is_skipped_not_sent_to_the_other_line(
+    two, renders, monkeypatch
+):
+    cn, glob = two
+    sid = share_ok(line="global")["share"]["share_id"]
+    reviewshare.dismiss()
+    monkeypatch.delenv(reviewshare.ENV_ENDPOINT_GLOBAL)
+    cn.calls.clear()
+    assert reviewshare.poll_once(force=True) == {"polled": 0, "ok": False}
+    with pytest.raises(reviewshare.ReviewError) as e:
+        reviewshare.start_update({"share_id": sid, "render": RENDER})
+    assert e.value.code == "disabled"
+    with pytest.raises(reviewshare.ReviewError) as e2:
+        reviewshare.revoke(sid)
+    assert e2.value.code == "disabled"
+    assert cn.calls == []
+
+
+def _prod(host: str):
+    return diagsend.Target(host, 443, False)
+
+
+def test_review_url_must_belong_to_the_line_the_request_went_to():
+    cn_t, gl_t = _prod("review.tavotto.cn"), _prod("review.tavotto.com")
+    ok = reviewshare._review_url_ok
+    path = "/r/" + "a" * 24
+    assert ok(f"https://review.tavotto.cn{path}", cn_t, "cn")
+    assert ok(f"https://review.tavotto.com{path}", gl_t, "global")
+    # 交叉：cn 的响应给 .com，反之亦然——一律拒
+    assert not ok(f"https://review.tavotto.com{path}", cn_t, "cn")
+    assert not ok(f"https://review.tavotto.cn{path}", gl_t, "global")
+
+
+def test_upload_urls_are_pinned_per_line():
+    cn_t, gl_t = _prod("review.tavotto.cn"), _prod("review.tavotto.com")
+    up = reviewshare._upload_spec
+
+    def spec(url: str) -> dict:
+        return {"method": "PUT", "url": url, "headers": {}}
+
+    cos = "https://bkt-1250000000.cos.ap-shanghai.myqcloud.com/review/x.png?sig=abc"
+    blob = "https://review.tavotto.com/v1/blob/up/abc?sig=abc&exp=1"
+    assert up(spec(cos), cn_t, "cn")["url"] == cos
+    assert up(spec(blob), gl_t, "global")["url"] == blob
+    for bad_url, target, line in (
+        (blob, cn_t, "cn"),  # cn 的响应给了 .com 的上传地址
+        (cos, gl_t, "global"),  # global 的响应给了 COS 地址
+        ("https://review.tavotto.cn/v1/blob/up/abc?sig=abc", gl_t, "global"),
+        ("https://review.tavotto.com/other/abc", gl_t, "global"),  # 不是 /v1/blob/
+        ("https://review.tavotto.com:8443/v1/blob/up/abc", gl_t, "global"),
+        ("https://evil.example/v1/blob/up/abc", gl_t, "global"),
+    ):
+        with pytest.raises(reviewshare._Failure) as e:
+            up(spec(bad_url), target, line)
+        assert e.value.code == "client_error", bad_url
+
+
+def test_a_cn_response_handing_back_a_com_review_url_fails_the_share(monkeypatch, renders):
+    """整条链路上的交叉：cn 线路的 init 响应带 .com 的 review_url → 判 server 失败、不落记录。"""
+    monkeypatch.setattr(reviewshare, "PRODUCTION_LIVE", True)
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", True)
+    sid = "rs_" + "a" * 16
+
+    def fake_send(req, timeout, limit=0):
+        obj = {
+            "share_id": sid,
+            "review_url": "https://review.tavotto.com/r/" + "a" * 24,
+            "owner_token": "t" * 32,
+            "version": 1,
+            "upload": {"method": "PUT", "url": "https://review.tavotto.cn/x"},
+        }
+        return diagsend._Response(201, {}, json.dumps(obj).encode())
+
+    monkeypatch.setattr(diagsend, "_send", fake_send)
+    st = share_ok(line="cn")
+    assert st["stage"] == "failed" and st["failure"] == "server"
+    assert reviewinbox.listed() == [] and reviewinbox.get(sid) is None

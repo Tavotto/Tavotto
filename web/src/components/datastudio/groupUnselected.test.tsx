@@ -2,7 +2,7 @@
  * 「画不出」状态下右栏仍能走出去（ADR 0178 修订 2026-12-04）：
  * ① `nothing` + `group_units_differ` + `group_levels.mode === "unselected"`（`keep` 为空）：右栏「显示」多选行照常出现、触发器「已选 0 / 共 N」，
  *    用户选定后的请求带同一分组列（`answers.group`）与 `group_keep`；
- * ② `nothing` + `x_not_categorical`：右栏「横轴」下拉仍在（值是「不要横轴」），改选后的请求带 `answers.x`；`nothing` 那一句话是 `reason.x_not_categorical`。
+ * ② `nothing` + `x_not_categorical`：右栏「横轴」下拉仍在（值是用户点的那一列），改选后的请求带 `answers.x`；`nothing` 那一句话是 `reason.x_not_categorical`。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -117,9 +117,10 @@ describe('nothing + group_units_differ（先请用户选取值）', () => {
 })
 
 describe('nothing + x_not_categorical（所选横轴当不了类别轴）', () => {
-  const noX = { ...roles, x: null, options: { x: ['slot'], y: ['value'], group: ['param'] } }
+  // 后端如实报用户点的那一列（2026-12-05 起，`roles.x` = 所选文字列），数值列与文字列都在下拉里
+  const noX = { ...roles, x: 'pair', options: { x: ['slot', 'pair'], y: ['value'], group: ['param'] } }
 
-  it('右栏「横轴」下拉仍在、值是「不要横轴」；那一句是 reason.x_not_categorical', async () => {
+  it('右栏「横轴」下拉仍在、值是所选的那一列；那一句是 reason.x_not_categorical', async () => {
     seed({ nothingReasons: ['x_not_categorical'], roles: noX as never, groupLevels: null, answers: { y: 'value', x: 'pair' } })
     await mount(
       <>
@@ -128,8 +129,8 @@ describe('nothing + x_not_categorical（所选横轴当不了类别轴）', () =
       </>,
     )
     expect(q('[data-data-role="x"]')).not.toBeNull()
-    expect(q('[data-data-role="x"] [role=combobox]')!.textContent).toBe('不要横轴')
-    expect(q('[data-studio-nothing]')!.textContent).toContain('所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。')
+    expect(q('[data-data-role="x"] [role=combobox]')!.textContent).toBe('pair')
+    expect(q('[data-studio-nothing]')!.textContent).toContain('所选横轴当不了类别横轴，未能出图。')
   })
 
   it('改选横轴：请求带 answers.x（用户显式给的优先于建议）', async () => {

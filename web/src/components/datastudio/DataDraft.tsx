@@ -14,7 +14,7 @@ import { cn } from '@/lib/utils'
 import { useProjectStore } from '@/store/projectStore'
 import { useUiStore } from '@/store/uiStore'
 import { CandidateStage, useDrawingLine } from './CandidateStage'
-import { groupBasisOf } from '@/lib/dataBasis'
+import { groupBasisOf, yNotAdopted } from '@/lib/dataBasis'
 import { useConnectAiWatch } from './useConnectAi'
 import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
@@ -112,7 +112,10 @@ export function DataDraft() {
   const unitsRow = useDataFigureStore((s) => s.unitsRow)
   const reasons = useDataFigureStore((s) => s.nothingReasons)
   const nothingN = useDataFigureStore((s) => s.nothingN)
+  const nothingMax = useDataFigureStore((s) => s.nothingMax)
   const xNotes = useDataFigureStore((s) => s.xNotes)
+  const askedY = useDataFigureStore((s) => s.answers.y)
+  const adoptedY = useDataFigureStore((s) => s.roles?.yAll ?? null)
   const error = useDataFigureStore((s) => s.error)
   const errorCode = useDataFigureStore((s) => s.errorCode)
   const drawingId = useDataFigureStore((s) => s.drawingId)
@@ -292,7 +295,7 @@ export function DataDraft() {
       ) : (
         <div className="flex flex-col items-center gap-2">
           <Line anchor="data-studio-nothing" withFeedback>
-            {[first ? t(`dataFigureV2.reason.${first}`) : t('dataFigureV2.nothing.generic'), ...xNotes.map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column }))].join(noteJoin(i18n.language))}
+            {[first ? t(`dataFigureV2.reason.${first}`, { max: nothingMax ?? 0 }) : t('dataFigureV2.nothing.generic'), ...xNotes.map((n) => t(n.why === 'id_like' ? 'dataFigureV2.basis.xNotUsedId' : 'dataFigureV2.basis.xNotUsedSingle', { column: n.column }))].join(noteJoin(i18n.language))}
           </Line>
           {groupWhy && <p data-studio-group-levels={groupLevels!.status} className="text-sm text-ink-2">{groupWhy}</p>}
         </div>
@@ -321,7 +324,7 @@ export function DataDraft() {
             {drawingId || waitingThumbs ? drawingLine : settled ? '' : t('dataFigureV2.working.drawing')}
           </p>
         )}
-        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} groupLevels={groupLevels} />
+        <CandidateStage purposeCode={purpose?.code ?? null} items={candidates} thumbs={thumbs} glyphGaps={glyphGaps} pending={pending} drawingId={drawingId} previewKey={previewKey} onPreview={(id) => st().selectPreview(id)} onCreate={(id) => void st().draw(id)} onThumb={(id, ok) => session && st().thumbSettled(session, id, ok)} prepared={preparedInfo} xNotes={xNotes} yNote={yNotAdopted(askedY, adoptedY)} groupLevels={groupLevels} />
       </>
     )
   }

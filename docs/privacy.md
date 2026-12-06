@@ -21,7 +21,8 @@ not mean that every feature is offline.
 
 Tavotto does not upload figure files, source scripts, project files, layouts,
 exports, or the contents of a user's scientific data to the Tavotto project or to
-any service operated by the maintainers. The one thing a user can choose to send
+any service operated by the maintainers, with one exception: the Tavotto Agent
+relay (see [Tavotto Agent](#tavotto-agent)), which paid-edition users reach either by choosing it or, for "Understand data" left on "Automatic", by default. The one thing a user can choose to send
 is a redacted diagnostics bundle, which contains none of those (except, if you used AI
 repair, the parts of your script the repair assistant read — see below) and is never sent
 automatically — see [Diagnostics bundle](#diagnostics-bundle).
@@ -204,7 +205,10 @@ official link or command to run yourself.
 ## Optional AI assistant
 
 The optional assistant is invoked only by the user, and only with an AI the user
-has connected in the "Connect an AI" dialog. Tavotto never relays these
+has connected in the "Connect an AI" dialog, except that for paid-edition users
+"Understand data" left on "Automatic" uses Tavotto Agent by default (see
+[Tavotto Agent](#tavotto-agent)). Except for Tavotto Agent (see
+[Tavotto Agent](#tavotto-agent) below), Tavotto never relays these
 requests through its own servers; the request goes from the user's machine to the
 AI the user chose, in one of two ways:
 
@@ -270,11 +274,16 @@ not kept at all. At most 50 notes are kept, and
 a note not used for 90 days is deleted. Settings → Figure assistants → *Remember what fixed it* lists
 every note, deletes one or all, and turns the feature off. The notes never leave the computer except
 as described above and in a diagnostics bundle you choose to send.
-Tavotto itself does not upload AI prompts, responses or diffs anywhere (see "Data
-Tavotto does not upload"). The AI service, or the command-line tool in the first
+Tavotto itself does not upload AI prompts, responses or diffs anywhere, except
+the relay of Tavotto Agent when you choose it or when it is used by default (see "Data
+Tavotto does not upload" and [Tavotto Agent](#tavotto-agent)). The AI service, or the command-line tool in the first
 case, has its own network, account and privacy behavior and is not a background
 upload performed by Tavotto. Users should review the policy of the selected service
 before using it with sensitive material.
+
+## Tavotto Agent
+
+**Tavotto Agent (paid edition, optional).** If you have the paid edition and pick "Tavotto Agent" in the "Connect an AI" dialog, your AI requests go to Tavotto's own relay (`ai.tavotto.cn`), which forwards them to DeepSeek's official API under Tavotto's account. What is sent is the same as for any other AI you connect (your instruction, and what the assistant reads from the project to do the job, including scripts, rendered previews and short data summaries). The relay does not store requests or replies. For billing it keeps, for 90 days: a one-way hash of your license, the kind of task, the model, token counts, cost, duration and the result code; how much of your AI allowance you have used, per day and in total, is kept with your license record for as long as the license exists. Like our other servers, the relay's web server keeps an access log for 30 days (time, IP address shortened to its first three parts, path, status code, size and duration; no request contents). Each task starts with a request signed by a key that stays on your computer, so the relay can check it comes from your activated device; the rest of that task uses a pass that expires when the task ends or after 30 minutes of inactivity. DeepSeek's own privacy terms apply to what it receives. If you have the paid edition, "Understand data" uses Tavotto Agent by default while its AI menu is set to "Automatic", ahead of any API key you added yourself, and this counts against your AI allowance. To keep your data off the relay, pick your own connection in that menu or choose "Don't analyze with AI". If you use your own API key or a subscription sign-in for a task, nothing from that task goes through Tavotto's relay.
 
 ## Optional anonymous usage statistics
 
@@ -699,14 +708,21 @@ sends nothing.
   that picture directly, without the link. When you stop sharing or the link
   expires, the pictures are deleted at once; an address someone already opened
   may keep working for up to about 10 minutes.
-* **Where it is stored.** A service operated by the Tavotto maintainers on
-  Tencent Cloud CloudBase (mainland China), reached at `review.tavotto.cn`. No
-  other host is contacted for this feature (with Pro, see *Pro daily limit* below).
+* **Where it is stored.** This depends on the language of the Tavotto interface
+  when you create the link. With the Chinese interface, the link is stored on a
+  service operated by the Tavotto maintainers on Tencent Cloud CloudBase (mainland
+  China), reached at `review.tavotto.cn`. With any other interface language, it is
+  stored on a service operated by the Tavotto maintainers on Cloudflare (Cloudflare,
+  Inc. is a US company; the data may be kept in data centres outside your country
+  or region), reached at `review.tavotto.com`. A link always stays on the service
+  where it was created: updates, comments and *Stop sharing* go to that service
+  even if you change the interface language later. No other host is contacted for
+  this feature (with Pro, see *Pro daily limit* below).
 * **How long it is kept.** 30 days after the last update. *Stop sharing* deletes
   the pictures, comments and verdicts at once; expired links are deleted the same
   way.
 * **Daily limit.** To count the free daily limit (1 new link per device per
-  day; updating an existing link is not limited) the app creates a random device key on first
+  day on each of the two services; updating an existing link is not limited) the app creates a random device key on first
   use and signs its requests with it. The key identifies this installation only,
   is not linked to usage statistics and is not used for anything else.
 * **Pro daily limit.** With Pro activated (and within its online-services period),

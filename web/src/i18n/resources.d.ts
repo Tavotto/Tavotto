@@ -504,19 +504,21 @@ export default interface Resources {
         "points": "按 {{drawn}} 个点绘制，每行一个点",
         "rowsBar": "按 {{drawn}} 行绘制，每行一根柱",
         "rowsErr": "按 {{drawn}} 行绘制，每行一个点",
+        "rowsMulti": "按 {{n}} 行绘制，每行 {{k}} 个点",
         "seriesApart": "{{k}} 个系列，各有 {{n}} 个数据点；有效数据覆盖位置不同",
         "seriesEach": "{{k}} 个系列，分别有 {{counts}} 个数据点",
         "seriesEqual": "{{k}} 个系列，各有 {{n}} 个数据点",
         "seriesRange": "{{k}} 个系列，各有 {{min}}–{{max}} 个数据点",
-        "skippedAll": "另有 {{count}} 行未计入",
+        "skippedAll_other": "另有 {{count}} 行未计入",
         "skippedBoth": "另有 {{missing}} 行因缺值、{{other}} 行因不是数值未计入",
-        "skippedMissing": "另有 {{count}} 行因缺值未计入",
-        "skippedOther": "另有 {{count}} 行因不是数值未计入",
+        "skippedMissing_other": "另有 {{count}} 行因缺值未计入",
+        "skippedOther_other": "另有 {{count}} 行因不是数值未计入",
         "then": "，",
         "xAlso": "横轴有 {{x}} 个不同取值",
         "xNotUsedId": "指定的横轴「{{column}}」未采用：编号列不能作为横轴。",
         "xNotUsedSingle": "指定的横轴「{{column}}」未采用：该列只有一个取值。",
-        "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值"
+        "xOnly": "按 {{drawn}} 个数值绘制，横轴有 {{x}} 个不同取值",
+        "yNotAdopted": "所选的几列无法画在同一张图里，已只画「{{columns}}」。"
       },
       "batch": {
         "done": "已完成",
@@ -599,9 +601,15 @@ export default interface Resources {
           "title": "排序柱图",
           "why": "每个类别一个值，从 0 起画，用柱的高低比较。"
         },
+        "ranking_dots": {
+          "title": "横向排序点图",
+          "why": "每个类别一个值，类别名在左、从高到低排好，看谁高谁低。",
+          "why_multi": "每个类别的几个值并排在同一行，按第一列从高到低排好，看谁高谁低。"
+        },
         "ranking_points": {
           "title": "排序点图",
-          "why": "每个类别一个值，从高到低排好，看谁高谁低。"
+          "why": "每个类别一个值，从高到低排好，看谁高谁低。",
+          "why_multi": "每个类别的几个值并排在同一列，按第一列从高到低排好，看谁高谁低。"
         },
         "scatter": {
           "title": "散点",
@@ -673,8 +681,10 @@ export default interface Resources {
         "group_levels_too_many_levels": "分组列「{{column}}」的取值多于 {{max}} 个，不适合按它分组。",
         "group_subset_chosen": "共 {{total}} 个，显示所选的 {{shown}} 个。",
         "group_subset_peak": "共 {{total}} 个，显示峰值最高的 {{shown}} 个。",
+        "group_subset_top": "共 {{total}} 个，显示数值最高的 {{shown}} 个。",
         "group_subset_unselected": "共 {{total}} 个，请选择要显示的取值。",
         "keepOne": "至少保留 1 个",
+        "keepTwo": "至少保留 2 个",
         "label": "显示",
         "listLabel": "选择要显示的取值",
         "max": "最多 {{max}} 个",
@@ -682,7 +692,8 @@ export default interface Resources {
         "peak": "峰值",
         "reset": "恢复默认",
         "selected": "已选 {{shown}} / 共 {{total}}",
-        "tooLong": "名称过长，无法选择"
+        "tooLong": "名称过长，无法选择",
+        "value": "数值"
       },
       "list": {
         "empty": "这个文件夹里没找到数据文件。",
@@ -690,7 +701,7 @@ export default interface Resources {
         "heading": "数据",
         "loadFailed": "没能看清这个文件夹里有什么。",
         "rows": "{{rows}} 行",
-        "sheets": "{{count}} 张工作表",
+        "sheets_other": "{{count}} 张工作表",
         "unread": "没读",
         "unreadable": "读不了",
         "unsure": "没认准",
@@ -702,11 +713,11 @@ export default interface Resources {
       },
       "option": {
         "extract": "只用里面的数字",
-        "skip": "不画这 {{count}} 行"
+        "skip_other": "不画这 {{count}} 行"
       },
       "panel": {
         "group": "分组",
-        "mixed": "{{count}} 格不是数字",
+        "mixed_other": "{{count}} 格不是数字",
         "noGroup": "不分组",
         "noX": "不要横轴",
         "note": "原文件不会改。",
@@ -821,13 +832,15 @@ export default interface Resources {
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
         "no_usable_table": "这个文件夹里没有能画的数据表。",
+        "rank_too_many_labels": "所选横轴的取值超过 {{max}} 个，一张图放不下，未能出图。",
         "register_failed": "没能把新图登记进项目，新建的文件已撤回。",
         "stem_taken": "这个图名刚被占用了，请再试一次。",
         "table_not_found": "找不到你选的那张表。",
         "target_exists": "同名脚本已经存在，没有覆盖它。",
         "too_few_points": "该表只有 {{n}} 个数据点，不足以绘图。",
         "value_column_mixed": "数值列里混着文字（比如「<0.1」），先整理一下再画。",
-        "x_not_categorical": "所选横轴的取值过多或形似编号，无法作为类别横轴，未能出图。"
+        "x_not_categorical": "所选横轴当不了类别横轴，未能出图。",
+        "x_serial_like": "所选横轴的取值形似编号，按数值排序会打乱编号的顺序，未能出图。"
       },
       "redraw": {
         "again": "换个画法",
@@ -963,6 +976,20 @@ export default interface Resources {
       },
       "viewDiff": "查看差异"
     },
+    "hosted": {
+      "daily": "今日额度已用尽，请明天再试",
+      "fallbackDailyKey": "今日额度已用尽，已经切换到您的 {{name}} Key",
+      "fallbackDailySub": "今日额度已用尽，已经切换到您的 {{name}} 订阅",
+      "fallbackQuotaKey": "额度已用尽，已经切换到您的 {{name}} Key",
+      "fallbackQuotaSub": "额度已用尽，已经切换到您的 {{name}} 订阅",
+      "notEntitled": "这台电脑上的 {{name}} 暂时用不了。",
+      "paused": "{{name}} 暂停服务，稍后恢复。",
+      "quota": "额度已用尽，请稍后再试",
+      "quotaOn": "额度已用尽，请 {{when}} 再试",
+      "unavailable": "{{name}} 暂时连不上，稍后再试。",
+      "useOwnKey": "改用我自己的 Key",
+      "whenDate": "{{date}}"
+    },
     "markdown": {
       "image": "[图片：{{alt}}]",
       "untitled": "未命名"
@@ -978,6 +1005,7 @@ export default interface Resources {
       "checkConnection": "检查连接",
       "checking": "检查中",
       "conn": {
+        "hosted": "{{name}} 暂时用不了",
         "no_model": "{{name}} 没有这个模型",
         "quota": "{{name}} 额度用完了",
         "unauthorized": "{{name}} 的密钥不对",
@@ -1173,6 +1201,7 @@ export default interface Resources {
         "attempt": "第几次",
         "changed": "文件有改动",
         "cost": "费用",
+        "costCharged": "网关实际结算的费用（人民币）",
         "costEstimated": "按定价表估算（{{version}}），不是账单",
         "errorCode": "错误码",
         "execution": "执行方式",
@@ -1299,7 +1328,8 @@ export default interface Resources {
           "steps": "步骤数",
           "tokens": "Token",
           "tokensIn": "输入 Token",
-          "tokensOut": "输出 Token"
+          "tokensOut": "输出 Token",
+          "usage": "用量"
         },
         "legend": {
           "failed": "失败",
@@ -1317,7 +1347,8 @@ export default interface Resources {
           "errors": "失败",
           "modelCalls": "模型调用",
           "tokens": "Token",
-          "toolCalls": "工具调用"
+          "toolCalls": "工具调用",
+          "usage": "用量"
         },
         "note": {
           "point": "只记录了时刻，没有时长",
@@ -1715,11 +1746,7 @@ export default interface Resources {
       "operationFailed": "无法完成：{{error}}",
       "outputFailed": "无法导出 {{format}}：{{reason}}",
       "partialSummary": "{{ok}} 个成功，{{failed}} 个失败",
-      "pdfAnnotationLayer": "将画布标注放入可开关的 PDF 图层",
       "pdfHint": "矢量",
-      "pdfPanelBookmarks": "为图面板添加 PDF 书签",
-      "pdfPanelLayers": "将每个图面板放入独立的 PDF 图层",
-      "pdfTextAttachment": "将画布文字标注作为 JSON 附件嵌入 PDF",
       "phase": {
         "cancelled": "已取消",
         "conflict": "等待你决定怎么处理同名文件",
@@ -3651,6 +3678,8 @@ export default interface Resources {
         "error": "连接异常",
         "failed": "没能连上，请检查 Key 后重试。",
         "getKey": "去 {{name}} 获取 ↗",
+        "hostedInUse": "使用中",
+        "hostedUse": "使用",
         "keyLabel": "API Key",
         "keyMissing": "请填写密钥",
         "keyPlaceholder": "粘贴 API Key",
@@ -3664,9 +3693,11 @@ export default interface Resources {
           "hintChatgpt": "用 ChatGPT 订阅登录",
           "hintClaude": "用 Claude 订阅登录",
           "hintCodingPlan": "用 Coding Plan 的 Key",
+          "hintHosted": "Pro 会员专享",
           "hintKey": "填写 {{name}} API Key",
           "hintKimiCode": "用 Kimi Code 会员的 Key",
           "hintLogin": "用 {{name}} 登录",
+          "hosted": "内置",
           "kimiCode": "Kimi Code 会员",
           "subscription": "订阅登录"
         },
@@ -3923,7 +3954,7 @@ export default interface Resources {
           "truncated": "体积超过上限，已按优先级截短：{{kinds}}。",
           "unknownOutcome": "无法确认报告是否已送达；如需删除，可在 GitHub Issues 里只附上报告编号"
         },
-        "summaryFailing": "{{count}} 项异常",
+        "summaryFailing_other": "{{count}} 项异常",
         "summaryLabel": "诊断摘要",
         "summaryOk": "运行环境检查通过",
         "summaryUnavailable": "未能检测",
@@ -4453,7 +4484,7 @@ export default interface Resources {
       "again": "重新核对",
       "back": "返回",
       "cancel": "取消",
-      "checklistTitle": "按 {{journal}} 核对 {{count}} 张图",
+      "checklistTitle_other": "按 {{journal}} 核对 {{count}} 张图",
       "close": "关闭",
       "column": {
         "double": "双栏",
@@ -4483,14 +4514,14 @@ export default interface Resources {
       },
       "fig": {
         "chooseColumn": "宽 {{w}} mm，选一档栏宽",
-        "layoutHint": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？",
+        "layoutHint_other": "宽 {{w}} mm，{{count}} 张图一起排到哪一档？",
         "layoutTo": "排到 {{value}} mm",
         "width": "宽 {{w}} mm，不用改",
         "widthChanged": "宽 {{from}} → {{to}} mm"
       },
       "figSep": "、",
       "figure": "图 {{n}}",
-      "figuresTitle": "{{count}} 张图",
+      "figuresTitle_other": "{{count}} 张图",
       "files": {
         "canvasName": "画布名",
         "format": "格式",
@@ -4534,7 +4565,7 @@ export default interface Resources {
         "footer": "这份报告只说明 {{product}} 量了什么、改了什么；以期刊最新的作者指南为准。",
         "kicker": "投稿核对报告",
         "measureOnSave": "保存时量",
-        "meta": "{{date}} · {{count}} 张图",
+        "meta_other": "{{date}} · {{count}} 张图",
         "needsConfirm": "需要你确认",
         "notExported": "没导出：{{reason}}",
         "notVerified": "没核到",
@@ -4587,7 +4618,7 @@ export default interface Resources {
         "running": "保存中",
         "someFailed_other": "{{count}} 张图没导出",
         "step": {
-          "export": "导出 {{count}} 个文件",
+          "export_other": "导出 {{count}} 个文件",
           "measure": "量一遍导出的文件",
           "report": "写核对报告"
         },
@@ -4613,7 +4644,7 @@ export default interface Resources {
       "stop": "停止",
       "title": "投稿核对",
       "titleDone": "按 {{journal}} 核对好了",
-      "titlePartial": "核对好了 {{count}} 张",
+      "titlePartial_other": "核对好了 {{count}} 张",
       "titlePending": "还差一步",
       "titleThin": "核对好了",
       "want": {
@@ -4862,6 +4893,7 @@ export default interface Resources {
       "ai_draft_too_large": "指令过长（超过 {{limit_kb}} KB），没有保存为草稿。",
       "ai_endpoint_incompatible": "“{{endpoint}}”用的接口协议，Codex 已不再支持。到设置里改由 Claude Code 接入，或把地址换成支持 Responses 协议的。",
       "ai_endpoint_needs_login": "“{{endpoint}}”的账号登录已失效。到设置里重新登录。",
+      "ai_hosted_unavailable": "内置 AI 暂时用不了，可以改用自己的 Key。",
       "ai_panel_file_missing": "这张图的文件找不到了，可能被移动、改名或删掉了。",
       "ai_pending_limit": "这张图还有 {{count}} 条已发出的指令没确认，先等它们有结果（或点「查询结果」），再发新的。",
       "ai_pending_unresolved": "这份脚本还有已发出的指令没确认，先看它的结果再发新的。",
@@ -7373,9 +7405,9 @@ export default interface Resources {
       "strokeColor": "描边",
       "strokeOpacity": "描边不透明度"
     },
-    "summaryMarks": "{{count}} 标注",
-    "summaryPanels": "{{count}} 张图",
-    "summaryTexts": "{{count}} 文字",
+    "summaryMarks_other": "{{count}} 标注",
+    "summaryPanels_other": "{{count}} 张图",
+    "summaryTexts_other": "{{count}} 文字",
     "sync": {
       "back": "返回",
       "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
@@ -7604,7 +7636,7 @@ export default interface Resources {
       "restored": "已恢复此版本并重写原图。备份在 {{dir}}。",
       "rewriting": "正在重写…",
       "trigger": "写回记录",
-      "versionDescription": "{{count}} 项修改 · {{ts}}",
+      "versionDescription_other": "{{count}} 项修改 · {{ts}}",
       "warnBody": "将用此版本的修改重写原图文件。备份自动存到 {{dir}}。",
       "warnForward": "这次恢复会追加为新记录，随时可以再恢复回去。"
     },
@@ -8011,7 +8043,7 @@ export default interface Resources {
       "placedMany_other": "已放进 {{count}} 张图",
       "placedOne": "已放进画布：「{{name}}」",
       "running": "正在运行「{{name}}」，出图后放进这张画布",
-      "runningFirst": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
+      "runningFirst_other": "正在运行「{{name}}」，其余 {{count}} 个脚本这次没有运行",
       "unsupportedImage": "「{{name}}」这种格式的图还放不进画布，能放的有 PNG、JPG、TIFF、PDF、SVG。",
       "unsupportedType": "「{{name}}」放不进画布，能放进来的有图片、脚本和项目包。"
     },
@@ -8069,7 +8101,7 @@ export default interface Resources {
       "categorical": "类别轴",
       "categoriesCol": "类别数据列",
       "colorbarNode": "色条区域节点",
-      "columnsFound": "已读入 {{count}} 行 · {{columns}}",
+      "columnsFound_other": "已读入 {{count}} 行 · {{columns}}",
       "computed": "重算预览",
       "confirm": "应用到图上",
       "confirmFailed": "这次没有写图表：{{error}}",
@@ -8224,7 +8256,7 @@ export default interface Resources {
       "title": "界面出错了"
     },
     "dataDrawer": {
-      "count": "{{count}} 个数据文件"
+      "count_other": "{{count}} 个数据文件"
     },
     "docBanner": {
       "checkUpdate": "检查更新",
@@ -9619,7 +9651,7 @@ export default interface Resources {
     },
     "scan": {
       "deps": {
-        "declared": "依赖声明：{{files}}（{{count}} 条），尚未检查是否已安装。"
+        "declared_other": "依赖声明：{{files}}（{{count}} 条），尚未检查是否已安装。"
       },
       "issue": {
         "asset_limit": "图很多，只数了一部分。",
@@ -9847,7 +9879,7 @@ export default interface Resources {
       "overridesCleared": "已清空这张图的图内修改",
       "packageDrift_other": "已打开项目包。{{count}} 个素材与打包时不一致，请核对。",
       "packageFailed": "无法打包。{{error}}",
-      "packageIncomplete": "项目包有 {{count}} 份图表来源缺失或损坏，请补齐后重试。",
+      "packageIncomplete_other": "项目包有 {{count}} 份图表来源缺失或损坏，请补齐后重试。",
       "packageOpenFailed": "无法打开项目包。{{error}}",
       "packageOpened": "已打开项目包（{{createdAt}}），素材全部就位",
       "packageTooNew": "这个项目包来自更新的 {{product}}，本版本无法打开。",

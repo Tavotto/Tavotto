@@ -143,6 +143,8 @@ from .engine import (
     foreignsource as engine_foreignsource,
     handoff as engine_handoff,
     handoffreceipt as engine_handoffreceipt,
+    hosted_ai as engine_hosted_ai,
+    hosted_gateway as engine_hosted_gateway,  # noqa: F401 — import 即登记联网实现（`hosted_ai.register`）；`ai_*` 一族不许 import 它，免得与诊断 / 遥测的旧环连成大环
     inputbroker as engine_inputbroker,
     inputcopy as engine_inputcopy,
     inputremap as engine_inputremap,
@@ -9852,6 +9854,10 @@ def _license_result(fn, *args, **kwargs):
         return _license_json(fn(*args, **kwargs))
     except engine_license.LicenseError as exc:
         return _license_error(exc)
+    finally:
+        if fn in (engine_license.activate, engine_license.refresh, engine_license.release):
+            # 授权变了（激活 / 刷新 / 解绑，成败都算：刷新可能把令牌标成失效），「Tavotto Agent」这条连接该出现 / 消失：别让能力表的缓存留着旧结论
+            engine_ai.invalidate_capabilities()
 
 
 @app.get("/api/license/status")
@@ -9906,7 +9912,7 @@ def api_license_checkout():
 # --------------------- 外部审阅（ADR 0187）---------------------
 # 全部在会话认证之内（ADR 0008，全局 before_request guard，没有旁路）。逻辑在 `engine/reviewshare.py`（出站 / 轮询）与
 # `engine/reviewinbox.py`（本机分享记录）；这里只做 HTTP 形状与出图回调。**只有 `POST /api/review/{share,update,revoke,refresh}`、
-# 回复 / 标记已处理与 `GET /api/review/quota` 会引出远程请求**（后台轮询另在 `engine_reviewshare.start_poller`，没有未到期的分享就
+# 回复 / 标记已处理与 `GET /api/review/quota` 会引出远程请求（`POST /api/review/line` 只写本机一个小文件）**（后台轮询另在 `engine_reviewshare.start_poller`，没有未到期的分享就
 # 一次网络都不发）；状态 / 详情对象里没有管理令牌。`TAVOTTO_NO_REVIEW_SHARE=1` 或端点不合规：能力说明回 `{"enabled": false}`，
 # 其余一律 404。出图描述 `render` 由前端带来（图：`{"original": <original 段>}`；排版：`{"canvas": {page_w_mm, page_h_mm, objects}}`，
 # 与 `POST /api/export` 的同名段一致）——排版文档是前端 schema，引擎无法自己反推。
@@ -10073,7 +10079,23 @@ def api_review_capability():
 
 @app.get("/api/review/quota")
 def api_review_quota():
-    return _review_json(engine_reviewshare.quota(request.args.get("share_id", "")))
+    # 额度按线路各自计数（ADR 0233 §三）：`line` 由前端按界面语言带来；带了 `share_id` 且本机有这份记录时按记录所在的线路
+    line = request.args.get("line")
+    if line is not None and line not in engine_reviewshare.LINES:
+        return _review_error(engine_reviewshare.ReviewError("line_invalid", 422))
+    return _review_json(engine_reviewshare.quota(request.args.get("share_id", ""), line))
+
+
+@app.post("/api/review/line")
+def api_review_line():
+    """前端启动 / 切换界面语言时报一次当前线路（ADR 0233 §一）：Agent / MCP 发起的新链接没有界面，用它。不联网。"""
+    if not engine_reviewshare.enabled():
+        return _review_off()
+    try:
+        line = engine_reviewshare.remember_line(_review_body().get("line"))
+    except engine_reviewshare.ReviewError as exc:
+        return _review_error(exc)
+    return _review_json({"ok": True, "line": line})
 
 
 @app.get("/api/review/for")
@@ -10179,7 +10201,10 @@ def api_review_refresh():
     sid = _review_body().get("share_id")
     info = engine_reviewshare.poll_once(force=True, share_id=sid if isinstance(sid, str) else None)
     return _review_json(
-        {"ok": bool(info.get("ok")), "unread": engine_reviewinbox.unread_summary()["total"]}
+        {
+            "ok": bool(info.get("ok")),
+            "unread": engine_reviewinbox.unread_summary(_review_project())["total"],
+        }
     )
 
 
@@ -10197,7 +10222,9 @@ def api_review_resolve(share_id: str, cid: str):
 def api_review_read(share_id: str):
     if not engine_reviewinbox.mark_read(share_id):
         return _review_error(engine_reviewshare.ReviewError("not_found", 404))
-    return _review_json({"ok": True, "unread": engine_reviewinbox.unread_summary()["total"]})
+    return _review_json(
+        {"ok": True, "unread": engine_reviewinbox.unread_summary(_review_project())["total"]}
+    )
 
 
 @app.get("/api/review/shares/<share_id>/versions/<int:v>/snapshot.png")
@@ -10214,7 +10241,7 @@ def api_review_snapshot(share_id: str, v: int):
 def api_review_unread():
     if not engine_reviewshare.enabled():
         return _review_json({"total": 0, "latest": None})
-    return _review_json(engine_reviewinbox.unread_summary())
+    return _review_json(engine_reviewinbox.unread_summary(_review_project()))
 
 
 @app.get("/api/project")
@@ -18760,7 +18787,8 @@ def api_ai_fix():
         abort(400)
     conn = engine_fixsession.connection()
     cli_agent = engine_fixsession.cli_agent() if conn is None else None
-    if conn is None and cli_agent is None:
+    hosted_on = engine_hosted_ai.available()
+    if conn is None and cli_agent is None and not hosted_on:
         return jsonify({"ok": False, "reason": "ai_fix_unavailable"})
     ctx = current_ctx()
     try:
@@ -18779,6 +18807,35 @@ def api_ai_fix():
         return _fix_error(engine_fixsession.FixError("fix_script_outside_project", 400))
     script_path = Path(cand) if os.path.isfile(cand) else None
     fix_box = {"sess": sess}
+    # 「Tavotto Agent」（内置 AI，ADR 0200）可用时**排第一**（维护者 2026-11-21），在自己的 Key、CLI 之前。开任务（联网一次）放在所有本地校验
+    # **之后**，畸形请求不会白开一个任务。开不成：有下一个可用的连接就静默退到它（只有因额度退的才在响应里带 `hosted_fallback`，前端说一句）；
+    # 一个退路都没有 = 一个安静的结果（前端给「改用我自己的 key」/「X 号再试」），不是错误
+    lease = None
+    fix_limits = None
+    fallback_info = None
+    if hosted_on:
+        lease = engine_hosted_ai.lease("fix")
+        if lease.ok:
+            conn, cli_agent = lease.conn(), None
+            fix_limits = engine_fixsession.hosted_limits(lease)
+        else:
+            err, lease = lease.error, None
+            if conn is None and cli_agent is None:
+                return jsonify(
+                    {"ok": False, "reason": "ai_hosted_unavailable", "hosted": err.public()}
+                )
+            if err.code in ("quota_exhausted", "daily_limit"):
+                # 前端要说「已经切换到您的 <名称> Key / 订阅」：名称取连接弹窗列表里那条连接的显示名（连接视图是唯一出处），种类 = key / subscription
+                shown = engine_ai_connections.display_of(
+                    conn["provider_id"] if conn is not None else None,
+                    cli_agent,
+                    # 现算连接视图（只读配置，不重新探测 CLI）：能力表缓存里可能还没有刚保存的连接
+                    engine_ai_connections.connections(
+                        {a["id"]: a for a in engine_ai.capabilities().get("agents", [])}
+                    ),
+                )
+                if shown is not None:
+                    fallback_info = {**err.public(), **shown}
     if conn is not None:
         model, redactor = engine_fixsession.build_model(conn)
         cli = None
@@ -18807,17 +18864,31 @@ def api_ai_fix():
             audit=engine_fixsession.AuditLog(),
             script_path=script_path,
             locale=body.get("locale"),
+            limits=fix_limits,
+            on_finish=lease.close if lease is not None else None,
             ctx_kwargs={
                 **_fix_session_env(sess),
                 **_fix_application_verification(ctx, fix_box, desktop=_desktop_initiated()),
                 "on_input_remap_changed": _fix_remap_notifier(ctx),
             },
         )
-    except engine_fixsession.FixError as exc:
-        if exc.code == "fix_busy":
-            return jsonify({"ok": False, "reason": "ai_fix_busy"})
-        return _fix_error(exc)
-    return jsonify({"ok": True, "fix_id": fx.id})
+    except BaseException as exc:
+        if lease is not None:
+            lease.close()  # 会话没起来（忙 / 起不来）：任务不能留着
+        if isinstance(exc, engine_fixsession.FixError):
+            if exc.code == "fix_busy":
+                return jsonify({"ok": False, "reason": "ai_fix_busy"})
+            return _fix_error(exc)
+        raise
+    if lease is not None and fx.on_finish != lease.close:
+        lease.close()  # 没挂上这次的任务（同一个准备会话上已有进行中的修复，start 回了现成的；或已收尾）：关掉，幂等
+    return jsonify(
+        {
+            "ok": True,
+            "fix_id": fx.id,
+            **({"hosted_fallback": fallback_info} if fallback_info else {}),
+        }
+    )
 
 
 #: R 修复会话的报告里认的失败码（ADR 0221 修订 §十二-1）→ 允许带的参数：只有 R 环境类的失败（与界面的「让 AI 修复」同一批，

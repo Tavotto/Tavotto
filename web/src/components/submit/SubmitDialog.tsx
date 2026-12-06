@@ -246,7 +246,7 @@ function FigureRow({ c, n }: { c: SubmitCanvas; n: number }) {
             <span className="shrink-0 text-sm font-medium text-ink">{st('figure', { n })}</span>
             <span className="min-w-0 truncate text-xs text-ink-3">{c.name}</span>
           </div>
-          <span className="truncate text-xs tabular-nums text-ink-3">{line}</span>
+          <span className="truncate text-xs tabular-nums text-ink-3" title={line}>{line}</span>
         </div>
         {!c.skipped && !choices.length && !layouts.length && (
           <CircleCheck size={ICON_SIZE.sm} className="shrink-0 text-ink-2" aria-label={st('state.ok')} />

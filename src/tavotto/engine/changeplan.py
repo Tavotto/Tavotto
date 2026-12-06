@@ -2808,7 +2808,8 @@ def _default_precheck(conn_id: str | None = None) -> tuple[bool, str]:
                     if agent is not None and agent.supports_structured()
                     else (False, "unsupported_connection")
                 )
-            rec = ai_providers.get(conn_id)
+            # `lookup`：与 `ai_structured.resolve_connection` 同一读取口径，虚拟连接（Tavotto Agent / ChatGPT 登录）也认；用 `get` 会把它们误判成没有连接
+            rec = ai_providers.lookup(conn_id)
             if rec is None:
                 return False, "no_connection"
             return (
@@ -2905,6 +2906,7 @@ def _structured(
                 timeout_s=ai_structured.CLI_TIMEOUT_S if cli else MODEL_TIMEOUT_S,
             ),
             conn=conn,
+            kind="figure_edit",  # 内置 AI 的任务类型：按图改（上限与改图助手同档），不是 data_roles 那档（输出上限 2,000 会截断方案）
             **({"effort": sel["effort"]} if sel.get("effort") and not cli else {}),
             **({"images": imgs} if imgs else {}),
         )

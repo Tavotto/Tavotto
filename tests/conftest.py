@@ -84,6 +84,10 @@ os.environ["TAVOTTO_NO_REVIEW_SHARE"] = "1"
 # 它的用例（tests/test_license*.py）自己摘掉开关并打桩 `diagsend._send`，生产主机由下面的会话级探针兜底。
 os.environ["TAVOTTO_NO_LICENSE"] = "1"
 
+# 「内置 AI / Tavotto Agent」（ADR 0200）同理：内置端点是生产主机 ai.tavotto.cn（且 `PRODUCTION_LIVE = False`），测试进程里硬关；
+# 它的用例（tests/test_hosted_ai*.py）自己摘掉开关并指向回环假网关，生产主机由下面的会话级探针兜底。
+os.environ["TAVOTTO_NO_HOSTED_AI"] = "1"
+
 # macOS：出图子进程共用一份 `system_profiler SPFontsDataType` 输出。每个用例给子进程的新
 # `MPLCONFIGDIR` 都会让 matplotlib 重建字体缓存，而重建的开销几乎全在这一条命令上（单次约 12 s
 # CPU）；同样必须在 collection 之前就位，模块级 spawn 的子进程也要继承到。原理与边界见模块文档。
@@ -118,16 +122,20 @@ _DIAG_LEAKS: list[str] = []
 def _refuse_telemetry_open(self, fullurl, *args, **kwargs):
     from tavotto.engine.contactsend import CONTACT_HOSTS  # 地址唯一出处；调用时才 import
     from tavotto.engine.diagsend import PRODUCTION_ENDPOINT  # 地址唯一出处；调用时才 import
+    from tavotto.engine.hosted_ai import HOSTED_HOSTS  # 地址唯一出处；调用时才 import
     from tavotto.engine.license import LICENSE_HOSTS  # 地址唯一出处；调用时才 import
-    from tavotto.engine.reviewshare import REVIEW_HOSTS  # 地址唯一出处；调用时才 import
+    from tavotto.engine.reviewshare import (
+        REVIEW_LINE_HOSTS,
+    )  # 地址唯一出处（cn + 海外两条线路）；调用时才 import
     from tavotto.engine.telemetry import DEFAULT_ENDPOINT  # 地址唯一出处；调用时才 import
 
     target = fullurl.full_url if isinstance(fullurl, urllib.request.Request) else str(fullurl)
     if urllib.parse.urlsplit(target).hostname in {
         urllib.parse.urlsplit(PRODUCTION_ENDPOINT).hostname,
         *CONTACT_HOSTS,
-        *REVIEW_HOSTS,
+        *(h for hosts in REVIEW_LINE_HOSTS.values() for h in hosts),
         *LICENSE_HOSTS,
+        *HOSTED_HOSTS,
     }:
         current = os.environ.get("PYTEST_CURRENT_TEST", "（不在任何用例里）")
         _DIAG_LEAKS.append(f"{threading.current_thread().name} | {current} | {target}")

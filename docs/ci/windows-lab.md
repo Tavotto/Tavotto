@@ -107,6 +107,7 @@ python3 scripts/winlab/winlab.py test desktop-window --package <包>    # 交互
 python3 scripts/winlab/winlab.py test env-matrix --package <包>        # 内置 / CPython 3.13 / uv 3.10·3.12·3.14 / conda -p·-n / 中文空格路径
 python3 scripts/winlab/winlab.py test corpus --mode smoke|all         # CompatBench 语料（smoke 与 CI 同口径）
 python3 scripts/winlab/winlab.py test page-shot --mode glance-fonts   # 无头 Edge 截登记页（tests/winlab_pages/），再用 shot --name page.png 取回
+python3 scripts/winlab/winlab.py test app-shot --mode all              # 真实引擎 + 前端截登记的界面（data-page / data-ranking-dots / data-ai-menu / feedback-dialog），逐张 shot 取回
 python3 scripts/winlab/winlab.py status | reports [--id RUN] | clean --keep 20 | stop
 ```
 
@@ -278,6 +279,17 @@ python3 scripts/winlab/winlab.py reports --id <run_id>
 - 单次 A 运行最长 900 s，环境题还要联网装 matplotlib（清华镜像，直连）；全题库 A 总时限 4 小时，费用按次计，先小范围（`--tests`）试。
 - 题库条目可带 `platforms`（见该 README），当前平台不支持的题自动跳过。
 
+### 内置 AI 真跑（hosted-smoke）
+
+临时正式 Pro 授权上的一次性真跑（规则见 `docs/rules/ci/windows-lab.md`「内置 AI 真跑」）。**run 阶段花真钱，维护者通知后才跑**：
+
+```sh
+python3 scripts/winlab/winlab.py test hosted-smoke --mode keygen --ref <本人分支>   # 回 device_pub 与 sha256，交维护者登记
+python3 scripts/winlab/winlab.py test hosted-smoke --mode run    --ref <含 hosted_ai 的提交>   # 1 个任务、≤ 2 个请求
+```
+
+新增任务要先 `winlab admin deploy-agent` 把新的 `agent.py` 装到 Lab（执行器测试账户只读，用户在场时由管理员动作完成）。
+
 ### 应用内托管安装 Codex（managed-cli）
 
 按 `managed_cli_lock.json` 从指定来源真下载、校验、解包、`--version`，不登录、不调模型（#1739）。调的是仓库里的
@@ -291,6 +303,25 @@ python3 scripts/winlab/winlab.py test managed-cli --mode mirror --ref HEAD   # �
 ```
 
 升托管锁（`docs/RELEASING.md`「发一个新版本」第 2 步）的 PR 入队前跑一次 `--mode all`。
+
+### 应用截图（app-shot）
+
+要看「某个界面在 Windows 上长什么样」（数据页、反馈窗口、AI 菜单……）而不想上桌面壳时用：Lab 上从指定提交起**真实引擎**（Lab venv 源码态）+ **真实前端**，用 Lab 自带的 Edge 无头打开，
+走到登记的场景并各截一张（浅、深各一）。规则全文见 `docs/rules/ci/windows-lab.md`「任务闭集与结果」的 `app-shot` 条。
+
+```sh
+python3 scripts/winlab/winlab.py test app-shot --mode all --ref HEAD            # 四个场景依次跑，约 10–20 分钟（第一次含 pnpm 装依赖与前端构建）
+python3 scripts/winlab/winlab.py test app-shot --mode data-page --ref HEAD      # 只跑一个：data-page / data-ranking-dots / data-ai-menu / feedback-dialog
+python3 scripts/winlab/winlab.py shot --id <run_id> --name data-page-light.png --out /tmp/data-page-light.png   # 一次取一张；名字见报告的 shots
+```
+
+- 图名是 `<场景>-<浅|深>.png`（`light` / `dark`）；`data-ranking-dots` 另有 `data-ranking-dots-display-<主题>.png`（展开右栏「显示」多选）。证据都在 `evidence\app-shot\`，
+  引擎日志 `<场景>-engine.log`、驱动输出 `app-shot-driver.stdout.log` 同目录。
+- 场景数据是 `tests/winlab_app/` 下手写的合成表；场景与步骤在 `tests/winlab_app/app_shot.py`，随提交走。**改场景不用重新部署**，但**第一次启用（和以后改 `agent.py`）要先 `admin deploy-agent`**（用户在场时由用户安排）。
+- `data-ranking-dots` 依赖横向排序点图（`ranking_dots`）：被验的提交里没有它就报 `unavailable` 并写明缺什么，整次结论是 `skipped`，不是失败。
+- 不连接任何 AI：`data-ai-menu` 靠一次性配置里的假 Key 连接让菜单出现，只开抽屉与菜单、不打开数据文件；`feedback-dialog` 不点「发送」。两处都核实了「零连接打到那个没人应答的回环端口」。
+- 前端缺就现构建（`pnpm install --frozen-lockfile` + `vite build`，pnpm 仓库缓存在 `cache\pnpm-store`）；下次 `prepare` 的 `git clean` 会清掉 `web/dist` 与 `node_modules`，所以每次换提交后的第一次要重新构建。
+- 本机预演：`python tests/winlab_app/app_shot.py --scenario all --repo . --browser <Chrome / Edge 路径> --out <目录> --work <目录>`（要先 `pnpm exec vite build`、有批准字体）。
 
 ### 渲染测量（render-bench，只读）
 

@@ -32,6 +32,9 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setenv("no_proxy", "127.0.0.1,localhost")
     for name in (reviewshare.ENV_HARD_OFF, reviewshare.ENV_ENDPOINT, diagsend.ENV_DEV_LOOPBACK):
         monkeypatch.delenv(name, raising=False)
+    # 用例默认只有 cn 一个模拟端：生产里海外线路已开（GLOBAL_LIVE=True），这里关掉；要测海外线路就设 ENV_ENDPOINT_GLOBAL 指向第二个模拟端
+    monkeypatch.setattr(reviewshare, "GLOBAL_LIVE", False)
+    monkeypatch.delenv(reviewshare.ENV_ENDPOINT_GLOBAL, raising=False)
     monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
     m.app.config["TESTING"] = True
     m.reset_projects()
@@ -82,6 +85,7 @@ def test_the_routes_exist_in_the_url_map_so_the_default_deny_sweep_sees_them():
     for want in (
         ("/api/review/capability", ("GET",)),
         ("/api/review/quota", ("GET",)),
+        ("/api/review/line", ("POST",)),
         ("/api/review/for", ("GET",)),
         ("/api/review/share", ("POST",)),
         ("/api/review/update", ("POST",)),
@@ -108,6 +112,7 @@ def test_disabled_feature_only_answers_the_capability_probe(client, monkeypatch)
     assert client.get("/api/review/unread").get_json() == {"total": 0, "latest": None}
     assert client.get("/api/review/quota").get_json() == {"new_left": None, "update_left": None}
     assert client.get("/api/review/status").status_code == 404
+    assert client.post("/api/review/line", json={"line": "global"}).status_code == 404
     assert _share(client).status_code == 404
     assert client.post("/api/review/revoke", json={"share_id": "rs_" + "a" * 16}).status_code == 404
     assert client.post("/api/review/refresh", json={}).status_code == 404
@@ -389,3 +394,46 @@ def test_single_figure_elements_come_from_the_live_session_manifest(tmp_path, mo
     finally:
         m.reset_projects()
         pool.shutdown_all(figures_dir=str(figs), wait=True)
+
+
+def test_unread_counts_only_shares_from_the_requesting_project(client, on, monkeypatch):
+    """顶栏「留了 N 条意见」胶囊按项目算：在一个项目里分享的图收到意见，另一个项目里不提醒
+    （2026-12-05 维护者反馈：别的项目的「林老师留了 3 条意见」出现在新开的项目里）。"""
+    assert _share(client).status_code == 200
+    sid = _wait(client, {"done", "failed"})["share"]["share_id"]
+    on.reviewer_comment(sid, "c1", "这条线为什么断了")
+    assert client.post("/api/review/refresh", json={"share_id": sid}).get_json()["unread"] == 1
+    assert client.get("/api/review/unread").get_json()["total"] == 1
+    monkeypatch.setattr(m, "_review_project", lambda: "another-project")
+    assert client.get("/api/review/unread").get_json() == {"total": 0, "latest": None}
+    assert client.post("/api/review/refresh", json={"share_id": sid}).get_json()["unread"] == 0
+
+
+def test_line_endpoint_remembers_a_valid_line_and_rejects_the_rest(client, on):
+    assert client.post("/api/review/line", json={"line": "global"}).get_json() == {
+        "ok": True,
+        "line": "global",
+    }
+    assert reviewshare.remembered_line() == "global"
+    for bad in ({"line": "eu"}, {"line": None}, {}, {"line": ["cn"]}):
+        r = client.post("/api/review/line", json=bad)
+        assert (r.status_code, r.get_json()["code"]) == (422, "review_line_invalid")
+    assert reviewshare.remembered_line() == "global"  # 坏请求不改记住的值
+    assert on.calls == []  # 只写本机，不联网
+
+
+def test_line_is_validated_on_quota_and_share_and_global_follows_the_switch(
+    client, on, monkeypatch
+):
+    r = client.get("/api/review/quota?line=eu")
+    assert (r.status_code, r.get_json()["code"]) == (422, "review_line_invalid")
+    r = _share(client, line="eu")
+    assert (r.status_code, r.get_json()["code"]) == (422, "review_line_invalid")
+    # 开关关着：line=global 按 cn 执行（只有一个模拟端，它就是 cn）
+    assert client.get("/api/review/quota?line=global").get_json()["new_left"] == 1
+    assert _share(client, line="global").status_code == 200
+    st = _wait(client, {"done", "failed"})
+    assert st["stage"] == "done"
+    rec = reviewinbox.get(st["share"]["share_id"])
+    assert rec is not None and rec["line"] == "cn"
+    assert "line" not in st["share"]  # 界面不显示线路 / 主机

@@ -1090,9 +1090,9 @@
       "evenodd": "奇偶"
     }
   },
-  "summaryMarks": "{{count}} 标注",
-  "summaryPanels": "{{count}} 张图",
-  "summaryTexts": "{{count}} 文字",
+  "summaryMarks_other": "{{count}} 标注",
+  "summaryPanels_other": "{{count}} 张图",
+  "summaryTexts_other": "{{count}} 文字",
   "sync": {
     "back": "返回",
     "clampedNote_other": "{{count}} 项位置已按目标版面折算，可能需微调",
@@ -1321,7 +1321,7 @@
     "restored": "已恢复此版本并重写原图。备份在 {{dir}}。",
     "rewriting": "正在重写…",
     "trigger": "写回记录",
-    "versionDescription": "{{count}} 项修改 · {{ts}}",
+    "versionDescription_other": "{{count}} 项修改 · {{ts}}",
     "warnBody": "将用此版本的修改重写原图文件。备份自动存到 {{dir}}。",
     "warnForward": "这次恢复会追加为新记录，随时可以再恢复回去。"
   },

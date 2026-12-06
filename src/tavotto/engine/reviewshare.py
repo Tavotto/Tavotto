@@ -7,7 +7,7 @@
   画面比例坐标）与标题 / 给审阅者的话。脚本、数据、项目文件、路径、本机信息一律不传。**出图与元素表由 `app.py` 注册的渲染回调
   给**（`set_renderer`；插件的 MCP 进程改由 `start_share` / `start_update` 的 `renderer=` 随这一次分享传入，ADR 0205）：父进程这里不碰 `manifest` / `figsession`（子进程模块）。
 * **逐次授权**：上传只由 `start_share` / `start_update`（一次点击）引出；失败、取消后不自己重试。**没有记录时轮询一次网络都不发。**
-* **目的地由代码钉死**：`REVIEW_HOSTS = {review.tavotto.cn}`；`TAVOTTO_REVIEW_ENDPOINT` 设了就必须合规（或回环开发模式
+* **目的地由代码钉死**（两条线路各钉各的主机，不取并集，ADR 0233）：cn = `REVIEW_HOSTS = {review.tavotto.cn}`，global = `review.tavotto.com`（`GLOBAL_LIVE` 关着时 `line=global` 的新请求按 cn 执行）；`TAVOTTO_REVIEW_ENDPOINT` 设了就必须合规（或回环开发模式
   `TAVOTTO_DIAG_DEV_LOOPBACK=1`），不合规整个功能关闭、**不回退内置端点**；`TAVOTTO_NO_REVIEW_SHARE=1` 整个功能不出现、不联网。
   出站只经 `diagsend._send`（平台证书、不跟随重定向、响应体封顶）；直传存储地址另有白名单（`UPLOAD_HOST_PATTERNS` + 回环同源）。
 * **设备签名**：每台设备一把 Ed25519 密钥（PyNaCl，延后 import；私钥 32 字节 0600 存 `data_dir()/review/device.key`），
@@ -50,12 +50,26 @@ LOG = logging.getLogger("tavotto.reviewshare")
 # ---------------------------------------------------------------------------
 ENV_HARD_OFF = "TAVOTTO_NO_REVIEW_SHARE"
 ENV_ENDPOINT = "TAVOTTO_REVIEW_ENDPOINT"
+#: 海外线路（ADR 0233）的开发 / 验收端点：规则同 `TAVOTTO_REVIEW_ENDPOINT`，设了就视为该线路开着
+ENV_ENDPOINT_GLOBAL = "TAVOTTO_REVIEW_ENDPOINT_GLOBAL"
+LINES = reviewinbox.LINES
+DEFAULT_LINE = reviewinbox.DEFAULT_LINE
+_LINE_ENVS = {"cn": ENV_ENDPOINT, "global": ENV_ENDPOINT_GLOBAL}
+#: cn 线路的主机（历史名；只代表 cn）
 REVIEW_HOSTS: frozenset[str] = frozenset({"review.tavotto.cn"})
+GLOBAL_REVIEW_HOSTS: frozenset[str] = frozenset({"review.tavotto.com"})
+#: 主机**按线路钉死，不取并集**（ADR 0233 §二）：服务端给的 review_url / 上传地址只认本线路的主机
+REVIEW_LINE_HOSTS: dict[str, frozenset[str]] = {"cn": REVIEW_HOSTS, "global": GLOBAL_REVIEW_HOSTS}
 PRODUCTION_ENDPOINT = "https://review.tavotto.cn"
+PRODUCTION_ENDPOINTS = {"cn": PRODUCTION_ENDPOINT, "global": "https://review.tavotto.com"}
 #: 线上服务是否已部署并验通（ADR 0187 §六）。False 时只有显式设了 `TAVOTTO_REVIEW_ENDPOINT`
 #: （开发 / 验收）才可用，正式安装里「分享审阅」入口不出现、零网络。
 #: 2026-11-16 review.tavotto.cn 部署并端到端验通（建链接、更新、审阅页、额度计数），维护者同意随 0.21.3 打开。
 PRODUCTION_LIVE = True
+#: 海外线路（Cloudflare，`review.tavotto.com`）是否已部署并验通（ADR 0233 §一）。False 时 `line=global` 的**新**请求按 cn 执行
+#: （这是开关关着的定义，不是失败回退）；验通后单独一个 PR 改 True。设了 `TAVOTTO_REVIEW_ENDPOINT_GLOBAL` 视为开着。
+#: 2026-12-05 review.tavotto.com 部署并经真引擎端到端验通（建链接、上传、审阅读图、意见、作者拉取、额度、更新、停止后图片立即 404），维护者同意打开（ADR 0233）。
+GLOBAL_LIVE = True
 
 #: 直传存储地址的主机白名单（COS 桶域名 + CloudBase 存储域名）；回环开发模式另允许与端点同源。
 UPLOAD_HOST_SUFFIXES: tuple[str, ...] = (".myqcloud.com", ".tcb.qcloud.la", ".tcloudbaseapp.com")
@@ -193,26 +207,86 @@ def _loopback_url(parts: urllib.parse.SplitResult) -> bool:
     )
 
 
-def resolve_target() -> diagsend.Target | None:
-    """此刻允许连的端点；None = 功能关闭（入口不出现、不联网）。设了 `TAVOTTO_REVIEW_ENDPOINT` 但不合规也是 None，不回退。"""
-    if _flag(ENV_HARD_OFF):
+def resolve_target(line: str = DEFAULT_LINE) -> diagsend.Target | None:
+    """**这条线路**此刻允许连的端点；None = 这条线路关闭（入口不出现、不联网）。设了该线路的端点环境变量但不合规也是 None，不回退。
+    线路只在这里钉主机；「新请求要不要把 global 按 cn 执行」另见 `effective_line`，这里不做任何线路间替换。"""
+    if _flag(ENV_HARD_OFF) or line not in LINES:
         return None
-    raw = os.environ.get(ENV_ENDPOINT)
+    hosts = REVIEW_LINE_HOSTS[line]
+    raw = os.environ.get(_LINE_ENVS[line])
     if raw is not None and raw.strip():
         dev = _flag(diagsend.ENV_DEV_LOOPBACK)
-        got = diagsend.parse_endpoint(raw, dev_loopback=dev, hosts=REVIEW_HOSTS)
+        got = diagsend.parse_endpoint(raw, dev_loopback=dev, hosts=hosts)
         if got is not None and got.loopback:
             return _dev_endpoint(raw)  # 回环只有开发模式才走到这里；保留 https 回环的旧行为
         if got is None and dev:
             return _dev_endpoint(raw)
         return got
-    if not PRODUCTION_LIVE:
+    if not (PRODUCTION_LIVE if line == "cn" else GLOBAL_LIVE):
         return None
-    return diagsend.parse_endpoint(PRODUCTION_ENDPOINT, dev_loopback=False, hosts=REVIEW_HOSTS)
+    return diagsend.parse_endpoint(PRODUCTION_ENDPOINTS[line], dev_loopback=False, hosts=hosts)
+
+
+def _global_on() -> bool:
+    raw = os.environ.get(ENV_ENDPOINT_GLOBAL)
+    return GLOBAL_LIVE or (raw is not None and bool(raw.strip()))
+
+
+def effective_line(requested: str) -> str:
+    """**新建**（新链接 / 查额度）实际走哪条线：请求 `global` 而海外线路没开（`GLOBAL_LIVE` 为 False 且没设
+    `TAVOTTO_REVIEW_ENDPOINT_GLOBAL`）= 按 `cn` 执行——这是开关关着的定义，不是失败回退。开着之后出错就报错，**不**改走 cn。
+    已有链接的操作不经这里，一律用记录上的 `line`。"""
+    return "cn" if requested == "global" and not _global_on() else requested
 
 
 def enabled() -> bool:
-    return resolve_target() is not None
+    """任一条线路可用（入口出不出现、能力说明只看这个）。"""
+    return any(resolve_target(line) is not None for line in LINES)
+
+
+LINE_FILE = "line.json"
+_LINE_LOCK = threading.Lock()
+
+
+def remembered_line() -> str:
+    """桌面前端最近一次报来的线路（`review/line.json`）；没报过 / 文件坏 = cn。Agent / MCP 发起的新链接用它（没有界面）。"""
+    try:
+        raw = json.loads((reviewinbox.dir_path() / LINE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return DEFAULT_LINE
+    line = raw.get("line") if isinstance(raw, dict) else None
+    return line if line in LINES else DEFAULT_LINE
+
+
+def remember_line(line: object) -> str:
+    """前端启动 / 切换界面语言时报一次。闭集外 → `line_invalid`（422）。"""
+    if line not in LINES:
+        raise ReviewError("line_invalid", 422)
+    with _LINE_LOCK:
+        try:
+            atomicio.write_bytes(
+                reviewinbox.dir_path() / LINE_FILE,
+                json.dumps({"line": line}, separators=(",", ":")).encode("utf-8"),
+                mode=0o600,
+            )
+        except OSError:
+            LOG.warning("外部审阅: 线路记录写入失败")  # 记不住只是下次 Agent 新链接走 cn，不挡界面
+    return str(line)
+
+
+def requested_line(raw: object) -> str:
+    """请求里的 `line`（闭集校验；缺省 = 记住的线路，再缺省 = cn）→ **实际**线路（海外线路没开时 global 按 cn）。"""
+    if raw is None or raw == "":
+        raw = remembered_line()
+    if raw not in LINES:
+        raise ReviewError("line_invalid", 422)
+    return effective_line(str(raw))
+
+
+def _record_line(rec: dict | None) -> str:
+    """一份分享记录所在的线路；没有记录 / 老记录 = cn。**每份链接的操作都用它，不看当前界面语言。**"""
+    line = rec.get("line") if rec else None
+    return line if line in LINES else DEFAULT_LINE
 
 
 def capability() -> dict:
@@ -877,16 +951,22 @@ def _quota_part(raw: object) -> dict | None:
     return out
 
 
-def quota(share_id: str = "") -> dict:
-    """今天还剩几次（弹窗页脚小字用）。联网失败 / 功能关闭 → 两个 None（界面此时不显示剩余次数）。"""
+def quota(share_id: str = "", line: object = None) -> dict:
+    """今天还剩几次（弹窗页脚小字用；额度按线路各自计数）。联网失败 / 功能关闭 → 两个 None（界面此时不显示剩余次数）。
+    带了 `share_id` 且本机有这份记录 → 问记录所在的线路；否则问 `line`（缺省 = 记住的线路）。"""
     none = {"new_left": None, "update_left": None}
-    target = resolve_target()
+    if share_id and not _SHARE_ID.match(share_id):
+        return none
+    try:
+        rec = reviewinbox.get(share_id) if share_id else None
+        use = _record_line(rec) if rec else requested_line(line)
+    except ReviewError:
+        return none
+    target = resolve_target(use)
     if target is None:
         return none
     path = "/v1/quota"
     if share_id:
-        if not _SHARE_ID.match(share_id):
-            return none
         path += "?share_id=" + urllib.parse.quote(share_id, safe="")
     try:
         resp = _call(target, "GET", path, None, pro=True)
@@ -1071,6 +1151,8 @@ class _Spec:
     render: dict = field(repr=False)
     share_id: str = ""
     project: str = ""
+    #: 这次分享所在的线路（新建 = 请求的线路；更新 = 记录上的线路）
+    line: str = DEFAULT_LINE
     scope: Callable[[], AbstractContextManager] = field(
         default=nullcontext, repr=False, compare=False
     )
@@ -1087,6 +1169,7 @@ class _Spec:
                 self.share_id,
                 self.project,
                 self.render,
+                self.line,
             ],
             sort_keys=True,
             ensure_ascii=False,
@@ -1178,7 +1261,8 @@ def start_share(
     （`app.bound_project(ctx)`——线程里没有 request context，不绑定会落到默认项目）。"""
     if not isinstance(body, dict):
         raise ReviewError("body_invalid", 400)
-    if resolve_target() is None:
+    line = requested_line(body.get("line"))
+    if resolve_target(line) is None:
         raise ReviewError("disabled", 404)
     spec = _Spec(
         "new",
@@ -1187,6 +1271,7 @@ def start_share(
         _clean_text(body.get("note"), NOTE_MAX, "note_invalid", required=False),
         _clean_render(body.get("render")),
         project=project,
+        line=line,
         scope=scope,
         renderer=renderer,
     )
@@ -1226,10 +1311,11 @@ def start_update(
     """**用户点了「更新到同一链接」**：版本 +1。"""
     if not isinstance(body, dict):
         raise ReviewError("body_invalid", 400)
-    if resolve_target() is None:
-        raise ReviewError("disabled", 404)
     sid = body.get("share_id")
     rec = reviewinbox.get(sid) if isinstance(sid, str) and _SHARE_ID.match(sid) else None
+    line = _record_line(rec)  # 更新留在链接被建出来的那条线路上，与此刻界面语言无关
+    if resolve_target(line) is None:
+        raise ReviewError("disabled", 404)
     # 别的项目里的同名图不能把自己的画面推到这条链接上
     if rec is None or not rec["delivered"] or rec["project"] != project:
         raise ReviewError("not_found", 404)
@@ -1253,6 +1339,7 @@ def start_update(
         _clean_render(body.get("render")),
         share_id=rec["share_id"],
         project=project,
+        line=line,
         scope=scope,
         renderer=renderer,
     )
@@ -1345,7 +1432,7 @@ def _set_stage(sess: Session, stage: str) -> None:
 def _flow(sess: Session) -> None:
     global _REUSE
     spec = sess.spec
-    target = resolve_target()
+    target = resolve_target(spec.line)
     if target is None:
         raise _Cancelled
     fp = spec.fingerprint()
@@ -1399,8 +1486,9 @@ def _flow(sess: Session) -> None:
         raise _Failure("client_error")
 
 
-def _upload_spec(raw: object, target: diagsend.Target) -> dict:
-    """服务端 `Upload` → 校验过的 `{url, method, headers, fields}`；地址不在白名单 / 形状不对一律 `client_error`。"""
+def _upload_spec(raw: object, target: diagsend.Target, line: str = DEFAULT_LINE) -> dict:
+    """服务端 `Upload` → 校验过的 `{url, method, headers, fields}`；地址不在**本线路**白名单 / 形状不对一律 `client_error`。
+    cn：COS / CloudBase 存储域名后缀；global：只认本线路主机（经 Worker，路径 `/v1/blob/`），不认任何别的主机。"""
     bad = _Failure("client_error")
     if not isinstance(raw, dict):
         raise bad
@@ -1434,6 +1522,13 @@ def _upload_spec(raw: object, target: diagsend.Target) -> dict:
         pass
     elif target.loopback:
         if host != target.host or (port or 443) != target.port:
+            raise bad
+    elif line == "global":
+        if (
+            host not in GLOBAL_REVIEW_HOSTS
+            or port not in (None, 443)
+            or not parts.path.startswith("/v1/blob/")
+        ):
             raise bad
     elif (
         not host.endswith(UPLOAD_HOST_SUFFIXES)
@@ -1496,10 +1591,10 @@ class _PutBody:
 
 
 def _upload(sess: Session, raw: object, png: bytes) -> None:
-    target = resolve_target()
+    target = resolve_target(sess.spec.line)
     if target is None:  # 发送途中开关被关了：不再往外发
         raise _Cancelled
-    spec = _upload_spec(raw, target)
+    spec = _upload_spec(raw, target, sess.spec.line)
     headers = {"User-Agent": _UA}
     if spec["method"] == "POST":
         up = diagsend.UploadSpec(spec["url"], spec["fields"], "file", MAX_PNG_BYTES, 0)
@@ -1530,7 +1625,7 @@ def _upload(sess: Session, raw: object, png: bytes) -> None:
     raise _Failure("client_error")
 
 
-def _review_url_ok(url: object, target: diagsend.Target) -> bool:
+def _review_url_ok(url: object, target: diagsend.Target, line: str = DEFAULT_LINE) -> bool:
     if not isinstance(url, str) or len(url) > 512 or not url.isascii():
         return False
     try:
@@ -1552,7 +1647,7 @@ def _review_url_ok(url: object, target: diagsend.Target) -> bool:
         return False
     if target.loopback:
         return host == target.host and (port or 443) == target.port
-    return host in REVIEW_HOSTS and port in (None, 443)
+    return host in REVIEW_LINE_HOSTS.get(line, frozenset()) and port in (None, 443)
 
 
 def _init_share(target: diagsend.Target, spec: _Spec, client_id: str, art: _Artifact) -> dict:
@@ -1575,7 +1670,7 @@ def _init_share(target: diagsend.Target, spec: _Spec, client_id: str, art: _Arti
     if (
         not isinstance(sid, str)
         or not _SHARE_ID.match(sid)
-        or not _review_url_ok(url, target)
+        or not _review_url_ok(url, target, spec.line)
         or not isinstance(token, str)
         or not _OWNER_TOKEN.match(token)
         or obj.get("version") != 1
@@ -1595,6 +1690,7 @@ def _init_share(target: diagsend.Target, spec: _Spec, client_id: str, art: _Arti
             note=spec.note,
             expires_ts=exp,
             project=spec.project,
+            line=spec.line,
         )
     except OSError:
         LOG.warning("外部审阅: 本机记录落盘失败")
@@ -1682,10 +1778,10 @@ def _complete(
 # 停止分享 / 回复 / 标记已处理（同步，在请求线程里）
 # ---------------------------------------------------------------------------
 def _owned(share_id: str) -> tuple[diagsend.Target, dict]:
-    target = resolve_target()
+    rec = reviewinbox.get(share_id) if _SHARE_ID.match(share_id or "") else None
+    target = resolve_target(_record_line(rec))  # 按记录上的线路，不看此刻界面语言
     if target is None:
         raise ReviewError("disabled", 404)
-    rec = reviewinbox.get(share_id) if _SHARE_ID.match(share_id or "") else None
     if rec is None or not rec["delivered"]:
         raise ReviewError("not_found", 404)
     return target, rec
@@ -1816,27 +1912,41 @@ def poll_once(force: bool = False, share_id: str | None = None) -> dict:
     """问所有（或指定一份）仍有效记录的 feed。**没有未到期且未 revoked 的记录 = 一次网络都不发。**
     `force` 以外最少隔 `REFRESH_MIN_S`。返回 `{"polled": n, "ok": bool}`。"""
     global _LAST_POLL
-    target = resolve_target()
-    recs = reviewinbox.pollable() if target is not None else []
+    recs = reviewinbox.pollable()
     if share_id:
         recs = [r for r in recs if r["share_id"] == share_id]
-    if target is None or not recs:
-        return {"polled": 0, "ok": target is not None}
+    if not recs:
+        return {"polled": 0, "ok": enabled()}
+    # 按记录上的线路分组：每组问自己那条线路，哪条线路关着就跳过那一组；没有记录的线路一次请求都不发
+    groups: list[tuple[diagsend.Target, list[dict]]] = []
+    skipped = 0  # 记录所在的线路此刻关着：那一组不问，也不算本轮全部成功
+    for line in LINES:
+        part = [r for r in recs if _record_line(r) == line]
+        if not part:
+            continue
+        target = resolve_target(line)
+        if target is None:
+            skipped += 1
+        else:
+            groups.append((target, part))
+    if not groups:
+        return {"polled": 0, "ok": False}
     with _POLL_LOCK:
         now = time.monotonic()
         if not force and _LAST_POLL and now - _LAST_POLL < REFRESH_MIN_S:
             return {"polled": 0, "ok": True, "throttled": True}
         _LAST_POLL = now
-        n, ok = 0, True
-        for rec in recs:
-            res = _pull_feed(target, rec)
-            if res == "ok":
-                n += 1
-            elif res in ("share_gone", "client_error"):
-                ok = False
-            else:
-                ok = False
-                break  # 线路不通 / 被限流 / 服务端出错：本轮到此为止
+        n, ok = 0, skipped == 0
+        for target, part in groups:
+            for rec in part:
+                res = _pull_feed(target, rec)
+                if res == "ok":
+                    n += 1
+                elif res in ("share_gone", "client_error"):
+                    ok = False
+                else:
+                    ok = False
+                    break  # 这条线路不通 / 被限流 / 服务端出错：这条线路本轮到此为止（另一条线路照问）
     return {"polled": n, "ok": ok}
 
 

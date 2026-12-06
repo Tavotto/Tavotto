@@ -39,6 +39,11 @@ interface MultiSelectProps {
   max: number
   /** 至少选几个（默认 1）：只剩这么多时它们不可取消 */
   min?: number
+  /**
+   * 选择的**先后顺序**有意义（如排序点图按「第一个点名的列」排）：`onCommit` 的参数按点选顺序（已选的保持原位、新点的接在后面、取消的拿掉），不是 `options` 的顺序；
+   * 只换了顺序（取消再点回来）也算有变化。不给 = 与从前相同（顺序无关、按 `options` 的顺序）
+   */
+  keepPickOrder?: boolean
   /** 收起时触发器里的文字：参数是此刻的已选个数（浮层打开期间是浮层里当前勾选的个数，关闭才提交） */
   triggerLabel: (count: number) => ReactNode
   /** 触发器的原生 title */
@@ -80,6 +85,7 @@ export function MultiSelect({
   options,
   max,
   min = 1,
+  keepPickOrder,
   triggerLabel,
   title,
   ariaLabel,
@@ -107,11 +113,12 @@ export function MultiSelect({
     if (v) {
       draft.current = new Set(values)
     } else {
-      const next = options.filter((o) => draft.current.has(o.value)).map((o) => o.value)
+      const known = new Set(options.map((o) => o.value))
+      const next = keepPickOrder ? [...draft.current].filter((v) => known.has(v)) : options.filter((o) => draft.current.has(o.value)).map((o) => o.value)
       if (next.length >= min) {
-        if (sameSet(draft.current, defaultValues)) {
+        if (!keepPickOrder && sameSet(draft.current, defaultValues)) {
           if (!isDefault) onCommit(null)
-        } else if (!sameSet(draft.current, values)) onCommit(next)
+        } else if (keepPickOrder ? next.length !== values.length || next.some((v, i) => v !== values[i]) : !sameSet(draft.current, values)) onCommit(next)
       }
     }
     setOpen(v)

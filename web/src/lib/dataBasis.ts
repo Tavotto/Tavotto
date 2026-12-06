@@ -21,10 +21,10 @@ const TREND = ['line_points', 'line_band', 'line_units']
 /** 表里现成的误差列画成误差线：已汇总的表，一行一个点，误差取自那一列；走专用句式（不按分组数句子），属比较（`points_err`）/ 趋势（`line_err`） */
 const ERR_COLUMN = ['points_err', 'line_err', 'bar_err']
 /** 每个类别恰好一行、只画一个数值的排序图（无现成误差列）：主句与 `*_err` 同一套「每行一个点 / 一根柱」，没有「误差线取自…」那半句 */
-const RANKED = ['ranking_points', 'ranking_bar']
+const RANKED = ['ranking_points', 'ranking_bar', 'ranking_dots']
 
 export interface BasisSentence {
-  key: 'rowsErr' | 'rowsBar' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
+  key: 'rowsErr' | 'rowsBar' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
   /** `errColumns` 的 `columns` 是列名数组（界面各加引号再相连）；别的都是数 / 字符串 */
   values: Record<string, number | string | string[]>
 }
@@ -72,8 +72,11 @@ export function basisOf(c: {
   } else if (f) {
     const trend = TREND.includes(c.title_code)
     if (viaColumn || RANKED.includes(c.title_code)) {
+      // 排序点图画了几个数值列（同一行几个颜色的点）：「每行 K 个点」；别的照旧
+      const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
+      if (ys > 1 && (c.title_code === 'ranking_dots' || c.title_code === 'ranking_points')) main.push({ key: 'rowsMulti', values: { n: f.drawn, k: ys } })
       // 柱不是「点」：`bar_err` / `ranking_bar` 写「每行一根柱」
-      main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
+      else main.push({ key: c.title_code === 'bar_err' || c.title_code === 'ranking_bar' ? 'rowsBar' : 'rowsErr', values: { drawn: f.drawn } })
     } else if (SCATTER.includes(c.title_code)) {
       main.push({ key: 'points', values: { drawn: f.drawn } })
     } else if (f.groups != null && f.n_min != null && f.n_max != null) {
@@ -156,7 +159,7 @@ export function joinBasisSentences(parts: (string | null | undefined)[], lng: st
 }
 
 /** `group_levels.basis.code` 里界面认得的码（子集：缺省 / 用户选的；被拒：五种原因）：不认得的码不写句子，免得露出键名 */
-const GROUP_BASIS_CODES = ['group_subset_peak', 'group_subset_chosen', 'group_subset_unselected', 'group_levels_too_many_levels', 'group_levels_one_row_per_level', 'group_levels_large_table', 'group_levels_merged_tables', 'group_levels_no_values'] as const
+const GROUP_BASIS_CODES = ['group_subset_peak', 'group_subset_top', 'group_subset_chosen', 'group_subset_unselected', 'group_levels_too_many_levels', 'group_levels_one_row_per_level', 'group_levels_large_table', 'group_levels_merged_tables', 'group_levels_no_values'] as const
 export type GroupBasisCode = (typeof GROUP_BASIS_CODES)[number]
 
 /** 图下那句话的翻译键与参数（`t('ai:' + key, params)`）；没有 `group_levels` / 码不认得 = null。句子本身后端不写，只给码 + 参数 */
@@ -164,4 +167,15 @@ export function groupBasisOf(g: { basis: { code: string; params: Record<string, 
   if (!g) return null
   const code = (GROUP_BASIS_CODES as readonly string[]).includes(g.basis.code) ? (g.basis.code as GroupBasisCode) : null
   return code ? { key: `dataFigureV2.groupLevels.${code}`, params: g.basis.params } : null
+}
+
+/**
+ * 用户（或 AI 建议）点名了多列纵轴（`answers.y` 是 2 列以上的数组），而后端实际采用的（`roles.y`）是它的**真子集**（单位不同、超过排序点图的 3 列、别的「不合格当没给」）：
+ * 返回实际画出的列名（给「所选的几列无法画在同一张图里，已只画「…」」那一句）；点名与采用一致、只点名一列、采用的不在点名里（换了别的）= null。
+ * 请求在途时 `answers.y` 已是新的而 `roles.y` 还是旧的，调用方不要在那时调用（以响应为准，不闪一下）。
+ */
+export function yNotAdopted(asked: unknown, adopted: string[] | null | undefined): string[] | null {
+  if (!Array.isArray(asked) || asked.length < 2 || !adopted || adopted.length === 0) return null
+  const want = new Set(asked as string[])
+  return adopted.length < want.size && adopted.every((c) => want.has(c)) ? adopted : null
 }

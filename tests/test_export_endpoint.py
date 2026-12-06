@@ -126,9 +126,18 @@ def test_canvas_pdf_bookmarks_follow_the_published_panel_regions(client, tmp_pat
         {**panel, "opacity": 0, "bookmark_title": "Transparent"},
     ]
     canvas = {"page_w_mm": 100, "page_h_mm": 50, "objects": objects}
-    spec = {"scope": "canvas", "canvas": canvas}
+    # 四项 PDF 附加缺省全开；这里把其余三项显式关掉，只量书签
+    spec = {
+        "scope": "canvas",
+        "canvas": canvas,
+        "pdf_panel_layers": False,
+        "pdf_annotation_layer": False,
+        "pdf_text_attachment": False,
+    }
     with (
-        _export(client, tmp_path, {**spec, "filename": "plain"}) as plain,
+        _export(
+            client, tmp_path, {**spec, "filename": "plain", "pdf_panel_bookmarks": False}
+        ) as plain,
         _export(
             client, tmp_path, {**spec, "filename": "bookmarks", "pdf_panel_bookmarks": True}
         ) as bookmarked,
@@ -213,8 +222,10 @@ def test_canvas_pdf_panel_layers_toggle_instances_without_affecting_default_outp
                 "formats": ["pdf", "png"],
                 "ppi": 144,
                 "canvas": {"page_w_mm": 100, "page_h_mm": 50, "objects": objects},
+                "pdf_panel_bookmarks": False,
                 "pdf_panel_layers": layers,
                 "pdf_annotation_layer": annotations,
+                "pdf_text_attachment": False,
             },
         )
         assert response.status_code == 200, response.get_json()
@@ -296,7 +307,9 @@ def test_canvas_pdf_annotation_layer_toggles_marks_without_changing_default_pixe
                 "ppi": 150,
                 "canvas": {"page_w_mm": 100, "page_h_mm": 50, "objects": objects},
                 "pdf_panel_bookmarks": True,
+                "pdf_panel_layers": False,
                 "pdf_annotation_layer": layered,
+                "pdf_text_attachment": False,
             },
         )
         assert response.status_code == 200, response.get_json()
@@ -334,6 +347,30 @@ def test_canvas_pdf_annotation_layer_toggles_marks_without_changing_default_pixe
         assert actual[0].get_pixmap().samples == default_pixels.samples
 
 
+def test_canvas_pdf_omitting_the_extras_turns_all_four_on(client, tmp_path):
+    """维护者 12-05「全部都默认启用，不加开关」：请求里一项都不传 = 书签、面板图层、标注图层、文字附件全开。"""
+    m.open_project(str(_asym_panel_dir(tmp_path)))
+    panel = {"type": "panel", "id": "asym.pdf", "x_mm": 0, "y_mm": 0, "w_mm": 60, "h_mm": 50}
+    objects = [panel, _text_obj("Default label", x_mm=65, y_mm=4, w_mm=30)]
+    response = client.post(
+        "/api/export",
+        json={
+            "scope": "canvas",
+            "filename": "defaults",
+            "formats": ["pdf"],
+            "canvas": {"page_w_mm": 100, "page_h_mm": 50, "objects": objects},
+        },
+    )
+    assert response.status_code == 200, response.get_json()
+    body = response.get_json()
+    assert body["status"] == "done", body
+    (item,) = body["files"]
+    with pymupdf.open(Path(body["export_dir"]) / item["name"]) as pdf:
+        assert len(pdf.get_toc()) == 1
+        assert len(pdf.layer_ui_configs()) == 2  # 面板图层 + 画布标注图层
+        assert pdf.embfile_names() == ["tavotto-canvas-text.json"]
+
+
 def test_canvas_pdf_text_attachment_contains_only_painted_annotations_and_detects_stale_page(
     client, tmp_path
 ):
@@ -365,6 +402,7 @@ def test_canvas_pdf_text_attachment_contains_only_painted_annotations_and_detect
                 "formats": ["pdf"],
                 "canvas": {"page_w_mm": 100, "page_h_mm": 50, "objects": objects},
                 "pdf_panel_bookmarks": True,
+                "pdf_panel_layers": False,
                 "pdf_annotation_layer": True,
                 "pdf_text_attachment": attachment,
             },
