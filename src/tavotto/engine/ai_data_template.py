@@ -2130,6 +2130,17 @@ def parse_source_comment(head: str) -> dict | None:
     return {"data": data, "sheet": sheet}
 
 
+#: 公共模块的源码取自这几个模块的 `.py` 原文（`RUNTIME_FUNCTIONS` 的定义处 + `xlsxread`，`inspect.getsource`）。
+#: **冻结产物里它们必须连 `.py` 一起收**：PyInstaller 默认只把字节码编进 PYZ，`getsource` 就报
+#: `OSError: could not get source code`，数据出图一出备选就失败（1.0 beta，macOS 安装包实测；源码树与 CI 都测不出）。
+#: `packaging/tavotto.spec` 按这一份名单给它们 `module_collection_mode="pyz+py"`（照字面读，不 import 本模块）；
+#: 名单与 `RUNTIME_FUNCTIONS` 的实际来源一致由 `tests/test_frozen_runtime_source.py` 看护。
+RUNTIME_SOURCE_MODULES = (
+    "tavotto.engine.ai_data_figure",
+    "tavotto.engine.ai_data_template",
+    "tavotto.engine.xlsxread",
+)
+
 XLSX_BEGIN = "# ---- begin xlsxread（Tavotto 的 XLSX 读取，原文内嵌）"
 XLSX_END = "# ---- end xlsxread"
 
