@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 import filecmp
 import hashlib
+import json
 import math
 import numbers
 import os
@@ -651,7 +652,8 @@ FONT_FALLBACK_TAIL = ("DejaVu Sans",)
 #: 不是承诺：进链的只有 `findfont(fallback_to_default=False)` 真解析得到的那些，
 #: 所以链上每一环都画得出来，不会产生 matplotlib 的 "Font family not found"。
 #: 本平台那组排最前，其它平台的名字跟在后面——Noto / 思源这类跨平台字体装在
-#: 哪台机器上都该认。**不给 matplotlib 分发任何字体**（批准字体只给画布文字的 RenderCore 用，ADR 0072）：名字全是系统自带或用户自装的。
+#: 哪台机器上都该认。名字全是系统自带或用户自装的；它们**合起来画不全 GBK 范围内的字**（一张都没装、或装的缺字）时，
+#: 随包的 Noto Sans / Serif SC 排在它们后面补缺（`_decide_bundled`，ADR 0045 §8，修订了「不给 matplotlib 分发任何字体」）。
 #:
 #: 组内顺序的理由：无衬线优先（与 matplotlib 默认的 DejaVu Sans 一致），
 #: 简体优先，操作系统自带的排在需要另装的前面。
@@ -665,8 +667,24 @@ CJK_FALLBACK_CANDIDATES: dict[str, tuple[str, ...]] = {
         "Heiti SC",
         "Songti SC",
         "Arial Unicode MS",
+        # 繁体 / 日 / 韩：macOS 自带（本机 font_manager 列表实测有），排在简体名单之后，不改变任何已有选择
+        "PingFang TC",
+        "PingFang HK",
+        "Hiragino Sans",
+        "Apple SD Gothic Neo",
     ),
-    "win32": ("Microsoft YaHei", "SimHei", "DengXian", "SimSun", "KaiTi"),
+    "win32": (
+        "Microsoft YaHei",
+        "SimHei",
+        "DengXian",
+        "SimSun",
+        "KaiTi",
+        # 繁体 / 日 / 韩：Microsoft 的 Windows 10 / 11 字体清单里都有（learn.microsoft.com/typography/fonts/windows_11_font_list）；
+        # 个别版本把它们放在按需安装包里，没装就不进链（探测只认真解析得到的）
+        "Microsoft JhengHei",
+        "Yu Gothic",
+        "Malgun Gothic",
+    ),
     "linux": (
         "Noto Sans CJK SC",
         "Source Han Sans SC",
@@ -677,6 +695,9 @@ CJK_FALLBACK_CANDIDATES: dict[str, tuple[str, ...]] = {
         "Source Han Serif SC",
         "Droid Sans Fallback",
         "AR PL UMing CN",
+        # 用户自己装了 Google 的 Noto Sans / Serif SC（非随包那份）：同样是系统字体，优先于随包的
+        "Noto Sans SC",
+        "Noto Serif SC",
     ),
 }
 
@@ -838,6 +859,7 @@ def register_font_name_aliases() -> int:
 
     from matplotlib import font_manager
 
+    ensure_bundled_cjk()  # 随包中文字体要不要注册，在第一次读注册表之前定下来（见该函数）
     fm = font_manager.fontManager
     owner, seen = _ALIAS_CURSOR
     if owner is not fm:
@@ -988,12 +1010,178 @@ def font_installed(name: str) -> bool:
 
 _CJK_TAIL: tuple[str, ...] | None = None
 
+#: 随包的中文字体（ADR 0045 §8）：allowlist（`rendercore/fonts_allowlist.json`，字体政策的唯一权威）里 `family`
+#: 为 `cjk` / `cjk-serif` 的那几张脸 → matplotlib 登记的族名。**系统中文字体画不全 GBK 范围内的字时**才注册、
+#: 才排在回退链最后（`_decide_bundled`）；系统字体永远在它前面。
+BUNDLED_CJK_FAMILIES = {"cjk": "Noto Sans SC", "cjk-serif": "Noto Serif SC"}
+#: 字体目录的排他覆盖，与 `rendercore.fonts.ENV_FONTS_DIR` 同名同义（worker 继承父进程环境；两边字面相同由
+#: `tests/test_cjk_bundled_fonts.py` 看护）。
+BUNDLED_FONTS_ENV = "TAVOTTO_FONTS_DIR"
+
+_BUNDLED_CJK: tuple[str, ...] | None = None
+#: 做决定那一刻**真正是系统字体**的候选。随包的族名（`Noto Sans SC` / `Noto Serif SC`）也在候选表里（用户自己装了
+#: Noto SC 的情形），注册之后 `font_installed` 对它们也说「有」——靠这一份分得清哪些本来就是系统的。
+_SYSTEM_AT_DECISION: frozenset[str] = frozenset()
+
+
+def _bundled_paths() -> tuple[str, str]:
+    """(字体目录, allowlist 文件)。本文件在 `<包>/engine/`，所以两者与父进程 `rendercore.fonts` 看到的是同一处：
+    源码树 / wheel / PyInstaller 的 `_MEIPASS/tavotto/` 里布局一致（`tavotto.spec` 的 datas）。"""
+    pkg = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    override = os.environ.get(BUNDLED_FONTS_ENV)
+    return (
+        override if override else os.path.join(pkg, "resources", "fonts"),
+        os.path.join(pkg, "rendercore", "fonts_allowlist.json"),
+    )
+
+
+def _sha256_of(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _bundled_faces() -> dict[str, list[str]]:
+    """随包中文字体 → 每族**已核过字节**的文件路径；不注册、不读注册表。
+
+    只认 allowlist 里登记的字节（`rendercore/fonts.py` 的规则 1）：逐张核 sha256，不符的整族不要——
+    把别的字体拷进目录不会让它变成回退字体。常规与粗体两个字重都要在（轴标题是粗体，与 `pick_fonts` 同一条要求），
+    缺一个整个族都不用，不让粗体悄悄落到别的脸上。目录缺 / allowlist 读不了就是空表。
+    """
+    out: dict[str, list[str]] = {}
+    try:
+        fonts_dir, allowlist = _bundled_paths()
+        with open(allowlist, encoding="utf-8") as fh:
+            faces = list(json.load(fh)["faces"].values())
+        for key, name in BUNDLED_CJK_FAMILIES.items():
+            mine = [f for f in faces if f.get("family") == key]
+            if {bool(f.get("bold")) for f in mine} != {False, True}:
+                continue
+            paths = []
+            for f in mine:
+                path = os.path.join(fonts_dir, *str(f["file"]).split("/"))
+                if not os.path.isfile(path) or _sha256_of(path) != f["sha256"]:
+                    break
+                paths.append(path)
+            else:
+                out[name] = paths
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {}
+    return out
+
+
+def _gbk_chars() -> frozenset[int]:
+    """GBK 双字节编码里的全部字符：GB 2312 的 6763 个汉字、日常的全角标点与符号、GBK 扩展的汉字。
+    用 Python 自带的编码表，不另存名单。「一台机器的中文字体够不够用」按它量（`_system_lacks_bundled_chars`）。"""
+    out: set[int] = set()
+    for hi in range(0x81, 0xFF):
+        for lo in range(0x40, 0xFF):
+            if lo == 0x7F:
+                continue
+            try:
+                text = bytes((hi, lo)).decode("gbk")
+            except UnicodeDecodeError:
+                continue
+            if len(text) == 1:
+                out.add(ord(text))
+    return frozenset(out)
+
+
+def _charmap_of(path, index: int = 0) -> set[int]:
+    return set(open_font_face(str(path), index).get_charmap())
+
+
+def _system_lacks_bundled_chars(system: tuple[str, ...], faces: dict[str, list[str]]) -> bool:
+    """已装的系统中文字体**合起来**，有没有 GBK 范围内、随包字体画得出而它们画不出的字。
+
+    量的对象是字形覆盖（cmap），不是「装没装」：只装了日文 / 韩文那一张（Yu Gothic、Malgun Gothic）、或装了一张
+    不全的（Droid Sans Fallback）的机器，简体字会掉成方框，而「装了任意一张」的判据看不见。读不出的字体按「什么也画不出」算。
+    """
+    try:
+        bundled: set[int] = set()
+        for paths in faces.values():
+            bundled |= _charmap_of(paths[0])
+    except (OSError, RuntimeError, ValueError, IndexError):
+        return True  # 随包字体读不了：后面注册同样会失败，不影响结论
+    need = bundled & _gbk_chars()
+    have: set[int] = set()
+    from matplotlib import font_manager
+
+    for name in system:
+        try:
+            path = font_manager.findfont(
+                font_manager.FontProperties(family=[name]), fallback_to_default=False
+            )
+            have |= _charmap_of(path, font_face_index(path))
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if not (need - have):
+            return False
+    return bool(need - have)
+
+
+def _decide_bundled(system: tuple[str, ...]) -> tuple[str, ...]:
+    """随包中文字体注册不注册——**每进程只定一次**，之后的回退尾巴与注册表都按这一次的结论。
+
+    系统中文字体画得全（`_system_lacks_bundled_chars` 为假）就什么都不注册：这台机器的行为与没有随包字体时逐字相同。
+    一张系统字体都没有、或有但缺字，就注册随包的 Noto Sans / Serif SC；它们排在系统字体**后面**（`cjk_fallback_tail`），
+    系统字体画得出的字照旧由它画，只有它缺的字才由 Noto 接手（matplotlib 逐字形回退）。
+    """
+    global _BUNDLED_CJK, _SYSTEM_AT_DECISION
+    if _BUNDLED_CJK is not None:
+        return _BUNDLED_CJK
+    _SYSTEM_AT_DECISION = frozenset(system)
+    found: list[str] = []
+    faces = _bundled_faces()
+    if faces and not (system and not _system_lacks_bundled_chars(system, faces)):
+        try:
+            from matplotlib import font_manager
+
+            for name, paths in faces.items():
+                for path in paths:
+                    font_manager.fontManager.addfont(path)
+                found.append(name)
+        except (OSError, RuntimeError, ValueError):
+            found = []
+    sync_font_caches()  # 注册让代次变了：派生缓存先作废，下面的探测才读得到新脸
+    _BUNDLED_CJK = tuple(n for n in found if font_installed(n))
+    return _BUNDLED_CJK
+
+
+def bundled_cjk_families() -> tuple[str, ...]:
+    """这个进程里**已注册**的随包中文字体族名（无衬线在前）；还没定（没算过回退尾巴）时先定。"""
+    if _BUNDLED_CJK is None:
+        cjk_fallback_tail()
+    return _BUNDLED_CJK or ()
+
+
+_BUNDLED_DECIDED = False
+
+
+def ensure_bundled_cjk() -> None:
+    """在**第一次读字体注册表之前**决定随包中文字体注册不注册（每进程一次）。
+
+    注册是懒的（只有算回退尾巴时才发生），而 manifest 的 `font_families` 等是读注册表的：先读的那份 manifest 没有
+    Noto、后读的有，同一张图的两次渲染（编辑后写回再还原、预览与导出）就不相等。所以所有读注册表的入口
+    （`font_installed` / `manifest.installed_font_families` / `figsession.instrument_all`，都先经
+    `register_font_name_aliases`）先过这里；系统中文字体画得全时这里什么都不注册。"""
+    global _BUNDLED_DECIDED
+    if _BUNDLED_DECIDED:
+        return
+    _BUNDLED_DECIDED = True
+    cjk_fallback_tail()
+
 
 def cjk_fallback_tail() -> tuple[str, ...]:
-    """这台机器上**装了的**中日韩候选，按偏好顺序。没装一个就是空元组。
+    """这台机器上**画得出**的中日韩候选，按偏好顺序：系统候选在前，随包的 Noto Sans / Serif SC（若注册了）在最后。
+
+    随包字体只**补缺**：系统字体画得全就不注册（见 `_decide_bundled`）；画不全就排在系统字体之后，matplotlib
+    逐字形回退，系统字体能画的字保持原样。没有一张可用就是空元组。
 
     进程内缓存，随字体注册表的代次失效：它跟在每一段文字的族列表后面，一次 build
-    要问几百遍。
+    要问几百遍。（「随包字体注册不注册」不随代次重算，只定一次。）
     """
     global _CJK_TAIL
     sync_font_caches()
@@ -1001,13 +1189,57 @@ def cjk_fallback_tail() -> tuple[str, ...]:
         if os.environ.get(CJK_FALLBACK_ENV, "").strip() == "0":
             _CJK_TAIL = ()
         else:
-            _CJK_TAIL = tuple(n for n in cjk_fallback_candidates() if font_installed(n))
+            if _BUNDLED_CJK is None:
+                # 先看**真正的**系统字体：随包的族名也在候选表里（用户自己装了 Noto SC 的情形），注册之后再问就分不出来了
+                _decide_bundled(tuple(n for n in cjk_fallback_candidates() if font_installed(n)))
+            bundled = _BUNDLED_CJK or ()
+            # 注册进来的随包族名不按候选表的位置排（Linux 组在候选表最前，会跳到别的系统字体前面）：
+            # 本来就是系统字体的照旧按候选顺序，随包的一律在最后
+            system = tuple(
+                n
+                for n in cjk_fallback_candidates()
+                if font_installed(n) and (n not in bundled or n in _SYSTEM_AT_DECISION)
+            )
+            _CJK_TAIL = (*system, *(n for n in bundled if n not in system))
     return _CJK_TAIL
 
 
 def fallback_tail() -> tuple[str, ...]:
     """完整的回退尾巴：平台无关的 DejaVu Sans，再接本机探测到的中日韩脸。"""
     return (*FONT_FALLBACK_TAIL, *cjk_fallback_tail())
+
+
+#: 名字里带这些词的拉丁 / 中文字体算衬线（PANOSE 没填时的后备；`_is_serif_family`）
+_SERIF_NAME = re.compile(
+    r"(?<!sans )(?<!sans-)serif|times|stix|roman|georgia|garamond|palatino|cambria|tinos|minion|charter|song|ming|mincho",
+    re.I,
+)
+
+
+def _is_serif_family(name: str) -> bool:
+    """这个正文族是衬线吗：通用族按名字；具体字体先看 OS/2 的 PANOSE（字体自己填的，`bSerifStyle` 2–10 衬线、
+    11–15 无衬线），没填（全 0 / 非拉丁文本类）再按名字。只用来给随包中文字体挑 Serif / Sans 哪张在前。"""
+    low = name.lower()
+    if low == "serif":
+        return True
+    if low in ("sans-serif", "sans", "monospace", "cursive", "fantasy"):
+        return False
+    try:
+        from matplotlib import font_manager
+
+        path = font_manager.findfont(
+            font_manager.FontProperties(family=[name]), fallback_to_default=False
+        )
+        table = open_font_face(str(path), font_face_index(path)).get_sfnt_table("OS/2")
+        panose = bytes((table or {}).get("panose") or b"")
+        if len(panose) >= 2 and panose[0] == 2:
+            if 2 <= panose[1] <= 10:
+                return True
+            if 11 <= panose[1] <= 15:
+                return False
+    except (ValueError, RuntimeError, OSError):
+        pass
+    return _SERIF_NAME.search(name) is not None
 
 
 def _family_chain(fam) -> list[str]:
@@ -1017,7 +1249,15 @@ def _family_chain(fam) -> list[str]:
     manifest 与预检报的都是它；尾巴只在正文那张脸缺字形时逐字形接手。
     """
     head = [str(f) for f in fam] if isinstance(fam, (list, tuple)) else [str(fam)]
-    return head + [f for f in fallback_tail() if f not in head]
+    tail = list(fallback_tail())
+    sans, serif = BUNDLED_CJK_FAMILIES["cjk"], BUNDLED_CJK_FAMILIES["cjk-serif"]
+    if sans in tail and serif in tail and tail.index(sans) < tail.index(serif):
+        # 随包的中文字体两张都在：衬线正文配衬线中文、无衬线配无衬线（第一个画得出的正文族说了算）
+        lead = next((f for f in head if f in _GENERIC_FONT_FAMILIES or font_installed(f)), None)
+        if lead is not None and _is_serif_family(lead):
+            i, j = tail.index(sans), tail.index(serif)
+            tail[i], tail[j] = serif, sans
+    return head + [f for f in tail if f not in head]
 
 
 #: worker 这一侧认的字体文件扩展名：TrueType / OpenType 及它们的字体集。fname 放开

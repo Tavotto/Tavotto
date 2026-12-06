@@ -65,11 +65,15 @@ def _run(body: str, *args: str) -> dict:
 
 
 def _cjk_font() -> str | None:
-    """本机装着的、**不是** Tavotto 回退尾巴第一个的中日韩字体：脚本点名它，渲染里出现的必须是它而不是尾巴。"""
+    """本机**系统**装着的、不是 Tavotto 回退尾巴第一个的中日韩字体：脚本点名它，渲染里出现的必须是它而不是尾巴。
+
+    只数系统候选，不数随包的 Noto（ADR 0045 §8）：随包字体只在 Tavotto 的 worker 里注册，终端直接跑脚本看不到它，
+    拿它当「脚本点名的字体」会让「终端里确实是它」这条前提在没有系统中文字体的机器上不成立。"""
     got = _run(
         """
         import overrides
-        print(json.dumps({"tail": list(overrides.cjk_fallback_tail())}))
+        import os; os.environ["TAVOTTO_FONTS_DIR"] = os.devnull  # 随包字体不算：只看这台机器的系统字体
+        print(json.dumps({"tail": [n for n in overrides.cjk_fallback_candidates() if overrides.font_installed(n)]}))
         """
     )["tail"]
     return got[1] if len(got) > 1 else None
@@ -79,7 +83,8 @@ def _cjk_tail_first() -> str:
     return _run(
         """
         import overrides
-        print(json.dumps({"first": overrides.cjk_fallback_tail()[0]}))
+        import os; os.environ["TAVOTTO_FONTS_DIR"] = os.devnull
+        print(json.dumps({"first": [n for n in overrides.cjk_fallback_candidates() if overrides.font_installed(n)][0]}))
         """
     )["first"]
 
@@ -412,6 +417,26 @@ def test_safe_worker_export_cjk_with_inline_math(tmp_path):
     tail_first = _cjk_tail_first().replace(" ", "").replace("-", "").lower()
     assert not any(tail_first in f for f in norm(fonts)) or any(
         tail_first in f for f in norm(terminal)
+    )
+
+
+def test_safe_worker_export_draws_chinese_with_some_cjk_face_never_the_last_resort_boxes(tmp_path):
+    """真的 worker 进程（`worker.py --sandbox …`，与产品同一入口）导出汉字：嵌进 PDF 的必须有一张中文脸，不能是 matplotlib
+    自带的 LastResort 方框字体。没有系统中文字体的机器上，这张脸就是随包的 Noto（worker 读得到字体目录、注册得上）；
+    有系统字体的机器上是系统那张——两种世界都过，所以这条同时是「沙盒没挡掉字体目录」的看护。"""
+    body = """\
+def main():
+    with plt.rc_context({"font.family": "serif", "font.serif": ["STIXGeneral"]}):
+        fig, ax = plt.subplots(figsize=(3.0, 2.0))
+        ax.plot([0, 1, 2, 3], [1, 3, 2, 4])
+        ax.set_xlabel("横轴 (s)")
+        ax.set_title("纯中文标题")
+        fig.savefig("Fig1.pdf")
+"""
+    fonts = _safe_export_fonts(tmp_path, body)
+    assert not any("LastResort" in f for f in fonts), f"汉字画成了方框字体：{fonts}"
+    assert any(not f.startswith(("DejaVu", "STIX")) for f in fonts), (
+        f"没有任何中文脸嵌进 PDF：{fonts}"
     )
 
 
