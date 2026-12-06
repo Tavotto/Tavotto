@@ -859,6 +859,7 @@ def register_font_name_aliases() -> int:
 
     from matplotlib import font_manager
 
+    ensure_bundled_cjk()  # 随包中文字体要不要注册，在第一次读注册表之前定下来（见该函数）
     fm = font_manager.fontManager
     owner, seen = _ALIAS_CURSOR
     if owner is not fm:
@@ -1075,6 +1076,23 @@ def bundled_cjk_families() -> tuple[str, ...]:
     sync_font_caches()  # 注册让代次变了：派生缓存先作废，下面的探测才读得到新脸
     _BUNDLED_CJK = tuple(n for n in found if font_installed(n))
     return _BUNDLED_CJK
+
+
+_BUNDLED_DECIDED = False
+
+
+def ensure_bundled_cjk() -> None:
+    """在**第一次读字体注册表之前**决定随包中文字体注册不注册（每进程一次）。
+
+    注册是懒的（只有算回退尾巴时才发生），而 manifest 的 `font_families` 等是读注册表的：先读的那份 manifest 没有
+    Noto、后读的有，同一张图的两次渲染（编辑后写回再还原、预览与导出）就不相等。所以所有读注册表的入口
+    （`font_installed` / `manifest.installed_font_families` / `figsession.instrument_all`，都先经
+    `register_font_name_aliases`）先过这里；系统有中文字体时这里什么都不注册。"""
+    global _BUNDLED_DECIDED
+    if _BUNDLED_DECIDED:
+        return
+    _BUNDLED_DECIDED = True
+    cjk_fallback_tail()
 
 
 def cjk_fallback_tail() -> tuple[str, ...]:

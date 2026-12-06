@@ -65,11 +65,14 @@ def _run(body: str, *args: str) -> dict:
 
 
 def _cjk_font() -> str | None:
-    """本机装着的、**不是** Tavotto 回退尾巴第一个的中日韩字体：脚本点名它，渲染里出现的必须是它而不是尾巴。"""
+    """本机**系统**装着的、不是 Tavotto 回退尾巴第一个的中日韩字体：脚本点名它，渲染里出现的必须是它而不是尾巴。
+
+    只数系统候选，不数随包的 Noto（ADR 0045 §8）：随包字体只在 Tavotto 的 worker 里注册，终端直接跑脚本看不到它，
+    拿它当「脚本点名的字体」会让「终端里确实是它」这条前提在没有系统中文字体的机器上不成立。"""
     got = _run(
         """
         import overrides
-        print(json.dumps({"tail": list(overrides.cjk_fallback_tail())}))
+        print(json.dumps({"tail": [n for n in overrides.cjk_fallback_candidates() if overrides.font_installed(n)]}))
         """
     )["tail"]
     return got[1] if len(got) > 1 else None
@@ -79,7 +82,7 @@ def _cjk_tail_first() -> str:
     return _run(
         """
         import overrides
-        print(json.dumps({"first": overrides.cjk_fallback_tail()[0]}))
+        print(json.dumps({"first": [n for n in overrides.cjk_fallback_candidates() if overrides.font_installed(n)][0]}))
         """
     )["first"]
 

@@ -331,3 +331,19 @@ def test_names_and_env_agree_with_the_font_policy(tmp_path):
     assert set(by_file) == set(NOTO_FILES)
     for fn, f in by_file.items():
         assert got["faces"][fn] == got["names"][f["family"]]
+
+
+def test_registry_readers_see_the_same_registry_whichever_asks_first(tmp_path):
+    """反例（CI 上 `test_production_native_svg_v2_keeps_complete_edits_...` 红过）：随包字体的注册是懒的，先读注册表的
+    manifest（`font_families`）没有 Noto、后读的有，同一张图的两次渲染就不相等。读注册表的入口必须先把「注册不注册」定下来。"""
+    body = r"""
+    first = list(manifest.installed_font_families())   # 先读注册表，再算回退尾巴
+    tail = list(overrides.fallback_tail())
+    second = list(manifest.installed_font_families())
+    print(json.dumps({"same": first == second, "has_noto_first": "Noto Serif SC" in first, "tail": tail}))
+    """
+    got = run_in_worker(body, tmp_path)
+    assert got["same"] is True and got["has_noto_first"] is True
+    # 系统有中文字体时同样一致，且没有 Noto
+    sys_world = run_in_worker(body, tmp_path / "s", fake_system_cjk="Songti SC")
+    assert sys_world["same"] is True and sys_world["has_noto_first"] is False
