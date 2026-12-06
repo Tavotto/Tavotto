@@ -1182,7 +1182,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 2. **怎么给界面**：图是懒渲染的（`<img>` 一取才画），所以事实不放进 propose 响应；新增只读 `GET /api/ai/data-figure/thumbnail/<会话>/<项>/facts` → `{glyphs_missing: bool}`
    （不渲染；图没画好 = false；会话 / 项不认识沿用 `propose_candidate_unknown`；与缩略图同一套会话认证与「所选数据」闸门）。store 在缩略图到了之后问一次，结果进 `glyphGaps`，失败 = 当作没有。
 3. **界面**：当前预览的那一张有缺字时，图下（「依据」「为什么不是这张」那一带）多一行小灰字，独立一行、没有底色块 / 图标 / 红字，没有缺字就不占位；
-   zh-CN「图中部分文字缺少可用字体，将显示为方框。」，en-US「Some text in the figure has no available font and will appear as boxes.」（**建议稿，待维护者批准**）。
+   zh-CN「图中部分文字缺少可用字体，将显示为方框。」，en-US「Some text in the figure has no available font and will appear as boxes.」（维护者 2026-12-06 看过真页面截图后批准：「文案和位置可以，开 PR 吧」）。
    不新增稳定原因码（`datafigtelemetry.REASONS` 与代理 `contract.py` 不动）。
 4. **候选表补全**（`overrides.CJK_FALLBACK_CANDIDATES`，只追加在各平台组末尾，不改变已有的选择）：macOS `PingFang TC` / `PingFang HK` / `Hiragino Sans` / `Apple SD Gothic Neo`
    （本机 matplotlib 字体清单实测有）；Windows `Microsoft JhengHei` / `Yu Gothic` / `Malgun Gothic`（Microsoft 的 Windows 10 / 11 字体清单都有，
