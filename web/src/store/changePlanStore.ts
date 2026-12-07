@@ -272,7 +272,7 @@ export interface PlanEntry {
   scriptBusy?: boolean
   /** 一次动作没成时卡片上的一句灰字（下一次动作会清掉） */
   /** `agent_settled`：Agent 卡落定时插件那边已先应用、窗口里刚写的又没能自动撤回（之后又改过 / 换了画布）——卡留着如实说 */
-  notice?: 'apply_failed' | 'undo_failed' | 'restore_failed' | 'revise_stale' | 'agent_settled'
+  notice?: 'apply_failed' | 'undo_failed' | 'restore_failed' | 'revise_stale' | 'agent_settled' | 'canvas_unavailable'
   /** 应用后由这张卡标成「已处理」的意见 id（撤销时只还原这几条） */
   resolvedIds?: string[]
   /** 标已处理 / 还原没成：审阅页签上一句灰字 + 重试（不自动再试，免得失败时反复打后端） */
@@ -567,6 +567,14 @@ function allNeedScript(plan: ChangePlan): boolean {
 }
 
 /**
+ * 这份方案一处图内修改都没有、没处理的全是「要在画布上加标注」（ADR 0208 修订 2026-12-07）：助手来源据此直接转矢量编辑方案，不再停在失败卡等用户点。
+ * 混有别的原因（要改脚本 / 看不懂…）照旧出卡，由用户自己点。
+ */
+export function allNeedCanvas(plan: ChangePlan): boolean {
+  return plan.groups.length === 0 && plan.unhandled.length > 0 && plan.unhandled.every((u) => u.reason === 'needs_canvas_annotation')
+}
+
+/**
  * 这份方案一处图内修改都没有、没处理的全是「不是改图的要求」（聊天 / 提问 / 要解释，ADR 0206 修订 2026-11-27）：
  * 助手来源据此不出卡，把用户那句话原样交给普通助手对话（`runScript` 的聊天分支）。混合情形（有能改的、或还有别的原因）照旧出卡。
  */
@@ -792,7 +800,21 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
         void get().runScript(key)
         return
       }
+      // 助手来源：整条指令都是要在画布上加标注 = 不算失败，直接起矢量编辑方案（ADR 0208 修订 2026-12-07，推翻「点了才出」）；
+      // 起不来（画布变了 / 已有一份在生成）就落到下面的失败卡，卡上说一句并给重试
+      let canvasUnavailable = false
+      if (!todoPlan && e.from === 'assistant' && e.request.mode !== 'script' && view.code === 'change_plan_empty' && allNeedCanvas(plan)) {
+        if ((view as { replay_required?: boolean }).replay_required) replay(e)
+        patch(key, { plan })
+        if (get().runCanvasAnnotate(key)) {
+          // 原卡不再说话：用户的气泡与进行中的清单由接在后面的矢量卡画
+          patch(key, { status: 'handoff', failure: undefined })
+          return
+        }
+        canvasUnavailable = true
+      }
       patch(key, {
+        ...(canvasUnavailable ? { notice: 'canvas_unavailable' as const } : {}),
         versions: [{ planId, plan, beforeSrc: src(plan.preview.before), afterSrc: src(plan.preview.after), unchecked: initialUnchecked(plan) }],
         plan,
         unchecked: initialUnchecked(plan),
@@ -1020,14 +1042,19 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
 
     runCanvasAnnotate: (key) => {
       const e = get().entries[key]
+      if (!e || !wantsCanvasAnnotation(e)) return false
       const ds = useDocumentStore.getState()
-      // 只在发起时的那份文档 / 画布上做（矢量方案是对当前画布算的）
-      if (!e || !wantsCanvasAnnotation(e) || !canvasAnnotateRunner || ds.documentId !== e.documentId || ds.loadSeq !== e.loadSeq || ds.activeCanvasId !== e.canvasId) return false
+      // 只在发起时的那份文档 / 画布上做（矢量方案是对当前画布算的）；发不出去不再静默：卡上留一句话 + 重试（`notice`）
       const text = e.instruction ?? e.request.instruction ?? ''
-      if (!text.trim()) return false
-      const k = canvasAnnotateRunner(text, { followsKey: key })
-      if (!k) return false
-      patch(key, { canvasStarted: true })
+      const k =
+        canvasAnnotateRunner && ds.documentId === e.documentId && ds.loadSeq === e.loadSeq && ds.activeCanvasId === e.canvasId && text.trim()
+          ? canvasAnnotateRunner(text, { followsKey: key })
+          : null
+      if (!k) {
+        patch(key, { notice: 'canvas_unavailable' })
+        return false
+      }
+      patch(key, { canvasStarted: true, notice: undefined })
       return true
     },
 

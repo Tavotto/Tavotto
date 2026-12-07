@@ -1091,6 +1091,7 @@
       "runScriptRest": "剩下的改脚本来做 ›",
       "restJoin": "，",
       "canvasAnnotate": "改在画布上加",
+      "canvasUnavailable": "这条要加在画布上，但画布已变化或另有一份方案在生成，这次没有发出。",
       "runScript": "改脚本做剩下的",
       "runScriptAll": "改脚本来做",
       "scriptFailed": "没能交给 Agent 改脚本，图没有改动",

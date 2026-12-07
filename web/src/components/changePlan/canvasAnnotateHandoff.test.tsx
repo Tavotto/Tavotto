@@ -144,10 +144,21 @@ it('点了才转交：矢量方案请求带原话、选区为空；原卡收起�
   expect(document.body.querySelectorAll('[data-change-plan-user]')).toHaveLength(1)
 })
 
-it('不是发起时的那张画布：不转交', () => {
-  put(entry({ canvasId: 'another' }))
+it('不是发起时的那张画布：不转交，也不静默——记 canvas_unavailable，失败卡说一句并给「重试」、不再给转交按钮', () => {
+  put(entry({ canvasId: 'another', status: 'failed', failure: { code: 'change_plan_empty' }, plan: { ...PLAN, groups: [] } }))
   expect(useChangePlanStore.getState().runCanvasAnnotate('a')).toBe(false)
   expect(createPlan).not.toHaveBeenCalled()
+  expect(useChangePlanStore.getState().entries.a.notice).toBe('canvas_unavailable')
+  render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
+  expect(q('[data-change-plan-notice="canvas_unavailable"]')).not.toBeNull()
+  expect(q('[data-change-plan-failed-action]')!.getAttribute('data-change-plan-failed-action')).toBe('retry')
+  expect(q('[data-change-plan-canvas-annotate]')).toBeNull()
+})
+
+it('已自动转给矢量方案的原卡（handoff + canvasStarted）不画字，不出现「这条没法直接改图」', () => {
+  put(entry({ status: 'handoff', canvasStarted: true, plan: { ...PLAN, groups: [] } }))
+  render(<ChangePlanCard entry={useChangePlanStore.getState().entries.a} />)
+  expect(host.textContent).toBe('')
 })
 
 function Live({ k }: { k: string }) {

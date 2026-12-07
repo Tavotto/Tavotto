@@ -62,6 +62,8 @@ export function ChangePlanCard({ entry, latest = true }: { entry: PlanEntry; lat
   if (status === 'failed') return <FailedCard entry={entry} />
   // 助手来源，整条指令都要改脚本：这里只留一行灰字，接着由改脚本那一轮自己说话
   if (status === 'handoff') {
+    // 转给了画布上的矢量编辑方案（ADR 0208 修订 2026-12-07）：原卡不留字，用户的气泡与清单由后面那张矢量卡画
+    if (entry.canvasStarted) return null
     return (
       <p className="px-1 text-sm text-ink-3" data-change-plan-handoff>
         {cp('card.handoff')}
@@ -312,7 +314,8 @@ function ReviseLock({ children }: { children: React.ReactElement }) {
  */
 function FailedCard({ entry }: { entry: PlanEntry }) {
   const code = entry.failure?.code ?? 'change_plan_failed'
-  const action = failureAction(code, entry.failure?.params)
+  // 转画布发不出去（画布变了 / 另一份在生成）：主动作就是重新发送这条指令
+  const action = entry.notice === 'canvas_unavailable' ? 'retry' : failureAction(code, entry.failure?.params)
   const store = useChangePlanStore.getState
   const un = code === 'change_plan_empty' ? unhandledViews(entry) : []
   const assistant = entry.from === 'assistant'
@@ -339,6 +342,11 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
           </div>
         ) : (
           <p className="text-sm text-ink-3">{failureText(code, entry.failure?.params, assistant)}</p>
+        )}
+        {entry.notice === 'canvas_unavailable' && (
+          <p className="text-xs text-ink-3" data-change-plan-notice="canvas_unavailable">
+            {cp('card.canvasUnavailable')}
+          </p>
         )}
         {entry.notice === 'restore_failed' && (
           <p className="text-xs text-ink-3" data-change-plan-notice="restore_failed">
@@ -377,7 +385,7 @@ function FailedCard({ entry }: { entry: PlanEntry }) {
           <Button variant="ghost" className="-ml-3" onClick={run} disabled={entry.scriptBusy} data-change-plan-failed-action={action}>
             {label}
           </Button>
-          {assistant && code === 'change_plan_empty' && wantsCanvasAnnotation(entry) && (
+          {assistant && code === 'change_plan_empty' && wantsCanvasAnnotation(entry) && entry.notice !== 'canvas_unavailable' && (
             <Button variant="ghost" onClick={() => void store().runCanvasAnnotate(entry.key)} data-change-plan-canvas-annotate>
               {cp('card.canvasAnnotate')}
             </Button>

@@ -22,6 +22,7 @@ export default interface Resources {
         "axisY": "纵轴",
         "beforeAlt": "当前的图",
         "canvasAnnotate": "改在画布上加",
+        "canvasUnavailable": "这条要加在画布上，但画布已变化或另有一份方案在生成，这次没有发出。",
         "commentsN_other": "{{count}} 条意见",
         "connect": "连接 AI",
         "dataChangedAsk": "这会改动图里画的数据，要应用吗？",

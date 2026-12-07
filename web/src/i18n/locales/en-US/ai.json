@@ -1114,6 +1114,7 @@
       "runScriptRest": "edit the script for the rest ›",
       "restJoin": ", ",
       "canvasAnnotate": "Add it on the canvas",
+      "canvasUnavailable": "This needs to be added on the canvas, but the canvas has changed or another plan is still running, so it was not sent.",
       "runScript": "Edit the script for the rest",
       "runScriptAll": "Edit the script instead",
       "scriptFailed": "Couldn't hand this to the Agent; the figure is unchanged",

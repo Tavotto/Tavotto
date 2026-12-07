@@ -12,9 +12,12 @@ const createChangePlan = vi.fn()
 const getChangePlan = vi.fn()
 const discardChangePlan = vi.fn(async () => ({ discarded: true }))
 const requestRender = vi.fn()
+const createVectorEditPlan = vi.fn()
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
+  createVectorEditPlan: (...a: unknown[]) => createVectorEditPlan(...a),
+  getVectorEditPlan: () => new Promise(() => undefined),
   createChangePlan: (...a: unknown[]) => createChangePlan(...a),
   getChangePlan: (...a: unknown[]) => getChangePlan(...a),
   discardChangePlan: (...a: unknown[]) => discardChangePlan(...(a as [])),
@@ -25,6 +28,7 @@ vi.mock('@/store/renderScheduler', async (importOriginal) => ({
 }))
 
 import { setCurrentProjectId } from '@/lib/session'
+import { runVectorEdit } from './vectorPlanActions' // 同时注册「改在画布上加」要起的矢量方案
 import { useAiStore } from './aiStore'
 import { useDocumentStore } from './documentStore'
 import { useChangePlanStore, type ScriptFallback } from './changePlanStore'
@@ -93,6 +97,7 @@ beforeEach(async () => {
     return { plan_id: 'p1', state: 'running' }
   })
   getChangePlan.mockReset()
+  createVectorEditPlan.mockReset().mockResolvedValue({ plan_id: 'vp1', state: 'running' })
   discardChangePlan.mockClear()
   requestRender.mockReset()
   start.mockReset().mockResolvedValue('accepted')
@@ -551,5 +556,64 @@ describe('改脚本做剩下的：把图内已改的部分写进指令', () => {
     await ask()
     await tick()
     expect(start.mock.calls[0][0].prompt).toBe(FALLBACK.prompt)
+  })
+})
+
+describe('整条都要在画布上加标注（ADR 0208 修订 2026-12-07：自动转矢量方案，不再等用户点）', () => {
+  const canvasOnly = plan({ groups: [], candidate_patches: BASE, unhandled: [{ comment_id: 'a1', reason: 'needs_canvas_annotation' }] })
+  const askCanvas = () => cps().requestFromAssistant('p1', { instruction: '使用矢量图工具画一个月亮' }, { ...FALLBACK, canvas: ds().activeCanvasId, generation: useAiStore.getState().generation })
+
+  it('groups 为空、unhandled 全是 needs_canvas_annotation：自动发矢量方案（原话、选区空），原卡收成 handoff 且不留字，不走改脚本', async () => {
+    getChangePlan.mockResolvedValue(ready(canvasOnly, { code: 'change_plan_empty' }))
+    const key = (await askCanvas()) as string
+    await tick()
+    expect(createVectorEditPlan).toHaveBeenCalledOnce()
+    expect(createVectorEditPlan.mock.calls[0][0]).toMatchObject({ instruction: '使用矢量图工具画一个月亮', selection: [] })
+    expect(cps().entries[key]).toMatchObject({ status: 'handoff', canvasStarted: true })
+    const next = Object.values(cps().entries).find((e) => e.kind === 'vector')!
+    expect(next).toMatchObject({ followsKey: key, status: 'generating' })
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('反证：还混有别的原因（要改脚本 / 看不懂）：不自动转，仍是失败卡，一次矢量请求都不发', async () => {
+    for (const other of ['needs_script', 'unclear'] as const) {
+      createVectorEditPlan.mockClear()
+      cps().clear()
+      getChangePlan.mockResolvedValue(ready(plan({ groups: [], unhandled: [{ comment_id: 'a1', reason: 'needs_canvas_annotation' }, { comment_id: 'a1', reason: other }] }), { code: 'change_plan_empty' }))
+      const key = (await askCanvas()) as string
+      await tick()
+      expect(createVectorEditPlan).not.toHaveBeenCalled()
+      expect(cps().entries[key]).toMatchObject({ status: 'failed', failure: { code: 'change_plan_empty' } })
+      expect(cps().entries[key].notice).toBeUndefined()
+    }
+  })
+
+  it('反证：有能改的图内修改（groups 非空）：照旧出待确认卡，不自动转', async () => {
+    getChangePlan.mockResolvedValue(ready(plan({ unhandled: [{ comment_id: 'a1', reason: 'needs_canvas_annotation' }] })))
+    const key = (await askCanvas()) as string
+    await tick()
+    expect(createVectorEditPlan).not.toHaveBeenCalled()
+    expect(cps().entries[key].status).toBe('ready')
+  })
+
+  it('发不出去（这张画布上已有一份矢量方案在生成）：不静默——失败卡带 canvas_unavailable 的一句话，主动作是重试', async () => {
+    expect(runVectorEdit('先前那条', [], { allowEmpty: true })).not.toBeNull() // 占住这张画布
+    createVectorEditPlan.mockClear()
+    getChangePlan.mockResolvedValue(ready(canvasOnly, { code: 'change_plan_empty' }))
+    const key = (await askCanvas()) as string
+    await tick()
+    expect(createVectorEditPlan).not.toHaveBeenCalled()
+    expect(cps().entries[key]).toMatchObject({ status: 'failed', notice: 'canvas_unavailable' })
+    expect(cps().entries[key].canvasStarted).toBeUndefined()
+  })
+
+  it('点按钮那条路同样不静默：指令为空发不出去 → 记下 canvas_unavailable', async () => {
+    getChangePlan.mockResolvedValue(ready(plan({ groups: [], unhandled: [{ comment_id: 'a1', reason: 'needs_canvas_annotation' }, { comment_id: 'a1', reason: 'unclear' }] }), { code: 'change_plan_empty' }))
+    const key = (await askCanvas()) as string
+    await tick()
+    cps().patchEntry(key, { instruction: '', request: { ...cps().entries[key].request, instruction: '' } })
+    expect(cps().runCanvasAnnotate(key)).toBe(false)
+    expect(cps().entries[key].notice).toBe('canvas_unavailable')
+    expect(createVectorEditPlan).not.toHaveBeenCalled()
   })
 })
