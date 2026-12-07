@@ -262,3 +262,32 @@ describe('没有授权时 Tavotto Agent 是一行「开通入口」，不是连�
     expect(r.querySelector('[data-connect-action="hosted-unlock"]')).toBeNull()
   })
 })
+
+describe('新手首屏（没有任何可用连接）里的 Tavotto Agent 开通入口', () => {
+  const noAi = (locked: boolean) => {
+    const base = connectCapsOf([])
+    return { ...base, vendors: [...(locked ? [lockedVendor()] : []), ...(base.vendors ?? [])] }
+  }
+  beforeEach(() => {
+    useUiStore.setState({ proOpen: false } as never)
+  })
+
+  it('未授权：首屏第一行就是它，仍是「开通 Pro 以启用」，点了打开 Pro 页', async () => {
+    useAiStore.setState({ caps: noAi(true), connection: null })
+    await render(<ConnectAiDialog open onClose={() => {}} />)
+    expect(document.body.querySelector('[data-connect-starter="subscription"]')).toBeTruthy() // 确实是首屏
+    const r = row(HOSTED_AI_ID)
+    expect(r.parentElement!.firstElementChild).toBe(r)
+    expect(r.querySelector('[data-connect-action="hosted-unlock"]')!.textContent).toBe(cx('hostedUnlock'))
+    expect(r.querySelector('[data-connect-action="hosted"]')).toBeNull()
+    await click(r.querySelector('[data-connect-action="hosted-unlock"]')!)
+    expect(useUiStore.getState().proOpen).toBe(true)
+  })
+
+  it('收款入口关着（引擎不给这一行）：首屏没有它', async () => {
+    useAiStore.setState({ caps: noAi(false), connection: null })
+    await render(<ConnectAiDialog open onClose={() => {}} />)
+    expect(document.body.querySelector('[data-connect-starter="subscription"]')).toBeTruthy()
+    expect(ids()).not.toContain(HOSTED_AI_ID)
+  })
+})

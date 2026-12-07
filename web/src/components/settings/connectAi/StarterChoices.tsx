@@ -133,6 +133,7 @@ export function StarterChoices({
   onOther,
   onConnected,
   renderKeyRow,
+  renderHostedRow,
   icons,
 }: {
   chatgpt: AiVendor
@@ -142,12 +143,15 @@ export function StarterChoices({
   onOther: () => void
   onConnected: (c: AiConnection) => void
   renderKeyRow: (v: AiVendor) => React.ReactNode
+  /** 「Tavotto Agent」没有授权时的开通入口那一行（可选；没有 = 不画）。排在最前，与完整列表同序 */
+  renderHostedRow?: () => React.ReactNode
   /** 三行前面的图标（可选，见 `StarterIcons`） */
   icons?: StarterIcons
 }) {
   return (
     <>
       <ul className="-mx-4 flex flex-col">
+        {renderHostedRow?.()}
         <SubscriptionStarterRow vendor={chatgpt} onConnected={onConnected} icon={icons?.subscription} />
         <li data-connect-starter="key" className="flex flex-col px-4 py-2">
           <div className="flex min-h-9 items-center gap-3">
