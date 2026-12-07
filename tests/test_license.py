@@ -1129,6 +1129,18 @@ def test_ai_usage_edge_values_and_failures(server, reply, want):
     assert lic.ai_usage() == {"agent_used": want}
 
 
+def test_ai_usage_null_remaining_logs_a_distinct_code(server, caplog):
+    """服务端 200 但 remaining:null（账上金额没补齐）≠ 成功：日志码要能分开，且不进缓存（下次照常再问）。"""
+    server.features = ["hosted-ai"]
+    activated(server)
+    server.script = [(200, {"remaining": None}), (200, {"remaining": 0.5})]
+    with caplog.at_level("INFO"):
+        assert lic.ai_usage() == {"agent_used": None}
+        assert "ai_usage remaining_unknown" in caplog.text
+        assert lic.ai_usage() == {"agent_used": 0.5}
+        assert "ai_usage ok" in caplog.text
+
+
 def test_ai_usage_without_the_feature_or_token_is_offline(server):
     assert lic.ai_usage() == {"agent_used": None}  # 没有令牌
     activated(server)  # 令牌里只有 review-plus

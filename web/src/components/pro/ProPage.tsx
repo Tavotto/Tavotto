@@ -23,6 +23,8 @@ const TIER_KEYS = new Set(['year', 'season', 'sprint', 'team', 'perpetual'])
 
 /** 80% 起给一行灰字（ADR 0200 §二）；比例是 0–1 的已用量 */
 const NEAR_END = 0.8
+/** 用量没取到时的补取间隔（毫秒），补四次（约一分钟）就停 */
+const USAGE_RETRY_MS = [3000, 8000, 20_000, 45_000]
 
 /**
  * Pro 页（维护者 2026-11-24）：一页三块。
@@ -48,7 +50,36 @@ export function ProPage() {
   }, [status, load])
   useEffect(() => {
     if (state === 'active' || state === 'expired' || state === 'perpetual') void loadAccount()
-    if (state === 'active') void loadUsage()
+    if (state !== 'active') return
+    // 刚激活时服务端可能还给不出用量（`remaining: null`，账上的金额没补齐，要等到第一次用内置 AI 才补），
+    // 这时取一次就不再有人去取，要关掉再打开才好。没取到就按退避间隔再取（约一分钟后停）；窗口重新回到前台时仍没取到就再取一次。
+    // 取到、状态变化或离开这一页就停
+    let cancelled = false
+    let timer: number | undefined
+    const known = () => {
+      const u = useLicenseStore.getState().usage
+      return !!u && u.agent_used !== null && u.review_new_left !== null
+    }
+    const attempt = async (n: number) => {
+      window.clearTimeout(timer)
+      await loadUsage()
+      if (cancelled || known() || n >= USAGE_RETRY_MS.length) return
+      timer = window.setTimeout(() => void attempt(n + 1), USAGE_RETRY_MS[n])
+    }
+    const onBack = () => {
+      if (document.visibilityState === 'hidden' || known()) return
+      // 额外取一次，不动已排着的退避重试（取消它会让剩下的自动重试全丢）
+      void loadUsage()
+    }
+    void attempt(0)
+    document.addEventListener('visibilitychange', onBack)
+    window.addEventListener('focus', onBack)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onBack)
+      window.removeEventListener('focus', onBack)
+    }
   }, [state, loadAccount, loadUsage])
 
   if (!licenseVisible(status)) return null
