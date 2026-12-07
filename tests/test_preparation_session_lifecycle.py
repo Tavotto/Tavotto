@@ -273,6 +273,42 @@ def test_a_pillow_script_that_wrote_into_the_default_sandbox_gets_the_reason_but
     assert final["facts"] == {"execution_finished": True, "figure_captured": False}
 
 
+def test_a_hand_written_svg_embedding_a_photo_gets_the_svg_hint_and_the_convert_remedy(
+    client, tmp_path, fake_pool, sessions
+):
+    """照片经 `Image.save` 存进内存缓冲、base64 嵌进手写 SVG（反馈包 TVD-E0EH）：默认沙盒模式、这次没写出任何文件，
+    仍给手写 SVG 的原因句，修法走「生成可编辑版本」而不是 AI 修复。"""
+    root = _project(tmp_path, "p")
+    _open(client, root)
+    box = tmp_path / "box"
+    box.mkdir()
+    fake_pool["worker_factory"] = _sandbox_factory(root, box)
+    fake_pool["build_resp"] = lambda: {
+        "ok": True,
+        "stems": {},
+        "descriptors": [],
+        "runtime": {"pid": 1},
+    }
+    final = _no_figure_report(
+        client,
+        root,
+        "import base64, io\nfrom pathlib import Path\nfrom PIL import Image\n"
+        "def encode(src):\n    buf = io.BytesIO()\n    Image.open(src).save(buf, format='JPEG')\n"
+        "    return base64.b64encode(buf.getvalue()).decode('ascii')\n"
+        "data = encode('photo.jpg')\n"
+        "Path.home().joinpath('out.svg').write_text("
+        "f'<svg><image href=\"data:image/jpeg;base64,{data}\"/></svg>')\n",
+    )
+    assert final["outcome"]["kind"] == "execution_finished_no_figure"
+    assert final["no_figure_hint"] == {
+        "kind": "raster_script",
+        "library": "svg",
+        "in_project": False,
+        "path": None,
+    }
+    assert final["remedy"]["kind"] == "convert_to_matplotlib"
+
+
 def test_a_pillow_script_that_wrote_nothing_in_the_sandbox_gets_no_hint(
     client, tmp_path, fake_pool, sessions
 ):
