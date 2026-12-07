@@ -195,42 +195,73 @@ describe('Pro 页', () => {
     expect(q('[data-license-action="enter"]')).not.toBeNull() // 重新输入激活码的口子
   })
 
-  it('同一个窗口里激活成功：第一次没取到用量时隔几秒自动补取，不用关掉再打开', async () => {
-    let activated = false
-    let usageCalls = 0
+  /** 用量接口前 `nullFor` 次回 null（服务端刚激活给不出），之后回 0.2；返回调用计数 */
+  function mockActivation(nullFor: number) {
+    const calls = { usage: 0, activated: false }
     vi.stubGlobal(
       'fetch',
-      vi.fn((u: string, init?: { method?: string }) => {
+      vi.fn((u: string) => {
         const path = new URL(u, 'http://x').pathname
         if (path.endsWith('/license/activate')) {
-          activated = true
+          calls.activated = true
           return json({ ok: true, ...ACTIVE })
         }
         if (path.endsWith('/license/usage')) {
-          usageCalls += 1
-          // 刚激活那一刻服务端还没就绪：第一次取回 null，之后才有
-          return json({ agent_used: usageCalls >= 2 ? 0.2 : null })
+          calls.usage += 1
+          return json({ agent_used: calls.usage > nullFor ? 0.2 : null })
         }
         if (path.endsWith('/review/quota')) return json({ new_left: 3, update_left: null })
         if (path.endsWith('/license/account')) return json(ACCOUNT)
-        void init
-        return json(activated ? ACTIVE : BASE)
+        return json(calls.activated ? ACTIVE : BASE)
       }),
     )
-    vi.useFakeTimers()
-    await render()
-    expect(q('[data-pro-state="none"]')).not.toBeNull()
-    await act(async () => {
+    return calls
+  }
+  const activate = () =>
+    act(async () => {
       await useLicenseStore.getState().activate('TVK-AAAA-BBBB-CCCC')
     })
+
+  it('同一个窗口里激活成功：用量一开始给不出时按退避间隔补取，第三次取到，之后不再请求', async () => {
+    const calls = mockActivation(2)
+    vi.useFakeTimers()
+    await render()
+    await activate()
     expect(q('[data-pro-state="active"]')).not.toBeNull()
-    expect(q('[data-pro-usage="agent"] [data-pro-usage-note]')).not.toBeNull() // 第一次没取到
+    expect(calls.usage).toBe(1)
     expect(q('[data-pro-usage-pct]')).toBeNull()
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(3100)
-    })
+    await act(async () => void (await vi.advanceTimersByTimeAsync(3100)))
+    expect(calls.usage).toBe(2)
+    expect(q('[data-pro-usage-pct]')).toBeNull()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(8100)))
+    expect(calls.usage).toBe(3)
     expect(q('[data-pro-usage-pct]')?.textContent).toContain('20')
     expect(q('[data-pro-usage="review"]')?.textContent).toContain('3')
+    await act(async () => void (await vi.advanceTimersByTimeAsync(120_000)))
+    expect(calls.usage).toBe(3)
+  })
+
+  it('一直给不出：约一分钟（共五次）后停，不再续排', async () => {
+    const calls = mockActivation(99)
+    vi.useFakeTimers()
+    await render()
+    await activate()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300_000)))
+    expect(calls.usage).toBe(5)
+  })
+
+  it('用量还没取到时窗口回到前台：再取一次；取到后回前台不再请求', async () => {
+    const calls = mockActivation(5)
+    vi.useFakeTimers()
+    await render()
+    await activate()
+    await act(async () => void (await vi.advanceTimersByTimeAsync(300_000))) // 五次都没取到，退避已停
+    expect(calls.usage).toBe(5)
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    expect(calls.usage).toBe(6)
+    expect(q('[data-pro-usage-pct]')?.textContent).toContain('20')
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    expect(calls.usage).toBe(6)
   })
 
   it('入口没开：对话框整个不渲染', async () => {

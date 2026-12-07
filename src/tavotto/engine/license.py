@@ -112,7 +112,8 @@ OPS = frozenset(
         "ai_task",
     }
 )
-LOG_RESULTS = frozenset(FAILURES) | {"ok"}
+#: `remaining_unknown`：服务端回了 200 但没给出额度比例（`remaining: null`），不是成功也不是失败，日志里要能分开
+LOG_RESULTS = frozenset(FAILURES) | {"ok", "remaining_unknown"}
 
 API_TIMEOUT_S = 15
 API_MAX_BYTES = 64 * 1024
@@ -1021,7 +1022,7 @@ def ai_usage() -> dict:
             return none
         rem = got.get("remaining")
         if rem is None:
-            _log("ai_usage", "ok")
+            _log("ai_usage", "remaining_unknown")
             return none
         if isinstance(rem, bool) or not isinstance(rem, (int, float)) or rem != rem:
             _log("ai_usage", "server")
