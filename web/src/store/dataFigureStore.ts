@@ -206,6 +206,11 @@ interface DataFigureStore {
    * 主图上方显示一行，约 5 秒后自己回到 null；换文件 / 取消 / 关掉临时标签时清掉。用户动过下拉（出「试试建议」胶囊）时不设
    */
   aiOutcome: 'applied' | 'confirmed' | null
+  /**
+   * 「读懂数据」判这份文件「写脚本能得到更深结果」（`script.recommended`）时置为那份文件的路径，只在单份流程里置；
+   * 没有界面读它——`dataPrepareStore` 订阅它来自动启动整理（ADR 0215 修订 2026-12-07）
+   */
+  scriptHint: string | null
   /** 这一轮里「读懂数据」真的起过（响应里的 `understanding` 不是 `off`）：数据页右栏据此把隐私说明显示一次；只由 `trackUnderstanding` 置位，换项目 / 清空时回到 false */
   understandingSent: boolean
   /** 模型建议与此刻的映射不同、但用户已经动过下拉（或正在出图）没有自动套用：右栏标题行的胶囊；点一下才套用，不点就是忽略 */
@@ -396,6 +401,7 @@ const initial = {
   fresh: null as FreshFigure | null,
   understanding: false,
   aiOutcome: null,
+  scriptHint: null as string | null,
   understandingSent: false,
   suggestion: null as Suggestion | null,
   autoPicks: {} as Record<string, unknown>,
@@ -779,6 +785,8 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       understandingJob = null
       set({ understanding: false })
       if (v.state === 'ready') {
+        const hinted = get().selected?.path
+        if (v.script?.recommended === true && hinted && !get().group) set({ scriptHint: hinted })
         const sug = suggestionFrom(v, get().selected?.path ?? null, !get().group)
         if (sug) onUnderstood(sug, waited)
       }

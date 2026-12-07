@@ -284,6 +284,62 @@ def test_unknown_top_level_key_or_wrong_types_fail_the_whole_answer(tmp_path):
         assert run.model is None and len(t.calls) == 1  # 形状不对不重试
 
 
+def test_script_recommendation_reaches_the_payload_and_is_absent_otherwise(tmp_path):
+    """ADR 0215 修订 2026-12-07：模型判「写脚本能得到更深结果」→ payload.script；没给 / 不建议 = 没有这个键（前端按 false）。"""
+    case = BY_ID["RC-01"]
+    run, _ = final(
+        case, tmp_path, tweak(case, script={"recommended": True, "reason": "trajectory"})
+    )
+    assert run.payload["script"] == {"recommended": True, "reason_code": "trajectory"}
+    for answer in (
+        case["model_answer"],  # 旧模型 / 旧缓存：根本没有这个字段
+        tweak(case, script={"recommended": False, "reason": "trajectory"}),
+    ):
+        run, _ = final(case, tmp_path, answer)
+        assert run.state == "ready" and "script" not in run.payload
+
+
+def test_script_judgement_degrades_alone_and_never_sinks_the_answer(tmp_path):
+    case = BY_ID["RC-01"]
+    run, _ = final(case, tmp_path, tweak(case, script={"recommended": True, "reason": "made_up"}))
+    assert run.payload["script"] == {
+        "recommended": True,
+        "reason_code": "other",
+    }  # 码不在闭集 = other
+    for bad in ("yes", {"recommended": "true"}, {"recommended": True, "why": "x"}, [1]):
+        run, _ = final(case, tmp_path, tweak(case, script=bad))
+        assert run.state == "ready" and "script" not in run.payload, (
+            bad
+        )  # 形状不对：只丢这一项，列角色照常
+    assert set(R.SCRIPT_REASONS) >= {
+        "trajectory",
+        "per_record",
+        "needs_derived",
+        "multi_block",
+        "other",
+    }
+
+
+def test_script_field_is_part_of_the_prompt_and_therefore_of_the_cache_key():
+    """提示词教模型给 `script`；它进 PROMPT_VERSION → 旧缓存（没有这项判断）整体失效重问，不会拿旧回答当「不建议」。"""
+    sp = R.system_prompt()
+    assert "script" in sp and all(code in sp for code in R.SCRIPT_REASONS)
+    old = R.hashlib.sha256(
+        (
+            sp.split("\n\n## 要不要写脚本")[0]
+            + R.header_system_prompt()
+            + json.dumps(list(R.ROLES))
+        ).encode("utf-8")
+    ).hexdigest()[:16]
+    assert old != R.PROMPT_VERSION
+
+
+def test_a_cached_judgement_from_before_the_field_existed_reads_as_not_recommended():
+    old = {"shape": {"columns": [{"name": "a", "role": "measure"}], "picks": {}, "cells": []}}
+    j = R.Judgement.from_json(old)
+    assert "script" not in j.shape
+
+
 def test_replicate_unit_never_becomes_a_user_fact(tmp_path):
     case = BY_ID["RC-22"]
     run, _ = with_model(case, tmp_path)

@@ -416,3 +416,24 @@ app 层按会话取（`ai_data_prepare_figure.resolve`）：不在 / 别的项�
 **未验证**：真实网关上 `data_prepare` 的开任务 / 额度（infra 尚未部署，部署前开任务会得到 `kind_disabled`，已按上面的落点兜住）；真模型（DeepSeek 经网关）整理质量未评测。
 
 **测试**：`tests/test_ai_data_prepare_session.py`（内置 AI 段：auto 取内置、指定 / 关 / 订阅不换别家、开 `data_prepare` 任务、上限压预算、各失败码、auto 退自己的 Key、每轮必关）、`tests/test_ai_data_prepare_toggle.py`（`prepare_connection`）、`web/src/components/datastudio/dataPrepare.test.tsx`。
+
+## 修订（2026-12-07）：写脚本能得到更深的结果，就优先写脚本——Agent 要知道怎么分析，选中文件时自动开始
+
+**起因与维护者原话（2026-12-07）**：真实案例是 LAMMPS 轨迹 `random_roughness_sq2.0.lammpstrj`（表面粗糙度模型）被规则当表格读，画出一张没有意义的图；理想结果是脚本按帧算表面高度的 Ra / Rq / Sq 等再出图。维护者说：「Agent 分析脚本这件事情，不能光有工具，一定要让 Agent 知道如何分析，只要写脚本能够得到更深层次更好的结果，就优先写脚本进行分析。」
+
+**决定**（两条合一）：
+1. **让 Agent 知道怎么分析**：整理 Agent 的系统提示（`prepare_tools.PREPARE_SYSTEM_PROMPT`）原来只有「把原始文件整理成一张整洁的表」，分析方法只有末尾一小段（轨迹按帧给每帧量）。现把「What table to make」换成一套短的分析方法 `How to analyse`：先说出数据是什么与科研问题；选能回答问题的**派生量**，只搬运原始列是最后手段；口径（公式、参照、单位、分箱、剔除了什么）写进脚本并写进 `finish` 的总结；表要小到能读（每帧 / 每步 / 每组 / 每个区间一行，不是每个原子一行）。再按数据类型各给几行要点——分子动力学轨迹（按帧；表面高度 → Ra / Rq / Sq / 峰谷差及随时间的变化；温度 / 能量、RDF、MSD 与扩散系数、配位数、沿一轴的密度剖面）、仪器谱图（峰位置与峰高、归一化、基线、保留仪器单位）、时间序列日志（按步 / 时间窗聚合、保留各列单位）、多文件 / 多次测量（每个 x 给均值与误差、写明 sd 还是 sem 与重复数）、多块拼接的文件（先拆块并给每行标块）。需要的取舍数据定不了时按文件自己的标签取、说明取了哪种，只有两种读法会得出不同科研结论时才 `ask_user`。篇幅控制在约 7 KB 以内（测试 `test_the_prompt_teaches_how_to_analyse_not_only_how_to_tidy` 限 12 KB 并按要点断言，不是逐字金样）；超出就该挪成按需读取的参考，不继续往提示里堆（现有工具集里 `read_file` 只读候选目录与登记的数据文件，没有内置只读参考的读根，所以本期不做参考文件）。既有硬规则、脚本契约、`ask_user` / `finish` 约定**一字未动**。
+2. **路由：谁来判断「写脚本更深」**：
+   - **读懂数据**（`ai_data_roles`）的回答多一项可选的 `script: {recommended, reason}`：原始列只是中间量（轨迹 / 逐原子 / 逐记录、要聚合或算派生量才有意义、多块拼接的仪器导出）时模型给 `true`。`reason` 是闭集码（`SCRIPT_REASONS`：`trajectory` / `per_record` / `needs_derived` / `multi_block` / `other`，不在闭集里降成 `other`）。**附加判断，坏了只丢这一项**，不拖垮整份列角色回答（其余字段的整份拒收规矩不变）；没给 / 不建议 = false，payload 里没有 `script` 键。提示词因此改变，`PROMPT_VERSION` 随之变，旧缓存整体失效重问（旧缓存里的回答没有这项判断，不会被当成「不建议」沿用）；`Judgement.from_json` 对没有该键的旧文件照常读。payload：`script: {recommended: true, reason_code}`，只在建议时出现。
+   - **前端自动启动**（`dataPrepareStore.autoStart`，`DataDrawer` 的 `onSelect` 与读懂数据的结果两处调用）：用户在清单里**点选**单个文件（不是合画、不是多选、不是方向键漫游的 `onFocusRow`、不是出图中），且「整理此刻可用」（探测可用 + 读懂数据在用 Key / 账号登录连接，即与输入框同一判据），且这份文件没有任何整理会话（`ready` / `failed` / `cancelled` / `asking` 一律不再起，也不替用户「接着说」），下列任一成立就等于用户发了一次空要求（`submit(path, '')`，即默认要求）：① 文件名属于需要脚本的格式（`web/src/lib/prepareAuto.ts`：后缀 `lammpstrj` / `dump` / `xyz` / `gro` / `log` / `out`，文件名 `XDATCAR` / `OUTCAR` / `POSCAR` / `CONTCAR`、`log.*`；前五个中的 `xyz` / `lammpstrj` / `dump` / `log` / `out` 与 `databinding` 的数据文件后缀集合一致，`gro` 与 VASP 文件名是维护者点名的结构 / 轨迹格式；整理会话本来就能读任何后缀的登记文件）；② 读懂数据回了 `script.recommended`（且这份文件是用户点选的那份）。每个（项目, 文件）**只自动起一次**（模块级记录，会话被放下 / 采用 / 失败之后也不再自动起；整理不可用时不占用这一次）。整理在跑时，主图上方那一行（`AiLine`）显示 `scripting`（「AI 正在编写并运行分析脚本，完成后将在此给出图」），规则先画出的那张图在这期间不当结果。
+   - **外发说明保持可见**：自动启动的会话里，右栏已批准的整理外发说明（`PrivacyNote`，原文一字未改）保持展开，不管这台机器上是否「看过」；用户手动收起后不再展开。手动发送的行为不变。
+
+**不新增外发内容类别**：自动启动之后发给 AI 的仍然只有 `prepare_tools` 模块说明里「发给模型的内容」的那七项（系统提示、首条消息、`source/…` 窗口、模型自己的脚本、试跑结果、`out.csv`、接着说的原话），隐私说明原文不变。本修订只改**系统提示的内容**与**何时启动**；「读懂数据」仍只发表名、列名、类型与统计摘要，新增的 `script` 是模型的**输出**，不是新的外发。
+
+**这改写了 2026-12-04 修订里的一句事实**：该节「外发路径核实」写道「没有自动、后台或其它端点发起整理的路径」，`submit` 只由输入框发送与点选 AI 反问选项两处用户动作触发。现在**多了一条用户点选文件触发的自动路径**（仍只有 `POST /api/ai/data-prepare/start` 一个入口，仍只经 `dataPrepareStore.submit`；仍不是后台任务：只在用户点选一个文件、整理此刻可用、且从未对这份文件起过之后发生；codex-plugin 没有这条路径）。这等于用户点选一个轨迹 / 日志 / 被判需要脚本的文件，就把这份文件的内容发给了他连接的 AI——**这是行为上的变化，正是维护者要的**，但它把「发送」从显式动作变成了「点选」，隐私说明必须在眼前（上一条）。关掉「让 AI 整理数据」子开关即整条路径不可达。
+
+**1.0 登记**：本修订扩大了「模型写准备脚本」已登记豁免（`docs/1.0-release-readiness.md` §1.8 的 0215 一行，2026-11-27 豁免）的触发方式，不是新能力；按 1.0 收敛纪律，**需要维护者确认这一次扩大仍在原豁免之内**（维护者 2026-12-07 的原话就是要求；建议在 §1.8 该行「裁决」栏追加「2026-12-07：选中需要脚本的文件时自动开始整理」）。
+
+**看护**：后端 `tests/test_ai_data_roles.py`（`script` 的解析 / 缺省 / 降级 / 随提示进缓存键 / 旧缓存文件）、`tests/test_ai_data_prepare.py`（提示含分析方法要点且有篇幅上限）、`tests/test_ai_data_prepare_trajectory_eval.py`（轨迹 → 派生量离线评测）；前端 `web/src/components/datastudio/prepareAutoStart.test.tsx`、`prepareAutoStartList.test.tsx`（后缀触发、`script.recommended` 触发、合画 / 多选 / 方向键漫游 / 已有会话 / 只一次 / 不可用不触发，`scripting` 提示行，自动会话的外发说明展开）。
+
+**评测**：新增一个只用合成数据的离线用例（`tests/test_ai_data_prepare_trajectory_eval.py`）：合成 LAMMPS dump（6 帧 × 144 原子，表面起伏随帧增大），判据是「每帧一行、含 Ra / Rq / Rz 类派生量、数值与独立算法一致」，金样脚本过、只搬运原始列的脚本能过契约但过不了判据（行数 = 原子数 × 帧数）。**没有跑真模型**。建议要跑一次真模型评测（本地，用本次提示 vs 旧提示各跑同一批「原始列只是中间量」的文件，如合成轨迹、谱图、多块日志，对比「是否算了派生量、行数是否合理、口径有没有写进总结」），与读懂数据的 `script` 判断在 `data_figure_bench.py --suite roles` 上的命中率；每次跑真模型前先问维护者。

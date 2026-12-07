@@ -20,6 +20,7 @@ import { DataFeedbackLink, INLINE_TEXT_BUTTON } from './DataFeedbackLink'
 import { DataStrip } from './DataStrip'
 import { useReadProgress } from './useReadProgress'
 import { usePrepareAvailable } from './usePrepareAvailable'
+import { prepareKey, usePrepareStore } from '@/store/dataPrepareStore'
 
 /** 正文字号、左对齐、没有底色块和图标的一句话（失败 / 说明都用它） */
 function Line({ children, anchor, withFeedback }: { children: React.ReactNode; anchor?: string; withFeedback?: boolean }) {
@@ -127,7 +128,9 @@ export function DataDraft() {
   const understanding = useDataFigureStore((s) => s.understanding)
   const aiOutcome = useDataFigureStore((s) => s.aiOutcome)
   // AI 此刻在不在为这份数据出力：「读懂数据」在跑 = 正在分析；刚出结论 = 已调整 / 已核对（停留几秒）。合画不显示
-  const ai = group ? null : understanding ? 'thinking' : aiOutcome
+  // 整理脚本在跑（自动启动的或用户自己发的）= 正在写 / 跑分析脚本：优先于「正在分析」；规则先画出来的那张图在这期间不当结果
+  const scripting = usePrepareStore((s) => (selected && !group ? s.sessions[prepareKey(selected.path)]?.state === 'running' : false))
+  const ai = group ? null : scripting ? 'scripting' : understanding ? 'thinking' : aiOutcome
   const root = useRef<HTMLDivElement>(null)
   const st = useDataFigureStore.getState
   // 大文件：清单里的大小（> 5 MiB）、读过之后后端给的大表标记（不到 5 MiB 但行数多）任一成立

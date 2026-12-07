@@ -13,8 +13,10 @@ import {
   type AiPrepareSession,
   type AiPrepareTranscriptItem,
 } from '@/lib/api'
+import { needsScriptByName } from '@/lib/prepareAuto'
 import { armPrepareTimer, cancelPrepareTimer } from '@/lib/prepareTimer'
 import { currentProjectId } from '@/lib/session'
+import { useDataBatchStore } from '@/store/dataBatchStore'
 import { dataFigureEpoch, useDataFigureStore } from '@/store/dataFigureStore'
 import { useUiStore } from '@/store/uiStore'
 import type { UiMessage } from '@/i18n'
@@ -46,6 +48,8 @@ export interface PrepareSess {
   serverRev: number
   rev: number
   items: AiPrepareTranscriptItem[]
+  /** 这个会话是自动启动的（文件格式需要脚本 / 读懂数据建议写脚本，ADR 0215 修订 2026-12-07）：右栏的隐私说明保持展开 */
+  auto?: boolean
   /** 刚交出去的这一句（对话记录还没取回来时先画一个气泡；`''` = 没写、按默认要求；`null` = 没有在途的） */
   pending: string | null
 }
@@ -57,7 +61,13 @@ interface PrepareStore {
   /** 某个文件上一次请求被拒的那句话与稳定码（起 / 接着说）；下一次提交清掉 */
   errors: Record<string, { msg: UiMessage; code: string } | null>
   probe: () => Promise<void>
-  submit: (path: string, text: string) => Promise<boolean>
+  submit: (path: string, text: string, opts?: { auto?: boolean }) => Promise<boolean>
+  /**
+   * 选中一份文件时自动启动整理（ADR 0215 修订 2026-12-07）。`pick` = 用户在清单里点选（方向键漫游不算）：文件名属于需要脚本的格式才起；
+   * `hint` = 「读懂数据」回了 `script.recommended`：只认用户点选的那份。两条路共同的条件：整理此刻可用、单份（不是合画 / 多选）、这份文件还没有任何整理会话、
+   * 每个（项目, 文件）只自动起一次（用户放下 / 采用 / 失败之后也不再自动起）。
+   */
+  autoStart: (path: string, via: 'pick' | 'hint') => Promise<void>
   cancel: (path: string) => Promise<void>
   /** 放下这个文件上的会话（预算用完想重来 / 整理失败想清掉），读回原始文件 */
   restart: (path: string) => Promise<void>
@@ -69,6 +79,16 @@ interface PrepareStore {
 }
 
 export const prepareKey = (path: string, pj: string | null = currentProjectId()): string => `${pj ?? ''}\u0000${path}`
+
+/** 已经自动起过一次的（项目, 文件）：不论后来会话怎么了（放下 / 采用 / 失败 / 取消），都不再自动起 */
+const autoStarted = new Set<string>()
+/** 用户最近一次在清单里点选的文件（方向键漫游走到的不算）：读懂数据的建议只对它生效 */
+let pickedPath: string | null = null
+/** 测试用：清掉「自动起过」与「点选」记录 */
+export function resetAutoPrepareForTests(): void {
+  autoStarted.clear()
+  pickedPath = null
+}
 
 /** 探测请求序号：只认最新一次 */
 let probeSeq = 0
@@ -215,7 +235,27 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       set({ probed: { pj: currentProjectId(), ok: false }, sessions: {}, errors: {} })
     },
 
-    submit: async (path, text) => {
+    autoStart: async (path, via) => {
+      if (via === 'pick') pickedPath = path
+      else if (pickedPath !== path) return
+      if (via === 'pick' && !needsScriptByName(path)) return
+      const key = prepareKey(path)
+      if (autoStarted.has(key) || get().sessions[key]) return
+      // 此刻看的还是这一份单个文件（异步等待之后再核一次：用户可能已经点了别的、合画或进了多选）
+      const stillMine = () => {
+        const df = useDataFigureStore.getState()
+        return df.selected?.path === path && !df.group && df.drawingId == null && !useDataBatchStore.getState().pickMode
+      }
+      if (!stillMine()) return
+      await get().probe()
+      if (!stillMine() || autoStarted.has(key) || get().sessions[key]) return
+      const probed = get().probed
+      if (!(probed?.pj === currentProjectId() && probed.ok && usesKeyConnection(useDataFigureStore.getState().understandingChoice))) return
+      autoStarted.add(key)
+      await get().submit(path, '', { auto: true })
+    },
+
+    submit: async (path, text, opts) => {
       const pj = currentProjectId()
       const ep = dataFigureEpoch()
       const key = prepareKey(path, pj)
@@ -259,6 +299,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
               question: s.question === true,
               serverRev: typeof s.transcript_rev === 'number' ? Math.max(cur?.sid === s.sid ? cur.serverRev : 0, s.transcript_rev) : (cur?.serverRev ?? 0),
               pending: s.state === 'running' ? instruction : null,
+              ...(opts?.auto || cur?.auto ? { auto: true } : {}),
             } as PrepareSess,
           },
         }))
@@ -325,6 +366,11 @@ export function hasPrepareConnection(choice: AiDataUnderstandingChoice | null): 
   return choice.options.find((o) => o.id === choice.connection)?.kind === 'key'
 }
 
+
+// 读懂数据判「写脚本能得到更深结果」：对用户点选的那份文件自动起整理（`autoStart` 里核全部条件）
+useDataFigureStore.subscribe((st, prev) => {
+  if (st.scriptHint && st.scriptHint !== prev.scriptHint) void usePrepareStore.getState().autoStart(st.scriptHint, 'hint')
+})
 
 // 整理好的表被采用（提交落了盘）/ 读不了了：本地会话收掉——否则输入框还以为能「接着说」（后端会回「还没好」，那句话是错的）
 useDataFigureStore.subscribe((st, prev) => {
