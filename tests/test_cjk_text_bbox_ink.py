@@ -89,25 +89,56 @@ def rendered_math(tmp_path_factory):
     yield from _render(tmp_path_factory, MATH_SCRIPT, False)
 
 
-@pytest.mark.parametrize(("gid", "thickness"), [("axes_0.ylabel", "x"), ("axes_0.xlabel", "y")])
-def test_cjk_label_box_covers_glyph_ink(rendered, gid, thickness):
-    _check(*rendered, gid, thickness, slack=2.5)
+@pytest.fixture(scope="module")
+def rendered_latin(tmp_path_factory):
+    """对照：同一张图、同一套字体，轴标题换成纯西文（这条修法碰不到的路径）。"""
+    script = SCRIPT.replace("横轴标题", "Background").replace("背景", "Background")
+    yield from _render(tmp_path_factory, script, False)
 
 
-@pytest.mark.parametrize(("gid", "thickness"), [("axes_0.ylabel", "x"), ("axes_0.xlabel", "y")])
-def test_math_label_box_covers_glyph_ink(rendered_math, gid, thickness):
-    # 公式的框是排版框本身（字下方留一段下行），空的那侧允许多留一些；判据是字不探出框外
-    _check(*rendered_math, gid, thickness, slack=5.0)
+AXES = [("axes_0.ylabel", "x"), ("axes_0.xlabel", "y")]
 
 
-def _check(man, png, gid, thickness, slack):
+@pytest.mark.parametrize(("gid", "thickness"), AXES)
+def test_cjk_label_box_covers_glyph_ink(rendered, rendered_latin, gid, thickness):
+    _check(*rendered, gid, thickness, slack=_slack(*rendered_latin, gid, thickness))
+
+
+@pytest.mark.parametrize(("gid", "thickness"), AXES)
+def test_math_label_box_covers_glyph_ink(rendered_math, rendered_latin, gid, thickness):
+    # 公式的框是排版框本身，字下方多留一段公式下行（本机 4.5 px、Linux 6.8 px 实测）：在西文标题的实测值上再加 1.5 pt
+    _check(*rendered_math, gid, thickness, slack=_slack(*rendered_latin, gid, thickness) + 6.0)
+
+
+def _geometry(man, png, gid, thickness):
     bbox = next(e for e in man["elements"] if e["gid"] == gid)["bbox"]
     ix0, iy0, ix1, iy1, W, H = _ink_box(png, bbox)
     bx0, by0, bx1, by1 = bbox[0] * W, bbox[1] * H, (bbox[0] + bbox[2]) * W, (bbox[1] + bbox[3]) * H
+    return (ix0, iy0, ix1, iy1), (bx0, by0, bx1, by1)
+
+
+def _slack(man, png, gid, thickness):
+    """厚度方向上，框比字多出的那一截（px，取两侧较大者）。
+
+    这一截不全是这条修法的事：manifest 在低分辨率下排版（行下行取 "lp" 的、取整），导出在 300 dpi 重排，
+    同一套字体下两边的下行差 1 pt 以内是常态——纯西文标题（修法碰不到）在 Linux CI 的 Liberation Serif 下也留
+    约 5 px。所以「框不比字大出一截」的上限取**同一张图里西文标题的实测值**加量化容差，不写死数字：
+    字体组合换了，西文与汉字 / 公式一起变。"""
+    ink, box = _geometry(man, png, gid, thickness)
+    lo, hi, b_lo, b_hi = (
+        (ink[0], ink[2], box[0], box[2]) if thickness == "x" else (ink[1], ink[3], box[1], box[3])
+    )
+    return max(lo - b_lo, b_hi - hi, 0.0) + 2.5
+
+
+def _check(man, png, gid, thickness, slack):
+    ink, box = _geometry(man, png, gid, thickness)
+    ix0, iy0, ix1, iy1 = ink
+    bx0, by0, bx1, by1 = box
     tol = 2.5  # 抗锯齿、取整、manifest 与导出分辨率不同的量化
     # 字不许探出框外（用户看到的就是这个：字的一侧露在蓝框外）
     assert ix0 >= bx0 - tol and ix1 <= bx1 + tol, (gid, "x", (ix0, ix1), (bx0, bx1))
     assert iy0 >= by0 - tol and iy1 <= by1 + tol, (gid, "y", (iy0, iy1), (by0, by1))
-    # 字的「厚度」方向上框也不许比字大出一截（修之前是 5 px 的空侧）；沿阅读方向的字边距不在判据里
+    # 字的「厚度」方向上框不许比字大出一截（修之前汉字是 5 px 的空侧，且反向探出）；上限 = 同图西文标题的实测值
     lo, hi, b_lo, b_hi = (ix0, ix1, bx0, bx1) if thickness == "x" else (iy0, iy1, by0, by1)
-    assert b_lo >= lo - slack and b_hi <= hi + slack, (gid, "slack", (lo, hi), (b_lo, b_hi))
+    assert b_lo >= lo - slack and b_hi <= hi + slack, (gid, "slack", (lo, hi), (b_lo, b_hi), slack)

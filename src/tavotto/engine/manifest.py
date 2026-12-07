@@ -5332,9 +5332,9 @@ def _cjk_glyph_overhang(t: Text, bb, renderer):
             if is_math:
                 return bb
             up, down = max(up, 0.0), max(down, 0.0)
-        if (
-            max(up, down) < 0.5
-        ):  # 字都落在排版框里（西文常态：框含一段空的下行）：不动，只在字探出框外时才校正
+        # 公式：框就是排版框，字都落在里面（框含一段空的下行）时不动，只在字探出框外时才校正；
+        # 汉字：框跟着字的实际范围走，与回退脸 / 西文脸的下行谁大无关（换了字体组合，框一样贴字）
+        if (max(up, down) < 0.5) if is_math else (abs(up) < 0.5 and abs(down) < 0.5):
             return bb
         x0, x1, y0, y1 = float(bb.x0), float(bb.x1), float(bb.y0), float(bb.y1)
         for amount, sx, sy in ((up, ux, uy), (down, -ux, -uy)):  # 上缘沿 u、下缘沿 -u 挪
