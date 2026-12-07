@@ -37,6 +37,7 @@ SENTINELS = (
     "SENTINEL-DISPLAY-NAME",
     "SENTINEL-GROUP",
     "SENTINEL-CANVAS-TEXT",
+    "SENTINEL-LABEL-DECOY",
     "SENTINEL-UNNAMED-CURVE",
 )
 EXPECTED_PRESENT = ("figs/fig1.py", "Time (min)", "Signal (a.u.)", "Sample 0")
@@ -92,20 +93,34 @@ def canvas(n: int) -> dict:
     objs.append(
         {"id": "t1", "type": "text", "x": 1, "y": 1, "w": 5, "h": 5, "text": "SENTINEL-CANVAS-TEXT"}
     )
+    # 序号标签：「(a)」形的进摘要（只文字本身）；长得像标签、后面带别的字的是普通画布文字，一个字都不许进
+    objs.append({"id": "l1", "type": "text", "x": 11, "y": 11, "w": 6, "h": 4, "text": "(a)"})
+    objs.append(
+        {
+            "id": "l2",
+            "type": "text",
+            "x": 101,
+            "y": 11,
+            "w": 40,
+            "h": 4,
+            "text": "(b) SENTINEL-LABEL-DECOY",
+        }
+    )
     return {"id": "c", "page": {"w": 200, "h": 40 + 70 * ((n + 1) // 2)}, "objects": objs}
 
 
 def build_digest(n: int) -> tuple[dict, list[str]]:
     clean = layoutarrange.check_canvas(canvas(n))
-    scope = [o["id"] for o in clean["objects"]]
+    only = [o for o in clean["objects"] if o["type"] == "panel"]
+    scope = [o["id"] for o in only]
     digest = layoutdigest.build(clean, scope=scope)
     panels = {
         f"P{i}": {"panel": o, "draw_manifest": manifest(8 if n >= 6 else 2)}
-        for i, o in enumerate(clean["objects"], start=1)
+        for i, o in enumerate(only, start=1)
     }
     # 最后一张量不到：如实标注
     unmeasured = {f"P{n}": "no_script"}
-    panels[f"P{n}"] = {"panel": clean["objects"][-1]}
+    panels[f"P{n}"] = {"panel": only[-1]}
     return layoutdigest.with_measured(digest, panels, unmeasured), scope
 
 
@@ -159,6 +174,10 @@ def run() -> dict:
             problems.append(f"{n} 张：完整描述 {full} 张超过 {layoutdigest.MAX_FULL_FIGURES}")
         if n > layoutdigest.MAX_FULL_FIGURES and digest.get("elided", 0) < 1:
             problems.append(f"{n} 张：降级了却没记 elided")
+        if digest["figures"][0].get("label") != "(a)":
+            problems.append(f"{n} 张：第一张图已有的序号标签没有进摘要")
+        if sum(1 for f in digest["figures"] if "label" in f) != 1:
+            problems.append(f"{n} 张：标签数不对（只有第一张图有标签）")
         system, user = layoutarrange.build_prompt("排成一个故事", digest, max_chars=48_000)
         sent = system + user + json.dumps(digest, ensure_ascii=False)
         for s in SENTINELS:

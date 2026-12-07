@@ -439,9 +439,14 @@ def test_the_two_approved_privacy_sentences_are_verbatim_in_the_policy_and_the_c
     for sentence, key in zip(quoted, ("arrange", "arrangeImage")):
         assert "* " + sentence in policy
         assert outbound[key] == sentence.split("** ", 1)[1]
+    assert (
+        "any panel label it already carries" in outbound["arrange"]
+        and "any panel label it already carries" in policy
+    )
     zh = json.loads((root / "web/src/i18n/locales/zh-CN/dialogs.json").read_text(encoding="utf-8"))
     zh_out = next(v for v in _walk(zh) if isinstance(v, dict) and "arrangeImage" in v)
     a = zh_out["arrange"]
+    assert "有没有图例或色条、各图已有的序号标签；" in a
     order = [
         "这些图的数据值、脚本和项目文件不会发送。",
         "方案请求还会带上每张图各条曲线背后数据的简短描述",

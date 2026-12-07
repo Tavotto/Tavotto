@@ -49,7 +49,7 @@ class ArrangeInputError(ValueError):
 
 
 def check_canvas(canvas: object) -> dict:
-    """前端给的画布 → **只含子图的副本**（矢量对象、文字一律丢；面板收窄到白名单键）。形状不对抛 `ArrangeInputError`。"""
+    """前端给的画布 → **只含子图与序号标签的副本**（矢量对象与其余文字一律丢；面板收窄到白名单键，标签只留位置与「(a)」文字）。形状不对抛 `ArrangeInputError`。"""
     try:
         checked = vectorplan.check_canvas(canvas)
     except vectorplan.PlanInputError as exc:
@@ -61,6 +61,8 @@ def check_canvas(canvas: object) -> dict:
     ]
     if len(panels) > 200:
         raise ArrangeInputError("canvas.panels")
+    # 只有「(a)」形的序号标签文字，别的画布文字一律丢（ADR 0235 隐私句）
+    panels += layoutdigest.clean_labels(checked["objects"])
     page = checked["page"]
     keep_page = {k: page[k] for k in ("w", "h", "margin") if k in page}
     return {"id": checked.get("id"), "page": keep_page, "objects": panels}

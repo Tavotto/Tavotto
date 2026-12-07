@@ -13,6 +13,7 @@
  */
 import { ArtifactValidationError, refuseArtifactOperation } from '@/lib/artifactValidation'
 import { quickLayoutValid } from '@/lib/quickLayoutGrid'
+import { isSubLabel } from '@/lib/stylePresets'
 import type { CanvasObject, FigureDocument, PanelObject } from '@/types/document'
 import type { LayoutArrangeBody } from '@/lib/api'
 
@@ -76,9 +77,11 @@ export function arrangePanelOf(o: CanvasObject): Record<string, unknown> | null 
   return out
 }
 
-/** 画布载荷：全部不隐藏的子图（范围外的也给，让模型知道版面全貌）；没有任何非子图对象 */
+/** 画布载荷：全部不隐藏的子图（范围外的也给，让模型知道版面全貌）+ 「(a)」形的序号标签；没有任何别的对象 */
 export function arrangeCanvasOf(doc: Pick<FigureDocument, 'page' | 'objects'>, canvasId: string): LayoutArrangeBody['canvas'] {
   const objects = doc.objects.flatMap((o) => {
+    // 各图已有的序号标签（「(a)」形的文字）：只给位置与标签文字，别的画布文字一个字都不给
+    if (o.type === 'text') return isSubLabel(o) && !o.hidden ? [{ id: o.id, type: 'text', x: o.x, y: o.y, w: o.w, h: o.h, text: o.text.trim() }] : []
     if (o.type !== 'panel' || o.hidden) return []
     const p = arrangePanelOf(o)
     return p ? [p] : []

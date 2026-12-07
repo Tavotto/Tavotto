@@ -37,6 +37,11 @@ PANEL_KEYS = (
 )
 
 MAX_FILE_CHARS = 120
+#: 各图已有的序号标签（「(a)」形）：只要文字本身，每图最多一个，最多这么多字（ADR 0235 隐私句）
+MAX_LABEL_CHARS = 8
+_SUB_LABEL = re.compile(r"^\([A-Za-z]\)$")
+#: 标签落在图外框外这么多 mm 以内仍算这张图的（序号常排在图左上角外侧）
+LABEL_REACH_MM = 6.0
 #: 一份摘要里最多完整描述多少张图；其余只给外框 / 轴标题 / 序号（ADR 0235 §四）
 MAX_FULL_FIGURES = 12
 
@@ -62,6 +67,62 @@ def clean_text(text: object, limit: int) -> str:
 def clean_panel(obj: dict) -> dict:
     """面板对象 → 只留白名单键的副本（不改入参）。"""
     return {k: obj[k] for k in PANEL_KEYS if k in obj}
+
+
+def is_sub_label(obj: object) -> bool:
+    """画布文字是不是「(a)」形的序号标签（与前端 `isSubLabel` 同一个判据）。"""
+    return (
+        isinstance(obj, dict)
+        and obj.get("type") == "text"
+        and isinstance(obj.get("text"), str)
+        and _SUB_LABEL.match(obj["text"].strip()) is not None
+        and not obj.get("hidden")
+    )
+
+
+def clean_labels(objects: object) -> list[dict]:
+    """画布对象里的序号标签 → 只留位置、大小与标签文字（其余键、其余文字一律丢）。"""
+    out = []
+    for o in objects if isinstance(objects, list) else []:
+        if is_sub_label(o) and all(_num(o.get(k)) for k in ("x", "y")):
+            out.append(
+                {
+                    "id": str(o.get("id")),
+                    "type": "text",
+                    "x": o["x"],
+                    "y": o["y"],
+                    "w": o["w"] if _num(o.get("w")) else 0,
+                    "h": o["h"] if _num(o.get("h")) else 0,
+                    "text": o["text"].strip(),
+                }
+            )
+    return out
+
+
+def labels_by_panel(canvas: dict, panels: list[dict]) -> dict[str, str]:
+    """面板 id → 它已有的序号标签文字：标签中心落在图外框（外扩 `LABEL_REACH_MM`）内，多个候选取离图左上角最近的；每个标签只归一张图。"""
+    labels = [o for o in canvas.get("objects") or [] if is_sub_label(o)]
+    taken: set[int] = set()
+    out: dict[str, str] = {}
+    for p in panels:
+        px, py, pw, ph = (p.get(k, 0) for k in ("x", "y", "w", "h"))
+        best, best_d = None, None
+        for i, t in enumerate(labels):
+            if i in taken:
+                continue
+            cx = t["x"] + (t.get("w") or 0) / 2
+            cy = t["y"] + (t.get("h") or 0) / 2
+            if (
+                px - LABEL_REACH_MM <= cx <= px + pw + LABEL_REACH_MM
+                and py - LABEL_REACH_MM <= cy <= py + ph + LABEL_REACH_MM
+            ):
+                d = (t["x"] - px) ** 2 + (t["y"] - py) ** 2
+                if best_d is None or d < best_d:
+                    best, best_d = i, d
+        if best is not None:
+            taken.add(best)
+            out[str(p.get("id"))] = clean_text(labels[best]["text"], MAX_LABEL_CHARS)
+    return out
 
 
 def figure_panels(canvas: dict) -> list[dict]:
@@ -163,6 +224,7 @@ def build(
     if gap is not None:
         out_page["gap_mm"] = gap
     in_scope = set(scope)
+    own_label = labels_by_panel(canvas, panels)
     cell_of: dict[str, list[int]] = {}
     memo = clean_grid(grid, {str(p.get("id")) for p in panels})
     if memo:
@@ -185,6 +247,8 @@ def build(
             fig["frozen"] = True
         if pid in cell_of:
             fig["cell"] = cell_of[pid]
+        if own_label.get(pid):
+            fig["label"] = own_label[pid]
         figures.append(fig)
     out: dict = {"page": out_page, "figures": figures}
     if memo:

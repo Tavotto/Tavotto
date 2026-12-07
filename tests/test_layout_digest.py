@@ -334,3 +334,52 @@ def test_series_names_come_out_of_the_display_label_only_for_named_elements():
         ]
     }
     assert ld.describe_manifest(m)["series"] == ["Sample B"]
+
+
+# ------------------------------------------------------------------ 各图已有的序号标签（维护者 2026-12-08 批准并入隐私句）
+
+
+def _lab(i, text, x, y, w=6, h=4):
+    return {"id": f"lab{i}", "type": "text", "x": x, "y": y, "w": w, "h": h, "text": text}
+
+
+def test_existing_panel_labels_ride_with_the_digest_and_nothing_else_from_the_canvas_text():
+    canvas = _canvas(3)
+    px = [(o["x"], o["y"]) for o in canvas["objects"]]
+    canvas["objects"] += [
+        _lab(1, " (a) ", px[0][0] - 3, px[0][1] - 3),  # 外框外侧一点点：仍算这张图的
+        _lab(2, "(B)", px[1][0] + 1, px[1][1] + 1),
+        _lab(
+            3, "(c) SECRET-LABEL-TAIL", px[2][0] + 1, px[2][1] + 1
+        ),  # 不是纯标签：普通画布文字，不进
+        _lab(4, "SECRET-FREE-CANVAS-TEXT", px[2][0] + 2, px[2][1] + 2),
+        {**_lab(5, "(d)", px[2][0] + 1, px[2][1] + 1), "hidden": True},
+    ]
+    clean = la.check_canvas(canvas)
+    assert sorted(o["text"] for o in clean["objects"] if o["type"] == "text") == ["(B)", "(a)"]
+    assert set(clean["objects"][-1]) <= {"id", "type", "x", "y", "w", "h", "text"}
+    digest = ld.build(clean, scope=[o["id"] for o in clean["objects"] if o["type"] == "panel"])
+    assert [f.get("label") for f in digest["figures"]] == ["(a)", "(B)", None]
+    blob = json.dumps(digest, ensure_ascii=False)
+    assert "SECRET" not in blob
+
+
+def test_a_label_belongs_to_one_figure_only_and_is_cut_to_eight_characters():
+    assert ld.MAX_LABEL_CHARS == 8
+    canvas = _canvas(2)
+    px, py = canvas["objects"][0]["x"], canvas["objects"][0]["y"]
+    # 一个标签压在两张图的交界处：只归离左上角最近的那一张
+    canvas["objects"].append(_lab(1, "(a)", px + 1, py + 1))
+    clean = la.check_canvas(canvas)
+    digest = ld.build(clean, scope=[o["id"] for o in clean["objects"] if o["type"] == "panel"])
+    assert sum(1 for f in digest["figures"] if "label" in f) == 1
+    assert ld.clean_text("(a)" * 10, ld.MAX_LABEL_CHARS) == "(a)(a)(a"[:8]
+
+
+def test_the_plugin_path_reads_labels_through_the_same_check(tmp_path):
+    canvas = _canvas(2)
+    canvas["objects"].append(_lab(1, "(a)", canvas["objects"][0]["x"], canvas["objects"][0]["y"]))
+    canvas["objects"].append(_lab(2, "SECRET-PLUGIN-TEXT", 0, 0))
+    clean = la.check_canvas(canvas)
+    assert "SECRET-PLUGIN-TEXT" not in json.dumps(clean, ensure_ascii=False)
+    assert any(o.get("text") == "(a)" for o in clean["objects"])

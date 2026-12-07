@@ -61,7 +61,7 @@
 
 - `POST`：`{canvas, instruction, scope, standard?, grid?, previous?, connection?, model?, effort?, locale?, client_request_id}` → 202 `{plan_id, state: "running", phase}`；
   `GET /api/layout-arrange/plan/<plan_id>` 轮询：`running` / `failed`（稳定码，沿用 `change_plan_*`，不新增码）/ `ready`（方案）。结果只放进程内存（`vectorplan.keep_result`），**不写盘**。
-- `canvas` 是前端给的内存画布（后端读不到桌面内存里的文档）：**整张画布的全部子图外框 + `scope`（要排 / 要改的子图 id）**；矢量对象一律不带（文字内容不在隐私句覆盖之内），后端收到也丢掉。
+- `canvas` 是前端给的内存画布（后端读不到桌面内存里的文档）：**整张画布的全部子图外框 + `scope`（要排 / 要改的子图 id）**；矢量对象一律不带，文字只带「(a)」形的序号标签（位置 + 标签文字，隐私句已覆盖；其余画布文字不在隐私句覆盖之内），后端收到别的也丢掉。
 - 模型调用复用 `changeplan._structured`（kind `figure_edit`，与改图助手同档上限；同一条连接解析、同一组稳定码、不新增执行器工具、**不新增调用 `ai_structured` 的模块**——入口 `changeplan.ask_layout_arrange` 与 `ask_vector_edits` 并列）。
 - 同一画布同一时刻一个任务（`changeplan.begin` 的互斥键 `__layout_arrange__`）；请求幂等沿用 `client_request_id`。
 
@@ -172,12 +172,12 @@
 
 **逐字原文（维护者 2026-12-07 认可，逐字进 `docs/privacy.md`「Change plans in the assistant」，不改一个字）**：
 
-> * **Arranging several figures.** When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, and whether it has a legend or a colour bar. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan request also carries, for each figure, a short description of the data behind its curves, worked out on your computer from the figure's script and data files: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values. The data values themselves are not sent. The plan is computed on your computer and written nowhere until you apply it.
+> * **Arranging several figures.** When you ask the assistant to arrange or reorder the figures on a canvas, the plan request carries, for each figure involved, its position and size on the canvas, its project-relative file name, and a short description worked out on your computer from how it is drawn: the chart type, the axis titles and ranges, the curve and legend names, whether it has a legend or a colour bar, and any panel label it already carries. It also carries the page size, the journal column width and your instruction. The figures' data values, scripts and project files are not sent. The plan request also carries, for each figure, a short description of the data behind its curves, worked out on your computer from the figure's script and data files: the column or variable names, their units where the header gives them, how many points each curve has, and whether the script rescales the values. The data values themselves are not sent. The plan is computed on your computer and written nowhere until you apply it.
 > * **Picture of the whole canvas.** If the AI connection you chose can read images, a picture of the whole canvas as it looks now is sent with the request so it can judge the layout; the picture is used only for this request, and Tavotto does not keep or upload it.
 
 要点与边界：
 
-- 摘要字段与句子的对应：位置与大小 = `box_mm` / `size_mm` / `cell`；项目相对文件名 = `file`；图型 / 轴标题与范围 / 曲线与图例名 / 有无图例与色条 = `kind` / `axes` / `series` / `legend` / `colorbar`；页面尺寸、期刊栏宽、你的要求 = `page` / `column_mm` / `instruction`。**句子没列的一律不发**：显示名、画布上的文字、刻度文字、网格记忆之外的版式记忆、数据含义（补句之前）。
+- 摘要字段与句子的对应：位置与大小 = `box_mm` / `size_mm` / `cell`；项目相对文件名 = `file`；图型 / 轴标题与范围 / 曲线与图例名 / 有无图例与色条 = `kind` / `axes` / `series` / `legend` / `colorbar`；各图已有的序号标签 = `label`（只取「(a)」形的文字本身、每图至多一个、最多 8 个字，维护者 2026-12-08 批准，句子已并入）；页面尺寸、期刊栏宽、你的要求 = `page` / `column_mm` / `instruction`。**句子没列的一律不发**：显示名、画布上的文字、刻度文字、网格记忆之外的版式记忆、数据含义（补句之前）。
   `gap_mm`（图间距）与 `same_as_prev`（与上一张是否一致，布尔）是由上面这些字段**在本机算出来**的派生量，不含新的信息；`grid` 是位置的一种表示。若维护者认为它们要单独写进句子，再改（见交回的待确认清单）。
 - 「整张画布的图片」第 1、2 期**不发**（没有实现读图），句子先随文档登记并在应用内「连接 AI」页的外发说明里一并展示；**第 3 期接入读图（`drawingreview` 的判据：只有连接收图才发、订阅登录与确定不收图的型号不发）时才真的发**，发之前评审要核这句话与实现一致。
 - 「直接排」之后第一句末尾的「written nowhere until you apply it」不再成立（直接排是写入文档的）：**第 3 期接入前需改写这一句并再给维护者过目**；第 1、2 期只算不写，原句成立。
@@ -215,6 +215,6 @@
 
 ## 未做
 
-- 不读图（整张画布图片）直到第 3 期；不做自动命名 / 自动 (a)(b)(c) 标签（需要先改隐私句才能读现有标签）。
+- 不读图（整张画布图片）直到第 3 期；不做自动命名 / 自动 (a)(b)(c) 标签（读现有序号标签的隐私句已于 2026-12-08 批准并并入，写标签仍不做）。
 - 不替用户改数据范围、不改图内样式（那是逐图修改的事）。
 - 不做 Tavotto 之外的排版引擎；不做跨画布排版。

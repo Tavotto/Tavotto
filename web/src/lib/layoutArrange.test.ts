@@ -64,13 +64,23 @@ describe('目标是不是整张画布', () => {
 })
 
 describe('画布载荷', () => {
-  it('只有不隐藏的子图外框：没有显示名、没有任何非子图对象', () => {
+  it('只有不隐藏的子图外框：没有显示名、没有序号标签以外的非子图对象', () => {
     const c = arrangeCanvasOf({ page: { w: 180, h: 120 }, objects: [fig('a'), fig('h', { hidden: true }), text('t1'), fig('b', { groupNames: { g: '机密组名' } })] } as never, 'c1')
     expect(c.objects.map((o) => (o as { id: string }).id)).toEqual(['a', 'b'])
     const blob = JSON.stringify(c)
     expect(blob).not.toContain('名字-a')
     expect(blob).not.toContain('机密')
     expect(blob).toContain('a.pdf')
+  })
+  it('「(a)」形的序号标签只给位置与标签文字；别的画布文字一个字都不给', () => {
+    const label = { id: 'l1', type: 'text', x: 1, y: 2, w: 5, h: 4, text: ' (a) ', fontFamily: 'SECRET-FONT' }
+    const free = { id: 't2', type: 'text', x: 1, y: 2, w: 5, h: 4, text: '机密自由文字' }
+    const c = arrangeCanvasOf({ page: { w: 180, h: 120 }, objects: [fig('a'), label, free, { ...label, id: 'l2', hidden: true }] } as never, 'c1')
+    expect(c.objects).toContainEqual({ id: 'l1', type: 'text', x: 1, y: 2, w: 5, h: 4, text: '(a)' })
+    expect(c.objects).toHaveLength(2)
+    const blob = JSON.stringify(c)
+    expect(blob).not.toContain('机密')
+    expect(blob).not.toContain('SECRET-FONT')
   })
   it('网格记忆失效（图挪过）就不带', () => {
     const doc = { objects: [fig('a'), fig('b')], quickLayout: { rows: 1, cols: 2, cells: { a: [0, 0], b: [0, 1] }, colRatios: [1, 1], rowRatios: [1], boxes: { a: [0, 0, 50, 40], b: [60, 0, 50, 40] } } } as never
