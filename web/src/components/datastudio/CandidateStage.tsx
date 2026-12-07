@@ -43,7 +43,7 @@ const STAGE_MAX_H = 'max(240px, calc(100cqh - 250px))'
 const STAGE_MAX_H_WHY_NOT = 'max(240px, calc(100cqh - 270px))'
 
 /**
- * 主图：保持图自己的宽高比（`object-contain` 的盒子 = 图本身，不拉伸、不裁切），高度随可用高度收放。
+ * 主图：保持图自己的宽高比（`object-contain`，不拉伸、不裁切），高度 = 可用高度（不看图的自然尺寸，见 img 上的注释）。
  * 还没到时是同宽的静态骨架（图一到换上去）；取不到是 `.hatch-box` 占位。出图中那一张带扫光。
  */
 function StageImage({ src, onSettled, sweeping, maxH }: { src: string; onSettled: (ok: boolean) => void; sweeping: boolean; maxH: string }) {
@@ -64,7 +64,10 @@ function StageImage({ src, onSettled, sweeping, maxH }: { src: string; onSettled
             onSettled(false)
           }}
           className={cn('block max-w-full object-contain', state === 'ok' ? 'animate-fade-in' : 'absolute inset-0 size-full opacity-0')}
-          style={state === 'ok' ? { maxHeight: maxH } : undefined}
+          // 高度直接等于可用高度、宽度按图自己的宽高比算（object-contain：被宽度夹住时不拉伸）。不用图的「自然尺寸」：
+          // WebKit（Safari / 桌面壳）按 PNG 里的 pHYs 分辨率换算自然尺寸，matplotlib 存的 1440×1080 @ 457 dpi 会被当成
+          // 226×169 原样摆出来，主图缩成一小块（12-07 beta：引导出图站除推荐那张外都这样）；宽高比不受分辨率影响
+          style={state === 'ok' ? { height: maxH, width: 'auto' } : undefined}
         />
       )}
       {sweeping && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0 w-1/3 animate-sweep bg-linear-to-r from-transparent via-paper/70 to-transparent" />}

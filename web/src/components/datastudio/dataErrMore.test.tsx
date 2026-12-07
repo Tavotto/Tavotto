@@ -67,7 +67,7 @@ describe('bar_err 的名字与说明', () => {
     await show()
     expect(q('[data-candidate-whynot]')).toBeNull()
     act(() => q<HTMLImageElement>('[data-candidate-image] img')!.dispatchEvent(new Event('load')))
-    expect(q<HTMLImageElement>('[data-candidate-image] img')!.style.maxHeight).toContain('100cqh - 250px')
+    expect(q<HTMLImageElement>('[data-candidate-image] img')!.style.height).toContain('100cqh - 250px')
   })
   it('用户选的目的它不回答时后端才给 why_not：照常显示那一句', async () => {
     await show({ why_not: { code: 'answers_other_purpose', guidance: [], tier: 'user' } })
