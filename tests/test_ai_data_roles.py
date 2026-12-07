@@ -299,6 +299,15 @@ def test_script_recommendation_reaches_the_payload_and_is_absent_otherwise(tmp_p
         assert run.state == "ready" and "script" not in run.payload
 
 
+@pytest.mark.parametrize("bad_reason", [[], {}, ["trajectory"], {"a": 1}, 3, None])
+def test_script_reason_unhashable_degrades_to_other_and_keeps_picks(tmp_path, bad_reason):
+    """reason 是 list / dict 等不可哈希值：只降成 other，不抛 TypeError、不拖垮整份列选择。"""
+    case = BY_ID["RC-01"]
+    run, _ = final(case, tmp_path, tweak(case, script={"recommended": True, "reason": bad_reason}))
+    assert run.state == "ready"
+    assert run.payload["script"] == {"recommended": True, "reason_code": "other"}
+
+
 def test_script_judgement_degrades_alone_and_never_sinks_the_answer(tmp_path):
     case = BY_ID["RC-01"]
     run, _ = final(case, tmp_path, tweak(case, script={"recommended": True, "reason": "made_up"}))

@@ -356,7 +356,10 @@ def _script_of(raw: object) -> dict | None:
     if raw.get("recommended") is not True:
         return None
     reason = raw.get("reason")
-    return {"recommended": True, "reason": reason if reason in SCRIPT_REASONS else "other"}
+    return {
+        "recommended": True,
+        "reason": reason if isinstance(reason, str) and reason in SCRIPT_REASONS else "other",
+    }
 
 
 def validate_header_shape(obj: dict) -> dict:

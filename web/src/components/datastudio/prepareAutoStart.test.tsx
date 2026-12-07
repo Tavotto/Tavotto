@@ -133,6 +133,22 @@ describe('自动启动整理', () => {
     expect(start).not.toHaveBeenCalled()
   })
 
+  it('探测未回就切到另一个项目并点开同名文件：前一次的续走丢弃，不借新项目的探测结果发出', async () => {
+    show('data/run.log')
+    let release!: (v: boolean) => void
+    avail.mockReturnValueOnce(new Promise<boolean>((r) => { release = r }))
+    const p = usePrepareStore.getState().autoStart('data/run.log', 'pick')
+    // 切到项目 B（换代 + 清状态），B 里点开同名文件，B 自己的探测已回
+    setCurrentProjectId('pb')
+    useDataFigureStore.getState().clear()
+    show('data/run.log')
+    usePrepareStore.setState({ probed: { pj: 'pb', ok: true } })
+    release(true)
+    await p
+    await settle()
+    expect(start).not.toHaveBeenCalled()
+  })
+
   it('已有整理会话（整理好 / 在问 / 失败 / 取消）：不再起新一轮，也不替用户接着说', async () => {
     for (const state of ['ready', 'asking', 'failed', 'cancelled'] as const) {
       resetAutoPrepareForTests()

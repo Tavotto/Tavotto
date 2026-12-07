@@ -242,9 +242,13 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       const key = prepareKey(path)
       if (autoStarted.has(key) || get().sessions[key]) return
       // 此刻看的还是这一份单个文件（异步等待之后再核一次：用户可能已经点了别的、合画或进了多选）
+      // 并认发起时的项目、项目代际与选择对象：项目 A 点的、探测未回就切到项目 B 再点同名文件，A 的续走不许借 B 的探测结果发出
+      const pj0 = currentProjectId()
+      const ep0 = dataFigureEpoch()
+      const sel0 = useDataFigureStore.getState().selected
       const stillMine = () => {
         const df = useDataFigureStore.getState()
-        return df.selected?.path === path && !df.group && df.drawingId == null && !useDataBatchStore.getState().pickMode
+        return currentProjectId() === pj0 && dataFigureEpoch() === ep0 && df.selected === sel0 && df.selected?.path === path && !df.group && df.drawingId == null && !useDataBatchStore.getState().pickMode
       }
       if (!stillMine()) return
       await get().probe()
