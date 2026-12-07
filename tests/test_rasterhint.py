@@ -1094,6 +1094,28 @@ def test_pillow_saves_that_may_hit_a_file_still_block_the_svg_hint(tmp_path, tar
     assert rasterhint.detect(tmp_path, "make.py", "project", run_started_at=START) is None
 
 
+def test_a_buffered_image_later_written_to_a_file_keeps_the_file_backed_pillow_hint(tmp_path):
+    """缓冲里的字节之后写成了 `out.png`（本次新文件）：文件证据照样认，回指向它的 Pillow 提示（Codex #2654）。"""
+    body = """
+    import io
+    from pathlib import Path
+    from PIL import Image
+
+    buf = io.BytesIO()
+    Image.open("a.jpg").save(buf, format="PNG")
+    Path("out.png").write_bytes(buf.getvalue())
+    """
+    _write(tmp_path, "make.py", body)
+    (tmp_path / "out.png").write_bytes(b"x")
+    hint = rasterhint.detect(tmp_path, "make.py", "project", run_started_at=START)
+    assert hint == {
+        "kind": "raster_script",
+        "library": "pillow",
+        "in_project": True,
+        "path": "out.png",
+    }
+
+
 def test_saving_into_a_name_rebound_after_the_buffer_counts_as_a_save(tmp_path):
     body = """
     import io
