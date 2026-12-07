@@ -101,7 +101,7 @@ function RoundMark({ kind }: { kind: 'asked' | 'cancelled' | 'failed' | 'running
  *    → 没做成的一行灰字；AI 提问时输入框自动聚焦、占位换成「回复 AI…」。
  *  - 输入框在记录底部：多行自增高（最多 5 行）+ 发送 / 停止；Enter 发送、Shift+Enter 换行（输入法组字中的 Enter 不算）。
  *  - 整理好：自动用整理好的表出备选（`dataFigureStore.applyPrepared`）；之后接着说 = 同一个会话的下一轮。
- *  - 没连 AI / 两道开关没开：整块不出现（判据见 `usesKeyConnection` 与探测）。
+ *  - 没连 AI / 两道开关没开：整块不出现（判据见 `hasPrepareConnection` 与探测）。
  * 对话文字只在内存里的 store；隐私说明（`PrivacyNote`）在输入框下面。
  */
 export function PrepareThread() {

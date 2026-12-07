@@ -137,7 +137,7 @@ Haiku 5.5 约 $0.0007、gpt-5-mini 约 $0.0024、gpt-5 约 $0.012、Sonnet 5.5 �
 
 1. `POST /v1/task`
    - 请求体（设备签名规则见 infra `serverless/license/README.md`「设备签名」，`op` 固定 `"ai_task"`）：
-     `{"op":"ai_task","token":"<授权令牌原文>","device_pub":"<b64>","kind":"figure_edit|fix|data_roles|convert","client":"<应用版本>","ts":<ms>,"sig":"<b64>"}`
+     `{"op":"ai_task","token":"<授权令牌原文>","device_pub":"<b64>","kind":"figure_edit|fix|data_roles|convert|data_prepare","client":"<应用版本>","ts":<ms>,"sig":"<b64>"}`
    - 200：`{"task_id":"tsk_…","task_token":"tvk_task_…","expires_idle_ms":1800000,"ceiling_micro":<int>,"limits":{"max_turns":<int>,"max_total_tokens":<int>,"max_output_tokens":<int>},"model":"tavotto-auto","remaining":<0..1>}`
    - 错误码（闭集）：`quota_exhausted`（402，带 `retry_at`：额度恢复到放行线的时刻）、`daily_limit`（402，带 `retry_at`）、`not_entitled`（403：令牌无 `hosted-ai` / 过期 / 作废 / 设备不在名单）、`kind_disabled`（403）、`paused`（503：熔断第二档或总开关）、`client_error`（400 / 401：签名、时钟 ±10 分钟、格式）、`rate_limited`（429，`Retry-After`）、`server`（500 / 502）。
 2. `POST /v1/messages`（Anthropic Messages；`x-api-key` 或 `Authorization: Bearer` = 任务通行证；`anthropic-version` 照传）
@@ -169,7 +169,7 @@ Haiku 5.5 约 $0.0007、gpt-5-mini 约 $0.0024、gpt-5 约 $0.012、Sonnet 5.5 �
 
 **E. 默认配置**（`ai_config` 集合缺省值，均可改）：`budget_ratio 0.40`，`front_days 30`，`day_ratio 1/3`，`refund_window_ratio 1/3`，`usd_cny 7.2`；
 各类任务（`admit_line` / `ceiling` 微元，`max_turns` / `max_total_tokens` / `max_output_tokens`）：
-`figure_edit` 10,000 / 100,000，24 / 200,000 / 8,192；`fix` 20,000 / 300,000，40 / 300,000 / 4,096；`data_roles` 5,000 / 50,000，2 / 40,000 / 2,000；`convert` 30,000 / 600,000，32 / 600,000 / 16,384。
+`figure_edit` 10,000 / 100,000，24 / 200,000 / 8,192；`fix` 20,000 / 300,000，40 / 300,000 / 4,096；`data_roles` 5,000 / 50,000，2 / 40,000 / 2,000；`convert` 30,000 / 600,000，32 / 600,000 / 16,384；`data_prepare`（「让 AI 整理数据」，ADR 0215 2026-12-07 修订）30,000 / 600,000，32 / 600,000 / 16,384（与 `convert` 同档）。
 熔断：全网关当日花费 ≥ ¥50 报警、≥ ¥200 暂停到次日 0 点（北京时间）；总开关 `kill`。
 
 ### 五、按任务放行，按请求结算

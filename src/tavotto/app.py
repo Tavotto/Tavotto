@@ -23940,10 +23940,16 @@ _UNDERSTANDING_KEYS = frozenset({"mode", "connection"})
 
 def _understanding_view() -> dict:
     """界面要的「分析用的 AI」对象：`ai_data_roles.understanding_state()` 再带上 `prepare`（子开关 `ai.data_figure.prepare` 此刻是否开着，
-    只是这一个开关的值，不含总开关与连接条件；AI 菜单里「让 AI 整理数据」那一项的勾选状态读它）。"""
+    只是这一个开关的值，不含总开关与连接条件；AI 菜单里「让 AI 整理数据」那一项的勾选状态读它），以及 `prepare_connection`（此刻有没有整理能用的连接：
+    Key / 账号登录 / 内置 AI，订阅 CLI 不算；`pick_connection`，与 `data_prepare_available` 的连接条件同一处判断，不联网。界面据它决定整理输入框出不出现，不另写一套规则）。"""
+    try:
+        usable = engine_ai_data_prepare_session.pick_connection() is not None
+    except Exception:  # noqa: BLE001 - 探测失败 = 不可用
+        usable = False
     return {
         **engine_ai_data_roles.understanding_state(),
         "prepare": engine_ai_data_prepare_session.prepare_enabled(),
+        "prepare_connection": usable,
     }
 
 
@@ -24002,9 +24008,7 @@ def api_ai_data_understanding_set():
             ),
             400,
         )
-    resp = jsonify(
-        {"understanding": {**state, "prepare": engine_ai_data_prepare_session.prepare_enabled()}}
-    )
+    resp = jsonify({"understanding": _understanding_view()})
     resp.headers["Cache-Control"] = "no-store"
     return resp
 
