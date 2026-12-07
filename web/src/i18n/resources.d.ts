@@ -217,6 +217,7 @@ export default interface Resources {
         "running": "正在运行脚本",
         "script": "脚本输出",
         "title": "图文件与脚本当前的输出不一致",
+        "titleHint": "已保存的图文件与脚本此刻画出的图不是同一张",
         "useScript": "按脚本当前输出修改",
         "useScriptShare": "按脚本当前输出发送",
         "useScriptTitle": "以脚本此刻的输出为基础，之后不再就这一对提示"
@@ -3199,6 +3200,7 @@ export default interface Resources {
         "render_failed": "画面没生成出来，再试一次。",
         "server": "审阅服务暂时出错了，稍后再试。",
         "share_gone": "这个链接已经失效了，本机留着当时的意见。",
+        "source_differs": "图文件与脚本当前的输出不一致。",
         "too_large": "画面太大了，缩小图幅后再试。"
       },
       "linkCopied": "链接已复制",
