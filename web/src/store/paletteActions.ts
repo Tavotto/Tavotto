@@ -30,8 +30,13 @@ import { initialScheme } from '@/lib/palette/rank'
 import { ownedLive, releaseOwned } from '@/lib/styleOwned'
 import type { FigureDocument, PanelObject } from '@/types/document'
 import { writePaletteOverrides } from './actions'
-import { useDocumentStore } from './documentStore'
-import { finishActiveGesture, hasActiveGesture, hasActivePointerGesture } from './gestureCoordinator'
+import { useDocumentStore, writesBlocked } from './documentStore'
+import {
+  finishActiveGesture,
+  hasActiveGesture,
+  hasActivePointerGesture,
+  subscribeGestureCoordinator,
+} from './gestureCoordinator'
 import { paletteUi } from '@/lib/paletteUi'
 import type { PalettePreviewEntry } from './palettePreviewStore'
 import { requestRender } from './renderScheduler'
@@ -189,16 +194,24 @@ export function mergePaletteGroups(into: string, from: string): PaletteApplyResu
  * 方案选定之后才画好的图（manifest 刚就绪）：按当前方案补一次色，不用用户再选一次。
  *
  * - 只补「从没被配色碰过」的面板（`colorKeys.owned` 里没有它）；手改过的格 `planPalette` 照旧跳过。
- * - 每张面板这一轮会话里只评估一次（`evaluated`）：补完、或评估后发现没有可写的，都不再动它——
- *   所以每次渲染都不会重复写，用户撤销这次补色之后也不会被下一次渲染又补回来。
- * - 补色是一次 commit、进撤销栈（标题「配色：补上新画好的图」）。拖拽 / 手势进行中不写（也不记已评估，等下次）。
+ * - 「待补面板」= 有 manifest、还没评估过的面板，每次触发时现算，没有另存的队列。执行条件三个同时满足：
+ *   写闸开着（`writesBlocked`：只读窗口 / 占位文档不写）、没有手势进行中、没有可重做的历史（`future` 为空，
+ *   补色这一次 commit 会清掉 redo）。不满足就什么都不动、也不记已评估，等条件满足的下一个信号再补：
+ *   渲染落账、手势登记 / 注销、文档变化（含新编辑落下后 `future` 清空）都会重试。
+ * - 每张面板只在**评估完成**后记入 `evaluated`：评估后没有可写的，或 commit 真的落下了。commit 被写闸静默拒绝
+ *   不算（文档引用没变）——之后恢复可写还会补。所以每次渲染都不会重复写，用户撤销这次补色之后也不会被补回。
+ * - 补色是一次 commit、进撤销栈（标题「配色：补上新画好的图」）。
  */
 const evaluated = new Set<string>()
 
 export function backfillPalette(): void {
   if (!paletteUi()) return
+  const before = useDocumentStore.getState()
+  if (!before.doc.colorKeys) return
   if (hasActiveGesture() || hasActivePointerGesture()) return
-  const doc = useDocumentStore.getState().doc
+  if (before.future.length > 0) return
+  if (writesBlocked(false)) return
+  const doc = before.doc
   const stored = readColorKeys(doc.colorKeys)
   if (!stored) return
   const renders = useRenderStore.getState()
@@ -206,13 +219,13 @@ export function backfillPalette(): void {
   if (!fresh.length) return
   const ownedPanels = new Set(stored.owned.map((o) => o.panel))
   const only = new Set(fresh.filter((p) => !ownedPanels.has(p.id)).map((p) => p.id))
-  for (const p of fresh) evaluated.add(p.id)
-  if (!only.size) return
-  const planned = planTable(doc, (t) => t)
-  if (!planned) return
+  const planned = only.size ? planTable(doc, (t) => t) : null
+  const panels = planned ? planned.plan.panels.filter((x) => only.has(x.panel.id)) : []
+  if (!planned || !panels.length) {
+    for (const p of fresh) evaluated.add(p.id)
+    return
+  }
   const { rec, plan } = planned
-  const panels = plan.panels.filter((x) => only.has(x.panel.id))
-  if (!panels.length) return
   useDocumentStore.getState().commit(hist('paletteBackfill'), (d) => {
     for (const { panel, patches } of panels) {
       const o = d.objects.find((x) => x.id === panel.id)
@@ -227,11 +240,17 @@ export function backfillPalette(): void {
     }
     d.colorKeys = { ...rec.table, owned: [...stored.owned, ...mine] }
   })
+  // commit 被写闸拒绝时文档引用没变：不记已评估，等下次
+  if (useDocumentStore.getState().doc === doc) return
+  for (const p of fresh) evaluated.add(p.id)
   for (const { panel } of panels) {
     const next = useDocumentStore.getState().doc.objects.find((x) => x.id === panel.id)
     if (next?.type === 'panel') requestRender(next, true)
   }
 }
 
-// 每次渲染结果落下，看一眼有没有刚画好、还没被配色碰过的图（微任务里做，不在 store 通知的调用栈里写文档）
-useRenderStore.subscribe(() => queueMicrotask(backfillPalette))
+// 触发：渲染结果落下、手势登记 / 注销、文档变化（微任务里做，不在 store 通知的调用栈里写文档）
+const kick = () => queueMicrotask(backfillPalette)
+useRenderStore.subscribe(kick)
+subscribeGestureCoordinator(kick)
+useDocumentStore.subscribe(kick)

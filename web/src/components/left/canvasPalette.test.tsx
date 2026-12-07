@@ -22,7 +22,8 @@ import { canvasSlots } from '@/lib/palette/colorKeys'
 import { planStyle } from '@/lib/stylePresets'
 import { useAssetStore } from '@/store/assetStore'
 import { cvdFilterRef, useCvdPreviewStore } from '@/store/cvdPreviewStore'
-import { useDocumentStore } from '@/store/documentStore'
+import { setWindowHold, useDocumentStore } from '@/store/documentStore'
+import { registerGesture } from '@/store/gestureCoordinator'
 import { applyPaletteScheme, canvasPaletteState, planPaletteSchemePreview, setPaletteGroupNeutral } from '@/store/paletteActions'
 import {
   markPalettePreviewUnavailable,
@@ -541,6 +542,55 @@ describe('后来才画好的图自动补色', () => {
     seedExactRender(panelOf('D'), manifest(['Control', 'Drug A']), { rev: 3 })
     await flush()
     expect(colorOf('D', 'axes_0.lines_0')).toBeUndefined()
+  })
+})
+
+describe('补色的时机：future 非空、写闸拦住、手势中都延后，条件满足后再补', () => {
+  const flush = () => act(async () => void (await Promise.resolve()))
+  const setup = async (id: string) => {
+    await seed()
+    addPanels({ ...panel(id) })
+    applyPaletteScheme('okabe-ito')
+  }
+
+  it('有可重做的历史时不补（不清掉 redo）；新编辑落下后再补', async () => {
+    await setup('F1')
+    s().commit(literal('随手改'), (d) => {
+      d.objects.find((o) => o.id === 'A')!.name = 'A2'
+    })
+    s().undo()
+    expect(s().future.length).toBe(1)
+    seedExactRender(panelOf('F1'), manifest(['Control', 'Drug A']))
+    await flush()
+    expect(colorOf('F1', 'axes_0.lines_0')).toBeUndefined()
+    expect(s().future.length).toBe(1) // redo 还在
+    s().commit(literal('新编辑'), (d) => {
+      d.objects.find((o) => o.id === 'A')!.name = 'A3'
+    })
+    await flush()
+    expect(colorOf('F1', 'axes_0.lines_0')).toBe(paletteById('okabe-ito')!.colors[0])
+  })
+
+  it('写闸拦住时不记已评估；恢复可写后补上', async () => {
+    await setup('F2')
+    setWindowHold({ role: 'contested' } as never)
+    seedExactRender(panelOf('F2'), manifest(['Control', 'Drug A']))
+    await flush()
+    expect(colorOf('F2', 'axes_0.lines_0')).toBeUndefined()
+    setWindowHold(null)
+    await flush()
+    expect(colorOf('F2', 'axes_0.lines_0')).toBe(paletteById('okabe-ito')!.colors[0])
+  })
+
+  it('手势进行中不补；手势结束后补上', async () => {
+    await setup('F3')
+    const off = registerGesture(() => {})
+    seedExactRender(panelOf('F3'), manifest(['Control', 'Drug A']))
+    await flush()
+    expect(colorOf('F3', 'axes_0.lines_0')).toBeUndefined()
+    off()
+    await flush()
+    expect(colorOf('F3', 'axes_0.lines_0')).toBe(paletteById('okabe-ito')!.colors[0])
   })
 })
 
