@@ -163,6 +163,62 @@ describe('选择题', () => {
   })
 })
 
+describe('扇出的上下文与合并', () => {
+  it('第一张的请求挂起时切文档：后面的请求一个都不发，回合标记中止', async () => {
+    let release: (v: unknown) => void = () => {}
+    createChangePlan.mockReset().mockImplementation(() => new Promise((r) => (release = r)))
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ edits: [
+      { ref: 'P1', panel_id: 'a', instruction: 'x' },
+      { ref: 'P2', panel_id: 'b', instruction: 'y' },
+      { ref: 'P3', panel_id: 'c', instruction: 'z' },
+    ] })))
+    const key = las().run('统一', scope()) as string
+    await tick()
+    await tick(10)
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+    await ds().switchDocument(emptyProject(), 'd_other')
+    release({ plan_id: 'p1', state: 'running' })
+    await tick(10)
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+    expect(las().turns[key]?.aborted).toBe(true)
+  })
+
+  it('第一张的请求挂起时切项目：后面的请求不发', async () => {
+    let release: (v: unknown) => void = () => {}
+    createChangePlan.mockReset().mockImplementation(() => new Promise((r) => (release = r)))
+    getLayoutArrangePlan.mockResolvedValue(ready(result({ edits: [
+      { ref: 'P1', panel_id: 'a', instruction: 'x' },
+      { ref: 'P2', panel_id: 'b', instruction: 'y' },
+    ] })))
+    las().run('统一', scope())
+    await tick()
+    await tick(10)
+    setCurrentProjectId('pj_b')
+    release({ plan_id: 'p1', state: 'running' })
+    await tick(10)
+    expect(createChangePlan).toHaveBeenCalledTimes(1)
+  })
+
+  it('同一张图勾了两条待办：只发一个请求，两句都在', async () => {
+    getLayoutArrangePlan.mockResolvedValue(ready(result({
+      intent: 'question',
+      todos: [
+        { label: '1', kind: 'figure', panel_id: 'a', instruction: '字号改 8' },
+        { label: '2', kind: 'figure', panel_id: 'a', instruction: '线宽改 1' },
+        { label: '3', kind: 'figure', panel_id: 'c', instruction: '图例右上' },
+      ],
+    })))
+    const key = las().run('哪里不一致', scope()) as string
+    await tick()
+    expect(await las().applyTodos(key)).toBe(2)
+    await tick(10)
+    expect(createChangePlan).toHaveBeenCalledTimes(2)
+    const a = createChangePlan.mock.calls.map(([b]) => b).find((b) => b.id === 'a.pdf')
+    expect(a.instruction).toContain('字号改 8')
+    expect(a.instruction).toContain('线宽改 1')
+  })
+})
+
 describe('失败与项目代际', () => {
   it('失败：回合落成失败态带稳定码', async () => {
     getLayoutArrangePlan.mockResolvedValue({ plan_id: 'L1', state: 'failed', code: 'change_plan_no_connection' })

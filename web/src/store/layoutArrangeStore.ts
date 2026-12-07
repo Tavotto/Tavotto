@@ -36,6 +36,8 @@ export interface ArrangeTurn {
   failure?: PlanFailure
   /** 逐图修改 / 勾选的待办已经扇出过了（不再重复） */
   fanned: boolean
+  /** 扇出到一半换了项目 / 文档 / 画布：剩下的没发 */
+  aborted?: boolean
   /** 选择题点过的选项（点过就不再给选） */
   chosen?: string
   /** 待办是否勾着（按待办在 `plan.todos` 里的序号；没有的键按勾着算） */
@@ -81,10 +83,29 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
     set((s) => (s.turns[key] ? { turns: { ...s.turns, [key]: { ...s.turns[key], ...p } } } : s))
 
   /** 扇出：每条一份单图方案请求，共用一个批次号；面板已不在画布上的跳过。→ 实际发出的张数 */
-  const fanOut = async (canvasInstruction: string, edits: { panel_id: string; instruction: string }[]): Promise<number> => {
+  const fanOut = async (canvasInstruction: string, edits: { panel_id: string; instruction: string }[], turnKey?: string): Promise<number> => {
     const batch = newRequestId()
-    let sent = 0
+    const guard = captureProjectEpoch()
+    const ctx = contextNow()
+    const same = () => {
+      const c = contextNow()
+      return guard.still() && c.documentId === ctx.documentId && c.loadSeq === ctx.loadSeq && c.canvasId === ctx.canvasId
+    }
+    // 同一张图的多条指令合并成一条（一张图同一时刻只能有一份在途请求，多发的会被拒掉）
+    const merged = new Map<string, string[]>()
     for (const e of edits) {
+      const list = merged.get(e.panel_id) ?? []
+      if (!list.includes(e.instruction)) list.push(e.instruction)
+      merged.set(e.panel_id, list)
+    }
+    let sent = 0
+    for (const [panelId, list] of merged) {
+      // 每次 await 之后（含第一轮之前）：切了项目 / 文档 / 画布就停，剩下的一个都不发
+      if (!same()) {
+        if (turnKey) patch(turnKey, { aborted: true })
+        break
+      }
+      const e = { panel_id: panelId, instruction: list.join('；') }
       const panel = useDocumentStore.getState().doc.objects.find((o): o is PanelObject => o.id === e.panel_id && o.type === 'panel')
       if (!panel) continue
       const key = await useChangePlanStore.getState().requestFromCanvas(
@@ -152,7 +173,7 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
       patch(key, { status: 'ready', plan, phase: undefined })
       if (plan.edits.length > 0) {
         patch(key, { fanned: true })
-        await fanOut(turn.instruction, plan.edits)
+        await fanOut(turn.instruction, plan.edits, key)
       }
       return
     }
@@ -207,7 +228,7 @@ export const useLayoutArrangeStore = create<ArrangeState>((set, get) => {
       const picked = t.plan.todos.flatMap((x, i) => (x.kind === 'figure' && x.panel_id && x.instruction && !t.unchecked[i] ? [{ panel_id: x.panel_id, instruction: x.instruction }] : []))
       if (!picked.length) return 0
       patch(key, { fanned: true })
-      return fanOut(t.instruction, picked)
+      return fanOut(t.instruction, picked, key)
     },
 
     choose: (key, option) => {
