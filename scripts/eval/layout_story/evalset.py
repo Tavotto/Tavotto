@@ -17,6 +17,10 @@ import json
 import sys
 from pathlib import Path
 
+for _stream in (sys.stdout, sys.stderr):  # Windows 被捕获 / 重定向时中文输出不丢（两条流都要钉）
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+
 ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT / "src") not in sys.path:  # 直接 `python evalset.py` 时
     sys.path.insert(0, str(ROOT / "src"))
