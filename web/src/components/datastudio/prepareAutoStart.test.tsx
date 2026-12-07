@@ -153,6 +153,19 @@ describe('自动启动整理', () => {
     expect(start).toHaveBeenCalledTimes(1)
   })
 
+  it('后端说有整理连接（内置 AI）而清单里没有这条：照样触发；后端说没有则不触发', async () => {
+    const hosted = { ...keyChoice, connection: null, options: [], prepare_connection: true, prepare_connection_kind: 'hosted' as const }
+    show('data/t.lammpstrj', { understandingChoice: hosted })
+    await auto('data/t.lammpstrj', 'pick')
+    expect(start).toHaveBeenCalledTimes(1)
+    resetAutoPrepareForTests()
+    usePrepareStore.setState({ sessions: {} })
+    start.mockClear()
+    show('data/t.lammpstrj', { understandingChoice: { ...keyChoice, prepare_connection: false } })
+    await auto('data/t.lammpstrj', 'pick')
+    expect(start).not.toHaveBeenCalled()
+  })
+
   it('整理不可用（探测说不可用 / 用的是订阅连接）：不起，也不占掉「只一次」', async () => {
     show('data/t.lammpstrj', { understandingChoice: subChoice })
     await auto('data/t.lammpstrj', 'pick')

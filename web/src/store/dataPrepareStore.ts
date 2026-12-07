@@ -250,7 +250,7 @@ export const usePrepareStore = create<PrepareStore>((set, get) => {
       await get().probe()
       if (!stillMine() || autoStarted.has(key) || get().sessions[key]) return
       const probed = get().probed
-      if (!(probed?.pj === currentProjectId() && probed.ok && usesKeyConnection(useDataFigureStore.getState().understandingChoice))) return
+      if (!prepareUsable(probed, useDataFigureStore.getState().understandingChoice)) return
       autoStarted.add(key)
       await get().submit(path, '', { auto: true })
     },
@@ -366,6 +366,10 @@ export function hasPrepareConnection(choice: AiDataUnderstandingChoice | null): 
   return choice.options.find((o) => o.id === choice.connection)?.kind === 'key'
 }
 
+/** 「让 AI 整理数据」此刻可用吗（纯函数；`usePrepareAvailable` 与 `autoStart` 共用这一处）：探测是当前项目的、探测可用、且后端说有整理能用的连接 */
+export function prepareUsable(probed: { pj: string | null; ok: boolean } | null, choice: AiDataUnderstandingChoice | null): boolean {
+  return probed?.pj === currentProjectId() && probed.ok && hasPrepareConnection(choice)
+}
 
 // 读懂数据判「写脚本能得到更深结果」：对用户点选的那份文件自动起整理（`autoStart` 里核全部条件）
 useDataFigureStore.subscribe((st, prev) => {
