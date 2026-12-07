@@ -23943,13 +23943,17 @@ def _understanding_view() -> dict:
     只是这一个开关的值，不含总开关与连接条件；AI 菜单里「让 AI 整理数据」那一项的勾选状态读它），以及 `prepare_connection`（此刻有没有整理能用的连接：
     Key / 账号登录 / 内置 AI，订阅 CLI 不算；`pick_connection`，与 `data_prepare_available` 的连接条件同一处判断，不联网。界面据它决定整理输入框出不出现，不另写一套规则）。"""
     try:
-        usable = engine_ai_data_prepare_session.pick_connection() is not None
+        picked = engine_ai_data_prepare_session.pick_connection()
     except Exception:  # noqa: BLE001 - 探测失败 = 不可用
-        usable = False
+        picked = None
+    usable = picked is not None
+    # 种类以后端为准（界面据它选隐私说明那一句，不猜）：内置 AI = "hosted"，自己的 Key / 账号登录 = "key"，没有 = None
+    kind = None if picked is None else ("hosted" if picked.get("hosted") is True else "key")
     return {
         **engine_ai_data_roles.understanding_state(),
         "prepare": engine_ai_data_prepare_session.prepare_enabled(),
         "prepare_connection": usable,
+        "prepare_connection_kind": kind,
     }
 
 

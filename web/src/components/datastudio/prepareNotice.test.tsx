@@ -154,3 +154,27 @@ describe('隐私说明首次自动展开', () => {
     await unmount()
   })
 })
+
+describe('隐私说明按连接种类选句（后端给种类，前端不猜）', () => {
+  const ORIGINAL = '你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会发给你连接的 AI。'
+  const HOSTED = '你写的要求、这份文件（路径、大小和内容），以及 AI 写的脚本和运行结果，会经 Tavotto Agent 的转发服务发给模型服务商；转发服务不保存这些内容。'
+  const text = async (c: AiDataUnderstandingChoice) => {
+    seed()
+    useDataFigureStore.setState({ understandingChoice: c })
+    await mount()
+    const t = details().textContent ?? ''
+    await unmount()
+    return t
+  }
+  it('内置 AI：新句、不含原句', async () => {
+    const t = await text({ ...choice, connection: 'tavotto-agent', options: [], prepare_connection: true, prepare_connection_kind: 'hosted' })
+    expect(t).toContain(HOSTED)
+    expect(t).not.toContain(ORIGINAL)
+  })
+  it('自己的 Key：原句（一字不改）；旧后端没有字段：也是原句', async () => {
+    expect(await text({ ...choice, prepare_connection: true, prepare_connection_kind: 'key' })).toContain(ORIGINAL)
+    const old = await text(choice)
+    expect(old).toContain(ORIGINAL)
+    expect(old).not.toContain(HOSTED)
+  })
+})
