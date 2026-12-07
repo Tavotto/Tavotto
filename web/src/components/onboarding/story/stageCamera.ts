@@ -116,3 +116,11 @@ export function moveDuration(prev: { cam: Cam; w: number; h: number } | null, ca
   const dist = Math.max(Math.abs(prev.cam.x * prev.cam.s - cam.x * cam.s), Math.abs(prev.cam.y * prev.cam.s - cam.y * cam.s), Math.abs(prev.cam.s - cam.s) * size.w)
   return Math.round(Math.max(300, Math.min(MOVE_MS, 300 + dist * 0.8)))
 }
+
+/**
+ * 外层换组时舞台窗口最多遮多久（毫秒）：舞台一直不报「这一刻放好了」时的兜底露出。
+ * 慢机器 / 共享 CI 上舞台要等右栏展开、可视区变化之后才量得出最终取景；上限到得太早，露出时还是画布自己「适应」的那一档
+ * （184%），随后落定再缩一次（142%）——合并组 run 47776428877（posix-e2e chromium）。原先 1.6 s，CPU 降速 12 倍的本机可复现；
+ * 抬到 4 s：舞台真的不报时空白最多 4 s（遮着的是画框底色），换来取景一次到位。
+ */
+export const SWAP_MAX_MS = 4000

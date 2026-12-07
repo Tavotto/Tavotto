@@ -25,7 +25,7 @@ import {
   type StageTarget,
   type StageTemplate,
 } from '@/onboardingStage/protocol'
-import { BASE_W, cameraFor, isDialogCamera, moveDuration, quantizeBox, windowHeight, type Cam, type StageCamera } from './stageCamera'
+import { BASE_W, cameraFor, isDialogCamera, moveDuration, quantizeBox, SWAP_MAX_MS, windowHeight, type Cam, type StageCamera } from './stageCamera'
 
 /** 画框：舞台上、左两边一致的暖色留白，工作台的左上圆角落在画框里 */
 const FRAME = 22
@@ -202,16 +202,16 @@ export function StageFrame({
       if (swap === 'none') shownVw.current = cam.vw
       return
     }
-    // 上一次换组留下的计时（尤其是 1.6 s 的兜底露出）先清掉：出图站刚换进来就点「继续」时，上一次的兜底会在这一次的「等落定」
+    // 上一次换组留下的计时（尤其是 `SWAP_MAX_MS` 的兜底露出）先清掉：出图站刚换进来就点「继续」时，上一次的兜底会在这一次的「等落定」
     // 里提前把舞台露出来（露出时还是「适应」那一档，随后取景落定再缩一下——普通动态下也看得见）
     timers.current.forEach((id) => window.clearTimeout(id))
     timers.current = []
-    // 减少动态效果：不做淡出淡入的动画，但照样遮住——当场隐藏（画框底色），新的一刻放好（或 1.6 s 上限）当场露出。
+    // 减少动态效果：不做淡出淡入的动画，但照样遮住——当场隐藏（画框底色），新的一刻放好（或 `SWAP_MAX_MS` 上限）当场露出。
     // 以前这里直接跳过遮挡，换站重排的每一帧都看得见（Lab 打包版 Windows：系统关了动画，精修站进站 177% → 142% 全程可见）
     if (prefersReducedMotion()) {
       shownVw.current = cam.vw
       setSwap('hold')
-      timers.current.push(window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 1600))
+      timers.current.push(window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), SWAP_MAX_MS))
       return
     }
     setSwap('out')
@@ -220,8 +220,8 @@ export function StageFrame({
         shownVw.current = cam.vw
         setSwap('hold')
       }, 130),
-      // 新的一刻放好（舞台报「落定」）才淡入；最多等 1.6 s
-      window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 130 + 1600),
+      // 新的一刻放好（舞台报「落定」）才淡入；最多等 `SWAP_MAX_MS`
+      window.setTimeout(() => setSwap((v) => (v === 'hold' ? 'none' : v)), 130 + SWAP_MAX_MS),
     )
   }, [groupChanged, cam?.vw]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => timers.current.forEach((id) => window.clearTimeout(id)), [])

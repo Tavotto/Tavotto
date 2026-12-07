@@ -1,13 +1,13 @@
 /**
  * 外层画框换组（出图 → 精修）时凭什么露出舞台（`StageFrame`）。判据的主语：`[data-story-window]` 的不透明度——
- * 遮着（0）/ 露出（不是 0）。只认「这一刻」的落定消息；减少动态效果下没有淡出淡入，但照样遮到落定（≥200ms）或上限 1.6 s。
+ * 遮着（0）/ 露出（不是 0）。只认「这一刻」的落定消息；减少动态效果下没有淡出淡入，但照样遮到落定（≥200ms）或上限 `SWAP_MAX_MS`。
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import '@/i18n'
 import { STAGE_READY, STAGE_SETTLED, type Moment } from '@/onboardingStage/protocol'
-import type { StageCamera } from './stageCamera'
+import { SWAP_MAX_MS, type StageCamera } from './stageCamera'
 import { StageFrame } from './StageFrame'
 
 declare global {
@@ -72,11 +72,11 @@ describe.each([
 ])('换组露出（%s）', (_, reduced, outMs) => {
   beforeEach(() => reduce(reduced))
 
-  it('换组当场遮住；上一刻（出图）的落定不算数，没有这一刻的落定就一直遮到 1.6 s 上限', () => {
+  it('换组当场遮住；上一刻（出图）的落定不算数，没有这一刻的落定就一直遮到 `SWAP_MAX_MS` 上限', () => {
     enterRefine()
     expect(hidden()).toBe(true)
     fromStage({ type: STAGE_SETTLED, moment: 'B' }) // 晚到的上一刻落定
-    wait(outMs + 1590)
+    wait(outMs + SWAP_MAX_MS - 10)
     expect(hidden()).toBe(true)
     wait(20)
     expect(hidden()).toBe(false)

@@ -287,9 +287,9 @@ for (const motion of ['no-preference', 'reduce'] as const) {
       await expect(step(page)).toHaveAttribute('data-story-step', 'start', { timeout: 30_000 })
       await page.locator('[data-story-option="data"]').click()
       await advance(page) // → 出图
-      // 慢机器：进精修站那一段 CPU 降速 4 倍（只有 chromium 有 CDP 降速）。出图站不停留（副本还没备好就进精修）
+      // 慢机器：进精修站那一段 CPU 降速 12 倍（只有 chromium 有 CDP 降速；4 倍时舞台赶得上外层 1.6 s 的兜底露出，12 倍才复现 CI 共享机上「184% → 142%」）。出图站不停留（副本还没备好就进精修）
       const cdp = browserName === 'chromium' ? await page.context().newCDPSession(page) : null
-      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+      await cdp?.send('Emulation.setCPUThrottlingRate', { rate: 12 })
       await advance(page) // → 精修
       // 露出之后约 2 s 内每 150 ms 截一张整页（只在失败时附上，分清「真的看得见的变化」与「量到了别的东西」）
       const shots: { at: number; png: Buffer }[] = []
