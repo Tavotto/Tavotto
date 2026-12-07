@@ -2213,7 +2213,7 @@
       "titleConvert": "连接一个 AI 来转换",
       "subtitleConvert": "把 {{name}} 转成可编辑版本需要一个 AI。连上后会自动开始。",
       "starter": {
-        "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
+        "subscription": "有 ChatGPT 订阅：用账号登录",
         "subscriptionLayered": "有 ChatGPT 订阅",
         "key": "没有订阅：填一个 API Key",
         "other": "其他方式",

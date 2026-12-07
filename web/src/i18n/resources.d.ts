@@ -3745,7 +3745,7 @@ export default interface Resources {
           "keyShort": "API Key",
           "other": "其他方式",
           "otherLayered": "OpenAI、Claude 或其他接口",
-          "subscription": "有 ChatGPT 订阅：用 ChatGPT 账号登录",
+          "subscription": "有 ChatGPT 订阅：用账号登录",
           "subscriptionLayered": "有 ChatGPT 订阅"
         },
         "step": {

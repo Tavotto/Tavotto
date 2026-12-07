@@ -45,7 +45,7 @@ function SubscriptionRow({
       <li data-connect-starter="subscription" className="flex flex-col px-4 py-2">
         <div className="flex min-h-9 items-center gap-3">
           <BrandLogo logo={vendor.logo} size={24} />
-          <span className="min-w-0 flex-1 text-base font-medium text-ink">{label}</span>
+          <span className="min-w-0 flex-1 text-base font-medium text-balance text-ink">{label}</span>
           <span className="flex shrink-0 items-center gap-2">{button}</span>
         </div>
         {hint && <div className="pl-9 pt-1">{hint}</div>}
