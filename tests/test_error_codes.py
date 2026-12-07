@@ -907,6 +907,9 @@ NON_UI_CODES = {
     "propose_cancelled",
     # 视图范围加脚本（ADR 0184）：前端只在后台顺手发、名字已是项目相对路径，失败不出界面
     "invalid_script_name",
+    # 「让 AI 整理数据」经订阅 CLI 的 MCP 回调（ADR 0215 修订 2026-12-07）：调用方只有 `tavotto fix-mcp --prepare-id`
+    # 子进程（token 不对 / 会话已结束时回 403），桌面界面从不请求这两个端点，不展示文案
+    "prepare_tool_forbidden",
     # Conversion-run diagnostics are mapped by ai_convert._failure_check to the
     # existing UI reason run_failed; they are not HTTP response codes.
     "capture_incomplete",
