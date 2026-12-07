@@ -145,6 +145,8 @@ export const RECT_KEYS = [
   'dialogSide',
   'prep',
   'preview',
+  // 指示圈此刻圈着的那个真控件（圈露出来之后才报）：外面在画框上盖一块同位置的透明按钮，点它 = 点左边主按钮
+  'target',
 ] as const
 export type RectKey = (typeof RECT_KEYS)[number]
 /** 镜头要用到的几块在舞台视口里的位置（虚拟坐标，未缩放） */

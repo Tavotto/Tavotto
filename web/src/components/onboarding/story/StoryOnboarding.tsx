@@ -709,6 +709,9 @@ function StoryFlow({ onFinish, onLeave, returnTo = null, onReturn, onStationDone
           reset={reset}
           onProgress={onProgress}
           onCopies={onCopies}
+          // 圈出来的真控件点得动：点它 = 点左边主按钮（精修站本来就能直接在右边动手，不接这一下；主按钮不可用时也不接）
+          onTarget={step !== 'refine' && !p.disabled && !p.quiet ? primaryAction[p.action] : undefined}
+          targetLabel={fmt(p.label)}
         />
       </section>
     </div>
