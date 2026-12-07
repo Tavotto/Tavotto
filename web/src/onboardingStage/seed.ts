@@ -61,9 +61,20 @@ export function decodeStory(doc: CompactStory, variant: string): Record<string, 
   return Object.fromEntries(Object.entries(tree).map(([m, t]) => [m, res(t) as Snapshot]))
 }
 
-/** 这条路（画法 code 或 `script`）× 精修写法之后各站的快照：`key` = `<路>-<写法>`（按需加载、加载一次） */
-export async function loadStory(key: string): Promise<boolean> {
-  if (storyCache.has(key)) return true
+/** 正在加载的那几份（同一份夹具同时只加载一次：预加载与精修站自己的加载共用同一个 promise） */
+const inflight = new Map<string, Promise<boolean>>()
+
+/** 这条路（画法 code 或 `script`）× 精修写法之后各站的快照：`key` = `<路>-<写法>`（按需加载、加载一次；加载中再要同一份拿到同一个 promise） */
+export function loadStory(key: string): Promise<boolean> {
+  if (storyCache.has(key)) return Promise.resolve(true)
+  const running = inflight.get(key)
+  if (running) return running
+  const p = doLoadStory(key).finally(() => inflight.delete(key))
+  inflight.set(key, p)
+  return p
+}
+
+async function doLoadStory(key: string): Promise<boolean> {
   const cut = key.lastIndexOf('-')
   if (cut <= 0) return false
   // key 来自外层消息：只认 glob 表里自己有的那几份夹具（不走原型链），且取到的确实是加载函数
@@ -74,6 +85,31 @@ export async function loadStory(key: string): Promise<boolean> {
   if (!story) return false
   storyCache.set(key, story)
   return true
+}
+
+/**
+ * 出图站提前加载精修站要用的夹具（精修站进来时已经在缓存里，不用再等加载 + 解码；慢机上这一段约一秒多）。
+ * 只是预热：浏览器空闲时才开始、失败一律静默吞掉（精修站走自己的加载，照常重试）、不报任何状态。返回取消函数。
+ */
+export function preloadStory(key: string): () => void {
+  if (storyCache.has(key) || inflight.has(key)) return () => {}
+  let cancelled = false
+  const run = () => {
+    if (!cancelled) void loadStory(key).catch(() => undefined)
+  }
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback
+  if (typeof ric === 'function') {
+    const id = ric.call(window, run, { timeout: 2000 })
+    return () => {
+      cancelled = true
+      ;(window as unknown as { cancelIdleCallback?: (n: number) => void }).cancelIdleCallback?.(id)
+    }
+  }
+  const t = window.setTimeout(run, 300)
+  return () => {
+    cancelled = true
+    window.clearTimeout(t)
+  }
 }
 
 const THUMBS = import.meta.glob<string>('./fixtures/thumb-*.png', { query: '?url', import: 'default', eager: true })
