@@ -174,6 +174,17 @@ export function DataDrawer() {
   // 后端说有可用的 AI 或用户做过选择（`on` / `off` / `unavailable`）：左下角出「分析用的 AI」小图标；`none` 是胶囊
   const choice = useDataFigureStore((s) => s.understandingChoice)
   const showChoice = choice !== null && choice.state !== 'none'
+  // 已经连了订阅（如 Claude），只是「自动」不会用它（维护者 12-02「B2」：只登录了命令行≠对 Tavotto 说过用它）：胶囊改成一键选用它，
+  // 而不是再让人去「连接」一个已经连上的 AI（12-07 beta 上手反馈：连了 Claude 仍提示连接 AI、左下角 AI 菜单又因 none 不出现，走不通）。
+  // 点之前什么都不发；选上之后由 `UnderstandingNotice` 显示已批准的外发说明。写入失败就退回打开「连接 AI」，不卡住
+  const sub = choice?.state === 'none' ? choice.options.find((o) => o.kind === 'subscription') : undefined
+  const onPill = () => {
+    if (!sub) return requestConnectAi()
+    void useDataFigureStore
+      .getState()
+      .setUnderstandingChoice({ mode: 'connection', connection: sub.id })
+      .catch(() => requestConnectAi())
+  }
   useEffect(() => {
     if (caps === null) void useAiStore.getState().loadCaps().catch(() => undefined)
   }, [caps])
@@ -191,13 +202,14 @@ export function DataDrawer() {
         <div className="pointer-events-none absolute inset-x-0 bottom-4 flex justify-center px-3">
           <button
             type="button"
-            data-data-connect
+            data-data-connect={sub ? 'use' : 'connect'}
             title={t('dataFigureV2.suggest.connectHint')}
-            onClick={() => requestConnectAi()}
-            className="pointer-events-auto inline-flex h-9 max-w-full items-center gap-1.5 rounded-full bg-surface pl-3.5 pr-4 text-base font-medium text-ink shadow-pop outline-none hover:bg-surface-hover focus-visible:focus-ring"
+            onClick={onPill}
+            // 反色（与主按钮同一对 token）：浅色下黑底白字、深色下白底黑字（12-07 用户定）
+            className="pointer-events-auto inline-flex h-9 max-w-full items-center gap-1.5 rounded-full bg-ink pl-3.5 pr-4 text-base font-medium text-surface shadow-pop outline-none hover:bg-ink/90 active:bg-ink/95 focus-visible:focus-ring"
           >
-            <Sparkles size={ICON_SIZE.md} aria-hidden className="shrink-0 text-ink-2" />
-            <span className="truncate">{t('dataFigureV2.connect.pill')}</span>
+            <Sparkles size={ICON_SIZE.md} aria-hidden className="shrink-0 opacity-80" />
+            <span className="truncate">{sub ? t('dataFigureV2.connect.useSub', { name: sub.label }) : t('dataFigureV2.connect.pill')}</span>
           </button>
         </div>
       )}

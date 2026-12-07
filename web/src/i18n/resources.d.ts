@@ -646,7 +646,8 @@ export default interface Resources {
         "title": "需要你确认"
       },
       "connect": {
-        "pill": "连接 AI 以供智能分析"
+        "pill": "连接 AI 以供智能分析",
+        "useSub": "用 {{name}} 分析数据"
       },
       "draft": {
         "allText": "这张表里都是文字，没有能画的数字。",

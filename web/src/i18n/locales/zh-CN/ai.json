@@ -781,7 +781,8 @@
       "noGroup": "不分组"
     },
     "connect": {
-      "pill": "连接 AI 以供智能分析"
+      "pill": "连接 AI 以供智能分析",
+      "useSub": "用 {{name}} 分析数据"
     },
     "suggest": {
       "apply": "试试建议",
